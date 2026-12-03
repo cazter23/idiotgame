@@ -1,12 +1,18 @@
 import type { Sim, SimEvent } from '../sim/sim';
-import type { Renderer } from '../render/renderer';
+import type { AimPreview, Renderer } from '../render/renderer';
 import { ENERGY, POWERS } from '../sim/config';
+import { gustStrength } from '../sim/powers';
 import './hud.css';
+
+function plural(n: number, one: string, many = `${one}s`) {
+  return `${n} ${n === 1 ? one : many}`;
+}
 
 /** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, death and win cards. */
 export class Hud {
   private root: HTMLElement;
   private faithFill: HTMLElement;
+  private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
   private stats: HTMLElement;
   private msg: HTMLElement;
@@ -23,12 +29,28 @@ export class Hud {
     const top = el('div', 'hud-top', this.root);
     this.faith = el('div', 'faith', top);
     el('span', 'faith-label', this.faith).textContent = 'FAITH';
-    const bar = el('div', 'faith-bar', this.faith);
+    const barWrap = el('div', 'faith-wrap', this.faith);
+    const bar = el('div', 'faith-bar', barWrap);
     this.faithFill = el('div', 'faith-fill', bar);
-    for (const c of [POWERS.earth.cost, POWERS.boulder.cost]) {
+    this.faithCostPreview = el('div', 'faith-preview', bar);
+    const ticks: { cost: number; label: string; side: 'left' | 'right' }[] = [
+      { cost: POWERS.earth.cost, label: 'Q', side: 'left' },
+      { cost: POWERS.boulder.cost, label: 'F', side: 'right' },
+    ];
+    for (const t of ticks) {
+      const pct = (t.cost / ENERGY.max) * 100;
       const tick = el('div', 'faith-tick', bar);
-      tick.style.left = `${(c / ENERGY.max) * 100}%`;
+      tick.style.left = `${pct}%`;
+      const tag = el('span', `faith-tick-label ${t.side}`, barWrap);
+      tag.style.left = `${pct}%`;
+      tag.textContent = `${t.label} ${t.cost}`;
     }
+    const maxGustCost = Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
+    const costs = el('div', 'faith-costs', top);
+    costs.innerHTML =
+      `<span><b>Drag</b> ${POWERS.gust.baseCost}–${maxGustCost}</span>` +
+      `<span><b>Q</b> ${POWERS.earth.cost}</span>` +
+      `<span><b>F</b> ${POWERS.boulder.cost}</span>`;
     this.stats = el('div', 'stats', top);
     this.msg = el('div', 'msg', this.root);
     this.bubble = el('div', 'bubble', this.root);
@@ -63,7 +85,7 @@ export class Hud {
           this.showCard(
             'GARY MADE IT',
             `He is reaching for the sun. The sun is not reaching back.<br>` +
-              `${Math.floor(s / 60)}m ${s % 60}s · ${sim.deaths} deaths · ${sim.miracles} miracles<br>Press R to do it all again.`,
+              `${Math.floor(s / 60)}m ${s % 60}s · ${plural(sim.deaths, 'death')} · ${plural(sim.miracles, 'miracle')}<br>Press R to do it all again.`,
             'win',
           );
           break;
@@ -78,10 +100,28 @@ export class Hud {
     this.card.className = `card show ${kind}`;
   }
 
-  update(sim: Sim, renderer: Renderer) {
+  update(sim: Sim, renderer: Renderer, preview?: AimPreview) {
     const now = sim.now;
-    this.faithFill.style.width = `${(sim.powers.energy / ENERGY.max) * 100}%`;
+    const energyPct = (sim.powers.energy / ENERGY.max) * 100;
+    this.faithFill.style.width = `${energyPct}%`;
     this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
+
+    // Show how much Faith the current gust drag will consume.
+    let gustCost = 0;
+    if (preview?.dragStart) {
+      const len = Math.hypot(preview.dragNow.x - preview.dragStart.x, preview.dragNow.y - preview.dragStart.y);
+      if (len >= 12) gustCost = POWERS.gust.baseCost + gustStrength(len) * POWERS.gust.costPerStrength;
+    }
+    if (gustCost > 0) {
+      const costPct = Math.min(energyPct, (gustCost / ENERGY.max) * 100);
+      this.faithCostPreview.style.display = 'block';
+      this.faithCostPreview.style.left = `${Math.max(0, energyPct - costPct)}%`;
+      this.faithCostPreview.style.width = `${costPct}%`;
+      this.faithCostPreview.classList.toggle('over', gustCost > sim.powers.energy);
+    } else {
+      this.faithCostPreview.style.display = 'none';
+    }
+
     this.stats.innerHTML =
       `ALTITUDE <b>${sim.altitude.toFixed(0)} m</b> <span class="dim">(best ${sim.bestAlt.toFixed(0)} m)</span>` +
       `<br>DEATHS <b>${sim.deaths}</b> &nbsp; SHRINES <b>${sim.shrines.length}</b>`;

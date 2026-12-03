@@ -11,7 +11,10 @@ import type { Sim } from '../sim/sim';
 export class Input implements AimPreview {
   dragStart: { x: number; y: number } | null = null;
   dragNow = { x: 0, y: 0 };
+  /** Latest client-space cursor position on the canvas (null before hover or after leave). */
+  cursorClient: { x: number; y: number } | null = null;
   private pointer = { clientX: 0, clientY: 0 };
+  private hasPointer = false;
 
   constructor(
     private renderer: Renderer,
@@ -21,7 +24,7 @@ export class Input implements AimPreview {
     const el = renderer.canvas;
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
-      this.pointer = { clientX: e.clientX, clientY: e.clientY };
+      this.trackPointer(e);
       const w = this.world();
       if (e.button === 2) this.getSim().powers.raiseEarth(w.x, w.y);
       else if (e.button === 1) {
@@ -34,12 +37,15 @@ export class Input implements AimPreview {
       }
     });
     el.addEventListener('pointermove', (e) => {
-      this.pointer = { clientX: e.clientX, clientY: e.clientY };
+      this.trackPointer(e);
       if (this.dragStart) this.dragNow = this.world();
+    });
+    el.addEventListener('pointerleave', () => {
+      if (!this.dragStart) this.cursorClient = null;
     });
     const release = (e: PointerEvent) => {
       if (!this.dragStart || e.button !== 0) return;
-      this.pointer = { clientX: e.clientX, clientY: e.clientY };
+      this.trackPointer(e);
       const end = this.world();
       this.getSim().powers.gust(this.dragStart.x, this.dragStart.y, end.x, end.y);
       this.dragStart = null;
@@ -50,16 +56,40 @@ export class Input implements AimPreview {
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
       const k = e.key.toLowerCase();
-      const w = this.world();
+      if (k === 'r') {
+        this.onRestart();
+        return;
+      }
       if (k === 'f' || k === ' ') {
         e.preventDefault();
+        const w = this.aimWorld();
         this.getSim().powers.dropBoulder(w.x);
-      } else if (k === 'q') this.getSim().powers.raiseEarth(w.x, w.y);
-      else if (k === 'r') this.onRestart();
+      } else if (k === 'q') {
+        const w = this.aimWorld();
+        this.getSim().powers.raiseEarth(w.x, w.y);
+      }
     });
+  }
+
+  /** Clear any in-progress gust drag (e.g. when pressing R to restart). */
+  reset() {
+    this.dragStart = null;
+  }
+
+  private trackPointer(e: PointerEvent) {
+    this.pointer = { clientX: e.clientX, clientY: e.clientY };
+    this.cursorClient = { x: e.clientX, y: e.clientY };
+    this.hasPointer = true;
   }
 
   private world() {
     return this.renderer.screenToWorld(this.pointer.clientX, this.pointer.clientY);
+  }
+
+  /** Aim at the mouse cursor if moved; otherwise default just ahead of Gary instead of screen (0, 0). */
+  private aimWorld() {
+    if (this.hasPointer) return this.world();
+    const g = this.getSim().gary;
+    return { x: g.x + 80 * g.facing, y: g.y - 60 };
   }
 }

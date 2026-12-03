@@ -8,14 +8,17 @@ import { WorldView } from './world';
 import { Fx } from './fx';
 import { SouvenirView } from './souvenir-view';
 
-/** What the input layer wants drawn as a preview (a gust being aimed). */
+/** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
 export interface AimPreview {
   dragStart: { x: number; y: number } | null;
   dragNow: { x: number; y: number };
+  cursorClient: { x: number; y: number } | null;
 }
 
 const CAM_DIST = 25;
 const FOV = 32;
+const LOOK_UPHILL = 5;
+const LOOK_DOWNHILL = -2.5;
 
 /**
  * Three.js view of the simulation: a fixed side-on camera looking at a 3D
@@ -31,6 +34,7 @@ export class Renderer {
   private fx: Fx;
   private souvenirs: SouvenirView;
   private camTarget = new THREE.Vector3();
+  private lookAhead = LOOK_UPHILL;
   private t = 0;
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -38,6 +42,10 @@ export class Renderer {
   private aimRing: THREE.Mesh;
   private aimShaft: THREE.Mesh;
   private aimHead: THREE.Mesh;
+  private reticle: THREE.Group;
+  private reticleCursor: THREE.Group;
+  private reticleGuide: THREE.Mesh;
+  private reticleBase: THREE.Mesh;
   private dangerLine: THREE.Line;
 
   constructor(
@@ -93,6 +101,23 @@ export class Renderer {
     this.aim.children.forEach((c) => (c.renderOrder = 20));
     this.aim.visible = false;
     this.scene.add(this.aim);
+
+    // World-space aiming reticle for Q (raise earth) and F / Space (drop boulder).
+    this.reticle = new THREE.Group();
+    const retMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.7, depthTest: false });
+    const retSoft = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.35, depthTest: false });
+    this.reticleCursor = new THREE.Group();
+    const rRing = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.28, 24), retMat);
+    const rTickH = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.045), retMat);
+    const rTickV = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.68), retMat);
+    this.reticleCursor.add(rRing, rTickH, rTickV);
+    this.reticleGuide = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 1), retSoft);
+    // Ground footprint bar matching pillar width so Q/F placement reads directly on the slope.
+    this.reticleBase = new THREE.Mesh(new THREE.PlaneGeometry(toLen(POWERS.earth.width), 0.12), retMat);
+    this.reticle.add(this.reticleCursor, this.reticleGuide, this.reticleBase);
+    this.reticle.traverse((o) => (o.renderOrder = 18));
+    this.reticle.visible = false;
+    this.scene.add(this.reticle);
 
     // Dotted line from Gary to whatever he's about to die on.
     this.dangerLine = new THREE.Line(
@@ -157,13 +182,26 @@ export class Renderer {
     this.fx.onEvents(events, this.sim);
   }
 
+  private desiredLookAhead(): number {
+    const g = this.sim.gary;
+    if (this.sim.ragdoll) {
+      const vx = this.sim.ragdoll.parts.torso.velocity.x;
+      return vx < -1.5 ? -1.5 : 2.5;
+    }
+    const vx = g.body.velocity.x;
+    if (vx < -1.2) return LOOK_DOWNHILL;
+    if (g.facing < 0) return -1.5;
+    return LOOK_UPHILL;
+  }
+
   private desiredTarget(out: THREE.Vector3) {
-    // Follow Gary (or his ragdoll), looking ahead uphill so trouble is visible before he reaches it.
+    // Follow Gary (or his ragdoll), shifting horizontal lookahead when he's pushed or runs downhill.
     const f = this.sim.focus;
-    return out.set(toX(f.x) + 5, toY(f.y) + 1.8, 0);
+    return out.set(toX(f.x) + this.lookAhead, toY(f.y) + 1.8, 0);
   }
 
   private snapCamera() {
+    this.lookAhead = LOOK_UPHILL;
     this.desiredTarget(this.camTarget);
   }
 
@@ -175,6 +213,9 @@ export class Renderer {
     this.gary.update(sim, dt);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
+
+    // Smoothly adapt horizontal lookahead before easing camera target so downhill pushes stay visible.
+    this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.5));
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(new THREE.Vector3());
@@ -189,6 +230,7 @@ export class Renderer {
     this.sun.target.position.set(this.camTarget.x, this.camTarget.y - 2, 0);
 
     this.updateAim(preview);
+    this.updateReticle(preview);
     this.updateDangerLine();
 
     this.renderer.render(this.scene, this.camera);
@@ -219,6 +261,29 @@ export class Renderer {
     this.aimShaft.rotation.z = ang;
     this.aimHead.position.set(dx, dy, 0);
     this.aimHead.rotation.z = ang - Math.PI / 2;
+  }
+
+  private updateReticle(p: AimPreview) {
+    if (p.dragStart || !p.cursorClient || !this.sim.powers.enabled) {
+      this.reticle.visible = false;
+      return;
+    }
+    this.camera.updateMatrixWorld();
+    const w = this.screenToWorld(p.cursorClient.x, p.cursorClient.y);
+    const groundY = this.sim.terrain.heightAt(w.x);
+    const cfg = POWERS.earth;
+    const pillarH = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, groundY - w.y));
+    const wx = toX(w.x);
+    const wy = toY(w.y);
+    const gy = toY(groundY);
+    const topY = gy + toLen(pillarH);
+
+    this.reticle.visible = true;
+    this.reticleCursor.position.set(wx, wy, 1.1);
+    this.reticleBase.position.set(wx, gy + 0.08, 1.1);
+    const span = Math.max(0.1, topY - gy);
+    this.reticleGuide.scale.y = span;
+    this.reticleGuide.position.set(wx, gy + span / 2, 1.05);
   }
 
   private updateDangerLine() {
