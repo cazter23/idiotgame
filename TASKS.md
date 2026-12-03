@@ -49,7 +49,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `src/render/renderer.ts`, `src/render/materials.ts`
 
 ### Q1: Playtest and bug hunt
-- **status:** claimed · **owner:** gemini · **branch:** `gemini/Q1-playtest`
+- **status:** done · **owner:** gemini · **branch:** `gemini/Q1-playtest`
 - Play base camp to summit in a real browser. Note where it's unfair, where it's boring, what's confusing,
   and any bugs. Add each as a task in **Next** (or fix the tiny ones).
 - **touches:** `TASKS.md`
@@ -98,6 +98,46 @@ Store time and deaths to the summit in `localStorage`, and show the personal bes
 ### G10: Deploy
 GitHub Pages workflow that builds `dist/` on every push to `main`, so there's always a playable link.
 **touches:** `.github/workflows/`
+
+### P1: Fix shrine/miracle peril windows so Bear, Chasm, and Boulder saves earn checkpoints
+Playtest found that players routinely earn Shrine #1 at Pond #1 (`16 m`), then get zero shrines across Bear #1, the Chasm, and Boulder Slope #1 — so dying on the boulder slope (`56 m`) sends you all the way back to `16 m`. Root cause: `Sim.updatePeril()` requires `inPeril` for `> 250 ms` plus a power within 700 ms, while `Bear.obsess()` only marks peril at `d < 130` (killing at `d < 60`, leaving a ~90 ms window at closing speed) and `Chasm.obsess()` only marks peril *after* Gary drops through the rope bridge into the pit (`y > topY + 8`). Clean proactive saves (scaring the bear, gusting Gary over the chasm, blocking a rolling boulder) should also earn miracle/shrine credit.
+**touches:** `src/sim/sim.ts`, `src/sim/hazards.ts`, `src/sim/config.ts`
+
+### P2: Fix floating gravestones when Gary dies airborne or on a pillar
+Dying while elevated (on a raised earth pillar, bouncing off a boulder, or tossed mid-air by a bear/gust) spawns gravestones floating in midair or stuck in pine trees. In `Sim.killGary()`, `Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x))` picks the *higher* point in y-down coordinates instead of snapping down to `terrain.heightAt(g.x)`.
+**touches:** `src/sim/sim.ts`
+
+### P3: Improve Bear fairness (spook duration, flee direction, rear hitbox)
+Three unfair behaviours spotted at Bear #1 and Bear #2: (1) `"The bear is spooked and runs off."` (`4000 ms`) ends too quickly and the bear halts at `±150 px`, often turning lethal again right in front of Gary; (2) dropping a boulder to the right of the bear sets `fleeDir = -1`, sending the spooked bear running straight left *through* Gary; (3) the proximity kill (`d < GARY.radius + 44`) mauls Gary even when he brushes the bear's back while it faces away. Bias flee direction away from Gary, give a clearer/longer recovery window, and bias the maul check toward the bear's front.
+**touches:** `src/sim/hazards.ts`, `src/sim/config.ts`
+
+### P4: Fix Pond #2 → Bear #2 spawn-aggro trap
+At Pond #2 (`x = 4100..4340`), Bear #2 (`minX = 4560`) is already peeking onto the right edge of the screen before Gary exits the water. Worse, earning a shrine on the Pond #2 exit lip (`84 m`) respawns Gary directly inside Bear #2's `330 px` lure radius — he yells `! BEAR!! HUG!!` immediately on spawn and sprints straight into the bear within ~2 seconds. Add breathing room between Pond #2 and Bear #2 (or a brief post-respawn lure grace period).
+**touches:** `src/sim/level.ts`, `src/sim/hazards.ts`
+
+### P5: Make the Chasm coin clearly visible and fix the chasm cliff seam
+Approaching the chasm (`x = 2650..2900`), Gary yells `! SHINY!!` and the red dotted danger line points horizontally to the center of the wooden bridge (`lurePoint() = { x: midX, y: topY }`), while the spinning gold coin sits down on the spikes (`floorY - 26`) hidden behind the bottom controls HUD and foreground spikes. Players cannot see what Gary is jumping for. Point the visual danger line toward the coin (or elevate/enlarge the coin with a clear glint above the HUD), and clip front rock-strata bands across chasm spans to remove the vertical z-fighting seam on the left cliff wall.
+**touches:** `src/sim/hazards.ts`, `src/render/renderer.ts`, `src/render/world.ts`, `src/render/models.ts`
+
+### P6: Fix Boulder Slope fairness, summit chase-back, and stationary god-boulders
+Three boulder issues found on Slopes #1 and #2: (1) right beside the Summit flag (`141 m`), Gary spotted a boulder rolling downhill behind him (`! BALL!!`), turned around, and chased it all the way down to `128 m` before dying (and `"Rumbling from up the slope..."` still fires on the flat summit lip); (2) dropping a god-boulder (`F`/`Space`) on a slope adds another rolling lethal hazard to the downhill pileup rather than shattering or neutralizing incoming boulders; (3) slow/stationary god-boulders perched on pillars or slope piles keep their lethal halo and still smite Gary when he hops beside them (`rel > 4.5` triggered by Gary's own jump speed).
+**touches:** `src/sim/hazards.ts`, `src/sim/sim.ts`, `src/sim/level.ts`, `src/sim/config.ts`
+
+### P7: Adapt camera lookahead when Gary is pushed or chases downhill
+`Renderer.desiredTarget()` always looks `+5` units to the right (`toX(g.x) + 5`), pinning Gary ~30% from the left edge of the screen even when he is blown backwards or runs left chasing a boulder (`! BALL!!`). Smoothly reduce or bias horizontal lookahead when Gary moves left so downhill hazards and landing zones stay visible.
+**touches:** `src/render/renderer.ts`
+
+### P8: HUD & controls clarity (Faith cost labels, cursor aiming marker, HUD contrast, singular grammar)
+Four UI/control friction points from playtesting: (1) the two black tick marks on the Faith bar (`30%`, `35%`) have no icons/labels and gust's variable cost isn't previewed while dragging; (2) `Q` and `F`/`Space` act at the cursor's world position without an aiming reticle, drift as the camera pans, and aim at `(0, 0)` if pressed before the mouse moves; (3) white HUD text (`ALTITUDE`, `DEATHS`, win subtitle, bottom controls) loses contrast over white clouds, mountain snowcaps, and chasm spikes — add subtle dark backing pills; (4) win card pluralizes `"1 deaths"` and `"1 miracles"` when the count is `1`.
+**touches:** `src/ui/hud.ts`, `src/ui/hud.css`, `src/ui/input.ts`, `src/render/renderer.ts`
+
+### P9: Stronger telegraph for sinking pillars and readable accumulated injuries
+Earth pillars only pulse `scale.x` by 6% during the last `1.2 s` before sinking, which is easy to miss during chaotic saves — add a clearer shake/dust/color warning before collapse. Also, even after 38 deaths, Gary's accumulated injuries barely read from the side-on camera (white leg cast blends into white sock, beige cheek plaster blends into peach skin, eyepatch sits on the far-side left eye when walking right). Coordinate injury visibility with A2/C1.
+**touches:** `src/render/world.ts`, `src/render/models.ts`
+
+### P10: Clear active gust drag preview on `R` restart
+Pressing `R` resets the simulation, HUD, and world cleanly, but `Input.dragStart` is not cleared. Pressing `R` while holding left-click leaves a stale gust arrow on screen that fires into the fresh run on mouse release.
+**touches:** `src/ui/input.ts`, `src/main.ts`
 
 ## Done
 
