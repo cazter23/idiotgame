@@ -524,7 +524,7 @@ export class WorldView {
     const seen = new Set<number>();
     for (const h of sim.hazards) {
       seen.add(h.id);
-      if (h.kind === 'bear') this.updateBear(h as Bear, t);
+      if (h.kind === 'bear') this.updateBear(h as Bear, t, dt);
       else if (h.kind === 'boulder') this.updateBoulder(h as RollingBoulder);
     }
     for (const [id, obj] of this.boulders) {
@@ -576,18 +576,22 @@ export class WorldView {
     this.flag.rotation.y = Math.sin(t * 3) * 0.22;
   }
 
-  private updateBear(b: Bear, t: number) {
+  private updateBear(b: Bear, t: number, dt: number) {
     let rig = this.bears.get(b.id);
     if (!rig) {
       rig = makeBear();
+      rig.root.position.z = -0.2;
       this.bears.set(b.id, rig);
       this.dynamic.add(rig.root);
     }
     const now = this.sim.now;
-    rig.root.position.set(toX(b.x), toY(b.body.position.y), -0.2);
+    const scared = b.scared(now);
+    // A spooked bear doesn't block Gary in the sim, so draw it stepping back out of his way.
+    const z = rig.root.position.z;
+    const zTo = scared ? -1.5 : -0.2;
+    rig.root.position.set(toX(b.x), toY(b.body.position.y), z + (zTo - z) * Math.min(1, dt * 5));
     const face = b.facing;
     rig.root.rotation.y = face > 0 ? -0.35 : Math.PI + 0.35;
-    const scared = b.scared(now);
     const speed = scared ? 22 : 7;
     rig.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * speed + (i % 2 ? Math.PI : 0)) * (scared ? 0.7 : 0.35)));
     rig.body.position.y = Math.abs(Math.sin(t * speed)) * 0.04;
@@ -607,7 +611,11 @@ export class WorldView {
     m.position.set(toX(b.body.position.x), toY(b.body.position.y), 0);
     m.rotation.z = -b.body.angle;
     const halo = m.getObjectByName('halo');
-    if (halo) halo.rotation.set(Math.PI / 2, 0, b.body.angle);
+    if (halo) {
+      halo.rotation.set(Math.PI / 2, 0, b.body.angle);
+      // The halo means "this will smite him": a god-boulder at rest is just a rock.
+      halo.visible = b.lethal;
+    }
   }
 
   private updatePillars(pillars: Pillar[], t: number) {

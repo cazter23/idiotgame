@@ -1,0 +1,64 @@
+// Shrines: save Gary from something that would have killed him and he builds a shrine to whatever he
+// thinks saved him. It becomes the checkpoint. Clean, early saves count too, not just last-second ones.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import type { SimEvent } from '../src/sim/sim';
+import { mountain, run, ticks } from './helpers';
+
+const shrineBuilt = (_s: unknown, e: SimEvent[]) => e.some((x) => x.type === 'shrine');
+
+test('scaring the bear off while Gary charges at it earns a shrine', () => {
+  const sim = mountain(1700);
+  run(sim, 8, (s) => s.gary.state === 'obsess');
+  ticks(sim, 15); // he's running at it now
+  const bear = sim.bears[0];
+  const y = bear.body.position.y;
+  sim.powers.gust(bear.x - 60, y, bear.x + 200, y);
+  assert.ok(bear.scared(sim.now));
+  const events = run(sim, 8, shrineBuilt);
+  const shrine = events.find((e) => e.type === 'shrine');
+  assert.ok(shrine, 'expected a shrine');
+  assert.equal(shrine.to, 'the wind');
+  assert.ok(sim.gary.alive);
+});
+
+test('gusting Gary over the chasm before he jumps in earns a shrine on the far side', () => {
+  const sim = mountain(2500);
+  const c = sim.level.chasms[0];
+  run(sim, 10, (s) => s.gary.state === 'obsess' && s.gary.x > c.x1 + 30);
+  const g = sim.gary;
+  assert.ok(g.y < c.topY, 'he should still be up on the bridge');
+  sim.powers.gust(g.x - 50, g.y + 20, g.x + 200, g.y - 140);
+  const events = run(sim, 10, shrineBuilt);
+  assert.ok(
+    events.some((e) => e.type === 'shrine'),
+    `expected a shrine (he ${g.alive ? 'is at x = ' + g.x.toFixed(0) : 'died: ' + g.deathCause})`,
+  );
+  assert.ok(sim.checkpoint.x > c.x2, 'checkpoint should be past the chasm');
+});
+
+test('stopping a rolling boulder with a pillar before it reaches him earns a shrine', () => {
+  const sim = mountain(3100);
+  // He spots it ("?"): the boulder is coming fast, so act now rather than wait for him to charge.
+  run(sim, 15, (s) => s.gary.target?.kind === 'boulder');
+  const g = sim.gary;
+  assert.ok(g.target, 'he should have spotted a boulder');
+  // A wall between them.
+  const wx = g.x + 70;
+  sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 120);
+  const events = run(sim, 8, shrineBuilt);
+  assert.ok(
+    events.some((e) => e.type === 'shrine'),
+    `expected a shrine (he ${g.alive ? 'is alive' : 'died: ' + g.deathCause})`,
+  );
+  assert.equal(events.find((e) => e.type === 'shrine')!.to, 'a rock that stood up');
+});
+
+test('using a power when he is in no danger earns nothing', () => {
+  const sim = mountain(300);
+  ticks(sim, 30);
+  sim.powers.raiseEarth(sim.gary.x + 250, sim.gary.y - 80);
+  sim.powers.gust(sim.gary.x - 40, sim.gary.y, sim.gary.x + 40, sim.gary.y);
+  const events = run(sim, 6, shrineBuilt);
+  assert.ok(!events.some((e) => e.type === 'shrine'));
+});

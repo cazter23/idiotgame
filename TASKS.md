@@ -23,7 +23,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
   (camera follows the ragdoll, souvenir view).
 
 ### T1: Every tuning number in config, a test suite, PR checks, tuning panel
-- **status:** in review · **owner:** claude · **branch:** `claude/T1-config-tests`
+- **status:** done · **owner:** claude · **branch:** `claude/T1-config-tests`
 - Move every gameplay number into `src/sim/config.ts` with a plain-English comment. Add a headless test suite
   (`npm test`), a GitHub check that runs it on every PR, and an in-game tuning panel (`?tune`).
 - **touches:** `src/sim/*` (numbers only, plus a seeded random generator), `tests/` (new), `.github/workflows/` (new),
@@ -96,6 +96,8 @@ Phones and tablets: drag for gust, long-press to raise earth, and something for 
 
 ### G6: Performance
 Instance trees and rocks, budget the shadow map, measure on low-end hardware, and add an FPS readout behind `?fps`.
+Note: A3 took the scene from about 22k to 245k triangles (draw calls went down). Fine on a desktop GPU; check a phone
+or an old laptop.
 **touches:** `src/render/`
 
 ### G7: More Gary dialogue
@@ -116,22 +118,30 @@ GitHub Pages workflow that builds `dist/` on every push to `main`, so there's al
 **touches:** `.github/workflows/`
 
 ### P1: Fix shrine/miracle peril windows so Bear, Chasm, and Boulder saves earn checkpoints
-- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
+- **status:** done · **owner:** claude · **branch:** `claude/T2-playtest-fixes`
+- **Fixed:** Gary counts as in danger from the moment he locks onto something lethal (the `?`), not only once it
+  nearly has him, plus any rolling boulder about to hit him (`BOULDERS.dangerMs`). Early, clean saves now earn shrines.
 Playtest found that players routinely earn Shrine #1 at Pond #1 (`16 m`), then get zero shrines across Bear #1, the Chasm, and Boulder Slope #1 — so dying on the boulder slope (`56 m`) sends you all the way back to `16 m`. Root cause: `Sim.updatePeril()` requires `inPeril` for `> 250 ms` plus a power within 700 ms, while `Bear.obsess()` only marks peril at `d < 130` (killing at `d < 60`, leaving a ~90 ms window at closing speed) and `Chasm.obsess()` only marks peril *after* Gary drops through the rope bridge into the pit (`y > topY + 8`). Clean proactive saves (scaring the bear, gusting Gary over the chasm, blocking a rolling boulder) should also earn miracle/shrine credit.
 **touches:** `src/sim/sim.ts`, `src/sim/hazards.ts`, `src/sim/config.ts`
 
 ### P2: Fix floating gravestones when Gary dies airborne or on a pillar
-- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
+- **status:** done · **owner:** claude · **branch:** `claude/T2-playtest-fixes`
+- **Fixed:** the grave appears out of the respawn poof, on the ground under wherever the body ended up.
 Dying while elevated (on a raised earth pillar, bouncing off a boulder, or tossed mid-air by a bear/gust) spawns gravestones floating in midair or stuck in pine trees. In `Sim.killGary()`, `Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x))` picks the *higher* point in y-down coordinates instead of snapping down to `terrain.heightAt(g.x)`.
 **touches:** `src/sim/sim.ts`
 
 ### P3: Improve Bear fairness (spook duration, flee direction, rear hitbox)
-- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
+- **status:** done · **owner:** claude · **branch:** `claude/T2-playtest-fixes`
+- **Fixed:** a spooked bear runs away from Gary, stays spooked while he's nearby (`BEAR.calmMs`), and steps out of his
+  way (no collision; drawn further back) so he can walk past. It only mauls what's in front of it (`BEAR.backReach`):
+  hug its back and you have until it turns round at the end of its patrol.
 Three unfair behaviours spotted at Bear #1 and Bear #2: (1) `"The bear is spooked and runs off."` (`4000 ms`) ends too quickly and the bear halts at `±150 px`, often turning lethal again right in front of Gary; (2) dropping a boulder to the right of the bear sets `fleeDir = -1`, sending the spooked bear running straight left *through* Gary; (3) the proximity kill (`d < GARY.radius + 44`) mauls Gary even when he brushes the bear's back while it faces away. Bias flee direction away from Gary, give a clearer/longer recovery window, and bias the maul check toward the bear's front.
 **touches:** `src/sim/hazards.ts`, `src/sim/config.ts`
 
 ### P4: Fix Pond #2 → Bear #2 spawn-aggro trap
-- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
+- **status:** done · **owner:** claude · **branch:** `claude/T2-playtest-fixes`
+- **Fixed:** bear 2 patrols 4720–4900 (was 4560–4900), and after any respawn Gary stands still for a second
+  (`GARY.respawnPauseMs`) before he goes looking for trouble.
 At Pond #2 (`x = 4100..4340`), Bear #2 (`minX = 4560`) is already peeking onto the right edge of the screen before Gary exits the water. Worse, earning a shrine on the Pond #2 exit lip (`84 m`) respawns Gary directly inside Bear #2's `330 px` lure radius — he yells `! BEAR!! HUG!!` immediately on spawn and sprints straight into the bear within ~2 seconds. Add breathing room between Pond #2 and Bear #2 (or a brief post-respawn lure grace period).
 **touches:** `src/sim/level.ts`, `src/sim/hazards.ts`
 
@@ -141,7 +151,11 @@ Approaching the chasm (`x = 2650..2900`), Gary yells `! SHINY!!` and the red dot
 **touches:** `src/sim/hazards.ts`, `src/render/renderer.ts`, `src/render/world.ts`, `src/render/models.ts`
 
 ### P6: Fix Boulder Slope fairness, summit chase-back, and stationary god-boulders
-- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
+- **status:** done · **owner:** claude · **branch:** `claude/T2-playtest-fixes`
+- **Fixed:** boulders only come while Gary is well below their spawn point (`BOULDERS.spawnClearance`), so none land on
+  or behind him and there's no rumbling on the summit. He lets a boulder go once it's rolled past him. A boulder at rest
+  is just a rock (`BOULDERS.restSpeed`: can't kill, loses its halo) and crumbles after a while (`crumbleMs`). A boulder
+  from the sky that hits another boulder smashes both (`smashSpeed`, `boulderSmash` event).
 Three boulder issues found on Slopes #1 and #2: (1) right beside the Summit flag (`141 m`), Gary spotted a boulder rolling downhill behind him (`! BALL!!`), turned around, and chased it all the way down to `128 m` before dying (and `"Rumbling from up the slope..."` still fires on the flat summit lip); (2) dropping a god-boulder (`F`/`Space`) on a slope adds another rolling lethal hazard to the downhill pileup rather than shattering or neutralizing incoming boulders; (3) slow/stationary god-boulders perched on pillars or slope piles keep their lethal halo and still smite Gary when he hops beside them (`rel > 4.5` triggered by Gary's own jump speed).
 **touches:** `src/sim/hazards.ts`, `src/sim/sim.ts`, `src/sim/level.ts`, `src/sim/config.ts`
 
@@ -164,6 +178,13 @@ Earth pillars only pulse `scale.x` by 6% during the last `1.2 s` before sinking,
 - **status:** done · **owner:** gemini · **branch:** `gemini/V2-camera-hud`
 Pressing `R` resets the simulation, HUD, and world cleanly, but `Input.dragStart` is not cleared. Pressing `R` while holding left-click leaves a stale gust arrow on screen that fires into the fresh run on mouse release.
 **touches:** `src/ui/input.ts`, `src/main.ts`
+
+### V4: Polish after A3 (environment art)
+Found reviewing A3; none of it blocks play. (1) At the summit the big red flag sits right on Gary at the moment he
+wins. (2) The reddish tree stumps read as little critters from a distance, which is confusing in a game where Gary
+chases animals. (3) The rolling boulder model is chunky and squarish, so it can look like it sinks into the ground as
+it rolls (the physics is a circle).
+**touches:** `src/render/models.ts`, `src/render/world.ts`
 
 ## Done
 

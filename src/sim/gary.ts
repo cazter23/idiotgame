@@ -34,6 +34,8 @@ export class Gary {
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
+  /** Just respawned: standing still, not looking for trouble yet. */
+  private pausedUntil = 0;
   private stuckMs = 0;
   private frustrationMs = 0;
   lastHopAt = 0;
@@ -144,6 +146,10 @@ export class Gary {
 
     switch (this.state) {
       case 'wander': {
+        if (now < this.pausedUntil) {
+          this.drive = 0;
+          break;
+        }
         this.walk(1, GARY.walkSpeed);
         const seen = this.lookForTrouble(now, hazards);
         if (seen) {
@@ -295,6 +301,7 @@ export class Gary {
     this.diving = false;
     this.frustrationMs = 0;
     this.ignoreImpactUntil = now + GARY.respawnGraceMs;
+    this.pausedUntil = now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
     this.setState('wander', now);
     this.say(this.injuries.length ? 'ow. hi!' : 'hi!', 1200);

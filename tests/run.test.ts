@@ -1,8 +1,8 @@
 // The climb as a whole: dying, respawning, earning shrines, winning.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { GARY } from '../src/sim/config';
-import { inWorld, mountain, run, runUntilDeath } from './helpers';
+import { BEAR, GARY } from '../src/sim/config';
+import { inWorld, mountain, run, runUntilDeath, ticks } from './helpers';
 
 test('after dying, Gary respawns at the checkpoint wearing a new injury', () => {
   const sim = mountain(650);
@@ -64,4 +64,38 @@ test('the same seed plays out exactly the same way', () => {
   run(b, 20);
   assert.equal(a.gary.x, b.gary.x);
   assert.equal(a.deaths, b.deaths);
+});
+
+test('when he dies up on a pillar, his grave goes on the ground under him, not in mid-air', () => {
+  const sim = mountain(300);
+  ticks(sim, 30);
+  const g = sim.gary;
+  g.setState('pray', sim.now);
+  sim.powers.raiseEarth(g.x, g.y - 150);
+  ticks(sim, 70);
+  assert.ok(sim.terrain.heightAt(g.x) - g.y > 100, 'he should be up on the pillar');
+  g.setState('pray', sim.now);
+  sim.powers.energy = 100;
+  sim.powers.dropBoulder(g.x);
+  assert.ok(runUntilDeath(sim, 3), 'the boulder should get him');
+  run(sim, GARY.respawnMs / 1000 + 0.5, (_s, e) => e.some((x) => x.type === 'respawn'));
+  assert.equal(sim.graves.length, 1);
+  const grave = sim.graves[0];
+  const ground = sim.terrain.heightAt(grave.x);
+  assert.ok(Math.abs(grave.y - ground) < 2, `grave is ${(ground - grave.y).toFixed(0)} px above the ground`);
+});
+
+test('respawning on the far bank of pond 2 does not drop Gary straight into bear 2', () => {
+  // A shrine just past pond 2 is a common checkpoint (the playtest's was at 84 m).
+  const pond = mountain().level.ponds[1];
+  const at = pond.x2 + 120;
+  const sim = mountain(at);
+  const bear = sim.bears[1];
+  assert.ok(Math.abs(bear.x - sim.gary.x) > BEAR.lureRadius, 'bear 2 should start out of his sight');
+  // And after any respawn he stands and gets his bearings before going looking for trouble.
+  run(sim, GARY.respawnPauseMs / 1000 - 0.1);
+  assert.equal(sim.gary.target, null);
+  assert.ok(Math.abs(sim.gary.x - at) < 10, 'he should still be standing where he appeared');
+  const death = runUntilDeath(sim, 3);
+  assert.equal(death, undefined, 'he should not be mauled within seconds of respawning');
 });

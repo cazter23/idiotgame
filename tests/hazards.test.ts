@@ -1,7 +1,9 @@
 // Left alone, every hazard on the mountain kills Gary, in its own way.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mountain, run, runUntilDeath } from './helpers';
+import Matter from 'matter-js';
+import { BEAR, GARY } from '../src/sim/config';
+import { mountain, run, runUntilDeath, ticks } from './helpers';
 
 test('left alone, Gary drowns in the first pond', () => {
   const death = runUntilDeath(mountain(650), 20);
@@ -34,8 +36,8 @@ test('Gary telegraphs before charging: "?" first, then the lure line', () => {
     if (t && said[said.length - 1] !== t) said.push(t);
     return s.gary.state === 'obsess';
   });
-  assert.equal(said[0], '?');
-  assert.ok(said.includes('!  BEAR!! HUG!!'), `he said: ${said.join(' / ')}`);
+  const q = said.indexOf('?');
+  assert.ok(q >= 0 && said.indexOf('!  BEAR!! HUG!!') === q + 1, `he said: ${said.join(' / ')}`);
 });
 
 test('a strong gust at the bear spooks it, and Gary loses interest in a spooked bear', () => {
@@ -47,4 +49,43 @@ test('a strong gust at the bear spooks it, and Gary loses interest in a spooked 
   assert.ok(bear.scared(sim.now), 'bear should be spooked');
   run(sim, 1);
   assert.notEqual(sim.gary.target, bear, 'Gary should stop chasing a spooked bear');
+});
+
+test('a spooked bear runs away from Gary, never back through him', () => {
+  const sim = mountain(1700);
+  run(sim, 6, (s) => s.gary.state === 'obsess');
+  const bear = sim.bears[0];
+  assert.ok(sim.gary.x < bear.x);
+  // Something lands on its far (uphill) side: it still mustn't bolt back down through Gary.
+  bear.scare(sim.now, bear.x + 50);
+  assert.equal(bear.fleeDir, 1);
+});
+
+test('after you spook the bear, Gary can walk past it without it turning on him', () => {
+  const sim = mountain(1700);
+  run(sim, 8, (s) => s.gary.state === 'obsess');
+  ticks(sim, 15);
+  const bear = sim.bears[0];
+  const y = bear.body.position.y;
+  sim.powers.gust(bear.x - 60, y, bear.x + 200, y);
+  run(sim, 20, (s) => bear.passed || !s.gary.alive);
+  assert.ok(sim.gary.alive, `he died: ${sim.gary.deathCause}`);
+  assert.ok(bear.passed, `he should be past the bear (he's at x = ${sim.gary.x.toFixed(0)}, bear at ${bear.x.toFixed(0)})`);
+});
+
+test('hugging the bear from behind is safe until it turns round and sees him', () => {
+  const sim = mountain(1700);
+  run(sim, 6, (s) => s.gary.state === 'obsess');
+  const bear = sim.bears[0];
+  const g = sim.gary;
+  // Bear at the bottom of its patrol, walking away from him: he'll catch up with its back.
+  Matter.Body.setPosition(bear.body, { x: bear.def.minX, y: bear.body.position.y });
+  bear.dir = 1;
+  const touching = () => Math.hypot(g.x - bear.x, g.y - bear.body.position.y) < GARY.radius + BEAR.reach - 4;
+  run(sim, 5, (s) => touching() || !s.gary.alive);
+  assert.ok(g.alive && touching(), 'he should be right up against its back, alive');
+  assert.equal(bear.facing, 1, 'bear should be facing away from him');
+  const death = runUntilDeath(sim, 15);
+  assert.equal(death?.kind, 'mauled', 'once it turns round, it gets him');
+  assert.equal(bear.facing, -1, 'and it was facing him when it did');
 });

@@ -53,6 +53,8 @@ export const GARY = {
   respawnMs: 2600,
   /** After respawning, hits can't kill him for this long. [0, 3000] */
   respawnGraceMs: 500,
+  /** After respawning he stands still and gets his bearings this long before he goes looking for trouble. [0, 3000] */
+  respawnPauseMs: 1000,
 };
 
 export const POND = {
@@ -77,16 +79,20 @@ export const POND = {
 export const BEAR = {
   /** How close he has to be to notice a bear. [50, 800] */
   lureRadius: 330,
-  /** How close he has to get to be mauled (measured from his edge to the bear's middle). [10, 100] */
+  /** How close he has to get to be mauled from the front (measured from his edge to the bear's middle). [10, 100] */
   reach: 44,
+  /** Same, from behind. The bear can't see him back there, so small: he can hug its back until it turns round. [0, 100] */
+  backReach: 10,
   /** Within this distance of the bear he counts as "in danger" (for earning shrines). [50, 400] */
   dangerDistance: 130,
   /** How fast the bear wanders back and forth. [0, 3] */
   patrolSpeed: 0.8,
   /** How fast a spooked bear runs away. [0, 8] */
   fleeSpeed: 3,
-  /** How long a bear stays spooked. [500, 15000] */
-  scaredMs: 4000,
+  /** How long a bear stays spooked, at least. [500, 15000] */
+  scaredMs: 5000,
+  /** A spooked bear stays spooked while Gary is close enough to notice it, and until he's been gone this long. [0, 5000] */
+  calmMs: 1500,
   /** How far past its patrol area a spooked bear runs before stopping. [0, 600] */
   fleeRange: 150,
   /** A boulder hitting the bear faster than this spooks it. [0, 10] */
@@ -115,6 +121,8 @@ export const BOULDERS = {
   lethalSpeed: 4.5,
   /** Within this distance (beyond the boulder's edge) he counts as "in danger". [10, 200] */
   dangerDistance: 70,
+  /** A boulder rolling at him that will arrive within this long counts as danger, even if he hasn't seen it. [0, 3000] */
+  dangerMs: 900,
   /** Smallest rolling boulder (radius). [8, 40] */
   minRadius: 18,
   /** Biggest rolling boulder (radius). [8, 50] */
@@ -127,6 +135,14 @@ export const BOULDERS = {
   density: 0.005,
   /** Boulders older than this disappear. [5000, 120000] */
   lifetimeMs: 30000,
+  /** Boulders only start once he's at least this far below where they come from, so none land on or behind him. [0, 600] */
+  spawnClearance: 150,
+  /** A boulder slower than this is just a rock: it can't flatten him, however he bumps into it. [0, 5] */
+  restSpeed: 1.5,
+  /** A boulder from the sky hitting another boulder faster than this smashes both to gravel. [0, 15] */
+  smashSpeed: 3,
+  /** A boulder that's been lying still this long crumbles away, so slopes don't silt up. [1000, 60000] */
+  crumbleMs: 8000,
 };
 
 export const ENERGY = {
