@@ -8,6 +8,8 @@ export interface Pillar {
   body: Matter.Body;
   x: number;
   baseY: number;
+  /** Height of the whole body; only the top `h` px stick out of the ground. */
+  fullH: number;
   targetH: number;
   h: number;
   phase: 'windup' | 'rise' | 'hold' | 'sink';
@@ -35,7 +37,7 @@ export interface PowerHooks {
 }
 
 /** Pillar bodies are this tall; only the top `h` px stick out of the ground. */
-export const PILLAR_FULL_H = POWERS.earth.maxHeight + 160;
+const pillarFullH = () => POWERS.earth.maxHeight + 160;
 
 /** Gust strength for a drag of `len` px (shared with the input preview). */
 export function gustStrength(len: number) {
@@ -85,13 +87,14 @@ export class GodPowers {
       live[0].phase = 'sink';
       live[0].phaseAt = now;
     }
-    const body = Matter.Bodies.rectangle(x, baseY + PILLAR_FULL_H / 2 + 2, cfg.width, PILLAR_FULL_H, {
+    const fullH = pillarFullH();
+    const body = Matter.Bodies.rectangle(x, baseY + fullH / 2 + 2, cfg.width, fullH, {
       isStatic: true,
       friction: 0.9,
       label: 'pillar',
     });
     Matter.Composite.add(this.world, body);
-    this.pillars.push({ id: nextPillarId++, body, x, baseY, targetH: h, h: 0, phase: 'windup', phaseAt: now });
+    this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now });
     this.hooks.onUse('earth');
   }
 
@@ -153,7 +156,7 @@ export class GodPowers {
           p.h = Math.max(0, p.h - (cfg.sinkSpeed * dt) / 1000);
           break;
       }
-      Matter.Body.setPosition(p.body, { x: p.x, y: p.baseY - p.h + PILLAR_FULL_H / 2 + 2 });
+      Matter.Body.setPosition(p.body, { x: p.x, y: p.baseY - p.h + p.fullH / 2 + 2 });
     }
     for (let i = this.pillars.length - 1; i >= 0; i--) {
       const p = this.pillars[i];

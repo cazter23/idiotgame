@@ -25,7 +25,8 @@ Then open the URL Vite prints (usually http://localhost:5173).
 
 All powers cost **Faith** (the yellow bar), which regenerates.
 
-Dev shortcut: `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, summit ≈ 6550).
+Dev shortcuts: `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, summit ≈ 6550).
+`?tune` opens the tuning panel: every gameplay number as a slider, live, with "Copy changes" to hand them to an agent.
 
 ## How it works (design)
 
@@ -58,6 +59,7 @@ Tech: TypeScript, Vite, Three.js (rendering), Matter.js (physics). Everything is
 for now; real CC0 art is on the task board.
 
 ```bash
+npm test              # the test suite: hazards, powers, shrines, ragdoll, house rules
 npm run sim -- 60     # run the mountain headless for 60 s and watch Gary die unattended
 ```
 

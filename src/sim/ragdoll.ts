@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT } from './config';
+import { CAT, RAGDOLL } from './config';
 import type { DeathKind } from './gary';
 import type { PondDef, Pt } from './level';
 
@@ -59,9 +59,6 @@ interface Joint {
   /** Allowed range of b.angle - a.angle, or null for a free joint (shoulders). */
   limit: [number, number] | null;
 }
-
-/** How long a pancaked Gary stays flat before he boings back up. */
-export const PANCAKE_MS = 1300;
 
 /** Ragdoll parts never collide with each other: one shared negative group. */
 const RAGDOLL_GROUP = -7;
@@ -260,7 +257,7 @@ export class Ragdoll {
       this.holdUntil = 0;
       for (const b of this.bodies) {
         Matter.Body.setStatic(b, false);
-        Matter.Body.setVelocity(b, { x: -this.facing * 0.8, y: -7 });
+        Matter.Body.setVelocity(b, { x: -this.facing * 0.8, y: -RAGDOLL.pancakeBoing });
       }
       Matter.Body.setAngularVelocity(this.parts.torso, -this.facing * 0.06);
     }

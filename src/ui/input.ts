@@ -49,6 +49,8 @@ export class Input implements AimPreview {
 
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
+      // Typing in a text box (the tuning panel) shouldn't drop boulders.
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const k = e.key.toLowerCase();
       const w = this.world();
       if (k === 'f' || k === ' ') {

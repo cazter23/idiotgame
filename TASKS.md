@@ -9,7 +9,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 ## Now
 
 ### C1: Ragdoll and slapstick death system
-- **status:** in review · **owner:** claude · **branch:** `claude/C1-ragdoll`
+- **status:** done · **owner:** claude · **branch:** `claude/C1-ragdoll`
 - On death, Gary turns into a Matter.js ragdoll **in the sim** (head, torso, limbs on constraints). It inherits
   the velocity that killed him, so he tumbles, bounces off rocks and flops down slopes instead of freezing in a pose.
 - Each death kind gets its own gag: boulder → pancake that peels back up; bear → tossed and spinning; spikes →
@@ -21,6 +21,13 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
   `bootL`/`bootR` and `deadFace`, plus `makeBeanie`/`makeBoot`), `src/sim/hazards.ts` (bear and boulder collision
   categories), `src/sim/config.ts` (categories, `RAGDOLL`, respawn delay 2.2 → 2.6 s), `src/render/renderer.ts`
   (camera follows the ragdoll, souvenir view).
+
+### T1: Every tuning number in config, a test suite, PR checks, tuning panel
+- **status:** in review · **owner:** claude · **branch:** `claude/T1-config-tests`
+- Move every gameplay number into `src/sim/config.ts` with a plain-English comment. Add a headless test suite
+  (`npm test`), a GitHub check that runs it on every PR, and an in-game tuning panel (`?tune`).
+- **touches:** `src/sim/*` (numbers only, plus a seeded random generator), `tests/` (new), `.github/workflows/` (new),
+  `src/ui/tune.ts` + `tune.css` + `config-docs.ts` (new), `src/main.ts`, one line in `src/ui/input.ts`, docs.
 
 ### A1: Art direction
 - **status:** done · **owner:** gemini · **branch:** `gemini/A1-art-direction`
@@ -105,18 +112,22 @@ GitHub Pages workflow that builds `dist/` on every push to `main`, so there's al
 **touches:** `.github/workflows/`
 
 ### P1: Fix shrine/miracle peril windows so Bear, Chasm, and Boulder saves earn checkpoints
+- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
 Playtest found that players routinely earn Shrine #1 at Pond #1 (`16 m`), then get zero shrines across Bear #1, the Chasm, and Boulder Slope #1 — so dying on the boulder slope (`56 m`) sends you all the way back to `16 m`. Root cause: `Sim.updatePeril()` requires `inPeril` for `> 250 ms` plus a power within 700 ms, while `Bear.obsess()` only marks peril at `d < 130` (killing at `d < 60`, leaving a ~90 ms window at closing speed) and `Chasm.obsess()` only marks peril *after* Gary drops through the rope bridge into the pit (`y > topY + 8`). Clean proactive saves (scaring the bear, gusting Gary over the chasm, blocking a rolling boulder) should also earn miracle/shrine credit.
 **touches:** `src/sim/sim.ts`, `src/sim/hazards.ts`, `src/sim/config.ts`
 
 ### P2: Fix floating gravestones when Gary dies airborne or on a pillar
+- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
 Dying while elevated (on a raised earth pillar, bouncing off a boulder, or tossed mid-air by a bear/gust) spawns gravestones floating in midair or stuck in pine trees. In `Sim.killGary()`, `Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x))` picks the *higher* point in y-down coordinates instead of snapping down to `terrain.heightAt(g.x)`.
 **touches:** `src/sim/sim.ts`
 
 ### P3: Improve Bear fairness (spook duration, flee direction, rear hitbox)
+- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
 Three unfair behaviours spotted at Bear #1 and Bear #2: (1) `"The bear is spooked and runs off."` (`4000 ms`) ends too quickly and the bear halts at `±150 px`, often turning lethal again right in front of Gary; (2) dropping a boulder to the right of the bear sets `fleeDir = -1`, sending the spooked bear running straight left *through* Gary; (3) the proximity kill (`d < GARY.radius + 44`) mauls Gary even when he brushes the bear's back while it faces away. Bias flee direction away from Gary, give a clearer/longer recovery window, and bias the maul check toward the bear's front.
 **touches:** `src/sim/hazards.ts`, `src/sim/config.ts`
 
 ### P4: Fix Pond #2 → Bear #2 spawn-aggro trap
+- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
 At Pond #2 (`x = 4100..4340`), Bear #2 (`minX = 4560`) is already peeking onto the right edge of the screen before Gary exits the water. Worse, earning a shrine on the Pond #2 exit lip (`84 m`) respawns Gary directly inside Bear #2's `330 px` lure radius — he yells `! BEAR!! HUG!!` immediately on spawn and sprints straight into the bear within ~2 seconds. Add breathing room between Pond #2 and Bear #2 (or a brief post-respawn lure grace period).
 **touches:** `src/sim/level.ts`, `src/sim/hazards.ts`
 
@@ -125,6 +136,7 @@ Approaching the chasm (`x = 2650..2900`), Gary yells `! SHINY!!` and the red dot
 **touches:** `src/sim/hazards.ts`, `src/render/renderer.ts`, `src/render/world.ts`, `src/render/models.ts`
 
 ### P6: Fix Boulder Slope fairness, summit chase-back, and stationary god-boulders
+- **status:** claimed · **owner:** claude · **branch:** `claude/T2-playtest-fixes` (after T1)
 Three boulder issues found on Slopes #1 and #2: (1) right beside the Summit flag (`141 m`), Gary spotted a boulder rolling downhill behind him (`! BALL!!`), turned around, and chased it all the way down to `128 m` before dying (and `"Rumbling from up the slope..."` still fires on the flat summit lip); (2) dropping a god-boulder (`F`/`Space`) on a slope adds another rolling lethal hazard to the downhill pileup rather than shattering or neutralizing incoming boulders; (3) slow/stationary god-boulders perched on pillars or slope piles keep their lethal halo and still smite Gary when he hops beside them (`rel > 4.5` triggered by Gary's own jump speed).
 **touches:** `src/sim/hazards.ts`, `src/sim/sim.ts`, `src/sim/level.ts`, `src/sim/config.ts`
 

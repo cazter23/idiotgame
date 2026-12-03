@@ -1,11 +1,11 @@
 import Matter from 'matter-js';
-import { CAT, ENERGY, GARY, POWERS, PX_PER_METRE, RAGDOLL, RESPAWN_MS, TICK_MS } from './config';
+import { BEAR, BOULDERS, CAT, ENERGY, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, TICK_MS } from './config';
 import { buildLevel, type LevelDef, type Pt } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind } from './gary';
 import { Bear, BoulderZone, Chasm, Pond, RollingBoulder, type Ctx, type Hazard } from './hazards';
 import { GodPowers, type PowerKind } from './powers';
-import { PANCAKE_MS, Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
+import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 
 export interface Shrine {
   x: number;
@@ -81,7 +81,11 @@ export class Sim implements Ctx {
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
 
-  constructor(opts: { startX?: number } = {}) {
+  /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
+  readonly random: () => number;
+
+  constructor(opts: { startX?: number; seed?: number } = {}) {
+    this.random = mulberry32(opts.seed ?? Math.floor(Math.random() * 2 ** 32));
     // Extra constraint iterations keep the ragdoll's joints from stretching.
     this.engine = Matter.Engine.create({ positionIterations: 8, velocityIterations: 6, constraintIterations: 4 });
     this.engine.gravity.y = 1;
@@ -103,7 +107,7 @@ export class Sim implements Ctx {
       onGust: (x, y, dx, dy, s) => this.applyGust(x, y, dx, dy, s),
       onBoulder: (x, y) => {
         const b = new RollingBoulder(this, x, y, POWERS.boulder.radius, true, POWERS.boulder.density);
-        Matter.Body.setVelocity(b.body, { x: 0, y: 6 });
+        Matter.Body.setVelocity(b.body, { x: 0, y: POWERS.boulder.dropSpeed });
         this.addHazard(b);
       },
       denied: () => this.events.push({ type: 'denied' }),
@@ -146,7 +150,7 @@ export class Sim implements Ctx {
     g.kill(this.now, cause, kind);
     this.deaths++;
     this.graves.push({ x: g.x, y: Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x)), kind });
-    this.respawnAt = this.now + RESPAWN_MS;
+    this.respawnAt = this.now + GARY.respawnMs;
     this.pendingShrine = null;
     this.peril.since = null;
     this.events.push({ type: 'death', cause, kind, x: g.x, y: g.y });
@@ -215,8 +219,8 @@ export class Sim implements Ctx {
       case 'mauled': {
         // The bear swats him back down the mountain, spinning.
         const dir = this.killerAt ? Math.sign(g.x - this.killerAt.x) || -f : -f;
-        spawn.vel = { x: dir * 5.5, y: -10 };
-        spawn.spin = dir * 0.22;
+        spawn.vel = { x: dir * RAGDOLL.bearTossX, y: -RAGDOLL.bearTossY };
+        spawn.spin = dir * RAGDOLL.bearSpin;
         spawn.ignore = CAT.bear;
         spawn.ignoreMs = 600;
         Object.assign(pose, { shL: -2.2, shR: 1.2, hipL: -1.2, knL: 0.4 });
@@ -228,9 +232,9 @@ export class Sim implements Ctx {
         // Pancake: frozen flat where he stood (the renderer squashes him), then boing.
         // Arms and legs out, so he's a starfish when the renderer turns him to face you.
         spawn.vel = { x: 0, y: 0 };
-        spawn.holdMs = PANCAKE_MS;
+        spawn.holdMs = RAGDOLL.pancakeMs;
         spawn.ignore = CAT.boulder;
-        spawn.ignoreMs = PANCAKE_MS + 300;
+        spawn.ignoreMs = RAGDOLL.pancakeMs + 300;
         Object.assign(pose, { shL: -1.1, elL: 0, shR: 1.1, elR: 0, hipL: -0.35, knL: 0, hipR: 0.35, knR: 0 });
         lost = 'boot';
         break;
@@ -255,12 +259,12 @@ export class Sim implements Ctx {
         const dx = post.x - pre.x;
         const dy = post.y - pre.y;
         const hit = Math.hypot(dx, dy) || 1;
-        const bounce = Math.min(8, hit * 0.45);
+        const bounce = Math.min(RAGDOLL.maxBounce, hit * RAGDOLL.bounce);
         spawn.vel = { x: post.x + (dx / hit) * bounce, y: post.y + (dy / hit) * bounce - 1.5 };
         const sx = Math.sign(pre.x) || f;
-        spawn.spin = kind === 'flung' ? sx * 0.3 : sx * Math.min(0.2, 0.05 + Math.abs(pre.x) * 0.02);
+        spawn.spin = kind === 'flung' ? sx * RAGDOLL.flungSpin : sx * Math.min(0.2, 0.05 + Math.abs(pre.x) * 0.02);
         Object.assign(pose, { shL: -2.6, shR: 1.0, hipL: -1.4, knL: 0.2, knR: 1.6 });
-        lost = Math.random() < 0.7 ? 'beanie' : 'boot';
+        lost = this.random() < 0.7 ? 'beanie' : 'boot';
       }
     }
     spawn.pose = pose;
@@ -276,8 +280,8 @@ export class Sim implements Ctx {
       const src = lost === 'beanie' ? rd.parts.head : rd.parts.shinR;
       const v = src.velocity;
       // Pops off with some of his momentum, so it lands nearby rather than at base camp.
-      const pop = { x: v.x * 0.4 + (Math.random() - 0.5) * 4, y: v.y * 0.4 - 2 - Math.random() * 2.5 };
-      this.souvenirs.push(new Souvenir(this.world, lost, src.position.x, src.position.y, pop, (Math.random() - 0.5) * 0.6));
+      const pop = { x: v.x * 0.4 + (this.random() - 0.5) * 4, y: v.y * 0.4 - 2 - this.random() * 2.5 };
+      this.souvenirs.push(new Souvenir(this.world, lost, src.position.x, src.position.y, pop, (this.random() - 0.5) * 0.6));
       rd.lost = lost === 'beanie' ? 'beanie' : 'bootR';
       while (this.souvenirs.length > RAGDOLL.maxSouvenirs) {
         Matter.Composite.remove(this.world, this.souvenirs.shift()!.body);
@@ -292,7 +296,7 @@ export class Sim implements Ctx {
 
   private impactCause(now: number): [string, DeathKind] {
     const g = this.gary;
-    if (now - g.lastGodTouchAt < 2500) {
+    if (now - g.lastGodTouchAt < GARY.blameMs) {
       switch (g.lastGodTouchKind) {
         case 'gust':
           return ['Blown into the scenery by divine wind. (That was you.)', 'flung'];
@@ -328,7 +332,7 @@ export class Sim implements Ctx {
           if (s && s.y > g.y + GARY.radius * 0.35) g.lastGroundAt = now;
         }
         if (other.label === 'pillar' && this.powers.isRisingPillar(other)) {
-          g.ignoreImpactUntil = now + 150;
+          g.ignoreImpactUntil = now + POWERS.earth.liftGraceMs;
           g.lastGodTouchAt = now;
           g.lastGodTouchKind = 'earth';
         }
@@ -339,7 +343,7 @@ export class Sim implements Ctx {
             g.lastGodTouchAt = now;
             g.lastGodTouchKind = 'boulder';
           }
-          if (rel > 4.5) {
+          if (rel > BOULDERS.lethalSpeed) {
             const chasing = g.target?.kind === 'boulder' && (g.target as RollingBoulder).body === other;
             if (god) this.killGary('Smitten by a rock from the heavens. (That was you.)', 'smitten');
             else this.killGary(chasing ? 'Tried to catch a boulder.' : 'Flattened by a boulder.', 'flattened');
@@ -355,7 +359,7 @@ export class Sim implements Ctx {
         const other2 = o === a ? b : a;
         const rel = Math.hypot(o.velocity.x - other2.velocity.x, o.velocity.y - other2.velocity.y);
         for (const bear of this.bears) {
-          if (other2 === bear.body && rel > 3) bear.scare(now, o.position.x);
+          if (other2 === bear.body && rel > BEAR.boulderScareSpeed) bear.scare(now, o.position.x);
         }
         if (other2.isStatic && rel > 6) {
           this.events.push({ type: 'boulderLanded', x: o.position.x, y: o.position.y, god: o.label === 'godBoulder' });
@@ -392,15 +396,15 @@ export class Sim implements Ctx {
       Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
       if (body === this.gary.body) {
         const g = this.gary;
-        g.ignoreImpactUntil = now + 120;
-        g.waterGraceUntil = now + 450;
+        g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
+        g.waterGraceUntil = now + POND.gustGraceMs;
         g.lastGodTouchAt = now;
         g.lastGodTouchKind = 'gust';
         g.lastGroundAt = -1e9;
-        if (dv > 3) g.daze(now, dv > 6);
+        if (dv > GARY.gustDazeSpeed) g.daze(now, dv > GARY.gustScrambleSpeed);
       }
       for (const bear of this.bears) {
-        if (bear.body === body && s * falloff > 5) bear.scare(now, bear.x - dx * 100);
+        if (bear.body === body && s * falloff > BEAR.gustScareStrength) bear.scare(now, bear.x - dx * 100);
       }
     }
   }
@@ -422,18 +426,18 @@ export class Sim implements Ctx {
     const g = this.gary;
     if (!g.alive || this.won) return;
     const v = g.body.velocity;
-    const inPeril = g.engaging || g.drown > 0.25 || (!g.grounded(now) && !g.inWater && v.y > 9);
+    const inPeril = g.engaging || g.drown > SHRINES.drownLevel || (!g.grounded(now) && !g.inWater && v.y > SHRINES.fallSpeed);
     if (inPeril) {
       if (this.peril.since === null) {
         // A power used just before the danger started counts too (you saw it coming).
         this.peril.since = now;
-        this.peril.helped = now - this.lastPower.at < 700;
+        this.peril.helped = now - this.lastPower.at < SHRINES.powerLeadMs;
         this.peril.helper = this.lastPower.kind;
       }
       this.peril.last = now;
-    } else if (this.peril.since !== null && now - this.peril.last > 1000 && g.grounded(now)) {
-      if (this.peril.helped && this.peril.last - this.peril.since > 250) {
-        this.pendingShrine = { until: now + 12000, helper: this.peril.helper };
+    } else if (this.peril.since !== null && now - this.peril.last > SHRINES.calmMs && g.grounded(now)) {
+      if (this.peril.helped && this.peril.last - this.peril.since > SHRINES.minPerilMs) {
+        this.pendingShrine = { until: now + SHRINES.buildWindowMs, helper: this.peril.helper };
       }
       this.peril.since = null;
       this.peril.helped = false;
@@ -464,7 +468,7 @@ export class Sim implements Ctx {
     g.target = null;
     g.setState('pray', now);
     g.say('A MIRACLE!!', 1800);
-    if (this.shrines.some((s) => Math.abs(s.x - g.x) < 350)) {
+    if (this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing)) {
       this.message('Gary gives thanks to the shrine nearby.');
       return;
     }
@@ -508,4 +512,16 @@ export class Sim implements Ctx {
     this.powers.enabled = false;
     this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
   }
+}
+
+/** Small, fast seeded random number generator (mulberry32). */
+function mulberry32(seed: number) {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
 }
