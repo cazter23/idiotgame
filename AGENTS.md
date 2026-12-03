@@ -44,7 +44,7 @@ diorama with a fixed side-on camera, and all gameplay happens on one 2D plane.
 ## Checks before every PR
 
 ```bash
-npm run typecheck          # the game and the tests
+npm run typecheck          # the game, the tests and scripts/
 npm test                   # headless test suite, about a second
 npm run build
 npm run sim -- 60          # watch a headless 60 s run with no god helping
@@ -90,6 +90,12 @@ ragdoll...). A test enforces this:
 Open the game with `?tune` for the tuning panel: a slider for every number, applied live and saved in that browser.
 "Copy changes" gives a list the human can paste to an agent; making it permanent means editing `config.ts`.
 
+To see what a change does to a whole climb, run the bot: `npm run bot` plays the mountain 10 times like a decent
+human (600 ms reactions, the obvious save for each hazard) and reports how many runs reach the sun, how long they take,
+and where and how Gary dies. Try changes without editing anything: `npm run bot -- 600 10 BOULDERS.lureRadius=300`.
+`-v` prints the story of each death. `tests/fairness.test.ts` checks every hazard gives at least 1.2 s between Gary's
+`?` and his death: keep it passing.
+
 ### Headless browser testing
 
 The page exposes `window.__game = { sim, renderer, worldToScreen(x, y) }`. You can drive real input with
@@ -111,6 +117,7 @@ src/
   main.ts    Wires them together: fixed-timestep loop, event queue, restart.
 scripts/
   simulate.ts  Runs the sim headless in Node (`npm run sim`).
+  bot.ts       Plays the whole mountain like a decent human and reports how it went (`npm run bot`).
 tests/         The test suite (`npm test`).
 ```
 

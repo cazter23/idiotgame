@@ -9,6 +9,7 @@
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "sim": "tsx scripts/simulate.ts",
+    "bot": "tsx scripts/bot.ts",
     "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
