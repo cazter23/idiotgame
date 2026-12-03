@@ -129,10 +129,12 @@ Three boulder issues found on Slopes #1 and #2: (1) right beside the Summit flag
 **touches:** `src/sim/hazards.ts`, `src/sim/sim.ts`, `src/sim/level.ts`, `src/sim/config.ts`
 
 ### P7: Adapt camera lookahead when Gary is pushed or chases downhill
+- **status:** claimed · **owner:** gemini · **branch:** `gemini/V2-camera-hud`
 `Renderer.desiredTarget()` always looks `+5` units to the right (`toX(g.x) + 5`), pinning Gary ~30% from the left edge of the screen even when he is blown backwards or runs left chasing a boulder (`! BALL!!`). Smoothly reduce or bias horizontal lookahead when Gary moves left so downhill hazards and landing zones stay visible.
 **touches:** `src/render/renderer.ts`
 
 ### P8: HUD & controls clarity (Faith cost labels, cursor aiming marker, HUD contrast, singular grammar)
+- **status:** claimed · **owner:** gemini · **branch:** `gemini/V2-camera-hud`
 Four UI/control friction points from playtesting: (1) the two black tick marks on the Faith bar (`30%`, `35%`) have no icons/labels and gust's variable cost isn't previewed while dragging; (2) `Q` and `F`/`Space` act at the cursor's world position without an aiming reticle, drift as the camera pans, and aim at `(0, 0)` if pressed before the mouse moves; (3) white HUD text (`ALTITUDE`, `DEATHS`, win subtitle, bottom controls) loses contrast over white clouds, mountain snowcaps, and chasm spikes — add subtle dark backing pills; (4) win card pluralizes `"1 deaths"` and `"1 miracles"` when the count is `1`.
 **touches:** `src/ui/hud.ts`, `src/ui/hud.css`, `src/ui/input.ts`, `src/render/renderer.ts`
 
@@ -141,6 +143,7 @@ Earth pillars only pulse `scale.x` by 6% during the last `1.2 s` before sinking,
 **touches:** `src/render/world.ts`, `src/render/models.ts`
 
 ### P10: Clear active gust drag preview on `R` restart
+- **status:** claimed · **owner:** gemini · **branch:** `gemini/V2-camera-hud`
 Pressing `R` resets the simulation, HUD, and world cleanly, but `Input.dragStart` is not cleared. Pressing `R` while holding left-click leaves a stale gust arrow on screen that fires into the fresh run on mouse release.
 **touches:** `src/ui/input.ts`, `src/main.ts`
 
