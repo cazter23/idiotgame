@@ -20,6 +20,7 @@ function restart() {
   sim = new Sim({ startX });
   renderer.setSim(sim);
   hud.reset();
+  input.reset();
 }
 const input = new Input(renderer, () => sim, restart);
 if (tuning) new TunePanel(container, restart);
@@ -42,7 +43,7 @@ function frame(t: number) {
   renderer.onEvents(events);
   hud.onEvents(events, sim);
   renderer.render(dt, input);
-  hud.update(sim, renderer);
+  hud.update(sim, renderer, input);
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);
