@@ -13,7 +13,10 @@ export function bakeStatic(root: THREE.Object3D): THREE.Group {
     const m = o as THREE.Mesh;
     if (!m.isMesh || Array.isArray(m.material)) return;
     const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
-    for (const name of Object.keys(g.attributes)) if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    const hasMap = Boolean((m.material as THREE.MeshToonMaterial).map);
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal' && !(hasMap && name === 'uv')) g.deleteAttribute(name);
+    }
     g.applyMatrix4(m.matrixWorld);
     let entry = byMat.get(m.material);
     if (!entry) {

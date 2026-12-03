@@ -29,8 +29,27 @@ export function toon(color: number, opts: { emissive?: number; transparent?: boo
   return m;
 }
 
-export function toonVertexColors() {
-  return new THREE.MeshToonMaterial({ vertexColors: true, gradientMap: ramp });
+const texturedToonCache = new Map<string, THREE.MeshToonMaterial>();
+
+/** Cached 3-step toon material with a colour texture map (for UV-textured glTF models). */
+export function toonTextured(map: THREE.Texture, color = 0xffffff, opts: { emissive?: number; side?: THREE.Side } = {}) {
+  const key = `${map.uuid}|${color}|${opts.emissive ?? 0}|${opts.side ?? THREE.FrontSide}`;
+  let m = texturedToonCache.get(key);
+  if (!m) {
+    m = new THREE.MeshToonMaterial({
+      map,
+      color,
+      gradientMap: ramp,
+      emissive: opts.emissive ?? 0x000000,
+      side: opts.side ?? THREE.FrontSide,
+    });
+    texturedToonCache.set(key, m);
+  }
+  return m;
+}
+
+export function toonVertexColors(map?: THREE.Texture) {
+  return new THREE.MeshToonMaterial({ vertexColors: true, map: map ?? null, gradientMap: ramp });
 }
 
 const outlineMat = new THREE.ShaderMaterial({
@@ -47,6 +66,7 @@ const outlineMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
 });
 
+const outlineMatCache = new Map<number, THREE.ShaderMaterial>([[0.035, outlineMat]]);
 const outlineGeoCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
 /**
@@ -63,8 +83,13 @@ export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035): T {
     geo.computeVertexNormals();
     outlineGeoCache.set(mesh.geometry, geo);
   }
-  const mat = thickness === 0.035 ? outlineMat : outlineMat.clone();
-  if (mat !== outlineMat) (mat as THREE.ShaderMaterial).uniforms.thickness.value = thickness;
+  const key = Math.round(thickness * 10000) / 10000;
+  let mat = outlineMatCache.get(key);
+  if (!mat) {
+    mat = outlineMat.clone();
+    mat.uniforms.thickness.value = key;
+    outlineMatCache.set(key, mat);
+  }
   const o = new THREE.Mesh(geo, mat);
   o.castShadow = false;
   o.receiveShadow = false;

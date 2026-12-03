@@ -1,9 +1,10 @@
 import * as THREE from 'three';
 import { outline, part, toon } from './materials';
+import { cloneAsset, cloneRawAsset, type AssetId } from './assets';
 
-// Placeholder models built from primitives. This file is the natural place to swap
-// in real glTF art later: keep the returned rig shapes (named pivots) the same and
-// the animation code in gary-view.ts / world.ts keeps working.
+// 3D models for characters, hazards, and props. Environment and prop functions
+// clone preloaded CC0 glTF assets synchronously and fall back to primitives if
+// an asset fails to load. Gary remains procedural until A2.
 
 export const COLORS = {
   skin: 0xffd1a6,
@@ -333,6 +334,69 @@ export function makeBear(): BearRig {
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
+
+  const raw = cloneRawAsset('bear');
+  if (raw) {
+    const scale = 0.96;
+    const rigWrap = new THREE.Group();
+    rigWrap.scale.setScalar(scale);
+    rigWrap.position.y = -0.56;
+    body.add(rigWrap);
+
+    const torso = raw.getObjectByName('torso');
+    const headMesh = raw.getObjectByName('head');
+    const legNames = ['legFL', 'legFR', 'legBL', 'legBR'];
+    const legMeshes = legNames.map((n) => raw.getObjectByName(n));
+
+    if (torso && headMesh && legMeshes.every(Boolean)) {
+      const styleMesh = (obj: THREE.Object3D, thickness: number) => {
+        obj.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || m.name === 'outline') return;
+          m.castShadow = true;
+          m.receiveShadow = true;
+          outline(m, thickness / scale);
+        });
+      };
+
+      styleMesh(torso, 0.026);
+      rigWrap.add(torso);
+
+      const head = new THREE.Group();
+      head.position.copy(headMesh.position);
+      headMesh.position.set(0, 0, 0);
+      styleMesh(headMesh, 0.024);
+      head.add(headMesh);
+      rigWrap.add(head);
+
+      // Expressive cartoon eyes mounted on the head so scared bulging reads clearly from side-on.
+      const eyes: THREE.Mesh[] = [];
+      for (const z of [-0.21, 0.05]) {
+        const eye = part(new THREE.SphereGeometry(0.06, 10, 8), 0xffffff, { outline: 0.014 });
+        eye.position.set(0.27, 0.11, z);
+        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), toon(COLORS.ink));
+        pupil.position.set(0.044, 0, z > 0 ? 0.012 : -0.012);
+        eye.add(pupil);
+        head.add(eye);
+        eyes.push(eye);
+      }
+
+      const legs: THREE.Group[] = [];
+      for (const lm of legMeshes) {
+        const pivot = new THREE.Group();
+        pivot.position.copy(lm!.position);
+        lm!.position.set(0, 0, 0);
+        styleMesh(lm!, 0.022);
+        pivot.add(lm!);
+        rigWrap.add(pivot);
+        legs.push(pivot);
+      }
+
+      return { root, body, head, legs, eyes };
+    }
+  }
+
+  // Primitive fallback if bear.glb failed to load.
   const torso = part(new THREE.SphereGeometry(0.5, 20, 14), COLORS.bear, { outline: 0.04 });
   torso.scale.set(1.75, 1.0, 1.0);
   torso.position.y = 0.05;
@@ -383,20 +447,37 @@ export function makeBear(): BearRig {
 
 // ------------------------------------------------------------------ Props
 
-/** A lumpy low-poly boulder of radius r (units). */
-export function makeBoulder(r: number, god: boolean) {
-  const g = new THREE.IcosahedronGeometry(r, 1);
-  const pos = g.attributes.position;
-  const v = new THREE.Vector3();
-  for (let i = 0; i < pos.count; i++) {
-    v.fromBufferAttribute(pos, i);
-    const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3) * Math.cos(v.z * 7.7);
-    v.multiplyScalar(n);
-    pos.setXYZ(i, v.x, v.y, v.z);
-  }
-  const mesh = part(facet(g), god ? 0x9aa0bd : COLORS.rock, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
+/** A lumpy low-poly boulder matching its physics circle radius r (units). */
+export function makeBoulder(r: number, god: boolean, variant = 0) {
   const group = new THREE.Group();
-  group.add(mesh);
+  // Rock_3 is chunky/nearly spherical (~1.1:1.2:1.0), matching the physics circle cleanly while rolling.
+  const model = cloneAsset('rock3', {
+    radius: r * 1.06,
+    scaleXYZ: [1.0, 1.08, 1.0],
+    groundBase: false,
+    outline: 0.032,
+    tint: god ? 0x9aa4c2 : COLORS.rock,
+    emissive: god ? 0x2a2410 : 0,
+  });
+
+  if (model) {
+    // Vary the static orientation per boulder so consecutive rolling rocks look distinct.
+    model.rotation.set((variant % 3) * 0.9, (variant % 5) * 1.2, 0);
+    group.add(model);
+  } else {
+    const g = new THREE.IcosahedronGeometry(r, 1);
+    const pos = g.attributes.position;
+    const v = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i);
+      const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3) * Math.cos(v.z * 7.7);
+      v.multiplyScalar(n);
+      pos.setXYZ(i, v.x, v.y, v.z);
+    }
+    const mesh = part(facet(g), god ? 0x9aa0bd : COLORS.rock, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
+    group.add(mesh);
+  }
+
   if (god) {
     const halo = new THREE.Mesh(
       new THREE.TorusGeometry(r * 1.25, 0.05, 6, 24),
@@ -408,7 +489,31 @@ export function makeBoulder(r: number, god: boolean) {
   return group;
 }
 
-export function makeTree(scale: number, hue: number) {
+const PINE_PALETTE = [0x2f7d44, 0x3b8c4a, 0x4b9944] as const;
+const BIRCH_PALETTE = [0x67b344, 0x7ac24b] as const;
+
+export function makeTree(scale: number, hue: number, kind: 'pine' | 'birch' | 'dead' = 'pine', variant = 0) {
+  const pines: AssetId[] = ['pine1', 'pine2', 'pine3'];
+  const assetId: AssetId = kind === 'birch' ? 'birch' : kind === 'dead' ? 'deadTree' : pines[variant % pines.length];
+  const colorIdx = Math.abs(Math.floor(hue * 100) + variant);
+  const materialOverrides: Record<string, { color?: number; emissive?: number }> | undefined =
+    kind === 'pine'
+      ? { Green: { color: PINE_PALETTE[colorIdx % PINE_PALETTE.length] } }
+      : kind === 'birch'
+        ? {
+            Green: { color: BIRCH_PALETTE[colorIdx % BIRCH_PALETTE.length] },
+            DarkGreen: { color: 0x4b8f38 },
+          }
+        : undefined;
+
+  const model = cloneAsset(assetId, {
+    height: (kind === 'dead' ? 2.6 : 3.0) * scale,
+    baked: true,
+    outline: 0.022,
+    materialOverrides,
+  });
+  if (model) return model;
+
   const g = new THREE.Group();
   const trunk = part(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 7), COLORS.wood, { outline: 0.02 });
   trunk.position.y = 0.4;
@@ -423,7 +528,19 @@ export function makeTree(scale: number, hue: number) {
   return g;
 }
 
-export function makeRock(scale: number) {
+export function makeRock(scale: number, mossy = false, variant = 0) {
+  // Rock_1 / Rock_Moss_1 are taller standing stones; widen them slightly so they read as grounded crags.
+  const tall = variant % 3 === 0;
+  const assetId: AssetId = mossy ? (tall ? 'rockMoss1' : 'rockMoss4') : tall ? 'rock1' : 'rock3';
+  const model = cloneAsset(assetId, {
+    height: (tall ? 0.72 : 0.92) * scale,
+    scaleXYZ: tall ? [1.45, 1, 1.35] : [1, 1, 1],
+    baked: true,
+    outline: 0.022,
+    materialOverrides: mossy ? { Green: { color: 0x5cad44 } } : undefined,
+  });
+  if (model) return model;
+
   const mesh = part(facet(new THREE.DodecahedronGeometry(0.5, 0)), COLORS.rock, { outline: 0.03 });
   mesh.scale.set(scale * 1.3, scale * 0.8, scale);
   mesh.position.y = scale * 0.25;
@@ -432,15 +549,167 @@ export function makeRock(scale: number) {
   return grp;
 }
 
-/** A wobbly cairn with a little flame: what Gary builds when he witnesses a miracle. */
+export function makeBush(scale: number, berries = false) {
+  const model = cloneAsset(berries ? 'bushBerries' : 'bush', {
+    height: 0.85 * scale,
+    baked: true,
+    outline: 0.02,
+    materialOverrides: {
+      Green: { color: berries ? 0x3b8e46 : 0x4ca146 },
+      Berry: { color: 0xe64545 },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const s = part(new THREE.SphereGeometry(0.38 * scale, 10, 8), 0x4ca146, { outline: 0.02 });
+  s.position.y = 0.3 * scale;
+  g.add(s);
+  return g;
+}
+
+export function makeGrassTuft(scale: number) {
+  const model = cloneAsset('grass', {
+    height: 0.42 * scale,
+    baked: true,
+    outline: false,
+    castShadow: false,
+    materialOverrides: { Green: { color: 0x5cb844 } },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const c = new THREE.Mesh(new THREE.ConeGeometry(0.12 * scale, 0.35 * scale, 5), toon(0x5cb844));
+  c.position.y = 0.17 * scale;
+  g.add(c);
+  return g;
+}
+
+export function makeFlowers(scale: number) {
+  const model = cloneAsset('flowers', {
+    height: 0.42 * scale,
+    baked: true,
+    outline: false,
+    castShadow: false,
+    materialOverrides: {
+      Green: { color: 0x54ad42 },
+      Yellow: { color: 0xffd54f },
+      Cyan: { color: 0x80d8ff },
+    },
+  });
+  if (model) return model;
+  return makeGrassTuft(scale);
+}
+
+export function makeLilypad(scale: number) {
+  const model = cloneAsset('lilypad', {
+    height: 0.16 * scale,
+    baked: true,
+    outline: false,
+    castShadow: false,
+    receiveShadow: false,
+    materialOverrides: {
+      Green: { color: 0x4ca84a },
+      Pink: { color: 0xff85a1 },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.35 * scale, 0.35 * scale, 0.04, 12), toon(0x4ca84a));
+  g.add(disc);
+  return g;
+}
+
+export function makeStump(scale: number) {
+  const model = cloneAsset('stump', {
+    height: 0.55 * scale,
+    baked: true,
+    outline: 0.02,
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const c = part(new THREE.CylinderGeometry(0.22 * scale, 0.28 * scale, 0.4 * scale, 8), COLORS.wood, { outline: 0.02 });
+  c.position.y = 0.2 * scale;
+  g.add(c);
+  return g;
+}
+
+/** Base-camp hiker tent in warm terracotta & cream so it reads cheerfully against the meadow. */
+export function makeCampTent() {
+  const model = cloneAsset('tent', {
+    height: 2.0,
+    baked: true,
+    outline: 0.024,
+    materialOverrides: {
+      Green: { color: 0xe37c3b },
+      LightGreen: { color: 0xf4c77b },
+      DarkWood: { color: 0x7a4e2a },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const tent = part(new THREE.ConeGeometry(1.1, 1.8, 4), 0xe37c3b, { outline: 0.025 });
+  tent.position.y = 0.9;
+  g.add(tent);
+  return g;
+}
+
+/** Base-camp bonfire (unbaked so its 'flame' child flickers each frame). */
+export function makeCampfire() {
+  const model = cloneAsset('bonfire', {
+    height: 0.85,
+    outline: 0.02,
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 7), toon(0xffa62b, { emissive: 0xff6a00 }));
+  flame.position.y = 0.35;
+  flame.name = 'flame';
+  g.add(flame);
+  return g;
+}
+
+/** Base-camp hiker backpack propped beside the tent. */
+export function makeCampPack() {
+  const model = cloneAsset('backpack', {
+    height: 0.72,
+    baked: true,
+    outline: 0.02,
+    materialOverrides: {
+      Green: { color: 0xd94b3d },
+      LightGreen: { color: 0xf2b134 },
+      Brown: { color: 0x7c4d2b },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const b = part(new THREE.BoxGeometry(0.45, 0.6, 0.3), 0xd94b3d, { outline: 0.02 });
+  b.position.y = 0.3;
+  g.add(b);
+  return g;
+}
+
+/** A stone shrine with a little miracle flame: what Gary builds when he witnesses a miracle. */
 export function makeShrine() {
   const g = new THREE.Group();
+  const model = cloneAsset('shrine', {
+    height: 1.55,
+    outline: 0.022,
+  });
+  if (model) {
+    g.add(model);
+    const flame = new THREE.Mesh(new THREE.ConeGeometry(0.12, 0.36, 8), toon(0xffb732, { emissive: 0xff7a00 }));
+    flame.position.y = 1.72;
+    flame.name = 'flame';
+    g.add(flame);
+    return g;
+  }
+
+  // Primitive cairn fallback.
   const sizes = [0.42, 0.32, 0.22];
   let y = 0;
   sizes.forEach((s, i) => {
     const stone = part(new THREE.SphereGeometry(s, 10, 8), i % 2 ? 0x9b9186 : 0x837a70, { outline: 0.025 });
     stone.scale.set(1, 0.55, 0.9);
-    stone.position.set((i % 2 ? 0.04 : -0.03), y + s * 0.5, 0);
+    stone.position.set(i % 2 ? 0.04 : -0.03, y + s * 0.5, 0);
     y += s * 0.95;
     g.add(stone);
   });
@@ -452,6 +721,15 @@ export function makeShrine() {
 }
 
 export function makeGrave() {
+  const model = cloneAsset('gravestone', {
+    height: 0.92,
+    outline: 0.02,
+  });
+  if (model) {
+    model.rotation.z = (Math.random() - 0.5) * 0.22;
+    return model;
+  }
+
   const g = new THREE.Group();
   const shape = new THREE.Shape();
   shape.moveTo(-0.25, 0);
@@ -470,7 +748,18 @@ export function makeGrave() {
   return g;
 }
 
-export function makeCloud(scale: number) {
+export function makeCloud(scale: number, variant = 0) {
+  const model = cloneAsset(variant % 2 === 0 ? 'cloud1' : 'cloud2', {
+    height: 1.55 * scale,
+    groundBase: false,
+    outline: false,
+    castShadow: false,
+    receiveShadow: false,
+    tint: 0xffffff,
+    emissive: 0x9ab0c4,
+  });
+  if (model) return model;
+
   const g = new THREE.Group();
   const mat = toon(0xffffff, { emissive: 0x8fa6b8 });
   for (const [x, y, r] of [
@@ -487,15 +776,34 @@ export function makeCloud(scale: number) {
   return g;
 }
 
-export function makeMountain(radius: number, height: number, color: number) {
+/** Sculpted faceted alpine peak with asymmetric shoulder ridge and crisp snow cap. */
+export function makeMountain(radius: number, height: number, color: number, variant = 0) {
   const g = new THREE.Group();
-  const cone = new THREE.Mesh(facet(new THREE.ConeGeometry(radius, height, 6)), toon(color));
-  cone.position.y = height / 2;
-  g.add(cone);
-  const capH = height * 0.25;
-  const cap = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.25 * 1.02, capH, 6), toon(0xf4f8fc));
-  cap.position.y = height - capH / 2 + 0.01;
-  g.add(cap);
+  const rockMat = toon(color);
+  const snowMat = toon(0xf1f7fc);
+  const sides = 6 + (variant % 2);
+
+  const addPeak = (r: number, h: number, ox: number, oz: number, rotY: number, snowRatio: number) => {
+    const cone = new THREE.Mesh(facet(new THREE.ConeGeometry(r, h, sides)), rockMat);
+    cone.position.set(ox, h / 2, oz);
+    cone.rotation.y = rotY;
+    g.add(cone);
+
+    if (snowRatio > 0) {
+      const capH = h * snowRatio;
+      const cap = new THREE.Mesh(facet(new THREE.ConeGeometry(r * snowRatio * 1.03, capH, sides)), snowMat);
+      cap.position.set(ox, h - capH / 2 + 0.05, oz);
+      cap.rotation.y = rotY;
+      g.add(cap);
+    }
+  };
+
+  addPeak(radius, height, 0, 0, variant * 0.7, 0.28 + (variant % 3) * 0.04);
+  const dir = variant % 2 === 0 ? 1 : -1;
+  addPeak(radius * 0.68, height * 0.72, dir * radius * 0.42, -radius * 0.12, variant * 1.1 + 0.5, 0.22);
+  if (variant % 3 === 0) {
+    addPeak(radius * 0.55, height * 0.58, -dir * radius * 0.48, radius * 0.08, variant * 0.4 + 1.2, 0.18);
+  }
   return g;
 }
 
@@ -525,11 +833,33 @@ export function makeCoin() {
 }
 
 export function makeFish() {
+  const model = cloneAsset('fish', {
+    height: 0.62,
+    groundBase: false,
+    outline: 0.018,
+    castShadow: false,
+    receiveShadow: false,
+    materialOverrides: {
+      Goldfish_Main: { color: 0xff7a2e, emissive: 0x5c2000 },
+      Goldfish_Fins: { color: 0xffbf47, emissive: 0x451c00 },
+      Goldfish_Light: { color: 0xffe8bf },
+      'Material.016': { color: 0xffe8bf },
+      Eyes: { color: 0x1b1d2b },
+    },
+  });
+  if (model) {
+    // Goldfish model is authored swimming along +Z; rotate so it swims horizontally along +X.
+    model.rotation.y = Math.PI / 2;
+    const g = new THREE.Group();
+    g.add(model);
+    return g;
+  }
+
   const g = new THREE.Group();
-  const b = part(new THREE.SphereGeometry(0.2, 10, 8), 0xff9b42, { outline: 0.02 });
+  const b = part(new THREE.SphereGeometry(0.2, 10, 8), 0xff6e2e, { outline: 0.02 });
   b.scale.set(1.5, 0.8, 0.6);
   g.add(b);
-  const tail = part(new THREE.ConeGeometry(0.15, 0.25, 4), 0xff9b42, { outline: 0.02 });
+  const tail = part(new THREE.ConeGeometry(0.15, 0.25, 4), 0xff6e2e, { outline: 0.02 });
   tail.rotation.z = Math.PI / 2;
   tail.position.x = -0.38;
   g.add(tail);
@@ -550,11 +880,15 @@ export function makeStar(size: number) {
   return outline(new THREE.Mesh(geo, toon(0xffe14d, { emissive: 0x806000 })), 0.015);
 }
 
-/** Text on a little wooden sign. */
+/** Wooden signpost anchored in a KayKit carved stone base plaque. */
 export function makeSign(text: string) {
   const g = new THREE.Group();
-  const post = part(new THREE.BoxGeometry(0.15, 1.6, 0.15), COLORS.wood, { outline: 0.02 });
-  post.position.y = 0.8;
+  const stoneBase = cloneAsset('plaque', { height: 0.24, scaleXYZ: [0.85, 1, 0.7], outline: 0.02 });
+  if (stoneBase) {
+    g.add(stoneBase);
+  }
+  const post = part(new THREE.BoxGeometry(0.16, 1.65, 0.16), COLORS.wood, { outline: 0.02 });
+  post.position.y = 0.85;
   g.add(post);
   const canvas = document.createElement('canvas');
   canvas.width = 512;
@@ -580,9 +914,42 @@ export function makeSign(text: string) {
     new THREE.MeshToonMaterial({ map: tex }),
     toon(0x9c6b3c),
   ]);
-  board.position.y = 1.5;
+  board.position.y = 1.55;
   board.castShadow = true;
   outline(board, 0.03);
   g.add(board);
   return g;
+}
+
+/** Summit victory flag; returns the whole group plus the waving flag pivot. */
+export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
+  const group = new THREE.Group();
+  const model = cloneAsset('flagRed', {
+    height: 2.9,
+    scaleXYZ: [0.65, 1, 0.95],
+    outline: 0.022,
+  });
+  if (model) {
+    // KayKit flag streams along -Z; rotate -PI/2 around Y so it streams toward +X (the sun).
+    model.rotation.y = -Math.PI / 2;
+    const pivot = new THREE.Group();
+    pivot.add(model);
+    group.add(pivot);
+    return { group, flag: pivot };
+  }
+
+  const pole = part(new THREE.CylinderGeometry(0.06, 0.06, 3, 8), 0xdddddd, { outline: 0.02 });
+  pole.position.y = 1.5;
+  group.add(pole);
+  const flagShape = new THREE.Shape();
+  flagShape.moveTo(0, 0);
+  flagShape.lineTo(1.4, -0.4);
+  flagShape.lineTo(0, -0.8);
+  const flag = new THREE.Mesh(
+    new THREE.ShapeGeometry(flagShape),
+    new THREE.MeshToonMaterial({ color: 0xe63946, side: THREE.DoubleSide }),
+  );
+  flag.position.set(0.05, 3, 0);
+  group.add(flag);
+  return { group, flag };
 }

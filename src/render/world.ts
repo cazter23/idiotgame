@@ -10,14 +10,23 @@ import {
   COLORS,
   makeBear,
   makeBoulder,
+  makeBush,
+  makeCampPack,
+  makeCampTent,
+  makeCampfire,
   makeCloud,
   makeCoin,
   makeFish,
+  makeFlowers,
+  makeGrassTuft,
   makeGrave,
+  makeLilypad,
   makeMountain,
   makeRock,
   makeShrine,
   makeSign,
+  makeStump,
+  makeSummitFlag,
   makeTree,
   type BearRig,
 } from './models';
@@ -31,6 +40,49 @@ function rng(seed: number) {
     seed = (seed * 16807) % 2147483647;
     return (seed - 1) / 2147483646;
   };
+}
+
+/** Deterministic painterly brush CanvasTexture multiplied over terrain vertex colours. */
+function makeTerrainTexture(): THREE.CanvasTexture {
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#f5f5f1';
+  ctx.fillRect(0, 0, size, size);
+
+  const r = rng(109);
+  // Soft horizontal gouache strokes (tiled across edges so wrapping is seamless).
+  for (let i = 0; i < 140; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    const w = 18 + r() * 34;
+    const h = 3 + r() * 6;
+    const light = r() > 0.48;
+    ctx.fillStyle = light ? 'rgba(255, 255, 245, 0.14)' : 'rgba(84, 82, 72, 0.065)';
+    for (const ox of [-size, 0, size]) {
+      for (const oy of [-size, 0, size]) {
+        ctx.beginPath();
+        ctx.ellipse(x + ox, y + oy, w * 0.5, h * 0.5, (r() - 0.5) * 0.25, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+  }
+  // Subtle fine flecks for crisp storybook surface grain without heavy spotting.
+  for (let i = 0; i < 220; i++) {
+    const x = r() * size;
+    const y = r() * size;
+    ctx.fillStyle = r() > 0.5 ? 'rgba(255, 255, 238, 0.16)' : 'rgba(68, 66, 58, 0.07)';
+    ctx.fillRect(x, y, 2 + r() * 4, 1.5 + r() * 2);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
 }
 
 /**
@@ -64,8 +116,9 @@ export class WorldView {
   private fish: { mesh: THREE.Group; pond: Pond }[] = [];
   private coins: { mesh: THREE.Group; chasm: Chasm }[] = [];
   private flames: THREE.Object3D[] = [];
+  private staticFlames: THREE.Object3D[] = [];
   private markers: THREE.Group[] = [];
-  private flag!: THREE.Mesh;
+  private flag!: THREE.Object3D;
   private clouds: THREE.Group[] = [];
   /** Static props, merged into a few meshes after building. */
   private decor = new THREE.Group();
@@ -129,13 +182,17 @@ export class WorldView {
       return this.sim.terrain.heightAt(simX);
     };
 
-    // Colour by face: grass on exposed top, muddy bed in ponds, dark rock in chasms,
-    // and depth-shaded rock on cliff faces.
+    // Colour by face + clean world-space planar UVs for painterly terrain texture.
     const pos = ng.attributes.position;
     const nor = ng.attributes.normal;
     const colors = new Float32Array(pos.count * 3);
-    const grassA = new THREE.Color(COLORS.grass);
-    const grassB = new THREE.Color(0x5daa3c);
+    const uvs = new Float32Array(pos.count * 2);
+    const grassLowA = new THREE.Color(0x6cc44a);
+    const grassLowB = new THREE.Color(0x5daa3c);
+    const grassHighA = new THREE.Color(0x7daa42);
+    const grassHighB = new THREE.Color(0x6d9738);
+    const grassA = new THREE.Color();
+    const grassB = new THREE.Color();
     const pondBedA = new THREE.Color(0x6d6653);
     const pondBedB = new THREE.Color(0x5f5847);
     const chasmFloorA = new THREE.Color(0x3a2d27);
@@ -151,14 +208,20 @@ export class WorldView {
       const midSimY = fromY((pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3);
       const inPond = ponds.some((p) => midSimX > p.x1 - 2 && midSimX < p.x2 + 2 && midSimY > p.surfaceY - 8);
       const inChasm = chasms.some((ch) => midSimX > ch.x1 - 2 && midSimX < ch.x2 + 2 && midSimY > ch.topY + 10);
+      const altFrac = THREE.MathUtils.clamp((midSimX - 1800) / 4200, 0, 1);
+      grassA.copy(grassLowA).lerp(grassHighA, altFrac);
+      grassB.copy(grassLowB).lerp(grassHighB, altFrac);
       for (let j = 0; j < 3; j++) {
         const x = pos.getX(i + j);
         const y = pos.getY(i + j);
+        const z = pos.getZ(i + j);
         if (up) {
+          uvs.set([x * 0.22, z * 0.22], (i + j) * 2);
           if (inPond) c.copy(shade > 0.5 ? pondBedA : pondBedB);
           else if (inChasm) c.copy(shade > 0.5 ? chasmFloorA : chasmFloorB);
           else c.copy(shade > 0.5 ? grassA : grassB);
         } else {
+          uvs.set([x * 0.16, y * 0.16], (i + j) * 2);
           const surface = toY(surfaceTopAt(fromX(x)));
           const depth = THREE.MathUtils.clamp((surface - y) / 12, 0, 1);
           c.copy(rockTop).lerp(rockDeep, depth);
@@ -167,12 +230,14 @@ export class WorldView {
       }
     }
     ng.setAttribute('color', new THREE.BufferAttribute(colors, 3));
-    const mesh = new THREE.Mesh(ng, toonVertexColors());
+    ng.setAttribute('uv', new THREE.BufferAttribute(uvs, 2));
+    const mesh = new THREE.Mesh(ng, toonVertexColors(makeTerrainTexture()));
     mesh.receiveShadow = true;
     this.group.add(mesh);
 
-    // A cartoon grass lip along the front edge, skipping submerged pond basins and chasm pits.
+    // Scalloped cartoon grass lip along the front edge, skipping submerged pond basins and chasm pits.
     const lip: number[] = [];
+    const lipDepth = (wx: number) => 0.17 + 0.12 * Math.abs(Math.sin(wx * 1.45)) + 0.05 * Math.sin(wx * 3.7);
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
@@ -184,15 +249,25 @@ export class WorldView {
       const ay = toY(a.y);
       const bx = toX(b.x);
       const by = toY(b.y);
-      const z = FRONT_Z + 0.02;
-      const h = 0.22;
-      // Counter-clockwise from the front so the faces point at the camera.
-      lip.push(ax, ay + 0.02, z, bx, by - h, z, bx, by + 0.02, z, ax, ay + 0.02, z, ax, ay - h, z, bx, by - h, z);
+      const z = FRONT_Z + 0.025;
+      const steps = Math.max(1, Math.ceil(Math.abs(bx - ax) / 0.45));
+      for (let s = 0; s < steps; s++) {
+        const t0 = s / steps;
+        const t1 = (s + 1) / steps;
+        const x0 = THREE.MathUtils.lerp(ax, bx, t0);
+        const y0 = THREE.MathUtils.lerp(ay, by, t0);
+        const x1 = THREE.MathUtils.lerp(ax, bx, t1);
+        const y1 = THREE.MathUtils.lerp(ay, by, t1);
+        const h0 = lipDepth(x0);
+        const h1 = lipDepth(x1);
+        // Counter-clockwise from the front so the faces point at the camera.
+        lip.push(x0, y0 + 0.025, z, x1, y1 - h1, z, x1, y1 + 0.025, z, x0, y0 + 0.025, z, x0, y0 - h0, z, x1, y1 - h1, z);
+      }
     }
     const lipGeo = new THREE.BufferGeometry();
     lipGeo.setAttribute('position', new THREE.Float32BufferAttribute(lip, 3));
     lipGeo.computeVertexNormals();
-    this.group.add(new THREE.Mesh(lipGeo, toon(0x4f9a33)));
+    this.group.add(new THREE.Mesh(lipGeo, toon(0x4b9632)));
 
     // Rock strata on the cliff face, following the surface (clipped across chasms).
     const band = (offset: number, h: number, color: number) => {
@@ -234,6 +309,21 @@ export class WorldView {
     fish.position.z = 0.4;
     this.group.add(fish);
     this.fish.push({ mesh: fish, pond });
+
+    // Floating lilypads near the banks so the pond reads lively without blocking the fish or Gary.
+    const surfaceY = toY(pond.def.surfaceY) + 0.03;
+    const pads: [number, number, number, number][] = [
+      [0.24, -1.5, 1.05, 0.4],
+      [0.74, -1.2, 0.9, 2.1],
+      [0.32, 1.25, 0.8, 3.8],
+    ];
+    for (const [frac, z, sc, rot] of pads) {
+      const pad = makeLilypad(sc);
+      const wx = toX(THREE.MathUtils.lerp(pond.def.x1, pond.def.x2, frac));
+      pad.position.set(wx, surfaceY, z);
+      pad.rotation.y = rot;
+      this.decor.add(pad);
+    }
   }
 
   private buildChasm(c: Chasm) {
@@ -295,45 +385,89 @@ export class WorldView {
   private buildScenery() {
     const r = rng(42);
     const sim = this.sim;
+    const startX = sim.level.start.x;
     const blocked = (x: number) =>
       sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
       sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30);
+    const inCamp = (x: number) => x > startX - 275 && x < startX - 55;
     const last = sim.level.surface[sim.level.surface.length - 2].x;
-    // Trees and rocks behind the lane.
-    for (let x = -300; x < last; x += 70 + r() * 90) {
+
+    // Altitude-driven biome trees, rocks, bushes and stumps behind the gameplay lane.
+    let idx = 0;
+    for (let x = -320; x < last; x += 68 + r() * 82) {
+      idx++;
       if (blocked(x)) continue;
       const y = toY(sim.terrain.heightAt(x)) - 0.05;
-      const z = BACK_Z + 0.8 + r() * 3.6;
-      const obj = r() < 0.65 ? makeTree(0.9 + r() * 0.9, 0.28 + r() * 0.08) : makeRock(0.6 + r() * 0.9);
+      const z = BACK_Z + 0.8 + r() * 3.4;
+      // Keep base-camp clearing open near the foreground so tent/sign/campfire read cleanly.
+      if (inCamp(x) && z > BACK_Z + 2.4) continue;
+
+      const roll = r();
+      let obj: THREE.Object3D;
+      if (x < 2200) {
+        // Lowland meadow: pines, occasional birch, berry bushes, mossy rocks, stumps.
+        if (roll < 0.44) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx);
+        else if (roll < 0.62) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx);
+        else if (roll < 0.78) obj = makeBush(0.85 + r() * 0.55, r() < 0.45);
+        else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx);
+        else obj = makeStump(0.8 + r() * 0.45);
+      } else if (x < 4400) {
+        // Mid-mountain forest: denser pines, mossy boulders, hardy bushes.
+        if (roll < 0.56) obj = makeTree(0.85 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx);
+        else if (roll < 0.72) obj = makeBush(0.75 + r() * 0.45, false);
+        else obj = makeRock(0.7 + r() * 0.85, r() < 0.6, idx);
+      } else {
+        // High alpine ridge: sparse wind-battered pines, weathered dead trees, rocky scree.
+        if (roll < 0.28) obj = makeTree(0.75 + r() * 0.55, 0.28 + r() * 0.08, 'pine', idx);
+        else if (roll < 0.48) obj = makeTree(0.75 + r() * 0.55, 0.28, 'dead', idx);
+        else obj = makeRock(0.75 + r() * 0.9, false, idx);
+      }
       obj.position.set(toX(x), y, z);
-      obj.rotation.y = r() * Math.PI;
+      obj.rotation.y = r() * Math.PI * 2;
       this.decor.add(obj);
     }
-    // A few low rocks in front of the lane, for depth.
-    for (let x = -200; x < last; x += 260 + r() * 300) {
+
+    // Ground-cover tufts and wildflowers along the back edge & meadow floor.
+    for (let x = -280; x < last - 120; x += 55 + r() * 65) {
       if (blocked(x)) continue;
-      const rock = makeRock(0.35 + r() * 0.35);
-      rock.position.set(toX(x), toY(sim.terrain.heightAt(x)) - 0.05, FRONT_Z - 0.6 - r() * 0.5);
-      this.decor.add(rock);
+      if (x > 4600 && r() < 0.65) continue;
+      const y = toY(sim.terrain.heightAt(x)) - 0.03;
+      const z = r() < 0.7 ? BACK_Z + 1.2 + r() * 4.4 : FRONT_Z - 0.45 - r() * 0.45;
+      const tuft = x < 2600 && r() < 0.42 ? makeFlowers(0.85 + r() * 0.5) : makeGrassTuft(0.8 + r() * 0.55);
+      tuft.position.set(toX(x), y, z);
+      tuft.rotation.y = r() * Math.PI * 2;
+      this.decor.add(tuft);
+    }
+
+    // Low foreground rocks and occasional bushes in front of the lane for 2.5D diorama depth.
+    let fgIdx = 0;
+    for (let x = -200; x < last; x += 240 + r() * 280) {
+      fgIdx++;
+      if (blocked(x)) continue;
+      const mossy = x < 3600 && r() < 0.6;
+      const prop = x < 2000 && r() < 0.3 ? makeBush(0.5 + r() * 0.25, r() < 0.5) : makeRock(0.4 + r() * 0.38, mossy, fgIdx);
+      prop.position.set(toX(x), toY(sim.terrain.heightAt(x)) - 0.06, FRONT_Z - 0.6 - r() * 0.5);
+      prop.rotation.y = r() * Math.PI * 2;
+      this.decor.add(prop);
     }
   }
 
   private buildBackdrop() {
     const r = rng(3);
     const colors = [0x86a9cc, 0x7b9ec4, 0x93b4d4];
-    // Distant range: far back, bases well below the lane so peaks rise behind it.
+    // Distant alpine range: bases well below the lane so snow-capped peaks frame the horizon without hiding the sky.
     for (let i = 0; i < 16; i++) {
       const x = -180 + i * 40 + r() * 20;
       const laneY = toY(this.sim.terrain.heightAt(Math.max(0, Math.min(8000, fromX(x)))));
-      const m = makeMountain(45 + r() * 40, 70 + r() * 80, colors[i % 3]);
-      m.position.set(x, laneY - 70 - r() * 20, -260 - r() * 60);
+      const m = makeMountain(42 + r() * 32, 62 + r() * 58, colors[i % 3], i);
+      m.position.set(x, laneY - 68 - r() * 18, -260 - r() * 60);
       this.decor.add(m);
     }
-    for (let i = 0; i < 14; i++) {
-      const x = -60 + i * 22 + r() * 12;
+    for (let i = 0; i < 16; i++) {
+      const x = -65 + i * 20 + r() * 12;
       const laneY = toY(this.sim.terrain.heightAt(Math.max(0, Math.min(8000, fromX(x)))));
-      const cl = makeCloud(3 + r() * 3);
-      cl.position.set(x, laneY + 22 + r() * 22, -130 - r() * 40);
+      const cl = makeCloud(2.5 + r() * 2.2, i);
+      cl.position.set(x, laneY + 14 + r() * 18, -125 - r() * 40);
       this.group.add(cl);
       this.clouds.push(cl);
     }
@@ -352,21 +486,35 @@ export class WorldView {
     glow.position.copy(sunMesh.position);
     this.group.add(glow);
 
+    // Base Camp: hiker tent, backpack, crackling campfire, and signpost behind Gary's start.
     const sign = makeSign('BASE CAMP');
     sign.position.set(toX(start.x - 140), toY(this.sim.terrain.heightAt(start.x - 140)), -1.2);
     this.group.add(sign);
 
+    const tentX = start.x - 235;
+    const tent = makeCampTent();
+    tent.position.set(toX(tentX), toY(this.sim.terrain.heightAt(tentX)) - 0.04, -2.5);
+    tent.rotation.y = 0.38;
+    this.decor.add(tent);
+
+    const packX = start.x - 185;
+    const pack = makeCampPack();
+    pack.position.set(toX(packX), toY(this.sim.terrain.heightAt(packX)) - 0.02, -1.9);
+    pack.rotation.y = 0.55;
+    this.decor.add(pack);
+
+    const fireX = start.x - 85;
+    const campfire = makeCampfire();
+    campfire.position.set(toX(fireX), toY(this.sim.terrain.heightAt(fireX)) - 0.02, -2.1);
+    this.group.add(campfire);
+    const campFlame = campfire.getObjectByName('flame');
+    if (campFlame) this.staticFlames.push(campFlame);
+
     const sy = toY(this.sim.terrain.heightAt(summitX));
-    const pole = part(new THREE.CylinderGeometry(0.06, 0.06, 3, 8), 0xdddddd, { outline: 0.02 });
-    pole.position.set(toX(summitX), sy + 1.5, -0.8);
-    this.group.add(pole);
-    const flagShape = new THREE.Shape();
-    flagShape.moveTo(0, 0);
-    flagShape.lineTo(1.4, -0.4);
-    flagShape.lineTo(0, -0.8);
-    this.flag = new THREE.Mesh(new THREE.ShapeGeometry(flagShape), new THREE.MeshToonMaterial({ color: 0xe63946, side: THREE.DoubleSide }));
-    this.flag.position.set(toX(summitX) + 0.05, sy + 3, -0.8);
-    this.group.add(this.flag);
+    const { group: summitFlag, flag } = makeSummitFlag();
+    summitFlag.position.set(toX(summitX), sy, -0.8);
+    this.group.add(summitFlag);
+    this.flag = flag;
   }
 
   // ------------------------------------------------------------------ dynamic
@@ -404,6 +552,9 @@ export class WorldView {
     for (const f of this.flames) {
       f.scale.set(1 + Math.sin(t * 17) * 0.15, 1 + Math.sin(t * 11) * 0.25, 1);
     }
+    for (const f of this.staticFlames) {
+      f.scale.set(1 + Math.sin(t * 15) * 0.12, 1 + Math.sin(t * 10) * 0.2, 1 + Math.cos(t * 13) * 0.12);
+    }
     for (const f of this.fish) {
       const p = f.pond;
       const s = Math.sin(t * 0.7);
@@ -422,7 +573,7 @@ export class WorldView {
       c.mesh.position.y = toY(c.chasm.coin.y) + CHASM_COIN_LIFT + Math.sin(t * 3) * 0.12;
     }
     for (const cl of this.clouds) cl.position.x += dt * 0.25;
-    this.flag.rotation.y = Math.sin(t * 3) * 0.3;
+    this.flag.rotation.y = Math.sin(t * 3) * 0.22;
   }
 
   private updateBear(b: Bear, t: number) {
@@ -449,7 +600,7 @@ export class WorldView {
   private updateBoulder(b: RollingBoulder) {
     let m = this.boulders.get(b.id);
     if (!m) {
-      m = makeBoulder(toLen(b.radius), b.godMade);
+      m = makeBoulder(toLen(b.radius), b.godMade, b.id);
       this.boulders.set(b.id, m);
       this.dynamic.add(m);
     }

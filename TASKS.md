@@ -48,10 +48,12 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `src/render/models.ts` (`makeGary` only), `public/assets/`
 
 ### A3: Environment and props
-- **status:** todo · **suggested:** gemini / antigravity
+- **status:** done · **owner:** gemini · **branch:** `gemini/A3-environment`
 - Trees, rocks, bear (keep `BearRig`), boulders, shrine, graves, sign, summit flag and backdrop mountains.
   Terrain surface: a grass and rock treatment that's nicer than vertex colours.
-- **touches:** `src/render/models.ts` (everything except `makeGary`), `src/render/world.ts` (`build*` methods), `public/assets/`
+- **touches:** `src/render/models.ts` (everything except `makeGary`), `src/render/world.ts` (`build*` methods), `public/assets/`,
+  plus `src/render/assets.ts` (new preloader/cache), `src/render/materials.ts` (textured toon & cached outline materials),
+  `src/render/bake.ts` (preserve UVs on textured static meshes), `src/main.ts` (`Loading…` preload gate), and `docs/screenshots/a3/`.
 
 ### A4: Lighting and post
 - **status:** todo · **suggested:** gemini / antigravity
