@@ -150,6 +150,16 @@ export class Fx {
           this.shake = Math.max(this.shake, Math.min(0.3, e.speed * 0.025));
           break;
         }
+        case 'boulderSmash': {
+          // Gravel and grit where the boulder was.
+          const x = toX(e.x);
+          const y = toY(e.y);
+          const n = Math.round(6 + e.r * 0.4);
+          this.puff(x, y, 0.3, n, 0x9a8f80, 2.6);
+          this.puff(x, y, 0.3, Math.round(n / 2), 0xd9c8aa, 1.6);
+          this.shake = Math.max(this.shake, 0.2);
+          break;
+        }
         case 'poof':
           // Cartoon corpse disposal.
           this.puff(toX(e.x), toY(e.y), 0.3, 12, 0xffffff, 2.2);

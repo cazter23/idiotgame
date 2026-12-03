@@ -33,7 +33,9 @@ export type SimEvent =
   /** A ragdoll part hit something hard. `speed` is the closing speed in px/step. */
   | { type: 'thud'; x: number; y: number; speed: number; head: boolean }
   /** The corpse vanishes in a puff when Gary respawns. */
-  | { type: 'poof'; x: number; y: number };
+  | { type: 'poof'; x: number; y: number }
+  /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
+  | { type: 'boulderSmash'; x: number; y: number; r: number };
 
 const WORSHIP: Record<PowerKind, string> = {
   earth: 'a rock that stood up',
@@ -80,6 +82,8 @@ export class Sim implements Ctx {
   private pendingShrine: { until: number; helper: PowerKind } | null = null;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
+  /** Boulders to break up once the current physics step is done. */
+  private smashing = new Set<RollingBoulder>();
 
   /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
   readonly random: () => number;
@@ -149,7 +153,6 @@ export class Sim implements Ctx {
     this.killerAt = g.target ? g.target.lurePoint() : null;
     g.kill(this.now, cause, kind);
     this.deaths++;
-    this.graves.push({ x: g.x, y: Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x)), kind });
     this.respawnAt = this.now + GARY.respawnMs;
     this.pendingShrine = null;
     this.peril.since = null;
@@ -158,6 +161,14 @@ export class Sim implements Ctx {
 
   addHazard(h: Hazard) {
     this.hazards.push(h);
+  }
+
+  smashBoulder(b: RollingBoulder) {
+    if (!b.removed) this.smashing.add(b);
+  }
+
+  private boulderFor(body: Matter.Body): RollingBoulder | undefined {
+    return this.hazards.find((h): h is RollingBoulder => h.kind === 'boulder' && (h as RollingBoulder).body === body);
   }
 
   message(text: string, ms = 2500) {
@@ -199,6 +210,12 @@ export class Sim implements Ctx {
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
     Matter.Engine.update(this.engine, TICK_MS);
+    for (const b of this.smashing) {
+      if (b.removed) continue;
+      this.events.push({ type: 'boulderSmash', x: b.x, y: b.body.position.y, r: b.radius });
+      b.destroy();
+    }
+    this.smashing.clear();
 
     // Deaths can happen inside the physics step (collisions), so the ragdoll
     // takes over after it, before anything gets rendered.
@@ -337,6 +354,8 @@ export class Sim implements Ctx {
           g.lastGodTouchKind = 'earth';
         }
         if (started && (other.label === 'boulder' || other.label === 'godBoulder')) {
+          // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
+          if (Math.hypot(other.velocity.x, other.velocity.y) <= BOULDERS.restSpeed) continue;
           const rel = Math.hypot(other.velocity.x - g.body.velocity.x, other.velocity.y - g.body.velocity.y);
           const god = other.label === 'godBoulder';
           if (god) {
@@ -353,6 +372,17 @@ export class Sim implements Ctx {
       }
 
       if (!started) continue;
+      // A boulder from the sky hitting another boulder hard smashes both: how you clear a slope.
+      const isBoulder = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
+      if (isBoulder(a) && isBoulder(b) && (a.label === 'godBoulder' || b.label === 'godBoulder')) {
+        if (Math.hypot(a.velocity.x - b.velocity.x, a.velocity.y - b.velocity.y) > BOULDERS.smashSpeed) {
+          for (const o of [a, b]) {
+            const rb = this.boulderFor(o);
+            if (rb) this.smashBoulder(rb);
+          }
+          continue;
+        }
+      }
       // Boulders spook bears, and thump when they land.
       for (const o of [a, b]) {
         if (o.label !== 'boulder' && o.label !== 'godBoulder') continue;
@@ -426,7 +456,16 @@ export class Sim implements Ctx {
     const g = this.gary;
     if (!g.alive || this.won) return;
     const v = g.body.velocity;
-    const inPeril = g.engaging || g.drown > SHRINES.drownLevel || (!g.grounded(now) && !g.inWater && v.y > SHRINES.fallSpeed);
+    // He's in danger from the moment he locks onto something lethal ("?" counts: on the boulder slope
+    // the boulder often arrives before he's done noticing it), not just once it's nearly got him. That
+    // way a clean, early save (spooking the bear, gusting him over the chasm, walling off a boulder)
+    // earns a shrine as well as a last-second one.
+    const inPeril =
+      g.target !== null ||
+      g.engaging ||
+      g.drown > SHRINES.drownLevel ||
+      (!g.grounded(now) && !g.inWater && v.y > SHRINES.fallSpeed) ||
+      this.hazards.some((h) => h.threatens?.(g) ?? false);
     if (inPeril) {
       if (this.peril.since === null) {
         // A power used just before the danger started counts too (you saw it coming).
@@ -493,6 +532,10 @@ export class Sim implements Ctx {
         h.ignoredUntil = 0;
       }
     }
+    // The grave goes where the body ended up, on the ground under it (he may have died in mid-air,
+    // up on a pillar, or been swatted down the hill). It appears out of the poof.
+    const rest = this.ragdoll ? this.ragdoll.pelvis : { x: this.gary.x, y: this.gary.y };
+    this.graves.push({ x: rest.x, y: this.terrain.heightAt(rest.x), kind: this.gary.deathKind });
     if (this.ragdoll) {
       const p = this.ragdoll.pelvis;
       this.events.push({ type: 'poof', x: p.x, y: p.y });

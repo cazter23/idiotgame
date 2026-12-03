@@ -151,6 +151,7 @@ on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front).
 | `fx.ts` | Particles and juice: dust puffs, gust streaks, splats (big on death, small on hard ragdoll bounces), drowning bubbles, the respawn poof, screen shake. |
 | `materials.ts` | Toon materials (3-step ramp) and inverted-hull ink outlines. |
 | `bake.ts` | Merges static decor meshes by material, which cuts draw calls a lot. |
+| `assets.ts` | Loads every `.glb` in `public/assets/` once at startup (behind the "Loading…" screen) and hands out styled clones. If a file fails to load, `models.ts` falls back to primitives. |
 
 ### Swapping in real art
 
@@ -176,8 +177,10 @@ modest, since this is a web game.
 ### Adding a hazard
 
 1. Sim: implement `Hazard` in `src/sim/hazards.ts`. `lurePoint()` is where Gary goes, `alluring()` decides
-   whether he's interested, and `obsess()` runs each tick he's going for it (return `true` while he's in mortal
-   danger, which drives the shrine/miracle logic). Kill him with `ctx.killGary(cause, kind)`.
+   whether he's interested, and `obsess()` runs each tick he's going for it (return `true` while he's in its jaws,
+   which stops him getting bored of it). Kill him with `ctx.killGary(cause, kind)`. For shrines, he counts as in
+   danger the whole time he's locked onto a hazard; if yours can also kill him when he isn't going for it (like a
+   rolling boulder), implement the optional `threatens()` too.
 2. Put it in `level.ts` and construct it in `Sim`'s constructor (or spawn it with `addHazard`).
 3. Render: build its look in `world.ts` / `models.ts`. Hazards have a stable `id` so views can follow them.
 4. Check with `npm run sim` that Gary finds it and dies to it, then check it in the browser.

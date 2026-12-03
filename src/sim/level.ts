@@ -92,14 +92,15 @@ export function buildLevel(): LevelDef {
   ];
   at(4100, 2150);
 
-  // Pond #2, straight into bear #2.
+  // Pond #2, then bear #2. The bear patrols the top end of the plateau, so a shrine earned on the
+  // pond's far bank doesn't respawn Gary right in front of it.
   at(4140, 2245);
   at(4300, 2255);
   at(4340, 2158);
   ponds.push({ x1: 4100, x2: 4340, surfaceY: 2152, bottomY: 2255 });
   at(4500, 2120);
   at(4950, 2100);
-  bears.push({ minX: 4560, maxX: 4900, y: 2070 });
+  bears.push({ minX: 4720, maxX: 4900, y: 2070 });
 
   // Final climb, with boulders coming down at you.
   at(5400, 1880);

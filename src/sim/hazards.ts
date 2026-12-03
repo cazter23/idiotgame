@@ -12,6 +12,8 @@ export interface Ctx {
   terrain: Terrain;
   killGary(cause: string, kind: DeathKind): void;
   addHazard(h: Hazard): void;
+  /** Break a boulder into gravel (a puff for the renderer), after this physics step. */
+  smashBoulder(b: RollingBoulder): void;
   message(text: string): void;
   /** The sim's random numbers in [0, 1). Seedable, so tests are repeatable. Never use Math.random in the sim. */
   random(): number;
@@ -43,6 +45,8 @@ export interface Hazard {
    */
   obsess(g: Gary, now: number): boolean;
   update(now: number): void;
+  /** Optional: is this about to kill Gary even though he isn't going for it? (Counts as danger for shrines.) */
+  threatens?(g: Gary): boolean;
   /** Called right before each physics step (for things that drive themselves). */
   applyDrive?(): void;
   /** Called when Gary respawns. */
@@ -196,13 +200,19 @@ export class Bear implements Hazard {
   scare(now: number, fromX: number) {
     if (this.scared(now)) return;
     this.scaredUntil = now + BEAR.scaredMs;
-    this.fleeDir = this.x >= fromX ? 1 : -1;
+    // It runs away from Gary if he's around, whatever spooked it: never back down the hill through him.
+    const g = this.ctx.gary;
+    const away = g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius * 1.5 ? this.x - g.x : this.x - fromX;
+    this.fleeDir = away >= 0 ? 1 : -1;
     this.ctx.message('The bear is spooked and runs off.');
   }
 
   obsess(g: Gary, now: number): boolean {
     const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
-    if (d < GARY.radius + BEAR.reach && g.alive) {
+    // It only mauls what's in front of it. Hug it from behind and it keeps plodding along until it
+    // turns round at the end of its patrol and sees him: that's your window.
+    const inFront = (Math.sign(g.x - this.x) || this.facing) === this.facing;
+    if (d < GARY.radius + (inFront ? BEAR.reach : BEAR.backReach) && g.alive) {
       this.maulAt = now;
       this.ctx.killGary('Tried to hug a bear.', 'mauled');
     }
@@ -210,7 +220,17 @@ export class Bear implements Hazard {
   }
 
   update(now: number) {
-    if (this.scared(now)) {
+    const g = this.ctx.gary;
+    // It won't calm down while Gary's still around (close enough to notice it), so once you've
+    // spooked it he can walk past, rather than it turning back on him halfway.
+    if (this.scared(now) && g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius) {
+      this.scaredUntil = Math.max(this.scaredUntil, now + BEAR.calmMs);
+    }
+    const scared = this.scared(now);
+    // A spooked bear cowers out of his way (the renderer draws it stepping back), so he walks past
+    // instead of shoving it up the hill.
+    this.body.collisionFilter.mask = scared ? 0xffffffff & ~CAT.gary : 0xffffffff;
+    if (scared) {
       let vx = this.fleeDir * BEAR.fleeSpeed;
       const lo = this.def.minX - BEAR.fleeRange;
       const hi = this.def.maxX + BEAR.fleeRange;
@@ -320,6 +340,7 @@ export class RollingBoulder implements Hazard {
   removed = false;
   readonly body: Matter.Body;
   private born: number;
+  private restingSince: number | null = null;
 
   constructor(
     private ctx: Ctx,
@@ -345,13 +366,22 @@ export class RollingBoulder implements Hazard {
     return this.body.position.x;
   }
 
+  get speed() {
+    return Math.hypot(this.body.velocity.x, this.body.velocity.y);
+  }
+
+  /** Moving fast enough to flatten him. A boulder at rest is just a rock (and loses its halo). */
+  get lethal() {
+    return !this.removed && this.speed > BOULDERS.restSpeed;
+  }
+
   lurePoint(): Pt {
     return { x: this.body.position.x, y: this.body.position.y };
   }
 
   alluring() {
-    const v = this.body.velocity;
-    return !this.removed && Math.hypot(v.x, v.y) > BOULDERS.chaseMinSpeed;
+    // Once it's rolled past him he lets it go, rather than chasing it all the way back down the hill.
+    return !this.removed && this.speed > BOULDERS.chaseMinSpeed && this.x > this.ctx.gary.x - 40;
   }
 
   checkPassed(g: Gary) {
@@ -362,9 +392,28 @@ export class RollingBoulder implements Hazard {
     return Math.hypot(g.x - this.x, g.y - this.body.position.y) < this.radius + BOULDERS.dangerDistance;
   }
 
+  /** Rolling at him and about to arrive, whether or not he's interested in it. */
+  threatens(g: Gary): boolean {
+    if (this.godMade || this.removed || !g.alive) return false;
+    const dx = g.x - this.x;
+    const dy = g.y - this.body.position.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const v = this.body.velocity;
+    const closing = (v.x * dx + v.y * dy) / d;
+    if (closing < BOULDERS.chaseMinSpeed) return false;
+    const gap = d - this.radius - GARY.radius;
+    return gap < (closing * BOULDERS.dangerMs) / TICK_MS;
+  }
+
   update(now: number) {
     if (this.removed) return;
-    if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > 3600) this.destroy();
+    if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > 3600) {
+      this.destroy();
+      return;
+    }
+    if (this.speed > BOULDERS.restSpeed) this.restingSince = null;
+    else if (this.restingSince === null) this.restingSince = now;
+    else if (now - this.restingSince > BOULDERS.crumbleMs) this.ctx.smashBoulder(this);
   }
 
   destroy() {
@@ -389,7 +438,9 @@ export class BoulderZone {
 
   update(now: number) {
     const g = this.ctx.gary;
-    const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < this.def.toX;
+    // Only while he's well below where the boulders come from: never on top of him or behind him.
+    const top = Math.min(this.def.toX, this.def.spawn.x - BOULDERS.spawnClearance);
+    const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
     if (inside && !this.wasInside) {
       this.nextAt = now + BOULDERS.firstDelayMs;
       this.ctx.message('Rumbling from up the slope...');
