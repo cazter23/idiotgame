@@ -184,41 +184,92 @@ export function makeGary(): GaryRig {
   const legR = mkLeg(1);
 
   // Injuries: each death reveals the next one. By the summit he's held together by tape.
+  // Gary walks right (+x) turned ~44 deg toward camera, so local -x (armL, legL, eyeL, -x cheek)
+  // is the camera-facing side. Place key injuries there with high contrast against socks & skin.
   const injuries: THREE.Object3D[] = [];
-  const headBandage = part(new THREE.TorusGeometry(0.255, 0.04, 6, 20), COLORS.bandage, { outline: 0.012 });
-  headBandage.position.y = 0.2;
-  headBandage.rotation.x = Math.PI / 2 + 0.15;
+
+  // 1. Chunky tilted head bandage wrap + red cross badge on camera-facing temple.
+  const headBandage = new THREE.Group();
+  const wrapBand = part(new THREE.TorusGeometry(0.258, 0.052, 8, 22), COLORS.bandage, { outline: 0.02 });
+  wrapBand.rotation.x = Math.PI / 2 + 0.16;
+  const crossMat = toon(0xe0473c);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.028, 0.02), crossMat);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.085, 0.02), crossMat);
+  const cross = new THREE.Group();
+  cross.add(crossH, crossV);
+  cross.position.set(-0.26, 0.01, 0.14);
+  cross.rotation.y = -1.05;
+  headBandage.add(wrapBand, cross);
+  headBandage.position.y = 0.21;
   head.add(headBandage);
   injuries.push(headBandage);
-  const cast = part(new THREE.CylinderGeometry(0.075, 0.075, 0.2, 10), COLORS.bandage, { outline: 0.015 });
+
+  // 2. Chunky foreground forearm cast (on camera-facing armL) with blue tape cuff.
+  const cast = new THREE.Group();
+  const castTube = part(new THREE.CylinderGeometry(0.095, 0.09, 0.22, 12), COLORS.bandage, { outline: 0.02 });
+  const castTape = new THREE.Mesh(new THREE.CylinderGeometry(0.099, 0.099, 0.04, 12), toon(0x5da9e9));
+  castTape.position.y = 0.04;
+  cast.add(castTube, castTape);
   cast.position.y = -0.11;
-  armR.elbow.add(cast);
+  armL.elbow.add(cast);
   injuries.push(cast);
-  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.075, 12), toon(COLORS.ink));
-  patch.position.set(-0.1, 0.25, 0.29);
+
+  // 3. 3D pirate eyepatch + diagonal head strap over the camera-facing eye (eyeL at -x).
+  const patch = new THREE.Group();
+  const patchCup = part(new THREE.CylinderGeometry(0.095, 0.095, 0.045, 14), COLORS.ink, { outline: 0.015 });
+  patchCup.rotation.x = Math.PI / 2;
+  patchCup.position.set(-0.105, 0.255, 0.305);
+  patchCup.rotation.y = -0.35;
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.018, 6, 22), toon(COLORS.ink));
+  strap.position.y = 0.22;
+  strap.rotation.set(Math.PI / 2 - 0.28, 0.35, 0);
+  patch.add(patchCup, strap);
   head.add(patch);
   injuries.push(patch);
-  const legCast = part(new THREE.CylinderGeometry(0.085, 0.085, 0.18, 10), COLORS.bandage, { outline: 0.015 });
-  legCast.position.y = -0.1;
+
+  // 4. Sky-blue fiberglass leg cast with white cotton cuffs (contrasts strongly against white socks).
+  const legCast = new THREE.Group();
+  const legCastBody = part(new THREE.CylinderGeometry(0.098, 0.092, 0.2, 12), 0x6ec1e4, { outline: 0.02 });
+  const cuffTop = part(new THREE.CylinderGeometry(0.104, 0.102, 0.04, 12), COLORS.bandage, { outline: 0.015 });
+  cuffTop.position.y = 0.095;
+  const cuffBot = part(new THREE.CylinderGeometry(0.098, 0.098, 0.035, 12), COLORS.bandage, { outline: 0.015 });
+  cuffBot.position.y = -0.09;
+  legCast.add(legCastBody, cuffTop, cuffBot);
+  legCast.position.y = -0.095;
   legL.knee.add(legCast);
   injuries.push(legCast);
-  const brace = part(new THREE.CylinderGeometry(0.13, 0.15, 0.1, 14), COLORS.bandage, { outline: 0.015 });
+
+  // 5. Chunky foam neck brace with dark Velcro strap.
+  const brace = new THREE.Group();
+  const foam = part(new THREE.CylinderGeometry(0.155, 0.185, 0.135, 14), 0xe9e3d2, { outline: 0.02 });
+  const velcro = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.178, 0.038, 14), toon(0x4a6fa5));
+  brace.add(foam, velcro);
   brace.position.y = 0.02;
   head.add(brace);
   injuries.push(brace);
+
+  // 6. High-contrast cartoon X-plaster on the camera-facing (-x) cheek.
   const plaster = new THREE.Group();
-  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.035, 0.01), toon(0xf0c9a0));
-  const p2 = p1.clone();
-  p2.rotation.z = Math.PI / 2;
-  plaster.add(p1, p2);
-  plaster.position.set(0.15, 0.12, 0.22);
-  plaster.rotation.y = 0.5;
+  const p1 = part(new THREE.BoxGeometry(0.15, 0.048, 0.018), COLORS.bandage, { outline: 0.014 });
+  const p2 = part(new THREE.BoxGeometry(0.15, 0.048, 0.018), COLORS.bandage, { outline: 0.014 });
+  p1.rotation.z = Math.PI / 4;
+  p2.rotation.z = -Math.PI / 4;
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.022), toon(0xe67e66));
+  plaster.add(p1, p2, pad);
+  plaster.position.set(-0.205, 0.12, 0.175);
+  plaster.rotation.y = -0.82;
   head.add(plaster);
   injuries.push(plaster);
-  const armCastL = part(new THREE.CylinderGeometry(0.08, 0.08, 0.22, 10), COLORS.bandage, { outline: 0.015 });
-  armCastL.position.y = -0.11;
-  armL.shoulder.add(armCastL);
-  injuries.push(armCastL);
+
+  // 7. Second chunky forearm cast on the far arm (armR) so both arms end up in casts.
+  const armCastR = new THREE.Group();
+  const castRTube = part(new THREE.CylinderGeometry(0.095, 0.09, 0.22, 12), 0x6ec1e4, { outline: 0.02 });
+  const castRCuff = part(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 12), COLORS.bandage, { outline: 0.014 });
+  castRCuff.position.y = 0.09;
+  armCastR.add(castRTube, castRCuff);
+  armCastR.position.y = -0.11;
+  armR.elbow.add(armCastR);
+  injuries.push(armCastR);
   for (const o of injuries) o.visible = false;
 
   return {

@@ -152,6 +152,7 @@ Four UI/control friction points from playtesting: (1) the two black tick marks o
 **touches:** `src/ui/hud.ts`, `src/ui/hud.css`, `src/ui/input.ts`, `src/render/renderer.ts`
 
 ### P9: Stronger telegraph for sinking pillars and readable accumulated injuries
+- **status:** done · **owner:** gemini · **branch:** `gemini/V3-telegraphs`
 Earth pillars only pulse `scale.x` by 6% during the last `1.2 s` before sinking, which is easy to miss during chaotic saves — add a clearer shake/dust/color warning before collapse. Also, even after 38 deaths, Gary's accumulated injuries barely read from the side-on camera (white leg cast blends into white sock, beige cheek plaster blends into peach skin, eyepatch sits on the far-side left eye when walking right). Coordinate injury visibility with A2/C1.
 **touches:** `src/render/world.ts`, `src/render/models.ts`
 
