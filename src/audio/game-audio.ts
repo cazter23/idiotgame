@@ -1,0 +1,245 @@
+import { POWERS, RAGDOLL } from '../sim/config';
+import { RollingBoulder } from '../sim/hazards';
+import type { Sim, SimEvent } from '../sim/sim';
+import { EFFECTS, MIX, VOICE, WHISTLE } from './config';
+import { addAudioControls } from './controls';
+import { decodeSamples, fetchSamples, type Clip } from './samples';
+import { Score } from './score';
+
+export class GameAudio {
+  private mixer?: AudioMixer;
+
+  constructor(container: HTMLElement) {
+    const samples = fetchSamples();
+    let volume: number = MIX.defaultVolume;
+    const unlock = (event: Event) => {
+      if (!event.isTrusted || typeof AudioContext === 'undefined') return;
+      if (event instanceof PointerEvent) {
+        // Mouse activation occurs on pointerdown. Touch and pen activate on pointerup.
+        if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
+        if (event.type === 'pointerup' && event.pointerType === 'mouse') return;
+      }
+      if (!this.mixer) {
+        try {
+          this.mixer = new AudioMixer(new AudioContext(), volume, samples);
+        } catch (error) {
+          console.warn('Could not start game audio.', error);
+        }
+      }
+      this.mixer?.resume();
+    };
+    window.addEventListener('pointerdown', unlock, true);
+    window.addEventListener('pointerup', unlock, true);
+    window.addEventListener('click', unlock, true);
+    window.addEventListener('keydown', unlock, true);
+
+    addAudioControls(container, (gain) => {
+      volume = gain;
+      this.mixer?.setVolume(gain);
+    });
+  }
+
+  update(sim: Sim, events: readonly SimEvent[]) {
+    this.mixer?.update(sim, events);
+  }
+}
+
+class AudioMixer {
+  private readonly master: GainNode;
+  private readonly whistle: OscillatorNode;
+  private readonly whistleLevel: GainNode;
+  private readonly score: Score;
+  private readonly loading: Promise<Map<Clip, AudioBuffer>>;
+  private clips?: Map<Clip, AudioBuffer>;
+  private sim?: Sim;
+  private inWater = false;
+  private lastSplashAt = -Infinity;
+  private speech?: Sim['gary']['speech'];
+  private readonly effects = new Set<AudioBufferSourceNode>();
+  private readonly voice = new Set<AudioBufferSourceNode>();
+
+  constructor(private context: AudioContext, volume: number, samples: ReturnType<typeof fetchSamples>) {
+    this.master = context.createGain();
+    this.master.gain.value = volume;
+    this.master.connect(context.destination);
+    this.whistle = context.createOscillator();
+    this.whistle.type = 'triangle';
+    this.whistle.frequency.value = WHISTLE.pitch[0];
+    this.whistleLevel = context.createGain();
+    this.whistleLevel.gain.value = 0;
+    this.whistle.connect(this.whistleLevel).connect(this.master);
+    this.whistle.start();
+    this.score = new Score(context, this.master);
+    this.loading = decodeSamples(context, samples);
+    void this.loading.then((clips) => { this.clips = clips; });
+  }
+
+  resume() {
+    const state: string = this.context.state;
+    if (state === 'suspended' || state === 'interrupted') {
+      void this.context.resume().catch(() => {
+        // Retry at the next trusted gesture if the browser still blocks playback.
+      });
+    }
+  }
+
+  setVolume(gain: number) {
+    this.master.gain.setTargetAtTime(gain, this.context.currentTime, MIX.fade);
+  }
+
+  update(sim: Sim, events: readonly SimEvent[]) {
+    if (sim !== this.sim) {
+      this.stop(this.effects);
+      this.stop(this.voice);
+      this.sim = sim;
+      this.inWater = false;
+      this.lastSplashAt = -Infinity;
+      this.speech = undefined;
+    }
+    // Events from a suspended tab shouldn't all play at once when its clock resumes.
+    if (this.context.state !== 'running') return;
+    for (const event of events) this.onEvent(sim, event);
+
+    const inWater = sim.gary.alive && sim.gary.inWater;
+    if (inWater && !this.inWater && sim.now - this.lastSplashAt >= EFFECTS.splashGapMs) {
+      this.cue('splash', EFFECTS.splashGain);
+      this.lastSplashAt = sim.now;
+    }
+    this.inWater = inWater;
+
+    this.updateWhistle(sim);
+    this.updateSpeech(sim);
+    this.score.update(sim.gary.state === 'obsess');
+  }
+
+  private onEvent(sim: Sim, event: SimEvent) {
+    switch (event.type) {
+      case 'gust': {
+        const strength = unit(event.strength / POWERS.gust.maxStrength);
+        this.cue('gust', mix(EFFECTS.gustGain, strength), mix(EFFECTS.gustRate, strength));
+        break;
+      }
+      case 'pillar':
+        this.cue('earth', EFFECTS.earthGain);
+        break;
+      case 'boulderLanded': {
+        const loudness = event.god ? 1 : this.rockLoudness(sim, event.x);
+        this.cue('impact', EFFECTS.impactGain * loudness);
+        break;
+      }
+      case 'death':
+        if (event.kind === 'mauled') this.cue('roar', EFFECTS.roarGain);
+        this.cue('splat', EFFECTS.splatGain);
+        break;
+      case 'thud': {
+        const speed = unit((event.speed - RAGDOLL.thudSpeed) / Math.max(1, EFFECTS.fullThudSpeed - RAGDOLL.thudSpeed));
+        this.cue(event.head ? 'bonk' : 'thud', mix(EFFECTS.thudGain, speed), mix(EFFECTS.thudRate, speed));
+        break;
+      }
+      case 'poof':
+        this.cue('poof', EFFECTS.poofGain);
+        break;
+      case 'shrine':
+        this.cue('shrine', EFFECTS.shrineGain);
+        break;
+    }
+  }
+
+  private updateWhistle(sim: Sim) {
+    let level = 0;
+    let pitch = WHISTLE.pitch[0];
+    // Give the most audible falling rock one continuous slide whistle.
+    for (const rock of sim.hazards) {
+      if (!(rock instanceof RollingBoulder) || rock.removed || rock.body.velocity.y < WHISTLE.minSpeed) continue;
+      const distanceGain = this.rockLoudness(sim, rock.x);
+      if (distanceGain === 0 || sim.terrain.heightAt(rock.x) - rock.body.bounds.max.y < WHISTLE.minClearance) continue;
+      const speed = unit((rock.body.velocity.y - WHISTLE.minSpeed) / (WHISTLE.fullSpeed - WHISTLE.minSpeed));
+      const gain = distanceGain * mix(WHISTLE.gain, speed);
+      if (gain <= level) continue;
+      level = gain;
+      pitch = mix(WHISTLE.pitch, speed);
+    }
+    const now = this.context.currentTime;
+    this.whistleLevel.gain.setTargetAtTime(level, now, WHISTLE.glide);
+    this.whistle.frequency.setTargetAtTime(pitch, now, WHISTLE.glide);
+  }
+
+  private rockLoudness(sim: Sim, x: number) {
+    return unit(1 - Math.abs(x - sim.focus.x) / EFFECTS.rockRange);
+  }
+
+  private updateSpeech(sim: Sim) {
+    const speech = sim.gary.speech;
+    const remaining = (speech.until - sim.now) / 1000;
+    const visible = remaining > 0 && speech.text;
+    if (!visible || this.speech !== speech) this.stop(this.voice);
+    if (!visible || this.speech === speech || !this.clips) return;
+    this.speech = speech;
+
+    // Keep groups of adjacent vowels together and give each word a short break.
+    const words = speech.text.match(/[a-z]+/gi) ?? [];
+    const syllables = words.flatMap((word, index) => {
+      const vowels = word.toLowerCase().match(/[aeiou]+/g) ?? ['u'];
+      return vowels.map((group, i) => ({ vowel: group[0], wordBreak: index > 0 && i === 0 }));
+    });
+    if (!syllables.length) syllables.push({ vowel: 'u', wordBreak: false });
+
+    const excited = /!!|[A-Z]{2,}/.test(speech.text) ? 1 : 0;
+    const count = Math.min(VOICE.maxSyllables, syllables.length);
+    const spacing = Math.max(VOICE.minSpacing, Math.min(VOICE.spacing[excited], remaining / count));
+    const now = this.context.currentTime;
+    let delay = 0;
+    for (let i = 0; i < count; i++) {
+      const { vowel, wordBreak } = syllables[i];
+      if (wordBreak) delay += VOICE.wordGap;
+      if (delay >= remaining) break;
+      let rate = VOICE.pitch[excited] * VOICE.contour[i % VOICE.contour.length];
+      if (i === count - 1) rate *= speech.text.endsWith('?') ? VOICE.questionLift : VOICE.finalDrop;
+      const buffer = this.clips.get(`voice-${vowel}` as Clip);
+      if (buffer) this.play(buffer, VOICE.gain[excited], rate, now + delay, this.voice);
+      delay += spacing;
+    }
+  }
+
+  private cue(name: Clip, gain: number, rate = 1) {
+    if (gain <= 0) return;
+    const at = performance.now();
+    const sim = this.sim;
+    const play = (clips: Map<Clip, AudioBuffer>) => {
+      const buffer = clips.get(name);
+      if (buffer && sim === this.sim && this.context.state === 'running' && performance.now() - at <= MIX.maxCueDelayMs) {
+        this.play(buffer, gain, rate, this.context.currentTime, this.effects);
+      }
+    };
+    if (this.clips) play(this.clips);
+    else void this.loading.then(play);
+  }
+
+  private play(buffer: AudioBuffer, gain: number, rate: number, when: number, active: Set<AudioBufferSourceNode>) {
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.playbackRate.value = rate;
+    const level = this.context.createGain();
+    level.gain.value = gain;
+    source.connect(level).connect(this.master);
+    active.add(source);
+    source.onended = () => {
+      active.delete(source);
+      level.disconnect();
+    };
+    source.start(when);
+  }
+
+  private stop(active: Set<AudioBufferSourceNode>) {
+    for (const source of active) source.stop();
+    active.clear();
+  }
+}
+
+function unit(value: number) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function mix(range: readonly number[], progress: number) {
+  return range[0] + (range[1] - range[0]) * progress;
+}

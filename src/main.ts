@@ -1,3 +1,4 @@
+import { GameAudio } from './audio/game-audio';
 import { Sim } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
@@ -30,6 +31,7 @@ async function boot() {
   });
   container.appendChild(loading);
 
+  const audio = new GameAudio(container);
   await preloadAssets();
   loading.remove();
 
@@ -63,6 +65,7 @@ async function boot() {
     const events = sim.drainEvents();
     renderer.onEvents(events);
     hud.onEvents(events, sim);
+    audio.update(sim, events);
     renderer.render(dt, input);
     hud.update(sim, renderer, input);
     requestAnimationFrame(frame);

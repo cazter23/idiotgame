@@ -70,12 +70,12 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 ## Next (unclaimed)
 
 ### G1: Audio
-- **status:** claimed · **owner:** gpt · **branch:** `gpt/G1-audio`
+- **status:** done · **owner:** gpt · **branch:** `gpt/G1-audio`
 SFX for gust whoosh, earth rumble, boulder whistle and thud, splash, bear roar, splat, and shrine chime. Gary
 babbles gibberish barks when he speaks. Music gets more frantic when he's obsessed. Use CC0 sounds (Kenney,
 Freesound CC0), and drive everything from `SimEvent`s and sim state. Don't put audio calls in the sim. The ragdoll
 already emits `thud` (with speed, and whether it was his head) and `poof` events.
-**touches:** `src/audio/` (new), `src/main.ts`, `public/assets/audio/`
+**touches:** `src/audio/` (new), `src/main.ts`, `public/assets/audio/`, `public/assets/CREDITS.md`
 
 ### G2: New hazards (one PR each)
 Beehive ("honey!"), a cliff-edge viewpoint ("pretty!"), poison mushrooms ("snack!"), lightning on the high ridge
