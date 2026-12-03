@@ -4,7 +4,8 @@ You are a junior god. Your one mortal, Gary, wants to climb a mountain and touch
 Gary is very, very dumb. Everything on the way up is something Gary wants to hug, catch,
 dive into or jump after. Keep him alive.
 
-A frantic, real-time, physics-driven babysitting game. Prototype stage.
+A frantic, real-time, physics-driven babysitting game with slapstick cartoon deaths. 2.5D: a 3D toon diorama
+seen from a fixed side-on camera, played on a 2D plane. Prototype stage.
 
 ## Play
 
@@ -24,7 +25,7 @@ Then open the URL Vite prints (usually http://localhost:5173).
 
 All powers cost **Faith** (the yellow bar), which regenerates.
 
-Dev shortcuts: `?at=2400` starts Gary at that x position, `?debug` shows physics bodies.
+Dev shortcut: `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, summit ≈ 6550).
 
 ## How it works (design)
 
@@ -47,23 +48,18 @@ Dev shortcuts: `?at=2400` starts Gary at that x position, `?debug` shows physics
 Base camp → meadow → pond (fish) → bear plateau → chasm with a shiny coin on spikes →
 boulder slope → pond + bear combo → final boulder climb → summit and the sun.
 
-## Code map
+## Code and contributing
 
-| File | What lives there |
-| --- | --- |
-| `src/config.ts` | All tuning numbers: Gary's speeds and timings, power costs, lethal impact speed. |
-| `src/level.ts` | The mountain's shape and where every hazard goes. Edit this to change the level. |
-| `src/terrain.ts` | Turns the surface polyline into physics slabs; `heightAt(x)`. |
-| `src/gary.ts` | Gary's brain (state machine: wander → notice → obsess → bored/dazed/pray/dead) and drawing. |
-| `src/hazards.ts` | `Hazard` interface plus Pond, Bear, Chasm, RollingBoulder, BoulderZone. |
-| `src/powers.ts` | The player's god powers, input handling, Faith. |
-| `src/GameScene.ts` | Wires it all together: collisions, deaths, shrines/checkpoints, camera, HUD. |
+The game is split into a pure simulation (`src/sim/`: Matter.js physics and Gary's brain, runs headless in Node),
+a Three.js view (`src/render/`) and a DOM overlay (`src/ui/`). Several AI agents work on this repo in parallel:
+**`AGENTS.md`** has the architecture, ground rules and checks, and **`TASKS.md`** is the task board.
 
-Adding a hazard = implement `Hazard` in `src/hazards.ts`, place it in `src/level.ts`,
-construct it in `GameScene.create()`. Gary picks up anything in `scene.hazards` automatically.
+Tech: TypeScript, Vite, Three.js (rendering), Matter.js (physics). Everything is built from primitives in code
+for now; real CC0 art is on the task board.
 
-Tech: Phaser 3 + Matter.js physics, TypeScript, Vite. All graphics are drawn in code for now
-(no art assets yet).
+```bash
+npm run sim -- 60     # run the mountain headless for 60 s and watch Gary die unattended
+```
 
 ## Build
 

@@ -1,12 +1,14 @@
-// All the knobs in one place. Physics units are Matter's: px, and px-per-step at 60 steps/s.
+// All the gameplay knobs in one place. The simulation runs in 2D "world px"
+// (y points down, Matter.js units) at a fixed 60 ticks per second.
+// Nothing in src/sim/ may import three.js or touch the DOM.
 
-export const VIEW_W = 1280;
-export const VIEW_H = 720;
+export const TICK_MS = 1000 / 60;
 
 /** 10 px of world = 1 metre on the altimeter. */
 export const PX_PER_METRE = 10;
 
 export const GARY = {
+  /** Collision circle (his torso/hips). The rendered human is taller than this. */
   radius: 16,
   walkSpeed: 1.6,
   obsessSpeed: 2.6,
@@ -32,7 +34,7 @@ export const POWERS = {
     cost: 30,
     width: 44,
     minHeight: 50,
-    maxHeight: 260,
+    maxHeight: 340,
     windupMs: 350,
     riseSpeed: 600, // px per second
     holdMs: 5000,
@@ -52,6 +54,8 @@ export const POWERS = {
     radius: 26,
     windupMs: 450,
     density: 0.006,
+    /** How far above the ground a god-boulder appears. */
+    dropHeight: 520,
   },
 };
 

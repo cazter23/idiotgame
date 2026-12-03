@@ -1,26 +1,53 @@
-import Phaser from 'phaser';
-import { GameScene } from './GameScene';
-import { VIEW_H, VIEW_W } from './config';
+import { Sim } from './sim/sim';
+import { TICK_MS } from './sim/config';
+import { Renderer } from './render/renderer';
+import { Hud } from './ui/hud';
+import { Input } from './ui/input';
 
-const debug = new URLSearchParams(location.search).has('debug');
+// Dev shortcut: ?at=2400 starts Gary further up the mountain.
+const params = new URLSearchParams(location.search);
+const startX = Number(params.get('at')) || undefined;
 
-new Phaser.Game({
-  type: Phaser.AUTO,
-  parent: 'game',
-  width: VIEW_W,
-  height: VIEW_H,
-  backgroundColor: '#8fc1ea',
-  scale: { mode: Phaser.Scale.FIT, autoCenter: Phaser.Scale.CENTER_BOTH },
-  fps: { target: 60, limit: 60 },
-  physics: {
-    default: 'matter',
-    matter: {
-      gravity: { x: 0, y: 1 },
-      debug,
-      runner: { fps: 60 },
-      positionIterations: 8,
-      velocityIterations: 6,
-    },
+const container = document.getElementById('game')!;
+let sim = new Sim({ startX });
+const renderer = new Renderer(container, sim);
+const hud = new Hud(container);
+
+function restart() {
+  sim = new Sim({ startX });
+  renderer.setSim(sim);
+  hud.reset();
+}
+const input = new Input(renderer, () => sim, restart);
+
+// Fixed-timestep simulation, rendered every animation frame.
+let last = performance.now();
+let acc = 0;
+function frame(t: number) {
+  const dt = Math.min(0.1, (t - last) / 1000);
+  last = t;
+  acc += dt * 1000;
+  let ticks = 0;
+  while (acc >= TICK_MS && ticks < 6) {
+    sim.tick();
+    acc -= TICK_MS;
+    ticks++;
+  }
+  if (ticks === 6) acc = 0; // way behind (tab was hidden): don't spiral
+  const events = sim.drainEvents();
+  renderer.onEvents(events);
+  hud.onEvents(events, sim);
+  renderer.render(dt, input);
+  hud.update(sim, renderer);
+  requestAnimationFrame(frame);
+}
+requestAnimationFrame(frame);
+
+// Handle for automated playtests and debugging from the console.
+(window as unknown as { __game: unknown }).__game = {
+  get sim() {
+    return sim;
   },
-  scene: [GameScene],
-});
+  renderer,
+  worldToScreen: (x: number, y: number) => renderer.worldToScreen(x, y),
+};
