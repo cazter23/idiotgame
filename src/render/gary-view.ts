@@ -48,7 +48,7 @@ export class GaryView {
 
   /** World position of the top of his head (for speech bubbles). */
   headWorld(out: THREE.Vector3) {
-    return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, 0.55, 0));
+    return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, 0.95, 0));
   }
 
   update(sim: Sim, dt: number) {

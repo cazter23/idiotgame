@@ -132,6 +132,7 @@ At Pond #2 (`x = 4100..4340`), Bear #2 (`minX = 4560`) is already peeking onto t
 **touches:** `src/sim/level.ts`, `src/sim/hazards.ts`
 
 ### P5: Make the Chasm coin clearly visible and fix the chasm cliff seam
+- **status:** done · **owner:** gemini · **branch:** `gemini/V1-visual-bugs`
 Approaching the chasm (`x = 2650..2900`), Gary yells `! SHINY!!` and the red dotted danger line points horizontally to the center of the wooden bridge (`lurePoint() = { x: midX, y: topY }`), while the spinning gold coin sits down on the spikes (`floorY - 26`) hidden behind the bottom controls HUD and foreground spikes. Players cannot see what Gary is jumping for. Point the visual danger line toward the coin (or elevate/enlarge the coin with a clear glint above the HUD), and clip front rock-strata bands across chasm spans to remove the vertical z-fighting seam on the left cliff wall.
 **touches:** `src/sim/hazards.ts`, `src/render/renderer.ts`, `src/render/world.ts`, `src/render/models.ts`
 

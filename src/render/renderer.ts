@@ -1,10 +1,11 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
+import type { Chasm } from '../sim/hazards';
 import { POWERS } from '../sim/config';
 import { gustStrength } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
-import { WorldView } from './world';
+import { CHASM_COIN_LIFT, WorldView } from './world';
 import { Fx } from './fx';
 import { SouvenirView } from './souvenir-view';
 
@@ -67,6 +68,7 @@ export class Renderer {
     sc.near = 1;
     sc.far = 80;
     this.sun.shadow.bias = -0.0005;
+    this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
 
     this.world = new WorldView(this.scene, sim);
@@ -226,10 +228,23 @@ export class Renderer {
     const show = !!g.target && (g.state === 'obsess' || g.state === 'notice');
     this.dangerLine.visible = show;
     if (!show || !g.target) return;
-    const p = g.target.lurePoint();
+    let tx: number;
+    let ty: number;
+    let tz = 0.9;
+    if (g.target.kind === 'chasm') {
+      // Point visually at the shiny coin down in the pit (keep sim's lurePoint() on the bridge untouched).
+      const c = (g.target as Chasm).coin;
+      tx = toX(c.x);
+      ty = toY(c.y) + CHASM_COIN_LIFT;
+      tz = 0.35;
+    } else {
+      const p = g.target.lurePoint();
+      tx = toX(p.x);
+      ty = toY(p.y);
+    }
     const pos = this.dangerLine.geometry.attributes.position as THREE.BufferAttribute;
     pos.setXYZ(0, toX(g.x), toY(g.y) + 0.3, 0.9);
-    pos.setXYZ(1, toX(p.x), toY(p.y), 0.9);
+    pos.setXYZ(1, tx, ty, tz);
     pos.needsUpdate = true;
     this.dangerLine.computeLineDistances();
   }
