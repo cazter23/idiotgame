@@ -19,7 +19,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `src/sim/gary.ts`, `src/sim/ragdoll.ts` (new), `src/sim/sim.ts`, `src/render/gary-view.ts`, `src/render/fx.ts`
 
 ### A1: Art direction
-- **status:** todo · **suggested:** gemini / antigravity
+- **status:** done · **owner:** gemini · **branch:** `gemini/A1-art-direction`
 - Pick a coherent look built from CC0 packs (Quaternius, KayKit, Kenney, Poly Pizza CC0). The current direction
   is low-poly toon with ink outlines and a bright, friendly palette, so the deaths read as funny rather than grim.
   Propose changes if you have a better idea.
