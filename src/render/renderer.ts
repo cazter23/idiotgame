@@ -6,6 +6,7 @@ import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
 import { WorldView } from './world';
 import { Fx } from './fx';
+import { SouvenirView } from './souvenir-view';
 
 /** What the input layer wants drawn as a preview (a gust being aimed). */
 export interface AimPreview {
@@ -28,6 +29,7 @@ export class Renderer {
   private world: WorldView;
   private gary: GaryView;
   private fx: Fx;
+  private souvenirs: SouvenirView;
   private camTarget = new THREE.Vector3();
   private t = 0;
   private raycaster = new THREE.Raycaster();
@@ -70,6 +72,7 @@ export class Renderer {
     this.world = new WorldView(this.scene, sim);
     this.gary = new GaryView(this.scene);
     this.fx = new Fx(this.scene);
+    this.souvenirs = new SouvenirView(this.scene);
 
     // Gust aiming widget.
     this.aim = new THREE.Group();
@@ -112,6 +115,7 @@ export class Renderer {
     this.sim = sim;
     this.world.setSim(sim);
     this.fx.clear();
+    this.souvenirs.clear();
     this.snapCamera();
   }
 
@@ -154,9 +158,9 @@ export class Renderer {
   }
 
   private desiredTarget(out: THREE.Vector3) {
-    const g = this.sim.gary;
-    // Look ahead uphill so trouble is visible before Gary reaches it.
-    return out.set(toX(g.x) + 5, toY(g.y) + 1.8, 0);
+    // Follow Gary (or his ragdoll), looking ahead uphill so trouble is visible before he reaches it.
+    const f = this.sim.focus;
+    return out.set(toX(f.x) + 5, toY(f.y) + 1.8, 0);
   }
 
   private snapCamera() {
@@ -169,7 +173,8 @@ export class Renderer {
 
     this.world.update(dt, this.t);
     this.gary.update(sim, dt);
-    this.fx.update(dt);
+    this.fx.update(dt, sim);
+    this.souvenirs.update(sim);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(new THREE.Vector3());

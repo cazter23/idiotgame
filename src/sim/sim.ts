@@ -1,10 +1,11 @@
 import Matter from 'matter-js';
-import { ENERGY, GARY, POWERS, PX_PER_METRE, RESPAWN_MS, TICK_MS } from './config';
+import { CAT, ENERGY, GARY, POWERS, PX_PER_METRE, RAGDOLL, RESPAWN_MS, TICK_MS } from './config';
 import { buildLevel, type LevelDef, type Pt } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind } from './gary';
 import { Bear, BoulderZone, Chasm, Pond, RollingBoulder, type Ctx, type Hazard } from './hazards';
 import { GodPowers, type PowerKind } from './powers';
+import { PANCAKE_MS, Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 
 export interface Shrine {
   x: number;
@@ -28,7 +29,11 @@ export type SimEvent =
   | { type: 'boulderLanded'; x: number; y: number; god: boolean }
   | { type: 'message'; text: string; ms: number }
   | { type: 'denied' }
-  | { type: 'win'; seconds: number };
+  | { type: 'win'; seconds: number }
+  /** A ragdoll part hit something hard. `speed` is the closing speed in px/step. */
+  | { type: 'thud'; x: number; y: number; speed: number; head: boolean }
+  /** The corpse vanishes in a puff when Gary respawns. */
+  | { type: 'poof'; x: number; y: number };
 
 const WORSHIP: Record<PowerKind, string> = {
   earth: 'a rock that stood up',
@@ -57,6 +62,10 @@ export class Sim implements Ctx {
   checkpoint: Pt;
   readonly shrines: Shrine[] = [];
   readonly graves: Grave[] = [];
+  /** Gary's body after death, until he respawns. */
+  ragdoll: Ragdoll | null = null;
+  /** Beanies and boots he's lost on the way up. */
+  souvenirs: Souvenir[] = [];
   deaths = 0;
   miracles = 0;
   bestAlt = 0;
@@ -69,9 +78,12 @@ export class Sim implements Ctx {
   private peril = { since: null as number | null, last: -1e9, helped: false, helper: 'earth' as PowerKind };
   private lastPower = { at: -1e9, kind: 'earth' as PowerKind };
   private pendingShrine: { until: number; helper: PowerKind } | null = null;
+  /** Where the thing that killed him was (to throw the ragdoll away from it). */
+  private killerAt: Pt | null = null;
 
   constructor(opts: { startX?: number } = {}) {
-    this.engine = Matter.Engine.create({ positionIterations: 8, velocityIterations: 6 });
+    // Extra constraint iterations keep the ragdoll's joints from stretching.
+    this.engine = Matter.Engine.create({ positionIterations: 8, velocityIterations: 6, constraintIterations: 4 });
     this.engine.gravity.y = 1;
     this.world = this.engine.world;
 
@@ -110,6 +122,11 @@ export class Sim implements Ctx {
     this.message('Gary wants to touch the sun. Keep him alive on the way up.', 4000);
   }
 
+  /** What the camera should follow: Gary, or what's left of him. */
+  get focus(): Pt {
+    return this.ragdoll ? this.ragdoll.pelvis : { x: this.gary.x, y: this.gary.y };
+  }
+
   get altitude() {
     return Math.max(0, (this.level.start.y - this.gary.y) / PX_PER_METRE);
   }
@@ -125,6 +142,7 @@ export class Sim implements Ctx {
   killGary(cause: string, kind: DeathKind) {
     const g = this.gary;
     if (g.state === 'dead' || this.won) return;
+    this.killerAt = g.target ? g.target.lurePoint() : null;
     g.kill(this.now, cause, kind);
     this.deaths++;
     this.graves.push({ x: g.x, y: Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x)), kind });
@@ -175,7 +193,101 @@ export class Sim implements Ctx {
     g.applyDrive(now);
     for (const h of this.hazards) h.applyDrive?.();
     g.endTick();
+    this.ragdoll?.update(now, this.level.ponds);
     Matter.Engine.update(this.engine, TICK_MS);
+
+    // Deaths can happen inside the physics step (collisions), so the ragdoll
+    // takes over after it, before anything gets rendered.
+    if (!g.alive && !this.ragdoll && this.respawnAt !== null) this.spawnRagdoll(now);
+  }
+
+  /** Swap Gary's walking body for a ragdoll, launched according to how he died. */
+  private spawnRagdoll(now: number) {
+    const g = this.gary;
+    const f = g.deathFacing >= 0 ? 1 : -1;
+    const kind = g.deathKind;
+    // Pelvis sits a little above the centre of his walking circle (see SKELETON).
+    const spawn: RagdollSpawn = { x: g.x, y: g.y - 8, angle: 0, facing: f, vel: { ...g.body.velocity }, spin: 0, kind, now };
+    const pose: Partial<Pose> = {};
+    let lost: 'beanie' | 'boot' | null = null;
+
+    switch (kind) {
+      case 'mauled': {
+        // The bear swats him back down the mountain, spinning.
+        const dir = this.killerAt ? Math.sign(g.x - this.killerAt.x) || -f : -f;
+        spawn.vel = { x: dir * 5.5, y: -10 };
+        spawn.spin = dir * 0.22;
+        spawn.ignore = CAT.bear;
+        spawn.ignoreMs = 600;
+        Object.assign(pose, { shL: -2.2, shR: 1.2, hipL: -1.2, knL: 0.4 });
+        lost = 'beanie';
+        break;
+      }
+      case 'flattened':
+      case 'smitten': {
+        // Pancake: frozen flat where he stood (the renderer squashes him), then boing.
+        // Arms and legs out, so he's a starfish when the renderer turns him to face you.
+        spawn.vel = { x: 0, y: 0 };
+        spawn.holdMs = PANCAKE_MS;
+        spawn.ignore = CAT.boulder;
+        spawn.ignoreMs = PANCAKE_MS + 300;
+        Object.assign(pose, { shL: -1.1, elL: 0, shR: 1.1, elR: 0, hipL: -0.35, knL: 0, hipR: 0.35, knR: 0 });
+        lost = 'boot';
+        break;
+      }
+      case 'spiked': {
+        spawn.angle = f * 0.35;
+        spawn.ignoreBridge = true;
+        Object.assign(pose, { shL: -2.4, shR: -1.9, hipL: -0.9, knL: 1.2 });
+        lost = 'boot';
+        break;
+      }
+      case 'drowned': {
+        spawn.angle = f * 0.6;
+        spawn.vel = { x: g.body.velocity.x * 0.5, y: g.body.velocity.y * 0.5 };
+        break;
+      }
+      default: {
+        // Splat or flung: bounce off whatever he hit, cartoon-style. The velocity
+        // change from the hit points away from the surface, so push along it.
+        const pre = g.preDeathVel;
+        const post = g.deathVel;
+        const dx = post.x - pre.x;
+        const dy = post.y - pre.y;
+        const hit = Math.hypot(dx, dy) || 1;
+        const bounce = Math.min(8, hit * 0.45);
+        spawn.vel = { x: post.x + (dx / hit) * bounce, y: post.y + (dy / hit) * bounce - 1.5 };
+        const sx = Math.sign(pre.x) || f;
+        spawn.spin = kind === 'flung' ? sx * 0.3 : sx * Math.min(0.2, 0.05 + Math.abs(pre.x) * 0.02);
+        Object.assign(pose, { shL: -2.6, shR: 1.0, hipL: -1.4, knL: 0.2, knR: 1.6 });
+        lost = Math.random() < 0.7 ? 'beanie' : 'boot';
+      }
+    }
+    spawn.pose = pose;
+    Matter.Composite.remove(this.world, g.body);
+    const rd = new Ragdoll(this.world, spawn);
+    this.ragdoll = rd;
+
+    if (kind === 'spiked') {
+      const c = this.level.chasms.find((c) => g.x > c.x1 - 20 && g.x < c.x2 + 20);
+      if (c) rd.pinTo({ x: rd.pelvis.x, y: c.floorY - 20 });
+    }
+    if (lost) {
+      const src = lost === 'beanie' ? rd.parts.head : rd.parts.shinR;
+      const v = src.velocity;
+      // Pops off with some of his momentum, so it lands nearby rather than at base camp.
+      const pop = { x: v.x * 0.4 + (Math.random() - 0.5) * 4, y: v.y * 0.4 - 2 - Math.random() * 2.5 };
+      this.souvenirs.push(new Souvenir(this.world, lost, src.position.x, src.position.y, pop, (Math.random() - 0.5) * 0.6));
+      rd.lost = lost === 'beanie' ? 'beanie' : 'bootR';
+      while (this.souvenirs.length > RAGDOLL.maxSouvenirs) {
+        Matter.Composite.remove(this.world, this.souvenirs.shift()!.body);
+      }
+    }
+  }
+
+  /** Ground slope at x in radians (y down, so uphill to the right is negative). */
+  slopeAt(x: number) {
+    return Math.atan2(this.terrain.heightAt(x + 10) - this.terrain.heightAt(x - 10), 20);
   }
 
   private impactCause(now: number): [string, DeathKind] {
@@ -199,6 +311,10 @@ export class Sim implements Ctx {
     for (const pair of pairs) {
       const a = pair.bodyA.parent ?? pair.bodyA;
       const b = pair.bodyB.parent ?? pair.bodyB;
+      if (started && this.ragdoll && (a.label === 'ragdoll') !== (b.label === 'ragdoll')) {
+        this.ragdollHit(pair, a.label === 'ragdoll' ? a : b, now);
+        continue;
+      }
       let other: Matter.Body | null = null;
       if (a === g.body) other = b;
       else if (b === g.body) other = a;
@@ -246,6 +362,18 @@ export class Sim implements Ctx {
         }
       }
     }
+  }
+
+  private ragdollHit(pair: Matter.Pair, part: Matter.Body, now: number) {
+    const rd = this.ragdoll!;
+    const n = pair.collision.normal;
+    const va = pair.bodyA.velocity;
+    const vb = pair.bodyB.velocity;
+    const speed = Math.abs((va.x - vb.x) * n.x + (va.y - vb.y) * n.y);
+    if (speed < RAGDOLL.thudSpeed || now - rd.lastThudAt < RAGDOLL.thudGapMs) return;
+    rd.lastThudAt = now;
+    rd.thuds++;
+    this.events.push({ type: 'thud', x: part.position.x, y: part.position.y, speed, head: part === rd.parts.head });
   }
 
   private applyGust(x: number, y: number, dx: number, dy: number, s: number) {
@@ -360,6 +488,13 @@ export class Sim implements Ctx {
         h.passed = false;
         h.ignoredUntil = 0;
       }
+    }
+    if (this.ragdoll) {
+      const p = this.ragdoll.pelvis;
+      this.events.push({ type: 'poof', x: p.x, y: p.y });
+      this.ragdoll.destroy();
+      this.ragdoll = null;
+      Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth' };

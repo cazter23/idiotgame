@@ -54,8 +54,10 @@ export class Gary {
   deathCause = '';
   deathKind: DeathKind = 'splat';
   deathAt = 0;
-  /** Velocity at the moment of death, for ragdoll launch. */
+  /** Velocity at the moment of death, and just before the hit that caused it (for the ragdoll launch). */
   deathVel = { x: 0, y: 0 };
+  preDeathVel = { x: 0, y: 0 };
+  deathFacing = 1;
   /** Every death leaves a mark. The renderer turns these into bandages, casts and soot. */
   readonly injuries: DeathKind[] = [];
 
@@ -72,6 +74,7 @@ export class Gary {
       frictionAir: 0.01,
       restitution: 0.05,
       label: 'gary',
+      collisionFilter: { category: CAT.gary, mask: 0xffffffff, group: 0 },
     });
     Matter.Body.setInertia(this.body, Infinity);
     Matter.Composite.add(world, this.body);
@@ -119,7 +122,8 @@ export class Gary {
     const grounded = this.grounded(now);
 
     // Drop through the bridge when he's decided to jump.
-    this.body.collisionFilter.mask = now < this.phaseBridgeUntil ? 0xffffffff & ~CAT.bridge : 0xffffffff;
+    const base = 0xffffffff & ~CAT.debris;
+    this.body.collisionFilter.mask = now < this.phaseBridgeUntil ? base & ~CAT.bridge : base;
 
     if (!this.inWater) this.drown = Math.max(0, this.drown - dt / 2000);
 
@@ -272,6 +276,8 @@ export class Gary {
     this.deathKind = kind;
     this.deathAt = now;
     this.deathVel = { x: this.body.velocity.x, y: this.body.velocity.y };
+    this.preDeathVel = { ...this.prevVel };
+    this.deathFacing = this.facing;
     this.injuries.push(kind);
     this.target = null;
     this.drive = null;

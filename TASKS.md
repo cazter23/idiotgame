@@ -9,14 +9,18 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 ## Now
 
 ### C1: Ragdoll and slapstick death system
-- **status:** claimed · **owner:** claude · **branch:** `claude/C1-ragdoll`
+- **status:** in review · **owner:** claude · **branch:** `claude/C1-ragdoll`
 - On death, Gary turns into a Matter.js ragdoll **in the sim** (head, torso, limbs on constraints). It inherits
   the velocity that killed him, so he tumbles, bounces off rocks and flops down slopes instead of freezing in a pose.
 - Each death kind gets its own gag: boulder → pancake that peels back up; bear → tossed and spinning; spikes →
   stuck and wobbling; drowned → floats face-down with bubbles; flung → cartwheels downhill and splats on landing.
 - Slapstick plus a little splat: red splotches on hard landings, stars, X eyes, and a lost beanie or boot that
   stays on the mountain as a souvenir. No gore.
-- **touches:** `src/sim/gary.ts`, `src/sim/ragdoll.ts` (new), `src/sim/sim.ts`, `src/render/gary-view.ts`, `src/render/fx.ts`
+- **touches:** `src/sim/gary.ts`, `src/sim/ragdoll.ts` (new), `src/sim/sim.ts`, `src/render/gary-view.ts`, `src/render/fx.ts`,
+  `src/render/souvenir-view.ts` (new). Also small changes outside that list: `src/render/models.ts` (rig gained `hat`,
+  `bootL`/`bootR` and `deadFace`, plus `makeBeanie`/`makeBoot`), `src/sim/hazards.ts` (bear and boulder collision
+  categories), `src/sim/config.ts` (categories, `RAGDOLL`, respawn delay 2.2 → 2.6 s), `src/render/renderer.ts`
+  (camera follows the ragdoll, souvenir view).
 
 ### A1: Art direction
 - **status:** todo · **suggested:** gemini / antigravity
@@ -59,7 +63,8 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 ### G1: Audio
 SFX for gust whoosh, earth rumble, boulder whistle and thud, splash, bear roar, splat, and shrine chime. Gary
 babbles gibberish barks when he speaks. Music gets more frantic when he's obsessed. Use CC0 sounds (Kenney,
-Freesound CC0), and drive everything from `SimEvent`s and sim state. Don't put audio calls in the sim.
+Freesound CC0), and drive everything from `SimEvent`s and sim state. Don't put audio calls in the sim. The ragdoll
+already emits `thud` (with speed, and whether it was his head) and `poof` events.
 **touches:** `src/audio/` (new), `src/main.ts`, `public/assets/audio/`
 
 ### G2: New hazards (one PR each)

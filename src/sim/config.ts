@@ -59,10 +59,26 @@ export const POWERS = {
   },
 };
 
-export const RESPAWN_MS = 2200;
+/** Long enough to enjoy the ragdoll, short enough to stay frantic. */
+export const RESPAWN_MS = 2600;
 
-/** Collision categories. */
+export const RAGDOLL = {
+  /** A ragdoll part hitting something faster than this (px/step) is a "thud" event. */
+  thudSpeed: 5.5,
+  /** Min time between thud events, so one bounce doesn't spam splats. */
+  thudGapMs: 110,
+  /** Souvenirs (lost beanies and boots) kept on the mountain before the oldest goes. */
+  maxSouvenirs: 12,
+};
+
+/** Collision categories (bit flags). Everything not listed is `default`. */
 export const CAT = {
   default: 0x0001,
+  gary: 0x0002,
   bridge: 0x0004,
+  ragdoll: 0x0008,
+  /** Lost beanies and boots: they land on the scenery but never trip Gary up. */
+  debris: 0x0010,
+  bear: 0x0020,
+  boulder: 0x0040,
 };

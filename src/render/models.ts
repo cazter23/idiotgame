@@ -51,6 +51,12 @@ export interface GaryRig {
   pupilL: THREE.Mesh;
   pupilR: THREE.Mesh;
   mouth: THREE.Mesh;
+  /** Beanie (with pom). Hidden while it's lying on the mountain as a souvenir. */
+  hat: THREE.Object3D;
+  bootL: THREE.Object3D;
+  bootR: THREE.Object3D;
+  /** X eyes and tongue, shown when he's dead. */
+  deadFace: THREE.Object3D;
   /** Injury accessories, revealed one per death. */
   injuries: THREE.Object3D[];
 }
@@ -98,12 +104,9 @@ export function makeGary(): GaryRig {
   const skull = part(new THREE.SphereGeometry(0.25, 20, 16), COLORS.skin);
   skull.position.y = 0.2;
   head.add(skull);
-  const beanie = part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie);
-  beanie.position.y = 0.23;
-  head.add(beanie);
-  const pom = part(new THREE.SphereGeometry(0.07, 10, 8), 0xffffff);
-  pom.position.y = 0.5;
-  head.add(pom);
+  const hat = makeBeanie();
+  hat.position.y = 0.23;
+  head.add(hat);
   const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
   nose.position.set(0, 0.16, 0.25);
   head.add(nose);
@@ -122,6 +125,27 @@ export function makeGary(): GaryRig {
   mouth.position.set(0.02, 0.06, 0.22);
   mouth.scale.set(1.3, 0.5, 0.6);
   head.add(mouth);
+
+  // Dead face: X eyes over the eyeballs and a tongue hanging out. Cartoon dead, not dead dead.
+  const deadFace = new THREE.Group();
+  const xEye = (x: number, y: number, z: number, s: number) => {
+    const g = new THREE.Group();
+    const bar = new THREE.BoxGeometry(0.15 * s, 0.035, 0.02);
+    const b1 = new THREE.Mesh(bar, toon(COLORS.ink));
+    b1.rotation.z = Math.PI / 4;
+    const b2 = new THREE.Mesh(bar, toon(COLORS.ink));
+    b2.rotation.z = -Math.PI / 4;
+    g.add(b1, b2);
+    g.position.set(x, y, z);
+    return g;
+  };
+  deadFace.add(xEye(-0.1, 0.25, 0.285, 1), xEye(0.11, 0.27, 0.295, 1.2));
+  const tongue = part(new THREE.SphereGeometry(0.05, 10, 8), 0xff7a8a, { outline: 0.012 });
+  tongue.scale.set(1, 1.5, 0.5);
+  tongue.position.set(0.04, 0.0, 0.24);
+  deadFace.add(tongue);
+  deadFace.visible = false;
+  head.add(deadFace);
 
   // Arms.
   const mkArm = (side: number) => {
@@ -151,10 +175,10 @@ export function makeGary(): GaryRig {
     knee.position.y = -0.24;
     hip.add(knee);
     knee.add(limb(0.2, 0.065, COLORS.sock));
-    const boot = part(new THREE.BoxGeometry(0.15, 0.1, 0.24), COLORS.boot, { outline: 0.02 });
+    const boot = makeBoot();
     boot.position.set(0, -0.21, 0.04);
     knee.add(boot);
-    return { hip, knee };
+    return { hip, knee, boot };
   };
   const legL = mkLeg(-1);
   const legR = mkLeg(1);
@@ -214,8 +238,27 @@ export function makeGary(): GaryRig {
     pupilL,
     pupilR,
     mouth,
+    hat,
+    bootL: legL.boot,
+    bootR: legR.boot,
+    deadFace,
     injuries,
   };
+}
+
+/** Gary's beanie, pom included. Origin at the bottom rim. Also used for the lost-beanie souvenir. */
+export function makeBeanie(): THREE.Group {
+  const g = new THREE.Group();
+  g.add(part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie));
+  const pom = part(new THREE.SphereGeometry(0.07, 10, 8), 0xffffff);
+  pom.position.y = 0.27;
+  g.add(pom);
+  return g;
+}
+
+/** One of Gary's boots, centred. Also used for the lost-boot souvenir. */
+export function makeBoot(): THREE.Object3D {
+  return part(new THREE.BoxGeometry(0.15, 0.1, 0.24), COLORS.boot, { outline: 0.02 });
 }
 
 // ------------------------------------------------------------------ Bear
