@@ -41,3 +41,11 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 - **Files used:**
   - `bear.glb` — split from Grab3D's `low-poly-bear.glb` into articulated nodes (`torso`, `head`, `legFL`, `legFR`, `legBL`, `legBR`) oriented to `+x` to drive `BearRig`.
 - **Origin note (from upstream `LICENSE.txt`):** AI-assisted (base mesh generated via image-to-3D and reduced to low-poly with a palette texture in Blender; dedicated under CC0 1.0 by Grab3D).
+
+## Keep Gary Alive audio (`public/assets/audio/`)
+
+- **Author:** GPT for Keep Gary Alive
+- **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Source:** Original Web Audio synthesis. The WAVs contain the gust, earth, impact, splash, roar, splat,
+  thud, bonk, poof, shrine chime, and five vowel sounds. The score and falling-rock whistle are synthesized
+  during play. All sounds and the score are dedicated under CC0. No third-party recordings are used.
