@@ -1,8 +1,21 @@
 import type { Renderer, AimPreview } from '../render/renderer';
 import type { Sim } from '../sim/sim';
+import { TouchControls, type SpotPower } from './touch-controls';
+
+// Allow a little thumb movement while tapping a target, in client pixels.
+const TAP_SLOP = 14;
+
+interface TouchGesture {
+  id: number;
+  x: number;
+  y: number;
+  power: SpotPower | null;
+  target: { x: number; y: number };
+  moved: boolean;
+}
 
 /**
- * Mouse/keyboard -> god powers.
+ * Mouse, keyboard and touch controls for the god powers.
  *   Left-drag  : gust of wind (drag length = strength)
  *   Right-click / Q : raise earth up to the cursor
  *   Middle-click / F / Space : drop a boulder at the cursor
@@ -15,6 +28,8 @@ export class Input implements AimPreview {
   cursorClient: { x: number; y: number } | null = null;
   private pointer = { clientX: 0, clientY: 0 };
   private hasPointer = false;
+  readonly touch?: TouchControls;
+  private touchGesture?: TouchGesture;
 
   constructor(
     private renderer: Renderer,
@@ -22,8 +37,21 @@ export class Input implements AimPreview {
     private onRestart: () => void,
   ) {
     const el = renderer.canvas;
+    if (navigator.maxTouchPoints > 0) {
+      const game = el.parentElement!;
+      this.touch = new TouchControls(game, this.onRestart);
+      game.addEventListener('pointerdown', (event) => {
+        if (event.pointerType === 'touch' && !event.isPrimary && this.touchGesture) this.clearTouchGesture();
+      }, true);
+      matchMedia('(orientation: portrait)').addEventListener('change', () => this.reset());
+    }
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch') {
+        this.touchDown(e);
+        return;
+      }
+      if (this.touchGesture) return;
       this.trackPointer(e);
       const w = this.world();
       if (e.button === 2) this.getSim().powers.raiseEarth(w.x, w.y);
@@ -37,6 +65,11 @@ export class Input implements AimPreview {
       }
     });
     el.addEventListener('pointermove', (e) => {
+      if (e.pointerType === 'touch') {
+        this.touchMove(e);
+        return;
+      }
+      if (this.touchGesture) return;
       this.trackPointer(e);
       if (this.dragStart) this.dragNow = this.world();
     });
@@ -44,6 +77,11 @@ export class Input implements AimPreview {
       if (!this.dragStart) this.cursorClient = null;
     });
     const release = (e: PointerEvent) => {
+      if (e.pointerType === 'touch') {
+        this.touchUp(e);
+        return;
+      }
+      if (this.touchGesture) return;
       if (!this.dragStart || e.button !== 0) return;
       this.trackPointer(e);
       const end = this.world();
@@ -51,7 +89,11 @@ export class Input implements AimPreview {
       this.dragStart = null;
     };
     el.addEventListener('pointerup', release);
-    el.addEventListener('pointercancel', () => (this.dragStart = null));
+    el.addEventListener('pointercancel', (e) => {
+      if (e.pointerType === 'touch') this.cancelTouch(e);
+      else if (!this.touchGesture) this.dragStart = null;
+    });
+    el.addEventListener('lostpointercapture', (e) => this.cancelTouch(e));
 
     window.addEventListener('keydown', (e) => {
       if (e.repeat) return;
@@ -73,9 +115,71 @@ export class Input implements AimPreview {
     });
   }
 
-  /** Clear any in-progress gust drag (e.g. when pressing R to restart). */
+  /** Clear any in-progress aim when restarting or rotating the game. */
   reset() {
+    this.clearTouchGesture();
+    this.touch?.setPower(null);
+  }
+
+  private touchDown(event: PointerEvent) {
+    if (!this.touch || !event.isPrimary || this.touchGesture || this.dragStart) return;
+    const power = this.touch.power;
+    const target = this.renderer.screenToWorld(event.clientX, event.clientY);
+    this.touchGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, power, target, moved: false };
+    this.cursorClient = null;
+    this.renderer.canvas.setPointerCapture(event.pointerId);
+    if (power) {
+      this.touch.aimAt(event);
+    } else {
+      this.dragStart = target;
+      this.dragNow = this.dragStart;
+    }
+  }
+
+  private touchMove(event: PointerEvent) {
+    const gesture = this.touchGesture;
+    if (!gesture || event.pointerId !== gesture.id) return;
+    if (gesture.power) {
+      gesture.moved ||= this.tapMoved(event, gesture);
+    } else {
+      this.dragNow = this.renderer.screenToWorld(event.clientX, event.clientY);
+    }
+  }
+
+  private touchUp(event: PointerEvent) {
+    const gesture = this.touchGesture;
+    const touch = this.touch;
+    if (!gesture || event.pointerId !== gesture.id || !touch) return;
+    const start = this.dragStart;
+    this.cancelTouch(event);
+
+    const powers = this.getSim().powers;
+    if (gesture.power) {
+      touch.update(powers);
+      if (gesture.moved || this.tapMoved(event, gesture) || gesture.power !== touch.power) return;
+      // Use the point under the finger at contact, before the following camera can drift.
+      const { x, y } = gesture.target;
+      if (gesture.power === 'earth') powers.raiseEarth(x, y);
+      else powers.dropBoulder(x);
+      touch.setPower(null);
+    } else if (start && (event.clientX !== gesture.x || event.clientY !== gesture.y)) {
+      const end = this.renderer.screenToWorld(event.clientX, event.clientY);
+      powers.gust(start.x, start.y, end.x, end.y);
+    }
+  }
+
+  private tapMoved(event: PointerEvent, gesture: TouchGesture) {
+    return Math.hypot(event.clientX - gesture.x, event.clientY - gesture.y) > TAP_SLOP;
+  }
+
+  private cancelTouch(event: PointerEvent) {
+    if (event.pointerId === this.touchGesture?.id) this.clearTouchGesture();
+  }
+
+  private clearTouchGesture() {
+    this.touchGesture = undefined;
     this.dragStart = null;
+    this.touch?.aimAt();
   }
 
   private trackPointer(e: PointerEvent) {

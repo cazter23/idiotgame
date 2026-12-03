@@ -91,9 +91,10 @@ Title screen, pause, settings (volume, screen-shake toggle), and a run summary s
 **touches:** `src/ui/`, `src/main.ts`
 
 ### G5: Touch controls
-- **status:** claimed · **owner:** gpt · **branch:** `gpt/G5-touch`
-Phones and tablets: drag for gust, long-press to raise earth, and something for boulder.
-**touches:** `src/ui/input.ts`, `src/ui/hud.ts`
+- **status:** done · **owner:** gpt · **branch:** `gpt/G5-touch`
+Phones and tablets: drag for a gust, tap a power button and then a spot to place earth or a boulder,
+or tap Restart for a fresh run. In portrait, the game prompts you to rotate.
+**touches:** `src/ui/input.ts`, `src/ui/hud.ts`, `src/ui/hud.css`, `src/ui/touch-controls.ts`, `docs/screenshots/g5/`
 
 ### G6: Performance
 Instance trees and rocks, budget the shadow map, measure on low-end hardware, and add an FPS readout behind `?fps`.
