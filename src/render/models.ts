@@ -249,9 +249,15 @@ export function makeGary(): GaryRig {
 /** Gary's beanie, pom included. Origin at the bottom rim. Also used for the lost-beanie souvenir. */
 export function makeBeanie(): THREE.Group {
   const g = new THREE.Group();
-  g.add(part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie));
+  const cap = part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie);
+  // Open hemisphere casts/receives shadow acne along its rim; let the skull cast Gary's head shadow.
+  cap.castShadow = false;
+  cap.receiveShadow = false;
+  g.add(cap);
   const pom = part(new THREE.SphereGeometry(0.07, 10, 8), 0xffffff);
   pom.position.y = 0.27;
+  pom.castShadow = false;
+  pom.receiveShadow = false;
   g.add(pom);
   return g;
 }
@@ -443,10 +449,27 @@ export function makeMountain(radius: number, height: number, color: number) {
 }
 
 export function makeCoin() {
-  const coin = part(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 20), COLORS.gold, { outline: 0.02, emissive: 0x5a3c00 });
-  coin.rotation.x = Math.PI / 2;
   const g = new THREE.Group();
-  g.add(coin);
+  const discHolder = new THREE.Group();
+  discHolder.name = 'coinDisc';
+  const coin = part(new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20), 0xffdc4a, { outline: 0.025, emissive: 0x996300 });
+  coin.rotation.x = Math.PI / 2;
+  discHolder.add(coin);
+  g.add(discHolder);
+
+  // Bright camera-facing sparkle halo + star glint so the lure pops against the dark pit.
+  const glint = new THREE.Group();
+  glint.name = 'glint';
+  const halo = new THREE.Mesh(
+    new THREE.RingGeometry(0.46, 0.58, 24),
+    new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
+  );
+  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false });
+  const rayV = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 1.35), rayMat);
+  const rayH = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.11), rayMat);
+  glint.add(halo, rayV, rayH);
+  glint.position.z = 0.08;
+  g.add(glint);
   return g;
 }
 

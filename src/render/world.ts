@@ -3,7 +3,7 @@ import type { Sim } from '../sim/sim';
 import type { Bear, Chasm, Hazard, Pond, RollingBoulder } from '../sim/hazards';
 import type { Pillar } from '../sim/powers';
 import { POWERS } from '../sim/config';
-import { BACK_Z, FRONT_Z, fromX, toLen, toX, toY } from './coords';
+import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
 import { part, toon, toonVertexColors } from './materials';
 import { bakeStatic } from './bake';
 import {
@@ -37,6 +37,9 @@ function rng(seed: number) {
  * Builds the static diorama and keeps the dynamic props (bears, boulders,
  * pillars, shrines, graves) in sync with the simulation.
  */
+/** Visual height lift (Three.js units) above Chasm.coin so the shiny lure clears foreground spikes and HUD. */
+export const CHASM_COIN_LIFT = 2.9;
+
 export class WorldView {
   readonly group = new THREE.Group();
   private dynamic = new THREE.Group();
@@ -89,6 +92,8 @@ export class WorldView {
 
   private buildTerrain() {
     const pts = this.sim.level.surface;
+    const ponds = this.sim.level.ponds;
+    const chasms = this.sim.level.chasms;
     const shape = new THREE.Shape();
     shape.moveTo(toX(pts[0].x), toY(BOTTOM_PX));
     for (const p of pts) shape.lineTo(toX(p.x), toY(p.y));
@@ -97,12 +102,26 @@ export class WorldView {
     ng.translate(0, 0, BACK_Z);
     ng.computeVertexNormals();
 
-    // Colour by face: grass on top, rock everywhere else, darker the deeper it is.
+    // Top surface reference for rock depth shading: at chasm edges, terrain.heightAt()
+    // returns the deep floor instead of the rim, which caused a bright vertical seam.
+    const surfaceTopAt = (simX: number) => {
+      for (const ch of chasms) {
+        if (Math.abs(simX - ch.x1) < 2 || Math.abs(simX - ch.x2) < 2) return ch.topY;
+      }
+      return this.sim.terrain.heightAt(simX);
+    };
+
+    // Colour by face: grass on exposed top, muddy bed in ponds, dark rock in chasms,
+    // and depth-shaded rock on cliff faces.
     const pos = ng.attributes.position;
     const nor = ng.attributes.normal;
     const colors = new Float32Array(pos.count * 3);
     const grassA = new THREE.Color(COLORS.grass);
     const grassB = new THREE.Color(0x5daa3c);
+    const pondBedA = new THREE.Color(0x6d6653);
+    const pondBedB = new THREE.Color(0x5f5847);
+    const chasmFloorA = new THREE.Color(0x3a2d27);
+    const chasmFloorB = new THREE.Color(0x302520);
     const rockTop = new THREE.Color(0x8a7462);
     const rockDeep = new THREE.Color(0x4a3c33);
     const c = new THREE.Color();
@@ -110,12 +129,19 @@ export class WorldView {
     for (let i = 0; i < pos.count; i += 3) {
       const up = nor.getY(i) > 0.55;
       const shade = r();
+      const midSimX = fromX((pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3);
+      const midSimY = fromY((pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3);
+      const inPond = ponds.some((p) => midSimX > p.x1 - 2 && midSimX < p.x2 + 2 && midSimY > p.surfaceY - 8);
+      const inChasm = chasms.some((ch) => midSimX > ch.x1 - 2 && midSimX < ch.x2 + 2 && midSimY > ch.topY + 10);
       for (let j = 0; j < 3; j++) {
         const x = pos.getX(i + j);
         const y = pos.getY(i + j);
-        if (up) c.copy(shade > 0.5 ? grassA : grassB);
-        else {
-          const surface = toY(this.sim.terrain.heightAt(fromX(x)));
+        if (up) {
+          if (inPond) c.copy(shade > 0.5 ? pondBedA : pondBedB);
+          else if (inChasm) c.copy(shade > 0.5 ? chasmFloorA : chasmFloorB);
+          else c.copy(shade > 0.5 ? grassA : grassB);
+        } else {
+          const surface = toY(surfaceTopAt(fromX(x)));
           const depth = THREE.MathUtils.clamp((surface - y) / 12, 0, 1);
           c.copy(rockTop).lerp(rockDeep, depth);
         }
@@ -127,12 +153,15 @@ export class WorldView {
     mesh.receiveShadow = true;
     this.group.add(mesh);
 
-    // A cartoon grass lip along the front edge.
+    // A cartoon grass lip along the front edge, skipping submerged pond basins and chasm pits.
     const lip: number[] = [];
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
       if (Math.abs(b.x - a.x) < 2) continue;
+      const midX = (a.x + b.x) / 2;
+      if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
+      if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
       const ax = toX(a.x);
       const ay = toY(a.y);
       const bx = toX(b.x);
@@ -147,13 +176,15 @@ export class WorldView {
     lipGeo.computeVertexNormals();
     this.group.add(new THREE.Mesh(lipGeo, toon(0x4f9a33)));
 
-    // Rock strata on the cliff face, following the surface.
+    // Rock strata on the cliff face, following the surface (clipped across chasms).
     const band = (offset: number, h: number, color: number) => {
       const v: number[] = [];
       for (let i = 0; i < pts.length - 1; i++) {
         const a = pts[i];
         const b = pts[i + 1];
         if (Math.abs(b.x - a.x) < 2) continue;
+        const midX = (a.x + b.x) / 2;
+        if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
         const z = FRONT_Z + 0.015;
         const ax = toX(a.x);
         const bx = toX(b.x);
@@ -191,18 +222,22 @@ export class WorldView {
     const d = c.def;
     const x1 = toX(d.x1);
     const x2 = toX(d.x2);
+    const midX = (x1 + x2) / 2;
     const top = toY(d.topY);
     const floor = toY(d.floorY);
-    // Dark back wall so it reads as a pit.
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, top - floor + 0.1), toon(0x241b16));
-    back.position.set((x1 + x2) / 2, (top + floor) / 2, BACK_Z + 0.02);
+    // Dark back wall so it reads as a pit (trimmed cleanly to the ledge top).
+    const pitH = top - floor - 0.04;
+    const back = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, pitH), toon(0x241b16));
+    back.position.set(midX, floor + pitH / 2, BACK_Z + 0.02);
     this.group.add(back);
-    // Spikes.
+    // Spikes (leave a small sightline pocket in front of the coin so it reads clearly).
     const spikeGeo = new THREE.ConeGeometry(0.16, 0.55, 6);
     for (let x = x1 + 0.2; x < x2 - 0.1; x += 0.42) {
       for (let z = BACK_Z + 0.6; z < FRONT_Z - 0.2; z += 0.7) {
+        const sx = x + (Math.round(z * 10) % 2 ? 0.2 : 0);
+        if (Math.abs(sx - midX) < 0.45 && z > 0.2) continue;
         const s = part(spikeGeo, 0xd9d9d9, { outline: 0.015 });
-        s.position.set(x + (Math.round(z * 10) % 2 ? 0.2 : 0), floor + 0.27, z);
+        s.position.set(sx, floor + 0.27, z);
         this.decor.add(s);
       }
     }
@@ -214,23 +249,27 @@ export class WorldView {
       p.rotation.z = Math.sin(x * 13) * 0.05;
       this.decor.add(p);
     }
+    // Anchor bridge posts slightly back onto the grassy banks so they don't graze-shadow the vertical walls.
+    const postLeft = x1 - 0.1;
+    const postRight = x2 + 0.1;
     for (const z of [-1.0, 1.0]) {
-      for (const x of [x1, x2]) {
+      for (const x of [postLeft, postRight]) {
         const post = part(new THREE.CylinderGeometry(0.06, 0.07, 1.0, 6), COLORS.wood, { outline: 0.015 });
         post.position.set(x, top + 0.45, z);
-        this.decor.add(post);
+        post.castShadow = false;
+        this.group.add(post);
       }
       const curve = new THREE.CatmullRomCurve3(
         Array.from({ length: 9 }, (_, i) => {
           const t = i / 8;
-          return new THREE.Vector3(x1 + (x2 - x1) * t, top + 0.85 - Math.sin(t * Math.PI) * 0.35, z);
+          return new THREE.Vector3(postLeft + (postRight - postLeft) * t, top + 0.85 - Math.sin(t * Math.PI) * 0.35, z);
         }),
       );
       const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.03, 5), toon(0xd8b07a));
       this.group.add(rope);
     }
     const coin = makeCoin();
-    coin.position.set(toX(c.coin.x), toY(c.coin.y), 0);
+    coin.position.set(toX(c.coin.x), toY(c.coin.y) + CHASM_COIN_LIFT, 0.35);
     this.group.add(coin);
     this.coins.push({ mesh: coin, chasm: c });
   }
@@ -284,11 +323,12 @@ export class WorldView {
 
   private buildLandmarks() {
     const { sun, start, summitX } = this.sim.level;
-    const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(7, 32, 24), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
-    sunMesh.position.set(toX(sun.x), toY(sun.y) + 8, -70);
+    // Frame the sun cleanly inside the upper-center viewport at the summit (camera pitches down slightly).
+    const sunMesh = new THREE.Mesh(new THREE.SphereGeometry(6.2, 32, 24), new THREE.MeshBasicMaterial({ color: 0xffd23f }));
+    sunMesh.position.set(toX(sun.x), toY(sun.y) - 3.5, -70);
     this.group.add(sunMesh);
     const glow = new THREE.Mesh(
-      new THREE.SphereGeometry(11, 32, 24),
+      new THREE.SphereGeometry(9.6, 32, 24),
       new THREE.MeshBasicMaterial({ color: 0xfff1a8, transparent: true, opacity: 0.35, depthWrite: false }),
     );
     glow.position.copy(sunMesh.position);
@@ -354,8 +394,14 @@ export class WorldView {
       f.mesh.rotation.y = Math.cos(t * 0.7) > 0 ? 0 : Math.PI;
     }
     for (const c of this.coins) {
-      c.mesh.rotation.y = t * 2.5;
-      c.mesh.position.y = toY(c.chasm.coin.y) + Math.sin(t * 3) * 0.05;
+      const disc = c.mesh.getObjectByName('coinDisc');
+      if (disc) disc.rotation.y = t * 2.8;
+      const glint = c.mesh.getObjectByName('glint');
+      if (glint) {
+        glint.rotation.z = t * 1.6;
+        glint.scale.setScalar(0.95 + Math.sin(t * 5) * 0.2);
+      }
+      c.mesh.position.y = toY(c.chasm.coin.y) + CHASM_COIN_LIFT + Math.sin(t * 3) * 0.12;
     }
     for (const cl of this.clouds) cl.position.x += dt * 0.25;
     this.flag.rotation.y = Math.sin(t * 3) * 0.3;
