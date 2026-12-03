@@ -16,6 +16,12 @@ export const EFFECTS = {
   earthGain: 0.57,
   /** Gain of a nearby boulder landing. */
   impactGain: 0.61,
+  /** Gain of breaking gravel from a small rock through a large one. */
+  gravelGain: [0.24, 0.46],
+  /** Playback rate drops as the rock gets larger. */
+  gravelRate: [1.15, 0.83],
+  /** Smallest and largest rock radii that change the sound, in simulation pixels. */
+  gravelRadius: [18, 42],
   /** Gain of Gary entering a pond. */
   splashGain: 0.48,
   /** Minimum gap between splashes when Gary bobs at the surface, in milliseconds. */
