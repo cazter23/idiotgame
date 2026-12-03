@@ -1,0 +1,168 @@
+import * as THREE from 'three';
+import type { Sim, SimEvent } from '../sim/sim';
+import { toX, toY } from './coords';
+import { toon } from './materials';
+
+interface Puff {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+  max: number;
+  grow: number;
+}
+
+interface Streak {
+  mesh: THREE.Mesh;
+  vel: THREE.Vector3;
+  life: number;
+}
+
+const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
+const streakGeo = new THREE.PlaneGeometry(1, 0.06);
+
+/** Short-lived cartoon effects: dust, gust streaks, splats, bubbles, camera shake. */
+export class Fx {
+  private group = new THREE.Group();
+  private puffs: Puff[] = [];
+  private streaks: Streak[] = [];
+  private splats: THREE.Mesh[] = [];
+  shake = 0;
+
+  constructor(scene: THREE.Scene) {
+    scene.add(this.group);
+  }
+
+  clear() {
+    this.group.clear();
+    this.puffs = [];
+    this.streaks = [];
+    this.splats = [];
+  }
+
+  puff(x: number, y: number, z: number, n: number, color = 0xd9c8aa, speed = 2) {
+    for (let i = 0; i < n; i++) {
+      const mat = new THREE.MeshToonMaterial({ color, transparent: true, opacity: 0.9 });
+      const mesh = new THREE.Mesh(puffGeo, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.2, z + (Math.random() - 0.5) * 1.2);
+      const a = Math.random() * Math.PI;
+      this.puffs.push({
+        mesh,
+        vel: new THREE.Vector3(Math.cos(a) * speed, Math.sin(a) * speed * 0.6 + 0.5, (Math.random() - 0.5) * speed),
+        life: 0,
+        max: 0.5 + Math.random() * 0.4,
+        grow: 1.5 + Math.random(),
+      });
+      this.group.add(mesh);
+    }
+  }
+
+  /** A cartoon splat decal: a flat blobby stain, mostly comedic, a little red. */
+  splat(x: number, y: number, slope: number, big: boolean) {
+    const s = new THREE.Shape();
+    const n = 14;
+    const R = big ? 0.9 : 0.55;
+    for (let i = 0; i <= n; i++) {
+      const a = (i / n) * Math.PI * 2;
+      const r = R * (0.65 + Math.random() * 0.5) * (i % 3 === 0 ? 1.35 : 1);
+      if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(s), toon(0xc8283c));
+    // Lie flat, then tilt to match the slope.
+    mesh.rotation.order = 'ZYX';
+    mesh.rotation.set(-Math.PI / 2, 0, slope);
+    mesh.position.set(x, y + 0.03, 0);
+    mesh.scale.set(1, 0.6, 1);
+    this.group.add(mesh);
+    this.splats.push(mesh);
+    // Droplets.
+    for (let i = 0; i < 4; i++) {
+      const d = new THREE.Mesh(new THREE.CircleGeometry(0.08 + Math.random() * 0.08, 8), toon(0xc8283c));
+      d.rotation.order = 'ZYX';
+      d.rotation.set(-Math.PI / 2, 0, slope);
+      const ox = (Math.random() - 0.5) * 2.4;
+      d.position.set(x + ox, y + Math.tan(slope) * ox + 0.03, (Math.random() - 0.5) * 1.2);
+      this.group.add(d);
+    }
+    this.puff(x, y, 0, 6, 0xd94a5a, 3);
+    if (this.splats.length > 40) this.group.remove(this.splats.shift()!);
+  }
+
+  gust(x: number, y: number, dx: number, dy: number, strength: number) {
+    for (let i = 0; i < 7; i++) {
+      const mat = new THREE.MeshBasicMaterial({ color: 0xeaffff, transparent: true, opacity: 0.85, depthWrite: false });
+      const mesh = new THREE.Mesh(streakGeo, mat);
+      const off = (i - 3) * 0.35;
+      mesh.position.set(x - dy * off - dx * 1.2, y + dx * off - dy * 1.2, 0.8 + (Math.random() - 0.5));
+      mesh.rotation.z = Math.atan2(dy, dx);
+      mesh.scale.x = 0.6 + strength * 0.12;
+      this.streaks.push({ mesh, vel: new THREE.Vector3(dx, dy, 0).multiplyScalar(6 + strength), life: 0 });
+      this.group.add(mesh);
+    }
+  }
+
+  onEvents(events: SimEvent[], sim: Sim) {
+    for (const e of events) {
+      switch (e.type) {
+        case 'death': {
+          const gx = toX(e.x);
+          const ground = toY(sim.terrain.heightAt(e.x));
+          if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
+          else {
+            const slope = Math.atan2(sim.terrain.heightAt(e.x - 10) - sim.terrain.heightAt(e.x + 10), 20);
+            this.splat(gx, ground, slope, e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat');
+          }
+          this.shake = e.kind === 'flattened' || e.kind === 'smitten' ? 0.5 : 0.3;
+          break;
+        }
+        case 'gust': {
+          // Gust direction in 3D: sim y points down.
+          this.gust(toX(e.x), toY(e.y), e.dx, -e.dy, e.strength);
+          break;
+        }
+        case 'boulderLanded':
+          this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5);
+          if (e.god) this.shake = Math.max(this.shake, 0.25);
+          break;
+        case 'pillar':
+          this.puff(toX(e.x), toY(e.y), 0, 8);
+          break;
+        case 'shrine':
+          this.puff(toX(e.x), toY(e.y), -0.9, 10, 0xfff3a0, 1.5);
+          break;
+        case 'respawn':
+          this.puff(toX(e.x), toY(e.y), 0, 8, 0xffffff, 1.5);
+          break;
+      }
+    }
+  }
+
+  update(dt: number) {
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
+      p.life += dt;
+      const k = p.life / p.max;
+      p.mesh.position.addScaledVector(p.vel, dt);
+      p.vel.multiplyScalar(0.92);
+      p.mesh.scale.setScalar(1 + k * p.grow);
+      (p.mesh.material as THREE.MeshToonMaterial).opacity = 0.9 * (1 - k);
+      if (k >= 1) {
+        this.group.remove(p.mesh);
+        (p.mesh.material as THREE.Material).dispose();
+        this.puffs.splice(i, 1);
+      }
+    }
+    for (let i = this.streaks.length - 1; i >= 0; i--) {
+      const s = this.streaks[i];
+      s.life += dt;
+      s.mesh.position.addScaledVector(s.vel, dt);
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - s.life / 0.45);
+      if (s.life > 0.45) {
+        this.group.remove(s.mesh);
+        (s.mesh.material as THREE.Material).dispose();
+        this.streaks.splice(i, 1);
+      }
+    }
+    this.shake = Math.max(0, this.shake - dt * 1.6);
+  }
+}

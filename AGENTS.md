@@ -1,0 +1,141 @@
+# AGENTS.md
+
+Shared brief for every AI agent working on this repo (Claude, Gemini/Antigravity, GPT, whoever's next).
+Read this first, then `TASKS.md`. `README.md` covers the game design itself.
+
+## The game in one paragraph
+
+*Keep Gary Alive.* You are an invisible junior god. Gary, a very dumb human, is climbing a mountain to
+touch the sun, and he tries to hug, catch, dive into or jump after every lethal thing on the way. You save him
+in real time with gusts of wind, pillars of earth and boulders from the sky, and all of these can also kill him.
+The game is frantic and readable: Gary always telegraphs what he's about to do (`?` → `! BEAR!! HUG!!` plus a
+dotted danger line). The tone is slapstick cartoon violence with a little splat: ragdolls, pancakes, red
+splotches, bandages piling up on Gary after each death. It is **not** gore. The view is 2.5D: a 3D
+diorama with a fixed side-on camera, and all gameplay happens on one 2D plane.
+
+## How work flows between agents
+
+1. **Pick a task in `TASKS.md`.** Put your name and branch on it (`owner:` / `branch:`) in your first commit.
+   If a task is already claimed, leave it alone or ask the human.
+2. **One branch per task**, named `<agent>/<task-id>-<slug>`, e.g. `gemini/A2-gary-model`, `claude/C1-ragdoll`.
+   Branch from the latest `main`.
+3. **Stay inside your task's "touches" list.** Each task names the files it expects to change. If you need to
+   change something outside that list, keep the change small and say so in the PR. The hot files listed below
+   are where collisions happen.
+4. **Open a PR to `main`. Never push to `main` directly.** The human merges. Keep PRs small enough to review
+   in one sitting, and include a screenshot or a short description of what you saw in the browser for anything
+   visual.
+5. **When you finish**, tick the task off in `TASKS.md` (in the same PR), and add any follow-ups you found as
+   new tasks rather than quietly growing your PR.
+6. **Reviewing another agent's PR** is welcome: check it out, run the checks, and play the affected part of the
+   mountain (`?at=<x>`).
+
+**Hot files** (several tasks touch them, so coordinate):
+- `src/render/models.ts`: all the 3D models.
+- `src/render/world.ts`: diorama construction and per-frame prop updates.
+- `src/sim/level.ts`: the mountain's layout.
+- `src/sim/config.ts`: tuning numbers.
+
+## Checks before every PR
+
+```bash
+npm run typecheck
+npm run build
+npm run sim -- 60          # headless 60 s run with no god helping
+npm run sim -- 60 1700     # same, starting at x = 1700 (before the bear) to reach later hazards
+```
+
+`npm run sim` prints Gary's state changes and deaths and must finish without throwing. With nobody
+protecting him, Gary drowns in the first pond over and over. That's correct. Use the start-x argument to test
+hazards further up.
+
+For anything visual, also run `npm run dev` and look at it. Dev shortcut: `?at=2400` starts Gary at x = 2400
+(pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, summit ≈ 6550).
+
+### Headless browser testing
+
+The page exposes `window.__game = { sim, renderer, worldToScreen(x, y) }`. You can drive real input with
+Playwright: `worldToScreen` turns simulation coordinates into page pixels for `page.mouse`. You can wait on sim
+time with `page.waitForFunction(() => __game.sim.now >= 5000)` instead of wall-clock time, because headless
+rendering is slow. Chromium needs software WebGL:
+
+```js
+chromium.launch({ args: ['--use-gl=angle', '--use-angle=swiftshader', '--enable-unsafe-swiftshader'] })
+```
+
+## Architecture
+
+```
+src/
+  sim/       Pure game simulation. Matter.js 2D physics, fixed 60 Hz ticks. NO three.js, NO DOM.
+  render/    Three.js view of the sim. Reads sim state every frame and never changes it.
+  ui/        DOM overlay (HUD, speech bubbles, cards) and mouse/keyboard input.
+  main.ts    Wires them together: fixed-timestep loop, event queue, restart.
+scripts/
+  simulate.ts  Runs the sim headless in Node (`npm run sim`).
+```
+
+**The one hard rule: `src/sim/**` must never import `three` or touch `window`/`document`.** That's what keeps the
+game testable in Node, keeps it deterministic, and lets art and gameplay work happen in parallel. If the
+renderer needs to know something, the sim exposes it as state or emits a `SimEvent`.
+
+**Data flow.** `main.ts` calls `sim.tick()` at a fixed 60 Hz, then `sim.drainEvents()` hands one-off events
+(death, gust, shrine, boulder landed, win...) to `Renderer.onEvents` and `Hud.onEvents`. Then
+`renderer.render(dt)` reads continuous state (positions, Gary's AI state, pillar heights) straight from the sim.
+
+**Coordinates.** The sim works in pixels with y pointing **down** (Matter.js convention). The renderer works in
+three.js units with y pointing **up**: 1 unit = 40 px (`src/render/coords.ts`: `toX`, `toY`, `toLen`). Gameplay is
+on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front). The camera sits at z = 25.
+
+### sim/
+
+| File | What lives there |
+| --- | --- |
+| `config.ts` | Every tuning number: Gary's speeds and timings, power costs, lethal impact speed, respawn delay. |
+| `level.ts` | The mountain: surface polyline plus where each pond, bear, chasm, boulder zone, sun goes. |
+| `terrain.ts` | Polyline → static physics slabs; `heightAt(x)`. |
+| `gary.ts` | Gary's body and brain. State machine: wander → notice → obsess → bored / dazed / pray / dead / won. Injuries list. |
+| `hazards.ts` | `Hazard` interface plus Pond, Bear, Chasm, RollingBoulder, BoulderZone. |
+| `powers.ts` | God powers (gust, raise earth, boulder) and the Faith meter. |
+| `sim.ts` | `Sim`: owns the physics world, the tick order, collisions, deaths, shrines/checkpoints, the event queue. |
+
+### render/
+
+| File | What lives there |
+| --- | --- |
+| `renderer.ts` | WebGL renderer, camera follow, lights and shadows, gust aim widget, danger line, screen↔world helpers. |
+| `world.ts` | `WorldView`: builds the static diorama (terrain, water, chasm, trees, backdrop) and updates dynamic props (bears, boulders, pillars, shrines, graves). |
+| `models.ts` | **Every 3D model** (Gary, bear, boulder, tree, shrine...). Currently built from primitives. Swap art in here. |
+| `gary-view.ts` | Poses Gary's rig procedurally each frame from his sim state (walk cycle, flail, dive, death poses, injuries). |
+| `fx.ts` | Particles and juice: dust puffs, gust streaks, splats, screen shake. |
+| `materials.ts` | Toon materials (3-step ramp) and inverted-hull ink outlines. |
+| `bake.ts` | Merges static decor meshes by material, which cuts draw calls a lot. |
+
+### Swapping in real art
+
+Models come from functions in `models.ts`. The rest of the code relies only on what those functions return:
+`makeGary()` returns a `GaryRig` with named joint groups (`hips`, `torso`, `head`, `shoulderL`, `elbowL`, `hipL`,
+`kneeL`, ...) that `gary-view.ts` rotates every frame, and `makeBear()` returns a `BearRig`. To replace a model with a
+glTF, load it, attach its parts or bones to (or expose them as) the same named groups, and return the same rig
+shape. Then nothing else has to change. Static props (trees, rocks) can just return a `THREE.Object3D`.
+
+Assets: **CC0 or similarly permissive licences only** (Quaternius, KayKit, Kenney, Poly Pizza CC0, etc.). Put them
+in `public/assets/<source>/` and credit them in `public/assets/CREDITS.md`. Prefer `.glb`. Keep the total size
+modest, since this is a web game.
+
+### Adding a hazard
+
+1. Sim: implement `Hazard` in `src/sim/hazards.ts`. `lurePoint()` is where Gary goes, `alluring()` decides
+   whether he's interested, and `obsess()` runs each tick he's going for it (return `true` while he's in mortal
+   danger, which drives the shrine/miracle logic). Kill him with `ctx.killGary(cause, kind)`.
+2. Put it in `level.ts` and construct it in `Sim`'s constructor (or spawn it with `addHazard`).
+3. Render: build its look in `world.ts` / `models.ts`. Hazards have a stable `id` so views can follow them.
+4. Check with `npm run sim` that Gary finds it and dies to it, then check it in the browser.
+
+## Style
+
+- TypeScript strict mode. No unused locals or parameters (the build fails on them).
+- Gary's lines are lowercase, earnest and dumb ("ooh... fishies!", "BEAR!! HUG!!"). Death causes are dry and
+  deadpan ("Tried to hug a bear."), and they say "(That was you.)" when the player's power did it.
+- Comments explain *why*, not what.
+- Don't add dependencies without saying why in the PR.

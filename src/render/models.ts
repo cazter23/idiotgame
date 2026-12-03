@@ -1,0 +1,471 @@
+import * as THREE from 'three';
+import { outline, part, toon } from './materials';
+
+// Placeholder models built from primitives. This file is the natural place to swap
+// in real glTF art later: keep the returned rig shapes (named pivots) the same and
+// the animation code in gary-view.ts / world.ts keeps working.
+
+export const COLORS = {
+  skin: 0xffd1a6,
+  shirt: 0xf2b134,
+  shorts: 0x3b6bb5,
+  boot: 0x6b4423,
+  sock: 0xffffff,
+  beanie: 0xe0473c,
+  hair: 0x5b3a1e,
+  bandage: 0xf5f1e6,
+  bear: 0x7a4b2a,
+  bearLight: 0xc89b6d,
+  rock: 0x8c8073,
+  rockDark: 0x6e655b,
+  grass: 0x6fbf4a,
+  wood: 0x8a5a2b,
+  gold: 0xffc93c,
+  ink: 0x1b1d2b,
+};
+
+/** Faceted low-poly look: every triangle gets its own flat normal. */
+function facet(geo: THREE.BufferGeometry) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeVertexNormals();
+  return g;
+}
+
+// ------------------------------------------------------------------ Gary
+
+export interface GaryRig {
+  root: THREE.Group;
+  /** Whole-body pose (lean, squash, fall over). Origin = physics circle centre. */
+  body: THREE.Group;
+  hips: THREE.Group;
+  torso: THREE.Group;
+  head: THREE.Group;
+  shoulderL: THREE.Group;
+  shoulderR: THREE.Group;
+  elbowL: THREE.Group;
+  elbowR: THREE.Group;
+  hipL: THREE.Group;
+  hipR: THREE.Group;
+  kneeL: THREE.Group;
+  kneeR: THREE.Group;
+  pupilL: THREE.Mesh;
+  pupilR: THREE.Mesh;
+  mouth: THREE.Mesh;
+  /** Injury accessories, revealed one per death. */
+  injuries: THREE.Object3D[];
+}
+
+function limb(len: number, radius: number, color: number) {
+  // A capsule hanging down from its pivot.
+  const g = new THREE.CapsuleGeometry(radius, len - radius * 2, 4, 10);
+  g.translate(0, -len / 2, 0);
+  return part(g, color, { outline: 0.025 });
+}
+
+/**
+ * Gary: a cheerful hiker in a beanie, sized so his boots touch the bottom of the
+ * 16 px physics circle. Faces +z (toward the camera) in his local frame.
+ */
+export function makeGary(): GaryRig {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  // Rendered a bit bigger than his physics circle so you can read his face.
+  const scaler = new THREE.Group();
+  scaler.scale.setScalar(1.2);
+  scaler.position.y = 0.05; // keeps his boots on the ground at 1.2x
+  body.add(scaler);
+
+  const hips = new THREE.Group();
+  hips.position.set(0, 0.12, 0);
+  scaler.add(hips);
+  const shorts = part(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 12), COLORS.shorts);
+  shorts.position.y = 0.02;
+  hips.add(shorts);
+
+  const torso = new THREE.Group();
+  torso.position.set(0, 0.1, 0);
+  hips.add(torso);
+  const chest = part(new THREE.CapsuleGeometry(0.19, 0.16, 4, 12), COLORS.shirt);
+  chest.position.y = 0.17;
+  chest.scale.set(1, 1, 0.85);
+  torso.add(chest);
+
+  // Head.
+  const head = new THREE.Group();
+  head.position.set(0, 0.5, 0);
+  torso.add(head);
+  const skull = part(new THREE.SphereGeometry(0.25, 20, 16), COLORS.skin);
+  skull.position.y = 0.2;
+  head.add(skull);
+  const beanie = part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie);
+  beanie.position.y = 0.23;
+  head.add(beanie);
+  const pom = part(new THREE.SphereGeometry(0.07, 10, 8), 0xffffff);
+  pom.position.y = 0.5;
+  head.add(pom);
+  const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
+  nose.position.set(0, 0.16, 0.25);
+  head.add(nose);
+  // Big mismatched eyes, obviously.
+  const eyeL = part(new THREE.SphereGeometry(0.085, 14, 10), 0xffffff, { outline: 0.018 });
+  eyeL.position.set(-0.1, 0.25, 0.2);
+  const eyeR = part(new THREE.SphereGeometry(0.1, 14, 10), 0xffffff, { outline: 0.018 });
+  eyeR.position.set(0.11, 0.27, 0.19);
+  head.add(eyeL, eyeR);
+  const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), toon(COLORS.ink));
+  pupilL.position.set(-0.1, 0.25, 0.28);
+  const pupilR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), toon(COLORS.ink));
+  pupilR.position.set(0.11, 0.27, 0.285);
+  head.add(pupilL, pupilR);
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), toon(0x8a2b2b));
+  mouth.position.set(0.02, 0.06, 0.22);
+  mouth.scale.set(1.3, 0.5, 0.6);
+  head.add(mouth);
+
+  // Arms.
+  const mkArm = (side: number) => {
+    const shoulder = new THREE.Group();
+    shoulder.position.set(side * 0.22, 0.32, 0);
+    torso.add(shoulder);
+    shoulder.add(limb(0.24, 0.065, COLORS.shirt));
+    const elbow = new THREE.Group();
+    elbow.position.y = -0.22;
+    shoulder.add(elbow);
+    elbow.add(limb(0.22, 0.055, COLORS.skin));
+    const hand = part(new THREE.SphereGeometry(0.07, 10, 8), COLORS.skin, { outline: 0.02 });
+    hand.position.y = -0.24;
+    elbow.add(hand);
+    return { shoulder, elbow };
+  };
+  const armL = mkArm(-1);
+  const armR = mkArm(1);
+
+  // Legs.
+  const mkLeg = (side: number) => {
+    const hip = new THREE.Group();
+    hip.position.set(side * 0.1, 0, 0);
+    hips.add(hip);
+    hip.add(limb(0.26, 0.075, COLORS.skin));
+    const knee = new THREE.Group();
+    knee.position.y = -0.24;
+    hip.add(knee);
+    knee.add(limb(0.2, 0.065, COLORS.sock));
+    const boot = part(new THREE.BoxGeometry(0.15, 0.1, 0.24), COLORS.boot, { outline: 0.02 });
+    boot.position.set(0, -0.21, 0.04);
+    knee.add(boot);
+    return { hip, knee };
+  };
+  const legL = mkLeg(-1);
+  const legR = mkLeg(1);
+
+  // Injuries: each death reveals the next one. By the summit he's held together by tape.
+  const injuries: THREE.Object3D[] = [];
+  const headBandage = part(new THREE.TorusGeometry(0.255, 0.04, 6, 20), COLORS.bandage, { outline: 0.012 });
+  headBandage.position.y = 0.2;
+  headBandage.rotation.x = Math.PI / 2 + 0.15;
+  head.add(headBandage);
+  injuries.push(headBandage);
+  const cast = part(new THREE.CylinderGeometry(0.075, 0.075, 0.2, 10), COLORS.bandage, { outline: 0.015 });
+  cast.position.y = -0.11;
+  armR.elbow.add(cast);
+  injuries.push(cast);
+  const patch = new THREE.Mesh(new THREE.CircleGeometry(0.075, 12), toon(COLORS.ink));
+  patch.position.set(-0.1, 0.25, 0.29);
+  head.add(patch);
+  injuries.push(patch);
+  const legCast = part(new THREE.CylinderGeometry(0.085, 0.085, 0.18, 10), COLORS.bandage, { outline: 0.015 });
+  legCast.position.y = -0.1;
+  legL.knee.add(legCast);
+  injuries.push(legCast);
+  const brace = part(new THREE.CylinderGeometry(0.13, 0.15, 0.1, 14), COLORS.bandage, { outline: 0.015 });
+  brace.position.y = 0.02;
+  head.add(brace);
+  injuries.push(brace);
+  const plaster = new THREE.Group();
+  const p1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.035, 0.01), toon(0xf0c9a0));
+  const p2 = p1.clone();
+  p2.rotation.z = Math.PI / 2;
+  plaster.add(p1, p2);
+  plaster.position.set(0.15, 0.12, 0.22);
+  plaster.rotation.y = 0.5;
+  head.add(plaster);
+  injuries.push(plaster);
+  const armCastL = part(new THREE.CylinderGeometry(0.08, 0.08, 0.22, 10), COLORS.bandage, { outline: 0.015 });
+  armCastL.position.y = -0.11;
+  armL.shoulder.add(armCastL);
+  injuries.push(armCastL);
+  for (const o of injuries) o.visible = false;
+
+  return {
+    root,
+    body,
+    hips,
+    torso,
+    head,
+    shoulderL: armL.shoulder,
+    shoulderR: armR.shoulder,
+    elbowL: armL.elbow,
+    elbowR: armR.elbow,
+    hipL: legL.hip,
+    hipR: legR.hip,
+    kneeL: legL.knee,
+    kneeR: legR.knee,
+    pupilL,
+    pupilR,
+    mouth,
+    injuries,
+  };
+}
+
+// ------------------------------------------------------------------ Bear
+
+export interface BearRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  legs: THREE.Group[];
+  eyes: THREE.Mesh[];
+}
+
+/** A big friendly-looking bear, built facing +x. Body size matches the 74x44 px physics box. */
+export function makeBear(): BearRig {
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  const torso = part(new THREE.SphereGeometry(0.5, 20, 14), COLORS.bear, { outline: 0.04 });
+  torso.scale.set(1.75, 1.0, 1.0);
+  torso.position.y = 0.05;
+  body.add(torso);
+  const head = new THREE.Group();
+  head.position.set(0.8, 0.3, 0);
+  body.add(head);
+  head.add(part(new THREE.SphereGeometry(0.36, 18, 14), COLORS.bear, { outline: 0.035 }));
+  for (const z of [-0.2, 0.2]) {
+    const ear = part(new THREE.SphereGeometry(0.12, 10, 8), COLORS.bear, { outline: 0.025 });
+    ear.position.set(-0.05, 0.3, z);
+    head.add(ear);
+  }
+  const snout = part(new THREE.SphereGeometry(0.17, 12, 10), COLORS.bearLight, { outline: 0.025 });
+  snout.position.set(0.3, -0.06, 0);
+  snout.scale.set(1.2, 0.85, 1);
+  head.add(snout);
+  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), toon(COLORS.ink));
+  nose.position.set(0.5, 0.0, 0);
+  head.add(nose);
+  const eyes: THREE.Mesh[] = [];
+  for (const z of [-0.17, 0.17]) {
+    const eye = part(new THREE.SphereGeometry(0.06, 10, 8), 0xffffff, { outline: 0.015 });
+    eye.position.set(0.2, 0.13, z);
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), toon(COLORS.ink));
+    pupil.position.set(0.045, 0, Math.sign(z) * 0.01);
+    eye.add(pupil);
+    head.add(eye);
+    eyes.push(eye);
+  }
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [0.5, 0.25],
+    [0.5, -0.25],
+    [-0.5, 0.25],
+    [-0.5, -0.25],
+  ]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, -0.15, z);
+    const leg = part(new THREE.CapsuleGeometry(0.14, 0.2, 4, 10), COLORS.bear, { outline: 0.03 });
+    leg.position.y = -0.2;
+    pivot.add(leg);
+    body.add(pivot);
+    legs.push(pivot);
+  }
+  return { root, body, head, legs, eyes };
+}
+
+// ------------------------------------------------------------------ Props
+
+/** A lumpy low-poly boulder of radius r (units). */
+export function makeBoulder(r: number, god: boolean) {
+  const g = new THREE.IcosahedronGeometry(r, 1);
+  const pos = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3) * Math.cos(v.z * 7.7);
+    v.multiplyScalar(n);
+    pos.setXYZ(i, v.x, v.y, v.z);
+  }
+  const mesh = part(facet(g), god ? 0x9aa0bd : COLORS.rock, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
+  const group = new THREE.Group();
+  group.add(mesh);
+  if (god) {
+    const halo = new THREE.Mesh(
+      new THREE.TorusGeometry(r * 1.25, 0.05, 6, 24),
+      toon(0xfff3a0, { emissive: 0xffd84a }),
+    );
+    halo.name = 'halo';
+    group.add(halo);
+  }
+  return group;
+}
+
+export function makeTree(scale: number, hue: number) {
+  const g = new THREE.Group();
+  const trunk = part(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 7), COLORS.wood, { outline: 0.02 });
+  trunk.position.y = 0.4;
+  g.add(trunk);
+  const leaf = new THREE.Color().setHSL(hue, 0.5, 0.36).getHex();
+  for (let i = 0; i < 3; i++) {
+    const cone = part(new THREE.ConeGeometry(0.75 - i * 0.18, 0.9, 7), leaf, { outline: 0.03 });
+    cone.position.y = 0.95 + i * 0.5;
+    g.add(cone);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+export function makeRock(scale: number) {
+  const mesh = part(facet(new THREE.DodecahedronGeometry(0.5, 0)), COLORS.rock, { outline: 0.03 });
+  mesh.scale.set(scale * 1.3, scale * 0.8, scale);
+  mesh.position.y = scale * 0.25;
+  const grp = new THREE.Group();
+  grp.add(mesh);
+  return grp;
+}
+
+/** A wobbly cairn with a little flame: what Gary builds when he witnesses a miracle. */
+export function makeShrine() {
+  const g = new THREE.Group();
+  const sizes = [0.42, 0.32, 0.22];
+  let y = 0;
+  sizes.forEach((s, i) => {
+    const stone = part(new THREE.SphereGeometry(s, 10, 8), i % 2 ? 0x9b9186 : 0x837a70, { outline: 0.025 });
+    stone.scale.set(1, 0.55, 0.9);
+    stone.position.set((i % 2 ? 0.04 : -0.03), y + s * 0.5, 0);
+    y += s * 0.95;
+    g.add(stone);
+  });
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 8), toon(0xffa62b, { emissive: 0xff7a00 }));
+  flame.position.y = y + 0.2;
+  flame.name = 'flame';
+  g.add(flame);
+  return g;
+}
+
+export function makeGrave() {
+  const g = new THREE.Group();
+  const shape = new THREE.Shape();
+  shape.moveTo(-0.25, 0);
+  shape.lineTo(-0.25, 0.4);
+  shape.absarc(0, 0.4, 0.25, Math.PI, 0, true);
+  shape.lineTo(0.25, 0);
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false });
+  geo.translate(0, 0, -0.06);
+  g.add(part(geo, 0xa5a5a5, { outline: 0.025 }));
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.02), toon(0x5e5e5e));
+  crossV.position.set(0, 0.4, 0.07);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.02), toon(0x5e5e5e));
+  crossH.position.set(0, 0.45, 0.07);
+  g.add(crossV, crossH);
+  g.rotation.z = (Math.random() - 0.5) * 0.25;
+  return g;
+}
+
+export function makeCloud(scale: number) {
+  const g = new THREE.Group();
+  const mat = toon(0xffffff, { emissive: 0x8fa6b8 });
+  for (const [x, y, r] of [
+    [0, 0, 1],
+    [1.1, 0.3, 1.3],
+    [2.3, 0, 0.95],
+    [1.2, -0.3, 0.9],
+  ]) {
+    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), mat);
+    s.position.set(x, y, 0);
+    g.add(s);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+export function makeMountain(radius: number, height: number, color: number) {
+  const g = new THREE.Group();
+  const cone = new THREE.Mesh(facet(new THREE.ConeGeometry(radius, height, 6)), toon(color));
+  cone.position.y = height / 2;
+  g.add(cone);
+  const capH = height * 0.25;
+  const cap = new THREE.Mesh(new THREE.ConeGeometry(radius * 0.25 * 1.02, capH, 6), toon(0xf4f8fc));
+  cap.position.y = height - capH / 2 + 0.01;
+  g.add(cap);
+  return g;
+}
+
+export function makeCoin() {
+  const coin = part(new THREE.CylinderGeometry(0.22, 0.22, 0.06, 20), COLORS.gold, { outline: 0.02, emissive: 0x5a3c00 });
+  coin.rotation.x = Math.PI / 2;
+  const g = new THREE.Group();
+  g.add(coin);
+  return g;
+}
+
+export function makeFish() {
+  const g = new THREE.Group();
+  const b = part(new THREE.SphereGeometry(0.2, 10, 8), 0xff9b42, { outline: 0.02 });
+  b.scale.set(1.5, 0.8, 0.6);
+  g.add(b);
+  const tail = part(new THREE.ConeGeometry(0.15, 0.25, 4), 0xff9b42, { outline: 0.02 });
+  tail.rotation.z = Math.PI / 2;
+  tail.position.x = -0.38;
+  g.add(tail);
+  return g;
+}
+
+/** A flat 5-point star, for cartoon daze. */
+export function makeStar(size: number) {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 10; i++) {
+    const r = i % 2 ? size * 0.45 : size;
+    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: false });
+  geo.translate(0, 0, -0.02);
+  return outline(new THREE.Mesh(geo, toon(0xffe14d, { emissive: 0x806000 })), 0.015);
+}
+
+/** Text on a little wooden sign. */
+export function makeSign(text: string) {
+  const g = new THREE.Group();
+  const post = part(new THREE.BoxGeometry(0.15, 1.6, 0.15), COLORS.wood, { outline: 0.02 });
+  post.position.y = 0.8;
+  g.add(post);
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 160;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#9c6b3c';
+  ctx.fillRect(0, 0, 512, 160);
+  ctx.strokeStyle = '#5b3a1e';
+  ctx.lineWidth = 12;
+  ctx.strokeRect(6, 6, 500, 148);
+  ctx.fillStyle = '#fff3d6';
+  ctx.font = 'bold 72px Trebuchet MS, Arial, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(text, 256, 84);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 0.1), [
+    toon(0x9c6b3c),
+    toon(0x9c6b3c),
+    toon(0x9c6b3c),
+    toon(0x9c6b3c),
+    new THREE.MeshToonMaterial({ map: tex }),
+    toon(0x9c6b3c),
+  ]);
+  board.position.y = 1.5;
+  board.castShadow = true;
+  outline(board, 0.03);
+  g.add(board);
+  return g;
+}

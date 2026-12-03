@@ -1,0 +1,247 @@
+import * as THREE from 'three';
+import type { Sim, SimEvent } from '../sim/sim';
+import { POWERS } from '../sim/config';
+import { gustStrength } from '../sim/powers';
+import { fromX, fromY, toLen, toX, toY } from './coords';
+import { GaryView } from './gary-view';
+import { WorldView } from './world';
+import { Fx } from './fx';
+
+/** What the input layer wants drawn as a preview (a gust being aimed). */
+export interface AimPreview {
+  dragStart: { x: number; y: number } | null;
+  dragNow: { x: number; y: number };
+}
+
+const CAM_DIST = 25;
+const FOV = 32;
+
+/**
+ * Three.js view of the simulation: a fixed side-on camera looking at a 3D
+ * diorama. Gameplay is 2D on the z = 0 plane.
+ */
+export class Renderer {
+  readonly renderer: THREE.WebGLRenderer;
+  readonly scene = new THREE.Scene();
+  readonly camera: THREE.PerspectiveCamera;
+  private sun: THREE.DirectionalLight;
+  private world: WorldView;
+  private gary: GaryView;
+  private fx: Fx;
+  private camTarget = new THREE.Vector3();
+  private t = 0;
+  private raycaster = new THREE.Raycaster();
+  private plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
+  private aim: THREE.Group;
+  private aimRing: THREE.Mesh;
+  private aimShaft: THREE.Mesh;
+  private aimHead: THREE.Mesh;
+  private dangerLine: THREE.Line;
+
+  constructor(
+    private container: HTMLElement,
+    private sim: Sim,
+  ) {
+    this.renderer = new THREE.WebGLRenderer({ antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    container.appendChild(this.renderer.domElement);
+
+    this.camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
+    this.scene.background = skyTexture();
+    this.scene.fog = new THREE.Fog(0xc4e5fb, 90, 420);
+
+    this.scene.add(new THREE.HemisphereLight(0xdff2ff, 0x6b5a48, 1.4));
+    this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
+    this.sun.castShadow = true;
+    this.sun.shadow.mapSize.set(2048, 2048);
+    const sc = this.sun.shadow.camera;
+    sc.left = -24;
+    sc.right = 24;
+    sc.top = 16;
+    sc.bottom = -16;
+    sc.near = 1;
+    sc.far = 80;
+    this.sun.shadow.bias = -0.0005;
+    this.scene.add(this.sun, this.sun.target);
+
+    this.world = new WorldView(this.scene, sim);
+    this.gary = new GaryView(this.scene);
+    this.fx = new Fx(this.scene);
+
+    // Gust aiming widget.
+    this.aim = new THREE.Group();
+    this.aimRing = new THREE.Mesh(
+      new THREE.RingGeometry(toLen(POWERS.gust.radius) - 0.06, toLen(POWERS.gust.radius), 48),
+      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.45, depthTest: false }),
+    );
+    this.aimShaft = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 0.14, 0.01),
+      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, depthTest: false }),
+    );
+    this.aimHead = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 0.5, 3),
+      new THREE.MeshBasicMaterial({ color: 0x9fe8ff, depthTest: false }),
+    );
+    this.aim.add(this.aimRing, this.aimShaft, this.aimHead);
+    this.aim.renderOrder = 20;
+    this.aim.children.forEach((c) => (c.renderOrder = 20));
+    this.aim.visible = false;
+    this.scene.add(this.aim);
+
+    // Dotted line from Gary to whatever he's about to die on.
+    this.dangerLine = new THREE.Line(
+      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
+      new THREE.LineDashedMaterial({ color: 0xff4b4b, dashSize: 0.3, gapSize: 0.25, transparent: true, opacity: 0.8, depthTest: false }),
+    );
+    this.dangerLine.renderOrder = 15;
+    this.scene.add(this.dangerLine);
+
+    this.resize();
+    window.addEventListener('resize', () => this.resize());
+    this.snapCamera();
+  }
+
+  get canvas() {
+    return this.renderer.domElement;
+  }
+
+  setSim(sim: Sim) {
+    this.sim = sim;
+    this.world.setSim(sim);
+    this.fx.clear();
+    this.snapCamera();
+  }
+
+  resize() {
+    const w = this.container.clientWidth;
+    const h = this.container.clientHeight;
+    this.renderer.setSize(w, h);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  /** Screen pixel (client coords) -> simulation px on the gameplay plane. */
+  screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
+    const r = this.canvas.getBoundingClientRect();
+    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(ndc, this.camera);
+    const hit = new THREE.Vector3();
+    this.raycaster.ray.intersectPlane(this.plane, hit);
+    return { x: fromX(hit.x), y: fromY(hit.y) };
+  }
+
+  /** Simulation px -> client pixel coords. */
+  worldToScreen(x: number, y: number, z = 0): { x: number; y: number } {
+    return this.project(new THREE.Vector3(toX(x), toY(y), z));
+  }
+
+  project(v: THREE.Vector3) {
+    const p = v.clone().project(this.camera);
+    const r = this.canvas.getBoundingClientRect();
+    return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
+  }
+
+  /** Screen position just above Gary's head, for the speech bubble. */
+  garyHeadScreen() {
+    return this.project(this.gary.headWorld(new THREE.Vector3()));
+  }
+
+  onEvents(events: SimEvent[]) {
+    this.fx.onEvents(events, this.sim);
+  }
+
+  private desiredTarget(out: THREE.Vector3) {
+    const g = this.sim.gary;
+    // Look ahead uphill so trouble is visible before Gary reaches it.
+    return out.set(toX(g.x) + 5, toY(g.y) + 1.8, 0);
+  }
+
+  private snapCamera() {
+    this.desiredTarget(this.camTarget);
+  }
+
+  render(dt: number, preview: AimPreview) {
+    this.t += dt;
+    const sim = this.sim;
+
+    this.world.update(dt, this.t);
+    this.gary.update(sim, dt);
+    this.fx.update(dt);
+
+    // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
+    const want = this.desiredTarget(new THREE.Vector3());
+    const k = 1 - Math.exp(-dt * 3.5);
+    this.camTarget.lerp(want, k);
+    const shake = this.fx.shake;
+    const sx = shake ? (Math.random() - 0.5) * shake : 0;
+    const sy = shake ? (Math.random() - 0.5) * shake : 0;
+    this.camera.position.set(this.camTarget.x + sx, this.camTarget.y + 4 + sy, CAM_DIST);
+    this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
+    this.sun.position.set(this.camTarget.x - 12, this.camTarget.y + 22, 18);
+    this.sun.target.position.set(this.camTarget.x, this.camTarget.y - 2, 0);
+
+    this.updateAim(preview);
+    this.updateDangerLine();
+
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  private updateAim(p: AimPreview) {
+    if (!p.dragStart) {
+      this.aim.visible = false;
+      return;
+    }
+    this.aim.visible = true;
+    const sx = toX(p.dragStart.x);
+    const sy = toY(p.dragStart.y);
+    const ex = toX(p.dragNow.x);
+    const ey = toY(p.dragNow.y);
+    this.aim.position.set(sx, sy, 1);
+    const len = Math.hypot(p.dragNow.x - p.dragStart.x, p.dragNow.y - p.dragStart.y);
+    const frac = gustStrength(len) / POWERS.gust.maxStrength;
+    const color = new THREE.Color(0x9fe8ff).lerp(new THREE.Color(0xff4b4b), frac);
+    for (const m of [this.aimRing, this.aimShaft, this.aimHead]) (m.material as THREE.MeshBasicMaterial).color.copy(color);
+    const dx = ex - sx;
+    const dy = ey - sy;
+    const l = Math.hypot(dx, dy);
+    const ang = Math.atan2(dy, dx);
+    this.aimShaft.visible = this.aimHead.visible = l > 0.1;
+    this.aimShaft.scale.x = Math.max(0.01, l);
+    this.aimShaft.position.set(dx / 2, dy / 2, 0);
+    this.aimShaft.rotation.z = ang;
+    this.aimHead.position.set(dx, dy, 0);
+    this.aimHead.rotation.z = ang - Math.PI / 2;
+  }
+
+  private updateDangerLine() {
+    const g = this.sim.gary;
+    const show = !!g.target && (g.state === 'obsess' || g.state === 'notice');
+    this.dangerLine.visible = show;
+    if (!show || !g.target) return;
+    const p = g.target.lurePoint();
+    const pos = this.dangerLine.geometry.attributes.position as THREE.BufferAttribute;
+    pos.setXYZ(0, toX(g.x), toY(g.y) + 0.3, 0.9);
+    pos.setXYZ(1, toX(p.x), toY(p.y), 0.9);
+    pos.needsUpdate = true;
+    this.dangerLine.computeLineDistances();
+  }
+}
+
+function skyTexture() {
+  const c = document.createElement('canvas');
+  c.width = 4;
+  c.height = 256;
+  const ctx = c.getContext('2d')!;
+  const grad = ctx.createLinearGradient(0, 0, 0, 256);
+  grad.addColorStop(0, '#6fb4ee');
+  grad.addColorStop(0.6, '#a8d8f7');
+  grad.addColorStop(1, '#e6f5ff');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, 4, 256);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}

@@ -1,0 +1,376 @@
+import Matter from 'matter-js';
+import { ENERGY, GARY, POWERS, PX_PER_METRE, RESPAWN_MS, TICK_MS } from './config';
+import { buildLevel, type LevelDef, type Pt } from './level';
+import { Terrain } from './terrain';
+import { Gary, type DeathKind } from './gary';
+import { Bear, BoulderZone, Chasm, Pond, RollingBoulder, type Ctx, type Hazard } from './hazards';
+import { GodPowers, type PowerKind } from './powers';
+
+export interface Shrine {
+  x: number;
+  y: number;
+  to: string;
+}
+
+export interface Grave {
+  x: number;
+  y: number;
+  kind: DeathKind;
+}
+
+/** Things that happened this tick, for the renderer, HUD and (later) audio. */
+export type SimEvent =
+  | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
+  | { type: 'respawn'; x: number; y: number }
+  | { type: 'shrine'; x: number; y: number; to: string }
+  | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number }
+  | { type: 'pillar'; x: number; y: number }
+  | { type: 'boulderLanded'; x: number; y: number; god: boolean }
+  | { type: 'message'; text: string; ms: number }
+  | { type: 'denied' }
+  | { type: 'win'; seconds: number };
+
+const WORSHIP: Record<PowerKind, string> = {
+  earth: 'a rock that stood up',
+  gust: 'the wind',
+  boulder: 'a rock that fell from the sky',
+};
+
+/**
+ * The whole game, minus how it looks. Fixed 60 Hz ticks, deterministic apart from
+ * boulder spawn randomness. Nothing in here may import three.js or touch the DOM.
+ */
+export class Sim implements Ctx {
+  readonly engine: Matter.Engine;
+  readonly world: Matter.World;
+  readonly level: LevelDef;
+  readonly terrain: Terrain;
+  readonly gary: Gary;
+  readonly powers: GodPowers;
+  hazards: Hazard[] = [];
+  readonly bears: Bear[] = [];
+  readonly ponds: Pond[] = [];
+  readonly chasms: Chasm[] = [];
+  readonly zones: BoulderZone[] = [];
+
+  now = 0;
+  checkpoint: Pt;
+  readonly shrines: Shrine[] = [];
+  readonly graves: Grave[] = [];
+  deaths = 0;
+  miracles = 0;
+  bestAlt = 0;
+  won = false;
+  message_ = { text: '', until: 0 };
+  /** Events since the last drain. */
+  events: SimEvent[] = [];
+
+  private respawnAt: number | null = null;
+  private peril = { since: null as number | null, last: -1e9, helped: false, helper: 'earth' as PowerKind };
+  private lastPower = { at: -1e9, kind: 'earth' as PowerKind };
+  private pendingShrine: { until: number; helper: PowerKind } | null = null;
+
+  constructor(opts: { startX?: number } = {}) {
+    this.engine = Matter.Engine.create({ positionIterations: 8, velocityIterations: 6 });
+    this.engine.gravity.y = 1;
+    this.world = this.engine.world;
+
+    this.level = buildLevel();
+    this.terrain = new Terrain(this.world, this.level.surface);
+    this.checkpoint = { ...this.level.start };
+    this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);
+
+    for (const d of this.level.ponds) this.ponds.push(new Pond(this, d));
+    for (const d of this.level.bears) this.bears.push(new Bear(this, d));
+    for (const d of this.level.chasms) this.chasms.push(new Chasm(this, d));
+    this.hazards.push(...this.ponds, ...this.bears, ...this.chasms);
+    for (const d of this.level.boulderZones) this.zones.push(new BoulderZone(this, d));
+
+    this.powers = new GodPowers(this.world, this, this.terrain, {
+      onUse: (kind) => this.onPowerUsed(kind),
+      onGust: (x, y, dx, dy, s) => this.applyGust(x, y, dx, dy, s),
+      onBoulder: (x, y) => {
+        const b = new RollingBoulder(this, x, y, POWERS.boulder.radius, true, POWERS.boulder.density);
+        Matter.Body.setVelocity(b.body, { x: 0, y: 6 });
+        this.addHazard(b);
+      },
+      denied: () => this.events.push({ type: 'denied' }),
+      onPillarRise: (x, y) => this.events.push({ type: 'pillar', x, y }),
+    });
+
+    Matter.Events.on(this.engine, 'collisionStart', (e) => this.onCollide(e.pairs, true));
+    Matter.Events.on(this.engine, 'collisionActive', (e) => this.onCollide(e.pairs, false));
+
+    if (opts.startX) {
+      const x = opts.startX;
+      this.checkpoint = { x, y: this.terrain.heightAt(x) - GARY.radius - 4 };
+      this.gary.respawn(this.checkpoint.x, this.checkpoint.y, this.now);
+      for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
+    }
+    this.message('Gary wants to touch the sun. Keep him alive on the way up.', 4000);
+  }
+
+  get altitude() {
+    return Math.max(0, (this.level.start.y - this.gary.y) / PX_PER_METRE);
+  }
+
+  drainEvents(): SimEvent[] {
+    const e = this.events;
+    this.events = [];
+    return e;
+  }
+
+  // ------------------------------------------------------------------ Ctx
+
+  killGary(cause: string, kind: DeathKind) {
+    const g = this.gary;
+    if (g.state === 'dead' || this.won) return;
+    g.kill(this.now, cause, kind);
+    this.deaths++;
+    this.graves.push({ x: g.x, y: Math.min(g.y + GARY.radius, this.terrain.heightAt(g.x)), kind });
+    this.respawnAt = this.now + RESPAWN_MS;
+    this.pendingShrine = null;
+    this.peril.since = null;
+    this.events.push({ type: 'death', cause, kind, x: g.x, y: g.y });
+  }
+
+  addHazard(h: Hazard) {
+    this.hazards.push(h);
+  }
+
+  message(text: string, ms = 2500) {
+    this.message_ = { text, until: this.now + ms };
+    this.events.push({ type: 'message', text, ms });
+  }
+
+  // ------------------------------------------------------------------ tick
+
+  /** Advance the game by one fixed 60 Hz tick. */
+  tick() {
+    this.now += TICK_MS;
+    const now = this.now;
+    const g = this.gary;
+
+    // Impact check: velocity change caused by the last physics step.
+    if (g.alive && !this.won && now > g.ignoreImpactUntil) {
+      if (g.impactSinceLastTick() > GARY.lethalImpact) {
+        const [cause, kind] = this.impactCause(now);
+        this.killGary(cause, kind);
+      }
+    }
+
+    g.beginTick();
+    for (const h of this.hazards) h.update(now);
+    for (const z of this.zones) z.update(now);
+    g.update(now, this.hazards);
+    this.hazards = this.hazards.filter((h) => !h.removed);
+
+    this.updatePeril(now);
+    this.powers.update(now);
+
+    if (this.respawnAt !== null && now >= this.respawnAt) this.respawn(now);
+    if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
+    if (g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
+
+    g.applyDrive(now);
+    for (const h of this.hazards) h.applyDrive?.();
+    g.endTick();
+    Matter.Engine.update(this.engine, TICK_MS);
+  }
+
+  private impactCause(now: number): [string, DeathKind] {
+    const g = this.gary;
+    if (now - g.lastGodTouchAt < 2500) {
+      switch (g.lastGodTouchKind) {
+        case 'gust':
+          return ['Blown into the scenery by divine wind. (That was you.)', 'flung'];
+        case 'earth':
+          return ['Launched by a miracle pillar. (That was you.)', 'flung'];
+        case 'boulder':
+          return ['Smitten. (That was you.)', 'smitten'];
+      }
+    }
+    return ['Fell. Hard.', 'splat'];
+  }
+
+  private onCollide(pairs: Matter.Pair[], started: boolean) {
+    const g = this.gary;
+    const now = this.now;
+    for (const pair of pairs) {
+      const a = pair.bodyA.parent ?? pair.bodyA;
+      const b = pair.bodyB.parent ?? pair.bodyB;
+      let other: Matter.Body | null = null;
+      if (a === g.body) other = b;
+      else if (b === g.body) other = a;
+
+      if (other) {
+        // Grounded if any contact point is under him.
+        const col = pair.collision as unknown as { supports: Matter.Vector[]; supportCount?: number };
+        const n = col.supportCount ?? col.supports.length;
+        for (let i = 0; i < n; i++) {
+          const s = col.supports[i];
+          if (s && s.y > g.y + GARY.radius * 0.35) g.lastGroundAt = now;
+        }
+        if (other.label === 'pillar' && this.powers.isRisingPillar(other)) {
+          g.ignoreImpactUntil = now + 150;
+          g.lastGodTouchAt = now;
+          g.lastGodTouchKind = 'earth';
+        }
+        if (started && (other.label === 'boulder' || other.label === 'godBoulder')) {
+          const rel = Math.hypot(other.velocity.x - g.body.velocity.x, other.velocity.y - g.body.velocity.y);
+          const god = other.label === 'godBoulder';
+          if (god) {
+            g.lastGodTouchAt = now;
+            g.lastGodTouchKind = 'boulder';
+          }
+          if (rel > 4.5) {
+            const chasing = g.target?.kind === 'boulder' && (g.target as RollingBoulder).body === other;
+            if (god) this.killGary('Smitten by a rock from the heavens. (That was you.)', 'smitten');
+            else this.killGary(chasing ? 'Tried to catch a boulder.' : 'Flattened by a boulder.', 'flattened');
+          }
+        }
+        continue;
+      }
+
+      if (!started) continue;
+      // Boulders spook bears, and thump when they land.
+      for (const o of [a, b]) {
+        if (o.label !== 'boulder' && o.label !== 'godBoulder') continue;
+        const other2 = o === a ? b : a;
+        const rel = Math.hypot(o.velocity.x - other2.velocity.x, o.velocity.y - other2.velocity.y);
+        for (const bear of this.bears) {
+          if (other2 === bear.body && rel > 3) bear.scare(now, o.position.x);
+        }
+        if (other2.isStatic && rel > 6) {
+          this.events.push({ type: 'boulderLanded', x: o.position.x, y: o.position.y, god: o.label === 'godBoulder' });
+        }
+      }
+    }
+  }
+
+  private applyGust(x: number, y: number, dx: number, dy: number, s: number) {
+    const now = this.now;
+    const radius = POWERS.gust.radius;
+    const garyMass = this.gary.body.mass;
+    this.events.push({ type: 'gust', x, y, dx, dy, strength: s });
+    for (const body of Matter.Composite.allBodies(this.world)) {
+      if (body.isStatic) continue;
+      const d = Math.hypot(x - body.position.x, y - body.position.y);
+      if (d > radius) continue;
+      const falloff = 1 - (0.5 * d) / radius;
+      const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass));
+      const dv = s * falloff * massFactor;
+      const v = body.velocity;
+      Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
+      if (body === this.gary.body) {
+        const g = this.gary;
+        g.ignoreImpactUntil = now + 120;
+        g.waterGraceUntil = now + 450;
+        g.lastGodTouchAt = now;
+        g.lastGodTouchKind = 'gust';
+        g.lastGroundAt = -1e9;
+        if (dv > 3) g.daze(now, dv > 6);
+      }
+      for (const bear of this.bears) {
+        if (bear.body === body && s * falloff > 5) bear.scare(now, bear.x - dx * 100);
+      }
+    }
+  }
+
+  private onPowerUsed(kind: PowerKind) {
+    this.lastPower = { at: this.now, kind };
+    if (this.peril.since !== null) {
+      this.peril.helped = true;
+      this.peril.helper = kind;
+    }
+  }
+
+  /**
+   * Shrines: if Gary was in real danger, you intervened, and he lived, he
+   * witnessed a miracle. He builds a shrine to whatever he thinks saved him,
+   * and that shrine becomes the checkpoint.
+   */
+  private updatePeril(now: number) {
+    const g = this.gary;
+    if (!g.alive || this.won) return;
+    const v = g.body.velocity;
+    const inPeril = g.engaging || g.drown > 0.25 || (!g.grounded(now) && !g.inWater && v.y > 9);
+    if (inPeril) {
+      if (this.peril.since === null) {
+        // A power used just before the danger started counts too (you saw it coming).
+        this.peril.since = now;
+        this.peril.helped = now - this.lastPower.at < 700;
+        this.peril.helper = this.lastPower.kind;
+      }
+      this.peril.last = now;
+    } else if (this.peril.since !== null && now - this.peril.last > 1000 && g.grounded(now)) {
+      if (this.peril.helped && this.peril.last - this.peril.since > 250) {
+        this.pendingShrine = { until: now + 12000, helper: this.peril.helper };
+      }
+      this.peril.since = null;
+      this.peril.helped = false;
+    }
+
+    if (this.pendingShrine) {
+      if (now > this.pendingShrine.until) this.pendingShrine = null;
+      else if (this.onNaturalGround(now)) {
+        this.buildShrine(now, this.pendingShrine.helper);
+        this.pendingShrine = null;
+      }
+    }
+  }
+
+  private onNaturalGround(now: number) {
+    const g = this.gary;
+    if (!g.grounded(now) || g.inWater) return false;
+    const ground = this.terrain.heightAt(g.x);
+    if (Math.abs(g.y + GARY.radius - ground) > 10) return false;
+    for (const c of this.level.chasms) if (g.x > c.x1 - 20 && g.x < c.x2 + 20) return false;
+    for (const p of this.level.ponds) if (g.x > p.x1 - 20 && g.x < p.x2 + 20) return false;
+    return true;
+  }
+
+  private buildShrine(now: number, helper: PowerKind) {
+    const g = this.gary;
+    this.miracles++;
+    g.target = null;
+    g.setState('pray', now);
+    g.say('A MIRACLE!!', 1800);
+    if (this.shrines.some((s) => Math.abs(s.x - g.x) < 350)) {
+      this.message('Gary gives thanks to the shrine nearby.');
+      return;
+    }
+    const to = WORSHIP[helper];
+    const y = this.terrain.heightAt(g.x + 30);
+    this.shrines.push({ x: g.x + 30, y, to });
+    if (g.x > this.checkpoint.x) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
+    this.events.push({ type: 'shrine', x: g.x + 30, y, to });
+    this.message(`Gary built a shrine to ${to}. Checkpoint saved.`, 3500);
+  }
+
+  private respawn(now: number) {
+    this.respawnAt = null;
+    this.powers.clear();
+    this.powers.energy = ENERGY.max;
+    for (const h of this.hazards) h.reset();
+    this.hazards = this.hazards.filter((h) => !h.removed);
+    for (const z of this.zones) z.reset();
+    for (const h of this.hazards) {
+      if (h.lurePoint().x > this.checkpoint.x - 100) {
+        h.passed = false;
+        h.ignoredUntil = 0;
+      }
+    }
+    this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
+    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth' };
+    this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });
+  }
+
+  private win(now: number) {
+    this.won = true;
+    this.gary.setState('won', now);
+    this.gary.say('hi sun!!! :D', 1e9);
+    this.powers.enabled = false;
+    this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
+  }
+}
