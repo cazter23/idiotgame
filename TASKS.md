@@ -91,6 +91,7 @@ Title screen, pause, settings (volume, screen-shake toggle), and a run summary s
 **touches:** `src/ui/`, `src/main.ts`
 
 ### G5: Touch controls
+- **status:** claimed · **owner:** gpt · **branch:** `gpt/G5-touch`
 Phones and tablets: drag for gust, long-press to raise earth, and something for boulder.
 **touches:** `src/ui/input.ts`, `src/ui/hud.ts`
 
