@@ -49,7 +49,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `src/render/renderer.ts`, `src/render/materials.ts`
 
 ### Q1: Playtest and bug hunt
-- **status:** todo · **suggested:** gemini (Antigravity browser agent), anyone
+- **status:** claimed · **owner:** gemini · **branch:** `gemini/Q1-playtest`
 - Play base camp to summit in a real browser. Note where it's unfair, where it's boring, what's confusing,
   and any bugs. Add each as a task in **Next** (or fix the tiny ones).
 - **touches:** `TASKS.md`
