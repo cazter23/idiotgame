@@ -48,6 +48,10 @@ npm run sim -- 60 1700     # same, starting at x = 1700 (before the bear) to rea
 
 GitHub runs typecheck, tests and build on every PR (`.github/workflows/checks.yml`). A red cross means don't merge.
 
+Every merge to `main` publishes the game to **https://cazter23.github.io/idiotgame/** (`.github/workflows/deploy.yml`;
+it runs the tests first and won't publish if they fail). That link is how the human plays and judges your work, so
+after your PR merges, it's live within a couple of minutes.
+
 `npm run sim` prints Gary's state changes and deaths and must finish without throwing. After each death it prints
 a ragdoll line (how far he tumbled, bounces, widest joint gap); `RAGDOLL BROKE` there means something's wrong. With nobody
 protecting him, Gary drowns in the first pond over and over. That's correct. Use the start-x argument to test
@@ -155,6 +159,10 @@ Gary's rig also needs `hat`, `bootL`, `bootR` (hidden when one gets knocked off)
 shown on death), and every joint's rest pose must hang straight down (torso and head up). That's what lets the
 ragdoll drive it. The ragdoll's segment sizes live in `SKELETON` in `src/sim/ragdoll.ts`: if the new model's proportions
 differ a lot, update `SKELETON` to match, or the limbs won't line up with the physics.
+
+Load files from `public/` with a relative URL built from `import.meta.env.BASE_URL` (e.g.
+`` `${import.meta.env.BASE_URL}assets/kaykit/tree.glb` ``), never with a leading `/`. The live game is served from
+`/idiotgame/` on GitHub Pages, so `/assets/...` would 404 there even though it works in `npm run dev`.
 
 Assets: **CC0 or similarly permissive licences only** (Quaternius, KayKit, Kenney, Poly Pizza CC0, etc.). Put them
 in `public/assets/<source>/` and credit them in `public/assets/CREDITS.md`. Prefer `.glb`. Keep the total size
