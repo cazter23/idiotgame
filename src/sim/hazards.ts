@@ -156,6 +156,7 @@ export class Bear implements Hazard {
       friction: 0.05,
       frictionStatic: 0,
       label: 'bear',
+      collisionFilter: { category: CAT.bear, mask: 0xffffffff, group: 0 },
     });
     Matter.Body.setInertia(this.body, Infinity);
     Matter.Composite.add(ctx.world, this.body);
@@ -325,6 +326,7 @@ export class RollingBoulder implements Hazard {
       frictionAir: 0.002,
       restitution: 0.15,
       label: godMade ? 'godBoulder' : 'boulder',
+      collisionFilter: { category: CAT.boulder, mask: 0xffffffff, group: 0 },
     });
     Matter.Composite.add(ctx.world, this.body);
   }

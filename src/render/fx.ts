@@ -26,6 +26,9 @@ export class Fx {
   private puffs: Puff[] = [];
   private streaks: Streak[] = [];
   private splats: THREE.Mesh[] = [];
+  /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
+  private thudSplats = 0;
+  private bubbleT = 0;
   shake = 0;
 
   constructor(scene: THREE.Scene) {
@@ -57,10 +60,10 @@ export class Fx {
   }
 
   /** A cartoon splat decal: a flat blobby stain, mostly comedic, a little red. */
-  splat(x: number, y: number, slope: number, big: boolean) {
+  splat(x: number, y: number, slope: number, size: 'big' | 'medium' | 'small') {
     const s = new THREE.Shape();
     const n = 14;
-    const R = big ? 0.9 : 0.55;
+    const R = size === 'big' ? 0.9 : size === 'medium' ? 0.55 : 0.32;
     for (let i = 0; i <= n; i++) {
       const a = (i / n) * Math.PI * 2;
       const r = R * (0.65 + Math.random() * 0.5) * (i % 3 === 0 ? 1.35 : 1);
@@ -76,15 +79,15 @@ export class Fx {
     this.group.add(mesh);
     this.splats.push(mesh);
     // Droplets.
-    for (let i = 0; i < 4; i++) {
+    for (let i = 0; i < (size === 'small' ? 2 : 4); i++) {
       const d = new THREE.Mesh(new THREE.CircleGeometry(0.08 + Math.random() * 0.08, 8), toon(0xc8283c));
       d.rotation.order = 'ZYX';
       d.rotation.set(-Math.PI / 2, 0, slope);
-      const ox = (Math.random() - 0.5) * 2.4;
+      const ox = (Math.random() - 0.5) * (size === 'small' ? 1.2 : 2.4);
       d.position.set(x + ox, y + Math.tan(slope) * ox + 0.03, (Math.random() - 0.5) * 1.2);
       this.group.add(d);
     }
-    this.puff(x, y, 0, 6, 0xd94a5a, 3);
+    this.puff(x, y, 0, size === 'small' ? 3 : 6, 0xd94a5a, size === 'small' ? 2 : 3);
     if (this.splats.length > 40) this.group.remove(this.splats.shift()!);
   }
 
@@ -107,10 +110,11 @@ export class Fx {
         case 'death': {
           const gx = toX(e.x);
           const ground = toY(sim.terrain.heightAt(e.x));
+          this.thudSplats = 0;
           if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
           else {
-            const slope = Math.atan2(sim.terrain.heightAt(e.x - 10) - sim.terrain.heightAt(e.x + 10), 20);
-            this.splat(gx, ground, slope, e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat');
+            const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
+            this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
           }
           this.shake = e.kind === 'flattened' || e.kind === 'smitten' ? 0.5 : 0.3;
           break;
@@ -133,11 +137,37 @@ export class Fx {
         case 'respawn':
           this.puff(toX(e.x), toY(e.y), 0, 8, 0xffffff, 1.5);
           break;
+        case 'thud': {
+          // Ragdoll bounce: dust, a bit of shake, and the odd small splat where he lands.
+          const x = toX(e.x);
+          const y = toY(e.y);
+          const ground = toY(sim.terrain.heightAt(e.x));
+          this.puff(x, y - 0.2, 0.3, Math.min(7, 2 + Math.floor(e.speed * 0.4)), 0xd9c8aa, 1.4);
+          if (e.speed > 7.5 && this.thudSplats < 3 && Math.abs(y - ground) < 1.2) {
+            this.thudSplats++;
+            this.splat(x, ground, -sim.slopeAt(e.x), 'small');
+          }
+          this.shake = Math.max(this.shake, Math.min(0.3, e.speed * 0.025));
+          break;
+        }
+        case 'poof':
+          // Cartoon corpse disposal.
+          this.puff(toX(e.x), toY(e.y), 0.3, 12, 0xffffff, 2.2);
+          break;
       }
     }
   }
 
-  update(dt: number) {
+  update(dt: number, sim: Sim) {
+    const rd = sim.ragdoll;
+    if (rd?.kind === 'drowned') {
+      this.bubbleT += dt;
+      if (this.bubbleT > 0.3) {
+        this.bubbleT = 0;
+        const h = rd.parts.head.position;
+        this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
+      }
+    }
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       p.life += dt;

@@ -6,8 +6,25 @@ const seconds = Number(process.argv[2] ?? 30);
 const startX = process.argv[3] ? Number(process.argv[3]) : undefined;
 const sim = new Sim({ startX });
 let lastState = '';
+// Ragdoll sanity: how far the body went, how hard it bounced, whether the joints held.
+let rag: { from: { x: number; y: number }; gap: number; broken: boolean } | null = null;
 for (let i = 0; i < seconds * 60; i++) {
   sim.tick();
+  const rd = sim.ragdoll;
+  if (rd) {
+    rag ??= { from: rd.pelvis, gap: 0, broken: false };
+    rag.gap = Math.max(rag.gap, rd.jointGap());
+    if (rd.bodies.some((b) => !Number.isFinite(b.position.x + b.position.y))) rag.broken = true;
+    (rag as { last?: unknown }).last = { p: rd.pelvis, thuds: rd.thuds };
+  } else if (rag) {
+    const last = (rag as { last?: { p: { x: number; y: number }; thuds: number } }).last!;
+    const moved = Math.hypot(last.p.x - rag.from.x, last.p.y - rag.from.y);
+    const bad = rag.broken || rag.gap > 6;
+    console.log(
+      `        ragdoll: tumbled ${moved.toFixed(0)}px, ${last.thuds} thuds, joint gap ${rag.gap.toFixed(1)}px${bad ? '  <-- RAGDOLL BROKE' : ''}`,
+    );
+    rag = null;
+  }
   const g = sim.gary;
   const st = `${g.state}${g.target ? ':' + g.target.kind : ''}`;
   if (st !== lastState) {

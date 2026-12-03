@@ -45,7 +45,8 @@ npm run sim -- 60          # headless 60 s run with no god helping
 npm run sim -- 60 1700     # same, starting at x = 1700 (before the bear) to reach later hazards
 ```
 
-`npm run sim` prints Gary's state changes and deaths and must finish without throwing. With nobody
+`npm run sim` prints Gary's state changes and deaths and must finish without throwing. After each death it prints
+a ragdoll line (how far he tumbled, bounces, widest joint gap); `RAGDOLL BROKE` there means something's wrong. With nobody
 protecting him, Gary drowns in the first pond over and over. That's correct. Use the start-x argument to test
 hazards further up.
 
@@ -95,9 +96,10 @@ on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front).
 | `level.ts` | The mountain: surface polyline plus where each pond, bear, chasm, boulder zone, sun goes. |
 | `terrain.ts` | Polyline → static physics slabs; `heightAt(x)`. |
 | `gary.ts` | Gary's body and brain. State machine: wander → notice → obsess → bored / dazed / pray / dead / won. Injuries list. |
+| `ragdoll.ts` | Gary after death: a 10-part ragdoll with soft joint limits, buoyancy and the pancake hold. Also `Souvenir` (lost beanies and boots). |
 | `hazards.ts` | `Hazard` interface plus Pond, Bear, Chasm, RollingBoulder, BoulderZone. |
 | `powers.ts` | God powers (gust, raise earth, boulder) and the Faith meter. |
-| `sim.ts` | `Sim`: owns the physics world, the tick order, collisions, deaths, shrines/checkpoints, the event queue. |
+| `sim.ts` | `Sim`: owns the physics world, the tick order, collisions, deaths (and how each kind launches the ragdoll), shrines/checkpoints, the event queue. |
 
 ### render/
 
@@ -106,8 +108,9 @@ on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front).
 | `renderer.ts` | WebGL renderer, camera follow, lights and shadows, gust aim widget, danger line, screen↔world helpers. |
 | `world.ts` | `WorldView`: builds the static diorama (terrain, water, chasm, trees, backdrop) and updates dynamic props (bears, boulders, pillars, shrines, graves). |
 | `models.ts` | **Every 3D model** (Gary, bear, boulder, tree, shrine...). Currently built from primitives. Swap art in here. |
-| `gary-view.ts` | Poses Gary's rig procedurally each frame from his sim state (walk cycle, flail, dive, death poses, injuries). |
-| `fx.ts` | Particles and juice: dust puffs, gust streaks, splats, screen shake. |
+| `gary-view.ts` | Poses Gary's rig procedurally each frame from his sim state (walk cycle, flail, dive, injuries). When he's dead it copies the ragdoll onto the rig, plus the pancake squash. |
+| `souvenir-view.ts` | Draws the beanies and boots he's lost on the way up. |
+| `fx.ts` | Particles and juice: dust puffs, gust streaks, splats (big on death, small on hard ragdoll bounces), drowning bubbles, the respawn poof, screen shake. |
 | `materials.ts` | Toon materials (3-step ramp) and inverted-hull ink outlines. |
 | `bake.ts` | Merges static decor meshes by material, which cuts draw calls a lot. |
 
@@ -118,6 +121,11 @@ Models come from functions in `models.ts`. The rest of the code relies only on w
 `kneeL`, ...) that `gary-view.ts` rotates every frame, and `makeBear()` returns a `BearRig`. To replace a model with a
 glTF, load it, attach its parts or bones to (or expose them as) the same named groups, and return the same rig
 shape. Then nothing else has to change. Static props (trees, rocks) can just return a `THREE.Object3D`.
+
+Gary's rig also needs `hat`, `bootL`, `bootR` (hidden when one gets knocked off) and `deadFace` (X eyes and tongue,
+shown on death), and every joint's rest pose must hang straight down (torso and head up). That's what lets the
+ragdoll drive it. The ragdoll's segment sizes live in `SKELETON` in `src/sim/ragdoll.ts`: if the new model's proportions
+differ a lot, update `SKELETON` to match, or the limbs won't line up with the physics.
 
 Assets: **CC0 or similarly permissive licences only** (Quaternius, KayKit, Kenney, Poly Pizza CC0, etc.). Put them
 in `public/assets/<source>/` and credit them in `public/assets/CREDITS.md`. Prefer `.glb`. Keep the total size

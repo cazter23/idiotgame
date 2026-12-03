@@ -1,17 +1,19 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import { GARY } from '../sim/config';
+import { PANCAKE_MS, wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './models';
-import { toLen, toX, toY } from './coords';
+import { toX, toY } from './coords';
 
 const lerp = THREE.MathUtils.lerp;
 
 /** Turn toward the camera a bit so we see his face while he walks sideways. */
 const SIDE_YAW = Math.PI / 2 - 0.8;
+/** More side-on while ragdolling, so the 3D limbs line up with the 2D physics. */
+const RAGDOLL_YAW = Math.PI / 2 - 0.45;
 
 /**
- * Procedural animation for Gary, driven entirely by the simulation's state.
- * (A physics ragdoll for deaths is the next step; for now deaths are poses.)
+ * Gary's animation. Alive: procedural poses driven by his sim state. Dead: the
+ * rig copies the sim's ragdoll, joint by joint.
  */
 export class GaryView {
   readonly rig: GaryRig;
@@ -19,14 +21,28 @@ export class GaryView {
   private stars: THREE.Group;
   private t = 0;
   private shownInjuries = 0;
+  /** Pancake squash: scales the whole rig about the ground point under him. */
+  private squash = new THREE.Group();
+  private unsquash = new THREE.Group();
+  /** Height of the hip joint above the rig's origin, in units. */
+  private pelvisUp: number;
+  private ragdolling = false;
+  private ragYaw = 0;
+  private axis = new THREE.Vector3();
+  private tmpM = new THREE.Matrix4();
 
   constructor(scene: THREE.Scene) {
     this.rig = makeGary();
-    scene.add(this.rig.root);
+    this.unsquash.matrixAutoUpdate = false;
+    scene.add(this.squash);
+    this.squash.add(this.unsquash);
+    this.unsquash.add(this.rig.root);
     this.stars = new THREE.Group();
     for (let i = 0; i < 3; i++) this.stars.add(makeStar(0.09));
     this.stars.visible = false;
     this.rig.root.add(this.stars);
+    this.rig.root.updateMatrixWorld(true);
+    this.pelvisUp = this.rig.hips.getWorldPosition(new THREE.Vector3()).y;
   }
 
   /** World position of the top of his head (for speech bubbles). */
@@ -39,6 +55,13 @@ export class GaryView {
     const t = this.t;
     const g = sim.gary;
     const r = this.rig;
+
+    if (sim.ragdoll) {
+      this.updateRagdoll(sim, sim.ragdoll);
+      this.updateStars(sim.ragdoll.kind !== 'drowned', t);
+      return;
+    }
+    if (this.ragdolling) this.endRagdoll(g.facing);
     const now = sim.now;
     const vx = g.body.velocity.x;
     const grounded = g.grounded(now);
@@ -168,9 +191,6 @@ export class GaryView {
         pose.mouthOpen = 1;
         break;
       }
-      case 'dead':
-        this.deadPose(pose, sim, t);
-        break;
     }
     if (g.inWater && !g.diving && g.alive) {
       // Doggy paddle.
@@ -201,73 +221,112 @@ export class GaryView {
     r.pupilR.scale.setScalar(lerp(r.pupilR.scale.x, pose.pupil * 1.15, k));
     r.mouth.scale.y = lerp(r.mouth.scale.y, 0.3 + pose.mouthOpen * 0.7, k);
 
-    // Daze stars.
-    const starsOn = g.state === 'dazed' || (g.state === 'dead' && g.deathKind !== 'drowned');
-    this.stars.visible = starsOn;
-    if (starsOn) {
-      const head = new THREE.Vector3();
-      r.head.getWorldPosition(head);
-      r.root.worldToLocal(head);
-      this.stars.position.copy(head).add(new THREE.Vector3(0, 0.55, 0));
-      this.stars.children.forEach((s, i) => {
-        const a = t * 4 + (i * Math.PI * 2) / 3;
-        s.position.set(Math.cos(a) * 0.35, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.35);
-        s.rotation.y = -a;
-      });
-    }
+    this.updateStars(g.state === 'dazed', t);
   }
 
-  private deadPose(pose: Record<string, number>, sim: Sim, t: number) {
-    const g = sim.gary;
-    const since = (sim.now - g.deathAt) / 1000;
-    const fall = Math.min(1, since / 0.25);
-    const dir = g.deathVel.x >= 0 ? 1 : -1;
-    pose.pupil = 0.4;
-    pose.mouthOpen = 1;
-    switch (g.deathKind) {
-      case 'flattened':
-      case 'smitten': {
-        // Pancake. Classic.
-        const squash = Math.min(1, since / 0.08);
-        pose.sy = lerp(1, 0.14, squash);
-        pose.sx = lerp(1, 1.7, squash);
-        pose.bodyY = -toLen(GARY.radius) * 0.88 * squash;
-        pose.shLz = 1.4;
-        pose.shRz = -1.4;
-        pose.hipL = 0.5;
-        pose.hipR = -0.5;
-        pose.yaw = 0;
-        break;
-      }
-      case 'drowned': {
-        pose.bodyRotZ = dir * Math.PI * 0.5;
-        pose.bodyY = Math.sin(t * 2) * 0.05;
-        pose.shLz = 2.2;
-        pose.shRz = -2.2;
-        break;
-      }
-      case 'mauled': {
-        // Tossed, spinning, then splayed.
-        const air = Math.max(0, 1 - since / 0.7);
-        pose.bodyY = Math.sin(Math.min(1, since / 0.7) * Math.PI) * 1.6;
-        pose.bodyRotZ = air > 0 ? -dir * since * 18 : -dir * Math.PI * 0.5;
-        pose.shLz = 2.0;
-        pose.shRz = -1.0;
-        pose.hipL = 0.9;
-        pose.hipR = -0.4;
-        break;
-      }
-      default: {
-        // Splat: face-plant, limbs akimbo.
-        pose.bodyRotZ = -dir * Math.PI * 0.5 * fall;
-        pose.bodyY = -0.15 * fall;
-        pose.shLz = 1.9;
-        pose.shRz = -0.6;
-        pose.shL = -0.4;
-        pose.hipL = 0.7;
-        pose.hipR = -0.3;
-        pose.knR = 1.2;
-      }
+  private updateStars(on: boolean, t: number) {
+    const r = this.rig;
+    this.stars.visible = on;
+    if (!on) return;
+    const head = new THREE.Vector3();
+    r.head.getWorldPosition(head);
+    r.root.worldToLocal(head);
+    this.stars.position.copy(head).add(new THREE.Vector3(0, 0.55, 0));
+    this.stars.children.forEach((s, i) => {
+      const a = t * 4 + (i * Math.PI * 2) / 3;
+      s.position.set(Math.cos(a) * 0.35, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.35);
+      s.rotation.y = -a;
+    });
+  }
+
+  /**
+   * Copy the ragdoll onto the rig. Every ragdoll segment hangs straight down at
+   * angle 0, like the rig's rest pose, so each joint just takes its segment's
+   * angle relative to its parent. The rotation axis is the camera's view axis
+   * expressed in Gary's (yawed) body frame, so limbs swing in the screen plane
+   * exactly like the 2D physics while he stays turned a bit toward the camera.
+   */
+  private updateRagdoll(sim: Sim, rd: Ragdoll) {
+    const r = this.rig;
+    const P = rd.parts;
+    if (!this.ragdolling) {
+      this.ragdolling = true;
+      for (const p of [r.pupilL, r.pupilR]) p.visible = false;
+      r.deadFace.visible = true;
+      r.mouth.scale.y = 1;
+      r.body.position.set(0, 0, 0);
+      r.body.scale.set(1, 1, 1);
+      r.hips.rotation.set(0, 0, 0);
+      r.torso.rotation.set(0, 0, 0);
+      this.ragYaw = rd.holdUntil ? 0 : rd.facing * RAGDOLL_YAW;
     }
+    r.hat.visible = rd.lost !== 'beanie';
+    r.bootR.visible = rd.lost !== 'bootR';
+
+    // Pancaked: facing the camera (a squashed starfish), then turn side-on as he boings.
+    const pancake = rd.kind === 'flattened' || rd.kind === 'smitten';
+    const since = (sim.now - rd.bornAt) / 1000;
+    const wantYaw = rd.holdUntil ? 0 : rd.facing * RAGDOLL_YAW;
+    this.ragYaw = lerp(this.ragYaw, wantYaw, rd.holdUntil ? 1 : 0.25);
+    const yaw = this.ragYaw;
+    r.body.rotation.set(0, yaw, 0);
+    const A = this.axis.set(-Math.sin(yaw), 0, Math.cos(yaw));
+    // Sim angles are clockwise-positive on screen (y down); three.js is counter-clockwise.
+    const rel = (child: { angle: number }, parent: { angle: number }) => -wrap(child.angle - parent.angle);
+    r.head.quaternion.setFromAxisAngle(A, rel(P.head, P.torso));
+    r.shoulderL.quaternion.setFromAxisAngle(A, rel(P.upperArmL, P.torso));
+    r.elbowL.quaternion.setFromAxisAngle(A, rel(P.foreArmL, P.upperArmL));
+    r.shoulderR.quaternion.setFromAxisAngle(A, rel(P.upperArmR, P.torso));
+    r.elbowR.quaternion.setFromAxisAngle(A, rel(P.foreArmR, P.upperArmR));
+    r.hipL.quaternion.setFromAxisAngle(A, rel(P.thighL, P.torso));
+    r.kneeL.quaternion.setFromAxisAngle(A, rel(P.shinL, P.thighL));
+    r.hipR.quaternion.setFromAxisAngle(A, rel(P.thighR, P.torso));
+    r.kneeR.quaternion.setFromAxisAngle(A, rel(P.shinR, P.thighR));
+
+    // Whole body: rotate with the torso, positioned so the hip joint sits on the pelvis.
+    const ta = P.torso.angle;
+    const pel = rd.pelvis;
+    r.root.rotation.set(0, 0, -ta);
+    r.root.position.set(toX(pel.x) - Math.sin(ta) * this.pelvisUp, toY(pel.y) - Math.cos(ta) * this.pelvisUp, 0);
+
+    // Pancake: accordion-flat for a beat, then he boings back up, wobbling.
+    let s = 0;
+    if (pancake) {
+      const hold = PANCAKE_MS / 1000;
+      s = since < hold ? Math.min(1, since / 0.05) : Math.exp(-6 * (since - hold)) * Math.cos(18 * (since - hold));
+    }
+    if (Math.abs(s) > 0.002) {
+      let low = -Infinity;
+      for (const b of rd.bodies) low = Math.max(low, b.position.y);
+      const slope = -sim.slopeAt(pel.x);
+      this.squash.position.set(toX(pel.x), toY(low + 4), 0);
+      this.squash.rotation.set(0, 0, slope);
+      this.squash.scale.set(1 + 0.6 * s, 1 - 0.82 * s, 1 + 0.3 * s);
+      this.tmpM.makeRotationZ(slope).setPosition(this.squash.position);
+      this.unsquash.matrix.copy(this.tmpM).invert();
+    } else this.clearSquash();
+  }
+
+  private clearSquash() {
+    this.squash.position.set(0, 0, 0);
+    this.squash.rotation.set(0, 0, 0);
+    this.squash.scale.set(1, 1, 1);
+    this.unsquash.matrix.identity();
+  }
+
+  /** Back to the living: reset every joint so the procedural poses start clean. */
+  private endRagdoll(facing: number) {
+    const r = this.rig;
+    this.ragdolling = false;
+    this.clearSquash();
+    for (const j of [r.hips, r.torso, r.head, r.shoulderL, r.shoulderR, r.elbowL, r.elbowR, r.hipL, r.hipR, r.kneeL, r.kneeR]) {
+      j.rotation.set(0, 0, 0);
+    }
+    r.root.rotation.set(0, 0, 0);
+    for (const p of [r.pupilL, r.pupilR]) p.visible = true;
+    r.deadFace.visible = false;
+    r.hat.visible = true;
+    r.bootR.visible = true;
+    this.yaw = SIDE_YAW * facing;
   }
 }
