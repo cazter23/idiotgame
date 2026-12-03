@@ -7,11 +7,13 @@
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
     "preview": "vite preview",
-    "typecheck": "tsc --noEmit",
-    "sim": "tsx scripts/simulate.ts"
+    "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
+    "sim": "tsx scripts/simulate.ts",
+    "test": "tsx --test tests/*.test.ts"
   },
   "devDependencies": {
     "@types/matter-js": "^0.20.2",
+    "@types/node": "^22.20.7",
     "@types/three": "^0.187.0",
     "tsx": "^4.23.15",
     "typescript": "^5.9.3",

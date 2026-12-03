@@ -3,10 +3,13 @@ import { TICK_MS } from './sim/config';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { Input } from './ui/input';
+import { applySavedTuning, TunePanel } from './ui/tune';
 
-// Dev shortcut: ?at=2400 starts Gary further up the mountain.
+// Dev shortcuts: ?at=2400 starts Gary further up the mountain; ?tune opens the tuning panel.
 const params = new URLSearchParams(location.search);
 const startX = Number(params.get('at')) || undefined;
+const tuning = params.has('tune');
+if (tuning) applySavedTuning(); // before the first Sim, so saved sizes apply too
 
 const container = document.getElementById('game')!;
 let sim = new Sim({ startX });
@@ -19,6 +22,7 @@ function restart() {
   hud.reset();
 }
 const input = new Input(renderer, () => sim, restart);
+if (tuning) new TunePanel(container, restart);
 
 // Fixed-timestep simulation, rendered every animation frame.
 let last = performance.now();

@@ -39,11 +39,14 @@ diorama with a fixed side-on camera, and all gameplay happens on one 2D plane.
 ## Checks before every PR
 
 ```bash
-npm run typecheck
+npm run typecheck          # the game and the tests
+npm test                   # headless test suite, about a second
 npm run build
-npm run sim -- 60          # headless 60 s run with no god helping
+npm run sim -- 60          # watch a headless 60 s run with no god helping
 npm run sim -- 60 1700     # same, starting at x = 1700 (before the bear) to reach later hazards
 ```
+
+GitHub runs typecheck, tests and build on every PR (`.github/workflows/checks.yml`). A red cross means don't merge.
 
 `npm run sim` prints Gary's state changes and deaths and must finish without throwing. After each death it prints
 a ragdoll line (how far he tumbled, bounces, widest joint gap); `RAGDOLL BROKE` there means something's wrong. With nobody
@@ -52,6 +55,31 @@ hazards further up.
 
 For anything visual, also run `npm run dev` and look at it. Dev shortcut: `?at=2400` starts Gary at x = 2400
 (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, summit ≈ 6550).
+
+### Tests
+
+`tests/*.test.ts`, run with `npm test` (Node's built-in test runner via `tsx`). Each test has a plain-English name,
+so a failure reads like a bug report: "left alone, Gary hugs the first bear and gets mauled". There are tests for
+every hazard, the powers, shrines and respawning, the ragdoll, and house rules (the sim never imports three.js;
+every config number is documented).
+
+- **Changing behaviour on purpose?** Update or add the test in the same PR, and say so.
+- **Fixing a bug?** Write a test that fails without the fix first.
+- **Randomness:** the sim takes a seed (`new Sim({ seed })`) and every random number comes from `sim.random()` /
+  `ctx.random()`. Never `Math.random()` in `src/sim/` (a test checks). Tests use a fixed seed, so they fail the
+  same way every time. `tests/helpers.ts` has `mountain(x)`, `run(sim, seconds, until)` and `runUntilDeath`.
+
+### Tuning numbers
+
+Every gameplay number lives in `src/sim/config.ts`, grouped by thing (Gary, ponds, bears, powers, shrines,
+ragdoll...). A test enforces this:
+
+- Each number has a `/** plain-English comment */` above it, written for a player, because the tuning panel shows it.
+  Add `[min, max]` at the end to set the slider range.
+- Read values when you need them (`BEAR.scaredMs` inside the function), not once at startup, so live tuning works.
+
+Open the game with `?tune` for the tuning panel: a slider for every number, applied live and saved in that browser.
+"Copy changes" gives a list the human can paste to an agent; making it permanent means editing `config.ts`.
 
 ### Headless browser testing
 
@@ -74,6 +102,7 @@ src/
   main.ts    Wires them together: fixed-timestep loop, event queue, restart.
 scripts/
   simulate.ts  Runs the sim headless in Node (`npm run sim`).
+tests/         The test suite (`npm test`).
 ```
 
 **The one hard rule: `src/sim/**` must never import `three` or touch `window`/`document`.** That's what keeps the

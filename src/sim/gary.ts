@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, GARY, TICK_MS } from './config';
+import { CAT, GARY, POND, TICK_MS } from './config';
 import type { Hazard } from './hazards';
 
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
@@ -204,13 +204,13 @@ export class Gary {
       }
       case 'pray': {
         this.drive = 0;
-        if (now - this.stateAt > 1800) this.setState('wander', now);
+        if (now - this.stateAt > GARY.prayMs) this.setState('wander', now);
         break;
       }
     }
 
     // Hop when walking into something. Clears small bumps, not god-sized walls.
-    if (this.stuckMs > 350 && now - this.lastHopAt > 900 && grounded) {
+    if (this.stuckMs > GARY.stuckHopMs && now - this.lastHopAt > GARY.hopCooldownMs && grounded) {
       this.lastHopAt = now;
       Matter.Body.setVelocity(this.body, { x: this.facing * 1.5, y: -GARY.hopVelocity });
     }
@@ -227,7 +227,7 @@ export class Gary {
   applyDrive(now: number) {
     if (this.drive === null) return;
     if (!this.inWater && !this.grounded(now)) return;
-    const speed = this.inWater ? this.drive * 0.8 : this.drive;
+    const speed = this.inWater ? this.drive * POND.swimFactor : this.drive;
     Matter.Body.setVelocity(this.body, { x: speed, y: this.body.velocity.y });
   }
 
@@ -260,7 +260,7 @@ export class Gary {
     if (strong && this.target) {
       // A big gust scrambles what little brain he has. If you threw him past the
       // thing, he won't look back.
-      this.target.ignoredUntil = now + 2500;
+      this.target.ignoredUntil = now + GARY.scrambleIgnoreMs;
       this.target = null;
       this.say('whoa!', 900);
     }
@@ -294,7 +294,7 @@ export class Gary {
     this.target = null;
     this.diving = false;
     this.frustrationMs = 0;
-    this.ignoreImpactUntil = now + 500;
+    this.ignoreImpactUntil = now + GARY.respawnGraceMs;
     this.lastGodTouchAt = -1e9;
     this.setState('wander', now);
     this.say(this.injuries.length ? 'ow. hi!' : 'hi!', 1200);

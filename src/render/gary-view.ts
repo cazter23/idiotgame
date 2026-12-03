@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import { PANCAKE_MS, wrap, type Ragdoll } from '../sim/ragdoll';
+import { RAGDOLL } from '../sim/config';
+import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './models';
 import { toX, toY } from './coords';
 
@@ -292,7 +293,7 @@ export class GaryView {
     // Pancake: accordion-flat for a beat, then he boings back up, wobbling.
     let s = 0;
     if (pancake) {
-      const hold = PANCAKE_MS / 1000;
+      const hold = RAGDOLL.pancakeMs / 1000;
       s = since < hold ? Math.min(1, since / 0.05) : Math.exp(-6 * (since - hold)) * Math.cos(18 * (since - hold));
     }
     if (Math.abs(s) > 0.002) {

@@ -1,10 +1,11 @@
 // Headless run of the simulation, no browser. Gary walks with no god helping.
-// Usage: npx tsx scripts/simulate.ts [seconds] [startX]
+// Usage: npm run sim -- [seconds] [startX] [seed]
 import { Sim } from '../src/sim/sim';
 
 const seconds = Number(process.argv[2] ?? 30);
 const startX = process.argv[3] ? Number(process.argv[3]) : undefined;
-const sim = new Sim({ startX });
+const seed = process.argv[4] ? Number(process.argv[4]) : undefined;
+const sim = new Sim({ startX, seed });
 let lastState = '';
 // Ragdoll sanity: how far the body went, how hard it bounced, whether the joints held.
 let rag: { from: { x: number; y: number }; gap: number; broken: boolean } | null = null;

@@ -1,5 +1,14 @@
-// All the gameplay knobs in one place. The simulation runs in 2D "world px"
-// (y points down, Matter.js units) at a fixed 60 ticks per second.
+// Every gameplay number lives here, so the game can be tuned without hunting through code.
+//
+// Rules for this file (a test checks them):
+// - Each tunable number has a /** plain-English comment */ on the line above it. The in-game
+//   tuning panel (?tune) shows that comment, so write it for a player, not a programmer.
+// - Optional slider range at the end of the comment: [min, max]. Otherwise the panel guesses.
+// - Code reads these values when it needs them (not once at startup), so changing them live
+//   in the tuning panel works. Sizes are the exception: they apply on restart (R).
+//
+// Units: the simulation is 2D "world px" (y points down, Matter.js), 60 ticks per second.
+// Speeds are px per tick; times are milliseconds. 10 px = 1 metre on the altimeter.
 // Nothing in src/sim/ may import three.js or touch the DOM.
 
 export const TICK_MS = 1000 / 60;
@@ -8,70 +17,223 @@ export const TICK_MS = 1000 / 60;
 export const PX_PER_METRE = 10;
 
 export const GARY = {
-  /** Collision circle (his torso/hips). The rendered human is taller than this. */
+  /** Size of his walking body (restart to apply). The drawn human is taller than this. [10, 24] */
   radius: 16,
+  /** How fast he strolls uphill when nothing has caught his eye. [0.5, 4] */
   walkSpeed: 1.6,
+  /** How fast he charges at the thing he's obsessed with. [0.5, 6] */
   obsessSpeed: 2.6,
+  /** How high he hops when he walks into something. [2, 12] */
   hopVelocity: 6.2,
-  /** How long he stares at a hazard before charging it (the "tell"). */
+  /** How long he stares at a hazard ("?" then "!") before charging it. Your reaction window. [0, 3000] */
   noticeMs: 900,
-  /** Time spent unable to reach his obsession before he gives up on it. */
+  /** How long he keeps trying to reach his obsession before he gets bored ("meh. boring."). [500, 12000] */
   boredomMs: 4000,
-  /** After giving up, how long he ignores that hazard. */
+  /** After getting bored of something, how long he ignores it. [0, 30000] */
   ignoreMs: 8000,
-  /** A sudden change in velocity bigger than this (px/step) kills him. */
+  /** How hard a hit (sudden change in speed) has to be to kill him. Higher = tougher Gary. [5, 30] */
   lethalImpact: 12.5,
+  /** How long he stays dizzy after a gust knocks him about. [0, 3000] */
   dazedMs: 700,
+  /** A gust that changes his speed by more than this makes him dizzy. [0, 10] */
+  gustDazeSpeed: 3,
+  /** A gust stronger than this scrambles his brain: he forgets what he was obsessed with. [0, 14] */
+  gustScrambleSpeed: 6,
+  /** After a brain-scrambling gust, how long he ignores what he was chasing. [0, 10000] */
+  scrambleIgnoreMs: 2500,
+  /** How long he kneels and prays after witnessing a miracle. [0, 5000] */
+  prayMs: 1800,
+  /** Walking into something for this long makes him hop. [50, 2000] */
+  stuckHopMs: 350,
+  /** Minimum time between hops. [100, 3000] */
+  hopCooldownMs: 900,
+  /** Deaths within this long of one of your powers touching him are blamed on you. [0, 6000] */
+  blameMs: 2500,
+  /** Time from death to respawn. Long enough to enjoy the ragdoll, short enough to stay frantic. [500, 6000] */
+  respawnMs: 2600,
+  /** After respawning, hits can't kill him for this long. [0, 3000] */
+  respawnGraceMs: 500,
+};
+
+export const POND = {
+  /** How close he has to be to notice the pond. [50, 800] */
+  lureRadius: 300,
+  /** How long he survives underwater once he dives. Your window to get him out. [500, 10000] */
+  drownMs: 3500,
+  /** How hard he swims down when he dives. [0, 0.5] */
+  diveSink: 0.12,
+  /** How hard he bobs up when he's not diving. [0, 1.5] */
+  floatLift: 0.45,
+  /** Water slows sideways movement each tick (1 = no drag). [0.5, 1] */
+  dragX: 0.94,
+  /** Water slows up/down movement each tick (1 = no drag). [0.5, 1] */
+  dragY: 0.88,
+  /** His swimming speed compared to walking. [0, 1.5] */
+  swimFactor: 0.8,
+  /** After a gust, water drag pauses this long so the gust can actually pull him out. [0, 2000] */
+  gustGraceMs: 450,
+};
+
+export const BEAR = {
+  /** How close he has to be to notice a bear. [50, 800] */
+  lureRadius: 330,
+  /** How close he has to get to be mauled (measured from his edge to the bear's middle). [10, 100] */
+  reach: 44,
+  /** Within this distance of the bear he counts as "in danger" (for earning shrines). [50, 400] */
+  dangerDistance: 130,
+  /** How fast the bear wanders back and forth. [0, 3] */
+  patrolSpeed: 0.8,
+  /** How fast a spooked bear runs away. [0, 8] */
+  fleeSpeed: 3,
+  /** How long a bear stays spooked. [500, 15000] */
+  scaredMs: 4000,
+  /** How far past its patrol area a spooked bear runs before stopping. [0, 600] */
+  fleeRange: 150,
+  /** A boulder hitting the bear faster than this spooks it. [0, 10] */
+  boulderScareSpeed: 3,
+  /** A gust stronger than this (where it hits the bear) spooks it. [0, 14] */
+  gustScareStrength: 5,
+};
+
+export const CHASM = {
+  /** How close he has to be to notice the shiny coin. [50, 800] */
+  lureRadius: 380,
+  /** How high he jumps when he leaps through the rope bridge. [0, 10] */
+  jumpVelocity: 4.5,
+  /** How long he can pass through the bridge after deciding to jump. [100, 2000] */
+  phaseMs: 700,
+  /** Spikes kill him when he gets this close to the pit floor. [0, 40] */
+  spikeDepth: 16,
+};
+
+export const BOULDERS = {
+  /** How close a rolling boulder has to be for him to want to catch it. [50, 800] */
+  lureRadius: 260,
+  /** He only chases boulders moving faster than this. [0, 5] */
+  chaseMinSpeed: 1.2,
+  /** A boulder hitting him faster than this kills him. [1, 15] */
+  lethalSpeed: 4.5,
+  /** Within this distance (beyond the boulder's edge) he counts as "in danger". [10, 200] */
+  dangerDistance: 70,
+  /** Smallest rolling boulder (radius). [8, 40] */
+  minRadius: 18,
+  /** Biggest rolling boulder (radius). [8, 50] */
+  maxRadius: 30,
+  /** Speed a boulder starts rolling downhill at. [0, 8] */
+  rollSpeed: 2,
+  /** Delay between entering a boulder slope and the first boulder. [0, 6000] */
+  firstDelayMs: 1500,
+  /** How heavy rolling boulders are (heavier = harder to stop with gusts). [0.001, 0.02] */
+  density: 0.005,
+  /** Boulders older than this disappear. [5000, 120000] */
+  lifetimeMs: 30000,
 };
 
 export const ENERGY = {
+  /** Size of the Faith bar. [20, 300] */
   max: 100,
+  /** How fast Faith refills, per second. [0, 60] */
   regenPerSec: 14,
 };
 
 export const POWERS = {
   earth: {
+    /** Faith cost of raising a pillar. [0, 100] */
     cost: 30,
+    /** Pillar width. [10, 120] */
     width: 44,
+    /** Shortest pillar. [10, 200] */
     minHeight: 50,
+    /** Tallest pillar (restart to apply). [100, 600] */
     maxHeight: 340,
+    /** Rumble before the pillar comes up. [0, 1500] */
     windupMs: 350,
-    riseSpeed: 600, // px per second
+    /** How fast it rises (px per second). [100, 2000] */
+    riseSpeed: 600,
+    /** How long it stays up. [500, 15000] */
     holdMs: 5000,
+    /** How fast it sinks back down (px per second). [20, 600] */
     sinkSpeed: 140,
+    /** How many pillars can be up at once; the oldest sinks to make room. [1, 8] */
     maxActive: 3,
+    /** Being shoved up by a rising pillar can't kill him for this long. [0, 1000] */
+    liftGraceMs: 150,
   },
   gust: {
+    /** Faith cost of any gust. [0, 50] */
     baseCost: 8,
+    /** Extra Faith cost per point of gust strength. [0, 5] */
     costPerStrength: 1.2,
+    /** How big an area a gust affects. [30, 400] */
     radius: 150,
+    /** Strongest possible gust. [2, 30] */
     maxStrength: 14,
+    /** How much strength each pixel of drag adds. [0.01, 0.3] */
     strengthPerPx: 0.065,
+    /** Minimum time between gusts. [0, 2000] */
     cooldownMs: 250,
+    /** Hits right after a gust can't kill him for this long (so the gust itself isn't the hit). [0, 1000] */
+    impactGraceMs: 120,
   },
   boulder: {
+    /** Faith cost of dropping a boulder. [0, 100] */
     cost: 35,
+    /** Size of your boulders (radius). [8, 60] */
     radius: 26,
+    /** Delay between pressing the key and the boulder appearing. [0, 2000] */
     windupMs: 450,
+    /** How heavy your boulders are. [0.001, 0.03] */
     density: 0.006,
-    /** How far above the ground a god-boulder appears. */
+    /** How high above the ground your boulders appear. [100, 1000] */
     dropHeight: 520,
+    /** Speed your boulders start falling at. [0, 20] */
+    dropSpeed: 6,
   },
 };
 
-/** Long enough to enjoy the ragdoll, short enough to stay frantic. */
-export const RESPAWN_MS = 2600;
-
-export const RAGDOLL = {
-  /** A ragdoll part hitting something faster than this (px/step) is a "thud" event. */
-  thudSpeed: 5.5,
-  /** Min time between thud events, so one bounce doesn't spam splats. */
-  thudGapMs: 110,
-  /** Souvenirs (lost beanies and boots) kept on the mountain before the oldest goes. */
-  maxSouvenirs: 12,
+export const SHRINES = {
+  /** Danger has to last at least this long to count as a near-death experience. [0, 2000] */
+  minPerilMs: 250,
+  /** A power used this soon before the danger started still counts as saving him. [0, 3000] */
+  powerLeadMs: 700,
+  /** The danger counts as over once he's been safe this long. [100, 5000] */
+  calmMs: 1000,
+  /** After a save, how long he has to reach solid ground and build the shrine. [1000, 30000] */
+  buildWindowMs: 12000,
+  /** Falling faster than this counts as danger. [3, 20] */
+  fallSpeed: 9,
+  /** Being this far through drowning (0 to 1) counts as danger. [0, 1] */
+  drownLevel: 0.25,
+  /** No new shrine within this distance of an existing one. [0, 2000] */
+  spacing: 350,
 };
 
-/** Collision categories (bit flags). Everything not listed is `default`. */
+export const RAGDOLL = {
+  /** A body part hitting something faster than this makes a "thud" (dust, shake, maybe a small splat). [1, 20] */
+  thudSpeed: 5.5,
+  /** Minimum time between thuds, so one bounce doesn't spam splats. [0, 1000] */
+  thudGapMs: 110,
+  /** Lost beanies and boots kept on the mountain before the oldest disappears. [0, 50] */
+  maxSouvenirs: 12,
+  /** How hard the bear swats him away (sideways). [0, 15] */
+  bearTossX: 5.5,
+  /** How hard the bear swats him away (upwards). [0, 20] */
+  bearTossY: 10,
+  /** How fast he spins after a bear swat. [0, 1] */
+  bearSpin: 0.22,
+  /** How much of a fatal hit bounces back as a cartoon bounce. [0, 1.5] */
+  bounce: 0.45,
+  /** Biggest cartoon bounce. [0, 20] */
+  maxBounce: 8,
+  /** How fast he cartwheels when your gust kills him. [0, 1] */
+  flungSpin: 0.3,
+  /** How long he stays pancaked before boinging back up. [0, 4000] */
+  pancakeMs: 1300,
+  /** How hard he boings up after being pancaked. [0, 15] */
+  pancakeBoing: 7,
+};
+
+/** Collision categories (bit flags). Everything not listed is `default`. Not tunable. */
 export const CAT = {
   default: 0x0001,
   gary: 0x0002,
@@ -82,3 +244,6 @@ export const CAT = {
   bear: 0x0020,
   boulder: 0x0040,
 };
+
+/** Everything the tuning panel shows, by group name. */
+export const TUNING = { GARY, POND, BEAR, CHASM, BOULDERS, ENERGY, POWERS, SHRINES, RAGDOLL };

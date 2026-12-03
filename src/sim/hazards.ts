@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, GARY, TICK_MS } from './config';
+import { BEAR, BOULDERS, CAT, CHASM, GARY, POND, TICK_MS } from './config';
 import type { BearDef, BoulderZoneDef, ChasmDef, PondDef, Pt } from './level';
 import type { DeathKind, Gary } from './gary';
 import type { Terrain } from './terrain';
@@ -13,6 +13,8 @@ export interface Ctx {
   killGary(cause: string, kind: DeathKind): void;
   addHazard(h: Hazard): void;
   message(text: string): void;
+  /** The sim's random numbers in [0, 1). Seedable, so tests are repeatable. Never use Math.random in the sim. */
+  random(): number;
 }
 
 export type HazardKind = 'pond' | 'bear' | 'chasm' | 'boulder';
@@ -55,7 +57,9 @@ export class Pond implements Hazard {
   readonly kind = 'pond';
   readonly id = nextId++;
   readonly lureText = 'ooh... fishies!';
-  readonly lureRadius = 300;
+  get lureRadius() {
+    return POND.lureRadius;
+  }
   ignoredUntil = 0;
   passed = false;
   removed = false;
@@ -111,15 +115,15 @@ export class Pond implements Hazard {
     g.inWater = true;
     if (now < g.waterGraceUntil) return;
     const v = g.body.velocity;
-    let vx = v.x * 0.94;
-    let vy = v.y * 0.88;
+    const vx = v.x * POND.dragX;
+    let vy = v.y * POND.dragY;
     if (g.diving && g.target === this) {
       // Down he goes, on purpose.
-      vy += 0.12;
-      g.drown += TICK_MS / 3500;
+      vy += POND.diveSink;
+      g.drown += TICK_MS / POND.drownMs;
     } else {
       // Not obsessed: he floats and doggy-paddles.
-      if (g.y > this.def.surfaceY - 6) vy -= 0.45;
+      if (g.y > this.def.surfaceY - 6) vy -= POND.floatLift;
     }
     Matter.Body.setVelocity(g.body, { x: vx, y: vy });
     if (g.drown >= 1) this.ctx.killGary('Went looking for fish. Found none.', 'drowned');
@@ -134,7 +138,9 @@ export class Bear implements Hazard {
   readonly kind = 'bear';
   readonly id = nextId++;
   readonly lureText = 'BEAR!! HUG!!';
-  readonly lureRadius = 330;
+  get lureRadius() {
+    return BEAR.lureRadius;
+  }
   ignoredUntil = 0;
   passed = false;
   removed = false;
@@ -189,31 +195,31 @@ export class Bear implements Hazard {
 
   scare(now: number, fromX: number) {
     if (this.scared(now)) return;
-    this.scaredUntil = now + 4000;
+    this.scaredUntil = now + BEAR.scaredMs;
     this.fleeDir = this.x >= fromX ? 1 : -1;
     this.ctx.message('The bear is spooked and runs off.');
   }
 
   obsess(g: Gary, now: number): boolean {
     const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
-    if (d < GARY.radius + 44 && g.alive) {
+    if (d < GARY.radius + BEAR.reach && g.alive) {
       this.maulAt = now;
       this.ctx.killGary('Tried to hug a bear.', 'mauled');
     }
-    return d < 130;
+    return d < BEAR.dangerDistance;
   }
 
   update(now: number) {
     if (this.scared(now)) {
-      let vx = this.fleeDir * 3;
-      const lo = this.def.minX - 150;
-      const hi = this.def.maxX + 150;
+      let vx = this.fleeDir * BEAR.fleeSpeed;
+      const lo = this.def.minX - BEAR.fleeRange;
+      const hi = this.def.maxX + BEAR.fleeRange;
       if ((this.x < lo && this.fleeDir < 0) || (this.x > hi && this.fleeDir > 0)) vx = 0;
       this.driveVx = vx;
     } else {
       if (this.x > this.def.maxX) this.dir = -1;
       if (this.x < this.def.minX) this.dir = 1;
-      this.driveVx = this.dir * 0.8;
+      this.driveVx = this.dir * BEAR.patrolSpeed;
     }
   }
 
@@ -235,7 +241,9 @@ export class Chasm implements Hazard {
   readonly kind = 'chasm';
   readonly id = nextId++;
   readonly lureText = 'SHINY!!';
-  readonly lureRadius = 380;
+  get lureRadius() {
+    return CHASM.lureRadius;
+  }
   ignoredUntil = 0;
   passed = false;
   removed = false;
@@ -280,8 +288,8 @@ export class Chasm implements Hazard {
     const inside = g.x > this.def.x1 && g.x < this.def.x2 && g.y > this.def.topY + 8;
     if (!inside && Math.abs(g.x - this.midX) < 14 && g.grounded(now) && g.y < this.def.topY) {
       g.say('wheee!', 1200);
-      g.phaseBridgeUntil = now + 700;
-      Matter.Body.setVelocity(g.body, { x: 0, y: -4.5 });
+      g.phaseBridgeUntil = now + CHASM.phaseMs;
+      Matter.Body.setVelocity(g.body, { x: 0, y: -CHASM.jumpVelocity });
     }
     return inside;
   }
@@ -290,7 +298,7 @@ export class Chasm implements Hazard {
     const g = this.ctx.gary;
     if (g.state === 'dead') return;
     const { x1, x2, floorY } = this.def;
-    if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - 16) {
+    if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - CHASM.spikeDepth) {
       this.ctx.killGary(g.target === this ? 'Jumped in after a shiny thing.' : 'Fell onto the spikes.', 'spiked');
     }
   }
@@ -304,7 +312,9 @@ export class RollingBoulder implements Hazard {
   readonly kind = 'boulder';
   readonly id = nextId++;
   readonly lureText = 'BALL!!';
-  readonly lureRadius = 260;
+  get lureRadius() {
+    return BOULDERS.lureRadius;
+  }
   ignoredUntil = 0;
   passed = false;
   removed = false;
@@ -317,7 +327,7 @@ export class RollingBoulder implements Hazard {
     y: number,
     readonly radius: number,
     readonly godMade: boolean,
-    density = 0.005,
+    density = BOULDERS.density,
   ) {
     this.born = ctx.now;
     this.body = Matter.Bodies.circle(x, y, radius, {
@@ -341,7 +351,7 @@ export class RollingBoulder implements Hazard {
 
   alluring() {
     const v = this.body.velocity;
-    return !this.removed && Math.hypot(v.x, v.y) > 1.2;
+    return !this.removed && Math.hypot(v.x, v.y) > BOULDERS.chaseMinSpeed;
   }
 
   checkPassed(g: Gary) {
@@ -349,12 +359,12 @@ export class RollingBoulder implements Hazard {
   }
 
   obsess(g: Gary): boolean {
-    return Math.hypot(g.x - this.x, g.y - this.body.position.y) < this.radius + 70;
+    return Math.hypot(g.x - this.x, g.y - this.body.position.y) < this.radius + BOULDERS.dangerDistance;
   }
 
   update(now: number) {
     if (this.removed) return;
-    if (now - this.born > 30000 || this.body.position.y > 3600) this.destroy();
+    if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > 3600) this.destroy();
   }
 
   destroy() {
@@ -381,16 +391,16 @@ export class BoulderZone {
     const g = this.ctx.gary;
     const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < this.def.toX;
     if (inside && !this.wasInside) {
-      this.nextAt = now + 1500;
+      this.nextAt = now + BOULDERS.firstDelayMs;
       this.ctx.message('Rumbling from up the slope...');
     }
     this.wasInside = inside;
     if (!inside || now < this.nextAt) return;
-    const r = 18 + Math.floor(Math.random() * 13);
-    const b = new RollingBoulder(this.ctx, this.def.spawn.x + (Math.random() - 0.5) * 40, this.def.spawn.y - r, r, false);
-    Matter.Body.setVelocity(b.body, { x: -2, y: 0 });
+    const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
+    const b = new RollingBoulder(this.ctx, this.def.spawn.x + (this.ctx.random() - 0.5) * 40, this.def.spawn.y - r, r, false);
+    Matter.Body.setVelocity(b.body, { x: -BOULDERS.rollSpeed, y: 0 });
     this.ctx.addHazard(b);
-    this.nextAt = now + this.def.minGapMs + Math.random() * (this.def.maxGapMs - this.def.minGapMs);
+    this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
   }
 
   reset() {
