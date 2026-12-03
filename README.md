@@ -4,6 +4,9 @@ You are a junior god. Your one mortal, Gary, wants to climb a mountain and touch
 Gary is very, very dumb. Everything on the way up is something Gary wants to hug, catch,
 dive into or jump after. Keep him alive.
 
+**Play it: https://cazter23.github.io/idiotgame/** (tuning panel: https://cazter23.github.io/idiotgame/?tune).
+It updates by itself a minute or two after anything is merged into `main`. Mouse and keyboard for now.
+
 A frantic, real-time, physics-driven babysitting game with slapstick cartoon deaths. 2.5D: a 3D toon diorama
 seen from a fixed side-on camera, played on a 2D plane. Prototype stage.
 

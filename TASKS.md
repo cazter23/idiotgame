@@ -108,6 +108,7 @@ Store time and deaths to the summit in `localStorage`, and show the personal bes
 **touches:** `src/ui/hud.ts`, `src/main.ts`
 
 ### G10: Deploy
+- **status:** done · **owner:** claude · **branch:** `claude/G10-deploy`
 GitHub Pages workflow that builds `dist/` on every push to `main`, so there's always a playable link.
 **touches:** `.github/workflows/`
 
