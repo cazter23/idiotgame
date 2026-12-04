@@ -96,10 +96,10 @@ A snow zone above about 100 m with slippery ice (low friction), crosswinds, and 
 **touches:** `src/sim/level.ts`, `src/sim/terrain.ts`, `src/render/world.ts`
 
 ### G4: Menus
-- **status:** claimed · **owner:** gpt · **branch:** `gpt/G4-menus`
-Title screen, settings (volume, screen-shake toggle), and a run summary showing deaths by cause. (Pause is done:
-see G4a. Build the rest onto its menu.)
-**touches:** `src/ui/`, `src/main.ts`
+- **status:** done · **owner:** gpt · **branch:** `gpt/G4-menus`
+Title screen, shared volume and screen-shake settings, and a win summary with time, death causes, and shrines.
+The screens share the G4a pause panel. Phone and desktop layouts are shown in `docs/screenshots/g4/`.
+**touches:** `src/ui/`, `src/main.ts`, `src/render/fx.ts`, `README.md`, `docs/screenshots/g4/`
 
 ### G4a: Pause
 - **status:** done · **owner:** claude · **branch:** `claude/G4a-pause`
@@ -130,9 +130,9 @@ String tables only, with no behaviour changes.
 Review open PRs: check out the branch, run the checks, and play the affected area with `?at=`. Good fit for GPT.
 
 ### G9: Personal bests
-- **status:** claimed · **owner:** gpt · **branch:** `gpt/G4-menus`
-Store time and deaths to the summit in `localStorage`, and show the personal best on the win card.
-**touches:** `src/ui/hud.ts`, `src/main.ts`
+- **status:** done · **owner:** gpt · **branch:** `gpt/G4-menus`
+Store the fastest full climb and fewest deaths independently in `localStorage`, and show both on the win card.
+**touches:** `src/ui/run-records.ts`, `src/ui/run-summary.ts`, `src/main.ts`, `tests/run-records.test.ts`
 
 ### G10: Deploy
 - **status:** done · **owner:** claude · **branch:** `claude/G10-deploy`

@@ -5,11 +5,7 @@ import { ENERGY, POWERS } from '../sim/config';
 import { gustStrength } from '../sim/powers';
 import './hud.css';
 
-function plural(n: number, one: string, many = `${one}s`) {
-  return `${n} ${n === 1 ? one : many}`;
-}
-
-/** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, death and win cards. */
+/** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, and the death card. */
 export class Hud {
   private root: HTMLElement;
   private faithFill: HTMLElement;
@@ -69,11 +65,11 @@ export class Hud {
     this.msg.classList.remove('show');
   }
 
-  onEvents(events: SimEvent[], sim: Sim) {
+  onEvents(events: SimEvent[]) {
     for (const e of events) {
       switch (e.type) {
         case 'death':
-          this.showCard('GARY DIED', e.cause, 'death');
+          this.showDeath(e.cause);
           break;
         case 'respawn':
           this.card.classList.remove('show');
@@ -81,24 +77,14 @@ export class Hud {
         case 'denied':
           this.deniedUntil = performance.now() + 600;
           break;
-        case 'win': {
-          const s = e.seconds;
-          this.showCard(
-            'GARY MADE IT',
-            `He is reaching for the sun. The sun is not reaching back.<br>` +
-              `${Math.floor(s / 60)}m ${s % 60}s · ${plural(sim.deaths, 'death')} · ${plural(sim.miracles, 'miracle')}<br><span class="desktop-restart">Press R</span><span class="touch-restart">Tap Restart</span> to do it all again.`,
-            'win',
-          );
-          break;
-        }
       }
     }
   }
 
-  private showCard(title: string, sub: string, kind: 'death' | 'win') {
-    this.cardTitle.textContent = title;
-    this.cardSub.innerHTML = sub;
-    this.card.className = `card show ${kind}`;
+  private showDeath(cause: string) {
+    this.cardTitle.textContent = 'GARY DIED';
+    this.cardSub.textContent = cause;
+    this.card.className = 'card show death';
   }
 
   update(sim: Sim, renderer: Renderer, preview?: Input) {

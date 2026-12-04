@@ -191,9 +191,6 @@
 .card.death .card-title {
   color: #ff6b6b;
 }
-.card.win .card-title {
-  color: #ffd84a;
-}
 .card-sub {
   display: inline-block;
   margin-top: 8px;
@@ -225,9 +222,6 @@
   100% { transform: translateX(0); }
 }
 
-.touch-restart {
-  display: none;
-}
 
 #game.touch-game {
   height: 100dvh;
@@ -237,15 +231,11 @@
   -webkit-user-select: none;
   user-select: none;
 }
-.touch-game .desktop-restart,
 .touch-game .controls,
 .touch-game .faith-tick,
 .touch-game .faith-tick-label,
 .touch-game .faith-costs {
   display: none;
-}
-.touch-game .touch-restart {
-  display: inline;
 }
 .touch-game .hud-top {
   top: 10px;

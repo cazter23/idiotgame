@@ -5,7 +5,7 @@ Gary is very, very dumb. Everything on the way up is something Gary wants to hug
 dive into or jump after. Keep him alive.
 
 **Play it: https://cazter23.github.io/idiotgame/** (tuning panel: https://cazter23.github.io/idiotgame/?tune).
-It updates by itself a minute or two after anything is merged into `main`. Mouse and keyboard for now.
+It updates by itself a minute or two after anything is merged into `main`.
 
 A frantic, real-time, physics-driven babysitting game with slapstick cartoon deaths. 2.5D: a 3D toon diorama
 seen from a fixed side-on camera, played on a 2D plane. Prototype stage.
@@ -17,23 +17,26 @@ npm install
 npm run dev
 ```
 
-Then open the URL Vite prints (usually http://localhost:5173).
+Open the URL Vite prints (usually http://localhost:5173), then choose **Start**. Enter and Space also start a climb.
 
-| Input | Power |
+| Input | Action |
 | --- | --- |
 | Left-drag | Gust of wind. Drag length = strength. Overdo it and you'll fling him to his death. |
 | Right-click / Q | Raise a pillar of earth up to the cursor. Rumbles for a moment first. |
 | F / Space | Drop a boulder from the heavens at the cursor. Gary will probably try to catch it. |
 | R | Restart from the bottom. |
 | P | Pause on the spot (P again to resume). |
-| Esc / ❚❚ button | Pause menu: resume, restart, your stats for this climb, the controls. |
+| Esc / ❚❚ button | Pause menu: resume, restart, your stats for this climb, controls, and Settings. |
 
-On a phone or tablet: drag for a gust, tap **Raise earth** or **Drop boulder** and then a spot, and ❚❚ to pause. The game
+On a phone or tablet: drag for a gust, tap **Raise earth** or **Drop boulder** and then a spot, tap **Restart** for a fresh climb, and tap ❚❚ to pause. The game
 also pauses itself when you switch tabs, click away, or turn your phone upright.
 
-All powers cost **Faith** (the yellow bar), which regenerates.
+All powers cost **Faith** (the yellow bar), which regenerates. Use **Settings** from the title or pause menu to
+adjust sound and screen shake. **M** toggles mute on a keyboard. The browser remembers your settings, fastest
+full climb, and fewest deaths. At the summit you can review what happened and choose **Climb again** or
+**Title screen**.
 
-Dev shortcuts: `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, summit ≈ 6550).
+Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, summit ≈ 6550).
 `?tune` opens the tuning panel: every gameplay number as a slider, live, with "Copy changes" to hand them to an agent.
 
 ## How it works (design)
