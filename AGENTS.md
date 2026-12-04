@@ -145,6 +145,7 @@ on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front).
 | `ragdoll.ts` | Gary after death: a 10-part ragdoll with soft joint limits, buoyancy and the pancake hold. Also `Souvenir` (lost beanies and boots). |
 | `hazards.ts` | `Hazard` interface plus Pond, Bear, Chasm, RollingBoulder, BoulderZone. |
 | `powers.ts` | God powers (gust, raise earth, boulder) and the Faith meter. |
+| `lines.ts` | Everything Gary says, his shrine names and the death causes, as lists the sim picks from. Add lines freely. |
 | `sim.ts` | `Sim`: owns the physics world, the tick order, collisions, deaths (and how each kind launches the ragdoll), shrines/checkpoints, the event queue. |
 
 ### render/
@@ -197,6 +198,7 @@ modest, since this is a web game.
 
 - TypeScript strict mode. No unused locals or parameters (the build fails on them).
 - Gary's lines are lowercase, earnest and dumb ("ooh... fishies!", "BEAR!! HUG!!"). Death causes are dry and
-  deadpan ("Tried to hug a bear."), and they say "(That was you.)" when the player's power did it.
+  deadpan ("Tried to hug a bear."), and they say "(That was you.)" when the player's power did it. They all live in
+  `src/sim/lines.ts`, and `tests/dialogue.test.ts` checks the style. A new hazard needs its own warning shouts there.
 - Comments explain *why*, not what.
 - Don't add dependencies without saying why in the PR.

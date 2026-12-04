@@ -1,0 +1,151 @@
+// Everything Gary says, the names he gives his shrines, and how the game describes his deaths.
+// Pure data: the sim picks a line from a list at random (from its own random stream, so what he
+// says never changes what happens). Add lines freely. A test checks the house style:
+//
+// - Gary's lines are lowercase, earnest and dumb ("ooh... fishies!"). SHOUTING in capitals is fine when
+//   he's excited, but no Capitalised Words. Keep them short (they go in a speech bubble): 30 characters.
+// - Death causes are dry, deadpan sentences ("Tried to hug a bear."). The ones where your power killed
+//   him end with "(That was you.)", and only those.
+// - Shrine names are what Gary thinks saved him. They're his names, so anything goes.
+
+import type { HazardKind } from './hazards';
+import type { PowerKind } from './powers';
+import type { DeathKind } from './gary';
+
+type Pool = readonly string[];
+
+export const LINES = {
+  /** "!  ..." when he spots it: the warning. Short and loud. */
+  lure: {
+    pond: ['ooh... fishies!', 'FISHIES!!', 'ooh... swimmy!', 'FISH FRIENDS!!'],
+    bear: ['BEAR!! HUG!!', 'BIG DOG!!', 'FLUFFY!!', 'HUG TIME!!'],
+    chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
+    boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
+  } as Partial<Record<HazardKind, Pool>>,
+
+  /** Over and over while he goes for it. */
+  chase: {
+    pond: ['fishies!', 'here fishy fishy', 'swimmin time!', 'i can breathe water probably'],
+    bear: ['HUG!!', "c'mere bear!!", 'hug hug hug', 'bear!! wait!!'],
+    chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
+    boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
+  } as Partial<Record<HazardKind, Pool>>,
+
+  /** Diving into the pond. */
+  dive: ['*gulp*', '*glub*', 'brb fish', 'deep breath! *gulp*'],
+  /** Jumping into the chasm after the coin. */
+  jump: ['wheee!', 'geronimooo', 'coin here i come', 'YOLO'],
+
+  /** The thing he wanted went away (spooked, smashed, stopped). */
+  gone: {
+    bear: ['bye bear :(', 'come back bear!!', "he didn't want a hug", 'aww.'],
+    boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
+    pond: ['huh?', 'aww.'],
+    chasm: ['huh?', 'aww.'],
+  } as Partial<Record<HazardKind, Pool>>,
+  goneAny: ['huh?', 'aww.'],
+  /** It got too far away. */
+  far: ['huh? where did it go', 'it left??', 'hello??'],
+  /** Stuck and fed up. */
+  bored: ['meh. boring.', 'this is taking forever', "i'm bored now", 'whatever. hills!'],
+  /** A big gust knocked the obsession clean out of his head. */
+  scrambled: ['whoa!', 'WHOOSH', "i'm flying!!", 'which way is up'],
+
+  /** One of your powers moved him and he's fine: he's delighted. */
+  thanks: {
+    gust: ['wow thanks wind', 'wheee!', 'who pushed me', 'the air likes me', 'whoosh!'],
+    earth: ['the ground likes me!!', "i'm tall now", 'ooh. elevator', 'up we go!'],
+    boulder: ['rock from the sky!!', "it's raining rocks", 'cool rock', 'did the sky drop that'],
+  } as Record<PowerKind, Pool>,
+
+  /** Back from the dead, by how he died last. */
+  respawn: {
+    drowned: ['ow. hi!', "i'm all dry now. hi!", 'fish were mean', 'hi! (fish?)'],
+    mauled: ['ow. hi!', 'bear hugs hurt', 'hi! bear?', 'my arm is fine probably'],
+    spiked: ['ow. pointy. hi!', 'hi! coin?', 'my butt hurts'],
+    flattened: ['ow. hi!', 'i feel flat. hi!', 'ball was heavy'],
+    smitten: ['ow. hi!', 'the sky hit me', 'who threw that'],
+    splat: ['ow. hi!', 'the ground was hard', 'hi! ground?'],
+    flung: ['ow. hi!', "i flew!! then i didn't", 'wind was rough'],
+  } as Record<DeathKind, Pool>,
+  /** Back from the dead for about the fifth time. */
+  respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
+  /** The very first time (dev start partway up the mountain). */
+  hello: ['hi!', 'hello mountain!'],
+
+  /** Saved from certain death. */
+  miracle: ['A MIRACLE!!', "IT'S A SIGN!!", "I'M BLESSED!!", 'THANK U!!'],
+  /** Saved again, near a shrine he's already built. */
+  miracleAgain: ['thank u shrine!!', 'saved again!!', 'i love that shrine', 'thanks again!!', 'still alive!!'],
+  /** Touching the sun. */
+  win: ['hi sun!!! :D', 'SUN!! i did it!!', 'warm!! so warm!!'],
+
+  /** Walking along with nothing going on. */
+  idle: [
+    'i love walking',
+    'up up up',
+    'the sun is my friend',
+    'is that a cloud or a sheep',
+    'i am very brave',
+    'nice hill',
+    'i bet the sun is soft',
+    'hello rocks',
+    'left foot right foot',
+    'what does the sun eat',
+    'la la la',
+    'are we there yet',
+    'this is easy',
+  ],
+  /** Walking along, a bit battered. */
+  idleHurt: ['my leg feels funny', 'why do i have a bandage', "i'm basically fine", 'ow. still ow.', 'i feel like i died a bit'],
+  /** Walking along, high up. */
+  idleHigh: ['my ears popped', 'the air tastes thin', 'so close to the sun!!', 'clouds!! below me!!'],
+};
+
+/** Who Gary builds a shrine to, by which power saved him. */
+export const SHRINE_NAMES: Record<PowerKind, Pool> = {
+  gust: ['the wind', 'a big invisible push', 'Mr. Whoosh', 'the helpful breeze', 'the air (thank u)'],
+  earth: ['a rock that stood up', 'the friendly floor', 'Big Standing Rock', 'the ground (good boy)'],
+  boulder: ['a rock that fell from the sky', "the sky's spare rock", 'Lord Pebble of the Heavens', 'the ceiling'],
+};
+
+/** How each death is described on the death card. */
+export const CAUSES = {
+  drowned: ['Went looking for fish. Found none.', 'Tried to breathe like a fish.', 'Joined the fish. Briefly.', 'Swam down. Forgot about up.'],
+  mauled: [
+    'Tried to hug a bear.',
+    'Hugged a bear. The bear hugged harder.',
+    'Offered a bear a hug. It declined.',
+    'Bear hug, wrong way round.',
+  ],
+  /** Jumped in after the coin. */
+  coin: ['Jumped in after a shiny thing.', 'Dove for a coin. Found spikes.', 'Went for the coin. Got the point.'],
+  /** Fell in without meaning to. */
+  spikes: ['Fell onto the spikes.', 'Found the bottom of the chasm.'],
+  /** Ran at a boulder to catch it. */
+  caught: ['Tried to catch a boulder.', 'Caught the boulder. The boulder won.', 'Went for the ball. The ball went for him.'],
+  flattened: ['Flattened by a boulder.', 'Rolled over by a rock.', 'Stood in the way of a boulder.'],
+  fell: ['Fell. Hard.', 'Met the ground at speed.', 'Discovered gravity.'],
+  /** Your powers. */
+  yours: {
+    gust: [
+      'Blown into the scenery by divine wind. (That was you.)',
+      'Gusted into the ground. (That was you.)',
+      'Taught to fly, but not to land. (That was you.)',
+    ],
+    earth: ['Launched by a miracle pillar. (That was you.)', 'Sent flying by the ground. (That was you.)'],
+    boulder: ['Smitten. (That was you.)', 'Bonked by a holy rock. (That was you.)'],
+    /** A rock from the sky landing right on him. */
+    smite: [
+      'Smitten by a rock from the heavens. (That was you.)',
+      'Struck by divine geology. (That was you.)',
+      'Hit by a rock from the sky. (That was you.)',
+    ],
+  },
+};
+
+/** A random line from a pool, avoiding `avoid` (the last one said from it) when there's a choice. */
+export function pickLine(pool: Pool, random: () => number, avoid?: string): string {
+  const options = pool.length > 1 && avoid !== undefined ? pool.filter((l) => l !== avoid) : pool;
+  return options[Math.floor(random() * options.length)] ?? pool[0] ?? '';
+}

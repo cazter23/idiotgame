@@ -6,11 +6,15 @@ import { Gary, type DeathKind } from './gary';
 import { Bear, BoulderZone, Chasm, Pond, RollingBoulder, type Ctx, type Hazard } from './hazards';
 import { GodPowers, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
+import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
 
 export interface Shrine {
   x: number;
   y: number;
+  /** Who he built it to (his name for whatever saved him). */
   to: string;
+  /** Which power actually saved him. */
+  power: PowerKind;
 }
 
 export interface Grave {
@@ -23,7 +27,7 @@ export interface Grave {
 export type SimEvent =
   | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
   | { type: 'respawn'; x: number; y: number }
-  | { type: 'shrine'; x: number; y: number; to: string }
+  | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind }
   | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number }
   | { type: 'pillar'; x: number; y: number }
   | { type: 'boulderLanded'; x: number; y: number; god: boolean }
@@ -36,12 +40,6 @@ export type SimEvent =
   | { type: 'poof'; x: number; y: number }
   /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
   | { type: 'boulderSmash'; x: number; y: number; r: number };
-
-const WORSHIP: Record<PowerKind, string> = {
-  earth: 'a rock that stood up',
-  gust: 'the wind',
-  boulder: 'a rock that fell from the sky',
-};
 
 /**
  * The whole game, minus how it looks. Fixed 60 Hz ticks, deterministic apart from
@@ -87,9 +85,16 @@ export class Sim implements Ctx {
 
   /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
   readonly random: () => number;
+  /**
+   * Random numbers for what Gary says, from the same seed but a separate stream, so picking a line never
+   * shifts the gameplay's random numbers (where boulders come from and so on).
+   */
+  chatter: () => number;
 
   constructor(opts: { startX?: number; seed?: number } = {}) {
-    this.random = mulberry32(opts.seed ?? Math.floor(Math.random() * 2 ** 32));
+    const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 32);
+    this.random = mulberry32(seed);
+    this.chatter = mulberry32(seed ^ 0x2c1b3c6d);
     // Extra constraint iterations keep the ragdoll's joints from stretching.
     this.engine = Matter.Engine.create({ positionIterations: 8, velocityIterations: 6, constraintIterations: 4 });
     this.engine.gravity.y = 1;
@@ -316,14 +321,14 @@ export class Sim implements Ctx {
     if (now - g.lastGodTouchAt < GARY.blameMs) {
       switch (g.lastGodTouchKind) {
         case 'gust':
-          return ['Blown into the scenery by divine wind. (That was you.)', 'flung'];
+          return [g.line(CAUSES.yours.gust), 'flung'];
         case 'earth':
-          return ['Launched by a miracle pillar. (That was you.)', 'flung'];
+          return [g.line(CAUSES.yours.earth), 'flung'];
         case 'boulder':
-          return ['Smitten. (That was you.)', 'smitten'];
+          return [g.line(CAUSES.yours.boulder), 'smitten'];
       }
     }
-    return ['Fell. Hard.', 'splat'];
+    return [g.line(CAUSES.fell), 'splat'];
   }
 
   private onCollide(pairs: Matter.Pair[], started: boolean) {
@@ -352,6 +357,7 @@ export class Sim implements Ctx {
           g.ignoreImpactUntil = now + POWERS.earth.liftGraceMs;
           g.lastGodTouchAt = now;
           g.lastGodTouchKind = 'earth';
+          g.react('earth', now);
         }
         if (other.label === 'boulder' || other.label === 'godBoulder') {
           // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
@@ -370,8 +376,8 @@ export class Sim implements Ctx {
           const closing = (v.x * dx + v.y * dy) / (Math.hypot(dx, dy) || 1);
           if (closing > BOULDERS.lethalSpeed) {
             const chasing = g.target?.kind === 'boulder' && (g.target as RollingBoulder).body === other;
-            if (god) this.killGary('Smitten by a rock from the heavens. (That was you.)', 'smitten');
-            else this.killGary(chasing ? 'Tried to catch a boulder.' : 'Flattened by a boulder.', 'flattened');
+            if (god) this.killGary(g.line(CAUSES.yours.smite), 'smitten');
+            else this.killGary(g.line(chasing ? CAUSES.caught : CAUSES.flattened), 'flattened');
           }
         }
         continue;
@@ -409,7 +415,10 @@ export class Sim implements Ctx {
           if (other2 === bear.body && rel > BEAR.boulderScareSpeed) bear.scare(now, o.position.x);
         }
         if (other2.isStatic && rel > 6) {
-          this.events.push({ type: 'boulderLanded', x: o.position.x, y: o.position.y, god: o.label === 'godBoulder' });
+          const god = o.label === 'godBoulder';
+          this.events.push({ type: 'boulderLanded', x: o.position.x, y: o.position.y, god });
+          // A rock from the sky thumping down near him (and not on him) is very exciting.
+          if (god && g.alive && Math.abs(o.position.x - g.x) < 160) g.react('boulder', now);
         }
       }
     }
@@ -451,6 +460,7 @@ export class Sim implements Ctx {
         g.lastGodTouchKind = 'gust';
         g.lastGroundAt = -1e9;
         if (dv > GARY.gustDazeSpeed) g.daze(now, dv > GARY.gustScrambleSpeed);
+        g.react('gust', now);
       }
       for (const bear of this.bears) {
         if (bear.body === body && s * falloff > BEAR.gustScareStrength) bear.scare(now, bear.x - dx * 100);
@@ -525,16 +535,21 @@ export class Sim implements Ctx {
     this.miracles++;
     g.target = null;
     g.setState('pray', now);
-    g.say('A MIRACLE!!', 1800);
     if (this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing)) {
+      // Saved again near a shrine he's already built: a smaller thank-you than the full miracle.
+      g.say(g.line(LINES.miracleAgain), 1800);
       this.message('Gary gives thanks to the shrine nearby.');
       return;
     }
-    const to = WORSHIP[helper];
+    g.say(g.line(LINES.miracle), 1800);
+    // He names it after whatever he thinks saved him, and gives each shrine its own name if he can.
+    const names = SHRINE_NAMES[helper];
+    const fresh = names.filter((n) => !this.shrines.some((s) => s.to === n));
+    const to = pickLine(fresh.length ? fresh : names, this.chatter);
     const y = this.terrain.heightAt(g.x + 30);
-    this.shrines.push({ x: g.x + 30, y, to });
+    this.shrines.push({ x: g.x + 30, y, to, power: helper });
     if (g.x > this.checkpoint.x) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
-    this.events.push({ type: 'shrine', x: g.x + 30, y, to });
+    this.events.push({ type: 'shrine', x: g.x + 30, y, to, power: helper });
     this.message(`Gary built a shrine to ${to}. Checkpoint saved.`, 3500);
   }
 
@@ -570,7 +585,7 @@ export class Sim implements Ctx {
   private win(now: number) {
     this.won = true;
     this.gary.setState('won', now);
-    this.gary.say('hi sun!!! :D', 1e9);
+    this.gary.say(this.gary.line(LINES.win), 1e9);
     this.powers.enabled = false;
     this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
   }

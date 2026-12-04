@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { BEAR, GARY } from '../src/sim/config';
+import { SHRINE_NAMES } from '../src/sim/lines';
 import { inWorld, mountain, run, runUntilDeath, ticks } from './helpers';
 
 test('after dying, Gary respawns at the checkpoint wearing a new injury', () => {
@@ -31,7 +32,8 @@ test('rescuing him from the pond with a gust earns a shrine, and it becomes the 
   const events = run(sim, 15, (_s, e) => e.some((x) => x.type === 'shrine'));
   const shrine = events.find((e) => e.type === 'shrine');
   assert.ok(shrine, 'expected a shrine');
-  assert.equal(shrine.to, 'the wind');
+  assert.equal(shrine.power, 'gust');
+  assert.ok(SHRINE_NAMES.gust.includes(shrine.to), shrine.to);
   assert.equal(sim.shrines.length, 1);
   assert.ok(sim.checkpoint.x > sim.level.ponds[0].x2, 'checkpoint should be past the pond');
   assert.ok(g.alive);
