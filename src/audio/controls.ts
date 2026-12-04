@@ -27,8 +27,9 @@ export function addAudioControls(container: HTMLElement, onVolume: (gain: number
   controls.className = 'audio-controls';
   const mute = document.createElement('button');
   mute.type = 'button';
-  mute.textContent = 'Mute (M)';
-  mute.setAttribute('aria-keyshortcuts', 'M');
+  const touch = matchMedia('(pointer: coarse)').matches;
+  mute.textContent = touch ? 'Mute' : 'Mute (M)';
+  if (!touch) mute.setAttribute('aria-keyshortcuts', 'M');
   const volume = document.createElement('input');
   volume.type = 'range';
   volume.setAttribute('aria-label', 'Game volume');
