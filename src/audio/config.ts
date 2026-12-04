@@ -47,13 +47,14 @@ export const EFFECTS = {
 export const WHISTLE = {
   /** Minimum downward speed in pixels per step before a rock starts whistling. */
   minSpeed: 4,
-  /** Downward speed at which the slide whistle reaches the bottom of its pitch bend. */
+  /** A bouncing rolling boulder's whistle reaches the bottom of its pitch bend at this downward speed. (A rock from
+   *  the sky slides by height instead, from POWERS.boulder.dropHeight down to the ground.) */
   fullSpeed: 23,
   /** Clearance under the rock, in pixels, below which it's too close to the ground to whistle. */
   minClearance: 16,
-  /** Pitch in hertz glides down as the rock accelerates. */
+  /** Pitch in hertz glides down as the rock falls. */
   pitch: [990, 325],
-  /** Gain range as a nearby rock picks up falling speed. */
+  /** Gain range, rising as the rock falls. */
   gain: [0.035, 0.15],
   /** Smooths pitch and volume changes over a few frames, in seconds. */
   glide: 0.035,

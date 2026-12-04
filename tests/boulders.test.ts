@@ -64,6 +64,23 @@ test('a boulder from the sky smashes a rolling boulder, and both crumble', () =>
   assert.ok(rolling.removed && god.removed, 'both should be gone');
 });
 
+test('a rock from the sky, dropped in its path after a human reaction time, stops a rolling boulder in time', () => {
+  // The rock has to land faster than a rolling boulder gets to Gary once he's spotted it, or it's no answer at all.
+  for (const seed of [1, 2, 3]) {
+    const sim = mountain(3100, seed);
+    run(sim, 15, (s) => s.gary.target?.kind === 'boulder');
+    const g = sim.gary;
+    const b = g.target as RollingBoulder;
+    assert.ok(b, 'he should have spotted a boulder');
+    ticks(sim, 36); // 600 ms to react
+    // Aim where it'll be in half a second, but never behind him.
+    sim.powers.dropBoulder(Math.max(b.x + b.body.velocity.x * 32, g.x + 60));
+    const events = run(sim, 3);
+    assert.ok(g.alive, `seed ${seed}: ${g.deathCause}`);
+    assert.ok(events.some((e) => e.type === 'boulderSmash'), `seed ${seed}: the rock should have smashed it`);
+  }
+});
+
 test('a boulder left lying around crumbles away after a while', () => {
   const sim = mountain(300);
   const x = -200; // base camp, behind him

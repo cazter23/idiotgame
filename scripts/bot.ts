@@ -11,7 +11,7 @@
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
 import { Sim } from '../src/sim/sim';
-import { TUNING } from '../src/sim/config';
+import { TICK_MS, TUNING } from '../src/sim/config';
 import type { Hazard, RollingBoulder } from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
 
@@ -34,6 +34,19 @@ for (const a of args.filter((a) => a.includes('='))) {
   obj[last] = Number(value);
   console.log(`  (with ${path} = ${value})`);
 }
+
+/** How many ticks a rock from the sky takes to land after the key press (measured, so it follows the tuning). */
+function skyRockTicks() {
+  const sim = new Sim({ startX: 300, seed: 1 });
+  sim.gary.body.isStatic = true;
+  sim.powers.dropBoulder(sim.gary.x + 400);
+  for (let i = 1; i < 600; i++) {
+    sim.tick();
+    if (sim.drainEvents().some((e) => e.type === 'boulderLanded' && e.god)) return i;
+  }
+  return 70;
+}
+const rockTicks = skyRockTicks();
 
 interface Result {
   won: boolean;
@@ -141,9 +154,9 @@ function play(seed: number): Result {
           sim.powers.gust(b.x - 70 * toward, y + 15, b.x + 180 * toward, y - 80);
           act();
         } else if (boulderPlan === 'smash') {
-          // Drop a rock where it'll be when the rock lands (about 1.2 s from now), but never behind Gary.
+          // Drop a rock where it'll be when the rock lands, but never behind Gary.
           if (walled.has(b.id)) break;
-          const ahead = b.x + b.body.velocity.x * 70;
+          const ahead = b.x + b.body.velocity.x * rockTicks;
           const x = toward > 0 ? Math.max(ahead, g.x + 60) : Math.min(ahead, g.x - 60);
           sim.powers.dropBoulder(x);
           walled.add(b.id);
@@ -180,7 +193,9 @@ const fmt = (o: Record<string, number>) =>
     .map(([k, n]) => `${k} ${(n / runs).toFixed(1)}`)
     .join(', ') || 'none';
 
-console.log(`${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : 'rocks from the sky'}`);
+console.log(
+  `${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
+);
 console.log(`  reached the sun: ${won.length}/${runs}` + (won.length ? `, median ${won.map((r) => r.seconds).sort((a, b) => a - b)[Math.floor(won.length / 2)]} s` : ''));
 console.log(`  deaths per run: ${(sum((r) => Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0)) / runs).toFixed(1)}`);
 console.log(`  where he dies (per run): ${fmt(where)}`);

@@ -207,13 +207,14 @@ export const POWERS = {
     /** Size of your boulders (radius). [8, 60] */
     radius: 26,
     /** Delay between pressing the key and the boulder appearing. [0, 2000] */
-    windupMs: 450,
+    windupMs: 150,
     /** How heavy your boulders are. [0.001, 0.03] */
     density: 0.006,
     /** How high above the ground your boulders appear. [100, 1000] */
     dropHeight: 520,
-    /** Speed your boulders start falling at. [0, 20] */
-    dropSpeed: 6,
+    /** Speed your boulders start falling at. With windupMs and dropHeight, sets how long one takes to land
+     *  (about 0.5 s now): it has to beat a rolling boulder to Gary. [0, 30] */
+    dropSpeed: 18,
   },
 };
 
