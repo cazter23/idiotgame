@@ -1,0 +1,49 @@
+import * as THREE from 'three';
+import type { Sim } from '../sim/sim';
+import { RollingBoulder } from '../sim/hazards';
+import { toX, toY } from './coords';
+
+// Markers share their shapes and materials: new ones are made after each restart, and each used to leave its
+// own on the GPU.
+const RING = new THREE.RingGeometry(0.35, 0.47, 24);
+const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false });
+const BEAM = new THREE.PlaneGeometry(0.08, 14);
+const BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.35, depthWrite: false });
+
+/** Red target reticles where your rocks from the sky are about to land: while they wind up, and all the way down. */
+export class SkyRockMarkers {
+  private markers: THREE.Group[] = [];
+
+  constructor(private parent: THREE.Object3D) {}
+
+  update(sim: Sim, t: number) {
+    const pend = sim.powers.pending.map((p) => p.x);
+    for (const b of sim.hazardsOf(RollingBoulder)) {
+      const falling = b.godMade && b.body.velocity.y > 2;
+      if (falling && sim.terrain.heightAt(b.x) - b.body.position.y > b.radius + 6) pend.push(b.x);
+    }
+    while (this.markers.length < pend.length) {
+      const m = new THREE.Group();
+      const ring = new THREE.Mesh(RING, RING_MAT);
+      const beam = new THREE.Mesh(BEAM, BEAM_MAT);
+      beam.position.y = 7;
+      ring.renderOrder = 10;
+      m.add(ring, beam);
+      this.parent.add(m);
+      this.markers.push(m);
+    }
+    this.markers.forEach((m, i) => {
+      const x = pend[i];
+      m.visible = x !== undefined;
+      if (x === undefined) return;
+      m.position.set(toX(x), toY(sim.terrain.heightAt(x)) + 0.5, 0.6);
+      m.scale.setScalar(1 + Math.sin(t * 25) * 0.12);
+    });
+  }
+
+  /** Forget the markers (a fresh climb; their parent has been cleared). */
+  clear() {
+    for (const m of this.markers) this.parent.remove(m);
+    this.markers = [];
+  }
+}

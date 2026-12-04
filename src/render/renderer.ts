@@ -1,11 +1,11 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
-import type { Chasm } from '../sim/hazards';
 import { POWERS } from '../sim/config';
 import { gustStrength } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
-import { CHASM_COIN_LIFT, WorldView } from './world';
+import { WorldView } from './world';
+import { viewOf } from './hazards';
 import { Fx } from './fx';
 import { SouvenirView } from './souvenir-view';
 
@@ -296,12 +296,10 @@ export class Renderer {
     let tx: number;
     let ty: number;
     let tz = 0.9;
-    if (g.target.kind === 'chasm') {
-      // Point visually at the shiny coin down in the pit (keep sim's lurePoint() on the bridge untouched).
-      const c = (g.target as Chasm).coin;
-      tx = toX(c.x);
-      ty = toY(c.y) + CHASM_COIN_LIFT;
-      tz = 0.35;
+    // Usually at what he's going for; a hazard's view can point it somewhere clearer (the chasm's coin).
+    const point = viewOf(g.target).dangerPoint?.(g.target);
+    if (point) {
+      ({ x: tx, y: ty, z: tz } = point);
     } else {
       const p = g.target.lurePoint();
       tx = toX(p.x);

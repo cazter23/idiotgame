@@ -1,0 +1,23 @@
+// How every hazard looks: one view per kind, next to the sim's src/sim/hazards/. To add one, see "Adding a hazard"
+// in AGENTS.md.
+
+import type { Hazard, HazardKind } from '../../sim/hazards';
+import type { HazardView } from './view';
+import { POND_VIEW } from './pond-view';
+import { BEAR_VIEW } from './bear-view';
+import { CHASM_VIEW } from './chasm-view';
+import { BOULDER_VIEW } from './boulder-view';
+
+export type { Follower, HazardView, StaticScene } from './view';
+
+const VIEWS: { [K in HazardKind]: HazardView<never> } = {
+  pond: POND_VIEW,
+  bear: BEAR_VIEW,
+  chasm: CHASM_VIEW,
+  boulder: BOULDER_VIEW,
+};
+
+/** How a hazard looks. */
+export function viewOf(h: Hazard): HazardView<Hazard> {
+  return VIEWS[h.kind] as unknown as HazardView<Hazard>;
+}

@@ -1,0 +1,54 @@
+import type * as THREE from 'three';
+import type { Sim } from '../../sim/sim';
+import type { RollingBoulder } from '../../sim/hazards';
+import { toLen, toX, toY } from '../coords';
+import { makeBoulder } from '../models';
+import type { HazardView } from './view';
+
+export const BOULDER_VIEW: HazardView<RollingBoulder> = {
+  follow(b) {
+    const m = makeBoulder(toLen(b.radius), b.godMade, b.id);
+    const halo = m.getObjectByName('halo');
+    return {
+      object: m,
+      update(sim) {
+        m.position.set(toX(b.body.position.x), toY(b.body.position.y), 0);
+        m.rotation.z = -b.body.angle;
+        seatRock(m, b, sim);
+        if (halo) {
+          // Lie flat, cancelling the rock's roll ('ZYX' applies the un-roll last; the default order tipped the ring
+          // over as the rock turned, dipping it into the ground).
+          halo.rotation.set(Math.PI / 2, 0, b.body.angle, 'ZYX');
+          // The halo means "this will smite him": a god-boulder at rest is just a rock.
+          halo.visible = b.lethal;
+        }
+      },
+    };
+  },
+};
+
+/**
+ * The physics boulder is a circle but the rock isn't round, so on its own it would sink into the ground on its
+ * long side and hover on its flat side. While it's on the ground, slide it along the ground's normal so its
+ * lowest point sits on the ground, whichever way it has rolled. It bobs a little as it rolls, like a lumpy rock.
+ */
+function seatRock(m: THREE.Object3D, b: RollingBoulder, sim: Sim) {
+  const reach = m.userData.reach as Float32Array | undefined;
+  if (!reach) return;
+  const r = toLen(b.radius);
+  const x = b.body.position.x;
+  const ground = -sim.slopeAt(x); // the ground's angle, rising to the right
+  const nx = -Math.sin(ground);
+  const ny = Math.cos(ground);
+  // How far the circle's edge is off the ground (0 when it's rolling along it). Fade out as it leaves it.
+  const gap = (m.position.y - toY(sim.terrain.heightAt(x))) * ny - r;
+  const touching = Math.min(1, Math.max(0, 1 - gap / (0.5 * r)));
+  if (touching === 0) return;
+  // The rock's reach toward the ground, looked up in its own (rolled) frame.
+  const n = reach.length;
+  const a = Math.atan2(-ny, -nx) - m.rotation.z;
+  const k = Math.round((a / (2 * Math.PI)) * n);
+  const shift = (r - reach[((k % n) + n) % n]) * touching;
+  m.position.x -= nx * shift;
+  m.position.y -= ny * shift;
+}
