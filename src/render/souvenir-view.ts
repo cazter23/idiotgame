@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import { makeBeanie, makeBoot } from './models';
+import { makeBeanie, makeBoot } from './gary-model';
 import { toX, toY } from './coords';
 
 /**
