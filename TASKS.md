@@ -48,7 +48,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `docs/`, `public/assets/`
 
 ### A2: Real Gary model
-- **status:** todo · **suggested:** gemini / antigravity
+- **status:** claimed · **owner:** gemini · **branch:** `gemini/A2-gary-model`
 - Replace the primitive Gary in `makeGary()` with a rigged CC0 human (`.glb`). Keep the `GaryRig` interface so
   the procedural posing in `gary-view.ts` keeps working: expose the bones (or parts) as the same named groups.
 - Gary's look: scruffy, beanie, mismatched eyes, t-shirt, shorts, boots, permanently delighted. The injury
