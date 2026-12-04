@@ -107,7 +107,7 @@ celebration doesn't lose them. The summary has a deadpan line under its heading 
 `src/sim/lines.ts`).
 
 ### G4b: Title and summary polish
-- **status:** claimed · **owner:** gpt · **branch:** `gpt/G4b-title-polish`
+- **status:** done · **owner:** gpt · **branch:** `gpt/G4b-title-polish`
 Frame Gary beside the title panel at base camp on wide desktops. Explain on the summary that `?at=` and
 `?tune` practice climbs don't count toward personal bests.
 **touches:** `src/ui/pause.css`, `src/ui/run-summary.ts`, `docs/screenshots/g4b/`
