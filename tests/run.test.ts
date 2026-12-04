@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { BEAR, GARY } from '../src/sim/config';
 import { SHRINE_NAMES } from '../src/sim/lines';
 import { inWorld, mountain, run, runUntilDeath, ticks } from './helpers';
+import { Bear } from '../src/sim/hazards';
 
 test('after dying, Gary respawns at the checkpoint wearing a new injury', () => {
   const sim = mountain(650);
@@ -92,7 +93,7 @@ test('respawning on the far bank of pond 2 does not drop Gary straight into bear
   const pond = mountain().level.ponds[1];
   const at = pond.x2 + 120;
   const sim = mountain(at);
-  const bear = sim.bears[1];
+  const bear = sim.hazardsOf(Bear)[1];
   assert.ok(Math.abs(bear.x - sim.gary.x) > BEAR.lureRadius, 'bear 2 should start out of his sight');
   // And after any respawn he stands and gets his bearings before going looking for trouble.
   run(sim, GARY.respawnPauseMs / 1000 - 0.1);

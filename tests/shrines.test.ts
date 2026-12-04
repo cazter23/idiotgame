@@ -5,6 +5,7 @@ import assert from 'node:assert/strict';
 import type { SimEvent } from '../src/sim/sim';
 import { LINES, SHRINE_NAMES } from '../src/sim/lines';
 import { mountain, run, ticks } from './helpers';
+import { Bear } from '../src/sim/hazards';
 
 const shrineBuilt = (_s: unknown, e: SimEvent[]) => e.some((x) => x.type === 'shrine');
 
@@ -12,7 +13,7 @@ test('scaring the bear off while Gary charges at it earns a shrine', () => {
   const sim = mountain(1700);
   run(sim, 8, (s) => s.gary.state === 'obsess');
   ticks(sim, 15); // he's running at it now
-  const bear = sim.bears[0];
+  const bear = sim.hazardsOf(Bear)[0];
   const y = bear.body.position.y;
   sim.powers.gust(bear.x - 60, y, bear.x + 200, y);
   assert.ok(bear.scared(sim.now));

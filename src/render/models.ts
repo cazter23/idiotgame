@@ -573,11 +573,21 @@ export function makeMountain(radius: number, height: number, color: number, vari
   return g;
 }
 
+// The coin is made again every climb, so it shares its shapes and materials rather than leaving new ones on the GPU.
+const COIN = {
+  disc: new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20),
+  halo: new THREE.RingGeometry(0.46, 0.58, 24),
+  haloMat: new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
+  rayV: new THREE.PlaneGeometry(0.11, 1.35),
+  rayH: new THREE.PlaneGeometry(1.35, 0.11),
+  rayMat: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }),
+};
+
 export function makeCoin() {
   const g = new THREE.Group();
   const discHolder = new THREE.Group();
   discHolder.name = 'coinDisc';
-  const coin = part(new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20), 0xffdc4a, { outline: 0.025, emissive: 0x996300 });
+  const coin = part(COIN.disc, 0xffdc4a, { outline: 0.025, emissive: 0x996300 });
   coin.rotation.x = Math.PI / 2;
   discHolder.add(coin);
   g.add(discHolder);
@@ -585,13 +595,9 @@ export function makeCoin() {
   // Bright camera-facing sparkle halo + star glint so the lure pops against the dark pit.
   const glint = new THREE.Group();
   glint.name = 'glint';
-  const halo = new THREE.Mesh(
-    new THREE.RingGeometry(0.46, 0.58, 24),
-    new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
-  );
-  const rayMat = new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false });
-  const rayV = new THREE.Mesh(new THREE.PlaneGeometry(0.11, 1.35), rayMat);
-  const rayH = new THREE.Mesh(new THREE.PlaneGeometry(1.35, 0.11), rayMat);
+  const halo = new THREE.Mesh(COIN.halo, COIN.haloMat);
+  const rayV = new THREE.Mesh(COIN.rayV, COIN.rayMat);
+  const rayH = new THREE.Mesh(COIN.rayH, COIN.rayMat);
   glint.add(halo, rayV, rayH);
   glint.position.z = 0.08;
   g.add(glint);

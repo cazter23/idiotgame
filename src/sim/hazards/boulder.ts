@@ -1,0 +1,246 @@
+import Matter from 'matter-js';
+import { BOULDERS, CAT, GARY, POWERS, RAGDOLL, TICK_MS } from '../config';
+import type { BoulderZoneDef, Pt } from '../level';
+import type { Gary } from '../gary';
+import { CAUSES } from '../lines';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type RagdollLaunch, type Spawner } from './hazard';
+
+const isRock = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
+
+/**
+ * A boulder rolling down a slope ("BALL!!"), or a rock you dropped from the sky (`godMade`). Either one
+ * flattens him if it's coming at him fast enough; slow ones just shove. A rock from the sky smashes a boulder it
+ * hits hard, and a boulder smashes on your pillars.
+ */
+export class RollingBoulder implements Hazard {
+  readonly kind = 'boulder';
+  readonly id = nextHazardId();
+  readonly lureText = 'BALL!!';
+  get lureRadius() {
+    return BOULDERS.lureRadius;
+  }
+  ignoredUntil = 0;
+  passed = false;
+  removed = false;
+  readonly body: Matter.Body;
+  private born: number;
+  private restingSince: number | null = null;
+  /** Already due to break up after this physics step. */
+  private smashing = false;
+
+  constructor(
+    private ctx: Ctx,
+    x: number,
+    y: number,
+    readonly radius: number,
+    readonly godMade: boolean,
+    density = BOULDERS.density,
+  ) {
+    this.born = ctx.now;
+    this.body = Matter.Bodies.circle(x, y, radius, {
+      density,
+      friction: 0.05,
+      frictionAir: 0.002,
+      restitution: 0.15,
+      label: godMade ? 'godBoulder' : 'boulder',
+      collisionFilter: { category: CAT.boulder, mask: 0xffffffff, group: 0 },
+    });
+    Matter.Composite.add(ctx.world, this.body);
+  }
+
+  get x() {
+    return this.body.position.x;
+  }
+
+  get speed() {
+    return Math.hypot(this.body.velocity.x, this.body.velocity.y);
+  }
+
+  /** Moving fast enough to flatten him. A boulder at rest is just a rock (and loses its halo). */
+  get lethal() {
+    return !this.removed && this.speed > BOULDERS.restSpeed;
+  }
+
+  get gustPush() {
+    // Boulders get extra push, so the wind is a real answer to one.
+    return POWERS.gust.boulderPush;
+  }
+
+  lurePoint(): Pt {
+    return { x: this.body.position.x, y: this.body.position.y };
+  }
+
+  alluring() {
+    // Once it's rolled past him he lets it go, rather than chasing it all the way back down the hill.
+    return !this.removed && this.speed > BOULDERS.chaseMinSpeed && this.x > this.ctx.gary.x - 40;
+  }
+
+  checkPassed(g: Gary) {
+    if (this.x < g.x - 80) this.passed = true;
+  }
+
+  obsess(g: Gary): boolean {
+    return Math.hypot(g.x - this.x, g.y - this.body.position.y) < this.radius + BOULDERS.dangerDistance;
+  }
+
+  /** Rolling at him and about to arrive, whether or not he's interested in it. */
+  threatens(g: Gary): boolean {
+    if (this.godMade || this.removed || !g.alive) return false;
+    const dx = g.x - this.x;
+    const dy = g.y - this.body.position.y;
+    const d = Math.hypot(dx, dy) || 1;
+    const v = this.body.velocity;
+    const closing = (v.x * dx + v.y * dy) / d;
+    if (closing < BOULDERS.chaseMinSpeed) return false;
+    const gap = d - this.radius - GARY.radius;
+    return gap < (closing * BOULDERS.dangerMs) / TICK_MS;
+  }
+
+  update(now: number) {
+    if (this.removed) return;
+    if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > 3600) {
+      this.destroy();
+      return;
+    }
+    if (this.speed > BOULDERS.restSpeed) this.restingSince = null;
+    else if (this.restingSince === null) this.restingSince = now;
+    else if (now - this.restingSince > BOULDERS.crumbleMs) this.smash();
+  }
+
+  /** Break up into gravel (a puff for the renderer) once this physics step is over. */
+  smash() {
+    if (this.removed || this.smashing) return;
+    this.smashing = true;
+    this.ctx.afterStep(() => {
+      this.smashing = false;
+      if (this.removed) return;
+      this.ctx.emit({ type: 'boulderSmash', x: this.x, y: this.body.position.y, r: this.radius });
+      this.destroy();
+    });
+  }
+
+  owns(body: Matter.Body) {
+    return body === this.body;
+  }
+
+  touchGary(body: Matter.Body, started: boolean) {
+    const g = this.ctx.gary;
+    const now = this.ctx.now;
+    // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
+    const v = body.velocity;
+    if (Math.hypot(v.x, v.y) <= BOULDERS.restSpeed) return;
+    if (this.godMade && started) {
+      g.lastGodTouchAt = now;
+      g.lastGodTouchKind = 'boulder';
+    }
+    // What kills him is how fast the boulder itself is coming at him, checked for as long as they touch.
+    // So it's the same whether he's standing still or running at it, and a boulder that picks up speed
+    // while leaning on him still gets him. Slower ones just shove him about.
+    const dx = g.x - body.position.x;
+    const dy = g.y - body.position.y;
+    const closing = (v.x * dx + v.y * dy) / (Math.hypot(dx, dy) || 1);
+    if (closing > BOULDERS.lethalSpeed) {
+      const chasing = g.target === this;
+      if (this.godMade) this.ctx.killGary(g.line(CAUSES.yours.smite), 'smitten');
+      else this.ctx.killGary(g.line(chasing ? CAUSES.caught : CAUSES.flattened), 'flattened');
+    }
+  }
+
+  contact(own: Matter.Body, other: Matter.Body) {
+    const ctx = this.ctx;
+    // Slamming into one of your pillars breaks it, so a wall is a whole answer, not a pile-up. The pillar has
+    // done its job and sinks straight away, so Gary isn't left waiting behind it.
+    if (other.label === 'pillar') {
+      if (Math.hypot(own.velocity.x, own.velocity.y) > BOULDERS.smashSpeed) {
+        this.smash();
+        ctx.powers.sinkPillar(other);
+      }
+      return true;
+    }
+    // A rock from the sky hitting another boulder hard smashes both: how you clear a slope.
+    if (isRock(other) && (this.godMade || other.label === 'godBoulder')) {
+      if (Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y) > BOULDERS.smashSpeed) {
+        this.smash();
+        const rock = ctx.hazardFor(other);
+        if (rock instanceof RollingBoulder) rock.smash();
+        return true;
+      }
+    }
+    // Spooks bears (and anything else that minds being hit), and thumps when it lands.
+    const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
+    ctx.hazardFor(other)?.struck?.(ctx.now, own.position.x, rel);
+    if (other.isStatic && rel > 6) {
+      ctx.emit({ type: 'boulderLanded', x: own.position.x, y: own.position.y, god: this.godMade });
+      // A rock from the sky thumping down near him (and not on him) is very exciting.
+      const g = ctx.gary;
+      if (this.godMade && g.alive && Math.abs(own.position.x - g.x) < 160) g.react('boulder', ctx.now);
+    }
+    return false;
+  }
+
+  destroy() {
+    if (this.removed) return;
+    this.removed = true;
+    Matter.Composite.remove(this.ctx.world, this.body);
+  }
+
+  reset() {
+    this.destroy();
+  }
+}
+
+/** A rock from the sky: your boulder power, dropped at (x, y). */
+export function skyRock(ctx: Ctx, x: number, y: number) {
+  const b = new RollingBoulder(ctx, x, y, POWERS.boulder.radius, true, POWERS.boulder.density);
+  Matter.Body.setVelocity(b.body, { x: 0, y: POWERS.boulder.dropSpeed });
+  return b;
+}
+
+/** The top of a boulder slope: rolls boulders down at Gary while he's on it. */
+export class BoulderZone implements Spawner {
+  private nextAt = 0;
+  private wasInside = false;
+
+  constructor(
+    private ctx: Ctx,
+    readonly def: BoulderZoneDef,
+  ) {}
+
+  update(now: number) {
+    const g = this.ctx.gary;
+    // Only while he's well below where the boulders come from: never on top of him or behind him.
+    const top = Math.min(this.def.toX, this.def.spawn.x - BOULDERS.spawnClearance);
+    const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
+    if (inside && !this.wasInside) {
+      this.nextAt = now + BOULDERS.firstDelayMs;
+      this.ctx.message('Rumbling from up the slope...');
+    }
+    this.wasInside = inside;
+    if (!inside || now < this.nextAt) return;
+    const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
+    const b = new RollingBoulder(this.ctx, this.def.spawn.x + (this.ctx.random() - 0.5) * 40, this.def.spawn.y - r, r, false);
+    Matter.Body.setVelocity(b.body, { x: -BOULDERS.rollSpeed, y: 0 });
+    this.ctx.addHazard(b);
+    this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
+  }
+
+  reset() {
+    this.wasInside = false;
+  }
+}
+
+// Pancake: frozen flat where he stood (the renderer squashes him), then boing.
+// Arms and legs out, so he's a starfish when the renderer turns him to face you.
+const pancake: RagdollLaunch = ({ spawn, pose }) => {
+  spawn.vel = { x: 0, y: 0 };
+  spawn.holdMs = RAGDOLL.pancakeMs;
+  spawn.ignore = CAT.boulder;
+  spawn.ignoreMs = RAGDOLL.pancakeMs + 300;
+  Object.assign(pose, { shL: -1.1, elL: 0, shR: 1.1, elR: 0, hipL: -0.35, knL: 0, hipR: 0.35, knR: 0 });
+  return { lost: 'boot' };
+};
+
+export const BOULDER_TYPE: HazardType = {
+  spawnersFromLevel: (ctx, level) => level.boulderZones.map((d) => new BoulderZone(ctx, d)),
+  deaths: { flattened: pancake, smitten: pancake },
+};

@@ -89,7 +89,9 @@ already emits `thud` (with speed, and whether it was his head) and `poof` events
 ### G2: New hazards (one PR each)
 Beehive ("honey!"), a cliff-edge viewpoint ("pretty!"), poison mushrooms ("snack!"), lightning on the high ridge
 ("ooh sparkly"), a mountain goat, an avalanche. Each needs a clear tell and a counter-play using the three powers.
-**touches:** `src/sim/hazards.ts`, `src/sim/level.ts`, `src/render/world.ts`, `src/render/models.ts`
+Build each one the M2 way ("Adding a hazard" in `AGENTS.md`): its own file in `src/sim/hazards/` and `src/render/hazards/`.
+**touches:** `src/sim/hazards/`, `src/render/hazards/`, `src/sim/level.ts`, `src/sim/lines.ts`, `src/sim/config.ts`,
+`src/render/models.ts`, `scripts/bot.ts`, tests
 
 ### G3: Extend the mountain
 A snow zone above about 100 m with slippery ice (low friction), crosswinds, and a final sun-approach set piece.
@@ -292,12 +294,21 @@ standing around. Worth trying: no prayer (just the thank-you line) when he's sav
   `src/render/world.ts`, `src/render/pillar-view.ts` (new), `AGENTS.md`
 
 ### M2: Each hazard in one place
-- **status:** claimed · **owner:** claude · **branch:** `claude/M2-hazard-modules`
-- Adding a hazard meant editing a dozen files (the bear is mentioned in 13). Give each hazard its own sim file (behaviour,
-  collisions, how it kills Gary and throws the ragdoll) and its own render file, so `sim.ts` and `world.ts` loop over
-  hazards without naming any. Move the four existing hazards onto it without changing how they play (the bot's
-  output must match exactly). Then G2's hazards are built on it.
-- **touches:** `src/sim/`, `src/render/`, `tests/architecture.test.ts`, `AGENTS.md`
+- **status:** done · **owner:** claude · **branch:** `claude/M2-hazard-modules`
+- Adding a hazard meant editing a dozen files (the bear is mentioned in 13). Now each hazard has its own sim file in
+  `src/sim/hazards/` (how it lures and kills Gary, what happens when things hit it, how it takes a gust, how his
+  ragdoll flies when it gets him) and its own view in `src/render/hazards/` (what it builds once, what follows it
+  around, where the danger line points). `sim.ts`, `world.ts` and `renderer.ts` ask every hazard through optional
+  hooks and never name one. The recipe is "Adding a hazard" in `AGENTS.md`.
+- Nothing plays or looks different. The bot (walls, wind, 900 ms, sky rocks, every death printed) and three seeded
+  headless runs print exactly what they did before, and a 0.1% nudge to one number does show. Everything the world
+  view draws, in five frozen moments including a restart, plus the danger line, is identical.
+- Small things on the way: slope maths lives on `Terrain` (it was written out twice); the depth lanes moved to
+  `coords.ts`; sky-rock markers have their own file; `sim.bears` and friends became `sim.hazardsOf(Bear)`; the
+  architecture test scans subfolders; the chasm's coin shares its shapes (it's now rebuilt every climb).
+- **touches:** `src/sim/hazards/` (new, replaces `hazards.ts`), `src/sim/sim.ts`, `src/sim/terrain.ts`,
+  `src/render/hazards/` (new), `src/render/world.ts`, `src/render/renderer.ts`, `src/render/coords.ts`,
+  `src/render/sky-rock-markers.ts` (new), `src/render/models.ts`, `scripts/bot.ts`, tests, `AGENTS.md`
 
 ## Done
 

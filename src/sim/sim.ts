@@ -1,9 +1,9 @@
 import Matter from 'matter-js';
-import { BEAR, BOULDERS, CAT, ENERGY, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, TICK_MS } from './config';
+import { ENERGY, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, TICK_MS } from './config';
 import { buildLevel, type LevelDef, type Pt } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind } from './gary';
-import { Bear, BoulderZone, Chasm, Pond, RollingBoulder, type Ctx, type Hazard } from './hazards';
+import { HAZARD_TYPES, skyRock, type Ctx, type Hazard, type LostItem, type RagdollLaunch, type Spawner } from './hazards';
 import { GodPowers, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
@@ -41,6 +41,9 @@ export type SimEvent =
   /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
   | { type: 'boulderSmash'; x: number; y: number; r: number };
 
+/** How Gary's ragdoll flies for each way a hazard can kill him (falls are handled in spawnRagdoll). */
+const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));
+
 /**
  * The whole game, minus how it looks. Fixed 60 Hz ticks, deterministic apart from
  * boulder spawn randomness. Nothing in here may import three.js or touch the DOM.
@@ -53,10 +56,8 @@ export class Sim implements Ctx {
   readonly gary: Gary;
   readonly powers: GodPowers;
   hazards: Hazard[] = [];
-  readonly bears: Bear[] = [];
-  readonly ponds: Pond[] = [];
-  readonly chasms: Chasm[] = [];
-  readonly zones: BoulderZone[] = [];
+  /** Things that keep making hazards (the tops of the boulder slopes). */
+  readonly spawners: Spawner[] = [];
 
   now = 0;
   checkpoint: Pt;
@@ -80,8 +81,8 @@ export class Sim implements Ctx {
   private pendingShrine: { until: number; helper: PowerKind } | null = null;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
-  /** Boulders to break up once the current physics step is done. */
-  private smashing = new Set<RollingBoulder>();
+  /** What to do once the current physics step is done (see Ctx.afterStep). */
+  private afterStepQueue: (() => void)[] = [];
 
   /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
   readonly random: () => number;
@@ -105,20 +106,13 @@ export class Sim implements Ctx {
     this.checkpoint = { ...this.level.start };
     this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);
 
-    for (const d of this.level.ponds) this.ponds.push(new Pond(this, d));
-    for (const d of this.level.bears) this.bears.push(new Bear(this, d));
-    for (const d of this.level.chasms) this.chasms.push(new Chasm(this, d));
-    this.hazards.push(...this.ponds, ...this.bears, ...this.chasms);
-    for (const d of this.level.boulderZones) this.zones.push(new BoulderZone(this, d));
+    for (const type of HAZARD_TYPES) this.hazards.push(...(type.fromLevel?.(this, this.level) ?? []));
+    for (const type of HAZARD_TYPES) this.spawners.push(...(type.spawnersFromLevel?.(this, this.level) ?? []));
 
     this.powers = new GodPowers(this.world, this, this.terrain, {
       onUse: (kind) => this.onPowerUsed(kind),
       onGust: (x, y, dx, dy, s) => this.applyGust(x, y, dx, dy, s),
-      onBoulder: (x, y) => {
-        const b = new RollingBoulder(this, x, y, POWERS.boulder.radius, true, POWERS.boulder.density);
-        Matter.Body.setVelocity(b.body, { x: 0, y: POWERS.boulder.dropSpeed });
-        this.addHazard(b);
-      },
+      onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
       denied: () => this.events.push({ type: 'denied' }),
       onPillarRise: (x, y) => this.events.push({ type: 'pillar', x, y }),
     });
@@ -142,6 +136,11 @@ export class Sim implements Ctx {
 
   get altitude() {
     return Math.max(0, (this.level.start.y - this.gary.y) / PX_PER_METRE);
+  }
+
+  /** The hazards of one kind, e.g. `sim.hazardsOf(Bear)`. */
+  hazardsOf<T extends Hazard>(type: abstract new (...args: never[]) => T): T[] {
+    return this.hazards.filter((h): h is T => h instanceof type);
   }
 
   drainEvents(): SimEvent[] {
@@ -168,12 +167,16 @@ export class Sim implements Ctx {
     this.hazards.push(h);
   }
 
-  smashBoulder(b: RollingBoulder) {
-    if (!b.removed) this.smashing.add(b);
+  hazardFor(body: Matter.Body): Hazard | undefined {
+    return this.hazards.find((h) => h.owns?.(body));
   }
 
-  private boulderFor(body: Matter.Body): RollingBoulder | undefined {
-    return this.hazards.find((h): h is RollingBoulder => h.kind === 'boulder' && (h as RollingBoulder).body === body);
+  emit(event: SimEvent) {
+    this.events.push(event);
+  }
+
+  afterStep(fn: () => void) {
+    this.afterStepQueue.push(fn);
   }
 
   message(text: string, ms = 2500) {
@@ -199,7 +202,7 @@ export class Sim implements Ctx {
 
     g.beginTick();
     for (const h of this.hazards) h.update(now);
-    for (const z of this.zones) z.update(now);
+    for (const s of this.spawners) s.update(now);
     g.update(now, this.hazards);
     this.hazards = this.hazards.filter((h) => !h.removed);
 
@@ -215,12 +218,9 @@ export class Sim implements Ctx {
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
     Matter.Engine.update(this.engine, TICK_MS);
-    for (const b of this.smashing) {
-      if (b.removed) continue;
-      this.events.push({ type: 'boulderSmash', x: b.x, y: b.body.position.y, r: b.radius });
-      b.destroy();
-    }
-    this.smashing.clear();
+    const after = this.afterStepQueue;
+    this.afterStepQueue = [];
+    for (const fn of after) fn();
 
     // Deaths can happen inside the physics step (collisions), so the ragdoll
     // takes over after it, before anything gets rendered.
@@ -235,69 +235,32 @@ export class Sim implements Ctx {
     // Pelvis sits a little above the centre of his walking circle (see SKELETON).
     const spawn: RagdollSpawn = { x: g.x, y: g.y - 8, angle: 0, facing: f, vel: { ...g.body.velocity }, spin: 0, kind, now };
     const pose: Partial<Pose> = {};
-    let lost: 'beanie' | 'boot' | null = null;
+    let lost: LostItem | null = null;
+    let settle: ((rd: Ragdoll) => void) | undefined;
 
-    switch (kind) {
-      case 'mauled': {
-        // The bear swats him back down the mountain, spinning.
-        const dir = this.killerAt ? Math.sign(g.x - this.killerAt.x) || -f : -f;
-        spawn.vel = { x: dir * RAGDOLL.bearTossX, y: -RAGDOLL.bearTossY };
-        spawn.spin = dir * RAGDOLL.bearSpin;
-        spawn.ignore = CAT.bear;
-        spawn.ignoreMs = 600;
-        Object.assign(pose, { shL: -2.2, shR: 1.2, hipL: -1.2, knL: 0.4 });
-        lost = 'beanie';
-        break;
-      }
-      case 'flattened':
-      case 'smitten': {
-        // Pancake: frozen flat where he stood (the renderer squashes him), then boing.
-        // Arms and legs out, so he's a starfish when the renderer turns him to face you.
-        spawn.vel = { x: 0, y: 0 };
-        spawn.holdMs = RAGDOLL.pancakeMs;
-        spawn.ignore = CAT.boulder;
-        spawn.ignoreMs = RAGDOLL.pancakeMs + 300;
-        Object.assign(pose, { shL: -1.1, elL: 0, shR: 1.1, elR: 0, hipL: -0.35, knL: 0, hipR: 0.35, knR: 0 });
-        lost = 'boot';
-        break;
-      }
-      case 'spiked': {
-        spawn.angle = f * 0.35;
-        spawn.ignoreBridge = true;
-        Object.assign(pose, { shL: -2.4, shR: -1.9, hipL: -0.9, knL: 1.2 });
-        lost = 'boot';
-        break;
-      }
-      case 'drowned': {
-        spawn.angle = f * 0.6;
-        spawn.vel = { x: g.body.velocity.x * 0.5, y: g.body.velocity.y * 0.5 };
-        break;
-      }
-      default: {
-        // Splat or flung: bounce off whatever he hit, cartoon-style. The velocity
-        // change from the hit points away from the surface, so push along it.
-        const pre = g.preDeathVel;
-        const post = g.deathVel;
-        const dx = post.x - pre.x;
-        const dy = post.y - pre.y;
-        const hit = Math.hypot(dx, dy) || 1;
-        const bounce = Math.min(RAGDOLL.maxBounce, hit * RAGDOLL.bounce);
-        spawn.vel = { x: post.x + (dx / hit) * bounce, y: post.y + (dy / hit) * bounce - 1.5 };
-        const sx = Math.sign(pre.x) || f;
-        spawn.spin = kind === 'flung' ? sx * RAGDOLL.flungSpin : sx * Math.min(0.2, 0.05 + Math.abs(pre.x) * 0.02);
-        Object.assign(pose, { shL: -2.6, shR: 1.0, hipL: -1.4, knL: 0.2, knR: 1.6 });
-        lost = this.random() < 0.7 ? 'beanie' : 'boot';
-      }
+    const launch = DEATHS[kind];
+    if (launch) {
+      ({ lost, settle } = launch({ g, facing: f, killerAt: this.killerAt, level: this.level, spawn, pose }));
+    } else {
+      // A fall (splat), or flung by one of your powers: bounce off whatever he hit, cartoon-style. The velocity
+      // change from the hit points away from the surface, so push along it.
+      const pre = g.preDeathVel;
+      const post = g.deathVel;
+      const dx = post.x - pre.x;
+      const dy = post.y - pre.y;
+      const hit = Math.hypot(dx, dy) || 1;
+      const bounce = Math.min(RAGDOLL.maxBounce, hit * RAGDOLL.bounce);
+      spawn.vel = { x: post.x + (dx / hit) * bounce, y: post.y + (dy / hit) * bounce - 1.5 };
+      const sx = Math.sign(pre.x) || f;
+      spawn.spin = kind === 'flung' ? sx * RAGDOLL.flungSpin : sx * Math.min(0.2, 0.05 + Math.abs(pre.x) * 0.02);
+      Object.assign(pose, { shL: -2.6, shR: 1.0, hipL: -1.4, knL: 0.2, knR: 1.6 });
+      lost = this.random() < 0.7 ? 'beanie' : 'boot';
     }
     spawn.pose = pose;
     Matter.Composite.remove(this.world, g.body);
     const rd = new Ragdoll(this.world, spawn);
     this.ragdoll = rd;
-
-    if (kind === 'spiked') {
-      const c = this.level.chasms.find((c) => g.x > c.x1 - 20 && g.x < c.x2 + 20);
-      if (c) rd.pinTo({ x: rd.pelvis.x, y: c.floorY - 20 });
-    }
+    settle?.(rd);
     if (lost) {
       const src = lost === 'beanie' ? rd.parts.head : rd.parts.shinR;
       const v = src.velocity;
@@ -313,7 +276,7 @@ export class Sim implements Ctx {
 
   /** Ground slope at x in radians (y down, so uphill to the right is negative). */
   slopeAt(x: number) {
-    return Math.atan2(this.terrain.heightAt(x + 10) - this.terrain.heightAt(x - 10), 20);
+    return this.terrain.slopeAt(x);
   }
 
   private impactCause(now: number): [string, DeathKind] {
@@ -359,68 +322,14 @@ export class Sim implements Ctx {
           g.lastGodTouchKind = 'earth';
           g.react('earth', now);
         }
-        if (other.label === 'boulder' || other.label === 'godBoulder') {
-          // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
-          const v = other.velocity;
-          if (Math.hypot(v.x, v.y) <= BOULDERS.restSpeed) continue;
-          const god = other.label === 'godBoulder';
-          if (god && started) {
-            g.lastGodTouchAt = now;
-            g.lastGodTouchKind = 'boulder';
-          }
-          // What kills him is how fast the boulder itself is coming at him, checked for as long as they touch.
-          // So it's the same whether he's standing still or running at it, and a boulder that picks up speed
-          // while leaning on him still gets him. Slower ones just shove him about.
-          const dx = g.x - other.position.x;
-          const dy = g.y - other.position.y;
-          const closing = (v.x * dx + v.y * dy) / (Math.hypot(dx, dy) || 1);
-          if (closing > BOULDERS.lethalSpeed) {
-            const chasing = g.target?.kind === 'boulder' && (g.target as RollingBoulder).body === other;
-            if (god) this.killGary(g.line(CAUSES.yours.smite), 'smitten');
-            else this.killGary(g.line(chasing ? CAUSES.caught : CAUSES.flattened), 'flattened');
-          }
-        }
+        this.hazardFor(other)?.touchGary?.(other, started);
         continue;
       }
 
       if (!started) continue;
-      // A boulder from the sky hitting another boulder hard smashes both: how you clear a slope.
-      const isBoulder = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
-      // And a boulder slamming into one of your pillars breaks on it, so a wall is a whole answer, not a
-      // pile-up. The pillar has done its job and sinks straight away, so Gary isn't left waiting behind it.
-      if ((isBoulder(a) && b.label === 'pillar') || (isBoulder(b) && a.label === 'pillar')) {
-        const rock = isBoulder(a) ? a : b;
-        const rb = this.boulderFor(rock);
-        if (rb && Math.hypot(rock.velocity.x, rock.velocity.y) > BOULDERS.smashSpeed) {
-          this.smashBoulder(rb);
-          this.powers.sinkPillar(rock === a ? b : a);
-        }
-        continue;
-      }
-      if (isBoulder(a) && isBoulder(b) && (a.label === 'godBoulder' || b.label === 'godBoulder')) {
-        if (Math.hypot(a.velocity.x - b.velocity.x, a.velocity.y - b.velocity.y) > BOULDERS.smashSpeed) {
-          for (const o of [a, b]) {
-            const rb = this.boulderFor(o);
-            if (rb) this.smashBoulder(rb);
-          }
-          continue;
-        }
-      }
-      // Boulders spook bears, and thump when they land.
-      for (const o of [a, b]) {
-        if (o.label !== 'boulder' && o.label !== 'godBoulder') continue;
-        const other2 = o === a ? b : a;
-        const rel = Math.hypot(o.velocity.x - other2.velocity.x, o.velocity.y - other2.velocity.y);
-        for (const bear of this.bears) {
-          if (other2 === bear.body && rel > BEAR.boulderScareSpeed) bear.scare(now, o.position.x);
-        }
-        if (other2.isStatic && rel > 6) {
-          const god = o.label === 'godBoulder';
-          this.events.push({ type: 'boulderLanded', x: o.position.x, y: o.position.y, god });
-          // A rock from the sky thumping down near him (and not on him) is very exciting.
-          if (god && g.alive && Math.abs(o.position.x - g.x) < 160) g.react('boulder', now);
-        }
-      }
+      // What each hazard does when it hits something: boulders smash, spook bears, thump when they land...
+      if (this.hazardFor(a)?.contact?.(a, b)) continue;
+      this.hazardFor(b)?.contact?.(b, a);
     }
   }
 
@@ -446,9 +355,9 @@ export class Sim implements Ctx {
       const d = Math.hypot(x - body.position.x, y - body.position.y);
       if (d > radius) continue;
       const falloff = 1 - (0.5 * d) / radius;
-      // Heavy things move less, but boulders get extra push so the wind is a real answer to one.
-      const boulder = body.label === 'boulder' || body.label === 'godBoulder';
-      const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (boulder ? POWERS.gust.boulderPush : 1));
+      // Heavy things move less (some hazards, like boulders, take extra push: see Hazard.gustPush).
+      const hazard = this.hazardFor(body);
+      const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (hazard?.gustPush ?? 1));
       const dv = s * falloff * massFactor;
       const v = body.velocity;
       Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
@@ -462,9 +371,7 @@ export class Sim implements Ctx {
         if (dv > GARY.gustDazeSpeed) g.daze(now, dv > GARY.gustScrambleSpeed);
         g.react('gust', now);
       }
-      for (const bear of this.bears) {
-        if (bear.body === body && s * falloff > BEAR.gustScareStrength) bear.scare(now, bear.x - dx * 100);
-      }
+      hazard?.gusted?.(now, s * falloff, dx, dy);
     }
   }
 
@@ -525,9 +432,7 @@ export class Sim implements Ctx {
     if (!g.grounded(now) || g.inWater) return false;
     const ground = this.terrain.heightAt(g.x);
     if (Math.abs(g.y + GARY.radius - ground) > 10) return false;
-    for (const c of this.level.chasms) if (g.x > c.x1 - 20 && g.x < c.x2 + 20) return false;
-    for (const p of this.level.ponds) if (g.x > p.x1 - 20 && g.x < p.x2 + 20) return false;
-    return true;
+    return !this.hazards.some((h) => h.coversGround?.(g.x));
   }
 
   private buildShrine(now: number, helper: PowerKind) {
@@ -560,7 +465,7 @@ export class Sim implements Ctx {
     this.powers.energy = ENERGY.max;
     for (const h of this.hazards) h.reset();
     this.hazards = this.hazards.filter((h) => !h.removed);
-    for (const z of this.zones) z.reset();
+    for (const s of this.spawners) s.reset();
     for (const h of this.hazards) {
       if (h.lurePoint().x > this.checkpoint.x - 100) {
         h.passed = false;

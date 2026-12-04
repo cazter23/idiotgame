@@ -1,25 +1,20 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import type { Bear, Chasm, Pond, RollingBoulder } from '../sim/hazards';
-import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
-import { part, toon, toonVertexColors } from './materials';
+import { BACK_Z, DECOR_BACK_Z, DECOR_FRONT_Z, FRONT_Z, GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, fromY, toX, toY } from './coords';
+import { toon, toonVertexColors } from './materials';
 import { bakeStatic } from './bake';
 import { PillarView } from './pillar-view';
+import { SkyRockMarkers } from './sky-rock-markers';
+import { viewOf, type Follower } from './hazards';
 import {
-  COLORS,
-  makeBear,
-  makeBoulder,
   makeBush,
   makeCampPack,
   makeCampTent,
   makeCampfire,
   makeCloud,
-  makeCoin,
-  makeFish,
   makeFlowers,
   makeGrassTuft,
   makeGrave,
-  makeLilypad,
   makeMountain,
   makeRock,
   makeShrine,
@@ -27,33 +22,11 @@ import {
   makeStump,
   makeSummitFlag,
   makeTree,
-  type BearRig,
 } from './models';
 
 const DEPTH = FRONT_Z - BACK_Z;
 
-// Depth lanes (z). Gameplay is on z = 0. Things that move stay near it, and the things that stand still behind it
-// each get their own lane, deep enough that nothing walks or rolls through them:
-//   Gary, boulders, a calm bear   z ≥ −0.9 (Gary −0.45..0.75, the biggest boulders ±0.9, the bear −0.8..0.4)
-//   shrines                       SHRINE_Z, ±0.35 deep
-//   graves                        GRAVE_Z, give or take GRAVE_Z_SPREAD, ±0.12 deep
-//   a spooked bear                BEAR_SCARED_Z, ±0.4 deep: it steps back out of Gary's way and turns side-on
-//   trees, rocks and bushes       DECOR_FRONT_Z back to DECOR_BACK_Z
-const BEAR_Z = -0.2;
-const SHRINE_Z = -1.3;
-const GRAVE_Z = -1.95;
-const GRAVE_Z_SPREAD = 0.12;
-const BEAR_SCARED_Z = -2.65;
-const DECOR_FRONT_Z = -3.7;
-const DECOR_BACK_Z = -6.5;
 const BOTTOM_PX = 3900;
-
-// Landing markers share their shapes and materials: new ones are made after each restart, and each used to
-// leave its own on the GPU.
-const MARKER_RING = new THREE.RingGeometry(0.35, 0.47, 24);
-const MARKER_RING_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false });
-const MARKER_BEAM = new THREE.PlaneGeometry(0.08, 14);
-const MARKER_BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.35, depthWrite: false });
 
 /** Small deterministic RNG so scenery is the same every run. */
 function rng(seed: number) {
@@ -106,9 +79,6 @@ function makeTerrainTexture(): THREE.CanvasTexture {
   return tex;
 }
 
-/** Visual height lift (Three.js units) above Chasm.coin so the shiny lure clears foreground spikes and HUD. */
-export const CHASM_COIN_LIFT = 2.9;
-
 /**
  * Builds the static diorama and keeps the dynamic props (bears, boulders,
  * pillars, shrines, graves) in sync with the simulation.
@@ -116,16 +86,14 @@ export const CHASM_COIN_LIFT = 2.9;
 export class WorldView {
   readonly group = new THREE.Group();
   private dynamic = new THREE.Group();
-  private bears = new Map<number, BearRig>();
-  private boulders = new Map<number, THREE.Group>();
+  /** The moving part of each hazard's look, by hazard id. */
+  private followers = new Map<number, Follower>();
   private pillarView = new PillarView(this.dynamic);
+  private markers = new SkyRockMarkers(this.dynamic);
   private shrineCount = 0;
   private graveCount = 0;
-  private fish: { mesh: THREE.Group; pond: Pond }[] = [];
-  private coins: { mesh: THREE.Group; chasm: Chasm }[] = [];
   private flames: THREE.Object3D[] = [];
   private staticFlames: THREE.Object3D[] = [];
-  private markers: THREE.Group[] = [];
   private flag!: THREE.Object3D;
   private clouds: THREE.Group[] = [];
   /** Static props, merged into a few meshes after building. */
@@ -138,8 +106,7 @@ export class WorldView {
     scene.add(this.group);
     scene.add(this.dynamic);
     this.buildTerrain();
-    for (const p of sim.ponds) this.buildPond(p);
-    for (const c of sim.chasms) this.buildChasm(c);
+    for (const h of sim.hazards) viewOf(h).build?.(h, sim, { group: this.group, decor: this.decor });
     this.buildScenery();
     this.buildBackdrop();
     this.buildLandmarks();
@@ -151,15 +118,13 @@ export class WorldView {
   setSim(sim: Sim) {
     this.sim = sim;
     this.dynamic.clear();
-    this.bears.clear();
-    this.boulders.clear();
+    for (const f of this.followers.values()) f.dispose?.();
+    this.followers.clear();
     this.pillarView.clear();
+    this.markers.clear();
     this.flames = [];
-    this.markers = [];
     this.shrineCount = 0;
     this.graveCount = 0;
-    this.fish.forEach((f, i) => (f.pond = sim.ponds[i]));
-    this.coins.forEach((c, i) => (c.chasm = sim.chasms[i]));
   }
 
   // ------------------------------------------------------------------ static
@@ -296,93 +261,6 @@ export class WorldView {
     band(1.1, 0.18, 0x7a6352);
     band(2.4, 0.3, 0x6a5546);
     band(4.2, 0.45, 0x5b4a3e);
-  }
-
-  private buildPond(pond: Pond) {
-    const shape = new THREE.Shape(pond.poly.map((p) => new THREE.Vector2(toX(p.x), toY(p.y))));
-    const geo = new THREE.ExtrudeGeometry(shape, { depth: DEPTH - 0.4, bevelEnabled: false });
-    geo.translate(0, 0, BACK_Z + 0.2);
-    const water = new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({ color: 0x3d8fd6, transparent: true, opacity: 0.55, roughness: 0.15, depthWrite: false }),
-    );
-    water.renderOrder = 2;
-    this.group.add(water);
-    const fish = makeFish();
-    fish.position.z = 0.4;
-    this.group.add(fish);
-    this.fish.push({ mesh: fish, pond });
-
-    // Floating lilypads near the banks so the pond reads lively without blocking the fish or Gary.
-    const surfaceY = toY(pond.def.surfaceY) + 0.03;
-    const pads: [number, number, number, number][] = [
-      [0.24, -1.5, 1.05, 0.4],
-      [0.74, -1.2, 0.9, 2.1],
-      [0.32, 1.25, 0.8, 3.8],
-    ];
-    for (const [frac, z, sc, rot] of pads) {
-      const pad = makeLilypad(sc);
-      const wx = toX(THREE.MathUtils.lerp(pond.def.x1, pond.def.x2, frac));
-      pad.position.set(wx, surfaceY, z);
-      pad.rotation.y = rot;
-      this.decor.add(pad);
-    }
-  }
-
-  private buildChasm(c: Chasm) {
-    const d = c.def;
-    const x1 = toX(d.x1);
-    const x2 = toX(d.x2);
-    const midX = (x1 + x2) / 2;
-    const top = toY(d.topY);
-    const floor = toY(d.floorY);
-    // Dark back wall so it reads as a pit (trimmed cleanly to the ledge top).
-    const pitH = top - floor - 0.04;
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(x2 - x1, pitH), toon(0x241b16));
-    back.position.set(midX, floor + pitH / 2, BACK_Z + 0.02);
-    this.group.add(back);
-    // Spikes (leave a small sightline pocket in front of the coin so it reads clearly).
-    const spikeGeo = new THREE.ConeGeometry(0.16, 0.55, 6);
-    for (let x = x1 + 0.2; x < x2 - 0.1; x += 0.42) {
-      for (let z = BACK_Z + 0.6; z < FRONT_Z - 0.2; z += 0.7) {
-        const sx = x + (Math.round(z * 10) % 2 ? 0.2 : 0);
-        if (Math.abs(sx - midX) < 0.45 && z > 0.2) continue;
-        const s = part(spikeGeo, 0xd9d9d9, { outline: 0.015 });
-        s.position.set(sx, floor + 0.27, z);
-        this.decor.add(s);
-      }
-    }
-    // Rope bridge: planks and two ropes.
-    const plankGeo = new THREE.BoxGeometry(0.34, 0.12, 2.0);
-    for (let x = x1 + 0.2; x < x2; x += 0.4) {
-      const p = part(plankGeo, 0x9c6b3c, { outline: 0.015 });
-      p.position.set(x, top - 0.08, 0);
-      p.rotation.z = Math.sin(x * 13) * 0.05;
-      this.decor.add(p);
-    }
-    // Anchor bridge posts slightly back onto the grassy banks so they don't graze-shadow the vertical walls.
-    const postLeft = x1 - 0.1;
-    const postRight = x2 + 0.1;
-    for (const z of [-1.0, 1.0]) {
-      for (const x of [postLeft, postRight]) {
-        const post = part(new THREE.CylinderGeometry(0.06, 0.07, 1.0, 6), COLORS.wood, { outline: 0.015 });
-        post.position.set(x, top + 0.45, z);
-        post.castShadow = false;
-        this.group.add(post);
-      }
-      const curve = new THREE.CatmullRomCurve3(
-        Array.from({ length: 9 }, (_, i) => {
-          const t = i / 8;
-          return new THREE.Vector3(postLeft + (postRight - postLeft) * t, top + 0.85 - Math.sin(t * Math.PI) * 0.35, z);
-        }),
-      );
-      const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.03, 5), toon(0xd8b07a));
-      this.group.add(rope);
-    }
-    const coin = makeCoin();
-    coin.position.set(toX(c.coin.x), toY(c.coin.y) + CHASM_COIN_LIFT, 0.35);
-    this.group.add(coin);
-    this.coins.push({ mesh: coin, chasm: c });
   }
 
   private buildScenery() {
@@ -524,20 +402,29 @@ export class WorldView {
 
   update(dt: number, t: number) {
     const sim = this.sim;
+    // Each hazard's moving part: made when the hazard appears, dropped when it's gone.
     const seen = new Set<number>();
     for (const h of sim.hazards) {
       seen.add(h.id);
-      if (h.kind === 'bear') this.updateBear(h as Bear, t, dt);
-      else if (h.kind === 'boulder') this.updateBoulder(h as RollingBoulder);
+      let f = this.followers.get(h.id);
+      if (!f) {
+        const follow = viewOf(h).follow;
+        if (!follow) continue;
+        f = follow(h);
+        this.followers.set(h.id, f);
+        this.dynamic.add(f.object);
+      }
+      f.update(sim, dt, t);
     }
-    for (const [id, obj] of this.boulders) {
+    for (const [id, f] of this.followers) {
       if (!seen.has(id)) {
-        this.dynamic.remove(obj);
-        this.boulders.delete(id);
+        this.dynamic.remove(f.object);
+        f.dispose?.();
+        this.followers.delete(id);
       }
     }
     this.pillarView.update(sim.powers.pillars, sim.now, t);
-    this.updateMarkers(t);
+    this.markers.update(sim, t);
 
     while (this.shrineCount < sim.shrines.length) {
       const s = sim.shrines[this.shrineCount++];
@@ -558,23 +445,6 @@ export class WorldView {
     for (const f of this.staticFlames) {
       f.scale.set(1 + Math.sin(t * 15) * 0.12, 1 + Math.sin(t * 10) * 0.2, 1 + Math.cos(t * 13) * 0.12);
     }
-    for (const f of this.fish) {
-      const p = f.pond;
-      const s = Math.sin(t * 0.7);
-      f.mesh.position.x = toX(p.midX) + s * 1.2;
-      f.mesh.position.y = toY(p.def.surfaceY + 45) + Math.sin(t * 2.3) * 0.1;
-      f.mesh.rotation.y = Math.cos(t * 0.7) > 0 ? 0 : Math.PI;
-    }
-    for (const c of this.coins) {
-      const disc = c.mesh.getObjectByName('coinDisc');
-      if (disc) disc.rotation.y = t * 2.8;
-      const glint = c.mesh.getObjectByName('glint');
-      if (glint) {
-        glint.rotation.z = t * 1.6;
-        glint.scale.setScalar(0.95 + Math.sin(t * 5) * 0.2);
-      }
-      c.mesh.position.y = toY(c.chasm.coin.y) + CHASM_COIN_LIFT + Math.sin(t * 3) * 0.12;
-    }
     for (const cl of this.clouds) cl.position.x += dt * 0.25;
     this.flag.rotation.y = Math.sin(t * 3) * 0.22;
   }
@@ -584,138 +454,4 @@ export class WorldView {
     const halfWidth = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).x / 2;
     m.position.set(toX(x), y - halfWidth * Math.abs(Math.tan(this.sim.slopeAt(x))), z);
   }
-
-  private updateBear(b: Bear, t: number, dt: number) {
-    let rig = this.bears.get(b.id);
-    if (!rig) {
-      rig = makeBear();
-      rig.root.position.z = BEAR_Z;
-      rig.root.userData.hindFoot = hindFoot(rig);
-      this.bears.set(b.id, rig);
-      this.dynamic.add(rig.root);
-    }
-    const now = this.sim.now;
-    const scared = b.scared(now);
-    // A spooked bear doesn't block Gary in the sim, so draw it stepping back out of his way.
-    const z = rig.root.position.z;
-    const zTo = scared ? BEAR_SCARED_Z : BEAR_Z;
-    rig.root.position.set(toX(b.x), toY(b.body.position.y), z + (zTo - z) * Math.min(1, dt * 5));
-    const face = b.facing;
-    // Turned a little toward the camera so you see its face; side-on while spooked, so it fits in its lane.
-    const was = (rig.root.userData.turn as number | undefined) ?? 0.35;
-    const turn = was + ((scared ? 0 : 0.35) - was) * Math.min(1, dt * 5);
-    rig.root.userData.turn = turn;
-    rig.root.rotation.y = face > 0 ? -turn : Math.PI + turn;
-    // Stand along the ground rather than level, so it doesn't look perched on a slope. The model faces +x,
-    // so tilting about its own z axis pitches the nose up or down; flip it when it faces left.
-    const ground = -this.sim.slopeAt(b.x);
-    const pitch = face > 0 ? ground : -ground;
-    rig.root.rotation.z += (pitch - rig.root.rotation.z) * Math.min(1, dt * 8);
-    // Legs only run when it's actually going somewhere. Spooked and done running, it cowers:
-    // crouched, head down, trembling.
-    const moving = Math.abs(b.body.velocity.x) > 0.2;
-    const cower = b.cowering;
-    const speed = scared ? 22 : 7;
-    const stride = moving ? (scared ? 0.7 : 0.35) : 0;
-    rig.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * speed + (i % 2 ? Math.PI : 0)) * stride));
-    rig.body.position.y = cower ? -0.12 : moving ? Math.abs(Math.sin(t * speed)) * 0.04 : 0;
-    rig.body.position.x = cower ? Math.sin(t * 55) * 0.018 : 0;
-    rig.head.rotation.z = cower ? -0.3 : 0;
-    for (const e of rig.eyes) e.scale.setScalar(scared ? 1.6 : 1);
-    // The maul: rear up and swipe, pivoting on its hind feet (not its middle, which sank its rump into the ground).
-    const since = (now - b.maulAt) / 1000;
-    const rear = since < 1.2 ? Math.sin(Math.min(1, since * 3) * Math.PI) * 0.6 : 0;
-    rig.body.rotation.z = rear;
-    if (rear) {
-      const p = rig.root.userData.hindFoot as THREE.Vector2;
-      rig.body.position.x += p.x - (p.x * Math.cos(rear) - p.y * Math.sin(rear));
-      rig.body.position.y += p.y - (p.x * Math.sin(rear) + p.y * Math.cos(rear));
-    }
-  }
-
-  private updateBoulder(b: RollingBoulder) {
-    let m = this.boulders.get(b.id);
-    if (!m) {
-      m = makeBoulder(toLen(b.radius), b.godMade, b.id);
-      this.boulders.set(b.id, m);
-      this.dynamic.add(m);
-    }
-    m.position.set(toX(b.body.position.x), toY(b.body.position.y), 0);
-    m.rotation.z = -b.body.angle;
-    this.seatRock(m, b);
-    const halo = m.getObjectByName('halo');
-    if (halo) {
-      // Lie flat, cancelling the rock's roll ('ZYX' applies the un-roll last; the default order tipped the ring
-      // over as the rock turned, dipping it into the ground).
-      halo.rotation.set(Math.PI / 2, 0, b.body.angle, 'ZYX');
-      // The halo means "this will smite him": a god-boulder at rest is just a rock.
-      halo.visible = b.lethal;
-    }
-  }
-
-  /**
-   * The physics boulder is a circle but the rock isn't round, so on its own it would sink into the ground on its
-   * long side and hover on its flat side. While it's on the ground, slide it along the ground's normal so its
-   * lowest point sits on the ground, whichever way it has rolled. It bobs a little as it rolls, like a lumpy rock.
-   */
-  private seatRock(m: THREE.Object3D, b: RollingBoulder) {
-    const reach = m.userData.reach as Float32Array | undefined;
-    if (!reach) return;
-    const r = toLen(b.radius);
-    const x = b.body.position.x;
-    const ground = -this.sim.slopeAt(x); // the ground's angle, rising to the right
-    const nx = -Math.sin(ground);
-    const ny = Math.cos(ground);
-    // How far the circle's edge is off the ground (0 when it's rolling along it). Fade out as it leaves it.
-    const gap = (m.position.y - toY(this.sim.terrain.heightAt(x))) * ny - r;
-    const touching = Math.min(1, Math.max(0, 1 - gap / (0.5 * r)));
-    if (touching === 0) return;
-    // The rock's reach toward the ground, looked up in its own (rolled) frame.
-    const n = reach.length;
-    const a = Math.atan2(-ny, -nx) - m.rotation.z;
-    const k = Math.round((a / (2 * Math.PI)) * n);
-    const shift = (r - reach[((k % n) + n) % n]) * touching;
-    m.position.x -= nx * shift;
-    m.position.y -= ny * shift;
-  }
-
-  /** Red target reticles where god-boulders are about to land: while they wind up, and all the way down. */
-  private updateMarkers(t: number) {
-    const sim = this.sim;
-    const pend = sim.powers.pending.map((p) => p.x);
-    for (const h of sim.hazards) {
-      const b = h as RollingBoulder;
-      const falling = b.godMade && b.body.velocity.y > 2;
-      if (h.kind === 'boulder' && falling && sim.terrain.heightAt(b.x) - b.body.position.y > b.radius + 6) pend.push(b.x);
-    }
-    while (this.markers.length < pend.length) {
-      const m = new THREE.Group();
-      const ring = new THREE.Mesh(MARKER_RING, MARKER_RING_MAT);
-      const beam = new THREE.Mesh(MARKER_BEAM, MARKER_BEAM_MAT);
-      beam.position.y = 7;
-      ring.renderOrder = 10;
-      m.add(ring, beam);
-      this.dynamic.add(m);
-      this.markers.push(m);
-    }
-    this.markers.forEach((m, i) => {
-      const x = pend[i];
-      m.visible = x !== undefined;
-      if (x === undefined) return;
-      m.position.set(toX(x), toY(sim.terrain.heightAt(x)) + 0.5, 0.6);
-      m.scale.setScalar(1 + Math.sin(t * 25) * 0.12);
-    });
-  }
-}
-
-/** Where a bear's hind feet touch the ground, in its body's frame (it's built facing +x, so they're at the back). */
-function hindFoot(rig: BearRig) {
-  rig.root.updateMatrixWorld(true);
-  const toBody = rig.body.matrixWorld.clone().invert();
-  const box = new THREE.Box3();
-  const hind = [...rig.legs].sort((a, b) => a.position.x - b.position.x).slice(0, 2);
-  for (const leg of hind) box.expandByObject(leg);
-  const centre = box.getCenter(new THREE.Vector3());
-  const foot = new THREE.Vector3(centre.x, box.min.y, centre.z).applyMatrix4(toBody);
-  return new THREE.Vector2(foot.x, foot.y);
 }
