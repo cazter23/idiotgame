@@ -534,13 +534,14 @@ export class Sim implements Ctx {
     const g = this.gary;
     this.miracles++;
     g.target = null;
-    g.setState('pray', now);
     if (this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing)) {
-      // Saved again near a shrine he's already built: a smaller thank-you than the full miracle.
+      // Thank the nearby shrine on the move. Only a new shrine calls for a prayer.
+      g.setState('wander', now);
       g.say(g.line(LINES.miracleAgain), 1800);
       this.message('Gary gives thanks to the shrine nearby.');
       return;
     }
+    g.setState('pray', now);
     g.say(g.line(LINES.miracle), 1800);
     // He names it after whatever he thinks saved him, and gives each shrine its own name if he can.
     const names = SHRINE_NAMES[helper];
