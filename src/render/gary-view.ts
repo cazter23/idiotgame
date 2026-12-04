@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
 import { RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
-import { makeGary, makeStar, type GaryRig } from './models';
+import { makeGary, makeStar, type GaryRig } from './gary-model';
 import { fromX, toX, toY } from './coords';
 
 const lerp = THREE.MathUtils.lerp;
