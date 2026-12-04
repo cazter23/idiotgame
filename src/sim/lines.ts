@@ -21,6 +21,7 @@ export const LINES = {
     bear: ['BEAR!! HUG!!', 'BIG DOG!!', 'FLUFFY!!', 'HUG TIME!!'],
     chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
     boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
+    storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Over and over while he goes for it. */
@@ -29,6 +30,7 @@ export const LINES = {
     bear: ['HUG!!', "c'mere bear!!", 'hug hug hug', 'bear!! wait!!'],
     chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
     boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
+    storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Diving into the pond. */
@@ -42,8 +44,11 @@ export const LINES = {
     boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
     pond: ['huh?', 'aww.'],
     chasm: ['huh?', 'aww.'],
+    storm: ['aww. no sparkles', 'where did sparkles go', 'come back cloud!!'],
   } as Partial<Record<HazardKind, Pool>>,
   goneAny: ['huh?', 'aww.'],
+  /** The lightning hit something next to him instead: the bang knocks the sparkles out of his head. */
+  startled: ['WHOA!! LOUD!!', 'my hair is fizzy', "i'm all tingly", 'BOOM!! ok bye'],
   /** It got too far away. */
   far: ['huh? where did it go', 'it left??', 'hello??'],
   /** Stuck and fed up. */
@@ -67,6 +72,7 @@ export const LINES = {
     smitten: ['ow. hi!', 'the sky hit me', 'who threw that'],
     splat: ['ow. hi!', 'the ground was hard', 'hi! ground?'],
     flung: ['ow. hi!', "i flew!! then i didn't", 'wind was rough'],
+    zapped: ['ow. hi!', 'my hair is fizzy. hi!', 'i can taste colours', 'hi! (bzzt)'],
   } as Record<DeathKind, Pool>,
   /** Back from the dead for about the fifth time. */
   respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
@@ -126,6 +132,11 @@ export const CAUSES = {
   caught: ['Tried to catch a boulder.', 'Caught the boulder. The boulder won.', 'Went for the ball. The ball went for him.'],
   flattened: ['Flattened by a boulder.', 'Rolled over by a rock.', 'Stood in the way of a boulder.'],
   fell: ['Fell. Hard.', 'Met the ground at speed.', 'Discovered gravity.'],
+  zapped: [
+    'Reached for the lightning. It reached back.',
+    'Struck by lightning. He was asking for it.',
+    'Became the tallest thing on the mountain.',
+  ],
   /** Your powers. */
   yours: {
     gust: [
@@ -136,6 +147,8 @@ export const CAUSES = {
     earth: ['Launched by a miracle pillar. (That was you.)', 'Sent flying by the ground. (That was you.)'],
     boulder: ['Smitten. (That was you.)', 'Bonked by a holy rock. (That was you.)'],
     /** A rock from the sky landing right on him. */
+    /** Lifted up on your pillar under the storm cloud. */
+    zapped: ['Lifted up to meet the lightning. (That was you.)', 'Made the tallest thing on the mountain. (That was you.)'],
     smite: [
       'Smitten by a rock from the heavens. (That was you.)',
       'Struck by divine geology. (That was you.)',

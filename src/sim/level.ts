@@ -34,6 +34,11 @@ export interface BoulderZoneDef {
   maxGapMs: number;
 }
 
+export interface StormDef {
+  /** Where the storm cloud hangs (it's STORM.cloudHeight above the ground here). */
+  x: number;
+}
+
 export interface LevelDef {
   surface: Pt[];
   start: Pt;
@@ -43,6 +48,7 @@ export interface LevelDef {
   bears: BearDef[];
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
+  storms: StormDef[];
 }
 
 export function buildLevel(): LevelDef {
@@ -106,6 +112,8 @@ export function buildLevel(): LevelDef {
   at(5400, 1880);
   at(6200, 1580);
   boulderZones.push({ fromX: 5300, toX: 6250, spawn: { x: 6170, y: 1510 }, minGapMs: 3200, maxGapMs: 5500 });
+  // Over the ridge: a little storm cloud between Gary and the summit.
+  const storms: StormDef[] = [{ x: 6400 }];
   at(6900, 1560);
   at(8400, 1540);
   at(8400, 900);
@@ -119,5 +127,6 @@ export function buildLevel(): LevelDef {
     bears,
     chasms,
     boulderZones,
+    storms,
   };
 }

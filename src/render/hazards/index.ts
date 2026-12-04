@@ -7,6 +7,7 @@ import { POND_VIEW } from './pond-view';
 import { BEAR_VIEW } from './bear-view';
 import { CHASM_VIEW } from './chasm-view';
 import { BOULDER_VIEW } from './boulder-view';
+import { STORM_VIEW } from './storm-view';
 
 export type { Follower, HazardView, StaticScene } from './view';
 
@@ -15,6 +16,7 @@ const VIEWS: { [K in HazardKind]: HazardView<never> } = {
   bear: BEAR_VIEW,
   chasm: CHASM_VIEW,
   boulder: BOULDER_VIEW,
+  storm: STORM_VIEW,
 };
 
 /** How a hazard looks. */

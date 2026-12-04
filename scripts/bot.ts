@@ -12,7 +12,7 @@
 
 import { Sim } from '../src/sim/sim';
 import { TICK_MS, TUNING } from '../src/sim/config';
-import type { Bear, Chasm, Hazard, RollingBoulder } from '../src/sim/hazards';
+import type { Bear, Chasm, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
 
 const args = process.argv.slice(2);
@@ -66,7 +66,8 @@ function zoneOf(sim: Sim, x: number) {
   if (x < l.boulderZones[0].toX + 80) return 'slope 1';
   if (x < l.ponds[1].x2 + 150) return 'pond 2';
   if (x < l.bears[1].maxX + 250) return 'bear 2';
-  return 'slope 2';
+  if (x < l.boulderZones[1].toX) return 'slope 2';
+  return 'storm';
 }
 
 function play(seed: number): Result {
@@ -76,6 +77,8 @@ function play(seed: number): Result {
   let lockAt = 0;
   let lastActAt = -1e9;
   const walled = new Set<number>();
+  /** When the lock started that it last raised a lightning rod for (a storm is the same hazard after a respawn). */
+  let rodFor = -1;
 
   for (let i = 0; i < maxMinutes * 3600; i++) {
     sim.tick();
@@ -170,6 +173,15 @@ function play(seed: number): Result {
           walled.add(b.id);
           act();
         }
+        break;
+      }
+      case 'storm': {
+        // A lightning rod: a pillar just past him, taller than his hands, before the cloud has charged up.
+        if (rodFor === lockAt) break;
+        const wx = (lock as StormCloud).x + 60;
+        sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
+        rodFor = lockAt;
+        act();
         break;
       }
     }

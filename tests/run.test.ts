@@ -41,7 +41,7 @@ test('rescuing him from the pond with a gust earns a shrine, and it becomes the 
 });
 
 test('Gary can reach the summit, and quiet walking earns no shrines', () => {
-  const sim = mountain(6300);
+  const sim = mountain(6450); // just past the storm cloud
   const events = run(sim, 30, (_s, e) => e.some((x) => x.type === 'win'));
   assert.ok(events.some((e) => e.type === 'win'), 'expected to win');
   assert.equal(sim.gary.state, 'won');

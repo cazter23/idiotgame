@@ -36,7 +36,7 @@ adjust sound and screen shake. **M** toggles mute on a keyboard. The browser rem
 full climb, and fewest deaths. At the summit you can review what happened and choose **Climb again** or
 **Title screen**.
 
-Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, summit ≈ 6550).
+Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, storm cloud ≈ 6400, summit ≈ 6550).
 `?tune` opens the tuning panel: every gameplay number as a slider, live, with "Copy changes" to hand them to an agent.
 
 ## How it works (design)
@@ -58,7 +58,8 @@ Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (
 ### The mountain (current)
 
 Base camp → meadow → pond (fish) → bear plateau → chasm with a shiny coin on spikes →
-boulder slope → pond + bear combo → final boulder climb → summit and the sun.
+boulder slope → pond + bear combo → final boulder climb → a storm cloud full of sparkles on the ridge →
+summit and the sun.
 
 ## Code and contributing
 

@@ -63,7 +63,7 @@ protecting him, Gary drowns in the first pond over and over. That's correct. Use
 hazards further up.
 
 For anything visual, also run `npm run dev` and look at it. Dev shortcut: `?at=2400` starts Gary at x = 2400
-(pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, summit ≈ 6550).
+(pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, storm cloud ≈ 6400, summit ≈ 6550).
 
 ### Tests
 
@@ -146,7 +146,7 @@ new prop in a lane, not on top of one.
 | `terrain.ts` | Polyline → static physics slabs; `heightAt(x)`. |
 | `gary.ts` | Gary's body and brain. State machine: wander → notice → obsess → bored / dazed / pray / dead / won. Injuries list. |
 | `ragdoll.ts` | Gary after death: a 10-part ragdoll with soft joint limits, buoyancy and the pancake hold. Also `Souvenir` (lost beanies and boots). |
-| `hazards/` | One file per hazard (`pond.ts`, `bear.ts`, `chasm.ts`, `boulder.ts`) holding everything it does, plus the `Hazard` interface (`hazard.ts`) and the list of every kind (`index.ts`). |
+| `hazards/` | One file per hazard (`pond.ts`, `bear.ts`, `chasm.ts`, `boulder.ts`, `storm.ts`) holding everything it does, plus the `Hazard` interface (`hazard.ts`) and the list of every kind (`index.ts`). |
 | `powers.ts` | God powers (gust, raise earth, boulder) and the Faith meter. |
 | `lines.ts` | Everything Gary says, his shrine names and the death causes, as lists the sim picks from. Add lines freely. |
 | `sim.ts` | `Sim`: owns the physics world, the tick order, Gary's collisions, falls and deaths, shrines/checkpoints, the event queue. Asks each hazard about everything else through its hooks, and never names one. |

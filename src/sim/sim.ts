@@ -36,6 +36,8 @@ export type SimEvent =
   | { type: 'win'; seconds: number }
   /** A ragdoll part hit something hard. `speed` is the closing speed in px/step. */
   | { type: 'thud'; x: number; y: number; speed: number; head: boolean }
+  /** A lightning bolt from a storm cloud hit (x, y): Gary, or something taller next to him. */
+  | { type: 'lightning'; x: number; y: number; hitGary: boolean }
   /** The corpse vanishes in a puff when Gary respawns. */
   | { type: 'poof'; x: number; y: number }
   /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
@@ -373,6 +375,7 @@ export class Sim implements Ctx {
       }
       hazard?.gusted?.(now, s * falloff, dx, dy);
     }
+    for (const h of this.hazards) h.gustAt?.(now, x, y, dx, dy, s);
   }
 
   private onPowerUsed(kind: PowerKind) {

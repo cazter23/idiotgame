@@ -23,6 +23,7 @@ const SECTION_TITLES: Record<string, string> = {
   BEAR: 'Bears',
   CHASM: 'Chasm',
   BOULDERS: 'Rolling boulders',
+  STORM: 'Storm cloud',
   ENERGY: 'Faith',
   'POWERS.earth': 'Power: raise earth',
   'POWERS.gust': 'Power: gust of wind',
