@@ -40,6 +40,10 @@ export const EFFECTS = {
   poofGain: 0.46,
   /** Gain of the shrine's ascending bells. */
   shrineGain: 0.52,
+  /** Gain of the crack of a lightning bolt, and of the thunder rolling after it. */
+  thunderGain: [0.75, 0.6],
+  /** Playback rate of the crack and the thunder (slowed right down, it rumbles). */
+  thunderRate: [1.35, 0.45],
   /** Horizontal distance from Gary, in pixels, at which distant rocks fall silent. */
   rockRange: 880,
 };

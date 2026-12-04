@@ -15,6 +15,7 @@ const HAZARDS: [string, number][] = [
   ['the second pond', 3950],
   ['the second bear', 4400],
   ['the last boulder slope', 5350],
+  ['the storm cloud on the ridge', 6230],
 ];
 
 for (const [name, at] of HAZARDS) {

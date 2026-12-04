@@ -542,6 +542,70 @@ export function makeCloud(scale: number, variant = 0) {
   return g;
 }
 
+// Sparkles in the storm cloud: little four-point stars, shared by every cloud.
+const SPARKLE_SHAPE = (() => {
+  const s = new THREE.Shape();
+  for (let i = 0; i < 8; i++) {
+    const r = i % 2 ? 0.035 : 0.14;
+    const a = (i / 8) * Math.PI * 2;
+    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+  }
+  return new THREE.ShapeGeometry(s);
+})();
+const SPARKLE_MAT = new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide });
+
+/** A little sparkle (four-point star), facing the camera. */
+export function makeSparkle() {
+  return new THREE.Mesh(SPARKLE_SHAPE, SPARKLE_MAT);
+}
+
+/**
+ * A small dark storm cloud with sparkles in it (the storm hazard), centred on its middle. Its sparkles are the
+ * children named 'sparkle'.
+ */
+export function makeStormCloud(): THREE.Group {
+  const g = new THREE.Group();
+  const body =
+    cloneAsset('cloud1', {
+      height: 1.5,
+      groundBase: false,
+      outline: 0.03,
+      castShadow: false,
+      receiveShadow: false,
+      tint: 0x737b92,
+      emissive: 0x1a1d2b,
+    }) ??
+    (() => {
+      const f = new THREE.Group();
+      for (const [x, y, r] of [
+        [-0.8, 0, 0.6],
+        [0, 0.25, 0.8],
+        [0.85, 0, 0.6],
+        [0, -0.2, 0.6],
+      ]) {
+        const puff = part(new THREE.SphereGeometry(r, 12, 10), 0x737b92, { outline: 0.03, emissive: 0x1a1d2b });
+        puff.position.set(x, y, 0);
+        f.add(puff);
+      }
+      return f;
+    })();
+  g.add(body);
+  for (const [x, y] of [
+    [-0.7, -0.15],
+    [-0.25, 0.3],
+    [0.2, -0.25],
+    [0.6, 0.2],
+    [0.95, -0.1],
+  ]) {
+    const sparkle = makeSparkle();
+    sparkle.name = 'sparkle';
+    sparkle.position.set(x, y, 0.75);
+    g.add(sparkle);
+  }
+  return g;
+}
+
 /** Sculpted faceted alpine peak with asymmetric shoulder ridge and crisp snow cap. */
 export function makeMountain(radius: number, height: number, color: number, variant = 0) {
   const g = new THREE.Group();

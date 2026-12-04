@@ -161,6 +161,11 @@ class AudioMixer {
       case 'shrine':
         this.cue('shrine', EFFECTS.shrineGain);
         break;
+      case 'lightning':
+        // No thunder sample: a sharp impact for the crack, and the earth rumble slowed down for the roll.
+        this.cue('impact', EFFECTS.thunderGain[0], EFFECTS.thunderRate[0]);
+        this.cue('earth', EFFECTS.thunderGain[1], EFFECTS.thunderRate[1]);
+        break;
     }
   }
 

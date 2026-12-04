@@ -7,7 +7,7 @@ import { LINES, pickLine } from './lines';
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
 
 /** How he died, so the renderer can pick the right slapstick. */
-export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung';
+export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung' | 'zapped';
 
 export interface Clock {
   readonly now: number;

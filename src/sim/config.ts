@@ -153,6 +153,29 @@ export const BOULDERS = {
   crumbleMs: 1500,
 };
 
+export const STORM = {
+  /** How close he has to be to notice the sparkles in the storm cloud. [50, 800] */
+  lureRadius: 320,
+  /** How high the cloud hangs above the ground. [80, 500] */
+  cloudHeight: 230,
+  /** How big the cloud is: a gust anywhere on it counts. [0, 200] */
+  cloudSize: 60,
+  /** He counts as standing under the cloud within this distance of its middle. [5, 100] */
+  underRange: 24,
+  /** How long he has to stand under it, reaching up, before the lightning strikes. [300, 8000] */
+  chargeMs: 2000,
+  /** The bolt hits the tallest thing within this distance of the cloud's middle (put your lightning rod in here). [20, 300] */
+  strikeRange: 110,
+  /** How far above his body his raised hands reach. A lightning rod has to stick up higher than this. [0, 80] */
+  handReach: 30,
+  /** After a bolt, how long the cloud rumbles before it sparkles again. [1000, 30000] */
+  rechargeMs: 9000,
+  /** A gust stronger than this (where it hits the cloud) blows the cloud apart. [0, 14] */
+  gustScatter: 5,
+  /** How long a blown-apart cloud takes to gather again. [1000, 30000] */
+  scatteredMs: 9000,
+};
+
 export const ENERGY = {
   /** Size of the Faith bar. [20, 300] */
   max: 100,
@@ -258,6 +281,8 @@ export const RAGDOLL = {
   pancakeMs: 1300,
   /** How hard he boings up after being pancaked. [0, 15] */
   pancakeBoing: 7,
+  /** How long he stays stiff, arms up, after the lightning gets him. [0, 4000] */
+  zappedMs: 900,
 };
 
 /** Collision categories (bit flags). Everything not listed is `default`. Not tunable. */
@@ -273,4 +298,4 @@ export const CAT = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, POND, BEAR, CHASM, BOULDERS, ENERGY, POWERS, SHRINES, RAGDOLL };
+export const TUNING = { GARY, POND, BEAR, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL };

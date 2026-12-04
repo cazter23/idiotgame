@@ -26,7 +26,7 @@ export interface Ctx {
   random(): number;
 }
 
-export type HazardKind = 'pond' | 'bear' | 'chasm' | 'boulder';
+export type HazardKind = 'pond' | 'bear' | 'chasm' | 'boulder' | 'storm';
 
 /**
  * Anything Gary can become obsessed with. Hazards are only half the danger:
@@ -72,8 +72,13 @@ export interface Hazard {
   contact?(own: Matter.Body, other: Matter.Body): boolean;
   /** Something heavy hit it at `speed` (px/step), coming from `fromX`. */
   struck?(now: number, fromX: number, speed: number): void;
-  /** Caught in one of your gusts: `strength` after falloff, blowing along (dx, dy). */
+  /** One of its bodies is caught in one of your gusts: `strength` after falloff, blowing along (dx, dy). */
   gusted?(now: number, strength: number, dx: number, dy: number): void;
+  /**
+   * You made a gust starting at (x, y), blowing along (dx, dy) at full `strength`. For hazards without a body to
+   * catch it (a cloud): the hazard decides whether it was close enough to feel it.
+   */
+  gustAt?(now: number, x: number, y: number, dx: number, dy: number, strength: number): void;
   /** How much harder than usual your gusts push its bodies (1 if left out). */
   readonly gustPush?: number;
   /** Whether it takes up the ground at x (Gary never builds a shrine there). */

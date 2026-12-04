@@ -1,0 +1,152 @@
+import Matter from 'matter-js';
+import { GARY, POWERS, RAGDOLL, STORM, TICK_MS } from '../config';
+import type { Pt, StormDef } from '../level';
+import type { Gary } from '../gary';
+import { CAUSES, LINES } from '../lines';
+import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+
+/** Your things that stick up high enough to take a bolt: pillars, and rocks piled up on them. */
+const RODS = new Set(['pillar', 'boulder', 'godBoulder']);
+
+/**
+ * A little storm cloud over the summit ridge, full of sparkles: "ooh... sparkly!" He stands under it reaching up to
+ * touch them, and it charges up and strikes the tallest thing below it. Left alone that's Gary. Raise a pillar
+ * beside him, taller than his hands, and it takes the bolt instead (it's a lightning rod). Or blow the cloud apart
+ * with a strong gust.
+ */
+export class StormCloud implements Hazard {
+  readonly kind = 'storm';
+  readonly id = nextHazardId();
+  readonly lureText = 'ooh... sparkly!';
+  get lureRadius() {
+    return STORM.lureRadius;
+  }
+  ignoredUntil = 0;
+  passed = false;
+  removed = false;
+  /** 0 to 1 while he's reaching up under it: at 1 it strikes. The renderer makes it flicker harder. */
+  charge = 0;
+  /** After a bolt it rumbles quietly until then. */
+  calmUntil = 0;
+  /** Blown apart by a gust until then. */
+  scatteredUntil = 0;
+  /** The last bolt: when, and where it hit (for the renderer). */
+  lastStrike: { at: number; x: number; y: number } | null = null;
+
+  constructor(
+    private ctx: Ctx,
+    readonly def: StormDef,
+  ) {}
+
+  get x() {
+    return this.def.x;
+  }
+
+  /** The middle of the cloud. */
+  get centre(): Pt {
+    return { x: this.def.x, y: this.ctx.terrain.heightAt(this.def.x) - STORM.cloudHeight };
+  }
+
+  /** Where he stands to reach for it: right under it. */
+  lurePoint(): Pt {
+    return { x: this.def.x, y: this.ctx.terrain.heightAt(this.def.x) - GARY.radius };
+  }
+
+  alluring(now: number) {
+    return now >= this.calmUntil && now >= this.scatteredUntil;
+  }
+
+  scattered(now: number) {
+    return now < this.scatteredUntil;
+  }
+
+  checkPassed(g: Gary) {
+    if (g.x > this.def.x + 120) this.passed = true;
+  }
+
+  private under(g: Gary) {
+    return Math.abs(g.x - this.def.x) < STORM.underRange;
+  }
+
+  obsess(g: Gary): boolean {
+    // In mortal danger from the moment he's under it, reaching up (so he doesn't get bored of it either).
+    return this.under(g);
+  }
+
+  update(now: number) {
+    const g = this.ctx.gary;
+    // It only charges while he's under it on purpose, arms up. Push him out from under it and it starts over.
+    if (g.state !== 'obsess' || g.target !== this || !this.under(g) || !this.alluring(now)) {
+      this.charge = 0;
+      return;
+    }
+    this.charge += TICK_MS / STORM.chargeMs;
+    if (this.charge >= 1) this.strike(now);
+  }
+
+  /** The bolt hits the tallest thing under the cloud. */
+  private strike(now: number) {
+    const ctx = this.ctx;
+    const g = ctx.gary;
+    this.charge = 0;
+    this.calmUntil = now + STORM.rechargeMs;
+    // The top of Gary, reaching up. Anything of yours that sticks up higher takes the bolt instead.
+    let top = g.y - GARY.radius - STORM.handReach;
+    let rod: Matter.Body | null = null;
+    for (const b of Matter.Composite.allBodies(ctx.world)) {
+      if (!RODS.has(b.label)) continue;
+      if (b.bounds.max.x < this.def.x - STORM.strikeRange || b.bounds.min.x > this.def.x + STORM.strikeRange) continue;
+      if (b.bounds.min.y < top) {
+        top = b.bounds.min.y;
+        rod = b;
+      }
+    }
+    if (rod) {
+      const x = rod.position.x;
+      this.lastStrike = { at: now, x, y: top };
+      ctx.emit({ type: 'lightning', x, y: top, hitGary: false });
+      // The bolt shatters a pillar: it sinks straight away.
+      if (rod.label === 'pillar') ctx.powers.sinkPillar(rod);
+      // The bang right next to him knocks the sparkles clean out of his head.
+      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs);
+      ctx.message('The lightning hit your pillar instead.');
+      return;
+    }
+    this.lastStrike = { at: now, x: g.x, y: top };
+    ctx.emit({ type: 'lightning', x: g.x, y: top, hitGary: true });
+    // Standing on your pillar, he was the tallest thing for miles.
+    const lifted = g.lastGodTouchKind === 'earth' && now - g.lastGodTouchAt < GARY.blameMs;
+    ctx.killGary(g.line(lifted ? CAUSES.yours.zapped : CAUSES.zapped), 'zapped');
+  }
+
+  /** A strong enough gust where the cloud is blows it apart for a while. */
+  gustAt(now: number, x: number, y: number, _dx: number, _dy: number, strength: number) {
+    const c = this.centre;
+    const d = Math.hypot(x - c.x, y - c.y);
+    const radius = POWERS.gust.radius + STORM.cloudSize;
+    if (d > radius || strength * (1 - (0.5 * d) / radius) <= STORM.gustScatter) return;
+    if (!this.scattered(now)) this.ctx.message('The wind blows the storm cloud apart.');
+    this.scatteredUntil = now + STORM.scatteredMs;
+    this.charge = 0;
+  }
+
+  reset() {
+    this.charge = 0;
+    this.calmUntil = 0;
+    this.scatteredUntil = 0;
+    this.lastStrike = null;
+  }
+}
+
+export const STORM_TYPE: HazardType = {
+  fromLevel: (ctx, level) => level.storms.map((d) => new StormCloud(ctx, d)),
+  deaths: {
+    // Stiff as a board with his arms still up, for a moment. Then he topples.
+    zapped: ({ spawn, pose }) => {
+      spawn.vel = { x: 0, y: 0 };
+      spawn.holdMs = RAGDOLL.zappedMs;
+      Object.assign(pose, { shL: Math.PI, elL: 0, shR: Math.PI, elR: 0, hipL: 0, knL: 0, hipR: 0, knR: 0 });
+      return { lost: 'beanie' };
+    },
+  },
+};

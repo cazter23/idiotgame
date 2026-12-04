@@ -123,6 +123,8 @@ export class Fx {
           const ground = toY(sim.terrain.heightAt(e.x));
           this.thudSplats = 0;
           if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
+          // Lightning: a puff of smoke, not a splat.
+          else if (e.kind === 'zapped') this.puff(gx, toY(e.y) + 0.5, 0.4, 12, 0x4a4a52, 1.6);
           else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
@@ -141,6 +143,10 @@ export class Fx {
           break;
         case 'pillar':
           this.puff(toX(e.x), toY(e.y), 0, 8);
+          break;
+        case 'lightning':
+          this.puff(toX(e.x), toY(e.y), 0.4, 6, 0xfff3a0, 2.4);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.35);
           break;
         case 'shrine':
           this.puff(toX(e.x), toY(e.y), -0.9, 10, 0xfff3a0, 1.5);
