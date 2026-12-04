@@ -3,7 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SimEvent } from '../src/sim/sim';
-import { SHRINE_NAMES } from '../src/sim/lines';
+import { LINES, SHRINE_NAMES } from '../src/sim/lines';
 import { mountain, run, ticks } from './helpers';
 
 const shrineBuilt = (_s: unknown, e: SimEvent[]) => e.some((x) => x.type === 'shrine');
@@ -55,6 +55,28 @@ test('stopping a rolling boulder with a pillar before it reaches him earns a shr
   const shrine = events.find((e) => e.type === 'shrine')!;
   assert.equal(shrine.power, 'earth');
   assert.ok(SHRINE_NAMES.earth.includes(shrine.to), shrine.to);
+  assert.equal(g.state, 'pray');
+});
+
+test('a boulder save near an existing shrine earns thanks without stopping to pray', () => {
+  const sim = mountain(3100);
+  run(sim, 15, (s) => s.gary.target?.kind === 'boulder');
+  const g = sim.gary;
+  assert.equal(g.target?.kind, 'boulder');
+  const x = g.x + 70;
+  const y = sim.terrain.heightAt(x);
+  sim.shrines.push({ x, y, to: SHRINE_NAMES.earth[0], power: 'earth' });
+  const checkpoint = { ...sim.checkpoint };
+
+  sim.powers.raiseEarth(x, y - 120);
+  const events = run(sim, 8, (s) => s.miracles > 0);
+
+  assert.equal(sim.miracles, 1);
+  assert.equal(g.state, 'wander');
+  assert.ok(LINES.miracleAgain.includes(g.speech.text));
+  assert.equal(sim.shrines.length, 1);
+  assert.ok(!events.some((e) => e.type === 'shrine'));
+  assert.deepEqual(sim.checkpoint, checkpoint);
 });
 
 test('using a power when he is in no danger earns nothing', () => {
