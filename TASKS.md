@@ -48,13 +48,17 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `docs/`, `public/assets/`
 
 ### A2: Real Gary model
-- **status:** claimed · **owner:** gemini · **branch:** `gemini/A2-gary-model`
-- Replace the primitive Gary in `makeGary()` with a rigged CC0 human (`.glb`). Keep the `GaryRig` interface so
-  the procedural posing in `gary-view.ts` keeps working: expose the bones (or parts) as the same named groups.
-- Gary's look: scruffy, beanie, mismatched eyes, t-shirt, shorts, boots, permanently delighted. The injury
-  accessories (head bandage, arm casts, eyepatch, leg cast, neck brace, plaster) still need to attach to him.
-- Coordinate with C1, which needs the limbs as separate parts for the ragdoll. The rig *names* won't change.
-- **touches:** `src/render/gary-model.ts`, `public/assets/`
+- **status:** done · **owner:** gemini · **branch:** `gemini/A2-gary-model`
+- Replaced the primitive Gary in `makeGary()` with an articulated CC0 human rig (`public/assets/quaternius/gary.glb`,
+  assembled from Quaternius's *Ultimate Modular Men* — `Adventurer.glb` short-sleeve T-shirt/arms/hands, `Casual.glb`
+  shorts/legs/head/scruffy hair, `Farmer.glb` hiking boots — split cleanly along the skeleton joints into 13 zero-rotation
+  movable parts, 4.7k tris / 102 KB).
+- Keeps the exact `GaryRig` interface and pivot hierarchy for `gary-view.ts` posing and the C1 ragdoll. Retains Gary's
+  storybook toon look, ink outlines, ribbed knit beanie + pom (`makeBeanie`), sculpted CC0 hiking boot souvenirs (`makeBoot`),
+  oversized mismatched eyes, openable mouth, X-eyes/tongue `deadFace`, scruffy hair revealed when the beanie flies off,
+  and all 7 side-on readable `injuries[]`.
+- **touches:** `src/render/gary-model.ts`, `public/assets/quaternius/gary.glb` (new), `public/assets/CREDITS.md`,
+  plus a 4-line preload registration in `src/render/assets.ts`, `docs/screenshots/a2/`, and `TASKS.md`.
 
 ### A3: Environment and props
 - **status:** done · **owner:** gemini · **branch:** `gemini/A3-environment`
@@ -332,6 +336,13 @@ standing around. Worth trying: no prayer (just the thank-you line) when he's sav
   `index.ts` files, `src/sim/level.ts`, `src/sim/config.ts`, `src/sim/lines.ts`, `src/sim/gary.ts`, `src/sim/sim.ts`,
   `src/render/models.ts`, `src/render/fx.ts`, `src/audio/`, `src/ui/run-records.ts`, `src/ui/tune.ts`, `scripts/bot.ts`,
   tests, `README.md`, `AGENTS.md`
+
+### P14: Clamp negative first-frame `dt` in `main.ts`
+Found while testing A2 in software WebGL: `main.ts` initializes `last = performance.now()` before `requestAnimationFrame(frame)`,
+so when the first rAF timestamp `t` is earlier than `last`, `dt = Math.min(0.1, (t - last) / 1000)` goes negative.
+That makes `1 - Math.exp(-dt * 14)` hugely negative in `gary-view.ts`, briefly blowing up `pupilL`/`pupilR`/`mouth` scales
+on frame 1 on slow machines. Fix: `Math.max(0, Math.min(0.1, (t - last) / 1000))` (or seed `last` on the first callback).
+**touches:** `src/main.ts`
 
 ## Done
 
