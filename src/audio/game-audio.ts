@@ -8,6 +8,7 @@ import { Score } from './score';
 
 export class GameAudio {
   private mixer?: AudioMixer;
+  private paused = false;
 
   constructor(container: HTMLElement) {
     const samples = fetchSamples();
@@ -26,7 +27,7 @@ export class GameAudio {
           console.warn('Could not start game audio.', error);
         }
       }
-      this.mixer?.resume();
+      if (!this.paused) this.mixer?.resume();
     };
     window.addEventListener('pointerdown', unlock, true);
     window.addEventListener('pointerup', unlock, true);
@@ -41,6 +42,13 @@ export class GameAudio {
 
   update(sim: Sim, events: readonly SimEvent[]) {
     this.mixer?.update(sim, events);
+  }
+
+  /** Pausing the game freezes the sound too (music, whistles, the lot), and resuming picks it back up. */
+  setPaused(paused: boolean) {
+    this.paused = paused;
+    if (paused) this.mixer?.suspend();
+    else this.mixer?.resume();
   }
 }
 
@@ -81,6 +89,10 @@ class AudioMixer {
         // Retry at the next trusted gesture if the browser still blocks playback.
       });
     }
+  }
+
+  suspend() {
+    if (this.context.state === 'running') void this.context.suspend().catch(() => {});
   }
 
   setVolume(gain: number) {

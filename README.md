@@ -25,6 +25,11 @@ Then open the URL Vite prints (usually http://localhost:5173).
 | Right-click / Q | Raise a pillar of earth up to the cursor. Rumbles for a moment first. |
 | F / Space | Drop a boulder from the heavens at the cursor. Gary will probably try to catch it. |
 | R | Restart from the bottom. |
+| P | Pause on the spot (P again to resume). |
+| Esc / ❚❚ button | Pause menu: resume, restart, your stats for this climb, the controls. |
+
+On a phone or tablet: drag for a gust, tap **Raise earth** or **Drop boulder** and then a spot, and ❚❚ to pause. The game
+also pauses itself when you switch tabs, click away, or turn your phone upright.
 
 All powers cost **Faith** (the yellow bar), which regenerates.
 

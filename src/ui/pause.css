@@ -1,0 +1,145 @@
+.pause-btn {
+  position: absolute;
+  top: 16px;
+  right: 16px;
+  z-index: 6;
+  width: 44px;
+  height: 44px;
+  border: 2px solid rgba(27, 29, 43, 0.72);
+  border-radius: 12px;
+  background: rgba(27, 29, 43, 0.62);
+  color: #fff;
+  font: bold 15px 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+  letter-spacing: -2px;
+  cursor: pointer;
+}
+.pause-btn:hover,
+.pause-btn.active {
+  background: #ffe57a;
+  color: #1b1d2b;
+}
+/* On phones the sound controls live up top too: sit them left of the pause button. */
+.touch-game .pause-btn {
+  top: 10px;
+  right: max(12px, env(safe-area-inset-right));
+}
+.touch-game .audio-controls {
+  right: calc(max(12px, env(safe-area-inset-right)) + 52px);
+}
+
+.pause-pill {
+  position: absolute;
+  top: 64px;
+  left: 50%;
+  z-index: 6;
+  transform: translateX(-50%);
+  display: none;
+  padding: 8px 16px;
+  border: 2px solid #1b1d2b;
+  border-radius: 12px;
+  background: #ffe57a;
+  color: #1b1d2b;
+  font: 16px 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+  cursor: pointer;
+}
+.pause-pill b {
+  letter-spacing: 1px;
+  text-transform: uppercase;
+}
+.pause-pill.show {
+  display: block;
+}
+
+.pause-menu {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: none;
+  align-items: center;
+  justify-content: center;
+  background: rgba(20, 22, 34, 0.55);
+  backdrop-filter: blur(3px);
+  font-family: 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+  color: #fff;
+}
+.pause-menu.show {
+  display: flex;
+}
+.pause-panel {
+  min-width: min(360px, 86vw);
+  max-width: 90vw;
+  padding: 18px 26px 20px;
+  border: 3px solid #1b1d2b;
+  border-radius: 18px;
+  background: rgba(37, 42, 65, 0.96);
+  box-shadow: 0 6px 0 #1b1d2b;
+  text-align: center;
+}
+.pause-title {
+  font-size: 44px;
+  font-weight: 900;
+  letter-spacing: 2px;
+  color: #ffe57a;
+  -webkit-text-stroke: 2px #1b1d2b;
+  text-shadow: 0 4px 0 #1b1d2b;
+}
+.pause-stats {
+  margin: 6px 0 14px;
+  font-size: 15px;
+  opacity: 0.85;
+}
+.pause-buttons {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.pause-action {
+  min-height: 48px;
+  border: 2px solid #9ba7c5;
+  border-radius: 12px;
+  background: #1b1d2b;
+  color: #fff;
+  font: bold 19px 'Trebuchet MS', 'Segoe UI', Arial, sans-serif;
+  cursor: pointer;
+}
+.pause-action span {
+  margin-left: 6px;
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.14);
+  font-size: 13px;
+}
+.pause-action:hover {
+  border-color: #fff6bb;
+}
+.pause-action.primary {
+  border-color: #fff6bb;
+  background: #ffe57a;
+  color: #1b1d2b;
+}
+.pause-action.primary span {
+  background: rgba(27, 29, 43, 0.15);
+}
+.pause-help {
+  margin-top: 16px;
+  font-size: 14px;
+  line-height: 1.6;
+  opacity: 0.8;
+}
+.pause-help b {
+  color: #ffe57a;
+}
+.touch-game .pause-panel {
+  padding: 12px 20px 14px;
+}
+.touch-game .pause-title {
+  font-size: 32px;
+}
+.touch-game .pause-help {
+  margin-top: 10px;
+  font-size: 13px;
+}
+/* The pause button pushes the sound controls left on phones, so the top message gets a little narrower. */
+.touch-game .msg {
+  max-width: min(34%, calc(100% - 520px));
+}

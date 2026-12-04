@@ -61,7 +61,7 @@ export class Hud {
     this.cardTitle = el('div', 'card-title', this.card);
     this.cardSub = el('div', 'card-sub', this.card);
     el('div', 'controls', this.root).innerHTML =
-      '<b>LEFT-DRAG</b> gust of wind &nbsp;·&nbsp; <b>RIGHT-CLICK / Q</b> raise earth &nbsp;·&nbsp; <b>F / SPACE</b> drop boulder &nbsp;·&nbsp; <b>R</b> restart';
+      '<b>LEFT-DRAG</b> gust of wind &nbsp;·&nbsp; <b>RIGHT-CLICK / Q</b> raise earth &nbsp;·&nbsp; <b>F / SPACE</b> drop boulder &nbsp;·&nbsp; <b>R</b> restart &nbsp;·&nbsp; <b>P</b> pause';
   }
 
   reset() {
