@@ -96,6 +96,38 @@ function styleGaryPart(
 }
 
 /**
+ * Just the scruffy hair from the model's head (its face is dropped), on top of the cartoon skull. It sits inside the
+ * beanie, so you only see it when the beanie gets knocked off.
+ */
+function scruffyHair(glbHead: THREE.Object3D): THREE.Object3D | null {
+  const drop: THREE.Object3D[] = [];
+  let hair = false;
+  glbHead.traverse((o) => {
+    const name = ((o.userData.matNames as string[] | undefined) ?? [])[0];
+    if ((o as THREE.Mesh).isMesh && name !== undefined) {
+      if (name === 'Hair') hair = true;
+      else drop.push(o);
+    }
+  });
+  if (!hair) return null;
+  for (const o of drop) o.removeFromParent();
+  // No ink on the hair: its tufts overlap, and the outline showed through as black streaks.
+  styleGaryPart(glbHead, 0);
+  // The model's skull is centred about 0.24 up with a radius of about 0.22; ours is 0.2 up with a radius of 0.25.
+  const fit = new THREE.Group();
+  fit.scale.setScalar(HAIR_FIT.scale);
+  fit.position.set(0, HAIR_FIT.y, HAIR_FIT.z);
+  fit.add(glbHead);
+  return fit;
+}
+
+/** How tall his boots are compared with the model's (they hid his socks). */
+const BOOT_SQUASH = 0.7;
+
+/** Moves the model's hair onto our skull (any bigger and it pokes through the beanie). */
+const HAIR_FIT = { scale: 1, y: 0.2 - 0.24, z: 0 };
+
+/**
  * Gary: a cheerful, scruffy hiker in a beanie, sized so his boots touch the bottom of the
  * 16 px physics circle. Faces +z (toward the camera) in his local frame.
  */
@@ -147,13 +179,15 @@ export function makeGary(): GaryRig {
     hips.add(hipsMesh);
 
     const torsoMesh = glbParts.torso!;
-    styleGaryPart(torsoMesh, 0.028);
+    // The shirt's trim and the bit of neck sit just inside the shirt: their own outlines poked through it as
+    // black streaks across his chest. The shirt's outline already traces the whole torso.
+    styleGaryPart(torsoMesh, 0.028, { noOutlineMats: new Set(['ShirtTrim', 'Skin']) });
     torso.add(torsoMesh);
 
-    const headMesh = glbParts.head!;
-    // Slightly thinner outline on the scruffy hair spikes so individual tufts read cleanly.
-    styleGaryPart(headMesh, 0.026, { thinMats: { Hair: 0.016 } });
-    head.add(headMesh);
+    // The model's own head is a realistic adult one: googly eyes on it looked like joke-shop glasses. He keeps the
+    // big round cartoon head (that's what makes his face readable side-on), with the model's scruffy hair under it.
+    const hair = scruffyHair(glbParts.head!);
+    if (hair) head.add(hair);
   } else {
     head.position.set(0, 0.5, 0);
     const shorts = part(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 12), COLORS.shorts);
@@ -163,50 +197,39 @@ export function makeGary(): GaryRig {
     chest.position.y = 0.17;
     chest.scale.set(1, 1, 0.85);
     torso.add(chest);
-    const skull = part(new THREE.SphereGeometry(0.25, 20, 16), COLORS.skin);
-    skull.position.y = 0.2;
-    head.add(skull);
-    const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
-    nose.position.set(0, 0.16, 0.25);
-    head.add(nose);
   }
 
-  // Face & signature knit beanie mounted on head pivot so expressions, souvenirs & X-eyes always work.
+  // Head: a big round cartoon skull, the same with or without the model.
+  const skull = part(new THREE.SphereGeometry(0.25, 20, 16), COLORS.skin);
+  skull.position.y = 0.2;
+  head.add(skull);
+  const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
+  nose.position.set(0, 0.16, 0.25);
+  head.add(nose);
   const hat = makeBeanie();
-  if (useGlb) {
-    hat.position.set(0, 0.305, -0.02);
-    hat.rotation.x = -0.14; // cocked slightly back so scruffy hair fringe peeks out in front
-  } else {
-    hat.position.y = 0.23;
-  }
+  hat.position.y = 0.23;
   head.add(hat);
-
-  // Big mismatched cartoon eyes nestled over his sculpted eye sockets, flanking his nose.
-  const eyeY = useGlb ? 0.26 : 0.25;
-  const eyeZ = useGlb ? 0.165 : 0.2;
-  const eyeL = part(new THREE.SphereGeometry(0.08, 12, 8), 0xffffff, { outline: 0.016 });
-  eyeL.position.set(-0.092, eyeY, eyeZ);
-  const eyeR = part(new THREE.SphereGeometry(0.094, 12, 8), 0xffffff, { outline: 0.016 });
-  eyeR.position.set(0.098, eyeY + 0.018, eyeZ - 0.008);
+  // Big mismatched eyes, obviously.
+  const eyeL = part(new THREE.SphereGeometry(0.085, 14, 10), 0xffffff, { outline: 0.018 });
+  eyeL.position.set(-0.1, 0.25, 0.2);
+  const eyeR = part(new THREE.SphereGeometry(0.1, 14, 10), 0xffffff, { outline: 0.018 });
+  eyeR.position.set(0.11, 0.27, 0.19);
   head.add(eyeL, eyeR);
-
-  const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.035, 8, 6), toon(COLORS.ink));
-  pupilL.position.set(-0.092, eyeY, eyeZ + 0.068);
-  const pupilR = new THREE.Mesh(new THREE.SphereGeometry(0.046, 8, 6), toon(COLORS.ink));
-  pupilR.position.set(0.098, eyeY + 0.018, eyeZ + 0.076);
+  const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), toon(COLORS.ink));
+  pupilL.position.set(-0.1, 0.25, 0.28);
+  const pupilR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), toon(COLORS.ink));
+  pupilR.position.set(0.11, 0.27, 0.285);
   head.add(pupilL, pupilR);
-
-  // Expressive wide delighted mouth (gary-view scales mouth.scale.y each frame).
-  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.066, 10, 6), toon(0x8a2b2b));
-  mouth.position.set(0.01, useGlb ? 0.115 : 0.06, useGlb ? 0.172 : 0.22);
-  mouth.scale.set(1.25, 0.5, useGlb ? 0.36 : 0.55);
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), toon(0x8a2b2b));
+  mouth.position.set(0.02, 0.06, 0.22);
+  mouth.scale.set(1.3, 0.5, 0.6);
   head.add(mouth);
 
   // Dead face: X eyes over the eyeballs and a tongue hanging out. Cartoon dead, not dead dead.
   const deadFace = new THREE.Group();
   const xEye = (x: number, y: number, z: number, s: number) => {
     const g = new THREE.Group();
-    const bar = new THREE.BoxGeometry(0.145 * s, 0.035, 0.02);
+    const bar = new THREE.BoxGeometry(0.15 * s, 0.035, 0.02);
     const b1 = new THREE.Mesh(bar, toon(COLORS.ink));
     b1.rotation.z = Math.PI / 4;
     const b2 = new THREE.Mesh(bar, toon(COLORS.ink));
@@ -215,10 +238,10 @@ export function makeGary(): GaryRig {
     g.position.set(x, y, z);
     return g;
   };
-  deadFace.add(xEye(-0.092, eyeY, eyeZ + 0.074, 1), xEye(0.098, eyeY + 0.018, eyeZ + 0.084, 1.2));
-  const tongue = part(new THREE.SphereGeometry(0.048, 8, 6), 0xff7a8a, { outline: 0.012 });
+  deadFace.add(xEye(-0.1, 0.25, 0.285, 1), xEye(0.11, 0.27, 0.295, 1.2));
+  const tongue = part(new THREE.SphereGeometry(0.05, 10, 8), 0xff7a8a, { outline: 0.012 });
   tongue.scale.set(1, 1.5, 0.5);
-  tongue.position.set(0.025, useGlb ? 0.06 : 0.0, useGlb ? 0.195 : 0.24);
+  tongue.position.set(0.04, 0.0, 0.24);
   deadFace.add(tongue);
   deadFace.visible = false;
   head.add(deadFace);
@@ -274,7 +297,9 @@ export function makeGary(): GaryRig {
 
       boot = side < 0 ? glbParts.bootL! : glbParts.bootR!;
       styleGaryPart(boot, 0.022);
-      boot.position.set(0, -0.21, 0.035);
+      // Squashed a little so his white socks show above the boots. The sole stays where it was, on the ground.
+      boot.scale.y = BOOT_SQUASH;
+      boot.position.set(0, -0.26 + 0.05 * BOOT_SQUASH, 0.035);
       knee.add(boot);
     } else {
       hip.add(limb(0.26, 0.075, COLORS.skin));
@@ -295,84 +320,84 @@ export function makeGary(): GaryRig {
 
   // 1. Chunky tilted head bandage wrap + red cross badge on camera-facing temple.
   const headBandage = new THREE.Group();
-  const wrapBand = part(new THREE.TorusGeometry(useGlb ? 0.242 : 0.258, 0.048, 7, 18), COLORS.bandage, { outline: 0.02 });
+  const wrapBand = part(new THREE.TorusGeometry(0.258, 0.052, 8, 22), COLORS.bandage, { outline: 0.02 });
   wrapBand.rotation.x = Math.PI / 2 + 0.16;
   const crossMat = toon(0xe0473c);
-  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.088, 0.028, 0.02), crossMat);
-  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.088, 0.02), crossMat);
+  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.085, 0.028, 0.02), crossMat);
+  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.028, 0.085, 0.02), crossMat);
   const cross = new THREE.Group();
   cross.add(crossH, crossV);
-  cross.position.set(-0.248, 0.01, 0.135);
+  cross.position.set(-0.26, 0.01, 0.14);
   cross.rotation.y = -1.05;
   headBandage.add(wrapBand, cross);
-  headBandage.position.set(0, useGlb ? 0.27 : 0.21, useGlb ? -0.01 : 0);
+  headBandage.position.y = 0.21;
   head.add(headBandage);
   injuries.push(headBandage);
 
   // 2. Chunky foreground forearm cast (on camera-facing armL) with blue tape cuff.
   const cast = new THREE.Group();
-  const castTube = part(new THREE.CylinderGeometry(0.092, 0.088, 0.2, 10), COLORS.bandage, { outline: 0.02 });
-  const castTape = new THREE.Mesh(new THREE.CylinderGeometry(0.097, 0.097, 0.04, 10), toon(0x5da9e9));
+  const castTube = part(new THREE.CylinderGeometry(0.095, 0.09, 0.22, 12), COLORS.bandage, { outline: 0.02 });
+  const castTape = new THREE.Mesh(new THREE.CylinderGeometry(0.099, 0.099, 0.04, 12), toon(0x5da9e9));
   castTape.position.y = 0.04;
   cast.add(castTube, castTape);
-  cast.position.set(0, -0.1, 0.01);
+  cast.position.y = -0.11;
   armL.elbow.add(cast);
   injuries.push(cast);
 
   // 3. 3D pirate eyepatch + diagonal head strap over the camera-facing eye (eyeL at -x).
   const patch = new THREE.Group();
-  const patchCup = part(new THREE.CylinderGeometry(0.094, 0.094, 0.044, 12), COLORS.ink, { outline: 0.015 });
+  const patchCup = part(new THREE.CylinderGeometry(0.095, 0.095, 0.045, 14), COLORS.ink, { outline: 0.015 });
   patchCup.rotation.x = Math.PI / 2;
-  patchCup.position.set(-0.096, eyeY + 0.004, eyeZ + 0.088);
+  patchCup.position.set(-0.105, 0.255, 0.305);
   patchCup.rotation.y = -0.35;
-  const strap = new THREE.Mesh(new THREE.TorusGeometry(useGlb ? 0.264 : 0.262, 0.018, 6, 18), toon(COLORS.ink));
-  strap.position.set(0, useGlb ? 0.26 : 0.22, useGlb ? -0.015 : 0);
-  strap.rotation.set(Math.PI / 2 - 0.26, 0.35, 0);
+  const strap = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.018, 6, 22), toon(COLORS.ink));
+  strap.position.y = 0.22;
+  strap.rotation.set(Math.PI / 2 - 0.28, 0.35, 0);
   patch.add(patchCup, strap);
   head.add(patch);
   injuries.push(patch);
 
   // 4. Sky-blue fiberglass leg cast with white cotton cuffs (contrasts strongly against white socks).
   const legCast = new THREE.Group();
-  const legCastBody = part(new THREE.CylinderGeometry(0.096, 0.09, 0.19, 10), 0x6ec1e4, { outline: 0.02 });
-  const cuffTop = part(new THREE.CylinderGeometry(0.102, 0.1, 0.038, 10), COLORS.bandage, { outline: 0.015 });
-  cuffTop.position.y = 0.09;
-  const cuffBot = part(new THREE.CylinderGeometry(0.096, 0.096, 0.035, 10), COLORS.bandage, { outline: 0.015 });
-  cuffBot.position.y = -0.088;
+  const legCastBody = part(new THREE.CylinderGeometry(0.098, 0.092, 0.2, 12), 0x6ec1e4, { outline: 0.02 });
+  const cuffTop = part(new THREE.CylinderGeometry(0.104, 0.102, 0.04, 12), COLORS.bandage, { outline: 0.015 });
+  cuffTop.position.y = 0.095;
+  const cuffBot = part(new THREE.CylinderGeometry(0.098, 0.098, 0.035, 12), COLORS.bandage, { outline: 0.015 });
+  cuffBot.position.y = -0.09;
   legCast.add(legCastBody, cuffTop, cuffBot);
-  legCast.position.set(0, -0.095, 0);
+  legCast.position.y = -0.095;
   legL.knee.add(legCast);
   injuries.push(legCast);
 
   // 5. Chunky foam neck brace with dark Velcro strap.
   const brace = new THREE.Group();
-  const foam = part(new THREE.CylinderGeometry(0.155, 0.188, 0.13, 12), 0xe9e3d2, { outline: 0.02 });
-  const velcro = new THREE.Mesh(new THREE.CylinderGeometry(0.174, 0.18, 0.038, 12), toon(0x4a6fa5));
+  const foam = part(new THREE.CylinderGeometry(0.155, 0.185, 0.135, 14), 0xe9e3d2, { outline: 0.02 });
+  const velcro = new THREE.Mesh(new THREE.CylinderGeometry(0.172, 0.178, 0.038, 14), toon(0x4a6fa5));
   brace.add(foam, velcro);
-  brace.position.set(0, useGlb ? 0.035 : 0.02, 0);
+  brace.position.y = 0.02;
   head.add(brace);
   injuries.push(brace);
 
   // 6. High-contrast cartoon X-plaster on the camera-facing (-x) cheek.
   const plaster = new THREE.Group();
-  const p1 = part(new THREE.BoxGeometry(0.145, 0.046, 0.018), COLORS.bandage, { outline: 0.014 });
-  const p2 = part(new THREE.BoxGeometry(0.145, 0.046, 0.018), COLORS.bandage, { outline: 0.014 });
+  const p1 = part(new THREE.BoxGeometry(0.15, 0.048, 0.018), COLORS.bandage, { outline: 0.014 });
+  const p2 = part(new THREE.BoxGeometry(0.15, 0.048, 0.018), COLORS.bandage, { outline: 0.014 });
   p1.rotation.z = Math.PI / 4;
   p2.rotation.z = -Math.PI / 4;
-  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.054, 0.054, 0.022), toon(0xe67e66));
+  const pad = new THREE.Mesh(new THREE.BoxGeometry(0.055, 0.055, 0.022), toon(0xe67e66));
   plaster.add(p1, p2, pad);
-  plaster.position.set(useGlb ? -0.19 : -0.205, useGlb ? 0.15 : 0.12, useGlb ? 0.142 : 0.175);
+  plaster.position.set(-0.205, 0.12, 0.175);
   plaster.rotation.y = -0.82;
   head.add(plaster);
   injuries.push(plaster);
 
   // 7. Second chunky forearm cast on the far arm (armR) so both arms end up in casts.
   const armCastR = new THREE.Group();
-  const castRTube = part(new THREE.CylinderGeometry(0.092, 0.088, 0.2, 10), 0x6ec1e4, { outline: 0.02 });
-  const castRCuff = part(new THREE.CylinderGeometry(0.098, 0.098, 0.04, 10), COLORS.bandage, { outline: 0.014 });
-  castRCuff.position.y = 0.085;
+  const castRTube = part(new THREE.CylinderGeometry(0.095, 0.09, 0.22, 12), 0x6ec1e4, { outline: 0.02 });
+  const castRCuff = part(new THREE.CylinderGeometry(0.1, 0.1, 0.04, 12), COLORS.bandage, { outline: 0.014 });
+  castRCuff.position.y = 0.09;
   armCastR.add(castRTube, castRCuff);
-  armCastR.position.set(0, -0.1, 0.01);
+  armCastR.position.y = -0.11;
   armR.elbow.add(armCastR);
   injuries.push(armCastR);
   for (const o of injuries) o.visible = false;

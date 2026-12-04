@@ -57,6 +57,10 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
   storybook toon look, ink outlines, ribbed knit beanie + pom (`makeBeanie`), sculpted CC0 hiking boot souvenirs (`makeBoot`),
   oversized mismatched eyes, openable mouth, X-eyes/tongue `deadFace`, scruffy hair revealed when the beanie flies off,
   and all 7 side-on readable `injuries[]`.
+- Follow-up (claude, `claude/A2b-gary-head`): the model's realistic head with googly eyes stuck on looked like
+  joke-shop glasses, and the injuries no longer fitted. Gary keeps the new body but gets his big round cartoon head
+  and face back (with the model's hair under the beanie, seen when it's knocked off), so the injuries fit again. Also
+  no more ink streaks across his shirt, and his white socks show above the boots again.
 - **touches:** `src/render/gary-model.ts`, `public/assets/quaternius/gary.glb` (new), `public/assets/CREDITS.md`,
   plus a 4-line preload registration in `src/render/assets.ts`, `docs/screenshots/a2/`, and `TASKS.md`.
 
