@@ -36,7 +36,7 @@ diorama with a fixed side-on camera, and all gameplay happens on one 2D plane.
    mountain (`?at=<x>`).
 
 **Hot files** (several tasks touch them, so coordinate):
-- `src/render/models.ts`: all the 3D models.
+- `src/render/models.ts`: the 3D models (except Gary's, in `gary-model.ts`).
 - `src/render/world.ts`: diorama construction and per-frame prop updates.
 - `src/sim/level.ts`: the mountain's layout.
 - `src/sim/config.ts`: tuning numbers.
@@ -156,8 +156,10 @@ new prop in a lane, not on top of one.
 | File | What lives there |
 | --- | --- |
 | `renderer.ts` | WebGL renderer, camera follow, lights and shadows, gust aim widget, danger line, screen↔world helpers. |
-| `world.ts` | `WorldView`: builds the static diorama (terrain, water, chasm, trees, backdrop) and updates dynamic props (bears, boulders, pillars, shrines, graves). |
-| `models.ts` | **Every 3D model** (Gary, bear, boulder, tree, shrine...). Currently built from primitives. Swap art in here. |
+| `world.ts` | `WorldView`: builds the static diorama (terrain, water, chasm, trees, backdrop) and updates dynamic props (bears, boulders, shrines, graves). |
+| `pillar-view.ts` | Your earth pillars: the rising rock, the windup outline and the collapse warning. Pillars share their shapes. |
+| `models.ts` | **Every 3D model except Gary's** (bear, boulder, tree, shrine...), from `.glb` files with primitive fallbacks. Swap art in here. |
+| `gary-model.ts` | Gary's model: the rig `gary-view.ts` poses, his beanie and boots, his dazed stars. Built from primitives. |
 | `gary-view.ts` | Poses Gary's rig procedurally each frame from his sim state (walk cycle, flail, dive, injuries). When he's dead it copies the ragdoll onto the rig, plus the pancake squash. |
 | `souvenir-view.ts` | Draws the beanies and boots he's lost on the way up. |
 | `fx.ts` | Particles and juice: dust puffs, gust streaks, splats (big on death, small on hard ragdoll bounces), drowning bubbles, the respawn poof, screen shake. |
@@ -167,7 +169,7 @@ new prop in a lane, not on top of one.
 
 ### Swapping in real art
 
-Models come from functions in `models.ts`. The rest of the code relies only on what those functions return:
+Models come from functions in `models.ts` (Gary's in `gary-model.ts`). The rest of the code relies only on what those functions return:
 `makeGary()` returns a `GaryRig` with named joint groups (`hips`, `torso`, `head`, `shoulderL`, `elbowL`, `hipL`,
 `kneeL`, ...) that `gary-view.ts` rotates every frame, and `makeBear()` returns a `BearRig`. To replace a model with a
 glTF, load it, attach its parts or bones to (or expose them as) the same named groups, and return the same rig

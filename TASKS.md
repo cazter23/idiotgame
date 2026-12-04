@@ -54,7 +54,7 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - Gary's look: scruffy, beanie, mismatched eyes, t-shirt, shorts, boots, permanently delighted. The injury
   accessories (head bandage, arm casts, eyepatch, leg cast, neck brace, plaster) still need to attach to him.
 - Coordinate with C1, which needs the limbs as separate parts for the ragdoll. The rig *names* won't change.
-- **touches:** `src/render/models.ts` (`makeGary` only), `public/assets/`
+- **touches:** `src/render/gary-model.ts`, `public/assets/`
 
 ### A3: Environment and props
 - **status:** done · **owner:** gemini · **branch:** `gemini/A3-environment`
@@ -279,6 +279,25 @@ standing around. Worth trying: no prayer (just the thank-you line) when he's sav
   the sky whistles down by height instead of speed, so the whole slide still plays at the faster fall. The bot
   measures the fall time instead of assuming 1.2 s.
 **touches:** `src/sim/config.ts`, `src/render/world.ts`, `src/audio/`, `scripts/bot.ts`, `tests/boulders.test.ts`
+
+### M1: Split the hot files, step 1
+- **status:** done · **owner:** claude · **branch:** `claude/M1-split-hot-files`
+- Gary's model moved out of `models.ts` into `gary-model.ts` (A2 only touches that file now), and the earth-pillar
+  view out of `world.ts` into `pillar-view.ts`. Pure moves: every model and every pillar phase was checked part by part
+  against the old code and comes out the same.
+- Fixed a slow GPU leak found on the way: each wall left about a dozen shapes on the GPU after it sank, and sky-rock
+  halos, landing markers and the bears' eyes (new bears every climb) did the same. Through 10 walls, 5 sky rocks and
+  3 restarts the GPU's geometry count went 130 → 289; now it stays at 127.
+- **touches:** `src/render/models.ts`, `src/render/gary-model.ts` (new), `src/render/gary-view.ts`, `src/render/souvenir-view.ts`,
+  `src/render/world.ts`, `src/render/pillar-view.ts` (new), `AGENTS.md`
+
+### M2: Each hazard in one place
+- **status:** claimed · **owner:** claude · **branch:** `claude/M2-hazard-modules`
+- Adding a hazard meant editing a dozen files (the bear is mentioned in 13). Give each hazard its own sim file (behaviour,
+  collisions, how it kills Gary and throws the ragdoll) and its own render file, so `sim.ts` and `world.ts` loop over
+  hazards without naming any. Move the four existing hazards onto it without changing how they play (the bot's
+  output must match exactly). Then G2's hazards are built on it.
+- **touches:** `src/sim/`, `src/render/`, `tests/architecture.test.ts`, `AGENTS.md`
 
 ## Done
 
