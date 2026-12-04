@@ -190,6 +190,14 @@ Earth pillars only pulse `scale.x` by 6% during the last `1.2 s` before sinking,
 Pressing `R` resets the simulation, HUD, and world cleanly, but `Input.dragStart` is not cleared. Pressing `R` while holding left-click leaves a stale gust arrow on screen that fires into the fresh run on mouse release.
 **touches:** `src/ui/input.ts`, `src/main.ts`
 
+### P11: Spooked bear looks stuck on a hillside
+- **status:** done · **owner:** claude · **branch:** `claude/T4-bear-slope`
+- Found by the human: drop a boulder on a bear and it runs off and gets "stuck" on a slope. It was stopping at the
+  end of its flee range halfway up a 20–26° hill and running in place. Now it stops at the edge of its level ground
+  (`BEAR.fleeMaxSlope`) and cowers there (crouched, head down, trembling); legs only run when it moves, and it tilts
+  to match the ground.
+- **touches:** `src/sim/hazards.ts`, `src/sim/config.ts`, `src/render/world.ts`
+
 ### V4: Polish after A3 (environment art)
 Found reviewing A3; none of it blocks play. (1) At the summit the big red flag sits right on Gary at the moment he
 wins. (2) The reddish tree stumps read as little critters from a distance, which is confusing in a game where Gary

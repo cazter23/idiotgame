@@ -89,3 +89,17 @@ test('hugging the bear from behind is safe until it turns round and sees him', (
   assert.equal(death?.kind, 'mauled', 'once it turns round, it gets him');
   assert.equal(bear.facing, -1, 'and it was facing him when it did');
 });
+
+test('a spooked bear stops on level ground, not halfway up a hillside', () => {
+  for (const [bi, at] of [[0, 1700], [0, 2330], [1, 4500], [1, 5000]] as const) {
+    const sim = mountain(at);
+    ticks(sim, 30);
+    const bear = sim.bears[bi];
+    bear.scare(sim.now, sim.gary.x);
+    ticks(sim, 60 * 4);
+    const slope = Math.abs((sim.slopeAt(bear.x) * 180) / Math.PI);
+    assert.ok(bear.scared(sim.now), 'still spooked (Gary is nearby)');
+    assert.ok(bear.cowering, `bear ${bi + 1} should have stopped running`);
+    assert.ok(slope <= BEAR.fleeMaxSlope, `bear ${bi + 1} stopped on a ${slope.toFixed(0)}° slope at x = ${bear.x.toFixed(0)}`);
+  }
+});

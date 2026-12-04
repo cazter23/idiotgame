@@ -95,6 +95,8 @@ export const BEAR = {
   calmMs: 1500,
   /** How far past its patrol area a spooked bear runs before stopping. [0, 600] */
   fleeRange: 150,
+  /** A spooked bear stops running where the ground gets steeper than this (degrees), rather than halfway up a hill. [0, 45] */
+  fleeMaxSlope: 8,
   /** A boulder hitting the bear faster than this spooks it. [0, 10] */
   boulderScareSpeed: 3,
   /** A gust stronger than this (where it hits the bear) spooks it. [0, 14] */
