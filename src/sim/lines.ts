@@ -144,6 +144,13 @@ export const CAUSES = {
   },
 };
 
+/** Under "Gary made it!" on the summary at the summit. Same deadpan voice as the death causes. */
+export const SUMMIT: Pool = [
+  'He is reaching for the sun. The sun is not reaching back.',
+  'He made it. He has no idea how.',
+  'He thinks he did it all by himself.',
+];
+
 /** A random line from a pool, avoiding `avoid` (the last one said from it) when there's a choice. */
 export function pickLine(pool: Pool, random: () => number, avoid?: string): string {
   const options = pool.length > 1 && avoid !== undefined ? pool.filter((l) => l !== avoid) : pool;

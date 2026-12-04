@@ -157,9 +157,13 @@ export class Pause {
     this.set('running');
   }
 
-  finish(recordEligible: boolean) {
-    if (this.state === 'summary') return;
+  /** Gary just reached the sun: note the climb (and any personal bests) right away, so they count
+   *  even if you restart during his celebration. The summary itself comes up with showSummary(). */
+  recordClimb(recordEligible: boolean) {
     this.summary.show(this.getSim(), recordEligible);
+  }
+
+  showSummary() {
     this.set('summary');
   }
 

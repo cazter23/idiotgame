@@ -221,6 +221,11 @@
 .pause-menu[data-view='summary'] .pause-panel {
   width: min(540px, 92vw);
 }
+.run-quip {
+  margin: 4px 0 0;
+  font-size: 15px;
+  opacity: 0.85;
+}
 .run-details {
   display: grid;
   grid-template-columns: 1.25fr 1fr;
@@ -288,6 +293,10 @@
   .run-details {
     gap: 8px;
     margin: 7px 0;
+  }
+  .run-quip {
+    margin: 0;
+    font-size: 13px;
   }
 }
 @media (orientation: portrait) {
