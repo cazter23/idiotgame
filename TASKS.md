@@ -101,6 +101,12 @@ Title screen, shared volume and screen-shake settings, and a win summary with ti
 The screens share the G4a pause panel. Phone and desktop layouts are shown in `docs/screenshots/g4/`.
 **touches:** `src/ui/`, `src/main.ts`, `src/render/fx.ts`, `README.md`, `docs/screenshots/g4/`
 
+Follow-up (claude, `claude/summit-moment`): Gary gets 2.5 s at the sun (arms up, "hi sun!!!") before the summary
+covers him. The climb and any personal bests are recorded the moment he arrives, so restarting during the
+celebration doesn't lose them. The summary has a deadpan line under its heading again (`SUMMIT` in
+`src/sim/lines.ts`). Still open, small: the title panel sits on top of Gary at base camp, and a `?at=` / `?tune`
+run shows your personal bests without saying that run doesn't count.
+
 ### G4a: Pause
 - **status:** done · **owner:** claude · **branch:** `claude/G4a-pause`
 - P freezes the run on the spot; Esc or the ❚❚ button opens a pause menu (resume, restart, this climb's stats,

@@ -14,6 +14,8 @@ const params = new URLSearchParams(location.search);
 const startX = Number(params.get('at')) || undefined;
 const tuning = params.has('tune');
 const skipTitle = params.has('at') || tuning;
+/** How long Gary celebrates at the sun before the summary comes up. */
+const SUMMIT_CELEBRATION_MS = 2500;
 if (tuning) applySavedTuning(); // before the first Sim, so saved sizes apply too
 
 const container = document.getElementById('game')!;
@@ -44,7 +46,10 @@ async function boot() {
   const renderer = new Renderer(container, sim);
   const hud = new Hud(container);
 
+  /** When Gary reached the sun (sim time), while he celebrates before the summary comes up. */
+  let summitAt: number | null = null;
   function resetClimb() {
+    summitAt = null;
     sim = new Sim({ startX: climbStart });
     renderer.setSim(sim);
     hud.reset();
@@ -85,18 +90,28 @@ async function boot() {
     if (!pause.paused) {
       acc += dt * 1000;
       let ticks = 0;
+      const wasWon = sim.won;
       while (acc >= TICK_MS && ticks < 6) {
         sim.tick();
         acc -= TICK_MS;
         ticks++;
-        if (sim.won) break;
+        if (sim.won && !wasWon) break; // stop on the winning tick, so the climb time is exact
       }
       if (ticks === 6) acc = 0; // way behind (tab was hidden): don't spiral
       const events = sim.drainEvents();
       renderer.onEvents(events);
       hud.onEvents(events);
       audio.update(sim, events);
-      if (events.some((event) => event.type === 'win')) pause.finish(recordEligible);
+      if (events.some((event) => event.type === 'win')) {
+        pause.recordClimb(recordEligible);
+        summitAt = sim.now;
+      }
+      // Let him have his moment at the sun (arms up, "hi sun!!!") before the summary covers it.
+      // Sim time, so pausing during it waits too.
+      if (summitAt !== null && sim.now - summitAt >= SUMMIT_CELEBRATION_MS) {
+        summitAt = null;
+        pause.showSummary();
+      }
     }
     // Paused: keep drawing (so resizing works) but with time stood still.
     renderer.render(pause.paused ? 0 : dt, input);

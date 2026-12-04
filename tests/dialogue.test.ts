@@ -2,7 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { GARY } from '../src/sim/config';
-import { CAUSES, LINES, SHRINE_NAMES } from '../src/sim/lines';
+import { CAUSES, LINES, SHRINE_NAMES, SUMMIT } from '../src/sim/lines';
 import { mountain, run, runUntilDeath, ticks } from './helpers';
 
 /** Every list of Gary's own words. */
@@ -24,7 +24,7 @@ test("Gary's lines are lowercase (or SHOUTED), and short enough for a speech bub
   }
 });
 
-test('death causes are deadpan sentences, and only the ones you caused say "(That was you.)"', () => {
+test('death causes (and the summit line) are deadpan sentences, and only the deaths you caused say "(That was you.)"', () => {
   const yours = Object.values(CAUSES.yours).flat();
   const others = Object.entries(CAUSES)
     .filter(([k]) => k !== 'yours')
@@ -32,6 +32,7 @@ test('death causes are deadpan sentences, and only the ones you caused say "(Tha
   for (const c of [...yours, ...others]) assert.match(c, /^[A-Z].*\.\)?$/, `"${c}"`);
   for (const c of yours) assert.ok(c.endsWith('(That was you.)'), `"${c}"`);
   for (const c of others) assert.ok(!c.includes('That was you'), `"${c}"`);
+  for (const c of SUMMIT) assert.match(c, /^[A-Z][^()]*\.$/, `summit line: "${c}"`);
 });
 
 test('every hazard on the mountain has its own warning shouts and things to yell while chasing it', () => {

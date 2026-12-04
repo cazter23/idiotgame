@@ -1,4 +1,5 @@
 import type { Sim } from '../sim/sim';
+import { pickLine, SUMMIT } from '../sim/lines';
 import { formatClimbTime, parseRecords, tallyDeaths, updateRecords, type RunRecords } from './run-records';
 
 const BESTS_KEY = 'keep-gary-alive:run-records';
@@ -27,6 +28,7 @@ export class RunSummary {
 
     const causes = tallyDeaths(sim.gary.injuries);
     this.root.innerHTML = `
+      <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
       <div class="run-details">
         <div>
           <dl class="run-values">
