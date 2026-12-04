@@ -2,6 +2,7 @@ import { GameAudio } from './audio/game-audio';
 import { Sim } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
+import { setScreenShake } from './render/fx';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { Input } from './ui/input';
@@ -12,6 +13,7 @@ import { applySavedTuning, TunePanel } from './ui/tune';
 const params = new URLSearchParams(location.search);
 const startX = Number(params.get('at')) || undefined;
 const tuning = params.has('tune');
+const skipTitle = params.has('at') || tuning;
 if (tuning) applySavedTuning(); // before the first Sim, so saved sizes apply too
 
 const container = document.getElementById('game')!;
@@ -36,18 +38,25 @@ async function boot() {
   await preloadAssets();
   loading.remove();
 
-  let sim = new Sim({ startX });
+  let climbStart = startX;
+  let recordEligible = !skipTitle;
+  let sim = new Sim({ startX: climbStart });
   const renderer = new Renderer(container, sim);
   const hud = new Hud(container);
 
-  function restart() {
-    sim = new Sim({ startX });
+  function resetClimb() {
+    sim = new Sim({ startX: climbStart });
     renderer.setSim(sim);
     hud.reset();
     input.reset();
+  }
+  function restart() {
+    resetClimb();
     pause.resume();
   }
-  const input = new Input(renderer, () => sim, restart);
+  const input = new Input(renderer, () => sim, () => {
+    if (pause.canRestart) restart();
+  });
   if (tuning) new TunePanel(container, restart);
 
   // Fixed-timestep simulation, rendered every animation frame.
@@ -62,7 +71,13 @@ async function boot() {
       acc = 0; // pick up exactly where we stopped
     },
     onRestart: restart,
-  });
+    onTitle: () => {
+      climbStart = undefined;
+      recordEligible = !tuning;
+      resetClimb();
+    },
+    onScreenShake: setScreenShake,
+  }, !skipTitle);
 
   function frame(t: number) {
     const dt = Math.min(0.1, (t - last) / 1000);
@@ -74,12 +89,14 @@ async function boot() {
         sim.tick();
         acc -= TICK_MS;
         ticks++;
+        if (sim.won) break;
       }
       if (ticks === 6) acc = 0; // way behind (tab was hidden): don't spiral
       const events = sim.drainEvents();
       renderer.onEvents(events);
-      hud.onEvents(events, sim);
+      hud.onEvents(events);
       audio.update(sim, events);
+      if (events.some((event) => event.type === 'win')) pause.finish(recordEligible);
     }
     // Paused: keep drawing (so resizing works) but with time stood still.
     renderer.render(pause.paused ? 0 : dt, input);

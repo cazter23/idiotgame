@@ -20,6 +20,12 @@ interface Streak {
 const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
 const streakGeo = new THREE.PlaneGeometry(1, 0.06);
 
+let screenShakeEnabled = true;
+
+export function setScreenShake(enabled: boolean) {
+  screenShakeEnabled = enabled;
+}
+
 /** Short-lived cartoon effects: dust, gust streaks, splats, bubbles, camera shake. */
 export class Fx {
   private group = new THREE.Group();
@@ -29,13 +35,18 @@ export class Fx {
   /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
   private thudSplats = 0;
   private bubbleT = 0;
-  shake = 0;
+  private shakeAmount = 0;
+
+  get shake() {
+    return screenShakeEnabled ? this.shakeAmount : 0;
+  }
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
   }
 
   clear() {
+    this.shakeAmount = 0;
     this.group.clear();
     this.puffs = [];
     this.streaks = [];
@@ -116,7 +127,7 @@ export class Fx {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
           }
-          this.shake = e.kind === 'flattened' || e.kind === 'smitten' ? 0.5 : 0.3;
+          this.shakeAmount = e.kind === 'flattened' || e.kind === 'smitten' ? 0.5 : 0.3;
           break;
         }
         case 'gust': {
@@ -126,7 +137,7 @@ export class Fx {
         }
         case 'boulderLanded':
           this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5);
-          if (e.god) this.shake = Math.max(this.shake, 0.25);
+          if (e.god) this.shakeAmount = Math.max(this.shakeAmount, 0.25);
           break;
         case 'pillar':
           this.puff(toX(e.x), toY(e.y), 0, 8);
@@ -147,7 +158,7 @@ export class Fx {
             this.thudSplats++;
             this.splat(x, ground, -sim.slopeAt(e.x), 'small');
           }
-          this.shake = Math.max(this.shake, Math.min(0.3, e.speed * 0.025));
+          this.shakeAmount = Math.max(this.shakeAmount, Math.min(0.3, e.speed * 0.025));
           break;
         }
         case 'boulderSmash': {
@@ -157,7 +168,7 @@ export class Fx {
           const n = Math.round(6 + e.r * 0.4);
           this.puff(x, y, 0.3, n, 0x9a8f80, 2.6);
           this.puff(x, y, 0.3, Math.round(n / 2), 0xd9c8aa, 1.6);
-          this.shake = Math.max(this.shake, 0.2);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.2);
           break;
         }
         case 'poof':
@@ -203,6 +214,6 @@ export class Fx {
         this.streaks.splice(i, 1);
       }
     }
-    this.shake = Math.max(0, this.shake - dt * 1.6);
+    this.shakeAmount = Math.max(0, this.shakeAmount - dt * 1.6);
   }
 }
