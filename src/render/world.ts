@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import type { Bear, Chasm, Hazard, Pond, RollingBoulder } from '../sim/hazards';
+import type { Bear, Chasm, Pond, RollingBoulder } from '../sim/hazards';
 import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
 import { part, toon, toonVertexColors } from './materials';
 import { bakeStatic } from './bake';
@@ -106,13 +106,13 @@ function makeTerrainTexture(): THREE.CanvasTexture {
   return tex;
 }
 
+/** Visual height lift (Three.js units) above Chasm.coin so the shiny lure clears foreground spikes and HUD. */
+export const CHASM_COIN_LIFT = 2.9;
+
 /**
  * Builds the static diorama and keeps the dynamic props (bears, boulders,
  * pillars, shrines, graves) in sync with the simulation.
  */
-/** Visual height lift (Three.js units) above Chasm.coin so the shiny lure clears foreground spikes and HUD. */
-export const CHASM_COIN_LIFT = 2.9;
-
 export class WorldView {
   readonly group = new THREE.Group();
   private dynamic = new THREE.Group();
@@ -719,5 +719,3 @@ function hindFoot(rig: BearRig) {
   const foot = new THREE.Vector3(centre.x, box.min.y, centre.z).applyMatrix4(toBody);
   return new THREE.Vector2(foot.x, foot.y);
 }
-
-export type { Hazard };
