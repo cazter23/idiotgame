@@ -127,6 +127,13 @@ class AudioMixer {
         this.cue('impact', EFFECTS.impactGain * loudness);
         break;
       }
+      case 'boulderSmash': {
+        const [small, large] = EFFECTS.gravelRadius;
+        const size = unit((event.r - small) / (large - small));
+        const gain = mix(EFFECTS.gravelGain, size) * this.rockLoudness(sim, event.x);
+        this.cue('gravel', gain, mix(EFFECTS.gravelRate, size));
+        break;
+      }
       case 'death':
         if (event.kind === 'mauled') this.cue('roar', EFFECTS.roarGain);
         this.cue('splat', EFFECTS.splatGain);

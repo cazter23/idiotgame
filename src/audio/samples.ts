@@ -1,5 +1,5 @@
 const CLIPS = [
-  'gust', 'earth', 'impact', 'splash', 'roar', 'splat', 'thud', 'bonk', 'poof', 'shrine',
+  'gust', 'earth', 'impact', 'gravel', 'splash', 'roar', 'splat', 'thud', 'bonk', 'poof', 'shrine',
   'voice-a', 'voice-e', 'voice-i', 'voice-o', 'voice-u',
 ] as const;
 
