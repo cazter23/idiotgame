@@ -30,6 +30,8 @@ export class Input implements AimPreview {
   private hasPointer = false;
   readonly touch?: TouchControls;
   private touchGesture?: TouchGesture;
+  /** While the game is paused, powers don't fire (R still restarts). */
+  paused = false;
 
   constructor(
     private renderer: Renderer,
@@ -47,6 +49,7 @@ export class Input implements AimPreview {
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (this.paused) return;
       if (e.pointerType === 'touch') {
         this.touchDown(e);
         return;
@@ -104,6 +107,7 @@ export class Input implements AimPreview {
         this.onRestart();
         return;
       }
+      if (this.paused) return;
       if (k === 'f' || k === ' ') {
         e.preventDefault();
         const w = this.aimWorld();

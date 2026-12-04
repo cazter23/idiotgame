@@ -96,8 +96,17 @@ A snow zone above about 100 m with slippery ice (low friction), crosswinds, and 
 **touches:** `src/sim/level.ts`, `src/sim/terrain.ts`, `src/render/world.ts`
 
 ### G4: Menus
-Title screen, pause, settings (volume, screen-shake toggle), and a run summary showing deaths by cause.
+Title screen, settings (volume, screen-shake toggle), and a run summary showing deaths by cause. (Pause is done:
+see G4a. Build the rest onto its menu.)
 **touches:** `src/ui/`, `src/main.ts`
+
+### G4a: Pause
+- **status:** done · **owner:** claude · **branch:** `claude/G4a-pause`
+- P freezes the run on the spot; Esc or the ❚❚ button opens a pause menu (resume, restart, this climb's stats,
+  controls). Freezes physics, animation and sound, and blocks powers. Pauses itself when the tab is hidden, the window
+  loses focus, or a phone is turned upright.
+- **touches:** `src/ui/pause.ts` + `pause.css` (new), `src/main.ts`, `src/ui/input.ts`, `src/ui/hud.ts` (controls hint),
+  `src/audio/game-audio.ts` (suspend while paused), `README.md`
 
 ### G5: Touch controls
 - **status:** done · **owner:** gpt · **branch:** `gpt/G5-touch`
