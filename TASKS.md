@@ -87,8 +87,8 @@ already emits `thud` (with speed, and whether it was his head) and `poof` events
 **touches:** `src/audio/` (new), `src/main.ts`, `public/assets/audio/`, `public/assets/CREDITS.md`
 
 ### G2: New hazards (one PR each)
-Beehive ("honey!"), a cliff-edge viewpoint ("pretty!"), poison mushrooms ("snack!"), lightning on the high ridge
-("ooh sparkly"), a mountain goat, an avalanche. Each needs a clear tell and a counter-play using the three powers.
+Beehive ("honey!"), a cliff-edge viewpoint ("pretty!"), poison mushrooms ("snack!"), ~~lightning on the high ridge
+("ooh sparkly")~~ (done, G2a), a mountain goat, an avalanche. Each needs a clear tell and a counter-play using the three powers.
 Build each one the M2 way ("Adding a hazard" in `AGENTS.md`): its own file in `src/sim/hazards/` and `src/render/hazards/`.
 **touches:** `src/sim/hazards/`, `src/render/hazards/`, `src/sim/level.ts`, `src/sim/lines.ts`, `src/sim/config.ts`,
 `src/render/models.ts`, `scripts/bot.ts`, tests
@@ -309,6 +309,29 @@ standing around. Worth trying: no prayer (just the thank-you line) when he's sav
 - **touches:** `src/sim/hazards/` (new, replaces `hazards.ts`), `src/sim/sim.ts`, `src/sim/terrain.ts`,
   `src/render/hazards/` (new), `src/render/world.ts`, `src/render/renderer.ts`, `src/render/coords.ts`,
   `src/render/sky-rock-markers.ts` (new), `src/render/models.ts`, `scripts/bot.ts`, tests, `AGENTS.md`
+
+### G2a: Lightning on the high ridge
+- **status:** done · **owner:** claude · **branch:** `claude/G2a-storm`
+- A little storm cloud full of sparkles hangs over the ridge between the last boulder slope and the summit
+  ("ooh... sparkly!"). Gary stands under it reaching up, sparks fizzing round his hands, and after 2 s it strikes the
+  tallest thing under it. The saves: a pillar beside him, taller than his raised hands, is a lightning rod (it takes
+  the bolt and shatters, and the bang knocks the sparkles out of his head, so he walks on to the sun). Or a strong
+  gust through the cloud blows it apart for a while. Lift him up on a pillar and he's the tallest thing around:
+  zapped, and that was you. A rock from the sky is too short to be a rod.
+- A new way to die, `zapped`: stiff with his arms up for a moment, then he topples. A puff of smoke, not a splat.
+  Thunder is the impact sound and the earth rumble slowed right down (no new sound files).
+- The first hazard built the M2 way: everything it does is in `src/sim/hazards/storm.ts` and
+  `src/render/hazards/storm-view.ts`, and `world.ts` and `renderer.ts` didn't change. Two gaps showed up. A hazard
+  with no physics body couldn't feel your gusts, so every hazard can now have `gustAt()` (one line in `sim.ts`).
+  And a new kind of death still needs small edits in a few shared places: `DeathKind`, the run summary's label,
+  `fx.ts` (smoke instead of a splat) and the audio. Its new `lightning` event is a line in `SimEvent`.
+- Bot: still reaches the sun 10/10 with walls, wind, 900 ms and sky rocks, never dies to the storm (it raises a rod),
+  and every death on the way up is exactly what it was before. Climbs take about 4 s longer and earn one more shrine.
+  About 3.9 s from his "?" to the bolt (the fairness test wants 1.2).
+- **touches:** `src/sim/hazards/storm.ts` (new), `src/render/hazards/storm-view.ts` (new), the hazard lists in both
+  `index.ts` files, `src/sim/level.ts`, `src/sim/config.ts`, `src/sim/lines.ts`, `src/sim/gary.ts`, `src/sim/sim.ts`,
+  `src/render/models.ts`, `src/render/fx.ts`, `src/audio/`, `src/ui/run-records.ts`, `src/ui/tune.ts`, `scripts/bot.ts`,
+  tests, `README.md`, `AGENTS.md`
 
 ## Done
 
