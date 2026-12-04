@@ -236,6 +236,7 @@ it rolls (the physics is a circle).
 - **touches:** `src/sim/sim.ts`, `src/sim/gary.ts`, `src/sim/powers.ts`, `src/sim/config.ts`, `scripts/bot.ts`, tests
 
 ### T6: Stop-and-pray after every boulder save
+- **status:** claimed · **owner:** gpt · **branch:** `gpt/T6-less-praying`
 Since shrines count clean saves (P1) and walls break boulders (P12), Gary stops and prays for `GARY.prayMs` (1.8 s)
 after nearly every boulder he's saved from, even beside a shrine he already built. On the slopes that's a lot of
 standing around. Worth trying: no prayer (just the thank-you line) when he's saved near an existing shrine. Check with
