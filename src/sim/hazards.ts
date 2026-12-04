@@ -185,6 +185,11 @@ export class Bear implements Hazard {
     return now < this.scaredUntil;
   }
 
+  /** Spooked and done running: it hunkers down until Gary's gone. */
+  get cowering() {
+    return this.scared(this.ctx.now) && this.driveVx === 0;
+  }
+
   lurePoint(): Pt {
     return { x: this.body.position.x, y: this.body.position.y };
   }
@@ -235,6 +240,11 @@ export class Bear implements Hazard {
       const lo = this.def.minX - BEAR.fleeRange;
       const hi = this.def.maxX + BEAR.fleeRange;
       if ((this.x < lo && this.fleeDir < 0) || (this.x > hi && this.fleeDir > 0)) vx = 0;
+      // Don't run off up (or down) a hillside: stop at the edge of the level ground and cower there.
+      const ahead = this.x + this.fleeDir * 45;
+      const t = this.ctx.terrain;
+      const slope = Math.atan2(t.heightAt(ahead + 10) - t.heightAt(ahead - 10), 20);
+      if (Math.abs(slope) > (BEAR.fleeMaxSlope * Math.PI) / 180) vx = 0;
       this.driveVx = vx;
     } else {
       if (this.x > this.def.maxX) this.dir = -1;

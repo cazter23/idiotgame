@@ -592,9 +592,21 @@ export class WorldView {
     rig.root.position.set(toX(b.x), toY(b.body.position.y), z + (zTo - z) * Math.min(1, dt * 5));
     const face = b.facing;
     rig.root.rotation.y = face > 0 ? -0.35 : Math.PI + 0.35;
+    // Stand along the ground rather than level, so it doesn't look perched on a slope. The model faces +x,
+    // so tilting about its own z axis pitches the nose up or down; flip it when it faces left.
+    const ground = -this.sim.slopeAt(b.x);
+    const pitch = face > 0 ? ground : -ground;
+    rig.root.rotation.z += (pitch - rig.root.rotation.z) * Math.min(1, dt * 8);
+    // Legs only run when it's actually going somewhere. Spooked and done running, it cowers:
+    // crouched, head down, trembling.
+    const moving = Math.abs(b.body.velocity.x) > 0.2;
+    const cower = b.cowering;
     const speed = scared ? 22 : 7;
-    rig.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * speed + (i % 2 ? Math.PI : 0)) * (scared ? 0.7 : 0.35)));
-    rig.body.position.y = Math.abs(Math.sin(t * speed)) * 0.04;
+    const stride = moving ? (scared ? 0.7 : 0.35) : 0;
+    rig.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * speed + (i % 2 ? Math.PI : 0)) * stride));
+    rig.body.position.y = cower ? -0.12 : moving ? Math.abs(Math.sin(t * speed)) * 0.04 : 0;
+    rig.body.position.x = cower ? Math.sin(t * 55) * 0.018 : 0;
+    rig.head.rotation.z = cower ? -0.3 : 0;
     for (const e of rig.eyes) e.scale.setScalar(scared ? 1.6 : 1);
     // The maul: rear up and swipe.
     const since = (now - b.maulAt) / 1000;
