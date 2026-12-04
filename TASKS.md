@@ -48,21 +48,14 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `docs/`, `public/assets/`
 
 ### A2: Real Gary model
-- **status:** done · **owner:** gemini · **branch:** `gemini/A2-gary-model`
-- Replaced the primitive Gary in `makeGary()` with an articulated CC0 human rig (`public/assets/quaternius/gary.glb`,
-  assembled from Quaternius's *Ultimate Modular Men* — `Adventurer.glb` short-sleeve T-shirt/arms/hands, `Casual.glb`
-  shorts/legs/head/scruffy hair, `Farmer.glb` hiking boots — split cleanly along the skeleton joints into 13 zero-rotation
-  movable parts, 4.7k tris / 102 KB).
-- Keeps the exact `GaryRig` interface and pivot hierarchy for `gary-view.ts` posing and the C1 ragdoll. Retains Gary's
-  storybook toon look, ink outlines, ribbed knit beanie + pom (`makeBeanie`), sculpted CC0 hiking boot souvenirs (`makeBoot`),
-  oversized mismatched eyes, openable mouth, X-eyes/tongue `deadFace`, scruffy hair revealed when the beanie flies off,
-  and all 7 side-on readable `injuries[]`.
-- Follow-up (claude, `claude/A2b-gary-head`): the model's realistic head with googly eyes stuck on looked like
-  joke-shop glasses, and the injuries no longer fitted. Gary keeps the new body but gets his big round cartoon head
-  and face back (with the model's hair under the beanie, seen when it's knocked off), so the injuries fit again. Also
-  no more ink streaks across his shirt, and his white socks show above the boots again.
-- **touches:** `src/render/gary-model.ts`, `public/assets/quaternius/gary.glb` (new), `public/assets/CREDITS.md`,
-  plus a 4-line preload registration in `src/render/assets.ts`, `docs/screenshots/a2/`, and `TASKS.md`.
+- **status:** done · **owner:** gemini, then claude · **branch:** `gemini/A2-gary-model`, `claude/A2c-gary-polish`
+- Tried: a CC0 Quaternius human (`gemini/A2-gary-model`), then that body with Gary's cartoon head
+  (`claude/A2b-gary-head`). Both looked worse than the primitive Gary: a realistic model and a toy face are two styles
+  stuck together. Reverted.
+- Kept the primitive toy Gary and polished him in the same style (`claude/A2c-gary-polish`): t-shirt sleeves and
+  collar, a shirt hem, shorts with legs, mitten hands with thumbs, sticky-out ears, scruffy tufts under the beanie,
+  a folded beanie cuff, red-striped socks, and rounded boots with soles and laces. Same rig, sizes and injuries.
+- **touches:** `src/render/gary-model.ts`
 
 ### A3: Environment and props
 - **status:** done · **owner:** gemini · **branch:** `gemini/A3-environment`

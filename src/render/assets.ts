@@ -34,8 +34,6 @@ const ASSET_PATHS = {
   flagRed: 'assets/kaykit/flag_red.glb',
   // Grab3D articulated low-poly bear (kept as a multi-node rig)
   bear: 'assets/grab3d/bear.glb',
-  // Quaternius Ultimate Modular Men articulated Gary rig
-  gary: 'assets/quaternius/gary.glb',
 } as const;
 
 export type AssetId = keyof typeof ASSET_PATHS;
@@ -125,13 +123,12 @@ function flattenStaticScene(rawScene: THREE.Group): CachedAsset {
   };
 }
 
-/** Convert an articulated glTF rig (e.g. bear, gary) in-place, preserving its named pivot hierarchy. */
+/** Convert an articulated glTF rig (e.g. bear) in-place, preserving its named pivot hierarchy. */
 function prepareRigScene(scene: THREE.Group): CachedAsset {
   scene.traverse((o) => {
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
-    m.userData.matNames = mats.map((raw) => raw.name || '');
     const converted = mats.map((raw) => toToonMaterial(raw).mat);
     m.material = converted.length === 1 ? converted[0] : converted;
   });
@@ -155,7 +152,7 @@ export function preloadAssets(): Promise<void> {
       const url = `${base}${relPath}`;
       try {
         const gltf = await loader.loadAsync(url);
-        const prepared = id === 'bear' || id === 'gary' ? prepareRigScene(gltf.scene) : flattenStaticScene(gltf.scene);
+        const prepared = id === 'bear' ? prepareRigScene(gltf.scene) : flattenStaticScene(gltf.scene);
         cache.set(id, prepared);
       } catch (err) {
         console.warn(`[assets] failed to load ${id} (${url}), using primitive fallback:`, err);

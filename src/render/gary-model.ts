@@ -1,41 +1,26 @@
 import * as THREE from 'three';
-import { cloneRawAsset } from './assets';
 import { outline, part, toon } from './materials';
 import { COLORS as SHARED } from './models';
 
-// Gary's model: clones the preloaded CC0 articulated Quaternius human rig (gary.glb) into the
-// named GaryRig pivot hierarchy that gary-view.ts poses every frame and the ragdoll drives after
-// death, with primitive fallbacks if the asset fails to load.
+// Gary's model, built from primitives: a rig of named joints that gary-view.ts poses every frame and the
+// ragdoll drives when he dies, plus the beanie and boot he loses and the stars he sees when dazed.
+// To swap in real art (A2), keep what makeGary() returns the same shape (GaryRig), and nothing else changes.
 
 const COLORS = {
-  skin: 0xffd3ab,
-  shirt: 0xf6b93b,
-  shirtTrim: 0xe8a82a,
-  shorts: 0x3b6fd4,
-  boot: 0x6e4526,
-  bootSole: 0x472b17,
-  sock: 0xfaf8f2,
-  beanie: 0xe6483e,
-  beanieCuff: 0xd13830,
-  hair: 0x5c3b22,
-  bandage: 0xf5efe2,
+  skin: 0xffd1a6,
+  shirt: 0xf2b134,
+  shorts: 0x3b6bb5,
+  boot: 0x6b4423,
+  sock: 0xffffff,
+  shirtDark: 0xd9952a,
+  beanie: 0xe0473c,
+  beanieCuff: 0xc63a30,
+  hair: 0x5b3a1e,
+  sole: 0x3f2814,
+  bandage: 0xf5f1e6,
   ink: SHARED.ink,
 };
 
-/** Exact art-direction toon colours keyed by material name inside public/assets/quaternius/gary.glb. */
-const GLB_MAT_COLORS: Record<string, number> = {
-  Skin: COLORS.skin,
-  Shirt: COLORS.shirt,
-  ShirtTrim: COLORS.shirtTrim,
-  Shorts: COLORS.shorts,
-  Sock: COLORS.sock,
-  Boot: COLORS.boot,
-  BootSole: COLORS.bootSole,
-  Hair: COLORS.hair,
-};
-
-/** Uniform visual scale applied inside Gary's body group so his face & silhouette read at z = 25. */
-const RIG_SCALE = 1.2;
 
 export interface GaryRig {
   root: THREE.Group;
@@ -66,69 +51,75 @@ export interface GaryRig {
 }
 
 function limb(len: number, radius: number, color: number) {
-  // A capsule hanging down from its pivot (primitive fallback only).
+  // A capsule hanging down from its pivot.
   const g = new THREE.CapsuleGeometry(radius, len - radius * 2, 4, 10);
   g.translate(0, -len / 2, 0);
   return part(g, color, { outline: 0.025 });
 }
 
-/** Apply our exact storybook toon palette and crisp ink outlines to an articulated gary.glb part. */
-function styleGaryPart(
-  obj: THREE.Object3D,
-  worldOutline: number,
-  opts: { thinMats?: Record<string, number>; noOutlineMats?: Set<string> } = {},
-) {
-  obj.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh || m.name === 'outline') return;
-    const matNames = (m.userData.matNames as string[] | undefined) ?? [];
-    const primary = matNames[0] ?? '';
-    const hex = GLB_MAT_COLORS[primary];
-    if (hex !== undefined) {
-      m.material = toon(hex);
-    }
-    m.castShadow = true;
-    m.receiveShadow = true;
-    if (opts.noOutlineMats?.has(primary)) return;
-    const thickness = opts.thinMats?.[primary] ?? worldOutline;
-    if (thickness > 0) outline(m, thickness / RIG_SCALE);
-  });
+// Shapes shared by every Gary (and his souvenirs), so restarts don't make new ones.
+const EAR_GEO = new THREE.SphereGeometry(0.06, 10, 8);
+const HAND_GEO = new THREE.SphereGeometry(0.07, 10, 8);
+const THUMB_GEO = new THREE.SphereGeometry(0.032, 8, 6);
+const SLEEVE_GEO = (() => {
+  // Narrow at the top so it blends into the shoulder, flared at the hem.
+  const g = new THREE.CylinderGeometry(0.066, 0.078, 0.14, 12);
+  g.translate(0, -0.06, 0);
+  return g;
+})();
+const SHORTS_LEG_GEO = (() => {
+  const g = new THREE.CylinderGeometry(0.09, 0.1, 0.13, 12);
+  g.translate(0, -0.075, 0);
+  return g;
+})();
+const SOCK_STRIPE_GEO = new THREE.CylinderGeometry(0.068, 0.068, 0.025, 12);
+const BOOT_UPPER_GEO = (() => {
+  const g = new THREE.CapsuleGeometry(0.072, 0.1, 4, 12);
+  g.rotateX(Math.PI / 2);
+  return g;
+})();
+const BOOT_SOLE_GEO = new THREE.BoxGeometry(0.15, 0.03, 0.25);
+const LACE_GEO = new THREE.BoxGeometry(0.08, 0.012, 0.014);
+const TUFT_GEO = new THREE.ConeGeometry(0.045, 0.13, 5);
+
+const doubleCache = new Map<number, THREE.MeshToonMaterial>();
+/** A toon material visible from inside too (for the open beanie cuff). */
+function toonDouble(color: number) {
+  let m = doubleCache.get(color);
+  if (!m) {
+    m = toon(color).clone();
+    m.side = THREE.DoubleSide;
+    doubleCache.set(color, m);
+  }
+  return m;
+}
+
+/** A few brown tufts poking out under the back and sides of the beanie. */
+function makeHairTufts() {
+  const g = new THREE.Group();
+  const mat = toon(COLORS.hair);
+  // Angle round the head (0 = straight back), and how much it droops.
+  for (const [a, tilt] of [
+    [0, 0.5],
+    [0.55, 0.7],
+    [-0.55, 0.7],
+    [1.05, 0.9],
+    [-1.05, 0.9],
+  ]) {
+    const t = new THREE.Mesh(TUFT_GEO, mat);
+    const r = 0.25;
+    t.position.set(Math.sin(a) * r, 0.22, -Math.cos(a) * r);
+    // Point outward and down from the head.
+    t.rotation.order = 'YXZ';
+    t.rotation.y = -a;
+    t.rotation.x = -Math.PI / 2 - tilt;
+    g.add(t);
+  }
+  return g;
 }
 
 /**
- * Just the scruffy hair from the model's head (its face is dropped), on top of the cartoon skull. It sits inside the
- * beanie, so you only see it when the beanie gets knocked off.
- */
-function scruffyHair(glbHead: THREE.Object3D): THREE.Object3D | null {
-  const drop: THREE.Object3D[] = [];
-  let hair = false;
-  glbHead.traverse((o) => {
-    const name = ((o.userData.matNames as string[] | undefined) ?? [])[0];
-    if ((o as THREE.Mesh).isMesh && name !== undefined) {
-      if (name === 'Hair') hair = true;
-      else drop.push(o);
-    }
-  });
-  if (!hair) return null;
-  for (const o of drop) o.removeFromParent();
-  // No ink on the hair: its tufts overlap, and the outline showed through as black streaks.
-  styleGaryPart(glbHead, 0);
-  // The model's skull is centred about 0.24 up with a radius of about 0.22; ours is 0.2 up with a radius of 0.25.
-  const fit = new THREE.Group();
-  fit.scale.setScalar(HAIR_FIT.scale);
-  fit.position.set(0, HAIR_FIT.y, HAIR_FIT.z);
-  fit.add(glbHead);
-  return fit;
-}
-
-/** How tall his boots are compared with the model's (they hid his socks). */
-const BOOT_SQUASH = 0.7;
-
-/** Moves the model's hair onto our skull (any bigger and it pokes through the beanie). */
-const HAIR_FIT = { scale: 1, y: 0.2 - 0.24, z: 0 };
-
-/**
- * Gary: a cheerful, scruffy hiker in a beanie, sized so his boots touch the bottom of the
+ * Gary: a cheerful hiker in a beanie, sized so his boots touch the bottom of the
  * 16 px physics circle. Faces +z (toward the camera) in his local frame.
  */
 export function makeGary(): GaryRig {
@@ -137,78 +128,57 @@ export function makeGary(): GaryRig {
   root.add(body);
   // Rendered a bit bigger than his physics circle so you can read his face.
   const scaler = new THREE.Group();
-  scaler.scale.setScalar(RIG_SCALE);
+  scaler.scale.setScalar(1.2);
   scaler.position.y = 0.05; // keeps his boots on the ground at 1.2x
   body.add(scaler);
 
-  const raw = cloneRawAsset('gary');
-  const partNames = [
-    'hips',
-    'torso',
-    'head',
-    'upperArmL',
-    'foreArmL',
-    'upperArmR',
-    'foreArmR',
-    'thighL',
-    'shinL',
-    'bootL',
-    'thighR',
-    'shinR',
-    'bootR',
-  ] as const;
-  const glbParts = raw ? Object.fromEntries(partNames.map((n) => [n, raw.getObjectByName(n)])) : null;
-  const useGlb = glbParts !== null && partNames.every((n) => glbParts[n] !== undefined);
-
-  // Hips & Torso.
   const hips = new THREE.Group();
   hips.position.set(0, 0.12, 0);
   scaler.add(hips);
+  const shorts = part(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 12), COLORS.shorts);
+  shorts.position.y = 0.02;
+  hips.add(shorts);
+  // A dark waistband where the shirt tucks in, so he reads as shirt + shorts rather than one blob.
+  const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.035, 12), toon(COLORS.shirtDark));
+  hem.position.y = 0.11;
+  hips.add(hem);
 
   const torso = new THREE.Group();
   torso.position.set(0, 0.1, 0);
   hips.add(torso);
+  const chest = part(new THREE.CapsuleGeometry(0.19, 0.16, 4, 12), COLORS.shirt);
+  chest.position.y = 0.17;
+  chest.scale.set(1, 1, 0.85);
+  torso.add(chest);
+  // T-shirt collar.
+  const collarGeo = new THREE.TorusGeometry(0.105, 0.018, 6, 14);
+  collarGeo.rotateX(Math.PI / 2);
+  const collar = new THREE.Mesh(collarGeo, toon(COLORS.shirtDark));
+  collar.position.y = 0.42;
+  torso.add(collar);
 
+  // Head.
   const head = new THREE.Group();
-  head.position.set(0, 0.48, 0);
+  head.position.set(0, 0.5, 0);
   torso.add(head);
-
-  if (useGlb) {
-    const hipsMesh = glbParts.hips!;
-    styleGaryPart(hipsMesh, 0.026);
-    hips.add(hipsMesh);
-
-    const torsoMesh = glbParts.torso!;
-    // The shirt's trim and the bit of neck sit just inside the shirt: their own outlines poked through it as
-    // black streaks across his chest. The shirt's outline already traces the whole torso.
-    styleGaryPart(torsoMesh, 0.028, { noOutlineMats: new Set(['ShirtTrim', 'Skin']) });
-    torso.add(torsoMesh);
-
-    // The model's own head is a realistic adult one: googly eyes on it looked like joke-shop glasses. He keeps the
-    // big round cartoon head (that's what makes his face readable side-on), with the model's scruffy hair under it.
-    const hair = scruffyHair(glbParts.head!);
-    if (hair) head.add(hair);
-  } else {
-    head.position.set(0, 0.5, 0);
-    const shorts = part(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 12), COLORS.shorts);
-    shorts.position.y = 0.02;
-    hips.add(shorts);
-    const chest = part(new THREE.CapsuleGeometry(0.19, 0.16, 4, 12), COLORS.shirt);
-    chest.position.y = 0.17;
-    chest.scale.set(1, 1, 0.85);
-    torso.add(chest);
-  }
-
-  // Head: a big round cartoon skull, the same with or without the model.
   const skull = part(new THREE.SphereGeometry(0.25, 20, 16), COLORS.skin);
   skull.position.y = 0.2;
   head.add(skull);
-  const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
-  nose.position.set(0, 0.16, 0.25);
-  head.add(nose);
   const hat = makeBeanie();
   hat.position.y = 0.23;
   head.add(hat);
+  const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
+  nose.position.set(0, 0.16, 0.25);
+  head.add(nose);
+  // Sticky-out ears: from the side-on camera the near one is a big part of his silhouette.
+  for (const side of [-1, 1]) {
+    const ear = part(EAR_GEO, COLORS.skin, { outline: 0.015 });
+    ear.position.set(side * 0.245, 0.15, -0.01);
+    ear.scale.set(0.55, 1, 0.8);
+    head.add(ear);
+  }
+  // Scruffy tufts sticking out under the back and sides of the beanie.
+  head.add(makeHairTufts());
   // Big mismatched eyes, obviously.
   const eyeL = part(new THREE.SphereGeometry(0.085, 14, 10), 0xffffff, { outline: 0.018 });
   eyeL.position.set(-0.1, 0.25, 0.2);
@@ -247,67 +217,51 @@ export function makeGary(): GaryRig {
   head.add(deadFace);
 
   // Arms.
-  const mkArm = (side: -1 | 1) => {
+  const mkArm = (side: number) => {
     const shoulder = new THREE.Group();
-    shoulder.position.set(side * (useGlb ? 0.205 : 0.22), useGlb ? 0.36 : 0.32, 0);
+    shoulder.position.set(side * 0.22, 0.32, 0);
     torso.add(shoulder);
+    // Short sleeve over a bare upper arm, so it reads as a t-shirt.
+    shoulder.add(limb(0.24, 0.055, COLORS.skin));
+    const sleeve = part(SLEEVE_GEO, COLORS.shirt, { outline: 0.022 });
+    shoulder.add(sleeve);
     const elbow = new THREE.Group();
     elbow.position.y = -0.22;
     shoulder.add(elbow);
-
-    if (useGlb) {
-      const upper = side < 0 ? glbParts.upperArmL! : glbParts.upperArmR!;
-      styleGaryPart(upper, 0.022);
-      shoulder.add(upper);
-
-      const fore = side < 0 ? glbParts.foreArmL! : glbParts.foreArmR!;
-      // Slightly lighter outline on forearms/hands so sculpted fingers stay crisp.
-      styleGaryPart(fore, 0.015);
-      elbow.add(fore);
-    } else {
-      shoulder.add(limb(0.24, 0.065, COLORS.shirt));
-      elbow.add(limb(0.22, 0.055, COLORS.skin));
-      const hand = part(new THREE.SphereGeometry(0.07, 10, 8), COLORS.skin, { outline: 0.02 });
-      hand.position.y = -0.24;
-      elbow.add(hand);
-    }
+    elbow.add(limb(0.22, 0.055, COLORS.skin));
+    // Mitten hand with a thumb.
+    const hand = part(HAND_GEO, COLORS.skin, { outline: 0.02 });
+    hand.position.y = -0.24;
+    hand.scale.set(0.85, 1.1, 1);
+    elbow.add(hand);
+    const thumb = part(THUMB_GEO, COLORS.skin, { outline: 0.012 });
+    thumb.position.set(0, -0.215, 0.06);
+    elbow.add(thumb);
     return { shoulder, elbow };
   };
   const armL = mkArm(-1);
   const armR = mkArm(1);
 
   // Legs.
-  const mkLeg = (side: -1 | 1) => {
+  const mkLeg = (side: number) => {
     const hip = new THREE.Group();
-    hip.position.set(side * (useGlb ? 0.11 : 0.1), 0, 0);
+    hip.position.set(side * 0.1, 0, 0);
     hips.add(hip);
+    hip.add(limb(0.26, 0.075, COLORS.skin));
+    // Shorts legs, so the shorts aren't a skirt.
+    const shortsLeg = part(SHORTS_LEG_GEO, COLORS.shorts, { outline: 0.022 });
+    hip.add(shortsLeg);
     const knee = new THREE.Group();
     knee.position.y = -0.24;
     hip.add(knee);
-
-    let boot: THREE.Object3D;
-    if (useGlb) {
-      const thigh = side < 0 ? glbParts.thighL! : glbParts.thighR!;
-      styleGaryPart(thigh, 0.022, { thinMats: { Skin: 0.016 } });
-      hip.add(thigh);
-
-      const shin = side < 0 ? glbParts.shinL! : glbParts.shinR!;
-      styleGaryPart(shin, 0.018);
-      knee.add(shin);
-
-      boot = side < 0 ? glbParts.bootL! : glbParts.bootR!;
-      styleGaryPart(boot, 0.022);
-      // Squashed a little so his white socks show above the boots. The sole stays where it was, on the ground.
-      boot.scale.y = BOOT_SQUASH;
-      boot.position.set(0, -0.26 + 0.05 * BOOT_SQUASH, 0.035);
-      knee.add(boot);
-    } else {
-      hip.add(limb(0.26, 0.075, COLORS.skin));
-      knee.add(limb(0.2, 0.065, COLORS.sock));
-      boot = makeBoot();
-      boot.position.set(0, -0.21, 0.04);
-      knee.add(boot);
-    }
+    knee.add(limb(0.2, 0.065, COLORS.sock));
+    // A red stripe round the top of each sock, to match the beanie.
+    const stripe = new THREE.Mesh(SOCK_STRIPE_GEO, toon(COLORS.beanie));
+    stripe.position.y = -0.07;
+    knee.add(stripe);
+    const boot = makeBoot();
+    boot.position.set(0, -0.21, 0.04);
+    knee.add(boot);
     return { hip, knee, boot };
   };
   const legL = mkLeg(-1);
@@ -427,45 +381,47 @@ export function makeGary(): GaryRig {
   };
 }
 
-/** Gary's knit beanie with folded ribbed cuff & pom-pom. Origin at the bottom rim. Also used for souvenirs. */
+/** Gary's beanie, pom included. Origin at the bottom rim. Also used for the lost-beanie souvenir. */
 export function makeBeanie(): THREE.Group {
   const g = new THREE.Group();
-  // Closed low-poly knit dome (no open rim shadow acne; head mesh casts Gary's shadow).
-  const capGeo = new THREE.SphereGeometry(0.255, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.52);
-  capGeo.scale(1.0, 1.08, 1.06);
-  const cap = part(capGeo, COLORS.beanie, { outline: 0.024 });
+  const cap = part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie);
+  // Open hemisphere casts/receives shadow acne along its rim; let the skull cast Gary's head shadow.
   cap.castShadow = false;
   cap.receiveShadow = false;
   g.add(cap);
-
-  // Cozy folded knit brim cuff wrapping the bottom edge.
-  const cuffGeo = new THREE.TorusGeometry(0.248, 0.044, 7, 16);
-  cuffGeo.rotateX(Math.PI / 2);
-  cuffGeo.scale(1.0, 1.15, 1.06);
-  const cuff = part(cuffGeo, COLORS.beanieCuff, { outline: 0.02 });
-  cuff.position.y = 0.018;
+  // Folded-up cuff round the bottom.
+  const cuffGeo = new THREE.CylinderGeometry(0.262, 0.268, 0.07, 18, 1, true);
+  const cuff = part(cuffGeo, COLORS.beanieCuff, { outline: 0.022 });
+  cuff.material = toonDouble(COLORS.beanieCuff);
+  cuff.position.y = 0.025;
   cuff.castShadow = false;
   cuff.receiveShadow = false;
   g.add(cuff);
-
-  // Warm-white faceted pom-pom on top.
-  const pom = part(new THREE.IcosahedronGeometry(0.075, 1), COLORS.sock, { outline: 0.018 });
-  pom.position.y = 0.295;
+  const pom = part(new THREE.SphereGeometry(0.075, 10, 8), 0xffffff);
+  pom.position.y = 0.27;
   pom.castShadow = false;
   pom.receiveShadow = false;
   g.add(pom);
   return g;
 }
 
-/** One of Gary's sculpted CC0 hiking boots, centred. Also used for the lost-boot souvenir. */
+/** One of Gary's boots, centred. Also used for the lost-boot souvenir. */
 export function makeBoot(): THREE.Object3D {
-  const raw = cloneRawAsset('gary');
-  const boot = raw?.getObjectByName('bootR');
-  if (boot) {
-    styleGaryPart(boot, 0.022);
-    return boot;
+  const g = new THREE.Group();
+  // A rounded, chunky upper on a darker sole, with a couple of laces. Same size as the old box boot.
+  const upper = part(BOOT_UPPER_GEO, COLORS.boot, { outline: 0.02 });
+  upper.position.set(0, 0.008, 0.005);
+  upper.scale.set(1, 0.72, 1);
+  g.add(upper);
+  const sole = part(BOOT_SOLE_GEO, COLORS.sole, { outline: 0.015 });
+  sole.position.y = -0.04;
+  g.add(sole);
+  for (const z of [0.0, 0.045]) {
+    const lace = new THREE.Mesh(LACE_GEO, toon(0xffffff));
+    lace.position.set(0, 0.05, z);
+    g.add(lace);
   }
-  return part(new THREE.BoxGeometry(0.15, 0.1, 0.24), COLORS.boot, { outline: 0.02 });
+  return g;
 }
 
 /** A flat 5-point star, for cartoon daze. */
