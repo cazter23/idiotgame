@@ -171,12 +171,17 @@ class AudioMixer {
     for (const rock of sim.hazards) {
       if (!(rock instanceof RollingBoulder) || rock.removed || rock.body.velocity.y < WHISTLE.minSpeed) continue;
       const distanceGain = this.rockLoudness(sim, rock.x);
-      if (distanceGain === 0 || sim.terrain.heightAt(rock.x) - rock.body.bounds.max.y < WHISTLE.minClearance) continue;
-      const speed = unit((rock.body.velocity.y - WHISTLE.minSpeed) / (WHISTLE.fullSpeed - WHISTLE.minSpeed));
-      const gain = distanceGain * mix(WHISTLE.gain, speed);
+      const clearance = sim.terrain.heightAt(rock.x) - rock.body.bounds.max.y;
+      if (distanceGain === 0 || clearance < WHISTLE.minClearance) continue;
+      // A rock from the sky slides down as it nears the ground: by height, so the whole slide plays however fast
+      // they're tuned to fall. A rolling boulder bouncing down the slope whistles by how fast it's dropping.
+      const fallen = rock.godMade
+        ? unit(1 - clearance / POWERS.boulder.dropHeight)
+        : unit((rock.body.velocity.y - WHISTLE.minSpeed) / (WHISTLE.fullSpeed - WHISTLE.minSpeed));
+      const gain = distanceGain * mix(WHISTLE.gain, fallen);
       if (gain <= level) continue;
       level = gain;
-      pitch = mix(WHISTLE.pitch, speed);
+      pitch = mix(WHISTLE.pitch, fallen);
     }
     const now = this.context.currentTime;
     this.whistleLevel.gain.setTargetAtTime(level, now, WHISTLE.glide);

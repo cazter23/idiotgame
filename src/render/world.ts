@@ -833,9 +833,15 @@ export class WorldView {
     }
   }
 
-  /** Red target reticles where god-boulders are about to land. */
+  /** Red target reticles where god-boulders are about to land: while they wind up, and all the way down. */
   private updateMarkers(t: number) {
-    const pend = this.sim.powers.pending;
+    const sim = this.sim;
+    const pend = sim.powers.pending.map((p) => p.x);
+    for (const h of sim.hazards) {
+      const b = h as RollingBoulder;
+      const falling = b.godMade && b.body.velocity.y > 2;
+      if (h.kind === 'boulder' && falling && sim.terrain.heightAt(b.x) - b.body.position.y > b.radius + 6) pend.push(b.x);
+    }
     while (this.markers.length < pend.length) {
       const m = new THREE.Group();
       const ring = new THREE.Mesh(
@@ -853,10 +859,10 @@ export class WorldView {
       this.markers.push(m);
     }
     this.markers.forEach((m, i) => {
-      const p = pend[i];
-      m.visible = !!p;
-      if (!p) return;
-      m.position.set(toX(p.x), toY(this.sim.terrain.heightAt(p.x)) + 0.5, 0.6);
+      const x = pend[i];
+      m.visible = x !== undefined;
+      if (x === undefined) return;
+      m.position.set(toX(x), toY(sim.terrain.heightAt(x)) + 0.5, 0.6);
       m.scale.setScalar(1 + Math.sin(t * 25) * 0.12);
     });
   }

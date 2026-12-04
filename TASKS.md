@@ -267,6 +267,19 @@ standing around. Worth trying: no prayer (just the thank-you line) when he's sav
 `npm run bot` before and after.
 **touches:** `src/sim/sim.ts`, `tests/shrines.test.ts`
 
+### T7: Rocks from the sky fall faster
+- **status:** done · **owner:** claude · **branch:** `claude/T7-faster-sky-rocks`
+- A rock from the sky took 1.15 s to land: 0.45 s of windup, then a slow start from 520 px up. Once Gary spots a
+  rolling boulder he has about 1.3 s, so even after a quick reaction the rock always landed too late. In
+  `npm run bot -- --smash`, the bot never got past slope 1.
+- Now it takes about 0.5 s: `POWERS.boulder.windupMs` 450 → 150, `dropSpeed` 6 → 18. With `--smash` the bot reaches
+  the sun 10/10 (median 96 s, 1.4 deaths per climb; it was 0/10). Walls and wind are unchanged. With 900 ms
+  reactions, rocks are still too slow on slope 1 (8/10, lots of deaths), and walls are the answer there.
+- The red landing marker stays up until the rock lands (it used to vanish when the rock appeared). A rock from
+  the sky whistles down by height instead of speed, so the whole slide still plays at the faster fall. The bot
+  measures the fall time instead of assuming 1.2 s.
+**touches:** `src/sim/config.ts`, `src/render/world.ts`, `src/audio/`, `scripts/bot.ts`, `tests/boulders.test.ts`
+
 ## Done
 
 - Phaser prototype: core loop, Gary's brain, the four hazards, three powers, earned shrine checkpoints.
