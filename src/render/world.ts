@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import type { Bear, Chasm, Pond, RollingBoulder } from '../sim/hazards';
+import { Chasm, Pond, type Bear, type RollingBoulder } from '../sim/hazards';
 import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
 import { part, toon, toonVertexColors } from './materials';
 import { bakeStatic } from './bake';
@@ -138,8 +138,8 @@ export class WorldView {
     scene.add(this.group);
     scene.add(this.dynamic);
     this.buildTerrain();
-    for (const p of sim.ponds) this.buildPond(p);
-    for (const c of sim.chasms) this.buildChasm(c);
+    for (const p of sim.hazardsOf(Pond)) this.buildPond(p);
+    for (const c of sim.hazardsOf(Chasm)) this.buildChasm(c);
     this.buildScenery();
     this.buildBackdrop();
     this.buildLandmarks();
@@ -158,8 +158,10 @@ export class WorldView {
     this.markers = [];
     this.shrineCount = 0;
     this.graveCount = 0;
-    this.fish.forEach((f, i) => (f.pond = sim.ponds[i]));
-    this.coins.forEach((c, i) => (c.chasm = sim.chasms[i]));
+    const ponds = sim.hazardsOf(Pond);
+    const chasms = sim.hazardsOf(Chasm);
+    this.fish.forEach((f, i) => (f.pond = ponds[i]));
+    this.coins.forEach((c, i) => (c.chasm = chasms[i]));
   }
 
   // ------------------------------------------------------------------ static

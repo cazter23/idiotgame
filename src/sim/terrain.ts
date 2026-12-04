@@ -34,6 +34,11 @@ export class Terrain {
     Matter.Composite.add(world, this.bodies);
   }
 
+  /** Ground slope at x in radians (y down, so uphill to the right is negative). */
+  slopeAt(x: number) {
+    return Math.atan2(this.heightAt(x + 10) - this.heightAt(x - 10), 20);
+  }
+
   /** Surface height at x (the deepest surface if there are vertical walls, e.g. a chasm floor). */
   heightAt(x: number): number {
     let best = -Infinity;

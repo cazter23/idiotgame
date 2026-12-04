@@ -5,6 +5,7 @@ import Matter from 'matter-js';
 import { BEAR, GARY } from '../src/sim/config';
 import { CAUSES, LINES } from '../src/sim/lines';
 import { mountain, run, runUntilDeath, ticks } from './helpers';
+import { Bear } from '../src/sim/hazards';
 
 test('left alone, Gary drowns in the first pond', () => {
   const death = runUntilDeath(mountain(650), 20);
@@ -45,7 +46,7 @@ test('Gary telegraphs before charging: "?" first, then the lure line', () => {
 test('a strong gust at the bear spooks it, and Gary loses interest in a spooked bear', () => {
   const sim = mountain(1700);
   run(sim, 6, (s) => s.gary.state === 'obsess');
-  const bear = sim.bears[0];
+  const bear = sim.hazardsOf(Bear)[0];
   const y = bear.body.position.y;
   sim.powers.gust(bear.x - 60, y, bear.x + 200, y);
   assert.ok(bear.scared(sim.now), 'bear should be spooked');
@@ -56,7 +57,7 @@ test('a strong gust at the bear spooks it, and Gary loses interest in a spooked 
 test('a spooked bear runs away from Gary, never back through him', () => {
   const sim = mountain(1700);
   run(sim, 6, (s) => s.gary.state === 'obsess');
-  const bear = sim.bears[0];
+  const bear = sim.hazardsOf(Bear)[0];
   assert.ok(sim.gary.x < bear.x);
   // Something lands on its far (uphill) side: it still mustn't bolt back down through Gary.
   bear.scare(sim.now, bear.x + 50);
@@ -67,7 +68,7 @@ test('after you spook the bear, Gary can walk past it without it turning on him'
   const sim = mountain(1700);
   run(sim, 8, (s) => s.gary.state === 'obsess');
   ticks(sim, 15);
-  const bear = sim.bears[0];
+  const bear = sim.hazardsOf(Bear)[0];
   const y = bear.body.position.y;
   sim.powers.gust(bear.x - 60, y, bear.x + 200, y);
   run(sim, 20, (s) => bear.passed || !s.gary.alive);
@@ -78,7 +79,7 @@ test('after you spook the bear, Gary can walk past it without it turning on him'
 test('hugging the bear from behind is safe until it turns round and sees him', () => {
   const sim = mountain(1700);
   run(sim, 6, (s) => s.gary.state === 'obsess');
-  const bear = sim.bears[0];
+  const bear = sim.hazardsOf(Bear)[0];
   const g = sim.gary;
   // Bear at the bottom of its patrol, walking away from him: he'll catch up with its back.
   Matter.Body.setPosition(bear.body, { x: bear.def.minX, y: bear.body.position.y });
@@ -96,7 +97,7 @@ test('a spooked bear stops on level ground, not halfway up a hillside', () => {
   for (const [bi, at] of [[0, 1700], [0, 2330], [1, 4500], [1, 5000]] as const) {
     const sim = mountain(at);
     ticks(sim, 30);
-    const bear = sim.bears[bi];
+    const bear = sim.hazardsOf(Bear)[bi];
     bear.scare(sim.now, sim.gary.x);
     ticks(sim, 60 * 4);
     const slope = Math.abs((sim.slopeAt(bear.x) * 180) / Math.PI);

@@ -1,0 +1,162 @@
+import Matter from 'matter-js';
+import { BEAR, CAT, GARY, RAGDOLL } from '../config';
+import type { BearDef, Pt } from '../level';
+import type { Gary } from '../gary';
+import { CAUSES } from '../lines';
+import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+
+/** A bear on patrol: "BEAR!! HUG!!" It mauls what's in front of it. Spook it with a gust or a boulder. */
+export class Bear implements Hazard {
+  readonly kind = 'bear';
+  readonly id = nextHazardId();
+  readonly lureText = 'BEAR!! HUG!!';
+  get lureRadius() {
+    return BEAR.lureRadius;
+  }
+  ignoredUntil = 0;
+  passed = false;
+  removed = false;
+  readonly body: Matter.Body;
+  dir = 1;
+  scaredUntil = 0;
+  fleeDir = 1;
+  /** Set when the bear gets Gary. The renderer plays the toss. */
+  maulAt = -1e9;
+  private driveVx = 0;
+
+  constructor(
+    private ctx: Ctx,
+    readonly def: BearDef,
+  ) {
+    this.body = Matter.Bodies.rectangle((def.minX + def.maxX) / 2, def.y, 74, 44, {
+      chamfer: { radius: 16 },
+      density: 0.004,
+      friction: 0.05,
+      frictionStatic: 0,
+      label: 'bear',
+      collisionFilter: { category: CAT.bear, mask: 0xffffffff, group: 0 },
+    });
+    Matter.Body.setInertia(this.body, Infinity);
+    Matter.Composite.add(ctx.world, this.body);
+  }
+
+  get x() {
+    return this.body.position.x;
+  }
+
+  /** Which way the bear is facing, for drawing. */
+  get facing() {
+    return this.scared(this.ctx.now) ? this.fleeDir : this.dir;
+  }
+
+  scared(now: number) {
+    return now < this.scaredUntil;
+  }
+
+  /** Spooked and done running: it hunkers down until Gary's gone. */
+  get cowering() {
+    return this.scared(this.ctx.now) && this.driveVx === 0;
+  }
+
+  lurePoint(): Pt {
+    return { x: this.body.position.x, y: this.body.position.y };
+  }
+
+  alluring(now: number) {
+    return !this.scared(now);
+  }
+
+  checkPassed(g: Gary) {
+    if (g.x > this.def.maxX + 110 && g.x > this.x + 80) this.passed = true;
+  }
+
+  scare(now: number, fromX: number) {
+    if (this.scared(now)) return;
+    this.scaredUntil = now + BEAR.scaredMs;
+    // It runs away from Gary if he's around, whatever spooked it: never back down the hill through him.
+    const g = this.ctx.gary;
+    const away = g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius * 1.5 ? this.x - g.x : this.x - fromX;
+    this.fleeDir = away >= 0 ? 1 : -1;
+    this.ctx.message('The bear is spooked and runs off.');
+  }
+
+  obsess(g: Gary, now: number): boolean {
+    const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
+    // It only mauls what's in front of it. Hug it from behind and it keeps plodding along until it
+    // turns round at the end of its patrol and sees him: that's your window.
+    const inFront = (Math.sign(g.x - this.x) || this.facing) === this.facing;
+    if (d < GARY.radius + (inFront ? BEAR.reach : BEAR.backReach) && g.alive) {
+      this.maulAt = now;
+      this.ctx.killGary(g.line(CAUSES.mauled), 'mauled');
+    }
+    return d < BEAR.dangerDistance;
+  }
+
+  update(now: number) {
+    const g = this.ctx.gary;
+    // It won't calm down while Gary's still around (close enough to notice it), so once you've
+    // spooked it he can walk past, rather than it turning back on him halfway.
+    if (this.scared(now) && g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius) {
+      this.scaredUntil = Math.max(this.scaredUntil, now + BEAR.calmMs);
+    }
+    const scared = this.scared(now);
+    // A spooked bear cowers out of his way (the renderer draws it stepping back), so he walks past
+    // instead of shoving it up the hill.
+    this.body.collisionFilter.mask = scared ? 0xffffffff & ~CAT.gary : 0xffffffff;
+    if (scared) {
+      let vx = this.fleeDir * BEAR.fleeSpeed;
+      const lo = this.def.minX - BEAR.fleeRange;
+      const hi = this.def.maxX + BEAR.fleeRange;
+      if ((this.x < lo && this.fleeDir < 0) || (this.x > hi && this.fleeDir > 0)) vx = 0;
+      // Don't run off up (or down) a hillside: stop at the edge of the level ground and cower there.
+      const slope = this.ctx.terrain.slopeAt(this.x + this.fleeDir * 45);
+      if (Math.abs(slope) > (BEAR.fleeMaxSlope * Math.PI) / 180) vx = 0;
+      this.driveVx = vx;
+    } else {
+      if (this.x > this.def.maxX) this.dir = -1;
+      if (this.x < this.def.minX) this.dir = 1;
+      this.driveVx = this.dir * BEAR.patrolSpeed;
+    }
+  }
+
+  applyDrive() {
+    Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.body.velocity.y });
+  }
+
+  owns(body: Matter.Body) {
+    return body === this.body;
+  }
+
+  /** A boulder slamming into it spooks it. */
+  struck(now: number, fromX: number, speed: number) {
+    if (speed > BEAR.boulderScareSpeed) this.scare(now, fromX);
+  }
+
+  /** So does a strong enough gust: it runs off the way the wind blows. */
+  gusted(now: number, strength: number, dx: number) {
+    if (strength > BEAR.gustScareStrength) this.scare(now, this.x - dx * 100);
+  }
+
+  reset() {
+    Matter.Body.setPosition(this.body, { x: (this.def.minX + this.def.maxX) / 2, y: this.def.y });
+    Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+    this.scaredUntil = 0;
+    this.maulAt = -1e9;
+  }
+}
+
+export const BEAR_TYPE: HazardType = {
+  fromLevel: (ctx, level) => level.bears.map((d) => new Bear(ctx, d)),
+  deaths: {
+    // The bear swats him back down the mountain, spinning.
+    mauled: ({ g, facing, killerAt, spawn, pose }) => {
+      const dir = killerAt ? Math.sign(g.x - killerAt.x) || -facing : -facing;
+      spawn.vel = { x: dir * RAGDOLL.bearTossX, y: -RAGDOLL.bearTossY };
+      spawn.spin = dir * RAGDOLL.bearSpin;
+      spawn.ignore = CAT.bear;
+      spawn.ignoreMs = 600;
+      Object.assign(pose, { shL: -2.2, shR: 1.2, hipL: -1.2, knL: 0.4 });
+      return { lost: 'beanie' };
+    },
+  },
+};

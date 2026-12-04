@@ -7,7 +7,8 @@ import { TUNING } from '../src/sim/config';
 import { knobs, parseConfigDocs } from '../src/ui/config-docs';
 
 const SIM = join(import.meta.dirname, '../src/sim');
-const simFiles = readdirSync(SIM).filter((f) => f.endsWith('.ts'));
+// Every .ts file under src/sim/, subfolders included (the hazards live in src/sim/hazards/).
+const simFiles = readdirSync(SIM, { recursive: true }).map(String).filter((f) => f.endsWith('.ts'));
 
 test('the simulation never imports three.js or touches the page', () => {
   for (const f of simFiles) {

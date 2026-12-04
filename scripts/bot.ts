@@ -12,7 +12,7 @@
 
 import { Sim } from '../src/sim/sim';
 import { TICK_MS, TUNING } from '../src/sim/config';
-import type { Hazard, RollingBoulder } from '../src/sim/hazards';
+import type { Bear, Chasm, Hazard, RollingBoulder } from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
 
 const args = process.argv.slice(2);
@@ -127,7 +127,7 @@ function play(seed: number): Result {
         break;
       }
       case 'bear': {
-        const bear = sim.bears.find((b) => b === lock)!;
+        const bear = lock as Bear;
         if (!bear.scared(now)) {
           const s = Math.sign(bear.x - g.x) || 1;
           const y = bear.body.position.y;
@@ -137,7 +137,7 @@ function play(seed: number): Result {
         break;
       }
       case 'chasm': {
-        const c = sim.chasms.find((h) => h === lock)!.def;
+        const c = (lock as Chasm).def;
         if (g.x > c.x1 && g.x < c.x2) {
           // On the bridge or already falling in: throw him over to the far side.
           sim.powers.gust(g.x - 50, g.y + 20, g.x + 200, g.y - 140);
