@@ -39,7 +39,7 @@ export class Input implements AimPreview {
     private onRestart: () => void,
   ) {
     const el = renderer.canvas;
-    if (navigator.maxTouchPoints > 0) {
+    if (matchMedia('(pointer: coarse)').matches) {
       const game = el.parentElement!;
       this.touch = new TouchControls(game, this.onRestart);
       game.addEventListener('pointerdown', (event) => {

@@ -3,7 +3,7 @@ import './pause.css';
 
 export type PauseState = 'running' | 'paused' | 'menu';
 
-const touch = () => navigator.maxTouchPoints > 0;
+const touch = () => matchMedia('(pointer: coarse)').matches;
 
 /**
  * Pausing. Two ways in:
