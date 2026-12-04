@@ -8,6 +8,41 @@ import { COLORS } from './models';
 /** The collapse warning (cracks, glow, timer bar, falling pebbles) starts this long before a pillar sinks. */
 const WARN_MS = 1600;
 
+/** Where the cracks run across a pillar's front face: [x, y, length, angle]. */
+const CRACKS = [
+  [-0.22, -0.35, 0.52, -0.55],
+  [0.18, -0.55, 0.48, 0.62],
+  [-0.05, -0.78, 0.6, -0.35],
+  [0.24, -0.26, 0.34, 0.85],
+] as const;
+
+// Every pillar is the same shape (for a given width), so they all share one set of shapes and fixed materials.
+// Each pillar used to make its own, and they stayed on the GPU after it sank, a dozen or so per wall, until
+// the page was reloaded. Only the materials a pillar tints during its warning are its own (see clear()).
+const CRACK_SHAPES = CRACKS.map(([, , len]) => new THREE.BoxGeometry(len, 0.055, 0.02));
+const PEBBLE_SHAPE = new THREE.DodecahedronGeometry(0.08, 0);
+const BAR_BACK_MAT = new THREE.MeshBasicMaterial({ color: 0x1b1d2b });
+const GHOST_MAT = new THREE.LineBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.8 });
+const shapesByWidth = new Map<number, ReturnType<typeof makeShapes>>();
+
+function makeShapes(w: number) {
+  const barW = w * 0.92;
+  return {
+    rock: new THREE.BoxGeometry(w, 1, 2.2),
+    grass: new THREE.BoxGeometry(w + 0.08, 0.16, 2.3),
+    barBack: new THREE.BoxGeometry(barW + 0.06, 0.14, 0.02),
+    timerFill: new THREE.BoxGeometry(barW, 0.09, 0.03),
+    ghost: new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 1, 2.2)),
+  };
+}
+
+/** The shapes for pillars of width w (only changes if you tune the width). */
+function shapesFor(w: number) {
+  let shapes = shapesByWidth.get(w);
+  if (!shapes) shapesByWidth.set(w, (shapes = makeShapes(w)));
+  return shapes;
+}
+
 interface PillarParts {
   mesh: THREE.Group;
   ghost: THREE.LineSegments;
@@ -37,13 +72,14 @@ export class PillarView {
       live.add(p.id);
       let v = this.pillars.get(p.id);
       if (!v) {
+        const shapes = shapesFor(w);
         const mesh = new THREE.Group();
-        const rock = part(new THREE.BoxGeometry(w, 1, 2.2), 0x8a7462, { outline: 0.03 });
+        const rock = part(shapes.rock, 0x8a7462, { outline: 0.03 });
         const rockMat = (rock.material as THREE.MeshToonMaterial).clone();
         rock.material = rockMat;
         rock.position.y = -0.5;
         rock.name = 'rock';
-        const grass = part(new THREE.BoxGeometry(w + 0.08, 0.16, 2.3), COLORS.grass, { outline: 0.02 });
+        const grass = part(shapes.grass, COLORS.grass, { outline: 0.02 });
         const grassMat = (grass.material as THREE.MeshToonMaterial).clone();
         grass.material = grassMat;
         grass.position.y = -0.06;
@@ -51,28 +87,19 @@ export class PillarView {
         // Jagged fracture cracks on the front face, revealed as the pillar is about to collapse.
         const cracks = new THREE.Group();
         const crackMat = toon(0x231a15);
-        for (const [cx, cy, len, ang] of [
-          [-0.22, -0.35, 0.52, -0.55],
-          [0.18, -0.55, 0.48, 0.62],
-          [-0.05, -0.78, 0.6, -0.35],
-          [0.24, -0.26, 0.34, 0.85],
-        ]) {
-          const seg = new THREE.Mesh(new THREE.BoxGeometry(len, 0.055, 0.02), crackMat);
+        CRACKS.forEach(([cx, cy, , ang], i) => {
+          const seg = new THREE.Mesh(CRACK_SHAPES[i], crackMat);
           seg.position.set(cx, cy, 1.12);
           seg.rotation.z = ang;
           cracks.add(seg);
-        }
+        });
         cracks.visible = false;
 
         // Shrinking warning bar tucked under the front grass lip so remaining hold time reads at a glance.
         const timerBar = new THREE.Group();
-        const barW = w * 0.92;
-        const barBg = new THREE.Mesh(
-          new THREE.BoxGeometry(barW + 0.06, 0.14, 0.02),
-          new THREE.MeshBasicMaterial({ color: 0x1b1d2b }),
-        );
+        const barBg = new THREE.Mesh(shapes.barBack, BAR_BACK_MAT);
         const timerMat = new THREE.MeshBasicMaterial({ color: 0xffc93c });
-        const timerFill = new THREE.Mesh(new THREE.BoxGeometry(barW, 0.09, 0.03), timerMat);
+        const timerFill = new THREE.Mesh(shapes.timerFill, timerMat);
         timerFill.position.z = 0.01;
         timerBar.add(barBg, timerFill);
         timerBar.position.set(0, -0.22, 1.16);
@@ -80,19 +107,15 @@ export class PillarView {
 
         // Small rock pebbles that shake loose and tumble down during collapse warning.
         const pebbles: THREE.Mesh[] = [];
-        const pebbleGeo = new THREE.DodecahedronGeometry(0.08, 0);
         for (let i = 0; i < 4; i++) {
-          const pb = part(pebbleGeo, 0x7a6555, { outline: 0.014 });
+          const pb = part(PEBBLE_SHAPE, 0x7a6555, { outline: 0.014 });
           pb.visible = false;
           mesh.add(pb);
           pebbles.push(pb);
         }
 
         mesh.add(rock, grass, cracks, timerBar);
-        const ghost = new THREE.LineSegments(
-          new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 1, 2.2)),
-          new THREE.LineBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.8 }),
-        );
+        const ghost = new THREE.LineSegments(shapes.ghost, GHOST_MAT);
         v = { mesh, ghost, rockMat, grassMat, cracks, timerBar, timerFill, timerMat, pebbles };
         this.pillars.set(p.id, v);
         this.parent.add(mesh, ghost);

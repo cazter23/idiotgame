@@ -33,6 +33,11 @@ export interface BearRig {
   eyes: THREE.Mesh[];
 }
 
+// Every bear's eyes are the same shape, so they share them (each climb makes new bears, and their own eyes
+// used to stay on the GPU).
+const BEAR_EYE = new THREE.SphereGeometry(0.06, 10, 8);
+const BEAR_PUPIL = new THREE.SphereGeometry(0.032, 8, 6);
+
 /** A big friendly-looking bear, built facing +x. Body size matches the 74x44 px physics box. */
 export function makeBear(): BearRig {
   const root = new THREE.Group();
@@ -76,9 +81,9 @@ export function makeBear(): BearRig {
       // Expressive cartoon eyes mounted on the head so scared bulging reads clearly from side-on.
       const eyes: THREE.Mesh[] = [];
       for (const z of [-0.21, 0.05]) {
-        const eye = part(new THREE.SphereGeometry(0.06, 10, 8), 0xffffff, { outline: 0.014 });
+        const eye = part(BEAR_EYE, 0xffffff, { outline: 0.014 });
         eye.position.set(0.27, 0.11, z);
-        const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), toon(COLORS.ink));
+        const pupil = new THREE.Mesh(BEAR_PUPIL, toon(COLORS.ink));
         pupil.position.set(0.044, 0, z > 0 ? 0.012 : -0.012);
         eye.add(pupil);
         head.add(eye);
@@ -123,9 +128,9 @@ export function makeBear(): BearRig {
   head.add(nose);
   const eyes: THREE.Mesh[] = [];
   for (const z of [-0.17, 0.17]) {
-    const eye = part(new THREE.SphereGeometry(0.06, 10, 8), 0xffffff, { outline: 0.015 });
+    const eye = part(BEAR_EYE, 0xffffff, { outline: 0.015 });
     eye.position.set(0.2, 0.13, z);
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.032, 8, 6), toon(COLORS.ink));
+    const pupil = new THREE.Mesh(BEAR_PUPIL, toon(COLORS.ink));
     pupil.position.set(0.045, 0, Math.sign(z) * 0.01);
     eye.add(pupil);
     head.add(eye);
@@ -204,6 +209,9 @@ export function fitRockToCircle(model: THREE.Object3D, r: number): Float32Array 
   return reach.map((h) => h * s);
 }
 
+/** Sky rocks' halos, one per size, shared (a new one per rock stayed on the GPU after the rock was gone). */
+const haloShapes = new Map<number, THREE.TorusGeometry>();
+
 /** A lumpy low-poly boulder matching its physics circle radius r (units). */
 export function makeBoulder(r: number, god: boolean, variant = 0) {
   const group = new THREE.Group();
@@ -238,10 +246,9 @@ export function makeBoulder(r: number, god: boolean, variant = 0) {
   }
 
   if (god) {
-    const halo = new THREE.Mesh(
-      new THREE.TorusGeometry(r * 1.25, 0.05, 6, 24),
-      toon(0xfff3a0, { emissive: 0xffd84a }),
-    );
+    let ring = haloShapes.get(r);
+    if (!ring) haloShapes.set(r, (ring = new THREE.TorusGeometry(r * 1.25, 0.05, 6, 24)));
+    const halo = new THREE.Mesh(ring, toon(0xfff3a0, { emissive: 0xffd84a }));
     halo.name = 'halo';
     group.add(halo);
   }

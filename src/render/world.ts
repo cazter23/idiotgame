@@ -48,6 +48,13 @@ const DECOR_FRONT_Z = -3.7;
 const DECOR_BACK_Z = -6.5;
 const BOTTOM_PX = 3900;
 
+// Landing markers share their shapes and materials: new ones are made after each restart, and each used to
+// leave its own on the GPU.
+const MARKER_RING = new THREE.RingGeometry(0.35, 0.47, 24);
+const MARKER_RING_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false });
+const MARKER_BEAM = new THREE.PlaneGeometry(0.08, 14);
+const MARKER_BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.35, depthWrite: false });
+
 /** Small deterministic RNG so scenery is the same every run. */
 function rng(seed: number) {
   return () => {
@@ -683,14 +690,8 @@ export class WorldView {
     }
     while (this.markers.length < pend.length) {
       const m = new THREE.Group();
-      const ring = new THREE.Mesh(
-        new THREE.RingGeometry(0.35, 0.47, 24),
-        new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false }),
-      );
-      const beam = new THREE.Mesh(
-        new THREE.PlaneGeometry(0.08, 14),
-        new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.35, depthWrite: false }),
-      );
+      const ring = new THREE.Mesh(MARKER_RING, MARKER_RING_MAT);
+      const beam = new THREE.Mesh(MARKER_BEAM, MARKER_BEAM_MAT);
       beam.position.y = 7;
       ring.renderOrder = 10;
       m.add(ring, beam);
