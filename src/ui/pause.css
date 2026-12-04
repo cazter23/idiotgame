@@ -162,6 +162,18 @@
 .pause-menu[data-view='title'] .pause-title {
   font-size: clamp(38px, 6vw, 62px);
 }
+@media (min-width: 960px) and (pointer: fine) {
+  .menu-title .pause-menu {
+    justify-content: flex-end;
+    padding-inline-end: clamp(32px, 5vw, 80px);
+  }
+  .pause-menu[data-view='title'] .pause-panel {
+    width: min(620px, 49vw);
+  }
+  .pause-menu[data-view='title'] .pause-title {
+    font-size: clamp(38px, 4.8vw, 62px);
+  }
+}
 .title-pitch {
   margin: 12px auto 18px;
   font-size: 16px;
@@ -225,6 +237,11 @@
   margin: 4px 0 0;
   font-size: 15px;
   opacity: 0.85;
+}
+.run-practice {
+  margin: 6px 0 0;
+  color: #ffe57a;
+  font-size: 13px;
 }
 .run-details {
   display: grid;

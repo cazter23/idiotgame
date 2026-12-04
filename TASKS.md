@@ -104,8 +104,13 @@ The screens share the G4a pause panel. Phone and desktop layouts are shown in `d
 Follow-up (claude, `claude/summit-moment`): Gary gets 2.5 s at the sun (arms up, "hi sun!!!") before the summary
 covers him. The climb and any personal bests are recorded the moment he arrives, so restarting during the
 celebration doesn't lose them. The summary has a deadpan line under its heading again (`SUMMIT` in
-`src/sim/lines.ts`). Still open, small: the title panel sits on top of Gary at base camp, and a `?at=` / `?tune`
-run shows your personal bests without saying that run doesn't count.
+`src/sim/lines.ts`).
+
+### G4b: Title and summary polish
+- **status:** done · **owner:** gpt · **branch:** `gpt/G4b-title-polish`
+Frame Gary beside the title panel at base camp on wide desktops. Explain on the summary that `?at=` and
+`?tune` practice climbs don't count toward personal bests.
+**touches:** `src/ui/pause.css`, `src/ui/run-summary.ts`, `docs/screenshots/g4b/`
 
 ### G4a: Pause
 - **status:** done · **owner:** claude · **branch:** `claude/G4a-pause`

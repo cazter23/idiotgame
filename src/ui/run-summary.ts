@@ -29,6 +29,7 @@ export class RunSummary {
     const causes = tallyDeaths(sim.gary.injuries);
     this.root.innerHTML = `
       <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
+      ${recordEligible ? '' : '<p class="run-practice">This practice climb doesn’t count toward your bests.</p>'}
       <div class="run-details">
         <div>
           <dl class="run-values">
