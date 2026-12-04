@@ -113,8 +113,8 @@ export const CHASM = {
 };
 
 export const BOULDERS = {
-  /** How close a rolling boulder has to be for him to want to catch it. [50, 800] */
-  lureRadius: 260,
+  /** How close a rolling boulder has to be for him to want to catch it. Further = earlier warning ("?"). [50, 800] */
+  lureRadius: 450,
   /** He only chases boulders moving faster than this. [0, 5] */
   chaseMinSpeed: 1.2,
   /** A boulder hitting him faster than this kills him. [1, 15] */

@@ -1,0 +1,170 @@
+// A bot that plays the whole mountain like a decent human: it waits a reaction time after Gary
+// locks onto something, then uses the obvious save for that hazard. Run it after changing tuning
+// numbers to see how a full climb plays out.
+//
+//   npm run bot                                10 runs, 600 ms reactions
+//   npm run bot -- 900 20                      20 runs, 900 ms reactions (a slower player)
+//   npm run bot -- 600 10 BOULDERS.lureRadius=450 POWERS.earth.windupMs=250
+//                                              try tuning changes without editing config.ts
+//
+// It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
+
+import { Sim } from '../src/sim/sim';
+import { TUNING } from '../src/sim/config';
+import type { Hazard, RollingBoulder } from '../src/sim/hazards';
+import type { DeathKind } from '../src/sim/gary';
+
+const args = process.argv.slice(2);
+/** -v: print the story of each death. */
+const verbose = args.includes('-v');
+const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-'));
+const reactionMs = Number(nums[0] ?? 600);
+const runs = Number(nums[1] ?? 10);
+const maxMinutes = Number(nums[2] ?? 8);
+for (const a of args.filter((a) => a.includes('='))) {
+  const [path, value] = a.split('=');
+  const keys = path.split('.');
+  let obj: Record<string, unknown> = TUNING as unknown as Record<string, unknown>;
+  for (const k of keys.slice(0, -1)) obj = obj[k] as Record<string, unknown>;
+  const last = keys[keys.length - 1];
+  if (typeof obj?.[last] !== 'number') throw new Error(`unknown tuning number: ${path}`);
+  obj[last] = Number(value);
+  console.log(`  (with ${path} = ${value})`);
+}
+
+interface Result {
+  won: boolean;
+  seconds: number;
+  deaths: Partial<Record<DeathKind, number>>;
+  /** Where each death happened, by hazard zone. */
+  where: Record<string, number>;
+  shrines: number;
+  denied: number;
+}
+
+function zoneOf(sim: Sim, x: number) {
+  const l = sim.level;
+  if (x < l.ponds[0].x2 + 150) return 'pond 1';
+  if (x < l.bears[0].maxX + 250) return 'bear 1';
+  if (x < l.chasms[0].x2 + 60) return 'chasm';
+  if (x < l.boulderZones[0].toX + 80) return 'slope 1';
+  if (x < l.ponds[1].x2 + 150) return 'pond 2';
+  if (x < l.bears[1].maxX + 250) return 'bear 2';
+  return 'slope 2';
+}
+
+function play(seed: number): Result {
+  const sim = new Sim({ seed });
+  const r: Result = { won: false, seconds: 0, deaths: {}, where: {}, shrines: 0, denied: 0 };
+  let lock: Hazard | null = null;
+  let lockAt = 0;
+  let lastActAt = -1e9;
+  const walled = new Set<number>();
+
+  for (let i = 0; i < maxMinutes * 3600; i++) {
+    sim.tick();
+    for (const e of sim.drainEvents()) {
+      if (e.type === 'death') {
+        r.deaths[e.kind] = (r.deaths[e.kind] ?? 0) + 1;
+        const z = zoneOf(sim, e.x);
+        r.where[z] = (r.where[z] ?? 0) + 1;
+        if (verbose) {
+          const pillars = sim.powers.pillars.map((p) => `${p.phase}@${Math.round(p.x - e.x)}`).join(' ');
+          const boulders = sim.hazards
+            .filter((h): h is RollingBoulder => h.kind === 'boulder')
+            .map((b) => `${Math.round(b.x - e.x)}:${b.speed.toFixed(1)}`)
+            .join(' ');
+          console.log(
+            `  seed ${seed} ${(sim.now / 1000).toFixed(1)}s ${z}: ${e.cause} | locked ${lock?.kind ?? '-'} ` +
+              `${((sim.now - lockAt) / 1000).toFixed(2)}s ago | pillars ${pillars || '-'} | boulders dx:speed ${boulders || '-'}`,
+          );
+        }
+      }
+      if (e.type === 'shrine') r.shrines++;
+      if (e.type === 'denied') r.denied++;
+      if (e.type === 'win') r.won = true;
+    }
+    if (r.won) break;
+    const g = sim.gary;
+    if (!g.alive) {
+      lock = null;
+      continue;
+    }
+    const now = sim.now;
+
+    // What's about to kill him: what he's locked onto, or a boulder rolling at him.
+    const threat = g.target ?? sim.hazards.find((h) => h.threatens?.(g)) ?? null;
+    if (threat !== lock) {
+      lock = threat;
+      lockAt = now;
+    }
+    if (!lock || now - lockAt < reactionMs || now - lastActAt < 500) continue;
+    const act = () => (lastActAt = now);
+
+    switch (lock.kind) {
+      case 'pond': {
+        // Fish him out once he's under, throwing him toward the far bank.
+        if (g.inWater && g.diving) {
+          sim.powers.gust(g.x - 50, g.y + 30, g.x + 120, g.y - 160);
+          act();
+        }
+        break;
+      }
+      case 'bear': {
+        const bear = sim.bears.find((b) => b === lock)!;
+        if (!bear.scared(now)) {
+          const s = Math.sign(bear.x - g.x) || 1;
+          const y = bear.body.position.y;
+          sim.powers.gust(bear.x - 60 * s, y, bear.x + 200 * s, y);
+          act();
+        }
+        break;
+      }
+      case 'chasm': {
+        const c = sim.chasms.find((h) => h === lock)!.def;
+        if (g.x > c.x1 && g.x < c.x2) {
+          // On the bridge or already falling in: throw him over to the far side.
+          sim.powers.gust(g.x - 50, g.y + 20, g.x + 200, g.y - 140);
+          act();
+        }
+        break;
+      }
+      case 'boulder': {
+        // Wall it off with a pillar between them.
+        const b = lock as RollingBoulder;
+        if (walled.has(b.id)) break;
+        const toward = Math.sign(b.x - g.x) || 1;
+        const gap = Math.min(120, Math.max(50, Math.abs(b.x - g.x) * 0.5));
+        const wx = g.x + toward * gap;
+        sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
+        walled.add(b.id);
+        act();
+        break;
+      }
+    }
+  }
+  r.seconds = Math.round(sim.now / 1000);
+  return r;
+}
+
+const results = [...Array(runs)].map((_, i) => play(i + 1));
+const won = results.filter((r) => r.won);
+const sum = (f: (r: Result) => number) => results.reduce((a, r) => a + f(r), 0);
+const deaths: Record<string, number> = {};
+const where: Record<string, number> = {};
+for (const r of results) {
+  for (const [k, n] of Object.entries(r.deaths)) deaths[k] = (deaths[k] ?? 0) + (n ?? 0);
+  for (const [k, n] of Object.entries(r.where)) where[k] = (where[k] ?? 0) + n;
+}
+const fmt = (o: Record<string, number>) =>
+  Object.entries(o)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, n]) => `${k} ${(n / runs).toFixed(1)}`)
+    .join(', ') || 'none';
+
+console.log(`${runs} runs, ${reactionMs} ms reactions`);
+console.log(`  reached the sun: ${won.length}/${runs}` + (won.length ? `, median ${won.map((r) => r.seconds).sort((a, b) => a - b)[Math.floor(won.length / 2)]} s` : ''));
+console.log(`  deaths per run: ${(sum((r) => Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0)) / runs).toFixed(1)}`);
+console.log(`  where he dies (per run): ${fmt(where)}`);
+console.log(`  how he dies (per run): ${fmt(deaths)}`);
+console.log(`  shrines per run: ${(sum((r) => r.shrines) / runs).toFixed(1)}   powers refused (no Faith) per run: ${(sum((r) => r.denied) / runs).toFixed(1)}`);

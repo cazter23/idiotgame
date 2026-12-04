@@ -29,6 +29,15 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 - **touches:** `src/sim/*` (numbers only, plus a seeded random generator), `tests/` (new), `.github/workflows/` (new),
   `src/ui/tune.ts` + `tune.css` + `config-docs.ts` (new), `src/main.ts`, one line in `src/ui/input.ts`, docs.
 
+### T3: Tuning pass with a bot player
+- **status:** done · **owner:** claude · **branch:** `claude/T3-tuning`
+- `npm run bot` plays the whole climb with human-ish reactions and reports deaths, shrines and time to the sun, with
+  `KEY=value` overrides to try numbers. A fairness test keeps every hazard's warning window at 1.2 s or more.
+- Found: the boulder slopes gave 0.8 s from `?` to death (every other hazard gives 2 to 6.5 s), and a decent player
+  never got past slope 1. `BOULDERS.lureRadius` 260 → 450 makes it 1.4 s, and the bot then reaches the sun in about
+  4.5 minutes with about 4 deaths.
+- **touches:** `scripts/bot.ts` (new), `tests/fairness.test.ts` (new), `src/sim/config.ts`, `package.json`, docs
+
 ### A1: Art direction
 - **status:** done · **owner:** gemini · **branch:** `gemini/A1-art-direction`
 - Pick a coherent look built from CC0 packs (Quaternius, KayKit, Kenney, Poly Pizza CC0). The current direction
