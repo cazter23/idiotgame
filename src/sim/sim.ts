@@ -353,16 +353,22 @@ export class Sim implements Ctx {
           g.lastGodTouchAt = now;
           g.lastGodTouchKind = 'earth';
         }
-        if (started && (other.label === 'boulder' || other.label === 'godBoulder')) {
+        if (other.label === 'boulder' || other.label === 'godBoulder') {
           // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
-          if (Math.hypot(other.velocity.x, other.velocity.y) <= BOULDERS.restSpeed) continue;
-          const rel = Math.hypot(other.velocity.x - g.body.velocity.x, other.velocity.y - g.body.velocity.y);
+          const v = other.velocity;
+          if (Math.hypot(v.x, v.y) <= BOULDERS.restSpeed) continue;
           const god = other.label === 'godBoulder';
-          if (god) {
+          if (god && started) {
             g.lastGodTouchAt = now;
             g.lastGodTouchKind = 'boulder';
           }
-          if (rel > BOULDERS.lethalSpeed) {
+          // What kills him is how fast the boulder itself is coming at him, checked for as long as they touch.
+          // So it's the same whether he's standing still or running at it, and a boulder that picks up speed
+          // while leaning on him still gets him. Slower ones just shove him about.
+          const dx = g.x - other.position.x;
+          const dy = g.y - other.position.y;
+          const closing = (v.x * dx + v.y * dy) / (Math.hypot(dx, dy) || 1);
+          if (closing > BOULDERS.lethalSpeed) {
             const chasing = g.target?.kind === 'boulder' && (g.target as RollingBoulder).body === other;
             if (god) this.killGary('Smitten by a rock from the heavens. (That was you.)', 'smitten');
             else this.killGary(chasing ? 'Tried to catch a boulder.' : 'Flattened by a boulder.', 'flattened');
@@ -374,6 +380,17 @@ export class Sim implements Ctx {
       if (!started) continue;
       // A boulder from the sky hitting another boulder hard smashes both: how you clear a slope.
       const isBoulder = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
+      // And a boulder slamming into one of your pillars breaks on it, so a wall is a whole answer, not a
+      // pile-up. The pillar has done its job and sinks straight away, so Gary isn't left waiting behind it.
+      if ((isBoulder(a) && b.label === 'pillar') || (isBoulder(b) && a.label === 'pillar')) {
+        const rock = isBoulder(a) ? a : b;
+        const rb = this.boulderFor(rock);
+        if (rb && Math.hypot(rock.velocity.x, rock.velocity.y) > BOULDERS.smashSpeed) {
+          this.smashBoulder(rb);
+          this.powers.sinkPillar(rock === a ? b : a);
+        }
+        continue;
+      }
       if (isBoulder(a) && isBoulder(b) && (a.label === 'godBoulder' || b.label === 'godBoulder')) {
         if (Math.hypot(a.velocity.x - b.velocity.x, a.velocity.y - b.velocity.y) > BOULDERS.smashSpeed) {
           for (const o of [a, b]) {
@@ -420,7 +437,9 @@ export class Sim implements Ctx {
       const d = Math.hypot(x - body.position.x, y - body.position.y);
       if (d > radius) continue;
       const falloff = 1 - (0.5 * d) / radius;
-      const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass));
+      // Heavy things move less, but boulders get extra push so the wind is a real answer to one.
+      const boulder = body.label === 'boulder' || body.label === 'godBoulder';
+      const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (boulder ? POWERS.gust.boulderPush : 1));
       const dv = s * falloff * massFactor;
       const v = body.velocity;
       Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });

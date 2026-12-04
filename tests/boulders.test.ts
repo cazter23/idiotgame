@@ -69,6 +69,83 @@ test('a boulder left lying around crumbles away after a while', () => {
   const x = -200; // base camp, behind him
   const rock = new RollingBoulder(sim, x, sim.terrain.heightAt(x) - 27, 26, true);
   sim.addHazard(rock);
-  run(sim, 15, () => rock.removed);
-  assert.ok(rock.removed);
+  run(sim, 3, () => rock.removed);
+  assert.ok(rock.removed, 'a stopped boulder should be gone within a few seconds');
+});
+
+/** A boulder on flat base camp ground, rolling left at Gary (who kneels at x = 100) at `speed`. */
+function rollAt(speed: number) {
+  const sim = mountain(100);
+  ticks(sim, 5);
+  sim.gary.setState('pray', sim.now);
+  sim.gary.stateAt = sim.now + 1e6; // stay put
+  const x = sim.gary.x + 50; // just short of touching him (boulders slow down fast on flat ground)
+  const b = new RollingBoulder(sim, x, sim.terrain.heightAt(x) - 25, 24, false);
+  sim.addHazard(b);
+  Matter.Body.setVelocity(b.body, { x: -speed, y: 0 });
+  return { sim, b };
+}
+
+test('a boulder rolling at him flattens him even if he is standing still', () => {
+  const { sim } = rollAt(4);
+  const events = run(sim, 2, (_s, e) => e.some((x) => x.type === 'death'));
+  assert.equal(events.find((e) => e.type === 'death')?.kind, 'flattened');
+});
+
+test('a slow boulder only shoves him, even if he runs into it', () => {
+  const { sim, b } = rollAt(2.4);
+  const g = sim.gary;
+  // "BALL!!": he charges at it.
+  g.target = b;
+  g.setState('obsess', sim.now);
+  let touched = false;
+  Matter.Events.on(sim.engine, 'collisionStart', (e) => {
+    for (const p of e.pairs) if ([p.bodyA, p.bodyB].includes(b.body) && [p.bodyA, p.bodyB].includes(g.body)) touched = true;
+  });
+  run(sim, 1.5, (s) => !s.gary.alive);
+  assert.ok(touched, 'they should have met');
+  assert.ok(g.alive, `he died: ${g.deathCause}`);
+});
+
+test('a boulder that slams into your pillar smashes to gravel', () => {
+  const sim = mountain(100);
+  ticks(sim, 5);
+  const g = sim.gary;
+  g.setState('pray', sim.now);
+  g.stateAt = sim.now + 1e6;
+  const wx = g.x + 70;
+  sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 120);
+  ticks(sim, 50); // up
+  const x = wx + 75; // close: boulders slow down fast on flat ground
+  const b = new RollingBoulder(sim, x, sim.terrain.heightAt(x) - 25, 24, false);
+  sim.addHazard(b);
+  Matter.Body.setVelocity(b.body, { x: -5, y: 0 });
+  const events = run(sim, 2, (_s, e) => e.some((x) => x.type === 'boulderSmash'));
+  assert.ok(events.some((e) => e.type === 'boulderSmash'), 'expected it to smash on the pillar');
+  assert.ok(g.alive);
+  assert.equal(sim.powers.pillars[0]?.phase, 'sink', "the pillar's done its job: it sinks so he can carry on");
+});
+
+test('a strong gust can blow a rolling boulder back up the hill', () => {
+  const { sim, b } = rollAt(4);
+  sim.powers.gust(b.x - 60, b.body.position.y + 10, b.x + 200, b.body.position.y - 60);
+  ticks(sim, 2);
+  assert.ok(b.body.velocity.x > 1, `it's still going ${b.body.velocity.x.toFixed(1)} px/tick`);
+});
+
+test('a boulder you blew back up the hill gets a fresh warning when it rolls back down at him', () => {
+  const sim = mountain(3100);
+  run(sim, 15, (s) => s.gary.target?.kind === 'boulder');
+  const g = sim.gary;
+  const b = g.target as RollingBoulder;
+  const y = b.body.position.y;
+  sim.powers.gust(b.x - 70, y + 15, b.x + 180, y - 80);
+  run(sim, 2, () => g.target !== b); // it stalls, he loses interest ("aww.")
+  assert.notEqual(g.target, b);
+  let warnedAt = -1;
+  run(sim, 6, (s) => {
+    if (s.gary.target === b) warnedAt = Math.abs(b.x - s.gary.x);
+    return warnedAt >= 0 || !s.gary.alive || b.removed;
+  });
+  assert.ok(warnedAt > 250, `he should spot it again in good time (spotted it ${warnedAt.toFixed(0)} px away)`);
 });

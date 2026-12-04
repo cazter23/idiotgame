@@ -117,8 +117,8 @@ export const BOULDERS = {
   lureRadius: 450,
   /** He only chases boulders moving faster than this. [0, 5] */
   chaseMinSpeed: 1.2,
-  /** A boulder hitting him faster than this kills him. [1, 15] */
-  lethalSpeed: 4.5,
+  /** A boulder coming at him faster than this flattens him. Slower ones just shove him. [0.5, 10] */
+  lethalSpeed: 3,
   /** Within this distance (beyond the boulder's edge) he counts as "in danger". [10, 200] */
   dangerDistance: 70,
   /** A boulder rolling at him that will arrive within this long counts as danger, even if he hasn't seen it. [0, 3000] */
@@ -139,10 +139,10 @@ export const BOULDERS = {
   spawnClearance: 150,
   /** A boulder slower than this is just a rock: it can't flatten him, however he bumps into it. [0, 5] */
   restSpeed: 1.5,
-  /** A boulder from the sky hitting another boulder faster than this smashes both to gravel. [0, 15] */
+  /** A boulder from the sky hitting another boulder, or any boulder hitting your pillar, faster than this smashes to gravel. [0, 15] */
   smashSpeed: 3,
-  /** A boulder that's been lying still this long crumbles away, so slopes don't silt up. [1000, 60000] */
-  crumbleMs: 8000,
+  /** A boulder that's been lying still this long crumbles away, so nothing parks in Gary's path. [300, 60000] */
+  crumbleMs: 1500,
 };
 
 export const ENERGY = {
@@ -190,6 +190,8 @@ export const POWERS = {
     cooldownMs: 250,
     /** Hits right after a gust can't kill him for this long (so the gust itself isn't the hit). [0, 1000] */
     impactGraceMs: 120,
+    /** How much harder gusts push boulders than their weight alone allows, so wind can stop one or pop it over Gary. [1, 5] */
+    boulderPush: 1.6,
   },
   boulder: {
     /** Faith cost of dropping a boulder. [0, 100] */

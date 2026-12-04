@@ -162,7 +162,7 @@ export class Gary {
       case 'notice': {
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
-          this.loseInterest(now, 'huh?', 2000);
+          this.loseInterest(now, 'huh?', forgetMs(t, 2000));
           break;
         }
         this.facing = Math.sign(t.lurePoint().x - this.x) || 1;
@@ -177,7 +177,7 @@ export class Gary {
       case 'obsess': {
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
-          this.loseInterest(now, 'aww.', 2500);
+          this.loseInterest(now, 'aww.', forgetMs(t, 2500));
           break;
         }
         const lp = t.lurePoint();
@@ -311,4 +311,13 @@ export class Gary {
     const v = this.body.velocity;
     this.prevVel = { x: v.x, y: v.y };
   }
+}
+
+/**
+ * How long he ignores something that stopped being interesting. Not boulders: one that stalls (say, blown
+ * back up the hill) and then rolls back down at him should get the full "?" warning again straight away,
+ * not ambush him while he's ignoring it.
+ */
+function forgetMs(t: Hazard | null, ms: number) {
+  return t?.kind === 'boulder' ? 0 : ms;
 }
