@@ -6,6 +6,7 @@
 //   npm run bot -- 900 20                      20 runs, 900 ms reactions (a slower player)
 //   npm run bot -- 600 10 BOULDERS.lureRadius=450 POWERS.earth.windupMs=250
 //                                              try tuning changes without editing config.ts
+//   npm run bot -- --wind                      answer boulders with wind instead of walls (or --smash: rocks from the sky)
 //
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
@@ -17,6 +18,8 @@ import type { DeathKind } from '../src/sim/gary';
 const args = process.argv.slice(2);
 /** -v: print the story of each death. */
 const verbose = args.includes('-v');
+/** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
+const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
 const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-'));
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
@@ -130,15 +133,30 @@ function play(seed: number): Result {
         break;
       }
       case 'boulder': {
-        // Wall it off with a pillar between them.
         const b = lock as RollingBoulder;
-        if (walled.has(b.id)) break;
         const toward = Math.sign(b.x - g.x) || 1;
-        const gap = Math.min(120, Math.max(50, Math.abs(b.x - g.x) * 0.5));
-        const wx = g.x + toward * gap;
-        sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
-        walled.add(b.id);
-        act();
+        if (boulderPlan === 'wind') {
+          // Blow it back up the hill (again if it comes back).
+          const y = b.body.position.y;
+          sim.powers.gust(b.x - 70 * toward, y + 15, b.x + 180 * toward, y - 80);
+          act();
+        } else if (boulderPlan === 'smash') {
+          // Drop a rock where it'll be when the rock lands (about 1.2 s from now), but never behind Gary.
+          if (walled.has(b.id)) break;
+          const ahead = b.x + b.body.velocity.x * 70;
+          const x = toward > 0 ? Math.max(ahead, g.x + 60) : Math.min(ahead, g.x - 60);
+          sim.powers.dropBoulder(x);
+          walled.add(b.id);
+          act();
+        } else {
+          // Wall it off with a pillar between them.
+          if (walled.has(b.id)) break;
+          const gap = Math.min(120, Math.max(50, Math.abs(b.x - g.x) * 0.5));
+          const wx = g.x + toward * gap;
+          sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
+          walled.add(b.id);
+          act();
+        }
         break;
       }
     }
@@ -162,7 +180,7 @@ const fmt = (o: Record<string, number>) =>
     .map(([k, n]) => `${k} ${(n / runs).toFixed(1)}`)
     .join(', ') || 'none';
 
-console.log(`${runs} runs, ${reactionMs} ms reactions`);
+console.log(`${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : 'rocks from the sky'}`);
 console.log(`  reached the sun: ${won.length}/${runs}` + (won.length ? `, median ${won.map((r) => r.seconds).sort((a, b) => a - b)[Math.floor(won.length / 2)]} s` : ''));
 console.log(`  deaths per run: ${(sum((r) => Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0)) / runs).toFixed(1)}`);
 console.log(`  where he dies (per run): ${fmt(where)}`);

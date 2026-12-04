@@ -93,7 +93,8 @@ Open the game with `?tune` for the tuning panel: a slider for every number, appl
 To see what a change does to a whole climb, run the bot: `npm run bot` plays the mountain 10 times like a decent
 human (600 ms reactions, the obvious save for each hazard) and reports how many runs reach the sun, how long they take,
 and where and how Gary dies. Try changes without editing anything: `npm run bot -- 600 10 BOULDERS.lureRadius=300`.
-`-v` prints the story of each death. `tests/fairness.test.ts` checks every hazard gives at least 1.2 s between Gary's
+`-v` prints the story of each death; `--wind` or `--smash` makes it answer boulders with wind or rocks from the sky
+instead of walls. `tests/fairness.test.ts` checks every hazard gives at least 1.2 s between Gary's
 `?` and his death: keep it passing.
 
 ### Headless browser testing

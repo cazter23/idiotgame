@@ -120,6 +120,15 @@ export class GodPowers {
     this.hooks.onUse('gust');
   }
 
+  /** Start a pillar sinking now (it took a boulder for you). */
+  sinkPillar(body: Matter.Body) {
+    const p = this.pillars.find((p) => p.body === body);
+    if (p && p.phase !== 'sink') {
+      p.phase = 'sink';
+      p.phaseAt = this.clock.now;
+    }
+  }
+
   isRisingPillar(body: Matter.Body) {
     return this.pillars.some((p) => p.body === body && p.phase === 'rise');
   }

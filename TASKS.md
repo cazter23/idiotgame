@@ -214,6 +214,17 @@ chases animals. (3) The rolling boulder model is chunky and squarish, so it can 
 it rolls (the physics is a circle).
 **touches:** `src/render/models.ts`, `src/render/world.ts`
 
+### P12: Boulder slopes: no way past, inconsistent hits, Gary stuck behind boulders
+- **status:** done · **owner:** claude · **branch:** `claude/T5-boulder-slope`
+- Found by the human playing. Stopped boulders sat for 8 s while new ones kept coming, so the slope silted up; wind
+  only delayed a boulder, which then rolled back into Gary while he was ignoring it; and whether a hit killed depended
+  on how fast *Gary* was moving.
+- Now: a boulder kills if it's coming at him faster than `BOULDERS.lethalSpeed` (its own speed, checked for the whole
+  contact); slower ones shove. Boulders smash on your pillars, and the pillar then sinks. Stopped boulders crumble in
+  1.5 s. Gusts push boulders harder (`POWERS.gust.boulderPush`). Gary doesn't ignore a boulder that stalled, so it gets
+  a fresh "?" when it rolls back. The bot can now play the slopes with `--wind` or `--smash`.
+- **touches:** `src/sim/sim.ts`, `src/sim/gary.ts`, `src/sim/powers.ts`, `src/sim/config.ts`, `scripts/bot.ts`, tests
+
 ## Done
 
 - Phaser prototype: core loop, Gary's brain, the four hazards, three powers, earned shrine checkpoints.
