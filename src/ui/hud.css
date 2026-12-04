@@ -224,3 +224,168 @@
   75% { transform: translateX(4px); }
   100% { transform: translateX(0); }
 }
+
+.touch-restart {
+  display: none;
+}
+
+#game.touch-game {
+  height: 100dvh;
+  touch-action: none;
+  overscroll-behavior: none;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
+}
+.touch-game .desktop-restart,
+.touch-game .controls,
+.touch-game .faith-tick,
+.touch-game .faith-tick-label,
+.touch-game .faith-costs {
+  display: none;
+}
+.touch-game .touch-restart {
+  display: inline;
+}
+.touch-game .hud-top {
+  top: 10px;
+  left: 12px;
+  padding: 6px 9px;
+}
+.touch-game .faith {
+  gap: 6px;
+  font-size: 12px;
+}
+.touch-game .faith-wrap {
+  padding-bottom: 0;
+}
+.touch-game .faith-bar {
+  width: clamp(85px, 17vw, 150px);
+  height: 12px;
+}
+.touch-game .stats {
+  margin-top: 4px;
+  font-size: 12px;
+}
+.touch-game .msg {
+  top: 10px;
+  box-sizing: border-box;
+  max-width: min(40%, calc(100% - 420px));
+  font-size: 14px;
+  white-space: normal;
+}
+.touch-game .audio-controls {
+  top: 10px;
+  right: 12px;
+  bottom: auto;
+}
+.touch-game .card-title {
+  font-size: clamp(32px, 7vw, 52px);
+}
+.touch-game .card-sub {
+  font-size: 15px;
+}
+
+.touch-controls {
+  position: absolute;
+  z-index: 5;
+  left: max(12px, env(safe-area-inset-left));
+  right: max(12px, env(safe-area-inset-right));
+  bottom: max(12px, env(safe-area-inset-bottom));
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
+  font: bold 14px 'Trebuchet MS', 'Segoe UI', sans-serif;
+}
+.touch-powers {
+  display: flex;
+  gap: 8px;
+}
+.touch-controls button {
+  min-height: 52px;
+  min-width: 68px;
+  padding: 5px 10px;
+  border: 2px solid #9ba7c5;
+  border-radius: 12px;
+  background: #252a41;
+  color: #fff;
+  font: inherit;
+  pointer-events: auto;
+}
+.touch-controls button span {
+  display: block;
+  margin-top: 2px;
+  color: #ffe57a;
+  font-size: 11px;
+}
+.touch-controls button[aria-pressed='true'] {
+  border-color: #fff6bb;
+  background: #ffe57a;
+  color: #1b1d2b;
+}
+.touch-controls button[aria-pressed='true'] span {
+  color: #393521;
+}
+.touch-controls button:disabled {
+  border-color: #878c9d;
+  background: #36394a;
+  color: #c0c3cc;
+}
+.touch-controls button:disabled span {
+  color: inherit;
+}
+.touch-prompt {
+  padding: 4px 8px;
+  border-radius: 8px;
+  background: rgba(27, 29, 43, 0.76);
+  color: #fff;
+  text-align: center;
+  font-size: 12px;
+}
+.touch-reticle {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  width: 30px;
+  height: 30px;
+  transform: translate(-50%, -50%);
+  border: 2px solid #ffe57a;
+  border-radius: 50%;
+  box-shadow: 0 0 0 2px #1b1d2b;
+  background:
+    linear-gradient(#ffe57a, #ffe57a) center / 2px 14px no-repeat,
+    linear-gradient(#ffe57a, #ffe57a) center / 14px 2px no-repeat;
+  pointer-events: none;
+}
+.touch-rotate {
+  display: none;
+}
+@media (orientation: portrait) {
+  .touch-game .hud,
+  .touch-game .audio-controls,
+  .touch-controls,
+  .touch-reticle {
+    display: none;
+  }
+  .touch-rotate {
+    position: absolute;
+    z-index: 9;
+    inset: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 10px;
+    padding: 24px;
+    background: rgba(27, 29, 43, 0.88);
+    color: #fff8e8;
+    text-align: center;
+    font: 16px/1.5 'Trebuchet MS', 'Segoe UI', sans-serif;
+  }
+  .touch-rotate strong {
+    color: #ffe57a;
+    font-size: 25px;
+  }
+}

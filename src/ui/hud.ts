@@ -1,5 +1,6 @@
 import type { Sim, SimEvent } from '../sim/sim';
-import type { AimPreview, Renderer } from '../render/renderer';
+import type { Renderer } from '../render/renderer';
+import type { Input } from './input';
 import { ENERGY, POWERS } from '../sim/config';
 import { gustStrength } from '../sim/powers';
 import './hud.css';
@@ -85,7 +86,7 @@ export class Hud {
           this.showCard(
             'GARY MADE IT',
             `He is reaching for the sun. The sun is not reaching back.<br>` +
-              `${Math.floor(s / 60)}m ${s % 60}s · ${plural(sim.deaths, 'death')} · ${plural(sim.miracles, 'miracle')}<br>Press R to do it all again.`,
+              `${Math.floor(s / 60)}m ${s % 60}s · ${plural(sim.deaths, 'death')} · ${plural(sim.miracles, 'miracle')}<br><span class="desktop-restart">Press R</span><span class="touch-restart">Tap Restart</span> to do it all again.`,
             'win',
           );
           break;
@@ -100,7 +101,8 @@ export class Hud {
     this.card.className = `card show ${kind}`;
   }
 
-  update(sim: Sim, renderer: Renderer, preview?: AimPreview) {
+  update(sim: Sim, renderer: Renderer, preview?: Input) {
+    preview?.touch?.update(sim.powers);
     const now = sim.now;
     const energyPct = (sim.powers.energy / ENERGY.max) * 100;
     this.faithFill.style.width = `${energyPct}%`;
