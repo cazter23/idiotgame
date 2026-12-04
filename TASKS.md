@@ -121,9 +121,11 @@ or an old laptop.
 **touches:** `src/render/`
 
 ### G7: More Gary dialogue
-Bigger line pools per hazard, idle chatter, reactions to your powers ("wow thanks wind"), better shrine names.
-String tables only, with no behaviour changes.
-**touches:** `src/sim/gary.ts`, `src/sim/hazards.ts`, `src/sim/sim.ts`
+- **status:** done · **owner:** claude · **branch:** `claude/G7-dialogue`
+- All of Gary's lines, shrine names and death causes now live in `src/sim/lines.ts`, several of each, picked at random
+  from their own random stream (so talking never changes what happens). Idle chatter (about the height, his injuries),
+  thanks when your powers carry him safely, respawn lines about how he died, smaller thanks when saved near a shrine.
+- **touches:** `src/sim/lines.ts` (new), `src/sim/gary.ts`, `src/sim/hazards.ts`, `src/sim/sim.ts`, `src/sim/config.ts`, tests
 
 ### G8: Code review (standing)
 Review open PRs: check out the branch, run the checks, and play the affected area with `?at=`. Good fit for GPT.
@@ -224,6 +226,13 @@ it rolls (the physics is a circle).
   1.5 s. Gusts push boulders harder (`POWERS.gust.boulderPush`). Gary doesn't ignore a boulder that stalled, so it gets
   a fresh "?" when it rolls back. The bot can now play the slopes with `--wind` or `--smash`.
 - **touches:** `src/sim/sim.ts`, `src/sim/gary.ts`, `src/sim/powers.ts`, `src/sim/config.ts`, `scripts/bot.ts`, tests
+
+### T6: Stop-and-pray after every boulder save
+Since shrines count clean saves (P1) and walls break boulders (P12), Gary stops and prays for `GARY.prayMs` (1.8 s)
+after nearly every boulder he's saved from, even beside a shrine he already built. On the slopes that's a lot of
+standing around. Worth trying: no prayer (just the thank-you line) when he's saved near an existing shrine. Check with
+`npm run bot` before and after.
+**touches:** `src/sim/sim.ts`
 
 ## Done
 

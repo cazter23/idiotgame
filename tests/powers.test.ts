@@ -2,6 +2,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ENERGY, POWERS } from '../src/sim/config';
+import { LINES } from '../src/sim/lines';
 import { mountain, run, runUntilDeath, ticks } from './helpers';
 
 test('powers cost Faith', () => {
@@ -45,7 +46,7 @@ test('a big gust makes him dizzy and scrambles his obsession', () => {
   sim.powers.gust(g.x + 40, g.y, g.x - 200, g.y - 40);
   assert.equal(g.state, 'dazed');
   assert.equal(g.target, null);
-  assert.equal(g.speech.text, 'whoa!');
+  assert.ok(LINES.scrambled.includes(g.speech.text), g.speech.text);
 });
 
 test('slamming him into the ground with a gust kills him, and the game blames you', () => {

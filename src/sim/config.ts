@@ -55,6 +55,12 @@ export const GARY = {
   respawnGraceMs: 500,
   /** After respawning he stands still and gets his bearings this long before he goes looking for trouble. [0, 3000] */
   respawnPauseMs: 1000,
+  /** Shortest quiet spell before he chats about nothing in particular while walking. [1000, 60000] */
+  chatterMinMs: 7000,
+  /** Longest quiet spell before he chats. [1000, 60000] */
+  chatterMaxMs: 14000,
+  /** After thanking you for a gust or a pillar, he won't thank you again for this long. [0, 10000] */
+  reactGapMs: 3000,
 };
 
 export const POND = {

@@ -3,6 +3,7 @@ import { BEAR, BOULDERS, CAT, CHASM, GARY, POND, TICK_MS } from './config';
 import type { BearDef, BoulderZoneDef, ChasmDef, PondDef, Pt } from './level';
 import type { DeathKind, Gary } from './gary';
 import type { Terrain } from './terrain';
+import { CAUSES, LINES } from './lines';
 
 /** What hazards need from the simulation. */
 export interface Ctx {
@@ -105,7 +106,7 @@ export class Pond implements Hazard {
     // He paddles out to the middle first, then goes straight down. Readable, and catchable.
     if (g.inWater && Math.abs(g.x - this.midX) < 14 && !g.diving) {
       g.diving = true;
-      g.say('*gulp*', 900);
+      g.say(g.line(LINES.dive), 900);
     }
     if (!g.inWater) g.diving = false;
     if (g.diving) g.drive = 0;
@@ -130,7 +131,7 @@ export class Pond implements Hazard {
       if (g.y > this.def.surfaceY - 6) vy -= POND.floatLift;
     }
     Matter.Body.setVelocity(g.body, { x: vx, y: vy });
-    if (g.drown >= 1) this.ctx.killGary('Went looking for fish. Found none.', 'drowned');
+    if (g.drown >= 1) this.ctx.killGary(g.line(CAUSES.drowned), 'drowned');
   }
 
   reset() {}
@@ -219,7 +220,7 @@ export class Bear implements Hazard {
     const inFront = (Math.sign(g.x - this.x) || this.facing) === this.facing;
     if (d < GARY.radius + (inFront ? BEAR.reach : BEAR.backReach) && g.alive) {
       this.maulAt = now;
-      this.ctx.killGary('Tried to hug a bear.', 'mauled');
+      this.ctx.killGary(g.line(CAUSES.mauled), 'mauled');
     }
     return d < BEAR.dangerDistance;
   }
@@ -317,7 +318,7 @@ export class Chasm implements Hazard {
   obsess(g: Gary, now: number): boolean {
     const inside = g.x > this.def.x1 && g.x < this.def.x2 && g.y > this.def.topY + 8;
     if (!inside && Math.abs(g.x - this.midX) < 14 && g.grounded(now) && g.y < this.def.topY) {
-      g.say('wheee!', 1200);
+      g.say(g.line(LINES.jump), 1200);
       g.phaseBridgeUntil = now + CHASM.phaseMs;
       Matter.Body.setVelocity(g.body, { x: 0, y: -CHASM.jumpVelocity });
     }
@@ -329,7 +330,7 @@ export class Chasm implements Hazard {
     if (g.state === 'dead') return;
     const { x1, x2, floorY } = this.def;
     if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - CHASM.spikeDepth) {
-      this.ctx.killGary(g.target === this ? 'Jumped in after a shiny thing.' : 'Fell onto the spikes.', 'spiked');
+      this.ctx.killGary(g.line(g.target === this ? CAUSES.coin : CAUSES.spikes), 'spiked');
     }
   }
 

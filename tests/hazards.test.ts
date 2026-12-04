@@ -3,24 +3,25 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Matter from 'matter-js';
 import { BEAR, GARY } from '../src/sim/config';
+import { CAUSES, LINES } from '../src/sim/lines';
 import { mountain, run, runUntilDeath, ticks } from './helpers';
 
 test('left alone, Gary drowns in the first pond', () => {
   const death = runUntilDeath(mountain(650), 20);
   assert.equal(death?.kind, 'drowned');
-  assert.match(death!.cause, /fish/);
+  assert.ok(CAUSES.drowned.includes(death!.cause), death!.cause);
 });
 
 test('left alone, Gary hugs the first bear and gets mauled', () => {
   const death = runUntilDeath(mountain(1700), 20);
   assert.equal(death?.kind, 'mauled');
-  assert.equal(death!.cause, 'Tried to hug a bear.');
+  assert.ok(CAUSES.mauled.includes(death!.cause), death!.cause);
 });
 
 test('left alone, Gary jumps into the chasm after the coin', () => {
   const death = runUntilDeath(mountain(2500), 20);
   assert.equal(death?.kind, 'spiked');
-  assert.equal(death!.cause, 'Jumped in after a shiny thing.');
+  assert.ok(CAUSES.coin.includes(death!.cause), death!.cause);
 });
 
 test('left alone, Gary gets flattened on the boulder slope', () => {
@@ -37,7 +38,8 @@ test('Gary telegraphs before charging: "?" first, then the lure line', () => {
     return s.gary.state === 'obsess';
   });
   const q = said.indexOf('?');
-  assert.ok(q >= 0 && said.indexOf('!  BEAR!! HUG!!') === q + 1, `he said: ${said.join(' / ')}`);
+  const shout = said[q + 1] ?? '';
+  assert.ok(q >= 0 && shout.startsWith('!  ') && LINES.lure.bear!.includes(shout.slice(3)), `he said: ${said.join(' / ')}`);
 });
 
 test('a strong gust at the bear spooks it, and Gary loses interest in a spooked bear', () => {

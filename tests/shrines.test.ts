@@ -3,6 +3,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import type { SimEvent } from '../src/sim/sim';
+import { SHRINE_NAMES } from '../src/sim/lines';
 import { mountain, run, ticks } from './helpers';
 
 const shrineBuilt = (_s: unknown, e: SimEvent[]) => e.some((x) => x.type === 'shrine');
@@ -18,7 +19,7 @@ test('scaring the bear off while Gary charges at it earns a shrine', () => {
   const events = run(sim, 8, shrineBuilt);
   const shrine = events.find((e) => e.type === 'shrine');
   assert.ok(shrine, 'expected a shrine');
-  assert.equal(shrine.to, 'the wind');
+  assert.equal(shrine.power, 'gust');
   assert.ok(sim.gary.alive);
 });
 
@@ -51,7 +52,9 @@ test('stopping a rolling boulder with a pillar before it reaches him earns a shr
     events.some((e) => e.type === 'shrine'),
     `expected a shrine (he ${g.alive ? 'is alive' : 'died: ' + g.deathCause})`,
   );
-  assert.equal(events.find((e) => e.type === 'shrine')!.to, 'a rock that stood up');
+  const shrine = events.find((e) => e.type === 'shrine')!;
+  assert.equal(shrine.power, 'earth');
+  assert.ok(SHRINE_NAMES.earth.includes(shrine.to), shrine.to);
 });
 
 test('using a power when he is in no danger earns nothing', () => {

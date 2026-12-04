@@ -1,6 +1,8 @@
 import Matter from 'matter-js';
 import { CAT, GARY, POND, TICK_MS } from './config';
 import type { Hazard } from './hazards';
+import type { PowerKind } from './powers';
+import { LINES, pickLine } from './lines';
 
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
 
@@ -9,6 +11,10 @@ export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten
 
 export interface Clock {
   readonly now: number;
+  /** How high he is, in metres (for what he chats about). */
+  readonly altitude: number;
+  /** Random numbers for what he says: separate from the gameplay ones, so talking never changes what happens. */
+  chatter(): number;
 }
 
 /**
@@ -36,6 +42,14 @@ export class Gary {
   engaging = false;
   /** Just respawned: standing still, not looking for trouble yet. */
   private pausedUntil = 0;
+  /** What he shouted when he spotted his current obsession. */
+  private lureLine = '';
+  /** The last line said from each list, so he doesn't repeat himself back to back. */
+  private lastLine = new Map<readonly string[], string>();
+  /** When he'll next pipe up about nothing in particular. */
+  /** He lets the opening message have the stage before he starts chatting. */
+  private nextChatAt = 2500;
+  private reactedAt = -1e9;
   private stuckMs = 0;
   private frustrationMs = 0;
   lastHopAt = 0;
@@ -99,6 +113,23 @@ export class Gary {
 
   say(text: string, ms = 1500) {
     this.speech = { text, until: this.clock.now + ms };
+    const gap = GARY.chatterMinMs + this.clock.chatter() * Math.max(0, GARY.chatterMaxMs - GARY.chatterMinMs);
+    this.nextChatAt = this.clock.now + ms + gap;
+  }
+
+  /** A line from one of the lists in lines.ts (not the same one twice in a row). */
+  line(pool: readonly string[]) {
+    const text = pickLine(pool, () => this.clock.chatter(), this.lastLine.get(pool));
+    this.lastLine.set(pool, text);
+    return text;
+  }
+
+  /** One of your powers just moved him and he's fine: he says thanks, if he isn't busy. */
+  react(power: PowerKind, now: number) {
+    if (this.state !== 'wander' && this.state !== 'dazed') return;
+    if (this.target || now < this.speech.until || now - this.reactedAt < GARY.reactGapMs) return;
+    this.reactedAt = now;
+    this.say(this.line(LINES.thanks[power]), 1400);
   }
 
   setState(s: GaryState, now: number) {
@@ -154,20 +185,23 @@ export class Gary {
         const seen = this.lookForTrouble(now, hazards);
         if (seen) {
           this.target = seen;
+          this.lureLine = this.line(LINES.lure[seen.kind] ?? [seen.lureText]);
           this.setState('notice', now);
           this.say('?', 400);
+        } else if (now >= this.nextChatAt && now >= this.speech.until) {
+          this.say(this.line(this.idlePool()), 2000);
         }
         break;
       }
       case 'notice': {
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
-          this.loseInterest(now, 'huh?', forgetMs(t, 2000));
+          this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000));
           break;
         }
         this.facing = Math.sign(t.lurePoint().x - this.x) || 1;
         this.drive = 0;
-        if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + t.lureText, GARY.noticeMs);
+        if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + this.lureLine, GARY.noticeMs);
         if (now - this.stateAt > GARY.noticeMs) {
           this.frustrationMs = 0;
           this.setState('obsess', now);
@@ -177,14 +211,14 @@ export class Gary {
       case 'obsess': {
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
-          this.loseInterest(now, 'aww.', forgetMs(t, 2500));
+          this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2500));
           break;
         }
         const lp = t.lurePoint();
         const dx = lp.x - this.x;
         const dist = Math.hypot(dx, lp.y - this.y);
         if (dist > t.lureRadius * 1.7) {
-          this.loseInterest(now, 'huh? where did it go', 3000);
+          this.loseInterest(now, this.line(LINES.far), 3000);
           break;
         }
         if (Math.abs(dx) > 8) this.walk(Math.sign(dx), GARY.obsessSpeed);
@@ -196,10 +230,10 @@ export class Gary {
         const blocked = this.stuckMs > 0 || Math.abs(dx) <= 8 || now - this.lastHopAt < 1200;
         if (!this.engaging && blocked) this.frustrationMs += dt;
         if (this.frustrationMs > GARY.boredomMs) {
-          this.loseInterest(now, 'meh. boring.', GARY.ignoreMs);
+          this.loseInterest(now, this.line(LINES.bored), GARY.ignoreMs);
           break;
         }
-        if (this.speech.until < now) this.say(t.lureText, 600);
+        if (this.speech.until < now) this.say(this.line(LINES.chase[t.kind] ?? [this.lureLine]), 700);
         break;
       }
       case 'dazed': {
@@ -268,7 +302,7 @@ export class Gary {
       // thing, he won't look back.
       this.target.ignoredUntil = now + GARY.scrambleIgnoreMs;
       this.target = null;
-      this.say('whoa!', 900);
+      this.say(this.line(LINES.scrambled), 900);
     }
     this.diving = false;
     this.drive = null;
@@ -304,7 +338,22 @@ export class Gary {
     this.pausedUntil = now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
     this.setState('wander', now);
-    this.say(this.injuries.length ? 'ow. hi!' : 'hi!', 1200);
+    this.say(this.line(this.respawnPool()), 1400);
+  }
+
+  /** What to chat about while walking: sometimes how high he is, or how battered. */
+  private idlePool(): readonly string[] {
+    const r = this.clock.chatter();
+    if (this.clock.altitude > 100 && r < 0.4) return LINES.idleHigh;
+    if (this.injuries.length >= 2 && r > 0.6) return LINES.idleHurt;
+    return LINES.idle;
+  }
+
+  private respawnPool(): readonly string[] {
+    const last = this.injuries[this.injuries.length - 1];
+    if (!last) return LINES.hello;
+    if (this.injuries.length >= 5 && this.clock.chatter() < 0.35) return LINES.respawnAgain;
+    return LINES.respawn[last];
   }
 
   endTick() {
