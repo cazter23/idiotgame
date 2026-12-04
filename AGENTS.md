@@ -162,7 +162,7 @@ new prop in a lane, not on top of one.
 | `sky-rock-markers.ts` | The red target where your rock from the sky will land. |
 | `pillar-view.ts` | Your earth pillars: the rising rock, the windup outline and the collapse warning. Pillars share their shapes. |
 | `models.ts` | **Every 3D model except Gary's** (bear, boulder, tree, shrine...), from `.glb` files with primitive fallbacks. Swap art in here. |
-| `gary-model.ts` | Gary's model: the rig `gary-view.ts` poses, his beanie and boots, his dazed stars. Built from primitives. |
+| `gary-model.ts` | Gary's model: the rig `gary-view.ts` poses, his beanie and boots, his dazed stars. Body, arms, legs, boots and hair from `public/assets/quaternius/gary.glb`; the big round head and face are primitives (the model's realistic head didn't read as Gary). |
 | `gary-view.ts` | Poses Gary's rig procedurally each frame from his sim state (walk cycle, flail, dive, injuries). When he's dead it copies the ragdoll onto the rig, plus the pancake squash. |
 | `souvenir-view.ts` | Draws the beanies and boots he's lost on the way up. |
 | `fx.ts` | Particles and juice: dust puffs, gust streaks, splats (big on death, small on hard ragdoll bounces), drowning bubbles, the respawn poof, screen shake. |
