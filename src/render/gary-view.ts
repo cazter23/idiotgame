@@ -3,7 +3,7 @@ import type { Sim } from '../sim/sim';
 import { RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './models';
-import { toX, toY } from './coords';
+import { fromX, toX, toY } from './coords';
 
 const lerp = THREE.MathUtils.lerp;
 
@@ -31,6 +31,7 @@ export class GaryView {
   private ragYaw = 0;
   private axis = new THREE.Vector3();
   private tmpM = new THREE.Matrix4();
+  private headBox = new THREE.Box3();
 
   constructor(scene: THREE.Scene) {
     this.rig = makeGary();
@@ -221,6 +222,15 @@ export class GaryView {
     r.pupilL.scale.setScalar(lerp(r.pupilL.scale.x, pose.pupil, k));
     r.pupilR.scale.setScalar(lerp(r.pupilR.scale.x, pose.pupil * 1.15, k));
     r.mouth.scale.y = lerp(r.mouth.scale.y, 0.3 + pose.mouthOpen * 0.7, k);
+
+    // Diving head-first, his head pokes well past his round physics body, so at the bottom of a pond it went
+    // through the floor. Lift him so his head rests on the bottom instead.
+    if (g.inWater) {
+      r.root.updateMatrixWorld(true);
+      const head = this.headBox.setFromObject(r.head);
+      const floor = toY(sim.terrain.heightAt(fromX((head.min.x + head.max.x) / 2)));
+      if (head.min.y < floor) r.root.position.y += floor - head.min.y;
+    }
 
     this.updateStars(g.state === 'dazed', t);
   }

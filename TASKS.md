@@ -225,9 +225,28 @@ Pressing `R` resets the simulation, HUD, and world cleanly, but `Input.dragStart
 ### V4: Polish after A3 (environment art)
 Found reviewing A3; none of it blocks play. (1) At the summit the big red flag sits right on Gary at the moment he
 wins. (2) The reddish tree stumps read as little critters from a distance, which is confusing in a game where Gary
-chases animals. (3) The rolling boulder model is chunky and squarish, so it can look like it sinks into the ground as
-it rolls (the physics is a circle).
+chases animals. (3) ~~The rolling boulder model is chunky and squarish, so it can look like it sinks into the ground
+as it rolls (the physics is a circle).~~ Fixed in P13.
 **touches:** `src/render/models.ts`, `src/render/world.ts`
+
+### P13: Clipping
+- **status:** done · **owner:** claude · **branch:** `claude/P13-clipping`
+- Found by measuring every moving thing against the ground, frame by frame, in each part of the climb, then
+  checking each case by eye.
+- **Boulders sank into the slope as they rolled**, by up to half their size. The rock model reached 1.5 times past its
+  physics circle and wasn't centred on it. Now `fitRockToCircle` centres and sizes it, and `WorldView.seatRock` sits
+  its lowest point on the ground whichever way it has rolled, so it bobs a little like a lumpy rock should.
+- **The ring around your sky boulders tipped over** as the rock rolled and dipped into the ground (rotation order).
+  It stays level now.
+- **Bears walked through shrines, and boulders rolled through them.** Shrines sat in the lane the bear patrols.
+  Shrines, graves and a spooked bear now each have their own depth lane (top of `src/render/world.ts`). A spooked
+  bear also turns side-on so it fits its lane. Trees and rocks start a little further back to make room.
+- **Shrines and graves on a slope** hovered on their downhill edge; now they're planted.
+- **A bear rearing up to swipe sank its rump into the ground.** It pivots on its hind feet now.
+- **Diving to the bottom of a pond, Gary's head went through the floor.** It rests on the bottom now.
+- Checked and fine: Gary walking (his boots dip a few px on slopes), praying, the ragdoll, lost hats and boots, the
+  summit flag (Gary passes in front of it; V4 (1) is about how that looks, not clipping).
+**touches:** `src/render/models.ts`, `src/render/world.ts`, `src/render/gary-view.ts`
 
 ### P12: Boulder slopes: no way past, inconsistent hits, Gary stuck behind boulders
 - **status:** done · **owner:** claude · **branch:** `claude/T5-boulder-slope`

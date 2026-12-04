@@ -133,6 +133,9 @@ renderer needs to know something, the sim exposes it as state or emits a `SimEve
 **Coordinates.** The sim works in pixels with y pointing **down** (Matter.js convention). The renderer works in
 three.js units with y pointing **up**: 1 unit = 40 px (`src/render/coords.ts`: `toX`, `toY`, `toLen`). Gameplay is
 on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front). The camera sits at z = 25.
+Things that move stay near z = 0. Things that stand still behind them (shrines, graves, a spooked bear, scenery)
+each have a depth lane, listed at the top of `src/render/world.ts`, so nothing walks or rolls through them. Put a
+new prop in a lane, not on top of one.
 
 ### sim/
 
