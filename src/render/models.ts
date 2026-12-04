@@ -447,10 +447,63 @@ export function makeBear(): BearRig {
 
 // ------------------------------------------------------------------ Props
 
+/** How many directions a rock's reach is measured in (see fitRockToCircle). */
+export const ROCK_REACH_STEPS = 72;
+
+/**
+ * The physics boulder is a circle; the rock model isn't round. Centre the model on the middle of its outline
+ * (as seen side-on, the plane it rolls in) and size it so its average radius is the circle's, r.
+ * Returns how far it reaches from the centre in each of ROCK_REACH_STEPS directions around its own z axis
+ * (direction k is at angle 2πk/steps), so the view can sit it on the ground whichever way it has rolled.
+ * Call before adding the model to its group.
+ */
+export function fitRockToCircle(model: THREE.Object3D, r: number): Float32Array {
+  model.updateMatrixWorld(true);
+  const xs: number[] = [];
+  const ys: number[] = [];
+  const v = new THREE.Vector3();
+  model.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || m.name === 'outline') return;
+    const pos = m.geometry.attributes.position;
+    for (let i = 0; i < pos.count; i++) {
+      v.fromBufferAttribute(pos, i).applyMatrix4(m.matrixWorld);
+      xs.push(v.x);
+      ys.push(v.y);
+    }
+  });
+  const n = ROCK_REACH_STEPS;
+  const reachFrom = (cx: number, cy: number) => {
+    const reach = new Float32Array(n);
+    for (let k = 0; k < n; k++) {
+      const ux = Math.cos((2 * Math.PI * k) / n);
+      const uy = Math.sin((2 * Math.PI * k) / n);
+      let best = -Infinity;
+      for (let i = 0; i < xs.length; i++) best = Math.max(best, (xs[i] - cx) * ux + (ys[i] - cy) * uy);
+      reach[k] = best;
+    }
+    return reach;
+  };
+  // The outline's middle (its Steiner point): the centre that keeps the rock's wobble as it rolls smallest.
+  const first = reachFrom(0, 0);
+  let cx = 0;
+  let cy = 0;
+  first.forEach((h, k) => {
+    cx += (2 / n) * h * Math.cos((2 * Math.PI * k) / n);
+    cy += (2 / n) * h * Math.sin((2 * Math.PI * k) / n);
+  });
+  const reach = reachFrom(cx, cy);
+  const s = r / (reach.reduce((a, h) => a + h, 0) / n);
+  // New transform = scale(s) · translate(−c) · old (s is uniform, so it commutes with the rotation).
+  model.position.set((model.position.x - cx) * s, (model.position.y - cy) * s, model.position.z * s);
+  model.scale.multiplyScalar(s);
+  return reach.map((h) => h * s);
+}
+
 /** A lumpy low-poly boulder matching its physics circle radius r (units). */
 export function makeBoulder(r: number, god: boolean, variant = 0) {
   const group = new THREE.Group();
-  // Rock_3 is chunky/nearly spherical (~1.1:1.2:1.0), matching the physics circle cleanly while rolling.
+  // Rock_3 is chunky and nearly round (~1.1:1.2:1.0). fitRockToCircle centres it and sizes it to the physics circle.
   const model = cloneAsset('rock3', {
     radius: r * 1.06,
     scaleXYZ: [1.0, 1.08, 1.0],
@@ -463,6 +516,7 @@ export function makeBoulder(r: number, god: boolean, variant = 0) {
   if (model) {
     // Vary the static orientation per boulder so consecutive rolling rocks look distinct.
     model.rotation.set((variant % 3) * 0.9, (variant % 5) * 1.2, 0);
+    group.userData.reach = fitRockToCircle(model, r);
     group.add(model);
   } else {
     const g = new THREE.IcosahedronGeometry(r, 1);
@@ -475,6 +529,7 @@ export function makeBoulder(r: number, god: boolean, variant = 0) {
       pos.setXYZ(i, v.x, v.y, v.z);
     }
     const mesh = part(facet(g), god ? 0x9aa0bd : COLORS.rock, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
+    group.userData.reach = fitRockToCircle(mesh, r);
     group.add(mesh);
   }
 

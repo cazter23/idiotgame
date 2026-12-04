@@ -32,6 +32,21 @@ import {
 } from './models';
 
 const DEPTH = FRONT_Z - BACK_Z;
+
+// Depth lanes (z). Gameplay is on z = 0. Things that move stay near it, and the things that stand still behind it
+// each get their own lane, deep enough that nothing walks or rolls through them:
+//   Gary, boulders, a calm bear   z ≥ −0.9 (Gary −0.45..0.75, the biggest boulders ±0.9, the bear −0.8..0.4)
+//   shrines                       SHRINE_Z, ±0.35 deep
+//   graves                        GRAVE_Z, give or take GRAVE_Z_SPREAD, ±0.12 deep
+//   a spooked bear                BEAR_SCARED_Z, ±0.4 deep: it steps back out of Gary's way and turns side-on
+//   trees, rocks and bushes       DECOR_FRONT_Z back to DECOR_BACK_Z
+const BEAR_Z = -0.2;
+const SHRINE_Z = -1.3;
+const GRAVE_Z = -1.95;
+const GRAVE_Z_SPREAD = 0.12;
+const BEAR_SCARED_Z = -2.65;
+const DECOR_FRONT_Z = -3.7;
+const DECOR_BACK_Z = -6.5;
 const BOTTOM_PX = 3900;
 
 /** Small deterministic RNG so scenery is the same every run. */
@@ -398,7 +413,7 @@ export class WorldView {
       idx++;
       if (blocked(x)) continue;
       const y = toY(sim.terrain.heightAt(x)) - 0.05;
-      const z = BACK_Z + 0.8 + r() * 3.4;
+      const z = DECOR_BACK_Z + r() * (DECOR_FRONT_Z - DECOR_BACK_Z);
       // Keep base-camp clearing open near the foreground so tent/sign/campfire read cleanly.
       if (inCamp(x) && z > BACK_Z + 2.4) continue;
 
@@ -539,14 +554,14 @@ export class WorldView {
     while (this.shrineCount < sim.shrines.length) {
       const s = sim.shrines[this.shrineCount++];
       const m = makeShrine();
-      m.position.set(toX(s.x), toY(s.y), -0.9);
+      this.plant(m, s.x, toY(s.y), SHRINE_Z);
       this.dynamic.add(m);
       this.flames.push(m.getObjectByName('flame')!);
     }
     while (this.graveCount < sim.graves.length) {
       const gr = sim.graves[this.graveCount++];
       const m = makeGrave();
-      m.position.set(toX(gr.x), toY(gr.y) - 0.05, -1.3 - Math.random() * 0.8);
+      this.plant(m, gr.x, toY(gr.y) - 0.05, GRAVE_Z + (Math.random() * 2 - 1) * GRAVE_Z_SPREAD);
       this.dynamic.add(m);
     }
     for (const f of this.flames) {
@@ -576,11 +591,18 @@ export class WorldView {
     this.flag.rotation.y = Math.sin(t * 3) * 0.22;
   }
 
+  /** Stand a flat-bottomed prop at sim x, sunk just enough that its downhill edge still touches a slope. */
+  private plant(m: THREE.Object3D, x: number, y: number, z: number) {
+    const halfWidth = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).x / 2;
+    m.position.set(toX(x), y - halfWidth * Math.abs(Math.tan(this.sim.slopeAt(x))), z);
+  }
+
   private updateBear(b: Bear, t: number, dt: number) {
     let rig = this.bears.get(b.id);
     if (!rig) {
       rig = makeBear();
-      rig.root.position.z = -0.2;
+      rig.root.position.z = BEAR_Z;
+      rig.root.userData.hindFoot = hindFoot(rig);
       this.bears.set(b.id, rig);
       this.dynamic.add(rig.root);
     }
@@ -588,10 +610,14 @@ export class WorldView {
     const scared = b.scared(now);
     // A spooked bear doesn't block Gary in the sim, so draw it stepping back out of his way.
     const z = rig.root.position.z;
-    const zTo = scared ? -1.5 : -0.2;
+    const zTo = scared ? BEAR_SCARED_Z : BEAR_Z;
     rig.root.position.set(toX(b.x), toY(b.body.position.y), z + (zTo - z) * Math.min(1, dt * 5));
     const face = b.facing;
-    rig.root.rotation.y = face > 0 ? -0.35 : Math.PI + 0.35;
+    // Turned a little toward the camera so you see its face; side-on while spooked, so it fits in its lane.
+    const was = (rig.root.userData.turn as number | undefined) ?? 0.35;
+    const turn = was + ((scared ? 0 : 0.35) - was) * Math.min(1, dt * 5);
+    rig.root.userData.turn = turn;
+    rig.root.rotation.y = face > 0 ? -turn : Math.PI + turn;
     // Stand along the ground rather than level, so it doesn't look perched on a slope. The model faces +x,
     // so tilting about its own z axis pitches the nose up or down; flip it when it faces left.
     const ground = -this.sim.slopeAt(b.x);
@@ -608,9 +634,15 @@ export class WorldView {
     rig.body.position.x = cower ? Math.sin(t * 55) * 0.018 : 0;
     rig.head.rotation.z = cower ? -0.3 : 0;
     for (const e of rig.eyes) e.scale.setScalar(scared ? 1.6 : 1);
-    // The maul: rear up and swipe.
+    // The maul: rear up and swipe, pivoting on its hind feet (not its middle, which sank its rump into the ground).
     const since = (now - b.maulAt) / 1000;
-    rig.body.rotation.z = since < 1.2 ? Math.sin(Math.min(1, since * 3) * Math.PI) * 0.6 : 0;
+    const rear = since < 1.2 ? Math.sin(Math.min(1, since * 3) * Math.PI) * 0.6 : 0;
+    rig.body.rotation.z = rear;
+    if (rear) {
+      const p = rig.root.userData.hindFoot as THREE.Vector2;
+      rig.body.position.x += p.x - (p.x * Math.cos(rear) - p.y * Math.sin(rear));
+      rig.body.position.y += p.y - (p.x * Math.sin(rear) + p.y * Math.cos(rear));
+    }
   }
 
   private updateBoulder(b: RollingBoulder) {
@@ -622,12 +654,41 @@ export class WorldView {
     }
     m.position.set(toX(b.body.position.x), toY(b.body.position.y), 0);
     m.rotation.z = -b.body.angle;
+    this.seatRock(m, b);
     const halo = m.getObjectByName('halo');
     if (halo) {
-      halo.rotation.set(Math.PI / 2, 0, b.body.angle);
+      // Lie flat, cancelling the rock's roll ('ZYX' applies the un-roll last; the default order tipped the ring
+      // over as the rock turned, dipping it into the ground).
+      halo.rotation.set(Math.PI / 2, 0, b.body.angle, 'ZYX');
       // The halo means "this will smite him": a god-boulder at rest is just a rock.
       halo.visible = b.lethal;
     }
+  }
+
+  /**
+   * The physics boulder is a circle but the rock isn't round, so on its own it would sink into the ground on its
+   * long side and hover on its flat side. While it's on the ground, slide it along the ground's normal so its
+   * lowest point sits on the ground, whichever way it has rolled. It bobs a little as it rolls, like a lumpy rock.
+   */
+  private seatRock(m: THREE.Object3D, b: RollingBoulder) {
+    const reach = m.userData.reach as Float32Array | undefined;
+    if (!reach) return;
+    const r = toLen(b.radius);
+    const x = b.body.position.x;
+    const ground = -this.sim.slopeAt(x); // the ground's angle, rising to the right
+    const nx = -Math.sin(ground);
+    const ny = Math.cos(ground);
+    // How far the circle's edge is off the ground (0 when it's rolling along it). Fade out as it leaves it.
+    const gap = (m.position.y - toY(this.sim.terrain.heightAt(x))) * ny - r;
+    const touching = Math.min(1, Math.max(0, 1 - gap / (0.5 * r)));
+    if (touching === 0) return;
+    // The rock's reach toward the ground, looked up in its own (rolled) frame.
+    const n = reach.length;
+    const a = Math.atan2(-ny, -nx) - m.rotation.z;
+    const k = Math.round((a / (2 * Math.PI)) * n);
+    const shift = (r - reach[((k % n) + n) % n]) * touching;
+    m.position.x -= nx * shift;
+    m.position.y -= ny * shift;
   }
 
   private updatePillars(pillars: Pillar[], t: number) {
@@ -799,6 +860,18 @@ export class WorldView {
       m.scale.setScalar(1 + Math.sin(t * 25) * 0.12);
     });
   }
+}
+
+/** Where a bear's hind feet touch the ground, in its body's frame (it's built facing +x, so they're at the back). */
+function hindFoot(rig: BearRig) {
+  rig.root.updateMatrixWorld(true);
+  const toBody = rig.body.matrixWorld.clone().invert();
+  const box = new THREE.Box3();
+  const hind = [...rig.legs].sort((a, b) => a.position.x - b.position.x).slice(0, 2);
+  for (const leg of hind) box.expandByObject(leg);
+  const centre = box.getCenter(new THREE.Vector3());
+  const foot = new THREE.Vector3(centre.x, box.min.y, centre.z).applyMatrix4(toBody);
+  return new THREE.Vector2(foot.x, foot.y);
 }
 
 export type { Hazard };
