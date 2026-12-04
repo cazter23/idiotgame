@@ -134,7 +134,7 @@ renderer needs to know something, the sim exposes it as state or emits a `SimEve
 three.js units with y pointing **up**: 1 unit = 40 px (`src/render/coords.ts`: `toX`, `toY`, `toLen`). Gameplay is
 on the z = 0 plane. Terrain is extruded from z = −7 (back) to z = 2.6 (front). The camera sits at z = 25.
 Things that move stay near z = 0. Things that stand still behind them (shrines, graves, a spooked bear, scenery)
-each have a depth lane, listed at the top of `src/render/world.ts`, so nothing walks or rolls through them. Put a
+each have a depth lane, listed in `src/render/coords.ts`, so nothing walks or rolls through them. Put a
 new prop in a lane, not on top of one.
 
 ### sim/
@@ -146,17 +146,20 @@ new prop in a lane, not on top of one.
 | `terrain.ts` | Polyline → static physics slabs; `heightAt(x)`. |
 | `gary.ts` | Gary's body and brain. State machine: wander → notice → obsess → bored / dazed / pray / dead / won. Injuries list. |
 | `ragdoll.ts` | Gary after death: a 10-part ragdoll with soft joint limits, buoyancy and the pancake hold. Also `Souvenir` (lost beanies and boots). |
-| `hazards.ts` | `Hazard` interface plus Pond, Bear, Chasm, RollingBoulder, BoulderZone. |
+| `hazards/` | One file per hazard (`pond.ts`, `bear.ts`, `chasm.ts`, `boulder.ts`) holding everything it does, plus the `Hazard` interface (`hazard.ts`) and the list of every kind (`index.ts`). |
 | `powers.ts` | God powers (gust, raise earth, boulder) and the Faith meter. |
 | `lines.ts` | Everything Gary says, his shrine names and the death causes, as lists the sim picks from. Add lines freely. |
-| `sim.ts` | `Sim`: owns the physics world, the tick order, collisions, deaths (and how each kind launches the ragdoll), shrines/checkpoints, the event queue. |
+| `sim.ts` | `Sim`: owns the physics world, the tick order, Gary's collisions, falls and deaths, shrines/checkpoints, the event queue. Asks each hazard about everything else through its hooks, and never names one. |
 
 ### render/
 
 | File | What lives there |
 | --- | --- |
 | `renderer.ts` | WebGL renderer, camera follow, lights and shadows, gust aim widget, danger line, screen↔world helpers. |
-| `world.ts` | `WorldView`: builds the static diorama (terrain, water, chasm, trees, backdrop) and updates dynamic props (bears, boulders, shrines, graves). |
+| `coords.ts` | Sim px ↔ three.js units, and the depth lanes. |
+| `world.ts` | `WorldView`: builds the static diorama (terrain, trees, backdrop) and updates shrines and graves. Each hazard's look comes from its view in `hazards/`. |
+| `hazards/` | How each hazard looks, one view per kind (`pond-view.ts`, `bear-view.ts`...): what it builds once (water, spikes) and what follows it around (a bear, a rolling rock). |
+| `sky-rock-markers.ts` | The red target where your rock from the sky will land. |
 | `pillar-view.ts` | Your earth pillars: the rising rock, the windup outline and the collapse warning. Pillars share their shapes. |
 | `models.ts` | **Every 3D model except Gary's** (bear, boulder, tree, shrine...), from `.glb` files with primitive fallbacks. Swap art in here. |
 | `gary-model.ts` | Gary's model: the rig `gary-view.ts` poses, his beanie and boots, his dazed stars. Built from primitives. |
@@ -190,14 +193,31 @@ modest, since this is a web game.
 
 ### Adding a hazard
 
-1. Sim: implement `Hazard` in `src/sim/hazards.ts`. `lurePoint()` is where Gary goes, `alluring()` decides
-   whether he's interested, and `obsess()` runs each tick he's going for it (return `true` while he's in its jaws,
-   which stops him getting bored of it). Kill him with `ctx.killGary(cause, kind)`. For shrines, he counts as in
-   danger the whole time he's locked onto a hazard; if yours can also kill him when he isn't going for it (like a
-   rolling boulder), implement the optional `threatens()` too.
-2. Put it in `level.ts` and construct it in `Sim`'s constructor (or spawn it with `addHazard`).
-3. Render: build its look in `world.ts` / `models.ts`. Hazards have a stable `id` so views can follow them.
-4. Check with `npm run sim` that Gary finds it and dies to it, then check it in the browser.
+Everything a hazard does lives in two files: its sim file in `src/sim/hazards/` and its view in
+`src/render/hazards/`. You shouldn't need to touch `sim.ts`, `world.ts` or `renderer.ts`. Copy the closest existing
+hazard and change it.
+
+1. **Sim**, `src/sim/hazards/<name>.ts`: a class implementing `Hazard` (in `hazard.ts`).
+   - `lurePoint()` is where Gary goes, `alluring()` decides whether he's interested, and `obsess()` runs each tick
+     he's going for it (return `true` while he's in its jaws, which stops him getting bored of it).
+   - Kill him with `ctx.killGary(cause, kind)`. For shrines, he counts as in danger the whole time he's locked onto a
+     hazard; if yours can also kill him when he isn't going for it (like a rolling boulder), implement `threatens()`.
+   - The optional hooks are how the Sim asks it about everything else: `owns()` its physics bodies, then
+     `touchGary()`, `contact()` with other bodies, `struck()` by something heavy, `gusted()`, `gustPush`, and
+     `coversGround()` (no shrines there). Each one is documented in `hazard.ts`.
+   - Export a `HazardType` alongside it: `fromLevel()` makes the hazards from the level layout (or
+     `spawnersFromLevel()` for things that keep making them, like the boulder slopes), and `deaths` says how Gary's
+     ragdoll flies for each way it kills him. Add it to `HAZARD_TYPES` in `index.ts`, and its kind to `HazardKind`.
+   - A new way of dying is a new `DeathKind` in `gary.ts`.
+2. **Level**: add its list to `LevelDef` in `level.ts` and place it.
+3. **Words** in `lines.ts`: his warning shout and chase lines, the death causes, his respawn line for a new death.
+   **Numbers** in `config.ts`, each with its comment (a test checks).
+4. **Look**, `src/render/hazards/<name>-view.ts`: a `HazardView` with `build()` for what never moves, `follow()`
+   for what moves with it, and optionally `dangerPoint()`. Add it to `VIEWS` in `index.ts` (the compiler insists).
+   Models go in `models.ts`; put it in a depth lane (`coords.ts`).
+5. **Check**: `npm run sim` to see Gary find it and die to it, then the browser with `?at=`. Teach the bot the obvious
+   save for it (`scripts/bot.ts`), keep `tests/fairness.test.ts` passing (1.2 s from his `?` to his death), and
+   write a test that he dies to it left alone and lives when you save him.
 
 ## Style
 
