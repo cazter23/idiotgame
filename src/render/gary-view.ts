@@ -83,11 +83,11 @@ export class GaryView {
     r.body.position.y = r.hat.rotation.x = r.bootL.rotation.x = r.bootR.rotation.x = 0;
     r.body.rotation.set(0, this.yaw, 0);
     r.thumbL.scale.z = 1;
-    r.mouth.scale.set(1.3, 0.5, 0.6);
+    r.mouth.scale.set(1.3, 0.43, 0.16);
     r.pupilL.scale.setScalar(1);
     r.browL.visible = r.browR.visible = true;
-    r.browL.position.y = 0.355;
-    r.browR.position.y = 0.38;
+    r.browL.position.y = 0.305;
+    r.browR.position.y = 0.322;
     r.browL.rotation.z = 0.06;
     r.browR.rotation.z = -0.06;
     r.teeth.visible = false;
@@ -170,35 +170,35 @@ export class GaryView {
     const size = lerp(r.pupilL.scale.x, pose.pupil, k);
     r.pupilL.scale.set(size, size * open, size);
     r.pupilR.scale.copy(r.pupilL.scale).multiplyScalar(1.1);
-    r.pupilL.position.x = r.eyeL.position.x + pose.gazeX * 0.026;
-    r.pupilR.position.x = r.eyeR.position.x + pose.gazeX * 0.026;
-    r.pupilL.position.y = r.eyeL.position.y + pose.gazeY * open * 0.023;
-    r.pupilR.position.y = r.eyeR.position.y + pose.gazeY * open * 0.023;
+    r.pupilL.position.x = r.eyeL.position.x + pose.gazeX * 0.022;
+    r.pupilR.position.x = r.eyeR.position.x + pose.gazeX * 0.022;
+    r.pupilL.position.y = r.eyeL.position.y + pose.gazeY * open * 0.02;
+    r.pupilR.position.y = r.eyeR.position.y + pose.gazeY * open * 0.02;
     r.thumbL.scale.z = lerp(r.thumbL.scale.z, 1 + pose.thumb * 1.6, k);
     r.mouth.scale.x = lerp(r.mouth.scale.x, 1.3 * pose.mouthWidth, k);
-    r.mouth.scale.y = lerp(r.mouth.scale.y, 0.3 + pose.mouthOpen * 0.7, k);
-    r.teeth.visible = g.alive && pose.mouthOpen > 0.55;
+    r.mouth.scale.y = lerp(r.mouth.scale.y, 0.2 + pose.mouthOpen * 0.78, k);
+    r.teeth.visible = g.alive && pose.mouthOpen > 0.65;
 
     // Articulated eyebrows driven from sim state so ? / ! / dazed read instantaneously.
     let browLift = 0;
     let browRotL = 0.06;
     let browRotR = -0.06;
     if (g.state === 'notice') {
-      browLift = 0.032;
+      browLift = 0.022;
       browRotL = 0.22;
       browRotR = -0.1;
     } else if (g.state === 'obsess' || sim.won) {
-      browLift = 0.042;
+      browLift = 0.028;
       browRotL = 0.18;
       browRotR = -0.18;
     } else if (g.state === 'dazed') {
-      browLift = -0.015;
+      browLift = -0.012;
       browRotL = -0.24;
       browRotR = 0.2;
     }
     r.browL.visible = r.browR.visible = g.alive;
-    r.browL.position.y = lerp(r.browL.position.y, 0.355 + browLift, k);
-    r.browR.position.y = lerp(r.browR.position.y, 0.38 + browLift, k);
+    r.browL.position.y = lerp(r.browL.position.y, 0.305 + browLift, k);
+    r.browR.position.y = lerp(r.browR.position.y, 0.322 + browLift, k);
     r.browL.rotation.z = lerp(r.browL.rotation.z, browRotL, k);
     r.browR.rotation.z = lerp(r.browR.rotation.z, browRotR, k);
 
@@ -269,7 +269,7 @@ export class GaryView {
       r.eyeL.scale.y = r.eyeR.scale.y = 1;
       r.hat.rotation.x = r.bootL.rotation.x = r.bootR.rotation.x = 0;
       r.thumbL.scale.z = 1;
-      r.mouth.scale.set(1.3, 1, 0.6);
+      r.mouth.scale.set(1.3, 0.95, 0.16);
       r.body.position.set(0, 0, 0);
       r.body.scale.set(1, 1, 1);
       r.hips.rotation.set(0, 0, 0);
