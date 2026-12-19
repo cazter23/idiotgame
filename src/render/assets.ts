@@ -174,6 +174,8 @@ export interface CloneOpts {
   groundBase?: boolean;
   /** Inverted-hull outline thickness in world units, or false for no outline. */
   outline?: number | false;
+  /** Optional outline ink colour (defaults to DEFAULT_INK). */
+  ink?: number;
   /**
    * True when the returned group will be merged by bakeStatic() (which bakes scale into geometry,
    * so outline thickness is already in world units). False (default) for dynamic/unbaked objects.
@@ -238,7 +240,7 @@ export function cloneAsset(id: AssetId, opts: CloneOpts = {}): THREE.Group | nul
       // Baked static meshes have their transform baked into geometry so thickness is world-space;
       // unbaked meshes scale the outline with the mesh so divide by avgScale.
       const t = opts.baked ? wantOutline : wantOutline / avgScale;
-      outline(m, t);
+      outline(m, t, opts.ink);
     }
   });
 

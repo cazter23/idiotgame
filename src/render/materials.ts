@@ -52,8 +52,10 @@ export function toonVertexColors(map?: THREE.Texture) {
   return new THREE.MeshToonMaterial({ vertexColors: true, map: map ?? null, gradientMap: ramp });
 }
 
+export const DEFAULT_INK = 0x1b1d2b;
+
 const outlineMat = new THREE.ShaderMaterial({
-  uniforms: { thickness: { value: 0.035 }, color: { value: new THREE.Color(0x1b1d2b) } },
+  uniforms: { thickness: { value: 0.035 }, color: { value: new THREE.Color(DEFAULT_INK) } },
   vertexShader: /* glsl */ `
     uniform float thickness;
     void main() {
@@ -66,14 +68,14 @@ const outlineMat = new THREE.ShaderMaterial({
   side: THREE.BackSide,
 });
 
-const outlineMatCache = new Map<number, THREE.ShaderMaterial>([[0.035, outlineMat]]);
+const outlineMatCache = new Map<string, THREE.ShaderMaterial>([[`0.035|${DEFAULT_INK}`, outlineMat]]);
 const outlineGeoCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
 /**
  * Cartoon ink outline (inverted hull). Adds a slightly inflated, back-face-only
- * black copy of the mesh as a child.
+ * copy of the mesh as a child.
  */
-export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035): T {
+export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035, color = DEFAULT_INK): T {
   let geo = outlineGeoCache.get(mesh.geometry);
   if (!geo) {
     // Smooth normals so the hull doesn't crack at hard edges.
@@ -84,11 +86,13 @@ export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035): T {
     outlineGeoCache.set(mesh.geometry, geo);
   }
   const key = Math.round(thickness * 10000) / 10000;
-  let mat = outlineMatCache.get(key);
+  const cacheKey = `${key}|${color}`;
+  let mat = outlineMatCache.get(cacheKey);
   if (!mat) {
     mat = outlineMat.clone();
     mat.uniforms.thickness.value = key;
-    outlineMatCache.set(key, mat);
+    mat.uniforms.color.value = new THREE.Color(color);
+    outlineMatCache.set(cacheKey, mat);
   }
   const o = new THREE.Mesh(geo, mat);
   o.castShadow = false;
@@ -99,10 +103,14 @@ export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035): T {
 }
 
 /** A mesh with a toon material that casts shadows. */
-export function part(geo: THREE.BufferGeometry, color: number, opts: { outline?: number | false; emissive?: number } = {}) {
+export function part(
+  geo: THREE.BufferGeometry,
+  color: number,
+  opts: { outline?: number | false; ink?: number; castShadow?: boolean; emissive?: number } = {},
+) {
   const m = new THREE.Mesh(geo, toon(color, { emissive: opts.emissive }));
-  m.castShadow = true;
+  m.castShadow = opts.castShadow ?? true;
   m.receiveShadow = true;
-  if (opts.outline !== false) outline(m, opts.outline ?? 0.035);
+  if (opts.outline !== false) outline(m, opts.outline ?? 0.035, opts.ink);
   return m;
 }
