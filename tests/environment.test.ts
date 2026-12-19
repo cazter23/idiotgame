@@ -7,7 +7,10 @@ import { DEFAULT_INK, outline } from '../src/render/materials';
 import { PillarView } from '../src/render/pillar-view';
 import { applyGrassGust, createGrassUniforms, decayGrassGust } from '../src/render/meadow';
 import { VIGNETTE_CLEAR_ZONES } from '../src/render/vignettes';
-import type { Pillar } from '../src/sim/powers';
+import { makeGary } from '../src/render/gary-model';
+import { makeBear, makeBoulder, makeGrave, makeShrine, makeStormCloud } from '../src/render/models';
+import type { DeathKind } from '../src/sim/gary';
+import type { Pillar, PowerKind } from '../src/sim/powers';
 
 test('bakeStatic chunks meshes along X and separates shadow flags on shared materials', () => {
   const root = new THREE.Group();
@@ -143,4 +146,76 @@ test('grass gust uniforms apply impulse deterministically and decay cleanly to z
 
   for (let i = 0; i < 40; i++) decayGrassGust(u, 0.1);
   assert.equal(u.gustPower.value, 0);
+});
+
+test('makeGary exposes articulated brows, teeth, and enamel mug without colliding kneeR/kneeL', () => {
+  const gary = makeGary();
+  assert.ok(gary.browL && gary.browR && gary.teeth && gary.mug);
+  assert.notEqual(gary.kneeL, gary.kneeR);
+  assert.equal(gary.teeth.visible, false);
+});
+
+test('makeBear builds meadow and alpine variants with distinct coats, brows, and hinged jaw', () => {
+  const meadow = makeBear(false);
+  const alpine = makeBear(true);
+  for (const rig of [meadow, alpine]) {
+    assert.equal(rig.legs.length, 4);
+    assert.equal(rig.eyes.length, 2);
+    assert.equal(rig.brows.length, 2);
+    assert.ok(rig.jaw);
+  }
+  const torsoColor = (rig: ReturnType<typeof makeBear>) =>
+    ((rig.body.children[0] as THREE.Mesh).material as THREE.MeshToonMaterial).color.getHex();
+  assert.notEqual(torsoColor(meadow), torsoColor(alpine));
+});
+
+test('makeShrine differentiates powers and biome stone tones while exposing miracle flame', () => {
+  const powers: PowerKind[] = ['gust', 'earth', 'boulder'];
+  const shrines = powers.map((p) => makeShrine(p, 400));
+  for (const s of shrines) {
+    assert.ok(s.getObjectByName('flame'));
+  }
+  assert.ok(shrines[0].getObjectByName('spinner'));
+  assert.equal(shrines[1].getObjectByName('spinner'), undefined);
+  assert.equal(shrines[2].getObjectByName('spinner'), undefined);
+
+  const ridgeShrine = makeShrine('earth', 6000);
+  const meadowColor = ((shrines[1].children[2] as THREE.Mesh).material as THREE.MeshToonMaterial).color.getHex();
+  const ridgeColor = ((ridgeShrine.children[2] as THREE.Mesh).material as THREE.MeshToonMaterial).color.getHex();
+  assert.notEqual(meadowColor, ridgeColor);
+});
+
+test('makeGrave builds every DeathKind with distinct silhouettes', () => {
+  const kinds: DeathKind[] = ['drowned', 'mauled', 'spiked', 'flattened', 'smitten', 'splat', 'flung', 'zapped'];
+  for (const kind of kinds) {
+    const gr = makeGrave(kind, kind === 'zapped' ? 6000 : 800);
+    assert.ok(gr.children.length >= 6, `expected rich geometry for grave kind=${kind}`);
+  }
+});
+
+test('makeBoulder tints non-god rocks by biome and preserves god boulder halo', () => {
+  const meshColor = (g: THREE.Group) => {
+    let hex = 0;
+    g.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.name !== 'outline' && m.name !== 'halo' && !hex) {
+        hex = (m.material as THREE.MeshToonMaterial).color.getHex();
+      }
+    });
+    return hex;
+  };
+  const meadow = makeBoulder(0.8, false, 0, 500);
+  const ridge = makeBoulder(0.8, false, 0, 6200);
+  const god = makeBoulder(0.8, true, 0, 500);
+  assert.notEqual(meshColor(meadow), meshColor(ridge));
+  assert.equal(meadow.getObjectByName('halo'), undefined);
+  assert.ok(god.getObjectByName('halo'));
+});
+
+test('makeStormCloud exposes sparkles and disposable charging glow', () => {
+  const cloud = makeStormCloud();
+  assert.ok(cloud.children.filter((c) => c.name === 'sparkle').length >= 4);
+  const glow = cloud.getObjectByName('chargeGlow') as THREE.Mesh;
+  assert.ok(glow);
+  assert.equal((glow.material as THREE.MeshBasicMaterial).opacity, 0);
 });

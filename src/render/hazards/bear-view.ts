@@ -1,26 +1,32 @@
 import * as THREE from 'three';
 import type { Bear } from '../../sim/hazards';
 import { BEAR_SCARED_Z, BEAR_Z, toX, toY } from '../coords';
+import { makeContactShadow } from '../materials';
 import { makeBear, type BearRig } from '../models';
 import type { HazardView } from './view';
 
 export const BEAR_VIEW: HazardView<Bear> = {
   follow(b) {
-    const rig = makeBear();
-    rig.root.position.z = BEAR_Z;
+    const object = new THREE.Group();
+    const rig = makeBear(b.def.minX >= 4000);
+    object.position.z = BEAR_Z;
+    const shadow = makeContactShadow(0.92, 0.56);
+    object.add(shadow, rig.root);
+    const browBaseY = rig.brows.map((br) => br.position.y);
     const foot = hindFoot(rig);
     // How far it's turned toward the camera.
     let turn = 0.35;
     return {
-      object: rig.root,
+      object,
       update(sim, dt, t, alpha) {
         const now = sim.now;
         const scared = b.scared(now);
         const at = sim.poseBetweenTicks(b.body, alpha);
         // A spooked bear doesn't block Gary in the sim, so draw it stepping back out of his way.
-        const z = rig.root.position.z;
+        const z = object.position.z;
         const zTo = scared ? BEAR_SCARED_Z : BEAR_Z;
-        rig.root.position.set(toX(at.x), toY(at.y), z + (zTo - z) * Math.min(1, dt * 5));
+        const nextZ = z + (zTo - z) * Math.min(1, dt * 5);
+        object.position.set(toX(at.x), toY(at.y), nextZ);
         const face = b.facing;
         // Turned a little toward the camera so you see its face; side-on while spooked, so it fits in its lane.
         turn += ((scared ? 0 : 0.35) - turn) * Math.min(1, dt * 5);
@@ -30,6 +36,13 @@ export const BEAR_VIEW: HazardView<Bear> = {
         const ground = -sim.slopeAt(at.x);
         const pitch = face > 0 ? ground : -ground;
         rig.root.rotation.z += (pitch - rig.root.rotation.z) * Math.min(1, dt * 8);
+        // Ground contact shadow sloped to terrain under the bear (relative to object).
+        const groundY = toY(sim.terrain.heightAt(at.x));
+        shadow.position.set(0, groundY - object.position.y + 0.025, 0);
+        shadow.rotation.set(-Math.PI / 2, 0, ground, 'ZYX');
+        const lift = Math.max(0, object.position.y - 0.55 - groundY);
+        const s = Math.max(0.45, 1 - lift * 0.25);
+        shadow.scale.set(0.92 * s, 0.56 * s, 1);
         // Legs only run when it's actually going somewhere. Spooked and done running, it cowers:
         // crouched, head down, trembling.
         const moving = Math.abs(b.body.velocity.x) > 0.2;
@@ -40,7 +53,7 @@ export const BEAR_VIEW: HazardView<Bear> = {
         rig.body.position.y = cower ? -0.12 : moving ? Math.abs(Math.sin(t * speed)) * 0.04 : 0;
         rig.body.position.x = cower ? Math.sin(t * 55) * 0.018 : 0;
         rig.head.rotation.z = cower ? -0.3 : 0;
-        for (const e of rig.eyes) e.scale.setScalar(scared ? 1.6 : 1);
+        for (const e of rig.eyes) e.scale.setScalar(scared ? 1.55 : 1);
         // The maul: rear up and swipe, pivoting on its hind feet (not its middle, which sank its rump into the ground).
         const since = (now - b.maulAt) / 1000;
         const rear = since < 1.2 ? Math.sin(Math.min(1, since * 3) * Math.PI) * 0.6 : 0;
@@ -49,6 +62,12 @@ export const BEAR_VIEW: HazardView<Bear> = {
           rig.body.position.x += foot.x - (foot.x * Math.cos(rear) - foot.y * Math.sin(rear));
           rig.body.position.y += foot.y - (foot.x * Math.sin(rear) + foot.y * Math.cos(rear));
         }
+        const mauling = rear > 0.05;
+        rig.jaw.rotation.z = mauling ? -rear * 0.75 : scared ? -0.22 : 0;
+        rig.brows.forEach((br, i) => {
+          br.position.y = browBaseY[i] + (scared ? 0.045 : mauling ? -0.02 : 0);
+          br.rotation.z = scared ? 0.35 : mauling ? -0.35 : 0;
+        });
       },
     };
   },

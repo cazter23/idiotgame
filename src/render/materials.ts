@@ -114,3 +114,104 @@ export function part(
   if (opts.outline !== false) outline(m, opts.outline ?? 0.035, opts.ink);
   return m;
 }
+
+export type CraftGrain = 'cloth' | 'fur';
+const craftTexCache = new Map<CraftGrain, THREE.CanvasTexture>();
+
+function seeded(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+/** Seamless painterly 128×128 grain texture multiplied over toon character colours. */
+function makeCraftTexture(grain: CraftGrain): THREE.CanvasTexture {
+  const existing = craftTexCache.get(grain);
+  if (existing) return existing;
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#f6f5f2';
+  ctx.fillRect(0, 0, size, size);
+
+  const r = seeded(grain === 'cloth' ? 313 : 617);
+  if (grain === 'cloth') {
+    // Soft woven cross-hatch & gouache flecks so clothes read painted instead of plastic.
+    for (let i = 0; i < 90; i++) {
+      const x = r() * size;
+      const y = r() * size;
+      const horiz = r() > 0.5;
+      const len = 10 + r() * 18;
+      const thick = 2 + r() * 2.5;
+      ctx.fillStyle = r() > 0.45 ? 'rgba(255, 255, 248, 0.22)' : 'rgba(65, 58, 52, 0.09)';
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          ctx.fillRect(x + ox, y + oy, horiz ? len : thick, horiz ? thick : len);
+        }
+      }
+    }
+    for (let i = 0; i < 120; i++) {
+      ctx.fillStyle = r() > 0.5 ? 'rgba(255,255,244,0.18)' : 'rgba(55,50,48,0.08)';
+      ctx.fillRect(r() * size, r() * size, 2, 2);
+    }
+  } else {
+    // Soft plush fur dabs + tiny fleece flecks so elongated bodies read cozy instead of striped.
+    for (let i = 0; i < 180; i++) {
+      const x = r() * size;
+      const y = r() * size;
+      const w = 5 + r() * 6;
+      const h = 3 + r() * 3.5;
+      const light = r() > 0.44;
+      ctx.fillStyle = light ? 'rgba(255, 246, 232, 0.15)' : 'rgba(52, 34, 24, 0.09)';
+      for (const ox of [-size, 0, size]) {
+        for (const oy of [-size, 0, size]) {
+          ctx.beginPath();
+          ctx.ellipse(x + ox, y + oy, w * 0.5, h * 0.5, (r() - 0.5) * 0.9, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+    }
+    for (let i = 0; i < 100; i++) {
+      ctx.fillStyle = r() > 0.5 ? 'rgba(255, 248, 236, 0.14)' : 'rgba(48, 32, 22, 0.07)';
+      ctx.fillRect(r() * size, r() * size, 2, 2);
+    }
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  craftTexCache.set(grain, tex);
+  return tex;
+}
+
+/** Cached toon material with a subtle painterly cloth/fur grain (falls back to flat toon in Node). */
+export function toonCraft(
+  color: number,
+  grain: CraftGrain,
+  opts: { emissive?: number; side?: THREE.Side } = {},
+): THREE.MeshToonMaterial {
+  if (typeof document === 'undefined') return toon(color, { emissive: opts.emissive });
+  return toonTextured(makeCraftTexture(grain), color, opts);
+}
+
+const CONTACT_SHADOW_GEO = new THREE.CircleGeometry(1, 20);
+const CONTACT_SHADOW_MAT = new THREE.MeshBasicMaterial({
+  color: 0x39253b,
+  transparent: true,
+  opacity: 0.26,
+  depthWrite: false,
+});
+
+/** Shared soft plum-tinted ground contact shadow (zero per-spawn GPU allocations). */
+export function makeContactShadow(rx: number, rz = rx): THREE.Mesh {
+  const m = new THREE.Mesh(CONTACT_SHADOW_GEO, CONTACT_SHADOW_MAT);
+  m.rotation.x = -Math.PI / 2;
+  m.scale.set(rx, rz, 1);
+  m.castShadow = false;
+  m.receiveShadow = false;
+  return m;
+}

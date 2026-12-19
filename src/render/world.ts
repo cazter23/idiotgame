@@ -158,6 +158,7 @@ export class WorldView {
   private shrineCount = 0;
   private graveCount = 0;
   private flames: THREE.Object3D[] = [];
+  private spinners: THREE.Object3D[] = [];
   private staticFlames: THREE.Object3D[] = [];
   private flag!: THREE.Object3D;
   private clouds: THREE.Group[] = [];
@@ -192,6 +193,7 @@ export class WorldView {
     this.pillarView.clear();
     this.markers.clear();
     this.flames = [];
+    this.spinners = [];
     this.shrineCount = 0;
     this.graveCount = 0;
   }
@@ -604,20 +606,24 @@ export class WorldView {
 
     while (this.shrineCount < sim.shrines.length) {
       const s = sim.shrines[this.shrineCount++];
-      const m = makeShrine();
+      const m = makeShrine(s.power, s.x);
       this.plant(m, s.x, toY(s.y), SHRINE_Z);
       this.dynamic.add(m);
-      this.flames.push(m.getObjectByName('flame')!);
+      const flame = m.getObjectByName('flame');
+      if (flame) this.flames.push(flame);
+      const spinner = m.getObjectByName('spinner');
+      if (spinner) this.spinners.push(spinner);
     }
     while (this.graveCount < sim.graves.length) {
       const gr = sim.graves[this.graveCount++];
-      const m = makeGrave();
+      const m = makeGrave(gr.kind, gr.x);
       this.plant(m, gr.x, toY(gr.y) - 0.05, GRAVE_Z + (Math.random() * 2 - 1) * GRAVE_Z_SPREAD);
       this.dynamic.add(m);
     }
     for (const f of this.flames) {
       f.scale.set(1 + Math.sin(t * 17) * 0.15, 1 + Math.sin(t * 11) * 0.25, 1);
     }
+    for (const sp of this.spinners) sp.rotation.z -= dt * 4.5;
     for (const f of this.staticFlames) {
       f.scale.set(1 + Math.sin(t * 15) * 0.12, 1 + Math.sin(t * 10) * 0.2, 1 + Math.cos(t * 13) * 0.12);
     }

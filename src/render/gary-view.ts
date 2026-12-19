@@ -5,11 +5,19 @@ import { GARY, RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './gary-model';
 import { fromX, toX, toY } from './coords';
+import { RIDGE_X } from './biomes';
 
 const lerp = THREE.MathUtils.lerp;
 
 /** More side-on while ragdolling, so the 3D limbs line up with the 2D physics. */
 const RAGDOLL_YAW = Math.PI / 2 - 0.45;
+const BREATH_GEO = new THREE.SphereGeometry(0.055, 6, 5);
+const BREATH_MAT = new THREE.MeshBasicMaterial({
+  color: 0xf4f9ff,
+  transparent: true,
+  opacity: 0.45,
+  depthWrite: false,
+});
 
 /**
  * Gary's animation. Alive: procedural poses driven by his sim state. Dead: the
@@ -22,6 +30,8 @@ export class GaryView {
   private titleTime = 0;
   private yaw = SIDE_YAW;
   private stars: THREE.Group;
+  private breath: THREE.Mesh[] = [];
+  private breathOrigin = new THREE.Vector3();
   private animation = new GaryAnimation();
   private shownInjuries = 0;
   /** Pancake squash: scales the whole rig about the ground point under him. */
@@ -46,6 +56,13 @@ export class GaryView {
     for (let i = 0; i < 3; i++) this.stars.add(makeStar(0.09));
     this.stars.visible = false;
     this.rig.root.add(this.stars);
+    // Pooled cold-ridge breath puffs (shared geo/mat, zero leaks).
+    for (let i = 0; i < 3; i++) {
+      const puff = new THREE.Mesh(BREATH_GEO, BREATH_MAT);
+      puff.visible = false;
+      scene.add(puff);
+      this.breath.push(puff);
+    }
     this.rig.root.updateMatrixWorld(true);
     this.pelvisUp = this.rig.hips.getWorldPosition(new THREE.Vector3()).y;
   }
@@ -68,6 +85,14 @@ export class GaryView {
     r.thumbL.scale.z = 1;
     r.mouth.scale.set(1.3, 0.5, 0.6);
     r.pupilL.scale.setScalar(1);
+    r.browL.visible = r.browR.visible = true;
+    r.browL.position.y = 0.355;
+    r.browR.position.y = 0.38;
+    r.browL.rotation.z = 0.06;
+    r.browR.rotation.z = -0.06;
+    r.teeth.visible = false;
+    r.mug.rotation.z = 0;
+    for (const p of this.breath) p.visible = false;
     this.animation = new GaryAnimation();
   }
 
@@ -78,6 +103,7 @@ export class GaryView {
 
     if (sim.ragdoll) {
       this.shadow.visible = false;
+      for (const p of this.breath) p.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
       this.updateStars(sim.ragdoll.kind !== 'drowned', t);
       return;
@@ -111,6 +137,7 @@ export class GaryView {
     const pose = this.animation.sample(sim, title ? this.titleTime : undefined, x);
     r.pack.position.y = 0.2 + pose.packBob + (pose.stretch - 1) * 0.25;
     r.pack.rotation.x = pose.packTilt;
+    r.mug.rotation.z = pose.packTilt * 2.2;
     // Feet follow contact quickly. The hands, head and hat settle a little later.
     const k = 1 - Math.exp(-Math.max(0, dt) * 16);
     const feet = 1 - Math.exp(-Math.max(0, dt) * 42);
@@ -150,6 +177,30 @@ export class GaryView {
     r.thumbL.scale.z = lerp(r.thumbL.scale.z, 1 + pose.thumb * 1.6, k);
     r.mouth.scale.x = lerp(r.mouth.scale.x, 1.3 * pose.mouthWidth, k);
     r.mouth.scale.y = lerp(r.mouth.scale.y, 0.3 + pose.mouthOpen * 0.7, k);
+    r.teeth.visible = g.alive && pose.mouthOpen > 0.55;
+
+    // Articulated eyebrows driven from sim state so ? / ! / dazed read instantaneously.
+    let browLift = 0;
+    let browRotL = 0.06;
+    let browRotR = -0.06;
+    if (g.state === 'notice') {
+      browLift = 0.032;
+      browRotL = 0.22;
+      browRotR = -0.1;
+    } else if (g.state === 'obsess' || sim.won) {
+      browLift = 0.042;
+      browRotL = 0.18;
+      browRotR = -0.18;
+    } else if (g.state === 'dazed') {
+      browLift = -0.015;
+      browRotL = -0.24;
+      browRotR = 0.2;
+    }
+    r.browL.visible = r.browR.visible = g.alive;
+    r.browL.position.y = lerp(r.browL.position.y, 0.355 + browLift, k);
+    r.browR.position.y = lerp(r.browR.position.y, 0.38 + browLift, k);
+    r.browL.rotation.z = lerp(r.browL.rotation.z, browRotL, k);
+    r.browR.rotation.z = lerp(r.browR.rotation.z, browRotR, k);
 
     // Diving head-first, his head pokes well past his round physics body, so at the bottom of a pond it went
     // through the floor. Lift him so his head rests on the bottom instead.
@@ -158,6 +209,29 @@ export class GaryView {
       const head = this.headBox.setFromObject(r.head);
       const floor = toY(sim.terrain.heightAt(fromX((head.min.x + head.max.x) / 2)));
       if (head.min.y < floor) r.root.position.y += floor - head.min.y;
+    }
+
+    // Frosty breath puffs on the high cold ridge.
+    const cold = g.alive && x >= RIDGE_X - 150;
+    if (cold) {
+      r.mouth.getWorldPosition(this.breathOrigin);
+      const cycle = (t / 2.2) % 1;
+      for (let i = 0; i < this.breath.length; i++) {
+        const u = cycle - i * 0.13;
+        const puff = this.breath[i];
+        const show = u > 0 && u < 0.72;
+        puff.visible = show;
+        if (!show) continue;
+        const p = u / 0.72;
+        puff.scale.setScalar(Math.max(0.01, Math.sin(p * Math.PI) * (0.75 + p * 1.15)));
+        puff.position.set(
+          this.breathOrigin.x + g.facing * (0.1 + p * 0.55),
+          this.breathOrigin.y + p * 0.28 + Math.sin(p * 6 + i) * 0.03,
+          this.breathOrigin.z + 0.08,
+        );
+      }
+    } else {
+      for (const p of this.breath) p.visible = false;
     }
 
     this.updateStars(g.state === 'dazed', t);
@@ -190,7 +264,7 @@ export class GaryView {
     const P = rd.parts;
     if (!this.ragdolling) {
       this.ragdolling = true;
-      for (const p of [r.pupilL, r.pupilR]) p.visible = false;
+      for (const p of [r.pupilL, r.pupilR, r.browL, r.browR, r.teeth]) p.visible = false;
       r.deadFace.visible = true;
       r.eyeL.scale.y = r.eyeR.scale.y = 1;
       r.hat.rotation.x = r.bootL.rotation.x = r.bootR.rotation.x = 0;

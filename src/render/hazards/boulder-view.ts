@@ -1,21 +1,37 @@
-import type * as THREE from 'three';
+import * as THREE from 'three';
 import type { Sim } from '../../sim/sim';
 import type { RollingBoulder } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
+import { makeContactShadow } from '../materials';
 import { makeBoulder } from '../models';
 import type { HazardView } from './view';
 
 export const BOULDER_VIEW: HazardView<RollingBoulder> = {
   follow(b) {
-    const m = makeBoulder(toLen(b.radius), b.godMade, b.id);
+    const object = new THREE.Group();
+    const r = toLen(b.radius);
+    const m = makeBoulder(r, b.godMade, b.id, b.body.position.x);
     const halo = m.getObjectByName('halo');
+    const shadowRx = r * 0.95;
+    const shadowRz = r * 0.55;
+    const shadow = makeContactShadow(shadowRx, shadowRz);
+    object.add(shadow, m);
     return {
-      object: m,
+      object,
       update(sim, _dt, _t, alpha) {
         const at = sim.poseBetweenTicks(b.body, alpha);
         m.position.set(toX(at.x), toY(at.y), 0);
         m.rotation.z = -at.angle;
         seatRock(m, b, sim, at.x);
+        const groundY = toY(sim.terrain.heightAt(at.x));
+        const lift = Math.max(0, m.position.y - r - groundY);
+        const factor = Math.max(0, 1 - lift / (3.2 * r));
+        shadow.visible = factor > 0.05;
+        if (shadow.visible) {
+          shadow.position.set(toX(at.x), groundY + 0.025, 0);
+          shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(at.x), 'ZYX');
+          shadow.scale.set(shadowRx * factor, shadowRz * factor, 1);
+        }
         if (halo) {
           // Lie flat, cancelling the rock's roll ('ZYX' applies the un-roll last; the default order tipped the ring
           // over as the rock turned, dipping it into the ground).

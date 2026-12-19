@@ -1,10 +1,10 @@
 import * as THREE from 'three';
-import { outline, part, toon } from './materials';
+import { outline, part, toon, toonCraft } from './materials';
 import { COLORS as SHARED } from './models';
 
 // Gary's model, built from primitives: a rig of named joints that gary-view.ts poses every frame and the
 // ragdoll drives when he dies, plus the beanie and boot he loses and the stars he sees when dazed.
-// To swap in real art (A2), keep what makeGary() returns the same shape (GaryRig), and nothing else changes.
+// Keep what makeGary() returns the same shape (GaryRig) so animation and ragdoll code stay decoupled.
 
 const COLORS = {
   skin: 0xffd1a6,
@@ -43,7 +43,11 @@ export interface GaryRig {
   eyeR: THREE.Mesh;
   pupilL: THREE.Mesh;
   pupilR: THREE.Mesh;
+  browL: THREE.Group;
+  browR: THREE.Group;
   mouth: THREE.Mesh;
+  teeth: THREE.Mesh;
+  mug: THREE.Object3D;
   /** Beanie (with pom). Hidden while it's lying on the mountain as a souvenir. */
   hat: THREE.Object3D;
   bootL: THREE.Object3D;
@@ -61,10 +65,34 @@ function limb(len: number, radius: number, color: number) {
   return part(g, color, { outline: 0.025 });
 }
 
+function partCraft(
+  geo: THREE.BufferGeometry,
+  color: number,
+  grain: 'cloth' | 'fur',
+  opts: { outline?: number | false; emissive?: number; side?: THREE.Side } = {},
+) {
+  const m = part(geo, color, { outline: opts.outline, emissive: opts.emissive });
+  m.material = toonCraft(color, grain, { emissive: opts.emissive, side: opts.side });
+  return m;
+}
+
 // Shapes shared by every Gary (and his souvenirs), so restarts don't make new ones.
 const EAR_GEO = new THREE.SphereGeometry(0.06, 10, 8);
 const HAND_GEO = new THREE.SphereGeometry(0.07, 10, 8);
 const THUMB_GEO = new THREE.SphereGeometry(0.032, 8, 6);
+const TEE_GEO = (() => {
+  // Slightly pear-shaped t-shirt silhouette with rounded shoulders and flared hem.
+  const pts = [
+    new THREE.Vector2(0.01, -0.24),
+    new THREE.Vector2(0.215, -0.24),
+    new THREE.Vector2(0.195, -0.14),
+    new THREE.Vector2(0.192, 0.04),
+    new THREE.Vector2(0.17, 0.19),
+    new THREE.Vector2(0.095, 0.255),
+    new THREE.Vector2(0.01, 0.255),
+  ];
+  return new THREE.LatheGeometry(pts, 16);
+})();
 const SLEEVE_GEO = (() => {
   // Narrow at the top so it blends into the shoulder, flared at the hem.
   const g = new THREE.CylinderGeometry(0.066, 0.078, 0.14, 12);
@@ -85,18 +113,15 @@ const BOOT_UPPER_GEO = (() => {
 const BOOT_SOLE_GEO = new THREE.BoxGeometry(0.15, 0.03, 0.25);
 const LACE_GEO = new THREE.BoxGeometry(0.08, 0.012, 0.014);
 const TUFT_GEO = new THREE.ConeGeometry(0.045, 0.13, 5);
-
-const doubleCache = new Map<number, THREE.MeshToonMaterial>();
-/** A toon material visible from inside too (for the open beanie cuff). */
-function toonDouble(color: number) {
-  let m = doubleCache.get(color);
-  if (!m) {
-    m = toon(color).clone();
-    m.side = THREE.DoubleSide;
-    doubleCache.set(color, m);
-  }
-  return m;
-}
+const BROW_GEO = (() => {
+  const g = new THREE.CapsuleGeometry(0.017, 0.065, 4, 6);
+  g.rotateZ(Math.PI / 2);
+  return g;
+})();
+const CATCHLIGHT_GEO = new THREE.SphereGeometry(0.014, 6, 5);
+const CATCHLIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff });
+const CHEEK_GEO = new THREE.SphereGeometry(0.044, 8, 6);
+const TEETH_GEO = new THREE.BoxGeometry(0.085, 0.026, 0.025);
 
 /** A few brown tufts poking out under the back and sides of the beanie. */
 function makeHairTufts() {
@@ -139,7 +164,7 @@ export function makeGary(): GaryRig {
   const hips = new THREE.Group();
   hips.position.set(0, 0.12, 0);
   scaler.add(hips);
-  const shorts = part(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 12), COLORS.shorts);
+  const shorts = partCraft(new THREE.CylinderGeometry(0.19, 0.21, 0.2, 12), COLORS.shorts, 'cloth');
   shorts.position.y = 0.02;
   hips.add(shorts);
   // A dark waistband where the shirt tucks in, so he reads as shirt + shorts rather than one blob.
@@ -150,25 +175,88 @@ export function makeGary(): GaryRig {
   const torso = new THREE.Group();
   torso.position.set(0, 0.1, 0);
   hips.add(torso);
-  const chest = part(new THREE.CapsuleGeometry(0.19, 0.16, 4, 12), COLORS.shirt);
+  const chest = partCraft(TEE_GEO, COLORS.shirt, 'cloth');
   chest.position.y = 0.17;
   chest.scale.set(1, 1, 0.85);
   torso.add(chest);
+
+  // Cute layered sun emblem on his tee — touching the sun is his whole mission.
+  const badge = new THREE.Group();
+  const badgeOuter = new THREE.Mesh(new THREE.CircleGeometry(0.068, 12), toon(0xff8a2b));
+  const badgeCore = new THREE.Mesh(new THREE.CircleGeometry(0.048, 12), toon(0xffe066));
+  badgeCore.position.z = 0.004;
+  badge.add(badgeOuter, badgeCore);
+  const rayGeo = new THREE.BoxGeometry(0.022, 0.036, 0.006);
+  for (let i = 0; i < 6; i++) {
+    const a = (i / 6) * Math.PI * 2;
+    const ray = new THREE.Mesh(rayGeo, toon(0xff8a2b));
+    ray.position.set(Math.cos(a) * 0.082, Math.sin(a) * 0.082, 0.001);
+    ray.rotation.z = a - Math.PI / 2;
+    badge.add(ray);
+  }
+  badge.position.set(0, 0.21, 0.168);
+  torso.add(badge);
+
+  // Curved shoulder straps connecting the backpack across the front shoulders.
+  const strapGeo = new THREE.TorusGeometry(0.135, 0.024, 6, 12, Math.PI * 1.15);
+  for (const side of [-1, 1]) {
+    const strap = new THREE.Mesh(strapGeo, toon(0x1b6e73));
+    strap.rotation.set(0.1, Math.PI / 2, -0.15);
+    strap.position.set(side * 0.12, 0.29, -0.02);
+    torso.add(strap);
+  }
+
   const pack = new THREE.Group();
   torso.add(pack);
-  const bag = part(new THREE.CapsuleGeometry(.145, .12, 4, 10), 0x248c91, { outline: .02 });
-  bag.scale.set(1.24,1,.8);
-  const roll = part(new THREE.CylinderGeometry(.073,.073,.44,10), 0xff9645, { outline: .015 });
-  roll.rotation.z = Math.PI/2;
-  roll.position.y = .155;
+  const bag = partCraft(new THREE.CapsuleGeometry(0.145, 0.12, 4, 10), 0x248c91, 'cloth', { outline: 0.02 });
+  bag.scale.set(1.24, 1, 0.8);
+  const roll = partCraft(new THREE.CylinderGeometry(0.073, 0.073, 0.44, 10), 0xff9645, 'cloth', { outline: 0.015 });
+  roll.rotation.z = Math.PI / 2;
+  roll.position.y = 0.155;
   pack.add(bag, roll);
-  pack.position.set(0,.2,-.22);
-  // T-shirt collar.
+  // Two brown bedroll straps + brass buckle on the pack back.
+  const rStrapGeo = new THREE.TorusGeometry(0.078, 0.012, 5, 10);
+  for (const sx of [-0.11, 0.11]) {
+    const rs = new THREE.Mesh(rStrapGeo, toon(0x6b4423));
+    rs.rotation.y = Math.PI / 2;
+    rs.position.set(sx, 0.155, 0);
+    pack.add(rs);
+  }
+  const buckle = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.045, 0.025), toon(0xffd166));
+  buckle.position.set(0, 0.03, -0.122);
+  pack.add(buckle);
+
+  // Tiny red-and-cream enamel camping mug clipped to the camera-facing side (-x) of the pack.
+  const mug = new THREE.Group();
+  const mugPivot = new THREE.Group();
+  const mugBody = part(new THREE.CylinderGeometry(0.046, 0.042, 0.078, 10), 0xd94336, { outline: 0.012, castShadow: false });
+  const mugRim = new THREE.Mesh(new THREE.TorusGeometry(0.045, 0.008, 5, 10), toon(0xfff4e0));
+  mugRim.rotation.x = Math.PI / 2;
+  mugRim.position.y = 0.036;
+  const mugCoffee = new THREE.Mesh(new THREE.CircleGeometry(0.038, 8), toon(0x3f2414));
+  mugCoffee.rotation.x = -Math.PI / 2;
+  mugCoffee.position.y = 0.034;
+  const mugHandle = new THREE.Mesh(new THREE.TorusGeometry(0.026, 0.008, 5, 8, Math.PI * 1.4), toon(0xfff4e0));
+  mugHandle.position.set(-0.048, 0, 0);
+  mugHandle.rotation.z = Math.PI / 2;
+  mugBody.position.y = -0.04;
+  mugRim.position.y -= 0.04;
+  mugCoffee.position.y -= 0.04;
+  mugHandle.position.y -= 0.04;
+  mugPivot.add(mugBody, mugRim, mugCoffee, mugHandle);
+  mug.add(mugPivot);
+  mug.position.set(-0.195, -0.01, 0.02);
+  pack.add(mug);
+
+  pack.position.set(0, 0.2, -0.22);
+  // T-shirt collar and neck so there is no dark gap beneath Gary's chin.
   const collarGeo = new THREE.TorusGeometry(0.105, 0.018, 6, 14);
   collarGeo.rotateX(Math.PI / 2);
   const collar = new THREE.Mesh(collarGeo, toon(COLORS.shirtDark));
   collar.position.y = 0.42;
-  torso.add(collar);
+  const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.098, 0.14, 10), toon(COLORS.skin));
+  neck.position.y = 0.45;
+  torso.add(collar, neck);
 
   // Head.
   const head = new THREE.Group();
@@ -190,9 +278,20 @@ export function makeGary(): GaryRig {
     ear.scale.set(0.55, 1, 0.8);
     head.add(ear);
   }
+  // Soft rosy storybook cheeks tucked below the eyes.
+  for (const [cx, cz, ry] of [
+    [-0.17, 0.19, -0.68],
+    [0.18, 0.18, 0.68],
+  ]) {
+    const cheek = new THREE.Mesh(CHEEK_GEO, toon(0xf29688));
+    cheek.scale.set(1.25, 0.65, 0.3);
+    cheek.position.set(cx, 0.145, cz);
+    cheek.rotation.y = ry;
+    head.add(cheek);
+  }
   // Scruffy tufts sticking out under the back and sides of the beanie.
   head.add(makeHairTufts());
-  // Big mismatched eyes, obviously.
+  // Big mismatched eyes with catchlights, obviously.
   const eyeL = part(new THREE.SphereGeometry(0.085, 14, 10), 0xffffff, { outline: 0.018 });
   eyeL.position.set(-0.1, 0.25, 0.2);
   const eyeR = part(new THREE.SphereGeometry(0.1, 14, 10), 0xffffff, { outline: 0.018 });
@@ -200,13 +299,34 @@ export function makeGary(): GaryRig {
   head.add(eyeL, eyeR);
   const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), toon(COLORS.ink));
   pupilL.position.set(-0.1, 0.25, 0.28);
+  const catchL = new THREE.Mesh(CATCHLIGHT_GEO, CATCHLIGHT_MAT);
+  catchL.position.set(-0.013, 0.014, 0.033);
+  pupilL.add(catchL);
   const pupilR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), toon(COLORS.ink));
   pupilR.position.set(0.11, 0.27, 0.285);
+  const catchR = new THREE.Mesh(CATCHLIGHT_GEO, CATCHLIGHT_MAT);
+  catchR.scale.setScalar(1.2);
+  catchR.position.set(-0.016, 0.017, 0.044);
+  pupilR.add(catchR);
   head.add(pupilL, pupilR);
+
+  // Articulated eyebrows positioned just outside the beanie dome above each eye.
+  const browL = new THREE.Group();
+  browL.add(part(BROW_GEO, COLORS.hair, { outline: 0.008, castShadow: false }));
+  browL.position.set(-0.1, 0.355, 0.268);
+  const browR = new THREE.Group();
+  browR.add(part(BROW_GEO, COLORS.hair, { outline: 0.008, castShadow: false }));
+  browR.position.set(0.11, 0.38, 0.262);
+  head.add(browL, browR);
+
   const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), toon(0x8a2b2b));
   mouth.position.set(0.02, 0.06, 0.22);
   mouth.scale.set(1.3, 0.5, 0.6);
   head.add(mouth);
+  const teeth = new THREE.Mesh(TEETH_GEO, toon(0xffffff));
+  teeth.position.set(0.02, 0.088, 0.252);
+  teeth.visible = false;
+  head.add(teeth);
 
   // Dead face: X eyes over the eyeballs and a tongue hanging out. Cartoon dead, not dead dead.
   const deadFace = new THREE.Group();
@@ -236,7 +356,7 @@ export function makeGary(): GaryRig {
     torso.add(shoulder);
     // Short sleeve over a bare upper arm, so it reads as a t-shirt.
     shoulder.add(limb(0.24, 0.055, COLORS.skin));
-    const sleeve = part(SLEEVE_GEO, COLORS.shirt, { outline: 0.022 });
+    const sleeve = partCraft(SLEEVE_GEO, COLORS.shirt, 'cloth', { outline: 0.022 });
     shoulder.add(sleeve);
     const elbow = new THREE.Group();
     elbow.position.y = -0.22;
@@ -262,7 +382,7 @@ export function makeGary(): GaryRig {
     hips.add(hip);
     hip.add(limb(0.26, 0.075, COLORS.skin));
     // Shorts legs, so the shorts aren't a skirt.
-    const shortsLeg = part(SHORTS_LEG_GEO, COLORS.shorts, { outline: 0.022 });
+    const shortsLeg = partCraft(SHORTS_LEG_GEO, COLORS.shorts, 'cloth', { outline: 0.022 });
     hip.add(shortsLeg);
     const knee = new THREE.Group();
     knee.position.y = -0.24;
@@ -389,7 +509,11 @@ export function makeGary(): GaryRig {
     eyeR,
     pupilL,
     pupilR,
+    browL,
+    browR,
     mouth,
+    teeth,
+    mug,
     hat,
     bootL: legL.boot,
     bootR: legR.boot,
@@ -402,28 +526,39 @@ export function makeGary(): GaryRig {
 // stayed on the GPU after a restart).
 const BEANIE_CAP_GEO = new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45);
 const BEANIE_CUFF_GEO = new THREE.CylinderGeometry(0.262, 0.268, 0.07, 18, 1, true);
-const BEANIE_POM_GEO = new THREE.SphereGeometry(0.075, 10, 8);
+const BEANIE_STRIPE_GEO = new THREE.CylinderGeometry(0.224, 0.242, 0.028, 18, 1, true);
+const BEANIE_POM_GEO = new THREE.IcosahedronGeometry(0.082, 1);
 
 /** Gary's beanie, pom included. Origin at the bottom rim. Also used for the lost-beanie souvenir. */
 export function makeBeanie(): THREE.Group {
   const g = new THREE.Group();
-  const cap = part(BEANIE_CAP_GEO, COLORS.beanie);
+  // Tilt the crown inside an inner group so gary-view can keep animating hat.rotation.x freely.
+  const crown = new THREE.Group();
+  crown.position.set(0, 0.045, -0.02);
+  crown.rotation.x = -0.22;
+  g.add(crown);
+  const cap = partCraft(BEANIE_CAP_GEO, COLORS.beanie, 'cloth');
   // Open hemisphere casts/receives shadow acne along its rim; let the skull cast Gary's head shadow.
   cap.castShadow = false;
   cap.receiveShadow = false;
-  g.add(cap);
-  // Folded-up cuff round the bottom.
-  const cuff = part(BEANIE_CUFF_GEO, COLORS.beanieCuff, { outline: 0.022 });
-  cuff.material = toonDouble(COLORS.beanieCuff);
+  crown.add(cap);
+  // Folded-up knit cuff with subtle cream accent band perched higher on the dome.
+  const cuff = partCraft(BEANIE_CUFF_GEO, COLORS.beanieCuff, 'cloth', {
+    outline: 0.022,
+    side: THREE.DoubleSide,
+  });
   cuff.position.y = 0.025;
   cuff.castShadow = false;
   cuff.receiveShadow = false;
-  g.add(cuff);
+  crown.add(cuff);
+  const stripe = new THREE.Mesh(BEANIE_STRIPE_GEO, toonCraft(0xfff1dc, 'cloth', { side: THREE.DoubleSide }));
+  stripe.position.y = 0.105;
+  crown.add(stripe);
   const pom = part(BEANIE_POM_GEO, 0xffffff);
   pom.position.y = 0.27;
   pom.castShadow = false;
   pom.receiveShadow = false;
-  g.add(pom);
+  crown.add(pom);
   return g;
 }
 
