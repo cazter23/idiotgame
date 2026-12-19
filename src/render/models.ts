@@ -848,8 +848,15 @@ export function makeFish() {
   return g;
 }
 
+export interface SignOpts {
+  subtitle?: string;
+  clawed?: boolean;
+  snowy?: boolean;
+  width?: number;
+}
+
 /** Wooden signpost anchored in a KayKit carved stone base plaque. */
-export function makeSign(text: string) {
+export function makeSign(text: string, opts: SignOpts = {}) {
   const g = new THREE.Group();
   const stoneBase = cloneAsset('plaque', { height: 0.24, scaleXYZ: [0.85, 1, 0.7], outline: 0.02 });
   if (stoneBase) {
@@ -864,17 +871,54 @@ export function makeSign(text: string) {
   const ctx = canvas.getContext('2d')!;
   ctx.fillStyle = '#9c6b3c';
   ctx.fillRect(0, 0, 512, 160);
+  // Subtle hand-painted plank grain streaks.
+  ctx.fillStyle = 'rgba(72, 42, 18, 0.16)';
+  for (const [gy, gh] of [
+    [22, 6],
+    [54, 4],
+    [98, 5],
+    [130, 6],
+  ]) {
+    ctx.fillRect(10, gy, 492, gh);
+  }
   ctx.strokeStyle = '#5b3a1e';
   ctx.lineWidth = 12;
   ctx.strokeRect(6, 6, 500, 148);
   ctx.fillStyle = '#fff3d6';
-  ctx.font = 'bold 72px Trebuchet MS, Arial, sans-serif';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  ctx.fillText(text, 256, 84);
+  if (opts.subtitle) {
+    const size1 = Math.min(54, Math.floor(420 / Math.max(4, text.length * 0.56)));
+    const size2 = Math.min(50, Math.floor(440 / Math.max(4, opts.subtitle.length * 0.55)));
+    ctx.font = `bold ${size1}px Trebuchet MS, Arial, sans-serif`;
+    ctx.fillText(text, 256, 54);
+    ctx.font = `bold ${size2}px Trebuchet MS, Arial, sans-serif`;
+    ctx.fillText(opts.subtitle, 256, 110);
+  } else {
+    const size = Math.min(72, Math.floor(450 / Math.max(4, text.length * 0.58)));
+    ctx.font = `bold ${size}px Trebuchet MS, Arial, sans-serif`;
+    ctx.fillText(text, 256, 84);
+  }
+  if (opts.clawed) {
+    // Three diagonal bear claw gouges across the corner of the sign.
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const ox = 365 + i * 28;
+      ctx.beginPath();
+      ctx.moveTo(ox - 18, 12);
+      ctx.lineTo(ox + 26, 134);
+      ctx.strokeStyle = '#3b2112';
+      ctx.lineWidth = 9;
+      ctx.stroke();
+      ctx.strokeStyle = '#d4a36e';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+    }
+  }
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(2.2, 0.7, 0.1), [
+  const boardW = opts.width ?? 2.2;
+  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 0.7, 0.1), [
     toon(0x9c6b3c),
     toon(0x9c6b3c),
     toon(0x9c6b3c),
@@ -882,10 +926,17 @@ export function makeSign(text: string) {
     new THREE.MeshToonMaterial({ map: tex }),
     toon(0x9c6b3c),
   ]);
-  board.position.y = 1.55;
+  board.position.set(0, 1.55, 0.085);
   board.castShadow = true;
   outline(board, 0.03);
   g.add(board);
+
+  if (opts.snowy) {
+    const cap = snowPart(SNOW_LUMP, 0.018);
+    cap.scale.set(boardW * 0.48, 0.11, 0.16);
+    cap.position.set(0.06, 1.94, 0.095);
+    g.add(cap);
+  }
   return g;
 }
 

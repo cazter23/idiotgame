@@ -13,6 +13,8 @@ import { Atmosphere } from './atmosphere';
 import { SunView } from './sun-view';
 import { FpsMeter } from './fps-meter';
 import { ShadowSnap } from './shadow-snap';
+import { MidgroundView } from './midground';
+import { AmbientLife } from './ambient';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
 export interface AimPreview {
@@ -40,6 +42,8 @@ export class Renderer {
   private sky = new SkyGradient();
   private panorama = new Panorama(this.scene);
   private snow = new Flurries(this.scene);
+  private midground: MidgroundView;
+  private ambient: AmbientLife;
   private atmo: Atmosphere;
   private sunView: SunView;
   private fps: FpsMeter | null;
@@ -98,6 +102,8 @@ export class Renderer {
     this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
 
+    this.midground = new MidgroundView(this.scene, sim);
+    this.ambient = new AmbientLife(this.scene, sim);
     this.world = new WorldView(this.scene, sim);
     this.gary = new GaryView(this.scene);
     this.fx = new Fx(this.scene);
@@ -205,6 +211,7 @@ export class Renderer {
   onEvents(events: SimEvent[]) {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
     if (events.some(event => event.type === 'respawn')) this.snapCamera();
+    this.world.onEvents(events);
     this.fx.onEvents(events, this.sim);
     this.gary.onEvents(events, this.sim);
   }
@@ -241,6 +248,7 @@ export class Renderer {
     const sim = this.sim;
 
     this.world.update(dt, this.t, title ? 1 : alpha);
+    this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
@@ -252,6 +260,7 @@ export class Renderer {
     const want = this.desiredTarget(new THREE.Vector3(), !title);
     const k = 1 - Math.exp(-dt * 3.5);
     this.camTarget.lerp(want, k);
+    this.ambient.update(this.camTarget, dt, this.t);
     const shake = this.fx.shake;
     const sx = shake ? (Math.random() - 0.5) * shake : 0;
     const sy = shake ? (Math.random() - 0.5) * shake : 0;
@@ -287,6 +296,8 @@ export class Renderer {
     this.sun.target.position.copy(center);
     (this.dangerLine.material as THREE.LineDashedMaterial).color.copy(a.danger);
     this.world.applyAtmosphere(a);
+    this.midground.applyAtmosphere(a);
+    this.ambient.applyAtmosphere(a);
     this.sunView.update(this.camera, a, this.t);
   }
 

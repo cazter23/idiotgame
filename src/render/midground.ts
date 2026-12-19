@@ -1,0 +1,340 @@
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { Sim } from '../sim/sim';
+import type { Atmosphere } from './atmosphere';
+import { bakeStatic } from './bake';
+import { biomeAt, biomeColor, type BiomePalette } from './biomes';
+import { fromX, toX, toY } from './coords';
+import { toon, toonVertexColors } from './materials';
+
+const NEAR_TOP: BiomePalette = [0x5b9a7d, 0x6c7c7a, 0x8c97ad];
+const NEAR_LOW: BiomePalette = [0x4a8370, 0x58666a, 0x77839c];
+const FAR_TOP: BiomePalette = [0x6b9eb0, 0x7c90a4, 0x9ea7be];
+const FAR_LOW: BiomePalette = [0x57879c, 0x677b90, 0x8792aa];
+
+const WATERFALL_X = 1320;
+const TOWER_X = 3420;
+
+function rng(seed: number) {
+  return () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+}
+
+function buildRidgeBand(
+  sim: Sim,
+  opts: {
+    startX: number;
+    endX: number;
+    stepX: number;
+    z: number;
+    depth: number;
+    baseDrop: number;
+    heightAt: (simX: number) => number;
+    topPalette: BiomePalette;
+    lowPalette: BiomePalette;
+    mat: THREE.MeshToonMaterial;
+  },
+) {
+  const minDomain = sim.level.surface[1].x;
+  const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;
+  const terrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
+
+  const shape = new THREE.Shape();
+  const firstY = terrainAt(opts.startX);
+  shape.moveTo(toX(opts.startX), firstY - opts.baseDrop);
+  for (let sx = opts.startX; sx <= opts.endX; sx += opts.stepX) {
+    shape.lineTo(toX(sx), terrainAt(sx) + opts.heightAt(sx));
+  }
+  const lastY = terrainAt(opts.endX);
+  shape.lineTo(toX(opts.endX), lastY - opts.baseDrop);
+  shape.closePath();
+
+  const geo = new THREE.ExtrudeGeometry(shape, { depth: opts.depth, bevelEnabled: false });
+  geo.translate(0, 0, opts.z - opts.depth * 0.5);
+  geo.computeVertexNormals();
+
+  const pos = geo.attributes.position;
+  const colors = new Float32Array(pos.count * 3);
+  const topC = new THREE.Color();
+  const lowC = new THREE.Color();
+  const out = new THREE.Color();
+  for (let i = 0; i < pos.count; i++) {
+    const wx = pos.getX(i);
+    const wy = pos.getY(i);
+    const sx = fromX(wx);
+    const crest = terrainAt(sx) + opts.heightAt(sx);
+    const depthFrac = THREE.MathUtils.clamp((crest - wy) / (opts.baseDrop * 0.85), 0, 1);
+    biomeColor(sx, opts.topPalette, topC);
+    biomeColor(sx, opts.lowPalette, lowC);
+    out.copy(topC).lerp(lowC, depthFrac);
+    colors.set([out.r, out.g, out.b], i * 3);
+  }
+  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+
+  const mesh = new THREE.Mesh(geo, opts.mat);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  return mesh;
+}
+
+/**
+ * Un-outlined, non-shadowing midground ridges tucked below the Panorama peaks
+ * and summit sun, plus an animated waterfall, baked lookout tower, and a
+ * batched two-layer drifting cloud sea below the summit ridge.
+ */
+export class MidgroundView {
+  private group = new THREE.Group();
+  private nearMat = toonVertexColors();
+  private farMat = toonVertexColors();
+  private cloudSeaMat = toon(0xffffff, { emissive: 0x9ab0c4 }).clone();
+  private nearClouds!: THREE.Mesh;
+  private farClouds!: THREE.Mesh;
+  private waterfallTime = { value: 0 };
+  private mistMesh!: THREE.Mesh;
+  private mistBaseY = 0;
+
+  constructor(scene: THREE.Scene, sim: Sim) {
+    const minDomain = sim.level.surface[1].x;
+    const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;
+    const terrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
+
+    // Lower ridges and taper them sharply below the summit so Panorama peaks and the giant sun stay unobstructed.
+    const nearHeight = (sx: number) => {
+      const ridgeDrop = THREE.MathUtils.smoothstep(sx, 4400, 6100);
+      const bluff = 1.65 * Math.exp(-(((sx - WATERFALL_X) / 140) ** 2));
+      return -2.25 + Math.sin(sx * 0.0029 + 0.5) * 0.72 + Math.cos(sx * 0.0067) * 0.35 + bluff - ridgeDrop * 3.4;
+    };
+    const farHeight = (sx: number) => {
+      const ridgeDrop = THREE.MathUtils.smoothstep(sx, 4400, 6100);
+      return -3.55 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 4.8;
+    };
+
+    this.group.add(
+      buildRidgeBand(sim, {
+        startX: -1400,
+        endX: 9200,
+        stepX: 120,
+        z: -27,
+        depth: 8,
+        baseDrop: 20,
+        heightAt: nearHeight,
+        topPalette: NEAR_TOP,
+        lowPalette: NEAR_LOW,
+        mat: this.nearMat,
+      }),
+      buildRidgeBand(sim, {
+        startX: -1800,
+        endX: 9600,
+        stepX: 180,
+        z: -48,
+        depth: 10,
+        baseDrop: 28,
+        heightAt: farHeight,
+        topPalette: FAR_TOP,
+        lowPalette: FAR_LOW,
+        mat: this.farMat,
+      }),
+    );
+
+    // Distant low-poly pines and alpine crag teeth along the near spur crest (no outlines/shadows).
+    const r = rng(229);
+    const decor = new THREE.Group();
+    const coneBot = new THREE.ConeGeometry(0.55, 1.45, 5);
+    const coneTop = new THREE.ConeGeometry(0.4, 1.15, 5);
+    const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 5);
+    const cragGeo = new THREE.ConeGeometry(0.85, 2.2, 4);
+    const meadowPineMat = toon(0x417a69);
+    const alpinePineMat = toon(0x4f6d69);
+    const trunkMat = toon(0x56463b);
+    const alpineCragMat = toon(0x707b82);
+    const ridgeCragMat = toon(0x909ab2);
+
+    for (let sx = -900; sx < 8600; sx += 115 + r() * 145) {
+      // Keep clear sightline around the waterfall and lookout tower.
+      if (Math.abs(sx - WATERFALL_X) < 150 || Math.abs(sx - TOWER_X) < 170) continue;
+      const b = biomeAt(sx);
+      const y = terrainAt(sx) + nearHeight(sx) - 0.35;
+      const z = -24.2 - r() * 6.4;
+      if (b === 'meadow' || (b === 'alpine' && r() < 0.55)) {
+        const count = 1 + Math.floor(r() * 3);
+        const leafMat = b === 'meadow' ? meadowPineMat : alpinePineMat;
+        for (let k = 0; k < count; k++) {
+          const s = 0.85 + r() * 0.7;
+          const tree = new THREE.Group();
+          const tr = new THREE.Mesh(trunkGeo, trunkMat);
+          tr.position.y = 0.2;
+          const c1 = new THREE.Mesh(coneBot, leafMat);
+          c1.position.y = 1.0;
+          const c2 = new THREE.Mesh(coneTop, leafMat);
+          c2.position.y = 1.7;
+          tree.add(tr, c1, c2);
+          tree.scale.setScalar(s);
+          tree.position.set(toX(sx) + (k - 1) * 0.75 + (r() - 0.5) * 0.3, y - r() * 0.25, z + (r() - 0.5) * 1.4);
+          decor.add(tree);
+        }
+      } else {
+        const crag = new THREE.Mesh(cragGeo, b === 'ridge' ? ridgeCragMat : alpineCragMat);
+        const s = 0.8 + r() * 0.9;
+        crag.scale.set(s * (0.9 + r() * 0.5), s * (0.85 + r() * 0.6), s);
+        crag.position.set(toX(sx), y + s * 0.35, z);
+        crag.rotation.set((r() - 0.5) * 0.15, r() * Math.PI, (r() - 0.5) * 0.2);
+        decor.add(crag);
+      }
+    }
+    this.group.add(bakeStatic(decor, 48));
+
+    this.buildWaterfall(terrainAt(WATERFALL_X) + nearHeight(WATERFALL_X));
+    this.buildLookoutTower(terrainAt(TOWER_X) + nearHeight(TOWER_X));
+    this.buildCloudSea(terrainAt, r);
+
+    scene.add(this.group);
+  }
+
+  private buildWaterfall(crestY: number) {
+    const x = toX(WATERFALL_X);
+    const height = 7.2;
+    const mat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uTime: this.waterfallTime },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+          float streakA = smoothstep(0.68, 0.9, sin(vUv.x * 26.0) * 0.5 + sin(vUv.y * 12.0 + uTime * 3.8) * 0.5);
+          float streakB = smoothstep(0.75, 0.95, sin(vUv.x * 19.0 + 1.9) * 0.5 + sin(vUv.y * 18.0 + uTime * 5.2 + 1.1) * 0.5);
+          float topFoam = smoothstep(0.9, 1.0, vUv.y);
+          float fadeBot = smoothstep(0.0, 0.14, vUv.y);
+          float foam = clamp(max(max(streakA, streakB) * 0.85, topFoam), 0.0, 1.0);
+          vec3 baseCol = mix(vec3(0.42, 0.78, 0.9), vec3(0.92, 0.98, 1.0), foam);
+          float alpha = edge * fadeBot * (0.72 + foam * 0.2);
+          gl_FragColor = vec4(baseCol, alpha);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(1.35, height), mat);
+    ribbon.position.set(x, crestY - height * 0.5 - 0.12, -22.75);
+    this.group.add(ribbon);
+
+    // Merge the 4 base mist puffs into one draw call.
+    const mistGeos: THREE.BufferGeometry[] = [];
+    for (let i = 0; i < 4; i++) {
+      const g = new THREE.SphereGeometry(0.45, 7, 5);
+      g.scale(1.15, 0.72, 1);
+      g.translate((i - 1.5) * 0.42, 0, (i % 2) * 0.18);
+      mistGeos.push(g);
+    }
+    const mergedMist = mergeGeometries(mistGeos, false);
+    for (const g of mistGeos) g.dispose();
+    if (mergedMist) {
+      mergedMist.computeBoundingBox();
+      mergedMist.computeBoundingSphere();
+      const mistMat = new THREE.MeshToonMaterial({ color: 0xebf7ff, transparent: true, opacity: 0.48, depthWrite: false });
+      this.mistMesh = new THREE.Mesh(mergedMist, mistMat);
+      this.mistBaseY = crestY - height + 0.35;
+      this.mistMesh.position.set(x, this.mistBaseY, -22.5);
+      this.group.add(this.mistMesh);
+    }
+  }
+
+  private buildLookoutTower(crestY: number) {
+    const tower = new THREE.Group();
+    const wood = toon(0x6d5244);
+    const roofMat = toon(0x88483c);
+    const winMat = toon(0xffd26a, { emissive: 0xffb340 });
+
+    const legGeo = new THREE.BoxGeometry(0.14, 1.6, 0.14);
+    for (const [lx, lz] of [
+      [-0.45, -0.45],
+      [0.45, -0.45],
+      [-0.45, 0.45],
+      [0.45, 0.45],
+    ]) {
+      const leg = new THREE.Mesh(legGeo, wood);
+      leg.position.set(lx, 0.8, lz);
+      tower.add(leg);
+    }
+    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.5), wood);
+    deck.position.y = 1.6;
+    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.92, 1.1), wood);
+    cabin.position.y = 2.1;
+    const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.34, 1.14), winMat);
+    windowMesh.position.y = 2.22;
+    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.06, 0.65, 4), roofMat);
+    roof.position.y = 2.86;
+    roof.rotation.y = Math.PI / 4;
+    tower.add(deck, cabin, windowMesh, roof);
+
+    tower.position.set(toX(TOWER_X), crestY - 0.35, -27);
+    tower.rotation.y = -0.28;
+    // Merge static tower parts by material (8 parts -> 3 draw calls).
+    this.group.add(bakeStatic(tower, 100));
+  }
+
+  private buildCloudSea(terrainAt: (sx: number) => number, r: () => number) {
+    const buildLayer = (count: number, zMin: number, zSpan: number, yDrop: number, ySpread: number) => {
+      const geos: THREE.BufferGeometry[] = [];
+      for (let i = 0; i < count; i++) {
+        const sx = THREE.MathUtils.lerp(5850, 8250, i / Math.max(1, count - 1)) + (r() - 0.5) * 140;
+        const bx = toX(sx);
+        const by = terrainAt(sx) - (yDrop + r() * ySpread);
+        const bz = zMin - r() * zSpan;
+        const puffs = 3 + (i % 3);
+        for (let k = 0; k < puffs; k++) {
+          const g = new THREE.IcosahedronGeometry(1, 1);
+          const rx = 1.85 + r() * 1.4;
+          const ry = 0.58 + r() * 0.32;
+          const rz = 1.3 + r() * 0.9;
+          g.scale(rx, ry, rz);
+          g.translate(
+            bx + (k - (puffs - 1) * 0.5) * 1.9,
+            by + (k % 2 ? 0.18 : -0.1) + (r() - 0.5) * 0.18,
+            bz + (r() - 0.5) * 0.7,
+          );
+          geos.push(g);
+        }
+      }
+      const merged = mergeGeometries(geos, false)!;
+      for (const g of geos) g.dispose();
+      merged.computeBoundingBox();
+      merged.computeBoundingSphere();
+      const mesh = new THREE.Mesh(merged, this.cloudSeaMat);
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      return mesh;
+    };
+
+    // Two batched parallax cloud layers (2 draw calls total instead of ~64).
+    this.nearClouds = buildLayer(8, -26, 6, 3.3, 1.1);
+    this.farClouds = buildLayer(8, -35, 7, 5.2, 1.4);
+    this.group.add(this.nearClouds, this.farClouds);
+  }
+
+  applyAtmosphere(a: Atmosphere) {
+    const fogPull = 0.25 + 0.2 * a.climb;
+    this.nearMat.color.setRGB(1, 1, 1).lerp(a.fog, fogPull);
+    this.farMat.color.setRGB(1, 1, 1).lerp(a.fog, fogPull + 0.12);
+    this.cloudSeaMat.color.copy(a.cloud);
+    this.cloudSeaMat.emissive.copy(a.cloudGlow);
+  }
+
+  update(_dt: number, t: number) {
+    this.waterfallTime.value = t;
+    if (this.mistMesh) {
+      const pulse = 0.92 + 0.14 * Math.sin(t * 2.2);
+      this.mistMesh.scale.set(pulse, 0.85 + 0.25 * Math.cos(t * 1.9), 1);
+      this.mistMesh.position.y = this.mistBaseY + Math.sin(t * 1.7) * 0.08;
+    }
+    this.nearClouds.position.x = Math.sin(t * 0.08) * 1.8;
+    this.farClouds.position.x = Math.cos(t * 0.06) * 2.4;
+  }
+}
