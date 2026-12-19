@@ -218,8 +218,12 @@ export class Renderer {
     return LOOK_UPHILL;
   }
 
-  private desiredTarget(out: THREE.Vector3) {
+  private desiredTarget(out: THREE.Vector3, followWalk = false) {
     // Follow Gary (or his ragdoll), shifting horizontal lookahead when he's pushed or runs downhill.
+    if (followWalk && !this.sim.ragdoll && !this.sim.gary.inWater) {
+      const pos = this.gary.rig.root.position;
+      return out.set(pos.x + this.lookAhead, pos.y + 1.8, 0);
+    }
     const f = this.sim.focus;
     return out.set(toX(f.x) + this.lookAhead, toY(f.y) + 1.8, 0);
   }
@@ -229,12 +233,12 @@ export class Renderer {
     this.desiredTarget(this.camTarget);
   }
 
-  render(dt: number, preview: AimPreview, title = false) {
+  render(dt: number, preview: AimPreview, title = false, alpha = 1) {
     this.t += dt;
     const sim = this.sim;
 
     this.world.update(dt, this.t);
-    this.gary.update(sim, dt, title);
+    this.gary.update(sim, dt, title, alpha);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
 
@@ -242,7 +246,7 @@ export class Renderer {
     this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.5));
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
-    const want = this.desiredTarget(new THREE.Vector3());
+    const want = this.desiredTarget(new THREE.Vector3(), !title);
     const k = 1 - Math.exp(-dt * 3.5);
     this.camTarget.lerp(want, k);
     const shake = this.fx.shake;
@@ -347,7 +351,8 @@ export class Renderer {
       ty = toY(p.y);
     }
     const pos = this.dangerLine.geometry.attributes.position as THREE.BufferAttribute;
-    pos.setXYZ(0, toX(g.x), toY(g.y) + 0.3, 0.9);
+    const start = this.gary.rig.root.position;
+    pos.setXYZ(0, start.x, start.y + 0.3, 0.9);
     pos.setXYZ(1, tx, ty, tz);
     pos.needsUpdate = true;
     this.dangerLine.computeLineDistances();

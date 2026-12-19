@@ -55,8 +55,9 @@ export class Gary {
   private stuckMs = 0;
   private frustrationMs = 0;
   lastHopAt = 0;
-  /** Advances with horizontal movement; drives the walk cycle in the renderer. */
-  walkPhase = 0;
+  /** Position just before the latest physics step, after any respawn teleport. */
+  previousX: number;
+  previousY: number;
   private lastX = 0;
   /** Desired horizontal speed, applied before each physics step (null = let physics be). */
   drive: number | null = null;
@@ -85,6 +86,8 @@ export class Gary {
     x: number,
     y: number,
   ) {
+    this.previousX = x;
+    this.previousY = y;
     this.body = Matter.Bodies.circle(x, y, GARY.radius, {
       density: 0.001,
       friction: 0.02,
@@ -258,8 +261,6 @@ export class Gary {
       this.lastHopAt = now;
       Matter.Body.setVelocity(this.body, { x: this.facing * 1.5, y: -GARY.hopVelocity });
     }
-
-    this.walkPhase += Math.abs(this.body.velocity.x) * 0.15;
   }
 
   private walk(dir: number, speed: number) {
@@ -361,6 +362,8 @@ export class Gary {
   }
 
   endTick() {
+    this.previousX = this.x;
+    this.previousY = this.y;
     const v = this.body.velocity;
     this.prevVel = { x: v.x, y: v.y };
   }

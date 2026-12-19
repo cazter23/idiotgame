@@ -7,12 +7,13 @@ import { UNIT } from './coords';
 const { clamp, smoothstep } = MathUtils;
 export const SIDE_YAW = Math.PI / 2 - 0.8;
 const tau = Math.PI * 2;
+const stance = 0.35; // fraction of a cycle the boot stays planted within leg reach
 
 function neutral(g: Gary) {
   return {
     bodyY: 0, bodyRotZ: 0, stretch: 1, lean: 0, yaw: SIDE_YAW * g.facing,
     headTilt: 0, headTurn: 0, hatTilt: 0, gazeX: 0, gazeY: 0, blink: 0,
-    pupil: 1, mouthOpen: 0.3, mouthWidth: 1, thumb: 0,
+    packBob: 0, packTilt: 0, pupil: 1, mouthOpen: 0.3, mouthWidth: 1, thumb: 0,
     shL: 0.1, shR: -0.1, shLz: 0.12, shRz: -0.12, elL: -0.2, elR: -0.2,
     hipL: 0, hipR: 0, knL: 0, knR: 0, bootL: 0, bootR: 0,
   };
@@ -22,8 +23,8 @@ type Pose = ReturnType<typeof neutral>;
 // Solve the two leg segments to a boot position. During stance the foot travels
 // backwards by the distance Gary moves, including the foreshortening from yaw.
 function stepLeg(phase: number, stride: number, slope: number, side: number, lift: number) {
-  const swing = phase >= 0.5;
-  const u = swing ? phase * 2 - 1 : phase * 2;
+  const swing = phase >= stance;
+  const u = swing ? (phase - stance) / (1 - stance) : phase / stance;
   const z = stride * (swing ? 2 * smoothstep(u, 0, 1) - 1 : 1 - 2 * u);
   const up = swing ? Math.sin(Math.PI * u) ** 2 : 0;
   const slopeY = slope * (z * Math.sin(SIDE_YAW) + side * 0.1 * Math.cos(SIDE_YAW));
@@ -34,13 +35,15 @@ function stepLeg(phase: number, stride: number, slope: number, side: number, lif
   return { hip, knee, boot: hip - knee - slope * Math.sin(SIDE_YAW) - up * 0.3 };
 }
 
-function walk(p: Pose, g: Gary, slope: number) {
-  const speed = Math.abs(g.body.velocity.x);
+function walk(p: Pose, g: Gary, slope: number, x: number) {
+  // Contact friction changes the reported velocity even on a steady walk.
+  // Use intent for pose strength and rendered distance for the stride clock.
+  const speed = Math.abs(g.drive ?? 0);
   const amount = smoothstep(speed, 0, 1.1);
   const run = smoothstep(speed, 1.6, 2.6);
-  const cycle = 24; // px travelled per full stride
-  const phase = (g.walkPhase / 0.15 / cycle) % 1;
-  const stride = amount * cycle / (4 * UNIT * 1.2 * Math.sin(SIDE_YAW));
+  const cycle = 40; // px travelled per full stride
+  const phase = ((x * g.facing / cycle) % 1 + 1) % 1;
+  const stride = amount * cycle * stance / (2 * UNIT * 1.2 * Math.sin(SIDE_YAW));
   const lift = amount * (0.09 + run * 0.055);
   const left = stepLeg(phase, stride, slope, -1, lift);
   const right = stepLeg((phase + 0.5) % 1, stride, slope, 1, lift);
@@ -54,10 +57,13 @@ function walk(p: Pose, g: Gary, slope: number) {
   p.shL = pump * (0.6 + run * 0.4);
   p.shR = -p.shL;
   p.elL = p.elR = -0.25 - run * 0.7;
-  p.bodyY = -0.05 + amount * (0.03 + run * 0.02) * Math.sin(phase * tau) ** 2;
+  const bob = Math.sin(phase * tau) ** 2;
+  p.bodyY = -0.05 + amount * (0.009 + run * 0.012) * bob;
+  p.packBob = amount * 0.012 * (bob - 0.5);
+  p.packTilt = 0.045 * pump;
   p.lean = amount * (0.12 + run * 0.15);
-  p.headTilt = -0.6 * p.lean + 0.05 * pump;
-  p.hatTilt = 0.08 * pump;
+  p.headTilt = -0.6 * p.lean + 0.016 * pump;
+  p.hatTilt = 0.025 * pump;
 }
 
 function notice(p: Pose, g: Gary, age: number) {
@@ -200,7 +206,7 @@ export class GaryAnimation {
     }
   }
 
-  sample(sim: Sim, titleTime?: number): Pose {
+  sample(sim: Sim, titleTime?: number, x = sim.gary.x): Pose {
     const { gary: g, now } = sim;
     const p = neutral(g);
     // The title diorama animates before the simulation clock starts.
@@ -223,7 +229,7 @@ export class GaryAnimation {
         this.landedAt = now;
         this.impact = Math.min(1, this.fallSpeed / 9);
       }
-      walk(p, g, clamp(-Math.tan(sim.slopeAt(g.x)), -0.42, 0.42));
+      walk(p, g, clamp(-Math.tan(sim.slopeAt(x)), -0.42, 0.42), x);
     } else if (!g.inWater) airborne(p, g, t);
     this.fallSpeed = ground || g.inWater ? 0 : Math.max(this.fallSpeed, vy);
 

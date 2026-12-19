@@ -71,7 +71,7 @@ export class GaryView {
     this.animation = new GaryAnimation();
   }
 
-  update(sim: Sim, dt: number, title = false) {
+  update(sim: Sim, dt: number, title = false, alpha = 1) {
     const t = sim.now / 1000;
     const g = sim.gary;
     const r = this.rig;
@@ -86,12 +86,16 @@ export class GaryView {
 
     const grounded = title || g.grounded(sim.now);
 
-    const standY = sim.terrain.heightAt(g.x);
-    r.root.position.set(toX(g.x), toY(title ? standY - GARY.radius : g.y), 0);
-    this.shadow.visible = grounded && !g.inWater && (title || Math.abs(standY - g.y - GARY.radius) < 9);
+    // Render between fixed ticks. Keep launches and other airborne reactions immediate.
+    const blend = grounded && !title && !g.inWater && g.body.velocity.y > -3 ? alpha : 1;
+    const x = lerp(g.previousX, g.x, blend);
+    const y = lerp(g.previousY, g.y, blend);
+    const standY = sim.terrain.heightAt(x);
+    r.root.position.set(toX(x), toY(title ? standY - GARY.radius : y), 0);
+    this.shadow.visible = grounded && !g.inWater && (title || Math.abs(standY - y - GARY.radius) < 9);
     if (this.shadow.visible) {
-      this.shadow.position.set(toX(g.x), toY(standY) + .025, 0);
-      this.shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(g.x), 'ZYX');
+      this.shadow.position.set(toX(x), toY(standY) + .025, 0);
+      this.shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(x), 'ZYX');
     }
 
     // Reveal one injury per death, on respawn.
@@ -104,11 +108,9 @@ export class GaryView {
     }
 
     this.titleTime = title ? this.titleTime + Math.max(0, dt) : 0;
-    const pose = this.animation.sample(sim, title ? this.titleTime : undefined);
-    const swing = Math.min(1, Math.abs(g.body.velocity.x) / 2.6);
-    const ph = g.walkPhase * 1.4;
-    r.pack.position.y = 0.2 + swing * 0.045 * Math.cos(2 * ph) + (pose.stretch - 1) * 0.25;
-    r.pack.rotation.x = 0.14 * swing * Math.sin(ph);
+    const pose = this.animation.sample(sim, title ? this.titleTime : undefined, x);
+    r.pack.position.y = 0.2 + pose.packBob + (pose.stretch - 1) * 0.25;
+    r.pack.rotation.x = pose.packTilt;
     // Feet follow contact quickly. The hands, head and hat settle a little later.
     const k = 1 - Math.exp(-Math.max(0, dt) * 16);
     const feet = 1 - Math.exp(-Math.max(0, dt) * 42);

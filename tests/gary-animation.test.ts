@@ -98,3 +98,29 @@ test('a gust interrupts a hug and the next climb clears the reaction', () => {
   assert.equal(view.rig.body.scale.y, 1);
   assert.equal(view.rig.bootR.rotation.x, 0);
 });
+
+test('walking advances evenly between physics ticks on a 120 Hz display', () => {
+  const sim = mountain();
+  const view = new GaryView(new Scene());
+  ticks(sim, 120);
+  view.update(sim, 1 / 60);
+  for (let i = 0; i < 20; i++) {
+    const start = view.rig.root.position.x;
+    sim.tick();
+    view.update(sim, 1 / 120, false, 0.5);
+    const middle = view.rig.root.position.x;
+    view.update(sim, 1 / 120, false, 1);
+    const end = view.rig.root.position.x;
+    assert.ok(end > start);
+    assert.ok(Math.abs(middle - (start + end) / 2) < 1e-8);
+  }
+});
+
+test('contact velocity alone cannot shake the walking pose', () => {
+  const sim = mountain();
+  ticks(sim, 120);
+  const animation = new GaryAnimation();
+  const before = animation.sample(sim);
+  sim.gary.body.velocity.x = 0;
+  assert.deepEqual(animation.sample(sim), before);
+});
