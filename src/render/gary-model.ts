@@ -381,23 +381,28 @@ export function makeGary(): GaryRig {
   };
 }
 
+// A lost beanie is made again for every one he loses, so they all share these shapes (a new set per beanie
+// stayed on the GPU after a restart).
+const BEANIE_CAP_GEO = new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45);
+const BEANIE_CUFF_GEO = new THREE.CylinderGeometry(0.262, 0.268, 0.07, 18, 1, true);
+const BEANIE_POM_GEO = new THREE.SphereGeometry(0.075, 10, 8);
+
 /** Gary's beanie, pom included. Origin at the bottom rim. Also used for the lost-beanie souvenir. */
 export function makeBeanie(): THREE.Group {
   const g = new THREE.Group();
-  const cap = part(new THREE.SphereGeometry(0.26, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.45), COLORS.beanie);
+  const cap = part(BEANIE_CAP_GEO, COLORS.beanie);
   // Open hemisphere casts/receives shadow acne along its rim; let the skull cast Gary's head shadow.
   cap.castShadow = false;
   cap.receiveShadow = false;
   g.add(cap);
   // Folded-up cuff round the bottom.
-  const cuffGeo = new THREE.CylinderGeometry(0.262, 0.268, 0.07, 18, 1, true);
-  const cuff = part(cuffGeo, COLORS.beanieCuff, { outline: 0.022 });
+  const cuff = part(BEANIE_CUFF_GEO, COLORS.beanieCuff, { outline: 0.022 });
   cuff.material = toonDouble(COLORS.beanieCuff);
   cuff.position.y = 0.025;
   cuff.castShadow = false;
   cuff.receiveShadow = false;
   g.add(cuff);
-  const pom = part(new THREE.SphereGeometry(0.075, 10, 8), 0xffffff);
+  const pom = part(BEANIE_POM_GEO, 0xffffff);
   pom.position.y = 0.27;
   pom.castShadow = false;
   pom.receiveShadow = false;

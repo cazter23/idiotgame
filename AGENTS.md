@@ -63,7 +63,8 @@ protecting him, Gary drowns in the first pond over and over. That's correct. Use
 hazards further up.
 
 For anything visual, also run `npm run dev` and look at it. Dev shortcut: `?at=2400` starts Gary at x = 2400
-(pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, storm cloud ≈ 6400, summit ≈ 6550).
+(pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, storm cloud ≈ 6400, summit ≈ 6550). `?fps` shows
+frames per second, draw calls, triangles and GPU geometries/textures; geometries should stay flat across restarts.
 
 ### Tests
 
@@ -155,9 +156,13 @@ new prop in a lane, not on top of one.
 
 | File | What lives there |
 | --- | --- |
-| `renderer.ts` | WebGL renderer, camera follow, lights and shadows, gust aim widget, danger line, screen↔world helpers. |
+| `renderer.ts` | WebGL renderer, camera follow, lights and shadows, gust aim widget, danger line, screen↔world helpers. Applies the time of day every frame. |
+| `atmosphere.ts` | The climb as a day: sky, fog, light, cloud and sun colours keyed on how far along the camera is (morning at base camp → sunset on the summit). |
+| `sun-view.ts` | The sun: fixed on screen rather than in the world, growing and gathering glow rings and rays as you climb. |
+| `biomes.ts` | The three looks of the mountain by x (meadow, alpine crags, high ridge): colour palettes blended across the borders, and patch noise for stone and snow. |
+| `fps-meter.ts` | The `?fps` readout. |
 | `coords.ts` | Sim px ↔ three.js units, and the depth lanes. |
-| `world.ts` | `WorldView`: builds the static diorama (terrain, trees, backdrop) and updates shrines and graves. Each hazard's look comes from its view in `hazards/`. |
+| `world.ts` | `WorldView`: builds the static diorama (terrain coloured by biome, trees and props per biome, backdrop) and updates shrines and graves. Each hazard's look comes from its view in `hazards/`. |
 | `hazards/` | How each hazard looks, one view per kind (`pond-view.ts`, `bear-view.ts`...): what it builds once (water, spikes) and what follows it around (a bear, a rolling rock). |
 | `sky-rock-markers.ts` | The red target where your rock from the sky will land. |
 | `pillar-view.ts` | Your earth pillars: the rising rock, the windup outline and the collapse warning. Pillars share their shapes. |

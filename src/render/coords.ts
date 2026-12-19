@@ -22,11 +22,13 @@ export const FRONT_Z = 2.6;
 //   shrines                       SHRINE_Z, ±0.35 deep
 //   graves                        GRAVE_Z, give or take GRAVE_Z_SPREAD, ±0.12 deep
 //   a spooked bear                BEAR_SCARED_Z, ±0.4 deep: it steps back out of Gary's way and turns side-on
+//   the summit flag               SUMMIT_FLAG_Z, ±0.15 deep: well behind Gary, so it frames him when he wins
 //   trees, rocks and bushes       DECOR_FRONT_Z back to DECOR_BACK_Z
 export const BEAR_Z = -0.2;
 export const SHRINE_Z = -1.3;
 export const GRAVE_Z = -1.95;
 export const GRAVE_Z_SPREAD = 0.12;
 export const BEAR_SCARED_Z = -2.65;
+export const SUMMIT_FLAG_Z = -3.35;
 export const DECOR_FRONT_Z = -3.7;
 export const DECOR_BACK_Z = -6.5;
