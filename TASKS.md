@@ -80,8 +80,8 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 ## Next (unclaimed)
 
 ### A3: Gary animation overhaul
-- **status:** claimed · **owner:** codex · **branch:** `codex/A3-gary-animation`
-- Stage notice, hazard gestures, locomotion, expressions and power reactions on the toy rig.
+- **status:** done · **owner:** codex · **branch:** `codex/A3-gary-animation`
+- Gary now looks, gasps and crouches before chasing. Each hazard gets its own gesture. Boots follow slopes, and Gary reacts to gusts, lifts, nearby boulders and landings.
 - **touches:** `src/render/gary-*.ts`, `src/render/renderer.ts`, `tests/gary-animation.test.ts`
 
 ### G1: Audio

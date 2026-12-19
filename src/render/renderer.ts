@@ -141,6 +141,7 @@ export class Renderer {
   setSim(sim: Sim) {
     this.sim = sim;
     this.world.setSim(sim);
+    this.gary.reset(sim.gary.facing);
     this.fx.clear();
     this.souvenirs.clear();
     this.snapCamera();
@@ -182,6 +183,7 @@ export class Renderer {
 
   onEvents(events: SimEvent[]) {
     this.fx.onEvents(events, this.sim);
+    this.gary.onEvents(events, this.sim);
   }
 
   private desiredLookAhead(): number {
