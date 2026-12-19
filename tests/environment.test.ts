@@ -1,0 +1,114 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import * as THREE from 'three';
+import { bakeStatic } from '../src/render/bake';
+import { biomeInk } from '../src/render/biomes';
+import { DEFAULT_INK, outline } from '../src/render/materials';
+import { PillarView } from '../src/render/pillar-view';
+import type { Pillar } from '../src/sim/powers';
+
+test('bakeStatic chunks meshes along X and separates shadow flags on shared materials', () => {
+  const root = new THREE.Group();
+  const sharedMat = new THREE.MeshToonMaterial({ color: 0xffffff });
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+
+  const a = new THREE.Mesh(geo, sharedMat);
+  a.position.set(2, 0, 0);
+  a.castShadow = true;
+  a.receiveShadow = true;
+
+  const b = new THREE.Mesh(geo, sharedMat);
+  b.position.set(4, 0, 0);
+  b.castShadow = false;
+  b.receiveShadow = true;
+
+  const c = new THREE.Mesh(geo, sharedMat);
+  c.position.set(42, 0, 0);
+  c.castShadow = true;
+  c.receiveShadow = true;
+
+  root.add(a, b, c);
+  const baked = bakeStatic(root, 18);
+
+  assert.equal(baked.children.length, 3);
+  const meshes = baked.children as THREE.Mesh[];
+  for (const m of meshes) {
+    assert.ok(m.geometry.boundingSphere && m.geometry.boundingSphere.radius > 0);
+  }
+  const nearCast = meshes.find((m) => m.geometry.boundingSphere!.center.x < 10 && m.castShadow);
+  const nearNoCast = meshes.find((m) => m.geometry.boundingSphere!.center.x < 10 && !m.castShadow);
+  const far = meshes.find((m) => m.geometry.boundingSphere!.center.x > 30);
+  assert.ok(nearCast && nearNoCast && far);
+  assert.equal(nearNoCast.receiveShadow, true);
+  assert.equal(far.castShadow, true);
+});
+
+test('outline caches distinct materials by thickness and colour without mutating DEFAULT_INK', () => {
+  const geo = new THREE.BoxGeometry(1, 1, 1);
+  const m1 = outline(new THREE.Mesh(geo), 0.035);
+  const m2 = outline(new THREE.Mesh(geo), 0.035, DEFAULT_INK);
+  const m3 = outline(new THREE.Mesh(geo), 0.015, biomeInk('meadow'));
+  const m4 = outline(new THREE.Mesh(geo), 0.015, biomeInk('meadow'));
+  const m5 = outline(new THREE.Mesh(geo), 0.015, biomeInk('ridge'));
+
+  const o1 = (m1.getObjectByName('outline') as THREE.Mesh).material as THREE.ShaderMaterial;
+  const o2 = (m2.getObjectByName('outline') as THREE.Mesh).material as THREE.ShaderMaterial;
+  const o3 = (m3.getObjectByName('outline') as THREE.Mesh).material as THREE.ShaderMaterial;
+  const o4 = (m4.getObjectByName('outline') as THREE.Mesh).material as THREE.ShaderMaterial;
+  const o5 = (m5.getObjectByName('outline') as THREE.Mesh).material as THREE.ShaderMaterial;
+
+  assert.equal(o1, o2);
+  assert.equal(o3, o4);
+  assert.notEqual(o1, o3);
+  assert.notEqual(o3, o5);
+  assert.equal(o1.uniforms.color.value.getHex(), DEFAULT_INK);
+  assert.equal(o3.uniforms.color.value.getHex(), biomeInk('meadow'));
+  assert.equal(o5.uniforms.color.value.getHex(), biomeInk('ridge'));
+});
+
+test('biomeInk returns distinct colours for meadow, alpine, and ridge', () => {
+  const inks = new Set([biomeInk('meadow'), biomeInk('alpine'), biomeInk('ridge')]);
+  assert.equal(inks.size, 3);
+});
+
+function fakePillar(id: number, x: number): Pillar {
+  return {
+    id,
+    body: {} as Pillar['body'],
+    x,
+    baseY: 2500,
+    fullH: 400,
+    targetH: 100,
+    h: 100,
+    phase: 'hold',
+    phaseAt: 0,
+  };
+}
+
+test('PillarView applies biome colours across meadow, alpine, and ridge and cleans up on clear()', () => {
+  const parent = new THREE.Group();
+  const view = new PillarView(parent);
+  view.update([fakePillar(1, 400), fakePillar(2, 3400), fakePillar(3, 5800)], 0, 0);
+
+  // Each pillar adds its mesh group and ghost wireframe line segment.
+  assert.equal(parent.children.length, 6);
+  const groups = parent.children.filter((o) => o instanceof THREE.Group) as THREE.Group[];
+  assert.equal(groups.length, 3);
+
+  const colors = groups.map((g) => {
+    const rock = g.getObjectByName('rock') as THREE.Mesh;
+    const rockMat = rock.material as THREE.MeshToonMaterial;
+    const cap = g.children.find((c) => c instanceof THREE.Mesh && c !== rock && c.visible) as THREE.Mesh;
+    const capMat = cap.material as THREE.MeshToonMaterial;
+    return { rock: rockMat.color.getHex(), cap: capMat.color.getHex(), capEmissive: capMat.emissive.getHex() };
+  });
+
+  assert.equal(new Set(colors.map((c) => c.rock)).size, 3);
+  assert.equal(new Set(colors.map((c) => c.cap)).size, 3);
+  // Ridge snow cap should retain its subtle anti-sunset glow when not in collapse warning.
+  assert.equal(colors[0].capEmissive, 0);
+  assert.ok(colors[2].capEmissive > 0);
+
+  view.clear();
+  assert.equal(parent.children.length, 0);
+});

@@ -2,11 +2,20 @@ import * as THREE from 'three';
 import type { Pillar } from '../sim/powers';
 import { POWERS } from '../sim/config';
 import { toLen, toX, toY } from './coords';
+import { biomeAt, biomeBlend, biomeColor, type Biome, type BiomePalette } from './biomes';
 import { part, toon } from './materials';
-import { COLORS } from './models';
 
 /** The collapse warning (cracks, glow, timer bar, falling pebbles) starts this long before a pillar sinks. */
 const WARN_MS = 1600;
+
+const PILLAR_ROCK: BiomePalette = [0x9a6d52, 0x857c6f, 0x9097a6];
+const PILLAR_CAP: BiomePalette = [0x74b739, 0x89964b, 0xf0f4f8];
+const PILLAR_PEBBLE: Record<Biome, number> = {
+  meadow: 0x7c5640,
+  alpine: 0x6b6459,
+  ridge: 0x767e8d,
+};
+const SNOW_CAP_GLOW = new THREE.Color(0x1c2026);
 
 /** Where the cracks run across a pillar's front face: [x, y, length, angle]. */
 const CRACKS = [
@@ -25,11 +34,48 @@ const BAR_BACK_MAT = new THREE.MeshBasicMaterial({ color: 0x1b1d2b });
 const GHOST_MAT = new THREE.LineBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.8 });
 const shapesByWidth = new Map<number, ReturnType<typeof makeShapes>>();
 
+/** Symmetric 8-vertex chamfered rectangle so stone pillars read carved rather than blocky. */
+function chamferedRectShape(w: number, d: number, bevel: number) {
+  const hw = w * 0.5;
+  const hd = d * 0.5;
+  const c = Math.min(w, d) * bevel;
+  const s = new THREE.Shape();
+  s.moveTo(-hw + c, -hd);
+  s.lineTo(hw - c, -hd);
+  s.lineTo(hw, -hd + c);
+  s.lineTo(hw, hd - c);
+  s.lineTo(hw - c, hd);
+  s.lineTo(-hw + c, hd);
+  s.lineTo(-hw, hd - c);
+  s.lineTo(-hw, -hd + c);
+  s.closePath();
+  return s;
+}
+
+function facet(geo: THREE.BufferGeometry) {
+  const g = geo.index ? geo.toNonIndexed() : geo;
+  g.computeVertexNormals();
+  return g;
+}
+
 function makeShapes(w: number) {
   const barW = w * 0.92;
+  // Horizontal (XZ) chamfer only so scaling rock.scale.y = h never stretches the bevel.
+  const rock = new THREE.ExtrudeGeometry(chamferedRectShape(w, 2.2, 0.13), { depth: 1, bevelEnabled: false });
+  rock.rotateX(-Math.PI / 2);
+  rock.translate(0, -0.5, 0);
+  const grass = new THREE.ExtrudeGeometry(chamferedRectShape(w + 0.08, 2.3, 0.14), {
+    depth: 0.13,
+    bevelEnabled: true,
+    bevelThickness: 0.025,
+    bevelSize: 0.025,
+    bevelSegments: 1,
+  });
+  grass.rotateX(-Math.PI / 2);
+  grass.translate(0, -0.065, 0);
   return {
-    rock: new THREE.BoxGeometry(w, 1, 2.2),
-    grass: new THREE.BoxGeometry(w + 0.08, 0.16, 2.3),
+    rock: facet(rock),
+    grass: facet(grass),
     barBack: new THREE.BoxGeometry(barW + 0.06, 0.14, 0.02),
     timerFill: new THREE.BoxGeometry(barW, 0.09, 0.03),
     ghost: new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 1, 2.2)),
@@ -48,6 +94,7 @@ interface PillarParts {
   ghost: THREE.LineSegments;
   rockMat: THREE.MeshToonMaterial;
   grassMat: THREE.MeshToonMaterial;
+  baseCapEmissive: THREE.Color;
   cracks: THREE.Group;
   timerBar: THREE.Group;
   timerFill: THREE.Mesh;
@@ -74,13 +121,17 @@ export class PillarView {
       if (!v) {
         const shapes = shapesFor(w);
         const mesh = new THREE.Group();
-        const rock = part(shapes.rock, 0x8a7462, { outline: 0.03 });
+        const rock = part(shapes.rock, PILLAR_ROCK[0], { outline: 0.03 });
         const rockMat = (rock.material as THREE.MeshToonMaterial).clone();
+        biomeColor(p.x, PILLAR_ROCK, rockMat.color);
         rock.material = rockMat;
         rock.position.y = -0.5;
         rock.name = 'rock';
-        const grass = part(shapes.grass, COLORS.grass, { outline: 0.02 });
+        const grass = part(shapes.grass, PILLAR_CAP[0], { outline: 0.02 });
         const grassMat = (grass.material as THREE.MeshToonMaterial).clone();
+        biomeColor(p.x, PILLAR_CAP, grassMat.color);
+        const baseCapEmissive = SNOW_CAP_GLOW.clone().multiplyScalar(biomeBlend(p.x).ridge);
+        grassMat.emissive.copy(baseCapEmissive);
         grass.material = grassMat;
         grass.position.y = -0.06;
 
@@ -106,9 +157,10 @@ export class PillarView {
         timerBar.visible = false;
 
         // Small rock pebbles that shake loose and tumble down during collapse warning.
+        const pebbleColor = PILLAR_PEBBLE[biomeAt(p.x)];
         const pebbles: THREE.Mesh[] = [];
         for (let i = 0; i < 4; i++) {
-          const pb = part(PEBBLE_SHAPE, 0x7a6555, { outline: 0.014 });
+          const pb = part(PEBBLE_SHAPE, pebbleColor, { outline: 0.014 });
           pb.visible = false;
           mesh.add(pb);
           pebbles.push(pb);
@@ -116,7 +168,7 @@ export class PillarView {
 
         mesh.add(rock, grass, cracks, timerBar);
         const ghost = new THREE.LineSegments(shapes.ghost, GHOST_MAT);
-        v = { mesh, ghost, rockMat, grassMat, cracks, timerBar, timerFill, timerMat, pebbles };
+        v = { mesh, ghost, rockMat, grassMat, baseCapEmissive, cracks, timerBar, timerFill, timerMat, pebbles };
         this.pillars.set(p.id, v);
         this.parent.add(mesh, ghost);
       }
@@ -158,7 +210,7 @@ export class PillarView {
         v.mesh.scale.x = 1 + (0.03 + warnFrac * 0.06) * pulse;
       } else {
         v.rockMat.emissive.setRGB(0, 0, 0);
-        v.grassMat.emissive.setRGB(0, 0, 0);
+        v.grassMat.emissive.copy(v.baseCapEmissive);
         v.mesh.scale.x = 1;
       }
 

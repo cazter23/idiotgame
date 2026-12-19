@@ -16,6 +16,17 @@ export function biomeAt(x: number): Biome {
   return x < ALPINE_X ? 'meadow' : x < RIDGE_X ? 'alpine' : 'ridge';
 }
 
+const DECOR_INK: Record<Biome, number> = {
+  meadow: 0x203a34,
+  alpine: 0x2e353b,
+  ridge: 0x3e4c63,
+};
+
+/** Softer biome-tinted outline colour for background scenery so Gary pops in #1b1d2b ink. */
+export function biomeInk(biome: Biome): number {
+  return DECOR_INK[biome];
+}
+
 /** How far into the alpine and ridge looks x is (0..1 each), easing across the borders. */
 export function biomeBlend(x: number) {
   return {

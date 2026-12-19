@@ -22,7 +22,7 @@ import { PillarView } from './pillar-view';
 import { SkyRockMarkers } from './sky-rock-markers';
 import { viewOf, type Follower } from './hazards';
 import type { Atmosphere } from './atmosphere';
-import { BIOME_BLEND, RIDGE_X, biomeAt, biomeBlend, biomeColor, patchNoise, type BiomePalette } from './biomes';
+import { BIOME_BLEND, RIDGE_X, biomeAt, biomeBlend, biomeColor, biomeInk, patchNoise, type BiomePalette } from './biomes';
 import {
   makeBroadleafTree,
   makeBush,
@@ -41,6 +41,7 @@ import {
   makeStump,
   makeSummitFlag,
   makeTree,
+  type DecorStyle,
 } from './models';
 
 const DEPTH = FRONT_Z - BACK_Z;
@@ -58,6 +59,9 @@ const GROUND_STEP_PX = 30;
 const GRASS_A: BiomePalette = [0x9dd84a, 0x97a653, 0xaab6bf];
 const GRASS_B: BiomePalette = [0x64b648, 0x87954a, 0x98a4ae];
 const STONE: BiomePalette = [0x9c957f, 0x9c957f, 0x8a8e9c];
+const TRAIL_A: BiomePalette = [0xc49f68, 0xb9ae96, 0xc7d3df];
+const TRAIL_B: BiomePalette = [0xb08a55, 0xa29780, 0xdce5ee];
+const TRAIL_VERGE: BiomePalette = [0x89a944, 0x909850, 0xb2bec9];
 const SNOW = new THREE.Color(0xf2f6fa);
 const ROCK_TOP: BiomePalette = [0xad7858, 0x8b8070, 0x9a99a2];
 const ROCK_DEEP: BiomePalette = [0x543953, 0x4e463d, 0x56555f];
@@ -160,6 +164,7 @@ export class WorldView {
   private cloudMat = toon(0xffffff, { emissive: 0x9ab0c4 }).clone();
   /** Static props, merged into a few meshes after building. */
   private decor = new THREE.Group();
+  private cliff!: ReturnType<typeof cliffPrint>;
 
   constructor(
     scene: THREE.Scene,
@@ -203,7 +208,7 @@ export class WorldView {
     // Same outline as the physics, cut finer (and in a few rows front to back) so its colour can vary.
     for (const p of subdivide(pts)) shape.lineTo(toX(p.x), toY(p.y));
     shape.lineTo(toX(pts[pts.length - 1].x), toY(BOTTOM_PX));
-    const ng = new THREE.ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: false, steps: 8 });
+    const ng = new THREE.ExtrudeGeometry(shape, { depth: DEPTH, bevelEnabled: false, steps: 16 });
     ng.translate(0, 0, BACK_Z);
     ng.computeVertexNormals();
 
@@ -224,6 +229,10 @@ export class WorldView {
     const grassA = new THREE.Color();
     const grassB = new THREE.Color();
     const stone = new THREE.Color();
+    const trailA = new THREE.Color();
+    const trailB = new THREE.Color();
+    const trailVerge = new THREE.Color();
+    const trailColor = new THREE.Color();
     const pondBedA = new THREE.Color(0x6d6653);
     const pondBedB = new THREE.Color(0x5f5847);
     const chasmFloorA = new THREE.Color(0x3a2d27);
@@ -232,7 +241,9 @@ export class WorldView {
     const rockDeep = new THREE.Color();
     const c = new THREE.Color();
     const ramp = THREE.MathUtils.smoothstep;
-    /** The ground's top at a point (units): grass mottled in broad patches, stone and snow showing through. */
+    const startX = this.sim.level.start.x;
+    const summitX = this.sim.level.summitX;
+    /** The ground's top at a point (units): grass mottled in broad patches, stone/snow, and a worn hiking trail. */
     const groundAt = (x: number, z: number, out: THREE.Color) => {
       const sx = fromX(x);
       biomeColor(sx, GRASS_A, grassA);
@@ -246,7 +257,31 @@ export class WorldView {
       out.lerp(stone, ramp(patchNoise(x * 0.5, z * 0.55 + 3), stoneEdge, stoneEdge + 0.05));
       const deep = THREE.MathUtils.clamp((sx - RIDGE_X) / 1700, 0, 1);
       const snowEdge = 1 - ridge * (0.36 + 0.16 * deep);
-      return out.lerp(SNOW, ramp(patchNoise(x * 0.38 + 40, z * 0.42), snowEdge, snowEdge + 0.05));
+      const snowVal = patchNoise(x * 0.38 + 40, z * 0.42);
+      out.lerp(SNOW, ramp(snowVal, snowEdge, snowEdge + 0.05));
+
+      // Gently meandering hiking trail along z ≈ 0, widening into a cleared dirt pad around base camp.
+      const trailFade = ramp(sx, startX - 340, startX - 250) * (1 - ramp(sx, summitX + 80, summitX + 200));
+      if (trailFade > 0.001) {
+        const trailZ = Math.sin(x * 0.14) * 0.22 + Math.cos(x * 0.31) * 0.1;
+        const campWeight = ramp(sx, startX - 310, startX - 230) * (1 - ramp(sx, startX - 20, startX + 70));
+        const centerZ = THREE.MathUtils.lerp(trailZ, -0.7, campWeight);
+        const halfW = THREE.MathUtils.lerp(0.85, 2.35, campWeight);
+        const dist = Math.abs(z - centerZ) + (patchNoise(x * 0.45 + 7, z * 0.45) - 0.5) * 0.32;
+        biomeColor(sx, TRAIL_VERGE, trailVerge);
+        biomeColor(sx, TRAIL_A, trailA);
+        biomeColor(sx, TRAIL_B, trailB);
+        const verge = (1 - ramp(dist, halfW * 0.9, halfW * 1.35)) * trailFade;
+        out.lerp(trailVerge, verge * 0.72);
+        const trailMask = (1 - ramp(dist, halfW * 0.55, halfW * 0.95)) * trailFade;
+        const mottle = ramp(patchNoise(x * 0.65 + 23, z * 0.7 + 9), 0.35, 0.65);
+        trailColor.copy(trailA).lerp(trailB, mottle);
+        // Dust the ridge footpath lightly where surrounding snowdrifts are thickest.
+        const ridgeDust = ridge * ramp(snowVal, snowEdge + 0.02, snowEdge + 0.28) * 0.55;
+        trailColor.lerp(SNOW, ridgeDust);
+        out.lerp(trailColor, trailMask);
+      }
+      return out;
     };
     const r = rng(7);
     for (let i = 0; i < pos.count; i += 3) {
@@ -282,9 +317,15 @@ export class WorldView {
     mesh.receiveShadow = true;
     this.group.add(mesh);
 
-    // Scalloped cartoon grass lip along the front edge, skipping submerged pond basins and chasm pits.
+    // Scalloped front lip evolved per biome: lush turf, shallower craggy shale, chunky snow cornice.
     const lip: number[] = [];
-    const lipDepth = (wx: number) => 0.23 + 0.13 * Math.abs(Math.sin(wx * 1.45)) + 0.05 * Math.sin(wx * 3.7);
+    const lipDepth = (wx: number, sx: number) => {
+      const { alpine, ridge } = biomeBlend(sx);
+      const meadowH = 0.23 + 0.13 * Math.abs(Math.sin(wx * 1.45)) + 0.05 * Math.sin(wx * 3.7);
+      const alpineH = 0.18 + 0.09 * Math.abs(Math.sin(wx * 2.3 + 0.6)) + 0.04 * Math.max(0, Math.sin(wx * 4.1));
+      const ridgeH = 0.3 + 0.16 * Math.abs(Math.sin(wx * 1.15)) + 0.06 * Math.cos(wx * 2.9);
+      return THREE.MathUtils.lerp(THREE.MathUtils.lerp(meadowH, alpineH, alpine), ridgeH, ridge);
+    };
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
@@ -305,8 +346,8 @@ export class WorldView {
         const y0 = THREE.MathUtils.lerp(ay, by, t0);
         const x1 = THREE.MathUtils.lerp(ax, bx, t1);
         const y1 = THREE.MathUtils.lerp(ay, by, t1);
-        const h0 = lipDepth(x0);
-        const h1 = lipDepth(x1);
+        const h0 = lipDepth(x0, fromX(x0));
+        const h1 = lipDepth(x1, fromX(x1));
         // Counter-clockwise from the front so the faces point at the camera.
         lip.push(x0, y0 + 0.025, z, x1, y1 - h1, z, x1, y1 + 0.025, z, x0, y0 + 0.025, z, x0, y0 - h0, z, x1, y1 - h1, z);
       }
@@ -317,7 +358,8 @@ export class WorldView {
     colorByX(lipGeo, LIP);
     this.group.add(new THREE.Mesh(lipGeo, toonVertexColors()));
 
-    this.group.add(cliffPrint(pts, chasms, rng(671)));
+    this.cliff = cliffPrint(pts, chasms, rng(671));
+    this.group.add(this.cliff.mesh);
     this.group.add(meadow(this.sim, rng(115), this.breeze));
   }
 
@@ -325,8 +367,9 @@ export class WorldView {
     const r = rng(42);
     const sim = this.sim;
     const startX = sim.level.start.x;
+    const campPineStyle: DecorStyle = { outline: 0.015, ink: biomeInk('meadow'), castShadow: true };
     for (let i = 0; i < 6; i++) {
-      const pine = makeTree(1.45 + .65 * Math.cos(i * 3), .32, 'pine', i);
+      const pine = makeTree(1.45 + .65 * Math.cos(i * 3), .32, 'pine', i, campPineStyle);
       pine.position.set(toX(startX - 390 - 86*i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - i%2);
       this.decor.add(pine);
     }
@@ -347,12 +390,12 @@ export class WorldView {
       return wrap;
     };
     /** A few bare rocks huddled together. */
-    const outcrop = (scale: number, tone: number, variant: number) => {
+    const outcrop = (scale: number, tone: number, variant: number, style: DecorStyle) => {
       const g = new THREE.Group();
-      g.add(makeRock(scale, false, variant, tone));
+      g.add(makeRock(scale, false, variant, tone, style));
       const extra = 1 + Math.floor(r() * 2);
       for (let k = 0; k < extra; k++) {
-        const rock = makeRock(scale * (0.4 + r() * 0.3), false, variant + k + 1, tone);
+        const rock = makeRock(scale * (0.4 + r() * 0.3), false, variant + k + 1, tone, style);
         rock.position.set((r() < 0.5 ? -1 : 1) * scale * (0.5 + r() * 0.3), 0, (r() - 0.5) * 0.6);
         rock.rotation.y = r() * Math.PI * 2;
         g.add(rock);
@@ -373,35 +416,38 @@ export class WorldView {
       const z = DECOR_BACK_Z + r() * (DECOR_FRONT_Z - DECOR_BACK_Z);
       // Keep base-camp clearing open near the foreground so tent/sign/campfire read cleanly.
       if (inCamp(here) && z > BACK_Z + 2.4) continue;
+      // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
+      const style: DecorStyle =
+        z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
 
       const roll = r();
       let obj: THREE.Object3D;
       let spin = true;
       if (biome === 'meadow') {
         // Lush meadow: pines, birches and round broadleaf trees, berry bushes, mossy rocks, the odd stump.
-        if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx);
-        else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx);
-        else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx);
-        else if (roll < 0.76) obj = makeBush(0.85 + r() * 0.55, r() < 0.45);
-        else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx);
-        else obj = makeStump(0.8 + r() * 0.45);
+        if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style);
+        else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style);
+        else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style);
+        else if (roll < 0.76) obj = makeBush(0.85 + r() * 0.55, r() < 0.45, undefined, style);
+        else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, undefined, style);
+        else obj = makeStump(0.8 + r() * 0.45, style);
       } else if (biome === 'alpine') {
         // Alpine crags: sparse hardy pines bent by the wind, scrubby dry bushes, exposed rock outcrops.
         if (roll < 0.4) {
-          obj = windswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx), 0.07 + r() * 0.1);
+          obj = windswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style), 0.07 + r() * 0.1);
           spin = false;
-        } else if (roll < 0.52) obj = makeBush(0.65 + r() * 0.4, false, 0x7d9246);
-        else obj = outcrop(0.75 + r() * 0.9, 0x9a9384, idx);
+        } else if (roll < 0.52) obj = makeBush(0.65 + r() * 0.4, false, 0x7d9246, style);
+        else obj = outcrop(0.75 + r() * 0.9, 0x9a9384, idx, style);
       } else {
         // High ridge: bare windswept trees, a few frost-dusted pines, snow-capped rocks and drifts.
         if (roll < 0.28) {
-          obj = windswept(makeTree(0.7 + r() * 0.55, 0.28, 'dead', idx), 0.1 + r() * 0.12);
+          obj = windswept(makeTree(0.7 + r() * 0.55, 0.28, 'dead', idx, style), 0.1 + r() * 0.12);
           spin = false;
         } else if (roll < 0.42) {
-          obj = windswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx), 0.06 + r() * 0.08);
+          obj = windswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style), 0.06 + r() * 0.08);
           spin = false;
-        } else if (roll < 0.76) obj = makeSnowyRock(0.75 + r() * 0.8, idx);
-        else obj = makeSnowDrift(0.9 + r() * 0.7);
+        } else if (roll < 0.76) obj = makeSnowyRock(0.75 + r() * 0.8, idx, style);
+        else obj = makeSnowDrift(0.9 + r() * 0.7, style);
       }
       obj.position.set(toX(here), y, z);
       if (spin) obj.rotation.y = r() * Math.PI * 2;
@@ -417,11 +463,13 @@ export class WorldView {
       const y = toY(sim.terrain.heightAt(x)) - 0.03;
       const front = r() >= 0.7;
       const z = front ? FRONT_Z - 0.45 - r() * 0.45 : BACK_Z + 1.2 + r() * 4.4;
+      const driftStyle: DecorStyle =
+        z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
       let tuft: THREE.Object3D;
       if (biome === 'meadow') tuft = r() < 0.5 ? makeFlowers(1.35 + r() * 0.5) : makeGrassTuft(0.8 + r() * 0.55);
       else if (biome === 'alpine') tuft = makeGrassTuft(0.75 + r() * 0.5, r() < 0.5 ? 0xa2a851 : 0x8f9a48);
       // Drifts stay out of the lanes where Gary, shrines and graves stand.
-      else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35);
+      else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
       else tuft = makeGrassTuft(0.65 + r() * 0.4, 0xcfc89c);
       tuft.position.set(toX(x), y, z);
       tuft.rotation.y = r() * Math.PI * 2;
@@ -434,11 +482,13 @@ export class WorldView {
       fgIdx++;
       if (blocked(x)) continue;
       const biome = biomeNear(x);
+      const fgStyle: DecorStyle = { outline: 0.016, ink: biomeInk(biome), castShadow: true };
       const scale = 0.4 + r() * 0.38;
       let prop: THREE.Object3D;
-      if (biome === 'meadow') prop = r() < 0.3 ? makeBush(0.5 + r() * 0.25, r() < 0.5) : makeRock(scale, r() < 0.6, fgIdx);
-      else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, 0x9a9384);
-      else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx) : makeSnowDrift(scale * 1.2);
+      if (biome === 'meadow')
+        prop = r() < 0.3 ? makeBush(0.5 + r() * 0.25, r() < 0.5, undefined, fgStyle) : makeRock(scale, r() < 0.6, fgIdx, undefined, fgStyle);
+      else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, 0x9a9384, fgStyle);
+      else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
       prop.position.set(toX(x), toY(sim.terrain.heightAt(x)) - 0.06, FRONT_Z - 0.6 - r() * 0.5);
       prop.rotation.y = r() * Math.PI * 2;
       this.decor.add(prop);
@@ -502,10 +552,11 @@ export class WorldView {
 
   // ------------------------------------------------------------------ dynamic
 
-  /** Tint what the time of day reaches in the static world: the clouds pick up the sky's colour. */
+  /** Tint what the time of day reaches in the static world: clouds and the cliff cutaway pick up the sky's light. */
   applyAtmosphere(a: Atmosphere) {
     this.cloudMat.color.copy(a.cloud);
     this.cloudMat.emissive.copy(a.cloudGlow);
+    this.cliff.applyAtmosphere(a);
   }
 
   update(dt: number, t: number) {
