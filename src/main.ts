@@ -37,11 +37,16 @@ async function boot() {
   });
   container.appendChild(loading);
 
-  const displayFont = new FontFace('Lilita', `url("${import.meta.env.BASE_URL}assets/google-fonts/LilitaOne-Regular.ttf")`, {display: 'swap'});
+  const displayFont = new FontFace('Lilita', `url("${import.meta.env.BASE_URL}assets/google-fonts/LilitaOne-Regular.ttf")`, { display: 'swap' });
+  const bodyFont = new FontFace('Nunito', `url("${import.meta.env.BASE_URL}assets/heaven/nunito-latin-800-normal.woff2")`, { weight: '800', display: 'swap' });
   document.fonts.add(displayFont);
-  document.fonts.add(new FontFace('Nunito', `url("${import.meta.env.BASE_URL}assets/heaven/nunito-latin-800-normal.woff2")`, { weight: '800', display: 'swap' }));
+  document.fonts.add(bodyFont);
   const audio = new GameAudio(container);
-  await preloadAssets();
+  await Promise.all([
+    preloadAssets(),
+    displayFont.load().catch(() => undefined),
+    bodyFont.load().catch(() => undefined),
+  ]);
   loading.remove();
 
   let climbStart = startX;

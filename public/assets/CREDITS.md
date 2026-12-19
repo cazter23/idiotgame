@@ -45,5 +45,5 @@ Used for display lettering. [SIL Open Font License 1.1](google-fonts/OFL.txt).
 
 ### Heaven HR interface
 
-- The hand-lettered `heaven/logo.svg` stamp, wing, beanie and inline power drawings are original SVG artwork for this project.
+- The Heaven HR clipboard title lockup, wing, beanie and inline power drawings are original SVG artwork for this project.
 - Nunito ExtraBold Latin from Fontsource, © The Nunito Project Authors, [SIL Open Font License 1.1](heaven/LICENSE).

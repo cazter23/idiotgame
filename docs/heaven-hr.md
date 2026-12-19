@@ -7,7 +7,7 @@ The title shows Gary trying to reach the sun before he has even left camp. In pl
 - The bear scene leaves less room beneath Gary than the concept. Small power silhouettes sit above one shortcut and its Faith cost. Pause lists alternate bindings. Volume lives in Settings, and M stays available during play.
 - Ivory behind the dark lettering keeps stats legible across sky, clouds and snow. The halo tracks available Faith. The two vertical marks come from the earth and boulder costs. Dragging paints the projected spend across the fill.
 - The summit snapshot uses the current WebGL frame, cropped around Gary's projected head. Capture must happen immediately after rendering. A second render or a delayed callback can lose that frame. Only records are persisted.
-- The title uses a separate Three.js diorama and a hand-lettered SVG stamp. Gary and his imitator animate on a presentation clock while the simulation stays paused through the fade. Reduced motion draws a still on entry and resize and skips the fade. Labels, verdicts, captions and controls remain live text. The menu uses Lilita One for display lettering and Nunito ExtraBold for supporting copy.
+- The title uses a separate Three.js diorama and an inline SVG Heaven HR clipboard lockup. Gary and his imitator animate on a presentation clock while the simulation stays paused through the fade. Reduced motion draws a still on entry and resize and skips the fade. Labels, verdicts, captions and controls remain live text. The menu uses Lilita One for display lettering and Nunito ExtraBold for supporting copy.
 
 ## Browser regression checks
 

@@ -1,4 +1,4 @@
-import { art } from './art';
+import { art, titleLogo } from './art';
 import { challenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import { RunSummary } from './run-summary';
@@ -323,7 +323,7 @@ export class Pause {
     if (view) {
       this.panel.scrollTop = 0;
       this.heading.textContent = HEADINGS[view];
-      if (view === 'title') this.heading.innerHTML = `<img alt="Keep Gary Alive" src="${art}logo.svg">`;
+      if (view === 'title') this.heading.innerHTML = titleLogo();
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       this.firstButton[view].focus({ preventScroll: true });
     }
