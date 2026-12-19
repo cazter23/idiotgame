@@ -16,12 +16,12 @@ real time with gusts of wind, pillars of earth and boulders from the sky — all
 
 - Work on a branch from `main` and open a PR (don't push directly to `main`). Merge only when the human asks.
 - Before opening a PR, run `npm run typecheck`, `npm test`, and `npm run build` (CI checks these, and merges to `main` auto-deploy to https://cazter23.github.io/idiotgame/).
-- For anything visual, look at it in the browser (`npm run dev`, `?at=<x>`) and drop a quick note or screenshot in the PR.
+- For anything visual, look at it in the browser (`npm run dev`, `?at=<x>`, `?fps`) and drop a quick note or screenshot in the PR.
 
 ## Useful commands & shortcuts
 
 ```bash
-npm run dev              # live game (add ?at=2400 to jump ahead, ?tune for live sliders)
+npm run dev              # live game (?at=2400 jumps ahead, ?tune opens live sliders, ?fps shows perf stats)
 npm run typecheck        # game, tests and scripts
 npm test                 # headless test suite (~1 s)
 npm run build            # production build
@@ -30,6 +30,7 @@ npm run bot              # plays 10 full climbs (--wind, --smash, -v, KEY=value 
 ```
 
 - `?at=<x>` landmarks: pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, boulder slope ≈ 3000, storm ≈ 6400, summit ≈ 6550.
+- `?fps` shows frames per second, draw calls, triangles, and GPU geometries/textures (geometries should stay flat across restarts).
 - Headless browser testing: `window.__game = { sim, renderer, worldToScreen(x, y) }`. Wait on `__game.sim.now` rather than wall-clock time. For software WebGL Chromium: `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.
 
 ## House rules (tests check most of these)
@@ -49,9 +50,10 @@ npm run bot              # plays 10 full climbs (--wind, --smash, -v, KEY=value 
 ```
 src/
   sim/       Pure Matter.js 2D sim (60 Hz). config, level, terrain, gary, ragdoll, powers, lines, sim, hazards/
-  render/    Three.js view (reads sim state, never mutates it). renderer, coords, world, models, gary-model, gary-view, fx, hazards/
+  render/    Three.js view (reads sim state, never mutates it). renderer, atmosphere, sun-view, biomes, fps-meter,
+             coords, world, models, gary-model, gary-view, fx, hazards/
   audio/     Web Audio SFX + adaptive score driven by SimEvents and sim state.
-  ui/        DOM overlay (HUD, speech bubbles, pause/title/summary, ?tune panel) and mouse/keyboard/touch input.
+  ui/        DOM overlay (HUD, speech bubbles, pause/title/summary, challenges, ?tune panel) and input.
   main.ts    Fixed-timestep loop wiring sim → events → renderer/audio/HUD.
 ```
 
@@ -63,9 +65,7 @@ src/
   4. If adding a new `DeathKind`, also wire `src/sim/gary.ts`, `src/ui/run-records.ts`, `src/render/fx.ts`, and `src/audio/`.
 - **Art note:** Gary's rig (`src/render/gary-model.ts`) uses stylized toy primitives — realistic CC0 human bodies clashed with his cartoon head, so keep his stylized look and match `SKELETON` in `src/sim/ragdoll.ts` if proportions change.
 
-## Known loose ends (carried over)
+## Open ideas & loose ends
 
-- **Bug:** clamp negative first-frame `dt` in `src/main.ts` (`Math.max(0, Math.min(0.1, ...))` so slow machines don't blow up Gary's face scales on frame 1).
-- **Visual polish:** summit red flag sits right on Gary at the win moment; reddish tree stumps read like critters from afar.
-- **Performance:** scene is ~245k triangles after the environment art pass; worth instancing trees/rocks, checking shadow map / mobile perf, and adding `?fps`.
-- **Big ideas still open:** altitude/time-of-day lighting + growing sun, snow/ice/crosswinds + summit climax, compound hazards & power synergies, new hazards (beehive, cliff viewpoint, mushrooms, mountain goat, avalanche).
+- **Performance:** scene is high-triangle (~245k); worth instancing trees/rocks and checking shadow map / mobile perf with `?fps`.
+- **Big ideas still open:** extending the mountain with a snow/ice zone (low friction, crosswinds) + interactive summit climax, compound multi-hazard set pieces, richer layered audio/music, and new hazards (beehive, cliff viewpoint, mushrooms, mountain goat, avalanche).

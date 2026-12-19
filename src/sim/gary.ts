@@ -1,5 +1,6 @@
 import Matter from 'matter-js';
-import { CAT, GARY, POND, TICK_MS } from './config';
+import { CAT, CHALLENGE, GARY, POND, TICK_MS } from './config';
+import type { Modifiers } from './sim';
 import type { Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import { LINES, pickLine } from './lines';
@@ -10,6 +11,7 @@ export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dea
 export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung' | 'zapped';
 
 export interface Clock {
+  readonly modifiers: Readonly<Modifiers>;
   readonly now: number;
   /** How high he is, in metres (for what he chats about). */
   readonly altitude: number;
@@ -194,6 +196,7 @@ export class Gary {
         break;
       }
       case 'notice': {
+        const noticeMs = GARY.noticeMs * (this.clock.modifiers.extraDumb ? CHALLENGE.noticeFactor : 1);
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
           this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000));
@@ -201,8 +204,8 @@ export class Gary {
         }
         this.facing = Math.sign(t.lurePoint().x - this.x) || 1;
         this.drive = 0;
-        if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + this.lureLine, GARY.noticeMs);
-        if (now - this.stateAt > GARY.noticeMs) {
+        if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + this.lureLine, noticeMs);
+        if (now - this.stateAt > noticeMs) {
           this.frustrationMs = 0;
           this.setState('obsess', now);
         }
@@ -221,7 +224,8 @@ export class Gary {
           this.loseInterest(now, this.line(LINES.far), 3000);
           break;
         }
-        if (Math.abs(dx) > 8) this.walk(Math.sign(dx), GARY.obsessSpeed);
+        const speed = GARY.obsessSpeed * (this.clock.modifiers.extraDumb ? CHALLENGE.chargeFactor : 1);
+        if (Math.abs(dx) > 8) this.walk(Math.sign(dx), speed);
         else this.drive = 0;
         this.engaging = t.obsess(this, now);
         if (this.state !== 'obsess') break; // obsess() may have killed him
@@ -279,7 +283,7 @@ export class Gary {
       const p = h.lurePoint();
       if (p.x < this.x - 40) continue; // he only looks forward
       const d = Math.hypot(p.x - this.x, p.y - this.y);
-      if (d < h.lureRadius && d < bestD) {
+      if (d < h.lureRadius * (this.clock.modifiers.extraDumb ? CHALLENGE.lureFactor : 1) && d < bestD) {
         best = h;
         bestD = d;
       }

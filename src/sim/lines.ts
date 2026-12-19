@@ -42,7 +42,7 @@ export const LINES = {
   gone: {
     bear: ['bye bear :(', 'come back bear!!', "he didn't want a hug", 'aww.'],
     boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
-    pond: ['huh?', 'aww.'],
+    pond: ['where did the fish go?', 'fishies went upstairs!', 'rock ate my fish.'],
     chasm: ['huh?', 'aww.'],
     storm: ['aww. no sparkles', 'where did sparkles go', 'come back cloud!!'],
   } as Partial<Record<HazardKind, Pool>>,

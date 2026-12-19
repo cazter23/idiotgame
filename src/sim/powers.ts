@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { ENERGY, POWERS, TICK_MS } from './config';
+import { ENERGY, POWERS, SHRINES, TICK_MS } from './config';
 import type { Clock } from './gary';
 import type { Terrain } from './terrain';
 
@@ -133,9 +133,14 @@ export class GodPowers {
     return this.pillars.some((p) => p.body === body && p.phase === 'rise');
   }
 
-  update(now: number) {
+  bless() {
+    this.energy = Math.min(ENERGY.max, this.energy + SHRINES.refill);
+  }
+
+  update(now: number, shrines: number) {
     const dt = TICK_MS;
-    this.energy = Math.min(ENERGY.max, this.energy + (ENERGY.regenPerSec * dt) / 1000);
+    const regen = ENERGY.regenPerSec + shrines * SHRINES.regenPerSec;
+    this.energy = Math.min(ENERGY.max, this.energy + (regen * dt) / 1000);
 
     const cfg = POWERS.earth;
     for (const p of this.pillars) {
