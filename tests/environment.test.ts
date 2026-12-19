@@ -5,6 +5,8 @@ import { bakeStatic } from '../src/render/bake';
 import { biomeInk } from '../src/render/biomes';
 import { DEFAULT_INK, outline } from '../src/render/materials';
 import { PillarView } from '../src/render/pillar-view';
+import { applyGrassGust, createGrassUniforms, decayGrassGust } from '../src/render/meadow';
+import { VIGNETTE_CLEAR_ZONES } from '../src/render/vignettes';
 import type { Pillar } from '../src/sim/powers';
 
 test('bakeStatic chunks meshes along X and separates shadow flags on shared materials', () => {
@@ -111,4 +113,34 @@ test('PillarView applies biome colours across meadow, alpine, and ridge and clea
 
   view.clear();
   assert.equal(parent.children.length, 0);
+});
+
+test('VIGNETTE_CLEAR_ZONES covers key trail signs, chutes, and summit landmarks cleanly', () => {
+  assert.ok(VIGNETTE_CLEAR_ZONES.length >= 10);
+  for (const z of VIGNETTE_CLEAR_ZONES) {
+    assert.ok(Number.isFinite(z.x) && z.radius > 0);
+  }
+  const covers = (x: number) => VIGNETTE_CLEAR_ZONES.some((z) => Math.abs(x - z.x) < z.radius);
+  for (const anchor of [760, 1690, 1795, 2990, 3890, 4980, 6190, 6400, 6550]) {
+    assert.ok(covers(anchor), `expected clear zone covering x=${anchor}`);
+  }
+});
+
+test('grass gust uniforms apply impulse deterministically and decay cleanly to zero', () => {
+  const u = createGrassUniforms();
+  assert.equal(u.gustPower.value, 0);
+
+  applyGrassGust(u, 12.5, -60, 0.8, 0.6, 5);
+  assert.equal(u.gustPos.value.x, 12.5);
+  assert.equal(u.gustPos.value.y, -60);
+  assert.equal(u.gustDir.value.x, 0.8);
+  assert.equal(u.gustDir.value.y, 0.6);
+  const peak = u.gustPower.value;
+  assert.ok(peak > 1.0 && peak <= 1.6);
+
+  decayGrassGust(u, 0.25);
+  assert.ok(u.gustPower.value < peak && u.gustPower.value > 0);
+
+  for (let i = 0; i < 40; i++) decayGrassGust(u, 0.1);
+  assert.equal(u.gustPower.value, 0);
 });

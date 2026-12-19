@@ -98,13 +98,37 @@ export class Panorama {
   }
 }
 
+function softFlakeTexture() {
+  const size = 32;
+  const c = document.createElement('canvas');
+  c.width = c.height = size;
+  const ctx = c.getContext('2d')!;
+  const g = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+  g.addColorStop(0, 'rgba(255,255,255,1)');
+  g.addColorStop(0.55, 'rgba(255,255,255,0.85)');
+  g.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = g;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return tex;
+}
+
 /** Snow falls behind the action in one draw call. Wrap positions in camera space
  * so there's no empty patch when the view catches up after a fall. */
 export class Flurries {
   private positions = new THREE.BufferAttribute(new Float32Array(180 * 3), 3);
-  private flakes = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
-    size: .085, color: 0xfffbf1, transparent: true, depthWrite: false,
-  }));
+  private flakes = new THREE.Points(
+    new THREE.BufferGeometry(),
+    new THREE.PointsMaterial({
+      size: 0.22,
+      map: softFlakeTexture(),
+      alphaTest: 0.04,
+      color: 0xfffbf1,
+      transparent: true,
+      depthWrite: false,
+    }),
+  );
 
   constructor(scene: THREE.Scene) {
     this.flakes.geometry.setAttribute('position', this.positions);
@@ -113,17 +137,17 @@ export class Flurries {
   }
 
   update(center: THREE.Vector3, t: number, climb: number) {
-    const opacity = THREE.MathUtils.smoothstep(climb, .72, .84) * (1 - THREE.MathUtils.smoothstep(climb, .94, 1));
+    const opacity = THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
     this.flakes.visible = opacity > 0;
     if (!this.flakes.visible) return;
-    this.flakes.material.opacity = opacity * .81;
+    this.flakes.material.opacity = opacity * 0.85;
     this.flakes.position.copy(center);
     const wrap = THREE.MathUtils.euclideanModulo;
     for (let i = 0; i < this.positions.count; i++) {
-      const speed = 1 + (i % 7) * .14;
-      const x = wrap(13.37*i - center.x - t*speed + Math.sin(t+i)*.4, 48) - 24;
-      const y = wrap(9.715*i - center.y - t*speed, 20) - 10;
-      this.positions.setXYZ(i,x,y,-2 - (i % 13));
+      const speed = 1 + (i % 7) * 0.14;
+      const x = wrap(13.37 * i - center.x - t * speed + Math.sin(t + i) * 0.4, 48) - 24;
+      const y = wrap(9.715 * i - center.y - t * speed, 20) - 10;
+      this.positions.setXYZ(i, x, y, -2 - (i % 13));
     }
     this.positions.needsUpdate = true;
   }

@@ -203,51 +203,60 @@ function paintAlpine(random: () => number): THREE.CanvasTexture {
     }
   }
 
-  // Jagged diagonal rock fractures.
-  c.lineCap = 'butt';
-  c.lineJoin = 'miter';
-  for (let x = 20; x < TEX_W; x += 68 + random() * 120) {
-    const startY = random() * 120;
-    const h = 70 + random() * 150;
-    const lean = (random() - 0.5) * 70;
+  // Shorter hairline strata cracks running gently along the dipping bedding planes.
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (let i = 0; i < 20; i++) {
+    const x0 = random() * TEX_W;
+    const y0 = 32 + random() * 340;
+    const segs = 6 + Math.floor(random() * 3);
+    const stepX = 16 + random() * 14;
+    const slope = (random() - 0.35) * 0.35;
     for (const ox of OFFSETS) {
-      if (x + ox < -100 || x + ox > TEX_W + 100) continue;
+      if (x0 + ox + segs * stepX < -30 || x0 + ox > TEX_W + 30) continue;
       c.beginPath();
-      c.moveTo(x + ox, startY);
-      c.lineTo(x + ox + lean * 0.35 + 10, startY + h * 0.38);
-      c.lineTo(x + ox + lean * 0.65 - 12, startY + h * 0.7);
-      c.lineTo(x + ox + lean, startY + h);
-      c.strokeStyle = '#181e2699';
-      c.lineWidth = 3.5;
+      let cx = x0 + ox;
+      let cy = y0;
+      c.moveTo(cx, cy);
+      for (let s = 1; s <= segs; s++) {
+        cx += stepX;
+        cy += stepX * slope + (random() - 0.5) * 7;
+        c.lineTo(cx, cy);
+      }
+      c.strokeStyle = '#181e2678';
+      c.lineWidth = 1.8;
       c.stroke();
     }
   }
 
-  // Pale quartz mineral veins cutting diagonally across strata.
-  for (let i = 0; i < 6; i++) {
+  // Soft broken quartz mineral streaks aligned roughly parallel to the rock strata.
+  for (let i = 0; i < 12; i++) {
     const x0 = random() * TEX_W;
-    const y0 = 35 + random() * 180;
-    const dx = 95 + random() * 140;
-    const dy = 70 + random() * 130;
+    const y0 = 40 + random() * 320;
+    const segs = 5 + Math.floor(random() * 3);
+    const stepX = 18 + random() * 14;
+    const slope = (random() - 0.35) * 0.28;
     for (const ox of OFFSETS) {
-      if (x0 + ox + dx < -20 || x0 + ox > TEX_W + 20) continue;
+      if (x0 + ox + segs * stepX < -30 || x0 + ox > TEX_W + 30) continue;
       c.beginPath();
-      c.moveTo(x0 + ox, y0);
-      c.lineTo(x0 + ox + dx * 0.33, y0 + dy * 0.42);
-      c.lineTo(x0 + ox + dx * 0.66, y0 + dy * 0.56);
-      c.lineTo(x0 + ox + dx, y0 + dy);
-      c.strokeStyle = '#f1f4f852';
-      c.lineWidth = 3;
-      c.stroke();
-      c.strokeStyle = '#ffffff80';
-      c.lineWidth = 1.2;
+      let cx = x0 + ox;
+      let cy = y0;
+      c.moveTo(cx, cy);
+      for (let s = 1; s <= segs; s++) {
+        cx += stepX;
+        cy += stepX * slope + (random() - 0.5) * 5;
+        if (s % 4 === 0) c.moveTo(cx, cy);
+        else c.lineTo(cx, cy);
+      }
+      c.strokeStyle = '#f1f4f83d';
+      c.lineWidth = 1.4;
       c.stroke();
     }
   }
   return toTex(canvas);
 }
 
-/** Frosted indigo cornice shadows, glacial strata, angular crags, and pale-cyan ice veins. */
+/** Frosted indigo cornice shadows, glacial strata, angular crags, frost lenses, and fine ice fissures. */
 function paintRidge(random: () => number): THREE.CanvasTexture {
   const { canvas, c } = makeCanvas();
   const shade = c.createLinearGradient(0, 0, 0, TEX_H);
@@ -324,26 +333,60 @@ function paintRidge(random: () => number): THREE.CanvasTexture {
     }
   }
 
-  // Pale-cyan crystalline frost cracks and veins.
-  c.lineCap = 'round';
-  for (let i = 0; i < 14; i++) {
-    const x0 = random() * TEX_W;
-    const y0 = 18 + random() * 240;
-    const len = 45 + random() * 110;
-    const dx = (random() - 0.5) * 85;
+  // Faceted icy mineral glints / frost lenses embedded along the glacial strata.
+  for (let i = 0; i < 36; i++) {
+    const x = random() * TEX_W;
+    const y = 36 + random() * 320;
+    const w = 10 + random() * 24;
+    const h = 3.5 + random() * 5.5;
+    const tilt = (random() - 0.5) * 0.28;
     for (const ox of OFFSETS) {
-      if (x0 + ox < -100 || x0 + ox > TEX_W + 100) continue;
+      if (x + ox < -40 || x + ox > TEX_W + 40) continue;
+      c.save();
+      c.translate(x + ox, y);
+      c.rotate(tilt);
       c.beginPath();
-      c.moveTo(x0 + ox, y0);
-      c.lineTo(x0 + ox + dx * 0.45, y0 + len * 0.4);
-      c.lineTo(x0 + ox + dx, y0 + len);
-      c.moveTo(x0 + ox + dx * 0.45, y0 + len * 0.4);
-      c.lineTo(x0 + ox + dx * 0.45 + 18, y0 + len * 0.64);
-      c.strokeStyle = '#cceeff7a';
-      c.lineWidth = 4;
-      c.stroke();
-      c.strokeStyle = '#e8f6ffbb';
-      c.lineWidth = 1.6;
+      c.moveTo(-w, 0);
+      c.lineTo(-w * 0.25, -h);
+      c.lineTo(w, -h * 0.15);
+      c.lineTo(w * 0.2, h);
+      c.closePath();
+      c.fillStyle = '#d8f2ff48';
+      c.fill();
+      c.beginPath();
+      c.moveTo(-w * 0.65, -h * 0.1);
+      c.lineTo(-w * 0.15, -h * 0.72);
+      c.lineTo(w * 0.55, -h * 0.18);
+      c.lineTo(0, h * 0.2);
+      c.closePath();
+      c.fillStyle = '#ffffff58';
+      c.fill();
+      c.restore();
+    }
+  }
+
+  // Fine horizontal-leaning jagged ice fissures following the strata.
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (let i = 0; i < 18; i++) {
+    const x0 = random() * TEX_W;
+    const y0 = 32 + random() * 290;
+    const segs = 6 + Math.floor(random() * 3);
+    const stepX = 14 + random() * 14;
+    const slope = (random() - 0.5) * 0.28;
+    for (const ox of OFFSETS) {
+      if (x0 + ox + segs * stepX < -30 || x0 + ox > TEX_W + 30) continue;
+      c.beginPath();
+      let cx = x0 + ox;
+      let cy = y0;
+      c.moveTo(cx, cy);
+      for (let s = 1; s <= segs; s++) {
+        cx += stepX;
+        cy += stepX * slope + (random() - 0.5) * 5.5;
+        c.lineTo(cx, cy);
+      }
+      c.strokeStyle = '#cceeff62';
+      c.lineWidth = 1.4;
       c.stroke();
     }
   }

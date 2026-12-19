@@ -1,7 +1,8 @@
-import { meadow } from './meadow';
+import { applyGrassGust, createGrassUniforms, decayGrassGust, meadow } from './meadow';
 import { cliffPrint } from './cliff';
+import { VIGNETTE_CLEAR_ZONES, buildVignettes } from './vignettes';
 import * as THREE from 'three';
-import type { Sim } from '../sim/sim';
+import type { Sim, SimEvent } from '../sim/sim';
 import {
   BACK_Z,
   DECOR_BACK_Z,
@@ -160,11 +161,12 @@ export class WorldView {
   private staticFlames: THREE.Object3D[] = [];
   private flag!: THREE.Object3D;
   private clouds: THREE.Group[] = [];
-  private breeze = { value: 0 };
+  private grassUniforms = createGrassUniforms();
   private cloudMat = toon(0xffffff, { emissive: 0x9ab0c4 }).clone();
   /** Static props, merged into a few meshes after building. */
   private decor = new THREE.Group();
   private cliff!: ReturnType<typeof cliffPrint>;
+  private vignettes!: ReturnType<typeof buildVignettes>;
 
   constructor(
     scene: THREE.Scene,
@@ -177,8 +179,8 @@ export class WorldView {
     this.buildScenery();
     this.buildBackdrop();
     this.buildLandmarks();
-    // Everything static that isn't special gets merged into a few draw calls.
-    this.group.add(bakeStatic(this.decor));
+    // Match viewport/shadow span so meadow only overlaps 1–2 chunks instead of 3–4.
+    this.group.add(bakeStatic(this.decor, 34));
   }
 
   /** Swap to a fresh simulation (restart) without rebuilding the static world. */
@@ -360,7 +362,7 @@ export class WorldView {
 
     this.cliff = cliffPrint(pts, chasms, rng(671));
     this.group.add(this.cliff.mesh);
-    this.group.add(meadow(this.sim, rng(115), this.breeze));
+    this.group.add(meadow(this.sim, rng(115), this.grassUniforms));
   }
 
   private buildScenery() {
@@ -416,6 +418,8 @@ export class WorldView {
       const z = DECOR_BACK_Z + r() * (DECOR_FRONT_Z - DECOR_BACK_Z);
       // Keep base-camp clearing open near the foreground so tent/sign/campfire read cleanly.
       if (inCamp(here) && z > BACK_Z + 2.4) continue;
+      // Keep handcrafted signs and vignettes unobstructed in the mid background lane.
+      if (z > -4.9 && VIGNETTE_CLEAR_ZONES.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
       // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
       const style: DecorStyle =
         z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
@@ -548,9 +552,19 @@ export class WorldView {
     summitFlag.rotation.y = Math.PI;
     this.group.add(summitFlag);
     this.flag = flag;
+    this.vignettes = buildVignettes(this.sim, this.group, this.decor);
   }
 
   // ------------------------------------------------------------------ dynamic
+
+  onEvents(events: SimEvent[]) {
+    for (const e of events) {
+      if (e.type === 'gust') {
+        // Flip sim Y into world Y (up) so blades bend in the visible gust direction.
+        applyGrassGust(this.grassUniforms, toX(e.x), toY(e.y), e.dx, -e.dy, e.strength);
+      }
+    }
+  }
 
   /** Tint what the time of day reaches in the static world: clouds and the cliff cutaway pick up the sky's light. */
   applyAtmosphere(a: Atmosphere) {
@@ -560,7 +574,9 @@ export class WorldView {
   }
 
   update(dt: number, t: number) {
-    this.breeze.value = t;
+    this.grassUniforms.breeze.value = t;
+    decayGrassGust(this.grassUniforms, dt);
+    this.vignettes.update(t);
     const sim = this.sim;
     // Each hazard's moving part: made when the hazard appears, dropped when it's gone.
     const seen = new Set<number>();
