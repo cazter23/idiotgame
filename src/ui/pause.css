@@ -33,7 +33,9 @@
   text-align: center;
 }
 .pause-menu.show { display: grid; }
-.menu-title .pause-menu { background: #84d2ff var(--camp) 72% 18% / cover no-repeat; }
+.menu-title .pause-menu { background: transparent; }
+.climb-fade { position: absolute; inset: 0; width: 100%; height: 100%; z-index: 20; }
+#game:has(.climb-fade) .pause-pill, #game:has(.climb-fade) .pause-btn { display: none; }
 .menu-title .pause-menu:not([data-view=title])::before {
   content: '';
   position: absolute;

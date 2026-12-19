@@ -45,5 +45,5 @@ Used for display lettering. [SIL Open Font License 1.1](google-fonts/OFL.txt).
 
 ### Heaven HR interface
 
-- `heaven/camp.webp` and `heaven/logo.webp` are original AI-generated illustrations based on the Keep Gary Alive title concept. The wing, beanie and inline power drawings are original SVG artwork for this project.
+- `heaven/logo.webp` is an original AI-generated illustration based on the Keep Gary Alive title concept. The wing, beanie and inline power drawings are original SVG artwork for this project.
 - Nunito ExtraBold Latin from Fontsource, © The Nunito Project Authors, [SIL Open Font License 1.1](heaven/LICENSE).

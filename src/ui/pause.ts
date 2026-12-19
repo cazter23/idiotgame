@@ -24,7 +24,7 @@ interface PauseHooks {
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onChange: (paused: boolean) => void;
   tuning: boolean;
-  onStart: (selected: Modifiers) => void;
+  onStart: (selected: Modifiers, still?: HTMLCanvasElement) => void;
   onRestart: () => void;
   onTitle: () => void;
   onScreenShake: (enabled: boolean) => void;
@@ -32,6 +32,7 @@ interface PauseHooks {
 
 /** Pause controls and the shared panel for the game's menus. */
 export class Pause {
+  private starting = false;
   private selected: Modifiers = {};
   private state: PauseState = 'running';
   private readonly button: HTMLButtonElement;
@@ -54,7 +55,6 @@ export class Pause {
     showTitle: boolean,
   ) {
     const isTouch = touch();
-    container.style.setProperty('--camp', `url("${art}camp.webp")`);
     container.style.setProperty('--wing', `url("${art}wing.svg")`);
     container.style.setProperty('--beanie', `url("${art}beanie.svg")`);
     this.audioControls = container.querySelector<HTMLElement>('.audio-controls')!;
@@ -207,12 +207,29 @@ export class Pause {
   }
 
   get canRestart() {
-    return this.state !== 'title' && this.state !== 'settings' && this.state !== 'challenges';
+    return !this.starting && this.state !== 'title' && this.state !== 'settings' && this.state !== 'challenges';
   }
 
-  private start() {
-    this.hooks.onStart({ ...this.selected });
-    this.resume();
+  private async start() {
+    if (this.starting) return;
+    this.starting = true;
+    this.menu.inert = true;
+    const reduce = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    const still = reduce ? undefined : el('canvas', 'climb-fade', this.container);
+    this.hooks.onCue('start');
+    this.hooks.onStart({ ...this.selected }, still);
+    this.set('paused');
+    if (still) {
+      // Leave camp visible until the first gameplay frame has been painted.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
+      await still.animate([{ opacity: 1 }, { opacity: 0 }], 320).finished;
+      still.remove();
+    }
+    this.menu.inert = false;
+    // Keep the transition guard up through the final menu change.
+    const portrait = touch() && matchMedia('(orientation: portrait)').matches;
+    this.set(document.hidden || !document.hasFocus() || portrait ? 'menu' : 'running');
+    this.starting = false;
   }
 
   resume() {
@@ -236,7 +253,7 @@ export class Pause {
   }
 
   private onKey(event: KeyboardEvent) {
-    if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (this.starting || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     if (this.state === 'title') {
       if (target instanceof HTMLInputElement) return;
@@ -268,10 +285,11 @@ export class Pause {
 
   private set(state: PauseState) {
     if (state === this.state) return;
-    if (state === 'summary') this.hooks.onCue('stamp');
-    else if (state === 'running' && (this.state === 'title' || this.state === 'challenges' || this.state === 'summary')) {
-      this.hooks.onCue('start');
-    } else if (this.state !== 'running' || state !== 'title') this.hooks.onCue('paper');
+    if (!this.starting) {
+      if (state === 'summary') this.hooks.onCue('stamp');
+      else if (state === 'running' && this.state === 'summary') this.hooks.onCue('start');
+      else if (this.state !== 'running' || state !== 'title') this.hooks.onCue('paper');
+    }
     const was = this.paused;
     if (state === 'running' && this.menu.contains(document.activeElement)) {
       (document.activeElement as HTMLElement)?.blur();
