@@ -94,12 +94,24 @@
   justify-self: start;
   background: none;
   border: none;
-  padding: 0 0 2dvh;
+  padding: clamp(6px, 1.5dvh, 14px) 0 2dvh;
   box-shadow: none;
 }
 [data-view=title] .pause-title { margin: 0 0 clamp(6px, 1.8dvh, 20px); }
 [data-view=title] .pause-title::before { display: none; }
-.pause-title img { width: min(44vw, 58dvh); display: block; margin: auto; }
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+.pause-title .title-logo { width: min(41vw, 66dvh); height: auto; display: block; margin: auto; }
+.title-logo-display { font-family: var(--display); paint-order: stroke fill; stroke-linejoin: round; stroke-linecap: round; }
+.title-logo-body { font-family: var(--body); font-weight: 800; }
+.title-logo-halo { animation: halo-float 2.4s ease-in-out infinite alternate; }
+@keyframes halo-float { to { transform: translateY(-4px) rotate(-3deg); } }
 .title-view .pause-buttons { margin: 0; justify-items: center; gap: clamp(10px, 2vh, 22px); padding: 7px 0 10px; }
 .title-view button { width: min(25vw, 35vh); font-size: clamp(18px, 3.6vh, 38px); }
 .title-view .primary {
@@ -180,7 +192,7 @@
 @media (max-height: 520px) {
   .pause-panel { padding: 12px 24px; font-size: 14px; }
   .pause-title::before { display: none; }
-  .pause-title img { width: min(38vw, calc(98dvh - 179px)); }
+  .pause-title .title-logo { width: min(38vw, calc((95dvh - 174px) * 1.41)); }
   .title-view button { width: 30vw; padding: 2px; }
   .title-view .primary { width: 32vw; padding: 2px; }
   .pause-buttons { gap: 10px; margin-top: 10px; }
