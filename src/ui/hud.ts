@@ -11,6 +11,7 @@ export class Hud {
   private faithFill: HTMLElement;
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
+  private ascent: HTMLElement;
   private stats: HTMLElement;
   private msg: HTMLElement;
   private bubble: HTMLElement;
@@ -30,25 +31,13 @@ export class Hud {
     const bar = el('div', 'faith-bar', barWrap);
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
-    const ticks: { cost: number; label: string; side: 'left' | 'right' }[] = [
-      { cost: POWERS.earth.cost, label: 'Q', side: 'left' },
-      { cost: POWERS.boulder.cost, label: 'F', side: 'right' },
-    ];
-    for (const t of ticks) {
-      const pct = (t.cost / ENERGY.max) * 100;
+    for (const cost of [POWERS.earth.cost, POWERS.boulder.cost]) {
       const tick = el('div', 'faith-tick', bar);
-      tick.style.left = `${pct}%`;
-      const tag = el('span', `faith-tick-label ${t.side}`, barWrap);
-      tag.style.left = `${pct}%`;
-      tag.textContent = `${t.label} ${t.cost}`;
+      tick.style.left = `${(cost / ENERGY.max) * 100}%`;
     }
     const maxGustCost = Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
-    const costs = el('div', 'faith-costs', top);
-    costs.innerHTML =
-      `<span><b>Drag</b> ${POWERS.gust.baseCost}–${maxGustCost}</span>` +
-      `<span><b>Q</b> ${POWERS.earth.cost}</span>` +
-      `<span><b>F</b> ${POWERS.boulder.cost}</span>`;
     this.stats = el('div', 'stats', top);
+    this.ascent = el('div', 'ascent-fill', el('div', 'ascent', top));
     this.msg = el('div', 'msg', this.root);
     this.bubble = el('div', 'bubble', this.root);
     this.drown = el('div', 'drown', this.root);
@@ -57,7 +46,13 @@ export class Hud {
     this.cardTitle = el('div', 'card-title', this.card);
     this.cardSub = el('div', 'card-sub', this.card);
     el('div', 'controls', this.root).innerHTML =
-      '<b>LEFT-DRAG</b> gust of wind &nbsp;·&nbsp; <b>RIGHT-CLICK / Q</b> raise earth &nbsp;·&nbsp; <b>F / SPACE</b> drop boulder &nbsp;·&nbsp; <b>R</b> restart &nbsp;·&nbsp; <b>P</b> pause';
+      `<span><svg viewBox="0 0 32 32"><path d="M3 12h16a5 5 0 1 0-5-5M2 18h24a4 4 0 1 0-4-4M6 24h11a3 3 0 1 1-3 3"/></svg>
+        Gust <b>Drag</b> <small>${POWERS.gust.baseCost}–${maxGustCost}</small></span>
+       <span><svg viewBox="0 0 32 32"><path fill="#cb844d" d="M7 13h18l3 16H4z"/><path fill="#ade459" d="M4 10h24v6H4z"/><path d="M12 6l4-4 4 4"/></svg>
+        Raise earth <b>Right-click / Q</b> <small>${POWERS.earth.cost}</small></span>
+       <span><svg viewBox="0 0 32 32"><path fill="#aebbd0" d="M3 18l5-9 13-2 8 11-5 10H8z"/><path d="M9 17l4-5h5M16 1v3M6 3l2 3M26 3l-2 3"/></svg>
+        Boulder <b>F / Space</b> <small>${POWERS.boulder.cost}</small></span>
+       <span class="shortcuts">R Restart · P Pause</span>`;
   }
 
   reset() {
@@ -110,9 +105,11 @@ export class Hud {
       this.faithCostPreview.style.display = 'none';
     }
 
+    const progress = (sim.gary.x - sim.level.start.x) / (sim.level.summitX - sim.level.start.x);
+    this.ascent.style.width = Math.max(0, Math.min(1, progress)) * 100 + '%';
     this.stats.innerHTML =
-      `ALTITUDE <b>${sim.altitude.toFixed(0)} m</b> <span class="dim">(best ${sim.bestAlt.toFixed(0)} m)</span>` +
-      `<br>DEATHS <b>${sim.deaths}</b> &nbsp; SHRINES <b>${sim.shrines.length}</b>`;
+      `Altitude <b>${sim.altitude.toFixed(0)} m</b> <span class="dim">(best ${sim.bestAlt.toFixed(0)} m)</span>` +
+      `<br>Deaths <b>${sim.deaths}</b> &nbsp; Shrines <b>${sim.shrines.length}</b>`;
 
     const m = sim.message_;
     if (now < m.until) {

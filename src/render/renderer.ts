@@ -1,3 +1,4 @@
+import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
@@ -36,6 +37,8 @@ export class Renderer {
   private hemi: THREE.HemisphereLight;
   private fog: THREE.Fog;
   private sky = new SkyGradient();
+  private panorama = new Panorama(this.scene);
+  private snow = new Flurries(this.scene);
   private atmo: Atmosphere;
   private sunView: SunView;
   private fps: FpsMeter | null;
@@ -196,6 +199,8 @@ export class Renderer {
   }
 
   onEvents(events: SimEvent[]) {
+    // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
+    if (events.some(event => event.type === 'respawn')) this.snapCamera();
     this.fx.onEvents(events, this.sim);
   }
 
@@ -222,12 +227,12 @@ export class Renderer {
     this.desiredTarget(this.camTarget);
   }
 
-  render(dt: number, preview: AimPreview) {
+  render(dt: number, preview: AimPreview, title = false) {
     this.t += dt;
     const sim = this.sim;
 
     this.world.update(dt, this.t);
-    this.gary.update(sim, dt);
+    this.gary.update(sim, dt, title);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
 
@@ -257,6 +262,8 @@ export class Renderer {
   private applyAtmosphere() {
     const a = this.atmo.sample(fromX(this.camTarget.x));
     this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon);
+    this.panorama.update(this.camera, a);
+    this.snow.update(this.camTarget, this.t, a.climb);
     this.fog.color.copy(a.fog);
     this.hemi.color.copy(a.hemiSky);
     this.hemi.groundColor.copy(a.hemiGround);

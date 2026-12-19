@@ -1,0 +1,130 @@
+import * as THREE from 'three';
+import type { Atmosphere } from './atmosphere';
+
+// Paint three seamless paper cutouts once. Their different scroll rates give depth without
+// filling the shadow map with thousands of distant trees.
+function paint(layer: number) {
+  const canvas = document.createElement('canvas');
+  canvas.width = 2048;
+  canvas.height = 640;
+  const ctx = canvas.getContext('2d')!;
+  let seed = 32 + layer;
+  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  function shape(color: string | CanvasGradient, ...points: number[]) {
+    ctx.fillStyle = color;
+    ctx.beginPath();
+    for (let i = 0; i < points.length; i += 2) ctx.lineTo(points[i], points[i + 1]);
+    ctx.closePath();
+    ctx.fill();
+  }
+  function wash(y: number, top: string, bottom: string) {
+    const gradient = ctx.createLinearGradient(0, y, 0, y + 225);
+    gradient.addColorStop(0, top);
+    gradient.addColorStop(1, bottom);
+    return gradient;
+  }
+  if (layer === 0) {
+    // Place overlapping crags in two passes, lit on their left faces.
+    for (let row = 0; row < 2; row++) {
+      const light = wash(120, row ? '#92b9d6' : '#bad8ea', '#e2f3ef');
+      const dark = wash(120, row ? '#658bb9' : '#94b3d5', '#c4e5ec');
+      for (let i = 0; i < 10; i++) {
+        const summit = i * 204.8 + random() * 80;
+        const y = 83 + row * 62 + random() * 103;
+        const w = 172 + random() * 110;
+        const h = 200 + random() * 95;
+        for (const offset of [-2048, 0, 2048]) {
+          ctx.save();
+          ctx.translate(summit + offset, y);
+          ctx.scale(w / 200, h / 240);
+          shape(light, -245,250,-99,93,-79,84,-49,42,-39,43,0,0,61,83,190,240,225,600,-245,600);
+          shape(dark, 0,0,36,44,50,48,85,103,108,115,240,250,240,600,-110,600,-15,146,8,94,-9,76);
+          shape('#ffffffed', -79,84,-49,42,-39,43,0,0,1,39,-5,69,-19,48,-39,75,-36,60);
+          shape('#dce9fa', 0,0,36,44,50,48,75,87,43,65,49,79,17,47,13,61,-5,69);
+          shape('#ffffff55', -105,136,-44,79,-65,115);
+          shape('#435e9026', 35,74,112,171,64,130);
+          ctx.restore();
+        }
+      }
+    }
+  } else {
+    const near = layer === 2;
+    const color = wash(near ? 304 : 242, near ? '#357882' : '#6595ae', near ? '#9bcdbd' : '#c8e8e6');
+    function ridge(x: number) {
+      const p = x * Math.PI / 1024;
+      return (near ? 370 : 304) + Math.sin(3*p + layer)*40 + Math.cos(7*p)*13 + Math.sin(13*p)*6;
+    }
+    for (let x = 0; x < 2048; x += 4) {
+      const h = (near ? 48 : 22) * (0.22 + random());
+      const w = h * 0.24;
+      const y = ridge(x);
+      shape(color, x,y,x+5,ridge(x+5),x+5,640,x,640);
+      for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
+        shape(color, cx,y-h,cx+w*.7,y-h*.43,cx+w*.4,y-h*.47,cx+w,y+6,cx-w,y+6,cx-w*.4,y-h*.47,cx-w*.7,y-h*.43);
+      }
+    }
+  }
+  const map = new THREE.CanvasTexture(canvas);
+  map.colorSpace = THREE.SRGBColorSpace;
+  map.wrapS = THREE.RepeatWrapping;
+  return map;
+}
+
+export class Panorama {
+  private layers = [0, 1, 2].map((i) => {
+    const material = new THREE.MeshBasicMaterial({ map: paint(i), fog: false, alphaTest: 0.45 });
+    return new THREE.Mesh(new THREE.PlaneGeometry(), material);
+  });
+
+  constructor(scene: THREE.Scene) {
+    scene.add(...this.layers);
+  }
+
+  update(camera: THREE.PerspectiveCamera, a: Atmosphere) {
+    this.layers.forEach((plane, i) => {
+      const depth = 340 - i * 33;
+      const height = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      plane.position.copy(camera.position);
+      plane.quaternion.copy(camera.quaternion);
+      plane.translateZ(-depth);
+      plane.scale.set(height * camera.aspect, height, 1);
+      const map = plane.material.map!;
+      map.repeat.x = camera.aspect * 640 / 2048;
+      map.offset.x = 0.5 - map.repeat.x / 2 + camera.position.x * [0.002, 0.005, 0.009][i];
+      // As Gary climbs, the tree line sinks below the snowfields.
+      map.offset.y = a.climb * (i === 0 ? 0.07 : i * 0.165);
+      plane.material.color.setRGB(1,1,1).lerp(a.fog, 0.18 + 0.66 * a.climb);
+    });
+  }
+}
+
+/** Snow falls behind the action in one draw call. Wrap positions in camera space
+ * so there's no empty patch when the view catches up after a fall. */
+export class Flurries {
+  private positions = new THREE.BufferAttribute(new Float32Array(180 * 3), 3);
+  private flakes = new THREE.Points(new THREE.BufferGeometry(), new THREE.PointsMaterial({
+    size: .085, color: 0xfffbf1, transparent: true, depthWrite: false,
+  }));
+
+  constructor(scene: THREE.Scene) {
+    this.flakes.geometry.setAttribute('position', this.positions);
+    this.flakes.frustumCulled = false;
+    scene.add(this.flakes);
+  }
+
+  update(center: THREE.Vector3, t: number, climb: number) {
+    const opacity = THREE.MathUtils.smoothstep(climb, .72, .84) * (1 - THREE.MathUtils.smoothstep(climb, .94, 1));
+    this.flakes.visible = opacity > 0;
+    if (!this.flakes.visible) return;
+    this.flakes.material.opacity = opacity * .81;
+    this.flakes.position.copy(center);
+    const wrap = THREE.MathUtils.euclideanModulo;
+    for (let i = 0; i < this.positions.count; i++) {
+      const speed = 1 + (i % 7) * .14;
+      const x = wrap(13.37*i - center.x - t*speed + Math.sin(t+i)*.4, 48) - 24;
+      const y = wrap(9.715*i - center.y - t*speed, 20) - 10;
+      this.positions.setXYZ(i,x,y,-2 - (i % 13));
+    }
+    this.positions.needsUpdate = true;
+  }
+}

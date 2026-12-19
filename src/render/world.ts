@@ -1,3 +1,5 @@
+import { meadow } from './meadow';
+import { cliffPrint } from './cliff';
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
 import {
@@ -31,7 +33,6 @@ import {
   makeFlowers,
   makeGrassTuft,
   makeGrave,
-  makeMountain,
   makeRock,
   makeShrine,
   makeSign,
@@ -54,19 +55,14 @@ const GROUND_STEP_PX = 30;
 
 // Ground colours per biome: [meadow, alpine crags, high ridge].
 // The ridge's rock is a cool blue-grey, so it still reads as frost and stone (not sand) in the warm sunset light.
-const GRASS_A: BiomePalette = [0x6cc44a, 0x97a653, 0xaab6bf];
-const GRASS_B: BiomePalette = [0x5daa3c, 0x87954a, 0x98a4ae];
+const GRASS_A: BiomePalette = [0x9dd84a, 0x97a653, 0xaab6bf];
+const GRASS_B: BiomePalette = [0x64b648, 0x87954a, 0x98a4ae];
 const STONE: BiomePalette = [0x9c957f, 0x9c957f, 0x8a8e9c];
 const SNOW = new THREE.Color(0xf2f6fa);
-const ROCK_TOP: BiomePalette = [0x8a7462, 0x8b8070, 0x9a99a2];
-const ROCK_DEEP: BiomePalette = [0x4a3c33, 0x4e463d, 0x56555f];
+const ROCK_TOP: BiomePalette = [0xad7858, 0x8b8070, 0x9a99a2];
+const ROCK_DEEP: BiomePalette = [0x543953, 0x4e463d, 0x56555f];
 /** The scalloped lip along the front edge: grass, dry turf, then a snowy overhang. */
-const LIP: BiomePalette = [0x4b9632, 0x7a8a3a, 0xe9eff3];
-const STRATA: BiomePalette[] = [
-  [0x7a6352, 0x7c7262, 0x8d8c96],
-  [0x6a5546, 0x6c6354, 0x7b7a85],
-  [0x5b4a3e, 0x5d5548, 0x6a6974],
-];
+const LIP: BiomePalette = [0x74b739, 0x7a8a3a, 0xe9eff3];
 
 /** The same outline with extra points every GROUND_STEP_PX along each sloped or flat segment. */
 function subdivide(pts: { x: number; y: number }[]) {
@@ -160,6 +156,7 @@ export class WorldView {
   private staticFlames: THREE.Object3D[] = [];
   private flag!: THREE.Object3D;
   private clouds: THREE.Group[] = [];
+  private breeze = { value: 0 };
   private cloudMat = toon(0xffffff, { emissive: 0x9ab0c4 }).clone();
   /** Static props, merged into a few meshes after building. */
   private decor = new THREE.Group();
@@ -195,7 +192,10 @@ export class WorldView {
   // ------------------------------------------------------------------ static
 
   private buildTerrain() {
-    const pts = this.sim.level.surface;
+    // The two outer walls are physics stops. Continue the scenery beyond them on ultrawide screens.
+    const path = this.sim.level.surface.slice(1, -1);
+    const pts = [{ x: path[0].x - 1500, y: path[0].y }, ...path,
+      { x: path[path.length-1].x + 1500, y: path[path.length-1].y }];
     const ponds = this.sim.level.ponds;
     const chasms = this.sim.level.chasms;
     const shape = new THREE.Shape();
@@ -213,7 +213,7 @@ export class WorldView {
       for (const ch of chasms) {
         if (Math.abs(simX - ch.x1) < 2 || Math.abs(simX - ch.x2) < 2) return ch.topY;
       }
-      return this.sim.terrain.heightAt(simX);
+      return this.sim.terrain.heightAt(THREE.MathUtils.clamp(simX, path[0].x, path[path.length-1].x));
     };
 
     // Colour by face + clean world-space planar UVs for painterly terrain texture.
@@ -284,7 +284,7 @@ export class WorldView {
 
     // Scalloped cartoon grass lip along the front edge, skipping submerged pond basins and chasm pits.
     const lip: number[] = [];
-    const lipDepth = (wx: number) => 0.17 + 0.12 * Math.abs(Math.sin(wx * 1.45)) + 0.05 * Math.sin(wx * 3.7);
+    const lipDepth = (wx: number) => 0.23 + 0.13 * Math.abs(Math.sin(wx * 1.45)) + 0.05 * Math.sin(wx * 3.7);
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
       const b = pts[i + 1];
@@ -317,38 +317,19 @@ export class WorldView {
     colorByX(lipGeo, LIP);
     this.group.add(new THREE.Mesh(lipGeo, toonVertexColors()));
 
-    // Rock strata on the cliff face, following the surface (clipped across chasms).
-    const band = (offset: number, h: number, palette: BiomePalette) => {
-      const v: number[] = [];
-      for (let i = 0; i < pts.length - 1; i++) {
-        const a = pts[i];
-        const b = pts[i + 1];
-        if (Math.abs(b.x - a.x) < 2) continue;
-        const midX = (a.x + b.x) / 2;
-        if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
-        const z = FRONT_Z + 0.015;
-        const ax = toX(a.x);
-        const bx = toX(b.x);
-        const ay = toY(a.y) - offset;
-        const by = toY(b.y) - offset;
-        v.push(ax, ay, z, bx, by - h, z, bx, by, z, ax, ay, z, ax, ay - h, z, bx, by - h, z);
-      }
-      const g = new THREE.BufferGeometry();
-      g.setAttribute('position', new THREE.Float32BufferAttribute(v, 3));
-      g.computeVertexNormals();
-      colorByX(g, palette);
-      this.group.add(new THREE.Mesh(g, strataMat));
-    };
-    const strataMat = toonVertexColors();
-    band(1.1, 0.18, STRATA[0]);
-    band(2.4, 0.3, STRATA[1]);
-    band(4.2, 0.45, STRATA[2]);
+    this.group.add(cliffPrint(pts, chasms, rng(671)));
+    this.group.add(meadow(this.sim, rng(115), this.breeze));
   }
 
   private buildScenery() {
     const r = rng(42);
     const sim = this.sim;
     const startX = sim.level.start.x;
+    for (let i = 0; i < 6; i++) {
+      const pine = makeTree(1.45 + .65 * Math.cos(i * 3), .32, 'pine', i);
+      pine.position.set(toX(startX - 390 - 86*i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - i%2);
+      this.decor.add(pine);
+    }
     const blocked = (x: number) =>
       sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
       sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30);
@@ -428,7 +409,7 @@ export class WorldView {
     }
 
     // Ground cover: wildflowers in the meadow, dry tufts on the crags, frosted straw and snow on the ridge.
-    for (let x = -280; x < last - 120; x += 55 + r() * 65) {
+    for (let x = -280; x < last - 120; x += 22 + r() * 36) {
       if (blocked(x)) continue;
       const biome = biomeNear(x);
       if (biome === 'alpine' && r() < 0.3) continue;
@@ -437,7 +418,7 @@ export class WorldView {
       const front = r() >= 0.7;
       const z = front ? FRONT_Z - 0.45 - r() * 0.45 : BACK_Z + 1.2 + r() * 4.4;
       let tuft: THREE.Object3D;
-      if (biome === 'meadow') tuft = r() < 0.5 ? makeFlowers(0.85 + r() * 0.5) : makeGrassTuft(0.8 + r() * 0.55);
+      if (biome === 'meadow') tuft = r() < 0.5 ? makeFlowers(1.35 + r() * 0.5) : makeGrassTuft(0.8 + r() * 0.55);
       else if (biome === 'alpine') tuft = makeGrassTuft(0.75 + r() * 0.5, r() < 0.5 ? 0xa2a851 : 0x8f9a48);
       // Drifts stay out of the lanes where Gary, shrines and graves stand.
       else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35);
@@ -466,15 +447,6 @@ export class WorldView {
 
   private buildBackdrop() {
     const r = rng(3);
-    const colors = [0x86a9cc, 0x7b9ec4, 0x93b4d4];
-    // Distant alpine range: bases well below the lane so snow-capped peaks frame the horizon without hiding the sky.
-    for (let i = 0; i < 16; i++) {
-      const x = -180 + i * 40 + r() * 20;
-      const laneY = toY(this.sim.terrain.heightAt(Math.max(0, Math.min(8000, fromX(x)))));
-      const m = makeMountain(42 + r() * 32, 62 + r() * 58, colors[i % 3], i);
-      m.position.set(x, laneY - 68 - r() * 18, -260 - r() * 60);
-      this.decor.add(m);
-    }
     for (let i = 0; i < 16; i++) {
       const x = -65 + i * 20 + r() * 12;
       const laneY = toY(this.sim.terrain.heightAt(Math.max(0, Math.min(8000, fromX(x)))));
@@ -537,6 +509,7 @@ export class WorldView {
   }
 
   update(dt: number, t: number) {
+    this.breeze.value = t;
     const sim = this.sim;
     // Each hazard's moving part: made when the hazard appears, dropped when it's gone.
     const seen = new Set<number>();
