@@ -1,3 +1,4 @@
+import { icon } from './art';
 import { POWERS } from '../sim/config';
 import type { GodPowers } from '../sim/powers';
 
@@ -83,6 +84,7 @@ export class TouchControls {
 
   private powerButton(label: string, power: SpotPower) {
     const button = this.button(label);
+    button.insertAdjacentHTML('afterbegin', icon(power));
     const cost = document.createElement('span');
     cost.textContent = `${POWERS[power].cost} Faith`;
     button.append(cost);

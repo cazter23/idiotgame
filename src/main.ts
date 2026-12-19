@@ -38,6 +38,7 @@ async function boot() {
 
   const displayFont = new FontFace('Lilita', `url("${import.meta.env.BASE_URL}assets/google-fonts/LilitaOne-Regular.ttf")`, {display: 'swap'});
   document.fonts.add(displayFont);
+  document.fonts.add(new FontFace('Nunito', `url("${import.meta.env.BASE_URL}assets/heaven/nunito-latin-800-normal.woff2")`, { weight: '800', display: 'swap' }));
   const audio = new GameAudio(container);
   await preloadAssets();
   loading.remove();
@@ -73,6 +74,7 @@ async function boot() {
   let acc = 0;
 
   const pause = new Pause(container, () => sim, {
+    onCue: cue => audio.menu.play(cue),
     onChange: (paused) => {
       input.paused = paused;
       if (paused) input.reset(); // drop a half-finished gust drag
@@ -96,6 +98,7 @@ async function boot() {
   function frame(t: number) {
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
+    let review = false;
     if (!pause.paused) {
       acc += dt * 1000;
       let ticks = 0;
@@ -121,12 +124,15 @@ async function boot() {
       // Sim time, so pausing during it waits too.
       if (summitAt !== null && sim.now - summitAt >= SUMMIT_CELEBRATION_MS) {
         summitAt = null;
-        pause.showSummary();
+        review = true;
       }
     }
-    // Animate the title diorama while the simulation waits for Start. Other menus freeze the scene.
-    renderer.render(pause.paused && !pause.onTitleScreen ? 0 : dt, input, pause.onTitleScreen, acc / TICK_MS);
-    hud.update(sim, renderer, input);
+    // The illustrated cover obscures the entire WebGL scene.
+    if (!pause.onTitleScreen) {
+      renderer.render(pause.paused ? 0 : dt, input, false, acc / TICK_MS);
+      hud.update(sim, renderer, input);
+      if (review) pause.showSummary(renderer.canvas, renderer.garyHeadScreen());
+    }
     requestAnimationFrame(frame);
   }
   requestAnimationFrame(frame);
