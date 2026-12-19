@@ -79,6 +79,11 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
 
 ## Next (unclaimed)
 
+### A3: Gary animation overhaul
+- **status:** claimed · **owner:** codex · **branch:** `codex/A3-gary-animation`
+- Stage notice, hazard gestures, locomotion, expressions and power reactions on the toy rig.
+- **touches:** `src/render/gary-*.ts`, `src/render/renderer.ts`, `tests/gary-animation.test.ts`
+
 ### G1: Audio
 - **status:** done · **owner:** gpt · **branch:** `gpt/G1-audio`
 SFX for gust whoosh, earth rumble, boulder whistle and thud, splash, bear roar, splat, and shrine chime. Gary
