@@ -323,7 +323,7 @@ export class Pause {
     if (view) {
       this.panel.scrollTop = 0;
       this.heading.textContent = HEADINGS[view];
-      if (view === 'title') this.heading.innerHTML = `<img alt="Keep Gary Alive" src="${art}logo.webp">`;
+      if (view === 'title') this.heading.innerHTML = `<img alt="Keep Gary Alive" src="${art}logo.svg">`;
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       this.firstButton[view].focus({ preventScroll: true });
     }

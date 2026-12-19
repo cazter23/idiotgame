@@ -1,0 +1,47 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 424" fill="#151930">
+  <title>Keep Gary Alive</title>
+  <!-- The paper and the stamp are slightly out of register. -->
+  <g transform="rotate(-4 260 212)">
+    <path fill="#151930" opacity=".8" d="M49 39 472 35 471 401 51 404Z"/>
+    <path fill="#fff6df" d="M47 32 172 31 174 33 178 31 469 29 470 138 468 142 471 145 470 392 313 394 310 390 309 394 48 395 49 320 52 318 49 317Z"/>
+    <g fill="none" stroke="#151930" stroke-linejoin="round">
+      <path stroke-width="9" d="M62 46 456 43 457 379 63 381Z"/>
+      <path stroke-width="3" d="M73 56 445 54 446 368 74 370Z"/>
+    </g>
+    <!-- KEEP -->
+    <path d="M150 67H169V94L184 67H205L185 99 205 136H183L171 112 169 116V136H150Z"/>
+    <path id="e" d="M211 67H255V82H230V94H251V108H230V121H256V136H211Z"/>
+    <use href="#e" x="53"/>
+    <path fill-rule="evenodd" d="M318 67H348Q369 67 369 87V96Q369 115 349 115H337V136H318ZM337 82V101H344Q350 101 350 95V88Q350 82 344 82Z"/>
+    <path d="M90 96H138V105H90ZM381 96H429V105H381Z"/>
+    <!-- ALIVE -->
+    <g transform="translate(0 42) scale(1 .884)">
+      <path fill-rule="evenodd" d="M100 356 119 280H151L169 356H145L143 344H125L123 356ZM128 328H140L134 297Z"/>
+      <path d="M176 280H199V339H228V356H176ZM236 280H260V356H236ZM267 280H291L302 335 313 280H336L317 356H287ZM344 280H410V297H368V309H403V325H368V339H411V356H344Z"/>
+    </g>
+    <!-- Dry spots along the die edges. -->
+    <path fill="#fff6df" d="M58 75 64 77 57 93ZM59 301 65 304 60 310ZM108 40 140 41 119 46ZM451 307 459 300 456 314ZM340 379 388 376 375 382ZM153 67 161 65 158 70ZM177 338 181 340 176 342ZM307 355 312 351 312 357ZM381 280 393 279 386 283Z"/>
+    <g fill="#fff6df">
+      <circle cx="79" cy="46" r="2"/><circle cx="221" cy="118" r="2"/>
+      <circle cx="320" cy="83" r="1.5"/><circle cx="114" cy="348" r="2.3"/>
+      <circle cx="352" cy="307" r="1.8"/><circle cx="455" cy="321" r="2.2"/>
+    </g>
+  </g>
+
+  <!-- A broad chisel marker, with the downstrokes cutting across the stamp. -->
+  <g transform="rotate(-8 260 211) translate(0 11) scale(1 .925)" fill="#de382b">
+    <g stroke="#fff6df" stroke-width="10" stroke-linejoin="round" paint-order="stroke">
+      <path d="M120 186C137 145 91 128 49 167 12 201 5 257 38 268 56 274 78 262 91 250L89 266 108 264Q112 239 129 208L120 196 68 206 62 224 94 220C75 245 42 259 45 235 48 205 79 169 99 169L95 189Z"/>
+      <path fill-rule="evenodd" d="M118 260Q147 204 195 149L221 154Q216 210 226 262L199 265 195 237 158 240 142 267ZM171 218 194 215 197 179Z"/>
+      <path fill-rule="evenodd" d="M232 265 262 171 249 174 253 153C293 140 354 141 350 174 347 197 316 211 291 217L343 258 316 268 269 224 258 264ZM276 201C304 194 335 171 316 169Q301 166 286 171Z"/>
+      <path d="M358 157 385 151Q391 180 405 201 439 165 481 137L496 153Q450 185 417 224L403 265 374 267 390 221Q369 197 358 157Z"/>
+    </g>
+    <path d="M58 275Q203 265 440 276L474 283Q265 277 69 287L53 284Z"/>
+    <path d="M362 288Q438 281 482 287L431 288Z"/>
+  </g>
+  <!-- The halo slips over the pen stroke at the tip of the Y. -->
+  <g transform="rotate(13 451 128)" fill="none" stroke-linecap="round">
+    <ellipse cx="451" cy="128" rx="53" ry="15" stroke="#151930" stroke-width="17"/>
+    <ellipse cx="451" cy="128" rx="53" ry="15" stroke="#ffc532" stroke-width="9"/>
+  </g>
+</svg>

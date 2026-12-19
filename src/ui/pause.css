@@ -97,7 +97,7 @@
   padding: 0 0 2dvh;
   box-shadow: none;
 }
-[data-view=title] .pause-title { margin: 0; }
+[data-view=title] .pause-title { margin: 0 0 clamp(6px, 1.8dvh, 20px); }
 [data-view=title] .pause-title::before { display: none; }
 .pause-title img { width: min(44vw, 58dvh); display: block; margin: auto; }
 .title-view .pause-buttons { margin: 0; justify-items: center; gap: clamp(10px, 2vh, 22px); padding: 7px 0 10px; }
