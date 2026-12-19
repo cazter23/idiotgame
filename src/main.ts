@@ -1,5 +1,5 @@
 import { GameAudio } from './audio/game-audio';
-import { Sim } from './sim/sim';
+import { Sim, type Modifiers } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
 import { setScreenShake } from './render/fx';
@@ -42,7 +42,8 @@ async function boot() {
 
   let climbStart = startX;
   let recordEligible = !skipTitle;
-  let sim = new Sim({ startX: climbStart });
+  let modifiers: Modifiers = {};
+  let sim = new Sim({ startX: climbStart, modifiers });
   const renderer = new Renderer(container, sim);
   const hud = new Hud(container);
 
@@ -50,7 +51,7 @@ async function boot() {
   let summitAt: number | null = null;
   function resetClimb() {
     summitAt = null;
-    sim = new Sim({ startX: climbStart });
+    sim = new Sim({ startX: climbStart, modifiers });
     renderer.setSim(sim);
     hud.reset();
     input.reset();
@@ -75,9 +76,15 @@ async function boot() {
       audio.setPaused(paused);
       acc = 0; // pick up exactly where we stopped
     },
+    tuning,
     onRestart: restart,
+    onStart: (selected) => {
+      modifiers = selected;
+      resetClimb();
+    },
     onTitle: () => {
       climbStart = undefined;
+      modifiers = {};
       recordEligible = !tuning;
       resetClimb();
     },
@@ -85,7 +92,7 @@ async function boot() {
   }, !skipTitle);
 
   function frame(t: number) {
-    const dt = Math.min(0.1, (t - last) / 1000);
+    const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
     if (!pause.paused) {
       acc += dt * 1000;
@@ -106,6 +113,8 @@ async function boot() {
         pause.recordClimb(recordEligible);
         summitAt = sim.now;
       }
+      // Keep the death animation, then give Iron Gary a clean clock, world and review.
+      if (modifiers.ironGary && events.some((event) => event.type === 'respawn')) resetClimb();
       // Let him have his moment at the sun (arms up, "hi sun!!!") before the summary covers it.
       // Sim time, so pausing during it waits too.
       if (summitAt !== null && sim.now - summitAt >= SUMMIT_CELEBRATION_MS) {

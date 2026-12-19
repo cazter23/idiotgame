@@ -1,3 +1,4 @@
+import { REVIEW } from '../sim/config';
 import type { DeathKind } from '../sim/gary';
 
 const CAUSE_LABELS: Record<DeathKind, string> = {
@@ -57,4 +58,27 @@ export function formatClimbTime(ms: number) {
   const tenths = Math.floor(ms / 100);
   const seconds = String(Math.floor(tenths / 10) % 60).padStart(2, '0');
   return `${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`;
+}
+
+interface ReviewStats {
+  deaths: number;
+  friendlyFireDeaths: number;
+  shrines: number;
+  elapsedMs: number;
+}
+
+export function performanceReview({ deaths, friendlyFireDeaths, shrines, elapsedMs }: ReviewStats) {
+  const fast = elapsedMs < REVIEW.speedSeconds * 1000;
+  const miracles = shrines >= REVIEW.miracleShrines;
+  const badges = [];
+  if (!friendlyFireDeaths) badges.push('Zero Friendly Fire');
+  if (!deaths) badges.push('Deathless');
+  if (miracles) badges.push('Miracle Worker');
+  if (fast) badges.push('Speed Demon');
+
+  let verdict = 'Kept on Probation';
+  if (friendlyFireDeaths) verdict = 'Referred to Smite-Control Workshop';
+  else if (!deaths && (miracles || fast)) verdict = 'Promoted to Mid-Level Deity';
+  else if (deaths <= REVIEW.maxDeaths && (miracles || fast || !deaths)) verdict = 'Cleared for Unsupervised Miracles';
+  return { verdict, badges };
 }

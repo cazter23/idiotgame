@@ -4,10 +4,12 @@ import type { DeathKind, Gary } from '../gary';
 import type { Terrain } from '../terrain';
 import type { GodPowers } from '../powers';
 import type { Pose, Ragdoll, RagdollSpawn } from '../ragdoll';
-import type { SimEvent } from '../sim';
+import type { Modifiers, SimEvent } from '../sim';
 
 /** What hazards need from the simulation. */
 export interface Ctx {
+  readonly modifiers: Readonly<Modifiers>;
+  readonly hazards: readonly Hazard[];
   readonly now: number;
   readonly world: Matter.World;
   gary: Gary;
@@ -70,6 +72,8 @@ export interface Hazard {
    * collision (the other side's hazard, if any, isn't asked about it).
    */
   contact?(own: Matter.Body, other: Matter.Body): boolean;
+  /** A sky rock hit the ground or another rock nearby. */
+  shockwave?(point: Pt, radius: number): void;
   /** Something heavy hit it at `speed` (px/step), coming from `fromX`. */
   struck?(now: number, fromX: number, speed: number): void;
   /** One of its bodies is caught in one of your gusts: `strength` after falloff, blowing along (dx, dy). */

@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BOULDERS, CAT, GARY, POWERS, RAGDOLL, TICK_MS } from '../config';
+import { BOULDERS, CAT, CHALLENGE, GARY, POWERS, RAGDOLL, TICK_MS } from '../config';
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -24,6 +24,7 @@ export class RollingBoulder implements Hazard {
   removed = false;
   readonly body: Matter.Body;
   private born: number;
+  private landedAt = -1;
   private restingSince: number | null = null;
   /** Already due to break up after this physics step. */
   private smashing = false;
@@ -146,6 +147,26 @@ export class RollingBoulder implements Hazard {
     }
   }
 
+  shockwave(point: Pt, radius: number) {
+    const distance = Math.hypot(this.x - point.x, this.body.position.y - point.y);
+    if (!this.godMade && distance <= radius + this.radius + BOULDERS.smashReach) this.smash();
+  }
+
+  land() {
+    // The same impact can touch several rocks or terrain slabs in one physics step.
+    if (this.landedAt === this.ctx.now) return;
+    this.landedAt = this.ctx.now;
+    const point = this.lurePoint();
+    this.ctx.emit({ type: 'boulderLanded', ...point, god: this.godMade });
+    if (!this.godMade) return;
+    for (const h of this.ctx.hazards) {
+      if (h === this || h.removed) continue;
+      h.shockwave?.(point, this.radius);
+    }
+    const g = this.ctx.gary;
+    if (g.alive && Math.abs(point.x - g.x) < 160) g.react('boulder', this.ctx.now);
+  }
+
   contact(own: Matter.Body, other: Matter.Body) {
     const ctx = this.ctx;
     // Slamming into one of your pillars breaks it, so a wall is a whole answer, not a pile-up. The pillar has
@@ -162,19 +183,17 @@ export class RollingBoulder implements Hazard {
       if (Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y) > BOULDERS.smashSpeed) {
         this.smash();
         const rock = ctx.hazardFor(other);
-        if (rock instanceof RollingBoulder) rock.smash();
+        if (rock instanceof RollingBoulder) {
+          (this.godMade ? this : rock).land();
+          rock.smash();
+        }
         return true;
       }
     }
     // Spooks bears (and anything else that minds being hit), and thumps when it lands.
     const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
     ctx.hazardFor(other)?.struck?.(ctx.now, own.position.x, rel);
-    if (other.isStatic && rel > 6) {
-      ctx.emit({ type: 'boulderLanded', x: own.position.x, y: own.position.y, god: this.godMade });
-      // A rock from the sky thumping down near him (and not on him) is very exciting.
-      const g = ctx.gary;
-      if (this.godMade && g.alive && Math.abs(own.position.x - g.x) < 160) g.react('boulder', ctx.now);
-    }
+    if (other.isStatic && rel > 6) this.land();
     return false;
   }
 
@@ -191,8 +210,10 @@ export class RollingBoulder implements Hazard {
 
 /** A rock from the sky: your boulder power, dropped at (x, y). */
 export function skyRock(ctx: Ctx, x: number, y: number) {
-  const b = new RollingBoulder(ctx, x, y, POWERS.boulder.radius, true, POWERS.boulder.density);
-  Matter.Body.setVelocity(b.body, { x: 0, y: POWERS.boulder.dropSpeed });
+  const { clumsyGod } = ctx.modifiers;
+  const density = POWERS.boulder.density * (clumsyGod ? CHALLENGE.massFactor : 1);
+  const b = new RollingBoulder(ctx, x, y, POWERS.boulder.radius, true, density);
+  Matter.Body.setVelocity(b.body, { x: 0, y: POWERS.boulder.dropSpeed * (clumsyGod ? CHALLENGE.speedFactor : 1) });
   return b;
 }
 

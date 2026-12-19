@@ -64,6 +64,8 @@ export const GARY = {
 };
 
 export const POND = {
+  /** How long fish hide after a sky rock splashes down, including time for prayer. [1000, 15000] */
+  splashMs: 8500,
   /** How close he has to be to notice the pond. [50, 800] */
   lureRadius: 300,
   /** How long he survives underwater once he dives. Your window to get him out. [500, 10000] */
@@ -83,6 +85,8 @@ export const POND = {
 };
 
 export const BEAR = {
+  /** How far a sky rock's landing scares bears away. [0, 400] */
+  shockRadius: 190,
   /** How close he has to be to notice a bear. [50, 800] */
   lureRadius: 330,
   /** How close he has to get to be mauled from the front (measured from his edge to the bear's middle). [10, 100] */
@@ -121,6 +125,8 @@ export const CHASM = {
 };
 
 export const BOULDERS = {
+  /** Extra gap between rock edges that a sky impact can smash across. [0, 120] */
+  smashReach: 45,
   /** How close a rolling boulder has to be for him to want to catch it. Further = earlier warning ("?"). [50, 800] */
   lureRadius: 450,
   /** He only chases boulders moving faster than this. [0, 5] */
@@ -241,7 +247,37 @@ export const POWERS = {
   },
 };
 
+export const REVIEW = {
+  /** Beat this many seconds to earn Speed Demon. [60, 180] */
+  speedSeconds: 90,
+  /** Shrines required for the Miracle Worker badge. [1, 10] */
+  miracleShrines: 4,
+  /** Most deaths HR will allow before automatic probation. [0, 10] */
+  maxDeaths: 2,
+};
+
+export const CHALLENGE = {
+  /** How much farther Extra Dumb Gary spots trouble. [1, 1.5] */
+  lureFactor: 1.2,
+  /** Fraction of thinking time left for Extra Dumb Gary. [0.5, 1] */
+  noticeFactor: 0.8,
+  /** How much faster Extra Dumb Gary charges. [1, 1.5] */
+  chargeFactor: 1.15,
+  /** How much harder Clumsy God gusts blow for the same Faith. [1, 2] */
+  gustFactor: 1.35,
+  /** How much faster Clumsy God rocks fall at launch. [1, 2] */
+  speedFactor: 1.4,
+  /** How much heavier Clumsy God rocks are. [1, 3] */
+  massFactor: 1.8,
+  /** Extra kick when Clumsy God sends a body flying. [1, 2] */
+  knockbackFactor: 1.4,
+};
+
 export const SHRINES = {
+  /** Faith restored immediately when Gary builds a new shrine. [0, 100] */
+  refill: 25,
+  /** Extra Faith per second from each shrine on this climb. [0, 5] */
+  regenPerSec: 1.5,
   /** Danger has to last at least this long to count as a near-death experience. [0, 2000] */
   minPerilMs: 250,
   /** A power used this soon before the danger started still counts as saving him. [0, 3000] */
@@ -298,4 +334,4 @@ export const CAT = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, POND, BEAR, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL };
+export const TUNING = { GARY, POND, BEAR, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };

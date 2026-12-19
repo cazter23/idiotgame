@@ -127,6 +127,10 @@ export class Bear implements Hazard {
     return body === this.body;
   }
 
+  shockwave({ x, y }: Pt) {
+    if (Math.hypot(this.x - x, this.body.position.y - y) <= BEAR.shockRadius) this.scare(this.ctx.now, x);
+  }
+
   /** A boulder slamming into it spooks it. */
   struck(now: number, fromX: number, speed: number) {
     if (speed > BEAR.boulderScareSpeed) this.scare(now, fromX);
