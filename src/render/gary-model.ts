@@ -120,7 +120,12 @@ const BROW_GEO = (() => {
 })();
 const CATCHLIGHT_GEO = new THREE.SphereGeometry(0.011, 6, 5);
 const CATCHLIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const TEETH_GEO = new THREE.BoxGeometry(0.068, 0.02, 0.014);
+const TEETH_GEO = (() => {
+  const g = new THREE.CapsuleGeometry(0.01, 0.036, 4, 6);
+  g.rotateZ(Math.PI / 2);
+  return g;
+})();
+const NOSE_GEO = new THREE.SphereGeometry(0.032, 12, 8);
 
 /** A few brown tufts poking out under the back and sides of the beanie. */
 function makeHairTufts() {
@@ -267,6 +272,11 @@ export function makeGary(): GaryRig {
   const hat = makeBeanie();
   hat.position.y = 0.23;
   head.add(hat);
+  // Subtle un-outlined button nose for a cozy 3/4 profile without clownish bulk.
+  const nose = new THREE.Mesh(NOSE_GEO, toon(0xf4be92));
+  nose.scale.set(0.92, 0.85, 1.05);
+  nose.position.set(0.005, 0.162, 0.252);
+  head.add(nose);
   // Sticky-out ears: from the side-on camera the near one is a big part of his silhouette.
   for (const side of [-1, 1]) {
     const ear = part(EAR_GEO, COLORS.skin, { outline: 0.015 });
@@ -308,12 +318,13 @@ export function makeGary(): GaryRig {
 
   // Flush dark-ink cartoon mouth tangent to the lower skull.
   const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), toon(0x3b2224));
-  mouth.position.set(0.01, 0.095, 0.23);
+  mouth.position.set(0.01, 0.095, 0.233);
   mouth.rotation.x = 0.42;
   mouth.scale.set(1.3, 0.43, 0.16);
   head.add(mouth);
   const teeth = new THREE.Mesh(TEETH_GEO, toon(0xffffff));
-  teeth.position.set(0.01, 0.122, 0.237);
+  teeth.scale.set(1, 0.85, 0.35);
+  teeth.position.set(0.01, 0.118, 0.251);
   teeth.rotation.x = 0.42;
   teeth.visible = false;
   head.add(teeth);
