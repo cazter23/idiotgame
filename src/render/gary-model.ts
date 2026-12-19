@@ -114,14 +114,13 @@ const BOOT_SOLE_GEO = new THREE.BoxGeometry(0.15, 0.03, 0.25);
 const LACE_GEO = new THREE.BoxGeometry(0.08, 0.012, 0.014);
 const TUFT_GEO = new THREE.ConeGeometry(0.045, 0.13, 5);
 const BROW_GEO = (() => {
-  const g = new THREE.CapsuleGeometry(0.017, 0.065, 4, 6);
+  const g = new THREE.CapsuleGeometry(0.012, 0.055, 4, 6);
   g.rotateZ(Math.PI / 2);
   return g;
 })();
-const CATCHLIGHT_GEO = new THREE.SphereGeometry(0.014, 6, 5);
+const CATCHLIGHT_GEO = new THREE.SphereGeometry(0.011, 6, 5);
 const CATCHLIGHT_MAT = new THREE.MeshBasicMaterial({ color: 0xffffff });
-const CHEEK_GEO = new THREE.SphereGeometry(0.044, 8, 6);
-const TEETH_GEO = new THREE.BoxGeometry(0.085, 0.026, 0.025);
+const TEETH_GEO = new THREE.BoxGeometry(0.068, 0.02, 0.014);
 
 /** A few brown tufts poking out under the back and sides of the beanie. */
 function makeHairTufts() {
@@ -268,9 +267,6 @@ export function makeGary(): GaryRig {
   const hat = makeBeanie();
   hat.position.y = 0.23;
   head.add(hat);
-  const nose = part(new THREE.SphereGeometry(0.065, 10, 8), 0xffb98a, { outline: 0.015 });
-  nose.position.set(0, 0.16, 0.25);
-  head.add(nose);
   // Sticky-out ears: from the side-on camera the near one is a big part of his silhouette.
   for (const side of [-1, 1]) {
     const ear = part(EAR_GEO, COLORS.skin, { outline: 0.015 });
@@ -278,53 +274,47 @@ export function makeGary(): GaryRig {
     ear.scale.set(0.55, 1, 0.8);
     head.add(ear);
   }
-  // Soft rosy storybook cheeks tucked below the eyes.
-  for (const [cx, cz, ry] of [
-    [-0.17, 0.19, -0.68],
-    [0.18, 0.18, 0.68],
-  ]) {
-    const cheek = new THREE.Mesh(CHEEK_GEO, toon(0xf29688));
-    cheek.scale.set(1.25, 0.65, 0.3);
-    cheek.position.set(cx, 0.145, cz);
-    cheek.rotation.y = ry;
-    head.add(cheek);
-  }
   // Scruffy tufts sticking out under the back and sides of the beanie.
   head.add(makeHairTufts());
-  // Big mismatched eyes with catchlights, obviously.
-  const eyeL = part(new THREE.SphereGeometry(0.085, 14, 10), 0xffffff, { outline: 0.018 });
-  eyeL.position.set(-0.1, 0.25, 0.2);
-  const eyeR = part(new THREE.SphereGeometry(0.1, 14, 10), 0xffffff, { outline: 0.018 });
-  eyeR.position.set(0.11, 0.27, 0.19);
+  // Big mismatched eyes tucked low enough that forehead skin shows cleanly below the beanie cuff.
+  const eyeL = part(new THREE.SphereGeometry(0.068, 14, 10), 0xffffff, { outline: 0.013 });
+  eyeL.scale.set(1, 1, 0.65);
+  eyeL.position.set(-0.088, 0.215, 0.212);
+  const eyeR = part(new THREE.SphereGeometry(0.08, 14, 10), 0xffffff, { outline: 0.013 });
+  eyeR.scale.set(1, 1, 0.65);
+  eyeR.position.set(0.095, 0.23, 0.206);
   head.add(eyeL, eyeR);
-  const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.038, 10, 8), toon(COLORS.ink));
-  pupilL.position.set(-0.1, 0.25, 0.28);
+  const pupilL = new THREE.Mesh(new THREE.SphereGeometry(0.032, 10, 8), toon(COLORS.ink));
+  pupilL.position.set(-0.088, 0.215, 0.246);
   const catchL = new THREE.Mesh(CATCHLIGHT_GEO, CATCHLIGHT_MAT);
-  catchL.position.set(-0.013, 0.014, 0.033);
+  catchL.position.set(-0.01, 0.012, 0.026);
   pupilL.add(catchL);
-  const pupilR = new THREE.Mesh(new THREE.SphereGeometry(0.05, 10, 8), toon(COLORS.ink));
-  pupilR.position.set(0.11, 0.27, 0.285);
+  const pupilR = new THREE.Mesh(new THREE.SphereGeometry(0.04, 10, 8), toon(COLORS.ink));
+  pupilR.position.set(0.095, 0.23, 0.248);
   const catchR = new THREE.Mesh(CATCHLIGHT_GEO, CATCHLIGHT_MAT);
-  catchR.scale.setScalar(1.2);
-  catchR.position.set(-0.016, 0.017, 0.044);
+  catchR.scale.setScalar(1.15);
+  catchR.position.set(-0.012, 0.014, 0.033);
   pupilR.add(catchR);
   head.add(pupilL, pupilR);
 
-  // Articulated eyebrows positioned just outside the beanie dome above each eye.
+  // Thin un-outlined eyebrows resting on forehead skin beneath the beanie cuff.
   const browL = new THREE.Group();
-  browL.add(part(BROW_GEO, COLORS.hair, { outline: 0.008, castShadow: false }));
-  browL.position.set(-0.1, 0.355, 0.268);
+  browL.add(new THREE.Mesh(BROW_GEO, toon(COLORS.hair)));
+  browL.position.set(-0.088, 0.305, 0.235);
   const browR = new THREE.Group();
-  browR.add(part(BROW_GEO, COLORS.hair, { outline: 0.008, castShadow: false }));
-  browR.position.set(0.11, 0.38, 0.262);
+  browR.add(new THREE.Mesh(BROW_GEO, toon(COLORS.hair)));
+  browR.position.set(0.095, 0.322, 0.228);
   head.add(browL, browR);
 
-  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.07, 12, 8), toon(0x8a2b2b));
-  mouth.position.set(0.02, 0.06, 0.22);
-  mouth.scale.set(1.3, 0.5, 0.6);
+  // Flush dark-ink cartoon mouth tangent to the lower skull.
+  const mouth = new THREE.Mesh(new THREE.SphereGeometry(0.056, 12, 8), toon(0x3b2224));
+  mouth.position.set(0.01, 0.095, 0.23);
+  mouth.rotation.x = 0.42;
+  mouth.scale.set(1.3, 0.43, 0.16);
   head.add(mouth);
   const teeth = new THREE.Mesh(TEETH_GEO, toon(0xffffff));
-  teeth.position.set(0.02, 0.088, 0.252);
+  teeth.position.set(0.01, 0.122, 0.237);
+  teeth.rotation.x = 0.42;
   teeth.visible = false;
   head.add(teeth);
 
@@ -341,10 +331,10 @@ export function makeGary(): GaryRig {
     g.position.set(x, y, z);
     return g;
   };
-  deadFace.add(xEye(-0.1, 0.25, 0.285, 1), xEye(0.11, 0.27, 0.295, 1.2));
+  deadFace.add(xEye(-0.088, 0.215, 0.264, 0.92), xEye(0.095, 0.23, 0.266, 1.08));
   const tongue = part(new THREE.SphereGeometry(0.05, 10, 8), 0xff7a8a, { outline: 0.012 });
   tongue.scale.set(1, 1.5, 0.5);
-  tongue.position.set(0.04, 0.0, 0.24);
+  tongue.position.set(0.02, 0.05, 0.236);
   deadFace.add(tongue);
   deadFace.visible = false;
   head.add(deadFace);
@@ -435,7 +425,7 @@ export function makeGary(): GaryRig {
   const patch = new THREE.Group();
   const patchCup = part(new THREE.CylinderGeometry(0.095, 0.095, 0.045, 14), COLORS.ink, { outline: 0.015 });
   patchCup.rotation.x = Math.PI / 2;
-  patchCup.position.set(-0.105, 0.255, 0.305);
+  patchCup.position.set(-0.092, 0.215, 0.275);
   patchCup.rotation.y = -0.35;
   const strap = new THREE.Mesh(new THREE.TorusGeometry(0.262, 0.018, 6, 22), toon(COLORS.ink));
   strap.position.y = 0.22;
@@ -534,8 +524,8 @@ export function makeBeanie(): THREE.Group {
   const g = new THREE.Group();
   // Tilt the crown inside an inner group so gary-view can keep animating hat.rotation.x freely.
   const crown = new THREE.Group();
-  crown.position.set(0, 0.045, -0.02);
-  crown.rotation.x = -0.22;
+  crown.position.set(0, 0.058, -0.02);
+  crown.rotation.x = -0.25;
   g.add(crown);
   const cap = partCraft(BEANIE_CAP_GEO, COLORS.beanie, 'cloth');
   // Open hemisphere casts/receives shadow acne along its rim; let the skull cast Gary's head shadow.
