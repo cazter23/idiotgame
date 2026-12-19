@@ -12,6 +12,7 @@ import { SouvenirView } from './souvenir-view';
 import { Atmosphere } from './atmosphere';
 import { SunView } from './sun-view';
 import { FpsMeter } from './fps-meter';
+import { ShadowSnap } from './shadow-snap';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
 export interface AimPreview {
@@ -47,6 +48,8 @@ export class Renderer {
   private fx: Fx;
   private souvenirs: SouvenirView;
   private camTarget = new THREE.Vector3();
+  private shadowSnap = new ShadowSnap();
+  private sunCenter = new THREE.Vector3();
   private lookAhead = LOOK_UPHILL;
   private t = 0;
   private raycaster = new THREE.Raycaster();
@@ -276,8 +279,12 @@ export class Renderer {
     this.hemi.intensity = a.hemiIntensity;
     this.sun.color.copy(a.light);
     this.sun.intensity = a.lightIntensity;
-    this.sun.position.set(this.camTarget.x + a.lightFrom.x, this.camTarget.y + a.lightFrom.y, a.lightFrom.z);
-    this.sun.target.position.set(this.camTarget.x, this.camTarget.y - 2, 0);
+    const map = this.sun.shadow.mapSize;
+    const sc = this.sun.shadow.camera;
+    const center = this.shadowSnap.snap(this.sunCenter.set(this.camTarget.x, this.camTarget.y - 2, 0), a.lightFrom,
+      (sc.right - sc.left) / map.x, (sc.top - sc.bottom) / map.y);
+    this.sun.position.copy(center).add(a.lightFrom);
+    this.sun.target.position.copy(center);
     (this.dangerLine.material as THREE.LineDashedMaterial).color.copy(a.danger);
     this.world.applyAtmosphere(a);
     this.sunView.update(this.camera, a, this.t);
