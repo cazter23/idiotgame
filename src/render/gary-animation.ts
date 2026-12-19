@@ -1,0 +1,336 @@
+import { MathUtils } from 'three';
+import { GARY } from '../sim/config';
+import type { Sim, SimEvent } from '../sim/sim';
+import type { Gary } from '../sim/gary';
+import { UNIT } from './coords';
+
+const { clamp, smoothstep } = MathUtils;
+export const SIDE_YAW = Math.PI / 2 - 0.8;
+const tau = Math.PI * 2;
+
+function neutral(g: Gary) {
+  return {
+    bodyY: 0, bodyRotZ: 0, stretch: 1, lean: 0, yaw: SIDE_YAW * g.facing,
+    headTilt: 0, headTurn: 0, hatTilt: 0, gazeX: 0, gazeY: 0, blink: 0,
+    pupil: 1, mouthOpen: 0.3, mouthWidth: 1, thumb: 0,
+    shL: 0.1, shR: -0.1, shLz: 0.12, shRz: -0.12, elL: -0.2, elR: -0.2,
+    hipL: 0, hipR: 0, knL: 0, knR: 0, bootL: 0, bootR: 0,
+  };
+}
+type Pose = ReturnType<typeof neutral>;
+
+// Solve the two leg segments to a boot position. During stance the foot travels
+// backwards by the distance Gary moves, including the foreshortening from yaw.
+function stepLeg(phase: number, stride: number, slope: number, side: number, lift: number) {
+  const swing = phase >= 0.5;
+  const u = swing ? phase * 2 - 1 : phase * 2;
+  const z = stride * (swing ? 2 * smoothstep(u, 0, 1) - 1 : 1 - 2 * u);
+  const up = swing ? Math.sin(Math.PI * u) ** 2 : 0;
+  const slopeY = slope * (z * Math.sin(SIDE_YAW) + side * 0.1 * Math.cos(SIDE_YAW));
+  const down = clamp(0.397 - up * lift - slopeY, 0.17, 0.446);
+  const d = Math.min(0.45, Math.hypot(z, down));
+  const knee = Math.acos(clamp((d * d - 0.24 ** 2 - 0.21 ** 2) / (2 * 0.24 * 0.21), -1, 1));
+  const hip = Math.atan2(z, down) + Math.atan2(0.21 * Math.sin(knee), 0.24 + 0.21 * Math.cos(knee));
+  return { hip, knee, boot: hip - knee - slope * Math.sin(SIDE_YAW) - up * 0.3 };
+}
+
+function walk(p: Pose, g: Gary, slope: number) {
+  const speed = Math.abs(g.body.velocity.x);
+  const amount = smoothstep(speed, 0, 1.1);
+  const run = smoothstep(speed, 1.6, 2.6);
+  const cycle = 24; // px travelled per full stride
+  const phase = (g.walkPhase / 0.15 / cycle) % 1;
+  const stride = amount * cycle / (4 * UNIT * 1.2 * Math.sin(SIDE_YAW));
+  const lift = amount * (0.09 + run * 0.055);
+  const left = stepLeg(phase, stride, slope, -1, lift);
+  const right = stepLeg((phase + 0.5) % 1, stride, slope, 1, lift);
+  p.hipL = left.hip;
+  p.hipR = right.hip;
+  p.knL = left.knee;
+  p.knR = right.knee;
+  p.bootL = left.boot;
+  p.bootR = right.boot;
+  const pump = Math.cos(phase * tau) * amount;
+  p.shL = pump * (0.6 + run * 0.4);
+  p.shR = -p.shL;
+  p.elL = p.elR = -0.25 - run * 0.7;
+  p.bodyY = -0.05 + amount * (0.03 + run * 0.02) * Math.sin(phase * tau) ** 2;
+  p.lean = amount * (0.12 + run * 0.15);
+  p.headTilt = -0.6 * p.lean + 0.05 * pump;
+  p.hatTilt = 0.08 * pump;
+}
+
+function notice(p: Pose, g: Gary, age: number) {
+  const turn = smoothstep(age, 90, 300);
+  const delight = smoothstep(age, 390, 480);
+  const crouch = smoothstep(age, GARY.noticeMs * 0.72, GARY.noticeMs * 0.96);
+  const gasp = smoothstep(age, 180, 340) * (1 - delight);
+  p.yaw *= 1 - 0.45 * turn;
+  p.headTurn = g.facing * 0.35 * turn;
+  p.headTilt = -p.gazeY * 0.45 * turn + 0.12 * gasp;
+  p.lean = -0.26 * gasp + 0.32 * crouch;
+  p.pupil = 1 + 0.5 * turn;
+  p.mouthOpen = 0.15 + 0.75 * gasp + delight;
+  p.mouthWidth = 1 - 0.4 * gasp + 0.3 * delight;
+  p.shLz = 0.12 + gasp * 0.55 + delight * 2.32 - crouch * 2.12;
+  p.shRz = -p.shLz;
+  p.shL = p.shR = crouch * 0.95;
+  p.stretch = 1 + 0.08 * gasp - 0.12 * crouch;
+  p.bodyY = -0.05 - 0.09 * crouch;
+  p.hipL = p.hipR = 0.45 + 0.35 * crouch;
+  p.knL = p.knR = 2 * p.hipL;
+  p.bootL = p.bootR = -p.hipL;
+  if (g.target?.kind === 'pond') p.yaw += 0.28 * crouch * Math.sin(age * 0.041);
+}
+
+function chase(p: Pose, g: Gary, age: number, ground: boolean) {
+  const beat = Math.sin(age * 0.014);
+  p.mouthOpen = 1;
+  p.pupil = 1.32;
+  p.headTilt = -0.2 * p.gazeY - p.lean;
+  p.elL = p.elR = -0.25;
+  switch (g.target?.kind) {
+    case 'bear': // A hug that closes as he gets within reach.
+      p.shL = p.shR = -1.55;
+      p.shLz = g.engaging ? 0.25 : 1.08 + 0.12 * beat;
+      p.shRz = -p.shLz;
+      if (ground) p.bodyY += 0.09 * Math.max(0, beat);
+      break;
+    case 'pond':
+      p.shL = p.shR = g.diving ? -2.95 : 0.95;
+      p.shLz = 0.24;
+      p.shRz = -0.24;
+      if (g.diving) {
+        p.bodyRotZ = -g.facing * 2.6;
+        p.hipL = 0.5 * beat;
+        p.hipR = -p.hipL;
+        p.knL = 0.4 - 0.4 * beat;
+        p.knR = 0.4 + 0.4 * beat;
+      } else {
+        p.lean = 0.45;
+        p.headTilt = -0.35;
+      }
+      break;
+    case 'chasm':
+      p.shL = -1.94 + 0.16 * beat;
+      p.shR = -1.55 - 0.16 * beat;
+      p.shLz = 0.15;
+      p.shRz = -0.24;
+      p.lean = 0.42;
+      if (ground) {
+        p.bodyY += 0.055;
+        p.bootL += 0.42;
+        p.bootR += 0.42;
+      }
+      break;
+    case 'boulder':
+      p.shL = p.shR = -1.1;
+      p.shLz = 0.52;
+      p.shRz = -0.52;
+      p.elL = p.elR = -1.1;
+      p.lean = -0.14;
+      if (ground) {
+        p.bodyY -= 0.07;
+        p.knL += 0.35;
+        p.knR += 0.35;
+        p.hipL += 0.18;
+        p.hipR += 0.18;
+      }
+      break;
+    case 'storm':
+      p.shR = -2.95;
+      p.shL = g.engaging ? -2.85 : -0.6;
+      p.shLz = 0.78;
+      p.shRz = -0.52;
+      p.headTilt = -0.68;
+      p.lean = -0.14;
+      if (ground && g.engaging) p.bodyY += 0.14 * Math.max(0, beat);
+      break;
+  }
+}
+
+function airborne(p: Pose, g: Gary, t: number) {
+  const { x, y } = g.body.velocity;
+  const fall = smoothstep(y, -2, 4);
+  p.shLz = 0.54 + fall * (1.6 + Math.sin(t * 21) * 0.44);
+  p.shRz = -0.72 - fall * (1.4 + Math.cos(t * 21) * 0.44);
+  p.hipL = 0.95 - fall * 0.8;
+  p.hipR = -0.33 + fall * 0.55;
+  p.knL = 1.3 - fall;
+  p.knR = 0.6;
+  p.mouthOpen = 0.6 + fall * 0.5;
+  p.bodyRotZ = clamp(-x * 0.05, -0.5, 0.5);
+  p.stretch = 1 + 0.012 * Math.min(9, Math.abs(y));
+  p.hatTilt = clamp(y * 0.03, -0.2, 0.2);
+  p.gazeY = 1 - 2 * fall;
+}
+
+function idle(p: Pose, t: number) {
+  const breathe = Math.sin(t * 3);
+  p.stretch += 0.014 * breathe;
+  const beat = t % 11;
+  if (beat > 3 && beat < 4.2) {
+    const glance = Math.sin((beat - 3) * Math.PI / 1.2);
+    p.headTurn = -p.yaw * glance;
+    p.gazeX = -Math.sign(p.yaw) * glance;
+  } else if (beat > 8 && beat < 9.1) {
+    p.shL = -2.8;
+    p.shLz = 0.45;
+    p.elL = -0.85 + 0.35 * Math.sin(24 * t);
+    p.headTilt += 0.13;
+    p.hatTilt += 0.12 * Math.sin(24 * t);
+  }
+}
+
+/** Only visual history lives here. Time comes from the sim so pausing freezes every beat. */
+export class GaryAnimation {
+  private fallSpeed = 0;
+  private landedAt = -Infinity;
+  private impact = 0;
+  private duckAt = -Infinity;
+  private rescuedAt = -Infinity;
+  private chasing = false;
+
+  onEvents(events: SimEvent[], sim: Sim) {
+    const g = sim.gary;
+    for (const e of events) {
+      if (e.type === 'boulderLanded' && e.god && Math.hypot(g.x - e.x, g.y - e.y) < 145) {
+        this.duckAt = sim.now;
+      }
+    }
+  }
+
+  sample(sim: Sim, titleTime?: number): Pose {
+    const { gary: g, now } = sim;
+    const p = neutral(g);
+    // The title diorama animates before the simulation clock starts.
+    if (titleTime !== undefined) {
+      const t = titleTime;
+      p.yaw = 0.32 + 0.26 * Math.sin(t * 1.4);
+      p.shRz = -2.45 + 0.3 * Math.sin(t * 7);
+      p.headTilt = -0.12 + 0.08 * Math.sin(t * 2);
+      p.bodyY = 0.035 * Math.sin(t * 3);
+      p.mouthOpen = 0.85;
+      return p;
+    }
+    const t = now / 1000;
+    const age = now - g.stateAt;
+    const vy = g.body.velocity.y;
+    // Grounding includes a grace period for gameplay. Show the launch immediately.
+    const ground = g.grounded(now) && vy > -3 && !g.inWater;
+    if (ground) {
+      if (this.fallSpeed > 2) {
+        this.landedAt = now;
+        this.impact = Math.min(1, this.fallSpeed / 9);
+      }
+      walk(p, g, clamp(-Math.tan(sim.slopeAt(g.x)), -0.42, 0.42));
+    } else if (!g.inWater) airborne(p, g, t);
+    this.fallSpeed = ground || g.inWater ? 0 : Math.max(this.fallSpeed, vy);
+
+    // Irregular spacing without consuming gameplay randomness.
+    const clock = t % 10.7;
+    const blink = Math.min(Math.abs(clock - 2.1), Math.abs(clock - 6.3), Math.abs(clock - 8.8));
+    p.blink = 1 - smoothstep(blink, 0.02, 0.09);
+    if (g.target && (g.state === 'notice' || g.state === 'obsess')) {
+      const lure = g.target.lurePoint();
+      p.gazeX = clamp((lure.x - g.x) / 40, -1, 1);
+      p.gazeY = g.target.kind === 'storm' ? 1 : clamp((g.y - 28 - lure.y) / 60, -1, 1);
+      p.blink = 0;
+    }
+
+    if (this.chasing && !g.target && (g.state === 'wander' || g.state === 'dazed')) this.rescuedAt = now;
+    this.chasing = g.state === 'obsess' || g.state === 'notice';
+    switch (g.state) {
+      case 'wander':
+        if (ground) idle(p, t);
+        break;
+      case 'notice':
+        notice(p, g, age);
+        // Double take as the question mark changes to a shout.
+        if (ground) p.bodyY += 0.23 * Math.max(0, Math.cos(Math.min(Math.PI / 2, Math.abs(age - 480) * Math.PI / 250)));
+        break;
+      case 'obsess':
+        chase(p, g, age, ground);
+        break;
+      case 'dazed':
+        p.headTilt = Math.sin(t * 9) * 0.3;
+        p.bodyRotZ += Math.sin(t * 7) * 0.15;
+        p.pupil = 0.6;
+        break;
+      case 'pray':
+        Object.assign(p, { yaw: 0, hipL: 0.1, hipR: 0.1, knL: 1.5, knR: 1.5, bootL: 0, bootR: 0,
+          bodyY: -0.22, lean: 0.25, shL: -2.6, shR: -2.6, elL: -0.4, elR: -0.4,
+          shLz: -0.2, shRz: 0.2, headTilt: -0.25, mouthOpen: 0.6 });
+        return p;
+      case 'won':
+        Object.assign(p, { yaw: 0, shLz: 2.8, shRz: -2.8, bodyY: Math.abs(Math.sin(t * 6)) * 0.25,
+          headTilt: -0.3, mouthOpen: 1 });
+        return p;
+    }
+    if (g.inWater && !g.diving) {
+      p.shL = -1.6 + Math.sin(t * 10) * 0.7;
+      p.shR = -1.6 - Math.sin(t * 10) * 0.7;
+      p.knL = 0.7 + 0.6 * Math.sin(t * 14);
+      p.knR = 1.4 - p.knL;
+      p.headTilt = -0.32;
+    }
+    this.react(p, g, ground, now);
+    return p;
+  }
+
+  private react(p: Pose, g: Gary, ground: boolean, now: number) {
+    const touch = now - g.lastGodTouchAt;
+    const duck = now - this.duckAt;
+    const saved = now - this.rescuedAt;
+    const landing = (now - this.landedAt) / 1000;
+    if (ground && landing < 0.4) {
+      const squash = this.impact * Math.cos(landing * 22) * Math.exp(-9 * landing);
+      p.stretch -= 0.23 * squash;
+      p.lean += 0.42 * squash;
+      p.hatTilt += 0.32 * squash;
+      p.headTilt += 0.18 * squash;
+      if (g.state === 'wander') {
+        const wobble = Math.sin(landing * 19) * this.impact * (1 - landing / 0.4);
+        p.bodyRotZ += 0.24 * wobble;
+        p.shLz += 1.15 * Math.abs(wobble);
+        p.shRz -= 1.15 * Math.abs(wobble);
+      }
+    }
+    if (g.diving || g.state === 'notice') return;
+    if (g.lastGodTouchKind === 'gust' && touch < 480) {
+      const pedal = Math.sin(touch * 0.022);
+      p.shL = p.shR = Math.sign(g.body.velocity.x) * g.facing * 1.35;
+      p.shLz = 0.45;
+      p.shRz = -0.45;
+      p.hipL = 0.85 * pedal;
+      p.hipR = -p.hipL;
+      p.knL = 0.8 + 0.7 * pedal;
+      p.knR = 1.6 - p.knL;
+      p.mouthWidth = 1.45;
+      p.mouthOpen = 0.18;
+      p.hatTilt = -0.23;
+    } else if (g.lastGodTouchKind === 'earth' && touch < 300) {
+      p.stretch = touch < 65 ? 0.84 : 1.12;
+      p.knL = p.knR = touch < 65 ? 1.25 : 0.35;
+      p.hipL = p.hipR = p.knL / 2;
+      p.shLz = 1.25;
+      p.shRz = -1.25;
+      p.gazeY = -1;
+    } else if (ground && g.state === 'wander' && duck < 540) {
+      p.stretch = 0.83 + 0.17 * smoothstep(duck, 240, 540);
+      p.shL = p.shR = -2.7;
+      p.shLz = 0.4;
+      p.shRz = -0.4;
+      p.headTilt = duck < 260 ? 0.35 : -0.15;
+      p.blink = duck < 260 ? 1 : 0;
+    } else if (ground && g.state === 'wander' && saved > 450 && saved < 1100) {
+      p.headTurn = -p.yaw;
+      p.headTilt = 0.16 * Math.sin(saved * 0.024);
+      p.shLz = 0.52;
+      p.shL = -1.1;
+      p.elL = -0.6;
+      p.thumb = 1;
+      p.mouthWidth = 1.35;
+    }
+  }
+}

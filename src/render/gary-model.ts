@@ -33,11 +33,14 @@ export interface GaryRig {
   shoulderL: THREE.Group;
   shoulderR: THREE.Group;
   elbowL: THREE.Group;
+  thumbL: THREE.Mesh;
   elbowR: THREE.Group;
   hipL: THREE.Group;
   hipR: THREE.Group;
   kneeL: THREE.Group;
   kneeR: THREE.Group;
+  eyeL: THREE.Mesh;
+  eyeR: THREE.Mesh;
   pupilL: THREE.Mesh;
   pupilR: THREE.Mesh;
   mouth: THREE.Mesh;
@@ -247,7 +250,7 @@ export function makeGary(): GaryRig {
     const thumb = part(THUMB_GEO, COLORS.skin, { outline: 0.012 });
     thumb.position.set(0, -0.215, 0.06);
     elbow.add(thumb);
-    return { shoulder, elbow };
+    return { shoulder, elbow, thumb };
   };
   const armL = mkArm(-1);
   const armR = mkArm(1);
@@ -376,11 +379,14 @@ export function makeGary(): GaryRig {
     shoulderL: armL.shoulder,
     shoulderR: armR.shoulder,
     elbowL: armL.elbow,
+    thumbL: armL.thumb,
     elbowR: armR.elbow,
     hipL: legL.hip,
     hipR: legR.hip,
     kneeL: legL.knee,
     kneeR: legR.knee,
+    eyeL,
+    eyeR,
     pupilL,
     pupilR,
     mouth,

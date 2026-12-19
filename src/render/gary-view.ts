@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Sim } from '../sim/sim';
+import { GaryAnimation, SIDE_YAW } from './gary-animation';
+import type { Sim, SimEvent } from '../sim/sim';
 import { GARY, RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './gary-model';
@@ -7,8 +8,6 @@ import { fromX, toX, toY } from './coords';
 
 const lerp = THREE.MathUtils.lerp;
 
-/** Turn toward the camera a bit so we see his face while he walks sideways. */
-const SIDE_YAW = Math.PI / 2 - 0.8;
 /** More side-on while ragdolling, so the 3D limbs line up with the 2D physics. */
 const RAGDOLL_YAW = Math.PI / 2 - 0.45;
 
@@ -20,11 +19,10 @@ export class GaryView {
   readonly rig: GaryRig;
   private shadow = new THREE.Mesh(new THREE.CircleGeometry(.52, 24),
     new THREE.MeshBasicMaterial({ color: 0x39253b, transparent: true, opacity: .28, depthWrite: false }));
-  private airborne = 0;
-  private landing = 0;
+  private titleTime = 0;
   private yaw = SIDE_YAW;
   private stars: THREE.Group;
-  private t = 0;
+  private animation = new GaryAnimation();
   private shownInjuries = 0;
   /** Pancake squash: scales the whole rig about the ground point under him. */
   private squash = new THREE.Group();
@@ -57,23 +55,36 @@ export class GaryView {
     return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, 0.95, 0));
   }
 
+  onEvents(events: SimEvent[], sim: Sim) {
+    this.animation.onEvents(events, sim);
+  }
+
+  reset(facing: number) {
+    this.endRagdoll(facing);
+    const r = this.rig;
+    r.body.scale.setScalar(1);
+    r.body.position.y = r.hat.rotation.x = r.bootL.rotation.x = r.bootR.rotation.x = 0;
+    r.body.rotation.set(0, this.yaw, 0);
+    r.thumbL.scale.z = 1;
+    r.mouth.scale.set(1.3, 0.5, 0.6);
+    r.pupilL.scale.setScalar(1);
+    this.animation = new GaryAnimation();
+  }
+
   update(sim: Sim, dt: number, title = false) {
-    this.t += dt;
-    const t = this.t;
+    const t = sim.now / 1000;
     const g = sim.gary;
     const r = this.rig;
 
-    if (sim.now === 0 || sim.ragdoll) this.airborne = this.landing = 0;
     if (sim.ragdoll) {
       this.shadow.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
       this.updateStars(sim.ragdoll.kind !== 'drowned', t);
       return;
     }
-    if (this.ragdolling) this.endRagdoll(g.facing);
-    const now = sim.now;
-    const vx = g.body.velocity.x;
-    const grounded = title || g.grounded(now);
+    if (this.ragdolling) this.reset(g.facing);
+
+    const grounded = title || g.grounded(sim.now);
 
     const standY = sim.terrain.heightAt(g.x);
     r.root.position.set(toX(g.x), toY(title ? standY - GARY.radius : g.y), 0);
@@ -92,182 +103,50 @@ export class GaryView {
       }
     }
 
-    // Default pose, then layer state-specific motion on top.
-    const pose = {
-      bodyY: 0,
-      bodyRotZ: 0,
-      bodyRotX: 0,
-      sx: 1,
-      sy: 1,
-      lean: 0,
-      headTilt: 0,
-      shL: 0.1,
-      shR: -0.1,
-      shLz: 0.12,
-      shRz: -0.12,
-      elL: -0.2,
-      elR: -0.2,
-      hipL: 0,
-      hipR: 0,
-      knL: 0,
-      knR: 0,
-      pupil: 1,
-      mouthOpen: 0.3,
-      yaw: SIDE_YAW * g.facing,
-    };
-
-    const speed = Math.abs(vx);
-    const swing = Math.min(1, speed / 2.6);
+    this.titleTime = title ? this.titleTime + Math.max(0, dt) : 0;
+    const pose = this.animation.sample(sim, title ? this.titleTime : undefined);
+    const swing = Math.min(1, Math.abs(g.body.velocity.x) / 2.6);
     const ph = g.walkPhase * 1.4;
-
-    if (grounded || g.inWater) {
-      // Walk / run cycle.
-      pose.hipL = Math.sin(ph) * 0.8 * swing;
-      pose.hipR = -Math.sin(ph) * 0.8 * swing;
-      pose.knL = Math.max(0, -Math.cos(ph)) * 1.1 * swing;
-      pose.knR = Math.max(0, Math.cos(ph)) * 1.1 * swing;
-      pose.shL = -Math.sin(ph) * 0.7 * swing;
-      pose.shR = Math.sin(ph) * 0.7 * swing;
-      pose.bodyY = Math.abs(Math.sin(ph)) * 0.05 * swing;
-      pose.lean = 0.12 * swing;
-    } else {
-      // Airborne: flail.
-      pose.shLz = 1.2 + Math.sin(t * 22) * 0.5;
-      pose.shRz = -1.2 - Math.cos(t * 22) * 0.5;
-      pose.hipL = Math.sin(t * 18) * 0.6;
-      pose.hipR = -Math.sin(t * 18) * 0.6;
-      pose.knL = 0.6;
-      pose.knR = 0.6;
-      pose.mouthOpen = 1;
-      pose.bodyRotZ = THREE.MathUtils.clamp(-vx * 0.05, -0.5, 0.5);
-    }
-
-    switch (g.state) {
-      case 'notice': {
-        // A double take timed to the switch from question mark to shout.
-        const hop = Math.max(0, 1 - Math.abs(now - g.stateAt - 480) / 125);
-        if (grounded) pose.bodyY += .23 * Math.sin(hop * Math.PI / 2);
-        pose.yaw = SIDE_YAW * g.facing * 0.6;
-        pose.lean = -0.15;
-        pose.pupil = 1.5;
-        pose.mouthOpen = 0.9;
-        pose.shLz = 0.6;
-        pose.shRz = -0.6;
-        pose.headTilt = 0.15;
-        break;
-      }
-      case 'obsess': {
-        // Arms up, running at it, mouth open, ecstatic.
-        pose.shLz = 2.6 + Math.sin(t * 16) * 0.35;
-        pose.shRz = -2.6 - Math.sin(t * 16 + 1) * 0.35;
-        pose.shL = 0;
-        pose.shR = 0;
-        pose.elL = -0.3;
-        pose.elR = -0.3;
-        pose.pupil = 1.35;
-        pose.mouthOpen = 1;
-        pose.lean = 0.25 * swing;
-        if (g.target?.kind === 'bear') {
-          pose.shL = pose.shR = -1.55;
-          pose.shLz = 0.85;
-          pose.shRz = -0.85;
-          pose.bodyY += .09 * Math.abs(Math.sin(ph));
-        }
-        if (g.diving) {
-          // Head-first, kicking his little legs.
-          pose.bodyRotZ = -g.facing * 2.6;
-          pose.hipL = Math.sin(t * 14) * 0.5;
-          pose.hipR = -Math.sin(t * 14) * 0.5;
-        }
-        break;
-      }
-      case 'dazed': {
-        pose.headTilt = Math.sin(t * 9) * 0.3;
-        pose.bodyRotZ += Math.sin(t * 7) * 0.15;
-        pose.pupil = 0.6;
-        break;
-      }
-      case 'pray': {
-        pose.yaw = 0;
-        pose.hipL = 0.1;
-        pose.hipR = 0.1;
-        pose.knL = 1.5;
-        pose.knR = 1.5;
-        pose.bodyY = -0.22;
-        pose.lean = 0.25;
-        pose.shL = -2.6;
-        pose.shR = -2.6;
-        pose.elL = -0.4;
-        pose.elR = -0.4;
-        pose.shLz = -0.2;
-        pose.shRz = 0.2;
-        pose.headTilt = -0.25;
-        pose.mouthOpen = 0.6;
-        break;
-      }
-      case 'won': {
-        pose.yaw = 0;
-        pose.shLz = 2.8;
-        pose.shRz = -2.8;
-        pose.bodyY = Math.abs(Math.sin(t * 6)) * 0.25;
-        pose.headTilt = -0.3;
-        pose.mouthOpen = 1;
-        break;
-      }
-    }
-    if (g.inWater && !g.diving && g.alive) {
-      // Doggy paddle.
-      pose.shL = -1.6 + Math.sin(t * 10) * 0.7;
-      pose.shR = -1.6 - Math.sin(t * 10) * 0.7;
-    }
-
-    if (title) {
-      pose.yaw = .32 + .26 * Math.sin(t * 1.4);
-      pose.shRz = -2.45 + .3 * Math.sin(t * 7);
-      pose.headTilt = -.12 + .08 * Math.sin(t * 2);
-      pose.bodyY = .035 * Math.sin(t * 3);
-      pose.mouthOpen = .85;
-    }
-    // Secondary motion belongs to the rig so the collision circle stays put.
-    if (!grounded && !g.inWater && !title) this.airborne += dt;
-    else {
-      if (this.airborne > .18 && !g.inWater) this.landing = 1;
-      this.airborne = 0;
-    }
-    this.landing = Math.max(0, this.landing - dt * 4);
-    const squash = .16 * Math.sin(Math.PI * this.landing);
-    pose.sx += squash * .6;
-    pose.sy -= squash;
-    pose.bodyY -= squash * .7;
-    r.pack.position.y = .2 + swing * .045 * Math.cos(2 * ph) - squash * .25;
-    r.pack.rotation.x = .14 * swing * Math.sin(ph);
-    const lure = g.target?.lurePoint();
-    const gaze = lure ? THREE.MathUtils.clamp((g.y - lure.y) / Math.max(45, Math.abs(lure.x - g.x)), -1, 1) : 0;
-    r.pupilL.position.y = .25 + gaze * .04;
-    r.pupilR.position.y = .27 + gaze * .04;
-    r.pupilL.position.x = -.1 + (lure ? .027 * g.facing : 0);
-    r.pupilR.position.x = .11 + (lure ? .027 * g.facing : 0);
-    // Apply, smoothing where it helps.
-    const k = 1 - Math.exp(-dt * 14);
+    r.pack.position.y = 0.2 + swing * 0.045 * Math.cos(2 * ph) + (pose.stretch - 1) * 0.25;
+    r.pack.rotation.x = 0.14 * swing * Math.sin(ph);
+    // Feet follow contact quickly. The hands, head and hat settle a little later.
+    const k = 1 - Math.exp(-Math.max(0, dt) * 16);
+    const feet = 1 - Math.exp(-Math.max(0, dt) * 42);
+    const lag = 1 - Math.exp(-Math.max(0, dt) * 11);
     this.yaw = lerp(this.yaw, pose.yaw, k);
     r.body.rotation.y = this.yaw;
-    r.body.position.y = pose.bodyY;
+    const stretch = lerp(r.body.scale.y, pose.stretch, feet);
+    const width = 1 / Math.sqrt(stretch);
+    r.body.scale.set(width, stretch, width);
+    // Anchor squash at the soles, not the centre of the physics circle.
+    r.body.position.y = lerp(r.body.position.y, pose.bodyY + 0.36 * (pose.stretch - 1), feet);
     // Tilt/fall in the screen plane on the root, so it's independent of which way he faces.
     r.root.rotation.z = lerp(r.root.rotation.z, pose.bodyRotZ, g.alive ? k : 1);
-    r.body.rotation.x = pose.bodyRotX;
-    r.body.scale.set(pose.sx, pose.sy, pose.sx);
+    r.head.rotation.y = lerp(r.head.rotation.y, pose.headTurn, k);
+    r.hat.rotation.x = lerp(r.hat.rotation.x, pose.hatTilt, lag);
     r.torso.rotation.x = lerp(r.torso.rotation.x, pose.lean, k);
     r.head.rotation.x = lerp(r.head.rotation.x, pose.headTilt, k);
     r.shoulderL.rotation.set(lerp(r.shoulderL.rotation.x, pose.shL, k), 0, lerp(r.shoulderL.rotation.z, -pose.shLz, k));
     r.shoulderR.rotation.set(lerp(r.shoulderR.rotation.x, pose.shR, k), 0, lerp(r.shoulderR.rotation.z, -pose.shRz, k));
     r.elbowL.rotation.x = lerp(r.elbowL.rotation.x, pose.elL, k);
     r.elbowR.rotation.x = lerp(r.elbowR.rotation.x, pose.elR, k);
-    r.hipL.rotation.x = lerp(r.hipL.rotation.x, -pose.hipL, k);
-    r.hipR.rotation.x = lerp(r.hipR.rotation.x, -pose.hipR, k);
-    r.kneeL.rotation.x = lerp(r.kneeL.rotation.x, pose.knL, k);
-    r.kneeR.rotation.x = lerp(r.kneeR.rotation.x, pose.knR, k);
-    r.pupilL.scale.setScalar(lerp(r.pupilL.scale.x, pose.pupil, k));
-    r.pupilR.scale.setScalar(lerp(r.pupilR.scale.x, pose.pupil * 1.15, k));
+    r.hipL.rotation.x = lerp(r.hipL.rotation.x, -pose.hipL, feet);
+    r.hipR.rotation.x = lerp(r.hipR.rotation.x, -pose.hipR, feet);
+    r.kneeL.rotation.x = lerp(r.kneeL.rotation.x, pose.knL, feet);
+    r.kneeR.rotation.x = lerp(r.kneeR.rotation.x, pose.knR, feet);
+    r.bootL.rotation.x = lerp(r.bootL.rotation.x, pose.bootL, feet);
+    r.bootR.rotation.x = lerp(r.bootR.rotation.x, pose.bootR, feet);
+    const open = 1 - 0.93 * pose.blink;
+    r.eyeL.scale.y = r.eyeR.scale.y = open;
+    const size = lerp(r.pupilL.scale.x, pose.pupil, k);
+    r.pupilL.scale.set(size, size * open, size);
+    r.pupilR.scale.copy(r.pupilL.scale).multiplyScalar(1.1);
+    r.pupilL.position.x = r.eyeL.position.x + pose.gazeX * 0.026;
+    r.pupilR.position.x = r.eyeR.position.x + pose.gazeX * 0.026;
+    r.pupilL.position.y = r.eyeL.position.y + pose.gazeY * open * 0.023;
+    r.pupilR.position.y = r.eyeR.position.y + pose.gazeY * open * 0.023;
+    r.thumbL.scale.z = lerp(r.thumbL.scale.z, 1 + pose.thumb * 1.6, k);
+    r.mouth.scale.x = lerp(r.mouth.scale.x, 1.3 * pose.mouthWidth, k);
     r.mouth.scale.y = lerp(r.mouth.scale.y, 0.3 + pose.mouthOpen * 0.7, k);
 
     // Diving head-first, his head pokes well past his round physics body, so at the bottom of a pond it went
@@ -311,7 +190,10 @@ export class GaryView {
       this.ragdolling = true;
       for (const p of [r.pupilL, r.pupilR]) p.visible = false;
       r.deadFace.visible = true;
-      r.mouth.scale.y = 1;
+      r.eyeL.scale.y = r.eyeR.scale.y = 1;
+      r.hat.rotation.x = r.bootL.rotation.x = r.bootR.rotation.x = 0;
+      r.thumbL.scale.z = 1;
+      r.mouth.scale.set(1.3, 1, 0.6);
       r.body.position.set(0, 0, 0);
       r.body.scale.set(1, 1, 1);
       r.hips.rotation.set(0, 0, 0);

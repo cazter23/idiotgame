@@ -159,6 +159,7 @@ export class Renderer {
   setSim(sim: Sim) {
     this.sim = sim;
     this.world.setSim(sim);
+    this.gary.reset(sim.gary.facing);
     this.fx.clear();
     this.souvenirs.clear();
     this.snapCamera();
@@ -202,6 +203,7 @@ export class Renderer {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
     if (events.some(event => event.type === 'respawn')) this.snapCamera();
     this.fx.onEvents(events, this.sim);
+    this.gary.onEvents(events, this.sim);
   }
 
   private desiredLookAhead(): number {
