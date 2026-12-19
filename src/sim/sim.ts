@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { ENERGY, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, TICK_MS } from './config';
+import { CHALLENGE, ENERGY, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, TICK_MS } from './config';
 import { buildLevel, type LevelDef, type Pt } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind } from './gary';
@@ -7,6 +7,12 @@ import { HAZARD_TYPES, skyRock, type Ctx, type Hazard, type LostItem, type Ragdo
 import { GodPowers, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
+
+export interface Modifiers {
+  ironGary?: boolean;
+  extraDumb?: boolean;
+  clumsyGod?: boolean;
+}
 
 export interface Shrine {
   x: number;
@@ -69,6 +75,8 @@ export class Sim implements Ctx {
   ragdoll: Ragdoll | null = null;
   /** Beanies and boots he's lost on the way up. */
   souvenirs: Souvenir[] = [];
+  readonly modifiers: Readonly<Modifiers>;
+  friendlyFireDeaths = 0;
   deaths = 0;
   miracles = 0;
   bestAlt = 0;
@@ -94,7 +102,8 @@ export class Sim implements Ctx {
    */
   chatter: () => number;
 
-  constructor(opts: { startX?: number; seed?: number } = {}) {
+  constructor(opts: { startX?: number; seed?: number; modifiers?: Modifiers } = {}) {
+    this.modifiers = { ...opts.modifiers };
     const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 32);
     this.random = mulberry32(seed);
     this.chatter = mulberry32(seed ^ 0x2c1b3c6d);
@@ -124,8 +133,9 @@ export class Sim implements Ctx {
 
     if (opts.startX) {
       const x = opts.startX;
-      this.checkpoint = { x, y: this.terrain.heightAt(x) - GARY.radius - 4 };
-      this.gary.respawn(this.checkpoint.x, this.checkpoint.y, this.now);
+      const y = this.terrain.heightAt(x) - GARY.radius - 4;
+      if (!this.modifiers.ironGary) this.checkpoint = { x, y };
+      this.gary.respawn(x, y, this.now);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
     }
     this.message('Gary wants to touch the sun. Keep him alive on the way up.', 4000);
@@ -159,6 +169,7 @@ export class Sim implements Ctx {
     this.killerAt = g.target ? g.target.lurePoint() : null;
     g.kill(this.now, cause, kind);
     this.deaths++;
+    if (cause.endsWith('(That was you.)')) this.friendlyFireDeaths++;
     this.respawnAt = this.now + GARY.respawnMs;
     this.pendingShrine = null;
     this.peril.since = null;
@@ -209,7 +220,7 @@ export class Sim implements Ctx {
     this.hazards = this.hazards.filter((h) => !h.removed);
 
     this.updatePeril(now);
-    this.powers.update(now);
+    this.powers.update(now, this.shrines.length);
 
     if (this.respawnAt !== null && now >= this.respawnAt) this.respawn(now);
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
@@ -257,6 +268,10 @@ export class Sim implements Ctx {
       spawn.spin = kind === 'flung' ? sx * RAGDOLL.flungSpin : sx * Math.min(0.2, 0.05 + Math.abs(pre.x) * 0.02);
       Object.assign(pose, { shL: -2.6, shR: 1.0, hipL: -1.4, knL: 0.2, knR: 1.6 });
       lost = this.random() < 0.7 ? 'beanie' : 'boot';
+    }
+    if (this.modifiers.clumsyGod) {
+      spawn.vel.x *= CHALLENGE.knockbackFactor;
+      spawn.vel.y *= CHALLENGE.knockbackFactor;
     }
     spawn.pose = pose;
     Matter.Composite.remove(this.world, g.body);
@@ -349,6 +364,7 @@ export class Sim implements Ctx {
 
   private applyGust(x: number, y: number, dx: number, dy: number, s: number) {
     const now = this.now;
+    if (this.modifiers.clumsyGod) s *= CHALLENGE.gustFactor;
     const radius = POWERS.gust.radius;
     const garyMass = this.gary.body.mass;
     this.events.push({ type: 'gust', x, y, dx, dy, strength: s });
@@ -457,13 +473,20 @@ export class Sim implements Ctx {
     const to = pickLine(fresh.length ? fresh : names, this.chatter);
     const y = this.terrain.heightAt(g.x + 30);
     this.shrines.push({ x: g.x + 30, y, to, power: helper });
-    if (g.x > this.checkpoint.x) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
+    this.powers.bless();
+    const save = !this.modifiers.ironGary && g.x > this.checkpoint.x;
+    if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
     this.events.push({ type: 'shrine', x: g.x + 30, y, to, power: helper });
-    this.message(`Gary built a shrine to ${to}. Checkpoint saved.`, 3500);
+    const reward = `+${SHRINES.refill} Faith · +${SHRINES.regenPerSec}/s`;
+    this.message(`Shrine to ${to} · ${reward}${save ? ' · Saved' : ''}`, 3500);
   }
 
   private respawn(now: number) {
     this.respawnAt = null;
+    if (this.modifiers.ironGary) {
+      this.shrines.length = 0;
+      this.miracles = 0;
+    }
     this.powers.clear();
     this.powers.energy = ENERGY.max;
     for (const h of this.hazards) h.reset();
