@@ -93,6 +93,8 @@ export class Sim implements Ctx {
   private killerAt: Pt | null = null;
   /** What to do once the current physics step is done (see Ctx.afterStep). */
   private afterStepQueue: (() => void)[] = [];
+  /** Where each moving body was just before the latest physics step (see poseBetweenTicks). */
+  private previousPose = new WeakMap<Matter.Body, { x: number; y: number; angle: number }>();
 
   /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
   readonly random: () => number;
@@ -230,6 +232,7 @@ export class Sim implements Ctx {
     for (const h of this.hazards) h.applyDrive?.();
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
+    this.rememberPoses();
     Matter.Engine.update(this.engine, TICK_MS);
     const after = this.afterStepQueue;
     this.afterStepQueue = [];
@@ -294,6 +297,30 @@ export class Sim implements Ctx {
   /** Ground slope at x in radians (y down, so uphill to the right is negative). */
   slopeAt(x: number) {
     return this.terrain.slopeAt(x);
+  }
+
+  private rememberPoses() {
+    for (const b of Matter.Composite.allBodies(this.world)) {
+      if (b.isStatic) continue;
+      const p = this.previousPose.get(b);
+      if (p) {
+        p.x = b.position.x;
+        p.y = b.position.y;
+        p.angle = b.angle;
+      } else this.previousPose.set(b, { x: b.position.x, y: b.position.y, angle: b.angle });
+    }
+  }
+
+  /**
+   * A body's pose `alpha` of the way through the latest physics step (0 = just before it, 1 = now). The screen
+   * usually refreshes between ticks; drawn only at tick positions, a bear or a boulder stepped along in jerks
+   * against the smoothly gliding camera. Bodies that appeared during the step are simply where they are.
+   */
+  poseBetweenTicks(body: Matter.Body, alpha: number) {
+    const p = this.previousPose.get(body);
+    const { x, y } = body.position;
+    if (!p || alpha >= 1) return { x, y, angle: body.angle };
+    return { x: p.x + (x - p.x) * alpha, y: p.y + (y - p.y) * alpha, angle: p.angle + (body.angle - p.angle) * alpha };
   }
 
   private impactCause(now: number): [string, DeathKind] {

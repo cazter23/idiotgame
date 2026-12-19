@@ -13,20 +13,21 @@ export const BEAR_VIEW: HazardView<Bear> = {
     let turn = 0.35;
     return {
       object: rig.root,
-      update(sim, dt, t) {
+      update(sim, dt, t, alpha) {
         const now = sim.now;
         const scared = b.scared(now);
+        const at = sim.poseBetweenTicks(b.body, alpha);
         // A spooked bear doesn't block Gary in the sim, so draw it stepping back out of his way.
         const z = rig.root.position.z;
         const zTo = scared ? BEAR_SCARED_Z : BEAR_Z;
-        rig.root.position.set(toX(b.x), toY(b.body.position.y), z + (zTo - z) * Math.min(1, dt * 5));
+        rig.root.position.set(toX(at.x), toY(at.y), z + (zTo - z) * Math.min(1, dt * 5));
         const face = b.facing;
         // Turned a little toward the camera so you see its face; side-on while spooked, so it fits in its lane.
         turn += ((scared ? 0 : 0.35) - turn) * Math.min(1, dt * 5);
         rig.root.rotation.y = face > 0 ? -turn : Math.PI + turn;
         // Stand along the ground rather than level, so it doesn't look perched on a slope. The model faces +x,
         // so tilting about its own z axis pitches the nose up or down; flip it when it faces left.
-        const ground = -sim.slopeAt(b.x);
+        const ground = -sim.slopeAt(at.x);
         const pitch = face > 0 ? ground : -ground;
         rig.root.rotation.z += (pitch - rig.root.rotation.z) * Math.min(1, dt * 8);
         // Legs only run when it's actually going somewhere. Spooked and done running, it cowers:
