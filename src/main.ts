@@ -53,6 +53,7 @@ async function boot() {
   let summitAt: number | null = null;
   function resetClimb() {
     summitAt = null;
+    acc = 0;
     sim = new Sim({ startX: climbStart, modifiers });
     renderer.setSim(sim);
     hud.reset();
@@ -76,7 +77,6 @@ async function boot() {
       input.paused = paused;
       if (paused) input.reset(); // drop a half-finished gust drag
       audio.setPaused(paused);
-      acc = 0; // pick up exactly where we stopped
     },
     tuning,
     onRestart: restart,
@@ -106,7 +106,7 @@ async function boot() {
         ticks++;
         if (sim.won && !wasWon) break; // stop on the winning tick, so the climb time is exact
       }
-      if (ticks === 6) acc = 0; // way behind (tab was hidden): don't spiral
+      if (acc >= TICK_MS) acc %= TICK_MS; // Keep the fractional tick even after a slow frame.
       const events = sim.drainEvents();
       renderer.onEvents(events);
       hud.onEvents(events);
@@ -125,7 +125,7 @@ async function boot() {
       }
     }
     // Animate the title diorama while the simulation waits for Start. Other menus freeze the scene.
-    renderer.render(pause.paused && !pause.onTitleScreen ? 0 : dt, input, pause.onTitleScreen);
+    renderer.render(pause.paused && !pause.onTitleScreen ? 0 : dt, input, pause.onTitleScreen, acc / TICK_MS);
     hud.update(sim, renderer, input);
     requestAnimationFrame(frame);
   }
