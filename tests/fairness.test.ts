@@ -2,7 +2,7 @@
 // must be time to react between it and his death. Tune freely, but keep these passing.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { mountain } from './helpers';
+import { Sim } from '../src/sim/sim';
 
 /** The least time a player gets between Gary's "?" and his death, left alone. */
 const MIN_WINDOW_MS = 1200;
@@ -18,10 +18,10 @@ const HAZARDS: [string, number][] = [
   ['the storm cloud on the ridge', 6230],
 ];
 
-for (const [name, at] of HAZARDS) {
-  test(`${name} gives you at least ${MIN_WINDOW_MS / 1000} s between Gary's "?" and his death`, () => {
+for (const [name, at] of HAZARDS) for (const extraDumb of [false, true]) {
+  test(`${extraDumb ? "Extra Dumb" : "Standard"} — ${name} gives you at least ${MIN_WINDOW_MS / 1000} s between Gary's "?" and his death`, () => {
     for (const seed of [1, 2, 3]) {
-      const sim = mountain(at, seed);
+      const sim = new Sim({ startX: at, seed, modifiers: { extraDumb } });
       let warnedAt = -1;
       let died = false;
       for (let i = 0; i < 60 * 40 && !died; i++) {

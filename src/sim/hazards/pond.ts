@@ -1,4 +1,5 @@
 import Matter from 'matter-js';
+import { RollingBoulder } from './boulder';
 import { POND, TICK_MS } from '../config';
 import type { PondDef, Pt } from '../level';
 import type { Gary } from '../gary';
@@ -38,8 +39,10 @@ export class Pond implements Hazard {
     return { x: this.midX, y: this.def.surfaceY };
   }
 
-  alluring() {
-    return true;
+  private splashUntil = 0;
+
+  alluring(now = this.ctx.now) {
+    return now >= this.splashUntil;
   }
 
   checkPassed(g: Gary) {
@@ -62,6 +65,15 @@ export class Pond implements Hazard {
   }
 
   update(now: number) {
+    // Water has no collision body. Catch the rock at the surface before it can block Gary's swim.
+    for (const rock of this.ctx.hazards) {
+      if (!(rock instanceof RollingBoulder) || !rock.godMade || rock.removed) continue;
+      if (!this.contains(rock.x, rock.body.position.y + rock.radius)) continue;
+      this.splashUntil = now + POND.splashMs;
+      rock.land();
+      rock.destroy();
+      this.ctx.message('Splash! The fish have left the pond.');
+    }
     const g = this.ctx.gary;
     if (g.state === 'dead') return;
     if (!this.contains(g.x, g.y)) return;
@@ -70,7 +82,7 @@ export class Pond implements Hazard {
     const v = g.body.velocity;
     const vx = v.x * POND.dragX;
     let vy = v.y * POND.dragY;
-    if (g.diving && g.target === this) {
+    if (this.alluring(now) && g.diving && g.target === this) {
       // Down he goes, on purpose.
       vy += POND.diveSink;
       g.drown += TICK_MS / POND.drownMs;
@@ -86,7 +98,9 @@ export class Pond implements Hazard {
     return x > this.def.x1 - 20 && x < this.def.x2 + 20;
   }
 
-  reset() {}
+  reset() {
+    this.splashUntil = 0;
+  }
 }
 
 export const POND_TYPE: HazardType = {

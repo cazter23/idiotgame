@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { GaryAnimation, SIDE_YAW } from './gary-animation';
 import type { Sim, SimEvent } from '../sim/sim';
-import { RAGDOLL } from '../sim/config';
+import { GARY, RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './gary-model';
 import { fromX, toX, toY } from './coords';
@@ -17,6 +17,9 @@ const RAGDOLL_YAW = Math.PI / 2 - 0.45;
  */
 export class GaryView {
   readonly rig: GaryRig;
+  private shadow = new THREE.Mesh(new THREE.CircleGeometry(.52, 24),
+    new THREE.MeshBasicMaterial({ color: 0x39253b, transparent: true, opacity: .28, depthWrite: false }));
+  private titleTime = 0;
   private yaw = SIDE_YAW;
   private stars: THREE.Group;
   private animation = new GaryAnimation();
@@ -33,6 +36,7 @@ export class GaryView {
   private headBox = new THREE.Box3();
 
   constructor(scene: THREE.Scene) {
+    scene.add(this.shadow);
     this.rig = makeGary();
     this.unsquash.matrixAutoUpdate = false;
     scene.add(this.squash);
@@ -67,19 +71,28 @@ export class GaryView {
     this.animation = new GaryAnimation();
   }
 
-  update(sim: Sim, dt: number) {
+  update(sim: Sim, dt: number, title = false) {
     const t = sim.now / 1000;
     const g = sim.gary;
     const r = this.rig;
 
     if (sim.ragdoll) {
+      this.shadow.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
       this.updateStars(sim.ragdoll.kind !== 'drowned', t);
       return;
     }
     if (this.ragdolling) this.reset(g.facing);
 
-    r.root.position.set(toX(g.x), toY(g.y), 0);
+    const grounded = title || g.grounded(sim.now);
+
+    const standY = sim.terrain.heightAt(g.x);
+    r.root.position.set(toX(g.x), toY(title ? standY - GARY.radius : g.y), 0);
+    this.shadow.visible = grounded && !g.inWater && (title || Math.abs(standY - g.y - GARY.radius) < 9);
+    if (this.shadow.visible) {
+      this.shadow.position.set(toX(g.x), toY(standY) + .025, 0);
+      this.shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(g.x), 'ZYX');
+    }
 
     // Reveal one injury per death, on respawn.
     if (g.alive) {
@@ -90,7 +103,12 @@ export class GaryView {
       }
     }
 
-    const pose = this.animation.sample(sim);
+    this.titleTime = title ? this.titleTime + Math.max(0, dt) : 0;
+    const pose = this.animation.sample(sim, title ? this.titleTime : undefined);
+    const swing = Math.min(1, Math.abs(g.body.velocity.x) / 2.6);
+    const ph = g.walkPhase * 1.4;
+    r.pack.position.y = 0.2 + swing * 0.045 * Math.cos(2 * ph) + (pose.stretch - 1) * 0.25;
+    r.pack.rotation.x = 0.14 * swing * Math.sin(ph);
     // Feet follow contact quickly. The hands, head and hat settle a little later.
     const k = 1 - Math.exp(-Math.max(0, dt) * 16);
     const feet = 1 - Math.exp(-Math.max(0, dt) * 42);

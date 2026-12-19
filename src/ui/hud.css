@@ -66,33 +66,6 @@
   width: 2px;
   background: rgba(27, 29, 43, 0.85);
 }
-.faith-tick-label {
-  position: absolute;
-  top: 24px;
-  font-size: 11px;
-  font-weight: 800;
-  letter-spacing: 0.3px;
-  color: #ffe57a;
-  white-space: nowrap;
-}
-.faith-tick-label.left {
-  transform: translateX(-100%);
-  padding-right: 4px;
-}
-.faith-tick-label.right {
-  transform: translateX(0);
-  padding-left: 4px;
-}
-.faith-costs {
-  display: flex;
-  gap: 10px;
-  margin-top: 2px;
-  font-size: 12px;
-  opacity: 0.9;
-}
-.faith-costs b {
-  color: #ffe57a;
-}
 .stats {
   margin-top: 7px;
   font-size: 16px;
@@ -232,9 +205,7 @@
   user-select: none;
 }
 .touch-game .controls,
-.touch-game .faith-tick,
-.touch-game .faith-tick-label,
-.touch-game .faith-costs {
+.touch-game .faith-tick {
   display: none;
 }
 .touch-game .hud-top {
@@ -378,4 +349,103 @@
     color: #ffe57a;
     font-size: 25px;
   }
+}
+
+.hud-top, .msg, .controls, .card-sub, #game .pause-btn:not(:hover):not(.active) {
+  background: linear-gradient(150deg, #284864f5, #17273fef);
+  border: 2px solid #132036;
+  box-shadow: 0 3px #101a2de0, inset 0 1px #ffffff42;
+  text-shadow: none;
+  border-radius: 17px;
+}
+.hud-top { padding: 11px 16px 14px; }
+.faith, .controls, .bubble, .card-title, .msg {
+  font-family: Lilita, sans-serif;
+  font-weight: normal;
+}
+.faith-label { color: #ffe572; position: relative; }
+.faith-label::before {
+  content: '';
+  position: absolute;
+  width: 19px;
+  height: 4px;
+  border: 2px solid #ffd45b;
+  border-radius: 50%;
+  top: -7px;
+  left: -4px;
+  transform: rotate(-12deg);
+}
+@media (prefers-reduced-motion: no-preference) {
+  .faith-label::before { animation: float-halo 1.6s ease-in-out infinite alternate; }
+}
+@keyframes float-halo { to { transform: translateY(-3px) rotate(-6deg); } }
+.faith-bar { width: 165px; height: 15px; }
+.faith-fill { background: linear-gradient(#fff7b2 12%, #ffdf59 27%, #ffb128); }
+.faith-wrap { padding-bottom: 0; }
+
+.stats { font-size: 14px; line-height: 1.5; }
+.stats b { color: #ffe381; }
+.ascent {
+  margin: 10px 8px 0 2px;
+  height: 4px;
+  background: #51627a;
+  border-radius: 4px;
+  position: relative;
+}
+.ascent::after {
+  content: '';
+  position: absolute;
+  right: -9px;
+  top: -9px;
+  width: 22px;
+  height: 16px;
+  background: linear-gradient(white 47%, #85bcdb 47%);
+  clip-path: polygon(0 100%,32% 26%,45% 60%,67% 0,100% 100%);
+}
+.ascent-fill { height: 100%; background: #69e6cc; position: relative; }
+.ascent-fill::after {
+  content: '';
+  position: absolute;
+  right: -6px;
+  top: -5px;
+  background: #ff6852;
+  border: 2px solid #142036;
+  width: 10px;
+  height: 8px;
+  border-radius: 10px 10px 4px 4px;
+  z-index: 1;
+}
+.msg { font-size: 18px; padding: 9px 18px; color: #fff6d8; }
+.bubble { background: #fffbea; box-shadow: 0 3px #17233b; padding: 6px 13px; font-size: 20px; }
+.card-title { paint-order: stroke fill; -webkit-text-stroke: 7px #17233b; transform: rotate(-4deg); }
+.controls {
+  display: flex;
+  align-items: center;
+  padding: 9px 16px;
+  gap: 18px;
+  bottom: 16px;
+  font-size: 17px;
+}
+.controls span { display: flex; align-items: center; gap: 7px; }
+.controls svg { width: 26px; height: 26px; stroke: #cef3ff; stroke-width: 2.5; fill: none; stroke-linecap: round; stroke-linejoin: round; }
+.controls b { font: bold 12px Arial, sans-serif; background: #fffae5; color: #192a41; padding: 4px 6px; border-radius: 5px; }
+.controls small { color: #ffde61; }
+.controls .shortcuts { font: bold 12px Arial, sans-serif; color: #bcd7ef; }
+@media (max-width: 1140px) {
+  .controls .shortcuts { display: none; }
+  #game:not(.touch-game) .msg { left: 54%; max-width: calc(88vw - 500px); white-space: normal; }
+}
+@media (max-width: 860px) {
+  .controls { gap: 10px; font-size: 14px; }
+  .controls svg { width: 18px; }
+  #game:not(.touch-game) .msg { left: 285px; right: 76px; transform: none; max-width: none; font-size: 14px; }
+}
+.touch-game .ascent { display: none; }
+.touch-game .bubble { font-size: 16px; }
+.touch-game .faith-label::before { display: none; }
+@media (max-width: 700px) {
+  .controls { white-space: normal; width: 88vw; justify-content: space-around; }
+  .controls span { flex-direction: column; gap: 2px; font-size: 13px; }
+  .controls svg, .controls small { display: none; }
+  #game:not(.touch-game) .msg { top: 130px; left: 8px; right: 8px; }
 }

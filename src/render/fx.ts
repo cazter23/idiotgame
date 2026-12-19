@@ -12,13 +12,24 @@ interface Puff {
 }
 
 interface Streak {
+  gravity?: number;
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
   life: number;
 }
 
 const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
-const streakGeo = new THREE.PlaneGeometry(1, 0.06);
+// Taper the tail and curl the leading end of the wind like a brush stroke.
+const curl = new THREE.Shape();
+curl.moveTo(-1.3,0);
+curl.bezierCurveTo(-.4,.04,.75,-.25,.72,.1);
+curl.bezierCurveTo(.7,.35,.35,.26,.51,.1);
+curl.bezierCurveTo(.24,.26,.7,.46,.78,.14);
+curl.bezierCurveTo(.88,-.34,-.1,-.1,-1.3,0);
+const streakGeo = new THREE.ShapeGeometry(curl);
+const chipGeo = new THREE.DodecahedronGeometry(.12);
+const rayGeo = new THREE.PlaneGeometry(1,16).translate(0,8,0);
+const impactGeo = new THREE.RingGeometry(.87,1,32);
 
 let screenShakeEnabled = true;
 
@@ -31,7 +42,8 @@ export class Fx {
   private group = new THREE.Group();
   private puffs: Puff[] = [];
   private streaks: Streak[] = [];
-  private splats: THREE.Mesh[] = [];
+  /** Each splat with its droplets: its own shapes, so they're freed when it goes. */
+  private splats: THREE.Mesh[][] = [];
   /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
   private thudSplats = 0;
   private bubbleT = 0;
@@ -48,6 +60,10 @@ export class Fx {
   clear() {
     this.shakeAmount = 0;
     this.group.clear();
+    // Splats' shapes and puffs' and streaks' materials are their own: free them, or every restart leaves them on the GPU.
+    for (const splat of this.splats) for (const m of splat) m.geometry.dispose();
+    for (const p of this.puffs) (p.mesh.material as THREE.Material).dispose();
+    for (const s of this.streaks) (s.mesh.material as THREE.Material).dispose();
     this.puffs = [];
     this.streaks = [];
     this.splats = [];
@@ -88,7 +104,8 @@ export class Fx {
     mesh.position.set(x, y + 0.03, 0);
     mesh.scale.set(1, 0.6, 1);
     this.group.add(mesh);
-    this.splats.push(mesh);
+    const splat: THREE.Mesh[] = [mesh];
+    this.splats.push(splat);
     // Droplets.
     for (let i = 0; i < (size === 'small' ? 2 : 4); i++) {
       const d = new THREE.Mesh(new THREE.CircleGeometry(0.08 + Math.random() * 0.08, 8), toon(0xc8283c));
@@ -97,9 +114,15 @@ export class Fx {
       const ox = (Math.random() - 0.5) * (size === 'small' ? 1.2 : 2.4);
       d.position.set(x + ox, y + Math.tan(slope) * ox + 0.03, (Math.random() - 0.5) * 1.2);
       this.group.add(d);
+      splat.push(d);
     }
     this.puff(x, y, 0, size === 'small' ? 3 : 6, 0xd94a5a, size === 'small' ? 2 : 3);
-    if (this.splats.length > 40) this.group.remove(this.splats.shift()!);
+    if (this.splats.length > 40) {
+      for (const m of this.splats.shift()!) {
+        this.group.remove(m);
+        m.geometry.dispose();
+      }
+    }
   }
 
   gust(x: number, y: number, dx: number, dy: number, strength: number) {
@@ -109,9 +132,33 @@ export class Fx {
       const off = (i - 3) * 0.35;
       mesh.position.set(x - dy * off - dx * 1.2, y + dx * off - dy * 1.2, 0.8 + (Math.random() - 0.5));
       mesh.rotation.z = Math.atan2(dy, dx);
-      mesh.scale.x = 0.6 + strength * 0.12;
+      mesh.scale.set(.6 + strength * .1 + .2 * (i % 3), i % 2 ? 1 : -1, 1);
       this.streaks.push({ mesh, vel: new THREE.Vector3(dx, dy, 0).multiplyScalar(6 + strength), life: 0 });
       this.group.add(mesh);
+    }
+  }
+
+  private burst(x: number, y: number, kind: 'stone' | 'light') {
+    const stone = kind === 'stone';
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: stone ? (i % 2 ? 0x995a39 : 0xe2a760) : (i % 2 ? 0xffe356 : 0xffffdf),
+        transparent: true, depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(i ? chipGeo : stone ? impactGeo : rayGeo, mat);
+      const vel = new THREE.Vector3();
+      mesh.position.set(x,y,.8);
+      if (i) {
+        mesh.position.x += (Math.random()-.5) * 1.8;
+        mesh.rotation.z = i * 1.8;
+        vel.set((Math.random()-.5) * (stone ? 10 : 3), 3+Math.random()*5, 0);
+        if (!stone) mesh.scale.set(.4,1.2,.4);
+      } else if (!stone) {
+        mesh.position.z = -.6;
+        mesh.scale.x = 2.3;
+      }
+      this.group.add(mesh);
+      this.streaks.push({mesh, vel, life: 0, gravity: stone ? 28 : 0});
     }
   }
 
@@ -139,9 +186,11 @@ export class Fx {
         }
         case 'boulderLanded':
           this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5);
+          if (e.god) this.burst(toX(e.x), toY(e.y)-.4, 'stone');
           if (e.god) this.shakeAmount = Math.max(this.shakeAmount, 0.25);
           break;
         case 'pillar':
+          this.burst(toX(e.x), toY(e.y), 'stone');
           this.puff(toX(e.x), toY(e.y), 0, 8);
           break;
         case 'lightning':
@@ -152,6 +201,7 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y), -0.9, 10, 0xfff3a0, 1.5);
           break;
         case 'respawn':
+          this.burst(toX(e.x), toY(e.y)-.8, 'light');
           this.puff(toX(e.x), toY(e.y), 0, 8, 0xffffff, 1.5);
           break;
         case 'thud': {
@@ -212,8 +262,16 @@ export class Fx {
     for (let i = this.streaks.length - 1; i >= 0; i--) {
       const s = this.streaks[i];
       s.life += dt;
+      const geo = s.mesh.geometry;
+      if (geo === chipGeo) {
+        s.mesh.rotation.z += dt * 9;
+        s.vel.y -= dt * (s.gravity ?? 0);
+      } else if (geo === impactGeo) {
+        const size = .5 + s.life * 6;
+        s.mesh.scale.set(size, size*.28, 1);
+      }
       s.mesh.position.addScaledVector(s.vel, dt);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - s.life / 0.45);
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (geo === rayGeo ? .48 : .85) * (1 - s.life / .45);
       if (s.life > 0.45) {
         this.group.remove(s.mesh);
         (s.mesh.material as THREE.Material).dispose();

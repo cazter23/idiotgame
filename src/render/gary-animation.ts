@@ -200,9 +200,19 @@ export class GaryAnimation {
     }
   }
 
-  sample(sim: Sim): Pose {
+  sample(sim: Sim, titleTime?: number): Pose {
     const { gary: g, now } = sim;
     const p = neutral(g);
+    // The title diorama animates before the simulation clock starts.
+    if (titleTime !== undefined) {
+      const t = titleTime;
+      p.yaw = 0.32 + 0.26 * Math.sin(t * 1.4);
+      p.shRz = -2.45 + 0.3 * Math.sin(t * 7);
+      p.headTilt = -0.12 + 0.08 * Math.sin(t * 2);
+      p.bodyY = 0.035 * Math.sin(t * 3);
+      p.mouthOpen = 0.85;
+      return p;
+    }
     const t = now / 1000;
     const age = now - g.stateAt;
     const vy = g.body.velocity.y;
@@ -236,6 +246,8 @@ export class GaryAnimation {
         break;
       case 'notice':
         notice(p, g, age);
+        // Double take as the question mark changes to a shout.
+        if (ground) p.bodyY += 0.23 * Math.max(0, Math.cos(Math.min(Math.PI / 2, Math.abs(age - 480) * Math.PI / 250)));
         break;
       case 'obsess':
         chase(p, g, age, ground);

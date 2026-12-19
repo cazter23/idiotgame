@@ -1,4 +1,5 @@
-import type { Sim } from '../sim/sim';
+import { challenges, activeChallenges } from './challenges';
+import type { Modifiers, Sim } from '../sim/sim';
 import { RunSummary } from './run-summary';
 import './pause.css';
 
@@ -12,13 +13,15 @@ const HEADINGS: Record<MenuView, string> = {
   menu: 'Paused',
   title: 'Keep Gary Alive',
   settings: 'Settings',
-  summary: 'Gary made it!',
+  summary: 'Junior God Performance Review',
 };
 const TOUCH_HELP = '<b>Drag</b> for a gust of wind<br><b>Raise earth</b> or <b>Drop boulder</b>, then tap a spot';
 const DESKTOP_HELP = '<b>Left-drag</b> gust of wind<br><b>Right-click / Q</b> raise earth · <b>F / Space</b> drop boulder';
 
 interface PauseHooks {
   onChange: (paused: boolean) => void;
+  tuning: boolean;
+  onStart: (selected: Modifiers) => void;
   onRestart: () => void;
   onTitle: () => void;
   onScreenShake: (enabled: boolean) => void;
@@ -26,6 +29,7 @@ interface PauseHooks {
 
 /** Pause controls and the shared panel for the game's menus. */
 export class Pause {
+  private selected: Modifiers = {};
   private state: PauseState = 'running';
   private readonly button: HTMLButtonElement;
   private readonly pill: HTMLButtonElement;
@@ -80,8 +84,30 @@ export class Pause {
 
     const titleView = el('div', 'title-view', this.panel);
     el('p', 'title-pitch', titleView).textContent = "Gary wants to touch the sun. You're the junior god keeping him alive.";
+    const options = el('fieldset', 'challenges', titleView);
+    el('legend', '', options).textContent = 'Optional challenges';
+    const status = el('p', 'challenge-status', titleView);
+    status.setAttribute('aria-live', 'polite');
+    const updateStatus = () => {
+      status.textContent = activeChallenges(this.selected).length
+        ? 'Challenge climb · Personal bests paused'
+        : hooks.tuning ? 'Practice · Personal bests paused' : 'Standard climb · Personal bests enabled';
+    };
+    for (const [key, name, description] of challenges) {
+      const row = el('label', 'challenge', options);
+      const copy = el('span', '', row);
+      el('b', '', copy).textContent = name;
+      el('small', '', copy).textContent = description;
+      const toggle = el('input', 'settings-toggle', row);
+      toggle.type = 'checkbox';
+      toggle.addEventListener('change', () => {
+        this.selected[key] = toggle.checked;
+        updateStatus();
+      });
+    }
+    updateStatus();
     const titleActions = el('div', 'pause-buttons menu-actions', titleView);
-    const start = action(titleActions, 'Start', () => this.resume(), true);
+    const start = action(titleActions, 'Start', () => this.start(), true);
     action(titleActions, 'Settings', () => this.openSettings());
     el('div', 'pause-help', titleView).innerHTML = isTouch
       ? TOUCH_HELP + '<br><b>Restart</b> for a fresh climb · <b>❚❚</b> to pause'
@@ -116,10 +142,15 @@ export class Pause {
     this.summary = new RunSummary(el('div', 'run-summary', summaryView));
     const summaryActions = el('div', 'pause-buttons menu-actions', summaryView);
     const again = action(summaryActions, 'Climb again', () => this.hooks.onRestart(), true);
-    action(summaryActions, 'Title screen', () => {
+    const toTitle = () => {
+      this.selected = {};
+      for (const toggle of options.querySelectorAll('input')) toggle.checked = false;
+      updateStatus();
       this.hooks.onTitle();
       this.set('title');
-    });
+    };
+    action(summaryActions, 'Title screen', toTitle);
+    action(pauseActions, 'Title screen', toTitle);
 
     this.views = { menu: pauseView, title: titleView, settings: settingsView, summary: summaryView };
     this.firstButton = { menu: resume, title: start, settings: back, summary: again };
@@ -145,12 +176,21 @@ export class Pause {
     else this.render();
   }
 
+  get onTitleScreen() {
+    return this.state === 'title';
+  }
+
   get paused() {
     return this.state !== 'running';
   }
 
   get canRestart() {
     return this.state !== 'title' && this.state !== 'settings';
+  }
+
+  private start() {
+    this.hooks.onStart({ ...this.selected });
+    this.resume();
   }
 
   resume() {
@@ -176,10 +216,11 @@ export class Pause {
     if (event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target;
     if (this.state === 'title') {
+      if (target instanceof HTMLInputElement) return;
       if ((event.key === 'Enter' || event.key === ' ') &&
           (!(target instanceof HTMLButtonElement) || target === this.firstButton.title)) {
         event.preventDefault();
-        this.resume();
+        this.start();
       }
       return;
     }
@@ -227,9 +268,13 @@ export class Pause {
       this.stats.textContent =
         `${Math.round(sim.altitude)} m up (best ${Math.round(sim.bestAlt)} m) · ${Math.floor(s / 60)}m ${s % 60}s · ` +
         `${sim.deaths} death${sim.deaths === 1 ? '' : 's'} · ${shrines} shrine${shrines === 1 ? '' : 's'}`;
+      const modes = activeChallenges(sim.modifiers);
+      if (modes.length) this.stats.textContent += ' · ' + modes.join(' + ');
     }
     if (view) {
+      this.panel.scrollTop = 0;
       this.heading.textContent = HEADINGS[view];
+      if (view === 'title') this.heading.innerHTML = '<span>Keep Gary</span> Alive';
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       this.firstButton[view].focus({ preventScroll: true });
     }

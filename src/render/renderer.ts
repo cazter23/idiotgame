@@ -1,3 +1,4 @@
+import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
@@ -8,6 +9,9 @@ import { WorldView } from './world';
 import { viewOf } from './hazards';
 import { Fx } from './fx';
 import { SouvenirView } from './souvenir-view';
+import { Atmosphere } from './atmosphere';
+import { SunView } from './sun-view';
+import { FpsMeter } from './fps-meter';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
 export interface AimPreview {
@@ -30,6 +34,14 @@ export class Renderer {
   readonly scene = new THREE.Scene();
   readonly camera: THREE.PerspectiveCamera;
   private sun: THREE.DirectionalLight;
+  private hemi: THREE.HemisphereLight;
+  private fog: THREE.Fog;
+  private sky = new SkyGradient();
+  private panorama = new Panorama(this.scene);
+  private snow = new Flurries(this.scene);
+  private atmo: Atmosphere;
+  private sunView: SunView;
+  private fps: FpsMeter | null;
   private world: WorldView;
   private gary: GaryView;
   private fx: Fx;
@@ -61,10 +73,14 @@ export class Renderer {
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
-    this.scene.background = skyTexture();
-    this.scene.fog = new THREE.Fog(0xc4e5fb, 90, 420);
+    this.atmo = new Atmosphere(sim.level.summitX);
+    this.scene.background = this.sky.texture;
+    this.fog = new THREE.Fog(0xc4e5fb, 90, 420);
+    this.scene.fog = this.fog;
 
-    this.scene.add(new THREE.HemisphereLight(0xdff2ff, 0x6b5a48, 1.4));
+    // Colours and intensities are set every frame from the time of day (applyAtmosphere).
+    this.hemi = new THREE.HemisphereLight(0xdff2ff, 0x6b5a48, 1.4);
+    this.scene.add(this.hemi);
     this.sun = new THREE.DirectionalLight(0xfff1d6, 2.2);
     this.sun.castShadow = true;
     this.sun.shadow.mapSize.set(2048, 2048);
@@ -83,6 +99,8 @@ export class Renderer {
     this.gary = new GaryView(this.scene);
     this.fx = new Fx(this.scene);
     this.souvenirs = new SouvenirView(this.scene);
+    this.sunView = new SunView(this.scene);
+    this.fps = FpsMeter.wanted() ? new FpsMeter(container) : null;
 
     // Gust aiming widget.
     this.aim = new THREE.Group();
@@ -124,7 +142,7 @@ export class Renderer {
     // Dotted line from Gary to whatever he's about to die on.
     this.dangerLine = new THREE.Line(
       new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineDashedMaterial({ color: 0xff4b4b, dashSize: 0.3, gapSize: 0.25, transparent: true, opacity: 0.8, depthTest: false }),
+      new THREE.LineDashedMaterial({ color: 0xff4b4b, dashSize: 0.3, gapSize: 0.25, transparent: true, depthTest: false }),
     );
     this.dangerLine.renderOrder = 15;
     this.scene.add(this.dangerLine);
@@ -182,6 +200,8 @@ export class Renderer {
   }
 
   onEvents(events: SimEvent[]) {
+    // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
+    if (events.some(event => event.type === 'respawn')) this.snapCamera();
     this.fx.onEvents(events, this.sim);
     this.gary.onEvents(events, this.sim);
   }
@@ -209,12 +229,12 @@ export class Renderer {
     this.desiredTarget(this.camTarget);
   }
 
-  render(dt: number, preview: AimPreview) {
+  render(dt: number, preview: AimPreview, title = false) {
     this.t += dt;
     const sim = this.sim;
 
     this.world.update(dt, this.t);
-    this.gary.update(sim, dt);
+    this.gary.update(sim, dt, title);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
 
@@ -230,14 +250,33 @@ export class Renderer {
     const sy = shake ? (Math.random() - 0.5) * shake : 0;
     this.camera.position.set(this.camTarget.x + sx, this.camTarget.y + 4 + sy, CAM_DIST);
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
-    this.sun.position.set(this.camTarget.x - 12, this.camTarget.y + 22, 18);
-    this.sun.target.position.set(this.camTarget.x, this.camTarget.y - 2, 0);
+    this.applyAtmosphere();
 
     this.updateAim(preview);
     this.updateReticle(preview);
     this.updateDangerLine();
 
     this.renderer.render(this.scene, this.camera);
+    this.fps?.frame(this.renderer);
+  }
+
+  /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
+  private applyAtmosphere() {
+    const a = this.atmo.sample(fromX(this.camTarget.x));
+    this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon);
+    this.panorama.update(this.camera, a);
+    this.snow.update(this.camTarget, this.t, a.climb);
+    this.fog.color.copy(a.fog);
+    this.hemi.color.copy(a.hemiSky);
+    this.hemi.groundColor.copy(a.hemiGround);
+    this.hemi.intensity = a.hemiIntensity;
+    this.sun.color.copy(a.light);
+    this.sun.intensity = a.lightIntensity;
+    this.sun.position.set(this.camTarget.x + a.lightFrom.x, this.camTarget.y + a.lightFrom.y, a.lightFrom.z);
+    this.sun.target.position.set(this.camTarget.x, this.camTarget.y - 2, 0);
+    (this.dangerLine.material as THREE.LineDashedMaterial).color.copy(a.danger);
+    this.world.applyAtmosphere(a);
+    this.sunView.update(this.camera, a, this.t);
   }
 
   private updateAim(p: AimPreview) {
@@ -315,18 +354,32 @@ export class Renderer {
   }
 }
 
-function skyTexture() {
-  const c = document.createElement('canvas');
-  c.width = 4;
-  c.height = 256;
-  const ctx = c.getContext('2d')!;
-  const grad = ctx.createLinearGradient(0, 0, 0, 256);
-  grad.addColorStop(0, '#6fb4ee');
-  grad.addColorStop(0.6, '#a8d8f7');
-  grad.addColorStop(1, '#e6f5ff');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, 4, 256);
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
+/** The sky behind everything: a vertical gradient, repainted only when its colours actually change. */
+class SkyGradient {
+  readonly texture: THREE.CanvasTexture;
+  private ctx: CanvasRenderingContext2D;
+  private key = '';
+
+  constructor() {
+    const c = document.createElement('canvas');
+    c.width = 4;
+    c.height = 256;
+    this.ctx = c.getContext('2d')!;
+    this.texture = new THREE.CanvasTexture(c);
+    this.texture.colorSpace = THREE.SRGBColorSpace;
+  }
+
+  paint(top: THREE.Color, mid: THREE.Color, horizon: THREE.Color) {
+    const [t, m, h] = [top, mid, horizon].map((c) => `#${c.getHexString()}`);
+    const key = t + m + h;
+    if (key === this.key) return;
+    this.key = key;
+    const grad = this.ctx.createLinearGradient(0, 0, 0, 256);
+    grad.addColorStop(0, t);
+    grad.addColorStop(0.55, m);
+    grad.addColorStop(0.9, h);
+    this.ctx.fillStyle = grad;
+    this.ctx.fillRect(0, 0, 4, 256);
+    this.texture.needsUpdate = true;
+  }
 }
