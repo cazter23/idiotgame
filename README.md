@@ -64,11 +64,10 @@ summit and the sun.
 ## Code and contributing
 
 The game is split into a pure simulation (`src/sim/`: Matter.js physics and Gary's brain, runs headless in Node),
-a Three.js view (`src/render/`) and a DOM overlay (`src/ui/`). Several AI agents work on this repo in parallel:
-**`AGENTS.md`** has the architecture, ground rules and checks, and **`TASKS.md`** is the task board.
+a Three.js view (`src/render/`) and a DOM overlay (`src/ui/`). See **`AGENTS.md`** for the architecture,
+ground rules and dev checks.
 
-Tech: TypeScript, Vite, Three.js (rendering), Matter.js (physics). Everything is built from primitives in code
-for now; real CC0 art is on the task board.
+Tech: TypeScript, Vite, Three.js (rendering), Matter.js (physics).
 
 ```bash
 npm test              # the test suite: hazards, powers, shrines, ragdoll, house rules
