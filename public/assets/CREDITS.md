@@ -49,3 +49,7 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 - **Source:** Original Web Audio synthesis. The WAVs contain the gust, earth, impact, splash, roar, splat,
   thud, bonk, poof, shrine chime, gravel crunch, and five vowel sounds. The score and falling-rock whistle are synthesized
   during play. All sounds and the score are dedicated under CC0. No third-party recordings are used.
+
+### Lilita One
+[Juan Montoreano, via Google Fonts](https://github.com/google/fonts/tree/main/ofl/lilitaone).
+Used for display lettering. [SIL Open Font License 1.1](google-fonts/OFL.txt).

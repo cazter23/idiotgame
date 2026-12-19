@@ -12,13 +12,24 @@ interface Puff {
 }
 
 interface Streak {
+  gravity?: number;
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
   life: number;
 }
 
 const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
-const streakGeo = new THREE.PlaneGeometry(1, 0.06);
+// Taper the tail and curl the leading end of the wind like a brush stroke.
+const curl = new THREE.Shape();
+curl.moveTo(-1.3,0);
+curl.bezierCurveTo(-.4,.04,.75,-.25,.72,.1);
+curl.bezierCurveTo(.7,.35,.35,.26,.51,.1);
+curl.bezierCurveTo(.24,.26,.7,.46,.78,.14);
+curl.bezierCurveTo(.88,-.34,-.1,-.1,-1.3,0);
+const streakGeo = new THREE.ShapeGeometry(curl);
+const chipGeo = new THREE.DodecahedronGeometry(.12);
+const rayGeo = new THREE.PlaneGeometry(1,16).translate(0,8,0);
+const impactGeo = new THREE.RingGeometry(.87,1,32);
 
 let screenShakeEnabled = true;
 
@@ -121,9 +132,33 @@ export class Fx {
       const off = (i - 3) * 0.35;
       mesh.position.set(x - dy * off - dx * 1.2, y + dx * off - dy * 1.2, 0.8 + (Math.random() - 0.5));
       mesh.rotation.z = Math.atan2(dy, dx);
-      mesh.scale.x = 0.6 + strength * 0.12;
+      mesh.scale.set(.6 + strength * .1 + .2 * (i % 3), i % 2 ? 1 : -1, 1);
       this.streaks.push({ mesh, vel: new THREE.Vector3(dx, dy, 0).multiplyScalar(6 + strength), life: 0 });
       this.group.add(mesh);
+    }
+  }
+
+  private burst(x: number, y: number, kind: 'stone' | 'light') {
+    const stone = kind === 'stone';
+    for (let i = 0; i < 10; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: stone ? (i % 2 ? 0x995a39 : 0xe2a760) : (i % 2 ? 0xffe356 : 0xffffdf),
+        transparent: true, depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(i ? chipGeo : stone ? impactGeo : rayGeo, mat);
+      const vel = new THREE.Vector3();
+      mesh.position.set(x,y,.8);
+      if (i) {
+        mesh.position.x += (Math.random()-.5) * 1.8;
+        mesh.rotation.z = i * 1.8;
+        vel.set((Math.random()-.5) * (stone ? 10 : 3), 3+Math.random()*5, 0);
+        if (!stone) mesh.scale.set(.4,1.2,.4);
+      } else if (!stone) {
+        mesh.position.z = -.6;
+        mesh.scale.x = 2.3;
+      }
+      this.group.add(mesh);
+      this.streaks.push({mesh, vel, life: 0, gravity: stone ? 28 : 0});
     }
   }
 
@@ -151,9 +186,11 @@ export class Fx {
         }
         case 'boulderLanded':
           this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5);
+          if (e.god) this.burst(toX(e.x), toY(e.y)-.4, 'stone');
           if (e.god) this.shakeAmount = Math.max(this.shakeAmount, 0.25);
           break;
         case 'pillar':
+          this.burst(toX(e.x), toY(e.y), 'stone');
           this.puff(toX(e.x), toY(e.y), 0, 8);
           break;
         case 'lightning':
@@ -164,6 +201,7 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y), -0.9, 10, 0xfff3a0, 1.5);
           break;
         case 'respawn':
+          this.burst(toX(e.x), toY(e.y)-.8, 'light');
           this.puff(toX(e.x), toY(e.y), 0, 8, 0xffffff, 1.5);
           break;
         case 'thud': {
@@ -224,8 +262,16 @@ export class Fx {
     for (let i = this.streaks.length - 1; i >= 0; i--) {
       const s = this.streaks[i];
       s.life += dt;
+      const geo = s.mesh.geometry;
+      if (geo === chipGeo) {
+        s.mesh.rotation.z += dt * 9;
+        s.vel.y -= dt * (s.gravity ?? 0);
+      } else if (geo === impactGeo) {
+        const size = .5 + s.life * 6;
+        s.mesh.scale.set(size, size*.28, 1);
+      }
       s.mesh.position.addScaledVector(s.vel, dt);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = 0.85 * (1 - s.life / 0.45);
+      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (geo === rayGeo ? .48 : .85) * (1 - s.life / .45);
       if (s.life > 0.45) {
         this.group.remove(s.mesh);
         (s.mesh.material as THREE.Material).dispose();

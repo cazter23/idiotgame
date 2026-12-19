@@ -725,37 +725,6 @@ export function makeStormCloud(): THREE.Group {
   return g;
 }
 
-/** Sculpted faceted alpine peak with asymmetric shoulder ridge and crisp snow cap. */
-export function makeMountain(radius: number, height: number, color: number, variant = 0) {
-  const g = new THREE.Group();
-  const rockMat = toon(color);
-  const snowMat = toon(0xf1f7fc);
-  const sides = 6 + (variant % 2);
-
-  const addPeak = (r: number, h: number, ox: number, oz: number, rotY: number, snowRatio: number) => {
-    const cone = new THREE.Mesh(facet(new THREE.ConeGeometry(r, h, sides)), rockMat);
-    cone.position.set(ox, h / 2, oz);
-    cone.rotation.y = rotY;
-    g.add(cone);
-
-    if (snowRatio > 0) {
-      const capH = h * snowRatio;
-      const cap = new THREE.Mesh(facet(new THREE.ConeGeometry(r * snowRatio * 1.03, capH, sides)), snowMat);
-      cap.position.set(ox, h - capH / 2 + 0.05, oz);
-      cap.rotation.y = rotY;
-      g.add(cap);
-    }
-  };
-
-  addPeak(radius, height, 0, 0, variant * 0.7, 0.28 + (variant % 3) * 0.04);
-  const dir = variant % 2 === 0 ? 1 : -1;
-  addPeak(radius * 0.68, height * 0.72, dir * radius * 0.42, -radius * 0.12, variant * 1.1 + 0.5, 0.22);
-  if (variant % 3 === 0) {
-    addPeak(radius * 0.55, height * 0.58, -dir * radius * 0.48, radius * 0.08, variant * 0.4 + 1.2, 0.18);
-  }
-  return g;
-}
-
 // The coin is made again every climb, so it shares its shapes and materials rather than leaving new ones on the GPU.
 const COIN = {
   disc: new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20),

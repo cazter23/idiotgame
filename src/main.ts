@@ -36,6 +36,8 @@ async function boot() {
   });
   container.appendChild(loading);
 
+  const displayFont = new FontFace('Lilita', `url("${import.meta.env.BASE_URL}assets/google-fonts/LilitaOne-Regular.ttf")`, {display: 'swap'});
+  document.fonts.add(displayFont);
   const audio = new GameAudio(container);
   await preloadAssets();
   loading.remove();
@@ -122,8 +124,8 @@ async function boot() {
         pause.showSummary();
       }
     }
-    // Paused: keep drawing (so resizing works) but with time stood still.
-    renderer.render(pause.paused ? 0 : dt, input);
+    // Animate the title diorama while the simulation waits for Start. Other menus freeze the scene.
+    renderer.render(pause.paused && !pause.onTitleScreen ? 0 : dt, input, pause.onTitleScreen);
     hud.update(sim, renderer, input);
     requestAnimationFrame(frame);
   }

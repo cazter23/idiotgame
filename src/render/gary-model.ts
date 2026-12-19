@@ -28,6 +28,7 @@ export interface GaryRig {
   body: THREE.Group;
   hips: THREE.Group;
   torso: THREE.Group;
+  pack: THREE.Group;
   head: THREE.Group;
   shoulderL: THREE.Group;
   shoulderR: THREE.Group;
@@ -150,6 +151,15 @@ export function makeGary(): GaryRig {
   chest.position.y = 0.17;
   chest.scale.set(1, 1, 0.85);
   torso.add(chest);
+  const pack = new THREE.Group();
+  torso.add(pack);
+  const bag = part(new THREE.CapsuleGeometry(.145, .12, 4, 10), 0x248c91, { outline: .02 });
+  bag.scale.set(1.24,1,.8);
+  const roll = part(new THREE.CylinderGeometry(.073,.073,.44,10), 0xff9645, { outline: .015 });
+  roll.rotation.z = Math.PI/2;
+  roll.position.y = .155;
+  pack.add(bag, roll);
+  pack.position.set(0,.2,-.22);
   // T-shirt collar.
   const collarGeo = new THREE.TorusGeometry(0.105, 0.018, 6, 14);
   collarGeo.rotateX(Math.PI / 2);
@@ -361,6 +371,7 @@ export function makeGary(): GaryRig {
     body,
     hips,
     torso,
+    pack,
     head,
     shoulderL: armL.shoulder,
     shoulderR: armR.shoulder,

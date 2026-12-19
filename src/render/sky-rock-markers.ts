@@ -5,6 +5,8 @@ import { toX, toY } from './coords';
 
 // Markers share their shapes and materials: new ones are made after each restart, and each used to leave its
 // own on the GPU.
+const SHADE = new THREE.CircleGeometry(1, 32);
+const SHADE_MAT = new THREE.MeshBasicMaterial({color: 0x321438, transparent: true, opacity: .42, depthWrite: false});
 const RING = new THREE.RingGeometry(0.35, 0.47, 24);
 const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, depthTest: false });
 const BEAM = new THREE.PlaneGeometry(0.08, 14);
@@ -17,10 +19,13 @@ export class SkyRockMarkers {
   constructor(private parent: THREE.Object3D) {}
 
   update(sim: Sim, t: number) {
-    const pend = sim.powers.pending.map((p) => p.x);
+    const pend = sim.powers.pending.map((p) => ({x: p.x, size: .22}));
     for (const b of sim.hazardsOf(RollingBoulder)) {
       const falling = b.godMade && b.body.velocity.y > 2;
-      if (falling && sim.terrain.heightAt(b.x) - b.body.position.y > b.radius + 6) pend.push(b.x);
+      if (falling && sim.terrain.heightAt(b.x) - b.body.position.y > b.radius + 6) {
+        const height = sim.terrain.heightAt(b.x) - b.body.position.y;
+        pend.push({ x: b.x, size: .22 + .83 * THREE.MathUtils.clamp(1 - height / 500, 0, 1) });
+      }
     }
     while (this.markers.length < pend.length) {
       const m = new THREE.Group();
@@ -28,16 +33,21 @@ export class SkyRockMarkers {
       const beam = new THREE.Mesh(BEAM, BEAM_MAT);
       beam.position.y = 7;
       ring.renderOrder = 10;
-      m.add(ring, beam);
+      m.add(ring, beam, new THREE.Mesh(SHADE, SHADE_MAT));
       this.parent.add(m);
       this.markers.push(m);
     }
     this.markers.forEach((m, i) => {
-      const x = pend[i];
-      m.visible = x !== undefined;
-      if (x === undefined) return;
+      const target = pend[i];
+      m.visible = !!target;
+      if (!target) return;
+      const { x, size } = target;
       m.position.set(toX(x), toY(sim.terrain.heightAt(x)) + 0.5, 0.6);
-      m.scale.setScalar(1 + Math.sin(t * 25) * 0.12);
+      m.children[0].scale.setScalar(1 + Math.sin(t * 25) * 0.12);
+      const shadow = m.children[2];
+      shadow.position.set(0, -.465, -.6);
+      shadow.rotation.set(-Math.PI/2, 0, -sim.slopeAt(x), 'ZYX');
+      shadow.scale.setScalar(size);
     });
   }
 

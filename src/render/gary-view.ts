@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import { RAGDOLL } from '../sim/config';
+import { GARY, RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './gary-model';
 import { fromX, toX, toY } from './coords';
@@ -18,6 +18,10 @@ const RAGDOLL_YAW = Math.PI / 2 - 0.45;
  */
 export class GaryView {
   readonly rig: GaryRig;
+  private shadow = new THREE.Mesh(new THREE.CircleGeometry(.52, 24),
+    new THREE.MeshBasicMaterial({ color: 0x39253b, transparent: true, opacity: .28, depthWrite: false }));
+  private airborne = 0;
+  private landing = 0;
   private yaw = SIDE_YAW;
   private stars: THREE.Group;
   private t = 0;
@@ -34,6 +38,7 @@ export class GaryView {
   private headBox = new THREE.Box3();
 
   constructor(scene: THREE.Scene) {
+    scene.add(this.shadow);
     this.rig = makeGary();
     this.unsquash.matrixAutoUpdate = false;
     scene.add(this.squash);
@@ -52,13 +57,15 @@ export class GaryView {
     return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, 0.95, 0));
   }
 
-  update(sim: Sim, dt: number) {
+  update(sim: Sim, dt: number, title = false) {
     this.t += dt;
     const t = this.t;
     const g = sim.gary;
     const r = this.rig;
 
+    if (sim.now === 0 || sim.ragdoll) this.airborne = this.landing = 0;
     if (sim.ragdoll) {
+      this.shadow.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
       this.updateStars(sim.ragdoll.kind !== 'drowned', t);
       return;
@@ -66,9 +73,15 @@ export class GaryView {
     if (this.ragdolling) this.endRagdoll(g.facing);
     const now = sim.now;
     const vx = g.body.velocity.x;
-    const grounded = g.grounded(now);
+    const grounded = title || g.grounded(now);
 
-    r.root.position.set(toX(g.x), toY(g.y), 0);
+    const standY = sim.terrain.heightAt(g.x);
+    r.root.position.set(toX(g.x), toY(title ? standY - GARY.radius : g.y), 0);
+    this.shadow.visible = grounded && !g.inWater && (title || Math.abs(standY - g.y - GARY.radius) < 9);
+    if (this.shadow.visible) {
+      this.shadow.position.set(toX(g.x), toY(standY) + .025, 0);
+      this.shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(g.x), 'ZYX');
+    }
 
     // Reveal one injury per death, on respawn.
     if (g.alive) {
@@ -131,7 +144,9 @@ export class GaryView {
 
     switch (g.state) {
       case 'notice': {
-        // Freeze, lean back, eyes huge.
+        // A double take timed to the switch from question mark to shout.
+        const hop = Math.max(0, 1 - Math.abs(now - g.stateAt - 480) / 125);
+        if (grounded) pose.bodyY += .23 * Math.sin(hop * Math.PI / 2);
         pose.yaw = SIDE_YAW * g.facing * 0.6;
         pose.lean = -0.15;
         pose.pupil = 1.5;
@@ -152,6 +167,12 @@ export class GaryView {
         pose.pupil = 1.35;
         pose.mouthOpen = 1;
         pose.lean = 0.25 * swing;
+        if (g.target?.kind === 'bear') {
+          pose.shL = pose.shR = -1.55;
+          pose.shLz = 0.85;
+          pose.shRz = -0.85;
+          pose.bodyY += .09 * Math.abs(Math.sin(ph));
+        }
         if (g.diving) {
           // Head-first, kicking his little legs.
           pose.bodyRotZ = -g.facing * 2.6;
@@ -200,6 +221,32 @@ export class GaryView {
       pose.shR = -1.6 - Math.sin(t * 10) * 0.7;
     }
 
+    if (title) {
+      pose.yaw = .32 + .26 * Math.sin(t * 1.4);
+      pose.shRz = -2.45 + .3 * Math.sin(t * 7);
+      pose.headTilt = -.12 + .08 * Math.sin(t * 2);
+      pose.bodyY = .035 * Math.sin(t * 3);
+      pose.mouthOpen = .85;
+    }
+    // Secondary motion belongs to the rig so the collision circle stays put.
+    if (!grounded && !g.inWater && !title) this.airborne += dt;
+    else {
+      if (this.airborne > .18 && !g.inWater) this.landing = 1;
+      this.airborne = 0;
+    }
+    this.landing = Math.max(0, this.landing - dt * 4);
+    const squash = .16 * Math.sin(Math.PI * this.landing);
+    pose.sx += squash * .6;
+    pose.sy -= squash;
+    pose.bodyY -= squash * .7;
+    r.pack.position.y = .2 + swing * .045 * Math.cos(2 * ph) - squash * .25;
+    r.pack.rotation.x = .14 * swing * Math.sin(ph);
+    const lure = g.target?.lurePoint();
+    const gaze = lure ? THREE.MathUtils.clamp((g.y - lure.y) / Math.max(45, Math.abs(lure.x - g.x)), -1, 1) : 0;
+    r.pupilL.position.y = .25 + gaze * .04;
+    r.pupilR.position.y = .27 + gaze * .04;
+    r.pupilL.position.x = -.1 + (lure ? .027 * g.facing : 0);
+    r.pupilR.position.x = .11 + (lure ? .027 * g.facing : 0);
     // Apply, smoothing where it helps.
     const k = 1 - Math.exp(-dt * 14);
     this.yaw = lerp(this.yaw, pose.yaw, k);

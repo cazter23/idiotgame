@@ -176,6 +176,10 @@ export class Pause {
     else this.render();
   }
 
+  get onTitleScreen() {
+    return this.state === 'title';
+  }
+
   get paused() {
     return this.state !== 'running';
   }
@@ -270,6 +274,7 @@ export class Pause {
     if (view) {
       this.panel.scrollTop = 0;
       this.heading.textContent = HEADINGS[view];
+      if (view === 'title') this.heading.innerHTML = '<span>Keep Gary</span> Alive';
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       this.firstButton[view].focus({ preventScroll: true });
     }
