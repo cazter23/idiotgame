@@ -13,7 +13,8 @@ export interface StaticScene {
 /** The moving part of one hazard's look. Made when the hazard first appears, dropped when it's gone. */
 export interface Follower {
   readonly object: THREE.Object3D;
-  update(sim: Sim, dt: number, t: number): void;
+  /** `alpha` is how far the screen is between the last two sim ticks (see Sim.poseBetweenTicks). */
+  update(sim: Sim, dt: number, t: number, alpha: number): void;
   /** Free anything it made just for itself (shared shapes and materials stay). */
   dispose?(): void;
 }

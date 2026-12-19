@@ -11,14 +11,15 @@ export const BOULDER_VIEW: HazardView<RollingBoulder> = {
     const halo = m.getObjectByName('halo');
     return {
       object: m,
-      update(sim) {
-        m.position.set(toX(b.body.position.x), toY(b.body.position.y), 0);
-        m.rotation.z = -b.body.angle;
-        seatRock(m, b, sim);
+      update(sim, _dt, _t, alpha) {
+        const at = sim.poseBetweenTicks(b.body, alpha);
+        m.position.set(toX(at.x), toY(at.y), 0);
+        m.rotation.z = -at.angle;
+        seatRock(m, b, sim, at.x);
         if (halo) {
           // Lie flat, cancelling the rock's roll ('ZYX' applies the un-roll last; the default order tipped the ring
           // over as the rock turned, dipping it into the ground).
-          halo.rotation.set(Math.PI / 2, 0, b.body.angle, 'ZYX');
+          halo.rotation.set(Math.PI / 2, 0, at.angle, 'ZYX');
           // The halo means "this will smite him": a god-boulder at rest is just a rock.
           halo.visible = b.lethal;
         }
@@ -32,11 +33,10 @@ export const BOULDER_VIEW: HazardView<RollingBoulder> = {
  * long side and hover on its flat side. While it's on the ground, slide it along the ground's normal so its
  * lowest point sits on the ground, whichever way it has rolled. It bobs a little as it rolls, like a lumpy rock.
  */
-function seatRock(m: THREE.Object3D, b: RollingBoulder, sim: Sim) {
+function seatRock(m: THREE.Object3D, b: RollingBoulder, sim: Sim, x: number) {
   const reach = m.userData.reach as Float32Array | undefined;
   if (!reach) return;
   const r = toLen(b.radius);
-  const x = b.body.position.x;
   const ground = -sim.slopeAt(x); // the ground's angle, rising to the right
   const nx = -Math.sin(ground);
   const ny = Math.cos(ground);
