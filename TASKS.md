@@ -66,10 +66,19 @@ anything that's unclaimed. Add new tasks at the bottom of **Next**, with an id, 
   `src/render/bake.ts` (preserve UVs on textured static meshes), `src/main.ts` (`Loading…` preload gate), and `docs/screenshots/a3/`.
 
 ### A4: Lighting and post
-- **status:** todo · **suggested:** gemini / antigravity
+- **status:** done · **owner:** antigravity · **branch:** `antigravity/A4-climb-atmosphere`
 - Time of day that progresses as you climb (morning at base camp, golden hour near the summit, the sun getting
   huge), colour grading, a glow on the sun, outline tuning. Budget: 60 fps on a mid-range laptop.
-- **touches:** `src/render/renderer.ts`, `src/render/materials.ts`
+- Done: the sky, fog, hemisphere and sun light go from crisp morning (base camp) through bright afternoon (chasm),
+  golden hour (boulder slope 2) to a blazing sunset (summit ridge), keyed on the camera's x (`src/render/atmosphere.ts`),
+  and the clouds pick up the colour. The sun keeps its place on screen, upper right, and grows, warms and gathers
+  glow rings and rays until it's huge above Gary on the summit (`src/render/sun-view.ts`). The mountain has three
+  biomes (`src/render/biomes.ts`): meadow (broadleaf trees, flowers), alpine crags from x 2400 (dry olive turf with
+  stone showing, wind-bent pines, rock outcrops) and the high ridge from x 4800 (frosted blue-grey rock, snow
+  patches, a snowy lip, bare windswept trees, snow-capped rocks and drifts). Lights stay near white so Gary,
+  hazards and outlines keep their contrast. Not done: outline tuning and colour grading beyond the palette.
+- **touches:** `src/render/renderer.ts`, `src/render/atmosphere.ts`, `src/render/sun-view.ts`, `src/render/biomes.ts`,
+  `src/render/world.ts`, `src/render/models.ts`, `src/render/coords.ts`
 
 ### Q1: Playtest and bug hunt
 - **status:** done · **owner:** gemini · **branch:** `gemini/Q1-playtest`
@@ -130,7 +139,10 @@ or tap Restart for a fresh run. In portrait, the game prompts you to rotate.
 **touches:** `src/ui/input.ts`, `src/ui/hud.ts`, `src/ui/hud.css`, `src/ui/touch-controls.ts`, `docs/screenshots/g5/`
 
 ### G6: Performance
-Instance trees and rocks, budget the shadow map, measure on low-end hardware, and add an FPS readout behind `?fps`.
+Instance trees and rocks, budget the shadow map, measure on low-end hardware, and ~~add an FPS readout behind `?fps`~~
+(done in A4: `src/render/fps-meter.ts`, which also shows GPU geometries and textures so leaks show up).
+A4 also stopped three things staying on the GPU after every restart: splats and their droplets (`fx.ts`), lost
+beanies (`gary-model.ts`) and shrine flames (`models.ts`).
 Note: A3 took the scene from about 22k to 245k triangles (draw calls went down). Fine on a desktop GPU; check a phone
 or an old laptop.
 **touches:** `src/render/`
@@ -226,9 +238,11 @@ Pressing `R` resets the simulation, HUD, and world cleanly, but `Input.dragStart
 - **touches:** `src/sim/hazards.ts`, `src/sim/config.ts`, `src/render/world.ts`
 
 ### V4: Polish after A3 (environment art)
-Found reviewing A3; none of it blocks play. (1) At the summit the big red flag sits right on Gary at the moment he
-wins. (2) The reddish tree stumps read as little critters from a distance, which is confusing in a game where Gary
-chases animals. (3) ~~The rolling boulder model is chunky and squarish, so it can look like it sinks into the ground
+- **status:** done · **owner:** antigravity · **branch:** `antigravity/A4-climb-atmosphere`
+Found reviewing A3; none of it blocks play. (1) ~~At the summit the big red flag sits right on Gary at the moment he
+wins.~~ It stands a few steps back in its own depth lane (`SUMMIT_FLAG_Z`), streaming away from him. (2) ~~The reddish
+tree stumps read as little critters from a distance, which is confusing in a game where Gary chases animals.~~ Grey-brown
+bark, a pale cut top and squatter proportions. (3) ~~The rolling boulder model is chunky and squarish, so it can look like it sinks into the ground
 as it rolls (the physics is a circle).~~ Fixed in P13.
 **touches:** `src/render/models.ts`, `src/render/world.ts`
 

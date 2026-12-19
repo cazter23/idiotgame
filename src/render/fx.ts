@@ -31,7 +31,8 @@ export class Fx {
   private group = new THREE.Group();
   private puffs: Puff[] = [];
   private streaks: Streak[] = [];
-  private splats: THREE.Mesh[] = [];
+  /** Each splat with its droplets: its own shapes, so they're freed when it goes. */
+  private splats: THREE.Mesh[][] = [];
   /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
   private thudSplats = 0;
   private bubbleT = 0;
@@ -48,6 +49,10 @@ export class Fx {
   clear() {
     this.shakeAmount = 0;
     this.group.clear();
+    // Splats' shapes and puffs' and streaks' materials are their own: free them, or every restart leaves them on the GPU.
+    for (const splat of this.splats) for (const m of splat) m.geometry.dispose();
+    for (const p of this.puffs) (p.mesh.material as THREE.Material).dispose();
+    for (const s of this.streaks) (s.mesh.material as THREE.Material).dispose();
     this.puffs = [];
     this.streaks = [];
     this.splats = [];
@@ -88,7 +93,8 @@ export class Fx {
     mesh.position.set(x, y + 0.03, 0);
     mesh.scale.set(1, 0.6, 1);
     this.group.add(mesh);
-    this.splats.push(mesh);
+    const splat: THREE.Mesh[] = [mesh];
+    this.splats.push(splat);
     // Droplets.
     for (let i = 0; i < (size === 'small' ? 2 : 4); i++) {
       const d = new THREE.Mesh(new THREE.CircleGeometry(0.08 + Math.random() * 0.08, 8), toon(0xc8283c));
@@ -97,9 +103,15 @@ export class Fx {
       const ox = (Math.random() - 0.5) * (size === 'small' ? 1.2 : 2.4);
       d.position.set(x + ox, y + Math.tan(slope) * ox + 0.03, (Math.random() - 0.5) * 1.2);
       this.group.add(d);
+      splat.push(d);
     }
     this.puff(x, y, 0, size === 'small' ? 3 : 6, 0xd94a5a, size === 'small' ? 2 : 3);
-    if (this.splats.length > 40) this.group.remove(this.splats.shift()!);
+    if (this.splats.length > 40) {
+      for (const m of this.splats.shift()!) {
+        this.group.remove(m);
+        m.geometry.dispose();
+      }
+    }
   }
 
   gust(x: number, y: number, dx: number, dy: number, strength: number) {
