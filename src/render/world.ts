@@ -573,7 +573,7 @@ export class WorldView {
     this.cliff.applyAtmosphere(a);
   }
 
-  update(dt: number, t: number) {
+  update(dt: number, t: number, alpha = 1) {
     this.grassUniforms.breeze.value = t;
     decayGrassGust(this.grassUniforms, dt);
     this.vignettes.update(t);
@@ -590,7 +590,7 @@ export class WorldView {
         this.followers.set(h.id, f);
         this.dynamic.add(f.object);
       }
-      f.update(sim, dt, t);
+      f.update(sim, dt, t, alpha);
     }
     for (const [id, f] of this.followers) {
       if (!seen.has(id)) {

@@ -247,7 +247,7 @@ export class Renderer {
     this.t += dt;
     const sim = this.sim;
 
-    this.world.update(dt, this.t);
+    this.world.update(dt, this.t, title ? 1 : alpha);
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
     this.fx.update(dt, sim);
