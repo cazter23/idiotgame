@@ -1,3 +1,4 @@
+import { MenuAudio } from './menu-audio';
 import { POWERS, RAGDOLL } from '../sim/config';
 import { RollingBoulder } from '../sim/hazards';
 import type { Sim, SimEvent } from '../sim/sim';
@@ -7,6 +8,7 @@ import { decodeSamples, fetchSamples, type Clip } from './samples';
 import { Score } from './score';
 
 export class GameAudio {
+  readonly menu = new MenuAudio();
   private mixer?: AudioMixer;
   private paused = false;
 
@@ -36,6 +38,7 @@ export class GameAudio {
 
     addAudioControls(container, (gain) => {
       volume = gain;
+      this.menu.setVolume(gain);
       this.mixer?.setVolume(gain);
     });
   }

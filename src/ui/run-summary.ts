@@ -10,6 +10,20 @@ export class RunSummary {
 
   constructor(private root: HTMLElement) {}
 
+  // Copy the winning frame before WebGL clears its drawing buffer.
+  capture(source: HTMLCanvasElement, head: { x: number; y: number }) {
+    const photo = this.root.querySelector('canvas')!;
+    const rect = source.getBoundingClientRect();
+    const w = Math.min(source.width, source.height * 0.7);
+    const h = w * photo.height / photo.width;
+    const x = (head.x - rect.left) * source.width / rect.width;
+    const y = (head.y - rect.top) * source.height / rect.height;
+    photo.getContext('2d')?.drawImage(source,
+      Math.max(0, Math.min(source.width - w, x - w / 2)),
+      Math.max(0, Math.min(source.height - h, y - h * 0.42)),
+      w, h, 0, 0, photo.width, photo.height);
+  }
+
   show(sim: Sim, recordEligible: boolean) {
     const modes = activeChallenges(sim.modifiers);
     recordEligible = recordEligible && modes.length === 0;
@@ -35,13 +49,7 @@ export class RunSummary {
     });
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
     this.root.innerHTML = `
-      <div class="verdict"><small>Heaven HR verdict</small><b>${verdict}</b></div>
-      <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
-      ${recordEligible ? '' : `<p class="run-practice">${modes.join(' + ') || 'Practice'} · Personal bests paused</p>`}
-      <div class="badges" aria-label="Run badges">
-        ${badges.map((badge) => `<span>★ ${badge}</span>`).join('') || 'No badges issued. You may appeal in 400 years.'}
-      </div>
-      <div class="run-details">
+      <div class="report">
         <div>
           <dl class="run-values">
             ${value('Climb time', formatClimbTime(elapsedMs))}
@@ -49,21 +57,37 @@ export class RunSummary {
             ${value('Friendly fire', sim.friendlyFireDeaths)}
             ${value('Shrines built', sim.shrines.length)}
           </dl>
-          <h2>Personal bests</h2>
-          ${this.bests ? `<dl class="run-values">
-            ${value('Fastest climb', formatClimbTime(this.bests.fastestMs), newTime)}
-            ${value('Fewest deaths', this.bests.fewestDeaths, newDeaths)}
-          </dl>` : '<p>Finish a standard climb to set a best.</p>'}
+          ${recordEligible ? '' : `<small>${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
+          <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
         </div>
-        <div class="run-causes">
-          <h2>Gary’s Pantheon</h2>
-          <p>${pantheon.join(' · ') || 'No gods on file. Gary credits his legs.'}</p>
-          <h2>Deaths by cause</h2>
-          ${causes.length ? `<dl class="run-values">
-            ${causes.map(({ label, count }) => value(label, count)).join('')}
-          </dl>` : '<p>Gary made it in one piece!</p>'}
+        <div class="snapshot">
+          <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
+          <b class="verdict">${verdict}</b>
         </div>
-      </div>`;
+      </div>
+      <details>
+        <summary>Badges, records &amp; incident log</summary>
+        <div class="badges">
+          ${badges.map((badge) => `<span>★ ${badge}</span>`).join('') || 'No badges issued. You may appeal in 400 years.'}
+        </div>
+        <div class="run-details">
+          <div>
+            <h2>Personal bests</h2>
+            ${this.bests ? `<dl class="run-values">
+              ${value('Fastest climb', formatClimbTime(this.bests.fastestMs), newTime)}
+              ${value('Fewest deaths', this.bests.fewestDeaths, newDeaths)}
+            </dl>` : '<p>Finish a standard climb to set a best.</p>'}
+          </div>
+          <div class="run-causes">
+            <h2>Gary’s Pantheon</h2>
+            <p>${pantheon.join(' · ') || 'No gods on file. Gary credits his legs.'}</p>
+            <h2>Deaths by cause</h2>
+            ${causes.length ? `<dl class="run-values">
+              ${causes.map(({ label, count }) => value(label, count)).join('')}
+            </dl>` : '<p>Gary made it in one piece!</p>'}
+          </div>
+        </div>
+      </details>`;
   }
 
   private readBests() {

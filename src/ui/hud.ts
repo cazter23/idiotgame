@@ -1,3 +1,4 @@
+import { icon } from './art';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
@@ -12,6 +13,7 @@ export class Hud {
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
   private ascent: HTMLElement;
+  private altitude: HTMLElement;
   private stats: HTMLElement;
   private msg: HTMLElement;
   private bubble: HTMLElement;
@@ -29,6 +31,9 @@ export class Hud {
     el('span', 'faith-label', this.faith).textContent = 'FAITH';
     const barWrap = el('div', 'faith-wrap', this.faith);
     const bar = el('div', 'faith-bar', barWrap);
+    this.faith.setAttribute('role', 'meter');
+    this.faith.setAttribute('aria-label', 'Faith');
+    this.faith.setAttribute('aria-valuemax', String(ENERGY.max));
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
     for (const cost of [POWERS.earth.cost, POWERS.boulder.cost]) {
@@ -37,7 +42,9 @@ export class Hud {
     }
     const maxGustCost = Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
     this.stats = el('div', 'stats', top);
-    this.ascent = el('div', 'ascent-fill', el('div', 'ascent', top));
+    const route = el('div', 'route', this.root);
+    this.ascent = el('div', 'ascent-fill', el('div', 'ascent', route));
+    this.altitude = el('div', 'altitude', route);
     this.msg = el('div', 'msg', this.root);
     this.bubble = el('div', 'bubble', this.root);
     this.drown = el('div', 'drown', this.root);
@@ -45,14 +52,11 @@ export class Hud {
     this.card = el('div', 'card', this.root);
     this.cardTitle = el('div', 'card-title', this.card);
     this.cardSub = el('div', 'card-sub', this.card);
+    for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     el('div', 'controls', this.root).innerHTML =
-      `<span><svg viewBox="0 0 32 32"><path d="M3 12h16a5 5 0 1 0-5-5M2 18h24a4 4 0 1 0-4-4M6 24h11a3 3 0 1 1-3 3"/></svg>
-        Gust <b>Drag</b> <small>${POWERS.gust.baseCost}–${maxGustCost}</small></span>
-       <span><svg viewBox="0 0 32 32"><path fill="#cb844d" d="M7 13h18l3 16H4z"/><path fill="#ade459" d="M4 10h24v6H4z"/><path d="M12 6l4-4 4 4"/></svg>
-        Raise earth <b>Right-click / Q</b> <small>${POWERS.earth.cost}</small></span>
-       <span><svg viewBox="0 0 32 32"><path fill="#aebbd0" d="M3 18l5-9 13-2 8 11-5 10H8z"/><path d="M9 17l4-5h5M16 1v3M6 3l2 3M26 3l-2 3"/></svg>
-        Boulder <b>F / Space</b> <small>${POWERS.boulder.cost}</small></span>
-       <span class="shortcuts">R Restart · P Pause</span>`;
+      `<span>${icon('gust')}Gust<b>Drag <small>${POWERS.gust.baseCost}–${maxGustCost}</small></b></span>
+       <span>${icon('earth')}Earth<b>Q <small>${POWERS.earth.cost}</small></b></span>
+       <span>${icon('boulder')}Boulder<b>Space <small>${POWERS.boulder.cost}</small></b></span>`;
   }
 
   reset() {
@@ -63,6 +67,15 @@ export class Hud {
   onEvents(events: SimEvent[]) {
     for (const e of events) {
       switch (e.type) {
+        case 'gust':
+          this.pulse('gust', 'translateX(9px)');
+          break;
+        case 'pillar':
+          this.pulse('earth', 'translateY(-9px)');
+          break;
+        case 'boulderLanded':
+          if (e.god) this.pulse('boulder', 'translateY(4px) scaleY(.8)');
+          break;
         case 'death':
           this.showDeath(e.cause);
           break;
@@ -76,6 +89,13 @@ export class Hud {
     }
   }
 
+  private pulse(power: string, transform: string) {
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.root.parentElement?.querySelectorAll<SVGElement>(`[data-power="${power}"]`).forEach(svg => {
+      svg.animate([{ transform: 'none' }, { transform }, { transform: 'none' }], 210);
+    });
+  }
+
   private showDeath(cause: string) {
     this.cardTitle.textContent = 'GARY DIED';
     this.cardSub.textContent = cause;
@@ -86,6 +106,8 @@ export class Hud {
     preview?.touch?.update(sim.powers);
     const now = sim.now;
     const energyPct = (sim.powers.energy / ENERGY.max) * 100;
+    this.faith.setAttribute('aria-valuenow', String(Math.round(sim.powers.energy)));
+    this.faith.classList.toggle('low', sim.powers.energy < POWERS.gust.baseCost);
     this.faithFill.style.width = `${energyPct}%`;
     this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
 
@@ -107,9 +129,10 @@ export class Hud {
 
     const progress = (sim.gary.x - sim.level.start.x) / (sim.level.summitX - sim.level.start.x);
     this.ascent.style.width = Math.max(0, Math.min(1, progress)) * 100 + '%';
-    this.stats.innerHTML =
-      `Altitude <b>${sim.altitude.toFixed(0)} m</b> <span class="dim">(best ${sim.bestAlt.toFixed(0)} m)</span>` +
-      `<br>Deaths <b>${sim.deaths}</b> &nbsp; Shrines <b>${sim.shrines.length}</b>`;
+    const altitude = `${sim.altitude.toFixed(0)} m`;
+    if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;
+    const stats = `Deaths ${sim.deaths}` + (sim.shrines.length ? ` · Shrines ${sim.shrines.length}` : '');
+    if (this.stats.textContent !== stats) this.stats.textContent = stats;
 
     const m = sim.message_;
     if (now < m.until) {
@@ -122,7 +145,10 @@ export class Hud {
     const speaking = now < g.speech.until && g.speech.text;
     this.bubble.classList.toggle('show', !!speaking);
     if (speaking) {
-      if (this.bubble.textContent !== g.speech.text) this.bubble.textContent = g.speech.text;
+      const shout = g.speech.text.startsWith('!');
+      this.bubble.classList.toggle('shout', shout);
+      const line = shout ? g.speech.text.slice(1).trim() : g.speech.text;
+      if (this.bubble.textContent !== line) this.bubble.textContent = line;
       this.bubble.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
     }
     const drowning = g.drown > 0.05 && g.alive;

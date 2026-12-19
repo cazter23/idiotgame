@@ -1,10 +1,11 @@
+import { art } from './art';
 import { challenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import { RunSummary } from './run-summary';
 import './pause.css';
 
-export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'settings' | 'summary';
-type MenuView = 'menu' | 'title' | 'settings' | 'summary';
+export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'challenges' | 'settings' | 'summary';
+type MenuView = 'menu' | 'title' | 'challenges' | 'settings' | 'summary';
 
 const touch = () => matchMedia('(pointer: coarse)').matches;
 
@@ -13,12 +14,14 @@ const HEADINGS: Record<MenuView, string> = {
   menu: 'Paused',
   title: 'Keep Gary Alive',
   settings: 'Settings',
+  challenges: 'Challenges',
   summary: 'Junior God Performance Review',
 };
 const TOUCH_HELP = '<b>Drag</b> for a gust of wind<br><b>Raise earth</b> or <b>Drop boulder</b>, then tap a spot';
 const DESKTOP_HELP = '<b>Left-drag</b> gust of wind<br><b>Right-click / Q</b> raise earth · <b>F / Space</b> drop boulder';
 
 interface PauseHooks {
+  onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onChange: (paused: boolean) => void;
   tuning: boolean;
   onStart: (selected: Modifiers) => void;
@@ -51,6 +54,9 @@ export class Pause {
     showTitle: boolean,
   ) {
     const isTouch = touch();
+    container.style.setProperty('--camp', `url("${art}camp.webp")`);
+    container.style.setProperty('--wing', `url("${art}wing.svg")`);
+    container.style.setProperty('--beanie', `url("${art}beanie.svg")`);
     this.audioControls = container.querySelector<HTMLElement>('.audio-controls')!;
     this.button = el('button', 'pause-btn', container);
     this.button.type = 'button';
@@ -83,12 +89,19 @@ export class Pause {
       : DESKTOP_HELP + '<br><b>R</b> restart · <b>P</b> pause · <b>M</b> mute';
 
     const titleView = el('div', 'title-view', this.panel);
-    el('p', 'title-pitch', titleView).textContent = "Gary wants to touch the sun. You're the junior god keeping him alive.";
-    const options = el('fieldset', 'challenges', titleView);
-    el('legend', '', options).textContent = 'Optional challenges';
-    const status = el('p', 'challenge-status', titleView);
+    const titleActions = el('div', 'pause-buttons', titleView);
+    const start = action(titleActions, 'Start climb', () => this.start(), true);
+    const choose = action(titleActions, 'Challenges', () => this.set('challenges'));
+    action(titleActions, 'Settings', () => this.openSettings());
+
+    const challengeView = el('div', 'challenge-view', this.panel);
+    const options = el('fieldset', 'challenges', challengeView);
+    el('legend', '', options).textContent = 'Combine any assignments';
+    const status = el('p', 'challenge-status', challengeView);
     status.setAttribute('aria-live', 'polite');
     const updateStatus = () => {
+      const count = activeChallenges(this.selected).length;
+      choose.textContent = count ? `Challenges (${count})` : 'Challenges';
       status.textContent = activeChallenges(this.selected).length
         ? 'Challenge climb · Personal bests paused'
         : hooks.tuning ? 'Practice · Personal bests paused' : 'Standard climb · Personal bests enabled';
@@ -106,12 +119,9 @@ export class Pause {
       });
     }
     updateStatus();
-    const titleActions = el('div', 'pause-buttons menu-actions', titleView);
-    const start = action(titleActions, 'Start', () => this.start(), true);
-    action(titleActions, 'Settings', () => this.openSettings());
-    el('div', 'pause-help', titleView).innerHTML = isTouch
-      ? TOUCH_HELP + '<br><b>Restart</b> for a fresh climb · <b>❚❚</b> to pause'
-      : DESKTOP_HELP + '<br><b>R</b> restart · <b>Esc</b> pause menu · <b>M</b> mute';
+    const challengeActions = el('div', 'pause-buttons', challengeView);
+    const done = action(challengeActions, 'Back', () => this.set('title'));
+    action(challengeActions, 'Start climb', () => this.start(), true);
 
     const settingsView = el('div', 'settings-view', this.panel);
     const sound = el('div', 'settings-row', settingsView);
@@ -122,7 +132,8 @@ export class Pause {
     const shake = el('input', 'settings-toggle', shakeLabel);
     shake.type = 'checkbox';
     try {
-      shake.checked = localStorage.getItem(SHAKE_KEY) !== 'off';
+      const saved = localStorage.getItem(SHAKE_KEY);
+      shake.checked = saved === null ? !matchMedia('(prefers-reduced-motion: reduce)').matches : saved !== 'off';
     } catch {
       shake.checked = true;
     }
@@ -135,6 +146,7 @@ export class Pause {
         // Apply the preference for this session when storage is unavailable.
       }
     });
+    el('div', 'pause-help', settingsView).innerHTML = isTouch ? TOUCH_HELP : DESKTOP_HELP;
     const back = action(el('div', 'pause-buttons settings-actions', settingsView),
       'Back', () => this.set(this.returnFromSettings), true);
 
@@ -152,12 +164,21 @@ export class Pause {
     action(summaryActions, 'Title screen', toTitle);
     action(pauseActions, 'Title screen', toTitle);
 
-    this.views = { menu: pauseView, title: titleView, settings: settingsView, summary: summaryView };
-    this.firstButton = { menu: resume, title: start, settings: back, summary: again };
+    this.views = { menu: pauseView, title: titleView, challenges: challengeView, settings: settingsView, summary: summaryView };
+    this.firstButton = { menu: resume, title: start, challenges: done, settings: back, summary: again };
 
     // Menu buttons handle Space themselves. It must not double as a boulder shortcut.
     this.menu.addEventListener('keydown', (event) => {
-      if (event.key === ' ' && this.state !== 'title') event.stopPropagation();
+      if (event.key === 'Tab') {
+        const nodes = [...this.menu.querySelectorAll<HTMLElement>('button, input, summary')]
+          .filter(node => node.getClientRects().length && !node.matches(':disabled'));
+        const index = nodes.indexOf(document.activeElement as HTMLElement);
+        if (index < 0 || index === (event.shiftKey ? 0 : nodes.length - 1)) {
+          event.preventDefault();
+          nodes[event.shiftKey ? nodes.length - 1 : 0]?.focus();
+        }
+      }
+      if (event.key === ' ' && (this.state !== 'title' || event.target instanceof HTMLButtonElement)) event.stopPropagation();
     });
     window.addEventListener('keydown', (event) => this.onKey(event));
 
@@ -177,7 +198,8 @@ export class Pause {
   }
 
   get onTitleScreen() {
-    return this.state === 'title';
+    return this.state === 'title' || this.state === 'challenges' ||
+      (this.state === 'settings' && this.returnFromSettings === 'title');
   }
 
   get paused() {
@@ -185,7 +207,7 @@ export class Pause {
   }
 
   get canRestart() {
-    return this.state !== 'title' && this.state !== 'settings';
+    return this.state !== 'title' && this.state !== 'settings' && this.state !== 'challenges';
   }
 
   private start() {
@@ -203,7 +225,8 @@ export class Pause {
     this.summary.show(this.getSim(), recordEligible);
   }
 
-  showSummary() {
+  showSummary(canvas: HTMLCanvasElement, head: { x: number; y: number }) {
+    this.summary.capture(canvas, head);
     this.set('summary');
   }
 
@@ -225,6 +248,10 @@ export class Pause {
       return;
     }
     if (this.state === 'summary') return;
+    if (this.state === 'challenges') {
+      if (event.key === 'Escape') this.set('title');
+      return;
+    }
     if (event.key === 'Escape' && this.state === 'settings') {
       event.preventDefault();
       this.set(this.returnFromSettings);
@@ -241,6 +268,10 @@ export class Pause {
 
   private set(state: PauseState) {
     if (state === this.state) return;
+    if (state === 'summary') this.hooks.onCue('stamp');
+    else if (state === 'running' && (this.state === 'title' || this.state === 'challenges' || this.state === 'summary')) {
+      this.hooks.onCue('start');
+    } else if (this.state !== 'running' || state !== 'title') this.hooks.onCue('paper');
     const was = this.paused;
     if (state === 'running' && this.menu.contains(document.activeElement)) {
       (document.activeElement as HTMLElement)?.blur();
@@ -256,7 +287,7 @@ export class Pause {
     this.menu.classList.toggle('show', view !== null);
     this.button.classList.toggle('active', this.paused);
     this.container.classList.toggle('menu-open', view !== null);
-    this.container.classList.toggle('menu-title', view === 'title');
+    this.container.classList.toggle('menu-title', this.onTitleScreen);
     this.menu.dataset.view = view ?? '';
     if (view === 'settings') this.audioSlot.append(this.audioControls);
     else if (this.audioControls.parentElement !== this.container) this.container.append(this.audioControls);
@@ -274,7 +305,7 @@ export class Pause {
     if (view) {
       this.panel.scrollTop = 0;
       this.heading.textContent = HEADINGS[view];
-      if (view === 'title') this.heading.innerHTML = '<span>Keep Gary</span> Alive';
+      if (view === 'title') this.heading.innerHTML = `<img alt="Keep Gary Alive" src="${art}logo.webp">`;
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       this.firstButton[view].focus({ preventScroll: true });
     }

@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173), then choose **Start**. Enter and Space also start a climb.
+Open the URL Vite prints (usually http://localhost:5173), then choose **Start climb**. Enter and Space also start a climb.
 
 | Input | Action |
 | --- | --- |
@@ -33,7 +33,7 @@ also pauses itself when you switch tabs, click away, or turn your phone upright.
 
 All powers cost **Faith** (the yellow bar), which regenerates. Use **Settings** from the title or pause menu to
 adjust sound and screen shake. **M** toggles mute on a keyboard. The browser remembers your settings, fastest
-full climb, and fewest deaths. At the summit you can review what happened and choose **Climb again** or
+full climb, and fewest deaths. At the summit, expand **Badges, records & incident log** for the full breakdown and choose **Climb again** or
 **Title screen**.
 
 Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, storm cloud ≈ 6400, summit ≈ 6550).
