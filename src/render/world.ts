@@ -508,7 +508,7 @@ export class WorldView {
     this.cloudMat.emissive.copy(a.cloudGlow);
   }
 
-  update(dt: number, t: number) {
+  update(dt: number, t: number, alpha = 1) {
     this.breeze.value = t;
     const sim = this.sim;
     // Each hazard's moving part: made when the hazard appears, dropped when it's gone.
@@ -523,7 +523,7 @@ export class WorldView {
         this.followers.set(h.id, f);
         this.dynamic.add(f.object);
       }
-      f.update(sim, dt, t);
+      f.update(sim, dt, t, alpha);
     }
     for (const [id, f] of this.followers) {
       if (!seen.has(id)) {
