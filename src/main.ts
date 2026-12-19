@@ -3,6 +3,7 @@ import { Sim, type Modifiers } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
 import { setScreenShake } from './render/fx';
+import { TitleScene } from './render/title-scene';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { Input } from './ui/input';
@@ -73,6 +74,7 @@ async function boot() {
   let last = performance.now();
   let acc = 0;
 
+  let title: TitleScene | undefined;
   const pause = new Pause(container, () => sim, {
     onCue: cue => audio.menu.play(cue),
     onChange: (paused) => {
@@ -82,7 +84,15 @@ async function boot() {
     },
     tuning,
     onRestart: restart,
-    onStart: (selected) => {
+    onStart: (selected, still) => {
+      if (still) {
+        // Copy in the same turn as the draw. WebGL discards the buffer after compositing.
+        title ??= new TitleScene();
+        title.render(renderer.renderer, 0);
+        still.width = renderer.canvas.width;
+        still.height = renderer.canvas.height;
+        still.getContext('2d')?.drawImage(renderer.canvas, 0, 0);
+      }
       modifiers = selected;
       resetClimb();
     },
@@ -94,6 +104,13 @@ async function boot() {
     },
     onScreenShake: setScreenShake,
   }, !skipTitle);
+
+  let titleFrame = -Infinity;
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const redraw = () => { titleFrame = -Infinity; };
+  window.addEventListener('resize', redraw);
+  document.addEventListener('visibilitychange', redraw);
+  reduce.addEventListener('change', redraw);
 
   function frame(t: number) {
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
@@ -127,8 +144,15 @@ async function boot() {
         review = true;
       }
     }
-    // The illustrated cover obscures the entire WebGL scene.
-    if (!pause.onTitleScreen) {
+    if (pause.onTitleScreen) {
+      const elapsed = t - titleFrame;
+      if (!document.hidden && (!Number.isFinite(titleFrame) || (!reduce.matches && elapsed >= 33))) {
+        title ??= new TitleScene();
+        title.render(renderer.renderer, Number.isFinite(titleFrame) ? Math.min(.1, elapsed / 1000) : 0);
+        titleFrame = t;
+      }
+    } else {
+      titleFrame = -Infinity;
       renderer.render(pause.paused ? 0 : dt, input, false, acc / TICK_MS);
       hud.update(sim, renderer, input);
       if (review) pause.showSummary(renderer.canvas, renderer.garyHeadScreen());
