@@ -1,9 +1,25 @@
 import * as THREE from 'three';
-import { outline, part, toon } from './materials';
-import { cloneAsset, cloneRawAsset, type AssetId } from './assets';
+import type { DeathKind } from '../sim/gary';
+import type { PowerKind } from '../sim/powers';
+import { BIOME_BLEND, RIDGE_X, biomeAt } from './biomes';
+import { makeContactShadow, outline, part, toon, toonCraft, type CraftGrain } from './materials';
+import { cloneAsset, type AssetId } from './assets';
 
-// 3D models for the bear, boulders and props (Gary's is in gary-model.ts). They clone preloaded CC0
-// glTF assets synchronously and fall back to primitives if an asset fails to load.
+// 3D models for the bear, boulders and props (Gary's is in gary-model.ts). Environment scenery clones
+// preloaded CC0 glTF assets synchronously with primitive fallbacks; hero creatures and shrines/graves are sculpted.
+
+function craftPart(
+  geo: THREE.BufferGeometry,
+  color: number,
+  grain: CraftGrain,
+  opts: { outline?: number | false; ink?: number; castShadow?: boolean; emissive?: number; side?: THREE.Side } = {},
+) {
+  const m = new THREE.Mesh(geo, toonCraft(color, grain, { emissive: opts.emissive, side: opts.side }));
+  m.castShadow = opts.castShadow ?? true;
+  m.receiveShadow = true;
+  if (opts.outline !== false) outline(m, opts.outline ?? 0.03, opts.ink);
+  return m;
+}
 
 export const COLORS = {
   bear: 0x7a4b2a,
@@ -31,127 +47,186 @@ export interface BearRig {
   head: THREE.Group;
   legs: THREE.Group[];
   eyes: THREE.Mesh[];
+  brows: THREE.Group[];
+  jaw: THREE.Group;
 }
 
-// Every bear's eyes are the same shape, so they share them (each climb makes new bears, and their own eyes
-// used to stay on the GPU).
-const BEAR_EYE = new THREE.SphereGeometry(0.06, 10, 8);
-const BEAR_PUPIL = new THREE.SphereGeometry(0.032, 8, 6);
+// Module-level shared geometries so every climb reuses them with zero per-spawn GPU allocations.
+const BEAR_GEO = {
+  torso: new THREE.SphereGeometry(0.5, 18, 14),
+  belly: new THREE.SphereGeometry(0.4, 14, 12),
+  chest: new THREE.SphereGeometry(0.32, 12, 10),
+  hump: new THREE.SphereGeometry(0.3, 12, 10),
+  tail: new THREE.SphereGeometry(0.14, 10, 8),
+  head: new THREE.SphereGeometry(0.35, 18, 14),
+  ear: new THREE.SphereGeometry(0.135, 12, 8),
+  earInner: new THREE.SphereGeometry(0.085, 10, 6),
+  cheek: new THREE.SphereGeometry(0.15, 10, 8),
+  snout: new THREE.SphereGeometry(0.185, 14, 10),
+  nose: new THREE.SphereGeometry(0.072, 12, 8),
+  chin: new THREE.SphereGeometry(0.13, 12, 8),
+  mouthIn: new THREE.SphereGeometry(0.105, 10, 8),
+  tooth: new THREE.ConeGeometry(0.022, 0.065, 6),
+  eye: new THREE.SphereGeometry(0.068, 12, 10),
+  pupil: new THREE.SphereGeometry(0.034, 8, 6),
+  catchlight: new THREE.SphereGeometry(0.015, 6, 5),
+  brow: new THREE.CapsuleGeometry(0.028, 0.11, 4, 8),
+  leg: new THREE.CylinderGeometry(0.14, 0.165, 0.36, 10),
+  paw: new THREE.SphereGeometry(0.155, 10, 8),
+  claw: new THREE.ConeGeometry(0.026, 0.075, 6),
+};
 
-/** A big friendly-looking bear, built facing +x. Body size matches the 74x44 px physics box. */
-export function makeBear(): BearRig {
+const BEAR_PALETTES = {
+  meadow: { coat: 0x8b522c, belly: 0xc99662, snout: 0xdcb27e, earInner: 0xd99b7c, brow: 0x4b2916, claw: 0xf4ecd8 },
+  alpine: { coat: 0x736358, belly: 0xb6a492, snout: 0xc9b8a4, earInner: 0xb88b7d, brow: 0x3b312b, claw: 0xf4ecd8 },
+} as const;
+
+/** A chunky sculpted storybook bear, built facing +x. Body size matches the 74x44 px physics box. */
+export function makeBear(alpine = false): BearRig {
+  const pal = alpine ? BEAR_PALETTES.alpine : BEAR_PALETTES.meadow;
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
 
-  const raw = cloneRawAsset('bear');
-  if (raw) {
-    const scale = 0.96;
-    const rigWrap = new THREE.Group();
-    rigWrap.scale.setScalar(scale);
-    rigWrap.position.y = -0.56;
-    body.add(rigWrap);
+  const torso = craftPart(BEAR_GEO.torso, pal.coat, 'fur', { outline: 0.035 });
+  torso.scale.set(1.58, 0.94, 0.96);
+  torso.position.y = 0.04;
+  body.add(torso);
 
-    const torso = raw.getObjectByName('torso');
-    const headMesh = raw.getObjectByName('head');
-    const legNames = ['legFL', 'legFR', 'legBL', 'legBR'];
-    const legMeshes = legNames.map((n) => raw.getObjectByName(n));
+  const belly = craftPart(BEAR_GEO.belly, pal.belly, 'fur', { outline: false });
+  belly.scale.set(1.18, 0.72, 0.78);
+  belly.position.set(0.12, -0.1, 0);
+  body.add(belly);
 
-    if (torso && headMesh && legMeshes.every(Boolean)) {
-      const styleMesh = (obj: THREE.Object3D, thickness: number) => {
-        obj.traverse((o) => {
-          const m = o as THREE.Mesh;
-          if (!m.isMesh || m.name === 'outline') return;
-          m.castShadow = true;
-          m.receiveShadow = true;
-          outline(m, thickness / scale);
-        });
-      };
+  const chest = craftPart(BEAR_GEO.chest, pal.belly, 'fur', { outline: false });
+  chest.scale.set(0.9, 1.0, 0.96);
+  chest.position.set(0.48, 0.02, 0);
+  body.add(chest);
 
-      styleMesh(torso, 0.026);
-      rigWrap.add(torso);
+  const hump = craftPart(BEAR_GEO.hump, pal.coat, 'fur', { outline: 0.028 });
+  hump.scale.set(1.3, 0.85, 0.9);
+  hump.position.set(0.26, 0.34, 0);
+  body.add(hump);
 
-      const head = new THREE.Group();
-      head.position.copy(headMesh.position);
-      headMesh.position.set(0, 0, 0);
-      styleMesh(headMesh, 0.024);
-      head.add(headMesh);
-      rigWrap.add(head);
-
-      // Expressive cartoon eyes mounted on the head so scared bulging reads clearly from side-on.
-      const eyes: THREE.Mesh[] = [];
-      for (const z of [-0.21, 0.05]) {
-        const eye = part(BEAR_EYE, 0xffffff, { outline: 0.014 });
-        eye.position.set(0.27, 0.11, z);
-        const pupil = new THREE.Mesh(BEAR_PUPIL, toon(COLORS.ink));
-        pupil.position.set(0.044, 0, z > 0 ? 0.012 : -0.012);
-        eye.add(pupil);
-        head.add(eye);
-        eyes.push(eye);
-      }
-
-      const legs: THREE.Group[] = [];
-      for (const lm of legMeshes) {
-        const pivot = new THREE.Group();
-        pivot.position.copy(lm!.position);
-        lm!.position.set(0, 0, 0);
-        styleMesh(lm!, 0.022);
-        pivot.add(lm!);
-        rigWrap.add(pivot);
-        legs.push(pivot);
-      }
-
-      return { root, body, head, legs, eyes };
-    }
+  if (alpine) {
+    // Frost-dusted shoulder tuft distinguishes the high-mountain grizzly at a glance.
+    const frost = craftPart(BEAR_GEO.hump, 0xdde5ec, 'fur', { outline: false });
+    frost.scale.set(0.92, 0.36, 0.72);
+    frost.position.set(0.24, 0.51, 0);
+    body.add(frost);
   }
 
-  // Primitive fallback if bear.glb failed to load.
-  const torso = part(new THREE.SphereGeometry(0.5, 20, 14), COLORS.bear, { outline: 0.04 });
-  torso.scale.set(1.75, 1.0, 1.0);
-  torso.position.y = 0.05;
-  body.add(torso);
+  const tail = craftPart(BEAR_GEO.tail, pal.coat, 'fur', { outline: 0.025, castShadow: false });
+  tail.position.set(-0.82, 0.08, 0);
+  body.add(tail);
+
   const head = new THREE.Group();
-  head.position.set(0.8, 0.3, 0);
+  head.position.set(0.74, 0.28, 0);
   body.add(head);
-  head.add(part(new THREE.SphereGeometry(0.36, 18, 14), COLORS.bear, { outline: 0.035 }));
-  for (const z of [-0.2, 0.2]) {
-    const ear = part(new THREE.SphereGeometry(0.12, 10, 8), COLORS.bear, { outline: 0.025 });
-    ear.position.set(-0.05, 0.3, z);
+
+  const skull = craftPart(BEAR_GEO.head, pal.coat, 'fur', { outline: 0.032 });
+  skull.scale.set(1.06, 0.96, 1.0);
+  head.add(skull);
+
+  for (const z of [-0.22, 0.22]) {
+    const ear = craftPart(BEAR_GEO.ear, pal.coat, 'fur', { outline: 0.024, castShadow: false });
+    ear.scale.set(0.7, 1.0, 1.0);
+    ear.position.set(-0.08, 0.29, z);
+    const pad = new THREE.Mesh(BEAR_GEO.earInner, toon(pal.earInner));
+    pad.scale.set(0.55, 0.9, 0.9);
+    pad.position.set(0.04, 0, 0);
+    ear.add(pad);
     head.add(ear);
   }
-  const snout = part(new THREE.SphereGeometry(0.17, 12, 10), COLORS.bearLight, { outline: 0.025 });
-  snout.position.set(0.3, -0.06, 0);
-  snout.scale.set(1.2, 0.85, 1);
+
+  for (const z of [-0.24, 0.24]) {
+    const cheek = craftPart(BEAR_GEO.cheek, pal.belly, 'fur', { outline: 0.02, castShadow: false });
+    cheek.scale.set(1.05, 0.72, 0.85);
+    cheek.position.set(0.05, -0.11, z);
+    head.add(cheek);
+  }
+
+  const snout = craftPart(BEAR_GEO.snout, pal.snout, 'fur', { outline: 0.024 });
+  snout.scale.set(1.15, 0.76, 0.92);
+  snout.position.set(0.27, -0.04, 0);
   head.add(snout);
-  const nose = new THREE.Mesh(new THREE.SphereGeometry(0.065, 10, 8), toon(COLORS.ink));
-  nose.position.set(0.5, 0.0, 0);
+
+  const nose = new THREE.Mesh(BEAR_GEO.nose, toon(COLORS.ink));
+  nose.scale.set(0.9, 0.75, 1.15);
+  nose.position.set(0.46, 0.03, 0);
   head.add(nose);
+
+  for (const z of [-0.06, 0.06]) {
+    const upperTooth = new THREE.Mesh(BEAR_GEO.tooth, toon(pal.claw));
+    upperTooth.rotation.z = Math.PI;
+    upperTooth.position.set(0.35, -0.125, z);
+    head.add(upperTooth);
+  }
+
+  const jaw = new THREE.Group();
+  jaw.position.set(0.24, -0.14, 0);
+  const chin = craftPart(BEAR_GEO.chin, pal.snout, 'fur', { outline: 0.02 });
+  chin.scale.set(1.05, 0.45, 0.8);
+  chin.position.set(0.06, -0.03, 0);
+  const mouthIn = new THREE.Mesh(BEAR_GEO.mouthIn, toon(0x3a1c1e));
+  mouthIn.scale.set(0.95, 0.36, 0.65);
+  mouthIn.position.set(0.05, 0.02, 0);
+  jaw.add(chin, mouthIn);
+  for (const z of [-0.055, 0.055]) {
+    const tooth = new THREE.Mesh(BEAR_GEO.tooth, toon(pal.claw));
+    tooth.position.set(0.12, 0.035, z);
+    jaw.add(tooth);
+  }
+  head.add(jaw);
+
   const eyes: THREE.Mesh[] = [];
-  for (const z of [-0.17, 0.17]) {
-    const eye = part(BEAR_EYE, 0xffffff, { outline: 0.015 });
-    eye.position.set(0.2, 0.13, z);
-    const pupil = new THREE.Mesh(BEAR_PUPIL, toon(COLORS.ink));
-    pupil.position.set(0.045, 0, Math.sign(z) * 0.01);
-    eye.add(pupil);
+  const brows: THREE.Group[] = [];
+  for (const z of [-0.175, 0.175]) {
+    const eye = part(BEAR_GEO.eye, 0xffffff, { outline: 0.015 });
+    eye.position.set(0.2, 0.12, z);
+    const pupil = new THREE.Mesh(BEAR_GEO.pupil, toon(COLORS.ink));
+    pupil.position.set(0.048, 0, Math.sign(z) * 0.014);
+    const glint = new THREE.Mesh(BEAR_GEO.catchlight, toon(0xffffff, { emissive: 0xffffff }));
+    glint.position.set(0.066, 0.018, Math.sign(z) * 0.022);
+    eye.add(pupil, glint);
     head.add(eye);
     eyes.push(eye);
+
+    const brow = new THREE.Group();
+    brow.position.set(0.18, 0.23, z);
+    const browBar = part(BEAR_GEO.brow, pal.brow, { outline: 0.012, castShadow: false });
+    // Orient along local X so pitching brow.rotation.z lifts the snout-ward end (shocked) or lowers it (angry).
+    browBar.rotation.z = Math.PI / 2;
+    brow.add(browBar);
+    head.add(brow);
+    brows.push(brow);
   }
+
   const legs: THREE.Group[] = [];
   for (const [x, z] of [
-    [0.5, 0.25],
-    [0.5, -0.25],
-    [-0.5, 0.25],
-    [-0.5, -0.25],
+    [0.46, 0.26],
+    [0.46, -0.26],
+    [-0.46, 0.26],
+    [-0.46, -0.26],
   ]) {
     const pivot = new THREE.Group();
-    pivot.position.set(x, -0.15, z);
-    const leg = part(new THREE.CapsuleGeometry(0.14, 0.2, 4, 10), COLORS.bear, { outline: 0.03 });
-    leg.position.y = -0.2;
-    pivot.add(leg);
+    pivot.position.set(x, -0.14, z);
+    const leg = craftPart(BEAR_GEO.leg, pal.coat, 'fur', { outline: 0.028 });
+    leg.position.y = -0.18;
+    const paw = craftPart(BEAR_GEO.paw, pal.coat, 'fur', { outline: 0.022 });
+    paw.scale.set(1.22, 0.56, 1.0);
+    paw.position.set(0.04, -0.33, 0);
+    pivot.add(leg, paw);
+    for (const cz of [-0.065, 0, 0.065]) {
+      const claw = new THREE.Mesh(BEAR_GEO.claw, toon(pal.claw));
+      claw.rotation.z = -Math.PI / 2 - 0.15;
+      claw.position.set(0.19, -0.35, cz);
+      pivot.add(claw);
+    }
     body.add(pivot);
     legs.push(pivot);
   }
-  return { root, body, head, legs, eyes };
+  return { root, body, head, legs, eyes, brows, jaw };
 }
 
 // ------------------------------------------------------------------ Props
@@ -212,16 +287,23 @@ export function fitRockToCircle(model: THREE.Object3D, r: number): Float32Array 
 /** Sky rocks' halos, one per size, shared (a new one per rock stayed on the GPU after the rock was gone). */
 const haloShapes = new Map<number, THREE.TorusGeometry>();
 
+const BOULDER_TINT = {
+  meadow: 0x8d7b6b,
+  alpine: 0x8e877f,
+  ridge: 0xa6afbe,
+} as const;
+
 /** A lumpy low-poly boulder matching its physics circle radius r (units). */
-export function makeBoulder(r: number, god: boolean, variant = 0) {
+export function makeBoulder(r: number, god: boolean, variant = 0, simX = 3400) {
   const group = new THREE.Group();
+  const stoneColor = god ? 0x9aa4c2 : BOULDER_TINT[biomeAt(simX)];
   // Rock_3 is chunky and nearly round (~1.1:1.2:1.0). fitRockToCircle centres it and sizes it to the physics circle.
   const model = cloneAsset('rock3', {
     radius: r * 1.06,
     scaleXYZ: [1.0, 1.08, 1.0],
     groundBase: false,
     outline: 0.032,
-    tint: god ? 0x9aa4c2 : COLORS.rock,
+    tint: stoneColor,
     emissive: god ? 0x2a2410 : 0,
   });
 
@@ -240,7 +322,7 @@ export function makeBoulder(r: number, god: boolean, variant = 0) {
       v.multiplyScalar(n);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
-    const mesh = part(facet(g), god ? 0x9aa0bd : COLORS.rock, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
+    const mesh = part(facet(g), god ? 0x9aa0bd : stoneColor, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
     group.userData.reach = fitRockToCircle(mesh, r);
     group.add(mesh);
   }
@@ -627,67 +709,267 @@ export function makeCampPack() {
   return g;
 }
 
-// Shrines are made again every climb, so their flames share one shape rather than leaving a new one on the GPU.
-const SHRINE_FLAME = new THREE.ConeGeometry(0.12, 0.36, 8);
+const SHRINE_BIOME = {
+  meadow: { stoneA: 0x9a9083, stoneB: 0x82786c, cap: 0x64b648 },
+  alpine: { stoneA: 0x948d83, stoneB: 0x767067, cap: 0x87954a },
+  ridge: { stoneA: 0xa2aab7, stoneB: 0x7b8391, cap: 0xf2f6fa },
+} as const;
 
-/** A stone shrine with a little miracle flame: what Gary builds when he witnesses a miracle. */
-export function makeShrine() {
+// Shared shrine geometries so every climb reuses them with zero per-spawn GPU allocations.
+const SHRINE_GEO = {
+  plinth: new THREE.BoxGeometry(1.04, 0.16, 0.66),
+  pedestal: new THREE.BoxGeometry(0.78, 0.28, 0.5),
+  brazier: new THREE.CylinderGeometry(0.18, 0.12, 0.1, 8),
+  post: new THREE.CylinderGeometry(0.055, 0.068, 0.72, 7),
+  lintel: new THREE.BoxGeometry(1.06, 0.09, 0.44),
+  roofSlope: new THREE.BoxGeometry(0.68, 0.075, 0.58),
+  roofCap: new THREE.CylinderGeometry(0.06, 0.06, 0.6, 8),
+  flameOuter: new THREE.ConeGeometry(0.115, 0.36, 8),
+  flameInner: new THREE.ConeGeometry(0.062, 0.21, 7),
+  pinStem: new THREE.CylinderGeometry(0.032, 0.038, 0.42, 6),
+  pinHub: new THREE.SphereGeometry(0.062, 8, 6),
+  pinBlade: new THREE.BoxGeometry(0.13, 0.3, 0.025),
+  ribbon: new THREE.BoxGeometry(0.07, 0.34, 0.02),
+  monolith: facet(new THREE.CylinderGeometry(0.18, 0.24, 0.54, 6)),
+  monolithCap: new THREE.SphereGeometry(0.21, 8, 6),
+  cradle: new THREE.TorusGeometry(0.16, 0.04, 6, 12),
+  boulder: facet(new THREE.IcosahedronGeometry(0.22, 0)),
+  boulderHalo: new THREE.TorusGeometry(0.33, 0.028, 6, 20),
+};
+
+const PINWHEEL_COLORS = [0x5bc0eb, 0xff6b57, 0xffd23f, 0xfff3d6] as const;
+
+/** A biome-matched wayside shrine topped with whatever power Gary thinks saved him. */
+export function makeShrine(power: PowerKind = 'earth', simX = 0): THREE.Group {
   const g = new THREE.Group();
-  const model = cloneAsset('shrine', {
-    height: 1.55,
-    outline: 0.022,
-  });
-  if (model) {
-    g.add(model);
-    const flame = new THREE.Mesh(SHRINE_FLAME, toon(0xffb732, { emissive: 0xff7a00 }));
-    flame.position.y = 1.72;
-    flame.name = 'flame';
-    g.add(flame);
-    return g;
+  const pal = SHRINE_BIOME[biomeAt(simX)];
+  const snowy = simX >= RIDGE_X - BIOME_BLEND;
+
+  const shadow = makeContactShadow(0.58, 0.42);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  const plinth = part(SHRINE_GEO.plinth, pal.stoneB, { outline: 0.024 });
+  plinth.position.y = 0.08;
+  const pedestal = part(SHRINE_GEO.pedestal, pal.stoneA, { outline: 0.022 });
+  pedestal.position.y = 0.3;
+  const brazier = part(SHRINE_GEO.brazier, 0x5c534d, { outline: 0.018, castShadow: false });
+  brazier.position.set(0, 0.49, 0.06);
+  g.add(plinth, pedestal, brazier);
+
+  // Cozy layered miracle flame sheltered between the timber posts.
+  const flame = new THREE.Group();
+  flame.name = 'flame';
+  flame.position.set(0, 0.53, 0.06);
+  const outer = new THREE.Mesh(SHRINE_GEO.flameOuter, toon(0xff9f24, { emissive: 0xff5e00 }));
+  outer.position.y = 0.17;
+  const inner = new THREE.Mesh(SHRINE_GEO.flameInner, toon(0xfff2a6, { emissive: 0xffc83b }));
+  inner.position.set(0, 0.13, 0.048);
+  inner.scale.set(0.8, 0.72, 0.65);
+  flame.add(outer, inner);
+  g.add(flame);
+
+  // Rustic 2-post mini shelter / torii rooflet.
+  for (const x of [-0.31, 0.31]) {
+    const post = part(SHRINE_GEO.post, 0x825531, { outline: 0.02 });
+    post.position.set(x, 0.78, 0);
+    g.add(post);
+  }
+  const lintel = part(SHRINE_GEO.lintel, 0x6f4729, { outline: 0.02 });
+  lintel.position.set(0, 1.13, 0);
+  g.add(lintel);
+
+  for (const side of [-1, 1]) {
+    const slope = part(SHRINE_GEO.roofSlope, 0x5a463d, { outline: 0.02 });
+    slope.position.set(side * 0.28, 1.24, 0);
+    slope.rotation.z = -side * 0.36;
+    g.add(slope);
+  }
+  const ridgeBeam = part(SHRINE_GEO.roofCap, 0x4b3a33, { outline: 0.016 });
+  ridgeBeam.rotation.x = Math.PI / 2;
+  ridgeBeam.position.set(0, 1.35, 0);
+  g.add(ridgeBeam);
+
+  if (snowy) {
+    const snowCap = snowPart(SNOW_LUMP, 0.016);
+    snowCap.scale.set(0.56, 0.12, 0.32);
+    snowCap.position.set(0, 1.37, 0);
+    g.add(snowCap);
   }
 
-  // Primitive cairn fallback.
-  const sizes = [0.42, 0.32, 0.22];
-  let y = 0;
-  sizes.forEach((s, i) => {
-    const stone = part(new THREE.SphereGeometry(s, 10, 8), i % 2 ? 0x9b9186 : 0x837a70, { outline: 0.025 });
-    stone.scale.set(1, 0.55, 0.9);
-    stone.position.set(i % 2 ? 0.04 : -0.03, y + s * 0.5, 0);
-    y += s * 0.95;
-    g.add(stone);
-  });
-  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.1, 0.32, 8), toon(0xffa62b, { emissive: 0xff7a00 }));
-  flame.position.y = y + 0.2;
-  flame.name = 'flame';
-  g.add(flame);
+  // Power-specific silhouette topper perched above the rooflet.
+  if (power === 'gust') {
+    const stem = part(SHRINE_GEO.pinStem, 0x6f4729, { outline: 0.014 });
+    stem.position.set(0, 1.56, 0.02);
+    g.add(stem);
+
+    const spinner = new THREE.Group();
+    spinner.name = 'spinner';
+    spinner.position.set(0, 1.72, 0.1);
+    const hub = part(SHRINE_GEO.pinHub, 0xf2b134, { outline: 0.014, castShadow: false });
+    spinner.add(hub);
+    PINWHEEL_COLORS.forEach((col, i) => {
+      const bladeWrap = new THREE.Group();
+      bladeWrap.rotation.z = (i * Math.PI) / 2 + 0.3;
+      const blade = part(SHRINE_GEO.pinBlade, col, { outline: 0.012, castShadow: false });
+      blade.position.set(0.055, 0.17, 0);
+      blade.rotation.z = -0.18;
+      bladeWrap.add(blade);
+      spinner.add(bladeWrap);
+    });
+    g.add(spinner);
+
+    for (const [x, rz] of [
+      [-0.48, -0.22],
+      [0.48, 0.2],
+    ]) {
+      const rib = craftPart(SHRINE_GEO.ribbon, 0x5bc0eb, 'cloth', { outline: 0.012, castShadow: false });
+      rib.position.set(x, 0.94, 0.12);
+      rib.rotation.z = rz;
+      g.add(rib);
+    }
+  } else if (power === 'earth') {
+    const rock = part(SHRINE_GEO.monolith, pal.stoneA, { outline: 0.022 });
+    rock.position.set(0, 1.62, 0);
+    const cap = part(SHRINE_GEO.monolithCap, pal.cap, { outline: 0.018, emissive: snowy ? 0x1c2026 : 0 });
+    cap.scale.set(1.0, 0.45, 0.9);
+    cap.position.set(0, 1.88, 0);
+    g.add(rock, cap);
+  } else {
+    const cradle = part(SHRINE_GEO.cradle, pal.stoneB, { outline: 0.015 });
+    cradle.rotation.x = Math.PI / 2;
+    cradle.position.set(0, 1.4, 0);
+    const rock = part(SHRINE_GEO.boulder, 0x9aa4c2, { outline: 0.02, emissive: 0x2a2410 });
+    rock.position.set(0, 1.62, 0);
+    const halo = new THREE.Mesh(SHRINE_GEO.boulderHalo, toon(0xfff3a0, { emissive: 0xffd84a }));
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, 1.65, 0);
+    g.add(cradle, rock, halo);
+  }
   return g;
 }
 
-export function makeGrave() {
-  const model = cloneAsset('gravestone', {
-    height: 0.92,
-    outline: 0.02,
-  });
-  if (model) {
-    model.rotation.z = (Math.random() - 0.5) * 0.22;
-    return model;
+// Shared grave geometries so every climb reuses them with zero per-spawn GPU allocations.
+const GRAVE_GEO = {
+  stone: facet(new THREE.DodecahedronGeometry(1, 0)),
+  post: new THREE.BoxGeometry(0.13, 0.88, 0.1),
+  crossbar: new THREE.BoxGeometry(0.56, 0.11, 0.09),
+  bandage: new THREE.BoxGeometry(0.18, 0.15, 0.125),
+  splinter: new THREE.BoxGeometry(0.055, 0.28, 0.06),
+  gouge: new THREE.BoxGeometry(0.022, 0.24, 0.02),
+  pancake: new THREE.CylinderGeometry(0.38, 0.42, 0.12, 12),
+  halo: new THREE.TorusGeometry(0.28, 0.028, 6, 18),
+  spike: new THREE.ConeGeometry(0.075, 0.28, 5),
+  duckBody: new THREE.SphereGeometry(0.11, 10, 8),
+  duckHead: new THREE.SphereGeometry(0.078, 10, 8),
+  duckBeak: new THREE.ConeGeometry(0.032, 0.08, 6),
+  bolt: new THREE.BoxGeometry(0.07, 0.24, 0.04),
+};
+
+/** A crooked alpine grave memorial tailored to how Gary died and which biome he's in. */
+export function makeGrave(kind: DeathKind = 'splat', simX = 0): THREE.Group {
+  const g = new THREE.Group();
+  const pal = SHRINE_BIOME[biomeAt(simX)];
+
+  const shadow = makeContactShadow(0.42, 0.3);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Biome-matched pebble cairn base.
+  for (const [x, y, z, sx, sy, sz, shade] of [
+    [-0.18, 0.08, 0.06, 0.16, 0.11, 0.14, pal.stoneB],
+    [0.19, 0.07, 0.03, 0.15, 0.1, 0.13, pal.stoneA],
+    [0.02, 0.09, -0.1, 0.17, 0.11, 0.14, pal.stoneA],
+    [-0.02, 0.1, 0.12, 0.12, 0.08, 0.11, pal.stoneB],
+  ] as const) {
+    const pebble = part(GRAVE_GEO.stone, shade, { outline: 0.016, castShadow: false });
+    pebble.scale.set(sx, sy, sz);
+    pebble.position.set(x, y, z);
+    g.add(pebble);
   }
 
-  const g = new THREE.Group();
-  const shape = new THREE.Shape();
-  shape.moveTo(-0.25, 0);
-  shape.lineTo(-0.25, 0.4);
-  shape.absarc(0, 0.4, 0.25, Math.PI, 0, true);
-  shape.lineTo(0.25, 0);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.12, bevelEnabled: false });
-  geo.translate(0, 0, -0.06);
-  g.add(part(geo, 0xa5a5a5, { outline: 0.025 }));
-  const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.05, 0.26, 0.02), toon(0x5e5e5e));
-  crossV.position.set(0, 0.4, 0.07);
-  const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.18, 0.05, 0.02), toon(0x5e5e5e));
-  crossH.position.set(0, 0.45, 0.07);
-  g.add(crossV, crossH);
-  g.rotation.z = (Math.random() - 0.5) * 0.25;
+  if (kind === 'flattened' || kind === 'smitten') {
+    const slab = part(GRAVE_GEO.pancake, kind === 'smitten' ? 0x9aa4c2 : pal.stoneA, {
+      outline: 0.022,
+      emissive: kind === 'smitten' ? 0x2a2410 : 0,
+    });
+    slab.position.set(0, 0.2, 0);
+    g.add(slab);
+    if (kind === 'smitten') {
+      const halo = new THREE.Mesh(GRAVE_GEO.halo, toon(0xfff3a0, { emissive: 0xffd84a }));
+      halo.rotation.set(Math.PI / 2 - 0.18, 0.2, 0);
+      halo.position.set(0.04, 0.44, 0);
+      g.add(halo);
+    }
+    g.rotation.z = (Math.random() - 0.5) * 0.18;
+    return g;
+  }
+
+  const woodColor = kind === 'zapped' ? 0x322f38 : 0x825531;
+  const barColor = kind === 'zapped' ? 0x26242b : 0x6f4729;
+  const post = part(GRAVE_GEO.post, woodColor, { outline: 0.02 });
+  post.position.set(0, 0.5, 0);
+  const bar = part(GRAVE_GEO.crossbar, barColor, { outline: 0.018 });
+  bar.position.set(0, 0.68, 0.02);
+  bar.rotation.z = kind === 'mauled' ? -0.18 : 0.05;
+  g.add(post, bar);
+
+  if (kind === 'drowned') {
+    // Tiny yellow rubber ducky perched atop the crossbar so it stays visible above grass.
+    const duck = new THREE.Group();
+    duck.position.set(0.19, 0.8, 0.03);
+    duck.scale.setScalar(1.15);
+    duck.rotation.y = -0.35;
+    const dBody = part(GRAVE_GEO.duckBody, 0xffd93b, { outline: 0.012, castShadow: false });
+    dBody.scale.set(1.2, 0.85, 0.95);
+    const dHead = part(GRAVE_GEO.duckHead, 0xffd93b, { outline: 0.01, castShadow: false });
+    dHead.position.set(0.08, 0.11, 0);
+    const beak = new THREE.Mesh(GRAVE_GEO.duckBeak, toon(0xff7a2e));
+    beak.rotation.z = -Math.PI / 2;
+    beak.position.set(0.16, 0.1, 0);
+    duck.add(dBody, dHead, beak);
+    g.add(duck);
+  } else if (kind === 'mauled') {
+    // Three claw slashes across the post plus a snapped splinter jutting sideways.
+    for (const dx of [-0.035, 0, 0.035]) {
+      const gouge = new THREE.Mesh(GRAVE_GEO.gouge, toon(0x2e170d));
+      gouge.position.set(dx, 0.44, 0.058);
+      gouge.rotation.z = -0.22;
+      g.add(gouge);
+    }
+    const splinter = part(GRAVE_GEO.splinter, woodColor, { outline: 0.012, castShadow: false });
+    splinter.position.set(0.1, 0.92, 0.01);
+    splinter.rotation.z = -0.65;
+    g.add(splinter);
+  } else if (kind === 'zapped') {
+    // Golden lightning bolt zig beside the charred post.
+    const boltMat = toon(0xffe14d, { emissive: 0xffb300 });
+    const b1 = new THREE.Mesh(GRAVE_GEO.bolt, boltMat);
+    b1.position.set(0.24, 0.96, 0.06);
+    b1.rotation.z = -0.35;
+    const b2 = new THREE.Mesh(GRAVE_GEO.bolt, boltMat);
+    b2.position.set(0.27, 0.82, 0.06);
+    b2.rotation.z = 0.65;
+    b2.scale.y = 0.68;
+    const b3 = new THREE.Mesh(GRAVE_GEO.bolt, boltMat);
+    b3.position.set(0.26, 0.67, 0.06);
+    b3.rotation.z = -0.4;
+    g.add(b1, b2, b3);
+  } else {
+    // Crisp white cartoon bandage wrapped across the crossbar ('splat', 'flung', and 'spiked').
+    const band = craftPart(GRAVE_GEO.bandage, 0xf5f1e6, 'cloth', { outline: 0.012, castShadow: false });
+    band.position.set(0, 0.68, 0.025);
+    band.rotation.z = 0.35;
+    g.add(band);
+    if (kind === 'spiked') {
+      const spike = part(GRAVE_GEO.spike, pal.stoneB, { outline: 0.014 });
+      spike.position.set(0.24, 0.24, 0.1);
+      spike.rotation.z = -0.25;
+      g.add(spike);
+    }
+  }
+
+  g.rotation.z = (Math.random() - 0.5) * 0.18;
   return g;
 }
 
@@ -737,37 +1019,73 @@ export function makeSparkle() {
   return new THREE.Mesh(SPARKLE_SHAPE, SPARKLE_MAT);
 }
 
+const STORM_GEO = {
+  puff: new THREE.SphereGeometry(1, 14, 10),
+  glow: new THREE.PlaneGeometry(3.2, 2.0),
+};
+let stormGlowTex: THREE.CanvasTexture | null | undefined;
+function getStormGlowTex(): THREE.CanvasTexture | null {
+  if (stormGlowTex !== undefined) return stormGlowTex;
+  if (typeof document === 'undefined') return (stormGlowTex = null);
+  const size = 128;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 240, 122, 0.95)');
+  grad.addColorStop(0.45, 'rgba(255, 200, 48, 0.42)');
+  grad.addColorStop(1, 'rgba(255, 190, 40, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return (stormGlowTex = tex);
+}
+
 /**
  * A small dark storm cloud with sparkles in it (the storm hazard), centred on its middle. Its sparkles are the
- * children named 'sparkle'.
+ * children named 'sparkle', and 'chargeGlow' pulses beneath it as it charges a bolt.
  */
 export function makeStormCloud(): THREE.Group {
   const g = new THREE.Group();
-  const body =
-    cloneAsset('cloud1', {
-      height: 1.5,
-      groundBase: false,
-      outline: 0.03,
-      castShadow: false,
-      receiveShadow: false,
-      tint: 0x737b92,
-      emissive: 0x1a1d2b,
-    }) ??
-    (() => {
-      const f = new THREE.Group();
-      for (const [x, y, r] of [
-        [-0.8, 0, 0.6],
-        [0, 0.25, 0.8],
-        [0.85, 0, 0.6],
-        [0, -0.2, 0.6],
-      ]) {
-        const puff = part(new THREE.SphereGeometry(r, 12, 10), 0x737b92, { outline: 0.03, emissive: 0x1a1d2b });
-        puff.position.set(x, y, 0);
-        f.add(puff);
-      }
-      return f;
-    })();
-  g.add(body);
+
+  // Upper billowing slate-indigo crown.
+  for (const [x, y, z, rx, ry, rz] of [
+    [-0.58, 0.14, -0.04, 0.54, 0.46, 0.48],
+    [0.04, 0.32, 0.0, 0.72, 0.58, 0.56],
+    [0.66, 0.12, -0.02, 0.52, 0.44, 0.46],
+  ] as const) {
+    const puff = part(STORM_GEO.puff, 0x6c7591, { outline: 0.032, castShadow: false, emissive: 0x181c2b });
+    puff.scale.set(rx, ry, rz);
+    puff.position.set(x, y, z);
+    g.add(puff);
+  }
+
+  // Lower brooding charcoal anvil belly.
+  for (const [x, y, z, rx, ry, rz] of [
+    [-0.62, -0.22, 0.06, 0.52, 0.3, 0.46],
+    [0.02, -0.26, 0.1, 0.66, 0.32, 0.5],
+    [0.64, -0.22, 0.05, 0.5, 0.28, 0.44],
+  ] as const) {
+    const puff = part(STORM_GEO.puff, 0x44495e, { outline: 0.028, castShadow: false, emissive: 0x10131e });
+    puff.scale.set(rx, ry, rz);
+    puff.position.set(x, y, z);
+    g.add(puff);
+  }
+
+  const glowMat = new THREE.MeshBasicMaterial({
+    color: getStormGlowTex() ? 0xffffff : 0xffe45e,
+    map: getStormGlowTex(),
+    transparent: true,
+    opacity: 0,
+    depthWrite: false,
+  });
+  const chargeGlow = new THREE.Mesh(STORM_GEO.glow, glowMat);
+  chargeGlow.name = 'chargeGlow';
+  chargeGlow.position.set(0, -0.52, 0.35);
+  chargeGlow.renderOrder = 2;
+  g.add(chargeGlow);
+
   for (const [x, y] of [
     [-0.7, -0.15],
     [-0.25, 0.3],

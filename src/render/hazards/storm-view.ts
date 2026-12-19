@@ -16,6 +16,8 @@ export const STORM_VIEW: HazardView<StormCloud> = {
     const cloud = makeStormCloud();
     object.add(cloud);
     const sparkles = cloud.children.filter((c) => c.name === 'sparkle');
+    const chargeGlow = cloud.getObjectByName('chargeGlow') as THREE.Mesh | undefined;
+    const chargeGlowMat = chargeGlow?.material as THREE.MeshBasicMaterial | undefined;
 
     // The bolt: a bright core and a soft glow, each a strip of quads along a jagged line. Made for this cloud
     // (redrawn for every bolt), so freed in dispose().
@@ -50,6 +52,13 @@ export const STORM_VIEW: HazardView<StormCloud> = {
           s.scale.setScalar(0.8 + 0.5 * Math.max(0, flicker) + charge * 0.6);
           s.rotation.z = t * 2 + i;
         });
+        if (chargeGlow && chargeGlowMat) {
+          chargeGlow.visible = !storm.scattered(now);
+          if (chargeGlow.visible) {
+            const pulse = 0.75 + 0.25 * Math.sin(t * 24);
+            chargeGlowMat.opacity = Math.min(0.78, (0.06 + charge * 0.72) * pulse);
+          }
+        }
 
         const g = sim.gary;
         const hands = toY(g.y - GARY.radius - STORM.handReach * 0.6);
@@ -78,6 +87,7 @@ export const STORM_VIEW: HazardView<StormCloud> = {
         }
       },
       dispose() {
+        chargeGlowMat?.dispose();
         for (const b of [core, glow]) {
           b.mesh.geometry.dispose();
           b.material.dispose();

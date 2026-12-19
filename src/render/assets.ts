@@ -28,12 +28,8 @@ const ASSET_PATHS = {
   cloud1: 'assets/quaternius/Cloud_1.glb',
   cloud2: 'assets/quaternius/Cloud_2.glb',
   // KayKit Halloween Bits & Medieval Hexagon Pack
-  gravestone: 'assets/kaykit/gravestone.glb',
-  shrine: 'assets/kaykit/shrine.glb',
   plaque: 'assets/kaykit/plaque.glb',
   flagRed: 'assets/kaykit/flag_red.glb',
-  // Grab3D articulated low-poly bear (kept as a multi-node rig)
-  bear: 'assets/grab3d/bear.glb',
 } as const;
 
 export type AssetId = keyof typeof ASSET_PATHS;
@@ -123,20 +119,6 @@ function flattenStaticScene(rawScene: THREE.Group): CachedAsset {
   };
 }
 
-/** Convert an articulated glTF rig (e.g. bear) in-place, preserving its named pivot hierarchy. */
-function prepareRigScene(scene: THREE.Group): CachedAsset {
-  scene.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (!m.isMesh) return;
-    const mats = Array.isArray(m.material) ? m.material : [m.material];
-    const converted = mats.map((raw) => toToonMaterial(raw).mat);
-    m.material = converted.length === 1 ? converted[0] : converted;
-  });
-  scene.updateMatrixWorld(true);
-  const box = new THREE.Box3().setFromObject(scene);
-  return { scene, size: box.getSize(new THREE.Vector3()) };
-}
-
 /**
  * Preload all environment & prop .glb files once at boot.
  * Individual load failures are logged and skipped so models.ts falls back cleanly to primitives.
@@ -152,8 +134,7 @@ export function preloadAssets(): Promise<void> {
       const url = `${base}${relPath}`;
       try {
         const gltf = await loader.loadAsync(url);
-        const prepared = id === 'bear' ? prepareRigScene(gltf.scene) : flattenStaticScene(gltf.scene);
-        cache.set(id, prepared);
+        cache.set(id, flattenStaticScene(gltf.scene));
       } catch (err) {
         console.warn(`[assets] failed to load ${id} (${url}), using primitive fallback:`, err);
       }
@@ -245,10 +226,4 @@ export function cloneAsset(id: AssetId, opts: CloneOpts = {}): THREE.Group | nul
   });
 
   return wrapper;
-}
-
-/** Return a clone of a raw articulated rig (e.g. BearRig) preserving its named node pivots. */
-export function cloneRawAsset(id: AssetId): THREE.Group | null {
-  const entry = cache.get(id);
-  return entry ? entry.scene.clone(true) : null;
 }
