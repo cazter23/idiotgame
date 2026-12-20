@@ -3,12 +3,21 @@ import { pickLine, SUMMIT } from '../sim/lines';
 import { activeChallenges } from './challenges';
 import { performanceReview, formatClimbTime, parseRecords, tallyDeaths, updateRecords, type RunRecords } from './run-records';
 
-const BESTS_KEY = 'keep-gary-alive:run-records';
+export const BESTS_KEY = 'keep-gary-alive:run-records';
 
 export class RunSummary {
   private bests: RunRecords | null = null;
 
   constructor(private root: HTMLElement) {}
+
+  clearBests() {
+    this.bests = null;
+    try {
+      localStorage.removeItem(BESTS_KEY);
+    } catch {
+      // Ignore storage errors when storage is unavailable.
+    }
+  }
 
   // Copy the winning frame before WebGL clears its drawing buffer.
   capture(source: HTMLCanvasElement, head: { x: number; y: number }) {

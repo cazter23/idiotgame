@@ -22,6 +22,10 @@ export class Hud {
   private card: HTMLElement;
   private cardTitle: HTMLElement;
   private cardSub: HTMLElement;
+  private controls: HTMLElement;
+  private earthHint!: HTMLElement;
+  private boulderHint!: HTMLElement;
+  private reducedMotion = false;
   private deniedUntil = 0;
 
   constructor(parent: HTMLElement) {
@@ -53,10 +57,21 @@ export class Hud {
     this.cardTitle = el('div', 'card-title', this.card);
     this.cardSub = el('div', 'card-sub', this.card);
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
-    el('div', 'controls', this.root).innerHTML =
+    this.controls = el('div', 'controls', this.root);
+    this.controls.innerHTML =
       `<span>${icon('gust')}Gust<b>Drag <small>${POWERS.gust.baseCost}–${maxGustCost}</small></b></span>
-       <span>${icon('earth')}Earth<b>Q <small>${POWERS.earth.cost}</small></b></span>
-       <span>${icon('boulder')}Boulder<b>Space <small>${POWERS.boulder.cost}</small></b></span>`;
+       <span>${icon('earth')}Earth<b><em class="key-hint">Q</em> <small>${POWERS.earth.cost}</small></b></span>
+       <span>${icon('boulder')}Boulder<b><em class="key-hint">Space</em> <small>${POWERS.boulder.cost}</small></b></span>`;
+    const hints = this.controls.querySelectorAll<HTMLElement>('.key-hint');
+    this.earthHint = hints[0];
+    this.boulderHint = hints[1];
+  }
+
+  applySettings(opts: { hudControls: boolean; reducedMotion: boolean; earthLabel: string; boulderLabel: string }) {
+    this.controls.hidden = !opts.hudControls;
+    this.reducedMotion = opts.reducedMotion;
+    this.earthHint.textContent = opts.earthLabel;
+    this.boulderHint.textContent = opts.boulderLabel;
   }
 
   reset() {
@@ -90,7 +105,7 @@ export class Hud {
   }
 
   private pulse(power: string, transform: string) {
-    if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    if (this.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.root.parentElement?.querySelectorAll<SVGElement>(`[data-power="${power}"]`).forEach(svg => {
       svg.animate([{ transform: 'none' }, { transform }, { transform: 'none' }], 210);
     });

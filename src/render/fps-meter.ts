@@ -35,6 +35,10 @@ export class FpsMeter {
     return new URLSearchParams(location.search).has('fps');
   }
 
+  setVisible(visible: boolean) {
+    this.el.style.display = visible ? '' : 'none';
+  }
+
   /** Call once per frame, after rendering. */
   frame(renderer: THREE.WebGLRenderer) {
     const now = performance.now();

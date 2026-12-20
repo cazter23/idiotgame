@@ -8,6 +8,7 @@ import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
+import { formatKeyLabel, SettingsStore } from './ui/settings';
 import { applySavedTuning, TunePanel } from './ui/tune';
 
 // Dev shortcuts: ?at=2400 starts Gary further up the mountain; ?tune opens the tuning panel.
@@ -41,7 +42,9 @@ async function boot() {
   const bodyFont = new FontFace('Nunito', `url("${import.meta.env.BASE_URL}assets/heaven/nunito-latin-800-normal.woff2")`, { weight: '800', display: 'swap' });
   document.fonts.add(displayFont);
   document.fonts.add(bodyFont);
-  const audio = new GameAudio(container);
+  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
+  const settings = new SettingsStore(reduce.matches);
+  const audio = new GameAudio();
   await Promise.all([
     preloadAssets(),
     displayFont.load().catch(() => undefined),
@@ -80,7 +83,7 @@ async function boot() {
   let acc = 0;
 
   let title: TitleScene | undefined;
-  const pause = new Pause(container, () => sim, {
+  const pause = new Pause(container, () => sim, settings, {
     onCue: cue => audio.menu.play(cue),
     onChange: (paused, audioMode) => {
       input.paused = paused;
@@ -107,13 +110,43 @@ async function boot() {
       recordEligible = !tuning;
       resetClimb();
     },
-    onScreenShake: setScreenShake,
   }, !skipTitle);
   audio.setMode(pause.audioMode);
 
   let titleFrame = -Infinity;
-  const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const redraw = () => { titleFrame = -Infinity; };
+  settings.subscribe((s) => {
+    audio.setMix({
+      master: s.muted ? 0 : s.masterVolume,
+      music: s.musicVolume,
+      sfx: s.sfxVolume,
+      voice: s.voiceVolume,
+    });
+    setScreenShake(s.screenShake);
+    container.classList.toggle('reduced-motion', s.reducedMotion);
+    renderer.applyDisplaySettings({
+      graphicsQuality: s.graphicsQuality,
+      cartoonSplats: s.cartoonSplats,
+      dangerLines: s.dangerLines,
+      aimReticle: s.aimReticle,
+      showFps: s.showFps,
+    });
+    const boulderLabel = s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
+      ? 'Space'
+      : formatKeyLabel(s.keybinds.boulder);
+    hud.applySettings({
+      hudControls: s.hudControls,
+      reducedMotion: s.reducedMotion,
+      earthLabel: formatKeyLabel(s.keybinds.earth),
+      boulderLabel,
+    });
+    input.applySettings({
+      keybinds: s.keybinds,
+      swapMousePowers: s.swapMousePowers,
+      touchHandedness: s.touchHandedness,
+    });
+    redraw();
+  });
   window.addEventListener('resize', redraw);
   document.addEventListener('visibilitychange', redraw);
   reduce.addEventListener('change', redraw);
@@ -152,7 +185,8 @@ async function boot() {
     }
     if (pause.onTitleScreen) {
       const elapsed = t - titleFrame;
-      if (!document.hidden && (!Number.isFinite(titleFrame) || (!reduce.matches && elapsed >= 33))) {
+      const reduced = reduce.matches || settings.value.reducedMotion;
+      if (!document.hidden && (!Number.isFinite(titleFrame) || (!reduced && elapsed >= 33))) {
         title ??= new TitleScene();
         title.render(renderer.renderer, Number.isFinite(titleFrame) ? Math.min(.1, elapsed / 1000) : 0);
         titleFrame = t;
@@ -174,6 +208,7 @@ async function boot() {
     },
     renderer,
     pause,
+    settings,
     worldToScreen: (x: number, y: number) => renderer.worldToScreen(x, y),
   };
 }

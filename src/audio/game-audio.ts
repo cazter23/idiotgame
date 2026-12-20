@@ -6,12 +6,18 @@ import type { Pillar } from '../sim/powers';
 import type { Sim, SimEvent } from '../sim/sim';
 import { AmbientBeds } from './ambient-beds';
 import { EFFECTS, GARY_VOICE, MIX, VOICE } from './config';
-import { addAudioControls } from './controls';
 import { MenuAudio } from './menu-audio';
 import { decodeClips, fetchSamples, fetchTracks, type Clip, type SampleFiles, type TrackFiles } from './samples';
 import { Score } from './score';
 
 export type AudioMode = 'menu' | 'climb' | 'paused';
+
+export interface AudioMix {
+  master: number;
+  music: number;
+  sfx: number;
+  voice: number;
+}
 
 const ROCK_BREAKS: readonly Clip[] = ['rockBreak1', 'rockBreak2', 'rockBreak3'];
 const IMPACTS_HEAVY: readonly Clip[] = ['impactHeavy1', 'impactHeavy2'];
@@ -70,12 +76,13 @@ export class GameAudio {
   readonly menu: MenuAudio;
   private mixer?: AudioMixer;
   private mode: AudioMode = 'climb';
+  private mix: AudioMix = { master: MIX.defaultVolume, music: 1, sfx: 1, voice: 1 };
 
-  constructor(container: HTMLElement) {
+  constructor() {
     const samples = fetchSamples();
     const tracks = fetchTracks();
     this.menu = new MenuAudio(samples);
-    let volume: number = MIX.defaultVolume;
+    this.menu.setVolume(this.mix.master * this.mix.sfx);
     const unlock = (event: Event) => {
       if (!event.isTrusted || typeof AudioContext === 'undefined') return;
       if (event instanceof PointerEvent) {
@@ -85,7 +92,7 @@ export class GameAudio {
       }
       if (!this.mixer) {
         try {
-          this.mixer = new AudioMixer(new AudioContext(), volume, samples, tracks, this.mode);
+          this.mixer = new AudioMixer(new AudioContext(), this.mix, samples, tracks, this.mode);
         } catch (error) {
           console.warn('Could not start game audio.', error);
         }
@@ -100,12 +107,12 @@ export class GameAudio {
       if (document.hidden) this.mixer?.suspend();
       else if (this.mode !== 'paused') this.mixer?.resume();
     });
+  }
 
-    addAudioControls(container, (gain) => {
-      volume = gain;
-      this.menu.setVolume(gain);
-      this.mixer?.setVolume(gain);
-    });
+  setMix(mix: AudioMix) {
+    this.mix = { ...mix };
+    this.menu.setVolume(mix.master * mix.sfx);
+    this.mixer?.setMix(mix);
   }
 
   update(sim: Sim, events: readonly SimEvent[]) {
@@ -131,6 +138,9 @@ interface CueOptions {
 
 class AudioMixer {
   private readonly master: GainNode;
+  private readonly musicBus: GainNode;
+  private readonly sfxBus: GainNode;
+  private readonly voiceBus: GainNode;
   private readonly beds: AmbientBeds;
   private readonly score: Score;
   private readonly loading: Promise<Map<Clip, AudioBuffer>>;
@@ -167,13 +177,25 @@ class AudioMixer {
 
   constructor(
     private context: AudioContext,
-    volume: number,
+    mix: AudioMix,
     samples: SampleFiles,
     tracks: TrackFiles,
     initialMode: AudioMode,
   ) {
     this.master = context.createGain();
-    this.master.gain.value = volume;
+    this.master.gain.value = mix.master;
+
+    this.musicBus = context.createGain();
+    this.musicBus.gain.value = mix.music;
+    this.musicBus.connect(this.master);
+
+    this.sfxBus = context.createGain();
+    this.sfxBus.gain.value = mix.sfx;
+    this.sfxBus.connect(this.master);
+
+    this.voiceBus = context.createGain();
+    this.voiceBus.gain.value = mix.voice;
+    this.voiceBus.connect(this.master);
 
     // Gentle soft-limiter keeps chaotic multi-hazard moments punchy without clipping.
     if (typeof context.createDynamicsCompressor === 'function') {
@@ -188,8 +210,8 @@ class AudioMixer {
       this.master.connect(context.destination);
     }
 
-    this.beds = new AmbientBeds(context, this.master);
-    this.score = new Score(context, this.master, tracks);
+    this.beds = new AmbientBeds(context, this.sfxBus);
+    this.score = new Score(context, this.musicBus, tracks);
     this.setMode(initialMode);
     this.loading = decodeClips(context, samples);
     void this.loading.then((clips) => { this.clips = clips; });
@@ -219,8 +241,12 @@ class AudioMixer {
     if (this.context.state === 'running') void this.context.suspend().catch(() => {});
   }
 
-  setVolume(gain: number) {
-    this.master.gain.setTargetAtTime(gain, this.context.currentTime, MIX.fade);
+  setMix(mix: AudioMix) {
+    const now = this.context.currentTime;
+    this.master.gain.setTargetAtTime(mix.master, now, MIX.fade);
+    this.musicBus.gain.setTargetAtTime(mix.music, now, MIX.fade);
+    this.sfxBus.gain.setTargetAtTime(mix.sfx, now, MIX.fade);
+    this.voiceBus.gain.setTargetAtTime(mix.voice, now, MIX.fade);
   }
 
   update(sim: Sim, events: readonly SimEvent[]) {
@@ -789,7 +815,7 @@ class AudioMixer {
       tail = panner;
     }
     source.connect(level);
-    tail.connect(this.master);
+    tail.connect(active === this.voice ? this.voiceBus : this.sfxBus);
 
     active.add(source);
     source.onended = () => {
@@ -814,7 +840,7 @@ class AudioMixer {
     const level = this.context.createGain();
     level.gain.value = gain;
 
-    source.connect(filter).connect(level).connect(this.master);
+    source.connect(filter).connect(level).connect(this.voiceBus);
     this.voice.add(source);
     source.onended = () => {
       this.voice.delete(source);
