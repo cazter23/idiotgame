@@ -1,4 +1,5 @@
 // Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
+import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
 
 export interface Pt {
@@ -168,7 +169,7 @@ export interface LevelEntry {
   readonly build: () => LevelDef;
 }
 
-export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL];
+export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL, MT_BLUNDER_LEVEL];
 export const DEFAULT_LEVEL_ID = TUTORIAL_LEVEL.id;
 
 export function getLevel(id: string): LevelEntry | undefined {
