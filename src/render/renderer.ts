@@ -11,7 +11,7 @@ import { Fx, setCartoonSplats } from './fx';
 import { SouvenirView } from './souvenir-view';
 import { Atmosphere } from './atmosphere';
 import { SunView } from './sun-view';
-import { FpsMeter } from './fps-meter';
+import { FpsMeter, type OverlayMode } from './fps-meter';
 import { ShadowSnap } from './shadow-snap';
 import { MidgroundView } from './midground';
 import { AmbientLife } from './ambient';
@@ -35,7 +35,7 @@ export interface DisplaySettings {
   cartoonSplats: boolean;
   dangerLines: boolean;
   aimReticle: boolean;
-  showFps: boolean;
+  performanceOverlay: OverlayMode;
 }
 
 /**
@@ -57,7 +57,7 @@ export class Renderer {
   private atmo: Atmosphere;
   private sunView: SunView;
   private fps: FpsMeter | null;
-  private fpsVisible = false;
+  private fpsMode: OverlayMode = 'off';
   private showDangerLines = true;
   private showAimReticle = true;
   private quality: QualityLevel = 'high';
@@ -123,8 +123,12 @@ export class Renderer {
     this.fx = new Fx(this.scene);
     this.souvenirs = new SouvenirView(this.scene);
     this.sunView = new SunView(this.scene);
-    this.fpsVisible = FpsMeter.wanted();
-    this.fps = this.fpsVisible ? new FpsMeter(container) : null;
+    this.fpsMode = FpsMeter.wanted() ? 'detailed' : 'off';
+    this.fps = this.fpsMode !== 'off' ? new FpsMeter(container) : null;
+    if (this.fps) {
+      this.fps.setQuality(this.quality);
+      this.fps.setMode(this.fpsMode);
+    }
 
     // Gust aiming widget.
     this.aim = new THREE.Group();
@@ -195,10 +199,11 @@ export class Renderer {
     setCartoonSplats(opts.cartoonSplats);
     this.fx.setSplatsVisible(opts.cartoonSplats);
 
-    const wantFps = FpsMeter.wanted() || opts.showFps;
-    this.fpsVisible = wantFps;
-    if (wantFps && !this.fps) this.fps = new FpsMeter(this.container);
-    this.fps?.setVisible(wantFps);
+    const mode: OverlayMode = FpsMeter.wanted() ? 'detailed' : opts.performanceOverlay;
+    this.fpsMode = mode;
+    if (mode !== 'off' && !this.fps) this.fps = new FpsMeter(this.container);
+    this.fps?.setQuality(opts.graphicsQuality);
+    this.fps?.setMode(mode);
 
     if (opts.graphicsQuality !== this.quality) {
       this.quality = opts.graphicsQuality;
@@ -216,6 +221,10 @@ export class Renderer {
       this.renderer.shadowMap.needsUpdate = true;
       this.snow.enabled = opts.graphicsQuality !== 'low';
     }
+  }
+
+  recordFrame() {
+    if (this.fpsMode !== 'off') this.fps?.frame(this.renderer);
   }
 
   resize() {
@@ -317,7 +326,7 @@ export class Renderer {
     this.updateDangerLine();
 
     this.renderer.render(this.scene, this.camera);
-    if (this.fpsVisible) this.fps?.frame(this.renderer);
+    this.recordFrame();
   }
 
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */

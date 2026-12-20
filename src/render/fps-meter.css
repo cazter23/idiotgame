@@ -1,0 +1,109 @@
+.perf-hud {
+  position: absolute;
+  left: max(14px, env(safe-area-inset-left));
+  bottom: max(14px, env(safe-area-inset-bottom));
+  z-index: 9;
+  pointer-events: none;
+  user-select: none;
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 6px 10px;
+  border: 2.5px solid var(--ink, #151930);
+  border-radius: 14px;
+  background: rgba(255, 246, 223, 0.92);
+  color: var(--ink, #151930);
+  box-shadow: 0 3px var(--ink, #151930);
+  font: 800 12px/1.15 var(--body, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+}
+.perf-hud[hidden] { display: none; }
+.perf-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.perf-dot {
+  width: 9px;
+  height: 9px;
+  border-radius: 50%;
+  border: 2px solid var(--ink, #151930);
+  background: #2ca852;
+  flex: none;
+}
+.perf-hud[data-tier=warn] .perf-dot { background: #e59a16; }
+.perf-hud[data-tier=low] .perf-dot { background: #d64538; }
+.perf-fps {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  min-width: 52px;
+}
+.perf-fps-val {
+  font: 20px/1 var(--display, system-ui, sans-serif);
+  letter-spacing: 0.01em;
+}
+.perf-fps-unit {
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  color: #6b5748;
+}
+.perf-ms {
+  min-width: 44px;
+  font-size: 11px;
+  color: #54463d;
+}
+.perf-graph {
+  width: 56px;
+  height: 20px;
+  display: block;
+  border-radius: 5px;
+  background: rgba(21, 25, 48, 0.08);
+  border: 1.5px solid rgba(21, 25, 48, 0.25);
+}
+.perf-quality {
+  padding: 2px 6px;
+  border-radius: 7px;
+  border: 1.5px solid var(--ink, #151930);
+  background: var(--gold, #ffc532);
+  font: 11px/1 var(--display, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+}
+.perf-details {
+  display: grid;
+  grid-template-columns: repeat(4, auto);
+  gap: 3px 10px;
+  padding-top: 5px;
+  border-top: 1.5px solid rgba(21, 25, 48, 0.18);
+  font-size: 11px;
+}
+.perf-details[hidden] { display: none; }
+.perf-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+.perf-stat span {
+  font-size: 9px;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #6b5748;
+}
+.perf-stat b {
+  font: 12px/1.1 var(--body, system-ui, sans-serif);
+  font-weight: 800;
+}
+.touch-game .perf-hud {
+  bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px));
+}
+@media (max-width: 640px) {
+  .perf-hud {
+    padding: 4px 8px;
+    border-radius: 11px;
+  }
+  .perf-graph { width: 42px; height: 18px; }
+  .perf-fps-val { font-size: 17px; }
+}
+@media (orientation: portrait) {
+  .touch-game .perf-hud { display: none; }
+}
