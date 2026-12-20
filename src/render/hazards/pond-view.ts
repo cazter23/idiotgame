@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Pond } from '../../sim/hazards';
-import { ALPINE_X, biomeInk } from '../biomes';
+import { biomeInk } from '../biomes';
 import { BACK_Z, FRONT_Z, toX, toY } from '../coords';
 import { part } from '../materials';
 import { makeFish, makeLilypad, makeRock, makeStump, type DecorStyle } from '../models';
@@ -61,11 +61,12 @@ function addMiniPier(decor: THREE.Object3D, wx: number, wy: number, wz: number, 
 }
 
 export const POND_VIEW: HazardView<Pond> = {
-  build(pond, sim, { group, decor }) {
-    const isAlpine = pond.midX >= ALPINE_X;
+  build(pond, sim, { group, decor, biomes, onDispose }) {
+    const biome = biomes.at(pond.midX);
+    const isAlpine = biome !== 'meadow';
     const style: DecorStyle = {
       outline: 0.015,
-      ink: biomeInk(isAlpine ? 'alpine' : 'meadow'),
+      ink: biomeInk(biome),
       castShadow: false,
     };
     const shape = new THREE.Shape(pond.poly.map((p) => new THREE.Vector2(toX(p.x), toY(p.y))));
@@ -74,42 +75,44 @@ export const POND_VIEW: HazardView<Pond> = {
     const shallow = isAlpine ? new THREE.Color(0.09, 0.45, 0.56) : new THREE.Color(0.025, 0.63, 0.72);
     const deep = isAlpine ? new THREE.Color(0.03, 0.12, 0.25) : new THREE.Color(0.01, 0.14, 0.34);
     const foam = isAlpine ? new THREE.Color(0.84, 0.94, 0.98) : new THREE.Color(0.86, 1.0, 1.0);
-    const water = new THREE.Mesh(
-      geo,
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: {
-          time: clock,
-          surface: { value: toY(pond.def.surfaceY) },
-          uShallow: { value: shallow },
-          uDeep: { value: deep },
-          uFoam: { value: foam },
-        },
-        vertexShader: `
-          varying vec3 p;
-          void main() {
-            p = position;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
-          }`,
-        fragmentShader: `
-          varying vec3 p;
-          uniform float time, surface;
-          uniform vec3 uShallow, uDeep, uFoam;
-          void main() {
-            float depth = max(0., surface - p.y);
-            float wave = sin(p.z * 8. + sin(p.x * 3. + time) + time * 1.7);
-            float glint = smoothstep(.88,1.,wave) * smoothstep(.25,.9,sin(p.x*4. - time + p.z*2.5 + sin(p.z*4. + time)));
-            float foam = 1. - smoothstep(.02,.09,depth);
-            vec3 water = mix(uShallow, uDeep, smoothstep(0.,2.4,depth));
-            float light = foam * (p.z > 2.38 ? .85 : glint);
-            gl_FragColor = vec4(mix(water, uFoam, light), .57 + .32*light);
-            #include <colorspace_fragment>
-          }`,
-      }),
-    );
+    const waterMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: {
+        time: clock,
+        surface: { value: toY(pond.def.surfaceY) },
+        uShallow: { value: shallow },
+        uDeep: { value: deep },
+        uFoam: { value: foam },
+      },
+      vertexShader: `
+        varying vec3 p;
+        void main() {
+          p = position;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.);
+        }`,
+      fragmentShader: `
+        varying vec3 p;
+        uniform float time, surface;
+        uniform vec3 uShallow, uDeep, uFoam;
+        void main() {
+          float depth = max(0., surface - p.y);
+          float wave = sin(p.z * 8. + sin(p.x * 3. + time) + time * 1.7);
+          float glint = smoothstep(.88,1.,wave) * smoothstep(.25,.9,sin(p.x*4. - time + p.z*2.5 + sin(p.z*4. + time)));
+          float foam = 1. - smoothstep(.02,.09,depth);
+          vec3 water = mix(uShallow, uDeep, smoothstep(0.,2.4,depth));
+          float light = foam * (p.z > 2.38 ? .85 : glint);
+          gl_FragColor = vec4(mix(water, uFoam, light), .57 + .32*light);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const water = new THREE.Mesh(geo, waterMat);
     water.renderOrder = 2;
     group.add(water);
+    onDispose(() => {
+      geo.dispose();
+      waterMat.dispose();
+    });
 
     const surfaceY = toY(pond.def.surfaceY) + 0.03;
     const { x1, x2 } = pond.def;

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { DeathKind } from '../sim/gary';
 import type { PowerKind } from '../sim/powers';
-import { BIOME_BLEND, RIDGE_X, biomeAt } from './biomes';
+import { DEFAULT_BIOME_MAP, type BiomeMap } from './biomes';
 import { makeContactShadow, outline, part, toon, toonCraft, type CraftGrain } from './materials';
 import { cloneAsset, type AssetId } from './assets';
 
@@ -294,9 +294,9 @@ const BOULDER_TINT = {
 } as const;
 
 /** A lumpy low-poly boulder matching its physics circle radius r (units). */
-export function makeBoulder(r: number, god: boolean, variant = 0, simX = 3400) {
+export function makeBoulder(r: number, god: boolean, variant = 0, simX = 3400, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
   const group = new THREE.Group();
-  const stoneColor = god ? 0x9aa4c2 : BOULDER_TINT[biomeAt(simX)];
+  const stoneColor = god ? 0x9aa4c2 : BOULDER_TINT[biomes.at(simX)];
   // Rock_3 is chunky and nearly round (~1.1:1.2:1.0). fitRockToCircle centres it and sizes it to the physics circle.
   const model = cloneAsset('rock3', {
     radius: r * 1.06,
@@ -740,10 +740,10 @@ const SHRINE_GEO = {
 const PINWHEEL_COLORS = [0x5bc0eb, 0xff6b57, 0xffd23f, 0xfff3d6] as const;
 
 /** A biome-matched wayside shrine topped with whatever power Gary thinks saved him. */
-export function makeShrine(power: PowerKind = 'earth', simX = 0): THREE.Group {
+export function makeShrine(power: PowerKind = 'earth', simX = 0, biomes: BiomeMap = DEFAULT_BIOME_MAP): THREE.Group {
   const g = new THREE.Group();
-  const pal = SHRINE_BIOME[biomeAt(simX)];
-  const snowy = simX >= RIDGE_X - BIOME_BLEND;
+  const pal = SHRINE_BIOME[biomes.at(simX)];
+  const snowy = biomes.isSnowy(simX);
 
   const shadow = makeContactShadow(0.58, 0.42);
   shadow.position.y = 0.025;
@@ -867,9 +867,9 @@ const GRAVE_GEO = {
 };
 
 /** A crooked alpine grave memorial tailored to how Gary died and which biome he's in. */
-export function makeGrave(kind: DeathKind = 'splat', simX = 0): THREE.Group {
+export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap = DEFAULT_BIOME_MAP): THREE.Group {
   const g = new THREE.Group();
-  const pal = SHRINE_BIOME[biomeAt(simX)];
+  const pal = SHRINE_BIOME[biomes.at(simX)];
 
   const shadow = makeContactShadow(0.42, 0.3);
   shadow.position.y = 0.025;
@@ -1173,6 +1173,8 @@ export interface SignOpts {
   width?: number;
 }
 
+const SIGN_POST_GEO = new THREE.BoxGeometry(0.16, 1.65, 0.16);
+
 /** Wooden signpost anchored in a KayKit carved stone base plaque. */
 export function makeSign(text: string, opts: SignOpts = {}) {
   const g = new THREE.Group();
@@ -1180,7 +1182,7 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   if (stoneBase) {
     g.add(stoneBase);
   }
-  const post = part(new THREE.BoxGeometry(0.16, 1.65, 0.16), COLORS.wood, { outline: 0.02 });
+  const post = part(SIGN_POST_GEO, COLORS.wood, { outline: 0.02 });
   post.position.y = 0.85;
   g.add(post);
   const canvas = document.createElement('canvas');
@@ -1236,12 +1238,14 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const boardW = opts.width ?? 2.2;
-  const board = new THREE.Mesh(new THREE.BoxGeometry(boardW, 0.7, 0.1), [
+  const boardGeo = new THREE.BoxGeometry(boardW, 0.7, 0.1);
+  const faceMat = new THREE.MeshToonMaterial({ map: tex });
+  const board = new THREE.Mesh(boardGeo, [
     toon(0x9c6b3c),
     toon(0x9c6b3c),
     toon(0x9c6b3c),
     toon(0x9c6b3c),
-    new THREE.MeshToonMaterial({ map: tex }),
+    faceMat,
     toon(0x9c6b3c),
   ]);
   board.position.set(0, 1.55, 0.085);
@@ -1255,6 +1259,13 @@ export function makeSign(text: string, opts: SignOpts = {}) {
     cap.position.set(0.06, 1.94, 0.095);
     g.add(cap);
   }
+  const boardOutline = board.getObjectByName('outline') as THREE.Mesh | undefined;
+  g.userData.dispose = () => {
+    boardOutline?.geometry.dispose();
+    boardGeo.dispose();
+    faceMat.dispose();
+    tex.dispose();
+  };
   return g;
 }
 

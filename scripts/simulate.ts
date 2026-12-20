@@ -1,11 +1,16 @@
 // Headless run of the simulation, no browser. Gary walks with no god helping.
-// Usage: npm run sim -- [seconds] [startX] [seed]
+// Usage: npm run sim -- [seconds] [startX] [seed] [--level=<id>]
+import { DEFAULT_LEVEL_ID } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 
-const seconds = Number(process.argv[2] ?? 30);
-const startX = process.argv[3] ? Number(process.argv[3]) : undefined;
-const seed = process.argv[4] ? Number(process.argv[4]) : undefined;
-const sim = new Sim({ startX, seed });
+const args = process.argv.slice(2);
+const levelArg = args.find((a) => a.startsWith('--level='));
+const levelId = levelArg ? levelArg.slice('--level='.length) : DEFAULT_LEVEL_ID;
+const nums = args.filter((a) => !a.startsWith('--'));
+const seconds = Number(nums[0] ?? 30);
+const startX = nums[1] ? Number(nums[1]) : undefined;
+const seed = nums[2] ? Number(nums[2]) : undefined;
+const sim = new Sim({ levelId, startX, seed });
 let lastState = '';
 // Ragdoll sanity: how far the body went, how hard it bounced, whether the joints held.
 let rag: { from: { x: number; y: number }; gap: number; broken: boolean } | null = null;

@@ -52,6 +52,16 @@ export type SimEvent =
 /** How Gary's ragdoll flies for each way a hazard can kill him (falls are handled in spawnRagdoll). */
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));
 
+export interface SimOptions {
+  /** Registered level id (defaults to DEFAULT_LEVEL_ID). Ignored if `level` is passed directly. */
+  levelId?: string;
+  /** Custom level definition (useful for tests or procedural climbs). */
+  level?: LevelDef;
+  startX?: number;
+  seed?: number;
+  modifiers?: Modifiers;
+}
+
 /**
  * The whole game, minus how it looks. Fixed 60 Hz ticks, deterministic apart from
  * boulder spawn randomness. Nothing in here may import three.js or touch the DOM.
@@ -104,7 +114,7 @@ export class Sim implements Ctx {
    */
   chatter: () => number;
 
-  constructor(opts: { startX?: number; seed?: number; modifiers?: Modifiers } = {}) {
+  constructor(opts: SimOptions = {}) {
     this.modifiers = { ...opts.modifiers };
     const seed = opts.seed ?? Math.floor(Math.random() * 2 ** 32);
     this.random = mulberry32(seed);
@@ -114,7 +124,7 @@ export class Sim implements Ctx {
     this.engine.gravity.y = 1;
     this.world = this.engine.world;
 
-    this.level = buildLevel();
+    this.level = opts.level ?? buildLevel(opts.levelId);
     this.terrain = new Terrain(this.world, this.level.surface);
     this.checkpoint = { ...this.level.start };
     this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);

@@ -1,4 +1,5 @@
 import { GameAudio } from './audio/game-audio';
+import { resolveLevelId } from './sim/level';
 import { Sim, type Modifiers } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
@@ -11,11 +12,12 @@ import { Pause } from './ui/pause';
 import { formatKeyLabel, SettingsStore } from './ui/settings';
 import { applySavedTuning, TunePanel } from './ui/tune';
 
-// Dev shortcuts: ?at=2400 starts Gary further up the mountain; ?tune opens the tuning panel.
+// Dev shortcuts: ?level=<id> picks a mountain; ?at=2400 starts Gary further up; ?tune opens the tuning panel.
 const params = new URLSearchParams(location.search);
+const initialLevelId = resolveLevelId(params.get('level'));
 const startX = Number(params.get('at')) || undefined;
 const tuning = params.has('tune');
-const skipTitle = params.has('at') || tuning;
+const skipTitle = params.has('at') || params.has('level') || tuning;
 /** How long Gary celebrates at the sun before the summary comes up. */
 const SUMMIT_CELEBRATION_MS = 2500;
 if (tuning) applySavedTuning(); // before the first Sim, so saved sizes apply too
@@ -52,10 +54,11 @@ async function boot() {
   ]);
   loading.remove();
 
+  let levelId = initialLevelId;
   let climbStart = startX;
-  let recordEligible = !skipTitle;
+  let recordEligible = !startX && !tuning;
   let modifiers: Modifiers = {};
-  let sim = new Sim({ startX: climbStart, modifiers });
+  let sim = new Sim({ levelId, startX: climbStart, modifiers });
   const renderer = new Renderer(container, sim);
   const hud = new Hud(container);
 
@@ -64,10 +67,17 @@ async function boot() {
   function resetClimb() {
     summitAt = null;
     acc = 0;
-    sim = new Sim({ startX: climbStart, modifiers });
+    sim = new Sim({ levelId, startX: climbStart, modifiers });
     renderer.setSim(sim);
     hud.reset();
     input.reset();
+  }
+  function setLevel(nextId: string) {
+    levelId = resolveLevelId(nextId);
+    climbStart = undefined;
+    recordEligible = !tuning;
+    pause.selectLevel(levelId);
+    resetClimb();
   }
   function restart() {
     resetClimb();
@@ -92,7 +102,8 @@ async function boot() {
     },
     tuning,
     onRestart: restart,
-    onStart: (selected, still) => {
+    onNextLevel: setLevel,
+    onStart: (selected, chosenLevelId, still) => {
       if (still) {
         // Copy in the same turn as the draw. WebGL discards the buffer after compositing.
         title ??= new TitleScene();
@@ -101,6 +112,7 @@ async function boot() {
         still.height = renderer.canvas.height;
         still.getContext('2d')?.drawImage(renderer.canvas, 0, 0);
       }
+      levelId = resolveLevelId(chosenLevelId);
       modifiers = selected;
       resetClimb();
     },
@@ -110,7 +122,7 @@ async function boot() {
       recordEligible = !tuning;
       resetClimb();
     },
-  }, !skipTitle);
+  }, !skipTitle, levelId);
   audio.setMode(pause.audioMode);
 
   let titleFrame = -Infinity;
@@ -210,6 +222,7 @@ async function boot() {
     renderer,
     pause,
     settings,
+    setLevel,
     worldToScreen: (x: number, y: number) => renderer.worldToScreen(x, y),
   };
 }

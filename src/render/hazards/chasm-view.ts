@@ -10,6 +10,7 @@ const COIN_LIFT = 2.9;
 
 // Shared clock for the chasm mist plane, updated while the chasm's coin is active.
 const mistClock = { value: 0 };
+const BRIDGE_POST_GEO = new THREE.CylinderGeometry(0.06, 0.07, 1.0, 6);
 
 function makeCragRib(side: -1 | 1, width: number, height: number, depth: number, color: number, seed: number) {
   const s = new THREE.Shape();
@@ -30,7 +31,7 @@ function makeCragRib(side: -1 | 1, width: number, height: number, depth: number,
 }
 
 export const CHASM_VIEW: HazardView<Chasm> = {
-  build(c, _sim, { group, decor }) {
+  build(c, _sim, { group, decor, onDispose }) {
     const d = c.def;
     const x1 = toX(d.x1);
     const x2 = toX(d.x2);
@@ -41,9 +42,11 @@ export const CHASM_VIEW: HazardView<Chasm> = {
     const pitH = top - floor - 0.04;
 
     // Deeper cavern backdrop so the layered crags and golden coin read clearly.
-    const back = new THREE.Mesh(new THREE.PlaneGeometry(width, pitH), toon(0x171211));
+    const backGeo = new THREE.PlaneGeometry(width, pitH);
+    const back = new THREE.Mesh(backGeo, toon(0x171211));
     back.position.set(midX, floor + pitH / 2, BACK_Z + 0.02);
     group.add(back);
+    onDispose(() => backGeo.dispose());
 
     // Two layered rocky crag wall ribs framing the left and right walls while leaving the centre dark.
     const leftBack = makeCragRib(1, 1.55, pitH, 0.55, 0x2b2422, 1.2);
@@ -80,34 +83,37 @@ export const CHASM_VIEW: HazardView<Chasm> = {
 
     // Subtle rising pit-mist plane placed behind the coin (z = -0.9 vs coin at z = 0.35).
     const mistH = pitH * 0.56;
-    const mist = new THREE.Mesh(
-      new THREE.PlaneGeometry(width - 0.08, mistH),
-      new THREE.ShaderMaterial({
-        transparent: true,
-        depthWrite: false,
-        uniforms: { uTime: mistClock },
-        vertexShader: /* glsl */ `
-          varying vec2 vUv;
-          void main() {
-            vUv = uv;
-            gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-          }`,
-        fragmentShader: /* glsl */ `
-          uniform float uTime;
-          varying vec2 vUv;
-          void main() {
-            float vertical = (1.0 - smoothstep(0.05, 0.96, vUv.y));
-            float wispA = 0.5 + 0.5 * sin(vUv.x * 7.5 + uTime * 0.55 + vUv.y * 2.2);
-            float wispB = 0.5 + 0.5 * sin(vUv.x * 13.0 - uTime * 0.4 + 1.7);
-            float alpha = vertical * (0.45 + 0.55 * wispA * 0.65 + 0.35 * wispB) * 0.24;
-            gl_FragColor = vec4(vec3(0.557, 0.647, 0.729), alpha);
-            #include <colorspace_fragment>
-          }`,
-      }),
-    );
+    const mistGeo = new THREE.PlaneGeometry(width - 0.08, mistH);
+    const mistMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      uniforms: { uTime: mistClock },
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        varying vec2 vUv;
+        void main() {
+          float vertical = (1.0 - smoothstep(0.05, 0.96, vUv.y));
+          float wispA = 0.5 + 0.5 * sin(vUv.x * 7.5 + uTime * 0.55 + vUv.y * 2.2);
+          float wispB = 0.5 + 0.5 * sin(vUv.x * 13.0 - uTime * 0.4 + 1.7);
+          float alpha = vertical * (0.45 + 0.55 * wispA * 0.65 + 0.35 * wispB) * 0.24;
+          gl_FragColor = vec4(vec3(0.557, 0.647, 0.729), alpha);
+          #include <colorspace_fragment>
+        }`,
+    });
+    const mist = new THREE.Mesh(mistGeo, mistMat);
     mist.position.set(midX, floor + mistH * 0.5 + 0.15, -0.9);
     mist.renderOrder = 1;
     group.add(mist);
+    onDispose(() => {
+      mistGeo.dispose();
+      mistMat.dispose();
+    });
 
     // Spikes (leave a small sightline pocket in front of the coin so it reads clearly).
     const spikeGeo = new THREE.ConeGeometry(0.16, 0.55, 6);
@@ -149,7 +155,7 @@ export const CHASM_VIEW: HazardView<Chasm> = {
     const ropeMat = toon(0xd8b07a);
     for (const z of [-1.0, 1.0]) {
       for (const x of [postLeft, postRight]) {
-        const post = part(new THREE.CylinderGeometry(0.06, 0.07, 1.0, 6), COLORS.wood, { outline: 0.015 });
+        const post = part(BRIDGE_POST_GEO, COLORS.wood, { outline: 0.015 });
         post.position.set(x, top + 0.45, z);
         post.castShadow = false;
         group.add(post);
@@ -161,8 +167,10 @@ export const CHASM_VIEW: HazardView<Chasm> = {
           return new THREE.Vector3(postLeft + (postRight - postLeft) * t, ropeYAt(t), z);
         }),
       );
-      const rope = new THREE.Mesh(new THREE.TubeGeometry(curve, 24, 0.03, 5), ropeMat);
+      const ropeGeo = new THREE.TubeGeometry(curve, 24, 0.03, 5);
+      const rope = new THREE.Mesh(ropeGeo, ropeMat);
       group.add(rope);
+      onDispose(() => ropeGeo.dispose());
       // 7 vertical suspension cords tying the handrail rope to the planks.
       for (let i = 1; i <= 7; i++) {
         const t = i / 8;

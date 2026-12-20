@@ -14,6 +14,7 @@ import { SunView } from './sun-view';
 import { FpsMeter, type OverlayMode } from './fps-meter';
 import { ShadowSnap } from './shadow-snap';
 import { MidgroundView } from './midground';
+import { BiomeMap } from './biomes';
 import { AmbientLife } from './ambient';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
@@ -94,7 +95,7 @@ export class Renderer {
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
-    this.atmo = new Atmosphere(sim.level.summitX);
+    this.atmo = new Atmosphere(sim.level.summitX, sim.level.start.x);
     this.scene.background = this.sky.texture;
     this.fog = new THREE.Fog(0xc4e5fb, 90, 420);
     this.scene.fog = this.fog;
@@ -116,8 +117,9 @@ export class Renderer {
     this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
 
-    this.midground = new MidgroundView(this.scene, sim);
-    this.ambient = new AmbientLife(this.scene, sim);
+    const biomes = new BiomeMap(sim.level.biomes);
+    this.midground = new MidgroundView(this.scene, sim, biomes);
+    this.ambient = new AmbientLife(this.scene, sim, biomes);
     this.world = new WorldView(this.scene, sim);
     this.gary = new GaryView(this.scene);
     this.fx = new Fx(this.scene);
@@ -186,7 +188,11 @@ export class Renderer {
 
   setSim(sim: Sim) {
     this.sim = sim;
+    const biomes = new BiomeMap(sim.level.biomes);
+    this.atmo.setRange(sim.level.start.x, sim.level.summitX);
     this.world.setSim(sim);
+    this.midground.setSim(sim, biomes);
+    this.ambient.setSim(sim, biomes);
     this.gary.reset(sim.gary.facing);
     this.fx.clear();
     this.souvenirs.clear();

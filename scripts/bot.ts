@@ -11,6 +11,7 @@
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
 import { Sim } from '../src/sim/sim';
+import { DEFAULT_LEVEL_ID } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
 import type { Bear, Chasm, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
@@ -18,13 +19,15 @@ import type { DeathKind } from '../src/sim/gary';
 const args = process.argv.slice(2);
 /** -v: print the story of each death. */
 const verbose = args.includes('-v');
+const levelArg = args.find((a) => a.startsWith('--level='));
+const levelId = levelArg ? levelArg.slice('--level='.length) : DEFAULT_LEVEL_ID;
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
 const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-'));
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
 const maxMinutes = Number(nums[2] ?? 8);
-for (const a of args.filter((a) => a.includes('='))) {
+for (const a of args.filter((a) => a.includes('=') && !a.startsWith('--'))) {
   const [path, value] = a.split('=');
   const keys = path.split('.');
   let obj: Record<string, unknown> = TUNING as unknown as Record<string, unknown>;
@@ -37,7 +40,7 @@ for (const a of args.filter((a) => a.includes('='))) {
 
 /** How many ticks a rock from the sky takes to land after the key press (measured, so it follows the tuning). */
 function skyRockTicks() {
-  const sim = new Sim({ startX: 300, seed: 1 });
+  const sim = new Sim({ levelId, startX: 300, seed: 1 });
   sim.gary.body.isStatic = true;
   sim.powers.dropBoulder(sim.gary.x + 400);
   for (let i = 1; i < 600; i++) {
@@ -60,18 +63,18 @@ interface Result {
 
 function zoneOf(sim: Sim, x: number) {
   const l = sim.level;
-  if (x < l.ponds[0].x2 + 150) return 'pond 1';
-  if (x < l.bears[0].maxX + 250) return 'bear 1';
-  if (x < l.chasms[0].x2 + 60) return 'chasm';
-  if (x < l.boulderZones[0].toX + 80) return 'slope 1';
-  if (x < l.ponds[1].x2 + 150) return 'pond 2';
-  if (x < l.bears[1].maxX + 250) return 'bear 2';
-  if (x < l.boulderZones[1].toX) return 'slope 2';
-  return 'storm';
+  const zones: { label: string; toX: number }[] = [
+    ...l.ponds.map((p, i) => ({ label: `pond ${i + 1}`, toX: p.x2 + 150 })),
+    ...l.bears.map((b, i) => ({ label: `bear ${i + 1}`, toX: b.maxX + 250 })),
+    ...l.chasms.map((c, i) => ({ label: l.chasms.length > 1 ? `chasm ${i + 1}` : 'chasm', toX: c.x2 + 60 })),
+    ...l.boulderZones.map((b, i) => ({ label: `slope ${i + 1}`, toX: b.toX + 80 })),
+    ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
+  ].sort((a, b) => a.toX - b.toX);
+  return zones.find((z) => x < z.toX)?.label ?? 'summit';
 }
 
 function play(seed: number): Result {
-  const sim = new Sim({ seed });
+  const sim = new Sim({ levelId, seed });
   const r: Result = { won: false, seconds: 0, deaths: {}, where: {}, shrines: 0, denied: 0 };
   let lock: Hazard | null = null;
   let lockAt = 0;

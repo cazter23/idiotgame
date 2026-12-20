@@ -1,14 +1,15 @@
 import * as THREE from 'three';
 import type { Bear } from '../../sim/hazards';
+import { DEFAULT_BIOME_MAP } from '../biomes';
 import { BEAR_SCARED_Z, BEAR_Z, toX, toY } from '../coords';
 import { makeContactShadow } from '../materials';
 import { makeBear, type BearRig } from '../models';
 import type { HazardView } from './view';
 
 export const BEAR_VIEW: HazardView<Bear> = {
-  follow(b) {
+  follow(b, biomes = DEFAULT_BIOME_MAP) {
     const object = new THREE.Group();
-    const rig = makeBear(b.def.minX >= 4000);
+    const rig = makeBear(biomes.at(b.def.minX) !== 'meadow');
     object.position.z = BEAR_Z;
     const shadow = makeContactShadow(0.92, 0.56);
     object.add(shadow, rig.root);

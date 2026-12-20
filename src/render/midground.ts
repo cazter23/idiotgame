@@ -3,7 +3,7 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { bakeStatic } from './bake';
-import { biomeAt, biomeColor, type BiomePalette } from './biomes';
+import { BiomeMap, type BiomePalette } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toon, toonVertexColors } from './materials';
 
@@ -11,9 +11,6 @@ const NEAR_TOP: BiomePalette = [0x5b9a7d, 0x6c7c7a, 0x8c97ad];
 const NEAR_LOW: BiomePalette = [0x4a8370, 0x58666a, 0x77839c];
 const FAR_TOP: BiomePalette = [0x6b9eb0, 0x7c90a4, 0x9ea7be];
 const FAR_LOW: BiomePalette = [0x57879c, 0x677b90, 0x8792aa];
-
-const WATERFALL_X = 1320;
-const TOWER_X = 3420;
 
 function rng(seed: number) {
   return () => {
@@ -24,6 +21,7 @@ function rng(seed: number) {
 
 function buildRidgeBand(
   sim: Sim,
+  biomes: BiomeMap,
   opts: {
     startX: number;
     endX: number;
@@ -66,8 +64,8 @@ function buildRidgeBand(
     const sx = fromX(wx);
     const crest = terrainAt(sx) + opts.heightAt(sx);
     const depthFrac = THREE.MathUtils.clamp((crest - wy) / (opts.baseDrop * 0.85), 0, 1);
-    biomeColor(sx, opts.topPalette, topC);
-    biomeColor(sx, opts.lowPalette, lowC);
+    biomes.color(sx, opts.topPalette, topC);
+    biomes.color(sx, opts.lowPalette, lowC);
     out.copy(topC).lerp(lowC, depthFrac);
     colors.set([out.r, out.g, out.b], i * 3);
   }
@@ -81,7 +79,7 @@ function buildRidgeBand(
 
 /**
  * Un-outlined, non-shadowing midground ridges tucked below the Panorama peaks
- * and summit sun, plus an animated waterfall, baked lookout tower, and a
+ * and summit sun, plus an optional animated waterfall, baked lookout tower, and a
  * batched two-layer drifting cloud sea below the summit ridge.
  */
 export class MidgroundView {
@@ -89,53 +87,94 @@ export class MidgroundView {
   private nearMat = toonVertexColors();
   private farMat = toonVertexColors();
   private cloudSeaMat = toon(0xffffff, { emissive: 0x9ab0c4 }).clone();
-  private nearClouds!: THREE.Mesh;
-  private farClouds!: THREE.Mesh;
+  private nearClouds: THREE.Mesh | null = null;
+  private farClouds: THREE.Mesh | null = null;
   private waterfallTime = { value: 0 };
-  private mistMesh!: THREE.Mesh;
+  private mistMesh: THREE.Mesh | null = null;
   private mistBaseY = 0;
+  private levelId = '';
+  private disposables: (() => void)[] = [];
 
-  constructor(scene: THREE.Scene, sim: Sim) {
+  constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
+    scene.add(this.group);
+    this.build(sim, biomes);
+  }
+
+  /** Rebuild midground ridges and landmarks only when switching to a different mountain. */
+  setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
+    if (sim.level.id === this.levelId) return;
+    this.clearStatic();
+    this.build(sim, biomes);
+  }
+
+  private clearStatic() {
+    for (const fn of this.disposables) fn();
+    this.disposables.length = 0;
+    this.group.clear();
+    this.nearClouds = null;
+    this.farClouds = null;
+    this.mistMesh = null;
+  }
+
+  private addBaked(root: THREE.Object3D, chunkWidth: number) {
+    const baked = bakeStatic(root, chunkWidth);
+    this.group.add(baked);
+    this.disposables.push(() => {
+      baked.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+      });
+    });
+  }
+
+  private build(sim: Sim, biomes: BiomeMap) {
+    this.levelId = sim.level.id;
     const minDomain = sim.level.surface[1].x;
     const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;
     const terrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
+    const waterfallX = sim.level.midground?.waterfallX;
+    const towerX = sim.level.midground?.towerX;
+    const dropStart = biomes.ridgeX - 400;
+    const dropEnd = Math.max(dropStart + 200, sim.level.summitX - 450);
 
     // Lower ridges and taper them sharply below the summit so Panorama peaks and the giant sun stay unobstructed.
     const nearHeight = (sx: number) => {
-      const ridgeDrop = THREE.MathUtils.smoothstep(sx, 4400, 6100);
-      const bluff = 1.65 * Math.exp(-(((sx - WATERFALL_X) / 140) ** 2));
+      const ridgeDrop = THREE.MathUtils.smoothstep(sx, dropStart, dropEnd);
+      const bluff = waterfallX !== undefined ? 1.65 * Math.exp(-(((sx - waterfallX) / 140) ** 2)) : 0;
       return -2.25 + Math.sin(sx * 0.0029 + 0.5) * 0.72 + Math.cos(sx * 0.0067) * 0.35 + bluff - ridgeDrop * 3.4;
     };
     const farHeight = (sx: number) => {
-      const ridgeDrop = THREE.MathUtils.smoothstep(sx, 4400, 6100);
+      const ridgeDrop = THREE.MathUtils.smoothstep(sx, dropStart, dropEnd);
       return -3.55 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 4.8;
     };
 
-    this.group.add(
-      buildRidgeBand(sim, {
-        startX: -1400,
-        endX: 9200,
-        stepX: 120,
-        z: -27,
-        depth: 8,
-        baseDrop: 20,
-        heightAt: nearHeight,
-        topPalette: NEAR_TOP,
-        lowPalette: NEAR_LOW,
-        mat: this.nearMat,
-      }),
-      buildRidgeBand(sim, {
-        startX: -1800,
-        endX: 9600,
-        stepX: 180,
-        z: -48,
-        depth: 10,
-        baseDrop: 28,
-        heightAt: farHeight,
-        topPalette: FAR_TOP,
-        lowPalette: FAR_LOW,
-        mat: this.farMat,
-      }),
+    const nearBand = buildRidgeBand(sim, biomes, {
+      startX: minDomain - 1000,
+      endX: maxDomain + 800,
+      stepX: 120,
+      z: -27,
+      depth: 8,
+      baseDrop: 20,
+      heightAt: nearHeight,
+      topPalette: NEAR_TOP,
+      lowPalette: NEAR_LOW,
+      mat: this.nearMat,
+    });
+    const farBand = buildRidgeBand(sim, biomes, {
+      startX: minDomain - 1400,
+      endX: maxDomain + 1200,
+      stepX: 180,
+      z: -48,
+      depth: 10,
+      baseDrop: 28,
+      heightAt: farHeight,
+      topPalette: FAR_TOP,
+      lowPalette: FAR_LOW,
+      mat: this.farMat,
+    });
+    this.group.add(nearBand, farBand);
+    this.disposables.push(
+      () => nearBand.geometry.dispose(),
+      () => farBand.geometry.dispose(),
     );
 
     // Distant low-poly pines and alpine crag teeth along the near spur crest (no outlines/shadows).
@@ -151,10 +190,11 @@ export class MidgroundView {
     const alpineCragMat = toon(0x707b82);
     const ridgeCragMat = toon(0x909ab2);
 
-    for (let sx = -900; sx < 8600; sx += 115 + r() * 145) {
+    for (let sx = minDomain - 500; sx < maxDomain + 200; sx += 115 + r() * 145) {
       // Keep clear sightline around the waterfall and lookout tower.
-      if (Math.abs(sx - WATERFALL_X) < 150 || Math.abs(sx - TOWER_X) < 170) continue;
-      const b = biomeAt(sx);
+      if (waterfallX !== undefined && Math.abs(sx - waterfallX) < 150) continue;
+      if (towerX !== undefined && Math.abs(sx - towerX) < 170) continue;
+      const b = biomes.at(sx);
       const y = terrainAt(sx) + nearHeight(sx) - 0.35;
       const z = -24.2 - r() * 6.4;
       if (b === 'meadow' || (b === 'alpine' && r() < 0.55)) {
@@ -183,17 +223,19 @@ export class MidgroundView {
         decor.add(crag);
       }
     }
-    this.group.add(bakeStatic(decor, 48));
+    this.addBaked(decor, 48);
+    coneBot.dispose();
+    coneTop.dispose();
+    trunkGeo.dispose();
+    cragGeo.dispose();
 
-    this.buildWaterfall(terrainAt(WATERFALL_X) + nearHeight(WATERFALL_X));
-    this.buildLookoutTower(terrainAt(TOWER_X) + nearHeight(TOWER_X));
-    this.buildCloudSea(terrainAt, r);
-
-    scene.add(this.group);
+    if (waterfallX !== undefined) this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX));
+    if (towerX !== undefined) this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX));
+    this.buildCloudSea(sim.level.summitX - 700, Math.max(sim.level.summitX + 900, maxDomain - 150), terrainAt, r);
   }
 
-  private buildWaterfall(crestY: number) {
-    const x = toX(WATERFALL_X);
+  private buildWaterfall(waterfallX: number, crestY: number) {
+    const x = toX(waterfallX);
     const height = 7.2;
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -221,9 +263,14 @@ export class MidgroundView {
           #include <colorspace_fragment>
         }`,
     });
-    const ribbon = new THREE.Mesh(new THREE.PlaneGeometry(1.35, height), mat);
+    const ribbonGeo = new THREE.PlaneGeometry(1.35, height);
+    const ribbon = new THREE.Mesh(ribbonGeo, mat);
     ribbon.position.set(x, crestY - height * 0.5 - 0.12, -22.75);
     this.group.add(ribbon);
+    this.disposables.push(
+      () => ribbonGeo.dispose(),
+      () => mat.dispose(),
+    );
 
     // Merge the 4 base mist puffs into one draw call.
     const mistGeos: THREE.BufferGeometry[] = [];
@@ -243,16 +290,24 @@ export class MidgroundView {
       this.mistBaseY = crestY - height + 0.35;
       this.mistMesh.position.set(x, this.mistBaseY, -22.5);
       this.group.add(this.mistMesh);
+      this.disposables.push(
+        () => mergedMist.dispose(),
+        () => mistMat.dispose(),
+      );
     }
   }
 
-  private buildLookoutTower(crestY: number) {
+  private buildLookoutTower(towerX: number, crestY: number) {
     const tower = new THREE.Group();
     const wood = toon(0x6d5244);
     const roofMat = toon(0x88483c);
     const winMat = toon(0xffd26a, { emissive: 0xffb340 });
 
     const legGeo = new THREE.BoxGeometry(0.14, 1.6, 0.14);
+    const deckGeo = new THREE.BoxGeometry(1.5, 0.12, 1.5);
+    const cabinGeo = new THREE.BoxGeometry(1.1, 0.92, 1.1);
+    const winGeo = new THREE.BoxGeometry(0.76, 0.34, 1.14);
+    const roofGeo = new THREE.ConeGeometry(1.06, 0.65, 4);
     for (const [lx, lz] of [
       [-0.45, -0.45],
       [0.45, -0.45],
@@ -263,28 +318,33 @@ export class MidgroundView {
       leg.position.set(lx, 0.8, lz);
       tower.add(leg);
     }
-    const deck = new THREE.Mesh(new THREE.BoxGeometry(1.5, 0.12, 1.5), wood);
+    const deck = new THREE.Mesh(deckGeo, wood);
     deck.position.y = 1.6;
-    const cabin = new THREE.Mesh(new THREE.BoxGeometry(1.1, 0.92, 1.1), wood);
+    const cabin = new THREE.Mesh(cabinGeo, wood);
     cabin.position.y = 2.1;
-    const windowMesh = new THREE.Mesh(new THREE.BoxGeometry(0.76, 0.34, 1.14), winMat);
+    const windowMesh = new THREE.Mesh(winGeo, winMat);
     windowMesh.position.y = 2.22;
-    const roof = new THREE.Mesh(new THREE.ConeGeometry(1.06, 0.65, 4), roofMat);
+    const roof = new THREE.Mesh(roofGeo, roofMat);
     roof.position.y = 2.86;
     roof.rotation.y = Math.PI / 4;
     tower.add(deck, cabin, windowMesh, roof);
 
-    tower.position.set(toX(TOWER_X), crestY - 0.35, -27);
+    tower.position.set(toX(towerX), crestY - 0.35, -27);
     tower.rotation.y = -0.28;
     // Merge static tower parts by material (8 parts -> 3 draw calls).
-    this.group.add(bakeStatic(tower, 100));
+    this.addBaked(tower, 100);
+    legGeo.dispose();
+    deckGeo.dispose();
+    cabinGeo.dispose();
+    winGeo.dispose();
+    roofGeo.dispose();
   }
 
-  private buildCloudSea(terrainAt: (sx: number) => number, r: () => number) {
+  private buildCloudSea(fromXSim: number, toXSim: number, terrainAt: (sx: number) => number, r: () => number) {
     const buildLayer = (count: number, zMin: number, zSpan: number, yDrop: number, ySpread: number) => {
       const geos: THREE.BufferGeometry[] = [];
       for (let i = 0; i < count; i++) {
-        const sx = THREE.MathUtils.lerp(5850, 8250, i / Math.max(1, count - 1)) + (r() - 0.5) * 140;
+        const sx = THREE.MathUtils.lerp(fromXSim, toXSim, i / Math.max(1, count - 1)) + (r() - 0.5) * 140;
         const bx = toX(sx);
         const by = terrainAt(sx) - (yDrop + r() * ySpread);
         const bz = zMin - r() * zSpan;
@@ -310,6 +370,7 @@ export class MidgroundView {
       const mesh = new THREE.Mesh(merged, this.cloudSeaMat);
       mesh.castShadow = false;
       mesh.receiveShadow = false;
+      this.disposables.push(() => merged.dispose());
       return mesh;
     };
 
@@ -334,7 +395,15 @@ export class MidgroundView {
       this.mistMesh.scale.set(pulse, 0.85 + 0.25 * Math.cos(t * 1.9), 1);
       this.mistMesh.position.y = this.mistBaseY + Math.sin(t * 1.7) * 0.08;
     }
-    this.nearClouds.position.x = Math.sin(t * 0.08) * 1.8;
-    this.farClouds.position.x = Math.cos(t * 0.06) * 2.4;
+    if (this.nearClouds) this.nearClouds.position.x = Math.sin(t * 0.08) * 1.8;
+    if (this.farClouds) this.farClouds.position.x = Math.cos(t * 0.06) * 2.4;
+  }
+
+  dispose() {
+    this.clearStatic();
+    this.nearMat.dispose();
+    this.farMat.dispose();
+    this.cloudSeaMat.dispose();
+    this.group.removeFromParent();
   }
 }

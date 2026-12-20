@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import type { Pillar } from '../sim/powers';
 import { POWERS } from '../sim/config';
 import { toLen, toX, toY } from './coords';
-import { biomeAt, biomeBlend, biomeColor, type Biome, type BiomePalette } from './biomes';
+import { DEFAULT_BIOME_MAP, type Biome, type BiomeMap, type BiomePalette } from './biomes';
 import { part, toon } from './materials';
 
 /** The collapse warning (cracks, glow, timer bar, falling pebbles) starts this long before a pillar sinks. */
@@ -111,7 +111,7 @@ export class PillarView {
 
   constructor(private parent: THREE.Object3D) {}
 
-  update(pillars: Pillar[], now: number, t: number) {
+  update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
     const live = new Set<number>();
     const cfg = POWERS.earth;
     const w = toLen(cfg.width);
@@ -123,14 +123,14 @@ export class PillarView {
         const mesh = new THREE.Group();
         const rock = part(shapes.rock, PILLAR_ROCK[0], { outline: 0.03 });
         const rockMat = (rock.material as THREE.MeshToonMaterial).clone();
-        biomeColor(p.x, PILLAR_ROCK, rockMat.color);
+        biomes.color(p.x, PILLAR_ROCK, rockMat.color);
         rock.material = rockMat;
         rock.position.y = -0.5;
         rock.name = 'rock';
         const grass = part(shapes.grass, PILLAR_CAP[0], { outline: 0.02 });
         const grassMat = (grass.material as THREE.MeshToonMaterial).clone();
-        biomeColor(p.x, PILLAR_CAP, grassMat.color);
-        const baseCapEmissive = SNOW_CAP_GLOW.clone().multiplyScalar(biomeBlend(p.x).ridge);
+        biomes.color(p.x, PILLAR_CAP, grassMat.color);
+        const baseCapEmissive = SNOW_CAP_GLOW.clone().multiplyScalar(biomes.blendAt(p.x).ridge);
         grassMat.emissive.copy(baseCapEmissive);
         grass.material = grassMat;
         grass.position.y = -0.06;
@@ -157,7 +157,7 @@ export class PillarView {
         timerBar.visible = false;
 
         // Small rock pebbles that shake loose and tumble down during collapse warning.
-        const pebbleColor = PILLAR_PEBBLE[biomeAt(p.x)];
+        const pebbleColor = PILLAR_PEBBLE[biomes.at(p.x)];
         const pebbles: THREE.Mesh[] = [];
         for (let i = 0; i < 4; i++) {
           const pb = part(PEBBLE_SHAPE, pebbleColor, { outline: 0.014 });

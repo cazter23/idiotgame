@@ -6,8 +6,8 @@ import * as THREE from 'three';
 // ragdoll shouldn't flicker the sky back to morning.
 
 interface Stop {
-  /** Sim x where this look is exactly reached. */
-  x: number;
+  /** Normalized climb progress (0 at startX, 1 at summitX) where this look is exactly reached. */
+  p: number;
   skyTop: number;
   skyMid: number;
   skyHorizon: number;
@@ -33,7 +33,7 @@ interface Stop {
 const STOPS: Stop[] = [
   {
     // Base camp and meadow: crisp, cool morning.
-    x: 300,
+    p: 300 / 6550,
     skyTop: 0x398bd5,
     skyMid: 0xffefce,
     skyHorizon: 0xe6f5ff,
@@ -51,8 +51,8 @@ const STOPS: Stop[] = [
     danger: 0xff4b4b,
   },
   {
-    // Chasm: warm, bright afternoon.
-    x: 2650,
+    // Mid-lower climb: warm, bright afternoon.
+    p: 2650 / 6550,
     skyTop: 0x3d8de3,
     skyMid: 0x84c3f2,
     skyHorizon: 0xfff0d0,
@@ -70,8 +70,8 @@ const STOPS: Stop[] = [
     danger: 0xff4040,
   },
   {
-    // Top of boulder slope 1: the afternoon starts to warm up.
-    x: 3900,
+    // Mid-upper climb: the afternoon starts to warm up.
+    p: 3900 / 6550,
     skyTop: 0x4884d6,
     skyMid: 0x9cc3e6,
     skyHorizon: 0xffe2b0,
@@ -89,8 +89,8 @@ const STOPS: Stop[] = [
     danger: 0xff3a3a,
   },
   {
-    // Boulder slope 2: golden hour.
-    x: 5400,
+    // Upper climb: golden hour.
+    p: 5400 / 6550,
     skyTop: 0x5b78c4,
     skyMid: 0xefb07e,
     skyHorizon: 0xffd79c,
@@ -108,8 +108,8 @@ const STOPS: Stop[] = [
     danger: 0xf21f3c,
   },
   {
-    // Cool the ridge on the way into the storm, then open back up to gold at the flag.
-    x: 6070,
+    // Cool the ridge on the way into the summit gauntlet, then open back up to gold at the flag.
+    p: 6070 / 6550,
     skyTop: 0x483e83,
     skyMid: 0xae91c5,
     skyHorizon: 0xffc9a3,
@@ -127,8 +127,8 @@ const STOPS: Stop[] = [
     danger: 0xf21f3c,
   },
   {
-    // Storm and summit ridge: a blazing sunset.
-    x: 6450,
+    // Summit ridge: a blazing sunset.
+    p: 6450 / 6550,
     skyTop: 0x4a4b9c,
     skyMid: 0xff8f6e,
     skyHorizon: 0xffc870,
@@ -202,17 +202,29 @@ export class Atmosphere {
     return out;
   });
 
-  constructor(private summitX: number) {
-    this.sample(0);
+  constructor(
+    private summitX: number,
+    private startX = 0,
+  ) {
+    this.sample(startX);
+  }
+
+  /** Update the horizontal climb span when switching mountains. */
+  setRange(startX: number, summitX: number) {
+    this.startX = startX;
+    this.summitX = summitX;
+    this.sample(startX);
   }
 
   /** Set everything for a camera at sim x. */
   sample(x: number): this {
+    const span = Math.max(1, this.summitX - this.startX);
+    const p = (x - this.startX) / span;
     let i = 0;
-    while (i < STOPS.length - 2 && x > STOPS[i + 1].x) i++;
+    while (i < STOPS.length - 2 && p > STOPS[i + 1].p) i++;
     const a = STOPS[i];
     const b = STOPS[i + 1];
-    const t = smooth(THREE.MathUtils.clamp((x - a.x) / (b.x - a.x), 0, 1));
+    const t = smooth(THREE.MathUtils.clamp((p - a.p) / (b.p - a.p), 0, 1));
     const ca = this.stopColors[i];
     const cb = this.stopColors[i + 1];
     for (const k of COLOR_KEYS) this[k].copy(ca[k]).lerp(cb[k], t);
@@ -221,7 +233,7 @@ export class Atmosphere {
     this.lightFrom.set(...a.lightFrom).lerp(this.tmp.set(...b.lightFrom), t);
 
     // The sun grows slowly at first and then fast on the last stretch, so arriving feels like arriving.
-    this.climb = THREE.MathUtils.clamp(x / this.summitX, 0, 1);
+    this.climb = THREE.MathUtils.clamp(p, 0, 1);
     const grow = Math.pow(this.climb, 1.7);
     const glide = smooth(this.climb);
     const { start, end } = SUN_PATH;
