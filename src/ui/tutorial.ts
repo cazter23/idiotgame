@@ -1,6 +1,6 @@
 import type { TutorialPower } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
-import { TutorialState, type TutorialKeyCopy } from './tutorial-state';
+import { parseTutorialSegments, TutorialState, type TutorialKeyCopy } from './tutorial-state';
 
 /**
  * Non-blocking Heaven HR Field Manual memo pinned above the power bar.
@@ -83,7 +83,14 @@ export class TutorialOverlay {
       this.root.classList.toggle('is-done', card.kind === 'done');
       this.root.classList.toggle('is-tip', card.kind === 'tip');
       this.heading.textContent = card.kind === 'done' ? `✓ ${card.title}` : card.title;
-      this.body.textContent = card.body;
+      this.body.replaceChildren(
+        ...parseTutorialSegments(card.body).map((seg) => {
+          if (!seg.bold) return document.createTextNode(seg.text);
+          const b = document.createElement('b');
+          b.textContent = seg.text;
+          return b;
+        }),
+      );
       this.setHighlight(card.highlight);
     }
   }

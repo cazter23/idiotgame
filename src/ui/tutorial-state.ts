@@ -21,26 +21,31 @@ const DONE_FLASH_MS = 1100;
 const DEATH_TIP_MS = 4800;
 
 const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
-  drowned: 'Drag upward and right from under Gary in the water to lift him onto the bank.',
-  mauled: 'Aim your gust straight at the bear to spook it off the trail.',
-  spiked: 'Drag a gust up and right as Gary steps onto the bridge to lift him across.',
-  flattened: 'Press {earth} ahead of Gary to wall off boulders, or {boulder}{boulderMouse} ahead of them to smash them.',
-  smitten: 'Sky boulders hurt Gary too! Aim slightly uphill of him.',
-  flung: 'Long gusts can launch Gary to his doom. Try shorter, gentler drags.',
-  splat: 'Cushion big falls by dragging a quick upward gust right before he lands.',
-  zapped: 'Plant a tall {earth} pillar beside Gary as a lightning rod, or blast the cloud with a strong gust.',
+  drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
+  mauled: '**Drag across the bear** — not Gary — to scare it off.',
+  spiked: '**Drag ↗** as Gary hits the bridge to lift him across.',
+  flattened: 'Press **{earth}** ahead to block boulders, or **{boulder}{boulderMouse}** to smash them.',
+  smitten: 'Sky rocks crush Gary too — aim slightly **uphill** of him.',
+  flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
+  splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
+  zapped: 'Plant a tall **{earth}** pillar beside Gary, or **gust the cloud** away.',
 };
 
 const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
-  drowned: 'Drag upward and right from under Gary in the water to lift him onto the bank.',
-  mauled: 'Drag a gust straight across the bear to spook it off the trail.',
-  spiked: 'Drag a gust up and right as Gary steps onto the bridge to lift him across.',
-  flattened: 'Tap Earth ahead of Gary to wall off boulders, or tap Boulder ahead of them to smash them.',
-  smitten: 'Sky boulders hurt Gary too! Tap slightly uphill of him.',
-  flung: 'Long drags can launch Gary to his doom. Try shorter, gentler drags.',
-  splat: 'Cushion big falls by dragging upward right before he lands.',
-  zapped: 'Tap Earth beside Gary for a tall lightning rod, or blast the cloud with a strong gust.',
+  drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
+  mauled: '**Drag across the bear** — not Gary — to scare it off.',
+  spiked: '**Drag ↗** as Gary hits the bridge to lift him across.',
+  flattened: 'Tap **Earth** ahead to block boulders, or **Boulder** to smash them.',
+  smitten: 'Sky rocks crush Gary too — tap slightly **uphill** of him.',
+  flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
+  splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
+  zapped: 'Plant a tall **Earth** pillar beside Gary, or **gust the cloud** away.',
 };
+
+export interface TutorialSegment {
+  text: string;
+  bold: boolean;
+}
 
 export function formatTutorialText(template: string, copy: TutorialKeyCopy): string {
   return template
@@ -48,6 +53,21 @@ export function formatTutorialText(template: string, copy: TutorialKeyCopy): str
     .replaceAll('{boulder}', copy.boulder)
     .replaceAll('{earthMouse}', copy.earthMouse)
     .replaceAll('{boulderMouse}', copy.boulderMouse);
+}
+
+/** Split `**bold**` spans into safe text segments for DOM rendering. */
+export function parseTutorialSegments(text: string): TutorialSegment[] {
+  const parts = text.split(/(\*\*[^*]+\*\*)/g);
+  const out: TutorialSegment[] = [];
+  for (const part of parts) {
+    if (!part) continue;
+    if (part.startsWith('**') && part.endsWith('**') && part.length > 4) {
+      out.push({ text: part.slice(2, -2), bold: true });
+    } else {
+      out.push({ text: part, bold: false });
+    }
+  }
+  return out;
 }
 
 /**

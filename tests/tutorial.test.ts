@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildLevel } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
-import { formatTutorialText, TutorialState, type TutorialKeyCopy } from '../src/ui/tutorial-state';
+import { formatTutorialText, parseTutorialSegments, TutorialState, type TutorialKeyCopy } from '../src/ui/tutorial-state';
 import { mountain, run, runUntilDeath } from './helpers';
 
 const DESKTOP: TutorialKeyCopy = {
@@ -55,25 +55,32 @@ test('TutorialState introduces Gust at Base Camp and flashes completion when cas
   assert.equal(done.title, initial.title);
 });
 
-test('TutorialState expands custom keybinds, swapped mouse controls, and touch copy', () => {
+test('TutorialState expands custom keybinds, swapped mouse controls, touch copy, and bold spans', () => {
   assert.equal(
-    formatTutorialText('Press {earth} or {earthMouse}; {boulder}{boulderMouse}', {
+    formatTutorialText('Press **{earth}** (**{earthMouse}**); **{boulder}{boulderMouse}**', {
       earth: 'E',
       boulder: 'F',
       earthMouse: 'Middle-click',
       boulderMouse: ' or Right-click',
       isTouch: false,
     }),
-    'Press E or Middle-click; F or Right-click',
+    'Press **E** (**Middle-click**); **F or Right-click**',
   );
+  assert.deepEqual(parseTutorialSegments('Aim ahead & press **Q** (**Right-click**).'), [
+    { text: 'Aim ahead & press ', bold: false },
+    { text: 'Q', bold: true },
+    { text: ' (', bold: false },
+    { text: 'Right-click', bold: true },
+    { text: ').', bold: false },
+  ]);
 
   const sim = mountain(3020);
   const tut = new TutorialState();
   tut.reset(sim);
   const desktopCard = tut.update(sim, { ...DESKTOP, earth: 'E' });
-  assert.ok(desktopCard && desktopCard.body.includes('Press E or Right-click'));
+  assert.ok(desktopCard && desktopCard.body.includes('press **E** (**Right-click**)'));
   const touchCard = tut.update(sim, TOUCH);
-  assert.ok(touchCard && touchCard.body.includes('Tap Earth'));
+  assert.ok(touchCard && touchCard.body.includes('Tap **Earth**'));
 });
 
 test('TutorialState gates boulder-smash behind earth-wall and unlocks it after raising a pillar', () => {
@@ -113,7 +120,7 @@ test('TutorialState shows shrine memo on first shrine and reactive HR tip after 
   const tip = tut.update(sim, DESKTOP);
   assert.ok(tip);
   assert.equal(tip.kind, 'tip');
-  assert.match(tip.body, /water/i);
+  assert.match(tip.body, /pond/i);
 
   // Earning a shrine triggers the shrine explanation card once past the pond.
   tut.onEvents([{ type: 'shrine', x: 1220, y: 2800, to: 'The Great Whoosh', power: 'gust' }], sim.now);
