@@ -44,10 +44,11 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 ### Gary voicebank (`public/assets/audio/gary/`, `voice-*.wav`)
 
 - **Source:** Generated for *Keep Gary Alive* using Google's **Gemini 3.8 Flash TTS** (`gemini-3.8-flash-tts`)
-  with a custom Voice Design persona ("Gary the Goofy Hiker"):
-  - `gary/*.wav`: 32 expressive cartoon grunts, hops, notice/obsess reactions, startled/dazed yelps, death-specific
-    reactions, miracle cheers, respawn greetings, and summit victory line.
-  - `voice-a.wav`..`voice-u.wav`: 5 short spoken vowel syllables from the same voice for Gary's idle & chase chatter.
+  with a custom rubber-hose cartoon Voice Design persona and formant/pitch-shifted slapstick gibberish processing:
+  - `gary/*.wav`: 32 chaotic slapstick cartoon gibberish grunts, hops, notice/obsess shrieks, startled/dazed yelps,
+    death-specific reactions, miracle cheers, respawn giggles, and summit celebration.
+  - `voice-a.wav`..`voice-u.wav`: 5 short spoken cartoon gibberish syllables (`bwa`, `bweh`, `bwee`, `bwo`, `bwoo`)
+    from the same voice for Gary's idle & chase chatter.
 
 ### SFX Kit (`public/assets/audio/sfx-kit/`)
 
