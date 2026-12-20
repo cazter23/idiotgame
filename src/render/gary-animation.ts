@@ -188,6 +188,21 @@ function idle(p: Pose, t: number) {
   }
 }
 
+function slipOnIce(p: Pose, g: Gary, t: number) {
+  const vx = g.body.velocity.x;
+  const mismatch = Math.abs(vx - (g.drive ?? 0));
+  // Subtle outstretched balance arms on ice, widening into a windmill when actively sliding.
+  const slip = clamp(0.28 + mismatch * 0.32, 0.28, 1);
+  const wave = Math.sin(t * 13);
+  const alt = Math.cos(t * 13);
+  p.shLz += slip * (0.55 + 0.32 * wave);
+  p.shRz -= slip * (0.55 + 0.32 * alt);
+  p.shL += slip * 0.28 * alt;
+  p.shR -= slip * 0.28 * wave;
+  p.bodyRotZ += clamp(-vx * 0.035, -0.22, 0.22) + slip * 0.07 * wave;
+  p.hatTilt += slip * 0.09 * wave;
+}
+
 /** Only visual history lives here. Time comes from the sim so pausing freezes every beat. */
 export class GaryAnimation {
   private fallSpeed = 0;
@@ -273,6 +288,7 @@ export class GaryAnimation {
           headTilt: -0.3, mouthOpen: 1 });
         return p;
     }
+    if (ground && g.onIce && g.state !== 'notice') slipOnIce(p, g, t);
     if (g.inWater && !g.diving) {
       p.shL = -1.6 + Math.sin(t * 10) * 0.7;
       p.shR = -1.6 - Math.sin(t * 10) * 0.7;

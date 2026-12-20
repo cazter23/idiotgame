@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BOULDERS, CAT, CHALLENGE, GARY, POWERS, RAGDOLL, TICK_MS } from '../config';
+import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, TICK_MS } from '../config';
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -103,6 +103,10 @@ export class RollingBoulder implements Hazard {
       this.destroy();
       return;
     }
+    const onIce = this.ctx.terrain.isIceAt(this.x);
+    this.body.friction = onIce ? ICE.boulderFriction : 0.05;
+    this.body.frictionStatic = onIce ? 0 : 0.5;
+    this.body.frictionAir = onIce ? 0.0004 : 0.002;
     if (this.speed > BOULDERS.restSpeed) this.restingSince = null;
     else if (this.restingSince === null) this.restingSince = now;
     else if (now - this.restingSince > BOULDERS.crumbleMs) this.smash();

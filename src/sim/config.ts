@@ -63,6 +63,15 @@ export const GARY = {
   reactGapMs: 3000,
 };
 
+export const ICE = {
+  /** How slippery icy terrain is (0 = frictionless, 0.05 = gritty ice; slab friction applies on restart). [0, 0.05] */
+  friction: 0.004,
+  /** How much horizontal boot grip Gary gets on ice each tick (lower = longer comedic slides). [0.01, 0.4] */
+  traction: 0.045,
+  /** Surface friction for boulders gliding over ice (lower = faster glide and less slowdown). [0, 0.05] */
+  boulderFriction: 0.002,
+};
+
 export const POND = {
   /** How long fish hide after a sky rock splashes down, including time for prayer. [1000, 15000] */
   splashMs: 8500,
@@ -334,4 +343,4 @@ export const CAT = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, POND, BEAR, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };
+export const TUNING = { GARY, ICE, POND, BEAR, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };

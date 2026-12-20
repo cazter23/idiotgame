@@ -3,6 +3,7 @@ import { cliffPrint } from './cliff';
 import { buildVignettes, vignetteClearZones } from './vignettes';
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
+import { splitPolylineAtIce } from '../sim/terrain';
 import {
   BACK_Z,
   DECOR_BACK_Z,
@@ -62,6 +63,11 @@ const TRAIL_A: BiomePalette = [0xc49f68, 0xb9ae96, 0xc7d3df];
 const TRAIL_B: BiomePalette = [0xb08a55, 0xa29780, 0xdce5ee];
 const TRAIL_VERGE: BiomePalette = [0x89a944, 0x909850, 0xb2bec9];
 const SNOW = new THREE.Color(0xf2f6fa);
+const ICE_TOP_A = new THREE.Color(0xbcecff);
+const ICE_TOP_B = new THREE.Color(0xedfaff);
+const ICE_STREAK = new THREE.Color(0x88d4f2);
+const ICE_LIP_TOP = new THREE.Color(0xe6faff);
+const ICE_LIP_TIP = new THREE.Color(0x9ce2fb);
 const ROCK_TOP: BiomePalette = [0xad7858, 0x8b8070, 0x9a99a2];
 const ROCK_DEEP: BiomePalette = [0x543953, 0x4e463d, 0x56555f];
 /** The scalloped lip along the front edge: grass, dry turf, then a snowy overhang. */
@@ -77,18 +83,6 @@ function subdivide(pts: { x: number; y: number }[]) {
     for (let k = 1; k <= n; k++) out.push({ x: a.x + ((b.x - a.x) * k) / n, y: a.y + ((b.y - a.y) * k) / n });
   }
   return out;
-}
-
-/** Vertex colours for a strip of triangles, by each vertex's x. */
-function colorByX(geo: THREE.BufferGeometry, palette: BiomePalette, biomes: BiomeMap) {
-  const pos = geo.attributes.position;
-  const colors = new Float32Array(pos.count * 3);
-  const c = new THREE.Color();
-  for (let i = 0; i < pos.count; i++) {
-    biomes.color(fromX(pos.getX(i)), palette, c);
-    colors.set([c.r, c.g, c.b], i * 3);
-  }
-  geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
 }
 
 /** Small deterministic RNG so scenery is the same every run. */
@@ -143,6 +137,52 @@ function getTerrainTexture(): THREE.CanvasTexture {
   tex.colorSpace = THREE.SRGBColorSpace;
   tex.needsUpdate = true;
   cachedTerrainTex = tex;
+  return tex;
+}
+
+let cachedIceTex: THREE.CanvasTexture | null = null;
+
+/** Diagonal cartoon sheen texture for glossy ice surfaces (cached across levels). */
+function getIceSheenTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedIceTex) return cachedIceTex;
+  const size = 256;
+  const canvas = document.createElement('canvas');
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  ctx.fillStyle = '#d4f5ff';
+  ctx.fillRect(0, 0, size, size);
+
+  const drawBand = (offset: number, width: number, style: string) => {
+    ctx.fillStyle = style;
+    for (const ox of [-size, 0, size]) {
+      ctx.beginPath();
+      ctx.moveTo(offset + ox, 0);
+      ctx.lineTo(offset + width + ox, 0);
+      ctx.lineTo(offset + width - size + ox, size);
+      ctx.lineTo(offset - size + ox, size);
+      ctx.closePath();
+      ctx.fill();
+    }
+  };
+  drawBand(26, 28, 'rgba(255, 255, 255, 0.72)');
+  drawBand(72, 12, 'rgba(255, 255, 255, 0.55)');
+  drawBand(152, 36, 'rgba(255, 255, 255, 0.65)');
+  drawBand(212, 14, 'rgba(130, 212, 245, 0.45)');
+
+  const r = rng(407);
+  for (let i = 0; i < 90; i++) {
+    ctx.fillStyle = r() > 0.4 ? 'rgba(255, 255, 255, 0.55)' : 'rgba(135, 214, 246, 0.35)';
+    ctx.fillRect(r() * size, r() * size, 2 + r() * 4, 2 + r() * 3);
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.RepeatWrapping;
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  cachedIceTex = tex;
   return tex;
 }
 
@@ -244,11 +284,15 @@ export class WorldView {
   private buildTerrain() {
     // The two outer walls are physics stops. Continue the scenery beyond them on ultrawide screens.
     const path = this.sim.level.surface.slice(1, -1);
-    const pts = [
-      { x: path[0].x - 1500, y: path[0].y },
-      ...path,
-      { x: path[path.length - 1].x + 1500, y: path[path.length - 1].y },
-    ];
+    const iceZones = this.sim.level.iceZones ?? [];
+    const pts = splitPolylineAtIce(
+      [
+        { x: path[0].x - 1500, y: path[0].y },
+        ...path,
+        { x: path[path.length - 1].x + 1500, y: path[path.length - 1].y },
+      ],
+      iceZones,
+    );
     const maxSurfaceY = path.reduce((max, p) => Math.max(max, p.y), 3000);
     const bottomPx = Math.max(3900, maxSurfaceY + 900);
     const ponds = this.sim.level.ponds;
@@ -295,6 +339,16 @@ export class WorldView {
     const startX = this.sim.level.start.x;
     const summitX = this.sim.level.summitX;
     const ridgeSpan = Math.max(400, summitX - biomes.ridgeX);
+    /** Glossy frosted cyan-white surface on ice stretches. */
+    const iceAt = (x: number, z: number, out: THREE.Color) => {
+      const mottle = ramp(patchNoise(x * 0.32 + 17, z * 0.38 + 5), 0.3, 0.72);
+      out.copy(ICE_TOP_A).lerp(ICE_TOP_B, mottle);
+      const vein = ramp(patchNoise(x * 0.55 + 3, z * 0.5 + 19), 0.62, 0.78);
+      out.lerp(ICE_STREAK, vein * 0.5);
+      const band = Math.sin(x * 0.9 + z * 0.65) * 0.5 + 0.5;
+      out.lerp(ICE_TOP_B, ramp(band, 0.76, 0.94) * 0.75);
+      return out;
+    };
     /** The ground's top at a point (units): grass mottled in broad patches, stone/snow, and a worn hiking trail. */
     const groundAt = (x: number, z: number, out: THREE.Color) => {
       const sx = fromX(x);
@@ -343,6 +397,7 @@ export class WorldView {
       const midSimY = fromY((pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3);
       const inPond = ponds.some((p) => midSimX > p.x1 - 2 && midSimX < p.x2 + 2 && midSimY > p.surfaceY - 8);
       const inChasm = chasms.some((ch) => midSimX > ch.x1 - 2 && midSimX < ch.x2 + 2 && midSimY > ch.topY + 10);
+      const onIce = !inPond && !inChasm && this.sim.terrain.isIceAt(midSimX);
       for (let j = 0; j < 3; j++) {
         const x = pos.getX(i + j);
         const y = pos.getY(i + j);
@@ -351,6 +406,7 @@ export class WorldView {
           uvs.set([x * 0.22, z * 0.22], (i + j) * 2);
           if (inPond) c.copy(shade > 0.5 ? pondBedA : pondBedB);
           else if (inChasm) c.copy(shade > 0.5 ? chasmFloorA : chasmFloorB);
+          else if (onIce) iceAt(x, z, c);
           else groundAt(x, z, c);
         } else {
           uvs.set([x * 0.16, y * 0.16], (i + j) * 2);
@@ -374,9 +430,18 @@ export class WorldView {
       () => terrainMat.dispose(),
     );
 
-    // Scalloped front lip evolved per biome: lush turf, shallower craggy shale, chunky snow cornice.
+    // Scalloped front lip evolved per biome: lush turf, shallower craggy shale, chunky snow cornice, or frosted icicles on ice.
     const lip: number[] = [];
-    const lipDepth = (wx: number, sx: number) => {
+    const lipColors: number[] = [];
+    const pushLipColor = (sx: number, ice: boolean, top: boolean) => {
+      if (ice) c.copy(top ? ICE_LIP_TOP : ICE_LIP_TIP);
+      else biomes.color(sx, LIP, c);
+      lipColors.push(c.r, c.g, c.b);
+    };
+    const lipDepth = (wx: number, sx: number, ice: boolean) => {
+      if (ice) {
+        return 0.24 + 0.16 * Math.abs(Math.sin(wx * 2.2)) + 0.06 * Math.abs(Math.cos(wx * 4.9));
+      }
       const { alpine, ridge } = biomes.blendAt(sx);
       const meadowH = 0.23 + 0.13 * Math.abs(Math.sin(wx * 1.45)) + 0.05 * Math.sin(wx * 3.7);
       const alpineH = 0.18 + 0.09 * Math.abs(Math.sin(wx * 2.3 + 0.6)) + 0.04 * Math.max(0, Math.sin(wx * 4.1));
@@ -390,6 +455,7 @@ export class WorldView {
       const midX = (a.x + b.x) / 2;
       if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
       if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
+      const segIce = this.sim.terrain.isIceAt(midX);
       const ax = toX(a.x);
       const ay = toY(a.y);
       const bx = toX(b.x);
@@ -403,22 +469,32 @@ export class WorldView {
         const y0 = THREE.MathUtils.lerp(ay, by, t0);
         const x1 = THREE.MathUtils.lerp(ax, bx, t1);
         const y1 = THREE.MathUtils.lerp(ay, by, t1);
-        const h0 = lipDepth(x0, fromX(x0));
-        const h1 = lipDepth(x1, fromX(x1));
+        const sx0 = fromX(x0);
+        const sx1 = fromX(x1);
+        const h0 = lipDepth(x0, sx0, segIce);
+        const h1 = lipDepth(x1, sx1, segIce);
         // Counter-clockwise from the front so the faces point at the camera.
         lip.push(x0, y0 + 0.025, z, x1, y1 - h1, z, x1, y1 + 0.025, z, x0, y0 + 0.025, z, x0, y0 - h0, z, x1, y1 - h1, z);
+        pushLipColor(sx0, segIce, true);
+        pushLipColor(sx1, segIce, false);
+        pushLipColor(sx1, segIce, true);
+        pushLipColor(sx0, segIce, true);
+        pushLipColor(sx0, segIce, false);
+        pushLipColor(sx1, segIce, false);
       }
     }
     const lipGeo = new THREE.BufferGeometry();
     lipGeo.setAttribute('position', new THREE.Float32BufferAttribute(lip, 3));
+    lipGeo.setAttribute('color', new THREE.Float32BufferAttribute(lipColors, 3));
     lipGeo.computeVertexNormals();
-    colorByX(lipGeo, LIP, biomes);
     const lipMat = toonVertexColors();
     this.group.add(new THREE.Mesh(lipGeo, lipMat));
     this.staticDisposables.push(
       () => lipGeo.dispose(),
       () => lipMat.dispose(),
     );
+
+    if (iceZones.length > 0) this.buildIceSheen(pts, ponds, chasms);
 
     this.cliff = cliffPrint(pts, chasms, rng(671), biomes);
     this.group.add(this.cliff.mesh);
@@ -429,6 +505,94 @@ export class WorldView {
     this.staticDisposables.push(
       () => grassMesh.geometry.dispose(),
       () => (grassMesh.material as THREE.Material).dispose(),
+    );
+  }
+
+  /** Glossy translucent ice crust hugging icy terrain segments to catch specular highlights and diagonal sheen. */
+  private buildIceSheen(
+    pts: readonly { x: number; y: number }[],
+    ponds: readonly { x1: number; x2: number }[],
+    chasms: readonly { x1: number; x2: number }[],
+  ) {
+    const pos: number[] = [];
+    const uvs: number[] = [];
+    const zBack = BACK_Z + 0.08;
+    const zFront = FRONT_Z + 0.032;
+    const zRim = FRONT_Z + 0.036;
+    const lift = 0.028;
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
+      if (Math.abs(b.x - a.x) < 2) continue;
+      const midX = (a.x + b.x) / 2;
+      if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
+      if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
+      if (!this.sim.terrain.isIceAt(midX)) continue;
+      const ax = toX(a.x);
+      const ay = toY(a.y) + lift;
+      const bx = toX(b.x);
+      const by = toY(b.y) + lift;
+      // Top glossy sheet (CCW when viewed from +Y).
+      pos.push(
+        ax, ay, zBack,
+        ax, ay, zFront,
+        bx, by, zFront,
+        ax, ay, zBack,
+        bx, by, zFront,
+        bx, by, zBack,
+      );
+      uvs.push(
+        ax * 0.22, zBack * 0.22,
+        ax * 0.22, zFront * 0.22,
+        bx * 0.22, zFront * 0.22,
+        ax * 0.22, zBack * 0.22,
+        bx * 0.22, zFront * 0.22,
+        bx * 0.22, zBack * 0.22,
+      );
+      // Thin crisp frosted-glass front bevel along the ledge rim.
+      const drop = 0.11;
+      pos.push(
+        ax, ay, zRim,
+        bx, by - drop, zRim,
+        bx, by, zRim,
+        ax, ay, zRim,
+        ax, ay - drop, zRim,
+        bx, by - drop, zRim,
+      );
+      uvs.push(
+        ax * 0.22, 0,
+        bx * 0.22, 0.12,
+        bx * 0.22, 0,
+        ax * 0.22, 0,
+        ax * 0.22, 0.12,
+        bx * 0.22, 0.12,
+      );
+    }
+    if (pos.length === 0) return;
+    const geo = new THREE.BufferGeometry();
+    geo.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
+    geo.computeVertexNormals();
+    const mat = new THREE.MeshPhongMaterial({
+      color: 0xdff8ff,
+      specular: 0xffffff,
+      shininess: 140,
+      emissive: 0x3a96bf,
+      emissiveIntensity: 0.22,
+      map: getIceSheenTexture(),
+      transparent: true,
+      opacity: 0.45,
+      depthWrite: false,
+      polygonOffset: true,
+      polygonOffsetFactor: -1,
+    });
+    const sheen = new THREE.Mesh(geo, mat);
+    sheen.receiveShadow = true;
+    sheen.renderOrder = 1;
+    this.group.add(sheen);
+    this.staticDisposables.push(
+      () => geo.dispose(),
+      () => mat.dispose(),
     );
   }
 
@@ -447,6 +611,7 @@ export class WorldView {
     const blocked = (x: number) =>
       sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
       sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30);
+    const onIceNear = (x: number) => (sim.level.iceZones ?? []).some((z) => x > z.x1 - 14 && x < z.x2 + 14);
     const inCamp = (x: number) => x > startX - 275 && x < startX - 55;
     const last = sim.level.surface[sim.level.surface.length - 2].x;
 
@@ -529,7 +694,7 @@ export class WorldView {
 
     // Ground cover: wildflowers in the meadow, dry tufts on the crags, frosted straw and snow on the ridge.
     for (let x = startX - 280; x < last - 120; x += 22 + r() * 36) {
-      if (blocked(x)) continue;
+      if (blocked(x) || onIceNear(x)) continue;
       const biome = biomeNear(x);
       if (biome === 'alpine' && r() < 0.3) continue;
       if (biome === 'ridge' && r() < 0.55) continue;
@@ -553,7 +718,7 @@ export class WorldView {
     let fgIdx = 0;
     for (let x = startX - 200; x < last; x += 240 + r() * 280) {
       fgIdx++;
-      if (blocked(x)) continue;
+      if (blocked(x) || onIceNear(x)) continue;
       const biome = biomeNear(x);
       const fgStyle: DecorStyle = { outline: 0.016, ink: biomeInk(biome), castShadow: true };
       const scale = 0.4 + r() * 0.38;

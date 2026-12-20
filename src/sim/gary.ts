@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, CHALLENGE, GARY, POND, TICK_MS } from './config';
+import { CAT, CHALLENGE, GARY, ICE, POND, TICK_MS } from './config';
 import type { Modifiers } from './sim';
 import type { Hazard } from './hazards';
 import type { PowerKind } from './powers';
@@ -33,6 +33,9 @@ export class Gary {
   facing = 1;
 
   lastGroundAt = -1e9;
+  lastIceAt = -1e9;
+  lastSolidAt = -1e9;
+  onIce = false;
   inWater = false;
   diving = false;
   drown = 0;
@@ -158,6 +161,10 @@ export class Gary {
   update(now: number, hazards: Hazard[]) {
     const dt = TICK_MS;
     const grounded = this.grounded(now);
+    this.onIce = grounded && !this.inWater && this.lastIceAt >= this.lastSolidAt && now - this.lastIceAt < 120;
+    // Matter.js accumulates persistent tangent impulses on inertia=Infinity circles; zero contact friction
+    // while on ice so ICE.traction and ICE.friction control his glide cleanly.
+    this.body.friction = this.onIce ? 0 : 0.02;
 
     // Drop through the bridge when he's decided to jump.
     const base = 0xffffffff & ~CAT.debris;
@@ -268,11 +275,22 @@ export class Gary {
     this.drive = dir * speed;
   }
 
-  /** Called right before each physics step: keeps his walking speed steady. */
+  /** Called right before each physics step: keeps his walking speed steady (or sliding smoothly on ice). */
   applyDrive(now: number) {
-    if (this.drive === null) return;
     if (!this.inWater && !this.grounded(now)) return;
+    if (this.drive === null) {
+      if (this.onIce && !this.inWater) {
+        const vx = this.body.velocity.x;
+        Matter.Body.setVelocity(this.body, { x: vx * (1 - ICE.friction), y: this.body.velocity.y });
+      }
+      return;
+    }
     const speed = this.inWater ? this.drive * POND.swimFactor : this.drive;
+    if (this.onIce && !this.inWater) {
+      const vx = this.body.velocity.x;
+      Matter.Body.setVelocity(this.body, { x: vx + (speed - vx) * ICE.traction, y: this.body.velocity.y });
+      return;
+    }
     Matter.Body.setVelocity(this.body, { x: speed, y: this.body.velocity.y });
   }
 
@@ -326,6 +344,7 @@ export class Gary {
     this.injuries.push(kind);
     this.target = null;
     this.drive = null;
+    this.onIce = false;
     this.setState('dead', now);
     this.speech = { text: '', until: 0 };
   }
@@ -335,6 +354,10 @@ export class Gary {
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
     this.lastX = x;
     this.prevVel = { x: 0, y: 0 };
+    this.lastGroundAt = -1e9;
+    this.lastIceAt = -1e9;
+    this.lastSolidAt = -1e9;
+    this.onIce = false;
     this.drown = 0;
     this.target = null;
     this.diving = false;
