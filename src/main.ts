@@ -129,7 +129,7 @@ async function boot() {
       cartoonSplats: s.cartoonSplats,
       dangerLines: s.dangerLines,
       aimReticle: s.aimReticle,
-      showFps: s.showFps,
+      performanceOverlay: s.performanceOverlay,
     });
     const boulderLabel = s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
       ? 'Space'
@@ -189,6 +189,7 @@ async function boot() {
       if (!document.hidden && (!Number.isFinite(titleFrame) || (!reduced && elapsed >= 33))) {
         title ??= new TitleScene();
         title.render(renderer.renderer, Number.isFinite(titleFrame) ? Math.min(.1, elapsed / 1000) : 0);
+        renderer.recordFrame();
         titleFrame = t;
       }
     } else {

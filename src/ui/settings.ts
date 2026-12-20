@@ -5,6 +5,7 @@ const LEGACY_AUDIO_KEY = 'keep-gary-alive:audio';
 const LEGACY_SHAKE_KEY = 'keep-gary-alive:screen-shake';
 
 export type GraphicsQuality = 'low' | 'medium' | 'high';
+export type PerformanceOverlayMode = 'off' | 'compact' | 'detailed';
 export type TouchHandedness = 'right' | 'left';
 export type KeybindAction = 'earth' | 'boulder' | 'restart' | 'pause' | 'mute';
 export type Keybinds = Record<KeybindAction, string>;
@@ -19,7 +20,7 @@ export interface GameSettings {
   screenShake: boolean;
   cartoonSplats: boolean;
   reducedMotion: boolean;
-  showFps: boolean;
+  performanceOverlay: PerformanceOverlayMode;
   dangerLines: boolean;
   aimReticle: boolean;
   hudControls: boolean;
@@ -61,7 +62,7 @@ export function defaultSettings(prefersReducedMotion = false): GameSettings {
     screenShake: !prefersReducedMotion,
     cartoonSplats: true,
     reducedMotion: prefersReducedMotion,
-    showFps: false,
+    performanceOverlay: 'off',
     dangerLines: true,
     aimReticle: true,
     hudControls: true,
@@ -82,6 +83,13 @@ function readBool(value: unknown, fallback: boolean): boolean {
 
 function readQuality(value: unknown, fallback: GraphicsQuality): GraphicsQuality {
   return value === 'low' || value === 'medium' || value === 'high' ? value : fallback;
+}
+
+function readOverlayMode(value: unknown, legacyShowFps: unknown, fallback: PerformanceOverlayMode): PerformanceOverlayMode {
+  if (value === 'off' || value === 'compact' || value === 'detailed') return value;
+  if (legacyShowFps === true) return 'compact';
+  if (legacyShowFps === false) return 'off';
+  return fallback;
 }
 
 function readHandedness(value: unknown, fallback: TouchHandedness): TouchHandedness {
@@ -140,7 +148,7 @@ export function parseSettings(
   }
 
   try {
-    const saved = JSON.parse(raw) as Partial<GameSettings> | null;
+    const saved = JSON.parse(raw) as (Partial<GameSettings> & { showFps?: unknown }) | null;
     if (!saved || typeof saved !== 'object') return base;
     const savedKeys = saved.keybinds && typeof saved.keybinds === 'object' ? saved.keybinds : {};
     const keybinds: Keybinds = { ...base.keybinds };
@@ -161,7 +169,7 @@ export function parseSettings(
       screenShake: readBool(saved.screenShake, base.screenShake),
       cartoonSplats: readBool(saved.cartoonSplats, base.cartoonSplats),
       reducedMotion: readBool(saved.reducedMotion, base.reducedMotion),
-      showFps: readBool(saved.showFps, base.showFps),
+      performanceOverlay: readOverlayMode(saved.performanceOverlay, saved.showFps, base.performanceOverlay),
       dangerLines: readBool(saved.dangerLines, base.dangerLines),
       aimReticle: readBool(saved.aimReticle, base.aimReticle),
       hudControls: readBool(saved.hudControls, base.hudControls),

@@ -3,6 +3,7 @@ import {
   type GameSettings,
   type GraphicsQuality,
   type KeybindAction,
+  type PerformanceOverlayMode,
   type SettingsStore,
   type TouchHandedness,
 } from './settings';
@@ -20,6 +21,12 @@ const QUALITY_DESCRIPTIONS: Record<GraphicsQuality, string> = {
   low: 'No shadows, 1× resolution, no snow flurries',
   medium: 'Medium shadows (1024), up to 1.5× resolution',
   high: 'Sharp shadows (2048), full resolution, snow flurries',
+};
+
+const OVERLAY_DESCRIPTIONS: Record<PerformanceOverlayMode, string> = {
+  off: 'Hidden during gameplay',
+  compact: 'Corner FPS pill with live frame-time graph & quality badge',
+  detailed: 'Compact pill plus 1% low, worst frame, draw calls & GPU stats',
 };
 
 const KEYBIND_LABELS: readonly [KeybindAction, string][] = [
@@ -216,8 +223,34 @@ export class SettingsPanel {
       (s) => s.cartoonSplats, (v) => store.update({ cartoonSplats: v }));
     this.addToggle(panel, 'Reduced motion', 'Disable menu fades, title animations and HUD pulses',
       (s) => s.reducedMotion, (v) => store.update({ reducedMotion: v }));
-    this.addToggle(panel, 'Performance overlay', 'Show live FPS, draw calls and GPU memory',
-      (s) => s.showFps, (v) => store.update({ showFps: v }));
+
+    const perfRow = el('div', 'settings-row settings-row-stack', panel);
+    const perfCopy = el('span', 'settings-copy', perfRow);
+    el('b', '', perfCopy).textContent = 'Performance overlay';
+    const perfDesc = el('small', '', perfCopy);
+    const perfSeg = el('div', 'settings-segmented', perfRow);
+    perfSeg.setAttribute('role', 'radiogroup');
+    perfSeg.setAttribute('aria-label', 'Performance overlay');
+    const perfButtons = new Map<PerformanceOverlayMode, HTMLButtonElement>();
+    for (const [mode, label] of [['off', 'Off'], ['compact', 'Compact'], ['detailed', 'Detailed']] as const) {
+      const btn = el('button', 'settings-seg-btn', perfSeg);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        this.opts.onCue();
+        store.update({ performanceOverlay: mode });
+      });
+      perfButtons.set(mode, btn);
+    }
+    this.syncers.push((s) => {
+      perfDesc.textContent = OVERLAY_DESCRIPTIONS[s.performanceOverlay];
+      for (const [mode, btn] of perfButtons) {
+        const active = s.performanceOverlay === mode;
+        btn.setAttribute('aria-checked', String(active));
+        btn.classList.toggle('active', active);
+      }
+    });
   }
 
   private buildGameplayTab(panel: HTMLElement, store: SettingsStore, isTouch: boolean, onClearBests: () => void) {

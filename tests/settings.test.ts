@@ -40,6 +40,7 @@ test('parseSettings clamps volumes, validates enums, and rejects malformed JSON 
       voiceVolume: Number.NaN,
       muted: true,
       graphicsQuality: 'ultra',
+      performanceOverlay: 'detailed',
       touchHandedness: 'left',
       cartoonSplats: false,
       keybinds: {
@@ -56,11 +57,15 @@ test('parseSettings clamps volumes, validates enums, and rejects malformed JSON 
   assert.equal(parsed.voiceVolume, 1);
   assert.equal(parsed.muted, true);
   assert.equal(parsed.graphicsQuality, 'high');
+  assert.equal(parsed.performanceOverlay, 'detailed');
   assert.equal(parsed.touchHandedness, 'left');
   assert.equal(parsed.cartoonSplats, false);
   assert.equal(parsed.keybinds.earth, 'e');
   assert.equal(parsed.keybinds.boulder, 'f');
   assert.equal(parsed.keybinds.restart, ' ');
+
+  const migratedFps = parseSettings(JSON.stringify({ showFps: true }), false);
+  assert.equal(migratedFps.performanceOverlay, 'compact');
 
   const broken = parseSettings('{not-json', true);
   assert.deepEqual(broken, defaultSettings(true));
