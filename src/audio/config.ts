@@ -5,51 +5,119 @@ export const MIX = {
   fade: 0.025,
   /** Drop a sound if loading delayed it past this many milliseconds. */
   maxCueDelayMs: 300,
+  /** Horizontal offset from camera focus, in pixels, at which stereo panning reaches maxPan. */
+  stereoRange: 560,
+  /** Maximum stereo pan magnitude so off-center sounds stay anchored to the diorama. */
+  maxPan: 0.65,
+};
+
+export const MENU = {
+  /** Gain for Heaven HR paper flips and button clicks. */
+  paperGain: 0.34,
+  /** Gain for the rubber stamp thump and wood knock on the performance review. */
+  stampGain: [0.46, 0.32],
+  /** Delay before the rubber stamp lands, matching the CSS stamp drop animation, in seconds. */
+  stampDelay: 0.28,
+  /** Gain for the warm marimba flourish when starting a climb. */
+  startGain: 0.42,
 };
 
 export const EFFECTS = {
-  /** Gain of a gentle gust and a full-strength gust. */
-  gustGain: [0.22, 0.72],
+  /** Gain of a gentle gust through a full-strength gust. */
+  gustGain: [0.24, 0.62],
   /** Playback rate at each end of the gust strength range. */
-  gustRate: [0.87, 1.15],
-  /** Gain of the crumbling earth pillar. */
-  earthGain: 0.57,
-  /** Gain of a nearby boulder landing. */
-  impactGain: 0.61,
+  gustRate: [0.92, 1.12],
+  /** Gain of the sky-rock summon swish when pressing Space/F. */
+  summonGain: 0.28,
+  /** Gain of the rising earth pillar rumble and its layered rock crunch. */
+  earthRumbleGain: 0.44,
+  earthCrunchGain: 0.38,
+  /** Gain of a pillar crumbling when sinking early or shattering. */
+  pillarSinkGain: 0.24,
+  /** Gain of a nearby boulder landing and its layered stone crunch. */
+  impactGain: 0.56,
+  impactRockGain: 0.30,
+  /** Gain of a sky rock splashing into a pond. */
+  pondRockSplashGain: 0.66,
   /** Gain of breaking gravel from a small rock through a large one. */
-  gravelGain: [0.24, 0.46],
+  gravelGain: [0.26, 0.48],
+  /** Gain of the debris burst layered onto larger boulder smashes. */
+  burstGain: [0.10, 0.32],
   /** Playback rate drops as the rock gets larger. */
-  gravelRate: [1.15, 0.83],
+  gravelRate: [1.14, 0.84],
   /** Smallest and largest rock radii that change the sound, in simulation pixels. */
   gravelRadius: [18, 42],
   /** Gain of Gary entering a pond. */
   splashGain: 0.48,
   /** Minimum gap between splashes when Gary bobs at the surface, in milliseconds. */
   splashGapMs: 260,
-  /** Gain of the bear's growl. */
-  roarGain: 0.56,
-  /** Gain of the cartoon death splat. */
-  splatGain: 0.60,
+  /** Gain and interval range (ms, shrinking as drowning gets critical) for underwater bubbles. */
+  bubbleGain: 0.22,
+  bubbleGapMs: [430, 175],
+  /** Gain of the bear's growl and swat on maul. */
+  roarGain: 0.52,
+  maulWhackGain: 0.48,
+  maulSwishGain: 0.34,
+  /** Gain of a spooked bear's startled yelp and retreating paw thumps. */
+  bearSpookGain: 0.36,
+  bearScurryGain: 0.22,
+  /** Gain of cartoon death layers by kind. */
+  splatGain: 0.50,
+  punchDeathGain: 0.42,
+  drownDeathGain: 0.46,
+  spikeHitGain: 0.44,
+  spikeBoingGain: 0.34,
+  flattenImpactGain: 0.54,
+  flattenDeflateGain: 0.42,
+  pancakeSpringGain: 0.38,
+  zapDeathGain: 0.46,
   /** Gain range for soft through hard ragdoll impacts. */
-  thudGain: [0.16, 0.48],
+  thudGain: [0.15, 0.44],
   /** Closing speed in pixels per step at which ragdoll impacts reach full volume. */
   fullThudSpeed: 19,
   /** Amount the impact pitch drops as a hit gets harder. */
-  thudRate: [1.20, 0.82],
-  /** Gain of the respawn puff. */
-  poofGain: 0.46,
-  /** Gain of the shrine's ascending bells. */
-  shrineGain: 0.52,
-  /** Gain of the crack of a lightning bolt, and of the thunder rolling after it. */
-  thunderGain: [0.75, 0.6],
-  /** Playback rate of the crack and the thunder (slowed right down, it rumbles). */
-  thunderRate: [1.35, 0.45],
+  thudRate: [1.16, 0.84],
+  /** Gain of the corpse vanish poof and respawn pop-in. */
+  poofGain: 0.44,
+  respawnGain: 0.34,
+  /** Gain of Gary's beanie or boot popping off. */
+  souvenirGain: 0.24,
+  /** Gain of the shrine's kalimba sparkle and celestial shimmer. */
+  shrineGain: 0.46,
+  shrineShimmerGain: 0.34,
+  /** Gain of the real thunderclap and crisp crack on a lightning strike. */
+  thunderGain: 0.68,
+  lightningCrackGain: 0.38,
+  lightningRodZapGain: 0.28,
+  /** Gain of blowing the storm cloud apart with a gust. */
+  cloudScatterGain: 0.42,
+  /** Gain of the playful "not enough Faith" cue. */
+  deniedGain: 0.34,
+  /** Minimum gap between denied cues in milliseconds so mashing keys stays tidy. */
+  deniedGapMs: 220,
   /** Horizontal distance from Gary, in pixels, at which distant rocks fall silent. */
   rockRange: 880,
-  /** Gain of the cartoon perk-up cue when Gary locks onto a hazard. */
-  obsessGain: 0.14,
+  /** Gain of the inquisitive pop when Gary first spots a hazard ("?"). */
+  noticeGain: 0.24,
+  /** Gain of the hazard-tailored musical sting when Gary locks on ("!"). */
+  obsessGain: 0.30,
   /** Minimum gap between obsession cues, in milliseconds, so nudges don't re-trigger it. */
   obsessGapMs: 900,
+  /** Gain of Gary's cartoon hop and chasm leap. */
+  hopGain: 0.24,
+  chasmJumpGain: 0.34,
+  /** Gain of Gary's woozy spin when gust-dazed. */
+  dazedGain: 0.28,
+  dazedYelpGain: 0.24,
+  /** Soft footsteps paced to Gary's stride (distance in px between steps). */
+  footstepGain: 0.11,
+  footstepStridePx: 44,
+  /** Altitude in metres above which terrain footsteps switch from grass to mountain stone. */
+  stoneAltitudeM: 105,
+  /** Gain of the summit victory fanfare, party popper and warm applause. */
+  winFanfareGain: 0.52,
+  winPopperGain: 0.42,
+  winApplauseGain: 0.34,
 };
 
 export const WHISTLE = {
@@ -61,30 +129,54 @@ export const WHISTLE = {
   /** Clearance under the rock, in pixels, below which it's too close to the ground to whistle. */
   minClearance: 16,
   /** Pitch in hertz glides down as the rock falls. */
-  pitch: [990, 325],
+  pitch: [940, 310],
   /** Gain range, rising as the rock falls. */
-  gain: [0.035, 0.15],
+  gain: [0.025, 0.11],
+  /** Relative gain of the subtle 2nd harmonic and breathy air noise so the slide whistle sounds wooden, not buzzy. */
+  harmonic2Ratio: 0.16,
+  breathRatio: 0.32,
   /** Smooths pitch and volume changes over a few frames, in seconds. */
   glide: 0.035,
 };
 
+export const AMBIENCE = {
+  /** Subtle low rolling rumble under nearby ground boulders. */
+  rumbleMaxGain: 0.11,
+  rumbleMinSpeed: 3.5,
+  rumbleFullSpeed: 13,
+  rumbleMaxClearance: 42,
+  /** Rising electric crackle & hum while a storm cloud charges over Gary. */
+  stormMaxGain: 0.16,
+  stormSparkRateHz: [4, 22],
+  /** Gentle high-altitude breeze fading in smoothly as Gary climbs higher. */
+  windStartAltM: 55,
+  windFullAltM: 220,
+  windMaxGain: 0.035,
+  /** Smoothing time constant for continuous beds, in seconds. */
+  glide: 0.08,
+};
+
 export const VOICE = {
   /** Normal and excited vowel gains, respectively. */
-  gain: [0.31, 0.42],
+  gain: [0.27, 0.36],
+  /** Low-pass warmth filter cutoff (Hz) to round off buzzy upper harmonics on Gary's babble. */
+  warmthHz: [2100, 2900],
   /** Base sample playback rate for relaxed speech and excited shouts. */
-  pitch: [0.96, 1.39],
+  pitch: [0.95, 1.34],
   /** Relative pitches for the rising and falling rhythm of a phrase. */
-  contour: [0.94, 1.08, 1.00, 1.17],
+  contour: [0.94, 1.09, 0.99, 1.15, 1.03],
+  /** Subtle per-syllable pitch variation so repeated lines feel lively, not robotic. */
+  jitter: 0.05,
   /** Pitch lift on the last syllable of a question. */
   questionLift: 1.24,
   /** Pitch drop at the end of a statement. */
-  finalDrop: 0.91,
+  finalDrop: 0.90,
   /** Normal and excited syllable spacing in seconds. */
-  spacing: [0.132, 0.102],
+  spacing: [0.128, 0.098],
   /** Extra silence between words, in seconds. */
-  wordGap: 0.045,
+  wordGap: 0.044,
   /** Shortest spacing allowed when fitting a line inside its bubble's lifetime. */
-  minSpacing: 0.062,
+  minSpacing: 0.060,
   /** Upper limit on syllables in one babble so a long line doesn't dominate the mix. */
   maxSyllables: 12,
 };

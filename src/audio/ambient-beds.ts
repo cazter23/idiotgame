@@ -1,0 +1,215 @@
+import { POWERS } from '../sim/config';
+import { RollingBoulder, StormCloud } from '../sim/hazards';
+import type { Sim } from '../sim/sim';
+import { AMBIENCE, EFFECTS, WHISTLE } from './config';
+
+/**
+ * Continuous, smoothly modulated procedural beds that sit cleanly under the music and one-shot SFX:
+ *  1. Warm breathy wooden slide-whistle for falling boulders (replaces a harsh raw triangle wave).
+ *  2. Low rolling-stone rumble when fast boulders barrel down a nearby slope.
+ *  3. Rising electric static fizz & hum while a storm cloud charges over Gary.
+ *  4. Gentle high-altitude mountain breeze that fades in as Gary climbs toward the summit.
+ */
+export class AmbientBeds {
+  private readonly whistleOsc: OscillatorNode;
+  private readonly whistleHarm: OscillatorNode;
+  private readonly whistleBreathFilter: BiquadFilterNode;
+  private readonly whistleLevel: GainNode;
+
+  private readonly rumbleLevel: GainNode;
+  private readonly stormHum: OscillatorNode;
+  private readonly stormCrackleFilter: BiquadFilterNode;
+  private readonly stormLevel: GainNode;
+  private readonly windFilter: BiquadFilterNode;
+  private readonly windLevel: GainNode;
+
+  private lastSparkAt = 0;
+
+  constructor(private context: AudioContext, output: AudioNode) {
+    const noise = createNoiseBuffer(context, 2.5);
+
+    // 1. Breathy wooden slide whistle: pure sine + gentle 2nd harmonic + narrow tracked breath noise.
+    const whistleSum = context.createGain();
+    const whistleTone = context.createBiquadFilter();
+    whistleTone.type = 'lowpass';
+    whistleTone.frequency.value = 2400;
+    this.whistleLevel = context.createGain();
+    this.whistleLevel.gain.value = 0;
+
+    this.whistleOsc = context.createOscillator();
+    this.whistleOsc.type = 'sine';
+    this.whistleOsc.frequency.value = WHISTLE.pitch[0];
+    this.whistleOsc.connect(whistleSum);
+
+    this.whistleHarm = context.createOscillator();
+    this.whistleHarm.type = 'sine';
+    this.whistleHarm.frequency.value = WHISTLE.pitch[0] * 2;
+    const harmGain = context.createGain();
+    harmGain.gain.value = WHISTLE.harmonic2Ratio;
+    this.whistleHarm.connect(harmGain).connect(whistleSum);
+
+    const whistleNoise = loopingNoise(context, noise);
+    this.whistleBreathFilter = context.createBiquadFilter();
+    this.whistleBreathFilter.type = 'bandpass';
+    this.whistleBreathFilter.frequency.value = WHISTLE.pitch[0] * 1.6;
+    this.whistleBreathFilter.Q.value = 4.5;
+    const breathGain = context.createGain();
+    breathGain.gain.value = WHISTLE.breathRatio;
+    whistleNoise.connect(this.whistleBreathFilter).connect(breathGain).connect(whistleSum);
+
+    whistleSum.connect(whistleTone).connect(this.whistleLevel).connect(output);
+    this.whistleOsc.start();
+    this.whistleHarm.start();
+
+    // 2. Rolling boulder low rumble.
+    const rumbleNoise = loopingNoise(context, noise);
+    const rumbleFilter = context.createBiquadFilter();
+    rumbleFilter.type = 'lowpass';
+    rumbleFilter.frequency.value = 118;
+    rumbleFilter.Q.value = 1.4;
+    this.rumbleLevel = context.createGain();
+    this.rumbleLevel.gain.value = 0;
+    rumbleNoise.connect(rumbleFilter).connect(this.rumbleLevel).connect(output);
+
+    // 3. Storm cloud electric static fizz & rising hum.
+    const stormSum = context.createGain();
+    const stormNoise = loopingNoise(context, noise);
+    this.stormCrackleFilter = context.createBiquadFilter();
+    this.stormCrackleFilter.type = 'bandpass';
+    this.stormCrackleFilter.frequency.value = 2600;
+    this.stormCrackleFilter.Q.value = 2.4;
+    stormNoise.connect(this.stormCrackleFilter).connect(stormSum);
+
+    this.stormHum = context.createOscillator();
+    this.stormHum.type = 'sawtooth';
+    this.stormHum.frequency.value = 110;
+    const humFilter = context.createBiquadFilter();
+    humFilter.type = 'lowpass';
+    humFilter.frequency.value = 340;
+    const humGain = context.createGain();
+    humGain.gain.value = 0.22;
+    this.stormHum.connect(humFilter).connect(humGain).connect(stormSum);
+    this.stormHum.start();
+
+    this.stormLevel = context.createGain();
+    this.stormLevel.gain.value = 0;
+    stormSum.connect(this.stormLevel).connect(output);
+
+    // 4. Gentle high-altitude mountain breeze.
+    const windNoise = loopingNoise(context, noise);
+    this.windFilter = context.createBiquadFilter();
+    this.windFilter.type = 'bandpass';
+    this.windFilter.frequency.value = 540;
+    this.windFilter.Q.value = 1.6;
+    this.windLevel = context.createGain();
+    this.windLevel.gain.value = 0;
+    windNoise.connect(this.windFilter).connect(this.windLevel).connect(output);
+  }
+
+  silence() {
+    const now = this.context.currentTime;
+    this.whistleLevel.gain.setTargetAtTime(0, now, 0.015);
+    this.rumbleLevel.gain.setTargetAtTime(0, now, 0.02);
+    this.stormLevel.gain.setTargetAtTime(0, now, 0.02);
+    this.windLevel.gain.setTargetAtTime(0, now, 0.04);
+  }
+
+  update(sim: Sim) {
+    const now = this.context.currentTime;
+
+    // Slide whistle + rolling boulder rumble in one pass over hazards.
+    let whistleGain = 0;
+    let whistlePitch = WHISTLE.pitch[0];
+    let rumbleIntensity = 0;
+    let maxStormCharge = 0;
+
+    for (const h of sim.hazards) {
+      if (h.removed) continue;
+      if (h instanceof RollingBoulder) {
+        const distGain = unit(1 - Math.abs(h.x - sim.focus.x) / EFFECTS.rockRange);
+        if (distGain <= 0) continue;
+        const clearance = sim.terrain.heightAt(h.x) - h.body.bounds.max.y;
+
+        if (h.body.velocity.y >= WHISTLE.minSpeed && clearance >= WHISTLE.minClearance) {
+          const fallen = h.godMade
+            ? unit(1 - clearance / POWERS.boulder.dropHeight)
+            : unit((h.body.velocity.y - WHISTLE.minSpeed) / (WHISTLE.fullSpeed - WHISTLE.minSpeed));
+          const gain = distGain * mix(WHISTLE.gain, fallen);
+          if (gain > whistleGain) {
+            whistleGain = gain;
+            whistlePitch = mix(WHISTLE.pitch, fallen);
+          }
+        }
+
+        if (!h.godMade && clearance <= AMBIENCE.rumbleMaxClearance && h.speed >= AMBIENCE.rumbleMinSpeed) {
+          const speedFrac = unit((h.speed - AMBIENCE.rumbleMinSpeed) / (AMBIENCE.rumbleFullSpeed - AMBIENCE.rumbleMinSpeed));
+          rumbleIntensity = Math.max(rumbleIntensity, distGain * speedFrac);
+        }
+      } else if (h instanceof StormCloud) {
+        if (h.charge > maxStormCharge) maxStormCharge = h.charge;
+      }
+    }
+
+    this.whistleLevel.gain.setTargetAtTime(whistleGain, now, WHISTLE.glide);
+    this.whistleOsc.frequency.setTargetAtTime(whistlePitch, now, WHISTLE.glide);
+    this.whistleHarm.frequency.setTargetAtTime(whistlePitch * 2, now, WHISTLE.glide);
+    this.whistleBreathFilter.frequency.setTargetAtTime(whistlePitch * 1.5, now, WHISTLE.glide);
+
+    this.rumbleLevel.gain.setTargetAtTime(rumbleIntensity * AMBIENCE.rumbleMaxGain, now, AMBIENCE.glide);
+
+    // Storm cloud electric static + micro-spark pops while charging.
+    if (maxStormCharge > 0) {
+      const sparkHz = mix(AMBIENCE.stormSparkRateHz, maxStormCharge);
+      const flutter = now - this.lastSparkAt >= 1 / sparkHz ? 1.45 : 0.78;
+      if (flutter > 1) {
+        this.lastSparkAt = now;
+        this.stormCrackleFilter.frequency.setValueAtTime(1900 + Math.random() * 2400, now);
+      }
+      const level = maxStormCharge * AMBIENCE.stormMaxGain * flutter;
+      this.stormLevel.gain.setTargetAtTime(level, now, 0.025);
+      this.stormHum.frequency.setTargetAtTime(105 + maxStormCharge * 165, now, 0.04);
+    } else {
+      this.stormLevel.gain.setTargetAtTime(0, now, 0.03);
+    }
+
+    // Subtle mountain breeze rising with altitude.
+    const altFrac = unit((sim.altitude - AMBIENCE.windStartAltM) / (AMBIENCE.windFullAltM - AMBIENCE.windStartAltM));
+    const sway = 0.85 + 0.15 * Math.sin(now * 0.7);
+    this.windLevel.gain.setTargetAtTime(altFrac * AMBIENCE.windMaxGain * sway, now, 0.25);
+    this.windFilter.frequency.setTargetAtTime(480 + altFrac * 420 + Math.sin(now * 0.45) * 90, now, 0.25);
+  }
+}
+
+function createNoiseBuffer(context: AudioContext, seconds: number): AudioBuffer {
+  const length = Math.max(1, Math.round(context.sampleRate * seconds));
+  const buffer = context.createBuffer(1, length, context.sampleRate);
+  const data = buffer.getChannelData(0);
+  // Deterministic PRNG for clean, repeatable pink-ish filtered noise texture.
+  let seed = 0x51a7f391;
+  let b0 = 0;
+  let b1 = 0;
+  for (let i = 0; i < length; i++) {
+    seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
+    const white = (seed / 0xffffffff) * 2 - 1;
+    b0 = 0.92 * b0 + white * 0.08;
+    b1 = 0.55 * b1 + white * 0.45;
+    data[i] = Math.max(-1, Math.min(1, (b0 + b1) * 0.8));
+  }
+  return buffer;
+}
+
+function loopingNoise(context: AudioContext, buffer: AudioBuffer): AudioBufferSourceNode {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.loop = true;
+  source.start();
+  return source;
+}
+
+function unit(value: number) {
+  return Math.max(0, Math.min(1, value));
+}
+
+function mix(range: readonly number[], progress: number) {
+  return range[0] + (range[1] - range[0]) * progress;
+}
