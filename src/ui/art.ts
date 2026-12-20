@@ -70,3 +70,41 @@ export function titleLogo() {
       </g>
     </svg>`;
 }
+
+/** A little trail poster for each mountain, with the same summit pennant. */
+export function mountainPoster(id: string) {
+  const storm = id === 'mt-blunder';
+  const pines = [[9,174,1.35],[44,166,.85],[67,171,.6],[299,170,.8],[330,172,1.3],[355,166,.9]];
+  return `<svg class="mountain-poster" aria-hidden="true" viewBox="0 0 360 168"
+    stroke="#151930" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    <defs><linearGradient id="sky-${id}" x2="0" y2="1">
+      <stop stop-color="${storm ? '#7162bd' : '#40c8f3'}"/>
+      <stop offset="1" stop-color="${storm ? '#ffad99' : '#fff6bc'}"/>
+    </linearGradient></defs>
+    <path stroke="none" fill="url(#sky-${id})" d="M-400 0H760V168H-400Z"/>
+    <path fill="#fff" opacity=".7" stroke="none" d="M-5 99V69Q12 54 26 77Q47 68 54 90L117 99ZM250 75Q262 56 283 62Q294 34 317 53Q348 25 370 53V75Z"/>
+    <g transform="translate(79 49)">
+    ${storm ? `<path fill="#484471" d="M-40 16C-72 14 -54 -21 -36 -14C-31 -46 10 -48 21 -24Q45 -29 43 -9C71 -6 59 22 37 17Z"/>
+      <path fill="#ffe245" d="M-26 16L-42 42H-28L-37 66L-3 33H-17L-7 16Z"/>
+      <path fill="none" d="M-18 -15L-5 -8M18 -15L5 -8M-8 5Q0 -4 8 5"/>
+      <path stroke="#fff" stroke-width="5" d="M-11 -7v2M11 -7v2"/> `
+    : `<path fill="#ffae26" d="M0 -43L10 -28L25 -36L26 -18L42 -12L30 1L42 14L25 18L24 36L9 28L-2 43L-11 28L-28 35L-27 17L-43 11L-30 -2L-41 -15L-24 -19L-22 -37L-9 -28Z"/>
+      <circle r="29" fill="#ffe45a"/>
+      <path stroke-width="5" d="M-10 -6v5M10 -6v5"/>
+      <path fill="#ee5950" d="M-9 6Q0 9 10 5Q4 25 -9 6Z"/> `}
+    </g>
+    <path fill="${storm ? '#665e9d' : '#58b798'}" stroke="none" d="M-400 90L0 123L42 108L73 120L138 58L192 116L277 50L327 99L360 83L760 100V168H-400Z"/>
+    <path fill="#fff" stroke="none" d="M245 75L277 50L305 77L282 69L278 80L267 68Z"/>
+    <path fill="#ff5042" d="M197 53V10Q211 17 233 10L226 21L234 29Q215 36 197 29"/>
+    ${storm ? `<path fill="#8985b4" d="M61 170L127 91L143 98L187 42L203 41L246 105L260 94L329 172Z"/>
+      <path stroke="none" fill="#514f83" d="M199 46L246 107L260 96L325 170H226L201 97L217 106Z"/>
+      <path fill="white" d="M143 98L187 42L203 41L246 105L212 84L203 96L186 73L174 92L170 81Z"/>`
+    : `<path fill="#91d54c" d="M29 170Q103 133 145 78Q192 20 235 79Q265 131 352 169Z"/>
+      <path stroke="none" fill="#51ad58" d="M187 52Q214 48 234 81Q267 137 350 170H250Q185 135 212 90Q217 67 187 52Z"/>`}
+    <path fill="none" stroke="#302744" stroke-dasharray="4 7" d="M133 168C87 124 231 146 185 112S184 86 196 54"/>
+    <path fill="${storm ? '#ccedff' : '#c8ea58'}" d="M-400 130L-6 120Q55 120 113 160Q244 122 370 143L760 110V175H-400Z"/>
+    ${pines.map(([x,y,s]) => `<g transform="translate(${x} ${y}) scale(${s})">
+      <path fill="${storm ? '#345580' : '#187968'}" d="M-20 0L-8 -22H-16L-6 -40H-12L0 -65L13 -40H7L17 -22H10L22 0Z"/>
+      <path stroke="none" fill="${storm ? '#fff' : '#63c55b'}" d="M-9 -42L0 -61L9 -42L0 -47Z"/></g>`).join('')}
+  </svg>`;
+}

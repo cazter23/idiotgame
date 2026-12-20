@@ -1,6 +1,6 @@
 import type { AudioMode } from '../audio/game-audio';
 import { DEFAULT_LEVEL_ID, LEVELS, getLevel, nextLevel, resolveLevelId } from '../sim/level';
-import { art, titleLogo } from './art';
+import { art, mountainPoster, titleLogo } from './art';
 import { challenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import {
@@ -42,7 +42,6 @@ interface PauseHooks {
 
 interface LevelCardUi {
   card: HTMLButtonElement;
-  stamp: HTMLElement;
   best: HTMLElement;
 }
 
@@ -77,6 +76,7 @@ export class Pause {
   private readonly pauseHelp: HTMLElement;
   private readonly summary: RunSummary;
   private readonly nextLevelBtn: HTMLButtonElement;
+  private readonly levelList: HTMLElement;
   private readonly levelCards = new Map<string, LevelCardUi>();
   private readonly levelStartBtn: HTMLButtonElement;
   private readonly challengeStartBtn: HTMLButtonElement;
@@ -135,14 +135,25 @@ export class Pause {
     action(titleActions, 'Settings', () => this.openSettings());
 
     const levelsView = el('div', 'levels-view', this.panel);
-    const levelList = el('div', 'level-list', levelsView);
+    const carousel = el('div', 'level-carousel', levelsView);
+    const arrow = (direction: number, label: string) => {
+      const button = el('button', 'level-arrow', carousel);
+      button.type = 'button';
+      button.setAttribute('aria-label', label);
+      button.hidden = LEVELS.length < 2;
+      button.addEventListener('click', () => this.stepLevel(direction));
+    };
+    arrow(-1, 'Previous mountain');
+    const levelList = this.levelList = el('div', 'level-list', carousel);
+    arrow(1, 'Next mountain');
     levelList.setAttribute('role', 'radiogroup');
     levelList.setAttribute('aria-label', 'Pick a mountain');
-    LEVELS.forEach((entry, idx) => {
+    LEVELS.forEach((entry, index) => {
       const card = el('button', 'level-card', levelList);
       card.type = 'button';
       card.setAttribute('role', 'radio');
       card.dataset.levelId = entry.id;
+      el('div', 'poster-frame', card).innerHTML = mountainPoster(entry.id);
 
       const head = el('div', 'level-card-head', card);
       const titleGroup = el('div', 'level-card-title', head);
@@ -154,6 +165,7 @@ export class Pause {
       }
       const stamp = el('span', 'level-card-stamp', head);
       stamp.setAttribute('aria-hidden', 'true');
+      stamp.textContent = `${index + 1} / ${LEVELS.length}`;
 
       const sub = el('p', 'level-card-sub', card);
       sub.textContent = entry.subtitle;
@@ -166,26 +178,30 @@ export class Pause {
       }
       const best = el('span', 'level-best', foot);
 
-      card.addEventListener('click', () => {
-        if (this.selectedLevelId !== entry.id) {
-          this.selectedLevelId = entry.id;
-          this.hooks.onCue('paper');
-          this.syncLevelPicker();
-        }
-      });
-      card.addEventListener('keydown', (e) => {
-        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
-        e.preventDefault();
-        const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
-        const nextEntry = LEVELS[(idx + dir + LEVELS.length) % LEVELS.length];
-        this.selectedLevelId = nextEntry.id;
-        this.hooks.onCue('paper');
-        this.syncLevelPicker();
-        this.levelCards.get(nextEntry.id)?.card.focus();
-      });
-
-      this.levelCards.set(entry.id, { card, stamp, best });
+      card.addEventListener('click', () => this.selectMountain(entry.id));
+      this.levelCards.set(entry.id, { card, best });
     });
+
+    // Wait for native scroll snapping so a fling only plays one selection sound.
+    const settle = () => {
+      if (this.state !== 'levels' || !levelList.clientWidth) return;
+      const center = levelList.scrollLeft + levelList.clientWidth / 2;
+      for (const [id, { card }] of this.levelCards) {
+        if (Math.abs(card.offsetLeft + card.offsetWidth / 2 - center) < card.offsetWidth / 2) {
+          this.selectMountain(id);
+          break;
+        }
+      }
+    };
+    if ('onscrollend' in window) {
+      levelList.addEventListener('scrollend', settle);
+    } else {
+      let timer: number;
+      levelList.addEventListener('scroll', () => {
+        clearTimeout(timer);
+        timer = window.setTimeout(settle, 120);
+      });
+    }
 
     const modBar = el('div', 'level-modifiers', levelsView);
     this.levelModSummary = el('span', 'level-mod-summary', modBar);
@@ -197,6 +213,7 @@ export class Pause {
     const levelActions = el('div', 'pause-buttons', levelsView);
     action(levelActions, 'Back', () => this.set(this.returnFromLevels));
     this.levelStartBtn = action(levelActions, 'Start climb', () => this.start(), true);
+    this.levelStartBtn.setAttribute('aria-live', 'polite');
 
     const challengeView = el('div', 'challenge-view', this.panel);
     const options = el('fieldset', 'challenges', challengeView);
@@ -322,6 +339,28 @@ export class Pause {
     this.set('levels');
   }
 
+  private stepLevel(direction: number) {
+    const index = LEVELS.findIndex(entry => entry.id === this.selectedLevelId);
+    this.selectMountain(LEVELS[(index + direction + LEVELS.length) % LEVELS.length].id);
+  }
+
+  private selectMountain(id: string) {
+    if (id === this.selectedLevelId) return;
+    this.selectedLevelId = id;
+    this.hooks.onCue('paper');
+    this.syncLevelPicker();
+    if (this.levelList.contains(document.activeElement)) {
+      this.levelCards.get(id)?.card.focus({ preventScroll: true });
+    }
+  }
+
+  private centerMountain(behavior: ScrollBehavior) {
+    const card = this.levelCards.get(this.selectedLevelId)?.card;
+    if (!card) return;
+    const left = card.offsetLeft + (card.offsetWidth - this.levelList.clientWidth) / 2;
+    this.levelList.scrollTo({ left, behavior });
+  }
+
   private syncLevelPicker() {
     const active = getLevel(this.selectedLevelId);
     const climbText = climbButtonLabel(active);
@@ -338,9 +377,10 @@ export class Pause {
       ui.card.classList.toggle('is-selected', selected);
       ui.card.classList.toggle('is-completed', status.completed);
       ui.card.setAttribute('aria-checked', String(selected));
-      ui.stamp.textContent = selected ? 'Selected' : status.completed ? '✓ Climbed' : '';
+      ui.card.tabIndex = selected ? 0 : -1;
       ui.best.textContent = status.completed ? `✓ ${status.text}` : status.text;
     }
+    if (this.state === 'levels') this.centerMountain('auto');
     this.syncChallengeCopy();
   }
 
@@ -481,7 +521,11 @@ export class Pause {
     }
     if (this.state === 'summary') return;
     if (this.state === 'levels') {
-      if (event.key === 'Escape') {
+      const onCard = target instanceof HTMLElement && this.levelList.contains(target);
+      if (key === 'arrowleft' || key === 'arrowright' || (onCard && (key === 'arrowup' || key === 'arrowdown'))) {
+        event.preventDefault();
+        this.stepLevel(key === 'arrowleft' || key === 'arrowup' ? -1 : 1);
+      } else if (event.key === 'Escape') {
         event.preventDefault();
         this.set(this.returnFromLevels);
       }
@@ -555,6 +599,7 @@ export class Pause {
       this.heading.textContent = HEADINGS[view];
       if (view === 'title') this.heading.innerHTML = titleLogo();
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
+      if (view === 'levels') this.centerMountain('instant');
       const focusTarget = view === 'summary' && !this.nextLevelBtn.hidden
         ? this.nextLevelBtn
         : this.firstButton[view];
