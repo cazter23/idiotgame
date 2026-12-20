@@ -266,6 +266,12 @@
   font: 800 clamp(13px, 1.9vh, 15px)/1.35 var(--body);
   color: var(--ink);
 }
+.tutorial-body b {
+  color: #914122;
+  background: #ffeaad;
+  padding: 0 4px;
+  border-radius: 5px;
+}
 .touch-game .tutorial-memo { bottom: clamp(74px, 13vh, 102px); }
 @media (max-height: 520px) {
   .tutorial-memo { bottom: 88px; }
