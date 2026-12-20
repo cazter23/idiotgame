@@ -45,7 +45,7 @@ export function meadow(
     colors: number[] = [],
     tips: number[] = [];
   const color = new THREE.Color();
-  const gaps = [...sim.level.ponds, ...sim.level.chasms];
+  const gaps = [...sim.level.ponds, ...sim.level.chasms, ...(sim.level.iceZones ?? [])];
   const minX = sim.level.surface[1].x + 15;
   const maxX = Math.min(sim.level.surface[sim.level.surface.length - 2].x, biomes.ridgeX);
   for (let x = minX; x < maxX; x += 5 + random() * 10) {

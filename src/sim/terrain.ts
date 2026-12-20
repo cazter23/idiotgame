@@ -1,23 +1,59 @@
 import Matter from 'matter-js';
-import type { Pt } from './level';
+import { ICE } from './config';
+import type { IceZoneDef, Pt } from './level';
 
 const THICKNESS = 60;
+
+/** Insert vertices into a polyline wherever it crosses an ice-zone boundary (for crisp physics & visual edges). */
+export function splitPolylineAtIce(surface: readonly Pt[], iceZones: readonly IceZoneDef[]): Pt[] {
+  if (iceZones.length === 0 || surface.length < 2) return [...surface];
+  const out: Pt[] = [surface[0]];
+  for (let i = 0; i < surface.length - 1; i++) {
+    const a = surface[i];
+    const b = surface[i + 1];
+    const dx = b.x - a.x;
+    if (Math.abs(dx) >= 1) {
+      const lo = Math.min(a.x, b.x);
+      const hi = Math.max(a.x, b.x);
+      const cuts: number[] = [];
+      for (const z of iceZones) {
+        if (z.x1 > lo + 0.5 && z.x1 < hi - 0.5) cuts.push(z.x1);
+        if (z.x2 > lo + 0.5 && z.x2 < hi - 0.5) cuts.push(z.x2);
+      }
+      cuts.sort((u, v) => (dx > 0 ? u - v : v - u));
+      let prevX = a.x;
+      for (const cx of cuts) {
+        if (Math.abs(cx - prevX) < 0.5) continue;
+        const t = (cx - a.x) / dx;
+        out.push({ x: cx, y: a.y + t * (b.y - a.y) });
+        prevX = cx;
+      }
+    }
+    out.push(b);
+  }
+  return out;
+}
 
 /** The ground: a chain of static slabs that follow the surface polyline. */
 export class Terrain {
   readonly bodies: Matter.Body[] = [];
+  readonly iceZones: readonly IceZoneDef[];
 
   constructor(
     world: Matter.World,
     readonly surface: Pt[],
+    iceZones: readonly IceZoneDef[] = [],
   ) {
-    for (let i = 0; i < surface.length - 1; i++) {
-      const a = surface[i];
-      const b = surface[i + 1];
+    this.iceZones = iceZones;
+    const pts = splitPolylineAtIce(surface, iceZones);
+    for (let i = 0; i < pts.length - 1; i++) {
+      const a = pts[i];
+      const b = pts[i + 1];
       const dx = b.x - a.x;
       const dy = b.y - a.y;
       const len = Math.hypot(dx, dy);
       if (len < 1) continue;
+      const isIce = Math.abs(dx) >= 1 && this.isIceAt((a.x + b.x) / 2);
       // Normal pointing into the ground (rotate the direction +90° in screen space).
       const nx = -dy / len;
       const ny = dx / len;
@@ -27,11 +63,24 @@ export class Terrain {
         isStatic: true,
         angle: Math.atan2(dy, dx),
         friction: 0.9,
-        label: 'ground',
+        label: isIce ? 'ice' : 'ground',
       });
+      // Matter.js Body.setStatic() resets friction to 1 inside Bodies.rectangle, so apply ice friction afterwards.
+      if (isIce) {
+        body.friction = ICE.friction;
+        body.frictionStatic = 0;
+      }
       this.bodies.push(body);
     }
     Matter.Composite.add(world, this.bodies);
+  }
+
+  /** True if x falls within any icy terrain stretch. */
+  isIceAt(x: number): boolean {
+    for (const z of this.iceZones) {
+      if (x >= z.x1 && x <= z.x2) return true;
+    }
+    return false;
   }
 
   /** Ground slope at x in radians (y down, so uphill to the right is negative). */

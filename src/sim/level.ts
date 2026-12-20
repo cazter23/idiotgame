@@ -40,6 +40,11 @@ export interface StormDef {
   x: number;
 }
 
+export interface IceZoneDef {
+  x1: number;
+  x2: number;
+}
+
 /** Where each visual biome begins along the climb (sim x). */
 export interface BiomeRanges {
   alpineX: number;
@@ -129,6 +134,7 @@ export interface LevelDef {
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
   storms: StormDef[];
+  iceZones?: IceZoneDef[];
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];
   midground?: MidgroundDef;

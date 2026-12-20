@@ -125,7 +125,7 @@ export class Sim implements Ctx {
     this.world = this.engine.world;
 
     this.level = opts.level ?? buildLevel(opts.levelId);
-    this.terrain = new Terrain(this.world, this.level.surface);
+    this.terrain = new Terrain(this.world, this.level.surface, this.level.iceZones);
     this.checkpoint = { ...this.level.start };
     this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);
 
@@ -368,7 +368,13 @@ export class Sim implements Ctx {
         const n = col.supportCount ?? col.supports.length;
         for (let i = 0; i < n; i++) {
           const s = col.supports[i];
-          if (s && s.y > g.y + GARY.radius * 0.35) g.lastGroundAt = now;
+          if (s && s.y > g.y + GARY.radius * 0.35) {
+            g.lastGroundAt = now;
+            if (other.label === 'ice' && this.terrain.isIceAt(g.x)) g.lastIceAt = now;
+            else if (other.label === 'pillar' || (other.label === 'ground' && !this.terrain.isIceAt(g.x))) {
+              g.lastSolidAt = now;
+            }
+          }
         }
         if (other.label === 'pillar' && this.powers.isRisingPillar(other)) {
           g.ignoreImpactUntil = now + POWERS.earth.liftGraceMs;
@@ -423,6 +429,8 @@ export class Sim implements Ctx {
         g.lastGodTouchAt = now;
         g.lastGodTouchKind = 'gust';
         g.lastGroundAt = -1e9;
+        g.lastIceAt = -1e9;
+        g.onIce = false;
         if (dv > GARY.gustDazeSpeed) g.daze(now, dv > GARY.gustScrambleSpeed);
         g.react('gust', now);
       }
