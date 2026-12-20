@@ -61,6 +61,11 @@ export const EFFECTS = {
   /** Gain of a spooked bear's startled yelp and retreating paw thumps. */
   bearSpookGain: 0.36,
   bearScurryGain: 0.22,
+  /** Gain of the mountain goat's windup bleat/paw, headbutt whack, pillar bonk, and dizzy spin. */
+  goatWindupGain: 0.30,
+  goatButtGain: 0.48,
+  goatBonkGain: 0.44,
+  goatDazedGain: 0.28,
   /** Gain of cartoon death layers by kind. */
   splatGain: 0.50,
   punchDeathGain: 0.42,

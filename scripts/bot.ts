@@ -13,7 +13,7 @@
 import { Sim } from '../src/sim/sim';
 import { DEFAULT_LEVEL_ID } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
-import type { Bear, Chasm, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
+import type { Bear, Chasm, Goat, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
 
 const args = process.argv.slice(2);
@@ -66,6 +66,7 @@ function zoneOf(sim: Sim, x: number) {
   const zones: { label: string; toX: number }[] = [
     ...l.ponds.map((p, i) => ({ label: `pond ${i + 1}`, toX: p.x2 + 150 })),
     ...l.bears.map((b, i) => ({ label: `bear ${i + 1}`, toX: b.maxX + 250 })),
+    ...(l.goats ?? []).map((g, i) => ({ label: `goat ${i + 1}`, toX: (g.maxX ?? g.x + 45) + 180 })),
     ...l.chasms.map((c, i) => ({ label: l.chasms.length > 1 ? `chasm ${i + 1}` : 'chasm', toX: c.x2 + 60 })),
     ...l.boulderZones.map((b, i) => ({ label: `slope ${i + 1}`, toX: b.toX + 80 })),
     ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
@@ -110,6 +111,7 @@ function play(seed: number): Result {
     const g = sim.gary;
     if (!g.alive) {
       lock = null;
+      walled.clear();
       continue;
     }
     const now = sim.now;
@@ -139,6 +141,24 @@ function play(seed: number): Result {
           const y = bear.body.position.y;
           sim.powers.gust(bear.x - 60 * s, y, bear.x + 200 * s, y);
           act();
+        }
+        break;
+      }
+      case 'goat': {
+        const goat = lock as Goat;
+        if (!goat.dazed(now)) {
+          const toward = Math.sign(goat.x - g.x) || 1;
+          if (!walled.has(goat.id)) {
+            const gap = Math.min(100, Math.max(48, Math.abs(goat.x - g.x) * 0.5));
+            const wx = g.x + toward * gap;
+            sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 120);
+            walled.add(goat.id);
+            act();
+          } else {
+            const y = goat.body.position.y;
+            sim.powers.gust(goat.x - 60 * toward, y, goat.x + 200 * toward, y - 30);
+            act();
+          }
         }
         break;
       }

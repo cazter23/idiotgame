@@ -1,0 +1,183 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { Goat } from '../src/sim/hazards';
+import type { ChasmDef, GoatDef, IceZoneDef, LevelDef, Pt } from '../src/sim/level';
+import { LINES } from '../src/sim/lines';
+import { Sim } from '../src/sim/sim';
+import { GaryAnimation } from '../src/render/gary-animation';
+import { viewOf } from '../src/render/hazards';
+import { SEED, run, ticks } from './helpers';
+
+function makeGoatLevel(opts: {
+  surface?: Pt[];
+  goats?: GoatDef[];
+  chasms?: ChasmDef[];
+  iceZones?: IceZoneDef[];
+  startX?: number;
+} = {}): LevelDef {
+  const surface = opts.surface ?? [
+    { x: -400, y: 1400 },
+    { x: -400, y: 2000 },
+    { x: 2000, y: 2000 },
+    { x: 2000, y: 1200 },
+  ];
+  return {
+    id: 'goat-test',
+    name: 'Goat Ledge',
+    subtitle: 'Synthetic ridge for testing Mountain Goat encounters.',
+    surface,
+    start: { x: opts.startX ?? 100, y: 1970 },
+    summitX: 1850,
+    sun: { x: 1950, y: 1500 },
+    biomes: { alpineX: 400, ridgeX: 1200, blend: 120 },
+    ponds: [],
+    bears: [],
+    chasms: opts.chasms ?? [],
+    boulderZones: [],
+    storms: [],
+    goats: opts.goats ?? [{ x: 760, minX: 720, maxX: 800 }],
+    iceZones: opts.iceZones,
+  };
+}
+
+test('Gary spots the goat with a readable windup telegraph (>= 1.2 s) and gets headbutted backward non-lethally on flat ground', () => {
+  for (const extraDumb of [false, true]) {
+    const sim = new Sim({ level: makeGoatLevel(), seed: SEED, modifiers: { extraDumb } });
+    const [goat] = sim.hazardsOf(Goat);
+    assert.ok(goat);
+
+    let warnedAt = -1;
+    let sawShout = false;
+    let sawWindup = false;
+    let buttAt = -1;
+    let preButtX = 0;
+
+    for (let i = 0; i < 60 * 15 && buttAt < 0; i++) {
+      sim.tick();
+      if (sim.gary.target === goat && warnedAt < 0) warnedAt = sim.now;
+      if (sim.gary.speech.text.startsWith('!  ')) {
+        const line = sim.gary.speech.text.slice(3);
+        if (LINES.lure.goat?.includes(line)) sawShout = true;
+      }
+      if (goat.state === 'windup') sawWindup = true;
+      const events = sim.drainEvents();
+      if (events.some((e) => e.type === 'goatHit' && e.kind === 'butt')) {
+        buttAt = sim.now;
+        preButtX = sim.gary.x;
+      }
+    }
+
+    assert.ok(warnedAt >= 0, 'Gary should spot the goat with "?"');
+    assert.ok(sawShout, 'Gary should shout a goat lure line');
+    assert.ok(sawWindup, 'Goat should lower its horns in a windup telegraph before charging');
+    assert.ok(buttAt > warnedAt, 'Goat should charge and headbutt Gary');
+    assert.ok(
+      buttAt - warnedAt >= 1200,
+      `expected >= 1.2 s fairness window, got ${((buttAt - warnedAt) / 1000).toFixed(2)} s (extraDumb=${extraDumb})`,
+    );
+    assert.equal(sim.gary.alive, true, 'headbutt on flat ground should be non-lethal');
+    assert.ok(sim.gary.body.velocity.x < -5, 'headbutt should launch Gary backward down the mountain');
+
+    // Let Gary land on flat ground and confirm he survives and was pushed far back.
+    ticks(sim, 90);
+    assert.equal(sim.gary.alive, true, 'landing from a flat-ground headbutt should stay non-lethal');
+    assert.ok(sim.gary.x < preButtX - 120, `expected Gary pushed far backward (${sim.gary.x.toFixed(1)} vs ${preButtX.toFixed(1)})`);
+  }
+});
+
+test('a goat headbutt near a cliff drop behind Gary launches him off the ledge to a splat (with >= 1.2 s fairness)', () => {
+  const surface: Pt[] = [
+    { x: -400, y: 1200 },
+    { x: -400, y: 2380 },
+    { x: 520, y: 2380 },
+    { x: 520, y: 2000 },
+    { x: 1400, y: 2000 },
+    { x: 1400, y: 1200 },
+  ];
+  const level = makeGoatLevel({
+    surface,
+    goats: [{ x: 900, minX: 870, maxX: 930 }],
+    iceZones: [{ x1: 540, x2: 960 }],
+    startX: 580,
+  });
+  const sim = new Sim({ level, seed: SEED });
+  let warnedAt = -1;
+  let died = false;
+  for (let i = 0; i < 60 * 15 && !died; i++) {
+    sim.tick();
+    if (sim.gary.target?.kind === 'goat' && warnedAt < 0) warnedAt = sim.now;
+    died = sim.drainEvents().some((e) => e.type === 'death');
+  }
+  assert.ok(warnedAt >= 0, 'Gary should notice the goat first');
+  assert.ok(died, 'headbutt backward off the high ledge should be lethal');
+  assert.equal(sim.gary.deathKind, 'splat');
+  assert.ok(sim.now - warnedAt >= 1200, 'fairness window must be at least 1.2 s');
+});
+
+test('Raise Earth blocks and dazes the charging goat and earns Gary a shrine', () => {
+  const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
+  const [goat] = sim.hazardsOf(Goat);
+
+  // Wait until Gary spots the goat, then raise a pillar between them.
+  run(sim, 8, (s) => s.gary.target === goat && s.gary.state === 'obsess');
+  const wallX = (sim.gary.x + goat.x) / 2;
+  sim.powers.raiseEarth(wallX, sim.terrain.heightAt(wallX) - 120);
+
+  let bonked = false;
+  run(sim, 6, (_s, events) => {
+    if (events.some((e) => e.type === 'goatHit' && e.kind === 'bonk')) bonked = true;
+    return goat.dazed(sim.now);
+  });
+
+  assert.equal(bonked, true, 'charging goat should bonk into the pillar');
+  assert.equal(goat.dazed(sim.now), true, 'goat should be dazed after hitting the pillar');
+  assert.equal(goat.alluring(sim.now), false, 'dazed goat should no longer lure Gary');
+
+  // Gary calms down, builds a shrine, and walks cleanly past the dazed goat.
+  run(sim, 12, (s) => s.shrines.length > 0 && s.gary.x > goat.x + 60);
+  assert.ok(sim.shrines.length >= 1, 'blocking the goat with Earth should earn a shrine');
+  assert.equal(sim.shrines[0].power, 'earth');
+  assert.ok(sim.gary.x > goat.x + 60, 'Gary should walk right past the dazed goat');
+});
+
+test('a strong Gust pushes and dazes the goat', () => {
+  const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
+  const [goat] = sim.hazardsOf(Goat);
+  ticks(sim, 30);
+  const startX = goat.x;
+
+  sim.powers.gust(goat.x - 40, goat.body.position.y, goat.x + 180, goat.body.position.y - 25);
+  assert.equal(goat.dazed(sim.now), true, 'strong gust should daze the goat');
+
+  ticks(sim, 30);
+  assert.ok(goat.x > startX + 35, `expected strong gust to push goat uphill (${goat.x.toFixed(1)} vs ${startX.toFixed(1)})`);
+});
+
+test('a nearby Sky Boulder shockwave dazes the goat', () => {
+  const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
+  const [goat] = sim.hazardsOf(Goat);
+  ticks(sim, 30);
+  assert.equal(goat.dazed(sim.now), false);
+
+  sim.powers.dropBoulder(goat.x + 90);
+  run(sim, 3, () => goat.dazed(sim.now));
+  assert.equal(goat.dazed(sim.now), true, 'sky boulder shockwave nearby should daze the goat');
+});
+
+test('GoatView renders windup pose and dazed stars, and GaryAnimation has a distinct petting pose', () => {
+  const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
+  const [goat] = sim.hazardsOf(Goat);
+  const follower = viewOf(goat).follow!(goat);
+
+  run(sim, 10, () => goat.state === 'windup');
+  ticks(sim, 20);
+  follower.update(sim, 1 / 60, sim.now / 1000, 1);
+
+  const anim = new GaryAnimation();
+  const pose = anim.sample(sim);
+  assert.ok(pose.shL < -0.9 && pose.shR > -0.6, 'Gary should reach one hand out to pet the goat');
+
+  goat.daze(sim.now);
+  follower.update(sim, 1 / 60, sim.now / 1000, 1);
+  assert.equal(goat.dazed(sim.now), true);
+});

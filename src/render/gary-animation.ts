@@ -102,6 +102,15 @@ function chase(p: Pose, g: Gary, age: number, ground: boolean) {
       p.shRz = -p.shLz;
       if (ground) p.bodyY += 0.09 * Math.max(0, beat);
       break;
+    case 'goat': // One eager outstretched hand reaching down to pet the fluffy goat.
+      p.shL = -1.25 + 0.16 * beat;
+      p.shR = -0.35;
+      p.shLz = 0.26;
+      p.shRz = -0.18;
+      p.elL = -0.55;
+      p.elR = -0.35;
+      p.lean = 0.26;
+      break;
     case 'pond':
       p.shL = p.shR = g.diving ? -2.95 : 0.95;
       p.shLz = 0.24;

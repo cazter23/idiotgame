@@ -229,6 +229,167 @@ export function makeBear(alpine = false): BearRig {
   return { root, body, head, legs, eyes, brows, jaw };
 }
 
+// ------------------------------------------------------------------ Mountain Goat
+
+export interface GoatRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  legs: THREE.Group[];
+  eyes: THREE.Mesh[];
+  brows: THREE.Group[];
+  goatee: THREE.Mesh;
+}
+
+function makeCurvedHornGeo(side: 1 | -1): THREE.TubeGeometry {
+  // Sweeping backward-curving alpine horn; mirrored left/right and cached once at module load.
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.06, 0.2, side * 0.1),
+    new THREE.Vector3(0.02, 0.42, side * 0.16),
+    new THREE.Vector3(-0.18, 0.56, side * 0.22),
+    new THREE.Vector3(-0.38, 0.48, side * 0.24),
+  ]);
+  return new THREE.TubeGeometry(curve, 12, 0.052, 7, false);
+}
+
+const GOAT_GEO = {
+  torso: new THREE.SphereGeometry(0.4, 16, 12),
+  ruff: new THREE.SphereGeometry(0.32, 14, 10),
+  tail: new THREE.ConeGeometry(0.085, 0.24, 7),
+  neck: new THREE.CylinderGeometry(0.16, 0.22, 0.32, 10),
+  head: new THREE.SphereGeometry(0.24, 14, 12),
+  muzzle: new THREE.CylinderGeometry(0.105, 0.165, 0.34, 10),
+  nose: new THREE.SphereGeometry(0.058, 10, 8),
+  ear: new THREE.CapsuleGeometry(0.048, 0.14, 4, 6),
+  hornL: makeCurvedHornGeo(-1),
+  hornR: makeCurvedHornGeo(1),
+  hornTip: new THREE.ConeGeometry(0.052, 0.16, 7),
+  goatee: new THREE.ConeGeometry(0.085, 0.28, 7),
+  eye: new THREE.SphereGeometry(0.06, 12, 10),
+  pupil: new THREE.BoxGeometry(0.056, 0.022, 0.022),
+  brow: new THREE.CapsuleGeometry(0.022, 0.1, 4, 6),
+  leg: new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8),
+  hoof: new THREE.CylinderGeometry(0.064, 0.078, 0.1, 8),
+};
+
+/** A shaggy storybook mountain goat, built facing +x. Body size matches the 56x38 px physics box. */
+export function makeGoat(): GoatRig {
+  const pal = {
+    coat: 0xf1ede3,
+    shag: 0xe3ddd0,
+    beard: 0xd9d2c2,
+    ear: 0xc2b8aa,
+    horn: 0x4b423b,
+    hoof: 0x2b2726,
+    eye: 0xf6c93b,
+    brow: 0x453d36,
+  };
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+
+  const torso = craftPart(GOAT_GEO.torso, pal.coat, 'fur', { outline: 0.03 });
+  torso.scale.set(1.42, 0.86, 0.82);
+  torso.position.set(-0.04, 0.06, 0);
+  body.add(torso);
+
+  // Shaggy chest & shoulder ruff so it reads fluffy and top-heavy like a real mountain goat.
+  const ruff = craftPart(GOAT_GEO.ruff, pal.shag, 'fur', { outline: 0.026 });
+  ruff.scale.set(1.05, 1.08, 0.96);
+  ruff.position.set(0.32, 0.12, 0);
+  body.add(ruff);
+
+  const tail = craftPart(GOAT_GEO.tail, pal.shag, 'fur', { outline: 0.02, castShadow: false });
+  tail.position.set(-0.62, 0.22, 0);
+  tail.rotation.z = 0.65;
+  body.add(tail);
+
+  const neck = craftPart(GOAT_GEO.neck, pal.coat, 'fur', { outline: 0.024 });
+  neck.position.set(0.46, 0.28, 0);
+  neck.rotation.z = -0.45;
+  body.add(neck);
+
+  const head = new THREE.Group();
+  head.position.set(0.56, 0.42, 0);
+  body.add(head);
+
+  const skull = craftPart(GOAT_GEO.head, pal.coat, 'fur', { outline: 0.028 });
+  skull.scale.set(1.05, 0.94, 0.9);
+  head.add(skull);
+
+  const muzzle = craftPart(GOAT_GEO.muzzle, pal.shag, 'fur', { outline: 0.022 });
+  muzzle.rotation.z = -Math.PI / 2 - 0.18;
+  muzzle.position.set(0.24, -0.05, 0);
+  head.add(muzzle);
+
+  const nose = new THREE.Mesh(GOAT_GEO.nose, toon(pal.hoof));
+  nose.scale.set(0.85, 0.72, 1.05);
+  nose.position.set(0.4, -0.05, 0);
+  head.add(nose);
+
+  // Classic scruffy goatee hanging beneath the chin.
+  const goatee = craftPart(GOAT_GEO.goatee, pal.beard, 'fur', { outline: 0.018, castShadow: false });
+  goatee.rotation.z = Math.PI + 0.16;
+  goatee.position.set(0.24, -0.26, 0);
+  head.add(goatee);
+
+  // Sweeping curved alpine horns + tapered tips.
+  for (const side of [-1, 1] as const) {
+    const horn = part(side < 0 ? GOAT_GEO.hornL : GOAT_GEO.hornR, pal.horn, { outline: 0.02 });
+    head.add(horn);
+    const tip = part(GOAT_GEO.hornTip, pal.horn, { outline: 0.016, castShadow: false });
+    tip.position.set(-0.42, 0.44, side * 0.245);
+    tip.rotation.z = 2.15;
+    head.add(tip);
+
+    const ear = craftPart(GOAT_GEO.ear, pal.ear, 'fur', { outline: 0.018, castShadow: false });
+    ear.position.set(-0.08, 0.1, side * 0.23);
+    ear.rotation.set(side * 0.55, 0, 0.45);
+    head.add(ear);
+  }
+
+  const eyes: THREE.Mesh[] = [];
+  const brows: THREE.Group[] = [];
+  for (const z of [-0.155, 0.155]) {
+    const eye = part(GOAT_GEO.eye, pal.eye, { outline: 0.014 });
+    eye.position.set(0.14, 0.07, z);
+    // Horizontal rectangular goat pupil!
+    const pupil = new THREE.Mesh(GOAT_GEO.pupil, toon(COLORS.ink));
+    pupil.position.set(0.042, 0, Math.sign(z) * 0.016);
+    eye.add(pupil);
+    head.add(eye);
+    eyes.push(eye);
+
+    const brow = new THREE.Group();
+    brow.position.set(0.14, 0.16, z);
+    const bar = part(GOAT_GEO.brow, pal.brow, { outline: 0.01, castShadow: false });
+    bar.rotation.z = Math.PI / 2;
+    brow.add(bar);
+    head.add(brow);
+    brows.push(brow);
+  }
+
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [0.34, 0.19],
+    [0.34, -0.19],
+    [-0.36, 0.19],
+    [-0.36, -0.19],
+  ]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, -0.1, z);
+    const leg = craftPart(GOAT_GEO.leg, pal.coat, 'fur', { outline: 0.022 });
+    leg.position.y = -0.2;
+    const hoof = part(GOAT_GEO.hoof, pal.hoof, { outline: 0.016 });
+    hoof.position.y = -0.43;
+    pivot.add(leg, hoof);
+    body.add(pivot);
+    legs.push(pivot);
+  }
+
+  return { root, body, head, legs, eyes, brows, goatee };
+}
+
 // ------------------------------------------------------------------ Props
 
 /** How many directions a rock's reach is measured in (see fitRockToCircle). */

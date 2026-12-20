@@ -47,7 +47,9 @@ export type SimEvent =
   /** The corpse vanishes in a puff when Gary respawns. */
   | { type: 'poof'; x: number; y: number }
   /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
-  | { type: 'boulderSmash'; x: number; y: number; r: number };
+  | { type: 'boulderSmash'; x: number; y: number; r: number }
+  /** A mountain goat headbutted Gary or bonked itself dizzy on a pillar/boulder. */
+  | { type: 'goatHit'; x: number; y: number; kind: 'butt' | 'bonk' };
 
 /** How Gary's ragdoll flies for each way a hazard can kill him (falls are handled in spawnRagdoll). */
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));

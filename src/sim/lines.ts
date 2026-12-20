@@ -19,6 +19,7 @@ export const LINES = {
   lure: {
     pond: ['ooh... fishies!', 'FISHIES!!', 'ooh... swimmy!', 'FISH FRIENDS!!'],
     bear: ['BEAR!! HUG!!', 'BIG DOG!!', 'FLUFFY!!', 'HUG TIME!!'],
+    goat: ['GOAT!! PET!!', 'FLUFFY GOAT!!', 'HORN DOG!!', 'PET THE GOAT!!'],
     chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
     boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
     storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
@@ -28,6 +29,7 @@ export const LINES = {
   chase: {
     pond: ['fishies!', 'here fishy fishy', 'swimmin time!', 'i can breathe water probably'],
     bear: ['HUG!!', "c'mere bear!!", 'hug hug hug', 'bear!! wait!!'],
+    goat: ['here goaty goaty', 'pet pet pet', 'good goat!!', 'nice horns!!'],
     chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
     boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
     storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
@@ -41,6 +43,7 @@ export const LINES = {
   /** The thing he wanted went away (spooked, smashed, stopped). */
   gone: {
     bear: ['bye bear :(', 'come back bear!!', "he didn't want a hug", 'aww.'],
+    goat: ['sleepy goat :(', 'bye goat', 'aww. dizzy goat'],
     boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
     pond: ['where did the fish go?', 'fishies went upstairs!', 'rock ate my fish.'],
     chasm: ['huh?', 'aww.'],
