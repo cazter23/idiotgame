@@ -1,5 +1,6 @@
 import type { Renderer, AimPreview } from '../render/renderer';
 import type { Sim } from '../sim/sim';
+import { DEFAULT_KEYBINDS, type Keybinds, type TouchHandedness } from './settings';
 import { TouchControls, type SpotPower } from './touch-controls';
 
 // Allow a little thumb movement while tapping a target, in client pixels.
@@ -30,6 +31,8 @@ export class Input implements AimPreview {
   private hasPointer = false;
   readonly touch?: TouchControls;
   private touchGesture?: TouchGesture;
+  private keybinds: Keybinds = { ...DEFAULT_KEYBINDS };
+  private swapMousePowers = false;
   /** While the game is paused, powers don't fire (R still restarts). */
   paused = false;
 
@@ -57,9 +60,13 @@ export class Input implements AimPreview {
       if (this.touchGesture) return;
       this.trackPointer(e);
       const w = this.world();
-      if (e.button === 2) this.getSim().powers.raiseEarth(w.x, w.y);
-      else if (e.button === 1) {
-        e.preventDefault();
+      const earthButton = this.swapMousePowers ? 1 : 2;
+      const boulderButton = this.swapMousePowers ? 2 : 1;
+      if (e.button === earthButton) {
+        if (e.button === 1) e.preventDefault();
+        this.getSim().powers.raiseEarth(w.x, w.y);
+      } else if (e.button === boulderButton) {
+        if (e.button === 1) e.preventDefault();
         this.getSim().powers.dropBoulder(w.x);
       } else if (e.button === 0) {
         this.dragStart = w;
@@ -99,24 +106,33 @@ export class Input implements AimPreview {
     el.addEventListener('lostpointercapture', (e) => this.cancelTouch(e));
 
     window.addEventListener('keydown', (e) => {
-      if (e.repeat) return;
+      if (e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       // Typing in a text box (the tuning panel) shouldn't drop boulders.
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
-      const k = e.key.toLowerCase();
-      if (k === 'r') {
+      const k = e.key === ' ' ? ' ' : e.key.toLowerCase();
+      if (k === this.keybinds.restart) {
         this.onRestart();
         return;
       }
       if (this.paused) return;
-      if (k === 'f' || k === ' ') {
+      const spaceAlt = k === ' ' && this.keybinds.boulder === 'f' &&
+        !Object.values(this.keybinds).includes(' ');
+      if (k === this.keybinds.boulder || spaceAlt) {
         e.preventDefault();
         const w = this.aimWorld();
         this.getSim().powers.dropBoulder(w.x);
-      } else if (k === 'q') {
+      } else if (k === this.keybinds.earth) {
+        if (k === ' ') e.preventDefault();
         const w = this.aimWorld();
         this.getSim().powers.raiseEarth(w.x, w.y);
       }
     });
+  }
+
+  applySettings(opts: { keybinds: Keybinds; swapMousePowers: boolean; touchHandedness: TouchHandedness }) {
+    this.keybinds = { ...opts.keybinds };
+    this.swapMousePowers = opts.swapMousePowers;
+    this.touch?.setHandedness(opts.touchHandedness);
   }
 
   /** Clear any in-progress aim when restarting or rotating the game. */

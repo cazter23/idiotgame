@@ -5,6 +5,7 @@ import type { GodPowers } from '../sim/powers';
 export type SpotPower = 'earth' | 'boulder';
 
 export class TouchControls {
+  private readonly bar: HTMLElement;
   private readonly earth: HTMLButtonElement;
   private readonly boulder: HTMLButtonElement;
   private readonly prompt: HTMLElement;
@@ -15,6 +16,7 @@ export class TouchControls {
     game.classList.add('touch-game');
     const bar = document.createElement('div');
     bar.className = 'touch-controls';
+    this.bar = bar;
 
     const restartButton = this.button('Restart');
     restartButton.addEventListener('click', restart);
@@ -45,6 +47,10 @@ export class TouchControls {
 
   get power() {
     return this.armed;
+  }
+
+  setHandedness(handedness: 'right' | 'left') {
+    this.bar.classList.toggle('left-handed', handedness === 'left');
   }
 
   update(powers: GodPowers) {

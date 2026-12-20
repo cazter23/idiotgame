@@ -136,7 +136,13 @@ export class Flurries {
     scene.add(this.flakes);
   }
 
+  enabled = true;
+
   update(center: THREE.Vector3, t: number, climb: number) {
+    if (!this.enabled) {
+      this.flakes.visible = false;
+      return;
+    }
     const opacity = THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
     this.flakes.visible = opacity > 0;
     if (!this.flakes.visible) return;

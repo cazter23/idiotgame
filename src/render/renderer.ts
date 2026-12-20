@@ -7,7 +7,7 @@ import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
 import { WorldView } from './world';
 import { viewOf } from './hazards';
-import { Fx } from './fx';
+import { Fx, setCartoonSplats } from './fx';
 import { SouvenirView } from './souvenir-view';
 import { Atmosphere } from './atmosphere';
 import { SunView } from './sun-view';
@@ -28,6 +28,16 @@ const FOV = 32;
 const LOOK_UPHILL = 5;
 const LOOK_DOWNHILL = -2.5;
 
+export type QualityLevel = 'low' | 'medium' | 'high';
+
+export interface DisplaySettings {
+  graphicsQuality: QualityLevel;
+  cartoonSplats: boolean;
+  dangerLines: boolean;
+  aimReticle: boolean;
+  showFps: boolean;
+}
+
 /**
  * Three.js view of the simulation: a fixed side-on camera looking at a 3D
  * diorama. Gameplay is 2D on the z = 0 plane.
@@ -47,6 +57,10 @@ export class Renderer {
   private atmo: Atmosphere;
   private sunView: SunView;
   private fps: FpsMeter | null;
+  private fpsVisible = false;
+  private showDangerLines = true;
+  private showAimReticle = true;
+  private quality: QualityLevel = 'high';
   private world: WorldView;
   private gary: GaryView;
   private fx: Fx;
@@ -109,7 +123,8 @@ export class Renderer {
     this.fx = new Fx(this.scene);
     this.souvenirs = new SouvenirView(this.scene);
     this.sunView = new SunView(this.scene);
-    this.fps = FpsMeter.wanted() ? new FpsMeter(container) : null;
+    this.fpsVisible = FpsMeter.wanted();
+    this.fps = this.fpsVisible ? new FpsMeter(container) : null;
 
     // Gust aiming widget.
     this.aim = new THREE.Group();
@@ -172,6 +187,35 @@ export class Renderer {
     this.fx.clear();
     this.souvenirs.clear();
     this.snapCamera();
+  }
+
+  applyDisplaySettings(opts: DisplaySettings) {
+    this.showDangerLines = opts.dangerLines;
+    this.showAimReticle = opts.aimReticle;
+    setCartoonSplats(opts.cartoonSplats);
+    this.fx.setSplatsVisible(opts.cartoonSplats);
+
+    const wantFps = FpsMeter.wanted() || opts.showFps;
+    this.fpsVisible = wantFps;
+    if (wantFps && !this.fps) this.fps = new FpsMeter(this.container);
+    this.fps?.setVisible(wantFps);
+
+    if (opts.graphicsQuality !== this.quality) {
+      this.quality = opts.graphicsQuality;
+      const dprCap = opts.graphicsQuality === 'low' ? 1 : opts.graphicsQuality === 'medium' ? 1.5 : 2;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
+      const shadows = opts.graphicsQuality !== 'low';
+      this.renderer.shadowMap.enabled = shadows;
+      this.sun.castShadow = shadows;
+      const mapSize = opts.graphicsQuality === 'medium' ? 1024 : 2048;
+      if (shadows && this.sun.shadow.mapSize.x !== mapSize) {
+        this.sun.shadow.mapSize.set(mapSize, mapSize);
+        this.sun.shadow.map?.dispose();
+        this.sun.shadow.map = null;
+      }
+      this.renderer.shadowMap.needsUpdate = true;
+      this.snow.enabled = opts.graphicsQuality !== 'low';
+    }
   }
 
   resize() {
@@ -273,7 +317,7 @@ export class Renderer {
     this.updateDangerLine();
 
     this.renderer.render(this.scene, this.camera);
-    this.fps?.frame(this.renderer);
+    if (this.fpsVisible) this.fps?.frame(this.renderer);
   }
 
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
@@ -329,7 +373,7 @@ export class Renderer {
   }
 
   private updateReticle(p: AimPreview) {
-    if (p.dragStart || !p.cursorClient || !this.sim.powers.enabled) {
+    if (!this.showAimReticle || p.dragStart || !p.cursorClient || !this.sim.powers.enabled) {
       this.reticle.visible = false;
       return;
     }
@@ -353,7 +397,7 @@ export class Renderer {
 
   private updateDangerLine() {
     const g = this.sim.gary;
-    const show = !!g.target && (g.state === 'obsess' || g.state === 'notice');
+    const show = this.showDangerLines && !!g.target && (g.state === 'obsess' || g.state === 'notice');
     this.dangerLine.visible = show;
     if (!show || !g.target) return;
     let tx: number;

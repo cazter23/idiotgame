@@ -1,0 +1,421 @@
+import {
+  formatKeyLabel,
+  type GameSettings,
+  type GraphicsQuality,
+  type KeybindAction,
+  type SettingsStore,
+  type TouchHandedness,
+} from './settings';
+
+type SettingsTab = 'audio' | 'visuals' | 'gameplay' | 'controls';
+
+const TABS: readonly [SettingsTab, string][] = [
+  ['audio', 'Audio'],
+  ['visuals', 'Visuals'],
+  ['gameplay', 'Gameplay'],
+  ['controls', 'Controls'],
+];
+
+const QUALITY_DESCRIPTIONS: Record<GraphicsQuality, string> = {
+  low: 'No shadows, 1× resolution, no snow flurries',
+  medium: 'Medium shadows (1024), up to 1.5× resolution',
+  high: 'Sharp shadows (2048), full resolution, snow flurries',
+};
+
+const KEYBIND_LABELS: readonly [KeybindAction, string][] = [
+  ['earth', 'Raise earth'],
+  ['boulder', 'Drop boulder'],
+  ['restart', 'Restart climb'],
+  ['pause', 'Quick pause'],
+  ['mute', 'Mute audio'],
+];
+
+interface SettingsPanelOptions {
+  parent: HTMLElement;
+  store: SettingsStore;
+  isTouch: boolean;
+  onBack: () => void;
+  onClearBests: () => void;
+  onCue: () => void;
+}
+
+/** Tabbed Heaven HR settings panel (Audio, Visuals, Gameplay, Controls). */
+export class SettingsPanel {
+  readonly backButton: HTMLButtonElement;
+  private activeTab: SettingsTab = 'audio';
+  private tabButtons = new Map<SettingsTab, HTMLButtonElement>();
+  private tabPanels = new Map<SettingsTab, HTMLElement>();
+  private capturing: KeybindAction | null = null;
+  private confirmClear = false;
+  private clearTimer?: number;
+  private resetTimer?: number;
+  private syncers: Array<(s: Readonly<GameSettings>) => void> = [];
+
+  constructor(private opts: SettingsPanelOptions) {
+    const { parent, store, isTouch, onBack, onClearBests, onCue } = opts;
+
+    const tablist = el('div', 'settings-tabs', parent);
+    tablist.setAttribute('role', 'tablist');
+    tablist.setAttribute('aria-label', 'Settings categories');
+
+    const body = el('div', 'settings-body', parent);
+
+    for (const [id, label] of TABS) {
+      const tab = el('button', 'settings-tab', tablist);
+      tab.type = 'button';
+      tab.id = `settings-tab-${id}`;
+      tab.setAttribute('role', 'tab');
+      tab.setAttribute('aria-controls', `settings-panel-${id}`);
+      tab.textContent = label;
+      tab.addEventListener('click', () => {
+        if (this.activeTab !== id) {
+          onCue();
+          this.selectTab(id);
+        }
+      });
+      tab.addEventListener('keydown', (event) => {
+        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        event.preventDefault();
+        const idx = TABS.findIndex(([t]) => t === id);
+        const next = TABS[(idx + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length][0];
+        onCue();
+        this.selectTab(next);
+        this.tabButtons.get(next)?.focus();
+      });
+      this.tabButtons.set(id, tab);
+
+      const panel = el('div', 'settings-panel', body);
+      panel.id = `settings-panel-${id}`;
+      panel.setAttribute('role', 'tabpanel');
+      panel.setAttribute('aria-labelledby', tab.id);
+      this.tabPanels.set(id, panel);
+    }
+
+    this.buildAudioTab(this.tabPanels.get('audio')!, store, isTouch);
+    this.buildVisualsTab(this.tabPanels.get('visuals')!, store);
+    this.buildGameplayTab(this.tabPanels.get('gameplay')!, store, isTouch, onClearBests);
+    this.buildControlsTab(this.tabPanels.get('controls')!, store, isTouch);
+
+    const actions = el('div', 'pause-buttons settings-actions', parent);
+    const resetBtn = el('button', 'pause-action', actions);
+    resetBtn.type = 'button';
+    resetBtn.textContent = 'Reset defaults';
+    resetBtn.addEventListener('click', () => {
+      this.cancelCapture();
+      store.reset();
+      onCue();
+      resetBtn.textContent = 'Defaults restored';
+      window.clearTimeout(this.resetTimer);
+      this.resetTimer = window.setTimeout(() => {
+        resetBtn.textContent = 'Reset defaults';
+      }, 1500);
+    });
+
+    this.backButton = el('button', 'pause-action primary', actions);
+    this.backButton.type = 'button';
+    this.backButton.textContent = 'Back';
+    this.backButton.addEventListener('click', () => {
+      this.cancelCapture();
+      onBack();
+    });
+
+    window.addEventListener('keydown', (event) => this.onCaptureKey(event), true);
+    store.subscribe((settings) => this.sync(settings));
+    this.selectTab('audio');
+  }
+
+  get isCapturingKey() {
+    return this.capturing !== null;
+  }
+
+  onOpen() {
+    this.cancelCapture();
+    this.resetClearConfirm();
+    this.sync(this.opts.store.value);
+  }
+
+  onClose() {
+    this.cancelCapture();
+    this.resetClearConfirm();
+  }
+
+  private selectTab(tab: SettingsTab) {
+    this.cancelCapture();
+    this.activeTab = tab;
+    for (const [id, button] of this.tabButtons) {
+      const selected = id === tab;
+      button.setAttribute('aria-selected', String(selected));
+      button.tabIndex = selected ? 0 : -1;
+      this.tabPanels.get(id)!.hidden = !selected;
+    }
+  }
+
+  private buildAudioTab(panel: HTMLElement, store: SettingsStore, isTouch: boolean) {
+    const muteRow = el('label', 'settings-row', panel);
+    const muteCopy = el('span', 'settings-copy', muteRow);
+    const muteTitle = el('b', '', muteCopy);
+    muteTitle.textContent = 'Mute all audio';
+    const muteSub = el('small', '', muteCopy);
+    const muteInput = el('input', 'settings-toggle', muteRow);
+    muteInput.type = 'checkbox';
+    muteInput.addEventListener('change', () => store.update({ muted: muteInput.checked }));
+    this.syncers.push((s) => {
+      muteInput.checked = s.muted;
+      muteSub.textContent = isTouch ? 'Silence music, effects and Gary' : `Shortcut: ${formatKeyLabel(s.keybinds.mute)}`;
+    });
+
+    const slidersWrap = el('div', 'settings-sliders', panel);
+    this.syncers.push((s) => slidersWrap.classList.toggle('is-muted', s.muted));
+
+    this.addSlider(slidersWrap, 'Master volume', 'Overall game volume', (s) => s.masterVolume, (v) => {
+      store.update({ masterVolume: v, muted: v > 0 ? false : store.value.muted });
+    });
+    this.addSlider(slidersWrap, 'Music', 'Menu & mountain climb soundtrack', (s) => s.musicVolume, (v) => {
+      store.update({ musicVolume: v });
+    });
+    this.addSlider(slidersWrap, 'Sound effects', 'Powers, hazards, ambience & menu cues', (s) => s.sfxVolume, (v) => {
+      store.update({ sfxVolume: v });
+    });
+    this.addSlider(slidersWrap, 'Gary’s voice', 'Excited babble, grunts & reactions', (s) => s.voiceVolume, (v) => {
+      store.update({ voiceVolume: v });
+    });
+  }
+
+  private buildVisualsTab(panel: HTMLElement, store: SettingsStore) {
+    const qualityRow = el('div', 'settings-row settings-row-stack', panel);
+    const qualityCopy = el('span', 'settings-copy', qualityRow);
+    el('b', '', qualityCopy).textContent = 'Graphics quality';
+    const qualityDesc = el('small', '', qualityCopy);
+    const segmented = el('div', 'settings-segmented', qualityRow);
+    segmented.setAttribute('role', 'radiogroup');
+    segmented.setAttribute('aria-label', 'Graphics quality');
+    const qualityButtons = new Map<GraphicsQuality, HTMLButtonElement>();
+    for (const level of ['low', 'medium', 'high'] as const) {
+      const btn = el('button', 'settings-seg-btn', segmented);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = level[0].toUpperCase() + level.slice(1);
+      btn.addEventListener('click', () => {
+        this.opts.onCue();
+        store.update({ graphicsQuality: level });
+      });
+      qualityButtons.set(level, btn);
+    }
+    this.syncers.push((s) => {
+      qualityDesc.textContent = QUALITY_DESCRIPTIONS[s.graphicsQuality];
+      for (const [level, btn] of qualityButtons) {
+        const active = s.graphicsQuality === level;
+        btn.setAttribute('aria-checked', String(active));
+        btn.classList.toggle('active', active);
+      }
+    });
+
+    this.addToggle(panel, 'Screen shake', 'Camera jolts on boulders, lightning and splats',
+      (s) => s.screenShake, (v) => store.update({ screenShake: v }));
+    this.addToggle(panel, 'Cartoon splats', 'Comedic red splat decals when Gary lands hard',
+      (s) => s.cartoonSplats, (v) => store.update({ cartoonSplats: v }));
+    this.addToggle(panel, 'Reduced motion', 'Disable menu fades, title animations and HUD pulses',
+      (s) => s.reducedMotion, (v) => store.update({ reducedMotion: v }));
+    this.addToggle(panel, 'Performance overlay', 'Show live FPS, draw calls and GPU memory',
+      (s) => s.showFps, (v) => store.update({ showFps: v }));
+  }
+
+  private buildGameplayTab(panel: HTMLElement, store: SettingsStore, isTouch: boolean, onClearBests: () => void) {
+    this.addToggle(panel, 'Danger lines', 'Dotted line from Gary to what he is about to hug',
+      (s) => s.dangerLines, (v) => store.update({ dangerLines: v }));
+    if (!isTouch) {
+      this.addToggle(panel, 'Aiming reticle', 'Ground guide showing pillar and boulder placement',
+        (s) => s.aimReticle, (v) => store.update({ aimReticle: v }));
+      this.addToggle(panel, 'HUD control hints', 'Show power shortcuts along the bottom bar',
+        (s) => s.hudControls, (v) => store.update({ hudControls: v }));
+    }
+    this.addToggle(panel, 'Auto-pause when unfocused', 'Pause automatically when switching tabs or windows',
+      (s) => s.autoPause, (v) => store.update({ autoPause: v }));
+
+    const bestsRow = el('div', 'settings-row', panel);
+    const bestsCopy = el('span', 'settings-copy', bestsRow);
+    el('b', '', bestsCopy).textContent = 'Personal bests';
+    el('small', '', bestsCopy).textContent = 'Reset saved fastest climb and fewest deaths';
+    const clearBtn = el('button', 'settings-mini-btn danger', bestsRow);
+    clearBtn.type = 'button';
+    clearBtn.textContent = 'Clear bests';
+    clearBtn.addEventListener('click', () => {
+      if (!this.confirmClear) {
+        this.confirmClear = true;
+        clearBtn.textContent = 'Click to confirm';
+        clearBtn.classList.add('confirm');
+        window.clearTimeout(this.clearTimer);
+        this.clearTimer = window.setTimeout(() => this.resetClearConfirm(clearBtn), 3000);
+        return;
+      }
+      this.resetClearConfirm(clearBtn);
+      onClearBests();
+      this.opts.onCue();
+      clearBtn.textContent = 'Cleared!';
+      window.clearTimeout(this.clearTimer);
+      this.clearTimer = window.setTimeout(() => {
+        clearBtn.textContent = 'Clear bests';
+      }, 1500);
+    });
+    this.syncers.push(() => {
+      if (!this.confirmClear && clearBtn.textContent !== 'Cleared!') clearBtn.textContent = 'Clear bests';
+    });
+  }
+
+  private buildControlsTab(panel: HTMLElement, store: SettingsStore, isTouch: boolean) {
+    if (isTouch) {
+      const handRow = el('div', 'settings-row settings-row-stack', panel);
+      const handCopy = el('span', 'settings-copy', handRow);
+      el('b', '', handCopy).textContent = 'Touch bar layout';
+      el('small', '', handCopy).textContent = 'Choose which thumb holds Raise Earth & Drop Boulder';
+      const segmented = el('div', 'settings-segmented', handRow);
+      segmented.setAttribute('role', 'radiogroup');
+      segmented.setAttribute('aria-label', 'Touch bar layout');
+      const buttons = new Map<TouchHandedness, HTMLButtonElement>();
+      for (const [side, label] of [['right', 'Right thumb'], ['left', 'Left thumb']] as const) {
+        const btn = el('button', 'settings-seg-btn', segmented);
+        btn.type = 'button';
+        btn.setAttribute('role', 'radio');
+        btn.textContent = label;
+        btn.addEventListener('click', () => {
+          this.opts.onCue();
+          store.update({ touchHandedness: side });
+        });
+        buttons.set(side, btn);
+      }
+      this.syncers.push((s) => {
+        for (const [side, btn] of buttons) {
+          const active = s.touchHandedness === side;
+          btn.setAttribute('aria-checked', String(active));
+          btn.classList.toggle('active', active);
+        }
+      });
+
+      const help = el('div', 'pause-help', panel);
+      help.innerHTML = '<b>Drag</b> for a gust of wind<br><b>Raise earth</b> or <b>Drop boulder</b>, then tap a spot';
+      return;
+    }
+
+    this.addToggle(panel, 'Swap right / middle click', 'Right-click drops boulder, middle-click raises earth',
+      (s) => s.swapMousePowers, (v) => store.update({ swapMousePowers: v }));
+
+    const keyGroup = el('div', 'settings-keybinds', panel);
+    const keyButtons = new Map<KeybindAction, HTMLButtonElement>();
+    for (const [action, label] of KEYBIND_LABELS) {
+      const row = el('div', 'settings-row settings-key-row', keyGroup);
+      const copy = el('span', 'settings-copy', row);
+      el('b', '', copy).textContent = label;
+      const btn = el('button', 'settings-key-btn', row);
+      btn.type = 'button';
+      btn.addEventListener('click', () => {
+        if (this.capturing === action) {
+          this.cancelCapture();
+        } else {
+          this.capturing = action;
+          this.sync(store.value);
+        }
+      });
+      keyButtons.set(action, btn);
+    }
+
+    const note = el('p', 'settings-note', panel);
+    this.syncers.push((s) => {
+      for (const [action, btn] of keyButtons) {
+        const listening = this.capturing === action;
+        btn.classList.toggle('listening', listening);
+        btn.textContent = listening ? 'Press key…' : formatKeyLabel(s.keybinds[action]);
+        btn.setAttribute('aria-label', `${KEYBIND_LABELS.find(([a]) => a === action)?.[1] ?? action}: ${btn.textContent}`);
+      }
+      note.textContent = this.capturing
+        ? 'Press any key to bind, or Escape to cancel.'
+        : 'Left-drag always casts a gust of wind. Space also drops a boulder when Boulder is on F.';
+    });
+  }
+
+  private addSlider(
+    parent: HTMLElement,
+    title: string,
+    description: string,
+    get: (s: Readonly<GameSettings>) => number,
+    set: (value: number) => void,
+  ) {
+    const row = el('label', 'settings-row settings-slider-row', parent);
+    const copy = el('span', 'settings-copy', row);
+    el('b', '', copy).textContent = title;
+    el('small', '', copy).textContent = description;
+    const control = el('span', 'settings-slider-ctrl', row);
+    const input = el('input', 'settings-range', control);
+    input.type = 'range';
+    input.min = '0';
+    input.max = '100';
+    input.setAttribute('aria-label', title);
+    const readout = el('span', 'settings-pct', control);
+    input.addEventListener('input', () => set(input.valueAsNumber / 100));
+    this.syncers.push((s) => {
+      const pct = Math.round(get(s) * 100);
+      if (input.valueAsNumber !== pct) input.value = String(pct);
+      readout.textContent = `${pct}%`;
+    });
+  }
+
+  private addToggle(
+    parent: HTMLElement,
+    title: string,
+    description: string,
+    get: (s: Readonly<GameSettings>) => boolean,
+    set: (value: boolean) => void,
+  ) {
+    const row = el('label', 'settings-row', parent);
+    const copy = el('span', 'settings-copy', row);
+    el('b', '', copy).textContent = title;
+    el('small', '', copy).textContent = description;
+    const input = el('input', 'settings-toggle', row);
+    input.type = 'checkbox';
+    input.addEventListener('change', () => set(input.checked));
+    this.syncers.push((s) => {
+      input.checked = get(s);
+    });
+  }
+
+  private onCaptureKey(event: KeyboardEvent) {
+    if (!this.capturing) return;
+    event.preventDefault();
+    event.stopPropagation();
+    if (event.key === 'Escape') {
+      this.cancelCapture();
+      return;
+    }
+    const action = this.capturing;
+    if (this.opts.store.setKeybind(action, event.key)) {
+      this.capturing = null;
+      this.opts.onCue();
+      this.sync(this.opts.store.value);
+    }
+  }
+
+  private cancelCapture() {
+    if (!this.capturing) return;
+    this.capturing = null;
+    this.sync(this.opts.store.value);
+  }
+
+  private resetClearConfirm(button?: HTMLButtonElement) {
+    this.confirmClear = false;
+    window.clearTimeout(this.clearTimer);
+    if (button) {
+      button.classList.remove('confirm');
+      if (button.textContent === 'Click to confirm') button.textContent = 'Clear bests';
+    }
+  }
+
+  private sync(settings: Readonly<GameSettings>) {
+    for (const fn of this.syncers) fn(settings);
+  }
+}
+
+function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {
+  const node = document.createElement(tag);
+  node.className = cls;
+  parent.appendChild(node);
+  return node;
+}

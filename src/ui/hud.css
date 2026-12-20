@@ -191,8 +191,11 @@
 @media (max-width: 560px) {
   .msg { top: 85px; max-width: 80vw; width: max-content; left: 50%; }
 }
+.controls[hidden] { display: none; }
+.controls .key-hint { font-style: normal; }
 .touch-game .controls { display: none; }
 .touch-controls, .touch-powers { display: flex; align-items: center; gap: 8px; }
+.touch-controls.left-handed { flex-direction: row-reverse; }
 .touch-controls {
   position: absolute;
   z-index: 5;
@@ -247,7 +250,6 @@
 }
 @media (orientation: portrait) {
   .touch-game .hud,
-  .touch-game .audio-controls,
   .touch-game .pause-menu,
   .touch-game .pause-pill,
   .touch-game .pause-btn,

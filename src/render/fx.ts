@@ -32,9 +32,14 @@ const rayGeo = new THREE.PlaneGeometry(1,16).translate(0,8,0);
 const impactGeo = new THREE.RingGeometry(.87,1,32);
 
 let screenShakeEnabled = true;
+let cartoonSplatsEnabled = true;
 
 export function setScreenShake(enabled: boolean) {
   screenShakeEnabled = enabled;
+}
+
+export function setCartoonSplats(enabled: boolean) {
+  cartoonSplatsEnabled = enabled;
 }
 
 /** Short-lived cartoon effects: dust, gust streaks, splats, bubbles, camera shake. */
@@ -86,8 +91,13 @@ export class Fx {
     }
   }
 
+  setSplatsVisible(visible: boolean) {
+    for (const splat of this.splats) for (const m of splat) m.visible = visible;
+  }
+
   /** A cartoon splat decal: a flat blobby stain, mostly comedic, a little red. */
   splat(x: number, y: number, slope: number, size: 'big' | 'medium' | 'small') {
+    if (!cartoonSplatsEnabled) return;
     const s = new THREE.Shape();
     const n = 14;
     const R = size === 'big' ? 0.9 : size === 'medium' ? 0.55 : 0.32;
