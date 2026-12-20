@@ -39,6 +39,12 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   for (const st of level.storms) {
     zones.push({ x: st.x - 60, radius: 90 });
   }
+  for (const bh of level.beehives ?? []) {
+    zones.push({ x: bh.x, radius: 95 });
+  }
+  for (const gt of level.goats ?? []) {
+    zones.push({ x: gt.x, radius: 85 });
+  }
   if (level.summitX < maxX) {
     zones.push({ x: level.summitX - 100, radius: 185 });
   }
