@@ -82,10 +82,10 @@ async function boot() {
   let title: TitleScene | undefined;
   const pause = new Pause(container, () => sim, {
     onCue: cue => audio.menu.play(cue),
-    onChange: (paused) => {
+    onChange: (paused, audioMode) => {
       input.paused = paused;
       if (paused) input.reset(); // drop a half-finished gust drag
-      audio.setPaused(paused);
+      audio.setMode(audioMode);
     },
     tuning,
     onRestart: restart,
@@ -109,6 +109,7 @@ async function boot() {
     },
     onScreenShake: setScreenShake,
   }, !skipTitle);
+  audio.setMode(pause.audioMode);
 
   let titleFrame = -Infinity;
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
