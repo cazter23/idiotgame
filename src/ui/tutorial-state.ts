@@ -29,6 +29,7 @@ const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
   flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
   splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
   zapped: 'Plant a tall **{earth}** pillar beside Gary, or **gust the cloud** away.',
+  stung: '**Gust across the bee swarm** to scatter it — or drop a **{boulder}** on the hive early.',
 };
 
 const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
@@ -40,6 +41,7 @@ const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
   splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
   zapped: 'Plant a tall **Earth** pillar beside Gary, or **gust the cloud** away.',
+  stung: '**Gust across the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
 };
 
 export interface TutorialSegment {

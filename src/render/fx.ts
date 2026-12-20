@@ -180,8 +180,9 @@ export class Fx {
           const ground = toY(sim.terrain.heightAt(e.x));
           this.thudSplats = 0;
           if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
-          // Lightning: a puff of smoke, not a splat.
+          // Lightning: a puff of smoke; stung: puffy golden cloud, not a splat.
           else if (e.kind === 'zapped') this.puff(gx, toY(e.y) + 0.5, 0.4, 12, 0x4a4a52, 1.6);
+          else if (e.kind === 'stung') this.puff(gx, toY(e.y) + 0.35, 0.4, 10, 0xffe066, 2.0);
           else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
@@ -244,6 +245,14 @@ export class Fx {
         case 'goatHit':
           this.puff(toX(e.x), toY(e.y), 0.3, e.kind === 'butt' ? 9 : 7, e.kind === 'butt' ? 0xf5efe0 : 0xcbc2b0, 2.4);
           this.shakeAmount = Math.max(this.shakeAmount, e.kind === 'butt' ? 0.28 : 0.18);
+          break;
+        case 'beeSwarm':
+          this.puff(toX(e.x), toY(e.y), 0.35, e.kind === 'burst' ? 10 : 9, e.kind === 'burst' ? 0xffd84a : 0xfff5cc, e.kind === 'burst' ? 2.2 : 3.2);
+          if (e.kind === 'burst') this.shakeAmount = Math.max(this.shakeAmount, 0.14);
+          break;
+        case 'hiveKnock':
+          this.puff(toX(e.x), toY(e.y), 0.3, 8, 0xe8b23a, 2.1);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.16);
           break;
       }
     }

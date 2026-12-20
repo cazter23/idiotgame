@@ -275,7 +275,7 @@ class AudioMixer {
     this.updateHazardCues(sim);
     this.beds.update(sim);
     this.updateSpeech(sim);
-    this.score.update(sim.gary.alive && sim.gary.state === 'obsess');
+    this.score.update(sim.gary.alive && (sim.gary.state === 'obsess' || sim.gary.panicking));
   }
 
   private resetSimState(sim: Sim) {
@@ -425,6 +425,24 @@ class AudioMixer {
         }
         break;
       }
+      case 'beeSwarm': {
+        const pan = this.pan(sim, event.x);
+        if (event.kind === 'burst') {
+          this.cue('swishHard', EFFECTS.beeBurstGain, { rate: 1.22, jitter: 0.06, pan });
+          this.cue('obsessAlert', EFFECTS.beeBurstGain * 0.75, { rate: 1.18, delay: 0.03, pan });
+          this.speakGary(sim, this.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05, pan });
+        } else {
+          this.cue('cloudScatter', EFFECTS.beeScatterGain, { rate: 1.12, jitter: 0.05, pan });
+          this.speakGary(sim, this.pick('gary-thanks', GARY_THANKS), GARY_VOICE.lineGain * 0.9, PRI_LINE, { delay: 0.06, pan });
+        }
+        break;
+      }
+      case 'hiveKnock': {
+        const pan = this.pan(sim, event.x);
+        this.cue(this.pick('bonk', HEAD_BONKS), EFFECTS.hiveKnockGain, { rate: 1.1, jitter: 0.06, pan });
+        this.cue('hopPlup', EFFECTS.hiveKnockGain * 0.75, { rate: 0.88, delay: 0.06, pan });
+        break;
+      }
     }
   }
 
@@ -458,6 +476,11 @@ class AudioMixer {
         this.cue('zap', EFFECTS.zapDeathGain, { rate: 1.0, pan });
         this.cue('poof', EFFECTS.poofGain * 0.65, { rate: 0.85, delay: 0.18, pan });
         this.speakGary(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+      case 'stung':
+        this.cue(this.pick('boing', BOINGS), EFFECTS.stungDeathGain, { rate: 1.24, jitter: 0.06, pan });
+        this.cue('poof', EFFECTS.poofGain * 0.7, { rate: 1.12, delay: 0.06, pan });
+        this.speakGary(sim, this.pick('gary-ow', GARY_OW), GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'flung':
         this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan });
@@ -668,6 +691,9 @@ class AudioMixer {
       this.speakGary(sim, 'garyObsessBear', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'goat') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.06, jitter: 0.04 });
+      this.speakGary(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'beehive') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.12, jitter: 0.04 });
       this.speakGary(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'boulder') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.05, jitter: 0.04 });

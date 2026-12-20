@@ -390,6 +390,152 @@ export function makeGoat(): GoatRig {
   return { root, body, head, legs, eyes, brows, goatee };
 }
 
+// ------------------------------------------------------------------ Beehive & Cartoon Bees
+
+export interface BeehiveRig {
+  root: THREE.Group;
+  hive: THREE.Group;
+  drip: THREE.Mesh;
+}
+
+export interface BeeRig {
+  root: THREE.Group;
+  wingL: THREE.Mesh;
+  wingR: THREE.Mesh;
+}
+
+const BEEHIVE_GEO = {
+  trunk: new THREE.CylinderGeometry(0.16, 0.24, 5.2, 8),
+  canopy: new THREE.DodecahedronGeometry(0.75, 1),
+  branch: new THREE.CylinderGeometry(0.065, 0.11, 2.35, 8),
+  twig: new THREE.CylinderGeometry(0.03, 0.048, 0.55, 6),
+  leaf: new THREE.SphereGeometry(0.18, 8, 6),
+  ringTop: new THREE.TorusGeometry(0.24, 0.095, 8, 16),
+  ringMid: new THREE.TorusGeometry(0.32, 0.11, 8, 16),
+  ringLow: new THREE.TorusGeometry(0.27, 0.1, 8, 16),
+  capTop: new THREE.SphereGeometry(0.24, 12, 8),
+  capBot: new THREE.SphereGeometry(0.22, 12, 8),
+  hole: new THREE.SphereGeometry(0.105, 10, 8),
+  drip: new THREE.ConeGeometry(0.055, 0.17, 7),
+};
+
+const BEE_GEO = {
+  body: new THREE.SphereGeometry(0.09, 10, 8),
+  stripe: new THREE.TorusGeometry(0.072, 0.022, 6, 12),
+  stinger: new THREE.ConeGeometry(0.025, 0.075, 5),
+  wing: new THREE.SphereGeometry(0.065, 8, 6),
+};
+
+/** Golden ribbed storybook beehive hanging from an overhanging branch (zero per-spawn GPU allocations). */
+export function makeBeehive(): BeehiveRig {
+  const root = new THREE.Group();
+
+  // Grounded storybook tree behind the trail so the overhanging branch never floats in mid-air.
+  const trunk = part(BEEHIVE_GEO.trunk, 0x6b472a, { outline: 0.025, castShadow: true });
+  trunk.position.set(0.12, -1.65, -2.15);
+  trunk.rotation.z = -0.04;
+  root.add(trunk);
+
+  for (const [cx, cy, cz, sc, tone] of [
+    [0.14, 1.35, -2.15, 1.15, 0x4f9937],
+    [-0.45, 1.05, -2.05, 0.85, 0x5caa3f],
+    [0.68, 1.02, -2.25, 0.82, 0x43872e],
+  ] as const) {
+    const puff = part(BEEHIVE_GEO.canopy, tone, { outline: 0.024, castShadow: false });
+    puff.scale.set(1.15 * sc, 0.92 * sc, 0.95 * sc);
+    puff.position.set(cx, cy, cz);
+    root.add(puff);
+  }
+
+  // Overhanging branch reaching out from behind the trail (z = -2.2 to z = 0.1) so the hive has real 2.5D support.
+  const branch = part(BEEHIVE_GEO.branch, 0x6b472a, { outline: 0.02, castShadow: true });
+  branch.rotation.x = Math.PI / 2 - 0.08;
+  branch.position.set(0, 0.56, -1.05);
+  root.add(branch);
+
+  const twig = part(BEEHIVE_GEO.twig, 0x6b472a, { outline: 0.015, castShadow: false });
+  twig.position.set(0.24, 0.68, -0.85);
+  twig.rotation.z = -0.7;
+  root.add(twig);
+
+  for (const [lx, ly, lz, sc] of [
+    [0.42, 0.78, -0.82, 1.0],
+    [-0.22, 0.68, -1.3, 1.15],
+    [0.18, 0.72, -1.65, 1.25],
+  ] as const) {
+    const leaf = part(BEEHIVE_GEO.leaf, 0x4f9937, { outline: 0.018, castShadow: false });
+    leaf.scale.set(1.25 * sc, 0.72 * sc, 0.9 * sc);
+    leaf.position.set(lx, ly, lz);
+    root.add(leaf);
+  }
+
+  // Hanging ribbed hive pivoted at the branch attachment so it swings when Gary pokes it.
+  const hive = new THREE.Group();
+  hive.position.set(0, 0.48, 0);
+  root.add(hive);
+
+  const honeyA = 0xf4b62a;
+  const honeyB = 0xe39b1c;
+  const capTop = part(BEEHIVE_GEO.capTop, honeyA, { outline: 0.022 });
+  capTop.position.y = -0.18;
+  const ringTop = part(BEEHIVE_GEO.ringTop, honeyB, { outline: 0.02 });
+  ringTop.rotation.x = Math.PI / 2;
+  ringTop.position.y = -0.26;
+  const ringMid = part(BEEHIVE_GEO.ringMid, honeyA, { outline: 0.024 });
+  ringMid.rotation.x = Math.PI / 2;
+  ringMid.position.y = -0.44;
+  const ringLow = part(BEEHIVE_GEO.ringLow, honeyB, { outline: 0.022 });
+  ringLow.rotation.x = Math.PI / 2;
+  ringLow.position.y = -0.62;
+  const capBot = part(BEEHIVE_GEO.capBot, honeyA, { outline: 0.02 });
+  capBot.scale.set(1, 0.8, 1);
+  capBot.position.y = -0.74;
+
+  // Dark entrance hole facing slightly toward camera.
+  const hole = new THREE.Mesh(BEEHIVE_GEO.hole, toon(0x281c14));
+  hole.scale.set(0.95, 1.25, 0.6);
+  hole.position.set(-0.08, -0.48, 0.34);
+
+  // Glossy golden honey droplet dangling beneath the hive.
+  const drip = new THREE.Mesh(BEEHIVE_GEO.drip, toon(0xffcf33, { emissive: 0x5c3a00 }));
+  drip.rotation.z = Math.PI;
+  drip.position.set(0.06, -0.94, 0.04);
+
+  hive.add(capTop, ringTop, ringMid, ringLow, capBot, hole, drip);
+  return { root, hive, drip };
+}
+
+/** A single pooled cartoon bee (striped body + translucent fluttering wings). */
+export function makeCartoonBee(): BeeRig {
+  const root = new THREE.Group();
+  const body = part(BEE_GEO.body, 0xffd22b, { outline: 0.015, castShadow: false });
+  body.scale.set(1.35, 0.92, 0.92);
+  root.add(body);
+
+  for (const sx of [-0.035, 0.03]) {
+    const stripe = new THREE.Mesh(BEE_GEO.stripe, toon(COLORS.ink));
+    stripe.rotation.y = Math.PI / 2;
+    stripe.position.x = sx;
+    root.add(stripe);
+  }
+
+  const stinger = new THREE.Mesh(BEE_GEO.stinger, toon(COLORS.ink));
+  stinger.rotation.z = Math.PI / 2;
+  stinger.position.x = -0.145;
+  root.add(stinger);
+
+  const wingMat = toon(0xf6fbff, { transparent: true, opacity: 0.82 });
+  const wingL = new THREE.Mesh(BEE_GEO.wing, wingMat);
+  wingL.scale.set(0.75, 1.35, 0.3);
+  wingL.position.set(0.01, 0.09, 0.055);
+  const wingR = new THREE.Mesh(BEE_GEO.wing, wingMat);
+  wingR.scale.set(0.75, 1.35, 0.3);
+  wingR.position.set(0.01, 0.09, -0.055);
+  root.add(wingL, wingR);
+
+  return { root, wingL, wingR };
+}
+
 // ------------------------------------------------------------------ Props
 
 /** How many directions a rock's reach is measured in (see fitRockToCircle). */
@@ -1116,6 +1262,13 @@ export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap 
     b3.position.set(0.26, 0.67, 0.06);
     b3.rotation.z = -0.4;
     g.add(b1, b2, b3);
+  } else if (kind === 'stung') {
+    // Plump striped cartoon bee perched atop the crossbar as a stung memorial.
+    const bee = makeCartoonBee();
+    bee.root.position.set(0.18, 0.82, 0.04);
+    bee.root.scale.setScalar(1.35);
+    bee.root.rotation.set(0.1, -0.35, 0.18);
+    g.add(bee.root);
   } else {
     // Crisp white cartoon bandage wrapped across the crossbar ('splat', 'flung', and 'spiked').
     const band = craftPart(GRAVE_GEO.bandage, 0xf5f1e6, 'cloth', { outline: 0.012, castShadow: false });

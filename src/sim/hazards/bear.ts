@@ -80,7 +80,7 @@ export class Bear implements Hazard {
     this.ctx.message('The bear is spooked and runs off.');
   }
 
-  obsess(g: Gary, now: number): boolean {
+  private tryMaul(g: Gary, now: number) {
     const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
     // It only mauls what's in front of it. Hug it from behind and it keeps plodding along until it
     // turns round at the end of its patrol and sees him: that's your window.
@@ -89,6 +89,11 @@ export class Bear implements Hazard {
       this.maulAt = now;
       this.ctx.killGary(g.line(CAUSES.mauled), 'mauled');
     }
+    return d;
+  }
+
+  obsess(g: Gary, now: number): boolean {
+    const d = this.tryMaul(g, now);
     return d < BEAR.dangerDistance;
   }
 
@@ -125,6 +130,10 @@ export class Bear implements Hazard {
 
   owns(body: Matter.Body) {
     return body === this.body;
+  }
+
+  touchGary() {
+    if (!this.scared(this.ctx.now)) this.tryMaul(this.ctx.gary, this.ctx.now);
   }
 
   shockwave({ x, y }: Pt) {

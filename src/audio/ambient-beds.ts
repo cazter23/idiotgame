@@ -1,5 +1,5 @@
 import { POWERS } from '../sim/config';
-import { RollingBoulder, StormCloud } from '../sim/hazards';
+import { Beehive, RollingBoulder, StormCloud } from '../sim/hazards';
 import type { Sim } from '../sim/sim';
 import { AMBIENCE, EFFECTS, WHISTLE } from './config';
 
@@ -9,6 +9,7 @@ import { AMBIENCE, EFFECTS, WHISTLE } from './config';
  *  2. Low rolling-stone rumble when fast boulders barrel down a nearby slope.
  *  3. Rising electric static fizz & hum while a storm cloud charges over Gary.
  *  4. Gentle high-altitude mountain breeze that fades in as Gary climbs toward the summit.
+ *  5. Animated buzzing bee swarm bed near beehives and chasing swarms.
  */
 export class AmbientBeds {
   private readonly whistleOsc: OscillatorNode;
@@ -22,6 +23,9 @@ export class AmbientBeds {
   private readonly stormLevel: GainNode;
   private readonly windFilter: BiquadFilterNode;
   private readonly windLevel: GainNode;
+  private readonly beeOscA: OscillatorNode;
+  private readonly beeOscB: OscillatorNode;
+  private readonly beeLevel: GainNode;
 
   private lastSparkAt = 0;
 
@@ -104,6 +108,26 @@ export class AmbientBeds {
     this.windLevel = context.createGain();
     this.windLevel.gain.value = 0;
     windNoise.connect(this.windFilter).connect(this.windLevel).connect(output);
+
+    // 5. Detuned dual-sawtooth cartoon bee swarm buzz through a warm bandpass filter.
+    const beeFilter = context.createBiquadFilter();
+    beeFilter.type = 'bandpass';
+    beeFilter.frequency.value = 640;
+    beeFilter.Q.value = 1.7;
+    this.beeLevel = context.createGain();
+    this.beeLevel.gain.value = 0;
+
+    this.beeOscA = context.createOscillator();
+    this.beeOscA.type = 'sawtooth';
+    this.beeOscA.frequency.value = 185;
+    this.beeOscB = context.createOscillator();
+    this.beeOscB.type = 'sawtooth';
+    this.beeOscB.frequency.value = 202;
+    this.beeOscA.connect(beeFilter);
+    this.beeOscB.connect(beeFilter);
+    beeFilter.connect(this.beeLevel).connect(output);
+    this.beeOscA.start();
+    this.beeOscB.start();
   }
 
   silence() {
@@ -112,16 +136,19 @@ export class AmbientBeds {
     this.rumbleLevel.gain.setTargetAtTime(0, now, 0.02);
     this.stormLevel.gain.setTargetAtTime(0, now, 0.02);
     this.windLevel.gain.setTargetAtTime(0, now, 0.04);
+    this.beeLevel.gain.setTargetAtTime(0, now, 0.02);
   }
 
   update(sim: Sim) {
     const now = this.context.currentTime;
 
-    // Slide whistle + rolling boulder rumble in one pass over hazards.
+    // Slide whistle + rolling boulder rumble + storm + beehive buzz in one pass over hazards.
     let whistleGain = 0;
     let whistlePitch = WHISTLE.pitch[0];
     let rumbleIntensity = 0;
     let maxStormCharge = 0;
+    let beeIntensity = 0;
+    let beeAgitation = 0;
 
     for (const h of sim.hazards) {
       if (h.removed) continue;
@@ -147,6 +174,17 @@ export class AmbientBeds {
         }
       } else if (h instanceof StormCloud) {
         if (h.charge > maxStormCharge) maxStormCharge = h.charge;
+      } else if (h instanceof Beehive) {
+        if (h.state === 'scattered' || h.state === 'knocked') continue;
+        const bx = h.state === 'swarm' ? h.swarmX : h.x;
+        const distGain = unit(1 - Math.abs(bx - sim.focus.x) / AMBIENCE.beeRange);
+        if (distGain <= 0) continue;
+        const stateWeight = h.state === 'swarm' ? 1 : h.state === 'poking' ? 0.3 + h.poke * 0.45 : 0.14;
+        const level = distGain * stateWeight;
+        if (level > beeIntensity) {
+          beeIntensity = level;
+          beeAgitation = h.state === 'swarm' ? 0.65 + h.sting * 0.35 : h.state === 'poking' ? h.poke * 0.5 : 0;
+        }
       }
     }
 
@@ -177,6 +215,17 @@ export class AmbientBeds {
     const sway = 0.85 + 0.15 * Math.sin(now * 0.7);
     this.windLevel.gain.setTargetAtTime(altFrac * AMBIENCE.windMaxGain * sway, now, 0.25);
     this.windFilter.frequency.setTargetAtTime(480 + altFrac * 420 + Math.sin(now * 0.45) * 90, now, 0.25);
+
+    // Buzzing bee swarm bed.
+    if (beeIntensity > 0.005) {
+      const buzzWobble = Math.sin(now * 26) * 12 * (0.4 + beeAgitation);
+      const baseHz = 178 + beeAgitation * 48 + buzzWobble;
+      this.beeOscA.frequency.setTargetAtTime(baseHz, now, 0.03);
+      this.beeOscB.frequency.setTargetAtTime(baseHz * 1.09, now, 0.03);
+      this.beeLevel.gain.setTargetAtTime(beeIntensity * AMBIENCE.beeMaxGain, now, 0.04);
+    } else {
+      this.beeLevel.gain.setTargetAtTime(0, now, 0.04);
+    }
   }
 }
 

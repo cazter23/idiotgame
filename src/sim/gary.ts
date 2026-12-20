@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, CHALLENGE, GARY, ICE, POND, TICK_MS } from './config';
+import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, TICK_MS } from './config';
 import type { Modifiers } from './sim';
 import type { Hazard } from './hazards';
 import type { PowerKind } from './powers';
@@ -8,7 +8,7 @@ import { LINES, pickLine } from './lines';
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
 
 /** How he died, so the renderer can pick the right slapstick. */
-export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung' | 'zapped';
+export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung' | 'zapped' | 'stung';
 
 export interface Clock {
   readonly modifiers: Readonly<Modifiers>;
@@ -38,6 +38,8 @@ export class Gary {
   onIce = false;
   inWater = false;
   diving = false;
+  /** True while chased by an active bee swarm: sprints blindly uphill into whatever is ahead. */
+  panicking = false;
   drown = 0;
   phaseBridgeUntil = 0;
   /** Briefly ignore water drag after a gust so it can actually pull him out. */
@@ -150,6 +152,7 @@ export class Gary {
   beginTick() {
     this.inWater = false;
     this.engaging = false;
+    this.panicking = false;
   }
 
   /** Velocity change since the end of last tick (i.e. caused by the physics step). */
@@ -174,6 +177,7 @@ export class Gary {
 
     if (this.state === 'dead' || this.state === 'won') {
       this.drive = this.state === 'won' ? 0 : null;
+      this.panicking = false;
       return;
     }
 
@@ -187,7 +191,14 @@ export class Gary {
 
     for (const h of hazards) if (!h.passed && !h.removed) h.checkPassed(this);
 
-    switch (this.state) {
+    // Blind bee-panic sprint: bolts uphill ignoring normal notice stops until the swarm is scattered.
+    if (this.panicking && this.state !== 'dazed' && this.state !== 'pray') {
+      this.target = null;
+      this.frustrationMs = 0;
+      if (this.state !== 'wander') this.setState('wander', now);
+      this.walk(1, BEEHIVE.panicSpeed);
+      if (this.speech.until < now) this.say(this.line(LINES.beePanic), 650);
+    } else switch (this.state) {
       case 'wander': {
         if (now < this.pausedUntil) {
           this.drive = 0;
