@@ -33,11 +33,48 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 
 ## Keep Gary Alive audio (`public/assets/audio/`)
 
-- **Author:** GPT for Keep Gary Alive
+### Original synthesized audio (`roar.wav`, `splat.wav`, `voice-*.wav`)
+
+- **Author:** Keep Gary Alive contributors
 - **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
-- **Source:** Original Web Audio synthesis. The WAVs contain the gust, earth, impact, splash, roar, splat,
-  thud, bonk, poof, shrine chime, gravel crunch, and five vowel sounds. The falling-rock whistle, obsession alert cue,
-  and fallback synth score are synthesized during play. All synthesized sounds are dedicated under CC0.
+- **Source:** Original Web Audio synthesis for the bear roar, cartoon splat, and five vowel babble syllables.
+  The breathy falling-rock slide whistle, rolling-boulder rumble, charging storm static, high-altitude mountain
+  breeze, and fallback synth score are synthesized in real time during play.
+
+### SFX Kit (`public/assets/audio/sfx-kit/`)
+
+- **Author:** Wyzowl (`sfx-kit` 1.0.0)
+- **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Link:** https://github.com/wyzowl/sfx-kit
+- **Files used** (trimmed and normalized):
+  - Wind & motion: `whoosh-fast-medium.wav`, `whoosh-medium-medium.wav`, `whoosh-medium-hard.wav`, `swish-medium.wav`, `swish-hard.wav`, `move-spin.wav`, `move-spring.wav`
+  - Earth, thunder & impacts: `bass-rumble-short.wav`, `impact-deep-hard.wav`, `impact-heavy-hard.wav`, `impact-deep-soft.wav`, `cinematic-thunder-big.mp3`, `digital-interference.wav`
+  - Water & slapstick: `props-splash.wav`, `pop-small-bubble.wav`, `pop-medium-bubble.wav`, `pop-large-bubble.wav`, `pop-medium-in.wav`, `pop-large-in.wav`, `transform-empty.wav`, `transform-deflate.wav`, `appear-poof.wav`, `appear-burst.wav`, `appear-dissolve.wav`
+  - Alerts, shrines & celebration: `notification-alert-soft.wav`, `notification-message-in-soft.wav`, `notification-failure-knock.wav`, `notification-failure-wobble.wav`, `notification-success-sparkle.wav`, `tone-ding-high.wav`, `shimmer-medium-sparkle.wav`, `sting-warm-short.mp3`, `sting-playful-long.mp3`, `celebration-popper.wav`, `celebration-applause-small.mp3`
+  - Menu foley: `props-page-turn.wav`, `foley-paper-touch.wav`, `props-book-close.wav`
+
+### Kenney Audio (`public/assets/audio/kenney/`)
+
+- **Author:** Kenney (www.kenney.nl)
+- **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Links:**
+  - Impact Sounds: https://kenney.nl/assets/impact-sounds
+  - RPG Audio: https://kenney.nl/assets/rpg-audio
+  - Distribution mirror: https://github.com/receptron/mulmocast-media
+- **Files used** (converted from Ogg Vorbis to 24 kHz mono WAV for cross-browser compatibility):
+  - Footsteps: `footstep_grass_000..002.wav`, `footstep_wood_000..002.wav`, `footstep_concrete_000..002.wav`
+  - Rock, punch, wood & metal impacts: `impactMining_000..002.wav`, `impactSoft_heavy_000..002.wav`, `impactPunch_heavy_000..001.wav`, `impactPunch_medium_000.wav`, `impactWood_medium_000..001.wav`, `impactWood_heavy_000.wav`, `impactMetal_medium_000..001.wav`
+  - Menu pages: `bookFlip1.wav`, `bookFlip2.wav`
+
+### EZduzziteh Cartoon Boings & Silly SFX (`public/assets/audio/ezduzziteh/`)
+
+- **Author:** EZduzziteh
+- **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
+- **Links:**
+  - Boings: https://opengameart.org/node/183317
+  - Silly Sound Effects: https://opengameart.org/node/183321
+  - Distribution mirror: https://github.com/receptron/mulmocast-media
+- **Files used** (converted to 24 kHz mono WAV): `bing_01.wav`, `bing_02.wav`, `bloop.wav`, `plup.wav`, `uah.wav`
 
 ### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-climb.mp3`)
 
