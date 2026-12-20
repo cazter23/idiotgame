@@ -33,13 +33,21 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 
 ## Keep Gary Alive audio (`public/assets/audio/`)
 
-### Original synthesized audio (`roar.wav`, `splat.wav`, `voice-*.wav`)
+### Original synthesized audio (`roar.wav`, `splat.wav`)
 
 - **Author:** Keep Gary Alive contributors
 - **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
-- **Source:** Original Web Audio synthesis for the bear roar, cartoon splat, and five vowel babble syllables.
+- **Source:** Original Web Audio synthesis for the bear roar and cartoon splat.
   The breathy falling-rock slide whistle, rolling-boulder rumble, charging storm static, high-altitude mountain
   breeze, and fallback synth score are synthesized in real time during play.
+
+### Gary voicebank (`public/assets/audio/gary/`, `voice-*.wav`)
+
+- **Source:** Generated for *Keep Gary Alive* using Google's **Gemini 3.8 Flash TTS** (`gemini-3.8-flash-tts`)
+  with a custom Voice Design persona ("Gary the Goofy Hiker"):
+  - `gary/*.wav`: 32 expressive cartoon grunts, hops, notice/obsess reactions, startled/dazed yelps, death-specific
+    reactions, miracle cheers, respawn greetings, and summit victory line.
+  - `voice-a.wav`..`voice-u.wav`: 5 short spoken vowel syllables from the same voice for Gary's idle & chase chatter.
 
 ### SFX Kit (`public/assets/audio/sfx-kit/`)
 

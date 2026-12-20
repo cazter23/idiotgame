@@ -1,10 +1,11 @@
 import { POWERS, RAGDOLL } from '../sim/config';
 import type { DeathKind, GaryState } from '../sim/gary';
 import { Bear, StormCloud } from '../sim/hazards';
+import { LINES } from '../sim/lines';
 import type { Pillar } from '../sim/powers';
 import type { Sim, SimEvent } from '../sim/sim';
 import { AmbientBeds } from './ambient-beds';
-import { EFFECTS, MIX, VOICE } from './config';
+import { EFFECTS, GARY_VOICE, MIX, VOICE } from './config';
 import { addAudioControls } from './controls';
 import { MenuAudio } from './menu-audio';
 import { decodeClips, fetchSamples, fetchTracks, type Clip, type SampleFiles, type TrackFiles } from './samples';
@@ -24,6 +25,46 @@ const DENIED_CLIPS: readonly Clip[] = ['deniedKnock', 'deniedWobble'];
 const STEPS_GRASS: readonly Clip[] = ['stepGrass1', 'stepGrass2', 'stepGrass3'];
 const STEPS_WOOD: readonly Clip[] = ['stepWood1', 'stepWood2', 'stepWood3'];
 const STEPS_STONE: readonly Clip[] = ['stepStone1', 'stepStone2', 'stepStone3'];
+
+// Gary's custom vocal reaction pools.
+const GARY_HUH: readonly Clip[] = ['garyHuh1', 'garyHuh2', 'garyOoh'];
+const GARY_HOP: readonly Clip[] = ['garyHop1', 'garyHop2'];
+const GARY_JUMP: readonly Clip[] = ['garyJump1', 'garyJump2'];
+const GARY_WHOA: readonly Clip[] = ['garyWhoa1', 'garyWhoa2'];
+const GARY_OOF: readonly Clip[] = ['garyOof1', 'garyOof2'];
+const GARY_OW: readonly Clip[] = ['garyOw1', 'garyOw2'];
+const GARY_THANKS: readonly Clip[] = ['garyThanks1', 'garyThanks2'];
+const GARY_RESPAWN: readonly Clip[] = ['garyRespawn1', 'garyRespawn2'];
+
+const STARTLED_LINES = new Set<string>(LINES.startled);
+const AWW_LINES = new Set<string>([
+  ...LINES.goneAny,
+  ...LINES.bored,
+  ...Object.values(LINES.gone).flatMap((pool) => pool ?? []),
+]);
+const FAR_LINES = new Set<string>(LINES.far);
+const THANKS_LINES = new Set<string>([
+  ...LINES.thanks.gust,
+  ...LINES.thanks.earth,
+  ...LINES.thanks.boulder,
+]);
+const DIVE_LINES = new Set<string>(LINES.dive);
+const JUMP_LINES = new Set<string>(LINES.jump);
+const SCRAMBLED_LINES = new Set<string>(LINES.scrambled);
+const MIRACLE_LINES = new Set<string>(LINES.miracle);
+const MIRACLE_AGAIN_LINES = new Set<string>(LINES.miracleAgain);
+const WIN_LINES = new Set<string>(LINES.win);
+const RESPAWN_LINES = new Set<string>([
+  ...LINES.respawnAgain,
+  ...Object.values(LINES.respawn).flat(),
+]);
+
+/** Voice channel priority so Gary never speaks or grunts over himself. */
+type VoicePriority = 0 | 1 | 2 | 3;
+const PRI_BABBLE: VoicePriority = 0;
+const PRI_GRUNT: VoicePriority = 1;
+const PRI_LINE: VoicePriority = 2;
+const PRI_MAJOR: VoicePriority = 3;
 
 export class GameAudio {
   readonly menu: MenuAudio;
@@ -100,9 +141,12 @@ class AudioMixer {
   private lastSplashAt = -Infinity;
   private lastBubbleAt = -Infinity;
   private lastGaryState: GaryState = 'wander';
+  private lastNoticeAt = -Infinity;
   private lastObsessAt = -Infinity;
   private lastDeniedAt = -Infinity;
   private lastHopAt = 0;
+  private lastHopVoiceAt = -Infinity;
+  private lastThudGruntAt = -Infinity;
   private wasPhasingBridge = false;
   private lastFootX = 0;
   private footstepDist = 0;
@@ -110,6 +154,8 @@ class AudioMixer {
   private miracleCount = 0;
   private pancakePopAt: number | null = null;
   private speech?: Sim['gary']['speech'];
+  private voicePriority: VoicePriority = PRI_BABBLE;
+  private suppressBabbleUntil = -Infinity;
 
   private readonly seenPending = new Set<string>();
   private readonly pillarPhases = new Map<number, Pillar['phase']>();
@@ -152,7 +198,7 @@ class AudioMixer {
   setMode(mode: AudioMode) {
     if (mode === 'menu') {
       this.stop(this.effects);
-      this.stop(this.voice);
+      this.stopVoice();
       this.beds.silence();
       this.score.setTrack('menu');
     } else if (mode === 'climb') {
@@ -192,6 +238,7 @@ class AudioMixer {
     if (sim.miracles > this.miracleCount && !builtShrine) {
       // Gary thanked an existing nearby shrine on the move.
       this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.85, { rate: 1.08 });
+      this.speakGary(sim, 'garyThanks1', GARY_VOICE.lineGain * 0.9, PRI_LINE);
     }
     this.miracleCount = sim.miracles;
 
@@ -205,16 +252,19 @@ class AudioMixer {
 
   private resetSimState(sim: Sim) {
     this.stop(this.effects);
-    this.stop(this.voice);
+    this.stopVoice();
     this.beds.silence();
     this.sim = sim;
     this.inWater = false;
     this.lastSplashAt = -Infinity;
     this.lastBubbleAt = -Infinity;
     this.lastGaryState = sim.gary.state;
+    this.lastNoticeAt = -Infinity;
     this.lastObsessAt = -Infinity;
     this.lastDeniedAt = -Infinity;
     this.lastHopAt = sim.gary.lastHopAt;
+    this.lastHopVoiceAt = -Infinity;
+    this.lastThudGruntAt = -Infinity;
     this.wasPhasingBridge = false;
     this.lastFootX = sim.gary.x;
     this.footstepDist = 0;
@@ -222,6 +272,7 @@ class AudioMixer {
     this.miracleCount = sim.miracles;
     this.pancakePopAt = null;
     this.speech = undefined;
+    this.suppressBabbleUntil = -Infinity;
     this.seenPending.clear();
     this.pillarPhases.clear();
     this.spookedBears.clear();
@@ -282,12 +333,18 @@ class AudioMixer {
         break;
       case 'thud': {
         const speed = unit((event.speed - RAGDOLL.thudSpeed) / Math.max(1, EFFECTS.fullThudSpeed - RAGDOLL.thudSpeed));
+        const pan = this.pan(sim, event.x);
         const clip = event.head ? this.pick('bonk', HEAD_BONKS) : this.pick('thud', BODY_THUDS);
         this.cue(clip, mix(EFFECTS.thudGain, speed), {
           rate: mix(EFFECTS.thudRate, speed),
           jitter: 0.08,
-          pan: this.pan(sim, event.x),
+          pan,
         });
+        if (event.speed >= GARY_VOICE.thudMinSpeed && sim.now - this.lastThudGruntAt >= GARY_VOICE.thudGapMs) {
+          this.lastThudGruntAt = sim.now;
+          const grunt = event.head ? this.pick('gary-ow', GARY_OW) : this.pick('gary-oof', GARY_OOF);
+          this.speakGary(sim, grunt, GARY_VOICE.gruntGain * (0.72 + speed * 0.35), PRI_GRUNT, { pan });
+        }
         break;
       }
       case 'poof':
@@ -297,10 +354,12 @@ class AudioMixer {
         this.pancakePopAt = null;
         this.cue('respawnPop', EFFECTS.respawnGain, { rate: 1.04, jitter: 0.04 });
         this.cue('obsessBubble', EFFECTS.respawnGain * 0.7, { rate: 1.12, delay: 0.04 });
+        this.speakGary(sim, this.pick('gary-respawn', GARY_RESPAWN), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.06 });
         break;
       case 'shrine':
         this.cue('shrineChime', EFFECTS.shrineGain, { jitter: 0.02, pan: this.pan(sim, event.x) });
         this.cue('shrineShimmer', EFFECTS.shrineShimmerGain, { delay: 0.06, pan: this.pan(sim, event.x) });
+        this.speakGary(sim, 'garyMiracle', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
         break;
       case 'lightning': {
         const pan = this.pan(sim, event.x);
@@ -322,6 +381,7 @@ class AudioMixer {
         this.cue('winFanfare', EFFECTS.winFanfareGain);
         this.cue('winPopper', EFFECTS.winPopperGain, { delay: 0.14 });
         this.cue('winApplause', EFFECTS.winApplauseGain, { delay: 0.35 });
+        this.speakGary(sim, 'garyWin', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.08 });
         break;
     }
   }
@@ -332,35 +392,42 @@ class AudioMixer {
       case 'drowned':
         this.cue('drownGurgle', EFFECTS.drownDeathGain, { rate: 0.92, pan });
         this.cue('bubbleLarge', EFFECTS.bubbleGain * 1.4, { rate: 0.72, delay: 0.1, pan });
+        this.speakGary(sim, 'garyDeathDrown', GARY_VOICE.deathGain * 0.9, PRI_MAJOR, { pan });
         break;
       case 'mauled':
         this.cue('roar', EFFECTS.roarGain, { jitter: 0.05, pan });
         this.cue(this.pick('punch', PUNCH_HEAVY), EFFECTS.maulWhackGain, { rate: 0.95, delay: 0.04, pan });
         this.cue('swishHard', EFFECTS.maulSwishGain, { rate: 0.9, delay: 0.09, pan });
+        this.speakGary(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.06, pan });
         break;
       case 'spiked':
         this.cue(this.pick('spike', SPIKE_HITS), EFFECTS.spikeHitGain, { jitter: 0.08, pan });
         this.cue(this.pick('boing', BOINGS), EFFECTS.spikeBoingGain, { rate: 1.08, delay: 0.04, pan });
+        this.speakGary(sim, 'garyDeathSpiked', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'flattened':
       case 'smitten':
         this.cue('impactSoft', EFFECTS.flattenImpactGain, { rate: 0.95, pan });
         this.cue('deflate', EFFECTS.flattenDeflateGain, { rate: 1.05, delay: 0.05, pan });
+        this.speakGary(sim, 'garyDeathFlat', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
         this.pancakePopAt = sim.now + RAGDOLL.pancakeMs;
         break;
       case 'zapped':
         this.cue('zap', EFFECTS.zapDeathGain, { rate: 1.0, pan });
         this.cue('poof', EFFECTS.poofGain * 0.65, { rate: 0.85, delay: 0.18, pan });
+        this.speakGary(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'flung':
         this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan });
         this.cue(this.pick('punch', PUNCH_HEAVY), EFFECTS.punchDeathGain, { rate: 1.06, pan });
         this.cue('bloop', EFFECTS.hopGain, { rate: 0.85, delay: 0.05, pan });
+        this.speakGary(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'splat':
       default:
         this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan });
         this.cue(this.pick('punch', PUNCH_HEAVY), EFFECTS.punchDeathGain, { rate: 0.94, pan });
+        this.speakGary(sim, this.pick('gary-oof', GARY_OOF), GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
     }
   }
@@ -372,11 +439,9 @@ class AudioMixer {
     if (this.pancakePopAt !== null && sim.now >= this.pancakePopAt) {
       this.pancakePopAt = null;
       if (sim.ragdoll) {
-        this.cue('springBoing', EFFECTS.pancakeSpringGain, {
-          rate: 1.05,
-          jitter: 0.05,
-          pan: this.pan(sim, sim.ragdoll.pelvis.x),
-        });
+        const pan = this.pan(sim, sim.ragdoll.pelvis.x);
+        this.cue('springBoing', EFFECTS.pancakeSpringGain, { rate: 1.05, jitter: 0.05, pan });
+        this.speakGary(sim, 'garyOw1', GARY_VOICE.gruntGain * 0.9, PRI_GRUNT, { delay: 0.06, pan });
       }
     }
 
@@ -391,17 +456,23 @@ class AudioMixer {
     }
     this.souvenirCount = sim.souvenirs.length;
 
-    // Gary state transitions: "?" notice pop, "!" hazard-tailored obsess sting, dazed cartoon spin.
+    // Gary state transitions: "?" notice pop + huh?, "!" hazard-tailored obsess sting + shout, dazed spin + groan.
     if (g.alive && g.state !== this.lastGaryState) {
       if (g.state === 'notice') {
         this.cue('noticePop', EFFECTS.noticeGain, { rate: 1.08, jitter: 0.05 });
+        if (sim.now - this.lastNoticeAt >= GARY_VOICE.noticeGapMs) {
+          this.lastNoticeAt = sim.now;
+          this.speakGary(sim, this.pick('gary-huh', GARY_HUH), GARY_VOICE.lineGain * 0.92, PRI_LINE);
+        }
       } else if (g.state === 'obsess' && sim.now - this.lastObsessAt >= EFFECTS.obsessGapMs) {
-        this.playObsessCue(g.target?.kind);
+        this.playObsessCue(sim, g.target?.kind);
         this.lastObsessAt = sim.now;
       } else if (g.state === 'dazed') {
         this.cue('dazedSpin', EFFECTS.dazedGain, { rate: 1.05, jitter: 0.06 });
         if (Math.hypot(g.body.velocity.x, g.body.velocity.y) > 7) {
-          this.cue('yelp', EFFECTS.dazedYelpGain, { rate: 1.25, jitter: 0.06 });
+          this.speakGary(sim, this.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE);
+        } else {
+          this.speakGary(sim, 'garyDazed', GARY_VOICE.gruntGain, PRI_GRUNT);
         }
       }
     }
@@ -410,13 +481,18 @@ class AudioMixer {
     // Cartoon hop over terrain bumps.
     if (g.alive && g.lastHopAt > this.lastHopAt) {
       this.cue('hopPlup', EFFECTS.hopGain, { rate: 1.0, jitter: 0.08 });
+      if (sim.now - this.lastHopVoiceAt >= GARY_VOICE.hopGapMs) {
+        this.lastHopVoiceAt = sim.now;
+        this.speakGary(sim, this.pick('gary-hop', GARY_HOP), GARY_VOICE.gruntGain, PRI_GRUNT);
+      }
     }
     this.lastHopAt = g.lastHopAt;
 
-    // Chasm leap off the rope bridge ("YEEHAW!!").
+    // Chasm leap off the rope bridge ("Wheee!" / "Geronimo!").
     const phasingBridge = g.alive && sim.now < g.phaseBridgeUntil;
     if (phasingBridge && !this.wasPhasingBridge) {
       this.cue(this.pick('boing', BOINGS), EFFECTS.chasmJumpGain, { rate: 1.14, jitter: 0.05 });
+      this.speakGary(sim, this.pick('gary-jump', GARY_JUMP), GARY_VOICE.lineGain, PRI_LINE);
     }
     this.wasPhasingBridge = phasingBridge;
 
@@ -518,15 +594,25 @@ class AudioMixer {
     }
   }
 
-  private playObsessCue(kind: string | undefined) {
+  private playObsessCue(sim: Sim, kind: string | undefined) {
     if (kind === 'chasm') {
-      // Bright coin glint for "SHINY!!"
-      this.cue('obsessCoin', EFFECTS.obsessGain * 0.95, { rate: 1.06, jitter: 0.03 });
+      // Bright coin glint + "Ooh, shiny!"
+      this.cue('obsessCoin', EFFECTS.obsessGain * 0.85, { rate: 1.06, jitter: 0.03 });
+      this.speakGary(sim, 'garyObsessChasm', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'pond') {
-      // Bubbly playful perk-up for "ooh... fishies!"
-      this.cue('obsessBubble', EFFECTS.obsessGain * 1.05, { rate: 1.0, jitter: 0.04 });
+      // Bubbly playful perk-up + "Ooh, fishies!"
+      this.cue('obsessBubble', EFFECTS.obsessGain * 0.9, { rate: 1.0, jitter: 0.04 });
+      this.speakGary(sim, 'garyObsessPond', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'bear') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.0, jitter: 0.04 });
+      this.speakGary(sim, 'garyObsessBear', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'boulder') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.05, jitter: 0.04 });
+      this.speakGary(sim, 'garyObsessBoulder', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'storm') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.1, jitter: 0.04 });
+      this.speakGary(sim, 'garyObsessStorm', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else {
-      // Warm acoustic marimba double-note for bear, boulder, storm
       this.cue('obsessAlert', EFFECTS.obsessGain, { rate: 1.0, jitter: 0.04 });
     }
   }
@@ -566,13 +652,42 @@ class AudioMixer {
     return choices[index];
   }
 
+  private matchSpeechVoiceline(text: string): Clip | 'skip' | null {
+    // Notice "?" and "!" lure shouts are already voiced by state-transition cues.
+    if (text === '?' || text.startsWith('!')) return 'skip';
+    // Respawn, shrine and summit victory lines are already voiced by their SimEvents.
+    if (RESPAWN_LINES.has(text) || MIRACLE_LINES.has(text) || MIRACLE_AGAIN_LINES.has(text) || WIN_LINES.has(text)) {
+      return 'skip';
+    }
+    if (STARTLED_LINES.has(text)) return 'garyStartled';
+    if (AWW_LINES.has(text)) return 'garyAww';
+    if (FAR_LINES.has(text)) return this.pick('gary-huh', GARY_HUH);
+    if (THANKS_LINES.has(text)) return this.pick('gary-thanks', GARY_THANKS);
+    if (DIVE_LINES.has(text)) return 'garyDeathDrown';
+    if (JUMP_LINES.has(text)) return this.pick('gary-jump', GARY_JUMP);
+    if (SCRAMBLED_LINES.has(text)) return this.pick('gary-whoa', GARY_WHOA);
+    return null;
+  }
+
   private updateSpeech(sim: Sim) {
     const speech = sim.gary.speech;
     const remaining = (speech.until - sim.now) / 1000;
     const visible = remaining > 0 && speech.text;
-    if (!visible || this.speech !== speech) this.stop(this.voice);
+    // Only stop syllable babble when a speech bubble expires; never cut off a full spoken voiceline mid-word.
+    if (!visible && this.voicePriority === PRI_BABBLE) this.stopVoice();
     if (!visible || this.speech === speech || !this.clips) return;
     this.speech = speech;
+
+    const matched = this.matchSpeechVoiceline(speech.text);
+    if (matched === 'skip') return;
+    if (matched) {
+      this.speakGary(sim, matched, GARY_VOICE.lineGain, PRI_LINE);
+      return;
+    }
+
+    // Don't start babble syllables right over a spoken Gary voiceline or grunt.
+    if (sim.now < this.suppressBabbleUntil || (this.voice.size > 0 && this.voicePriority > PRI_BABBLE)) return;
+    this.stopVoice();
 
     // Keep groups of adjacent vowels together and give each word a short break.
     const words = speech.text.match(/[a-z]+/gi) ?? [];
@@ -587,6 +702,7 @@ class AudioMixer {
     const spacing = Math.max(VOICE.minSpacing, Math.min(VOICE.spacing[excited], remaining / count));
     const now = this.context.currentTime;
     let delay = 0;
+    this.voicePriority = PRI_BABBLE;
     for (let i = 0; i < count; i++) {
       const { vowel, wordBreak } = syllables[i];
       if (wordBreak) delay += VOICE.wordGap;
@@ -600,6 +716,35 @@ class AudioMixer {
       }
       delay += spacing;
     }
+  }
+
+  /** Plays a single spoken voiceline or grunt on Gary's dedicated voice channel with priority control. */
+  private speakGary(sim: Sim, name: Clip, gain: number, priority: VoicePriority, opts: CueOptions = {}) {
+    if (gain <= 0) return;
+    if (this.voice.size > 0 && this.voicePriority > priority) return;
+    if (priority >= PRI_LINE) {
+      this.suppressBabbleUntil = Math.max(this.suppressBabbleUntil, sim.now + GARY_VOICE.babbleSuppressMs);
+    }
+    const baseRate = opts.rate ?? 1;
+    const spread = opts.jitter ?? GARY_VOICE.jitter;
+    const rate = spread > 0 ? baseRate * (1 + (Math.random() * 2 - 1) * spread) : baseRate;
+    const pan = opts.pan ?? 0;
+    const delay = opts.delay ?? 0;
+    const at = performance.now();
+    const run = (clips: Map<Clip, AudioBuffer>) => {
+      const buffer = clips.get(name);
+      if (!buffer || sim !== this.sim || this.context.state !== 'running' || performance.now() - at > MIX.maxCueDelayMs) {
+        return;
+      }
+      if (this.voice.size > 0 && this.voicePriority > priority) return;
+      this.stopVoice();
+      this.voicePriority = priority;
+      this.play(buffer, gain, rate, this.context.currentTime + delay, pan, this.voice, () => {
+        if (this.voice.size === 0) this.voicePriority = PRI_BABBLE;
+      });
+    };
+    if (this.clips) run(this.clips);
+    else void this.loading.then(run);
   }
 
   private cue(name: Clip, gain: number, opts: CueOptions = {}) {
@@ -628,6 +773,7 @@ class AudioMixer {
     when: number,
     pan: number,
     active: Set<AudioBufferSourceNode>,
+    onDone?: () => void,
   ) {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
@@ -650,6 +796,7 @@ class AudioMixer {
       active.delete(source);
       level.disconnect();
       if (tail !== level) tail.disconnect();
+      onDone?.();
     };
     source.start(when);
   }
@@ -657,7 +804,7 @@ class AudioMixer {
   private playVoice(buffer: AudioBuffer, gain: number, rate: number, warmthHz: number, when: number) {
     const source = this.context.createBufferSource();
     source.buffer = buffer;
-    source.playbackRate.setValueAtTime(rate * 0.96, when);
+    source.playbackRate.setValueAtTime(rate * 0.97, when);
     source.playbackRate.linearRampToValueAtTime(rate, when + 0.045);
 
     const filter = this.context.createBiquadFilter();
@@ -673,8 +820,14 @@ class AudioMixer {
       this.voice.delete(source);
       filter.disconnect();
       level.disconnect();
+      if (this.voice.size === 0) this.voicePriority = PRI_BABBLE;
     };
     source.start(when);
+  }
+
+  private stopVoice() {
+    this.stop(this.voice);
+    this.voicePriority = PRI_BABBLE;
   }
 
   private stop(active: Set<AudioBufferSourceNode>) {
