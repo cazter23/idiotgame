@@ -14,7 +14,8 @@ import { applySavedTuning, TunePanel } from './ui/tune';
 
 // Dev shortcuts: ?level=<id> picks a mountain; ?at=2400 starts Gary further up; ?tune opens the tuning panel.
 const params = new URLSearchParams(location.search);
-const initialLevelId = resolveLevelId(params.get('level'));
+const explicitLevelId = params.get('level');
+const initialLevelId = resolveLevelId(explicitLevelId);
 const startX = Number(params.get('at')) || undefined;
 const tuning = params.has('tune');
 const skipTitle = params.has('at') || params.has('level') || tuning;
@@ -114,7 +115,9 @@ async function boot() {
         still.getContext('2d')?.drawImage(renderer.canvas, 0, 0);
       }
       levelId = resolveLevelId(chosenLevelId);
+      climbStart = undefined;
       modifiers = selected;
+      recordEligible = !tuning;
       resetClimb();
     },
     onTitle: () => {
@@ -123,7 +126,7 @@ async function boot() {
       recordEligible = !tuning;
       resetClimb();
     },
-  }, !skipTitle, levelId);
+  }, !skipTitle, explicitLevelId);
   audio.setMode(pause.audioMode);
 
   let titleFrame = -Infinity;

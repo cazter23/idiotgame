@@ -166,6 +166,10 @@ export interface LevelEntry {
   readonly name: string;
   readonly subtitle: string;
   readonly badge?: string;
+  /** Approximate climb elevation in metres for the mountain picker card. */
+  readonly altitudeM?: number;
+  /** Short difficulty or scope label shown on the mountain picker card. */
+  readonly meta?: string;
   readonly build: () => LevelDef;
 }
 

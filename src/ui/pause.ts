@@ -3,7 +3,13 @@ import { DEFAULT_LEVEL_ID, LEVELS, getLevel, nextLevel, resolveLevelId } from '.
 import { art, titleLogo } from './art';
 import { challenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
-import { formatClimbTime } from './run-records';
+import {
+  LAST_LEVEL_STORAGE_KEY,
+  climbButtonLabel,
+  defaultSelectedLevel,
+  formatLevelMeta,
+  formatLevelStatus,
+} from './level-select';
 import { RunSummary } from './run-summary';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
@@ -17,7 +23,7 @@ const touch = () => matchMedia('(pointer: coarse)').matches;
 const HEADINGS: Record<MenuView, string> = {
   menu: 'Paused',
   title: 'Keep Gary Alive',
-  levels: 'Mountains',
+  levels: 'Pick a Mountain',
   settings: 'Settings',
   challenges: 'Challenges',
   summary: 'Junior God Performance Review',
@@ -34,11 +40,33 @@ interface PauseHooks {
   onTitle: () => void;
 }
 
+interface LevelCardUi {
+  card: HTMLButtonElement;
+  stamp: HTMLElement;
+  best: HTMLElement;
+}
+
+function readSavedLevel(): string | null {
+  try {
+    return localStorage.getItem(LAST_LEVEL_STORAGE_KEY);
+  } catch {
+    return null;
+  }
+}
+
+function saveLastLevel(levelId: string) {
+  try {
+    localStorage.setItem(LAST_LEVEL_STORAGE_KEY, levelId);
+  } catch {
+    // Ignore storage errors when storage is unavailable.
+  }
+}
+
 /** Pause controls and the shared panel for the game's menus. */
 export class Pause {
   private starting = false;
   private selected: Modifiers = {};
-  private selectedLevelId: string;
+  private selectedLevelId: string = DEFAULT_LEVEL_ID;
   private state: PauseState = 'running';
   private readonly button: HTMLButtonElement;
   private readonly pill: HTMLButtonElement;
@@ -49,12 +77,17 @@ export class Pause {
   private readonly pauseHelp: HTMLElement;
   private readonly summary: RunSummary;
   private readonly nextLevelBtn: HTMLButtonElement;
-  private readonly levelButtons = new Map<string, { row: HTMLLabelElement; input: HTMLInputElement; best: HTMLElement }>();
-  private readonly chooseLevelBtn: HTMLButtonElement;
+  private readonly levelCards = new Map<string, LevelCardUi>();
+  private readonly levelStartBtn: HTMLButtonElement;
+  private readonly challengeStartBtn: HTMLButtonElement;
+  private readonly levelModSummary: HTMLElement;
+  private readonly levelModBtn: HTMLButtonElement;
+  private readonly challengeStatus: HTMLElement;
   private readonly settingsPanel: SettingsPanel;
   private readonly views: Record<MenuView, HTMLElement>;
   private readonly firstButton: Record<MenuView, HTMLButtonElement>;
   private returnFromSettings: 'menu' | 'title' = 'title';
+  private returnFromLevels: 'menu' | 'title' = 'title';
 
   constructor(
     private container: HTMLElement,
@@ -62,9 +95,8 @@ export class Pause {
     private settings: SettingsStore,
     private hooks: PauseHooks,
     showTitle: boolean,
-    initialLevelId: string = DEFAULT_LEVEL_ID,
+    explicitLevelId?: string | null,
   ) {
-    this.selectedLevelId = resolveLevelId(initialLevelId);
     const isTouch = touch();
     container.style.setProperty('--wing', `url("${art}wing.svg")`);
     container.style.setProperty('--beanie', `url("${art}beanie.svg")`);
@@ -92,59 +124,85 @@ export class Pause {
     const pauseActions = el('div', 'pause-buttons', pauseView);
     const resume = action(pauseActions, 'Resume', () => this.resume(), true);
     action(pauseActions, 'Restart climb', () => this.hooks.onRestart());
+    const pauseMountains = action(pauseActions, 'Mountains', () => this.openLevels('menu'));
+    pauseMountains.hidden = LEVELS.length <= 1;
     action(pauseActions, 'Settings', () => this.openSettings());
     this.pauseHelp = el('div', 'pause-help', pauseView);
 
     const titleView = el('div', 'title-view', this.panel);
     const titleActions = el('div', 'pause-buttons', titleView);
-    const start = action(titleActions, 'Start climb', () => this.start(), true);
-    this.chooseLevelBtn = action(titleActions, 'Mountains', () => this.set('levels'));
-    this.chooseLevelBtn.hidden = LEVELS.length <= 1;
-    const choose = action(titleActions, 'Challenges', () => this.set('challenges'));
+    const start = action(titleActions, 'Start climb', () => this.openStartFlow(), true);
     action(titleActions, 'Settings', () => this.openSettings());
 
     const levelsView = el('div', 'levels-view', this.panel);
-    const levelList = el('fieldset', 'challenges level-list', levelsView);
-    el('legend', '', levelList).textContent = 'Pick a mountain to climb';
-    for (const entry of LEVELS) {
-      const row = el('label', 'challenge level-card', levelList);
-      const copy = el('span', '', row);
-      const titleLine = el('b', '', copy);
-      titleLine.textContent = entry.name;
+    const levelList = el('div', 'level-list', levelsView);
+    levelList.setAttribute('role', 'radiogroup');
+    levelList.setAttribute('aria-label', 'Pick a mountain');
+    LEVELS.forEach((entry, idx) => {
+      const card = el('button', 'level-card', levelList);
+      card.type = 'button';
+      card.setAttribute('role', 'radio');
+      card.dataset.levelId = entry.id;
+
+      const head = el('div', 'level-card-head', card);
+      const titleGroup = el('div', 'level-card-title', head);
+      const name = el('span', 'level-card-name', titleGroup);
+      name.textContent = entry.name;
       if (entry.badge) {
-        const badge = el('span', 'level-badge', titleLine);
+        const badge = el('span', 'level-badge', titleGroup);
         badge.textContent = entry.badge;
       }
-      el('small', '', copy).textContent = entry.subtitle;
-      const best = el('small', 'level-best', copy);
-      const input = el('input', 'settings-toggle', row);
-      input.type = 'radio';
-      input.name = 'mountain-select';
-      input.value = entry.id;
-      input.checked = entry.id === this.selectedLevelId;
-      input.addEventListener('change', () => {
-        if (!input.checked) return;
-        this.selectedLevelId = entry.id;
-        this.syncLevelPicker();
+      const stamp = el('span', 'level-card-stamp', head);
+      stamp.setAttribute('aria-hidden', 'true');
+
+      const sub = el('p', 'level-card-sub', card);
+      sub.textContent = entry.subtitle;
+
+      const foot = el('div', 'level-card-foot', card);
+      const metaRow = el('div', 'level-card-meta', foot);
+      for (const chipText of formatLevelMeta(entry)) {
+        const chip = el('span', 'level-chip', metaRow);
+        chip.textContent = chipText;
+      }
+      const best = el('span', 'level-best', foot);
+
+      card.addEventListener('click', () => {
+        if (this.selectedLevelId !== entry.id) {
+          this.selectedLevelId = entry.id;
+          this.hooks.onCue('paper');
+          this.syncLevelPicker();
+        }
       });
-      this.levelButtons.set(entry.id, { row, input, best });
-    }
+      card.addEventListener('keydown', (e) => {
+        if (e.key !== 'ArrowDown' && e.key !== 'ArrowUp' && e.key !== 'ArrowRight' && e.key !== 'ArrowLeft') return;
+        e.preventDefault();
+        const dir = e.key === 'ArrowDown' || e.key === 'ArrowRight' ? 1 : -1;
+        const nextEntry = LEVELS[(idx + dir + LEVELS.length) % LEVELS.length];
+        this.selectedLevelId = nextEntry.id;
+        this.hooks.onCue('paper');
+        this.syncLevelPicker();
+        this.levelCards.get(nextEntry.id)?.card.focus();
+      });
+
+      this.levelCards.set(entry.id, { card, stamp, best });
+    });
+
+    const modBar = el('div', 'level-modifiers', levelsView);
+    this.levelModSummary = el('span', 'level-mod-summary', modBar);
+    this.levelModBtn = el('button', 'level-mod-btn', modBar);
+    this.levelModBtn.type = 'button';
+    this.levelModBtn.textContent = 'Challenges';
+    this.levelModBtn.addEventListener('click', () => this.set('challenges'));
+
     const levelActions = el('div', 'pause-buttons', levelsView);
-    const levelsBack = action(levelActions, 'Back', () => this.set('title'));
-    action(levelActions, 'Start climb', () => this.start(), true);
+    action(levelActions, 'Back', () => this.set(this.returnFromLevels));
+    this.levelStartBtn = action(levelActions, 'Start climb', () => this.start(), true);
 
     const challengeView = el('div', 'challenge-view', this.panel);
     const options = el('fieldset', 'challenges', challengeView);
     el('legend', '', options).textContent = 'Combine any assignments';
-    const status = el('p', 'challenge-status', challengeView);
-    status.setAttribute('aria-live', 'polite');
-    const updateStatus = () => {
-      const count = activeChallenges(this.selected).length;
-      choose.textContent = count ? `Challenges (${count})` : 'Challenges';
-      status.textContent = activeChallenges(this.selected).length
-        ? 'Challenge climb · Personal bests paused'
-        : hooks.tuning ? 'Practice · Personal bests paused' : 'Standard climb · Personal bests enabled';
-    };
+    this.challengeStatus = el('p', 'challenge-status', challengeView);
+    this.challengeStatus.setAttribute('aria-live', 'polite');
     for (const [key, name, description] of challenges) {
       const row = el('label', 'challenge', options);
       const copy = el('span', '', row);
@@ -154,13 +212,12 @@ export class Pause {
       toggle.type = 'checkbox';
       toggle.addEventListener('change', () => {
         this.selected[key] = toggle.checked;
-        updateStatus();
+        this.syncChallengeCopy();
       });
     }
-    updateStatus();
     const challengeActions = el('div', 'pause-buttons', challengeView);
-    const done = action(challengeActions, 'Back', () => this.set('title'));
-    action(challengeActions, 'Start climb', () => this.start(), true);
+    const done = action(challengeActions, 'Back', () => this.set('levels'));
+    this.challengeStartBtn = action(challengeActions, 'Start climb', () => this.start(), true);
 
     const summaryView = el('div', 'summary-view', this.panel);
     this.summary = new RunSummary(el('div', 'run-summary', summaryView));
@@ -169,6 +226,7 @@ export class Pause {
       const next = nextLevel(this.getSim().level.id);
       if (!next) return;
       this.selectedLevelId = next.id;
+      saveLastLevel(next.id);
       this.syncLevelPicker();
       this.hooks.onNextLevel(next.id);
       this.resume();
@@ -178,7 +236,7 @@ export class Pause {
     const toTitle = () => {
       this.selected = {};
       for (const toggle of options.querySelectorAll('input')) toggle.checked = false;
-      updateStatus();
+      this.syncChallengeCopy();
       this.hooks.onTitle();
       this.set('title');
     };
@@ -209,39 +267,35 @@ export class Pause {
     this.firstButton = {
       menu: resume,
       title: start,
-      levels: levelsBack,
+      levels: this.levelStartBtn,
       challenges: done,
       settings: this.settingsPanel.backButton,
       summary: again,
     };
+
+    this.selectedLevelId = defaultSelectedLevel(this.summary.getAllBests(), readSavedLevel(), explicitLevelId);
     this.syncLevelPicker();
+    this.syncChallengeCopy();
 
     settings.subscribe((s) => this.syncShortcutCopy(s, isTouch));
 
-    // Menu buttons handle Space themselves. It must not double as a boulder shortcut.
-    this.menu.addEventListener('keydown', (event) => {
-      if (event.key === 'Tab') {
-        const nodes = [...this.menu.querySelectorAll<HTMLElement>('button, input, summary')]
-          .filter(node => node.getClientRects().length && !node.matches(':disabled'));
-        const index = nodes.indexOf(document.activeElement as HTMLElement);
-        if (index < 0 || index === (event.shiftKey ? 0 : nodes.length - 1)) {
-          event.preventDefault();
-          nodes[event.shiftKey ? nodes.length - 1 : 0]?.focus();
-        }
-      }
-      if (event.key === ' ' && (this.state !== 'title' || event.target instanceof HTMLButtonElement)) event.stopPropagation();
+    // Clicking the dim backdrop resumes during play, never dismisses the title or review.
+    this.menu.addEventListener('click', (e) => {
+      if (e.target === this.menu && this.state === 'menu') this.resume();
     });
-    window.addEventListener('keydown', (event) => this.onKey(event));
-
-    const away = () => {
+    window.addEventListener('keydown', (e) => this.onKey(e));
+    // Pause automatically when switching away, so Gary doesn't walk into a bear unseen.
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden && this.state === 'running' && this.settings.value.autoPause) this.set('menu');
+    });
+    window.addEventListener('blur', () => {
       if (this.state === 'running' && this.settings.value.autoPause) this.set('menu');
-    };
-    document.addEventListener('visibilitychange', () => document.hidden && away());
-    window.addEventListener('blur', away);
+    });
+    // Don't leave the pause pill focused: Space would toggle it back on.
     if (isTouch) {
-      const portrait = matchMedia('(orientation: portrait)');
-      portrait.addEventListener('change', () => portrait.matches && this.state === 'running' && this.set('menu'));
-      if (portrait.matches) queueMicrotask(() => this.state === 'running' && this.set('menu'));
+      matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
+        if (e.matches && this.state === 'running') this.set('menu');
+      });
     }
     this.pill.addEventListener('click', () => this.pill.blur());
     if (showTitle) this.set('title');
@@ -253,22 +307,61 @@ export class Pause {
     this.syncLevelPicker();
   }
 
+  private openStartFlow() {
+    if (LEVELS.length > 1) this.openLevels('title');
+    else void this.start();
+  }
+
+  private openLevels(from: 'title' | 'menu') {
+    this.returnFromLevels = from;
+    if (from === 'menu') {
+      this.selectedLevelId = resolveLevelId(this.getSim().level.id);
+    }
+    this.syncLevelPicker();
+    this.syncChallengeCopy();
+    this.set('levels');
+  }
+
   private syncLevelPicker() {
     const active = getLevel(this.selectedLevelId);
-    if (active && LEVELS.length > 1) {
-      this.chooseLevelBtn.textContent = `Mountain: ${active.name}`;
-    }
+    const climbText = climbButtonLabel(active);
+    this.levelStartBtn.textContent = climbText;
+    this.challengeStartBtn.textContent = climbText;
+
     for (const entry of LEVELS) {
-      const ui = this.levelButtons.get(entry.id);
+      const ui = this.levelCards.get(entry.id);
       if (!ui) continue;
       const selected = entry.id === this.selectedLevelId;
-      ui.input.checked = selected;
-      ui.row.classList.toggle('is-selected', selected);
       const best = this.summary.getBest(entry.id);
-      ui.best.textContent = best
-        ? `Best ${formatClimbTime(best.fastestMs)} · ${best.fewestDeaths} death${best.fewestDeaths === 1 ? '' : 's'}`
-        : 'Not yet climbed';
+      const status = formatLevelStatus(entry, best);
+
+      ui.card.classList.toggle('is-selected', selected);
+      ui.card.classList.toggle('is-completed', status.completed);
+      ui.card.setAttribute('aria-checked', String(selected));
+      ui.stamp.textContent = selected ? 'Selected' : status.completed ? '✓ Climbed' : '';
+      ui.best.textContent = status.completed ? `✓ ${status.text}` : status.text;
     }
+    this.syncChallengeCopy();
+  }
+
+  private syncChallengeCopy() {
+    const active = getLevel(this.selectedLevelId);
+    const names = activeChallenges(this.selected);
+    const count = names.length;
+    this.levelModBtn.textContent = count ? `Challenges (${count})` : 'Challenges';
+    this.levelModBtn.classList.toggle('has-active', count > 0);
+    this.levelModSummary.textContent = count
+      ? `Active: ${names.join(' + ')}`
+      : this.hooks.tuning
+        ? 'Practice · Personal bests paused'
+        : 'Standard climb · Personal bests enabled';
+
+    const prefix = active ? `${active.name} · ` : '';
+    this.challengeStatus.textContent = count
+      ? `${prefix}Challenge climb · Personal bests paused`
+      : this.hooks.tuning
+        ? `${prefix}Practice · Personal bests paused`
+        : `${prefix}Standard climb · Personal bests enabled`;
   }
 
   private syncShortcutCopy(s: Readonly<GameSettings>, isTouch: boolean) {
@@ -295,7 +388,8 @@ export class Pause {
   }
 
   get onTitleScreen() {
-    return this.state === 'title' || this.state === 'levels' || this.state === 'challenges' ||
+    return this.state === 'title' ||
+      ((this.state === 'levels' || this.state === 'challenges') && this.returnFromLevels === 'title') ||
       (this.state === 'settings' && this.returnFromSettings === 'title');
   }
 
@@ -321,8 +415,9 @@ export class Pause {
     if (this.starting) return;
     this.starting = true;
     this.menu.inert = true;
+    saveLastLevel(this.selectedLevelId);
     const reduce = this.settings.value.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches;
-    const still = reduce ? undefined : el('canvas', 'climb-fade', this.container);
+    const still = reduce || !this.onTitleScreen ? undefined : el('canvas', 'climb-fade', this.container);
     this.hooks.onCue('start');
     this.hooks.onStart({ ...this.selected }, this.selectedLevelId, still);
     this.set('paused');
@@ -380,13 +475,23 @@ export class Pause {
       if ((event.key === 'Enter' || event.key === ' ') &&
           (!(target instanceof HTMLButtonElement) || target === this.firstButton.title)) {
         event.preventDefault();
-        this.start();
+        this.openStartFlow();
       }
       return;
     }
     if (this.state === 'summary') return;
-    if (this.state === 'challenges' || this.state === 'levels') {
-      if (event.key === 'Escape') this.set('title');
+    if (this.state === 'levels') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.set(this.returnFromLevels);
+      }
+      return;
+    }
+    if (this.state === 'challenges') {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        this.set('levels');
+      }
       return;
     }
     if (event.key === 'Escape' && this.state === 'settings') {
@@ -419,7 +524,7 @@ export class Pause {
     }
     this.state = state;
     if (state === 'settings') this.settingsPanel.onOpen();
-    if (state === 'levels' || state === 'title') this.syncLevelPicker();
+    if (state === 'levels' || state === 'title' || state === 'challenges') this.syncLevelPicker();
     this.render();
     if (this.paused !== wasPaused || this.audioMode !== wasMode) {
       this.hooks.onChange(this.paused, this.audioMode);
@@ -450,7 +555,9 @@ export class Pause {
       this.heading.textContent = HEADINGS[view];
       if (view === 'title') this.heading.innerHTML = titleLogo();
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
-      const focusTarget = view === 'summary' && !this.nextLevelBtn.hidden ? this.nextLevelBtn : this.firstButton[view];
+      const focusTarget = view === 'summary' && !this.nextLevelBtn.hidden
+        ? this.nextLevelBtn
+        : this.firstButton[view];
       focusTarget.focus({ preventScroll: true });
     }
   }
