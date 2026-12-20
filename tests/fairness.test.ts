@@ -8,14 +8,11 @@ import { Sim } from '../src/sim/sim';
 const MIN_WINDOW_MS = 1200;
 
 const HAZARDS: [string, number][] = [
-  ['the first pond', 650],
-  ['the first bear', 1700],
+  ['the pond', 650],
+  ['the bear', 1700],
   ['the chasm', 2450],
-  ['the first boulder slope', 3100],
-  ['the second pond', 3950],
-  ['the second bear', 4400],
-  ['the last boulder slope', 5350],
-  ['the storm cloud on the ridge', 6230],
+  ['the boulder slope', 3100],
+  ['the storm cloud on the ridge', 4380],
 ];
 
 for (const [name, at] of HAZARDS) for (const extraDumb of [false, true]) {

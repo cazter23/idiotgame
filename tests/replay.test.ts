@@ -24,12 +24,14 @@ test('a sky rock scatters the fish long enough to swim past, then they return', 
 test('a near miss spooks a bear, refills Faith and speeds up regeneration', () => {
   const sim = mountain(1700);
   const bear = sim.hazardsOf(Bear)[0];
+  const distantBear = new Bear(sim, { minX: 100, maxX: 280, y: sim.terrain.heightAt(200) - 30 });
+  sim.addHazard(distantBear);
   run(sim, 4, s => s.gary.target === bear);
   const x = bear.x + 140;
   sim.powers.dropBoulder(x);
   run(sim, 1, () => bear.scared(sim.now));
   assert.ok(bear.scared(sim.now) && x - bear.x > 70);
-  assert.ok(!sim.hazardsOf(Bear)[1].scared(sim.now));
+  assert.ok(!distantBear.scared(sim.now));
   sim.powers.energy = 0;
   const start = sim.now;
   run(sim, 4, s => s.shrines.length > 0);

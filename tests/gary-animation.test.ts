@@ -27,7 +27,7 @@ test('Gary looks, gasps, celebrates and crouches before charging the bear', () =
 
 test('every hazard has a distinct arm pose and the dive follows the physics', () => {
   const arms = new Set<string>();
-  for (const [at, kind] of [[650, 'pond'], [1700, 'bear'], [2450, 'chasm'], [3100, 'boulder'], [6230, 'storm']] as const) {
+  for (const [at, kind] of [[650, 'pond'], [1700, 'bear'], [2450, 'chasm'], [3100, 'boulder'], [4380, 'storm']] as const) {
     const sim = mountain(at);
     run(sim, 10, s => s.gary.state === 'obsess');
     assert.equal(sim.gary.target?.kind, kind);

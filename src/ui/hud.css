@@ -193,6 +193,84 @@
 }
 .controls[hidden] { display: none; }
 .controls .key-hint { font-style: normal; }
+.controls span.spotlight { animation: tutorial-bob 1s ease-in-out infinite alternate; }
+.controls span.spotlight b {
+  background: var(--gold);
+  box-shadow: 0 0 0 3px var(--paper), 0 0 14px 2px rgba(255, 197, 50, 0.85);
+}
+@keyframes tutorial-bob {
+  from { transform: translateY(0); }
+  to { transform: translateY(-6px); }
+}
+.tutorial-memo {
+  display: none;
+  position: absolute;
+  left: 50%;
+  bottom: clamp(114px, 16.5vh, 146px);
+  transform: translateX(-50%);
+  width: min(460px, 86vw);
+  background: var(--paper);
+  border: var(--edge);
+  border-radius: 14px;
+  box-shadow: 0 4px var(--ink);
+  overflow: hidden;
+  pointer-events: none;
+  text-align: left;
+  z-index: 4;
+}
+.tutorial-memo.show { display: block; animation: memo-pop .18s ease-out; }
+@keyframes memo-pop {
+  from { opacity: 0; transform: translate(-50%, 8px); }
+  to { opacity: 1; transform: translate(-50%, 0); }
+}
+.tutorial-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px 5px 12px;
+  background: var(--gold);
+  border-bottom: 2px solid var(--ink);
+}
+.tutorial-memo.is-done .tutorial-head { background: #8ed973; }
+.tutorial-memo.is-tip .tutorial-head { background: #ffb86c; }
+.tutorial-stamp {
+  font: 800 10px/1 var(--body);
+  letter-spacing: .16em;
+  padding: 2px 6px;
+  background: var(--ink);
+  color: var(--paper);
+  border-radius: 6px;
+  flex: none;
+}
+.tutorial-title {
+  font: 17px/1.1 var(--display);
+  color: var(--ink);
+  flex: 1;
+  min-width: 0;
+}
+.tutorial-skip {
+  pointer-events: auto;
+  cursor: pointer;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 800 11px/1 var(--body);
+  padding: 3px 8px;
+  flex: none;
+}
+.tutorial-skip:hover { background: #ffe49c; }
+.tutorial-body {
+  margin: 0;
+  padding: 8px 12px 9px;
+  font: 800 clamp(13px, 1.9vh, 15px)/1.35 var(--body);
+  color: var(--ink);
+}
+.touch-game .tutorial-memo { bottom: clamp(74px, 13vh, 102px); }
+@media (max-height: 520px) {
+  .tutorial-memo { bottom: 88px; }
+  .tutorial-body { padding: 6px 10px; font-size: 13px; }
+}
 .touch-game .controls { display: none; }
 .touch-controls, .touch-powers { display: flex; align-items: center; gap: 8px; }
 .touch-controls.left-handed { flex-direction: row-reverse; }

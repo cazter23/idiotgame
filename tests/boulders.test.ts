@@ -6,7 +6,7 @@ import { RollingBoulder } from '../src/sim/hazards';
 import { mountain, run, ticks } from './helpers';
 
 test('no boulders come down on Gary once he is past the top of a boulder slope', () => {
-  const zone = mountain().level.boulderZones[1];
+  const zone = mountain().level.boulderZones[0];
   const sim = mountain(zone.spawn.x - 60);
   const events = run(sim, 8);
   assert.ok(!events.some((e) => e.type === 'message' && /Rumbling/.test(e.text)), 'no rumbling up here');
@@ -14,7 +14,7 @@ test('no boulders come down on Gary once he is past the top of a boulder slope',
 });
 
 test('Gary does not turn round and chase a boulder that has rolled past him', () => {
-  const sim = mountain(5600);
+  const sim = mountain(3300);
   run(sim, 20, (s) => s.gary.target?.kind === 'boulder');
   const g = sim.gary;
   const b = g.target as RollingBoulder;

@@ -41,7 +41,7 @@ test('rescuing him from the pond with a gust earns a shrine, and it becomes the 
 });
 
 test('Gary can reach the summit, and quiet walking earns no shrines', () => {
-  const sim = mountain(6450); // just past the storm cloud
+  const sim = mountain(4620); // just past the storm cloud
   const events = run(sim, 30, (_s, e) => e.some((x) => x.type === 'win'));
   assert.ok(events.some((e) => e.type === 'win'), 'expected to win');
   assert.equal(sim.gary.state, 'won');
@@ -88,13 +88,12 @@ test('when he dies up on a pillar, his grave goes on the ground under him, not i
   assert.ok(Math.abs(grave.y - ground) < 2, `grave is ${(ground - grave.y).toFixed(0)} px above the ground`);
 });
 
-test('respawning on the far bank of pond 2 does not drop Gary straight into bear 2', () => {
-  // A shrine just past pond 2 is a common checkpoint (the playtest's was at 84 m).
-  const pond = mountain().level.ponds[1];
+test('respawning on the far bank of the pond does not drop Gary straight into the bear', () => {
+  const pond = mountain().level.ponds[0];
   const at = pond.x2 + 120;
   const sim = mountain(at);
-  const bear = sim.hazardsOf(Bear)[1];
-  assert.ok(Math.abs(bear.x - sim.gary.x) > BEAR.lureRadius, 'bear 2 should start out of his sight');
+  const bear = sim.hazardsOf(Bear)[0];
+  assert.ok(Math.abs(bear.x - sim.gary.x) > BEAR.lureRadius, 'bear should start out of his sight');
   // And after any respawn he stands and gets his bearings before going looking for trouble.
   run(sim, GARY.respawnPauseMs / 1000 - 0.1);
   assert.equal(sim.gary.target, null);

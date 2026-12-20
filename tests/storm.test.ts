@@ -7,8 +7,8 @@ import { StormCloud } from '../src/sim/hazards';
 import type { Sim, SimEvent } from '../src/sim/sim';
 import { mountain, run, runUntilDeath } from './helpers';
 
-/** Just below the ridge, after the last boulder slope. */
-const RIDGE = 6230;
+/** Just below the ridge, after the boulder slope. */
+const RIDGE = 4380;
 
 function storm(sim: Sim) {
   return sim.hazardsOf(StormCloud)[0];

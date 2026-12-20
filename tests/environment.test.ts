@@ -119,12 +119,12 @@ test('PillarView applies biome colours across meadow, alpine, and ridge and clea
 });
 
 test('VIGNETTE_CLEAR_ZONES covers key trail signs, chutes, and summit landmarks cleanly', () => {
-  assert.ok(VIGNETTE_CLEAR_ZONES.length >= 10);
+  assert.ok(VIGNETTE_CLEAR_ZONES.length >= 8);
   for (const z of VIGNETTE_CLEAR_ZONES) {
     assert.ok(Number.isFinite(z.x) && z.radius > 0);
   }
   const covers = (x: number) => VIGNETTE_CLEAR_ZONES.some((z) => Math.abs(x - z.x) < z.radius);
-  for (const anchor of [760, 1690, 1795, 2990, 3890, 4980, 6190, 6400, 6550]) {
+  for (const anchor of [760, 1690, 1795, 2990, 3890, 4180, 4560, 4740]) {
     assert.ok(covers(anchor), `expected clear zone covering x=${anchor}`);
   }
 });

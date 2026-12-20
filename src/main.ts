@@ -61,15 +61,16 @@ async function boot() {
   let sim = new Sim({ levelId, startX: climbStart, modifiers });
   const renderer = new Renderer(container, sim);
   const hud = new Hud(container);
+  hud.reset(sim);
 
   /** When Gary reached the sun (sim time), while he celebrates before the summary comes up. */
   let summitAt: number | null = null;
-  function resetClimb() {
+  function resetClimb(keepTutorialDismissed = false) {
     summitAt = null;
     acc = 0;
     sim = new Sim({ levelId, startX: climbStart, modifiers });
     renderer.setSim(sim);
-    hud.reset();
+    hud.reset(sim, keepTutorialDismissed);
     input.reset();
   }
   function setLevel(nextId: string) {
@@ -80,7 +81,7 @@ async function boot() {
     resetClimb();
   }
   function restart() {
-    resetClimb();
+    resetClimb(true);
     pause.resume();
   }
   const input = new Input(renderer, () => sim, () => {
@@ -151,6 +152,7 @@ async function boot() {
       reducedMotion: s.reducedMotion,
       earthLabel: formatKeyLabel(s.keybinds.earth),
       boulderLabel,
+      swapMousePowers: s.swapMousePowers,
     });
     input.applySettings({
       keybinds: s.keybinds,
@@ -180,7 +182,7 @@ async function boot() {
       if (acc >= TICK_MS) acc %= TICK_MS; // Keep the fractional tick even after a slow frame.
       const events = sim.drainEvents();
       renderer.onEvents(events);
-      hud.onEvents(events);
+      hud.onEvents(events, sim.now);
       audio.update(sim, events);
       if (events.some((event) => event.type === 'win')) {
         pause.recordClimb(recordEligible);
