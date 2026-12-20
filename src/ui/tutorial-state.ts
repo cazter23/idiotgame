@@ -1,0 +1,226 @@
+import type { DeathKind } from '../sim/gary';
+import type { TutorialPower, TutorialStepDef } from '../sim/level';
+import type { Sim, SimEvent } from '../sim/sim';
+
+export interface TutorialKeyCopy {
+  earth: string;
+  boulder: string;
+  earthMouse: string;
+  boulderMouse: string;
+  isTouch: boolean;
+}
+
+export interface TutorialCard {
+  kind: 'step' | 'done' | 'tip';
+  title: string;
+  body: string;
+  highlight?: TutorialPower;
+}
+
+const DONE_FLASH_MS = 1100;
+const DEATH_TIP_MS = 4800;
+
+const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
+  drowned: 'Drag upward and right from under Gary in the water to lift him onto the bank.',
+  mauled: 'Aim your gust straight at the bear to spook it off the trail.',
+  spiked: 'Drag a gust up and right as Gary steps onto the bridge to lift him across.',
+  flattened: 'Press {earth} ahead of Gary to wall off boulders, or {boulder}{boulderMouse} ahead of them to smash them.',
+  smitten: 'Sky boulders hurt Gary too! Aim slightly uphill of him.',
+  flung: 'Long gusts can launch Gary to his doom. Try shorter, gentler drags.',
+  splat: 'Cushion big falls by dragging a quick upward gust right before he lands.',
+  zapped: 'Plant a tall {earth} pillar beside Gary as a lightning rod, or blast the cloud with a strong gust.',
+};
+
+const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
+  drowned: 'Drag upward and right from under Gary in the water to lift him onto the bank.',
+  mauled: 'Drag a gust straight across the bear to spook it off the trail.',
+  spiked: 'Drag a gust up and right as Gary steps onto the bridge to lift him across.',
+  flattened: 'Tap Earth ahead of Gary to wall off boulders, or tap Boulder ahead of them to smash them.',
+  smitten: 'Sky boulders hurt Gary too! Tap slightly uphill of him.',
+  flung: 'Long drags can launch Gary to his doom. Try shorter, gentler drags.',
+  splat: 'Cushion big falls by dragging upward right before he lands.',
+  zapped: 'Tap Earth beside Gary for a tall lightning rod, or blast the cloud with a strong gust.',
+};
+
+export function formatTutorialText(template: string, copy: TutorialKeyCopy): string {
+  return template
+    .replaceAll('{earth}', copy.earth)
+    .replaceAll('{boulder}', copy.boulder)
+    .replaceAll('{earthMouse}', copy.earthMouse)
+    .replaceAll('{boulderMouse}', copy.boulderMouse);
+}
+
+/**
+ * Pure state machine driving real-time Heaven HR tutorial memos and reactive death tips.
+ * Zero DOM dependencies so it can be unit-tested headlessly.
+ */
+export class TutorialState {
+  private steps: readonly TutorialStepDef[] = [];
+  private done = new Set<string>();
+  private active: { step: TutorialStepDef; shownAt: number } | null = null;
+  private flash: { kind: 'done' | 'tip'; title: string; desktop: string; touch: string; until: number } | null = null;
+  private shrineTriggered = false;
+  private pendingDeathTip: DeathKind | null = null;
+  private enabled = false;
+  private dismissed = false;
+
+  reset(sim: Sim, keepDismissed = false) {
+    const hasChallenge = Boolean(sim.modifiers.ironGary || sim.modifiers.extraDumb || sim.modifiers.clumsyGod);
+    this.steps = sim.level.tutorialSteps ?? [];
+    this.enabled = this.steps.length > 0 && !hasChallenge;
+    if (!keepDismissed) this.dismissed = false;
+    this.done.clear();
+    this.active = null;
+    this.flash = null;
+    this.shrineTriggered = false;
+    this.pendingDeathTip = null;
+    // Skip steps Gary already started past (e.g. ?at=2400 dev jump).
+    for (const step of this.steps) {
+      if (step.trigger.kind === 'range' && sim.gary.x > step.trigger.maxX) {
+        this.done.add(step.id);
+      }
+    }
+  }
+
+  dismiss() {
+    this.dismissed = true;
+    this.active = null;
+    this.flash = null;
+  }
+
+  get isActive() {
+    return this.enabled && !this.dismissed;
+  }
+
+  onEvents(events: readonly SimEvent[], now: number) {
+    if (!this.isActive) return;
+    for (const e of events) {
+      if (e.type === 'shrine') {
+        this.shrineTriggered = true;
+      } else if (e.type === 'death') {
+        this.pendingDeathTip = e.kind;
+      } else if (e.type === 'respawn' && this.pendingDeathTip) {
+        const kind = this.pendingDeathTip;
+        this.pendingDeathTip = null;
+        this.flash = {
+          kind: 'tip',
+          title: 'Field Tip',
+          desktop: DEATH_TIPS_DESKTOP[kind],
+          touch: DEATH_TIPS_TOUCH[kind],
+          until: now + DEATH_TIP_MS,
+        };
+      }
+
+      if (!this.active) continue;
+      const { step } = this.active;
+      const c = step.complete;
+      const matched =
+        (c.kind === 'power' && c.power === 'gust' && e.type === 'gust') ||
+        (c.kind === 'power' && c.power === 'earth' && e.type === 'pillar') ||
+        (c.kind === 'power' && c.power === 'boulder' && ((e.type === 'boulderLanded' && e.god) || e.type === 'boulderSmash'));
+      if (matched) {
+        this.completeActive(now, true);
+      }
+    }
+  }
+
+  /** Advance state for the current tick and return the card to render (or null when hidden). */
+  update(sim: Sim, copy: TutorialKeyCopy): TutorialCard | null {
+    if (!this.isActive || sim.won) return null;
+
+    const now = sim.now;
+    const x = sim.gary.x;
+
+    // Expire any finished flash.
+    if (this.flash && now >= this.flash.until) this.flash = null;
+
+    // Evaluate completion or range-exit of the currently active step.
+    if (this.active) {
+      const { step, shownAt } = this.active;
+      const c = step.complete;
+      if (c.kind === 'pastX' && x >= c.x) {
+        this.completeActive(now, true);
+      } else if (c.kind === 'timer' && now - shownAt >= c.ms) {
+        this.completeActive(now, false);
+      } else if (step.trigger.kind === 'range' && x > step.trigger.maxX) {
+        this.completeActive(now, false);
+      }
+    }
+
+    // Never cover the big "GARY DIED" card while he is dead.
+    if (!sim.gary.alive) return null;
+
+    // A brief completion checkmark takes priority so the player sees feedback.
+    if (this.flash?.kind === 'done') {
+      return {
+        kind: 'done',
+        title: this.flash.title,
+        body: formatTutorialText(copy.isTouch ? this.flash.touch : this.flash.desktop, copy),
+      };
+    }
+
+    // Activate the next eligible step if none is currently active.
+    if (!this.active) {
+      const next = this.pickNextStep(x);
+      if (next) {
+        this.active = { step: next, shownAt: now };
+        // If Gary walked into a new tutorial beat, yield any stale respawn tip.
+        if (this.flash?.kind === 'tip' && next.trigger.kind === 'range' && x > next.trigger.minX + 120) {
+          this.flash = null;
+        }
+      }
+    }
+
+    // Show a fresh HR death tip right after respawn before falling back to the zone hint.
+    if (this.flash?.kind === 'tip') {
+      return {
+        kind: 'tip',
+        title: this.flash.title,
+        body: formatTutorialText(copy.isTouch ? this.flash.touch : this.flash.desktop, copy),
+        highlight: this.active?.step.highlight,
+      };
+    }
+
+    if (!this.active) return null;
+    const { step } = this.active;
+    return {
+      kind: 'step',
+      title: step.title,
+      body: formatTutorialText(copy.isTouch ? step.touch : step.desktop, copy),
+      highlight: step.highlight,
+    };
+  }
+
+  private completeActive(now: number, celebrate: boolean) {
+    if (!this.active) return;
+    const { step } = this.active;
+    this.done.add(step.id);
+    this.active = null;
+    if (celebrate) {
+      this.flash = {
+        kind: 'done',
+        title: step.title,
+        desktop: 'Nice save! Heaven HR approves.',
+        touch: 'Nice save! Heaven HR approves.',
+        until: now + DONE_FLASH_MS,
+      };
+    }
+  }
+
+  private pickNextStep(x: number): TutorialStepDef | null {
+    // Shrine tip fires once as soon as the player earns their first shrine.
+    if (this.shrineTriggered) {
+      const shrineStep = this.steps.find((s) => s.trigger.kind === 'shrine' && !this.done.has(s.id));
+      if (shrineStep) return shrineStep;
+    }
+
+    for (const step of this.steps) {
+      if (this.done.has(step.id)) continue;
+      if (step.trigger.kind !== 'range') continue;
+      if (x < step.trigger.minX || x > step.trigger.maxX) continue;
+      if (step.after && !this.done.has(step.after)) continue;
+      return step;
+    }
+    return null;
+  }
+}

@@ -1,0 +1,149 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { buildLevel } from '../src/sim/level';
+import { Sim } from '../src/sim/sim';
+import { formatTutorialText, TutorialState, type TutorialKeyCopy } from '../src/ui/tutorial-state';
+import { mountain, run, runUntilDeath } from './helpers';
+
+const DESKTOP: TutorialKeyCopy = {
+  earth: 'Q',
+  boulder: 'Space',
+  earthMouse: 'Right-click',
+  boulderMouse: '',
+  isTouch: false,
+};
+
+const TOUCH: TutorialKeyCopy = {
+  ...DESKTOP,
+  isTouch: true,
+};
+
+test('Sunny Foothills defines unique, well-formed tutorial steps covering all three powers', () => {
+  const level = buildLevel('tutorial');
+  const steps = level.tutorialSteps ?? [];
+  assert.ok(steps.length >= 6);
+  const ids = steps.map((s) => s.id);
+  assert.equal(new Set(ids).size, ids.length);
+  const highlights = new Set(steps.map((s) => s.highlight).filter(Boolean));
+  assert.deepEqual(highlights, new Set(['gust', 'earth', 'boulder']));
+  for (const s of steps) {
+    assert.ok(s.title.length > 0 && s.desktop.length > 0 && s.touch.length > 0);
+    if (s.trigger.kind === 'range') {
+      assert.ok(s.trigger.minX < s.trigger.maxX, `${s.id} has inverted range`);
+    }
+  }
+});
+
+test('TutorialState introduces Gust at Base Camp and flashes completion when cast', () => {
+  const sim = mountain(0);
+  const tut = new TutorialState();
+  tut.reset(sim);
+
+  const initial = tut.update(sim, DESKTOP);
+  assert.ok(initial);
+  assert.equal(initial.kind, 'step');
+  assert.equal(initial.highlight, 'gust');
+  assert.match(initial.body, /Left-drag/);
+
+  sim.powers.gust(sim.gary.x - 40, sim.gary.y, sim.gary.x + 60, sim.gary.y - 20);
+  sim.tick();
+  tut.onEvents(sim.drainEvents(), sim.now);
+
+  const done = tut.update(sim, DESKTOP);
+  assert.ok(done);
+  assert.equal(done.kind, 'done');
+  assert.equal(done.title, initial.title);
+});
+
+test('TutorialState expands custom keybinds, swapped mouse controls, and touch copy', () => {
+  assert.equal(
+    formatTutorialText('Press {earth} or {earthMouse}; {boulder}{boulderMouse}', {
+      earth: 'E',
+      boulder: 'F',
+      earthMouse: 'Middle-click',
+      boulderMouse: ' or Right-click',
+      isTouch: false,
+    }),
+    'Press E or Middle-click; F or Right-click',
+  );
+
+  const sim = mountain(3020);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  const desktopCard = tut.update(sim, { ...DESKTOP, earth: 'E' });
+  assert.ok(desktopCard && desktopCard.body.includes('Press E or Right-click'));
+  const touchCard = tut.update(sim, TOUCH);
+  assert.ok(touchCard && touchCard.body.includes('Tap Earth'));
+});
+
+test('TutorialState gates boulder-smash behind earth-wall and unlocks it after raising a pillar', () => {
+  const sim = mountain(3220);
+  const tut = new TutorialState();
+  tut.reset(sim);
+
+  const first = tut.update(sim, DESKTOP);
+  assert.ok(first);
+  assert.equal(first.highlight, 'earth');
+
+  sim.powers.raiseEarth(sim.gary.x + 120, sim.terrain.heightAt(sim.gary.x + 120) - 120);
+  run(sim, 0.8, () => false);
+  tut.onEvents([{ type: 'pillar', x: sim.gary.x + 120, y: sim.gary.y }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+
+  // After the brief completion flash expires, boulder-smash takes over on the slope.
+  run(sim, 1.5);
+  const next = tut.update(sim, DESKTOP);
+  assert.ok(next);
+  assert.equal(next.highlight, 'boulder');
+});
+
+test('TutorialState shows shrine memo on first shrine and reactive HR tip after dying', () => {
+  const sim = mountain(650);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  tut.update(sim, DESKTOP);
+
+  // Let Gary drown in the pond: card hides while dead, then shows a Field Tip on respawn.
+  runUntilDeath(sim, 20);
+  tut.onEvents([{ type: 'death', cause: 'Tried to breathe like a fish.', kind: 'drowned', x: sim.gary.x, y: sim.gary.y }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP), null, 'memo should hide while the death card is up');
+
+  run(sim, 3.2, (s) => s.gary.alive);
+  tut.onEvents([{ type: 'respawn', x: sim.gary.x, y: sim.gary.y }], sim.now);
+  const tip = tut.update(sim, DESKTOP);
+  assert.ok(tip);
+  assert.equal(tip.kind, 'tip');
+  assert.match(tip.body, /water/i);
+
+  // Earning a shrine triggers the shrine explanation card once past the pond.
+  tut.onEvents([{ type: 'shrine', x: 1220, y: 2800, to: 'The Great Whoosh', power: 'gust' }], sim.now);
+  const simAfter = mountain(1260);
+  const shrineTut = new TutorialState();
+  shrineTut.reset(simAfter);
+  shrineTut.onEvents([{ type: 'shrine', x: 1220, y: 2800, to: 'The Great Whoosh', power: 'gust' }], simAfter.now);
+  const shrineCard = shrineTut.update(simAfter, DESKTOP);
+  assert.ok(shrineCard);
+  assert.match(shrineCard.title, /Shrine/i);
+});
+
+test('TutorialState disables itself for challenge climbs, levels without steps, and after Skip', () => {
+  const challengeSim = new Sim({ levelId: 'tutorial', seed: 1, modifiers: { extraDumb: true } });
+  const tut = new TutorialState();
+  tut.reset(challengeSim);
+  assert.equal(tut.update(challengeSim, DESKTOP), null);
+
+  const customSim = new Sim({ level: { ...buildLevel('tutorial'), id: 'no-tut', tutorialSteps: undefined }, seed: 1 });
+  tut.reset(customSim);
+  assert.equal(tut.update(customSim, DESKTOP), null);
+
+  const normalSim = mountain(0);
+  tut.reset(normalSim);
+  assert.ok(tut.update(normalSim, DESKTOP));
+  tut.dismiss();
+  assert.equal(tut.update(normalSim, DESKTOP), null);
+  // Quick restart preserves Skip; returning to title re-enables.
+  tut.reset(normalSim, true);
+  assert.equal(tut.update(normalSim, DESKTOP), null);
+  tut.reset(normalSim, false);
+  assert.ok(tut.update(normalSim, DESKTOP));
+});

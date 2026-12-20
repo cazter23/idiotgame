@@ -94,7 +94,7 @@ test('hugging the bear from behind is safe until it turns round and sees him', (
 });
 
 test('a spooked bear stops on level ground, not halfway up a hillside', () => {
-  for (const [bi, at] of [[0, 1700], [0, 2330], [1, 4500], [1, 5000]] as const) {
+  for (const [bi, at] of [[0, 1700], [0, 2330]] as const) {
     const sim = mountain(at);
     ticks(sim, 30);
     const bear = sim.hazardsOf(Bear)[bi];

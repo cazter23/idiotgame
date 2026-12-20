@@ -79,6 +79,36 @@ export interface MidgroundDef {
   towerX?: number;
 }
 
+export type TutorialPower = 'gust' | 'earth' | 'boulder';
+
+export type TutorialTrigger =
+  | { kind: 'range'; minX: number; maxX: number }
+  | { kind: 'shrine' };
+
+export type TutorialComplete =
+  | { kind: 'power'; power: TutorialPower }
+  | { kind: 'pastX'; x: number }
+  | { kind: 'timer'; ms: number };
+
+/** Pure-data onboarding hint attached to a level (rendered by TutorialOverlay). */
+export interface TutorialStepDef {
+  id: string;
+  /** Short Heaven HR memo heading. */
+  title: string;
+  /** Desktop hint copy. Placeholders `{earth}`, `{boulder}`, `{earthMouse}`, `{boulderMouse}` expand from Settings. */
+  desktop: string;
+  /** Touch-device hint copy. */
+  touch: string;
+  /** Optional HUD power icon to spotlight while this memo is active. */
+  highlight?: TutorialPower;
+  /** When this step becomes eligible to show. */
+  trigger: TutorialTrigger;
+  /** Optional prerequisite step id that must be done (or bypassed once past minAfterX). */
+  after?: string;
+  /** What marks this step done (flashes a brief checkmark before dismissing). */
+  complete: TutorialComplete;
+}
+
 export interface LevelDef {
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
@@ -102,6 +132,7 @@ export interface LevelDef {
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];
   midground?: MidgroundDef;
+  tutorialSteps?: TutorialStepDef[];
 }
 
 export interface LevelEntry {

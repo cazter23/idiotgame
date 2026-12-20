@@ -4,9 +4,10 @@ import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
 import { ENERGY, POWERS } from '../sim/config';
 import { gustStrength } from '../sim/powers';
+import { TutorialOverlay } from './tutorial';
 import './hud.css';
 
-/** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, and the death card. */
+/** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, tutorial memos, and the death card. */
 export class Hud {
   private root: HTMLElement;
   private faithFill: HTMLElement;
@@ -25,6 +26,7 @@ export class Hud {
   private controls: HTMLElement;
   private earthHint!: HTMLElement;
   private boulderHint!: HTMLElement;
+  private tutorial: TutorialOverlay;
   private reducedMotion = false;
   private deniedUntil = 0;
 
@@ -59,27 +61,43 @@ export class Hud {
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
     this.controls.innerHTML =
-      `<span>${icon('gust')}Gust<b>Drag <small>${POWERS.gust.baseCost}–${maxGustCost}</small></b></span>
-       <span>${icon('earth')}Earth<b><em class="key-hint">Q</em> <small>${POWERS.earth.cost}</small></b></span>
-       <span>${icon('boulder')}Boulder<b><em class="key-hint">Space</em> <small>${POWERS.boulder.cost}</small></b></span>`;
+      `<span data-power-slot="gust">${icon('gust')}Gust<b>Drag <small>${POWERS.gust.baseCost}–${maxGustCost}</small></b></span>
+       <span data-power-slot="earth">${icon('earth')}Earth<b><em class="key-hint">Q</em> <small>${POWERS.earth.cost}</small></b></span>
+       <span data-power-slot="boulder">${icon('boulder')}Boulder<b><em class="key-hint">Space</em> <small>${POWERS.boulder.cost}</small></b></span>`;
     const hints = this.controls.querySelectorAll<HTMLElement>('.key-hint');
     this.earthHint = hints[0];
     this.boulderHint = hints[1];
+    this.tutorial = new TutorialOverlay(this.root);
   }
 
-  applySettings(opts: { hudControls: boolean; reducedMotion: boolean; earthLabel: string; boulderLabel: string }) {
+  applySettings(opts: {
+    hudControls: boolean;
+    reducedMotion: boolean;
+    earthLabel: string;
+    boulderLabel: string;
+    swapMousePowers: boolean;
+  }) {
     this.controls.hidden = !opts.hudControls;
     this.reducedMotion = opts.reducedMotion;
     this.earthHint.textContent = opts.earthLabel;
     this.boulderHint.textContent = opts.boulderLabel;
+    this.tutorial.applyKeyCopy({
+      earth: opts.earthLabel,
+      boulder: opts.boulderLabel,
+      earthMouse: opts.swapMousePowers ? 'Middle-click' : 'Right-click',
+      boulderMouse: opts.swapMousePowers ? ' or Right-click' : '',
+      isTouch: matchMedia('(pointer: coarse)').matches,
+    });
   }
 
-  reset() {
+  reset(sim?: Sim, keepTutorialDismissed = false) {
     this.card.classList.remove('show');
     this.msg.classList.remove('show');
+    if (sim) this.tutorial.reset(sim, keepTutorialDismissed);
   }
 
-  onEvents(events: SimEvent[]) {
+  onEvents(events: SimEvent[], now = 0) {
+    this.tutorial.onEvents(events, now);
     for (const e of events) {
       switch (e.type) {
         case 'gust':
@@ -172,6 +190,8 @@ export class Hud {
       this.drownFill.style.width = `${(1 - g.drown) * 100}%`;
       this.drown.style.transform = `translate(${head.x}px, ${head.y - (speaking ? 44 : 6)}px) translate(-50%, -100%)`;
     }
+
+    this.tutorial.update(sim);
   }
 }
 
