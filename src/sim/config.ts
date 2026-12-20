@@ -122,6 +122,41 @@ export const BEAR = {
   gustScareStrength: 5,
 };
 
+export const GOAT = {
+  /** How close Gary has to be to spot the mountain goat and want to pet it. [50, 800] */
+  lureRadius: 340,
+  /** How close Gary has to get before the goat lowers its horns to charge. [50, 500] */
+  aggroRadius: 240,
+  /** How long the goat paws the ground and lowers its horns before charging. [300, 3000] */
+  windupMs: 850,
+  /** How fast the goat charges head-first. [2, 12] */
+  chargeSpeed: 5.4,
+  /** Maximum time a single goat charge lasts before braking. [400, 4000] */
+  chargeMs: 1600,
+  /** Sideways launch speed when the goat headbutts Gary back down the mountain. [3, 18] */
+  knockbackX: 8.8,
+  /** Upward pop speed when the goat headbutts Gary into the air. [2, 16] */
+  knockbackY: 6.8,
+  /** How close the goat's horns have to get to headbutt Gary. [15, 80] */
+  reach: 36,
+  /** How long a bonked or gusted goat stays dizzy with stars spinning. [1000, 15000] */
+  dazedMs: 5500,
+  /** A dazed goat stays dizzy while Gary is nearby, and until he's been gone this long. [0, 5000] */
+  calmMs: 1500,
+  /** Minimum pause between consecutive headbutts so it doesn't juggle him infinitely. [300, 4000] */
+  cooldownMs: 1400,
+  /** A gust stronger than this (where it hits the goat) pushes and dazes it. [0, 14] */
+  gustDazeStrength: 5,
+  /** How far a sky boulder's landing dazes goats. [0, 400] */
+  shockRadius: 190,
+  /** A boulder hitting the goat faster than this dazes it. [0, 10] */
+  boulderDazeSpeed: 2.5,
+  /** How fast the goat paces on its ledge while waiting for Gary. [0, 3] */
+  patrolSpeed: 0.65,
+  /** Within this distance of the goat, Gary counts as in danger (for earning shrines). [50, 400] */
+  dangerDistance: 160,
+};
+
 export const CHASM = {
   /** How close he has to be to notice the shiny coin. [50, 800] */
   lureRadius: 380,
@@ -340,7 +375,8 @@ export const CAT = {
   debris: 0x0010,
   bear: 0x0020,
   boulder: 0x0040,
+  goat: 0x0080,
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, POND, BEAR, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };
+export const TUNING = { GARY, ICE, POND, BEAR, GOAT, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };

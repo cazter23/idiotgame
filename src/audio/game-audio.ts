@@ -1,6 +1,6 @@
 import { POWERS, RAGDOLL } from '../sim/config';
 import type { DeathKind, GaryState } from '../sim/gary';
-import { Bear, StormCloud } from '../sim/hazards';
+import { Bear, Goat, StormCloud } from '../sim/hazards';
 import { LINES } from '../sim/lines';
 import type { Pillar } from '../sim/powers';
 import type { Sim, SimEvent } from '../sim/sim';
@@ -170,6 +170,8 @@ class AudioMixer {
   private readonly seenPending = new Set<string>();
   private readonly pillarPhases = new Map<number, Pillar['phase']>();
   private readonly spookedBears = new Set<number>();
+  private readonly windingGoats = new Set<number>();
+  private readonly dazedGoats = new Set<number>();
   private readonly scatteredStorms = new Set<number>();
   private readonly lastVariant = new Map<string, number>();
   private readonly effects = new Set<AudioBufferSourceNode>();
@@ -302,6 +304,8 @@ class AudioMixer {
     this.seenPending.clear();
     this.pillarPhases.clear();
     this.spookedBears.clear();
+    this.windingGoats.clear();
+    this.dazedGoats.clear();
     this.scatteredStorms.clear();
   }
 
@@ -409,6 +413,18 @@ class AudioMixer {
         this.cue('winApplause', EFFECTS.winApplauseGain, { delay: 0.35 });
         this.speakGary(sim, 'garyWin', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.08 });
         break;
+      case 'goatHit': {
+        const pan = this.pan(sim, event.x);
+        if (event.kind === 'butt') {
+          this.cue(this.pick('punch', PUNCH_HEAVY), EFFECTS.goatButtGain, { rate: 1.08, jitter: 0.05, pan });
+          this.cue(this.pick('boing', BOINGS), EFFECTS.goatButtGain * 0.72, { rate: 1.12, delay: 0.04, pan });
+          this.speakGary(sim, this.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.04, pan });
+        } else {
+          this.cue(this.pick('bonk', HEAD_BONKS), EFFECTS.goatBonkGain, { rate: 0.92, jitter: 0.06, pan });
+          this.cue('dazedSpin', EFFECTS.goatDazedGain, { rate: 1.15, delay: 0.06, pan });
+        }
+        break;
+      }
     }
   }
 
@@ -608,6 +624,24 @@ class AudioMixer {
         } else if (!scared && this.spookedBears.has(h.id)) {
           this.spookedBears.delete(h.id);
         }
+      } else if (h instanceof Goat) {
+        const pan = this.pan(sim, h.x);
+        const winding = h.state === 'windup';
+        if (winding && !this.windingGoats.has(h.id)) {
+          this.windingGoats.add(h.id);
+          this.cue('yelp', EFFECTS.goatWindupGain, { rate: 1.38, jitter: 0.06, pan });
+          this.cue('stepStone1', EFFECTS.goatWindupGain * 0.75, { rate: 1.18, delay: 0.12, pan });
+          this.cue('stepStone2', EFFECTS.goatWindupGain * 0.75, { rate: 1.26, delay: 0.28, pan });
+        } else if (!winding && this.windingGoats.has(h.id)) {
+          this.windingGoats.delete(h.id);
+        }
+        const dazed = h.dazed(sim.now);
+        if (dazed && !this.dazedGoats.has(h.id)) {
+          this.dazedGoats.add(h.id);
+          this.cue('dazedSpin', EFFECTS.goatDazedGain, { rate: 1.1, jitter: 0.05, pan });
+        } else if (!dazed && this.dazedGoats.has(h.id)) {
+          this.dazedGoats.delete(h.id);
+        }
       } else if (h instanceof StormCloud) {
         const scattered = h.scattered(sim.now);
         if (scattered && !this.scatteredStorms.has(h.id)) {
@@ -632,6 +666,9 @@ class AudioMixer {
     } else if (kind === 'bear') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.0, jitter: 0.04 });
       this.speakGary(sim, 'garyObsessBear', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'goat') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.06, jitter: 0.04 });
+      this.speakGary(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'boulder') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.05, jitter: 0.04 });
       this.speakGary(sim, 'garyObsessBoulder', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });

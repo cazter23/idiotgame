@@ -45,6 +45,16 @@ export interface IceZoneDef {
   x2: number;
 }
 
+export interface GoatDef {
+  /** Where the mountain goat stands guard (y is sampled from terrain). */
+  x: number;
+  /** Optional left/right patrol bounds (defaults to x ± 45). */
+  minX?: number;
+  maxX?: number;
+  /** Optional initial facing (-1 faces downhill toward Gary by default). */
+  facing?: 1 | -1;
+}
+
 /** Where each visual biome begins along the climb (sim x). */
 export interface BiomeRanges {
   alpineX: number;
@@ -134,6 +144,7 @@ export interface LevelDef {
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
   storms: StormDef[];
+  goats?: GoatDef[];
   iceZones?: IceZoneDef[];
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];

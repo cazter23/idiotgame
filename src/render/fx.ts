@@ -241,6 +241,10 @@ export class Fx {
           // Cartoon corpse disposal.
           this.puff(toX(e.x), toY(e.y), 0.3, 12, 0xffffff, 2.2);
           break;
+        case 'goatHit':
+          this.puff(toX(e.x), toY(e.y), 0.3, e.kind === 'butt' ? 9 : 7, e.kind === 'butt' ? 0xf5efe0 : 0xcbc2b0, 2.4);
+          this.shakeAmount = Math.max(this.shakeAmount, e.kind === 'butt' ? 0.28 : 0.18);
+          break;
       }
     }
   }

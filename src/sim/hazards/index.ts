@@ -4,6 +4,7 @@
 import type { HazardType } from './hazard';
 import { POND_TYPE } from './pond';
 import { BEAR_TYPE } from './bear';
+import { GOAT_TYPE } from './goat';
 import { CHASM_TYPE } from './chasm';
 import { BOULDER_TYPE } from './boulder';
 import { STORM_TYPE } from './storm';
@@ -11,9 +12,10 @@ import { STORM_TYPE } from './storm';
 export * from './hazard';
 export { Pond } from './pond';
 export { Bear } from './bear';
+export { Goat, type GoatState } from './goat';
 export { Chasm } from './chasm';
 export { RollingBoulder, BoulderZone, skyRock } from './boulder';
 export { StormCloud } from './storm';
 
 /** Every kind of hazard. The Sim builds the level's hazards in this order, so their ids and update order follow it. */
-export const HAZARD_TYPES: readonly HazardType[] = [POND_TYPE, BEAR_TYPE, CHASM_TYPE, BOULDER_TYPE, STORM_TYPE];
+export const HAZARD_TYPES: readonly HazardType[] = [POND_TYPE, BEAR_TYPE, GOAT_TYPE, CHASM_TYPE, BOULDER_TYPE, STORM_TYPE];
