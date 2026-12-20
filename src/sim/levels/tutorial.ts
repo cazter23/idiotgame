@@ -181,5 +181,7 @@ export const TUTORIAL_LEVEL: LevelEntry = {
   name: 'Sunny Foothills',
   subtitle: 'A guided climb teaching wind, earth, sky boulders, shrines, and every hazard.',
   badge: 'Tutorial',
+  altitudeM: 100,
+  meta: 'Guided',
   build: buildTutorialLevel,
 };

@@ -225,6 +225,8 @@ export function buildMtBlunderLevel(): LevelDef {
 export const MT_BLUNDER_LEVEL: LevelEntry = {
   id: 'mt-blunder',
   name: 'Mt. Blunder',
-  subtitle: 'A 240 m three-act gauntlet of angry bees, rude goats, thunder-bears, and frosted ice.',
+  subtitle: 'A three-act gauntlet of angry bees, rude goats, thunder-bears, and frosted ice.',
+  altitudeM: 240,
+  meta: '3 Acts · 9 Set Pieces',
   build: buildMtBlunderLevel,
 };

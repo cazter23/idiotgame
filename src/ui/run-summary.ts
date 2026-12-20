@@ -27,6 +27,11 @@ export class RunSummary {
     }
   }
 
+  getAllBests(): RecordsByLevel {
+    this.bestsByLevel = this.readAllBests();
+    return { ...this.bestsByLevel };
+  }
+
   getBest(levelId: string): RunRecords | null {
     this.bestsByLevel = this.readAllBests();
     return this.bestsByLevel[levelId] ?? null;
