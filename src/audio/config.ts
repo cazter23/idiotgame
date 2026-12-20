@@ -179,25 +179,25 @@ export const GARY_VOICE = {
 
 export const VOICE = {
   /** Normal and excited real-voice babble syllable gains, respectively. */
-  gain: [0.30, 0.38],
-  /** Low-pass warmth filter cutoff (Hz) to keep babble syllables cozy in the mix. */
-  warmthHz: [3200, 4200],
+  gain: [0.28, 0.36],
+  /** Low-pass filter cutoff (Hz) keeping C3's bright gremlin syllables clear without harshness. */
+  warmthHz: [4200, 5600],
   /** Base sample playback rate for relaxed speech and excited shouts. */
-  pitch: [0.98, 1.16],
+  pitch: [0.96, 1.12],
   /** Relative pitches for the rising and falling rhythm of a phrase. */
-  contour: [0.95, 1.06, 0.99, 1.10, 1.02],
+  contour: [0.94, 1.08, 0.98, 1.12, 1.02],
   /** Subtle per-syllable pitch variation so repeated lines feel lively, not robotic. */
-  jitter: 0.045,
+  jitter: 0.05,
   /** Pitch lift on the last syllable of a question. */
-  questionLift: 1.16,
+  questionLift: 1.15,
   /** Pitch drop at the end of a statement. */
-  finalDrop: 0.93,
+  finalDrop: 0.92,
   /** Normal and excited syllable spacing in seconds. */
-  spacing: [0.132, 0.104],
+  spacing: [0.126, 0.098],
   /** Extra silence between words, in seconds. */
-  wordGap: 0.045,
+  wordGap: 0.042,
   /** Shortest spacing allowed when fitting a line inside its bubble's lifetime. */
-  minSpacing: 0.068,
+  minSpacing: 0.064,
   /** Upper limit on syllables in one babble so a long line doesn't dominate the mix. */
   maxSyllables: 10,
 };
