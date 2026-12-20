@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
-import { biomeBlend } from './biomes';
+import { BiomeMap } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toon } from './materials';
 
@@ -31,6 +31,7 @@ interface Butterfly {
   group: THREE.Group;
   wingL: THREE.Mesh;
   wingR: THREE.Mesh;
+  mat: THREE.Material;
   baseX: number;
   baseY: number;
   baseZ: number;
@@ -67,13 +68,18 @@ export class AmbientLife {
   private driftPoints: THREE.Points;
   private driftPhase = 0;
 
+  private wingGeo: THREE.ShapeGeometry;
   private butterflies: Butterfly[] = [];
   private birds: Bird[] = [];
   private birdMat = new THREE.MeshBasicMaterial({ color: BIRD_BASE.getHex(), side: THREE.DoubleSide });
   private smokePuffs: THREE.Mesh[] = [];
   private smokeOrigin = new THREE.Vector3();
+  private levelId = '';
+  private biomes: BiomeMap;
 
-  constructor(scene: THREE.Scene, sim: Sim) {
+  constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
+    this.biomes = biomes;
+
     // 1) Single-draw-call biome-adaptive ambient particles wrapped in camera space.
     const driftGeo = new THREE.BufferGeometry();
     driftGeo.setAttribute('position', this.driftPos);
@@ -81,36 +87,12 @@ export class AmbientLife {
     this.driftPoints.frustumCulled = false;
     this.group.add(this.driftPoints);
 
-    // 2) Meadow cartoon butterflies around flower patches.
+    // 2) Shared butterfly wing shape (instances are rebuilt per level).
     const wingShape = new THREE.Shape();
     wingShape.moveTo(0, 0);
     wingShape.quadraticCurveTo(0.11, 0.13, 0.16, 0.02);
     wingShape.quadraticCurveTo(0.12, -0.09, 0, -0.02);
-    const wingGeo = new THREE.ShapeGeometry(wingShape);
-    const colors = [0xfff3b0, 0x9ce2ff, 0xffb48a];
-    const spots: [number, number][] = [
-      [240, -1.9],
-      [640, -2.6],
-      [1230, -1.7],
-      [1380, -3.1],
-      [1680, -2.2],
-      [2060, -2.8],
-    ];
-    spots.forEach(([sx, z], i) => {
-      const mat = toon(colors[i % colors.length]).clone();
-      mat.side = THREE.DoubleSide;
-      const g = new THREE.Group();
-      const wingL = new THREE.Mesh(wingGeo, mat);
-      wingL.rotation.y = Math.PI;
-      const wingR = new THREE.Mesh(wingGeo, mat);
-      g.add(wingL, wingR);
-      const baseX = toX(sx);
-      const baseY = toY(sim.terrain.heightAt(sx)) + 0.95 + (i % 3) * 0.25;
-      g.position.set(baseX, baseY, z);
-      g.rotation.y = 0.4;
-      this.butterflies.push({ group: g, wingL, wingR, baseX, baseY, baseZ: z, phase: i * 1.37 });
-      this.group.add(g);
-    });
+    this.wingGeo = new THREE.ShapeGeometry(wingShape);
 
     // 3) Distant gliding mountain birds high in the valley/alpine sky.
     const birdWing = new THREE.BufferGeometry();
@@ -140,8 +122,6 @@ export class AmbientLife {
     }
 
     // 4) Rising base-camp campfire smoke (6 pooled shared-geometry puffs, zero leaks).
-    const fireX = sim.level.start.x - 85;
-    this.smokeOrigin.set(toX(fireX), toY(sim.terrain.heightAt(fireX)) + 0.72, -2.1);
     const smokeGeo = new THREE.SphereGeometry(0.18, 7, 5);
     const smokeMat = new THREE.MeshToonMaterial({
       color: 0xeaf0f5,
@@ -155,7 +135,58 @@ export class AmbientLife {
       this.group.add(puff);
     }
 
+    this.placeForLevel(sim, biomes);
     scene.add(this.group);
+  }
+
+  /** Reposition butterflies and base-camp smoke only when switching to a different mountain. */
+  setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
+    if (sim.level.id === this.levelId) return;
+    this.placeForLevel(sim, biomes);
+  }
+
+  private placeForLevel(sim: Sim, biomes: BiomeMap) {
+    this.levelId = sim.level.id;
+    this.biomes = biomes;
+
+    for (const b of this.butterflies) {
+      this.group.remove(b.group);
+      b.mat.dispose();
+    }
+    this.butterflies = [];
+
+    // Meadow cartoon butterflies spaced across the meadow biome, skipping ponds and chasms.
+    const colors = [0xfff3b0, 0x9ce2ff, 0xffb48a];
+    const zPattern = [-1.9, -2.6, -1.7, -3.1, -2.2, -2.8];
+    const gaps = [...sim.level.ponds, ...sim.level.chasms];
+    const meadowStart = sim.level.start.x + 240;
+    const meadowEnd = Math.min(sim.level.summitX - 150, biomes.alpineX - 240);
+    const span = meadowEnd - meadowStart;
+    const count = span > 200 ? Math.max(2, Math.min(8, Math.round(span / 320))) : 0;
+    let idx = 0;
+    for (let i = 0; i < count; i++) {
+      const t = count === 1 ? 0.5 : i / (count - 1);
+      const sx = meadowStart + span * t;
+      if (gaps.some((g) => sx > g.x1 - 50 && sx < g.x2 + 50)) continue;
+      const z = zPattern[idx % zPattern.length];
+      const mat = toon(colors[idx % colors.length]).clone();
+      mat.side = THREE.DoubleSide;
+      const g = new THREE.Group();
+      const wingL = new THREE.Mesh(this.wingGeo, mat);
+      wingL.rotation.y = Math.PI;
+      const wingR = new THREE.Mesh(this.wingGeo, mat);
+      g.add(wingL, wingR);
+      const baseX = toX(sx);
+      const baseY = toY(sim.terrain.heightAt(sx)) + 0.95 + (idx % 3) * 0.25;
+      g.position.set(baseX, baseY, z);
+      g.rotation.y = 0.4;
+      this.butterflies.push({ group: g, wingL, wingR, mat, baseX, baseY, baseZ: z, phase: idx * 1.37 });
+      this.group.add(g);
+      idx++;
+    }
+
+    const fireX = sim.level.start.x - 85;
+    this.smokeOrigin.set(toX(fireX), toY(sim.terrain.heightAt(fireX)) + 0.72, -2.1);
   }
 
   applyAtmosphere(a: Atmosphere) {
@@ -164,7 +195,7 @@ export class AmbientLife {
 
   update(center: THREE.Vector3, dt: number, t: number) {
     const sx = fromX(center.x);
-    const { alpine, ridge } = biomeBlend(sx);
+    const { alpine, ridge } = this.biomes.blendAt(sx);
 
     // Biome-adaptive particle drift colour, size, and velocity.
     this.driftMat.color.copy(MEADOW_MOTE).lerp(ALPINE_WISP, alpine).lerp(RIDGE_SPINDRIFT, ridge);
@@ -201,33 +232,33 @@ export class AmbientLife {
       b.wingR.rotation.z = flap;
     }
 
-    // Gliding valley birds wrapping smoothly around camera X.
-    const showBirds = 1 - THREE.MathUtils.smoothstep(sx, 5000, 6100);
-    for (const bird of this.birds) {
-      bird.group.visible = showBirds > 0.05;
-      if (!bird.group.visible) continue;
-      const x = center.x + (wrap(bird.offsetX + t * bird.speed - center.x, 76) - 38);
-      const y = center.y + bird.baseYOffset + Math.sin(t * 0.7 + bird.phase) * 0.65;
-      bird.group.position.set(x, y, bird.z);
-      const flap = Math.sin(t * 4.5 + bird.phase) * 0.45;
-      bird.wingL.rotation.z = -flap;
-      bird.wingR.rotation.z = flap;
+    // Distant mountain birds gliding across the valley sky (fade out above the tree line).
+    const showBirds = ridge < 0.85;
+    for (const b of this.birds) {
+      b.group.visible = showBirds;
+      if (!showBirds) continue;
+      const bx = center.x + wrap(b.offsetX + t * b.speed - center.x, 120) - 60;
+      const by = center.y + b.baseYOffset + Math.sin(t * 0.6 + b.phase) * 1.2;
+      b.group.position.set(bx, by, b.z);
+      b.group.rotation.y = b.speed > 0 ? 0 : Math.PI;
+      const flap = Math.sin(t * 5.2 + b.phase) * 0.42;
+      b.wingL.rotation.z = -flap;
+      b.wingR.rotation.z = flap;
     }
 
-    // Rising base-camp smoke puffs looping cleanly (hidden past base camp).
-    const showSmoke = sx < 650;
+    // Campfire smoke rising gently from base camp (culled once Gary hikes past the meadow).
+    const nearCamp = Math.abs(center.x - this.smokeOrigin.x) < 26;
     for (let i = 0; i < this.smokePuffs.length; i++) {
       const puff = this.smokePuffs[i];
-      puff.visible = showSmoke;
-      if (!showSmoke) continue;
+      puff.visible = nearCamp;
+      if (!nearCamp) continue;
       const u = (t * 0.34 + i / this.smokePuffs.length) % 1;
-      const scale = Math.sin(u * Math.PI) * (0.65 + u * 1.75);
-      puff.scale.setScalar(Math.max(0.001, scale));
       puff.position.set(
-        this.smokeOrigin.x + Math.sin(t * 1.4 + i * 1.1) * 0.22 + u * 0.55,
-        this.smokeOrigin.y + u * 3.1,
-        this.smokeOrigin.z + Math.cos(t * 1.1 + i) * 0.08,
+        this.smokeOrigin.x + Math.sin(u * 5 + i) * 0.14 + u * 0.32,
+        this.smokeOrigin.y + u * 2.35,
+        this.smokeOrigin.z + Math.cos(u * 4 + i) * 0.08,
       );
+      puff.scale.setScalar(Math.max(0.01, Math.sin(u * Math.PI) * (0.55 + u * 1.15)));
     }
   }
 }

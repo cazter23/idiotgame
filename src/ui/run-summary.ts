@@ -1,22 +1,35 @@
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
 import { activeChallenges } from './challenges';
-import { performanceReview, formatClimbTime, parseRecords, tallyDeaths, updateRecords, type RunRecords } from './run-records';
+import {
+  performanceReview,
+  formatClimbTime,
+  parseAllRecords,
+  tallyDeaths,
+  updateRecords,
+  type RecordsByLevel,
+  type RunRecords,
+} from './run-records';
 
 export const BESTS_KEY = 'keep-gary-alive:run-records';
 
 export class RunSummary {
-  private bests: RunRecords | null = null;
+  private bestsByLevel: RecordsByLevel = {};
 
   constructor(private root: HTMLElement) {}
 
   clearBests() {
-    this.bests = null;
+    this.bestsByLevel = {};
     try {
       localStorage.removeItem(BESTS_KEY);
     } catch {
       // Ignore storage errors when storage is unavailable.
     }
+  }
+
+  getBest(levelId: string): RunRecords | null {
+    this.bestsByLevel = this.readAllBests();
+    return this.bestsByLevel[levelId] ?? null;
   }
 
   // Copy the winning frame before WebGL clears its drawing buffer.
@@ -37,25 +50,29 @@ export class RunSummary {
     const modes = activeChallenges(sim.modifiers);
     recordEligible = recordEligible && modes.length === 0;
     const elapsedMs = Math.round(sim.now);
-    this.bests = this.readBests();
+    const levelId = sim.level.id;
+    this.bestsByLevel = this.readAllBests();
+    let bests: RunRecords | null = this.bestsByLevel[levelId] ?? null;
     let newTime = false;
     let newDeaths = false;
     if (recordEligible) {
-      const result = updateRecords(this.bests, elapsedMs, sim.deaths);
-      this.bests = result.records;
+      const result = updateRecords(bests, elapsedMs, sim.deaths);
+      bests = result.records;
+      this.bestsByLevel[levelId] = bests;
       newTime = result.newTime;
       newDeaths = result.newDeaths;
       try {
-        localStorage.setItem(BESTS_KEY, JSON.stringify(this.bests));
+        localStorage.setItem(BESTS_KEY, JSON.stringify(this.bestsByLevel));
       } catch {
         // Keep the record for this session when storage is unavailable.
       }
     }
 
     const causes = tallyDeaths(sim.gary.injuries);
-    const { verdict, badges } = performanceReview({
-      elapsedMs, deaths: sim.deaths, friendlyFireDeaths: sim.friendlyFireDeaths, shrines: sim.shrines.length,
-    });
+    const { verdict, badges } = performanceReview(
+      { elapsedMs, deaths: sim.deaths, friendlyFireDeaths: sim.friendlyFireDeaths, shrines: sim.shrines.length },
+      sim.level.review,
+    );
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
     this.root.innerHTML = `
       <div class="report">
@@ -82,9 +99,9 @@ export class RunSummary {
         <div class="run-details">
           <div>
             <h2>Personal bests</h2>
-            ${this.bests ? `<dl class="run-values">
-              ${value('Fastest climb', formatClimbTime(this.bests.fastestMs), newTime)}
-              ${value('Fewest deaths', this.bests.fewestDeaths, newDeaths)}
+            ${bests ? `<dl class="run-values">
+              ${value('Fastest climb', formatClimbTime(bests.fastestMs), newTime)}
+              ${value('Fewest deaths', bests.fewestDeaths, newDeaths)}
             </dl>` : '<p>Finish a standard climb to set a best.</p>'}
           </div>
           <div class="run-causes">
@@ -99,11 +116,12 @@ export class RunSummary {
       </details>`;
   }
 
-  private readBests() {
+  private readAllBests(): RecordsByLevel {
     try {
-      return parseRecords(localStorage.getItem(BESTS_KEY)) ?? this.bests;
+      const parsed = parseAllRecords(localStorage.getItem(BESTS_KEY));
+      return Object.keys(parsed).length ? parsed : this.bestsByLevel;
     } catch {
-      return this.bests;
+      return this.bestsByLevel;
     }
   }
 }

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { LevelDef, Pt } from '../sim/level';
 import type { Atmosphere } from './atmosphere';
-import { biomeBlend } from './biomes';
+import { DEFAULT_BIOME_MAP, type BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
 
 const TEX_W = 1536;
@@ -398,10 +398,26 @@ function paintRidge(random: () => number): THREE.CanvasTexture {
  * attached to the hillside through slope changes, transitions smoothly between
  * meadow loam, alpine granite, and ridge frost, and gently catches atmosphere light.
  */
-export function cliffPrint(surface: Pt[], chasms: LevelDef['chasms'], random: () => number) {
-  const meadowTex = paintMeadow(localRng(Math.floor(random() * 1e6) + 1));
-  const alpineTex = paintAlpine(localRng(Math.floor(random() * 1e6) + 2));
-  const ridgeTex = paintRidge(localRng(Math.floor(random() * 1e6) + 3));
+let cachedCliffTextures: { meadowTex: THREE.CanvasTexture; alpineTex: THREE.CanvasTexture; ridgeTex: THREE.CanvasTexture } | null = null;
+
+function getCliffTextures(random: () => number) {
+  if (!cachedCliffTextures) {
+    cachedCliffTextures = {
+      meadowTex: paintMeadow(localRng(Math.floor(random() * 1e6) + 1)),
+      alpineTex: paintAlpine(localRng(Math.floor(random() * 1e6) + 2)),
+      ridgeTex: paintRidge(localRng(Math.floor(random() * 1e6) + 3)),
+    };
+  }
+  return cachedCliffTextures;
+}
+
+export function cliffPrint(
+  surface: Pt[],
+  chasms: LevelDef['chasms'],
+  random: () => number,
+  biomes: BiomeMap = DEFAULT_BIOME_MAP,
+) {
+  const { meadowTex, alpineTex, ridgeTex } = getCliffTextures(random);
 
   const pos: number[] = [];
   const uv: number[] = [];
@@ -426,7 +442,7 @@ export function cliffPrint(surface: Pt[], chasms: LevelDef['chasms'], random: ()
         [p0, 1],
         [p1, 1],
       ] as const) {
-        const bWeights = biomeBlend(p.x);
+        const bWeights = biomes.blendAt(p.x);
         pos.push(toX(p.x), toY(p.y) - d * 8, FRONT_Z + 0.012);
         uv.push(toX(p.x) / 24, 1 - d);
         blend.push(bWeights.alpine, bWeights.ridge);
@@ -484,6 +500,10 @@ export function cliffPrint(surface: Pt[], chasms: LevelDef['chasms'], random: ()
     mesh,
     applyAtmosphere(a: Atmosphere) {
       uTint.value.setRGB(1, 1, 1).lerp(a.light, 0.45);
+    },
+    dispose() {
+      geo.dispose();
+      mat.dispose();
     },
   };
 }

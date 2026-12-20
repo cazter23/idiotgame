@@ -5,7 +5,6 @@ import { GARY, RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './gary-model';
 import { fromX, toX, toY } from './coords';
-import { RIDGE_X } from './biomes';
 
 const lerp = THREE.MathUtils.lerp;
 
@@ -212,7 +211,7 @@ export class GaryView {
     }
 
     // Frosty breath puffs on the high cold ridge.
-    const cold = g.alive && x >= RIDGE_X - 150;
+    const cold = g.alive && x >= sim.level.biomes.ridgeX - 150;
     if (cold) {
       r.mouth.getWorldPosition(this.breathOrigin);
       const cycle = (t / 2.2) % 1;

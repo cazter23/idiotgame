@@ -1,29 +1,55 @@
 import * as THREE from 'three';
+import { buildLevel, type LevelDef } from '../sim/level';
 import type { Sim } from '../sim/sim';
-import { biomeAt, biomeInk } from './biomes';
+import { BiomeMap, biomeInk } from './biomes';
 import { toX, toY } from './coords';
 import { part, toon } from './materials';
 import { makeCampPack, makeRock, makeSign, makeSnowyRock, makeStump, makeTree, type DecorStyle } from './models';
 
-/** Handcrafted vignette clear zones so random background trees never spawn directly over signs or set pieces. */
-export const VIGNETTE_CLEAR_ZONES: readonly { x: number; radius: number }[] = [
-  { x: 760, radius: 95 }, // NO SWIMMING sign
-  { x: 1690, radius: 95 }, // BEARS sign
-  { x: 1795, radius: 90 }, // Bear #1 picnic clue
-  { x: 2360, radius: 75 }, // Meadow-alpine cairn
-  { x: 2990, radius: 95 }, // FALLING ROCKS sign
-  { x: 3460, radius: 80 }, // Boulder slope #1 snapped trunk
-  { x: 3890, radius: 110 }, // Boulder chute #1
-  { x: 4660, radius: 90 }, // Bear #2 crate & clawed stump
-  { x: 4780, radius: 75 }, // Alpine-ridge cairn
-  { x: 4980, radius: 95 }, // THIN AIR sign
-  { x: 5720, radius: 80 }, // Boulder slope #2 snapped trunk
-  { x: 6190, radius: 110 }, // Boulder chute #2
-  { x: 6450, radius: 185 }, // Storm tree, prayer flags, summit cairns, summit crown
-];
+export interface ClearZone {
+  x: number;
+  radius: number;
+}
 
-function styleAt(sx: number, castShadow = true): DecorStyle {
-  return { outline: 0.015, ink: biomeInk(biomeAt(sx)), castShadow };
+/** Clear zones around a level's signs, props, chutes, biome cairns, and summit so random trees stay out of the way. */
+export function vignetteClearZones(level: LevelDef): ClearZone[] {
+  const zones: ClearZone[] = [];
+  for (const s of level.signs ?? []) zones.push({ x: s.x, radius: 95 });
+  for (const p of level.props ?? []) {
+    if (p.kind === 'picnic' || p.kind === 'crate') {
+      const center = p.stumpX !== undefined ? (p.x + p.stumpX) * 0.5 : p.x;
+      zones.push({ x: center, radius: 90 });
+    } else if (p.kind === 'snappedTrunk') {
+      zones.push({ x: p.x, radius: 80 });
+    } else if (p.kind === 'cairn') {
+      zones.push({ x: p.x, radius: 75 });
+    }
+  }
+  const minX = level.surface[1].x;
+  const maxX = level.surface[level.surface.length - 2].x;
+  if (level.biomes.alpineX > minX + 100 && level.biomes.alpineX < level.summitX) {
+    zones.push({ x: level.biomes.alpineX - 40, radius: 75 });
+  }
+  if (level.biomes.ridgeX > minX + 100 && level.biomes.ridgeX < level.summitX) {
+    zones.push({ x: level.biomes.ridgeX - 20, radius: 75 });
+  }
+  for (const bz of level.boulderZones) {
+    zones.push({ x: bz.spawn.x + 20, radius: 110 });
+  }
+  for (const st of level.storms) {
+    zones.push({ x: st.x - 60, radius: 90 });
+  }
+  if (level.summitX < maxX) {
+    zones.push({ x: level.summitX - 100, radius: 185 });
+  }
+  return zones;
+}
+
+/** Clear zones for the default tutorial level (used by unit tests). */
+export const VIGNETTE_CLEAR_ZONES: readonly ClearZone[] = vignetteClearZones(buildLevel());
+
+function styleAt(sx: number, biomes: BiomeMap, castShadow = true): DecorStyle {
+  return { outline: 0.015, ink: biomeInk(biomes.at(sx)), castShadow };
 }
 
 function addCairn(decor: THREE.Object3D, wx: number, wy: number, wz: number, tone: number, style: DecorStyle, scale = 1) {
@@ -111,9 +137,10 @@ function addSnappedTrunk(decor: THREE.Object3D, wx: number, wy: number, wz: numb
   decor.add(g);
 }
 
-function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, ridge: boolean) {
+function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap) {
+  const ridge = biomes.at(spawnX) === 'ridge';
   const tone = ridge ? 0x9fa9b8 : 0x8d857b;
-  const style = styleAt(spawnX, true);
+  const style = styleAt(spawnX, biomes, true);
   const makeBoulderProp = (sc: number, v: number) =>
     ridge ? makeSnowyRock(sc, v, style) : makeRock(sc, false, v, tone, style);
 
@@ -151,75 +178,97 @@ function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, ridge:
  * never collide with Gary (z = 0), shrines (-1.3), graves (-1.95), spooked bears (-2.65),
  * or the summit flag (-3.35).
  */
-export function buildVignettes(sim: Sim, group: THREE.Group, decor: THREE.Group): { update(t: number): void } {
+export function buildVignettes(
+  sim: Sim,
+  group: THREE.Group,
+  decor: THREE.Group,
+  biomes: BiomeMap = new BiomeMap(sim.level.biomes),
+): { update(t: number): void; dispose(): void } {
   const terrainY = (sx: number) => toY(sim.terrain.heightAt(sx));
+  const disposables: (() => void)[] = [];
+  const level = sim.level;
 
-  // 4 comic trail signs (kept in `group` because each board owns a unique CanvasTexture).
-  const signs: [number, number, number, string, Parameters<typeof makeSign>[1]][] = [
-    [760, -3.7, -0.07, 'NO SWIMMING', { width: 2.35 }],
-    [1690, -3.7, 0.09, 'BEARS:', { subtitle: 'DO NOT HUG', clawed: true, width: 2.3 }],
-    [2990, -3.7, -0.06, 'FALLING ROCKS', { width: 2.45 }],
-    [4980, -3.7, 0.05, 'THIN AIR', { subtitle: 'ALMOST SUN', snowy: true, width: 2.2 }],
-  ];
-  for (const [sx, wz, rotZ, text, opts] of signs) {
-    const sign = makeSign(text, opts);
-    sign.position.set(toX(sx), terrainY(sx) - 0.04, wz);
-    sign.rotation.z = rotZ;
+  // Comic trail signs (kept in `group` because each board owns a unique CanvasTexture).
+  for (const s of level.signs ?? []) {
+    const sign = makeSign(s.text, {
+      subtitle: s.subtitle,
+      clawed: s.clawed,
+      snowy: s.snowy,
+      width: s.width,
+    });
+    sign.position.set(toX(s.x), terrainY(s.x) - 0.04, -3.7);
+    sign.rotation.z = s.rotZ ?? 0;
     group.add(sign);
+    if (typeof sign.userData.dispose === 'function') disposables.push(sign.userData.dispose as () => void);
   }
 
-  // Bear territory clues.
-  const b1Style = styleAt(1795, true);
-  const s1 = makeStump(1.05, b1Style);
-  s1.position.set(toX(1760), terrainY(1760) - 0.04, -4.3);
-  s1.rotation.y = 0.6;
-  decor.add(s1);
-  addPicnicClue(decor, toX(1815), terrainY(1815), -3.9, b1Style);
+  // Handcrafted storytelling props defined by the level.
+  for (const p of level.props ?? []) {
+    const st = styleAt(p.x, biomes, true);
+    if (p.kind === 'picnic') {
+      if (p.stumpX !== undefined) {
+        const stump = makeStump(1.05, st);
+        stump.position.set(toX(p.stumpX), terrainY(p.stumpX) - 0.04, -4.3);
+        stump.rotation.y = 0.6;
+        decor.add(stump);
+      }
+      addPicnicClue(decor, toX(p.x), terrainY(p.x), -3.9, st);
+    } else if (p.kind === 'crate') {
+      addSupplyCrate(decor, toX(p.x), terrainY(p.x), -4.0, st);
+      if (p.stumpX !== undefined) {
+        const stump = makeStump(0.95, st);
+        stump.position.set(toX(p.stumpX), terrainY(p.stumpX) - 0.04, -4.25);
+        stump.rotation.y = -0.7;
+        decor.add(stump);
+      }
+    } else if (p.kind === 'snappedTrunk') {
+      addSnappedTrunk(decor, toX(p.x), terrainY(p.x), -3.9, st, p.tone);
+    } else if (p.kind === 'cairn') {
+      addCairn(decor, toX(p.x), terrainY(p.x), -3.8, p.tone ?? 0x93908c, st, 1.05);
+    }
+  }
 
-  const b2Style = styleAt(4660, true);
-  addSupplyCrate(decor, toX(4640), terrainY(4640), -4.0, b2Style);
-  const s2 = makeStump(0.95, b2Style);
-  s2.position.set(toX(4692), terrainY(4692) - 0.04, -4.25);
-  s2.rotation.y = -0.7;
-  decor.add(s2);
+  // Automatic boulder chutes at the top of each boulder slope.
+  for (const bz of level.boulderZones) {
+    addBoulderChute(sim, decor, bz.spawn.x + 20, biomes);
+  }
 
-  // Boulder chutes and mid-slope splintered trunks.
-  addBoulderChute(sim, decor, 3890, false);
-  addSnappedTrunk(decor, toX(3460), terrainY(3460), -3.9, styleAt(3460, true));
-  addBoulderChute(sim, decor, 6190, true);
-  addSnappedTrunk(decor, toX(5720), terrainY(5720), -3.9, styleAt(5720, true), 0x767378);
-
-  // Trail cairns marking biome borders and summit approach.
-  const cairns: [number, number, number][] = [
-    [2360, -3.75, 0x8d897c],
-    [4780, -3.75, 0x93908c],
-    [6260, -3.8, 0xa2abb8],
-    [6500, -3.8, 0xa8b2c2],
+  // Trail cairns marking biome borders when they fall within the climb.
+  const minX = level.surface[1].x;
+  const borderCairns: [number, number][] = [
+    [biomes.alpineX - 40, 0x8d897c],
+    [biomes.ridgeX - 20, 0x93908c],
   ];
-  for (const [sx, wz, tone] of cairns) {
-    addCairn(decor, toX(sx), terrainY(sx), wz, tone, styleAt(sx, true), 1.05);
+  for (const [sx, tone] of borderCairns) {
+    if (sx > minX + 100 && sx < level.summitX) {
+      addCairn(decor, toX(sx), terrainY(sx), -3.75, tone, styleAt(sx, biomes, true), 1.05);
+    }
   }
 
-  // Charred lightning-struck tree flanking the storm cloud cleanly left of the red summit flag.
-  const charredX = 6340;
-  const charred = makeTree(0.92, 0.28, 'dead', 1, styleAt(charredX, true));
-  charred.traverse((o) => {
-    const m = o as THREE.Mesh;
-    if (m.isMesh && m.name !== 'outline') m.material = toon(0x322f38);
-  });
-  const ember = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), toon(0xffa438, { emissive: 0xff6200 }));
-  ember.position.set(0.15, 2.25, 0);
-  charred.add(ember);
-  charred.position.set(toX(charredX), terrainY(charredX) - 0.05, -4.3);
-  charred.rotation.z = -0.14;
-  decor.add(charred);
+  // Charred lightning-struck tree flanking each storm cloud cleanly left of the cloud.
+  for (const st of level.storms) {
+    const charredX = st.x - 60;
+    const charred = makeTree(0.92, 0.28, 'dead', 1, styleAt(charredX, biomes, true));
+    charred.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.name !== 'outline') m.material = toon(0x322f38);
+    });
+    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), toon(0xffa438, { emissive: 0xff6200 }));
+    ember.position.set(0.15, 2.25, 0);
+    charred.add(ember);
+    charred.position.set(toX(charredX), terrainY(charredX) - 0.05, -4.3);
+    charred.rotation.z = -0.14;
+    decor.add(charred);
+  }
 
-  // Summit prayer flags strung uphill of the red summit flag (6460..6615, z = -3.9).
-  const pLeftX = toX(6460);
-  const pRightX = toX(6615);
-  const pLeftY = terrainY(6460);
-  const pRightY = terrainY(6615);
-  const poleMatStyle = styleAt(6540, true);
+  // Summit prayer flags strung around the finish line.
+  const pLeftSimX = level.summitX - 90;
+  const pRightSimX = level.summitX + 65;
+  const pLeftX = toX(pLeftSimX);
+  const pRightX = toX(pRightSimX);
+  const pLeftY = terrainY(pLeftSimX);
+  const pRightY = terrainY(pRightSimX);
+  const poleMatStyle = styleAt(level.summitX - 10, biomes, true);
   for (const [px, py] of [
     [pLeftX, pLeftY],
     [pRightX, pRightY],
@@ -251,6 +300,7 @@ export function buildVignettes(sim: Sim, group: THREE.Group, decor: THREE.Group)
   flagShape.lineTo(0, -0.44);
   flagShape.closePath();
   const flagGeo = new THREE.ShapeGeometry(flagShape);
+  disposables.push(() => flagGeo.dispose());
   const flagColors = [0xe63946, 0xffd166, 0x3da5d9, 0xf8f9fa, 0x2a9d8f];
   const flags: THREE.Mesh[] = [];
   for (let i = 0; i < 9; i++) {
@@ -258,6 +308,7 @@ export function buildVignettes(sim: Sim, group: THREE.Group, decor: THREE.Group)
     const pt = cordCurve.getPoint(f);
     const mat = toon(flagColors[i % flagColors.length]).clone();
     mat.side = THREE.DoubleSide;
+    disposables.push(() => mat.dispose());
     const flag = new THREE.Mesh(flagGeo, mat);
     flag.position.copy(pt);
     group.add(flag);
@@ -265,8 +316,8 @@ export function buildVignettes(sim: Sim, group: THREE.Group, decor: THREE.Group)
   }
 
   // Sculpted frosted summit crown framing the finish line beneath the giant sun.
-  const crownX = 6575;
-  const crownStyle = styleAt(crownX, true);
+  const crownX = level.summitX + 25;
+  const crownStyle = styleAt(crownX, biomes, true);
   const crownBase = makeSnowyRock(1.75, 0, crownStyle);
   crownBase.position.set(toX(crownX), terrainY(crownX) - 0.12, -4.15);
   const crownSideL = makeSnowyRock(1.05, 1, crownStyle);
@@ -281,6 +332,10 @@ export function buildVignettes(sim: Sim, group: THREE.Group, decor: THREE.Group)
         flags[i].rotation.x = Math.sin(t * 5.2 + i * 0.75) * 0.34;
         flags[i].rotation.z = Math.cos(t * 3.8 + i * 0.5) * 0.12;
       }
+    },
+    dispose() {
+      for (const fn of disposables) fn();
+      disposables.length = 0;
     },
   };
 }

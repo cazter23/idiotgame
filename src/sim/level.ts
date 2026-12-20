@@ -1,4 +1,5 @@
-// The mountain. One continuous surface, walked left to right (uphill = smaller y).
+// Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
+import { TUTORIAL_LEVEL } from './levels/tutorial';
 
 export interface Pt {
   x: number;
@@ -39,94 +40,98 @@ export interface StormDef {
   x: number;
 }
 
+/** Where each visual biome begins along the climb (sim x). */
+export interface BiomeRanges {
+  alpineX: number;
+  ridgeX: number;
+  /** Half-width (px) of the smooth blend across biome borders. Defaults to 240. */
+  blend?: number;
+}
+
+/** Per-mountain HR performance review thresholds (overrides config.ts REVIEW defaults). */
+export interface ReviewTargets {
+  speedSeconds?: number;
+  miracleShrines?: number;
+  maxDeaths?: number;
+}
+
+/** Comic wooden trail signpost placed behind the path. */
+export interface TrailSignDef {
+  x: number;
+  text: string;
+  subtitle?: string;
+  clawed?: boolean;
+  snowy?: boolean;
+  width?: number;
+  rotZ?: number;
+}
+
+/** Handcrafted environmental storytelling props tucked behind the gameplay lane. */
+export type SceneryPropDef =
+  | { kind: 'picnic'; x: number; stumpX?: number }
+  | { kind: 'crate'; x: number; stumpX?: number }
+  | { kind: 'snappedTrunk'; x: number; tone?: number }
+  | { kind: 'cairn'; x: number; tone?: number };
+
+/** Optional distant midground landmarks tucked on the back ridge spur. */
+export interface MidgroundDef {
+  waterfallX?: number;
+  towerX?: number;
+}
+
 export interface LevelDef {
+  /** Stable slug used for URLs (?level=...), saved records, and lookups. */
+  id: string;
+  /** Player-facing mountain name. */
+  name: string;
+  /** Short description shown on the mountain picker. */
+  subtitle: string;
+  /** Optional short tag (e.g. 'Tutorial'). */
+  badge?: string;
   surface: Pt[];
   start: Pt;
   summitX: number;
   sun: Pt;
+  biomes: BiomeRanges;
+  review?: ReviewTargets;
   ponds: PondDef[];
   bears: BearDef[];
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
   storms: StormDef[];
+  signs?: TrailSignDef[];
+  props?: SceneryPropDef[];
+  midground?: MidgroundDef;
 }
 
-export function buildLevel(): LevelDef {
-  const surface: Pt[] = [];
-  let x = -400;
-  let y = 3000;
-  const at = (nx: number, ny: number) => {
-    x = nx;
-    y = ny;
-    surface.push({ x, y });
-  };
+export interface LevelEntry {
+  readonly id: string;
+  readonly name: string;
+  readonly subtitle: string;
+  readonly badge?: string;
+  readonly build: () => LevelDef;
+}
 
-  // Left boundary wall, then the base camp.
-  surface.push({ x: -400, y: 2300 });
-  at(-400, 3000);
-  at(300, 3000);
+export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL];
+export const DEFAULT_LEVEL_ID = TUTORIAL_LEVEL.id;
 
-  // Meadow.
-  at(700, 2880);
-  at(900, 2840);
+export function getLevel(id: string): LevelEntry | undefined {
+  return LEVELS.find((l) => l.id === id);
+}
 
-  // Pond #1: a dip full of water.
-  const ponds: PondDef[] = [];
-  at(940, 2935);
-  at(1120, 2945);
-  at(1160, 2858);
-  ponds.push({ x1: 900, x2: 1160, surfaceY: 2852, bottomY: 2945 });
-  at(1300, 2818);
+/** Return `id` if it matches a registered level, otherwise the default level id. */
+export function resolveLevelId(id: string | null | undefined): string {
+  return id && getLevel(id) ? id : DEFAULT_LEVEL_ID;
+}
 
-  // Up to the bear plateau.
-  at(1700, 2680);
-  at(2300, 2668);
-  const bears: BearDef[] = [{ minX: 1850, maxX: 2200, y: 2640 }];
+/** The next registered level after `id`, or null when already on the last mountain. */
+export function nextLevel(id: string): LevelEntry | null {
+  const idx = LEVELS.findIndex((l) => l.id === id);
+  return idx >= 0 && idx + 1 < LEVELS.length ? LEVELS[idx + 1] : null;
+}
 
-  // Up to the chasm.
-  at(2650, 2540);
-  const chasms: ChasmDef[] = [{ x1: 2650, x2: 2900, topY: 2540, floorY: 2860 }];
-  at(2650, 2860);
-  at(2900, 2860);
-  at(2900, 2540);
-  at(3100, 2500);
-
-  // Boulder slope #1.
-  at(3900, 2180);
-  const boulderZones: BoulderZoneDef[] = [
-    { fromX: 3000, toX: 3960, spawn: { x: 3870, y: 2110 }, minGapMs: 4200, maxGapMs: 7000 },
-  ];
-  at(4100, 2150);
-
-  // Pond #2, then bear #2. The bear patrols the top end of the plateau, so a shrine earned on the
-  // pond's far bank doesn't respawn Gary right in front of it.
-  at(4140, 2245);
-  at(4300, 2255);
-  at(4340, 2158);
-  ponds.push({ x1: 4100, x2: 4340, surfaceY: 2152, bottomY: 2255 });
-  at(4500, 2120);
-  at(4950, 2100);
-  bears.push({ minX: 4720, maxX: 4900, y: 2070 });
-
-  // Final climb, with boulders coming down at you.
-  at(5400, 1880);
-  at(6200, 1580);
-  boulderZones.push({ fromX: 5300, toX: 6250, spawn: { x: 6170, y: 1510 }, minGapMs: 3200, maxGapMs: 5500 });
-  // Over the ridge: a little storm cloud between Gary and the summit.
-  const storms: StormDef[] = [{ x: 6400 }];
-  at(6900, 1560);
-  at(8400, 1540);
-  at(8400, 900);
-
-  return {
-    surface,
-    start: { x: 0, y: 2970 },
-    summitX: 6550,
-    sun: { x: 6720, y: 1180 },
-    ponds,
-    bears,
-    chasms,
-    boulderZones,
-    storms,
-  };
+export function buildLevel(id: string = DEFAULT_LEVEL_ID): LevelDef {
+  const entry = getLevel(id);
+  if (!entry) throw new Error(`Unknown level: "${id}"`);
+  return entry.build();
 }

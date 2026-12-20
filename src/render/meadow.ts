@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { Sim } from '../sim/sim';
-import { biomeColor, RIDGE_X } from './biomes';
+import { BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
 import { toonVertexColors } from './materials';
 
@@ -35,17 +35,24 @@ export function decayGrassGust(u: GrassUniforms, dt: number) {
 }
 
 /** One draw for all blades. Only their tips catch the breeze and player gusts. */
-export function meadow(sim: Sim, random: () => number, uniforms: GrassUniforms) {
+export function meadow(
+  sim: Sim,
+  random: () => number,
+  uniforms: GrassUniforms,
+  biomes: BiomeMap = new BiomeMap(sim.level.biomes),
+) {
   const pos: number[] = [],
     colors: number[] = [],
     tips: number[] = [];
   const color = new THREE.Color();
   const gaps = [...sim.level.ponds, ...sim.level.chasms];
-  for (let x = -385; x < RIDGE_X; x += 5 + random() * 10) {
+  const minX = sim.level.surface[1].x + 15;
+  const maxX = Math.min(sim.level.surface[sim.level.surface.length - 2].x, biomes.ridgeX);
+  for (let x = minX; x < maxX; x += 5 + random() * 10) {
     if (gaps.some((p) => x > p.x1 - 14 && x < p.x2 + 14)) continue;
     const z = random() < 0.57 ? FRONT_Z - 0.16 - random() * 0.6 : -2.8 - random() * 3.6;
     const h = 0.09 + random() ** 2 * 0.28;
-    biomeColor(x, [0xc1ec52, 0xf6c859, 0xf5dfae], color);
+    biomes.color(x, [0xc1ec52, 0xf6c859, 0xf5dfae], color);
     for (let i = -3; i <= 3; i++) {
       const px = x + i * 2;
       const wx = toX(px),
