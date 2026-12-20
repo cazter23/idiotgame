@@ -46,6 +46,10 @@ export const EFFECTS = {
   thunderRate: [1.35, 0.45],
   /** Horizontal distance from Gary, in pixels, at which distant rocks fall silent. */
   rockRange: 880,
+  /** Gain of the cartoon perk-up cue when Gary locks onto a hazard. */
+  obsessGain: 0.14,
+  /** Minimum gap between obsession cues, in milliseconds, so nudges don't re-trigger it. */
+  obsessGapMs: 900,
 };
 
 export const WHISTLE = {
@@ -83,6 +87,19 @@ export const VOICE = {
   minSpacing: 0.062,
   /** Upper limit on syllables in one babble so a long line doesn't dominate the mix. */
   maxSyllables: 12,
+};
+
+export const SOUNDTRACK = {
+  /** Mix gain for the menu/review track (quiet screens, no competing SFX). */
+  menuGain: 0.34,
+  /** Mix gain during the climb so Gary's babble and hazard cues cut through clearly. */
+  climbGain: 0.24,
+  /** Fade-in duration when a track starts from silence, in seconds. */
+  fadeIn: 0.45,
+  /** Crossfade duration when transitioning between menu and climb music, in seconds. */
+  crossfade: 0.8,
+  /** Amplitude threshold used to trim leading/trailing MP3 encoder padding for tighter loops. */
+  silenceThreshold: 0.004,
 };
 
 export const MUSIC = {

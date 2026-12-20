@@ -1,13 +1,48 @@
-import { MUSIC } from './config';
+import { MUSIC, SOUNDTRACK } from './config';
+import { decodeTrack, type MusicTrack, type TrackFiles } from './samples';
 
-/** The walking theme and its offbeat chase part share a beat and chord progression. */
+interface PlayingTrack {
+  track: MusicTrack;
+  source: AudioBufferSourceNode;
+  gain: GainNode;
+}
+
+/** Plays the looping menu and climb soundtrack with smooth crossfades, falling back to a synth loop if loading fails. */
 export class Score {
+  private readonly buffers: Partial<Record<MusicTrack, AudioBuffer>> = {};
+  private readonly failed = new Set<MusicTrack>();
+  private readonly fading = new Set<PlayingTrack>();
+  private desired: MusicTrack | null = null;
+  private active?: PlayingTrack;
   private nextNote = 0;
   private step = 0;
 
-  constructor(private context: AudioContext, private output: AudioNode) {}
+  constructor(private context: AudioContext, private output: AudioNode, trackFiles: TrackFiles) {
+    this.load('menu', trackFiles.menu);
+    this.load('climb', trackFiles.climb);
+  }
 
+  setTrack(track: MusicTrack | null) {
+    if (track === this.desired) return;
+    this.desired = track;
+    if (track === null) {
+      if (this.active) this.fadeOut(this.active, SOUNDTRACK.fadeIn);
+      this.active = undefined;
+      return;
+    }
+    if (this.active?.track === track) return;
+    const hadActive = Boolean(this.active);
+    if (this.active) {
+      this.fadeOut(this.active, SOUNDTRACK.crossfade);
+      this.active = undefined;
+    }
+    const buffer = this.buffers[track];
+    if (buffer) this.startTrack(track, buffer, hadActive ? SOUNDTRACK.crossfade : SOUNDTRACK.fadeIn);
+  }
+
+  /** Drives the fallback synth loop only when the climb MP3 could not be loaded or decoded. */
   update(obsessed: boolean) {
+    if (this.desired !== 'climb' || !this.failed.has('climb')) return;
     const { currentTime } = this.context;
     // A backgrounded tab can miss frames. Pick up the phrase without playing missed notes all at once.
     if (this.nextNote < currentTime) this.nextNote = currentTime + MUSIC.lead;
@@ -27,6 +62,63 @@ export class Score {
     }
   }
 
+  private load(name: MusicTrack, file: Promise<ArrayBuffer | null>) {
+    void decodeTrack(this.context, name, file).then((buffer) => {
+      if (!buffer) {
+        this.failed.add(name);
+        return;
+      }
+      this.buffers[name] = buffer;
+      if (this.desired === name && this.active?.track !== name) {
+        const hadActive = Boolean(this.active);
+        if (this.active) {
+          this.fadeOut(this.active, SOUNDTRACK.crossfade);
+          this.active = undefined;
+        }
+        this.startTrack(name, buffer, hadActive ? SOUNDTRACK.crossfade : SOUNDTRACK.fadeIn);
+      }
+    });
+  }
+
+  private startTrack(track: MusicTrack, buffer: AudioBuffer, fadeSeconds: number) {
+    const { start, end } = trimLoopBounds(buffer, SOUNDTRACK.silenceThreshold);
+    const source = this.context.createBufferSource();
+    source.buffer = buffer;
+    source.loop = true;
+    source.loopStart = start;
+    source.loopEnd = end;
+
+    const gain = this.context.createGain();
+    const now = this.context.currentTime;
+    const target = track === 'menu' ? SOUNDTRACK.menuGain : SOUNDTRACK.climbGain;
+    gain.gain.setValueAtTime(0, now);
+    gain.gain.linearRampToValueAtTime(target, now + fadeSeconds);
+
+    source.connect(gain).connect(this.output);
+    const entry: PlayingTrack = { track, source, gain };
+    source.onended = () => {
+      this.fading.delete(entry);
+      if (this.active === entry) this.active = undefined;
+      gain.disconnect();
+    };
+    source.start(now, start);
+    this.active = entry;
+  }
+
+  private fadeOut(entry: PlayingTrack, duration: number) {
+    this.fading.add(entry);
+    const now = this.context.currentTime;
+    const param = entry.gain.gain;
+    param.cancelScheduledValues(now);
+    param.setValueAtTime(param.value, now);
+    param.linearRampToValueAtTime(0, now + duration);
+    try {
+      entry.source.stop(now + duration + 0.05);
+    } catch {
+      // Already stopped.
+    }
+  }
+
   private note(midi: number, type: OscillatorType, gain: number, duration: number) {
     const oscillator = this.context.createOscillator();
     oscillator.type = type;
@@ -42,4 +134,22 @@ export class Score {
     oscillator.start(start);
     oscillator.stop(end);
   }
+}
+
+/** Finds non-silent start/end points so MP3 encoder padding doesn't leave a gap on loop wrap. */
+function trimLoopBounds(buffer: AudioBuffer, threshold: number) {
+  const { length, sampleRate, numberOfChannels } = buffer;
+  const channels: Float32Array[] = [];
+  for (let c = 0; c < numberOfChannels; c++) channels.push(buffer.getChannelData(c));
+
+  let first = 0;
+  while (first < length && !channels.some((ch) => Math.abs(ch[first]) > threshold)) first++;
+  let last = length - 1;
+  while (last > first && !channels.some((ch) => Math.abs(ch[last]) > threshold)) last--;
+
+  const pad = Math.round(sampleRate * 0.01);
+  const start = Math.max(0, first - pad) / sampleRate;
+  const end = Math.min(length, last + 1 + pad) / sampleRate;
+  if (end - start <= 5) return { start: 0, end: buffer.duration };
+  return { start, end };
 }

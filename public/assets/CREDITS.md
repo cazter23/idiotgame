@@ -36,8 +36,15 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 - **Author:** GPT for Keep Gary Alive
 - **Licence:** [CC0 1.0 Universal (Public Domain Dedication)](https://creativecommons.org/publicdomain/zero/1.0/)
 - **Source:** Original Web Audio synthesis. The WAVs contain the gust, earth, impact, splash, roar, splat,
-  thud, bonk, poof, shrine chime, gravel crunch, and five vowel sounds. The score and falling-rock whistle are synthesized
-  during play. All sounds and the score are dedicated under CC0. No third-party recordings are used.
+  thud, bonk, poof, shrine chime, gravel crunch, and five vowel sounds. The falling-rock whistle, obsession alert cue,
+  and fallback synth score are synthesized during play. All synthesized sounds are dedicated under CC0.
+
+### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-climb.mp3`)
+
+- **Source:** Generated for *Keep Gary Alive* using Google's **Lyria 4** (`lyria-4`) via the Gemini API.
+  - `music-menu.mp3`: Cozy acoustic-folk, marimba, and flute main menu & review theme.
+  - `music-climb.mp3`: Playful slapstick acoustic-folk, bassoon, marimba, and flute gameplay climb theme.
+- **Notes:** Outputs include embedded SynthID and C2PA provenance metadata.
 
 ### Lilita One
 [Juan Montoreano, via Google Fonts](https://github.com/google/fonts/tree/main/ofl/lilitaone).

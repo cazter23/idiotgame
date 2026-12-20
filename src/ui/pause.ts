@@ -1,3 +1,4 @@
+import type { AudioMode } from '../audio/game-audio';
 import { art, titleLogo } from './art';
 import { challenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
@@ -22,7 +23,7 @@ const DESKTOP_HELP = '<b>Left-drag</b> gust of wind<br><b>Right-click / Q</b> ra
 
 interface PauseHooks {
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
-  onChange: (paused: boolean) => void;
+  onChange: (paused: boolean, audioMode: AudioMode) => void;
   tuning: boolean;
   onStart: (selected: Modifiers, still?: HTMLCanvasElement) => void;
   onRestart: () => void;
@@ -206,6 +207,12 @@ export class Pause {
     return this.state !== 'running';
   }
 
+  get audioMode(): AudioMode {
+    if (this.onTitleScreen || this.state === 'summary') return 'menu';
+    if (this.state === 'running' || (this.starting && this.state === 'paused')) return 'climb';
+    return 'paused';
+  }
+
   get canRestart() {
     return !this.starting && this.state !== 'title' && this.state !== 'settings' && this.state !== 'challenges';
   }
@@ -290,13 +297,16 @@ export class Pause {
       else if (state === 'running' && this.state === 'summary') this.hooks.onCue('start');
       else if (this.state !== 'running' || state !== 'title') this.hooks.onCue('paper');
     }
-    const was = this.paused;
+    const wasPaused = this.paused;
+    const wasMode = this.audioMode;
     if (state === 'running' && this.menu.contains(document.activeElement)) {
       (document.activeElement as HTMLElement)?.blur();
     }
     this.state = state;
     this.render();
-    if (this.paused !== was) this.hooks.onChange(this.paused);
+    if (this.paused !== wasPaused || this.audioMode !== wasMode) {
+      this.hooks.onChange(this.paused, this.audioMode);
+    }
   }
 
   private render() {

@@ -4,37 +4,44 @@ import { RollingBoulder } from '../sim/hazards';
 import type { Sim, SimEvent } from '../sim/sim';
 import { EFFECTS, MIX, VOICE, WHISTLE } from './config';
 import { addAudioControls } from './controls';
-import { decodeSamples, fetchSamples, type Clip } from './samples';
+import { decodeSamples, fetchSamples, fetchTracks, type Clip, type TrackFiles } from './samples';
 import { Score } from './score';
+
+export type AudioMode = 'menu' | 'climb' | 'paused';
 
 export class GameAudio {
   readonly menu = new MenuAudio();
   private mixer?: AudioMixer;
-  private paused = false;
+  private mode: AudioMode = 'climb';
 
   constructor(container: HTMLElement) {
     const samples = fetchSamples();
+    const tracks = fetchTracks();
     let volume: number = MIX.defaultVolume;
     const unlock = (event: Event) => {
       if (!event.isTrusted || typeof AudioContext === 'undefined') return;
       if (event instanceof PointerEvent) {
         // Mouse activation occurs on pointerdown. Touch and pen activate on pointerup.
         if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
-        if (event.type === 'pointerup' && event.pointerType === 'mouse') return;
+        if (event.type === 'pointerup' && event.pointerType !== 'mouse') return;
       }
       if (!this.mixer) {
         try {
-          this.mixer = new AudioMixer(new AudioContext(), volume, samples);
+          this.mixer = new AudioMixer(new AudioContext(), volume, samples, tracks, this.mode);
         } catch (error) {
           console.warn('Could not start game audio.', error);
         }
       }
-      if (!this.paused) this.mixer?.resume();
+      if (this.mode !== 'paused' && !document.hidden) this.mixer?.resume();
     };
     window.addEventListener('pointerdown', unlock, true);
     window.addEventListener('pointerup', unlock, true);
     window.addEventListener('click', unlock, true);
     window.addEventListener('keydown', unlock, true);
+    document.addEventListener('visibilitychange', () => {
+      if (document.hidden) this.mixer?.suspend();
+      else if (this.mode !== 'paused') this.mixer?.resume();
+    });
 
     addAudioControls(container, (gain) => {
       volume = gain;
@@ -47,10 +54,12 @@ export class GameAudio {
     this.mixer?.update(sim, events);
   }
 
-  /** Pausing the game freezes the sound too (music, whistles, the lot), and resuming picks it back up. */
-  setPaused(paused: boolean) {
-    this.paused = paused;
-    if (paused) this.mixer?.suspend();
+  /** Switches between menu music, active climb audio, and mid-climb pause (which freezes everything in place). */
+  setMode(mode: AudioMode) {
+    if (mode === this.mode) return;
+    this.mode = mode;
+    this.mixer?.setMode(mode);
+    if (mode === 'paused' || document.hidden) this.mixer?.suspend();
     else this.mixer?.resume();
   }
 }
@@ -65,11 +74,19 @@ class AudioMixer {
   private sim?: Sim;
   private inWater = false;
   private lastSplashAt = -Infinity;
+  private wasObsessed = false;
+  private lastObsessAt = -Infinity;
   private speech?: Sim['gary']['speech'];
   private readonly effects = new Set<AudioBufferSourceNode>();
   private readonly voice = new Set<AudioBufferSourceNode>();
 
-  constructor(private context: AudioContext, volume: number, samples: ReturnType<typeof fetchSamples>) {
+  constructor(
+    private context: AudioContext,
+    volume: number,
+    samples: ReturnType<typeof fetchSamples>,
+    tracks: TrackFiles,
+    initialMode: AudioMode,
+  ) {
     this.master = context.createGain();
     this.master.gain.value = volume;
     this.master.connect(context.destination);
@@ -80,9 +97,21 @@ class AudioMixer {
     this.whistleLevel.gain.value = 0;
     this.whistle.connect(this.whistleLevel).connect(this.master);
     this.whistle.start();
-    this.score = new Score(context, this.master);
+    this.score = new Score(context, this.master, tracks);
+    this.setMode(initialMode);
     this.loading = decodeSamples(context, samples);
     void this.loading.then((clips) => { this.clips = clips; });
+  }
+
+  setMode(mode: AudioMode) {
+    if (mode === 'menu') {
+      this.stop(this.effects);
+      this.stop(this.voice);
+      this.whistleLevel.gain.setTargetAtTime(0, this.context.currentTime, 0.01);
+      this.score.setTrack('menu');
+    } else if (mode === 'climb') {
+      this.score.setTrack('climb');
+    }
   }
 
   resume() {
@@ -109,6 +138,8 @@ class AudioMixer {
       this.sim = sim;
       this.inWater = false;
       this.lastSplashAt = -Infinity;
+      this.wasObsessed = false;
+      this.lastObsessAt = -Infinity;
       this.speech = undefined;
     }
     // Events from a suspended tab shouldn't all play at once when its clock resumes.
@@ -122,9 +153,16 @@ class AudioMixer {
     }
     this.inWater = inWater;
 
+    const obsessed = sim.gary.alive && sim.gary.state === 'obsess';
+    if (obsessed && !this.wasObsessed && sim.now - this.lastObsessAt >= EFFECTS.obsessGapMs) {
+      this.playObsessCue();
+      this.lastObsessAt = sim.now;
+    }
+    this.wasObsessed = obsessed;
+
     this.updateWhistle(sim);
     this.updateSpeech(sim);
-    this.score.update(sim.gary.state === 'obsess');
+    this.score.update(obsessed);
   }
 
   private onEvent(sim: Sim, event: SimEvent) {
@@ -260,6 +298,29 @@ class AudioMixer {
       level.disconnect();
     };
     source.start(when);
+  }
+
+  /** Playful two-note rising perk-up sting (G5 -> D6, in key with the climb theme) when Gary locks onto a hazard. */
+  private playObsessCue() {
+    const now = this.context.currentTime;
+    const hit = (freq: number, delay: number, duration: number, gain: number) => {
+      const start = now + delay;
+      const end = start + duration;
+      const osc = this.context.createOscillator();
+      osc.type = 'triangle';
+      osc.frequency.setValueAtTime(freq * 0.94, start);
+      osc.frequency.exponentialRampToValueAtTime(freq, start + 0.018);
+      const env = this.context.createGain();
+      env.gain.setValueAtTime(0, start);
+      env.gain.linearRampToValueAtTime(gain, start + 0.005);
+      env.gain.exponentialRampToValueAtTime(0.0001, end);
+      osc.connect(env).connect(this.master);
+      osc.onended = () => env.disconnect();
+      osc.start(start);
+      osc.stop(end);
+    };
+    hit(784, 0, 0.095, EFFECTS.obsessGain * 0.85);
+    hit(1174.66, 0.068, 0.16, EFFECTS.obsessGain);
   }
 
   private stop(active: Set<AudioBufferSourceNode>) {
