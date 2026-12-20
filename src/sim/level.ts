@@ -55,6 +55,13 @@ export interface GoatDef {
   facing?: 1 | -1;
 }
 
+export interface BeehiveDef {
+  /** Where the beehive hangs above the trail. */
+  x: number;
+  /** Optional height above ground in px (defaults to BEEHIVE.hangHeight). */
+  height?: number;
+}
+
 /** Where each visual biome begins along the climb (sim x). */
 export interface BiomeRanges {
   alpineX: number;
@@ -145,6 +152,7 @@ export interface LevelDef {
   boulderZones: BoulderZoneDef[];
   storms: StormDef[];
   goats?: GoatDef[];
+  beehives?: BeehiveDef[];
   iceZones?: IceZoneDef[];
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];

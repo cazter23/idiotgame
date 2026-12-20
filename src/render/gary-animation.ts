@@ -111,6 +111,16 @@ function chase(p: Pose, g: Gary, age: number, ground: boolean) {
       p.elR = -0.35;
       p.lean = 0.26;
       break;
+    case 'beehive': // Reaching up excitedly to poke the hanging beehive.
+      p.shL = -2.65 + (g.engaging ? 0.35 * Math.sin(age * 0.032) : 0.15 * beat);
+      p.shR = -1.85 - 0.15 * beat;
+      p.shLz = 0.32;
+      p.shRz = -0.28;
+      p.elL = -0.35;
+      p.elR = -0.45;
+      p.headTilt = -0.58;
+      if (ground && g.engaging) p.bodyY += 0.08 * Math.max(0, Math.sin(age * 0.032));
+      break;
     case 'pond':
       p.shL = p.shR = g.diving ? -2.95 : 0.95;
       p.shLz = 0.24;
@@ -296,6 +306,20 @@ export class GaryAnimation {
         Object.assign(p, { yaw: 0, shLz: 2.8, shRz: -2.8, bodyY: Math.abs(Math.sin(t * 6)) * 0.25,
           headTilt: -0.3, mouthOpen: 1 });
         return p;
+    }
+    if (g.panicking && g.state !== 'dazed') {
+      const flail = Math.sin(t * 28);
+      const flailB = Math.cos(t * 28);
+      p.shL = -2.7 + 0.45 * flail;
+      p.shR = -2.7 - 0.45 * flail;
+      p.shLz = 0.65 + 0.35 * flailB;
+      p.shRz = -0.65 - 0.35 * flailB;
+      p.elL = -0.45 + 0.25 * flail;
+      p.elR = -0.45 - 0.25 * flail;
+      p.lean = 0.34;
+      p.headTilt = -0.22 + 0.14 * flail;
+      p.mouthOpen = 1;
+      p.pupil = 1.4;
     }
     if (ground && g.onIce && g.state !== 'notice') slipOnIce(p, g, t);
     if (g.inWater && !g.diving) {

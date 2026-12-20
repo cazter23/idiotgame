@@ -11,6 +11,7 @@ const CAUSE_LABELS: Record<DeathKind, string> = {
   splat: 'Hard landings',
   flung: 'Wind launches',
   zapped: 'Lightning strikes',
+  stung: 'Bee swarms',
 };
 
 export interface RunRecords {

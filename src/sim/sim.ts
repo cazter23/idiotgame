@@ -49,7 +49,11 @@ export type SimEvent =
   /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
   | { type: 'boulderSmash'; x: number; y: number; r: number }
   /** A mountain goat headbutted Gary or bonked itself dizzy on a pillar/boulder. */
-  | { type: 'goatHit'; x: number; y: number; kind: 'butt' | 'bonk' };
+  | { type: 'goatHit'; x: number; y: number; kind: 'butt' | 'bonk' }
+  /** A beehive burst into an angry swarm or the swarm was scattered by wind. */
+  | { type: 'beeSwarm'; x: number; y: number; kind: 'burst' | 'scatter' }
+  /** A hanging beehive was knocked down early by a boulder. */
+  | { type: 'hiveKnock'; x: number; y: number };
 
 /** How Gary's ragdoll flies for each way a hazard can kill him (falls are handled in spawnRagdoll). */
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));

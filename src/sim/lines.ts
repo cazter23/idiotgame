@@ -20,6 +20,7 @@ export const LINES = {
     pond: ['ooh... fishies!', 'FISHIES!!', 'ooh... swimmy!', 'FISH FRIENDS!!'],
     bear: ['BEAR!! HUG!!', 'BIG DOG!!', 'FLUFFY!!', 'HUG TIME!!'],
     goat: ['GOAT!! PET!!', 'FLUFFY GOAT!!', 'HORN DOG!!', 'PET THE GOAT!!'],
+    beehive: ['HONEY!!', 'ooh... honey!!', 'STICKY SNACK!!', 'FREE HONEY!!'],
     chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
     boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
     storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
@@ -30,6 +31,7 @@ export const LINES = {
     pond: ['fishies!', 'here fishy fishy', 'swimmin time!', 'i can breathe water probably'],
     bear: ['HUG!!', "c'mere bear!!", 'hug hug hug', 'bear!! wait!!'],
     goat: ['here goaty goaty', 'pet pet pet', 'good goat!!', 'nice horns!!'],
+    beehive: ['honey honey honey', 'yum yum!!', 'gimme honey!!', 'poke poke!!'],
     chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
     boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
     storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
@@ -39,11 +41,14 @@ export const LINES = {
   dive: ['*gulp*', '*glub*', 'brb fish', 'deep breath! *gulp*'],
   /** Jumping into the chasm after the coin. */
   jump: ['wheee!', 'geronimooo', 'coin here i come', 'YOLO'],
+  /** Blind uphill panic sprint while chased by an angry bee swarm. */
+  beePanic: ['BEES!! BEES!!', 'AHHHH!! BEES!!', 'NOT THE BEES!!', 'SPICY FLIES!!'],
 
   /** The thing he wanted went away (spooked, smashed, stopped). */
   gone: {
     bear: ['bye bear :(', 'come back bear!!', "he didn't want a hug", 'aww.'],
     goat: ['sleepy goat :(', 'bye goat', 'aww. dizzy goat'],
+    beehive: ['aww. no honey', 'bye bees!!', 'phew. spicy flies'],
     boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
     pond: ['where did the fish go?', 'fishies went upstairs!', 'rock ate my fish.'],
     chasm: ['huh?', 'aww.'],
@@ -76,6 +81,7 @@ export const LINES = {
     splat: ['ow. hi!', 'the ground was hard', 'hi! ground?'],
     flung: ['ow. hi!', "i flew!! then i didn't", 'wind was rough'],
     zapped: ['ow. hi!', 'my hair is fizzy. hi!', 'i can taste colours', 'hi! (bzzt)'],
+    stung: ['ow. bumpy. hi!', 'bees are mean', 'hi! (no honey?)', 'ow. itchy. hi!'],
   } as Record<DeathKind, Pool>,
   /** Back from the dead for about the fifth time. */
   respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
@@ -139,6 +145,12 @@ export const CAUSES = {
     'Reached for the lightning. It reached back.',
     'Struck by lightning. He was asking for it.',
     'Became the tallest thing on the mountain.',
+  ],
+  stung: [
+    'Poked a beehive. Found bees.',
+    'Wanted honey. Got bees instead.',
+    'Tried to outrun an entire hive.',
+    'Allergic to poor decisions.',
   ],
   /** Your powers. */
   yours: {

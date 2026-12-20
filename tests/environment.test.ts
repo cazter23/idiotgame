@@ -186,7 +186,7 @@ test('makeShrine differentiates powers and biome stone tones while exposing mira
 });
 
 test('makeGrave builds every DeathKind with distinct silhouettes', () => {
-  const kinds: DeathKind[] = ['drowned', 'mauled', 'spiked', 'flattened', 'smitten', 'splat', 'flung', 'zapped'];
+  const kinds: DeathKind[] = ['drowned', 'mauled', 'spiked', 'flattened', 'smitten', 'splat', 'flung', 'zapped', 'stung'];
   for (const kind of kinds) {
     const gr = makeGrave(kind, kind === 'zapped' ? 6000 : 800);
     assert.ok(gr.children.length >= 6, `expected rich geometry for grave kind=${kind}`);

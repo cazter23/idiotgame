@@ -66,6 +66,11 @@ export const EFFECTS = {
   goatButtGain: 0.48,
   goatBonkGain: 0.44,
   goatDazedGain: 0.28,
+  /** Gain of the beehive swarm burst, wind scatter, boulder knock-down, and stung death. */
+  beeBurstGain: 0.40,
+  beeScatterGain: 0.42,
+  hiveKnockGain: 0.42,
+  stungDeathGain: 0.44,
   /** Gain of cartoon death layers by kind. */
   splatGain: 0.50,
   punchDeathGain: 0.42,
@@ -153,6 +158,9 @@ export const AMBIENCE = {
   /** Rising electric crackle & hum while a storm cloud charges over Gary. */
   stormMaxGain: 0.16,
   stormSparkRateHz: [4, 22],
+  /** Buzzing bee swarm bed near hanging hives and active swarms. */
+  beeMaxGain: 0.13,
+  beeRange: 520,
   /** Gentle high-altitude breeze fading in smoothly as Gary climbs higher. */
   windStartAltM: 55,
   windFullAltM: 220,

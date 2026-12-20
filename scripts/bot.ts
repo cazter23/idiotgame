@@ -13,7 +13,7 @@
 import { Sim } from '../src/sim/sim';
 import { DEFAULT_LEVEL_ID } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
-import type { Bear, Chasm, Goat, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
+import type { Bear, Beehive, Chasm, Goat, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
 
 const args = process.argv.slice(2);
@@ -67,6 +67,7 @@ function zoneOf(sim: Sim, x: number) {
     ...l.ponds.map((p, i) => ({ label: `pond ${i + 1}`, toX: p.x2 + 150 })),
     ...l.bears.map((b, i) => ({ label: `bear ${i + 1}`, toX: b.maxX + 250 })),
     ...(l.goats ?? []).map((g, i) => ({ label: `goat ${i + 1}`, toX: (g.maxX ?? g.x + 45) + 180 })),
+    ...(l.beehives ?? []).map((h, i) => ({ label: `beehive ${i + 1}`, toX: h.x + 180 })),
     ...l.chasms.map((c, i) => ({ label: l.chasms.length > 1 ? `chasm ${i + 1}` : 'chasm', toX: c.x2 + 60 })),
     ...l.boulderZones.map((b, i) => ({ label: `slope ${i + 1}`, toX: b.toX + 80 })),
     ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
@@ -159,6 +160,20 @@ function play(seed: number): Result {
             sim.powers.gust(goat.x - 60 * toward, y, goat.x + 200 * toward, y - 30);
             act();
           }
+        }
+        break;
+      }
+      case 'beehive': {
+        const hive = lock as Beehive;
+        if (hive.state === 'swarm') {
+          // Gust directly across the chasing bee swarm to scatter it cleanly.
+          sim.powers.gust(hive.swarmX - 30, hive.swarmY, hive.swarmX + 160, hive.swarmY - 50);
+          act();
+        } else if ((hive.state === 'hanging' || hive.state === 'poking') && hive.x - g.x > 130 && !walled.has(hive.id)) {
+          // Knock the hanging hive out early with a sky boulder while Gary is still well back.
+          sim.powers.dropBoulder(hive.x);
+          walled.add(hive.id);
+          act();
         }
         break;
       }

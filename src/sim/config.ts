@@ -157,6 +157,33 @@ export const GOAT = {
   dangerDistance: 160,
 };
 
+export const BEEHIVE = {
+  /** How close Gary has to be to spot the hanging beehive and want honey. [50, 800] */
+  lureRadius: 310,
+  /** Default height above the trail where the beehive hangs. [60, 240] */
+  hangHeight: 105,
+  /** How close Gary stands beneath the hive to reach up and poke it. [10, 80] */
+  underRange: 32,
+  /** How long Gary pokes the beehive before the angry bee swarm pours out. [300, 3000] */
+  pokeMs: 950,
+  /** How fast Gary sprints uphill in blind panic while chased by bees. [1.5, 6] */
+  panicSpeed: 3.6,
+  /** How fast the buzzing bee swarm chases after Gary. [1.5, 6] */
+  swarmSpeed: 3.75,
+  /** How long sustained bee stinging takes to kill Gary. [1000, 8000] */
+  stingMs: 3200,
+  /** How close the swarm has to stay to Gary to sting him. [20, 140] */
+  stingRadius: 68,
+  /** How far the swarm chases Gary before giving up if he gets flung far away. [150, 1200] */
+  maxChaseDist: 750,
+  /** Effective size of the bee swarm for catching gusts. [20, 160] */
+  swarmSize: 55,
+  /** A gust stronger than this (at the swarm) scatters the bees and calms Gary. [0, 14] */
+  gustScatter: 4.5,
+  /** How far a sky boulder's landing knocks down a hanging beehive early. [30, 300] */
+  boulderKnockRadius: 150,
+};
+
 export const CHASM = {
   /** How close he has to be to notice the shiny coin. [50, 800] */
   lureRadius: 380,
@@ -379,4 +406,4 @@ export const CAT = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, POND, BEAR, GOAT, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };
+export const TUNING = { GARY, ICE, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };
