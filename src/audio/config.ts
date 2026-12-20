@@ -156,29 +156,50 @@ export const AMBIENCE = {
   glide: 0.08,
 };
 
+export const GARY_VOICE = {
+  /** Gain for spoken exclamations and short voicelines (notice, obsess, thanks, miracle, win). */
+  lineGain: 0.54,
+  /** Gain for short effort hops and physical impact grunts (hup, oof, ow). */
+  gruntGain: 0.46,
+  /** Gain for big comedic death yelps and screams. */
+  deathGain: 0.56,
+  /** Natural pitch variation around 1.0 so repeated grunts stay lively without sounding chipmunky. */
+  jitter: 0.045,
+  /** Minimum gap between hop grunts, in milliseconds. */
+  hopGapMs: 850,
+  /** Minimum gap between ragdoll impact grunts, in milliseconds. */
+  thudGapMs: 420,
+  /** Minimum ragdoll closing speed (px/step) required to trigger an oof/ow grunt. */
+  thudMinSpeed: 7.5,
+  /** Minimum gap between notice "?" voice reactions, in milliseconds. */
+  noticeGapMs: 900,
+  /** Suppress syllable babble for this long (ms) after a spoken Gary voiceline so he never talks over himself. */
+  babbleSuppressMs: 1200,
+};
+
 export const VOICE = {
-  /** Normal and excited vowel gains, respectively. */
-  gain: [0.27, 0.36],
-  /** Low-pass warmth filter cutoff (Hz) to round off buzzy upper harmonics on Gary's babble. */
-  warmthHz: [2100, 2900],
+  /** Normal and excited real-voice babble syllable gains, respectively. */
+  gain: [0.30, 0.38],
+  /** Low-pass warmth filter cutoff (Hz) to keep babble syllables cozy in the mix. */
+  warmthHz: [3200, 4200],
   /** Base sample playback rate for relaxed speech and excited shouts. */
-  pitch: [0.95, 1.34],
+  pitch: [0.98, 1.16],
   /** Relative pitches for the rising and falling rhythm of a phrase. */
-  contour: [0.94, 1.09, 0.99, 1.15, 1.03],
+  contour: [0.95, 1.06, 0.99, 1.10, 1.02],
   /** Subtle per-syllable pitch variation so repeated lines feel lively, not robotic. */
-  jitter: 0.05,
+  jitter: 0.045,
   /** Pitch lift on the last syllable of a question. */
-  questionLift: 1.24,
+  questionLift: 1.16,
   /** Pitch drop at the end of a statement. */
-  finalDrop: 0.90,
+  finalDrop: 0.93,
   /** Normal and excited syllable spacing in seconds. */
-  spacing: [0.128, 0.098],
+  spacing: [0.132, 0.104],
   /** Extra silence between words, in seconds. */
-  wordGap: 0.044,
+  wordGap: 0.045,
   /** Shortest spacing allowed when fitting a line inside its bubble's lifetime. */
-  minSpacing: 0.060,
+  minSpacing: 0.068,
   /** Upper limit on syllables in one babble so a long line doesn't dominate the mix. */
-  maxSyllables: 12,
+  maxSyllables: 10,
 };
 
 export const SOUNDTRACK = {
