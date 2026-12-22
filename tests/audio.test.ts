@@ -25,9 +25,6 @@ import { run, SEED } from './helpers';
 const AUDIO_DIR = join(import.meta.dirname, '../public/assets/audio');
 const AUDIO_SRC_DIR = join(import.meta.dirname, '../src/audio');
 
-/** Clip removed from CLIP_FILES; its old asset file is ignored until asset cleanup removes it. */
-const RETIRED_AUDIO_FILES = new Set(['kenney/impactPunch_medium_000.wav']);
-
 function listFiles(dir: string): string[] {
   const out: string[] = [];
   for (const entry of readdirSync(dir, { withFileTypes: true })) {
@@ -206,7 +203,7 @@ test('every SFX clip in CLIP_FILES exists on disk and is non-empty', () => {
 test('no unused orphan SFX files are left in public/assets/audio/', () => {
   const expected = new Set<string>([...Object.values(CLIP_FILES), 'music-menu.mp3', 'music-climb.mp3']);
   const actual = listFiles(AUDIO_DIR);
-  const orphans = actual.filter((file) => !expected.has(file) && !RETIRED_AUDIO_FILES.has(file));
+  const orphans = actual.filter((file) => !expected.has(file));
   assert.deepEqual(orphans, [], `unused audio files on disk: ${orphans.join(', ')}`);
 });
 

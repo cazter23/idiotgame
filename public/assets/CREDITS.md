@@ -72,7 +72,7 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - Distribution mirror: https://github.com/receptron/mulmocast-media
 - **Files used** (converted from Ogg Vorbis to 24 kHz mono WAV for cross-browser compatibility):
   - Footsteps: `footstep_grass_000..002.wav`, `footstep_wood_000..002.wav`, `footstep_concrete_000..002.wav`
-  - Rock, punch, wood & metal impacts: `impactMining_000..002.wav`, `impactSoft_heavy_000..002.wav`, `impactPunch_heavy_000..001.wav`, `impactPunch_medium_000.wav`, `impactWood_medium_000..001.wav`, `impactWood_heavy_000.wav`, `impactMetal_medium_000..001.wav`
+  - Rock, punch, wood & metal impacts: `impactMining_000..002.wav`, `impactSoft_heavy_000..002.wav`, `impactPunch_heavy_000..001.wav`, `impactWood_medium_000..001.wav`, `impactWood_heavy_000.wav`, `impactMetal_medium_000..001.wav`
   - Menu pages: `bookFlip1.wav`, `bookFlip2.wav`
 
 ### EZduzziteh Cartoon Boings & Silly SFX (`public/assets/audio/ezduzziteh/`)
