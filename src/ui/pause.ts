@@ -76,6 +76,7 @@ export class Pause {
   private readonly pauseHelp: HTMLElement;
   private readonly summary: RunSummary;
   private readonly nextLevelBtn: HTMLButtonElement;
+  private readonly againBtn: HTMLButtonElement;
   private readonly levelList: HTMLElement;
   private readonly levelCards = new Map<string, LevelCardUi>();
   private readonly levelStartBtn: HTMLButtonElement;
@@ -247,9 +248,9 @@ export class Pause {
       this.syncLevelPicker();
       this.hooks.onNextLevel(next.id);
       this.resume();
-    }, true);
+    });
     this.nextLevelBtn.hidden = true;
-    const again = action(summaryActions, 'Climb again', () => this.hooks.onRestart(), true);
+    this.againBtn = action(summaryActions, 'Climb again', () => this.hooks.onRestart(), true);
     const toTitle = () => {
       this.selected = {};
       for (const toggle of options.querySelectorAll('input')) toggle.checked = false;
@@ -287,7 +288,7 @@ export class Pause {
       levels: this.levelStartBtn,
       challenges: done,
       settings: this.settingsPanel.backButton,
-      summary: again,
+      summary: this.againBtn,
     };
 
     this.selectedLevelId = defaultSelectedLevel(this.summary.getAllBests(), readSavedLevel(), explicitLevelId);
@@ -487,6 +488,10 @@ export class Pause {
     const next = nextLevel(sim.level.id);
     this.nextLevelBtn.hidden = !next;
     if (next) this.nextLevelBtn.textContent = `Next: ${next.name}`;
+    // Only one summary CTA carries the wing ornament so the buttons never collide.
+    this.nextLevelBtn.classList.toggle('primary', Boolean(next));
+    this.againBtn.classList.toggle('primary', !next);
+    this.firstButton.summary = next ? this.nextLevelBtn : this.againBtn;
   }
 
   showSummary(canvas: HTMLCanvasElement, head: { x: number; y: number }) {

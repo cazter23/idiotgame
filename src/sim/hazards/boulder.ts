@@ -28,6 +28,8 @@ export class RollingBoulder implements Hazard {
   private restingSince: number | null = null;
   /** Already due to break up after this physics step. */
   private smashing = false;
+  /** Level-relative safety floor below the deepest terrain vertex (matches world.ts). */
+  private readonly killY: number;
 
   constructor(
     private ctx: Ctx,
@@ -38,6 +40,9 @@ export class RollingBoulder implements Hazard {
     density = BOULDERS.density,
   ) {
     this.born = ctx.now;
+    const surface = ctx.terrain.surface;
+    const maxSurfaceY = surface.reduce((max, p) => Math.max(max, p.y), surface[0]?.y ?? 3000);
+    this.killY = maxSurfaceY + 600;
     this.body = Matter.Bodies.circle(x, y, radius, {
       density,
       friction: 0.05,
@@ -99,7 +104,7 @@ export class RollingBoulder implements Hazard {
 
   update(now: number) {
     if (this.removed) return;
-    if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > 3600) {
+    if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > this.killY) {
       this.destroy();
       return;
     }

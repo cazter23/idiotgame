@@ -3,6 +3,7 @@ import type { LevelDef, Pt } from '../sim/level';
 import type { Atmosphere } from './atmosphere';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
+import { seededRng } from './rng';
 
 const TEX_W = 1536;
 const TEX_H = 512;
@@ -23,14 +24,6 @@ function toTex(canvas: HTMLCanvasElement) {
   map.wrapT = THREE.ClampToEdgeWrapping;
   map.needsUpdate = true;
   return map;
-}
-
-/** Deterministic sub-RNG seeded from the caller's stream so each biome texture is independent. */
-function localRng(seed: number) {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
 }
 
 /** Warm storybook loam, rounded river cobbles, hanging soil roots, and spiral ammonites. */
@@ -403,9 +396,9 @@ let cachedCliffTextures: { meadowTex: THREE.CanvasTexture; alpineTex: THREE.Canv
 function getCliffTextures(random: () => number) {
   if (!cachedCliffTextures) {
     cachedCliffTextures = {
-      meadowTex: paintMeadow(localRng(Math.floor(random() * 1e6) + 1)),
-      alpineTex: paintAlpine(localRng(Math.floor(random() * 1e6) + 2)),
-      ridgeTex: paintRidge(localRng(Math.floor(random() * 1e6) + 3)),
+      meadowTex: paintMeadow(seededRng(Math.floor(random() * 1e6) + 1)),
+      alpineTex: paintAlpine(seededRng(Math.floor(random() * 1e6) + 2)),
+      ridgeTex: paintRidge(seededRng(Math.floor(random() * 1e6) + 3)),
     };
   }
   return cachedCliffTextures;

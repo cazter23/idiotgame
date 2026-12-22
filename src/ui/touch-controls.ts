@@ -10,6 +10,8 @@ export class TouchControls {
   private readonly boulder: HTMLButtonElement;
   private readonly prompt: HTMLElement;
   private readonly reticle: HTMLElement;
+  private readonly costNodes = new Map<SpotPower, HTMLElement>();
+  private costKey = '';
   private armed: SpotPower | null = null;
 
   constructor(private game: HTMLElement, restart: () => void) {
@@ -42,6 +44,7 @@ export class TouchControls {
     rotate.className = 'touch-rotate';
     rotate.innerHTML = '<strong>Turn your phone sideways</strong><span>Gary needs a little more room to climb.</span>';
     game.append(bar, this.reticle, rotate);
+    this.syncCosts();
     this.setPower(null);
   }
 
@@ -54,6 +57,7 @@ export class TouchControls {
   }
 
   update(powers: GodPowers) {
+    this.syncCosts();
     this.earth.disabled = !powers.enabled || powers.energy < POWERS.earth.cost;
     this.boulder.disabled = !powers.enabled || powers.energy < POWERS.boulder.cost;
     if ((this.armed === 'earth' && this.earth.disabled) || (this.armed === 'boulder' && this.boulder.disabled)) {
@@ -92,9 +96,19 @@ export class TouchControls {
     const button = this.button(label);
     button.insertAdjacentHTML('afterbegin', icon(power));
     const cost = document.createElement('span');
-    cost.textContent = `${POWERS[power].cost} Faith`;
+    this.costNodes.set(power, cost);
     button.append(cost);
     button.addEventListener('click', () => this.setPower(this.armed === power ? null : power));
     return button;
+  }
+
+  private syncCosts() {
+    const key = `${POWERS.earth.cost}|${POWERS.boulder.cost}`;
+    if (key === this.costKey) return;
+    this.costKey = key;
+    for (const power of ['earth', 'boulder'] as const) {
+      const node = this.costNodes.get(power);
+      if (node) node.textContent = `${POWERS[power].cost} Faith`;
+    }
   }
 }

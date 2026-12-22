@@ -1,14 +1,17 @@
 import * as THREE from 'three';
 import { mergeVertices } from 'three/addons/utils/BufferGeometryUtils.js';
+import { seededRng } from './rng';
 
 /** Three-step cel shading ramp shared by every toon material. */
-const ramp = (() => {
+export const toonRamp = (() => {
   const t = new THREE.DataTexture(new Uint8Array([110, 185, 255]), 3, 1, THREE.RedFormat);
   t.minFilter = THREE.NearestFilter;
   t.magFilter = THREE.NearestFilter;
   t.needsUpdate = true;
   return t;
 })();
+
+const ramp = toonRamp;
 
 const toonCache = new Map<string, THREE.MeshToonMaterial>();
 
@@ -60,31 +63,46 @@ const outlineMat = new THREE.ShaderMaterial({
     uniform float thickness;
     void main() {
       vec3 p = position + normalize(normal) * thickness;
-      gl_Position = projectionMatrix * modelViewMatrix * vec4(p, 1.0);
+      vec4 mvPosition = vec4(p, 1.0);
+      #ifdef USE_INSTANCING
+        mvPosition = instanceMatrix * mvPosition;
+      #endif
+      gl_Position = projectionMatrix * modelViewMatrix * mvPosition;
     }`,
   fragmentShader: /* glsl */ `
     uniform vec3 color;
     void main() { gl_FragColor = vec4(color, 1.0); }`,
   side: THREE.BackSide,
 });
+outlineMat.userData.isOutline = true;
 
 const outlineMatCache = new Map<string, THREE.ShaderMaterial>([[`0.035|${DEFAULT_INK}`, outlineMat]]);
 const outlineGeoCache = new WeakMap<THREE.BufferGeometry, THREE.BufferGeometry>();
 
-/**
- * Cartoon ink outline (inverted hull). Adds a slightly inflated, back-face-only
- * copy of the mesh as a child.
- */
-export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035, color = DEFAULT_INK): T {
-  let geo = outlineGeoCache.get(mesh.geometry);
+/** Returns true when a material is one of our cached inverted-hull outline shaders. */
+export function isOutlineMaterial(mat: THREE.Material | THREE.Material[]): boolean {
+  if (Array.isArray(mat)) return mat.some((m) => m.userData?.isOutline === true);
+  return mat.userData?.isOutline === true;
+}
+
+/** Shared smooth-normal geometry for inverted-hull outlines (cached per source geometry). */
+export function getOutlineGeo(src: THREE.BufferGeometry): THREE.BufferGeometry {
+  let geo = outlineGeoCache.get(src);
   if (!geo) {
     // Smooth normals so the hull doesn't crack at hard edges.
-    const g = mesh.geometry.clone();
+    const g = src.clone();
     g.deleteAttribute('uv');
     geo = mergeVertices(g, 1e-3);
+    // mergeVertices may return the input geometry itself; only free the temporary clone when it's distinct.
+    if (geo !== g) g.dispose();
     geo.computeVertexNormals();
-    outlineGeoCache.set(mesh.geometry, geo);
+    outlineGeoCache.set(src, geo);
   }
+  return geo;
+}
+
+/** Shared inverted-hull outline shader material cached by thickness and ink colour. */
+export function getOutlineMat(thickness = 0.035, color = DEFAULT_INK): THREE.ShaderMaterial {
   const key = Math.round(thickness * 10000) / 10000;
   const cacheKey = `${key}|${color}`;
   let mat = outlineMatCache.get(cacheKey);
@@ -92,9 +110,18 @@ export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035, color 
     mat = outlineMat.clone();
     mat.uniforms.thickness.value = key;
     mat.uniforms.color.value = new THREE.Color(color);
+    mat.userData.isOutline = true;
     outlineMatCache.set(cacheKey, mat);
   }
-  const o = new THREE.Mesh(geo, mat);
+  return mat;
+}
+
+/**
+ * Cartoon ink outline (inverted hull). Adds a slightly inflated, back-face-only
+ * copy of the mesh as a child.
+ */
+export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035, color = DEFAULT_INK): T {
+  const o = new THREE.Mesh(getOutlineGeo(mesh.geometry), getOutlineMat(thickness, color));
   o.castShadow = false;
   o.receiveShadow = false;
   o.name = 'outline';
@@ -118,13 +145,6 @@ export function part(
 export type CraftGrain = 'cloth' | 'fur';
 const craftTexCache = new Map<CraftGrain, THREE.CanvasTexture>();
 
-function seeded(seed: number) {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-}
-
 /** Seamless painterly 128×128 grain texture multiplied over toon character colours. */
 function makeCraftTexture(grain: CraftGrain): THREE.CanvasTexture {
   const existing = craftTexCache.get(grain);
@@ -136,7 +156,7 @@ function makeCraftTexture(grain: CraftGrain): THREE.CanvasTexture {
   ctx.fillStyle = '#f6f5f2';
   ctx.fillRect(0, 0, size, size);
 
-  const r = seeded(grain === 'cloth' ? 313 : 617);
+  const r = seededRng(grain === 'cloth' ? 313 : 617);
   if (grain === 'cloth') {
     // Soft woven cross-hatch & gouache flecks so clothes read painted instead of plastic.
     for (let i = 0; i < 90; i++) {

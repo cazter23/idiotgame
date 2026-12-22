@@ -52,6 +52,7 @@ export class RunSummary {
   }
 
   show(sim: Sim, recordEligible: boolean) {
+    const isPractice = !recordEligible;
     const modes = activeChallenges(sim.modifiers);
     recordEligible = recordEligible && modes.length === 0;
     const elapsedMs = Math.round(sim.now);
@@ -74,10 +75,12 @@ export class RunSummary {
     }
 
     const causes = tallyDeaths(sim.gary.injuries);
-    const { verdict, badges } = performanceReview(
+    const reviewed = performanceReview(
       { elapsedMs, deaths: sim.deaths, friendlyFireDeaths: sim.friendlyFireDeaths, shrines: sim.shrines.length },
       sim.level.review,
     );
+    const verdict = isPractice ? 'Practice · Not for Promotion' : reviewed.verdict;
+    const badges = reviewed.badges;
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
     this.root.innerHTML = `
       <div class="report">
@@ -93,7 +96,7 @@ export class RunSummary {
         </div>
         <div class="snapshot">
           <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
-          <b class="verdict">${verdict}</b>
+          <b class="verdict${isPractice ? ' practice' : ''}">${verdict}</b>
         </div>
       </div>
       <details>
@@ -123,9 +126,9 @@ export class RunSummary {
 
   private readAllBests(): RecordsByLevel {
     try {
-      const parsed = parseAllRecords(localStorage.getItem(BESTS_KEY));
-      return Object.keys(parsed).length ? parsed : this.bestsByLevel;
+      return parseAllRecords(localStorage.getItem(BESTS_KEY));
     } catch {
+      // Only fall back to in-memory records when storage itself is unavailable.
       return this.bestsByLevel;
     }
   }

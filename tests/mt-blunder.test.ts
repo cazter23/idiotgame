@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Matter from 'matter-js';
 import { PX_PER_METRE } from '../src/sim/config';
-import { Beehive, Goat } from '../src/sim/hazards';
+import { Beehive, Bear, Goat, Pond, RollingBoulder } from '../src/sim/hazards';
 import { LEVELS, buildLevel, getLevel, nextLevel } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 import { TutorialState, type TutorialKeyCopy } from '../src/ui/tutorial-state';
@@ -115,4 +116,75 @@ test('Mt. Blunder defines 1-line HR intro memos for Bees, Goats, and Ice', () =>
     assert.ok(card, `expected HR intro memo at x=${x}`);
     assert.equal(card.title, expectedTitle);
   }
+});
+
+test('Mt. Blunder boulders survive below y = 3600 to knock the hive, splash Twin Pond 1, and cross the chasm rim', () => {
+  // (a) Sky Boulder at x=2040 knocks down the beehive at y≈3807.5.
+  {
+    const sim = new Sim({ levelId: 'mt-blunder', startX: 1650, seed: SEED });
+    const [hive] = sim.hazardsOf(Beehive);
+    sim.powers.energy = 100;
+    sim.powers.dropBoulder(2040);
+    let knocked = false;
+    for (let i = 0; i < 60 * 3 && !knocked; i++) {
+      sim.tick();
+      if (sim.drainEvents().some((e) => e.type === 'hiveKnock')) knocked = true;
+    }
+    assert.equal(knocked, true, 'Sky Boulder should fall to the beehive and emit hiveKnock');
+    assert.equal(hive.state, 'knocked');
+  }
+
+  // (b) Sky Boulder at x=880 survives past tick 1 and splashes Twin Pond 1.
+  {
+    const sim = new Sim({ levelId: 'mt-blunder', startX: 600, seed: SEED });
+    const [pond] = sim.hazardsOf(Pond);
+    sim.powers.energy = 100;
+    sim.powers.dropBoulder(880);
+    let rock: RollingBoulder | undefined;
+    for (let i = 0; i < 60 && !rock; i++) {
+      sim.tick();
+      [rock] = sim.hazardsOf(RollingBoulder);
+    }
+    assert.ok(rock, 'expected Sky Boulder to spawn');
+    sim.tick();
+    assert.equal(rock.removed, false, 'Sky Boulder over Twin Pond 1 must survive past tick 1');
+    for (let i = 0; i < 60 * 3 && pond.alluring(sim.now); i++) {
+      sim.tick();
+    }
+    assert.equal(pond.alluring(sim.now), false, 'Sky Boulder should splash Twin Pond 1');
+  }
+
+  // (c) Rolling boulders at Boulder-Chasm Crossing cross the bridge and roll past the rim below y=3603.
+  {
+    const sim = new Sim({ levelId: 'mt-blunder', startX: 3500, seed: SEED });
+    const chasm = sim.level.chasms[2];
+    const x = chasm.x2 + 60;
+    const ground = sim.terrain.heightAt(x);
+    const rolling = new RollingBoulder(sim, x, ground - 26, 24, false);
+    sim.addHazard(rolling);
+    sim.gary.setState('pray', sim.now);
+    sim.gary.stateAt = sim.now + 1e6;
+    Matter.Body.setVelocity(rolling.body, { x: -10, y: 0 });
+    let crossedRim = false;
+    for (let i = 0; i < 60 * 5 && !crossedRim; i++) {
+      sim.tick();
+      if (!rolling.removed && rolling.body.position.y > 3610 && rolling.x < chasm.x1) crossedRim = true;
+      if (rolling.removed) break;
+    }
+    assert.equal(crossedRim, true, 'rolling boulder should survive past y=3610 and roll across the chasm rim');
+  }
+});
+
+test('Bear.reset() restores dir, fleeDir, and driveVx', () => {
+  const sim = new Sim({ levelId: 'mt-blunder', startX: 1650, seed: SEED });
+  const [bear] = sim.hazardsOf(Bear);
+  bear.dir = -1;
+  bear.fleeDir = -1;
+  bear.scare(sim.now, bear.x + 100);
+  bear.update(sim.now);
+  bear.reset();
+  assert.equal(bear.dir, 1);
+  assert.equal(bear.fleeDir, 1);
+  assert.equal(bear.facing, 1);
+  assert.equal(bear.scared(sim.now), false);
 });

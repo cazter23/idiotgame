@@ -7,9 +7,9 @@ import type { BiomeRanges } from '../sim/level';
 //   ridge    beyond         pale frosted rock, snow patches, bare windswept trees
 
 /** Half the default width (px) of the blend between two biomes. */
-export const BIOME_BLEND = 240;
+const BIOME_BLEND = 240;
 
-export const DEFAULT_BIOME_RANGES: Readonly<BiomeRanges> = {
+const DEFAULT_BIOME_RANGES: Readonly<BiomeRanges> = {
   alpineX: 2400,
   ridgeX: 4800,
   blend: BIOME_BLEND,
@@ -78,20 +78,6 @@ export class BiomeMap {
 }
 
 export const DEFAULT_BIOME_MAP = new BiomeMap(DEFAULT_BIOME_RANGES);
-
-export function biomeAt(x: number, biomes: BiomeMap = DEFAULT_BIOME_MAP): Biome {
-  return biomes.at(x);
-}
-
-/** How far into the alpine and ridge looks x is (0..1 each), easing across the borders. */
-export function biomeBlend(x: number, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
-  return biomes.blendAt(x);
-}
-
-/** The palette's colour at x, blended across biome borders. */
-export function biomeColor(x: number, palette: BiomePalette, out: THREE.Color, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
-  return biomes.color(x, palette, out);
-}
 
 /** Smooth deterministic 2D value noise in 0..1, for patchy ground (snow, stone) that's the same every run. */
 export function patchNoise(x: number, y: number) {

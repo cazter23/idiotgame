@@ -582,16 +582,28 @@ export function makeBoot(): THREE.Object3D {
   return g;
 }
 
+// Shared per-size star geometry: outline() caches its merged hull against this geometry too,
+// so respawned goats reuse the same GPU buffers instead of leaking a fresh set per climb.
+const starGeoCache = new Map<number, THREE.ExtrudeGeometry>();
+
+function starGeometry(size: number) {
+  let geo = starGeoCache.get(size);
+  if (!geo) {
+    const s = new THREE.Shape();
+    for (let i = 0; i < 10; i++) {
+      const r = i % 2 ? size * 0.45 : size;
+      const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
+      if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
+      else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
+    }
+    geo = new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: false });
+    geo.translate(0, 0, -0.02);
+    starGeoCache.set(size, geo);
+  }
+  return geo;
+}
+
 /** A flat 5-point star, for cartoon daze. */
 export function makeStar(size: number) {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 10; i++) {
-    const r = i % 2 ? size * 0.45 : size;
-    const a = (i / 10) * Math.PI * 2 + Math.PI / 2;
-    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  const geo = new THREE.ExtrudeGeometry(s, { depth: 0.04, bevelEnabled: false });
-  geo.translate(0, 0, -0.02);
-  return outline(new THREE.Mesh(geo, toon(0xffe14d, { emissive: 0x806000 })), 0.015);
+  return outline(new THREE.Mesh(starGeometry(size), toon(0xffe14d, { emissive: 0x806000 })), 0.015);
 }

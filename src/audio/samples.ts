@@ -33,7 +33,6 @@ export const CLIP_FILES = {
   splat: 'splat.wav',
   punchHeavy1: 'kenney/impactPunch_heavy_000.wav',
   punchHeavy2: 'kenney/impactPunch_heavy_001.wav',
-  punchMed: 'kenney/impactPunch_medium_000.wav',
   thud1: 'kenney/impactSoft_heavy_000.wav',
   thud2: 'kenney/impactSoft_heavy_001.wav',
   thud3: 'kenney/impactSoft_heavy_002.wav',

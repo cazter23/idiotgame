@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Atmosphere } from './atmosphere';
+import { seededRng } from './rng';
 
 // Paint three seamless paper cutouts once. Their different scroll rates give depth without
 // filling the shadow map with thousands of distant trees.
@@ -8,8 +9,7 @@ function paint(layer: number) {
   canvas.width = 2048;
   canvas.height = 640;
   const ctx = canvas.getContext('2d')!;
-  let seed = 32 + layer;
-  const random = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  const random = seededRng(32 + layer);
   function shape(color: string | CanvasGradient, ...points: number[]) {
     ctx.fillStyle = color;
     ctx.beginPath();

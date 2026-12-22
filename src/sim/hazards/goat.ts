@@ -122,6 +122,9 @@ export class Goat implements Hazard {
     g.ignoreImpactUntil = now + 200;
     g.lastGroundAt = -1e9;
     g.lastIceAt = -1e9;
+    // The goat caused this launch, so an earlier gust/pillar must not be blamed if he hits a wall or cliff.
+    g.lastGodTouchAt = -1e9;
+    g.lastGodTouchKind = '';
     g.onIce = false;
     Matter.Body.setVelocity(g.body, { x: dir * GOAT.knockbackX, y: -GOAT.knockbackY });
     g.daze(now, true);

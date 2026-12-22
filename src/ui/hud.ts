@@ -26,6 +26,11 @@ export class Hud {
   private controls: HTMLElement;
   private earthHint!: HTMLElement;
   private boulderHint!: HTMLElement;
+  private readonly faithTicks: HTMLElement[] = [];
+  private gustCost!: HTMLElement;
+  private earthCost!: HTMLElement;
+  private boulderCost!: HTMLElement;
+  private tuningKey = '';
   private tutorial: TutorialOverlay;
   private reducedMotion = false;
   private deniedUntil = 0;
@@ -39,14 +44,9 @@ export class Hud {
     const bar = el('div', 'faith-bar', barWrap);
     this.faith.setAttribute('role', 'meter');
     this.faith.setAttribute('aria-label', 'Faith');
-    this.faith.setAttribute('aria-valuemax', String(ENERGY.max));
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
-    for (const cost of [POWERS.earth.cost, POWERS.boulder.cost]) {
-      const tick = el('div', 'faith-tick', bar);
-      tick.style.left = `${(cost / ENERGY.max) * 100}%`;
-    }
-    const maxGustCost = Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
+    for (let i = 0; i < 2; i++) this.faithTicks.push(el('div', 'faith-tick', bar));
     this.stats = el('div', 'stats', top);
     const route = el('div', 'route', this.root);
     this.ascent = el('div', 'ascent-fill', el('div', 'ascent', route));
@@ -60,13 +60,32 @@ export class Hud {
     this.cardSub = el('div', 'card-sub', this.card);
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
-    this.controls.innerHTML =
-      `<span data-power-slot="gust">${icon('gust')}Gust<b>Drag <small>${POWERS.gust.baseCost}–${maxGustCost}</small></b></span>
-       <span data-power-slot="earth">${icon('earth')}Earth<b><em class="key-hint">Q</em> <small>${POWERS.earth.cost}</small></b></span>
-       <span data-power-slot="boulder">${icon('boulder')}Boulder<b><em class="key-hint">Space</em> <small>${POWERS.boulder.cost}</small></b></span>`;
-    const hints = this.controls.querySelectorAll<HTMLElement>('.key-hint');
-    this.earthHint = hints[0];
-    this.boulderHint = hints[1];
+    const slot = (power: 'gust' | 'earth' | 'boulder', label: string, key?: string) => {
+      const span = el('span', '', this.controls);
+      span.dataset.powerSlot = power;
+      span.innerHTML = icon(power);
+      span.append(label);
+      const b = el('b', '', span);
+      let hint: HTMLElement | null = null;
+      if (key) {
+        hint = el('em', 'key-hint', b);
+        hint.textContent = key;
+        b.append(' ');
+      } else {
+        b.append('Drag ');
+      }
+      const cost = el('small', '', b);
+      return { hint, cost };
+    };
+    const gustSlot = slot('gust', 'Gust');
+    this.gustCost = gustSlot.cost;
+    const earthSlot = slot('earth', 'Earth', 'Q');
+    this.earthHint = earthSlot.hint!;
+    this.earthCost = earthSlot.cost;
+    const boulderSlot = slot('boulder', 'Boulder', 'Space');
+    this.boulderHint = boulderSlot.hint!;
+    this.boulderCost = boulderSlot.cost;
+    this.syncTuning();
     this.tutorial = new TutorialOverlay(this.root);
   }
 
@@ -93,6 +112,14 @@ export class Hud {
   reset(sim?: Sim, keepTutorialDismissed = false) {
     this.card.classList.remove('show');
     this.msg.classList.remove('show');
+    this.deniedUntil = 0;
+    this.faith.classList.remove('denied');
+    this.bubble.classList.remove('show', 'shout');
+    this.bubble.textContent = '';
+    this.bubble.style.transform = '';
+    this.drown.classList.remove('show');
+    this.drown.style.transform = '';
+    this.drownFill.style.width = '';
     if (sim) this.tutorial.reset(sim, keepTutorialDismissed);
   }
 
@@ -122,6 +149,23 @@ export class Hud {
     }
   }
 
+  private syncTuning() {
+    const maxGustCost = Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
+    const key = `${ENERGY.max}|${POWERS.earth.cost}|${POWERS.boulder.cost}|${POWERS.gust.baseCost}|${maxGustCost}`;
+    if (key === this.tuningKey) return;
+    this.tuningKey = key;
+    this.faith.setAttribute('aria-valuemax', String(ENERGY.max));
+    const maxEnergy = Math.max(1, ENERGY.max);
+    const tickCosts = [POWERS.earth.cost, POWERS.boulder.cost];
+    this.faithTicks.forEach((tick, i) => {
+      const pct = Math.max(0, Math.min(100, (tickCosts[i] / maxEnergy) * 100));
+      tick.style.left = `${pct}%`;
+    });
+    this.gustCost.textContent = `${POWERS.gust.baseCost}–${maxGustCost}`;
+    this.earthCost.textContent = String(POWERS.earth.cost);
+    this.boulderCost.textContent = String(POWERS.boulder.cost);
+  }
+
   private pulse(power: string, transform: string) {
     if (this.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.root.parentElement?.querySelectorAll<SVGElement>(`[data-power="${power}"]`).forEach(svg => {
@@ -136,6 +180,7 @@ export class Hud {
   }
 
   update(sim: Sim, renderer: Renderer, preview?: Input) {
+    this.syncTuning();
     preview?.touch?.update(sim.powers);
     const now = sim.now;
     const energyPct = (sim.powers.energy / ENERGY.max) * 100;

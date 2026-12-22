@@ -418,7 +418,7 @@
 .verdict {
   display: inline-block;
   position: relative;
-  margin-top: -28px;
+  margin: 2px 0 4px;
   color: #b02820;
   background: var(--paper);
   border: 5px double;
@@ -428,6 +428,12 @@
   transform: rotate(-4deg);
   animation: stamp .24s .18s backwards;
 }
+.verdict.practice {
+  color: #3f4a6b;
+  border-style: dashed;
+}
+/* Leave room for the rotated snapshot and nested stamp overhang before the disclosure row. */
+.run-summary details { margin-top: 24px; }
 @keyframes stamp { from { opacity: 0; scale: 1.5; } 75% { scale: .95; } }
 .run-details h2 { font: 21px var(--display); }
 .run-summary summary { cursor: pointer; padding: 10px; }

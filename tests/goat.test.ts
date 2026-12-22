@@ -181,3 +181,60 @@ test('GoatView renders windup pose and dazed stars, and GaryAnimation has a dist
   follower.update(sim, 1 / 60, sim.now / 1000, 1);
   assert.equal(goat.dazed(sim.now), true);
 });
+
+test('a goat headbutt clears prior god-touch blame so a fatal landing is not counted as friendly fire', () => {
+  const surface: Pt[] = [
+    { x: -400, y: 1200 },
+    { x: -400, y: 2380 },
+    { x: 520, y: 2380 },
+    { x: 520, y: 2000 },
+    { x: 1400, y: 2000 },
+    { x: 1400, y: 1200 },
+  ];
+  const level = makeGoatLevel({
+    surface,
+    goats: [{ x: 900, minX: 870, maxX: 930 }],
+    iceZones: [{ x1: 540, x2: 960 }],
+    startX: 580,
+  });
+  const sim = new Sim({ level, seed: SEED });
+  const [goat] = sim.hazardsOf(Goat);
+
+  // Let the goat enter windup, then give Gary a light gust right before the headbutt.
+  run(sim, 12, () => goat.state === 'windup');
+  sim.powers.energy = 100;
+  sim.powers.gust(sim.gary.x - 30, sim.gary.y, sim.gary.x + 10, sim.gary.y - 2);
+  assert.equal(sim.gary.lastGodTouchKind, 'gust');
+
+  let butted = false;
+  let died = false;
+  for (let i = 0; i < 60 * 10 && !died; i++) {
+    sim.tick();
+    for (const e of sim.drainEvents()) {
+      if (e.type === 'goatHit' && e.kind === 'butt') {
+        butted = true;
+        assert.equal(sim.gary.lastGodTouchKind, '', 'headbutt should clear lastGodTouchKind');
+        assert.ok(sim.gary.lastGodTouchAt < 0, 'headbutt should clear lastGodTouchAt');
+      }
+      if (e.type === 'death') died = true;
+    }
+  }
+  assert.equal(butted, true, 'expected the goat to headbutt Gary');
+  assert.equal(died, true, 'expected fatal landing off the ledge');
+  assert.equal(sim.gary.deathKind, 'splat');
+  assert.equal(sim.friendlyFireDeaths, 0, `goat kill falsely blamed player: ${sim.gary.deathCause}`);
+  assert.equal(sim.gary.deathCause.endsWith('(That was you.)'), false);
+});
+
+test('Gary.respawn() resets phaseBridgeUntil, waterGraceUntil, and lastGodTouchKind', () => {
+  const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
+  sim.gary.phaseBridgeUntil = sim.now + 5000;
+  sim.gary.waterGraceUntil = sim.now + 5000;
+  sim.gary.lastGodTouchAt = sim.now;
+  sim.gary.lastGodTouchKind = 'gust';
+  sim.gary.respawn(100, 1970, sim.now);
+  assert.equal(sim.gary.phaseBridgeUntil, 0);
+  assert.equal(sim.gary.waterGraceUntil, 0);
+  assert.equal(sim.gary.lastGodTouchKind, '');
+  assert.ok(sim.gary.lastGodTouchAt < 0);
+});

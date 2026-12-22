@@ -3,7 +3,7 @@ import { buildLevel, type LevelDef } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { BiomeMap, biomeInk } from './biomes';
 import { toX, toY } from './coords';
-import { part, toon } from './materials';
+import { part, toon, toonRamp } from './materials';
 import { makeCampPack, makeRock, makeSign, makeSnowyRock, makeStump, makeTree, type DecorStyle } from './models';
 
 export interface ClearZone {
@@ -306,20 +306,39 @@ export function buildVignettes(
   flagShape.lineTo(0, -0.44);
   flagShape.closePath();
   const flagGeo = new THREE.ShapeGeometry(flagShape);
-  disposables.push(() => flagGeo.dispose());
+  const flagMat = new THREE.MeshToonMaterial({ color: 0xffffff, gradientMap: toonRamp, side: THREE.DoubleSide });
   const flagColors = [0xe63946, 0xffd166, 0x3da5d9, 0xf8f9fa, 0x2a9d8f];
-  const flags: THREE.Mesh[] = [];
-  for (let i = 0; i < 9; i++) {
+  const flagCount = 9;
+  const flagPts: THREE.Vector3[] = [];
+  const flagInst = new THREE.InstancedMesh(flagGeo, flagMat, flagCount);
+  flagInst.castShadow = false;
+  flagInst.receiveShadow = false;
+  const tmpColor = new THREE.Color();
+  const tmpEuler = new THREE.Euler();
+  const tmpQuat = new THREE.Quaternion();
+  const tmpScale = new THREE.Vector3(1, 1, 1);
+  const tmpMat = new THREE.Matrix4();
+  for (let i = 0; i < flagCount; i++) {
     const f = (i + 0.8) / 9.6;
     const pt = cordCurve.getPoint(f);
-    const mat = toon(flagColors[i % flagColors.length]).clone();
-    mat.side = THREE.DoubleSide;
-    disposables.push(() => mat.dispose());
-    const flag = new THREE.Mesh(flagGeo, mat);
-    flag.position.copy(pt);
-    group.add(flag);
-    flags.push(flag);
+    flagPts.push(pt);
+    tmpMat.compose(pt, tmpQuat.identity(), tmpScale);
+    flagInst.setMatrixAt(i, tmpMat);
+    flagInst.setColorAt(i, tmpColor.setHex(flagColors[i % flagColors.length]));
   }
+  flagInst.instanceMatrix.needsUpdate = true;
+  if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
+  // Tight bounding sphere around the prayer-flag span so Three.js frustum-culls them away from the summit.
+  const midX = (pLeftX + pRightX) * 0.5;
+  const midY = (pLeftY + pRightY) * 0.5 + 1.4;
+  const radius = Math.hypot(pRightX - pLeftX, pRightY - pLeftY) * 0.5 + 1.5;
+  flagInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(midX, midY, -3.9), radius);
+  group.add(flagInst);
+  disposables.push(
+    () => flagGeo.dispose(),
+    () => flagMat.dispose(),
+    () => flagInst.dispose(),
+  );
 
   // Sculpted frosted summit crown framing the finish line beneath the giant sun.
   const crownX = level.summitX + 25;
@@ -334,10 +353,13 @@ export function buildVignettes(
 
   return {
     update(t: number) {
-      for (let i = 0; i < flags.length; i++) {
-        flags[i].rotation.x = Math.sin(t * 5.2 + i * 0.75) * 0.34;
-        flags[i].rotation.z = Math.cos(t * 3.8 + i * 0.5) * 0.12;
+      for (let i = 0; i < flagPts.length; i++) {
+        tmpEuler.set(Math.sin(t * 5.2 + i * 0.75) * 0.34, 0, Math.cos(t * 3.8 + i * 0.5) * 0.12);
+        tmpQuat.setFromEuler(tmpEuler);
+        tmpMat.compose(flagPts[i], tmpQuat, tmpScale);
+        flagInst.setMatrixAt(i, tmpMat);
       }
+      flagInst.instanceMatrix.needsUpdate = true;
     },
     dispose() {
       for (const fn of disposables) fn();

@@ -88,3 +88,23 @@ test('using a power when he is in no danger earns nothing', () => {
   const events = run(sim, 6, shrineBuilt);
   assert.ok(!events.some((e) => e.type === 'shrine'));
 });
+
+test('shrines are never planted inside a pond or chasm when Gary stands just before the edge', () => {
+  const sim = mountain(700);
+  const pond = sim.level.ponds[0];
+  // Put Gary 25 px before pond.x1: his own feet are outside coversGround (x1 - 20),
+  // but g.x + 30 (where the shrine plants) falls inside the pond.
+  const standX = pond.x1 - 25;
+  const groundY = sim.terrain.heightAt(standX) - 20;
+  sim.gary.respawn(standX, groundY, sim.now);
+  sim.gary.lastGroundAt = sim.now;
+  const safe = (sim as unknown as { onNaturalGround(now: number): boolean }).onNaturalGround(sim.now);
+  assert.equal(safe, false, 'onNaturalGround should reject standing where g.x + 30 lands inside a pond');
+
+  const chasm = sim.level.chasms[0];
+  const chasmStandX = chasm.x1 - 25;
+  sim.gary.respawn(chasmStandX, sim.terrain.heightAt(chasmStandX) - 20, sim.now);
+  sim.gary.lastGroundAt = sim.now;
+  const chasmSafe = (sim as unknown as { onNaturalGround(now: number): boolean }).onNaturalGround(sim.now);
+  assert.equal(chasmSafe, false, 'onNaturalGround should reject standing where g.x + 30 lands inside a chasm');
+});

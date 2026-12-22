@@ -166,3 +166,16 @@ test('a boulder you blew back up the hill gets a fresh warning when it rolls bac
   });
   assert.ok(warnedAt > 250, `he should spot it again in good time (spotted it ${warnedAt.toFixed(0)} px away)`);
 });
+
+test('boulder cull threshold follows terrain depth rather than a hardcoded y = 3600', () => {
+  const sim = mountain(100);
+  const deepY = sim.terrain.surface.reduce((m, p) => Math.max(m, p.y), 0) + 500;
+  const rock = new RollingBoulder(sim, 100, deepY, 26, true);
+  sim.addHazard(rock);
+  ticks(sim, 1);
+  assert.equal(rock.removed, false, 'boulder above maxSurfaceY + 600 should survive');
+
+  Matter.Body.setPosition(rock.body, { x: 100, y: deepY + 200 });
+  ticks(sim, 1);
+  assert.equal(rock.removed, true, 'boulder below maxSurfaceY + 600 should be culled');
+});

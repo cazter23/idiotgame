@@ -55,6 +55,9 @@ export type SimEvent =
   /** A hanging beehive was knocked down early by a boulder. */
   | { type: 'hiveKnock'; x: number; y: number };
 
+/** Horizontal offset from Gary's standing spot to where his shrine is planted. */
+const SHRINE_PLANT_OFFSET_X = 30;
+
 /** How Gary's ragdoll flies for each way a hazard can kill him (falls are handled in spawnRagdoll). */
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));
 
@@ -502,7 +505,8 @@ export class Sim implements Ctx {
     if (!g.grounded(now) || g.inWater) return false;
     const ground = this.terrain.heightAt(g.x);
     if (Math.abs(g.y + GARY.radius - ground) > 10) return false;
-    return !this.hazards.some((h) => h.coversGround?.(g.x));
+    const plantX = g.x + SHRINE_PLANT_OFFSET_X;
+    return !this.hazards.some((h) => h.coversGround?.(g.x) || h.coversGround?.(plantX));
   }
 
   private buildShrine(now: number, helper: PowerKind) {
@@ -522,12 +526,13 @@ export class Sim implements Ctx {
     const names = SHRINE_NAMES[helper];
     const fresh = names.filter((n) => !this.shrines.some((s) => s.to === n));
     const to = pickLine(fresh.length ? fresh : names, this.chatter);
-    const y = this.terrain.heightAt(g.x + 30);
-    this.shrines.push({ x: g.x + 30, y, to, power: helper });
+    const sx = g.x + SHRINE_PLANT_OFFSET_X;
+    const y = this.terrain.heightAt(sx);
+    this.shrines.push({ x: sx, y, to, power: helper });
     this.powers.bless();
     const save = !this.modifiers.ironGary && g.x > this.checkpoint.x;
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
-    this.events.push({ type: 'shrine', x: g.x + 30, y, to, power: helper });
+    this.events.push({ type: 'shrine', x: sx, y, to, power: helper });
     const reward = `+${SHRINES.refill} Faith · +${SHRINES.regenPerSec}/s`;
     this.message(`Shrine to ${to} · ${reward}${save ? ' · Saved' : ''}`, 3500);
   }

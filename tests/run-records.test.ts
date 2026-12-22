@@ -1,6 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { Sim } from '../src/sim/sim';
 import { formatClimbTime, parseRecords, tallyDeaths, updateRecords } from '../src/ui/run-records';
+import { BESTS_KEY, RunSummary } from '../src/ui/run-summary';
 
 test('the summary tallies each kind of death with a player-facing label', () => {
   assert.deepEqual(tallyDeaths(['mauled', 'flung', 'drowned', 'mauled', 'spiked', 'flattened', 'smitten', 'splat']), [
@@ -51,4 +53,113 @@ test('climb time shows tenths and rolls over cleanly at the next minute', () => 
   assert.equal(formatClimbTime(0), '0:00.0');
   assert.equal(formatClimbTime(59_999), '0:59.9');
   assert.equal(formatClimbTime(60_000), '1:00.0');
+});
+
+function fakeSummit(levelId = 'tutorial', modifiers: Record<string, boolean> = {}) {
+  return {
+    now: 65_000,
+    deaths: 0,
+    friendlyFireDeaths: 0,
+    modifiers,
+    shrines: [],
+    level: { id: levelId, review: undefined },
+    gary: { injuries: [] },
+  } as unknown as Sim;
+}
+
+function withFakeStorage<T>(storage: {
+  getItem(key: string): string | null;
+  setItem(key: string, value: string): void;
+  removeItem(key: string): void;
+}, fn: () => T): T {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  Object.defineProperty(globalThis, 'localStorage', { value: storage, configurable: true, writable: true });
+  try {
+    return fn();
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else delete (globalThis as { localStorage?: unknown }).localStorage;
+  }
+}
+
+test('RunSummary respects cleared or empty stored bests instead of resurrecting stale in-memory records', () => {
+  const data = new Map<string, string>();
+  const storage = {
+    getItem: (key: string) => data.get(key) ?? null,
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+  withFakeStorage(storage, () => {
+    const root = { innerHTML: '' } as unknown as HTMLElement;
+    const summary = new RunSummary(root);
+    summary.show(fakeSummit(), true);
+    assert.deepEqual(summary.getAllBests(), {
+      tutorial: { fastestMs: 65_000, fewestDeaths: 0 },
+    });
+
+    // Another tab cleared storage (or wrote a valid empty map): do not fall back to memory.
+    data.set(BESTS_KEY, '{}');
+    assert.deepEqual(summary.getAllBests(), {});
+
+    summary.show(fakeSummit(), true);
+    data.delete(BESTS_KEY);
+    assert.deepEqual(summary.getAllBests(), {});
+  });
+});
+
+test('RunSummary falls back to in-memory bests only when storage access throws', () => {
+  const data = new Map<string, string>();
+  let failReads = false;
+  const storage = {
+    getItem: (key: string) => {
+      if (failReads) throw new Error('storage blocked');
+      return data.get(key) ?? null;
+    },
+    setItem: (key: string, value: string) => { data.set(key, value); },
+    removeItem: (key: string) => { data.delete(key); },
+  };
+  withFakeStorage(storage, () => {
+    const summary = new RunSummary({ innerHTML: '' } as unknown as HTMLElement);
+    summary.show(fakeSummit(), true);
+    assert.deepEqual(summary.getAllBests(), {
+      tutorial: { fastestMs: 65_000, fewestDeaths: 0 },
+    });
+
+    failReads = true;
+    assert.deepEqual(summary.getAllBests(), {
+      tutorial: { fastestMs: 65_000, fewestDeaths: 0 },
+    });
+  });
+});
+
+test('practice climbs show a practice inspection verdict instead of a promotion', () => {
+  const storage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  withFakeStorage(storage, () => {
+    const root = { innerHTML: '' } as unknown as HTMLElement;
+    const summary = new RunSummary(root);
+    summary.show(fakeSummit(), false);
+    assert.match(root.innerHTML, /class="verdict practice"/);
+    assert.match(root.innerHTML, /Practice · Not for Promotion/i);
+    assert.doesNotMatch(root.innerHTML, /Promoted to Mid-Level Deity/i);
+  });
+});
+
+test('challenge climbs pause personal bests but still earn a real promotion verdict', () => {
+  const storage = {
+    getItem: () => null,
+    setItem: () => {},
+    removeItem: () => {},
+  };
+  withFakeStorage(storage, () => {
+    const root = { innerHTML: '' } as unknown as HTMLElement;
+    const summary = new RunSummary(root);
+    summary.show(fakeSummit('tutorial', { ironGary: true }), true);
+    assert.match(root.innerHTML, /Iron Gary · Personal bests paused/);
+    assert.match(root.innerHTML, /class="verdict"/);
+    assert.doesNotMatch(root.innerHTML, /Practice · Not for Promotion/i);
+  });
 });

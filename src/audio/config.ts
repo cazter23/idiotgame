@@ -122,8 +122,6 @@ export const EFFECTS = {
   /** Soft footsteps paced to Gary's stride (distance in px between steps). */
   footstepGain: 0.11,
   footstepStridePx: 44,
-  /** Altitude in metres above which terrain footsteps switch from grass to mountain stone. */
-  stoneAltitudeM: 105,
   /** Gain of the summit victory fanfare, party popper and warm applause. */
   winFanfareGain: 0.52,
   winPopperGain: 0.42,

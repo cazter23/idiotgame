@@ -5,5 +5,14 @@ export default defineConfig({
   base: './',
   build: {
     chunkSizeWarningLimit: 2000,
+    rollupOptions: {
+      output: {
+        manualChunks(id) {
+          const path = id.replace(/\\/g, '/');
+          if (path.includes('/node_modules/three/')) return 'three';
+          if (path.includes('/node_modules/matter-js/')) return 'matter-js';
+        },
+      },
+    },
   },
 });

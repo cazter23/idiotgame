@@ -349,6 +349,8 @@ export const SHRINES = {
   refill: 25,
   /** Extra Faith per second from each shrine on this climb. [0, 5] */
   regenPerSec: 1.5,
+  /** Most extra Faith per second all your shrines can add together, so long climbs stay tense. [0, 20] */
+  maxRegenBonus: 7.5,
   /** Danger has to last at least this long to count as a near-death experience. [0, 2000] */
   minPerilMs: 250,
   /** A power used this soon before the danger started still counts as saving him. [0, 3000] */

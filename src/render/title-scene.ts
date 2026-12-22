@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { bakeStatic } from './bake';
 import { makeGary } from './gary-model';
-import { makeContactShadow, part } from './materials';
+import { makeContactShadow, part, toon } from './materials';
 import { makeCampTent, makeCloud, makeBush, makeRock, makeTree } from './models';
 
 function place<T extends THREE.Object3D>(parent: THREE.Object3D, item: T, x: number, y: number, z: number) {
@@ -55,7 +55,7 @@ function marmot() {
 }
 
 // Broken snow lines across the front ridges of a distant peak.
-function mountain(light: number, shade: number) {
+function mountain(light: number, shade: number, ownedMaterials: Set<THREE.Material>) {
   const vertices: number[] = [],
     colors: number[] = [];
   const apex = new THREE.Vector3(0, 0, 0);
@@ -82,10 +82,88 @@ function mountain(light: number, shade: number) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
   geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  return new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide }));
+  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
+  ownedMaterials.add(mat);
+  return new THREE.Mesh(geo, mat);
 }
 
-function cliff() {
+/** Painterly clay-and-cobble face matching the in-game cliffPrint cutaway treatment. */
+function cliffPrintTexture() {
+  const canvas = document.createElement('canvas');
+  canvas.width = 512;
+  canvas.height = 256;
+  const c = canvas.getContext('2d')!;
+  const shade = c.createLinearGradient(0, 0, 0, 256);
+  shade.addColorStop(0, '#b9815d');
+  shade.addColorStop(0.28, '#9e7558');
+  shade.addColorStop(0.72, '#7e6352');
+  shade.addColorStop(1, '#4b3b35');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, 512, 256);
+
+  let seed = 7331;
+  const rand = () => {
+    seed = (seed * 16807) % 2147483647;
+    return (seed - 1) / 2147483646;
+  };
+
+  // Wavy sediment strata.
+  for (let i = 0; i < 6; i++) {
+    c.fillStyle = i % 2 ? 'rgba(255, 210, 160, 0.12)' : 'rgba(45, 26, 30, 0.16)';
+    c.beginPath();
+    c.moveTo(0, 18 + i * 38);
+    for (let x = 0; x <= 512; x += 32) {
+      c.lineTo(x, 18 + i * 38 + 9 * Math.sin(x * 0.018 + i * 1.7) + 4 * Math.sin(x * 0.06 + i));
+    }
+    c.lineTo(512, 256);
+    c.lineTo(0, 256);
+    c.closePath();
+    c.fill();
+  }
+
+  // Faceted painted cobbles and soil flecks.
+  for (let i = 0; i < 85; i++) {
+    const x = rand() * 512;
+    const y = 12 + rand() * 236;
+    const r = 2.5 + rand() * 11;
+    const sides = 5 + Math.floor(rand() * 3);
+    const light = rand() > 0.48;
+    c.beginPath();
+    for (let k = 0; k < sides; k++) {
+      const a = (k / sides) * Math.PI * 2 + rand() * 0.25;
+      const rr = r * (0.72 + rand() * 0.34);
+      const px = x + Math.cos(a) * rr;
+      const py = y + Math.sin(a) * rr * 0.62;
+      if (k === 0) c.moveTo(px, py);
+      else c.lineTo(px, py);
+    }
+    c.closePath();
+    c.fillStyle = light ? 'rgba(255, 214, 166, 0.2)' : 'rgba(48, 28, 30, 0.24)';
+    c.fill();
+  }
+
+  // Hanging soil roots under the top lip.
+  c.lineCap = 'round';
+  for (let x = 18; x < 512; x += 42 + rand() * 60) {
+    const h = 18 + rand() * 34;
+    c.strokeStyle = 'rgba(60, 30, 28, 0.48)';
+    c.lineWidth = 3;
+    c.beginPath();
+    c.moveTo(x, 0);
+    c.lineTo(x - 4, h * 0.55);
+    c.lineTo(x + 3, h);
+    c.stroke();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.wrapS = THREE.RepeatWrapping;
+  tex.wrapT = THREE.ClampToEdgeWrapping;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function cliff(ownedMaterials: Set<THREE.Material>, ownedTextures: Set<THREE.Texture>) {
   const group = new THREE.Group();
   const rim = [
     [-2.56, -3],
@@ -110,7 +188,12 @@ function cliff() {
   }
   layer(0.12, 0, 0x97d63d);
   // Split each face into uneven facets, sloping the bluff back below the lip.
-  const points: number[] = [];
+  const points: number[] = [],
+    uvs: number[] = [];
+  const push = (p: number[]) => {
+    points.push(p[0], p[1], p[2]);
+    uvs.push(((p[0] + 3.2) / 5) * 2.2, (p[1] + 2.4) / 2.4);
+  };
   for (let i = 0; i < rim.length; i++) {
     const [x, z] = rim[i],
       [u, v] = rim[(i + 1) % rim.length];
@@ -119,17 +202,20 @@ function cliff() {
     const c = [x * 0.72 - 0.88, -2.4, z * 0.7],
       d = [u * 0.72 - 0.88, -2.4, v * 0.7];
     const mid = [(x + u) / 2 - 0.18, -0.47 + 0.17 * Math.sin(i * 7), (z + v) / 2 + 0.22];
-    points.push(...a, ...b, ...mid, ...a, ...mid, ...c, ...c, ...mid, ...d, ...mid, ...b, ...d);
+    for (const p of [a, b, mid, a, mid, c, c, mid, d, mid, b, d]) push(p);
   }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
+  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
   geo.computeVertexNormals();
-  group.add(
-    new THREE.Mesh(
-      geo,
-      new THREE.MeshStandardMaterial({ color: 0xcb7850, side: THREE.DoubleSide, flatShading: true }),
-    ),
-  );
+  // Clone the cached 3-step toon material so the title cliff uses the same cel ramp as gameplay.
+  const cliffMat = toon(0xffffff).clone();
+  const cliffMap = cliffPrintTexture();
+  cliffMat.map = cliffMap;
+  cliffMat.side = THREE.DoubleSide;
+  ownedMaterials.add(cliffMat);
+  ownedTextures.add(cliffMap);
+  group.add(new THREE.Mesh(geo, cliffMat));
   return group;
 }
 
@@ -141,16 +227,22 @@ export class TitleScene {
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ vertexColors: true }),
   );
+  /** GPU resources owned exclusively by this diorama (shared material caches are left untouched). */
+  private ownedMaterials = new Set<THREE.Material>();
+  private ownedTextures = new Set<THREE.Texture>();
+  private retainedGeometries = new Set<THREE.BufferGeometry>();
   private sky = new THREE.Group();
   private sun = new THREE.Group();
-  private peak = mountain(0x85bce7, 0x5895d1);
+  private peak = mountain(0x85bce7, 0x5895d1, this.ownedMaterials);
   private clouds: THREE.Group[] = [];
   private gary = makeGary();
   private friend = marmot();
   private time = 0;
+  private disposed = false;
 
   constructor() {
     const { scene, camera, sky, stage, sun, gary, friend } = this;
+    this.ownedMaterials.add(this.backdrop.material as THREE.Material);
     scene.add(camera, stage, new THREE.HemisphereLight(0xfff9f0, 0xc7d6ff, 1.68));
     const key = place(scene, new THREE.DirectionalLight(0xffedcf, 2.12), 4, 7, 3);
     key.castShadow = true;
@@ -167,21 +259,19 @@ export class TitleScene {
     place(sky, this.backdrop, 0, 0, -60);
     sky.add(this.peak, sun);
     for (let i = 0; i < 8; i++) {
-      const m = mountain(0xb5ddf4, 0x95c5ed);
+      const m = mountain(0xb5ddf4, 0x95c5ed, this.ownedMaterials);
       place(sky, m, (i - 3) * 2.6, 0.35 + 0.65 * Math.cos(i * 4), -44 - i * 0.9).scale.set(4, 4.8, 3);
     }
     // Low foothills break up the long slopes behind the ledge.
     for (let i = 0; i < 7; i++) {
-      const hill = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(1),
-        new THREE.MeshBasicMaterial({
-          color: i % 2 ? 0x78b5cd : 0x8bc6dd,
-        }),
-      );
+      const mat = new THREE.MeshBasicMaterial({ color: i % 2 ? 0x78b5cd : 0x8bc6dd });
+      this.ownedMaterials.add(mat);
+      const hill = new THREE.Mesh(new THREE.DodecahedronGeometry(1), mat);
       hill.rotation.z = 0.32 * Math.sin(i * 24);
       place(sky, hill, (i - 3) * 2, -3.2 + 0.38 * Math.sin(i * 5), -30 + i).scale.set(2.4, 1.98, 1);
     }
     const gold = new THREE.MeshBasicMaterial({ color: 0xffdb57 });
+    this.ownedMaterials.add(gold);
     for (let i = 1; i <= 12; i++) {
       const glow = new THREE.MeshBasicMaterial({
         color: 0xffef96,
@@ -189,6 +279,7 @@ export class TitleScene {
         opacity: 0.066,
         depthWrite: false,
       });
+      this.ownedMaterials.add(glow);
       place(sun, new THREE.Mesh(new THREE.CircleGeometry(0.26 + i * 0.03, 48), glow), 0, 0, -0.1);
     }
     sun.add(new THREE.Mesh(new THREE.SphereGeometry(0.26, 32, 24), gold));
@@ -201,9 +292,16 @@ export class TitleScene {
       this.clouds.push(
         place(sky, makeCloud(0.25 + 0.05 * (i % 3), i), 0, [1.84, 1.46, -0.55, -1.72, -0.9][i], -23 - i),
       );
-    this.clouds.forEach((c) => (c.scale.x *= 2.1));
+    this.clouds.forEach((c) => {
+      c.scale.x *= 2.1;
+      // Cloud meshes reuse the preloaded asset cache's geometries/materials; keep them alive.
+      c.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh) this.retainedGeometries.add(m.geometry);
+      });
+    });
     const decor = new THREE.Group();
-    decor.add(cliff());
+    decor.add(cliff(this.ownedMaterials, this.ownedTextures));
     const tent = place(decor, makeCampTent(), -1.53, 0, -0.95);
     tent.scale.setScalar(0.5);
     tent.rotation.y = 0.63;
@@ -249,9 +347,20 @@ export class TitleScene {
         place(flower, part(petal, 0xffb612, { outline: false }), 0, 0, 0.018);
       }
     }
-    stage.add(bakeStatic(decor), gary.root, friend.root);
-    place(stage, makeContactShadow(0.72, 0.39), 0, 0.009, 0);
-    place(stage, makeContactShadow(0.41, 0.29), 1, 0.009, -0.09);
+    const bakedDecor = bakeStatic(decor);
+    blade.dispose();
+    petal.dispose();
+    stage.add(bakedDecor, gary.root, friend.root);
+    // Gary shares module-level geometries and outlineGeoCache buffers with gameplay GaryView/SouvenirView.
+    gary.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) this.retainedGeometries.add(m.geometry);
+    });
+    const friendShadow = place(stage, makeContactShadow(0.72, 0.39), 0, 0.009, 0);
+    const garyShadow = place(stage, makeContactShadow(0.41, 0.29), 1, 0.009, -0.09);
+    // Contact-shadow geometry/material are shared with the gameplay scene.
+    this.retainedGeometries.add(friendShadow.geometry);
+    this.retainedGeometries.add(garyShadow.geometry);
     friend.root.position.set(1, 0, -0.09);
     gary.body.rotation.y = 1.22;
     gary.hipL.rotation.x = 0.33;
@@ -262,7 +371,31 @@ export class TitleScene {
     gary.pupilR.position.y += 0.016;
   }
 
+  /** Free every GPU resource owned by the title diorama (called when gameplay starts). */
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    const geometries = new Set<THREE.BufferGeometry>();
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      if (mesh.geometry && !this.retainedGeometries.has(mesh.geometry)) geometries.add(mesh.geometry);
+    });
+    for (const geometry of geometries) geometry.dispose();
+    for (const material of this.ownedMaterials) material.dispose();
+    for (const texture of this.ownedTextures) texture.dispose();
+    this.scene.traverse((obj) => {
+      const light = obj as THREE.Light;
+      if (light.isLight && 'shadow' in light) (light as THREE.DirectionalLight).shadow.dispose();
+    });
+    this.ownedMaterials.clear();
+    this.ownedTextures.clear();
+    this.retainedGeometries.clear();
+    this.scene.clear();
+  }
+
   render(renderer: THREE.WebGLRenderer, dt: number) {
+    if (this.disposed) return;
     const { camera, sky, stage, sun, gary: g, friend: f } = this;
     const canvas = renderer.domElement;
     const aspect = canvas.width / canvas.height;

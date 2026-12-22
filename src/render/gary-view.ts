@@ -43,6 +43,7 @@ export class GaryView {
   private axis = new THREE.Vector3();
   private tmpM = new THREE.Matrix4();
   private headBox = new THREE.Box3();
+  private starsHead = new THREE.Vector3();
 
   constructor(scene: THREE.Scene) {
     scene.add(this.shadow);
@@ -63,12 +64,14 @@ export class GaryView {
       this.breath.push(puff);
     }
     this.rig.root.updateMatrixWorld(true);
-    this.pelvisUp = this.rig.hips.getWorldPosition(new THREE.Vector3()).y;
+    this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
   }
 
   /** World position of the top of his head (for speech bubbles). */
   headWorld(out: THREE.Vector3) {
-    return this.rig.head.getWorldPosition(out).add(new THREE.Vector3(0, 0.95, 0));
+    this.rig.head.getWorldPosition(out);
+    out.y += 0.95;
+    return out;
   }
 
   onEvents(events: SimEvent[], sim: Sim) {
@@ -240,10 +243,11 @@ export class GaryView {
     const r = this.rig;
     this.stars.visible = on;
     if (!on) return;
-    const head = new THREE.Vector3();
+    const head = this.starsHead;
     r.head.getWorldPosition(head);
     r.root.worldToLocal(head);
-    this.stars.position.copy(head).add(new THREE.Vector3(0, 0.55, 0));
+    this.stars.position.copy(head);
+    this.stars.position.y += 0.55;
     this.stars.children.forEach((s, i) => {
       const a = t * 4 + (i * Math.PI * 2) / 3;
       s.position.set(Math.cos(a) * 0.35, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.35);

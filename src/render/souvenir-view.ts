@@ -11,6 +11,7 @@ import { toX, toY } from './coords';
 export class SouvenirView {
   private group = new THREE.Group();
   private items = new Map<number, THREE.Group>();
+  private live = new Set<number>();
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
@@ -22,7 +23,8 @@ export class SouvenirView {
   }
 
   update(sim: Sim) {
-    const live = new Set<number>();
+    const live = this.live;
+    live.clear();
     for (const s of sim.souvenirs) {
       live.add(s.id);
       let g = this.items.get(s.id);

@@ -10,14 +10,14 @@ import './tune.css';
  * can make them permanent in config.ts.
  */
 
-const STORE = 'keep-gary-alive.tuning';
+export const TUNING_STORAGE_KEY = 'keep-gary-alive.tuning';
 const PANEL_WIDTH = 360;
 const KNOBS = knobs(TUNING);
 const DOCS = parseConfigDocs(configSource);
 /** Values as written in config.ts, captured before any saved tuning is applied. */
 const DEFAULTS = new Map(KNOBS.map(([path, obj, key]) => [path, obj[key]]));
 
-const SECTION_TITLES: Record<string, string> = {
+export const SECTION_TITLES: Record<string, string> = {
   GARY: 'Gary',
   POND: 'Ponds',
   BEAR: 'Bears',
@@ -33,11 +33,45 @@ const SECTION_TITLES: Record<string, string> = {
   'POWERS.boulder': 'Power: boulder from the sky',
   SHRINES: 'Shrines (checkpoints)',
   RAGDOLL: 'Deaths and ragdoll',
+  CHALLENGE: 'Challenge modifiers',
+  REVIEW: 'Performance review',
 };
+
+/** Parse stored tuning defensively: storage may hold null, primitives, arrays or malformed JSON. */
+export function parseSavedTuning(raw: string | null): Record<string, number> {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const saved: Record<string, number> = {};
+    for (const [path, value] of Object.entries(parsed)) {
+      if (typeof value === 'number' && Number.isFinite(value)) saved[path] = value;
+    }
+    return saved;
+  } catch {
+    return {};
+  }
+}
+
+export function writeSavedTuning(saved: Record<string, number>) {
+  try {
+    localStorage.setItem(TUNING_STORAGE_KEY, JSON.stringify(saved));
+  } catch {
+    // Tuning still applies for this session when storage is unavailable or full.
+  }
+}
+
+export function clearSavedTuning() {
+  try {
+    localStorage.removeItem(TUNING_STORAGE_KEY);
+  } catch {
+    // Ignore storage errors when storage is unavailable.
+  }
+}
 
 function loadSaved(): Record<string, number> {
   try {
-    return JSON.parse(localStorage.getItem(STORE) ?? '{}');
+    return parseSavedTuning(localStorage.getItem(TUNING_STORAGE_KEY));
   } catch {
     return {};
   }
@@ -173,7 +207,7 @@ export class TunePanel {
   private persist() {
     const saved: Record<string, number> = {};
     for (const [path, , v] of this.changes()) saved[path] = v;
-    localStorage.setItem(STORE, JSON.stringify(saved));
+    writeSavedTuning(saved);
   }
 
   private refreshStatus() {
@@ -207,7 +241,7 @@ export class TunePanel {
       obj[key] = DEFAULTS.get(path)!;
       this.sync(path);
     }
-    localStorage.removeItem(STORE);
+    clearSavedTuning();
     this.out.classList.remove('show');
   }
 

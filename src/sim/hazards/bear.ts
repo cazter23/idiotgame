@@ -153,6 +153,9 @@ export class Bear implements Hazard {
   reset() {
     Matter.Body.setPosition(this.body, { x: (this.def.minX + this.def.maxX) / 2, y: this.def.y });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+    this.dir = 1;
+    this.fleeDir = 1;
+    this.driveVx = 0;
     this.scaredUntil = 0;
     this.maulAt = -1e9;
   }

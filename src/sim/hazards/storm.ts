@@ -109,7 +109,8 @@ export class StormCloud implements Hazard {
       if (rod.label === 'pillar') ctx.powers.sinkPillar(rod);
       // The bang right next to him knocks the sparkles clean out of his head.
       g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs);
-      ctx.message('The lightning hit your pillar instead.');
+      const what = rod.label === 'pillar' ? 'your pillar' : rod.label === 'godBoulder' ? 'your boulder' : 'a boulder';
+      ctx.message(`The lightning hit ${what} instead.`);
       return;
     }
     this.lastStrike = { at: now, x: g.x, y: top };

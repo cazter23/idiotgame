@@ -3,15 +3,30 @@ import type { Sim } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { BiomeMap } from './biomes';
 import { fromX, toX, toY } from './coords';
-import { toon } from './materials';
+import { toonRamp } from './materials';
+
+type QualityLevel = 'low' | 'medium' | 'high';
 
 const PARTICLE_COUNT = 110;
+const MAX_BUTTERFLIES = 8;
+const BIRD_COUNT = 4;
+const SMOKE_COUNT = 6;
+
 const MEADOW_MOTE = new THREE.Color(0xfff6c4);
 const ALPINE_WISP = new THREE.Color(0xd8c882);
 const RIDGE_SPINDRIFT = new THREE.Color(0xf2f8ff);
 const BIRD_BASE = new THREE.Color(0x303b52);
+const BUTTERFLY_PALETTE = [0xfff3b0, 0x9ce2ff, 0xffb48a] as const;
 
-function softCircleTexture() {
+const ambientByScene = new WeakMap<THREE.Scene, AmbientLife>();
+
+/** Forward WorldView quality preset changes to the AmbientLife registered on the same scene. */
+export function setAmbientQualityForScene(scene: THREE.Scene, q: QualityLevel) {
+  ambientByScene.get(scene)?.setQuality(q);
+}
+
+function softCircleTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
   const size = 32;
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -27,21 +42,16 @@ function softCircleTexture() {
   return tex;
 }
 
-interface Butterfly {
-  group: THREE.Group;
-  wingL: THREE.Mesh;
-  wingR: THREE.Mesh;
-  mat: THREE.Material;
+interface ButterflyData {
+  color: THREE.Color;
   baseX: number;
   baseY: number;
   baseZ: number;
   phase: number;
 }
 
-interface Bird {
-  group: THREE.Group;
-  wingL: THREE.Mesh;
-  wingR: THREE.Mesh;
+interface BirdData {
+  scale: number;
   offsetX: number;
   baseYOffset: number;
   z: number;
@@ -49,31 +59,49 @@ interface Bird {
   phase: number;
 }
 
+// Reusable scratch transforms (zero per-frame allocations).
+const _zero = new THREE.Vector3(0, 0, 0);
+const _one = new THREE.Vector3(1, 1, 1);
+const _flipX = new THREE.Vector3(-1, 1, 1);
+const _identQuat = new THREE.Quaternion();
+const _pos = new THREE.Vector3();
+const _scale = new THREE.Vector3();
+const _euler = new THREE.Euler();
+const _quat = new THREE.Quaternion();
+const _parentMat = new THREE.Matrix4();
+const _wingMat = new THREE.Matrix4();
+const _outMat = new THREE.Matrix4();
+
 /**
  * Lightweight living-world ambience: biome-adaptive pollen/wisps/spindrift,
- * meadow butterflies, distant gliding valley birds, and rising base-camp smoke.
+ * instanced meadow butterflies, distant gliding valley birds, and rising base-camp smoke
+ * (at most 4 draw calls total on high/medium, 0 on low).
  */
 export class AmbientLife {
   private group = new THREE.Group();
+  private driftGeo: THREE.BufferGeometry;
   private driftPos = new THREE.BufferAttribute(new Float32Array(PARTICLE_COUNT * 3), 3);
-  private driftMat = new THREE.PointsMaterial({
-    size: 0.19,
-    map: softCircleTexture(),
-    alphaTest: 0.04,
-    transparent: true,
-    opacity: 0.72,
-    depthWrite: false,
-    color: MEADOW_MOTE.getHex(),
-  });
+  private driftTex = softCircleTexture();
+  private driftMat: THREE.PointsMaterial;
   private driftPoints: THREE.Points;
   private driftPhase = 0;
 
   private wingGeo: THREE.ShapeGeometry;
-  private butterflies: Butterfly[] = [];
-  private birds: Bird[] = [];
+  private butterflyMat: THREE.MeshToonMaterial;
+  private butterflyMesh: THREE.InstancedMesh;
+  private butterflies: ButterflyData[] = [];
+
+  private birdWingGeo: THREE.BufferGeometry;
   private birdMat = new THREE.MeshBasicMaterial({ color: BIRD_BASE.getHex(), side: THREE.DoubleSide });
-  private smokePuffs: THREE.Mesh[] = [];
+  private birdMesh: THREE.InstancedMesh;
+  private birds: BirdData[] = [];
+
+  private smokeGeo: THREE.SphereGeometry;
+  private smokeMat: THREE.MeshToonMaterial;
+  private smokeMesh: THREE.InstancedMesh;
   private smokeOrigin = new THREE.Vector3();
+
+  private quality: QualityLevel = 'high';
   private levelId = '';
   private biomes: BiomeMap;
 
@@ -81,62 +109,92 @@ export class AmbientLife {
     this.biomes = biomes;
 
     // 1) Single-draw-call biome-adaptive ambient particles wrapped in camera space.
-    const driftGeo = new THREE.BufferGeometry();
-    driftGeo.setAttribute('position', this.driftPos);
-    this.driftPoints = new THREE.Points(driftGeo, this.driftMat);
+    this.driftMat = new THREE.PointsMaterial({
+      size: 0.19,
+      map: this.driftTex,
+      alphaTest: 0.04,
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+      color: MEADOW_MOTE.getHex(),
+    });
+    this.driftGeo = new THREE.BufferGeometry();
+    this.driftGeo.setAttribute('position', this.driftPos);
+    this.driftPoints = new THREE.Points(this.driftGeo, this.driftMat);
     this.driftPoints.frustumCulled = false;
     this.group.add(this.driftPoints);
 
-    // 2) Shared butterfly wing shape (instances are rebuilt per level).
+    // 2) Instanced meadow butterflies (1 draw call + 1 shared toon material with per-instance colours).
     const wingShape = new THREE.Shape();
     wingShape.moveTo(0, 0);
     wingShape.quadraticCurveTo(0.11, 0.13, 0.16, 0.02);
     wingShape.quadraticCurveTo(0.12, -0.09, 0, -0.02);
     this.wingGeo = new THREE.ShapeGeometry(wingShape);
+    this.butterflyMat = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: toonRamp,
+      side: THREE.DoubleSide,
+    });
+    this.butterflyMesh = new THREE.InstancedMesh(this.wingGeo, this.butterflyMat, MAX_BUTTERFLIES * 2);
+    this.butterflyMesh.frustumCulled = false;
+    this.butterflyMesh.castShadow = false;
+    this.butterflyMesh.receiveShadow = false;
+    // Prime instanceColor buffer upfront so WebGL compiles with USE_INSTANCING_COLOR from frame 1.
+    const initCol = new THREE.Color(BUTTERFLY_PALETTE[0]);
+    for (let i = 0; i < MAX_BUTTERFLIES * 2; i++) this.butterflyMesh.setColorAt(i, initCol);
+    this.butterflyMesh.count = 0;
+    this.butterflyMesh.visible = false;
+    this.group.add(this.butterflyMesh);
 
-    // 3) Distant gliding mountain birds high in the valley/alpine sky.
-    const birdWing = new THREE.BufferGeometry();
-    birdWing.setAttribute(
+    // 3) Instanced distant gliding mountain birds high in the valley/alpine sky (1 draw call).
+    this.birdWingGeo = new THREE.BufferGeometry();
+    this.birdWingGeo.setAttribute(
       'position',
       new THREE.Float32BufferAttribute([0, 0, 0, 1.15, 0.18, 0.15, 0.55, -0.1, -0.22], 3),
     );
-    birdWing.computeVertexNormals();
-    for (let i = 0; i < 4; i++) {
-      const g = new THREE.Group();
-      const wingL = new THREE.Mesh(birdWing, this.birdMat);
-      wingL.scale.x = -1;
-      const wingR = new THREE.Mesh(birdWing, this.birdMat);
-      g.add(wingL, wingR);
-      g.scale.setScalar(0.85 + (i % 3) * 0.22);
+    this.birdWingGeo.computeVertexNormals();
+    this.birdMesh = new THREE.InstancedMesh(this.birdWingGeo, this.birdMat, BIRD_COUNT * 2);
+    this.birdMesh.frustumCulled = false;
+    this.birdMesh.castShadow = false;
+    this.birdMesh.receiveShadow = false;
+    this.group.add(this.birdMesh);
+    for (let i = 0; i < BIRD_COUNT; i++) {
       this.birds.push({
-        group: g,
-        wingL,
-        wingR,
+        scale: 0.85 + (i % 3) * 0.22,
         offsetX: i * 16,
         baseYOffset: 7.5 + (i % 3) * 2.4,
         z: -85 - i * 5.0,
         speed: (i % 2 === 0 ? 1 : -1) * (1.8 + (i % 3) * 0.5),
         phase: i * 1.9,
       });
-      this.group.add(g);
     }
 
-    // 4) Rising base-camp campfire smoke (6 pooled shared-geometry puffs, zero leaks).
-    const smokeGeo = new THREE.SphereGeometry(0.18, 7, 5);
-    const smokeMat = new THREE.MeshToonMaterial({
+    // 4) Instanced rising base-camp campfire smoke with shared 3-step toon ramp (1 draw call).
+    this.smokeGeo = new THREE.SphereGeometry(0.18, 7, 5);
+    this.smokeMat = new THREE.MeshToonMaterial({
       color: 0xeaf0f5,
+      gradientMap: toonRamp,
       transparent: true,
       opacity: 0.42,
       depthWrite: false,
     });
-    for (let i = 0; i < 6; i++) {
-      const puff = new THREE.Mesh(smokeGeo, smokeMat);
-      this.smokePuffs.push(puff);
-      this.group.add(puff);
-    }
+    this.smokeMesh = new THREE.InstancedMesh(this.smokeGeo, this.smokeMat, SMOKE_COUNT);
+    this.smokeMesh.frustumCulled = false;
+    this.smokeMesh.castShadow = false;
+    this.smokeMesh.receiveShadow = false;
+    this.group.add(this.smokeMesh);
 
     this.placeForLevel(sim, biomes);
     scene.add(this.group);
+    ambientByScene.set(scene, this);
+  }
+
+  /** Scale ambient ambience by quality preset (hidden on low, trimmed on medium, full on high). */
+  setQuality(q: QualityLevel) {
+    this.quality = q;
+    this.group.visible = q !== 'low';
+    const particleCount = q === 'medium' ? Math.floor(PARTICLE_COUNT / 2) : PARTICLE_COUNT;
+    this.driftGeo.setDrawRange(0, particleCount);
   }
 
   /** Reposition butterflies and base-camp smoke only when switching to a different mountain. */
@@ -148,40 +206,30 @@ export class AmbientLife {
   private placeForLevel(sim: Sim, biomes: BiomeMap) {
     this.levelId = sim.level.id;
     this.biomes = biomes;
-
-    for (const b of this.butterflies) {
-      this.group.remove(b.group);
-      b.mat.dispose();
-    }
     this.butterflies = [];
 
     // Meadow cartoon butterflies spaced across the meadow biome, skipping ponds and chasms.
-    const colors = [0xfff3b0, 0x9ce2ff, 0xffb48a];
     const zPattern = [-1.9, -2.6, -1.7, -3.1, -2.2, -2.8];
     const gaps = [...sim.level.ponds, ...sim.level.chasms];
     const meadowStart = sim.level.start.x + 240;
     const meadowEnd = Math.min(sim.level.summitX - 150, biomes.alpineX - 240);
     const span = meadowEnd - meadowStart;
-    const count = span > 200 ? Math.max(2, Math.min(8, Math.round(span / 320))) : 0;
+    const count = span > 200 ? Math.max(2, Math.min(MAX_BUTTERFLIES, Math.round(span / 320))) : 0;
     let idx = 0;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
       const sx = meadowStart + span * t;
       if (gaps.some((g) => sx > g.x1 - 50 && sx < g.x2 + 50)) continue;
       const z = zPattern[idx % zPattern.length];
-      const mat = toon(colors[idx % colors.length]).clone();
-      mat.side = THREE.DoubleSide;
-      const g = new THREE.Group();
-      const wingL = new THREE.Mesh(this.wingGeo, mat);
-      wingL.rotation.y = Math.PI;
-      const wingR = new THREE.Mesh(this.wingGeo, mat);
-      g.add(wingL, wingR);
       const baseX = toX(sx);
       const baseY = toY(sim.terrain.heightAt(sx)) + 0.95 + (idx % 3) * 0.25;
-      g.position.set(baseX, baseY, z);
-      g.rotation.y = 0.4;
-      this.butterflies.push({ group: g, wingL, wingR, mat, baseX, baseY, baseZ: z, phase: idx * 1.37 });
-      this.group.add(g);
+      this.butterflies.push({
+        color: new THREE.Color(BUTTERFLY_PALETTE[idx % BUTTERFLY_PALETTE.length]),
+        baseX,
+        baseY,
+        baseZ: z,
+        phase: idx * 1.37,
+      });
       idx++;
     }
 
@@ -194,6 +242,8 @@ export class AmbientLife {
   }
 
   update(center: THREE.Vector3, dt: number, t: number) {
+    if (this.quality === 'low') return;
+
     const sx = fromX(center.x);
     const { alpine, ridge } = this.biomes.blendAt(sx);
 
@@ -207,7 +257,8 @@ export class AmbientLife {
 
     this.driftPoints.position.copy(center);
     const wrap = THREE.MathUtils.euclideanModulo;
-    for (let i = 0; i < PARTICLE_COUNT; i++) {
+    const activeParticles = this.quality === 'medium' ? Math.floor(PARTICLE_COUNT / 2) : PARTICLE_COUNT;
+    for (let i = 0; i < activeParticles; i++) {
       const speedMul = 0.7 + (i % 7) * 0.12;
       const x = wrap(i * 4.71 - center.x + this.driftPhase * windSpeedX * speedMul + Math.sin(t + i) * 0.35, 38) - 19;
       const y = wrap(i * 3.13 - center.y + this.driftPhase * windSpeedY * speedMul + Math.cos(t * 1.1 + i) * 0.3, 14) - 6.5;
@@ -216,49 +267,114 @@ export class AmbientLife {
     }
     this.driftPos.needsUpdate = true;
 
-    // Meadow butterflies fluttering in figure-8s (culled when far off-screen).
+    // Meadow butterflies fluttering in figure-8s (packed into 1 InstancedMesh draw call).
+    let wingSlot = 0;
     for (const b of this.butterflies) {
-      b.group.visible = Math.abs(b.baseX - center.x) < 18;
-      if (!b.group.visible) continue;
+      if (Math.abs(b.baseX - center.x) >= 18) continue;
       const p = t * 1.45 + b.phase;
-      b.group.position.set(
+      _pos.set(
         b.baseX + Math.sin(p) * 0.65,
         b.baseY + Math.sin(p * 2) * 0.24,
         b.baseZ + Math.cos(p) * 0.28,
       );
-      b.group.rotation.y = Math.cos(p) > 0 ? 0.25 : Math.PI - 0.25;
+      _euler.set(0, Math.cos(p) > 0 ? 0.25 : Math.PI - 0.25, 0);
+      _quat.setFromEuler(_euler);
+      _parentMat.compose(_pos, _quat, _one);
+
       const flap = Math.sin(t * 18 + b.phase) * 0.95;
-      b.wingL.rotation.z = -flap;
-      b.wingR.rotation.z = flap;
+
+      // Left wing (flipped across Y, flapping opposite)
+      _euler.set(0, Math.PI, -flap);
+      _quat.setFromEuler(_euler);
+      _wingMat.compose(_zero, _quat, _one);
+      _outMat.multiplyMatrices(_parentMat, _wingMat);
+      this.butterflyMesh.setMatrixAt(wingSlot, _outMat);
+      this.butterflyMesh.setColorAt(wingSlot, b.color);
+
+      // Right wing
+      _euler.set(0, 0, flap);
+      _quat.setFromEuler(_euler);
+      _wingMat.compose(_zero, _quat, _one);
+      _outMat.multiplyMatrices(_parentMat, _wingMat);
+      this.butterflyMesh.setMatrixAt(wingSlot + 1, _outMat);
+      this.butterflyMesh.setColorAt(wingSlot + 1, b.color);
+
+      wingSlot += 2;
+    }
+    this.butterflyMesh.count = wingSlot;
+    this.butterflyMesh.visible = wingSlot > 0;
+    if (wingSlot > 0) {
+      this.butterflyMesh.instanceMatrix.needsUpdate = true;
+      if (this.butterflyMesh.instanceColor) this.butterflyMesh.instanceColor.needsUpdate = true;
     }
 
-    // Distant mountain birds gliding across the valley sky (fade out above the tree line).
+    // Distant mountain birds gliding across the valley sky (1 InstancedMesh draw call).
     const showBirds = ridge < 0.85;
-    for (const b of this.birds) {
-      b.group.visible = showBirds;
-      if (!showBirds) continue;
-      const bx = center.x + wrap(b.offsetX + t * b.speed - center.x, 120) - 60;
-      const by = center.y + b.baseYOffset + Math.sin(t * 0.6 + b.phase) * 1.2;
-      b.group.position.set(bx, by, b.z);
-      b.group.rotation.y = b.speed > 0 ? 0 : Math.PI;
-      const flap = Math.sin(t * 5.2 + b.phase) * 0.42;
-      b.wingL.rotation.z = -flap;
-      b.wingR.rotation.z = flap;
+    this.birdMesh.visible = showBirds;
+    if (showBirds) {
+      const activeBirds = this.quality === 'medium' ? Math.ceil(this.birds.length / 2) : this.birds.length;
+      for (let i = 0; i < activeBirds; i++) {
+        const b = this.birds[i];
+        const bx = center.x + wrap(b.offsetX + t * b.speed - center.x, 120) - 60;
+        const by = center.y + b.baseYOffset + Math.sin(t * 0.6 + b.phase) * 1.2;
+        _pos.set(bx, by, b.z);
+        _euler.set(0, b.speed > 0 ? 0 : Math.PI, 0);
+        _quat.setFromEuler(_euler);
+        _scale.setScalar(b.scale);
+        _parentMat.compose(_pos, _quat, _scale);
+
+        const flap = Math.sin(t * 5.2 + b.phase) * 0.42;
+
+        // Left wing (mirrored along X)
+        _euler.set(0, 0, -flap);
+        _quat.setFromEuler(_euler);
+        _wingMat.compose(_zero, _quat, _flipX);
+        _outMat.multiplyMatrices(_parentMat, _wingMat);
+        this.birdMesh.setMatrixAt(i * 2, _outMat);
+
+        // Right wing
+        _euler.set(0, 0, flap);
+        _quat.setFromEuler(_euler);
+        _wingMat.compose(_zero, _quat, _one);
+        _outMat.multiplyMatrices(_parentMat, _wingMat);
+        this.birdMesh.setMatrixAt(i * 2 + 1, _outMat);
+      }
+      this.birdMesh.count = activeBirds * 2;
+      this.birdMesh.instanceMatrix.needsUpdate = true;
     }
 
-    // Campfire smoke rising gently from base camp (culled once Gary hikes past the meadow).
+    // Campfire smoke rising gently from base camp (1 InstancedMesh draw call).
     const nearCamp = Math.abs(center.x - this.smokeOrigin.x) < 26;
-    for (let i = 0; i < this.smokePuffs.length; i++) {
-      const puff = this.smokePuffs[i];
-      puff.visible = nearCamp;
-      if (!nearCamp) continue;
-      const u = (t * 0.34 + i / this.smokePuffs.length) % 1;
-      puff.position.set(
-        this.smokeOrigin.x + Math.sin(u * 5 + i) * 0.14 + u * 0.32,
-        this.smokeOrigin.y + u * 2.35,
-        this.smokeOrigin.z + Math.cos(u * 4 + i) * 0.08,
-      );
-      puff.scale.setScalar(Math.max(0.01, Math.sin(u * Math.PI) * (0.55 + u * 1.15)));
+    this.smokeMesh.visible = nearCamp;
+    if (nearCamp) {
+      for (let i = 0; i < SMOKE_COUNT; i++) {
+        const u = (t * 0.34 + i / SMOKE_COUNT) % 1;
+        _pos.set(
+          this.smokeOrigin.x + Math.sin(u * 5 + i) * 0.14 + u * 0.32,
+          this.smokeOrigin.y + u * 2.35,
+          this.smokeOrigin.z + Math.cos(u * 4 + i) * 0.08,
+        );
+        _scale.setScalar(Math.max(0.01, Math.sin(u * Math.PI) * (0.55 + u * 1.15)));
+        _outMat.compose(_pos, _identQuat, _scale);
+        this.smokeMesh.setMatrixAt(i, _outMat);
+      }
+      this.smokeMesh.instanceMatrix.needsUpdate = true;
     }
+  }
+
+  dispose() {
+    this.driftGeo.dispose();
+    this.driftMat.dispose();
+    this.driftTex?.dispose();
+    this.wingGeo.dispose();
+    this.butterflyMat.dispose();
+    this.butterflyMesh.dispose();
+    this.birdWingGeo.dispose();
+    this.birdMat.dispose();
+    this.birdMesh.dispose();
+    this.smokeGeo.dispose();
+    this.smokeMat.dispose();
+    this.smokeMesh.dispose();
+    this.group.removeFromParent();
   }
 }

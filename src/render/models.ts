@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { DeathKind } from '../sim/gary';
 import type { PowerKind } from '../sim/powers';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from './biomes';
-import { makeContactShadow, outline, part, toon, toonCraft, type CraftGrain } from './materials';
+import { makeContactShadow, outline, part, toon, toonCraft, toonRamp, toonVertexColors, type CraftGrain } from './materials';
 import { cloneAsset, type AssetId } from './assets';
 
 // 3D models for the bear, boulders and props (Gary's is in gary-model.ts). Environment scenery clones
@@ -37,6 +38,71 @@ function facet(geo: THREE.BufferGeometry) {
   const g = geo.index ? geo.toNonIndexed() : geo;
   g.computeVertexNormals();
   return g;
+}
+
+interface BakedPart {
+  geo: THREE.BufferGeometry;
+  mat: THREE.Material;
+  castShadow: boolean;
+  receiveShadow: boolean;
+}
+
+/**
+ * Merge rigid child meshes under a rig pivot by (material, shadow flags) into reusable cached meshes.
+ * Preserves bucket insertion order so the primary coat/fill mesh stays at index 0.
+ */
+function bakeRigidGroup(src: THREE.Group): BakedPart[] {
+  src.updateMatrixWorld(true);
+  const buckets = new Map<
+    string,
+    { mat: THREE.Material; castShadow: boolean; receiveShadow: boolean; geos: THREE.BufferGeometry[] }
+  >();
+  src.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh || Array.isArray(m.material)) return;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    const mat = m.material as THREE.MeshToonMaterial;
+    const hasMap = Boolean(mat.map);
+    const hasColors = Boolean(mat.vertexColors);
+    for (const name of Object.keys(g.attributes)) {
+      if (
+        name !== 'position' &&
+        name !== 'normal' &&
+        !(hasMap && name === 'uv') &&
+        !(hasColors && name === 'color')
+      ) {
+        g.deleteAttribute(name);
+      }
+    }
+    g.applyMatrix4(m.matrixWorld);
+    if (!g.attributes.normal) g.computeVertexNormals();
+    const key = `${m.material.uuid}|${m.castShadow ? 1 : 0}|${m.receiveShadow ? 1 : 0}`;
+    let entry = buckets.get(key);
+    if (!entry) {
+      entry = { mat: m.material, castShadow: m.castShadow, receiveShadow: m.receiveShadow, geos: [] };
+      buckets.set(key, entry);
+    }
+    entry.geos.push(g);
+  });
+  const out: BakedPart[] = [];
+  for (const { mat, castShadow, receiveShadow, geos } of buckets.values()) {
+    const merged = mergeGeometries(geos, false);
+    for (const g of geos) g.dispose();
+    if (!merged) continue;
+    merged.computeBoundingBox();
+    merged.computeBoundingSphere();
+    out.push({ geo: merged, mat, castShadow, receiveShadow });
+  }
+  return out;
+}
+
+function addBakedParts(target: THREE.Group, parts: readonly BakedPart[]) {
+  for (const p of parts) {
+    const m = new THREE.Mesh(p.geo, p.mat);
+    m.castShadow = p.castShadow;
+    m.receiveShadow = p.receiveShadow;
+    target.add(m);
+  }
 }
 
 // ------------------------------------------------------------------ Bear
@@ -81,102 +147,154 @@ const BEAR_PALETTES = {
   alpine: { coat: 0x736358, belly: 0xb6a492, snout: 0xc9b8a4, earInner: 0xb88b7d, brow: 0x3b312b, claw: 0xf4ecd8 },
 } as const;
 
-/** A chunky sculpted storybook bear, built facing +x. Body size matches the 74x44 px physics box. */
-export function makeBear(alpine = false): BearRig {
-  const pal = alpine ? BEAR_PALETTES.alpine : BEAR_PALETTES.meadow;
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
+interface BearBaked {
+  body: BakedPart[];
+  head: BakedPart[];
+  jaw: BakedPart[];
+  leg: BakedPart[];
+}
 
-  const torso = craftPart(BEAR_GEO.torso, pal.coat, 'fur', { outline: 0.035 });
+const bearBakedCache: { meadow?: BearBaked; alpine?: BearBaked } = {};
+
+function getBearBaked(alpine: boolean): BearBaked {
+  const key = alpine ? 'alpine' : 'meadow';
+  const existing = bearBakedCache[key];
+  if (existing) return existing;
+
+  const pal = BEAR_PALETTES[key];
+
+  // Rigid body parts (torso first so body.children[0] keeps the coat material).
+  const bodySrc = new THREE.Group();
+  const torso = craftPart(BEAR_GEO.torso, pal.coat, 'fur', { outline: 0.032 });
   torso.scale.set(1.58, 0.94, 0.96);
   torso.position.y = 0.04;
-  body.add(torso);
+  bodySrc.add(torso);
 
   const belly = craftPart(BEAR_GEO.belly, pal.belly, 'fur', { outline: false });
   belly.scale.set(1.18, 0.72, 0.78);
   belly.position.set(0.12, -0.1, 0);
-  body.add(belly);
+  bodySrc.add(belly);
 
   const chest = craftPart(BEAR_GEO.chest, pal.belly, 'fur', { outline: false });
   chest.scale.set(0.9, 1.0, 0.96);
   chest.position.set(0.48, 0.02, 0);
-  body.add(chest);
+  bodySrc.add(chest);
 
-  const hump = craftPart(BEAR_GEO.hump, pal.coat, 'fur', { outline: 0.028 });
+  const hump = craftPart(BEAR_GEO.hump, pal.coat, 'fur', { outline: 0.032 });
   hump.scale.set(1.3, 0.85, 0.9);
   hump.position.set(0.26, 0.34, 0);
-  body.add(hump);
+  bodySrc.add(hump);
 
   if (alpine) {
     // Frost-dusted shoulder tuft distinguishes the high-mountain grizzly at a glance.
     const frost = craftPart(BEAR_GEO.hump, 0xdde5ec, 'fur', { outline: false });
     frost.scale.set(0.92, 0.36, 0.72);
     frost.position.set(0.24, 0.51, 0);
-    body.add(frost);
+    bodySrc.add(frost);
   }
 
-  const tail = craftPart(BEAR_GEO.tail, pal.coat, 'fur', { outline: 0.025, castShadow: false });
+  const tail = craftPart(BEAR_GEO.tail, pal.coat, 'fur', { outline: 0.032, castShadow: false });
   tail.position.set(-0.82, 0.08, 0);
-  body.add(tail);
+  bodySrc.add(tail);
 
-  const head = new THREE.Group();
-  head.position.set(0.74, 0.28, 0);
-  body.add(head);
-
-  const skull = craftPart(BEAR_GEO.head, pal.coat, 'fur', { outline: 0.032 });
+  // Rigid head parts (skull, ears, cheeks, snout, nose, upper teeth).
+  const headSrc = new THREE.Group();
+  const skull = craftPart(BEAR_GEO.head, pal.coat, 'fur', { outline: 0.026 });
   skull.scale.set(1.06, 0.96, 1.0);
-  head.add(skull);
+  headSrc.add(skull);
 
   for (const z of [-0.22, 0.22]) {
-    const ear = craftPart(BEAR_GEO.ear, pal.coat, 'fur', { outline: 0.024, castShadow: false });
+    const ear = craftPart(BEAR_GEO.ear, pal.coat, 'fur', { outline: 0.026, castShadow: false });
     ear.scale.set(0.7, 1.0, 1.0);
     ear.position.set(-0.08, 0.29, z);
     const pad = new THREE.Mesh(BEAR_GEO.earInner, toon(pal.earInner));
     pad.scale.set(0.55, 0.9, 0.9);
     pad.position.set(0.04, 0, 0);
     ear.add(pad);
-    head.add(ear);
+    headSrc.add(ear);
   }
 
   for (const z of [-0.24, 0.24]) {
-    const cheek = craftPart(BEAR_GEO.cheek, pal.belly, 'fur', { outline: 0.02, castShadow: false });
+    const cheek = craftPart(BEAR_GEO.cheek, pal.belly, 'fur', { outline: 0.026, castShadow: false });
     cheek.scale.set(1.05, 0.72, 0.85);
     cheek.position.set(0.05, -0.11, z);
-    head.add(cheek);
+    headSrc.add(cheek);
   }
 
-  const snout = craftPart(BEAR_GEO.snout, pal.snout, 'fur', { outline: 0.024 });
+  const snout = craftPart(BEAR_GEO.snout, pal.snout, 'fur', { outline: 0.026 });
   snout.scale.set(1.15, 0.76, 0.92);
   snout.position.set(0.27, -0.04, 0);
-  head.add(snout);
+  headSrc.add(snout);
 
   const nose = new THREE.Mesh(BEAR_GEO.nose, toon(COLORS.ink));
   nose.scale.set(0.9, 0.75, 1.15);
   nose.position.set(0.46, 0.03, 0);
-  head.add(nose);
+  headSrc.add(nose);
 
   for (const z of [-0.06, 0.06]) {
     const upperTooth = new THREE.Mesh(BEAR_GEO.tooth, toon(pal.claw));
     upperTooth.rotation.z = Math.PI;
     upperTooth.position.set(0.35, -0.125, z);
-    head.add(upperTooth);
+    headSrc.add(upperTooth);
   }
 
-  const jaw = new THREE.Group();
-  jaw.position.set(0.24, -0.14, 0);
+  // Rigid jaw parts.
+  const jawSrc = new THREE.Group();
   const chin = craftPart(BEAR_GEO.chin, pal.snout, 'fur', { outline: 0.02 });
   chin.scale.set(1.05, 0.45, 0.8);
   chin.position.set(0.06, -0.03, 0);
   const mouthIn = new THREE.Mesh(BEAR_GEO.mouthIn, toon(0x3a1c1e));
   mouthIn.scale.set(0.95, 0.36, 0.65);
   mouthIn.position.set(0.05, 0.02, 0);
-  jaw.add(chin, mouthIn);
+  jawSrc.add(chin, mouthIn);
   for (const z of [-0.055, 0.055]) {
     const tooth = new THREE.Mesh(BEAR_GEO.tooth, toon(pal.claw));
     tooth.position.set(0.12, 0.035, z);
-    jaw.add(tooth);
+    jawSrc.add(tooth);
   }
+
+  // Rigid leg template (reused across all 4 leg pivots).
+  const legSrc = new THREE.Group();
+  const leg = craftPart(BEAR_GEO.leg, pal.coat, 'fur', { outline: 0.026 });
+  leg.position.y = -0.18;
+  const paw = craftPart(BEAR_GEO.paw, pal.coat, 'fur', { outline: 0.026 });
+  paw.scale.set(1.22, 0.56, 1.0);
+  paw.position.set(0.04, -0.33, 0);
+  legSrc.add(leg, paw);
+  for (const cz of [-0.065, 0, 0.065]) {
+    const claw = new THREE.Mesh(BEAR_GEO.claw, toon(pal.claw));
+    claw.rotation.z = -Math.PI / 2 - 0.15;
+    claw.position.set(0.19, -0.35, cz);
+    legSrc.add(claw);
+  }
+
+  const baked: BearBaked = {
+    body: bakeRigidGroup(bodySrc),
+    head: bakeRigidGroup(headSrc),
+    jaw: bakeRigidGroup(jawSrc),
+    leg: bakeRigidGroup(legSrc),
+  };
+  bearBakedCache[key] = baked;
+  return baked;
+}
+
+/** A chunky sculpted storybook bear, built facing +x. Body size matches the 74x44 px physics box. */
+export function makeBear(alpine = false): BearRig {
+  const pal = alpine ? BEAR_PALETTES.alpine : BEAR_PALETTES.meadow;
+  const baked = getBearBaked(alpine);
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  addBakedParts(body, baked.body);
+
+  const head = new THREE.Group();
+  head.position.set(0.74, 0.28, 0);
+  addBakedParts(head, baked.head);
+  body.add(head);
+
+  const jaw = new THREE.Group();
+  jaw.position.set(0.24, -0.14, 0);
+  addBakedParts(jaw, baked.jaw);
   head.add(jaw);
 
   const eyes: THREE.Mesh[] = [];
@@ -211,18 +329,7 @@ export function makeBear(alpine = false): BearRig {
   ]) {
     const pivot = new THREE.Group();
     pivot.position.set(x, -0.14, z);
-    const leg = craftPart(BEAR_GEO.leg, pal.coat, 'fur', { outline: 0.028 });
-    leg.position.y = -0.18;
-    const paw = craftPart(BEAR_GEO.paw, pal.coat, 'fur', { outline: 0.022 });
-    paw.scale.set(1.22, 0.56, 1.0);
-    paw.position.set(0.04, -0.33, 0);
-    pivot.add(leg, paw);
-    for (const cz of [-0.065, 0, 0.065]) {
-      const claw = new THREE.Mesh(BEAR_GEO.claw, toon(pal.claw));
-      claw.rotation.z = -Math.PI / 2 - 0.15;
-      claw.position.set(0.19, -0.35, cz);
-      pivot.add(claw);
-    }
+    addBakedParts(pivot, baked.leg);
     body.add(pivot);
     legs.push(pivot);
   }
@@ -272,81 +379,109 @@ const GOAT_GEO = {
   hoof: new THREE.CylinderGeometry(0.064, 0.078, 0.1, 8),
 };
 
-/** A shaggy storybook mountain goat, built facing +x. Body size matches the 56x38 px physics box. */
-export function makeGoat(): GoatRig {
-  const pal = {
-    coat: 0xf1ede3,
-    shag: 0xe3ddd0,
-    beard: 0xd9d2c2,
-    ear: 0xc2b8aa,
-    horn: 0x4b423b,
-    hoof: 0x2b2726,
-    eye: 0xf6c93b,
-    brow: 0x453d36,
-  };
-  const root = new THREE.Group();
-  const body = new THREE.Group();
-  root.add(body);
+const GOAT_PAL = {
+  coat: 0xf1ede3,
+  shag: 0xe3ddd0,
+  beard: 0xd9d2c2,
+  ear: 0xc2b8aa,
+  horn: 0x4b423b,
+  hoof: 0x2b2726,
+  eye: 0xf6c93b,
+  brow: 0x453d36,
+} as const;
 
-  const torso = craftPart(GOAT_GEO.torso, pal.coat, 'fur', { outline: 0.03 });
+let goatBakedCache: { body: BakedPart[]; head: BakedPart[]; leg: BakedPart[] } | null = null;
+
+function getGoatBaked() {
+  if (goatBakedCache) return goatBakedCache;
+  const pal = GOAT_PAL;
+
+  const bodySrc = new THREE.Group();
+  const torso = craftPart(GOAT_GEO.torso, pal.coat, 'fur', { outline: 0.026 });
   torso.scale.set(1.42, 0.86, 0.82);
   torso.position.set(-0.04, 0.06, 0);
-  body.add(torso);
+  bodySrc.add(torso);
 
   // Shaggy chest & shoulder ruff so it reads fluffy and top-heavy like a real mountain goat.
   const ruff = craftPart(GOAT_GEO.ruff, pal.shag, 'fur', { outline: 0.026 });
   ruff.scale.set(1.05, 1.08, 0.96);
   ruff.position.set(0.32, 0.12, 0);
-  body.add(ruff);
+  bodySrc.add(ruff);
 
-  const tail = craftPart(GOAT_GEO.tail, pal.shag, 'fur', { outline: 0.02, castShadow: false });
+  const tail = craftPart(GOAT_GEO.tail, pal.shag, 'fur', { outline: 0.026, castShadow: false });
   tail.position.set(-0.62, 0.22, 0);
   tail.rotation.z = 0.65;
-  body.add(tail);
+  bodySrc.add(tail);
 
-  const neck = craftPart(GOAT_GEO.neck, pal.coat, 'fur', { outline: 0.024 });
+  const neck = craftPart(GOAT_GEO.neck, pal.coat, 'fur', { outline: 0.026 });
   neck.position.set(0.46, 0.28, 0);
   neck.rotation.z = -0.45;
-  body.add(neck);
+  bodySrc.add(neck);
 
-  const head = new THREE.Group();
-  head.position.set(0.56, 0.42, 0);
-  body.add(head);
-
-  const skull = craftPart(GOAT_GEO.head, pal.coat, 'fur', { outline: 0.028 });
+  const headSrc = new THREE.Group();
+  const skull = craftPart(GOAT_GEO.head, pal.coat, 'fur', { outline: 0.022 });
   skull.scale.set(1.05, 0.94, 0.9);
-  head.add(skull);
+  headSrc.add(skull);
 
   const muzzle = craftPart(GOAT_GEO.muzzle, pal.shag, 'fur', { outline: 0.022 });
   muzzle.rotation.z = -Math.PI / 2 - 0.18;
   muzzle.position.set(0.24, -0.05, 0);
-  head.add(muzzle);
+  headSrc.add(muzzle);
 
   const nose = new THREE.Mesh(GOAT_GEO.nose, toon(pal.hoof));
   nose.scale.set(0.85, 0.72, 1.05);
   nose.position.set(0.4, -0.05, 0);
-  head.add(nose);
+  headSrc.add(nose);
 
-  // Classic scruffy goatee hanging beneath the chin.
+  // Sweeping curved alpine horns + tapered tips + ears.
+  for (const side of [-1, 1] as const) {
+    const horn = part(side < 0 ? GOAT_GEO.hornL : GOAT_GEO.hornR, pal.horn, { outline: 0.022 });
+    headSrc.add(horn);
+    const tip = part(GOAT_GEO.hornTip, pal.horn, { outline: 0.022, castShadow: false });
+    tip.position.set(-0.42, 0.44, side * 0.245);
+    tip.rotation.z = 2.15;
+    headSrc.add(tip);
+
+    const ear = craftPart(GOAT_GEO.ear, pal.ear, 'fur', { outline: 0.022, castShadow: false });
+    ear.position.set(-0.08, 0.1, side * 0.23);
+    ear.rotation.set(side * 0.55, 0, 0.45);
+    headSrc.add(ear);
+  }
+
+  const legSrc = new THREE.Group();
+  const leg = craftPart(GOAT_GEO.leg, pal.coat, 'fur', { outline: 0.02 });
+  leg.position.y = -0.2;
+  const hoof = part(GOAT_GEO.hoof, pal.hoof, { outline: 0.02 });
+  hoof.position.y = -0.43;
+  legSrc.add(leg, hoof);
+
+  goatBakedCache = {
+    body: bakeRigidGroup(bodySrc),
+    head: bakeRigidGroup(headSrc),
+    leg: bakeRigidGroup(legSrc),
+  };
+  return goatBakedCache;
+}
+
+/** A shaggy storybook mountain goat, built facing +x. Body size matches the 56x38 px physics box. */
+export function makeGoat(): GoatRig {
+  const pal = GOAT_PAL;
+  const baked = getGoatBaked();
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  addBakedParts(body, baked.body);
+
+  const head = new THREE.Group();
+  head.position.set(0.56, 0.42, 0);
+  addBakedParts(head, baked.head);
+  body.add(head);
+
+  // Classic scruffy goatee hanging beneath the chin (animated when dazed/grazing).
   const goatee = craftPart(GOAT_GEO.goatee, pal.beard, 'fur', { outline: 0.018, castShadow: false });
   goatee.rotation.z = Math.PI + 0.16;
   goatee.position.set(0.24, -0.26, 0);
   head.add(goatee);
-
-  // Sweeping curved alpine horns + tapered tips.
-  for (const side of [-1, 1] as const) {
-    const horn = part(side < 0 ? GOAT_GEO.hornL : GOAT_GEO.hornR, pal.horn, { outline: 0.02 });
-    head.add(horn);
-    const tip = part(GOAT_GEO.hornTip, pal.horn, { outline: 0.016, castShadow: false });
-    tip.position.set(-0.42, 0.44, side * 0.245);
-    tip.rotation.z = 2.15;
-    head.add(tip);
-
-    const ear = craftPart(GOAT_GEO.ear, pal.ear, 'fur', { outline: 0.018, castShadow: false });
-    ear.position.set(-0.08, 0.1, side * 0.23);
-    ear.rotation.set(side * 0.55, 0, 0.45);
-    head.add(ear);
-  }
 
   const eyes: THREE.Mesh[] = [];
   const brows: THREE.Group[] = [];
@@ -378,11 +513,7 @@ export function makeGoat(): GoatRig {
   ]) {
     const pivot = new THREE.Group();
     pivot.position.set(x, -0.1, z);
-    const leg = craftPart(GOAT_GEO.leg, pal.coat, 'fur', { outline: 0.022 });
-    leg.position.y = -0.2;
-    const hoof = part(GOAT_GEO.hoof, pal.hoof, { outline: 0.016 });
-    hoof.position.y = -0.43;
-    pivot.add(leg, hoof);
+    addBakedParts(pivot, baked.leg);
     body.add(pivot);
     legs.push(pivot);
   }
@@ -404,10 +535,23 @@ export interface BeeRig {
   wingR: THREE.Mesh;
 }
 
+function makeOverhangingBranchGeo(): THREE.TubeGeometry {
+  // Arches leftward and forward from the offset trunk (x=1.26, z=-2.2) out over the trail (x=0, z=0) so the hive
+  // clearly dangles in open air from an overhanging bough instead of merging against the trunk silhouette.
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(1.26, 0.78, -2.2),
+    new THREE.Vector3(0.84, 0.84, -1.35),
+    new THREE.Vector3(0.34, 0.7, -0.52),
+    new THREE.Vector3(0.0, 0.54, 0.0),
+    new THREE.Vector3(-0.34, 0.62, 0.14),
+  ]);
+  return new THREE.TubeGeometry(curve, 14, 0.085, 7, false);
+}
+
 const BEEHIVE_GEO = {
   trunk: new THREE.CylinderGeometry(0.16, 0.24, 5.2, 8),
   canopy: new THREE.DodecahedronGeometry(0.75, 1),
-  branch: new THREE.CylinderGeometry(0.065, 0.11, 2.35, 8),
+  branch: makeOverhangingBranchGeo(),
   twig: new THREE.CylinderGeometry(0.03, 0.048, 0.55, 6),
   leaf: new THREE.SphereGeometry(0.18, 8, 6),
   ringTop: new THREE.TorusGeometry(0.24, 0.095, 8, 16),
@@ -426,68 +570,64 @@ const BEE_GEO = {
   wing: new THREE.SphereGeometry(0.065, 8, 6),
 };
 
-/** Golden ribbed storybook beehive hanging from an overhanging branch (zero per-spawn GPU allocations). */
-export function makeBeehive(): BeehiveRig {
-  const root = new THREE.Group();
+let beehiveBakedCache: { tree: BakedPart[]; hive: BakedPart[] } | null = null;
 
-  // Grounded storybook tree behind the trail so the overhanging branch never floats in mid-air.
-  const trunk = part(BEEHIVE_GEO.trunk, 0x6b472a, { outline: 0.025, castShadow: true });
-  trunk.position.set(0.12, -1.65, -2.15);
-  trunk.rotation.z = -0.04;
-  root.add(trunk);
+function getBeehiveBaked() {
+  if (beehiveBakedCache) return beehiveBakedCache;
+
+  const treeSrc = new THREE.Group();
+  // Offset tree behind & beside the hive so the hanging hive silhouette pops cleanly against open sky.
+  const trunk = part(BEEHIVE_GEO.trunk, 0x6b472a, { outline: 0.022, castShadow: true });
+  trunk.position.set(1.38, -1.5, -2.25);
+  trunk.rotation.z = 0.06;
+  treeSrc.add(trunk);
 
   for (const [cx, cy, cz, sc, tone] of [
-    [0.14, 1.35, -2.15, 1.15, 0x4f9937],
-    [-0.45, 1.05, -2.05, 0.85, 0x5caa3f],
-    [0.68, 1.02, -2.25, 0.82, 0x43872e],
+    [1.32, 1.55, -2.25, 1.15, 0x4f9937],
+    [0.68, 1.28, -2.1, 0.86, 0x5caa3f],
+    [1.92, 1.22, -2.35, 0.84, 0x43872e],
   ] as const) {
-    const puff = part(BEEHIVE_GEO.canopy, tone, { outline: 0.024, castShadow: false });
+    const puff = part(BEEHIVE_GEO.canopy, tone, { outline: 0.022, castShadow: false });
     puff.scale.set(1.15 * sc, 0.92 * sc, 0.95 * sc);
     puff.position.set(cx, cy, cz);
-    root.add(puff);
+    treeSrc.add(puff);
   }
 
-  // Overhanging branch reaching out from behind the trail (z = -2.2 to z = 0.1) so the hive has real 2.5D support.
-  const branch = part(BEEHIVE_GEO.branch, 0x6b472a, { outline: 0.02, castShadow: true });
-  branch.rotation.x = Math.PI / 2 - 0.08;
-  branch.position.set(0, 0.56, -1.05);
-  root.add(branch);
+  // Curved overhanging bough sweeping forward & left from the trunk to suspend the hive at (0, 0.48, 0).
+  const branch = part(BEEHIVE_GEO.branch, 0x6b472a, { outline: 0.022, castShadow: true });
+  treeSrc.add(branch);
 
-  const twig = part(BEEHIVE_GEO.twig, 0x6b472a, { outline: 0.015, castShadow: false });
-  twig.position.set(0.24, 0.68, -0.85);
-  twig.rotation.z = -0.7;
-  root.add(twig);
+  const twig = part(BEEHIVE_GEO.twig, 0x6b472a, { outline: 0.022, castShadow: false });
+  twig.position.set(0.68, 0.96, -1.1);
+  twig.rotation.z = -0.55;
+  treeSrc.add(twig);
 
   for (const [lx, ly, lz, sc] of [
-    [0.42, 0.78, -0.82, 1.0],
-    [-0.22, 0.68, -1.3, 1.15],
-    [0.18, 0.72, -1.65, 1.25],
+    [0.82, 1.12, -1.06, 1.05],
+    [0.24, 0.82, -0.42, 0.95],
+    [-0.38, 0.68, 0.16, 1.0],
   ] as const) {
-    const leaf = part(BEEHIVE_GEO.leaf, 0x4f9937, { outline: 0.018, castShadow: false });
+    const leaf = part(BEEHIVE_GEO.leaf, 0x4f9937, { outline: 0.022, castShadow: false });
     leaf.scale.set(1.25 * sc, 0.72 * sc, 0.9 * sc);
     leaf.position.set(lx, ly, lz);
-    root.add(leaf);
+    treeSrc.add(leaf);
   }
 
-  // Hanging ribbed hive pivoted at the branch attachment so it swings when Gary pokes it.
-  const hive = new THREE.Group();
-  hive.position.set(0, 0.48, 0);
-  root.add(hive);
-
+  const hiveSrc = new THREE.Group();
   const honeyA = 0xf4b62a;
   const honeyB = 0xe39b1c;
   const capTop = part(BEEHIVE_GEO.capTop, honeyA, { outline: 0.022 });
   capTop.position.y = -0.18;
-  const ringTop = part(BEEHIVE_GEO.ringTop, honeyB, { outline: 0.02 });
+  const ringTop = part(BEEHIVE_GEO.ringTop, honeyB, { outline: 0.022 });
   ringTop.rotation.x = Math.PI / 2;
   ringTop.position.y = -0.26;
-  const ringMid = part(BEEHIVE_GEO.ringMid, honeyA, { outline: 0.024 });
+  const ringMid = part(BEEHIVE_GEO.ringMid, honeyA, { outline: 0.022 });
   ringMid.rotation.x = Math.PI / 2;
   ringMid.position.y = -0.44;
   const ringLow = part(BEEHIVE_GEO.ringLow, honeyB, { outline: 0.022 });
   ringLow.rotation.x = Math.PI / 2;
   ringLow.position.y = -0.62;
-  const capBot = part(BEEHIVE_GEO.capBot, honeyA, { outline: 0.02 });
+  const capBot = part(BEEHIVE_GEO.capBot, honeyA, { outline: 0.022 });
   capBot.scale.set(1, 0.8, 1);
   capBot.position.y = -0.74;
 
@@ -495,13 +635,33 @@ export function makeBeehive(): BeehiveRig {
   const hole = new THREE.Mesh(BEEHIVE_GEO.hole, toon(0x281c14));
   hole.scale.set(0.95, 1.25, 0.6);
   hole.position.set(-0.08, -0.48, 0.34);
+  hiveSrc.add(capTop, ringTop, ringMid, ringLow, capBot, hole);
 
-  // Glossy golden honey droplet dangling beneath the hive.
+  beehiveBakedCache = {
+    tree: bakeRigidGroup(treeSrc),
+    hive: bakeRigidGroup(hiveSrc),
+  };
+  return beehiveBakedCache;
+}
+
+/** Golden ribbed storybook beehive hanging from an overhanging branch (zero per-spawn GPU allocations). */
+export function makeBeehive(): BeehiveRig {
+  const baked = getBeehiveBaked();
+  const root = new THREE.Group();
+  addBakedParts(root, baked.tree);
+
+  // Hanging ribbed hive pivoted at the branch attachment so it swings when Gary pokes it.
+  const hive = new THREE.Group();
+  hive.position.set(0, 0.48, 0);
+  addBakedParts(hive, baked.hive);
+  root.add(hive);
+
+  // Glossy golden honey droplet dangling beneath the hive (pulses gently each frame).
   const drip = new THREE.Mesh(BEEHIVE_GEO.drip, toon(0xffcf33, { emissive: 0x5c3a00 }));
   drip.rotation.z = Math.PI;
   drip.position.set(0.06, -0.94, 0.04);
+  hive.add(drip);
 
-  hive.add(capTop, ringTop, ringMid, ringLow, capBot, hole, drip);
   return { root, hive, drip };
 }
 
@@ -814,6 +974,26 @@ const BROADLEAF = {
   branch: new THREE.CylinderGeometry(0.045, 0.07, 0.62, 6),
   canopy: facet(new THREE.IcosahedronGeometry(1, 1)),
 };
+const BROADLEAF_CANOPY_MAT = toonVertexColors();
+const broadleafCanopyGeoCache = new Map<number, THREE.BufferGeometry>();
+
+function getBroadleafCanopyGeo(hex: number): THREE.BufferGeometry {
+  let geo = broadleafCanopyGeoCache.get(hex);
+  if (!geo) {
+    geo = BROADLEAF.canopy.clone();
+    const col = new THREE.Color(hex);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    broadleafCanopyGeoCache.set(hex, geo);
+  }
+  return geo;
+}
 
 /** A round broadleaf (deciduous) tree for the meadow: a forked trunk under four two-tone faceted lobes. */
 export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle) {
@@ -826,7 +1006,7 @@ export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle
   trunk.position.y = 0.64;
   g.add(trunk);
 
-  const fork = part(BROADLEAF.branch, 0x704a2c, partOpts);
+  const fork = part(BROADLEAF.branch, 0x7a5232, partOpts);
   const forkSide = variant % 2 === 0 ? 1 : -1;
   fork.position.set(forkSide * 0.2, 1.08, 0.02);
   fork.rotation.z = -forkSide * 0.58;
@@ -844,7 +1024,10 @@ export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle
     [0.44, 1.46, -0.1, 0.52, 0.41, 0.48, shaded],
   ];
   lobes.forEach(([x, y, z, rx, ry, rz, color], i) => {
-    const blob = part(BROADLEAF.canopy, color, partOpts);
+    const blob = new THREE.Mesh(getBroadleafCanopyGeo(color), BROADLEAF_CANOPY_MAT);
+    blob.castShadow = partOpts.castShadow ?? true;
+    blob.receiveShadow = true;
+    if (partOpts.outline !== false) outline(blob, partOpts.outline ?? 0.035, partOpts.ink);
     blob.scale.set(rx, ry, rz);
     blob.rotation.set(i * 0.65 + variant * 0.9, i * 1.25, (i - 1.5) * 0.12);
     blob.position.set(x, y, z);
@@ -1287,6 +1470,13 @@ export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap 
   return g;
 }
 
+const CLOUD_FALLBACK_PUFFS: readonly [x: number, y: number, geo: THREE.SphereGeometry][] = [
+  [0, 0, new THREE.SphereGeometry(1, 12, 10)],
+  [1.1, 0.3, new THREE.SphereGeometry(1.3, 12, 10)],
+  [2.3, 0, new THREE.SphereGeometry(0.95, 12, 10)],
+  [1.2, -0.3, new THREE.SphereGeometry(0.9, 12, 10)],
+];
+
 export function makeCloud(scale: number, variant = 0) {
   const model = cloneAsset(variant % 2 === 0 ? 'cloud1' : 'cloud2', {
     height: 1.55 * scale,
@@ -1301,13 +1491,8 @@ export function makeCloud(scale: number, variant = 0) {
 
   const g = new THREE.Group();
   const mat = toon(0xffffff, { emissive: 0x8fa6b8 });
-  for (const [x, y, r] of [
-    [0, 0, 1],
-    [1.1, 0.3, 1.3],
-    [2.3, 0, 0.95],
-    [1.2, -0.3, 0.9],
-  ]) {
-    const s = new THREE.Mesh(new THREE.SphereGeometry(r, 12, 10), mat);
+  for (const [x, y, geo] of CLOUD_FALLBACK_PUFFS) {
+    const s = new THREE.Mesh(geo, mat);
     s.position.set(x, y, 0);
     g.add(s);
   }
@@ -1356,36 +1541,44 @@ function getStormGlowTex(): THREE.CanvasTexture | null {
   return (stormGlowTex = tex);
 }
 
-/**
- * A small dark storm cloud with sparkles in it (the storm hazard), centred on its middle. Its sparkles are the
- * children named 'sparkle', and 'chargeGlow' pulses beneath it as it charges a bolt.
- */
-export function makeStormCloud(): THREE.Group {
-  const g = new THREE.Group();
+let stormCloudBakedCache: BakedPart[] | null = null;
 
+function getStormCloudBaked(): BakedPart[] {
+  if (stormCloudBakedCache) return stormCloudBakedCache;
+  const src = new THREE.Group();
   // Upper billowing slate-indigo crown.
   for (const [x, y, z, rx, ry, rz] of [
     [-0.58, 0.14, -0.04, 0.54, 0.46, 0.48],
     [0.04, 0.32, 0.0, 0.72, 0.58, 0.56],
     [0.66, 0.12, -0.02, 0.52, 0.44, 0.46],
   ] as const) {
-    const puff = part(STORM_GEO.puff, 0x6c7591, { outline: 0.032, castShadow: false, emissive: 0x181c2b });
+    const puff = part(STORM_GEO.puff, 0x6c7591, { outline: 0.03, castShadow: false, emissive: 0x181c2b });
     puff.scale.set(rx, ry, rz);
     puff.position.set(x, y, z);
-    g.add(puff);
+    src.add(puff);
   }
-
   // Lower brooding charcoal anvil belly.
   for (const [x, y, z, rx, ry, rz] of [
     [-0.62, -0.22, 0.06, 0.52, 0.3, 0.46],
     [0.02, -0.26, 0.1, 0.66, 0.32, 0.5],
     [0.64, -0.22, 0.05, 0.5, 0.28, 0.44],
   ] as const) {
-    const puff = part(STORM_GEO.puff, 0x44495e, { outline: 0.028, castShadow: false, emissive: 0x10131e });
+    const puff = part(STORM_GEO.puff, 0x44495e, { outline: 0.03, castShadow: false, emissive: 0x10131e });
     puff.scale.set(rx, ry, rz);
     puff.position.set(x, y, z);
-    g.add(puff);
+    src.add(puff);
   }
+  stormCloudBakedCache = bakeRigidGroup(src);
+  return stormCloudBakedCache;
+}
+
+/**
+ * A small dark storm cloud with sparkles in it (the storm hazard), centred on its middle. Its sparkles are the
+ * children named 'sparkle', and 'chargeGlow' pulses beneath it as it charges a bolt.
+ */
+export function makeStormCloud(): THREE.Group {
+  const g = new THREE.Group();
+  addBakedParts(g, getStormCloudBaked());
 
   const glowMat = new THREE.MeshBasicMaterial({
     color: getStormGlowTex() ? 0xffffff : 0xffe45e,
@@ -1553,7 +1746,7 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   tex.colorSpace = THREE.SRGBColorSpace;
   const boardW = opts.width ?? 2.2;
   const boardGeo = new THREE.BoxGeometry(boardW, 0.7, 0.1);
-  const faceMat = new THREE.MeshToonMaterial({ map: tex });
+  const faceMat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp });
   const board = new THREE.Mesh(boardGeo, [
     toon(0x9c6b3c),
     toon(0x9c6b3c),
@@ -1609,7 +1802,7 @@ export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
   flagShape.lineTo(0, -0.8);
   const flag = new THREE.Mesh(
     new THREE.ShapeGeometry(flagShape),
-    new THREE.MeshToonMaterial({ color: 0xe63946, side: THREE.DoubleSide }),
+    new THREE.MeshToonMaterial({ color: 0xe63946, side: THREE.DoubleSide, gradientMap: toonRamp }),
   );
   flag.position.set(0.05, 3, 0);
   group.add(flag);

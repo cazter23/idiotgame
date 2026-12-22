@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent } from '../sim/sim';
 import { toX, toY } from './coords';
-import { toon } from './materials';
+import { toon, toonRamp } from './materials';
 
 interface Puff {
   mesh: THREE.Mesh;
@@ -53,6 +53,8 @@ export class Fx {
   private thudSplats = 0;
   private bubbleT = 0;
   private shakeAmount = 0;
+  private puffMatPool: THREE.MeshToonMaterial[] = [];
+  private basicMatPool: THREE.MeshBasicMaterial[] = [];
 
   get shake() {
     return screenShakeEnabled ? this.shakeAmount : 0;
@@ -62,13 +64,46 @@ export class Fx {
     scene.add(this.group);
   }
 
+  private acquirePuffMaterial(color: number) {
+    const mat = this.puffMatPool.pop() ?? new THREE.MeshToonMaterial({
+      color,
+      transparent: true,
+      opacity: 0.9,
+      gradientMap: toonRamp,
+    });
+    mat.color.setHex(color);
+    mat.opacity = 0.9;
+    return mat;
+  }
+
+  private releasePuffMaterial(mat: THREE.Material) {
+    this.puffMatPool.push(mat as THREE.MeshToonMaterial);
+  }
+
+  private acquireBasicMaterial(color: number, opacity: number) {
+    const mat = this.basicMatPool.pop() ?? new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity,
+      depthWrite: false,
+    });
+    mat.color.setHex(color);
+    mat.opacity = opacity;
+    return mat;
+  }
+
+  private releaseBasicMaterial(mat: THREE.Material) {
+    this.basicMatPool.push(mat as THREE.MeshBasicMaterial);
+  }
+
   clear() {
     this.shakeAmount = 0;
     this.group.clear();
-    // Splats' shapes and puffs' and streaks' materials are their own: free them, or every restart leaves them on the GPU.
+    // Splats' shapes are their own: free them, or every restart leaves them on the GPU.
     for (const splat of this.splats) for (const m of splat) m.geometry.dispose();
-    for (const p of this.puffs) (p.mesh.material as THREE.Material).dispose();
-    for (const s of this.streaks) (s.mesh.material as THREE.Material).dispose();
+    // Particle materials are pooled and reused across restarts.
+    for (const p of this.puffs) this.releasePuffMaterial(p.mesh.material as THREE.Material);
+    for (const s of this.streaks) this.releaseBasicMaterial(s.mesh.material as THREE.Material);
     this.puffs = [];
     this.streaks = [];
     this.splats = [];
@@ -76,7 +111,7 @@ export class Fx {
 
   puff(x: number, y: number, z: number, n: number, color = 0xd9c8aa, speed = 2) {
     for (let i = 0; i < n; i++) {
-      const mat = new THREE.MeshToonMaterial({ color, transparent: true, opacity: 0.9 });
+      const mat = this.acquirePuffMaterial(color);
       const mesh = new THREE.Mesh(puffGeo, mat);
       mesh.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.2, z + (Math.random() - 0.5) * 1.2);
       const a = Math.random() * Math.PI;
@@ -137,7 +172,7 @@ export class Fx {
 
   gust(x: number, y: number, dx: number, dy: number, strength: number) {
     for (let i = 0; i < 7; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: 0xeaffff, transparent: true, opacity: 0.85, depthWrite: false });
+      const mat = this.acquireBasicMaterial(0xeaffff, 0.85);
       const mesh = new THREE.Mesh(streakGeo, mat);
       const off = (i - 3) * 0.35;
       mesh.position.set(x - dy * off - dx * 1.2, y + dx * off - dy * 1.2, 0.8 + (Math.random() - 0.5));
@@ -151,10 +186,8 @@ export class Fx {
   private burst(x: number, y: number, kind: 'stone' | 'light') {
     const stone = kind === 'stone';
     for (let i = 0; i < 10; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: stone ? (i % 2 ? 0x995a39 : 0xe2a760) : (i % 2 ? 0xffe356 : 0xffffdf),
-        transparent: true, depthWrite: false,
-      });
+      const color = stone ? (i % 2 ? 0x995a39 : 0xe2a760) : (i % 2 ? 0xffe356 : 0xffffdf);
+      const mat = this.acquireBasicMaterial(color, 1);
       const mesh = new THREE.Mesh(i ? chipGeo : stone ? impactGeo : rayGeo, mat);
       const vel = new THREE.Vector3();
       mesh.position.set(x,y,.8);
@@ -278,7 +311,7 @@ export class Fx {
       (p.mesh.material as THREE.MeshToonMaterial).opacity = 0.9 * (1 - k);
       if (k >= 1) {
         this.group.remove(p.mesh);
-        (p.mesh.material as THREE.Material).dispose();
+        this.releasePuffMaterial(p.mesh.material as THREE.Material);
         this.puffs.splice(i, 1);
       }
     }
@@ -297,7 +330,7 @@ export class Fx {
       (s.mesh.material as THREE.MeshBasicMaterial).opacity = (geo === rayGeo ? .48 : .85) * (1 - s.life / .45);
       if (s.life > 0.45) {
         this.group.remove(s.mesh);
-        (s.mesh.material as THREE.Material).dispose();
+        this.releaseBasicMaterial(s.mesh.material as THREE.Material);
         this.streaks.splice(i, 1);
       }
     }

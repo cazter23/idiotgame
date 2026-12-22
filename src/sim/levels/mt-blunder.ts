@@ -165,11 +165,13 @@ export function buildMtBlunderLevel(): LevelDef {
     maxGapMs: 5400,
   });
   at(10560, 1935);
-  at(10840, 1830);
-  at(11060, 1800);
+  // A flat shelf under the twin storms keeps both clouds framed below the top banner on screen.
+  at(10840, 1935);
+  at(11060, 1890);
   storms.push({ x: 10680 }, { x: 10980 });
 
   // Summit crown & right boundary wall (4200 -> 1800 = 240 m climb).
+  at(11200, 1800);
   at(11450, 1795);
   at(12400, 1785);
   at(12400, 1100);
@@ -194,10 +196,10 @@ export function buildMtBlunderLevel(): LevelDef {
     iceZones,
     signs: [
       { x: 640, text: 'TWIN PONDS', subtitle: 'NO DOUBLE DIPPING', width: 2.5, rotZ: -0.06 },
-      { x: 1810, text: 'HONEY & BEARS', subtitle: 'BAD COMBO', clawed: true, width: 2.55, rotZ: 0.08 },
+      { x: 1630, text: 'HONEY & BEARS', subtitle: 'BAD COMBO', clawed: true, width: 2.55, rotZ: 0.08 },
       { x: 2710, text: 'MIND BOTH GAPS', width: 2.45, rotZ: -0.05 },
       { x: 3790, text: 'ROCKS ON BRIDGE', width: 2.5, rotZ: 0.06 },
-      { x: 5050, text: 'RUDE GOATS', subtitle: 'DO NOT PET', width: 2.35, rotZ: -0.07 },
+      { x: 4860, text: 'RUDE GOATS', subtitle: 'DO NOT PET', width: 2.35, rotZ: -0.07 },
       { x: 5760, text: 'THUNDER BEAR', subtitle: 'STAY LOW', clawed: true, width: 2.45, rotZ: 0.06 },
       { x: 6490, text: 'QUARRY CHUTE', subtitle: 'FAST ROCKS', width: 2.4, rotZ: -0.06 },
       { x: 7740, text: 'FROSTBITE SHELF', subtitle: 'VERY SLIPPERY', snowy: true, width: 2.55, rotZ: 0.05 },
@@ -207,7 +209,7 @@ export function buildMtBlunderLevel(): LevelDef {
       { kind: 'picnic', x: 2240, stumpX: 2185 },
       { kind: 'crate', x: 3560, stumpX: 3505 },
       { kind: 'snappedTrunk', x: 4440 },
-      { kind: 'cairn', x: 4920, tone: 0x8e877e },
+      { kind: 'cairn', x: 4975, tone: 0x8e877e },
       { kind: 'crate', x: 5890, stumpX: 5835 },
       { kind: 'snappedTrunk', x: 7020 },
       { kind: 'cairn', x: 7630, tone: 0x9aa4b2 },

@@ -5,8 +5,8 @@ import { part, toon } from '../materials';
 import { COLORS, makeCoin } from '../models';
 import type { HazardView } from './view';
 
-/** Visual height lift (three.js units) above Chasm.coin so the shiny lure clears foreground spikes and HUD. */
-const COIN_LIFT = 2.9;
+/** Visual height lift (three.js units) above Chasm.coin so the shiny lure clears foreground spikes and the bottom HUD. */
+const COIN_LIFT = 5.5;
 
 // Shared clock for the chasm mist plane, updated while the chasm's coin is active.
 const mistClock = { value: 0 };

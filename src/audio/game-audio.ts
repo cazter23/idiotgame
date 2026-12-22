@@ -12,11 +12,34 @@ import { Score } from './score';
 
 export type AudioMode = 'menu' | 'climb' | 'paused';
 
+export type FootstepSurface = 'grass' | 'wood' | 'stone' | 'ice';
+
 export interface AudioMix {
   master: number;
   music: number;
   sfx: number;
   voice: number;
+}
+
+/** Mouse activates audio on pointerdown; touch and pen activate on pointerup. */
+export function shouldUnlockAudio(event: { type: string; pointerType?: string; isTrusted?: boolean }): boolean {
+  if (!event.isTrusted) return false;
+  if (event.type === 'pointerdown') return event.pointerType === 'mouse';
+  if (event.type === 'pointerup') return event.pointerType !== 'mouse';
+  return true;
+}
+
+/** Picks the walking surface from level biome ranges and terrain ice zones. */
+export function footstepSurface(sim: Sim): FootstepSurface {
+  const gx = sim.gary.x;
+  for (const c of sim.level.chasms) {
+    if (gx >= c.x1 - 8 && gx <= c.x2 + 8 && Math.abs(sim.gary.y - c.topY) < 42) return 'wood';
+  }
+  for (const p of sim.powers.pillars) {
+    if (Math.abs(gx - p.x) <= POWERS.earth.width * 0.65 && p.h > 8) return 'stone';
+  }
+  if (sim.terrain.isIceAt(gx)) return 'ice';
+  return gx >= sim.level.biomes.alpineX ? 'stone' : 'grass';
 }
 
 const ROCK_BREAKS: readonly Clip[] = ['rockBreak1', 'rockBreak2', 'rockBreak3'];
@@ -84,12 +107,8 @@ export class GameAudio {
     this.menu = new MenuAudio(samples);
     this.menu.setVolume(this.mix.master * this.mix.sfx);
     const unlock = (event: Event) => {
-      if (!event.isTrusted || typeof AudioContext === 'undefined') return;
-      if (event instanceof PointerEvent) {
-        // Mouse activation occurs on pointerdown. Touch and pen activate on pointerup.
-        if (event.type === 'pointerdown' && event.pointerType !== 'mouse') return;
-        if (event.type === 'pointerup' && event.pointerType !== 'mouse') return;
-      }
+      if (typeof AudioContext === 'undefined') return;
+      if (!shouldUnlockAudio(event as Event & { pointerType?: string })) return;
       if (!this.mixer) {
         try {
           this.mixer = new AudioMixer(new AudioContext(), this.mix, samples, tracks, this.mode);
@@ -134,6 +153,7 @@ interface CueOptions {
   jitter?: number;
   pan?: number;
   delay?: number;
+  filter?: { type: BiquadFilterType; frequency: number };
 }
 
 class AudioMixer {
@@ -164,6 +184,7 @@ class AudioMixer {
   private miracleCount = 0;
   private pancakePopAt: number | null = null;
   private speech?: Sim['gary']['speech'];
+  private waitingSpeech?: Sim['gary']['speech'];
   private voicePriority: VoicePriority = PRI_BABBLE;
   private suppressBabbleUntil = -Infinity;
 
@@ -300,6 +321,7 @@ class AudioMixer {
     this.miracleCount = sim.miracles;
     this.pancakePopAt = null;
     this.speech = undefined;
+    this.waitingSpeech = undefined;
     this.suppressBabbleUntil = -Infinity;
     this.seenPending.clear();
     this.pillarPhases.clear();
@@ -587,13 +609,23 @@ class AudioMixer {
       if (stepDx < 40) this.footstepDist += stepDx;
       if (this.footstepDist >= EFFECTS.footstepStridePx) {
         this.footstepDist %= EFFECTS.footstepStridePx;
-        const surface = this.surfaceUnderGary(sim);
-        const pool = surface === 'wood' ? STEPS_WOOD : surface === 'stone' ? STEPS_STONE : STEPS_GRASS;
+        const surface = footstepSurface(sim);
         const fast = g.state === 'obsess';
-        this.cue(this.pick(`step-${surface}`, pool), EFFECTS.footstepGain * (fast ? 1.25 : 1), {
-          rate: fast ? 1.12 : 1.0,
-          jitter: 0.09,
-        });
+        const gain = EFFECTS.footstepGain * (fast ? 1.25 : 1);
+        if (surface === 'ice') {
+          // Existing stone sample pitched up and high-passed for a crisp icy crunch.
+          this.cue(this.pick('step-ice', STEPS_STONE), gain * 0.92, {
+            rate: fast ? 1.3 : 1.18,
+            jitter: 0.07,
+            filter: { type: 'highpass', frequency: 1800 },
+          });
+        } else {
+          const pool = surface === 'wood' ? STEPS_WOOD : surface === 'stone' ? STEPS_STONE : STEPS_GRASS;
+          this.cue(this.pick(`step-${surface}`, pool), gain, {
+            rate: fast ? 1.12 : 1.0,
+            jitter: 0.09,
+          });
+        }
       }
     } else {
       this.footstepDist = 0;
@@ -706,18 +738,6 @@ class AudioMixer {
     }
   }
 
-  private surfaceUnderGary(sim: Sim): 'grass' | 'wood' | 'stone' {
-    const gx = sim.gary.x;
-    for (const c of sim.level.chasms) {
-      if (gx >= c.x1 - 8 && gx <= c.x2 + 8 && Math.abs(sim.gary.y - c.topY) < 42) return 'wood';
-    }
-    for (const p of sim.powers.pillars) {
-      if (Math.abs(gx - p.x) <= POWERS.earth.width * 0.65 && p.h > 8) return 'stone';
-    }
-    if (sim.altitude >= EFFECTS.stoneAltitudeM) return 'stone';
-    return 'grass';
-  }
-
   private inPond(sim: Sim, x: number, y: number) {
     const reach = POWERS.boulder.radius + 12;
     return sim.level.ponds.some((p) => x >= p.x1 - 12 && x <= p.x2 + 12 && y >= p.surfaceY - reach);
@@ -764,9 +784,33 @@ class AudioMixer {
     const visible = remaining > 0 && speech.text;
     // Only stop syllable babble when a speech bubble expires; never cut off a full spoken voiceline mid-word.
     if (!visible && this.voicePriority === PRI_BABBLE) this.stopVoice();
-    if (!visible || this.speech === speech || !this.clips) return;
+    if (!visible || this.speech === speech) return;
+    const clips = this.clips;
+    if (!clips) {
+      this.deferSpeech(sim, speech);
+      return;
+    }
     this.speech = speech;
+    this.playSpeech(sim, speech, remaining, clips);
+  }
 
+  private deferSpeech(sim: Sim, speech: Sim['gary']['speech']) {
+    if (this.waitingSpeech === speech) return;
+    this.waitingSpeech = speech;
+    void this.loading.then((clips) => {
+      if (this.waitingSpeech !== speech) return;
+      this.waitingSpeech = undefined;
+      if (this.sim !== sim || this.speech === speech || sim.gary.speech !== speech) return;
+      if (this.context.state !== 'running') return;
+      const remaining = (speech.until - sim.now) / 1000;
+      if (remaining <= 0 || !speech.text) return;
+      this.clips = clips;
+      this.speech = speech;
+      this.playSpeech(sim, speech, remaining, clips);
+    });
+  }
+
+  private playSpeech(sim: Sim, speech: Sim['gary']['speech'], remaining: number, clips: Map<Clip, AudioBuffer>) {
     const matched = this.matchSpeechVoiceline(speech.text);
     if (matched === 'skip') return;
     if (matched) {
@@ -799,7 +843,7 @@ class AudioMixer {
       let rate = VOICE.pitch[excited] * VOICE.contour[i % VOICE.contour.length];
       rate *= 1 + (Math.random() * 2 - 1) * VOICE.jitter;
       if (i === count - 1) rate *= speech.text.endsWith('?') ? VOICE.questionLift : VOICE.finalDrop;
-      const buffer = this.clips.get(`voice-${vowel}` as Clip);
+      const buffer = clips.get(`voice-${vowel}` as Clip);
       if (buffer) {
         this.playVoice(buffer, VOICE.gain[excited], rate, VOICE.warmthHz[excited], now + delay);
       }
@@ -828,7 +872,7 @@ class AudioMixer {
       if (this.voice.size > 0 && this.voicePriority > priority) return;
       this.stopVoice();
       this.voicePriority = priority;
-      this.play(buffer, gain, rate, this.context.currentTime + delay, pan, this.voice, () => {
+      this.play(buffer, gain, rate, this.context.currentTime + delay, pan, this.voice, undefined, () => {
         if (this.voice.size === 0) this.voicePriority = PRI_BABBLE;
       });
     };
@@ -848,7 +892,7 @@ class AudioMixer {
     const play = (clips: Map<Clip, AudioBuffer>) => {
       const buffer = clips.get(name);
       if (buffer && sim === this.sim && this.context.state === 'running' && performance.now() - at <= MIX.maxCueDelayMs) {
-        this.play(buffer, gain, rate, this.context.currentTime + delay, pan, this.effects);
+        this.play(buffer, gain, rate, this.context.currentTime + delay, pan, this.effects, opts.filter);
       }
     };
     if (this.clips) play(this.clips);
@@ -862,6 +906,7 @@ class AudioMixer {
     when: number,
     pan: number,
     active: Set<AudioBufferSourceNode>,
+    filter?: { type: BiquadFilterType; frequency: number },
     onDone?: () => void,
   ) {
     const source = this.context.createBufferSource();
@@ -869,6 +914,14 @@ class AudioMixer {
     source.playbackRate.value = rate;
     const level = this.context.createGain();
     level.gain.value = gain;
+    const filterNode = filter ? this.context.createBiquadFilter() : undefined;
+    if (filterNode && filter) {
+      filterNode.type = filter.type;
+      filterNode.frequency.value = filter.frequency;
+      source.connect(filterNode).connect(level);
+    } else {
+      source.connect(level);
+    }
 
     let tail: AudioNode = level;
     if (Math.abs(pan) > 0.02 && typeof this.context.createStereoPanner === 'function') {
@@ -877,12 +930,12 @@ class AudioMixer {
       level.connect(panner);
       tail = panner;
     }
-    source.connect(level);
     tail.connect(active === this.voice ? this.voiceBus : this.sfxBus);
 
     active.add(source);
     source.onended = () => {
       active.delete(source);
+      filterNode?.disconnect();
       level.disconnect();
       if (tail !== level) tail.disconnect();
       onDone?.();

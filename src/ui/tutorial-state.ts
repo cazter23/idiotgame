@@ -20,26 +20,26 @@ export interface TutorialCard {
 const DONE_FLASH_MS = 1100;
 const DEATH_TIP_MS = 4800;
 
-const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
+const SHARED_DEATH_TIPS = {
   drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
   mauled: '**Drag across the bear** — not Gary — to scare it off.',
   spiked: '**Drag ↗** as Gary hits the bridge to lift him across.',
-  flattened: 'Press **{earth}** ahead to block boulders, or **{boulder}{boulderMouse}** to smash them.',
-  smitten: 'Sky rocks crush Gary too — aim slightly **uphill** of him.',
   flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
   splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
+} satisfies Partial<Record<DeathKind, string>>;
+
+export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
+  ...SHARED_DEATH_TIPS,
+  flattened: 'Press **{earth}** ahead to block boulders, or **{boulder}{boulderMouse}** to smash them.',
+  smitten: 'Sky rocks crush Gary too — aim slightly **uphill** of him.',
   zapped: 'Plant a tall **{earth}** pillar beside Gary, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or drop a **{boulder}** on the hive early.',
 };
 
-const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
-  drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
-  mauled: '**Drag across the bear** — not Gary — to scare it off.',
-  spiked: '**Drag ↗** as Gary hits the bridge to lift him across.',
+export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
+  ...SHARED_DEATH_TIPS,
   flattened: 'Tap **Earth** ahead to block boulders, or **Boulder** to smash them.',
   smitten: 'Sky rocks crush Gary too — tap slightly **uphill** of him.',
-  flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
-  splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
   zapped: 'Plant a tall **Earth** pillar beside Gary, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
 };
@@ -87,7 +87,7 @@ export class TutorialState {
   private dismissed = false;
 
   reset(sim: Sim, keepDismissed = false) {
-    const hasChallenge = Boolean(sim.modifiers.ironGary || sim.modifiers.extraDumb || sim.modifiers.clumsyGod);
+    const hasChallenge = Object.values(sim.modifiers).some(Boolean);
     this.steps = sim.level.tutorialSteps ?? [];
     this.enabled = this.steps.length > 0 && !hasChallenge;
     if (!keepDismissed) this.dismissed = false;
@@ -139,7 +139,7 @@ export class TutorialState {
       const matched =
         (c.kind === 'power' && c.power === 'gust' && e.type === 'gust') ||
         (c.kind === 'power' && c.power === 'earth' && e.type === 'pillar') ||
-        (c.kind === 'power' && c.power === 'boulder' && ((e.type === 'boulderLanded' && e.god) || e.type === 'boulderSmash'));
+        (c.kind === 'power' && c.power === 'boulder' && e.type === 'boulderLanded' && e.god);
       if (matched) {
         this.completeActive(now, true);
       }

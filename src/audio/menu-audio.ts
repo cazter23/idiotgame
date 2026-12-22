@@ -36,28 +36,30 @@ export class MenuAudio {
         this.loading = decodeClips(ctx, files, MENU_CLIPS);
         void this.loading.then((decoded) => { this.clips = decoded; });
       }
-      if (ctx.state === 'suspended') void ctx.resume().catch(() => {});
-
       const at = performance.now();
-      const trigger = (clips: Map<Clip, AudioBuffer>) => {
-        if (!this.volume || !this.output || performance.now() - at > MIX.maxCueDelayMs) return;
-        const now = ctx.currentTime;
-        if (cue === 'start') {
-          this.fire(ctx, clips.get('menuStart'), MENU.startGain, 1, now);
-        } else if (cue === 'stamp') {
-          const when = now + MENU.stampDelay;
-          this.fire(ctx, clips.get('menuBookClose'), MENU.stampGain[0], 0.92, when);
-          this.fire(ctx, clips.get('woodHeavy'), MENU.stampGain[1], 0.78, when + 0.012);
-        } else {
-          const idx = nextNonRepeatingIndex(PAPER_CLIPS.length, this.lastPaperIndex);
-          this.lastPaperIndex = idx;
-          const rate = 0.95 + Math.random() * 0.12;
-          this.fire(ctx, clips.get(PAPER_CLIPS[idx]), MENU.paperGain, rate, now);
-        }
+      const schedule = () => {
+        if (!this.volume || !this.output || ctx.state !== 'running' || performance.now() - at > MIX.maxCueDelayMs) return;
+        const trigger = (clips: Map<Clip, AudioBuffer>) => {
+          if (!this.volume || !this.output || ctx.state !== 'running' || performance.now() - at > MIX.maxCueDelayMs) return;
+          const now = ctx.currentTime;
+          if (cue === 'start') {
+            this.fire(ctx, clips.get('menuStart'), MENU.startGain, 1, now);
+          } else if (cue === 'stamp') {
+            const when = now + MENU.stampDelay;
+            this.fire(ctx, clips.get('menuBookClose'), MENU.stampGain[0], 0.92, when);
+            this.fire(ctx, clips.get('woodHeavy'), MENU.stampGain[1], 0.78, when + 0.012);
+          } else {
+            const idx = nextNonRepeatingIndex(PAPER_CLIPS.length, this.lastPaperIndex);
+            this.lastPaperIndex = idx;
+            const rate = 0.95 + Math.random() * 0.12;
+            this.fire(ctx, clips.get(PAPER_CLIPS[idx]), MENU.paperGain, rate, now);
+          }
+        };
+        if (this.clips) trigger(this.clips);
+        else void this.loading?.then(trigger);
       };
-
-      if (this.clips) trigger(this.clips);
-      else void this.loading.then(trigger);
+      if (ctx.state === 'suspended') void ctx.resume().then(schedule, () => {});
+      else schedule();
     } catch {
       // Audio can be unavailable or locked until a trusted gesture.
     }

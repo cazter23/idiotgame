@@ -28,6 +28,9 @@ const CAM_DIST = 25;
 const FOV = 32;
 const LOOK_UPHILL = 5;
 const LOOK_DOWNHILL = -2.5;
+const DANGER_DASH_LEN = 0.34;
+const DANGER_DASH_GAP = 0.2;
+const DANGER_DASH_MAX = 64;
 
 export type QualityLevel = 'low' | 'medium' | 'high';
 
@@ -81,7 +84,23 @@ export class Renderer {
   private reticleCursor: THREE.Group;
   private reticleGuide: THREE.Mesh;
   private reticleBase: THREE.Mesh;
-  private dangerLine: THREE.Line;
+  private dangerLine = new THREE.Group();
+  private dangerDashesOuter: THREE.InstancedMesh;
+  private dangerDashesInner: THREE.InstancedMesh;
+  private dangerOuterMat = new THREE.MeshBasicMaterial({ color: 0x1d1e30, depthTest: false, depthWrite: false });
+  private dangerInnerMat = new THREE.MeshBasicMaterial({ color: 0xff4747, depthTest: false, depthWrite: false });
+  private dangerDashDummy = new THREE.Object3D();
+  private aimColor = new THREE.Color();
+  private aimStartColor = new THREE.Color(0x9fe8ff);
+  private aimEndColor = new THREE.Color(0xff4b4b);
+  private aimMeshes: THREE.Mesh[] = [];
+  private wantVec = new THREE.Vector3();
+  private headVec = new THREE.Vector3();
+  private screenVec = new THREE.Vector3();
+  private projectedVec = new THREE.Vector3();
+  private rayHit = new THREE.Vector3();
+  private ndc = new THREE.Vector2();
+  private canvasRect = { left: 0, top: 0, width: 1, height: 1 };
 
   constructor(
     private container: HTMLElement,
@@ -135,7 +154,7 @@ export class Renderer {
     // Gust aiming widget.
     this.aim = new THREE.Group();
     this.aimRing = new THREE.Mesh(
-      new THREE.RingGeometry(toLen(POWERS.gust.radius) - 0.06, toLen(POWERS.gust.radius), 48),
+      new THREE.RingGeometry(0.96, 1, 48),
       new THREE.MeshBasicMaterial({ color: 0x9fe8ff, transparent: true, opacity: 0.45, depthTest: false }),
     );
     this.aimShaft = new THREE.Mesh(
@@ -146,6 +165,7 @@ export class Renderer {
       new THREE.ConeGeometry(0.28, 0.5, 3),
       new THREE.MeshBasicMaterial({ color: 0x9fe8ff, depthTest: false }),
     );
+    this.aimMeshes = [this.aimRing, this.aimShaft, this.aimHead];
     this.aim.add(this.aimRing, this.aimShaft, this.aimHead);
     this.aim.renderOrder = 20;
     this.aim.children.forEach((c) => (c.renderOrder = 20));
@@ -163,22 +183,35 @@ export class Renderer {
     this.reticleCursor.add(rRing, rTickH, rTickV);
     this.reticleGuide = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 1), retSoft);
     // Ground footprint bar matching pillar width so Q/F placement reads directly on the slope.
-    this.reticleBase = new THREE.Mesh(new THREE.PlaneGeometry(toLen(POWERS.earth.width), 0.12), retMat);
+    this.reticleBase = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.12), retMat);
     this.reticle.add(this.reticleCursor, this.reticleGuide, this.reticleBase);
     this.reticle.traverse((o) => (o.renderOrder = 18));
     this.reticle.visible = false;
     this.scene.add(this.reticle);
 
-    // Dotted line from Gary to whatever he's about to die on.
-    this.dangerLine = new THREE.Line(
-      new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(), new THREE.Vector3()]),
-      new THREE.LineDashedMaterial({ color: 0xff4b4b, dashSize: 0.3, gapSize: 0.25, transparent: true, depthTest: false }),
-    );
-    this.dangerLine.renderOrder = 15;
+    // Dashed ribbon from Gary to whatever he's about to die on: a dark-rimmed vermilion
+    // strip so it stays readable over water, foliage and dirt instead of a 1 px WebGL line.
+    const dashGeo = new THREE.PlaneGeometry(1, 1);
+    this.dangerDashesOuter = new THREE.InstancedMesh(dashGeo, this.dangerOuterMat, DANGER_DASH_MAX);
+    this.dangerDashesInner = new THREE.InstancedMesh(dashGeo, this.dangerInnerMat, DANGER_DASH_MAX);
+    for (const dashes of [this.dangerDashesOuter, this.dangerDashesInner]) {
+      dashes.count = 0;
+      dashes.frustumCulled = false;
+      dashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+      this.dangerLine.add(dashes);
+    }
+    this.dangerDashesOuter.renderOrder = 15;
+    this.dangerDashesInner.renderOrder = 16;
+    this.dangerLine.visible = false;
     this.scene.add(this.dangerLine);
 
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    if (typeof ResizeObserver !== 'undefined') {
+      const observer = new ResizeObserver(() => this.refreshCanvasRect());
+      observer.observe(this.canvas);
+      observer.observe(this.container);
+    }
     this.snapCamera();
   }
 
@@ -226,6 +259,7 @@ export class Renderer {
       }
       this.renderer.shadowMap.needsUpdate = true;
       this.snow.enabled = opts.graphicsQuality !== 'low';
+      this.world.setQuality(this.quality);
     }
   }
 
@@ -239,32 +273,41 @@ export class Renderer {
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
+    this.refreshCanvasRect();
+  }
+
+  private refreshCanvasRect() {
+    const r = this.canvas.getBoundingClientRect();
+    this.canvasRect.left = r.left;
+    this.canvasRect.top = r.top;
+    this.canvasRect.width = Math.max(1, r.width);
+    this.canvasRect.height = Math.max(1, r.height);
   }
 
   /** Screen pixel (client coords) -> simulation px on the gameplay plane. */
   screenToWorld(clientX: number, clientY: number): { x: number; y: number } {
-    const r = this.canvas.getBoundingClientRect();
-    const ndc = new THREE.Vector2(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
-    this.raycaster.setFromCamera(ndc, this.camera);
-    const hit = new THREE.Vector3();
-    this.raycaster.ray.intersectPlane(this.plane, hit);
-    return { x: fromX(hit.x), y: fromY(hit.y) };
+    const r = this.canvasRect;
+    this.ndc.set(((clientX - r.left) / r.width) * 2 - 1, -((clientY - r.top) / r.height) * 2 + 1);
+    this.raycaster.setFromCamera(this.ndc, this.camera);
+    this.rayHit.set(0, 0, 0);
+    this.raycaster.ray.intersectPlane(this.plane, this.rayHit);
+    return { x: fromX(this.rayHit.x), y: fromY(this.rayHit.y) };
   }
 
   /** Simulation px -> client pixel coords. */
   worldToScreen(x: number, y: number, z = 0): { x: number; y: number } {
-    return this.project(new THREE.Vector3(toX(x), toY(y), z));
+    return this.project(this.screenVec.set(toX(x), toY(y), z));
   }
 
   project(v: THREE.Vector3) {
-    const p = v.clone().project(this.camera);
-    const r = this.canvas.getBoundingClientRect();
+    const p = this.projectedVec.copy(v).project(this.camera);
+    const r = this.canvasRect;
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
 
   /** Screen position just above Gary's head, for the speech bubble. */
   garyHeadScreen() {
-    return this.project(this.gary.headWorld(new THREE.Vector3()));
+    return this.project(this.gary.headWorld(this.headVec));
   }
 
   onEvents(events: SimEvent[]) {
@@ -316,7 +359,7 @@ export class Renderer {
     this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.5));
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
-    const want = this.desiredTarget(new THREE.Vector3(), !title);
+    const want = this.desiredTarget(this.wantVec, !title);
     const k = 1 - Math.exp(-dt * 3.5);
     this.camTarget.lerp(want, k);
     this.ambient.update(this.camTarget, dt, this.t);
@@ -353,7 +396,7 @@ export class Renderer {
       (sc.right - sc.left) / map.x, (sc.top - sc.bottom) / map.y);
     this.sun.position.copy(center).add(a.lightFrom);
     this.sun.target.position.copy(center);
-    (this.dangerLine.material as THREE.LineDashedMaterial).color.copy(a.danger);
+    this.dangerInnerMat.color.copy(a.danger);
     this.world.applyAtmosphere(a);
     this.midground.applyAtmosphere(a);
     this.ambient.applyAtmosphere(a);
@@ -371,10 +414,12 @@ export class Renderer {
     const ex = toX(p.dragNow.x);
     const ey = toY(p.dragNow.y);
     this.aim.position.set(sx, sy, 1);
+    const ringRadius = toLen(POWERS.gust.radius);
+    this.aimRing.scale.set(ringRadius, ringRadius, 1);
     const len = Math.hypot(p.dragNow.x - p.dragStart.x, p.dragNow.y - p.dragStart.y);
     const frac = gustStrength(len) / POWERS.gust.maxStrength;
-    const color = new THREE.Color(0x9fe8ff).lerp(new THREE.Color(0xff4b4b), frac);
-    for (const m of [this.aimRing, this.aimShaft, this.aimHead]) (m.material as THREE.MeshBasicMaterial).color.copy(color);
+    const color = this.aimColor.copy(this.aimStartColor).lerp(this.aimEndColor, frac);
+    for (const m of this.aimMeshes) (m.material as THREE.MeshBasicMaterial).color.copy(color);
     const dx = ex - sx;
     const dy = ey - sy;
     const l = Math.hypot(dx, dy);
@@ -405,6 +450,7 @@ export class Renderer {
     this.reticle.visible = true;
     this.reticleCursor.position.set(wx, wy, 1.1);
     this.reticleBase.position.set(wx, gy + 0.08, 1.1);
+    this.reticleBase.scale.x = toLen(cfg.width);
     const span = Math.max(0.1, topY - gy);
     this.reticleGuide.scale.y = span;
     this.reticleGuide.position.set(wx, gy + span / 2, 1.05);
@@ -427,12 +473,43 @@ export class Renderer {
       tx = toX(p.x);
       ty = toY(p.y);
     }
-    const pos = this.dangerLine.geometry.attributes.position as THREE.BufferAttribute;
     const start = this.gary.rig.root.position;
-    pos.setXYZ(0, start.x, start.y + 0.3, 0.9);
-    pos.setXYZ(1, tx, ty, tz);
-    pos.needsUpdate = true;
-    this.dangerLine.computeLineDistances();
+    const sx = start.x;
+    const sy = start.y + 0.3;
+    const sz = 0.9;
+    const dx = tx - sx;
+    const dy = ty - sy;
+    const dz = tz - sz;
+    const dist = Math.hypot(dx, dy, dz);
+    if (dist < 0.001) {
+      this.dangerDashesOuter.count = this.dangerDashesInner.count = 0;
+      return;
+    }
+    const ux = dx / dist;
+    const uy = dy / dist;
+    const uz = dz / dist;
+    const angle = Math.atan2(dy, dx);
+    // Keep dashes visible all the way to distant targets within the instance budget.
+    const period = Math.max(DANGER_DASH_LEN + DANGER_DASH_GAP, dist / DANGER_DASH_MAX);
+    const dummy = this.dangerDashDummy;
+    let n = 0;
+    for (let d = 0; d < dist && n < DANGER_DASH_MAX; d += period) {
+      const len = Math.min(DANGER_DASH_LEN, dist - d);
+      if (len < 0.04) break;
+      const mid = d + len / 2;
+      dummy.position.set(sx + ux * mid, sy + uy * mid, sz + uz * mid);
+      dummy.rotation.set(0, 0, angle);
+      dummy.scale.set(len, 0.2, 1);
+      dummy.updateMatrix();
+      this.dangerDashesOuter.setMatrixAt(n, dummy.matrix);
+      dummy.scale.set(Math.max(0.02, len - 0.07), 0.1, 1);
+      dummy.updateMatrix();
+      this.dangerDashesInner.setMatrixAt(n, dummy.matrix);
+      n++;
+    }
+    this.dangerDashesOuter.count = this.dangerDashesInner.count = n;
+    this.dangerDashesOuter.instanceMatrix.needsUpdate = true;
+    this.dangerDashesInner.instanceMatrix.needsUpdate = true;
   }
 }
 

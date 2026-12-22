@@ -1,7 +1,7 @@
 // The god powers: what they cost, what they do, and how they backfire.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { ENERGY, POWERS } from '../src/sim/config';
+import { ENERGY, POWERS, SHRINES } from '../src/sim/config';
 import { LINES } from '../src/sim/lines';
 import { mountain, run, runUntilDeath, ticks } from './helpers';
 
@@ -25,6 +25,24 @@ test('Faith refills over time', () => {
   sim.powers.energy = 0;
   ticks(sim, 60);
   assert.ok(Math.abs(sim.powers.energy - ENERGY.regenPerSec) < 1, `after 1 s: ${sim.powers.energy}`);
+});
+
+test('shrine Faith regen stays generous through five shrines but caps on long mountains', () => {
+  const sim = mountain(300);
+  const rateFor = (shrines: number) => {
+    sim.powers.energy = 0;
+    for (let i = 0; i < 60; i++) sim.powers.update(sim.now, shrines);
+    return sim.powers.energy;
+  };
+  const base = ENERGY.regenPerSec;
+  const fiveShrines = base + 5 * SHRINES.regenPerSec;
+  const capped = base + SHRINES.maxRegenBonus;
+  assert.ok(SHRINES.maxRegenBonus >= 5 * SHRINES.regenPerSec, 'Sunny Foothills should stay uncapped');
+  assert.ok(Math.abs(rateFor(0) - base) < 0.01, `no shrines: ${rateFor(0)}`);
+  assert.ok(Math.abs(rateFor(5) - fiveShrines) < 0.01, `five shrines: ${rateFor(5)}`);
+  assert.ok(Math.abs(rateFor(12) - capped) < 0.01, `twelve shrines: ${rateFor(12)}`);
+  assert.ok(Math.abs(rateFor(20) - rateFor(12)) < 0.01, 'extra shrines past the cap add nothing');
+  assert.ok(capped < base + 10 * SHRINES.regenPerSec, 'late Mt. Blunder regen should taper');
 });
 
 test('a pillar raised under Gary lifts him up', () => {

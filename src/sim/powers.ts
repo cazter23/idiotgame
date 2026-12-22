@@ -139,7 +139,8 @@ export class GodPowers {
 
   update(now: number, shrines: number) {
     const dt = TICK_MS;
-    const regen = ENERGY.regenPerSec + shrines * SHRINES.regenPerSec;
+    const shrineBonus = Math.min(shrines * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
+    const regen = ENERGY.regenPerSec + shrineBonus;
     this.energy = Math.min(ENERGY.max, this.energy + (regen * dt) / 1000);
 
     const cfg = POWERS.earth;

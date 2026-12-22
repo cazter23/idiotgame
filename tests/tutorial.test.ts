@@ -1,8 +1,15 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { buildLevel } from '../src/sim/level';
-import { Sim } from '../src/sim/sim';
-import { formatTutorialText, parseTutorialSegments, TutorialState, type TutorialKeyCopy } from '../src/ui/tutorial-state';
+import { Sim, type Modifiers } from '../src/sim/sim';
+import {
+  DEATH_TIPS_DESKTOP,
+  DEATH_TIPS_TOUCH,
+  formatTutorialText,
+  parseTutorialSegments,
+  TutorialState,
+  type TutorialKeyCopy,
+} from '../src/ui/tutorial-state';
 import { mountain, run, runUntilDeath } from './helpers';
 
 const DESKTOP: TutorialKeyCopy = {
@@ -102,6 +109,55 @@ test('TutorialState gates boulder-smash behind earth-wall and unlocks it after r
   const next = tut.update(sim, DESKTOP);
   assert.ok(next);
   assert.equal(next.highlight, 'boulder');
+});
+
+test('boulder-smash completes on a god boulder impact, not a natural boulder smash', () => {
+  const sim = mountain(3220);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  assert.equal(tut.update(sim, DESKTOP)?.highlight, 'earth');
+
+  sim.powers.raiseEarth(sim.gary.x + 120, sim.terrain.heightAt(sim.gary.x + 120) - 120);
+  run(sim, 0.8, () => false);
+  tut.onEvents([{ type: 'pillar', x: sim.gary.x + 120, y: sim.gary.y }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+  run(sim, 1.5);
+  const boulderStep = tut.update(sim, DESKTOP);
+  assert.ok(boulderStep);
+  assert.equal(boulderStep.highlight, 'boulder');
+
+  // A natural rolling boulder crumbling or breaking on a pillar must not complete the step.
+  tut.onEvents([{ type: 'boulderSmash', x: sim.gary.x + 200, y: sim.gary.y, r: 24 }], sim.now);
+  const stillWaiting = tut.update(sim, DESKTOP);
+  assert.ok(stillWaiting);
+  assert.equal(stillWaiting.kind, 'step');
+  assert.equal(stillWaiting.highlight, 'boulder');
+
+  // A player-dropped god boulder hitting the ground/rock emits boulderLanded with god=true.
+  tut.onEvents([{ type: 'boulderLanded', x: sim.gary.x + 200, y: sim.gary.y, god: true }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+});
+
+test('TutorialState disables itself for any active modifier, including new ones', () => {
+  const futureModifier = new Sim({
+    levelId: 'tutorial',
+    seed: 1,
+    modifiers: { futureChallenge: true } as unknown as Modifiers,
+  });
+  const tut = new TutorialState();
+  tut.reset(futureModifier);
+  assert.equal(tut.update(futureModifier, DESKTOP), null);
+});
+
+test('death tips share duplicated copy while keeping touch-specific controls', () => {
+  for (const kind of ['drowned', 'mauled', 'spiked', 'flung', 'splat'] as const) {
+    assert.equal(DEATH_TIPS_DESKTOP[kind], DEATH_TIPS_TOUCH[kind]);
+    assert.ok(DEATH_TIPS_DESKTOP[kind].length > 0);
+  }
+  for (const kind of ['flattened', 'smitten', 'zapped', 'stung'] as const) {
+    assert.notEqual(DEATH_TIPS_DESKTOP[kind], DEATH_TIPS_TOUCH[kind]);
+    assert.ok(DEATH_TIPS_DESKTOP[kind].length > 0 && DEATH_TIPS_TOUCH[kind].length > 0);
+  }
 });
 
 test('TutorialState shows shrine memo on first shrine and reactive HR tip after dying', () => {

@@ -197,10 +197,15 @@ export const POND_VIEW: HazardView<Pond> = {
   follow(pond) {
     const fish = makeFish();
     fish.position.z = 0.4;
+    fish.visible = pond.alluring();
     return {
       object: fish,
-      update(_sim, _dt, t) {
+      update(sim, _dt, t) {
         clock.value = t;
+        // A splash drives the fish away: hide them until the pond is alluring again.
+        const alluring = pond.alluring(sim.now);
+        fish.visible = alluring;
+        if (!alluring) return;
         const s = Math.sin(t * 0.7);
         fish.position.x = toX(pond.midX) + s * 1.2;
         fish.position.y = toY(pond.def.surfaceY + 45) + Math.sin(t * 2.3) * 0.1;

@@ -5,19 +5,21 @@ import type { Atmosphere } from './atmosphere';
 import { bakeStatic } from './bake';
 import { BiomeMap, type BiomePalette } from './biomes';
 import { fromX, toX, toY } from './coords';
-import { toon, toonVertexColors } from './materials';
+import { toon, toonRamp, toonVertexColors } from './materials';
+import { seededRng } from './rng';
+
+type QualityLevel = 'low' | 'medium' | 'high';
+const midgroundByScene = new WeakMap<THREE.Scene, MidgroundView>();
+
+/** Forward WorldView quality preset changes to the MidgroundView registered on the same scene. */
+export function setMidgroundQualityForScene(scene: THREE.Scene, q: QualityLevel) {
+  midgroundByScene.get(scene)?.setQuality(q);
+}
 
 const NEAR_TOP: BiomePalette = [0x5b9a7d, 0x6c7c7a, 0x8c97ad];
 const NEAR_LOW: BiomePalette = [0x4a8370, 0x58666a, 0x77839c];
 const FAR_TOP: BiomePalette = [0x6b9eb0, 0x7c90a4, 0x9ea7be];
 const FAR_LOW: BiomePalette = [0x57879c, 0x677b90, 0x8792aa];
-
-function rng(seed: number) {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-}
 
 function buildRidgeBand(
   sim: Sim,
@@ -92,12 +94,21 @@ export class MidgroundView {
   private waterfallTime = { value: 0 };
   private mistMesh: THREE.Mesh | null = null;
   private mistBaseY = 0;
+  private decorGroup: THREE.Group | null = null;
+  private quality: QualityLevel = 'high';
   private levelId = '';
   private disposables: (() => void)[] = [];
 
   constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
     scene.add(this.group);
+    midgroundByScene.set(scene, this);
     this.build(sim, biomes);
+  }
+
+  /** Hide non-essential distant spur clutter on low quality while keeping ridge bands and landmarks intact. */
+  setQuality(q: QualityLevel) {
+    this.quality = q;
+    if (this.decorGroup) this.decorGroup.visible = q !== 'low';
   }
 
   /** Rebuild midground ridges and landmarks only when switching to a different mountain. */
@@ -114,6 +125,7 @@ export class MidgroundView {
     this.nearClouds = null;
     this.farClouds = null;
     this.mistMesh = null;
+    this.decorGroup = null;
   }
 
   private addBaked(root: THREE.Object3D, chunkWidth: number) {
@@ -124,6 +136,7 @@ export class MidgroundView {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
       });
     });
+    return baked;
   }
 
   private build(sim: Sim, biomes: BiomeMap) {
@@ -178,7 +191,7 @@ export class MidgroundView {
     );
 
     // Distant low-poly pines and alpine crag teeth along the near spur crest (no outlines/shadows).
-    const r = rng(229);
+    const r = seededRng(229);
     const decor = new THREE.Group();
     const coneBot = new THREE.ConeGeometry(0.55, 1.45, 5);
     const coneTop = new THREE.ConeGeometry(0.4, 1.15, 5);
@@ -223,7 +236,8 @@ export class MidgroundView {
         decor.add(crag);
       }
     }
-    this.addBaked(decor, 48);
+    this.decorGroup = this.addBaked(decor, 48);
+    this.decorGroup.visible = this.quality !== 'low';
     coneBot.dispose();
     coneTop.dispose();
     trunkGeo.dispose();
@@ -285,7 +299,13 @@ export class MidgroundView {
     if (mergedMist) {
       mergedMist.computeBoundingBox();
       mergedMist.computeBoundingSphere();
-      const mistMat = new THREE.MeshToonMaterial({ color: 0xebf7ff, transparent: true, opacity: 0.48, depthWrite: false });
+      const mistMat = new THREE.MeshToonMaterial({
+        color: 0xebf7ff,
+        gradientMap: toonRamp,
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      });
       this.mistMesh = new THREE.Mesh(mergedMist, mistMat);
       this.mistBaseY = crestY - height + 0.35;
       this.mistMesh.position.set(x, this.mistBaseY, -22.5);

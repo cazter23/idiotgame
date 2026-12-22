@@ -6,6 +6,8 @@ import { makeContactShadow } from '../materials';
 import { makeGoat } from '../models';
 import type { HazardView } from './view';
 
+const STAR_LIFT = new THREE.Vector3(0, 0.52, 0);
+
 export const GOAT_VIEW: HazardView<Goat> = {
   follow(goat) {
     const object = new THREE.Group();
@@ -24,6 +26,10 @@ export const GOAT_VIEW: HazardView<Goat> = {
 
     return {
       object,
+      dispose() {
+        // Goat rig parts, contact shadow, and daze-star geometry/materials are all shared caches;
+        // there is nothing per-goat to free here.
+      },
       update(sim, dt, t, alpha) {
         const now = sim.now;
         const dazed = goat.dazed(now);
@@ -102,7 +108,7 @@ export const GOAT_VIEW: HazardView<Goat> = {
           rig.root.updateMatrixWorld(true);
           rig.head.getWorldPosition(headWorld);
           rig.root.worldToLocal(headWorld);
-          stars.position.copy(headWorld).add(new THREE.Vector3(0, 0.52, 0));
+          stars.position.copy(headWorld).add(STAR_LIFT);
           stars.children.forEach((star, i) => {
             const a = t * 4.5 + (i * Math.PI * 2) / 3;
             star.position.set(Math.cos(a) * 0.32, Math.sin(a * 2) * 0.04, Math.sin(a) * 0.32);

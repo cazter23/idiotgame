@@ -54,6 +54,7 @@ export class SettingsPanel {
   private tabPanels = new Map<SettingsTab, HTMLElement>();
   private capturing: KeybindAction | null = null;
   private confirmClear = false;
+  private clearBtn?: HTMLButtonElement;
   private clearTimer?: number;
   private resetTimer?: number;
   private syncers: Array<(s: Readonly<GameSettings>) => void> = [];
@@ -272,16 +273,17 @@ export class SettingsPanel {
     const clearBtn = el('button', 'settings-mini-btn danger', bestsRow);
     clearBtn.type = 'button';
     clearBtn.textContent = 'Clear bests';
+    this.clearBtn = clearBtn;
     clearBtn.addEventListener('click', () => {
       if (!this.confirmClear) {
         this.confirmClear = true;
         clearBtn.textContent = 'Click to confirm';
         clearBtn.classList.add('confirm');
         window.clearTimeout(this.clearTimer);
-        this.clearTimer = window.setTimeout(() => this.resetClearConfirm(clearBtn), 3000);
+        this.clearTimer = window.setTimeout(() => this.resetClearConfirm(), 3000);
         return;
       }
-      this.resetClearConfirm(clearBtn);
+      this.resetClearConfirm();
       onClearBests();
       this.opts.onCue();
       clearBtn.textContent = 'Cleared!';
@@ -432,18 +434,21 @@ export class SettingsPanel {
     this.sync(this.opts.store.value);
   }
 
-  private resetClearConfirm(button?: HTMLButtonElement) {
+  private resetClearConfirm() {
     this.confirmClear = false;
     window.clearTimeout(this.clearTimer);
-    if (button) {
-      button.classList.remove('confirm');
-      if (button.textContent === 'Click to confirm') button.textContent = 'Clear bests';
-    }
+    resetClearButton(this.clearBtn);
   }
 
   private sync(settings: Readonly<GameSettings>) {
     for (const fn of this.syncers) fn(settings);
   }
+}
+
+export function resetClearButton(button: HTMLButtonElement | null | undefined) {
+  if (!button) return;
+  button.classList.remove('confirm');
+  button.textContent = 'Clear bests';
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {

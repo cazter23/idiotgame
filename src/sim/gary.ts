@@ -370,12 +370,15 @@ export class Gary {
     this.lastSolidAt = -1e9;
     this.onIce = false;
     this.drown = 0;
+    this.phaseBridgeUntil = 0;
+    this.waterGraceUntil = 0;
     this.target = null;
     this.diving = false;
     this.frustrationMs = 0;
     this.ignoreImpactUntil = now + GARY.respawnGraceMs;
     this.pausedUntil = now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
+    this.lastGodTouchKind = '';
     this.setState('wander', now);
     this.say(this.line(this.respawnPool()), 1400);
   }

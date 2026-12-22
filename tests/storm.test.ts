@@ -1,9 +1,10 @@
 // The storm cloud over the summit ridge: he reaches up for the sparkles, and it strikes the tallest thing under it.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import Matter from 'matter-js';
 import { STORM } from '../src/sim/config';
 import { CAUSES } from '../src/sim/lines';
-import { StormCloud } from '../src/sim/hazards';
+import { StormCloud, RollingBoulder } from '../src/sim/hazards';
 import type { Sim, SimEvent } from '../src/sim/sim';
 import { mountain, run, runUntilDeath } from './helpers';
 
@@ -99,4 +100,28 @@ test('after he dies, the storm starts over for the next try', () => {
   assert.equal(s.charge, 0);
   assert.ok(s.alluring(sim.now), 'it should be sparkly again (no leftover calm after a bolt)');
   assert.ok(STORM.rechargeMs > 0);
+});
+
+test('when a boulder absorbs the lightning bolt, the message says boulder instead of pillar', () => {
+  for (const [godMade, expected] of [
+    [true, 'The lightning hit your boulder instead.'],
+    [false, 'The lightning hit a boulder instead.'],
+  ] as const) {
+    const sim = mountain(RIDGE);
+    untilUnder(sim);
+    const s = storm(sim);
+    run(sim, 5, () => s.charge > 0.7);
+    const bx = s.x + 50;
+    const by = sim.terrain.heightAt(bx) - 100;
+    const rock = new RollingBoulder(sim, bx, by, 30, godMade);
+    Matter.Body.setStatic(rock.body, true);
+    sim.addHazard(rock);
+    const events = run(sim, 5, (_s, e) => e.some((x) => x.type === 'lightning'));
+    const bolts = lightning(events);
+    assert.equal(bolts.length, 1);
+    assert.equal((bolts[0] as Extract<SimEvent, { type: 'lightning' }>).hitGary, false);
+    const msg = events.find((e) => e.type === 'message' && e.text.includes('lightning hit'));
+    assert.ok(msg && msg.type === 'message', 'expected lightning rod message');
+    assert.equal(msg.text, expected);
+  }
 });

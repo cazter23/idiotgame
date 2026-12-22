@@ -108,11 +108,13 @@ interface PillarParts {
  */
 export class PillarView {
   private pillars = new Map<number, PillarParts>();
+  private live = new Set<number>();
 
   constructor(private parent: THREE.Object3D) {}
 
   update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
-    const live = new Set<number>();
+    const live = this.live;
+    live.clear();
     const cfg = POWERS.earth;
     const w = toLen(cfg.width);
     for (const p of pillars) {

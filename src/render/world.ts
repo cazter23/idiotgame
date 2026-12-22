@@ -2,6 +2,7 @@ import { applyGrassGust, createGrassUniforms, decayGrassGust, meadow } from './m
 import { cliffPrint } from './cliff';
 import { buildVignettes, vignetteClearZones } from './vignettes';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim, SimEvent } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
 import {
@@ -18,13 +19,16 @@ import {
   toX,
   toY,
 } from './coords';
-import { toon, toonVertexColors } from './materials';
+import { isOutlineMaterial, toon, toonVertexColors } from './materials';
 import { bakeStatic } from './bake';
 import { PillarView } from './pillar-view';
 import { SkyRockMarkers } from './sky-rock-markers';
 import { viewOf, type Follower } from './hazards';
 import type { Atmosphere } from './atmosphere';
+import { setAmbientQualityForScene } from './ambient';
+import { setMidgroundQualityForScene } from './midground';
 import { BiomeMap, biomeInk, patchNoise, type BiomePalette } from './biomes';
+import { seededRng } from './rng';
 import {
   makeBroadleafTree,
   makeBush,
@@ -85,12 +89,47 @@ function subdivide(pts: { x: number; y: number }[]) {
   return out;
 }
 
-/** Small deterministic RNG so scenery is the same every run. */
-function rng(seed: number) {
-  return () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
+type WorldQuality = 'low' | 'medium' | 'high';
+
+interface CloudDef {
+  baseX: number;
+  yOffset: number;
+  z: number;
+  scale: number;
+}
+
+interface CloudBatch {
+  inst: THREE.InstancedMesh;
+  defs: CloudDef[];
+}
+
+const _cloudPos = new THREE.Vector3();
+const _cloudScale = new THREE.Vector3();
+const _cloudQuat = new THREE.Quaternion();
+const _cloudMat = new THREE.Matrix4();
+const _plantBox = new THREE.Box3();
+const _plantSize = new THREE.Vector3();
+
+/** Merge a cloud template group into a single BufferGeometry for instanced rendering. */
+function buildCloudVariantGeo(variant: number): THREE.BufferGeometry | null {
+  const sample = makeCloud(1, variant);
+  sample.updateMatrixWorld(true);
+  const geos: THREE.BufferGeometry[] = [];
+  sample.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (!m.isMesh) return;
+    const g = m.geometry.index ? m.geometry.toNonIndexed() : m.geometry.clone();
+    g.applyMatrix4(m.matrixWorld);
+    for (const name of Object.keys(g.attributes)) {
+      if (name !== 'position' && name !== 'normal') g.deleteAttribute(name);
+    }
+    if (!g.attributes.normal) g.computeVertexNormals();
+    geos.push(g);
+  });
+  if (geos.length === 0) return null;
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return merged ?? null;
 }
 
 let cachedTerrainTex: THREE.CanvasTexture | null = null;
@@ -106,7 +145,7 @@ function getTerrainTexture(): THREE.CanvasTexture {
   ctx.fillStyle = '#f5f5f1';
   ctx.fillRect(0, 0, size, size);
 
-  const r = rng(109);
+  const r = seededRng(109);
   // Soft horizontal gouache strokes (tiled across edges so wrapping is seamless).
   for (let i = 0; i < 140; i++) {
     const x = r() * size;
@@ -171,7 +210,7 @@ function getIceSheenTexture(): THREE.CanvasTexture | null {
   drawBand(152, 36, 'rgba(255, 255, 255, 0.65)');
   drawBand(212, 14, 'rgba(130, 212, 245, 0.45)');
 
-  const r = rng(407);
+  const r = seededRng(407);
   for (let i = 0; i < 90; i++) {
     ctx.fillStyle = r() > 0.4 ? 'rgba(255, 255, 255, 0.55)' : 'rgba(135, 214, 246, 0.35)';
     ctx.fillRect(r() * size, r() * size, 2 + r() * 4, 2 + r() * 3);
@@ -203,11 +242,23 @@ export class WorldView {
   private spinners: THREE.Object3D[] = [];
   private staticFlames: THREE.Object3D[] = [];
   private flag!: THREE.Object3D;
-  private clouds: THREE.Group[] = [];
+  private cloudBatches: CloudBatch[] = [];
+  private cloudMinX = 0;
+  private cloudSpan = 1;
+  private cloudDrift = 0;
+  private cloudProfile: number[] = [];
   private grassUniforms = createGrassUniforms();
   private cloudMat = toon(0xffffff, { emissive: 0x9ab0c4 }).clone();
-  /** Static props, merged into a few meshes after building. */
+  /** Static hero/midground props, merged into chunked meshes after building. */
   private decor = new THREE.Group();
+  /** Non-essential backdrop clutter (far silhouettes, ground tufts/flowers, foreground pebbles) hidden on low quality. */
+  private clutterDecor = new THREE.Group();
+  private decorOutlines: THREE.Mesh[] = [];
+  private clutterMeshes: { mesh: THREE.Mesh; castShadow: boolean }[] = [];
+  private bakedClutter: THREE.Group | null = null;
+  private meadowMesh: THREE.Mesh | null = null;
+  private quality: WorldQuality = 'high';
+  private seenHazards = new Set<number>();
   private cliff!: ReturnType<typeof cliffPrint>;
   private vignettes!: ReturnType<typeof buildVignettes>;
   private levelId = '';
@@ -215,12 +266,38 @@ export class WorldView {
   private staticDisposables: (() => void)[] = [];
 
   constructor(
-    scene: THREE.Scene,
+    private scene: THREE.Scene,
     private sim: Sim,
   ) {
     scene.add(this.group);
     scene.add(this.dynamic);
     this.buildStatic();
+  }
+
+  /**
+   * Scale world scene detail for low/medium/high quality presets and forward to ambient/midground views.
+   * Gameplay silhouettes (Gary, hazards, terrain, signs) stay crisp across all presets.
+   */
+  setQuality(q: WorldQuality): void {
+    this.quality = q;
+    this.applyQuality();
+    setAmbientQualityForScene(this.scene, q);
+    setMidgroundQualityForScene(this.scene, q);
+  }
+
+  private applyQuality() {
+    const low = this.quality === 'low';
+    const medium = this.quality === 'medium';
+    for (const m of this.decorOutlines) m.visible = !low;
+    if (this.bakedClutter) this.bakedClutter.visible = !low;
+    for (const entry of this.clutterMeshes) {
+      entry.mesh.castShadow = !low && !medium && entry.castShadow;
+    }
+    if (this.meadowMesh) this.meadowMesh.visible = !low;
+    for (const batch of this.cloudBatches) {
+      batch.inst.count = low ? Math.ceil(batch.defs.length / 2) : batch.defs.length;
+    }
+    this.updateClouds();
   }
 
   /**
@@ -242,6 +319,10 @@ export class WorldView {
     if (sim.level.id !== this.levelId) {
       this.disposeStatic();
       this.buildStatic();
+    } else {
+      // Reset cloud drift on same-mountain restart so clouds never drift off-mountain across sessions.
+      this.cloudDrift = 0;
+      this.updateClouds();
     }
   }
 
@@ -250,14 +331,22 @@ export class WorldView {
     this.staticDisposables.length = 0;
     this.group.clear();
     this.decor.clear();
+    this.clutterDecor.clear();
+    this.decorOutlines = [];
+    this.clutterMeshes = [];
+    this.bakedClutter = null;
+    this.meadowMesh = null;
     this.staticFlames = [];
-    this.clouds = [];
+    this.cloudBatches = [];
+    this.cloudProfile = [];
+    this.cloudDrift = 0;
   }
 
   private buildStatic() {
     this.levelId = this.sim.level.id;
     this.biomes = new BiomeMap(this.sim.level.biomes);
     this.decor = new THREE.Group();
+    this.clutterDecor = new THREE.Group();
     this.buildTerrain();
     const sceneCtx = {
       group: this.group,
@@ -271,12 +360,31 @@ export class WorldView {
     this.buildLandmarks();
     // Match viewport/shadow span so meadow only overlaps 1–2 chunks instead of 3–4.
     const baked = bakeStatic(this.decor, 34);
+    baked.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && isOutlineMaterial(m.material)) this.decorOutlines.push(m);
+    });
     this.group.add(baked);
     this.staticDisposables.push(() => {
       baked.traverse((o) => {
         if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
       });
     });
+
+    const bakedClutter = bakeStatic(this.clutterDecor, 34);
+    bakedClutter.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh) this.clutterMeshes.push({ mesh: m, castShadow: m.castShadow });
+    });
+    this.bakedClutter = bakedClutter;
+    this.group.add(bakedClutter);
+    this.staticDisposables.push(() => {
+      bakedClutter.traverse((o) => {
+        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+      });
+    });
+
+    this.applyQuality();
   }
 
   // ------------------------------------------------------------------ static
@@ -389,7 +497,7 @@ export class WorldView {
       }
       return out;
     };
-    const r = rng(7);
+    const r = seededRng(7);
     for (let i = 0; i < pos.count; i += 3) {
       const up = nor.getY(i) > 0.55;
       const shade = r();
@@ -496,11 +604,12 @@ export class WorldView {
 
     if (iceZones.length > 0) this.buildIceSheen(pts, ponds, chasms);
 
-    this.cliff = cliffPrint(pts, chasms, rng(671), biomes);
+    this.cliff = cliffPrint(pts, chasms, seededRng(671), biomes);
     this.group.add(this.cliff.mesh);
     this.staticDisposables.push(() => this.cliff.dispose());
 
-    const grassMesh = meadow(this.sim, rng(115), this.grassUniforms, biomes);
+    const grassMesh = meadow(this.sim, seededRng(115), this.grassUniforms, biomes);
+    this.meadowMesh = grassMesh;
     this.group.add(grassMesh);
     this.staticDisposables.push(
       () => grassMesh.geometry.dispose(),
@@ -597,7 +706,7 @@ export class WorldView {
   }
 
   private buildScenery() {
-    const r = rng(42);
+    const r = seededRng(42);
     const sim = this.sim;
     const biomes = this.biomes;
     const clearZones = vignetteClearZones(sim.level);
@@ -655,27 +764,42 @@ export class WorldView {
       // Keep handcrafted signs and vignettes unobstructed in the mid background lane.
       if (z > -4.9 && clearZones.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
       // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
-      const style: DecorStyle =
-        z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
+      const farBack = z < -5.2;
+      const style: DecorStyle = farBack
+        ? { outline: false, castShadow: false }
+        : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
 
       const roll = r();
+      const onIce = sim.terrain.isIceAt(here) || onIceNear(here);
       let obj: THREE.Object3D;
       let spin = true;
-      if (biome === 'meadow') {
+      let isClutter = farBack;
+      if (onIce) {
+        // Keep pure flat ice free of rooted trees/bushes; frame only the far back fringe with frosted rocks & drifts.
+        if (z > -4.6) continue;
+        obj = roll < 0.65 ? makeSnowyRock(0.75 + r() * 0.75, idx, style) : makeSnowDrift(0.85 + r() * 0.65, style);
+      } else if (biome === 'meadow') {
         // Lush meadow: pines, birches and round broadleaf trees, berry bushes, mossy rocks, the odd stump.
         if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style);
         else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style);
         else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style);
-        else if (roll < 0.76) obj = makeBush(0.85 + r() * 0.55, r() < 0.45, undefined, style);
-        else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, undefined, style);
-        else obj = makeStump(0.8 + r() * 0.45, style);
+        else if (roll < 0.76) {
+          obj = makeBush(0.85 + r() * 0.55, r() < 0.45, undefined, style);
+          isClutter = true;
+        } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, undefined, style);
+        else {
+          obj = makeStump(0.8 + r() * 0.45, style);
+          isClutter = true;
+        }
       } else if (biome === 'alpine') {
         // Alpine crags: sparse hardy pines bent by the wind, scrubby dry bushes, exposed rock outcrops.
         if (roll < 0.4) {
           obj = windswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style), 0.07 + r() * 0.1);
           spin = false;
-        } else if (roll < 0.52) obj = makeBush(0.65 + r() * 0.4, false, 0x7d9246, style);
-        else obj = outcrop(0.75 + r() * 0.9, 0x9a9384, idx, style);
+        } else if (roll < 0.52) {
+          obj = makeBush(0.65 + r() * 0.4, false, 0x7d9246, style);
+          isClutter = true;
+        } else obj = outcrop(0.75 + r() * 0.9, 0x9a9384, idx, style);
       } else {
         // High ridge: bare windswept trees, a few frost-dusted pines, snow-capped rocks and drifts.
         if (roll < 0.28) {
@@ -685,11 +809,14 @@ export class WorldView {
           obj = windswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style), 0.06 + r() * 0.08);
           spin = false;
         } else if (roll < 0.76) obj = makeSnowyRock(0.75 + r() * 0.8, idx, style);
-        else obj = makeSnowDrift(0.9 + r() * 0.7, style);
+        else {
+          obj = makeSnowDrift(0.9 + r() * 0.7, style);
+          isClutter = true;
+        }
       }
       obj.position.set(toX(here), y, z);
       if (spin) obj.rotation.y = r() * Math.PI * 2;
-      this.decor.add(obj);
+      (isClutter ? this.clutterDecor : this.decor).add(obj);
     }
 
     // Ground cover: wildflowers in the meadow, dry tufts on the crags, frosted straw and snow on the ridge.
@@ -711,7 +838,7 @@ export class WorldView {
       else tuft = makeGrassTuft(0.65 + r() * 0.4, 0xcfc89c);
       tuft.position.set(toX(x), y, z);
       tuft.rotation.y = r() * Math.PI * 2;
-      this.decor.add(tuft);
+      this.clutterDecor.add(tuft);
     }
 
     // Low foreground rocks and occasional bushes in front of the lane for 2.5D diorama depth.
@@ -729,29 +856,83 @@ export class WorldView {
       else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
       prop.position.set(toX(x), toY(sim.terrain.heightAt(x)) - 0.06, FRONT_Z - 0.6 - r() * 0.5);
       prop.rotation.y = r() * Math.PI * 2;
-      this.decor.add(prop);
+      this.clutterDecor.add(prop);
+    }
+  }
+
+  private sampleCloudLaneY(wx: number): number {
+    const profile = this.cloudProfile;
+    const n = profile.length;
+    if (n === 0) return 0;
+    const t = THREE.MathUtils.clamp((wx - this.cloudMinX) / this.cloudSpan, 0, 1) * (n - 1);
+    const i = Math.min(n - 2, Math.floor(t));
+    return THREE.MathUtils.lerp(profile[i], profile[i + 1], t - i);
+  }
+
+  private updateClouds() {
+    const wrap = THREE.MathUtils.euclideanModulo;
+    for (const batch of this.cloudBatches) {
+      const count = batch.inst.count;
+      for (let i = 0; i < count; i++) {
+        const c = batch.defs[i];
+        const x = this.cloudMinX + wrap(c.baseX - this.cloudMinX + this.cloudDrift, this.cloudSpan);
+        const y = this.sampleCloudLaneY(x) + c.yOffset;
+        _cloudPos.set(x, y, c.z);
+        _cloudScale.setScalar(c.scale);
+        _cloudMat.compose(_cloudPos, _cloudQuat, _cloudScale);
+        batch.inst.setMatrixAt(i, _cloudMat);
+      }
+      batch.inst.instanceMatrix.needsUpdate = true;
     }
   }
 
   private buildBackdrop() {
-    const r = rng(3);
+    const r = seededRng(3);
     const minX = this.sim.level.surface[1].x;
     const maxX = this.sim.level.surface[this.sim.level.surface.length - 2].x;
     const startWorldX = toX(minX) - 55;
     const endWorldX = toX(maxX) + 55;
     const count = Math.max(12, Math.ceil((endWorldX - startWorldX) / 20));
+    this.cloudMinX = startWorldX;
+    this.cloudSpan = Math.max(endWorldX - startWorldX, count * 20 + 12);
+    this.cloudDrift = 0;
+
+    // Precompute a smooth 16-sample elevation profile so drifting clouds track mountain altitude without bobbing.
+    const samples = 16;
+    this.cloudProfile = [];
+    for (let s = 0; s < samples; s++) {
+      const wx = this.cloudMinX + (this.cloudSpan * s) / (samples - 1);
+      const sx = THREE.MathUtils.clamp(fromX(wx), minX, maxX);
+      this.cloudProfile.push(toY(this.sim.terrain.heightAt(sx)));
+    }
+
+    const byVariant: [CloudDef[], CloudDef[]] = [[], []];
     for (let i = 0; i < count; i++) {
       const x = startWorldX + i * 20 + r() * 12;
-      const laneY = toY(this.sim.terrain.heightAt(Math.max(minX, Math.min(maxX, fromX(x)))));
-      const cl = makeCloud(2.5 + r() * 2.2, i);
-      cl.position.set(x, laneY + 14 + r() * 18, -125 - r() * 40);
-      // One material for every cloud, so the time of day can tint them all at once.
-      cl.traverse((o) => {
-        if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).material = this.cloudMat;
-      });
-      this.group.add(cl);
-      this.clouds.push(cl);
+      const scale = 2.5 + r() * 2.2;
+      const yOffset = 14 + r() * 18;
+      const z = -125 - r() * 40;
+      byVariant[i % 2].push({ baseX: x, yOffset, z, scale });
     }
+
+    // Batch all 12–30 clouds into at most 2 InstancedMesh draw calls sharing this.cloudMat.
+    for (let v = 0; v < 2; v++) {
+      const defs = byVariant[v];
+      if (defs.length === 0) continue;
+      const geo = buildCloudVariantGeo(v);
+      if (!geo) continue;
+      const inst = new THREE.InstancedMesh(geo, this.cloudMat, defs.length);
+      inst.castShadow = false;
+      inst.receiveShadow = false;
+      inst.frustumCulled = false;
+      this.group.add(inst);
+      this.cloudBatches.push({ inst, defs });
+      this.staticDisposables.push(
+        () => geo.dispose(),
+        () => inst.dispose(),
+      );
+    }
+    this.updateClouds();
   }
 
   private buildLandmarks() {
@@ -820,7 +1001,8 @@ export class WorldView {
     this.vignettes.update(t);
     const sim = this.sim;
     // Each hazard's moving part: made when the hazard appears, dropped when it's gone.
-    const seen = new Set<number>();
+    const seen = this.seenHazards;
+    seen.clear();
     for (const h of sim.hazards) {
       seen.add(h.id);
       let f = this.followers.get(h.id);
@@ -866,13 +1048,14 @@ export class WorldView {
     for (const f of this.staticFlames) {
       f.scale.set(1 + Math.sin(t * 15) * 0.12, 1 + Math.sin(t * 10) * 0.2, 1 + Math.cos(t * 13) * 0.12);
     }
-    for (const cl of this.clouds) cl.position.x += dt * 0.25;
+    this.cloudDrift += dt * 0.25;
+    this.updateClouds();
     this.flag.rotation.y = Math.sin(t * 3) * 0.22;
   }
 
   /** Stand a flat-bottomed prop at sim x, sunk just enough that its downhill edge still touches a slope. */
   private plant(m: THREE.Object3D, x: number, y: number, z: number) {
-    const halfWidth = new THREE.Box3().setFromObject(m).getSize(new THREE.Vector3()).x / 2;
+    const halfWidth = _plantBox.setFromObject(m).getSize(_plantSize).x / 2;
     m.position.set(toX(x), y - halfWidth * Math.abs(Math.tan(this.sim.slopeAt(x))), z);
   }
 }
