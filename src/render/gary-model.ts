@@ -21,7 +21,6 @@ const COLORS = {
   ink: SHARED.ink,
 };
 
-
 export interface GaryRig {
   root: THREE.Group;
   /** Whole-body pose (lean, squash, fall over). Origin = physics circle centre. */
@@ -151,12 +150,34 @@ function makeHairTufts() {
   return g;
 }
 
-/**
- * Gary: a cheerful hiker in a beanie, sized so his boots touch the bottom of the
- * 16 px physics circle. Faces +z (toward the camera) in his local frame.
- */
-export function makeGary(): GaryRig {
-  const root = new THREE.Group();
+interface ArmRig {
+  shoulder: THREE.Group;
+  elbow: THREE.Group;
+  thumb: THREE.Mesh;
+}
+
+interface LegRig {
+  hip: THREE.Group;
+  knee: THREE.Group;
+  boot: THREE.Object3D;
+}
+
+interface HeadRig {
+  head: THREE.Group;
+  hat: THREE.Object3D;
+  eyeL: THREE.Mesh;
+  eyeR: THREE.Mesh;
+  pupilL: THREE.Mesh;
+  pupilR: THREE.Mesh;
+  browL: THREE.Group;
+  browR: THREE.Group;
+  mouth: THREE.Mesh;
+  teeth: THREE.Mesh;
+  deadFace: THREE.Group;
+}
+
+/** Root, body scaler and hips with his shorts and waistband. */
+function buildLowerBody(root: THREE.Group): { body: THREE.Group; hips: THREE.Group } {
   const body = new THREE.Group();
   root.add(body);
   // Rendered a bit bigger than his physics circle so you can read his face.
@@ -175,7 +196,11 @@ export function makeGary(): GaryRig {
   const hem = new THREE.Mesh(new THREE.CylinderGeometry(0.195, 0.195, 0.035, 12), toon(COLORS.shirtDark));
   hem.position.y = 0.11;
   hips.add(hem);
+  return { body, hips };
+}
 
+/** Torso layers: shirt, sun badge, pack straps, backpack with rolled bedroll & mug, collar and neck. */
+function buildTorso(hips: THREE.Group): { torso: THREE.Group; pack: THREE.Group; mug: THREE.Group } {
   const torso = new THREE.Group();
   torso.position.set(0, 0.1, 0);
   hips.add(torso);
@@ -261,8 +286,11 @@ export function makeGary(): GaryRig {
   const neck = new THREE.Mesh(new THREE.CylinderGeometry(0.088, 0.098, 0.14, 10), toon(COLORS.skin));
   neck.position.y = 0.45;
   torso.add(collar, neck);
+  return { torso, pack, mug };
+}
 
-  // Head.
+/** Head, beanie, face, hair and dead-face overlay. */
+function buildHead(torso: THREE.Group): HeadRig {
   const head = new THREE.Group();
   head.position.set(0, 0.5, 0);
   torso.add(head);
@@ -350,57 +378,58 @@ export function makeGary(): GaryRig {
   deadFace.visible = false;
   head.add(deadFace);
 
-  // Arms.
-  const mkArm = (side: number) => {
-    const shoulder = new THREE.Group();
-    shoulder.position.set(side * 0.22, 0.32, 0);
-    torso.add(shoulder);
-    // Short sleeve over a bare upper arm, so it reads as a t-shirt.
-    shoulder.add(limb(0.24, 0.055, COLORS.skin));
-    const sleeve = partCraft(SLEEVE_GEO, COLORS.shirt, 'cloth', { outline: 0.022 });
-    shoulder.add(sleeve);
-    const elbow = new THREE.Group();
-    elbow.position.y = -0.22;
-    shoulder.add(elbow);
-    elbow.add(limb(0.22, 0.055, COLORS.skin));
-    // Mitten hand with a thumb.
-    const hand = part(HAND_GEO, COLORS.skin, { outline: 0.02 });
-    hand.position.y = -0.24;
-    hand.scale.set(0.85, 1.1, 1);
-    elbow.add(hand);
-    const thumb = part(THUMB_GEO, COLORS.skin, { outline: 0.012 });
-    thumb.position.set(0, -0.215, 0.06);
-    elbow.add(thumb);
-    return { shoulder, elbow, thumb };
-  };
-  const armL = mkArm(-1);
-  const armR = mkArm(1);
+  return { head, hat, eyeL, eyeR, pupilL, pupilR, browL, browR, mouth, teeth, deadFace };
+}
 
-  // Legs.
-  const mkLeg = (side: number) => {
-    const hip = new THREE.Group();
-    hip.position.set(side * 0.1, 0, 0);
-    hips.add(hip);
-    hip.add(limb(0.26, 0.075, COLORS.skin));
-    // Shorts legs, so the shorts aren't a skirt.
-    const shortsLeg = partCraft(SHORTS_LEG_GEO, COLORS.shorts, 'cloth', { outline: 0.022 });
-    hip.add(shortsLeg);
-    const knee = new THREE.Group();
-    knee.position.y = -0.24;
-    hip.add(knee);
-    knee.add(limb(0.2, 0.065, COLORS.sock));
-    // A red stripe round the top of each sock, to match the beanie.
-    const stripe = new THREE.Mesh(SOCK_STRIPE_GEO, toon(COLORS.beanie));
-    stripe.position.y = -0.07;
-    knee.add(stripe);
-    const boot = makeBoot();
-    boot.position.set(0, -0.21, 0.04);
-    knee.add(boot);
-    return { hip, knee, boot };
-  };
-  const legL = mkLeg(-1);
-  const legR = mkLeg(1);
+/** One arm: short sleeve over a bare upper arm, elbow, mitten hand and thumb. */
+function buildArm(torso: THREE.Group, side: number): ArmRig {
+  const shoulder = new THREE.Group();
+  shoulder.position.set(side * 0.22, 0.32, 0);
+  torso.add(shoulder);
+  // Short sleeve over a bare upper arm, so it reads as a t-shirt.
+  shoulder.add(limb(0.24, 0.055, COLORS.skin));
+  const sleeve = partCraft(SLEEVE_GEO, COLORS.shirt, 'cloth', { outline: 0.022 });
+  shoulder.add(sleeve);
+  const elbow = new THREE.Group();
+  elbow.position.y = -0.22;
+  shoulder.add(elbow);
+  elbow.add(limb(0.22, 0.055, COLORS.skin));
+  // Mitten hand with a thumb.
+  const hand = part(HAND_GEO, COLORS.skin, { outline: 0.02 });
+  hand.position.y = -0.24;
+  hand.scale.set(0.85, 1.1, 1);
+  elbow.add(hand);
+  const thumb = part(THUMB_GEO, COLORS.skin, { outline: 0.012 });
+  thumb.position.set(0, -0.215, 0.06);
+  elbow.add(thumb);
+  return { shoulder, elbow, thumb };
+}
 
+/** One leg: bare thigh with shorts leg, knee, striped sock and boot. */
+function buildLeg(hips: THREE.Group, side: number): LegRig {
+  const hip = new THREE.Group();
+  hip.position.set(side * 0.1, 0, 0);
+  hips.add(hip);
+  hip.add(limb(0.26, 0.075, COLORS.skin));
+  // Shorts legs, so the shorts aren't a skirt.
+  const shortsLeg = partCraft(SHORTS_LEG_GEO, COLORS.shorts, 'cloth', { outline: 0.022 });
+  hip.add(shortsLeg);
+  const knee = new THREE.Group();
+  knee.position.y = -0.24;
+  hip.add(knee);
+  knee.add(limb(0.2, 0.065, COLORS.sock));
+  // A red stripe round the top of each sock, to match the beanie.
+  const stripe = new THREE.Mesh(SOCK_STRIPE_GEO, toon(COLORS.beanie));
+  stripe.position.y = -0.07;
+  knee.add(stripe);
+  const boot = makeBoot();
+  boot.position.set(0, -0.21, 0.04);
+  knee.add(boot);
+  return { hip, knee, boot };
+}
+
+/** Progressive death-injury accessories, hidden until revealed one per death. */
+function buildInjuries(head: THREE.Group, armL: ArmRig, armR: ArmRig, legL: LegRig): THREE.Object3D[] {
   // Injuries: each death reveals the next one. By the summit he's held together by tape.
   // Gary walks right (+x) turned ~44 deg toward camera, so local -x (armL, legL, eyeL, -x cheek)
   // is the camera-facing side. Place key injuries there with high contrast against socks & skin.
@@ -489,6 +518,23 @@ export function makeGary(): GaryRig {
   armR.elbow.add(armCastR);
   injuries.push(armCastR);
   for (const o of injuries) o.visible = false;
+  return injuries;
+}
+
+/**
+ * Gary: a cheerful hiker in a beanie, sized so his boots touch the bottom of the
+ * 16 px physics circle. Faces +z (toward the camera) in his local frame.
+ */
+export function makeGary(): GaryRig {
+  const root = new THREE.Group();
+  const { body, hips } = buildLowerBody(root);
+  const { torso, pack, mug } = buildTorso(hips);
+  const { head, hat, eyeL, eyeR, pupilL, pupilR, browL, browR, mouth, teeth, deadFace } = buildHead(torso);
+  const armL = buildArm(torso, -1);
+  const armR = buildArm(torso, 1);
+  const legL = buildLeg(hips, -1);
+  const legR = buildLeg(hips, 1);
+  const injuries = buildInjuries(head, armL, armR, legL);
 
   return {
     root,

@@ -56,19 +56,6 @@ export function updateRecords(previous: RunRecords | null, elapsedMs: number, de
   };
 }
 
-export function parseRecords(raw: string | null): RunRecords | null {
-  if (raw === null) return null;
-  try {
-    const saved: unknown = JSON.parse(raw);
-    if (isValidRecords(saved)) {
-      return { fastestMs: saved.fastestMs, fewestDeaths: saved.fewestDeaths };
-    }
-  } catch {
-    // A malformed record should behave like a fresh start.
-  }
-  return null;
-}
-
 /**
  * Parse per-level records from storage. Migrates the legacy single-mountain format
  * (`{ fastestMs, fewestDeaths }`) under `defaultLevelId` so existing players keep their bests.

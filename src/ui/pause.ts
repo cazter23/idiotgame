@@ -10,6 +10,7 @@ import {
   formatLevelMeta,
   formatLevelStatus,
 } from './level-select';
+import { getPowerMeta, powerKeyHint, powerMousePrefix, SPOT_POWER_META, touchShortcutHelp } from './power-meta';
 import { RunSummary } from './run-summary';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
@@ -28,7 +29,43 @@ const HEADINGS: Record<MenuView, string> = {
   challenges: 'Challenges',
   summary: 'Junior God Performance Review',
 };
-const TOUCH_HELP = '<b>Drag</b> for a gust of wind<br><b>Raise earth</b> or <b>Drop boulder</b>, then tap a spot';
+
+interface PauseChrome {
+  button: HTMLButtonElement;
+  pill: HTMLButtonElement;
+  menu: HTMLElement;
+  panel: HTMLElement;
+  heading: HTMLElement;
+}
+
+interface PauseViewUi {
+  view: HTMLElement;
+  stats: HTMLElement;
+  pauseHelp: HTMLElement;
+  resume: HTMLButtonElement;
+}
+
+interface LevelsViewUi {
+  view: HTMLElement;
+  levelList: HTMLElement;
+  levelModSummary: HTMLElement;
+  levelModBtn: HTMLButtonElement;
+  levelStartBtn: HTMLButtonElement;
+}
+
+interface ChallengesViewUi {
+  view: HTMLElement;
+  status: HTMLElement;
+  startBtn: HTMLButtonElement;
+  done: HTMLButtonElement;
+}
+
+interface SummaryViewUi {
+  view: HTMLElement;
+  summary: RunSummary;
+  nextLevelBtn: HTMLButtonElement;
+  againBtn: HTMLButtonElement;
+}
 
 interface PauseHooks {
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
@@ -101,42 +138,111 @@ export class Pause {
     const isTouch = touch();
     container.style.setProperty('--wing', `url("${art}wing.svg")`);
     container.style.setProperty('--beanie', `url("${art}beanie.svg")`);
-    this.button = el('button', 'pause-btn', container);
-    this.button.type = 'button';
-    this.button.title = isTouch ? 'Pause' : 'Pause (Esc)';
-    this.button.setAttribute('aria-label', 'Pause');
-    this.button.textContent = '❚❚';
-    this.button.addEventListener('click', () => this.set('menu'));
 
-    this.pill = el('button', 'pause-pill', container);
-    this.pill.type = 'button';
-    this.pill.addEventListener('click', () => this.resume());
+    const chrome = this.buildChrome(isTouch);
+    this.button = chrome.button;
+    this.pill = chrome.pill;
+    this.menu = chrome.menu;
+    this.panel = chrome.panel;
+    this.heading = chrome.heading;
 
-    this.menu = el('div', 'pause-menu', container);
-    this.menu.setAttribute('role', 'dialog');
-    this.menu.setAttribute('aria-modal', 'true');
-    this.menu.setAttribute('aria-labelledby', 'game-menu-heading');
-    this.panel = el('div', 'pause-panel', this.menu);
-    this.heading = el('h1', 'pause-title', this.panel);
-    this.heading.id = 'game-menu-heading';
+    const pause = this.buildPauseView();
+    this.stats = pause.stats;
+    this.pauseHelp = pause.pauseHelp;
 
-    const pauseView = el('div', 'pause-view', this.panel);
-    this.stats = el('div', 'pause-stats', pauseView);
-    const pauseActions = el('div', 'pause-buttons', pauseView);
-    const resume = action(pauseActions, 'Resume', () => this.resume(), true);
-    action(pauseActions, 'Restart climb', () => this.hooks.onRestart());
-    const pauseMountains = action(pauseActions, 'Mountains', () => this.openLevels('menu'));
-    pauseMountains.hidden = LEVELS.length <= 1;
-    action(pauseActions, 'Settings', () => this.openSettings());
-    this.pauseHelp = el('div', 'pause-help', pauseView);
+    const title = this.buildTitleView();
+    const levels = this.buildLevelsView();
+    this.levelList = levels.levelList;
+    this.levelStartBtn = levels.levelStartBtn;
+    this.levelModSummary = levels.levelModSummary;
+    this.levelModBtn = levels.levelModBtn;
 
-    const titleView = el('div', 'title-view', this.panel);
-    const titleActions = el('div', 'pause-buttons', titleView);
-    const start = action(titleActions, 'Start climb', () => this.openStartFlow(), true);
-    action(titleActions, 'Settings', () => this.openSettings());
+    const challenges = this.buildChallengesView();
+    this.challengeStatus = challenges.status;
+    this.challengeStartBtn = challenges.startBtn;
 
-    const levelsView = el('div', 'levels-view', this.panel);
-    const carousel = el('div', 'level-carousel', levelsView);
+    const summary = this.buildSummaryView();
+    this.summary = summary.summary;
+    this.nextLevelBtn = summary.nextLevelBtn;
+    this.againBtn = summary.againBtn;
+
+    const settingsView = this.buildSettingsView(isTouch);
+    this.settingsPanel = settingsView.panel;
+
+    this.views = {
+      menu: pause.view,
+      title: title.view,
+      levels: levels.view,
+      challenges: challenges.view,
+      settings: settingsView.view,
+      summary: summary.view,
+    };
+    this.firstButton = {
+      menu: pause.resume,
+      title: title.start,
+      levels: this.levelStartBtn,
+      challenges: challenges.done,
+      settings: this.settingsPanel.backButton,
+      summary: this.againBtn,
+    };
+
+    this.selectedLevelId = defaultSelectedLevel(this.summary.getAllBests(), readSavedLevel(), explicitLevelId);
+    this.syncLevelPicker();
+    this.syncChallengeCopy();
+
+    this.settings.subscribe((s) => this.syncShortcutCopy(s, isTouch));
+    this.bindListeners(isTouch);
+    if (showTitle) this.set('title');
+    else this.render();
+  }
+
+  private buildChrome(isTouch: boolean): PauseChrome {
+    const button = el('button', 'pause-btn', this.container);
+    button.type = 'button';
+    button.title = isTouch ? 'Pause' : 'Pause (Esc)';
+    button.setAttribute('aria-label', 'Pause');
+    button.textContent = '❚❚';
+    button.addEventListener('click', () => this.set('menu'));
+
+    const pill = el('button', 'pause-pill', this.container);
+    pill.type = 'button';
+    pill.addEventListener('click', () => this.resume());
+
+    const menu = el('div', 'pause-menu', this.container);
+    menu.setAttribute('role', 'dialog');
+    menu.setAttribute('aria-modal', 'true');
+    menu.setAttribute('aria-labelledby', 'game-menu-heading');
+    const panel = el('div', 'pause-panel', menu);
+    const heading = el('h1', 'pause-title', panel);
+    heading.id = 'game-menu-heading';
+    return { button, pill, menu, panel, heading };
+  }
+
+  private buildPauseView(): PauseViewUi {
+    const view = el('div', 'pause-view', this.panel);
+    const stats = el('div', 'pause-stats', view);
+    const actions = el('div', 'pause-buttons', view);
+    const resume = action(actions, 'Resume', () => this.resume(), true);
+    action(actions, 'Restart climb', () => this.hooks.onRestart());
+    const mountains = action(actions, 'Mountains', () => this.openLevels('menu'));
+    mountains.hidden = LEVELS.length <= 1;
+    action(actions, 'Settings', () => this.openSettings());
+    action(actions, 'Title screen', () => this.toTitle());
+    const pauseHelp = el('div', 'pause-help', view);
+    return { view, stats, pauseHelp, resume };
+  }
+
+  private buildTitleView() {
+    const view = el('div', 'title-view', this.panel);
+    const actions = el('div', 'pause-buttons', view);
+    const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
+    action(actions, 'Settings', () => this.openSettings());
+    return { view, start };
+  }
+
+  private buildLevelsView(): LevelsViewUi {
+    const view = el('div', 'levels-view', this.panel);
+    const carousel = el('div', 'level-carousel', view);
     const arrow = (direction: number, label: string) => {
       const button = el('button', 'level-arrow', carousel);
       button.type = 'button';
@@ -145,7 +251,7 @@ export class Pause {
       button.addEventListener('click', () => this.stepLevel(direction));
     };
     arrow(-1, 'Previous mountain');
-    const levelList = this.levelList = el('div', 'level-list', carousel);
+    const levelList = el('div', 'level-list', carousel);
     arrow(1, 'Next mountain');
     levelList.setAttribute('role', 'radiogroup');
     levelList.setAttribute('aria-label', 'Pick a mountain');
@@ -154,7 +260,7 @@ export class Pause {
       card.type = 'button';
       card.setAttribute('role', 'radio');
       card.dataset.levelId = entry.id;
-      el('div', 'poster-frame', card).innerHTML = mountainPoster(entry.id);
+      el('div', 'poster-frame', card).innerHTML = mountainPoster(entry);
 
       const head = el('div', 'level-card-head', card);
       const titleGroup = el('div', 'level-card-title', head);
@@ -204,23 +310,26 @@ export class Pause {
       });
     }
 
-    const modBar = el('div', 'level-modifiers', levelsView);
-    this.levelModSummary = el('span', 'level-mod-summary', modBar);
-    this.levelModBtn = el('button', 'level-mod-btn', modBar);
-    this.levelModBtn.type = 'button';
-    this.levelModBtn.textContent = 'Challenges';
-    this.levelModBtn.addEventListener('click', () => this.set('challenges'));
+    const modBar = el('div', 'level-modifiers', view);
+    const levelModSummary = el('span', 'level-mod-summary', modBar);
+    const levelModBtn = el('button', 'level-mod-btn', modBar);
+    levelModBtn.type = 'button';
+    levelModBtn.textContent = 'Challenges';
+    levelModBtn.addEventListener('click', () => this.set('challenges'));
 
-    const levelActions = el('div', 'pause-buttons', levelsView);
+    const levelActions = el('div', 'pause-buttons', view);
     action(levelActions, 'Back', () => this.set(this.returnFromLevels));
-    this.levelStartBtn = action(levelActions, 'Start climb', () => this.start(), true);
-    this.levelStartBtn.setAttribute('aria-live', 'polite');
+    const levelStartBtn = action(levelActions, 'Start climb', () => this.start(), true);
+    levelStartBtn.setAttribute('aria-live', 'polite');
+    return { view, levelList, levelModSummary, levelModBtn, levelStartBtn };
+  }
 
-    const challengeView = el('div', 'challenge-view', this.panel);
-    const options = el('fieldset', 'challenges', challengeView);
+  private buildChallengesView(): ChallengesViewUi {
+    const view = el('div', 'challenge-view', this.panel);
+    const options = el('fieldset', 'challenges', view);
     el('legend', '', options).textContent = 'Combine any assignments';
-    this.challengeStatus = el('p', 'challenge-status', challengeView);
-    this.challengeStatus.setAttribute('aria-live', 'polite');
+    const status = el('p', 'challenge-status', view);
+    status.setAttribute('aria-live', 'polite');
     for (const [key, name, description] of challenges) {
       const row = el('label', 'challenge', options);
       const copy = el('span', '', row);
@@ -233,14 +342,17 @@ export class Pause {
         this.syncChallengeCopy();
       });
     }
-    const challengeActions = el('div', 'pause-buttons', challengeView);
-    const done = action(challengeActions, 'Back', () => this.set('levels'));
-    this.challengeStartBtn = action(challengeActions, 'Start climb', () => this.start(), true);
+    const actions = el('div', 'pause-buttons', view);
+    const done = action(actions, 'Back', () => this.set('levels'));
+    const startBtn = action(actions, 'Start climb', () => this.start(), true);
+    return { view, status, startBtn, done };
+  }
 
-    const summaryView = el('div', 'summary-view', this.panel);
-    this.summary = new RunSummary(el('div', 'run-summary', summaryView));
-    const summaryActions = el('div', 'pause-buttons menu-actions', summaryView);
-    this.nextLevelBtn = action(summaryActions, 'Next mountain', () => {
+  private buildSummaryView(): SummaryViewUi {
+    const view = el('div', 'summary-view', this.panel);
+    const summary = new RunSummary(el('div', 'run-summary', view));
+    const actions = el('div', 'pause-buttons menu-actions', view);
+    const nextLevelBtn = action(actions, 'Next mountain', () => {
       const next = nextLevel(this.getSim().level.id);
       if (!next) return;
       this.selectedLevelId = next.id;
@@ -249,22 +361,17 @@ export class Pause {
       this.hooks.onNextLevel(next.id);
       this.resume();
     });
-    this.nextLevelBtn.hidden = true;
-    this.againBtn = action(summaryActions, 'Climb again', () => this.hooks.onRestart(), true);
-    const toTitle = () => {
-      this.selected = {};
-      for (const toggle of options.querySelectorAll('input')) toggle.checked = false;
-      this.syncChallengeCopy();
-      this.hooks.onTitle();
-      this.set('title');
-    };
-    action(summaryActions, 'Title screen', toTitle);
-    action(pauseActions, 'Title screen', toTitle);
+    nextLevelBtn.hidden = true;
+    const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart(), true);
+    action(actions, 'Title screen', () => this.toTitle());
+    return { view, summary, nextLevelBtn, againBtn };
+  }
 
-    const settingsView = el('div', 'settings-view', this.panel);
-    this.settingsPanel = new SettingsPanel({
-      parent: settingsView,
-      store: settings,
+  private buildSettingsView(isTouch: boolean) {
+    const view = el('div', 'settings-view', this.panel);
+    const panel = new SettingsPanel({
+      parent: view,
+      store: this.settings,
       isTouch,
       onBack: () => this.set(this.returnFromSettings),
       onClearBests: () => {
@@ -273,30 +380,10 @@ export class Pause {
       },
       onCue: () => this.hooks.onCue('paper'),
     });
+    return { view, panel };
+  }
 
-    this.views = {
-      menu: pauseView,
-      title: titleView,
-      levels: levelsView,
-      challenges: challengeView,
-      settings: settingsView,
-      summary: summaryView,
-    };
-    this.firstButton = {
-      menu: resume,
-      title: start,
-      levels: this.levelStartBtn,
-      challenges: done,
-      settings: this.settingsPanel.backButton,
-      summary: this.againBtn,
-    };
-
-    this.selectedLevelId = defaultSelectedLevel(this.summary.getAllBests(), readSavedLevel(), explicitLevelId);
-    this.syncLevelPicker();
-    this.syncChallengeCopy();
-
-    settings.subscribe((s) => this.syncShortcutCopy(s, isTouch));
-
+  private bindListeners(isTouch: boolean) {
     // Clicking the dim backdrop resumes during play, never dismisses the title or review.
     this.menu.addEventListener('click', (e) => {
       if (e.target === this.menu && this.state === 'menu') this.resume();
@@ -316,8 +403,16 @@ export class Pause {
       });
     }
     this.pill.addEventListener('click', () => this.pill.blur());
-    if (showTitle) this.set('title');
-    else this.render();
+  }
+
+  private toTitle() {
+    this.selected = {};
+    for (const toggle of this.views.challenges.querySelectorAll<HTMLInputElement>('input')) {
+      toggle.checked = false;
+    }
+    this.syncChallengeCopy();
+    this.hooks.onTitle();
+    this.set('title');
   }
 
   selectLevel(levelId: string) {
@@ -411,20 +506,18 @@ export class Pause {
       ? '<b>Paused</b> · tap to resume'
       : `<b>Paused</b> · ${pauseKey} to resume · Esc for the menu`;
     if (isTouch) {
-      this.pauseHelp.innerHTML = TOUCH_HELP;
+      this.pauseHelp.innerHTML = touchShortcutHelp();
       return;
     }
-    const earthKey = formatKeyLabel(s.keybinds.earth);
-    const boulderKey = s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
-      ? 'F / Space'
-      : formatKeyLabel(s.keybinds.boulder);
+    const gust = getPowerMeta('gust');
+    const targetHelp = SPOT_POWER_META
+      .map((meta) => `<b>${powerMousePrefix(meta, s.swapMousePowers)}${powerKeyHint(meta, s.keybinds)}</b> ${meta.actionLabel.toLowerCase()}`)
+      .join(' · ');
     const restartKey = formatKeyLabel(s.keybinds.restart);
     const muteKey = formatKeyLabel(s.keybinds.mute);
-    const earthMouse = s.swapMousePowers ? 'Middle-click' : 'Right-click';
-    const boulderMouse = s.swapMousePowers ? 'Right-click / ' : '';
     this.pauseHelp.innerHTML =
-      `<b>Left-drag</b> gust of wind<br>` +
-      `<b>${earthMouse} / ${earthKey}</b> raise earth · <b>${boulderMouse}${boulderKey}</b> drop boulder<br>` +
+      `<b>Left-drag</b> ${gust.actionLabel.toLowerCase()}<br>` +
+      `${targetHelp}<br>` +
       `<b>${restartKey}</b> restart · <b>${pauseKey}</b> pause · <b>${muteKey}</b> mute`;
   }
 

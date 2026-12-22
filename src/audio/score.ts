@@ -1,5 +1,6 @@
 import { MUSIC, SOUNDTRACK } from './config';
-import { decodeTrack, type MusicTrack, type TrackFiles } from './samples';
+import type { AudioLoader } from './loader';
+import type { MusicTrack } from './samples';
 
 interface PlayingTrack {
   track: MusicTrack;
@@ -7,9 +8,13 @@ interface PlayingTrack {
   gain: GainNode;
 }
 
-/** Plays the looping menu and climb soundtrack with smooth crossfades, falling back to a synth loop if loading fails. */
+/**
+ * Plays the looping menu and climb soundtrack with smooth crossfades, loading each track lazily
+ * when first requested and falling back to a synth loop if loading fails.
+ */
 export class Score {
   private readonly buffers: Partial<Record<MusicTrack, AudioBuffer>> = {};
+  private readonly requested = new Set<MusicTrack>();
   private readonly failed = new Set<MusicTrack>();
   private readonly fading = new Set<PlayingTrack>();
   private desired: MusicTrack | null = null;
@@ -17,10 +22,11 @@ export class Score {
   private nextNote = 0;
   private step = 0;
 
-  constructor(private context: AudioContext, private output: AudioNode, trackFiles: TrackFiles) {
-    this.load('menu', trackFiles.menu);
-    this.load('climb', trackFiles.climb);
-  }
+  constructor(
+    private readonly context: AudioContext,
+    private readonly output: AudioNode,
+    private readonly loader: AudioLoader,
+  ) {}
 
   setTrack(track: MusicTrack | null) {
     if (track === this.desired) return;
@@ -37,7 +43,11 @@ export class Score {
       this.active = undefined;
     }
     const buffer = this.buffers[track];
-    if (buffer) this.startTrack(track, buffer, hadActive ? SOUNDTRACK.crossfade : SOUNDTRACK.fadeIn);
+    if (buffer) {
+      this.startTrack(track, buffer, hadActive ? SOUNDTRACK.crossfade : SOUNDTRACK.fadeIn);
+    } else {
+      this.ensureTrack(track);
+    }
   }
 
   /** Drives the fallback synth loop only when the climb MP3 could not be loaded or decoded. */
@@ -62,8 +72,10 @@ export class Score {
     }
   }
 
-  private load(name: MusicTrack, file: Promise<ArrayBuffer | null>) {
-    void decodeTrack(this.context, name, file).then((buffer) => {
+  private ensureTrack(name: MusicTrack) {
+    if (this.requested.has(name)) return;
+    this.requested.add(name);
+    void this.loader.loadTrack(name).then((buffer) => {
       if (!buffer) {
         this.failed.add(name);
         return;

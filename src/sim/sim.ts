@@ -2,8 +2,8 @@ import Matter from 'matter-js';
 import { CHALLENGE, ENERGY, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, TICK_MS } from './config';
 import { buildLevel, type LevelDef, type Pt } from './level';
 import { Terrain } from './terrain';
-import { Gary, type DeathKind } from './gary';
-import { HAZARD_TYPES, skyRock, type Ctx, type Hazard, type LostItem, type RagdollLaunch, type Spawner } from './hazards';
+import { Gary, type DeathKind, type SpeechCue } from './gary';
+import { HAZARD_TYPES, skyRock, type Ctx, type Hazard, type HazardKind, type LostItem, type RagdollLaunch, type Spawner } from './hazards';
 import { GodPowers, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
@@ -29,7 +29,9 @@ export interface Grave {
   kind: DeathKind;
 }
 
-/** Things that happened this tick, for the renderer, HUD and (later) audio. */
+export type { SpeechCue } from './gary';
+
+/** Things that happened this tick, for the renderer, HUD and audio. */
 export type SimEvent =
   | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
   | { type: 'respawn'; x: number; y: number }
@@ -53,7 +55,22 @@ export type SimEvent =
   /** A beehive burst into an angry swarm or the swarm was scattered by wind. */
   | { type: 'beeSwarm'; x: number; y: number; kind: 'burst' | 'scatter' }
   /** A hanging beehive was knocked down early by a boulder. */
-  | { type: 'hiveKnock'; x: number; y: number };
+  | { type: 'hiveKnock'; x: number; y: number }
+  /** A hazard changed state in a way that triggers a one-shot audio/visual cue. */
+  | { type: 'hazardCue'; kind: 'bearSpook' | 'goatWindup' | 'goatDaze' | 'stormScatter'; x: number; y: number }
+  /** A god power entered a lifecycle phase (sky rock summon windup, pillar sinking). */
+  | { type: 'powerCue'; kind: 'boulderSummon' | 'pillarSink'; x: number; y: number }
+  /** Gary transitioned state or triggered a physical cue (notice, obsess, dazed, hop, souvenir pop). */
+  | {
+      type: 'garyCue';
+      kind: 'notice' | 'obsess' | 'dazed' | 'hop' | 'souvenir';
+      x: number;
+      y: number;
+      hazard?: HazardKind;
+      fast?: boolean;
+    }
+  /** Gary spoke a speech-bubble line with a stable semantic cue so audio never parses text strings. */
+  | { type: 'garySpeak'; text: string; ms: number; cue: SpeechCue; x: number; y: number };
 
 /** Horizontal offset from Gary's standing spot to where his shrine is planted. */
 const SHRINE_PLANT_OFFSET_X = 30;
@@ -145,8 +162,10 @@ export class Sim implements Ctx {
       onUse: (kind) => this.onPowerUsed(kind),
       onGust: (x, y, dx, dy, s) => this.applyGust(x, y, dx, dy, s),
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
+      onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
       denied: () => this.events.push({ type: 'denied' }),
       onPillarRise: (x, y) => this.events.push({ type: 'pillar', x, y }),
+      onPillarSink: (x, y) => this.events.push({ type: 'powerCue', kind: 'pillarSink', x, y }),
     });
 
     Matter.Events.on(this.engine, 'collisionStart', (e) => this.onCollide(e.pairs, true));
@@ -306,6 +325,7 @@ export class Sim implements Ctx {
       // Pops off with some of his momentum, so it lands nearby rather than at base camp.
       const pop = { x: v.x * 0.4 + (this.random() - 0.5) * 4, y: v.y * 0.4 - 2 - this.random() * 2.5 };
       this.souvenirs.push(new Souvenir(this.world, lost, src.position.x, src.position.y, pop, (this.random() - 0.5) * 0.6));
+      this.events.push({ type: 'garyCue', kind: 'souvenir', x: src.position.x, y: src.position.y });
       rd.lost = lost === 'beanie' ? 'beanie' : 'bootR';
       while (this.souvenirs.length > RAGDOLL.maxSouvenirs) {
         Matter.Composite.remove(this.world, this.souvenirs.shift()!.body);
@@ -516,12 +536,12 @@ export class Sim implements Ctx {
     if (this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing)) {
       // Thank the nearby shrine on the move. Only a new shrine calls for a prayer.
       g.setState('wander', now);
-      g.say(g.line(LINES.miracleAgain), 1800);
+      g.say(g.line(LINES.miracleAgain), 1800, 'miracleAgain');
       this.message('Gary gives thanks to the shrine nearby.');
       return;
     }
     g.setState('pray', now);
-    g.say(g.line(LINES.miracle), 1800);
+    g.say(g.line(LINES.miracle), 1800, 'miracle');
     // He names it after whatever he thinks saved him, and gives each shrine its own name if he can.
     const names = SHRINE_NAMES[helper];
     const fresh = names.filter((n) => !this.shrines.some((s) => s.to === n));
@@ -573,7 +593,7 @@ export class Sim implements Ctx {
   private win(now: number) {
     this.won = true;
     this.gary.setState('won', now);
-    this.gary.say(this.gary.line(LINES.win), 1e9);
+    this.gary.say(this.gary.line(LINES.win), 1e9, 'win');
     this.powers.enabled = false;
     this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
   }

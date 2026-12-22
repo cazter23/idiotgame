@@ -1,13 +1,29 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readdirSync, statSync } from 'node:fs';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { footstepSurface, shouldUnlockAudio } from '../src/audio/game-audio';
-import { CLIP_FILES, MENU_CLIPS, type Clip } from '../src/audio/samples';
-import { Sim } from '../src/sim/sim';
-import { SEED } from './helpers';
+import { SharedAudioContext } from '../src/audio/context';
+import { AudioMixer, footstepSurface, shouldUnlockAudio } from '../src/audio/game-audio';
+import { AudioLoader } from '../src/audio/loader';
+import { MenuAudio } from '../src/audio/menu-audio';
+import {
+  CLIP_FILES,
+  CORE_GAMEPLAY_CLIPS,
+  HAZARD_CLIPS,
+  MENU_CLIPS,
+  SUMMIT_CLIPS,
+  TIER1_CLIPS,
+  type Clip,
+  type MusicTrack,
+} from '../src/audio/samples';
+import { Bear, Beehive, Goat, StormCloud } from '../src/sim/hazards';
+import { buildLevel, type LevelDef } from '../src/sim/level';
+import { LINES } from '../src/sim/lines';
+import { Sim, type SimEvent } from '../src/sim/sim';
+import { run, SEED } from './helpers';
 
 const AUDIO_DIR = join(import.meta.dirname, '../public/assets/audio');
+const AUDIO_SRC_DIR = join(import.meta.dirname, '../src/audio');
 
 /** Clip removed from CLIP_FILES; its old asset file is ignored until asset cleanup removes it. */
 const RETIRED_AUDIO_FILES = new Set(['kenney/impactPunch_medium_000.wav']);
@@ -20,6 +36,161 @@ function listFiles(dir: string): string[] {
     else out.push(relative(AUDIO_DIR, full).replace(/\\/g, '/'));
   }
   return out;
+}
+
+interface FakeAudioBuffer extends AudioBuffer {
+  readonly clipTag: string;
+}
+
+interface PlayedCue {
+  tag: string;
+  gain: number;
+  when: number;
+}
+
+/** Minimal deterministic Web Audio mock for testing SharedAudioContext, AudioLoader, MenuAudio, and AudioMixer. */
+function makeFakeAudioContext() {
+  const played: PlayedCue[] = [];
+  const decodedTags: string[] = [];
+  const gainNodes: Array<{ gain: { value: number; target?: number } }> = [];
+
+  function makeParam(initial = 0) {
+    const param = {
+      value: initial,
+      target: undefined as number | undefined,
+      setValueAtTime(v: number) {
+        param.value = v;
+      },
+      linearRampToValueAtTime(v: number) {
+        param.value = v;
+      },
+      exponentialRampToValueAtTime(v: number) {
+        param.value = v;
+      },
+      setTargetAtTime(v: number) {
+        param.value = v;
+        param.target = v;
+      },
+      cancelScheduledValues() {},
+    };
+    return param;
+  }
+
+  function makeNode(extra: Record<string, unknown> = {}) {
+    const node = {
+      connect(dest: unknown) {
+        return dest;
+      },
+      disconnect() {},
+      ...extra,
+    };
+    return node;
+  }
+
+  const context = {
+    state: 'running' as AudioContextState,
+    currentTime: 10,
+    sampleRate: 24000,
+    destination: makeNode(),
+    async resume() {
+      context.state = 'running';
+    },
+    async suspend() {
+      context.state = 'suspended';
+    },
+    createGain() {
+      const gain = makeParam(1);
+      const node = makeNode({ gain });
+      gainNodes.push(node as unknown as { gain: { value: number; target?: number } });
+      return node;
+    },
+    createBiquadFilter() {
+      return makeNode({ type: 'lowpass', frequency: makeParam(1000), Q: makeParam(1) });
+    },
+    createStereoPanner() {
+      return makeNode({ pan: makeParam(0) });
+    },
+    createDynamicsCompressor() {
+      return makeNode({
+        threshold: makeParam(-5),
+        knee: makeParam(10),
+        ratio: makeParam(6),
+        attack: makeParam(0.004),
+        release: makeParam(0.12),
+      });
+    },
+    createOscillator() {
+      return makeNode({ type: 'sine', frequency: makeParam(440), start() {}, stop() {}, onended: null });
+    },
+    createBuffer(_channels: number, length: number, sampleRate: number) {
+      const data = new Float32Array(length);
+      return {
+        length,
+        sampleRate,
+        duration: length / sampleRate,
+        numberOfChannels: 1,
+        getChannelData: () => data,
+      };
+    },
+    createBufferSource() {
+      let connectedGain = 1;
+      const source = {
+        buffer: null as FakeAudioBuffer | null,
+        loop: false,
+        loopStart: 0,
+        loopEnd: 0,
+        playbackRate: makeParam(1),
+        onended: null as (() => void) | null,
+        connect(dest: { gain?: { value: number }; connect?: (next: unknown) => unknown }) {
+          if (dest?.gain) connectedGain = dest.gain.value;
+          return dest;
+        },
+        disconnect() {},
+        start(when = 0) {
+          if (source.buffer?.clipTag) {
+            played.push({ tag: source.buffer.clipTag, gain: connectedGain, when });
+          }
+        },
+        stop() {
+          source.onended?.();
+        },
+      };
+      return source;
+    },
+    async decodeAudioData(buf: ArrayBuffer) {
+      const tag = new TextDecoder().decode(new Uint8Array(buf));
+      decodedTags.push(tag);
+      const data = new Float32Array(240);
+      data.fill(0.5);
+      return {
+        clipTag: tag,
+        length: data.length,
+        sampleRate: 24000,
+        duration: 10,
+        numberOfChannels: 1,
+        getChannelData: () => data,
+      } as unknown as FakeAudioBuffer;
+    },
+  };
+
+  return {
+    context: context as unknown as AudioContext,
+    raw: context,
+    played,
+    decodedTags,
+    gainNodes,
+  };
+}
+
+function encodeTag(tag: string): ArrayBuffer {
+  const bytes = new TextEncoder().encode(tag);
+  return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
+}
+
+async function flushMicrotasks(turns = 12) {
+  for (let i = 0; i < turns; i++) {
+    await new Promise<void>((resolve) => queueMicrotask(resolve));
+  }
 }
 
 test('every SFX clip in CLIP_FILES exists on disk and is non-empty', () => {
@@ -47,6 +218,21 @@ test('every menu clip is present in CLIP_FILES', () => {
 
 test('dead punchMed clip is not registered for boot loading', () => {
   assert.equal('punchMed' in CLIP_FILES, false);
+});
+
+test('every clip in CLIP_FILES is covered by a tier or hazard bank, and Tier 1 stays lean', () => {
+  const covered = new Set<Clip>([
+    ...TIER1_CLIPS,
+    ...CORE_GAMEPLAY_CLIPS,
+    ...SUMMIT_CLIPS,
+    ...Object.values(HAZARD_CLIPS).flat(),
+  ]);
+  const missing = (Object.keys(CLIP_FILES) as Clip[]).filter((c) => !covered.has(c));
+  assert.deepEqual(missing, [], `clips missing from tiered banks: ${missing.join(', ')}`);
+  for (const clip of MENU_CLIPS) {
+    assert.ok(TIER1_CLIPS.includes(clip), `menu clip "${clip}" must be in TIER1_CLIPS`);
+  }
+  assert.ok(TIER1_CLIPS.length <= 20, `Tier 1 should stay lean at boot, got ${TIER1_CLIPS.length} clips`);
 });
 
 test('Web Audio unlock follows pointer type: mouse down, touch/pen up', () => {
@@ -82,4 +268,254 @@ test('Mt. Blunder footsteps follow meadow, alpine stone, and Frostbite ice', () 
   const ice = new Sim({ levelId: 'mt-blunder', startX: 8500, seed: SEED });
   assert.equal(ice.terrain.isIceAt(ice.gary.x), true);
   assert.equal(footstepSurface(ice), 'ice');
+});
+
+test('tiered lazy loader fetches only Tier 1 at boot with bounded concurrency and prioritizes active mountain hazards in Tier 2', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  const fetchedClips: Clip[] = [];
+  const fetchedTracks: MusicTrack[] = [];
+  const idleCallbacks: Array<() => void> = [];
+  let inFlight = 0;
+  let peakConcurrency = 0;
+
+  const loader = new AudioLoader(shared, {
+    maxConcurrent: 4,
+    idleConcurrency: 2,
+    scheduleIdle: (fn) => idleCallbacks.push(fn),
+    fetchClip: async (clip) => {
+      fetchedClips.push(clip);
+      inFlight++;
+      peakConcurrency = Math.max(peakConcurrency, inFlight);
+      await Promise.resolve();
+      inFlight--;
+      return encodeTag(clip);
+    },
+    fetchTrack: async (track) => {
+      fetchedTracks.push(track);
+      return encodeTag(`track:${track}`);
+    },
+  });
+
+  // Boot / Title: Tier 1 ONLY.
+  loader.startTier1();
+  await flushMicrotasks(20);
+  assert.equal(fetchedClips.length, TIER1_CLIPS.length, 'boot should fetch only Tier 1 clips');
+  assert.equal(fetchedTracks.length, 0, 'boot should not eagerly fetch soundtrack MP3s');
+  assert.ok(peakConcurrency <= 4, `concurrency should respect batch limit (peak=${peakConcurrency})`);
+  assert.equal(loader.decodedCount, 0, 'raw Tier 1 bytes wait until AudioContext is created');
+
+  // Unlocking the shared context decodes Tier 1 once.
+  shared.ensure();
+  await flushMicrotasks(20);
+  assert.equal(loader.decodedCount, TIER1_CLIPS.length);
+
+  // Build a stripped custom mountain with ONLY a pond (no storms, bears, goats, beehives, chasms).
+  const base = buildLevel('tutorial');
+  const pondOnlyLevel: LevelDef = {
+    ...base,
+    id: 'pond-only-test',
+    bears: [],
+    goats: [],
+    beehives: [],
+    chasms: [],
+    boulderZones: [],
+    storms: [],
+  };
+
+  loader.startTier2(pondOnlyLevel);
+  await flushMicrotasks(240);
+  assert.ok(loader.isLoaded('splash'), 'active pond hazard clip should be loaded in Tier 2');
+  assert.ok(loader.isLoaded('garyObsessPond'), 'active pond voice clip should be loaded in Tier 2');
+  assert.equal(loader.hasFetched('thunder'), false, 'storm clip should not be fetched on a stormless mountain');
+  assert.equal(loader.hasFetched('roar'), false, 'bear clip should not be fetched on a bearless mountain');
+  assert.equal(loader.hasFetched('winFanfare'), false, 'summit fanfare waits for idle background batches');
+  assert.ok(idleCallbacks.length > 0, 'idle background batch should be scheduled for summit clips');
+
+  // Flush idle batches and verify summit clips load without exceeding concurrency.
+  while (idleCallbacks.length > 0) {
+    idleCallbacks.shift()!();
+    await flushMicrotasks(20);
+  }
+  assert.ok(loader.isLoaded('winFanfare'));
+  assert.ok(peakConcurrency <= 4, `Tier 2 peak concurrency stayed within batch limit (peak=${peakConcurrency})`);
+});
+
+test('MenuAudio and AudioMixer share one AudioContext, decode MENU_CLIPS once, and keep menu foley live while paused', async () => {
+  const fake = makeFakeAudioContext();
+  let createdContexts = 0;
+  const shared = new SharedAudioContext(() => {
+    createdContexts++;
+    return fake.context;
+  });
+  const fetchedTracks: MusicTrack[] = [];
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async (clip) => encodeTag(clip),
+    fetchTrack: async (track) => {
+      fetchedTracks.push(track);
+      return encodeTag(`track:${track}`);
+    },
+  });
+  loader.startTier1();
+
+  const menu = new MenuAudio(shared, loader);
+  menu.setVolume(0.6);
+
+  let mixer: AudioMixer | undefined;
+  shared.onReady((ctx) => {
+    mixer = new AudioMixer(ctx, shared.output ?? ctx.destination, { master: 0.7, music: 1, sfx: 1, voice: 1 }, loader, 'menu');
+  });
+
+  // Clicking a menu button unlocks the single shared AudioContext and attaches AudioMixer.
+  menu.play('paper');
+  await flushMicrotasks(30);
+  assert.equal(createdContexts, 1, 'MenuAudio and AudioMixer must share exactly one AudioContext');
+  assert.ok(mixer, 'AudioMixer should attach on shared context ready');
+  assert.deepEqual(fetchedTracks, ['menu'], 'menu mode should lazily fetch only music-menu.mp3');
+
+  // Every MENU_CLIPS entry is decoded at most once across MenuAudio + AudioMixer.
+  for (const clip of MENU_CLIPS) {
+    const count = fake.decodedTags.filter((tag) => tag === clip).length;
+    assert.equal(count, 1, `menu clip "${clip}" should be decoded exactly once, got ${count}`);
+  }
+  assert.ok(fake.played.some((p) => p.tag.startsWith('menu')), 'menu paper cue should have played');
+
+  // Entering climb lazily loads climb music; pausing mutes gameplay without silencing MenuAudio.
+  mixer!.setMode('climb');
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb'], 'climb mode lazily fetches music-climb.mp3');
+
+  const playedBeforePause = fake.played.length;
+  mixer!.setMode('paused');
+  mixer!.setMix({ master: 0.85, music: 1, sfx: 1, voice: 1 });
+  const sim = new Sim({ levelId: 'tutorial', seed: SEED });
+  mixer!.update(sim, [{ type: 'gust', x: sim.gary.x, y: sim.gary.y, dx: 1, dy: 0, strength: 10 }]);
+  assert.equal(fake.played.length, playedBeforePause, 'paused AudioMixer must ignore gameplay events');
+
+  // Menu clicks still play while gameplay is paused.
+  menu.play('start');
+  await flushMicrotasks(20);
+  assert.ok(
+    fake.played.slice(playedBeforePause).some((p) => p.tag === 'menuStart'),
+    'MenuAudio must stay audible on the shared AudioContext while gameplay is paused',
+  );
+});
+
+test('non-critical unloaded clips gracefully no-op while prioritizing background load', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const pending = new Map<Clip, (buf: ArrayBuffer | null) => void>();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: (clip) => new Promise((resolve) => { pending.set(clip, resolve); }),
+    fetchTrack: async () => null,
+  });
+
+  const mixer = new AudioMixer(fake.context, shared.output ?? fake.context.destination, { master: 1, music: 1, sfx: 1, voice: 1 }, loader, 'climb');
+  const sim = new Sim({ levelId: 'tutorial', seed: SEED });
+
+  // Fire non-critical events (thud + babble) while zero clips are decoded yet.
+  mixer.update(sim, [
+    { type: 'thud', x: sim.gary.x, y: sim.gary.y, speed: 12, head: false },
+    { type: 'garySpeak', text: 'hello mountain', ms: 1500, cue: 'babble', x: sim.gary.x, y: sim.gary.y },
+  ]);
+  assert.equal(fake.played.length, 0, 'unloaded non-critical clips should gracefully no-op');
+  assert.ok(loader.fetchedCount > 0, 'missing clips should be prioritized for background loading');
+});
+
+test('Sim emits explicit hazardCue, powerCue, garyCue, and garySpeak events and AudioMixer reacts without polling or text matching', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async (clip) => encodeTag(clip),
+    fetchTrack: async () => null,
+  });
+  const mtBlunder = buildLevel('mt-blunder');
+  loader.startTier1();
+  loader.startTier2(mtBlunder);
+  await flushMicrotasks(240);
+
+  const mixer = new AudioMixer(fake.context, shared.output ?? fake.context.destination, { master: 1, music: 1, sfx: 1, voice: 1 }, loader, 'climb');
+
+  // 1. Power cues: sky boulder summon + pillar sink.
+  const sim = new Sim({ levelId: 'mt-blunder', startX: 400, seed: SEED });
+  sim.drainEvents();
+  sim.powers.dropBoulder(500);
+  sim.powers.raiseEarth(520, sim.terrain.heightAt(520) - 90);
+  sim.powers.sinkPillar(sim.powers.pillars[0].body);
+  const powerEvents = sim.drainEvents();
+  assert.ok(powerEvents.some((e) => e.type === 'powerCue' && e.kind === 'boulderSummon'));
+  assert.ok(powerEvents.some((e) => e.type === 'powerCue' && e.kind === 'pillarSink'));
+  mixer.update(sim, powerEvents);
+  assert.ok(fake.played.some((p) => p.tag === 'swishMed'), 'boulderSummon should trigger swishMed');
+  assert.ok(fake.played.some((p) => p.tag.startsWith('rockBreak')), 'pillarSink should trigger rockBreak');
+
+  // 2. Hazard cues: bear spook, goat windup/daze, storm scatter, beehive knock.
+  const bear = sim.hazardsOf(Bear)[0];
+  bear.scare(sim.now, bear.x - 50);
+  const goat = sim.hazardsOf(Goat)[0];
+  goat.daze(sim.now, 'dizzy');
+  const storm = sim.hazardsOf(StormCloud)[0];
+  storm.gustAt(sim.now, storm.centre.x, storm.centre.y, 1, 0, 40);
+  const hive = sim.hazardsOf(Beehive)[0];
+  hive.knockDown(sim.now);
+  const hazardEvents = sim.drainEvents();
+  assert.ok(hazardEvents.some((e) => e.type === 'hazardCue' && e.kind === 'bearSpook'));
+  assert.ok(hazardEvents.some((e) => e.type === 'hazardCue' && e.kind === 'goatDaze'));
+  assert.ok(hazardEvents.some((e) => e.type === 'hazardCue' && e.kind === 'stormScatter'));
+  assert.ok(hazardEvents.some((e) => e.type === 'hiveKnock'));
+
+  fake.played.length = 0;
+  mixer.update(sim, [
+    ...hazardEvents,
+    { type: 'hazardCue', kind: 'goatWindup', x: goat.x, y: goat.body.position.y },
+  ]);
+  const hazardTags = new Set(fake.played.map((p) => p.tag));
+  assert.ok(hazardTags.has('yelp'), 'bearSpook / goatWindup should trigger yelp');
+  assert.ok(hazardTags.has('dazedSpin'), 'goatDaze should trigger dazedSpin');
+  assert.ok(hazardTags.has('cloudScatter'), 'stormScatter should trigger cloudScatter');
+  assert.ok(hazardTags.has('hopPlup'), 'hiveKnock should trigger hopPlup');
+
+  // 3. Semantic garySpeak cues work even when speech text is arbitrary (no LINES.* string matching).
+  fake.played.length = 0;
+  sim.gary.say('completely custom uncatalogued line', 1200, 'startled');
+  const speakEvents = sim.drainEvents();
+  const speakEvent = speakEvents.find((e): e is Extract<SimEvent, { type: 'garySpeak' }> => e.type === 'garySpeak');
+  assert.ok(speakEvent);
+  assert.equal(speakEvent.cue, 'startled');
+  mixer.update(sim, speakEvents);
+  assert.ok(fake.played.some((p) => p.tag === 'garyStartled'), 'garySpeak cue=startled must trigger garyStartled without text matching');
+
+  // 4. Unowned hazards calling g.say(g.line(LINES.dive / LINES.jump)) still emit semantic cues.
+  sim.gary.say(sim.gary.line(LINES.dive), 900);
+  sim.gary.say(sim.gary.line(LINES.jump), 1200);
+  const poolEvents = sim.drainEvents().filter((e): e is Extract<SimEvent, { type: 'garySpeak' }> => e.type === 'garySpeak');
+  assert.deepEqual(poolEvents.map((e) => e.cue), ['dive', 'jump']);
+
+  // 5. Goat windup + Gary notice/obsess cues emit during live simulation when Gary approaches.
+  const goatSim = new Sim({ levelId: 'mt-blunder', startX: mtBlunder.goats![0].x - 360, seed: SEED });
+  const liveEvents = run(goatSim, 6, (_s, ev) => ev.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup'));
+  assert.ok(liveEvents.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup'));
+  assert.ok(liveEvents.some((e) => e.type === 'garyCue' && e.kind === 'notice'));
+  assert.ok(liveEvents.some((e) => e.type === 'garyCue' && e.kind === 'obsess' && e.hazard === 'goat'));
+});
+
+test('audio modules stay decoupled from hazard polling, LINES text matching, and monolithic game-audio.ts', () => {
+  const gameAudio = readFileSync(join(AUDIO_SRC_DIR, 'game-audio.ts'), 'utf8');
+  const sfx = readFileSync(join(AUDIO_SRC_DIR, 'sfx.ts'), 'utf8');
+  const voice = readFileSync(join(AUDIO_SRC_DIR, 'voice.ts'), 'utf8');
+
+  assert.ok(gameAudio.split(/\r?\n/).length <= 350, 'game-audio.ts should remain a lean coordinator (<= 350 lines)');
+  for (const [name, src] of [
+    ['game-audio.ts', gameAudio],
+    ['sfx.ts', sfx],
+    ['voice.ts', voice],
+  ]) {
+    assert.doesNotMatch(src, /instanceof\s+(Bear|Goat|StormCloud)/, `${name} must not poll hazard classes`);
+    assert.doesNotMatch(src, /from\s+['"]\.\.\/sim\/lines['"]/, `${name} must not reverse-match LINES text`);
+  }
 });

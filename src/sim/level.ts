@@ -1,6 +1,7 @@
 // Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
 import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
+import type { PowerKind } from './powers';
 
 export interface Pt {
   x: number;
@@ -102,7 +103,7 @@ export interface MidgroundDef {
   towerX?: number;
 }
 
-export type TutorialPower = 'gust' | 'earth' | 'boulder';
+export type TutorialPower = PowerKind;
 
 export type TutorialTrigger =
   | { kind: 'range'; minX: number; maxX: number }
@@ -161,11 +162,16 @@ export interface LevelDef {
   tutorialSteps?: TutorialStepDef[];
 }
 
+export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm'] as const;
+export type MountainPosterTheme = (typeof MOUNTAIN_POSTER_THEMES)[number];
+
 export interface LevelEntry {
   readonly id: string;
   readonly name: string;
   readonly subtitle: string;
   readonly badge?: string;
+  /** Poster illustration style shown on the mountain picker card. */
+  readonly posterTheme: MountainPosterTheme;
   /** Approximate climb elevation in metres for the mountain picker card. */
   readonly altitudeM?: number;
   /** Short difficulty or scope label shown on the mountain picker card. */

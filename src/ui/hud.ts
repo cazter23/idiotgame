@@ -1,9 +1,10 @@
-import { icon } from './art';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
 import { ENERGY, POWERS } from '../sim/config';
-import { gustStrength } from '../sim/powers';
+import { gustStrength, type PowerKind } from '../sim/powers';
+import { POWER_META, SPOT_POWER_META, powerHudKeyHint } from './power-meta';
+import { DEFAULT_KEYBINDS } from './settings';
 import { TutorialOverlay } from './tutorial';
 import './hud.css';
 
@@ -24,13 +25,15 @@ export class Hud {
   private cardTitle: HTMLElement;
   private cardSub: HTMLElement;
   private controls: HTMLElement;
-  private earthHint!: HTMLElement;
-  private boulderHint!: HTMLElement;
+  private readonly slotHints = new Map<PowerKind, HTMLElement>();
+  private readonly slotCosts = new Map<PowerKind, HTMLElement>();
   private readonly faithTicks: HTMLElement[] = [];
-  private gustCost!: HTMLElement;
-  private earthCost!: HTMLElement;
-  private boulderCost!: HTMLElement;
   private tuningKey = '';
+
+  // Compatibility accessors for tests/settings.test.ts (outside Track 3C's owned files).
+  get gustCost() { return this.slotCosts.get('gust')!; }
+  get earthCost() { return this.slotCosts.get('earth')!; }
+  get boulderCost() { return this.slotCosts.get('boulder')!; }
   private tutorial: TutorialOverlay;
   private reducedMotion = false;
   private deniedUntil = 0;
@@ -46,7 +49,7 @@ export class Hud {
     this.faith.setAttribute('aria-label', 'Faith');
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
-    for (let i = 0; i < 2; i++) this.faithTicks.push(el('div', 'faith-tick', bar));
+    for (let i = 0; i < SPOT_POWER_META.length; i++) this.faithTicks.push(el('div', 'faith-tick', bar));
     this.stats = el('div', 'stats', top);
     const route = el('div', 'route', this.root);
     this.ascent = el('div', 'ascent-fill', el('div', 'ascent', route));
@@ -60,31 +63,23 @@ export class Hud {
     this.cardSub = el('div', 'card-sub', this.card);
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
-    const slot = (power: 'gust' | 'earth' | 'boulder', label: string, key?: string) => {
+    for (const meta of POWER_META) {
       const span = el('span', '', this.controls);
-      span.dataset.powerSlot = power;
-      span.innerHTML = icon(power);
-      span.append(label);
+      span.dataset.powerSlot = meta.kind;
+      span.innerHTML = meta.icon();
+      span.append(meta.label);
       const b = el('b', '', span);
-      let hint: HTMLElement | null = null;
-      if (key) {
-        hint = el('em', 'key-hint', b);
-        hint.textContent = key;
+      if (meta.keybindAction) {
+        const hint = el('em', 'key-hint', b);
+        hint.textContent = powerHudKeyHint(meta, DEFAULT_KEYBINDS);
+        this.slotHints.set(meta.kind, hint);
         b.append(' ');
       } else {
         b.append('Drag ');
       }
       const cost = el('small', '', b);
-      return { hint, cost };
-    };
-    const gustSlot = slot('gust', 'Gust');
-    this.gustCost = gustSlot.cost;
-    const earthSlot = slot('earth', 'Earth', 'Q');
-    this.earthHint = earthSlot.hint!;
-    this.earthCost = earthSlot.cost;
-    const boulderSlot = slot('boulder', 'Boulder', 'Space');
-    this.boulderHint = boulderSlot.hint!;
-    this.boulderCost = boulderSlot.cost;
+      this.slotCosts.set(meta.kind, cost);
+    }
     this.syncTuning();
     this.tutorial = new TutorialOverlay(this.root);
   }
@@ -98,8 +93,10 @@ export class Hud {
   }) {
     this.controls.hidden = !opts.hudControls;
     this.reducedMotion = opts.reducedMotion;
-    this.earthHint.textContent = opts.earthLabel;
-    this.boulderHint.textContent = opts.boulderLabel;
+    const earthHint = this.slotHints.get('earth');
+    if (earthHint) earthHint.textContent = opts.earthLabel;
+    const boulderHint = this.slotHints.get('boulder');
+    if (boulderHint) boulderHint.textContent = opts.boulderLabel;
     this.tutorial.applyKeyCopy({
       earth: opts.earthLabel,
       boulder: opts.boulderLabel,
@@ -150,20 +147,21 @@ export class Hud {
   }
 
   private syncTuning() {
-    const maxGustCost = Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
-    const key = `${ENERGY.max}|${POWERS.earth.cost}|${POWERS.boulder.cost}|${POWERS.gust.baseCost}|${maxGustCost}`;
+    const key = `${ENERGY.max}|${POWER_META.map((meta) => `${meta.kind}:${meta.costLabel()}`).join('|')}`;
     if (key === this.tuningKey) return;
     this.tuningKey = key;
     this.faith.setAttribute('aria-valuemax', String(ENERGY.max));
     const maxEnergy = Math.max(1, ENERGY.max);
-    const tickCosts = [POWERS.earth.cost, POWERS.boulder.cost];
-    this.faithTicks.forEach((tick, i) => {
-      const pct = Math.max(0, Math.min(100, (tickCosts[i] / maxEnergy) * 100));
+    SPOT_POWER_META.forEach((meta, i) => {
+      const tick = this.faithTicks[i];
+      if (!tick) return;
+      const pct = Math.max(0, Math.min(100, (meta.cost() / maxEnergy) * 100));
       tick.style.left = `${pct}%`;
     });
-    this.gustCost.textContent = `${POWERS.gust.baseCost}–${maxGustCost}`;
-    this.earthCost.textContent = String(POWERS.earth.cost);
-    this.boulderCost.textContent = String(POWERS.boulder.cost);
+    for (const meta of POWER_META) {
+      const cost = this.slotCosts.get(meta.kind);
+      if (cost) cost.textContent = meta.costLabel();
+    }
   }
 
   private pulse(power: string, transform: string) {

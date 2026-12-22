@@ -1,13 +1,11 @@
-import { icon } from './art';
-import { POWERS } from '../sim/config';
 import type { GodPowers } from '../sim/powers';
+import { SPOT_POWER_META, type SpotPower, type SpotPowerMeta } from './power-meta';
 
-export type SpotPower = 'earth' | 'boulder';
+export type { SpotPower };
 
 export class TouchControls {
   private readonly bar: HTMLElement;
-  private readonly earth: HTMLButtonElement;
-  private readonly boulder: HTMLButtonElement;
+  private readonly buttons = new Map<SpotPower, HTMLButtonElement>();
   private readonly prompt: HTMLElement;
   private readonly reticle: HTMLElement;
   private readonly costNodes = new Map<SpotPower, HTMLElement>();
@@ -27,9 +25,7 @@ export class TouchControls {
     this.prompt.setAttribute('aria-live', 'polite');
     const powers = document.createElement('div');
     powers.className = 'touch-powers';
-    this.earth = this.powerButton('Raise earth', 'earth');
-    this.boulder = this.powerButton('Drop boulder', 'boulder');
-    powers.append(this.earth, this.boulder);
+    for (const meta of SPOT_POWER_META) powers.append(this.powerButton(meta));
     bar.append(restartButton, this.prompt, powers);
     // Space on a focused button activates it without also playing the desktop shortcut.
     bar.addEventListener('keydown', (event) => {
@@ -58,17 +54,18 @@ export class TouchControls {
 
   update(powers: GodPowers) {
     this.syncCosts();
-    this.earth.disabled = !powers.enabled || powers.energy < POWERS.earth.cost;
-    this.boulder.disabled = !powers.enabled || powers.energy < POWERS.boulder.cost;
-    if ((this.armed === 'earth' && this.earth.disabled) || (this.armed === 'boulder' && this.boulder.disabled)) {
-      this.setPower(null);
+    for (const meta of SPOT_POWER_META) {
+      const button = this.buttons.get(meta.kind);
+      if (button) button.disabled = !powers.enabled || powers.energy < meta.cost();
     }
+    if (this.armed && this.buttons.get(this.armed)?.disabled) this.setPower(null);
   }
 
   setPower(power: SpotPower | null) {
     this.armed = power;
-    this.earth.setAttribute('aria-pressed', String(power === 'earth'));
-    this.boulder.setAttribute('aria-pressed', String(power === 'boulder'));
+    for (const [kind, button] of this.buttons) {
+      button.setAttribute('aria-pressed', String(power === kind));
+    }
     this.prompt.textContent = power ? 'Tap a spot to cast' : 'Drag for a gust';
     this.reticle.hidden = !power;
     this.aimAt();
@@ -92,23 +89,24 @@ export class TouchControls {
     return button;
   }
 
-  private powerButton(label: string, power: SpotPower) {
-    const button = this.button(label);
-    button.insertAdjacentHTML('afterbegin', icon(power));
+  private powerButton(meta: SpotPowerMeta) {
+    const button = this.button(meta.actionLabel);
+    button.insertAdjacentHTML('afterbegin', meta.icon());
     const cost = document.createElement('span');
-    this.costNodes.set(power, cost);
+    this.costNodes.set(meta.kind, cost);
+    this.buttons.set(meta.kind, button);
     button.append(cost);
-    button.addEventListener('click', () => this.setPower(this.armed === power ? null : power));
+    button.addEventListener('click', () => this.setPower(this.armed === meta.kind ? null : meta.kind));
     return button;
   }
 
   private syncCosts() {
-    const key = `${POWERS.earth.cost}|${POWERS.boulder.cost}`;
+    const key = SPOT_POWER_META.map((meta) => `${meta.kind}:${meta.cost()}`).join('|');
     if (key === this.costKey) return;
     this.costKey = key;
-    for (const power of ['earth', 'boulder'] as const) {
-      const node = this.costNodes.get(power);
-      if (node) node.textContent = `${POWERS[power].cost} Faith`;
+    for (const meta of SPOT_POWER_META) {
+      const node = this.costNodes.get(meta.kind);
+      if (node) node.textContent = `${meta.cost()} Faith`;
     }
   }
 }

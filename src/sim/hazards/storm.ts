@@ -108,7 +108,7 @@ export class StormCloud implements Hazard {
       // The bolt shatters a pillar: it sinks straight away.
       if (rod.label === 'pillar') ctx.powers.sinkPillar(rod);
       // The bang right next to him knocks the sparkles clean out of his head.
-      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs);
+      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
       const what = rod.label === 'pillar' ? 'your pillar' : rod.label === 'godBoulder' ? 'your boulder' : 'a boulder';
       ctx.message(`The lightning hit ${what} instead.`);
       return;
@@ -126,7 +126,10 @@ export class StormCloud implements Hazard {
     const d = Math.hypot(x - c.x, y - c.y);
     const radius = POWERS.gust.radius + STORM.cloudSize;
     if (d > radius || strength * (1 - (0.5 * d) / radius) <= STORM.gustScatter) return;
-    if (!this.scattered(now)) this.ctx.message('The wind blows the storm cloud apart.');
+    if (!this.scattered(now)) {
+      this.ctx.message('The wind blows the storm cloud apart.');
+      this.ctx.emit({ type: 'hazardCue', kind: 'stormScatter', x: c.x, y: c.y });
+    }
     this.scatteredUntil = now + STORM.scatteredMs;
     this.charge = 0;
   }

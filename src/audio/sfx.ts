@@ -1,0 +1,535 @@
+import { POWERS, RAGDOLL } from '../sim/config';
+import type { DeathKind } from '../sim/gary';
+import type { HazardKind } from '../sim/hazards/hazard';
+import type { Sim, SimEvent } from '../sim/sim';
+import { EFFECTS, GARY_VOICE, MIX } from './config';
+import type { AudioLoader } from './loader';
+import type { Clip } from './samples';
+import {
+  GARY_HOP,
+  GARY_HUH,
+  GARY_OOF,
+  GARY_OW,
+  GARY_RESPAWN,
+  GARY_THANKS,
+  GARY_WHOA,
+  PRI_GRUNT,
+  PRI_LINE,
+  PRI_MAJOR,
+  type VoiceController,
+} from './voice';
+
+export interface CueOptions {
+  rate?: number;
+  jitter?: number;
+  pan?: number;
+  delay?: number;
+  filter?: { type: BiquadFilterType; frequency: number };
+  /** When true, waits briefly (up to MIX.maxCueDelayMs) if the clip is still decoding; otherwise no-ops gracefully. */
+  critical?: boolean;
+}
+
+const ROCK_BREAKS: readonly Clip[] = ['rockBreak1', 'rockBreak2', 'rockBreak3'];
+const IMPACTS_HEAVY: readonly Clip[] = ['impactHeavy1', 'impactHeavy2'];
+const BODY_THUDS: readonly Clip[] = ['thud1', 'thud2', 'thud3'];
+const HEAD_BONKS: readonly Clip[] = ['bonk1', 'bonk2'];
+const PUNCH_HEAVY: readonly Clip[] = ['punchHeavy1', 'punchHeavy2'];
+const SPIKE_HITS: readonly Clip[] = ['spikeHit1', 'spikeHit2'];
+const BOINGS: readonly Clip[] = ['boing1', 'boing2'];
+const BUBBLES: readonly Clip[] = ['bubbleSmall', 'bubbleMed', 'bubbleLarge'];
+const DENIED_CLIPS: readonly Clip[] = ['deniedKnock', 'deniedWobble'];
+
+/** Picks random clip variants while avoiding back-to-back repeats within each named group. */
+export class VariantPicker {
+  private readonly last = new Map<string, number>();
+
+  pick(group: string, choices: readonly Clip[]): Clip {
+    if (choices.length <= 1) return choices[0];
+    const prev = this.last.get(group) ?? -1;
+    let index = Math.floor(Math.random() * choices.length);
+    if (index === prev) index = (index + 1) % choices.length;
+    this.last.set(group, index);
+    return choices[index];
+  }
+}
+
+export function unit(value: number) {
+  return Math.max(0, Math.min(1, value));
+}
+
+export function mixRange(range: readonly number[], progress: number) {
+  return range[0] + (range[1] - range[0]) * progress;
+}
+
+export function stereoPan(sim: Sim, x: number) {
+  const norm = (x - sim.focus.x) / MIX.stereoRange;
+  return Math.max(-MIX.maxPan, Math.min(MIX.maxPan, norm * MIX.maxPan));
+}
+
+export function playBuffer(
+  context: AudioContext,
+  bus: AudioNode,
+  buffer: AudioBuffer,
+  gain: number,
+  rate: number,
+  when: number,
+  pan: number,
+  active: Set<AudioBufferSourceNode>,
+  filter?: { type: BiquadFilterType; frequency: number },
+  onDone?: () => void,
+) {
+  const source = context.createBufferSource();
+  source.buffer = buffer;
+  source.playbackRate.value = rate;
+  const level = context.createGain();
+  level.gain.value = gain;
+
+  const filterNode = filter ? context.createBiquadFilter() : undefined;
+  if (filterNode && filter) {
+    filterNode.type = filter.type;
+    filterNode.frequency.value = filter.frequency;
+    source.connect(filterNode).connect(level);
+  } else {
+    source.connect(level);
+  }
+
+  let tail: AudioNode = level;
+  if (Math.abs(pan) > 0.02 && typeof context.createStereoPanner === 'function') {
+    const panner = context.createStereoPanner();
+    panner.pan.value = pan;
+    level.connect(panner);
+    tail = panner;
+  }
+  tail.connect(bus);
+
+  active.add(source);
+  source.onended = () => {
+    active.delete(source);
+    filterNode?.disconnect();
+    level.disconnect();
+    if (tail !== level) tail.disconnect();
+    onDone?.();
+  };
+  source.start(when);
+}
+
+export function stopSources(active: Set<AudioBufferSourceNode>) {
+  for (const source of active) {
+    try {
+      source.stop();
+    } catch {
+      // Already ended.
+    }
+  }
+  active.clear();
+}
+
+/**
+ * Handles all discrete gameplay SFX driven by `SimEvent`s plus continuous water/pancake timers.
+ * Zero per-frame hazard-class polling or `Set` allocations.
+ */
+export class SfxController {
+  readonly picker = new VariantPicker();
+  private readonly active = new Set<AudioBufferSourceNode>();
+  private sim?: Sim;
+
+  private inWater = false;
+  private lastSplashAt = -Infinity;
+  private lastBubbleAt = -Infinity;
+  private lastNoticeAt = -Infinity;
+  private lastObsessAt = -Infinity;
+  private lastDeniedAt = -Infinity;
+  private lastHopVoiceAt = -Infinity;
+  private lastThudGruntAt = -Infinity;
+  private pancakePopAt: number | null = null;
+
+  constructor(
+    private readonly context: AudioContext,
+    private readonly bus: AudioNode,
+    private readonly loader: AudioLoader,
+  ) {}
+
+  reset(sim: Sim) {
+    this.stop();
+    this.sim = sim;
+    this.inWater = false;
+    this.lastSplashAt = -Infinity;
+    this.lastBubbleAt = -Infinity;
+    this.lastNoticeAt = -Infinity;
+    this.lastObsessAt = -Infinity;
+    this.lastDeniedAt = -Infinity;
+    this.lastHopVoiceAt = -Infinity;
+    this.lastThudGruntAt = -Infinity;
+    this.pancakePopAt = null;
+  }
+
+  stop() {
+    stopSources(this.active);
+  }
+
+  /** Plays a one-shot SFX cue. Non-critical clips gracefully no-op while prioritizing any unloaded clip. */
+  cue(name: Clip, gain: number, opts: CueOptions = {}) {
+    if (gain <= 0) return;
+    const baseRate = opts.rate ?? 1;
+    const spread = opts.jitter ?? 0;
+    const rate = spread > 0 ? baseRate * (1 + (Math.random() * 2 - 1) * spread) : baseRate;
+    const pan = opts.pan ?? 0;
+    const delay = opts.delay ?? 0;
+
+    const ready = this.loader.get(name);
+    if (ready) {
+      if (this.context.state === 'running') {
+        playBuffer(this.context, this.bus, ready, gain, rate, this.context.currentTime + delay, pan, this.active, opts.filter);
+      }
+      return;
+    }
+
+    if (!opts.critical) {
+      this.loader.prioritize([name]);
+      return;
+    }
+
+    const at = performance.now();
+    const sim = this.sim;
+    void this.loader.load(name).then((buffer) => {
+      if (buffer && sim === this.sim && this.context.state === 'running' && performance.now() - at <= MIX.maxCueDelayMs) {
+        playBuffer(this.context, this.bus, buffer, gain, rate, this.context.currentTime + delay, pan, this.active, opts.filter);
+      }
+    });
+  }
+
+  onEvent(sim: Sim, event: SimEvent, voice: VoiceController) {
+    switch (event.type) {
+      case 'gust': {
+        const strength = unit(event.strength / POWERS.gust.maxStrength);
+        const clip: Clip = strength < 0.36 ? 'gustLight' : strength < 0.72 ? 'gustMed' : 'gustStrong';
+        this.cue(clip, mixRange(EFFECTS.gustGain, strength), {
+          rate: mixRange(EFFECTS.gustRate, strength),
+          jitter: 0.05,
+          pan: stereoPan(sim, event.x),
+          critical: true,
+        });
+        break;
+      }
+      case 'pillar': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('earthRumble', EFFECTS.earthRumbleGain, { rate: 1.02, jitter: 0.06, pan, critical: true });
+        this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.earthCrunchGain, { rate: 0.9, jitter: 0.07, pan });
+        break;
+      }
+      case 'powerCue': {
+        const pan = stereoPan(sim, event.x);
+        if (event.kind === 'boulderSummon') {
+          this.cue('swishMed', EFFECTS.summonGain, { rate: 1.14, jitter: 0.06, pan, critical: true });
+        } else {
+          this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.pillarSinkGain, { rate: 0.74, jitter: 0.06, pan });
+        }
+        break;
+      }
+      case 'boulderLanded': {
+        const pan = stereoPan(sim, event.x);
+        if (inPond(sim, event.x, event.y)) {
+          this.cue('splash', EFFECTS.pondRockSplashGain, { rate: 0.74, jitter: 0.05, pan, critical: true });
+          this.cue('bubbleLarge', EFFECTS.bubbleGain * 1.4, { rate: 0.78, delay: 0.08, pan });
+          break;
+        }
+        const loudness = event.god ? 1 : rockLoudness(sim, event.x);
+        const hit = event.god ? 'impactHeavy1' : this.picker.pick('impact', IMPACTS_HEAVY);
+        this.cue(hit, EFFECTS.impactGain * loudness, { rate: event.god ? 0.96 : 1.05, jitter: 0.06, pan, critical: event.god });
+        this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * loudness, { rate: 0.92, jitter: 0.08, pan });
+        break;
+      }
+      case 'boulderSmash': {
+        const [small, large] = EFFECTS.gravelRadius;
+        const size = unit((event.r - small) / (large - small));
+        const loudness = rockLoudness(sim, event.x);
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('rock', ROCK_BREAKS), mixRange(EFFECTS.gravelGain, size) * loudness, {
+          rate: mixRange(EFFECTS.gravelRate, size),
+          jitter: 0.07,
+          pan,
+        });
+        this.cue('debrisBurst', mixRange(EFFECTS.burstGain, size) * loudness, {
+          rate: mixRange([1.12, 0.86], size),
+          jitter: 0.05,
+          pan,
+        });
+        break;
+      }
+      case 'death':
+        this.playDeathCue(sim, event.kind, event.x, voice);
+        break;
+      case 'thud': {
+        const speed = unit((event.speed - RAGDOLL.thudSpeed) / Math.max(1, EFFECTS.fullThudSpeed - RAGDOLL.thudSpeed));
+        const pan = stereoPan(sim, event.x);
+        const clip = event.head ? this.picker.pick('bonk', HEAD_BONKS) : this.picker.pick('thud', BODY_THUDS);
+        this.cue(clip, mixRange(EFFECTS.thudGain, speed), {
+          rate: mixRange(EFFECTS.thudRate, speed),
+          jitter: 0.08,
+          pan,
+        });
+        if (event.speed >= GARY_VOICE.thudMinSpeed && sim.now - this.lastThudGruntAt >= GARY_VOICE.thudGapMs) {
+          this.lastThudGruntAt = sim.now;
+          const grunt = event.head ? this.picker.pick('gary-ow', GARY_OW) : this.picker.pick('gary-oof', GARY_OOF);
+          voice.speak(sim, grunt, GARY_VOICE.gruntGain * (0.72 + speed * 0.35), PRI_GRUNT, { pan });
+        }
+        break;
+      }
+      case 'poof':
+        this.cue('poof', EFFECTS.poofGain, { jitter: 0.06, pan: stereoPan(sim, event.x) });
+        break;
+      case 'respawn':
+        this.pancakePopAt = null;
+        this.cue('respawnPop', EFFECTS.respawnGain, { rate: 1.04, jitter: 0.04, critical: true });
+        this.cue('obsessBubble', EFFECTS.respawnGain * 0.7, { rate: 1.12, delay: 0.04 });
+        voice.speak(sim, this.picker.pick('gary-respawn', GARY_RESPAWN), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.06 });
+        break;
+      case 'shrine':
+        this.cue('shrineChime', EFFECTS.shrineGain, { jitter: 0.02, pan: stereoPan(sim, event.x), critical: true });
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain, { delay: 0.06, pan: stereoPan(sim, event.x) });
+        voice.speak(sim, 'garyMiracle', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+        break;
+      case 'lightning': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('thunder', EFFECTS.thunderGain, { jitter: 0.04, pan, critical: true });
+        this.cue('impactHeavy1', EFFECTS.lightningCrackGain, { rate: 1.32, jitter: 0.05, pan });
+        if (!event.hitGary) {
+          this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.15, pan });
+        }
+        break;
+      }
+      case 'denied':
+        if (sim.now - this.lastDeniedAt >= EFFECTS.deniedGapMs) {
+          this.lastDeniedAt = sim.now;
+          this.cue(this.picker.pick('denied', DENIED_CLIPS), EFFECTS.deniedGain, { jitter: 0.05, critical: true });
+        }
+        break;
+      case 'win':
+        this.cue('winFanfare', EFFECTS.winFanfareGain, { critical: true });
+        this.cue('winPopper', EFFECTS.winPopperGain, { delay: 0.14 });
+        this.cue('winApplause', EFFECTS.winApplauseGain, { delay: 0.35 });
+        voice.speak(sim, 'garyWin', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.08 });
+        break;
+      case 'goatHit': {
+        const pan = stereoPan(sim, event.x);
+        if (event.kind === 'butt') {
+          this.cue(this.picker.pick('punch', PUNCH_HEAVY), EFFECTS.goatButtGain, { rate: 1.08, jitter: 0.05, pan, critical: true });
+          this.cue(this.picker.pick('boing', BOINGS), EFFECTS.goatButtGain * 0.72, { rate: 1.12, delay: 0.04, pan });
+          voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.04, pan });
+        } else {
+          this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.goatBonkGain, { rate: 0.92, jitter: 0.06, pan, critical: true });
+        }
+        break;
+      }
+      case 'beeSwarm': {
+        const pan = stereoPan(sim, event.x);
+        if (event.kind === 'burst') {
+          this.cue('swishHard', EFFECTS.beeBurstGain, { rate: 1.22, jitter: 0.06, pan, critical: true });
+          this.cue('obsessAlert', EFFECTS.beeBurstGain * 0.75, { rate: 1.18, delay: 0.03, pan });
+          voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05, pan });
+        } else {
+          this.cue('cloudScatter', EFFECTS.beeScatterGain, { rate: 1.12, jitter: 0.05, pan, critical: true });
+          voice.speak(sim, this.picker.pick('gary-thanks', GARY_THANKS), GARY_VOICE.lineGain * 0.9, PRI_LINE, { delay: 0.06, pan });
+        }
+        break;
+      }
+      case 'hiveKnock': {
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.hiveKnockGain, { rate: 1.1, jitter: 0.06, pan, critical: true });
+        this.cue('hopPlup', EFFECTS.hiveKnockGain * 0.75, { rate: 0.88, delay: 0.06, pan });
+        break;
+      }
+      case 'hazardCue':
+        this.onHazardCue(sim, event);
+        break;
+      case 'garyCue':
+        this.onGaryCue(sim, event, voice);
+        break;
+      case 'garySpeak':
+        if (event.cue === 'miracleAgain') {
+          this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.85, { rate: 1.08 });
+        } else if (event.cue === 'jump') {
+          this.cue(this.picker.pick('boing', BOINGS), EFFECTS.chasmJumpGain, { rate: 1.14, jitter: 0.05 });
+        }
+        voice.onSpeak(sim, event);
+        break;
+    }
+  }
+
+  /** Continuous non-event cues: pancake spring pop timer and water splash/drown bubbles. */
+  update(sim: Sim, voice: VoiceController) {
+    const g = sim.gary;
+
+    if (this.pancakePopAt !== null && sim.now >= this.pancakePopAt) {
+      this.pancakePopAt = null;
+      if (sim.ragdoll) {
+        const pan = stereoPan(sim, sim.ragdoll.pelvis.x);
+        this.cue('springBoing', EFFECTS.pancakeSpringGain, { rate: 1.05, jitter: 0.05, pan });
+        voice.speak(sim, 'garyOw1', GARY_VOICE.gruntGain * 0.9, PRI_GRUNT, { delay: 0.06, pan });
+      }
+    }
+
+    const inWaterNow = g.alive && g.inWater;
+    if (inWaterNow && !this.inWater && sim.now - this.lastSplashAt >= EFFECTS.splashGapMs) {
+      this.cue('splash', EFFECTS.splashGain, { jitter: 0.07 });
+      this.lastSplashAt = sim.now;
+    }
+    this.inWater = inWaterNow;
+
+    if (inWaterNow && g.diving && g.drown > 0.03) {
+      const gap = mixRange(EFFECTS.bubbleGapMs, unit(g.drown));
+      if (sim.now - this.lastBubbleAt >= gap) {
+        this.lastBubbleAt = sim.now;
+        this.cue(this.picker.pick('bubble', BUBBLES), EFFECTS.bubbleGain * (0.75 + g.drown * 0.45), {
+          rate: 0.9 + g.drown * 0.34,
+          jitter: 0.09,
+        });
+      }
+    }
+  }
+
+  private onHazardCue(sim: Sim, event: Extract<SimEvent, { type: 'hazardCue' }>) {
+    const pan = stereoPan(sim, event.x);
+    switch (event.kind) {
+      case 'bearSpook':
+        this.cue('yelp', EFFECTS.bearSpookGain, { rate: 0.68, jitter: 0.05, pan, critical: true });
+        this.cue('thud1', EFFECTS.bearScurryGain, { rate: 1.15, delay: 0.14, pan });
+        this.cue('thud2', EFFECTS.bearScurryGain * 0.8, { rate: 1.24, delay: 0.27, pan });
+        break;
+      case 'goatWindup':
+        this.cue('yelp', EFFECTS.goatWindupGain, { rate: 1.38, jitter: 0.06, pan });
+        this.cue('stepStone1', EFFECTS.goatWindupGain * 0.75, { rate: 1.18, delay: 0.12, pan });
+        this.cue('stepStone2', EFFECTS.goatWindupGain * 0.75, { rate: 1.26, delay: 0.28, pan });
+        break;
+      case 'goatDaze':
+        this.cue('dazedSpin', EFFECTS.goatDazedGain, { rate: 1.1, jitter: 0.05, pan });
+        break;
+      case 'stormScatter':
+        this.cue('cloudScatter', EFFECTS.cloudScatterGain, { jitter: 0.05, pan, critical: true });
+        break;
+    }
+  }
+
+  private onGaryCue(sim: Sim, event: Extract<SimEvent, { type: 'garyCue' }>, voice: VoiceController) {
+    switch (event.kind) {
+      case 'notice':
+        this.cue('noticePop', EFFECTS.noticeGain, { rate: 1.08, jitter: 0.05, critical: true });
+        if (sim.now - this.lastNoticeAt >= GARY_VOICE.noticeGapMs) {
+          this.lastNoticeAt = sim.now;
+          voice.speak(sim, this.picker.pick('gary-huh', GARY_HUH), GARY_VOICE.lineGain * 0.92, PRI_LINE);
+        }
+        break;
+      case 'obsess':
+        if (sim.now - this.lastObsessAt >= EFFECTS.obsessGapMs) {
+          this.playObsessCue(sim, event.hazard, voice);
+          this.lastObsessAt = sim.now;
+        }
+        break;
+      case 'dazed':
+        this.cue('dazedSpin', EFFECTS.dazedGain, { rate: 1.05, jitter: 0.06 });
+        if (event.fast) {
+          voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE);
+        } else {
+          voice.speak(sim, 'garyDazed', GARY_VOICE.gruntGain, PRI_GRUNT);
+        }
+        break;
+      case 'hop':
+        this.cue('hopPlup', EFFECTS.hopGain, { rate: 1.0, jitter: 0.08 });
+        if (sim.now - this.lastHopVoiceAt >= GARY_VOICE.hopGapMs) {
+          this.lastHopVoiceAt = sim.now;
+          voice.speak(sim, this.picker.pick('gary-hop', GARY_HOP), GARY_VOICE.gruntGain, PRI_GRUNT);
+        }
+        break;
+      case 'souvenir':
+        this.cue('hopPlup', EFFECTS.souvenirGain, { rate: 1.22, jitter: 0.07, pan: stereoPan(sim, event.x) });
+        break;
+    }
+  }
+
+  private playObsessCue(sim: Sim, kind: HazardKind | undefined, voice: VoiceController) {
+    if (kind === 'chasm') {
+      this.cue('obsessCoin', EFFECTS.obsessGain * 0.85, { rate: 1.06, jitter: 0.03 });
+      voice.speak(sim, 'garyObsessChasm', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'pond') {
+      this.cue('obsessBubble', EFFECTS.obsessGain * 0.9, { rate: 1.0, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessPond', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'bear') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.0, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessBear', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'goat') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.06, jitter: 0.04 });
+      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'beehive') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.12, jitter: 0.04 });
+      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'boulder') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.05, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessBoulder', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'storm') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.1, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessStorm', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else {
+      this.cue('obsessAlert', EFFECTS.obsessGain, { rate: 1.0, jitter: 0.04 });
+    }
+  }
+
+  private playDeathCue(sim: Sim, kind: DeathKind, x: number, voice: VoiceController) {
+    const pan = stereoPan(sim, x);
+    switch (kind) {
+      case 'drowned':
+        this.cue('drownGurgle', EFFECTS.drownDeathGain, { rate: 0.92, pan, critical: true });
+        this.cue('bubbleLarge', EFFECTS.bubbleGain * 1.4, { rate: 0.72, delay: 0.1, pan });
+        voice.speak(sim, 'garyDeathDrown', GARY_VOICE.deathGain * 0.9, PRI_MAJOR, { pan });
+        break;
+      case 'mauled':
+        this.cue('roar', EFFECTS.roarGain, { jitter: 0.05, pan, critical: true });
+        this.cue(this.picker.pick('punch', PUNCH_HEAVY), EFFECTS.maulWhackGain, { rate: 0.95, delay: 0.04, pan });
+        this.cue('swishHard', EFFECTS.maulSwishGain, { rate: 0.9, delay: 0.09, pan });
+        voice.speak(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.06, pan });
+        break;
+      case 'spiked':
+        this.cue(this.picker.pick('spike', SPIKE_HITS), EFFECTS.spikeHitGain, { jitter: 0.08, pan, critical: true });
+        this.cue(this.picker.pick('boing', BOINGS), EFFECTS.spikeBoingGain, { rate: 1.08, delay: 0.04, pan });
+        voice.speak(sim, 'garyDeathSpiked', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+      case 'flattened':
+      case 'smitten':
+        this.cue('impactSoft', EFFECTS.flattenImpactGain, { rate: 0.95, pan, critical: true });
+        this.cue('deflate', EFFECTS.flattenDeflateGain, { rate: 1.05, delay: 0.05, pan });
+        voice.speak(sim, 'garyDeathFlat', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
+        this.pancakePopAt = sim.now + RAGDOLL.pancakeMs;
+        break;
+      case 'zapped':
+        this.cue('zap', EFFECTS.zapDeathGain, { rate: 1.0, pan, critical: true });
+        this.cue('poof', EFFECTS.poofGain * 0.65, { rate: 0.85, delay: 0.18, pan });
+        voice.speak(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+      case 'stung':
+        this.cue(this.picker.pick('boing', BOINGS), EFFECTS.stungDeathGain, { rate: 1.24, jitter: 0.06, pan, critical: true });
+        this.cue('poof', EFFECTS.poofGain * 0.7, { rate: 1.12, delay: 0.06, pan });
+        voice.speak(sim, this.picker.pick('gary-ow', GARY_OW), GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+      case 'flung':
+        this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan, critical: true });
+        this.cue(this.picker.pick('punch', PUNCH_HEAVY), EFFECTS.punchDeathGain, { rate: 1.06, pan });
+        this.cue('bloop', EFFECTS.hopGain, { rate: 0.85, delay: 0.05, pan });
+        voice.speak(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+      case 'splat':
+      default:
+        this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan, critical: true });
+        this.cue(this.picker.pick('punch', PUNCH_HEAVY), EFFECTS.punchDeathGain, { rate: 0.94, pan });
+        voice.speak(sim, this.picker.pick('gary-oof', GARY_OOF), GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+    }
+  }
+}
+
+function inPond(sim: Sim, x: number, y: number) {
+  const reach = POWERS.boulder.radius + 12;
+  return sim.level.ponds.some((p) => x >= p.x1 - 12 && x <= p.x2 + 12 && y >= p.surfaceY - reach);
+}
+
+function rockLoudness(sim: Sim, x: number) {
+  return unit(1 - Math.abs(x - sim.focus.x) / EFFECTS.rockRange);
+}

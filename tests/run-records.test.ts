@@ -1,7 +1,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Sim } from '../src/sim/sim';
-import { formatClimbTime, parseRecords, tallyDeaths, updateRecords } from '../src/ui/run-records';
+import { DEFAULT_LEVEL_ID } from '../src/sim/level';
+import { formatClimbTime, parseAllRecords, tallyDeaths, updateRecords } from '../src/ui/run-records';
 import { BESTS_KEY, RunSummary } from '../src/ui/run-summary';
 
 test('the summary tallies each kind of death with a player-facing label', () => {
@@ -40,12 +41,14 @@ test('a tie leaves the personal bests unchanged', () => {
   assert.deepEqual(updateRecords(previous, 80_000, 0), { records: previous, newTime: false, newDeaths: false });
 });
 
-test('saved records round trip and invalid stored values are ignored', () => {
+test('saved records round trip through legacy storage and invalid stored values are ignored', () => {
   const record = { fastestMs: 90_000, fewestDeaths: 0 };
-  assert.deepEqual(parseRecords(JSON.stringify(record)), record);
+  assert.deepEqual(parseAllRecords(JSON.stringify(record)), { [DEFAULT_LEVEL_ID]: record });
+  const perLevel = { tutorial: record, 'mt-blunder': { fastestMs: 180_000, fewestDeaths: 2 } };
+  assert.deepEqual(parseAllRecords(JSON.stringify(perLevel)), perLevel);
   for (const raw of [null, 'null', '{', '{}', '{"fastestMs":1,"fewestDeaths":-1}',
     '{"fastestMs":"90","fewestDeaths":2}', '{"fastestMs":85,"fewestDeaths":1.5}']) {
-    assert.equal(parseRecords(raw), null);
+    assert.deepEqual(parseAllRecords(raw), {});
   }
 });
 

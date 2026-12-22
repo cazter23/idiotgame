@@ -1,3 +1,6 @@
+import type { HazardKind } from '../sim/hazards/hazard';
+import type { LevelDef } from '../sim/level';
+
 /**
  * Manifest of all SFX clips under `public/assets/audio/`.
  * Short percussive clips use 24 kHz mono WAV for zero-latency onset across all browsers (including Safari);
@@ -133,8 +136,6 @@ export const CLIP_FILES = {
 
 export type Clip = keyof typeof CLIP_FILES;
 
-export type SampleFiles = Record<Clip, Promise<ArrayBuffer | null>>;
-
 export const MENU_CLIPS: readonly Clip[] = [
   'menuPageTurn',
   'menuPaperTouch',
@@ -145,77 +146,219 @@ export const MENU_CLIPS: readonly Clip[] = [
   'menuStart',
 ];
 
-export function fetchSamples(): SampleFiles {
-  const entries = (Object.keys(CLIP_FILES) as Clip[]).map((name) => {
-    const promise = (async (): Promise<ArrayBuffer | null> => {
-      try {
-        const response = await fetch(`${import.meta.env.BASE_URL}assets/audio/${CLIP_FILES[name]}`);
-        if (!response.ok) throw new Error(`HTTP ${response.status}`);
-        return await response.arrayBuffer();
-      } catch (error) {
-        console.warn(`Could not load audio clip "${name}".`, error);
-        return null;
-      }
-    })();
-    return [name, promise] as const;
-  });
-  return Object.fromEntries(entries) as SampleFiles;
+/** Minimal core gameplay SFX preloaded alongside menu foley at boot so first gestures feel instant. */
+export const TIER1_CORE_CLIPS: readonly Clip[] = [
+  'gustLight',
+  'gustMed',
+  'noticePop',
+  'deniedKnock',
+  'hopPlup',
+  'stepGrass1',
+];
+
+/** Tier 1 (boot/title): Menu clips + minimal core SFX only. */
+export const TIER1_CLIPS: readonly Clip[] = [...MENU_CLIPS, ...TIER1_CORE_CLIPS];
+
+/** Tier 2 core bank: powers, footsteps, Gary basic reactions, shrines, impacts and babble vowels. */
+export const CORE_GAMEPLAY_CLIPS: readonly Clip[] = [
+  'gustStrong',
+  'swishMed',
+  'earthRumble',
+  'rockBreak1',
+  'rockBreak2',
+  'rockBreak3',
+  'impactHeavy1',
+  'impactHeavy2',
+  'impactSoft',
+  'debrisBurst',
+  'deflate',
+  'springBoing',
+  'splat',
+  'punchHeavy1',
+  'punchHeavy2',
+  'thud1',
+  'thud2',
+  'thud3',
+  'bonk1',
+  'bonk2',
+  'dazedSpin',
+  'bloop',
+  'obsessAlert',
+  'obsessBubble',
+  'deniedWobble',
+  'shrineChime',
+  'shrineShimmer',
+  'poof',
+  'respawnPop',
+  'stepGrass2',
+  'stepGrass3',
+  'stepStone1',
+  'stepStone2',
+  'stepStone3',
+  'voice-a',
+  'voice-e',
+  'voice-i',
+  'voice-o',
+  'voice-u',
+  'garyHuh1',
+  'garyHuh2',
+  'garyOoh',
+  'garyHop1',
+  'garyHop2',
+  'garyWhoa1',
+  'garyWhoa2',
+  'garyDazed',
+  'garyOof1',
+  'garyOof2',
+  'garyOw1',
+  'garyOw2',
+  'garyDeathFlung',
+  'garyDeathFlat',
+  'garyAww',
+  'garyThanks1',
+  'garyThanks2',
+  'garyMiracle',
+  'garyRespawn1',
+  'garyRespawn2',
+];
+
+/** Hazard-specific SFX & voice banks loaded selectively based on the active mountain. */
+export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
+  pond: [
+    'splash',
+    'bubbleSmall',
+    'bubbleMed',
+    'bubbleLarge',
+    'drownGurgle',
+    'obsessBubble',
+    'garyObsessPond',
+    'garyDeathDrown',
+  ],
+  bear: ['roar', 'punchHeavy1', 'punchHeavy2', 'swishHard', 'yelp', 'garyObsessBear', 'garyDeathFlung'],
+  goat: [
+    'yelp',
+    'punchHeavy1',
+    'punchHeavy2',
+    'boing1',
+    'boing2',
+    'bonk1',
+    'bonk2',
+    'dazedSpin',
+    'stepStone1',
+    'stepStone2',
+    'garyWhoa1',
+    'garyWhoa2',
+  ],
+  beehive: [
+    'swishHard',
+    'obsessAlert',
+    'cloudScatter',
+    'bonk1',
+    'bonk2',
+    'hopPlup',
+    'boing1',
+    'boing2',
+    'poof',
+    'garyWhoa1',
+    'garyWhoa2',
+    'garyThanks1',
+    'garyThanks2',
+    'garyOw1',
+    'garyOw2',
+  ],
+  chasm: [
+    'obsessCoin',
+    'boing1',
+    'boing2',
+    'spikeHit1',
+    'spikeHit2',
+    'stepWood1',
+    'stepWood2',
+    'stepWood3',
+    'garyObsessChasm',
+    'garyJump1',
+    'garyJump2',
+    'garyDeathSpiked',
+  ],
+  boulder: [
+    'rockBreak1',
+    'rockBreak2',
+    'rockBreak3',
+    'impactHeavy1',
+    'impactHeavy2',
+    'impactSoft',
+    'debrisBurst',
+    'deflate',
+    'springBoing',
+    'garyObsessBoulder',
+    'garyDeathFlat',
+  ],
+  storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled'],
+};
+
+/** Summit celebration stingers loaded in low-priority idle batches during the climb. */
+export const SUMMIT_CLIPS: readonly Clip[] = ['winFanfare', 'winPopper', 'winApplause', 'garyWin'];
+
+/** Returns which hazard kinds appear on a level so Tier 2 can prioritize only what's needed. */
+export function levelHazardKinds(level: LevelDef): HazardKind[] {
+  const kinds: HazardKind[] = [];
+  if (level.ponds.length > 0) kinds.push('pond');
+  if (level.bears.length > 0) kinds.push('bear');
+  if ((level.goats?.length ?? 0) > 0) kinds.push('goat');
+  if ((level.beehives?.length ?? 0) > 0) kinds.push('beehive');
+  if (level.chasms.length > 0) kinds.push('chasm');
+  if (level.boulderZones.length > 0) kinds.push('boulder');
+  if (level.storms.length > 0) kinds.push('storm');
+  return kinds;
 }
 
-export async function decodeClips(
-  context: AudioContext,
-  files: SampleFiles,
-  names: readonly Clip[] = Object.keys(CLIP_FILES) as Clip[],
-): Promise<Map<Clip, AudioBuffer>> {
-  const clips = new Map<Clip, AudioBuffer>();
-  await Promise.all(names.map(async (name) => {
-    const data = await files[name];
-    if (!data) return;
-    try {
-      // Slice before decoding so both MenuAudio and AudioMixer can share the same fetched ArrayBuffer safely.
-      clips.set(name, await context.decodeAudioData(data.slice(0)));
-    } catch (error) {
-      console.warn(`Could not decode audio clip "${name}".`, error);
-    }
-  }));
-  return clips;
-}
-
-const TRACKS = ['menu', 'climb'] as const;
-
-export type MusicTrack = typeof TRACKS[number];
-
-export type TrackFiles = Record<MusicTrack, Promise<ArrayBuffer | null>>;
-
-export function fetchTracks(): TrackFiles {
-  const fetchOne = async (name: MusicTrack) => {
-    try {
-      const response = await fetch(`${import.meta.env.BASE_URL}assets/audio/music-${name}.mp3`);
-      if (!response.ok) throw new Error(`HTTP ${response.status}`);
-      return await response.arrayBuffer();
-    } catch (error) {
-      console.warn(`Could not load soundtrack "${name}".`, error);
-      return null;
+/** Builds deduplicated Tier 2 priority and idle clip lists tailored to a mountain. */
+export function clipsForLevel(level?: LevelDef): { priority: Clip[]; idle: Clip[] } {
+  const tier1 = new Set<Clip>(TIER1_CLIPS);
+  const seen = new Set<Clip>(tier1);
+  const priority: Clip[] = [];
+  const push = (list: readonly Clip[], target: Clip[]) => {
+    for (const clip of list) {
+      if (seen.has(clip)) continue;
+      seen.add(clip);
+      target.push(clip);
     }
   };
-  return {
-    menu: fetchOne('menu'),
-    climb: fetchOne('climb'),
-  };
+  push(CORE_GAMEPLAY_CLIPS, priority);
+  if (level) {
+    for (const kind of levelHazardKinds(level)) {
+      push(HAZARD_CLIPS[kind], priority);
+    }
+  }
+  const idle: Clip[] = [];
+  push(SUMMIT_CLIPS, idle);
+  return { priority, idle };
 }
 
-export async function decodeTrack(
-  context: AudioContext,
-  name: MusicTrack,
-  file: Promise<ArrayBuffer | null>,
-): Promise<AudioBuffer | null> {
-  const data = await file;
-  if (!data) return null;
+export type MusicTrack = 'menu' | 'climb';
+
+function audioBaseUrl(): string {
+  return import.meta.env?.BASE_URL ?? '/';
+}
+
+export async function fetchClipBuffer(name: Clip): Promise<ArrayBuffer | null> {
   try {
-    // decodeAudioData detaches the passed buffer; slice keeps retries safe if ever needed.
-    return await context.decodeAudioData(data.slice(0));
+    const response = await fetch(`${audioBaseUrl()}assets/audio/${CLIP_FILES[name]}`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.arrayBuffer();
   } catch (error) {
-    console.warn(`Could not decode soundtrack "${name}".`, error);
+    console.warn(`Could not load audio clip "${name}".`, error);
+    return null;
+  }
+}
+
+export async function fetchTrackBuffer(name: MusicTrack): Promise<ArrayBuffer | null> {
+  try {
+    const response = await fetch(`${audioBaseUrl()}assets/audio/music-${name}.mp3`);
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+    return await response.arrayBuffer();
+  } catch (error) {
+    console.warn(`Could not load soundtrack "${name}".`, error);
     return null;
   }
 }

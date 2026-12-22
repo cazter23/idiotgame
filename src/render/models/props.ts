@@ -1,0 +1,406 @@
+import * as THREE from 'three';
+import { outline, part, toon, toonVertexColors } from '../materials';
+import { cloneAsset, type AssetId } from '../assets';
+import { COLORS, facet, snowPart, SNOW_LUMP, type DecorStyle } from './shared';
+
+// ------------------------------------------------------------------ Trees, rocks & snow
+
+const PINE_PALETTE = [0x2f7d44, 0x3b8c4a, 0x4b9944] as const;
+/** Hardy high-altitude pines: darker and bluer than the meadow's. */
+const ALPINE_PINE_PALETTE = [0x2c6a4e, 0x35755a, 0x3d7d55] as const;
+/** Frost-dusted pines on the ridge. */
+const FROSTED_PINE_PALETTE = [0x5d8c7c, 0x6b9888, 0x789f8c] as const;
+const BIRCH_PALETTE = [0x67b344, 0x7ac24b] as const;
+
+/**
+ * Trees. 'pine' and 'birch' grow in the meadow, 'alpine' pines higher up, 'frosted' pines (with a snowy tip)
+ * and bare 'dead' trees on the ridge.
+ */
+export function makeTree(
+  scale: number,
+  hue: number,
+  kind: 'pine' | 'alpine' | 'frosted' | 'birch' | 'dead' = 'pine',
+  variant = 0,
+  style?: DecorStyle,
+) {
+  const pines: AssetId[] = ['pine1', 'pine2', 'pine3'];
+  const assetId: AssetId = kind === 'birch' ? 'birch' : kind === 'dead' ? 'deadTree' : pines[variant % pines.length];
+  const colorIdx = Math.abs(Math.floor(hue * 100) + variant);
+  const palette = kind === 'alpine' ? ALPINE_PINE_PALETTE : kind === 'frosted' ? FROSTED_PINE_PALETTE : PINE_PALETTE;
+  const materialOverrides: Record<string, { color?: number; emissive?: number }> | undefined =
+    kind === 'pine' || kind === 'alpine' || kind === 'frosted'
+      ? { Green: { color: palette[colorIdx % palette.length] } }
+      : kind === 'birch'
+        ? {
+            Green: { color: BIRCH_PALETTE[colorIdx % BIRCH_PALETTE.length] },
+            DarkGreen: { color: 0x4b8f38 },
+          }
+        : undefined;
+
+  const model = cloneAsset(assetId, {
+    height: (kind === 'dead' ? 2.6 : 3.0) * scale,
+    baked: true,
+    outline: style?.outline ?? 0.022,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+    materialOverrides,
+  });
+  if (model) {
+    if (kind === 'frosted') addSnowTip(model, style);
+    return model;
+  }
+
+  const g = new THREE.Group();
+  const trunk = part(new THREE.CylinderGeometry(0.12, 0.16, 0.8, 7), COLORS.wood, {
+    outline: style?.outline ?? 0.02,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+  });
+  trunk.position.y = 0.4;
+  g.add(trunk);
+  const leaf = new THREE.Color().setHSL(hue, 0.5, 0.36).getHex();
+  for (let i = 0; i < 3; i++) {
+    const cone = part(new THREE.ConeGeometry(0.75 - i * 0.18, 0.9, 7), leaf, {
+      outline: style?.outline ?? 0.03,
+      ink: style?.ink,
+      castShadow: style?.castShadow,
+    });
+    cone.position.y = 0.95 + i * 0.5;
+    g.add(cone);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A rock. `tone` recolours the stone itself (drier, paler rock higher up). */
+export function makeRock(scale: number, mossy = false, variant = 0, tone?: number, style?: DecorStyle) {
+  // Rock_1 / Rock_Moss_1 are taller standing stones; widen them slightly so they read as grounded crags.
+  const tall = variant % 3 === 0;
+  const assetId: AssetId = mossy ? (tall ? 'rockMoss1' : 'rockMoss4') : tall ? 'rock1' : 'rock3';
+  const overrides: Record<string, { color?: number }> = {};
+  if (mossy) overrides.Green = { color: 0x5cad44 };
+  if (tone !== undefined) overrides.Rock = { color: tone };
+  const model = cloneAsset(assetId, {
+    height: (tall ? 0.72 : 0.92) * scale,
+    scaleXYZ: tall ? [1.45, 1, 1.35] : [1, 1, 1],
+    baked: true,
+    outline: style?.outline ?? 0.022,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+    materialOverrides: overrides,
+  });
+  if (model) return model;
+
+  const mesh = part(facet(new THREE.DodecahedronGeometry(0.5, 0)), tone ?? COLORS.rock, {
+    outline: style?.outline ?? 0.03,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+  });
+  mesh.scale.set(scale * 1.3, scale * 0.8, scale);
+  mesh.position.y = scale * 0.25;
+  const grp = new THREE.Group();
+  grp.add(mesh);
+  return grp;
+}
+
+/** A pale frosted rock with a cap of snow on top (the high ridge). */
+export function makeSnowyRock(scale: number, variant = 0, style?: DecorStyle) {
+  const rock = makeRock(scale, false, variant, 0xb4bcc8, style);
+  const box = new THREE.Box3().setFromObject(rock);
+  const size = box.getSize(new THREE.Vector3());
+  const cap = snowPart(SNOW_LUMP, 0.02, style);
+  cap.scale.set(size.x * 0.42, size.y * 0.2, size.z * 0.4);
+  cap.position.set((box.min.x + box.max.x) / 2, box.max.y - size.y * 0.1, (box.min.z + box.max.z) / 2);
+  rock.add(cap);
+  return rock;
+}
+
+/** A low drift of snow, half buried in the ground. */
+export function makeSnowDrift(scale: number, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const drift = snowPart(SNOW_LUMP, 0.02, style);
+  drift.scale.set(0.9 * scale, 0.28 * scale, 0.6 * scale);
+  g.add(drift);
+  const lump = snowPart(SNOW_LUMP, 0.02, style);
+  lump.scale.set(0.45 * scale, 0.2 * scale, 0.4 * scale);
+  lump.position.set(0.6 * scale, 0, 0.15 * scale);
+  g.add(lump);
+  return g;
+}
+
+/** A white snowy tip on a pine, sized from the tree's own bounds. */
+function addSnowTip(tree: THREE.Object3D, style?: DecorStyle) {
+  const box = new THREE.Box3().setFromObject(tree);
+  const size = box.getSize(new THREE.Vector3());
+  const tip = snowPart(SNOW_TIP, 0.018, style);
+  tip.scale.set(size.x * 0.13, size.y * 0.15, size.z * 0.13);
+  tip.position.set((box.min.x + box.max.x) / 2, box.max.y - size.y * 0.08, (box.min.z + box.max.z) / 2);
+  tree.add(tip);
+}
+
+const SNOW_TIP = facet(new THREE.ConeGeometry(1, 1, 7));
+
+const BROADLEAF_PALETTE = [0x5fae45, 0x6dbb4c, 0x52a23f, 0x7cc251] as const;
+const BROADLEAF = {
+  trunk: new THREE.CylinderGeometry(0.09, 0.15, 1, 7),
+  branch: new THREE.CylinderGeometry(0.045, 0.07, 0.62, 6),
+  canopy: facet(new THREE.IcosahedronGeometry(1, 1)),
+};
+const BROADLEAF_CANOPY_MAT = toonVertexColors();
+const broadleafCanopyGeoCache = new Map<number, THREE.BufferGeometry>();
+
+function getBroadleafCanopyGeo(hex: number): THREE.BufferGeometry {
+  let geo = broadleafCanopyGeoCache.get(hex);
+  if (!geo) {
+    geo = BROADLEAF.canopy.clone();
+    const col = new THREE.Color(hex);
+    const count = geo.attributes.position.count;
+    const colors = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      colors[i * 3] = col.r;
+      colors[i * 3 + 1] = col.g;
+      colors[i * 3 + 2] = col.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    broadleafCanopyGeoCache.set(hex, geo);
+  }
+  return geo;
+}
+
+/** A round broadleaf (deciduous) tree for the meadow: a forked trunk under four two-tone faceted lobes. */
+export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const outlineThickness = style?.outline ?? 0.022;
+  const partOpts = { outline: outlineThickness, ink: style?.ink, castShadow: style?.castShadow };
+
+  const trunk = part(BROADLEAF.trunk, 0x7a5232, partOpts);
+  trunk.scale.y = 1.28;
+  trunk.position.y = 0.64;
+  g.add(trunk);
+
+  const fork = part(BROADLEAF.branch, 0x7a5232, partOpts);
+  const forkSide = variant % 2 === 0 ? 1 : -1;
+  fork.position.set(forkSide * 0.2, 1.08, 0.02);
+  fork.rotation.z = -forkSide * 0.58;
+  g.add(fork);
+
+  const base = new THREE.Color(BROADLEAF_PALETTE[variant % BROADLEAF_PALETTE.length]);
+  const sunlit = base.clone().offsetHSL(-0.015, 0.05, 0.09).getHex();
+  const shaded = base.clone().offsetHSL(0.02, -0.02, -0.08).getHex();
+  const mid = base.getHex();
+  // [x, y, z, rx, ry, rz, color] — slightly brighter upper-left crown and deeper lower-right lobe.
+  const lobes: [number, number, number, number, number, number, number][] = [
+    [-0.18, 2.02, 0.08, 0.56, 0.44, 0.52, sunlit],
+    [0.06, 1.66, 0.0, 0.68, 0.54, 0.62, mid],
+    [-0.46, 1.48, 0.14, 0.48, 0.39, 0.45, mid],
+    [0.44, 1.46, -0.1, 0.52, 0.41, 0.48, shaded],
+  ];
+  lobes.forEach(([x, y, z, rx, ry, rz, color], i) => {
+    const blob = new THREE.Mesh(getBroadleafCanopyGeo(color), BROADLEAF_CANOPY_MAT);
+    blob.castShadow = partOpts.castShadow ?? true;
+    blob.receiveShadow = true;
+    if (partOpts.outline !== false) outline(blob, partOpts.outline ?? 0.035, partOpts.ink);
+    blob.scale.set(rx, ry, rz);
+    blob.rotation.set(i * 0.65 + variant * 0.9, i * 1.25, (i - 1.5) * 0.12);
+    blob.position.set(x, y, z);
+    g.add(blob);
+  });
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A bush. `color` is for drier, hardier bushes higher up. */
+export function makeBush(scale: number, berries = false, color?: number, style?: DecorStyle) {
+  const model = cloneAsset(berries ? 'bushBerries' : 'bush', {
+    height: 0.85 * scale,
+    baked: true,
+    outline: style?.outline ?? 0.02,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+    materialOverrides: {
+      Green: { color: color ?? (berries ? 0x3b8e46 : 0x4ca146) },
+      Berry: { color: 0xe64545 },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const s = part(new THREE.SphereGeometry(0.38 * scale, 10, 8), color ?? 0x4ca146, {
+    outline: style?.outline ?? 0.02,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+  });
+  s.position.y = 0.3 * scale;
+  g.add(s);
+  return g;
+}
+
+/** A tuft of grass: green in the meadow, dry olive or frosted straw higher up. */
+export function makeGrassTuft(scale: number, color = 0x5cb844) {
+  const model = cloneAsset('grass', {
+    height: 0.42 * scale,
+    baked: true,
+    outline: false,
+    castShadow: false,
+    materialOverrides: { Green: { color } },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const c = new THREE.Mesh(new THREE.ConeGeometry(0.12 * scale, 0.35 * scale, 5), toon(color));
+  c.position.y = 0.17 * scale;
+  g.add(c);
+  return g;
+}
+
+export function makeFlowers(scale: number) {
+  const model = cloneAsset('flowers', {
+    height: 0.42 * scale,
+    baked: true,
+    outline: false,
+    castShadow: false,
+    materialOverrides: {
+      Green: { color: 0x54ad42 },
+      Yellow: { color: 0xffd54f },
+      Cyan: { color: 0x80d8ff },
+    },
+  });
+  if (model) return model;
+  return makeGrassTuft(scale);
+}
+
+export function makeLilypad(scale: number) {
+  const model = cloneAsset('lilypad', {
+    height: 0.16 * scale,
+    baked: true,
+    outline: false,
+    castShadow: false,
+    receiveShadow: false,
+    materialOverrides: {
+      Green: { color: 0x4ca84a },
+      Pink: { color: 0xff85a1 },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.35 * scale, 0.35 * scale, 0.04, 12), toon(0x4ca84a));
+  g.add(disc);
+  return g;
+}
+
+/**
+ * A tree stump. Weathered grey-brown bark with a pale cut top and squat proportions: the model's own reddish
+ * wood and height made it read as a little animal from a distance, which matters in a game about not chasing them.
+ */
+export function makeStump(scale: number, style?: DecorStyle) {
+  const model = cloneAsset('stump', {
+    height: 0.42 * scale,
+    scaleXYZ: [1.3, 1, 1.3],
+    baked: true,
+    outline: style?.outline ?? 0.02,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+    materialOverrides: {
+      Wood: { color: 0x7c6f5e },
+      LightWood: { color: 0xdcc69c },
+      Green: { color: 0x5c9e44 },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const c = part(new THREE.CylinderGeometry(0.22 * scale, 0.28 * scale, 0.4 * scale, 8), 0x7c6f5e, {
+    outline: style?.outline ?? 0.02,
+    ink: style?.ink,
+    castShadow: style?.castShadow,
+  });
+  c.position.y = 0.2 * scale;
+  g.add(c);
+  return g;
+}
+
+// ------------------------------------------------------------------ Camp props
+
+/** Base-camp hiker tent in warm terracotta & cream so it reads cheerfully against the meadow. */
+export function makeCampTent() {
+  const model = cloneAsset('tent', {
+    height: 2.0,
+    baked: true,
+    outline: 0.024,
+    materialOverrides: {
+      Green: { color: 0xe37c3b },
+      LightGreen: { color: 0xf4c77b },
+      DarkWood: { color: 0x7a4e2a },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const tent = part(new THREE.ConeGeometry(1.1, 1.8, 4), 0xe37c3b, { outline: 0.025 });
+  tent.position.y = 0.9;
+  g.add(tent);
+  return g;
+}
+
+/** Base-camp bonfire (unbaked so its 'flame' child flickers each frame). */
+export function makeCampfire() {
+  const model = cloneAsset('bonfire', {
+    height: 0.85,
+    outline: 0.02,
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const flame = new THREE.Mesh(new THREE.ConeGeometry(0.2, 0.55, 7), toon(0xffa62b, { emissive: 0xff6a00 }));
+  flame.position.y = 0.35;
+  flame.name = 'flame';
+  g.add(flame);
+  return g;
+}
+
+/** Base-camp hiker backpack propped beside the tent. */
+export function makeCampPack() {
+  const model = cloneAsset('backpack', {
+    height: 0.72,
+    baked: true,
+    outline: 0.02,
+    materialOverrides: {
+      Green: { color: 0xd94b3d },
+      LightGreen: { color: 0xf2b134 },
+      Brown: { color: 0x7c4d2b },
+    },
+  });
+  if (model) return model;
+  const g = new THREE.Group();
+  const b = part(new THREE.BoxGeometry(0.45, 0.6, 0.3), 0xd94b3d, { outline: 0.02 });
+  b.position.y = 0.3;
+  g.add(b);
+  return g;
+}
+
+// ------------------------------------------------------------------ Clouds
+
+const CLOUD_FALLBACK_PUFFS: readonly [x: number, y: number, geo: THREE.SphereGeometry][] = [
+  [0, 0, new THREE.SphereGeometry(1, 12, 10)],
+  [1.1, 0.3, new THREE.SphereGeometry(1.3, 12, 10)],
+  [2.3, 0, new THREE.SphereGeometry(0.95, 12, 10)],
+  [1.2, -0.3, new THREE.SphereGeometry(0.9, 12, 10)],
+];
+
+export function makeCloud(scale: number, variant = 0) {
+  const model = cloneAsset(variant % 2 === 0 ? 'cloud1' : 'cloud2', {
+    height: 1.55 * scale,
+    groundBase: false,
+    outline: false,
+    castShadow: false,
+    receiveShadow: false,
+    tint: 0xffffff,
+    emissive: 0x9ab0c4,
+  });
+  if (model) return model;
+
+  const g = new THREE.Group();
+  const mat = toon(0xffffff, { emissive: 0x8fa6b8 });
+  for (const [x, y, geo] of CLOUD_FALLBACK_PUFFS) {
+    const s = new THREE.Mesh(geo, mat);
+    s.position.set(x, y, 0);
+    g.add(s);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}

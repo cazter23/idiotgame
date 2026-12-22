@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   DEFAULT_LEVEL_ID,
   LEVELS,
+  MOUNTAIN_POSTER_THEMES,
   buildLevel,
   getLevel,
   nextLevel,
@@ -57,6 +58,14 @@ test('level registry exposes unique registered mountains and resolves unknown id
   assert.equal(resolveLevelId(null), DEFAULT_LEVEL_ID);
   assert.throws(() => buildLevel('does-not-exist'), /Unknown level/);
   assert.equal(nextLevel(LEVELS[LEVELS.length - 1].id), null);
+});
+
+test('every registered mountain declares a valid poster theme', () => {
+  for (const entry of LEVELS) {
+    assert.ok(MOUNTAIN_POSTER_THEMES.includes(entry.posterTheme));
+  }
+  assert.equal(getLevel('tutorial')?.posterTheme, 'sunny');
+  assert.equal(getLevel('mt-blunder')?.posterTheme, 'storm');
 });
 
 test('every registered level satisfies terrain, biome, and summit invariants', () => {

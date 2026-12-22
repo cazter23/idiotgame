@@ -77,6 +77,7 @@ export class Bear implements Hazard {
     const g = this.ctx.gary;
     const away = g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius * 1.5 ? this.x - g.x : this.x - fromX;
     this.fleeDir = away >= 0 ? 1 : -1;
+    this.ctx.emit({ type: 'hazardCue', kind: 'bearSpook', x: this.x, y: this.body.position.y });
     this.ctx.message('The bear is spooked and runs off.');
   }
 

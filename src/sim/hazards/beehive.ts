@@ -114,7 +114,7 @@ export class Beehive implements Hazard {
           this.swarmX = this.def.x;
           this.swarmY = this.hiveY;
           g.panicking = true;
-          g.say(g.line(LINES.beePanic), 1800);
+          g.say(g.line(LINES.beePanic), 1800, 'babble');
           this.ctx.emit({ type: 'beeSwarm', x: this.def.x, y: this.hiveY, kind: 'burst' });
           this.ctx.message('The bees are furious! Gust the swarm away!');
         }
@@ -190,7 +190,7 @@ export class Beehive implements Hazard {
     const g = this.ctx.gary;
     g.panicking = false;
     if (g.target === this) g.target = null;
-    if (g.alive) g.say(g.line(LINES.gone.beehive ?? LINES.goneAny), 1400);
+    if (g.alive) g.say(g.line(LINES.gone.beehive ?? LINES.goneAny), 1400, 'aww');
     this.ctx.emit({ type: 'beeSwarm', x: this.swarmX, y: this.swarmY, kind: 'scatter' });
     this.ctx.message('The gust scatters the bee swarm!');
   }

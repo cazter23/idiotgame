@@ -1,6 +1,6 @@
 import Matter from 'matter-js';
 import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, TICK_MS } from './config';
-import type { Modifiers } from './sim';
+import type { Modifiers, SimEvent } from './sim';
 import type { Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import { LINES, pickLine } from './lines';
@@ -10,6 +10,43 @@ export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dea
 /** How he died, so the renderer can pick the right slapstick. */
 export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung' | 'zapped' | 'stung';
 
+/** Semantic cue attached to a speech bubble so audio never reverse-matches rendered dialogue text. */
+export type SpeechCue =
+  | 'babble'
+  | 'notice'
+  | 'lure'
+  | 'respawn'
+  | 'miracle'
+  | 'miracleAgain'
+  | 'win'
+  | 'startled'
+  | 'aww'
+  | 'far'
+  | 'thanks'
+  | 'dive'
+  | 'jump'
+  | 'scrambled';
+
+/** Pool-identity fallback for callers outside Gary that call `g.say(g.line(LINES.*))` without an explicit cue. */
+const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
+  [LINES.dive, 'dive'],
+  [LINES.jump, 'jump'],
+  [LINES.startled, 'startled'],
+  [LINES.far, 'far'],
+  [LINES.bored, 'aww'],
+  [LINES.goneAny, 'aww'],
+  [LINES.scrambled, 'scrambled'],
+  [LINES.miracle, 'miracle'],
+  [LINES.miracleAgain, 'miracleAgain'],
+  [LINES.win, 'win'],
+  [LINES.respawnAgain, 'respawn'],
+  ...Object.values(LINES.gone)
+    .filter((pool): pool is readonly string[] => Boolean(pool))
+    .map((pool) => [pool, 'aww'] as const),
+  ...Object.values(LINES.thanks).map((pool) => [pool, 'thanks'] as const),
+  ...Object.values(LINES.respawn).map((pool) => [pool, 'respawn'] as const),
+]);
+
 export interface Clock {
   readonly modifiers: Readonly<Modifiers>;
   readonly now: number;
@@ -17,6 +54,8 @@ export interface Clock {
   readonly altitude: number;
   /** Random numbers for what he says: separate from the gameplay ones, so talking never changes what happens. */
   chatter(): number;
+  /** Emit a discrete simulation event for the renderer, HUD, and audio. */
+  emit(event: SimEvent): void;
 }
 
 /**
@@ -53,6 +92,8 @@ export class Gary {
   private lureLine = '';
   /** The last line said from each list, so he doesn't repeat himself back to back. */
   private lastLine = new Map<readonly string[], string>();
+  /** Tracks the pool reference used by the most recent `line()` call for `POOL_CUES` lookup. */
+  private lastPicked?: { text: string; pool: readonly string[] };
   /** When he'll next pipe up about nothing in particular. */
   /** He lets the opening message have the stage before he starts chatting. */
   private nextChatAt = 2500;
@@ -71,7 +112,7 @@ export class Gary {
   prevVel = { x: 0, y: 0 };
   ignoreImpactUntil = 0;
   lastGodTouchAt = -1e9;
-  lastGodTouchKind: 'earth' | 'gust' | 'boulder' | '' = '';
+  lastGodTouchKind: PowerKind | '' = '';
 
   /** Speech bubble. */
   speech = { text: '', until: 0 };
@@ -121,16 +162,20 @@ export class Gary {
     return now - this.lastGroundAt < 120;
   }
 
-  say(text: string, ms = 1500) {
+  say(text: string, ms = 1500, cue?: SpeechCue) {
+    const resolvedCue =
+      cue ?? (this.lastPicked?.text === text ? POOL_CUES.get(this.lastPicked.pool) : undefined) ?? 'babble';
     this.speech = { text, until: this.clock.now + ms };
     const gap = GARY.chatterMinMs + this.clock.chatter() * Math.max(0, GARY.chatterMaxMs - GARY.chatterMinMs);
     this.nextChatAt = this.clock.now + ms + gap;
+    this.clock.emit({ type: 'garySpeak', text, ms, cue: resolvedCue, x: this.x, y: this.y });
   }
 
   /** A line from one of the lists in lines.ts (not the same one twice in a row). */
   line(pool: readonly string[]) {
     const text = pickLine(pool, () => this.clock.chatter(), this.lastLine.get(pool));
     this.lastLine.set(pool, text);
+    this.lastPicked = { text, pool };
     return text;
   }
 
@@ -139,14 +184,22 @@ export class Gary {
     if (this.state !== 'wander' && this.state !== 'dazed') return;
     if (this.target || now < this.speech.until || now - this.reactedAt < GARY.reactGapMs) return;
     this.reactedAt = now;
-    this.say(this.line(LINES.thanks[power]), 1400);
+    this.say(this.line(LINES.thanks[power]), 1400, 'thanks');
   }
 
   setState(s: GaryState, now: number) {
+    const prev = this.state;
     if (s !== 'obsess') this.diving = false;
     this.state = s;
     this.stateAt = now;
     this.stuckMs = 0;
+    if (s !== prev) {
+      if (s === 'notice') {
+        this.clock.emit({ type: 'garyCue', kind: 'notice', x: this.x, y: this.y });
+      } else if (s === 'obsess') {
+        this.clock.emit({ type: 'garyCue', kind: 'obsess', x: this.x, y: this.y, hazard: this.target?.kind });
+      }
+    }
   }
 
   beginTick() {
@@ -197,7 +250,7 @@ export class Gary {
       this.frustrationMs = 0;
       if (this.state !== 'wander') this.setState('wander', now);
       this.walk(1, BEEHIVE.panicSpeed);
-      if (this.speech.until < now) this.say(this.line(LINES.beePanic), 650);
+      if (this.speech.until < now) this.say(this.line(LINES.beePanic), 650, 'babble');
     } else switch (this.state) {
       case 'wander': {
         if (now < this.pausedUntil) {
@@ -210,9 +263,9 @@ export class Gary {
           this.target = seen;
           this.lureLine = this.line(LINES.lure[seen.kind] ?? [seen.lureText]);
           this.setState('notice', now);
-          this.say('?', 400);
+          this.say('?', 400, 'notice');
         } else if (now >= this.nextChatAt && now >= this.speech.until) {
-          this.say(this.line(this.idlePool()), 2000);
+          this.say(this.line(this.idlePool()), 2000, 'babble');
         }
         break;
       }
@@ -220,12 +273,12 @@ export class Gary {
         const noticeMs = GARY.noticeMs * (this.clock.modifiers.extraDumb ? CHALLENGE.noticeFactor : 1);
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
-          this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000));
+          this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000), 'aww');
           break;
         }
         this.facing = Math.sign(t.lurePoint().x - this.x) || 1;
         this.drive = 0;
-        if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + this.lureLine, noticeMs);
+        if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + this.lureLine, noticeMs, 'lure');
         if (now - this.stateAt > noticeMs) {
           this.frustrationMs = 0;
           this.setState('obsess', now);
@@ -235,14 +288,14 @@ export class Gary {
       case 'obsess': {
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
-          this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2500));
+          this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2500), 'aww');
           break;
         }
         const lp = t.lurePoint();
         const dx = lp.x - this.x;
         const dist = Math.hypot(dx, lp.y - this.y);
         if (dist > t.lureRadius * 1.7) {
-          this.loseInterest(now, this.line(LINES.far), 3000);
+          this.loseInterest(now, this.line(LINES.far), 3000, 'far');
           break;
         }
         const speed = GARY.obsessSpeed * (this.clock.modifiers.extraDumb ? CHALLENGE.chargeFactor : 1);
@@ -255,10 +308,10 @@ export class Gary {
         const blocked = this.stuckMs > 0 || Math.abs(dx) <= 8 || now - this.lastHopAt < 1200;
         if (!this.engaging && blocked) this.frustrationMs += dt;
         if (this.frustrationMs > GARY.boredomMs) {
-          this.loseInterest(now, this.line(LINES.bored), GARY.ignoreMs);
+          this.loseInterest(now, this.line(LINES.bored), GARY.ignoreMs, 'aww');
           break;
         }
-        if (this.speech.until < now) this.say(this.line(LINES.chase[t.kind] ?? [this.lureLine]), 700);
+        if (this.speech.until < now) this.say(this.line(LINES.chase[t.kind] ?? [this.lureLine]), 700, 'babble');
         break;
       }
       case 'dazed': {
@@ -278,6 +331,7 @@ export class Gary {
     if (this.stuckMs > GARY.stuckHopMs && now - this.lastHopAt > GARY.hopCooldownMs && grounded) {
       this.lastHopAt = now;
       Matter.Body.setVelocity(this.body, { x: this.facing * 1.5, y: -GARY.hopVelocity });
+      this.clock.emit({ type: 'garyCue', kind: 'hop', x: this.x, y: this.y });
     }
   }
 
@@ -321,27 +375,35 @@ export class Gary {
     return best;
   }
 
-  loseInterest(now: number, line: string, ignoreMs: number) {
+  loseInterest(now: number, line: string, ignoreMs: number, cue: SpeechCue = 'aww') {
     if (this.target) this.target.ignoredUntil = now + ignoreMs;
     this.target = null;
     this.frustrationMs = 0;
     this.setState('wander', now);
-    this.say(line, 1400);
+    this.say(line, 1400, cue);
   }
 
   daze(now: number, strong: boolean) {
     if (this.state === 'dead' || this.state === 'won' || this.state === 'pray') return;
+    const wasDazed = this.state === 'dazed';
+    const scrambled = strong && Boolean(this.target);
     if (strong && this.target) {
       // A big gust scrambles what little brain he has. If you threw him past the
       // thing, he won't look back.
       this.target.ignoredUntil = now + GARY.scrambleIgnoreMs;
       this.target = null;
-      this.say(this.line(LINES.scrambled), 900);
     }
     this.diving = false;
     this.drive = null;
     this.state = 'dazed';
     this.stateAt = now;
+    if (!wasDazed) {
+      const fast = Math.hypot(this.body.velocity.x, this.body.velocity.y) > 7;
+      this.clock.emit({ type: 'garyCue', kind: 'dazed', x: this.x, y: this.y, fast });
+    }
+    if (scrambled) {
+      this.say(this.line(LINES.scrambled), 900, 'scrambled');
+    }
   }
 
   kill(now: number, cause: string, kind: DeathKind) {
@@ -380,7 +442,7 @@ export class Gary {
     this.lastGodTouchAt = -1e9;
     this.lastGodTouchKind = '';
     this.setState('wander', now);
-    this.say(this.line(this.respawnPool()), 1400);
+    this.say(this.line(this.respawnPool()), 1400, this.injuries.length ? 'respawn' : 'babble');
   }
 
   /** What to chat about while walking: sometimes how high he is, or how battered. */

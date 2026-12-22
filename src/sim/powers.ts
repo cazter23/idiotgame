@@ -30,10 +30,14 @@ export interface PowerHooks {
   onGust(x: number, y: number, dirX: number, dirY: number, strength: number): void;
   /** Spawn a god-boulder. */
   onBoulder(x: number, y: number): void;
+  /** A sky boulder was summoned and entered its windup. */
+  onBoulderSummon?(x: number, y: number): void;
   /** Not enough Faith. */
   denied(): void;
   /** A pillar just started coming out of the ground. */
   onPillarRise(x: number, y: number): void;
+  /** A pillar started sinking (timed out, replaced, or shattered). */
+  onPillarSink?(x: number, y: number): void;
 }
 
 /** Pillar bodies are this tall; only the top `h` px stick out of the ground. */
@@ -84,8 +88,7 @@ export class GodPowers {
     // Too many pillars: the oldest starts sinking.
     const live = this.pillars.filter((p) => p.phase !== 'sink');
     if (live.length >= cfg.maxActive) {
-      live[0].phase = 'sink';
-      live[0].phaseAt = now;
+      this.startSink(live[0], now);
     }
     const fullH = pillarFullH();
     const body = Matter.Bodies.rectangle(x, baseY + fullH / 2 + 2, cfg.width, fullH, {
@@ -102,6 +105,7 @@ export class GodPowers {
   dropBoulder(x: number) {
     if (!this.spend(POWERS.boulder.cost)) return;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs });
+    this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
     this.hooks.onUse('boulder');
   }
 
@@ -123,10 +127,14 @@ export class GodPowers {
   /** Start a pillar sinking now (it took a boulder for you). */
   sinkPillar(body: Matter.Body) {
     const p = this.pillars.find((p) => p.body === body);
-    if (p && p.phase !== 'sink') {
-      p.phase = 'sink';
-      p.phaseAt = this.clock.now;
-    }
+    if (p) this.startSink(p, this.clock.now);
+  }
+
+  private startSink(p: Pillar, now: number) {
+    if (p.phase === 'sink') return;
+    p.phase = 'sink';
+    p.phaseAt = now;
+    this.hooks.onPillarSink?.(p.x, p.baseY);
   }
 
   isRisingPillar(body: Matter.Body) {
@@ -163,8 +171,7 @@ export class GodPowers {
           break;
         case 'hold':
           if (t > cfg.holdMs) {
-            p.phase = 'sink';
-            p.phaseAt = now;
+            this.startSink(p, now);
           }
           break;
         case 'sink':

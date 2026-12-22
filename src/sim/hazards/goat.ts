@@ -112,7 +112,10 @@ export class Goat implements Hazard {
     this.state = 'dazed';
     this.stateAt = now;
     this.driveVx = 0;
-    if (!already && notice) this.ctx.message(notice);
+    if (!already) {
+      if (notice) this.ctx.message(notice);
+      this.ctx.emit({ type: 'hazardCue', kind: 'goatDaze', x: this.x, y: this.body.position.y });
+    }
   }
 
   private headbutt(g: Gary, now: number) {
@@ -175,6 +178,7 @@ export class Goat implements Hazard {
           this.state = 'windup';
           this.stateAt = now;
           this.driveVx = 0;
+          this.ctx.emit({ type: 'hazardCue', kind: 'goatWindup', x: this.x, y: this.body.position.y });
           break;
         }
         if (this.maxX - this.minX < 8) {

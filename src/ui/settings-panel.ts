@@ -1,3 +1,4 @@
+import { POWER_META, touchShortcutHelp } from './power-meta';
 import {
   formatKeyLabel,
   type GameSettings,
@@ -29,9 +30,13 @@ const OVERLAY_DESCRIPTIONS: Record<PerformanceOverlayMode, string> = {
   detailed: 'Compact pill plus 1% low, worst frame, draw calls & GPU stats',
 };
 
+const POWER_KEYBINDS: [KeybindAction, string][] = [];
+for (const meta of POWER_META) {
+  if (meta.keybindAction) POWER_KEYBINDS.push([meta.keybindAction, meta.actionLabel]);
+}
+
 const KEYBIND_LABELS: readonly [KeybindAction, string][] = [
-  ['earth', 'Raise earth'],
-  ['boulder', 'Drop boulder'],
+  ...POWER_KEYBINDS,
   ['restart', 'Restart climb'],
   ['pause', 'Quick pause'],
   ['mute', 'Mute audio'],
@@ -327,7 +332,7 @@ export class SettingsPanel {
       });
 
       const help = el('div', 'pause-help', panel);
-      help.innerHTML = '<b>Drag</b> for a gust of wind<br><b>Raise earth</b> or <b>Drop boulder</b>, then tap a spot';
+      help.innerHTML = touchShortcutHelp();
       return;
     }
 

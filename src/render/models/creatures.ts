@@ -1,0 +1,440 @@
+import * as THREE from 'three';
+import { part, toon } from '../materials';
+import { addBakedParts, bakeRigidGroup, COLORS, craftPart, type BakedPart } from './shared';
+
+// ------------------------------------------------------------------ Bear
+
+export interface BearRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  legs: THREE.Group[];
+  eyes: THREE.Mesh[];
+  brows: THREE.Group[];
+  jaw: THREE.Group;
+}
+
+// Module-level shared geometries so every climb reuses them with zero per-spawn GPU allocations.
+const BEAR_GEO = {
+  torso: new THREE.SphereGeometry(0.5, 18, 14),
+  belly: new THREE.SphereGeometry(0.4, 14, 12),
+  chest: new THREE.SphereGeometry(0.32, 12, 10),
+  hump: new THREE.SphereGeometry(0.3, 12, 10),
+  tail: new THREE.SphereGeometry(0.14, 10, 8),
+  head: new THREE.SphereGeometry(0.35, 18, 14),
+  ear: new THREE.SphereGeometry(0.135, 12, 8),
+  earInner: new THREE.SphereGeometry(0.085, 10, 6),
+  cheek: new THREE.SphereGeometry(0.15, 10, 8),
+  snout: new THREE.SphereGeometry(0.185, 14, 10),
+  nose: new THREE.SphereGeometry(0.072, 12, 8),
+  chin: new THREE.SphereGeometry(0.13, 12, 8),
+  mouthIn: new THREE.SphereGeometry(0.105, 10, 8),
+  tooth: new THREE.ConeGeometry(0.022, 0.065, 6),
+  eye: new THREE.SphereGeometry(0.068, 12, 10),
+  pupil: new THREE.SphereGeometry(0.034, 8, 6),
+  catchlight: new THREE.SphereGeometry(0.015, 6, 5),
+  brow: new THREE.CapsuleGeometry(0.028, 0.11, 4, 8),
+  leg: new THREE.CylinderGeometry(0.14, 0.165, 0.36, 10),
+  paw: new THREE.SphereGeometry(0.155, 10, 8),
+  claw: new THREE.ConeGeometry(0.026, 0.075, 6),
+};
+
+const BEAR_PALETTES = {
+  meadow: { coat: 0x8b522c, belly: 0xc99662, snout: 0xdcb27e, earInner: 0xd99b7c, brow: 0x4b2916, claw: 0xf4ecd8 },
+  alpine: { coat: 0x736358, belly: 0xb6a492, snout: 0xc9b8a4, earInner: 0xb88b7d, brow: 0x3b312b, claw: 0xf4ecd8 },
+} as const;
+
+interface BearBaked {
+  body: BakedPart[];
+  head: BakedPart[];
+  jaw: BakedPart[];
+  leg: BakedPart[];
+}
+
+const bearBakedCache: { meadow?: BearBaked; alpine?: BearBaked } = {};
+
+function buildBearBody(alpine: boolean, pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+  // Rigid body parts (torso first so body.children[0] keeps the coat material).
+  const bodySrc = new THREE.Group();
+  const torso = craftPart(BEAR_GEO.torso, pal.coat, 'fur', { outline: 0.032 });
+  torso.scale.set(1.58, 0.94, 0.96);
+  torso.position.y = 0.04;
+  bodySrc.add(torso);
+
+  const belly = craftPart(BEAR_GEO.belly, pal.belly, 'fur', { outline: false });
+  belly.scale.set(1.18, 0.72, 0.78);
+  belly.position.set(0.12, -0.1, 0);
+  bodySrc.add(belly);
+
+  const chest = craftPart(BEAR_GEO.chest, pal.belly, 'fur', { outline: false });
+  chest.scale.set(0.9, 1.0, 0.96);
+  chest.position.set(0.48, 0.02, 0);
+  bodySrc.add(chest);
+
+  const hump = craftPart(BEAR_GEO.hump, pal.coat, 'fur', { outline: 0.032 });
+  hump.scale.set(1.3, 0.85, 0.9);
+  hump.position.set(0.26, 0.34, 0);
+  bodySrc.add(hump);
+
+  if (alpine) {
+    // Frost-dusted shoulder tuft distinguishes the high-mountain grizzly at a glance.
+    const frost = craftPart(BEAR_GEO.hump, 0xdde5ec, 'fur', { outline: false });
+    frost.scale.set(0.92, 0.36, 0.72);
+    frost.position.set(0.24, 0.51, 0);
+    bodySrc.add(frost);
+  }
+
+  const tail = craftPart(BEAR_GEO.tail, pal.coat, 'fur', { outline: 0.032, castShadow: false });
+  tail.position.set(-0.82, 0.08, 0);
+  bodySrc.add(tail);
+  return bodySrc;
+}
+
+function buildBearHead(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+  // Rigid head parts (skull, ears, cheeks, snout, nose, upper teeth).
+  const headSrc = new THREE.Group();
+  const skull = craftPart(BEAR_GEO.head, pal.coat, 'fur', { outline: 0.026 });
+  skull.scale.set(1.06, 0.96, 1.0);
+  headSrc.add(skull);
+
+  for (const z of [-0.22, 0.22]) {
+    const ear = craftPart(BEAR_GEO.ear, pal.coat, 'fur', { outline: 0.026, castShadow: false });
+    ear.scale.set(0.7, 1.0, 1.0);
+    ear.position.set(-0.08, 0.29, z);
+    const pad = new THREE.Mesh(BEAR_GEO.earInner, toon(pal.earInner));
+    pad.scale.set(0.55, 0.9, 0.9);
+    pad.position.set(0.04, 0, 0);
+    ear.add(pad);
+    headSrc.add(ear);
+  }
+
+  for (const z of [-0.24, 0.24]) {
+    const cheek = craftPart(BEAR_GEO.cheek, pal.belly, 'fur', { outline: 0.026, castShadow: false });
+    cheek.scale.set(1.05, 0.72, 0.85);
+    cheek.position.set(0.05, -0.11, z);
+    headSrc.add(cheek);
+  }
+
+  const snout = craftPart(BEAR_GEO.snout, pal.snout, 'fur', { outline: 0.026 });
+  snout.scale.set(1.15, 0.76, 0.92);
+  snout.position.set(0.27, -0.04, 0);
+  headSrc.add(snout);
+
+  const nose = new THREE.Mesh(BEAR_GEO.nose, toon(COLORS.ink));
+  nose.scale.set(0.9, 0.75, 1.15);
+  nose.position.set(0.46, 0.03, 0);
+  headSrc.add(nose);
+
+  for (const z of [-0.06, 0.06]) {
+    const upperTooth = new THREE.Mesh(BEAR_GEO.tooth, toon(pal.claw));
+    upperTooth.rotation.z = Math.PI;
+    upperTooth.position.set(0.35, -0.125, z);
+    headSrc.add(upperTooth);
+  }
+  return headSrc;
+}
+
+function buildBearJaw(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+  // Rigid jaw parts.
+  const jawSrc = new THREE.Group();
+  const chin = craftPart(BEAR_GEO.chin, pal.snout, 'fur', { outline: 0.02 });
+  chin.scale.set(1.05, 0.45, 0.8);
+  chin.position.set(0.06, -0.03, 0);
+  const mouthIn = new THREE.Mesh(BEAR_GEO.mouthIn, toon(0x3a1c1e));
+  mouthIn.scale.set(0.95, 0.36, 0.65);
+  mouthIn.position.set(0.05, 0.02, 0);
+  jawSrc.add(chin, mouthIn);
+  for (const z of [-0.055, 0.055]) {
+    const tooth = new THREE.Mesh(BEAR_GEO.tooth, toon(pal.claw));
+    tooth.position.set(0.12, 0.035, z);
+    jawSrc.add(tooth);
+  }
+  return jawSrc;
+}
+
+function buildBearLeg(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+  // Rigid leg template (reused across all 4 leg pivots).
+  const legSrc = new THREE.Group();
+  const leg = craftPart(BEAR_GEO.leg, pal.coat, 'fur', { outline: 0.026 });
+  leg.position.y = -0.18;
+  const paw = craftPart(BEAR_GEO.paw, pal.coat, 'fur', { outline: 0.026 });
+  paw.scale.set(1.22, 0.56, 1.0);
+  paw.position.set(0.04, -0.33, 0);
+  legSrc.add(leg, paw);
+  for (const cz of [-0.065, 0, 0.065]) {
+    const claw = new THREE.Mesh(BEAR_GEO.claw, toon(pal.claw));
+    claw.rotation.z = -Math.PI / 2 - 0.15;
+    claw.position.set(0.19, -0.35, cz);
+    legSrc.add(claw);
+  }
+  return legSrc;
+}
+
+function getBearBaked(alpine: boolean): BearBaked {
+  const key = alpine ? 'alpine' : 'meadow';
+  const existing = bearBakedCache[key];
+  if (existing) return existing;
+
+  const pal = BEAR_PALETTES[key];
+  const baked: BearBaked = {
+    body: bakeRigidGroup(buildBearBody(alpine, pal)),
+    head: bakeRigidGroup(buildBearHead(pal)),
+    jaw: bakeRigidGroup(buildBearJaw(pal)),
+    leg: bakeRigidGroup(buildBearLeg(pal)),
+  };
+  bearBakedCache[key] = baked;
+  return baked;
+}
+
+/** A chunky sculpted storybook bear, built facing +x. Body size matches the 74x44 px physics box. */
+export function makeBear(alpine = false): BearRig {
+  const pal = alpine ? BEAR_PALETTES.alpine : BEAR_PALETTES.meadow;
+  const baked = getBearBaked(alpine);
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  addBakedParts(body, baked.body);
+
+  const head = new THREE.Group();
+  head.position.set(0.74, 0.28, 0);
+  addBakedParts(head, baked.head);
+  body.add(head);
+
+  const jaw = new THREE.Group();
+  jaw.position.set(0.24, -0.14, 0);
+  addBakedParts(jaw, baked.jaw);
+  head.add(jaw);
+
+  const eyes: THREE.Mesh[] = [];
+  const brows: THREE.Group[] = [];
+  for (const z of [-0.175, 0.175]) {
+    const eye = part(BEAR_GEO.eye, 0xffffff, { outline: 0.015 });
+    eye.position.set(0.2, 0.12, z);
+    const pupil = new THREE.Mesh(BEAR_GEO.pupil, toon(COLORS.ink));
+    pupil.position.set(0.048, 0, Math.sign(z) * 0.014);
+    const glint = new THREE.Mesh(BEAR_GEO.catchlight, toon(0xffffff, { emissive: 0xffffff }));
+    glint.position.set(0.066, 0.018, Math.sign(z) * 0.022);
+    eye.add(pupil, glint);
+    head.add(eye);
+    eyes.push(eye);
+
+    const brow = new THREE.Group();
+    brow.position.set(0.18, 0.23, z);
+    const browBar = part(BEAR_GEO.brow, pal.brow, { outline: 0.012, castShadow: false });
+    // Orient along local X so pitching brow.rotation.z lifts the snout-ward end (shocked) or lowers it (angry).
+    browBar.rotation.z = Math.PI / 2;
+    brow.add(browBar);
+    head.add(brow);
+    brows.push(brow);
+  }
+
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [0.46, 0.26],
+    [0.46, -0.26],
+    [-0.46, 0.26],
+    [-0.46, -0.26],
+  ]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, -0.14, z);
+    addBakedParts(pivot, baked.leg);
+    body.add(pivot);
+    legs.push(pivot);
+  }
+  return { root, body, head, legs, eyes, brows, jaw };
+}
+
+// ------------------------------------------------------------------ Mountain Goat
+
+export interface GoatRig {
+  root: THREE.Group;
+  body: THREE.Group;
+  head: THREE.Group;
+  legs: THREE.Group[];
+  eyes: THREE.Mesh[];
+  brows: THREE.Group[];
+  goatee: THREE.Mesh;
+}
+
+function makeCurvedHornGeo(side: 1 | -1): THREE.TubeGeometry {
+  // Sweeping backward-curving alpine horn; mirrored left/right and cached once at module load.
+  const curve = new THREE.CatmullRomCurve3([
+    new THREE.Vector3(0.06, 0.2, side * 0.1),
+    new THREE.Vector3(0.02, 0.42, side * 0.16),
+    new THREE.Vector3(-0.18, 0.56, side * 0.22),
+    new THREE.Vector3(-0.38, 0.48, side * 0.24),
+  ]);
+  return new THREE.TubeGeometry(curve, 12, 0.052, 7, false);
+}
+
+const GOAT_GEO = {
+  torso: new THREE.SphereGeometry(0.4, 16, 12),
+  ruff: new THREE.SphereGeometry(0.32, 14, 10),
+  tail: new THREE.ConeGeometry(0.085, 0.24, 7),
+  neck: new THREE.CylinderGeometry(0.16, 0.22, 0.32, 10),
+  head: new THREE.SphereGeometry(0.24, 14, 12),
+  muzzle: new THREE.CylinderGeometry(0.105, 0.165, 0.34, 10),
+  nose: new THREE.SphereGeometry(0.058, 10, 8),
+  ear: new THREE.CapsuleGeometry(0.048, 0.14, 4, 6),
+  hornL: makeCurvedHornGeo(-1),
+  hornR: makeCurvedHornGeo(1),
+  hornTip: new THREE.ConeGeometry(0.052, 0.16, 7),
+  goatee: new THREE.ConeGeometry(0.085, 0.28, 7),
+  eye: new THREE.SphereGeometry(0.06, 12, 10),
+  pupil: new THREE.BoxGeometry(0.056, 0.022, 0.022),
+  brow: new THREE.CapsuleGeometry(0.022, 0.1, 4, 6),
+  leg: new THREE.CylinderGeometry(0.068, 0.058, 0.42, 8),
+  hoof: new THREE.CylinderGeometry(0.064, 0.078, 0.1, 8),
+};
+
+const GOAT_PAL = {
+  coat: 0xf1ede3,
+  shag: 0xe3ddd0,
+  beard: 0xd9d2c2,
+  ear: 0xc2b8aa,
+  horn: 0x4b423b,
+  hoof: 0x2b2726,
+  eye: 0xf6c93b,
+  brow: 0x453d36,
+} as const;
+
+let goatBakedCache: { body: BakedPart[]; head: BakedPart[]; leg: BakedPart[] } | null = null;
+
+function buildGoatBody(): THREE.Group {
+  const pal = GOAT_PAL;
+  const bodySrc = new THREE.Group();
+  const torso = craftPart(GOAT_GEO.torso, pal.coat, 'fur', { outline: 0.026 });
+  torso.scale.set(1.42, 0.86, 0.82);
+  torso.position.set(-0.04, 0.06, 0);
+  bodySrc.add(torso);
+
+  // Shaggy chest & shoulder ruff so it reads fluffy and top-heavy like a real mountain goat.
+  const ruff = craftPart(GOAT_GEO.ruff, pal.shag, 'fur', { outline: 0.026 });
+  ruff.scale.set(1.05, 1.08, 0.96);
+  ruff.position.set(0.32, 0.12, 0);
+  bodySrc.add(ruff);
+
+  const tail = craftPart(GOAT_GEO.tail, pal.shag, 'fur', { outline: 0.026, castShadow: false });
+  tail.position.set(-0.62, 0.22, 0);
+  tail.rotation.z = 0.65;
+  bodySrc.add(tail);
+
+  const neck = craftPart(GOAT_GEO.neck, pal.coat, 'fur', { outline: 0.026 });
+  neck.position.set(0.46, 0.28, 0);
+  neck.rotation.z = -0.45;
+  bodySrc.add(neck);
+  return bodySrc;
+}
+
+function buildGoatHead(): THREE.Group {
+  const pal = GOAT_PAL;
+  const headSrc = new THREE.Group();
+  const skull = craftPart(GOAT_GEO.head, pal.coat, 'fur', { outline: 0.022 });
+  skull.scale.set(1.05, 0.94, 0.9);
+  headSrc.add(skull);
+
+  const muzzle = craftPart(GOAT_GEO.muzzle, pal.shag, 'fur', { outline: 0.022 });
+  muzzle.rotation.z = -Math.PI / 2 - 0.18;
+  muzzle.position.set(0.24, -0.05, 0);
+  headSrc.add(muzzle);
+
+  const nose = new THREE.Mesh(GOAT_GEO.nose, toon(pal.hoof));
+  nose.scale.set(0.85, 0.72, 1.05);
+  nose.position.set(0.4, -0.05, 0);
+  headSrc.add(nose);
+
+  // Sweeping curved alpine horns + tapered tips + ears.
+  for (const side of [-1, 1] as const) {
+    const horn = part(side < 0 ? GOAT_GEO.hornL : GOAT_GEO.hornR, pal.horn, { outline: 0.022 });
+    headSrc.add(horn);
+    const tip = part(GOAT_GEO.hornTip, pal.horn, { outline: 0.022, castShadow: false });
+    tip.position.set(-0.42, 0.44, side * 0.245);
+    tip.rotation.z = 2.15;
+    headSrc.add(tip);
+
+    const ear = craftPart(GOAT_GEO.ear, pal.ear, 'fur', { outline: 0.022, castShadow: false });
+    ear.position.set(-0.08, 0.1, side * 0.23);
+    ear.rotation.set(side * 0.55, 0, 0.45);
+    headSrc.add(ear);
+  }
+  return headSrc;
+}
+
+function buildGoatLeg(): THREE.Group {
+  const pal = GOAT_PAL;
+  const legSrc = new THREE.Group();
+  const leg = craftPart(GOAT_GEO.leg, pal.coat, 'fur', { outline: 0.02 });
+  leg.position.y = -0.2;
+  const hoof = part(GOAT_GEO.hoof, pal.hoof, { outline: 0.02 });
+  hoof.position.y = -0.43;
+  legSrc.add(leg, hoof);
+  return legSrc;
+}
+
+function getGoatBaked() {
+  if (goatBakedCache) return goatBakedCache;
+  goatBakedCache = {
+    body: bakeRigidGroup(buildGoatBody()),
+    head: bakeRigidGroup(buildGoatHead()),
+    leg: bakeRigidGroup(buildGoatLeg()),
+  };
+  return goatBakedCache;
+}
+
+/** A shaggy storybook mountain goat, built facing +x. Body size matches the 56x38 px physics box. */
+export function makeGoat(): GoatRig {
+  const pal = GOAT_PAL;
+  const baked = getGoatBaked();
+  const root = new THREE.Group();
+  const body = new THREE.Group();
+  root.add(body);
+  addBakedParts(body, baked.body);
+
+  const head = new THREE.Group();
+  head.position.set(0.56, 0.42, 0);
+  addBakedParts(head, baked.head);
+  body.add(head);
+
+  // Classic scruffy goatee hanging beneath the chin (animated when dazed/grazing).
+  const goatee = craftPart(GOAT_GEO.goatee, pal.beard, 'fur', { outline: 0.018, castShadow: false });
+  goatee.rotation.z = Math.PI + 0.16;
+  goatee.position.set(0.24, -0.26, 0);
+  head.add(goatee);
+
+  const eyes: THREE.Mesh[] = [];
+  const brows: THREE.Group[] = [];
+  for (const z of [-0.155, 0.155]) {
+    const eye = part(GOAT_GEO.eye, pal.eye, { outline: 0.014 });
+    eye.position.set(0.14, 0.07, z);
+    // Horizontal rectangular goat pupil!
+    const pupil = new THREE.Mesh(GOAT_GEO.pupil, toon(COLORS.ink));
+    pupil.position.set(0.042, 0, Math.sign(z) * 0.016);
+    eye.add(pupil);
+    head.add(eye);
+    eyes.push(eye);
+
+    const brow = new THREE.Group();
+    brow.position.set(0.14, 0.16, z);
+    const bar = part(GOAT_GEO.brow, pal.brow, { outline: 0.01, castShadow: false });
+    bar.rotation.z = Math.PI / 2;
+    brow.add(bar);
+    head.add(brow);
+    brows.push(brow);
+  }
+
+  const legs: THREE.Group[] = [];
+  for (const [x, z] of [
+    [0.34, 0.19],
+    [0.34, -0.19],
+    [-0.36, 0.19],
+    [-0.36, -0.19],
+  ]) {
+    const pivot = new THREE.Group();
+    pivot.position.set(x, -0.1, z);
+    addBakedParts(pivot, baked.leg);
+    body.add(pivot);
+    legs.push(pivot);
+  }
+
+  return { root, body, head, legs, eyes, brows, goatee };
+}
