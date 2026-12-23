@@ -22,6 +22,14 @@ interface Streak {
 }
 
 const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
+const breathGeo = new THREE.SphereGeometry(0.055, 6, 5);
+const breathMat = new THREE.MeshBasicMaterial({
+  color: 0xf4f9ff,
+  transparent: true,
+  opacity: 0.42,
+  depthWrite: false,
+});
+const BREATH_POOL = 18;
 // Taper the tail and curl the leading end of the wind like a brush stroke.
 const curl = new THREE.Shape();
 curl.moveTo(-1.3,0);
@@ -37,6 +45,11 @@ const impactGeo = new THREE.RingGeometry(.87,1,32);
 let screenShakeEnabled = true;
 let cartoonSplatsEnabled = true;
 let reducedMotionEnabled = false;
+
+const _fxPos = new THREE.Vector3();
+const _fxScale = new THREE.Vector3();
+const _fxQuat = new THREE.Quaternion();
+const _fxMat = new THREE.Matrix4();
 
 export function setScreenShake(enabled: boolean) {
   screenShakeEnabled = enabled;
@@ -62,9 +75,28 @@ export class Fx {
   private bubbleT = 0;
   private windRibbonT = 0;
   private heelT = 0;
+  private surfT = 0;
+  private hypeT = 0;
   private shakeAmount = 0;
   private puffMatPool: THREE.MeshToonMaterial[] = [];
   private basicMatPool: THREE.MeshBasicMaterial[] = [];
+  private quality: 'low' | 'medium' | 'high' = 'high';
+  private breathMesh: THREE.InstancedMesh;
+  private breathSlots = Array.from({ length: BREATH_POOL }, () => ({
+    active: false,
+    x: 0,
+    y: 0,
+    z: 0,
+    vx: 0,
+    vy: 0,
+    vz: 0,
+    age: 0,
+    life: 1.5,
+    size: 0.7,
+  }));
+  private breathNext = 0;
+  private garyBreathT = 0;
+  private hazardBreath = new Map<number, number>();
 
   get shake() {
     return screenShakeEnabled ? this.shakeAmount : 0;
@@ -72,6 +104,23 @@ export class Fx {
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
+    this.group.name = 'fx';
+    this.breathMesh = new THREE.InstancedMesh(breathGeo, breathMat, BREATH_POOL);
+    this.breathMesh.name = 'breathPuffs';
+    this.breathMesh.count = 0;
+    this.breathMesh.frustumCulled = false;
+    this.breathMesh.castShadow = false;
+    this.breathMesh.receiveShadow = false;
+    this.group.add(this.breathMesh);
+  }
+
+  setQuality(q: 'low' | 'medium' | 'high') {
+    this.quality = q;
+    this.breathMesh.visible = q !== 'low';
+    if (q === 'low') {
+      this.breathMesh.count = 0;
+      for (const s of this.breathSlots) s.active = false;
+    }
   }
 
   private acquirePuffMaterial(color: number) {
@@ -110,7 +159,14 @@ export class Fx {
     this.shakeAmount = 0;
     this.windRibbonT = 0;
     this.heelT = 0;
+    this.surfT = 0;
+    this.hypeT = 0;
+    this.garyBreathT = 0;
+    this.hazardBreath.clear();
+    for (const s of this.breathSlots) s.active = false;
+    this.breathMesh.count = 0;
     this.group.clear();
+    this.group.add(this.breathMesh);
     // Splats' shapes are their own: free them, or every restart leaves them on the GPU.
     for (const splat of this.splats) for (const m of splat) m.geometry.dispose();
     // Particle materials are pooled and reused across restarts.
@@ -348,6 +404,7 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5);
           if (e.god) this.burst(toX(e.x), toY(e.y)-.4, 'stone');
           if (e.god) this.shakeAmount = Math.max(this.shakeAmount, 0.25);
+          this.foliageBurst(sim, e.x);
           break;
         case 'pillar':
           this.burst(toX(e.x), toY(e.y), 'stone');
@@ -420,8 +477,142 @@ export class Fx {
           this.shakeAmount = Math.max(this.shakeAmount, e.kind === 'pondSplash' || e.kind === 'bullseye' ? 0.28 : 0.22);
           break;
         }
+        case 'clutchSave': {
+          const x = toX(e.x);
+          const y = toY(e.y);
+          this.spark(x, y - 0.35, impactGeo, 0xffe36a, 0, 0, 0, 0.48);
+          this.spark(x, y - 0.35, rayGeo, 0xfff6c2, 0, 0, 0, 0.32);
+          this.puff(x, y + 0.05, 0.4, reducedMotionEnabled ? 4 : 8, 0xffd65c, 2.4);
+          this.goldenRise(x, y - 0.15, reducedMotionEnabled ? 4 : 9, 3.3);
+          break;
+        }
+        case 'iceSurf':
+          this.puff(toX(e.x), toY(e.y) + 0.12, 0.2, reducedMotionEnabled ? 3 : 7, 0xdff5ff, 2.1);
+          break;
+        case 'surfBrake':
+          this.puff(toX(e.x), toY(e.y) + 0.12, 0.2, reducedMotionEnabled ? 4 : 9, 0xeaf9ff, 2.5);
+          this.spark(toX(e.x), toY(e.y) + 0.1, impactGeo, 0xbfeaff, 0, 0, 0, 0.32, 0, 1, 1, 0.5);
+          break;
       }
     }
+  }
+
+  /** Quick stylized leaf burst in meadow/alpine woods or snow puffs on the high ridge. */
+  private foliageBurst(sim: Sim, xSim: number) {
+    const x = toX(xSim);
+    const ground = toY(sim.terrain.heightAt(xSim));
+    const ridge = xSim >= sim.level.biomes.ridgeX;
+    if (ridge) {
+      this.puff(x, ground + 0.25, 0.2, reducedMotionEnabled ? 3 : 6, 0xf2f8ff, 1.7);
+      return;
+    }
+    const autumn = sim.level.visualTheme === 'autumn-storm';
+    const colors = autumn
+      ? [0xd98e2b, 0xc8552a, 0xe0aa38, 0xb5422b]
+      : [0x62b348, 0x84c45a, 0x4e9c3b, 0xb7c76a];
+    const n = reducedMotionEnabled ? 4 : 9;
+    for (let i = 0; i < n; i++) {
+      const mat = this.acquireBasicMaterial(colors[i % colors.length], 0.9);
+      const mesh = new THREE.Mesh(chipGeo, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 1.4, ground + 0.25 + Math.random() * 0.5, 0.25 + (Math.random() - 0.5) * 0.8);
+      mesh.scale.set(0.55, 0.32, 0.55);
+      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
+      this.group.add(mesh);
+      this.streaks.push({
+        mesh,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 3.2, 1.4 + Math.random() * 2.2, (Math.random() - 0.5) * 1.2),
+        life: 0,
+        maxLife: 0.65 + Math.random() * 0.35,
+        gravity: 7.5,
+      });
+    }
+  }
+
+  private emitBreath(x: number, y: number, z: number, dirX: number) {
+    const slot = this.breathSlots[this.breathNext];
+    this.breathNext = (this.breathNext + 1) % BREATH_POOL;
+    slot.active = true;
+    slot.x = x;
+    slot.y = y;
+    slot.z = z;
+    slot.vx = dirX * 0.24 + (Math.random() - 0.5) * 0.08;
+    slot.vy = 0.28 + Math.random() * 0.12;
+    slot.vz = 0.02;
+    slot.age = 0;
+    slot.life = 1.4 + Math.random() * 0.35;
+    slot.size = 0.72 + Math.random() * 0.3;
+  }
+
+  private coldAt(sim: Sim, sx: number): boolean {
+    if (sx >= sim.level.biomes.ridgeX - 150) return true;
+    const zones = sim.level.iceZones;
+    if (!zones) return false;
+    for (let i = 0; i < zones.length; i++) {
+      if (sx >= zones[i].x1 && sx <= zones[i].x2) return true;
+    }
+    return false;
+  }
+
+  private updateBreath(dt: number, sim: Sim) {
+    if (this.quality === 'low') return;
+
+    const g = sim.gary;
+    if (g.alive && this.coldAt(sim, g.x)) {
+      this.garyBreathT += dt;
+      if (this.garyBreathT >= 1.8) {
+        this.garyBreathT = 0;
+        // Gary's mouth sits ~1.03 units above his physics circle centre (see gary-model.ts).
+        this.emitBreath(toX(g.x) + g.facing * 0.28, toY(g.y) + 1.03, 0.12, g.facing);
+      }
+    } else {
+      this.garyBreathT = 0;
+    }
+
+    for (const h of sim.hazards) {
+      if (h.removed || (h.kind !== 'bear' && h.kind !== 'goat')) continue;
+      const creature = h as unknown as {
+        body?: { position: { x: number; y: number } };
+        facing?: number;
+        scared?: (now: number) => boolean;
+      };
+      const body = creature.body;
+      if (!body || !this.coldAt(sim, body.position.x) || creature.scared?.(sim.now)) {
+        this.hazardBreath.delete(h.id);
+        continue;
+      }
+      let t = this.hazardBreath.get(h.id) ?? (h.id % 4) * 0.3;
+      t += dt;
+      if (t >= 1.8) {
+        t = 0;
+        const dir = creature.facing === -1 ? -1 : 1;
+        const x = toX(body.position.x) + dir * (h.kind === 'bear' ? 0.78 : 0.62);
+        const y = toY(body.position.y) + (h.kind === 'bear' ? 0.32 : 0.36);
+        this.emitBreath(x, y, h.kind === 'bear' ? -0.1 : 0.08, dir);
+      }
+      this.hazardBreath.set(h.id, t);
+    }
+
+    let write = 0;
+    for (let i = 0; i < BREATH_POOL; i++) {
+      const s = this.breathSlots[i];
+      if (!s.active) continue;
+      s.age += dt;
+      if (s.age >= s.life) {
+        s.active = false;
+        continue;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      const k = s.age / s.life;
+      const size = Math.max(0.01, Math.sin(k * Math.PI) * (0.55 + k * 1.1) * s.size);
+      _fxPos.set(s.x, s.y, s.z);
+      _fxScale.setScalar(size);
+      _fxMat.compose(_fxPos, _fxQuat, _fxScale);
+      this.breathMesh.setMatrixAt(write++, _fxMat);
+    }
+    this.breathMesh.count = write;
+    if (write > 0) this.breathMesh.instanceMatrix.needsUpdate = true;
   }
 
   update(dt: number, sim: Sim) {
@@ -495,6 +686,28 @@ export class Fx {
     } else {
       this.heelT = 0;
     }
+    if (g.isSurfing(sim.now)) {
+      this.surfT += dt;
+      const gap = reducedMotionEnabled ? 0.18 : 0.09;
+      if (this.surfT >= gap) {
+        this.surfT = 0;
+        const groundY = toY(sim.terrain.heightAt(g.x));
+        const bootX = toX(g.x) - g.facing * 0.32;
+        this.puff(bootX, groundY + 0.08, 0.15, reducedMotionEnabled ? 1 : 2, 0xe4f7ff, 0.95);
+      }
+    } else {
+      this.surfT = 0;
+    }
+    if (g.alive && g.hypedUntil > sim.now) {
+      this.hypeT += dt;
+      if (this.hypeT >= 0.14) {
+        this.hypeT = 0;
+        this.goldenRise(toX(g.x) + (Math.random() - 0.5) * 0.35, toY(g.y) - 0.45, reducedMotionEnabled ? 1 : 2, 1.6);
+      }
+    } else {
+      this.hypeT = 0;
+    }
+    this.updateBreath(dt, sim);
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
       p.life += dt;

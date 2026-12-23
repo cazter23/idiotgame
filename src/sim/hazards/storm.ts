@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { GARY, POWERS, RAGDOLL, STORM, SYNERGY, TICK_MS } from '../config';
+import { GARY, POWERS, RAGDOLL, SKILL, STORM, SYNERGY, TICK_MS } from '../config';
 import type { Pt, StormDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -71,6 +71,10 @@ export class StormCloud implements Hazard {
   obsess(g: Gary): boolean {
     // In mortal danger from the moment he's under it, reaching up (so he doesn't get bored of it either).
     return this.under(g);
+  }
+
+  clutch(g: Gary): boolean {
+    return !g.alive ? false : !this.removed && !this.scattered(this.ctx.now) && this.charge >= SKILL.clutchStormFraction;
   }
 
   update(now: number) {

@@ -8,7 +8,7 @@ dive into or jump after. Keep him alive.
 It updates by itself a minute or two after anything is merged into `main`.
 
 A frantic, real-time, physics-driven babysitting game with slapstick cartoon deaths. 2.5D: a 3D toon diorama
-seen from a fixed side-on camera, played on a 2D plane. Prototype stage.
+seen from a fixed side-on camera, played on a 2D plane.
 
 ## Play
 
@@ -32,12 +32,14 @@ On a phone or tablet: drag for a gust, tap **Raise earth** or **Drop boulder** a
 also pauses itself when you switch tabs, click away, or turn your phone upright.
 
 All powers cost **Faith** (the yellow bar), which regenerates. Use **Settings** from the title or pause menu to
-adjust sound and screen shake. **M** toggles mute on a keyboard. The browser remembers your settings, fastest
-full climb, and fewest deaths. At the summit, expand **Badges, records & incident log** for the full breakdown and choose **Climb again** or
-**Title screen**.
+adjust audio mix, graphics quality, screen shake, PB Ghost, and keybinds. **M** toggles mute on a keyboard. The browser remembers your settings, per-mountain personal bests, Sunset Sprint medals, splits, and PB ghosts. At the summit, expand **Badges, records & incident log** (or **Sprint details & incident log**) for the full breakdown and choose **Next mountain**, **Climb again**, or **Title screen**.
 
-Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (pond ≈ 900, bear ≈ 1850, chasm ≈ 2650, storm cloud ≈ 6400, summit ≈ 6550).
-`?tune` opens the tuning panel: every gameplay number as a slider, live, with "Copy changes" to hand them to an agent.
+Dev shortcuts skip the title screen:
+- `?level=tutorial` or `?level=mt-blunder` jumps straight to a mountain (`?mode=sprint` launches Sunset Sprint).
+- `?at=<x>` starts Gary at that x position (on Sunny Foothills: pond ≈ 900, bear ≈ 1800, chasm ≈ 2500, boulder slope ≈ 3000, storm ≈ 4500, summit ≈ 4750; on Mt. Blunder: summit ≈ 11300).
+- `?tune` opens the live tuning panel (every gameplay number as a slider, with "Copy changes" to hand them to an agent).
+- `?debug` (or `` ` `` / `F2` in dev) opens the **Sky Console** developer suite (bookmarks, teleport, time scale, invincible/infinite Faith, physics overlay).
+- `?fps` shows live frame rate, draw calls, triangles, and GPU geometry/texture counts.
 
 ## How it works (design)
 
@@ -52,14 +54,14 @@ Dev shortcuts skip the title screen. `?at=2400` starts Gary at that x position (
 - **Shrines are checkpoints you earn.** If Gary is in real danger, you intervene, and he survives,
   he witnesses a miracle and builds a shrine to whatever he thinks saved him ("a rock that stood up").
   That shrine is where he respawns. Quiet, safe play earns no checkpoints.
-- **Losing height.** Gary chasing a boulder downhill or getting blown back down the slope
-  costs progress without killing him.
+- **Cross-power synergies & Feather Landing.** Creative combos refund bonus Faith: **Bullseye** (sky boulder intercepting a rolling boulder), **Lightning Rod** (storm-electrified Earth pillar zapping bears/goats), **Bee Sabotage** (diverting hives/swarms onto creatures), **Boulder Ricochet** (rising pillar launching a rolling boulder uphill), and **Pond Splash Chain** (splashing a pond to startle nearby hazards). Catching a fast-falling Gary with an upward gust triggers a **Feather Landing** that absorbs splat damage.
+- **Sunset Sprint (Speedrun Mode).** Race a warming-to-dusk sky on fixed canonical seeds with **Zeal** momentum, in-stride miracles, Tailwind boosts, live split deltas, Gold Splits, 4-tier Medals (Bronze / Silver / Gold / Deity), and a translucent golden **PB Ghost**. Toggle **Practice** for checkpoints or go **Official** (1-life auto-reset) for medals and PBs.
+- **Challenges.** Stack optional Heaven HR hazard waivers (**Iron Gary**, **Extra Dumb**, **Clumsy God**) before climbing.
 
-### The mountain (current)
+### The mountains
 
-Base camp → meadow → pond (fish) → bear plateau → chasm with a shiny coin on spikes →
-boulder slope → pond + bear combo → final boulder climb → a storm cloud full of sparkles on the ridge →
-summit and the sun.
+- **Sunny Foothills** *(Case #001 · Tutorial)* — Guided meadow-to-ridge climb introducing gusts, pillars, sky boulders, shrines, ponds, bears, chasms, rolling boulders, and storm clouds.
+- **Mt. Blunder** *(Case #002 · 3 Acts)* — A full three-act autumn-storm gauntlet adding hanging beehives & bee swarms, charging mountain goats, alpine crosswinds, slippery frosted ice zones, and multi-hazard combos.
 
 ## Code and contributing
 

@@ -371,6 +371,10 @@ export const FEATHER = {
 };
 
 export const SPRINT = {
+  /** How often Sunset Sprint records a ghost position breadcrumb, in milliseconds. [50, 500] */
+  ghostSampleMs: 150,
+  /** Maximum ghost breadcrumbs kept per Sunset Sprint attempt. [300, 6000] */
+  ghostMaxSamples: 3000,
   /** Gary's walking speed multiplier at zero Zeal in Sunset Sprint. [1, 2] */
   baseSpeedFactor: 1.15,
   /** Gary's walking speed multiplier at full Zeal in Sunset Sprint. [1.2, 3.5] */
@@ -401,6 +405,55 @@ export const SPRINT = {
   officialDeathMs: 1200,
   /** Minimum gap between Gary's Zeal hype barks. [2000, 20000] */
   barkCooldownMs: 6500,
+};
+
+export const SKILL = {
+  /** Extra Faith refunded when you save Gary in the last split second. [0, 50] */
+  clutchFaithBonus: 18,
+  /** How long Gary stays Hyped (faster walk) after a Clutch Save, in ms. [500, 5000] */
+  clutchHypedMs: 2200,
+  /** Walk speed multiplier while Gary is Hyped after a Clutch Save. [1, 1.6] */
+  clutchHypedFactor: 1.28,
+  /** Extra Zeal awarded in Sunset Sprint for a Clutch Save. [0, 0.6] */
+  clutchZealBonus: 0.25,
+  /** Minimum gap between Clutch Save bonuses, in ms. [500, 10000] */
+  clutchCooldownMs: 3500,
+  /** Rolling boulder ETA (ms) under which a save counts as Clutch. [100, 900] */
+  clutchBoulderMs: 420,
+  /** Bear distance (px) under which a save counts as Clutch. [25, 140] */
+  clutchBearDist: 68,
+  /** Charging goat distance (px) under which a save counts as Clutch. [30, 180] */
+  clutchGoatDist: 95,
+  /** Storm charge fraction (0..1) above which a save counts as Clutch. [0.4, 0.95] */
+  clutchStormFraction: 0.72,
+  /** Bee sting progress (0..1) above which a save counts as Clutch. [0.4, 0.95] */
+  clutchBeeFraction: 0.7,
+  /** Drowning progress (0..1) above which a save counts as Clutch. [0.4, 0.95] */
+  clutchDrownLevel: 0.72,
+  /** Fall speed fraction of lethalImpact above which a non-god-caused fall save counts as Clutch. [0.5, 0.98] */
+  clutchFallFactor: 0.78,
+  /** Drop below a chasm rim (px) that counts as Clutch. [15, 120] */
+  clutchChasmDrop: 38,
+  /** Extra Faith/s per Devotion Streak tier (tiers 1..3). [0, 4] */
+  devotionRegenPerTier: 1.5,
+  /** Faith cost discount fraction at Devotion Tier 3 (Divine Flow). [0, 0.35] */
+  devotionTier3Discount: 0.1,
+  /** Minimum forward dx component for a shallow gust on ice to start Ice Surfing. [0.3, 0.95] */
+  surfMinDx: 0.65,
+  /** Maximum |dy| component for a gust on ice to count as a shallow surf push. [0.15, 0.9] */
+  surfMaxAbsDy: 0.65,
+  /** Minimum gust impulse on Gary to start Ice Surfing. [0.5, 5] */
+  surfMinDv: 1.8,
+  /** Higher gust daze threshold when starting or chaining an Ice Surf. [4, 14] */
+  surfDazeSpeed: 9.5,
+  /** How long an Ice Surf glide lasts before refreshing or ending, in ms. [600, 4000] */
+  surfDurationMs: 1800,
+  /** Maximum horizontal surf speed (px/tick) on ice. [3, 9] */
+  surfMaxSpeed: 5.8,
+  /** Zeal gained per second while actively Ice Surfing in Sunset Sprint. [0, 0.5] */
+  surfZealPerSec: 0.16,
+  /** Cooldown between Ice Surf callout events, in ms. [400, 4000] */
+  surfCalloutCooldownMs: 1200,
 };
 
 export const SHRINES = {
@@ -507,4 +560,4 @@ export const SYNERGY = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SYNERGY, REVIEW };
+export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

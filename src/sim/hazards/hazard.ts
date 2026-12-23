@@ -58,6 +58,8 @@ export interface Hazard {
   update(now: number): void;
   /** Optional: is this about to kill Gary even though he isn't going for it? (Counts as danger for shrines.) */
   threatens?(g: Gary): boolean;
+  /** Optional: is this hazard in its last split second of lethality (for Clutch Save bonuses)? */
+  clutch?(g: Gary): boolean;
   /** Called right before each physics step (for things that drive themselves). */
   applyDrive?(): void;
   /** Called when Gary respawns. */

@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BEAR, CAT, GARY, POWERS, RAGDOLL, SYNERGY } from '../config';
+import { BEAR, CAT, GARY, POWERS, RAGDOLL, SKILL, SYNERGY } from '../config';
 import type { BearDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -98,6 +98,11 @@ export class Bear implements Hazard {
   obsess(g: Gary, now: number): boolean {
     const d = this.tryMaul(g, now);
     return d < BEAR.dangerDistance;
+  }
+
+  clutch(g: Gary): boolean {
+    if (this.removed || this.scared(this.ctx.now)) return false;
+    return Math.hypot(g.x - this.x, g.y - this.body.position.y) <= SKILL.clutchBearDist;
   }
 
   update(now: number) {

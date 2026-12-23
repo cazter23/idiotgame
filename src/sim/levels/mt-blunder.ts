@@ -23,6 +23,12 @@ const SPRINT_TARGETS: SprintTargets = {
   silverSeconds: 150,
   goldSeconds: 125,
   deitySeconds: 105,
+  splits: [
+    { label: 'Act 1 · Goat Gorge', x: 2700 },
+    { label: 'Act 2 · Ice Luge', x: 5200 },
+    { label: 'Act 3 · Gale Ridge', x: 8300 },
+    { label: 'Summit Spire', x: 10460 },
+  ],
 };
 
 const CASE_FILE: CaseFileDef = {
@@ -259,19 +265,26 @@ export function buildMtBlunderLevel(): LevelDef {
       { x: 10460, text: 'SUMMIT SPIRE', subtitle: 'GOAT & STORMS', snowy: true, width: 2.55, rotZ: -0.05 },
     ],
     props: [
+      { kind: 'incidentBoard', x: 140 },
       { kind: 'crate', x: 760, stumpX: 705 },
+      { kind: 'bentSign', x: 1580 },
       { kind: 'cairn', x: 1620, tone: 0x8a7e78 },
       { kind: 'crate', x: 2640, stumpX: 2585 },
       { kind: 'snappedTrunk', x: 3680 },
-      { kind: 'cairn', x: 4160, tone: 0x7b7e8e },
-      { kind: 'crate', x: 5400, stumpX: 5345 },
+      { kind: 'closedBarrier', x: 4160 },
+      { kind: 'cairn', x: 4420, tone: 0x7b7e8e },
+      { kind: 'singedGear', x: 5440 },
+      { kind: 'flattenedCamp', x: 5920 },
       { kind: 'snappedTrunk', x: 6680 },
+      { kind: 'oldShrine', x: 7180 },
       { kind: 'cairn', x: 7320, tone: 0x9aa4b2 },
       { kind: 'cairn', x: 9660, tone: 0xa2abb8 },
       { kind: 'cairn', x: 11120, tone: 0xa8b2c2 },
     ],
     midground: {
       towerX: 5950,
+      cableCar: { x1: 4780, x2: 9100 },
+      cabinX: 6560,
     },
     tutorialSteps: INTRO_MEMOS,
     caseFile: CASE_FILE,

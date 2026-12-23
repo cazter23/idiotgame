@@ -11,6 +11,7 @@ import { Input } from './ui/input';
 import { Pause } from './ui/pause';
 import { formatKeyLabel, SettingsStore } from './ui/settings';
 import { TitleQuipPicker } from './ui/title-quips';
+import { loadSprintGhost } from './ui/sprint-ghost';
 import type { DebugTools, TimeScale } from './ui/debug-tools';
 import type { TunePanel } from './ui/tune';
 
@@ -186,7 +187,10 @@ async function boot() {
   }
 
   let sim = makeSim();
-  const renderer = new Renderer(container, sim, { deferWorld: !skipTitle });
+  const renderer = new Renderer(container, sim, {
+    deferWorld: !skipTitle,
+    onBirdFlush: (x) => audio.birdFlutter(x),
+  });
   const hud = new Hud(container);
   hud.reset(sim);
 
@@ -247,10 +251,12 @@ async function boot() {
   function resetClimb(keepTutorialDismissed = false) {
     summitAt = null;
     acc = 0;
+    last = performance.now();
     sim = makeSim();
     renderer.setSim(sim);
     hud.reset(sim, keepTutorialDismissed);
     input.reset(sim);
+    syncSprintAssist();
   }
 
   function setLevel(nextId: string) {
@@ -320,6 +326,7 @@ async function boot() {
       await renderer.prepareSim(sim, onProgress);
       hud.reset(sim);
       input.reset(sim);
+      syncSprintAssist();
     },
     onDeploy: (selected, deployedLevelId, deployedMode) => {
       if (selected && deployedLevelId && deployedMode) {
@@ -334,6 +341,7 @@ async function boot() {
         renderer.setSim(sim);
         hud.reset(sim);
         input.reset(sim);
+        syncSprintAssist();
       }
       last = performance.now();
     },
@@ -349,9 +357,18 @@ async function boot() {
       sim = makeSim();
       hud.reset(sim);
       input.reset(sim);
+      syncSprintAssist();
     },
   }, !skipTitle, explicitLevelId);
   audio.setMode(pause.audioMode);
+
+  /** Load the saved PB ghost (if enabled) and HUD split reference for the active climb. */
+  function syncSprintAssist() {
+    const sprint = sim.mode === 'sprint';
+    renderer.setSprintGhost(sprint ? loadSprintGhost(sim.level.id) : null, settings.value.sprintGhost);
+    hud.setSprintReference(sprint ? pause.getSprintBest(sim.level.id) : null);
+  }
+  syncSprintAssist();
 
   async function openTunePanel() {
     if (tunePanel) {
@@ -530,6 +547,7 @@ async function boot() {
       touchHandedness: s.touchHandedness,
     });
     if (reducedMotion()) title?.resetPointer(true);
+    syncSprintAssist();
     redraw();
   });
   window.addEventListener('resize', redraw);
@@ -634,6 +652,7 @@ async function boot() {
     debugTools?.frame();
     requestAnimationFrame(frame);
   }
+  last = performance.now();
   requestAnimationFrame(frame);
 
   // Paint the first title/gameplay WebGL frame underneath before crossing over from the boot card.

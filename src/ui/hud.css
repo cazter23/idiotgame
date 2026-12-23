@@ -7,6 +7,33 @@
   user-select: none;
 }
 .hud-top { position: absolute; top: 24px; left: 38px; }
+.faith-row { display: flex; align-items: center; gap: 8px; }
+.devotion-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: #5a3a1f;
+  font: 900 10.5px/1.1 var(--display);
+  letter-spacing: .05em;
+  white-space: nowrap;
+  box-shadow: 0 2px var(--ink);
+}
+.devotion-badge[hidden] { display: none; }
+.devotion-badge.is-tier-1 { background: #fff1c8; color: #6b4312; }
+.devotion-badge.is-tier-2 { background: linear-gradient(180deg, #fff2b8 0%, #ffd15c 100%); color: #5a2b08; }
+.devotion-badge.is-tier-3 {
+  background: linear-gradient(135deg, #ffe88c 0%, #ffc532 52%, #fff3b0 100%);
+  color: #481c04;
+  box-shadow: 0 2px var(--ink), 0 0 12px 1px rgba(255, 197, 50, .78);
+  animation: devotion-glow 1.8s ease-in-out infinite alternate;
+}
+@keyframes devotion-glow {
+  from { box-shadow: 0 2px var(--ink), 0 0 8px 1px rgba(255, 197, 50, .55); }
+  to { box-shadow: 0 2px var(--ink), 0 0 16px 3px rgba(255, 211, 92, .95); }
+}
 .faith {
   display: flex;
   width: fit-content;
@@ -49,6 +76,16 @@
   box-shadow: 0 0 0 2px, inset 0 0 0 1px;
   transform: rotate(-10deg);
 }
+.faith-bar.is-divine-flow {
+  background: linear-gradient(90deg, #fff7d1 0%, #ffe37a 48%, #fff9dd 100%);
+  box-shadow: 0 0 10px 2px rgba(255, 197, 50, .72), inset 0 0 5px rgba(255, 255, 255, .75);
+  animation: divine-shimmer 1.7s linear infinite;
+}
+@keyframes divine-shimmer {
+  0% { filter: brightness(1); }
+  50% { filter: brightness(1.12); }
+  100% { filter: brightness(1); }
+}
 .faith-tick, .faith-preview { position: absolute; inset-block: 0; width: 2px; background: var(--ink); }
 .faith-preview { display: none; background: #7fe8ff; }
 .faith-preview.over, .faith.denied { background: #ff664e; }
@@ -83,6 +120,21 @@
   border-radius: 50%;
 }
 .ascent-fill { height: 100%; background: var(--gold); position: relative; }
+.ascent-ghost {
+  position: absolute;
+  top: 50%;
+  left: 0;
+  width: 11px;
+  height: 11px;
+  border: 2px solid var(--ink);
+  border-radius: 3px;
+  background: #ffe066;
+  box-shadow: 0 0 0 2px rgba(255, 224, 102, .45), 0 0 8px 2px rgba(255, 214, 92, .85);
+  transform: translate(-50%, -50%) rotate(45deg);
+  z-index: 2;
+  pointer-events: none;
+}
+.ascent-ghost[hidden] { display: none; }
 .ascent-fill::after {
   content: '';
   position: absolute;
@@ -180,6 +232,7 @@
   .hud-top { left: 24px; top: 18px; }
   .faith { padding: 1px 1px 1px 8px; }
   .faith-bar { width: 14vw; height: 11px; }
+  .devotion-badge { font-size: 9px; padding: 2px 7px; }
   .route { top: 16px; }
   .ascent { width: 10vw; }
   .msg { font-size: 14px; max-width: 31vw; padding: 4px 7px; }
@@ -364,6 +417,7 @@
 
 /* Sunset Sprint HUD: locked-width timer, high-contrast Zeal gauge, and unranked pill badge. */
 .sprint-hud {
+  position: relative;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -382,6 +436,14 @@
   background: linear-gradient(180deg, #fff5d6 0%, #ffe39a 100%);
   box-shadow: 0 3px var(--ink);
   overflow: hidden;
+}
+.sprint-clock.is-finished {
+  background: linear-gradient(180deg, #fffbe2 0%, #ffd55e 100%);
+  box-shadow: 0 3px var(--ink), 0 0 12px 2px rgba(255, 211, 74, .65);
+}
+.sprint-clock.is-stopped {
+  background: linear-gradient(180deg, #ffe7df 0%, #f5c0b2 100%);
+  opacity: .9;
 }
 .sprint-timer {
   flex: none;
@@ -504,6 +566,47 @@
   font: 800 11px/1.1 var(--body);
   letter-spacing: .06em;
   box-shadow: 0 2px var(--ink);
+}
+.sprint-split-toast {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 0;
+  display: inline-flex;
+  align-items: center;
+  max-width: min(78vw, 420px);
+  padding: 5px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: var(--paper);
+  color: var(--ink);
+  font: 800 13px/1.15 var(--display);
+  letter-spacing: .03em;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 var(--ink);
+  pointer-events: none;
+  z-index: 3;
+  animation: split-toast-pop 200ms cubic-bezier(.2, 1.4, .4, 1);
+}
+.sprint-split-toast[hidden] { display: none; }
+.sprint-split-toast.is-gold {
+  background: linear-gradient(180deg, #fff6b8 0%, #ffc836 100%);
+  color: #3a1d06;
+}
+.sprint-split-toast.is-ahead {
+  background: linear-gradient(180deg, #d9f7a8 0%, #93dd63 100%);
+  color: #174a1e;
+}
+.sprint-split-toast.is-behind {
+  background: linear-gradient(180deg, #ffc4b4 0%, #ff8068 100%);
+  color: #54160c;
+}
+.sprint-split-toast.is-neutral {
+  background: #fff4d9;
+  color: #463527;
+}
+@keyframes split-toast-pop {
+  from { transform: translateY(-5px) scale(.94); }
+  to { transform: none; }
 }
 .card-hint {
   margin-top: 8px;

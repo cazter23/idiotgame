@@ -1,10 +1,11 @@
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
-import type { Sim, SimEvent } from '../sim/sim';
+import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
 import { gustStrength } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
+import { GhostView } from './ghost-view';
 import { WorldView } from './world';
 import { viewOf } from './hazards';
 import { Fx, setCartoonSplats, setReducedMotion } from './fx';
@@ -50,6 +51,8 @@ function nextFrame(): Promise<void> {
 export interface RendererOptions {
   /** Skip building static world meshes until the first `setSim` / `prepareSim` (faster Title boot). */
   deferWorld?: boolean;
+  /** Called when perched scatter birds flush from a nearby event (for soft positional audio). */
+  onBirdFlush?: (x: number, y: number) => void;
 }
 
 /**
@@ -78,6 +81,7 @@ export class Renderer {
   private quality: QualityLevel = 'high';
   private world: WorldView;
   private gary: GaryView;
+  private ghost: GhostView;
   private fx: Fx;
   private souvenirs: SouvenirView;
   private camTarget = new THREE.Vector3();
@@ -112,12 +116,14 @@ export class Renderer {
   private rayHit = new THREE.Vector3();
   private ndc = new THREE.Vector2();
   private canvasRect = { left: 0, top: 0, width: 1, height: 1 };
+  private onBirdFlush?: (x: number, y: number) => void;
 
   constructor(
     private container: HTMLElement,
     private sim: Sim,
     opts?: RendererOptions,
   ) {
+    this.onBirdFlush = opts?.onBirdFlush;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -154,6 +160,7 @@ export class Renderer {
     this.ambient = new AmbientLife(this.scene, sim, biomes, buildWorld);
     this.world = new WorldView(this.scene, sim, buildWorld);
     this.gary = new GaryView(this.scene);
+    this.ghost = new GhostView(this.scene);
     this.fx = new Fx(this.scene);
     this.souvenirs = new SouvenirView(this.scene);
     this.sunView = new SunView(this.scene);
@@ -249,6 +256,16 @@ export class Renderer {
     this.snapCamera();
   }
 
+  /** Arm or clear the transparent Sunset Sprint PB ghost (samples come from localStorage in main.ts). */
+  setSprintGhost(samples: readonly GhostSample[] | null, enabled: boolean) {
+    this.ghost.setGhost(samples, enabled);
+  }
+
+  /** Ghost progress along start.x..summitX for the HUD ascent pip, or null when inactive. */
+  ghostProgress(): number | null {
+    return this.ghost.progress(this.sim);
+  }
+
   /**
    * Build a mountain across animation frames and pre-warm shaders + shadow map before gameplay starts.
    * Reports progress percentages (0..100) and stage index (0..3) so the travel-poster loading screen
@@ -281,7 +298,7 @@ export class Renderer {
     this.world.update(0, this.t, 1);
     this.midground.update(0, this.t);
     this.gary.update(sim, 0, false, 1);
-    this.ambient.update(this.camTarget, 0, this.t);
+    this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
     this.camera.lookAt(this.camTarget.x, this.camTarget.y, 0);
     this.applyAtmosphere(0);
@@ -320,6 +337,7 @@ export class Renderer {
       this.renderer.shadowMap.needsUpdate = true;
       this.snow.enabled = opts.graphicsQuality !== 'low';
       this.world.setQuality(this.quality);
+      this.fx.setQuality(this.quality);
     }
   }
 
@@ -373,7 +391,8 @@ export class Renderer {
   onEvents(events: SimEvent[]) {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
     if (events.some(event => event.type === 'respawn')) this.snapCamera();
-    this.world.onEvents(events);
+    const flushed = this.world.onEvents(events);
+    if (flushed) this.onBirdFlush?.(flushed.x, flushed.y);
     this.fx.onEvents(events, this.sim);
     this.gary.onEvents(events, this.sim);
   }
@@ -417,6 +436,7 @@ export class Renderer {
     this.world.update(dt, this.t, title ? 1 : alpha);
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
+    this.ghost.update(sim, dt);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
 
@@ -427,7 +447,7 @@ export class Renderer {
     const want = this.desiredTarget(this.wantVec, !title);
     const k = 1 - Math.exp(-dt * 3.5);
     this.camTarget.lerp(want, k);
-    this.ambient.update(this.camTarget, dt, this.t);
+    this.ambient.update(this.camTarget, dt, this.t, sim.wind);
     const shake = this.fx.shake;
     const sx = shake ? (Math.random() - 0.5) * shake : 0;
     const sy = shake ? (Math.random() - 0.5) * shake : 0;

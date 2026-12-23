@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { Sim } from '../sim/sim';
+import type { LevelVisualTheme } from '../sim/level';
+import type { Sim, WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { BiomeMap } from './biomes';
 import { fromX, toX, toY } from './coords';
@@ -14,6 +15,8 @@ const SMOKE_COUNT = 6;
 
 const MEADOW_MOTE = new THREE.Color(0xfff6c4);
 const ALPINE_WISP = new THREE.Color(0xd8c882);
+const AUTUMN_MOTE = new THREE.Color(0xf0b45a);
+const AUTUMN_WISP = new THREE.Color(0xc9864c);
 const RIDGE_SPINDRIFT = new THREE.Color(0xf2f8ff);
 const BIRD_BASE = new THREE.Color(0x303b52);
 const BUTTERFLY_PALETTE = [0xfff3b0, 0x9ce2ff, 0xffb48a] as const;
@@ -31,7 +34,10 @@ function softCircleTexture(): THREE.CanvasTexture | null {
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient(size / 2, size / 2, 1, size / 2, size / 2, size / 2);
+  const g = ctx.createRadialGradient?.(size / 2, size / 2, 1, size / 2, size / 2, size / 2) as
+    | CanvasGradient
+    | undefined;
+  if (!g || typeof g.addColorStop !== 'function') return null;
   g.addColorStop(0, 'rgba(255,255,255,1)');
   g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
   g.addColorStop(1, 'rgba(255,255,255,0)');
@@ -104,14 +110,17 @@ export class AmbientLife {
   private quality: QualityLevel = 'high';
   private levelId = '';
   private biomes: BiomeMap;
+  private theme: LevelVisualTheme = 'sunny';
+  private windDrift = 0;
 
   constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes), build = true) {
     this.biomes = biomes;
+    this.theme = sim.level.visualTheme ?? 'sunny';
 
     // 1) Single-draw-call biome-adaptive ambient particles wrapped in camera space.
     this.driftMat = new THREE.PointsMaterial({
       size: 0.19,
-      map: this.driftTex,
+      ...(this.driftTex ? { map: this.driftTex } : {}),
       alphaTest: 0.04,
       transparent: true,
       opacity: 0.72,
@@ -186,6 +195,7 @@ export class AmbientLife {
 
     if (build) this.placeForLevel(sim, biomes);
     scene.add(this.group);
+    this.group.name = 'ambientLife';
     ambientByScene.set(scene, this);
   }
 
@@ -206,6 +216,8 @@ export class AmbientLife {
   private placeForLevel(sim: Sim, biomes: BiomeMap) {
     this.levelId = sim.level.id;
     this.biomes = biomes;
+    this.theme = sim.level.visualTheme ?? 'sunny';
+    this.windDrift = 0;
     this.butterflies = [];
 
     // Meadow cartoon butterflies spaced across the meadow biome, skipping ponds and chasms.
@@ -241,16 +253,25 @@ export class AmbientLife {
     this.birdMat.color.copy(BIRD_BASE).lerp(a.fog, 0.42 + 0.25 * a.climb);
   }
 
-  update(center: THREE.Vector3, dt: number, t: number) {
+  update(center: THREE.Vector3, dt: number, t: number, wind?: WindState) {
     if (this.quality === 'low') return;
 
     const sx = fromX(center.x);
     const { alpine, ridge } = this.biomes.blendAt(sx);
+    const autumn = this.theme === 'autumn-storm';
 
     // Biome-adaptive particle drift colour, size, and velocity.
-    this.driftMat.color.copy(MEADOW_MOTE).lerp(ALPINE_WISP, alpine).lerp(RIDGE_SPINDRIFT, ridge);
+    this.driftMat.color
+      .copy(autumn ? AUTUMN_MOTE : MEADOW_MOTE)
+      .lerp(autumn ? AUTUMN_WISP : ALPINE_WISP, alpine)
+      .lerp(RIDGE_SPINDRIFT, ridge);
     this.driftMat.size = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.19, 0.16, alpine), 0.22, ridge);
     this.driftMat.opacity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.68, 0.58, alpine), 0.78, ridge);
+    const windStrength = wind && wind.strength > 0.1 ? wind.strength : 0;
+    const windDir = wind?.dir ?? -1;
+    if (windStrength > 0) this.windDrift += dt * windStrength * windDir * 12;
+    // Stretch the particle field horizontally during crosswind gusts so ridge spindrift reads as racing streaks.
+    this.driftPoints.scale.set(1 + windStrength * 0.5, 1 - windStrength * 0.12, 1);
     const windSpeedX = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.55, -3.2, alpine), -7.6, ridge);
     const windSpeedY = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.28, -0.35, alpine), -1.1, ridge);
     this.driftPhase += dt;
@@ -260,8 +281,19 @@ export class AmbientLife {
     const activeParticles = this.quality === 'medium' ? Math.floor(PARTICLE_COUNT / 2) : PARTICLE_COUNT;
     for (let i = 0; i < activeParticles; i++) {
       const speedMul = 0.7 + (i % 7) * 0.12;
-      const x = wrap(i * 4.71 - center.x + this.driftPhase * windSpeedX * speedMul + Math.sin(t + i) * 0.35, 38) - 19;
-      const y = wrap(i * 3.13 - center.y + this.driftPhase * windSpeedY * speedMul + Math.cos(t * 1.1 + i) * 0.3, 14) - 6.5;
+      const flutterX = autumn ? Math.sin(t * 3.1 + i * 1.7) * 0.55 : Math.sin(t + i) * 0.35;
+      const flutterY = autumn ? Math.cos(t * 4.3 + i * 2.1) * 0.42 : Math.cos(t * 1.1 + i) * 0.3;
+      const x =
+        wrap(
+          i * 4.71 -
+            center.x +
+            this.driftPhase * windSpeedX * speedMul +
+            this.windDrift * (0.22 + ridge * 0.95) * speedMul +
+            flutterX,
+          38,
+        ) - 19;
+      const y =
+        wrap(i * 3.13 - center.y + this.driftPhase * windSpeedY * speedMul + flutterY, 14) - 6.5;
       const z = ridge > 0.4 ? -1.5 + ((i * 19) % 31) * 0.1 : -2.6 + ((i * 13) % 42) * 0.1;
       this.driftPos.setXYZ(i, x, y, z);
     }

@@ -26,6 +26,12 @@ export class AmbientBeds {
   private readonly beeOscA: OscillatorNode;
   private readonly beeOscB: OscillatorNode;
   private readonly beeLevel: GainNode;
+  private readonly waterFilter: BiquadFilterNode;
+  private readonly waterLevel: GainNode;
+  private readonly clothFilter: BiquadFilterNode;
+  private readonly clothLevel: GainNode;
+  private readonly woodFilter: BiquadFilterNode;
+  private readonly woodLevel: GainNode;
 
   private lastSparkAt = 0;
 
@@ -128,6 +134,35 @@ export class AmbientBeds {
     beeFilter.connect(this.beeLevel).connect(output);
     this.beeOscA.start();
     this.beeOscB.start();
+
+    // 6. Gentle creek/waterfall bed driven by proximity to ponds and midground waterfalls.
+    const waterNoise = loopingNoise(context, noise);
+    this.waterFilter = context.createBiquadFilter();
+    this.waterFilter.type = 'bandpass';
+    this.waterFilter.frequency.value = 760;
+    this.waterFilter.Q.value = 0.9;
+    this.waterLevel = context.createGain();
+    this.waterLevel.gain.value = 0;
+    waterNoise.connect(this.waterFilter).connect(this.waterLevel).connect(output);
+
+    // 7. Flapping prayer-flag cloth + low wooden creak near windy summit ridges.
+    const clothNoise = loopingNoise(context, noise);
+    this.clothFilter = context.createBiquadFilter();
+    this.clothFilter.type = 'bandpass';
+    this.clothFilter.frequency.value = 1120;
+    this.clothFilter.Q.value = 0.7;
+    this.clothLevel = context.createGain();
+    this.clothLevel.gain.value = 0;
+    clothNoise.connect(this.clothFilter).connect(this.clothLevel).connect(output);
+
+    const creakNoise = loopingNoise(context, noise);
+    this.woodFilter = context.createBiquadFilter();
+    this.woodFilter.type = 'bandpass';
+    this.woodFilter.frequency.value = 190;
+    this.woodFilter.Q.value = 3.2;
+    this.woodLevel = context.createGain();
+    this.woodLevel.gain.value = 0;
+    creakNoise.connect(this.woodFilter).connect(this.woodLevel).connect(output);
   }
 
   silence() {
@@ -137,6 +172,9 @@ export class AmbientBeds {
     this.stormLevel.gain.setTargetAtTime(0, now, 0.02);
     this.windLevel.gain.setTargetAtTime(0, now, 0.04);
     this.beeLevel.gain.setTargetAtTime(0, now, 0.02);
+    this.waterLevel.gain.setTargetAtTime(0, now, 0.05);
+    this.clothLevel.gain.setTargetAtTime(0, now, 0.05);
+    this.woodLevel.gain.setTargetAtTime(0, now, 0.05);
   }
 
   update(sim: Sim) {
@@ -232,6 +270,41 @@ export class AmbientBeds {
     } else {
       this.beeLevel.gain.setTargetAtTime(0, now, 0.04);
     }
+
+    // Positional creek/waterfall pocket driven by Gary's proximity to existing level landmarks.
+    const gx = sim.gary.x;
+    let waterProximity = 0;
+    const waterfallX = sim.level.midground?.waterfallX;
+    if (waterfallX !== undefined) {
+      const dist = Math.abs(gx - waterfallX);
+      if (dist < AMBIENCE.waterRangePx) waterProximity = Math.max(waterProximity, 1 - dist / AMBIENCE.waterRangePx);
+    }
+    for (const pond of sim.level.ponds) {
+      const dist = gx < pond.x1 ? pond.x1 - gx : gx > pond.x2 ? gx - pond.x2 : 0;
+      if (dist < AMBIENCE.waterRangePx) {
+        waterProximity = Math.max(waterProximity, (1 - dist / AMBIENCE.waterRangePx) * 0.85);
+      }
+    }
+    const waterSway = 0.82 + 0.18 * Math.sin(now * 1.9 + gx * 0.002);
+    this.waterLevel.gain.setTargetAtTime(waterProximity * AMBIENCE.waterMaxGain * waterSway, now, 0.12);
+    this.waterFilter.frequency.setTargetAtTime(700 + waterProximity * 260 + Math.sin(now * 0.8) * 70, now, 0.15);
+
+    // Prayer-flag cloth flutter and low wooden creak near the summit and across windy ridges.
+    const summitDist = Math.abs(gx - sim.level.summitX);
+    const summitProx = Math.max(0, 1 - summitDist / AMBIENCE.summitRangePx);
+    const ridgeProx = sim.gary.x >= sim.level.biomes.ridgeX - 200 ? 0.35 : 0;
+    const windBase = Math.min(1, sim.wind.strength * (sim.wind.sheltered ? 0.45 : 1));
+    const clothBase = Math.max(summitProx, ridgeProx) * (0.35 + windBase * 0.9);
+    const flap = 0.55 + 0.45 * Math.sin(now * 5.2) * Math.sin(now * 2.1);
+    this.clothLevel.gain.setTargetAtTime(clothBase * flap * AMBIENCE.summitClothMaxGain, now, 0.07);
+    this.clothFilter.frequency.setTargetAtTime(980 + 360 * windBase + Math.sin(now * 3.1) * 180, now, 0.08);
+    const creakPulse = 0.5 + 0.5 * Math.sin(now * 0.62 + 0.4);
+    this.woodLevel.gain.setTargetAtTime(
+      summitProx * (0.3 + windBase * 0.7) * creakPulse * AMBIENCE.summitCreakMaxGain,
+      now,
+      0.25,
+    );
+    this.woodFilter.frequency.setTargetAtTime(175 + creakPulse * 45, now, 0.2);
   }
 }
 

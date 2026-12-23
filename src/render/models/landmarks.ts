@@ -33,6 +33,8 @@ const SHRINE_GEO = {
   cradle: new THREE.TorusGeometry(0.16, 0.04, 6, 12),
   boulder: facet(new THREE.IcosahedronGeometry(0.22, 0)),
   boulderHalo: new THREE.TorusGeometry(0.33, 0.028, 6, 20),
+  devotionHalo: new THREE.TorusGeometry(0.26, 0.04, 6, 20),
+  devotionSpark: new THREE.OctahedronGeometry(0.065, 0),
 };
 
 const PINWHEEL_COLORS = [0x5bc0eb, 0xff6b57, 0xffd23f, 0xfff3d6] as const;
@@ -95,20 +97,31 @@ function buildShrineTopper(
 }
 
 /** A biome-matched wayside shrine topped with whatever power Gary thinks saved him. */
-export function makeShrine(power: PowerKind = 'earth', simX = 0, biomes: BiomeMap = DEFAULT_BIOME_MAP): THREE.Group {
+export function makeShrine(
+  power: PowerKind = 'earth',
+  simX = 0,
+  biomes: BiomeMap = DEFAULT_BIOME_MAP,
+  tier: 0 | 1 | 2 | 3 = 0,
+): THREE.Group {
   const g = new THREE.Group();
   const pal = SHRINE_BIOME[biomes.at(simX)];
   const snowy = biomes.isSnowy(simX);
+  const blessed = tier >= 2;
+  const gilded = tier >= 3;
 
   const shadow = makeContactShadow(0.58, 0.42);
   shadow.position.y = 0.025;
   g.add(shadow);
 
-  const plinth = part(SHRINE_GEO.plinth, pal.stoneB, { outline: 0.024 });
+  const plinth = part(SHRINE_GEO.plinth, gilded ? 0xffc532 : pal.stoneB, { outline: 0.024 });
   plinth.position.y = 0.08;
-  const pedestal = part(SHRINE_GEO.pedestal, pal.stoneA, { outline: 0.022 });
+  const pedestal = part(SHRINE_GEO.pedestal, gilded ? 0xffe37a : pal.stoneA, { outline: 0.022 });
   pedestal.position.y = 0.3;
-  const brazier = part(SHRINE_GEO.brazier, 0x5c534d, { outline: 0.018, castShadow: false });
+  const brazier = part(SHRINE_GEO.brazier, gilded ? 0xffc532 : blessed ? 0xd8a33a : 0x5c534d, {
+    outline: 0.018,
+    castShadow: false,
+    emissive: blessed ? 0x4a2a08 : 0,
+  });
   brazier.position.set(0, 0.49, 0.06);
   g.add(plinth, pedestal, brazier);
 
@@ -130,17 +143,17 @@ export function makeShrine(power: PowerKind = 'earth', simX = 0, biomes: BiomeMa
     post.position.set(x, 0.78, 0);
     g.add(post);
   }
-  const lintel = part(SHRINE_GEO.lintel, 0x6f4729, { outline: 0.02 });
+  const lintel = part(SHRINE_GEO.lintel, gilded ? 0xffc532 : 0x6f4729, { outline: 0.02 });
   lintel.position.set(0, 1.13, 0);
   g.add(lintel);
 
   for (const side of [-1, 1]) {
-    const slope = part(SHRINE_GEO.roofSlope, 0x5a463d, { outline: 0.02 });
+    const slope = part(SHRINE_GEO.roofSlope, gilded ? 0xffe37a : 0x5a463d, { outline: 0.02 });
     slope.position.set(side * 0.28, 1.24, 0);
     slope.rotation.z = -side * 0.36;
     g.add(slope);
   }
-  const ridgeBeam = part(SHRINE_GEO.roofCap, 0x4b3a33, { outline: 0.016 });
+  const ridgeBeam = part(SHRINE_GEO.roofCap, gilded ? 0xffc532 : 0x4b3a33, { outline: 0.016 });
   ridgeBeam.rotation.x = Math.PI / 2;
   ridgeBeam.position.set(0, 1.35, 0);
   g.add(ridgeBeam);
@@ -153,6 +166,46 @@ export function makeShrine(power: PowerKind = 'earth', simX = 0, biomes: BiomeMa
   }
 
   buildShrineTopper(g, power, pal, snowy);
+
+  // Anchor points for WorldView's pooled animated shrine ribbon and warm twilight lantern glow.
+  const ribbonMount = new THREE.Object3D();
+  ribbonMount.name = 'ribbonMount';
+  ribbonMount.position.set(0.44, 1.29, 0.06);
+  g.add(ribbonMount);
+  const lanternMount = new THREE.Object3D();
+  lanternMount.name = 'lanternMount';
+  lanternMount.position.set(0, 0.66, 0.06);
+  g.add(lanternMount);
+
+  // Devotion Tier 2 adds a warm halo; Tier 3 gilds the shrine with a floating halo and sparkles.
+  if (blessed) {
+    const halo = new THREE.Mesh(
+      SHRINE_GEO.devotionHalo,
+      toon(gilded ? 0xffc532 : 0xffd76a, { emissive: gilded ? 0xffb21a : 0xd98a18 }),
+    );
+    halo.name = 'devotionHalo';
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, gilded ? 1.92 : 1.68, 0);
+    halo.scale.setScalar(gilded ? 1.12 : 0.72);
+    halo.userData.baseY = halo.position.y;
+    g.add(halo);
+  }
+  if (gilded) {
+    for (const [x, y, z, phase] of [
+      [-0.42, 2.02, 0.1, 0],
+      [0.42, 1.84, 0.1, 1.7],
+    ] as const) {
+      const spark = new THREE.Mesh(
+        SHRINE_GEO.devotionSpark,
+        toon(0xffe37a, { emissive: 0xffc532 }),
+      );
+      spark.name = 'devotionSpark';
+      spark.position.set(x, y, z);
+      spark.userData.baseY = y;
+      spark.userData.phase = phase;
+      g.add(spark);
+    }
+  }
   return g;
 }
 

@@ -105,6 +105,8 @@ export const EFFECTS = {
   cloudScatterGain: 0.42,
   /** Gain of the playful "not enough Faith" cue. */
   deniedGain: 0.34,
+  /** Gain of the subtle wing-flutter when perched scatter birds flush from a nearby impact or gust. */
+  birdFlutterGain: 0.12,
   /** Minimum gap between denied cues in milliseconds so mashing keys stays tidy. */
   deniedGapMs: 220,
   /** Horizontal distance from Gary, in pixels, at which distant rocks fall silent. */
@@ -167,6 +169,13 @@ export const AMBIENCE = {
   windMaxGain: 0.035,
   /** Extra continuous wind howl added while an alpine crosswind gust is telegraphing or blowing. */
   crosswindMaxGain: 0.085,
+  /** Gentle creek/waterfall bed swelling near ponds and midground waterfalls. */
+  waterMaxGain: 0.065,
+  waterRangePx: 760,
+  /** Soft flapping cloth and low wooden creak accents near summit flags and windy ridges. */
+  summitClothMaxGain: 0.055,
+  summitCreakMaxGain: 0.028,
+  summitRangePx: 680,
   /** Smoothing time constant for continuous beds, in seconds. */
   glide: 0.08,
 };

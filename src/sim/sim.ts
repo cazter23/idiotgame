@@ -1,6 +1,6 @@
 import Matter from 'matter-js';
-import { BOULDERS, CHALLENGE, ENERGY, FEATHER, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SPRINT, SYNERGY, TICK_MS, WIND } from './config';
-import { buildLevel, type GameMode, type LevelDef, type Pt } from './level';
+import { BOULDERS, CHALLENGE, ENERGY, FEATHER, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SKILL, SPRINT, SYNERGY, TICK_MS, WIND } from './config';
+import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
 import {
@@ -40,6 +40,8 @@ export interface Shrine {
   to: string;
   /** Which power actually saved him. */
   power: PowerKind;
+  /** Devotion tier when this shrine was planted (2+ gilds the shrine). */
+  tier?: 0 | 1 | 2 | 3;
 }
 
 export interface Grave {
@@ -51,13 +53,16 @@ export interface Grave {
 export type { SpeechCue } from './gary';
 export type { GameMode } from './level';
 
+/** Compact ghost breadcrumb: [elapsedMs, x, y] rounded to integers. */
+export type GhostSample = readonly [number, number, number];
+
 export type SynergyKind = 'bullseye' | 'lightningRod' | 'beeSabotage' | 'ricochet' | 'pondSplash';
 
 /** Things that happened this tick, for the renderer, HUD and audio. */
 export type SimEvent =
   | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
   | { type: 'respawn'; x: number; y: number }
-  | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind; inStride?: boolean }
+  | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind; inStride?: boolean; tier?: 1 | 2 | 3 }
   | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number }
   | { type: 'pillar'; x: number; y: number }
   | { type: 'boulderLanded'; x: number; y: number; god: boolean }
@@ -103,8 +108,20 @@ export type SimEvent =
   | { type: 'zealTier'; tier: 1 | 2; x: number; y: number }
   /** Official Sunset Sprint death beat finished: the run should restart cleanly at 0:00.00. */
   | { type: 'sprintReset' }
+  /** Gary crossed a Sunset Sprint split gate for the first time this attempt. */
+  | { type: 'sprintSplit'; index: number; label: string; elapsedMs: number; segmentMs: number }
   /** A creative cross-power or hazard-on-hazard combo paid out bonus Faith. */
-  | { type: 'synergy'; kind: SynergyKind; x: number; y: number; refund: number };
+  | { type: 'synergy'; kind: SynergyKind; x: number; y: number; refund: number }
+  /** A last-second rescue paid bonus Faith, Hyped speed, and (in Sprint) Zeal. */
+  | { type: 'clutchSave'; x: number; y: number; refund: number }
+  /** A deathless miracle extended the Devotion Streak to a new tier. */
+  | { type: 'devotion'; streak: number; tier: 1 | 2 | 3; x: number; y: number }
+  /** A death reset the Devotion Streak. */
+  | { type: 'devotionLost'; previousStreak: number }
+  /** A shallow forward gust started or chained an Ice Surf glide. */
+  | { type: 'iceSurf'; x: number; y: number }
+  /** A counter-gust or safe Earth pillar backstop cleanly ended an Ice Surf. */
+  | { type: 'surfBrake'; x: number; y: number };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -147,6 +164,14 @@ export class Sim implements Ctx {
   readonly loadout: readonly PowerKind[];
   readonly mode: GameMode;
   readonly seed: number;
+  /** Sunset Sprint split gates resolved from the mountain (empty in Casual). */
+  readonly sprintSplits: readonly SprintSplitDef[];
+  /** Cumulative ms when each Sprint split gate was first crossed this attempt. */
+  sprintSplitTimes: number[] = [];
+  /** Duration of each completed Sprint split segment; the summit segment is appended on win. */
+  sprintSegmentTimes: number[] = [];
+  /** Compact [elapsedMs, x, y] breadcrumbs for the Sprint PB ghost, sampled every 150 ms. */
+  ghostSamples: GhostSample[] = [];
   /** Opt-in debug flags (all off by default; no gameplay overhead in normal runs). */
   readonly debug: SimDebugFlags = { invincible: false, infiniteFaith: false, ignoreLures: false };
   hazards: Hazard[] = [];
@@ -167,10 +192,18 @@ export class Sim implements Ctx {
   miracles = 0;
   /** Successful Feather Landing air-catches this climb (both modes). */
   featherLandings = 0;
+  /** Last-second Clutch Saves this climb (both modes). */
+  clutchSaves = 0;
+  /** Consecutive deathless miracles; resets on any death. */
+  devotionStreak = 0;
+  /** Highest Devotion Streak reached this climb. */
+  bestDevotionStreak = 0;
   /** Highest Zeal reached this Sunset Sprint run. */
   peakZeal = 0;
   bestAlt = 0;
   won = false;
+  /** Exact sim timestamp (ms) when Gary crossed the summit, or null until won. */
+  wonAt: number | null = null;
   message_ = { text: '', until: 0 };
   /** Events since the last drain. */
   events: SimEvent[] = [];
@@ -178,12 +211,18 @@ export class Sim implements Ctx {
   readonly wind: WindState = { phase: 'calm', dir: -1, strength: 0, sheltered: false };
 
   private respawnAt: number | null = null;
-  private peril = { since: null as number | null, last: -1e9, helped: false, helper: 'earth' as PowerKind };
+  /** Exact sim timestamp (ms) when Gary died in a one-life (Iron Gary) run, freezing the displayed clock until reset. */
+  private deadAt: number | null = null;
+  private peril = { since: null as number | null, last: -1e9, helped: false, helper: 'earth' as PowerKind, clutch: false };
   private lastPower = { at: -1e9, kind: 'earth' as PowerKind };
-  private pendingShrine: { until: number; helper: PowerKind } | null = null;
+  private pendingShrine: { until: number; helper: PowerKind; clutch: boolean } | null = null;
+  private lastClutchAt = -1e9;
+  private lastSurfCalloutAt = -1e9;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
   private lastTailwindZealAt = -1e9;
+  private nextSplitIndex = 0;
+  private lastGhostSampleAt = 0;
   /** What to do once the current physics step is done (see Ctx.afterStep). */
   private afterStepQueue: (() => void)[] = [];
   /** Where each moving body was just before the latest physics step (see poseBetweenTicks). */
@@ -201,6 +240,7 @@ export class Sim implements Ctx {
     this.modifiers = { ...opts.modifiers };
     this.mode = opts.mode ?? 'casual';
     this.level = opts.level ?? buildLevel(opts.levelId);
+    this.sprintSplits = this.mode === 'sprint' ? resolveSprintSplits(this.level) : [];
     const seed = opts.seed ?? (this.mode === 'sprint' ? this.level.sprint?.seed ?? 1337 : Math.floor(Math.random() * 2 ** 32));
     this.seed = seed;
     this.random = mulberry32(seed);
@@ -238,8 +278,17 @@ export class Sim implements Ctx {
       if (!this.modifiers.ironGary) this.checkpoint = { x, y };
       this.gary.respawn(x, y, this.now);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
+      while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
+        this.nextSplitIndex++;
+      }
     }
     this.message('Gary wants to touch the sun. Keep him alive on the way up.', 4000);
+    if (this.mode === 'sprint') this.recordGhostSample(0, true);
+  }
+
+  /** Completed Sunset Sprint segments, including the final summit leg once the run is won. */
+  completedSprintSegments(): number[] {
+    return [...this.sprintSegmentTimes];
   }
 
   /** Practical Sunset Sprint mode with checkpoints (Iron Gary off). */
@@ -250,6 +299,18 @@ export class Sim implements Ctx {
   /** Un-modified Official (One Life) Sunset Sprint run eligible for Medals and Official Sprint PBs. */
   get officialSprint(): boolean {
     return this.mode === 'sprint' && !this.sprintPractice && !this.modifiers.extraDumb && !this.modifiers.clumsyGod;
+  }
+
+  /** Elapsed run clock in ms: freezes the instant Gary wins, or dies in a one-life (Iron Gary) run. */
+  get runTimeMs(): number {
+    if (this.wonAt !== null) return this.wonAt;
+    if (this.deadAt !== null) return this.deadAt;
+    return this.now;
+  }
+
+  /** Devotion Streak tier capped at Divine Flow (3). */
+  get devotionTier(): 0 | 1 | 2 | 3 {
+    return Math.min(3, this.devotionStreak) as 0 | 1 | 2 | 3;
   }
 
   get zeal(): number {
@@ -325,10 +386,19 @@ export class Sim implements Ctx {
     g.kill(this.now, cause, kind);
     this.deaths++;
     if (cause.endsWith('(That was you.)')) this.friendlyFireDeaths++;
+    if (this.modifiers.ironGary) this.deadAt = this.now;
     this.respawnAt = this.now + (this.mode === 'sprint' && this.modifiers.ironGary ? SPRINT.officialDeathMs : GARY.respawnMs);
     this.pendingShrine = null;
     this.peril.since = null;
+    this.peril.helped = false;
+    this.peril.clutch = false;
     this.events.push({ type: 'death', cause, kind, x: g.x, y: g.y });
+    if (this.devotionStreak > 0) {
+      const previousStreak = this.devotionStreak;
+      this.devotionStreak = 0;
+      this.powers.costScale = 1;
+      this.events.push({ type: 'devotionLost', previousStreak });
+    }
   }
 
   /** Move Gary cleanly onto the terrain (or a chosen y), reviving him if dead and resyncing hazard pass flags. */
@@ -351,8 +421,9 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.respawnAt = null;
+    this.deadAt = null;
     this.pendingShrine = null;
-    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth' };
+    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.gary.teleportTo(tx, ty, this.now);
     for (const h of this.hazards) {
       if (h.removed) continue;
@@ -363,8 +434,8 @@ export class Sim implements Ctx {
   }
 
   /** Build a miracle/shrine immediately (for testing checkpoint & shrine flows). */
-  debugTriggerMiracle(helper?: PowerKind): void {
-    this.buildShrine(this.now, helper ?? this.loadout[0] ?? 'gust');
+  debugTriggerMiracle(helper?: PowerKind, clutch = false): void {
+    this.buildShrine(this.now, helper ?? this.loadout[0] ?? 'gust', clutch);
   }
 
   /** Spawn a rolling boulder uphill of Gary, grounded on the terrain at roll speed. */
@@ -417,7 +488,10 @@ export class Sim implements Ctx {
     this.powers.resyncClock(next);
     this.lastPower.at = -1e9;
     this.lastTailwindZealAt = -1e9;
-    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth' };
+    this.lastSurfCalloutAt = -1e9;
+    this.lastGhostSampleAt = next;
+    if (this.gary.alive) this.deadAt = null;
+    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.pendingShrine = null;
     if (this.message_.until > next) this.message_.until = 0;
   }
@@ -486,12 +560,16 @@ export class Sim implements Ctx {
     for (const s of this.spawners) s.update(now);
     g.update(now, this.hazards);
     this.updateFeatherLanding(now);
+    if (this.mode === 'sprint' && g.isSurfing(now)) {
+      this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
+    }
     if (this.mode === 'sprint') this.peakZeal = Math.max(this.peakZeal, g.zeal);
     this.hazards = this.hazards.filter((h) => !h.removed);
 
     this.updatePeril(now);
+    this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
     const faithRegenMult = 1 + (this.mode === 'sprint' ? this.gary.zeal * SPRINT.zealFaithBonus : 0);
-    this.powers.update(now, this.shrines.length, faithRegenMult);
+    this.powers.update(now, this.shrines.length, faithRegenMult, this.devotionTier * SKILL.devotionRegenPerTier);
 
     if (this.respawnAt !== null && now >= this.respawnAt) {
       if (this.mode === 'sprint' && this.modifiers.ironGary) {
@@ -500,6 +578,10 @@ export class Sim implements Ctx {
       } else {
         this.respawn(now);
       }
+    }
+    if (this.mode === 'sprint' && g.alive && !this.won) {
+      this.recordSprintSplits(now);
+      this.recordGhostSample(now);
     }
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
     if (g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
@@ -717,7 +799,18 @@ export class Sim implements Ctx {
             }
           }
         }
-        if (other.label === 'pillar' && this.powers.isElectrifiedPillar(other, now) && this.powers.canShockGary(other, now)) {
+        const safePillarStop =
+          other.label === 'pillar' &&
+          g.surfBrakeGraceUntil > now &&
+          Math.abs(g.prevVel.x) > 2.2 &&
+          this.powers.pillars.some((p) => p.body === other);
+        if (safePillarStop) {
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 250);
+          Matter.Body.setVelocity(g.body, { x: 0, y: Math.min(0, g.body.velocity.y) });
+          g.surfingUntil = 0;
+          g.surfBrakeGraceUntil = 0;
+          this.emit({ type: 'surfBrake', x: g.x, y: g.y });
+        } else if (other.label === 'pillar' && this.powers.isElectrifiedPillar(other, now) && this.powers.canShockGary(other, now)) {
           this.powers.markGaryShocked(other, now);
           const away = Math.sign(g.x - other.position.x) || 1;
           g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 400);
@@ -761,6 +854,8 @@ export class Sim implements Ctx {
     const garyMass = g.body.mass;
     const preVy = g.body.velocity.y;
     const wasAirborne = !g.grounded(now) && !g.inWater;
+    const wasOnIce = g.onIce || now - g.lastIceAt < 180;
+    const wasSurfing = g.isSurfing(now);
     const featherCatch = wasAirborne && preVy >= FEATHER.minFallSpeed && -dy >= FEATHER.minUpDot;
     this.events.push({ type: 'gust', x, y, dx, dy, strength: s });
     for (const body of Matter.Composite.allBodies(this.world)) {
@@ -775,6 +870,7 @@ export class Sim implements Ctx {
       const v = body.velocity;
       Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
       if (body === g.body) {
+        const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
         g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
         g.waterGraceUntil = now + POND.gustGraceMs;
         g.lastGodTouchAt = now;
@@ -782,12 +878,41 @@ export class Sim implements Ctx {
         g.lastGroundAt = -1e9;
         g.lastIceAt = -1e9;
         g.onIce = false;
+        const surfStart =
+          wasOnIce &&
+          dx >= SKILL.surfMinDx &&
+          Math.abs(dy) <= SKILL.surfMaxAbsDy &&
+          dv >= SKILL.surfMinDv &&
+          g.state !== 'dazed' &&
+          g.state !== 'dead';
+        if (surfStart) {
+          if (g.body.velocity.x > SKILL.surfMaxSpeed) {
+            Matter.Body.setVelocity(g.body, { x: SKILL.surfMaxSpeed, y: g.body.velocity.y });
+          }
+          if (Math.abs(dy) <= 0.35) {
+            g.lastIceAt = now;
+            g.onIce = true;
+            g.lastGroundAt = now;
+          }
+          g.surfingUntil = now + SKILL.surfDurationMs;
+          g.surfBrakeGraceUntil = now + SKILL.surfDurationMs + 350;
+          if (now - this.lastSurfCalloutAt >= SKILL.surfCalloutCooldownMs) {
+            this.lastSurfCalloutAt = now;
+            g.say(g.line(LINES.surf), 1400, 'babble');
+            this.emit({ type: 'iceSurf', x: g.x, y: g.y });
+          }
+        }
+        if (counterBrake) {
+          g.surfingUntil = 0;
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
+          this.emit({ type: 'surfBrake', x: g.x, y: g.y });
+        }
         if (featherCatch) {
           g.featherReadyUntil = now + FEATHER.graceMs;
           g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + FEATHER.graceMs);
         }
         const tailwind = this.mode === 'sprint' && dx >= SPRINT.tailwindMinDx;
-        const dazeThreshold = tailwind ? SPRINT.tailwindDazeSpeed : GARY.gustDazeSpeed;
+        const dazeThreshold = surfStart ? SKILL.surfDazeSpeed : tailwind ? SPRINT.tailwindDazeSpeed : GARY.gustDazeSpeed;
         let dazedByGust = false;
         if (!featherCatch && dv > dazeThreshold) {
           dazedByGust = true;
@@ -835,27 +960,42 @@ export class Sim implements Ctx {
       g.drown > SHRINES.drownLevel ||
       (!g.grounded(now) && !g.inWater && v.y > SHRINES.fallSpeed) ||
       this.hazards.some((h) => h.threatens?.(g) ?? false);
+    const inClutch =
+      this.hazards.some((h) => h.clutch?.(g) ?? false) ||
+      g.drown >= SKILL.clutchDrownLevel ||
+      (!g.grounded(now) &&
+        !g.inWater &&
+        v.y >= GARY.lethalImpact * SKILL.clutchFallFactor &&
+        !(now - g.lastGodTouchAt < GARY.blameMs));
     if (inPeril) {
       if (this.peril.since === null) {
         // A power used just before the danger started counts too (you saw it coming).
         this.peril.since = now;
         this.peril.helped = now - this.lastPower.at < SHRINES.powerLeadMs;
         this.peril.helper = this.lastPower.kind;
+        this.peril.clutch = false;
       }
       this.peril.last = now;
+      this.peril.clutch = this.peril.clutch || inClutch;
     } else if (this.peril.since !== null && now - this.peril.last > SHRINES.calmMs && g.grounded(now)) {
       if (this.peril.helped && this.peril.last - this.peril.since > SHRINES.minPerilMs) {
-        this.pendingShrine = { until: now + SHRINES.buildWindowMs, helper: this.peril.helper };
+        this.pendingShrine = {
+          until: now + SHRINES.buildWindowMs,
+          helper: this.peril.helper,
+          clutch: this.peril.clutch,
+        };
       }
       this.peril.since = null;
       this.peril.helped = false;
+      this.peril.clutch = false;
     }
 
     if (this.pendingShrine) {
       if (now > this.pendingShrine.until) this.pendingShrine = null;
       else if (this.onNaturalGround(now)) {
-        this.buildShrine(now, this.pendingShrine.helper);
+        const pending = this.pendingShrine;
         this.pendingShrine = null;
+        this.buildShrine(now, pending.helper, pending.clutch);
       }
     }
   }
@@ -869,9 +1009,27 @@ export class Sim implements Ctx {
     return !this.hazards.some((h) => h.coversGround?.(g.x) || h.coversGround?.(plantX));
   }
 
-  private buildShrine(now: number, helper: PowerKind) {
+  private applyClutchBonus(now: number): boolean {
+    const g = this.gary;
+    if (now - this.lastClutchAt < SKILL.clutchCooldownMs) return false;
+    this.lastClutchAt = now;
+    this.clutchSaves++;
+    this.powers.energy = Math.min(ENERGY.max, this.powers.energy + SKILL.clutchFaithBonus);
+    g.hypedUntil = now + SKILL.clutchHypedMs;
+    if (this.mode === 'sprint') this.boostZeal(SKILL.clutchZealBonus);
+    this.emit({ type: 'clutchSave', x: g.x, y: g.y, refund: SKILL.clutchFaithBonus });
+    return true;
+  }
+
+  private buildShrine(now: number, helper: PowerKind, clutch = false) {
     const g = this.gary;
     this.miracles++;
+    this.devotionStreak++;
+    this.bestDevotionStreak = Math.max(this.bestDevotionStreak, this.devotionStreak);
+    this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+    const tier = this.devotionTier as 1 | 2 | 3;
+    this.events.push({ type: 'devotion', streak: this.devotionStreak, tier, x: g.x, y: g.y });
+    const clutchApplied = clutch && this.applyClutchBonus(now);
     g.target = null;
     if (this.mode === 'sprint') {
       // In-stride miracle: keep moving, boost Zeal and grant a brief surge.
@@ -891,13 +1049,14 @@ export class Sim implements Ctx {
       g.setState('pray', now);
     }
     g.say(g.line(LINES.miracle), 1800, 'miracle');
+    if (clutchApplied) g.say(g.line(LINES.clutch), 1600, 'thanks');
     // He names it after whatever he thinks saved him, and gives each shrine its own name if he can.
     const names = SHRINE_NAMES[helper];
     const fresh = names.filter((n) => !this.shrines.some((s) => s.to === n));
     const to = pickLine(fresh.length ? fresh : names, this.chatter);
     const sx = g.x + SHRINE_PLANT_OFFSET_X;
     const y = this.terrain.heightAt(sx);
-    this.shrines.push({ x: sx, y, to, power: helper });
+    this.shrines.push({ x: sx, y, to, power: helper, tier: this.devotionTier });
     this.powers.bless();
     const save = !this.modifiers.ironGary && g.x > this.checkpoint.x;
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
@@ -907,6 +1066,7 @@ export class Sim implements Ctx {
       y,
       to,
       power: helper,
+      tier,
       ...(this.mode === 'sprint' ? { inStride: true } : {}),
     });
     const reward = `+${SHRINES.refill} Faith · +${SHRINES.regenPerSec}/s`;
@@ -915,6 +1075,7 @@ export class Sim implements Ctx {
 
   private respawn(now: number) {
     this.respawnAt = null;
+    this.deadAt = null;
     if (this.modifiers.ironGary) {
       this.shrines.length = 0;
       this.miracles = 0;
@@ -942,12 +1103,55 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
-    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth' };
+    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });
+  }
+
+  private recordSprintSplits(now: number) {
+    const g = this.gary;
+    while (this.nextSplitIndex < this.sprintSplits.length) {
+      const split = this.sprintSplits[this.nextSplitIndex];
+      if (g.x < split.x) break;
+      const index = this.nextSplitIndex++;
+      const elapsedMs = Math.round(now);
+      const prevMs = this.sprintSplitTimes[index - 1] ?? 0;
+      const segmentMs = elapsedMs - prevMs;
+      this.sprintSplitTimes.push(elapsedMs);
+      this.sprintSegmentTimes.push(segmentMs);
+      this.events.push({ type: 'sprintSplit', index, label: split.label, elapsedMs, segmentMs });
+    }
+  }
+
+  private recordGhostSample(now: number, force = false) {
+    if (!force && now - this.lastGhostSampleAt + 1e-6 < SPRINT.ghostSampleMs) return;
+    const g = this.gary;
+    const sample: GhostSample = [Math.round(now), Math.round(g.x), Math.round(g.y)];
+    const prev = this.ghostSamples[this.ghostSamples.length - 1];
+    if (prev && prev[0] === sample[0]) {
+      this.ghostSamples[this.ghostSamples.length - 1] = sample;
+      return;
+    }
+    const max = Math.max(2, Math.floor(SPRINT.ghostMaxSamples));
+    if (this.ghostSamples.length >= max) {
+      // Preserve the initial t=0 breadcrumb and let the final winning sample replace the tail.
+      if (force) this.ghostSamples[this.ghostSamples.length - 1] = sample;
+      return;
+    }
+    this.ghostSamples.push(sample);
+    if (!force) this.lastGhostSampleAt = now;
+  }
+
+  private finishSprint(now: number) {
+    const elapsedMs = Math.round(now);
+    const lastSplitMs = this.sprintSplitTimes[this.sprintSplitTimes.length - 1] ?? 0;
+    this.sprintSegmentTimes.push(elapsedMs - lastSplitMs);
+    this.recordGhostSample(now, true);
   }
 
   private win(now: number) {
     this.won = true;
+    this.wonAt = now;
+    if (this.mode === 'sprint') this.finishSprint(now);
     this.gary.setState('won', now);
     this.gary.say(this.gary.line(LINES.win), 1e9, 'win');
     this.powers.enabled = false;

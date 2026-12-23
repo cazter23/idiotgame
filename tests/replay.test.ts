@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { ENERGY, POND, SHRINES } from '../src/sim/config';
+import { ENERGY, POND, SHRINES, SKILL } from '../src/sim/config';
 import { Bear, Pond, RollingBoulder, skyRock } from '../src/sim/hazards';
 import { Sim } from '../src/sim/sim';
 import { performanceReview } from '../src/ui/run-records';
@@ -40,7 +40,7 @@ test('a near miss spooks a bear, refills Faith and speeds up regeneration', () =
   assert.ok(Math.abs(sim.powers.energy - base - SHRINES.refill) < 0.1);
   sim.powers.energy = 0;
   ticks(sim, 60);
-  assert.ok(Math.abs(sim.powers.energy - ENERGY.regenPerSec - SHRINES.regenPerSec) < 0.001);
+  assert.ok(Math.abs(sim.powers.energy - ENERGY.regenPerSec - SHRINES.regenPerSec - SKILL.devotionRegenPerTier) < 0.001);
 });
 
 test('a direct sky hit breaks a second rock across a gap and emits a single landing', () => {

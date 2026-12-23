@@ -289,6 +289,8 @@ export class SettingsPanel {
     }
     this.addToggle(panel, 'Auto-pause when unfocused', 'Pause when switching tabs or windows',
       (s) => s.autoPause, (v) => store.update({ autoPause: v }));
+    this.addToggle(panel, 'PB Ghost', 'Golden ghost of your fastest Official Sprint',
+      (s) => s.sprintGhost, (v) => store.update({ sprintGhost: v }));
 
     const bestsRow = el('div', 'settings-row', panel);
     const bestsCopy = el('span', 'settings-copy', bestsRow);

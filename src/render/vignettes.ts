@@ -1,8 +1,9 @@
 import * as THREE from 'three';
+import { POWERS } from '../sim/config';
 import { buildLevel, type LevelDef } from '../sim/level';
-import type { Sim } from '../sim/sim';
+import type { Sim, SimEvent } from '../sim/sim';
 import { BiomeMap, biomeInk } from './biomes';
-import { toX, toY } from './coords';
+import { fromX, toX, toY } from './coords';
 import { part, toon, toonRamp } from './materials';
 import { makeCampPack, makeRock, makeSign, makeSnowyRock, makeStump, makeTree, type DecorStyle } from './models';
 
@@ -16,13 +17,40 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   const zones: ClearZone[] = [];
   for (const s of level.signs ?? []) zones.push({ x: s.x, radius: 95 });
   for (const p of level.props ?? []) {
-    if (p.kind === 'picnic' || p.kind === 'crate') {
-      const center = p.stumpX !== undefined ? (p.x + p.stumpX) * 0.5 : p.x;
-      zones.push({ x: center, radius: 90 });
-    } else if (p.kind === 'snappedTrunk') {
-      zones.push({ x: p.x, radius: 80 });
-    } else if (p.kind === 'cairn') {
-      zones.push({ x: p.x, radius: 75 });
+    switch (p.kind) {
+      case 'picnic':
+      case 'crate': {
+        const center = p.stumpX !== undefined ? (p.x + p.stumpX) * 0.5 : p.x;
+        zones.push({ x: center, radius: 90 });
+        break;
+      }
+      case 'snappedTrunk':
+        zones.push({ x: p.x, radius: 80 });
+        break;
+      case 'cairn':
+        zones.push({ x: p.x, radius: 75 });
+        break;
+      case 'incidentBoard':
+        zones.push({ x: p.x, radius: 95 });
+        break;
+      case 'clawedPost':
+        zones.push({ x: p.x, radius: 85 });
+        break;
+      case 'singedGear':
+        zones.push({ x: p.x, radius: 80 });
+        break;
+      case 'flattenedCamp':
+        zones.push({ x: p.x, radius: 95 });
+        break;
+      case 'bentSign':
+        zones.push({ x: p.x, radius: 80 });
+        break;
+      case 'oldShrine':
+        zones.push({ x: p.x, radius: 88 });
+        break;
+      case 'closedBarrier':
+        zones.push({ x: p.x, radius: 95 });
+        break;
     }
   }
   const minX = level.surface[1].x;
@@ -56,6 +84,81 @@ export const VIGNETTE_CLEAR_ZONES: readonly ClearZone[] = vignetteClearZones(bui
 
 function styleAt(sx: number, biomes: BiomeMap, castShadow = true): DecorStyle {
   return { outline: 0.015, ink: biomeInk(biomes.at(sx)), castShadow };
+}
+
+// ------------------------------------------------------------------ static prop builders
+
+interface PropBuildCtx {
+  disposables: (() => void)[];
+  trackGeo<T extends THREE.BufferGeometry>(geo: T): T;
+  part(geo: THREE.BufferGeometry, color: number, opts?: Parameters<typeof part>[2]): THREE.Mesh;
+  textMaterial(
+    text: string,
+    width: number,
+    height: number,
+    opts: { bg: string; fg: string; border?: string; font: string; padding?: number },
+  ): THREE.MeshToonMaterial;
+}
+
+function createPropCtx(disposables: (() => void)[]): PropBuildCtx {
+  const trackGeo = <T extends THREE.BufferGeometry>(geo: T): T => {
+    disposables.push(() => geo.dispose());
+    return geo;
+  };
+  return {
+    disposables,
+    trackGeo,
+    part(geo, color, opts) {
+      return part(trackGeo(geo), color, opts);
+    },
+    textMaterial(text, width, height, opts) {
+      if (typeof document === 'undefined') {
+        const mat = new THREE.MeshToonMaterial({ color: 0xe7d2a2, gradientMap: toonRamp });
+        disposables.push(() => mat.dispose());
+        return mat;
+      }
+      const canvas = document.createElement('canvas');
+      canvas.width = width;
+      canvas.height = height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.fillStyle = opts.bg;
+      ctx.fillRect(0, 0, width, height);
+      if (opts.border) {
+        ctx.strokeStyle = opts.border;
+        ctx.lineWidth = Math.max(6, Math.round(Math.min(width, height) * 0.08));
+        ctx.strokeRect(3, 3, width - 6, height - 6);
+      }
+      ctx.fillStyle = opts.fg;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.font = opts.font;
+      const pad = opts.padding ?? 0.1;
+      const maxW = width * (1 - pad * 2);
+      const lines = text.split('\n');
+      const lineH = (height * (1 - pad * 2)) / lines.length;
+      lines.forEach((line, i) => {
+        let size = parseInt(/(\d+)px/.exec(opts.font)?.[1] ?? '48', 10);
+        let drawFont = opts.font;
+        while (size > 10) {
+          ctx.font = drawFont;
+          const measured = ctx.measureText(line) as { width?: number } | undefined;
+          const textWidth = measured?.width ?? line.length * size * 0.6;
+          if (textWidth <= maxW) break;
+          size -= 2;
+          drawFont = opts.font.replace(/\d+px/, `${size}px`);
+        }
+        ctx.fillText(line, width / 2, height * pad + lineH * (i + 0.5));
+      });
+      const tex = new THREE.CanvasTexture(canvas);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const mat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp });
+      disposables.push(() => {
+        tex.dispose();
+        mat.dispose();
+      });
+      return mat;
+    },
+  };
 }
 
 function addCairn(decor: THREE.Object3D, wx: number, wy: number, wz: number, tone: number, style: DecorStyle, scale = 1) {
@@ -143,6 +246,356 @@ function addSnappedTrunk(decor: THREE.Object3D, wx: number, wy: number, wz: numb
   decor.add(g);
 }
 
+function addClawedPost(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  const trunk = ctx.part(new THREE.CylinderGeometry(0.17, 0.24, 2.25, 8), 0x6f533c, opts);
+  trunk.position.y = 1.12;
+  trunk.rotation.z = 0.08;
+  g.add(trunk);
+  const topSplinter = ctx.part(new THREE.ConeGeometry(0.16, 0.55, 5), 0xc8a878, opts);
+  topSplinter.position.set(0.08, 2.4, 0);
+  topSplinter.rotation.z = -0.25;
+  g.add(topSplinter);
+  // Gouged claw marks across the trunk.
+  for (let i = 0; i < 3; i++) {
+    const gouge = ctx.part(new THREE.BoxGeometry(0.055, 0.55, 0.035), 0x2e170d, {
+      ...opts,
+      castShadow: false,
+    });
+    gouge.position.set(-0.17 + i * 0.07, 1.28 + i * 0.08, 0.2);
+    gouge.rotation.z = 0.34;
+    g.add(gouge);
+  }
+  // Shredded red beanie scraps snagged on the bark.
+  const scrap = ctx.part(new THREE.BoxGeometry(0.34, 0.12, 0.05), 0xe0473c, { ...opts, castShadow: false });
+  scrap.position.set(0.13, 1.55, 0.2);
+  scrap.rotation.z = -0.6;
+  const pom = ctx.part(new THREE.SphereGeometry(0.07, 6, 5), 0xfff2d4, { ...opts, castShadow: false });
+  pom.position.set(0.34, 1.46, 0.2);
+  g.add(scrap, pom);
+  // Sticky honey pawprints leading back toward the tree line.
+  const honeyMatOpts = { outline: 0.01, castShadow: false, emissive: 0x4a2a05 };
+  for (let i = 0; i < 5; i++) {
+    const side = i % 2 === 0 ? -1 : 1;
+    const pad = ctx.part(new THREE.SphereGeometry(0.14, 7, 5), 0xe3a62d, honeyMatOpts);
+    pad.scale.set(1.25, 0.22, 0.9);
+    pad.position.set(-0.42 - i * 0.42, 0.055, 0.18 + side * 0.12);
+    pad.rotation.y = side * 0.4;
+    g.add(pad);
+  }
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addSingedGear(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+  tone = 0x7c6f5e,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  const stump = ctx.part(new THREE.CylinderGeometry(0.28, 0.36, 0.42, 8), tone, opts);
+  stump.position.y = 0.2;
+  g.add(stump);
+  // Charred boot perched on the stump.
+  const boot = new THREE.Group();
+  const shaft = ctx.part(new THREE.CylinderGeometry(0.12, 0.16, 0.42, 7), 0x35313a, opts);
+  shaft.position.y = 0.22;
+  const toe = ctx.part(new THREE.BoxGeometry(0.28, 0.18, 0.2), 0x2a2730, opts);
+  toe.position.set(0.12, 0.07, 0.08);
+  toe.rotation.y = -0.25;
+  boot.add(shaft, toe);
+  boot.position.set(0.02, 0.4, 0.06);
+  boot.rotation.z = -0.2;
+  g.add(boot);
+  // Inside-out scorched umbrella lying beside the stump.
+  const umbrella = new THREE.Group();
+  const pole = ctx.part(new THREE.CylinderGeometry(0.028, 0.032, 1.2, 6), 0x5c5660, opts);
+  pole.rotation.z = 1.1;
+  pole.position.set(-0.55, 0.38, 0.05);
+  const canopyGeo = new THREE.SphereGeometry(0.44, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+  const canopy = ctx.part(canopyGeo, 0x4a3f52, { ...opts, castShadow: false });
+  canopy.scale.set(1.05, 0.48, 0.9);
+  canopy.position.set(-0.62, 0.22, 0.12);
+  canopy.rotation.set(0.15, 0.4, Math.PI);
+  umbrella.add(pole, canopy);
+  g.add(umbrella);
+  // Thin smoke curls rising from the boot.
+  for (let i = 0; i < 3; i++) {
+    const smoke = new THREE.Mesh(
+      new THREE.SphereGeometry(0.085 + i * 0.02, 6, 5),
+      toon(0xb9b4be, { transparent: true, opacity: 0.32 - i * 0.06 }),
+    );
+    ctx.disposables.push(() => smoke.geometry.dispose());
+    smoke.position.set(0.02 + i * 0.09, 0.98 + i * 0.26, 0.06);
+    g.add(smoke);
+  }
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addFlattenedCamp(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, ctx: PropBuildCtx) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  // Squashed tent fabric spread flat under the boulder.
+  const tent = ctx.part(new THREE.BoxGeometry(1.7, 0.13, 0.95), 0xd9793e, opts);
+  tent.position.y = 0.1;
+  tent.rotation.y = 0.12;
+  const tentSide = ctx.part(new THREE.BoxGeometry(1.05, 0.1, 0.8), 0xf2c172, opts);
+  tentSide.position.set(0.36, 0.17, 0.06);
+  tentSide.rotation.set(0.08, 0.2, 0.12);
+  g.add(tent, tentSide);
+  // Bent/snapped tent poles.
+  for (const [x, rz] of [
+    [-0.7, 0.7],
+    [0.68, -0.86],
+  ] as const) {
+    const pole = ctx.part(new THREE.CylinderGeometry(0.025, 0.03, 0.8, 6), 0x7c5535, {
+      ...opts,
+      castShadow: false,
+    });
+    pole.position.set(x, 0.28, 0.28);
+    pole.rotation.z = rz;
+    g.add(pole);
+  }
+  // The offending boulder resting on top.
+  const boulder = ctx.part(new THREE.DodecahedronGeometry(0.5, 0), 0x8b877f, opts);
+  boulder.scale.set(1.25, 0.82, 1.05);
+  boulder.position.set(-0.12, 0.58, 0);
+  boulder.rotation.set(0.2, 0.5, -0.15);
+  g.add(boulder);
+  // Dented yellow hard hat knocked aside.
+  const hat = new THREE.Group();
+  const dome = ctx.part(new THREE.SphereGeometry(0.22, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4c63b, opts);
+  dome.scale.set(1, 0.72, 1);
+  const brim = ctx.part(new THREE.CylinderGeometry(0.28, 0.3, 0.04, 10), 0xe6b62e, opts);
+  brim.position.y = -0.03;
+  hat.add(dome, brim);
+  hat.position.set(0.95, 0.16, 0.28);
+  hat.rotation.set(0.25, 0.5, 0.22);
+  g.add(hat);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addBentSign(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, ctx: PropBuildCtx) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  const metal = 0x89919a;
+  const base = ctx.part(new THREE.CylinderGeometry(0.075, 0.09, 1.25, 7), metal, opts);
+  base.position.set(0, 0.62, 0);
+  base.rotation.z = -0.06;
+  const bend = ctx.part(new THREE.CylinderGeometry(0.07, 0.075, 0.92, 7), metal, opts);
+  bend.position.set(0.3, 1.48, 0);
+  bend.rotation.z = -0.9;
+  const tip = ctx.part(new THREE.CylinderGeometry(0.06, 0.07, 0.72, 7), metal, opts);
+  tip.position.set(0.62, 1.16, 0);
+  tip.rotation.z = 0.55;
+  g.add(base, bend, tip);
+  // Trail sign plate hanging from the kinked metal.
+  const plate = ctx.part(new THREE.BoxGeometry(0.76, 0.34, 0.06), 0xd7dde3, opts);
+  plate.position.set(0.4, 1.34, 0.05);
+  plate.rotation.z = -0.62;
+  g.add(plate);
+  // Horn scuffs across the plate.
+  for (let i = 0; i < 3; i++) {
+    const scuff = ctx.part(new THREE.BoxGeometry(0.28, 0.022, 0.02), 0xf3f6f9, {
+      ...opts,
+      castShadow: false,
+    });
+    scuff.position.set(0.34 + i * 0.07, 1.34 + (i - 1) * 0.07, 0.09);
+    scuff.rotation.z = -0.62 + (i - 1) * 0.28;
+    g.add(scuff);
+  }
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addOldShrine(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+  tone = 0x8b867e,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  const base = ctx.part(new THREE.DodecahedronGeometry(0.42, 0), tone, opts);
+  base.scale.set(1.1, 0.55, 0.95);
+  base.position.y = 0.2;
+  const pillar = ctx.part(new THREE.BoxGeometry(0.46, 1.35, 0.42), tone, opts);
+  pillar.position.set(0.08, 0.94, 0);
+  pillar.rotation.z = -0.09;
+  pillar.rotation.y = 0.18;
+  const cap = ctx.part(new THREE.BoxGeometry(0.72, 0.18, 0.58), 0x77726b, opts);
+  cap.position.set(0.03, 1.66, 0);
+  cap.rotation.set(0.08, 0.18, 0.14);
+  g.add(base, pillar, cap);
+  // Mossy overgrowth draped over the old stone.
+  for (const [x, y, z, sx] of [
+    [-0.16, 0.5, 0.24, 0.34],
+    [0.2, 1.2, 0.22, 0.28],
+    [0.15, 1.74, -0.1, 0.3],
+  ] as const) {
+    const moss = ctx.part(new THREE.SphereGeometry(0.16, 7, 5), 0x557c3a, {
+      ...opts,
+      castShadow: false,
+    });
+    moss.scale.set(sx * 2.4, 0.35, 1.4);
+    moss.position.set(x, y, z);
+    g.add(moss);
+  }
+  // Hanging crooked wooden plaque: "BIG WHOOSH '98".
+  const arm = ctx.part(new THREE.BoxGeometry(0.7, 0.08, 0.08), 0x6f533c, opts);
+  arm.position.set(0.33, 1.48, 0.16);
+  arm.rotation.z = -0.12;
+  g.add(arm);
+  const plaqueMat = ctx.textMaterial("BIG WHOOSH '98", 384, 128, {
+    bg: '#cba878',
+    fg: '#3c2614',
+    border: '#6b4627',
+    font: 'bold 54px Trebuchet MS, Arial, sans-serif',
+  });
+  const plaque = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(0.78, 0.28)), plaqueMat);
+  plaque.position.set(0.42, 1.31, 0.21);
+  plaque.rotation.z = -0.1;
+  g.add(plaque);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addClosedBarrier(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  // Tilted A-frame sawhorse legs, one snapped and splayed.
+  for (const [x, rz, y] of [
+    [-0.78, 0.38, 0.38],
+    [0.82, -0.32, 0.38],
+    [-0.42, -0.5, 0.24],
+    [0.52, 0.64, 0.27],
+  ] as const) {
+    const leg = ctx.part(new THREE.BoxGeometry(0.12, 0.95, 0.12), 0x8a6238, opts);
+    leg.position.set(x, y, 0);
+    leg.rotation.z = rz;
+    g.add(leg);
+  }
+  const beam = ctx.part(new THREE.BoxGeometry(1.78, 0.14, 0.12), 0x7a5539, opts);
+  beam.position.set(0, 0.84, 0);
+  beam.rotation.z = 0.02;
+  g.add(beam);
+  const board = ctx.part(new THREE.BoxGeometry(1.95, 0.52, 0.09), 0x9c6b3c, opts);
+  board.position.set(0.08, 0.7, 0.08);
+  board.rotation.z = -0.2;
+  g.add(board);
+  const faceMat = ctx.textMaterial('TRAIL CLOSED', 512, 128, {
+    bg: '#f0dfb7',
+    fg: '#8a2b22',
+    border: '#8a2b22',
+    font: 'bold 68px Trebuchet MS, Arial, sans-serif',
+  });
+  const face = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(1.82, 0.4)), faceMat);
+  face.position.set(0.08, 0.71, 0.135);
+  face.rotation.z = -0.2;
+  g.add(face);
+  // Snow/ice shards caught in the broken barrier.
+  const shard = ctx.part(new THREE.ConeGeometry(0.18, 0.42, 5), 0xdceaf5, { ...opts, castShadow: false });
+  shard.position.set(-0.74, 0.66, 0.12);
+  shard.rotation.z = 0.45;
+  g.add(shard);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addIncidentBoard(
+  decor: THREE.Object3D,
+  group: THREE.Group,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+): IncidentBoardState {
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  const body = new THREE.Group();
+  body.name = 'incidentBoard';
+  for (const x of [-1.02, 1.02]) {
+    const post = ctx.part(new THREE.BoxGeometry(0.15, 2.18, 0.15), 0x7a5539, opts);
+    post.position.set(x, 1.09, 0);
+    body.add(post);
+  }
+  const header = ctx.part(new THREE.BoxGeometry(2.48, 0.54, 0.12), 0x9c6b3c, opts);
+  header.position.set(0, 1.82, 0);
+  body.add(header);
+  const headerMat = ctx.textMaterial('DAYS SINCE LAST INCIDENT', 768, 128, {
+    bg: '#e7d2a2',
+    fg: '#4b2c17',
+    border: '#5b3a1e',
+    font: 'bold 58px Trebuchet MS, Arial, sans-serif',
+  });
+  const headerFace = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(2.36, 0.42)), headerMat);
+  headerFace.position.set(0, 1.82, 0.066);
+  body.add(headerFace);
+  const frame = ctx.part(new THREE.BoxGeometry(0.78, 0.84, 0.12), 0x6f4729, opts);
+  frame.position.set(0, 1.08, 0);
+  body.add(frame);
+  const recess = ctx.part(new THREE.BoxGeometry(0.62, 0.68, 0.04), 0x3f2c20, { ...opts, castShadow: false });
+  recess.position.set(0, 1.08, 0.05);
+  body.add(recess);
+  body.position.set(wx, wy - 0.04, wz);
+  decor.add(body);
+
+  // Animated hinged number tile: front shows 1, back shows 0 after the first death.
+  // Proud enough of the recess face to avoid Z-fighting at camera distance.
+  const pivot = new THREE.Group();
+  pivot.name = 'incidentBoardTile';
+  pivot.position.set(wx, wy - 0.04 + 1.08, wz + 0.105);
+  const tile = new THREE.Group();
+  tile.position.y = 0;
+  const tileGeo = ctx.trackGeo(new THREE.PlaneGeometry(0.58, 0.64));
+  const faceOne = ctx.textMaterial('1', 256, 256, {
+    bg: '#ffe9a8',
+    fg: '#3e2715',
+    border: '#8b5a2d',
+    font: 'bold 170px Trebuchet MS, Arial, sans-serif',
+  });
+  const faceZero = ctx.textMaterial('0', 256, 256, {
+    bg: '#ffe9a8',
+    fg: '#b83227',
+    border: '#8b5a2d',
+    font: 'bold 170px Trebuchet MS, Arial, sans-serif',
+  });
+  const front = new THREE.Mesh(tileGeo, faceOne);
+  front.position.z = 0.004;
+  const back = new THREE.Mesh(tileGeo, faceZero);
+  back.position.z = -0.004;
+  back.rotation.x = Math.PI;
+  tile.add(front, back);
+  pivot.add(tile);
+  group.add(pivot);
+  return { pivot, flipped: false, flipAge: 0, wobbleAge: Infinity };
+}
+
 function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap) {
   const ridge = biomes.at(spawnX) === 'ridge';
   const tone = ridge ? 0x9fa9b8 : 0x8d857b;
@@ -179,8 +632,30 @@ function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes
   });
 }
 
+interface IncidentBoardState {
+  pivot: THREE.Group;
+  flipped: boolean;
+  flipAge: number;
+  wobbleAge: number;
+}
+
+interface SignRibbonState {
+  x: number;
+  y: number;
+  z: number;
+  phase: number;
+  whip: number;
+}
+
+export interface VignettesView {
+  update(t: number, sim?: Sim): void;
+  onEvents(events: readonly SimEvent[]): void;
+  reset(): void;
+  dispose(): void;
+}
+
 /**
- * Handcrafted environmental storytelling vignettes kept behind z = -3.6 so they
+ * Handcrafted environmental storytelling vignettes kept behind z = -3.7 so they
  * never collide with Gary (z = 0), shrines (-1.3), graves (-1.95), spooked bears (-2.65),
  * or the summit flag (-3.35).
  */
@@ -189,10 +664,12 @@ export function buildVignettes(
   group: THREE.Group,
   decor: THREE.Group,
   biomes: BiomeMap = new BiomeMap(sim.level.biomes),
-): { update(t: number): void; dispose(): void } {
+): VignettesView {
   const terrainY = (sx: number) => toY(sim.terrain.heightAt(sx));
   const disposables: (() => void)[] = [];
+  const ctx = createPropCtx(disposables);
   const level = sim.level;
+  const incidentBoards: IncidentBoardState[] = [];
 
   // Comic trail signs (kept in `group` because each board owns a unique CanvasTexture).
   for (const s of level.signs ?? []) {
@@ -231,6 +708,20 @@ export function buildVignettes(
       addSnappedTrunk(decor, toX(p.x), terrainY(p.x), -3.9, st, p.tone);
     } else if (p.kind === 'cairn') {
       addCairn(decor, toX(p.x), terrainY(p.x), -3.8, p.tone ?? 0x93908c, st, 1.05);
+    } else if (p.kind === 'incidentBoard') {
+      incidentBoards.push(addIncidentBoard(decor, group, toX(p.x), terrainY(p.x), -3.92, st, ctx));
+    } else if (p.kind === 'clawedPost') {
+      addClawedPost(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
+    } else if (p.kind === 'singedGear') {
+      addSingedGear(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx, p.tone);
+    } else if (p.kind === 'flattenedCamp') {
+      addFlattenedCamp(decor, toX(p.x), terrainY(p.x), -4.0, st, ctx);
+    } else if (p.kind === 'bentSign') {
+      addBentSign(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
+    } else if (p.kind === 'oldShrine') {
+      addOldShrine(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx, p.tone);
+    } else if (p.kind === 'closedBarrier') {
+      addClosedBarrier(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
     }
   }
 
@@ -265,6 +756,60 @@ export function buildVignettes(
     charred.position.set(toX(charredX), terrainY(charredX) - 0.05, -4.3);
     charred.rotation.z = -0.14;
     decor.add(charred);
+  }
+
+  // Small fluttering cloth ribbons pinned to trail sign edges (one instanced draw call).
+  const signs = level.signs ?? [];
+  const ribbonStates: SignRibbonState[] = [];
+  let ribbonInst: THREE.InstancedMesh | null = null;
+  if (signs.length > 0) {
+    const ribbonShape = new THREE.Shape();
+    ribbonShape.moveTo(0, 0);
+    ribbonShape.lineTo(0.3, -0.02);
+    ribbonShape.lineTo(0.07, -0.2);
+    ribbonShape.lineTo(0.02, -0.24);
+    ribbonShape.closePath();
+    const ribbonGeo = ctx.trackGeo(new THREE.ShapeGeometry(ribbonShape));
+    const ribbonMat = new THREE.MeshToonMaterial({
+      color: 0xffffff,
+      gradientMap: toonRamp,
+      side: THREE.DoubleSide,
+    });
+    disposables.push(() => ribbonMat.dispose());
+    ribbonInst = new THREE.InstancedMesh(ribbonGeo, ribbonMat, signs.length);
+    ribbonInst.castShadow = false;
+    ribbonInst.receiveShadow = false;
+    ribbonInst.frustumCulled = false;
+    const colors = [0x5bc0eb, 0xff6b57, 0xffd23f, 0xfff3d6, 0x2a9d8f];
+    const col = new THREE.Color();
+    const mat4 = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scale = new THREE.Vector3(1, 1, 1);
+    signs.forEach((s, i) => {
+      const boardW = s.width ?? 2.2;
+      const rotZ = s.rotZ ?? 0;
+      const ox = boardW * 0.5 + 0.03;
+      const oy = 1.42;
+      const cos = Math.cos(rotZ);
+      const sin = Math.sin(rotZ);
+      const state: SignRibbonState = {
+        x: toX(s.x) + ox * cos - oy * sin,
+        y: terrainY(s.x) - 0.04 + ox * sin + oy * cos,
+        z: -3.63,
+        phase: i * 1.37 + 0.4,
+        whip: 0,
+      };
+      ribbonStates.push(state);
+      pos.set(state.x, state.y, state.z);
+      mat4.compose(pos, quat.identity(), scale);
+      ribbonInst!.setMatrixAt(i, mat4);
+      ribbonInst!.setColorAt(i, col.setHex(colors[i % colors.length]));
+    });
+    ribbonInst.instanceMatrix.needsUpdate = true;
+    if (ribbonInst.instanceColor) ribbonInst.instanceColor.needsUpdate = true;
+    group.add(ribbonInst);
+    disposables.push(() => ribbonInst!.dispose());
   }
 
   // Summit prayer flags strung around the finish line.
@@ -330,9 +875,9 @@ export function buildVignettes(
   if (flagInst.instanceColor) flagInst.instanceColor.needsUpdate = true;
   // Tight bounding sphere around the prayer-flag span so Three.js frustum-culls them away from the summit.
   const midX = (pLeftX + pRightX) * 0.5;
-  const midY = (pLeftY + pRightY) * 0.5 + 1.4;
+  const flagMidY = (pLeftY + pRightY) * 0.5 + 1.4;
   const radius = Math.hypot(pRightX - pLeftX, pRightY - pLeftY) * 0.5 + 1.5;
-  flagInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(midX, midY, -3.9), radius);
+  flagInst.boundingSphere = new THREE.Sphere(new THREE.Vector3(midX, flagMidY, -3.9), radius);
   group.add(flagInst);
   disposables.push(
     () => flagGeo.dispose(),
@@ -351,15 +896,108 @@ export function buildVignettes(
   crownSideR.position.set(toX(crownX + 44), terrainY(crownX + 44) - 0.12, -4.45);
   decor.add(crownBase, crownSideL, crownSideR);
 
+  let lastT: number | null = null;
+  let flagWhip = 0;
+  const ribbonPos = new THREE.Vector3();
+  const ribbonScale = new THREE.Vector3(1, 1, 1);
+  const ribbonEuler = new THREE.Euler();
+
   return {
-    update(t: number) {
+    onEvents(events: readonly SimEvent[]) {
+      for (const e of events) {
+        if (e.type === 'death') {
+          for (const b of incidentBoards) {
+            if (!b.flipped) {
+              b.flipped = true;
+              b.flipAge = 0;
+              b.wobbleAge = 0;
+            } else {
+              b.wobbleAge = 0;
+            }
+          }
+        } else if (e.type === 'gust') {
+          const norm = Math.max(0.25, Math.min(1.3, e.strength / Math.max(0.1, POWERS.gust.maxStrength)));
+          if (Math.abs(e.x - level.summitX) <= 720) {
+            flagWhip = Math.max(flagWhip, norm);
+          }
+          for (const r of ribbonStates) {
+            if (Math.abs(fromX(r.x) - e.x) <= 450) r.whip = Math.max(r.whip, norm);
+          }
+        }
+      }
+    },
+    reset() {
+      for (const b of incidentBoards) {
+        b.flipped = false;
+        b.flipAge = 0;
+        b.wobbleAge = Infinity;
+        b.pivot.rotation.x = 0;
+      }
+      flagWhip = 0;
+      for (const r of ribbonStates) r.whip = 0;
+      lastT = null;
+    },
+    update(t: number, activeSim?: Sim) {
+      const dt = lastT === null ? 0.016 : Math.min(0.1, Math.max(0, t - lastT));
+      lastT = t;
+
+      // Incident counter flips from 1 to 0 on first death, then wobbles on later deaths.
+      const smooth = (p: number) => p * p * (3 - 2 * p);
+      for (const b of incidentBoards) {
+        if (!b.flipped) {
+          b.pivot.rotation.x = 0;
+          continue;
+        }
+        b.flipAge += dt;
+        b.wobbleAge += dt;
+        let angle = -Math.PI * smooth(Math.min(1, b.flipAge / 0.5));
+        if (b.flipAge >= 0.5) {
+          const settle = b.flipAge - 0.5;
+          angle += Math.exp(-4.5 * settle) * Math.sin(15 * settle) * 0.26;
+        }
+        if (b.flipAge >= 0.5 && b.wobbleAge < 1.1) {
+          angle += Math.exp(-5 * b.wobbleAge) * Math.sin(17 * b.wobbleAge) * 0.22;
+        }
+        b.pivot.rotation.x = angle;
+      }
+
+      const wind = activeSim && activeSim.wind.phase === 'blow' ? activeSim.wind.strength : 0;
+      const windDir = activeSim?.wind.dir ?? -1;
+      flagWhip = Math.max(0, flagWhip - dt * 1.7);
+      const flagBoost = Math.max(flagWhip, wind * 1.15);
       for (let i = 0; i < flagPts.length; i++) {
-        tmpEuler.set(Math.sin(t * 5.2 + i * 0.75) * 0.34, 0, Math.cos(t * 3.8 + i * 0.5) * 0.12);
+        const amp = 0.34 + flagBoost * 1.0;
+        const freq = 5.2 + flagBoost * 4.2;
+        tmpEuler.set(
+          Math.sin(t * freq + i * 0.75) * amp,
+          Math.sin(t * freq * 0.45 + i * 0.3) * flagBoost * 0.32,
+          Math.cos(t * (freq * 0.8) + i * 0.5) * 0.12 + windDir * flagBoost * 0.14,
+        );
         tmpQuat.setFromEuler(tmpEuler);
         tmpMat.compose(flagPts[i], tmpQuat, tmpScale);
         flagInst.setMatrixAt(i, tmpMat);
       }
       flagInst.instanceMatrix.needsUpdate = true;
+
+      if (ribbonInst) {
+        for (let i = 0; i < ribbonStates.length; i++) {
+          const r = ribbonStates[i];
+          r.whip = Math.max(0, r.whip - dt * 2.1);
+          const boost = Math.max(r.whip, wind * 0.9);
+          const amp = 0.26 + boost * 0.9;
+          const freq = 4.8 + boost * 4.0;
+          ribbonEuler.set(
+            Math.sin(t * freq * 0.42 + r.phase) * amp * 0.55,
+            Math.sin(t * freq + r.phase) * amp * 0.9,
+            -0.12 + Math.sin(t * freq * 0.7 + r.phase * 1.7) * amp * 0.45 + windDir * boost * 0.2,
+          );
+          ribbonQuat.setFromEuler(ribbonEuler);
+          ribbonPos.set(r.x, r.y, r.z);
+          tmpMat.compose(ribbonPos, ribbonQuat, ribbonScale);
+          ribbonInst.setMatrixAt(i, tmpMat);
+        }
+        ribbonInst.instanceMatrix.needsUpdate = true;
+      }
     },
     dispose() {
       for (const fn of disposables) fn();
@@ -367,3 +1005,6 @@ export function buildVignettes(
     },
   };
 }
+
+// Local scratch used only by ribbon matrix updates.
+const ribbonQuat = new THREE.Quaternion();

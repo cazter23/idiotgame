@@ -19,6 +19,11 @@ const SPRINT_TARGETS: SprintTargets = {
   silverSeconds: 48,
   goldSeconds: 40,
   deitySeconds: 33,
+  splits: [
+    { label: 'Pond Crossing', x: 1150 },
+    { label: 'Bear Ridge', x: 2250 },
+    { label: 'Boulder Slope', x: 3750 },
+  ],
 };
 
 const CASE_FILE: CaseFileDef = {
@@ -195,8 +200,13 @@ export function buildTutorialLevel(): LevelDef {
       { x: 4180, text: 'THIN AIR', subtitle: 'ALMOST SUN', snowy: true, width: 2.2, rotZ: 0.05 },
     ],
     props: [
+      { kind: 'incidentBoard', x: 140 },
+      { kind: 'clawedPost', x: 1560 },
       { kind: 'picnic', x: 1815, stumpX: 1760 },
+      { kind: 'oldShrine', x: 2500 },
+      { kind: 'flattenedCamp', x: 3330 },
       { kind: 'snappedTrunk', x: 3460 },
+      { kind: 'singedGear', x: 4310 },
       { kind: 'cairn', x: 4410, tone: 0xa2abb8 },
       { kind: 'cairn', x: 4680, tone: 0xa8b2c2 },
     ],

@@ -1,4 +1,4 @@
-import { BEEHIVE, GARY, POWERS, SYNERGY, TICK_MS } from '../config';
+import { BEEHIVE, GARY, POWERS, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { BeehiveDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -84,6 +84,11 @@ export class Beehive implements Hazard {
   threatens(g: Gary): boolean {
     if (!g.alive) return false;
     return this.state === 'swarm' || this.state === 'poking';
+  }
+
+  clutch(g: Gary): boolean {
+    if (this.removed || !g.alive) return false;
+    return this.state === 'swarm' && this.sting >= SKILL.clutchBeeFraction;
   }
 
   /** Knock the hanging hive out early (Sky Boulder impact or direct fall-through). Returns true if Bee Sabotage triggered. */

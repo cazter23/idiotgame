@@ -16,7 +16,7 @@ import {
 import { loadoutMeta, POWER_META, powerKeyHint, powerMousePrefix, touchShortcutHelp } from './power-meta';
 import { directionForKey, focusInDirection, type NavDirection } from './menu-nav';
 import { RunSummary } from './run-summary';
-import { formatSprintTime, nextSprintMedal, type SprintMedal } from './run-records';
+import { formatSprintTime, nextSprintMedal, type SprintMedal, type SprintRecord } from './run-records';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
 import './pause.css';
@@ -669,6 +669,11 @@ export class Pause {
     this.syncLevelPicker();
   }
 
+  /** Best saved Official Sprint record for a mountain, or null when it has no PB yet. */
+  getSprintBest(levelId: string): SprintRecord | null {
+    return this.summary.getSprintBest(levelId);
+  }
+
   /** True while the Settings keybind capture is listening for the next key. */
   get capturingKeybind() {
     return this.settingsPanel.isCapturingKey;
@@ -984,9 +989,10 @@ export class Pause {
       `<span class="pause-trail-gary" style="left:${(frac * 100).toFixed(1)}%" aria-hidden="true"></span>` +
       `<span class="pause-trail-sun" aria-hidden="true">${SUN_ICON}</span>`;
 
+    const clockMs = Math.round(sim.runTimeMs ?? sim.now);
     if (sprint) {
       const targets = sim.level.sprint;
-      const next = targets ? nextSprintMedal(Math.round(sim.now), targets) : null;
+      const next = targets ? nextSprintMedal(clockMs, targets) : null;
       const zeal = sim.gary.zeal;
       const factor = sim.gary.zealSpeedFactor(sim.now);
       const zealValue = zeal >= 1 ? 'MAX' : `${factor.toFixed(1)}×`;
@@ -1009,12 +1015,12 @@ export class Pause {
         }
       }
       this.stats.innerHTML =
-        statTileHtml('clock', 'Clock', formatSprintTime(sim.now)) +
+        statTileHtml('clock', 'Clock', formatSprintTime(clockMs)) +
         statTileHtml('zeal', 'Zeal', zealValue, '', zeal > 0 ? 'warm' : '') +
         statTileHtml('medal', 'Next medal', nextValue, nextSub) +
         statTileHtml('shrines', 'Shrines', String(sim.shrines.length));
     } else {
-      const sec = Math.floor(sim.now / 1000);
+      const sec = Math.floor(clockMs / 1000);
       const bestSub = sim.bestAlt > sim.altitude + 0.01 ? `best ${Math.round(sim.bestAlt)} m` : '';
       this.stats.innerHTML =
         statTileHtml('altitude', 'Altitude', `${Math.round(sim.altitude)} m`, bestSub) +

@@ -10,13 +10,6 @@ const lerp = THREE.MathUtils.lerp;
 
 /** More side-on while ragdolling, so the 3D limbs line up with the 2D physics. */
 const RAGDOLL_YAW = Math.PI / 2 - 0.45;
-const BREATH_GEO = new THREE.SphereGeometry(0.055, 6, 5);
-const BREATH_MAT = new THREE.MeshBasicMaterial({
-  color: 0xf4f9ff,
-  transparent: true,
-  opacity: 0.45,
-  depthWrite: false,
-});
 
 /**
  * Gary's animation. Alive: procedural poses driven by his sim state. Dead: the
@@ -29,8 +22,6 @@ export class GaryView {
   private titleTime = 0;
   private yaw = SIDE_YAW;
   private stars: THREE.Group;
-  private breath: THREE.Mesh[] = [];
-  private breathOrigin = new THREE.Vector3();
   private animation = new GaryAnimation();
   private shownInjuries = 0;
   /** Pancake squash: scales the whole rig about the ground point under him. */
@@ -56,13 +47,6 @@ export class GaryView {
     for (let i = 0; i < 3; i++) this.stars.add(makeStar(0.09));
     this.stars.visible = false;
     this.rig.root.add(this.stars);
-    // Pooled cold-ridge breath puffs (shared geo/mat, zero leaks).
-    for (let i = 0; i < 3; i++) {
-      const puff = new THREE.Mesh(BREATH_GEO, BREATH_MAT);
-      puff.visible = false;
-      scene.add(puff);
-      this.breath.push(puff);
-    }
     this.rig.root.updateMatrixWorld(true);
     this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
   }
@@ -94,7 +78,6 @@ export class GaryView {
     r.browR.rotation.z = -0.06;
     r.teeth.visible = false;
     r.mug.rotation.z = 0;
-    for (const p of this.breath) p.visible = false;
     this.animation = new GaryAnimation();
   }
 
@@ -105,7 +88,6 @@ export class GaryView {
 
     if (sim.ragdoll) {
       this.shadow.visible = false;
-      for (const p of this.breath) p.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
       this.updateStars(sim.ragdoll.kind !== 'drowned', t);
       return;
@@ -211,29 +193,6 @@ export class GaryView {
       const head = this.headBox.setFromObject(r.head);
       const floor = toY(sim.terrain.heightAt(fromX((head.min.x + head.max.x) / 2)));
       if (head.min.y < floor) r.root.position.y += floor - head.min.y;
-    }
-
-    // Frosty breath puffs on the high cold ridge.
-    const cold = g.alive && x >= sim.level.biomes.ridgeX - 150;
-    if (cold) {
-      r.mouth.getWorldPosition(this.breathOrigin);
-      const cycle = (t / 2.2) % 1;
-      for (let i = 0; i < this.breath.length; i++) {
-        const u = cycle - i * 0.13;
-        const puff = this.breath[i];
-        const show = u > 0 && u < 0.72;
-        puff.visible = show;
-        if (!show) continue;
-        const p = u / 0.72;
-        puff.scale.setScalar(Math.max(0.01, Math.sin(p * Math.PI) * (0.75 + p * 1.15)));
-        puff.position.set(
-          this.breathOrigin.x + g.facing * (0.1 + p * 0.55),
-          this.breathOrigin.y + p * 0.28 + Math.sin(p * 6 + i) * 0.03,
-          this.breathOrigin.z + 0.08,
-        );
-      }
-    } else {
-      for (const p of this.breath) p.visible = false;
     }
 
     this.updateStars(g.state === 'dazed', t);

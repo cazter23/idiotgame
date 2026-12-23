@@ -346,6 +346,8 @@ export class Atmosphere {
   lightIntensity = 1;
   /** 0 at base camp, 1 on the summit. */
   climb = 0;
+  /** Sunset Sprint twilight progress (0 in casual daytime, 0..1 as the Sprint sunset deepens). */
+  dusk = 0;
   /** The sun on screen: NDC position and radius in screen half-heights. */
   readonly sun = { x: 0, y: 0, radius: 0 };
   private tmp = new THREE.Vector3();
@@ -399,12 +401,15 @@ export class Atmosphere {
 
     if (sprintSunset !== undefined) {
       const s = THREE.MathUtils.clamp(sprintSunset, 0, 1);
+      this.dusk = s;
       const early = 0.18 + 0.44 * smooth(THREE.MathUtils.clamp(s / 0.55, 0, 1));
       const deep = smooth(THREE.MathUtils.clamp((s - 0.35) / 0.65, 0, 1));
       for (const k of COLOR_KEYS) this[k].lerp(SUNSET_EARLY[k], early).lerp(SUNSET_DEEP[k], deep * 0.74);
       this.sun.y = Math.max(0.06, this.sun.y - 0.18 * smooth(s));
       this.hemiIntensity = Math.max(1.05, this.hemiIntensity);
       this.lightIntensity = Math.max(1.85, this.lightIntensity);
+    } else {
+      this.dusk = 0;
     }
     return this;
   }

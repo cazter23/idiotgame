@@ -26,6 +26,7 @@ export interface GameSettings {
   hudControls: boolean;
   autoPause: boolean;
   swapMousePowers: boolean;
+  sprintGhost: boolean;
   touchHandedness: TouchHandedness;
   keybinds: Keybinds;
 }
@@ -68,6 +69,7 @@ export function defaultSettings(prefersReducedMotion = false): GameSettings {
     hudControls: true,
     autoPause: true,
     swapMousePowers: false,
+    sprintGhost: true,
     touchHandedness: 'right',
     keybinds: { ...DEFAULT_KEYBINDS },
   };
@@ -175,6 +177,7 @@ export function parseSettings(
       hudControls: readBool(saved.hudControls, base.hudControls),
       autoPause: readBool(saved.autoPause, base.autoPause),
       swapMousePowers: readBool(saved.swapMousePowers, base.swapMousePowers),
+      sprintGhost: readBool(saved.sprintGhost, base.sprintGhost),
       touchHandedness: readHandedness(saved.touchHandedness, base.touchHandedness),
       keybinds,
     };

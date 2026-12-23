@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, CHASM, GARY } from '../config';
+import { CAT, CHASM, GARY, SKILL } from '../config';
 import type { ChasmDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -61,6 +61,10 @@ export class Chasm implements Hazard {
       Matter.Body.setVelocity(g.body, { x: 0, y: -CHASM.jumpVelocity });
     }
     return inside;
+  }
+
+  clutch(g: Gary): boolean {
+    return !this.removed && g.x >= this.def.x1 && g.x <= this.def.x2 && g.y > this.def.topY + SKILL.clutchChasmDrop;
   }
 
   update() {

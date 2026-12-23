@@ -70,6 +70,8 @@ let nextPillarId = 1;
  */
 export class GodPowers {
   energy: number = ENERGY.max;
+  /** Multiplier on all Faith costs (Devotion Tier 3 grants a discount). */
+  costScale = 1;
   readonly pillars: Pillar[] = [];
   readonly pending: PendingBoulder[] = [];
   readonly loadout: readonly PowerKind[];
@@ -90,6 +92,11 @@ export class GodPowers {
 
   has(kind: PowerKind): boolean {
     return this.equipped.has(kind);
+  }
+
+  /** Faith cost after active devotion discounts, rounded to a clean integer. */
+  effectiveCost(baseCost: number): number {
+    return Math.round(baseCost * this.costScale);
   }
 
   private spend(cost: number): boolean {
@@ -128,7 +135,7 @@ export class GodPowers {
     const cfg = POWERS.earth;
     const baseY = this.terrain.heightAt(x);
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
-    if (!this.spend(cfg.cost)) return;
+    if (!this.spend(this.effectiveCost(cfg.cost))) return;
     const now = this.clock.now;
     // Too many pillars: the oldest starts sinking.
     const live = this.pillars.filter((p) => p.phase !== 'sink');
@@ -149,7 +156,7 @@ export class GodPowers {
   /** Drop a boulder from the heavens at x. */
   dropBoulder(x: number) {
     if (!this.has('boulder')) return;
-    if (!this.spend(POWERS.boulder.cost)) return;
+    if (!this.spend(this.effectiveCost(POWERS.boulder.cost))) return;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
     this.hooks.onUse('boulder');
@@ -165,7 +172,7 @@ export class GodPowers {
     const len = Math.hypot(dx, dy);
     if (len < 12 || now - this.lastGustAt < cfg.cooldownMs) return;
     const strength = gustStrength(len);
-    if (!this.spend(cfg.baseCost + strength * cfg.costPerStrength)) return;
+    if (!this.spend(this.effectiveCost(cfg.baseCost + strength * cfg.costPerStrength))) return;
     this.lastGustAt = now;
     this.hooks.onGust(x0, y0, dx / len, dy / len, strength);
     this.hooks.onUse('gust');
@@ -228,10 +235,10 @@ export class GodPowers {
     this.energy = Math.min(ENERGY.max, this.energy + SHRINES.refill);
   }
 
-  update(now: number, shrines: number, faithRegenMult = 1) {
+  update(now: number, shrines: number, faithRegenMult = 1, devotionRegen = 0) {
     const dt = TICK_MS;
     const shrineBonus = Math.min(shrines * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
-    const regen = (ENERGY.regenPerSec + shrineBonus) * faithRegenMult;
+    const regen = (ENERGY.regenPerSec + shrineBonus) * faithRegenMult + Math.max(0, devotionRegen);
     this.energy = Math.min(ENERGY.max, this.energy + (regen * dt) / 1000);
 
     const cfg = POWERS.earth;

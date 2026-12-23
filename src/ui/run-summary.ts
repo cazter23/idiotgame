@@ -1,8 +1,12 @@
+import type { SprintSplitDef } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
 import { activeBonusChallenges, activeChallenges } from './challenges';
+import { saveSprintGhost, clearSprintGhosts } from './sprint-ghost';
 import {
   SPRINT_BESTS_KEY,
+  evaluateSplitDelta,
+  formatSplitDelta,
   formatSprintTime,
   nextSprintMedal,
   parseAllSprintRecords,
@@ -37,6 +41,7 @@ export class RunSummary {
     } catch {
       // Ignore storage errors when storage is unavailable.
     }
+    clearSprintGhosts();
   }
 
   getAllBests(): RecordsByLevel {
@@ -81,7 +86,7 @@ export class RunSummary {
     const isPractice = !recordEligible;
     const modes = activeChallenges(sim.modifiers);
     recordEligible = recordEligible && modes.length === 0;
-    const elapsedMs = Math.round(sim.now);
+    const elapsedMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
     const levelId = sim.level.id;
     this.bestsByLevel = this.readAllBests();
     let bests: RunRecords | null = this.bestsByLevel[levelId] ?? null;
@@ -138,6 +143,7 @@ export class RunSummary {
               ${value('Fastest climb', formatClimbTime(bests.fastestMs), newTime)}
               ${value('Fewest deaths', bests.fewestDeaths, newDeaths)}
             </dl>` : '<p>Finish a standard climb to set a best.</p>'}
+            ${skillRecap(sim)}
           </div>
           <div class="run-causes">
             <h2>Gary’s Pantheon</h2>
@@ -152,7 +158,7 @@ export class RunSummary {
   }
 
   private showSprint(sim: Sim, recordEligible: boolean) {
-    const elapsedMs = Math.round(sim.now);
+    const elapsedMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
     const targets = sim.level.sprint;
     const modifiers = sim.modifiers ?? {};
     const official =
@@ -168,10 +174,29 @@ export class RunSummary {
     const bonusTags = activeBonusChallenges(modifiers);
     let newPB = false;
     this.sprintBestsByLevel = this.readAllSprintBests();
+    const previous = this.sprintBestsByLevel[sim.level.id] ?? null;
+    const splitDefs: readonly SprintSplitDef[] = sim.sprintSplits ?? [];
+    const splitTimes = [...(sim.sprintSplitTimes ?? [])];
+    const splitSegments = [...(sim.sprintSegmentTimes ?? [])];
+    const completedSegments = typeof sim.completedSprintSegments === 'function'
+      ? sim.completedSprintSegments()
+      : [...splitSegments];
+    const finalSegment = completedSegments[splitDefs.length]
+      ?? (splitTimes.length ? elapsedMs - (splitTimes[splitDefs.length - 1] ?? 0) : elapsedMs);
+    const currentSegments = splitDefs.map((_, i) => {
+      const time = splitTimes[i];
+      if (splitSegments[i] !== undefined) return splitSegments[i];
+      if (time === undefined) return 0;
+      return time - (splitTimes[i - 1] ?? 0);
+    });
+    currentSegments.push(finalSegment);
 
     if (official) {
       const candidate: SprintRecord = { fastestMs: elapsedMs, medal, peakZeal, featherLandings };
-      const previous = this.sprintBestsByLevel[sim.level.id] ?? null;
+      if (splitDefs.length > 0 && splitTimes.length >= splitDefs.length) {
+        candidate.splits = splitTimes.slice(0, splitDefs.length);
+        candidate.bestSegments = currentSegments.slice(0, splitDefs.length + 1);
+      }
       const result = updateSprintRecord(previous, candidate);
       this.sprintBestsByLevel[sim.level.id] = result.record;
       newPB = result.newBest;
@@ -180,7 +205,14 @@ export class RunSummary {
       } catch {
         // Keep the record for this session when storage is unavailable.
       }
+      if (newPB && Array.isArray(sim.ghostSamples)) {
+        saveSprintGhost(sim.level.id, elapsedMs, sim.ghostSamples);
+      }
     }
+
+    const splitsHtml = splitDefs.length > 0
+      ? sprintSplitBreakdown(splitDefs, splitTimes, currentSegments, elapsedMs, previous)
+      : '';
 
     const next = targets ? nextSprintMedal(elapsedMs, targets) : null;
     const nextText = next
@@ -235,10 +267,12 @@ export class RunSummary {
       ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
       <details>
         <summary>Sprint details &amp; incident log</summary>
+        ${splitsHtml}
         <div class="run-details">
           <div>
             <h2>Sprint summary</h2>
             <p>${official ? 'Official One Life run on the canonical seed.' : 'Practice or modifier run — bonus tags only, no Official Sprint PB.'}</p>
+            ${skillRecap(sim)}
           </div>
           <div class="run-causes">
             <h2>Gary’s Pantheon</h2>
@@ -315,6 +349,82 @@ function sprintMedalIcon(medal: SprintMedal | null) {
     `</svg>`;
 }
 
+function sprintSplitBreakdown(
+  splitDefs: readonly SprintSplitDef[],
+  splitTimes: readonly number[],
+  currentSegments: readonly number[],
+  elapsedMs: number,
+  previous: SprintRecord | null,
+): string {
+  const rows: string[] = [];
+  for (let i = 0; i < splitDefs.length; i++) {
+    const time = splitTimes[i];
+    const segment = currentSegments[i] ?? 0;
+    const split = splitDefs[i];
+    if (time === undefined) {
+      rows.push(
+        `<tr><th scope="row">${escapeHtml(split.label)}</th><td>—</td><td>—</td><td>—</td></tr>`,
+      );
+      continue;
+    }
+    const { deltaMs, gold } = evaluateSplitDelta(i, time, segment, previous);
+    rows.push(
+      `<tr${gold ? ' class="is-gold-split"' : ''}>` +
+      `<th scope="row">${escapeHtml(split.label)}</th>` +
+      `<td class="split-time">${formatSprintTime(time)}</td>` +
+      `<td class="split-seg">${formatSegmentTime(segment)}</td>` +
+      `<td class="split-vs-pb">${splitDeltaCell(deltaMs, gold)}</td>` +
+      `</tr>`,
+    );
+  }
+  const finalSegment = currentSegments[splitDefs.length] ?? elapsedMs;
+  const prevBest = previous?.bestSegments?.[splitDefs.length];
+  const finalGold = prevBest !== undefined && finalSegment < prevBest;
+  const finalDelta = previous ? elapsedMs - previous.fastestMs : null;
+  rows.push(
+    `<tr class="is-summit${finalGold ? ' is-gold-split' : ''}">` +
+    `<th scope="row">Summit</th>` +
+    `<td class="split-time">${formatSprintTime(elapsedMs)}</td>` +
+    `<td class="split-seg">${formatSegmentTime(finalSegment)}</td>` +
+    `<td class="split-vs-pb">${splitDeltaCell(finalDelta, finalGold)}</td>` +
+    `</tr>`,
+  );
+  return (
+    `<div class="sprint-splits-block">` +
+    `<h2>Split breakdown</h2>` +
+    `<table class="sprint-splits-table">` +
+    `<thead><tr><th scope="col">Split</th><th scope="col">Time</th><th scope="col">Seg</th><th scope="col">vs PB</th></tr></thead>` +
+    `<tbody>${rows.join('')}</tbody>` +
+    `</table>` +
+    `</div>`
+  );
+}
+
+function splitDeltaCell(deltaMs: number | null, gold: boolean): string {
+  const parts: string[] = [];
+  if (deltaMs !== null) {
+    const cls = deltaMs < 0 ? 'is-ahead' : deltaMs > 0 ? 'is-behind' : 'is-even';
+    parts.push(`<span class="split-delta ${cls}">${formatSplitDelta(deltaMs)}</span>`);
+  } else if (!gold) {
+    parts.push('<span class="split-delta is-empty">—</span>');
+  }
+  if (gold) parts.push('<span class="split-gold">★ Gold</span>');
+  return parts.join(' ');
+}
+
+function formatSegmentTime(ms: number): string {
+  return `${(Math.max(0, ms) / 1000).toFixed(2)} s`;
+}
+
+function escapeHtml(text: string): string {
+  return text
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 function sprintMedalBar(medal: SprintMedal | null, nextMedal: SprintMedal | null) {
   const achievedIndex = medal ? MEDAL_TIERS.indexOf(medal) : -1;
   return (
@@ -330,4 +440,14 @@ function sprintMedalBar(medal: SprintMedal | null, nextMedal: SprintMedal | null
 
 function value(label: string, result: string | number, newBest = false) {
   return `<div><dt>${label}</dt><dd>${result}${newBest ? '<strong>New best!</strong>' : ''}</dd></div>`;
+}
+
+function skillRecap(sim: Sim): string {
+  const clutchSaves = sim.clutchSaves ?? 0;
+  const bestDevotion = sim.bestDevotionStreak ?? 0;
+  if (clutchSaves <= 0 && bestDevotion <= 0) return '';
+  const rows: string[] = [];
+  if (clutchSaves > 0) rows.push(value('Clutch saves', clutchSaves));
+  if (bestDevotion > 0) rows.push(value('Best devotion streak', bestDevotion));
+  return `<dl class="run-values skill-recap">${rows.join('')}</dl>`;
 }

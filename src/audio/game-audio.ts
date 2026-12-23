@@ -75,6 +75,11 @@ export class GameAudio {
     this.mixer?.update(sim, events);
   }
 
+  /** Positional scatter-bird wing flutter, mixed on the SFX bus so mute and SFX volume apply. */
+  birdFlutter(x: number) {
+    this.mixer?.birdFlutter(x);
+  }
+
   /** Switches between menu music, active climb audio, and mid-climb pause (muting gameplay while keeping menu clicks live). */
   setMode(mode: AudioMode) {
     if (mode === 'climb') this.loader.startTier2();
@@ -150,6 +155,11 @@ export class AudioMixer {
     this.musicBus.gain.setTargetAtTime(mix.music, now, MIX.fade);
     this.sfxBus.gain.setTargetAtTime(mix.sfx, now, MIX.fade);
     this.voiceBus.gain.setTargetAtTime(mix.voice, now, MIX.fade);
+  }
+
+  birdFlutter(x: number) {
+    if (this.mode === 'paused' || this.context.state !== 'running') return;
+    this.sfx.birdFlutter(x);
   }
 
   update(sim: Sim, events: readonly SimEvent[]) {

@@ -5,10 +5,14 @@ import type { Atmosphere } from './atmosphere';
 import { bakeStatic } from './bake';
 import { BiomeMap, type BiomePalette } from './biomes';
 import { fromX, toX, toY } from './coords';
-import { toon, toonRamp, toonVertexColors } from './materials';
+import { toon, toonRamp, toonVertexColors, part } from './materials';
 import { seededRng } from './rng';
 
 type QualityLevel = 'low' | 'medium' | 'high';
+const _smokePos = new THREE.Vector3();
+const _smokeScale = new THREE.Vector3();
+const _smokeQuat = new THREE.Quaternion();
+const _smokeMat = new THREE.Matrix4();
 const midgroundByScene = new WeakMap<THREE.Scene, MidgroundView>();
 
 /** Forward WorldView quality preset changes to the MidgroundView registered on the same scene. */
@@ -100,12 +104,18 @@ export class MidgroundView {
   private mistMesh: THREE.Mesh | null = null;
   private mistBaseY = 0;
   private decorGroup: THREE.Group | null = null;
+  private cableCar: THREE.Group | null = null;
+  private cableFrom = new THREE.Vector3();
+  private cableTo = new THREE.Vector3();
+  private cabinSmoke: THREE.InstancedMesh | null = null;
+  private cabinSmokeOrigin = new THREE.Vector3();
   private quality: QualityLevel = 'high';
   private levelId = '';
   private disposables: (() => void)[] = [];
 
   constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes), build = true) {
     scene.add(this.group);
+    this.group.name = 'midgroundView';
     midgroundByScene.set(scene, this);
     if (build) this.build(sim, biomes);
   }
@@ -131,6 +141,8 @@ export class MidgroundView {
     this.farClouds = null;
     this.mistMesh = null;
     this.decorGroup = null;
+    this.cableCar = null;
+    this.cabinSmoke = null;
   }
 
   private addBaked(root: THREE.Object3D, chunkWidth: number) {
@@ -242,12 +254,132 @@ export class MidgroundView {
         decor.add(crag);
       }
     }
+    const cable = sim.level.midground?.cableCar;
+    const cabinX = sim.level.midground?.cabinX;
+    const extraGeos: THREE.BufferGeometry[] = [];
+    if (cable && cable.x2 > cable.x1) {
+      const ax = toX(cable.x1);
+      const bx = toX(cable.x2);
+      const ay = terrainAt(cable.x1) + 4.4;
+      const by = terrainAt(cable.x2) + 5.0;
+      this.cableFrom.set(ax, ay, -18);
+      this.cableTo.set(bx, by, -18);
+      const dx = bx - ax;
+      const dy = by - ay;
+      const span = Math.hypot(dx, dy);
+      const wireGeo = new THREE.CylinderGeometry(0.035, 0.035, span, 5);
+      extraGeos.push(wireGeo);
+      const wire = part(wireGeo, 0x4a566a, { outline: false, castShadow: false });
+      wire.castShadow = false;
+      wire.receiveShadow = false;
+      wire.position.set((ax + bx) * 0.5, (ay + by) * 0.5, -18);
+      wire.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+      decor.add(wire);
+      // Two slim pylons framing the wire line.
+      const pylonGeo = new THREE.CylinderGeometry(0.07, 0.11, 1, 5);
+      extraGeos.push(pylonGeo);
+      for (const [px, topY, sx] of [
+        [ax, ay, cable.x1],
+        [bx, by, cable.x2],
+      ] as const) {
+        const baseY = terrainAt(sx) - 0.3;
+        const h = Math.max(1, topY - baseY + 0.35);
+        const pylon = part(pylonGeo, 0x3d485b, { outline: false, castShadow: false });
+        pylon.castShadow = false;
+        pylon.receiveShadow = false;
+        pylon.scale.y = h;
+        pylon.position.set(px, baseY + h * 0.5, -18);
+        decor.add(pylon);
+      }
+    }
+    if (cabinX !== undefined) {
+      const cx = toX(cabinX);
+      const cy = terrainAt(cabinX) + nearHeight(cabinX) - 0.28;
+      const cabin = new THREE.Group();
+      const bodyGeo = new THREE.BoxGeometry(1.15, 0.82, 0.86);
+      const roofGeo = new THREE.ConeGeometry(0.92, 0.55, 4);
+      const winGeo = new THREE.BoxGeometry(0.36, 0.24, 0.04);
+      const chimneyGeo = new THREE.BoxGeometry(0.14, 0.45, 0.14);
+      extraGeos.push(bodyGeo, roofGeo, winGeo, chimneyGeo);
+      const body = part(bodyGeo, 0x6e4d3d, { outline: false, castShadow: false });
+      body.castShadow = false;
+      body.receiveShadow = false;
+      const roof = part(roofGeo, 0x3d3b4c, { outline: false, castShadow: false });
+      roof.rotation.y = Math.PI / 4;
+      roof.position.y = 0.67;
+      roof.castShadow = false;
+      roof.receiveShadow = false;
+      const windowMesh = new THREE.Mesh(winGeo, toon(0xffd26a, { emissive: 0xffb340 }));
+      windowMesh.position.set(0.05, 0.05, 0.45);
+      const chimney = part(chimneyGeo, 0x555264, { outline: false, castShadow: false });
+      chimney.position.set(-0.32, 0.86, -0.12);
+      chimney.castShadow = false;
+      chimney.receiveShadow = false;
+      cabin.add(body, roof, windowMesh, chimney);
+      cabin.position.set(cx, cy, -25.2);
+      cabin.rotation.y = -0.22;
+      decor.add(cabin);
+      this.cabinSmokeOrigin.set(cx - 0.32, cy + 1.08, -25.1);
+    }
     this.decorGroup = this.addBaked(decor, 48);
+    this.decorGroup.name = 'midgroundDecor';
     this.decorGroup.visible = this.quality !== 'low';
     coneBot.dispose();
     coneTop.dispose();
     trunkGeo.dispose();
     cragGeo.dispose();
+    for (const geo of extraGeos) geo.dispose();
+
+    if (cable && cable.x2 > cable.x1) {
+      const car = new THREE.Group();
+      const hangerGeo = new THREE.CylinderGeometry(0.025, 0.025, 0.5, 4);
+      const cabGeo = new THREE.BoxGeometry(0.56, 0.36, 0.38);
+      const glowGeo = new THREE.PlaneGeometry(0.34, 0.16);
+      const hanger = part(hangerGeo, 0x3d4656, { outline: false, castShadow: false });
+      hanger.position.y = 0.25;
+      hanger.castShadow = false;
+      hanger.receiveShadow = false;
+      const cab = part(cabGeo, 0x414c60, { outline: false, castShadow: false });
+      cab.position.y = -0.1;
+      cab.castShadow = false;
+      cab.receiveShadow = false;
+      const glowMat = new THREE.MeshBasicMaterial({ color: 0xffdf8a, side: THREE.DoubleSide });
+      const glow = new THREE.Mesh(glowGeo, glowMat);
+      glow.position.set(0, -0.08, 0.2);
+      car.add(hanger, cab, glow);
+      this.decorGroup.add(car);
+      this.cableCar = car;
+      this.disposables.push(() => {
+        hangerGeo.dispose();
+        cabGeo.dispose();
+        glowGeo.dispose();
+        glowMat.dispose();
+      });
+    }
+    if (cabinX !== undefined && this.decorGroup) {
+      const smokeCount = 5;
+      const smokeGeo = new THREE.SphereGeometry(0.12, 6, 4);
+      const smokeMat = new THREE.MeshToonMaterial({
+        color: 0xdde6ee,
+        gradientMap: toonRamp,
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      });
+      const smoke = new THREE.InstancedMesh(smokeGeo, smokeMat, smokeCount);
+      smoke.frustumCulled = false;
+      smoke.castShadow = false;
+      smoke.receiveShadow = false;
+      smoke.count = 0;
+      smoke.name = 'cabinSmoke';
+      this.decorGroup.add(smoke);
+      this.cabinSmoke = smoke;
+      this.disposables.push(
+        () => smokeGeo.dispose(),
+        () => smokeMat.dispose(),
+        () => smoke.dispose(),
+      );
+    }
 
     if (waterfallX !== undefined) this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX));
     if (towerX !== undefined) this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX));
@@ -423,6 +555,31 @@ export class MidgroundView {
     }
     if (this.nearClouds) this.nearClouds.position.x = Math.sin(t * 0.08) * 1.8;
     if (this.farClouds) this.farClouds.position.x = Math.cos(t * 0.06) * 2.4;
+    if (this.cableCar && this.quality !== 'low') {
+      const u = 0.5 - 0.5 * Math.cos(t * 0.065 + 0.4);
+      this.cableCar.position.set(
+        THREE.MathUtils.lerp(this.cableFrom.x, this.cableTo.x, u),
+        THREE.MathUtils.lerp(this.cableFrom.y, this.cableTo.y, u) - 0.22,
+        this.cableFrom.z,
+      );
+      this.cableCar.rotation.z = Math.sin(t * 1.1) * 0.05;
+    }
+    if (this.cabinSmoke && this.quality !== 'low') {
+      const count = this.cabinSmoke.count;
+      for (let i = 0; i < 5; i++) {
+        const u = (t * 0.13 + i / 5) % 1;
+        _smokePos.set(
+          this.cabinSmokeOrigin.x + Math.sin(u * 4.2 + i) * 0.08 + u * 0.22,
+          this.cabinSmokeOrigin.y + u * 1.85,
+          this.cabinSmokeOrigin.z + Math.cos(u * 3.4 + i) * 0.05,
+        );
+        _smokeScale.setScalar(Math.max(0.01, Math.sin(u * Math.PI) * (0.55 + u * 1.1)));
+        _smokeMat.compose(_smokePos, _smokeQuat, _smokeScale);
+        this.cabinSmoke.setMatrixAt(i, _smokeMat);
+      }
+      if (count !== 5) this.cabinSmoke.count = 5;
+      this.cabinSmoke.instanceMatrix.needsUpdate = true;
+    }
   }
 
   dispose() {

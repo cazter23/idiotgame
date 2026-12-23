@@ -222,6 +222,31 @@ function slipOnIce(p: Pose, g: Gary, t: number) {
   p.hatTilt += slip * 0.09 * wave;
 }
 
+function surfPose(p: Pose, g: Gary, t: number) {
+  const sway = Math.sin(t * 15);
+  const bob = Math.sin(t * 19);
+  p.yaw = SIDE_YAW * g.facing * 0.92;
+  p.bodyY = -0.12 + bob * 0.025;
+  p.bodyRotZ = clamp(-g.body.velocity.x * 0.035, -0.24, 0.24) + sway * 0.055;
+  p.lean = 0.42;
+  p.headTilt = -0.2;
+  p.hatTilt = 0.12 * sway;
+  p.hipL = 0.82 + sway * 0.05;
+  p.hipR = 0.56 - sway * 0.05;
+  p.knL = 1.38;
+  p.knR = 1.12;
+  p.bootL = -0.24;
+  p.bootR = -0.18;
+  p.shL = -0.28 + sway * 0.1;
+  p.shR = -0.28 - sway * 0.1;
+  p.shLz = 1.62 + sway * 0.16;
+  p.shRz = -1.58 + sway * 0.16;
+  p.elL = p.elR = -0.12;
+  p.mouthOpen = 0.9;
+  p.mouthWidth = 1.48;
+  p.pupil = 1.16;
+}
+
 /** Only visual history lives here. Time comes from the sim so pausing freezes every beat. */
 export class GaryAnimation {
   private fallSpeed = 0;
@@ -324,7 +349,8 @@ export class GaryAnimation {
       p.mouthOpen = 1;
       p.pupil = 1.4;
     }
-    if (ground && g.onIce && g.state !== 'notice') slipOnIce(p, g, t);
+    const surfing = g.isSurfing(now);
+    if (ground && g.onIce && g.state !== 'notice' && !surfing) slipOnIce(p, g, t);
     if (g.inWater && !g.diving) {
       p.shL = -1.6 + Math.sin(t * 10) * 0.7;
       p.shR = -1.6 - Math.sin(t * 10) * 0.7;
@@ -332,6 +358,7 @@ export class GaryAnimation {
       p.knR = 1.4 - p.knL;
       p.headTilt = -0.32;
     }
+    if (surfing) surfPose(p, g, t);
     this.react(p, g, ground, now);
     this.stridePump(p, g, now);
     return p;
@@ -369,7 +396,7 @@ export class GaryAnimation {
         p.shRz -= 1.15 * Math.abs(wobble);
       }
     }
-    if (g.diving || g.state === 'notice') return;
+    if (g.diving || g.state === 'notice' || g.isSurfing(now)) return;
     if (g.lastGodTouchKind === 'gust' && touch < 480) {
       const pedal = Math.sin(touch * 0.022);
       p.shL = p.shR = Math.sign(g.body.velocity.x) * g.facing * 1.35;

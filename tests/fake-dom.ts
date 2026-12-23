@@ -16,7 +16,7 @@ export class FakeClassList {
 type Listener = (event: Record<string, unknown>) => void;
 
 const canvasContext = new Proxy(
-  { createLinearGradient: () => ({ addColorStop() {} }) },
+  { createLinearGradient: () => ({ addColorStop() {} }), createRadialGradient: () => ({ addColorStop() {} }) },
   {
     get(target, prop) {
       if (prop in target) return (target as Record<PropertyKey, unknown>)[prop];

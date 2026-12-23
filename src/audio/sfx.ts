@@ -311,6 +311,32 @@ export class SfxController {
         this.cue('gustLight', EFFECTS.gustGain[0] * 0.9, { rate: 1.32, jitter: 0.05, delay: 0.03, pan });
         break;
       }
+      case 'clutchSave': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineChime', EFFECTS.shrineGain * 1.05, { rate: 1.38, jitter: 0.02, pan, critical: true });
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.7, { rate: 1.34, delay: 0.035, pan });
+        break;
+      }
+      case 'devotion': {
+        if (event.tier === 3) {
+          const pan = stereoPan(sim, event.x);
+          this.cue('shrineChime', EFFECTS.shrineGain, { rate: 1.15, jitter: 0.015, pan, critical: true });
+          this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.8, { rate: 1.08, delay: 0.06, pan });
+        }
+        break;
+      }
+      case 'iceSurf': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('gustLight', EFFECTS.gustGain[0] * 0.95, { rate: 1.24, jitter: 0.05, pan });
+        this.cue('stepStone3', EFFECTS.footstepGain * 1.8, { rate: 1.42, jitter: 0.08, delay: 0.025, pan });
+        break;
+      }
+      case 'surfBrake': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('stepStone2', EFFECTS.footstepGain * 2.1, { rate: 1.34, jitter: 0.07, pan });
+        this.cue('gustLight', EFFECTS.gustGain[0] * 0.75, { rate: 1.08, jitter: 0.05, delay: 0.02, pan });
+        break;
+      }
       case 'zealTier': {
         const pan = stereoPan(sim, event.x);
         this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.55, {
@@ -327,6 +353,11 @@ export class SfxController {
         if (!event.hitGary) {
           this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.15, pan });
         }
+        break;
+      }
+      case 'sprintSplit': {
+        const pan = stereoPan(sim, sim.gary.x);
+        this.cue('shrineChime', EFFECTS.shrineGain * 0.72, { rate: 1.2, jitter: 0.015, pan, critical: true });
         break;
       }
       case 'denied':
@@ -442,6 +473,14 @@ export class SfxController {
         });
       }
     }
+  }
+
+  /** Soft feathery wing-flutter cue when perched scatter birds flush from a nearby event. */
+  birdFlutter(x: number) {
+    if (!this.sim) return;
+    const pan = stereoPan(this.sim, x);
+    this.cue('swishMed', EFFECTS.birdFlutterGain, { rate: 1.55, jitter: 0.12, pan });
+    this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 0.55, { rate: 1.35, jitter: 0.1, delay: 0.04, pan });
   }
 
   private onHazardCue(sim: Sim, event: Extract<SimEvent, { type: 'hazardCue' }>) {

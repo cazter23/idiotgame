@@ -98,6 +98,10 @@ export const LINES = {
   zeal: ['zooming!!', 'wait for me sun', 'gotta go!!', 'fast feet!!', "sun won't wait"],
   /** A clean Feather Landing catch in a gust. */
   feather: ['soft landing!!', 'floating!!', 'nice catch wind', 'WHEW!!'],
+  /** Clutch Save in the last split second. */
+  clutch: ['SO CLOSE!!', 'WHOA!! NEAT!!', 'I AM FAST!!', 'whew!!'],
+  /** Ice Surfing on a shallow forward gust across ice. */
+  surf: ['WEEE!!', 'SO SMOOTH!!', 'NO BRAKES!!', 'ICE BOARDING!!'],
 
   /** Walking along with nothing going on. */
   idle: [

@@ -37,6 +37,7 @@ export const SECTION_TITLES: Record<string, string> = {
   CHALLENGE: 'Challenge modifiers',
   FEATHER: 'Feather Landings',
   SPRINT: 'Sunset Sprint',
+  SKILL: 'Skill rewards',
   SYNERGY: 'Synergy rewards',
   REVIEW: 'Performance review',
 };

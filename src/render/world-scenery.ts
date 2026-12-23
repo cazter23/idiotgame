@@ -7,15 +7,16 @@ import {
   BACK_Z,
   DECOR_BACK_Z,
   DECOR_FRONT_Z,
-  FRONT_Z,
   SUMMIT_FLAG_Z,
   fromX,
   toX,
   toY,
 } from './coords';
 import { BiomeMap, biomeInk, type Biome } from './biomes';
+import { part } from './materials';
 import { seededRng } from './rng';
 import { buildVignettes, vignetteClearZones } from './vignettes';
+import type { PerchPoint } from './wildlife';
 import {
   makeBroadleafTree,
   makeBush,
@@ -193,8 +194,217 @@ function pickBackdropProp(
   return { obj, spin, isClutter };
 }
 
+/** Deterministic marmot scorecard labels rendered into one shared CanvasTexture atlas. */
+export const SCORECARD_LABELS = ['10!', '9.4', '8.7', '7.2', '5.6', '4.1', '2.1', '0.4'] as const;
+
+/** Pick a scorecard cell deterministically from the death count and how Gary died. */
+export function scorecardIndex(deaths: number, kind: string): number {
+  if (deaths >= 3) return 0;
+  let code = 0;
+  for (let i = 0; i < kind.length; i++) code = (code * 31 + kind.charCodeAt(i)) % 997;
+  return 1 + ((Math.max(0, deaths) * 3 + code) % (SCORECARD_LABELS.length - 1));
+}
+
+function makeScorecardAtlas(): { material: THREE.MeshBasicMaterial; dispose: () => void } {
+  const cols = 4;
+  const rows = 2;
+  const cellW = 160;
+  const cellH = 120;
+  const mat = new THREE.MeshBasicMaterial({ color: 0xe7d2a2 });
+  if (typeof document === 'undefined') {
+    return { material: mat, dispose: () => mat.dispose() };
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = cols * cellW;
+  canvas.height = rows * cellH;
+  const ctx = canvas.getContext('2d')!;
+  SCORECARD_LABELS.forEach((label, i) => {
+    const x = (i % cols) * cellW;
+    const y = Math.floor(i / cols) * cellH;
+    ctx.fillStyle = '#8e5f35';
+    ctx.fillRect(x + 4, y + 4, cellW - 8, cellH - 8);
+    ctx.fillStyle = '#f4dfb1';
+    ctx.fillRect(x + 11, y + 11, cellW - 22, cellH - 22);
+    ctx.strokeStyle = '#5b3a1e';
+    ctx.lineWidth = 5;
+    ctx.strokeRect(x + 11, y + 11, cellW - 22, cellH - 22);
+    ctx.fillStyle = '#3a2415';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.font = `bold ${label.length > 2 ? 58 : 68}px Trebuchet MS, Arial, sans-serif`;
+    ctx.fillText(label, x + cellW / 2, y + cellH / 2 + 3);
+  });
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  mat.map = tex;
+  mat.color.setHex(0xffffff);
+  mat.needsUpdate = true;
+  return {
+    material: mat,
+    dispose: () => {
+      tex.dispose();
+      mat.dispose();
+    },
+  };
+}
+
+function scorecardGeo(index: number, cols = 4, rows = 2): THREE.BufferGeometry {
+  const geo = new THREE.PlaneGeometry(0.48, 0.36);
+  const uv = geo.attributes.uv as THREE.BufferAttribute;
+  const col = index % cols;
+  const row = Math.floor(index / cols);
+  for (let i = 0; i < uv.count; i++) {
+    const u = uv.getX(i);
+    const v = uv.getY(i);
+    uv.setXY(i, (col + u) / cols, 1 - (row + 1 - v) / rows);
+  }
+  uv.needsUpdate = true;
+  return geo;
+}
+
+/** Keep a foreground clutter prop strictly at or below the front terrain lip so it can never occlude gameplay. */
+function placeForegroundBelowLip(obj: THREE.Object3D, simX: number, z: number, sim: Sim) {
+  obj.updateMatrixWorld(true);
+  const localTop = new THREE.Box3().setFromObject(obj).max.y;
+  const terrainTop = toY(sim.terrain.heightAt(simX));
+  obj.position.set(toX(simX), terrainTop - 0.085 - localTop, z);
+}
+
+// Shared unit geometries for foreground clutter props (baked into static chunks with zero per-prop geo churn).
+const FG_GEO = {
+  cone4: new THREE.ConeGeometry(1, 1, 4),
+  cone5: new THREE.ConeGeometry(1, 1, 5),
+  pebble: new THREE.DodecahedronGeometry(1, 0),
+  sphere6: new THREE.SphereGeometry(1, 6, 4),
+  sphere8: new THREE.SphereGeometry(1, 8, 5),
+  leaf: new THREE.CircleGeometry(1, 5),
+  twig: new THREE.CylinderGeometry(0.74, 1, 1, 4),
+};
+
+function makeFgGrassBlades(scale: number, color: number): THREE.Group {
+  const g = new THREE.Group();
+  for (let i = 0; i < 4; i++) {
+    const blade = part(FG_GEO.cone4, color, {
+      outline: false,
+      castShadow: false,
+    });
+    blade.scale.set(0.055 * scale, (0.24 + (i % 2) * 0.1) * scale, 0.055 * scale);
+    blade.position.set((i - 1.5) * 0.1 * scale, 0.12 * scale, ((i % 2) - 0.5) * 0.1);
+    blade.rotation.z = (i - 1.5) * 0.16;
+    g.add(blade);
+  }
+  return g;
+}
+
+function makeFgFernTip(scale: number, color: number): THREE.Group {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const frond = part(FG_GEO.cone5, color, {
+      outline: false,
+      castShadow: false,
+    });
+    frond.scale.set(0.085 * scale, (0.34 - i * 0.04) * scale, 0.085 * 0.35 * scale);
+    frond.position.set(0, 0.16 * scale, 0);
+    frond.rotation.set(0.1, (i * Math.PI * 2) / 3, 0.55 + i * 0.12);
+    g.add(frond);
+  }
+  return g;
+}
+
+function makeFgPebble(scale: number, tone: number, frosty = false): THREE.Group {
+  const g = new THREE.Group();
+  const stone = part(FG_GEO.pebble, tone, {
+    outline: false,
+    castShadow: false,
+  });
+  stone.scale.set(0.16 * 1.2 * scale, 0.16 * 0.55 * scale, 0.16 * 0.9 * scale);
+  stone.position.y = 0.06 * scale;
+  g.add(stone);
+  if (frosty) {
+    const cap = part(FG_GEO.sphere6, 0xf0f6fb, {
+      outline: false,
+      castShadow: false,
+    });
+    cap.scale.set(0.11 * 1.25 * scale, 0.11 * 0.32 * scale, 0.11 * 0.9 * scale);
+    cap.position.y = 0.125 * scale;
+    g.add(cap);
+  }
+  return g;
+}
+
+function makeFgFallenLeaves(scale: number, theme: LevelVisualTheme): THREE.Group {
+  const g = new THREE.Group();
+  const cols =
+    theme === 'autumn-storm' ? [0xd99432, 0xc75b2d, 0xe5b64a] : [0x8bbf4a, 0xb7c35c, 0xd6a544];
+  for (let i = 0; i < 4; i++) {
+    const leaf = part(FG_GEO.leaf, cols[i % cols.length], {
+      outline: false,
+      castShadow: false,
+    });
+    leaf.scale.set(0.11 * 1.25 * scale, 0.11 * 0.72 * scale, 1);
+    leaf.position.set((i - 1.5) * 0.14 * scale, 0.03 + i * 0.005, ((i % 2) - 0.5) * 0.16 * scale);
+    leaf.rotation.set(-Math.PI / 2 + 0.08 * (i - 1), (i * 0.7) % Math.PI, 0);
+    g.add(leaf);
+  }
+  return g;
+}
+
+function makeFgDryTwig(scale: number, theme: LevelVisualTheme): THREE.Group {
+  const g = new THREE.Group();
+  const col = theme === 'autumn-storm' ? 0x6b4f33 : 0x7a6246;
+  const twig = part(FG_GEO.twig, col, {
+    outline: false,
+    castShadow: false,
+  });
+  twig.scale.set(0.03 * scale, 0.42 * scale, 0.03 * scale);
+  twig.rotation.z = Math.PI / 2 + 0.16;
+  twig.position.set(0, 0.04 * scale, 0);
+  const fork = part(FG_GEO.twig, col, {
+    outline: false,
+    castShadow: false,
+  });
+  fork.scale.set(0.02 * scale, 0.22 * scale, 0.02 * scale);
+  fork.rotation.set(0.2, 0, 2.2);
+  fork.position.set(0.09 * scale, 0.07 * scale, 0);
+  g.add(twig, fork);
+  return g;
+}
+
+function makeFgSnowMound(scale: number): THREE.Group {
+  const g = new THREE.Group();
+  const mound = part(FG_GEO.sphere8, 0xf2f7fc, {
+    outline: false,
+    castShadow: false,
+  });
+  mound.scale.set(0.22 * 1.25 * scale, 0.22 * 0.42 * scale, 0.22 * 0.9 * scale);
+  mound.position.y = 0.07 * scale;
+  g.add(mound);
+  return g;
+}
+
+function makeFgLowLeaf(scale: number, color: number): THREE.Group {
+  const g = new THREE.Group();
+  for (let i = 0; i < 3; i++) {
+    const blade = part(FG_GEO.cone4, color, {
+      outline: false,
+      castShadow: false,
+    });
+    blade.scale.set(0.06 * scale, 0.18 * scale, 0.06 * scale);
+    blade.position.set((i - 1) * 0.09 * scale, 0.07 * scale, ((i % 2) - 0.5) * 0.08 * scale);
+    blade.rotation.z = (i - 1) * 0.3;
+    g.add(blade);
+  }
+  return g;
+}
+
 /** Scatter trees, rocks, bushes, ground cover and foreground props by biome behind and in front of the lane. */
-export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, clutterDecor: THREE.Group) {
+export function scatterScenery(
+  sim: Sim,
+  biomes: BiomeMap,
+  decor: THREE.Group,
+  clutterDecor: THREE.Group,
+  perchSink?: PerchPoint[],
+) {
   const r = seededRng(42);
   const theme: LevelVisualTheme = sim.level.visualTheme ?? 'sunny';
   const autumn = theme === 'autumn-storm';
@@ -244,6 +454,19 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
     picked.obj.position.set(toX(here), y, z);
     if (picked.spin) picked.obj.rotation.y = r() * Math.PI * 2;
     (picked.isClutter ? clutterDecor : decor).add(picked.obj);
+    if (
+      perchSink &&
+      !picked.isClutter &&
+      biome === 'ridge' &&
+      !onIce &&
+      z <= -4.0 &&
+      z >= -5.35 &&
+      ((roll < 0.28) || (roll >= 0.42 && roll < 0.76))
+    ) {
+      picked.obj.updateMatrixWorld(true);
+      const top = new THREE.Box3().setFromObject(picked.obj).max.y;
+      perchSink.push({ x: toX(here), y: top + 0.025, z: z + 0.18 });
+    }
   }
 
   // Ground cover: wildflowers in the meadow, dry tufts on the crags, frosted straw and snow on the ridge.
@@ -254,7 +477,7 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
     if (biome === 'ridge' && r() < 0.55) continue;
     const y = toY(sim.terrain.heightAt(x)) - 0.03;
     const front = r() >= 0.7;
-    const z = front ? FRONT_Z - 0.45 - r() * 0.45 : BACK_Z + 1.2 + r() * 4.4;
+    const z = front ? 1.55 + r() * 0.75 : BACK_Z + 1.2 + r() * 4.4;
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
@@ -270,8 +493,9 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
     else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
     else tuft = makeGrassTuft(0.65 + r() * 0.4, 0xcfc89c);
-    tuft.position.set(toX(x), y, z);
     tuft.rotation.y = r() * Math.PI * 2;
+    if (front) placeForegroundBelowLip(tuft, x, z, sim);
+    else tuft.position.set(toX(x), y, z);
     clutterDecor.add(tuft);
   }
 
@@ -291,8 +515,39 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
           : makeRock(scale, r() < 0.6, fgIdx, autumn ? 0x847e82 : undefined, fgStyle, theme);
     } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, autumn ? 0x7d8094 : 0x9a9384, fgStyle, theme);
     else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
-    prop.position.set(toX(x), toY(sim.terrain.heightAt(x)) - 0.06, FRONT_Z - 0.6 - r() * 0.5);
     prop.rotation.y = r() * Math.PI * 2;
+    placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
+    clutterDecor.add(prop);
+  }
+
+  // Sparse low-profile foreground parallax silhouettes tucked strictly under the front terrain lip.
+  let lipIdx = 0;
+  for (let x = startX - 260; x < last; x += 58 + r() * 78) {
+    lipIdx++;
+    if (blocked(x)) continue;
+    if (r() < 0.3) continue;
+    const biome = biomeNear(x);
+    const scale = 0.72 + r() * 0.45;
+    let prop: THREE.Object3D;
+    if (biome === 'meadow') {
+      const pick = r();
+      if (pick < 0.36) prop = makeFgGrassBlades(scale, autumn ? 0xc4933f : 0x78b94a);
+      else if (pick < 0.62) prop = makeFgFernTip(scale, autumn ? 0xa9823e : 0x4f9f48);
+      else if (pick < 0.74) prop = makeFgLowLeaf(scale, autumn ? 0xb47e36 : 0x63aa48);
+      else prop = makeFgPebble(scale, autumn ? 0x837d83 : 0x9b978f);
+    } else if (biome === 'alpine') {
+      const pick = r();
+      if (pick < 0.36) prop = makeFgFallenLeaves(scale, theme);
+      else if (pick < 0.62) prop = makeFgPebble(scale, autumn ? 0x757888 : 0x908b80);
+      else if (pick < 0.82) prop = makeFgDryTwig(scale, theme);
+      else prop = makeFgLowLeaf(scale, autumn ? 0x8c6a3f : 0x8f944c);
+    } else {
+      const pick = r();
+      if (pick < 0.55) prop = makeFgSnowMound(scale);
+      else prop = makeFgPebble(scale, 0x9aa5b4, true);
+    }
+    prop.rotation.y = r() * Math.PI * 2;
+    placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
     clutterDecor.add(prop);
   }
 }
@@ -390,6 +645,13 @@ export interface MarmotActor {
   /** Gust reaction intensity (0..1) decayed over time when the player gusts near this marmot. */
   gustReact: number;
   gustDir: number;
+  /** Optional wooden scorecard paddle popped up for a nearby death. */
+  paddle?: THREE.Mesh;
+  paddleTimer: number;
+  eyeCoverTimer: number;
+  cheerTimer: number;
+  cheerTier: number;
+  duckTimer: number;
 }
 
 export interface LandmarksResult {
@@ -397,6 +659,7 @@ export interface LandmarksResult {
   vignettes: ReturnType<typeof buildVignettes>;
   staticFlames: THREE.Object3D[];
   marmots: MarmotActor[];
+  scorecardGeos: THREE.BufferGeometry[];
 }
 
 /** Base camp sign/tent/pack/fire, the summit flag, and the handcrafted vignettes along the trail. */
@@ -449,7 +712,19 @@ export function buildLandmarks(
 
   // Marmot spectators watch the climb from behind the lane, each performing a mountain-specific gag.
   const marmots: MarmotActor[] = [];
-  for (const cameo of sim.level.marmots ?? []) {
+  const marmotDefs = sim.level.marmots ?? [];
+  const scorecardGeos: THREE.BufferGeometry[] = [];
+  let scorecardAtlas: ReturnType<typeof makeScorecardAtlas> | null = null;
+  if (marmotDefs.length > 0) {
+    scorecardAtlas = makeScorecardAtlas();
+    onDispose(scorecardAtlas.dispose);
+    for (let i = 0; i < SCORECARD_LABELS.length; i++) {
+      const geo = scorecardGeo(i);
+      scorecardGeos.push(geo);
+      onDispose(() => geo.dispose());
+    }
+  }
+  for (const cameo of marmotDefs) {
     const rig = makeMarmot({ beanie: cameo.beanie, gag: cameo.gag });
     const facing = cameo.facing ?? 1;
     rig.root.scale.setScalar(0.95);
@@ -458,11 +733,23 @@ export function buildLandmarks(
     rig.root.userData.baseY = groundY;
     rig.root.userData.baseRotY = facing * 1.23;
     rig.root.rotation.y = facing * 1.23;
+    let paddle: THREE.Mesh | undefined;
+    if (scorecardAtlas && scorecardGeos.length > 0) {
+      paddle = new THREE.Mesh(scorecardGeos[0], scorecardAtlas.material);
+      paddle.name = 'scorecard';
+      paddle.position.set(0.06, 0.98, 0.12);
+      paddle.scale.setScalar(0.92);
+      paddle.rotation.y = -facing * 1.23;
+      paddle.castShadow = false;
+      paddle.receiveShadow = false;
+      paddle.visible = false;
+      rig.root.add(paddle);
+    }
     group.add(rig.root);
     const geometries = new Set<THREE.BufferGeometry>();
     rig.root.traverse((o) => {
       const m = o as THREE.Mesh;
-      if (m.isMesh && m.geometry) geometries.add(m.geometry);
+      if (m.isMesh && m.geometry && m !== paddle) geometries.add(m.geometry);
     });
     for (const geometry of geometries) onDispose(() => geometry.dispose());
     marmots.push({
@@ -473,7 +760,13 @@ export function buildLandmarks(
       gag: cameo.gag,
       gustReact: 0,
       gustDir: 1,
+      paddle,
+      paddleTimer: 0,
+      eyeCoverTimer: 0,
+      cheerTimer: 0,
+      cheerTier: 0,
+      duckTimer: 0,
     });
   }
-  return { flag, vignettes, staticFlames, marmots };
+  return { flag, vignettes, staticFlames, marmots, scorecardGeos };
 }

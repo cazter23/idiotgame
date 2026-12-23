@@ -93,6 +93,10 @@ export interface SprintRecord {
   medal: SprintMedal | null;
   peakZeal: number;
   featherLandings: number;
+  /** Cumulative ms at each split gate on the PB run. */
+  splits?: number[];
+  /** Fastest-ever segment ms for each split + final summit segment (for Gold Splits). */
+  bestSegments?: number[];
 }
 
 export type SprintRecordsByLevel = Record<string, SprintRecord>;
@@ -161,6 +165,13 @@ function isValidSprintRecord(saved: unknown): saved is SprintRecord {
   );
 }
 
+function validSegmentArray(value: unknown): value is number[] {
+  return (
+    Array.isArray(value) &&
+    value.every((n) => typeof n === 'number' && Number.isFinite(n) && Number.isInteger(n) && n >= 0)
+  );
+}
+
 export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel {
   if (raw === null) return {};
   try {
@@ -169,12 +180,16 @@ export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel 
     const out: SprintRecordsByLevel = {};
     for (const [id, entry] of Object.entries(saved as Record<string, unknown>)) {
       if (isValidSprintRecord(entry)) {
-        out[id] = {
+        const record: SprintRecord = {
           fastestMs: entry.fastestMs,
           medal: entry.medal,
           peakZeal: entry.peakZeal,
           featherLandings: entry.featherLandings,
         };
+        const candidate = entry as unknown as { splits?: unknown; bestSegments?: unknown };
+        if (validSegmentArray(candidate.splits)) record.splits = [...candidate.splits];
+        if (validSegmentArray(candidate.bestSegments)) record.bestSegments = [...candidate.bestSegments];
+        out[id] = record;
       }
     }
     return out;
@@ -183,12 +198,57 @@ export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel 
   }
 }
 
+function mergeBestSegments(previous?: readonly number[], candidate?: readonly number[]): number[] | undefined {
+  if (!previous && !candidate) return undefined;
+  const length = Math.max(previous?.length ?? 0, candidate?.length ?? 0);
+  const merged: number[] = [];
+  for (let i = 0; i < length; i++) {
+    const a = previous?.[i];
+    const b = candidate?.[i];
+    if (a === undefined) merged.push(b as number);
+    else if (b === undefined) merged.push(a);
+    else merged.push(Math.min(a, b));
+  }
+  return merged;
+}
+
 export function updateSprintRecord(previous: SprintRecord | null, candidate: SprintRecord) {
   const newBest = !previous || candidate.fastestMs < previous.fastestMs;
   const record: SprintRecord = newBest
     ? { ...candidate }
-    : previous;
+    : { ...previous };
+  const bestSegments = mergeBestSegments(previous?.bestSegments, candidate.bestSegments);
+  if (bestSegments) record.bestSegments = bestSegments;
+  const splits = newBest || previous?.splits === undefined ? candidate.splits : previous.splits;
+  if (splits) record.splits = [...splits];
   return { record, newBest };
+}
+
+export interface SplitDelta {
+  deltaMs: number | null;
+  gold: boolean;
+}
+
+export function evaluateSplitDelta(
+  index: number,
+  elapsedMs: number,
+  segmentMs: number,
+  record: SprintRecord | null,
+): SplitDelta {
+  const pbSplit = record?.splits?.[index];
+  const bestSegment = record?.bestSegments?.[index];
+  return {
+    deltaMs: pbSplit === undefined ? null : elapsedMs - pbSplit,
+    gold: bestSegment !== undefined && segmentMs < bestSegment,
+  };
+}
+
+/** Format a split delta in seconds, e.g. "-1.42 s", "+0.85 s", or "0.00 s". */
+export function formatSplitDelta(deltaMs: number): string {
+  const centis = Math.round(Math.abs(deltaMs) / 10);
+  if (centis === 0) return '0.00 s';
+  const sign = deltaMs < 0 ? '-' : '+';
+  return `${sign}${(centis / 100).toFixed(2)} s`;
 }
 
 interface ReviewStats {

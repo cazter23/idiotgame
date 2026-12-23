@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, SPRINT, TICK_MS } from './config';
+import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, SKILL, SPRINT, TICK_MS } from './config';
 import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
 import type { GameMode } from './level';
 import type { Hazard } from './hazards';
@@ -42,6 +42,8 @@ const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
   [LINES.win, 'win'],
   [LINES.zeal, 'babble'],
   [LINES.feather, 'thanks'],
+  [LINES.clutch, 'thanks'],
+  [LINES.surf, 'babble'],
   [LINES.respawnAgain, 'respawn'],
   ...Object.values(LINES.gone)
     .filter((pool): pool is readonly string[] => Boolean(pool))
@@ -94,6 +96,11 @@ export class Gary {
   featherReadyUntil = 0;
   /** End time of the brief post-miracle speed surge in Sunset Sprint. */
   miracleSurgeUntil = 0;
+  /** End time of the post-Clutch Save walk-speed boost. */
+  hypedUntil = 0;
+  /** End time of an active Ice Surf glide and its safe Earth-pillar braking grace. */
+  surfingUntil = 0;
+  surfBrakeGraceUntil = 0;
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
@@ -178,6 +185,17 @@ export class Gary {
 
   grounded(now: number) {
     return now - this.lastGroundAt < 120;
+  }
+
+  /** Actively gliding on ice from a shallow forward surf gust. */
+  isSurfing(now: number): boolean {
+    return (
+      this.alive &&
+      this.surfingUntil > now &&
+      this.state === 'wander' &&
+      (this.onIce || now - this.lastIceAt < 180) &&
+      this.body.velocity.x > GARY.walkSpeed * 1.15
+    );
   }
 
   /** Sunset Sprint walking speed multiplier from Zeal plus any post-miracle surge. */
@@ -332,6 +350,10 @@ export class Gary {
       return;
     }
 
+    if ((this.state === 'notice' || this.state === 'obsess') || (!this.onIce && now - this.lastIceAt > 200)) {
+      this.surfingUntil = 0;
+    }
+
     // Stuck detection: he wanted to walk last tick but didn't go anywhere.
     const tryingToMove = (this.state === 'wander' || this.state === 'obsess') && !!this.drive;
     const moved = Math.abs(this.x - this.lastX);
@@ -355,7 +377,8 @@ export class Gary {
           this.drive = 0;
           break;
         }
-        this.walk(1, GARY.walkSpeed * this.zealSpeedFactor(now));
+        const hopFactor = now < this.hypedUntil ? SKILL.clutchHypedFactor : 1;
+        this.walk(1, GARY.walkSpeed * this.zealSpeedFactor(now) * hopFactor);
         const seen = this.lookForTrouble(now, hazards);
         if (seen) {
           this.target = seen;
@@ -446,6 +469,12 @@ export class Gary {
   /** Called right before each physics step: keeps his walking speed steady (or sliding smoothly on ice). */
   applyDrive(now: number) {
     if (!this.inWater && !this.grounded(now)) return;
+    if (this.onIce && !this.inWater && this.isSurfing(now)) {
+      const vx = Math.min(SKILL.surfMaxSpeed, Math.max(0, this.body.velocity.x));
+      const glide = vx + (SKILL.surfMaxSpeed - vx) * 0.06;
+      Matter.Body.setVelocity(this.body, { x: glide, y: this.body.velocity.y });
+      return;
+    }
     if (this.drive === null) {
       if (this.onIce && !this.inWater) {
         const vx = this.body.velocity.x;
@@ -490,6 +519,8 @@ export class Gary {
   daze(now: number, strong: boolean) {
     if (this.state === 'dead' || this.state === 'won' || this.state === 'pray') return;
     this.resetZeal();
+    this.surfingUntil = 0;
+    this.surfBrakeGraceUntil = 0;
     const wasDazed = this.state === 'dazed';
     const scrambled = strong && Boolean(this.target);
     if (strong && this.target) {
@@ -515,6 +546,8 @@ export class Gary {
     if (this.state === 'dead') return;
     this.resetZeal();
     this.featherReadyUntil = 0;
+    this.surfingUntil = 0;
+    this.surfBrakeGraceUntil = 0;
     this.deathCause = cause;
     this.deathKind = kind;
     this.deathAt = now;
@@ -561,6 +594,9 @@ export class Gary {
     this.prevVel = { x: 0, y: 0 };
     this.engaging = false;
     this.panicking = false;
+    this.hypedUntil = 0;
+    this.surfingUntil = 0;
+    this.surfBrakeGraceUntil = 0;
     this.setState('wander', now);
   }
 
@@ -581,6 +617,9 @@ export class Gary {
     this.waterGraceUntil = 0;
     this.featherReadyUntil = 0;
     this.miracleSurgeUntil = 0;
+    this.hypedUntil = 0;
+    this.surfingUntil = 0;
+    this.surfBrakeGraceUntil = 0;
     this.lastGodTouchAt = -1e9;
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
   }
@@ -600,6 +639,9 @@ export class Gary {
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;
     this.featherReadyUntil = 0;
+    this.hypedUntil = 0;
+    this.surfingUntil = 0;
+    this.surfBrakeGraceUntil = 0;
     this.target = null;
     this.diving = false;
     this.frustrationMs = 0;

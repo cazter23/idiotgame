@@ -58,6 +58,12 @@ export type LevelVisualTheme = 'sunny' | 'autumn-storm';
 
 export type GameMode = 'casual' | 'sprint';
 
+/** A landmark gate used to record Sunset Sprint split times. */
+export interface SprintSplitDef {
+  readonly label: string;
+  readonly x: number;
+}
+
 /** Fixed deterministic Sunset Sprint targets and canonical seed for one mountain. */
 export interface SprintTargets {
   /** Fixed deterministic seed used for canonical Sunset Sprint runs on this mountain. */
@@ -66,6 +72,26 @@ export interface SprintTargets {
   readonly silverSeconds: number;
   readonly goldSeconds: number;
   readonly deitySeconds: number;
+  /** Optional Sprint split gates; falls back to the mountain's trail signs sorted by x. */
+  readonly splits?: readonly SprintSplitDef[];
+}
+
+/** Clean title-case label derived from a trail sign when a mountain has no curated Sprint splits. */
+function splitLabelFromSign(text: string): string {
+  return text
+    .trim()
+    .split(/\s+/)
+    .filter(Boolean)
+    .map((word) => word[0].toUpperCase() + word.slice(1).toLowerCase())
+    .join(' ');
+}
+
+/** Curated Sprint splits when defined, otherwise the mountain's trail signs sorted left to right. */
+export function resolveSprintSplits(level: Pick<LevelDef, 'sprint' | 'signs'>): readonly SprintSplitDef[] {
+  if (level.sprint?.splits) return level.sprint.splits;
+  return [...(level.signs ?? [])]
+    .sort((a, b) => a.x - b.x)
+    .map((sign) => ({ label: splitLabelFromSign(sign.text), x: sign.x }));
 }
 
 export interface GoatDef {
@@ -116,7 +142,14 @@ export type SceneryPropDef =
   | { kind: 'picnic'; x: number; stumpX?: number }
   | { kind: 'crate'; x: number; stumpX?: number }
   | { kind: 'snappedTrunk'; x: number; tone?: number }
-  | { kind: 'cairn'; x: number; tone?: number };
+  | { kind: 'cairn'; x: number; tone?: number }
+  | { kind: 'incidentBoard'; x: number }
+  | { kind: 'clawedPost'; x: number }
+  | { kind: 'singedGear'; x: number; tone?: number }
+  | { kind: 'flattenedCamp'; x: number }
+  | { kind: 'bentSign'; x: number }
+  | { kind: 'oldShrine'; x: number; tone?: number }
+  | { kind: 'closedBarrier'; x: number };
 
 /** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
 export interface CaseFileDef {
@@ -163,6 +196,10 @@ export interface MarmotCameoDef {
 export interface MidgroundDef {
   waterfallX?: number;
   towerX?: number;
+  /** A distant silhouetted cable car line spanning between two valley ridges. */
+  cableCar?: { x1: number; x2: number };
+  /** A tiny distant valley cabin tucked on the near ridge spur with a rising smoke wisp. */
+  cabinX?: number;
 }
 
 export type TutorialPower = PowerKind;

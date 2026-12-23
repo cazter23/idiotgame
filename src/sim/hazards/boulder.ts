@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SYNERGY, TICK_MS } from '../config';
+import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -102,6 +102,17 @@ export class RollingBoulder implements Hazard {
     if (closing < BOULDERS.chaseMinSpeed) return false;
     const gap = d - this.radius - GARY.radius;
     return gap < (closing * BOULDERS.dangerMs) / TICK_MS;
+  }
+
+  clutch(g: Gary): boolean {
+    if (this.removed || !g.alive) return false;
+    const v = this.body.velocity;
+    if (Math.hypot(v.x, v.y) < BOULDERS.lethalSpeed) return false;
+    const dx = g.x - this.body.position.x;
+    if (v.x * dx <= 0) return false;
+    const gap = Math.max(0, Math.abs(dx) - this.radius - GARY.radius);
+    const etaMs = gap / ((Math.abs(v.x) / TICK_MS) || Infinity);
+    return etaMs <= SKILL.clutchBoulderMs;
   }
 
   update(now: number) {

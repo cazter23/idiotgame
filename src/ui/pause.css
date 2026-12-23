@@ -2139,6 +2139,69 @@
 .run-details .run-values div { padding: 4px 0; border-bottom: 1.5px dashed #d8c6a0; }
 .run-details .run-values div:last-child { border-bottom: 0; }
 
+.sprint-splits-block {
+  margin: 9px 12px 0;
+  padding: 8px 10px 10px;
+  overflow-x: auto;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fff8e8;
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .18);
+}
+.sprint-splits-block h2 {
+  margin: 0 0 5px;
+  font: 900 9.5px/1.2 var(--body);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: #7a4b2a;
+}
+.sprint-splits-table {
+  width: 100%;
+  border-collapse: collapse;
+  font: 800 13px/1.25 var(--body);
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+}
+.sprint-splits-table th,
+.sprint-splits-table td {
+  padding: 4px 6px;
+  text-align: left;
+  border-bottom: 1.5px dashed #d8c6a0;
+}
+.sprint-splits-table thead th {
+  padding-top: 0;
+  border-bottom: 2px solid var(--ink);
+  font: 900 9.5px/1.2 var(--body);
+  letter-spacing: .07em;
+  text-transform: uppercase;
+  color: #7a4b2a;
+}
+.sprint-splits-table thead th:not(:first-child),
+.sprint-splits-table td {
+  text-align: right;
+  white-space: nowrap;
+}
+.sprint-splits-table tbody tr:last-child th,
+.sprint-splits-table tbody tr:last-child td { border-bottom: 0; }
+.sprint-splits-table tbody tr.is-summit th { color: #7a3a16; }
+.sprint-splits-table tbody tr.is-gold-split { background: rgba(255, 214, 92, .22); }
+.split-delta.is-ahead { color: #1f6b2c; }
+.split-delta.is-behind { color: #b52d20; }
+.split-delta.is-even,
+.split-delta.is-empty { color: #7c6a58; }
+.split-gold {
+  display: inline-block;
+  margin-left: 4px;
+  padding: 1px 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff5b8 0%, #ffc836 100%);
+  color: #4a2208;
+  font: 800 10.5px/1.2 var(--body);
+  letter-spacing: .02em;
+  box-shadow: 0 1.5px 0 var(--ink);
+}
+
 .sprint-time {
   font: 900 clamp(30px, 6.4vw, 52px)/1 var(--body);
   font-variant-numeric: tabular-nums;
@@ -2253,6 +2316,10 @@
 @media (max-width: 560px) {
   .summary-view .pause-buttons { flex-direction: column; }
   .run-details { grid-template-columns: 1fr; }
+  .sprint-splits-block { margin-inline: 8px; padding: 7px 7px 8px; }
+  .sprint-splits-table { font-size: 11.5px; }
+  .sprint-splits-table th, .sprint-splits-table td { padding: 3px 4px; }
+  .split-gold { margin-left: 2px; padding-inline: 4px; font-size: 9.5px; }
   .settings-tab { font-size: 13px; padding-inline: 2px; }
   .settings-tab-icon { display: none; }
 }

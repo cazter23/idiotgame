@@ -9,7 +9,14 @@ import {
   slotHudKeyHint,
   type PowerMeta,
 } from './power-meta';
-import { formatSprintTime, sprintMedalForTime, type SprintMedal } from './run-records';
+import {
+  evaluateSplitDelta,
+  formatSplitDelta,
+  formatSprintTime,
+  sprintMedalForTime,
+  type SprintMedal,
+  type SprintRecord,
+} from './run-records';
 import { DEFAULT_KEYBINDS } from './settings';
 import { TutorialOverlay } from './tutorial';
 import './hud.css';
@@ -21,7 +28,9 @@ export class Hud {
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
   private faithBar: HTMLElement;
+  private devotionBadge: HTMLElement;
   private ascent: HTMLElement;
+  private ascentGhost: HTMLElement;
   private altitude: HTMLElement;
   private stats: HTMLElement;
   private msg: HTMLElement;
@@ -33,6 +42,7 @@ export class Hud {
   private cardSub: HTMLElement;
   private cardHint: HTMLElement;
   private sprintHud: HTMLElement;
+  private sprintClock: HTMLElement;
   private sprintTimer: HTMLElement;
   private sprintPace: HTMLElement;
   private sprintZeal: HTMLElement;
@@ -40,6 +50,9 @@ export class Hud {
   private sprintZealFill: HTMLElement;
   private sprintZealMult: HTMLElement;
   private sprintBadge: HTMLElement;
+  private splitToast: HTMLElement;
+  private splitToastTimer: number | undefined;
+  private sprintRef: SprintRecord | null = null;
   private calloutLayer: HTMLElement;
   private pendingCallouts: Array<{ text: string; tone: 'gold' | 'sky' | 'ember'; x: number; y: number }> = [];
   private lastPaceMedal: SprintMedal | null | undefined = undefined;
@@ -69,7 +82,8 @@ export class Hud {
   constructor(parent: HTMLElement) {
     this.root = el('div', 'hud', parent);
     const top = el('div', 'hud-top', this.root);
-    this.faith = el('div', 'faith', top);
+    const faithRow = el('div', 'faith-row', top);
+    this.faith = el('div', 'faith', faithRow);
     el('span', 'faith-label', this.faith).textContent = 'FAITH';
     const barWrap = el('div', 'faith-wrap', this.faith);
     const bar = el('div', 'faith-bar', barWrap);
@@ -78,10 +92,14 @@ export class Hud {
     this.faith.setAttribute('aria-label', 'Faith');
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
+    this.devotionBadge = el('div', 'devotion-badge', faithRow);
+    this.devotionBadge.hidden = true;
+    this.devotionBadge.setAttribute('role', 'status');
     this.stats = el('div', 'stats', top);
     this.sprintHud = el('div', 'sprint-hud', top);
     this.sprintHud.hidden = true;
     const sprintClock = el('div', 'sprint-clock', this.sprintHud);
+    this.sprintClock = sprintClock;
     this.sprintTimer = el('div', 'sprint-timer', sprintClock);
     this.sprintTimer.textContent = '0:00.00';
     this.sprintPace = el('span', 'sprint-pace', sprintClock);
@@ -100,8 +118,15 @@ export class Hud {
     this.sprintZealMult.textContent = '1.2×';
     this.sprintBadge = el('div', 'sprint-badge', this.sprintHud);
     this.sprintBadge.hidden = true;
+    this.splitToast = el('div', 'sprint-split-toast', this.sprintHud);
+    this.splitToast.hidden = true;
+    this.splitToast.setAttribute('role', 'status');
     const route = el('div', 'route', this.root);
-    this.ascent = el('div', 'ascent-fill', el('div', 'ascent', route));
+    const ascent = el('div', 'ascent', route);
+    this.ascent = el('div', 'ascent-fill', ascent);
+    this.ascentGhost = el('span', 'ascent-ghost', ascent);
+    this.ascentGhost.hidden = true;
+    this.ascentGhost.setAttribute('aria-hidden', 'true');
     this.altitude = el('div', 'altitude', route);
     this.msg = el('div', 'msg', this.root);
     this.calloutLayer = el('div', 'callout-layer', this.root);
@@ -194,6 +219,10 @@ export class Hud {
     this.msg.classList.remove('show');
     this.deniedUntil = 0;
     this.faith.classList.remove('denied');
+    this.faithBar.classList.remove('is-divine-flow');
+    this.devotionBadge.hidden = true;
+    this.devotionBadge.textContent = '';
+    this.devotionBadge.className = 'devotion-badge';
     this.bubble.classList.remove('show', 'shout');
     this.bubble.textContent = '';
     this.bubble.style.transform = '';
@@ -201,6 +230,7 @@ export class Hud {
     this.drown.style.transform = '';
     this.drownFill.style.width = '';
     this.sprintTimer.textContent = '0:00.00';
+    this.sprintClock.classList.remove('is-finished', 'is-stopped');
     this.sprintPace.hidden = true;
     this.sprintPace.textContent = '';
     this.sprintPace.className = 'sprint-pace';
@@ -214,6 +244,15 @@ export class Hud {
     this.sprintZealMult.textContent = '1.2×';
     this.sprintBadge.hidden = true;
     this.sprintBadge.textContent = '';
+    if (this.splitToastTimer !== undefined) {
+      window.clearTimeout(this.splitToastTimer);
+      this.splitToastTimer = undefined;
+    }
+    this.splitToast.hidden = true;
+    this.splitToast.className = 'sprint-split-toast';
+    this.splitToast.textContent = '';
+    this.sprintRef = null;
+    this.ascentGhost.hidden = true;
     if (sim) {
       this.sprintMode = sim.mode === 'sprint';
       this.sprintOneLife = this.sprintMode && Boolean(sim.modifiers.ironGary);
@@ -221,6 +260,11 @@ export class Hud {
       this.setLoadout(sim.loadout);
       this.tutorial.reset(sim, keepTutorialDismissed);
     }
+  }
+
+  /** Saved PB splits/best segments used to colour live Sunset Sprint split toasts. */
+  setSprintReference(record: SprintRecord | null) {
+    this.sprintRef = record;
   }
 
   onEvents(events: SimEvent[], now = 0, sim?: Sim) {
@@ -242,6 +286,15 @@ export class Hud {
           break;
         case 'featherLanding':
           this.pendingCallouts.push({ text: 'FEATHER LANDING!', tone: 'sky', x: e.x, y: e.y });
+          break;
+        case 'clutchSave':
+          this.pendingCallouts.push({ text: `CLUTCH! +${e.refund}`, tone: 'gold', x: e.x, y: e.y });
+          break;
+        case 'iceSurf':
+          this.pendingCallouts.push({ text: 'ICE SURF!', tone: 'sky', x: e.x, y: e.y });
+          break;
+        case 'surfBrake':
+          this.pendingCallouts.push({ text: 'CLEAN STOP!', tone: 'sky', x: e.x, y: e.y });
           break;
         case 'shrine':
           if (e.inStride) {
@@ -267,8 +320,41 @@ export class Hud {
         case 'denied':
           this.deniedUntil = performance.now() + 600;
           break;
+        case 'sprintSplit':
+          this.showSplitToast(e);
+          break;
       }
     }
+  }
+
+  private showSplitToast(e: Extract<SimEvent, { type: 'sprintSplit' }>) {
+    const { deltaMs, gold } = evaluateSplitDelta(e.index, e.elapsedMs, e.segmentMs, this.sprintRef);
+    let tone: 'is-gold' | 'is-ahead' | 'is-behind' | 'is-neutral';
+    let text: string;
+    if (gold) {
+      tone = 'is-gold';
+      text = `★ GOLD · ${e.label} · ${deltaMs !== null ? formatSplitDelta(deltaMs) : formatSprintTime(e.elapsedMs)}`;
+    } else if (deltaMs === null) {
+      tone = 'is-neutral';
+      text = `${e.label} · ${formatSprintTime(e.elapsedMs)}`;
+    } else if (deltaMs < 0) {
+      tone = 'is-ahead';
+      text = `${e.label} · ${formatSplitDelta(deltaMs)}`;
+    } else if (deltaMs === 0) {
+      tone = 'is-neutral';
+      text = `${e.label} · ${formatSplitDelta(deltaMs)}`;
+    } else {
+      tone = 'is-behind';
+      text = `${e.label} · ${formatSplitDelta(deltaMs)}`;
+    }
+    if (this.splitToastTimer !== undefined) window.clearTimeout(this.splitToastTimer);
+    this.splitToast.className = `sprint-split-toast ${tone}`;
+    this.splitToast.textContent = text;
+    this.splitToast.hidden = false;
+    this.splitToastTimer = window.setTimeout(() => {
+      this.splitToast.hidden = true;
+      this.splitToastTimer = undefined;
+    }, 2600);
   }
 
   private syncSprintMode(sim: Sim) {
@@ -315,12 +401,15 @@ export class Hud {
     this.syncSprintMode(sim);
     preview?.touch?.update(sim.powers);
     const now = sim.now;
+    const clockMs = Math.round(sim.runTimeMs ?? now);
     if (this.sprintMode) {
-      const time = formatSprintTime(now);
+      const time = formatSprintTime(clockMs);
       if (this.sprintTimer.textContent !== time) this.sprintTimer.textContent = time;
+      this.sprintClock.classList.toggle('is-finished', sim.won);
+      this.sprintClock.classList.toggle('is-stopped', !sim.won && !sim.gary.alive && this.sprintOneLife);
       const targets = sim.level.sprint;
       if (targets) {
-        const pace = sprintMedalForTime(Math.round(now), targets);
+        const pace = sprintMedalForTime(clockMs, targets);
         if (pace !== this.lastPaceMedal) {
           this.lastPaceMedal = pace;
           this.sprintPace.hidden = false;
@@ -357,6 +446,19 @@ export class Hud {
     this.faith.classList.toggle('low', sim.powers.energy < minCost);
     this.faithFill.style.width = `${energyPct}%`;
     this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
+    const devotionStreak = sim.devotionStreak ?? 0;
+    const devotionTier = sim.devotionTier ?? 0;
+    if (devotionStreak > 0) {
+      const badgeText = devotionTier >= 3 ? `★ DIVINE FLOW ×${devotionStreak}` : `DEVOTION ×${devotionTier}`;
+      this.devotionBadge.hidden = false;
+      this.devotionBadge.className = `devotion-badge is-tier-${devotionTier}`;
+      if (this.devotionBadge.textContent !== badgeText) this.devotionBadge.textContent = badgeText;
+    } else {
+      this.devotionBadge.hidden = true;
+      this.devotionBadge.textContent = '';
+      this.devotionBadge.className = 'devotion-badge';
+    }
+    this.faithBar.classList.toggle('is-divine-flow', devotionStreak > 0 && devotionTier >= 3);
 
     // Show how much Faith the current gust drag will consume.
     let gustCost = 0;
@@ -376,6 +478,15 @@ export class Hud {
 
     const progress = (sim.gary.x - sim.level.start.x) / (sim.level.summitX - sim.level.start.x);
     this.ascent.style.width = Math.max(0, Math.min(1, progress)) * 100 + '%';
+    const ghostProgress = this.sprintMode && typeof renderer.ghostProgress === 'function'
+      ? renderer.ghostProgress()
+      : null;
+    if (ghostProgress !== null && Number.isFinite(ghostProgress)) {
+      this.ascentGhost.hidden = false;
+      this.ascentGhost.style.left = `${Math.max(0, Math.min(1, ghostProgress)) * 100}%`;
+    } else {
+      this.ascentGhost.hidden = true;
+    }
     const altitude = `${sim.altitude.toFixed(0)} m`;
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;
     const stats = `Deaths ${sim.deaths}` + (sim.shrines.length ? ` · Shrines ${sim.shrines.length}` : '');

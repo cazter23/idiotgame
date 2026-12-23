@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, GARY, GOAT, POWERS, SYNERGY } from '../config';
+import { CAT, GARY, GOAT, POWERS, SKILL, SYNERGY } from '../config';
 import type { Pillar } from '../powers';
 import type { GoatDef, Pt } from '../level';
 import type { Gary } from '../gary';
@@ -107,6 +107,13 @@ export class Goat implements Hazard {
     if (!g.alive || this.dazed(this.ctx.now)) return false;
     const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
     return (this.state === 'windup' || this.state === 'charge') && d < GOAT.lureRadius;
+  }
+
+  clutch(g: Gary): boolean {
+    const now = this.ctx.now;
+    if (this.removed || this.dazed(now)) return false;
+    if (this.state !== 'windup' && this.state !== 'charge') return false;
+    return Math.hypot(g.x - this.x, g.y - this.body.position.y) <= SKILL.clutchGoatDist;
   }
 
   daze(now: number, notice?: string) {
