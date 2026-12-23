@@ -72,6 +72,21 @@ export const ICE = {
   boulderFriction: 0.002,
 };
 
+export const WIND = {
+  /** Quiet pause between alpine crosswind gusts, in milliseconds. [1000, 10000] */
+  calmMs: 4200,
+  /** Warning breeze before a full alpine gust hits, in milliseconds. [400, 3000] */
+  telegraphMs: 1200,
+  /** How long each alpine gust blows, in milliseconds. [500, 6000] */
+  blowMs: 2200,
+  /** Steady horizontal push on Gary during an alpine gust (noticeable on ice, never soft-locks). [0, 0.002] */
+  garyForce: 0.00055,
+  /** Horizontal nudge applied to rolling boulders during alpine gusts. [0, 0.005] */
+  boulderForce: 0.0012,
+  /** How far downwind an Earth pillar shelters Gary from alpine crosswinds. [50, 300] */
+  windbreakRange: 150,
+};
+
 export const POND = {
   /** How long fish hide after a sky rock splashes down, including time for prayer. [1000, 15000] */
   splashMs: 8500,
@@ -344,6 +359,50 @@ export const CHALLENGE = {
   knockbackFactor: 1.4,
 };
 
+export const FEATHER = {
+  /** Downward speed Gary must be falling at before an upward gust counts as an air-catch. [2, 12] */
+  minFallSpeed: 5.5,
+  /** Minimum upward alignment (-dy) for a gust to count as an air-catch. [0.1, 0.9] */
+  minUpDot: 0.35,
+  /** How long after catching a fast fall his landing impact is absorbed. [200, 2000] */
+  graceMs: 900,
+  /** Zeal gained from a successful Feather Landing in Sunset Sprint. [0, 1] */
+  zealBonus: 0.25,
+};
+
+export const SPRINT = {
+  /** Gary's walking speed multiplier at zero Zeal in Sunset Sprint. [1, 2] */
+  baseSpeedFactor: 1.15,
+  /** Gary's walking speed multiplier at full Zeal in Sunset Sprint. [1.2, 3.5] */
+  maxSpeedFactor: 2.2,
+  /** Zeal gained per second of clean uphill movement in Sunset Sprint. [0.02, 0.5] */
+  zealGainPerSec: 0.14,
+  /** Zeal lost per second while noticing, obsessing, or wading in water. [0.05, 1] */
+  zealDecayPerSec: 0.22,
+  /** How long Gary can be stuck or stalled before Zeal resets to zero. [100, 1500] */
+  stallResetMs: 450,
+  /** Instant Zeal bump from an in-stride miracle in Sunset Sprint. [0, 1] */
+  miracleZealBoost: 0.35,
+  /** How long the brief post-miracle speed surge lasts. [400, 4000] */
+  miracleSurgeMs: 1600,
+  /** Extra walking speed multiplier during the post-miracle surge. [1, 1.5] */
+  miracleSurgeFactor: 1.15,
+  /** Maximum Faith regen multiplier bonus at full Zeal in Sunset Sprint. [0, 1] */
+  zealFaithBonus: 0.30,
+  /** Multiplier on Gary's notice time in Sunset Sprint so he is brisker but still fair. [0.4, 1] */
+  noticeFactor: 0.72,
+  /** Minimum forward direction component for a gust to count as a Tailwind boost. [0.1, 0.9] */
+  tailwindMinDx: 0.45,
+  /** Higher daze threshold for forward Tailwind gusts in Sunset Sprint. [3, 14] */
+  tailwindDazeSpeed: 8.5,
+  /** Small Zeal reward for a clean forward Tailwind gust. [0, 0.5] */
+  tailwindZealBonus: 0.12,
+  /** Brief slapstick ragdoll beat before auto-resetting on an Official Sprint death. [300, 3000] */
+  officialDeathMs: 1200,
+  /** Minimum gap between Gary's Zeal hype barks. [2000, 20000] */
+  barkCooldownMs: 6500,
+};
+
 export const SHRINES = {
   /** Faith restored immediately when Gary builds a new shrine. [0, 100] */
   refill: 25,
@@ -407,5 +466,45 @@ export const CAT = {
   goat: 0x0080,
 };
 
+/** Bonus rewards and rules for creative cross-power and hazard-on-hazard synergies. */
+export const SYNERGY = {
+  /** Faith refunded when a Sky Boulder directly intercepts a rolling boulder. [0, 40] */
+  bullseyeRefund: 12,
+  /** Extra shockwave reach (px) when a Sky Boulder directly intercepts a rolling boulder. [0, 300] */
+  bullseyeShockBonus: 110,
+  /** How long an Earth pillar stays standing and crackling after taking a lightning bolt, in milliseconds. [1000, 10000] */
+  electrifiedMs: 4500,
+  /** How close a bear or goat must be to an electrified pillar for the charge to zap it, in pixels. [40, 200] */
+  pillarZapRadius: 155,
+  /** Faith refunded when an electrified pillar zaps a bear or goat. [0, 40] */
+  lightningRodRefund: 10,
+  /** Minimum wait before the same electrified pillar can zap Gary again, in milliseconds. [300, 3000] */
+  pillarShockGaryCooldownMs: 1100,
+  /** Gentle horizontal push away from an electrified pillar when Gary bumps it, in pixels per tick. [1, 8] */
+  pillarShockBounceX: 3.6,
+  /** Gentle upward hop when Gary bumps an electrified pillar, in pixels per tick. [1, 8] */
+  pillarShockBounceY: 3.2,
+  /** How close a bear or goat must be under a knocked beehive to get swarmed, in pixels. [80, 450] */
+  hiveSabotageRadius: 240,
+  /** How far a gusted bee swarm can redirect onto a nearby bear or goat, in pixels. [120, 700] */
+  swarmRedirectRange: 380,
+  /** Minimum alignment between the gust direction and a creature for a bee swarm redirect. [0, 0.9] */
+  swarmRedirectMinDot: 0.35,
+  /** How long sabotaging bees swirl around the victim before dispersing, in milliseconds. [500, 4000] */
+  beeSabotageDurationMs: 1800,
+  /** Faith refunded when a beehive mounts a Bee Sabotage on a nearby creature. [0, 40] */
+  beeSabotageRefund: 12,
+  /** Uphill horizontal launch speed when a rising Earth pillar ricochets a rolling boulder, in pixels per tick. [3, 18] */
+  ricochetVx: 8.5,
+  /** Upward launch speed when a rising Earth pillar ricochets a rolling boulder, in pixels per tick. [3, 18] */
+  ricochetVy: 9.5,
+  /** Faith refunded when a rising Earth pillar ricochets a rolling boulder. [0, 40] */
+  ricochetRefund: 10,
+  /** How far beyond each pond bank a Sky Boulder splash can chain to hazards, in pixels. [80, 500] */
+  splashChainRange: 240,
+  /** Faith refunded when a pond splash chain reaches at least one hazard. [0, 40] */
+  pondSplashRefund: 10,
+};
+
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, REVIEW };
+export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SYNERGY, REVIEW };

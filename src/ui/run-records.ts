@@ -1,6 +1,6 @@
 import { REVIEW } from '../sim/config';
 import type { DeathKind } from '../sim/gary';
-import { DEFAULT_LEVEL_ID, type ReviewTargets } from '../sim/level';
+import { DEFAULT_LEVEL_ID, type ReviewTargets, type SprintTargets } from '../sim/level';
 
 const CAUSE_LABELS: Record<DeathKind, string> = {
   drowned: 'Pond dives',
@@ -84,6 +84,111 @@ export function formatClimbTime(ms: number) {
   const tenths = Math.floor(ms / 100);
   const seconds = String(Math.floor(tenths / 10) % 60).padStart(2, '0');
   return `${Math.floor(tenths / 600)}:${seconds}.${tenths % 10}`;
+}
+
+export type SprintMedal = 'deity' | 'gold' | 'silver' | 'bronze';
+
+export interface SprintRecord {
+  fastestMs: number;
+  medal: SprintMedal | null;
+  peakZeal: number;
+  featherLandings: number;
+}
+
+export type SprintRecordsByLevel = Record<string, SprintRecord>;
+
+export const SPRINT_BESTS_KEY = 'keep-gary-alive:sprint-records';
+
+export function formatSprintTime(ms: number) {
+  const centis = Math.floor(Math.max(0, ms) / 10);
+  const seconds = String(Math.floor(centis / 100) % 60).padStart(2, '0');
+  const hundredths = String(centis % 100).padStart(2, '0');
+  return `${Math.floor(centis / 6000)}:${seconds}.${hundredths}`;
+}
+
+const SPRINT_MEDALS: readonly SprintMedal[] = ['deity', 'gold', 'silver', 'bronze'];
+
+export function isSprintMedal(value: unknown): value is SprintMedal {
+  return typeof value === 'string' && (SPRINT_MEDALS as readonly string[]).includes(value);
+}
+
+export function sprintMedalForTime(elapsedMs: number, targets: SprintTargets): SprintMedal | null {
+  if (elapsedMs <= targets.deitySeconds * 1000) return 'deity';
+  if (elapsedMs <= targets.goldSeconds * 1000) return 'gold';
+  if (elapsedMs <= targets.silverSeconds * 1000) return 'silver';
+  if (elapsedMs <= targets.bronzeSeconds * 1000) return 'bronze';
+  return null;
+}
+
+export function nextSprintMedal(
+  elapsedMs: number,
+  targets: SprintTargets,
+): { medal: SprintMedal; deltaMs: number } | null {
+  if (elapsedMs <= targets.deitySeconds * 1000) return null;
+  let medal: SprintMedal;
+  let targetMs: number;
+  if (elapsedMs <= targets.goldSeconds * 1000) {
+    medal = 'deity';
+    targetMs = targets.deitySeconds * 1000;
+  } else if (elapsedMs <= targets.silverSeconds * 1000) {
+    medal = 'gold';
+    targetMs = targets.goldSeconds * 1000;
+  } else if (elapsedMs <= targets.bronzeSeconds * 1000) {
+    medal = 'silver';
+    targetMs = targets.silverSeconds * 1000;
+  } else {
+    medal = 'bronze';
+    targetMs = targets.bronzeSeconds * 1000;
+  }
+  return { medal, deltaMs: Math.max(0, elapsedMs - targetMs) };
+}
+
+function isValidSprintRecord(saved: unknown): saved is SprintRecord {
+  if (!saved || typeof saved !== 'object') return false;
+  const { fastestMs, medal, peakZeal, featherLandings } = saved as Partial<SprintRecord>;
+  return (
+    typeof fastestMs === 'number' &&
+    Number.isSafeInteger(fastestMs) &&
+    fastestMs >= 0 &&
+    (medal === null || isSprintMedal(medal)) &&
+    typeof peakZeal === 'number' &&
+    Number.isFinite(peakZeal) &&
+    peakZeal >= 0 &&
+    peakZeal <= 1 &&
+    typeof featherLandings === 'number' &&
+    Number.isSafeInteger(featherLandings) &&
+    featherLandings >= 0
+  );
+}
+
+export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel {
+  if (raw === null) return {};
+  try {
+    const saved: unknown = JSON.parse(raw);
+    if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
+    const out: SprintRecordsByLevel = {};
+    for (const [id, entry] of Object.entries(saved as Record<string, unknown>)) {
+      if (isValidSprintRecord(entry)) {
+        out[id] = {
+          fastestMs: entry.fastestMs,
+          medal: entry.medal,
+          peakZeal: entry.peakZeal,
+          featherLandings: entry.featherLandings,
+        };
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function updateSprintRecord(previous: SprintRecord | null, candidate: SprintRecord) {
+  const newBest = !previous || candidate.fastestMs < previous.fastestMs;
+  const record: SprintRecord = newBest
+    ? { ...candidate }
+    : previous;
+  return { record, newBest };
 }
 
 interface ReviewStats {

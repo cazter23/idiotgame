@@ -1,5 +1,6 @@
-import type { LevelEntry, MountainPosterTheme } from '../sim/level';
+import type { GameMode, LevelEntry, MountainPosterTheme } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
+import type { challenges } from './challenges';
 
 /** Keep small silhouettes legible on both snow and dark soil. */
 // CSS consumes these URLs from a bundled stylesheet one directory below the page.
@@ -40,24 +41,26 @@ export function titleLogo() {
         </linearGradient>
       </defs>
       <g transform="translate(274 184) rotate(-2.5)">
-        <rect x="-228" y="-130" width="456" height="248" rx="18" fill="var(--ink)" transform="translate(8 12)"/>
-        <rect x="-228" y="-130" width="456" height="248" rx="18" fill="#aa6036" stroke="var(--ink)" stroke-width="6"/>
-        <rect x="-215" y="-117" width="430" height="222" rx="11" fill="var(--paper)" stroke="var(--ink)" stroke-width="5"/>
-        <g transform="translate(0 -128)">
-          <rect x="-56" y="-12" width="112" height="32" rx="8" fill="var(--ink)" transform="translate(2 4)"/>
-          <rect x="-56" y="-12" width="112" height="32" rx="8" fill="var(--gold)" stroke="var(--ink)" stroke-width="5"/>
-          <rect x="-46" y="-7" width="92" height="8" rx="4" fill="#ffe88a"/>
-          <circle cx="-34" cy="4" r="4" fill="var(--ink)"/>
-          <circle cx="34" cy="4" r="4" fill="var(--ink)"/>
+        <g class="title-logo-board">
+          <rect x="-228" y="-130" width="456" height="248" rx="18" fill="var(--ink)" transform="translate(8 12)"/>
+          <rect x="-228" y="-130" width="456" height="248" rx="18" fill="#aa6036" stroke="var(--ink)" stroke-width="6"/>
+          <rect x="-215" y="-117" width="430" height="222" rx="11" fill="var(--paper)" stroke="var(--ink)" stroke-width="5"/>
+          <g transform="translate(0 -128)">
+            <rect x="-56" y="-12" width="112" height="32" rx="8" fill="var(--ink)" transform="translate(2 4)"/>
+            <rect x="-56" y="-12" width="112" height="32" rx="8" fill="var(--gold)" stroke="var(--ink)" stroke-width="5"/>
+            <rect x="-46" y="-7" width="92" height="8" rx="4" fill="#ffe88a"/>
+            <circle cx="-34" cy="4" r="4" fill="var(--ink)"/>
+            <circle cx="34" cy="4" r="4" fill="var(--ink)"/>
+          </g>
+          <text x="-192" y="-82" class="title-logo-body" font-size="14" letter-spacing="3.5" fill="var(--ink)">HEAVEN HR</text>
+          <text x="192" y="-82" text-anchor="end" class="title-logo-body" font-size="13" letter-spacing="1.5" fill="#914122">PRIORITY: HIGH</text>
+          <line x1="-194" y1="-71" x2="194" y2="-71" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
+          <text x="-190" y="-16" class="title-logo-display" font-size="56" letter-spacing="2" fill="var(--ink)">KEEP</text>
+          <text x="0" y="84" text-anchor="middle" class="title-logo-display" font-size="138" letter-spacing="-1"
+                fill="var(--ink)" stroke="var(--ink)" stroke-width="15" transform="translate(4 6)">GARY</text>
+          <text x="0" y="84" text-anchor="middle" class="title-logo-display" font-size="138" letter-spacing="-1"
+                fill="url(#title-logo-red)" stroke="var(--ink)" stroke-width="11">GARY</text>
         </g>
-        <text x="-192" y="-82" class="title-logo-body" font-size="14" letter-spacing="3.5" fill="var(--ink)">HEAVEN HR</text>
-        <text x="192" y="-82" text-anchor="end" class="title-logo-body" font-size="13" letter-spacing="1.5" fill="#914122">PRIORITY: HIGH</text>
-        <line x1="-194" y1="-71" x2="194" y2="-71" stroke="var(--ink)" stroke-width="3" stroke-linecap="round"/>
-        <text x="-190" y="-16" class="title-logo-display" font-size="56" letter-spacing="2" fill="var(--ink)">KEEP</text>
-        <text x="0" y="84" text-anchor="middle" class="title-logo-display" font-size="138" letter-spacing="-1"
-              fill="var(--ink)" stroke="var(--ink)" stroke-width="15" transform="translate(4 6)">GARY</text>
-        <text x="0" y="84" text-anchor="middle" class="title-logo-display" font-size="138" letter-spacing="-1"
-              fill="url(#title-logo-red)" stroke="var(--ink)" stroke-width="11">GARY</text>
       </g>
       <g transform="translate(474 42) rotate(16)">
         <g class="title-logo-halo">
@@ -68,11 +71,13 @@ export function titleLogo() {
         </g>
       </g>
       <g transform="translate(342 296) rotate(-6)">
-        <rect x="-136" y="-43" width="272" height="84" rx="10" fill="var(--ink)" transform="translate(5 7)"/>
-        <rect x="-136" y="-43" width="272" height="84" rx="10" fill="var(--gold)" stroke="var(--ink)" stroke-width="6"/>
-        <rect x="-124" y="-32" width="248" height="62" rx="5" fill="var(--paper)" stroke="#b82920" stroke-width="4"/>
-        <rect x="-118" y="-26" width="236" height="50" rx="3" fill="none" stroke="#b82920" stroke-width="2" stroke-dasharray="10 4"/>
-        <text x="0" y="18" text-anchor="middle" class="title-logo-display" font-size="60" letter-spacing="5" fill="#b82920">ALIVE</text>
+        <g class="title-logo-stamp">
+          <rect x="-136" y="-43" width="272" height="84" rx="10" fill="var(--ink)" transform="translate(5 7)"/>
+          <rect x="-136" y="-43" width="272" height="84" rx="10" fill="var(--gold)" stroke="var(--ink)" stroke-width="6"/>
+          <rect x="-124" y="-32" width="248" height="62" rx="5" fill="var(--paper)" stroke="#b82920" stroke-width="4"/>
+          <rect x="-118" y="-26" width="236" height="50" rx="3" fill="none" stroke="#b82920" stroke-width="2" stroke-dasharray="10 4"/>
+          <text x="0" y="18" text-anchor="middle" class="title-logo-display" font-size="60" letter-spacing="5" fill="#b82920">ALIVE</text>
+        </g>
       </g>
     </svg>`;
 }
@@ -132,13 +137,13 @@ export function mountainPoster(entry: Pick<LevelEntry, 'id' | 'posterTheme'>) {
       <stop offset="1" stop-color="${theme.skyBottom}"/>
     </linearGradient></defs>
     <path stroke="none" fill="url(#sky-${id})" d="M-400 0H760V168H-400Z"/>
-    <path fill="#fff" opacity=".7" stroke="none" d="M-5 99V69Q12 54 26 77Q47 68 54 90L117 99ZM250 75Q262 56 283 62Q294 34 317 53Q348 25 370 53V75Z"/>
+    <path class="poster-clouds" fill="#fff" opacity=".7" stroke="none" d="M-5 99V69Q12 54 26 77Q47 68 54 90L117 99ZM250 75Q262 56 283 62Q294 34 317 53Q348 25 370 53V75Z"/>
     <g transform="translate(79 49)">
-    ${theme.emblem}
+      <g class="poster-emblem">${theme.emblem}</g>
     </g>
     <path fill="${theme.ridge}" stroke="none" d="M-400 90L0 123L42 108L73 120L138 58L192 116L277 50L327 99L360 83L760 100V168H-400Z"/>
     <path fill="#fff" stroke="none" d="M245 75L277 50L305 77L282 69L278 80L267 68Z"/>
-    <path fill="#ff5042" d="M197 53V10Q211 17 233 10L226 21L234 29Q215 36 197 29"/>
+    <path class="poster-pennant" fill="#ff5042" d="M197 53V10Q211 17 233 10L226 21L234 29Q215 36 197 29"/>
     ${theme.peak}
     <path fill="none" stroke="#302744" stroke-dasharray="4 7" d="M133 168C87 124 231 146 185 112S184 86 196 54"/>
     <path fill="${theme.ground}" d="M-400 130L-6 120Q55 120 113 160Q244 122 370 143L760 110V175H-400Z"/>
@@ -146,4 +151,68 @@ export function mountainPoster(entry: Pick<LevelEntry, 'id' | 'posterTheme'>) {
       <path fill="${theme.pine}" d="M-20 0L-8 -22H-16L-6 -40H-12L0 -65L13 -40H7L17 -22H10L22 0Z"/>
       <path stroke="none" fill="${theme.pineCap}" d="M-9 -42L0 -61L9 -42L0 -47Z"/></g>`).join('')}
   </svg>`;
+}
+
+export type ChallengeKey = (typeof challenges)[number][0];
+
+const challengeEmblems: Record<ChallengeKey, string> = {
+  // Cracked golden halo over a red beanie: one life.
+  ironGary: `<ellipse cx="20" cy="7" rx="11" ry="3.8" fill="none" stroke="#ffc532" stroke-width="5"/>
+    <path fill="none" stroke="#141a32" stroke-width="2" d="M17.5 4.2L15.5 7.5L18.2 8.6M23 3.6L24.8 6.6"/>
+    <circle cx="20" cy="11.6" r="3.1" fill="#fff2d4"/>
+    <path fill="#eb3f2b" d="M7.5 26Q8 15 20 14Q32 15 32.5 26Z"/>
+    <path fill="none" stroke="#ff8a70" stroke-width="2" d="M11 23Q12 18 18 16.5"/>
+    <rect x="6" y="24" width="28" height="7" rx="3.5" fill="#ff6a52"/>
+    <path fill="none" stroke-width="2" d="M11 27.5V31M16 27.5V31M21 27.5V31M26 27.5V31M31 27.5V31"/>`,
+  // Goofy mismatched cartoon eyes and a red exclamation spark.
+  extraDumb: `<circle cx="12.5" cy="25" r="8" fill="#fff"/>
+    <circle cx="11" cy="26" r="2.5" fill="#141a32"/>
+    <circle cx="25.5" cy="25.5" r="6.2" fill="#fff"/>
+    <circle cx="27.7" cy="24.4" r="2.8" fill="#141a32"/>
+    <path fill="none" stroke="#eb3f2b" stroke-width="4.5" d="M33 4.5L29.5 12.5"/>
+    <circle cx="28.3" cy="17" r="2.4" fill="#eb3f2b"/>`,
+  // A hefty faceted boulder tumbling through a gust swirl.
+  clumsyGod: `<path fill="none" stroke="#141a32" stroke-width="2.4" d="M4 13Q8 5 17 6M3 22Q2 31 10 35M25 36Q35 34 37 26"/>
+    <path fill="none" stroke="#8fd8f2" stroke-width="2" d="M6 14Q10 8 17 8"/>
+    <path fill="#b5a89e" d="M13 17L23 9L33 15L34 25L24 34L12 28Z"/>
+    <path fill="#756967" d="M24 34L25 22L34 25Z"/>
+    <path fill="#e9dfd2" d="M13 17L23 9L25 22L14 21Z"/>
+    <path fill="none" stroke-width="2" d="M25 22L29 18M17 24L21 29M8 19L11 19"/>`,
+};
+
+/** Custom 40×40 Heaven HR emblem for each challenge assignment card. */
+export function challengeIcon(key: ChallengeKey) {
+  return `<svg viewBox="0 0 40 40" aria-hidden="true" stroke="#141a32" stroke-width="2.4"
+    stroke-linejoin="round" stroke-linecap="round" fill="none">${challengeEmblems[key]}</svg>`;
+}
+
+const modeEmblems: Record<GameMode, string> = {
+  // Bright morning sun over a rolling green meadow hill + puffy cloud.
+  casual: `<circle cx="15" cy="14" r="6.5" fill="#ffe14d"/>
+    <path d="M15 4.5V6.5M23.5 14H25.5M4.5 14H6.5M8.2 7.2L9.6 8.6M21.8 7.2L20.4 8.6" stroke-width="2.1"/>
+    <path fill="#ffffff" d="M21 20h10.5a3.5 3.5 0 0 0 .3-7 4.4 4.4 0 0 0-8.1-1.3A3.1 3.1 0 0 0 21 20Z"/>
+    <path fill="#8fd645" d="M3 33Q12 21 22 26Q29 22 37 33Z"/>
+    <path fill="#52b254" stroke="none" d="M20 26Q28 23 36 32.5H24Q21 29 20 26Z"/>`,
+  // Blazing setting sun with crisp horizontal speed streaks over a dusk ridge.
+  sprint: `<path fill="#ff6a2b" d="M10 25a11 11 0 0 1 22 0Z"/>
+    <path fill="#ffd94a" stroke="none" d="M14.5 25a6.5 6.5 0 0 1 13 0Z"/>
+    <path d="M4 13H12M2 18.5H9.5M5 24H10" stroke="#ffe478" stroke-width="2.6"/>
+    <path d="M4 13H12M2 18.5H9.5" stroke="#141a32" stroke-width="1.2" opacity=".45"/>
+    <path fill="#4a3166" d="M3 33L13 24L20 28L28 21L37 33Z"/>
+    <path d="M21 7.5L22.2 10.5M28.5 9.5L26.8 12M13.5 9.5L15.2 12" stroke-width="2.1"/>`,
+};
+
+/** Compact 40×40 Heaven HR mode emblem for Casual Stroll vs. Sunset Sprint. */
+export function modeIcon(mode: GameMode) {
+  return `<svg class="mode-emblem" viewBox="0 0 40 40" aria-hidden="true" stroke="#141a32" stroke-width="2.3"
+    stroke-linejoin="round" stroke-linecap="round" fill="none">${modeEmblems[mode]}</svg>`;
+}
+
+/** Tiny 18×18 rule badge for Official (1-life medal star) vs. Practice (checkpoint flag). */
+export function sprintRuleIcon(official: boolean) {
+  const body = official
+    ? `<path fill="#ffd84d" d="M9 2.2l2.1 4.1 4.5.7-3.2 3.2.7 4.5L9 12.6l-4.1 2.1.7-4.5L2.4 7l4.5-.7Z"/>`
+    : `<path d="M4.5 15.5V3.5"/><path fill="#7bd3ff" d="M4.5 3.5h9.5l-2.2 3.2 2.2 3.2H4.5Z"/>`;
+  return `<svg class="rule-emblem" viewBox="0 0 18 18" aria-hidden="true" stroke="#141a32" stroke-width="1.8"
+    stroke-linejoin="round" stroke-linecap="round" fill="none">${body}</svg>`;
 }

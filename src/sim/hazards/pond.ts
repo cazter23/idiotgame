@@ -1,6 +1,9 @@
 import Matter from 'matter-js';
 import { RollingBoulder } from './boulder';
-import { POND, TICK_MS } from '../config';
+import { Beehive } from './beehive';
+import { Bear } from './bear';
+import { Goat } from './goat';
+import { POND, SYNERGY, TICK_MS } from '../config';
 import type { PondDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -69,10 +72,41 @@ export class Pond implements Hazard {
     for (const rock of this.ctx.hazards) {
       if (!(rock instanceof RollingBoulder) || !rock.godMade || rock.removed) continue;
       if (!this.contains(rock.x, rock.body.position.y + rock.radius)) continue;
+      const chainLeft = this.def.x1 - SYNERGY.splashChainRange;
+      const chainRight = this.def.x2 + SYNERGY.splashChainRange;
+      const chainVictims: (Beehive | Bear | Goat)[] = [];
+      for (const h of this.ctx.hazards) {
+        if (h.removed) continue;
+        if (h instanceof Beehive) {
+          if (h.state === 'swarm' && h.swarmX >= chainLeft && h.swarmX <= chainRight) chainVictims.push(h);
+        } else if (h instanceof Bear) {
+          if (!h.scared(now) && h.x >= chainLeft && h.x <= chainRight) chainVictims.push(h);
+        } else if (h instanceof Goat) {
+          if (!h.dazed(now) && h.x >= chainLeft && h.x <= chainRight) chainVictims.push(h);
+        }
+      }
       this.splashUntil = now + POND.splashMs;
+      const rockX = rock.x;
       rock.land();
       rock.destroy();
-      this.ctx.message('Splash! The fish have left the pond.');
+      let affected = 0;
+      for (const v of chainVictims) {
+        if (v instanceof Beehive) {
+          v.scatterBySplash(now);
+        } else if (v instanceof Bear) {
+          v.scare(now, this.midX);
+        } else if (v instanceof Goat) {
+          v.daze(now, 'The pond splash soaks the goat dizzy!');
+        }
+        affected++;
+      }
+      if (affected > 0) {
+        const refund = this.ctx.powers.refund(SYNERGY.pondSplashRefund);
+        this.ctx.emit({ type: 'synergy', kind: 'pondSplash', x: rockX, y: this.def.surfaceY, refund });
+        this.ctx.message(`Big Splash! +${refund} Faith`);
+      } else {
+        this.ctx.message('Splash! The fish have left the pond.');
+      }
     }
     const g = this.ctx.gary;
     if (g.state === 'dead') return;

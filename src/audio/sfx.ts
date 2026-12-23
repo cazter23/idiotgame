@@ -211,6 +211,15 @@ export class SfxController {
         });
         break;
       }
+      case 'windGust': {
+        this.cue('gustMed', EFFECTS.windGustGain, {
+          rate: 0.72,
+          jitter: 0.06,
+          pan: -event.dir * 0.28,
+          filter: { type: 'lowpass', frequency: 720 },
+        });
+        break;
+      }
       case 'pillar': {
         const pan = stereoPan(sim, event.x);
         this.cue('earthRumble', EFFECTS.earthRumbleGain, { rate: 1.02, jitter: 0.06, pan, critical: true });
@@ -284,11 +293,33 @@ export class SfxController {
         this.cue('obsessBubble', EFFECTS.respawnGain * 0.7, { rate: 1.12, delay: 0.04 });
         voice.speak(sim, this.picker.pick('gary-respawn', GARY_RESPAWN), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.06 });
         break;
-      case 'shrine':
-        this.cue('shrineChime', EFFECTS.shrineGain, { jitter: 0.02, pan: stereoPan(sim, event.x), critical: true });
-        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain, { delay: 0.06, pan: stereoPan(sim, event.x) });
+      case 'shrine': {
+        const pan = stereoPan(sim, event.x);
+        if (event.inStride) {
+          this.cue('shrineChime', EFFECTS.shrineGain * 1.1, { rate: 1.16, jitter: 0.02, pan, critical: true });
+          this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.05, { rate: 1.18, delay: 0.05, pan });
+        } else {
+          this.cue('shrineChime', EFFECTS.shrineGain, { jitter: 0.02, pan, critical: true });
+          this.cue('shrineShimmer', EFFECTS.shrineShimmerGain, { delay: 0.06, pan });
+        }
         voice.speak(sim, 'garyMiracle', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
         break;
+      }
+      case 'featherLanding': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.85, { rate: 1.28, jitter: 0.04, pan });
+        this.cue('gustLight', EFFECTS.gustGain[0] * 0.9, { rate: 1.32, jitter: 0.05, delay: 0.03, pan });
+        break;
+      }
+      case 'zealTier': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.55, {
+          rate: event.tier === 2 ? 1.46 : 1.28,
+          jitter: 0.03,
+          pan,
+        });
+        break;
+      }
       case 'lightning': {
         const pan = stereoPan(sim, event.x);
         this.cue('thunder', EFFECTS.thunderGain, { jitter: 0.04, pan, critical: true });
@@ -337,6 +368,31 @@ export class SfxController {
         const pan = stereoPan(sim, event.x);
         this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.hiveKnockGain, { rate: 1.1, jitter: 0.06, pan, critical: true });
         this.cue('hopPlup', EFFECTS.hiveKnockGain * 0.75, { rate: 0.88, delay: 0.06, pan });
+        break;
+      }
+      case 'synergy': {
+        const pan = stereoPan(sim, event.x);
+        const chimeRate =
+          event.kind === 'lightningRod'
+            ? 1.34
+            : event.kind === 'pondSplash'
+              ? 1.28
+              : event.kind === 'beeSabotage'
+                ? 1.26
+                : event.kind === 'ricochet'
+                  ? 1.22
+                  : 1.18;
+        this.cue('shrineChime', EFFECTS.shrineGain * 0.86, { rate: chimeRate, jitter: 0.025, pan, critical: true });
+        this.cue('noticePop', EFFECTS.noticeGain * 0.95, { rate: 1.42, delay: 0.035, pan });
+        if (event.kind === 'lightningRod') {
+          this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.3, delay: 0.02, pan });
+        } else if (event.kind === 'pondSplash') {
+          this.cue('splash', EFFECTS.splashGain, { rate: 1.1, delay: 0.02, pan });
+        } else if (event.kind === 'bullseye' || event.kind === 'ricochet') {
+          this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.85, { rate: event.kind === 'ricochet' ? 1.24 : 1.12, delay: 0.02, pan });
+        } else {
+          this.cue('swishMed', EFFECTS.summonGain, { rate: 1.2, delay: 0.02, pan });
+        }
         break;
       }
       case 'hazardCue':

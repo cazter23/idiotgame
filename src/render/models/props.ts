@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LevelVisualTheme } from '../../sim/level';
 import { outline, part, toon, toonVertexColors } from '../materials';
 import { cloneAsset, type AssetId } from '../assets';
 import { COLORS, facet, snowPart, SNOW_LUMP, type DecorStyle } from './shared';
@@ -12,6 +13,11 @@ const ALPINE_PINE_PALETTE = [0x2c6a4e, 0x35755a, 0x3d7d55] as const;
 const FROSTED_PINE_PALETTE = [0x5d8c7c, 0x6b9888, 0x789f8c] as const;
 const BIRCH_PALETTE = [0x67b344, 0x7ac24b] as const;
 
+/** Autumn-storm theme palettes: blue-slate evergreens and golden/amber birches. */
+const STORM_PINE_PALETTE = [0x2d4b73, 0x34557e, 0x264166] as const;
+const STORM_FROSTED_PINE_PALETTE = [0x4c6e92, 0x5a7ba0, 0x6787aa] as const;
+const STORM_BIRCH_PALETTE = [0xe3a830, 0xd48328] as const;
+
 /**
  * Trees. 'pine' and 'birch' grow in the meadow, 'alpine' pines higher up, 'frosted' pines (with a snowy tip)
  * and bare 'dead' trees on the ridge.
@@ -22,18 +28,28 @@ export function makeTree(
   kind: 'pine' | 'alpine' | 'frosted' | 'birch' | 'dead' = 'pine',
   variant = 0,
   style?: DecorStyle,
+  theme: LevelVisualTheme = 'sunny',
 ) {
+  const autumn = theme === 'autumn-storm';
   const pines: AssetId[] = ['pine1', 'pine2', 'pine3'];
   const assetId: AssetId = kind === 'birch' ? 'birch' : kind === 'dead' ? 'deadTree' : pines[variant % pines.length];
   const colorIdx = Math.abs(Math.floor(hue * 100) + variant);
-  const palette = kind === 'alpine' ? ALPINE_PINE_PALETTE : kind === 'frosted' ? FROSTED_PINE_PALETTE : PINE_PALETTE;
+  const palette = autumn
+    ? kind === 'frosted'
+      ? STORM_FROSTED_PINE_PALETTE
+      : STORM_PINE_PALETTE
+    : kind === 'alpine'
+      ? ALPINE_PINE_PALETTE
+      : kind === 'frosted'
+        ? FROSTED_PINE_PALETTE
+        : PINE_PALETTE;
   const materialOverrides: Record<string, { color?: number; emissive?: number }> | undefined =
     kind === 'pine' || kind === 'alpine' || kind === 'frosted'
       ? { Green: { color: palette[colorIdx % palette.length] } }
       : kind === 'birch'
         ? {
-            Green: { color: BIRCH_PALETTE[colorIdx % BIRCH_PALETTE.length] },
-            DarkGreen: { color: 0x4b8f38 },
+            Green: { color: (autumn ? STORM_BIRCH_PALETTE : BIRCH_PALETTE)[colorIdx % 2] },
+            DarkGreen: { color: autumn ? 0xb86220 : 0x4b8f38 },
           }
         : undefined;
 
@@ -46,7 +62,7 @@ export function makeTree(
     materialOverrides,
   });
   if (model) {
-    if (kind === 'frosted') addSnowTip(model, style);
+    if (kind === 'frosted' || (autumn && kind === 'alpine')) addSnowTip(model, style);
     return model;
   }
 
@@ -73,12 +89,19 @@ export function makeTree(
 }
 
 /** A rock. `tone` recolours the stone itself (drier, paler rock higher up). */
-export function makeRock(scale: number, mossy = false, variant = 0, tone?: number, style?: DecorStyle) {
+export function makeRock(
+  scale: number,
+  mossy = false,
+  variant = 0,
+  tone?: number,
+  style?: DecorStyle,
+  theme: LevelVisualTheme = 'sunny',
+) {
   // Rock_1 / Rock_Moss_1 are taller standing stones; widen them slightly so they read as grounded crags.
   const tall = variant % 3 === 0;
   const assetId: AssetId = mossy ? (tall ? 'rockMoss1' : 'rockMoss4') : tall ? 'rock1' : 'rock3';
   const overrides: Record<string, { color?: number }> = {};
-  if (mossy) overrides.Green = { color: 0x5cad44 };
+  if (mossy) overrides.Green = { color: theme === 'autumn-storm' ? 0x9c7b38 : 0x5cad44 };
   if (tone !== undefined) overrides.Rock = { color: tone };
   const model = cloneAsset(assetId, {
     height: (tall ? 0.72 : 0.92) * scale,
@@ -141,6 +164,7 @@ function addSnowTip(tree: THREE.Object3D, style?: DecorStyle) {
 const SNOW_TIP = facet(new THREE.ConeGeometry(1, 1, 7));
 
 const BROADLEAF_PALETTE = [0x5fae45, 0x6dbb4c, 0x52a23f, 0x7cc251] as const;
+const AUTUMN_BROADLEAF_PALETTE = [0xd98e2b, 0xc8552a, 0xb5342b, 0xe0aa38] as const;
 const BROADLEAF = {
   trunk: new THREE.CylinderGeometry(0.09, 0.15, 1, 7),
   branch: new THREE.CylinderGeometry(0.045, 0.07, 0.62, 6),
@@ -168,7 +192,7 @@ function getBroadleafCanopyGeo(hex: number): THREE.BufferGeometry {
 }
 
 /** A round broadleaf (deciduous) tree for the meadow: a forked trunk under four two-tone faceted lobes. */
-export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle) {
+export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle, theme: LevelVisualTheme = 'sunny') {
   const g = new THREE.Group();
   const outlineThickness = style?.outline ?? 0.022;
   const partOpts = { outline: outlineThickness, ink: style?.ink, castShadow: style?.castShadow };
@@ -184,7 +208,8 @@ export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle
   fork.rotation.z = -forkSide * 0.58;
   g.add(fork);
 
-  const base = new THREE.Color(BROADLEAF_PALETTE[variant % BROADLEAF_PALETTE.length]);
+  const pal = theme === 'autumn-storm' ? AUTUMN_BROADLEAF_PALETTE : BROADLEAF_PALETTE;
+  const base = new THREE.Color(pal[variant % pal.length]);
   const sunlit = base.clone().offsetHSL(-0.015, 0.05, 0.09).getHex();
   const shaded = base.clone().offsetHSL(0.02, -0.02, -0.08).getHex();
   const mid = base.getHex();
@@ -251,20 +276,21 @@ export function makeGrassTuft(scale: number, color = 0x5cb844) {
   return g;
 }
 
-export function makeFlowers(scale: number) {
+export function makeFlowers(scale: number, theme: LevelVisualTheme = 'sunny') {
+  const autumn = theme === 'autumn-storm';
   const model = cloneAsset('flowers', {
     height: 0.42 * scale,
     baked: true,
     outline: false,
     castShadow: false,
     materialOverrides: {
-      Green: { color: 0x54ad42 },
-      Yellow: { color: 0xffd54f },
-      Cyan: { color: 0x80d8ff },
+      Green: { color: autumn ? 0x9b7232 : 0x54ad42 },
+      Yellow: { color: autumn ? 0xffb732 : 0xffd54f },
+      Cyan: { color: autumn ? 0xe86b3a : 0x80d8ff },
     },
   });
   if (model) return model;
-  return makeGrassTuft(scale);
+  return makeGrassTuft(scale, autumn ? 0xc48a34 : 0x5cb844);
 }
 
 export function makeLilypad(scale: number) {

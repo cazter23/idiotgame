@@ -1,5 +1,6 @@
 import Matter from 'matter-js';
-import { CAT, GARY, GOAT, POWERS } from '../config';
+import { CAT, GARY, GOAT, POWERS, SYNERGY } from '../config';
+import type { Pillar } from '../powers';
 import type { GoatDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
@@ -39,6 +40,8 @@ export class Goat implements Hazard {
   cooldownUntil = 0;
   /** Last time it headbutted Gary (for renderer horn-flick recoil). */
   buttAt = -1e9;
+  private buttStanceUntil = 0;
+  private windupAnchorX = 0;
   private gustedUntil = -1e9;
   private driveVx = 0;
 
@@ -112,6 +115,9 @@ export class Goat implements Hazard {
     this.state = 'dazed';
     this.stateAt = now;
     this.driveVx = 0;
+    // Immediately clear collisions with Gary and boulders so a sky rock falls cleanly onto the ground
+    // instead of perching on the dazed goat's box while the visual steps into the background lane.
+    this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary & ~CAT.boulder;
     if (!already) {
       if (notice) this.ctx.message(notice);
       this.ctx.emit({ type: 'hazardCue', kind: 'goatDaze', x: this.x, y: this.body.position.y });
@@ -130,8 +136,14 @@ export class Goat implements Hazard {
     g.lastGodTouchKind = '';
     g.onIce = false;
     Matter.Body.setVelocity(g.body, { x: dir * GOAT.knockbackX, y: -GOAT.knockbackY });
+    g.resetZeal();
     g.daze(now, true);
+    // Snappy follow-through recoil hop and brief stance facing Gary instead of dead-stopping and turning away.
+    this.facing = dir;
+    Matter.Body.setVelocity(this.body, { x: -dir * 2.2, y: -1.8 });
+    this.gustedUntil = now + 220;
     this.buttAt = now;
+    this.buttStanceUntil = now + 650;
     this.cooldownUntil = now + GOAT.cooldownMs;
     this.state = 'idle';
     this.stateAt = now;
@@ -148,6 +160,11 @@ export class Goat implements Hazard {
     return this.ctx.hazards.some((h) => h !== this && h.coversGround?.(probeX));
   }
 
+  private canChargeToward(dir: 1 | -1) {
+    const tooFar = (dir < 0 && this.x < this.minX - 220) || (dir > 0 && this.x > this.maxX + 220);
+    return !tooFar && !this.hasGapAt(this.x + dir * 48);
+  }
+
   update(now: number) {
     const g = this.ctx.gary;
     if (this.dazed(now)) {
@@ -157,7 +174,7 @@ export class Goat implements Hazard {
       }
       this.state = 'dazed';
       this.driveVx = 0;
-      this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary;
+      this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary & ~CAT.boulder;
       return;
     }
 
@@ -165,6 +182,7 @@ export class Goat implements Hazard {
       this.state = 'idle';
       this.stateAt = now;
     }
+    if (this.zapFromElectrifiedPillar(now)) return;
     this.body.collisionFilter.mask = 0xffffffff;
 
     const dx = g.x - this.x;
@@ -173,13 +191,36 @@ export class Goat implements Hazard {
 
     switch (this.state) {
       case 'idle': {
-        if (g.alive && now >= this.cooldownUntil && Math.abs(dx) < GOAT.aggroRadius && Math.abs(dy) < 140) {
-          this.facing = dx <= 0 ? -1 : 1;
+        // Brief triumphant pause facing Gary right after a headbutt so the horn-flick reads cleanly.
+        if (now < this.buttStanceUntil) {
+          this.driveVx = 0;
+          break;
+        }
+        const toward: 1 | -1 = dx <= 0 ? -1 : 1;
+        if (
+          g.alive &&
+          now >= this.cooldownUntil &&
+          Math.abs(dx) < GOAT.aggroRadius &&
+          Math.abs(dy) < 140 &&
+          this.canChargeToward(toward)
+        ) {
+          this.facing = toward;
+          this.windupAnchorX = this.x;
           this.state = 'windup';
           this.stateAt = now;
           this.driveVx = 0;
           this.ctx.emit({ type: 'hazardCue', kind: 'goatWindup', x: this.x, y: this.body.position.y });
           break;
+        }
+        // If displaced outside its patrol ledge (e.g. after a charge), trot briskly back to guard its post.
+        if (this.x < this.minX - 6 || this.x > this.maxX + 6) {
+          const back: 1 | -1 = this.x < this.minX ? 1 : -1;
+          if (!this.hasGapAt(this.x + back * 36)) {
+            this.dir = back;
+            this.facing = back;
+            this.driveVx = back * Math.max(GOAT.patrolSpeed * 2.6, 1.65);
+            break;
+          }
         }
         if (this.maxX - this.minX < 8) {
           // Perched guard goat: return to post if displaced, then stand watch.
@@ -202,14 +243,21 @@ export class Goat implements Hazard {
         break;
       }
       case 'windup': {
-        this.driveVx = 0;
-        if (!g.alive || dist > GOAT.lureRadius * 1.45) {
+        const toward: 1 | -1 = dx <= 0 ? -1 : 1;
+        if (!g.alive || dist > GOAT.lureRadius * 1.45 || !this.canChargeToward(toward)) {
           this.state = 'idle';
           this.stateAt = now;
+          this.cooldownUntil = Math.max(this.cooldownUntil, now + 350);
+          this.driveVx = 0;
           break;
         }
-        this.facing = dx <= 0 ? -1 : 1;
-        if (now - this.stateAt >= GOAT.windupMs) {
+        this.facing = toward;
+        // Brace firmly against windupAnchorX so Gary walking into it can't shove it backwards across the ledge.
+        const drift = this.windupAnchorX - this.x;
+        this.driveVx = Math.abs(drift) > 1 ? Math.max(-2.5, Math.min(2.5, drift * 0.45)) : 0;
+        const elapsed = now - this.stateAt;
+        // Unleash early if Gary literally bumps into its lowered horns after the telegraph beat.
+        if (elapsed >= GOAT.windupMs || (elapsed >= GOAT.windupMs * 0.5 && dist < GARY.radius + GOAT.reach + 4)) {
           this.chargeDir = this.facing;
           this.state = 'charge';
           this.stateAt = now;
@@ -223,6 +271,7 @@ export class Goat implements Hazard {
         if (now - this.stateAt >= GOAT.chargeMs || tooFar || this.hasGapAt(this.x + this.chargeDir * 42)) {
           this.state = 'idle';
           this.stateAt = now;
+          this.cooldownUntil = Math.max(this.cooldownUntil, now + 700);
           this.driveVx = 0;
           break;
         }
@@ -248,11 +297,42 @@ export class Goat implements Hazard {
   }
 
   private bonkPillar(now: number, pillarBody: Matter.Body) {
-    const bounce = -(this.chargeDir || this.facing) * 2.4;
-    Matter.Body.setVelocity(this.body, { x: bounce, y: -2.2 });
-    this.daze(now, 'The goat bonks head-first into your pillar!');
+    const pillar = this.ctx.powers.pillars.find((p) => p.body === pillarBody);
+    const electrified = this.ctx.powers.isElectrifiedPillar(pillarBody, now);
+    const away = this.state === 'charge' ? -(this.chargeDir || this.facing) : Math.sign(this.x - pillarBody.position.x) || -(this.facing);
+    Matter.Body.setVelocity(this.body, { x: away * 2.4, y: -2.2 });
+    this.daze(now, electrified ? 'The electrified pillar zaps the goat dizzy!' : 'The goat bonks head-first into your pillar!');
     this.ctx.emit({ type: 'goatHit', x: this.x, y: this.body.position.y, kind: 'bonk' });
-    this.ctx.powers.sinkPillar(pillarBody);
+    if (electrified) {
+      // The charged pillar stays up; the goat only gets one payout from each zap.
+      if (pillar && !pillar.zappedIds?.has(this.id)) {
+        (pillar.zappedIds ??= new Set()).add(this.id);
+        this.rewardLightningRod(pillar);
+      }
+    } else {
+      this.ctx.powers.sinkPillar(pillarBody);
+    }
+  }
+
+  private zapFromElectrifiedPillar(now: number): boolean {
+    for (const p of this.ctx.powers.pillars) {
+      if (p.electrifiedUntil === undefined || now >= p.electrifiedUntil || p.h <= 10) continue;
+      if (Math.abs(this.x - p.x) > SYNERGY.pillarZapRadius) continue;
+      if (Math.abs(this.body.position.y - p.baseY) > p.h + 60) continue;
+      if (p.zappedIds?.has(this.id)) continue;
+      (p.zappedIds ??= new Set()).add(this.id);
+      this.daze(now);
+      this.rewardLightningRod(p);
+      return true;
+    }
+    return false;
+  }
+
+  private rewardLightningRod(pillar: Pillar) {
+    if (!this.ctx.powers.isElectrifiedPillar(pillar.body)) return;
+    const refund = this.ctx.powers.refund(SYNERGY.lightningRodRefund);
+    this.ctx.emit({ type: 'synergy', kind: 'lightningRod', x: this.x, y: this.body.position.y, refund });
+    this.ctx.message(`Lightning Rod! +${refund} Faith`);
   }
 
   applyDrive() {
@@ -271,7 +351,7 @@ export class Goat implements Hazard {
 
   contact(_own: Matter.Body, other: Matter.Body) {
     if (other.label === 'pillar' && !this.dazed(this.ctx.now)) {
-      if (this.state === 'charge' || this.ctx.powers.isRisingPillar(other)) {
+      if (this.state === 'charge' || this.ctx.powers.isRisingPillar(other) || this.ctx.powers.isElectrifiedPillar(other)) {
         this.bonkPillar(this.ctx.now, other);
         return true;
       }
@@ -279,15 +359,25 @@ export class Goat implements Hazard {
     return false;
   }
 
-  shockwave({ x, y }: Pt) {
-    if (Math.hypot(this.x - x, this.body.position.y - y) <= GOAT.shockRadius) {
-      this.daze(this.ctx.now, 'The shockwave rattles the goat dizzy!');
+  shockwave({ x, y }: Pt, radius: number) {
+    const now = this.ctx.now;
+    if (this.dazed(now)) return;
+    const extra = Math.max(0, radius - POWERS.boulder.radius);
+    if (Math.hypot(this.x - x, this.body.position.y - y) <= GOAT.shockRadius + extra) {
+      const away = Math.sign(this.x - x) || -this.facing;
+      Matter.Body.setVelocity(this.body, { x: away * 2.8, y: -3.2 });
+      this.gustedUntil = now + 320;
+      this.daze(now, 'The shockwave rattles the goat dizzy!');
       this.ctx.emit({ type: 'goatHit', x: this.x, y: this.body.position.y, kind: 'bonk' });
     }
   }
 
-  struck(now: number, _fromX: number, speed: number) {
+  struck(now: number, fromX: number, speed: number) {
+    if (this.dazed(now)) return;
     if (speed > GOAT.boulderDazeSpeed) {
+      const away = Math.sign(this.x - fromX) || -this.facing;
+      Matter.Body.setVelocity(this.body, { x: away * 3.4, y: -3.6 });
+      this.gustedUntil = now + 320;
       this.daze(now, 'A boulder bonks the goat dizzy!');
       this.ctx.emit({ type: 'goatHit', x: this.x, y: this.body.position.y, kind: 'bonk' });
     }
@@ -303,6 +393,7 @@ export class Goat implements Hazard {
   reset() {
     Matter.Body.setPosition(this.body, { x: this.def.x, y: this.startY });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+    this.body.collisionFilter.mask = 0xffffffff;
     this.state = 'idle';
     this.stateAt = 0;
     this.facing = this.def.facing ?? -1;
@@ -310,6 +401,8 @@ export class Goat implements Hazard {
     this.dazedUntil = 0;
     this.cooldownUntil = 0;
     this.buttAt = -1e9;
+    this.buttStanceUntil = 0;
+    this.windupAnchorX = this.def.x;
     this.gustedUntil = -1e9;
     this.driveVx = 0;
   }

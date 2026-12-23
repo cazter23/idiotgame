@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { bakeStatic } from './bake';
 import { makeGary } from './gary-model';
 import { makeContactShadow, part, toon } from './materials';
-import { makeCampTent, makeCloud, makeBush, makeRock, makeTree } from './models';
+import { makeCampTent, makeCloud, makeBush, makeMarmot, makeRock, makeTree } from './models';
 
 function place<T extends THREE.Object3D>(parent: THREE.Object3D, item: T, x: number, y: number, z: number) {
   item.position.set(x, y, z);
@@ -10,48 +10,119 @@ function place<T extends THREE.Object3D>(parent: THREE.Object3D, item: T, x: num
   return item;
 }
 
-function marmot() {
-  const root = new THREE.Group();
-  const fur = 0xc47438,
-    cream = 0xffd493,
-    ink = 0x342032;
-  const sphere = new THREE.SphereGeometry(1, 16, 12);
-  function oval(
-    parent: THREE.Group,
-    color: number,
-    x: number,
-    y: number,
-    z: number,
-    w: number,
-    h: number,
-    d: number,
-    edge = true,
-  ) {
-    const mesh = place(parent, part(sphere, color, { outline: edge ? 0.012 : false }), x, y, z);
-    mesh.scale.set(w, h, d);
-    return mesh;
-  }
-  oval(root, fur, 0, 0.32, -0.03, 0.19, 0.31, 0.18);
-  oval(root, cream, 0, 0.32, 0.06, 0.16, 0.25, 0.13, false);
-  oval(root, 0x965032, 0, 0.16, -0.28, 0.11, 0.12, 0.29).rotation.x = 0.27;
-  const head = place(root, new THREE.Group(), 0, 0.61, 0.045);
-  oval(head, fur, 0, 0, 0, 0.216, 0.19, 0.18);
-  oval(head, cream, 0, -0.055, 0.12, 0.16, 0.1, 0.11, false);
-  oval(head, ink, 0, -0.01, 0.23, 0.047, 0.031, 0.025, false);
-  oval(head, ink, 0, -0.086, 0.212, 0.041, 0.04, 0.012, false);
-  const arms = [-1, 1].map((side) => {
-    oval(root, 0x834128, 0.105 * side, 0.048, 0.074, 0.087, 0.05, 0.14);
-    oval(head, fur, 0.163 * side, 0.114, -0.04, 0.071, 0.074, 0.05);
-    oval(head, 0x884029, 0.163 * side, 0.114, -0.006, 0.04, 0.045, 0.024, false);
-    oval(head, 0xffffff, 0.081 * side, 0.046, 0.152, 0.065, 0.076, 0.044);
-    oval(head, ink, 0.081 * side + 0.017, 0.065, 0.191, 0.026, 0.036, 0.015, false);
-    const arm = place(root, new THREE.Group(), side * 0.144, 0.406, 0.09);
-    oval(arm, fur, 0, -0.167, 0, 0.053, 0.212, 0.057);
-    oval(arm, 0x8f4824, 0, -0.354, 0, 0.055, 0.064, 0.059, false);
-    return arm;
+export type TitlePokeTarget = 'gary' | 'marmot' | 'sun';
+export type GaryPokeKind = 'beanie' | 'teeter' | 'spin';
+
+export interface TitlePokeAnchor {
+  target: TitlePokeTarget;
+  ndcX: number;
+  ndcY: number;
+}
+
+/** Generous normalized-device-coordinate hit radii for the three title landmarks. */
+const POKE_HIT_RADII: Record<TitlePokeTarget, number> = { gary: 0.18, marmot: 0.13, sun: 0.15 };
+/** How long the marmot and sun react after a poke before settling back to idle. */
+const POKE_SECONDS = 0.85;
+/** How long Gary's escalating poke reactions play. */
+export const GARY_POKE_SECONDS = 1.45;
+/** Resting local height of Gary's beanie above his head group (see makeHead in gary-model.ts). */
+const GARY_HAT_REST_Y = 0.23;
+const GARY_POKE_KINDS: readonly GaryPokeKind[] = ['beanie', 'teeter', 'spin'];
+const WIND_DECAY = 2.4;
+const WIND_LIMIT = 1.2;
+const WIND_ACTIVE = 0.03;
+const CLOUD_DRIFT_LIMIT = 3.4;
+
+interface TitleWindRibbon {
+  mesh: THREE.Mesh;
+  vx: number;
+  vy: number;
+  life: number;
+  maxLife: number;
+  spin: number;
+}
+
+// Tapered brush-stroke curl, matching the in-game wind streaks in fx.ts.
+const windRibbon = new THREE.Shape();
+windRibbon.moveTo(-1.3, 0);
+windRibbon.bezierCurveTo(-0.4, 0.04, 0.75, -0.25, 0.72, 0.1);
+windRibbon.bezierCurveTo(0.7, 0.35, 0.35, 0.26, 0.51, 0.1);
+windRibbon.bezierCurveTo(0.24, 0.26, 0.7, 0.46, 0.78, 0.14);
+windRibbon.bezierCurveTo(0.88, -0.34, -0.1, -0.1, -1.3, 0);
+const WIND_RIBBON_GEO = new THREE.ShapeGeometry(windRibbon);
+
+const scratchDirection = new THREE.Vector3();
+const scratchCursor = new THREE.Vector3();
+const scratchMarmotCursor = new THREE.Vector3();
+
+/** Golden god-sparkle that hovers at the cursor while Gary and the marmot watch it. */
+function makeGodSparkle(ownedMaterials: Set<THREE.Material>) {
+  const group = new THREE.Group();
+  const haloMat = new THREE.MeshBasicMaterial({
+    color: 0xffc83d,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+    depthTest: false,
   });
-  root.rotation.y = 1.23;
-  return { root, head, arms };
+  const starMat = new THREE.MeshBasicMaterial({
+    color: 0xffef9a,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+  });
+  const coreMat = new THREE.MeshBasicMaterial({
+    color: 0xfffbe0,
+    transparent: true,
+    depthWrite: false,
+    depthTest: false,
+  });
+  ownedMaterials.add(haloMat);
+  ownedMaterials.add(starMat);
+  ownedMaterials.add(coreMat);
+
+  const ray = 0.115,
+    waist = 0.032;
+  const starShape = new THREE.Shape();
+  starShape.moveTo(0, ray);
+  starShape.lineTo(waist, waist);
+  starShape.lineTo(ray, 0);
+  starShape.lineTo(waist, -waist);
+  starShape.lineTo(0, -ray);
+  starShape.lineTo(-waist, -waist);
+  starShape.lineTo(-ray, 0);
+  starShape.lineTo(-waist, waist);
+  starShape.closePath();
+
+  const halo = new THREE.Mesh(new THREE.CircleGeometry(0.17, 20), haloMat);
+  halo.position.z = -0.01;
+  halo.renderOrder = 9;
+  const star = new THREE.Mesh(new THREE.ShapeGeometry(starShape), starMat);
+  star.position.z = 0.01;
+  star.renderOrder = 10;
+  const core = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), coreMat);
+  core.position.z = 0.02;
+  core.renderOrder = 11;
+  group.add(halo, star, core);
+  return { group, star, halo };
+}
+
+/** Picks the closest pokeable title landmark within its hit radius, or null when none was clicked. */
+export function pickTitlePokeTarget(
+  anchors: readonly TitlePokeAnchor[],
+  ndcX: number,
+  ndcY: number,
+): TitlePokeTarget | null {
+  let best: TitlePokeTarget | null = null;
+  let bestDistance = Infinity;
+  for (const anchor of anchors) {
+    const distance = Math.hypot(anchor.ndcX - ndcX, anchor.ndcY - ndcY);
+    if (distance <= POKE_HIT_RADII[anchor.target] && distance < bestDistance) {
+      best = anchor.target;
+      bestDistance = distance;
+    }
+  }
+  return best;
 }
 
 // Broken snow lines across the front ridges of a distant peak.
@@ -236,9 +307,33 @@ export class TitleScene {
   private peak = mountain(0x85bce7, 0x5895d1, this.ownedMaterials);
   private clouds: THREE.Group[] = [];
   private gary = makeGary();
-  private friend = marmot();
+  private friend = makeMarmot();
   private time = 0;
   private disposed = false;
+  private pointerActive = false;
+  private pointerX = 0;
+  private pointerY = 0;
+  private targetPointerX = 0;
+  private targetPointerY = 0;
+  private gazeX = 0;
+  private gazeY = 0;
+  private gazeWeight = 0;
+  private marmotGazeX = 0;
+  private marmotGazeY = 0;
+  private marmotGazeWeight = 0;
+  private garyPoke = 0;
+  private garyPokeKind: GaryPokeKind = 'beanie';
+  private garyPokeIndex = 0;
+  private marmotPoke = 0;
+  private sunPoke = 0;
+  private windX = 0;
+  private windY = 0;
+  private cloudOffset = 0;
+  private ribbons: TitleWindRibbon[] = [];
+  private tent: THREE.Group;
+  private sparkle: THREE.Group;
+  private sparkleStar: THREE.Mesh;
+  private sparkleHalo: THREE.Mesh;
 
   constructor() {
     const { scene, camera, sky, stage, sun, gary, friend } = this;
@@ -252,6 +347,13 @@ export class TitleScene {
     camera.position.set(0, 3.1, 10);
     camera.lookAt(0, 1.29, 0);
     camera.add(sky);
+    const sparkle = makeGodSparkle(this.ownedMaterials);
+    this.sparkle = sparkle.group;
+    this.sparkleStar = sparkle.star;
+    this.sparkleHalo = sparkle.halo;
+    this.sparkle.visible = false;
+    scene.add(this.sparkle);
+    this.retainedGeometries.add(WIND_RIBBON_GEO);
     const gradient = this.backdrop.geometry;
     const top = new THREE.Color(0x58bafa).toArray(),
       bottom = new THREE.Color(0xfffce1).toArray();
@@ -302,9 +404,6 @@ export class TitleScene {
     });
     const decor = new THREE.Group();
     decor.add(cliff(this.ownedMaterials, this.ownedTextures));
-    const tent = place(decor, makeCampTent(), -1.53, 0, -0.95);
-    tent.scale.setScalar(0.5);
-    tent.rotation.y = 0.63;
     for (const [x, size, variant] of [
       [-2.11, 0.69, 1],
       [-1.65, 0.45, 2],
@@ -350,6 +449,15 @@ export class TitleScene {
     const bakedDecor = bakeStatic(decor);
     blade.dispose();
     petal.dispose();
+    // The tent stays its own stage child so gusts can lean and squash it without re-baking the camp.
+    const tent = makeCampTent();
+    place(stage, tent, -1.53, 0, -0.95).scale.setScalar(0.5);
+    tent.rotation.y = 0.63;
+    tent.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) this.retainedGeometries.add(m.geometry);
+    });
+    this.tent = tent;
     stage.add(bakedDecor, gary.root, friend.root);
     // Gary shares module-level geometries and outlineGeoCache buffers with gameplay GaryView/SouvenirView.
     gary.root.traverse((o) => {
@@ -362,6 +470,7 @@ export class TitleScene {
     this.retainedGeometries.add(friendShadow.geometry);
     this.retainedGeometries.add(garyShadow.geometry);
     friend.root.position.set(1, 0, -0.09);
+    friend.root.rotation.y = 1.23;
     gary.body.rotation.y = 1.22;
     gary.hipL.rotation.x = 0.33;
     gary.hipR.rotation.x = -0.32;
@@ -391,33 +500,242 @@ export class TitleScene {
     this.ownedMaterials.clear();
     this.ownedTextures.clear();
     this.retainedGeometries.clear();
+    this.ribbons.length = 0;
     this.scene.clear();
+  }
+
+  /** Aims Gary's and the marmot's gaze at normalized device coordinates in [-1, 1] (y up). */
+  setPointer(nx: number, ny: number) {
+    this.targetPointerX = Math.max(-1, Math.min(1, nx));
+    this.targetPointerY = Math.max(-1, Math.min(1, ny));
+    this.pointerActive = true;
+  }
+
+  /** Lets the gaze drift back to rest when the pointer leaves, or snaps immediately for reduced motion. */
+  resetPointer(immediate = false) {
+    this.pointerActive = false;
+    this.targetPointerX = 0;
+    this.targetPointerY = 0;
+    if (immediate) {
+      this.pointerX = 0;
+      this.pointerY = 0;
+      this.gazeX = 0;
+      this.gazeY = 0;
+      this.gazeWeight = 0;
+      this.marmotGazeX = 0;
+      this.marmotGazeY = 0;
+      this.marmotGazeWeight = 0;
+      this.sparkle.visible = false;
+    }
+  }
+
+  /** Unprojects viewport NDC onto the world plane at `z` (used by the cursor sparkle and wind ribbons). */
+  private worldAtNdc(nx: number, ny: number, z: number, out: THREE.Vector3) {
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    out.set(nx, ny, 0.5).unproject(camera);
+    camera.getWorldDirection(scratchDirection);
+    if (Math.abs(scratchDirection.z) > 1e-6) {
+      out.addScaledVector(scratchDirection, (z - out.z) / scratchDirection.z);
+    }
+    return out;
+  }
+
+  private garyBubbleAnchor() {
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    this.gary.root.updateWorldMatrix(true, false);
+    const point = this.gary.root.getWorldPosition(new THREE.Vector3());
+    point.y += 0.7;
+    const ndc = point.project(camera);
+    return {
+      screenX: Math.min(1, Math.max(0, ndc.x * 0.5 + 0.5)),
+      screenY: Math.min(1, Math.max(0, 1 - (ndc.y * 0.5 + 0.5) - 0.14)),
+    };
+  }
+
+  /** Hit-tests Gary, the marmot and the sun; Gary cycles through beanie, teeter and spin reactions. */
+  poke(
+    ndcX: number,
+    ndcY: number,
+  ): { target: TitlePokeTarget; screenX: number; screenY: number; garyReaction?: GaryPokeKind } | null {
+    const camera = this.camera;
+    camera.updateMatrixWorld();
+    camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
+    const anchor = (root: THREE.Object3D, lift: number) => {
+      const point = root.getWorldPosition(new THREE.Vector3());
+      point.y += lift;
+      return point.project(camera);
+    };
+    const anchors = [
+      { target: 'gary' as const, point: anchor(this.gary.root, 0.7) },
+      { target: 'marmot' as const, point: anchor(this.friend.root, 0.45) },
+      { target: 'sun' as const, point: anchor(this.sun, 0) },
+    ].map(({ target, point }) => ({ target, ndcX: point.x, ndcY: point.y }));
+    const target = pickTitlePokeTarget(anchors, ndcX, ndcY);
+    if (!target) return null;
+    const match = anchors.find((entry) => entry.target === target)!;
+    let garyReaction: GaryPokeKind | undefined;
+    if (target === 'gary') {
+      garyReaction = GARY_POKE_KINDS[this.garyPokeIndex];
+      this.garyPokeIndex = (this.garyPokeIndex + 1) % GARY_POKE_KINDS.length;
+      this.garyPokeKind = garyReaction;
+      this.garyPoke = 1;
+    } else if (target === 'marmot') this.marmotPoke = 1;
+    else this.sunPoke = 1;
+    const screenX = Math.min(1, Math.max(0, match.ndcX * 0.5 + 0.5));
+    const screenY = Math.min(1, Math.max(0, 1 - (match.ndcY * 0.5 + 0.5) - 0.14));
+    return garyReaction ? { target, screenX, screenY, garyReaction } : { target, screenX, screenY };
+  }
+
+  /** Drag-to-gust: bends the camp and characters, drifts the clouds and spawns wind ribbons from the drag start. */
+  gust(ndcX: number, ndcY: number, dirX: number, dirY: number, strength: number): { screenX: number; screenY: number } {
+    const push = Math.max(0.25, Math.min(1, strength));
+    const length = Math.hypot(dirX, dirY);
+    const ux = length > 1e-6 ? dirX / length : 1;
+    const uy = length > 1e-6 ? dirY / length : 0;
+    this.windX = Math.max(-WIND_LIMIT, Math.min(WIND_LIMIT, this.windX + ux * push));
+    this.windY = Math.max(-WIND_LIMIT, Math.min(WIND_LIMIT, this.windY + uy * push));
+
+    const start = this.worldAtNdc(ndcX, ndcY, 1.4, new THREE.Vector3());
+    const baseAngle = Math.atan2(uy, ux);
+    const perpX = -uy,
+      perpY = ux;
+    for (let i = 0; i < 4; i++) {
+      const material = new THREE.MeshBasicMaterial({
+        color: 0xffffff,
+        transparent: true,
+        opacity: 0.8,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      this.ownedMaterials.add(material);
+      const mesh = new THREE.Mesh(WIND_RIBBON_GEO, material);
+      const spread = (i - 1.5) * 0.11;
+      const along = (i % 2 ? 1 : -1) * 0.08;
+      mesh.position.copy(start);
+      mesh.position.x += perpX * spread + ux * along;
+      mesh.position.y += perpY * spread + uy * along;
+      mesh.position.z += i % 2 ? 0.04 : -0.04;
+      mesh.rotation.z = baseAngle + (i - 1.5) * 0.13;
+      mesh.scale.setScalar((0.3 + 0.16 * push) * (0.9 + i * 0.05));
+      mesh.renderOrder = 4;
+      this.scene.add(mesh);
+      const speed = (2.8 + i * 0.35) * (0.75 + push * 0.55);
+      const fan = (i - 1.5) * 0.26;
+      const cos = Math.cos(fan),
+        sin = Math.sin(fan);
+      this.ribbons.push({
+        mesh,
+        vx: (ux * cos - uy * sin) * speed,
+        vy: (ux * sin + uy * cos) * speed,
+        life: 0,
+        maxLife: 0.6,
+        spin: (i % 2 ? 1 : -1) * 0.9,
+      });
+    }
+    return this.garyBubbleAnchor();
   }
 
   render(renderer: THREE.WebGLRenderer, dt: number) {
     if (this.disposed) return;
-    const { camera, sky, stage, sun, gary: g, friend: f } = this;
+    const { camera, sky, stage, sun, gary: g, friend: f, tent } = this;
     const canvas = renderer.domElement;
     const aspect = canvas.width / canvas.height;
     const h = Math.max(5, 7.45 / aspect),
       w = h * aspect;
     this.time += dt;
     const t = this.time;
+
+    if (dt > 0) {
+      // Gary follows the cursor; the marmot copies his gaze half a beat later.
+      const gazeEase = 1 - Math.exp(-dt * 7);
+      this.pointerX += (this.targetPointerX - this.pointerX) * gazeEase;
+      this.pointerY += (this.targetPointerY - this.pointerY) * gazeEase;
+      this.gazeX = this.pointerX;
+      this.gazeY = this.pointerY;
+      this.gazeWeight += ((this.pointerActive ? 1 : 0) - this.gazeWeight) * gazeEase;
+      const marmotEase = 1 - Math.exp(-dt * 3.5);
+      this.marmotGazeX += (this.gazeX - this.marmotGazeX) * marmotEase;
+      this.marmotGazeY += (this.gazeY - this.marmotGazeY) * marmotEase;
+      this.marmotGazeWeight += (this.gazeWeight - this.marmotGazeWeight) * marmotEase;
+
+      this.garyPoke = Math.max(0, this.garyPoke - dt / GARY_POKE_SECONDS);
+      const pokeDecay = dt / POKE_SECONDS;
+      this.marmotPoke = Math.max(0, this.marmotPoke - pokeDecay);
+      this.sunPoke = Math.max(0, this.sunPoke - pokeDecay);
+
+      const windDecay = Math.exp(-dt * WIND_DECAY);
+      this.windX *= windDecay;
+      this.windY *= windDecay;
+      this.cloudOffset += this.windX * dt * 0.55;
+      const wrap = CLOUD_DRIFT_LIMIT * 2;
+      this.cloudOffset =
+        ((((this.cloudOffset + CLOUD_DRIFT_LIMIT) % wrap) + wrap) % wrap) - CLOUD_DRIFT_LIMIT;
+      if (Math.hypot(this.windX, this.windY) < WIND_ACTIVE) {
+        this.windX = 0;
+        this.windY = 0;
+      }
+
+      for (let i = this.ribbons.length - 1; i >= 0; i--) {
+        const ribbon = this.ribbons[i];
+        ribbon.life += dt;
+        if (ribbon.life >= ribbon.maxLife) {
+          this.scene.remove(ribbon.mesh);
+          const material = ribbon.mesh.material as THREE.Material;
+          material.dispose();
+          this.ownedMaterials.delete(material);
+          this.ribbons.splice(i, 1);
+          continue;
+        }
+        ribbon.mesh.position.x += ribbon.vx * dt;
+        ribbon.mesh.position.y += ribbon.vy * dt;
+        ribbon.mesh.rotation.z += ribbon.spin * dt;
+        (ribbon.mesh.material as THREE.MeshBasicMaterial).opacity = 0.8 * (1 - ribbon.life / ribbon.maxLife);
+      }
+    }
+
     camera.left = -w / 2;
     camera.right = w / 2;
     camera.top = h / 2;
     camera.bottom = -h / 2;
     camera.updateProjectionMatrix();
+    camera.updateMatrixWorld();
     sky.scale.set(h / 5, h / 5, 1);
     this.backdrop.scale.set(5 * aspect, 5, 1);
     stage.position.set(w * 0.155 + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
     sun.position.set(5 * aspect * 0.37, 1.84, -31);
-    sun.rotation.z = t * 0.05;
+    const sunP = this.sunPoke > 0 ? 1 - this.sunPoke : 0;
+    sun.scale.setScalar(1 + Math.sin(sunP * Math.PI) * 0.16);
+    sun.rotation.z = t * 0.05 + sunP * sunP * (3 - 2 * sunP) * Math.PI * 2;
     this.peak.position.set(5 * aspect * 0.37, 1.46, -37);
     this.peak.scale.set(4.4, 4.85, 3);
     this.clouds.forEach((cloud, i) => {
-      cloud.position.x = 5 * aspect * [-0.01, -0.46, 0.46, 0.39, -0.29][i] + 0.48 * Math.sin(t * 0.14 + i);
+      cloud.position.x =
+        5 * aspect * [-0.01, -0.46, 0.46, 0.39, -0.29][i] +
+        0.48 * Math.sin(t * 0.14 + i) +
+        this.cloudOffset;
     });
+
+    // Cursor sparkle: unprojected from the smoothed pointer onto a near world plane.
+    this.worldAtNdc(this.pointerX, this.pointerY, 1.6, scratchCursor);
+    this.sparkle.visible = this.gazeWeight > 0.02;
+    this.sparkle.position.copy(scratchCursor);
+    const twinkle = 0.92 + 0.08 * Math.sin(t * 9);
+    this.sparkle.scale.setScalar(Math.max(0.0001, this.gazeWeight * twinkle));
+    this.sparkleStar.rotation.z = t * 0.9;
+    this.sparkleHalo.scale.setScalar(1 + 0.12 * Math.sin(t * 6));
+
+    const windMag = Math.hypot(this.windX, this.windY);
+    const gustActive = windMag > WIND_ACTIVE;
+    if (gustActive) {
+      tent.rotation.z = -this.windX * 0.14;
+      tent.scale.y = 0.5 * (1 - 0.07 * Math.min(1, Math.abs(this.windX)));
+    } else {
+      tent.rotation.z = 0;
+      tent.scale.y = 0.5;
+    }
 
     // Gary strains a little too hard, wobbles, then checks who was watching.
     const beat = t % 12;
@@ -425,25 +743,238 @@ export class TitleScene {
     const stretch = pulse(4, 1.1);
     const wobble = pulse(6, 0.6) * Math.sin(beat * 9);
     const glance = pulse(8, 1);
-    g.root.position.y = 0.363 + 0.035 * stretch;
-    g.torso.rotation.x = 0.37 + 0.1 * stretch + 0.14 * wobble - 0.24 * glance;
-    g.head.rotation.x = -1.04 + 0.05 * Math.sin(t * 2) + 1.29 * glance;
-    g.head.rotation.y = -0.36 + 0.26 * glance;
-    g.shoulderL.rotation.x = -2.33 - 0.2 * stretch + 1.56 * glance;
-    g.shoulderR.rotation.x = -2.69 - 0.16 * stretch + 1.7 * glance;
-    g.shoulderL.rotation.z = 0.13;
-    g.shoulderR.rotation.z = 0.31;
-    g.elbowL.rotation.x = -0.1;
-    g.elbowR.rotation.x = -0.13;
-    const blink = 1 - 0.96 * (pulse(2.2, 0.076) + pulse(6.7, 0.08) + pulse(9.2, 0.09));
-    g.eyeL.scale.y = g.eyeR.scale.y = g.pupilL.scale.y = g.pupilR.scale.y = blink;
-    g.hat.rotation.x = wobble * 0.25;
     const copy = pulse(8.5, 1);
-    f.head.rotation.x = -0.49 + 0.5 * copy + 0.06 * Math.sin(t * 3);
-    f.head.rotation.y = -0.39 - 1.6 * copy;
-    f.arms.forEach((arm, i) => {
-      arm.rotation.x = -2.08 - i * 0.28 - 0.42 * pulse(4.5, 1.1) + 1.93 * copy;
-    });
+    const blink = 1 - 0.96 * (pulse(2.2, 0.076) + pulse(6.7, 0.08) + pulse(9.2, 0.09));
+
+    const garyPokeActive = this.garyPoke > 0;
+    const marmotPokeActive = this.marmotPoke > 0;
+    const marmotP = marmotPokeActive ? 1 - this.marmotPoke : 0;
+    const marmotEnvelope = marmotPokeActive ? Math.sin(marmotP * Math.PI) : 0;
+    const garyTracking = garyPokeActive || gustActive ? 0 : this.gazeWeight;
+    const marmotTracking = marmotPokeActive || garyPokeActive || gustActive ? 0 : this.marmotGazeWeight;
+
+    // Cursor angle relative to Gary's head, plus the marmot's delayed copy of it.
+    let garyAimX = 0,
+      garyAimY = 0;
+    if (garyTracking > 1e-4) {
+      const dx = scratchCursor.x - stage.position.x;
+      const dy = scratchCursor.y - (stage.position.y + 0.363 + 0.035 * stretch + 1.15);
+      const length = Math.hypot(dx, dy);
+      if (length > 1e-4) {
+        const angle = Math.atan2(dy, dx);
+        garyAimX = Math.cos(angle);
+        garyAimY = Math.sin(angle);
+      } else {
+        garyAimX = 0.25;
+        garyAimY = 1;
+      }
+    }
+    let marmotAimX = 0,
+      marmotAimY = 0;
+    if (marmotTracking > 1e-4) {
+      this.worldAtNdc(this.marmotGazeX, this.marmotGazeY, 1.6, scratchMarmotCursor);
+      const hop = marmotPokeActive ? Math.abs(Math.sin(marmotP * Math.PI * 2)) * 0.12 : 0;
+      const dx = scratchMarmotCursor.x - (stage.position.x + 1);
+      const dy = scratchMarmotCursor.y - (stage.position.y + hop + 0.61);
+      const length = Math.hypot(dx, dy);
+      if (length > 1e-4) {
+        const angle = Math.atan2(dy, dx);
+        marmotAimX = Math.cos(angle);
+        marmotAimY = Math.sin(angle);
+      } else {
+        marmotAimX = 0.25;
+        marmotAimY = 1;
+      }
+    }
+
+    let rootX = 0;
+    let rootY = 0.363 + 0.035 * stretch;
+    let bodyX = 0;
+    let bodyY = 1.22;
+    let torsoX = 0.37 + 0.1 * stretch + 0.14 * wobble - 0.24 * glance;
+    let torsoZ = 0;
+    let headX = -1.04 + 0.05 * Math.sin(t * 2) + 1.29 * glance;
+    let headY = -0.36 + 0.26 * glance;
+    let headZ = 0;
+    let hatY = GARY_HAT_REST_Y;
+    let hatX = wobble * 0.25;
+    let hatZ = 0;
+    let shoulderLX = -2.33 - 0.2 * stretch + 1.56 * glance;
+    let shoulderRX = -2.69 - 0.16 * stretch + 1.7 * glance;
+    let shoulderLZ = 0.13;
+    let shoulderRZ = 0.31;
+    let elbowLX = -0.1;
+    let elbowRX = -0.13;
+    let hipLX = 0.33;
+    let hipRX = -0.32;
+    let eyeX = 1;
+    let eyeY = blink;
+    let marmotAlarm = 0;
+
+    if (garyTracking > 0) {
+      const weight = garyTracking;
+      headX += -0.62 * garyAimY * weight;
+      headY += garyAimX * (garyAimX < 0 ? 1.35 : 0.55) * weight;
+      torsoX += (0.1 * garyAimY + 0.1 * garyAimX + 0.08 * Math.max(0, garyAimX)) * weight;
+      shoulderLX += (-0.34 * garyAimY + 0.12 * garyAimX) * weight;
+      shoulderRX += (-0.34 * garyAimY + 0.12 * garyAimX) * weight;
+      shoulderLZ += (0.3 * garyAimX - 0.12) * weight;
+      shoulderRZ += (0.3 * garyAimX + 0.12) * weight;
+      elbowLX += -0.12 * garyAimY * weight;
+      elbowRX += -0.12 * garyAimY * weight;
+    }
+
+    if (garyPokeActive) {
+      const p = Math.max(0, Math.min(1, 1 - this.garyPoke));
+      if (this.garyPokeKind === 'beanie') {
+        const arcEnd = 0.72;
+        if (p < arcEnd) {
+          const u = p / arcEnd;
+          const air = Math.sin(u * Math.PI);
+          hatY += air * 0.62;
+          rootY += air * 0.16;
+          hatZ += u * Math.PI * 4;
+          hatX += Math.sin(u * Math.PI * 2) * 0.5;
+          headX += -0.62 * air;
+          const wave = Math.sin(u * Math.PI * 9);
+          const waveZ = Math.sin(u * Math.PI * 7);
+          shoulderLX += wave * 0.55 * air;
+          shoulderRX += -wave * 0.55 * air;
+          shoulderLZ += waveZ * 0.4 * air - 0.12 * air;
+          shoulderRZ += -waveZ * 0.4 * air + 0.12 * air;
+          elbowLX += wave * 0.28 * air;
+          elbowRX += -wave * 0.28 * air;
+          eyeX += 0.2 * air;
+          eyeY += 0.3 * air;
+        } else {
+          const settle = (p - arcEnd) / (1 - arcEnd);
+          const fade = 1 - settle;
+          const land = Math.sin(settle * Math.PI);
+          hatZ += 0.24 * Math.sin(settle * Math.PI * 3) * fade;
+          hatX += 0.1 * Math.sin(settle * Math.PI * 2) * fade;
+          headX += 0.14 * Math.sin(settle * Math.PI * 2) * fade;
+          eyeX += 0.2 * land;
+          eyeY += 0.3 * land;
+        }
+      } else if (this.garyPokeKind === 'teeter') {
+        const out = Math.sin(Math.PI * Math.min(1, p / 0.8));
+        const phase = p * Math.PI * 10;
+        rootX += 0.24 * out;
+        torsoX += 0.55 * out + Math.sin(phase * 0.5) * 0.08 * out;
+        torsoZ += Math.sin(phase * 0.6) * 0.1 * out;
+        bodyX += 0.14 * out;
+        headX += -0.35 * out + Math.sin(phase) * 0.08 * out;
+        headY += Math.sin(phase * 0.5) * 0.15 * out;
+        headZ += Math.sin(phase) * 0.12 * out;
+        hipLX += 0.98 * out;
+        hipRX += -0.08 * out;
+        shoulderLX += Math.sin(phase) * 1.15 * out;
+        shoulderRX += Math.sin(phase + Math.PI) * 1.15 * out;
+        shoulderLZ += Math.cos(phase) * 0.6 * out;
+        shoulderRZ += Math.cos(phase + Math.PI) * 0.6 * out;
+        elbowLX += Math.sin(phase + Math.PI / 2) * 0.35 * out;
+        elbowRX += Math.sin(phase + Math.PI * 1.5) * 0.35 * out;
+        eyeX += 0.18 * out;
+        eyeY += 0.25 * out;
+        marmotAlarm = out;
+      } else {
+        const spinEnv = Math.sin(p * Math.PI);
+        let angle = 0;
+        if (p < 0.45) {
+          const q = p / 0.45;
+          angle = Math.PI * q * q * (3 - 2 * q);
+        } else if (p < 0.6) {
+          const q = (p - 0.45) / 0.15;
+          angle = Math.PI + Math.sin(q * Math.PI * 2) * 0.14;
+          headY += Math.sin(q * Math.PI * 2) * 0.45 * spinEnv;
+        } else {
+          const q = (p - 0.6) / 0.4;
+          angle = Math.PI + Math.PI * q * q * (3 - 2 * q);
+        }
+        bodyY += angle;
+        headZ += Math.sin(p * Math.PI * 8) * 0.2 * spinEnv;
+        torsoZ += Math.sin(p * Math.PI * 6 + 0.7) * 0.08 * spinEnv;
+        shoulderLZ += -0.55 * spinEnv;
+        shoulderRZ += 0.55 * spinEnv;
+        shoulderLX += 0.16 * spinEnv;
+        shoulderRX += 0.16 * spinEnv;
+        elbowLX += -0.2 * spinEnv;
+        elbowRX += -0.2 * spinEnv;
+        rootY += 0.02 * spinEnv;
+      }
+    }
+
+    if (gustActive) {
+      torsoX += this.windX * 0.16 + this.windY * 0.04;
+      hatZ += -this.windX * 0.32;
+      shoulderLZ += this.windX * 0.38;
+      shoulderRZ += this.windX * 0.38;
+      shoulderLX += this.windX * 0.18;
+      shoulderRX += this.windX * 0.18;
+      if (!garyPokeActive && this.windX > 0.6) {
+        const flail = Math.sin(t * 18) * 0.38;
+        shoulderLX += flail;
+        shoulderRX -= flail;
+        shoulderLZ += flail * 0.6;
+        shoulderRZ += flail * 0.6;
+        torsoX += Math.sin(t * 9) * 0.04;
+      }
+    }
+
+    g.root.position.set(rootX, rootY, 0);
+    g.body.rotation.set(bodyX, bodyY, 0);
+    g.torso.rotation.set(torsoX, 0, torsoZ);
+    g.head.rotation.set(headX, headY, headZ);
+    g.hat.position.y = hatY;
+    g.hat.rotation.set(hatX, 0, hatZ);
+    g.shoulderL.rotation.set(shoulderLX, 0, shoulderLZ);
+    g.shoulderR.rotation.set(shoulderRX, 0, shoulderRZ);
+    g.elbowL.rotation.set(elbowLX, 0, 0);
+    g.elbowR.rotation.set(elbowRX, 0, 0);
+    g.hipL.rotation.set(hipLX, 0, 0);
+    g.hipR.rotation.set(hipRX, 0, 0);
+    g.eyeL.scale.x = g.eyeR.scale.x = eyeX;
+    g.eyeL.scale.y = g.eyeR.scale.y = g.pupilL.scale.y = g.pupilR.scale.y = eyeY;
+    g.pupilL.scale.x = g.pupilR.scale.x = 1;
+
+    // Marmot idle copying, cursor tracking, teeter alarm and gust lean.
+    let fRootY = Math.abs(Math.sin(marmotP * Math.PI * 2)) * 0.12;
+    let fRootZ = 0;
+    let fHeadX = -0.49 + 0.5 * copy + 0.06 * Math.sin(t * 3) - marmotEnvelope * 0.2;
+    let fHeadY = -0.39 - 1.6 * copy;
+    const fHeadZ = 0;
+    const fArmBase = [-2.08, -2.36].map(
+      (base, i) =>
+        base -
+        0.42 * pulse(4.5, 1.1) +
+        1.93 * copy +
+        Math.sin(marmotP * Math.PI * 8 + i * Math.PI) * 0.5 * marmotEnvelope,
+    );
+    const fArmX = [...fArmBase];
+    const fArmZ = [0, 0];
+    if (marmotTracking > 0) {
+      const weight = marmotTracking;
+      fHeadX += -0.5 * marmotAimY * weight;
+      fHeadY += marmotAimX * 0.9 * weight;
+      for (let i = 0; i < 2; i++) {
+        fArmX[i] += (-0.38 * marmotAimY + 0.12 * marmotAimX) * weight;
+        fArmZ[i] += (i === 0 ? -0.15 : 0.15) * weight + 0.2 * marmotAimX * weight;
+      }
+    }
+    if (marmotAlarm > 0) {
+      fHeadY += -0.95 * marmotAlarm;
+      fHeadX += -0.15 * marmotAlarm;
+      for (let i = 0; i < 2; i++) {
+        fArmX[i] += -0.75 * marmotAlarm + Math.sin(t * 22 + i * Math.PI) * 0.12 * marmotAlarm;
+        fArmZ[i] += (i === 0 ? -0.35 : 0.35) * marmotAlarm;
+      }
+    }
+    if (gustActive) fRootZ = -this.windX * 0.24;
+
+    f.root.position.set(1, fRootY, -0.09);
+    f.root.rotation.z = fRootZ;
+    f.head.rotation.set(fHeadX, fHeadY, fHeadZ);
+    f.arms.forEach((arm, i) => arm.rotation.set(fArmX[i], 0, fArmZ[i]));
     renderer.render(this.scene, camera);
   }
 }

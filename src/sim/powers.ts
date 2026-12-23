@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { ENERGY, POWERS, SHRINES, TICK_MS } from './config';
+import { ENERGY, POWERS, SHRINES, SYNERGY, TICK_MS } from './config';
 import type { Clock } from './gary';
 import type { Terrain } from './terrain';
 
@@ -14,6 +14,12 @@ export interface Pillar {
   h: number;
   phase: 'windup' | 'rise' | 'hold' | 'sink';
   phaseAt: number;
+  /** While electrified the pillar holds until this time instead of its normal hold timer. */
+  electrifiedUntil?: number;
+  /** Last time an electrified pillar zapped Gary, for the readable cooldown. */
+  lastGaryShockAt?: number;
+  /** Hazards this electrified pillar has already zapped, so Faith cannot be farmed twice. */
+  zappedIds?: Set<number>;
 }
 
 export interface PendingBoulder {
@@ -22,6 +28,14 @@ export interface PendingBoulder {
 }
 
 export type PowerKind = 'earth' | 'gust' | 'boulder';
+
+/** The default three-power kit for mountains that don't specify one. */
+export const DEFAULT_LOADOUT: readonly PowerKind[] = ['gust', 'earth', 'boulder'];
+
+/** A power cast gesture: a directional drag or a spot target. */
+export type PowerGesture =
+  | { kind: 'drag'; x0: number; y0: number; x1: number; y1: number }
+  | { kind: 'spot'; x: number; y: number };
 
 export interface PowerHooks {
   /** A power was used (for shrine/miracle bookkeeping). */
@@ -58,6 +72,8 @@ export class GodPowers {
   energy: number = ENERGY.max;
   readonly pillars: Pillar[] = [];
   readonly pending: PendingBoulder[] = [];
+  readonly loadout: readonly PowerKind[];
+  private readonly equipped: ReadonlySet<PowerKind>;
   private lastGustAt = -1e9;
   enabled = true;
 
@@ -66,10 +82,22 @@ export class GodPowers {
     private clock: Clock,
     private terrain: Terrain,
     private hooks: PowerHooks,
-  ) {}
+    loadout: readonly PowerKind[] = DEFAULT_LOADOUT,
+  ) {
+    this.loadout = [...new Set(loadout)];
+    this.equipped = new Set(this.loadout);
+  }
+
+  has(kind: PowerKind): boolean {
+    return this.equipped.has(kind);
+  }
 
   private spend(cost: number): boolean {
     if (!this.enabled) return false;
+    if (this.clock.debug.infiniteFaith) {
+      this.energy = ENERGY.max;
+      return true;
+    }
     if (this.energy < cost) {
       this.hooks.denied();
       return false;
@@ -78,8 +106,25 @@ export class GodPowers {
     return true;
   }
 
+  /** Route a gesture to the equipped power. Unequipped powers silently no-op. */
+  cast(kind: PowerKind, gesture: PowerGesture): void {
+    if (!this.has(kind)) return;
+    switch (kind) {
+      case 'gust':
+        if (gesture.kind === 'drag') this.gust(gesture.x0, gesture.y0, gesture.x1, gesture.y1);
+        break;
+      case 'earth':
+        if (gesture.kind === 'spot') this.raiseEarth(gesture.x, gesture.y);
+        break;
+      case 'boulder':
+        if (gesture.kind === 'spot') this.dropBoulder(gesture.x);
+        break;
+    }
+  }
+
   /** Raise a pillar at x whose top reaches up to y. */
   raiseEarth(x: number, y: number) {
+    if (!this.has('earth')) return;
     const cfg = POWERS.earth;
     const baseY = this.terrain.heightAt(x);
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
@@ -103,6 +148,7 @@ export class GodPowers {
 
   /** Drop a boulder from the heavens at x. */
   dropBoulder(x: number) {
+    if (!this.has('boulder')) return;
     if (!this.spend(POWERS.boulder.cost)) return;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
@@ -111,6 +157,7 @@ export class GodPowers {
 
   /** A gust from a drag gesture: starts at (x0, y0), pushes toward (x1, y1). */
   gust(x0: number, y0: number, x1: number, y1: number) {
+    if (!this.has('gust')) return;
     const cfg = POWERS.gust;
     const now = this.clock.now;
     const dx = x1 - x0;
@@ -130,8 +177,44 @@ export class GodPowers {
     if (p) this.startSink(p, this.clock.now);
   }
 
+  /** Add a synergy Faith refund (clamped to the bar) and return the rounded amount for callouts. */
+  refund(amount: number): number {
+    if (amount <= 0) return 0;
+    this.energy = Math.min(ENERGY.max, this.energy + amount);
+    return Math.round(amount);
+  }
+
+  /** A lightning bolt charges a pillar instead of shattering it; it holds for `durationMs` and zaps nearby creatures. */
+  electrifyPillar(body: Matter.Body, durationMs: number): Pillar | undefined {
+    const p = this.pillars.find((p) => p.body === body);
+    if (!p) return undefined;
+    const now = this.clock.now;
+    p.electrifiedUntil = now + durationMs;
+    p.phase = 'hold';
+    p.phaseAt = now;
+    p.zappedIds ??= new Set();
+    return p;
+  }
+
+  isElectrifiedPillar(body: Matter.Body, now = this.clock.now): boolean {
+    const p = this.pillars.find((p) => p.body === body);
+    return p !== undefined && p.electrifiedUntil !== undefined && now < p.electrifiedUntil;
+  }
+
+  canShockGary(body: Matter.Body, now = this.clock.now): boolean {
+    const p = this.pillars.find((p) => p.body === body);
+    if (!p || p.electrifiedUntil === undefined || now >= p.electrifiedUntil) return false;
+    return now - (p.lastGaryShockAt ?? -1e9) >= SYNERGY.pillarShockGaryCooldownMs;
+  }
+
+  markGaryShocked(body: Matter.Body, now = this.clock.now): void {
+    const p = this.pillars.find((p) => p.body === body);
+    if (p) p.lastGaryShockAt = now;
+  }
+
   private startSink(p: Pillar, now: number) {
     if (p.phase === 'sink') return;
+    p.electrifiedUntil = undefined;
     p.phase = 'sink';
     p.phaseAt = now;
     this.hooks.onPillarSink?.(p.x, p.baseY);
@@ -145,10 +228,10 @@ export class GodPowers {
     this.energy = Math.min(ENERGY.max, this.energy + SHRINES.refill);
   }
 
-  update(now: number, shrines: number) {
+  update(now: number, shrines: number, faithRegenMult = 1) {
     const dt = TICK_MS;
     const shrineBonus = Math.min(shrines * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
-    const regen = ENERGY.regenPerSec + shrineBonus;
+    const regen = (ENERGY.regenPerSec + shrineBonus) * faithRegenMult;
     this.energy = Math.min(ENERGY.max, this.energy + (regen * dt) / 1000);
 
     const cfg = POWERS.earth;
@@ -170,7 +253,12 @@ export class GodPowers {
           }
           break;
         case 'hold':
-          if (t > cfg.holdMs) {
+          if (p.electrifiedUntil !== undefined) {
+            if (now >= p.electrifiedUntil) {
+              p.electrifiedUntil = undefined;
+              this.startSink(p, now);
+            }
+          } else if (t > cfg.holdMs) {
             this.startSink(p, now);
           }
           break;
@@ -201,5 +289,15 @@ export class GodPowers {
     for (const p of this.pillars) Matter.Composite.remove(this.world, p.body);
     this.pillars.length = 0;
     this.pending.length = 0;
+  }
+
+  /** Reset cooldowns & active pillar timers cleanly after a debug clock jump. */
+  resyncClock(now: number) {
+    this.lastGustAt = -1e9;
+    for (const p of this.pillars) {
+      p.phaseAt = now;
+      if (p.electrifiedUntil !== undefined) p.electrifiedUntil = now + SYNERGY.electrifiedMs;
+      p.lastGaryShockAt = -1e9;
+    }
   }
 }

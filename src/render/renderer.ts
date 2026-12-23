@@ -7,7 +7,7 @@ import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
 import { WorldView } from './world';
 import { viewOf } from './hazards';
-import { Fx, setCartoonSplats } from './fx';
+import { Fx, setCartoonSplats, setReducedMotion } from './fx';
 import { SouvenirView } from './souvenir-view';
 import { Atmosphere } from './atmosphere';
 import { SunView } from './sun-view';
@@ -40,6 +40,16 @@ export interface DisplaySettings {
   dangerLines: boolean;
   aimReticle: boolean;
   performanceOverlay: OverlayMode;
+  reducedMotion?: boolean;
+}
+
+function nextFrame(): Promise<void> {
+  return new Promise((resolve) => requestAnimationFrame(() => resolve()));
+}
+
+export interface RendererOptions {
+  /** Skip building static world meshes until the first `setSim` / `prepareSim` (faster Title boot). */
+  deferWorld?: boolean;
 }
 
 /**
@@ -64,6 +74,7 @@ export class Renderer {
   private fpsMode: OverlayMode = 'off';
   private showDangerLines = true;
   private showAimReticle = true;
+  private reducedMotion = false;
   private quality: QualityLevel = 'high';
   private world: WorldView;
   private gary: GaryView;
@@ -105,6 +116,7 @@ export class Renderer {
   constructor(
     private container: HTMLElement,
     private sim: Sim,
+    opts?: RendererOptions,
   ) {
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
@@ -114,7 +126,7 @@ export class Renderer {
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
-    this.atmo = new Atmosphere(sim.level.summitX, sim.level.start.x);
+    this.atmo = new Atmosphere(sim.level.summitX, sim.level.start.x, sim.level.visualTheme);
     this.scene.background = this.sky.texture;
     this.fog = new THREE.Fog(0xc4e5fb, 90, 420);
     this.scene.fog = this.fog;
@@ -136,10 +148,11 @@ export class Renderer {
     this.sun.shadow.normalBias = 0.04;
     this.scene.add(this.sun, this.sun.target);
 
+    const buildWorld = !opts?.deferWorld;
     const biomes = new BiomeMap(sim.level.biomes);
-    this.midground = new MidgroundView(this.scene, sim, biomes);
-    this.ambient = new AmbientLife(this.scene, sim, biomes);
-    this.world = new WorldView(this.scene, sim);
+    this.midground = new MidgroundView(this.scene, sim, biomes, buildWorld);
+    this.ambient = new AmbientLife(this.scene, sim, biomes, buildWorld);
+    this.world = new WorldView(this.scene, sim, buildWorld);
     this.gary = new GaryView(this.scene);
     this.fx = new Fx(this.scene);
     this.souvenirs = new SouvenirView(this.scene);
@@ -219,10 +232,14 @@ export class Renderer {
     return this.renderer.domElement;
   }
 
+  get hasLevel(): boolean {
+    return this.world.hasLevel;
+  }
+
   setSim(sim: Sim) {
     this.sim = sim;
     const biomes = new BiomeMap(sim.level.biomes);
-    this.atmo.setRange(sim.level.start.x, sim.level.summitX);
+    this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme);
     this.world.setSim(sim);
     this.midground.setSim(sim, biomes);
     this.ambient.setSim(sim, biomes);
@@ -232,9 +249,52 @@ export class Renderer {
     this.snapCamera();
   }
 
+  /**
+   * Build a mountain across animation frames and pre-warm shaders + shadow map before gameplay starts.
+   * Reports progress percentages (0..100) and stage index (0..3) so the travel-poster loading screen
+   * can animate its bar and cycle cheeky status lines honestly.
+   */
+  async prepareSim(sim: Sim, onProgress?: (pct: number, stage: number) => void): Promise<void> {
+    // Stage 1: bind sim, biomes, and sky/lighting range.
+    this.sim = sim;
+    const biomes = new BiomeMap(sim.level.biomes);
+    this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme);
+    onProgress?.(20, 0);
+    await nextFrame();
+
+    // Stage 2: rebuild terrain, baked static trees/rocks, and hazard views.
+    this.world.setSim(sim);
+    onProgress?.(52, 1);
+    await nextFrame();
+
+    // Stage 3: rebuild midground ridges, ambient life, Gary, FX, souvenirs, and snap camera.
+    this.midground.setSim(sim, biomes);
+    this.ambient.setSim(sim, biomes);
+    this.gary.reset(sim.gary.facing);
+    this.fx.clear();
+    this.souvenirs.clear();
+    this.snapCamera();
+    onProgress?.(78, 2);
+    await nextFrame();
+
+    // Stage 4: pose one warm-up frame to compile shaders and upload the shadow map.
+    this.world.update(0, this.t, 1);
+    this.midground.update(0, this.t);
+    this.gary.update(sim, 0, false, 1);
+    this.ambient.update(this.camTarget, 0, this.t);
+    this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
+    this.camera.lookAt(this.camTarget.x, this.camTarget.y, 0);
+    this.applyAtmosphere(0);
+    this.renderer.compile(this.scene, this.camera);
+    this.renderer.render(this.scene, this.camera);
+    onProgress?.(100, 3);
+  }
+
   applyDisplaySettings(opts: DisplaySettings) {
     this.showDangerLines = opts.dangerLines;
     this.showAimReticle = opts.aimReticle;
+    this.reducedMotion = Boolean(opts.reducedMotion);
+    setReducedMotion(this.reducedMotion);
     setCartoonSplats(opts.cartoonSplats);
     this.fx.setSplatsVisible(opts.cartoonSplats);
 
@@ -345,6 +405,11 @@ export class Renderer {
     this.desiredTarget(this.camTarget);
   }
 
+  /** Jump the camera straight to its current focus (used after debug warps/teleports). */
+  snapCameraToSim() {
+    this.snapCamera();
+  }
+
   render(dt: number, preview: AimPreview, title = false, alpha = 1) {
     this.t += dt;
     const sim = this.sim;
@@ -368,7 +433,7 @@ export class Renderer {
     const sy = shake ? (Math.random() - 0.5) * shake : 0;
     this.camera.position.set(this.camTarget.x + sx, this.camTarget.y + 4 + sy, CAM_DIST);
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
-    this.applyAtmosphere();
+    this.applyAtmosphere(dt);
 
     this.updateAim(preview);
     this.updateReticle(preview);
@@ -378,12 +443,46 @@ export class Renderer {
     this.recordFrame();
   }
 
+  /** Sunset Sprint dusk progress from the run time: 0 at start, 0.45 by gold, 0.72 by silver, 1 by bronze. */
+  sprintSunset(now = this.sim.now): number | undefined {
+    if (this.sim.mode !== 'sprint') return undefined;
+    const targets = this.sim.level.sprint;
+    if (!targets || targets.bronzeSeconds <= 0) return Math.min(1, Math.max(0, now / 180000));
+    const t = now / 1000;
+    if (t <= 0) return 0;
+    if (t >= targets.bronzeSeconds) return 1;
+    const stops: readonly [number, number][] = [
+      [0, 0],
+      [targets.goldSeconds, 0.45],
+      [targets.silverSeconds, 0.72],
+      [targets.bronzeSeconds, 1],
+    ];
+    for (let i = 0; i < stops.length - 1; i++) {
+      const [t0, s0] = stops[i];
+      const [t1, s1] = stops[i + 1];
+      if (t <= t1) {
+        const u = t1 <= t0 ? 1 : (t - t0) / (t1 - t0);
+        const eased = u * u * (3 - 2 * u);
+        return s0 + (s1 - s0) * eased;
+      }
+    }
+    return 1;
+  }
+
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
-  private applyAtmosphere() {
-    const a = this.atmo.sample(fromX(this.camTarget.x));
+  private applyAtmosphere(dt: number) {
+    const a = this.atmo.sample(fromX(this.camTarget.x), this.sprintSunset());
     this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon);
     this.panorama.update(this.camera, a);
-    this.snow.update(this.camTarget, this.t, a.climb);
+    this.snow.update(
+      this.camTarget,
+      dt,
+      this.t,
+      a.climb,
+      this.sim.level.visualTheme ?? 'sunny',
+      this.sim.wind,
+      this.reducedMotion,
+    );
     this.fog.color.copy(a.fog);
     this.hemi.color.copy(a.hemiSky);
     this.hemi.groundColor.copy(a.hemiGround);

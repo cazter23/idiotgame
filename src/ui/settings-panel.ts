@@ -18,16 +18,30 @@ const TABS: readonly [SettingsTab, string][] = [
   ['controls', 'Controls'],
 ];
 
+const TAB_ICONS: Record<SettingsTab, string> = {
+  audio: `<svg viewBox="0 0 16 16" fill="none" stroke="var(--ink)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="M2.2 6.2h2.2L7.4 3.4v9.2L4.4 9.8H2.2z" fill="var(--paper)"/>` +
+    `<path d="M10 5.4a3.6 3.6 0 0 1 0 5.2M12.1 3.6a6 6 0 0 1 0 8.8"/></svg>`,
+  visuals: `<svg viewBox="0 0 16 16" fill="none" stroke="var(--ink)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">` +
+    `<circle cx="8" cy="8" r="3" fill="var(--gold)"/>` +
+    `<path d="M8 1.4v1.8M8 12.8v1.8M1.4 8h1.8M12.8 8h1.8M3.3 3.3l1.3 1.3M11.4 11.4l1.3 1.3M12.7 3.3l-1.3 1.3M4.6 11.4l-1.3 1.3"/></svg>`,
+  gameplay: `<svg viewBox="0 0 16 16" fill="none" stroke="var(--ink)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">` +
+    `<path d="M3.4 14V2.4"/><path d="M3.4 3h8.2l-2 2.6 2 2.6H3.4" fill="var(--gold)"/></svg>`,
+  controls: `<svg viewBox="0 0 16 16" fill="none" stroke="var(--ink)" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">` +
+    `<rect x="1.8" y="4.4" width="12.4" height="8.2" rx="2.2" fill="var(--paper)"/>` +
+    `<path d="M4.6 7h.01M7.2 7h.01M9.8 7h.01M12.2 7h.01M5.2 10.2h5.6"/></svg>`,
+};
+
 const QUALITY_DESCRIPTIONS: Record<GraphicsQuality, string> = {
-  low: 'No shadows, 1× resolution, no snow flurries',
-  medium: 'Medium shadows (1024), up to 1.5× resolution',
-  high: 'Sharp shadows (2048), full resolution, snow flurries',
+  low: 'No shadows, 1× res, no flurries',
+  medium: 'Medium shadows, up to 1.5× res',
+  high: 'Sharp shadows, full res & flurries',
 };
 
 const OVERLAY_DESCRIPTIONS: Record<PerformanceOverlayMode, string> = {
-  off: 'Hidden during gameplay',
-  compact: 'Corner FPS pill with live frame-time graph & quality badge',
-  detailed: 'Compact pill plus 1% low, worst frame, draw calls & GPU stats',
+  off: 'Hidden during play',
+  compact: 'Corner FPS pill & frame graph',
+  detailed: 'Adds 1% low, worst frame & GPU stats',
 };
 
 const POWER_KEYBINDS: [KeybindAction, string][] = [];
@@ -79,7 +93,7 @@ export class SettingsPanel {
       tab.id = `settings-tab-${id}`;
       tab.setAttribute('role', 'tab');
       tab.setAttribute('aria-controls', `settings-panel-${id}`);
-      tab.textContent = label;
+      tab.innerHTML = `<span class="settings-tab-icon" aria-hidden="true">${TAB_ICONS[id]}</span><span>${label}</span>`;
       tab.addEventListener('click', () => {
         if (this.activeTab !== id) {
           onCue();
@@ -87,10 +101,13 @@ export class SettingsPanel {
         }
       });
       tab.addEventListener('keydown', (event) => {
-        if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+        const key = event.key.toLowerCase();
+        if (event.ctrlKey || event.metaKey || event.altKey) return;
+        if (key !== 'arrowleft' && key !== 'arrowright' && key !== 'a' && key !== 'd') return;
         event.preventDefault();
+        const forward = key === 'arrowright' || key === 'd';
         const idx = TABS.findIndex(([t]) => t === id);
-        const next = TABS[(idx + (event.key === 'ArrowRight' ? 1 : TABS.length - 1)) % TABS.length][0];
+        const next = TABS[(idx + (forward ? 1 : TABS.length - 1)) % TABS.length][0];
         onCue();
         this.selectTab(next);
         this.tabButtons.get(next)?.focus();
@@ -180,16 +197,16 @@ export class SettingsPanel {
     const slidersWrap = el('div', 'settings-sliders', panel);
     this.syncers.push((s) => slidersWrap.classList.toggle('is-muted', s.muted));
 
-    this.addSlider(slidersWrap, 'Master volume', 'Overall game volume', (s) => s.masterVolume, (v) => {
+    this.addSlider(slidersWrap, 'Master volume', 'Overall volume', (s) => s.masterVolume, (v) => {
       store.update({ masterVolume: v, muted: v > 0 ? false : store.value.muted });
     });
-    this.addSlider(slidersWrap, 'Music', 'Menu & mountain climb soundtrack', (s) => s.musicVolume, (v) => {
+    this.addSlider(slidersWrap, 'Music', 'Menu & climb soundtrack', (s) => s.musicVolume, (v) => {
       store.update({ musicVolume: v });
     });
-    this.addSlider(slidersWrap, 'Sound effects', 'Powers, hazards, ambience & menu cues', (s) => s.sfxVolume, (v) => {
+    this.addSlider(slidersWrap, 'Sound effects', 'Powers, hazards & cues', (s) => s.sfxVolume, (v) => {
       store.update({ sfxVolume: v });
     });
-    this.addSlider(slidersWrap, 'Gary’s voice', 'Excited babble, grunts & reactions', (s) => s.voiceVolume, (v) => {
+    this.addSlider(slidersWrap, 'Gary’s voice', 'Babble, grunts & shouts', (s) => s.voiceVolume, (v) => {
       store.update({ voiceVolume: v });
     });
   }
@@ -220,14 +237,15 @@ export class SettingsPanel {
         const active = s.graphicsQuality === level;
         btn.setAttribute('aria-checked', String(active));
         btn.classList.toggle('active', active);
+        btn.tabIndex = active ? 0 : -1;
       }
     });
 
-    this.addToggle(panel, 'Screen shake', 'Camera jolts on boulders, lightning and splats',
+    this.addToggle(panel, 'Screen shake', 'Camera jolts on impacts',
       (s) => s.screenShake, (v) => store.update({ screenShake: v }));
-    this.addToggle(panel, 'Cartoon splats', 'Comedic red splat decals when Gary lands hard',
+    this.addToggle(panel, 'Cartoon splats', 'Red splat decals on hard falls',
       (s) => s.cartoonSplats, (v) => store.update({ cartoonSplats: v }));
-    this.addToggle(panel, 'Reduced motion', 'Disable menu fades, title animations and HUD pulses',
+    this.addToggle(panel, 'Reduced motion', 'Disable menu & HUD animations',
       (s) => s.reducedMotion, (v) => store.update({ reducedMotion: v }));
 
     const perfRow = el('div', 'settings-row settings-row-stack', panel);
@@ -255,20 +273,21 @@ export class SettingsPanel {
         const active = s.performanceOverlay === mode;
         btn.setAttribute('aria-checked', String(active));
         btn.classList.toggle('active', active);
+        btn.tabIndex = active ? 0 : -1;
       }
     });
   }
 
   private buildGameplayTab(panel: HTMLElement, store: SettingsStore, isTouch: boolean, onClearBests: () => void) {
-    this.addToggle(panel, 'Danger lines', 'Dotted line from Gary to what he is about to hug',
+    this.addToggle(panel, 'Danger lines', 'Dotted line toward Gary’s target',
       (s) => s.dangerLines, (v) => store.update({ dangerLines: v }));
     if (!isTouch) {
-      this.addToggle(panel, 'Aiming reticle', 'Ground guide showing pillar and boulder placement',
+      this.addToggle(panel, 'Aiming reticle', 'Ground guide for Earth & Boulder',
         (s) => s.aimReticle, (v) => store.update({ aimReticle: v }));
-      this.addToggle(panel, 'HUD control hints', 'Show power shortcuts along the bottom bar',
+      this.addToggle(panel, 'HUD control hints', 'Show power bar at bottom',
         (s) => s.hudControls, (v) => store.update({ hudControls: v }));
     }
-    this.addToggle(panel, 'Auto-pause when unfocused', 'Pause automatically when switching tabs or windows',
+    this.addToggle(panel, 'Auto-pause when unfocused', 'Pause when switching tabs or windows',
       (s) => s.autoPause, (v) => store.update({ autoPause: v }));
 
     const bestsRow = el('div', 'settings-row', panel);
@@ -328,10 +347,11 @@ export class SettingsPanel {
           const active = s.touchHandedness === side;
           btn.setAttribute('aria-checked', String(active));
           btn.classList.toggle('active', active);
+          btn.tabIndex = active ? 0 : -1;
         }
       });
 
-      const help = el('div', 'pause-help', panel);
+      const help = el('div', 'pause-help pause-touch-help', panel);
       help.innerHTML = touchShortcutHelp();
       return;
     }
@@ -343,6 +363,12 @@ export class SettingsPanel {
     const keyButtons = new Map<KeybindAction, HTMLButtonElement>();
     for (const [action, label] of KEYBIND_LABELS) {
       const row = el('div', 'settings-row settings-key-row', keyGroup);
+      const meta = POWER_META.find((entry) => entry.keybindAction === action);
+      if (meta) {
+        const iconWrap = el('span', 'settings-key-icon', row);
+        iconWrap.setAttribute('aria-hidden', 'true');
+        iconWrap.innerHTML = meta.icon();
+      }
       const copy = el('span', 'settings-copy', row);
       el('b', '', copy).textContent = label;
       const btn = el('button', 'settings-key-btn', row);
@@ -367,8 +393,8 @@ export class SettingsPanel {
         btn.setAttribute('aria-label', `${KEYBIND_LABELS.find(([a]) => a === action)?.[1] ?? action}: ${btn.textContent}`);
       }
       note.textContent = this.capturing
-        ? 'Press any key to bind, or Escape to cancel.'
-        : 'Left-drag always casts a gust of wind. Space also drops a boulder when Boulder is on F.';
+        ? 'Press a key to bind, or Esc to cancel.'
+        : 'Left-drag always casts Gust. Space also drops Boulder on default F.';
     });
   }
 
@@ -390,10 +416,18 @@ export class SettingsPanel {
     input.max = '100';
     input.setAttribute('aria-label', title);
     const readout = el('span', 'settings-pct', control);
-    input.addEventListener('input', () => set(input.valueAsNumber / 100));
+    const syncPct = () => {
+      const pct = Math.round(Number(input.value) || 0);
+      input.style.setProperty('--pct', `${pct}%`);
+    };
+    input.addEventListener('input', () => {
+      syncPct();
+      set(input.valueAsNumber / 100);
+    });
     this.syncers.push((s) => {
       const pct = Math.round(get(s) * 100);
       if (input.valueAsNumber !== pct) input.value = String(pct);
+      syncPct();
       readout.textContent = `${pct}%`;
     });
   }

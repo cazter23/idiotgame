@@ -25,6 +25,7 @@ export const SECTION_TITLES: Record<string, string> = {
   BOULDERS: 'Rolling boulders',
   STORM: 'Storm cloud',
   ICE: 'Ice terrain',
+  WIND: 'Alpine crosswinds',
   GOAT: 'Mountain goats',
   BEEHIVE: 'Beehives',
   ENERGY: 'Faith',
@@ -34,6 +35,9 @@ export const SECTION_TITLES: Record<string, string> = {
   SHRINES: 'Shrines (checkpoints)',
   RAGDOLL: 'Deaths and ragdoll',
   CHALLENGE: 'Challenge modifiers',
+  FEATHER: 'Feather Landings',
+  SPRINT: 'Sunset Sprint',
+  SYNERGY: 'Synergy rewards',
   REVIEW: 'Performance review',
 };
 
@@ -253,6 +257,11 @@ export class TunePanel {
       d.style.display = any ? '' : 'none';
       if (s) d.open = any;
     }
+  }
+
+  /** Toggle the panel open/closed (used by the debug suite to load TunePanel in place). */
+  toggle() {
+    this.show(this.root.style.display === 'none');
   }
 
   private show(on: boolean) {

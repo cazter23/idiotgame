@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, TICK_MS } from '../config';
+import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SYNERGY, TICK_MS } from '../config';
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -28,6 +28,8 @@ export class RollingBoulder implements Hazard {
   private restingSince: number | null = null;
   /** Already due to break up after this physics step. */
   private smashing = false;
+  /** Last time a rising pillar ricocheted this boulder uphill. */
+  private lastRicochetAt = -1e9;
   /** Level-relative safety floor below the deepest terrain vertex (matches world.ts). */
   private readonly killY: number;
 
@@ -161,16 +163,16 @@ export class RollingBoulder implements Hazard {
     if (!this.godMade && distance <= radius + this.radius + BOULDERS.smashReach) this.smash();
   }
 
-  land() {
-    // The same impact can touch several rocks or terrain slabs in one physics step.
-    if (this.landedAt === this.ctx.now) return;
+  land(extraRadius = 0) {
+    // The same impact can touch several rocks or terrain slabs in one physics step; a god boulder bursts once.
+    if (this.landedAt === this.ctx.now || (this.godMade && this.landedAt >= 0)) return;
     this.landedAt = this.ctx.now;
     const point = this.lurePoint();
     this.ctx.emit({ type: 'boulderLanded', ...point, god: this.godMade });
     if (!this.godMade) return;
     for (const h of this.ctx.hazards) {
       if (h === this || h.removed) continue;
-      h.shockwave?.(point, this.radius);
+      h.shockwave?.(point, this.radius + extraRadius);
     }
     const g = this.ctx.gary;
     if (g.alive && Math.abs(point.x - g.x) < 160) g.react('boulder', this.ctx.now);
@@ -179,30 +181,58 @@ export class RollingBoulder implements Hazard {
   contact(own: Matter.Body, other: Matter.Body) {
     const ctx = this.ctx;
     // Slamming into one of your pillars breaks it, so a wall is a whole answer, not a pile-up. The pillar has
-    // done its job and sinks straight away, so Gary isn't left waiting behind it.
+    // done its job and sinks straight away, so Gary isn't left waiting behind it. A rising pillar instead
+    // ricochets a rolling boulder cleanly uphill and stays standing.
     if (other.label === 'pillar') {
+      if (!this.godMade && ctx.powers.isRisingPillar(other)) {
+        if (ctx.now - this.lastRicochetAt > 300) {
+          this.lastRicochetAt = ctx.now;
+          Matter.Body.setVelocity(own, { x: SYNERGY.ricochetVx, y: -SYNERGY.ricochetVy });
+          const refund = ctx.powers.refund(SYNERGY.ricochetRefund);
+          ctx.emit({ type: 'synergy', kind: 'ricochet', x: own.position.x, y: own.position.y, refund });
+          ctx.message(`Boulder Ricochet! +${refund} Faith`);
+        }
+        return true;
+      }
       if (Math.hypot(own.velocity.x, own.velocity.y) > BOULDERS.smashSpeed) {
         this.smash();
         ctx.powers.sinkPillar(other);
       }
       return true;
     }
-    // A rock from the sky hitting another boulder hard smashes both: how you clear a slope.
-    if (isRock(other) && (this.godMade || other.label === 'godBoulder')) {
-      if (Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y) > BOULDERS.smashSpeed) {
-        this.smash();
-        const rock = ctx.hazardFor(other);
-        if (rock instanceof RollingBoulder) {
-          (this.godMade ? this : rock).land();
-          rock.smash();
+    // A rock from the sky hitting another boulder hard smashes both: how you clear a slope. A boulder
+    // already ricocheted uphill off a rising pillar shatters another rolling boulder the same way.
+    if (isRock(other)) {
+      const rock = ctx.hazardFor(other);
+      const otherBoulder = rock instanceof RollingBoulder ? rock : null;
+      const godPair = this.godMade || other.label === 'godBoulder';
+      const ricochetPair =
+        otherBoulder !== null && !this.godMade && !otherBoulder.godMade && (this.lastRicochetAt > 0 || otherBoulder.lastRicochetAt > 0);
+      if ((godPair || ricochetPair) && otherBoulder && !this.smashing && !otherBoulder.smashing) {
+        const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
+        if (rel > BOULDERS.smashSpeed) {
+          const godRock = this.godMade ? this : otherBoulder;
+          const bullseye = godPair && this.godMade !== otherBoulder.godMade && godRock.landedAt < 0;
+          this.smash();
+          if (bullseye) godRock.land(SYNERGY.bullseyeShockBonus);
+          else if (godPair) godRock.land();
+          otherBoulder.smash();
+          if (bullseye) {
+            const midX = (own.position.x + other.position.x) / 2;
+            const midY = (own.position.y + other.position.y) / 2;
+            const refund = ctx.powers.refund(SYNERGY.bullseyeRefund);
+            ctx.emit({ type: 'synergy', kind: 'bullseye', x: midX, y: midY, refund });
+            ctx.message(`Bullseye! +${refund} Faith`);
+          }
+          return true;
         }
-        return true;
       }
     }
     // Spooks bears (and anything else that minds being hit), and thumps when it lands.
     const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
     ctx.hazardFor(other)?.struck?.(ctx.now, own.position.x, rel);
-    if (other.isStatic && rel > 6) this.land();
+    const directCreatureImpact = this.godMade && (other.label === 'goat' || other.label === 'bear');
+    if ((other.isStatic || directCreatureImpact) && rel > 6) this.land();
     return false;
   }
 

@@ -1,0 +1,750 @@
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import { challengeIcon, mountainPoster } from '../src/ui/art';
+import { challenges } from '../src/ui/challenges';
+import { dispatchWatermark, hazardBadgeIcon, renderLevelPoster } from '../src/ui/level-posters';
+import { LEVELS, getLevel } from '../src/sim/level';
+import { Sim } from '../src/sim/sim';
+import { RunSummary } from '../src/ui/run-summary';
+import { SettingsStore } from '../src/ui/settings';
+import { FakeElement, installFakeDom } from './fake-dom';
+
+const cssHooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.endsWith('.css')) {
+      return { url: 'data:text/javascript,export default "";', shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+after(() => cssHooks.deregister());
+
+function walk(root: FakeElement, visit: (node: FakeElement) => void) {
+  visit(root);
+  for (const child of root.children) walk(child, visit);
+}
+
+function byClass(root: FakeElement, cls: string): FakeElement | null {
+  let found: FakeElement | null = null;
+  walk(root, (node) => {
+    if (!found && node.classList.contains(cls)) found = node;
+  });
+  return found;
+}
+
+function allByClass(root: FakeElement, cls: string): FakeElement[] {
+  const found: FakeElement[] = [];
+  walk(root, (node) => {
+    if (node.classList.contains(cls)) found.push(node);
+  });
+  return found;
+}
+
+function byText(root: FakeElement, tag: string, text: string): FakeElement | null {
+  let found: FakeElement | null = null;
+  walk(root, (node) => {
+    if (!found && node.tag === tag && node.textContent === text) found = node;
+  });
+  return found;
+}
+
+async function openMountains() {
+  const dom = installFakeDom();
+  const { Pause } = await import('../src/ui/pause');
+  const store = new SettingsStore(false);
+  const container = new FakeElement('div');
+  const cues: string[] = [];
+  new Pause(
+    container as unknown as HTMLElement,
+    () => { throw new Error('sim not needed while browsing menus'); },
+    store,
+    {
+      onCue: (cue) => { cues.push(cue); },
+      onChange: () => {},
+      tuning: false,
+      onStart: () => {},
+      onRestart: () => {},
+      onNextLevel: () => {},
+      onTitle: () => {},
+    },
+    true,
+  );
+  const menu = byClass(container, 'pause-menu');
+  assert.ok(menu);
+  assert.equal(menu.dataset.view, 'title');
+  assert.equal(menu.classList.contains('title-reentry'), false);
+  const titleView = byClass(container, 'title-view');
+  assert.ok(titleView);
+  const startTitle = byText(titleView, 'button', 'Start climb');
+  assert.ok(startTitle);
+  startTitle.trigger('click');
+  assert.equal(menu.dataset.view, 'levels');
+  const levelsView = byClass(container, 'levels-view');
+  const challengeView = byClass(container, 'challenge-view');
+  assert.ok(levelsView);
+  assert.ok(challengeView);
+  return { dom, menu, cues, levelsView, challengeView };
+}
+
+test('mountain posters include ambient life classes without altering SVG transforms', () => {
+  for (const entry of LEVELS) {
+    const poster = mountainPoster(entry);
+    assert.match(poster, /class="poster-clouds"/);
+    assert.match(poster, /class="poster-pennant"/);
+    assert.match(poster, /<g transform="translate\(79 49\)">\s*<g class="poster-emblem">/);
+    assert.match(poster, /<\/g>\s*<\/g>\s*<path fill="#[0-9a-f]{6}" stroke="none"/);
+  }
+  assert.equal(getLevel('tutorial')?.danger, 1);
+  assert.equal(getLevel('mt-blunder')?.danger, 3);
+});
+
+test('challengeIcon draws a custom 40×40 emblem for every assignment', () => {
+  const rendered = challenges.map(([key]) => challengeIcon(key));
+  for (const svg of rendered) {
+    assert.ok(svg.startsWith('<svg'));
+    assert.ok(svg.endsWith('</svg>'));
+    assert.match(svg, /viewBox="0 0 40 40"/);
+    assert.match(svg, /#141a32/);
+    assert.ok((svg.match(/<(?:path|circle|ellipse|rect)\b/g) ?? []).length >= 3);
+  }
+  assert.equal(new Set(rendered).size, challenges.length);
+});
+
+test('Pick a Mountain renders danger pips, pagination dots and syncs selection', async () => {
+  const { dom, levelsView } = await openMountains();
+  try {
+    const carousel = byClass(levelsView, 'level-carousel');
+    const dots = byClass(levelsView, 'level-dots');
+    assert.ok(carousel);
+    assert.ok(dots);
+    const dotNodes: FakeElement[] = dots.children;
+    assert.equal(dots.hidden, LEVELS.length < 2);
+    assert.equal(levelsView.children[levelsView.children.indexOf(carousel) + 1], dots);
+    assert.equal(dotNodes.length, LEVELS.length);
+    for (const [index, entry] of LEVELS.entries()) {
+      const dot: FakeElement = dotNodes[index];
+      assert.equal(dot.tag, 'button');
+      assert.equal(dot.dataset.navSkip, '');
+      assert.equal(dot.getAttribute('aria-label'), `Select ${entry.name}`);
+    }
+
+    const cards = allByClass(levelsView, 'level-card');
+    assert.equal(cards.length, LEVELS.length);
+    for (const entry of LEVELS) {
+      const card = cards.find((node) => node.dataset.levelId === entry.id);
+      assert.ok(card);
+      const chips = allByClass(card, 'level-danger');
+      if (!entry.danger) {
+        assert.equal(chips.length, 0);
+        continue;
+      }
+      assert.equal(chips.length, 1);
+      assert.equal(chips[0].getAttribute('aria-label'), `Danger ${entry.danger} of 3`);
+      const pips = chips[0].children.filter((node) => node.classList.contains('danger-pip'));
+      assert.equal(pips.length, 3);
+      assert.equal(pips.filter((pip) => pip.classList.contains('is-on')).length, entry.danger);
+    }
+
+    const selectedCard = cards.find((card) => card.classList.contains('is-selected'));
+    assert.ok(selectedCard);
+    const previousId = selectedCard.dataset.levelId;
+    const target = LEVELS.find((entry) => entry.id !== previousId);
+    assert.ok(target);
+    const targetDot = dotNodes.find((dot) => dot.getAttribute('aria-label') === `Select ${target.name}`);
+    assert.ok(targetDot);
+    targetDot.trigger('click');
+
+    const targetCard = cards.find((card) => card.dataset.levelId === target.id);
+    assert.ok(targetCard);
+    assert.equal(targetCard.classList.contains('is-selected'), true);
+    assert.equal(selectedCard.classList.contains('is-selected'), false);
+    assert.equal(targetDot.classList.contains('is-selected'), true);
+    assert.equal(targetDot.getAttribute('aria-current'), 'true');
+    for (const dot of dotNodes) {
+      if (dot !== targetDot) {
+        assert.equal(dot.classList.contains('is-selected'), false);
+        assert.equal(dot.getAttribute('aria-current'), null);
+      }
+    }
+
+    const modBar = byClass(levelsView, 'level-modifiers');
+    const modLabel = byClass(levelsView, 'level-mod-label');
+    const summary = byClass(levelsView, 'level-mod-summary');
+    assert.ok(modBar);
+    assert.ok(modLabel);
+    assert.ok(summary);
+    assert.equal(modBar.dataset.tier, '0');
+    assert.equal(modLabel.textContent, 'Standard climb');
+    assert.equal(summary.children.length, 0);
+    assert.equal(summary.textContent, 'Personal bests enabled');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('title re-entry uses the quick fade class after leaving the title screen', async () => {
+  const { dom, menu, levelsView } = await openMountains();
+  try {
+    assert.equal(menu.classList.contains('title-reentry'), false);
+    const back = byText(levelsView, 'button', 'Back');
+    assert.ok(back);
+    back.trigger('click');
+    assert.equal(menu.dataset.view, 'title');
+    assert.equal(menu.classList.contains('title-reentry'), true);
+
+    const titleView = byClass(menu, 'title-view');
+    assert.ok(titleView);
+    const start = byText(titleView, 'button', 'Start climb');
+    assert.ok(start);
+    start.trigger('click');
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(menu.classList.contains('title-reentry'), false);
+    back.trigger('click');
+    assert.equal(menu.dataset.view, 'title');
+    assert.equal(menu.classList.contains('title-reentry'), true);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('renderLevelPoster generates unique full-bleed SVG posters for every mountain', () => {
+  for (const entry of LEVELS) {
+    const svg = renderLevelPoster(entry);
+    assert.ok(svg.startsWith('<svg'));
+    assert.ok(svg.endsWith('</svg>'));
+    assert.match(svg, /preserveAspectRatio="xMidYMid slice"/);
+    assert.match(svg, new RegExp(`id="lp-sky-${entry.id}"`));
+    assert.ok(svg.includes(entry.name.toUpperCase()));
+  }
+  assert.match(renderLevelPoster(getLevel('tutorial')!), /lp-sun-rays/);
+  assert.match(renderLevelPoster(getLevel('tutorial')!), /lp-pond-glint/);
+  assert.match(renderLevelPoster(getLevel('mt-blunder')!), /lp-lightning/);
+  assert.match(renderLevelPoster(getLevel('mt-blunder')!), /lp-beehive/);
+});
+
+test('hazardBadgeIcon draws text-free 14×14 warning stickers for every known hazard plus a fallback', () => {
+  const names = ['Pond', 'Bear', 'Chasm', 'Boulders', 'Storm', 'Bees', 'Goats', 'Ice'];
+  const icons = names.map((name) => hazardBadgeIcon(name));
+  for (const [index, svg] of icons.entries()) {
+    assert.ok(svg.startsWith('<svg'));
+    assert.ok(svg.endsWith('</svg>'));
+    assert.match(svg, /viewBox="0 0 14 14"/);
+    assert.match(svg, /class="ll-hazard-icon"/);
+    assert.ok(!svg.includes('<text'), `${names[index]} icon must not contain <text>`);
+  }
+  assert.equal(new Set(icons).size, names.length);
+  assert.equal(hazardBadgeIcon('pond'), icons[0]);
+  const fallback = hazardBadgeIcon('Marmot Stampede');
+  assert.match(fallback, /viewBox="0 0 14 14"/);
+  assert.ok(!fallback.includes('<text'));
+  assert.ok(!icons.includes(fallback));
+  const watermark = dispatchWatermark();
+  assert.ok(watermark.startsWith('<svg'));
+  assert.match(watermark, /aria-hidden="true"/);
+});
+
+test('Pause shows the travel-poster loading screen, blocks dismiss until ready, and deploys on input', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const cues: string[] = [];
+    const changes: Array<{ paused: boolean; audioMode: string }> = [];
+    const prepared: Array<{ selected: Record<string, boolean>; levelId: string }> = [];
+    let deployed = 0;
+    let restarted = 0;
+    let resolvePrepare!: () => void;
+    let reportProgress!: (pct: number, stage: number) => void;
+
+    const container = new FakeElement('div');
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      // Reduced motion keeps overlay dismissal synchronous in the fake DOM.
+      new SettingsStore(true),
+      {
+        onCue: (cue) => { cues.push(cue); },
+        onChange: (paused, audioMode) => { changes.push({ paused, audioMode }); },
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: (selected, levelId, onProgress) => {
+          prepared.push({ selected: { ...selected }, levelId });
+          reportProgress = onProgress;
+          return new Promise<void>((resolve) => { resolvePrepare = resolve; });
+        },
+        onDeploy: () => { deployed++; },
+        onRestart: () => { restarted++; },
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+
+    const menu = byClass(container, 'pause-menu');
+    assert.ok(menu);
+    const title = byClass(container, 'title-view');
+    assert.ok(title);
+    byText(title, 'button', 'Start climb')!.trigger('click');
+    assert.equal(menu.dataset.view, 'levels');
+
+    const levels = byClass(container, 'levels-view');
+    assert.ok(levels);
+    byText(levels, 'button', `Climb ${getLevel('tutorial')!.name}`)!.trigger('click');
+
+    // Loading overlay opens with mountain story metadata and progress bar.
+    const overlay = byClass(container, 'level-loading');
+    assert.ok(overlay);
+    assert.equal(pause.isLoading, true);
+    assert.equal(pause.paused, true);
+    assert.equal(pause.audioMode, 'menu');
+    assert.equal(pause.canRestart, false);
+    assert.equal(menu.dataset.view, '');
+    assert.equal(prepared.length, 1);
+    assert.equal(prepared[0].levelId, 'tutorial');
+
+    const entry = getLevel('tutorial')!;
+    const caseFile = entry.caseFile!;
+    const slip = byClass(overlay, 'll-slip');
+    const code = byClass(overlay, 'll-code');
+    assert.ok(slip && code);
+    assert.equal(overlay.dataset.theme, entry.posterTheme);
+    assert.equal(code.textContent, caseFile.code);
+    assert.equal(code.parentNode, slip, 'case code should be a folder tab fixed to the slip');
+    const watermark = byClass(overlay, 'll-watermark');
+    assert.ok(watermark);
+    assert.equal(watermark.getAttribute('aria-hidden'), 'true');
+    assert.match(watermark.innerHTML, /<svg/);
+    const stamp = byClass(overlay, 'll-stamp');
+    assert.ok(stamp);
+    assert.equal(stamp.hidden, true);
+    assert.ok(stamp.innerHTML.includes('APPROVED'));
+    assert.equal(byClass(overlay, 'll-title')?.textContent, entry.name);
+    assert.equal(byClass(overlay, 'll-brief')?.textContent, caseFile.brief);
+    assert.ok(byClass(overlay, 'll-quote-text')?.textContent.includes(caseFile.garyQuote));
+    assert.deepEqual(
+      allByClass(overlay, 'll-hazard-chip').map((chip) => chip.textContent),
+      [...caseFile.hazards],
+    );
+    const bar = byClass(overlay, 'll-bar');
+    const progressWrap = byClass(overlay, 'll-progress-wrap');
+    const deployWrap = byClass(overlay, 'll-deploy-wrap');
+    const deployBtn = byClass(overlay, 'll-deploy-btn');
+    assert.ok(bar && progressWrap && deployWrap && deployBtn);
+    assert.ok(byClass(overlay, 'll-bar-rider'));
+    assert.equal(bar.getAttribute('role'), 'progressbar');
+    assert.equal(progressWrap.hidden, false);
+    assert.equal(deployWrap.hidden, true);
+
+    // Progress updates status line and aria-valuenow.
+    reportProgress(52, 1);
+    assert.equal(bar.getAttribute('aria-valuenow'), '52');
+    assert.equal(bar.style['--ll-pct'], '52%');
+    assert.equal(byClass(overlay, 'll-status')?.textContent, caseFile.loadLines[1]);
+
+    // Dismiss input is ignored while still loading (< 100%).
+    overlay.trigger('click');
+    deployBtn.trigger('click');
+    dom.dispatchWindow('keydown', { key: ' ' });
+    dom.dispatchWindow('keydown', { key: 'Enter' });
+    assert.equal(deployed, 0);
+    assert.equal(pause.isLoading, true);
+    assert.equal(overlay.parentNode, container);
+
+    // Finishing preparation reveals Deploy and plays the stamp cue.
+    cues.length = 0;
+    resolvePrepare();
+    await Promise.resolve();
+    assert.equal(progressWrap.hidden, true);
+    assert.equal(deployWrap.hidden, false);
+    assert.equal(overlay.classList.contains('is-ready'), true);
+    assert.equal(stamp.hidden, false, 'APPROVED stamp should reveal when ready');
+    assert.deepEqual(cues, ['stamp']);
+    assert.equal(pause.isLoading, true);
+
+    // Clicking the backdrop/poster does NOT deploy; only the Deploy button or Space/Enter does.
+    overlay.trigger('click');
+    assert.equal(deployed, 0);
+    assert.equal(pause.isLoading, true);
+    assert.equal(overlay.parentNode, container);
+
+    // Pressing Space deploys cleanly and transitions into gameplay.
+    cues.length = 0;
+    dom.dispatchWindow('keydown', { key: ' ' });
+    assert.equal(deployed, 1);
+    assert.equal(pause.isLoading, false);
+    assert.equal(pause.paused, false);
+    assert.equal(pause.audioMode, 'climb');
+    assert.equal(overlay.parentNode, null);
+    assert.deepEqual(cues, ['start']);
+
+    // Mid-run Restart stays instant without reopening the loading overlay.
+    dom.dispatchWindow('keydown', { key: 'Escape' });
+    assert.equal(menu.dataset.view, 'menu');
+    byText(byClass(container, 'pause-view')!, 'button', 'Restart climb')!.trigger('click');
+    assert.equal(restarted, 1);
+    assert.equal(byClass(container, 'level-loading'), null);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Challenges launch and Summit Next button open the travel-poster loading screen while Climb again stays instant', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const prepared: Array<{ selected: Record<string, boolean>; levelId: string }> = [];
+    let restarted = 0;
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    const container = new FakeElement('div');
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: async (selected, levelId, onProgress) => {
+          prepared.push({ selected: { ...selected }, levelId });
+          onProgress(100, 3);
+        },
+        onRestart: () => { restarted++; },
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+
+    // Launch Mt. Blunder from the Challenges view.
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const targetDot = allByClass(container, 'level-dot').find(
+      (dot) => dot.getAttribute('aria-label') === `Select ${getLevel('mt-blunder')!.name}`,
+    );
+    assert.ok(targetDot);
+    targetDot.trigger('click');
+    byClass(container, 'level-mod-btn')!.trigger('click');
+    assert.equal(menu.dataset.view, 'challenges');
+    const firstToggle = byClass(byClass(container, 'challenge-view')!, 'challenge-input')!;
+    firstToggle.checked = true;
+    firstToggle.trigger('change');
+    byText(byClass(container, 'challenge-view')!, 'button', `Climb ${getLevel('mt-blunder')!.name}`)!.trigger('click');
+    await Promise.resolve();
+
+    const firstOverlay = byClass(container, 'level-loading');
+    assert.ok(firstOverlay);
+    assert.equal(firstOverlay.dataset.levelId, 'mt-blunder');
+    assert.equal(firstOverlay.dataset.theme, 'storm');
+    assert.equal(prepared[0].levelId, 'mt-blunder');
+    assert.equal(prepared[0].selected.ironGary, true);
+    assert.ok(byClass(firstOverlay, 'll-snow'));
+    byClass(firstOverlay, 'll-deploy-btn')!.trigger('click');
+    assert.equal(pause.paused, false);
+
+    // From Summary, "Climb again" restarts instantly while "Next: Mt. Blunder" opens the poster loading screen.
+    pause.recordClimb(true);
+    const runSummaryEl = byClass(container, 'run-summary')!;
+    const photoCanvas = new FakeElement('canvas');
+    photoCanvas.width = 480;
+    photoCanvas.height = 320;
+    (runSummaryEl as unknown as { querySelector: (sel: string) => FakeElement | null }).querySelector =
+      (sel: string) => (sel === 'canvas' ? photoCanvas : null);
+    pause.showSummary(new FakeElement('canvas') as unknown as HTMLCanvasElement, { x: 50, y: 50 });
+    assert.equal(menu.dataset.view, 'summary');
+    byText(byClass(container, 'summary-view')!, 'button', 'Climb again')!.trigger('click');
+    assert.equal(restarted, 1);
+    assert.equal(byClass(container, 'level-loading'), null);
+
+    const nextBtn = byText(byClass(container, 'summary-view')!, 'button', `Next: ${getLevel('mt-blunder')!.name}`);
+    assert.ok(nextBtn);
+    nextBtn.trigger('click');
+    await Promise.resolve();
+    const secondOverlay = byClass(container, 'level-loading');
+    assert.ok(secondOverlay);
+    assert.equal(secondOverlay.dataset.levelId, 'mt-blunder');
+    assert.equal(prepared.length, 2);
+    // Enter key also dismisses once ready.
+    dom.dispatchWindow('keydown', { key: 'Enter' });
+    assert.equal(pause.paused, false);
+    assert.equal(byClass(container, 'level-loading'), null);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('RunSummary renders the Case Closed epilogue above the details disclosure', () => {
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const summary = new RunSummary(root as unknown as HTMLElement);
+    const sim = new Sim({ levelId: 'mt-blunder', seed: 1234 });
+    const caseFile = sim.level.caseFile!;
+    assert.ok(caseFile);
+    summary.show(sim, false);
+    assert.match(root.innerHTML, /class="run-epilogue"/);
+    assert.ok(root.innerHTML.includes(`Case closed · ${caseFile.code}`));
+    assert.ok(root.innerHTML.includes(caseFile.epilogue));
+    assert.ok(root.innerHTML.indexOf('class="run-epilogue"') < root.innerHTML.indexOf('<details>'));
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Pause menu renders the field memo, summit trail, Gary note, bento stats and live control chips', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const store = new SettingsStore(false);
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    const container = new FakeElement('div');
+    new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      store,
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      false,
+    );
+    byClass(container, 'pause-btn')!.trigger('click');
+    const menu = byClass(container, 'pause-menu')!;
+    assert.equal(menu.dataset.view, 'menu');
+
+    const meta = byClass(container, 'pause-meta-bar')!;
+    assert.match(meta.innerHTML, /Sunny Foothills/);
+    assert.match(meta.innerHTML, /Casual Stroll/);
+    assert.doesNotMatch(meta.innerHTML, /mod-pill/);
+
+    const track = byClass(container, 'pause-trail-track')!;
+    assert.equal(track.getAttribute('role'), 'progressbar');
+    assert.equal(track.getAttribute('aria-valuemin'), '0');
+    assert.equal(track.getAttribute('aria-valuemax'), '100');
+    assert.match(track.innerHTML, /pause-trail-fill/);
+    assert.match(track.innerHTML, /pause-trail-gary/);
+    assert.match(track.innerHTML, /pause-trail-sun/);
+    assert.match(track.innerHTML, /pause-trail-tick/);
+
+    const stats = byClass(container, 'pause-stats-grid')!;
+    for (const label of ['Altitude', 'Time', 'Deaths', 'Shrines']) {
+      assert.match(stats.innerHTML, new RegExp(label));
+    }
+    assert.equal((stats.innerHTML.match(/data-stat=/g) ?? []).length, 4);
+
+    const help = byClass(container, 'pause-help')!;
+    for (const power of ['gust', 'earth', 'boulder']) {
+      assert.match(help.innerHTML, new RegExp(`data-power="${power}"`));
+    }
+    assert.match(help.innerHTML, /pause-power-chip/);
+    assert.match(help.innerHTML, /<kbd class="kbd-cap">Right-click<\/kbd>/);
+    assert.match(help.innerHTML, /<kbd class="kbd-cap">Q<\/kbd>/);
+    assert.match(help.innerHTML, /<kbd class="kbd-cap">Space<\/kbd>/);
+
+    const restart = byText(byClass(container, 'pause-view')!, 'button', 'Restart climb');
+    assert.ok(restart);
+    assert.equal(restart.dataset.key, 'R');
+
+    store.setKeybind('earth', 'e');
+    assert.match(help.innerHTML, /<kbd class="kbd-cap">E<\/kbd>/);
+    store.update({ swapMousePowers: true });
+    assert.match(help.innerHTML, /Middle-click/);
+    assert.equal(byText(byClass(container, 'pause-view')!, 'button', 'Resume')?.dataset.key, 'Esc');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Pause menu switches to Sunset Sprint mode pill, stats, modifier tags and restart label', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const store = new SettingsStore(false);
+    const sim = new Sim({ levelId: 'tutorial', mode: 'sprint', modifiers: { ironGary: true }, seed: 1234 });
+    sim.now = 38_420;
+    sim.gary.zeal = 1;
+    const container = new FakeElement('div');
+    new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      store,
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      false,
+    );
+    byClass(container, 'pause-btn')!.trigger('click');
+    const meta = byClass(container, 'pause-meta-bar')!;
+    assert.match(meta.innerHTML, /Sunset Sprint · Official/);
+
+    const stats = byClass(container, 'pause-stats-grid')!;
+    for (const label of ['Clock', 'Zeal', 'Next medal', 'Shrines']) {
+      assert.match(stats.innerHTML, new RegExp(label));
+    }
+    assert.match(stats.innerHTML, /0:38\.42/);
+    assert.match(stats.innerHTML, /data-stat="zeal"/);
+    assert.match(stats.innerHTML, /is-warm/);
+    assert.match(stats.innerHTML, /MAX/);
+    assert.match(stats.innerHTML, /Deity/);
+    assert.match(stats.innerHTML, /0:33\.00/);
+
+    const view = byClass(container, 'pause-view')!;
+    assert.ok(byText(view, 'button', 'Restart sprint'));
+    assert.equal(byText(view, 'button', 'Restart climb'), null);
+
+    (sim.modifiers as { extraDumb?: boolean }).extraDumb = true;
+    store.update({});
+    assert.match(meta.innerHTML, /Extra Dumb/);
+    assert.match(meta.innerHTML, /Sunset Sprint · Practice/);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Challenges cards, reactive liability banner, clear all and stamped level pills sync', async () => {
+  const { dom, menu, cues, levelsView, challengeView } = await openMountains();
+  try {
+    const modBtn = byClass(levelsView, 'level-mod-btn');
+    const modSummary = byClass(levelsView, 'level-mod-summary');
+    assert.ok(modBtn);
+    assert.ok(modSummary);
+    modBtn.trigger('click');
+    assert.equal(menu.dataset.view, 'challenges');
+
+    const banner = byClass(challengeView, 'challenge-banner');
+    const tierLabel = byClass(challengeView, 'challenge-tier-label');
+    const mountainPill = byClass(challengeView, 'challenge-mountain-pill');
+    const meterBars = allByClass(challengeView, 'challenge-meter-bar');
+    const status = byClass(challengeView, 'challenge-status');
+    const clearBtn = byClass(challengeView, 'challenge-clear-btn');
+    const cards = allByClass(challengeView, 'challenge');
+    assert.ok(banner);
+    assert.ok(tierLabel);
+    assert.ok(mountainPill);
+    assert.equal(meterBars.length, challenges.length);
+    assert.ok(status);
+    assert.ok(clearBtn);
+    assert.equal(cards.length, challenges.length);
+    assert.equal(banner.dataset.tier, '0');
+    assert.equal(tierLabel.textContent, 'Standard climb');
+    assert.ok(mountainPill.textContent.length > 0);
+    assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 0);
+    assert.equal(status.textContent, 'Personal bests enabled');
+    assert.equal(clearBtn.hidden, true);
+
+    for (const [index, [, name]] of challenges.entries()) {
+      const card = cards[index];
+      const input = byClass(card, 'challenge-input');
+      const icon = byClass(card, 'challenge-icon');
+      const state = byClass(card, 'challenge-state');
+      assert.ok(input);
+      assert.ok(icon);
+      assert.ok(state);
+      assert.equal(input.tag, 'input');
+      assert.equal(input.type, 'checkbox');
+      assert.equal(input.parentNode, card);
+      assert.equal(input.checked, false);
+      assert.match(icon.innerHTML, /<svg[\s\S]*<\/svg>/);
+      assert.equal(state.textContent, 'OFF');
+      assert.equal(card.classList.contains('is-active'), false);
+      assert.ok(byText(card, 'b', name));
+    }
+
+    const toggle = (index: number, checked: boolean) => {
+      const input = byClass(cards[index], 'challenge-input');
+      assert.ok(input);
+      input.checked = checked;
+      cues.length = 0;
+      input.trigger('change');
+    };
+    const stateOf = (index: number) => byClass(cards[index], 'challenge-state')?.textContent;
+
+    toggle(0, true);
+    assert.deepEqual(cues, ['stamp']);
+    assert.equal(banner.dataset.tier, '1');
+    assert.equal(tierLabel.textContent, 'Waiver active');
+    assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 1);
+    assert.equal(cards[0].classList.contains('is-active'), true);
+    assert.equal(stateOf(0), 'ACTIVE');
+    assert.equal(clearBtn.hidden, false);
+    assert.equal(status.textContent, 'Personal bests paused');
+
+    toggle(1, true);
+    assert.deepEqual(cues, ['stamp']);
+    assert.equal(banner.dataset.tier, '2');
+    assert.equal(tierLabel.textContent, 'Double liability');
+    assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 2);
+    assert.equal(cards[1].classList.contains('is-active'), true);
+    assert.equal(stateOf(1), 'ACTIVE');
+    assert.equal(status.textContent, 'Personal bests paused · No HR blame');
+
+    toggle(2, true);
+    assert.deepEqual(cues, ['stamp']);
+    assert.equal(banner.dataset.tier, '3');
+    assert.equal(tierLabel.textContent, 'MAXIMUM LIABILITY');
+    assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 3);
+    assert.equal(cards[2].classList.contains('is-active'), true);
+    assert.equal(stateOf(2), 'ACTIVE');
+    assert.equal(status.textContent, 'Personal bests paused · Good luck, Gary');
+
+    toggle(2, false);
+    assert.deepEqual(cues, ['paper']);
+    assert.equal(banner.dataset.tier, '2');
+    assert.equal(tierLabel.textContent, 'Double liability');
+    assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 2);
+    assert.equal(cards[2].classList.contains('is-active'), false);
+    assert.equal(stateOf(2), 'OFF');
+    assert.equal(status.textContent, 'Personal bests paused · No HR blame');
+
+    const back = byText(challengeView, 'button', 'Back');
+    assert.ok(back);
+    back.trigger('click');
+    assert.equal(menu.dataset.view, 'levels');
+    const pills = allByClass(modSummary, 'mod-pill');
+    assert.deepEqual(pills.map((pill) => pill.textContent), [challenges[0][1], challenges[1][1]]);
+    assert.equal(modBtn.classList.contains('has-active'), true);
+    assert.equal(modBtn.textContent, 'Challenges (2)');
+
+    modBtn.trigger('click');
+    assert.equal(menu.dataset.view, 'challenges');
+    assert.equal(banner.dataset.tier, '2');
+    cues.length = 0;
+    clearBtn.trigger('click');
+    assert.deepEqual(cues, ['paper']);
+    assert.equal(banner.dataset.tier, '0');
+    assert.equal(tierLabel.textContent, 'Standard climb');
+    assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 0);
+    assert.equal(clearBtn.hidden, true);
+    assert.equal(status.textContent, 'Personal bests enabled');
+    for (const card of cards) {
+      const input = byClass(card, 'challenge-input');
+      const state = byClass(card, 'challenge-state');
+      assert.ok(input);
+      assert.equal(input.checked, false);
+      assert.equal(card.classList.contains('is-active'), false);
+      assert.equal(state?.textContent, 'OFF');
+    }
+
+    back.trigger('click');
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(allByClass(modSummary, 'mod-pill').length, 0);
+    assert.equal(modSummary.children.length, 0);
+    assert.equal(modSummary.textContent, 'Personal bests enabled');
+    assert.equal(modBtn.classList.contains('has-active'), false);
+    assert.equal(modBtn.textContent, 'Challenges');
+  } finally {
+    dom.restore();
+  }
+});

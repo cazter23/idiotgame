@@ -2,8 +2,14 @@ import type { Sim, SimEvent } from '../sim/sim';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
 import { ENERGY, POWERS } from '../sim/config';
-import { gustStrength, type PowerKind } from '../sim/powers';
-import { POWER_META, SPOT_POWER_META, powerHudKeyHint } from './power-meta';
+import { DEFAULT_LOADOUT, gustStrength, type PowerKind } from '../sim/powers';
+import {
+  loadoutMeta,
+  loadoutSpotPowers,
+  slotHudKeyHint,
+  type PowerMeta,
+} from './power-meta';
+import { formatSprintTime, sprintMedalForTime, type SprintMedal } from './run-records';
 import { DEFAULT_KEYBINDS } from './settings';
 import { TutorialOverlay } from './tutorial';
 import './hud.css';
@@ -14,6 +20,7 @@ export class Hud {
   private faithFill: HTMLElement;
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
+  private faithBar: HTMLElement;
   private ascent: HTMLElement;
   private altitude: HTMLElement;
   private stats: HTMLElement;
@@ -24,10 +31,31 @@ export class Hud {
   private card: HTMLElement;
   private cardTitle: HTMLElement;
   private cardSub: HTMLElement;
+  private cardHint: HTMLElement;
+  private sprintHud: HTMLElement;
+  private sprintTimer: HTMLElement;
+  private sprintPace: HTMLElement;
+  private sprintZeal: HTMLElement;
+  private sprintZealTrack: HTMLElement;
+  private sprintZealFill: HTMLElement;
+  private sprintZealMult: HTMLElement;
+  private sprintBadge: HTMLElement;
+  private calloutLayer: HTMLElement;
+  private pendingCallouts: Array<{ text: string; tone: 'gold' | 'sky' | 'ember'; x: number; y: number }> = [];
+  private lastPaceMedal: SprintMedal | null | undefined = undefined;
+  private sprintMode = false;
+  private sprintOneLife = false;
   private controls: HTMLElement;
-  private readonly slotHints = new Map<PowerKind, HTMLElement>();
+  private readonly slotHints: Array<HTMLElement | undefined> = [];
   private readonly slotCosts = new Map<PowerKind, HTMLElement>();
   private readonly faithTicks: HTMLElement[] = [];
+  private loadoutPowers: PowerMeta[] = [];
+  private spotPowers: PowerMeta[] = [];
+  private loadoutKey: string | null = null;
+  private spotLabels: string[] = [
+    slotHudKeyHint(0, DEFAULT_KEYBINDS),
+    slotHudKeyHint(1, DEFAULT_KEYBINDS),
+  ];
   private tuningKey = '';
 
   // Compatibility accessors for tests/settings.test.ts (outside Track 3C's owned files).
@@ -45,43 +73,96 @@ export class Hud {
     el('span', 'faith-label', this.faith).textContent = 'FAITH';
     const barWrap = el('div', 'faith-wrap', this.faith);
     const bar = el('div', 'faith-bar', barWrap);
+    this.faithBar = bar;
     this.faith.setAttribute('role', 'meter');
     this.faith.setAttribute('aria-label', 'Faith');
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
-    for (let i = 0; i < SPOT_POWER_META.length; i++) this.faithTicks.push(el('div', 'faith-tick', bar));
     this.stats = el('div', 'stats', top);
+    this.sprintHud = el('div', 'sprint-hud', top);
+    this.sprintHud.hidden = true;
+    const sprintClock = el('div', 'sprint-clock', this.sprintHud);
+    this.sprintTimer = el('div', 'sprint-timer', sprintClock);
+    this.sprintTimer.textContent = '0:00.00';
+    this.sprintPace = el('span', 'sprint-pace', sprintClock);
+    this.sprintPace.hidden = true;
+    this.sprintZeal = el('div', 'sprint-zeal', this.sprintHud);
+    const zealLabel = el('span', 'sprint-zeal-label', this.sprintZeal);
+    zealLabel.textContent = 'ZEAL';
+    this.sprintZealTrack = el('div', 'sprint-zeal-track', this.sprintZeal);
+    this.sprintZealTrack.setAttribute('role', 'meter');
+    this.sprintZealTrack.setAttribute('aria-label', 'Zeal');
+    this.sprintZealTrack.setAttribute('aria-valuemin', '0');
+    this.sprintZealTrack.setAttribute('aria-valuemax', '100');
+    this.sprintZealTrack.setAttribute('aria-valuenow', '0');
+    this.sprintZealFill = el('div', 'sprint-zeal-fill', this.sprintZealTrack);
+    this.sprintZealMult = el('span', 'sprint-zeal-mult', this.sprintZeal);
+    this.sprintZealMult.textContent = '1.2×';
+    this.sprintBadge = el('div', 'sprint-badge', this.sprintHud);
+    this.sprintBadge.hidden = true;
     const route = el('div', 'route', this.root);
     this.ascent = el('div', 'ascent-fill', el('div', 'ascent', route));
     this.altitude = el('div', 'altitude', route);
     this.msg = el('div', 'msg', this.root);
+    this.calloutLayer = el('div', 'callout-layer', this.root);
+    this.calloutLayer.setAttribute('aria-hidden', 'true');
     this.bubble = el('div', 'bubble', this.root);
     this.drown = el('div', 'drown', this.root);
     this.drownFill = el('div', 'drown-fill', this.drown);
     this.card = el('div', 'card', this.root);
     this.cardTitle = el('div', 'card-title', this.card);
     this.cardSub = el('div', 'card-sub', this.card);
+    this.cardHint = el('div', 'card-hint', this.card);
+    this.cardHint.hidden = true;
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
-    for (const meta of POWER_META) {
+    this.setLoadout(DEFAULT_LOADOUT);
+    this.tutorial = new TutorialOverlay(this.root);
+  }
+
+  /** Rebuild the HUD power badges and Faith cost ticks for the active loadout. */
+  setLoadout(loadout: readonly PowerKind[]) {
+    const metas = loadoutMeta(loadout);
+    const key = metas.map((meta) => meta.kind).join('|');
+    if (key === this.loadoutKey) {
+      this.syncTuning();
+      return;
+    }
+    this.loadoutKey = key;
+    this.loadoutPowers = metas;
+    const spots = loadoutSpotPowers(loadout);
+    this.spotPowers = spots;
+
+    for (const tick of this.faithTicks) tick.remove();
+    this.faithTicks.length = 0;
+    for (let i = 0; i < spots.length; i++) this.faithTicks.push(el('div', 'faith-tick', this.faithBar));
+
+    this.controls.replaceChildren();
+    this.slotHints.length = 0;
+    this.slotCosts.clear();
+    let spotIndex = 0;
+    for (const meta of metas) {
       const span = el('span', '', this.controls);
       span.dataset.powerSlot = meta.kind;
       span.innerHTML = meta.icon();
       span.append(meta.label);
       const b = el('b', '', span);
-      if (meta.keybindAction) {
-        const hint = el('em', 'key-hint', b);
-        hint.textContent = powerHudKeyHint(meta, DEFAULT_KEYBINDS);
-        this.slotHints.set(meta.kind, hint);
-        b.append(' ');
-      } else {
+      if (meta.gesture === 'drag') {
         b.append('Drag ');
+      } else {
+        const idx = spotIndex++;
+        if (idx === 0 || idx === 1) {
+          const hint = el('em', 'key-hint', b);
+          hint.textContent = this.spotLabels[idx] ?? slotHudKeyHint(idx, DEFAULT_KEYBINDS);
+          this.slotHints[idx] = hint;
+          b.append(' ');
+        }
       }
       const cost = el('small', '', b);
       this.slotCosts.set(meta.kind, cost);
     }
+    this.tuningKey = '';
     this.syncTuning();
-    this.tutorial = new TutorialOverlay(this.root);
   }
 
   applySettings(opts: {
@@ -93,10 +174,11 @@ export class Hud {
   }) {
     this.controls.hidden = !opts.hudControls;
     this.reducedMotion = opts.reducedMotion;
-    const earthHint = this.slotHints.get('earth');
-    if (earthHint) earthHint.textContent = opts.earthLabel;
-    const boulderHint = this.slotHints.get('boulder');
-    if (boulderHint) boulderHint.textContent = opts.boulderLabel;
+    this.spotLabels = [opts.earthLabel, opts.boulderLabel];
+    for (let i = 0; i < this.slotHints.length; i++) {
+      const hint = this.slotHints[i];
+      if (hint) hint.textContent = this.spotLabels[i] ?? '';
+    }
     this.tutorial.applyKeyCopy({
       earth: opts.earthLabel,
       boulder: opts.boulderLabel,
@@ -108,6 +190,7 @@ export class Hud {
 
   reset(sim?: Sim, keepTutorialDismissed = false) {
     this.card.classList.remove('show');
+    this.cardHint.hidden = true;
     this.msg.classList.remove('show');
     this.deniedUntil = 0;
     this.faith.classList.remove('denied');
@@ -117,10 +200,31 @@ export class Hud {
     this.drown.classList.remove('show');
     this.drown.style.transform = '';
     this.drownFill.style.width = '';
-    if (sim) this.tutorial.reset(sim, keepTutorialDismissed);
+    this.sprintTimer.textContent = '0:00.00';
+    this.sprintPace.hidden = true;
+    this.sprintPace.textContent = '';
+    this.sprintPace.className = 'sprint-pace';
+    this.lastPaceMedal = undefined;
+    this.pendingCallouts.length = 0;
+    this.calloutLayer.replaceChildren();
+    this.sprintZealFill.style.width = '0%';
+    this.sprintZealFill.classList.remove('is-max', 'is-hot');
+    this.sprintZeal.classList.remove('is-max', 'is-hot');
+    this.sprintZealTrack.setAttribute('aria-valuenow', '0');
+    this.sprintZealMult.textContent = '1.2×';
+    this.sprintBadge.hidden = true;
+    this.sprintBadge.textContent = '';
+    if (sim) {
+      this.sprintMode = sim.mode === 'sprint';
+      this.sprintOneLife = this.sprintMode && Boolean(sim.modifiers.ironGary);
+      this.sprintHud.hidden = !this.sprintMode;
+      this.setLoadout(sim.loadout);
+      this.tutorial.reset(sim, keepTutorialDismissed);
+    }
   }
 
-  onEvents(events: SimEvent[], now = 0) {
+  onEvents(events: SimEvent[], now = 0, sim?: Sim) {
+    if (sim) this.syncSprintMode(sim);
     this.tutorial.onEvents(events, now);
     for (const e of events) {
       switch (e.type) {
@@ -133,11 +237,32 @@ export class Hud {
         case 'boulderLanded':
           if (e.god) this.pulse('boulder', 'translateY(4px) scaleY(.8)');
           break;
+        case 'tailwind':
+          this.pendingCallouts.push({ text: 'TAILWIND! +ZEAL', tone: 'ember', x: e.x, y: e.y });
+          break;
+        case 'featherLanding':
+          this.pendingCallouts.push({ text: 'FEATHER LANDING!', tone: 'sky', x: e.x, y: e.y });
+          break;
+        case 'shrine':
+          if (e.inStride) {
+            this.pendingCallouts.push({ text: 'MIRACLE SURGE! +ZEAL', tone: 'gold', x: e.x, y: e.y });
+          }
+          break;
+        case 'zealTier':
+          if (e.tier === 2) {
+            this.pendingCallouts.push({ text: 'MAX ZEAL!', tone: 'ember', x: e.x, y: e.y });
+          }
+          break;
         case 'death':
           this.showDeath(e.cause);
           break;
         case 'respawn':
           this.card.classList.remove('show');
+          this.cardHint.hidden = true;
+          break;
+        case 'sprintReset':
+          this.card.classList.remove('show');
+          this.cardHint.hidden = true;
           break;
         case 'denied':
           this.deniedUntil = performance.now() + 600;
@@ -146,19 +271,25 @@ export class Hud {
     }
   }
 
+  private syncSprintMode(sim: Sim) {
+    this.sprintMode = sim.mode === 'sprint';
+    this.sprintOneLife = this.sprintMode && Boolean(sim.modifiers.ironGary);
+    this.sprintHud.hidden = !this.sprintMode;
+  }
+
   private syncTuning() {
-    const key = `${ENERGY.max}|${POWER_META.map((meta) => `${meta.kind}:${meta.costLabel()}`).join('|')}`;
+    const key = `${ENERGY.max}|${this.loadoutPowers.map((meta) => `${meta.kind}:${meta.costLabel()}`).join('|')}`;
     if (key === this.tuningKey) return;
     this.tuningKey = key;
     this.faith.setAttribute('aria-valuemax', String(ENERGY.max));
     const maxEnergy = Math.max(1, ENERGY.max);
-    SPOT_POWER_META.forEach((meta, i) => {
+    this.spotPowers.forEach((meta, i) => {
       const tick = this.faithTicks[i];
       if (!tick) return;
       const pct = Math.max(0, Math.min(100, (meta.cost() / maxEnergy) * 100));
       tick.style.left = `${pct}%`;
     });
-    for (const meta of POWER_META) {
+    for (const meta of this.loadoutPowers) {
       const cost = this.slotCosts.get(meta.kind);
       if (cost) cost.textContent = meta.costLabel();
     }
@@ -174,16 +305,56 @@ export class Hud {
   private showDeath(cause: string) {
     this.cardTitle.textContent = 'GARY DIED';
     this.cardSub.textContent = cause;
+    this.cardHint.hidden = !(this.sprintMode && this.sprintOneLife);
+    this.cardHint.textContent = 'R / Space — Retry now';
     this.card.className = 'card show death';
   }
 
   update(sim: Sim, renderer: Renderer, preview?: Input) {
     this.syncTuning();
+    this.syncSprintMode(sim);
     preview?.touch?.update(sim.powers);
     const now = sim.now;
+    if (this.sprintMode) {
+      const time = formatSprintTime(now);
+      if (this.sprintTimer.textContent !== time) this.sprintTimer.textContent = time;
+      const targets = sim.level.sprint;
+      if (targets) {
+        const pace = sprintMedalForTime(Math.round(now), targets);
+        if (pace !== this.lastPaceMedal) {
+          this.lastPaceMedal = pace;
+          this.sprintPace.hidden = false;
+          this.sprintPace.textContent = pace ? pace.toUpperCase() : 'NO MEDAL';
+          this.sprintPace.className = `sprint-pace is-${pace ?? 'none'}`;
+        }
+      } else {
+        this.sprintPace.hidden = true;
+      }
+      const zeal = Math.max(0, Math.min(1, sim.mode === 'sprint' ? sim.zeal : 0));
+      const pct = Math.round(zeal * 1000) / 10;
+      this.sprintZealFill.style.width = `${pct}%`;
+      this.sprintZealTrack.setAttribute('aria-valuenow', String(Math.round(zeal * 100)));
+      const isMax = zeal >= 0.999;
+      const isHot = zeal >= 0.5;
+      this.sprintZealFill.classList.toggle('is-max', isMax);
+      this.sprintZealFill.classList.toggle('is-hot', isHot);
+      this.sprintZeal.classList.toggle('is-max', isMax);
+      this.sprintZeal.classList.toggle('is-hot', isHot);
+      const multText = isMax ? 'MAX' : `${sim.gary.zealSpeedFactor(now).toFixed(1)}×`;
+      if (this.sprintZealMult.textContent !== multText) this.sprintZealMult.textContent = multText;
+      const badges: string[] = [];
+      if (!sim.modifiers.ironGary) badges.push('PRACTICE');
+      if (sim.modifiers.extraDumb) badges.push('EXTRA DUMB');
+      if (sim.modifiers.clumsyGod) badges.push('CLUMSY GOD');
+      this.sprintBadge.hidden = badges.length === 0;
+      this.sprintBadge.textContent = badges.join(' · ');
+    }
     const energyPct = (sim.powers.energy / ENERGY.max) * 100;
     this.faith.setAttribute('aria-valuenow', String(Math.round(sim.powers.energy)));
-    this.faith.classList.toggle('low', sim.powers.energy < POWERS.gust.baseCost);
+    const minCost = this.loadoutPowers.length
+      ? Math.min(...this.loadoutPowers.map((meta) => meta.cost()))
+      : POWERS.gust.baseCost;
+    this.faith.classList.toggle('low', sim.powers.energy < minCost);
     this.faithFill.style.width = `${energyPct}%`;
     this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
 
@@ -234,7 +405,24 @@ export class Hud {
       this.drown.style.transform = `translate(${head.x}px, ${head.y - (speaking ? 44 : 6)}px) translate(-50%, -100%)`;
     }
 
+    if (this.pendingCallouts.length) {
+      const toShow = this.pendingCallouts.splice(0, 3);
+      for (const item of toShow) {
+        const pt = renderer.worldToScreen(item.x, item.y - 54);
+        this.spawnCallout(item.text, item.tone, pt.x, pt.y);
+      }
+    }
+
     this.tutorial.update(sim);
+  }
+
+  private spawnCallout(text: string, tone: 'gold' | 'sky' | 'ember', x: number, y: number) {
+    const tag = el('div', `tech-callout is-${tone}`, this.calloutLayer);
+    tag.textContent = text;
+    tag.style.left = `${Math.round(x)}px`;
+    tag.style.top = `${Math.round(y)}px`;
+    const duration = this.reducedMotion ? 850 : 1050;
+    window.setTimeout(() => tag.remove(), duration);
   }
 }
 

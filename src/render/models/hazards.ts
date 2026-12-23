@@ -53,9 +53,19 @@ const BEE_GEO = {
   wing: new THREE.SphereGeometry(0.065, 8, 6),
 };
 
-let beehiveBakedCache: { tree: BakedPart[]; hive: BakedPart[] } | null = null;
+export type BeehiveFoliage = 'meadow' | 'autumn' | 'frost';
 
-function buildBeehiveTree(): THREE.Group {
+const BEEHIVE_FOLIAGE_TONES: Record<BeehiveFoliage, readonly [number, number, number, number]> = {
+  meadow: [0x4f9937, 0x5caa3f, 0x43872e, 0x4f9937],
+  autumn: [0xc8552a, 0xd98e2b, 0xa83b26, 0xd4762a],
+  frost: [0x3e5d84, 0x4e6e94, 0x2d4b73, 0x4a6b92],
+};
+
+const beehiveTreeCache = new Map<BeehiveFoliage, BakedPart[]>();
+let beehiveHiveCache: BakedPart[] | null = null;
+
+function buildBeehiveTree(foliage: BeehiveFoliage): THREE.Group {
+  const [c1, c2, c3, leafTone] = BEEHIVE_FOLIAGE_TONES[foliage];
   const treeSrc = new THREE.Group();
   // Offset tree behind & beside the hive so the hanging hive silhouette pops cleanly against open sky.
   const trunk = part(BEEHIVE_GEO.trunk, 0x6b472a, { outline: 0.022, castShadow: true });
@@ -64,9 +74,9 @@ function buildBeehiveTree(): THREE.Group {
   treeSrc.add(trunk);
 
   for (const [cx, cy, cz, sc, tone] of [
-    [1.32, 1.55, -2.25, 1.15, 0x4f9937],
-    [0.68, 1.28, -2.1, 0.86, 0x5caa3f],
-    [1.92, 1.22, -2.35, 0.84, 0x43872e],
+    [1.32, 1.55, -2.25, 1.15, c1],
+    [0.68, 1.28, -2.1, 0.86, c2],
+    [1.92, 1.22, -2.35, 0.84, c3],
   ] as const) {
     const puff = part(BEEHIVE_GEO.canopy, tone, { outline: 0.022, castShadow: false });
     puff.scale.set(1.15 * sc, 0.92 * sc, 0.95 * sc);
@@ -88,7 +98,7 @@ function buildBeehiveTree(): THREE.Group {
     [0.24, 0.82, -0.42, 0.95],
     [-0.38, 0.68, 0.16, 1.0],
   ] as const) {
-    const leaf = part(BEEHIVE_GEO.leaf, 0x4f9937, { outline: 0.022, castShadow: false });
+    const leaf = part(BEEHIVE_GEO.leaf, leafTone, { outline: 0.022, castShadow: false });
     leaf.scale.set(1.25 * sc, 0.72 * sc, 0.9 * sc);
     leaf.position.set(lx, ly, lz);
     treeSrc.add(leaf);
@@ -123,18 +133,19 @@ function buildBeehiveHive(): THREE.Group {
   return hiveSrc;
 }
 
-function getBeehiveBaked() {
-  if (beehiveBakedCache) return beehiveBakedCache;
-  beehiveBakedCache = {
-    tree: bakeRigidGroup(buildBeehiveTree()),
-    hive: bakeRigidGroup(buildBeehiveHive()),
-  };
-  return beehiveBakedCache;
+function getBeehiveBaked(foliage: BeehiveFoliage) {
+  let tree = beehiveTreeCache.get(foliage);
+  if (!tree) {
+    tree = bakeRigidGroup(buildBeehiveTree(foliage));
+    beehiveTreeCache.set(foliage, tree);
+  }
+  beehiveHiveCache ??= bakeRigidGroup(buildBeehiveHive());
+  return { tree, hive: beehiveHiveCache };
 }
 
 /** Golden ribbed storybook beehive hanging from an overhanging branch (zero per-spawn GPU allocations). */
-export function makeBeehive(): BeehiveRig {
-  const baked = getBeehiveBaked();
+export function makeBeehive(foliage: BeehiveFoliage = 'meadow'): BeehiveRig {
+  const baked = getBeehiveBaked(foliage);
   const root = new THREE.Group();
   addBakedParts(root, baked.tree);
 

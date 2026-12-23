@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { Sim, SimEvent } from '../sim/sim';
+import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
 
@@ -16,6 +16,9 @@ interface Streak {
   mesh: THREE.Mesh;
   vel: THREE.Vector3;
   life: number;
+  maxLife?: number;
+  baseOpacity?: number;
+  windRibbon?: boolean;
 }
 
 const puffGeo = new THREE.SphereGeometry(0.2, 8, 6);
@@ -33,6 +36,7 @@ const impactGeo = new THREE.RingGeometry(.87,1,32);
 
 let screenShakeEnabled = true;
 let cartoonSplatsEnabled = true;
+let reducedMotionEnabled = false;
 
 export function setScreenShake(enabled: boolean) {
   screenShakeEnabled = enabled;
@@ -40,6 +44,10 @@ export function setScreenShake(enabled: boolean) {
 
 export function setCartoonSplats(enabled: boolean) {
   cartoonSplatsEnabled = enabled;
+}
+
+export function setReducedMotion(enabled: boolean) {
+  reducedMotionEnabled = enabled;
 }
 
 /** Short-lived cartoon effects: dust, gust streaks, splats, bubbles, camera shake. */
@@ -52,6 +60,8 @@ export class Fx {
   /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
   private thudSplats = 0;
   private bubbleT = 0;
+  private windRibbonT = 0;
+  private heelT = 0;
   private shakeAmount = 0;
   private puffMatPool: THREE.MeshToonMaterial[] = [];
   private basicMatPool: THREE.MeshBasicMaterial[] = [];
@@ -98,6 +108,8 @@ export class Fx {
 
   clear() {
     this.shakeAmount = 0;
+    this.windRibbonT = 0;
+    this.heelT = 0;
     this.group.clear();
     // Splats' shapes are their own: free them, or every restart leaves them on the GPU.
     for (const splat of this.splats) for (const m of splat) m.geometry.dispose();
@@ -183,6 +195,34 @@ export class Fx {
     }
   }
 
+  /** Subtle warm golden sparkle/dust drifting upward for Sunset Sprint juice. */
+  private goldenRise(x: number, y: number, count: number, speed = 2.6) {
+    const n = reducedMotionEnabled ? Math.max(1, Math.ceil(count / 2)) : count;
+    for (let i = 0; i < n; i++) {
+      const mat = this.acquireBasicMaterial(i % 2 ? 0xffe36a : 0xfff6c2, 0.95);
+      const mesh = new THREE.Mesh(chipGeo, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 0.75, y + (Math.random() - 0.5) * 0.25, 0.75);
+      mesh.scale.setScalar(0.38 + Math.random() * 0.35);
+      this.group.add(mesh);
+      this.streaks.push({
+        mesh,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 1.1, speed * (0.7 + Math.random() * 0.5), 0),
+        life: 0,
+        maxLife: 0.45 + Math.random() * 0.25,
+      });
+    }
+  }
+
+  private featherBurst(x: number, y: number) {
+    this.puff(x, y, 0.4, reducedMotionEnabled ? 4 : 7, 0xffe59a, 1.5);
+    const ringMat = this.acquireBasicMaterial(0xfff0a8, 0.9);
+    const ring = new THREE.Mesh(impactGeo, ringMat);
+    ring.position.set(x, y, 0.85);
+    this.group.add(ring);
+    this.streaks.push({ mesh: ring, vel: new THREE.Vector3(0, -0.25, 0), life: 0, maxLife: 0.4 });
+    this.goldenRise(x, y - 0.1, 5, 2.2);
+  }
+
   private burst(x: number, y: number, kind: 'stone' | 'light') {
     const stone = kind === 'stone';
     for (let i = 0; i < 10; i++) {
@@ -203,6 +243,82 @@ export class Fx {
       this.group.add(mesh);
       this.streaks.push({mesh, vel, life: 0, gravity: stone ? 28 : 0});
     }
+  }
+
+  private synergyBurst(x: number, y: number, kind: SynergyKind) {
+    const rnd = (n: number) => (Math.random() - 0.5) * n;
+    if (kind === 'bullseye') {
+      this.spark(x, y, impactGeo, 0xffe356, 0, 0, 0, 0.5);
+      for (let i = 0; i < 9; i++) {
+        const gold = i % 2 === 0;
+        this.spark(x + rnd(0.8), y + 0.15 + rnd(0.3), chipGeo, gold ? 0xffe356 : 0xcaa36a, rnd(8), 2.5 + Math.random() * 4, 22, 0.42 + Math.random() * 0.1);
+      }
+      this.puff(x, y + 0.15, 0.35, 4, 0xffefb0, 1.4);
+    } else if (kind === 'lightningRod') {
+      for (let i = 0; i < 2; i++) {
+        this.spark(x, y, rayGeo, i ? 0xffe870 : 0x5ef2ff, rnd(2), 0, 0, 0.28, i ? 0.65 : -0.65, 0.35, 1.1);
+      }
+      for (let i = 0; i < 9; i++) {
+        const cyan = i % 2 === 0;
+        this.spark(x + rnd(0.7), y + 0.1 + rnd(0.4), chipGeo, cyan ? 0x5ef2ff : 0xffe870, rnd(7), 1.5 + Math.random() * 4.5, 14, 0.34 + Math.random() * 0.12);
+      }
+    } else if (kind === 'beeSabotage') {
+      for (let i = 0; i < 10; i++) {
+        const a = (i / 10) * Math.PI * 2;
+        const c = i % 2 ? 0xffd22b : 0xffb01f;
+        this.spark(
+          x + Math.cos(a) * 0.35,
+          y + Math.sin(a) * 0.25,
+          chipGeo,
+          c,
+          -Math.sin(a) * (3 + Math.random() * 2),
+          Math.cos(a) * (2.2 + Math.random() * 1.6) + 1.2,
+          10,
+          0.45 + Math.random() * 0.1,
+          0,
+          0.9,
+          0.9,
+        );
+      }
+      this.puff(x, y + 0.2, 0.4, 5, 0xffd24a, 1.8);
+    } else if (kind === 'ricochet') {
+      this.spark(x, y, impactGeo, 0xffe870, 0, 0, 0, 0.46);
+      for (let i = 0; i < 9; i++) {
+        const stone = i % 3 === 0;
+        this.spark(x + rnd(0.6), y + 0.1 + rnd(0.2), chipGeo, stone ? 0xd9c8aa : 0xffe356, rnd(6), 3 + Math.random() * 5, 26, 0.38 + Math.random() * 0.12);
+      }
+      this.puff(x, y + 0.1, 0.35, 4, 0xd9c8aa, 1.5);
+    } else {
+      this.spark(x, y, impactGeo, 0x8ff3ff, 0, 0, 0, 0.55);
+      for (let i = 0; i < 12; i++) {
+        const white = i % 3 === 0;
+        this.spark(x + rnd(1.1), y + 0.15, chipGeo, white ? 0xffffff : 0x8ff3ff, rnd(5), 5 + Math.random() * 6, 30, 0.5 + Math.random() * 0.15, 0, 0.8, 0.8);
+      }
+      this.puff(x, y + 0.2, 0.4, 5, 0xbfe6ff, 2.2);
+    }
+  }
+
+  private spark(
+    x: number,
+    y: number,
+    geo: THREE.BufferGeometry,
+    color: number,
+    vx: number,
+    vy: number,
+    gravity = 0,
+    life = 0.45,
+    rot = 0,
+    scaleX = 1,
+    scaleY = 1,
+    z = 0.8,
+  ) {
+    const mat = this.acquireBasicMaterial(color, geo === rayGeo ? 0.48 : 0.85);
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.position.set(x, y, z);
+    mesh.rotation.z = rot;
+    if (scaleX !== 1 || scaleY !== 1) mesh.scale.set(scaleX, scaleY, 1);
+    this.group.add(mesh);
+    this.streaks.push({ mesh, vel: new THREE.Vector3(vx, vy, 0), life: 0, gravity, maxLife: life });
   }
 
   onEvents(events: SimEvent[], sim: Sim) {
@@ -241,8 +357,18 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y), 0.4, 6, 0xfff3a0, 2.4);
           this.shakeAmount = Math.max(this.shakeAmount, 0.35);
           break;
-        case 'shrine':
-          this.puff(toX(e.x), toY(e.y), -0.9, 10, 0xfff3a0, 1.5);
+        case 'shrine': {
+          const sx = toX(e.x);
+          const sy = toY(e.y);
+          this.puff(sx, sy, -0.9, e.inStride ? 12 : 10, 0xfff3a0, e.inStride ? 1.9 : 1.5);
+          if (e.inStride) this.goldenRise(sx, sy - 0.15, 8, 3.1);
+          break;
+        }
+        case 'featherLanding':
+          this.featherBurst(toX(e.x), toY(e.y));
+          break;
+        case 'zealTier':
+          this.goldenRise(toX(e.x), toY(e.y) - 0.2, e.tier === 2 ? 10 : 5, e.tier === 2 ? 3.6 : 2.4);
           break;
         case 'respawn':
           this.burst(toX(e.x), toY(e.y)-.8, 'light');
@@ -287,6 +413,13 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y), 0.3, 8, 0xe8b23a, 2.1);
           this.shakeAmount = Math.max(this.shakeAmount, 0.16);
           break;
+        case 'synergy': {
+          const x = toX(e.x);
+          const y = toY(e.y);
+          this.synergyBurst(x, y, e.kind);
+          this.shakeAmount = Math.max(this.shakeAmount, e.kind === 'pondSplash' || e.kind === 'bullseye' ? 0.28 : 0.22);
+          break;
+        }
       }
     }
   }
@@ -300,6 +433,67 @@ export class Fx {
         const h = rd.parts.head.position;
         this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
       }
+    }
+    // Subtle pooled wind-ribbon streaks scrolling across the viewport during alpine crosswinds.
+    const w = sim.wind;
+    if (!reducedMotionEnabled && w.strength > 0.02 && (w.phase === 'telegraph' || w.phase === 'blow')) {
+      this.windRibbonT += dt;
+      const gap = w.phase === 'blow' ? 0.085 : 0.22;
+      if (this.windRibbonT >= gap) {
+        this.windRibbonT = 0;
+        let activeRibbons = 0;
+        for (const s of this.streaks) if (s.windRibbon) activeRibbons++;
+        if (activeRibbons < 16) {
+          const baseOpacity = w.phase === 'blow' ? 0.16 + 0.22 * w.strength : 0.12 + 0.14 * w.strength;
+          const mat = this.acquireBasicMaterial(0xeaf6ff, 0);
+          const mesh = new THREE.Mesh(streakGeo, mat);
+          const fx = toX(sim.focus.x);
+          const fy = toY(sim.focus.y);
+          mesh.position.set(
+            fx - w.dir * (14 + Math.random() * 5),
+            fy + (Math.random() - 0.32) * 13,
+            -1.4 + Math.random() * 3.0,
+          );
+          mesh.rotation.z = w.dir > 0 ? 0 : Math.PI;
+          const sy = (Math.random() < 0.5 ? 1 : -1) * (0.32 + Math.random() * 0.24);
+          mesh.scale.set(1.5 + Math.random() * 1.4, sy, 1);
+          const speed = 15 + 17 * w.strength + Math.random() * 4;
+          this.streaks.push({
+            mesh,
+            vel: new THREE.Vector3(w.dir * speed, -0.35 - Math.random() * 0.6, 0),
+            life: 0,
+            maxLife: 1.05 + Math.random() * 0.35,
+            baseOpacity,
+            windRibbon: true,
+          });
+          this.group.add(mesh);
+        }
+      }
+    } else {
+      this.windRibbonT = 0;
+    }
+    // Sunset Sprint: subtle warm golden speed dust/sparkles behind Gary's heels at high Zeal.
+    const g = sim.gary;
+    const moving = Math.abs(g.drive ?? g.body.velocity.x) > 0.25;
+    if (
+      sim.mode === 'sprint' &&
+      g.alive &&
+      g.state === 'wander' &&
+      g.zeal >= 0.5 &&
+      moving &&
+      g.grounded(sim.now) &&
+      !g.inWater
+    ) {
+      this.heelT += dt;
+      const gap = reducedMotionEnabled ? 0.2 : 0.07;
+      if (this.heelT >= gap) {
+        this.heelT = 0;
+        const groundY = toY(sim.terrain.heightAt(g.x));
+        const heelX = toX(g.x) - g.facing * 0.28;
+        this.puff(heelX, groundY + 0.08, 0.1, reducedMotionEnabled ? 1 : 2, 0xffd76a, 0.75);
+      }
+    } else {
+      this.heelT = 0;
     }
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
@@ -318,6 +512,7 @@ export class Fx {
     for (let i = this.streaks.length - 1; i >= 0; i--) {
       const s = this.streaks[i];
       s.life += dt;
+      const maxLife = s.maxLife ?? 0.45;
       const geo = s.mesh.geometry;
       if (geo === chipGeo) {
         s.mesh.rotation.z += dt * 9;
@@ -327,8 +522,15 @@ export class Fx {
         s.mesh.scale.set(size, size*.28, 1);
       }
       s.mesh.position.addScaledVector(s.vel, dt);
-      (s.mesh.material as THREE.MeshBasicMaterial).opacity = (geo === rayGeo ? .48 : .85) * (1 - s.life / .45);
-      if (s.life > 0.45) {
+      const mat = s.mesh.material as THREE.MeshBasicMaterial;
+      if (s.windRibbon) {
+        const u = Math.min(1, s.life / maxLife);
+        const env = Math.sin(u * Math.PI);
+        mat.opacity = (s.baseOpacity ?? 0.25) * env;
+      } else {
+        mat.opacity = (geo === rayGeo ? .48 : .85) * (1 - s.life / maxLife);
+      }
+      if (s.life > maxLife) {
         this.group.remove(s.mesh);
         this.releaseBasicMaterial(s.mesh.material as THREE.Material);
         this.streaks.splice(i, 1);

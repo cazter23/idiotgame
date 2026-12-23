@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BEAR, CAT, GARY, RAGDOLL } from '../config';
+import { BEAR, CAT, GARY, POWERS, RAGDOLL, SYNERGY } from '../config';
 import type { BearDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -77,6 +77,8 @@ export class Bear implements Hazard {
     const g = this.ctx.gary;
     const away = g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius * 1.5 ? this.x - g.x : this.x - fromX;
     this.fleeDir = away >= 0 ? 1 : -1;
+    // Immediately clear Gary + boulder collisions so a direct sky rock lands cleanly on the ground.
+    this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary & ~CAT.boulder;
     this.ctx.emit({ type: 'hazardCue', kind: 'bearSpook', x: this.x, y: this.body.position.y });
     this.ctx.message('The bear is spooked and runs off.');
   }
@@ -100,6 +102,21 @@ export class Bear implements Hazard {
 
   update(now: number) {
     const g = this.ctx.gary;
+    // An electrified pillar beside it discharges into the bear once per pillar.
+    if (!this.scared(now)) {
+      for (const p of this.ctx.powers.pillars) {
+        if (p.electrifiedUntil === undefined || now >= p.electrifiedUntil || p.h <= 10) continue;
+        if (Math.abs(this.x - p.x) > SYNERGY.pillarZapRadius) continue;
+        if (Math.abs(this.body.position.y - p.baseY) > p.h + 60) continue;
+        if (p.zappedIds?.has(this.id)) continue;
+        (p.zappedIds ??= new Set()).add(this.id);
+        this.scare(now, p.x);
+        const refund = this.ctx.powers.refund(SYNERGY.lightningRodRefund);
+        this.ctx.emit({ type: 'synergy', kind: 'lightningRod', x: this.x, y: this.body.position.y, refund });
+        this.ctx.message(`Lightning Rod! +${refund} Faith`);
+        break;
+      }
+    }
     // It won't calm down while Gary's still around (close enough to notice it), so once you've
     // spooked it he can walk past, rather than it turning back on him halfway.
     if (this.scared(now) && g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius) {
@@ -107,8 +124,8 @@ export class Bear implements Hazard {
     }
     const scared = this.scared(now);
     // A spooked bear cowers out of his way (the renderer draws it stepping back), so he walks past
-    // instead of shoving it up the hill.
-    this.body.collisionFilter.mask = scared ? 0xffffffff & ~CAT.gary : 0xffffffff;
+    // instead of shoving it up the hill, and sky boulders land cleanly on the ground.
+    this.body.collisionFilter.mask = scared ? 0xffffffff & ~CAT.gary & ~CAT.boulder : 0xffffffff;
     if (scared) {
       let vx = this.fleeDir * BEAR.fleeSpeed;
       const lo = this.def.minX - BEAR.fleeRange;
@@ -137,8 +154,9 @@ export class Bear implements Hazard {
     if (!this.scared(this.ctx.now)) this.tryMaul(this.ctx.gary, this.ctx.now);
   }
 
-  shockwave({ x, y }: Pt) {
-    if (Math.hypot(this.x - x, this.body.position.y - y) <= BEAR.shockRadius) this.scare(this.ctx.now, x);
+  shockwave({ x, y }: Pt, radius: number) {
+    const extra = Math.max(0, radius - POWERS.boulder.radius);
+    if (Math.hypot(this.x - x, this.body.position.y - y) <= BEAR.shockRadius + extra) this.scare(this.ctx.now, x);
   }
 
   /** A boulder slamming into it spooks it. */

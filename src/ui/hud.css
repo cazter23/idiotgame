@@ -9,6 +9,7 @@
 .hud-top { position: absolute; top: 24px; left: 38px; }
 .faith {
   display: flex;
+  width: fit-content;
   position: relative;
   align-items: center;
   background: var(--gold);
@@ -359,4 +360,191 @@
     color: #ffe57a;
     font-size: 25px;
   }
+}
+
+/* Sunset Sprint HUD: locked-width timer, high-contrast Zeal gauge, and unranked pill badge. */
+.sprint-hud {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 7px;
+  font-family: var(--display);
+}
+.sprint-hud[hidden], .sprint-badge[hidden], .card-hint[hidden] {
+  display: none;
+}
+.sprint-clock {
+  display: inline-flex;
+  align-items: center;
+  border: var(--edge);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fff5d6 0%, #ffe39a 100%);
+  box-shadow: 0 3px var(--ink);
+  overflow: hidden;
+}
+.sprint-timer {
+  flex: none;
+  box-sizing: border-box;
+  width: clamp(98px, 13.5vh, 128px);
+  padding: 4px 9px 4px 10px;
+  text-align: center;
+  color: #3a1909;
+  font: 900 clamp(17px, 2.5vh, 23px)/1.05 var(--body);
+  letter-spacing: .01em;
+  font-variant-numeric: tabular-nums;
+}
+.sprint-pace {
+  flex: none;
+  align-self: stretch;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 9px;
+  border-left: 2px solid var(--ink);
+  font: 900 10.5px/1 var(--body);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  color: var(--ink);
+  background: #e8dcc4;
+}
+.sprint-pace[hidden] { display: none; }
+.sprint-pace.is-deity {
+  background: linear-gradient(135deg, #ff8f44 0%, #ffd859 100%);
+  color: #3a1004;
+}
+.sprint-pace.is-gold {
+  background: linear-gradient(180deg, #fff099 0%, #ffc83c 100%);
+  color: #4d2608;
+}
+.sprint-pace.is-silver {
+  background: linear-gradient(180deg, #f4f7fb 0%, #cfd9e6 100%);
+  color: #1f2d3d;
+}
+.sprint-pace.is-bronze {
+  background: linear-gradient(180deg, #f3cdb0 0%, #d99b68 100%);
+  color: #3b1c0c;
+}
+.sprint-pace.is-none {
+  background: #dfd4be;
+  color: #6b5b49;
+}
+.sprint-zeal {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 4px 10px 4px 9px;
+  border: var(--edge);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #fff6e0 0%, #ffe6be 100%);
+  color: var(--ink);
+  box-shadow: 0 3px var(--ink);
+}
+.sprint-zeal.is-hot {
+  background: linear-gradient(180deg, #ffefc0 0%, #ffd478 100%);
+  box-shadow: 0 3px var(--ink), 0 0 0 2px rgba(255, 168, 46, .35);
+}
+.sprint-zeal.is-max {
+  background: linear-gradient(180deg, #ffe382 0%, #ffad42 100%);
+  box-shadow: 0 3px var(--ink), 0 0 12px 2px rgba(255, 168, 42, .6);
+}
+.sprint-zeal-label {
+  font: 900 11px/1 var(--body);
+  letter-spacing: .12em;
+  color: #8c2d12;
+}
+.sprint-zeal-track {
+  position: relative;
+  width: clamp(92px, 11vw, 146px);
+  height: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: var(--ink);
+  box-shadow: inset 0 2px 3px rgba(0, 0, 0, .45);
+  overflow: hidden;
+}
+/* Subtle Tier 1 (50%) and Tier 2 (95%) tick marks across the ink track. */
+.sprint-zeal-track::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background:
+    linear-gradient(90deg, transparent calc(50% - 1px), rgba(255, 246, 223, .38) calc(50% - 1px), rgba(255, 246, 223, .38) calc(50% + 1px), transparent calc(50% + 1px)),
+    linear-gradient(90deg, transparent calc(95% - 1px), rgba(255, 246, 223, .55) calc(95% - 1px), rgba(255, 246, 223, .55) calc(95% + 1px), transparent calc(95% + 1px));
+  pointer-events: none;
+}
+.sprint-zeal-fill {
+  height: 100%;
+  width: 0;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #ff5622 0%, #ff941c 55%, #ffd940 100%);
+  box-shadow: inset 0 2px 0 rgba(255, 248, 200, .75), inset 0 -2px 0 rgba(168, 34, 0, .3);
+}
+.sprint-zeal-fill.is-max {
+  background: linear-gradient(90deg, #ff4518 0%, #ff9b1a 46%, #ffe84d 84%, #fffce0 100%);
+  box-shadow: inset 0 2px 0 #ffffff, 0 0 8px 1px #ffcf4a;
+}
+.sprint-zeal-mult {
+  flex: none;
+  min-width: 3.3ch;
+  text-align: right;
+  font: 900 12px/1 var(--body);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: .02em;
+  color: var(--ink);
+}
+.sprint-zeal.is-max .sprint-zeal-mult {
+  color: #6b1808;
+}
+.sprint-badge {
+  padding: 3px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #ffe6b0;
+  color: #6b2d10;
+  font: 800 11px/1.1 var(--body);
+  letter-spacing: .06em;
+  box-shadow: 0 2px var(--ink);
+}
+.card-hint {
+  margin-top: 8px;
+  font: 800 14px/1.2 var(--body);
+  color: #3d2c1e;
+}
+.callout-layer {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: hidden;
+  z-index: 4;
+}
+.tech-callout {
+  position: absolute;
+  transform: translate(-50%, -100%);
+  padding: 3px 10px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  font: 15px/1.1 var(--display);
+  letter-spacing: .04em;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 var(--ink);
+  animation: callout-rise 1050ms cubic-bezier(.16, 1, .3, 1) forwards;
+}
+.tech-callout.is-ember {
+  background: linear-gradient(180deg, #ffe98a 0%, #ff9838 100%);
+  color: #361006;
+}
+.tech-callout.is-gold {
+  background: linear-gradient(180deg, #fff6b8 0%, #ffc836 100%);
+  color: #3a1d06;
+}
+.tech-callout.is-sky {
+  background: linear-gradient(180deg, #eefaff 0%, #9ee2ff 100%);
+  color: #10324a;
+}
+@keyframes callout-rise {
+  0% { opacity: 0; translate: 0 8px; scale: .84; }
+  14% { opacity: 1; translate: 0 -4px; scale: 1.05; }
+  28% { opacity: 1; translate: 0 -10px; scale: 1; }
+  75% { opacity: 1; translate: 0 -24px; scale: 1; }
+  100% { opacity: 0; translate: 0 -38px; scale: .96; }
 }

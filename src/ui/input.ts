@@ -1,5 +1,6 @@
 import type { Renderer, AimPreview } from '../render/renderer';
 import type { Sim } from '../sim/sim';
+import { loadoutDragPower, loadoutSpotPowers } from './power-meta';
 import { DEFAULT_KEYBINDS, type Keybinds, type TouchHandedness } from './settings';
 import { TouchControls, type SpotPower } from './touch-controls';
 
@@ -60,15 +61,17 @@ export class Input implements AimPreview {
       if (this.touchGesture) return;
       this.trackPointer(e);
       const w = this.world();
-      const earthButton = this.swapMousePowers ? 1 : 2;
-      const boulderButton = this.swapMousePowers ? 2 : 1;
-      if (e.button === earthButton) {
+      const sim = this.getSim();
+      const primaryButton = this.swapMousePowers ? 1 : 2;
+      const secondaryButton = this.swapMousePowers ? 2 : 1;
+      const spots = loadoutSpotPowers(sim.loadout);
+      if (e.button === primaryButton && spots[0]) {
         if (e.button === 1) e.preventDefault();
-        this.getSim().powers.raiseEarth(w.x, w.y);
-      } else if (e.button === boulderButton) {
+        sim.powers.cast(spots[0].kind, { kind: 'spot', x: w.x, y: w.y });
+      } else if (e.button === secondaryButton && spots[1]) {
         if (e.button === 1) e.preventDefault();
-        this.getSim().powers.dropBoulder(w.x);
-      } else if (e.button === 0) {
+        sim.powers.cast(spots[1].kind, { kind: 'spot', x: w.x, y: w.y });
+      } else if (e.button === 0 && loadoutDragPower(sim.loadout)) {
         this.dragStart = w;
         this.dragNow = w;
         el.setPointerCapture(e.pointerId);
@@ -95,7 +98,17 @@ export class Input implements AimPreview {
       if (!this.dragStart || e.button !== 0) return;
       this.trackPointer(e);
       const end = this.world();
-      this.getSim().powers.gust(this.dragStart.x, this.dragStart.y, end.x, end.y);
+      const sim = this.getSim();
+      const dragPower = loadoutDragPower(sim.loadout);
+      if (dragPower) {
+        sim.powers.cast(dragPower.kind, {
+          kind: 'drag',
+          x0: this.dragStart.x,
+          y0: this.dragStart.y,
+          x1: end.x,
+          y1: end.y,
+        });
+      }
       this.dragStart = null;
     };
     el.addEventListener('pointerup', release);
@@ -110,6 +123,18 @@ export class Input implements AimPreview {
       // Typing in a text box (the tuning panel) shouldn't drop boulders.
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const k = e.key === ' ' ? ' ' : e.key.toLowerCase();
+      const sim = this.getSim();
+      if (
+        !this.paused &&
+        sim.mode === 'sprint' &&
+        sim.modifiers.ironGary &&
+        !sim.gary.alive &&
+        (k === this.keybinds.restart || k === ' ')
+      ) {
+        e.preventDefault();
+        this.onRestart();
+        return;
+      }
       if (k === this.keybinds.restart) {
         this.onRestart();
         return;
@@ -118,13 +143,17 @@ export class Input implements AimPreview {
       const spaceAlt = k === ' ' && this.keybinds.boulder === 'f' &&
         !Object.values(this.keybinds).includes(' ');
       if (k === this.keybinds.boulder || spaceAlt) {
+        const spots = loadoutSpotPowers(sim.loadout);
+        if (!spots[1]) return;
         e.preventDefault();
         const w = this.aimWorld();
-        this.getSim().powers.dropBoulder(w.x);
+        sim.powers.cast(spots[1].kind, { kind: 'spot', x: w.x, y: w.y });
       } else if (k === this.keybinds.earth) {
+        const spots = loadoutSpotPowers(sim.loadout);
+        if (!spots[0]) return;
         if (k === ' ') e.preventDefault();
         const w = this.aimWorld();
-        this.getSim().powers.raiseEarth(w.x, w.y);
+        sim.powers.cast(spots[0].kind, { kind: 'spot', x: w.x, y: w.y });
       }
     });
   }
@@ -135,9 +164,10 @@ export class Input implements AimPreview {
     this.touch?.setHandedness(opts.touchHandedness);
   }
 
-  /** Clear any in-progress aim when restarting or rotating the game. */
-  reset() {
+  /** Clear any in-progress aim when restarting or rotating the game, and sync the touch loadout. */
+  reset(sim?: Sim) {
     this.clearTouchGesture();
+    if (sim) this.touch?.setLoadout(sim.loadout);
     this.touch?.setPower(null);
   }
 
@@ -150,7 +180,7 @@ export class Input implements AimPreview {
     this.renderer.canvas.setPointerCapture(event.pointerId);
     if (power) {
       this.touch.aimAt(event);
-    } else {
+    } else if (loadoutDragPower(this.getSim().loadout)) {
       this.dragStart = target;
       this.dragNow = this.dragStart;
     }
@@ -161,7 +191,7 @@ export class Input implements AimPreview {
     if (!gesture || event.pointerId !== gesture.id) return;
     if (gesture.power) {
       gesture.moved ||= this.tapMoved(event, gesture);
-    } else {
+    } else if (this.dragStart) {
       this.dragNow = this.renderer.screenToWorld(event.clientX, event.clientY);
     }
   }
@@ -173,18 +203,21 @@ export class Input implements AimPreview {
     const start = this.dragStart;
     this.cancelTouch(event);
 
-    const powers = this.getSim().powers;
+    const sim = this.getSim();
+    const powers = sim.powers;
     if (gesture.power) {
       touch.update(powers);
       if (gesture.moved || this.tapMoved(event, gesture) || gesture.power !== touch.power) return;
       // Use the point under the finger at contact, before the following camera can drift.
       const { x, y } = gesture.target;
-      if (gesture.power === 'earth') powers.raiseEarth(x, y);
-      else powers.dropBoulder(x);
+      powers.cast(gesture.power, { kind: 'spot', x, y });
       touch.setPower(null);
     } else if (start && (event.clientX !== gesture.x || event.clientY !== gesture.y)) {
       const end = this.renderer.screenToWorld(event.clientX, event.clientY);
-      powers.gust(start.x, start.y, end.x, end.y);
+      const dragPower = loadoutDragPower(sim.loadout);
+      if (dragPower) {
+        powers.cast(dragPower.kind, { kind: 'drag', x0: start.x, y0: start.y, x1: end.x, y1: end.y });
+      }
     }
   }
 

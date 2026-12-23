@@ -226,6 +226,44 @@ test('a goat headbutt clears prior god-touch blame so a fatal landing is not cou
   assert.equal(sim.gary.deathCause.endsWith('(That was you.)'), false);
 });
 
+test('a direct Sky Boulder hit on a goat emits boulderLanded once, pops the goat dizzy, and lands cleanly on the ground', () => {
+  const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
+  const [goat] = sim.hazardsOf(Goat);
+  ticks(sim, 20);
+  sim.powers.energy = 100;
+  sim.powers.dropBoulder(goat.x);
+
+  let landedCount = 0;
+  let bonkCount = 0;
+  for (let i = 0; i < 60 * 2.5; i++) {
+    sim.tick();
+    for (const e of sim.drainEvents()) {
+      if (e.type === 'boulderLanded' && e.god) landedCount++;
+      if (e.type === 'goatHit' && e.kind === 'bonk') bonkCount++;
+    }
+  }
+  assert.equal(goat.dazed(sim.now), true, 'direct Sky Boulder hit should daze the goat');
+  assert.equal(landedCount, 1, 'direct Sky Boulder hit should emit boulderLanded once for full impact FX/SFX');
+  assert.equal(bonkCount, 1, 'direct Sky Boulder hit should emit a single bonk cue');
+});
+
+test('a goat at a chasm edge does not loop frozen in windup and trots cleanly back to its ledge', () => {
+  const sim = new Sim({ levelId: 'mt-blunder', startX: 2090, seed: SEED });
+  const goat = sim.hazardsOf(Goat)[0];
+  let windupCues = 0;
+  let butted = false;
+  for (let i = 0; i < 60 * 6; i++) {
+    sim.tick();
+    for (const e of sim.drainEvents()) {
+      if (e.type === 'hazardCue' && e.kind === 'goatWindup') windupCues++;
+      if (e.type === 'goatHit' && e.kind === 'butt') butted = true;
+    }
+  }
+  assert.ok(windupCues <= 2, `goat should not spam windup loops at chasm edge (saw ${windupCues})`);
+  assert.equal(butted, true, 'goat should still cleanly headbutt Gary when he walks onto the crag');
+  assert.ok(goat.x >= goat.minX - 20, `goat should return toward its patrol ledge (x=${goat.x.toFixed(0)}, minX=${goat.minX})`);
+});
+
 test('Gary.respawn() resets phaseBridgeUntil, waterGraceUntil, and lastGodTouchKind', () => {
   const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
   sim.gary.phaseBridgeUntil = sim.now + 5000;

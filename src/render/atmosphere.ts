@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { LevelVisualTheme } from '../sim/level';
 
 // The climb is also a day: crisp morning at base camp, bright afternoon around the chasm, golden hour on the
 // last boulder slope and a blazing sunset on the summit ridge. Everything here is keyed on the camera's sim x
@@ -30,7 +31,7 @@ interface Stop {
 
 // Lights stay close to white and fairly bright so Gary, the hazards and the ink outlines keep their contrast;
 // most of the mood is carried by the sky, the fog and the sun.
-const STOPS: Stop[] = [
+const SUNNY_STOPS: Stop[] = [
   {
     // Base camp and meadow: crisp, cool morning.
     p: 300 / 6550,
@@ -147,6 +148,110 @@ const STOPS: Stop[] = [
   },
 ];
 
+// Mt. Blunder: late-afternoon autumn highlands -> coral-violet dusk -> electric storm-violet twilight -> blazing summit break.
+const AUTUMN_STORM_STOPS: Stop[] = [
+  {
+    // Act 1: crisp late-afternoon amber/apricot sky with cool lavender-slate ground bounce.
+    p: 0.05,
+    skyTop: 0x4b6da8,
+    skyMid: 0xe6a67a,
+    skyHorizon: 0xffe4ba,
+    fog: 0xdfbeab,
+    hemiSky: 0xffe9cf,
+    hemiGround: 0x6c6582,
+    hemiIntensity: 1.42,
+    light: 0xffe0b2,
+    lightIntensity: 2.45,
+    lightFrom: [-10, 20, 18],
+    cloud: 0xfff3e4,
+    cloudGlow: 0xc29b8e,
+    sunCore: 0xffe07a,
+    sunGlow: 0xfff0b2,
+    danger: 0xff3b4e,
+  },
+  {
+    // Act 2: coral-to-violet dusk across the alpine crags and Downhill Ice Luge.
+    p: 0.4,
+    skyTop: 0x4b3d85,
+    skyMid: 0xb96c91,
+    skyHorizon: 0xffba9b,
+    fog: 0xb99ebc,
+    hemiSky: 0xf0dff4,
+    hemiGround: 0x5d5072,
+    hemiIntensity: 1.4,
+    light: 0xffd7c2,
+    lightIntensity: 2.35,
+    lightFrom: [-2, 18, 19],
+    cloud: 0xefd8e8,
+    cloudGlow: 0x8b6c92,
+    sunCore: 0xffc862,
+    sunGlow: 0xffe09c,
+    danger: 0xff3b4e,
+  },
+  {
+    // Act 3: electric storm-violet twilight with crisp cool highlights for high-contrast gameplay.
+    p: 0.72,
+    skyTop: 0x2c235e,
+    skyMid: 0x6c4fa8,
+    skyHorizon: 0xefb0a8,
+    fog: 0x8f82b5,
+    hemiSky: 0xdce4ff,
+    hemiGround: 0x4c486e,
+    hemiIntensity: 1.42,
+    light: 0xe6ecff,
+    lightIntensity: 2.3,
+    lightFrom: [5, 16, 19],
+    cloud: 0xc7bedf,
+    cloudGlow: 0x5b4d82,
+    sunCore: 0xffcc5c,
+    sunGlow: 0xffe296,
+    danger: 0xff3b4e,
+  },
+  {
+    // Hold electric twilight right up to the final spire before breaking open at the summit.
+    p: 0.89,
+    skyTop: 0x2c235e,
+    skyMid: 0x7252ab,
+    skyHorizon: 0xf4a89e,
+    fog: 0x9988b8,
+    hemiSky: 0xe2e6ff,
+    hemiGround: 0x50496e,
+    hemiIntensity: 1.4,
+    light: 0xebeaff,
+    lightIntensity: 2.32,
+    lightFrom: [7, 15, 19],
+    cloud: 0xd3c4e3,
+    cloudGlow: 0x6c598d,
+    sunCore: 0xffd25e,
+    sunGlow: 0xffe8a0,
+    danger: 0xff3b4e,
+  },
+  {
+    // Summit: dramatic break in the storm clouds opening onto a blazing gold-coral horizon around the sun.
+    p: 1.0,
+    skyTop: 0x433b86,
+    skyMid: 0xf48a72,
+    skyHorizon: 0xffd578,
+    fog: 0xd6a6a0,
+    hemiSky: 0xffe8d2,
+    hemiGround: 0x5e4a5a,
+    hemiIntensity: 1.38,
+    light: 0xffd89e,
+    lightIntensity: 2.52,
+    lightFrom: [9, 14, 20],
+    cloud: 0xfff0df,
+    cloudGlow: 0xdc9382,
+    sunCore: 0xffe066,
+    sunGlow: 0xfff2a8,
+    danger: 0xff3b4e,
+  },
+];
+
+const STOPS_BY_THEME: Record<LevelVisualTheme, Stop[]> = {
+  sunny: SUNNY_STOPS,
+  'autumn-storm': AUTUMN_STORM_STOPS,
+};
+
 const COLOR_KEYS = [
   'skyTop',
   'skyMid',
@@ -162,6 +267,55 @@ const COLOR_KEYS = [
   'danger',
 ] as const;
 type ColorKey = (typeof COLOR_KEYS)[number];
+
+function buildStopColors(stops: readonly Stop[]) {
+  return stops.map((s) => {
+    const out = {} as Record<ColorKey, THREE.Color>;
+    for (const k of COLOR_KEYS) out[k] = new THREE.Color(s[k]);
+    return out;
+  });
+}
+
+const STOP_COLORS_BY_THEME: Record<LevelVisualTheme, Record<ColorKey, THREE.Color>[]> = {
+  sunny: buildStopColors(SUNNY_STOPS),
+  'autumn-storm': buildStopColors(AUTUMN_STORM_STOPS),
+};
+
+function buildPalette(hexes: Record<ColorKey, number>) {
+  const out = {} as Record<ColorKey, THREE.Color>;
+  for (const k of COLOR_KEYS) out[k] = new THREE.Color(hexes[k]);
+  return out;
+}
+
+// Sunset Sprint layers a golden-amber push into burnt-orange/coral-violet dusk on top of each theme.
+const SUNSET_EARLY = buildPalette({
+  skyTop: 0x7866a8,
+  skyMid: 0xffb36e,
+  skyHorizon: 0xffd27f,
+  fog: 0xeab48f,
+  hemiSky: 0xffe6c6,
+  hemiGround: 0x7b5a48,
+  light: 0xffd79a,
+  cloud: 0xffe9d0,
+  cloudGlow: 0xf29b64,
+  sunCore: 0xffc94f,
+  sunGlow: 0xffb85c,
+  danger: 0xff3b3b,
+});
+const SUNSET_DEEP = buildPalette({
+  skyTop: 0x3b2c6e,
+  skyMid: 0xc95078,
+  skyHorizon: 0xff8a4a,
+  fog: 0xc77a7f,
+  hemiSky: 0xffcfb4,
+  hemiGround: 0x5e3b52,
+  light: 0xff9f6a,
+  cloud: 0xffb08c,
+  cloudGlow: 0xd85b58,
+  sunCore: 0xff6a28,
+  sunGlow: 0xff8f3f,
+  danger: 0xff3b3b,
+});
 
 /** Where the sun sits on screen (NDC, centre = 0,0) and how big it is (radius, in screen half-heights). */
 const SUN_PATH = {
@@ -195,35 +349,37 @@ export class Atmosphere {
   /** The sun on screen: NDC position and radius in screen half-heights. */
   readonly sun = { x: 0, y: 0, radius: 0 };
   private tmp = new THREE.Vector3();
-
-  private stopColors = STOPS.map((s) => {
-    const out = {} as Record<ColorKey, THREE.Color>;
-    for (const k of COLOR_KEYS) out[k] = new THREE.Color(s[k]);
-    return out;
-  });
+  private stops: Stop[];
+  private stopColors: Record<ColorKey, THREE.Color>[];
 
   constructor(
     private summitX: number,
     private startX = 0,
+    theme: LevelVisualTheme = 'sunny',
   ) {
+    this.stops = STOPS_BY_THEME[theme] ?? SUNNY_STOPS;
+    this.stopColors = STOP_COLORS_BY_THEME[theme] ?? STOP_COLORS_BY_THEME.sunny;
     this.sample(startX);
   }
 
-  /** Update the horizontal climb span when switching mountains. */
-  setRange(startX: number, summitX: number) {
+  /** Update the horizontal climb span and visual theme when switching mountains. */
+  setRange(startX: number, summitX: number, theme: LevelVisualTheme = 'sunny') {
     this.startX = startX;
     this.summitX = summitX;
+    this.stops = STOPS_BY_THEME[theme] ?? SUNNY_STOPS;
+    this.stopColors = STOP_COLORS_BY_THEME[theme] ?? STOP_COLORS_BY_THEME.sunny;
     this.sample(startX);
   }
 
-  /** Set everything for a camera at sim x. */
-  sample(x: number): this {
+  /** Set everything for a camera at sim x. `sprintSunset` is undefined in Casual Stroll, 0..1 in Sunset Sprint. */
+  sample(x: number, sprintSunset?: number): this {
     const span = Math.max(1, this.summitX - this.startX);
     const p = (x - this.startX) / span;
+    const stops = this.stops;
     let i = 0;
-    while (i < STOPS.length - 2 && p > STOPS[i + 1].p) i++;
-    const a = STOPS[i];
-    const b = STOPS[i + 1];
+    while (i < stops.length - 2 && p > stops[i + 1].p) i++;
+    const a = stops[i];
+    const b = stops[i + 1];
     const t = smooth(THREE.MathUtils.clamp((p - a.p) / (b.p - a.p), 0, 1));
     const ca = this.stopColors[i];
     const cb = this.stopColors[i + 1];
@@ -240,6 +396,16 @@ export class Atmosphere {
     this.sun.x = THREE.MathUtils.lerp(start.x, end.x, glide);
     this.sun.y = THREE.MathUtils.lerp(start.y, end.y, glide);
     this.sun.radius = THREE.MathUtils.lerp(start.radius, end.radius, grow);
+
+    if (sprintSunset !== undefined) {
+      const s = THREE.MathUtils.clamp(sprintSunset, 0, 1);
+      const early = 0.18 + 0.44 * smooth(THREE.MathUtils.clamp(s / 0.55, 0, 1));
+      const deep = smooth(THREE.MathUtils.clamp((s - 0.35) / 0.65, 0, 1));
+      for (const k of COLOR_KEYS) this[k].lerp(SUNSET_EARLY[k], early).lerp(SUNSET_DEEP[k], deep * 0.74);
+      this.sun.y = Math.max(0.06, this.sun.y - 0.18 * smooth(s));
+      this.hemiIntensity = Math.max(1.05, this.hemiIntensity);
+      this.lightIntensity = Math.max(1.85, this.lightIntensity);
+    }
     return this;
   }
 }

@@ -210,11 +210,17 @@ export class AmbientBeds {
       this.stormLevel.gain.setTargetAtTime(0, now, 0.03);
     }
 
-    // Subtle mountain breeze rising with altitude.
+    // Subtle mountain breeze rising with altitude, swelling during active alpine crosswinds.
     const altFrac = unit((sim.altitude - AMBIENCE.windStartAltM) / (AMBIENCE.windFullAltM - AMBIENCE.windStartAltM));
     const sway = 0.85 + 0.15 * Math.sin(now * 0.7);
-    this.windLevel.gain.setTargetAtTime(altFrac * AMBIENCE.windMaxGain * sway, now, 0.25);
-    this.windFilter.frequency.setTargetAtTime(480 + altFrac * 420 + Math.sin(now * 0.45) * 90, now, 0.25);
+    const crosswind = sim.wind.strength * (sim.wind.sheltered ? 0.55 : 1);
+    const windGain = altFrac * AMBIENCE.windMaxGain * sway + crosswind * AMBIENCE.crosswindMaxGain;
+    this.windLevel.gain.setTargetAtTime(windGain, now, 0.2);
+    this.windFilter.frequency.setTargetAtTime(
+      480 + altFrac * 420 + crosswind * 380 + Math.sin(now * 0.45) * 90,
+      now,
+      0.2,
+    );
 
     // Buzzing bee swarm bed.
     if (beeIntensity > 0.005) {

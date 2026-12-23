@@ -9,3 +9,10 @@ export const challenges = [
 export function activeChallenges(modifiers: Modifiers) {
   return challenges.filter(([key]) => modifiers[key]).map(([, name]) => name);
 }
+
+/** Bonus modifier names (Extra Dumb, Clumsy God) excluding Iron Gary, for Sprint tags. */
+export function activeBonusChallenges(modifiers: Modifiers) {
+  return challenges
+    .filter(([key]) => key !== 'ironGary' && modifiers[key])
+    .map(([, name]) => name);
+}

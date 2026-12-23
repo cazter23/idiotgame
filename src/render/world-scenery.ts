@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import type { LevelVisualTheme } from '../sim/level';
+import type { MarmotGag } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import {
   BACK_Z,
@@ -23,6 +25,7 @@ import {
   makeCloud,
   makeFlowers,
   makeGrassTuft,
+  makeMarmot,
   makeRock,
   makeSign,
   makeSnowDrift,
@@ -31,6 +34,7 @@ import {
   makeSummitFlag,
   makeTree,
   type DecorStyle,
+  type MarmotRig,
 } from './models';
 
 /** How far before the finish line (px) the summit flag's origin is (its pole stands ~40 px uphill of that). */
@@ -93,6 +97,26 @@ function makeWindswept(tree: THREE.Object3D, amount: number, r: () => number) {
   return wrap;
 }
 
+/**
+ * Topmost walkable surface at x (Terrain.heightAt picks the deepest point inside a chasm, which would
+ * drop a rim-side spectator to the pit floor).
+ */
+function topSurfaceY(sim: Sim, x: number): number {
+  const surface = sim.level.surface;
+  let best = Infinity;
+  for (let i = 0; i < surface.length - 1; i++) {
+    const a = surface[i];
+    const b = surface[i + 1];
+    if (a.x === b.x) continue;
+    const lo = Math.min(a.x, b.x);
+    const hi = Math.max(a.x, b.x);
+    if (x < lo || x > hi) continue;
+    const t = (x - a.x) / (b.x - a.x);
+    best = Math.min(best, a.y + t * (b.y - a.y));
+  }
+  return Number.isFinite(best) ? best : sim.terrain.heightAt(x);
+}
+
 /** A few bare rocks huddled together. */
 function makeOutcrop(scale: number, tone: number, variant: number, style: DecorStyle, r: () => number) {
   const g = new THREE.Group();
@@ -107,6 +131,8 @@ function makeOutcrop(scale: number, tone: number, variant: number, style: DecorS
   return g;
 }
 
+const AUTUMN_BUSH_COLORS = [0xc96c2c, 0xb8432b, 0xd49635] as const;
+
 /** Pick one background tree, rock, bush or snow prop for the biome (preserving exact RNG call order). */
 function pickBackdropProp(
   biome: Biome,
@@ -117,7 +143,9 @@ function pickBackdropProp(
   style: DecorStyle,
   farBack: boolean,
   r: () => number,
+  theme: LevelVisualTheme,
 ): { obj: THREE.Object3D; spin: boolean; isClutter: boolean } | null {
+  const autumn = theme === 'autumn-storm';
   let obj: THREE.Object3D;
   let spin = true;
   let isClutter = farBack;
@@ -126,14 +154,15 @@ function pickBackdropProp(
     if (z > -4.6) return null;
     obj = roll < 0.65 ? makeSnowyRock(0.75 + r() * 0.75, idx, style) : makeSnowDrift(0.85 + r() * 0.65, style);
   } else if (biome === 'meadow') {
-    // Lush meadow: pines, birches and round broadleaf trees, berry bushes, mossy rocks, the odd stump.
-    if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style);
-    else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style);
-    else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style);
+    // Lush meadow (or warm autumn highlands on Mt. Blunder).
+    if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style, theme);
+    else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, theme);
+    else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, theme);
     else if (roll < 0.76) {
-      obj = makeBush(0.85 + r() * 0.55, r() < 0.45, undefined, style);
+      const bushColor = autumn ? AUTUMN_BUSH_COLORS[idx % AUTUMN_BUSH_COLORS.length] : undefined;
+      obj = makeBush(0.85 + r() * 0.55, r() < 0.45, bushColor, style);
       isClutter = true;
-    } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, undefined, style);
+    } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, autumn ? 0x847e82 : undefined, style, theme);
     else {
       obj = makeStump(0.8 + r() * 0.45, style);
       isClutter = true;
@@ -141,19 +170,19 @@ function pickBackdropProp(
   } else if (biome === 'alpine') {
     // Alpine crags: sparse hardy pines bent by the wind, scrubby dry bushes, exposed rock outcrops.
     if (roll < 0.4) {
-      obj = makeWindswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style), 0.07 + r() * 0.1, r);
+      obj = makeWindswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style, theme), 0.07 + r() * 0.1, r);
       spin = false;
     } else if (roll < 0.52) {
-      obj = makeBush(0.65 + r() * 0.4, false, 0x7d9246, style);
+      obj = makeBush(0.65 + r() * 0.4, false, autumn ? 0x826c4c : 0x7d9246, style);
       isClutter = true;
-    } else obj = makeOutcrop(0.75 + r() * 0.9, 0x9a9384, idx, style, r);
+    } else obj = makeOutcrop(0.75 + r() * 0.9, autumn ? 0x7d8094 : 0x9a9384, idx, style, r);
   } else {
     // High ridge: bare windswept trees, a few frost-dusted pines, snow-capped rocks and drifts.
     if (roll < 0.28) {
-      obj = makeWindswept(makeTree(0.7 + r() * 0.55, 0.28, 'dead', idx, style), 0.1 + r() * 0.12, r);
+      obj = makeWindswept(makeTree(0.7 + r() * 0.55, 0.28, 'dead', idx, style, theme), 0.1 + r() * 0.12, r);
       spin = false;
     } else if (roll < 0.42) {
-      obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style), 0.06 + r() * 0.08, r);
+      obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.06 + r() * 0.08, r);
       spin = false;
     } else if (roll < 0.76) obj = makeSnowyRock(0.75 + r() * 0.8, idx, style);
     else {
@@ -167,11 +196,13 @@ function pickBackdropProp(
 /** Scatter trees, rocks, bushes, ground cover and foreground props by biome behind and in front of the lane. */
 export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, clutterDecor: THREE.Group) {
   const r = seededRng(42);
+  const theme: LevelVisualTheme = sim.level.visualTheme ?? 'sunny';
+  const autumn = theme === 'autumn-storm';
   const clearZones = vignetteClearZones(sim.level);
   const startX = sim.level.start.x;
   const campPineStyle: DecorStyle = { outline: 0.015, ink: biomeInk(biomes.at(startX)), castShadow: true };
   for (let i = 0; i < 6; i++) {
-    const pine = makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle);
+    const pine = makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, theme);
     pine.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
     decor.add(pine);
   }
@@ -208,7 +239,7 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
 
     const roll = r();
     const onIce = sim.terrain.isIceAt(here) || onIceNear(here);
-    const picked = pickBackdropProp(biome, onIce, z, roll, idx, style, farBack, r);
+    const picked = pickBackdropProp(biome, onIce, z, roll, idx, style, farBack, r, theme);
     if (!picked) continue;
     picked.obj.position.set(toX(here), y, z);
     if (picked.spin) picked.obj.rotation.y = r() * Math.PI * 2;
@@ -227,8 +258,15 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
-    if (biome === 'meadow') tuft = r() < 0.5 ? makeFlowers(1.35 + r() * 0.5) : makeGrassTuft(0.8 + r() * 0.55);
-    else if (biome === 'alpine') tuft = makeGrassTuft(0.75 + r() * 0.5, r() < 0.5 ? 0xa2a851 : 0x8f9a48);
+    if (biome === 'meadow') {
+      tuft =
+        r() < 0.5
+          ? makeFlowers(1.35 + r() * 0.5, theme)
+          : makeGrassTuft(0.8 + r() * 0.55, autumn ? 0xc48a34 : undefined);
+    } else if (biome === 'alpine') {
+      const c = autumn ? (r() < 0.5 ? 0x9b7e48 : 0x876c44) : r() < 0.5 ? 0xa2a851 : 0x8f9a48;
+      tuft = makeGrassTuft(0.75 + r() * 0.5, c);
+    }
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
     else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
     else tuft = makeGrassTuft(0.65 + r() * 0.4, 0xcfc89c);
@@ -246,9 +284,12 @@ export function scatterScenery(sim: Sim, biomes: BiomeMap, decor: THREE.Group, c
     const fgStyle: DecorStyle = { outline: 0.016, ink: biomeInk(biome), castShadow: true };
     const scale = 0.4 + r() * 0.38;
     let prop: THREE.Object3D;
-    if (biome === 'meadow')
-      prop = r() < 0.3 ? makeBush(0.5 + r() * 0.25, r() < 0.5, undefined, fgStyle) : makeRock(scale, r() < 0.6, fgIdx, undefined, fgStyle);
-    else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, 0x9a9384, fgStyle);
+    if (biome === 'meadow') {
+      prop =
+        r() < 0.3
+          ? makeBush(0.5 + r() * 0.25, r() < 0.5, autumn ? AUTUMN_BUSH_COLORS[fgIdx % AUTUMN_BUSH_COLORS.length] : undefined, fgStyle)
+          : makeRock(scale, r() < 0.6, fgIdx, autumn ? 0x847e82 : undefined, fgStyle, theme);
+    } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, autumn ? 0x7d8094 : 0x9a9384, fgStyle, theme);
     else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
     prop.position.set(toX(x), toY(sim.terrain.heightAt(x)) - 0.06, FRONT_Z - 0.6 - r() * 0.5);
     prop.rotation.y = r() * Math.PI * 2;
@@ -340,10 +381,22 @@ export function buildCloudBackdrop(
   return backdrop;
 }
 
+export interface MarmotActor {
+  rig: MarmotRig;
+  x: number;
+  facing: 1 | -1;
+  beanie: boolean;
+  gag?: MarmotGag;
+  /** Gust reaction intensity (0..1) decayed over time when the player gusts near this marmot. */
+  gustReact: number;
+  gustDir: number;
+}
+
 export interface LandmarksResult {
   flag: THREE.Object3D;
   vignettes: ReturnType<typeof buildVignettes>;
   staticFlames: THREE.Object3D[];
+  marmots: MarmotActor[];
 }
 
 /** Base camp sign/tent/pack/fire, the summit flag, and the handcrafted vignettes along the trail. */
@@ -393,5 +446,34 @@ export function buildLandmarks(
   group.add(summitFlag);
   const vignettes = buildVignettes(sim, group, decor, biomes);
   onDispose(() => vignettes.dispose());
-  return { flag, vignettes, staticFlames };
+
+  // Marmot spectators watch the climb from behind the lane, each performing a mountain-specific gag.
+  const marmots: MarmotActor[] = [];
+  for (const cameo of sim.level.marmots ?? []) {
+    const rig = makeMarmot({ beanie: cameo.beanie, gag: cameo.gag });
+    const facing = cameo.facing ?? 1;
+    rig.root.scale.setScalar(0.95);
+    const groundY = toY(topSurfaceY(sim, cameo.x));
+    rig.root.position.set(toX(cameo.x), groundY, cameo.z ?? -2.1);
+    rig.root.userData.baseY = groundY;
+    rig.root.userData.baseRotY = facing * 1.23;
+    rig.root.rotation.y = facing * 1.23;
+    group.add(rig.root);
+    const geometries = new Set<THREE.BufferGeometry>();
+    rig.root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) geometries.add(m.geometry);
+    });
+    for (const geometry of geometries) onDispose(() => geometry.dispose());
+    marmots.push({
+      rig,
+      x: cameo.x,
+      facing,
+      beanie: Boolean(cameo.beanie),
+      gag: cameo.gag,
+      gustReact: 0,
+      gustDir: 1,
+    });
+  }
+  return { flag, vignettes, staticFlames, marmots };
 }

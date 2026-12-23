@@ -21,6 +21,11 @@ const NEAR_LOW: BiomePalette = [0x4a8370, 0x58666a, 0x77839c];
 const FAR_TOP: BiomePalette = [0x6b9eb0, 0x7c90a4, 0x9ea7be];
 const FAR_LOW: BiomePalette = [0x57879c, 0x677b90, 0x8792aa];
 
+const STORM_NEAR_TOP: BiomePalette = [0x7e6576, 0x625a7a, 0x7a80a4];
+const STORM_NEAR_LOW: BiomePalette = [0x5d4a60, 0x4b4664, 0x646c90];
+const STORM_FAR_TOP: BiomePalette = [0x8b738f, 0x6e648a, 0x8a8eb2];
+const STORM_FAR_LOW: BiomePalette = [0x6a5978, 0x565076, 0x72789e];
+
 function buildRidgeBand(
   sim: Sim,
   biomes: BiomeMap,
@@ -99,10 +104,10 @@ export class MidgroundView {
   private levelId = '';
   private disposables: (() => void)[] = [];
 
-  constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
+  constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes), build = true) {
     scene.add(this.group);
     midgroundByScene.set(scene, this);
-    this.build(sim, biomes);
+    if (build) this.build(sim, biomes);
   }
 
   /** Hide non-essential distant spur clutter on low quality while keeping ridge bands and landmarks intact. */
@@ -160,6 +165,7 @@ export class MidgroundView {
       return -3.55 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 4.8;
     };
 
+    const autumn = sim.level.visualTheme === 'autumn-storm';
     const nearBand = buildRidgeBand(sim, biomes, {
       startX: minDomain - 1000,
       endX: maxDomain + 800,
@@ -168,8 +174,8 @@ export class MidgroundView {
       depth: 8,
       baseDrop: 20,
       heightAt: nearHeight,
-      topPalette: NEAR_TOP,
-      lowPalette: NEAR_LOW,
+      topPalette: autumn ? STORM_NEAR_TOP : NEAR_TOP,
+      lowPalette: autumn ? STORM_NEAR_LOW : NEAR_LOW,
       mat: this.nearMat,
     });
     const farBand = buildRidgeBand(sim, biomes, {
@@ -180,8 +186,8 @@ export class MidgroundView {
       depth: 10,
       baseDrop: 28,
       heightAt: farHeight,
-      topPalette: FAR_TOP,
-      lowPalette: FAR_LOW,
+      topPalette: autumn ? STORM_FAR_TOP : FAR_TOP,
+      lowPalette: autumn ? STORM_FAR_LOW : FAR_LOW,
       mat: this.farMat,
     });
     this.group.add(nearBand, farBand);
@@ -197,11 +203,11 @@ export class MidgroundView {
     const coneTop = new THREE.ConeGeometry(0.4, 1.15, 5);
     const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 5);
     const cragGeo = new THREE.ConeGeometry(0.85, 2.2, 4);
-    const meadowPineMat = toon(0x417a69);
-    const alpinePineMat = toon(0x4f6d69);
+    const meadowPineMat = toon(autumn ? 0x875842 : 0x417a69);
+    const alpinePineMat = toon(autumn ? 0x364d6d : 0x4f6d69);
     const trunkMat = toon(0x56463b);
-    const alpineCragMat = toon(0x707b82);
-    const ridgeCragMat = toon(0x909ab2);
+    const alpineCragMat = toon(autumn ? 0x676d84 : 0x707b82);
+    const ridgeCragMat = toon(autumn ? 0x828ba8 : 0x909ab2);
 
     for (let sx = minDomain - 500; sx < maxDomain + 200; sx += 115 + r() * 145) {
       // Keep clear sightline around the waterfall and lookout tower.

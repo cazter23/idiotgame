@@ -1,14 +1,45 @@
 import type {
   BearDef,
   BoulderZoneDef,
+  CaseFileDef,
   ChasmDef,
   LevelDef,
   LevelEntry,
+  MarmotCameoDef,
   PondDef,
   Pt,
+  SprintTargets,
   StormDef,
   TutorialStepDef,
 } from '../level';
+
+const SPRINT_TARGETS: SprintTargets = {
+  seed: 1001,
+  bronzeSeconds: 58,
+  silverSeconds: 48,
+  goldSeconds: 40,
+  deitySeconds: 33,
+};
+
+const CASE_FILE: CaseFileDef = {
+  code: 'CASE #001 · ORIENTATION',
+  brief: 'Mortal Gary believes the sun is "just up that hill." Senior angels declined this file. Keep him alive to the ridge and you pass probation.',
+  epilogue: 'Gary tapped the sun, decided it was "a small practice sun," and immediately spotted a bigger mountain.',
+  garyQuote: 'ooh shiny ball, brb',
+  hazards: ['Pond', 'Bear', 'Chasm', 'Boulders', 'Storm'],
+  loadLines: [
+    'Locating Gary…',
+    'Telling Gary not to hug bears…',
+    'Stretching the chasm…',
+    'Polishing the practice sun…',
+  ],
+};
+
+const MARMOTS: MarmotCameoDef[] = [
+  { x: 240, z: -2.0, facing: 1, gag: 'sketch' },
+  { x: 2560, z: -2.3, facing: 1, gag: 'practiceHop' },
+  { x: 4720, z: -1.8, facing: 1, beanie: true, gag: 'miniShrine' },
+];
 
 const TUTORIAL_STEPS: TutorialStepDef[] = [
   {
@@ -61,7 +92,7 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
     desktop: 'Aim ahead & press **{earth}** (**{earthMouse}**) to block boulders. Higher aim = taller wall.',
     touch: 'Tap **Earth**, then tap ahead to block boulders. Tap higher = taller wall.',
     highlight: 'earth',
-    trigger: { kind: 'range', minX: 2980, maxX: 3560 },
+    trigger: { kind: 'range', minX: 2980, maxX: 3550 },
     complete: { kind: 'power', power: 'earth' },
   },
   {
@@ -72,6 +103,7 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
     highlight: 'boulder',
     trigger: { kind: 'range', minX: 3180, maxX: 4050 },
     after: 'earth-wall',
+    bypassAfterX: 3550,
     complete: { kind: 'power', power: 'boulder' },
   },
   {
@@ -128,7 +160,7 @@ export function buildTutorialLevel(): LevelDef {
   // 4) Boulder slope: block with Raise Earth, then smash with Drop Boulder.
   at(3900, 2180);
   const boulderZones: BoulderZoneDef[] = [
-    { fromX: 3000, toX: 3960, spawn: { x: 3870, y: 2110 }, minGapMs: 4200, maxGapMs: 6500 },
+    { fromX: 3250, toX: 3960, spawn: { x: 3870, y: 2110 }, minGapMs: 4200, maxGapMs: 6500 },
   ];
   at(4100, 2150);
 
@@ -173,16 +205,22 @@ export function buildTutorialLevel(): LevelDef {
       towerX: 3420,
     },
     tutorialSteps: TUTORIAL_STEPS,
+    caseFile: CASE_FILE,
+    marmots: MARMOTS,
+    sprint: SPRINT_TARGETS,
   };
 }
 
 export const TUTORIAL_LEVEL: LevelEntry = {
   id: 'tutorial',
   name: 'Sunny Foothills',
-  subtitle: 'A guided climb teaching wind, earth, sky boulders, shrines, and every hazard.',
+  subtitle: 'A guided climb teaching wind, earth, sky boulders, shrines, and the core hazards.',
   badge: 'Tutorial',
   posterTheme: 'sunny',
   altitudeM: 100,
   meta: 'Guided',
+  danger: 1,
+  caseFile: CASE_FILE,
+  sprint: SPRINT_TARGETS,
   build: buildTutorialLevel,
 };

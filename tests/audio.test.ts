@@ -17,7 +17,7 @@ import {
   type MusicTrack,
 } from '../src/audio/samples';
 import { Bear, Beehive, Goat, StormCloud } from '../src/sim/hazards';
-import { buildLevel, type LevelDef } from '../src/sim/level';
+import { LEVELS, buildLevel, type LevelDef } from '../src/sim/level';
 import { LINES } from '../src/sim/lines';
 import { Sim, type SimEvent } from '../src/sim/sim';
 import { run, SEED } from './helpers';
@@ -244,27 +244,35 @@ test('Web Audio unlock follows pointer type: mouse down, touch/pen up', () => {
   assert.equal(shouldUnlockAudio({ type: 'pointerup', pointerType: 'touch', isTrusted: false }), false);
 });
 
-test('Sunny Foothills footsteps follow meadow and alpine stone biomes', () => {
-  const meadow = new Sim({ levelId: 'tutorial', startX: 500, seed: SEED });
-  assert.equal(footstepSurface(meadow), 'grass');
+test('every registered mountain maps footsteps to grass, alpine stone, and ice surfaces', () => {
+  for (const entry of LEVELS) {
+    const def = entry.build();
+    const isClear = (x: number) =>
+      !def.ponds.some((p) => x >= p.x1 - 20 && x <= p.x2 + 20) &&
+      !def.chasms.some((c) => x >= c.x1 - 20 && x <= c.x2 + 20);
 
-  const summitRock = new Sim({ levelId: 'tutorial', startX: 4600, seed: SEED });
-  assert.ok(summitRock.gary.x >= summitRock.level.biomes.alpineX);
-  assert.equal(footstepSurface(summitRock), 'stone');
-});
+    const grassX = Math.max(def.start.x + 100, Math.min(def.biomes.alpineX - 300, def.start.x + 500));
+    const meadow = new Sim({ level: def, startX: grassX, seed: SEED });
+    assert.equal(footstepSurface(meadow), 'grass', `${entry.id}: expected grass at x=${grassX}`);
 
-test('Mt. Blunder footsteps follow meadow, alpine stone, and Frostbite ice', () => {
-  const meadow = new Sim({ levelId: 'mt-blunder', startX: 500, seed: SEED });
-  assert.equal(footstepSurface(meadow), 'grass');
+    let stoneX = def.biomes.alpineX + 200;
+    while (stoneX < def.summitX && (!isClear(stoneX) || (def.iceZones ?? []).some((z) => stoneX >= z.x1 && stoneX <= z.x2))) {
+      stoneX += 120;
+    }
+    const alpine = new Sim({ level: def, startX: stoneX, seed: SEED });
+    assert.ok(alpine.gary.x >= def.biomes.alpineX);
+    assert.equal(alpine.terrain.isIceAt(alpine.gary.x), false);
+    assert.equal(footstepSurface(alpine), 'stone', `${entry.id}: expected stone at x=${stoneX}`);
 
-  const alpine = new Sim({ levelId: 'mt-blunder', startX: 4500, seed: SEED });
-  assert.ok(alpine.gary.x >= alpine.level.biomes.alpineX);
-  assert.equal(alpine.terrain.isIceAt(alpine.gary.x), false);
-  assert.equal(footstepSurface(alpine), 'stone');
-
-  const ice = new Sim({ levelId: 'mt-blunder', startX: 8500, seed: SEED });
-  assert.equal(ice.terrain.isIceAt(ice.gary.x), true);
-  assert.equal(footstepSurface(ice), 'ice');
+    const firstIce = def.iceZones?.[0];
+    if (firstIce) {
+      let iceX = firstIce.x1 + 60;
+      while (iceX < firstIce.x2 - 20 && !isClear(iceX)) iceX += 60;
+      const ice = new Sim({ level: def, startX: iceX, seed: SEED });
+      assert.equal(ice.terrain.isIceAt(ice.gary.x), true);
+      assert.equal(footstepSurface(ice), 'ice', `${entry.id}: expected ice at x=${iceX}`);
+    }
+  }
 });
 
 test('tiered lazy loader fetches only Tier 1 at boot with bounded concurrency and prioritizes active mountain hazards in Tier 2', async () => {
@@ -494,11 +502,16 @@ test('Sim emits explicit hazardCue, powerCue, garyCue, and garySpeak events and 
   assert.deepEqual(poolEvents.map((e) => e.cue), ['dive', 'jump']);
 
   // 5. Goat windup + Gary notice/obsess cues emit during live simulation when Gary approaches.
-  const goatSim = new Sim({ levelId: 'mt-blunder', startX: mtBlunder.goats![0].x - 360, seed: SEED });
+  const goatSim = new Sim({ levelId: 'mt-blunder', startX: mtBlunder.goats![1].x - 350, seed: SEED });
   const liveEvents = run(goatSim, 6, (_s, ev) => ev.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup'));
   assert.ok(liveEvents.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup'));
   assert.ok(liveEvents.some((e) => e.type === 'garyCue' && e.kind === 'notice'));
   assert.ok(liveEvents.some((e) => e.type === 'garyCue' && e.kind === 'obsess' && e.hazard === 'goat'));
+
+  // 6. Alpine crosswind gusts trigger a filtered wind swell using existing wind clips.
+  fake.played.length = 0;
+  mixer.update(sim, [{ type: 'windGust', dir: -1 }]);
+  assert.ok(fake.played.some((p) => p.tag === 'gustMed'), 'windGust should trigger filtered gustMed swell');
 });
 
 test('audio modules stay decoupled from hazard polling, LINES text matching, and monolithic game-audio.ts', () => {

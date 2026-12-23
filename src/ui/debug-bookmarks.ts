@@ -1,0 +1,88 @@
+// Pure, data-driven debug warp bookmarks derived from any LevelDef (including future mountains).
+// No DOM dependencies, so tests can validate bookmarks across every registered level.
+
+import type { LevelDef } from '../sim/level';
+
+export interface DebugBookmark {
+  readonly label: string;
+  readonly x: number;
+  readonly category: 'start' | 'sign' | 'hazard' | 'summit';
+}
+
+interface HazardBookmark {
+  readonly label: string;
+  readonly anchorX: number;
+}
+
+/** How far before a set piece a bookmark lands so Gary has a clean sightline. */
+const SIGN_LEAD = 140;
+const HAZARD_LEAD = 140;
+/** A hazard set piece within this distance of an existing bookmark is already covered. */
+const COVER_RADIUS = 280;
+
+function hazardBookmarks(level: LevelDef): HazardBookmark[] {
+  const out: HazardBookmark[] = [];
+  const add = (label: string, anchorX: number) => {
+    out.push({ label, anchorX });
+  };
+
+  level.ponds.forEach((pond, i) => add(`Pond ${i + 1}`, pond.x1));
+  level.bears.forEach((bear, i) => add(`Bear ${i + 1}`, bear.minX));
+  (level.goats ?? []).forEach((goat, i) => add(`Goat ${i + 1}`, goat.x));
+  (level.beehives ?? []).forEach((hive, i) => add(`Beehive ${i + 1}`, hive.x));
+  const chasms = level.chasms;
+  chasms.forEach((chasm, i) => add(chasms.length === 1 ? 'Chasm' : `Chasm ${i + 1}`, chasm.x1));
+  level.boulderZones.forEach((zone, i) => add(`Boulder Slope ${i + 1}`, zone.fromX));
+  level.storms.forEach((storm, i) => add(`Storm ${i + 1}`, storm.x));
+  return out;
+}
+
+export function buildLevelBookmarks(level: LevelDef): DebugBookmark[] {
+  const startX = level.start.x;
+  const summitWarp = Math.max(startX, level.summitX - 180);
+  const bookmarks: DebugBookmark[] = [{ label: 'Base Camp', x: startX, category: 'start' }];
+
+  const inRange = (x: number) => x > startX && x < summitWarp;
+  const push = (bookmark: DebugBookmark) => {
+    if (!inRange(bookmark.x)) return;
+    if (bookmarks.some((b) => b.x === bookmark.x)) return;
+    bookmarks.push(bookmark);
+  };
+
+  for (const sign of level.signs ?? []) {
+    const x = Math.max(startX, sign.x - SIGN_LEAD);
+    push({ label: sign.text, x, category: 'sign' });
+  }
+
+  const covered = (anchorX: number) =>
+    bookmarks.some((b) => Math.abs(b.x - anchorX) <= COVER_RADIUS) ||
+    Math.abs(summitWarp - anchorX) <= COVER_RADIUS;
+
+  const hazards = hazardBookmarks(level).sort((a, b) => a.anchorX - b.anchorX);
+  for (const hazard of hazards) {
+    if (covered(hazard.anchorX)) continue;
+    const x = Math.max(startX, hazard.anchorX - HAZARD_LEAD);
+    if (!inRange(x)) continue;
+    push({ label: hazard.label, x, category: 'hazard' });
+  }
+
+  bookmarks.sort((a, b) => a.x - b.x);
+  const lastX = bookmarks[bookmarks.length - 1]?.x ?? startX;
+  const endX = Math.max(summitWarp, lastX + 1);
+  bookmarks.push({ label: 'Summit Approach', x: endX, category: 'summit' });
+  return bookmarks;
+}
+
+/** Step to the next/previous bookmark from `currentX` (with a small dead zone so returns don't flicker). */
+export function stepBookmark(bookmarks: readonly DebugBookmark[], currentX: number, dir: -1 | 1): DebugBookmark {
+  if (!bookmarks.length) return { label: 'Base Camp', x: currentX, category: 'start' };
+  if (dir === 1) {
+    const next = bookmarks.find((b) => b.x > currentX + 80);
+    return next ?? bookmarks[bookmarks.length - 1];
+  }
+  for (let i = bookmarks.length - 1; i >= 0; i--) {
+    const bookmark = bookmarks[i];
+    if (bookmark.x < currentX - 80) return bookmark;
+  }
+  return bookmarks[0];
+}

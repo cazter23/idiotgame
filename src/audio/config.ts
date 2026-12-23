@@ -27,6 +27,8 @@ export const EFFECTS = {
   gustGain: [0.24, 0.62],
   /** Playback rate at each end of the gust strength range. */
   gustRate: [0.92, 1.12],
+  /** Gain of the periodic alpine crosswind swell when a ridge gale begins blowing. */
+  windGustGain: 0.24,
   /** Gain of the sky-rock summon swish when pressing Space/F. */
   summonGain: 0.28,
   /** Gain of the rising earth pillar rumble and its layered rock crunch. */
@@ -163,6 +165,8 @@ export const AMBIENCE = {
   windStartAltM: 55,
   windFullAltM: 220,
   windMaxGain: 0.035,
+  /** Extra continuous wind howl added while an alpine crosswind gust is telegraphing or blowing. */
+  crosswindMaxGain: 0.085,
   /** Smoothing time constant for continuous beds, in seconds. */
   glide: 0.08,
 };

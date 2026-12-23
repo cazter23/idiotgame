@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import {
   DEFAULT_LEVEL_ID,
   LEVELS,
+  MARMOT_GAGS,
   MOUNTAIN_POSTER_THEMES,
   buildLevel,
   getLevel,
@@ -14,14 +15,15 @@ import {
 import { Sim } from '../src/sim/sim';
 import { Atmosphere } from '../src/render/atmosphere';
 import { BiomeMap } from '../src/render/biomes';
-import { makeBoulder, makeGrave, makeShrine } from '../src/render/models';
+import { makeBoulder, makeGrave, makeMarmot, makeShrine } from '../src/render/models';
 import { PillarView } from '../src/render/pillar-view';
 import { vignetteClearZones } from '../src/render/vignettes';
 import type { Pillar } from '../src/sim/powers';
 import { parseAllRecords, performanceReview } from '../src/ui/run-records';
+import { makeTestLevel } from './helpers';
 
 function makeMiniLevel(id = 'mini-peak'): LevelDef {
-  return {
+  return makeTestLevel({
     id,
     name: 'Mini Peak',
     subtitle: 'A tiny custom mountain for testing.',
@@ -38,14 +40,11 @@ function makeMiniLevel(id = 'mini-peak'): LevelDef {
     sun: { x: 1750, y: 1300 },
     biomes: { alpineX: 600, ridgeX: 1200, blend: 120 },
     review: { speedSeconds: 30, miracleShrines: 1, maxDeaths: 0 },
-    ponds: [],
-    bears: [],
-    chasms: [],
     boulderZones: [{ fromX: 700, toX: 1300, spawn: { x: 1250, y: 1750 }, minGapMs: 4000, maxGapMs: 6000 }],
     storms: [{ x: 1450 }],
     signs: [{ x: 250, text: 'MINI SIGN' }],
     props: [{ kind: 'cairn', x: 900 }],
-  };
+  });
 }
 
 test('level registry exposes unique registered mountains and resolves unknown ids safely', () => {
@@ -78,6 +77,79 @@ test('every registered level satisfies terrain, biome, and summit invariants', (
     const minX = def.surface[1].x;
     const maxX = def.surface[def.surface.length - 2].x;
     assert.ok(def.start.x >= minX && def.summitX <= maxX);
+  }
+});
+
+test('every registered mountain carries a Heaven HR case file and valid marmot cameos', () => {
+  for (const entry of LEVELS) {
+    const caseFile = entry.caseFile;
+    assert.ok(caseFile, `${entry.id} is missing a case file`);
+    assert.match(caseFile.code, /^CASE #\d{3} · \S/);
+    assert.ok(caseFile.brief.length > 30, `${entry.id} brief too short`);
+    assert.ok(caseFile.epilogue.length > 30, `${entry.id} epilogue too short`);
+    assert.ok(caseFile.garyQuote.length > 0, `${entry.id} missing garyQuote`);
+    assert.ok(caseFile.garyQuote.length <= 30, `${entry.id} garyQuote too long: "${caseFile.garyQuote}"`);
+    assert.ok(!/\b[A-Z][a-z]/.test(caseFile.garyQuote), `${entry.id} garyQuote should be lowercase: "${caseFile.garyQuote}"`);
+    assert.ok(caseFile.hazards.length >= 2 && caseFile.hazards.length <= 5, `${entry.id} should list 2–5 hazards`);
+    for (const h of caseFile.hazards) assert.ok(h.trim().length > 0, `${entry.id} has empty hazard chip`);
+    assert.ok(caseFile.loadLines.length >= 2, `${entry.id} should provide loading status lines`);
+    for (const line of caseFile.loadLines) assert.ok(line.trim().length > 0, `${entry.id} has empty loadLine`);
+
+    const def = entry.build();
+    assert.deepEqual(def.caseFile, caseFile);
+    const minX = def.surface[1].x;
+    const maxX = def.surface[def.surface.length - 2].x;
+    const marmots = def.marmots ?? [];
+    assert.equal(marmots.length, 3, `${entry.id} should have three marmot cameos`);
+    assert.ok(marmots.some((m) => m.beanie), `${entry.id} needs at least one beanie marmot`);
+    const gags = marmots.map((m) => m.gag);
+    assert.ok(gags.every(Boolean), `${entry.id} marmots should each define a gag`);
+    assert.equal(new Set(gags).size, gags.length, `${entry.id} marmot gags should be unique`);
+    for (const marmot of marmots) {
+      assert.ok(marmot.x >= minX && marmot.x <= maxX, `${entry.id} marmot x=${marmot.x} is outside terrain`);
+      const inside = (a: number, b: number) => marmot.x > a && marmot.x < b;
+      assert.ok(!def.ponds.some((p) => inside(p.x1, p.x2)), `${entry.id} marmot x=${marmot.x} is in a pond`);
+      assert.ok(!def.chasms.some((c) => inside(c.x1, c.x2)), `${entry.id} marmot x=${marmot.x} is in a chasm`);
+    }
+  }
+  const allGags = LEVELS.flatMap((entry) => (entry.build().marmots ?? []).map((m) => m.gag));
+  assert.equal(new Set(allGags).size, allGags.length, 'marmot hijinks should be distinct across mountains');
+});
+
+test('makeMarmot builds cleanly and adds the red beanie only when requested', () => {
+  const plain = makeMarmot();
+  const hatted = makeMarmot({ beanie: true });
+  for (const rig of [plain, hatted]) {
+    assert.ok(rig.root instanceof THREE.Group);
+    assert.ok(rig.head instanceof THREE.Group);
+    assert.equal(rig.arms.length, 2);
+    assert.equal(rig.head.parent, rig.root);
+    assert.equal(rig.arms[0].parent, rig.root);
+    assert.equal(rig.arms[1].parent, rig.root);
+  }
+  const meshCount = (root: THREE.Object3D) => {
+    let count = 0;
+    root.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) count++;
+    });
+    return count;
+  };
+  assert.ok(meshCount(hatted.root) > meshCount(plain.root));
+
+  const hatColors = new Set<number>();
+  hatted.head.traverse((o) => {
+    const mesh = o as THREE.Mesh;
+    if (mesh.isMesh && mesh.material instanceof THREE.MeshToonMaterial) {
+      hatColors.add(mesh.material.color.getHex());
+    }
+  });
+  for (const color of [0xe0473c, 0xc63a30, 0xfff2d4]) {
+    assert.ok(hatColors.has(color), `missing beanie color #${color.toString(16)}`);
+  }
+
+  for (const gag of MARMOT_GAGS) {
+    const gagged = makeMarmot({ beanie: true, gag });
+    assert.ok(meshCount(gagged.root) > meshCount(hatted.root), `gag "${gag}" should add prop meshes`);
   }
 });
 
@@ -164,6 +236,12 @@ test('Atmosphere scales time-of-day stops across arbitrary level ranges and upda
   assert.equal(shortAtmo.climb, 1);
   shortAtmo.sample(500);
   assert.equal(shortAtmo.climb, 0);
+
+  const sunnyTop = shortAtmo.sample(500).skyTop.getHex();
+  shortAtmo.setRange(0, 11200, 'autumn-storm');
+  const autumnTop = shortAtmo.sample(560).skyTop.getHex();
+  assert.notEqual(autumnTop, sunnyTop, 'autumn-storm theme should use distinct sky palette');
+  assert.equal(shortAtmo.sample(11200).sunCore.getHex(), 0xffe066);
 });
 
 test('vignetteClearZones adapts to custom levels dynamically', () => {

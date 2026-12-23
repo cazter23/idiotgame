@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { GARY, POWERS, RAGDOLL, STORM, TICK_MS } from '../config';
+import { GARY, POWERS, RAGDOLL, STORM, SYNERGY, TICK_MS } from '../config';
 import type { Pt, StormDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -105,12 +105,16 @@ export class StormCloud implements Hazard {
       const x = rod.position.x;
       this.lastStrike = { at: now, x, y: top };
       ctx.emit({ type: 'lightning', x, y: top, hitGary: false });
-      // The bolt shatters a pillar: it sinks straight away.
-      if (rod.label === 'pillar') ctx.powers.sinkPillar(rod);
+      // The bolt charges a pillar instead of shattering it: it stays up as an electrified lightning rod.
+      if (rod.label === 'pillar') ctx.powers.electrifyPillar(rod, SYNERGY.electrifiedMs);
       // The bang right next to him knocks the sparkles clean out of his head.
       g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
-      const what = rod.label === 'pillar' ? 'your pillar' : rod.label === 'godBoulder' ? 'your boulder' : 'a boulder';
-      ctx.message(`The lightning hit ${what} instead.`);
+      if (rod.label === 'pillar') {
+        ctx.message('Your pillar catches the bolt and crackles with charge!');
+      } else {
+        const what = rod.label === 'godBoulder' ? 'your boulder' : 'a boulder';
+        ctx.message(`The lightning hit ${what} instead.`);
+      }
       return;
     }
     this.lastStrike = { at: now, x: g.x, y: top };

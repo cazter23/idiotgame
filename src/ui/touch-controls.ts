@@ -1,14 +1,24 @@
-import type { GodPowers } from '../sim/powers';
-import { SPOT_POWER_META, type SpotPower, type SpotPowerMeta } from './power-meta';
+import { DEFAULT_LOADOUT, type GodPowers, type PowerKind } from '../sim/powers';
+import {
+  loadoutDragPower,
+  loadoutSpotPowers,
+  type PowerMeta,
+  type SpotPower,
+  type SpotPowerMeta,
+} from './power-meta';
 
 export type { SpotPower };
 
 export class TouchControls {
   private readonly bar: HTMLElement;
+  private readonly powersBar: HTMLElement;
   private readonly buttons = new Map<SpotPower, HTMLButtonElement>();
   private readonly prompt: HTMLElement;
   private readonly reticle: HTMLElement;
   private readonly costNodes = new Map<SpotPower, HTMLElement>();
+  private dragPower: PowerMeta | undefined;
+  private spotPowers: SpotPowerMeta[] = [];
+  private loadoutKey: string | null = null;
   private costKey = '';
   private armed: SpotPower | null = null;
 
@@ -25,7 +35,7 @@ export class TouchControls {
     this.prompt.setAttribute('aria-live', 'polite');
     const powers = document.createElement('div');
     powers.className = 'touch-powers';
-    for (const meta of SPOT_POWER_META) powers.append(this.powerButton(meta));
+    this.powersBar = powers;
     bar.append(restartButton, this.prompt, powers);
     // Space on a focused button activates it without also playing the desktop shortcut.
     bar.addEventListener('keydown', (event) => {
@@ -40,7 +50,7 @@ export class TouchControls {
     rotate.className = 'touch-rotate';
     rotate.innerHTML = '<strong>Turn your phone sideways</strong><span>Gary needs a little more room to climb.</span>';
     game.append(bar, this.reticle, rotate);
-    this.syncCosts();
+    this.setLoadout(DEFAULT_LOADOUT);
     this.setPower(null);
   }
 
@@ -52,9 +62,30 @@ export class TouchControls {
     this.bar.classList.toggle('left-handed', handedness === 'left');
   }
 
+  setLoadout(loadout: readonly PowerKind[]) {
+    const drag = loadoutDragPower(loadout);
+    const spots = loadoutSpotPowers(loadout);
+    const key = `${drag?.kind ?? ''}|${spots.map((meta) => meta.kind).join('|')}`;
+    if (key === this.loadoutKey) {
+      this.syncCosts();
+      return;
+    }
+    this.loadoutKey = key;
+    this.dragPower = drag;
+    this.spotPowers = spots;
+    this.powersBar.replaceChildren();
+    this.buttons.clear();
+    this.costNodes.clear();
+    this.costKey = '';
+    for (const meta of spots) this.powersBar.appendChild(this.powerButton(meta));
+    const keepArmed = this.armed && spots.some((meta) => meta.kind === this.armed) ? this.armed : null;
+    this.setPower(keepArmed);
+    this.syncCosts();
+  }
+
   update(powers: GodPowers) {
     this.syncCosts();
-    for (const meta of SPOT_POWER_META) {
+    for (const meta of this.spotPowers) {
       const button = this.buttons.get(meta.kind);
       if (button) button.disabled = !powers.enabled || powers.energy < meta.cost();
     }
@@ -66,7 +97,11 @@ export class TouchControls {
     for (const [kind, button] of this.buttons) {
       button.setAttribute('aria-pressed', String(power === kind));
     }
-    this.prompt.textContent = power ? 'Tap a spot to cast' : 'Drag for a gust';
+    this.prompt.textContent = power
+      ? 'Tap a spot to cast'
+      : this.dragPower
+        ? `Drag for a ${this.dragPower.label.toLowerCase()}`
+        : 'Pick a power';
     this.reticle.hidden = !power;
     this.aimAt();
   }
@@ -101,10 +136,10 @@ export class TouchControls {
   }
 
   private syncCosts() {
-    const key = SPOT_POWER_META.map((meta) => `${meta.kind}:${meta.cost()}`).join('|');
+    const key = this.spotPowers.map((meta) => `${meta.kind}:${meta.cost()}`).join('|');
     if (key === this.costKey) return;
     this.costKey = key;
-    for (const meta of SPOT_POWER_META) {
+    for (const meta of this.spotPowers) {
       const node = this.costNodes.get(meta.kind);
       if (node) node.textContent = `${meta.cost()} Faith`;
     }

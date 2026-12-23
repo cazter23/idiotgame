@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BiomeRanges } from '../sim/level';
+import type { BiomeRanges, LevelVisualTheme } from '../sim/level';
 
 // A mountain's three visual looks, by sim x:
 //   meadow   x < alpineX    lush grass, flowers, broadleaf trees and pines
@@ -40,11 +40,13 @@ export class BiomeMap {
   readonly alpineX: number;
   readonly ridgeX: number;
   readonly blend: number;
+  readonly theme: LevelVisualTheme;
 
-  constructor(ranges: BiomeRanges = DEFAULT_BIOME_RANGES) {
+  constructor(ranges: BiomeRanges = DEFAULT_BIOME_RANGES, theme: LevelVisualTheme = 'sunny') {
     this.alpineX = ranges.alpineX;
     this.ridgeX = ranges.ridgeX;
     this.blend = ranges.blend ?? BIOME_BLEND;
+    this.theme = theme;
   }
 
   at(x: number): Biome {

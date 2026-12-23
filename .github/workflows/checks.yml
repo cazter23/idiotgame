@@ -1,4 +1,4 @@
-# Runs on every pull request (and on main): the green tick / red cross on a PR.
+# Checks on pushes to main (and any pull request opened on GitHub): typecheck, tests and build.
 name: checks
 on:
   pull_request:

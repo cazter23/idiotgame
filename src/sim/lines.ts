@@ -94,6 +94,10 @@ export const LINES = {
   miracleAgain: ['thank u shrine!!', 'saved again!!', 'i love that shrine', 'thanks again!!', 'still alive!!'],
   /** Touching the sun. */
   win: ['hi sun!!! :D', 'SUN!! i did it!!', 'warm!! so warm!!'],
+  /** Sunset Sprint hype barks at high Zeal. */
+  zeal: ['zooming!!', 'wait for me sun', 'gotta go!!', 'fast feet!!', "sun won't wait"],
+  /** A clean Feather Landing catch in a gust. */
+  feather: ['soft landing!!', 'floating!!', 'nice catch wind', 'WHEW!!'],
 
   /** Walking along with nothing going on. */
   idle: [

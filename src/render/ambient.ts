@@ -105,7 +105,7 @@ export class AmbientLife {
   private levelId = '';
   private biomes: BiomeMap;
 
-  constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
+  constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes), build = true) {
     this.biomes = biomes;
 
     // 1) Single-draw-call biome-adaptive ambient particles wrapped in camera space.
@@ -184,7 +184,7 @@ export class AmbientLife {
     this.smokeMesh.receiveShadow = false;
     this.group.add(this.smokeMesh);
 
-    this.placeForLevel(sim, biomes);
+    if (build) this.placeForLevel(sim, biomes);
     scene.add(this.group);
     ambientByScene.set(scene, this);
   }

@@ -2,8 +2,8 @@
 
 export { COLORS } from './shared';
 export type { DecorStyle } from './shared';
-export type { BearRig, GoatRig } from './creatures';
-export { makeBear, makeGoat } from './creatures';
+export type { BearRig, GoatRig, MarmotRig } from './creatures';
+export { makeBear, makeGoat, makeMarmot } from './creatures';
 export type { BeehiveRig, BeeRig } from './hazards';
 export {
   ROCK_REACH_STEPS,

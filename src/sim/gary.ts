@@ -1,6 +1,7 @@
 import Matter from 'matter-js';
-import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, TICK_MS } from './config';
-import type { Modifiers, SimEvent } from './sim';
+import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, SPRINT, TICK_MS } from './config';
+import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
+import type { GameMode } from './level';
 import type { Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import { LINES, pickLine } from './lines';
@@ -39,6 +40,8 @@ const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
   [LINES.miracle, 'miracle'],
   [LINES.miracleAgain, 'miracleAgain'],
   [LINES.win, 'win'],
+  [LINES.zeal, 'babble'],
+  [LINES.feather, 'thanks'],
   [LINES.respawnAgain, 'respawn'],
   ...Object.values(LINES.gone)
     .filter((pool): pool is readonly string[] => Boolean(pool))
@@ -49,7 +52,9 @@ const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
 
 export interface Clock {
   readonly modifiers: Readonly<Modifiers>;
+  readonly debug: Readonly<SimDebugFlags>;
   readonly now: number;
+  readonly mode: GameMode;
   /** How high he is, in metres (for what he chats about). */
   readonly altitude: number;
   /** Random numbers for what he says: separate from the gameplay ones, so talking never changes what happens. */
@@ -83,11 +88,19 @@ export class Gary {
   phaseBridgeUntil = 0;
   /** Briefly ignore water drag after a gust so it can actually pull him out. */
   waterGraceUntil = 0;
+  /** Sunset Sprint momentum, 0..1. */
+  zeal = 0;
+  /** Armed by catching a fast fall with an upward gust; landing splat damage is absorbed until then. */
+  featherReadyUntil = 0;
+  /** End time of the brief post-miracle speed surge in Sunset Sprint. */
+  miracleSurgeUntil = 0;
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
   /** Just respawned: standing still, not looking for trouble yet. */
   private pausedUntil = 0;
+  /** Respawn invulnerability window (separate from gust/pillar impact grace). */
+  private respawnGraceUntil = 0;
   /** What he shouted when he spotted his current obsession. */
   private lureLine = '';
   /** The last line said from each list, so he doesn't repeat himself back to back. */
@@ -99,7 +112,11 @@ export class Gary {
   private nextChatAt = 2500;
   private reactedAt = -1e9;
   private stuckMs = 0;
+  private sprintStallMs = 0;
+  private stallAnchorX = 0;
   private frustrationMs = 0;
+  private nextZealBarkAt = -1e9;
+  private zealTier: 0 | 1 | 2 = 0;
   lastHopAt = 0;
   /** Position just before the latest physics step, after any respawn teleport. */
   previousX: number;
@@ -146,6 +163,7 @@ export class Gary {
     Matter.Body.setInertia(this.body, Infinity);
     Matter.Composite.add(world, this.body);
     this.lastX = x;
+    this.stallAnchorX = x;
   }
 
   get x() {
@@ -160,6 +178,86 @@ export class Gary {
 
   grounded(now: number) {
     return now - this.lastGroundAt < 120;
+  }
+
+  /** Sunset Sprint walking speed multiplier from Zeal plus any post-miracle surge. */
+  zealSpeedFactor(now: number) {
+    if (this.clock.mode !== 'sprint') return 1;
+    const base = SPRINT.baseSpeedFactor + (SPRINT.maxSpeedFactor - SPRINT.baseSpeedFactor) * this.zeal;
+    return base * (now < this.miracleSurgeUntil ? SPRINT.miracleSurgeFactor : 1);
+  }
+
+  /** Add Zeal (clamped to 0..1) and emit tier transitions upward. */
+  boostZeal(amount: number) {
+    if (this.clock.mode !== 'sprint') return;
+    this.zeal = Math.min(1, Math.max(0, this.zeal + amount));
+    this.emitZealTiers();
+  }
+
+  resetZeal() {
+    if (this.clock.mode !== 'sprint') return;
+    this.zeal = 0;
+    this.zealTier = 0;
+    this.miracleSurgeUntil = 0;
+    this.sprintStallMs = 0;
+    this.stallAnchorX = this.x;
+  }
+
+  private emitZealTiers() {
+    if (this.zeal < 0.45) this.zealTier = 0;
+    else if (this.zealTier === 2 && this.zeal < 0.9) this.zealTier = 1;
+    if (this.zeal >= 0.95 && this.zealTier < 2) {
+      this.zealTier = 2;
+      this.clock.emit({ type: 'zealTier', tier: 2, x: this.x, y: this.y });
+    } else if (this.zeal >= 0.5 && this.zealTier < 1) {
+      this.zealTier = 1;
+      this.clock.emit({ type: 'zealTier', tier: 1, x: this.x, y: this.y });
+    }
+  }
+
+  private updateZeal(now: number, dt: number, moved: number, grounded: boolean) {
+    if (this.clock.mode !== 'sprint' || !this.alive || this.state === 'won') return;
+    const forwardDx = this.x - this.previousX;
+    if (this.state === 'wander' || this.panicking) {
+      if (this.x > this.stallAnchorX + 6) {
+        this.stallAnchorX = this.x;
+        this.sprintStallMs = 0;
+      } else if (!this.inWater && now >= this.pausedUntil) {
+        this.sprintStallMs += dt;
+      }
+    } else {
+      this.stallAnchorX = this.x;
+      this.sprintStallMs = 0;
+    }
+    if (this.stuckMs >= SPRINT.stallResetMs || this.sprintStallMs >= SPRINT.stallResetMs) {
+      this.resetZeal();
+      return;
+    }
+    if (this.inWater || this.state === 'notice' || this.state === 'obsess') {
+      this.zeal = Math.max(0, this.zeal - (SPRINT.zealDecayPerSec * dt) / 1000);
+    } else if (this.state === 'wander' || this.panicking) {
+      const uphill = moved > 0.35 && forwardDx > 0;
+      const airbornePush = !grounded && this.body.velocity.x > 1.5;
+      if (uphill || airbornePush) {
+        this.zeal = Math.min(1, this.zeal + (SPRINT.zealGainPerSec * dt) / 1000);
+      }
+    }
+    this.emitZealTiers();
+    if (
+      this.zeal >= 0.75 &&
+      now >= this.nextZealBarkAt &&
+      !this.target &&
+      this.state === 'wander' &&
+      now >= this.speech.until
+    ) {
+      this.nextZealBarkAt = now + SPRINT.barkCooldownMs;
+      this.say(this.line(LINES.zeal), 1100, 'babble');
+    }
+  }
+
+  /** True while Gary is still in his post-respawn grace or pause window. */
+  inRespawnProtection(now: number) {
+    return now < this.pausedUntil || now < this.respawnGraceUntil;
   }
 
   say(text: string, ms = 1500, cue?: SpeechCue) {
@@ -249,7 +347,7 @@ export class Gary {
       this.target = null;
       this.frustrationMs = 0;
       if (this.state !== 'wander') this.setState('wander', now);
-      this.walk(1, BEEHIVE.panicSpeed);
+      this.walk(1, Math.max(BEEHIVE.panicSpeed, GARY.walkSpeed * this.zealSpeedFactor(now)));
       if (this.speech.until < now) this.say(this.line(LINES.beePanic), 650, 'babble');
     } else switch (this.state) {
       case 'wander': {
@@ -257,7 +355,7 @@ export class Gary {
           this.drive = 0;
           break;
         }
-        this.walk(1, GARY.walkSpeed);
+        this.walk(1, GARY.walkSpeed * this.zealSpeedFactor(now));
         const seen = this.lookForTrouble(now, hazards);
         if (seen) {
           this.target = seen;
@@ -270,7 +368,10 @@ export class Gary {
         break;
       }
       case 'notice': {
-        const noticeMs = GARY.noticeMs * (this.clock.modifiers.extraDumb ? CHALLENGE.noticeFactor : 1);
+        const noticeMs =
+          GARY.noticeMs *
+          (this.clock.modifiers.extraDumb ? CHALLENGE.noticeFactor : 1) *
+          (this.clock.mode === 'sprint' ? SPRINT.noticeFactor : 1);
         const t = this.target;
         if (!t || t.removed || !t.alluring(now)) {
           this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000), 'aww');
@@ -327,6 +428,8 @@ export class Gary {
       }
     }
 
+    if (this.clock.mode === 'sprint') this.updateZeal(now, dt, moved, grounded);
+
     // Hop when walking into something. Clears small bumps, not god-sized walls.
     if (this.stuckMs > GARY.stuckHopMs && now - this.lastHopAt > GARY.hopCooldownMs && grounded) {
       this.lastHopAt = now;
@@ -360,6 +463,7 @@ export class Gary {
   }
 
   private lookForTrouble(now: number, hazards: Hazard[]): Hazard | null {
+    if (this.clock.debug.ignoreLures) return null;
     let best: Hazard | null = null;
     let bestD = Infinity;
     for (const h of hazards) {
@@ -385,6 +489,7 @@ export class Gary {
 
   daze(now: number, strong: boolean) {
     if (this.state === 'dead' || this.state === 'won' || this.state === 'pray') return;
+    this.resetZeal();
     const wasDazed = this.state === 'dazed';
     const scrambled = strong && Boolean(this.target);
     if (strong && this.target) {
@@ -408,6 +513,8 @@ export class Gary {
 
   kill(now: number, cause: string, kind: DeathKind) {
     if (this.state === 'dead') return;
+    this.resetZeal();
+    this.featherReadyUntil = 0;
     this.deathCause = cause;
     this.deathKind = kind;
     this.deathAt = now;
@@ -422,10 +529,68 @@ export class Gary {
     this.speech = { text: '', until: 0 };
   }
 
+  /** Move him cleanly (debug teleport) and reset transient motion/obsession state. */
+  teleportTo(x: number, y: number, now: number) {
+    Matter.Body.setPosition(this.body, { x, y });
+    Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+    Matter.Body.setAngularVelocity(this.body, 0);
+    this.previousX = x;
+    this.previousY = y;
+    this.lastX = x;
+    this.stallAnchorX = x;
+    this.sprintStallMs = 0;
+    this.stuckMs = 0;
+    this.frustrationMs = 0;
+    this.drown = 0;
+    this.target = null;
+    this.drive = null;
+    this.diving = false;
+    this.inWater = false;
+    this.onIce = false;
+    this.phaseBridgeUntil = 0;
+    this.waterGraceUntil = 0;
+    this.featherReadyUntil = 0;
+    this.ignoreImpactUntil = now + 400;
+    this.lastGroundAt = -1e9;
+    this.lastIceAt = -1e9;
+    this.lastSolidAt = -1e9;
+    this.respawnGraceUntil = 0;
+    this.pausedUntil = 0;
+    this.lastGodTouchAt = -1e9;
+    this.lastGodTouchKind = '';
+    this.prevVel = { x: 0, y: 0 };
+    this.engaging = false;
+    this.panicking = false;
+    this.setState('wander', now);
+  }
+
+  /** Re-anchor transient time-based windows after a debug clock jump. */
+  resyncClock(now: number) {
+    this.stateAt = now;
+    this.lastGroundAt = this.grounded(now) ? now : -1e9;
+    this.lastIceAt = -1e9;
+    this.lastSolidAt = -1e9;
+    this.lastHopAt = -1e9;
+    this.reactedAt = -1e9;
+    this.nextChatAt = now + 2500;
+    this.nextZealBarkAt = -1e9;
+    this.ignoreImpactUntil = 0;
+    this.respawnGraceUntil = 0;
+    this.pausedUntil = 0;
+    this.phaseBridgeUntil = 0;
+    this.waterGraceUntil = 0;
+    this.featherReadyUntil = 0;
+    this.miracleSurgeUntil = 0;
+    this.lastGodTouchAt = -1e9;
+    if (this.speech.until > now) this.speech = { text: '', until: 0 };
+  }
+
   respawn(x: number, y: number, now: number) {
     Matter.Body.setPosition(this.body, { x, y });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
     this.lastX = x;
+    this.stallAnchorX = x;
+    this.sprintStallMs = 0;
     this.prevVel = { x: 0, y: 0 };
     this.lastGroundAt = -1e9;
     this.lastIceAt = -1e9;
@@ -434,11 +599,14 @@ export class Gary {
     this.drown = 0;
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;
+    this.featherReadyUntil = 0;
     this.target = null;
     this.diving = false;
     this.frustrationMs = 0;
+    this.resetZeal();
     this.ignoreImpactUntil = now + GARY.respawnGraceMs;
-    this.pausedUntil = now + GARY.respawnPauseMs;
+    this.respawnGraceUntil = now + GARY.respawnGraceMs;
+    this.pausedUntil = this.clock.mode === 'sprint' ? 0 : now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
     this.lastGodTouchKind = '';
     this.setState('wander', now);

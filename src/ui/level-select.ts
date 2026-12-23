@@ -1,5 +1,12 @@
-import { DEFAULT_LEVEL_ID, getLevel, nextLevel, type LevelEntry } from '../sim/level';
-import { formatClimbTime, type RecordsByLevel, type RunRecords } from './run-records';
+import { DEFAULT_LEVEL_ID, getLevel, nextLevel, type GameMode, type LevelEntry } from '../sim/level';
+import {
+  formatClimbTime,
+  formatSprintTime,
+  type RecordsByLevel,
+  type RunRecords,
+  type SprintMedal,
+  type SprintRecord,
+} from './run-records';
 
 export const LAST_LEVEL_STORAGE_KEY = 'keep-gary-alive.last-level';
 
@@ -50,6 +57,32 @@ export function formatLevelStatus(
 }
 
 /** Primary launch button label for the currently selected mountain. */
-export function climbButtonLabel(entry: LevelEntry | undefined): string {
-  return entry ? `Climb ${entry.name}` : 'Start climb';
+export function climbButtonLabel(entry: LevelEntry | undefined, mode: GameMode = 'casual'): string {
+  if (!entry) return 'Start climb';
+  return mode === 'sprint' ? `Sprint ${entry.name}` : `Climb ${entry.name}`;
+}
+
+export function sprintMedalLabel(medal: SprintMedal): string {
+  return medal[0].toUpperCase() + medal.slice(1);
+}
+
+/** Status line and badge metadata for a mountain card in Sunset Sprint. */
+export function formatSprintStatus(
+  entry: LevelEntry,
+  record: SprintRecord | null,
+): { text: string; completed: boolean; medal: SprintMedal | null } {
+  if (record) {
+    const medal = record.medal ? ` · ${sprintMedalLabel(record.medal)}` : '';
+    return {
+      text: `Sprint PB ${formatSprintTime(record.fastestMs)}${medal}`,
+      completed: true,
+      medal: record.medal,
+    };
+  }
+  const gold = entry.sprint?.goldSeconds;
+  return {
+    text: gold !== undefined ? `Gold target ${formatSprintTime(gold * 1000)}` : 'Not yet sprinted',
+    completed: false,
+    medal: null,
+  };
 }

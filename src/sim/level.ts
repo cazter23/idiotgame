@@ -47,6 +47,27 @@ export interface IceZoneDef {
   x2: number;
 }
 
+export interface WindZoneDef {
+  x1: number;
+  x2: number;
+  /** Gust direction: -1 pushes downhill (headwind), 1 pushes uphill (tailwind). Defaults to -1. */
+  dir?: -1 | 1;
+}
+
+export type LevelVisualTheme = 'sunny' | 'autumn-storm';
+
+export type GameMode = 'casual' | 'sprint';
+
+/** Fixed deterministic Sunset Sprint targets and canonical seed for one mountain. */
+export interface SprintTargets {
+  /** Fixed deterministic seed used for canonical Sunset Sprint runs on this mountain. */
+  readonly seed: number;
+  readonly bronzeSeconds: number;
+  readonly silverSeconds: number;
+  readonly goldSeconds: number;
+  readonly deitySeconds: number;
+}
+
 export interface GoatDef {
   /** Where the mountain goat stands guard (y is sampled from terrain). */
   x: number;
@@ -97,6 +118,47 @@ export type SceneryPropDef =
   | { kind: 'snappedTrunk'; x: number; tone?: number }
   | { kind: 'cairn'; x: number; tone?: number };
 
+/** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
+export interface CaseFileDef {
+  /** Short Heaven HR case code, e.g. 'CASE #001 · ORIENTATION'. */
+  readonly code: string;
+  /** 1–2 sentence pre-climb Heaven HR assignment note. */
+  readonly brief: string;
+  /** 1–2 sentence post-climb 'Case Closed' note shown at the summit. */
+  readonly epilogue: string;
+  /** Gary's earnest lowercase reaction quote (≤ 30 chars, matches dialogue rules). */
+  readonly garyQuote: string;
+  /** Short hazard forecast chips shown on the HR slip (2–5 concise labels). */
+  readonly hazards: readonly string[];
+  /** Level-specific loading status lines cycled across build stages. */
+  readonly loadLines: readonly string[];
+}
+
+export const MARMOT_GAGS = [
+  'sketch',
+  'practiceHop',
+  'miniShrine',
+  'honeyHeist',
+  'sled',
+  'staticSummit',
+] as const;
+
+export type MarmotGag = (typeof MARMOT_GAGS)[number];
+
+/** Background marmot spectator placed along the trail. */
+export interface MarmotCameoDef {
+  /** World x position (sim px) along the climb. */
+  readonly x: number;
+  /** Optional depth lane behind gameplay (Three.js z, defaults to -2.1). */
+  readonly z?: number;
+  /** Facing direction (1 = uphill toward sun, -1 = downhill toward Gary). */
+  readonly facing?: 1 | -1;
+  /** Tiny matching red beanie (used for the summit cameo and Mt. Blunder hijinks). */
+  readonly beanie?: boolean;
+  /** Scene-specific background gag / prop animation for this cameo. */
+  readonly gag?: MarmotGag;
+}
+
 /** Optional distant midground landmarks tucked on the back ridge spur. */
 export interface MidgroundDef {
   waterfallX?: number;
@@ -127,8 +189,10 @@ export interface TutorialStepDef {
   highlight?: TutorialPower;
   /** When this step becomes eligible to show. */
   trigger: TutorialTrigger;
-  /** Optional prerequisite step id that must be done (or bypassed once past minAfterX). */
+  /** Optional prerequisite step id that must be done, unless Gary passes `bypassAfterX`. */
   after?: string;
+  /** Optional x at which the `after` prerequisite is waived so a skipped lesson can't block this step. */
+  bypassAfterX?: number;
   /** What marks this step done (flashes a brief checkmark before dismissing). */
   complete: TutorialComplete;
 }
@@ -156,10 +220,18 @@ export interface LevelDef {
   goats?: GoatDef[];
   beehives?: BeehiveDef[];
   iceZones?: IceZoneDef[];
+  windZones?: WindZoneDef[];
+  visualTheme?: LevelVisualTheme;
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];
   midground?: MidgroundDef;
   tutorialSteps?: TutorialStepDef[];
+  caseFile?: CaseFileDef;
+  marmots?: MarmotCameoDef[];
+  /** Optional power loadout for this mountain (defaults to DEFAULT_LOADOUT). */
+  defaultLoadout?: readonly PowerKind[];
+  /** Sunset Sprint targets and canonical seed for this mountain. */
+  sprint?: SprintTargets;
 }
 
 export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm'] as const;
@@ -176,6 +248,12 @@ export interface LevelEntry {
   readonly altitudeM?: number;
   /** Short difficulty or scope label shown on the mountain picker card. */
   readonly meta?: string;
+  /** Optional Heaven HR danger rating (1–3) shown as hazard pips on the picker card. */
+  readonly danger?: 1 | 2 | 3;
+  /** Optional Heaven HR case file briefing/epilogue for this mountain. */
+  readonly caseFile?: CaseFileDef;
+  /** Sunset Sprint targets and canonical seed for this mountain. */
+  readonly sprint?: SprintTargets;
   readonly build: () => LevelDef;
 }
 

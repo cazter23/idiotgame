@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { ChasmDef, IceZoneDef, PondDef, Pt } from '../sim/level';
+import type { ChasmDef, IceZoneDef, LevelVisualTheme, PondDef, Pt } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
 import { BACK_Z, FRONT_Z, fromX, fromY, toX, toY } from './coords';
@@ -16,24 +16,56 @@ type OnDispose = (...fns: (() => void)[]) => void;
 /** How finely (px) the ground's outline is cut up for colouring. The outline itself doesn't change. */
 const GROUND_STEP_PX = 30;
 
+interface TerrainPalettes {
+  grassA: BiomePalette;
+  grassB: BiomePalette;
+  stone: BiomePalette;
+  trailA: BiomePalette;
+  trailB: BiomePalette;
+  trailVerge: BiomePalette;
+  rockTop: BiomePalette;
+  rockDeep: BiomePalette;
+  lip: BiomePalette;
+}
+
 // Ground colours per biome: [meadow, alpine crags, high ridge].
 // The ridge's rock is a cool blue-grey, so it still reads as frost and stone (not sand) in the warm sunset light.
-const GRASS_A: BiomePalette = [0x9dd84a, 0x97a653, 0xaab6bf];
-const GRASS_B: BiomePalette = [0x64b648, 0x87954a, 0x98a4ae];
-const STONE: BiomePalette = [0x9c957f, 0x9c957f, 0x8a8e9c];
-const TRAIL_A: BiomePalette = [0xc49f68, 0xb9ae96, 0xc7d3df];
-const TRAIL_B: BiomePalette = [0xb08a55, 0xa29780, 0xdce5ee];
-const TRAIL_VERGE: BiomePalette = [0x89a944, 0x909850, 0xb2bec9];
+const SUNNY_PALETTES: TerrainPalettes = {
+  grassA: [0x9dd84a, 0x97a653, 0xaab6bf],
+  grassB: [0x64b648, 0x87954a, 0x98a4ae],
+  stone: [0x9c957f, 0x9c957f, 0x8a8e9c],
+  trailA: [0xc49f68, 0xb9ae96, 0xc7d3df],
+  trailB: [0xb08a55, 0xa29780, 0xdce5ee],
+  trailVerge: [0x89a944, 0x909850, 0xb2bec9],
+  rockTop: [0xad7858, 0x8b8070, 0x9a99a2],
+  rockDeep: [0x543953, 0x4e463d, 0x56555f],
+  /** The scalloped lip along the front edge: grass, dry turf, then a snowy overhang. */
+  lip: [0x74b739, 0x7a8a3a, 0xe9eff3],
+};
+
+// Mt. Blunder: warm autumn highlands -> dusk slate crags -> frosted storm glacier.
+const AUTUMN_STORM_PALETTES: TerrainPalettes = {
+  grassA: [0xc89a3e, 0x9b7e48, 0xa8b4c4],
+  grassB: [0x9e6f34, 0x806a42, 0x94a2b4],
+  stone: [0x8c8480, 0x7b7d8e, 0x8a90a2],
+  trailA: [0xba9060, 0x9f9998, 0xc3d0df],
+  trailB: [0xa37a4e, 0x8d8687, 0xd9e4ef],
+  trailVerge: [0xb47e36, 0x8c7048, 0xb0bdd0],
+  rockTop: [0x8b7e78, 0x737688, 0x8d93a8],
+  rockDeep: [0x453b52, 0x3b3d54, 0x474961],
+  lip: [0xb56930, 0x86643d, 0xe4eef8],
+};
+
+function palettesFor(theme: LevelVisualTheme | undefined): TerrainPalettes {
+  return theme === 'autumn-storm' ? AUTUMN_STORM_PALETTES : SUNNY_PALETTES;
+}
+
 const SNOW = new THREE.Color(0xf2f6fa);
 const ICE_TOP_A = new THREE.Color(0xbcecff);
 const ICE_TOP_B = new THREE.Color(0xedfaff);
 const ICE_STREAK = new THREE.Color(0x88d4f2);
 const ICE_LIP_TOP = new THREE.Color(0xe6faff);
 const ICE_LIP_TIP = new THREE.Color(0x9ce2fb);
-const ROCK_TOP: BiomePalette = [0xad7858, 0x8b8070, 0x9a99a2];
-const ROCK_DEEP: BiomePalette = [0x543953, 0x4e463d, 0x56555f];
-/** The scalloped lip along the front edge: grass, dry turf, then a snowy overhang. */
-const LIP: BiomePalette = [0x74b739, 0x7a8a3a, 0xe9eff3];
 
 /** The same outline with extra points every GROUND_STEP_PX along each sloped or flat segment. */
 function subdivide(pts: { x: number; y: number }[]) {
@@ -176,6 +208,7 @@ function paintTerrainGeometry(
   const rockDeep = new THREE.Color();
   const c = new THREE.Color();
   const ramp = THREE.MathUtils.smoothstep;
+  const pal = palettesFor(sim.level.visualTheme);
   const startX = sim.level.start.x;
   const summitX = sim.level.summitX;
   const ridgeSpan = Math.max(400, summitX - biomes.ridgeX);
@@ -192,9 +225,9 @@ function paintTerrainGeometry(
   /** The ground's top at a point (units): grass mottled in broad patches, stone/snow, and a worn hiking trail. */
   const groundAt = (x: number, z: number, out: THREE.Color) => {
     const sx = fromX(x);
-    biomes.color(sx, GRASS_A, grassA);
-    biomes.color(sx, GRASS_B, grassB);
-    biomes.color(sx, STONE, stone);
+    biomes.color(sx, pal.grassA, grassA);
+    biomes.color(sx, pal.grassB, grassB);
+    biomes.color(sx, pal.stone, stone);
     const { alpine, ridge } = biomes.blendAt(sx);
     out.copy(grassA).lerp(grassB, ramp(patchNoise(x * 0.16 + 11, z * 0.22), 0.4, 0.6));
     // Bare stone shows through the dry alpine turf, and snow lies in patches on the ridge, more of it near the top.
@@ -214,9 +247,9 @@ function paintTerrainGeometry(
       const centerZ = THREE.MathUtils.lerp(trailZ, -0.7, campWeight);
       const halfW = THREE.MathUtils.lerp(0.85, 2.35, campWeight);
       const dist = Math.abs(z - centerZ) + (patchNoise(x * 0.45 + 7, z * 0.45) - 0.5) * 0.32;
-      biomes.color(sx, TRAIL_VERGE, trailVerge);
-      biomes.color(sx, TRAIL_A, trailA);
-      biomes.color(sx, TRAIL_B, trailB);
+      biomes.color(sx, pal.trailVerge, trailVerge);
+      biomes.color(sx, pal.trailA, trailA);
+      biomes.color(sx, pal.trailB, trailB);
       const verge = (1 - ramp(dist, halfW * 0.9, halfW * 1.35)) * trailFade;
       out.lerp(trailVerge, verge * 0.72);
       const trailMask = (1 - ramp(dist, halfW * 0.55, halfW * 0.95)) * trailFade;
@@ -252,8 +285,8 @@ function paintTerrainGeometry(
         uvs.set([x * 0.16, y * 0.16], (i + j) * 2);
         const surface = toY(surfaceTopAt(sim, path, chasms, fromX(x)));
         const depth = THREE.MathUtils.clamp((surface - y) / 12, 0, 1);
-        biomes.color(fromX(x), ROCK_TOP, rockTop);
-        biomes.color(fromX(x), ROCK_DEEP, rockDeep);
+        biomes.color(fromX(x), pal.rockTop, rockTop);
+        biomes.color(fromX(x), pal.rockDeep, rockDeep);
         c.copy(rockTop).lerp(rockDeep, depth);
       }
       colors.set([c.r, c.g, c.b], (i + j) * 3);
@@ -309,10 +342,11 @@ function buildTerrainLip(
 ) {
   const lip: number[] = [];
   const lipColors: number[] = [];
+  const pal = palettesFor(sim.level.visualTheme);
   const c = new THREE.Color();
   const pushLipColor = (sx: number, ice: boolean, top: boolean) => {
     if (ice) c.copy(top ? ICE_LIP_TOP : ICE_LIP_TIP);
-    else biomes.color(sx, LIP, c);
+    else biomes.color(sx, pal.lip, c);
     lipColors.push(c.r, c.g, c.b);
   };
   for (let i = 0; i < pts.length - 1; i++) {

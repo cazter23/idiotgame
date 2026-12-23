@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { ENERGY, POWERS, TUNING } from '../src/sim/config';
+import { DEFAULT_LOADOUT, type PowerKind } from '../src/sim/powers';
+import { FakeElement, withFakeDom } from './fake-dom';
 import type { Sim } from '../src/sim/sim';
 import type { Renderer } from '../src/render/renderer';
 import { knobs } from '../src/ui/config-docs';
@@ -27,10 +29,11 @@ const hooks = registerHooks({
       return { url: new URL('src/sim/config.ts?raw', ROOT).href, shortCircuit: true };
     }
     if (specifier === './art') {
-      return {
-        url: 'data:text/javascript,export const art="";export const icon=()=>"";export const mountainPoster=()=>"";export const titleLogo=()=>"";',
-        shortCircuit: true,
-      };
+      const stub = 'export const art="";' +
+        'export const icon=(p)=>`<svg data-power="${p}"></svg>`;' +
+        'export const mountainPoster=()=>"";' +
+        'export const titleLogo=()=>"";';
+      return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };
     }
     return nextResolve(specifier, context);
   },
@@ -142,100 +145,6 @@ test('SettingsStore swaps colliding keybinds and notifies subscribers on update 
   unsub();
 });
 
-class FakeClassList {
-  private classes = new Set<string>();
-  add(...names: string[]) { for (const name of names) this.classes.add(name); }
-  remove(...names: string[]) { for (const name of names) this.classes.delete(name); }
-  toggle(name: string, force?: boolean) {
-    const on = force ?? !this.classes.has(name);
-    if (on) this.classes.add(name);
-    else this.classes.delete(name);
-    return on;
-  }
-  contains(name: string) { return this.classes.has(name); }
-  replaceFrom(value: string) { this.classes = new Set(value.split(/\s+/).filter(Boolean)); }
-  toString() { return [...this.classes].join(' '); }
-}
-
-class FakeElement {
-  readonly tag: string;
-  children: FakeElement[] = [];
-  style: Record<string, string> = {};
-  dataset: Record<string, string> = {};
-  readonly classList = new FakeClassList();
-  private attrs = new Map<string, string>();
-  private listeners = new Map<string, Array<(event?: unknown) => void>>();
-  textContent = '';
-  innerHTML = '';
-  hidden = false;
-  disabled = false;
-  checked = false;
-  type = '';
-  title = '';
-  id = '';
-  tabIndex = 0;
-  placeholder = '';
-  value = '';
-  readOnly = false;
-  min = '';
-  max = '';
-  step = '';
-  onclick: (() => void) | null = null;
-  constructor(tag: string) { this.tag = tag; }
-  get className() { return this.classList.toString(); }
-  set className(value: string) { this.classList.replaceFrom(value); }
-  appendChild(child: FakeElement) { this.children.push(child); return child; }
-  append(...nodes: Array<FakeElement | string>) {
-    for (const node of nodes) {
-      if (typeof node === 'string') this.textContent += node;
-      else this.children.push(node);
-    }
-  }
-  setAttribute(name: string, value: string) { this.attrs.set(name, String(value)); }
-  getAttribute(name: string) { return this.attrs.get(name) ?? null; }
-  removeAttribute(name: string) { this.attrs.delete(name); }
-  addEventListener(type: string, listener: (event?: unknown) => void) {
-    const list = this.listeners.get(type) ?? [];
-    list.push(listener);
-    this.listeners.set(type, list);
-  }
-  removeEventListener() {}
-  trigger(type: string) {
-    for (const listener of this.listeners.get(type) ?? []) {
-      listener({ preventDefault() {}, stopPropagation() {} });
-    }
-  }
-  insertAdjacentHTML() {}
-  querySelectorAll() { return []; }
-  querySelector() { return null; }
-  focus() {}
-}
-
-function withFakeDom<T>(fn: () => T): T {
-  const prevDocument = Object.getOwnPropertyDescriptor(globalThis, 'document');
-  const prevWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
-  const document = {
-    baseURI: 'http://localhost/',
-    createElement: (tag: string) => new FakeElement(tag),
-  };
-  const window = {
-    addEventListener() {},
-    removeEventListener() {},
-    setTimeout() { return 1; },
-    clearTimeout() {},
-  };
-  Object.defineProperty(globalThis, 'document', { value: document, configurable: true, writable: true });
-  Object.defineProperty(globalThis, 'window', { value: window, configurable: true, writable: true });
-  try {
-    return fn();
-  } finally {
-    if (prevDocument) Object.defineProperty(globalThis, 'document', prevDocument);
-    else delete (globalThis as { document?: unknown }).document;
-    if (prevWindow) Object.defineProperty(globalThis, 'window', prevWindow);
-    else delete (globalThis as { window?: unknown }).window;
-  }
-}
-
 function withFakeStorage<T>(storage: {
   getItem(key: string): string | null;
   setItem(key: string, value: string): void;
@@ -272,6 +181,70 @@ function findButton(root: FakeElement, label: string): FakeElement {
   if (!found) throw new Error(`button not found: ${label}`);
   return found;
 }
+
+function findByClass(root: FakeElement, cls: string): FakeElement[] {
+  const found: FakeElement[] = [];
+  const search = (node: FakeElement) => {
+    if (node.classList.contains(cls)) found.push(node);
+    for (const child of node.children) search(child);
+  };
+  search(root);
+  return found;
+}
+
+test('Settings sliders drive --pct fill and keybind rows show power badges while capture still works', () => {
+  withFakeDom((dom) => {
+    const parent = new FakeElement('div');
+    const store = new SettingsStore(false);
+    const panel = new SettingsPanel({
+      parent: parent as unknown as HTMLElement,
+      store,
+      isTouch: false,
+      onBack: () => {},
+      onClearBests: () => {},
+      onCue: () => {},
+    });
+    panel.onOpen();
+
+    const tabs = findByClass(parent, 'settings-tab');
+    assert.equal(tabs.length, 4);
+    for (const tab of tabs) assert.match(tab.innerHTML, /settings-tab-icon[\s\S]*<svg/);
+
+    const sliders = findByClass(parent, 'settings-slider-row')
+      .map((row) => findByClass(row, 'settings-range')[0]);
+    assert.equal(sliders.length, 4);
+    const master = sliders[0];
+    assert.equal(master.style['--pct'], `${Math.round(store.value.masterVolume * 100)}%`);
+    master.value = '35';
+    master.trigger('input');
+    assert.equal(master.style['--pct'], '35%');
+    assert.ok(Math.abs(store.value.masterVolume - 0.35) < 1e-9);
+    assert.equal(findByClass(parent, 'settings-pct')[0].textContent, '35%');
+
+    const badges = findByClass(parent, 'settings-key-icon');
+    assert.equal(badges.length, 2);
+    assert.match(badges[0].innerHTML, /data-power="earth"/);
+    assert.match(badges[1].innerHTML, /data-power="boulder"/);
+
+    const keyButtons = findByClass(parent, 'settings-key-btn');
+    assert.equal(keyButtons.length, 5);
+    const earthBtn = keyButtons[0];
+    assert.equal(earthBtn.textContent, 'Q');
+    earthBtn.trigger('click');
+    assert.equal(earthBtn.classList.contains('listening'), true);
+    assert.equal(earthBtn.textContent, 'Press key…');
+    dom.dispatchWindow('keydown', { key: 'e', target: earthBtn, repeat: false });
+    assert.equal(store.value.keybinds.earth, 'e');
+    assert.equal(earthBtn.classList.contains('listening'), false);
+    assert.equal(earthBtn.textContent, 'E');
+
+    const clearBtn = findButton(parent, 'Clear bests');
+    clearBtn.trigger('click');
+    assert.equal(clearBtn.textContent, 'Click to confirm');
+    panel.onClose();
+    assert.equal(clearBtn.textContent, 'Clear bests');
+  });
+});
 
 test('parseSavedTuning and storage helpers tolerate malformed data and storage failures', async () => {
   const tune = await import('../src/ui/tune');
@@ -459,4 +432,172 @@ test('TouchControls refreshes its Faith cost labels when tuning changes', async 
   } finally {
     restoreTuning(snapshot);
   }
+});
+
+test('loadout metadata and slot hints resolve by active loadout and slot index', async () => {
+  const meta = await import('../src/ui/power-meta');
+  const metaList = meta.loadoutMeta(['gust', 'earth']);
+  assert.deepEqual(metaList.map((entry) => entry.kind), ['gust', 'earth']);
+  assert.equal(metaList[0].gesture, 'drag');
+  assert.equal(metaList[1].gesture, 'spot');
+  assert.equal(meta.loadoutDragPower(['earth']), undefined);
+  assert.equal(meta.loadoutDragPower(['gust', 'earth'])?.kind, 'gust');
+  const spots = meta.loadoutSpotPowers(['gust', 'boulder', 'earth']);
+  assert.deepEqual(spots.map((entry) => entry.kind), ['boulder', 'earth']);
+  assert.deepEqual(meta.loadoutSpotPowers(['gust']), []);
+
+  assert.equal(meta.slotKeyHint(0, DEFAULT_KEYBINDS), 'Q');
+  assert.equal(meta.slotKeyHint(1, DEFAULT_KEYBINDS), 'F / Space');
+  assert.equal(meta.slotHudKeyHint(0, DEFAULT_KEYBINDS), 'Q');
+  assert.equal(meta.slotHudKeyHint(1, DEFAULT_KEYBINDS), 'Space');
+  const customKeys = { ...DEFAULT_KEYBINDS, earth: 'e', boulder: 'b' };
+  assert.equal(meta.slotKeyHint(0, customKeys), 'E');
+  assert.equal(meta.slotKeyHint(1, customKeys), 'B');
+  const spaceTaken = { ...DEFAULT_KEYBINDS, pause: ' ' };
+  assert.equal(meta.slotKeyHint(1, spaceTaken), 'F');
+  assert.equal(meta.slotHudKeyHint(1, spaceTaken), 'F');
+  assert.equal(meta.slotMousePrefix(0, false), 'Right-click / ');
+  assert.equal(meta.slotMousePrefix(1, false), '');
+  assert.equal(meta.slotMousePrefix(0, true), 'Middle-click / ');
+  assert.equal(meta.slotMousePrefix(1, true), 'Right-click / ');
+  assert.equal(meta.powerKeyHint(meta.getPowerMeta('boulder'), DEFAULT_KEYBINDS), 'F / Space');
+  assert.equal(meta.powerHudKeyHint(meta.getPowerMeta('boulder'), DEFAULT_KEYBINDS), 'Space');
+  assert.equal(meta.powerMousePrefix(meta.getPowerMeta('earth'), true), 'Middle-click / ');
+});
+
+test('Hud.reset rebuilds power slots, key hints, and Faith ticks for the active loadout', async () => {
+  const { Hud } = await import('../src/ui/hud');
+  const prevMatchMedia = Object.getOwnPropertyDescriptor(globalThis, 'matchMedia');
+  Object.defineProperty(globalThis, 'matchMedia', {
+    value: () => ({ matches: false }),
+    configurable: true,
+    writable: true,
+  });
+  try {
+    withFakeDom(() => {
+      const parent = new FakeElement('div');
+      const hud = new Hud(parent as unknown as HTMLElement);
+      const internals = hud as unknown as {
+        controls: FakeElement;
+        faithBar: FakeElement;
+        faithTicks: FakeElement[];
+        slotHints: Array<FakeElement | undefined>;
+        slotCosts: Map<string, FakeElement>;
+        earthCost: FakeElement;
+      };
+      const slotKinds = () => internals.controls.children.map((child) => child.dataset.powerSlot);
+      const tickCount = () => internals.faithBar.children.filter((child) => child.className === 'faith-tick').length;
+      const hintText = (index: number) => internals.slotHints[index]?.textContent;
+      const simWith = (loadout: readonly PowerKind[]) => ({
+        loadout,
+        modifiers: {},
+        level: { tutorialSteps: [] },
+        gary: { x: 0 },
+      }) as unknown as Sim;
+
+      assert.deepEqual(slotKinds(), ['gust', 'earth', 'boulder']);
+      assert.equal(tickCount(), 2);
+      assert.equal(internals.faithTicks.length, 2);
+      assert.equal(hintText(0), 'Q');
+      assert.equal(hintText(1), 'Space');
+      assert.equal(internals.earthCost.textContent, String(POWERS.earth.cost));
+
+      hud.reset(simWith(['gust', 'earth']));
+      assert.deepEqual(slotKinds(), ['gust', 'earth']);
+      assert.equal(tickCount(), 1);
+      assert.equal(internals.faithTicks.length, 1);
+      assert.equal(internals.slotCosts.has('boulder'), false);
+      assert.equal(internals.slotCosts.has('gust'), true);
+      assert.equal(internals.slotCosts.has('earth'), true);
+      assert.equal(hintText(0), 'Q');
+      assert.equal(hintText(1), undefined);
+      const earthPct = Math.max(0, Math.min(100, (POWERS.earth.cost / ENERGY.max) * 100));
+      assert.equal(internals.faithTicks[0].style.left, `${earthPct}%`);
+
+      hud.applySettings({
+        hudControls: true,
+        reducedMotion: false,
+        earthLabel: 'E',
+        boulderLabel: 'B',
+        swapMousePowers: false,
+      });
+      assert.equal(hintText(0), 'E');
+
+      hud.reset(simWith(['gust', 'boulder']));
+      assert.deepEqual(slotKinds(), ['gust', 'boulder']);
+      assert.equal(tickCount(), 1);
+      assert.equal(internals.faithTicks.length, 1);
+      assert.equal(internals.slotCosts.has('earth'), false);
+      assert.equal(internals.slotCosts.has('boulder'), true);
+      // Boulder now occupies spot slot 0, so it shows the slot 0 key hint.
+      assert.equal(hintText(0), 'E');
+      assert.equal(hintText(1), undefined);
+
+      hud.reset(simWith(DEFAULT_LOADOUT));
+      assert.deepEqual(slotKinds(), ['gust', 'earth', 'boulder']);
+      assert.equal(tickCount(), 2);
+      assert.equal(internals.faithTicks.length, 2);
+      assert.equal(internals.slotCosts.has('boulder'), true);
+      assert.equal(hintText(0), 'E');
+      assert.equal(hintText(1), 'B');
+    });
+  } finally {
+    if (prevMatchMedia) Object.defineProperty(globalThis, 'matchMedia', prevMatchMedia);
+    else delete (globalThis as { matchMedia?: unknown }).matchMedia;
+  }
+});
+
+test('TouchControls.setLoadout rebuilds touch power buttons and clears an unequipped armed power', async () => {
+  const { TouchControls } = await import('../src/ui/touch-controls');
+  withFakeDom(() => {
+    const game = new FakeElement('div');
+    const touch = new TouchControls(game as unknown as HTMLElement, () => {});
+    const internals = touch as unknown as {
+      buttons: Map<string, FakeElement>;
+      costNodes: Map<string, FakeElement>;
+      prompt: FakeElement;
+    };
+    const powerBar = () => game.children[0].children.find((child) => child.className === 'touch-powers')!;
+
+    assert.equal(powerBar().children.length, 2);
+    assert.equal(internals.prompt.textContent, 'Drag for a gust');
+    assert.deepEqual([...internals.buttons.keys()], ['earth', 'boulder']);
+    assert.deepEqual([...internals.costNodes.keys()], ['earth', 'boulder']);
+    assert.equal(internals.costNodes.get('earth')?.textContent, `${POWERS.earth.cost} Faith`);
+
+    internals.buttons.get('boulder')!.trigger('click');
+    assert.equal(touch.power, 'boulder');
+
+    touch.setLoadout(['gust', 'earth']);
+    assert.equal(powerBar().children.length, 1);
+    assert.deepEqual([...internals.buttons.keys()], ['earth']);
+    assert.deepEqual([...internals.costNodes.keys()], ['earth']);
+    assert.equal(internals.costNodes.has('boulder'), false);
+    assert.equal(touch.power, null);
+    assert.equal(internals.prompt.textContent, 'Drag for a gust');
+
+    // Dropping the drag power while keeping the same spot power must still refresh the idle prompt.
+    touch.setLoadout(['earth']);
+    assert.equal(internals.prompt.textContent, 'Pick a power');
+
+    touch.setLoadout(['boulder']);
+    assert.equal(powerBar().children.length, 1);
+    assert.deepEqual([...internals.buttons.keys()], ['boulder']);
+    assert.equal(internals.costNodes.get('boulder')?.textContent, `${POWERS.boulder.cost} Faith`);
+    assert.equal(internals.prompt.textContent, 'Pick a power');
+
+    touch.setLoadout(DEFAULT_LOADOUT);
+    assert.equal(powerBar().children.length, 2);
+    assert.equal(internals.prompt.textContent, 'Drag for a gust');
+    assert.deepEqual([...internals.buttons.keys()], ['earth', 'boulder']);
+    assert.deepEqual([...internals.costNodes.keys()], ['earth', 'boulder']);
+
+    touch.setLoadout(['gust']);
+    assert.equal(powerBar().children.length, 0);
+    assert.equal(internals.buttons.size, 0);
+    assert.equal(internals.costNodes.size, 0);
+
+    touch.setLoadout(DEFAULT_LOADOUT);
+    assert.equal(powerBar().children.length, 2);
+  });
 });

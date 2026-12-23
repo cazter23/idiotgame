@@ -123,11 +123,15 @@ function flattenStaticScene(rawScene: THREE.Group): CachedAsset {
  * Preload all environment & prop .glb files once at boot.
  * Individual load failures are logged and skipped so models.ts falls back cleanly to primitives.
  */
-export function preloadAssets(): Promise<void> {
-  if (preloadPromise) return preloadPromise;
+export function preloadAssets(onProgress?: (loaded: number, total: number) => void): Promise<void> {
+  const entries = Object.entries(ASSET_PATHS) as [AssetId, string][];
+  if (preloadPromise) {
+    onProgress?.(entries.length, entries.length);
+    return preloadPromise;
+  }
   const loader = new GLTFLoader();
   const base = import.meta.env.BASE_URL;
-  const entries = Object.entries(ASSET_PATHS) as [AssetId, string][];
+  let loaded = 0;
 
   preloadPromise = Promise.all(
     entries.map(async ([id, relPath]) => {
@@ -137,6 +141,8 @@ export function preloadAssets(): Promise<void> {
         cache.set(id, flattenStaticScene(gltf.scene));
       } catch (err) {
         console.warn(`[assets] failed to load ${id} (${url}), using primitive fallback:`, err);
+      } finally {
+        onProgress?.(++loaded, entries.length);
       }
     }),
   ).then(() => undefined);

@@ -56,9 +56,11 @@ const _wingLocal = new THREE.Matrix4();
 const _wingWorld = new THREE.Matrix4();
 
 export const BEEHIVE_VIEW: HazardView<Beehive> = {
-  follow(hive) {
+  follow(hive, biomes) {
     const object = new THREE.Group();
-    const rig = makeBeehive();
+    const foliage =
+      biomes?.at(hive.x) === 'ridge' ? 'frost' : biomes?.theme === 'autumn-storm' ? 'autumn' : 'meadow';
+    const rig = makeBeehive(foliage);
     object.add(rig.root);
 
     // 4 InstancedMesh batches cover all 14 animated bees (body, outline, stripes+stinger, 28 wings).
@@ -206,6 +208,38 @@ export const BEEHIVE_VIEW: HazardView<Beehive> = {
               Math.cos(a * 1.5) * 0.25,
               1,
               Math.sin(t * 68 + i * 1.9) * 0.7,
+            );
+          }
+          setActiveCount(POOL_SIZE);
+        } else if (hive.state === 'sabotage') {
+          if (hive.sabotageBurst) {
+            rig.hive.visible = false;
+          } else {
+            const age = Math.max(0, (now - hive.endedAt) / KNOCK_DROP_MS);
+            rig.hive.visible = age < 1;
+            if (rig.hive.visible) {
+              rig.hive.position.set(age * 0.4, 0.48 - age * age * 2.8, 0);
+              rig.hive.rotation.z = age * 4.2;
+              rig.hive.scale.setScalar(Math.max(0.01, 1 - age * 0.6));
+            }
+          }
+          rig.hive.rotation.z += Math.sin(t * 30) * 0.04;
+          const sx = toX(hive.swarmX);
+          const sy = toY(hive.swarmY);
+          for (let i = 0; i < POOL_SIZE; i++) {
+            const speed = 9.5 + (i % 5) * 1.5;
+            const a = t * speed + i * 1.37;
+            const rx = 0.25 + (i % 4) * 0.1;
+            const ry = 0.21 + ((i + 1) % 3) * 0.09;
+            writeBee(
+              i,
+              sx + Math.cos(a) * rx,
+              sy + Math.sin(a * 1.5 + i) * ry,
+              0.25 + Math.sin(a * 0.9 + i * 0.7) * 0.42,
+              Math.sin(a) > 0 ? Math.PI : 0,
+              Math.cos(a * 1.5) * 0.3,
+              1,
+              Math.sin(t * 78 + i * 1.9) * 0.75,
             );
           }
           setActiveCount(POOL_SIZE);

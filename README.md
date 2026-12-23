@@ -17,7 +17,7 @@ npm install
 npm run dev
 ```
 
-Open the URL Vite prints (usually http://localhost:5173), then choose **Start climb**. Enter and Space also start a climb.
+Open the URL Vite prints (usually http://localhost:5173), then choose **Start climb**. Enter and Space activate the focused button; **W/A/S/D** (or the arrow keys) move between menu controls, and A/D adjusts sliders, toggles and options.
 
 | Input | Action |
 | --- | --- |

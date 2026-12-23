@@ -2,8 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { ENERGY, POWERS, SHRINES } from '../src/sim/config';
+import { buildLevel } from '../src/sim/level';
 import { LINES } from '../src/sim/lines';
-import { mountain, run, runUntilDeath, ticks } from './helpers';
+import { DEFAULT_LOADOUT, type PowerKind } from '../src/sim/powers';
+import { Sim } from '../src/sim/sim';
+import { SEED, mountain, run, runUntilDeath, ticks } from './helpers';
 
 test('powers cost Faith', () => {
   const sim = mountain(300);
@@ -89,4 +92,95 @@ test('a boulder from the heavens dropped on him smites him, and the game blames 
   const death = runUntilDeath(sim, 3);
   assert.equal(death?.kind, 'smitten');
   assert.match(death!.cause, /\(That was you\.\)/);
+});
+
+test('Sim defaults to DEFAULT_LOADOUT and accepts a custom subset', () => {
+  const sim = mountain(300);
+  assert.deepEqual(sim.loadout, DEFAULT_LOADOUT);
+  assert.deepEqual(sim.powers.loadout, ['gust', 'earth', 'boulder']);
+  assert.equal(sim.powers.has('gust'), true);
+  assert.equal(sim.powers.has('earth'), true);
+  assert.equal(sim.powers.has('boulder'), true);
+
+  const loadout: readonly PowerKind[] = ['gust', 'earth'];
+  const custom = new Sim({ startX: 300, seed: SEED, loadout });
+  assert.deepEqual(custom.loadout, loadout);
+  assert.deepEqual(custom.powers.loadout, loadout);
+  assert.equal(custom.powers.has('gust'), true);
+  assert.equal(custom.powers.has('earth'), true);
+  assert.equal(custom.powers.has('boulder'), false);
+
+  const level = buildLevel('tutorial');
+  const fromLevel = new Sim({ level: { ...level, defaultLoadout: ['earth'] }, seed: SEED });
+  assert.deepEqual(fromLevel.loadout, ['earth']);
+  assert.deepEqual(fromLevel.powers.loadout, ['earth']);
+
+  const deduped = new Sim({ startX: 300, seed: SEED, loadout: ['gust', 'earth', 'gust'] });
+  assert.deepEqual(deduped.loadout, ['gust', 'earth']);
+  assert.deepEqual(deduped.powers.loadout, ['gust', 'earth']);
+});
+
+test('GodPowers.cast dispatches drag and spot gestures', () => {
+  const spotSim = mountain(300);
+  const spotBefore = spotSim.powers.energy;
+  spotSim.powers.cast('earth', { kind: 'spot', x: spotSim.gary.x + 200, y: spotSim.gary.y - 60 });
+  assert.equal(spotSim.powers.pillars.length, 1);
+  assert.equal(spotSim.powers.energy, spotBefore - POWERS.earth.cost);
+
+  spotSim.powers.energy = ENERGY.max;
+  const boulderBefore = spotSim.powers.energy;
+  spotSim.powers.cast('boulder', { kind: 'spot', x: spotSim.gary.x + 220, y: spotSim.gary.y });
+  assert.equal(spotSim.powers.pending.length, 1);
+  assert.equal(spotSim.powers.energy, boulderBefore - POWERS.boulder.cost);
+
+  const dragSim = mountain(300);
+  const dragBefore = dragSim.powers.energy;
+  dragSim.powers.cast('gust', {
+    kind: 'drag',
+    x0: dragSim.gary.x - 50,
+    y0: dragSim.gary.y,
+    x1: dragSim.gary.x + 150,
+    y1: dragSim.gary.y - 20,
+  });
+  assert.ok(dragSim.powers.energy < dragBefore);
+  assert.ok(dragSim.drainEvents().some((e) => e.type === 'gust'));
+
+  const mismatch = mountain(300);
+  const mismatchBefore = mismatch.powers.energy;
+  mismatch.powers.cast('earth', { kind: 'drag', x0: 0, y0: 0, x1: 100, y1: 0 });
+  mismatch.powers.cast('gust', { kind: 'spot', x: 300, y: 300 });
+  mismatch.powers.cast('boulder', { kind: 'drag', x0: 0, y0: 0, x1: 100, y1: 0 });
+  assert.equal(mismatch.powers.energy, mismatchBefore);
+  assert.equal(mismatch.powers.pillars.length, 0);
+  assert.equal(mismatch.powers.pending.length, 0);
+});
+
+test('unequipped powers silently no-op without spending Faith or firing denied', () => {
+  const sim = new Sim({ startX: 300, seed: SEED, loadout: ['gust', 'earth'] });
+  sim.powers.energy = 0;
+  sim.powers.dropBoulder(sim.gary.x + 200);
+  sim.powers.cast('boulder', { kind: 'spot', x: sim.gary.x + 200, y: sim.gary.y });
+  assert.equal(sim.powers.pending.length, 0);
+  assert.equal(sim.powers.energy, 0);
+  assert.equal(sim.drainEvents().some((e) => e.type === 'denied'), false);
+
+  sim.powers.energy = ENERGY.max;
+  const before = sim.powers.energy;
+  sim.powers.dropBoulder(sim.gary.x + 200);
+  sim.powers.cast('boulder', { kind: 'spot', x: sim.gary.x + 200, y: sim.gary.y });
+  assert.equal(sim.powers.energy, before);
+  assert.equal(sim.powers.pending.length, 0);
+
+  const noGust = new Sim({ startX: 300, seed: SEED, loadout: ['earth'] });
+  const gustBefore = noGust.powers.energy;
+  noGust.powers.gust(noGust.gary.x - 50, noGust.gary.y, noGust.gary.x + 150, noGust.gary.y - 20);
+  noGust.powers.cast('gust', {
+    kind: 'drag',
+    x0: noGust.gary.x - 50,
+    y0: noGust.gary.y,
+    x1: noGust.gary.x + 150,
+    y1: noGust.gary.y - 20,
+  });
+  assert.equal(noGust.powers.energy, gustBefore);
+  assert.equal(noGust.drainEvents().some((e) => e.type === 'gust' || e.type === 'denied'), false);
 });

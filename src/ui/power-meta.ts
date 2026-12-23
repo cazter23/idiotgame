@@ -11,6 +11,8 @@ export interface PowerMeta {
   readonly actionLabel: string;
   /** Settings keybind action that triggers this power, when it has one. */
   readonly keybindAction?: KeybindAction;
+  /** Whether the player drags or targets a spot to cast this power. */
+  readonly gesture: 'drag' | 'spot';
   /** Whether touch players aim this power by tapping a spot on the trail. */
   readonly targeted: boolean;
   /** Live base/spot Faith cost read from current ?tune values. */
@@ -30,6 +32,7 @@ export const POWER_META: readonly PowerMeta[] = [
     kind: 'gust',
     label: 'Gust',
     actionLabel: 'Gust of wind',
+    gesture: 'drag',
     targeted: false,
     cost: () => POWERS.gust.baseCost,
     costLabel: () => `${POWERS.gust.baseCost}–${gustMaxCost()}`,
@@ -40,6 +43,7 @@ export const POWER_META: readonly PowerMeta[] = [
     label: 'Earth',
     actionLabel: 'Raise earth',
     keybindAction: 'earth',
+    gesture: 'spot',
     targeted: true,
     cost: () => POWERS.earth.cost,
     costLabel: () => String(POWERS.earth.cost),
@@ -50,6 +54,7 @@ export const POWER_META: readonly PowerMeta[] = [
     label: 'Boulder',
     actionLabel: 'Drop boulder',
     keybindAction: 'boulder',
+    gesture: 'spot',
     targeted: true,
     cost: () => POWERS.boulder.cost,
     costLabel: () => String(POWERS.boulder.cost),
@@ -75,31 +80,80 @@ export function getPowerMeta(kind: PowerKind): PowerMeta {
   return meta;
 }
 
-/** Key label for shortcut help, including the shared F/Space fallback for Boulder. */
-export function powerKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>): string {
-  if (!meta.keybindAction) return '';
-  const key = keybinds[meta.keybindAction];
-  if (meta.kind === 'boulder' && key === 'f' && !Object.values(keybinds).includes(' ')) {
+/** Metadata for the equipped powers, in loadout order, without duplicates. */
+export function loadoutMeta(loadout: readonly PowerKind[]): PowerMeta[] {
+  const seen = new Set<PowerKind>();
+  const out: PowerMeta[] = [];
+  for (const kind of loadout) {
+    if (seen.has(kind)) continue;
+    seen.add(kind);
+    out.push(getPowerMeta(kind));
+  }
+  return out;
+}
+
+/** The equipped drag-cast power, if any. */
+export function loadoutDragPower(loadout: readonly PowerKind[]): PowerMeta | undefined {
+  return loadoutMeta(loadout).find((meta) => meta.gesture === 'drag');
+}
+
+/** Equipped spot-cast powers in loadout order (slot 0, slot 1, ...). */
+export function loadoutSpotPowers(loadout: readonly PowerKind[]): SpotPowerMeta[] {
+  return loadoutMeta(loadout).filter(
+    (meta): meta is SpotPowerMeta => meta.gesture === 'spot' && meta.keybindAction !== undefined,
+  );
+}
+
+/** Key label for a spot slot, including the shared F/Space fallback on slot 1. */
+export function slotKeyHint(slotIndex: 0 | 1, keybinds: Readonly<Keybinds>): string {
+  const key = slotIndex === 0 ? keybinds.earth : keybinds.boulder;
+  if (slotIndex === 1 && key === 'f' && !Object.values(keybinds).includes(' ')) {
     return 'F / Space';
   }
   return formatKeyLabel(key);
 }
 
-/** Compact key label for HUD slots, where Boulder's default shows Space. */
-export function powerHudKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>): string {
-  if (!meta.keybindAction) return '';
-  const key = keybinds[meta.keybindAction];
-  if (meta.kind === 'boulder' && key === 'f' && !Object.values(keybinds).includes(' ')) {
+/** Compact key label for a HUD spot slot, where slot 1's F default shows Space. */
+export function slotHudKeyHint(slotIndex: 0 | 1, keybinds: Readonly<Keybinds>): string {
+  const key = slotIndex === 0 ? keybinds.earth : keybinds.boulder;
+  if (slotIndex === 1 && key === 'f' && !Object.values(keybinds).includes(' ')) {
     return 'Space';
   }
   return formatKeyLabel(key);
 }
 
+/** Mouse-button prefix for a spot slot in desktop shortcut copy. */
+export function slotMousePrefix(slotIndex: 0 | 1, swapMousePowers: boolean): string {
+  if (slotIndex === 0) return swapMousePowers ? 'Middle-click / ' : 'Right-click / ';
+  return swapMousePowers ? 'Right-click / ' : '';
+}
+
+function slotForPower(kind: PowerKind): 0 | 1 | null {
+  if (kind === 'earth') return 0;
+  if (kind === 'boulder') return 1;
+  return null;
+}
+
+/** Key label for shortcut help, including the shared F/Space fallback for Boulder. */
+export function powerKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>): string {
+  const slot = slotForPower(meta.kind);
+  if (slot !== null) return slotKeyHint(slot, keybinds);
+  if (!meta.keybindAction) return '';
+  return formatKeyLabel(keybinds[meta.keybindAction]);
+}
+
+/** Compact key label for HUD slots, where Boulder's default shows Space. */
+export function powerHudKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>): string {
+  const slot = slotForPower(meta.kind);
+  if (slot !== null) return slotHudKeyHint(slot, keybinds);
+  if (!meta.keybindAction) return '';
+  return formatKeyLabel(keybinds[meta.keybindAction]);
+}
+
 /** Mouse-button prefix shown ahead of the keybind in desktop shortcut copy. */
 export function powerMousePrefix(meta: PowerMeta, swapMousePowers: boolean): string {
-  if (meta.kind === 'earth') return swapMousePowers ? 'Middle-click / ' : 'Right-click / ';
-  if (meta.kind === 'boulder') return swapMousePowers ? 'Right-click / ' : '';
-  return '';
+  const slot = slotForPower(meta.kind);
+  return slot === null ? '' : slotMousePrefix(slot, swapMousePowers);
 }
 
 function joinWithOr(parts: readonly string[]): string {

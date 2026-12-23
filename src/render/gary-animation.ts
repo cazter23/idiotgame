@@ -35,13 +35,13 @@ function stepLeg(phase: number, stride: number, slope: number, side: number, lif
   return { hip, knee, boot: hip - knee - slope * Math.sin(SIDE_YAW) - up * 0.3 };
 }
 
-function walk(p: Pose, g: Gary, slope: number, x: number) {
+function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
   // Contact friction changes the reported velocity even on a steady walk.
   // Use intent for pose strength and rendered distance for the stride clock.
   const speed = Math.abs(g.drive ?? 0);
   const amount = smoothstep(speed, 0, 1.1);
-  const run = smoothstep(speed, 1.6, 2.6);
-  const cycle = 40; // px travelled per full stride
+  const run = Math.max(smoothstep(speed, 1.6, 2.6), sprintZeal * 0.72);
+  const cycle = 40 - 10 * sprintZeal; // px travelled per full stride
   const phase = ((x * g.facing / cycle) % 1 + 1) % 1;
   const stride = amount * cycle * stance / (2 * UNIT * 1.2 * Math.sin(SIDE_YAW));
   const lift = amount * (0.09 + run * 0.055);
@@ -54,14 +54,14 @@ function walk(p: Pose, g: Gary, slope: number, x: number) {
   p.bootL = left.boot;
   p.bootR = right.boot;
   const pump = Math.cos(phase * tau) * amount;
-  p.shL = pump * (0.6 + run * 0.4);
+  p.shL = pump * (0.6 + run * 0.4 + sprintZeal * 0.12);
   p.shR = -p.shL;
   p.elL = p.elR = -0.25 - run * 0.7;
   const bob = Math.sin(phase * tau) ** 2;
   p.bodyY = -0.05 + amount * (0.009 + run * 0.012) * bob;
   p.packBob = amount * 0.012 * (bob - 0.5);
   p.packTilt = 0.045 * pump;
-  p.lean = amount * (0.12 + run * 0.15);
+  p.lean = amount * (0.12 + run * 0.15 + sprintZeal * 0.14);
   p.headTilt = -0.6 * p.lean + 0.016 * pump;
   p.hatTilt = 0.025 * pump;
 }
@@ -229,6 +229,7 @@ export class GaryAnimation {
   private impact = 0;
   private duckAt = -Infinity;
   private rescuedAt = -Infinity;
+  private stridePumpAt = -Infinity;
   private chasing = false;
 
   onEvents(events: SimEvent[], sim: Sim) {
@@ -236,6 +237,8 @@ export class GaryAnimation {
     for (const e of events) {
       if (e.type === 'boulderLanded' && e.god && Math.hypot(g.x - e.x, g.y - e.y) < 145) {
         this.duckAt = sim.now;
+      } else if (e.type === 'shrine' && e.inStride) {
+        this.stridePumpAt = sim.now;
       }
     }
   }
@@ -263,7 +266,7 @@ export class GaryAnimation {
         this.landedAt = now;
         this.impact = Math.min(1, this.fallSpeed / 9);
       }
-      walk(p, g, clamp(-Math.tan(sim.slopeAt(x)), -0.42, 0.42), x);
+      walk(p, g, clamp(-Math.tan(sim.slopeAt(x)), -0.42, 0.42), x, sim.mode === 'sprint' ? g.zeal : 0);
     } else if (!g.inWater) airborne(p, g, t);
     this.fallSpeed = ground || g.inWater ? 0 : Math.max(this.fallSpeed, vy);
 
@@ -330,7 +333,22 @@ export class GaryAnimation {
       p.headTilt = -0.32;
     }
     this.react(p, g, ground, now);
+    this.stridePump(p, g, now);
     return p;
+  }
+
+  /** Brief triumphant raised-arm pump for an in-stride shrine without interrupting the run cycle. */
+  private stridePump(p: Pose, g: Gary, now: number) {
+    const elapsed = now - this.stridePumpAt;
+    if (elapsed < 0 || elapsed > 500 || !g.alive) return;
+    const wave = Math.sin((elapsed / 500) * Math.PI);
+    const bob = Math.sin(elapsed * 0.045);
+    p.shR = -2.45 - 0.35 * bob;
+    p.shRz = -0.35;
+    p.elR = -0.3 - 0.25 * wave;
+    p.headTilt = Math.min(p.headTilt, -0.15 * wave);
+    p.mouthOpen = Math.max(p.mouthOpen, 0.65 + 0.25 * wave);
+    p.mouthWidth = Math.max(p.mouthWidth, 1.2);
   }
 
   private react(p: Pose, g: Gary, ground: boolean, now: number) {

@@ -1,4 +1,6 @@
 import * as THREE from 'three';
+import type { LevelVisualTheme } from '../sim/level';
+import type { WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { seededRng } from './rng';
 
@@ -137,22 +139,43 @@ export class Flurries {
   }
 
   enabled = true;
+  private windShiftX = 0;
 
-  update(center: THREE.Vector3, t: number, climb: number) {
+  update(
+    center: THREE.Vector3,
+    dt: number,
+    t: number,
+    climb: number,
+    theme: LevelVisualTheme = 'sunny',
+    wind?: WindState,
+    reducedMotion = false,
+  ) {
     if (!this.enabled) {
       this.flakes.visible = false;
       return;
     }
-    const opacity = THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
+    const opacity =
+      theme === 'autumn-storm'
+        ? (THREE.MathUtils.smoothstep(climb, 0.24, 0.42) * 0.48 +
+            THREE.MathUtils.smoothstep(climb, 0.52, 0.72) * 0.52) *
+          (1 - 0.22 * THREE.MathUtils.smoothstep(climb, 0.95, 1.0))
+        : THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
     this.flakes.visible = opacity > 0;
     if (!this.flakes.visible) return;
     this.flakes.material.opacity = opacity * 0.85;
     this.flakes.position.copy(center);
+    if (!reducedMotion && wind && wind.strength > 0) {
+      this.windShiftX += dt * wind.dir * wind.strength * 18;
+    }
+    const motionT = reducedMotion ? 0 : t;
     const wrap = THREE.MathUtils.euclideanModulo;
     for (let i = 0; i < this.positions.count; i++) {
       const speed = 1 + (i % 7) * 0.14;
-      const x = wrap(13.37 * i - center.x - t * speed + Math.sin(t + i) * 0.4, 48) - 24;
-      const y = wrap(9.715 * i - center.y - t * speed, 20) - 10;
+      const windFactor = 0.75 + (i % 5) * 0.12;
+      const x =
+        wrap(13.37 * i - center.x - motionT * speed + this.windShiftX * windFactor + Math.sin(motionT + i) * 0.4, 48) -
+        24;
+      const y = wrap(9.715 * i - center.y - motionT * speed, 20) - 10;
       this.positions.setXYZ(i, x, y, -2 - (i % 13));
     }
     this.positions.needsUpdate = true;

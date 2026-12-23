@@ -2,18 +2,50 @@ import type {
   BearDef,
   BeehiveDef,
   BoulderZoneDef,
+  CaseFileDef,
   ChasmDef,
   GoatDef,
   IceZoneDef,
   LevelDef,
   LevelEntry,
+  MarmotCameoDef,
   PondDef,
   Pt,
+  SprintTargets,
   StormDef,
   TutorialStepDef,
+  WindZoneDef,
 } from '../level';
 
-/** One-line Heaven HR intro memos for the three new hazards introduced on Mt. Blunder. */
+const SPRINT_TARGETS: SprintTargets = {
+  seed: 2002,
+  bronzeSeconds: 185,
+  silverSeconds: 150,
+  goldSeconds: 125,
+  deitySeconds: 105,
+};
+
+const CASE_FILE: CaseFileDef = {
+  code: 'CASE #002 · PROBATION EXTENDED',
+  brief: 'Gary has escalated to a three-act storm gauntlet of bees, rude goats, icy drops, and alpine gales. HR reminds you that smiting Gary still counts as a workplace incident.',
+  epilogue: 'Case closed. Gary is now asking where to buy a sled. Heaven HR has pre-approved your overtime.',
+  garyQuote: 'bigger sun!! gotta go!!',
+  hazards: ['Bees', 'Goats', 'Ice', 'Gales', 'Storm'],
+  loadLines: [
+    'Bribing the bees…',
+    'Negotiating with the goat…',
+    'Waxing the ice slope…',
+    'Filing overtime paperwork…',
+  ],
+};
+
+const MARMOTS: MarmotCameoDef[] = [
+  { x: 760, z: -2.1, facing: 1, beanie: true, gag: 'honeyHeist' },
+  { x: 4210, z: -2.2, facing: 1, beanie: true, gag: 'sled' },
+  { x: 11260, z: -1.8, facing: 1, beanie: true, gag: 'staticSummit' },
+];
+
+/** One-line Heaven HR intro memos for the four signature mechanics on Mt. Blunder. */
 const INTRO_MEMOS: TutorialStepDef[] = [
   {
     id: 'mtb-bees',
@@ -21,8 +53,8 @@ const INTRO_MEMOS: TutorialStepDef[] = [
     desktop: '**Gust the bee swarm** to scatter it — or drop **{boulder}{boulderMouse}** on the hive early.',
     touch: '**Gust the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 1620, maxX: 2220 },
-    complete: { kind: 'pastX', x: 2180 },
+    trigger: { kind: 'range', minX: 520, maxX: 1080 },
+    complete: { kind: 'pastX', x: 1060 },
   },
   {
     id: 'mtb-goats',
@@ -30,17 +62,26 @@ const INTRO_MEMOS: TutorialStepDef[] = [
     desktop: 'Use **{earth}** (**{earthMouse}**) to bonk charging goats — or **gust** them back.',
     touch: 'Tap **Earth** to bonk charging goats — or **gust** them back.',
     highlight: 'earth',
-    trigger: { kind: 'range', minX: 4860, maxX: 5480 },
-    complete: { kind: 'pastX', x: 5460 },
+    trigger: { kind: 'range', minX: 1980, maxX: 2500 },
+    complete: { kind: 'pastX', x: 2480 },
   },
   {
     id: 'mtb-ice',
     title: 'Slippery Ice',
-    desktop: 'Low traction on **ice** — use **gentle gusts** or raise a **{earth}** backstop.',
-    touch: 'Low traction on **ice** — use **gentle gusts** or tap **Earth** as a backstop.',
+    desktop: 'Low traction on **ice** — use **gentle gusts** or raise a **{earth}** brake wall.',
+    touch: 'Low traction on **ice** — use **gentle gusts** or tap **Earth** as a brake wall.',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 7580, maxX: 8160 },
-    complete: { kind: 'pastX', x: 8140 },
+    trigger: { kind: 'range', minX: 3980, maxX: 4560 },
+    complete: { kind: 'pastX', x: 4540 },
+  },
+  {
+    id: 'mtb-wind',
+    title: 'Alpine Gales',
+    desktop: 'Headwind gusts push Gary back — plant a **{earth}** pillar as a windbreak.',
+    touch: 'Headwind gusts push Gary back — tap **Earth** to plant a windbreak.',
+    highlight: 'earth',
+    trigger: { kind: 'range', minX: 5960, maxX: 6480 },
+    complete: { kind: 'pastX', x: 6460 },
   },
 ];
 
@@ -54,121 +95,131 @@ export function buildMtBlunderLevel(): LevelDef {
     surface.push({ x, y });
   };
 
+  const ponds: PondDef[] = [];
+  const bears: BearDef[] = [];
+  const chasms: ChasmDef[] = [];
+  const boulderZones: BoulderZoneDef[] = [];
+  const storms: StormDef[] = [];
+  const goats: GoatDef[] = [];
+  const beehives: BeehiveDef[] = [];
+  const iceZones: IceZoneDef[] = [];
+
   // =========================================================================
-  // ACT 1: MEADOW (x = 0 .. 3600, y = 4200 .. 3735)
+  // ACT 1: AUTUMN HIGHLANDS (x = 0 .. 2800, y = 4200 .. 3585)
   // =========================================================================
   surface.push({ x: -400, y: 3500 });
   at(-400, 4200);
   at(340, 4200);
 
-  // 1) Twin Ponds w/ narrow island: over-gusting Pond 1 drops Gary straight toward Pond 2.
-  at(760, 4080);
-  const ponds: PondDef[] = [];
-  at(800, 4175);
-  at(960, 4185);
-  at(1000, 4096);
-  ponds.push({ x1: 760, x2: 1000, surfaceY: 4092, bottomY: 4185 });
-  // Narrow central island (200 px wide).
-  at(1060, 4068);
-  at(1150, 4068);
-  at(1200, 4088);
-  at(1240, 4185);
-  at(1420, 4195);
-  at(1460, 4096);
-  ponds.push({ x1: 1200, x2: 1460, surfaceY: 4100, bottomY: 4195 });
-  at(1620, 4035);
+  // 1) Honey & Bears (Opening Set Piece): beehive panic sprints Gary straight into Bear 1.
+  at(720, 4030);
+  at(1160, 3920);
+  at(1500, 3905);
+  beehives.push({ x: 920 });
+  bears.push({ minX: 1240, maxX: 1420, y: 3890 });
 
-  // 2) Beehive + Bear ("Honey & Bears"): angry bees send Gary sprinting blind straight into the bear.
-  at(1840, 3920);
-  at(2640, 3890);
-  const beehives: BeehiveDef[] = [{ x: 2040 }];
-  const bears: BearDef[] = [{ minX: 2370, maxX: 2550, y: 3870 }];
-
-  // 3) Double-Span Gorge: two sequential chasm spans separated by a narrow stone pier.
-  at(2820, 3810);
-  const chasms: ChasmDef[] = [];
-  chasms.push({ x1: 2820, x2: 3040, topY: 3810, floorY: 4140 });
-  at(2820, 4140);
-  at(3040, 4140);
-  at(3040, 3810);
-  // Central gorge pier (200 px wide).
-  at(3240, 3798);
-  chasms.push({ x1: 3240, x2: 3460, topY: 3798, floorY: 4128 });
-  at(3240, 4128);
-  at(3460, 4128);
-  at(3460, 3798);
+  // 2) Goat Gorge: chasm opening onto an autumn crag guarded by Goat 1.
+  at(1860, 3745);
+  chasms.push({ x1: 1860, x2: 2080, topY: 3745, floorY: 4075 });
+  at(1860, 4075);
+  at(2080, 4075);
+  at(2080, 3745);
+  at(2500, 3725);
+  goats.push({ x: 2340, minX: 2270, maxX: 2420, facing: -1 });
 
   // =========================================================================
-  // ACT 2: ALPINE (x = 3600 .. 7600, y = 3740 .. 2600)
+  // ACT 2: TWILIGHT CRAGS & DOWNHILL ICE LUGE (x = 2800 .. 6000)
   // =========================================================================
-  at(3600, 3740);
+  at(2800, 3585);
 
-  // 4) Boulder-Chasm Crossing: rolling boulders tumble straight down toward the chasm bridge.
-  at(3920, 3610);
-  chasms.push({ x1: 3920, x2: 4140, topY: 3610, floorY: 3940 });
-  at(3920, 3940);
-  at(4140, 3940);
-  at(4140, 3610);
-  at(4720, 3400);
-  const boulderZones: BoulderZoneDef[] = [
-    { fromX: 3880, toX: 4680, spawn: { x: 4690, y: 3335 }, minGapMs: 4400, maxGapMs: 6500 },
-  ];
-  at(4900, 3380);
-
-  // 5) Goat Ledge: steep alpine approach up to a charging mountain goat on a high shelf.
-  at(5160, 3275);
-  at(5560, 3255);
-  const goats: GoatDef[] = [{ x: 5360, minX: 5290, maxX: 5440, facing: -1 }];
-
-  // 6) Thunder-Bear Plateau: bear patrolling directly beneath an active storm cloud.
-  at(5820, 3150);
-  at(6380, 3130);
-  bears.push({ minX: 5960, maxX: 6240, y: 3110 });
-  const storms: StormDef[] = [{ x: 6100 }];
-
-  // 7) Quarry Chute: long, steep, brisk boulder run up into the frost line.
-  at(6560, 3055);
-  at(7500, 2685);
+  // 3) Boulder-Chasm Crossing: rolling boulders tumble straight down toward Chasm 2.
+  at(3120, 3440);
+  chasms.push({ x1: 3120, x2: 3340, topY: 3440, floorY: 3770 });
+  at(3120, 3770);
+  at(3340, 3770);
+  at(3340, 3440);
+  at(3960, 3150);
   boulderZones.push({
-    fromX: 6560,
-    toX: 7480,
-    spawn: { x: 7470, y: 2620 },
-    minGapMs: 3500,
+    fromX: 3080,
+    toX: 3920,
+    spawn: { x: 3930, y: 3100 },
+    minGapMs: 4400,
+    maxGapMs: 6500,
+  });
+
+  // 4) Downhill Ice Luge: crest at (4200, 3040), drop ~150 px on ice straight into glacial plunge pool.
+  at(4200, 3040);
+  at(4230, 3040);
+  at(4780, 3190);
+  at(4820, 3190);
+  at(4860, 3282);
+  at(5040, 3290);
+  at(5080, 3194);
+  ponds.push({ x1: 4820, x2: 5080, surfaceY: 3194, bottomY: 3290 });
+  at(5180, 3175);
+  iceZones.push({ x1: 4220, x2: 5140 });
+
+  // 5) Thunder-Bear Terrace: bear patrolling directly beneath Storm 1 as twilight deepens.
+  at(5440, 3055);
+  at(5880, 3035);
+  bears.push({ minX: 5520, maxX: 5800, y: 3022 });
+  storms.push({ x: 5660 });
+
+  // =========================================================================
+  // ACT 3: GALE-SWEPT FROST RIDGE & SUMMIT CLIMAX (x = 6000 .. 11200)
+  // =========================================================================
+  at(6000, 2980);
+  const windZones: WindZoneDef[] = [{ x1: 6000, x2: 11040, dir: -1 }];
+
+  // 6) Quarry Chute: steep brisk boulder run up into the frost line.
+  at(6180, 2895);
+  at(7160, 2515);
+  boulderZones.push({
+    fromX: 6200,
+    toX: 7120,
+    spawn: { x: 7130, y: 2465 },
+    minGapMs: 3600,
     maxGapMs: 5200,
   });
 
-  // =========================================================================
-  // ACT 3: RIDGE (x = 7600 .. 11200, y = 2645 .. 1800)
-  // =========================================================================
-  at(7660, 2635);
+  // 7) Double-Span Frost Gorge: iced approach, central pier, and exit around two chasms in headwinds.
+  at(7360, 2425);
+  at(7520, 2420);
+  chasms.push({ x1: 7520, x2: 7740, topY: 2420, floorY: 2750 });
+  at(7520, 2750);
+  at(7740, 2750);
+  at(7740, 2420);
+  at(7940, 2414);
+  chasms.push({ x1: 7940, x2: 8160, topY: 2414, floorY: 2744 });
+  at(7940, 2744);
+  at(8160, 2744);
+  at(8160, 2414);
+  at(8320, 2408);
+  iceZones.push({ x1: 7360, x2: 8320 });
 
-  // 8) Frostbite Ice Shelf (Ice + Chasm + Goat): low-friction ice shelf bracketing a chasm & charging goat.
-  at(7840, 2565);
-  const iceZones: IceZoneDef[] = [{ x1: 7840, x2: 9000 }];
-  // Very gentle grade on ice so Gary walks steadily while gusts & goat headbutts slide him far.
-  at(8180, 2555);
-  chasms.push({ x1: 8180, x2: 8400, topY: 2555, floorY: 2885 });
-  at(8180, 2885);
-  at(8400, 2885);
-  at(8400, 2555);
-  at(9000, 2540);
-  goats.push({ x: 8740, minX: 8660, maxX: 8820, facing: -1 });
+  // 8) Bees on Ice: panicking on ice sends Gary sliding wildly toward a charging goat.
+  at(8560, 2305);
+  at(9540, 2280);
+  iceZones.push({ x1: 8560, x2: 9540 });
+  beehives.push({ x: 8760 });
+  goats.push({ x: 9220, minX: 9140, maxX: 9300, facing: -1 });
 
-  // 9) Twin-Storm Summit Spire: final ridge boulder push into 2 staggered storms before the summit at 11200.
-  at(9460, 2350);
-  at(10360, 2025);
+  // 9) Summit Spire Climax: short final boulder chute onto an icy terrace guarded by Goat 3 + twin storms.
+  at(9860, 2145);
+  at(10460, 1890);
   boulderZones.push({
-    fromX: 9480,
-    toX: 10340,
-    spawn: { x: 10330, y: 1960 },
+    fromX: 9880,
+    toX: 10420,
+    spawn: { x: 10430, y: 1840 },
     minGapMs: 3800,
     maxGapMs: 5400,
   });
-  at(10560, 1935);
-  // A flat shelf under the twin storms keeps both clouds framed below the top banner on screen.
-  at(10840, 1935);
-  at(11060, 1890);
-  storms.push({ x: 10680 }, { x: 10980 });
+  at(10520, 1872);
+  // Flat/gentle summit terrace keeps storms, goat, and ice cleanly framed below the top HUD.
+  at(11060, 1860);
+  iceZones.push({ x1: 10520, x2: 11060 });
+  storms.push({ x: 10640 }, { x: 10980 });
+  goats.push({ x: 10830, minX: 10760, maxX: 10910, facing: -1 });
 
   // Summit crown & right boundary wall (4200 -> 1800 = 240 m climb).
   at(11200, 1800);
@@ -180,11 +231,12 @@ export function buildMtBlunderLevel(): LevelDef {
     id: MT_BLUNDER_LEVEL.id,
     name: MT_BLUNDER_LEVEL.name,
     subtitle: MT_BLUNDER_LEVEL.subtitle,
+    visualTheme: 'autumn-storm',
     surface,
     start: { x: 0, y: 4170 },
     summitX: 11200,
     sun: { x: 11380, y: 1420 },
-    biomes: { alpineX: 3600, ridgeX: 7600, blend: 280 },
+    biomes: { alpineX: 2800, ridgeX: 6000, blend: 280 },
     review: { speedSeconds: 165, miracleShrines: 6, maxDeaths: 4 },
     ponds,
     bears,
@@ -194,42 +246,49 @@ export function buildMtBlunderLevel(): LevelDef {
     goats,
     beehives,
     iceZones,
+    windZones,
     signs: [
-      { x: 640, text: 'TWIN PONDS', subtitle: 'NO DOUBLE DIPPING', width: 2.5, rotZ: -0.06 },
-      { x: 1630, text: 'HONEY & BEARS', subtitle: 'BAD COMBO', clawed: true, width: 2.55, rotZ: 0.08 },
-      { x: 2710, text: 'MIND BOTH GAPS', width: 2.45, rotZ: -0.05 },
-      { x: 3790, text: 'ROCKS ON BRIDGE', width: 2.5, rotZ: 0.06 },
-      { x: 4860, text: 'RUDE GOATS', subtitle: 'DO NOT PET', width: 2.35, rotZ: -0.07 },
-      { x: 5760, text: 'THUNDER BEAR', subtitle: 'STAY LOW', clawed: true, width: 2.45, rotZ: 0.06 },
-      { x: 6490, text: 'QUARRY CHUTE', subtitle: 'FAST ROCKS', width: 2.4, rotZ: -0.06 },
-      { x: 7740, text: 'FROSTBITE SHELF', subtitle: 'VERY SLIPPERY', snowy: true, width: 2.55, rotZ: 0.05 },
-      { x: 10470, text: 'SUMMIT SPIRE', subtitle: 'TWIN STORMS', snowy: true, width: 2.45, rotZ: -0.05 },
+      { x: 640, text: 'HONEY & BEARS', subtitle: 'BAD COMBO', clawed: true, width: 2.55, rotZ: 0.08 },
+      { x: 1740, text: 'GOAT GORGE', subtitle: 'DO NOT PET', width: 2.4, rotZ: -0.06 },
+      { x: 3000, text: 'ROCKS ON BRIDGE', width: 2.5, rotZ: 0.06 },
+      { x: 4080, text: 'ICE LUGE', subtitle: 'NO BRAKES', snowy: true, width: 2.35, rotZ: -0.07 },
+      { x: 5360, text: 'THUNDER BEAR', subtitle: 'STAY LOW', clawed: true, width: 2.45, rotZ: 0.06 },
+      { x: 6080, text: 'GALE RIDGE', subtitle: 'HOLD YOUR HAT', snowy: true, width: 2.45, rotZ: -0.06 },
+      { x: 7300, text: 'FROST GORGE', subtitle: 'SLIPPERY PIERS', snowy: true, width: 2.55, rotZ: 0.05 },
+      { x: 8480, text: 'BEES ON ICE', subtitle: 'PANIC SLIDE', snowy: true, width: 2.4, rotZ: -0.05 },
+      { x: 10460, text: 'SUMMIT SPIRE', subtitle: 'GOAT & STORMS', snowy: true, width: 2.55, rotZ: -0.05 },
     ],
     props: [
-      { kind: 'picnic', x: 2240, stumpX: 2185 },
-      { kind: 'crate', x: 3560, stumpX: 3505 },
-      { kind: 'snappedTrunk', x: 4440 },
-      { kind: 'cairn', x: 4975, tone: 0x8e877e },
-      { kind: 'crate', x: 5890, stumpX: 5835 },
-      { kind: 'snappedTrunk', x: 7020 },
-      { kind: 'cairn', x: 7630, tone: 0x9aa4b2 },
-      { kind: 'cairn', x: 9380, tone: 0xa2abb8 },
+      { kind: 'crate', x: 760, stumpX: 705 },
+      { kind: 'cairn', x: 1620, tone: 0x8a7e78 },
+      { kind: 'crate', x: 2640, stumpX: 2585 },
+      { kind: 'snappedTrunk', x: 3680 },
+      { kind: 'cairn', x: 4160, tone: 0x7b7e8e },
+      { kind: 'crate', x: 5400, stumpX: 5345 },
+      { kind: 'snappedTrunk', x: 6680 },
+      { kind: 'cairn', x: 7320, tone: 0x9aa4b2 },
+      { kind: 'cairn', x: 9660, tone: 0xa2abb8 },
       { kind: 'cairn', x: 11120, tone: 0xa8b2c2 },
     ],
     midground: {
-      waterfallX: 1620,
-      towerX: 6450,
+      towerX: 5950,
     },
     tutorialSteps: INTRO_MEMOS,
+    caseFile: CASE_FILE,
+    marmots: MARMOTS,
+    sprint: SPRINT_TARGETS,
   };
 }
 
 export const MT_BLUNDER_LEVEL: LevelEntry = {
   id: 'mt-blunder',
   name: 'Mt. Blunder',
-  subtitle: 'A three-act gauntlet of angry bees, rude goats, thunder-bears, and frosted ice.',
+  subtitle: 'A three-act storm gauntlet of bees, rude goats, downhill ice, and alpine gales.',
   posterTheme: 'storm',
   altitudeM: 240,
   meta: '3 Acts · 9 Set Pieces',
+  danger: 3,
+  caseFile: CASE_FILE,
+  sprint: SPRINT_TARGETS,
   build: buildMtBlunderLevel,
 };

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { MarmotGag } from '../../sim/level';
 import { part, toon } from '../materials';
 import { addBakedParts, bakeRigidGroup, COLORS, craftPart, type BakedPart } from './shared';
 
@@ -437,4 +438,222 @@ export function makeGoat(): GoatRig {
   }
 
   return { root, body, head, legs, eyes, brows, goatee };
+}
+
+// ------------------------------------------------------------------ Marmot
+
+export interface MarmotRig {
+  root: THREE.Group;
+  head: THREE.Group;
+  arms: THREE.Group[];
+  /** Optional animated gag prop (orbiting bee, rocking sled, mini-pennant, etc.). */
+  prop?: THREE.Group;
+}
+
+const MARMOT_FUR = 0xc47438;
+const MARMOT_CREAM = 0xffd493;
+const MARMOT_INK = 0x342032;
+
+/**
+ * Chubby storybook marmot spectator built facing +z. Per-call geometries are intentional so callers can
+ * dispose the whole rig without touching any shared model cache.
+ */
+export function makeMarmot(opts: { beanie?: boolean; gag?: MarmotGag } = {}): MarmotRig {
+  const root = new THREE.Group();
+  const sphere = new THREE.SphereGeometry(1, 16, 12);
+  let box: THREE.BoxGeometry | null = null;
+  let cyl: THREE.CylinderGeometry | null = null;
+  let cone: THREE.ConeGeometry | null = null;
+  const getBox = () => (box ??= new THREE.BoxGeometry(1, 1, 1));
+  const getCyl = () => (cyl ??= new THREE.CylinderGeometry(1, 1, 1, 10));
+  const getCone = () => (cone ??= new THREE.ConeGeometry(1, 1, 6));
+  const gag = opts.gag;
+
+  const oval = (
+    parent: THREE.Object3D,
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    edge = true,
+  ) => {
+    const mesh = part(sphere, color, { outline: edge ? 0.012 : false });
+    mesh.position.set(x, y, z);
+    mesh.scale.set(w, h, d);
+    parent.add(mesh);
+    return mesh;
+  };
+  const slab = (
+    parent: THREE.Object3D,
+    color: number,
+    x: number,
+    y: number,
+    z: number,
+    w: number,
+    h: number,
+    d: number,
+    edge = true,
+  ) => {
+    const mesh = part(getBox(), color, { outline: edge ? 0.012 : false });
+    mesh.position.set(x, y, z);
+    mesh.scale.set(w, h, d);
+    parent.add(mesh);
+    return mesh;
+  };
+
+  oval(root, MARMOT_FUR, 0, 0.32, -0.03, 0.19, 0.31, 0.18);
+  oval(root, MARMOT_CREAM, 0, 0.32, 0.06, 0.16, 0.25, 0.13, false);
+  oval(root, 0x965032, 0, 0.16, -0.28, 0.11, 0.12, 0.29).rotation.x = 0.27;
+
+  const head = new THREE.Group();
+  head.position.set(0, 0.61, 0.045);
+  root.add(head);
+  oval(head, MARMOT_FUR, 0, 0, 0, 0.216, 0.19, 0.18);
+  oval(head, MARMOT_CREAM, 0, -0.055, 0.12, 0.16, 0.1, 0.11, false);
+  oval(head, MARMOT_INK, 0, -0.01, 0.23, 0.047, 0.031, 0.025, false);
+  oval(head, MARMOT_INK, 0, -0.086, 0.212, 0.041, 0.04, 0.012, false);
+
+  const arms = [-1, 1].map((side) => {
+    oval(root, 0x834128, 0.105 * side, 0.048, 0.074, 0.087, 0.05, 0.14);
+    oval(head, MARMOT_FUR, 0.163 * side, 0.114, -0.04, 0.071, 0.074, 0.05);
+    oval(head, 0x884029, 0.163 * side, 0.114, -0.006, 0.04, 0.045, 0.024, false);
+    oval(head, 0xffffff, 0.081 * side, 0.046, 0.152, 0.065, 0.076, 0.044);
+    oval(head, MARMOT_INK, 0.081 * side + 0.017, 0.065, 0.191, 0.026, 0.036, 0.015, false);
+    const arm = new THREE.Group();
+    arm.position.set(side * 0.144, 0.406, 0.09);
+    root.add(arm);
+    oval(arm, MARMOT_FUR, 0, -0.167, 0, 0.053, 0.212, 0.057);
+    oval(arm, 0x8f4824, 0, -0.354, 0, 0.055, 0.064, 0.059, false);
+    return arm;
+  });
+
+  if (opts.beanie) {
+    const hat = new THREE.Group();
+    hat.position.set(0, 0.168, 0.012);
+    oval(hat, 0xe0473c, 0, 0.042, 0, 0.105, 0.092, 0.102);
+    oval(hat, 0xc63a30, 0, 0, 0, 0.112, 0.03, 0.108);
+    oval(hat, 0xfff2d4, 0, 0.15, 0, 0.038, 0.04, 0.038);
+    head.add(hat);
+  }
+
+  let prop: THREE.Group | undefined;
+
+  if (gag === 'sketch') {
+    // Sunny Foothills 1: tiny clipboard held in left paw + mossy study log in front.
+    const board = new THREE.Group();
+    board.position.set(0.02, -0.34, 0.08);
+    board.rotation.set(0.65, 0.2, -0.2);
+    slab(board, 0x9b5a34, 0, 0, 0, 0.18, 0.23, 0.024);
+    slab(board, 0xfff6df, 0, 0, 0.014, 0.145, 0.185, 0.01, false);
+    slab(board, 0xffc532, 0, 0.105, 0.018, 0.075, 0.03, 0.018, false);
+    arms[0].add(board);
+
+    const log = part(getCyl(), 0x734a30, { outline: 0.016 });
+    log.scale.set(0.11, 0.62, 0.11);
+    log.rotation.z = Math.PI / 2;
+    log.position.set(0, 0.09, 0.28);
+    root.add(log);
+  } else if (gag === 'practiceHop') {
+    // Sunny Foothills 2: oversized green leaf cap + miniature hiking pack.
+    const leaf = new THREE.Group();
+    leaf.position.set(0, 0.18, 0.01);
+    leaf.rotation.set(-0.15, 0.2, -0.18);
+    oval(leaf, 0x57b947, 0, 0.015, 0.02, 0.18, 0.045, 0.14);
+    slab(leaf, 0x3b7a2c, -0.14, 0.03, -0.02, 0.12, 0.02, 0.02, false).rotation.z = 0.45;
+    head.add(leaf);
+
+    const pack = new THREE.Group();
+    pack.position.set(0, 0.34, -0.21);
+    slab(pack, 0x5c804e, 0, 0, 0, 0.24, 0.28, 0.14);
+    oval(pack, 0xd89f48, 0, 0.16, 0, 0.13, 0.06, 0.08);
+    root.add(pack);
+  } else if (gag === 'miniShrine') {
+    // Sunny Foothills 3: miniature hand-built shrine with a golden pebble halo beside him.
+    const shrine = new THREE.Group();
+    shrine.position.set(0.46, 0, 0.05);
+    shrine.rotation.y = -0.35;
+    slab(shrine, 0x9b643b, 0, 0.05, 0, 0.34, 0.1, 0.24);
+    slab(shrine, 0x804f2d, -0.1, 0.22, 0, 0.05, 0.28, 0.05);
+    slab(shrine, 0x804f2d, 0.1, 0.22, 0, 0.05, 0.28, 0.05);
+    slab(shrine, 0xe0473c, 0, 0.38, 0, 0.36, 0.06, 0.2);
+    oval(shrine, 0xffc532, 0, 0.2, 0.02, 0.07, 0.07, 0.07);
+    root.add(shrine);
+    prop = shrine;
+  } else if (gag === 'honeyHeist') {
+    // Mt. Blunder 1: stolen golden honey jar clutched to chest + orbiting cartoon bee.
+    const jar = new THREE.Group();
+    jar.position.set(0, 0.3, 0.25);
+    const pot = part(getCyl(), 0xf2a522, { outline: 0.014 });
+    pot.scale.set(0.11, 0.2, 0.11);
+    jar.add(pot);
+    oval(jar, 0xffd24c, 0, 0.095, 0, 0.115, 0.04, 0.115, false);
+    slab(jar, 0xfff2d4, 0, 0, 0.105, 0.11, 0.07, 0.015, false);
+    root.add(jar);
+
+    const beeOrbit = new THREE.Group();
+    beeOrbit.position.set(0, 0.88, 0.05);
+    const bee = new THREE.Group();
+    bee.position.set(0.32, 0, 0);
+    oval(bee, 0xffd43b, 0, 0, 0, 0.058, 0.042, 0.042);
+    slab(bee, 0x1a1c2b, 0.01, 0, 0, 0.022, 0.072, 0.072, false);
+    oval(bee, 0xffffff, -0.01, 0.05, 0.03, 0.032, 0.018, 0.04, false);
+    oval(bee, 0xffffff, -0.01, 0.05, -0.03, 0.032, 0.018, 0.04, false);
+    beeOrbit.add(bee);
+    root.add(beeOrbit);
+    prop = beeOrbit;
+  } else if (gag === 'sled') {
+    // Mt. Blunder 2: cyan snow goggles + wooden toboggan perched beneath him.
+    for (const side of [-1, 1]) {
+      oval(head, 0x26324d, 0.08 * side, 0.125, 0.155, 0.068, 0.048, 0.04, false);
+      oval(head, 0x79e2ff, 0.08 * side, 0.125, 0.18, 0.052, 0.034, 0.02, false);
+    }
+    slab(head, 0x26324d, 0, 0.125, 0.165, 0.06, 0.02, 0.02, false);
+
+    const sled = new THREE.Group();
+    sled.position.set(0, 0.05, 0.04);
+    slab(sled, 0xb86b35, 0, 0.04, 0, 0.36, 0.045, 0.72);
+    for (const side of [-1, 1]) {
+      slab(sled, 0xd8d8e6, side * 0.15, -0.01, 0.02, 0.035, 0.04, 0.78);
+      const tip = slab(sled, 0xd8d8e6, side * 0.15, 0.06, 0.41, 0.035, 0.14, 0.04);
+      tip.rotation.x = 0.45;
+    }
+    root.add(sled);
+    prop = sled;
+  } else if (gag === 'staticSummit') {
+    // Mt. Blunder 3: snow goggles + frizzy static fur spikes + bent red mini-pennant.
+    for (const side of [-1, 1]) {
+      oval(head, 0x26324d, 0.08 * side, 0.125, 0.155, 0.068, 0.048, 0.04, false);
+      oval(head, 0x79e2ff, 0.08 * side, 0.125, 0.18, 0.052, 0.034, 0.02, false);
+      const spike = part(getCone(), MARMOT_FUR, { outline: 0.01 });
+      spike.scale.set(0.05, 0.15, 0.05);
+      spike.position.set(side * 0.24, 0.04, -0.02);
+      spike.rotation.z = -side * 1.15;
+      head.add(spike);
+    }
+    const tuft = part(getCone(), 0xffe45a, { outline: false, emissive: 0xffc532 });
+    tuft.scale.set(0.035, 0.12, 0.035);
+    tuft.position.set(0.11, 0.26, 0.02);
+    tuft.rotation.z = -0.35;
+    head.add(tuft);
+
+    const pennant = new THREE.Group();
+    pennant.position.set(0, -0.34, 0.06);
+    const pole = part(getCyl(), 0x7b563a, { outline: 0.01 });
+    pole.scale.set(0.018, 0.56, 0.018);
+    pole.position.set(0, 0.22, 0);
+    pole.rotation.z = -0.18;
+    pennant.add(pole);
+    const cloth = part(getCone(), 0xff5042, { outline: 0.01 });
+    cloth.scale.set(0.085, 0.26, 0.025);
+    cloth.rotation.z = -Math.PI / 2 - 0.25;
+    cloth.position.set(0.16, 0.44, 0);
+    pennant.add(cloth);
+    arms[1].add(pennant);
+    prop = pennant;
+  }
+
+  return { root, head, arms, prop };
 }

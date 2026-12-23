@@ -19,6 +19,8 @@ export interface TutorialCard {
 
 const DONE_FLASH_MS = 1100;
 const DEATH_TIP_MS = 4800;
+const FAITH_TIP_MS = 4000;
+const FAITH_TIP_BODY = 'Out of **Faith** — wait a beat for your halo to refill.';
 
 const SHARED_DEATH_TIPS = {
   drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
@@ -83,19 +85,21 @@ export class TutorialState {
   private flash: { kind: 'done' | 'tip'; title: string; desktop: string; touch: string; until: number } | null = null;
   private shrineTriggered = false;
   private pendingDeathTip: DeathKind | null = null;
+  private faithTipShown = false;
   private enabled = false;
   private dismissed = false;
 
   reset(sim: Sim, keepDismissed = false) {
     const hasChallenge = Object.values(sim.modifiers).some(Boolean);
     this.steps = sim.level.tutorialSteps ?? [];
-    this.enabled = this.steps.length > 0 && !hasChallenge;
+    this.enabled = this.steps.length > 0 && !hasChallenge && sim.mode !== 'sprint';
     if (!keepDismissed) this.dismissed = false;
     this.done.clear();
     this.active = null;
     this.flash = null;
     this.shrineTriggered = false;
     this.pendingDeathTip = null;
+    this.faithTipShown = false;
     // Skip steps Gary already started past (e.g. ?at=2400 dev jump).
     for (const step of this.steps) {
       if (step.trigger.kind === 'range' && sim.gary.x > step.trigger.maxX) {
@@ -131,6 +135,18 @@ export class TutorialState {
           touch: DEATH_TIPS_TOUCH[kind],
           until: now + DEATH_TIP_MS,
         };
+      } else if (e.type === 'denied' && !this.faithTipShown) {
+        // Let a completion celebration finish; the low-Faith tip waits for next cast if needed.
+        if (this.flash?.kind !== 'done') {
+          this.faithTipShown = true;
+          this.flash = {
+            kind: 'tip',
+            title: 'Low Faith',
+            desktop: FAITH_TIP_BODY,
+            touch: FAITH_TIP_BODY,
+            until: now + FAITH_TIP_MS,
+          };
+        }
       }
 
       if (!this.active) continue;
@@ -240,7 +256,8 @@ export class TutorialState {
       if (this.done.has(step.id)) continue;
       if (step.trigger.kind !== 'range') continue;
       if (x < step.trigger.minX || x > step.trigger.maxX) continue;
-      if (step.after && !this.done.has(step.after)) continue;
+      const bypassed = step.bypassAfterX !== undefined && x >= step.bypassAfterX;
+      if (step.after && !this.done.has(step.after) && !bypassed) continue;
       return step;
     }
     return null;

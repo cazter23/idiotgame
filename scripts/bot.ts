@@ -82,8 +82,6 @@ function play(seed: number): Result {
   let lockAt = 0;
   let lastActAt = -1e9;
   const walled = new Set<number>();
-  /** When the lock started that it last raised a lightning rod for (a storm is the same hazard after a respawn). */
-  let rodFor = -1;
 
   for (let i = 0; i < maxMinutes * 3600; i++) {
     sim.tick();
@@ -214,11 +212,16 @@ function play(seed: number): Result {
         break;
       }
       case 'storm': {
-        // A lightning rod: a pillar just past him, taller than his hands, before the cloud has charged up.
-        if (rodFor === lockAt) break;
-        const wx = (lock as StormCloud).x + 60;
+        // A lightning rod: plant a pillar just past the cloud once Gary is near it (so it doesn't time out
+        // on icy/windy approaches), and refresh if an earlier rod already sank before the bolt fired.
+        const cloud = lock as StormCloud;
+        const hasRod = sim.powers.pillars.some(
+          (p) => p.phase !== 'sink' && Math.abs(p.x - cloud.x) <= 95,
+        );
+        if (hasRod) break;
+        if (Math.abs(cloud.x - g.x) > 140 && cloud.charge <= 0) break;
+        const wx = cloud.x + 60;
         sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
-        rodFor = lockAt;
         act();
         break;
       }

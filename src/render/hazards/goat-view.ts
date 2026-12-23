@@ -58,9 +58,10 @@ export const GOAT_VIEW: HazardView<Goat> = {
         const s = Math.max(0.45, 1 - lift * 0.25);
         shadow.scale.set(0.72 * s, 0.42 * s, 1);
 
-        const moving = Math.abs(goat.body.velocity.x) > 0.2;
+        const vx = Math.abs(goat.body.velocity.x);
+        const moving = vx > 0.2;
         const buttAge = (now - goat.buttAt) / 1000;
-        const buttFlick = buttAge < 0.35 ? Math.sin((buttAge / 0.35) * Math.PI) * 0.65 : 0;
+        const buttFlick = buttAge < 0.45 ? Math.sin((buttAge / 0.45) * Math.PI) * 0.7 : 0;
         const wind = goat.windupProgress(now);
 
         if (dazed) {
@@ -87,10 +88,12 @@ export const GOAT_VIEW: HazardView<Goat> = {
           rig.head.rotation.z = -0.68;
           rig.goatee.rotation.z = Math.PI + 0.55;
         } else {
-          const stride = moving ? 0.35 : 0;
-          rig.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * 8 + (i % 2 ? Math.PI : 0)) * stride));
-          rig.body.position.set(0, moving ? Math.abs(Math.sin(t * 8)) * 0.035 : 0, 0);
-          rig.body.rotation.z = buttFlick * 0.2;
+          // Match leg cadence to actual walk/trot speed so returning to its ledge looks natural.
+          const gaitFreq = vx > 1.1 ? 15 : 8;
+          const stride = moving ? (vx > 1.1 ? 0.52 : 0.35) : 0;
+          rig.legs.forEach((l, i) => (l.rotation.z = Math.sin(t * gaitFreq + (i % 2 ? Math.PI : 0)) * stride));
+          rig.body.position.set(0, moving ? Math.abs(Math.sin(t * gaitFreq)) * 0.04 : 0, 0);
+          rig.body.rotation.z = buttFlick * 0.24;
           rig.head.rotation.z = buttFlick;
           rig.goatee.rotation.z = Math.PI + 0.16 + Math.sin(t * 5) * 0.06;
         }

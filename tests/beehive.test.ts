@@ -172,8 +172,8 @@ test('Raise Earth temporarily blocks a panicking Gary ahead of a bear so you can
   assert.equal(sim.gary.alive, true, 'Earth pillar should hold back panicking Gary from the bear');
   assert.ok(sim.gary.x < wallX + 10, `expected pillar at ${wallX} to block Gary (at ${sim.gary.x.toFixed(1)})`);
 
-  // Scatter the swarm before sustained stinging finishes him.
-  sim.powers.gust(hive.swarmX - 30, hive.swarmY, hive.swarmX + 160, hive.swarmY - 40);
+  // Scatter the swarm before sustained stinging finishes him (gust away from the bear so it scatters).
+  sim.powers.gust(hive.swarmX + 30, hive.swarmY, hive.swarmX - 160, hive.swarmY - 40);
   assert.equal(hive.state, 'scattered');
   assert.ok(sim.gary.alive);
 });

@@ -45,6 +45,8 @@ export function meadow(
     colors: number[] = [],
     tips: number[] = [];
   const color = new THREE.Color();
+  const bladePalette: readonly [number, number, number] =
+    sim.level.visualTheme === 'autumn-storm' ? [0xdca33c, 0xc97b36, 0xd8c6a2] : [0xc1ec52, 0xf6c859, 0xf5dfae];
   const gaps = [...sim.level.ponds, ...sim.level.chasms, ...(sim.level.iceZones ?? [])];
   const minX = sim.level.surface[1].x + 15;
   const maxX = Math.min(sim.level.surface[sim.level.surface.length - 2].x, biomes.ridgeX);
@@ -52,7 +54,7 @@ export function meadow(
     if (gaps.some((p) => x > p.x1 - 14 && x < p.x2 + 14)) continue;
     const z = random() < 0.57 ? FRONT_Z - 0.16 - random() * 0.6 : -2.8 - random() * 3.6;
     const h = 0.09 + random() ** 2 * 0.28;
-    biomes.color(x, [0xc1ec52, 0xf6c859, 0xf5dfae], color);
+    biomes.color(x, bladePalette, color);
     for (let i = -3; i <= 3; i++) {
       const px = x + i * 2;
       const wx = toX(px),

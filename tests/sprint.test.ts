@@ -1,0 +1,594 @@
+// Sunset Sprint: canonical determinism, Zeal flow, Feather Landings, tailwind, miracles,
+// official death resets, records/medals, and UI mode wiring.
+import { after, test } from 'node:test';
+import assert from 'node:assert/strict';
+import { registerHooks } from 'node:module';
+import Matter from 'matter-js';
+import { Atmosphere } from '../src/render/atmosphere';
+import { FEATHER, GARY, SPRINT } from '../src/sim/config';
+import { LEVELS, getLevel } from '../src/sim/level';
+import { Sim, type SimEvent } from '../src/sim/sim';
+import { TutorialState } from '../src/ui/tutorial-state';
+import {
+  SPRINT_BESTS_KEY,
+  formatSprintTime,
+  nextSprintMedal,
+  parseAllSprintRecords,
+  sprintMedalForTime,
+  updateSprintRecord,
+  type SprintRecord,
+} from '../src/ui/run-records';
+import { RunSummary } from '../src/ui/run-summary';
+import { FakeElement, installFakeDom } from './fake-dom';
+import { makeTestLevel, run } from './helpers';
+
+const cssHooks = registerHooks({
+  resolve(specifier, context, nextResolve) {
+    if (specifier.endsWith('.css')) {
+      return { url: 'data:text/javascript,export default "";', shortCircuit: true };
+    }
+    return nextResolve(specifier, context);
+  },
+});
+after(() => cssHooks.deregister());
+
+function walk(root: FakeElement, visit: (node: FakeElement) => void) {
+  visit(root);
+  for (const child of root.children) walk(child, visit);
+}
+
+function byClass(root: FakeElement, cls: string): FakeElement | null {
+  let found: FakeElement | null = null;
+  walk(root, (node) => {
+    if (!found && node.classList.contains(cls)) found = node;
+  });
+  return found;
+}
+
+function allByClass(root: FakeElement, cls: string): FakeElement[] {
+  const found: FakeElement[] = [];
+  walk(root, (node) => {
+    if (node.classList.contains(cls)) found.push(node);
+  });
+  return found;
+}
+
+function byData(root: FakeElement, key: string, value: string): FakeElement | null {
+  let found: FakeElement | null = null;
+  walk(root, (node) => {
+    if (!found && node.dataset[key] === value) found = node;
+  });
+  return found;
+}
+
+function byText(root: FakeElement, tag: string, text: string): FakeElement | null {
+  let found: FakeElement | null = null;
+  walk(root, (node) => {
+    if (!found && node.tag === tag && node.textContent === text) found = node;
+  });
+  return found;
+}
+
+const TARGETS = { seed: 4242, bronzeSeconds: 60, silverSeconds: 50, goldSeconds: 40, deitySeconds: 30 };
+
+test('Sunset Sprint uses a canonical seed per mountain unless an explicit seed is passed', () => {
+  const a = new Sim({ levelId: 'tutorial', mode: 'sprint' });
+  const b = new Sim({ levelId: 'tutorial', mode: 'sprint' });
+  assert.equal(a.mode, 'sprint');
+  assert.equal(a.sprintPractice, true, 'without Iron Gary, Sprint is Practice');
+  assert.equal(a.officialSprint, false);
+  assert.deepEqual(
+    a.hazards.map((h) => h.lurePoint()),
+    b.hazards.map((h) => h.lurePoint()),
+  );
+  for (let i = 0; i < 6; i++) assert.equal(a.random(), b.random());
+
+  const explicit = new Sim({ levelId: 'tutorial', mode: 'sprint', seed: 99 });
+  const again = new Sim({ levelId: 'tutorial', mode: 'sprint', seed: 99 });
+  assert.equal(explicit.random(), again.random());
+});
+
+test('Zeal builds on clean uphill walking, decays while stalled in place, and resets on daze/death', () => {
+  const sim = new Sim({ level: makeTestLevel(), mode: 'sprint' });
+  const g = sim.gary;
+  run(sim, 1.5);
+  assert.ok(g.zeal > 0, `expected Zeal to build, got ${g.zeal}`);
+  assert.ok(sim.peakZeal >= g.zeal);
+  assert.ok(g.zealSpeedFactor(sim.now) >= SPRINT.baseSpeedFactor);
+
+  const beforeDecay = g.zeal;
+  g.setState('notice', sim.now);
+  (g as unknown as { target: unknown }).target = {
+    kind: 'pond',
+    alluring: () => true,
+    lurePoint: () => ({ x: g.x + 100, y: g.y }),
+    removed: false,
+  };
+  g.update(sim.now + 500, sim.hazards);
+  assert.ok(g.zeal < beforeDecay, 'notice state should decay Zeal');
+
+  g.zeal = 0.7;
+  g.daze(sim.now, false);
+  assert.equal(g.zeal, 0);
+  g.zeal = 0.5;
+  g.kill(sim.now, 'Oops.', 'splat');
+  assert.equal(g.zeal, 0);
+});
+
+test('in-stride miracles keep Gary in wander, boost Zeal and Faith, and never save an Official checkpoint', () => {
+  const sim = new Sim({
+    level: makeTestLevel({ sprint: TARGETS }),
+    mode: 'sprint',
+    modifiers: { ironGary: true },
+  });
+  const g = sim.gary;
+  sim.drainEvents();
+  g.zeal = 0.2;
+  sim.powers.energy = 10;
+  const checkpoint = { ...sim.checkpoint };
+  (sim as unknown as { buildShrine(now: number, helper: 'gust'): void }).buildShrine(sim.now, 'gust');
+
+  assert.equal(g.state, 'wander');
+  assert.ok(Math.abs(g.zeal - (0.2 + SPRINT.miracleZealBoost)) < 1e-9);
+  assert.ok(g.miracleSurgeUntil >= sim.now + SPRINT.miracleSurgeMs);
+  assert.equal(sim.miracles, 1);
+  assert.equal(sim.shrines.length, 1);
+  assert.ok(sim.powers.energy > 10, 'shrine should refill Faith');
+  assert.deepEqual(sim.checkpoint, checkpoint, 'Official Sprint never saves checkpoints');
+  const shrine = sim.drainEvents().find((e): e is Extract<SimEvent, { type: 'shrine' }> => e.type === 'shrine');
+  assert.ok(shrine);
+  assert.equal(shrine.inStride, true);
+
+  const practice = new Sim({
+    level: makeTestLevel({ sprint: TARGETS }),
+    mode: 'sprint',
+  });
+  Matter.Body.setPosition(practice.gary.body, { x: 300, y: practice.terrain.heightAt(300) - GARY.radius - 4 });
+  (practice as unknown as { buildShrine(now: number, helper: 'gust'): void }).buildShrine(practice.now, 'gust');
+  assert.ok(practice.checkpoint.x > practice.level.start.x, 'Practice saves checkpoints');
+});
+
+test('Zeal scales passive Faith regeneration', () => {
+  const sim = new Sim({ level: makeTestLevel(), mode: 'sprint' });
+  sim.powers.energy = 0;
+  sim.powers.update(sim.now, 0, 1);
+  const base = sim.powers.energy;
+  sim.powers.energy = 0;
+  sim.powers.update(sim.now, 0, 1 + SPRINT.zealFaithBonus);
+  const boosted = sim.powers.energy;
+  assert.ok(Math.abs(boosted - base * (1 + SPRINT.zealFaithBonus)) < 1e-6);
+});
+
+test('forward Tailwind gusts use the higher daze threshold and nudge Zeal; backward gusts daze normally', () => {
+  const forward = new Sim({ level: makeTestLevel(), mode: 'sprint' });
+  forward.powers.gust(forward.gary.x, forward.gary.y, forward.gary.x + 100, forward.gary.y);
+  assert.notEqual(forward.gary.state, 'dazed');
+  assert.ok(forward.gary.zeal >= SPRINT.tailwindZealBonus * 0.999);
+
+  const backward = new Sim({ level: makeTestLevel(), mode: 'sprint' });
+  backward.gary.zeal = 0.4;
+  backward.powers.gust(backward.gary.x, backward.gary.y, backward.gary.x - 100, backward.gary.y);
+  assert.equal(backward.gary.state, 'dazed');
+  assert.equal(backward.gary.zeal, 0);
+});
+
+test('Feather Landing catches fast falls in both modes, absorbs impact, and fires once', () => {
+  for (const mode of ['casual', 'sprint'] as const) {
+    const sim = new Sim({ level: makeTestLevel(), mode });
+    const g = sim.gary;
+    Matter.Body.setPosition(g.body, { x: 400, y: 1500 });
+    Matter.Body.setVelocity(g.body, { x: 0, y: FEATHER.minFallSpeed + 2 });
+    g.lastGroundAt = -1e9;
+    sim.powers.gust(g.x, g.y, g.x, g.y - 100);
+    assert.ok(sim.featherLandings >= 1, `${mode}: expected a Feather Landing`);
+    assert.ok(g.ignoreImpactUntil >= sim.now + FEATHER.graceMs - 1);
+    assert.notEqual(g.state, 'dazed');
+    if (mode === 'sprint') assert.ok(g.zeal >= FEATHER.zealBonus * 0.999);
+    const events = run(sim, 1.2, (_s, e) => e.filter((x) => x.type === 'featherLanding').length > 1);
+    assert.equal(events.filter((e) => e.type === 'featherLanding').length <= 1, true);
+  }
+});
+
+test('Official Sprint death emits sprintReset after the death beat; Practice respawns at checkpoint', () => {
+  const official = new Sim({
+    level: makeTestLevel({ sprint: TARGETS }),
+    mode: 'sprint',
+    modifiers: { ironGary: true },
+  });
+  official.killGary('Oops.', 'splat');
+  let resets = 0;
+  for (let i = 0; i < Math.ceil((SPRINT.officialDeathMs / 1000 + 0.2) * 60); i++) {
+    official.tick();
+    resets += official.drainEvents().filter((e) => e.type === 'sprintReset').length;
+    if (i < Math.floor((SPRINT.officialDeathMs / 1000 - 0.05) * 60)) {
+      assert.equal(resets, 0, 'reset should wait for the full death beat');
+    }
+  }
+  assert.equal(resets, 1);
+  assert.ok(!official.gary.alive, 'Official death waits for main.ts to restart cleanly');
+  assert.equal(official.ragdoll !== null || official.gary.state === 'dead', true);
+
+  const practice = new Sim({ level: makeTestLevel({ sprint: TARGETS }), mode: 'sprint' });
+  practice.checkpoint = { x: 320, y: practice.terrain.heightAt(320) - GARY.radius - 4 };
+  practice.killGary('Oops.', 'splat');
+  const events = run(practice, GARY.respawnMs / 1000 + 0.2, (_s, e) => e.some((x) => x.type === 'respawn'));
+  assert.ok(events.some((e) => e.type === 'respawn'));
+  assert.ok(practice.gary.alive);
+  assert.ok(Math.abs(practice.gary.x - practice.checkpoint.x) < 5);
+});
+
+test('Sprint records, medals, and formatting utilities behave predictably', () => {
+  assert.equal(formatSprintTime(38_420), '0:38.42');
+  assert.equal(formatSprintTime(102_090), '1:42.09');
+  assert.equal(formatSprintTime(60_000), '1:00.00');
+
+  assert.equal(sprintMedalForTime(30_000, TARGETS), 'deity');
+  assert.equal(sprintMedalForTime(30_001, TARGETS), 'gold');
+  assert.equal(sprintMedalForTime(50_000, TARGETS), 'silver');
+  assert.equal(sprintMedalForTime(60_000, TARGETS), 'bronze');
+  assert.equal(sprintMedalForTime(60_001, TARGETS), null);
+
+  assert.deepEqual(nextSprintMedal(41_840, TARGETS), { medal: 'gold', deltaMs: 1840 });
+  assert.deepEqual(nextSprintMedal(29_000, TARGETS), null);
+  assert.deepEqual(nextSprintMedal(70_000, TARGETS), { medal: 'bronze', deltaMs: 10_000 });
+
+  const record: SprintRecord = { fastestMs: 41_840, medal: 'silver', peakZeal: 0.8, featherLandings: 2 };
+  const first = updateSprintRecord(null, record);
+  assert.equal(first.newBest, true);
+  assert.deepEqual(first.record, record);
+  const slower = updateSprintRecord(record, { ...record, fastestMs: 45_000 });
+  assert.equal(slower.newBest, false);
+  assert.deepEqual(slower.record, record);
+
+  assert.deepEqual(parseAllSprintRecords(JSON.stringify({ tutorial: record })), { tutorial: record });
+  for (const raw of [null, 'null', '[]', '{', JSON.stringify({ x: { ...record, fastestMs: -1 } })]) {
+    assert.deepEqual(parseAllSprintRecords(raw), {});
+  }
+});
+
+test('every level with Sprint targets has strictly ordered thresholds', () => {
+  for (const entry of LEVELS) {
+    const sprint = entry.sprint;
+    assert.ok(sprint, `${entry.id} should define Sprint targets`);
+    assert.ok(sprint.seed >= 0);
+    assert.ok(0 < sprint.deitySeconds);
+    assert.ok(sprint.deitySeconds < sprint.goldSeconds);
+    assert.ok(sprint.goldSeconds < sprint.silverSeconds);
+    assert.ok(sprint.silverSeconds < sprint.bronzeSeconds);
+    assert.deepEqual(entry.build().sprint, sprint);
+  }
+});
+
+test('Sunset Sprint official runs save Sprint PBs; Practice and modifiers do not', () => {
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const summary = new RunSummary(root as unknown as HTMLElement);
+    const baseSim = (modifiers: Record<string, boolean>) =>
+      ({
+        mode: 'sprint',
+        now: 38_420,
+        deaths: 0,
+        friendlyFireDeaths: 0,
+        modifiers,
+        shrines: [],
+        peakZeal: 0.8,
+        featherLandings: 2,
+        miracles: 1,
+        level: { id: 'tutorial', sprint: TARGETS, caseFile: undefined },
+        gary: { injuries: [] },
+      }) as unknown as Sim;
+
+    summary.show(baseSim({ ironGary: true }), true);
+    assert.match(root.innerHTML, /New Sprint PB!/);
+    assert.match(root.innerHTML, /0:38\.42/);
+    assert.match(root.innerHTML, /8\.42 s to Deity/);
+    const saved = parseAllSprintRecords(localStorage.getItem(SPRINT_BESTS_KEY));
+    assert.equal(saved.tutorial.fastestMs, 38_420);
+    assert.equal(saved.tutorial.medal, 'gold');
+
+    summary.show(baseSim({ ironGary: false, extraDumb: true }), true);
+    assert.match(root.innerHTML, /Unranked/);
+    assert.match(root.innerHTML, /Practice/);
+    assert.match(root.innerHTML, /Extra Dumb/);
+    assert.match(root.innerHTML, /no Official Sprint PBs or Medals/i);
+    assert.equal(parseAllSprintRecords(localStorage.getItem(SPRINT_BESTS_KEY)).tutorial.fastestMs, 38_420);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Sprint RunSummary renders the SVG medal emblem and 4-tier medal bar', () => {
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const summary = new RunSummary(root as unknown as HTMLElement);
+    const baseSim = (now: number) =>
+      ({
+        mode: 'sprint',
+        now,
+        deaths: 0,
+        friendlyFireDeaths: 0,
+        modifiers: { ironGary: true },
+        shrines: [],
+        peakZeal: 0.8,
+        featherLandings: 2,
+        miracles: 1,
+        level: { id: 'tutorial', sprint: TARGETS, caseFile: undefined },
+        gary: { injuries: [] },
+      }) as unknown as Sim;
+
+    summary.show(baseSim(38_420), true);
+    assert.match(root.innerHTML, /<details>/);
+    assert.match(root.innerHTML, /class="medal-stamp is-gold"/);
+    assert.match(root.innerHTML, /class="medal-emblem is-gold"/);
+    assert.match(root.innerHTML, /class="medal-tier-bar"/);
+    assert.equal((root.innerHTML.match(/class="medal-tier /g) ?? []).length, 4);
+    assert.match(root.innerHTML, /medal-tier is-bronze is-lit/);
+    assert.match(root.innerHTML, /medal-tier is-silver is-lit/);
+    assert.match(root.innerHTML, /medal-tier is-gold is-lit/);
+    assert.match(root.innerHTML, /medal-tier is-deity is-next/);
+    assert.match(root.innerHTML, /8\.42 s to Deity/);
+    assert.match(root.innerHTML, /New Sprint PB!/);
+
+    summary.show(baseSim(29_000), true);
+    assert.match(root.innerHTML, /class="medal-emblem is-deity"/);
+    assert.match(root.innerHTML, /Top tier achieved!/);
+    assert.equal((root.innerHTML.match(/is-lit/g) ?? []).length, 4);
+
+    summary.show(baseSim(70_000), true);
+    assert.match(root.innerHTML, /class="medal-emblem is-none"/);
+    assert.equal((root.innerHTML.match(/is-lit/g) ?? []).length, 0);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('TutorialState stays completely hidden in Sunset Sprint', () => {
+  const sim = new Sim({ levelId: 'tutorial', mode: 'sprint' });
+  const tut = new TutorialState();
+  tut.reset(sim);
+  assert.equal(tut.update(sim, {
+    earth: 'Q',
+    boulder: 'Space',
+    earthMouse: 'Right-click',
+    boulderMouse: '',
+    isTouch: false,
+  }), null);
+});
+
+test('Atmosphere applies a warm-to-dusk Sprint tint with readability clamps and keeps themes distinct', () => {
+  const atmo = new Atmosphere(2000, 0, 'sunny');
+  atmo.sample(1000);
+  const baseSky = atmo.skyTop.getHex();
+  const baseSunY = atmo.sun.y;
+  atmo.sample(1000, 0);
+  const startSky = atmo.skyTop.getHex();
+  assert.notEqual(startSky, baseSky, 'Sprint start should already feel warmer than casual');
+  atmo.sample(1000, 1);
+  assert.notEqual(atmo.skyTop.getHex(), startSky);
+  assert.ok(atmo.sun.y < baseSunY, 'sun should sink during the Sprint');
+  assert.ok(atmo.hemiIntensity >= 1.05);
+  assert.ok(atmo.lightIntensity >= 1.85);
+
+  const storm = new Atmosphere(2000, 0, 'autumn-storm');
+  assert.notEqual(storm.sample(1000, 1).skyTop.getHex(), atmo.skyTop.getHex());
+});
+
+test('HUD shows the Sprint timer, Zeal gauge and badges, plus the official death retry hint', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Hud } = await import('../src/ui/hud');
+    const container = new FakeElement('div');
+    const hud = new Hud(container as unknown as HTMLElement);
+    const renderer = { garyHeadScreen: () => ({ x: 0, y: 0 }) };
+    const sim = new Sim({ level: makeTestLevel(), mode: 'sprint' });
+    sim.now = 38_420;
+    sim.gary.zeal = 1;
+    hud.reset(sim);
+    hud.update(sim, renderer as never);
+    assert.equal(byClass(container, 'sprint-hud')?.hidden, false);
+    assert.equal(byClass(container, 'sprint-timer')?.textContent, '0:38.42');
+    assert.equal(byClass(container, 'sprint-zeal-fill')?.style.width, '100%');
+    assert.equal(byClass(container, 'sprint-zeal-fill')?.classList.contains('is-max'), true);
+    assert.match(byClass(container, 'sprint-badge')?.textContent ?? '', /PRACTICE/);
+
+    const official = new Sim({ level: makeTestLevel(), mode: 'sprint', modifiers: { ironGary: true } });
+    hud.reset(official);
+    hud.update(official, renderer as never);
+    assert.equal(byClass(container, 'sprint-badge')?.hidden, true);
+    hud.onEvents([{ type: 'death', cause: 'Oops.', kind: 'splat', x: 0, y: 0 }], official.now, official);
+    assert.match(byClass(container, 'card-hint')?.textContent ?? '', /R \/ Space/);
+
+    const casual = new Sim({ level: makeTestLevel() });
+    hud.reset(casual);
+    hud.update(casual, renderer as never);
+    assert.equal(byClass(container, 'sprint-hud')?.hidden, true);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Sprint, and Practice controls ironGary', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const { SettingsStore } = await import('../src/ui/settings');
+    const container = new FakeElement('div');
+    const prepared: Array<{ selected: Record<string, boolean>; levelId: string; mode?: string }> = [];
+    const deployed: Array<{ selected: Record<string, boolean>; mode?: string }> = [];
+    let resolvePrepare!: () => void;
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => new Sim({ levelId: 'tutorial', seed: 1 }),
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: (selected, levelId, _progress, mode) => {
+          prepared.push({ selected: { ...selected }, levelId, mode });
+          return new Promise<void>((resolve) => { resolvePrepare = resolve; });
+        },
+        onDeploy: (selected, _levelId, mode) => {
+          deployed.push({ selected: { ...selected }, mode });
+        },
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    assert.equal(menu.dataset.view, 'levels');
+    const levels = byClass(container, 'levels-view')!;
+    const sprintBtn = byData(levels, 'mode', 'sprint');
+    const casualBtn = byData(levels, 'mode', 'casual');
+    assert.ok(sprintBtn && casualBtn);
+    assert.equal(byClass(levels, 'sprint-mode-options')!.hidden, true);
+    sprintBtn.trigger('click');
+    assert.equal(menu.dataset.mode, 'sprint');
+    assert.equal(sprintBtn.classList.contains('is-selected'), true);
+    assert.equal(byClass(levels, 'sprint-mode-options')!.hidden, false);
+    assert.match(sprintBtn.textContent, /Fixed seed/);
+    assert.match(byClass(levels, 'sprint-mode-options')!.textContent, /Unranked/);
+    assert.equal(byText(levels, 'button', 'Sprint Sunny Foothills') !== null, true);
+    assert.match(allByClass(levels, 'level-best')[0].textContent, /Gold target 0:40\.00/);
+    const ladder = allByClass(levels, 'level-medal-ladder')[0];
+    assert.equal(ladder.hidden, false);
+    for (const tier of ['Bronze', 'Silver', 'Gold', 'Deity']) {
+      assert.match(ladder.innerHTML, new RegExp(tier));
+    }
+
+    // Official Sprint keeps Challenges hidden so Official runs are always cleanly ranked.
+    const modBtn = byClass(levels, 'level-mod-btn')!;
+    assert.equal(modBtn.hidden, true);
+
+    // Switching to Practice reveals Challenges (without Iron Gary) for optional bonus modifiers.
+    const practice = byData(levels, 'official', 'false');
+    assert.ok(practice);
+    practice.trigger('click');
+    assert.equal(modBtn.hidden, false);
+    modBtn.trigger('click');
+    const challengeView = byClass(container, 'challenge-view')!;
+    const ironGaryCard = allByClass(challengeView, 'challenge').find((card) =>
+      card.textContent.includes('Iron Gary'),
+    );
+    assert.ok(ironGaryCard);
+    assert.equal(ironGaryCard.hidden, true);
+    assert.match(byClass(challengeView, 'challenge-status')!.textContent, /bonus tags only/i);
+    byText(challengeView, 'button', 'Back')!.trigger('click');
+
+    byText(levels, 'button', 'Sprint Sunny Foothills')!.trigger('click');
+    assert.equal(prepared.length, 1);
+    assert.equal(prepared[0].mode, 'sprint');
+    assert.equal(prepared[0].selected.ironGary, false);
+
+    // Loading slip reflects the chosen Sprint mode as a dispatch confirmation with medal targets & tips.
+    const overlay = byClass(container, 'level-loading')!;
+    assert.equal(overlay.dataset.mode, 'sprint');
+    assert.match(byClass(overlay, 'll-mode-badge')!.textContent, /Sunset Sprint/);
+    assert.match(byClass(overlay, 'll-mode-badge')!.textContent, /Practice/);
+    assert.ok(byClass(overlay, 'll-sprint-tips'));
+    const medalText = allByClass(overlay, 'll-medal-chip').map((chip) => chip.textContent).join(' ');
+    assert.match(medalText, /Bronze 0:58\.00/);
+    assert.match(medalText, /Deity 0:33\.00/);
+    resolvePrepare();
+    await Promise.resolve();
+    byClass(overlay, 'll-deploy-btn')!.trigger('click');
+    assert.equal(deployed.length, 1);
+    assert.equal(deployed[0].mode, 'sprint');
+    assert.equal(deployed[0].selected.ironGary, false);
+    void pause;
+  } finally {
+    dom.restore();
+  }
+});
+
+test('loading slip displays Official badge, medal targets and Sprint tips without duplicate controls', async () => {
+  const dom = installFakeDom();
+  try {
+    const { LevelLoadingOverlay } = await import('../src/ui/level-loading');
+    const container = new FakeElement('div');
+    const overlay = new LevelLoadingOverlay(container as unknown as HTMLElement, {
+      entry: getLevel('tutorial')!,
+      isReducedMotion: () => true,
+      onDeploy: () => {},
+      mode: 'sprint',
+      modifiers: { ironGary: true },
+    });
+    const rootEl = overlay.root as unknown as FakeElement;
+    assert.equal(rootEl.dataset.mode, 'sprint');
+    assert.match(byClass(rootEl, 'll-mode-badge')!.textContent, /Sunset Sprint/);
+    assert.match(byClass(rootEl, 'll-mode-badge')!.textContent, /Official/);
+    assert.ok(byClass(rootEl, 'll-sprint-tips'));
+    const targetText = allByClass(rootEl, 'll-medal-chip').map((chip) => chip.textContent).join(' ');
+    for (const label of ['Bronze', 'Silver', 'Gold', 'Deity']) assert.match(targetText, new RegExp(label));
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Sprint HUD displays live Medal Pace badge and emits floating callouts on Sprint tech', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Hud } = await import('../src/ui/hud');
+    const container = new FakeElement('div');
+    const hud = new Hud(container as unknown as HTMLElement);
+    const sim = new Sim({ level: makeTestLevel({ sprint: TARGETS }), mode: 'sprint', modifiers: { ironGary: true } });
+    const fakeRenderer = {
+      garyHeadScreen: () => ({ x: 100, y: 100 }),
+      worldToScreen: () => ({ x: 120, y: 80 }),
+    } as unknown as import('../src/render/renderer').Renderer;
+
+    hud.reset(sim);
+    sim.now = 25_000;
+    hud.update(sim, fakeRenderer);
+    assert.equal(byClass(container, 'sprint-pace')?.textContent, 'DEITY');
+
+    sim.now = 38_420;
+    hud.update(sim, fakeRenderer);
+    assert.equal(byClass(container, 'sprint-pace')?.textContent, 'GOLD');
+
+    hud.onEvents([
+      { type: 'tailwind', x: 100, y: 100 },
+      { type: 'featherLanding', x: 100, y: 100 },
+    ], sim.now, sim);
+    hud.update(sim, fakeRenderer);
+    const callouts = allByClass(container, 'tech-callout').map((el) => el.textContent);
+    assert.ok(callouts.includes('TAILWIND! +ZEAL'));
+    assert.ok(callouts.includes('FEATHER LANDING!'));
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Zeal resets when Gary stalls against a tall wall even if he hops, and modifier sprints label Unranked · Modifiers', () => {
+  const sim = new Sim({ level: makeTestLevel({ sprint: TARGETS }), mode: 'sprint', modifiers: { ironGary: true } });
+  run(sim, 1.5);
+  assert.ok(sim.gary.zeal > 0.15, 'expected Zeal to build before hitting wall');
+  const wallX = sim.gary.x + 140;
+  sim.powers.raiseEarth(wallX, sim.terrain.heightAt(wallX) - 180);
+  run(sim, 3.0, (s) => s.gary.zeal === 0);
+  assert.equal(sim.gary.zeal, 0, 'stalling behind a tall wall must reset Zeal even across hops');
+
+  const dom = installFakeDom();
+  try {
+    const root = new FakeElement('div');
+    const summary = new RunSummary(root as unknown as HTMLElement);
+    const modSim = new Sim({
+      level: makeTestLevel({ sprint: TARGETS }),
+      mode: 'sprint',
+      modifiers: { ironGary: true, extraDumb: true },
+    });
+    modSim.now = 35_000;
+    summary.show(modSim, true);
+    assert.match(root.innerHTML, /Unranked · Modifiers/);
+    assert.doesNotMatch(root.innerHTML, /Unranked · Practice/);
+  } finally {
+    dom.restore();
+  }
+});

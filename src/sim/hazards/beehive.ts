@@ -1,11 +1,13 @@
-import { BEEHIVE, GARY, POWERS, TICK_MS } from '../config';
+import { BEEHIVE, GARY, POWERS, SYNERGY, TICK_MS } from '../config';
 import type { BeehiveDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
+import { Bear } from './bear';
+import { Goat } from './goat';
 import { RollingBoulder } from './boulder';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
-export type BeehiveState = 'hanging' | 'poking' | 'swarm' | 'scattered' | 'knocked';
+export type BeehiveState = 'hanging' | 'poking' | 'swarm' | 'sabotage' | 'scattered' | 'knocked';
 
 /**
  * A hanging beehive above the trail ("HONEY!!"). Gary walks under it and pokes it (`pokeMs` telegraph),
@@ -38,6 +40,10 @@ export class Beehive implements Hazard {
   swarmY: number;
   /** When the swarm was scattered or hive knocked down (for renderer fade/drop). */
   endedAt = -1e9;
+  /** Whether the hive had already burst into a swarm before Bee Sabotage began (renderer hides it). */
+  sabotageBurst = false;
+  private sabotageVictim: Bear | Goat | null = null;
+  private sabotageUntil = 0;
 
   constructor(
     private ctx: Ctx,
@@ -80,14 +86,119 @@ export class Beehive implements Hazard {
     return this.state === 'swarm' || this.state === 'poking';
   }
 
-  /** Knock the hanging hive out early (Sky Boulder impact or direct fall-through). */
-  knockDown(now: number) {
-    if (this.state !== 'hanging' && this.state !== 'poking') return;
-    this.state = 'knocked';
+  /** Knock the hanging hive out early (Sky Boulder impact or direct fall-through). Returns true if Bee Sabotage triggered. */
+  knockDown(now: number, directGodHit = false): boolean {
+    if (this.state !== 'hanging' && this.state !== 'poking') return false;
     this.poke = 0;
+    const baseY = this.ctx.terrain.heightAt(this.def.x);
+    const victims = this.nearbyVictims(now, this.def.x, baseY, SYNERGY.hiveSabotageRadius);
+    if (victims.length > 0) {
+      let target = victims[0];
+      let best = Infinity;
+      for (const v of victims) {
+        const p = v.lurePoint();
+        const d = Math.hypot(p.x - this.def.x, p.y - baseY);
+        if (d < best) {
+          best = d;
+          target = v;
+        }
+      }
+      this.ctx.emit({ type: 'hiveKnock', x: this.def.x, y: this.hiveY });
+      this.startSabotage(now, victims, target, this.def.x, this.hiveY, false);
+      return true;
+    }
+    this.state = 'knocked';
     this.endedAt = now;
     this.ctx.emit({ type: 'hiveKnock', x: this.def.x, y: this.hiveY });
-    this.ctx.message('The beehive is knocked clean off the branch!');
+    if (directGodHit) {
+      const refund = this.ctx.powers.refund(SYNERGY.bullseyeRefund);
+      this.ctx.emit({ type: 'synergy', kind: 'bullseye', x: this.def.x, y: this.hiveY, refund });
+      this.ctx.message(`Bullseye! +${refund} Faith`);
+    } else {
+      this.ctx.message('The beehive is knocked clean off the branch!');
+    }
+    return false;
+  }
+
+  private nearbyVictims(now: number, x: number, y: number, range: number): (Bear | Goat)[] {
+    const out: (Bear | Goat)[] = [];
+    for (const h of this.ctx.hazards) {
+      if (h.removed) continue;
+      if (h instanceof Bear) {
+        if (!h.scared(now) && Math.hypot(h.x - x, h.lurePoint().y - y) <= range) out.push(h);
+      } else if (h instanceof Goat) {
+        if (!h.dazed(now) && Math.hypot(h.x - x, h.lurePoint().y - y) <= range) out.push(h);
+      }
+    }
+    return out;
+  }
+
+  private startSabotage(
+    now: number,
+    victims: readonly (Bear | Goat)[],
+    target: Bear | Goat,
+    startX: number,
+    startY: number,
+    burst: boolean,
+  ) {
+    this.state = 'sabotage';
+    this.poke = 0;
+    this.sting = 0;
+    this.endedAt = now;
+    this.sabotageBurst = burst;
+    this.sabotageVictim = target;
+    this.sabotageUntil = now + SYNERGY.beeSabotageDurationMs;
+    this.swarmX = startX;
+    this.swarmY = startY;
+    for (const v of victims) {
+      if (v instanceof Bear) v.scare(now, startX);
+      else v.daze(now, 'Angry bees swarm the goat!');
+    }
+    const p = target.lurePoint();
+    const refund = this.ctx.powers.refund(SYNERGY.beeSabotageRefund);
+    this.ctx.emit({ type: 'synergy', kind: 'beeSabotage', x: p.x, y: p.y, refund });
+    this.ctx.message(`Bee Sabotage! +${refund} Faith`);
+  }
+
+  private redirectTarget(now: number, dx: number, dy: number): Bear | Goat | null {
+    const len = Math.hypot(dx, dy) || 1;
+    const ux = dx / len;
+    const uy = dy / len;
+    let best: Bear | Goat | null = null;
+    let bestDist = Infinity;
+    for (const h of this.ctx.hazards) {
+      if (h.removed) continue;
+      let c: Bear | Goat;
+      if (h instanceof Bear) {
+        if (h.scared(now)) continue;
+        c = h;
+      } else if (h instanceof Goat) {
+        if (h.dazed(now)) continue;
+        c = h;
+      } else continue;
+      const p = c.lurePoint();
+      const vx = p.x - this.swarmX;
+      const vy = p.y - this.swarmY;
+      const d = Math.hypot(vx, vy);
+      if (d > SYNERGY.swarmRedirectRange || d >= bestDist) continue;
+      const dot = d > 0 ? (vx * ux + vy * uy) / d : 1;
+      if (dot < SYNERGY.swarmRedirectMinDot) continue;
+      best = c;
+      bestDist = d;
+    }
+    return best;
+  }
+
+  /** A pond splash chain scatters an active swarm without touching Gary or other hazards. */
+  scatterBySplash(now: number) {
+    if (this.state !== 'swarm') return;
+    this.state = 'scattered';
+    this.sting = 0;
+    this.endedAt = now;
+    const g = this.ctx.gary;
+    g.panicking = false;
+    if (g.target === this) g.target = null;
+    this.ctx.emit({ type: 'beeSwarm', x: this.swarmX, y: this.swarmY, kind: 'scatter' });
   }
 
   update(now: number) {
@@ -98,7 +209,7 @@ export class Beehive implements Hazard {
       for (const h of this.ctx.hazards) {
         if (h instanceof RollingBoulder && !h.removed) {
           if (Math.hypot(h.x - this.def.x, h.body.position.y - this.hiveY) < h.radius + 28) {
-            this.knockDown(now);
+            this.knockDown(now, h.godMade);
             return;
           }
         }
@@ -159,6 +270,27 @@ export class Beehive implements Hazard {
       } else {
         this.sting = Math.max(0, this.sting - TICK_MS / (BEEHIVE.stingMs * 2));
       }
+      return;
+    }
+
+    if (this.state === 'sabotage') {
+      const victim = this.sabotageVictim;
+      if (!victim || now >= this.sabotageUntil) {
+        this.state = 'scattered';
+        this.sting = 0;
+        this.endedAt = now;
+        this.sabotageVictim = null;
+        return;
+      }
+      const p = victim.lurePoint();
+      const dx = p.x - this.swarmX;
+      const dy = p.y - this.swarmY;
+      const d = Math.hypot(dx, dy);
+      if (d > 2) {
+        const step = Math.min(d, BEEHIVE.swarmSpeed);
+        this.swarmX += (dx / d) * step;
+        this.swarmY += (dy / d) * step;
+      }
     }
   }
 
@@ -184,6 +316,15 @@ export class Beehive implements Hazard {
     const falloff = 1 - (0.5 * d) / radius;
     if (strength * falloff <= BEEHIVE.gustScatter) return;
 
+    const target = this.redirectTarget(now, dx, dy);
+    if (target) {
+      const g = this.ctx.gary;
+      g.panicking = false;
+      if (g.target === this) g.target = null;
+      this.startSabotage(now, [target], target, this.swarmX, this.swarmY, true);
+      return;
+    }
+
     this.state = 'scattered';
     this.sting = 0;
     this.endedAt = now;
@@ -202,6 +343,9 @@ export class Beehive implements Hazard {
     this.swarmX = this.def.x;
     this.swarmY = this.hiveY;
     this.endedAt = -1e9;
+    this.sabotageBurst = false;
+    this.sabotageVictim = null;
+    this.sabotageUntil = 0;
   }
 }
 

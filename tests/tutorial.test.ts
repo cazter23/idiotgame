@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import Matter from 'matter-js';
 import { buildLevel } from '../src/sim/level';
 import { Sim, type Modifiers } from '../src/sim/sim';
 import {
@@ -136,6 +137,67 @@ test('boulder-smash completes on a god boulder impact, not a natural boulder sma
   // A player-dropped god boulder hitting the ground/rock emits boulderLanded with god=true.
   tut.onEvents([{ type: 'boulderLanded', x: sim.gary.x + 200, y: sim.gary.y, god: true }], sim.now);
   assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+});
+
+test('boulder-smash unlocks past bypassAfterX even when earth-wall was skipped', () => {
+  const sim = mountain(3400);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  // Jump straight over the earth-wall range before its memo ever goes active.
+  Matter.Body.setPosition(sim.gary.body, { x: 3600, y: sim.terrain.heightAt(3600) - 30 });
+  const card = tut.update(sim, DESKTOP);
+  assert.ok(card);
+  assert.equal(card.kind, 'step');
+  assert.equal(card.highlight, 'boulder');
+});
+
+test('TutorialState shows the Low Faith field tip once per climb and re-arms on reset', () => {
+  const sim = mountain(0);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'step');
+
+  tut.onEvents([{ type: 'denied' }], sim.now);
+  const tip = tut.update(sim, DESKTOP);
+  assert.ok(tip);
+  assert.equal(tip.kind, 'tip');
+  assert.equal(tip.title, 'Low Faith');
+  assert.match(tip.body, /Faith/);
+  assert.match(tip.body, /halo/);
+
+  // Expire the tip; spamming denied again must not repeat it this climb.
+  sim.now += 4500;
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'step');
+  tut.onEvents([{ type: 'denied' }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'step');
+
+  // A fresh climb (reset) arms it again.
+  tut.reset(sim);
+  tut.onEvents([{ type: 'denied' }], sim.now);
+  const again = tut.update(sim, DESKTOP);
+  assert.ok(again);
+  assert.equal(again.title, 'Low Faith');
+});
+
+test('Low Faith tip waits for the next denied cast if a completion celebration is showing', () => {
+  const sim = mountain(0);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'step');
+
+  // Complete Gust to trigger the brief 'done' celebration, then immediately emit 'denied'.
+  tut.onEvents([{ type: 'gust', x: 0, y: 0, dx: 1, dy: 0, strength: 1 }], sim.now);
+  tut.onEvents([{ type: 'denied' }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+
+  // Once the celebration expires, a subsequent 'denied' must still show the Low Faith tip.
+  sim.now += 1500;
+  tut.update(sim, DESKTOP);
+  tut.onEvents([{ type: 'denied' }], sim.now);
+  const tip = tut.update(sim, DESKTOP);
+  assert.ok(tip);
+  assert.equal(tip.kind, 'tip');
+  assert.equal(tip.title, 'Low Faith');
 });
 
 test('TutorialState disables itself for any active modifier, including new ones', () => {

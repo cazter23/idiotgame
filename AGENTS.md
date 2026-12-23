@@ -14,9 +14,10 @@ real time with gusts of wind, pillars of earth and boulders from the sky — all
 
 ## Workflow
 
-- Work on a branch from `main` and open a PR (don't push directly to `main`). Merge only when the human asks.
-- Before opening a PR, run `npm run typecheck`, `npm test`, and `npm run build` (CI checks these, and merges to `main` auto-deploy to https://cazter23.github.io/idiotgame/).
-- For anything visual, look at it in the browser (`npm run dev`, `?at=<x>`, `?fps`) and drop a quick note or screenshot in the PR.
+- This is a local workflow: work directly in the working tree (no feature branches, pushes or PRs unless the human asks).
+- Don't commit or push unless the human asks. Leave changes uncommitted for review by default.
+- Before wrapping up, run `npm run typecheck`, `npm test`, and `npm run build` (CI still runs these on pushes to `main`, which auto-deploy to https://cazter23.github.io/idiotgame/ when pushed).
+- For anything visual, look at it in the browser (`npm run dev`, `?at=<x>`, `?fps`) and mention what you checked (or include a screenshot) in your reply.
 
 ## Useful commands & shortcuts
 
@@ -44,6 +45,11 @@ npm run bot              # plays 10 full climbs (--wind, --smash, -v, KEY=value 
   - Death causes: dry deadpan sentences; end with `(That was you.)` if and only if a player power caused it.
 - **Assets:** CC0 / permissive licences only, placed in `public/assets/<source>/` and credited in `public/assets/CREDITS.md`. Load via `` `${import.meta.env.BASE_URL}assets/...` `` — never a leading `/`, since GitHub Pages serves from `/idiotgame/`.
 - **TypeScript strict mode:** no unused locals or parameters. Comments explain *why*, not what.
+- **Lean, durable tests:**
+  - Prefer data-driven invariants over `LEVELS` (e.g. `tests/fairness.test.ts`, `tests/levels.test.ts`, `tests/audio.test.ts`) so new mountains get coverage automatically with zero hardcoded coordinate tables.
+  - Test isolated hazard/power mechanics on `makeTestLevel()` from `tests/helpers.ts` instead of campaign coordinates.
+  - Use the shared `tests/fake-dom.ts` (`withFakeDom` / `installFakeDom`) for DOM tests — never duplicate a fake DOM.
+  - Assert behavior and invariants, not CSS strings, exact UI copy, private fields, or static count mirrors; rely on `npm run bot` for per-mountain integration coverage.
 
 ## Architecture quick map
 
