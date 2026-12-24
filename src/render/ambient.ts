@@ -5,6 +5,7 @@ import type { Atmosphere } from './atmosphere';
 import { BiomeMap } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toonRamp } from './materials';
+import { getTheme } from './themes';
 
 type QualityLevel = 'low' | 'medium' | 'high';
 
@@ -13,11 +14,9 @@ const MAX_BUTTERFLIES = 8;
 const BIRD_COUNT = 4;
 const SMOKE_COUNT = 6;
 
-const MEADOW_MOTE = new THREE.Color(0xfff6c4);
-const ALPINE_WISP = new THREE.Color(0xd8c882);
-const AUTUMN_MOTE = new THREE.Color(0xf0b45a);
-const AUTUMN_WISP = new THREE.Color(0xc9864c);
-const RIDGE_SPINDRIFT = new THREE.Color(0xf2f8ff);
+const _driftMeadow = new THREE.Color();
+const _driftAlpine = new THREE.Color();
+const _driftRidge = new THREE.Color();
 const BIRD_BASE = new THREE.Color(0x303b52);
 const BUTTERFLY_PALETTE = [0xfff3b0, 0x9ce2ff, 0xffb48a] as const;
 
@@ -125,7 +124,7 @@ export class AmbientLife {
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
-      color: MEADOW_MOTE.getHex(),
+      color: getTheme(this.theme).ambient.driftMeadowColor,
     });
     this.driftGeo = new THREE.BufferGeometry();
     this.driftGeo.setAttribute('position', this.driftPos);
@@ -226,12 +225,11 @@ export class AmbientLife {
     const meadowStart = sim.level.start.x + 240;
     const meadowEnd = Math.min(sim.level.summitX - 150, biomes.alpineX - 240);
     const span = meadowEnd - meadowStart;
-    const count =
-      this.theme === 'glacier-aurora'
-        ? 0
-        : span > 200
-          ? Math.max(2, Math.min(MAX_BUTTERFLIES, Math.round(span / 320)))
-          : 0;
+    const count = !getTheme(this.theme).ambient.hasButterflies
+      ? 0
+      : span > 200
+        ? Math.max(2, Math.min(MAX_BUTTERFLIES, Math.round(span / 320)))
+        : 0;
     let idx = 0;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
@@ -263,17 +261,17 @@ export class AmbientLife {
 
     const sx = fromX(center.x);
     const { alpine, ridge } = this.biomes.blendAt(sx);
-    const autumn = this.theme === 'autumn-storm';
-    const glacier = this.theme === 'glacier-aurora';
+    const amb = getTheme(this.theme).ambient;
+    const flutterLeaf = amb.particleKind === 'autumn-leaves';
 
     // Biome-adaptive particle drift colour, size, and velocity.
-    if (glacier) {
-      this.driftMat.color.copy(RIDGE_SPINDRIFT);
+    if (amb.particleKind === 'snow-motes') {
+      this.driftMat.color.setHex(amb.driftRidgeColor);
     } else {
-      this.driftMat.color
-        .copy(autumn ? AUTUMN_MOTE : MEADOW_MOTE)
-        .lerp(autumn ? AUTUMN_WISP : ALPINE_WISP, alpine)
-        .lerp(RIDGE_SPINDRIFT, ridge);
+      _driftMeadow.setHex(amb.driftMeadowColor);
+      _driftAlpine.setHex(amb.driftAlpineColor);
+      _driftRidge.setHex(amb.driftRidgeColor);
+      this.driftMat.color.copy(_driftMeadow).lerp(_driftAlpine, alpine).lerp(_driftRidge, ridge);
     }
     this.driftMat.size = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.19, 0.16, alpine), 0.22, ridge);
     this.driftMat.opacity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.68, 0.58, alpine), 0.78, ridge);
@@ -291,8 +289,8 @@ export class AmbientLife {
     const activeParticles = this.quality === 'medium' ? Math.floor(PARTICLE_COUNT / 2) : PARTICLE_COUNT;
     for (let i = 0; i < activeParticles; i++) {
       const speedMul = 0.7 + (i % 7) * 0.12;
-      const flutterX = autumn ? Math.sin(t * 3.1 + i * 1.7) * 0.55 : Math.sin(t + i) * 0.35;
-      const flutterY = autumn ? Math.cos(t * 4.3 + i * 2.1) * 0.42 : Math.cos(t * 1.1 + i) * 0.3;
+      const flutterX = flutterLeaf ? Math.sin(t * 3.1 + i * 1.7) * 0.55 : Math.sin(t + i) * 0.35;
+      const flutterY = flutterLeaf ? Math.cos(t * 4.3 + i * 2.1) * 0.42 : Math.cos(t * 1.1 + i) * 0.3;
       const x =
         wrap(
           i * 4.71 -

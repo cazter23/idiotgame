@@ -3,6 +3,7 @@ import { CAT, GARY, ICE, SKILL, SNOWBALL, SYNERGY, TICK_MS } from '../config';
 import type { Pt, SnowballZoneDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
+import { awardSynergy, resolvePillarBoulderHit } from '../synergies';
 import { RollingBoulder } from './boulder';
 import { nextHazardId, type Ctx, type Hazard, type HazardType, type RagdollLaunch, type Spawner } from './hazard';
 
@@ -217,20 +218,16 @@ export class GrowingSnowball implements Hazard {
   contact(own: Matter.Body, other: Matter.Body) {
     const ctx = this.ctx;
     if (other.label === 'pillar') {
-      if (ctx.powers.isRisingPillar(other)) {
-        if (ctx.now - this.lastRicochetAt > 300) {
-          this.lastRicochetAt = ctx.now;
-          Matter.Body.setVelocity(own, { x: SYNERGY.ricochetVx, y: -SYNERGY.ricochetVy });
-          const refund = ctx.powers.refund(SYNERGY.ricochetRefund);
-          ctx.emit({ type: 'synergy', kind: 'ricochet', x: own.position.x, y: own.position.y, refund });
-          ctx.message(`Snowball Ricochet! +${refund} Faith`);
-        }
-        return true;
-      }
-      if (Math.hypot(own.velocity.x, own.velocity.y) > SNOWBALL.smashSpeed) {
-        this.smash();
-        ctx.powers.sinkPillar(other);
-      }
+      resolvePillarBoulderHit(ctx, own, other, {
+        allowRicochet: true,
+        lastRicochetAt: this.lastRicochetAt,
+        smashSpeed: SNOWBALL.smashSpeed,
+        ricochetLabel: 'Snowball Ricochet',
+        onRicochet: (now) => {
+          this.lastRicochetAt = now;
+        },
+        onSmash: () => this.smash(),
+      });
       return true;
     }
     if (other.label === 'godBoulder' || other.label === 'boulder') {
@@ -244,9 +241,7 @@ export class GrowingSnowball implements Hazard {
             otherHazard.land(SYNERGY.bullseyeShockBonus);
             const midX = (own.position.x + other.position.x) / 2;
             const midY = (own.position.y + other.position.y) / 2;
-            const refund = ctx.powers.refund(SYNERGY.bullseyeRefund);
-            ctx.emit({ type: 'synergy', kind: 'bullseye', x: midX, y: midY, refund });
-            ctx.message(`Bullseye! +${refund} Faith`);
+            awardSynergy(ctx, 'bullseye', midX, midY, SYNERGY.bullseyeRefund, 'Bullseye');
           }
           return true;
         }

@@ -1,7 +1,7 @@
 import { REVIEW } from '../sim/config';
 import type { DeathKind } from '../sim/gary';
 import { DEFAULT_LEVEL_ID, type ReviewTargets, type SprintTargets } from '../sim/level';
-import type { PowerKind } from '../sim/powers';
+import { ALL_POWERS, type PowerKind } from '../sim/powers';
 
 const CAUSE_LABELS: Record<DeathKind, string> = {
   drowned: 'Pond dives',
@@ -176,7 +176,7 @@ function validSegmentArray(value: unknown): value is number[] {
   );
 }
 
-const VALID_POWERS: ReadonlySet<string> = new Set<PowerKind>(['gust', 'earth', 'boulder', 'nimbus']);
+const VALID_POWERS: ReadonlySet<string> = new Set<PowerKind>(ALL_POWERS);
 
 function validLoadoutArray(value: unknown): value is PowerKind[] {
   return (

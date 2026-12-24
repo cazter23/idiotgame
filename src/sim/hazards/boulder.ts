@@ -3,6 +3,7 @@ import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SKILL, SYNERGY, T
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
+import { awardSynergy, resolvePillarBoulderHit } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType, type RagdollLaunch, type Spawner } from './hazard';
 
 const isRock = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
@@ -195,20 +196,16 @@ export class RollingBoulder implements Hazard {
     // done its job and sinks straight away, so Gary isn't left waiting behind it. A rising pillar instead
     // ricochets a rolling boulder cleanly uphill and stays standing.
     if (other.label === 'pillar') {
-      if (!this.godMade && ctx.powers.isRisingPillar(other)) {
-        if (ctx.now - this.lastRicochetAt > 300) {
-          this.lastRicochetAt = ctx.now;
-          Matter.Body.setVelocity(own, { x: SYNERGY.ricochetVx, y: -SYNERGY.ricochetVy });
-          const refund = ctx.powers.refund(SYNERGY.ricochetRefund);
-          ctx.emit({ type: 'synergy', kind: 'ricochet', x: own.position.x, y: own.position.y, refund });
-          ctx.message(`Boulder Ricochet! +${refund} Faith`);
-        }
-        return true;
-      }
-      if (Math.hypot(own.velocity.x, own.velocity.y) > BOULDERS.smashSpeed) {
-        this.smash();
-        ctx.powers.sinkPillar(other);
-      }
+      resolvePillarBoulderHit(ctx, own, other, {
+        allowRicochet: !this.godMade,
+        lastRicochetAt: this.lastRicochetAt,
+        smashSpeed: BOULDERS.smashSpeed,
+        ricochetLabel: 'Boulder Ricochet',
+        onRicochet: (now) => {
+          this.lastRicochetAt = now;
+        },
+        onSmash: () => this.smash(),
+      });
       return true;
     }
     // A rock from the sky hitting another boulder hard smashes both: how you clear a slope. A boulder
@@ -231,9 +228,7 @@ export class RollingBoulder implements Hazard {
           if (bullseye) {
             const midX = (own.position.x + other.position.x) / 2;
             const midY = (own.position.y + other.position.y) / 2;
-            const refund = ctx.powers.refund(SYNERGY.bullseyeRefund);
-            ctx.emit({ type: 'synergy', kind: 'bullseye', x: midX, y: midY, refund });
-            ctx.message(`Bullseye! +${refund} Faith`);
+            awardSynergy(ctx, 'bullseye', midX, midY, SYNERGY.bullseyeRefund, 'Bullseye');
           }
           return true;
         }

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GarySkinId } from '../sim/citations';
 import { GaryAnimation, SIDE_YAW } from './gary-animation';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GARY, RAGDOLL } from '../sim/config';
@@ -16,7 +17,9 @@ const RAGDOLL_YAW = Math.PI / 2 - 0.45;
  * rig copies the sim's ragdoll, joint by joint.
  */
 export class GaryView {
-  readonly rig: GaryRig;
+  rig: GaryRig;
+  private skinId: GarySkinId = 'classic';
+  private reducedMotion = false;
   private shadow = new THREE.Mesh(new THREE.CircleGeometry(.52, 24),
     new THREE.MeshBasicMaterial({ color: 0x39253b, transparent: true, opacity: .28, depthWrite: false }));
   private titleTime = 0;
@@ -51,6 +54,26 @@ export class GaryView {
     this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
   }
 
+  setSkin(skinId: GarySkinId) {
+    if (skinId === this.skinId) return;
+    const facing = this.yaw < 0 ? -1 : 1;
+    this.unsquash.remove(this.rig.root);
+    this.rig = makeGary(skinId);
+    this.skinId = skinId;
+    this.unsquash.add(this.rig.root);
+    this.rig.root.add(this.stars);
+    this.stars.visible = false;
+    // Injury visibility belongs to the rig, so force the next update to reveal the sim's current total again.
+    this.shownInjuries = 0;
+    this.rig.root.updateMatrixWorld(true);
+    this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
+    this.reset(facing);
+  }
+
+  setReducedMotion(reducedMotion: boolean) {
+    this.reducedMotion = reducedMotion;
+  }
+
   /** World position of the top of his head (for speech bubbles). */
   headWorld(out: THREE.Vector3) {
     this.rig.head.getWorldPosition(out);
@@ -66,7 +89,8 @@ export class GaryView {
     this.endRagdoll(facing);
     const r = this.rig;
     r.body.scale.setScalar(1);
-    r.body.position.y = r.hat.rotation.x = r.bootL.rotation.x = r.bootR.rotation.x = 0;
+    r.body.position.y = r.bootL.rotation.x = r.bootR.rotation.x = 0;
+    r.hat.rotation.set(0, 0, 0);
     r.body.rotation.set(0, this.yaw, 0);
     r.thumbL.scale.z = 1;
     r.mouth.scale.set(1.3, 0.43, 0.16);
@@ -85,6 +109,8 @@ export class GaryView {
     const t = sim.now / 1000;
     const g = sim.gary;
     const r = this.rig;
+    const speed = Math.hypot(g.body.velocity.x, g.body.velocity.y);
+    r.skinExtras?.update(t, speed, this.reducedMotion);
 
     if (sim.ragdoll) {
       this.shadow.visible = false;

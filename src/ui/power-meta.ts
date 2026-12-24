@@ -1,5 +1,10 @@
 import { POWERS } from '../sim/config';
-import type { PowerKind } from '../sim/powers';
+import {
+  ALL_POWERS,
+  POWER_RETICLE_MODE,
+  type PowerKind,
+  type PowerReticleMode,
+} from '../sim/powers';
 import { icon } from './art';
 import { formatKeyLabel, type KeybindAction, type Keybinds } from './settings';
 
@@ -15,6 +20,12 @@ export interface PowerMeta {
   readonly gesture: 'drag' | 'spot';
   /** Whether touch players aim this power by tapping a spot on the trail. */
   readonly targeted: boolean;
+  /** World-space aiming reticle mode (mirrored from sim POWER_RETICLE_MODE). */
+  readonly reticleMode: PowerReticleMode;
+  /** CSS transform used to pulse the HUD/touch icon when this power activates. */
+  readonly pulseTransform: string;
+  /** Optional secondary CSS transform for follow-up triggers (e.g. Nimbus bounce). */
+  readonly secondaryPulseTransform?: string;
   /** Live base/spot Faith cost read from current ?tune values. */
   cost(): number;
   /** Live cost text for the HUD and touch controls. */
@@ -27,50 +38,62 @@ function gustMaxCost() {
   return Math.round(POWERS.gust.baseCost + POWERS.gust.maxStrength * POWERS.gust.costPerStrength);
 }
 
-export const POWER_META: readonly PowerMeta[] = [
-  {
+/** Exhaustive UI metadata registry keyed by PowerKind (compile error if a power is missing). */
+export const POWER_META_BY_KIND: Record<PowerKind, PowerMeta> = {
+  gust: {
     kind: 'gust',
     label: 'Gust',
     actionLabel: 'Gust of wind',
     gesture: 'drag',
     targeted: false,
+    reticleMode: POWER_RETICLE_MODE.gust,
+    pulseTransform: 'translateX(9px)',
     cost: () => POWERS.gust.baseCost,
     costLabel: () => `${POWERS.gust.baseCost}–${gustMaxCost()}`,
     icon: () => icon('gust'),
   },
-  {
+  earth: {
     kind: 'earth',
     label: 'Earth',
     actionLabel: 'Raise earth',
     keybindAction: 'earth',
     gesture: 'spot',
     targeted: true,
+    reticleMode: POWER_RETICLE_MODE.earth,
+    pulseTransform: 'translateY(-9px)',
     cost: () => POWERS.earth.cost,
     costLabel: () => String(POWERS.earth.cost),
     icon: () => icon('earth'),
   },
-  {
+  boulder: {
     kind: 'boulder',
     label: 'Boulder',
     actionLabel: 'Drop boulder',
     keybindAction: 'boulder',
     gesture: 'spot',
     targeted: true,
+    reticleMode: POWER_RETICLE_MODE.boulder,
+    pulseTransform: 'translateY(4px) scaleY(.8)',
     cost: () => POWERS.boulder.cost,
     costLabel: () => String(POWERS.boulder.cost),
     icon: () => icon('boulder'),
   },
-  {
+  nimbus: {
     kind: 'nimbus',
     label: 'Nimbus',
     actionLabel: 'Conjure nimbus',
     gesture: 'spot',
     targeted: true,
+    reticleMode: POWER_RETICLE_MODE.nimbus,
+    pulseTransform: 'scale(1.18, 0.84)',
+    secondaryPulseTransform: 'scale(1.22, 0.78)',
     cost: () => POWERS.nimbus.cost,
     costLabel: () => String(POWERS.nimbus.cost),
     icon: () => icon('nimbus'),
   },
-];
+};
+
+export const POWER_META: readonly PowerMeta[] = ALL_POWERS.map((kind) => POWER_META_BY_KIND[kind]);
 
 export type SpotPower = Exclude<PowerKind, 'gust'>;
 
@@ -85,7 +108,7 @@ export const SPOT_POWER_META: readonly SpotPowerMeta[] = POWER_META.filter(
 );
 
 export function getPowerMeta(kind: PowerKind): PowerMeta {
-  const meta = POWER_META.find((entry) => entry.kind === kind);
+  const meta = POWER_META_BY_KIND[kind];
   if (!meta) throw new Error(`Unknown power metadata: ${kind}`);
   return meta;
 }

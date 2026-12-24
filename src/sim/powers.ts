@@ -49,9 +49,26 @@ export interface NimbusPad {
 
 export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus';
 export type SpotPowerKind = Exclude<PowerKind, 'gust'>;
+export type PowerReticleMode = 'none' | 'ground-column' | 'sky-drop' | 'free-spot';
 
 /** Every Spot power available to equip alongside Gust. */
 export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus'];
+
+/** Single source of truth for every power in the game (Gust + all Spot powers). */
+export const ALL_POWERS: readonly PowerKind[] = ['gust', ...ALL_SPOT_POWERS];
+
+/** Exhaustive world-space reticle mode per power (consumed by both renderer and UI). */
+export const POWER_RETICLE_MODE: Record<PowerKind, PowerReticleMode> = {
+  gust: 'none',
+  earth: 'ground-column',
+  boulder: 'sky-drop',
+  nimbus: 'free-spot',
+};
+
+/** True when any power in the loadout uses a ground-column footprint & height guide reticle. */
+export function hasGroundColumnPower(loadout: readonly PowerKind[]): boolean {
+  return loadout.some((kind) => POWER_RETICLE_MODE[kind] === 'ground-column');
+}
 
 /** The default three-power kit for mountains that don't specify one. */
 export const DEFAULT_LOADOUT: readonly PowerKind[] = ['gust', 'earth', 'boulder'];

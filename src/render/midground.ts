@@ -7,6 +7,7 @@ import { BiomeMap, type BiomePalette } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toon, toonRamp, toonVertexColors, part } from './materials';
 import { seededRng } from './rng';
+import { getTheme } from './themes';
 
 type QualityLevel = 'low' | 'medium' | 'high';
 const _smokePos = new THREE.Vector3();
@@ -19,21 +20,6 @@ const midgroundByScene = new WeakMap<THREE.Scene, MidgroundView>();
 export function setMidgroundQualityForScene(scene: THREE.Scene, q: QualityLevel) {
   midgroundByScene.get(scene)?.setQuality(q);
 }
-
-const NEAR_TOP: BiomePalette = [0x5b9a7d, 0x6c7c7a, 0x8c97ad];
-const NEAR_LOW: BiomePalette = [0x4a8370, 0x58666a, 0x77839c];
-const FAR_TOP: BiomePalette = [0x6b9eb0, 0x7c90a4, 0x9ea7be];
-const FAR_LOW: BiomePalette = [0x57879c, 0x677b90, 0x8792aa];
-
-const STORM_NEAR_TOP: BiomePalette = [0x7e6576, 0x625a7a, 0x7a80a4];
-const STORM_NEAR_LOW: BiomePalette = [0x5d4a60, 0x4b4664, 0x646c90];
-const STORM_FAR_TOP: BiomePalette = [0x8b738f, 0x6e648a, 0x8a8eb2];
-const STORM_FAR_LOW: BiomePalette = [0x6a5978, 0x565076, 0x72789e];
-
-const GLACIER_NEAR_TOP: BiomePalette = [0x5d9cb4, 0x4a8ea6, 0x5b74a8];
-const GLACIER_NEAR_LOW: BiomePalette = [0x3d6e89, 0x326582, 0x3b4d7c];
-const GLACIER_FAR_TOP: BiomePalette = [0x79b8cb, 0x65a4bc, 0x738bb8];
-const GLACIER_FAR_LOW: BiomePalette = [0x558aa6, 0x477b9a, 0x4d608e];
 
 function buildRidgeBand(
   sim: Sim,
@@ -182,8 +168,7 @@ export class MidgroundView {
       return -3.55 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 4.8;
     };
 
-    const autumn = sim.level.visualTheme === 'autumn-storm';
-    const glacier = sim.level.visualTheme === 'glacier-aurora';
+    const mg = getTheme(sim.level.visualTheme).midground;
     const nearBand = buildRidgeBand(sim, biomes, {
       startX: minDomain - 1000,
       endX: maxDomain + 800,
@@ -192,8 +177,8 @@ export class MidgroundView {
       depth: 8,
       baseDrop: 20,
       heightAt: nearHeight,
-      topPalette: glacier ? GLACIER_NEAR_TOP : autumn ? STORM_NEAR_TOP : NEAR_TOP,
-      lowPalette: glacier ? GLACIER_NEAR_LOW : autumn ? STORM_NEAR_LOW : NEAR_LOW,
+      topPalette: mg.nearTop,
+      lowPalette: mg.nearLow,
       mat: this.nearMat,
     });
     const farBand = buildRidgeBand(sim, biomes, {
@@ -204,8 +189,8 @@ export class MidgroundView {
       depth: 10,
       baseDrop: 28,
       heightAt: farHeight,
-      topPalette: glacier ? GLACIER_FAR_TOP : autumn ? STORM_FAR_TOP : FAR_TOP,
-      lowPalette: glacier ? GLACIER_FAR_LOW : autumn ? STORM_FAR_LOW : FAR_LOW,
+      topPalette: mg.farTop,
+      lowPalette: mg.farLow,
       mat: this.farMat,
     });
     this.group.add(nearBand, farBand);
@@ -221,11 +206,11 @@ export class MidgroundView {
     const coneTop = new THREE.ConeGeometry(0.4, 1.15, 5);
     const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 5);
     const cragGeo = new THREE.ConeGeometry(0.85, 2.2, 4);
-    const meadowPineMat = toon(glacier ? 0x2a6978 : autumn ? 0x875842 : 0x417a69);
-    const alpinePineMat = toon(glacier ? 0x3b7b8c : autumn ? 0x364d6d : 0x4f6d69);
+    const meadowPineMat = toon(mg.meadowPineColor);
+    const alpinePineMat = toon(mg.alpinePineColor);
     const trunkMat = toon(0x56463b);
-    const alpineCragMat = toon(glacier ? 0x5c8ea6 : autumn ? 0x676d84 : 0x707b82);
-    const ridgeCragMat = toon(glacier ? 0x7caac2 : autumn ? 0x828ba8 : 0x909ab2);
+    const alpineCragMat = toon(mg.alpineCragColor);
+    const ridgeCragMat = toon(mg.ridgeCragColor);
 
     for (let sx = minDomain - 500; sx < maxDomain + 200; sx += 115 + r() * 145) {
       // Keep clear sightline around the waterfall and lookout tower.
@@ -310,7 +295,7 @@ export class MidgroundView {
       const body = part(bodyGeo, 0x6e4d3d, { outline: false, castShadow: false });
       body.castShadow = false;
       body.receiveShadow = false;
-      const roof = part(roofGeo, glacier ? 0xeaf6ff : 0x3d3b4c, { outline: false, castShadow: false });
+      const roof = part(roofGeo, mg.snowRoof ? 0xeaf6ff : 0x3d3b4c, { outline: false, castShadow: false });
       roof.rotation.y = Math.PI / 4;
       roof.position.y = 0.67;
       roof.castShadow = false;
@@ -387,12 +372,13 @@ export class MidgroundView {
       );
     }
 
-    if (waterfallX !== undefined) this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX), glacier);
+    if (waterfallX !== undefined)
+      this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX), mg.waterfallTint);
     if (towerX !== undefined) this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX));
     this.buildCloudSea(sim.level.summitX - 700, Math.max(sim.level.summitX + 900, maxDomain - 150), terrainAt, r);
   }
 
-  private buildWaterfall(waterfallX: number, crestY: number, glacier = false) {
+  private buildWaterfall(waterfallX: number, crestY: number, tint = 0x6bc7e6) {
     const x = toX(waterfallX);
     const height = 7.2;
     const mat = new THREE.ShaderMaterial({
@@ -400,7 +386,7 @@ export class MidgroundView {
       depthWrite: false,
       uniforms: {
         uTime: this.waterfallTime,
-        uBase: { value: new THREE.Color(glacier ? 0x62d6f0 : 0x6bc7e6) },
+        uBase: { value: new THREE.Color(tint) },
       },
       vertexShader: /* glsl */ `
         varying vec2 vUv;

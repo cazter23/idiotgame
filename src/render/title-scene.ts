@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { GarySkinId } from '../sim/citations';
 import { bakeStatic } from './bake';
 import { makeGary } from './gary-model';
 import { makeContactShadow, part, toon } from './materials';
@@ -307,6 +308,9 @@ export class TitleScene {
   private peak = mountain(0x85bce7, 0x5895d1, this.ownedMaterials);
   private clouds: THREE.Group[] = [];
   private gary = makeGary();
+  private skinId: GarySkinId = 'classic';
+  private reducedMotion = false;
+  private wardrobePreviewActive = false;
   private friend = makeMarmot();
   private time = 0;
   private disposed = false;
@@ -471,6 +475,11 @@ export class TitleScene {
     this.retainedGeometries.add(garyShadow.geometry);
     friend.root.position.set(1, 0, -0.09);
     friend.root.rotation.y = 1.23;
+    this.applyGaryRestPose();
+  }
+
+  private applyGaryRestPose() {
+    const gary = this.gary;
     gary.body.rotation.y = 1.22;
     gary.hipL.rotation.x = 0.33;
     gary.hipR.rotation.x = -0.32;
@@ -478,6 +487,34 @@ export class TitleScene {
     gary.mouth.scale.y = 0.94;
     gary.pupilL.position.y += 0.016;
     gary.pupilR.position.y += 0.016;
+  }
+
+  setSkin(skinId: GarySkinId, celebrate = false) {
+    if (skinId === this.skinId && !celebrate) return;
+    if (skinId !== this.skinId) {
+      this.stage.remove(this.gary.root);
+      this.gary = makeGary(skinId);
+      this.skinId = skinId;
+      this.gary.root.traverse((object) => {
+        const mesh = object as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
+      });
+      this.applyGaryRestPose();
+      this.stage.add(this.gary.root);
+    }
+    if (celebrate && !this.reducedMotion) {
+      this.garyPokeKind = 'spin';
+      this.garyPoke = 0.65;
+    }
+  }
+
+  setReducedMotion(reducedMotion: boolean) {
+    this.reducedMotion = reducedMotion;
+  }
+
+  /** Frames Gary in the open right half while the title Wardrobe clipboard is docked left. */
+  setWardrobePreview(active: boolean) {
+    this.wardrobePreviewActive = active;
   }
 
   /** Free every GPU resource owned by the title diorama (called when gameplay starts). */
@@ -704,7 +741,7 @@ export class TitleScene {
     camera.updateMatrixWorld();
     sky.scale.set(h / 5, h / 5, 1);
     this.backdrop.scale.set(5 * aspect, 5, 1);
-    stage.position.set(w * 0.155 + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
+    stage.position.set(w * (this.wardrobePreviewActive ? 0.22 : 0.155) + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
     sun.position.set(5 * aspect * 0.37, 1.84, -31);
     const sunP = this.sunPoke > 0 ? 1 - this.sunPoke : 0;
     sun.scale.setScalar(1 + Math.sin(sunP * Math.PI) * 0.16);
@@ -936,6 +973,7 @@ export class TitleScene {
     g.eyeL.scale.x = g.eyeR.scale.x = eyeX;
     g.eyeL.scale.y = g.eyeR.scale.y = g.pupilL.scale.y = g.pupilR.scale.y = eyeY;
     g.pupilL.scale.x = g.pupilR.scale.x = 1;
+    g.skinExtras?.update(t, 0, this.reducedMotion);
 
     // Marmot idle copying, cursor tracking, teeter alarm and gust lean.
     let fRootY = Math.abs(Math.sin(marmotP * Math.PI * 2)) * 0.12;

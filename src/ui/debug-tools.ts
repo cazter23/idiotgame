@@ -7,7 +7,9 @@ import { BEAR, GARY, GOAT, SYNERGY, WIND } from '../sim/config';
 import type { DeathKind } from '../sim/gary';
 import { Bear, Beehive, Goat, Pond } from '../sim/hazards';
 import { LEVELS, type GameMode } from '../sim/level';
+import { GARY_SKINS, type GarySkinId } from '../sim/citations';
 import type { Sim } from '../sim/sim';
+import type { CareerStore } from './career-store';
 import type { Renderer } from '../render/renderer';
 import { buildLevelBookmarks, stepBookmark, type DebugBookmark } from './debug-bookmarks';
 import './debug-tools.css';
@@ -118,6 +120,7 @@ export interface DebugToolsOptions {
   selectMode: (mode: GameMode, official: boolean) => void;
   openTune: () => void;
   clearRecords: () => void;
+  career?: CareerStore;
 }
 
 /** The debug drawer, telemetry bar and 2D physics/radii overlay. */
@@ -414,7 +417,43 @@ export class DebugTools {
     this.statusEl = el('div', 'debug-status', actions);
     this.statusEl.textContent = 'Sky console ready';
 
-    // 4) Hotkeys Reference
+    // 4) Wardrobe (cosmetic previews do not change physics; Unlock All is already debug-tainted).
+    if (opts.career) {
+      const career = opts.career;
+      const wardrobe = section(this.drawer, 'Wardrobe', 'sparkles', 'wardrobe', false);
+      const skinRow = el('div', 'debug-row', wardrobe);
+      el('span', 'debug-label', skinRow).textContent = 'Gary skin';
+      const skinSelect = el('select', 'debug-select', skinRow);
+      skinSelect.setAttribute('aria-label', 'Preview Gary skin');
+      for (const skin of GARY_SKINS) {
+        const option = el('option', '', skinSelect);
+        option.value = skin.id;
+        option.textContent = skin.name;
+      }
+      skinSelect.value = career.equippedSkin;
+      career.subscribe((state) => {
+        skinSelect.value = state.equippedSkin;
+      });
+      skinSelect.addEventListener('change', () => {
+        const skinId = skinSelect.value as GarySkinId;
+        opts.getRenderer().setGarySkin(skinId);
+        this.status(`Previewing ${GARY_SKINS.find((skin) => skin.id === skinId)?.name ?? skinId}`);
+      });
+      const careerButtons = el('div', 'debug-pills debug-util-row', wardrobe);
+      const unlock = iconButton(careerButtons, 'debug-btn', 'trophy', 'Unlock all');
+      unlock.addEventListener('click', () => {
+        career.unlockAll();
+        this.status('All Citations and skins unlocked');
+      });
+      const reset = iconButton(careerButtons, 'debug-btn debug-btn-danger', 'trash', 'Reset citations');
+      reset.addEventListener('click', () => {
+        career.reset();
+        skinSelect.value = 'classic';
+        this.status('Wardrobe and Citations reset');
+      });
+    }
+
+    // 5) Hotkeys Reference
     const hotkeys = section(this.drawer, 'Hotkeys Reference', 'keys', 'hotkeys', false);
     const grid = el('div', 'debug-hotkeys', hotkeys);
     for (const [keys, desc] of HOTKEYS) {

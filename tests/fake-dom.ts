@@ -52,6 +52,8 @@ export class FakeElement {
   tabIndex = 0;
   scrollLeft = 0;
   scrollTop = 0;
+  scrollHeight = 100;
+  clientHeight = 100;
   clientWidth = 960;
   offsetLeft = 0;
   offsetWidth = 240;
@@ -141,6 +143,7 @@ export class FakeElement {
   focus() {
     const doc = (globalThis as { document?: { activeElement?: unknown } }).document;
     if (doc) doc.activeElement = this;
+    this.trigger('focus');
   }
   blur() {
     const doc = (globalThis as { document?: { activeElement?: unknown } }).document;
@@ -175,6 +178,10 @@ export class FakeElement {
   scrollTo(options: { left?: number } | number = {}) {
     if (typeof options === 'number') this.scrollLeft = options;
     else if (typeof options.left === 'number') this.scrollLeft = options.left;
+  }
+  readonly scrollIntoViewCalls: Array<{ block?: string; behavior?: string }> = [];
+  scrollIntoView(options: { block?: string; behavior?: string } = {}) {
+    this.scrollIntoViewCalls.push(options);
   }
   getContext(kind: string) { return kind === '2d' ? canvasContext : null; }
 }

@@ -2,25 +2,10 @@ import * as THREE from 'three';
 import type { LevelVisualTheme } from '../../sim/level';
 import { outline, part, toon, toonVertexColors } from '../materials';
 import { cloneAsset, type AssetId } from '../assets';
+import { getTheme } from '../themes';
 import { COLORS, facet, snowPart, SNOW_LUMP, type DecorStyle } from './shared';
 
 // ------------------------------------------------------------------ Trees, rocks & snow
-
-const PINE_PALETTE = [0x2f7d44, 0x3b8c4a, 0x4b9944] as const;
-/** Hardy high-altitude pines: darker and bluer than the meadow's. */
-const ALPINE_PINE_PALETTE = [0x2c6a4e, 0x35755a, 0x3d7d55] as const;
-/** Frost-dusted pines on the ridge. */
-const FROSTED_PINE_PALETTE = [0x5d8c7c, 0x6b9888, 0x789f8c] as const;
-const BIRCH_PALETTE = [0x67b344, 0x7ac24b] as const;
-
-/** Autumn-storm theme palettes: blue-slate evergreens and golden/amber birches. */
-const STORM_PINE_PALETTE = [0x2d4b73, 0x34557e, 0x264166] as const;
-const STORM_FROSTED_PINE_PALETTE = [0x4c6e92, 0x5a7ba0, 0x6787aa] as const;
-const STORM_BIRCH_PALETTE = [0xe3a830, 0xd48328] as const;
-
-/** Glacier-aurora theme palettes: crisp snow-capped teal pines. */
-const GLACIER_PINE_PALETTE = [0x1f6270, 0x267482, 0x1a5364] as const;
-const GLACIER_FROSTED_PINE_PALETTE = [0x3d8292, 0x4c93a3, 0x5ba0ae] as const;
 
 /**
  * Trees. 'pine' and 'birch' grow in the meadow, 'alpine' pines higher up, 'frosted' pines (with a snowy tip)
@@ -34,31 +19,19 @@ export function makeTree(
   style?: DecorStyle,
   theme: LevelVisualTheme = 'sunny',
 ) {
-  const autumn = theme === 'autumn-storm';
-  const glacier = theme === 'glacier-aurora';
+  const sc = getTheme(theme).scenery;
   const pines: AssetId[] = ['pine1', 'pine2', 'pine3'];
   const assetId: AssetId = kind === 'birch' ? 'birch' : kind === 'dead' ? 'deadTree' : pines[variant % pines.length];
   const colorIdx = Math.abs(Math.floor(hue * 100) + variant);
-  const palette = glacier
-    ? kind === 'frosted'
-      ? GLACIER_FROSTED_PINE_PALETTE
-      : GLACIER_PINE_PALETTE
-    : autumn
-      ? kind === 'frosted'
-        ? STORM_FROSTED_PINE_PALETTE
-        : STORM_PINE_PALETTE
-      : kind === 'alpine'
-        ? ALPINE_PINE_PALETTE
-        : kind === 'frosted'
-          ? FROSTED_PINE_PALETTE
-          : PINE_PALETTE;
+  const palette =
+    kind === 'frosted' ? sc.frostedPinePalette : kind === 'alpine' ? sc.alpinePinePalette : sc.pinePalette;
   const materialOverrides: Record<string, { color?: number; emissive?: number }> | undefined =
     kind === 'pine' || kind === 'alpine' || kind === 'frosted'
       ? { Green: { color: palette[colorIdx % palette.length] } }
       : kind === 'birch'
         ? {
-            Green: { color: (autumn ? STORM_BIRCH_PALETTE : BIRCH_PALETTE)[colorIdx % 2] },
-            DarkGreen: { color: autumn ? 0xb86220 : 0x4b8f38 },
+            Green: { color: sc.birchPalette[colorIdx % sc.birchPalette.length] },
+            DarkGreen: { color: sc.birchDarkColor },
           }
         : undefined;
 
@@ -71,7 +44,9 @@ export function makeTree(
     materialOverrides,
   });
   if (model) {
-    if (kind === 'frosted' || (autumn && kind === 'alpine') || (glacier && kind !== 'dead')) addSnowTip(model, style);
+    if (kind === 'frosted' || (sc.snowTipAlpine && kind === 'alpine') || (sc.snowCoveredProps && kind !== 'dead')) {
+      addSnowTip(model, style);
+    }
     return model;
   }
 
@@ -110,7 +85,7 @@ export function makeRock(
   const tall = variant % 3 === 0;
   const assetId: AssetId = mossy ? (tall ? 'rockMoss1' : 'rockMoss4') : tall ? 'rock1' : 'rock3';
   const overrides: Record<string, { color?: number }> = {};
-  if (mossy) overrides.Green = { color: theme === 'autumn-storm' ? 0x9c7b38 : 0x5cad44 };
+  if (mossy) overrides.Green = { color: getTheme(theme).scenery.mossColor };
   if (tone !== undefined) overrides.Rock = { color: tone };
   const model = cloneAsset(assetId, {
     height: (tall ? 0.72 : 0.92) * scale,
@@ -160,7 +135,7 @@ export function makeSnowDrift(scale: number, style?: DecorStyle) {
   return g;
 }
 
-// Shared unit geometries for glacier-aurora exclusive backdrop props (baked cleanly into chunks).
+// Shared unit geometries for glacial exclusive backdrop props (baked cleanly into chunks).
 const ICE_SPIRE_GEO = facet(new THREE.ConeGeometry(0.42, 1.85, 5));
 const SKI_FENCE_POST_GEO = new THREE.BoxGeometry(0.11, 1.05, 0.11);
 const SKI_FENCE_RAIL_GEO = new THREE.BoxGeometry(1.38, 0.11, 0.06);
@@ -243,8 +218,6 @@ function addSnowTip(tree: THREE.Object3D, style?: DecorStyle) {
 
 const SNOW_TIP = facet(new THREE.ConeGeometry(1, 1, 7));
 
-const BROADLEAF_PALETTE = [0x5fae45, 0x6dbb4c, 0x52a23f, 0x7cc251] as const;
-const AUTUMN_BROADLEAF_PALETTE = [0xd98e2b, 0xc8552a, 0xb5342b, 0xe0aa38] as const;
 const BROADLEAF = {
   trunk: new THREE.CylinderGeometry(0.09, 0.15, 1, 7),
   branch: new THREE.CylinderGeometry(0.045, 0.07, 0.62, 6),
@@ -288,7 +261,7 @@ export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle
   fork.rotation.z = -forkSide * 0.58;
   g.add(fork);
 
-  const pal = theme === 'autumn-storm' ? AUTUMN_BROADLEAF_PALETTE : BROADLEAF_PALETTE;
+  const pal = getTheme(theme).scenery.broadleafPalette;
   const base = new THREE.Color(pal[variant % pal.length]);
   const sunlit = base.clone().offsetHSL(-0.015, 0.05, 0.09).getHex();
   const shaded = base.clone().offsetHSL(0.02, -0.02, -0.08).getHex();
@@ -357,20 +330,20 @@ export function makeGrassTuft(scale: number, color = 0x5cb844) {
 }
 
 export function makeFlowers(scale: number, theme: LevelVisualTheme = 'sunny') {
-  const autumn = theme === 'autumn-storm';
+  const fc = getTheme(theme).scenery.flowerColors;
   const model = cloneAsset('flowers', {
     height: 0.42 * scale,
     baked: true,
     outline: false,
     castShadow: false,
     materialOverrides: {
-      Green: { color: autumn ? 0x9b7232 : 0x54ad42 },
-      Yellow: { color: autumn ? 0xffb732 : 0xffd54f },
-      Cyan: { color: autumn ? 0xe86b3a : 0x80d8ff },
+      Green: { color: fc.green },
+      Yellow: { color: fc.yellow },
+      Cyan: { color: fc.cyan },
     },
   });
   if (model) return model;
-  return makeGrassTuft(scale, autumn ? 0xc48a34 : 0x5cb844);
+  return makeGrassTuft(scale, fc.fallback);
 }
 
 export function makeLilypad(scale: number) {

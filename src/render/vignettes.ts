@@ -1,15 +1,197 @@
 import * as THREE from 'three';
 import { POWERS } from '../sim/config';
-import { buildLevel, type LevelDef } from '../sim/level';
+import { buildLevel, type LevelDef, type MarmotGag, type SceneryPropDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
 import { BiomeMap, biomeInk } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { part, toon, toonRamp } from './materials';
-import { makeCampPack, makeRock, makeSign, makeSnowyRock, makeStump, makeTree, type DecorStyle } from './models';
+import {
+  MARMOT_GAG_BUILDERS,
+  makeCampPack,
+  makeRock,
+  makeSign,
+  makeSnowyRock,
+  makeStump,
+  makeTree,
+  type DecorStyle,
+} from './models';
+
+export { MARMOT_GAG_BUILDERS };
 
 export interface ClearZone {
   x: number;
   radius: number;
+}
+
+export interface PropBuildArgs {
+  readonly decor: THREE.Group;
+  readonly group: THREE.Group;
+  readonly terrainY: (sx: number) => number;
+  readonly style: DecorStyle;
+  readonly ctx: PropBuildCtx;
+  readonly incidentBoards: IncidentBoardState[];
+}
+
+export interface PropRegistryEntry<P extends SceneryPropDef = SceneryPropDef> {
+  readonly clearRadius: number;
+  readonly clearCenter?: (p: P) => number;
+  readonly build: (p: P, args: PropBuildArgs) => void;
+}
+
+export type PropRegistry = {
+  readonly [K in SceneryPropDef['kind']]: PropRegistryEntry<Extract<SceneryPropDef, { kind: K }>>;
+};
+
+export interface MarmotGagPose {
+  hop: number;
+  rotX: number;
+  rotZ: number;
+  headX: number;
+  headY: number;
+  leftX: number;
+  rightX: number;
+  leftZ: number;
+  rightZ: number;
+}
+
+export interface MarmotGagAnimInput {
+  readonly t: number;
+  readonly x: number;
+  readonly facing: 1 | -1;
+  readonly near: boolean;
+  readonly beanie: boolean;
+  readonly prop?: THREE.Group;
+}
+
+/** Exhaustive marmot gag animation registry keyed by MarmotGag (mutates reusable `out` pose; zero allocations). */
+export const MARMOT_GAG_ANIMATORS: Record<MarmotGag, (input: MarmotGagAnimInput, out: MarmotGagPose) => void> = {
+  sketch({ t, x, facing, near }, out) {
+    // Scribbles notes on his clipboard, then perks up and points at the sun when Gary passes.
+    const p = t * (near ? 3.2 : 2.1) + x * 0.01;
+    out.leftX = near ? -1.45 : -1.15;
+    out.leftZ = -0.35;
+    out.rightX = near ? -2.35 + Math.sin(p) * 0.16 : -1.25 + Math.sin(p * 3.4) * 0.18;
+    out.rightZ = near ? 0.25 : -0.18 + Math.cos(p * 3.4) * 0.12;
+    out.headX = near ? -0.34 + Math.sin(p) * 0.08 : 0.18 + Math.sin(p * 2) * 0.05;
+    out.headY = near ? 0.28 * facing : Math.sin(p) * 0.12;
+    out.hop = near ? Math.abs(Math.sin(p)) * 0.025 : 0;
+  },
+  practiceHop({ t, x, near }, out) {
+    // Enthusiastic little practice jumps with his leaf cap & twig pack.
+    const p = t * (near ? 5.6 : 3.6) + x * 0.01;
+    const jump = Math.max(0, Math.sin(p));
+    out.hop = jump * jump * (near ? 0.2 : 0.11);
+    out.rotX = -jump * 0.14;
+    out.leftX = -1.3 - jump * 1.15;
+    out.rightX = -1.3 - jump * 1.15;
+    out.leftZ = -0.22 - jump * 0.25;
+    out.rightZ = 0.22 + jump * 0.25;
+    out.headX = -0.18 - jump * 0.16;
+    out.headY = Math.sin(p * 0.5) * 0.18;
+  },
+  miniShrine({ t, x, facing, near }, out) {
+    // Matching red beanie beside his tiny Gary shrine: joyful double-paw cheer.
+    const p = t * (near ? 5.4 : 2.8) + x * 0.01;
+    out.hop = Math.abs(Math.sin(p)) * (near ? 0.08 : 0.03);
+    out.leftX = -2.45 + Math.sin(p) * 0.34;
+    out.rightX = -2.45 + Math.sin(p + 0.35) * 0.34;
+    out.leftZ = -0.36;
+    out.rightZ = 0.36;
+    out.headX = -0.16 + Math.sin(p) * 0.12;
+    out.headY = Math.sin(p * 0.5) * 0.22 * facing;
+  },
+  honeyHeist({ t, x, near, prop }, out) {
+    // Clutches the stolen honey jar while ducking nervously from the orbiting bee.
+    const p = t * (near ? 4.8 : 3.1) + x * 0.01;
+    out.leftX = -0.88;
+    out.rightX = -0.88;
+    out.leftZ = 0.34;
+    out.rightZ = -0.34;
+    out.headX = 0.16 + Math.sin(p * 1.6) * 0.12;
+    out.headY = Math.cos(p) * 0.42;
+    out.rotZ = Math.sin(p * 0.8) * 0.08;
+    if (prop) {
+      prop.rotation.y = p * 1.35;
+      prop.position.y = 0.86 + Math.sin(p * 2.5) * 0.07;
+    }
+  },
+  sled({ t, x, near }, out) {
+    // Perched on a wooden toboggan at the Ice Luge crest, rocking eagerly forward!
+    const p = t * (near ? 4.4 : 2.5) + x * 0.01;
+    const rock = Math.sin(p);
+    out.rotX = 0.16 + rock * (near ? 0.16 : 0.09);
+    out.hop = 0.07 + Math.max(0, rock) * 0.03;
+    out.leftX = -2.25 + rock * 0.28;
+    out.rightX = -2.25 - rock * 0.2;
+    out.leftZ = -0.32;
+    out.rightZ = 0.32;
+    out.headX = -0.24 - rock * 0.1;
+    out.headY = Math.sin(p * 0.5) * 0.15;
+  },
+  staticSummit({ t, x, near }, out) {
+    // Lightning-frizzy summit survivor shivering proudly while waving a bent mini-flag.
+    const p = t * (near ? 4.8 : 3.0) + x * 0.01;
+    const shiver = Math.sin(t * 36 + x) * (near ? 0.055 : 0.032);
+    out.rotZ = shiver;
+    out.leftX = -1.2 + Math.sin(p) * 0.18;
+    out.leftZ = -0.18;
+    out.rightX = -2.35 + Math.sin(p * 1.4) * 0.38;
+    out.rightZ = 0.34 + Math.cos(p * 1.4) * 0.12;
+    out.headX = -0.15 + Math.sin(p) * 0.08;
+    out.headY = shiver * 1.4;
+    out.hop = Math.abs(Math.sin(p)) * (near ? 0.045 : 0.015);
+  },
+  snowboard({ t, x, near }, out) {
+    // Carves side-to-side on his glacier snowboard with arms out for balance.
+    const p = t * (near ? 4.2 : 2.6) + x * 0.01;
+    const carve = Math.sin(p);
+    out.rotZ = carve * (near ? 0.24 : 0.14);
+    out.hop = 0.05 + Math.abs(carve) * (near ? 0.06 : 0.025);
+    out.leftX = -1.65 + carve * 0.3;
+    out.rightX = -1.65 - carve * 0.3;
+    out.leftZ = -0.58;
+    out.rightZ = 0.58;
+    out.headX = -0.14;
+    out.headY = carve * 0.32;
+  },
+  marshmallow({ t, x, near }, out) {
+    // Bobs his marshmallow stick over the tiny thermal steam vent.
+    const p = t * (near ? 3.8 : 2.2) + x * 0.01;
+    out.leftX = -1.1;
+    out.leftZ = -0.2;
+    out.rightX = -1.55 + Math.sin(p) * 0.18;
+    out.rightZ = 0.24 + Math.cos(p * 0.5) * 0.08;
+    out.headX = 0.14 + Math.sin(p) * 0.08;
+    out.headY = 0.28 + Math.sin(p * 0.5) * 0.1;
+    out.hop = near ? Math.abs(Math.sin(p)) * 0.035 : 0;
+  },
+  auroraCheer({ t, x, facing, near }, out) {
+    // Holds his glowing golden lantern high toward the aurora while cheering Gary home.
+    const p = t * (near ? 5.2 : 3.0) + x * 0.01;
+    out.hop = Math.abs(Math.sin(p)) * (near ? 0.095 : 0.035);
+    out.leftX = -2.25 + Math.sin(p) * 0.28;
+    out.leftZ = -0.35;
+    out.rightX = -2.72 + Math.sin(p * 0.7) * 0.14;
+    out.rightZ = 0.28;
+    out.headX = -0.32 + Math.sin(p) * 0.08;
+    out.headY = Math.sin(p * 0.5) * 0.24 * facing;
+  },
+};
+
+/** Fallback cheering/idle pose for a marmot cameo without a scene-specific gag. */
+export function animateDefaultMarmot({ t, x, facing, near, beanie }: MarmotGagAnimInput, out: MarmotGagPose): void {
+  const cheer = near && beanie;
+  const pace = cheer ? 2.35 : near ? 1.55 : 0.95;
+  const p = t * 2.2 * pace + x * 0.01;
+  const swing = cheer ? 0.32 : near ? 0.18 : 0.1;
+  out.leftX = (cheer ? -2.45 : -2.08) + Math.sin(p) * swing;
+  out.rightX = (cheer ? -2.45 : -2.36) + Math.sin(p + (cheer ? 0.3 : Math.PI / 2)) * swing;
+  const spread = cheer ? 0.34 : near ? 0.2 : 0.12;
+  out.leftZ = -spread - Math.sin(p * 0.5) * 0.04;
+  out.rightZ = spread + Math.sin(p * 0.5 + 0.4) * 0.04;
+  out.headX = -0.1 + Math.sin(p * 0.8) * (near ? 0.12 : 0.06);
+  out.headY = Math.sin(p * 0.45) * (near ? 0.2 : 0.1) * facing;
+  out.hop = cheer ? Math.abs(Math.sin(p)) * 0.05 : Math.sin(p * 0.8) * 0.012;
 }
 
 /** Clear zones around a level's signs, props, chutes, biome cairns, and summit so random trees stay out of the way. */
@@ -17,50 +199,8 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   const zones: ClearZone[] = [];
   for (const s of level.signs ?? []) zones.push({ x: s.x, radius: 95 });
   for (const p of level.props ?? []) {
-    switch (p.kind) {
-      case 'picnic':
-      case 'crate': {
-        const center = p.stumpX !== undefined ? (p.x + p.stumpX) * 0.5 : p.x;
-        zones.push({ x: center, radius: 90 });
-        break;
-      }
-      case 'snappedTrunk':
-        zones.push({ x: p.x, radius: 80 });
-        break;
-      case 'cairn':
-        zones.push({ x: p.x, radius: 75 });
-        break;
-      case 'incidentBoard':
-        zones.push({ x: p.x, radius: 95 });
-        break;
-      case 'clawedPost':
-        zones.push({ x: p.x, radius: 85 });
-        break;
-      case 'singedGear':
-        zones.push({ x: p.x, radius: 80 });
-        break;
-      case 'flattenedCamp':
-        zones.push({ x: p.x, radius: 95 });
-        break;
-      case 'bentSign':
-        zones.push({ x: p.x, radius: 80 });
-        break;
-      case 'oldShrine':
-        zones.push({ x: p.x, radius: 88 });
-        break;
-      case 'closedBarrier':
-        zones.push({ x: p.x, radius: 95 });
-        break;
-      case 'brokenSled':
-        zones.push({ x: p.x, radius: 85 });
-        break;
-      case 'slalomGate':
-        zones.push({ x: p.x, radius: 85 });
-        break;
-      case 'hikerSnowman':
-        zones.push({ x: p.x, radius: 90 });
-        break;
-    }
+    const entry = PROP_REGISTRY[p.kind] as PropRegistryEntry<typeof p>;
+    zones.push({ x: entry.clearCenter ? entry.clearCenter(p) : p.x, radius: entry.clearRadius });
   }
   const minX = level.surface[1].x;
   const maxX = level.surface[level.surface.length - 2].x;
@@ -93,9 +233,6 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   }
   return zones;
 }
-
-/** Clear zones for the default tutorial level (used by unit tests). */
-export const VIGNETTE_CLEAR_ZONES: readonly ClearZone[] = vignetteClearZones(buildLevel());
 
 function styleAt(sx: number, biomes: BiomeMap, castShadow = true): DecorStyle {
   return { outline: 0.015, ink: biomeInk(biomes.at(sx)), castShadow };
@@ -780,6 +917,111 @@ export interface VignettesView {
   dispose(): void;
 }
 
+/** Exhaustive storytelling prop registry (clear zone + 3D builder per SceneryPropDef['kind']). */
+export const PROP_REGISTRY: PropRegistry = {
+  picnic: {
+    clearRadius: 90,
+    clearCenter: (p) => (p.stumpX !== undefined ? (p.x + p.stumpX) * 0.5 : p.x),
+    build(p, { decor, terrainY, style }) {
+      if (p.stumpX !== undefined) {
+        const stump = makeStump(1.05, style);
+        stump.position.set(toX(p.stumpX), terrainY(p.stumpX) - 0.04, -4.3);
+        stump.rotation.y = 0.6;
+        decor.add(stump);
+      }
+      addPicnicClue(decor, toX(p.x), terrainY(p.x), -3.9, style);
+    },
+  },
+  crate: {
+    clearRadius: 90,
+    clearCenter: (p) => (p.stumpX !== undefined ? (p.x + p.stumpX) * 0.5 : p.x),
+    build(p, { decor, terrainY, style }) {
+      addSupplyCrate(decor, toX(p.x), terrainY(p.x), -4.0, style);
+      if (p.stumpX !== undefined) {
+        const stump = makeStump(0.95, style);
+        stump.position.set(toX(p.stumpX), terrainY(p.stumpX) - 0.04, -4.25);
+        stump.rotation.y = -0.7;
+        decor.add(stump);
+      }
+    },
+  },
+  snappedTrunk: {
+    clearRadius: 80,
+    build(p, { decor, terrainY, style }) {
+      addSnappedTrunk(decor, toX(p.x), terrainY(p.x), -3.9, style, p.tone);
+    },
+  },
+  cairn: {
+    clearRadius: 75,
+    build(p, { decor, terrainY, style }) {
+      addCairn(decor, toX(p.x), terrainY(p.x), -3.8, p.tone ?? 0x93908c, style, 1.05);
+    },
+  },
+  incidentBoard: {
+    clearRadius: 95,
+    build(p, { decor, group, terrainY, style, ctx, incidentBoards }) {
+      incidentBoards.push(addIncidentBoard(decor, group, toX(p.x), terrainY(p.x), -3.92, style, ctx));
+    },
+  },
+  clawedPost: {
+    clearRadius: 85,
+    build(p, { decor, terrainY, style, ctx }) {
+      addClawedPost(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  singedGear: {
+    clearRadius: 80,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSingedGear(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx, p.tone);
+    },
+  },
+  flattenedCamp: {
+    clearRadius: 95,
+    build(p, { decor, terrainY, style, ctx }) {
+      addFlattenedCamp(decor, toX(p.x), terrainY(p.x), -4.0, style, ctx);
+    },
+  },
+  bentSign: {
+    clearRadius: 80,
+    build(p, { decor, terrainY, style, ctx }) {
+      addBentSign(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  oldShrine: {
+    clearRadius: 88,
+    build(p, { decor, terrainY, style, ctx }) {
+      addOldShrine(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx, p.tone);
+    },
+  },
+  closedBarrier: {
+    clearRadius: 95,
+    build(p, { decor, terrainY, style, ctx }) {
+      addClosedBarrier(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  brokenSled: {
+    clearRadius: 85,
+    build(p, { decor, terrainY, style, ctx }) {
+      addBrokenSled(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  slalomGate: {
+    clearRadius: 85,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSlalomGate(decor, toX(p.x), terrainY(p.x), -3.92, style, ctx, p.color);
+    },
+  },
+  hikerSnowman: {
+    clearRadius: 90,
+    build(p, { decor, terrainY, style, ctx }) {
+      addHikerSnowman(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+};
+
+/** Clear zones for the default tutorial level (used by unit tests). */
+export const VIGNETTE_CLEAR_ZONES: readonly ClearZone[] = vignetteClearZones(buildLevel());
+
 /**
  * Handcrafted environmental storytelling vignettes kept behind z = -3.7 so they
  * never collide with Gary (z = 0), shrines (-1.3), graves (-1.95), spooked bears (-2.65),
@@ -813,48 +1055,8 @@ export function buildVignettes(
 
   // Handcrafted storytelling props defined by the level.
   for (const p of level.props ?? []) {
-    const st = styleAt(p.x, biomes, true);
-    if (p.kind === 'picnic') {
-      if (p.stumpX !== undefined) {
-        const stump = makeStump(1.05, st);
-        stump.position.set(toX(p.stumpX), terrainY(p.stumpX) - 0.04, -4.3);
-        stump.rotation.y = 0.6;
-        decor.add(stump);
-      }
-      addPicnicClue(decor, toX(p.x), terrainY(p.x), -3.9, st);
-    } else if (p.kind === 'crate') {
-      addSupplyCrate(decor, toX(p.x), terrainY(p.x), -4.0, st);
-      if (p.stumpX !== undefined) {
-        const stump = makeStump(0.95, st);
-        stump.position.set(toX(p.stumpX), terrainY(p.stumpX) - 0.04, -4.25);
-        stump.rotation.y = -0.7;
-        decor.add(stump);
-      }
-    } else if (p.kind === 'snappedTrunk') {
-      addSnappedTrunk(decor, toX(p.x), terrainY(p.x), -3.9, st, p.tone);
-    } else if (p.kind === 'cairn') {
-      addCairn(decor, toX(p.x), terrainY(p.x), -3.8, p.tone ?? 0x93908c, st, 1.05);
-    } else if (p.kind === 'incidentBoard') {
-      incidentBoards.push(addIncidentBoard(decor, group, toX(p.x), terrainY(p.x), -3.92, st, ctx));
-    } else if (p.kind === 'clawedPost') {
-      addClawedPost(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
-    } else if (p.kind === 'singedGear') {
-      addSingedGear(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx, p.tone);
-    } else if (p.kind === 'flattenedCamp') {
-      addFlattenedCamp(decor, toX(p.x), terrainY(p.x), -4.0, st, ctx);
-    } else if (p.kind === 'bentSign') {
-      addBentSign(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
-    } else if (p.kind === 'oldShrine') {
-      addOldShrine(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx, p.tone);
-    } else if (p.kind === 'closedBarrier') {
-      addClosedBarrier(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
-    } else if (p.kind === 'brokenSled') {
-      addBrokenSled(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
-    } else if (p.kind === 'slalomGate') {
-      addSlalomGate(decor, toX(p.x), terrainY(p.x), -3.92, st, ctx, p.color);
-    } else if (p.kind === 'hikerSnowman') {
-      addHikerSnowman(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
-    }
+    const entry = PROP_REGISTRY[p.kind] as PropRegistryEntry<typeof p>;
+    entry.build(p, { decor, group, terrainY, style: styleAt(p.x, biomes, true), ctx, incidentBoards });
   }
 
   // Automatic boulder chutes at the top of each boulder or snowball slope.

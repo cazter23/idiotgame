@@ -1,6 +1,7 @@
 import { GameAudio } from './audio/game-audio';
-import { resolveLevelId, type GameMode } from './sim/level';
+import { LEVELS, resolveLevelId, type GameMode } from './sim/level';
 import { normalizeLoadout, type PowerKind } from './sim/powers';
+import { CITATIONS, GARY_SKINS, pickShuffleSkin, type CitationId, type GarySkinId } from './sim/citations';
 import { Sim, type Modifiers, type SimEvent } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
@@ -10,6 +11,7 @@ import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
+import { CareerStore } from './ui/career-store';
 import { formatKeyLabel, SettingsStore } from './ui/settings';
 import { TitleQuipPicker } from './ui/title-quips';
 import { loadSprintGhost } from './ui/sprint-ghost';
@@ -161,6 +163,11 @@ async function boot() {
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
   const settings = new SettingsStore(reduce.matches);
+  const career = new CareerStore();
+  let activeClimbSkin: GarySkinId = career.equippedSkin;
+  if (skipTitle && career.value.shuffleUnlocked) {
+    activeClimbSkin = pickShuffleSkin(career.value, Math.random);
+  }
   const audio = new GameAudio();
   let levelId = initialLevelId;
   let climbStart = startX;
@@ -173,6 +180,8 @@ async function boot() {
   const canRecordClean =
     !startX && !tuning && !debugRequested && !invincibleParam && !infFaithParam && requestedSeed === undefined;
   let recordEligible = canRecordClean;
+  // Waivers and Practice Sprint still earn non-medal Citations; only dev/cheat runs are excluded.
+  let careerEligible = canRecordClean;
   let debugTimeScale: TimeScale = 1;
   let debugFrozen = false;
   let debugTools: DebugTools | undefined;
@@ -196,7 +205,17 @@ async function boot() {
     deferWorld: !skipTitle,
     onBirdFlush: (x) => audio.birdFlutter(x),
   });
-  const hud = new Hud(container);
+  renderer.setGarySkin(activeClimbSkin);
+
+  /** Prepares the outfit for a fresh climb, honouring Shuffle when it is enabled. */
+  function syncClimbSkin() {
+    const state = career.value;
+    activeClimbSkin = state.shuffleUnlocked
+      ? pickShuffleSkin(career.value, Math.random, activeClimbSkin)
+      : state.equippedSkin;
+    renderer.setGarySkin(activeClimbSkin);
+  }
+  const hud = new Hud(container, () => audio.menu.play('stamp'));
   hud.reset(sim);
 
   /** When Gary reached the sun (sim time), while he celebrates before the summary comes up. */
@@ -206,10 +225,18 @@ async function boot() {
   let acc = 0;
   let title: TitleScene | undefined;
   let titleFrame = -Infinity;
+  let wardrobePreviewSkin: GarySkinId | null = null;
+  let wardrobePreviewActive = false;
+  let climbUnlocked: CitationId[] = [];
   const redraw = () => { titleFrame = -Infinity; };
 
   function ensureTitle() {
-    title ??= new TitleScene();
+    if (!title) {
+      title = new TitleScene();
+      title.setSkin(wardrobePreviewSkin ?? career.equippedSkin);
+      title.setWardrobePreview(wardrobePreviewActive);
+      title.setReducedMotion(reducedMotion());
+    }
     return title;
   }
 
@@ -255,6 +282,7 @@ async function boot() {
 
   function resetClimb(keepTutorialDismissed = false) {
     summitAt = null;
+    climbUnlocked = [];
     acc = 0;
     last = performance.now();
     sim = makeSim();
@@ -269,11 +297,14 @@ async function boot() {
     climbStart = undefined;
     loadout = pause.getLoadout(levelId);
     recordEligible = freshEligible();
+    careerEligible = recordEligible;
     pause.selectLevel(levelId);
+    syncClimbSkin();
     resetClimb();
   }
 
   function restart() {
+    syncClimbSkin();
     resetClimb(true);
     pause.resume();
   }
@@ -288,6 +319,7 @@ async function boot() {
     modifiers = nextMode === 'sprint' && official ? { ironGary: true } : {};
     if (levelId !== prevLevelId) loadout = pause.getLoadout(levelId);
     recordEligible = false;
+    careerEligible = false;
     summitAt = null;
     acc = 0;
     pause.selectLevel(levelId);
@@ -314,6 +346,8 @@ async function boot() {
       mode = 'sprint';
       modifiers = { ironGary: true };
       recordEligible = freshEligible();
+      careerEligible = recordEligible;
+      syncClimbSkin();
       resetClimb(true);
       pause.resume();
     },
@@ -328,7 +362,9 @@ async function boot() {
       mode = selectedMode ?? 'casual';
       loadout = selectedLoadout ? normalizeLoadout(selectedLoadout) : pause.getLoadout(levelId);
       recordEligible = freshEligible();
+      careerEligible = recordEligible;
       summitAt = null;
+      climbUnlocked = [];
       acc = 0;
       sim = makeSim();
       onProgress(10, 0);
@@ -345,8 +381,11 @@ async function boot() {
         mode = deployedMode;
         if (deployedLoadout) loadout = normalizeLoadout(deployedLoadout);
         recordEligible = freshEligible();
+        careerEligible = recordEligible;
         summitAt = null;
+        climbUnlocked = [];
         acc = 0;
+        syncClimbSkin();
         sim = makeSim();
         renderer.setSim(sim);
         hud.reset(sim);
@@ -363,14 +402,33 @@ async function boot() {
       mode = 'casual';
       loadout = undefined;
       recordEligible = freshEligible();
+      careerEligible = recordEligible;
       summitAt = null;
+      climbUnlocked = [];
       acc = 0;
       sim = makeSim();
       hud.reset(sim);
       input.reset(sim);
       syncSprintAssist();
     },
-  }, !skipTitle, explicitLevelId);
+    onPreviewSkin: (skinId, active) => {
+      wardrobePreviewActive = active;
+      wardrobePreviewSkin = active ? skinId : null;
+      title?.setWardrobePreview(active);
+      title?.setSkin(skinId, active);
+      redraw();
+    },
+  }, !skipTitle, explicitLevelId, career);
+  career.reconcile(pause.getAllBests(), pause.getAllSprintBests());
+  let lastEquippedSkin: GarySkinId = career.equippedSkin;
+  career.subscribe((state) => {
+    if (!state.shuffleUnlocked || state.equippedSkin !== lastEquippedSkin) {
+      activeClimbSkin = state.equippedSkin;
+    }
+    lastEquippedSkin = state.equippedSkin;
+    renderer.setGarySkin(activeClimbSkin);
+    if (!wardrobePreviewActive) title?.setSkin(state.equippedSkin);
+  });
   audio.setMode(pause.audioMode);
 
   /** Load the saved PB ghost (if enabled) and HUD split reference for the active climb. */
@@ -397,6 +455,7 @@ async function boot() {
       getRenderer: () => renderer,
       taint: () => {
         recordEligible = false;
+        careerEligible = false;
       },
       isKeybindCapturing: () => pause.capturingKeybind,
       canDrawOverlay: () => !pause.onTitleScreen && !pause.isLoading,
@@ -416,6 +475,7 @@ async function boot() {
         void openTunePanel();
       },
       clearRecords: () => pause.clearRecords(),
+      career,
     });
     debugTools = tools;
     return tools;
@@ -443,7 +503,9 @@ async function boot() {
   }
 
   const pauseMenu = container.querySelector<HTMLElement>('.pause-menu');
-  const titleIsActive = () => pause.onTitleScreen && pauseMenu?.dataset.view === 'title';
+  const titleLikeMenu = () =>
+    pauseMenu?.dataset.view === 'title' || Boolean(pauseMenu?.classList.contains('is-title-wardrobe'));
+  const titleIsActive = () => pause.onTitleScreen && titleLikeMenu();
   const reducedMotion = () => reduce.matches || settings.value.reducedMotion;
   const ndcFromClient = (clientX: number, clientY: number) => {
     const rect = container.getBoundingClientRect();
@@ -456,9 +518,9 @@ async function boot() {
   let titleDrag: { id: number; x: number; y: number } | null = null;
 
   if (pauseMenu) {
-    let wasOnTitle = pauseMenu.dataset.view === 'title';
+    let wasOnTitle = titleLikeMenu();
     const syncTitleMenu = () => {
-      const onTitle = pauseMenu.dataset.view === 'title';
+      const onTitle = titleLikeMenu();
       const leftTitle = wasOnTitle && !onTitle;
       wasOnTitle = onTitle;
       // Let touch drags blow gusts across the title backdrop without scrolling or pull-to-refresh.
@@ -474,11 +536,15 @@ async function boot() {
       }
     };
     syncTitleMenu();
-    new MutationObserver(syncTitleMenu).observe(pauseMenu, { attributes: true, attributeFilter: ['data-view'] });
+    new MutationObserver(syncTitleMenu).observe(pauseMenu, { attributes: true, attributeFilter: ['data-view', 'class'] });
   }
 
   container.addEventListener('pointermove', (event) => {
     if (event.pointerType !== 'mouse' || !titleIsActive() || reducedMotion()) return;
+    if (pauseMenu?.classList.contains('is-title-wardrobe') && event.target !== pauseMenu) {
+      title?.resetPointer();
+      return;
+    }
     const ndc = ndcFromClient(event.clientX, event.clientY);
     if (ndc) ensureTitle().setPointer(ndc.x, ndc.y);
   });
@@ -547,7 +613,7 @@ async function boot() {
       : formatKeyLabel(s.keybinds.boulder);
     hud.applySettings({
       hudControls: s.hudControls,
-      reducedMotion: s.reducedMotion,
+      reducedMotion: reducedMotion(),
       earthLabel: formatKeyLabel(s.keybinds.earth),
       boulderLabel,
       swapMousePowers: s.swapMousePowers,
@@ -558,6 +624,7 @@ async function boot() {
       touchHandedness: s.touchHandedness,
     });
     if (reducedMotion()) title?.resetPointer(true);
+    title?.setReducedMotion(reducedMotion());
     syncSprintAssist();
     redraw();
   });
@@ -575,10 +642,28 @@ async function boot() {
       reducedMotion: rm,
     });
     if (rm) title?.resetPointer(true);
+    title?.setReducedMotion(rm);
     redraw();
   });
 
+  function showCitationUnlocks(ids: readonly CitationId[]) {
+    for (const id of ids) {
+      const citation = CITATIONS.find((entry) => entry.id === id);
+      if (!citation) continue;
+      const skinName = GARY_SKINS.find((skin) => skin.id === citation.skinId)?.name ?? citation.skinId;
+      hud.showCitationToast(citation, skinName);
+    }
+  }
+
   function handleSimEvents(events: SimEvent[]) {
+    const eligible = careerEligible;
+    if (eligible) {
+      const midUnlocked = career.recordSimEvents(events);
+      if (midUnlocked.length) {
+        climbUnlocked = [...new Set([...climbUnlocked, ...midUnlocked])];
+        showCitationUnlocks(midUnlocked);
+      }
+    }
     if (events.some((event) => event.type === 'sprintReset')) {
       restart();
       return;
@@ -590,7 +675,23 @@ async function boot() {
     hud.onEvents(events, sim.now, sim);
     audio.update(sim, events);
     if (events.some((event) => event.type === 'win')) {
+      // Official Sprint medals must be persisted before Sunset Legend reads the records.
       pause.recordClimb(recordEligible);
+      let winUnlocked: CitationId[] = [];
+      if (eligible) {
+        winUnlocked = career.recordWin({
+          levelId: sim.level.id,
+          deaths: sim.deaths,
+          loadout: sim.loadout,
+          modifiers: sim.modifiers,
+          bestDevotionStreak: sim.bestDevotionStreak,
+          sprintRecords: pause.getAllSprintBests(),
+          allLevelIds: LEVELS.map((level) => level.id),
+        });
+      }
+      const allClimbUnlocks = [...new Set([...climbUnlocked, ...winUnlocked])];
+      pause.setLatestUnlocks(allClimbUnlocks);
+      showCitationUnlocks(winUnlocked);
       summitAt = sim.now;
     }
   }
@@ -683,6 +784,7 @@ async function boot() {
     renderer,
     pause,
     settings,
+    career,
     setLevel,
     worldToScreen: (x: number, y: number) => renderer.worldToScreen(x, y),
   };

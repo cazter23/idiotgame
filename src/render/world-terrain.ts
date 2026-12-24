@@ -1,13 +1,14 @@
 import * as THREE from 'three';
-import type { ChasmDef, IceZoneDef, LevelVisualTheme, PondDef, Pt } from '../sim/level';
+import type { ChasmDef, IceZoneDef, PondDef, Pt } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
 import { BACK_Z, FRONT_Z, fromX, fromY, toX, toY } from './coords';
 import { cliffPrint } from './cliff';
-import { BiomeMap, patchNoise, type BiomePalette } from './biomes';
+import { BiomeMap, patchNoise } from './biomes';
 import { meadow, type GrassUniforms } from './meadow';
 import { toonVertexColors } from './materials';
 import { seededRng } from './rng';
+import { getTheme } from './themes';
 
 const DEPTH = FRONT_Z - BACK_Z;
 
@@ -15,64 +16,6 @@ type OnDispose = (...fns: (() => void)[]) => void;
 
 /** How finely (px) the ground's outline is cut up for colouring. The outline itself doesn't change. */
 const GROUND_STEP_PX = 30;
-
-interface TerrainPalettes {
-  grassA: BiomePalette;
-  grassB: BiomePalette;
-  stone: BiomePalette;
-  trailA: BiomePalette;
-  trailB: BiomePalette;
-  trailVerge: BiomePalette;
-  rockTop: BiomePalette;
-  rockDeep: BiomePalette;
-  lip: BiomePalette;
-}
-
-// Ground colours per biome: [meadow, alpine crags, high ridge].
-// The ridge's rock is a cool blue-grey, so it still reads as frost and stone (not sand) in the warm sunset light.
-const SUNNY_PALETTES: TerrainPalettes = {
-  grassA: [0x9dd84a, 0x97a653, 0xaab6bf],
-  grassB: [0x64b648, 0x87954a, 0x98a4ae],
-  stone: [0x9c957f, 0x9c957f, 0x8a8e9c],
-  trailA: [0xc49f68, 0xb9ae96, 0xc7d3df],
-  trailB: [0xb08a55, 0xa29780, 0xdce5ee],
-  trailVerge: [0x89a944, 0x909850, 0xb2bec9],
-  rockTop: [0xad7858, 0x8b8070, 0x9a99a2],
-  rockDeep: [0x543953, 0x4e463d, 0x56555f],
-  /** The scalloped lip along the front edge: grass, dry turf, then a snowy overhang. */
-  lip: [0x74b739, 0x7a8a3a, 0xe9eff3],
-};
-
-// Mt. Blunder: warm autumn highlands -> dusk slate crags -> frosted storm glacier.
-const AUTUMN_STORM_PALETTES: TerrainPalettes = {
-  grassA: [0xc89a3e, 0x9b7e48, 0xa8b4c4],
-  grassB: [0x9e6f34, 0x806a42, 0x94a2b4],
-  stone: [0x8c8480, 0x7b7d8e, 0x8a90a2],
-  trailA: [0xba9060, 0x9f9998, 0xc3d0df],
-  trailB: [0xa37a4e, 0x8d8687, 0xd9e4ef],
-  trailVerge: [0xb47e36, 0x8c7048, 0xb0bdd0],
-  rockTop: [0x8b7e78, 0x737688, 0x8d93a8],
-  rockDeep: [0x453b52, 0x3b3d54, 0x474961],
-  lip: [0xb56930, 0x86643d, 0xe4eef8],
-};
-
-// Mt. Wipeout: crisp polar snow from x = 0 -> turquoise thermal crevasse -> indigo aurora glacier.
-const GLACIER_AURORA_PALETTES: TerrainPalettes = {
-  grassA: [0xedf6fc, 0xd8f1fa, 0xe8f3fc],
-  grassB: [0xd5e9f5, 0xb6e3f2, 0xcadcf0],
-  stone: [0x5c7c99, 0x4da9c9, 0x4b6488],
-  trailA: [0xcde4f2, 0xbfe8f2, 0xd4e6f7],
-  trailB: [0xe3f2fa, 0xd8f4fa, 0xe8f2fc],
-  trailVerge: [0xb4d5e8, 0x8fd6ea, 0xa8c2df],
-  rockTop: [0x47627d, 0x4da9c9, 0x3b5375],
-  rockDeep: [0x2e4259, 0x26546e, 0x223052],
-  lip: [0xf0f8ff, 0x9ce2f2, 0xe6f2ff],
-};
-
-function palettesFor(theme: LevelVisualTheme | undefined): TerrainPalettes {
-  if (theme === 'glacier-aurora') return GLACIER_AURORA_PALETTES;
-  return theme === 'autumn-storm' ? AUTUMN_STORM_PALETTES : SUNNY_PALETTES;
-}
 
 const SNOW = new THREE.Color(0xf2f6fa);
 const ICE_TOP_A = new THREE.Color(0xbcecff);
@@ -222,7 +165,7 @@ function paintTerrainGeometry(
   const rockDeep = new THREE.Color();
   const c = new THREE.Color();
   const ramp = THREE.MathUtils.smoothstep;
-  const pal = palettesFor(sim.level.visualTheme);
+  const pal = getTheme(sim.level.visualTheme).terrain;
   const geysers = sim.level.geysers ?? [];
   const mineralCrust = new THREE.Color(0xd98a4a);
   const startX = sim.level.start.x;
@@ -366,7 +309,7 @@ function buildTerrainLip(
 ) {
   const lip: number[] = [];
   const lipColors: number[] = [];
-  const pal = palettesFor(sim.level.visualTheme);
+  const pal = getTheme(sim.level.visualTheme).terrain;
   const c = new THREE.Color();
   const pushLipColor = (sx: number, ice: boolean, top: boolean) => {
     if (ice) c.copy(top ? ICE_LIP_TOP : ICE_LIP_TIP);

@@ -1,9 +1,11 @@
 import type { Sim, SimEvent } from '../sim/sim';
+import type { CitationDef } from '../sim/citations';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
 import { ENERGY, POWERS } from '../sim/config';
 import { DEFAULT_LOADOUT, gustStrength, type PowerKind } from '../sim/powers';
 import {
+  getPowerMeta,
   loadoutMeta,
   loadoutSpotPowers,
   slotHudKeyHint,
@@ -70,6 +72,9 @@ export class Hud {
     slotHudKeyHint(1, DEFAULT_KEYBINDS),
   ];
   private tuningKey = '';
+  private readonly citationLayer: HTMLElement;
+  private activeCitation: HTMLElement | null = null;
+  private citationQueue: Array<{ citation: CitationDef; skinName: string }> = [];
 
   // Compatibility accessors for tests/settings.test.ts (outside Track 3C's owned files).
   get gustCost() { return this.slotCosts.get('gust')!; }
@@ -79,8 +84,9 @@ export class Hud {
   private reducedMotion = false;
   private deniedUntil = 0;
 
-  constructor(parent: HTMLElement) {
+  constructor(parent: HTMLElement, private readonly onCitationStamp: () => void = () => {}) {
     this.root = el('div', 'hud', parent);
+    this.citationLayer = el('div', 'citation-toast-layer', this.root);
     const top = el('div', 'hud-top', this.root);
     const faithRow = el('div', 'faith-row', top);
     this.faith = el('div', 'faith', faithRow);
@@ -199,6 +205,7 @@ export class Hud {
   }) {
     this.controls.hidden = !opts.hudControls;
     this.reducedMotion = opts.reducedMotion;
+    this.citationLayer.classList.toggle('reduced-motion', opts.reducedMotion);
     this.spotLabels = [opts.earthLabel, opts.boulderLabel];
     for (let i = 0; i < this.slotHints.length; i++) {
       const hint = this.slotHints[i];
@@ -211,6 +218,34 @@ export class Hud {
       boulderMouse: opts.swapMousePowers ? ' or Right-click' : '',
       isTouch: matchMedia('(pointer: coarse)').matches,
     });
+  }
+
+  /** Queue a non-blocking HR stamp. reset() deliberately leaves this queue alone across auto-restarts. */
+  showCitationToast(citation: CitationDef, skinName: string) {
+    this.citationQueue.push({ citation, skinName });
+    if (!this.activeCitation) this.showNextCitation();
+  }
+
+  private showNextCitation() {
+    const next = this.citationQueue.shift();
+    if (!next) return;
+    const toast = el('div', 'citation-toast', this.citationLayer);
+    toast.setAttribute('role', 'status');
+    toast.setAttribute('aria-live', 'polite');
+    const stamp = el('span', 'citation-toast-stamp', toast);
+    stamp.setAttribute('aria-hidden', 'true');
+    stamp.textContent = 'HR';
+    const copy = el('span', 'citation-toast-copy', toast);
+    el('small', 'citation-toast-eyebrow', copy).textContent = 'CITATION EARNED';
+    el('b', 'citation-toast-title', copy).textContent = next.citation.title.toUpperCase();
+    el('span', 'citation-toast-skin', copy).textContent = `Unlocked: ${next.skinName}`;
+    this.activeCitation = toast;
+    this.onCitationStamp();
+    window.setTimeout(() => {
+      toast.remove();
+      if (this.activeCitation === toast) this.activeCitation = null;
+      this.showNextCitation();
+    }, 3600);
   }
 
   reset(sim?: Sim, keepTutorialDismissed = false) {
@@ -273,19 +308,19 @@ export class Hud {
     for (const e of events) {
       switch (e.type) {
         case 'gust':
-          this.pulse('gust', 'translateX(9px)');
+          this.pulse('gust');
           break;
         case 'pillar':
-          this.pulse('earth', 'translateY(-9px)');
+          this.pulse('earth');
           break;
         case 'boulderLanded':
-          if (e.god) this.pulse('boulder', 'translateY(4px) scaleY(.8)');
+          if (e.god) this.pulse('boulder');
           break;
         case 'nimbusSpawn':
-          this.pulse('nimbus', 'scale(1.18, 0.84)');
+          this.pulse('nimbus');
           break;
         case 'nimbusBounce':
-          this.pulse('nimbus', 'scale(1.22, 0.78)');
+          this.pulse('nimbus', getPowerMeta('nimbus').secondaryPulseTransform);
           break;
         case 'alleyOop':
           this.pendingCallouts.push({
@@ -411,7 +446,7 @@ export class Hud {
     }
   }
 
-  private pulse(power: string, transform: string) {
+  private pulse(power: PowerKind, transform = getPowerMeta(power).pulseTransform) {
     if (this.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
     this.root.parentElement?.querySelectorAll<SVGElement>(`[data-power="${power}"]`).forEach(svg => {
       svg.animate([{ transform: 'none' }, { transform }, { transform: 'none' }], 210);

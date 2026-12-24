@@ -3,6 +3,7 @@ import type { LevelVisualTheme } from '../sim/level';
 import type { WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { seededRng } from './rng';
+import { getTheme } from './themes';
 
 // Paint three seamless paper cutouts once. Their different scroll rates give depth without
 // filling the shadow map with thousands of distant trees.
@@ -147,7 +148,7 @@ export class Panorama {
     });
 
     const auroraStrength =
-      theme === 'glacier-aurora' && this.auroraAllowed
+      getTheme(theme).auroraSky && this.auroraAllowed
         ? 0.22 + 0.62 * THREE.MathUtils.smoothstep(a.climb, 0.35, 0.72)
         : 0;
     this.aurora.visible = auroraStrength > 0.01;
@@ -219,14 +220,7 @@ export class Flurries {
       this.flakes.visible = false;
       return;
     }
-    const opacity =
-      theme === 'glacier-aurora'
-        ? 0.52 + 0.4 * THREE.MathUtils.smoothstep(climb, 0.25, 0.78)
-        : theme === 'autumn-storm'
-          ? (THREE.MathUtils.smoothstep(climb, 0.24, 0.42) * 0.48 +
-              THREE.MathUtils.smoothstep(climb, 0.52, 0.72) * 0.52) *
-            (1 - 0.22 * THREE.MathUtils.smoothstep(climb, 0.95, 1.0))
-          : THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
+    const opacity = getTheme(theme).panorama.flurryOpacity(climb);
     this.flakes.visible = opacity > 0;
     if (!this.flakes.visible) return;
     this.flakes.material.opacity = opacity * 0.85;

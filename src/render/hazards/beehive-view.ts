@@ -4,6 +4,7 @@ import type { Beehive } from '../../sim/hazards';
 import { toX, toY } from '../coords';
 import { getOutlineGeo, getOutlineMat, toon } from '../materials';
 import { COLORS, makeBeehive } from '../models';
+import { getTheme } from '../themes';
 import type { HazardView } from './view';
 
 const POOL_SIZE = 14;
@@ -58,8 +59,7 @@ const _wingWorld = new THREE.Matrix4();
 export const BEEHIVE_VIEW: HazardView<Beehive> = {
   follow(hive, biomes) {
     const object = new THREE.Group();
-    const foliage =
-      biomes?.at(hive.x) === 'ridge' ? 'frost' : biomes?.theme === 'autumn-storm' ? 'autumn' : 'meadow';
+    const foliage = biomes?.at(hive.x) === 'ridge' ? 'frost' : getTheme(biomes?.theme).scenery.beehiveFoliage;
     const rig = makeBeehive(foliage);
     object.add(rig.root);
 

@@ -1,4 +1,5 @@
 import type { SprintSplitDef } from '../sim/level';
+import { CITATIONS, GARY_SKINS, type CitationId, type GarySkinId } from '../sim/citations';
 import type { PowerKind } from '../sim/powers';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
@@ -28,11 +29,36 @@ import {
 
 export const BESTS_KEY = 'keep-gary-alive:run-records';
 
+export interface RunSummaryHooks {
+  onEquipSkin: (skinId: GarySkinId) => boolean;
+  onOpenWardrobe: () => void;
+  getEquippedSkin?: () => GarySkinId;
+}
+
 export class RunSummary {
   private bestsByLevel: RecordsByLevel = {};
   private sprintBestsByLevel: SprintRecordsByLevel = {};
+  private latestUnlocks: CitationId[] = [];
+  private unlockStrip: HTMLElement | null = null;
+  private equipButtons: Array<{ skinId: GarySkinId; button: HTMLButtonElement }> = [];
 
-  constructor(private root: HTMLElement) {}
+  constructor(private root: HTMLElement, private hooks: RunSummaryHooks = {
+    onEquipSkin: () => false,
+    onOpenWardrobe: () => {},
+  }) {}
+
+  setLatestUnlocks(ids: readonly CitationId[]) {
+    this.latestUnlocks = [...ids];
+    this.renderLatestUnlocks();
+  }
+
+  syncEquippedSkin(equippedSkin: GarySkinId) {
+    for (const { skinId, button } of this.equipButtons) {
+      const equipped = skinId === equippedSkin;
+      button.textContent = equipped ? 'Equipped ✓' : 'Equip';
+      button.disabled = equipped;
+    }
+  }
 
   clearBests() {
     this.bestsByLevel = {};
@@ -83,6 +109,7 @@ export class RunSummary {
   show(sim: Sim, recordEligible: boolean) {
     if (sim.mode === 'sprint') {
       this.showSprint(sim, recordEligible);
+      this.renderLatestUnlocks();
       return;
     }
     const isPractice = !recordEligible;
@@ -157,6 +184,7 @@ export class RunSummary {
           </div>
         </div>
       </details>`;
+    this.renderLatestUnlocks();
   }
 
   private showSprint(sim: Sim, recordEligible: boolean) {
@@ -287,6 +315,60 @@ export class RunSummary {
           </div>
         </div>
       </details>`;
+  }
+
+  private renderLatestUnlocks() {
+    this.unlockStrip?.remove();
+    this.unlockStrip = null;
+    this.equipButtons = [];
+    if (!this.latestUnlocks.length) return;
+    const strip = document.createElement('section');
+    strip.className = 'summary-unlocks';
+    strip.setAttribute('aria-label', 'New Heaven HR Citations');
+    this.unlockStrip = strip;
+    const heading = document.createElement('b');
+    heading.className = 'summary-unlocks-title';
+    heading.textContent = this.latestUnlocks.length === 1 ? 'New Heaven HR Citation!' : 'New Heaven HR Citations!';
+    strip.appendChild(heading);
+    const equippedNow = this.hooks.getEquippedSkin?.();
+    for (const id of this.latestUnlocks) {
+      const citation = CITATIONS.find((entry) => entry.id === id);
+      if (!citation) continue;
+      const skinName = GARY_SKINS.find((skin) => skin.id === citation.skinId)?.name ?? citation.skinId;
+      const card = document.createElement('div');
+      card.className = 'summary-unlock-card';
+      card.dataset.citationId = id;
+      const copy = document.createElement('span');
+      copy.className = 'summary-unlock-copy';
+      const title = document.createElement('b');
+      title.textContent = citation.title;
+      const unlocked = document.createElement('small');
+      unlocked.textContent = `Unlocked: ${skinName}`;
+      copy.append(title, unlocked);
+      const equip = document.createElement('button');
+      equip.type = 'button';
+      equip.className = 'settings-mini-btn summary-equip-btn';
+      equip.dataset.equipSkin = citation.skinId;
+      const alreadyEquipped = equippedNow === citation.skinId;
+      equip.textContent = alreadyEquipped ? 'Equipped ✓' : 'Equip';
+      equip.disabled = alreadyEquipped;
+      equip.setAttribute('aria-label', `Equip ${skinName}`);
+      equip.addEventListener('click', () => {
+        if (this.hooks.onEquipSkin(citation.skinId)) {
+          this.syncEquippedSkin(citation.skinId);
+        }
+      });
+      this.equipButtons.push({ skinId: citation.skinId, button: equip });
+      card.append(copy, equip);
+      strip.appendChild(card);
+    }
+    const wardrobe = document.createElement('button');
+    wardrobe.type = 'button';
+    wardrobe.className = 'pause-action summary-wardrobe-btn';
+    wardrobe.textContent = 'Wardrobe';
+    wardrobe.addEventListener('click', () => this.hooks.onOpenWardrobe());
+    strip.appendChild(wardrobe);
+    this.root.appendChild(strip);
   }
 
   private readAllBests(): RecordsByLevel {

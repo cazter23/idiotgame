@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
+import { getTheme } from './themes';
 
 interface Puff {
   mesh: THREE.Mesh;
@@ -571,15 +572,13 @@ export class Fx {
   private foliageBurst(sim: Sim, xSim: number) {
     const x = toX(xSim);
     const ground = toY(sim.terrain.heightAt(xSim));
-    const ridge = xSim >= sim.level.biomes.ridgeX || sim.level.visualTheme === 'glacier-aurora';
+    const profile = getTheme(sim.level.visualTheme);
+    const ridge = xSim >= sim.level.biomes.ridgeX || profile.snowEverywhere;
     if (ridge) {
       this.puff(x, ground + 0.25, 0.2, reducedMotionEnabled ? 3 : 6, 0xf2f8ff, 1.7);
       return;
     }
-    const autumn = sim.level.visualTheme === 'autumn-storm';
-    const colors = autumn
-      ? [0xd98e2b, 0xc8552a, 0xe0aa38, 0xb5422b]
-      : [0x62b348, 0x84c45a, 0x4e9c3b, 0xb7c76a];
+    const colors = profile.ambient.foliageBurstColors;
     const n = reducedMotionEnabled ? 4 : 9;
     for (let i = 0; i < n; i++) {
       const mat = this.acquireBasicMaterial(colors[i % colors.length], 0.9);
@@ -614,7 +613,7 @@ export class Fx {
   }
 
   private coldAt(sim: Sim, sx: number): boolean {
-    if (sim.level.visualTheme === 'glacier-aurora') return true;
+    if (getTheme(sim.level.visualTheme).coldEverywhere) return true;
     if (sx >= sim.level.biomes.ridgeX - 150) return true;
     const zones = sim.level.iceZones;
     if (!zones) return false;
@@ -707,7 +706,7 @@ export class Fx {
         for (const s of this.streaks) if (s.windRibbon) activeRibbons++;
         if (activeRibbons < 16) {
           const baseOpacity = w.phase === 'blow' ? 0.16 + 0.22 * w.strength : 0.12 + 0.14 * w.strength;
-          const mat = this.acquireBasicMaterial(0xeaf6ff, 0);
+          const mat = this.acquireBasicMaterial(getTheme(sim.level.visualTheme).ambient.windStreakTint, 0);
           const mesh = new THREE.Mesh(streakGeo, mat);
           const fx = toX(sim.focus.x);
           const fy = toY(sim.focus.y);

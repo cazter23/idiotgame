@@ -1,8 +1,9 @@
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
+import type { GarySkinId } from '../sim/citations';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
-import { gustStrength } from '../sim/powers';
+import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
 import { GaryView } from './gary-view';
 import { GhostView } from './ghost-view';
@@ -256,6 +257,11 @@ export class Renderer {
     this.snapCamera();
   }
 
+  setGarySkin(skinId: GarySkinId) {
+    this.gary.setSkin(skinId);
+    this.souvenirs.setSkin(skinId);
+  }
+
   /** Arm or clear the transparent Sunset Sprint PB ghost (samples come from localStorage in main.ts). */
   setSprintGhost(samples: readonly GhostSample[] | null, enabled: boolean) {
     this.ghost.setGhost(samples, enabled);
@@ -311,6 +317,7 @@ export class Renderer {
     this.showDangerLines = opts.dangerLines;
     this.showAimReticle = opts.aimReticle;
     this.reducedMotion = Boolean(opts.reducedMotion);
+    this.gary.setReducedMotion(this.reducedMotion);
     setReducedMotion(this.reducedMotion);
     setCartoonSplats(opts.cartoonSplats);
     this.fx.setSplatsVisible(opts.cartoonSplats);
@@ -574,10 +581,10 @@ export class Renderer {
 
     this.reticle.visible = true;
     this.reticleCursor.position.set(wx, wy, 1.1);
-    const hasEarth = this.sim.powers.has('earth');
-    this.reticleBase.visible = hasEarth;
-    this.reticleGuide.visible = hasEarth;
-    if (hasEarth) {
+    const hasGroundColumn = hasGroundColumnPower(this.sim.loadout);
+    this.reticleBase.visible = hasGroundColumn;
+    this.reticleGuide.visible = hasGroundColumn;
+    if (hasGroundColumn) {
       this.reticleBase.position.set(wx, gy + 0.08, 1.1);
       this.reticleBase.scale.x = toLen(cfg.width);
       const span = Math.max(0.1, topY - gy);

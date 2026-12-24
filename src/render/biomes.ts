@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { BiomeRanges, LevelVisualTheme } from '../sim/level';
+import { getTheme } from './themes';
 
 // A mountain's three visual looks, by sim x:
 //   meadow   x < alpineX    lush grass, flowers, broadleaf trees and pines
@@ -71,11 +72,11 @@ export class BiomeMap {
   }
 
   isSnowy(x: number) {
-    return this.theme === 'glacier-aurora' || x >= this.ridgeX - this.blend;
+    return getTheme(this.theme).snowEverywhere || x >= this.ridgeX - this.blend;
   }
 
   isCold(x: number) {
-    return this.theme === 'glacier-aurora' || x >= this.ridgeX - 150;
+    return getTheme(this.theme).coldEverywhere || x >= this.ridgeX - 150;
   }
 }
 

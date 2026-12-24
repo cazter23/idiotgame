@@ -1,6 +1,7 @@
 import * as THREE from 'three';
+import type { GarySkinId } from '../sim/citations';
 import type { Sim } from '../sim/sim';
-import { makeBeanie, makeBoot } from './gary-model';
+import { makeBoot, makeHat } from './gary-model';
 import { toX, toY } from './coords';
 
 /**
@@ -12,6 +13,7 @@ export class SouvenirView {
   private group = new THREE.Group();
   private items = new Map<number, THREE.Group>();
   private live = new Set<number>();
+  private skinId: GarySkinId = 'classic';
 
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
@@ -20,6 +22,11 @@ export class SouvenirView {
   clear() {
     this.group.clear();
     this.items.clear();
+  }
+
+  setSkin(skinId: GarySkinId) {
+    // Existing litter keeps the outfit it was lost in; future souvenirs use the new skin.
+    this.skinId = skinId;
   }
 
   update(sim: Sim) {
@@ -32,11 +39,11 @@ export class SouvenirView {
         g = new THREE.Group();
         if (s.kind === 'beanie') {
           // The sim's dome has its centroid ~3.8 px above the rim; the model's origin is the rim.
-          const m = makeBeanie();
+          const m = makeHat(this.skinId);
           m.position.y = -0.095;
           g.add(m);
         } else {
-          const m = makeBoot();
+          const m = makeBoot(this.skinId);
           m.scale.setScalar(1.2);
           m.rotation.y = Math.PI / 2; // long side along the slope
           g.add(m);

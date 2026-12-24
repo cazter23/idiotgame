@@ -3,7 +3,7 @@ import type { GhostSample, Sim } from '../sim/sim';
 import { makeGary, type GaryRig } from './gary-model';
 import { SIDE_YAW } from './gary-animation';
 import { toX, toY } from './coords';
-import { sampleGhostAt, type GhostPoint } from '../ui/sprint-ghost';
+import { sampleGhostAt, type GhostPoint } from '../sim/ghost';
 
 const GHOST_Z = -0.38;
 const GHOST_OPACITY = 0.42;

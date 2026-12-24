@@ -1,13 +1,9 @@
 import Matter from 'matter-js';
-import { BOULDERS, CHALLENGE, ENERGY, FEATHER, GARY, POND, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SKILL, SNOWBALL, SPRINT, SYNERGY, TICK_MS, WIND } from './config';
+import { BOULDERS, CHALLENGE, ENERGY, GARY, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SKILL, SPRINT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
 import {
-  Bear,
-  Chasm,
-  Goat,
-  GrowingSnowball,
   HAZARD_TYPES,
   RollingBoulder,
   skyRock,
@@ -18,9 +14,21 @@ import {
   type RagdollLaunch,
   type Spawner,
 } from './hazards';
-import { DEFAULT_LOADOUT, GodPowers, type NimbusPad, type Pillar, type PowerKind } from './powers';
+import { DEFAULT_LOADOUT, GodPowers, type Pillar, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
+import {
+  applyClutchBonus,
+  resolveGaryPillarContact,
+  resolveGust,
+  stepCrosswind,
+  stepFeatherLanding,
+  stepNimbusInteractions,
+  type PerilState,
+  type SynergyContext,
+  type SynergyCooldowns,
+  type SynergyKind,
+} from './synergies';
 
 export interface Modifiers {
   ironGary?: boolean;
@@ -60,16 +68,7 @@ export type { GameMode } from './level';
 /** Compact ghost breadcrumb: [elapsedMs, x, y] rounded to integers. */
 export type GhostSample = readonly [number, number, number];
 
-export type SynergyKind =
-  | 'bullseye'
-  | 'lightningRod'
-  | 'beeSabotage'
-  | 'ricochet'
-  | 'pondSplash'
-  | 'skyPunt'
-  | 'superBoing'
-  | 'staticCushion'
-  | 'corkPop';
+export type { SynergyKind } from './synergies';
 
 /** Things that happened this tick, for the renderer, HUD and audio. */
 export type SimEvent =
@@ -240,14 +239,13 @@ export class Sim implements Ctx {
   private respawnAt: number | null = null;
   /** Exact sim timestamp (ms) when Gary died in a one-life (Iron Gary) run, freezing the displayed clock until reset. */
   private deadAt: number | null = null;
-  private peril = { since: null as number | null, last: -1e9, helped: false, helper: 'earth' as PowerKind, clutch: false };
+  private peril: PerilState = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
   private lastPower = { at: -1e9, kind: 'earth' as PowerKind };
   private pendingShrine: { until: number; helper: PowerKind; clutch: boolean } | null = null;
-  private lastClutchAt = -1e9;
-  private lastSurfCalloutAt = -1e9;
+  private synergyCooldowns: SynergyCooldowns = { lastSurfCalloutAt: -1e9, lastTailwindZealAt: -1e9, lastClutchAt: -1e9 };
+  private readonly synCtx: SynergyContext;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
-  private lastTailwindZealAt = -1e9;
   private nextSplitIndex = 0;
   private lastGhostSampleAt = 0;
   /** What to do once the current physics step is done (see Ctx.afterStep). */
@@ -287,7 +285,7 @@ export class Sim implements Ctx {
 
     this.powers = new GodPowers(this.world, this, this.terrain, {
       onUse: (kind) => this.onPowerUsed(kind),
-      onGust: (x, y, dx, dy, s) => this.applyGust(x, y, dx, dy, s),
+      onGust: (x, y, dx, dy, s) => resolveGust(this.synCtx, this.now, x, y, dx, dy, s),
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
       onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
       denied: () => this.events.push({ type: 'denied' }),
@@ -296,6 +294,27 @@ export class Sim implements Ctx {
       onNimbusSpawn: (x, y) => this.events.push({ type: 'nimbusSpawn', x, y }),
     }, requestedLoadout);
     this.loadout = this.powers.loadout;
+    // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
+    const self = this;
+    this.synCtx = {
+      world: self.world,
+      level: self.level,
+      mode: self.mode,
+      modifiers: self.modifiers,
+      gary: self.gary,
+      powers: self.powers,
+      get hazards() { return self.hazards; },
+      get won() { return self.won; },
+      wind: self.wind,
+      get peril() { return self.peril; },
+      synergyCooldowns: self.synergyCooldowns,
+      hazardFor: (body) => self.hazardFor(body),
+      emit: (event) => self.emit(event),
+      message: (text, ms) => self.message(text, ms),
+      boostZeal: (amount) => self.boostZeal(amount),
+      onFeatherLanding: () => { self.featherLandings++; },
+      onClutchSave: () => { self.clutchSaves++; },
+    };
 
     Matter.Events.on(this.engine, 'collisionStart', (e) => this.onCollide(e.pairs, true));
     Matter.Events.on(this.engine, 'collisionActive', (e) => this.onCollide(e.pairs, false));
@@ -359,34 +378,6 @@ export class Sim implements Ctx {
 
   resetZeal() {
     this.gary.resetZeal();
-  }
-
-  /** Reset a fast-fall catch window to zero. */
-  private clearFeather() {
-    this.gary.featherReadyUntil = 0;
-  }
-
-  /** Trigger the one-shot Feather Landing when an armed catch lands or is arrested in mid-air. */
-  private resolveFeather(now: number) {
-    const g = this.gary;
-    if (g.featherReadyUntil <= 0 || now > g.featherReadyUntil) return;
-    this.clearFeather();
-    this.featherLandings++;
-    if (this.mode === 'sprint') this.boostZeal(FEATHER.zealBonus);
-    this.emit({ type: 'featherLanding', x: g.x, y: g.y });
-    if (g.alive && !g.target && g.state === 'wander' && now >= g.speech.until) {
-      g.say(g.line(LINES.feather), 1200, 'thanks');
-    }
-  }
-
-  private updateFeatherLanding(now: number) {
-    const g = this.gary;
-    if (g.featherReadyUntil <= 0) return;
-    if (now > g.featherReadyUntil) {
-      this.clearFeather();
-      return;
-    }
-    if (g.grounded(now)) this.resolveFeather(now);
   }
 
   get altitude() {
@@ -515,8 +506,8 @@ export class Sim implements Ctx {
     this.gary.resyncClock(next);
     this.powers.resyncClock(next);
     this.lastPower.at = -1e9;
-    this.lastTailwindZealAt = -1e9;
-    this.lastSurfCalloutAt = -1e9;
+    this.synergyCooldowns.lastTailwindZealAt = -1e9;
+    this.synergyCooldowns.lastSurfCalloutAt = -1e9;
     this.lastGhostSampleAt = next;
     if (this.gary.alive) this.deadAt = null;
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
@@ -588,7 +579,7 @@ export class Sim implements Ctx {
     for (const h of this.hazards) h.update(now);
     for (const s of this.spawners) s.update(now);
     g.update(now, this.hazards);
-    this.updateFeatherLanding(now);
+    stepFeatherLanding(this.synCtx, now);
     if (this.mode === 'sprint' && g.isSurfing(now)) {
       this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
     }
@@ -617,8 +608,8 @@ export class Sim implements Ctx {
 
     g.applyDrive(now);
     for (const h of this.hazards) h.applyDrive?.();
-    this.updateWind(now);
-    this.updateNimbuses(now);
+    stepCrosswind(this.synCtx, now);
+    stepNimbusInteractions(this.synCtx, now);
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
     this.rememberPoses();
@@ -687,86 +678,6 @@ export class Sim implements Ctx {
   /** Ground slope at x in radians (y down, so uphill to the right is negative). */
   slopeAt(x: number) {
     return this.terrain.slopeAt(x);
-  }
-
-  /** Deterministic periodic alpine crosswinds with Earth-pillar windbreak shelter. */
-  private updateWind(now: number) {
-    const g = this.gary;
-    const zone = this.level.windZones?.find((z) => g.x >= z.x1 && g.x <= z.x2);
-    if (!zone || !g.alive || this.won || g.inRespawnProtection(now)) {
-      this.wind.phase = 'calm';
-      this.wind.dir = zone?.dir ?? -1;
-      this.wind.strength = 0;
-      this.wind.sheltered = false;
-      return;
-    }
-
-    const dir: -1 | 1 = zone.dir ?? -1;
-    const calm = Math.max(0, WIND.calmMs);
-    const tele = Math.max(0, WIND.telegraphMs);
-    const blow = Math.max(1, WIND.blowMs);
-    const period = calm + tele + blow;
-    const t = period > 0 ? now % period : 0;
-
-    let phase: WindState['phase'];
-    let strength: number;
-    if (t < calm) {
-      phase = 'calm';
-      strength = 0;
-    } else if (t < calm + tele) {
-      phase = 'telegraph';
-      strength = tele > 0 ? 0.35 * ((t - calm) / tele) : 0.35;
-    } else {
-      phase = 'blow';
-      const u = Math.min(1, Math.max(0, (t - calm - tele) / blow));
-      // Smooth bell from 0.35 -> 1 -> 0 across the gust duration.
-      const peak = 0.35;
-      strength =
-        u < peak
-          ? 0.35 + 0.65 * Math.sin((u / peak) * (Math.PI / 2))
-          : Math.cos(((u - peak) / (1 - peak)) * (Math.PI / 2));
-    }
-
-    const prevPhase = this.wind.phase;
-    const sheltered = this.powers.pillars.some(
-      (p) =>
-        p.phase !== 'windup' &&
-        p.h > 0 &&
-        (p.x - g.x) * dir < 0 &&
-        Math.abs(p.x - g.x) <= WIND.windbreakRange &&
-        p.baseY - p.h < g.y,
-    );
-
-    this.wind.phase = phase;
-    this.wind.dir = dir;
-    this.wind.strength = strength;
-    this.wind.sheltered = sheltered;
-
-    if (phase === 'blow' && prevPhase !== 'blow') {
-      this.events.push({ type: 'windGust', dir });
-    }
-
-    if (strength > 0) {
-      if (!sheltered && WIND.garyForce > 0) {
-        Matter.Body.applyForce(g.body, g.body.position, { x: dir * WIND.garyForce * strength, y: 0 });
-      }
-      if (WIND.boulderForce > 0) {
-        for (const b of this.hazardsOf(RollingBoulder)) {
-          if (b.removed) continue;
-          const bx = b.body.position.x;
-          if (bx >= zone.x1 && bx <= zone.x2) {
-            Matter.Body.applyForce(b.body, b.body.position, { x: dir * WIND.boulderForce * strength, y: 0 });
-          }
-        }
-        for (const sb of this.hazardsOf(GrowingSnowball)) {
-          if (sb.removed) continue;
-          const bx = sb.body.position.x;
-          if (bx >= zone.x1 && bx <= zone.x2) {
-            Matter.Body.applyForce(sb.body, sb.body.position, { x: dir * WIND.boulderForce * strength, y: 0 });
-          }
-        }
-      }
-    }
   }
 
   private rememberPoses() {
@@ -838,30 +749,7 @@ export class Sim implements Ctx {
             }
           }
         }
-        const safePillarStop =
-          other.label === 'pillar' &&
-          g.surfBrakeGraceUntil > now &&
-          Math.abs(g.prevVel.x) > 2.2 &&
-          this.powers.pillars.some((p) => p.body === other);
-        if (safePillarStop) {
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 250);
-          Matter.Body.setVelocity(g.body, { x: 0, y: Math.min(0, g.body.velocity.y) });
-          g.surfingUntil = 0;
-          g.surfBrakeGraceUntil = 0;
-          this.emit({ type: 'surfBrake', x: g.x, y: g.y });
-        } else if (other.label === 'pillar' && this.powers.isElectrifiedPillar(other, now) && this.powers.canShockGary(other, now)) {
-          this.powers.markGaryShocked(other, now);
-          const away = Math.sign(g.x - other.position.x) || 1;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 400);
-          Matter.Body.setVelocity(g.body, { x: away * SYNERGY.pillarShockBounceX, y: -SYNERGY.pillarShockBounceY });
-          g.daze(now, false);
-          if (now >= g.speech.until) g.say(g.line(LINES.startled), 1200, 'startled');
-        } else if (other.label === 'pillar' && this.powers.isRisingPillar(other)) {
-          g.ignoreImpactUntil = now + POWERS.earth.liftGraceMs;
-          g.lastGodTouchAt = now;
-          g.lastGodTouchKind = 'earth';
-          g.react('earth', now);
-        }
+        resolveGaryPillarContact(this.synCtx, other, now);
         this.hazardFor(other)?.touchGary?.(other, started);
         continue;
       }
@@ -883,276 +771,6 @@ export class Sim implements Ctx {
     rd.lastThudAt = now;
     rd.thuds++;
     this.events.push({ type: 'thud', x: part.position.x, y: part.position.y, speed, head: part === rd.parts.head });
-  }
-
-  private applyGust(x: number, y: number, dx: number, dy: number, s: number) {
-    const now = this.now;
-    if (this.modifiers.clumsyGod) s *= CHALLENGE.gustFactor;
-    const radius = POWERS.gust.radius;
-    const g = this.gary;
-    const garyMass = g.body.mass;
-    const preVy = g.body.velocity.y;
-    const wasAirborne = !g.grounded(now) && !g.inWater;
-    const wasOnIce = g.onIce || now - g.lastIceAt < 180;
-    const wasSurfing = g.isSurfing(now);
-    const featherCatch = wasAirborne && preVy >= FEATHER.minFallSpeed && -dy >= FEATHER.minUpDot;
-    this.events.push({ type: 'gust', x, y, dx, dy, strength: s });
-    for (const body of Matter.Composite.allBodies(this.world)) {
-      if (body.isStatic) continue;
-      const d = Math.hypot(x - body.position.x, y - body.position.y);
-      if (d > radius) continue;
-      const falloff = 1 - (0.5 * d) / radius;
-      // Heavy things move less (some hazards, like boulders, take extra push: see Hazard.gustPush).
-      const hazard = this.hazardFor(body);
-      const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (hazard?.gustPush ?? 1));
-      const dv = s * falloff * massFactor;
-      const v = body.velocity;
-      Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
-      if (body === g.body) {
-        const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
-        g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
-        g.waterGraceUntil = now + POND.gustGraceMs;
-        g.lastGodTouchAt = now;
-        g.lastGodTouchKind = 'gust';
-        g.lastGroundAt = -1e9;
-        g.lastIceAt = -1e9;
-        g.onIce = false;
-        const surfStart =
-          wasOnIce &&
-          dx >= SKILL.surfMinDx &&
-          Math.abs(dy) <= SKILL.surfMaxAbsDy &&
-          dv >= SKILL.surfMinDv &&
-          g.state !== 'dazed' &&
-          g.state !== 'dead';
-        if (surfStart) {
-          if (g.body.velocity.x > SKILL.surfMaxSpeed) {
-            Matter.Body.setVelocity(g.body, { x: SKILL.surfMaxSpeed, y: g.body.velocity.y });
-          }
-          if (Math.abs(dy) <= 0.35) {
-            g.lastIceAt = now;
-            g.onIce = true;
-            g.lastGroundAt = now;
-          }
-          g.surfingUntil = now + SKILL.surfDurationMs;
-          g.surfBrakeGraceUntil = now + SKILL.surfDurationMs + 350;
-          if (now - this.lastSurfCalloutAt >= SKILL.surfCalloutCooldownMs) {
-            this.lastSurfCalloutAt = now;
-            g.say(g.line(LINES.surf), 1400, 'babble');
-            this.emit({ type: 'iceSurf', x: g.x, y: g.y });
-          }
-        }
-        if (counterBrake) {
-          g.surfingUntil = 0;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
-          this.emit({ type: 'surfBrake', x: g.x, y: g.y });
-        }
-        if (featherCatch) {
-          g.featherReadyUntil = now + FEATHER.graceMs;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + FEATHER.graceMs);
-        }
-        const alleyOop =
-          now - g.lastNimbusBounceAt <= POWERS.nimbus.alleyOopWindowMs &&
-          dx >= SPRINT.tailwindMinDx &&
-          g.alive &&
-          g.state !== 'dead';
-        if (alleyOop) {
-          g.lastNimbusBounceAt = -1e9;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.nimbus.bounceGraceMs);
-          Matter.Body.setVelocity(g.body, {
-            x: g.body.velocity.x + POWERS.nimbus.alleyOopSurgeX,
-            y: Math.min(g.body.velocity.y, -1.5),
-          });
-          if (this.mode === 'sprint') this.boostZeal(POWERS.nimbus.alleyOopZealBonus);
-          this.emit({ type: 'alleyOop', x: g.x, y: g.y });
-        }
-        const tailwind = this.mode === 'sprint' && dx >= SPRINT.tailwindMinDx;
-        const dazeThreshold = surfStart ? SKILL.surfDazeSpeed : tailwind ? SPRINT.tailwindDazeSpeed : GARY.gustDazeSpeed;
-        let dazedByGust = false;
-        if (!featherCatch && !alleyOop && dv > dazeThreshold) {
-          dazedByGust = true;
-          g.daze(now, dv > GARY.gustScrambleSpeed);
-        }
-        if (tailwind && !alleyOop && !dazedByGust && g.state !== 'dazed') {
-          if (now - this.lastTailwindZealAt >= POWERS.gust.cooldownMs) {
-            this.lastTailwindZealAt = now;
-            this.boostZeal(SPRINT.tailwindZealBonus);
-            this.emit({ type: 'tailwind', x: g.x, y: g.y });
-          }
-        }
-        if (g.featherReadyUntil > now && g.body.velocity.y < FEATHER.minFallSpeed * 0.5) this.resolveFeather(now);
-        g.react('gust', now);
-      }
-      hazard?.gusted?.(now, s * falloff, dx, dy);
-    }
-    for (const h of this.hazards) h.gustAt?.(now, x, y, dx, dy, s);
-  }
-
-  /** One-way spring bounce + electrified cushion zaps for active Nimbus Clouds. */
-  private updateNimbuses(now: number) {
-    if (this.powers.nimbuses.length === 0) return;
-    const cfg = POWERS.nimbus;
-    const g = this.gary;
-
-    for (const pad of this.powers.nimbuses) {
-      if (pad.phase !== 'active') continue;
-      const halfW = pad.width / 2;
-      const halfH = pad.height / 2;
-      const electrified = this.powers.isElectrifiedNimbus(pad, now);
-
-      // 1) Gary landing/skimming onto the top of the cloud cushion.
-      if (g.alive && !this.won) {
-        const last = pad.bouncedAt.get(g.body) ?? -1e9;
-        const withinX = Math.abs(g.x - pad.x) <= halfW + GARY.radius * 0.75;
-        const feetY = g.y + GARY.radius;
-        const onTopBand = feetY >= pad.y - halfH - 6 && g.y - GARY.radius <= pad.y + halfH;
-        if (now - last >= cfg.bounceCooldownMs && withinX && onTopBand && g.body.velocity.y >= -1.2) {
-          this.bounceGaryOnNimbus(pad, now, electrified);
-        }
-      }
-
-      // 2) Rolling boulders & Sky Boulders hitting the cloud cushion (Sky Punt & Super Boing).
-      for (const h of this.hazards) {
-        if (h.removed) continue;
-        if (h instanceof RollingBoulder) {
-          const b = h.body;
-          const last = pad.bouncedAt.get(b) ?? -1e9;
-          if (now - last < cfg.bounceCooldownMs) continue;
-          const withinX = Math.abs(b.position.x - pad.x) <= halfW + h.radius * 0.85;
-          const onBand = b.position.y + h.radius >= pad.y - halfH - 8 && b.position.y - h.radius <= pad.y + halfH + 6;
-          if (!withinX || !onBand || b.velocity.y < -2.5 || h.speed <= BOULDERS.restSpeed) continue;
-          pad.bouncedAt.set(b, now);
-          pad.lastBounceAt = now;
-          const paid = pad.synergyPaidIds?.has(h.id) ?? false;
-          if (h.godMade) {
-            Matter.Body.setVelocity(b, { x: SYNERGY.superBoingVx, y: -SYNERGY.superBoingVy });
-            this.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'boulder', electrified });
-            if (!paid) {
-              (pad.synergyPaidIds ??= new Set()).add(h.id);
-              const refund = this.powers.refund(SYNERGY.superBoingRefund);
-              this.emit({ type: 'synergy', kind: 'superBoing', x: pad.x, y: pad.y, refund });
-              this.message(`Super Boing! +${refund} Faith`);
-            }
-          } else {
-            const dir = b.velocity.x >= 0.5 ? 1 : -1;
-            Matter.Body.setVelocity(b, { x: dir * SYNERGY.skyPuntVx, y: -SYNERGY.skyPuntVy });
-            this.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'boulder', electrified });
-            if (!paid) {
-              (pad.synergyPaidIds ??= new Set()).add(h.id);
-              const refund = this.powers.refund(SYNERGY.skyPuntRefund);
-              this.emit({ type: 'synergy', kind: 'skyPunt', x: pad.x, y: pad.y, refund });
-              this.message(`Sky Punt! +${refund} Faith`);
-            }
-          }
-        } else if (h instanceof GrowingSnowball) {
-          const b = h.body;
-          const last = pad.bouncedAt.get(b) ?? -1e9;
-          if (now - last < cfg.bounceCooldownMs) continue;
-          const withinX = Math.abs(b.position.x - pad.x) <= halfW + h.radius * 0.85;
-          const onBand = b.position.y + h.radius >= pad.y - halfH - 8 && b.position.y - h.radius <= pad.y + halfH + 6;
-          if (!withinX || !onBand || b.velocity.y < -2.5 || h.speed <= SNOWBALL.restSpeed) continue;
-          pad.bouncedAt.set(b, now);
-          pad.lastBounceAt = now;
-          const dir = b.velocity.x >= 0.5 ? 1 : -1;
-          Matter.Body.setVelocity(b, { x: dir * SYNERGY.skyPuntVx, y: -SYNERGY.skyPuntVy });
-          this.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'snowball', electrified });
-          if (!(pad.synergyPaidIds?.has(h.id) ?? false)) {
-            (pad.synergyPaidIds ??= new Set()).add(h.id);
-            const refund = this.powers.refund(SYNERGY.skyPuntRefund);
-            this.emit({ type: 'synergy', kind: 'skyPunt', x: pad.x, y: pad.y, refund });
-            this.message(`Sky Punt! +${refund} Faith`);
-          }
-        } else if (electrified && (h instanceof Bear || h instanceof Goat)) {
-          if (pad.zappedIds?.has(h.id)) continue;
-          const dist = Math.hypot(h.x - pad.x, h.body.position.y - pad.y);
-          if (dist > SYNERGY.staticCushionZapRadius) continue;
-          if (h instanceof Bear && !h.scared(now)) {
-            (pad.zappedIds ??= new Set()).add(h.id);
-            h.scare(now, pad.x);
-            const refund = this.powers.refund(SYNERGY.staticCushionRefund);
-            this.emit({ type: 'synergy', kind: 'staticCushion', x: h.x, y: h.body.position.y, refund });
-            this.message(`Static Cushion! +${refund} Faith`);
-          } else if (h instanceof Goat && !h.dazed(now)) {
-            (pad.zappedIds ??= new Set()).add(h.id);
-            h.daze(now, 'The electrified Nimbus zaps the goat dizzy!');
-            const refund = this.powers.refund(SYNERGY.staticCushionRefund);
-            this.emit({ type: 'synergy', kind: 'staticCushion', x: h.x, y: h.body.position.y, refund });
-            this.message(`Static Cushion! +${refund} Faith`);
-          }
-        }
-      }
-
-      // 3) Creatures landing directly on a Nimbus get a springy bounce.
-      for (const h of this.hazards) {
-        if (h.removed || !(h instanceof Bear || h instanceof Goat)) continue;
-        const b = h.body;
-        const last = pad.bouncedAt.get(b) ?? -1e9;
-        if (now - last < cfg.bounceCooldownMs * 2) continue;
-        const withinX = Math.abs(b.position.x - pad.x) <= halfW + 24;
-        const onBand = b.bounds.max.y >= pad.y - halfH - 4 && b.bounds.min.y <= pad.y + halfH;
-        if (withinX && onBand && b.velocity.y > 1.5) {
-          pad.bouncedAt.set(b, now);
-          pad.lastBounceAt = now;
-          Matter.Body.setVelocity(b, { x: b.velocity.x, y: -cfg.upVel * 0.8 });
-          this.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'creature', electrified });
-        }
-      }
-    }
-  }
-
-  private bounceGaryOnNimbus(pad: NimbusPad, now: number, electrified: boolean) {
-    const g = this.gary;
-    const cfg = POWERS.nimbus;
-    const preVy = g.body.velocity.y;
-    const preVx = g.body.velocity.x;
-    const wasSurfing = g.isSurfing(now) || (g.surfingUntil > now && preVx > GARY.walkSpeed * 1.15);
-
-    // Check Clutch Save BEFORE altering velocity: catching a lethal-speed fall or deep chasm drop!
-    const chasmClutch = this.hazardsOf(Chasm).some(
-      (ch) => g.x > ch.def.x1 && g.x < ch.def.x2 && g.y > ch.def.topY + SKILL.clutchChasmDrop,
-    );
-    const fallClutch =
-      !g.grounded(now) &&
-      !g.inWater &&
-      preVy >= GARY.lethalImpact * SKILL.clutchFallFactor &&
-      !(now - g.lastGodTouchAt < GARY.blameMs);
-    if (chasmClutch || fallClutch) {
-      if (this.peril.since === null) {
-        this.peril.since = now - SHRINES.minPerilMs - 50;
-      }
-      this.peril.last = now;
-      this.peril.helped = true;
-      this.peril.helper = 'nimbus';
-      // Award Clutch Save immediately on the catch and clear peril.clutch so buildShrine never double-pays.
-      const paidNow = this.applyClutchBonus(now);
-      this.peril.clutch = !paidNow;
-      if (paidNow && g.alive && now >= g.speech.until) g.say(g.line(LINES.clutch), 1400, 'thanks');
-    }
-
-    pad.bouncedAt.set(g.body, now);
-    pad.lastBounceAt = now;
-    const nextVx = wasSurfing
-      ? Math.max(preVx * cfg.surfLaunchMult, cfg.forwardBias + 3.0)
-      : Math.max(preVx * 0.55, 0) + cfg.forwardBias;
-    Matter.Body.setVelocity(g.body, { x: nextVx, y: -cfg.upVel });
-
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.bounceGraceMs);
-    g.waterGraceUntil = Math.max(g.waterGraceUntil, now + POND.gustGraceMs);
-    g.lastGodTouchAt = now;
-    g.lastGodTouchKind = 'nimbus';
-    g.lastNimbusBounceAt = now;
-    g.lastGroundAt = -1e9;
-    g.lastIceAt = -1e9;
-    g.onIce = false;
-    g.surfingUntil = 0;
-    this.clearFeather();
-
-    this.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'gary', electrified });
-    if (electrified) {
-      g.daze(now, false);
-      if (now >= g.speech.until) g.say(g.line(LINES.startled), 1200, 'startled');
-    } else {
-      g.react('nimbus', now);
-    }
   }
 
   private onPowerUsed(kind: PowerKind) {
@@ -1231,18 +849,6 @@ export class Sim implements Ctx {
     return !this.hazards.some((h) => h.coversGround?.(g.x) || h.coversGround?.(plantX));
   }
 
-  private applyClutchBonus(now: number): boolean {
-    const g = this.gary;
-    if (now - this.lastClutchAt < SKILL.clutchCooldownMs) return false;
-    this.lastClutchAt = now;
-    this.clutchSaves++;
-    this.powers.energy = Math.min(ENERGY.max, this.powers.energy + SKILL.clutchFaithBonus);
-    g.hypedUntil = now + SKILL.clutchHypedMs;
-    if (this.mode === 'sprint') this.boostZeal(SKILL.clutchZealBonus);
-    this.emit({ type: 'clutchSave', x: g.x, y: g.y, refund: SKILL.clutchFaithBonus });
-    return true;
-  }
-
   private buildShrine(now: number, helper: PowerKind, clutch = false) {
     const g = this.gary;
     this.miracles++;
@@ -1251,7 +857,7 @@ export class Sim implements Ctx {
     this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
     const tier = this.devotionTier as 1 | 2 | 3;
     this.events.push({ type: 'devotion', streak: this.devotionStreak, tier, x: g.x, y: g.y });
-    const clutchApplied = clutch && this.applyClutchBonus(now);
+    const clutchApplied = clutch && applyClutchBonus(this.synCtx, now);
     g.target = null;
     if (this.mode === 'sprint') {
       // In-stride miracle: keep moving, boost Zeal and grant a brief surge.

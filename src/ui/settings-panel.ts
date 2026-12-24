@@ -62,6 +62,7 @@ interface SettingsPanelOptions {
   isTouch: boolean;
   onBack: () => void;
   onClearBests: () => void;
+  onResetCareer?: () => void;
   onCue: () => void;
 }
 
@@ -73,8 +74,11 @@ export class SettingsPanel {
   private tabPanels = new Map<SettingsTab, HTMLElement>();
   private capturing: KeybindAction | null = null;
   private confirmClear = false;
+  private confirmCareerReset = false;
   private clearBtn?: HTMLButtonElement;
+  private careerResetBtn?: HTMLButtonElement;
   private clearTimer?: number;
+  private careerResetTimer?: number;
   private resetTimer?: number;
   private syncers: Array<(s: Readonly<GameSettings>) => void> = [];
 
@@ -161,12 +165,14 @@ export class SettingsPanel {
   onOpen() {
     this.cancelCapture();
     this.resetClearConfirm();
+    this.resetCareerConfirm();
     this.sync(this.opts.store.value);
   }
 
   onClose() {
     this.cancelCapture();
     this.resetClearConfirm();
+    this.resetCareerConfirm();
   }
 
   private selectTab(tab: SettingsTab) {
@@ -321,6 +327,40 @@ export class SettingsPanel {
     this.syncers.push(() => {
       if (!this.confirmClear && clearBtn.textContent !== 'Cleared!') clearBtn.textContent = 'Clear bests';
     });
+
+    const careerRow = el('div', 'settings-row', panel);
+    const careerCopy = el('span', 'settings-copy', careerRow);
+    el('b', '', careerCopy).textContent = 'Wardrobe & Citations';
+    el('small', '', careerCopy).textContent = 'Reset unlocked outfits and career progress only';
+    const careerBtn = el('button', 'settings-mini-btn danger', careerRow);
+    careerBtn.type = 'button';
+    careerBtn.textContent = 'Reset';
+    this.careerResetBtn = careerBtn;
+    careerBtn.addEventListener('click', () => {
+      if (!this.confirmCareerReset) {
+        this.confirmCareerReset = true;
+        careerBtn.textContent = 'Confirm reset?';
+        careerBtn.classList.add('confirm');
+        window.clearTimeout(this.careerResetTimer);
+        this.careerResetTimer = window.setTimeout(() => this.resetCareerConfirm(), 3000);
+        return;
+      }
+      this.resetCareerConfirm();
+      this.opts.onResetCareer?.();
+      careerBtn.textContent = 'Reset complete!';
+      window.clearTimeout(this.careerResetTimer);
+      this.careerResetTimer = window.setTimeout(() => this.resetCareerConfirm(), 1500);
+    });
+  }
+
+  private resetCareerConfirm() {
+    this.confirmCareerReset = false;
+    window.clearTimeout(this.careerResetTimer);
+    this.careerResetTimer = undefined;
+    if (this.careerResetBtn) {
+      this.careerResetBtn.textContent = 'Reset';
+      this.careerResetBtn.classList.remove('confirm');
+    }
   }
 
   private buildControlsTab(panel: HTMLElement, store: SettingsStore, isTouch: boolean) {

@@ -25,8 +25,21 @@ import {
 import { PerchedBirds, buildPerchPoints, type BirdFlushInfo, type PerchPoint } from './wildlife';
 import { RunScars } from './scars';
 import { makeGrave, makeShrine } from './models';
+import { MARMOT_GAG_ANIMATORS, animateDefaultMarmot, type MarmotGagPose } from './vignettes';
 
 type WorldQuality = 'low' | 'medium' | 'high';
+
+const _marmotPose: MarmotGagPose = {
+  hop: 0,
+  rotX: 0,
+  rotZ: 0,
+  headX: -0.1,
+  headY: 0,
+  leftX: -2.08,
+  rightX: -2.36,
+  leftZ: -0.12,
+  rightZ: 0.12,
+};
 
 const _plantBox = new THREE.Box3();
 const _plantSize = new THREE.Vector3();
@@ -516,152 +529,21 @@ export class WorldView {
 
       const gustEnv = m.gustReact > 0 ? Math.sin(m.gustReact * Math.PI) : 0;
 
-      let hop = 0;
-      let rotX = 0;
-      let rotZ = 0;
-      let headX = -0.1;
-      let headY = 0;
-      let leftX = -2.08;
-      let rightX = -2.36;
-      let leftZ = -0.12;
-      let rightZ = 0.12;
+      _marmotPose.hop = 0;
+      _marmotPose.rotX = 0;
+      _marmotPose.rotZ = 0;
+      _marmotPose.headX = -0.1;
+      _marmotPose.headY = 0;
+      _marmotPose.leftX = -2.08;
+      _marmotPose.rightX = -2.36;
+      _marmotPose.leftZ = -0.12;
+      _marmotPose.rightZ = 0.12;
 
-      switch (m.gag) {
-        case 'sketch': {
-          // Scribbles notes on his clipboard, then perks up and points at the sun when Gary passes.
-          const p = t * (near ? 3.2 : 2.1) + m.x * 0.01;
-          leftX = near ? -1.45 : -1.15;
-          leftZ = -0.35;
-          rightX = near ? -2.35 + Math.sin(p) * 0.16 : -1.25 + Math.sin(p * 3.4) * 0.18;
-          rightZ = near ? 0.25 : -0.18 + Math.cos(p * 3.4) * 0.12;
-          headX = near ? -0.34 + Math.sin(p) * 0.08 : 0.18 + Math.sin(p * 2) * 0.05;
-          headY = near ? 0.28 * m.facing : Math.sin(p) * 0.12;
-          hop = near ? Math.abs(Math.sin(p)) * 0.025 : 0;
-          break;
-        }
-        case 'practiceHop': {
-          // Enthusiastic little practice jumps with his leaf cap & twig pack.
-          const p = t * (near ? 5.6 : 3.6) + m.x * 0.01;
-          const jump = Math.max(0, Math.sin(p));
-          hop = jump * jump * (near ? 0.2 : 0.11);
-          rotX = -jump * 0.14;
-          leftX = -1.3 - jump * 1.15;
-          rightX = -1.3 - jump * 1.15;
-          leftZ = -0.22 - jump * 0.25;
-          rightZ = 0.22 + jump * 0.25;
-          headX = -0.18 - jump * 0.16;
-          headY = Math.sin(p * 0.5) * 0.18;
-          break;
-        }
-        case 'miniShrine': {
-          // Matching red beanie beside his tiny Gary shrine: joyful double-paw cheer.
-          const p = t * (near ? 5.4 : 2.8) + m.x * 0.01;
-          hop = Math.abs(Math.sin(p)) * (near ? 0.08 : 0.03);
-          leftX = -2.45 + Math.sin(p) * 0.34;
-          rightX = -2.45 + Math.sin(p + 0.35) * 0.34;
-          leftZ = -0.36;
-          rightZ = 0.36;
-          headX = -0.16 + Math.sin(p) * 0.12;
-          headY = Math.sin(p * 0.5) * 0.22 * m.facing;
-          break;
-        }
-        case 'honeyHeist': {
-          // Clutches the stolen honey jar while ducking nervously from the orbiting bee.
-          const p = t * (near ? 4.8 : 3.1) + m.x * 0.01;
-          leftX = -0.88;
-          rightX = -0.88;
-          leftZ = 0.34;
-          rightZ = -0.34;
-          headX = 0.16 + Math.sin(p * 1.6) * 0.12;
-          headY = Math.cos(p) * 0.42;
-          rotZ = Math.sin(p * 0.8) * 0.08;
-          if (m.rig.prop) {
-            m.rig.prop.rotation.y = p * 1.35;
-            m.rig.prop.position.y = 0.86 + Math.sin(p * 2.5) * 0.07;
-          }
-          break;
-        }
-        case 'sled': {
-          // Perched on a wooden toboggan at the Ice Luge crest, rocking eagerly forward!
-          const p = t * (near ? 4.4 : 2.5) + m.x * 0.01;
-          const rock = Math.sin(p);
-          rotX = 0.16 + rock * (near ? 0.16 : 0.09);
-          hop = 0.07 + Math.max(0, rock) * 0.03;
-          leftX = -2.25 + rock * 0.28;
-          rightX = -2.25 - rock * 0.2;
-          leftZ = -0.32;
-          rightZ = 0.32;
-          headX = -0.24 - rock * 0.1;
-          headY = Math.sin(p * 0.5) * 0.15;
-          break;
-        }
-        case 'staticSummit': {
-          // Lightning-frizzy summit survivor shivering proudly while waving a bent mini-flag.
-          const p = t * (near ? 4.8 : 3.0) + m.x * 0.01;
-          const shiver = Math.sin(t * 36 + m.x) * (near ? 0.055 : 0.032);
-          rotZ = shiver;
-          leftX = -1.2 + Math.sin(p) * 0.18;
-          leftZ = -0.18;
-          rightX = -2.35 + Math.sin(p * 1.4) * 0.38;
-          rightZ = 0.34 + Math.cos(p * 1.4) * 0.12;
-          headX = -0.15 + Math.sin(p) * 0.08;
-          headY = shiver * 1.4;
-          hop = Math.abs(Math.sin(p)) * (near ? 0.045 : 0.015);
-          break;
-        }
-        case 'snowboard': {
-          // Carves side-to-side on his glacier snowboard with arms out for balance.
-          const p = t * (near ? 4.2 : 2.6) + m.x * 0.01;
-          const carve = Math.sin(p);
-          rotZ = carve * (near ? 0.24 : 0.14);
-          hop = 0.05 + Math.abs(carve) * (near ? 0.06 : 0.025);
-          leftX = -1.65 + carve * 0.3;
-          rightX = -1.65 - carve * 0.3;
-          leftZ = -0.58;
-          rightZ = 0.58;
-          headX = -0.14;
-          headY = carve * 0.32;
-          break;
-        }
-        case 'marshmallow': {
-          // Bobs his marshmallow stick over the tiny thermal steam vent.
-          const p = t * (near ? 3.8 : 2.2) + m.x * 0.01;
-          leftX = -1.1;
-          leftZ = -0.2;
-          rightX = -1.55 + Math.sin(p) * 0.18;
-          rightZ = 0.24 + Math.cos(p * 0.5) * 0.08;
-          headX = 0.14 + Math.sin(p) * 0.08;
-          headY = 0.28 + Math.sin(p * 0.5) * 0.1;
-          hop = near ? Math.abs(Math.sin(p)) * 0.035 : 0;
-          break;
-        }
-        case 'auroraCheer': {
-          // Holds his glowing golden lantern high toward the aurora while cheering Gary home.
-          const p = t * (near ? 5.2 : 3.0) + m.x * 0.01;
-          hop = Math.abs(Math.sin(p)) * (near ? 0.095 : 0.035);
-          leftX = -2.25 + Math.sin(p) * 0.28;
-          leftZ = -0.35;
-          rightX = -2.72 + Math.sin(p * 0.7) * 0.14;
-          rightZ = 0.28;
-          headX = -0.32 + Math.sin(p) * 0.08;
-          headY = Math.sin(p * 0.5) * 0.24 * m.facing;
-          break;
-        }
-        default: {
-          const cheer = near && m.beanie;
-          const pace = cheer ? 2.35 : near ? 1.55 : 0.95;
-          const p = t * 2.2 * pace + m.x * 0.01;
-          const swing = cheer ? 0.32 : near ? 0.18 : 0.1;
-          leftX = (cheer ? -2.45 : -2.08) + Math.sin(p) * swing;
-          rightX = (cheer ? -2.45 : -2.36) + Math.sin(p + (cheer ? 0.3 : Math.PI / 2)) * swing;
-          const spread = cheer ? 0.34 : near ? 0.2 : 0.12;
-          leftZ = -spread - Math.sin(p * 0.5) * 0.04;
-          rightZ = spread + Math.sin(p * 0.5 + 0.4) * 0.04;
-          headX = -0.1 + Math.sin(p * 0.8) * (near ? 0.12 : 0.06);
-          headY = Math.sin(p * 0.45) * (near ? 0.2 : 0.1) * m.facing;
-          hop = cheer ? Math.abs(Math.sin(p)) * 0.05 : Math.sin(p * 0.8) * 0.012;
-        }
-      }
+      const animInput = { t, x: m.x, facing: m.facing, near, beanie: m.beanie, prop: m.rig.prop };
+      if (m.gag) MARMOT_GAG_ANIMATORS[m.gag](animInput, _marmotPose);
+      else animateDefaultMarmot(animInput, _marmotPose);
+
+      let { hop, rotX, rotZ, headX, headY, leftX, rightX, leftZ, rightZ } = _marmotPose;
 
       // Startled wind lean + arm flail Easter egg when the player gusts nearby.
       if (gustEnv > 0) {

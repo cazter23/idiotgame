@@ -530,6 +530,8 @@ export const SKILL = {
   clutchChasmDrop: 38,
   /** Extra Faith/s per Devotion Streak tier (tiers 1..3). [0, 4] */
   devotionRegenPerTier: 1.5,
+  /** Devotion Streak needed to reach Divine Flow (Tier 3). [3, 3] */
+  devotionTier3: 3,
   /** Faith cost discount fraction at Devotion Tier 3 (Divine Flow). [0, 0.35] */
   devotionTier3Discount: 0.1,
   /** Minimum forward dx component for a shallow gust on ice to start Ice Surfing. [0.3, 0.95] */

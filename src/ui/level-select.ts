@@ -1,5 +1,5 @@
 import { DEFAULT_LEVEL_ID, getLevel, nextLevel, type GameMode, type LevelEntry } from '../sim/level';
-import { ALL_SPOT_POWERS, DEFAULT_LOADOUT, normalizeLoadout, type PowerKind } from '../sim/powers';
+import { ALL_POWERS, DEFAULT_LOADOUT, normalizeLoadout, type PowerKind } from '../sim/powers';
 import { getPowerMeta } from './power-meta';
 import {
   formatClimbTime,
@@ -15,7 +15,7 @@ export const LOADOUTS_STORAGE_KEY = 'keep-gary-alive:loadouts';
 
 export type LoadoutsByLevel = Record<string, PowerKind[]>;
 
-const VALID_POWER_SET: ReadonlySet<string> = new Set<PowerKind>(['gust', ...ALL_SPOT_POWERS]);
+const VALID_POWER_SET: ReadonlySet<string> = new Set<PowerKind>(ALL_POWERS);
 
 export function parseSavedLoadouts(raw: string | null): LoadoutsByLevel {
   if (!raw) return {};

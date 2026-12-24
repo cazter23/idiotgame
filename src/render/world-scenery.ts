@@ -15,6 +15,7 @@ import {
 import { BiomeMap, biomeInk, type Biome } from './biomes';
 import { part } from './materials';
 import { seededRng } from './rng';
+import { getTheme } from './themes';
 import { buildVignettes, vignetteClearZones } from './vignettes';
 import type { PerchPoint } from './wildlife';
 import {
@@ -134,8 +135,6 @@ function makeOutcrop(scale: number, tone: number, variant: number, style: DecorS
   return g;
 }
 
-const AUTUMN_BUSH_COLORS = [0xc96c2c, 0xb8432b, 0xd49635] as const;
-
 /** Pick one background tree, rock, bush or snow prop for the biome (preserving exact RNG call order). */
 function pickBackdropProp(
   biome: Biome,
@@ -148,8 +147,7 @@ function pickBackdropProp(
   r: () => number,
   theme: LevelVisualTheme,
 ): { obj: THREE.Object3D; spin: boolean; isClutter: boolean } | null {
-  const autumn = theme === 'autumn-storm';
-  const glacier = theme === 'glacier-aurora';
+  const sc = getTheme(theme).scenery;
   let obj: THREE.Object3D;
   let spin = true;
   let isClutter = farBack;
@@ -157,8 +155,8 @@ function pickBackdropProp(
     // Keep pure flat ice free of rooted trees/bushes; frame only the far back fringe with frosted rocks & drifts.
     if (z > -4.6) return null;
     obj = roll < 0.65 ? makeSnowyRock(0.75 + r() * 0.75, idx, style) : makeSnowDrift(0.85 + r() * 0.65, style);
-  } else if (glacier) {
-    // Glacier-aurora: ski-resort pines & snow fences in Act 1, jagged ice crystal spires in Acts 2–3.
+  } else if (sc.exclusiveBackdrop === 'glacier') {
+    // Polar ski-resort pines & snow fences in Act 1, jagged ice crystal spires in Acts 2–3.
     if (biome === 'meadow') {
       if (roll < 0.38) obj = makeTree(0.95 + r() * 0.7, 0.28 + r() * 0.08, 'pine', idx, style, theme);
       else if (roll < 0.54) obj = makeTree(0.85 + r() * 0.55, 0.28 + r() * 0.08, 'frosted', idx, style, theme);
@@ -197,15 +195,15 @@ function pickBackdropProp(
       }
     }
   } else if (biome === 'meadow') {
-    // Lush meadow (or warm autumn highlands on Mt. Blunder).
+    // Lush meadow (or themed highland palette).
     if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style, theme);
     else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, theme);
     else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, theme);
     else if (roll < 0.76) {
-      const bushColor = autumn ? AUTUMN_BUSH_COLORS[idx % AUTUMN_BUSH_COLORS.length] : undefined;
+      const bushColor = sc.meadowBushOverride ? sc.meadowBushOverride[idx % sc.meadowBushOverride.length] : undefined;
       obj = makeBush(0.85 + r() * 0.55, r() < 0.45, bushColor, style);
       isClutter = true;
-    } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, autumn ? 0x847e82 : undefined, style, theme);
+    } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, theme);
     else {
       obj = makeStump(0.8 + r() * 0.45, style);
       isClutter = true;
@@ -216,9 +214,9 @@ function pickBackdropProp(
       obj = makeWindswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style, theme), 0.07 + r() * 0.1, r);
       spin = false;
     } else if (roll < 0.52) {
-      obj = makeBush(0.65 + r() * 0.4, false, autumn ? 0x826c4c : 0x7d9246, style);
+      obj = makeBush(0.65 + r() * 0.4, false, sc.alpineBushColor, style);
       isClutter = true;
-    } else obj = makeOutcrop(0.75 + r() * 0.9, autumn ? 0x7d8094 : 0x9a9384, idx, style, r);
+    } else obj = makeOutcrop(0.75 + r() * 0.9, sc.alpineRockTone, idx, style, r);
   } else {
     // High ridge: bare windswept trees, a few frost-dusted pines, snow-capped rocks and drifts.
     if (roll < 0.28) {
@@ -376,8 +374,7 @@ function makeFgPebble(scale: number, tone: number, frosty = false): THREE.Group 
 
 function makeFgFallenLeaves(scale: number, theme: LevelVisualTheme): THREE.Group {
   const g = new THREE.Group();
-  const cols =
-    theme === 'autumn-storm' ? [0xd99432, 0xc75b2d, 0xe5b64a] : [0x8bbf4a, 0xb7c35c, 0xd6a544];
+  const cols = getTheme(theme).scenery.leafScatterColors;
   for (let i = 0; i < 4; i++) {
     const leaf = part(FG_GEO.leaf, cols[i % cols.length], {
       outline: false,
@@ -393,7 +390,7 @@ function makeFgFallenLeaves(scale: number, theme: LevelVisualTheme): THREE.Group
 
 function makeFgDryTwig(scale: number, theme: LevelVisualTheme): THREE.Group {
   const g = new THREE.Group();
-  const col = theme === 'autumn-storm' ? 0x6b4f33 : 0x7a6246;
+  const col = getTheme(theme).scenery.twigColor;
   const twig = part(FG_GEO.twig, col, {
     outline: false,
     castShadow: false,
@@ -467,8 +464,7 @@ export function scatterScenery(
 ) {
   const r = seededRng(42);
   const theme: LevelVisualTheme = sim.level.visualTheme ?? 'sunny';
-  const autumn = theme === 'autumn-storm';
-  const glacier = theme === 'glacier-aurora';
+  const sc = getTheme(theme).scenery;
   const clearZones = vignetteClearZones(sim.level);
   const startX = sim.level.start.x;
   const campPineStyle: DecorStyle = { outline: 0.015, ink: biomeInk(biomes.at(startX)), castShadow: true };
@@ -542,16 +538,16 @@ export function scatterScenery(
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
-    if (glacier) {
+    if (sc.snowCoveredProps) {
       if (r() < 0.55 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.42 + r() * 0.36, driftStyle);
       else tuft = makeFgPebble(0.7 + r() * 0.45, 0x8ea2b8, true);
     } else if (biome === 'meadow') {
       tuft =
         r() < 0.5
           ? makeFlowers(1.35 + r() * 0.5, theme)
-          : makeGrassTuft(0.8 + r() * 0.55, autumn ? 0xc48a34 : undefined);
+          : makeGrassTuft(0.8 + r() * 0.55, sc.meadowTuftColor);
     } else if (biome === 'alpine') {
-      const c = autumn ? (r() < 0.5 ? 0x9b7e48 : 0x876c44) : r() < 0.5 ? 0xa2a851 : 0x8f9a48;
+      const c = r() < 0.5 ? sc.alpineTuftColors[0] : sc.alpineTuftColors[1];
       tuft = makeGrassTuft(0.75 + r() * 0.5, c);
     }
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
@@ -572,14 +568,19 @@ export function scatterScenery(
     const fgStyle: DecorStyle = { outline: 0.016, ink: biomeInk(biome), castShadow: true };
     const scale = 0.4 + r() * 0.38;
     let prop: THREE.Object3D;
-    if (glacier) {
+    if (sc.snowCoveredProps) {
       prop = r() < 0.58 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.18, fgStyle);
     } else if (biome === 'meadow') {
       prop =
         r() < 0.3
-          ? makeBush(0.5 + r() * 0.25, r() < 0.5, autumn ? AUTUMN_BUSH_COLORS[fgIdx % AUTUMN_BUSH_COLORS.length] : undefined, fgStyle)
-          : makeRock(scale, r() < 0.6, fgIdx, autumn ? 0x847e82 : undefined, fgStyle, theme);
-    } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, autumn ? 0x7d8094 : 0x9a9384, fgStyle, theme);
+          ? makeBush(
+              0.5 + r() * 0.25,
+              r() < 0.5,
+              sc.meadowBushOverride ? sc.meadowBushOverride[fgIdx % sc.meadowBushOverride.length] : undefined,
+              fgStyle,
+            )
+          : makeRock(scale, r() < 0.6, fgIdx, sc.meadowRockTone, fgStyle, theme);
+    } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, sc.alpineRockTone, fgStyle, theme);
     else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
     prop.rotation.y = r() * Math.PI * 2;
     placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
@@ -595,23 +596,23 @@ export function scatterScenery(
     const biome = biomeNear(x);
     const scale = 0.72 + r() * 0.45;
     let prop: THREE.Object3D;
-    if (glacier) {
+    if (sc.snowCoveredProps) {
       const pick = r();
       if (biome !== 'meadow' && pick < 0.34) prop = makeFgIceShard(scale);
       else if (pick < 0.68) prop = makeFgSnowMound(scale);
       else prop = makeFgPebble(scale, 0x8fa4b8, true);
     } else if (biome === 'meadow') {
       const pick = r();
-      if (pick < 0.36) prop = makeFgGrassBlades(scale, autumn ? 0xc4933f : 0x78b94a);
-      else if (pick < 0.62) prop = makeFgFernTip(scale, autumn ? 0xa9823e : 0x4f9f48);
-      else if (pick < 0.74) prop = makeFgLowLeaf(scale, autumn ? 0xb47e36 : 0x63aa48);
-      else prop = makeFgPebble(scale, autumn ? 0x837d83 : 0x9b978f);
+      if (pick < 0.36) prop = makeFgGrassBlades(scale, sc.fgGrassColor);
+      else if (pick < 0.62) prop = makeFgFernTip(scale, sc.fgFernColor);
+      else if (pick < 0.74) prop = makeFgLowLeaf(scale, sc.fgMeadowLeafColor);
+      else prop = makeFgPebble(scale, sc.fgMeadowPebbleColor);
     } else if (biome === 'alpine') {
       const pick = r();
       if (pick < 0.36) prop = makeFgFallenLeaves(scale, theme);
-      else if (pick < 0.62) prop = makeFgPebble(scale, autumn ? 0x757888 : 0x908b80);
+      else if (pick < 0.62) prop = makeFgPebble(scale, sc.fgAlpinePebbleColor);
       else if (pick < 0.82) prop = makeFgDryTwig(scale, theme);
-      else prop = makeFgLowLeaf(scale, autumn ? 0x8c6a3f : 0x8f944c);
+      else prop = makeFgLowLeaf(scale, sc.fgAlpineLeafColor);
     } else {
       const pick = r();
       if (pick < 0.55) prop = makeFgSnowMound(scale);
