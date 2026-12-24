@@ -142,8 +142,10 @@ export class StormCloud implements Hazard {
     }
     this.lastStrike = { at: now, x: g.x, y: top };
     ctx.emit({ type: 'lightning', x: g.x, y: top, hitGary: true });
-    // Standing on your pillar (or bounced up by your Nimbus), he was the tallest thing for miles.
-    const lifted = (g.lastGodTouchKind === 'earth' || g.lastGodTouchKind === 'nimbus') && now - g.lastGodTouchAt < GARY.blameMs;
+    // Standing on your pillar (or bounced/swung up by Nimbus or Halo Tether), he was the tallest thing for miles.
+    const lifted =
+      (g.lastGodTouchKind === 'earth' || g.lastGodTouchKind === 'nimbus' || g.lastGodTouchKind === 'tether') &&
+      now - g.lastGodTouchAt < GARY.blameMs;
     ctx.killGary(g.line(lifted ? CAUSES.yours.zapped : CAUSES.zapped), 'zapped');
   }
 

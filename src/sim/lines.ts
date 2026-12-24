@@ -26,6 +26,10 @@ export const LINES = {
     snowball: ['GIANT SNOWMAN!!', 'SNOW HUG!!', 'BIG SNOWBALL!!', 'FROSTY BALL!!'],
     geyser: ['WARM BUBBLES!!', 'HOT TUB!!', 'STEAMY!!', 'TOASTY HOLE!!'],
     storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
+    chomper: ['ooh free snack!!', 'SHINY BERRY!!', 'SNACK TIME!!', 'YUM BERRY!!'],
+    lava: ['WARM SOUP!!', 'ooh spicy soup!!', 'HOT TUB!!', 'ORANGE POOL!!'],
+    lavaBomb: ['HOT BALL!!', 'SPICY ROCK!!', 'GLOWING BALL!!', 'CATCH!!'],
+    crumbleBridge: ['NEAT BRIDGE!!', 'SHAKY ROCKS!!', 'ooh... wobbly!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Over and over while he goes for it. */
@@ -39,6 +43,10 @@ export const LINES = {
     snowball: ['hug the snowman!!', 'frosty friend!!', 'roll with me!!', 'big chilly hug!!'],
     geyser: ['warm hands!!', 'ooh bubbles!!', 'cozy steam!!', 'jacuzzi time!!'],
     storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
+    chomper: ['berry berry berry', 'free snack!!', 'yum yum!!', 'nice plant!!'],
+    lava: ['spicy soup!!', 'dip a toe!!', 'so warm!!', 'hot tub time!!'],
+    lavaBomb: ['hot ball!!', 'i got it!!', 'catch catch!!', 'spicy ball!!'],
+    crumbleBridge: ['tip toe!!', 'wobbly bridge!!', 'neat rocks!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Diving into the pond. */
@@ -59,6 +67,10 @@ export const LINES = {
     pond: ['where did the fish go?', 'fishies went upstairs!', 'rock ate my fish.'],
     chasm: ['huh?', 'aww.'],
     storm: ['aww. no sparkles', 'where did sparkles go', 'come back cloud!!'],
+    chomper: ['aww. plant full', 'bye snack :(', 'plant ate rock!!'],
+    lava: ['aww. too hot', 'bye soup'],
+    lavaBomb: ['aww. hot ball gone', 'where spicy ball go'],
+    crumbleBridge: ['huh? bridge gone'],
   } as Partial<Record<HazardKind, Pool>>,
   goneAny: ['huh?', 'aww.'],
   /** The lightning hit something next to him instead: the bang knocks the sparkles out of his head. */
@@ -80,6 +92,7 @@ export const LINES = {
     earth: ['the ground likes me!!', "i'm tall now", 'ooh. elevator', 'up we go!'],
     boulder: ['rock from the sky!!', "it's raining rocks", 'cool rock', 'did the sky drop that'],
     nimbus: ['boing!!', 'squishy cloud!!', 'i bounced!!', 'fluffy sky!!', 'wheee boing!!'],
+    tether: ['wheee swing!!', 'shiny vine!!', 'i am a monkey!!', 'zip zip!!', 'halo swing!!'],
   } as Record<PowerKind, Pool>,
 
   /** Back from the dead, by how he died last. */
@@ -94,6 +107,8 @@ export const LINES = {
     flung: ['ow. hi!', "i flew!! then i didn't", 'wind was rough'],
     zapped: ['ow. hi!', 'my hair is fizzy. hi!', 'i can taste colours', 'hi! (bzzt)'],
     stung: ['ow. bumpy. hi!', 'bees are mean', 'hi! (no honey?)', 'ow. itchy. hi!'],
+    toasted: ['ow. toasty. hi!', 'soup was too hot', 'hi! my boots smell burnt'],
+    chomped: ['ow. soggy. hi!', 'plant was hungry', 'hi! (still want berry)'],
   } as Record<DeathKind, Pool>,
   /** Back from the dead for about the fifth time. */
   respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
@@ -105,7 +120,27 @@ export const LINES = {
   /** Saved again, near a shrine he's already built. */
   miracleAgain: ['thank u shrine!!', 'saved again!!', 'i love that shrine', 'thanks again!!', 'still alive!!'],
   /** Touching the sun. */
-  win: ['hi sun!!! :D', 'SUN!! i did it!!', 'warm!! so warm!!'],
+  win: [
+    'hi sun!!! :D',
+    'SUN!! i did it!!',
+    'warm!! so warm!!',
+    'UP!! FLING ME AT THE SUN!!',
+    'HIGH FIVE THE SUN!!',
+  ],
+  /** Booped the giant sun: a normal, glorious High-Five. */
+  sunBoop: ['I BOOPED THE SUN!!!', 'HIGH FIVE!! HOT HOT HOT!!', 'WORTH IT!!! :D', 'TOASTY HIGH FIVE!!'],
+  /** Second consecutive Sun Boop juggle. */
+  sunBoop2: ['AGAIN!! AGAIN!!', 'DOUBLE BOOP!!', 'SO BOUNCY!!', 'ONE MORE!!'],
+  /** Third consecutive Sun Boop juggle: Super Nova Boop. */
+  sunSuperBoop: ['SUPER NOVA BOOP!!!', '3X SUN CHAMPION!!', 'TOO COOL FOR GRAVITY!!', 'ULTIMATE HIGH FIVE!!!'],
+  /** Booped the sun with a combo power touch: Cosmic Dunk. */
+  sunCosmicDunk: ['COSMIC DUNK!!', 'I TOUCHED SPACE!!', 'BEST. LAUNCH. EVER!!'],
+  /** A flung rock bonked the sun while Gary was still climbing the summit. */
+  sunBonk: ['WHOA!! YOU BONKED THE SUN!!', 'HEY!! MY SUN!!', 'CAREFUL WITH THE SUN!!'],
+  /** Power-specific summit finale gags. */
+  sunMoonBounce: ['MOON BOUNCE!!', 'SPACE GARY!!', 'WHEEE ZERO G!!'],
+  sunLasso: ['SUN LASSO!!', 'ORBITAL SWING!!', 'LOOP DE LOOP!!'],
+  sunPodium: ['CHAMPION ELEVATOR!!', 'FIRST PLACE!!', 'TALLEST GARY!!'],
   /** Sunset Sprint hype barks at high Zeal. */
   zeal: ['zooming!!', 'wait for me sun', 'gotta go!!', 'fast feet!!', "sun won't wait"],
   /** A clean Feather Landing catch in a gust. */
@@ -143,6 +178,7 @@ export const SHRINE_NAMES: Record<PowerKind, Pool> = {
   earth: ['a rock that stood up', 'the friendly floor', 'Big Standing Rock', 'the ground (good boy)'],
   boulder: ['a rock that fell from the sky', "the sky's spare rock", 'Lord Pebble of the Heavens', 'the ceiling'],
   nimbus: ['the squishy sky', 'the big marshmallow', 'boing god', 'the fluffy trampoline'],
+  tether: ['the shiny sky vine', 'Saint Swingy', 'the golden yoink', 'Captain Halo Rope'],
 };
 
 /** How each death is described on the death card. */
@@ -175,6 +211,21 @@ export const CAUSES = {
     'Tried to outrun an entire hive.',
     'Allergic to poor decisions.',
   ],
+  chomped: [
+    'Tried to steal a snack from a giant flytrap.',
+    'Offered a hungry plant a closer look.',
+    'Reached for the berry. Became the berry.',
+  ],
+  lavaPit: [
+    'Dipped a toe into molten lava.',
+    'Tested the spicy soup with both boots.',
+    'Found the world’s hottest hot tub.',
+  ],
+  lavaBomb: [
+    'Tried to catch a fresh lava rock.',
+    'Hugged a falling lump of magma.',
+    'Caught a volcanic meatball with his face.',
+  ],
   /** Your powers. */
   yours: {
     gust: [
@@ -188,6 +239,11 @@ export const CAUSES = {
       'Trusted a cloud with his spine. (That was you.)',
       'Boinged straight into the afterlife. (That was you.)',
       'Took a miraculous shortcut into a cliff. (That was you.)',
+    ],
+    tether: [
+      'Swung Gary straight into the cliff. (That was you.)',
+      'Tarzan-swung directly into solid basalt. (That was you.)',
+      'Learned the hard way that halos have no brakes. (That was you.)',
     ],
     /** A rock from the sky landing right on him. */
     /** Lifted up on your pillar under the storm cloud. */

@@ -37,6 +37,8 @@ export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
   smitten: 'Sky rocks crush Gary too — aim slightly **uphill** of him.',
   zapped: 'Plant a tall **{earth}** pillar beside Gary, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or drop a **{boulder}** on the hive early.',
+  toasted: 'Swing Gary over lava with **Tether**, **Gust** him across, or intercept magma bombs mid-air!',
+  chomped: 'Drop a **{boulder}** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
 };
 
 export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
@@ -46,6 +48,8 @@ export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   smitten: 'Sky rocks crush Gary too — tap slightly **uphill** of him.',
   zapped: 'Plant a tall **Earth** pillar beside Gary, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
+  toasted: 'Swing Gary over lava with **Tether**, **Gust** him across, or intercept magma bombs mid-air!',
+  chomped: 'Drop a **Boulder** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
 };
 
 export interface TutorialSegment {
@@ -169,7 +173,8 @@ export class TutorialState {
         (c.kind === 'power' && c.power === 'gust' && e.type === 'gust') ||
         (c.kind === 'power' && c.power === 'earth' && e.type === 'pillar') ||
         (c.kind === 'power' && c.power === 'boulder' && e.type === 'boulderLanded' && e.god) ||
-        (c.kind === 'power' && c.power === 'nimbus' && e.type === 'nimbusSpawn');
+        (c.kind === 'power' && c.power === 'nimbus' && e.type === 'nimbusSpawn') ||
+        (c.kind === 'power' && c.power === 'tether' && e.type === 'tetherSpawn');
       if (matched) {
         this.completeActive(now, true);
       }

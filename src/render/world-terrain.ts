@@ -465,7 +465,7 @@ export function buildTerrain(
     ],
     iceZones,
   );
-  const ponds = sim.level.ponds;
+  const ponds = [...sim.level.ponds, ...(sim.level.lavaPits ?? [])];
   const chasms = sim.level.chasms;
 
   const ng = buildTerrainGeometry(sim, biomes, pts, path, ponds, chasms);
@@ -481,7 +481,8 @@ export function buildTerrain(
   buildTerrainLip(sim, biomes, pts, ponds, chasms, group, onDispose);
   if (iceZones.length > 0) buildIceSheen(sim, pts, ponds, chasms, group, onDispose);
 
-  const cliff = cliffPrint(pts, chasms, seededRng(671), biomes);
+  const cliffStyle = getTheme(sim.level.visualTheme).terrain.cliffStyle;
+  const cliff = cliffPrint(pts, chasms, seededRng(671), biomes, cliffStyle);
   group.add(cliff.mesh);
   onDispose(() => cliff.dispose());
 

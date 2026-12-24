@@ -47,12 +47,27 @@ export interface NimbusPad {
   bouncedAt: WeakMap<Matter.Body, number>;
 }
 
-export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus';
+export interface TetherAnchor {
+  readonly id: number;
+  x: number;
+  y: number;
+  phase: 'windup' | 'armed' | 'latched' | 'dissolve';
+  phaseAt: number;
+  targetKind: 'none' | 'gary' | 'hazard';
+  targetBody: Matter.Body | null;
+  targetHazardId: number | null;
+  restLen: number;
+  latchedAt: number;
+  /** Set when a swinging tethered hazard already paid Wrecking Ball / Meteor Catch. */
+  synergyPaidIds?: Set<number>;
+}
+
+export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus' | 'tether';
 export type SpotPowerKind = Exclude<PowerKind, 'gust'>;
 export type PowerReticleMode = 'none' | 'ground-column' | 'sky-drop' | 'free-spot';
 
 /** Every Spot power available to equip alongside Gust. */
-export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus'];
+export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus', 'tether'];
 
 /** Single source of truth for every power in the game (Gust + all Spot powers). */
 export const ALL_POWERS: readonly PowerKind[] = ['gust', ...ALL_SPOT_POWERS];
@@ -63,6 +78,7 @@ export const POWER_RETICLE_MODE: Record<PowerKind, PowerReticleMode> = {
   earth: 'ground-column',
   boulder: 'sky-drop',
   nimbus: 'free-spot',
+  tether: 'free-spot',
 };
 
 /** True when any power in the loadout uses a ground-column footprint & height guide reticle. */
@@ -113,6 +129,10 @@ export interface PowerHooks {
   onPillarSink?(x: number, y: number): void;
   /** A Nimbus Cloud cushion was conjured at (x, y). */
   onNimbusSpawn?(x: number, y: number): void;
+  /** A Halo Tether anchor was cast at (x, y). */
+  onTetherSpawn?(x: number, y: number): void;
+  /** A latched Halo Tether anchor released its target cleanly. */
+  onTetherRelease?(x: number, y: number): void;
 }
 
 /** Pillar bodies are this tall; only the top `h` px stick out of the ground. */
@@ -125,6 +145,7 @@ export function gustStrength(len: number) {
 
 let nextPillarId = 1;
 let nextNimbusId = 1;
+let nextTetherId = 1;
 
 /**
  * The player's toolkit as pure actions. Input lives in src/ui/input.ts.
@@ -136,6 +157,7 @@ export class GodPowers {
   costScale = 1;
   readonly pillars: Pillar[] = [];
   readonly nimbuses: NimbusPad[] = [];
+  readonly tethers: TetherAnchor[] = [];
   readonly pending: PendingBoulder[] = [];
   readonly loadout: readonly PowerKind[];
   private readonly equipped: ReadonlySet<PowerKind>;
@@ -191,6 +213,9 @@ export class GodPowers {
         break;
       case 'nimbus':
         if (gesture.kind === 'spot') this.summonNimbus(gesture.x, gesture.y);
+        break;
+      case 'tether':
+        if (gesture.kind === 'spot') this.summonTether(gesture.x, gesture.y);
         break;
     }
   }
@@ -265,6 +290,47 @@ export class GodPowers {
     pad.electrifiedUntil = undefined;
     pad.phase = 'dissolve';
     pad.phaseAt = now;
+  }
+
+  /** Cast a Halo Tether anchor at (x, y) to yoink and pendulum-swing Gary or a nearby moveable hazard. */
+  summonTether(x: number, y: number): TetherAnchor | null {
+    if (!this.has('tether')) return null;
+    const cfg = POWERS.tether;
+    if (!this.spend(this.effectiveCost(cfg.cost))) return null;
+    const now = this.clock.now;
+    const live = this.tethers.filter((t) => t.phase !== 'dissolve');
+    while (live.length >= cfg.maxActive) {
+      const oldest = live.shift()!;
+      this.dissolveTether(oldest, now);
+    }
+    const anchor: TetherAnchor = {
+      id: nextTetherId++,
+      x,
+      y,
+      phase: cfg.windupMs <= 0 ? 'armed' : 'windup',
+      phaseAt: now,
+      targetKind: 'none',
+      targetBody: null,
+      targetHazardId: null,
+      restLen: cfg.latchRadius * 0.65,
+      latchedAt: -1e9,
+    };
+    this.tethers.push(anchor);
+    this.hooks.onTetherSpawn?.(x, y);
+    this.hooks.onUse('tether');
+    return anchor;
+  }
+
+  /** Cleanly release and begin dissolving a Halo Tether anchor. */
+  dissolveTether(anchor: TetherAnchor, now = this.clock.now): void {
+    if (anchor.phase === 'dissolve') return;
+    const wasLatched = anchor.phase === 'latched';
+    anchor.phase = 'dissolve';
+    anchor.phaseAt = now;
+    anchor.targetKind = 'none';
+    anchor.targetBody = null;
+    anchor.targetHazardId = null;
+    if (wasLatched) this.hooks.onTetherRelease?.(anchor.x, anchor.y);
   }
 
   /** Drop a boulder from the heavens at x. */
@@ -427,12 +493,31 @@ export class GodPowers {
         this.nimbuses.splice(i, 1);
       }
     }
+
+    const tcfg = POWERS.tether;
+    for (let i = this.tethers.length - 1; i >= 0; i--) {
+      const anchor = this.tethers[i];
+      const elapsed = now - anchor.phaseAt;
+      if (anchor.phase === 'windup') {
+        if (elapsed >= tcfg.windupMs) {
+          anchor.phase = 'armed';
+          anchor.phaseAt = now;
+        }
+      } else if (anchor.phase === 'armed') {
+        if (elapsed >= tcfg.armMs) {
+          this.dissolveTether(anchor, now);
+        }
+      } else if (anchor.phase === 'dissolve' && elapsed >= tcfg.dissolveMs) {
+        this.tethers.splice(i, 1);
+      }
+    }
   }
 
   clear() {
     for (const p of this.pillars) Matter.Composite.remove(this.world, p.body);
     this.pillars.length = 0;
     this.nimbuses.length = 0;
+    this.tethers.length = 0;
     this.pending.length = 0;
   }
 
@@ -448,6 +533,10 @@ export class GodPowers {
       pad.phaseAt = now;
       pad.lastBounceAt = -1e9;
       if (pad.electrifiedUntil !== undefined) pad.electrifiedUntil = now + SYNERGY.staticCushionMs;
+    }
+    for (const anchor of this.tethers) {
+      anchor.phaseAt = now;
+      if (anchor.phase === 'latched') anchor.latchedAt = now;
     }
   }
 }

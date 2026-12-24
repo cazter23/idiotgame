@@ -256,6 +256,11 @@ export class GaryAnimation {
   private rescuedAt = -Infinity;
   private stridePumpAt = -Infinity;
   private chasing = false;
+  private reducedMotion = false;
+
+  setReducedMotion(reducedMotion: boolean) {
+    this.reducedMotion = reducedMotion;
+  }
 
   onEvents(events: SimEvent[], sim: Sim) {
     const g = sim.gary;
@@ -330,10 +335,100 @@ export class GaryAnimation {
           bodyY: -0.22, lean: 0.25, shL: -2.6, shR: -2.6, elL: -0.4, elR: -0.4,
           shLz: -0.2, shRz: 0.2, headTilt: -0.25, mouthOpen: 0.6 });
         return p;
-      case 'won':
-        Object.assign(p, { yaw: 0, shLz: 2.8, shRz: -2.8, bodyY: Math.abs(Math.sin(t * 6)) * 0.25,
-          headTilt: -0.3, mouthOpen: 1 });
+      case 'won': {
+        const calm = this.reducedMotion;
+        if (!sim.summitBooped && ground) {
+          // Pre-boop on ground: excited hopping and beckoning skyward at the giant sun.
+          const hop = calm ? 0.08 : Math.abs(Math.sin(t * 7.5)) * 0.26;
+          const wave = calm ? 0 : Math.sin(t * 7.5);
+          Object.assign(p, {
+            yaw: 0,
+            shL: -2.65,
+            shR: -2.65,
+            shLz: 2.45 + 0.28 * wave,
+            shRz: -2.45 + 0.28 * wave,
+            elL: -0.25,
+            elR: -0.25,
+            headTilt: -0.45,
+            gazeY: 1,
+            bodyY: -0.04 + hop,
+            packBob: hop * 0.25,
+            mouthOpen: 0.95,
+            mouthWidth: 1.25,
+            pupil: 1.15,
+          });
+        } else if (!ground) {
+          const vy = g.body.velocity.y;
+          if (!sim.summitBooped) {
+            // Rising toward the sun: Moon-Bounce / Sun-Lasso backflip spin or Superman High-Five Reach!
+            const rising = clamp(-vy / 9, 0, 1);
+            const spinning = !calm && (sim.summitMoonUntil > now || sim.summitSpinDir !== 0);
+            const spinDir = sim.summitSpinDir || g.facing;
+            Object.assign(p, {
+              yaw: SIDE_YAW * g.facing,
+              shR: -3.05,
+              shRz: -0.15,
+              shL: spinning ? -2.6 : 0.85,
+              shLz: spinning ? 0.9 : 0.55,
+              elR: -0.1,
+              elL: -0.35,
+              lean: 0.22 + 0.08 * rising,
+              headTilt: -0.4,
+              gazeY: 1,
+              mouthOpen: 1,
+              mouthWidth: 1.35,
+              pupil: 1.35,
+              stretch: 1 + 0.07 * rising,
+              bodyRotZ: spinning ? -spinDir * ((t * 9.5) % (Math.PI * 2)) : clamp(-g.body.velocity.x * 0.02, -0.18, 0.18),
+              hipL: spinning ? 1.05 : 0.6,
+              hipR: spinning ? 0.95 : -0.25,
+              knL: spinning ? 1.5 : 0.6,
+              knR: spinning ? 1.5 : 1.1,
+            });
+          } else {
+            // Just after boop: triumphant Starfish Victory Glide / Spin.
+            const kick = calm ? 0 : Math.sin(t * 8);
+            Object.assign(p, {
+              yaw: calm ? 0 : Math.sin(t * 5) * 0.35,
+              shLz: 2.6,
+              shRz: -2.6,
+              shL: -0.1,
+              shR: 0.1,
+              elL: -0.15,
+              elR: -0.15,
+              hipL: 0.6 + kick * 0.25,
+              hipR: -0.5 - kick * 0.25,
+              knL: 1.1,
+              knR: 0.5,
+              bodyRotZ: calm ? 0 : Math.sin(t * 4.5) * 0.25,
+              headTilt: -0.3,
+              gazeY: clamp(-vy / 8, -0.4, 1),
+              mouthOpen: 1,
+              mouthWidth: 1.45,
+              pupil: 1.25,
+            });
+          }
+        } else {
+          // Post-boop Champion Pose beside the summit flag: proud, chest puffed, double victory fists.
+          const pump = calm ? 0 : Math.sin(t * 5.5) * 0.12;
+          Object.assign(p, {
+            yaw: 0,
+            shLz: 2.85 + pump,
+            shRz: -2.85 - pump,
+            shL: -0.05,
+            shR: 0.05,
+            elL: -0.12,
+            elR: -0.12,
+            stretch: 1.04,
+            bodyY: -0.05 + (calm ? 0 : Math.abs(Math.sin(t * 4.5)) * 0.08),
+            headTilt: -0.12,
+            mouthOpen: 0.85,
+            mouthWidth: 1.35,
+            pupil: 1.15,
+          });
+        }
         return p;
+      }
     }
     if (g.panicking && g.state !== 'dazed') {
       const flail = Math.sin(t * 28);

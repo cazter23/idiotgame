@@ -5,6 +5,8 @@ import { toX, toY } from './coords';
 /** Hard cap per scar type so persistent run scarring never grows unbounded. */
 export const MAX_SCARS_PER_TYPE = 24;
 const EMBER_LIFE = 2.4;
+const MAGMA_EMBER_LIFE = 3.2;
+const TETHER_SCUFF_LIFE = 1.6;
 const FROST_INTERVAL = 0.11;
 
 interface ScarSlot {
@@ -18,6 +20,7 @@ interface ScarSlot {
   sz: number;
   age: number;
   life: number;
+  colorHex: number;
 }
 
 interface ScarPool {
@@ -30,7 +33,7 @@ interface ScarPool {
 function makeSlots(): ScarSlot[] {
   const out: ScarSlot[] = [];
   for (let i = 0; i < MAX_SCARS_PER_TYPE; i++) {
-    out.push({ active: false, x: 0, y: 0, z: 0, slope: 0, rot: 0, sx: 1, sz: 1, age: 0, life: 1 });
+    out.push({ active: false, x: 0, y: 0, z: 0, slope: 0, rot: 0, sx: 1, sz: 1, age: 0, life: 1, colorHex: 0xffb347 });
   }
   return out;
 }
@@ -159,6 +162,7 @@ export class RunScars {
   private onSolidGround(sim: Sim, simX: number): boolean {
     if (sim.level.ponds.some((p) => simX > p.x1 && simX < p.x2)) return false;
     if (sim.level.chasms.some((c) => simX > c.x1 && simX < c.x2)) return false;
+    if ((sim.level.lavaPits ?? []).some((p) => simX > p.x1 && simX < p.x2)) return false;
     return true;
   }
 
@@ -170,7 +174,7 @@ export class RunScars {
     life = 1,
     sxMul = 1,
     szMul = 1,
-    opts?: { z?: number; rot?: number; scale?: number; yOffset?: number },
+    opts?: { z?: number; rot?: number; scale?: number; yOffset?: number; colorHex?: number },
   ): { idx: number; z: number; rot: number; scale: number } {
     const idx = pool.next;
     const slot = pool.slots[idx];
@@ -187,6 +191,7 @@ export class RunScars {
     slot.rot = rot;
     slot.age = 0;
     slot.life = life;
+    slot.colorHex = opts?.colorHex ?? 0xffb347;
     slot.sx = scale * sxMul;
     slot.sz = scale * szMul;
     pool.mesh.count = pool.used;
@@ -224,9 +229,36 @@ export class RunScars {
       rot: placed.rot,
       scale: placed.scale,
       yOffset: 0.038,
+      colorHex: 0xffb347,
     });
     // The ember ring starts warm and fades additively to black over its life.
     this.ember.mesh.setColorAt(idx, _color.setHex(0xffb347));
+    if (this.ember.mesh.instanceColor) this.ember.mesh.instanceColor.needsUpdate = true;
+    this.emberActive = true;
+  }
+
+  private addMagmaCrater(sim: Sim, simX: number) {
+    if (!this.onSolidGround(sim, simX)) return;
+    const placed = this.add(this.soot, sim, simX, 0.92);
+    const { idx } = this.add(this.ember, sim, simX, 1, MAGMA_EMBER_LIFE, 1.05, 1.05, {
+      z: placed.z,
+      rot: placed.rot,
+      scale: placed.scale,
+      yOffset: 0.04,
+      colorHex: 0xff6a1a,
+    });
+    this.ember.mesh.setColorAt(idx, _color.setHex(0xff6a1a));
+    if (this.ember.mesh.instanceColor) this.ember.mesh.instanceColor.needsUpdate = true;
+    this.emberActive = true;
+  }
+
+  private addTetherScuff(sim: Sim, simX: number) {
+    if (!this.onSolidGround(sim, simX)) return;
+    const { idx } = this.add(this.ember, sim, simX, 1, TETHER_SCUFF_LIFE, 0.65, 0.65, {
+      yOffset: 0.036,
+      colorHex: 0xffe066,
+    });
+    this.ember.mesh.setColorAt(idx, _color.setHex(0xffe066));
     if (this.ember.mesh.instanceColor) this.ember.mesh.instanceColor.needsUpdate = true;
     this.emberActive = true;
   }
@@ -240,6 +272,15 @@ export class RunScars {
         if (e.god && this.onSolidGround(sim, e.x)) this.add(this.scuff, sim, e.x, 1.05);
       } else if (e.type === 'boulderSmash') {
         if (this.onSolidGround(sim, e.x)) this.add(this.scuff, sim, e.x, Math.min(1.35, 0.72 + e.r * 0.01));
+      } else if (e.type === 'lavaSplash') {
+        // Only stamp cooling magma craters when the splash actually hits near solid ground (skip mid-air catches).
+        if (Math.abs(sim.terrain.heightAt(e.x) - e.y) <= 65) {
+          this.addMagmaCrater(sim, e.x);
+        }
+      } else if (e.type === 'tetherSpawn') {
+        if (Math.abs(sim.terrain.heightAt(e.x) - e.y) <= 90) {
+          this.addTetherScuff(sim, e.x);
+        }
       }
     }
   }
@@ -267,7 +308,7 @@ export class RunScars {
         anyActive = true;
         const fade = 1 - k;
         this.writeMatrix(this.ember.mesh, i, slot, 0.85 + fade * 0.3);
-        _color.setHex(0xffb347).multiplyScalar(fade * fade);
+        _color.setHex(slot.colorHex).multiplyScalar(fade * fade);
         this.ember.mesh.setColorAt(i, _color);
       }
       // Inactive slots beyond the live cursor may still be left from earlier wraps; zero their scale.

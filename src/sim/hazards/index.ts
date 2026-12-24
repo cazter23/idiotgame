@@ -10,6 +10,10 @@ import { CHASM_TYPE } from './chasm';
 import { BOULDER_TYPE } from './boulder';
 import { SNOWBALL_TYPE } from './snowball';
 import { GEYSER_TYPE } from './geyser';
+import { CHOMPER_TYPE } from './chomper';
+import { LAVA_PIT_TYPE } from './lava-pit';
+import { LAVA_BOMB_TYPE } from './lava-bomb';
+import { CRUMBLE_BRIDGE_TYPE } from './crumble-bridge';
 import { STORM_TYPE } from './storm';
 
 export * from './hazard';
@@ -21,6 +25,10 @@ export { Chasm } from './chasm';
 export { RollingBoulder, BoulderZone, skyRock } from './boulder';
 export { GrowingSnowball, SnowballZone } from './snowball';
 export { HotSpringGeyser, type GeyserPhase } from './geyser';
+export { ChomperPlant, type ChomperState } from './chomper';
+export { LavaPit } from './lava-pit';
+export { LavaVent, LavaBomb } from './lava-bomb';
+export { CrumbleBridge, type BridgeState } from './crumble-bridge';
 export { StormCloud } from './storm';
 
 /** Every kind of hazard. The Sim builds the level's hazards in this order, so their ids and update order follow it. */
@@ -33,5 +41,9 @@ export const HAZARD_TYPES: readonly HazardType[] = [
   BOULDER_TYPE,
   SNOWBALL_TYPE,
   GEYSER_TYPE,
+  CHOMPER_TYPE,
+  LAVA_PIT_TYPE,
+  LAVA_BOMB_TYPE,
+  CRUMBLE_BRIDGE_TYPE,
   STORM_TYPE,
 ];

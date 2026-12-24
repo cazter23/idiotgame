@@ -33,6 +33,7 @@ export type CitationId =
   | 'foothills-graduate'
   | 'blunder-survivor'
   | 'wipeout-legend'
+  | 'sizzle-survivor'
   | 'osha-compliant'
   | 'waiver-signed'
   | 'field-scientist'
@@ -349,16 +350,32 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
   },
 ];
 
+const DEATH_KINDS: readonly DeathKind[] = [
+  'drowned',
+  'mauled',
+  'spiked',
+  'flattened',
+  'snowballed',
+  'smitten',
+  'splat',
+  'flung',
+  'zapped',
+  'stung',
+  'toasted',
+  'chomped',
+];
+
 export const CITATIONS: readonly CitationDef[] = [
-  // Expedition (5)
+  // Expedition (6)
   { id: 'foothills-graduate', title: 'Foothills Graduate', pillar: 'expedition', description: 'Summit Sunny Foothills in any non-tainted mode.', rewardStars: 50, targetCount: 1, levelId: 'tutorial' },
   { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'expedition', description: 'Summit Mt. Blunder in any non-tainted mode.', rewardStars: 60, targetCount: 1, levelId: 'mt-blunder' },
   { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-wipeout' },
+  { id: 'sizzle-survivor', title: 'Sizzle Survivor', pillar: 'expedition', description: 'Summit Mt. Sizzle in any non-tainted mode.', rewardStars: 55, targetCount: 1, levelId: 'mt-sizzle' },
   { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 80, targetCount: 1 },
   { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 85, targetCount: 3 },
   // Combo & Skill Mastery (9)
   { id: 'field-scientist', title: 'Field Scientist', pillar: 'combo', description: 'Trigger 4 distinct power or hazard synergies.', rewardStars: 60, targetCount: 4 },
-  { id: 'mad-scientist', title: 'Mad Scientist', pillar: 'combo', description: 'Trigger all 9 distinct power and hazard synergies.', rewardStars: 120, targetCount: ALL_SYNERGY_KINDS.length },
+  { id: 'mad-scientist', title: 'Mad Scientist', pillar: 'combo', description: `Trigger all ${ALL_SYNERGY_KINDS.length} distinct power and hazard synergies.`, rewardStars: 120, targetCount: ALL_SYNERGY_KINDS.length },
   { id: 'in-the-zone', title: 'In The Zone', pillar: 'combo', description: 'Reach Divine Flow (Devotion Tier ×3) 5 times across your career.', rewardStars: 80, targetCount: 5 },
   { id: 'air-mail', title: 'Air Mail', pillar: 'combo', description: 'Summit 2 different mountains with Gust + Nimbus + Boulder, without Earth.', rewardStars: 95, targetCount: 2 },
   { id: 'close-call', title: 'Close Call', pillar: 'combo', description: 'Pull off 15 Clutch Saves across your career.', rewardStars: 90, targetCount: 15 },
@@ -368,7 +385,7 @@ export const CITATIONS: readonly CitationDef[] = [
   { id: 'combo-artist', title: 'Combo Artist', pillar: 'combo', description: 'Trigger 30 total synergies across your career.', rewardStars: 85, targetCount: 30 },
   // Comedy & Chaos (3)
   { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary deaths.', rewardStars: 70, targetCount: 7 },
-  { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: 'Witness all 10 unique kinds of Gary deaths.', rewardStars: 115, targetCount: 10 },
+  { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: `Witness all ${DEATH_KINDS.length} unique kinds of Gary deaths.`, rewardStars: 115, targetCount: DEATH_KINDS.length },
   { id: 'frequent-flyer', title: 'Frequent Flyer', pillar: 'comedy', description: 'Witness 50 total Gary deaths across your career.', rewardStars: 75, targetCount: 50 },
   // Sunset Sprint Prestige (4)
   { id: 'bronze-sprinter', title: 'Bronze Sprinter', pillar: 'sprint', description: 'Earn Official Sprint medals (Bronze or better) on every mountain.', rewardStars: 90, targetCount: LEVELS.length },
@@ -492,7 +509,6 @@ export type CareerUpdate = { state: CareerState; newlyUnlocked: CitationId[] };
 export type ClimbWinUpdate = { state: CareerState; newlyUnlocked: CitationId[]; payout: ClimbStarPayout };
 export type PurchaseResult = { state: CareerState; purchased: boolean };
 
-const DEATH_KINDS: readonly DeathKind[] = ['drowned', 'mauled', 'spiked', 'flattened', 'snowballed', 'smitten', 'splat', 'flung', 'zapped', 'stung'];
 const MEDAL_ORDER: readonly SprintMedalTier[] = ['bronze', 'silver', 'gold', 'deity'];
 const MEDAL_STARS: Record<SprintMedalTier, number> = {
   bronze: 20,
@@ -511,6 +527,7 @@ const SUMMIT_BASE_STARS: Record<string, number> = {
   tutorial: 25,
   'mt-blunder': 50,
   'mt-wipeout': 60,
+  'mt-sizzle': 65,
 };
 const FALLBACK_SUMMIT_STARS = 35;
 const FIRST_CLEAR_BONUS = 30;
@@ -1072,7 +1089,7 @@ export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpd
       const totalDeaths = state.totalDeaths + 1;
       next = { ...next, deathKindsSeen, totalDeaths };
       if (deathKindsSeen.length >= 7) candidates.push('hr-incident-report');
-      if (deathKindsSeen.length >= 10) candidates.push('full-medical-chart');
+      if (deathKindsSeen.length >= DEATH_KINDS.length) candidates.push('full-medical-chart');
       if (totalDeaths >= 50) candidates.push('frequent-flyer');
       break;
     }

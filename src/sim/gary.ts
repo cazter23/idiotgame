@@ -19,7 +19,9 @@ export type DeathKind =
   | 'splat'
   | 'flung'
   | 'zapped'
-  | 'stung';
+  | 'stung'
+  | 'toasted'
+  | 'chomped';
 
 /** Semantic cue attached to a speech bubble so audio never reverse-matches rendered dialogue text. */
 export type SpeechCue =
@@ -50,6 +52,9 @@ const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
   [LINES.miracle, 'miracle'],
   [LINES.miracleAgain, 'miracleAgain'],
   [LINES.win, 'win'],
+  [LINES.sunBoop, 'win'],
+  [LINES.sunCosmicDunk, 'win'],
+  [LINES.sunBonk, 'win'],
   [LINES.zeal, 'babble'],
   [LINES.feather, 'thanks'],
   [LINES.clutch, 'thanks'],
@@ -111,8 +116,10 @@ export class Gary {
   /** End time of an active Ice Surf glide and its safe Earth-pillar braking grace. */
   surfingUntil = 0;
   surfBrakeGraceUntil = 0;
-  /** Timestamp of Gary's latest Nimbus Cloud bounce (used for Alley-Oop gust combos). */
+  /** Timestamp of Gary's latest Nimbus Cloud bounce (used for Alley-Oop gust & Trapeze combos). */
   lastNimbusBounceAt = -1e9;
+  /** Timestamp of Gary's latest Halo Tether latch/release (used for Trapeze combos with Nimbus). */
+  lastTetherAt = -1e9;
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
@@ -357,7 +364,7 @@ export class Gary {
     if (!this.inWater) this.drown = Math.max(0, this.drown - dt / 2000);
 
     if (this.state === 'dead' || this.state === 'won') {
-      this.drive = this.state === 'won' ? 0 : null;
+      this.drive = null;
       this.panicking = false;
       return;
     }
@@ -480,6 +487,14 @@ export class Gary {
 
   /** Called right before each physics step: keeps his walking speed steady (or sliding smoothly on ice). */
   applyDrive(now: number) {
+    if (this.state === 'won') {
+      // Victory sandbox: no air drag (so powers launch him cleanly) and gentle ground damping.
+      if (!this.inWater && !this.grounded(now)) return;
+      if (this.grounded(now) && !this.inWater) {
+        Matter.Body.setVelocity(this.body, { x: this.body.velocity.x * 0.9, y: this.body.velocity.y });
+      }
+      return;
+    }
     if (!this.inWater && !this.grounded(now)) return;
     if (this.onIce && !this.inWater && this.isSurfing(now)) {
       const vx = Math.min(SKILL.surfMaxSpeed, Math.max(0, this.body.velocity.x));
@@ -561,6 +576,7 @@ export class Gary {
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
+    this.lastTetherAt = -1e9;
     this.deathCause = cause;
     this.deathKind = kind;
     this.deathAt = now;
@@ -611,6 +627,7 @@ export class Gary {
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
+    this.lastTetherAt = -1e9;
     this.setState('wander', now);
   }
 
@@ -635,6 +652,7 @@ export class Gary {
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
+    this.lastTetherAt = -1e9;
     this.lastGodTouchAt = -1e9;
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
   }
@@ -658,6 +676,7 @@ export class Gary {
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
+    this.lastTetherAt = -1e9;
     this.target = null;
     this.diving = false;
     this.frustrationMs = 0;
@@ -700,5 +719,5 @@ export class Gary {
  * not ambush him while he's ignoring it.
  */
 function forgetMs(t: Hazard | null, ms: number) {
-  return t?.kind === 'boulder' || t?.kind === 'snowball' ? 0 : ms;
+  return t?.kind === 'boulder' || t?.kind === 'snowball' || t?.kind === 'lavaBomb' ? 0 : ms;
 }

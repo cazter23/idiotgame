@@ -11,6 +11,13 @@ const lerp = THREE.MathUtils.lerp;
 
 /** More side-on while ragdolling, so the 3D limbs line up with the 2D physics. */
 const RAGDOLL_YAW = Math.PI / 2 - 0.45;
+const VICTORY_HALO_GEO = new THREE.TorusGeometry(0.24, 0.042, 8, 22);
+const VICTORY_HALO_MAT = new THREE.MeshBasicMaterial({
+  color: 0xffe46b,
+  transparent: true,
+  opacity: 0.94,
+  depthWrite: false,
+});
 
 /**
  * Gary's animation. Alive: procedural poses driven by his sim state. Dead: the
@@ -25,6 +32,7 @@ export class GaryView {
   private titleTime = 0;
   private yaw = SIDE_YAW;
   private stars: THREE.Group;
+  private victoryHalo: THREE.Mesh;
   private animation = new GaryAnimation();
   private shownInjuries = 0;
   /** Pancake squash: scales the whole rig about the ground point under him. */
@@ -50,6 +58,11 @@ export class GaryView {
     for (let i = 0; i < 3; i++) this.stars.add(makeStar(0.09));
     this.stars.visible = false;
     this.rig.root.add(this.stars);
+    this.victoryHalo = new THREE.Mesh(VICTORY_HALO_GEO, VICTORY_HALO_MAT);
+    this.victoryHalo.name = 'victoryHalo';
+    this.victoryHalo.rotation.x = Math.PI / 2;
+    this.victoryHalo.visible = false;
+    this.rig.head.add(this.victoryHalo);
     this.rig.root.updateMatrixWorld(true);
     this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
   }
@@ -63,6 +76,8 @@ export class GaryView {
     this.unsquash.add(this.rig.root);
     this.rig.root.add(this.stars);
     this.stars.visible = false;
+    this.rig.head.add(this.victoryHalo);
+    this.victoryHalo.visible = false;
     // Injury visibility belongs to the rig, so force the next update to reveal the sim's current total again.
     this.shownInjuries = 0;
     this.rig.root.updateMatrixWorld(true);
@@ -72,6 +87,7 @@ export class GaryView {
 
   setReducedMotion(reducedMotion: boolean) {
     this.reducedMotion = reducedMotion;
+    this.animation.setReducedMotion(reducedMotion);
   }
 
   /** World position of the top of his head (for speech bubbles). */
@@ -103,6 +119,8 @@ export class GaryView {
     r.teeth.visible = false;
     r.mug.rotation.z = 0;
     this.animation = new GaryAnimation();
+    this.animation.setReducedMotion(this.reducedMotion);
+    this.victoryHalo.visible = false;
   }
 
   update(sim: Sim, dt: number, title = false, alpha = 1) {
@@ -114,6 +132,7 @@ export class GaryView {
 
     if (sim.ragdoll) {
       this.shadow.visible = false;
+      this.victoryHalo.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
       this.updateStars(sim.ragdoll.kind !== 'drowned', t);
       return;
@@ -221,6 +240,14 @@ export class GaryView {
       if (head.min.y < floor) r.root.position.y += floor - head.min.y;
     }
 
+    const showHalo = !title && sim.won && sim.summitHaloEarned;
+    this.victoryHalo.visible = showHalo;
+    if (showHalo) {
+      const hover = this.reducedMotion ? 0 : Math.sin(t * 5.2) * 0.04;
+      this.victoryHalo.position.set(0, 0.72 + hover, 0);
+      this.victoryHalo.rotation.set(Math.PI / 2 - 0.14, 0, this.reducedMotion ? 0 : t * 2.4);
+      this.victoryHalo.scale.setScalar(this.reducedMotion ? 1 : 0.96 + 0.06 * Math.sin(t * 7));
+    }
     this.updateStars(g.state === 'dazed', t);
   }
 

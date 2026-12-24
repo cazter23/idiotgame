@@ -11,6 +11,10 @@ import { CHASM_VIEW } from './chasm-view';
 import { BOULDER_VIEW } from './boulder-view';
 import { SNOWBALL_VIEW } from './snowball-view';
 import { GEYSER_VIEW } from './geyser-view';
+import { CHOMPER_VIEW } from './chomper-view';
+import { LAVA_PIT_VIEW } from './lava-pit-view';
+import { LAVA_BOMB_VIEW } from './lava-bomb-view';
+import { CRUMBLE_BRIDGE_VIEW } from './crumble-bridge-view';
 import { STORM_VIEW } from './storm-view';
 
 export type { Follower, HazardView, StaticScene } from './view';
@@ -24,6 +28,10 @@ const VIEWS: { [K in HazardKind]: HazardView<never> } = {
   boulder: BOULDER_VIEW,
   snowball: SNOWBALL_VIEW,
   geyser: GEYSER_VIEW,
+  chomper: CHOMPER_VIEW,
+  lava: LAVA_PIT_VIEW,
+  lavaBomb: LAVA_BOMB_VIEW,
+  crumbleBridge: CRUMBLE_BRIDGE_VIEW,
   storm: STORM_VIEW,
 };
 

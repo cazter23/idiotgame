@@ -25,6 +25,11 @@ const drawings: Record<PowerKind, string> = {
     <path fill="#fffbf0" d="M11 33Q10 25 18 24Q22 15 33 15Q42 15 46 24Q54 25 53 33Q52 39 43 39H19Q11 39 11 33Z"/>
     <path stroke="none" fill="#d9ecfa" d="M14 35Q20 39 44 39Q51 39 52 34Q44 36 22 36Q16 36 14 35Z"/>
     <path fill="#ffd966" d="M32 5L41 15H35V24H29V15H23Z"/> `,
+  tether: `<path fill="none" stroke="#ffd84d" stroke-width="4.5" d="M32 16Q28 30 16 40"/>
+    <path fill="none" stroke="#141a32" stroke-width="2.2" d="M32 16Q28 30 16 40"/>
+    <ellipse cx="34" cy="13" rx="16" ry="6.5" fill="none" stroke="#ffd84d" stroke-width="7"/>
+    <ellipse cx="34" cy="13" rx="16" ry="6.5" fill="none" stroke="#141a32" stroke-width="2.4"/>
+    <circle cx="15" cy="40" r="5" fill="#fff2b0"/> `,
 };
 
 export function icon(power: PowerKind) {
@@ -142,6 +147,21 @@ const POSTER_THEMES: Record<MountainPosterTheme, PosterTheme> = {
     peak: `<path fill="#6db5d8" d="M55 170L128 84L146 95L188 38L204 37L248 96L266 86L334 172Z"/>
       <path stroke="none" fill="#3a7aa3" d="M198 42L248 98L266 88L330 170H222L198 92L218 102Z"/>
       <path fill="#f2fcff" d="M146 95L188 38L204 37L248 96L215 76L203 90L188 68L174 88L166 78Z"/>`,
+  },
+  volcano: {
+    skyTop: '#2a1a42',
+    skyBottom: '#ff8a48',
+    ridge: '#5c3c46',
+    ground: '#2fa86a',
+    pine: '#1c7554',
+    pineCap: '#42c472',
+    emblem: `<path fill="#ff6a1a" d="M-16 14Q-26 -14 -4 -26Q10 -40 24 -16Q34 -4 18 14Z"/>
+      <path fill="#ffe05c" stroke="none" d="M-8 10Q-12 -6 2 -14Q12 -22 14 -6Q16 6 6 10Z"/>
+      <circle cx="-26" cy="-18" r="4" fill="#ffd24a"/>
+      <circle cx="28" cy="-22" r="3.5" fill="#ff7b24"/>`,
+    peak: `<path fill="#4a3a48" d="M52 170L138 56H246L334 172Z"/>
+      <path stroke="none" fill="#2d2330" d="M204 56H246L330 170H224Z"/>
+      <path fill="#ff621a" d="M144 56H240L222 86L202 74L184 96L164 78Z"/>`,
   },
 };
 

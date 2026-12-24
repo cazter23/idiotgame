@@ -674,6 +674,66 @@ export const MARMOT_GAG_BUILDERS: Record<MarmotGag, (ctx: MarmotGagParts) => THR
     arms[1].add(lantern);
     return lantern;
   },
+  sunbathe({ head, arms, oval, slab, getCyl }) {
+    // Mt. Sizzle 1 (jungle): tiny sunglasses + lush tropical leaf fan in right paw.
+    for (const side of [-1, 1]) {
+      oval(head, 0x1a1e2e, 0.075 * side, 0.115, 0.175, 0.064, 0.044, 0.025, false);
+    }
+    slab(head, 0x1a1e2e, 0, 0.12, 0.18, 0.11, 0.018, 0.02, false);
+    const fan = new THREE.Group();
+    fan.position.set(0, -0.32, 0.07);
+    const stem = part(getCyl(), 0x4b7a34, { outline: 0.01 });
+    stem.scale.set(0.018, 0.28, 0.018);
+    stem.position.y = 0.12;
+    const frond = oval(fan, 0x32b56e, 0, 0.34, 0, 0.16, 0.2, 0.03);
+    frond.rotation.z = 0.12;
+    fan.add(stem);
+    arms[1].add(fan);
+    return fan;
+  },
+  lavaSmore({ root, arms, oval, getCyl }) {
+    // Mt. Sizzle 2 (basalt ash): glowing magma crack rock beside him + stick with toasted marshmallow.
+    const fissure = new THREE.Group();
+    fissure.position.set(0.42, 0, 0.12);
+    const rock = part(getCyl(), 0x3b323d, { outline: 0.014 });
+    rock.scale.set(0.18, 0.1, 0.18);
+    rock.position.y = 0.05;
+    const glow = part(getCyl(), 0xff6a1a, { outline: false, emissive: 0xff4500 });
+    glow.scale.set(0.12, 0.04, 0.12);
+    glow.position.y = 0.1;
+    fissure.add(rock, glow);
+    root.add(fissure);
+
+    const stick = new THREE.Group();
+    stick.position.set(0, -0.34, 0.06);
+    const rod = part(getCyl(), 0x5c3e26, { outline: 0.01 });
+    rod.scale.set(0.016, 0.56, 0.016);
+    rod.position.set(0.16, 0.12, 0.08);
+    rod.rotation.z = -1.05;
+    stick.add(rod);
+    oval(stick, 0xfff0d4, 0.4, 0.25, 0.08, 0.06, 0.055, 0.06);
+    arms[1].add(stick);
+    return fissure;
+  },
+  palmFan({ arms, oval, getCyl }) {
+    // Mt. Sizzle 3 (caldera summit): oversized mini palm frond frantically fanning itself.
+    const palm = new THREE.Group();
+    palm.position.set(0, -0.34, 0.08);
+    const handle = part(getCyl(), 0x4b7a34, { outline: 0.01 });
+    handle.scale.set(0.02, 0.34, 0.02);
+    handle.position.y = 0.14;
+    palm.add(handle);
+    for (const [fx, fy, rz] of [
+      [-0.1, 0.36, 0.45],
+      [0, 0.42, 0],
+      [0.1, 0.36, -0.45],
+    ] as const) {
+      const leaf = oval(palm, 0x2ea86e, fx, fy, 0, 0.09, 0.19, 0.025);
+      leaf.rotation.z = rz;
+    }
+    arms[1].add(palm);
+    return palm;
+  },
 };
 
 /**

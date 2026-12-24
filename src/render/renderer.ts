@@ -17,6 +17,7 @@ import { FpsMeter, type OverlayMode } from './fps-meter';
 import { ShadowSnap } from './shadow-snap';
 import { MidgroundView } from './midground';
 import { BiomeMap } from './biomes';
+import { getTheme } from './themes';
 import { AmbientLife } from './ambient';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
@@ -256,6 +257,8 @@ export class Renderer {
     this.gary.reset(sim.gary.facing);
     this.fx.clear();
     this.souvenirs.clear();
+    this.sunView.reset();
+    this.panorama.resetFlare();
     this.snapCamera();
   }
 
@@ -328,6 +331,8 @@ export class Renderer {
     this.gary.reset(sim.gary.facing);
     this.fx.clear();
     this.souvenirs.clear();
+    this.sunView.reset();
+    this.panorama.resetFlare();
     this.snapCamera();
     onProgress?.(78, 2);
     await nextFrame();
@@ -356,6 +361,9 @@ export class Renderer {
     }
     this.gary.setReducedMotion(this.reducedMotion);
     setReducedMotion(this.reducedMotion);
+    this.panorama.setReducedMotion(this.reducedMotion);
+    this.sunView.setReducedMotion(this.reducedMotion);
+    this.world.setReducedMotion(this.reducedMotion);
     setCartoonSplats(opts.cartoonSplats);
     this.fx.setSplatsVisible(opts.cartoonSplats);
 
@@ -381,6 +389,7 @@ export class Renderer {
       this.renderer.shadowMap.needsUpdate = true;
       this.snow.enabled = opts.graphicsQuality !== 'low';
       this.panorama.setQuality(this.quality);
+      this.sunView.setQuality(this.quality);
       this.world.setQuality(this.quality);
       this.fx.setQuality(this.quality);
     }
@@ -436,6 +445,20 @@ export class Renderer {
   onEvents(events: SimEvent[]) {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
     if (events.some(event => event.type === 'respawn')) this.snapCamera();
+    for (const event of events) {
+      if (event.type === 'sunBoop') {
+        this.sunView.triggerBoop(event.style, event.count ?? 1);
+        if (event.style !== 'sunBonk' && getTheme(this.sim.level.visualTheme).auroraSky) {
+          this.panorama.triggerAuroraFlare();
+        }
+        if (!this.reducedMotion) {
+          this.camPunch = Math.max(
+            this.camPunch,
+            event.style === 'superBoop' ? 1.85 : event.style === 'cosmicDunk' ? 1.5 : 1.0,
+          );
+        }
+      }
+    }
     if (!this.reducedMotion) {
       for (const event of events) {
         if (event.type === 'clutchSave') this.camPunch = Math.max(this.camPunch, 0.85);
@@ -452,6 +475,7 @@ export class Renderer {
 
   private desiredLookAhead(): number {
     const g = this.sim.gary;
+    if (this.sim.won) return 1.2;
     if (this.sim.ragdoll) {
       const vx = this.sim.ragdoll.parts.torso.velocity.x;
       return vx < -1.5 ? -1.5 : 2.5;
@@ -467,13 +491,14 @@ export class Renderer {
   }
 
   private desiredTarget(out: THREE.Vector3, followWalk = false) {
+    const lift = this.sim.won ? 2.5 : 1.8;
     // Follow Gary (or his ragdoll), shifting horizontal lookahead when he's pushed or runs downhill.
     if (followWalk && !this.sim.ragdoll && !this.sim.gary.inWater) {
       const pos = this.gary.rig.root.position;
-      return out.set(pos.x + this.lookAhead, pos.y + 1.8, 0);
+      return out.set(pos.x + this.lookAhead, pos.y + lift, 0);
     }
     const f = this.sim.focus;
-    return out.set(toX(f.x) + this.lookAhead, toY(f.y) + 1.8, 0);
+    return out.set(toX(f.x) + this.lookAhead, toY(f.y) + lift, 0);
   }
 
   private snapCamera() {
@@ -512,14 +537,19 @@ export class Renderer {
     this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.5));
 
     // Dynamic speed framing: a gentle pull-back at high Zeal/surf/geyser speed plus brief impact punches.
+    // During the summit victory lap pull wider so Gary, the flag, and the Giant Sun share the frame.
     const gary = sim.gary;
     const airborne = !gary.grounded(sim.now);
     const speed = gary.alive && (gary.body.velocity.x > 0 || airborne)
       ? Math.hypot(gary.body.velocity.x, gary.body.velocity.y)
       : 0;
-    const wantDist = !title && !this.reducedMotion
-      ? Math.min(1, Math.max(0, (speed - 2.4) / 4.2)) * 1.8
-      : 0;
+    const wantDist = !title && sim.won
+      ? this.reducedMotion
+        ? 0.6
+        : 2.1
+      : !title && !this.reducedMotion
+        ? Math.min(1, Math.max(0, (speed - 2.4) / 4.2)) * 1.8
+        : 0;
     this.camDistOffset += (wantDist - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
@@ -537,6 +567,7 @@ export class Renderer {
       CAM_DIST + this.camDistOffset - this.camPunch,
     );
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
+    this.sunView.setSummitMode(sim.won);
     this.applyAtmosphere(dt);
 
     this.updateAim(preview);

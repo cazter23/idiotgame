@@ -313,6 +313,10 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'obsessBubble',
     'garyOoh',
   ],
+  chomper: ['bonk1', 'bonk2', 'punchHeavy1', 'punchHeavy2', 'rockBreak1', 'boing1', 'boing2', 'garyOoh', 'garyDeathFlung'],
+  lava: ['splash', 'bubbleLarge', 'poof', 'obsessBubble', 'garyOoh', 'garyDeathZapped'],
+  lavaBomb: ['splash', 'bubbleLarge', 'poof', 'garyObsessBoulder', 'garyDeathZapped'],
+  crumbleBridge: ['rockBreak1', 'rockBreak2', 'earthRumble', 'debrisBurst'],
   storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled'],
 };
 
@@ -330,6 +334,10 @@ export function levelHazardKinds(level: LevelDef): HazardKind[] {
   if (level.boulderZones.length > 0) kinds.push('boulder');
   if ((level.snowballZones?.length ?? 0) > 0) kinds.push('snowball');
   if ((level.geysers?.length ?? 0) > 0) kinds.push('geyser');
+  if ((level.chompers?.length ?? 0) > 0) kinds.push('chomper');
+  if ((level.lavaPits?.length ?? 0) > 0) kinds.push('lava');
+  if ((level.lavaVents?.length ?? 0) > 0) kinds.push('lavaBomb');
+  if ((level.crumbleBridges?.length ?? 0) > 0) kinds.push('crumbleBridge');
   if (level.storms.length > 0) kinds.push('storm');
   return kinds;
 }

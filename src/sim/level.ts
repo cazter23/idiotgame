@@ -1,5 +1,6 @@
 // Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
 import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
+import { MT_SIZZLE_LEVEL } from './levels/mt-sizzle';
 import { MT_WIPEOUT_LEVEL } from './levels/mt-wipeout';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
 import type { PowerKind } from './powers';
@@ -60,6 +61,44 @@ export interface GeyserDef {
   phaseOffsetMs?: number;
 }
 
+export interface ChomperDef {
+  /** Horizontal world coordinate of the Chomper Plant. */
+  x: number;
+  /** Direction the snapping jaws face (-1 faces downhill toward Gary by default). */
+  facing?: 1 | -1;
+}
+
+export interface LavaPitDef {
+  x1: number;
+  x2: number;
+  surfaceY: number;
+  bottomY: number;
+}
+
+export interface LavaVentDef {
+  /** Horizontal world coordinate of the volcanic mortar vent. */
+  x: number;
+  /** Gary inside [fromX, toX] triggers lobbed Lava Bombs. */
+  fromX: number;
+  toX: number;
+  /** Optional total cycle period in ms (defaults to LAVA.ventPeriodMs). */
+  periodMs?: number;
+  /** Optional dotted-arc telegraph duration in ms (defaults to LAVA.ventTelegraphMs). */
+  telegraphMs?: number;
+  /** Horizontal offset from vent x where the lobbed magma bomb aims (negative = downhill toward Gary). */
+  targetOffsetX: number;
+}
+
+export interface CrumbleBridgeDef {
+  x1: number;
+  x2: number;
+  y: number;
+  /** Optional shake duration before collapse in ms (defaults to BRIDGE.collapseMs). */
+  collapseMs?: number;
+  /** Optional rebuild delay after collapse in ms (defaults to BRIDGE.rebuildMs). */
+  rebuildMs?: number;
+}
+
 export interface StormDef {
   /** Where the storm cloud hangs (it's STORM.cloudHeight above the ground here). */
   x: number;
@@ -77,7 +116,7 @@ export interface WindZoneDef {
   dir?: -1 | 1;
 }
 
-export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora';
+export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora' | 'volcanic-jungle';
 
 export type GameMode = 'casual' | 'sprint';
 
@@ -175,7 +214,10 @@ export type SceneryPropDef =
   | { kind: 'closedBarrier'; x: number }
   | { kind: 'brokenSled'; x: number }
   | { kind: 'slalomGate'; x: number; color?: number }
-  | { kind: 'hikerSnowman'; x: number };
+  | { kind: 'hikerSnowman'; x: number }
+  | { kind: 'tikiTotem'; x: number }
+  | { kind: 'seismograph'; x: number }
+  | { kind: 'obsidianSpire'; x: number };
 
 /** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
 export interface CaseFileDef {
@@ -203,6 +245,9 @@ export const MARMOT_GAGS = [
   'snowboard',
   'marshmallow',
   'auroraCheer',
+  'sunbathe',
+  'lavaSmore',
+  'palmFan',
 ] as const;
 
 export type MarmotGag = (typeof MARMOT_GAGS)[number];
@@ -284,6 +329,10 @@ export interface LevelDef {
   boulderZones: BoulderZoneDef[];
   snowballZones?: SnowballZoneDef[];
   geysers?: GeyserDef[];
+  chompers?: ChomperDef[];
+  lavaPits?: LavaPitDef[];
+  lavaVents?: LavaVentDef[];
+  crumbleBridges?: CrumbleBridgeDef[];
   storms: StormDef[];
   goats?: GoatDef[];
   beehives?: BeehiveDef[];
@@ -302,7 +351,7 @@ export interface LevelDef {
   sprint?: SprintTargets;
 }
 
-export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier'] as const;
+export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier', 'volcano'] as const;
 export type MountainPosterTheme = (typeof MOUNTAIN_POSTER_THEMES)[number];
 
 export interface LevelEntry {
@@ -327,7 +376,7 @@ export interface LevelEntry {
   readonly build: () => LevelDef;
 }
 
-export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL, MT_BLUNDER_LEVEL, MT_WIPEOUT_LEVEL];
+export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL, MT_BLUNDER_LEVEL, MT_WIPEOUT_LEVEL, MT_SIZZLE_LEVEL];
 export const DEFAULT_LEVEL_ID = TUTORIAL_LEVEL.id;
 
 export function getLevel(id: string): LevelEntry | undefined {

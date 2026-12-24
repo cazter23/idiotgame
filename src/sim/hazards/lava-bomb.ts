@@ -1,0 +1,368 @@
+import Matter from 'matter-js';
+import { CAT, GARY, LAVA, SYNERGY, TICK_MS } from '../config';
+import type { LavaVentDef, Pt } from '../level';
+import type { Gary } from '../gary';
+import { CAUSES } from '../lines';
+import { awardSynergy } from '../synergies';
+import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+
+/** Effective Matter.js gravity acceleration per 60 Hz tick (gravity.y = 1, gravity.scale = 0.001). */
+const GRAV_PER_TICK = 0.001 * TICK_MS * TICK_MS;
+
+/**
+ * A volcanic magma bomb lobbed by a LavaVent ("HOT BALL!!").
+ * Counterplay: Gust deflects mid-air, Raise Earth blocks/shatters it, Sky Boulder smashes it
+ * for Meteor Catch, and Halo Tether catches & flings it for Meteor Catch + Wrecking Ball!
+ */
+export class LavaBomb implements Hazard {
+  readonly kind = 'lavaBomb';
+  readonly isVent = false;
+  readonly id = nextHazardId();
+  readonly lureText = 'HOT BALL!!';
+  get lureRadius() {
+    return LAVA.bombLureRadius;
+  }
+  ignoredUntil = 0;
+  passed = false;
+  removed = false;
+  readonly body: Matter.Body;
+  readonly radius: number;
+  readonly born: number;
+  /** True once deflected by a Gust or caught by a Halo Tether (no longer lures/hurts Gary). */
+  deflected = false;
+  /** True while currently latched to a Halo Tether anchor. */
+  tethered = false;
+  /** Timestamp when released from a Halo Tether (enables post-release Wrecking Ball hits). */
+  tetherReleasedAt = -1e9;
+  /** Ensures Meteor Catch only pays once per bomb. */
+  meteorCatchPaid = false;
+  /** Already queued to splash & remove after the current physics step. */
+  private splashing = false;
+  private readonly killY: number;
+
+  constructor(
+    private ctx: Ctx,
+    x: number,
+    y: number,
+    vx: number,
+    vy: number,
+  ) {
+    this.born = ctx.now;
+    this.radius = LAVA.bombRadius;
+    const surface = ctx.terrain.surface;
+    const maxSurfaceY = surface.reduce((max, p) => Math.max(max, p.y), surface[0]?.y ?? 3000);
+    this.killY = maxSurfaceY + 600;
+    this.body = Matter.Bodies.circle(x, y, this.radius, {
+      density: LAVA.bombDensity,
+      friction: 0.05,
+      frictionAir: 0.002,
+      restitution: 0.25,
+      label: 'lavaBomb',
+      collisionFilter: { category: CAT.boulder, mask: 0xffffffff, group: 0 },
+    });
+    Matter.Body.setVelocity(this.body, { x: vx, y: vy });
+    Matter.Composite.add(ctx.world, this.body);
+  }
+
+  get x() {
+    return this.body.position.x;
+  }
+
+  get y() {
+    return this.body.position.y;
+  }
+
+  get speed() {
+    return Math.hypot(this.body.velocity.x, this.body.velocity.y);
+  }
+
+  get gustPush() {
+    return 1.8;
+  }
+
+  lurePoint(): Pt {
+    return { x: this.body.position.x, y: this.body.position.y };
+  }
+
+  alluring() {
+    return !this.removed && !this.deflected && this.speed > 1.5 && this.x > this.ctx.gary.x - 40;
+  }
+
+  checkPassed(g: Gary) {
+    if (this.x < g.x - 90) this.passed = true;
+  }
+
+  obsess(g: Gary): boolean {
+    return Math.hypot(g.x - this.x, g.y - this.y) < this.radius + LAVA.bombDangerDistance;
+  }
+
+  threatens(g: Gary): boolean {
+    if (this.removed || this.deflected || !g.alive) return false;
+    const dx = g.x - this.x;
+    const dy = g.y - this.y;
+    const d = Math.hypot(dx, dy) || 1;
+    if (d <= this.radius + LAVA.bombDangerDistance) return true;
+    const v = this.body.velocity;
+    const closing = (v.x * dx + v.y * dy) / d;
+    if (closing < 1.5) return false;
+    return d - this.radius - GARY.radius < (closing * 1000) / TICK_MS;
+  }
+
+  clutch(g: Gary): boolean {
+    if (this.removed || this.deflected || !g.alive) return false;
+    const dx = g.x - this.x;
+    const dy = g.y - this.y;
+    const d = Math.hypot(dx, dy);
+    if (d <= this.radius + GARY.radius + 45) return true;
+    const v = this.body.velocity;
+    const closing = (v.x * dx + v.y * dy) / (d || 1);
+    return closing >= LAVA.bombLethalSpeed && (d - this.radius - GARY.radius) / (closing / TICK_MS) <= 420;
+  }
+
+  /** Intercepted mid-air by a Sky Boulder or Halo Tether: awards Meteor Catch once per bomb. */
+  awardMeteorCatch(): boolean {
+    if (this.meteorCatchPaid) return false;
+    this.meteorCatchPaid = true;
+    this.deflected = true;
+    awardSynergy(this.ctx, 'meteorCatch', this.x, this.y, SYNERGY.meteorCatchRefund, 'Meteor Catch');
+    return true;
+  }
+
+  update(now: number) {
+    if (this.removed) return;
+    if (now - this.born > LAVA.bombLifetimeMs || this.y > this.killY) {
+      this.destroy();
+      return;
+    }
+    // Check mid-air proximity to Sky Boulders for clean Meteor Catch intercepts.
+    for (const h of this.ctx.hazards) {
+      if (h.removed || h.kind !== 'boulder') continue;
+      const rock = h as Hazard & { body?: Matter.Body; radius?: number; godMade?: boolean };
+      if (!rock.godMade || !rock.body) continue;
+      const dist = Math.hypot(rock.body.position.x - this.x, rock.body.position.y - this.y);
+      if (dist <= LAVA.bombSmashRadius + (rock.radius ?? 24)) {
+        this.awardMeteorCatch();
+        // Outside Engine.update(): remove immediately so it cannot collide during this tick.
+        this.splashing = true;
+        this.ctx.emit({ type: 'lavaSplash', x: this.x, y: this.y });
+        this.destroy();
+        return;
+      }
+    }
+  }
+
+  owns(body: Matter.Body) {
+    return body === this.body;
+  }
+
+  touchGary(body: Matter.Body) {
+    const g = this.ctx.gary;
+    if (this.removed || this.deflected || !g.alive || g.inRespawnProtection(this.ctx.now)) return;
+    const v = body.velocity;
+    const dx = g.x - body.position.x;
+    const dy = g.y - body.position.y;
+    const closing = (v.x * dx + v.y * dy) / (Math.hypot(dx, dy) || 1);
+    if (closing > LAVA.bombLethalSpeed || this.speed > LAVA.bombLethalSpeed) {
+      this.ctx.killGary(g.line(CAUSES.lavaBomb), 'toasted');
+      this.splashAndDestroy();
+    }
+  }
+
+  contact(own: Matter.Body, other: Matter.Body): boolean {
+    if (this.removed) return true;
+    if (other.label === 'pillar') {
+      this.splashAndDestroy();
+      return true;
+    }
+    if (other.label === 'godBoulder') {
+      this.awardMeteorCatch();
+      this.splashAndDestroy();
+      return true;
+    }
+    const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
+    this.ctx.hazardFor(other)?.struck?.(this.ctx.now, own.position.x, rel);
+    // Landing on terrain/bridge splashes the magma bomb unless actively swinging on a Halo Tether.
+    if (other.isStatic && !this.tethered && this.ctx.now - this.born > 250) {
+      this.splashAndDestroy();
+      return true;
+    }
+    return false;
+  }
+
+  shockwave(point: Pt, radius: number) {
+    if (this.removed) return;
+    if (Math.hypot(point.x - this.x, point.y - this.y) <= LAVA.bombSmashRadius + radius) {
+      this.awardMeteorCatch();
+      this.splashAndDestroy();
+    }
+  }
+
+  gusted(_now: number, strength: number) {
+    if (strength >= 3.0) {
+      this.deflected = true;
+    }
+  }
+
+  private splashAndDestroy() {
+    if (this.removed || this.splashing) return;
+    this.splashing = true;
+    this.ctx.afterStep(() => {
+      this.splashing = false;
+      if (this.removed) return;
+      this.ctx.emit({ type: 'lavaSplash', x: this.x, y: this.y });
+      this.destroy();
+    });
+  }
+
+  destroy() {
+    if (this.removed) return;
+    this.removed = true;
+    Matter.Composite.remove(this.ctx.world, this.body);
+  }
+
+  reset() {
+    this.destroy();
+  }
+}
+
+/**
+ * A volcanic mortar vent that rumbles and draws a dotted parabolic arc for LAVA.ventTelegraphMs
+ * before lobbing an arcing LavaBomb toward `x + targetOffsetX`.
+ */
+export class LavaVent implements Hazard {
+  readonly kind = 'lavaBomb';
+  readonly isVent = true;
+  readonly id = nextHazardId();
+  readonly lureText = 'HOT BALL!!';
+  get lureRadius() {
+    return LAVA.bombLureRadius;
+  }
+  ignoredUntil = 0;
+  passed = false;
+  removed = false;
+
+  /** True while actively rumbling and displaying its dotted parabolic warning arc. */
+  telegraphing = false;
+  /** 0..1 progress through the telegraph window. */
+  telegraphProgress = 0;
+  private wasInside = false;
+  private nextFireAt = 0;
+
+  constructor(
+    private ctx: Ctx,
+    readonly def: LavaVentDef,
+  ) {}
+
+  get x() {
+    return this.def.x;
+  }
+
+  get groundY() {
+    return this.ctx.terrain.heightAt(this.def.x);
+  }
+
+  get launchPos(): Pt {
+    return { x: this.def.x, y: this.groundY - 22 };
+  }
+
+  get targetPos(): Pt {
+    const tx = this.def.x + this.def.targetOffsetX;
+    return { x: tx, y: this.ctx.terrain.heightAt(tx) - LAVA.bombRadius };
+  }
+
+  /** Ballistic initial velocity (px/tick) from launchPos to targetPos over LAVA.bombFlightMs. */
+  launchVelocity(): { vx: number; vy: number; ticks: number } {
+    const start = this.launchPos;
+    const end = this.targetPos;
+    const ticks = Math.max(40, Math.round(LAVA.bombFlightMs / TICK_MS));
+    // Slight drag compensation (frictionAir = 0.002 over ~93 ticks).
+    const dragComp = 1.08;
+    const vx = ((end.x - start.x) / ticks) * dragComp;
+    const vy = (end.y - start.y - 0.5 * GRAV_PER_TICK * ticks * ticks) / ticks;
+    return { vx, vy, ticks };
+  }
+
+  /** Sampled parabolic warning arc points in sim coordinates (read by LAVA_BOMB_VIEW). */
+  arcPoints(samples = 14): Pt[] {
+    const start = this.launchPos;
+    const { vx, vy, ticks } = this.launchVelocity();
+    const pts: Pt[] = [];
+    for (let i = 0; i <= samples; i++) {
+      const t = (i / samples) * ticks;
+      pts.push({
+        x: start.x + vx * t * (1 - 0.0008 * t),
+        y: start.y + vy * t + 0.5 * GRAV_PER_TICK * t * t,
+      });
+    }
+    return pts;
+  }
+
+  lurePoint(): Pt {
+    return this.launchPos;
+  }
+
+  alluring() {
+    return false;
+  }
+
+  checkPassed(g: Gary) {
+    if (g.x > this.def.toX + 120) this.passed = true;
+  }
+
+  obsess(): boolean {
+    return false;
+  }
+
+  coversGround(x: number) {
+    return Math.abs(x - this.def.x) <= 42;
+  }
+
+  update(now: number) {
+    if (this.removed) return;
+    const g = this.ctx.gary;
+    const inside = g.alive && g.x >= this.def.fromX && g.x <= this.def.toX;
+    const period = Math.max(2500, this.def.periodMs ?? LAVA.ventPeriodMs);
+    const telegraph = Math.max(1200, this.def.telegraphMs ?? LAVA.ventTelegraphMs);
+
+    if (!inside) {
+      this.wasInside = false;
+      this.telegraphing = false;
+      this.telegraphProgress = 0;
+      return;
+    }
+
+    if (!this.wasInside) {
+      this.wasInside = true;
+      // Start telegraphing immediately after a short 300ms beat so players see the parabolic warning arc right away.
+      this.nextFireAt = now + telegraph + 300;
+    }
+
+    const timeUntilFire = this.nextFireAt - now;
+    if (timeUntilFire <= telegraph && timeUntilFire > 0) {
+      this.telegraphing = true;
+      this.telegraphProgress = Math.min(1, Math.max(0, 1 - timeUntilFire / telegraph));
+    } else if (timeUntilFire <= 0) {
+      this.telegraphing = false;
+      this.telegraphProgress = 0;
+      const start = this.launchPos;
+      const { vx, vy } = this.launchVelocity();
+      this.ctx.addHazard(new LavaBomb(this.ctx, start.x, start.y, vx, vy));
+      this.ctx.emit({ type: 'lavaSplash', x: start.x, y: start.y });
+      this.nextFireAt = now + period;
+    } else {
+      this.telegraphing = false;
+      this.telegraphProgress = 0;
+    }
+  }
+
+  reset() {
+    this.wasInside = false;
+    this.telegraphing = false;
+    this.telegraphProgress = 0;
+    this.nextFireAt = 0;
+  }
+}
+
+export const LAVA_BOMB_TYPE: HazardType = {
+  fromLevel: (ctx, level) => (level.lavaVents ?? []).map((d) => new LavaVent(ctx, d)),
+};

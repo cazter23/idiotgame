@@ -1,16 +1,25 @@
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
-import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, toX, toY } from './coords';
-import { isOutlineMaterial, toon, toonRamp } from './materials';
+import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toX, toY } from './coords';
+import {
+  GLOW_PLANE_GEO,
+  getGlowTexture,
+  isOutlineMaterial,
+  setGlowQuality,
+  toon,
+  toonRamp,
+} from './materials';
 import { bakeStatic } from './bake';
 import { PillarView } from './pillar-view';
 import { NimbusView } from './nimbus-view';
+import { TetherView } from './tether-view';
 import { SkyRockMarkers } from './sky-rock-markers';
 import { viewOf, type Follower } from './hazards';
+import { applyLavaPitGust } from './hazards/lava-pit-view';
 import type { Atmosphere } from './atmosphere';
-import { setAmbientQualityForScene } from './ambient';
-import { setMidgroundQualityForScene } from './midground';
+import { setAmbientQualityForScene, setAmbientReducedMotionForScene } from './ambient';
+import { setMidgroundQualityForScene, setMidgroundReducedMotionForScene } from './midground';
 import { BiomeMap } from './biomes';
 import { applyGrassGust, createGrassUniforms, decayGrassGust } from './meadow';
 import { buildTerrain } from './world-terrain';
@@ -51,6 +60,12 @@ const _ribbonScale = new THREE.Vector3();
 const _ribbonEuler = new THREE.Euler();
 const _ribbonQuat = new THREE.Quaternion();
 const _ribbonMat = new THREE.Matrix4();
+const _glowEuler = new THREE.Euler(-Math.PI / 2, 0, 0, 'ZYX');
+const _glowQuat = new THREE.Quaternion().setFromEuler(_glowEuler);
+const _glowPos = new THREE.Vector3();
+const _glowScale = new THREE.Vector3();
+const _glowMat = new THREE.Matrix4();
+const _glowColor = new THREE.Color();
 const MAX_SHRINE_RIBBONS = 32;
 
 /**
@@ -65,6 +80,7 @@ export class WorldView {
   private followerKinds = new Map<number, string>();
   private pillarView = new PillarView(this.dynamic);
   private nimbusView = new NimbusView(this.dynamic);
+  private tetherView = new TetherView(this.dynamic);
   private markers = new SkyRockMarkers(this.dynamic);
   private shrineCount = 0;
   private graveCount = 0;
@@ -73,6 +89,16 @@ export class WorldView {
   private shrineAccents: THREE.Object3D[] = [];
   private staticFlames: THREE.Object3D[] = [];
   private flag!: THREE.Object3D;
+  private flagSimX = 0;
+  private flagGustWhip = 0;
+  private flagGustDir = 1;
+  private tent: THREE.Object3D | null = null;
+  private tentSimX = 0;
+  private tentBaseRotY = 0.38;
+  private tentGust = 0;
+  private tentGustDir = 1;
+  private campGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null = null;
+  private reducedMotion = false;
   private cloudBackdrop: CloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
   private cloudDrift = 0;
   private grassUniforms = createGrassUniforms();
@@ -96,7 +122,9 @@ export class WorldView {
   private birds: PerchedBirds | null = null;
   private readonly scars = new RunScars();
   private shrineRibbons: THREE.InstancedMesh | null = null;
-  private ribbonAnchors: { x: number; y: number; z: number; phase: number; scale: number }[] = [];
+  private ribbonAnchors: { x: number; y: number; z: number; phase: number; scale: number; gustWhip: number; gustDir: number }[] = [];
+  private shrineGlowPool: THREE.InstancedMesh | null = null;
+  private shrineGlowDefs: { x: number; y: number; z: number; slope: number; tier: number }[] = [];
   private readonly shrineGlowGeo = new THREE.SphereGeometry(0.19, 8, 6);
   private readonly shrineGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffc46a,
@@ -119,6 +147,7 @@ export class WorldView {
     scene.add(this.group);
     scene.add(this.dynamic);
     scene.add(this.scars.group);
+    setGlowQuality(this.quality);
     this.group.name = 'worldStatic';
     this.dynamic.name = 'worldDynamic';
     if (build) this.buildStatic();
@@ -132,6 +161,7 @@ export class WorldView {
     this.followerKinds.clear();
     this.pillarView.clear();
     this.nimbusView.clear();
+    this.tetherView.clear();
     this.markers.clear();
     this.dynamic.clear();
     this.group.clear();
@@ -150,6 +180,7 @@ export class WorldView {
     this.powerFxId = id;
     this.pillarView.setPowerFxTheme(id);
     this.nimbusView.setPowerFxTheme(id);
+    this.tetherView.setPowerFxTheme(id);
   }
 
   setEarthSkin(id: EarthSkinId) {
@@ -184,13 +215,29 @@ export class WorldView {
   setQuality(q: WorldQuality): void {
     this.quality = q;
     this.applyQuality();
+    setGlowQuality(q);
+    this.tetherView.setQuality(q);
     setAmbientQualityForScene(this.scene, q);
     setMidgroundQualityForScene(this.scene, q);
+  }
+
+  /** Forward reducedMotion preference to ambient, midground, tether, and cliff pulse animations. */
+  setReducedMotion(reducedMotion: boolean): void {
+    this.reducedMotion = reducedMotion;
+    this.tetherView.setReducedMotion(reducedMotion);
+    setAmbientReducedMotionForScene(this.scene, reducedMotion);
+    setMidgroundReducedMotionForScene(this.scene, reducedMotion);
+    if (reducedMotion) {
+      this.flagGustWhip = 0;
+      this.tentGust = 0;
+    }
   }
 
   private applyQuality() {
     const low = this.quality === 'low';
     const medium = this.quality === 'medium';
+    if (this.campGlow) this.campGlow.visible = !low;
+    if (this.shrineGlowPool) this.shrineGlowPool.visible = !low;
     for (const m of this.decorOutlines) m.visible = !low;
     if (this.bakedClutter) this.bakedClutter.visible = !low;
     for (const entry of this.clutterMeshes) {
@@ -217,6 +264,7 @@ export class WorldView {
     this.followerKinds.clear();
     this.pillarView.clear();
     this.nimbusView.clear();
+    this.tetherView.clear();
     this.markers.clear();
     this.flames = [];
     this.spinners = [];
@@ -224,7 +272,11 @@ export class WorldView {
     this.shrineCount = 0;
     this.graveCount = 0;
     this.ribbonAnchors = [];
+    this.shrineGlowDefs = [];
     if (this.shrineRibbons) this.shrineRibbons.count = 0;
+    if (this.shrineGlowPool) this.shrineGlowPool.count = 0;
+    this.flagGustWhip = 0;
+    this.tentGust = 0;
     this.vignettes?.reset();
     this.resetMarmots();
     this.birds?.reset();
@@ -249,6 +301,10 @@ export class WorldView {
       m.duckTimer = 0;
       m.gustReact = 0;
       if (m.paddle) m.paddle.visible = false;
+      if (m.summitParty) {
+        m.partyPop = 0;
+        m.rig.root.visible = false;
+      }
     }
   }
 
@@ -269,7 +325,11 @@ export class WorldView {
     this.scorecardGeos = [];
     this.birds = null;
     this.shrineRibbons = null;
+    this.shrineGlowPool = null;
+    this.shrineGlowDefs = [];
     this.ribbonAnchors = [];
+    this.campGlow = null;
+    this.tent = null;
     this.cloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
     this.cloudDrift = 0;
     this.levelId = '';
@@ -302,6 +362,10 @@ export class WorldView {
     this.cloudDrift = 0;
     const landmarks = buildLandmarks(this.sim, this.group, this.decor, this.biomes, onDispose);
     this.flag = landmarks.flag;
+    this.flagSimX = landmarks.flagX;
+    this.tent = landmarks.tent;
+    this.tentSimX = landmarks.tentX;
+    this.campGlow = landmarks.campGlow;
     this.vignettes = landmarks.vignettes;
     this.staticFlames = landmarks.staticFlames;
     this.marmots = landmarks.marmots;
@@ -337,6 +401,36 @@ export class WorldView {
       () => ribbonGeo.dispose(),
       () => ribbonMat.dispose(),
       () => ribbons.dispose(),
+    );
+
+    // One pooled InstancedMesh (1 draw call total) for soft warm golden ground glow pools beneath shrines.
+    const glowTex = getGlowTexture();
+    const glowPoolMat = new THREE.MeshBasicMaterial({
+      color: 0xffffff,
+      ...(glowTex ? { map: glowTex } : {}),
+      transparent: true,
+      opacity: 0.3,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+      fog: false,
+    });
+    const glowPool = new THREE.InstancedMesh(GLOW_PLANE_GEO, glowPoolMat, MAX_SHRINE_RIBBONS);
+    glowPool.name = 'shrineGroundGlows';
+    glowPool.count = 0;
+    glowPool.frustumCulled = false;
+    glowPool.castShadow = false;
+    glowPool.receiveShadow = false;
+    glowPool.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    _glowColor.setHex(0xffffff);
+    for (let i = 0; i < MAX_SHRINE_RIBBONS; i++) glowPool.setColorAt(i, _glowColor);
+    if (glowPool.instanceColor) glowPool.instanceColor.needsUpdate = true;
+    glowPool.visible = this.quality !== 'low';
+    this.group.add(glowPool);
+    this.shrineGlowPool = glowPool;
+    onDispose(
+      () => glowPoolMat.dispose(),
+      () => glowPool.dispose(),
     );
 
     // Match viewport/shadow span so meadow only overlaps 1–2 chunks instead of 3–4.
@@ -381,6 +475,24 @@ export class WorldView {
       if (e.type === 'gust') {
         // Flip sim Y into world Y (up) so blades bend in the visible gust direction.
         applyGrassGust(this.grassUniforms, toX(e.x), toY(e.y), e.dx, -e.dy, e.strength);
+        applyLavaPitGust(toX(e.x), e.strength);
+        const gustDir = e.dx < 0 ? -1 : 1;
+        // Gust-reactive world props: summit flag whip, shrine ribbon kick, and base-camp tent canvas ripple.
+        const proximity = THREE.MathUtils.clamp(e.strength / 4.5, 0.55, 1.25);
+        if (Math.abs(e.x - this.flagSimX) <= 550) {
+          this.flagGustWhip = Math.max(this.flagGustWhip, proximity);
+          this.flagGustDir = gustDir;
+        }
+        if (Math.abs(e.x - this.tentSimX) <= 450) {
+          this.tentGust = Math.max(this.tentGust, proximity);
+          this.tentGustDir = gustDir;
+        }
+        for (const a of this.ribbonAnchors) {
+          if (Math.abs(e.x - fromX(a.x)) <= 420) {
+            a.gustWhip = Math.max(a.gustWhip, proximity);
+            a.gustDir = gustDir;
+          }
+        }
         for (const m of this.marmots) {
           if (Math.abs(e.x - m.x) <= 320) {
             m.gustReact = 1;
@@ -409,6 +521,27 @@ export class WorldView {
           if (Math.abs(e.x - m.x) > 420) continue;
           m.cheerTier = e.tier ?? 1;
           m.cheerTimer = m.cheerTier >= 3 ? 2.2 : 1.5;
+        }
+      } else if (e.type === 'win' || e.type === 'sunBoop') {
+        const summitX = this.sim.level.summitX;
+        const showCard = e.type === 'sunBoop';
+        // Escalating summit scorecards: 9.4 on Boop 1, 10! on Boop 2 / Cosmic Dunk / 3x Super-Boop (8.7 on boulder bonk).
+        const cardIdx =
+          e.type === 'sunBoop'
+            ? e.style === 'sunBonk'
+              ? 2
+              : e.style === 'highFive' && (e.count ?? 1) <= 1
+                ? 1
+                : 0
+            : 0;
+        for (const m of this.marmots) {
+          if (!m.summitParty && Math.abs(m.x - summitX) > 900) continue;
+          m.cheerTier = 3;
+          m.cheerTimer = 3.8;
+          if (showCard && m.paddle && this.scorecardGeos.length > cardIdx) {
+            m.paddle.geometry = this.scorecardGeos[cardIdx];
+            m.paddleTimer = 3.2;
+          }
         }
       } else if (e.type === 'boulderLanded' || e.type === 'lightning') {
         for (const m of this.marmots) {
@@ -461,6 +594,7 @@ export class WorldView {
     }
     this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes);
     this.nimbusView.update(sim.powers.nimbuses, sim.now, t);
+    this.tetherView.update(sim.powers.tethers, sim, t, alpha, dt);
     this.markers.update(sim, t);
 
     while (this.shrineCount < sim.shrines.length) {
@@ -475,7 +609,21 @@ export class WorldView {
       glow.scale.setScalar(s.tier && s.tier >= 3 ? 1.25 : 1);
       glow.castShadow = false;
       glow.receiveShadow = false;
+      const tier = s.tier ?? 0;
       m.add(glow);
+      if (this.shrineGlowPool && this.shrineGlowDefs.length < MAX_SHRINE_RIBBONS) {
+        const idx = this.shrineGlowDefs.length;
+        this.shrineGlowDefs.push({
+          x: toX(s.x),
+          y: toY(s.y) + 0.055,
+          z: SHRINE_Z + 0.12,
+          slope: -sim.slopeAt(s.x),
+          tier: Math.min(3, tier),
+        });
+        this.shrineGlowPool.setColorAt(idx, _glowColor.setHex(s.power === 'tether' ? 0xffe066 : 0xffc46a));
+        if (this.shrineGlowPool.instanceColor) this.shrineGlowPool.instanceColor.needsUpdate = true;
+        this.shrineGlowPool.count = this.shrineGlowDefs.length;
+      }
       if (this.shrineRibbons && this.ribbonAnchors.length < MAX_SHRINE_RIBBONS) {
         const mount = m.getObjectByName('ribbonMount');
         if (mount) {
@@ -488,9 +636,19 @@ export class WorldView {
             z: _ribbonAnchor.z,
             phase: idx * 1.37,
             scale: s.tier && s.tier >= 3 ? 1.15 : 1,
+            gustWhip: 0,
+            gustDir: 1,
           });
           const col =
-            s.power === 'gust' ? 0x5bc0eb : s.power === 'earth' ? 0x7bc96f : s.power === 'nimbus' ? 0xfff0a8 : 0xffd166;
+            s.power === 'gust'
+              ? 0x5bc0eb
+              : s.power === 'earth'
+                ? 0x7bc96f
+                : s.power === 'nimbus'
+                  ? 0xfff0a8
+                  : s.power === 'tether'
+                    ? 0xffe066
+                    : 0xffd166;
           this.shrineRibbons.setColorAt(idx, _ribbonColor.setHex(col));
           if (this.shrineRibbons.instanceColor) this.shrineRibbons.instanceColor.needsUpdate = true;
           this.shrineRibbons.count = this.ribbonAnchors.length;
@@ -524,18 +682,54 @@ export class WorldView {
         flameScale,
       );
     }
+    if (this.campGlow) {
+      const visible = this.quality !== 'low';
+      this.campGlow.visible = visible;
+      if (visible) {
+        const flicker = 0.84 + 0.16 * Math.sin(t * 15.5) + 0.06 * Math.sin(t * 27 + 1.4);
+        this.campGlow.material.opacity = (0.26 + dusk * 0.3) * flicker;
+        this.campGlow.scale.setScalar((1.32 + dusk * 0.42) * (0.94 + 0.06 * flicker));
+      }
+    }
     for (const sp of this.spinners) sp.rotation.z -= dt * 4.5;
     this.shrineGlowMat.opacity = (0.035 + dusk * 0.46) * (0.9 + 0.1 * Math.sin(t * 8.5));
+    if (this.shrineGlowPool) {
+      const visible = this.quality !== 'low' && this.shrineGlowDefs.length > 0;
+      this.shrineGlowPool.visible = visible;
+      if (visible) {
+        (this.shrineGlowPool.material as THREE.MeshBasicMaterial).opacity = 0.06 + dusk * 0.34;
+        for (let i = 0; i < this.shrineGlowDefs.length; i++) {
+          const d = this.shrineGlowDefs[i];
+          const breathe = 0.88 + 0.12 * Math.sin(t * 6.2 + d.x * 0.6);
+          const radius = (1.1 + d.tier * 0.24) * (1 + dusk * 0.18) * (0.95 + 0.05 * breathe);
+          _glowPos.set(d.x, d.y, d.z);
+          _glowEuler.set(-Math.PI / 2, 0, d.slope, 'ZYX');
+          _glowQuat.setFromEuler(_glowEuler);
+          _glowScale.set(radius, radius, 1);
+          _glowMat.compose(_glowPos, _glowQuat, _glowScale);
+          this.shrineGlowPool.setMatrixAt(i, _glowMat);
+        }
+        this.shrineGlowPool.count = this.shrineGlowDefs.length;
+        this.shrineGlowPool.instanceMatrix.needsUpdate = true;
+      }
+    }
+    this.flagGustWhip *= Math.exp(-dt * 2.8);
+    this.tentGust *= Math.exp(-dt * 3.0);
     if (this.shrineRibbons && this.ribbonAnchors.length > 0) {
       const wind = sim.wind.phase === 'blow' ? sim.wind.strength : 0;
       const windDir = sim.wind.dir;
       for (let i = 0; i < this.ribbonAnchors.length; i++) {
         const a = this.ribbonAnchors[i];
-        const boost = 0.22 + wind * 0.9;
+        a.gustWhip *= Math.exp(-dt * 2.8);
+        const whip = this.reducedMotion ? 0 : a.gustWhip;
+        const boost = 0.22 + wind * 0.9 + whip * 0.95;
         _ribbonEuler.set(
-          Math.sin(t * (3.2 + wind * 3.5) + a.phase) * boost * 0.35,
-          Math.sin(t * (4.4 + wind * 4.2) + a.phase) * boost,
-          -0.15 + Math.sin(t * (5.1 + wind * 4.8) + a.phase * 1.7) * boost * 0.55 + windDir * wind * 0.18,
+          Math.sin(t * (3.2 + wind * 3.5 + whip * 6) + a.phase) * boost * 0.35,
+          Math.sin(t * (4.4 + wind * 4.2 + whip * 7) + a.phase) * boost,
+          -0.15 +
+            Math.sin(t * (5.1 + wind * 4.8 + whip * 8) + a.phase * 1.7) * boost * 0.55 +
+            windDir * wind * 0.18 +
+            whip * a.gustDir * 0.68,
         );
         _ribbonQuat.setFromEuler(_ribbonEuler);
         _ribbonPos.set(a.x, a.y, a.z);
@@ -561,6 +755,15 @@ export class WorldView {
       );
     }
     for (const m of this.marmots) {
+      if (m.summitParty) {
+        if (!sim.won) {
+          m.rig.root.visible = false;
+          m.partyPop = 0;
+          continue;
+        }
+        m.rig.root.visible = true;
+        m.partyPop = this.reducedMotion ? 1 : Math.min(1, (m.partyPop ?? 0) + dt * 4.5);
+      }
       m.gustReact = m.gustReact > 0 ? Math.max(0, m.gustReact - dt / 0.85) : 0;
       m.paddleTimer = Math.max(0, m.paddleTimer - dt);
       m.eyeCoverTimer = Math.max(0, m.eyeCoverTimer - dt);
@@ -651,12 +854,31 @@ export class WorldView {
       right.rotation.z = rightZ;
       m.rig.head.rotation.x = headX;
       m.rig.head.rotation.y = headY;
-      m.rig.root.position.y = baseY + hop - duck * 0.25;
+      const popDrop = m.summitParty ? (1 - (m.partyPop ?? 1)) * 0.9 : 0;
+      m.rig.root.position.y = baseY + hop - duck * 0.25 - popDrop;
       m.rig.root.rotation.set(rotX, baseRotY, rotZ);
     }
     this.cloudDrift += dt * 0.25;
     this.updateClouds();
-    this.flag.rotation.y = Math.sin(t * 3) * 0.22;
+    this.flag.rotation.y = this.reducedMotion
+      ? 0
+      : Math.sin(t * 3) * 0.22 + this.flagGustDir * this.flagGustWhip * 0.58;
+    this.flag.rotation.z = this.reducedMotion ? 0 : -this.flagGustWhip * 0.16 * this.flagGustDir;
+    if (this.tent) {
+      if (this.reducedMotion) {
+        this.tent.rotation.set(0, this.tentBaseRotY, 0);
+        this.tent.scale.set(1, 1, 1);
+      } else {
+        const g = this.tentGust;
+        this.tent.rotation.set(
+          g * this.tentGustDir * 0.018 * Math.sin(t * 9),
+          this.tentBaseRotY + g * this.tentGustDir * 0.036,
+          g * this.tentGustDir * 0.05 * Math.sin(t * 8 + 0.4),
+        );
+        this.tent.scale.set(1 + g * 0.035 * Math.cos(t * 7), 1 - g * 0.03 * Math.cos(t * 7), 1);
+      }
+    }
+    this.cliff?.updateTime(this.reducedMotion ? 0 : t);
   }
 
   /** Stand a flat-bottomed prop at sim x, sunk just enough that its downhill edge still touches a slope. */

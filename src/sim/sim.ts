@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BOULDERS, CHALLENGE, ENERGY, GARY, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SKILL, SPRINT, SYNERGY, TICK_MS } from './config';
+import { BOULDERS, CHALLENGE, ENERGY, GARY, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
@@ -24,6 +24,7 @@ import {
   stepCrosswind,
   stepFeatherLanding,
   stepNimbusInteractions,
+  stepTetherInteractions,
   type PerilState,
   type SynergyContext,
   type SynergyCooldowns,
@@ -70,6 +71,10 @@ export type GhostSample = readonly [number, number, number];
 
 export type { SynergyKind } from './synergies';
 
+/** How Gary touched the sun during the summit climax. */
+export type SunBoopStyle = 'highFive' | 'cosmicDunk' | 'sunBonk' | 'superBoop';
+export type SummitGagKind = 'moonBounce' | 'sunLasso' | 'podiumLaunch' | 'goldenPinball';
+
 /** Things that happened this tick, for the renderer, HUD and audio. */
 export type SimEvent =
   | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
@@ -81,6 +86,9 @@ export type SimEvent =
   | { type: 'message'; text: string; ms: number }
   | { type: 'denied' }
   | { type: 'win'; seconds: number }
+  /** Gary booped (or a flung rock bonked) the giant sun during the summit climax. */
+  | { type: 'sunBoop'; style: SunBoopStyle; x: number; y: number; count?: number; power?: PowerKind }
+  | { type: 'summitGag'; kind: SummitGagKind; x: number; y: number }
   /** A ragdoll part hit something hard. `speed` is the closing speed in px/step. */
   | { type: 'thud'; x: number; y: number; speed: number; head: boolean }
   /** A lightning bolt from a storm cloud hit (x, y): Gary, or something taller next to him. */
@@ -147,7 +155,23 @@ export type SimEvent =
   /** A Hot-Spring Geyser entered its bubbling rumble telegraph. */
   | { type: 'geyserRumble'; x: number; y: number }
   /** A Hot-Spring Geyser erupted skyward. */
-  | { type: 'geyserErupt'; x: number; y: number };
+  | { type: 'geyserErupt'; x: number; y: number }
+  /** A Halo Tether anchor was cast at (x, y). */
+  | { type: 'tetherSpawn'; x: number; y: number }
+  /** A Halo Tether latched onto Gary or a moveable hazard. */
+  | { type: 'tetherLatch'; x: number; y: number; kind: 'gary' | 'hazard' }
+  /** A latched Halo Tether released cleanly. */
+  | { type: 'tetherRelease'; x: number; y: number }
+  /** A forward Gust slingshotted Gary out of a Halo Tether swing. */
+  | { type: 'tetherSlingshot'; x: number; y: number }
+  /** Lava splashed (from Gary, a rock, or a magma bomb). */
+  | { type: 'lavaSplash'; x: number; y: number }
+  /** A Chomper Plant snapped its jaws (or chomped down on a clogging boulder). */
+  | { type: 'chomperSnap'; x: number; y: number; clogged: boolean }
+  /** A Crumbling Basalt Bridge began cracking under Gary's boots. */
+  | { type: 'bridgeCrack'; x: number; y: number }
+  /** A Crumbling Basalt Bridge collapsed into the pit below. */
+  | { type: 'bridgeCollapse'; x: number; y: number };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -230,6 +254,22 @@ export class Sim implements Ctx {
   won = false;
   /** Exact sim timestamp (ms) when Gary crossed the summit, or null until won. */
   wonAt: number | null = null;
+  /** True once Gary achieves a High-Five or Cosmic Dunk on the giant sun. */
+  summitBooped = false;
+  /** Sim timestamp of Gary's sun boop, or null until he boops the sun. */
+  summitBoopAt: number | null = null;
+  /** Style of Gary's sun boop (highFive or cosmicDunk), or null until booped. */
+  summitBoopStyle: SunBoopStyle | null = null;
+  /** Number of consecutive Sun Boop juggles Gary has chained (0..SUMMIT.maxBoops). */
+  summitBoopCount = 0;
+  /** True once Gary earns the glowing golden Victory Halo (Cosmic Dunk or 3x Super-Boop). */
+  summitHaloEarned = false;
+  /** Sim timestamp until which summit Nimbus low-gravity moon-bounce hangtime applies. */
+  summitMoonUntil = 0;
+  /** Direction (+1/-1) for airborne backflip / orbital loop-de-loop spins during the summit climax. */
+  summitSpinDir = 0;
+  /** Tracks whether a boulder/rock already bonked the sun this climax. */
+  summitSunBonked = false;
   message_ = { text: '', until: 0 };
   /** Events since the last drain. */
   events: SimEvent[] = [];
@@ -246,6 +286,19 @@ export class Sim implements Ctx {
   private readonly synCtx: SynergyContext;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
+  private summitAutoJumped = false;
+  /** Counts Nimbus/Tether/Gust/Earth touches on Gary after `wonAt` to pick High-Five vs Cosmic Dunk. */
+  private summitPowerTouches = 0;
+  /** Set if a Nimbus bounce or Halo Tether latch touched Gary during the summit climax. */
+  private summitUsedComboPower = false;
+  private summitLastPowerKind: PowerKind | null = null;
+  private summitLastBoopAt = -1e9;
+  /** True once Gary has dropped below the boop band so a single apex cannot double-boop. */
+  private summitReadyForReboop = true;
+  /** Hazards transformed into sparkling golden pinballs by a summit Sun Bonk. */
+  private goldenPinballIds = new Set<number>();
+  /** Cached terrain height at summitX on win, for boop height and guardrail ceiling checks. */
+  private summitGroundY = 0;
   private nextSplitIndex = 0;
   private lastGhostSampleAt = 0;
   /** What to do once the current physics step is done (see Ctx.afterStep). */
@@ -292,6 +345,8 @@ export class Sim implements Ctx {
       onPillarRise: (x, y) => this.events.push({ type: 'pillar', x, y }),
       onPillarSink: (x, y) => this.events.push({ type: 'powerCue', kind: 'pillarSink', x, y }),
       onNimbusSpawn: (x, y) => this.events.push({ type: 'nimbusSpawn', x, y }),
+      onTetherSpawn: (x, y) => this.events.push({ type: 'tetherSpawn', x, y }),
+      onTetherRelease: (x, y) => this.events.push({ type: 'tetherRelease', x, y }),
     }, requestedLoadout);
     this.loadout = this.powers.loadout;
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
@@ -314,6 +369,8 @@ export class Sim implements Ctx {
       boostZeal: (amount) => self.boostZeal(amount),
       onFeatherLanding: () => { self.featherLandings++; },
       onClutchSave: () => { self.clutchSaves++; },
+      onSummitPowerTouch: (combo, power) => self.onSummitPowerTouch(combo, power),
+      onSummitGag: (kind, x, y) => self.onSummitGag(kind, x, y),
     };
 
     Matter.Events.on(this.engine, 'collisionStart', (e) => this.onCollide(e.pairs, true));
@@ -371,7 +428,7 @@ export class Sim implements Ctx {
 
   /** Sunset Sprint flow momentum, 0..1. */
   boostZeal(amount: number) {
-    if (this.mode !== 'sprint') return;
+    if (this.mode !== 'sprint' || this.won) return;
     this.gary.boostZeal(amount);
     this.peakZeal = Math.max(this.peakZeal, this.gary.zeal);
   }
@@ -398,9 +455,10 @@ export class Sim implements Ctx {
   // ------------------------------------------------------------------ Ctx
 
   killGary(cause: string, kind: DeathKind, force = false) {
+    if (this.won) return;
     if (this.debug.invincible && !force) return;
     const g = this.gary;
-    if (g.state === 'dead' || this.won) return;
+    if (g.state === 'dead') return;
     this.killerAt = g.target ? g.target.lurePoint() : null;
     g.kill(this.now, cause, kind);
     this.deaths++;
@@ -534,6 +592,8 @@ export class Sim implements Ctx {
       flung: CAUSES.yours.gust,
       zapped: CAUSES.zapped,
       stung: CAUSES.stung,
+      toasted: CAUSES.lavaPit,
+      chomped: CAUSES.chomped,
     };
     this.killGary(this.gary.line(pools[kind]), kind, true);
   }
@@ -583,11 +643,11 @@ export class Sim implements Ctx {
     if (this.mode === 'sprint' && g.isSurfing(now)) {
       this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
     }
-    if (this.mode === 'sprint') this.peakZeal = Math.max(this.peakZeal, g.zeal);
+    if (this.mode === 'sprint' && !this.won) this.peakZeal = Math.max(this.peakZeal, g.zeal);
     this.hazards = this.hazards.filter((h) => !h.removed);
 
     this.updatePeril(now);
-    this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+    this.powers.costScale = this.won ? 0 : this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
     const faithRegenMult = 1 + (this.mode === 'sprint' ? this.gary.zeal * SPRINT.zealFaithBonus : 0);
     this.powers.update(now, this.shrines.length, faithRegenMult, this.devotionTier * SKILL.devotionRegenPerTier);
 
@@ -604,12 +664,14 @@ export class Sim implements Ctx {
       this.recordGhostSample(now);
     }
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
-    if (g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
+    if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
     g.applyDrive(now);
     for (const h of this.hazards) h.applyDrive?.();
     stepCrosswind(this.synCtx, now);
     stepNimbusInteractions(this.synCtx, now);
+    stepTetherInteractions(this.synCtx, now);
+    if (this.won) this.stepSummitClimax(now);
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
     this.rememberPoses();
@@ -716,6 +778,8 @@ export class Sim implements Ctx {
           return [g.line(CAUSES.yours.boulder), 'smitten'];
         case 'nimbus':
           return [g.line(CAUSES.yours.nimbus), 'flung'];
+        case 'tether':
+          return [g.line(CAUSES.yours.tether), 'flung'];
       }
     }
     return [g.line(CAUSES.fell), 'splat'];
@@ -850,6 +914,7 @@ export class Sim implements Ctx {
   }
 
   private buildShrine(now: number, helper: PowerKind, clutch = false) {
+    if (this.won) return;
     const g = this.gary;
     this.miracles++;
     this.devotionStreak++;
@@ -980,10 +1045,219 @@ export class Sim implements Ctx {
     this.won = true;
     this.wonAt = now;
     if (this.mode === 'sprint') this.finishSprint(now);
+    this.summitGroundY = this.terrain.heightAt(this.level.summitX);
+    // Clear any lingering pre-win hazard/peril state so danger lines and panic poses vanish cleanly on summit.
+    this.gary.target = null;
+    this.gary.panicking = false;
+    this.gary.diving = false;
+    this.pendingShrine = null;
+    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.gary.setState('won', now);
     this.gary.say(this.gary.line(LINES.win), 1e9, 'win');
-    this.powers.enabled = false;
+    // Free, zero-risk victory sandbox: all powers stay available at zero Faith cost during the climax.
+    this.powers.enabled = true;
+    this.powers.energy = ENERGY.max;
+    this.powers.costScale = 0;
     this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
+  }
+
+  /** True once the playable summit climax should hand off to the summary overlay. */
+  get summitReadyForSummary(): boolean {
+    if (!this.won || this.wonAt === null) return false;
+    const elapsed = this.now - this.wonAt;
+    if (elapsed >= SUMMIT.maxClimaxMs) return true;
+    if (this.summitBoopAt !== null) return this.now - this.summitBoopAt >= SUMMIT.postBoopMs;
+    return elapsed >= SUMMIT.climaxMs;
+  }
+
+  /** A god power physically touched Gary during the free post-win summit sandbox. */
+  onSummitPowerTouch(combo: boolean, power?: PowerKind): void {
+    if (!this.won) return;
+    this.summitPowerTouches++;
+    if (combo) this.summitUsedComboPower = true;
+    if (power) this.summitLastPowerKind = power;
+  }
+
+  /** Trigger a power-specific summit finale gag (moon-bounce hangtime, sun lasso spin, podium launch, or golden pinball). */
+  onSummitGag(kind: SummitGagKind, x: number, y: number): void {
+    if (!this.won) return;
+    const g = this.gary;
+    if (kind === 'moonBounce') {
+      this.summitMoonUntil = this.now + 1500;
+      this.summitSpinDir = g.facing >= 0 ? 1 : -1;
+      if (!this.summitBooped) g.say(g.line(LINES.sunMoonBounce), 1200, 'win');
+    } else if (kind === 'sunLasso') {
+      this.summitSpinDir = g.body.velocity.x >= 0 ? 1 : -1;
+      if (!this.summitBooped) g.say(g.line(LINES.sunLasso), 1200, 'win');
+    } else if (kind === 'podiumLaunch') {
+      if (!this.summitBooped) g.say(g.line(LINES.sunPodium), 1200, 'win');
+    }
+    this.events.push({ type: 'summitGag', kind, x, y });
+  }
+
+  /**
+   * Post-win summit victory lap: guardrails, moon-bounce low-G hangtime, hands-off auto-hop,
+   * multi-boop sun juggle (1x -> 2x -> 3x Super-Boop), and golden-pinball boulder sun bonks.
+   * All stat mutations stay frozen by other guards.
+   */
+  private stepSummitClimax(now: number): void {
+    const g = this.gary;
+    if (!g.alive) return;
+
+    // Low-gravity moon-bounce float while airborne after a summit Nimbus Cloud bounce.
+    if (now < this.summitMoonUntil && !g.grounded(now)) {
+      Matter.Body.setVelocity(g.body, {
+        x: g.body.velocity.x,
+        y: g.body.velocity.y - SUMMIT.moonBounceLift,
+      });
+    } else if (g.grounded(now)) {
+      this.summitSpinDir = 0;
+    }
+
+    // Invisible victory guardrails keep Gary framed beside the Summit Flag and Giant Sun.
+    const minX = this.level.summitX - SUMMIT.guardBackPx;
+    const maxX = this.level.summitX + SUMMIT.guardForwardPx;
+    if (g.x < minX) {
+      Matter.Body.setPosition(g.body, { x: minX, y: g.y });
+      Matter.Body.setVelocity(g.body, {
+        x: Math.max(2.2, Math.abs(g.body.velocity.x) * 0.55),
+        y: g.body.velocity.y,
+      });
+    } else if (g.x > maxX) {
+      Matter.Body.setPosition(g.body, { x: maxX, y: g.y });
+      Matter.Body.setVelocity(g.body, {
+        x: -Math.max(1.8, Math.abs(g.body.velocity.x) * 0.5),
+        y: g.body.velocity.y,
+      });
+    }
+    const ceilingY = this.summitGroundY - SUMMIT.boopHeightPx - 90;
+    if (g.y < ceilingY) {
+      const vy = g.body.velocity.y;
+      Matter.Body.setPosition(g.body, { x: g.x, y: ceilingY });
+      Matter.Body.setVelocity(g.body, {
+        x: g.body.velocity.x,
+        y: Math.max(2.5, Math.abs(vy) * 0.35),
+      });
+    }
+
+    // Hands-off players still get an eager solo super-hop toward the sun after a beat.
+    if (
+      !this.summitBooped &&
+      !this.summitAutoJumped &&
+      this.wonAt !== null &&
+      now - this.wonAt >= SUMMIT.autoJumpMs &&
+      g.grounded(now)
+    ) {
+      this.summitAutoJumped = true;
+      Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * 0.4, y: -11.5 });
+      this.events.push({ type: 'garyCue', kind: 'hop', x: g.x, y: g.y });
+    }
+
+    const boopY = this.summitGroundY - SUMMIT.boopHeightPx;
+
+    // A solo hands-off hop peaks just shy of the sun; the player still has to help with a power.
+    if (
+      this.summitAutoJumped &&
+      !this.summitBooped &&
+      this.summitPowerTouches === 0 &&
+      g.body.velocity.y < 0 &&
+      g.y <= boopY + 4
+    ) {
+      Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
+    }
+
+    // Re-arm sun juggle once Gary drops cleanly below the boop band.
+    if (!this.summitReadyForReboop && g.y >= boopY + 26) {
+      this.summitReadyForReboop = true;
+    }
+
+    // Multi-Boop Sun Juggle (1x -> 2x -> 3x Super-Boop).
+    if (
+      this.summitBoopCount < SUMMIT.maxBoops &&
+      this.summitReadyForReboop &&
+      now - this.summitLastBoopAt >= SUMMIT.boopCooldownMs &&
+      g.y <= boopY
+    ) {
+      const nextCount = this.summitBoopCount + 1;
+      const style: SunBoopStyle =
+        nextCount >= SUMMIT.maxBoops
+          ? 'superBoop'
+          : nextCount >= 2 || this.summitUsedComboPower || this.summitPowerTouches >= 2
+            ? 'cosmicDunk'
+            : 'highFive';
+      this.summitBooped = true;
+      this.summitBoopCount = nextCount;
+      this.summitBoopAt = now;
+      this.summitLastBoopAt = now;
+      this.summitBoopStyle = style;
+      this.summitReadyForReboop = false;
+      this.summitMoonUntil = 0;
+      if (style === 'cosmicDunk' || style === 'superBoop') this.summitHaloEarned = true;
+
+      // Dissolve any latched tether on Gary so he falls freely in a triumphant arc.
+      for (const a of this.powers.tethers) {
+        if (a.phase !== 'dissolve' && a.targetKind === 'gary' && a.targetBody === g.body) {
+          this.powers.dissolveTether(a, now);
+        }
+      }
+      const targetX = this.level.summitX - 40;
+      const pull = Math.max(-3.2, Math.min(3.2, (targetX - g.x) * 0.025));
+      Matter.Body.setVelocity(g.body, { x: pull, y: style === 'superBoop' ? 2.1 : 2.6 });
+
+      const linePool =
+        style === 'superBoop'
+          ? LINES.sunSuperBoop
+          : nextCount === 2
+            ? LINES.sunBoop2
+            : style === 'cosmicDunk'
+              ? LINES.sunCosmicDunk
+              : LINES.sunBoop;
+      g.say(g.line(linePool), 3000, 'win');
+      this.events.push({
+        type: 'sunBoop',
+        style,
+        x: g.x,
+        y: g.y,
+        count: nextCount,
+        power: this.summitLastPowerKind ?? undefined,
+      });
+    }
+
+    // Bonus Sun Bonk + Golden Pinball: a rock hitting the visible sun band bounces back down as a sparkling pinball.
+    const minBonkX = this.level.summitX - SUMMIT.guardBackPx - 80;
+    const minBonkY = boopY - 120;
+    for (const h of this.hazards) {
+      if (h.removed || (h.kind !== 'boulder' && h.kind !== 'lavaBomb')) continue;
+      if (h.kind === 'lavaBomb' && (h as { isVent?: boolean }).isVent) continue;
+      const body = (h as { body?: Matter.Body }).body;
+      if (!body) continue;
+      const p = body.position;
+
+      // Golden Pinball landing confetti fountain once a sun-bonked rock strikes the summit ground.
+      if (this.goldenPinballIds.has(h.id)) {
+        const groundY = this.terrain.heightAt(p.x);
+        if (p.y >= groundY - 36) {
+          this.goldenPinballIds.delete(h.id);
+          Matter.Body.setVelocity(body, { x: body.velocity.x * 0.6, y: -5.2 });
+          this.events.push({ type: 'summitGag', kind: 'goldenPinball', x: p.x, y: groundY - 12 });
+        }
+        continue;
+      }
+
+      if (!this.summitSunBonked && p.x >= minBonkX && p.y <= boopY && p.y >= minBonkY) {
+        this.summitSunBonked = true;
+        this.goldenPinballIds.add(h.id);
+        Matter.Body.setVelocity(body, {
+          x: (p.x > this.level.summitX ? -1 : 1) * 3.4,
+          y: Math.max(4.5, Math.abs(body.velocity.y) * 0.55),
+        });
+        Matter.Body.setAngularVelocity(body, 0.32);
+        this.events.push({ type: 'sunBoop', style: 'sunBonk', x: p.x, y: p.y, count: 0, power: 'boulder' });
+        if (!this.summitBooped && this.wonAt !== null) {
+          g.say(g.line(LINES.sunBonk), 1800, 'win');
+        }
+      }
+    }
   }
 }
 

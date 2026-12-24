@@ -15,8 +15,12 @@ import { DEFAULT_LEVEL_ID, LEVELS, type GameMode } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
 import {
   Bear,
+  ChomperPlant,
+  CrumbleBridge,
   GrowingSnowball,
   HotSpringGeyser,
+  LavaBomb,
+  LavaPit,
   type Beehive,
   type Chasm,
   type Goat,
@@ -42,6 +46,7 @@ const loadout: readonly PowerKind[] = loadoutArg
 const hasEarth = loadout.includes('earth');
 const hasBoulder = loadout.includes('boulder');
 const hasNimbus = loadout.includes('nimbus');
+const hasTether = loadout.includes('tether');
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
 const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-'));
@@ -93,6 +98,10 @@ function zoneOf(sim: Sim, x: number) {
     ...l.boulderZones.map((b, i) => ({ label: `slope ${i + 1}`, toX: b.toX + 80 })),
     ...(l.snowballZones ?? []).map((b, i) => ({ label: `snowball ${i + 1}`, toX: b.toX + 80 })),
     ...(l.geysers ?? []).map((g, i) => ({ label: `geyser ${i + 1}`, toX: g.x + 120 })),
+    ...(l.chompers ?? []).map((c, i) => ({ label: `chomper ${i + 1}`, toX: c.x + 120 })),
+    ...(l.lavaPits ?? []).map((p, i) => ({ label: `lava ${i + 1}`, toX: p.x2 + 100 })),
+    ...(l.lavaVents ?? []).map((v, i) => ({ label: `vent ${i + 1}`, toX: v.toX + 100 })),
+    ...(l.crumbleBridges ?? []).map((b, i) => ({ label: `bridge ${i + 1}`, toX: b.x2 + 100 })),
     ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
   ].sort((a, b) => a.toX - b.toX);
   return zones.find((z) => x < z.toX)?.label ?? 'summit';
@@ -151,6 +160,28 @@ function play(seed: number): Result {
       sim.powers.summonNimbus(g.x + 18, targetY);
       lastActAt = now;
       continue;
+    }
+
+    // Emergency Halo Tether catch if Gary is falling over a lava pit or chasm, or Slingshot while swinging forward.
+    const activeGaryTether = sim.powers.tethers.find((t) => t.phase === 'latched' && t.targetKind === 'gary');
+    if (activeGaryTether && now - lastActAt >= 320 && g.x > activeGaryTether.x - 10) {
+      // Slingshot him cleanly forward across wide spans!
+      sim.powers.gust(g.x - 40, g.y + 10, g.x + 180, g.y - 90);
+      lastActAt = now;
+      continue;
+    }
+    if (
+      hasTether &&
+      !activeGaryTether &&
+      now - lastActAt >= 420 &&
+      !sim.powers.tethers.some((t) => t.phase !== 'dissolve')
+    ) {
+      const overLava = sim.hazardsOf(LavaPit).find((p) => g.x > p.def.x1 - 24 && g.x < p.def.x2 + 8 && g.y > p.def.surfaceY - 120);
+      if (overLava) {
+        sim.powers.summonTether(Math.min(overLava.def.x2 + 35, g.x + 110), overLava.def.surfaceY - 205);
+        lastActAt = now;
+        continue;
+      }
     }
 
     // If Gary is bee-panicking or distracted near an unscared bear, gust the bear out of the way immediately.
@@ -251,6 +282,63 @@ function play(seed: number): Result {
         }
         break;
       }
+      case 'chomper': {
+        const ch = lock as ChomperPlant;
+        if (ch.state === 'clogged' || ch.stunned(now)) break;
+        if (hasBoulder && ch.x - g.x > 95 && !walled.has(ch.id)) {
+          sim.powers.dropBoulder(ch.x);
+          walled.add(ch.id);
+          act();
+        } else if (hasTether && Math.abs(ch.x - g.x) < 120 && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+          sim.powers.summonTether(ch.x + 55, ch.groundY - 180);
+          act();
+        } else if (Math.abs(ch.x - g.x) < 150) {
+          const m = ch.mouthPos;
+          sim.powers.gust(m.x - 45, m.y, m.x + 150, m.y - 30);
+          act();
+        }
+        break;
+      }
+      case 'lava': {
+        const pit = lock as LavaPit;
+        const spannedByIntactBridge = sim
+          .hazardsOf(CrumbleBridge)
+          .some((b) => b.state === 'intact' && b.def.x1 <= pit.def.x1 + 12 && b.def.x2 >= pit.def.x2 - 12);
+        if (spannedByIntactBridge && g.x < pit.def.x1 + 10) break;
+        if (hasTether && g.x >= pit.def.x1 - 75 && g.x <= pit.def.x2 + 10 && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+          sim.powers.summonTether(pit.midX + 60, pit.def.surfaceY - 205);
+          act();
+        } else if (g.x >= pit.def.x1 - 55 && g.x <= pit.def.x2 + 10) {
+          sim.powers.gust(g.x - 50, g.y + 25, g.x + 210, g.y - 145);
+          act();
+        }
+        break;
+      }
+      case 'crumbleBridge': {
+        const br = lock as CrumbleBridge;
+        if (br.state === 'intact') break;
+        if (hasTether && g.x >= br.def.x1 - 60 && g.x <= br.def.x2 + 10 && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+          sim.powers.summonTether(br.def.x2 + 25, br.def.y - 165);
+          act();
+        } else if (g.x >= br.def.x1 - 45 && g.x <= br.def.x2 + 10) {
+          sim.powers.gust(g.x - 45, g.y + 20, g.x + 210, g.y - 130);
+          act();
+        }
+        break;
+      }
+      case 'lavaBomb': {
+        if (!(lock instanceof LavaBomb) || lock.deflected) break;
+        const bomb = lock;
+        const distToGary = Math.hypot(bomb.x - g.x, bomb.y - g.y);
+        if (hasTether && distToGary < 260 && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+          sim.powers.summonTether(bomb.x + 40, bomb.y - 120);
+          act();
+        } else if (distToGary < 240) {
+          sim.powers.gust(bomb.x - 50, bomb.y + 15, bomb.x + 190, bomb.y - 110);
+          act();
+        }
+        break;
+      }
       case 'geyser': {
         const geyser = lock as HotSpringGeyser;
         if (geyser.phase === 'idle') break;
@@ -305,16 +393,21 @@ function play(seed: number): Result {
       case 'boulder': {
         const b = lock as RollingBoulder;
         const toward = Math.sign(b.x - g.x) || 1;
-        if (boulderPlan === 'wind' || (!hasEarth && !hasBoulder && !hasNimbus)) {
+        if (boulderPlan === 'wind' || (!hasEarth && !hasNimbus && boulderPlan !== 'smash')) {
           // Blow it back up the hill (again if it comes back).
           const y = b.body.position.y;
           sim.powers.gust(b.x - 70 * toward, y + 15, b.x + 180 * toward, y - 80);
           act();
-        } else if (hasBoulder && (boulderPlan === 'smash' || (!hasEarth && !hasNimbus))) {
+        } else if (hasBoulder && boulderPlan === 'smash') {
+          if (b.godMade || walled.has(b.id) || Math.abs(b.x - g.x) < 190) {
+            const y = b.body.position.y;
+            sim.powers.gust(b.x - 70 * toward, y + 15, b.x + 190 * toward, y - 90);
+            act();
+            break;
+          }
           // Drop a rock where it'll be when the rock lands, keeping clear of Gary's stride.
-          if (walled.has(b.id)) break;
           const ahead = b.x + b.body.velocity.x * rockTicks;
-          const x = toward > 0 ? Math.max(ahead, g.x + 115) : Math.min(ahead, g.x - 115);
+          const x = toward > 0 ? Math.max(ahead, g.x + 160) : Math.min(ahead, g.x - 160);
           sim.powers.dropBoulder(x);
           walled.add(b.id);
           act();

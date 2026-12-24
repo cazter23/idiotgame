@@ -25,7 +25,14 @@ export interface AtmoStop {
   readonly danger: number;
 }
 
+export type PanoramaStyle = 'sunny' | 'autumn' | 'glacier' | 'volcanic';
+export type CliffStyle = 'alpine' | 'glacier' | 'volcanic';
+export type ExclusiveBackdrop = 'none' | 'glacier' | 'volcanic';
+export type WildlifeKind = 'butterflies' | 'fireflies' | 'none';
+export type SummitSpectacle = 'petals' | 'lightning' | 'aurora' | 'volcano';
+
 export interface TerrainPalettes {
+  readonly cliffStyle: CliffStyle;
   readonly grassA: BiomePalette;
   readonly grassB: BiomePalette;
   readonly stone: BiomePalette;
@@ -44,6 +51,8 @@ export interface ThemeProfile {
   readonly snowEverywhere: boolean;
   readonly coldEverywhere: boolean;
   readonly auroraSky: boolean;
+  /** Mountain-specific summit finale spectacle triggered on Gary's Sun Boops. */
+  readonly summitSpectacle: SummitSpectacle;
   /** Terrain vertex-colour palettes (moved from world-terrain.ts) */
   readonly terrain: TerrainPalettes;
   /** Atmosphere keyframe stops (referenced by atmosphere.ts) */
@@ -59,9 +68,12 @@ export interface ThemeProfile {
     readonly halfCount: number;
     readonly extendToSummit: boolean;
   };
-  /** Distant panorama snow flurries (panorama.ts) */
+  /** Distant panorama cutouts & snow flurries (panorama.ts) */
   readonly panorama: {
+    readonly style: PanoramaStyle;
     readonly flurryOpacity: (climb: number) => number;
+    /** Extra high-altitude/dusk starfield opacity (0..1 multiplier) on top of Sunset Sprint dusk. */
+    readonly starBoost: (climb: number) => number;
   };
   /** Scenery & foliage palettes (world-scenery.ts, models/props.ts, beehive-view.ts) */
   readonly scenery: {
@@ -95,10 +107,12 @@ export interface ThemeProfile {
     readonly beehiveFoliage: 'meadow' | 'autumn' | 'frost';
     readonly snowTipAlpine: boolean;
     readonly snowCoveredProps: boolean;
-    readonly exclusiveBackdrop: 'none' | 'glacier';
+    readonly exclusiveBackdrop: ExclusiveBackdrop;
   };
   /** Midground accents (midground.ts) */
   readonly midground: {
+    readonly waterfallKind: 'water' | 'lava';
+    readonly treeStyle: 'pine' | 'palm';
     readonly waterfallTint: number;
     readonly snowRoof: boolean;
     readonly nearTop: BiomePalette;
@@ -112,9 +126,9 @@ export interface ThemeProfile {
   };
   /** Ambient particle/wildlife palette (ambient.ts, fx.ts) */
   readonly ambient: {
-    readonly particleKind: 'petals' | 'autumn-leaves' | 'snow-motes';
+    readonly particleKind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers';
     readonly windStreakTint: number;
-    readonly hasButterflies: boolean;
+    readonly wildlifeKind: WildlifeKind;
     readonly driftMeadowColor: number;
     readonly driftAlpineColor: number;
     readonly driftRidgeColor: number;
@@ -441,6 +455,7 @@ const GLACIER_AURORA_STOPS: readonly AtmoStop[] = [
 
 // Ground colours per biome: [meadow, alpine crags, high ridge].
 const SUNNY_TERRAIN: TerrainPalettes = {
+  cliffStyle: 'alpine',
   grassA: [0x9dd84a, 0x97a653, 0xaab6bf],
   grassB: [0x64b648, 0x87954a, 0x98a4ae],
   stone: [0x9c957f, 0x9c957f, 0x8a8e9c],
@@ -454,6 +469,7 @@ const SUNNY_TERRAIN: TerrainPalettes = {
 
 // Mt. Blunder: warm autumn highlands -> dusk slate crags -> frosted storm glacier.
 const AUTUMN_STORM_TERRAIN: TerrainPalettes = {
+  cliffStyle: 'alpine',
   grassA: [0xc89a3e, 0x9b7e48, 0xa8b4c4],
   grassB: [0x9e6f34, 0x806a42, 0x94a2b4],
   stone: [0x8c8480, 0x7b7d8e, 0x8a90a2],
@@ -467,6 +483,7 @@ const AUTUMN_STORM_TERRAIN: TerrainPalettes = {
 
 // Mt. Wipeout: crisp polar snow from x = 0 -> turquoise thermal crevasse -> indigo aurora glacier.
 const GLACIER_AURORA_TERRAIN: TerrainPalettes = {
+  cliffStyle: 'glacier',
   grassA: [0xedf6fc, 0xd8f1fa, 0xe8f3fc],
   grassB: [0xd5e9f5, 0xb6e3f2, 0xcadcf0],
   stone: [0x5c7c99, 0x4da9c9, 0x4b6488],
@@ -478,12 +495,106 @@ const GLACIER_AURORA_TERRAIN: TerrainPalettes = {
   lip: [0xf0f8ff, 0x9ce2f2, 0xe6f2ff],
 };
 
+// Mt. Sizzle: lush emerald-teal jungle + terracotta -> charcoal basalt + rust ash -> dark obsidian + molten rim.
+const VOLCANIC_JUNGLE_STOPS: readonly AtmoStop[] = [
+  {
+    // Act 1: warm tropical sunlit cyan-gold jungle.
+    p: 0.05,
+    skyTop: 0x1c96b8,
+    skyMid: 0x7bd8c8,
+    skyHorizon: 0xfff0b8,
+    fog: 0xbde6d4,
+    hemiSky: 0xecfffa,
+    hemiGround: 0x5c5340,
+    hemiIntensity: 1.46,
+    light: 0xfff0c4,
+    lightIntensity: 2.5,
+    lightFrom: [-10, 22, 18],
+    cloud: 0xfffaf0,
+    cloudGlow: 0x9cc2b8,
+    sunCore: 0xffe462,
+    sunGlow: 0xfff3a8,
+    danger: 0xff2f45,
+  },
+  {
+    // Act 2: smoky amber ash dusk across the basalt slopes.
+    p: 0.42,
+    skyTop: 0x4f3548,
+    skyMid: 0xc96c45,
+    skyHorizon: 0xffbf76,
+    fog: 0xc28a70,
+    hemiSky: 0xffdfc4,
+    hemiGround: 0x4a3430,
+    hemiIntensity: 1.38,
+    light: 0xffd19e,
+    lightIntensity: 2.38,
+    lightFrom: [-2, 18, 19],
+    cloud: 0xf0c9b4,
+    cloudGlow: 0x8f5547,
+    sunCore: 0xffb845,
+    sunGlow: 0xffd782,
+    danger: 0xff2b42,
+  },
+  {
+    // Act 3: deep crimson-indigo caldera glow.
+    p: 0.74,
+    skyTop: 0x261a42,
+    skyMid: 0x8a3048,
+    skyHorizon: 0xff8c48,
+    fog: 0x8c4c56,
+    hemiSky: 0xffccb8,
+    hemiGround: 0x3b242c,
+    hemiIntensity: 1.4,
+    light: 0xffc6a0,
+    lightIntensity: 2.35,
+    lightFrom: [6, 16, 19],
+    cloud: 0xd69ba0,
+    cloudGlow: 0x6e3144,
+    sunCore: 0xff9a34,
+    sunGlow: 0xffcc70,
+    danger: 0xff2440,
+  },
+  {
+    // Summit: blazing molten-gold caldera crown sun.
+    p: 1.0,
+    skyTop: 0x341c4a,
+    skyMid: 0xe0583e,
+    skyHorizon: 0xffcc5e,
+    fog: 0xd17e64,
+    hemiSky: 0xffe0b8,
+    hemiGround: 0x4a2926,
+    hemiIntensity: 1.42,
+    light: 0xffd48c,
+    lightIntensity: 2.55,
+    lightFrom: [9, 14, 20],
+    cloud: 0xffdfbe,
+    cloudGlow: 0xc9624a,
+    sunCore: 0xffcb3c,
+    sunGlow: 0xffea96,
+    danger: 0xff223d,
+  },
+];
+
+const VOLCANIC_JUNGLE_TERRAIN: TerrainPalettes = {
+  cliffStyle: 'volcanic',
+  grassA: [0x2ea86e, 0x5c5354, 0x38323e],
+  grassB: [0x1f855c, 0x494246, 0x2b2530],
+  stone: [0x786258, 0x4f484e, 0x36303c],
+  trailA: [0xb86f46, 0x6e5952, 0x4a3d46],
+  trailB: [0x9e5c38, 0x5c4a46, 0x3d323b],
+  trailVerge: [0x3d9458, 0x7a503d, 0x663830],
+  rockTop: [0x8c563c, 0x4a4248, 0x302936],
+  rockDeep: [0x472d32, 0x2a232b, 0x1c1622],
+  lip: [0x35b86c, 0x8a523a, 0xd45b2c],
+};
+
 export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
   sunny: {
     id: 'sunny',
     snowEverywhere: false,
     coldEverywhere: false,
     auroraSky: false,
+    summitSpectacle: 'petals',
     terrain: SUNNY_TERRAIN,
     atmosphereStops: SUNNY_STOPS,
     meadow: {
@@ -497,8 +608,10 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       extendToSummit: false,
     },
     panorama: {
+      style: 'sunny',
       flurryOpacity: (climb) =>
         THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0)),
+      starBoost: () => 0,
     },
     scenery: {
       mossColor: 0x5cad44,
@@ -531,6 +644,8 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       exclusiveBackdrop: 'none',
     },
     midground: {
+      waterfallKind: 'water',
+      treeStyle: 'pine',
       waterfallTint: 0x6bc7e6,
       snowRoof: false,
       nearTop: [0x5b9a7d, 0x6c7c7a, 0x8c97ad],
@@ -545,7 +660,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     ambient: {
       particleKind: 'petals',
       windStreakTint: 0xeaf6ff,
-      hasButterflies: true,
+      wildlifeKind: 'butterflies',
       driftMeadowColor: 0xfff6c4,
       driftAlpineColor: 0xd8c882,
       driftRidgeColor: 0xf2f8ff,
@@ -557,6 +672,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     snowEverywhere: false,
     coldEverywhere: false,
     auroraSky: false,
+    summitSpectacle: 'lightning',
     terrain: AUTUMN_STORM_TERRAIN,
     atmosphereStops: AUTUMN_STORM_STOPS,
     meadow: {
@@ -570,10 +686,12 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       extendToSummit: false,
     },
     panorama: {
+      style: 'autumn',
       flurryOpacity: (climb) =>
         (THREE.MathUtils.smoothstep(climb, 0.24, 0.42) * 0.48 +
           THREE.MathUtils.smoothstep(climb, 0.52, 0.72) * 0.52) *
         (1 - 0.22 * THREE.MathUtils.smoothstep(climb, 0.95, 1.0)),
+      starBoost: () => 0,
     },
     scenery: {
       mossColor: 0x9c7b38,
@@ -609,6 +727,8 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       exclusiveBackdrop: 'none',
     },
     midground: {
+      waterfallKind: 'water',
+      treeStyle: 'pine',
       waterfallTint: 0x6bc7e6,
       snowRoof: false,
       nearTop: [0x7e6576, 0x625a7a, 0x7a80a4],
@@ -623,7 +743,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     ambient: {
       particleKind: 'autumn-leaves',
       windStreakTint: 0xeaf6ff,
-      hasButterflies: true,
+      wildlifeKind: 'butterflies',
       driftMeadowColor: 0xf0b45a,
       driftAlpineColor: 0xc9864c,
       driftRidgeColor: 0xf2f8ff,
@@ -635,6 +755,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     snowEverywhere: true,
     coldEverywhere: true,
     auroraSky: true,
+    summitSpectacle: 'aurora',
     terrain: GLACIER_AURORA_TERRAIN,
     atmosphereStops: GLACIER_AURORA_STOPS,
     meadow: {
@@ -648,7 +769,9 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       extendToSummit: true,
     },
     panorama: {
+      style: 'glacier',
       flurryOpacity: (climb) => 0.52 + 0.4 * THREE.MathUtils.smoothstep(climb, 0.25, 0.78),
+      starBoost: (climb) => THREE.MathUtils.smoothstep(climb, 0.42, 0.82) * 0.72,
     },
     scenery: {
       mossColor: 0x5cad44,
@@ -681,6 +804,8 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       exclusiveBackdrop: 'glacier',
     },
     midground: {
+      waterfallKind: 'water',
+      treeStyle: 'pine',
       waterfallTint: 0x62d6f0,
       snowRoof: true,
       nearTop: [0x5d9cb4, 0x4a8ea6, 0x5b74a8],
@@ -695,11 +820,92 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     ambient: {
       particleKind: 'snow-motes',
       windStreakTint: 0xeaf6ff,
-      hasButterflies: false,
+      wildlifeKind: 'none',
       driftMeadowColor: 0xf2f8ff,
       driftAlpineColor: 0xf2f8ff,
       driftRidgeColor: 0xf2f8ff,
       foliageBurstColors: [0x62b348, 0x84c45a, 0x4e9c3b, 0xb7c76a],
+    },
+  },
+  'volcanic-jungle': {
+    id: 'volcanic-jungle',
+    snowEverywhere: false,
+    coldEverywhere: false,
+    auroraSky: false,
+    summitSpectacle: 'volcano',
+    terrain: VOLCANIC_JUNGLE_TERRAIN,
+    atmosphereStops: VOLCANIC_JUNGLE_STOPS,
+    meadow: {
+      bladePalette: [0x39c472, 0x8c6348, 0xc75a2c],
+      baseShade: [0.22, 0.42, 0.28],
+      stepBase: 5,
+      stepRand: 9,
+      minHeight: 0.1,
+      heightVariance: 0.3,
+      halfCount: 3,
+      extendToSummit: false,
+    },
+    panorama: {
+      style: 'volcanic',
+      flurryOpacity: (climb) =>
+        THREE.MathUtils.smoothstep(climb, 0.45, 0.8) * 0.32,
+      starBoost: (climb) => THREE.MathUtils.smoothstep(climb, 0.68, 0.96) * 0.55,
+    },
+    scenery: {
+      mossColor: 0x2c9c5e,
+      broadleafPalette: [0x249c62, 0x32b56e, 0x1d7d52, 0x48c468],
+      pinePalette: [0x1c7554, 0x248a5e, 0x2fa066],
+      alpinePinePalette: [0x4a4146, 0x5c4a46, 0x3f383d],
+      frostedPinePalette: [0x453b42, 0x524144, 0x382f38],
+      birchPalette: [0x35b36a, 0x49c46e],
+      birchDarkColor: 0x1f7a4c,
+      meadowBushOverride: [0x269e62, 0x3cc26e, 0x1e8050],
+      meadowRockTone: 0x6e5c56,
+      alpineBushColor: 0x6b4b3d,
+      alpineRockTone: 0x4c444c,
+      meadowTuftColor: 0x34b068,
+      alpineTuftColors: [0x78503e, 0x5e433c],
+      flowerColors: {
+        green: 0x2ea663,
+        yellow: 0xffa62b,
+        cyan: 0xff5a6e,
+        fallback: 0x35b86c,
+      },
+      leafScatterColors: [0x32ad66, 0xd68c32, 0xc44c2b],
+      twigColor: 0x5e4232,
+      fgGrassColor: 0x32b068,
+      fgFernColor: 0x1f8a54,
+      fgMeadowLeafColor: 0x2ea663,
+      fgMeadowPebbleColor: 0x6b5c58,
+      fgAlpinePebbleColor: 0x4c454c,
+      fgAlpineLeafColor: 0x734a3a,
+      beehiveFoliage: 'meadow',
+      snowTipAlpine: false,
+      snowCoveredProps: false,
+      exclusiveBackdrop: 'volcanic',
+    },
+    midground: {
+      waterfallKind: 'lava',
+      treeStyle: 'palm',
+      waterfallTint: 0xff621a,
+      snowRoof: false,
+      nearTop: [0x2b7d64, 0x5c464a, 0x463142],
+      nearLow: [0x1e5c52, 0x42333b, 0x302030],
+      farTop: [0x3c8c84, 0x785558, 0x5c3648],
+      farLow: [0x2b6e6d, 0x573d46, 0x402436],
+      meadowPineColor: 0x1f6b56,
+      alpinePineColor: 0x4a3d42,
+      alpineCragColor: 0x5c484c,
+      ridgeCragColor: 0x4a3444,
+    },
+    ambient: {
+      particleKind: 'embers',
+      windStreakTint: 0xffc896,
+      wildlifeKind: 'fireflies',
+      driftMeadowColor: 0xd8ff96,
+      driftAlpineColor: 0xff9b42,
+      driftRidgeColor: 0xff6229,
+      foliageBurstColors: [0x2ea663, 0x48c468, 0x1f8554, 0xff9b42],
     },
   },
 };

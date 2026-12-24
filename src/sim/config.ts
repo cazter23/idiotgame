@@ -307,6 +307,65 @@ export const GEYSER = {
   dangerDistance: 120,
 };
 
+export const CHOMPER = {
+  /** How close Gary has to be to spot the glowing jungle berry and walk over. [100, 700] */
+  lureRadius: 320,
+  /** Horizontal distance at which the Chomper Plant winds up its jaws to bite Gary. [20, 100] */
+  biteRange: 48,
+  /** Jaw-quiver telegraph before the Chomper snaps shut, in ms. [400, 2500] */
+  windupMs: 950,
+  /** Duration of the active snap bite window, in ms. [100, 800] */
+  snapMs: 240,
+  /** Brief recovery chew after snapping before returning to idle, in ms. [300, 2500] */
+  chewMs: 900,
+  /** Distance within which a falling or rolling boulder clogs the Chomper's jaws. [24, 140] */
+  clogRadius: 64,
+  /** How long a boulder-clogged Chomper comically chews the rock and stays harmless, in ms. [1500, 15000] */
+  cloggedMs: 6000,
+  /** Gust strength needed to blast the Chomper's jaws shut and stun it briefly. [1, 14] */
+  gustStun: 4.5,
+  /** How long a gust-stunned Chomper keeps its jaws clamped shut, in ms. [600, 8000] */
+  stunMs: 2500,
+  /** Distance from the Chomper where Gary counts as in danger (for earning shrines). [40, 300] */
+  dangerDistance: 120,
+};
+
+export const LAVA = {
+  /** How close Gary has to be to spot a molten lava pit and want "warm soup". [100, 700] */
+  lureRadius: 300,
+  /** Distance from a lava pit rim where Gary counts as in danger. [40, 300] */
+  dangerDistance: 110,
+  /** Rumble and dotted-arc telegraph before a Lava Vent fires a magma bomb, in ms. [1200, 3500] */
+  ventTelegraphMs: 1500,
+  /** Default time between consecutive Lava Bomb volleys while Gary is in range, in ms. [2500, 12000] */
+  ventPeriodMs: 4800,
+  /** Radius of a lobbed magma bomb rock, in px. [10, 32] */
+  bombRadius: 16,
+  /** Physical density of a lobbed magma bomb (light enough for Gust or Halo Tether). [0.001, 0.015] */
+  bombDensity: 0.004,
+  /** Closing speed above which a magma bomb toasts Gary on impact. [0.5, 10] */
+  bombLethalSpeed: 2.8,
+  /** Target flight time for a lobbed magma bomb arc, in ms. [800, 3000] */
+  bombFlightMs: 1550,
+  /** Maximum lifetime of a lobbed magma bomb before cooling away, in ms. [2000, 20000] */
+  bombLifetimeMs: 7000,
+  /** How close a flying magma bomb has to be for Gary to try to catch it. [100, 700] */
+  bombLureRadius: 340,
+  /** Distance from an airborne magma bomb where Gary counts as in danger. [30, 220] */
+  bombDangerDistance: 95,
+  /** Mid-air intercept reach for a Sky Boulder smashing a magma bomb (Meteor Catch). [24, 150] */
+  bombSmashRadius: 64,
+};
+
+export const BRIDGE = {
+  /** How long a Crumbling Basalt Bridge shakes and cracks after Gary steps on it before collapsing, in ms. [400, 3500] */
+  collapseMs: 1250,
+  /** How long a collapsed Crumbling Basalt Bridge takes to rebuild cleanly, in ms. [1500, 15000] */
+  rebuildMs: 4500,
+  /** Thickness of the walkable basalt bridge deck, in px. [8, 32] */
+  deckThickness: 14,
+};
+
 export const STORM = {
   /** How close he has to be to notice the sparkles in the storm cloud. [50, 800] */
   lureRadius: 320,
@@ -427,6 +486,65 @@ export const POWERS = {
     /** Horizontal momentum boost multiplier when Ice Surfing onto a Nimbus Cloud. [1, 1.8] */
     surfLaunchMult: 1.22,
   },
+  tether: {
+    /** Faith cost of casting a Halo Tether anchor. [5, 60] */
+    cost: 22,
+    /** Maximum active Halo Tether anchors at once; casting another dissolves the previous one. [1, 3] */
+    maxActive: 1,
+    /** Brief shimmer windup before the Halo Tether arms to latch, in ms. [0, 400] */
+    windupMs: 90,
+    /** How long an unlatched Halo Tether waits in mid-air before dissolving, in ms. [800, 5000] */
+    armMs: 2200,
+    /** Maximum time a latched swing lasts before releasing cleanly, in ms. [600, 4000] */
+    latchHoldMs: 1650,
+    /** Gentle dissolve fade-out time after release or expiry, in ms. [80, 800] */
+    dissolveMs: 260,
+    /** Capture radius from anchor to Gary or a moveable hazard, in px. [100, 420] */
+    latchRadius: 260,
+    /** Spring pull acceleration toward the anchor when stretched beyond rest length. [0.15, 1.5] */
+    pullAccel: 0.58,
+    /** Initial upward and anchorward yoink velocity when latching onto Gary. [1, 10] */
+    yoinkUpVel: 4.2,
+    /** Tangential momentum preserved each tick while swinging on the Halo Tether. [0.9, 1.0] */
+    swingTangentialKeep: 0.985,
+    /** Forward swing angle (degrees) past the anchor where Gary auto-releases cleanly uphill. [15, 75] */
+    apexReleaseAngleDeg: 42,
+    /** Brief gentle-landing impact grace granted on a clean Halo Tether release, in ms. [100, 1500] */
+    releaseGraceMs: 550,
+    /** Extra forward horizontal speed burst on a Slingshot (Tether + Gust) combo. [1, 12] */
+    slingshotSurgeX: 5.6,
+    /** Upward lift velocity granted on a Slingshot (Tether + Gust) combo. [0, 8] */
+    slingshotUpVel: 2.6,
+    /** Extra Zeal awarded in Sunset Sprint for a clean Slingshot combo. [0, 0.5] */
+    slingshotZealBonus: 0.24,
+    /** Time window between a Nimbus bounce and Halo Tether latch (in either order) for Trapeze, in ms. [300, 2500] */
+    trapezeWindowMs: 1200,
+  },
+};
+
+export const SUMMIT = {
+  /** Base length of the playable summit climax before the summary opens, in milliseconds. */
+  climaxMs: 4200,
+  /** Extra celebration hold after Gary boops the sun before opening the summary, in milliseconds. */
+  postBoopMs: 1850,
+  /** Hard cap on total summit climax duration even after chained sun-juggle boops, in milliseconds. */
+  maxClimaxMs: 7400,
+  /** Maximum number of Sun Boop juggles Gary can chain in one climax. */
+  maxBoops: 3,
+  /** Minimum cooldown between consecutive Sun Boop juggles, in milliseconds. */
+  boopCooldownMs: 420,
+  /** Extra upward counter-gravity lift per tick while Gary floats off a summit Nimbus moon-bounce. */
+  moonBounceLift: 0.22,
+  /** Brief apex hitstop freeze-frame duration on Cosmic Dunk and 3x Super-Boop, in milliseconds. */
+  superBoopHitstopMs: 180,
+  /** Height above summit terrain (px) that triggers a Sun Boop or High-Five. */
+  boopHeightPx: 185,
+  /** Time before Gary performs a solo eager super-hop if not yet flung skyward, in milliseconds. */
+  autoJumpMs: 1650,
+  /** Horizontal distance behind summitX (px) where the invisible victory guardrail sits. */
+  guardBackPx: 160,
+  /** Horizontal distance past summitX (px) where the rightward victory guardrail sits. */
+  guardForwardPx: 260,
 };
 
 export const REVIEW = {
@@ -679,9 +797,19 @@ export const SYNERGY = {
   corkPopVy: 14.5,
   /** Faith refunded when a Hot-Spring Geyser triggers a Cork Pop on a Sky Boulder. [0, 40] */
   corkPopRefund: 18,
+  /** Faith refunded when a forward Gust slingshots Gary out of a Halo Tether swing. [0, 40] */
+  slingshotRefund: 16,
+  /** Faith refunded when chaining a Nimbus Cloud bounce with a Halo Tether latch (Trapeze). [0, 40] */
+  trapezeRefund: 16,
+  /** Faith refunded when a tethered boulder, snowball, or magma bomb smashes another hazard. [0, 40] */
+  wreckingBallRefund: 18,
+  /** Faith refunded when a Sky Boulder or Halo Tether intercepts an arcing Lava Bomb (Meteor Catch). [0, 40] */
+  meteorCatchRefund: 18,
+  /** Faith refunded when a Sky Boulder clogs an open Chomper Plant (Jawbreaker). [0, 40] */
+  jawbreakerRefund: 16,
   /** Zeal awarded in Sunset Sprint when you trigger any cross-power or hazard synergy. [0, 0.5] */
   synergyZealBonus: 0.16,
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, SNOWBALL, GEYSER, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, SNOWBALL, GEYSER, CHOMPER, LAVA, BRIDGE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

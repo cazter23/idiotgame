@@ -218,17 +218,17 @@ test('Citations tab lists all 21 bounties with progress bars, closest-first sort
     citationsTab.click();
     assert.equal(citationsTab.classList.contains('has-unseen'), false, 'viewing Citations tab clears its unseen badge');
 
-    assert.match(byClass(container, 'bounty-footer-summary').textContent, /Completed 1 \/ 21 Citations/);
+    assert.match(byClass(container, 'bounty-footer-summary').textContent, new RegExp(`Completed 1 / ${CITATIONS.length} Citations`));
 
-    // Active tab defaults to 20 incomplete bounties sorted closest-to-done first
+    // Active tab defaults to incomplete bounties sorted closest-to-done first
     const activeSlips = allByClass(container, 'bounty-slip');
-    assert.equal(activeSlips.length, 20);
+    assert.equal(activeSlips.length, CITATIONS.length - 1);
     assert.equal(activeSlips[0].dataset.citationId, 'close-call');
 
-    // All tab shows all 21 bounties, with completed foothills-graduate stamped PAID
+    // All tab shows all bounties, with completed foothills-graduate stamped PAID
     byData(container, 'citationFilter', 'all').click();
     const allSlips = allByClass(container, 'bounty-slip');
-    assert.equal(allSlips.length, 21);
+    assert.equal(allSlips.length, CITATIONS.length);
     const doneSlip = byData(container, 'citationId', 'foothills-graduate');
     assert.equal(doneSlip.classList.contains('is-done'), true);
     assert.match(byClass(doneSlip, 'bounty-seal').textContent, /PAID/);
@@ -635,10 +635,10 @@ test('Citations tab pins Next Payout spotlight for closest unfinished bounty whi
     assert.match(spotlight.textContent, /NEXT PAYOUT/);
     assert.match(spotlight.textContent, /Close Call/);
 
-    // All filter keeps all 21 .bounty-slip cards AND displays the spotlight
+    // All filter keeps all .bounty-slip cards AND displays the spotlight
     byData(root, 'citationFilter', 'all').click();
     assert.equal(spotlight.hidden, false);
-    assert.equal(allByClass(root, 'bounty-slip').length, 21);
+    assert.equal(allByClass(root, 'bounty-slip').length, CITATIONS.length);
 
     // Done filter hides the Next Payout spotlight
     byData(root, 'citationFilter', 'done').click();

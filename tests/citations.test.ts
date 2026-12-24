@@ -39,9 +39,37 @@ import type { SimEvent, SynergyKind } from '../src/sim/sim';
 import { CareerStore, CAREER_STORAGE_KEY } from '../src/ui/career-store';
 import { withFakeDom } from './fake-dom';
 
-const LEVEL_IDS = ['tutorial', 'mt-blunder', 'mt-wipeout'] as const;
-const DEATHS: readonly DeathKind[] = ['drowned', 'mauled', 'spiked', 'flattened', 'snowballed', 'smitten', 'splat', 'flung', 'zapped', 'stung'];
-const SYNERGIES: readonly SynergyKind[] = ['bullseye', 'lightningRod', 'beeSabotage', 'ricochet', 'pondSplash', 'skyPunt', 'superBoing', 'staticCushion', 'corkPop'];
+const LEVEL_IDS = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'] as const;
+const DEATHS: readonly DeathKind[] = [
+  'drowned',
+  'mauled',
+  'spiked',
+  'flattened',
+  'snowballed',
+  'smitten',
+  'splat',
+  'flung',
+  'zapped',
+  'stung',
+  'toasted',
+  'chomped',
+];
+const SYNERGIES: readonly SynergyKind[] = [
+  'bullseye',
+  'lightningRod',
+  'beeSabotage',
+  'ricochet',
+  'pondSplash',
+  'skyPunt',
+  'superBoing',
+  'staticCushion',
+  'corkPop',
+  'slingshot',
+  'trapeze',
+  'wreckingBall',
+  'meteorCatch',
+  'jawbreaker',
+];
 
 function win(patch: Partial<ClimbWinSnapshot> = {}): ClimbWinSnapshot {
   return {
@@ -68,11 +96,11 @@ function has(ids: readonly CitationId[], id: CitationId) {
   return ids.includes(id);
 }
 
-test('registries expose 12 skins, 5 Divine FX themes, 6 Shrine Monuments, and 21 Citations', () => {
+test('registries expose 12 skins, 5 Divine FX themes, 6 Shrine Monuments, and 22 Citations', () => {
   assert.equal(GARY_SKINS.length, 12);
   assert.equal(DIVINE_FX_THEMES.length, 5);
   assert.equal(SHRINE_MONUMENTS.length, 6);
-  assert.equal(CITATIONS.length, 21);
+  assert.equal(CITATIONS.length, 22);
 
   assert.equal(GARY_SKINS[0].id, 'classic');
   assert.equal(GARY_SKINS[0].price, 0);
@@ -102,6 +130,7 @@ test('each mountain summit unlocks only its progression Citation and pays stars'
     ['tutorial', 'foothills-graduate'],
     ['mt-blunder', 'blunder-survivor'],
     ['mt-wipeout', 'wipeout-legend'],
+    ['mt-sizzle', 'sizzle-survivor'],
   ] as const) {
     const result = applyClimbWin(emptyCareerState(), win({ levelId }));
     assert.ok(has(result.newlyUnlocked, id));
@@ -123,6 +152,7 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
     tutorial: { medal: 'bronze' as const },
     'mt-blunder': { medal: 'silver' as const },
     'mt-wipeout': { medal: 'bronze' as const },
+    'mt-sizzle': { medal: 'bronze' as const },
   };
   const rBronze = applyClimbWin(emptyCareerState(), win({ sprintRecords: allBronze }));
   assert.ok(has(rBronze.newlyUnlocked, 'bronze-sprinter'));
@@ -141,6 +171,7 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
     tutorial: { medal: 'gold' as const },
     'mt-blunder': { medal: 'deity' as const },
     'mt-wipeout': { medal: 'gold' as const },
+    'mt-sizzle': { medal: 'gold' as const },
   };
   const rGold = applyClimbWin(emptyCareerState(), win({ sprintRecords: allGold }));
   assert.ok(has(rGold.newlyUnlocked, 'gold-standard'));
@@ -153,6 +184,7 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
     tutorial: { medal: 'deity' as const },
     'mt-blunder': { medal: 'deity' as const },
     'mt-wipeout': { medal: 'deity' as const },
+    'mt-sizzle': { medal: 'deity' as const },
   };
   const rDeity = applyClimbWin(emptyCareerState(), win({ sprintRecords: allDeity }));
   assert.ok(has(rDeity.newlyUnlocked, 'sunset-legend'));
@@ -162,21 +194,21 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
 
   const partialProg = citationProgress(emptyCareerState(), 'sunset-legend', allGold);
   assert.equal(partialProg.current, 1);
-  assert.equal(partialProg.target, 3);
+  assert.equal(partialProg.target, LEVEL_IDS.length);
   assert.equal(partialProg.done, false);
 });
 
 test('cumulative bounty counters hit exact bumped targets across mid-run events and wins', () => {
-  // Death bounties: 7 unique, 10 unique, 50 total
+  // Death bounties: 7 unique, all unique, 50 total
   let state = emptyCareerState();
   for (let i = 0; i < 6; i++) state = applyMidRunEvent(state, death(DEATHS[i])).state;
   assert.equal(state.unlockedCitations.includes('hr-incident-report'), false);
   let res = applyMidRunEvent(state, death(DEATHS[6]));
   state = res.state;
   assert.ok(has(res.newlyUnlocked, 'hr-incident-report'));
-  for (let i = 7; i < 9; i++) state = applyMidRunEvent(state, death(DEATHS[i])).state;
+  for (let i = 7; i < DEATHS.length - 1; i++) state = applyMidRunEvent(state, death(DEATHS[i])).state;
   assert.equal(state.unlockedCitations.includes('full-medical-chart'), false);
-  res = applyMidRunEvent(state, death(DEATHS[9]));
+  res = applyMidRunEvent(state, death(DEATHS[DEATHS.length - 1]));
   state = res.state;
   assert.ok(has(res.newlyUnlocked, 'full-medical-chart'));
   while (state.totalDeaths < 49) state = applyMidRunEvent(state, death('splat')).state;
@@ -185,16 +217,16 @@ test('cumulative bounty counters hit exact bumped targets across mid-run events 
   state = res.state;
   assert.ok(has(res.newlyUnlocked, 'frequent-flyer'));
 
-  // Synergy bounties: 4 unique (field-scientist), 9 unique (mad-scientist), 30 total (combo-artist)
+  // Synergy bounties: 4 unique (field-scientist), all unique (mad-scientist), 30 total (combo-artist)
   state = emptyCareerState();
   for (let i = 0; i < 3; i++) state = applyMidRunEvent(state, synergy(SYNERGIES[i])).state;
   assert.equal(state.unlockedCitations.includes('field-scientist'), false);
   res = applyMidRunEvent(state, synergy(SYNERGIES[3]));
   state = res.state;
   assert.ok(has(res.newlyUnlocked, 'field-scientist'));
-  for (let i = 4; i < 8; i++) state = applyMidRunEvent(state, synergy(SYNERGIES[i])).state;
+  for (let i = 4; i < SYNERGIES.length - 1; i++) state = applyMidRunEvent(state, synergy(SYNERGIES[i])).state;
   assert.equal(state.unlockedCitations.includes('mad-scientist'), false);
-  res = applyMidRunEvent(state, synergy(SYNERGIES[8]));
+  res = applyMidRunEvent(state, synergy(SYNERGIES[SYNERGIES.length - 1]));
   state = res.state;
   assert.ok(has(res.newlyUnlocked, 'mad-scientist'));
   while (state.totalSynergies < 29) state = applyMidRunEvent(state, synergy('bullseye')).state;

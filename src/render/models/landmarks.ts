@@ -100,6 +100,15 @@ function buildShrineTopper(
     halo.scale.setScalar(0.92);
     halo.position.set(0, 1.63, 0);
     g.add(center, left, right, halo);
+  } else if (power === 'tether') {
+    const knot = part(SHRINE_GEO.nimbusSide, 0xffe478, { outline: 0.014, emissive: 0xffb833 });
+    knot.scale.setScalar(0.82);
+    knot.position.set(0, 1.46, 0);
+    const halo = new THREE.Mesh(SHRINE_GEO.boulderHalo, toon(0xffe066, { emissive: 0xffc532 }));
+    halo.rotation.set(0.45, 0, 0.2);
+    halo.scale.setScalar(1.08);
+    halo.position.set(0, 1.72, 0);
+    g.add(knot, halo);
   } else {
     const cradle = part(SHRINE_GEO.cradle, pal.stoneB, { outline: 0.015 });
     cradle.rotation.x = Math.PI / 2;
@@ -305,6 +314,22 @@ function addGraveTrim(
     bee.root.scale.setScalar(1.35);
     bee.root.rotation.set(0.1, -0.35, 0.18);
     g.add(bee.root);
+  } else if (kind === 'toasted') {
+    // Glowing volcanic ember perched atop the scorched post.
+    const ember = part(GRAVE_GEO.stone, 0xff621a, { outline: 0.014, emissive: 0xff4500, castShadow: false });
+    ember.scale.set(0.14, 0.12, 0.14);
+    ember.position.set(0, 0.88, 0.03);
+    g.add(ember);
+  } else if (kind === 'chomped') {
+    // Tiny leafy sprout + bright red berry marking a chomped hiker.
+    const leaf = part(GRAVE_GEO.spike, 0x2ea65a, { outline: 0.012, castShadow: false });
+    leaf.scale.set(0.85, 0.65, 0.85);
+    leaf.position.set(-0.12, 0.84, 0.03);
+    leaf.rotation.z = 0.55;
+    const berry = part(GRAVE_GEO.stone, 0xff4566, { outline: 0.012, emissive: 0xc82240, castShadow: false });
+    berry.scale.set(0.11, 0.11, 0.11);
+    berry.position.set(0.12, 0.84, 0.04);
+    g.add(leaf, berry);
   } else {
     // Crisp white cartoon bandage wrapped across the crossbar ('splat', 'flung', and 'spiked').
     const band = craftPart(GRAVE_GEO.bandage, 0xf5f1e6, 'cloth', { outline: 0.012, castShadow: false });
@@ -377,8 +402,8 @@ export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap 
     return g;
   }
 
-  const woodColor = kind === 'zapped' ? 0x322f38 : 0x825531;
-  const barColor = kind === 'zapped' ? 0x26242b : 0x6f4729;
+  const woodColor = kind === 'zapped' || kind === 'toasted' ? 0x322f38 : 0x825531;
+  const barColor = kind === 'zapped' || kind === 'toasted' ? 0x26242b : 0x6f4729;
   const post = part(GRAVE_GEO.post, woodColor, { outline: 0.02 });
   post.position.set(0, 0.5, 0);
   const bar = part(GRAVE_GEO.crossbar, barColor, { outline: 0.018 });
@@ -509,6 +534,7 @@ export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
     // KayKit flag streams along -Z; rotate -PI/2 around Y so it streams toward +X (the sun).
     model.rotation.y = -Math.PI / 2;
     const pivot = new THREE.Group();
+    pivot.name = 'summitFlagPivot';
     pivot.add(model);
     group.add(pivot);
     return { group, flag: pivot };
@@ -525,6 +551,7 @@ export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
     new THREE.ShapeGeometry(flagShape),
     new THREE.MeshToonMaterial({ color: 0xe63946, side: THREE.DoubleSide, gradientMap: toonRamp }),
   );
+  flag.name = 'summitFlagPivot';
   flag.position.set(0.05, 3, 0);
   group.add(flag);
   return { group, flag };

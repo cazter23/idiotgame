@@ -19,13 +19,16 @@ import type { Bear } from './hazards/bear';
 import type { Beehive } from './hazards/beehive';
 import type { RollingBoulder } from './hazards/boulder';
 import type { Chasm } from './hazards/chasm';
+import type { ChomperPlant } from './hazards/chomper';
 import type { Goat } from './hazards/goat';
 import type { Ctx, Hazard } from './hazards/hazard';
+import type { LavaBomb } from './hazards/lava-bomb';
+import type { LavaPit } from './hazards/lava-pit';
 import type { GrowingSnowball } from './hazards/snowball';
 import type { GameMode, LevelDef, PondDef } from './level';
 import { LINES } from './lines';
 import type { GodPowers, NimbusPad, PowerKind } from './powers';
-import type { Modifiers, SimEvent, WindState } from './sim';
+import type { Modifiers, SimEvent, SummitGagKind, WindState } from './sim';
 
 export type SynergyKind =
   | 'bullseye'
@@ -36,7 +39,12 @@ export type SynergyKind =
   | 'skyPunt'
   | 'superBoing'
   | 'staticCushion'
-  | 'corkPop';
+  | 'corkPop'
+  | 'slingshot'
+  | 'trapeze'
+  | 'wreckingBall'
+  | 'meteorCatch'
+  | 'jawbreaker';
 
 /** Single source of truth for every cross-power & hazard synergy kind. */
 export const ALL_SYNERGY_KINDS: readonly SynergyKind[] = [
@@ -49,6 +57,11 @@ export const ALL_SYNERGY_KINDS: readonly SynergyKind[] = [
   'superBoing',
   'staticCushion',
   'corkPop',
+  'slingshot',
+  'trapeze',
+  'wreckingBall',
+  'meteorCatch',
+  'jawbreaker',
 ];
 
 export interface PerilState {
@@ -84,6 +97,8 @@ export interface SynergyContext {
   boostZeal(amount: number): void;
   onFeatherLanding(): void;
   onClutchSave(): void;
+  onSummitPowerTouch(combo: boolean, power?: PowerKind): void;
+  onSummitGag?(kind: SummitGagKind, x: number, y: number): void;
 }
 
 const isBoulder = (h: Hazard): h is RollingBoulder => h.kind === 'boulder';
@@ -92,6 +107,12 @@ const isBear = (h: Hazard): h is Bear => h.kind === 'bear';
 const isGoat = (h: Hazard): h is Goat => h.kind === 'goat';
 const isChasm = (h: Hazard): h is Chasm => h.kind === 'chasm';
 const isBeehive = (h: Hazard): h is Beehive => h.kind === 'beehive';
+const isChomper = (h: Hazard): h is ChomperPlant => h.kind === 'chomper';
+const isLavaPit = (h: Hazard): h is LavaPit => h.kind === 'lava';
+const isLavaBomb = (h: Hazard): h is LavaBomb => h.kind === 'lavaBomb' && !(h as { isVent?: boolean }).isVent;
+
+/** Recently tethered projectiles eligible to trigger Wrecking Ball during swing or within 1200 ms of release. */
+const wreckingTrack = new WeakMap<Matter.Body, { until: number; paid: Set<number> }>();
 
 /** Reset a fast-fall catch window to zero. */
 export function clearFeather(ctx: SynergyContext): void {
@@ -103,6 +124,7 @@ export function resolveFeather(ctx: SynergyContext, now: number): void {
   const g = ctx.gary;
   if (g.featherReadyUntil <= 0 || now > g.featherReadyUntil) return;
   clearFeather(ctx);
+  if (ctx.won) return;
   ctx.onFeatherLanding();
   if (ctx.mode === 'sprint') ctx.boostZeal(FEATHER.zealBonus);
   ctx.emit({ type: 'featherLanding', x: g.x, y: g.y });
@@ -124,6 +146,7 @@ export function stepFeatherLanding(ctx: SynergyContext, now: number): void {
 
 /** Award Clutch Save bonus Faith, Hyped speed, and (in Sprint) Zeal, respecting cooldown. */
 export function applyClutchBonus(ctx: SynergyContext, now: number): boolean {
+  if (ctx.won) return false;
   const g = ctx.gary;
   if (now - ctx.synergyCooldowns.lastClutchAt < SKILL.clutchCooldownMs) return false;
   ctx.synergyCooldowns.lastClutchAt = now;
@@ -137,13 +160,14 @@ export function applyClutchBonus(ctx: SynergyContext, now: number): boolean {
 
 /** Refund Faith, emit `{ type: 'synergy' }`, and post the banner message for a cross-power combo. */
 export function awardSynergy(
-  ctx: Pick<Ctx, 'powers' | 'emit' | 'message'> & Partial<Pick<Ctx, 'mode' | 'boostZeal'>>,
+  ctx: Pick<Ctx, 'powers' | 'emit' | 'message'> & Partial<Pick<Ctx, 'mode' | 'boostZeal'>> & { readonly won?: boolean },
   kind: SynergyKind,
   x: number,
   y: number,
   amount: number,
   label: string,
 ): number {
+  if (ctx.won) return 0;
   const refund = ctx.powers.refund(amount);
   ctx.emit({ type: 'synergy', kind, x, y, refund });
   if (ctx.mode === 'sprint' && SYNERGY.synergyZealBonus > 0) ctx.boostZeal?.(SYNERGY.synergyZealBonus);
@@ -257,6 +281,15 @@ export function resolveGaryPillarContact(
     g.lastGodTouchAt = now;
     g.lastGodTouchKind = 'earth';
     g.react('earth', now);
+    if (ctx.won && started) {
+      ctx.onSummitPowerTouch(false, 'earth');
+      // Champion Podium Launch: raising a pillar under Gary at the summit vaults him skyward!
+      Matter.Body.setVelocity(g.body, {
+        x: g.body.velocity.x * 0.65,
+        y: Math.min(g.body.velocity.y, -13.8),
+      });
+      ctx.onSummitGag?.('podiumLaunch', g.x, g.y);
+    }
     // Apply the gentle forward vault nudge once on initial top-lift contact (not every 60 Hz collisionActive tick).
     const liftingFromTop = g.y <= other.bounds.min.y + GARY.radius * 0.5;
     if (started && liftingFromTop && g.alive && g.facing > 0 && !safePillarStop) {
@@ -301,6 +334,7 @@ export function resolveGust(
     const v = body.velocity;
     Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
     if (body === g.body) {
+      if (ctx.won) ctx.onSummitPowerTouch(false, 'gust');
       const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
       g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
       g.waterGraceUntil = now + POND.gustGraceMs;
@@ -342,7 +376,25 @@ export function resolveGust(
         g.featherReadyUntil = now + FEATHER.graceMs;
         g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + FEATHER.graceMs);
       }
+      const latchedTether = ctx.powers.tethers.find(
+        (a) => a.phase === 'latched' && a.targetKind === 'gary' && a.targetBody === g.body,
+      );
+      const slingshot = Boolean(latchedTether && dx >= SPRINT.tailwindMinDx && g.alive && g.state !== 'dead');
+      if (slingshot && latchedTether) {
+        ctx.powers.dissolveTether(latchedTether, now);
+        g.lastTetherAt = now;
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.tether.releaseGraceMs);
+        Matter.Body.setVelocity(g.body, {
+          x: Math.min(10.5, g.body.velocity.x + POWERS.tether.slingshotSurgeX),
+          y: Math.min(g.body.velocity.y, -POWERS.tether.slingshotUpVel),
+        });
+        if (g.state === 'dazed') g.setState('wander', now);
+        awardSynergy(ctx, 'slingshot', g.x, g.y, SYNERGY.slingshotRefund, 'Slingshot');
+        if (ctx.mode === 'sprint') ctx.boostZeal(POWERS.tether.slingshotZealBonus);
+        ctx.emit({ type: 'tetherSlingshot', x: g.x, y: g.y });
+      }
       const alleyOop =
+        !slingshot &&
         now - g.lastNimbusBounceAt <= POWERS.nimbus.alleyOopWindowMs &&
         dx >= SPRINT.tailwindMinDx &&
         g.alive &&
@@ -360,11 +412,11 @@ export function resolveGust(
       const tailwind = ctx.mode === 'sprint' && dx >= SPRINT.tailwindMinDx;
       const dazeThreshold = surfStart ? SKILL.surfDazeSpeed : tailwind ? SPRINT.tailwindDazeSpeed : GARY.gustDazeSpeed;
       let dazedByGust = false;
-      if (!featherCatch && !alleyOop && dv > dazeThreshold) {
+      if (!featherCatch && !alleyOop && !slingshot && dv > dazeThreshold) {
         dazedByGust = true;
         g.daze(now, dv > GARY.gustScrambleSpeed);
       }
-      if (tailwind && !alleyOop && !dazedByGust && g.state !== 'dazed') {
+      if (tailwind && !alleyOop && !slingshot && !dazedByGust && g.state !== 'dazed') {
         if (now - ctx.synergyCooldowns.lastTailwindZealAt >= POWERS.gust.cooldownMs) {
           ctx.synergyCooldowns.lastTailwindZealAt = now;
           ctx.boostZeal(SPRINT.tailwindZealBonus);
@@ -475,7 +527,7 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
     !g.inWater &&
     preVy >= GARY.lethalImpact * SKILL.clutchFallFactor &&
     !(now - g.lastGodTouchAt < GARY.blameMs);
-  if (chasmClutch || fallClutch) {
+  if (!ctx.won && (chasmClutch || fallClutch)) {
     if (ctx.peril.since === null) {
       ctx.peril.since = now - SHRINES.minPerilMs - 50;
     }
@@ -493,12 +545,22 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
   const nextVx = wasSurfing
     ? Math.max(preVx * cfg.surfLaunchMult, cfg.forwardBias + 3.0)
     : Math.max(preVx * 0.55, 0) + cfg.forwardBias;
-  Matter.Body.setVelocity(g.body, { x: nextVx, y: -cfg.upVel });
+  const upVel = ctx.won ? cfg.upVel * 1.16 : cfg.upVel;
+  Matter.Body.setVelocity(g.body, { x: nextVx, y: -upVel });
 
   g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.bounceGraceMs);
   g.waterGraceUntil = Math.max(g.waterGraceUntil, now + POND.gustGraceMs);
   g.lastGodTouchAt = now;
   g.lastGodTouchKind = 'nimbus';
+  if (ctx.won) {
+    ctx.onSummitPowerTouch(true, 'nimbus');
+    ctx.onSummitGag?.('moonBounce', pad.x, pad.y);
+  }
+  // Trapeze check: bouncing onto Nimbus shortly after a Halo Tether swing!
+  if (now - g.lastTetherAt <= POWERS.tether.trapezeWindowMs) {
+    g.lastTetherAt = -1e9;
+    awardSynergy(ctx, 'trapeze', pad.x, pad.y, SYNERGY.trapezeRefund, 'Trapeze');
+  }
   g.lastNimbusBounceAt = now;
   g.lastGroundAt = -1e9;
   g.lastIceAt = -1e9;
@@ -528,7 +590,7 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
     const electrified = ctx.powers.isElectrifiedNimbus(pad, now);
 
     // 1) Gary landing/skimming onto the top of the cloud cushion.
-    if (g.alive && !ctx.won) {
+    if (g.alive) {
       const last = pad.bouncedAt.get(g.body) ?? -1e9;
       const withinX = Math.abs(g.x - pad.x) <= halfW + GARY.radius * 0.75;
       const feetY = g.y + GARY.radius;
@@ -612,6 +674,324 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
         pad.lastBounceAt = now;
         Matter.Body.setVelocity(b, { x: b.velocity.x, y: -cfg.upVel * 0.8 });
         ctx.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'creature', electrified });
+      }
+    }
+  }
+}
+
+type TetherableHazard = RollingBoulder | GrowingSnowball | LavaBomb | Bear | Goat;
+
+function isTetherableHazard(h: Hazard): h is TetherableHazard {
+  return isBoulder(h) || isSnowball(h) || isLavaBomb(h) || isBear(h) || isGoat(h);
+}
+
+/** Pure spring-pendulum physics for Halo Tether (zero Matter.Constraint snagging) + Trapeze, Meteor Catch & Wrecking Ball. */
+export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
+  const cfg = POWERS.tether;
+  const g = ctx.gary;
+
+  // Clear LavaBomb.tethered if its anchor was dissolved externally (e.g. replaced by a second Halo Tether).
+  for (const h of ctx.hazards) {
+    if (h.removed || !isLavaBomb(h) || !h.tethered) continue;
+    const stillLatched = ctx.powers.tethers.some(
+      (a) => a.phase === 'latched' && a.targetKind === 'hazard' && a.targetHazardId === h.id,
+    );
+    if (!stillLatched) {
+      h.tethered = false;
+      h.tetherReleasedAt = now;
+      if (wreckingTrack.has(h.body)) wreckingTrack.get(h.body)!.until = Math.min(wreckingTrack.get(h.body)!.until, now + 1200);
+    }
+  }
+
+  for (const a of ctx.powers.tethers) {
+    if (a.phase === 'armed') {
+      // Priority 1: Latch onto Gary if inside latchRadius.
+      if (g.alive) {
+        const dist = Math.hypot(g.x - a.x, g.y - a.y);
+        if (dist <= cfg.latchRadius) {
+          // Check Clutch Yoink BEFORE altering velocity (fast fall, chasm drop, or right above lava).
+          const fallClutch =
+            !g.grounded(now) &&
+            !g.inWater &&
+            g.body.velocity.y >= GARY.lethalImpact * SKILL.clutchFallFactor &&
+            !(now - g.lastGodTouchAt < GARY.blameMs);
+          const chasmClutch = ctx.hazards.some(
+            (h) => isChasm(h) && g.x > h.def.x1 && g.x < h.def.x2 && g.y > h.def.topY + SKILL.clutchChasmDrop,
+          );
+          const lavaClutch = ctx.hazards.some(
+            (h) => isLavaPit(h) && g.x > h.def.x1 && g.x < h.def.x2 && g.y > h.def.surfaceY - 36,
+          );
+          if (!ctx.won && (fallClutch || chasmClutch || lavaClutch)) {
+            if (ctx.peril.since === null) {
+              ctx.peril.since = now - SHRINES.minPerilMs - 50;
+            }
+            ctx.peril.last = now;
+            ctx.peril.helped = true;
+            ctx.peril.helper = 'tether';
+            const paidNow = applyClutchBonus(ctx, now);
+            ctx.peril.clutch = !paidNow;
+            if (paidNow && g.alive && now >= g.speech.until) g.say(g.line(LINES.clutch), 1400, 'thanks');
+          }
+
+          a.phase = 'latched';
+          a.phaseAt = now;
+          a.latchedAt = now;
+          a.targetKind = 'gary';
+          a.targetBody = g.body;
+          a.targetHazardId = null;
+          a.restLen = Math.max(48, Math.min(dist * 0.7, cfg.latchRadius * 0.64));
+
+          // Snappy initial upward/anchorward yoink so Gary lifts off ground or danger immediately.
+          const ux = dist > 1 ? (a.x - g.x) / dist : 0;
+          const uy = dist > 1 ? (a.y - g.y) / dist : -1;
+          const summitBoost = ctx.won ? 1.28 : 1;
+          Matter.Body.setVelocity(g.body, {
+            x: g.body.velocity.x + ux * cfg.yoinkUpVel * 0.95 * summitBoost + (ctx.won ? (a.x >= g.x ? 2.4 : -2.4) : 0),
+            y: Math.min(g.body.velocity.y * 0.3, 0) + Math.min(-0.78, uy) * cfg.yoinkUpVel * 1.15 * summitBoost,
+          });
+          if (ctx.won) {
+            ctx.onSummitPowerTouch(true, 'tether');
+            ctx.onSummitGag?.('sunLasso', a.x, a.y);
+          }
+
+          // Being yoinked into a swing distracts Gary from whatever lethal thing he was staring at below.
+          if (g.target) {
+            g.target.ignoredUntil = Math.max(g.target.ignoredUntil, now + GARY.scrambleIgnoreMs);
+            g.target = null;
+          }
+          if (g.state === 'notice' || g.state === 'obsess') g.setState('wander', now);
+
+          g.lastGodTouchAt = now;
+          g.lastGodTouchKind = 'tether';
+          g.waterGraceUntil = Math.max(g.waterGraceUntil, now + POND.gustGraceMs);
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
+          g.inWater = false;
+          g.lastGroundAt = -1e9;
+          g.lastIceAt = -1e9;
+          g.onIce = false;
+          g.surfingUntil = 0;
+          clearFeather(ctx);
+          g.react('tether', now);
+          ctx.emit({ type: 'tetherLatch', x: a.x, y: a.y, kind: 'gary' });
+
+          // Trapeze check: Halo Tether latch shortly after a Nimbus bounce!
+          if (now - g.lastNimbusBounceAt <= cfg.trapezeWindowMs) {
+            g.lastNimbusBounceAt = -1e9;
+            awardSynergy(ctx, 'trapeze', a.x, a.y, SYNERGY.trapezeRefund, 'Trapeze');
+          }
+          g.lastTetherAt = now;
+          continue;
+        }
+      }
+
+      // Priority 2: Latch onto nearest non-removed moveable hazard within latchRadius.
+      let nearest: TetherableHazard | null = null;
+      let nearestDist = Infinity;
+      for (const h of ctx.hazards) {
+        if (h.removed || !isTetherableHazard(h)) continue;
+        const d = Math.hypot(h.body.position.x - a.x, h.body.position.y - a.y);
+        if (d <= cfg.latchRadius && d < nearestDist) {
+          nearest = h;
+          nearestDist = d;
+        }
+      }
+      if (nearest) {
+        a.phase = 'latched';
+        a.phaseAt = now;
+        a.latchedAt = now;
+        a.targetKind = 'hazard';
+        a.targetBody = nearest.body;
+        a.targetHazardId = nearest.id;
+        a.restLen = Math.max(48, Math.min(nearestDist * 0.85, cfg.latchRadius * 0.78));
+        a.synergyPaidIds ??= new Set();
+
+        const ux = nearestDist > 1 ? (a.x - nearest.body.position.x) / nearestDist : 0;
+        const uy = nearestDist > 1 ? (a.y - nearest.body.position.y) / nearestDist : -1;
+        const massFactor = Math.min(1, Math.max(0.45, Math.sqrt(g.body.mass / Math.max(0.1, nearest.body.mass))));
+        Matter.Body.setVelocity(nearest.body, {
+          x: nearest.body.velocity.x + ux * cfg.yoinkUpVel * 0.5 * massFactor,
+          y: nearest.body.velocity.y * 0.5 + Math.min(-0.5, uy) * cfg.yoinkUpVel * 0.8 * massFactor,
+        });
+
+        if (isLavaBomb(nearest)) {
+          nearest.tethered = true;
+          nearest.deflected = true;
+          nearest.awardMeteorCatch();
+        }
+        if (isBoulder(nearest) || isSnowball(nearest) || isLavaBomb(nearest)) {
+          wreckingTrack.set(nearest.body, { until: now + cfg.latchHoldMs + 1200, paid: a.synergyPaidIds });
+        }
+        ctx.emit({ type: 'tetherLatch', x: a.x, y: a.y, kind: 'hazard' });
+      }
+      continue;
+    }
+
+    if (a.phase !== 'latched') continue;
+
+    // Validate latched target and hold duration.
+    let latchedHazard: Hazard | undefined;
+    if (a.targetKind === 'gary') {
+      if (!g.alive || !a.targetBody) {
+        ctx.powers.dissolveTether(a, now);
+        continue;
+      }
+    } else if (a.targetKind === 'hazard') {
+      latchedHazard = ctx.hazards.find((h) => h.id === a.targetHazardId && !h.removed);
+      if (!latchedHazard || !a.targetBody) {
+        ctx.powers.dissolveTether(a, now);
+        continue;
+      }
+    } else {
+      ctx.powers.dissolveTether(a, now);
+      continue;
+    }
+
+    if (now - a.latchedAt >= cfg.latchHoldMs) {
+      if (a.targetKind === 'gary') {
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.releaseGraceMs);
+        g.lastTetherAt = now;
+      } else if (latchedHazard && isLavaBomb(latchedHazard)) {
+        latchedHazard.tethered = false;
+        latchedHazard.tetherReleasedAt = now;
+      }
+      if (a.targetBody && wreckingTrack.has(a.targetBody)) {
+        wreckingTrack.get(a.targetBody)!.until = now + 1200;
+      }
+      ctx.powers.dissolveTether(a, now);
+      continue;
+    }
+
+    const body = a.targetBody;
+    const rx = body.position.x - a.x;
+    const ry = body.position.y - a.y;
+    const dist = Math.hypot(rx, ry);
+
+    // Spring-pendulum velocity solver (only pulls when taut beyond restLen).
+    if (dist > a.restLen && dist > 1e-4) {
+      const nx = rx / dist;
+      const ny = ry / dist;
+      let vx = body.velocity.x;
+      let vy = body.velocity.y;
+      const vDotN = vx * nx + vy * ny;
+      if (vDotN > 0) {
+        const speed = Math.hypot(vx, vy);
+        const vRadX = vDotN * nx;
+        const vRadY = vDotN * ny;
+        const vTanX = vx - vRadX;
+        const vTanY = vy - vRadY;
+        const tanMag = Math.hypot(vTanX, vTanY);
+        // Preserve pendulum swing energy along the tangent when the taut rope redirects a fall into an arc.
+        const targetTan = Math.min(7.2, Math.max(tanMag, speed * 0.92)) * cfg.swingTangentialKeep;
+        if (tanMag > 0.2) {
+          vx = (vTanX / tanMag) * targetTan + vRadX * 0.15;
+          vy = (vTanY / tanMag) * targetTan + vRadY * 0.15;
+        } else {
+          vx = vTanX * cfg.swingTangentialKeep + vRadX * 0.15;
+          vy = vTanY * cfg.swingTangentialKeep + vRadY * 0.15;
+        }
+      }
+      const stretch = Math.min(1, (dist - a.restLen) / 80);
+      const massFactor =
+        a.targetKind === 'gary' ? 1 : Math.min(1, Math.max(0.45, Math.sqrt(g.body.mass / Math.max(0.1, body.mass))));
+      const pull = cfg.pullAccel * (0.45 + 0.55 * stretch) * massFactor;
+      vx -= nx * pull;
+      vy -= ny * pull;
+      Matter.Body.setVelocity(body, { x: vx, y: vy });
+    }
+
+    if (a.targetKind === 'gary') {
+      g.lastGodTouchAt = now;
+      g.lastGodTouchKind = 'tether';
+      g.lastTetherAt = now;
+      // Auto-apex release: release cleanly uphill so the rope never yanks Gary backward.
+      const vx = body.velocity.x;
+      const apexRad = (cfg.apexReleaseAngleDeg * Math.PI) / 180;
+      const passedApex = rx > 0 && vx > 2.2 && Math.atan2(rx, Math.max(1, ry)) >= apexRad;
+      const roseAbove = rx > 0 && vx > 2.2 && body.position.y <= a.y + 10;
+      if (passedApex || roseAbove) {
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.releaseGraceMs);
+        ctx.powers.dissolveTether(a, now);
+      }
+    } else if (wreckingTrack.has(body)) {
+      wreckingTrack.get(body)!.until = now + 1200;
+    }
+  }
+
+  // Wrecking Ball check: swinging or recently-released tethered boulders/snowballs/lava bombs hitting other hazards.
+  for (const proj of ctx.hazards) {
+    if (proj.removed || !(isBoulder(proj) || isSnowball(proj) || isLavaBomb(proj))) continue;
+    const track = wreckingTrack.get(proj.body);
+    if (!track || now > track.until) continue;
+    const px = proj.body.position.x;
+    const py = proj.body.position.y;
+    const pnx = px + proj.body.velocity.x;
+    const pny = py + proj.body.velocity.y;
+    const pr = proj.radius;
+    const closeEnough = (tx: number, ty: number, tr: number) =>
+      Math.min(Math.hypot(px - tx, py - ty), Math.hypot(pnx - tx, pny - ty)) <= pr + tr + 14;
+
+    for (const target of ctx.hazards) {
+      if (target.removed || target.id === proj.id || track.paid.has(target.id)) continue;
+      let tx = 0;
+      let ty = 0;
+      let tr = 0;
+      let hit = false;
+
+      if (isBear(target) && !target.scared(now)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        tr = 36;
+        if (closeEnough(tx, ty, tr)) {
+          target.scare(now, px);
+          hit = true;
+        }
+      } else if (isGoat(target) && !target.dazed(now)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        tr = 32;
+        if (closeEnough(tx, ty, tr)) {
+          target.daze(now, 'Wrecking Ball sends the goat spinning!');
+          hit = true;
+        }
+      } else if (isChomper(target) && target.state !== 'clogged') {
+        const m = target.mouthPos;
+        tx = m.x;
+        ty = m.y;
+        tr = 46;
+        if (closeEnough(tx, ty, tr)) {
+          target.clog(now, false);
+          hit = true;
+        }
+      } else if (isBeehive(target) && (target.state === 'hanging' || target.state === 'poking')) {
+        const lp = target.lurePoint();
+        tx = lp.x;
+        ty = lp.y;
+        tr = 36;
+        if (closeEnough(tx, ty, tr)) {
+          target.knockDown(now);
+          hit = true;
+        }
+      } else if (isBoulder(target) || isSnowball(target)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        tr = target.radius + 10;
+        if (closeEnough(tx, ty, tr)) {
+          target.smash();
+          hit = true;
+        }
+      } else if (isLavaBomb(target)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        tr = target.radius + 12;
+        if (closeEnough(tx, ty, tr)) {
+          target.destroy();
+          hit = true;
+        }
+      }
+
+      if (hit) {
+        track.paid.add(target.id);
+        awardSynergy(ctx, 'wreckingBall', tx, ty, SYNERGY.wreckingBallRefund, 'Wrecking Ball');
       }
     }
   }

@@ -31,7 +31,20 @@ export interface Ctx {
   random(): number;
 }
 
-export type HazardKind = 'pond' | 'bear' | 'goat' | 'beehive' | 'chasm' | 'boulder' | 'snowball' | 'geyser' | 'storm';
+export type HazardKind =
+  | 'pond'
+  | 'bear'
+  | 'goat'
+  | 'beehive'
+  | 'chasm'
+  | 'boulder'
+  | 'snowball'
+  | 'geyser'
+  | 'storm'
+  | 'chomper'
+  | 'lava'
+  | 'lavaBomb'
+  | 'crumbleBridge';
 
 /**
  * Anything Gary can become obsessed with. Hazards are only half the danger:

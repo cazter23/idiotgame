@@ -15,7 +15,7 @@ import {
   type ShrineMonumentId,
 } from './sim/citations';
 import { Sim, type Modifiers, type SimEvent } from './sim/sim';
-import { SKILL, TICK_MS } from './sim/config';
+import { SKILL, SUMMIT, TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
 import { setScreenShake } from './render/fx';
 import { TitleScene } from './render/title-scene';
@@ -60,8 +60,6 @@ const requestedSeed =
     ? Number(requestedSeedRaw)
     : undefined;
 const skipTitle = params.has('at') || params.has('level') || params.has('mode') || tuning || (debugRequested && !params.has('title'));
-/** How long Gary celebrates at the sun before the summary comes up. */
-const SUMMIT_CELEBRATION_MS = 2500;
 
 const container = document.getElementById('game')!;
 const BOOT_LINES = [
@@ -263,6 +261,10 @@ async function boot() {
 
   /** When Gary reached the sun (sim time), while he celebrates before the summary comes up. */
   let summitAt: number | null = null;
+  /** Set when the player skips the summit victory lap with Space/Enter so the next rAF paints before Polaroid capture. */
+  let skipSummitSummary = false;
+  /** Brief apex hitstop freeze-frame (ms) on Cosmic Dunk / 3x Super-Boop (never affects frozen Sprint time). */
+  let summitHitstopMs = 0;
   // Fixed-timestep simulation, rendered every animation frame.
   let last = performance.now();
   let acc = 0;
@@ -340,6 +342,8 @@ async function boot() {
 
   function resetClimb(keepTutorialDismissed = false) {
     summitAt = null;
+    skipSummitSummary = false;
+    summitHitstopMs = 0;
     climbUnlocked = [];
     synergiesThisClimb = 0;
     clutchSavesThisClimb = 0;
@@ -412,6 +416,7 @@ async function boot() {
     recordEligible = false;
     careerEligible = false;
     summitAt = null;
+    skipSummitSummary = false;
     acc = 0;
     pause.selectLevel(levelId);
     resetClimb();
@@ -455,6 +460,8 @@ async function boot() {
       recordEligible = freshEligible();
       careerEligible = recordEligible;
       summitAt = null;
+      skipSummitSummary = false;
+      summitHitstopMs = 0;
       climbUnlocked = [];
       synergiesThisClimb = 0;
       clutchSavesThisClimb = 0;
@@ -478,6 +485,8 @@ async function boot() {
         recordEligible = freshEligible();
         careerEligible = recordEligible;
         summitAt = null;
+        skipSummitSummary = false;
+        summitHitstopMs = 0;
         climbUnlocked = [];
         synergiesThisClimb = 0;
         clutchSavesThisClimb = 0;
@@ -504,6 +513,8 @@ async function boot() {
       recordEligible = freshEligible();
       careerEligible = recordEligible;
       summitAt = null;
+      skipSummitSummary = false;
+      summitHitstopMs = 0;
       climbUnlocked = [];
       synergiesThisClimb = 0;
       clutchSavesThisClimb = 0;
@@ -592,6 +603,29 @@ async function boot() {
     }
   });
   audio.setMode(pause.audioMode);
+
+  // Speedrunners can skip the summit victory lap and open the summary on the next rendered frame (preserving Polaroid capture).
+  window.addEventListener(
+    'keydown',
+    (event) => {
+      if (event.repeat) return;
+      const target = event.target as HTMLElement | null;
+      if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (
+        summitAt !== null &&
+        !pause.paused &&
+        !pause.onTitleScreen &&
+        !pause.isLoading &&
+        !restartWipe.covering &&
+        (event.code === 'Space' || event.code === 'Enter')
+      ) {
+        event.preventDefault();
+        summitAt = null;
+        skipSummitSummary = true;
+      }
+    },
+    true,
+  );
 
   /** Load the saved PB ghost (if enabled) and HUD split reference for the active climb. */
   function syncSprintAssist() {
@@ -841,6 +875,17 @@ async function boot() {
     renderer.onEvents(events);
     hud.onEvents(events, sim.now, sim);
     audio.update(sim, events);
+    audio.onEvents(events, sim);
+    if (!reducedMotion()) {
+      for (const event of events) {
+        if (event.type === 'sunBoop' && (event.style === 'superBoop' || event.style === 'cosmicDunk')) {
+          summitHitstopMs = Math.max(
+            summitHitstopMs,
+            event.style === 'superBoop' ? SUMMIT.superBoopHitstopMs : SUMMIT.superBoopHitstopMs * 0.65,
+          );
+        }
+      }
+    }
     if (events.some((event) => event.type === 'win')) {
       // Official Sprint medals must be persisted before Sprint prestige Citations read the records.
       pause.recordClimb(recordEligible);
@@ -916,11 +961,20 @@ async function boot() {
     last = t;
     let review = false;
     if (!pause.paused && !restartWipe.covering) {
-      tickSimulation(dt);
-      // Let him have his moment at the sun (arms up, "hi sun!!!") before the summary covers it.
+      if (summitHitstopMs > 0) {
+        summitHitstopMs = Math.max(0, summitHitstopMs - dt * 1000);
+      } else {
+        tickSimulation(dt);
+      }
+      // Let him have his moment at the sun before the summary covers it.
       // Sim time, so pausing during it waits too.
-      if (summitAt !== null && sim.now - summitAt >= SUMMIT_CELEBRATION_MS) {
+      if (skipSummitSummary) {
+        skipSummitSummary = false;
+        summitHitstopMs = 0;
+        review = true;
+      } else if (summitAt !== null && sim.summitReadyForSummary) {
         summitAt = null;
+        summitHitstopMs = 0;
         review = true;
       }
     }

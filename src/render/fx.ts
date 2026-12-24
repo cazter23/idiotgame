@@ -18,6 +18,7 @@ interface Puff {
   life: number;
   max: number;
   grow: number;
+  baseScale?: number;
 }
 
 interface Streak {
@@ -86,6 +87,22 @@ export class Fx {
   private heelT = 0;
   private surfT = 0;
   private hypeT = 0;
+  private lastFootX = NaN;
+  private footCooldown = 0;
+  private sweatT = 0;
+  private sweatGap = 0.3;
+  private zealStreakT = 0;
+  private sizzleT = 0;
+  private singeSmokeT = 0;
+  private flagSparklerT = 0;
+  private flagSparklerUntil = 0;
+  private flagSparklerPos = { x: 0, y: 0 };
+  private fireworkQueue: { delay: number; x: number; y: number; palette: readonly number[]; count: number }[] = [];
+  private tetherCrackleT = 0;
+  private lastMotionNow = -1;
+  private prevGaryX = 0;
+  private prevGaryY = 0;
+  private garySpeed = 0;
   private shakeAmount = 0;
   private puffMatPool: THREE.MeshToonMaterial[] = [];
   private basicMatPool: THREE.MeshBasicMaterial[] = [];
@@ -190,6 +207,19 @@ export class Fx {
     this.heelT = 0;
     this.surfT = 0;
     this.hypeT = 0;
+    this.lastFootX = NaN;
+    this.footCooldown = 0;
+    this.sweatT = 0;
+    this.sweatGap = 0.3;
+    this.zealStreakT = 0;
+    this.sizzleT = 0;
+    this.singeSmokeT = 0;
+    this.flagSparklerT = 0;
+    this.flagSparklerUntil = 0;
+    this.fireworkQueue = [];
+    this.tetherCrackleT = 0;
+    this.lastMotionNow = -1;
+    this.garySpeed = 0;
     this.garyBreathT = 0;
     this.hazardBreath.clear();
     for (const s of this.breathSlots) s.active = false;
@@ -465,6 +495,20 @@ export class Fx {
         this.spark(x + rnd(0.9), y + 0.2, chipGeo, col, rnd(5), 5.5 + Math.random() * 6, 26, 0.48 + Math.random() * 0.14);
       }
       this.puff(x, y + 0.2, 0.4, 7, 0xeaf8ff, 2.5);
+    } else if (kind === 'slingshot' || kind === 'trapeze') {
+      this.spark(x, y, impactGeo, 0xffe066, 0, 0, 0, 0.48);
+      for (let i = 0; i < 10; i++) {
+        const col = i % 2 ? 0xffe36a : 0xfff8d6;
+        this.spark(x + rnd(0.7), y + 0.1 + rnd(0.3), chipGeo, col, rnd(7), 3 + Math.random() * 5, 16, 0.42);
+      }
+      this.puff(x, y + 0.15, 0.35, 5, 0xfff3b0, 2.0);
+    } else if (kind === 'wreckingBall' || kind === 'meteorCatch' || kind === 'jawbreaker') {
+      this.spark(x, y, impactGeo, 0xff7b24, 0, 0, 0, 0.5);
+      for (let i = 0; i < 11; i++) {
+        const col = i % 3 === 0 ? 0xff621a : i % 3 === 1 ? 0xffd24a : 0x9a8f80;
+        this.spark(x + rnd(0.8), y + 0.15 + rnd(0.3), chipGeo, col, rnd(8), 3 + Math.random() * 5, 22, 0.45);
+      }
+      this.puff(x, y + 0.15, 0.35, 6, 0xffaa44, 2.2);
     } else {
       this.spark(x, y, impactGeo, 0x8ff3ff, 0, 0, 0, 0.55);
       for (let i = 0; i < 12; i++) {
@@ -506,11 +550,35 @@ export class Fx {
           const ground = toY(sim.terrain.heightAt(e.x));
           this.thudSplats = 0;
           if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
-          // Lightning: a puff of smoke; stung: puffy golden cloud; snowballed: snowy burst, not a splat.
+          // Lightning: a puff of smoke; stung: puffy golden cloud; snowballed: snowy burst; toasted: soot & embers; chomped: leafy puff.
           else if (e.kind === 'zapped') this.puff(gx, toY(e.y) + 0.5, 0.4, 12, 0x4a4a52, 1.6);
           else if (e.kind === 'stung') this.puff(gx, toY(e.y) + 0.35, 0.4, 10, 0xffe066, 2.0);
           else if (e.kind === 'snowballed') this.puff(gx, toY(e.y) + 0.3, 0.4, 14, 0xf2f8ff, 2.6);
-          else {
+          else if (e.kind === 'toasted') {
+            this.puff(gx, toY(e.y) + 0.4, 0.4, 10, 0x383238, 2.1);
+            this.puff(gx, toY(e.y) + 0.3, 0.4, 6, 0xff6a1a, 2.5);
+          } else if (e.kind === 'chomped') {
+            const cy = toY(e.y) + 0.35;
+            this.puff(gx, cy, 0.4, 9, 0x35b86c, 2.2);
+            this.puff(gx, cy, 0.45, 3, 0xff5a7a, 1.8);
+            const leafCount = reducedMotionEnabled ? 3 : 6;
+            for (let i = 0; i < leafCount; i++) {
+              this.spark(
+                gx + (Math.random() - 0.5) * 0.7,
+                cy + Math.random() * 0.3,
+                chipGeo,
+                i % 2 === 0 ? 0x2fa85a : 0x1e8048,
+                (Math.random() - 0.5) * 5.2,
+                2.2 + Math.random() * 3.4,
+                16,
+                0.55 + Math.random() * 0.2,
+                Math.random() * Math.PI,
+                0.65,
+                0.38,
+              );
+            }
+            this.splat(gx, ground, -sim.slopeAt(e.x), 'medium');
+          } else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
           }
@@ -614,6 +682,127 @@ export class Fx {
               maxLife: 0.8 + Math.random() * 0.4,
               gravity: 8.5,
             });
+          }
+          break;
+        }
+        case 'sunBoop': {
+          const sx = toX(e.x);
+          const sy = toY(e.y);
+          const superB = e.style === 'superBoop';
+          const cosmic = e.style === 'cosmicDunk';
+          const bonk = e.style === 'sunBonk';
+          this.spark(
+            sx,
+            sy,
+            impactGeo,
+            superB ? 0xffffff : 0xffe46b,
+            0,
+            0,
+            0,
+            superB ? 0.75 : 0.62,
+            0,
+            superB ? 3.0 : cosmic ? 2.4 : bonk ? 1.4 : 1.9,
+            superB ? 3.0 : cosmic ? 2.4 : bonk ? 1.4 : 1.9,
+            0.78,
+          );
+          const rayCount = bonk ? 2 : superB ? 5 : 3;
+          for (let i = 0; i < rayCount; i++) {
+            const a = -Math.PI / 2 + (i - (rayCount - 1) / 2) * (superB ? 0.52 : 0.72);
+            this.spark(
+              sx,
+              sy,
+              rayGeo,
+              superB && i % 2 === 1 ? 0xffe46b : 0xfff6c2,
+              Math.cos(a) * 0.9,
+              Math.sin(a) * 0.9,
+              0,
+              superB ? 0.62 : 0.5,
+              a + Math.PI / 2,
+              superB ? 1.35 : 1.15,
+              superB ? 1.35 : 1.15,
+              0.82,
+            );
+          }
+          const palette = superB
+            ? [0xffffff, 0xffe36a, 0xff5ca8, 0x5ef2ff, 0x7eff96, 0xff9b42]
+            : cosmic
+              ? [0xffe36a, 0xff6b6b, 0x66e0ff, 0xffffff, 0xffc532]
+              : bonk
+                ? [0xff9d3b, 0xffd24a, 0xffe36a]
+                : [0xffe46b, 0xfff6c2, 0xffc532, 0xfffbf0];
+          const fullCount = superB ? 32 : cosmic ? 24 : bonk ? 10 : 16;
+          this.fireworkBurst(sx, sy, palette, fullCount, superB || cosmic ? 9.4 : 6.5);
+          this.puff(sx, sy, 0.35, reducedMotionEnabled ? 3 : 8, 0xffe46b, 2.4);
+          this.goldenRise(sx, sy + 0.1, reducedMotionEnabled ? 2 : 6, 3.0);
+          this.shakeAmount = Math.max(this.shakeAmount, superB ? 0.46 : cosmic ? 0.38 : bonk ? 0.22 : 0.28);
+
+          // 3x Super-Boop queues a 3-wave celebratory firework barrage across the summit sky!
+          if (superB && !reducedMotionEnabled && this.quality !== 'low') {
+            this.fireworkQueue.push(
+              { delay: 0.24, x: sx - 2.6, y: sy + 1.1, palette: [0xffe36a, 0xff6b9d, 0x66e0ff, 0xffffff], count: 22 },
+              { delay: 0.5, x: sx + 2.5, y: sy + 0.9, palette: [0x7eff96, 0xffe36a, 0xff9b42, 0xffffff], count: 22 },
+            );
+          }
+
+          // Mountain-specific summit finale spectacles (driven declaratively by ThemeProfile.summitSpectacle).
+          if (!bonk) {
+            const spectacle = getTheme(sim.level.visualTheme).summitSpectacle;
+            const flagSimX = sim.level.summitX - 125;
+            const flagWorldX = toX(flagSimX);
+            const flagGroundY = toY(sim.terrain.heightAt(flagSimX));
+            if (spectacle === 'petals') {
+              // Sunny Foothills: pastel picnic petal & bluebird spiral shower around the summit flag.
+              this.fireworkBurst(
+                flagWorldX,
+                flagGroundY + 2.8,
+                [0xffa6c9, 0x7fd8ff, 0xfff08a, 0x98e890, 0xffffff],
+                16,
+                5.8,
+              );
+            } else if (spectacle === 'lightning') {
+              // Mt. Blunder: harmless golden victory lightning strikes the summit flagpole -> crackling sparkler!
+              this.spark(flagWorldX, flagGroundY + 3.2, rayGeo, 0xffe870, 0, 0, 0, 0.45, Math.PI, 0.85, 1.3, 0.72);
+              this.spark(flagWorldX, flagGroundY + 2.4, impactGeo, 0xfff6c2, 0, 0, 0, 0.48, 0, 1.8, 1.8, 0.74);
+              this.flagSparklerPos = { x: flagWorldX, y: flagGroundY + 2.65 };
+              this.flagSparklerUntil = sim.now + 2600;
+            } else if (spectacle === 'aurora') {
+              // Mt. Wipeout: shimmering emerald/cyan/violet ice-crystal firework starbursts.
+              this.fireworkBurst(
+                sx,
+                sy + 0.6,
+                [0x4cf5b5, 0x9a6bff, 0xa8f4ff, 0xffffff],
+                18,
+                7.6,
+              );
+            } else if (spectacle === 'volcano') {
+              // Mt. Sizzle: staggered festive volcano firework geysers shooting up from behind the summit ridge!
+              this.fireworkBurst(flagWorldX - 2.4, flagGroundY + 1.4, [0xff8c24, 0xffe066, 0xff5a2b, 0xffffff], 14, 6.2);
+              if (!reducedMotionEnabled && this.quality !== 'low') {
+                this.fireworkQueue.push(
+                  { delay: 0.2, x: flagWorldX + 3.2, y: flagGroundY + 1.8, palette: [0xff7a1a, 0xffe46b, 0xffc845, 0xffffff], count: 16 },
+                  { delay: 0.42, x: flagWorldX + 0.4, y: flagGroundY + 2.8, palette: [0xff621a, 0xfff3a8, 0xffaa33, 0xffffff], count: 18 },
+                );
+              }
+            }
+          }
+          break;
+        }
+        case 'summitGag': {
+          const gx = toX(e.x);
+          const gy = toY(e.y);
+          if (e.kind === 'moonBounce') {
+            this.spark(gx, gy, impactGeo, 0x8ef4ff, 0, 0.4, 0, 0.52, 0, 1.8, 1.8, 0.6);
+            this.fireworkBurst(gx, gy + 0.3, [0x8ef4ff, 0xffe46b, 0xffffff], 12, 5.2);
+          } else if (e.kind === 'sunLasso') {
+            this.spark(gx, gy, impactGeo, 0xffe066, 0, 0, 0, 0.45, 0, 1.6, 1.6, 0.62);
+            this.goldenRise(gx, gy, reducedMotionEnabled ? 3 : 7, 3.4);
+          } else if (e.kind === 'podiumLaunch') {
+            this.spark(gx, gy, impactGeo, 0xffd24a, 0, 0.2, 0, 0.5, 0, 1.9, 1.9, 0.6);
+            this.fireworkBurst(gx, gy + 0.4, [0xffd24a, 0xfff6c2, 0xff9f40], 14, 6.0);
+          } else if (e.kind === 'goldenPinball') {
+            this.spark(gx, gy, impactGeo, 0xffe066, 0, 0, 0, 0.48, 0, 2.0, 2.0, 0.65);
+            this.fireworkBurst(gx, gy + 0.2, [0xffe066, 0xff9d3b, 0xffffff, 0xffd24a], 18, 7.2);
+            this.shakeAmount = Math.max(this.shakeAmount, 0.22);
           }
           break;
         }
@@ -760,7 +949,103 @@ export class Fx {
           this.shakeAmount = Math.max(this.shakeAmount, 0.22);
           break;
         }
+        case 'tetherSpawn': {
+          const tx = toX(e.x);
+          const ty = toY(e.y);
+          const haloCol = getPowerFxRecipe(this.powerFxId).nimbus.halo;
+          this.spark(tx, ty, impactGeo, haloCol, 0, 0, 0, 0.34, 0, 1, 1, 0.5);
+          this.goldenRise(tx, ty, 4, 2.0);
+          break;
+        }
+        case 'tetherLatch': {
+          const tx = toX(e.x);
+          const ty = toY(e.y);
+          const haloCol = getPowerFxRecipe(this.powerFxId).nimbus.halo;
+          this.spark(tx, ty, impactGeo, haloCol, 0, 0, 0, 0.32, 0, 1.15, 1.15, 0.55);
+          this.puff(tx, ty, 0.3, reducedMotionEnabled ? 3 : 5, 0xfff3b0, 1.8);
+          const sparkCount = reducedMotionEnabled ? 2 : 5;
+          for (let i = 0; i < sparkCount; i++) {
+            const ang = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.4;
+            this.spark(
+              tx,
+              ty,
+              chipGeo,
+              i % 2 === 0 ? 0xfff5b8 : haloCol,
+              Math.cos(ang) * (2.6 + Math.random() * 2.2),
+              Math.sin(ang) * (2.6 + Math.random() * 2.2),
+              8,
+              0.34,
+              ang,
+              0.42,
+              0.42,
+            );
+          }
+          break;
+        }
+        case 'tetherRelease': {
+          const tx = toX(e.x);
+          const ty = toY(e.y);
+          this.goldenRise(tx, ty, 3, 2.2);
+          break;
+        }
+        case 'tetherSlingshot': {
+          const sx = toX(e.x);
+          const sy = toY(e.y);
+          this.puff(sx, sy, 0.35, reducedMotionEnabled ? 4 : 8, 0xffe36a, 2.6);
+          this.spark(sx, sy, impactGeo, 0xffd24a, 0, 0, 0, 0.4, 0, 1.25, 1.25, 0.55);
+          this.goldenRise(sx, sy, 8, 3.4);
+          break;
+        }
+        case 'lavaSplash': {
+          const lx = toX(e.x);
+          const ly = toY(e.y);
+          this.puff(lx, ly + 0.15, 0.3, reducedMotionEnabled ? 4 : 8, 0xff6a1a, 2.4);
+          this.puff(lx, ly + 0.25, 0.25, reducedMotionEnabled ? 2 : 5, 0xffc845, 2.0);
+          break;
+        }
+        case 'chomperSnap': {
+          const cx = toX(e.x);
+          const cy = toY(e.y);
+          this.puff(cx, cy, 0.3, e.clogged ? 9 : 6, e.clogged ? 0x9a8f80 : 0x35b86c, 2.2);
+          this.shakeAmount = Math.max(this.shakeAmount, e.clogged ? 0.2 : 0.14);
+          break;
+        }
+        case 'bridgeCrack': {
+          const bx = toX(e.x);
+          const by = toY(e.y);
+          this.puff(bx, by - 0.1, 0.2, 5, 0x6b6068, 1.4);
+          break;
+        }
+        case 'bridgeCollapse': {
+          const bx = toX(e.x);
+          const by = toY(e.y);
+          this.puff(bx, by - 0.2, 0.25, reducedMotionEnabled ? 5 : 10, 0x524952, 2.5);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.22);
+          break;
+        }
       }
+    }
+  }
+
+  /** Radial celebratory firework/confetti chip burst reusing pooled chipGeo. */
+  private fireworkBurst(x: number, y: number, palette: readonly number[], fullCount: number, spreadX = 6.5) {
+    const count = reducedMotionEnabled ? Math.max(1, Math.ceil(fullCount / 2)) : fullCount;
+    for (let i = 0; i < count; i++) {
+      const col = palette[i % palette.length];
+      this.spark(
+        x + (Math.random() - 0.5) * 0.9,
+        y + (Math.random() - 0.5) * 0.4,
+        chipGeo,
+        col,
+        (Math.random() - 0.5) * spreadX,
+        2.4 + Math.random() * 4.5,
+        9,
+        0.55 + Math.random() * 0.35,
+        Math.random() * Math.PI,
+        0.56,
+        0.56,
+        0.86,
+      );
     }
   }
 
@@ -891,6 +1176,118 @@ export class Fx {
         this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
       }
     }
+    // Sizzling charcoal smoke & occasional ember spark rising from toasted/smitten ragdolls.
+    if (
+      this.quality !== 'low' &&
+      rd &&
+      (rd.kind === 'toasted' || rd.kind === 'smitten') &&
+      sim.now - rd.bornAt < 2400
+    ) {
+      this.sizzleT += dt;
+      if (this.sizzleT >= 0.18) {
+        this.sizzleT = 0;
+        const p = rd.pelvis;
+        const px = toX(p.x);
+        const py = toY(p.y);
+        const mat = this.acquirePuffMaterial(0x3d363b);
+        const mesh = new THREE.Mesh(puffGeo, mat);
+        mesh.position.set(px + (Math.random() - 0.5) * 0.35, py + 0.15, 0.35);
+        mesh.scale.setScalar(0.65);
+        this.puffs.push({
+          mesh,
+          vel: new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.35 + Math.random() * 0.6, 0),
+          life: 0,
+          max: 0.72 + Math.random() * 0.28,
+          grow: 1.5,
+          baseScale: 0.65,
+        });
+        this.group.add(mesh);
+        if (rd.kind === 'toasted' && !reducedMotionEnabled && Math.random() < 0.55) {
+          this.spark(
+            px + (Math.random() - 0.5) * 0.3,
+            py + 0.12,
+            chipGeo,
+            0xff9d3b,
+            (Math.random() - 0.5) * 2.2,
+            1.6 + Math.random() * 1.8,
+            6,
+            0.34,
+            0,
+            0.35,
+            0.35,
+            0.45,
+          );
+        }
+      }
+    } else {
+      this.sizzleT = 0;
+    }
+    // Harmless happy singe-smoke wisps rising from Gary's beanie after booping the giant sun.
+    if (
+      this.quality !== 'low' &&
+      sim.won &&
+      sim.summitBooped &&
+      sim.summitBoopAt !== null &&
+      sim.now - sim.summitBoopAt < 2600
+    ) {
+      this.singeSmokeT += dt;
+      if (this.singeSmokeT >= 0.22) {
+        this.singeSmokeT = 0;
+        const mat = this.acquirePuffMaterial(0xcfc2a4);
+        const mesh = new THREE.Mesh(puffGeo, mat);
+        mesh.position.set(toX(sim.gary.x) + (Math.random() - 0.5) * 0.22, toY(sim.gary.y) + 1.25, 0.4);
+        mesh.scale.setScalar(0.42);
+        this.puffs.push({
+          mesh,
+          vel: new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.85 + Math.random() * 0.4, 0),
+          life: 0,
+          max: 0.62 + Math.random() * 0.22,
+          grow: 1.65,
+          baseScale: 0.42,
+        });
+        this.group.add(mesh);
+      }
+    } else {
+      this.singeSmokeT = 0;
+    }
+    // Drain staggered summit firework waves (3x Super-Boop barrage & Mt. Sizzle caldera geysers).
+    for (let i = this.fireworkQueue.length - 1; i >= 0; i--) {
+      const fw = this.fireworkQueue[i];
+      fw.delay -= dt;
+      if (fw.delay <= 0) {
+        this.fireworkQueue.splice(i, 1);
+        this.spark(fw.x, fw.y, impactGeo, fw.palette[0] ?? 0xffe46b, 0, 0, 0, 0.46, 0, 1.8, 1.8, 0.76);
+        this.fireworkBurst(fw.x, fw.y, fw.palette, fw.count, 8.2);
+        this.puff(fw.x, fw.y, 0.3, 4, fw.palette[0] ?? 0xffe46b, 2.0);
+      }
+    }
+    // Mt. Blunder golden flagpole sparkler after victory lightning strike.
+    if (this.quality !== 'low' && !reducedMotionEnabled && sim.won && sim.now < this.flagSparklerUntil) {
+      this.flagSparklerT += dt;
+      if (this.flagSparklerT >= 0.085) {
+        this.flagSparklerT = 0;
+        const { x, y } = this.flagSparklerPos;
+        for (let i = 0; i < 2; i++) {
+          this.spark(
+            x + (Math.random() - 0.5) * 0.25,
+            y + (Math.random() - 0.5) * 0.2,
+            chipGeo,
+            i === 0 ? 0xffe46b : 0xffffff,
+            (Math.random() - 0.5) * 4.2,
+            1.2 + Math.random() * 2.6,
+            10,
+            0.35,
+            Math.random() * Math.PI,
+            0.38,
+            0.38,
+            0.68,
+          );
+        }
+      }
+    } else {
+      this.flagSparklerT = 0;
+    }
+
     // Subtle pooled wind-ribbon streaks scrolling across the viewport during alpine crosswinds.
     const w = sim.wind;
     if (!reducedMotionEnabled && w.strength > 0.02 && (w.phase === 'telegraph' || w.phase === 'blow')) {
@@ -973,6 +1370,178 @@ export class Fx {
     } else {
       this.hypeT = 0;
     }
+
+    // Measure Gary's true sim-px speed in world units/s from position deltas (robust across Matter's velocity scale).
+    if (this.lastMotionNow < 0 || sim.now < this.lastMotionNow) {
+      this.lastMotionNow = sim.now;
+      this.prevGaryX = g.x;
+      this.prevGaryY = g.y;
+      this.garySpeed = 0;
+      this.lastFootX = NaN;
+    } else if (sim.now > this.lastMotionNow) {
+      const dtSec = (sim.now - this.lastMotionNow) / 1000;
+      const dist = Math.hypot(g.x - this.prevGaryX, g.y - this.prevGaryY);
+      this.garySpeed = dist > 1400 ? 0 : dist / Math.max(1e-4, dtSec) / 40;
+      this.prevGaryX = g.x;
+      this.prevGaryY = g.y;
+      this.lastMotionNow = sim.now;
+    }
+
+    // Biome-matched footstep puffs every ~26 px of ground stride (throttled to <= 1 per 0.18 s, off on low).
+    this.footCooldown = Math.max(0, this.footCooldown - dt);
+    const onGround = g.alive && !rd && g.grounded(sim.now) && !g.inWater;
+    const strideMoving = Math.abs(g.drive ?? g.body.velocity.x) > 0.55 || Math.abs(g.body.velocity.x) > 0.55;
+    if (this.quality !== 'low' && onGround && strideMoving) {
+      if (!Number.isFinite(this.lastFootX)) this.lastFootX = g.x;
+      if (Math.abs(g.x - this.lastFootX) >= 26 && this.footCooldown <= 0) {
+        this.lastFootX = g.x;
+        this.footCooldown = 0.18;
+        const profile = getTheme(sim.level.visualTheme ?? 'sunny');
+        const panoStyle = profile.panorama.style;
+        const onIce = sim.terrain.isIceAt(g.x);
+        const inRidge = g.x >= sim.level.biomes.ridgeX;
+        const inAlpine = g.x >= sim.level.biomes.alpineX;
+        let color = 0xd8ccb4;
+        if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic')) color = 0xedf7ff;
+        else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
+        else if (panoStyle === 'autumn') color = 0xd1a266;
+        const mat = this.acquirePuffMaterial(color);
+        const mesh = new THREE.Mesh(puffGeo, mat);
+        const groundY = toY(sim.terrain.heightAt(g.x));
+        mesh.position.set(toX(g.x) - g.facing * 0.24, groundY + 0.06, 0.08);
+        mesh.scale.setScalar(0.45);
+        this.puffs.push({
+          mesh,
+          vel: new THREE.Vector3(-g.facing * 0.75 + (Math.random() - 0.5) * 0.3, 0.55 + Math.random() * 0.25, 0),
+          life: 0,
+          max: 0.32,
+          grow: 0.9,
+          baseScale: 0.45,
+        });
+        this.group.add(mesh);
+      }
+    } else if (!onGround) {
+      this.lastFootX = NaN;
+    }
+
+    // Comic panic sweat drops arcing off Gary's brow while noticing or chasing a lethal lure.
+    if (
+      this.quality !== 'low' &&
+      !reducedMotionEnabled &&
+      g.alive &&
+      !rd &&
+      (g.state === 'notice' || g.state === 'obsess')
+    ) {
+      this.sweatT += dt;
+      if (this.sweatT >= this.sweatGap) {
+        this.sweatT = 0;
+        this.sweatGap = 0.26 + Math.random() * 0.1;
+        const count = Math.random() < 0.45 ? 2 : 1;
+        const hx = toX(g.x) - g.facing * 0.2;
+        const hy = toY(g.y) + 1.05;
+        for (let i = 0; i < count; i++) {
+          this.spark(
+            hx + (Math.random() - 0.5) * 0.14,
+            hy + i * 0.1,
+            chipGeo,
+            0xa8ecff,
+            -g.facing * (1.8 + Math.random() * 1.4),
+            2.1 + Math.random() * 1.2,
+            14,
+            0.38,
+            0,
+            0.3,
+            0.52,
+            0.3,
+          );
+        }
+      }
+    } else {
+      this.sweatT = 0;
+    }
+
+    // Golden Zeal speed-streak aura when sprint Zeal is high or Gary rockets past 9.5 units/s.
+    const speedWorldPerSec = this.garySpeed;
+    const vx = g.body.velocity.x;
+    const vy = -g.body.velocity.y;
+    const vLen = Math.hypot(vx, vy);
+    if (
+      this.quality !== 'low' &&
+      !reducedMotionEnabled &&
+      g.alive &&
+      !rd &&
+      vLen > 0.4 &&
+      (g.zeal > 0.45 || speedWorldPerSec > 9.5)
+    ) {
+      const intensity = Math.max(g.zeal, THREE.MathUtils.clamp((speedWorldPerSec - 9.5) / 6, 0.45, 1));
+      const gap = THREE.MathUtils.lerp(0.11, 0.045, THREE.MathUtils.clamp((intensity - 0.45) / 0.55, 0, 1));
+      this.zealStreakT += dt;
+      if (this.zealStreakT >= gap) {
+        this.zealStreakT = 0;
+        const ux = vx / vLen;
+        const uy = vy / vLen;
+        const mat = this.acquireBasicMaterial(Math.random() < 0.5 ? 0xffe47a : 0xfff6c2, 0.72);
+        const mesh = new THREE.Mesh(streakGeo, mat);
+        mesh.position.set(
+          toX(g.x) - ux * 0.55 + (Math.random() - 0.5) * 0.35,
+          toY(g.y) + 0.35 - uy * 0.35 + (Math.random() - 0.5) * 0.4,
+          0.2 + (Math.random() - 0.5) * 0.25,
+        );
+        mesh.rotation.z = Math.atan2(uy, ux);
+        mesh.scale.set(0.45 + intensity * 0.35, (Math.random() < 0.5 ? 1 : -1) * 0.34, 1);
+        this.group.add(mesh);
+        this.streaks.push({
+          mesh,
+          vel: new THREE.Vector3(-ux * 3.5, -uy * 3.5, 0),
+          life: 0,
+          maxLife: 0.22,
+        });
+      }
+    } else {
+      this.zealStreakT = 0;
+    }
+
+    // Peak-tension Halo Tether crackle sparks along the taut beam (~10 Hz, off on low / reducedMotion).
+    if (this.quality !== 'low' && !reducedMotionEnabled && sim.powers.tethers.length > 0) {
+      let peakAnchor: (typeof sim.powers.tethers)[number] | null = null;
+      for (const a of sim.powers.tethers) {
+        if (a.phase !== 'latched' || !a.targetBody) continue;
+        const len = Math.hypot(a.targetBody.position.x - a.x, a.targetBody.position.y - a.y);
+        const rest = Math.max(20, a.restLen);
+        const tension = THREE.MathUtils.clamp((len - rest * 0.85) / (rest * 0.4), 0, 1);
+        if (tension > 0.72) {
+          peakAnchor = a;
+          break;
+        }
+      }
+      if (peakAnchor && peakAnchor.targetBody) {
+        this.tetherCrackleT += dt;
+        if (this.tetherCrackleT >= 0.1) {
+          this.tetherCrackleT = 0;
+          const u = 0.25 + Math.random() * 0.5;
+          const sx = THREE.MathUtils.lerp(toX(peakAnchor.x), toX(peakAnchor.targetBody.position.x), u);
+          const sy = THREE.MathUtils.lerp(toY(peakAnchor.y), toY(peakAnchor.targetBody.position.y), u);
+          this.spark(
+            sx,
+            sy,
+            chipGeo,
+            Math.random() < 0.5 ? 0xfff5b8 : 0xffe066,
+            (Math.random() - 0.5) * 4.2,
+            (Math.random() - 0.5) * 4.2,
+            6,
+            0.22,
+            Math.random() * Math.PI,
+            0.34,
+            0.34,
+            0.4,
+          );
+        }
+      } else {
+        this.tetherCrackleT = 0;
+      }
+    } else {
+      this.tetherCrackleT = 0;
+    }
     this.updateBreath(dt, sim);
     for (let i = this.puffs.length - 1; i >= 0; i--) {
       const p = this.puffs[i];
@@ -980,7 +1549,7 @@ export class Fx {
       const k = p.life / p.max;
       p.mesh.position.addScaledVector(p.vel, dt);
       p.vel.multiplyScalar(0.92);
-      p.mesh.scale.setScalar(1 + k * p.grow);
+      p.mesh.scale.setScalar((p.baseScale ?? 1) * (1 + k * p.grow));
       (p.mesh.material as THREE.MeshToonMaterial).opacity = 0.9 * (1 - k);
       if (k >= 1) {
         this.group.remove(p.mesh);

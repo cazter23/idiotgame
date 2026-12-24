@@ -71,6 +71,41 @@ function snowSpruce(x: number, y: number, scale: number, fill: string, cap: stri
   </g>`;
 }
 
+/** Curving tropical coconut palm with ringed bark, arched notched fronds, and coconuts for Mt. Sizzle. */
+function tropicalPalm(
+  x: number,
+  y: number,
+  scale: number,
+  lean: 1 | -1,
+  frondFill = '#1b8559',
+  frondLight = '#4bd47a',
+  trunk = '#7c4e2e',
+): string {
+  const flipAttr = lean < 0 ? ' transform="scale(-1 1)"' : '';
+  return `<g class="lp-tree lp-palm" transform="translate(${x} ${y}) scale(${scale})">
+    <g${flipAttr}>
+      <!-- Gently curving ringed trunk -->
+      <path fill="${trunk}" d="M-8 6Q-10 -44 6 -94Q13 -114 22 -128L31 -123Q21 -106 16 -88Q4 -42 8 6Z"/>
+      <path stroke="none" fill="#a86f43" opacity=".52" d="M-4 4Q-5 -42 9 -90Q15 -108 23 -124L27 -122Q19 -106 14 -88Q1 -42 3 4Z"/>
+      <path fill="none" stroke="#151930" stroke-width="2.2" opacity=".55" d="M-5 -14Q1 -16 6 -13M-3 -34Q3 -36 8 -33M0 -54Q6 -56 11 -53M5 -74Q11 -76 15 -73M11 -94Q17 -96 20 -93M17 -112Q22 -114 25 -110"/>
+      <!-- Arching notched tropical palm fronds radiating from crown (26, -126) -->
+      <path fill="${frondFill}" d="M26 -126Q-4 -154 -44 -140Q-14 -134 -2 -124L-18 -120Q4 -116 26 -122Z"/>
+      <path fill="${frondFill}" d="M26 -126Q-16 -132 -54 -100Q-24 -106 -6 -108L-22 -96Q2 -100 26 -118Z"/>
+      <path fill="${frondFill}" d="M26 -126Q10 -168 -18 -178Q-4 -156 8 -140L-4 -154Q14 -142 26 -126Z"/>
+      <path fill="${frondFill}" d="M26 -126Q44 -172 82 -162Q58 -150 42 -136L60 -144Q44 -132 28 -124Z"/>
+      <path fill="${frondFill}" d="M26 -126Q64 -148 96 -114Q66 -120 48 -118L68 -108Q46 -112 28 -122Z"/>
+      <path fill="${frondFill}" d="M26 -126Q58 -114 78 -78Q54 -92 40 -100L52 -84Q38 -98 26 -120Z"/>
+      <path fill="${frondFill}" d="M26 -126Q0 -104 -18 -72Q2 -86 14 -98L4 -82Q16 -98 26 -120Z"/>
+      <!-- Sunlit frond highlights -->
+      <path stroke="none" fill="${frondLight}" opacity=".72" d="M26 -126Q42 -162 74 -157Q52 -148 34 -134ZM26 -126Q56 -140 86 -115Q60 -122 38 -122ZM26 -126Q0 -146 -34 -138Q-10 -134 14 -126Z"/>
+      <!-- Coconut cluster tucked under crown -->
+      <circle cx="20" cy="-118" r="6.5" fill="#6b3d20"/>
+      <circle cx="31" cy="-117" r="6.5" fill="#593118"/>
+      <circle cx="25" cy="-111" r="6" fill="#7a4726"/>
+    </g>
+  </g>`;
+}
+
 /* ── Shared skin-aware Gary helpers ────────────────────────────────────────── */
 
 const POSTER_HAT_FIT: Record<HatIconKind, { dy: number; scale: number }> = {
@@ -213,6 +248,47 @@ function garySledding(x: number, y: number, scale: number, look: GaryLook): stri
       <path fill="#ffe4c4" stroke="none" d="M14 -35Q18 -33 22 -35L21 -32Q18 -31 15 -32Z"/>
       <circle cx="6" cy="-35" r="3" fill="#ff8f80" opacity=".55" stroke="none"/>
       ${hatOnHead(look, 8, -42, 0.95, -10)}
+    </g>
+  </g>`;
+}
+
+/** Mid-swing Halo Tether Gary: soaring across a volcanic gorge with one hand gripping the glowing tether knot. */
+function garySwinging(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-gary lp-gary-swinging" transform="translate(${x} ${y}) scale(${scale})">
+    <!-- Swing motion-arc swooshes trailing behind -->
+    <path fill="none" stroke="#ffe58a" stroke-width="3.6" stroke-linecap="round" opacity=".72"
+      d="M-86 -12Q-60 22 -28 32M-96 4Q-66 36 -34 44M-72 -24Q-50 4 -24 14"/>
+    <g transform="rotate(-14)">
+      <!-- Backpack & trailing camp scarf -->
+      <rect x="-28" y="-8" width="21" height="28" rx="7" fill="${swatch.hat}"/>
+      <rect x="-26" y="-15" width="17" height="10" rx="5" fill="${swatch.accent}"/>
+      <line x1="-24" y1="6" x2="-10" y2="6" stroke="#151930" stroke-width="2.4"/>
+      <path fill="${swatch.accent}" d="M-4 -8Q-28 -16 -52 -6L-45 4Q-24 -4 -2 1Z"/>
+      <!-- Kicked-back mid-air shorts & hiking boots -->
+      <path fill="${swatch.shorts}" d="M-10 18L-30 34L-20 42L0 26L14 42L25 35L11 17Z"/>
+      <path fill="#5a3928" d="M-36 30L-21 43Q-18 46 -22 50L-28 53L-42 40Q-44 36 -36 30Z"/>
+      <path fill="#5a3928" d="M12 40L28 32Q33 30 35 35L37 40L19 49Q14 50 12 40Z"/>
+      <!-- Torso -->
+      <path fill="${swatch.shirt}" d="M-11 -6Q4 -11 16 -4L16 22H-11Z"/>
+      <path stroke="none" fill="#151930" opacity=".14" d="M5 -5L16 -4L16 22H7Z"/>
+      <!-- Trailing arm gripping the glowing Halo Tether knot overhead -->
+      <path fill="${swatch.shirt}" d="M-4 -5L14 -42L22 -38L5 1Z"/>
+      <circle cx="19" cy="-42" r="6" fill="#ffe4c4"/>
+      <!-- Excited forward arm reaching toward the volcano & chomper berry -->
+      <path fill="${swatch.shirt}" d="M13 0L40 -14L44 -6L16 9Z"/>
+      <circle cx="43" cy="-11" r="6" fill="#ffe4c4"/>
+      <!-- Expressive thrilled head -->
+      <circle cx="4" cy="-24" r="19.5" fill="#ffe4c4"/>
+      <path stroke="none" fill="#f3cfa7" d="M-13 -20Q-10 -6 6 -6Q18 -6 21 -17Q11 -10 1 -11Q-8 -12 -13 -20Z"/>
+      <circle cx="10" cy="-24" r="2.9" fill="#151930" stroke="none"/>
+      <circle cx="19" cy="-25" r="2.7" fill="#151930" stroke="none"/>
+      <circle cx="9" cy="-25.5" r="1" fill="#fff" stroke="none"/>
+      <circle cx="18" cy="-26.5" r="1" fill="#fff" stroke="none"/>
+      <circle cx="5" cy="-18" r="3.2" fill="#ff8f80" opacity=".58" stroke="none"/>
+      <ellipse cx="15" cy="-15" rx="7.5" ry="5.5" fill="#c43a32"/>
+      <path fill="#ffe4c4" stroke="none" d="M11 -18Q15 -16 19 -18L18 -15Q15 -14 12 -15Z"/>
+      ${hatOnHead(look, 4, -24, 0.98, 6)}
     </g>
   </g>`;
 }
@@ -532,15 +608,18 @@ function variantDetails(theme: MountainPosterTheme, variant: number): string {
   if (variant === 0) {
     if (theme === 'sunny') return birdFlock(612, 120, 0.95, '#1f5063');
     if (theme === 'storm') return birdFlock(566, 92, 0.9, '#201d3c');
+    if (theme === 'volcano') return birdFlock(526, 134, 0.95, '#2b162e');
     return birdFlock(612, 138, 0.95, '#102746');
   }
   if (variant === 1) {
     if (theme === 'sunny') return sunnyMotesDetail();
     if (theme === 'storm') return shootingStarDetail(694, 84);
+    if (theme === 'volcano') return shootingStarDetail(612, 108);
     return shootingStarDetail(742, 92);
   }
   if (theme === 'sunny') return scorecardMarmotDetail(566, 322);
   if (theme === 'storm') return parachuteDetail(724, 105, 0.9);
+  if (theme === 'volcano') return parachuteDetail(544, 122, 0.92);
   return parachuteDetail(1132, 132, 0.95);
 }
 
@@ -1030,12 +1109,327 @@ function glacierPoster(entry: PosterEntry, ctx: PosterContext): string {
   </svg>`;
 }
 
+/* ── 4. Mt. Sizzle: Vintage Tropical Volcano Adventure Poster ──────────────── */
+
+function chomperPlantArt(x: number, y: number, scale: number): string {
+  return `<g class="lp-chomper" transform="translate(${x} ${y}) scale(${scale})">
+    <ellipse cx="0" cy="6" rx="34" ry="8" fill="#151930" opacity=".28" stroke="none"/>
+    <!-- Lush jungle leaf rosette at base -->
+    <path fill="#1b7a48" d="M-38 2Q-26 -20 -4 -8Q-18 6 -38 2ZM36 2Q24 -22 4 -8Q18 6 36 2Z"/>
+    <path fill="#2ca85d" d="M-24 6Q-18 -18 0 -10Q-8 6 -24 6ZM24 6Q16 -18 0 -10Q10 6 24 6Z"/>
+    <!-- Curving vine stem -->
+    <path fill="#1e8a4c" d="M-7 0Q-14 -38 0 -72L10 -68Q-1 -36 6 0Z"/>
+    <!-- Hinged carnivorous jaws facing left toward Gary -->
+    <g transform="translate(2 -74)">
+      <!-- Crimson inner mouth -->
+      <path fill="#c42749" d="M-38 -10Q-10 -34 26 -14Q28 10 10 22Q-18 28 -36 10Q-18 0 -38 -10Z"/>
+      <!-- Upper green jaw & highlight -->
+      <path fill="#27a354" d="M-40 -14Q-24 -44 10 -36Q32 -30 30 -6Q4 -16 -40 -14Z"/>
+      <path stroke="none" fill="#5ce07f" opacity=".55" d="M-28 -22Q-12 -38 14 -31Q16 -22 -14 -20Z"/>
+      <!-- Lower green jaw -->
+      <path fill="#1e8747" d="M-36 10Q-16 32 14 24Q30 18 28 -2Q2 12 -36 10Z"/>
+      <!-- Serrated cartoon white teeth -->
+      <path fill="#fff8e8" d="M-32 -12L-26 -2L-20 -12L-14 -1L-8 -11L-2 -2L4 -10"/>
+      <path fill="#fff8e8" d="M-28 11L-22 2L-16 12L-10 3L-4 12L2 4L8 10"/>
+      <!-- Glowing dangling berry lure -->
+      <path fill="none" stroke="#3fd16a" stroke-width="3.2" d="M-12 -34Q-38 -48 -52 -24"/>
+      <circle cx="-54" cy="-16" r="18" fill="#ff5a7a" opacity=".28" stroke="none"/>
+      <circle cx="-54" cy="-16" r="9.5" fill="#ff476c"/>
+      <circle cx="-57" cy="-19" r="3" fill="#ffd6df" stroke="none"/>
+      <path fill="#fff8d6" stroke="none" d="M-68 -28L-66 -34L-64 -28L-58 -26L-64 -24L-66 -18L-68 -24L-74 -26Z"/>
+    </g>
+  </g>`;
+}
+
+function tikiTotemArt(x: number, y: number, scale: number): string {
+  return `<g class="lp-tiki-totem" transform="translate(${x} ${y}) scale(${scale})">
+    <ellipse cx="0" cy="4" rx="26" ry="6" fill="#151930" opacity=".26" stroke="none"/>
+    <path fill="#5d4234" d="M-19 2L-23 -88Q0 -98 23 -88L19 2Z"/>
+    <path stroke="none" fill="#7c5944" d="M-16 0L-19 -84Q-6 -90 2 -88L0 0Z"/>
+    <!-- Carved feathered crown -->
+    <path fill="#2ca85d" d="M-18 -86L-28 -114L-10 -94L0 -120L10 -94L28 -114L18 -86Z"/>
+    <!-- Glowing carved tiki eyes & fierce grin -->
+    <path fill="#2c1d18" d="M-16 -70L-4 -64L-14 -56ZM16 -70L4 -64L14 -56Z"/>
+    <circle cx="-10" cy="-63" r="2.6" fill="#ffae34" stroke="none"/>
+    <circle cx="10" cy="-63" r="2.6" fill="#ffae34" stroke="none"/>
+    <path fill="#452f24" d="M-5 -62H5L8 -44H-8Z"/>
+    <rect x="-15" y="-36" width="30" height="16" rx="4" fill="#2c1d18"/>
+    <path fill="#fff3d6" d="M-11 -35V-21M-4 -35V-21M4 -35V-21M11 -35V-21" stroke="#fff3d6" stroke-width="3"/>
+    <!-- Hibiscus flower garland -->
+    <circle cx="-14" cy="-10" r="6" fill="#ff5e7e"/>
+    <circle cx="0" cy="-6" r="6.5" fill="#ffd24a"/>
+    <circle cx="14" cy="-10" r="6" fill="#ff5e7e"/>
+  </g>`;
+}
+
+function lavaVentAndBomb(x: number, y: number): string {
+  return `<g class="lp-lava-vent">
+    <!-- Dotted parabolic mortar telegraph arc -->
+    <path fill="none" stroke="#151930" stroke-width="4.5" stroke-dasharray="2 14" opacity=".6"
+      d="M${x + 4} ${y - 24}Q${x + 125} ${y - 220} ${x + 258} ${y - 168}"/>
+    <path fill="none" stroke="#ffd859" stroke-width="2.6" stroke-dasharray="2 14" opacity=".92"
+      d="M${x + 4} ${y - 24}Q${x + 125} ${y - 220} ${x + 258} ${y - 168}"/>
+    <!-- Obsidian mortar vent crater -->
+    <g transform="translate(${x} ${y})">
+      <ellipse cx="0" cy="-22" rx="34" ry="18" fill="#ff7a24" opacity=".32" stroke="none"/>
+      <path fill="#3a2f3d" d="M-34 8L-22 -24H22L34 8Z"/>
+      <path stroke="none" fill="#544459" d="M-30 6L-20 -22H-2L-6 6Z"/>
+      <ellipse cx="0" cy="-24" rx="22" ry="7" fill="#ff6a1a"/>
+      <ellipse cx="0" cy="-24" rx="13" ry="4" fill="#ffe066" stroke="none"/>
+    </g>
+    <!-- Blazing airborne Lava Bomb near top of arc -->
+    <g class="lp-lava-bomb" transform="translate(${x + 196} ${y - 186})">
+      <circle r="28" fill="#ff7a24" opacity=".32" stroke="none"/>
+      <path fill="#ff6a1a" stroke="none" opacity=".72" d="M-10 4Q-36 12 -56 26Q-34 22 -8 14Z"/>
+      <path fill="#ffe066" stroke="none" opacity=".8" d="M-12 6Q-28 12 -42 20Q-26 16 -10 11Z"/>
+      <path fill="#3b262a" d="M-15 -6L-6 -16L10 -14L17 -2L12 12L-4 16L-16 8Z"/>
+      <path fill="none" stroke="#ff8a24" stroke-width="3" d="M-8 -8L4 -2L-2 9M4 -2L12 4"/>
+      <path fill="none" stroke="#ffe46b" stroke-width="1.5" d="M-7 -7L4 -2L-1 8"/>
+    </g>
+  </g>`;
+}
+
+function sizzleSmoresMarmot(x: number, y: number): string {
+  return `
+    <g class="lp-marmot" transform="translate(${x} ${y - 10})">
+      <path fill="#8b5a35" d="M12 -4Q28 -12 26 -24Q19 -16 8 -12Z"/>
+      <ellipse cx="0" cy="-12" rx="16" ry="18" fill="#b07a4a"/>
+      <ellipse cx="-2" cy="-8" rx="9" ry="12" fill="#d8b07a" stroke="none"/>
+      <circle cx="-12" cy="-42" r="4.5" fill="#9e6d43"/>
+      <circle cx="6" cy="-42" r="4.5" fill="#9e6d43"/>
+      <circle cx="-3" cy="-32" r="13" fill="#b98352"/>
+      <ellipse cx="-8" cy="-28" rx="7.5" ry="5.5" fill="#e8c392" stroke="none"/>
+      <circle cx="-11" cy="-34" r="2" fill="#151930" stroke="none"/>
+      <circle cx="-2" cy="-34" r="2" fill="#151930" stroke="none"/>
+      <circle cx="-10" cy="-28" r="2" fill="#151930" stroke="none"/>
+      <!-- Roasting stick + marshmallow held out toward the lava glow -->
+      <path fill="none" stroke="#5a3928" stroke-width="3.2" d="M-12 -16L-50 -24"/>
+      <rect x="-58" y="-31" width="12" height="10" rx="3" fill="#fff7e6" transform="rotate(12 -52 -26)"/>
+      <path stroke="none" fill="#d98a38" opacity=".65" d="M-57 -26Q-52 -22 -47 -25L-47 -21Q-52 -19 -57 -22Z"/>
+    </g>
+    <g class="lp-marmot-rock" transform="translate(${x} ${y})">
+      <path fill="#524654" d="M-38 14Q-34 -6 -10 -10Q16 -14 34 4Q40 16 20 18H-26Q-38 18 -38 14Z"/>
+      <path stroke="none" fill="#6f5f70" d="M-26 0Q-10 -8 12 -6Q22 -2 28 4Q10 0 -14 2Z"/>
+    </g>`;
+}
+
+function volcanoPoster(entry: PosterEntry, ctx: PosterContext): string {
+  const id = escapeXml(entry.id);
+  return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
+    aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#1d123b"/>
+        <stop offset="30%" stop-color="#69234d"/>
+        <stop offset="62%" stop-color="#d64e38"/>
+        <stop offset="86%" stop-color="#ff993e"/>
+        <stop offset="100%" stop-color="#ffe078"/>
+      </linearGradient>
+      <radialGradient id="lp-caldera-glow-${id}" cx="50%" cy="50%" r="52%">
+        <stop offset="0%" stop-color="#ffe57a" stop-opacity=".85"/>
+        <stop offset="48%" stop-color="#ff6e24" stop-opacity=".42"/>
+        <stop offset="100%" stop-color="#ff5214" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="lp-lava-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#ffe266"/>
+        <stop offset="32%" stop-color="#ff8a1f"/>
+        <stop offset="72%" stop-color="#e83f14"/>
+        <stop offset="100%" stop-color="#9e1c14"/>
+      </linearGradient>
+      <radialGradient id="lp-halo-glow-${id}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#fff4a8" stop-opacity=".72"/>
+        <stop offset="100%" stop-color="#ffd24a" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="lp-lava-haze-${id}" x1="0" y1="1" x2="0" y2="0">
+        <stop offset="0%" stop-color="#ff8c24" stop-opacity=".52"/>
+        <stop offset="100%" stop-color="#ff8c24" stop-opacity="0"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Tropical twilight volcanic sky -->
+    <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
+
+    <!-- Twilight stars & rising glowing embers -->
+    <g fill="#fff5cc" stroke="none" opacity=".75">
+      <circle cx="136" cy="84" r="2.6"/><circle cx="294" cy="62" r="2"/><circle cx="446" cy="108" r="2.4"/>
+      <circle cx="696" cy="72" r="2.2"/><circle cx="842" cy="96" r="2.8"/><circle cx="1184" cy="88" r="2.5"/>
+    </g>
+    <g fill="#ffd25a" stroke="none" opacity=".78">
+      <circle cx="868" cy="242" r="3.4"/><circle cx="912" cy="198" r="2.6"/><circle cx="1054" cy="212" r="3.2"/>
+      <circle cx="1126" cy="256" r="2.4"/><circle cx="774" cy="284" r="2.5"/><circle cx="534" cy="396" r="2.8"/>
+      <circle cx="692" cy="418" r="3"/><circle cx="758" cy="454" r="2.6"/>
+    </g>
+
+    ${variantDetails('volcano', ctx.variant)}
+
+    <!-- Distant jagged volcanic jungle ridge silhouettes -->
+    <path fill="#4d2642" stroke="none"
+      d="M-120 448L62 326L194 374L348 278L502 368L658 292L794 362L1176 286L1380 398V760H-120Z"/>
+    <path fill="#381d38" stroke="none" opacity=".7"
+      d="M348 278L502 368L416 426L318 360ZM658 292L794 362L718 424L620 356Z"/>
+
+    <!-- Backlit caldera aura & billowing volcanic ash plume -->
+    <ellipse cx="972" cy="182" rx="220" ry="135" fill="url(#lp-caldera-glow-${id})" stroke="none"/>
+    <g class="lp-steam">
+      <circle cx="932" cy="144" r="40" fill="#4f3548" opacity=".82" stroke="none"/>
+      <circle cx="984" cy="110" r="54" fill="#634052" opacity=".84" stroke="none"/>
+      <circle cx="1046" cy="98" r="46" fill="#7a4c58" opacity=".78" stroke="none"/>
+      <circle cx="1108" cy="112" r="38" fill="#593a4d" opacity=".72" stroke="none"/>
+      <circle cx="1164" cy="126" r="28" fill="#4a3142" opacity=".62" stroke="none"/>
+      <!-- Warm orange magma under-lighting on the plume base -->
+      <ellipse cx="972" cy="156" rx="68" ry="20" fill="#ff9438" opacity=".52" stroke="none"/>
+    </g>
+
+    <!-- Towering sculpted caldera volcano with molten lava-fall cascades -->
+    <path fill="#452b3c" d="M686 580L822 332L904 182L942 194L972 178L1006 194L1042 182L1126 322L1308 560V640H672Z"/>
+    <path stroke="none" fill="#2b1b2b" d="M972 178L1006 194L1042 182L1126 322L1308 560V640H1024L986 420L964 282Z"/>
+    <path stroke="none" fill="#6b3e4c" opacity=".62" d="M904 182L942 194L912 310L820 454L746 532L822 332Z"/>
+    <!-- Glowing crater rim & winding lava-falls -->
+    <path fill="url(#lp-lava-${id})"
+      d="M908 184L942 194L972 178L1006 194L1038 184L1024 222Q1006 254 1022 292Q1042 336 1020 388L1002 384Q1020 338 998 294Q984 264 988 230L968 236Q952 276 926 324Q902 370 916 424L896 424Q880 368 906 318Q930 270 936 226Z"/>
+    <path stroke="none" fill="#fff3a8" opacity=".75"
+      d="M926 186L944 192L972 181L1004 192L1020 186L1006 206L972 198L940 206Z"/>
+
+    <!-- Summit flag planted heroically on the upper caldera shoulder -->
+    <g transform="translate(888 212)">
+      <line x1="0" y1="0" x2="0" y2="-52" stroke="#151930" stroke-width="5.5"/>
+      <g class="lp-pennant">
+        <path fill="#ff5042" d="M0 -50Q26 -42 58 -52L46 -32L60 -18Q28 -8 0 -18Z"/>
+      </g>
+    </g>
+
+    <!-- Midground basalt ledge + smoking Lava Vent mortar launching an arcing Lava Bomb -->
+    <path fill="#332638" d="M-80 490L64 436L192 442L318 446L412 486L432 580H-80Z"/>
+    <path stroke="none" fill="#4f3b52" d="M-80 490L64 436L192 442L318 446L348 460L188 458L62 452L-80 504Z"/>
+    ${lavaVentAndBomb(244, 444)}
+
+    <!-- Deep molten lava gorge with glowing convective ripples, bubbles & rising heat haze -->
+    <rect x="372" y="476" width="530" height="248" fill="#1e1320" stroke="none"/>
+    <rect x="382" y="424" width="510" height="132" fill="url(#lp-lava-haze-${id})" stroke="none"/>
+    <path fill="url(#lp-lava-${id})" stroke="none"
+      d="M380 546Q456 534 534 548T696 544T892 548V740H380Z"/>
+    <path fill="none" stroke="#fff094" stroke-width="4" opacity=".82"
+      d="M406 566Q468 556 524 568M586 564Q648 552 714 566M760 562Q814 554 868 564"/>
+    <g fill="#ffae2b">
+      <ellipse cx="472" cy="548" rx="14" ry="8"/>
+      <ellipse cx="628" cy="552" rx="18" ry="10"/>
+      <ellipse cx="786" cy="547" rx="13" ry="7.5"/>
+    </g>
+    <g fill="#fff3a8" stroke="none" opacity=".85">
+      <ellipse cx="468" cy="545" rx="6" ry="3"/>
+      <ellipse cx="623" cy="548" rx="7.5" ry="3.6"/>
+      <ellipse cx="783" cy="544" rx="5" ry="2.6"/>
+    </g>
+
+    <!-- Hexagonal basalt column cliff walls framing the lava gorge -->
+    <g fill="#3a2f40">
+      <rect x="386" y="492" width="28" height="190" rx="3"/>
+      <rect x="412" y="512" width="26" height="180" rx="3" fill="#4b3d52"/>
+      <rect x="836" y="506" width="26" height="186" rx="3" fill="#4b3d52"/>
+      <rect x="860" y="488" width="28" height="196" rx="3"/>
+    </g>
+    <!-- Orange lava rim-light reflected up the basalt cliff faces -->
+    <path stroke="none" fill="#ff7a24" opacity=".36" d="M432 512H438V680H432ZM836 506H842V680H836Z"/>
+
+    <!-- Crumbling basalt bridge mid-collapse across the gorge -->
+    <g class="lp-crumble-bridge">
+      <path fill="#524657" d="M430 492H514L508 516H430Z"/>
+      <path stroke="none" fill="#78687d" d="M432 494H510L508 501H432Z"/>
+      <g transform="translate(562 508) rotate(11)">
+        <path fill="#453a4a" d="M-40 -12H36L42 12H-36Z"/>
+        <path stroke="none" fill="#6b5c70" d="M-38 -10H34L36 -3H-36Z"/>
+        <path fill="none" stroke="#151930" stroke-width="2.4" d="M-8 -11L-2 0L-10 11"/>
+      </g>
+      <g transform="translate(654 522) rotate(-14)">
+        <path fill="#4c4052" d="M-38 -11H38L32 12H-34Z"/>
+        <path fill="none" stroke="#151930" stroke-width="2.4" d="M6 -10L0 2L8 11"/>
+      </g>
+      <path fill="#524657" d="M746 496H846V520H754Z"/>
+      <path stroke="none" fill="#78687d" d="M748 498H844V505H750Z"/>
+      <!-- Falling fractured basalt chunks tumbling into the lava -->
+      <path fill="#3f3445" d="M598 532L612 528L614 542L600 544ZM688 538L700 534L704 546L690 548Z"/>
+    </g>
+
+    <!-- Radiant Halo Tether anchor + double-layered elastic golden beam straight to Gary's swinging hand -->
+    <g class="lp-tether-halo">
+      <circle cx="668" cy="214" r="68" fill="url(#lp-halo-glow-${id})" stroke="none"/>
+      <!-- Elastic golden beam from halo anchor (668, 224) straight into Gary's gripping hand (603, 325) -->
+      <path fill="none" stroke="#151930" stroke-width="11" d="M668 224Q644 274 603 325"/>
+      <path fill="none" stroke="#ffd84d" stroke-width="7" d="M668 224Q644 274 603 325"/>
+      <path fill="none" stroke="#fffbe0" stroke-width="2.8" d="M668 224Q644 274 603 325"/>
+      <!-- Tilted golden Halo ring + inner shimmer + orbiting diamond sparkles -->
+      <g transform="translate(668 214) rotate(-8)">
+        <ellipse cx="0" cy="0" rx="44" ry="14" fill="none" stroke="#151930" stroke-width="13"/>
+        <ellipse cx="0" cy="0" rx="44" ry="14" fill="none" stroke="#ffd84d" stroke-width="7.5"/>
+        <ellipse cx="0" cy="-2" rx="40" ry="11" fill="none" stroke="#fff9d6" stroke-width="2.4" opacity=".9"/>
+        <path fill="#fff8c4" stroke="none" d="M-54 -14L-51 -22L-48 -14L-40 -11L-48 -8L-51 0L-54 -8L-62 -11Z"/>
+        <path fill="#fff8c4" stroke="none" d="M52 8L54 2L56 8L62 10L56 12L54 18L52 12L46 10Z"/>
+        <circle cx="44" cy="-18" r="3.5" fill="#fffbe6" stroke="none"/>
+      </g>
+      <!-- Glowing latch knot gripped in Gary's hand -->
+      <circle cx="603" cy="325" r="10" fill="#ffe46b"/>
+      <circle cx="603" cy="325" r="5" fill="#fffdf0" stroke="none"/>
+    </g>
+
+    <!-- Swinging Gary soaring joyfully over the lava gorge -->
+    ${garySwinging(594, 376, 1.12, ctx.look)}
+
+    <!-- Foreground emerald volcanic jungle banks -->
+    <path class="lp-foreground" fill="#2ea868"
+      d="M-120 526C20 488 154 480 282 486C358 490 412 496 444 504L420 760H-120Z"/>
+    <path stroke="none" fill="#1e804f"
+      d="M-120 600C60 568 240 578 430 598L420 760H-120Z"/>
+    <path stroke="none" fill="#5ce084" opacity=".52"
+      d="M-100 524C34 490 156 484 282 490C348 494 402 500 434 508C386 508 320 502 254 502C136 502 18 514 -92 540Z"/>
+
+    <path fill="#26945c"
+      d="M832 502C932 486 1054 474 1184 482C1268 486 1344 494 1400 504V760H854Z"/>
+    <path stroke="none" fill="#1b7549"
+      d="M846 588C988 574 1170 576 1400 594V760H854Z"/>
+    <path stroke="none" fill="#54d47c" opacity=".48"
+      d="M844 502C944 488 1058 478 1184 486C1260 490 1336 498 1392 506C1272 500 1168 496 1052 498C962 500 894 506 844 514Z"/>
+
+    <!-- Left bank: Carved Tiki Totem & weathered 'HOT SOUP' hazard sign -->
+    ${tikiTotemArt(162, 492, 0.96)}
+    <g transform="translate(342 496) rotate(-5)">
+      <line x1="0" y1="0" x2="0" y2="-48" stroke="#5a392a" stroke-width="6"/>
+      <rect x="-42" y="-70" width="84" height="32" rx="5" fill="#f6d58a"/>
+      <text x="0" y="-56" text-anchor="middle" stroke="none" fill="#b82920" style="font: 800 10px/1 Nunito, system-ui, sans-serif; letter-spacing: 1px;">HOT SOUP</text>
+      <text x="0" y="-44" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 8px/1 Nunito, system-ui, sans-serif; letter-spacing: .8px;">NO SWIMMING</text>
+    </g>
+
+    <!-- Right bank: Hungry Chomper Plant & marshmallow-roasting marmot -->
+    ${chomperPlantArt(924, 492, 1.02)}
+    ${sizzleSmoresMarmot(1098, 486)}
+
+    <!-- Lush tropical jungle fern rosettes & hibiscus blooms along foreground edges -->
+    <g fill="#1c8750">
+      <path d="M238 518Q218 492 192 498Q214 506 238 518ZM238 518Q234 484 252 472Q248 496 238 518ZM238 518Q264 494 286 502Q262 510 238 518Z"/>
+      <path d="M1018 508Q996 482 974 490Q996 498 1018 508ZM1018 508Q1016 476 1034 466Q1028 488 1018 508ZM1018 508Q1044 488 1064 496Q1040 502 1018 508Z"/>
+    </g>
+    <g stroke="none">
+      <circle cx="242" cy="508" r="6" fill="#ff5e7e"/><circle cx="242" cy="508" r="2.2" fill="#ffe066"/>
+      <circle cx="1024" cy="498" r="6" fill="#ff9e3d"/><circle cx="1024" cy="498" r="2.2" fill="#fff6c7"/>
+    </g>
+
+    <!-- Curved tropical coconut palms framing both sides with unique placements -->
+    ${tropicalPalm(54, 538, 1.24, 1, '#1b8559', '#4bd47a')}
+    ${tropicalPalm(124, 514, 0.88, 1, '#229662', '#5ce084')}
+    ${tropicalPalm(1224, 534, 1.32, -1, '#18754e', '#44c472')}
+    ${tropicalPalm(1148, 508, 0.92, -1, '#208c5c', '#54d47c')}
+
+    ${posterFrameAndStamp(entry, '#151930', '#ff8a3d', '#fff6df', ctx.mode)}
+  </svg>`;
+}
+
 /* ── Public poster renderer & small inline icon exports ────────────────────── */
 
 const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: PosterEntry, ctx: PosterContext) => string> = {
   sunny: sunnyPoster,
   storm: stormPoster,
   glacier: glacierPoster,
+  volcano: volcanoPoster,
 };
 
 /** Render a full-bleed vintage travel-poster SVG for a mountain loading screen. */
@@ -1082,6 +1476,10 @@ const HAZARD_ICON_BODIES: Record<string, string> = {
   gales: '<path d="M1.6 5.1H9.2A1.7 1.7 0 1 0 7.7 3.1"/><path d="M1.2 8H11.1A1.6 1.6 0 1 1 9.6 10.2"/><path d="M3 10.9H7.2A1.2 1.2 0 1 1 6.1 12.4"/>',
   snowballs: '<circle cx="7" cy="7.4" r="4.6" fill="currentColor" fill-opacity=".22"/><path d="M4.6 5.8Q7 4.4 9.2 6.2M4.8 9.2Q7.2 10.2 9.4 8.6"/>',
   geysers: '<path d="M3 12.2H11"/><path d="M5.4 12.2V5.8M8.6 12.2V5.8"/><path d="M3.2 4.6Q5 1.8 7 3.4Q9 1.8 10.8 4.6" fill="currentColor" fill-opacity=".22"/>',
+  chompers: '<path d="M2.2 6.5C3.5 2.4 10.5 2.4 11.8 6.5L9.5 8.5L7 6.5L4.5 8.5Z" fill="currentColor" fill-opacity=".24"/><path d="M3.2 11.4Q7 8.4 10.8 11.4"/>',
+  lava: '<path d="M1.6 11.2Q3.4 9.6 5.2 11.2T8.8 11.2T12.4 11.2"/><path d="M7 2.4C5.3 4.6 4.8 6.2 5.4 7.8a1.9 1.9 0 0 0 3.2 0C9.2 6.2 8.7 4.6 7 2.4Z" fill="currentColor" fill-opacity=".26"/>',
+  'magma bombs': '<circle cx="8" cy="8.4" r="3.4" fill="currentColor" fill-opacity=".24"/><path d="M2 5.2Q4.6 2.6 7.4 4.2M2.4 8.2L4.2 7.2"/>',
+  bridges: '<path d="M1.6 6.2H12.4M3 6.2V11M11 6.2V11M5.6 6.2L6.8 8.6L8.2 6.2"/>',
 };
 
 const HAZARD_FALLBACK_BODY =

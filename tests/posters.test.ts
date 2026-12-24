@@ -18,7 +18,7 @@ const cssHooks = registerHooks({
 });
 after(() => cssHooks.deregister());
 
-const THEMES: readonly MountainPosterTheme[] = ['sunny', 'storm', 'glacier'];
+const THEMES: readonly MountainPosterTheme[] = ['sunny', 'storm', 'glacier', 'volcano'];
 
 function entryFor(theme: MountainPosterTheme): LevelEntry {
   const entry = LEVELS.find((candidate) => candidate.posterTheme === theme);
@@ -69,6 +69,7 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   const sunny = renderLevelPoster(entryFor('sunny'));
   const storm = renderLevelPoster(entryFor('storm'));
   const glacier = renderLevelPoster(entryFor('glacier'));
+  const volcano = renderLevelPoster(entryFor('volcano'));
 
   // Signature landmarks + pose per mountain.
   for (const token of ['lp-marmot', 'lp-basecamp-sign', 'SUNNY', 'HEAVEN HR', 'lp-sun-rays', 'lp-pond-glint', 'lp-shrine', 'lp-rolling-boulder']) {
@@ -80,23 +81,29 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   for (const token of ['lp-aurora', 'lp-slalom', 'lp-steam', 'lp-snowman', 'lp-nimbus-cushion', 'lp-ski-chute', 'lp-ski-lift']) {
     assert.ok(glacier.includes(token), `Mt. Wipeout poster should include ${token}`);
   }
+  for (const token of ['lp-tether-halo', 'lp-chomper', 'lp-crumble-bridge', 'lp-steam', 'lp-lava-vent', 'lp-tiki-totem', 'lp-palm', 'HOT SOUP']) {
+    assert.ok(volcano.includes(token), `Mt. Sizzle poster should include ${token}`);
+  }
   assert.ok(hasClass(sunny, 'lp-gary-pointing'), 'sunny should use the pointing pose');
   assert.ok(hasClass(storm, 'lp-gary-windy'), 'storm should use the windy pose');
   assert.ok(hasClass(glacier, 'lp-sled') && hasClass(glacier, 'lp-gary-sledding'), 'glacier should use the sledding pose');
+  assert.ok(hasClass(volcano, 'lp-gary-swinging'), 'volcano should use its own swinging pose');
+  assert.equal(hasClass(volcano, 'lp-gary-pointing'), false);
+  assert.equal(hasClass(volcano, 'lp-pine'), false, 'Mt. Sizzle should use tropical palms, not alpine pines');
   assert.equal(hasClass(sunny, 'lp-sled'), false);
   assert.equal(hasClass(storm, 'lp-sled'), false);
   assert.equal(hasClass(glacier, 'lp-gary-pointing'), false);
   assert.equal(hasClass(sunny, 'lp-gary-windy'), false);
 
-  for (const [theme, svg] of [['sunny', sunny], ['storm', storm], ['glacier', glacier]] as const) {
+  for (const [theme, svg] of [['sunny', sunny], ['storm', storm], ['glacier', glacier], ['volcano', volcano]] as const) {
     assertBalancedSvg(svg, theme);
     assert.equal(svg.includes('NaN'), false);
   }
 
-  const foregrounds = [sunny, storm, glacier].map((svg, i) => foregroundPath(svg, THEMES[i]));
-  assert.equal(new Set(foregrounds).size, 3, 'foreground terrain paths must be unique per mountain');
+  const foregrounds = [sunny, storm, glacier, volcano].map((svg, i) => foregroundPath(svg, THEMES[i]));
+  assert.equal(new Set(foregrounds).size, THEMES.length, 'foreground terrain paths must be unique per mountain');
 
-  const treeSets = [sunny, storm, glacier].map(treeTransforms);
+  const treeSets = [sunny, storm, glacier, volcano].map(treeTransforms);
   for (const [index, trees] of treeSets.entries()) {
     assert.ok(trees.length >= 3, `${THEMES[index]} should include framing trees`);
   }

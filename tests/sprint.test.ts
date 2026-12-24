@@ -611,32 +611,45 @@ test('HUD renders all 9 synergy callouts and pulses the Faith bar with a refund 
       superBoing: 'SUPER BOING!',
       staticCushion: 'STATIC CUSHION!',
       corkPop: 'CORK POP!',
+      slingshot: 'SLINGSHOT!',
+      trapeze: 'TRAPEZE!',
+      wreckingBall: 'WRECKING BALL!',
+      meteorCatch: 'METEOR CATCH!',
+      jawbreaker: 'JAWBREAKER!',
     };
-    assert.equal(ALL_SYNERGY_KINDS.length, 9);
-    const events: SimEvent[] = ALL_SYNERGY_KINDS.map((kind, index) => ({
-      type: 'synergy',
-      kind,
-      x: 100 + index,
-      y: 200,
-      refund: 12 + index,
-    }));
-    hud.onEvents(events, sim.now, sim);
+    assert.equal(ALL_SYNERGY_KINDS.length, 14);
+    const seenCallouts: string[] = [];
+    for (let start = 0; start < ALL_SYNERGY_KINDS.length; start += 8) {
+      const batch = ALL_SYNERGY_KINDS.slice(start, start + 8);
+      const events: SimEvent[] = batch.map((kind, offset) => ({
+        type: 'synergy',
+        kind,
+        x: 100 + start + offset,
+        y: 200,
+        refund: 12 + start + offset,
+      }));
+      hud.onEvents(events, sim.now, sim);
+      if (start === 0) {
+        const pip = byClass(container, 'faith-refund-pip');
+        const faith = byClass(container, 'faith');
+        assert.ok(pip, 'expected a faith refund pip element');
+        assert.ok(faith, 'expected the faith meter');
+        assert.equal(pip.textContent, `+${12 + batch.length - 1}`);
+        assert.equal(pip.classList.contains('show'), true);
+        assert.equal(faith.classList.contains('is-refund'), true);
+      }
+      for (let i = 0; i < 4; i++) hud.update(sim, fakeRenderer);
+      for (const el of allByClass(container, 'tech-callout')) {
+        if (el.textContent) seenCallouts.push(el.textContent);
+      }
+      hud.reset(sim);
+    }
 
-    const pip = byClass(container, 'faith-refund-pip');
-    const faith = byClass(container, 'faith');
-    assert.ok(pip, 'expected a faith refund pip element');
-    assert.ok(faith, 'expected the faith meter');
-    assert.equal(pip.textContent, `+${12 + ALL_SYNERGY_KINDS.length - 1}`);
-    assert.equal(pip.classList.contains('show'), true);
-    assert.equal(faith.classList.contains('is-refund'), true);
-
-    for (let i = 0; i < 4; i++) hud.update(sim, fakeRenderer);
-    const callouts = allByClass(container, 'tech-callout').map((el) => el.textContent);
     for (let i = 0; i < ALL_SYNERGY_KINDS.length; i++) {
       const kind = ALL_SYNERGY_KINDS[i];
       assert.ok(
-        callouts.includes(`${labels[kind]} +${12 + i}`),
-        `missing callout for ${kind}: [${callouts.join(' | ')}]`,
+        seenCallouts.includes(`${labels[kind]} +${12 + i}`),
+        `missing callout for ${kind}: [${seenCallouts.join(' | ')}]`,
       );
     }
 

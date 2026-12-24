@@ -135,10 +135,54 @@ export function makeSnowDrift(scale: number, style?: DecorStyle) {
   return g;
 }
 
-// Shared unit geometries for glacial exclusive backdrop props (baked cleanly into chunks).
+/** Build a 2-segment arched, center-folded low-poly tropical frond extending along +X from origin. */
+function makeArchedFrondGeo(length: number, width: number, archHeight: number, droop: number): THREE.BufferGeometry {
+  // Cross-sections at root (0), mid-arch (0.48), and tapered tip (1.0), folded along a central ridge for cel shading.
+  const x0 = 0;
+  const x1 = length * 0.48;
+  const x2 = length;
+  const y0 = 0;
+  const y1 = archHeight;
+  const y2 = -droop;
+  const hw0 = width * 0.22;
+  const hw1 = width * 0.5;
+  const ridge = width * 0.14;
+  const thick = 0.045;
+
+  const verts = [
+    // Top-left & top-right halves: root -> mid
+    x0, y0 + ridge, 0,  x1, y1 + ridge, 0,  x1, y1, -hw1,
+    x0, y0 + ridge, 0,  x1, y1, -hw1,       x0, y0, -hw0,
+    x0, y0 + ridge, 0,  x0, y0, hw0,        x1, y1, hw1,
+    x0, y0 + ridge, 0,  x1, y1, hw1,        x1, y1 + ridge, 0,
+    // Top-left & top-right halves: mid -> drooping tip
+    x1, y1 + ridge, 0,  x2, y2, 0,          x1, y1, -hw1,
+    x1, y1 + ridge, 0,  x1, y1, hw1,        x2, y2, 0,
+    // Subtle underside faces so low-angle silhouettes and inverted-hull outlines stay watertight.
+    x0, y0 - thick, 0,  x1, y1, -hw1,       x1, y1 - thick, 0,
+    x0, y0 - thick, 0,  x0, y0, -hw0,       x1, y1, -hw1,
+    x0, y0 - thick, 0,  x1, y1 - thick, 0,  x1, y1, hw1,
+    x0, y0 - thick, 0,  x1, y1, hw1,        x0, y0, hw0,
+    x1, y1 - thick, 0,  x1, y1, -hw1,       x2, y2, 0,
+    x1, y1 - thick, 0,  x2, y2, 0,          x1, y1, hw1,
+  ];
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.Float32BufferAttribute(verts, 3));
+  g.computeVertexNormals();
+  return g;
+}
+
+// Shared unit geometries for glacial & volcanic exclusive backdrop props (baked cleanly into chunks).
 const ICE_SPIRE_GEO = facet(new THREE.ConeGeometry(0.42, 1.85, 5));
 const SKI_FENCE_POST_GEO = new THREE.BoxGeometry(0.11, 1.05, 0.11);
 const SKI_FENCE_RAIL_GEO = new THREE.BoxGeometry(1.38, 0.11, 0.06);
+const PALM_TRUNK_GEO = new THREE.CylinderGeometry(0.105, 0.14, 0.64, 6);
+const PALM_FROND_GEO = makeArchedFrondGeo(1.48, 0.56, 0.3, 0.24);
+const COCONUT_GEO = new THREE.SphereGeometry(0.11, 6, 5);
+const FERN_FROND_GEO = makeArchedFrondGeo(0.96, 0.44, 0.26, 0.1);
+const BASALT_HEX_GEO = new THREE.CylinderGeometry(0.24, 0.27, 1, 6);
+const CHARRED_STUMP_GEO = facet(new THREE.CylinderGeometry(0.18, 0.27, 0.72, 7));
+const EMBER_ACCENT_GEO = new THREE.DodecahedronGeometry(0.1, 0);
 
 /** A jagged cluster of faceted glacial teal-cyan crystal spires (Mt. Wipeout Acts 2–3). */
 export function makeIceSpire(scale: number, variant = 0, style?: DecorStyle) {
@@ -202,6 +246,159 @@ export function makeSkiFence(scale: number, style?: DecorStyle) {
   snowCap.position.set(0, 0.84, 0.06);
   snowCap.rotation.z = -0.06;
   g.add(topRail, botRail, snowCap);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A curved tropical palm tree with ringed trunk, arched emerald fronds, and coconuts (Mt. Sizzle Acts 1–2). */
+export function makePalmTree(scale: number, variant = 0, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const opts = {
+    outline: style?.outline ?? 0.018,
+    ink: style?.ink,
+    castShadow: style?.castShadow ?? true,
+  };
+  const leanDir = variant % 2 === 0 ? 1 : -1;
+  const trunkColors = [0x8c623d, 0x785132];
+  let cx = 0;
+  let cy = 0;
+  let tilt = 0;
+  for (let i = 0; i < 4; i++) {
+    const segScale = 1 - i * 0.09;
+    const segH = 0.62 * segScale;
+    tilt += leanDir * (0.075 + i * 0.025);
+    const seg = part(PALM_TRUNK_GEO, trunkColors[i % 2], opts);
+    seg.scale.set(segScale, segScale, segScale);
+    seg.position.set(cx + Math.sin(tilt) * segH * 0.5, cy + Math.cos(tilt) * segH * 0.5, 0);
+    seg.rotation.z = -tilt;
+    g.add(seg);
+    cx += Math.sin(tilt) * segH * 0.92;
+    cy += Math.cos(tilt) * segH * 0.92;
+  }
+
+  const frondPalette = [0x28a85e, 0x38bf6a, 0x1e874e];
+  const frondCount = 6 + (variant % 2);
+  for (let i = 0; i < frondCount; i++) {
+    const yaw = (i / frondCount) * Math.PI * 2 + variant * 0.6;
+    const frond = part(PALM_FROND_GEO, frondPalette[(i + variant) % frondPalette.length], {
+      ...opts,
+      outline: style?.outline ?? 0.016,
+      castShadow: i < 4 && (style?.castShadow ?? true),
+    });
+    const fLen = 0.88 + (i % 3) * 0.14;
+    frond.scale.set(fLen, 0.92 + (i % 2) * 0.16, 0.95);
+    const pivot = new THREE.Group();
+    pivot.position.set(cx, cy + 0.04, 0);
+    pivot.rotation.y = yaw;
+    frond.rotation.z = 0.14 - (i % 2) * 0.14;
+    pivot.add(frond);
+    g.add(pivot);
+  }
+
+  const coconutCount = 2 + (variant % 2);
+  for (let i = 0; i < coconutCount; i++) {
+    const ang = (i / coconutCount) * Math.PI * 2 + variant * 0.8;
+    const nut = part(COCONUT_GEO, 0x5c3820, { ...opts, outline: style?.outline ?? 0.012, castShadow: false });
+    nut.position.set(cx + Math.cos(ang) * 0.16, cy - 0.12, Math.sin(ang) * 0.16);
+    g.add(nut);
+  }
+
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A lush radial rosette of drooping faceted tropical fronds (Mt. Sizzle Act 1 understory). */
+export function makeJungleFern(scale: number, variant = 0, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const opts = {
+    outline: style?.outline ?? 0.015,
+    ink: style?.ink,
+    castShadow: style?.castShadow ?? false,
+  };
+  const colors = [0x1f9454, 0x32b868];
+  const count = 6 + (variant % 2);
+  for (let i = 0; i < count; i++) {
+    const yaw = (i / count) * Math.PI * 2 + variant * 0.5;
+    const frond = part(FERN_FROND_GEO, colors[(i + variant) % 2], opts);
+    const fLen = 0.78 + (i % 3) * 0.14;
+    frond.scale.set(fLen, 0.95 + (i % 2) * 0.15, 0.9);
+    const pivot = new THREE.Group();
+    pivot.position.y = 0.05;
+    pivot.rotation.y = yaw;
+    frond.rotation.z = 0.28 - (i % 2) * 0.16;
+    pivot.add(frond);
+    g.add(pivot);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A staggered cluster of 3–4 hexagonal vertical dark basalt pillars, with optional ember crevice on odd variants. */
+export function makeBasaltColumn(scale: number, variant = 0, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const opts = {
+    outline: style?.outline ?? 0.018,
+    ink: style?.ink,
+    castShadow: style?.castShadow ?? true,
+  };
+  const pillars: readonly [number, number, number, number, number][] = [
+    [0, 1.55 + (variant % 3) * 0.2, 0, 1.0, 0x3e363e],
+    [-0.36, 1.05 + ((variant + 1) % 3) * 0.16, 0.18, 0.85, 0x4f444c],
+    [0.36, 0.88 + ((variant + 2) % 3) * 0.15, -0.14, 0.8, 0x3e363e],
+    [0.14, 0.58, 0.3, 0.72, 0x4f444c],
+  ];
+  const count = variant % 3 === 0 ? 3 : 4;
+  for (let i = 0; i < count; i++) {
+    const [px, h, pz, r, col] = pillars[i];
+    const colMesh = part(BASALT_HEX_GEO, col, { ...opts, castShadow: i < 2 && (style?.castShadow ?? true) });
+    colMesh.scale.set(r, h, r);
+    colMesh.position.set(px, h * 0.5, pz);
+    colMesh.rotation.y = i * 0.5 + variant * 0.3;
+    g.add(colMesh);
+  }
+  // Odd variants (used on Act 3 Molten Caldera) get a subtle glowing ember crevice tucked between pillars.
+  if (variant % 2 === 1) {
+    const ember = part(EMBER_ACCENT_GEO, 0xff7a24, {
+      outline: false,
+      castShadow: false,
+      emissive: 0xc83e0c,
+    });
+    ember.scale.set(1.2, 0.65, 1.2);
+    ember.position.set(-0.08, 0.24, 0.24);
+    g.add(ember);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A singed charcoal broken trunk with a tiny glowing ember tip (Mt. Sizzle Acts 2–3). */
+export function makeCharredStump(scale: number, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const opts = {
+    outline: style?.outline ?? 0.016,
+    ink: style?.ink,
+    castShadow: style?.castShadow ?? true,
+  };
+  const trunk = part(CHARRED_STUMP_GEO, 0x352c30, opts);
+  trunk.position.y = 0.34;
+  trunk.rotation.z = 0.08;
+  g.add(trunk);
+
+  const splinter = part(CHARRED_STUMP_GEO, 0x2a2226, { ...opts, castShadow: false });
+  splinter.scale.set(0.42, 0.55, 0.42);
+  splinter.position.set(-0.1, 0.66, 0.05);
+  splinter.rotation.set(0.12, 0.4, 0.34);
+  g.add(splinter);
+
+  const ember = part(EMBER_ACCENT_GEO, 0xe0581b, {
+    outline: false,
+    castShadow: false,
+    emissive: 0x8a2c0a,
+  });
+  ember.scale.set(0.75, 0.55, 0.75);
+  ember.position.set(0.06, 0.72, 0.04);
+  g.add(ember);
+
   g.scale.setScalar(scale);
   return g;
 }

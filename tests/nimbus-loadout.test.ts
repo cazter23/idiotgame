@@ -408,7 +408,7 @@ test('normalizeLoadout & power-meta enforce locked Gust + 2 of 3 Spot powers and
   assert.deepEqual(normalizeLoadout(), ['gust', 'earth', 'boulder']);
   assert.deepEqual(normalizeLoadout(['nimbus', 'earth']), ['gust', 'nimbus', 'earth']);
   assert.deepEqual(normalizeLoadout(['gust', 'nimbus', 'nimbus']), ['gust', 'nimbus', 'earth']);
-  assert.equal(ALL_SPOT_POWERS.length, 3);
+  assert.equal(ALL_SPOT_POWERS.length, 4);
 
   const nimbusKit: PowerKind[] = ['gust', 'nimbus', 'boulder'];
   const spotMeta = loadoutSpotPowers(nimbusKit);
@@ -459,7 +459,7 @@ test('Pick a Mountain Loadout Picker swaps Spot powers, persists per mountain, a
   const loadoutBar = byClass(container, 'loadout-bar');
   assert.ok(loadoutBar, 'Loadout Picker strip should render inside Pick a Mountain');
   const spotBtns = allByClass(loadoutBar, 'loadout-chip').filter((b) => !b.classList.contains('is-locked'));
-  assert.equal(spotBtns.length, 3, 'should show 3 selectable Spot power chips (Earth, Boulder, Nimbus)');
+  assert.equal(spotBtns.length, ALL_SPOT_POWERS.length, 'should show every selectable Spot power chip');
 
   // Default for Sunny Foothills is gust + earth + boulder; clicking Nimbus swaps it into the kit.
   const nimbusBtn = spotBtns.find((b) => b.dataset.power === 'nimbus' || b.textContent.includes('Nimbus'));

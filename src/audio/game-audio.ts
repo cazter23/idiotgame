@@ -1,4 +1,4 @@
-import type { Sim, SimEvent } from '../sim/sim';
+import type { Sim, SimEvent, SummitGagKind, SunBoopStyle } from '../sim/sim';
 import { AmbientBeds } from './ambient-beds';
 import { MIX } from './config';
 import { SharedAudioContext, shouldUnlockAudio } from './context';
@@ -73,6 +73,14 @@ export class GameAudio {
   update(sim: Sim, events: readonly SimEvent[]) {
     this.loader.startTier2(sim.level);
     this.mixer?.update(sim, events);
+  }
+
+  /** Routes event-driven audio extras (summit Sun Boop & power finale gags) through the mixer. */
+  onEvents(events: readonly SimEvent[], sim: Sim) {
+    for (const event of events) {
+      if (event.type === 'sunBoop') this.mixer?.sunBoop(sim, event.style, event.x, event.count);
+      else if (event.type === 'summitGag') this.mixer?.summitGag(sim, event.kind, event.x);
+    }
   }
 
   /** Positional scatter-bird wing flutter, mixed on the SFX bus so mute and SFX volume apply. */
@@ -160,6 +168,20 @@ export class AudioMixer {
   birdFlutter(x: number) {
     if (this.mode === 'paused' || this.context.state !== 'running') return;
     this.sfx.birdFlutter(x);
+  }
+
+  /** Play a summit Sun Boop celebration layer on the SFX bus. */
+  sunBoop(sim: Sim, style: SunBoopStyle, x?: number, count?: number) {
+    if (this.mode === 'paused' || this.context.state !== 'running') return;
+    if (sim !== this.sim) this.resetSimState(sim);
+    this.sfx.sunBoop(style, x, count);
+  }
+
+  /** Play a power-specific summit finale gag cue on the SFX bus. */
+  summitGag(sim: Sim, kind: SummitGagKind, x?: number) {
+    if (this.mode === 'paused' || this.context.state !== 'running') return;
+    if (sim !== this.sim) this.resetSimState(sim);
+    this.sfx.summitGag(kind, x);
   }
 
   update(sim: Sim, events: readonly SimEvent[]) {

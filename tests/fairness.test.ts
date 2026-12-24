@@ -3,8 +3,8 @@
 // with zero manual coordinate lists to maintain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Goat, HotSpringGeyser } from '../src/sim/hazards';
-import { GEYSER } from '../src/sim/config';
+import { Goat, HotSpringGeyser, LavaVent } from '../src/sim/hazards';
+import { GEYSER, LAVA } from '../src/sim/config';
 import { LEVELS, type LevelDef } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 
@@ -24,6 +24,8 @@ function safeUpwindX(def: LevelDef, targetX: number, leadPx: number): number {
   const pits = [
     ...def.ponds.map((p) => ({ x1: p.x1, x2: p.x2 })),
     ...def.chasms.map((c) => ({ x1: c.x1, x2: c.x2 })),
+    ...(def.lavaPits ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),
+    ...(def.chompers ?? []).map((c) => ({ x1: c.x - 56, x2: c.x + 56 })),
   ];
   for (const pit of pits) {
     if (x >= pit.x1 - 24 && x <= pit.x2 + 24 && pit.x2 < targetX) {
@@ -62,6 +64,17 @@ function deriveProbes(def: LevelDef): Probe[] {
 
   def.chasms.forEach((chasm, i) => {
     probes.push({ name: `chasm ${i + 1}`, startX: safeUpwindX(def, chasm.x1, 200) });
+  });
+
+  (def.chompers ?? []).forEach((chomper, i) => {
+    probes.push({ name: `chomper ${i + 1}`, startX: safeUpwindX(def, chomper.x, 220) });
+  });
+
+  (def.lavaPits ?? []).forEach((pit, i) => {
+    const bridged = (def.crumbleBridges ?? []).some((b) => b.x1 <= pit.x1 + 12 && b.x2 >= pit.x2 - 12);
+    if (!bridged) {
+      probes.push({ name: `lava pit ${i + 1}`, startX: safeUpwindX(def, pit.x1, 220) });
+    }
   });
 
   def.boulderZones.forEach((zone, i) => {
@@ -147,6 +160,28 @@ for (const entry of LEVELS) {
       assert.ok(
         eruptStart - rumbleStart >= MIN_WINDOW_MS,
         `geyser ${i + 1} rumbled for only ${eruptStart - rumbleStart} ms`,
+      );
+    });
+  }
+
+  for (const [i, v] of (def.lavaVents ?? []).entries()) {
+    test(`[${entry.id}] lava vent ${i + 1} (x=${v.x}) telegraphs arc >= ${MIN_WINDOW_MS / 1000} s before launch`, () => {
+      const teleMs = v.telegraphMs ?? LAVA.ventTelegraphMs;
+      assert.ok(teleMs >= MIN_WINDOW_MS, `lava vent ${i + 1} telegraphMs=${teleMs} < ${MIN_WINDOW_MS}`);
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, Math.round((v.fromX + v.toX) / 2), 80), seed: 1 });
+      const vent = sim.hazardsOf(LavaVent).find((h) => Math.abs(h.x - v.x) < 1);
+      assert.ok(vent, `expected LavaVent at x=${v.x}`);
+      let teleStart = -1;
+      let firedAt = -1;
+      for (let tick = 0; tick < 60 * 10 && firedAt < 0; tick++) {
+        sim.tick();
+        if (vent.telegraphing && teleStart < 0) teleStart = sim.now;
+        if (!vent.telegraphing && teleStart >= 0) firedAt = sim.now;
+      }
+      assert.ok(teleStart >= 0 && firedAt >= 0, 'lava vent should telegraph before firing');
+      assert.ok(
+        firedAt - teleStart >= MIN_WINDOW_MS,
+        `lava vent ${i + 1} telegraphed for only ${firedAt - teleStart} ms`,
       );
     });
   }

@@ -13,22 +13,26 @@ import {
   toY,
 } from './coords';
 import { BiomeMap, biomeInk, type Biome } from './biomes';
-import { part } from './materials';
+import { glowsEnabled, makeGlowMesh, part } from './materials';
 import { seededRng } from './rng';
 import { getTheme } from './themes';
 import { buildVignettes, vignetteClearZones } from './vignettes';
 import type { PerchPoint } from './wildlife';
 import {
+  makeBasaltColumn,
   makeBroadleafTree,
   makeBush,
   makeCampPack,
   makeCampTent,
   makeCampfire,
+  makeCharredStump,
   makeCloud,
   makeFlowers,
   makeGrassTuft,
   makeIceSpire,
+  makeJungleFern,
   makeMarmot,
+  makePalmTree,
   makeRock,
   makeSign,
   makeSkiFence,
@@ -191,6 +195,42 @@ function pickBackdropProp(
       } else if (roll < 0.84) obj = makeSnowyRock(0.75 + r() * 0.8, idx, style);
       else {
         obj = makeSnowDrift(0.9 + r() * 0.7, style);
+        isClutter = true;
+      }
+    }
+  } else if (sc.exclusiveBackdrop === 'volcanic') {
+    // Tropical jungle palms & ferns in Act 1, basalt columns & scorched palms in Act 2, obsidian caldera in Act 3.
+    if (biome === 'meadow') {
+      if (roll < 0.34) obj = makePalmTree(0.92 + r() * 0.62, idx, style);
+      else if (roll < 0.52) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, theme);
+      else if (roll < 0.74) {
+        obj = makeJungleFern(0.9 + r() * 0.55, idx, style);
+        isClutter = true;
+      } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, theme);
+      else {
+        const bushColor = sc.meadowBushOverride ? sc.meadowBushOverride[idx % sc.meadowBushOverride.length] : undefined;
+        obj = makeBush(0.85 + r() * 0.5, false, bushColor, style);
+        isClutter = true;
+      }
+    } else if (biome === 'alpine') {
+      if (roll < 0.24) {
+        obj = makeWindswept(makePalmTree(0.82 + r() * 0.55, idx, style), 0.1 + r() * 0.1, r);
+        spin = false;
+      } else if (roll < 0.6) {
+        obj = makeBasaltColumn(0.8 + r() * 0.65, idx * 2, style);
+      } else if (roll < 0.78) {
+        obj = makeCharredStump(0.85 + r() * 0.45, style);
+        isClutter = true;
+      } else {
+        obj = makeOutcrop(0.75 + r() * 0.85, sc.alpineRockTone, idx, style, r);
+      }
+    } else {
+      if (roll < 0.44) {
+        obj = makeBasaltColumn(0.85 + r() * 0.75, idx * 2 + 1, style);
+      } else if (roll < 0.76) {
+        obj = makeOutcrop(0.75 + r() * 0.8, 0x3b333d, idx, style, r);
+      } else {
+        obj = makeCharredStump(0.8 + r() * 0.45, style);
         isClutter = true;
       }
     }
@@ -454,6 +494,24 @@ function makeFgIceShard(scale: number): THREE.Group {
   return g;
 }
 
+function makeFgBasaltShard(scale: number): THREE.Group {
+  const g = new THREE.Group();
+  const cols = [0x3b333d, 0x4f444c, 0x2d2630];
+  for (let i = 0; i < 3; i++) {
+    const shard = part(FG_GEO.cone5, cols[i], {
+      outline: false,
+      castShadow: false,
+      emissive: i === 1 ? 0x3d1608 : 0x000000,
+    });
+    const h = (0.15 + (i === 1 ? 0.08 : 0)) * scale;
+    shard.scale.set(0.06 * scale, h, 0.05 * scale);
+    shard.position.set((i - 1) * 0.09 * scale, h * 0.42, ((i % 2) - 0.5) * 0.06 * scale);
+    shard.rotation.z = (i - 1) * 0.22;
+    g.add(shard);
+  }
+  return g;
+}
+
 /** Scatter trees, rocks, bushes, ground cover and foreground props by biome behind and in front of the lane. */
 export function scatterScenery(
   sim: Sim,
@@ -469,13 +527,17 @@ export function scatterScenery(
   const startX = sim.level.start.x;
   const campPineStyle: DecorStyle = { outline: 0.015, ink: biomeInk(biomes.at(startX)), castShadow: true };
   for (let i = 0; i < 6; i++) {
-    const pine = makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, theme);
-    pine.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
-    decor.add(pine);
+    const tree =
+      sc.exclusiveBackdrop === 'volcanic'
+        ? makePalmTree(1.22 + 0.42 * Math.cos(i * 3), i, campPineStyle)
+        : makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, theme);
+    tree.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
+    decor.add(tree);
   }
   const blocked = (x: number) =>
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
-    sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30);
+    sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30) ||
+    (sim.level.lavaPits ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30);
   const onIceNear = (x: number) => (sim.level.iceZones ?? []).some((z) => x > z.x1 - 14 && x < z.x2 + 14);
   const inCamp = (x: number) => x > startX - 275 && x < startX - 55;
   const last = sim.level.surface[sim.level.surface.length - 2].x;
@@ -549,6 +611,9 @@ export function scatterScenery(
     } else if (biome === 'alpine') {
       const c = r() < 0.5 ? sc.alpineTuftColors[0] : sc.alpineTuftColors[1];
       tuft = makeGrassTuft(0.75 + r() * 0.5, c);
+    } else if (sc.exclusiveBackdrop === 'volcanic') {
+      // Act 3 Molten Caldera: dark volcanic pebbles and ember-tinted tufts instead of snow.
+      tuft = r() < 0.52 ? makeFgPebble(0.72 + r() * 0.45, 0x3b333d, false) : makeGrassTuft(0.65 + r() * 0.4, 0x7c4332);
     }
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
     else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
@@ -581,7 +646,9 @@ export function scatterScenery(
             )
           : makeRock(scale, r() < 0.6, fgIdx, sc.meadowRockTone, fgStyle, theme);
     } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, sc.alpineRockTone, fgStyle, theme);
-    else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
+    else if (sc.exclusiveBackdrop === 'volcanic') {
+      prop = r() < 0.62 ? makeRock(scale, false, fgIdx, 0x3b333d, fgStyle, theme) : makeFgBasaltShard(scale * 1.45);
+    } else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
     prop.rotation.y = r() * Math.PI * 2;
     placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
     clutterDecor.add(prop);
@@ -613,6 +680,11 @@ export function scatterScenery(
       else if (pick < 0.62) prop = makeFgPebble(scale, sc.fgAlpinePebbleColor);
       else if (pick < 0.82) prop = makeFgDryTwig(scale, theme);
       else prop = makeFgLowLeaf(scale, sc.fgAlpineLeafColor);
+    } else if (sc.exclusiveBackdrop === 'volcanic') {
+      const pick = r();
+      if (pick < 0.46) prop = makeFgBasaltShard(scale);
+      else if (pick < 0.82) prop = makeFgPebble(scale, 0x3b333d, false);
+      else prop = makeFgLowLeaf(scale, 0x7a4232);
     } else {
       const pick = r();
       if (pick < 0.55) prop = makeFgSnowMound(scale);
@@ -724,10 +796,18 @@ export interface MarmotActor {
   cheerTimer: number;
   cheerTier: number;
   duckTimer: number;
+  /** True for summit flash-mob marmots that pop up beside the flag once Gary wins. */
+  summitParty?: boolean;
+  /** Pop-up progress (0..1) for summit party marmots. */
+  partyPop?: number;
 }
 
 export interface LandmarksResult {
   flag: THREE.Object3D;
+  flagX: number;
+  tent: THREE.Object3D;
+  tentX: number;
+  campGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   vignettes: ReturnType<typeof buildVignettes>;
   staticFlames: THREE.Object3D[];
   marmots: MarmotActor[];
@@ -751,11 +831,13 @@ export function buildLandmarks(
   group.add(sign);
   if (typeof sign.userData.dispose === 'function') onDispose(sign.userData.dispose as () => void);
 
+  // Keep tent unbaked in group (+1 draw call at Base Camp) so gusts can ripple/sway its canvas.
   const tentX = start.x - 235;
   const tent = makeCampTent();
+  tent.name = 'campTent';
   tent.position.set(toX(tentX), toY(sim.terrain.heightAt(tentX)) - 0.04, -2.5);
   tent.rotation.y = 0.38;
-  decor.add(tent);
+  group.add(tent);
 
   const packX = start.x - 185;
   const pack = makeCampPack();
@@ -764,9 +846,16 @@ export function buildLandmarks(
   decor.add(pack);
 
   const fireX = start.x - 85;
+  const fireY = toY(sim.terrain.heightAt(fireX)) - 0.02;
   const campfire = makeCampfire();
-  campfire.position.set(toX(fireX), toY(sim.terrain.heightAt(fireX)) - 0.02, -2.1);
+  campfire.position.set(toX(fireX), fireY, -2.1);
   group.add(campfire);
+  const campGlow = makeGlowMesh(1.45, 0xff9e3d, 0.32);
+  campGlow.name = 'campGlow';
+  campGlow.visible = glowsEnabled();
+  campGlow.position.set(toX(fireX), fireY + 0.42, -2.02);
+  group.add(campGlow);
+  onDispose(() => campGlow.material.dispose());
   const staticFlames: THREE.Object3D[] = [];
   const campFlame = campfire.getObjectByName('flame');
   if (campFlame) staticFlames.push(campFlame);
@@ -776,15 +865,27 @@ export function buildLandmarks(
   // that bends the trees up here).
   const flagX = summitX - SUMMIT_FLAG_BACK_PX;
   const { group: summitFlag, flag } = makeSummitFlag();
+  summitFlag.name = 'summitFlag';
   summitFlag.position.set(toX(flagX), toY(sim.terrain.heightAt(flagX)), SUMMIT_FLAG_Z);
   summitFlag.rotation.y = Math.PI;
   group.add(summitFlag);
   const vignettes = buildVignettes(sim, group, decor, biomes);
   onDispose(() => vignettes.dispose());
 
-  // Marmot spectators watch the climb from behind the lane, each performing a mountain-specific gag.
+  // Marmot spectators watch the climb from behind the lane, plus 2 Summit Party marmots that pop up on win!
   const marmots: MarmotActor[] = [];
-  const marmotDefs = sim.level.marmots ?? [];
+  const summitPartyDefs: readonly { x: number; facing: 1 | -1; z: number; beanie: boolean; summitParty: true }[] = [
+    { x: summitX - 185, facing: 1, z: -2.35, beanie: true, summitParty: true },
+    { x: summitX - 55, facing: -1, z: -2.15, beanie: false, summitParty: true },
+  ];
+  const marmotDefs: readonly {
+    x: number;
+    facing?: 1 | -1;
+    z?: number;
+    beanie?: boolean;
+    gag?: MarmotGag;
+    summitParty?: boolean;
+  }[] = [...(sim.level.marmots ?? []), ...summitPartyDefs];
   const scorecardGeos: THREE.BufferGeometry[] = [];
   let scorecardAtlas: ReturnType<typeof makeScorecardAtlas> | null = null;
   if (marmotDefs.length > 0) {
@@ -805,6 +906,10 @@ export function buildLandmarks(
     rig.root.userData.baseY = groundY;
     rig.root.userData.baseRotY = facing * 1.23;
     rig.root.rotation.y = facing * 1.23;
+    if (cameo.summitParty) {
+      rig.root.name = 'summitPartyMarmot';
+      rig.root.visible = false;
+    }
     let paddle: THREE.Mesh | undefined;
     if (scorecardAtlas && scorecardGeos.length > 0) {
       paddle = new THREE.Mesh(scorecardGeos[0], scorecardAtlas.material);
@@ -838,7 +943,9 @@ export function buildLandmarks(
       cheerTimer: 0,
       cheerTier: 0,
       duckTimer: 0,
+      summitParty: cameo.summitParty,
+      partyPop: 0,
     });
   }
-  return { flag, vignettes, staticFlames, marmots, scorecardGeos };
+  return { flag, flagX, tent, tentX, campGlow, vignettes, staticFlames, marmots, scorecardGeos };
 }

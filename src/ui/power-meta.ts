@@ -91,6 +91,19 @@ export const POWER_META_BY_KIND: Record<PowerKind, PowerMeta> = {
     costLabel: () => String(POWERS.nimbus.cost),
     icon: () => icon('nimbus'),
   },
+  tether: {
+    kind: 'tether',
+    label: 'Tether',
+    actionLabel: 'Cast halo tether',
+    gesture: 'spot',
+    targeted: true,
+    reticleMode: POWER_RETICLE_MODE.tether,
+    pulseTransform: 'rotate(-14deg) scale(1.14)',
+    secondaryPulseTransform: 'rotate(12deg) scale(1.18)',
+    cost: () => POWERS.tether.cost,
+    costLabel: () => String(POWERS.tether.cost),
+    icon: () => icon('tether'),
+  },
 };
 
 export const POWER_META: readonly PowerMeta[] = ALL_POWERS.map((kind) => POWER_META_BY_KIND[kind]);

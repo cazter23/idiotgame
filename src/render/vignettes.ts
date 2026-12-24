@@ -176,6 +176,39 @@ export const MARMOT_GAG_ANIMATORS: Record<MarmotGag, (input: MarmotGagAnimInput,
     out.headX = -0.32 + Math.sin(p) * 0.08;
     out.headY = Math.sin(p * 0.5) * 0.24 * facing;
   },
+  sunbathe({ t, x, near }, out) {
+    // Lounges coolly in shades while fanning himself with a tropical leaf.
+    const p = t * (near ? 4.4 : 2.6) + x * 0.01;
+    out.rotX = -0.14;
+    out.leftX = -1.2;
+    out.leftZ = -0.22;
+    out.rightX = -2.15 + Math.sin(p) * 0.32;
+    out.rightZ = 0.32 + Math.cos(p) * 0.14;
+    out.headX = -0.22;
+    out.headY = Math.sin(p * 0.4) * 0.16;
+  },
+  lavaSmore({ t, x, near }, out) {
+    // Gently bobs his marshmallow stick over the glowing basalt crack.
+    const p = t * (near ? 4.0 : 2.4) + x * 0.01;
+    out.leftX = -1.1;
+    out.leftZ = -0.2;
+    out.rightX = -1.55 + Math.sin(p) * 0.2;
+    out.rightZ = 0.24 + Math.cos(p * 0.5) * 0.08;
+    out.headX = 0.12 + Math.sin(p) * 0.07;
+    out.headY = 0.26 + Math.sin(p * 0.5) * 0.1;
+    out.hop = near ? Math.abs(Math.sin(p)) * 0.03 : 0;
+  },
+  palmFan({ t, x, facing, near }, out) {
+    // Frantically fans himself at the hot caldera summit with a mini palm frond!
+    const p = t * (near ? 9.5 : 5.5) + x * 0.01;
+    out.hop = Math.abs(Math.sin(p * 0.5)) * (near ? 0.075 : 0.025);
+    out.leftX = -2.0 + Math.sin(p * 0.5) * 0.18;
+    out.leftZ = -0.3;
+    out.rightX = -2.45 + Math.sin(p) * 0.42;
+    out.rightZ = 0.38 + Math.cos(p) * 0.22;
+    out.headX = -0.22 + Math.sin(p * 0.5) * 0.08;
+    out.headY = Math.sin(p * 0.35) * 0.22 * facing;
+  },
 };
 
 /** Fallback cheering/idle pose for a marmot cameo without a scene-specific gag. */
@@ -218,6 +251,15 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   }
   for (const g of level.geysers ?? []) {
     zones.push({ x: g.x, radius: 90 });
+  }
+  for (const ch of level.chompers ?? []) {
+    zones.push({ x: ch.x, radius: 90 });
+  }
+  for (const lv of level.lavaVents ?? []) {
+    zones.push({ x: lv.x, radius: 95 });
+  }
+  for (const cb of level.crumbleBridges ?? []) {
+    zones.push({ x: (cb.x1 + cb.x2) * 0.5, radius: (cb.x2 - cb.x1) * 0.5 + 45 });
   }
   for (const st of level.storms) {
     zones.push({ x: st.x - 60, radius: 90 });
@@ -859,6 +901,99 @@ function addIncidentBoard(
   return { pivot, flipped: false, flipAge: 0, wobbleAge: Infinity };
 }
 
+function addTikiTotem(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.016, ink: style.ink, castShadow: style.castShadow ?? true };
+  const trunk = ctx.part(new THREE.CylinderGeometry(0.32, 0.38, 2.2, 8), 0x7d4c2c, opts);
+  trunk.position.y = 1.1;
+  g.add(trunk);
+  const brow = ctx.part(new THREE.BoxGeometry(0.74, 0.16, 0.42), 0x5c361e, opts);
+  brow.position.set(0, 1.65, 0.14);
+  g.add(brow);
+  for (const side of [-1, 1]) {
+    const eye = ctx.part(new THREE.SphereGeometry(0.11, 8, 6), 0xffd24a, { outline: false, emissive: 0xff8c1a });
+    eye.position.set(side * 0.16, 1.46, 0.3);
+    g.add(eye);
+  }
+  const mouth = ctx.part(new THREE.BoxGeometry(0.44, 0.16, 0.2), 0x3b2214, { ...opts, castShadow: false });
+  mouth.position.set(0, 1.05, 0.28);
+  g.add(mouth);
+  // Tropical palm tuft crown.
+  for (let i = 0; i < 4; i++) {
+    const frond = ctx.part(new THREE.ConeGeometry(0.24, 0.85, 5), i % 2 ? 0x269e62 : 0x35b86c, { ...opts, castShadow: false });
+    const a = (i * Math.PI) / 2 + 0.35;
+    frond.position.set(Math.cos(a) * 0.34, 2.28, Math.sin(a) * 0.28);
+    frond.rotation.set(Math.sin(a) * 0.85, 0, -Math.cos(a) * 0.85);
+    g.add(frond);
+  }
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addSeismograph(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: style.castShadow ?? true };
+  // Tripod legs + Heaven HR hazard-monitoring drum.
+  for (const [lx, lz, rx, rz] of [
+    [-0.36, 0.24, -0.25, -0.28],
+    [0.36, 0.24, -0.25, 0.28],
+    [0, -0.36, 0.32, 0],
+  ] as const) {
+    const leg = ctx.part(new THREE.CylinderGeometry(0.036, 0.042, 1.05, 6), 0x525866, opts);
+    leg.position.set(lx, 0.48, lz);
+    leg.rotation.set(rx, 0, rz);
+    g.add(leg);
+  }
+  const box = ctx.part(new THREE.BoxGeometry(0.76, 0.44, 0.5), 0xd9a838, opts);
+  box.position.set(0, 1.05, 0);
+  const drum = ctx.part(new THREE.CylinderGeometry(0.14, 0.14, 0.48, 10), 0xfff8e6, { ...opts, castShadow: false });
+  drum.rotation.z = Math.PI / 2;
+  drum.position.set(0, 1.12, 0.24);
+  const beacon = ctx.part(new THREE.SphereGeometry(0.1, 8, 6), 0xff452b, { outline: false, emissive: 0xff2b14 });
+  beacon.position.set(0.24, 1.34, 0);
+  g.add(box, drum, beacon);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addObsidianSpire(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.018, ink: style.ink, castShadow: style.castShadow ?? true };
+  const main = ctx.part(new THREE.ConeGeometry(0.54, 2.75, 5), 0x2d2636, opts);
+  main.position.set(0, 1.32, 0);
+  main.rotation.z = -0.08;
+  const side = ctx.part(new THREE.ConeGeometry(0.34, 1.65, 5), 0x3b3145, opts);
+  side.position.set(0.46, 0.78, 0.12);
+  side.rotation.z = -0.24;
+  const vein = ctx.part(new THREE.BoxGeometry(0.1, 1.35, 0.14), 0xff621a, { outline: false, emissive: 0xff4500 });
+  vein.position.set(-0.08, 0.85, 0.34);
+  vein.rotation.z = -0.08;
+  g.add(main, side, vein);
+  g.position.set(wx, wy - 0.08, wz);
+  decor.add(g);
+}
+
 function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap) {
   const ridge = biomes.at(spawnX) === 'ridge';
   const tone = ridge ? 0x9fa9b8 : 0x8d857b;
@@ -1015,6 +1150,24 @@ export const PROP_REGISTRY: PropRegistry = {
     clearRadius: 90,
     build(p, { decor, terrainY, style, ctx }) {
       addHikerSnowman(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  tikiTotem: {
+    clearRadius: 88,
+    build(p, { decor, terrainY, style, ctx }) {
+      addTikiTotem(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  seismograph: {
+    clearRadius: 88,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSeismograph(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  obsidianSpire: {
+    clearRadius: 92,
+    build(p, { decor, terrainY, style, ctx }) {
+      addObsidianSpire(decor, toX(p.x), terrainY(p.x), -4.15, style, ctx);
     },
   },
 };

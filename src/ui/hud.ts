@@ -339,6 +339,13 @@ export class Hud {
         case 'nimbusBounce':
           this.pulse('nimbus', getPowerMeta('nimbus').secondaryPulseTransform);
           break;
+        case 'tetherSpawn':
+          this.pulse('tether');
+          break;
+        case 'tetherLatch':
+        case 'tetherSlingshot':
+          this.pulse('tether', getPowerMeta('tether').secondaryPulseTransform);
+          break;
         case 'alleyOop':
           this.pendingCallouts.push({
             text: this.sprintMode ? 'ALLEY-OOP! +ZEAL' : 'ALLEY-OOP!',
@@ -664,6 +671,11 @@ const SYNERGY_CALLOUTS: Record<SynergyKind, string> = {
   superBoing: 'SUPER BOING!',
   staticCushion: 'STATIC CUSHION!',
   corkPop: 'CORK POP!',
+  slingshot: 'SLINGSHOT!',
+  trapeze: 'TRAPEZE!',
+  wreckingBall: 'WRECKING BALL!',
+  meteorCatch: 'METEOR CATCH!',
+  jawbreaker: 'JAWBREAKER!',
 };
 
 function el(tag: string, cls: string, parent: HTMLElement) {

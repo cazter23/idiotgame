@@ -16,8 +16,12 @@ const ramp = toonRamp;
 const toonCache = new Map<string, THREE.MeshToonMaterial>();
 
 /** Cached cartoon material for a colour. */
-export function toon(color: number, opts: { emissive?: number; transparent?: boolean; opacity?: number } = {}) {
-  const key = `${color}|${opts.emissive ?? 0}|${opts.opacity ?? 1}`;
+export function toon(
+  color: number,
+  opts: { emissive?: number; transparent?: boolean; opacity?: number; side?: THREE.Side } = {},
+) {
+  const side = opts.side ?? THREE.FrontSide;
+  const key = `${color}|${opts.emissive ?? 0}|${opts.opacity ?? 1}|${side}`;
   let m = toonCache.get(key);
   if (!m) {
     m = new THREE.MeshToonMaterial({
@@ -26,6 +30,7 @@ export function toon(color: number, opts: { emissive?: number; transparent?: boo
       emissive: opts.emissive ?? 0x000000,
       transparent: opts.transparent ?? false,
       opacity: opts.opacity ?? 1,
+      side,
     });
     toonCache.set(key, m);
   }
@@ -133,9 +138,9 @@ export function outline<T extends THREE.Mesh>(mesh: T, thickness = 0.035, color 
 export function part(
   geo: THREE.BufferGeometry,
   color: number,
-  opts: { outline?: number | false; ink?: number; castShadow?: boolean; emissive?: number } = {},
+  opts: { outline?: number | false; ink?: number; castShadow?: boolean; emissive?: number; side?: THREE.Side } = {},
 ) {
-  const m = new THREE.Mesh(geo, toon(color, { emissive: opts.emissive }));
+  const m = new THREE.Mesh(geo, toon(color, { emissive: opts.emissive, side: opts.side }));
   m.castShadow = opts.castShadow ?? true;
   m.receiveShadow = true;
   if (opts.outline !== false) outline(m, opts.outline ?? 0.035, opts.ink);
@@ -234,4 +239,65 @@ export function makeContactShadow(rx: number, rz = rx): THREE.Mesh {
   m.castShadow = false;
   m.receiveShadow = false;
   return m;
+}
+
+export const GLOW_PLANE_GEO = new THREE.PlaneGeometry(2, 2);
+let cachedGlowTex: THREE.CanvasTexture | null = null;
+let localGlowsAllowed = true;
+
+/** Gate decorative additive local glow pools on graphics quality (off on 'low'). */
+export function setGlowQuality(quality: 'low' | 'medium' | 'high') {
+  localGlowsAllowed = quality !== 'low';
+}
+
+export function glowsEnabled(): boolean {
+  return localGlowsAllowed;
+}
+
+/** Shared 64×64 soft radial white-to-transparent texture for additive local glow pools. */
+export function getGlowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedGlowTex) return cachedGlowTex;
+  const size = 64;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient?.(size / 2, size / 2, 0, size / 2, size / 2, size / 2) as
+    | CanvasGradient
+    | undefined;
+  if (!grad || typeof grad.addColorStop !== 'function') return null;
+  grad.addColorStop(0, 'rgba(255, 255, 255, 1)');
+  grad.addColorStop(0.32, 'rgba(255, 255, 255, 0.58)');
+  grad.addColorStop(0.68, 'rgba(255, 255, 255, 0.16)');
+  grad.addColorStop(1, 'rgba(255, 255, 255, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGlowTex = tex;
+  return tex;
+}
+
+/** Lightweight additive radial glow disc reusing module-level geometry and cached texture (dispose mesh.material on teardown). */
+export function makeGlowMesh(
+  radius: number,
+  color: number,
+  opacity = 0.45,
+): THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> {
+  const tex = getGlowTexture();
+  const mat = new THREE.MeshBasicMaterial({
+    color,
+    ...(tex ? { map: tex } : {}),
+    transparent: true,
+    opacity,
+    blending: THREE.AdditiveBlending,
+    depthWrite: false,
+    side: THREE.DoubleSide,
+    fog: false,
+  });
+  const mesh = new THREE.Mesh(GLOW_PLANE_GEO, mat);
+  mesh.scale.setScalar(radius);
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  return mesh;
 }

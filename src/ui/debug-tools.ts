@@ -27,6 +27,8 @@ export const DEATH_KINDS: readonly DeathKind[] = [
   'flung',
   'zapped',
   'stung',
+  'toasted',
+  'chomped',
 ];
 
 type ClockKey = 'zero' | 'deity' | 'gold' | 'silver' | 'bronze' | 'dusk';

@@ -4,6 +4,7 @@ import type { Atmosphere } from './atmosphere';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
 import { seededRng } from './rng';
+import type { CliffStyle } from './themes';
 
 const TEX_W = 1536;
 const TEX_H = 512;
@@ -386,22 +387,490 @@ function paintRidge(random: () => number): THREE.CanvasTexture {
   return toTex(canvas);
 }
 
+/** Glacier Act 1: compacted bright snowpack + embedded blue glacier cobbles. */
+function paintGlacierMeadow(random: () => number): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, '#2c5b7ef0');
+  shade.addColorStop(0.14, '#7ac6e478');
+  shade.addColorStop(0.32, '#e4f8ff36');
+  shade.addColorStop(0.84, '#244d6e66');
+  shade.addColorStop(1, '#244d6e00');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Compacted snowpack wave strata.
+  for (let i = 0; i < 4; i++) {
+    c.fillStyle = ['#e8f8ff44', '#74c2e038', '#ffffff34', '#3b7ca63a'][i];
+    c.beginPath();
+    for (const side of [0, 1]) {
+      for (let j = 0; j <= 56; j++) {
+        const x = (side ? 56 - j : j) * (TEX_W / 56);
+        const p = (x * Math.PI * 2) / TEX_W;
+        const y = 64 + i * 78 + 14 * Math.sin(p * 4 + i) + 6 * Math.cos(p * 9) + side * (18 + i * 5);
+        if (side === 0 && j === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  // Embedded faceted blue glacier cobbles.
+  for (let i = 0; i < 360; i++) {
+    const radius = 3 + random() ** 3.2 * 20;
+    const x = random() * TEX_W;
+    const y = 34 + random() ** 1.45 * 380;
+    const rot = (random() - 0.5) * 0.8;
+    const sy = 0.45 + random() * 0.42;
+    const fill = random() < 0.58 ? '#3d7da85c' : '#9ee5fa48';
+    for (const ox of OFFSETS) {
+      if (x + ox < -radius - 10 || x + ox > TEX_W + radius + 10) continue;
+      c.save();
+      c.translate(x + ox, y);
+      c.rotate(rot);
+      c.scale(radius, radius * sy);
+      c.beginPath();
+      c.moveTo(-1, 0);
+      c.lineTo(-0.45, -0.9);
+      c.lineTo(0.45, -0.95);
+      c.lineTo(1, -0.1);
+      c.lineTo(0.7, 0.78);
+      c.lineTo(-0.62, 0.84);
+      c.closePath();
+      c.fillStyle = fill;
+      c.fill();
+      c.fillStyle = '#ffffff62';
+      c.beginPath();
+      c.moveTo(-1, 0);
+      c.lineTo(-0.45, -0.9);
+      c.lineTo(0.45, -0.95);
+      c.lineTo(0.2, -0.2);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+  }
+  return toTex(canvas);
+}
+
+/** Glacier Act 2: banded cyan-indigo glacial ice strata + diagonal crystalline fractures. */
+function paintGlacierAlpine(random: () => number): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, '#184464f2');
+  shade.addColorStop(0.16, '#2d7da66a');
+  shade.addColorStop(0.36, '#9ceeff2a');
+  shade.addColorStop(0.84, '#15385868');
+  shade.addColorStop(1, '#15385800');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Banded cyan-indigo glacial strata.
+  for (let i = 0; i < 6; i++) {
+    c.fillStyle = ['#1f567d56', '#7ee6ff3c', '#2b739c4c', '#d8f9ff34', '#18406646', '#60c8e838'][i];
+    c.beginPath();
+    for (const side of [0, 1]) {
+      for (let j = 0; j <= 48; j++) {
+        const x = (side ? 48 - j : j) * (TEX_W / 48);
+        const p = (x * Math.PI * 2) / TEX_W;
+        const y = 48 + i * 64 + 16 * Math.sin(p * 3 + i * 0.9) + 8 * Math.cos(p * 7 - i) + side * (20 + i * 4);
+        if (side === 0 && j === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  // Faceted translucent ice blocks.
+  for (let i = 0; i < 240; i++) {
+    const r = 7 + random() ** 2.2 * 24;
+    const x = random() * TEX_W;
+    const y = 26 + random() ** 1.35 * 385;
+    const rot = (random() - 0.5) * 0.45;
+    for (const ox of OFFSETS) {
+      if (x + ox < -r - 12 || x + ox > TEX_W + r + 12) continue;
+      c.save();
+      c.translate(x + ox, y);
+      c.rotate(rot);
+      c.scale(r, r * 0.6);
+      c.beginPath();
+      c.moveTo(-1, -0.15);
+      c.lineTo(-0.3, -0.95);
+      c.lineTo(0.75, -0.75);
+      c.lineTo(1, 0.2);
+      c.lineTo(0.35, 0.92);
+      c.lineTo(-0.75, 0.72);
+      c.closePath();
+      c.fillStyle = random() < 0.55 ? '#2059804c' : '#8ae8ff36';
+      c.fill();
+      c.fillStyle = '#ebfcff5a';
+      c.beginPath();
+      c.moveTo(-1, -0.15);
+      c.lineTo(-0.3, -0.95);
+      c.lineTo(0.75, -0.75);
+      c.lineTo(0.05, -0.05);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+  }
+
+  // Diagonal crystalline ice fractures.
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (let i = 0; i < 26; i++) {
+    const x0 = random() * TEX_W;
+    const y0 = 26 + random() * 320;
+    const segs = 5 + Math.floor(random() * 4);
+    const stepX = 16 + random() * 14;
+    const slope = (random() < 0.5 ? 1 : -1) * (0.28 + random() * 0.35);
+    for (const ox of OFFSETS) {
+      if (x0 + ox + segs * stepX < -30 || x0 + ox > TEX_W + 30) continue;
+      c.beginPath();
+      let cx = x0 + ox;
+      let cy = y0;
+      c.moveTo(cx, cy);
+      for (let s = 1; s <= segs; s++) {
+        cx += stepX;
+        cy += stepX * slope + (random() - 0.5) * 6;
+        c.lineTo(cx, cy);
+      }
+      c.strokeStyle = i % 2 === 0 ? '#e6fbff88' : '#163f5e76';
+      c.lineWidth = i % 2 === 0 ? 1.8 : 2.2;
+      c.stroke();
+    }
+  }
+  return toTex(canvas);
+}
+
+/** Glacier Act 3: deep sapphire ice-vein strata with shimmering white frost lenses. */
+function paintGlacierRidge(random: () => number): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, '#182b5cf4');
+  shade.addColorStop(0.16, '#284a8a68');
+  shade.addColorStop(0.36, '#8cd6ff2a');
+  shade.addColorStop(0.84, '#1321486e');
+  shade.addColorStop(1, '#13214800');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Icicle drips along the cornice lip.
+  c.fillStyle = '#dff8ff9a';
+  c.beginPath();
+  c.moveTo(0, 0);
+  for (let x = 0; x <= TEX_W; x += 20) {
+    const p = (x * Math.PI * 2) / TEX_W;
+    const drop = 18 + 16 * Math.abs(Math.sin(p * 13)) + 8 * Math.abs(Math.cos(p * 27));
+    c.lineTo(x, drop);
+  }
+  c.lineTo(TEX_W, 0);
+  c.closePath();
+  c.fill();
+
+  // Deep sapphire ice-vein strata.
+  for (let i = 0; i < 5; i++) {
+    c.fillStyle = ['#1d32664e', '#6dc5f238', '#2a468544', '#b8eeff32', '#17285240'][i];
+    c.beginPath();
+    for (const side of [0, 1]) {
+      for (let j = 0; j <= 56; j++) {
+        const x = (side ? 56 - j : j) * (TEX_W / 56);
+        const p = (x * Math.PI * 2) / TEX_W;
+        const y = 62 + i * 74 + 13 * Math.sin(p * 5 + i) + 7 * Math.cos(p * 11) + side * (20 + i * 5);
+        if (side === 0 && j === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  // Shimmering white frost lenses.
+  for (let i = 0; i < 54; i++) {
+    const x = random() * TEX_W;
+    const y = 30 + random() * 345;
+    const w = 12 + random() * 26;
+    const h = 3.5 + random() * 6;
+    const tilt = (random() - 0.5) * 0.34;
+    for (const ox of OFFSETS) {
+      if (x + ox < -42 || x + ox > TEX_W + 42) continue;
+      c.save();
+      c.translate(x + ox, y);
+      c.rotate(tilt);
+      c.beginPath();
+      c.moveTo(-w, 0);
+      c.lineTo(-w * 0.25, -h);
+      c.lineTo(w, -h * 0.15);
+      c.lineTo(w * 0.25, h);
+      c.closePath();
+      c.fillStyle = '#b4ecff5a';
+      c.fill();
+      c.beginPath();
+      c.moveTo(-w * 0.65, -h * 0.1);
+      c.lineTo(-w * 0.12, -h * 0.72);
+      c.lineTo(w * 0.58, -h * 0.16);
+      c.lineTo(0, h * 0.22);
+      c.closePath();
+      c.fillStyle = '#ffffff82';
+      c.fill();
+      c.restore();
+    }
+  }
+  return toTex(canvas);
+}
+
+/** Volcanic Act 1: rich dark volcanic jungle soil with tangled tropical roots and porous lava stones. */
+function paintVolcanicMeadow(random: () => number): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, '#241418f4');
+  shade.addColorStop(0.14, '#47251d60');
+  shade.addColorStop(0.32, '#a8603a1e');
+  shade.addColorStop(0.84, '#1b11166c');
+  shade.addColorStop(1, '#1b111600');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Rich volcanic loam layers.
+  for (let i = 0; i < 4; i++) {
+    c.fillStyle = ['#3a1f1b46', '#9e5a382c', '#2916184e', '#59332638'][i];
+    c.beginPath();
+    for (const side of [0, 1]) {
+      for (let j = 0; j <= 64; j++) {
+        const x = (side ? 64 - j : j) * (TEX_W / 64);
+        const p = (x * Math.PI * 2) / TEX_W;
+        const y = 66 + i * 80 + 16 * Math.sin(p * 4 + i) + 6 * Math.cos(p * 11) + side * (16 + i * 6);
+        if (side === 0 && j === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  // Porous dark volcanic lava stones.
+  for (let i = 0; i < 380; i++) {
+    const r = 2.5 + random() ** 3.2 * 22;
+    const x = random() * TEX_W;
+    const y = 38 + random() ** 1.45 * 380;
+    const rot = (random() - 0.5) * 0.9;
+    const sy = 0.48 + random() * 0.42;
+    for (const ox of OFFSETS) {
+      if (x + ox < -r - 10 || x + ox > TEX_W + r + 10) continue;
+      c.save();
+      c.translate(x + ox, y);
+      c.rotate(rot);
+      c.scale(r, r * sy);
+      c.beginPath();
+      c.moveTo(-1, 0);
+      c.lineTo(-0.5, -0.88);
+      c.lineTo(0.45, -0.95);
+      c.lineTo(1, -0.1);
+      c.lineTo(0.75, 0.72);
+      c.lineTo(-0.68, 0.82);
+      c.closePath();
+      c.fillStyle = random() < 0.68 ? '#23181a66' : '#78483640';
+      c.fill();
+      c.fillStyle = '#c47b4a2c';
+      c.beginPath();
+      c.moveTo(-1, 0);
+      c.lineTo(-0.5, -0.88);
+      c.lineTo(0.45, -0.95);
+      c.lineTo(0.25, -0.2);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+  }
+
+  // Tangled tropical jungle roots hanging beneath the emerald turf.
+  c.lineCap = 'round';
+  for (let x = 18; x < TEX_W; x += 48 + random() * 98) {
+    const h = 48 + random() * 72;
+    for (const ox of OFFSETS) {
+      if (x + ox < -48 || x + ox > TEX_W + 48) continue;
+      c.beginPath();
+      c.moveTo(x + ox, 0);
+      c.quadraticCurveTo(x + ox - 14, h * 0.38, x + ox + 8, h * 0.66);
+      c.quadraticCurveTo(x + ox + 18, h * 0.84, x + ox - 4, h);
+      c.moveTo(x + ox - 5, h * 0.44);
+      c.lineTo(x + ox - 26, h * 0.72);
+      c.moveTo(x + ox + 6, h * 0.62);
+      c.lineTo(x + ox + 22, h * 0.88);
+      c.strokeStyle = '#3d2219bd';
+      c.lineWidth = 4.5;
+      c.stroke();
+      c.strokeStyle = '#80523258';
+      c.lineWidth = 1.6;
+      c.stroke();
+    }
+  }
+  return toTex(canvas);
+}
+
+/** Volcanic Act 2: stacked vertical/hexagonal charcoal basalt columns with ash seams. */
+function paintVolcanicAlpine(random: () => number): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, '#18141bf4');
+  shade.addColorStop(0.14, '#2f273072');
+  shade.addColorStop(0.32, '#8a767222');
+  shade.addColorStop(0.84, '#1511186e');
+  shade.addColorStop(1, '#15111800');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Stacked vertical basalt columns tiled seamlessly across TEX_W.
+  const cols = 48;
+  const colW = TEX_W / cols;
+  for (let i = 0; i < cols; i++) {
+    const x = i * colW;
+    const topStep = 14 + random() * 34;
+    const tone = i % 3 === 0 ? '#2b252d6e' : i % 3 === 1 ? '#3f363e5c' : '#211c2478';
+    c.fillStyle = tone;
+    c.fillRect(x + 1, topStep, colW - 2, TEX_H - topStep);
+    // Left sunlit bevel facet.
+    c.fillStyle = '#9a847e28';
+    c.fillRect(x + 1, topStep, colW * 0.28, TEX_H - topStep);
+    // Deep vertical seam between hexagonal columns.
+    c.fillStyle = '#120e168a';
+    c.fillRect(x, 0, 2.2, TEX_H);
+
+    // Horizontal ash-filled joint cracks splitting columns into stacked drums.
+    let y = topStep + 48 + random() * 52;
+    while (y < TEX_H - 35) {
+      c.fillStyle = '#120f1688';
+      c.fillRect(x + 1, y, colW - 2, 3);
+      c.fillStyle = '#b49e9438';
+      c.fillRect(x + 1, y + 3, colW - 2, 2.2);
+      y += 58 + random() * 78;
+    }
+  }
+  return toTex(canvas);
+}
+
+/** Volcanic Act 3: fractured dark obsidian strata threaded with glowing orange-gold magma veins. */
+function paintVolcanicRidge(random: () => number): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, '#140f1bf6');
+  shade.addColorStop(0.16, '#271c2d7c');
+  shade.addColorStop(0.38, '#54353c24');
+  shade.addColorStop(0.84, '#120d1878');
+  shade.addColorStop(1, '#120d1800');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Dark fractured obsidian strata plates.
+  for (let i = 0; i < 290; i++) {
+    const r = 8 + random() ** 2.3 * 26;
+    const x = random() * TEX_W;
+    const y = 24 + random() ** 1.35 * 390;
+    const rot = (random() - 0.5) * 0.6;
+    const sy = 0.5 + random() * 0.45;
+    for (const ox of OFFSETS) {
+      if (x + ox < -r - 12 || x + ox > TEX_W + r + 12) continue;
+      c.save();
+      c.translate(x + ox, y);
+      c.rotate(rot);
+      c.scale(r, r * sy);
+      c.beginPath();
+      c.moveTo(-1, -0.15);
+      c.lineTo(-0.42, -0.95);
+      c.lineTo(0.68, -0.82);
+      c.lineTo(1.02, 0.15);
+      c.lineTo(0.45, 0.9);
+      c.lineTo(-0.76, 0.78);
+      c.closePath();
+      c.fillStyle = random() < 0.65 ? '#1b142168' : '#35263a4c';
+      c.fill();
+      c.fillStyle = '#8c607026';
+      c.beginPath();
+      c.moveTo(-1, -0.15);
+      c.lineTo(-0.42, -0.95);
+      c.lineTo(0.68, -0.82);
+      c.lineTo(0.05, -0.1);
+      c.closePath();
+      c.fill();
+      c.restore();
+    }
+  }
+
+  // Bright glowing orange-gold magma veins winding through the obsidian fissures.
+  c.lineCap = 'round';
+  c.lineJoin = 'round';
+  for (let i = 0; i < 24; i++) {
+    const x0 = random() * TEX_W;
+    const y0 = 26 + random() * 340;
+    const segs = 6 + Math.floor(random() * 4);
+    const stepX = 18 + random() * 16;
+    const slope = (random() - 0.5) * 0.55;
+    const pts: [number, number][] = [[x0, y0]];
+    let cx = x0;
+    let cy = y0;
+    for (let s = 1; s <= segs; s++) {
+      cx += stepX;
+      cy += stepX * slope + (random() - 0.5) * 14;
+      pts.push([cx, cy]);
+    }
+    for (const ox of OFFSETS) {
+      if (x0 + ox + segs * stepX < -30 || x0 + ox > TEX_W + 30) continue;
+      // Soft outer molten halo.
+      c.beginPath();
+      c.moveTo(pts[0][0] + ox, pts[0][1]);
+      for (let s = 1; s < pts.length; s++) c.lineTo(pts[s][0] + ox, pts[s][1]);
+      c.strokeStyle = 'rgba(255, 78, 18, 0.58)';
+      c.lineWidth = 7.5;
+      c.stroke();
+      // Hot orange vein.
+      c.strokeStyle = 'rgba(255, 138, 30, 0.92)';
+      c.lineWidth = 3.6;
+      c.stroke();
+      // Incandescent gold core.
+      c.strokeStyle = 'rgba(255, 224, 92, 0.96)';
+      c.lineWidth = 1.5;
+      c.stroke();
+    }
+  }
+  return toTex(canvas);
+}
+
 /**
  * A biome-blended repeating print mapped by distance below the turf. The top stays
  * attached to the hillside through slope changes, transitions smoothly between
- * meadow loam, alpine granite, and ridge frost, and gently catches atmosphere light.
+ * biome strata, and gently catches atmosphere light (plus pulsing volcanic magma veins).
  */
-let cachedCliffTextures: { meadowTex: THREE.CanvasTexture; alpineTex: THREE.CanvasTexture; ridgeTex: THREE.CanvasTexture } | null = null;
+type CliffTriplet = { meadowTex: THREE.CanvasTexture; alpineTex: THREE.CanvasTexture; ridgeTex: THREE.CanvasTexture };
+const cachedCliffTextures = new Map<CliffStyle, CliffTriplet>();
 
-function getCliffTextures(random: () => number) {
-  if (!cachedCliffTextures) {
-    cachedCliffTextures = {
-      meadowTex: paintMeadow(seededRng(Math.floor(random() * 1e6) + 1)),
-      alpineTex: paintAlpine(seededRng(Math.floor(random() * 1e6) + 2)),
-      ridgeTex: paintRidge(seededRng(Math.floor(random() * 1e6) + 3)),
-    };
+function getCliffTextures(cliffStyle: CliffStyle, random: () => number): CliffTriplet {
+  let cached = cachedCliffTextures.get(cliffStyle);
+  if (!cached) {
+    const seed = Math.floor(random() * 1e6);
+    if (cliffStyle === 'glacier') {
+      cached = {
+        meadowTex: paintGlacierMeadow(seededRng(seed + 11)),
+        alpineTex: paintGlacierAlpine(seededRng(seed + 12)),
+        ridgeTex: paintGlacierRidge(seededRng(seed + 13)),
+      };
+    } else if (cliffStyle === 'volcanic') {
+      cached = {
+        meadowTex: paintVolcanicMeadow(seededRng(seed + 21)),
+        alpineTex: paintVolcanicAlpine(seededRng(seed + 22)),
+        ridgeTex: paintVolcanicRidge(seededRng(seed + 23)),
+      };
+    } else {
+      cached = {
+        meadowTex: paintMeadow(seededRng(seed + 1)),
+        alpineTex: paintAlpine(seededRng(seed + 2)),
+        ridgeTex: paintRidge(seededRng(seed + 3)),
+      };
+    }
+    cachedCliffTextures.set(cliffStyle, cached);
   }
-  return cachedCliffTextures;
+  return cached;
 }
 
 export function cliffPrint(
@@ -409,8 +878,9 @@ export function cliffPrint(
   chasms: LevelDef['chasms'],
   random: () => number,
   biomes: BiomeMap = DEFAULT_BIOME_MAP,
+  cliffStyle: CliffStyle = 'alpine',
 ) {
-  const { meadowTex, alpineTex, ridgeTex } = getCliffTextures(random);
+  const { meadowTex, alpineTex, ridgeTex } = getCliffTextures(cliffStyle, random);
 
   const pos: number[] = [];
   const uv: number[] = [];
@@ -449,6 +919,8 @@ export function cliffPrint(
   geo.setAttribute('aBlend', new THREE.Float32BufferAttribute(blend, 2));
 
   const uTint = { value: new THREE.Color(0xffffff) };
+  const uTime = { value: 0 };
+  const uVolcanicPulse = { value: cliffStyle === 'volcanic' ? 1 : 0 };
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -457,6 +929,8 @@ export function cliffPrint(
       uAlpine: { value: alpineTex },
       uRidge: { value: ridgeTex },
       uTint,
+      uTime,
+      uVolcanicPulse,
     },
     vertexShader: /* glsl */ `
       attribute vec2 aBlend;
@@ -472,6 +946,8 @@ export function cliffPrint(
       uniform sampler2D uAlpine;
       uniform sampler2D uRidge;
       uniform vec3 uTint;
+      uniform float uTime;
+      uniform float uVolcanicPulse;
       varying vec2 vUv;
       varying vec2 vBlend;
       void main() {
@@ -483,7 +959,13 @@ export function cliffPrint(
         vec4 pr = vec4(r.rgb * r.a, r.a);
         vec4 blended = mix(mix(pm, pa, vBlend.x), pr, vBlend.y);
         vec3 rgb = blended.a > 0.001 ? blended.rgb / blended.a : vec3(0.0);
-        gl_FragColor = vec4(rgb * uTint, blended.a);
+        vec3 lit = rgb * uTint;
+        if (uVolcanicPulse > 0.5 && vBlend.y > 0.01) {
+          float magma = smoothstep(0.32, 0.72, r.r - r.b) * smoothstep(0.55, 0.9, r.r) * vBlend.y;
+          float pulse = 0.82 + 0.34 * sin(uTime * 2.2 + vUv.x * 8.0 + vUv.y * 3.0);
+          lit = mix(lit, rgb * (1.15 * pulse), magma);
+        }
+        gl_FragColor = vec4(lit, blended.a);
         #include <colorspace_fragment>
       }`,
   });
@@ -493,6 +975,9 @@ export function cliffPrint(
     mesh,
     applyAtmosphere(a: Atmosphere) {
       uTint.value.setRGB(1, 1, 1).lerp(a.light, 0.45);
+    },
+    updateTime(t: number) {
+      uTime.value = t;
     },
     dispose() {
       geo.dispose();

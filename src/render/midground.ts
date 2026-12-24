@@ -16,9 +16,18 @@ const _smokeQuat = new THREE.Quaternion();
 const _smokeMat = new THREE.Matrix4();
 const midgroundByScene = new WeakMap<THREE.Scene, MidgroundView>();
 
+const VOLCANO_PUFF_COUNT = 8;
+const VOLCANO_PUFF_PERIOD = 13;
+const VOLCANO_PUFF_LIFE = 5;
+
 /** Forward WorldView quality preset changes to the MidgroundView registered on the same scene. */
 export function setMidgroundQualityForScene(scene: THREE.Scene, q: QualityLevel) {
   midgroundByScene.get(scene)?.setQuality(q);
+}
+
+/** Forward reducedMotion changes to the MidgroundView registered on the same scene. */
+export function setMidgroundReducedMotionForScene(scene: THREE.Scene, rm: boolean) {
+  midgroundByScene.get(scene)?.setReducedMotion(rm);
 }
 
 function buildRidgeBand(
@@ -100,7 +109,11 @@ export class MidgroundView {
   private cableTo = new THREE.Vector3();
   private cabinSmoke: THREE.InstancedMesh | null = null;
   private cabinSmokeOrigin = new THREE.Vector3();
+  private volcanoPuff: THREE.InstancedMesh | null = null;
+  private volcanoPuffMat: THREE.MeshToonMaterial | null = null;
+  private volcanoPuffOrigin = new THREE.Vector3();
   private quality: QualityLevel = 'high';
+  private reducedMotion = false;
   private levelId = '';
   private disposables: (() => void)[] = [];
 
@@ -115,6 +128,18 @@ export class MidgroundView {
   setQuality(q: QualityLevel) {
     this.quality = q;
     if (this.decorGroup) this.decorGroup.visible = q !== 'low';
+    if (this.volcanoPuff && (q === 'low' || this.reducedMotion)) {
+      this.volcanoPuff.visible = false;
+      this.volcanoPuff.count = 0;
+    }
+  }
+
+  setReducedMotion(reducedMotion: boolean) {
+    this.reducedMotion = reducedMotion;
+    if (this.volcanoPuff && reducedMotion) {
+      this.volcanoPuff.visible = false;
+      this.volcanoPuff.count = 0;
+    }
   }
 
   /** Rebuild midground ridges and landmarks only when switching to a different mountain. */
@@ -134,6 +159,8 @@ export class MidgroundView {
     this.decorGroup = null;
     this.cableCar = null;
     this.cabinSmoke = null;
+    this.volcanoPuff = null;
+    this.volcanoPuffMat = null;
   }
 
   private addBaked(root: THREE.Object3D, chunkWidth: number) {
@@ -199,12 +226,14 @@ export class MidgroundView {
       () => farBand.geometry.dispose(),
     );
 
-    // Distant low-poly pines and alpine crag teeth along the near spur crest (no outlines/shadows).
+    // Distant low-poly pines (or palms) and alpine crag teeth along the near spur crest (no outlines/shadows).
     const r = seededRng(229);
     const decor = new THREE.Group();
     const coneBot = new THREE.ConeGeometry(0.55, 1.45, 5);
     const coneTop = new THREE.ConeGeometry(0.4, 1.15, 5);
     const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 5);
+    const palmTrunkGeo = new THREE.CylinderGeometry(0.06, 0.1, 1.5, 5);
+    const palmLeafGeo = new THREE.ConeGeometry(0.24, 1.05, 4);
     const cragGeo = new THREE.ConeGeometry(0.85, 2.2, 4);
     const meadowPineMat = toon(mg.meadowPineColor);
     const alpinePineMat = toon(mg.alpinePineColor);
@@ -222,16 +251,33 @@ export class MidgroundView {
       if (b === 'meadow' || (b === 'alpine' && r() < 0.55)) {
         const count = 1 + Math.floor(r() * 3);
         const leafMat = b === 'meadow' ? meadowPineMat : alpinePineMat;
+        const usePalms = mg.treeStyle === 'palm' && b === 'meadow';
         for (let k = 0; k < count; k++) {
           const s = 0.85 + r() * 0.7;
           const tree = new THREE.Group();
-          const tr = new THREE.Mesh(trunkGeo, trunkMat);
-          tr.position.y = 0.2;
-          const c1 = new THREE.Mesh(coneBot, leafMat);
-          c1.position.y = 1.0;
-          const c2 = new THREE.Mesh(coneTop, leafMat);
-          c2.position.y = 1.7;
-          tree.add(tr, c1, c2);
+          if (usePalms) {
+            const lean = (r() < 0.5 ? 1 : -1) * (0.14 + r() * 0.12);
+            const tr = new THREE.Mesh(palmTrunkGeo, trunkMat);
+            tr.position.set(lean * 0.6, 0.72, 0);
+            tr.rotation.z = -lean;
+            tree.add(tr);
+            for (let f = 0; f < 3; f++) {
+              const leaf = new THREE.Mesh(palmLeafGeo, leafMat);
+              const ang = (f * Math.PI * 2) / 3 + r() * 0.6;
+              leaf.scale.set(0.85, 0.9, 0.32);
+              leaf.position.set(lean * 1.15 + Math.cos(ang) * 0.36, 1.5, Math.sin(ang) * 0.25);
+              leaf.rotation.set(Math.sin(ang) * 0.85, ang, -Math.cos(ang) * 1.05);
+              tree.add(leaf);
+            }
+          } else {
+            const tr = new THREE.Mesh(trunkGeo, trunkMat);
+            tr.position.y = 0.2;
+            const c1 = new THREE.Mesh(coneBot, leafMat);
+            c1.position.y = 1.0;
+            const c2 = new THREE.Mesh(coneTop, leafMat);
+            c2.position.y = 1.7;
+            tree.add(tr, c1, c2);
+          }
           tree.scale.setScalar(s);
           tree.position.set(toX(sx) + (k - 1) * 0.75 + (r() - 0.5) * 0.3, y - r() * 0.25, z + (r() - 0.5) * 1.4);
           decor.add(tree);
@@ -318,6 +364,8 @@ export class MidgroundView {
     coneBot.dispose();
     coneTop.dispose();
     trunkGeo.dispose();
+    palmTrunkGeo.dispose();
+    palmLeafGeo.dispose();
     cragGeo.dispose();
     for (const geo of extraGeos) geo.dispose();
 
@@ -372,15 +420,55 @@ export class MidgroundView {
       );
     }
 
+    if (mg.waterfallKind === 'lava') {
+      const puffGeo = new THREE.SphereGeometry(0.68, 7, 5);
+      const puffMat = new THREE.MeshToonMaterial({
+        color: 0x453b42,
+        emissive: 0xb04818,
+        emissiveIntensity: 0.42,
+        gradientMap: toonRamp,
+        transparent: true,
+        opacity: 0.52,
+        depthWrite: false,
+      });
+      const puff = new THREE.InstancedMesh(puffGeo, puffMat, VOLCANO_PUFF_COUNT);
+      puff.name = 'volcanoPuff';
+      puff.frustumCulled = false;
+      puff.castShadow = false;
+      puff.receiveShadow = false;
+      puff.count = 0;
+      puff.visible = false;
+      const puffSimX = THREE.MathUtils.clamp(
+        biomes.alpineX + (sim.level.summitX - biomes.alpineX) * 0.42,
+        minDomain + 800,
+        maxDomain - 400,
+      );
+      this.volcanoPuffOrigin.set(toX(puffSimX), terrainAt(puffSimX) + farHeight(puffSimX) + 4.2, -46);
+      this.group.add(puff);
+      this.volcanoPuff = puff;
+      this.volcanoPuffMat = puffMat;
+      this.disposables.push(
+        () => puffGeo.dispose(),
+        () => puffMat.dispose(),
+        () => puff.dispose(),
+      );
+    }
+
     if (waterfallX !== undefined)
-      this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX), mg.waterfallTint);
+      this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX), mg.waterfallTint, mg.waterfallKind);
     if (towerX !== undefined) this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX));
     this.buildCloudSea(sim.level.summitX - 700, Math.max(sim.level.summitX + 900, maxDomain - 150), terrainAt, r);
   }
 
-  private buildWaterfall(waterfallX: number, crestY: number, tint = 0x6bc7e6) {
+  private buildWaterfall(
+    waterfallX: number,
+    crestY: number,
+    tint = 0x6bc7e6,
+    kind: 'water' | 'lava' = 'water',
+  ) {
     const x = toX(waterfallX);
     const height = 7.2;
+    const lava = kind === 'lava';
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -394,7 +482,28 @@ export class MidgroundView {
           vUv = uv;
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
-      fragmentShader: /* glsl */ `
+      fragmentShader: lava
+        ? /* glsl */ `
+        uniform float uTime;
+        uniform vec3 uBase;
+        varying vec2 vUv;
+        void main() {
+          float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+          float flowA = sin(vUv.x * 16.0 + sin(vUv.y * 7.0 + uTime * 2.4)) * 0.5 +
+                        sin(vUv.y * 10.0 + uTime * 2.8) * 0.5;
+          float flowB = cos(vUv.x * 22.0 - 1.2) * 0.5 + sin(vUv.y * 14.0 + uTime * 3.6 + 0.9) * 0.5;
+          float centerHot = 1.0 - abs(vUv.x - 0.5) * 1.85;
+          float core = clamp(smoothstep(0.25, 0.88, max(flowA, flowB) * 0.7 + centerHot * 0.55), 0.0, 1.0);
+          float fadeBot = smoothstep(0.0, 0.14, vUv.y);
+          vec3 darkCrust = vec3(0.24, 0.09, 0.09);
+          vec3 brightCore = vec3(1.0, 0.86, 0.30);
+          vec3 col = mix(darkCrust, uBase, clamp(0.45 + centerHot * 0.55 + flowA * 0.25, 0.0, 1.0));
+          col = mix(col, brightCore, core * 0.88);
+          float alpha = edge * fadeBot * (0.86 + core * 0.14);
+          gl_FragColor = vec4(col, alpha);
+          #include <colorspace_fragment>
+        }`
+        : /* glsl */ `
         uniform float uTime;
         uniform vec3 uBase;
         varying vec2 vUv;
@@ -434,10 +543,12 @@ export class MidgroundView {
       mergedMist.computeBoundingBox();
       mergedMist.computeBoundingSphere();
       const mistMat = new THREE.MeshToonMaterial({
-        color: 0xebf7ff,
+        color: lava ? 0xd9a082 : 0xebf7ff,
+        emissive: lava ? 0x8a3818 : 0x000000,
+        emissiveIntensity: lava ? 0.5 : 0,
         gradientMap: toonRamp,
         transparent: true,
-        opacity: 0.48,
+        opacity: lava ? 0.54 : 0.48,
         depthWrite: false,
       });
       this.mistMesh = new THREE.Mesh(mergedMist, mistMat);
@@ -575,6 +686,34 @@ export class MidgroundView {
       }
       if (count !== 5) this.cabinSmoke.count = 5;
       this.cabinSmoke.instanceMatrix.needsUpdate = true;
+    }
+    if (this.volcanoPuff && this.volcanoPuffMat) {
+      const allowed = this.quality !== 'low' && !this.reducedMotion;
+      const cycleT = ((t % VOLCANO_PUFF_PERIOD) + VOLCANO_PUFF_PERIOD) % VOLCANO_PUFF_PERIOD;
+      const active = allowed && cycleT < VOLCANO_PUFF_LIFE;
+      this.volcanoPuff.visible = active;
+      if (active) {
+        const u = cycleT / VOLCANO_PUFF_LIFE;
+        this.volcanoPuffMat.opacity = Math.sin(u * Math.PI) * 0.56;
+        for (let i = 0; i < VOLCANO_PUFF_COUNT; i++) {
+          const delay = (i / VOLCANO_PUFF_COUNT) * 0.28;
+          const lu = THREE.MathUtils.clamp((u - delay) / (1 - delay), 0, 1);
+          const spread = (i - (VOLCANO_PUFF_COUNT - 1) * 0.5) * 0.65;
+          _smokePos.set(
+            this.volcanoPuffOrigin.x + spread * (0.4 + lu * 1.9) + lu * 2.8,
+            this.volcanoPuffOrigin.y + lu * (5.6 + (i % 3) * 1.1),
+            this.volcanoPuffOrigin.z + ((i % 2) - 0.5) * 1.2,
+          );
+          const s = Math.max(0.01, Math.sin(lu * Math.PI) * (0.75 + lu * 2.1) * (0.85 + (i % 3) * 0.18));
+          _smokeScale.setScalar(s);
+          _smokeMat.compose(_smokePos, _smokeQuat, _smokeScale);
+          this.volcanoPuff.setMatrixAt(i, _smokeMat);
+        }
+        this.volcanoPuff.count = VOLCANO_PUFF_COUNT;
+        this.volcanoPuff.instanceMatrix.needsUpdate = true;
+      } else {
+        this.volcanoPuff.count = 0;
+      }
     }
   }
 

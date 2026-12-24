@@ -1,9 +1,22 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Atmosphere } from './atmosphere';
+import type { SunBoopStyle } from '../sim/sim';
 
 /** How far back the sun hangs: behind the clouds (so they can drift across it), in front of the far mountains. */
 const SUN_Z = -200;
 const RAY_COUNT = 14;
+/** Shared expanding shockwave ring for a Giant Sun boop (local radius relative to the sun disc). */
+// Shared module-level geometries for the boop shockwave ring and expressive summit cartoon sun face.
+const BOOP_RING_GEO = new THREE.RingGeometry(0.95, 1.18, 48);
+const EYE_ARC_GEO = new THREE.RingGeometry(0.11, 0.165, 18, 1, 0.25, Math.PI - 0.5);
+const SMILE_ARC_GEO = new THREE.RingGeometry(0.24, 0.305, 22, 1, Math.PI + 0.32, Math.PI - 0.64);
+const CHEEK_GEO = new THREE.CircleGeometry(0.11, 14);
+const WINCE_BAR_GEO = new THREE.PlaneGeometry(0.2, 0.055);
+const O_MOUTH_GEO = new THREE.RingGeometry(0.065, 0.125, 18);
+const SHADE_LENS_GEO = new THREE.PlaneGeometry(0.42, 0.24);
+const SHADE_BRIDGE_GEO = new THREE.PlaneGeometry(0.18, 0.055);
+const SHADE_SHINE_GEO = new THREE.PlaneGeometry(0.065, 0.19);
 
 /** Glow rings around the disc: size (× sun radius), opacity, and how far up the climb they've fully faded in. */
 const RINGS = [
@@ -22,8 +35,13 @@ function basic(color: number, opacity = 1) {
   });
 }
 
+let cachedGlowTex: THREE.CanvasTexture | null = null;
+let cachedSunbeamTex: THREE.CanvasTexture | null = null;
+
 /** Soft round glow: white in the middle fading to nothing, tinted by the material colour. */
-function glowTexture() {
+function glowTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedGlowTex) return cachedGlowTex;
   const size = 128;
   const c = document.createElement('canvas');
   c.width = c.height = size;
@@ -36,7 +54,83 @@ function glowTexture() {
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
+  cachedGlowTex = tex;
   return tex;
+}
+
+/** Cached vertical + horizontal soft-falloff texture for diagonal golden-hour sunbeams. */
+function sunbeamTexture(): THREE.CanvasTexture | null {
+  if (typeof document === 'undefined') return null;
+  if (cachedSunbeamTex) return cachedSunbeamTex;
+  const w = 64;
+  const h = 128;
+  const c = document.createElement('canvas');
+  c.width = w;
+  c.height = h;
+  const ctx = c.getContext('2d')!;
+  // Vertical falloff: soft near the sun disc, brightest along upper-mid shaft, fading cleanly to 0 at bottom.
+  const vGrad = ctx.createLinearGradient(0, 0, 0, h);
+  vGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  vGrad.addColorStop(0.12, 'rgba(255,255,255,0.85)');
+  vGrad.addColorStop(0.55, 'rgba(255,255,255,0.38)');
+  vGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = vGrad;
+  ctx.fillRect(0, 0, w, h);
+  // Horizontal edge feathering so each quad has smooth atmospheric edges.
+  ctx.globalCompositeOperation = 'destination-in';
+  const hGrad = ctx.createLinearGradient(0, 0, w, 0);
+  hGrad.addColorStop(0, 'rgba(255,255,255,0)');
+  hGrad.addColorStop(0.28, 'rgba(255,255,255,1)');
+  hGrad.addColorStop(0.72, 'rgba(255,255,255,1)');
+  hGrad.addColorStop(1, 'rgba(255,255,255,0)');
+  ctx.fillStyle = hGrad;
+  ctx.fillRect(0, 0, w, h);
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  cachedSunbeamTex = tex;
+  return tex;
+}
+
+/** Single merged BufferGeometry of 3 tapered diagonal god-ray quads radiating down-left from the sun disc. */
+function sunbeamsGeometry(): THREE.BufferGeometry {
+  const specs = [
+    { angle: -2.28, start: 0.75, len: 8.6, wTop: 0.55, wBot: 2.35 },
+    { angle: -2.04, start: 0.85, len: 7.4, wTop: 0.45, wBot: 1.95 },
+    { angle: -2.52, start: 0.9, len: 6.8, wTop: 0.38, wBot: 1.65 },
+  ] as const;
+  const quads: THREE.BufferGeometry[] = [];
+  for (const s of specs) {
+    const dx = Math.cos(s.angle);
+    const dy = Math.sin(s.angle);
+    const px = -dy;
+    const py = dx;
+    const x0 = dx * s.start;
+    const y0 = dy * s.start;
+    const x1 = dx * (s.start + s.len);
+    const y1 = dy * (s.start + s.len);
+    const tlX = x0 - px * s.wTop * 0.5;
+    const tlY = y0 - py * s.wTop * 0.5;
+    const trX = x0 + px * s.wTop * 0.5;
+    const trY = y0 + py * s.wTop * 0.5;
+    const blX = x1 - px * s.wBot * 0.5;
+    const blY = y1 - py * s.wBot * 0.5;
+    const brX = x1 + px * s.wBot * 0.5;
+    const brY = y1 + py * s.wBot * 0.5;
+
+    const g = new THREE.BufferGeometry();
+    g.setAttribute(
+      'position',
+      new THREE.Float32BufferAttribute(
+        [tlX, tlY, 0, blX, blY, 0, brX, brY, 0, tlX, tlY, 0, brX, brY, 0, trX, trY, 0],
+        3,
+      ),
+    );
+    g.setAttribute('uv', new THREE.Float32BufferAttribute([0, 1, 0, 0, 1, 0, 0, 1, 1, 0, 1, 1], 2));
+    quads.push(g);
+  }
+  const merged = mergeGeometries(quads, false)!;
+  for (const g of quads) g.dispose();
+  return merged;
 }
 
 /** A starburst of thin cartoon rays between radius 1.15 and 2.7 (× sun radius). */
@@ -69,6 +163,33 @@ export class SunView {
   private rings: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
   private rays: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private halo: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  private sunbeams: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
+  private sunBoopRing: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>;
+  private boopRingMat: THREE.MeshBasicMaterial;
+  private sunFace = new THREE.Group();
+  private happyFace = new THREE.Group();
+  private winceFace = new THREE.Group();
+  private shades = new THREE.Group();
+  private faceInkMat: THREE.MeshBasicMaterial;
+  private cheekMat: THREE.MeshBasicMaterial;
+  private shadesMat: THREE.MeshBasicMaterial;
+  private shadesShineMat: THREE.MeshBasicMaterial;
+  private discGeo: THREE.CircleGeometry;
+  private quality: 'low' | 'medium' | 'high' = 'high';
+  private reducedMotion = false;
+  private summitMode = false;
+  private boopDone = false;
+  private boopActive = false;
+  private boopStartT: number | null = null;
+  private boopStyle: SunBoopStyle | null = null;
+  private shadesOn = false;
+  private shadesDrop = 0;
+  private faceFade = 0;
+  private winceUntilT = -1;
+  private raySpinAngle = 0;
+  private raySpinBoost = 0;
+  private lastUpdateT: number | null = null;
+  private boopFlash = new THREE.Color(0xfffbe0);
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -SUN_Z);
   private ndc = new THREE.Vector2();
@@ -79,14 +200,48 @@ export class SunView {
 
   constructor(scene: THREE.Scene) {
     const disc = new THREE.CircleGeometry(1, 48);
+    this.discGeo = disc;
     this.halo = new THREE.Mesh(new THREE.PlaneGeometry(2, 2), basic(0xffffff, 0.5));
-    this.halo.material.map = glowTexture();
+    this.halo.name = 'sunHalo';
+    const glowTex = glowTexture();
+    if (glowTex) this.halo.material.map = glowTex;
     this.halo.renderOrder = -10;
     this.halo.position.z = -0.5;
+
+    const beamTex = sunbeamTexture();
+    const beamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe4a0,
+      ...(beamTex ? { map: beamTex } : {}),
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+      side: THREE.DoubleSide,
+    });
+    this.sunbeams = new THREE.Mesh(sunbeamsGeometry(), beamMat);
+    this.sunbeams.name = 'sunbeams';
+    this.sunbeams.renderOrder = -11;
+    this.sunbeams.position.z = -0.55;
+    this.sunbeams.visible = false;
+
     this.rays = new THREE.Mesh(raysGeometry(), basic(0xffffff, 0.3));
     this.rays.renderOrder = -9;
     this.rays.position.z = -0.45;
-    this.group.add(this.halo, this.rays);
+    this.boopRingMat = new THREE.MeshBasicMaterial({
+      color: 0xffe46b,
+      transparent: true,
+      opacity: 0,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      fog: false,
+    });
+    this.sunBoopRing = new THREE.Mesh(BOOP_RING_GEO, this.boopRingMat);
+    this.sunBoopRing.name = 'sunBoopRing';
+    this.sunBoopRing.visible = false;
+    this.sunBoopRing.renderOrder = -7;
+    this.sunBoopRing.position.z = -0.22;
+    this.group.add(this.sunbeams, this.halo, this.rays, this.sunBoopRing);
     RINGS.forEach((r, i) => {
       const ring = new THREE.Mesh(disc, basic(0xffffff, r.opacity));
       ring.scale.setScalar(r.size);
@@ -96,6 +251,7 @@ export class SunView {
       this.group.add(ring);
     });
     this.core = new THREE.Mesh(disc, basic(0xffffff));
+    this.core.name = 'sunCore';
     // The disc hides the inner part of the rings behind it.
     this.core.material.depthWrite = true;
     this.core.renderOrder = -2;
@@ -104,7 +260,145 @@ export class SunView {
     this.highlight.position.set(-0.05, 0.05, 0.05);
     this.highlight.renderOrder = -1;
     this.group.add(this.core, this.highlight);
+
+    // Expressive cartoon summit face: fades in cleanly once Gary reaches the summit!
+    this.faceInkMat = basic(0x4a2414, 0);
+    this.cheekMat = basic(0xff7e5f, 0);
+    this.shadesMat = basic(0x1b1e30, 0);
+    this.shadesShineMat = basic(0xffffff, 0);
+
+    const makePart = (geo: THREE.BufferGeometry, mat: THREE.MeshBasicMaterial, x: number, y: number, z = 0, rz = 0) => {
+      const m = new THREE.Mesh(geo, mat);
+      m.position.set(x, y, z);
+      m.rotation.z = rz;
+      m.renderOrder = 0;
+      return m;
+    };
+
+    // Happy face: beaming ^ ^ eyes, rosy cheeks, warm grin.
+    this.happyFace.name = 'sunHappyFace';
+    this.happyFace.add(
+      makePart(EYE_ARC_GEO, this.faceInkMat, -0.32, 0.06),
+      makePart(EYE_ARC_GEO, this.faceInkMat, 0.32, 0.06),
+      makePart(SMILE_ARC_GEO, this.faceInkMat, 0, -0.02),
+      makePart(CHEEK_GEO, this.cheekMat, -0.52, -0.1),
+      makePart(CHEEK_GEO, this.cheekMat, 0.52, -0.1),
+    );
+
+    // Wince face: comical > < squints + tiny surprised 'o' mouth when bonked by a boulder.
+    this.winceFace.name = 'sunWinceFace';
+    this.winceFace.visible = false;
+    this.winceFace.add(
+      makePart(WINCE_BAR_GEO, this.faceInkMat, -0.32, 0.14, 0, -0.42),
+      makePart(WINCE_BAR_GEO, this.faceInkMat, -0.32, 0.04, 0, 0.42),
+      makePart(WINCE_BAR_GEO, this.faceInkMat, 0.32, 0.14, 0, 0.42),
+      makePart(WINCE_BAR_GEO, this.faceInkMat, 0.32, 0.04, 0, -0.42),
+      makePart(O_MOUTH_GEO, this.faceInkMat, 0, -0.22),
+    );
+
+    // Cool cartoon sunglasses dropping in smoothly on Cosmic Dunk / 3x Super-Boop!
+    this.shades.name = 'sunShades';
+    this.shades.visible = false;
+    this.shades.add(
+      makePart(SHADE_LENS_GEO, this.shadesMat, -0.31, 0, 0.01),
+      makePart(SHADE_LENS_GEO, this.shadesMat, 0.31, 0, 0.01),
+      makePart(SHADE_BRIDGE_GEO, this.shadesMat, 0, 0.06, 0.01),
+      makePart(SHADE_SHINE_GEO, this.shadesShineMat, -0.38, 0, 0.02, -0.42),
+      makePart(SHADE_SHINE_GEO, this.shadesShineMat, 0.24, 0, 0.02, -0.42),
+    );
+
+    this.sunFace.name = 'sunFace';
+    this.sunFace.position.z = 0.08;
+    this.sunFace.visible = false;
+    this.sunFace.add(this.happyFace, this.winceFace, this.shades);
+    this.group.add(this.sunFace);
     scene.add(this.group);
+  }
+
+  setQuality(quality: 'low' | 'medium' | 'high') {
+    this.quality = quality;
+    if (quality === 'low') {
+      this.sunbeams.visible = false;
+      this.sunBoopRing.visible = false;
+    }
+  }
+
+  setReducedMotion(reducedMotion: boolean) {
+    this.reducedMotion = reducedMotion;
+  }
+
+  /** Toggle the playful summit invitation glow and expressive sun face while Gary is in the victory lap. */
+  setSummitMode(active: boolean) {
+    this.summitMode = active;
+    if (!active) {
+      this.boopDone = false;
+      this.boopActive = false;
+      this.boopStartT = null;
+      this.boopStyle = null;
+      this.shadesOn = false;
+      this.shadesDrop = 0;
+      this.faceFade = 0;
+      this.winceUntilT = -1;
+      this.raySpinBoost = 0;
+      this.sunFace.visible = false;
+      this.shades.visible = false;
+      this.winceFace.visible = false;
+      this.sunBoopRing.visible = false;
+      this.boopRingMat.opacity = 0;
+    }
+  }
+
+  /** Trigger the Giant Sun's elastic squash-stretch flinch, expression change, color flash, and expanding shockwave ring. */
+  triggerBoop(style: SunBoopStyle, count = 1) {
+    this.boopActive = true;
+    this.boopStartT = null;
+    this.boopStyle = style;
+    if (style !== 'sunBonk') this.boopDone = true;
+    if (style === 'cosmicDunk' || style === 'superBoop') {
+      this.shadesOn = true;
+    }
+    if (style === 'sunBonk') {
+      this.winceUntilT = (this.lastUpdateT ?? 0) + 0.85;
+      this.raySpinBoost = -4.5;
+    } else if (style === 'superBoop') {
+      this.raySpinBoost = 4.2;
+    } else {
+      this.raySpinBoost = 1.6 + Math.min(2, count) * 0.9;
+    }
+    this.boopFlash.setHex(
+      style === 'sunBonk' ? 0xffd08a : style === 'superBoop' ? 0xffffff : 0xfffbe0,
+    );
+    this.boopRingMat.color.setHex(
+      style === 'sunBonk'
+        ? 0xffd08a
+        : style === 'superBoop'
+          ? 0xffffff
+          : style === 'cosmicDunk'
+            ? 0xfff2a8
+            : 0xffe46b,
+    );
+  }
+
+  /** Reset summit mode and boop reaction cleanly when the simulation changes. */
+  reset() {
+    this.summitMode = false;
+    this.boopDone = false;
+    this.boopActive = false;
+    this.boopStartT = null;
+    this.boopStyle = null;
+    this.shadesOn = false;
+    this.shadesDrop = 0;
+    this.faceFade = 0;
+    this.winceUntilT = -1;
+    this.raySpinBoost = 0;
+    this.lastUpdateT = null;
+    this.sunFace.visible = false;
+    this.shades.visible = false;
+    this.winceFace.visible = false;
+    this.sunBoopRing.visible = false;
+    this.boopRingMat.opacity = 0;
+    this.group.scale.setScalar(1);
+    this.group.position.set(0, 0, 0);
   }
 
   /** Call after the camera has moved this frame. */
@@ -120,10 +414,20 @@ export class SunView {
     camera.getWorldDirection(this.forward);
     const depth = this.offset.copy(this.hit).sub(camera.position).dot(this.forward);
     const r = atmo.sun.radius * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-    this.group.scale.setScalar(r);
 
     const climb = atmo.climb;
+    const dt = this.lastUpdateT === null ? 1 / 60 : THREE.MathUtils.clamp(t - this.lastUpdateT, 0, 0.1);
+    this.lastUpdateT = t;
+    const motionT = this.reducedMotion ? 0 : t;
+    if (this.boopActive && this.boopStartT === null) this.boopStartT = t;
+    const boopAge = this.boopActive && this.boopStartT !== null ? Math.max(0, t - this.boopStartT) : Infinity;
+    const activeBoopStyle = this.boopStyle;
+
     this.core.material.color.copy(atmo.sunCore);
+    if (boopAge < 0.55) {
+      const flash = Math.max(0, 1 - boopAge / 0.55);
+      this.core.material.color.lerp(this.boopFlash, Math.min(1, flash) * 0.85);
+    }
     this.highlight.material.color.copy(atmo.sunGlow).lerp(this.white, 0.45);
     this.highlight.material.opacity = THREE.MathUtils.lerp(0.45, 0.2, climb);
     RINGS.forEach((spec, i) => {
@@ -133,15 +437,125 @@ export class SunView {
       m.opacity = spec.opacity * fade;
       this.rings[i].visible = m.opacity > 0.005;
     });
+    const invitation = this.summitMode && !this.boopDone;
+    const invitePulse = this.reducedMotion ? 1 : 1 + Math.sin(motionT * 3.1) * 0.035;
     this.halo.material.color.copy(atmo.sunGlow);
-    this.halo.material.opacity = THREE.MathUtils.lerp(0.35, 0.75, climb);
+    this.halo.material.opacity =
+      THREE.MathUtils.lerp(0.35, 0.75, climb) +
+      (invitation ? 0.12 + (this.reducedMotion ? 0 : 0.03 * Math.sin(motionT * 4.2)) : 0);
     this.halo.scale.setScalar(THREE.MathUtils.lerp(3.2, 4.6, climb));
     this.rays.material.color.copy(atmo.sunGlow);
     this.rays.material.opacity = 0.32 * THREE.MathUtils.smoothstep(climb, 0.35, 0.85);
     this.rays.visible = this.rays.material.opacity > 0.005;
-    this.rays.rotation.z = t * 0.06;
+    if (!this.reducedMotion) {
+      this.raySpinAngle += dt * (0.06 + this.raySpinBoost);
+      this.raySpinBoost *= Math.exp(-dt * 2.4);
+    } else {
+      this.raySpinBoost = 0;
+    }
+    this.rays.rotation.z = this.reducedMotion ? 0 : this.raySpinAngle;
+
+    // Diagonal golden-hour sunbeams (1 draw call, hidden on low quality, steady on reducedMotion).
+    const sunbeamOpacity =
+      Math.max(
+        THREE.MathUtils.smoothstep(climb, 0.45, 0.92),
+        THREE.MathUtils.smoothstep(atmo.dusk, 0.18, 0.65),
+      ) * 0.22;
+    this.sunbeams.visible = this.quality !== 'low' && sunbeamOpacity > 0.004;
+    if (this.sunbeams.visible) {
+      this.sunbeams.material.color.copy(atmo.sunGlow);
+      const breathe = this.reducedMotion ? 1 : 0.9 + 0.1 * Math.sin(t * 0.85);
+      this.sunbeams.material.opacity = sunbeamOpacity * breathe;
+      this.sunbeams.rotation.z = this.reducedMotion ? 0 : Math.sin(t * 0.32) * 0.035;
+      const beamScale = this.reducedMotion ? 1 : 0.98 + 0.04 * Math.cos(t * 0.55);
+      this.sunbeams.scale.set(beamScale, 1, 1);
+    }
+
     // A gentle breathing pulse once he's close, so it feels alive.
-    const pulse = 1 + Math.sin(t * 1.7) * 0.025 * climb;
+    const pulse = 1 + Math.sin(motionT * 1.7) * 0.025 * climb;
     this.rings.forEach((ring, i) => ring.scale.setScalar(RINGS[i].size * pulse));
+
+    // Summit invitation grows the sun 12%, while a boop adds an elastic squash-stretch wobble and side-jolt.
+    let sx = 1;
+    let sy = 1;
+    let joltX = 0;
+    if (boopAge < 0.75 && !this.reducedMotion) {
+      const strength =
+        activeBoopStyle === 'superBoop'
+          ? 1.6
+          : activeBoopStyle === 'cosmicDunk'
+            ? 1.35
+            : activeBoopStyle === 'sunBonk'
+              ? 0.9
+              : 1;
+      const wobble = Math.exp(-5.5 * boopAge) * Math.sin(boopAge * 24) * 0.24 * strength;
+      sx += wobble;
+      sy -= wobble;
+      if (activeBoopStyle === 'sunBonk') {
+        joltX = Math.exp(-7 * boopAge) * Math.sin(boopAge * 30) * 0.22 * r;
+      }
+    }
+    this.group.position.x += joltX;
+    const baseR = r * (invitation ? 1.12 * invitePulse : 1);
+    this.group.scale.set(baseR * sx, baseR * sy, baseR);
+
+    // Expressive cartoon summit face: fades in cleanly on summit, winces on boulder bonk, drops shades on Cosmic Dunk / 3x!
+    if (this.summitMode) {
+      this.faceFade = Math.min(1, this.faceFade + dt * 3.2);
+      this.sunFace.visible = true;
+      const wincing = t < this.winceUntilT && !this.shadesOn;
+      this.winceFace.visible = wincing;
+      this.happyFace.visible = !wincing;
+      this.faceInkMat.opacity = 0.88 * this.faceFade;
+      this.cheekMat.opacity = 0.45 * this.faceFade;
+      if (this.shadesOn) {
+        this.shadesDrop = this.reducedMotion ? 1 : Math.min(1, this.shadesDrop + dt * 4.5);
+        const eased = 1 - (1 - this.shadesDrop) * (1 - this.shadesDrop);
+        this.shades.visible = true;
+        this.shades.position.y = THREE.MathUtils.lerp(0.56, 0.1, eased);
+        this.shadesMat.opacity = 0.94 * this.faceFade;
+        this.shadesShineMat.opacity = 0.72 * this.faceFade;
+      } else {
+        this.shades.visible = false;
+      }
+    } else {
+      this.sunFace.visible = false;
+    }
+
+    // Expanding golden shockwave ring fades out over 0.65 s (hidden on low quality, static fade on reducedMotion).
+    if (boopAge <= 0.65 && this.quality !== 'low') {
+      const u = Math.max(0, Math.min(1, boopAge / 0.65));
+      this.sunBoopRing.visible = true;
+      this.sunBoopRing.scale.setScalar(this.reducedMotion ? 2.0 : 1.0 + 2.4 * u);
+      this.boopRingMat.opacity = 0.95 * (1 - u);
+      if (this.boopRingMat.opacity <= 0.004) this.sunBoopRing.visible = false;
+    } else {
+      this.sunBoopRing.visible = false;
+      this.boopRingMat.opacity = 0;
+    }
+    if (boopAge >= 0.75) {
+      this.boopActive = false;
+      this.boopStartT = null;
+      this.boopStyle = null;
+    }
+  }
+
+  dispose() {
+    this.discGeo.dispose();
+    this.halo.geometry.dispose();
+    this.halo.material.dispose();
+    this.sunbeams.geometry.dispose();
+    this.sunbeams.material.dispose();
+    this.rays.geometry.dispose();
+    this.rays.material.dispose();
+    this.core.material.dispose();
+    this.highlight.material.dispose();
+    this.boopRingMat.dispose();
+    this.faceInkMat.dispose();
+    this.cheekMat.dispose();
+    this.shadesMat.dispose();
+    this.shadesShineMat.dispose();
+    for (const ring of this.rings) ring.material.dispose();
+    this.group.removeFromParent();
   }
 }
