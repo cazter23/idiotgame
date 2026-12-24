@@ -1,10 +1,17 @@
 import {
   CITATIONS,
+  DIVINE_FX_THEMES,
   GARY_SKINS,
+  SHRINE_MONUMENTS,
   applyClimbWin,
   applyMidRunEvent,
+  buyPowerFx,
+  buyShrine,
+  buySkin,
   citationProgress,
   emptyCareerState,
+  isPowerFxUnlocked,
+  isShrineUnlocked,
   isSkinUnlocked,
   parseCareerState,
   reconcileCareerFromRecords,
@@ -12,8 +19,11 @@ import {
   type CareerState,
   type CitationId,
   type CitationProgress,
+  type ClimbStarPayout,
   type ClimbWinSnapshot,
   type GarySkinId,
+  type PowerFxId,
+  type ShrineMonumentId,
   type SprintRecordsSnapshot,
 } from '../sim/citations';
 import { LEVELS } from '../sim/level';
@@ -24,7 +34,7 @@ export const CAREER_STORAGE_KEY = 'keep-gary-alive:career-v1';
 
 type CareerListener = (state: Readonly<CareerState>) => void;
 
-/** Reactive localStorage-backed unlocks and equipped outfit, separate from time records. */
+/** Reactive localStorage-backed Gold Star bank, Locker unlocks, and Citations (separate from time records). */
 export class CareerStore {
   private current: CareerState;
   private listeners = new Set<CareerListener>();
@@ -38,8 +48,20 @@ export class CareerStore {
     return this.current;
   }
 
+  get goldStars(): number {
+    return this.current.goldStars;
+  }
+
   get equippedSkin(): GarySkinId {
     return this.current.equippedSkin;
+  }
+
+  get equippedPowerFx(): PowerFxId {
+    return this.current.equippedPowerFx;
+  }
+
+  get equippedShrine(): ShrineMonumentId {
+    return this.current.equippedShrine;
   }
 
   subscribe(listener: CareerListener): () => void {
@@ -72,11 +94,11 @@ export class CareerStore {
     return newlyUnlocked;
   }
 
-  recordWin(snapshot: ClimbWinSnapshot): CitationId[] {
+  recordWin(snapshot: ClimbWinSnapshot): { newlyUnlocked: CitationId[]; payout: ClimbStarPayout } {
     this.sprintRecords = { ...snapshot.sprintRecords };
     const result = applyClimbWin(this.current, snapshot);
     this.commitIfChanged(result.state);
-    return result.newlyUnlocked;
+    return { newlyUnlocked: result.newlyUnlocked, payout: result.payout };
   }
 
   progress(id: CitationId): CitationProgress {
@@ -89,6 +111,54 @@ export class CareerStore {
       this.commit({ ...this.current, equippedSkin: skinId });
     }
     return true;
+  }
+
+  equipPowerFx(fxId: PowerFxId): boolean {
+    if (!isPowerFxUnlocked(this.current, fxId)) return false;
+    if (this.current.equippedPowerFx !== fxId) {
+      this.commit({ ...this.current, equippedPowerFx: fxId });
+    }
+    return true;
+  }
+
+  equipShrine(shrineId: ShrineMonumentId): boolean {
+    if (!isShrineUnlocked(this.current, shrineId)) return false;
+    if (this.current.equippedShrine !== shrineId) {
+      this.commit({ ...this.current, equippedShrine: shrineId });
+    }
+    return true;
+  }
+
+  buySkin(skinId: GarySkinId): boolean {
+    const result = buySkin(this.current, skinId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  buyPowerFx(fxId: PowerFxId): boolean {
+    const result = buyPowerFx(this.current, fxId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  buyShrine(shrineId: ShrineMonumentId): boolean {
+    const result = buyShrine(this.current, shrineId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  grantStars(amount: number) {
+    if (!Number.isFinite(amount) || amount <= 0) return;
+    const delta = Math.floor(amount);
+    if (delta <= 0) return;
+    this.commit({
+      ...this.current,
+      goldStars: this.current.goldStars + delta,
+      lifetimeStarsEarned: this.current.lifetimeStarsEarned + delta,
+    });
   }
 
   setShuffleUnlocked(enabled: boolean): boolean {
@@ -104,10 +174,34 @@ export class CareerStore {
     this.commit({ ...this.current, unseenSkins: [] });
   }
 
+  markLockerSeen() {
+    if (!this.current.unseenSkins.length && !this.current.unseenShrines.length && !this.current.unseenCitations.length) {
+      return;
+    }
+    this.commit({
+      ...this.current,
+      unseenSkins: [],
+      unseenShrines: [],
+      unseenCitations: [],
+    });
+  }
+
   unlockAll() {
     const unlockedCitations = CITATIONS.map((citation) => citation.id);
+    const ownedSkins = GARY_SKINS.map((skin) => skin.id);
+    const ownedPowerFx = DIVINE_FX_THEMES.map((fx) => fx.id);
+    const ownedShrines = SHRINE_MONUMENTS.map((shrine) => shrine.id);
     const unseenSkins = GARY_SKINS.filter((skin) => skin.id !== 'classic').map((skin) => skin.id);
-    this.commit({ ...this.current, unlockedCitations, unseenSkins });
+    this.commit({
+      ...this.current,
+      unlockedCitations,
+      ownedSkins,
+      ownedPowerFx,
+      ownedShrines,
+      unseenSkins,
+      goldStars: Math.max(this.current.goldStars, 999),
+      lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
+    });
   }
 
   reset() {
@@ -116,7 +210,17 @@ export class CareerStore {
 
   private load(): CareerState {
     try {
-      return parseCareerState(localStorage.getItem(CAREER_STORAGE_KEY));
+      const raw = localStorage.getItem(CAREER_STORAGE_KEY);
+      const parsed = parseCareerState(raw);
+      // Persist upgraded v1 → v2 saves immediately so the one-time migration flag sticks.
+      if (raw !== null && !raw.includes('"v2Migrated":true')) {
+        try {
+          localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(parsed));
+        } catch {
+          // Ignore storage write errors when storage is unavailable.
+        }
+      }
+      return parsed;
     } catch {
       return emptyCareerState();
     }

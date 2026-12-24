@@ -348,3 +348,19 @@ test('Atmosphere exposes a 0..1 dusk factor only for Sunset Sprint twilight', ()
   atmo.sample(500);
   assert.equal(atmo.dusk, 0);
 });
+
+
+test('Fx win celebration spawns gold confetti and recycles every pooled particle cleanly', () => {
+  withFakeDom(() => {
+    const scene = new THREE.Scene();
+    const fx = new Fx(scene);
+    const sim = new Sim({ levelId: 'tutorial', seed: SEED });
+    const group = scene.getObjectByName('fx');
+    assert.ok(group);
+    const baseline = group.children.length;
+    fx.onEvents([{ type: 'win', seconds: 12 }], sim);
+    assert.ok(group.children.length >= baseline + 20, 'win should burst rays, golden rise, and confetti chips');
+    for (let i = 0; i < 100; i++) fx.update(0.05, sim);
+    assert.equal(group.children.length, baseline, 'all win particles should be released back to the pool');
+  });
+});

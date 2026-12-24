@@ -1,7 +1,9 @@
 import * as THREE from 'three';
+import type { PowerFxId } from '../sim/citations';
 import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
+import { getPowerFxRecipe } from './power-fx-themes';
 import { getTheme } from './themes';
 
 interface Puff {
@@ -82,6 +84,7 @@ export class Fx {
   private puffMatPool: THREE.MeshToonMaterial[] = [];
   private basicMatPool: THREE.MeshBasicMaterial[] = [];
   private quality: 'low' | 'medium' | 'high' = 'high';
+  private powerFxId: PowerFxId = 'classic';
   private breathMesh: THREE.InstancedMesh;
   private breathSlots = Array.from({ length: BREATH_POOL }, () => ({
     active: false,
@@ -122,6 +125,10 @@ export class Fx {
       this.breathMesh.count = 0;
       for (const s of this.breathSlots) s.active = false;
     }
+  }
+
+  setPowerFxTheme(id: PowerFxId) {
+    this.powerFxId = id;
   }
 
   private acquirePuffMaterial(color: number) {
@@ -240,8 +247,10 @@ export class Fx {
   }
 
   gust(x: number, y: number, dx: number, dy: number, strength: number) {
+    const recipe = getPowerFxRecipe(this.powerFxId);
+    const streaks = recipe.gustStreaks;
     for (let i = 0; i < 7; i++) {
-      const mat = this.acquireBasicMaterial(0xeaffff, 0.85);
+      const mat = this.acquireBasicMaterial(streaks[i % streaks.length], 0.85);
       const mesh = new THREE.Mesh(streakGeo, mat);
       const off = (i - 3) * 0.35;
       mesh.position.set(x - dy * off - dx * 1.2, y + dx * off - dy * 1.2, 0.8 + (Math.random() - 0.5));
@@ -249,6 +258,31 @@ export class Fx {
       mesh.scale.set(.6 + strength * .1 + .2 * (i % 3), i % 2 ? 1 : -1, 1);
       this.streaks.push({ mesh, vel: new THREE.Vector3(dx, dy, 0).multiplyScalar(6 + strength), life: 0 });
       this.group.add(mesh);
+    }
+    if (recipe.gustChipCount > 0 && recipe.gustChips.length > 0) {
+      const count = reducedMotionEnabled ? Math.max(2, Math.ceil(recipe.gustChipCount / 2)) : recipe.gustChipCount;
+      for (let i = 0; i < count; i++) {
+        const col = recipe.gustChips[i % recipe.gustChips.length];
+        const mat = this.acquireBasicMaterial(col, 0.92);
+        const mesh = new THREE.Mesh(chipGeo, mat);
+        const off = (Math.random() - 0.5) * 1.8;
+        mesh.position.set(x - dy * off - dx * 0.6, y + dx * off - dy * 0.6, 0.85 + (Math.random() - 0.5) * 0.6);
+        mesh.scale.set(0.55, 0.32, 0.55);
+        mesh.rotation.z = Math.random() * Math.PI * 2;
+        this.group.add(mesh);
+        this.streaks.push({
+          mesh,
+          vel: new THREE.Vector3(
+            dx * (4.5 + strength * 0.7) + (Math.random() - 0.5) * 1.4,
+            dy * (4.5 + strength * 0.7) + (Math.random() - 0.3) * 1.6,
+            0,
+          ),
+          life: 0,
+          maxLife: 0.55 + Math.random() * 0.25,
+          gravity: this.powerFxId === 'sakura' ? 1.8 : 0.8,
+        });
+      }
+      this.puff(x, y, 0.45, reducedMotionEnabled ? 2 : 3, recipe.gustPuff, 1.5);
     }
   }
 
@@ -280,10 +314,25 @@ export class Fx {
     this.goldenRise(x, y - 0.1, 5, 2.2);
   }
 
-  private burst(x: number, y: number, kind: 'stone' | 'light') {
+  private burst(
+    x: number,
+    y: number,
+    kind: 'stone' | 'light',
+    stonePalette?: { ring: number; chips: readonly [number, number] },
+  ) {
     const stone = kind === 'stone';
     for (let i = 0; i < 10; i++) {
-      const color = stone ? (i % 2 ? 0x995a39 : 0xe2a760) : (i % 2 ? 0xffe356 : 0xffffdf);
+      const color = stone
+        ? stonePalette
+          ? i === 0
+            ? stonePalette.ring
+            : stonePalette.chips[i % 2]
+          : i % 2
+            ? 0x995a39
+            : 0xe2a760
+        : i % 2
+          ? 0xffe356
+          : 0xffffdf;
       const mat = this.acquireBasicMaterial(color, 1);
       const mesh = new THREE.Mesh(i ? chipGeo : stone ? impactGeo : rayGeo, mat);
       const vel = new THREE.Vector3();
@@ -302,8 +351,33 @@ export class Fx {
     }
   }
 
+  /** Brief golden ray + cream puff marking Gary's fresh Base Camp deployment. */
+  deployPulse(simX: number, simY: number) {
+    const x = toX(simX);
+    const y = toY(simY);
+    this.burst(x, y, 'light');
+    this.puff(x, y + 0.1, 0.25, reducedMotionEnabled ? 2 : 5, 0xfff3c4, 1.4);
+  }
+
   private synergyBurst(x: number, y: number, kind: SynergyKind) {
     const rnd = (n: number) => (Math.random() - 0.5) * n;
+    const themed = this.powerFxId !== 'classic' ? getPowerFxRecipe(this.powerFxId) : null;
+    if (themed) {
+      const [c0, c1, c2] = themed.synergy;
+      this.spark(x, y, impactGeo, c0, 0, 0, 0, 0.5);
+      if (kind === 'lightningRod' || kind === 'staticCushion') {
+        for (let i = 0; i < 2; i++) {
+          this.spark(x, y, rayGeo, i ? c0 : c2, rnd(2), 0, 0, 0.28, i ? 0.65 : -0.65, 0.35, 1.1);
+        }
+      }
+      const chipCount = reducedMotionEnabled ? 6 : 11;
+      for (let i = 0; i < chipCount; i++) {
+        const col = i % 3 === 0 ? c0 : i % 3 === 1 ? c1 : c2;
+        this.spark(x + rnd(0.9), y + 0.15 + rnd(0.3), chipGeo, col, rnd(7.5), 3 + Math.random() * 5, 22, 0.44 + Math.random() * 0.12);
+      }
+      this.puff(x, y + 0.15, 0.35, reducedMotionEnabled ? 3 : 5, c1, 1.8);
+      return;
+    }
     if (kind === 'bullseye') {
       this.spark(x, y, impactGeo, 0xffe356, 0, 0, 0, 0.5);
       for (let i = 0; i < 9; i++) {
@@ -427,16 +501,34 @@ export class Fx {
           this.gust(toX(e.x), toY(e.y), e.dx, -e.dy, e.strength);
           break;
         }
-        case 'boulderLanded':
-          this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5);
-          if (e.god) this.burst(toX(e.x), toY(e.y)-.4, 'stone');
+        case 'boulderLanded': {
+          const recipe = getPowerFxRecipe(this.powerFxId);
+          this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5, e.god ? recipe.boulder.impactDust : 0xd9c8aa);
+          if (e.god) {
+            this.burst(
+              toX(e.x),
+              toY(e.y) - 0.4,
+              'stone',
+              this.powerFxId !== 'classic'
+                ? { ring: recipe.boulder.impactRing, chips: recipe.boulder.impactChips }
+                : undefined,
+            );
+          }
           if (e.god) this.shakeAmount = Math.max(this.shakeAmount, 0.25);
           this.foliageBurst(sim, e.x);
           break;
-        case 'pillar':
-          this.burst(toX(e.x), toY(e.y), 'stone');
-          this.puff(toX(e.x), toY(e.y), 0, 8);
+        }
+        case 'pillar': {
+          const pillarFx = getPowerFxRecipe(this.powerFxId).pillar;
+          this.burst(
+            toX(e.x),
+            toY(e.y),
+            'stone',
+            pillarFx ? { ring: pillarFx.ghost, chips: pillarFx.chips } : undefined,
+          );
+          this.puff(toX(e.x), toY(e.y), 0, 8, pillarFx ? pillarFx.dust : 0xd9c8aa);
           break;
+        }
         case 'lightning':
           this.puff(toX(e.x), toY(e.y), 0.4, 6, 0xfff3a0, 2.4);
           this.shakeAmount = Math.max(this.shakeAmount, 0.35);
@@ -458,6 +550,37 @@ export class Fx {
           this.burst(toX(e.x), toY(e.y)-.8, 'light');
           this.puff(toX(e.x), toY(e.y), 0, 8, 0xffffff, 1.5);
           break;
+        case 'win': {
+          const gx = toX(sim.gary.x);
+          const gy = toY(sim.gary.y);
+          this.burst(gx, gy, 'light');
+          this.goldenRise(gx, gy - 0.1, reducedMotionEnabled ? 5 : 14, 4.0);
+          const colors = [0xffe36a, 0xfff6c2, 0xffc532, 0xfffbf0];
+          const count = reducedMotionEnabled ? 8 : 22;
+          for (let i = 0; i < count; i++) {
+            const mat = this.acquireBasicMaterial(colors[i % colors.length], 0.95);
+            const mesh = new THREE.Mesh(chipGeo, mat);
+            mesh.position.set(
+              gx + (Math.random() - 0.5) * 1.4,
+              gy + 0.2 + Math.random() * 0.5,
+              0.75 + (Math.random() - 0.5) * 0.6,
+            );
+            mesh.scale.setScalar(0.34 + Math.random() * 0.3);
+            this.group.add(mesh);
+            this.streaks.push({
+              mesh,
+              vel: new THREE.Vector3(
+                (Math.random() - 0.5) * 5,
+                3.2 + Math.random() * 4.5,
+                (Math.random() - 0.5) * 1.4,
+              ),
+              life: 0,
+              maxLife: 0.8 + Math.random() * 0.4,
+              gravity: 8.5,
+            });
+          }
+          break;
+        }
         case 'thud': {
           // Ragdoll bounce: dust, a bit of shake, and the odd small splat where he lands.
           const x = toX(e.x);
@@ -521,17 +644,19 @@ export class Fx {
           this.spark(toX(e.x), toY(e.y) + 0.1, impactGeo, 0xbfeaff, 0, 0, 0, 0.32, 0, 1, 1, 0.5);
           break;
         case 'nimbusSpawn': {
+          const nimbusFx = getPowerFxRecipe(this.powerFxId).nimbus;
           const nx = toX(e.x);
           const ny = toY(e.y);
-          this.puff(nx, ny, 0.25, reducedMotionEnabled ? 4 : 8, 0xfffbf0, 1.8);
-          this.spark(nx, ny, impactGeo, 0xffdf70, 0, 0, 0, 0.36, 0, 1, 1, 0.45);
+          this.puff(nx, ny, 0.25, reducedMotionEnabled ? 4 : 8, nimbusFx.puff, 1.8);
+          this.spark(nx, ny, impactGeo, nimbusFx.ring, 0, 0, 0, 0.36, 0, 1, 1, 0.45);
           break;
         }
         case 'nimbusBounce': {
+          const nimbusFx = getPowerFxRecipe(this.powerFxId).nimbus;
           const nx = toX(e.x);
           const ny = toY(e.y);
-          this.puff(nx, ny + 0.1, 0.3, reducedMotionEnabled ? 4 : 7, e.electrified ? 0x9ef4ff : 0xfffbf0, 2.2);
-          this.spark(nx, ny, impactGeo, e.electrified ? 0x5ef2ff : 0xffd966, 0, 0.3, 0, 0.38, 0, 1, 1, 0.5);
+          this.puff(nx, ny + 0.1, 0.3, reducedMotionEnabled ? 4 : 7, e.electrified ? 0x9ef4ff : nimbusFx.puff, 2.2);
+          this.spark(nx, ny, impactGeo, e.electrified ? 0x5ef2ff : nimbusFx.ring, 0, 0.3, 0, 0.38, 0, 1, 1, 0.5);
           break;
         }
         case 'alleyOop': {

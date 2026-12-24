@@ -1,9 +1,11 @@
 import * as THREE from 'three';
+import type { PowerFxId } from '../sim/citations';
 import type { Pillar } from '../sim/powers';
 import { POWERS, SYNERGY } from '../sim/config';
 import { toLen, toX, toY } from './coords';
 import { DEFAULT_BIOME_MAP, type Biome, type BiomeMap, type BiomePalette } from './biomes';
 import { part, toon } from './materials';
+import { getPowerFxRecipe } from './power-fx-themes';
 
 /** The collapse warning (cracks, glow, timer bar, falling pebbles) starts this long before a pillar sinks. */
 const WARN_MS = 1600;
@@ -30,10 +32,21 @@ const CRACKS = [
 // the page was reloaded. Only the materials a pillar tints during its warning are its own (see clear()).
 const CRACK_SHAPES = CRACKS.map(([, , len]) => new THREE.BoxGeometry(len, 0.055, 0.02));
 const PEBBLE_SHAPE = new THREE.DodecahedronGeometry(0.08, 0);
+const CAP_ACCENT_SHAPE = new THREE.DodecahedronGeometry(0.075, 0);
 const BOLT_SHAPE = new THREE.BoxGeometry(0.055, 0.48, 0.045);
 const BAR_BACK_MAT = new THREE.MeshBasicMaterial({ color: 0x1b1d2b });
 const GHOST_MAT = new THREE.LineBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.8 });
+const ghostMatCache = new Map<number, THREE.LineBasicMaterial>([[0xfff3a0, GHOST_MAT]]);
 const shapesByWidth = new Map<number, ReturnType<typeof makeShapes>>();
+
+function ghostMatFor(color: number): THREE.LineBasicMaterial {
+  let mat = ghostMatCache.get(color);
+  if (!mat) {
+    mat = new THREE.LineBasicMaterial({ color, transparent: true, opacity: 0.85 });
+    ghostMatCache.set(color, mat);
+  }
+  return mat;
+}
 
 /** Symmetric 8-vertex chamfered rectangle so stone pillars read carved rather than blocky. */
 function chamferedRectShape(w: number, d: number, bevel: number) {
@@ -95,7 +108,10 @@ interface PillarParts {
   ghost: THREE.LineSegments;
   rockMat: THREE.MeshToonMaterial;
   grassMat: THREE.MeshToonMaterial;
+  baseRockEmissive: THREE.Color;
   baseCapEmissive: THREE.Color;
+  simX: number;
+  capAccents: THREE.Mesh[];
   cracks: THREE.Group;
   timerBar: THREE.Group;
   timerFill: THREE.Mesh;
@@ -112,10 +128,51 @@ interface PillarParts {
 export class PillarView {
   private pillars = new Map<number, PillarParts>();
   private live = new Set<number>();
+  private powerFxId: PowerFxId = 'classic';
+  private lastBiomes: BiomeMap = DEFAULT_BIOME_MAP;
 
   constructor(private parent: THREE.Object3D) {}
 
+  setPowerFxTheme(id: PowerFxId) {
+    if (this.powerFxId === id) return;
+    this.powerFxId = id;
+    for (const v of this.pillars.values()) {
+      this.applyThemeToPillar(v, this.lastBiomes);
+    }
+  }
+
+  private applyThemeToPillar(v: PillarParts, biomes: BiomeMap) {
+    const pillarFx = getPowerFxRecipe(this.powerFxId).pillar;
+    if (pillarFx) {
+      v.rockMat.color.setHex(pillarFx.rock);
+      v.baseRockEmissive.setHex(pillarFx.rockEmissive);
+      v.grassMat.color.setHex(pillarFx.cap);
+      v.baseCapEmissive.setHex(pillarFx.capEmissive);
+      v.ghost.material = ghostMatFor(pillarFx.ghost);
+      const pebMat = toon(pillarFx.pebble);
+      for (const pb of v.pebbles) pb.material = pebMat;
+      const showAccents = pillarFx.capAccent !== undefined;
+      const accentMat = showAccents ? toon(pillarFx.capAccent!) : null;
+      for (const acc of v.capAccents) {
+        acc.visible = showAccents;
+        if (accentMat) acc.material = accentMat;
+      }
+    } else {
+      biomes.color(v.simX, PILLAR_ROCK, v.rockMat.color);
+      v.baseRockEmissive.setRGB(0, 0, 0);
+      biomes.color(v.simX, PILLAR_CAP, v.grassMat.color);
+      v.baseCapEmissive.copy(SNOW_CAP_GLOW).multiplyScalar(biomes.blendAt(v.simX).ridge);
+      v.ghost.material = GHOST_MAT;
+      const pebMat = toon(PILLAR_PEBBLE[biomes.at(v.simX)]);
+      for (const pb of v.pebbles) pb.material = pebMat;
+      for (const acc of v.capAccents) acc.visible = false;
+    }
+    v.rockMat.emissive.copy(v.baseRockEmissive);
+    v.grassMat.emissive.copy(v.baseCapEmissive);
+  }
+
   update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
+    this.lastBiomes = biomes;
     const live = this.live;
     live.clear();
     const cfg = POWERS.earth;
@@ -128,17 +185,28 @@ export class PillarView {
         const mesh = new THREE.Group();
         const rock = part(shapes.rock, PILLAR_ROCK[0], { outline: 0.03 });
         const rockMat = (rock.material as THREE.MeshToonMaterial).clone();
-        biomes.color(p.x, PILLAR_ROCK, rockMat.color);
         rock.material = rockMat;
         rock.position.y = -0.5;
         rock.name = 'rock';
         const grass = part(shapes.grass, PILLAR_CAP[0], { outline: 0.02 });
         const grassMat = (grass.material as THREE.MeshToonMaterial).clone();
-        biomes.color(p.x, PILLAR_CAP, grassMat.color);
-        const baseCapEmissive = SNOW_CAP_GLOW.clone().multiplyScalar(biomes.blendAt(p.x).ridge);
-        grassMat.emissive.copy(baseCapEmissive);
         grass.material = grassMat;
         grass.position.y = -0.06;
+
+        // Optional decorative cap chips for themed pillars (e.g. Sakura petals, Volcanic embers, Inkpop trim).
+        const capAccents: THREE.Mesh[] = [];
+        for (const [ax, az, sc] of [
+          [-w * 0.28, 0.72, 1.0],
+          [w * 0.22, 0.56, 0.85],
+          [0.02, 0.88, 0.9],
+        ] as const) {
+          const acc = part(CAP_ACCENT_SHAPE, 0xff8fb8, { outline: 0.014, castShadow: false });
+          acc.position.set(ax, 0.045, az);
+          acc.scale.set(sc * 1.15, sc * 0.55, sc * 1.15);
+          acc.visible = false;
+          mesh.add(acc);
+          capAccents.push(acc);
+        }
 
         // Jagged fracture cracks on the front face, revealed as the pillar is about to collapse.
         const cracks = new THREE.Group();
@@ -181,7 +249,26 @@ export class PillarView {
 
         mesh.add(rock, grass, cracks, timerBar, bolts);
         const ghost = new THREE.LineSegments(shapes.ghost, GHOST_MAT);
-        v = { mesh, ghost, rockMat, grassMat, baseCapEmissive, cracks, timerBar, timerFill, timerMat, pebbles, bolts, boltMat };
+        const baseRockEmissive = new THREE.Color(0x000000);
+        const baseCapEmissive = new THREE.Color(0x000000);
+        v = {
+          mesh,
+          ghost,
+          rockMat,
+          grassMat,
+          baseRockEmissive,
+          baseCapEmissive,
+          simX: p.x,
+          capAccents,
+          cracks,
+          timerBar,
+          timerFill,
+          timerMat,
+          pebbles,
+          bolts,
+          boltMat,
+        };
+        this.applyThemeToPillar(v, biomes);
         this.pillars.set(p.id, v);
         this.parent.add(mesh, ghost);
       }
@@ -249,7 +336,7 @@ export class PillarView {
         v.mesh.scale.x = 1 + (0.03 + warnFrac * 0.06) * pulse;
         v.bolts.visible = false;
       } else {
-        v.rockMat.emissive.setRGB(0, 0, 0);
+        v.rockMat.emissive.copy(v.baseRockEmissive);
         v.grassMat.emissive.copy(v.baseCapEmissive);
         v.mesh.scale.x = 1;
         v.bolts.visible = false;

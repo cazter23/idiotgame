@@ -1,5 +1,12 @@
 import type { SprintSplitDef } from '../sim/level';
-import { CITATIONS, GARY_SKINS, type CitationId, type GarySkinId } from '../sim/citations';
+import {
+  CITATIONS,
+  citationTrophyLabel,
+  type CitationId,
+  type ClimbStarPayout,
+  type GarySkinId,
+  type ShrineMonumentId,
+} from '../sim/citations';
 import type { PowerKind } from '../sim/powers';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
@@ -31,30 +38,49 @@ export const BESTS_KEY = 'keep-gary-alive:run-records';
 
 export interface RunSummaryHooks {
   onEquipSkin: (skinId: GarySkinId) => boolean;
+  onEquipShrine?: (shrineId: ShrineMonumentId) => boolean;
   onOpenWardrobe: () => void;
   getEquippedSkin?: () => GarySkinId;
+  getEquippedShrine?: () => ShrineMonumentId;
 }
 
 export class RunSummary {
   private bestsByLevel: RecordsByLevel = {};
   private sprintBestsByLevel: SprintRecordsByLevel = {};
   private latestUnlocks: CitationId[] = [];
+  private latestStipend: ClimbStarPayout | null = null;
+  private stipendStrip: HTMLElement | null = null;
   private unlockStrip: HTMLElement | null = null;
   private equipButtons: Array<{ skinId: GarySkinId; button: HTMLButtonElement }> = [];
+  private shrineEquipButtons: Array<{ shrineId: ShrineMonumentId; button: HTMLButtonElement }> = [];
 
   constructor(private root: HTMLElement, private hooks: RunSummaryHooks = {
     onEquipSkin: () => false,
     onOpenWardrobe: () => {},
   }) {}
 
-  setLatestUnlocks(ids: readonly CitationId[]) {
+  setLatestUnlocks(ids: readonly CitationId[], stipend?: ClimbStarPayout | null) {
     this.latestUnlocks = [...ids];
+    if (stipend !== undefined) this.latestStipend = stipend;
+    this.renderLatestUnlocks();
+  }
+
+  setLatestStipend(stipend: ClimbStarPayout | null) {
+    this.latestStipend = stipend;
     this.renderLatestUnlocks();
   }
 
   syncEquippedSkin(equippedSkin: GarySkinId) {
     for (const { skinId, button } of this.equipButtons) {
       const equipped = skinId === equippedSkin;
+      button.textContent = equipped ? 'Equipped ✓' : 'Equip';
+      button.disabled = equipped;
+    }
+  }
+
+  syncEquippedShrine(equippedShrine: ShrineMonumentId) {
+    for (const { shrineId, button } of this.shrineEquipButtons) {
+      const equipped = shrineId === equippedShrine;
       button.textContent = equipped ? 'Equipped ✓' : 'Equip';
       button.disabled = equipped;
     }
@@ -318,9 +344,54 @@ export class RunSummary {
   }
 
   private renderLatestUnlocks() {
+    this.stipendStrip?.remove();
+    this.stipendStrip = null;
     this.unlockStrip?.remove();
     this.unlockStrip = null;
     this.equipButtons = [];
+    this.shrineEquipButtons = [];
+
+    if (this.latestStipend && this.latestStipend.total > 0) {
+      const stipend = document.createElement('section');
+      stipend.className = 'summary-stipend';
+      stipend.setAttribute('aria-label', 'Heaven HR Stipend');
+      this.stipendStrip = stipend;
+
+      const head = document.createElement('div');
+      head.className = 'summary-stipend-head';
+      const label = document.createElement('span');
+      label.className = 'summary-stipend-label';
+      label.textContent = 'HR Stipend';
+      const total = document.createElement('b');
+      total.className = 'summary-stipend-total';
+      total.textContent = `+${this.latestStipend.total} ★ Earned`;
+      head.append(label, total);
+
+      const chips = document.createElement('div');
+      chips.className = 'summary-stipend-chips';
+      for (const item of this.latestStipend.items) {
+        const chip = document.createElement('span');
+        chip.className = 'summary-stipend-chip';
+        chip.textContent = `${item.label} +${item.stars}`;
+        chips.appendChild(chip);
+      }
+      stipend.append(head, chips);
+
+      if (!this.latestUnlocks.length) {
+        const footer = document.createElement('div');
+        footer.className = 'summary-stipend-footer';
+        const openLocker = document.createElement('button');
+        openLocker.type = 'button';
+        openLocker.className = 'pause-action summary-wardrobe-btn summary-locker-link';
+        openLocker.textContent = 'Open Locker';
+        openLocker.addEventListener('click', () => this.hooks.onOpenWardrobe());
+        footer.appendChild(openLocker);
+        stipend.appendChild(footer);
+      }
+
+      this.root.appendChild(stipend);
+    }
+
     if (!this.latestUnlocks.length) return;
     const strip = document.createElement('section');
     strip.className = 'summary-unlocks';
@@ -330,44 +401,71 @@ export class RunSummary {
     heading.className = 'summary-unlocks-title';
     heading.textContent = this.latestUnlocks.length === 1 ? 'New Heaven HR Citation!' : 'New Heaven HR Citations!';
     strip.appendChild(heading);
-    const equippedNow = this.hooks.getEquippedSkin?.();
+
+    const equippedSkinNow = this.hooks.getEquippedSkin?.();
+    const equippedShrineNow = this.hooks.getEquippedShrine?.();
     for (const id of this.latestUnlocks) {
       const citation = CITATIONS.find((entry) => entry.id === id);
       if (!citation) continue;
-      const skinName = GARY_SKINS.find((skin) => skin.id === citation.skinId)?.name ?? citation.skinId;
+      const trophyName = citationTrophyLabel(citation);
       const card = document.createElement('div');
       card.className = 'summary-unlock-card';
       card.dataset.citationId = id;
+
       const copy = document.createElement('span');
       copy.className = 'summary-unlock-copy';
       const title = document.createElement('b');
-      title.textContent = citation.title;
+      title.textContent = `${citation.title} · +${citation.rewardStars} ★`;
       const unlocked = document.createElement('small');
-      unlocked.textContent = `Unlocked: ${skinName}`;
+      unlocked.textContent = trophyName ? `Unlocked Trophy: ${trophyName}` : citation.description;
       copy.append(title, unlocked);
-      const equip = document.createElement('button');
-      equip.type = 'button';
-      equip.className = 'settings-mini-btn summary-equip-btn';
-      equip.dataset.equipSkin = citation.skinId;
-      const alreadyEquipped = equippedNow === citation.skinId;
-      equip.textContent = alreadyEquipped ? 'Equipped ✓' : 'Equip';
-      equip.disabled = alreadyEquipped;
-      equip.setAttribute('aria-label', `Equip ${skinName}`);
-      equip.addEventListener('click', () => {
-        if (this.hooks.onEquipSkin(citation.skinId)) {
-          this.syncEquippedSkin(citation.skinId);
-        }
-      });
-      this.equipButtons.push({ skinId: citation.skinId, button: equip });
-      card.append(copy, equip);
+      card.appendChild(copy);
+
+      if (citation.trophyReward?.kind === 'skin') {
+        const skinId = citation.trophyReward.id;
+        const equip = document.createElement('button');
+        equip.type = 'button';
+        equip.className = 'settings-mini-btn summary-equip-btn';
+        equip.dataset.equipSkin = skinId;
+        const alreadyEquipped = equippedSkinNow === skinId;
+        equip.textContent = alreadyEquipped ? 'Equipped ✓' : 'Equip';
+        equip.disabled = alreadyEquipped;
+        equip.setAttribute('aria-label', `Equip ${trophyName ?? skinId}`);
+        equip.addEventListener('click', () => {
+          if (this.hooks.onEquipSkin(skinId)) {
+            this.syncEquippedSkin(skinId);
+          }
+        });
+        this.equipButtons.push({ skinId, button: equip });
+        card.appendChild(equip);
+      } else if (citation.trophyReward?.kind === 'shrine' && this.hooks.onEquipShrine) {
+        const shrineId = citation.trophyReward.id;
+        const equip = document.createElement('button');
+        equip.type = 'button';
+        equip.className = 'settings-mini-btn summary-equip-btn';
+        equip.dataset.equipShrine = shrineId;
+        const alreadyEquipped = equippedShrineNow === shrineId;
+        equip.textContent = alreadyEquipped ? 'Equipped ✓' : 'Equip';
+        equip.disabled = alreadyEquipped;
+        equip.setAttribute('aria-label', `Equip ${trophyName ?? shrineId}`);
+        equip.addEventListener('click', () => {
+          if (this.hooks.onEquipShrine?.(shrineId)) {
+            this.syncEquippedShrine(shrineId);
+          }
+        });
+        this.shrineEquipButtons.push({ shrineId, button: equip });
+        card.appendChild(equip);
+      }
+
       strip.appendChild(card);
     }
-    const wardrobe = document.createElement('button');
-    wardrobe.type = 'button';
-    wardrobe.className = 'pause-action summary-wardrobe-btn';
-    wardrobe.textContent = 'Wardrobe';
-    wardrobe.addEventListener('click', () => this.hooks.onOpenWardrobe());
-    strip.appendChild(wardrobe);
+
+    const locker = document.createElement('button');
+    locker.type = 'button';
+    locker.className = 'pause-action summary-wardrobe-btn';
+    locker.textContent = 'Open Locker';
+    locker.addEventListener('click', () => this.hooks.onOpenWardrobe());
+    strip.appendChild(locker);
     this.root.appendChild(strip);
   }
 

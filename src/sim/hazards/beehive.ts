@@ -6,6 +6,7 @@ import { Bear } from './bear';
 import { Goat } from './goat';
 import { RollingBoulder } from './boulder';
 import { GrowingSnowball } from './snowball';
+import { awardSynergy } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 export type BeehiveState = 'hanging' | 'poking' | 'swarm' | 'sabotage' | 'scattered' | 'knocked';
@@ -117,9 +118,7 @@ export class Beehive implements Hazard {
     this.endedAt = now;
     this.ctx.emit({ type: 'hiveKnock', x: this.def.x, y: this.hiveY });
     if (directGodHit) {
-      const refund = this.ctx.powers.refund(SYNERGY.bullseyeRefund);
-      this.ctx.emit({ type: 'synergy', kind: 'bullseye', x: this.def.x, y: this.hiveY, refund });
-      this.ctx.message(`Bullseye! +${refund} Faith`);
+      awardSynergy(this.ctx, 'bullseye', this.def.x, this.hiveY, SYNERGY.bullseyeRefund, 'Bullseye');
     } else {
       this.ctx.message('The beehive is knocked clean off the branch!');
     }
@@ -161,9 +160,7 @@ export class Beehive implements Hazard {
       else v.daze(now, 'Angry bees swarm the goat!');
     }
     const p = target.lurePoint();
-    const refund = this.ctx.powers.refund(SYNERGY.beeSabotageRefund);
-    this.ctx.emit({ type: 'synergy', kind: 'beeSabotage', x: p.x, y: p.y, refund });
-    this.ctx.message(`Bee Sabotage! +${refund} Faith`);
+    awardSynergy(this.ctx, 'beeSabotage', p.x, p.y, SYNERGY.beeSabotageRefund, 'Bee Sabotage');
   }
 
   private redirectTarget(now: number, dx: number, dy: number): Bear | Goat | null {

@@ -6,6 +6,15 @@ import { challenges } from '../src/ui/challenges';
 import { dispatchWatermark, hazardBadgeIcon, renderLevelPoster } from '../src/ui/level-posters';
 import { LEVELS, getLevel } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
+import {
+  LAST_LEVEL_STORAGE_KEY,
+  LAST_MODE_STORAGE_KEY,
+  LAST_SPRINT_OFFICIAL_STORAGE_KEY,
+  defaultSelectedMode,
+  defaultSprintOfficial,
+  parseSavedMode,
+  parseSavedSprintOfficial,
+} from '../src/ui/level-select';
 import { RunSummary } from '../src/ui/run-summary';
 import { SettingsStore } from '../src/ui/settings';
 import { FakeElement, installFakeDom } from './fake-dom';
@@ -46,6 +55,18 @@ function byText(root: FakeElement, tag: string, text: string): FakeElement | nul
   walk(root, (node) => {
     if (!found && node.tag === tag && node.textContent === text) found = node;
   });
+  return found;
+}
+
+function modeButton(root: FakeElement, mode: string): FakeElement {
+  const found = allByClass(root, 'mode-btn').find((button) => button.dataset.mode === mode);
+  assert.ok(found, `missing mode button ${mode}`);
+  return found;
+}
+
+function officialButton(root: FakeElement, official: string): FakeElement {
+  const found = allByClass(root, 'official-btn').find((button) => button.dataset.official === official);
+  assert.ok(found, `missing official button ${official}`);
   return found;
 }
 
@@ -326,6 +347,20 @@ test('Pause shows the travel-poster loading screen, blocks dismiss until ready, 
       allByClass(overlay, 'll-hazard-chip').map((chip) => chip.textContent),
       [...caseFile.hazards],
     );
+    // Left column owns the mountain dossier and forecast; right column owns the dispatch ticket.
+    const story = byClass(overlay, 'll-story');
+    const dispatch = byClass(overlay, 'll-dispatch');
+    const hazards = byClass(overlay, 'll-hazards');
+    const loadoutRow = byClass(overlay, 'll-loadout-row');
+    const footer = byClass(overlay, 'll-footer');
+    assert.ok(story && dispatch && hazards && loadoutRow && footer);
+    assert.equal(story.contains(hazards), true, 'forecast belongs in the mountain dossier');
+    assert.equal(dispatch.contains(hazards), false, 'forecast should not sit in the dispatch stub');
+    assert.equal(dispatch.contains(loadoutRow), true, 'equipped kit belongs in the dispatch stub');
+    assert.equal(dispatch.contains(footer), true, 'progress and deploy controls belong in the dispatch stub');
+    for (const removed of ['ll-brand', 'll-alt-chip', 'll-sprint-tips']) {
+      assert.equal(byClass(overlay, removed), null, `${removed} should be removed`);
+    }
     const bar = byClass(overlay, 'll-bar');
     const progressWrap = byClass(overlay, 'll-progress-wrap');
     const deployWrap = byClass(overlay, 'll-deploy-wrap');
@@ -744,6 +779,526 @@ test('Challenges cards, reactive liability banner, clear all and stamped level p
     assert.equal(modSummary.textContent, 'Personal bests enabled');
     assert.equal(modBtn.classList.contains('has-active'), false);
     assert.equal(modBtn.textContent, 'Challenges');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('saved mode and Sprint-rule helpers prefer explicit URL overrides, then saved values, then defaults', () => {
+  assert.equal(parseSavedMode('casual'), 'casual');
+  assert.equal(parseSavedMode('sprint'), 'sprint');
+  for (const raw of [null, undefined, '', 'Sprint', 'official', 'sprint ']) {
+    assert.equal(parseSavedMode(raw), null);
+  }
+  assert.equal(parseSavedSprintOfficial('true'), true);
+  assert.equal(parseSavedSprintOfficial('false'), false);
+  for (const raw of [null, undefined, '', '1', '0', 'TRUE', 'practice']) {
+    assert.equal(parseSavedSprintOfficial(raw), null);
+  }
+  assert.equal(defaultSelectedMode('sprint', null), 'sprint');
+  assert.equal(defaultSelectedMode('sprint', undefined), 'sprint');
+  assert.equal(defaultSelectedMode('sprint', 'casual'), 'casual');
+  assert.equal(defaultSelectedMode('casual', 'sprint'), 'sprint');
+  assert.equal(defaultSelectedMode(null), 'casual');
+  assert.equal(defaultSelectedMode(null, 'sprint'), 'sprint');
+  assert.equal(defaultSprintOfficial(false, null), false);
+  assert.equal(defaultSprintOfficial(false, undefined), false);
+  assert.equal(defaultSprintOfficial(false, true), true);
+  assert.equal(defaultSprintOfficial(true, false), false);
+  assert.equal(defaultSprintOfficial(null), true);
+  assert.equal(defaultSprintOfficial(null, false), false);
+});
+
+test('cancelling the loading screen mid-load with Back returns to Pick a Mountain and ignores late completion', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const cues: string[] = [];
+    const container = new FakeElement('div');
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    let deployed = 0;
+    let reportProgress: ((pct: number, stage: number) => void) | undefined;
+    let isCancelled: (() => boolean) | undefined;
+    let resolvePrepare!: () => void;
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(true),
+      {
+        onCue: (cue) => { cues.push(cue); },
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: (_selected, _levelId, onProgress, _mode, _loadout, cancelled) => {
+          reportProgress = onProgress;
+          isCancelled = cancelled;
+          return new Promise<void>((resolve) => { resolvePrepare = resolve; });
+        },
+        onDeploy: () => { deployed++; },
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    byText(levels, 'button', `Climb ${getLevel('tutorial')!.name}`)!.trigger('click');
+
+    const overlay = byClass(container, 'level-loading')!;
+    assert.ok(overlay);
+    assert.equal(pause.isLoading, true);
+    assert.equal(menu.inert, true);
+    const footer = byClass(overlay, 'll-footer')!;
+    const back = byClass(overlay, 'll-back-btn')!;
+    assert.ok(footer.contains(back));
+    assert.equal(isCancelled?.(), false);
+    reportProgress?.(40, 1);
+
+    back.trigger('click');
+    assert.equal(byClass(container, 'level-loading'), null);
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(menu.inert, false);
+    assert.equal(pause.isLoading, false);
+    assert.equal(isCancelled?.(), true);
+
+    cues.length = 0;
+    reportProgress?.(100, 3);
+    resolvePrepare();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(byClass(container, 'level-loading'), null);
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(deployed, 0);
+    assert.equal(cues.includes('stamp'), false);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Escape cancels the loading screen mid-load without deploying or firing ready', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const container = new FakeElement('div');
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    let deployed = 0;
+    let resolvePrepare!: () => void;
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: () => new Promise<void>((resolve) => { resolvePrepare = resolve; }),
+        onDeploy: () => { deployed++; },
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    byClass(levels, 'primary')!.trigger('click');
+    assert.equal(pause.isLoading, true);
+    assert.ok(byClass(container, 'level-loading'));
+
+    dom.dispatchWindow('keydown', { key: 'Escape' });
+    assert.equal(byClass(container, 'level-loading'), null);
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(menu.inert, false);
+    assert.equal(pause.isLoading, false);
+
+    resolvePrepare();
+    await Promise.resolve();
+    await Promise.resolve();
+    assert.equal(deployed, 0);
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(byClass(container, 'level-loading'), null);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('cancelling after ready preserves Kit/mountain/mode, ignores focused Back activation and relaunches cleanly', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const prepared: Array<{
+      selected: Record<string, boolean>;
+      levelId: string;
+      mode?: string;
+      loadout?: readonly string[];
+    }> = [];
+    let deployed = 0;
+    const container = new FakeElement('div');
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: async (selected, levelId, onProgress, mode, loadout) => {
+          prepared.push({
+            selected: { ...selected },
+            levelId,
+            mode,
+            loadout: loadout ? [...loadout] : undefined,
+          });
+          onProgress(100, 3);
+        },
+        onDeploy: () => { deployed++; },
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    const blunder = getLevel('mt-blunder')!;
+    const blunderDot = allByClass(container, 'level-dot').find(
+      (dot) => dot.getAttribute('aria-label') === `Select ${blunder.name}`,
+    );
+    assert.ok(blunderDot);
+    blunderDot.trigger('click');
+    modeButton(levels, 'sprint').trigger('click');
+    officialButton(levels, 'false').trigger('click');
+    const nimbus = allByClass(levels, 'loadout-chip').find(
+      (chip) => chip.classList.contains('is-spot') && chip.textContent.includes('Nimbus'),
+    );
+    assert.ok(nimbus);
+    nimbus.trigger('click');
+
+    byText(levels, 'button', `Sprint ${blunder.name}`)!.trigger('click');
+    await Promise.resolve();
+    assert.equal(prepared.length, 1);
+    assert.ok(prepared[0].loadout?.includes('nimbus'));
+
+    const overlay = byClass(container, 'level-loading')!;
+    const deployWrap = byClass(overlay, 'll-deploy-wrap')!;
+    const deployBtn = byClass(overlay, 'll-deploy-btn')!;
+    const back = byClass(overlay, 'll-back-btn')!;
+    assert.equal(back.parentNode, deployWrap);
+    assert.equal(deployWrap.children.indexOf(back), deployWrap.children.indexOf(deployBtn) + 1);
+
+    // A focused Back button must prevent Space/Enter from deploying.
+    back.focus();
+    dom.dispatchWindow('keydown', { key: 'Enter', target: back });
+    dom.dispatchWindow('keydown', { key: ' ', target: back });
+    assert.equal(deployed, 0);
+    assert.equal(pause.isLoading, true);
+    assert.equal(byClass(container, 'level-loading'), overlay);
+
+    // Escape backs out once ready and preserves the picker state.
+    dom.dispatchWindow('keydown', { key: 'Escape' });
+    assert.equal(byClass(container, 'level-loading'), null);
+    assert.equal(menu.dataset.view, 'levels');
+    assert.equal(menu.inert, false);
+    assert.equal(pause.isLoading, false);
+    assert.equal(menu.dataset.mode, 'sprint');
+    assert.equal(modeButton(levels, 'sprint').classList.contains('is-selected'), true);
+    assert.equal(officialButton(levels, 'false').classList.contains('is-selected'), true);
+    const selectedCard = allByClass(levels, 'level-card').find((card) => card.classList.contains('is-selected'));
+    assert.ok(selectedCard);
+    assert.equal(selectedCard.dataset.levelId, 'mt-blunder');
+
+    // Swap another Spot power (Earth replaces Boulder) and re-launch cleanly.
+    const earth = allByClass(levels, 'loadout-chip').find(
+      (chip) => chip.classList.contains('is-spot') && chip.textContent.includes('Earth'),
+    );
+    assert.ok(earth);
+    earth.trigger('click');
+    byText(levels, 'button', `Sprint ${blunder.name}`)!.trigger('click');
+    assert.equal(prepared.length, 2);
+    assert.equal(prepared[1].levelId, 'mt-blunder');
+    assert.equal(prepared[1].mode, 'sprint');
+    assert.ok(prepared[1].loadout?.includes('nimbus'));
+    assert.ok(prepared[1].loadout?.includes('earth'));
+    await Promise.resolve();
+  } finally {
+    dom.restore();
+  }
+});
+
+test('a ready Back button click cancels and backing out of mid-run Pause loading returns to Title', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const container = new FakeElement('div');
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: () => new Promise<void>(() => {}),
+        onDeploy: () => { throw new Error('must not deploy when cancelling'); },
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      false,
+    );
+    const menu = byClass(container, 'pause-menu')!;
+    byClass(container, 'pause-btn')!.trigger('click');
+    assert.equal(menu.dataset.view, 'menu');
+    byText(byClass(container, 'pause-view')!, 'button', 'Mountains')!.trigger('click');
+    assert.equal(menu.dataset.view, 'levels');
+
+    const levels = byClass(container, 'levels-view')!;
+    byClass(levels, 'primary')!.trigger('click');
+    assert.ok(byClass(container, 'level-loading'));
+    byClass(container, 'll-back-btn')!.trigger('click');
+    assert.equal(byClass(container, 'level-loading'), null);
+    assert.equal(menu.dataset.view, 'levels');
+
+    // Back from the picker must go to Title, not the stale mid-run pause menu.
+    byText(levels, 'button', 'Back')!.trigger('click');
+    assert.equal(menu.dataset.view, 'title');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Pick a Mountain persists mode, Sprint rule, and mountain across toTitle and re-entry', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const container = new FakeElement('div');
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => { throw new Error('sim not needed while browsing menus'); },
+      new SettingsStore(false),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    modeButton(levels, 'sprint').trigger('click');
+    officialButton(levels, 'false').trigger('click');
+    const blunder = getLevel('mt-blunder')!;
+    const blunderDot = allByClass(container, 'level-dot').find(
+      (dot) => dot.getAttribute('aria-label') === `Select ${blunder.name}`,
+    );
+    assert.ok(blunderDot);
+    blunderDot.trigger('click');
+    assert.equal(localStorage.getItem(LAST_MODE_STORAGE_KEY), 'sprint');
+    assert.equal(localStorage.getItem(LAST_SPRINT_OFFICIAL_STORAGE_KEY), 'false');
+    assert.equal(localStorage.getItem(LAST_LEVEL_STORAGE_KEY), 'mt-blunder');
+
+    (pause as unknown as { toTitle(): void }).toTitle();
+    assert.equal(menu.dataset.view, 'title');
+    assert.equal(menu.dataset.mode, 'sprint');
+
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const again = byClass(container, 'levels-view')!;
+    assert.equal(menu.dataset.mode, 'sprint');
+    assert.equal(modeButton(again, 'sprint').classList.contains('is-selected'), true);
+    assert.equal(officialButton(again, 'false').classList.contains('is-selected'), true);
+    const selected = allByClass(again, 'level-card').find((card) => card.classList.contains('is-selected'));
+    assert.ok(selected);
+    assert.equal(selected.dataset.levelId, 'mt-blunder');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('a fresh Pause restores saved Sunset Sprint Official with Iron Gary and saved mountain', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    localStorage.setItem(LAST_MODE_STORAGE_KEY, 'sprint');
+    localStorage.setItem(LAST_SPRINT_OFFICIAL_STORAGE_KEY, 'true');
+    localStorage.setItem(LAST_LEVEL_STORAGE_KEY, 'mt-blunder');
+    const prepared: Array<{ selected: Record<string, boolean>; levelId: string; mode?: string }> = [];
+    const container = new FakeElement('div');
+    new Pause(
+      container as unknown as HTMLElement,
+      () => { throw new Error('sim not needed while browsing menus'); },
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: async (selected, levelId, _progress, mode) => {
+          prepared.push({ selected: { ...selected }, levelId, mode });
+        },
+        onDeploy: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+    const menu = byClass(container, 'pause-menu')!;
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    assert.equal(menu.dataset.mode, 'sprint');
+    assert.equal(modeButton(levels, 'sprint').classList.contains('is-selected'), true);
+    assert.equal(officialButton(levels, 'true').classList.contains('is-selected'), true);
+    const selected = allByClass(levels, 'level-card').find((card) => card.classList.contains('is-selected'));
+    assert.ok(selected);
+    assert.equal(selected.dataset.levelId, 'mt-blunder');
+    const modBar = byClass(levels, 'level-modifiers')!;
+    assert.equal(modBar.classList.contains('is-official-sprint'), true);
+    assert.equal(byClass(levels, 'level-mod-label')!.textContent, 'Official Sprint');
+
+    byClass(levels, 'primary')!.trigger('click');
+    await Promise.resolve();
+    assert.equal(prepared.length, 1);
+    assert.equal(prepared[0].levelId, 'mt-blunder');
+    assert.equal(prepared[0].mode, 'sprint');
+    assert.equal(prepared[0].selected.ironGary, true);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('a fresh Pause restores saved Practice Sprint without forcing Iron Gary', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    localStorage.setItem(LAST_MODE_STORAGE_KEY, 'sprint');
+    localStorage.setItem(LAST_SPRINT_OFFICIAL_STORAGE_KEY, 'false');
+    localStorage.setItem(LAST_LEVEL_STORAGE_KEY, 'mt-wipeout');
+    const prepared: Array<{ selected: Record<string, boolean>; levelId: string; mode?: string }> = [];
+    const container = new FakeElement('div');
+    new Pause(
+      container as unknown as HTMLElement,
+      () => { throw new Error('sim not needed while browsing menus'); },
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onPrepareLevel: async (selected, levelId, _progress, mode) => {
+          prepared.push({ selected: { ...selected }, levelId, mode });
+        },
+        onDeploy: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+    );
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    assert.equal(modeButton(levels, 'sprint').classList.contains('is-selected'), true);
+    assert.equal(officialButton(levels, 'false').classList.contains('is-selected'), true);
+    const selected = allByClass(levels, 'level-card').find((card) => card.classList.contains('is-selected'));
+    assert.ok(selected);
+    assert.equal(selected.dataset.levelId, 'mt-wipeout');
+    assert.equal(byClass(levels, 'level-modifiers')!.classList.contains('is-official-sprint'), false);
+
+    byClass(levels, 'primary')!.trigger('click');
+    await Promise.resolve();
+    assert.equal(prepared.length, 1);
+    assert.equal(prepared[0].levelId, 'mt-wipeout');
+    assert.equal(prepared[0].mode, 'sprint');
+    assert.ok(!prepared[0].selected.ironGary);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Try Official persists Sunset Sprint + Official and seeds Iron Gary', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const container = new FakeElement('div');
+    const sim = new Sim({ levelId: 'tutorial', mode: 'sprint', seed: 1234 });
+    let switched = 0;
+    new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(false),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onRestart: () => {},
+        onSwitchOfficial: () => { switched++; },
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      false,
+    );
+    byClass(container, 'pause-btn')!.trigger('click');
+    byClass(container, 'pause-official-cta')!.trigger('click');
+    assert.equal(switched, 1);
+    assert.equal(localStorage.getItem(LAST_MODE_STORAGE_KEY), 'sprint');
+    assert.equal(localStorage.getItem(LAST_SPRINT_OFFICIAL_STORAGE_KEY), 'true');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('LevelLoadingOverlay allows focused Back Enter/Space mid-load and still deploys on Space without onCancel', async () => {
+  const dom = installFakeDom();
+  try {
+    const { LevelLoadingOverlay } = await import('../src/ui/level-loading');
+    const container = new FakeElement('div');
+    let cancelled = 0;
+    const withCancel = new LevelLoadingOverlay(container as unknown as HTMLElement, {
+      entry: getLevel('tutorial')!,
+      isReducedMotion: () => true,
+      onDeploy: () => {},
+      onCancel: () => { cancelled++; },
+    });
+    const backBtn = byClass(withCancel.root as unknown as FakeElement, 'll-back-btn')!;
+    assert.equal(byClass(withCancel.root as unknown as FakeElement, 'll-hint')!.textContent, 'Space · Esc');
+    backBtn.focus();
+    let enterPrevented = false;
+    dom.dispatchWindow('keydown', { key: 'Enter', target: backBtn, preventDefault() { enterPrevented = true; } });
+    assert.equal(enterPrevented, false, 'focused Back Enter must not be swallowed while loading');
+    let spacePrevented = false;
+    dom.dispatchWindow('keydown', { key: ' ', target: backBtn, preventDefault() { spacePrevented = true; } });
+    assert.equal(spacePrevented, false, 'focused Back Space must not be swallowed while loading');
+    withCancel.dispose();
+    assert.equal(cancelled, 0);
+
+    // Without onCancel: activeElement === null must not match backBtn === null and block Space deploy.
+    let deployed = 0;
+    const noCancel = new LevelLoadingOverlay(container as unknown as HTMLElement, {
+      entry: getLevel('tutorial')!,
+      isReducedMotion: () => true,
+      onDeploy: () => { deployed++; },
+    });
+    assert.equal(byClass(noCancel.root as unknown as FakeElement, 'll-back-btn'), null);
+    assert.equal(byClass(noCancel.root as unknown as FakeElement, 'll-hint')!.textContent, 'Space / Enter');
+    noCancel.setReady();
+    (dom.document as unknown as { activeElement: unknown }).activeElement = null;
+    dom.dispatchWindow('keydown', { key: ' ' });
+    assert.equal(deployed, 1);
   } finally {
     dom.restore();
   }

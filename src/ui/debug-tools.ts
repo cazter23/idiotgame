@@ -417,10 +417,10 @@ export class DebugTools {
     this.statusEl = el('div', 'debug-status', actions);
     this.statusEl.textContent = 'Sky console ready';
 
-    // 4) Wardrobe (cosmetic previews do not change physics; Unlock All is already debug-tainted).
+    // 4) Locker (cosmetic previews do not change physics; Unlock All / +250 ★ are already debug-tainted).
     if (opts.career) {
       const career = opts.career;
-      const wardrobe = section(this.drawer, 'Wardrobe', 'sparkles', 'wardrobe', false);
+      const wardrobe = section(this.drawer, 'Locker', 'sparkles', 'wardrobe', false);
       const skinRow = el('div', 'debug-row', wardrobe);
       el('span', 'debug-label', skinRow).textContent = 'Gary skin';
       const skinSelect = el('select', 'debug-select', skinRow);
@@ -440,16 +440,21 @@ export class DebugTools {
         this.status(`Previewing ${GARY_SKINS.find((skin) => skin.id === skinId)?.name ?? skinId}`);
       });
       const careerButtons = el('div', 'debug-pills debug-util-row', wardrobe);
+      const grant = iconButton(careerButtons, 'debug-btn', 'sparkles', '+250 ★');
+      grant.addEventListener('click', () => {
+        career.grantStars(250);
+        this.status(`Granted +250 ★ (Total: ★ ${career.goldStars})`);
+      });
       const unlock = iconButton(careerButtons, 'debug-btn', 'trophy', 'Unlock all');
       unlock.addEventListener('click', () => {
         career.unlockAll();
-        this.status('All Citations and skins unlocked');
+        this.status('All Locker items & Citations unlocked');
       });
-      const reset = iconButton(careerButtons, 'debug-btn debug-btn-danger', 'trash', 'Reset citations');
+      const reset = iconButton(careerButtons, 'debug-btn debug-btn-danger', 'trash', 'Reset locker');
       reset.addEventListener('click', () => {
         career.reset();
         skinSelect.value = 'classic';
-        this.status('Wardrobe and Citations reset');
+        this.status('Locker and Citations reset');
       });
     }
 

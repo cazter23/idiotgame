@@ -749,7 +749,7 @@ export class Sim implements Ctx {
             }
           }
         }
-        resolveGaryPillarContact(this.synCtx, other, now);
+        resolveGaryPillarContact(this.synCtx, other, now, started);
         this.hazardFor(other)?.touchGary?.(other, started);
         continue;
       }

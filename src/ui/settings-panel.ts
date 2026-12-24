@@ -330,8 +330,8 @@ export class SettingsPanel {
 
     const careerRow = el('div', 'settings-row', panel);
     const careerCopy = el('span', 'settings-copy', careerRow);
-    el('b', '', careerCopy).textContent = 'Wardrobe & Citations';
-    el('small', '', careerCopy).textContent = 'Reset unlocked outfits and career progress only';
+    el('b', '', careerCopy).textContent = 'Locker & Citations';
+    el('small', '', careerCopy).textContent = 'Reset Gold Stars, locker items and Citations only';
     const careerBtn = el('button', 'settings-mini-btn danger', careerRow);
     careerBtn.type = 'button';
     careerBtn.textContent = 'Reset';

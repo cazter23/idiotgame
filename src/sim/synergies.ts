@@ -137,7 +137,7 @@ export function applyClutchBonus(ctx: SynergyContext, now: number): boolean {
 
 /** Refund Faith, emit `{ type: 'synergy' }`, and post the banner message for a cross-power combo. */
 export function awardSynergy(
-  ctx: Pick<Ctx, 'powers' | 'emit' | 'message'>,
+  ctx: Pick<Ctx, 'powers' | 'emit' | 'message'> & Partial<Pick<Ctx, 'mode' | 'boostZeal'>>,
   kind: SynergyKind,
   x: number,
   y: number,
@@ -146,6 +146,7 @@ export function awardSynergy(
 ): number {
   const refund = ctx.powers.refund(amount);
   ctx.emit({ type: 'synergy', kind, x, y, refund });
+  if (ctx.mode === 'sprint' && SYNERGY.synergyZealBonus > 0) ctx.boostZeal?.(SYNERGY.synergyZealBonus);
   ctx.message(`${label}! +${refund} Faith`);
   return refund;
 }
@@ -226,7 +227,12 @@ export function resolvePondSplashChain(
 }
 
 /** Resolve Gary touching an Earth pillar (safe Ice Surf brake, electrified shock, or rising lift). */
-export function resolveGaryPillarContact(ctx: SynergyContext, other: Matter.Body, now: number): void {
+export function resolveGaryPillarContact(
+  ctx: SynergyContext,
+  other: Matter.Body,
+  now: number,
+  started = true,
+): void {
   if (other.label !== 'pillar') return;
   const g = ctx.gary;
   const safePillarStop =
@@ -251,6 +257,15 @@ export function resolveGaryPillarContact(ctx: SynergyContext, other: Matter.Body
     g.lastGodTouchAt = now;
     g.lastGodTouchKind = 'earth';
     g.react('earth', now);
+    // Apply the gentle forward vault nudge once on initial top-lift contact (not every 60 Hz collisionActive tick).
+    const liftingFromTop = g.y <= other.bounds.min.y + GARY.radius * 0.5;
+    if (started && liftingFromTop && g.alive && g.facing > 0 && !safePillarStop) {
+      const boostedVx = Math.max(g.body.velocity.x, g.body.velocity.x + POWERS.earth.liftForwardBoost * 0.5);
+      Matter.Body.setVelocity(g.body, {
+        x: Math.min(SKILL.surfMaxSpeed, boostedVx),
+        y: g.body.velocity.y,
+      });
+    }
   }
 }
 

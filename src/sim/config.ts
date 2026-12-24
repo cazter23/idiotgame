@@ -340,7 +340,7 @@ export const ENERGY = {
 export const POWERS = {
   earth: {
     /** Faith cost of raising a pillar. [0, 100] */
-    cost: 30,
+    cost: 26,
     /** Pillar width. [10, 120] */
     width: 44,
     /** Shortest pillar. [10, 200] */
@@ -348,7 +348,7 @@ export const POWERS = {
     /** Tallest pillar (restart to apply). [100, 600] */
     maxHeight: 340,
     /** Rumble before the pillar comes up. [0, 1500] */
-    windupMs: 350,
+    windupMs: 280,
     /** How fast it rises (px per second). [100, 2000] */
     riseSpeed: 600,
     /** How long it stays up. [500, 15000] */
@@ -359,6 +359,8 @@ export const POWERS = {
     maxActive: 3,
     /** Being shoved up by a rising pillar can't kill him for this long. [0, 1000] */
     liftGraceMs: 150,
+    /** Gentle forward hop boost when a rising Earth pillar lifts an uphill-moving Gary. [0, 5] */
+    liftForwardBoost: 1.4,
   },
   gust: {
     /** Faith cost of any gust. [0, 50] */
@@ -478,7 +480,7 @@ export const SPRINT = {
   /** Zeal lost per second while noticing, obsessing, or wading in water. [0.05, 1] */
   zealDecayPerSec: 0.22,
   /** How long Gary can be stuck or stalled before Zeal resets to zero. [100, 1500] */
-  stallResetMs: 450,
+  stallResetMs: 650,
   /** Instant Zeal bump from an in-stride miracle in Sunset Sprint. [0, 1] */
   miracleZealBoost: 0.35,
   /** How long the brief post-miracle speed surge lasts. [400, 4000] */
@@ -618,7 +620,7 @@ export const CAT = {
 /** Bonus rewards and rules for creative cross-power and hazard-on-hazard synergies. */
 export const SYNERGY = {
   /** Faith refunded when a Sky Boulder directly intercepts a rolling boulder. [0, 40] */
-  bullseyeRefund: 12,
+  bullseyeRefund: 16,
   /** Extra shockwave reach (px) when a Sky Boulder directly intercepts a rolling boulder. [0, 300] */
   bullseyeShockBonus: 110,
   /** How long an Earth pillar stays standing and crackling after taking a lightning bolt, in milliseconds. [1000, 10000] */
@@ -626,7 +628,7 @@ export const SYNERGY = {
   /** How close a bear or goat must be to an electrified pillar for the charge to zap it, in pixels. [40, 200] */
   pillarZapRadius: 155,
   /** Faith refunded when an electrified pillar zaps a bear or goat. [0, 40] */
-  lightningRodRefund: 10,
+  lightningRodRefund: 14,
   /** Minimum wait before the same electrified pillar can zap Gary again, in milliseconds. [300, 3000] */
   pillarShockGaryCooldownMs: 1100,
   /** Gentle horizontal push away from an electrified pillar when Gary bumps it, in pixels per tick. [1, 8] */
@@ -642,17 +644,17 @@ export const SYNERGY = {
   /** How long sabotaging bees swirl around the victim before dispersing, in milliseconds. [500, 4000] */
   beeSabotageDurationMs: 1800,
   /** Faith refunded when a beehive mounts a Bee Sabotage on a nearby creature. [0, 40] */
-  beeSabotageRefund: 12,
+  beeSabotageRefund: 15,
   /** Uphill horizontal launch speed when a rising Earth pillar ricochets a rolling boulder, in pixels per tick. [3, 18] */
   ricochetVx: 8.5,
   /** Upward launch speed when a rising Earth pillar ricochets a rolling boulder, in pixels per tick. [3, 18] */
   ricochetVy: 9.5,
   /** Faith refunded when a rising Earth pillar ricochets a rolling boulder. [0, 40] */
-  ricochetRefund: 10,
+  ricochetRefund: 14,
   /** How far beyond each pond bank a Sky Boulder splash can chain to hazards, in pixels. [80, 500] */
   splashChainRange: 240,
   /** Faith refunded when a pond splash chain reaches at least one hazard. [0, 40] */
-  pondSplashRefund: 10,
+  pondSplashRefund: 14,
   /** Horizontal vault speed when a Nimbus Cloud Sky-Punts a rolling boulder or snowball. [2, 16] */
   skyPuntVx: 7.2,
   /** Upward vault speed when a Nimbus Cloud Sky-Punts a rolling boulder or snowball over Gary. [4, 20] */
@@ -677,6 +679,8 @@ export const SYNERGY = {
   corkPopVy: 14.5,
   /** Faith refunded when a Hot-Spring Geyser triggers a Cork Pop on a Sky Boulder. [0, 40] */
   corkPopRefund: 18,
+  /** Zeal awarded in Sunset Sprint when you trigger any cross-power or hazard synergy. [0, 0.5] */
+  synergyZealBonus: 0.16,
 };
 
 /** Everything the tuning panel shows, by group name. */

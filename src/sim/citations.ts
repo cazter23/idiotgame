@@ -12,101 +12,293 @@ export type GarySkinId =
   | 'skipro'
   | 'crashtest'
   | 'tinfoil'
+  | 'safety'
   | 'wizard'
   | 'cloudhopper'
-  | 'safety'
   | 'stunt'
+  | 'silver'
   | 'deity';
+
+export type PowerFxId = 'classic' | 'sakura' | 'aurora' | 'volcanic' | 'inkpop';
+
+export type ShrineMonumentId = 'classic' | 'campfire' | 'snowman' | 'watercooler' | 'neonhalo' | 'goldengary';
 
 export type CitationId =
   | 'foothills-graduate'
   | 'blunder-survivor'
   | 'wipeout-legend'
-  | 'hr-incident-report'
-  | 'field-scientist'
   | 'osha-compliant'
+  | 'waiver-signed'
+  | 'field-scientist'
+  | 'mad-scientist'
   | 'in-the-zone'
   | 'air-mail'
-  | 'waiver-signed'
+  | 'close-call'
+  | 'smooth-operator'
+  | 'alley-oop-ace'
+  | 'shrine-architect'
+  | 'combo-artist'
+  | 'hr-incident-report'
+  | 'full-medical-chart'
+  | 'frequent-flyer'
+  | 'bronze-sprinter'
+  | 'gold-standard'
+  | 'silver-ascension'
   | 'sunset-legend';
 
-export type CitationPillar =
-  | 'progression'
-  | 'comedy'
-  | 'physics'
-  | 'guardian'
-  | 'flow'
-  | 'loadout'
-  | 'waiver'
-  | 'sprint';
+export type CitationPillar = 'expedition' | 'combo' | 'comedy' | 'sprint';
 
-export type UnlockSource = 'default' | 'citation' | 'secret';
+export type UnlockSource = 'default' | 'stars' | 'citation' | 'secret';
+
+export type SprintMedalTier = 'bronze' | 'silver' | 'gold' | 'deity';
+
+export interface CosmeticSwatch {
+  primary: string;
+  secondary: string;
+  accent: string;
+}
 
 export interface GarySkinDef {
   id: GarySkinId;
   name: string;
   tagline: string;
+  /** Gold Star cost, 0 for free default, or null for Trophy / Citation-only skins. */
+  price: number | null;
   citationId: CitationId | null;
-  /** How this outfit is unlocked; omitted means 'default' for classic and 'citation' otherwise. */
+  /** How this outfit is unlocked; derived from id/price/citationId when omitted. */
   unlockSource?: UnlockSource;
   /** Playful hint shown in the inspector for easter-egg skins without a Citation card. */
   secretText?: string;
 }
+
+export interface PowerFxDef {
+  id: PowerFxId;
+  name: string;
+  tagline: string;
+  price: number;
+  swatch: CosmeticSwatch;
+}
+
+export interface ShrineMonumentDef {
+  id: ShrineMonumentId;
+  name: string;
+  tagline: string;
+  /** Gold Star cost, 0 for default, or null for Trophy-only shrines. */
+  price: number | null;
+  citationId?: CitationId;
+  swatch: CosmeticSwatch;
+}
+
+export type TrophyReward =
+  | { kind: 'skin'; id: GarySkinId }
+  | { kind: 'shrine'; id: ShrineMonumentId };
 
 export interface CitationDef {
   id: CitationId;
   title: string;
   pillar: CitationPillar;
   description: string;
-  skinId: Exclude<GarySkinId, 'classic'>;
+  rewardStars: number;
   targetCount: number;
   /** Declarative mountain completion target (e.g. 'tutorial', 'mt-blunder', 'mt-wipeout'). */
   readonly levelId?: string;
+  /** Optional prestige trophy unlocked immediately alongside the Gold Star reward. */
+  readonly trophyReward?: TrophyReward;
 }
 
 export const GARY_SKINS: readonly GarySkinDef[] = [
-  { id: 'classic', name: 'Classic Gary', tagline: 'Original beanie. Zero survival instincts.', citationId: null },
-  { id: 'tourist', name: 'Sunscreen Tourist', tagline: 'Here for the view and several preventable accidents.', citationId: 'foothills-graduate' },
-  { id: 'beekeeper', name: 'Bee-Keeper Gary', tagline: 'The veil is protective. The hugging is not.', citationId: 'blunder-survivor' },
-  { id: 'skipro', name: '80s Ski-Pro', tagline: 'Neon is a legally recognised safety feature.', citationId: 'wipeout-legend' },
-  { id: 'crashtest', name: 'Crash-Test Gary', tagline: 'Seven incidents. Somehow still employee of the month.', citationId: 'hr-incident-report' },
-  { id: 'tinfoil', name: 'Tin-Foil Gary', tagline: 'The mountain is hiding something. Probably another mountain.', citationId: 'field-scientist' },
-  { id: 'safety', name: 'HR Safety Intern', tagline: 'High-vis vest. Low-risk climb. Paperwork immaculate.', citationId: 'osha-compliant' },
-  { id: 'wizard', name: 'Combo Wizard', tagline: 'Turns three good saves into one suspicious robe.', citationId: 'in-the-zone' },
-  { id: 'cloudhopper', name: 'Cloud Hopper', tagline: 'Fragile cargo. Miraculous delivery.', citationId: 'air-mail' },
-  { id: 'stunt', name: 'Stunt Gary', tagline: 'Signed the waiver without reading past “danger”.', citationId: 'waiver-signed' },
-  { id: 'deity', name: 'Golden Deity Gary', tagline: 'Officially too shiny for ordinary performance review.', citationId: 'sunset-legend' },
+  { id: 'classic', name: 'Classic Gary', tagline: 'Original beanie. Zero survival instincts.', price: 0, citationId: null, unlockSource: 'default' },
+  { id: 'tourist', name: 'Sunscreen Tourist', tagline: 'Here for the view and several preventable accidents.', price: 55, citationId: null, unlockSource: 'stars' },
+  { id: 'beekeeper', name: 'Bee-Keeper Gary', tagline: 'The veil is protective. The hugging is not.', price: 70, citationId: null, unlockSource: 'stars' },
+  { id: 'skipro', name: '80s Ski-Pro', tagline: 'Neon is a legally recognised safety feature.', price: 80, citationId: null, unlockSource: 'stars' },
+  { id: 'crashtest', name: 'Crash-Test Gary', tagline: 'Seven incidents. Somehow still employee of the month.', price: 75, citationId: null, unlockSource: 'stars' },
+  { id: 'tinfoil', name: 'Tin-Foil Gary', tagline: 'The mountain is hiding something. Probably another mountain.', price: 85, citationId: null, unlockSource: 'stars' },
+  { id: 'safety', name: 'HR Safety Intern', tagline: 'High-vis vest. Low-risk climb. Paperwork immaculate.', price: 90, citationId: null, unlockSource: 'stars' },
+  { id: 'wizard', name: 'Combo Wizard', tagline: 'Turns three good saves into one suspicious robe.', price: 100, citationId: null, unlockSource: 'stars' },
+  { id: 'cloudhopper', name: 'Cloud Hopper', tagline: 'Fragile cargo. Miraculous delivery.', price: 105, citationId: null, unlockSource: 'stars' },
+  { id: 'stunt', name: 'Stunt Gary', tagline: 'Signed the waiver without reading past “danger”.', price: 120, citationId: null, unlockSource: 'stars' },
+  { id: 'silver', name: 'Silver Deity Gary', tagline: 'One mountain perfected. Chrome-plated humility.', price: null, citationId: 'silver-ascension', unlockSource: 'citation' },
+  { id: 'deity', name: 'Golden Deity Gary', tagline: 'Every peak perfected. Officially too shiny for HR.', price: null, citationId: 'sunset-legend', unlockSource: 'citation' },
+];
+
+export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Heaven',
+    tagline: 'Golden gusts, carved stone pillars, sunlit clouds.',
+    price: 0,
+    swatch: { primary: '#ffc532', secondary: '#7bc9ff', accent: '#f7e6b7' },
+  },
+  {
+    id: 'sakura',
+    name: 'Sakura Breeze',
+    tagline: 'Petal-swept pink gusts, mossy temple pillars, blossom Nimbus.',
+    price: 90,
+    swatch: { primary: '#ff8fb8', secondary: '#ffd6e6', accent: '#6d9b65' },
+  },
+  {
+    id: 'aurora',
+    name: 'Aurora Borealis',
+    tagline: 'Mint/cyan/violet wind ribbons, crystal ice pillars, polar-glow Nimbus.',
+    price: 110,
+    swatch: { primary: '#56f0c8', secondary: '#72b8ff', accent: '#b07dff' },
+  },
+  {
+    id: 'volcanic',
+    name: 'Volcanic Ember',
+    tagline: 'Ember-spark gusts, obsidian magma-veined pillars, glowing boulders.',
+    price: 130,
+    swatch: { primary: '#ff6a2b', secondary: '#342b38', accent: '#ffd24a' },
+  },
+  {
+    id: 'inkpop',
+    name: 'Ink & Pop',
+    tagline: 'Bold comic halftone cyan, gold, and magenta power bursts.',
+    price: 150,
+    swatch: { primary: '#26d6f5', secondary: '#ff42a1', accent: '#ffe135' },
+  },
+];
+
+export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Cairn',
+    tagline: 'Stacked stone altar and golden halo.',
+    price: 0,
+    swatch: { primary: '#b5ab9e', secondary: '#ffd24a', accent: '#7c746a' },
+  },
+  {
+    id: 'campfire',
+    name: 'Campfire & Marshmallows',
+    tagline: 'Warm stone firepit with roasting stick.',
+    price: 60,
+    swatch: { primary: '#ff7b2e', secondary: '#ffd966', accent: '#8c6548' },
+  },
+  {
+    id: 'snowman',
+    name: 'Snowman Altar',
+    tagline: 'Cheerful mini snowman wearing Gary’s spare beanie.',
+    price: 75,
+    swatch: { primary: '#eef6ff', secondary: '#e0473c', accent: '#ff9645' },
+  },
+  {
+    id: 'watercooler',
+    name: 'HR Water Cooler',
+    tagline: 'Official Heaven HR hydration station with tiny paper cups.',
+    price: 95,
+    swatch: { primary: '#69c9ff', secondary: '#f2f5f8', accent: '#3d6b99' },
+  },
+  {
+    id: 'neonhalo',
+    name: 'Neon Halo Sign',
+    tagline: 'Glowing retro roadside halo beacon.',
+    price: 120,
+    swatch: { primary: '#ff4fd8', secondary: '#3cf2ff', accent: '#ffe14d' },
+  },
+  {
+    id: 'goldengary',
+    name: 'Golden Gary Statue',
+    tagline: 'Solid 24-karat Gary pointing heroically at the sun.',
+    price: null,
+    citationId: 'gold-standard',
+    swatch: { primary: '#ffd24a', secondary: '#fff2a0', accent: '#c98818' },
+  },
 ];
 
 export const CITATIONS: readonly CitationDef[] = [
-  { id: 'foothills-graduate', title: 'Foothills Graduate', pillar: 'progression', description: 'Summit Sunny Foothills in any non-tainted mode.', skinId: 'tourist', targetCount: 1, levelId: 'tutorial' },
-  { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'progression', description: 'Summit Mt. Blunder in any non-tainted mode.', skinId: 'beekeeper', targetCount: 1, levelId: 'mt-blunder' },
-  { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'progression', description: 'Summit Mt. Wipeout in any non-tainted mode.', skinId: 'skipro', targetCount: 1, levelId: 'mt-wipeout' },
-  { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary incident.', skinId: 'crashtest', targetCount: 7 },
-  { id: 'field-scientist', title: 'Field Scientist', pillar: 'physics', description: 'Trigger 3 distinct hazard tricks or power synergies.', skinId: 'tinfoil', targetCount: 3 },
-  { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'guardian', description: 'Summit any mountain with zero deaths.', skinId: 'safety', targetCount: 1 },
-  { id: 'in-the-zone', title: 'In The Zone', pillar: 'flow', description: 'Reach Divine Flow (Devotion Tier ×3) during a climb.', skinId: 'wizard', targetCount: 1 },
-  { id: 'air-mail', title: 'Air Mail', pillar: 'loadout', description: 'Summit with Gust + Nimbus + Boulder, without Earth.', skinId: 'cloudhopper', targetCount: 1 },
-  { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'waiver', description: 'Summit with any Challenge Waiver or Official Sprint active.', skinId: 'stunt', targetCount: 1 },
-  { id: 'sunset-legend', title: 'Sunset Legend', pillar: 'sprint', description: 'Earn Gold or Deity on every mountain, or any Deity medal in Official Sprint.', skinId: 'deity', targetCount: 3 },
+  // Expedition (5)
+  { id: 'foothills-graduate', title: 'Foothills Graduate', pillar: 'expedition', description: 'Summit Sunny Foothills in any non-tainted mode.', rewardStars: 50, targetCount: 1, levelId: 'tutorial' },
+  { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'expedition', description: 'Summit Mt. Blunder in any non-tainted mode.', rewardStars: 60, targetCount: 1, levelId: 'mt-blunder' },
+  { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-wipeout' },
+  { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 80, targetCount: 1 },
+  { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 85, targetCount: 3 },
+  // Combo & Skill Mastery (9)
+  { id: 'field-scientist', title: 'Field Scientist', pillar: 'combo', description: 'Trigger 4 distinct power or hazard synergies.', rewardStars: 60, targetCount: 4 },
+  { id: 'mad-scientist', title: 'Mad Scientist', pillar: 'combo', description: 'Trigger all 9 distinct power and hazard synergies.', rewardStars: 120, targetCount: ALL_SYNERGY_KINDS.length },
+  { id: 'in-the-zone', title: 'In The Zone', pillar: 'combo', description: 'Reach Divine Flow (Devotion Tier ×3) 5 times across your career.', rewardStars: 80, targetCount: 5 },
+  { id: 'air-mail', title: 'Air Mail', pillar: 'combo', description: 'Summit 2 different mountains with Gust + Nimbus + Boulder, without Earth.', rewardStars: 95, targetCount: 2 },
+  { id: 'close-call', title: 'Close Call', pillar: 'combo', description: 'Pull off 15 Clutch Saves across your career.', rewardStars: 90, targetCount: 15 },
+  { id: 'smooth-operator', title: 'Smooth Operator', pillar: 'combo', description: 'Land 15 Feather Landings across your career.', rewardStars: 85, targetCount: 15 },
+  { id: 'alley-oop-ace', title: 'Alley-Oop Ace', pillar: 'combo', description: 'Chain 20 Nimbus Alley-Oops across your career.', rewardStars: 90, targetCount: 20 },
+  { id: 'shrine-architect', title: 'Shrine Architect', pillar: 'combo', description: 'Build 60 Shrines across your career.', rewardStars: 95, targetCount: 60 },
+  { id: 'combo-artist', title: 'Combo Artist', pillar: 'combo', description: 'Trigger 30 total synergies across your career.', rewardStars: 85, targetCount: 30 },
+  // Comedy & Chaos (3)
+  { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary deaths.', rewardStars: 70, targetCount: 7 },
+  { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: 'Witness all 10 unique kinds of Gary deaths.', rewardStars: 115, targetCount: 10 },
+  { id: 'frequent-flyer', title: 'Frequent Flyer', pillar: 'comedy', description: 'Witness 50 total Gary deaths across your career.', rewardStars: 75, targetCount: 50 },
+  // Sunset Sprint Prestige (4)
+  { id: 'bronze-sprinter', title: 'Bronze Sprinter', pillar: 'sprint', description: 'Earn Official Sprint medals (Bronze or better) on every mountain.', rewardStars: 90, targetCount: LEVELS.length },
+  {
+    id: 'gold-standard',
+    title: 'Gold Standard',
+    pillar: 'sprint',
+    description: 'Earn Gold or Deity on every mountain in Official Sprint.',
+    rewardStars: 140,
+    targetCount: LEVELS.length,
+    trophyReward: { kind: 'shrine', id: 'goldengary' },
+  },
+  {
+    id: 'silver-ascension',
+    title: 'Silver Ascension',
+    pillar: 'sprint',
+    description: 'Earn a Deity medal on any 1 mountain in Official Sprint.',
+    rewardStars: 120,
+    targetCount: 1,
+    trophyReward: { kind: 'skin', id: 'silver' },
+  },
+  {
+    id: 'sunset-legend',
+    title: 'Sunset Legend',
+    pillar: 'sprint',
+    description: 'Earn a Deity medal on every mountain in Official Sprint.',
+    rewardStars: 250,
+    targetCount: LEVELS.length,
+    trophyReward: { kind: 'skin', id: 'deity' },
+  },
 ];
 
-export type SprintRecordsSnapshot = Record<string, { medal: 'deity' | 'gold' | 'silver' | 'bronze' | null }>;
+export type SprintRecordsSnapshot = Record<string, { medal: SprintMedalTier | null }>;
 
 export interface CareerState {
-  version: 1;
+  version: 2;
+  goldStars: number;
+  lifetimeStarsEarned: number;
+  ownedSkins: GarySkinId[];
+  ownedPowerFx: PowerFxId[];
+  ownedShrines: ShrineMonumentId[];
   equippedSkin: GarySkinId;
+  equippedPowerFx: PowerFxId;
+  equippedShrine: ShrineMonumentId;
   /** Rotate a fresh unlocked outfit at the start of each climb. */
   shuffleUnlocked: boolean;
   unlockedCitations: CitationId[];
-  /** Citations unlocked since the player last opened Wardrobe (for notification dot). */
+  /** Skins unlocked since the player last opened Locker (for notification dot). */
   unseenSkins: GarySkinId[];
+  /** Shrines unlocked since the player last opened Locker. */
+  unseenShrines: ShrineMonumentId[];
+  /** Citations completed since the player last opened Locker. */
+  unseenCitations: CitationId[];
   /** Unique DeathKinds witnessed across non-tainted runs. */
   deathKindsSeen: DeathKind[];
   /** Unique SynergyKinds triggered across non-tainted runs. */
   synergiesSeen: SynergyKind[];
   /** Mountain IDs summited at least once. */
   mountainsCleared: string[];
+  /** Mountains whose one-time First Clear star bonus has been paid. */
+  firstClearsPaid: string[];
+  /** Per-mountain Official Sprint medal tiers whose one-time star bonus has been paid. */
+  claimedMedalTiers: Record<string, SprintMedalTier[]>;
+  /** One-time gate so v1 → v2 retroactive Citation star payouts never double-pay. */
+  v2Migrated: boolean;
+  totalDeaths: number;
+  totalShrines: number;
+  totalSynergies: number;
+  totalClutchSaves: number;
+  totalFeatherLandings: number;
+  totalAlleyOops: number;
+  totalDivineFlowRuns: number;
+  waiverClears: number;
+  airMailLevels: string[];
 }
 
 export interface ClimbWinSnapshot {
@@ -117,6 +309,26 @@ export interface ClimbWinSnapshot {
   bestDevotionStreak: number;
   sprintRecords: SprintRecordsSnapshot;
   allLevelIds: readonly string[];
+  shrinesBuilt?: number;
+  synergiesCount?: number;
+  clutchSavesCount?: number;
+  officialSprint?: boolean;
+  /** Optional explicit medal for this climb; falls back to sprintRecords[levelId]?.medal. */
+  sprintMedal?: SprintMedalTier | null;
+  /** True when mid-run devotion Tier 3 events were already fed into applyMidRunEvent. */
+  divineFlowRecordedMidRun?: boolean;
+}
+
+export interface PayoutLineItem {
+  label: string;
+  stars: number;
+}
+
+export interface ClimbStarPayout {
+  total: number;
+  items: PayoutLineItem[];
+  nextFirstClearsPaid: string[];
+  nextClaimedMedals: Record<string, SprintMedalTier[]>;
 }
 
 export interface CitationProgress {
@@ -127,43 +339,158 @@ export interface CitationProgress {
 }
 
 export type CareerUpdate = { state: CareerState; newlyUnlocked: CitationId[] };
+export type ClimbWinUpdate = { state: CareerState; newlyUnlocked: CitationId[]; payout: ClimbStarPayout };
+export type PurchaseResult = { state: CareerState; purchased: boolean };
 
 const DEATH_KINDS: readonly DeathKind[] = ['drowned', 'mauled', 'spiked', 'flattened', 'snowballed', 'smitten', 'splat', 'flung', 'zapped', 'stung'];
+const MEDAL_ORDER: readonly SprintMedalTier[] = ['bronze', 'silver', 'gold', 'deity'];
+const MEDAL_STARS: Record<SprintMedalTier, number> = {
+  bronze: 20,
+  silver: 30,
+  gold: 45,
+  deity: 75,
+};
+const MEDAL_LABELS: Record<SprintMedalTier, string> = {
+  bronze: 'Bronze',
+  silver: 'Silver',
+  gold: 'Gold',
+  deity: 'Deity',
+};
+
+const SUMMIT_BASE_STARS: Record<string, number> = {
+  tutorial: 25,
+  'mt-blunder': 50,
+  'mt-wipeout': 60,
+};
+const FALLBACK_SUMMIT_STARS = 35;
+const FIRST_CLEAR_BONUS = 30;
+const DEATHLESS_BONUS = 20;
+const WAIVER_BONUS = 15;
+const REPEAT_SPRINT_BONUS = 10;
+const SHRINE_STARS_EACH = 3;
+const SHRINE_STARS_CAP = 15;
+const FLAIR_STARS_EACH = 4;
+const FLAIR_STARS_CAP = 24;
+const DIVINE_FLOW_CLIMB_BONUS = 10;
+
+// In v1, these 10 Citations directly unlocked skins; keep those skins owned on v1 → v2 migration.
+const LEGACY_V1_CITATION_SKIN: Partial<Record<CitationId, GarySkinId>> = {
+  'foothills-graduate': 'tourist',
+  'blunder-survivor': 'beekeeper',
+  'wipeout-legend': 'skipro',
+  'hr-incident-report': 'crashtest',
+  'field-scientist': 'tinfoil',
+  'osha-compliant': 'safety',
+  'in-the-zone': 'wizard',
+  'air-mail': 'cloudhopper',
+  'waiver-signed': 'stunt',
+  'sunset-legend': 'deity',
+};
+
 const CITATION_BY_ID = new Map(CITATIONS.map((citation) => [citation.id, citation]));
 const SKIN_BY_ID = new Map(GARY_SKINS.map((skin) => [skin.id, skin]));
+const POWER_FX_BY_ID = new Map(DIVINE_FX_THEMES.map((fx) => [fx.id, fx]));
+const SHRINE_BY_ID = new Map(SHRINE_MONUMENTS.map((shrine) => [shrine.id, shrine]));
 const MOUNTAIN_CITATIONS = CITATIONS.filter(
   (citation): citation is CitationDef & { readonly levelId: string } => Boolean(citation.levelId),
 );
+
+const ALL_SKIN_IDS = GARY_SKINS.map((skin) => skin.id);
+const ALL_POWER_FX_IDS = DIVINE_FX_THEMES.map((fx) => fx.id);
+const ALL_SHRINE_IDS = SHRINE_MONUMENTS.map((shrine) => shrine.id);
+const ALL_CITATION_IDS = CITATIONS.map((citation) => citation.id);
 
 /** Declaratively find the progression Citation tied to a mountain id, if any. */
 export function citationForLevel(levelId: string): CitationDef | undefined {
   return MOUNTAIN_CITATIONS.find((citation) => citation.levelId === levelId);
 }
 
+export function skinDefById(id: GarySkinId): GarySkinDef | undefined {
+  return SKIN_BY_ID.get(id);
+}
+
+export function powerFxById(id: PowerFxId): PowerFxDef | undefined {
+  return POWER_FX_BY_ID.get(id);
+}
+
+export function shrineDefById(id: ShrineMonumentId): ShrineMonumentDef | undefined {
+  return SHRINE_BY_ID.get(id);
+}
+
+export function citationDefById(id: CitationId): CitationDef | undefined {
+  return CITATION_BY_ID.get(id);
+}
+
+/** Human-readable name of the Trophy skin or shrine granted by a Citation, or null if star-only. */
+export function citationTrophyLabel(citation: CitationDef): string | null {
+  const trophy = citation.trophyReward;
+  if (!trophy) return null;
+  if (trophy.kind === 'skin') return SKIN_BY_ID.get(trophy.id)?.name ?? trophy.id;
+  return SHRINE_BY_ID.get(trophy.id)?.name ?? trophy.id;
+}
+
 export function emptyCareerState(): CareerState {
   return {
-    version: 1,
+    version: 2,
+    goldStars: 0,
+    lifetimeStarsEarned: 0,
+    ownedSkins: ['classic'],
+    ownedPowerFx: ['classic'],
+    ownedShrines: ['classic'],
     equippedSkin: 'classic',
+    equippedPowerFx: 'classic',
+    equippedShrine: 'classic',
     shuffleUnlocked: false,
     unlockedCitations: [],
     unseenSkins: [],
+    unseenShrines: [],
+    unseenCitations: [],
     deathKindsSeen: [],
     synergiesSeen: [],
     mountainsCleared: [],
+    firstClearsPaid: [],
+    claimedMedalTiers: {},
+    v2Migrated: true,
+    totalDeaths: 0,
+    totalShrines: 0,
+    totalSynergies: 0,
+    totalClutchSaves: 0,
+    totalFeatherLandings: 0,
+    totalAlleyOops: 0,
+    totalDivineFlowRuns: 0,
+    waiverClears: 0,
+    airMailLevels: [],
   };
 }
 
 export function skinUnlockSource(skin: GarySkinDef): UnlockSource {
   if (skin.unlockSource) return skin.unlockSource;
-  return skin.id === 'classic' || skin.citationId === null ? 'default' : 'citation';
+  if (skin.id === 'classic' || (skin.price === 0 && skin.citationId === null)) return 'default';
+  if (skin.citationId !== null) return 'citation';
+  if (typeof skin.price === 'number' && skin.price > 0) return 'stars';
+  return 'default';
 }
 
 export function isSkinUnlocked(state: CareerState, skinId: GarySkinId): boolean {
   const skin = SKIN_BY_ID.get(skinId);
   if (!skin) return false;
   if (skinUnlockSource(skin) === 'default') return true;
-  const citationId = skin.citationId;
-  return Boolean(citationId && state.unlockedCitations.includes(citationId));
+  if (state.ownedSkins.includes(skinId)) return true;
+  return Boolean(skin.citationId && state.unlockedCitations.includes(skin.citationId));
+}
+
+export function isPowerFxUnlocked(state: CareerState, fxId: PowerFxId): boolean {
+  const fx = POWER_FX_BY_ID.get(fxId);
+  if (!fx) return false;
+  return fx.price === 0 || state.ownedPowerFx.includes(fxId);
+}
+
+export function isShrineUnlocked(state: CareerState, shrineId: ShrineMonumentId): boolean {
+  const shrine = SHRINE_BY_ID.get(shrineId);
+  if (!shrine) return false;
+  if (shrine.price === 0) return true;
+  if (state.ownedShrines.includes(shrineId)) return true;
+  return Boolean(shrine.citationId && state.unlockedCitations.includes(shrine.citationId));
 }
 
 export function unlockedSkinIds(state: CareerState): GarySkinId[] {
@@ -185,114 +512,430 @@ export function pickShuffleSkin(
   return choices[Math.floor(roll * choices.length)] ?? state.equippedSkin;
 }
 
+export function buySkin(state: CareerState, skinId: GarySkinId): PurchaseResult {
+  const skin = SKIN_BY_ID.get(skinId);
+  if (!skin || skin.price === null || skin.price <= 0) return { state, purchased: false };
+  if (isSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (state.goldStars < skin.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - skin.price,
+      ownedSkins: unique([...state.ownedSkins, skinId]),
+      equippedSkin: skinId,
+      unseenSkins: state.unseenSkins.filter((id) => id !== skinId),
+    },
+    purchased: true,
+  };
+}
+
+export function buyPowerFx(state: CareerState, fxId: PowerFxId): PurchaseResult {
+  const fx = POWER_FX_BY_ID.get(fxId);
+  if (!fx || fx.price <= 0) return { state, purchased: false };
+  if (isPowerFxUnlocked(state, fxId)) return { state, purchased: false };
+  if (state.goldStars < fx.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - fx.price,
+      ownedPowerFx: unique([...state.ownedPowerFx, fxId]),
+      equippedPowerFx: fxId,
+    },
+    purchased: true,
+  };
+}
+
+export function buyShrine(state: CareerState, shrineId: ShrineMonumentId): PurchaseResult {
+  const shrine = SHRINE_BY_ID.get(shrineId);
+  if (!shrine || shrine.price === null || shrine.price <= 0) return { state, purchased: false };
+  if (isShrineUnlocked(state, shrineId)) return { state, purchased: false };
+  if (state.goldStars < shrine.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - shrine.price,
+      ownedShrines: unique([...state.ownedShrines, shrineId]),
+      equippedShrine: shrineId,
+      unseenShrines: state.unseenShrines.filter((id) => id !== shrineId),
+    },
+    purchased: true,
+  };
+}
+
 function unique<T>(items: readonly T[]): T[] {
   return [...new Set(items)];
 }
 
-function medalAtLeastGold(medal: SprintRecordsSnapshot[string]['medal'] | undefined): boolean {
-  return medal === 'gold' || medal === 'deity';
+function medalRank(medal: SprintMedalTier | null | undefined): number {
+  if (!medal) return -1;
+  return MEDAL_ORDER.indexOf(medal);
 }
 
-function sunsetQualifies(records: SprintRecordsSnapshot, allLevelIds: readonly string[]): boolean {
-  return Object.values(records).some((record) => record.medal === 'deity') ||
-    allLevelIds.length > 0 && allLevelIds.every((id) => medalAtLeastGold(records[id]?.medal));
+function medalAtLeast(medal: SprintMedalTier | null | undefined, min: SprintMedalTier): boolean {
+  return medalRank(medal) >= medalRank(min);
+}
+
+function cloneClaimedMedals(medals: Record<string, SprintMedalTier[]>): Record<string, SprintMedalTier[]> {
+  const copy: Record<string, SprintMedalTier[]> = {};
+  for (const [levelId, tiers] of Object.entries(medals)) {
+    copy[levelId] = [...tiers];
+  }
+  return copy;
+}
+
+/** Pure itemized Gold Star payout calculation for a completed non-tainted climb. */
+export function computeClimbStarPayout(
+  state: Readonly<CareerState>,
+  snapshot: ClimbWinSnapshot,
+): ClimbStarPayout {
+  const items: PayoutLineItem[] = [];
+  const nextFirstClearsPaid = [...state.firstClearsPaid];
+  const nextClaimedMedals = cloneClaimedMedals(state.claimedMedalTiers);
+
+  const baseStars = SUMMIT_BASE_STARS[snapshot.levelId] ?? FALLBACK_SUMMIT_STARS;
+  items.push({ label: 'Summit', stars: baseStars });
+
+  if (!nextFirstClearsPaid.includes(snapshot.levelId)) {
+    items.push({ label: 'First Clear', stars: FIRST_CLEAR_BONUS });
+    nextFirstClearsPaid.push(snapshot.levelId);
+  }
+
+  if (snapshot.deaths === 0) {
+    items.push({ label: 'Deathless', stars: DEATHLESS_BONUS });
+  }
+
+  if (snapshot.officialSprint) {
+    const achievedMedal = snapshot.sprintMedal !== undefined
+      ? snapshot.sprintMedal
+      : (snapshot.sprintRecords[snapshot.levelId]?.medal ?? null);
+    const rank = medalRank(achievedMedal);
+    const claimed = nextClaimedMedals[snapshot.levelId] ?? [];
+    let claimedAnyNew = false;
+    if (rank >= 0) {
+      for (let i = 0; i <= rank; i++) {
+        const tier = MEDAL_ORDER[i];
+        if (!claimed.includes(tier)) {
+          claimed.push(tier);
+          items.push({ label: `${MEDAL_LABELS[tier]} Medal`, stars: MEDAL_STARS[tier] });
+          claimedAnyNew = true;
+        }
+      }
+      nextClaimedMedals[snapshot.levelId] = claimed;
+    }
+    if (!claimedAnyNew) {
+      items.push({ label: 'Sprint Finish', stars: REPEAT_SPRINT_BONUS });
+    }
+  } else {
+    const waiverCount =
+      (snapshot.modifiers.ironGary ? 1 : 0) +
+      (snapshot.modifiers.extraDumb ? 1 : 0) +
+      (snapshot.modifiers.clumsyGod ? 1 : 0);
+    if (waiverCount > 0) {
+      items.push({
+        label: waiverCount === 1 ? 'Waiver' : `${waiverCount} Waivers`,
+        stars: waiverCount * WAIVER_BONUS,
+      });
+    }
+  }
+
+  const shrinesStars = Math.min(
+    SHRINE_STARS_CAP,
+    Math.max(0, Math.floor(snapshot.shrinesBuilt ?? 0)) * SHRINE_STARS_EACH,
+  );
+  if (shrinesStars > 0) {
+    items.push({ label: 'Shrines', stars: shrinesStars });
+  }
+
+  const flairActions =
+    Math.max(0, Math.floor(snapshot.synergiesCount ?? 0)) +
+    Math.max(0, Math.floor(snapshot.clutchSavesCount ?? 0));
+  const flairStars = Math.min(FLAIR_STARS_CAP, flairActions * FLAIR_STARS_EACH);
+  if (flairStars > 0) {
+    items.push({ label: 'Flair', stars: flairStars });
+  }
+
+  if (snapshot.bestDevotionStreak >= SKILL.devotionTier3) {
+    items.push({ label: 'Divine Flow', stars: DIVINE_FLOW_CLIMB_BONUS });
+  }
+
+  const total = items.reduce((sum, item) => sum + item.stars, 0);
+  return { total, items, nextFirstClearsPaid, nextClaimedMedals };
 }
 
 function unlock(state: CareerState, ids: readonly CitationId[]): CareerUpdate {
   const newlyUnlocked = ids.filter((id, index) =>
     ids.indexOf(id) === index && !state.unlockedCitations.includes(id));
   if (!newlyUnlocked.length) return { state, newlyUnlocked: [] };
-  const unseenSkins = newlyUnlocked.map((id) => CITATION_BY_ID.get(id)!.skinId);
+
+  let addedStars = 0;
+  const newSkins: GarySkinId[] = [];
+  const newShrines: ShrineMonumentId[] = [];
+  for (const id of newlyUnlocked) {
+    const citation = CITATION_BY_ID.get(id);
+    if (!citation) continue;
+    addedStars += citation.rewardStars;
+    if (citation.trophyReward?.kind === 'skin') {
+      newSkins.push(citation.trophyReward.id);
+    } else if (citation.trophyReward?.kind === 'shrine') {
+      newShrines.push(citation.trophyReward.id);
+    }
+  }
+
   return {
     state: {
       ...state,
+      goldStars: state.goldStars + addedStars,
+      lifetimeStarsEarned: state.lifetimeStarsEarned + addedStars,
       unlockedCitations: [...state.unlockedCitations, ...newlyUnlocked],
-      unseenSkins: unique([...state.unseenSkins, ...unseenSkins]),
+      unseenCitations: unique([...state.unseenCitations, ...newlyUnlocked]),
+      ownedSkins: newSkins.length ? unique([...state.ownedSkins, ...newSkins]) : state.ownedSkins,
+      unseenSkins: newSkins.length ? unique([...state.unseenSkins, ...newSkins]) : state.unseenSkins,
+      ownedShrines: newShrines.length ? unique([...state.ownedShrines, ...newShrines]) : state.ownedShrines,
+      unseenShrines: newShrines.length ? unique([...state.unseenShrines, ...newShrines]) : state.unseenShrines,
     },
     newlyUnlocked,
   };
 }
 
-function unlockAfter(state: CareerState, ids: CitationId[]): CareerUpdate {
-  const result = unlock(state, ids);
-  return result.newlyUnlocked.length ? result : { state, newlyUnlocked: [] };
+function sprintCitationCandidates(
+  records: SprintRecordsSnapshot,
+  allLevelIds: readonly string[],
+): CitationId[] {
+  const candidates: CitationId[] = [];
+  if (allLevelIds.length > 0 && allLevelIds.every((id) => medalAtLeast(records[id]?.medal, 'bronze'))) {
+    candidates.push('bronze-sprinter');
+  }
+  if (allLevelIds.length > 0 && allLevelIds.every((id) => medalAtLeast(records[id]?.medal, 'gold'))) {
+    candidates.push('gold-standard');
+  }
+  if (Object.values(records).some((record) => record.medal === 'deity')) {
+    candidates.push('silver-ascension');
+  }
+  if (allLevelIds.length > 0 && allLevelIds.every((id) => records[id]?.medal === 'deity')) {
+    candidates.push('sunset-legend');
+  }
+  return candidates;
 }
 
 export function citationProgress(
   state: CareerState,
   id: CitationId,
   sprintRecords: SprintRecordsSnapshot = {},
+  allLevelIds: readonly string[] = LEVELS.map((level) => level.id),
 ): CitationProgress {
   const definition = CITATION_BY_ID.get(id)!;
   const unlocked = state.unlockedCitations.includes(id);
-  const target = id === 'sunset-legend' ? LEVELS.length : definition.targetCount;
-  const anyDeity = id === 'sunset-legend' && Object.values(sprintRecords).some((record) => record.medal === 'deity');
+  let target = definition.targetCount;
   let current = 0;
   let label = '0 / 1';
+
   if (definition.levelId) {
+    target = 1;
     current = unlocked || state.mountainsCleared.includes(definition.levelId) ? 1 : 0;
     label = `${current} / 1`;
   } else {
     switch (id) {
-      case 'hr-incident-report':
-        current = unlocked ? target : Math.min(target, state.deathKindsSeen.length);
-        label = `${current} / ${target} deaths`;
+      case 'osha-compliant':
+        target = 1;
+        current = unlocked ? 1 : 0;
+        label = `${current} / 1`;
+        break;
+      case 'waiver-signed':
+        current = unlocked ? target : Math.min(target, state.waiverClears);
+        label = `${current} / ${target} climbs`;
         break;
       case 'field-scientist':
+      case 'mad-scientist':
         current = unlocked ? target : Math.min(target, state.synergiesSeen.length);
         label = `${current} / ${target} tricks`;
         break;
-      case 'sunset-legend': {
-        const goldCount = LEVELS.filter((level) => medalAtLeastGold(sprintRecords[level.id]?.medal)).length;
-        if (anyDeity) {
-          current = target;
-          label = 'Deity earned!';
-        } else {
-          current = unlocked ? target : Math.min(target, goldCount);
-          label = `${current} / ${target} Gold`;
-        }
+      case 'in-the-zone':
+        current = unlocked ? target : Math.min(target, state.totalDivineFlowRuns);
+        label = `${current} / ${target} flows`;
+        break;
+      case 'air-mail':
+        current = unlocked ? target : Math.min(target, state.airMailLevels.length);
+        label = `${current} / ${target} peaks`;
+        break;
+      case 'close-call':
+        current = unlocked ? target : Math.min(target, state.totalClutchSaves);
+        label = `${current} / ${target} saves`;
+        break;
+      case 'smooth-operator':
+        current = unlocked ? target : Math.min(target, state.totalFeatherLandings);
+        label = `${current} / ${target} landings`;
+        break;
+      case 'alley-oop-ace':
+        current = unlocked ? target : Math.min(target, state.totalAlleyOops);
+        label = `${current} / ${target} alley-oops`;
+        break;
+      case 'shrine-architect':
+        current = unlocked ? target : Math.min(target, state.totalShrines);
+        label = `${current} / ${target} shrines`;
+        break;
+      case 'combo-artist':
+        current = unlocked ? target : Math.min(target, state.totalSynergies);
+        label = `${current} / ${target} combos`;
+        break;
+      case 'hr-incident-report':
+      case 'full-medical-chart':
+        current = unlocked ? target : Math.min(target, state.deathKindsSeen.length);
+        label = `${current} / ${target} deaths`;
+        break;
+      case 'frequent-flyer':
+        current = unlocked ? target : Math.min(target, state.totalDeaths);
+        label = `${current} / ${target} deaths`;
+        break;
+      case 'bronze-sprinter': {
+        target = Math.max(1, allLevelIds.length);
+        const count = allLevelIds.filter((lvl) => medalAtLeast(sprintRecords[lvl]?.medal, 'bronze')).length;
+        current = unlocked ? target : Math.min(target, count);
+        label = `${current} / ${target} medals`;
         break;
       }
-      default:
-        current = unlocked ? 1 : 0;
-        label = `${current} / 1`;
+      case 'gold-standard': {
+        target = Math.max(1, allLevelIds.length);
+        const count = allLevelIds.filter((lvl) => medalAtLeast(sprintRecords[lvl]?.medal, 'gold')).length;
+        current = unlocked ? target : Math.min(target, count);
+        label = `${current} / ${target} Gold`;
+        break;
+      }
+      case 'silver-ascension': {
+        target = 1;
+        const anyDeity = Object.values(sprintRecords).some((record) => record.medal === 'deity');
+        current = unlocked || anyDeity ? 1 : 0;
+        label = `${current} / 1 Deity`;
+        break;
+      }
+      case 'sunset-legend': {
+        target = Math.max(1, allLevelIds.length);
+        const count = allLevelIds.filter((lvl) => sprintRecords[lvl]?.medal === 'deity').length;
+        current = unlocked ? target : Math.min(target, count);
+        label = `${current} / ${target} Deity`;
+        break;
+      }
     }
   }
-  return { current, target, done: unlocked || anyDeity || current >= target, label };
+
+  return { current, target, done: unlocked || current >= target, label };
 }
 
 export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpdate {
   let next = state;
   const candidates: CitationId[] = [];
-  if (event.type === 'death' && !state.deathKindsSeen.includes(event.kind)) {
-    next = { ...next, deathKindsSeen: [...next.deathKindsSeen, event.kind] };
+
+  switch (event.type) {
+    case 'death': {
+      const deathKindsSeen = state.deathKindsSeen.includes(event.kind)
+        ? state.deathKindsSeen
+        : [...state.deathKindsSeen, event.kind];
+      const totalDeaths = state.totalDeaths + 1;
+      next = { ...next, deathKindsSeen, totalDeaths };
+      if (deathKindsSeen.length >= 7) candidates.push('hr-incident-report');
+      if (deathKindsSeen.length >= 10) candidates.push('full-medical-chart');
+      if (totalDeaths >= 50) candidates.push('frequent-flyer');
+      break;
+    }
+    case 'synergy': {
+      const synergiesSeen = state.synergiesSeen.includes(event.kind)
+        ? state.synergiesSeen
+        : [...state.synergiesSeen, event.kind];
+      const totalSynergies = state.totalSynergies + 1;
+      next = { ...next, synergiesSeen, totalSynergies };
+      if (synergiesSeen.length >= 4) candidates.push('field-scientist');
+      if (synergiesSeen.length >= ALL_SYNERGY_KINDS.length) candidates.push('mad-scientist');
+      if (totalSynergies >= 30) candidates.push('combo-artist');
+      break;
+    }
+    case 'devotion': {
+      if (event.tier === 3 && event.streak === SKILL.devotionTier3) {
+        const totalDivineFlowRuns = state.totalDivineFlowRuns + 1;
+        next = { ...next, totalDivineFlowRuns };
+        if (totalDivineFlowRuns >= 5) candidates.push('in-the-zone');
+      }
+      break;
+    }
+    case 'clutchSave': {
+      const totalClutchSaves = state.totalClutchSaves + 1;
+      next = { ...next, totalClutchSaves };
+      if (totalClutchSaves >= 15) candidates.push('close-call');
+      break;
+    }
+    case 'featherLanding': {
+      const totalFeatherLandings = state.totalFeatherLandings + 1;
+      next = { ...next, totalFeatherLandings };
+      if (totalFeatherLandings >= 15) candidates.push('smooth-operator');
+      break;
+    }
+    case 'alleyOop': {
+      const totalAlleyOops = state.totalAlleyOops + 1;
+      next = { ...next, totalAlleyOops };
+      if (totalAlleyOops >= 20) candidates.push('alley-oop-ace');
+      break;
+    }
+    case 'shrine': {
+      const totalShrines = state.totalShrines + 1;
+      next = { ...next, totalShrines };
+      if (totalShrines >= 60) candidates.push('shrine-architect');
+      break;
+    }
   }
-  if (next.deathKindsSeen.length >= 7) candidates.push('hr-incident-report');
-  if (event.type === 'synergy' && !next.synergiesSeen.includes(event.kind)) {
-    next = { ...next, synergiesSeen: [...next.synergiesSeen, event.kind] };
-  }
-  if (next.synergiesSeen.length >= 3) candidates.push('field-scientist');
-  if (event.type === 'devotion' && event.tier === 3) candidates.push('in-the-zone');
-  return unlockAfter(next, candidates);
+
+  return unlock(next, candidates);
 }
 
-export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): CareerUpdate {
-  const next = state.mountainsCleared.includes(summary.levelId)
-    ? state
-    : { ...state, mountainsCleared: [...state.mountainsCleared, summary.levelId] };
+export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): ClimbWinUpdate {
+  const payout = computeClimbStarPayout(state, summary);
+
+  const mountainsCleared = state.mountainsCleared.includes(summary.levelId)
+    ? state.mountainsCleared
+    : [...state.mountainsCleared, summary.levelId];
+
+  const hasWaiverOrOfficial = Boolean(
+    summary.officialSprint ||
+    summary.modifiers.ironGary ||
+    summary.modifiers.extraDumb ||
+    summary.modifiers.clumsyGod,
+  );
+  const waiverClears = hasWaiverOrOfficial ? state.waiverClears + 1 : state.waiverClears;
+
+  const isAirMailLoadout =
+    summary.loadout.includes('gust') &&
+    summary.loadout.includes('nimbus') &&
+    summary.loadout.includes('boulder') &&
+    !summary.loadout.includes('earth');
+  const airMailLevels = isAirMailLoadout && !state.airMailLevels.includes(summary.levelId)
+    ? [...state.airMailLevels, summary.levelId]
+    : state.airMailLevels;
+
+  const totalDivineFlowRuns =
+    !summary.divineFlowRecordedMidRun && summary.bestDevotionStreak >= SKILL.devotionTier3
+      ? state.totalDivineFlowRuns + 1
+      : state.totalDivineFlowRuns;
+
+  const next: CareerState = {
+    ...state,
+    goldStars: state.goldStars + payout.total,
+    lifetimeStarsEarned: state.lifetimeStarsEarned + payout.total,
+    mountainsCleared,
+    firstClearsPaid: payout.nextFirstClearsPaid,
+    claimedMedalTiers: payout.nextClaimedMedals,
+    waiverClears,
+    airMailLevels,
+    totalDivineFlowRuns,
+  };
+
   const candidates: CitationId[] = [];
   const mountainCitation = citationForLevel(summary.levelId);
   if (mountainCitation) candidates.push(mountainCitation.id);
   if (summary.deaths === 0) candidates.push('osha-compliant');
-  if (summary.bestDevotionStreak >= SKILL.devotionTier3) candidates.push('in-the-zone');
-  if (summary.loadout.includes('nimbus') && summary.loadout.includes('boulder') && !summary.loadout.includes('earth')) {
-    candidates.push('air-mail');
-  }
-  if (summary.modifiers.ironGary || summary.modifiers.extraDumb || summary.modifiers.clumsyGod) {
-    candidates.push('waiver-signed');
-  }
-  if (sunsetQualifies(summary.sprintRecords, summary.allLevelIds)) candidates.push('sunset-legend');
-  return unlockAfter(next, candidates);
+  if (waiverClears >= 3) candidates.push('waiver-signed');
+  if (totalDivineFlowRuns >= 5) candidates.push('in-the-zone');
+  if (airMailLevels.length >= 2) candidates.push('air-mail');
+  candidates.push(...sprintCitationCandidates(summary.sprintRecords, summary.allLevelIds));
+
+  const updated = unlock(next, candidates);
+  return { state: updated.state, newlyUnlocked: updated.newlyUnlocked, payout };
 }
 
 export function reconcileCareerFromRecords(
@@ -306,18 +949,56 @@ export function reconcileCareerFromRecords(
     ...Object.keys(casualRecords),
     ...Object.keys(sprintRecords),
   ]);
-  const next = cleared.length === state.mountainsCleared.length ? state : { ...state, mountainsCleared: cleared };
+
+  let retroStars = 0;
+  const nextFirstClearsPaid = [...state.firstClearsPaid];
+  for (const levelId of cleared) {
+    if (!nextFirstClearsPaid.includes(levelId)) {
+      retroStars += FIRST_CLEAR_BONUS;
+      nextFirstClearsPaid.push(levelId);
+    }
+  }
+
+  const nextClaimedMedals = cloneClaimedMedals(state.claimedMedalTiers);
+  for (const [levelId, record] of Object.entries(sprintRecords)) {
+    const rank = medalRank(record.medal);
+    if (rank < 0) continue;
+    const claimed = nextClaimedMedals[levelId] ?? [];
+    for (let i = 0; i <= rank; i++) {
+      const tier = MEDAL_ORDER[i];
+      if (!claimed.includes(tier)) {
+        claimed.push(tier);
+        retroStars += MEDAL_STARS[tier];
+      }
+    }
+    nextClaimedMedals[levelId] = claimed;
+  }
+
+  const sprintCount = Object.keys(sprintRecords).length;
+  const waiverClears = Math.max(state.waiverClears, sprintCount);
+
+  const next: CareerState = {
+    ...state,
+    goldStars: state.goldStars + retroStars,
+    lifetimeStarsEarned: state.lifetimeStarsEarned + retroStars,
+    mountainsCleared: cleared,
+    firstClearsPaid: nextFirstClearsPaid,
+    claimedMedalTiers: nextClaimedMedals,
+    waiverClears,
+  };
+
   const candidates: CitationId[] = [];
   for (const citation of MOUNTAIN_CITATIONS) {
     if (cleared.includes(citation.levelId)) candidates.push(citation.id);
   }
-  const hasSprintRecord = Object.keys(sprintRecords).length > 0;
+  const hasSprintRecord = sprintCount > 0;
   if (Object.values(casualRecords).some((record) => record.fewestDeaths === 0) || hasSprintRecord) {
     candidates.push('osha-compliant');
   }
-  if (hasSprintRecord) candidates.push('waiver-signed');
-  if (sunsetQualifies(sprintRecords, allLevelIds)) candidates.push('sunset-legend');
-  return unlockAfter(next, candidates);
+  if (waiverClears >= 3) candidates.push('waiver-signed');
+  candidates.push(...sprintCitationCandidates(sprintRecords, allLevelIds));
+
+  return unlock(next, candidates);
 }
 
 function validIds<T extends string>(value: unknown, allowed: readonly T[]): T[] {
@@ -325,29 +1006,105 @@ function validIds<T extends string>(value: unknown, allowed: readonly T[]): T[] 
   return unique(value.filter((entry): entry is T => typeof entry === 'string' && allowed.includes(entry as T)));
 }
 
+function nonNegInt(value: unknown, fallback = 0): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
+  return Math.floor(value);
+}
+
+function parseClaimedMedals(
+  value: unknown,
+  allowedLevels: readonly string[],
+): Record<string, SprintMedalTier[]> {
+  if (!value || typeof value !== 'object' || Array.isArray(value)) return {};
+  const result: Record<string, SprintMedalTier[]> = {};
+  for (const [levelId, tiers] of Object.entries(value as Record<string, unknown>)) {
+    if (!allowedLevels.includes(levelId)) continue;
+    const valid = validIds(tiers, MEDAL_ORDER);
+    if (valid.length) result[levelId] = valid;
+  }
+  return result;
+}
+
 export function parseCareerState(raw: string | null): CareerState {
   const empty = emptyCareerState();
   if (raw === null) return empty;
   try {
-    const saved = JSON.parse(raw) as Partial<CareerState> | null;
+    const saved = JSON.parse(raw) as Partial<CareerState> & { version?: number } | null;
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return empty;
-    const unlockedCitations = validIds(saved.unlockedCitations, CITATIONS.map((citation) => citation.id));
+
+    const mountainIds = LEVELS.map((level) => level.id);
+    const unlockedCitations = validIds(saved.unlockedCitations, ALL_CITATION_IDS);
     const deathKindsSeen = validIds(saved.deathKindsSeen, DEATH_KINDS);
     const synergiesSeen = validIds(saved.synergiesSeen, ALL_SYNERGY_KINDS);
-    const mountainIds = LEVELS.map((level) => level.id);
     const mountainsCleared = validIds(saved.mountainsCleared, mountainIds);
+
+    const isV2 = saved.version === 2 && saved.v2Migrated === true;
+
+    // Collect owned items: always start with defaults + trophy rewards for unlocked Citations.
+    const ownedSkinsList: GarySkinId[] = ['classic', ...validIds(saved.ownedSkins, ALL_SKIN_IDS)];
+    const ownedPowerFxList: PowerFxId[] = ['classic', ...validIds(saved.ownedPowerFx, ALL_POWER_FX_IDS)];
+    const ownedShrinesList: ShrineMonumentId[] = ['classic', ...validIds(saved.ownedShrines, ALL_SHRINE_IDS)];
+
+    for (const id of unlockedCitations) {
+      const citation = CITATION_BY_ID.get(id);
+      if (citation?.trophyReward?.kind === 'skin') ownedSkinsList.push(citation.trophyReward.id);
+      if (citation?.trophyReward?.kind === 'shrine') ownedShrinesList.push(citation.trophyReward.id);
+      if (!isV2) {
+        const legacySkin = LEGACY_V1_CITATION_SKIN[id];
+        if (legacySkin) ownedSkinsList.push(legacySkin);
+      }
+    }
+
+    const ownedSkins = unique(ownedSkinsList);
+    const ownedPowerFx = unique(ownedPowerFxList);
+    const ownedShrines = unique(ownedShrinesList);
+
+    let goldStars = nonNegInt(saved.goldStars, 0);
+    let lifetimeStarsEarned = nonNegInt(saved.lifetimeStarsEarned, goldStars);
+    if (!isV2) {
+      let retroCitationStars = 0;
+      for (const id of unlockedCitations) {
+        retroCitationStars += CITATION_BY_ID.get(id)?.rewardStars ?? 0;
+      }
+      goldStars += retroCitationStars;
+      lifetimeStarsEarned = Math.max(lifetimeStarsEarned, goldStars);
+    }
+
     const candidate: CareerState = {
       ...empty,
+      version: 2,
+      v2Migrated: true,
+      goldStars,
+      lifetimeStarsEarned: Math.max(lifetimeStarsEarned, goldStars),
+      ownedSkins,
+      ownedPowerFx,
+      ownedShrines,
       unlockedCitations,
-      shuffleUnlocked: saved.shuffleUnlocked === true,
       deathKindsSeen,
       synergiesSeen,
       mountainsCleared,
-      unseenSkins: validIds(saved.unseenSkins, GARY_SKINS.map((skin) => skin.id))
-        .filter((id) => isSkinUnlocked({ ...empty, unlockedCitations }, id)),
+      firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
+      claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
+      totalDeaths: Math.max(nonNegInt(saved.totalDeaths, 0), deathKindsSeen.length),
+      totalShrines: nonNegInt(saved.totalShrines, 0),
+      totalSynergies: Math.max(nonNegInt(saved.totalSynergies, 0), synergiesSeen.length),
+      totalClutchSaves: nonNegInt(saved.totalClutchSaves, 0),
+      totalFeatherLandings: nonNegInt(saved.totalFeatherLandings, 0),
+      totalAlleyOops: nonNegInt(saved.totalAlleyOops, 0),
+      totalDivineFlowRuns: nonNegInt(saved.totalDivineFlowRuns, 0),
+      waiverClears: nonNegInt(saved.waiverClears, 0),
+      airMailLevels: validIds(saved.airMailLevels, mountainIds),
+      unseenSkins: validIds(saved.unseenSkins, ALL_SKIN_IDS).filter((id) => ownedSkins.includes(id)),
+      unseenShrines: validIds(saved.unseenShrines, ALL_SHRINE_IDS).filter((id) => ownedShrines.includes(id)),
+      unseenCitations: validIds(saved.unseenCitations, ALL_CITATION_IDS).filter((id) => unlockedCitations.includes(id)),
     };
-    const equippedSkin = validIds([saved.equippedSkin], GARY_SKINS.map((skin) => skin.id))[0];
+
+    const equippedSkin = validIds([saved.equippedSkin], ALL_SKIN_IDS)[0];
     candidate.equippedSkin = equippedSkin && isSkinUnlocked(candidate, equippedSkin) ? equippedSkin : 'classic';
+    const equippedPowerFx = validIds([saved.equippedPowerFx], ALL_POWER_FX_IDS)[0];
+    candidate.equippedPowerFx = equippedPowerFx && isPowerFxUnlocked(candidate, equippedPowerFx) ? equippedPowerFx : 'classic';
+    const equippedShrine = validIds([saved.equippedShrine], ALL_SHRINE_IDS)[0];
+    candidate.equippedShrine = equippedShrine && isShrineUnlocked(candidate, equippedShrine) ? equippedShrine : 'classic';
     candidate.shuffleUnlocked = saved.shuffleUnlocked === true && unlockedSkinIds(candidate).length >= 2;
     return candidate;
   } catch {

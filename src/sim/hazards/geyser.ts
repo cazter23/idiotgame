@@ -5,6 +5,7 @@ import type { Gary } from '../gary';
 import { LINES } from '../lines';
 import { RollingBoulder } from './boulder';
 import { GrowingSnowball } from './snowball';
+import { awardSynergy } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 export type GeyserPhase = 'idle' | 'rumble' | 'erupt';
@@ -191,10 +192,8 @@ export class HotSpringGeyser implements Hazard {
     this.poppedIds.add(boulder.id);
     this.suppressedUntil = now + 1800;
     Matter.Body.setVelocity(boulder.body, { x: SYNERGY.corkPopVx, y: -SYNERGY.corkPopVy });
-    const refund = this.ctx.powers.refund(SYNERGY.corkPopRefund);
     this.ctx.emit({ type: 'geyserErupt', x: this.def.x, y: this.groundY });
-    this.ctx.emit({ type: 'synergy', kind: 'corkPop', x: this.def.x, y: this.groundY - 24, refund });
-    this.ctx.message(`Cork Pop! +${refund} Faith`);
+    awardSynergy(this.ctx, 'corkPop', this.def.x, this.groundY - 24, SYNERGY.corkPopRefund, 'Cork Pop');
     const g = this.ctx.gary;
     if (g.target === this) g.loseInterest(now, g.line(LINES.corkPop), 2500, 'startled');
   }

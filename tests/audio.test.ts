@@ -6,6 +6,7 @@ import { SharedAudioContext } from '../src/audio/context';
 import { AudioMixer, footstepSurface, shouldUnlockAudio } from '../src/audio/game-audio';
 import { AudioLoader } from '../src/audio/loader';
 import { MenuAudio } from '../src/audio/menu-audio';
+import { stepStyleChain, STYLE_CHAIN_MAX, STYLE_CHAIN_WINDOW_MS } from '../src/audio/sfx';
 import {
   CLIP_FILES,
   CORE_GAMEPLAY_CLIPS,
@@ -43,6 +44,7 @@ interface PlayedCue {
   tag: string;
   gain: number;
   when: number;
+  rate: number;
 }
 
 /** Minimal deterministic Web Audio mock for testing SharedAudioContext, AudioLoader, MenuAudio, and AudioMixer. */
@@ -145,7 +147,7 @@ function makeFakeAudioContext() {
         disconnect() {},
         start(when = 0) {
           if (source.buffer?.clipTag) {
-            played.push({ tag: source.buffer.clipTag, gain: connectedGain, when });
+            played.push({ tag: source.buffer.clipTag, gain: connectedGain, when, rate: source.playbackRate.value });
           }
         },
         stop() {
@@ -512,6 +514,92 @@ test('Sim emits explicit hazardCue, powerCue, garyCue, and garySpeak events and 
   fake.played.length = 0;
   mixer.update(sim, [{ type: 'windGust', dir: -1 }]);
   assert.ok(fake.played.some((p) => p.tag === 'gustMed'), 'windGust should trigger filtered gustMed swell');
+});
+
+test('combo-chain pitch escalates across rapid stylish events, caps cleanly, decays after 4 s, and resets on clock rollback', () => {
+  const approx = (actual: number, expected: number) => {
+    assert.ok(Math.abs(actual - expected) < 1e-9, `expected ${expected}, got ${actual}`);
+  };
+  let lastStyleAt = -Infinity;
+  let styleChain = 0;
+  const pitches: number[] = [];
+  for (const now of [1000, 1500, 2000, 2500, 3000, 3500]) {
+    const next = stepStyleChain(lastStyleAt, styleChain, now);
+    lastStyleAt = next.lastStyleAt;
+    styleChain = next.styleChain;
+    pitches.push(next.pitch);
+  }
+  approx(pitches[0], 1);
+  approx(pitches[1], 1.065);
+  approx(pitches[2], 1.13);
+  approx(pitches[3], 1.195);
+  approx(pitches[4], 1.26);
+  approx(pitches[5], 1.26);
+  assert.equal(styleChain, STYLE_CHAIN_MAX);
+
+  // A gap longer than 4 s drops the chain back to step 0.
+  const decayed = stepStyleChain(lastStyleAt, styleChain, lastStyleAt + STYLE_CHAIN_WINDOW_MS + 1);
+  approx(decayed.pitch, 1);
+  assert.equal(decayed.styleChain, 0);
+
+  // A sim clock rollback (restart) starts fresh immediately and never underflows the chain.
+  const restarted = stepStyleChain(lastStyleAt, styleChain, 1200);
+  approx(restarted.pitch, 1);
+  assert.equal(restarted.styleChain, 0);
+  assert.equal(restarted.lastStyleAt, 1200);
+});
+
+test('rapid stylish gameplay events escalate chime pitch through AudioMixer and reset after a restart', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async (clip) => encodeTag(clip),
+    fetchTrack: async () => null,
+  });
+  loader.startTier1();
+  loader.startTier2();
+  await flushMicrotasks(240);
+  assert.ok(loader.isLoaded('shrineChime'), 'shrineChime should be decoded for combo pitch checks');
+
+  const mixer = new AudioMixer(fake.context, shared.output ?? fake.context.destination, { master: 1, music: 1, sfx: 1, voice: 1 }, loader, 'climb');
+  const sim = new Sim({ levelId: 'tutorial', seed: SEED });
+  const chimeRates = () => fake.played.filter((p) => p.tag === 'shrineChime').map((p) => p.rate);
+  const synergyEvent: SimEvent = { type: 'synergy', kind: 'bullseye', x: sim.gary.x, y: sim.gary.y, refund: 16 };
+
+  sim.now = 1000;
+  mixer.update(sim, [synergyEvent]);
+  sim.now = 1200;
+  mixer.update(sim, [synergyEvent]);
+  const rapid = chimeRates();
+  assert.equal(rapid.length, 2);
+  assert.ok(rapid[1] > rapid[0] * 1.01, `second combo chime should be noticeably higher (${rapid.join(' -> ')})`);
+
+  // More than 4 s later the chain decays back to its base rate.
+  sim.now = 6000;
+  mixer.update(sim, [synergyEvent]);
+  const decayed = chimeRates();
+  assert.equal(decayed.length, 3);
+  assert.ok(decayed[2] < rapid[1], 'decayed chime should drop back toward base pitch');
+
+  // A clock rollback (fresh restart) also resets the chain immediately.
+  sim.now = 100;
+  mixer.update(sim, [synergyEvent]);
+  const restarted = chimeRates();
+  assert.equal(restarted.length, 4);
+  assert.ok(restarted[3] < rapid[1], 'restarted run should start back at the base pitch');
+  assert.ok(restarted[3] < 1.22 && restarted[3] > 1.14, `restarted chime should sit near its base 1.18 rate (got ${restarted[3]})`);
+
+  // Tailwind is a stylish event too, with a pitched shimmer cue.
+  const beforeTailwind = fake.played.length;
+  sim.now = 200;
+  mixer.update(sim, [{ type: 'tailwind', x: sim.gary.x, y: sim.gary.y }]);
+  const tailwindCues = fake.played.slice(beforeTailwind);
+  assert.ok(
+    tailwindCues.some((p) => p.tag === 'shrineShimmer' && p.rate >= 1),
+    'tailwind should play a pitched shimmer cue',
+  );
 });
 
 test('audio modules stay decoupled from hazard polling, LINES text matching, and monolithic game-audio.ts', () => {

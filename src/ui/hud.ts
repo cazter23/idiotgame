@@ -1,8 +1,8 @@
-import type { Sim, SimEvent } from '../sim/sim';
+import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import type { CitationDef } from '../sim/citations';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
-import { ENERGY, POWERS } from '../sim/config';
+import { ENERGY, POWERS, SHRINES } from '../sim/config';
 import { DEFAULT_LOADOUT, gustStrength, type PowerKind } from '../sim/powers';
 import {
   getPowerMeta,
@@ -30,6 +30,9 @@ export class Hud {
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
   private faithBar: HTMLElement;
+  private faithRefundPip: HTMLElement;
+  private faithFlashTimer: number | undefined;
+  private faithRefundTimer: number | undefined;
   private devotionBadge: HTMLElement;
   private ascent: HTMLElement;
   private ascentGhost: HTMLElement;
@@ -74,7 +77,7 @@ export class Hud {
   private tuningKey = '';
   private readonly citationLayer: HTMLElement;
   private activeCitation: HTMLElement | null = null;
-  private citationQueue: Array<{ citation: CitationDef; skinName: string }> = [];
+  private citationQueue: Array<{ citation: CitationDef; trophyName: string | null }> = [];
 
   // Compatibility accessors for tests/settings.test.ts (outside Track 3C's owned files).
   get gustCost() { return this.slotCosts.get('gust')!; }
@@ -98,6 +101,8 @@ export class Hud {
     this.faith.setAttribute('aria-label', 'Faith');
     this.faithFill = el('div', 'faith-fill', bar);
     this.faithCostPreview = el('div', 'faith-preview', bar);
+    this.faithRefundPip = el('span', 'faith-refund-pip', this.faith);
+    this.faithRefundPip.setAttribute('aria-hidden', 'true');
     this.devotionBadge = el('div', 'devotion-badge', faithRow);
     this.devotionBadge.hidden = true;
     this.devotionBadge.setAttribute('role', 'status');
@@ -221,8 +226,8 @@ export class Hud {
   }
 
   /** Queue a non-blocking HR stamp. reset() deliberately leaves this queue alone across auto-restarts. */
-  showCitationToast(citation: CitationDef, skinName: string) {
-    this.citationQueue.push({ citation, skinName });
+  showCitationToast(citation: CitationDef, trophyName?: string | null) {
+    this.citationQueue.push({ citation, trophyName: trophyName ?? null });
     if (!this.activeCitation) this.showNextCitation();
   }
 
@@ -236,9 +241,11 @@ export class Hud {
     stamp.setAttribute('aria-hidden', 'true');
     stamp.textContent = 'HR';
     const copy = el('span', 'citation-toast-copy', toast);
-    el('small', 'citation-toast-eyebrow', copy).textContent = 'CITATION EARNED';
+    el('small', 'citation-toast-eyebrow', copy).textContent = `CITATION · +${next.citation.rewardStars} ★`;
     el('b', 'citation-toast-title', copy).textContent = next.citation.title.toUpperCase();
-    el('span', 'citation-toast-skin', copy).textContent = `Unlocked: ${next.skinName}`;
+    el('span', 'citation-toast-skin', copy).textContent = next.trophyName
+      ? `Unlocked: ${next.trophyName}`
+      : 'Credited to Heaven HR Locker';
     this.activeCitation = toast;
     this.onCitationStamp();
     window.setTimeout(() => {
@@ -253,7 +260,17 @@ export class Hud {
     this.cardHint.hidden = true;
     this.msg.classList.remove('show');
     this.deniedUntil = 0;
-    this.faith.classList.remove('denied');
+    this.faith.classList.remove('denied', 'is-refund');
+    if (this.faithFlashTimer !== undefined) {
+      window.clearTimeout(this.faithFlashTimer);
+      this.faithFlashTimer = undefined;
+    }
+    if (this.faithRefundTimer !== undefined) {
+      window.clearTimeout(this.faithRefundTimer);
+      this.faithRefundTimer = undefined;
+    }
+    this.faithRefundPip.classList.remove('show', 'is-reduced');
+    this.faithRefundPip.textContent = '';
     this.faithBar.classList.remove('is-divine-flow');
     this.devotionBadge.hidden = true;
     this.devotionBadge.textContent = '';
@@ -331,19 +348,13 @@ export class Hud {
           });
           break;
         case 'synergy': {
-          const label =
-            e.kind === 'skyPunt'
-              ? `SKY PUNT! +${e.refund}`
-              : e.kind === 'superBoing'
-                ? `SUPER BOING! +${e.refund}`
-                : e.kind === 'staticCushion'
-                  ? `STATIC CUSHION! +${e.refund}`
-                  : e.kind === 'corkPop'
-                    ? `CORK POP! +${e.refund}`
-                    : null;
-          if (label) {
-            this.pendingCallouts.push({ text: label, tone: 'gold', x: e.x, y: e.y });
-          }
+          this.flashFaithRefund(e.refund);
+          this.pendingCallouts.push({
+            text: `${SYNERGY_CALLOUTS[e.kind]} +${e.refund}`,
+            tone: 'gold',
+            x: e.x,
+            y: e.y,
+          });
           break;
         }
         case 'tailwind':
@@ -353,6 +364,7 @@ export class Hud {
           this.pendingCallouts.push({ text: 'FEATHER LANDING!', tone: 'sky', x: e.x, y: e.y });
           break;
         case 'clutchSave':
+          this.flashFaithRefund(e.refund);
           this.pendingCallouts.push({ text: `CLUTCH! +${e.refund}`, tone: 'gold', x: e.x, y: e.y });
           break;
         case 'iceSurf':
@@ -362,6 +374,7 @@ export class Hud {
           this.pendingCallouts.push({ text: 'CLEAN STOP!', tone: 'sky', x: e.x, y: e.y });
           break;
         case 'shrine':
+          this.flashFaithRefund(SHRINES.refill);
           if (e.inStride) {
             this.pendingCallouts.push({ text: 'MIRACLE SURGE! +ZEAL', tone: 'gold', x: e.x, y: e.y });
           }
@@ -592,6 +605,45 @@ export class Hud {
     this.tutorial.update(sim);
   }
 
+  private flashFaithRefund(amount: number) {
+    if (amount <= 0) return;
+    this.faithRefundPip.textContent = `+${Math.round(amount)}`;
+    this.faithRefundPip.classList.remove('show', 'is-reduced');
+    this.faith.classList.remove('is-refund');
+    if (this.faithFlashTimer !== undefined) {
+      window.clearTimeout(this.faithFlashTimer);
+      this.faithFlashTimer = undefined;
+    }
+    if (this.faithRefundTimer !== undefined) {
+      window.clearTimeout(this.faithRefundTimer);
+      this.faithRefundTimer = undefined;
+    }
+    // Force reflow so rapidly chained refunds restart the glow and floating pip cleanly.
+    void this.faith.offsetWidth;
+    void this.faithRefundPip.offsetWidth;
+    const reduced =
+      this.reducedMotion ||
+      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+    if (reduced) {
+      this.faithRefundPip.classList.add('show', 'is-reduced');
+      this.faithRefundTimer = window.setTimeout(() => {
+        this.faithRefundPip.classList.remove('show', 'is-reduced');
+        this.faithRefundTimer = undefined;
+      }, 500);
+    } else {
+      this.faith.classList.add('is-refund');
+      this.faithRefundPip.classList.add('show');
+      this.faithFlashTimer = window.setTimeout(() => {
+        this.faith.classList.remove('is-refund');
+        this.faithFlashTimer = undefined;
+      }, 360);
+      this.faithRefundTimer = window.setTimeout(() => {
+        this.faithRefundPip.classList.remove('show');
+        this.faithRefundTimer = undefined;
+      }, 700);
+    }
+  }
+
   private spawnCallout(text: string, tone: 'gold' | 'sky' | 'ember', x: number, y: number) {
     const tag = el('div', `tech-callout is-${tone}`, this.calloutLayer);
     tag.textContent = text;
@@ -601,6 +653,18 @@ export class Hud {
     window.setTimeout(() => tag.remove(), duration);
   }
 }
+
+const SYNERGY_CALLOUTS: Record<SynergyKind, string> = {
+  bullseye: 'BULLSEYE!',
+  lightningRod: 'LIGHTNING ROD!',
+  beeSabotage: 'BEE SABOTAGE!',
+  ricochet: 'RICOCHET!',
+  pondSplash: 'BIG SPLASH!',
+  skyPunt: 'SKY PUNT!',
+  superBoing: 'SUPER BOING!',
+  staticCushion: 'STATIC CUSHION!',
+  corkPop: 'CORK POP!',
+};
 
 function el(tag: string, cls: string, parent: HTMLElement) {
   const e = document.createElement(tag);

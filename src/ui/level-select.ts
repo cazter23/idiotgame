@@ -12,6 +12,36 @@ import {
 
 export const LAST_LEVEL_STORAGE_KEY = 'keep-gary-alive.last-level';
 export const LOADOUTS_STORAGE_KEY = 'keep-gary-alive:loadouts';
+export const LAST_MODE_STORAGE_KEY = 'keep-gary-alive.last-mode';
+export const LAST_SPRINT_OFFICIAL_STORAGE_KEY = 'keep-gary-alive.last-sprint-official';
+
+export function parseSavedMode(raw: string | null | undefined): GameMode | null {
+  return raw === 'casual' || raw === 'sprint' ? raw : null;
+}
+
+export function parseSavedSprintOfficial(raw: string | null | undefined): boolean | null {
+  if (raw === 'true') return true;
+  if (raw === 'false') return false;
+  return null;
+}
+
+export function defaultSelectedMode(
+  savedMode: GameMode | null | undefined,
+  explicitMode?: GameMode | null,
+): GameMode {
+  if (explicitMode === 'casual' || explicitMode === 'sprint') return explicitMode;
+  if (savedMode === 'casual' || savedMode === 'sprint') return savedMode;
+  return 'casual';
+}
+
+export function defaultSprintOfficial(
+  savedOfficial: boolean | null | undefined,
+  explicitOfficial?: boolean | null,
+): boolean {
+  if (explicitOfficial === true || explicitOfficial === false) return explicitOfficial;
+  if (savedOfficial === true || savedOfficial === false) return savedOfficial;
+  return true;
+}
 
 export type LoadoutsByLevel = Record<string, PowerKind[]>;
 

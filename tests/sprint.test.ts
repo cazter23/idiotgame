@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { registerHooks } from 'node:module';
 import Matter from 'matter-js';
 import { Atmosphere } from '../src/render/atmosphere';
-import { FEATHER, GARY, SPRINT } from '../src/sim/config';
+import { FEATHER, GARY, SHRINES, SPRINT, SYNERGY } from '../src/sim/config';
 import { LEVELS, getLevel } from '../src/sim/level';
 import { Sim, type SimEvent } from '../src/sim/sim';
+import { ALL_SYNERGY_KINDS } from '../src/sim/synergies';
 import { TutorialState } from '../src/ui/tutorial-state';
 import {
   SPRINT_BESTS_KEY,
@@ -487,12 +488,12 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     assert.equal(prepared[0].mode, 'sprint');
     assert.equal(prepared[0].selected.ironGary, false);
 
-    // Loading slip reflects the chosen Sprint mode as a dispatch confirmation with medal targets & tips.
+    // Loading slip reflects the chosen Sprint mode as a dispatch confirmation with medal targets.
     const overlay = byClass(container, 'level-loading')!;
     assert.equal(overlay.dataset.mode, 'sprint');
     assert.match(byClass(overlay, 'll-mode-badge')!.textContent, /Sunset Sprint/);
     assert.match(byClass(overlay, 'll-mode-badge')!.textContent, /Practice/);
-    assert.ok(byClass(overlay, 'll-sprint-tips'));
+    assert.equal(byClass(overlay, 'll-sprint-tips'), null);
     const medalText = allByClass(overlay, 'll-medal-chip').map((chip) => chip.textContent).join(' ');
     assert.match(medalText, /Bronze 0:58\.00/);
     assert.match(medalText, /Deity 0:33\.00/);
@@ -508,7 +509,7 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
   }
 });
 
-test('loading slip displays Official badge, medal targets and Sprint tips without duplicate controls', async () => {
+test('loading slip displays Official badge and medal targets without duplicate controls', async () => {
   const dom = installFakeDom();
   try {
     const { LevelLoadingOverlay } = await import('../src/ui/level-loading');
@@ -524,7 +525,7 @@ test('loading slip displays Official badge, medal targets and Sprint tips withou
     assert.equal(rootEl.dataset.mode, 'sprint');
     assert.match(byClass(rootEl, 'll-mode-badge')!.textContent, /Sunset Sprint/);
     assert.match(byClass(rootEl, 'll-mode-badge')!.textContent, /Official/);
-    assert.ok(byClass(rootEl, 'll-sprint-tips'));
+    assert.equal(byClass(rootEl, 'll-sprint-tips'), null);
     const targetText = allByClass(rootEl, 'll-medal-chip').map((chip) => chip.textContent).join(' ');
     for (const label of ['Bronze', 'Silver', 'Gold', 'Deity']) assert.match(targetText, new RegExp(label));
   } finally {
@@ -561,6 +562,105 @@ test('Sprint HUD displays live Medal Pace badge and emits floating callouts on S
     const callouts = allByClass(container, 'tech-callout').map((el) => el.textContent);
     assert.ok(callouts.includes('TAILWIND! +ZEAL'));
     assert.ok(callouts.includes('FEATHER LANDING!'));
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Brief Sprint snags under stallResetMs keep Zeal while sustained stalls still reset it', () => {
+  assert.equal(SPRINT.stallResetMs, 650);
+  const sim = new Sim({ level: makeTestLevel(), mode: 'sprint' });
+  const g = sim.gary;
+  g.zeal = 0.7;
+  const internals = g as unknown as { sprintStallMs: number; stuckMs: number; stallAnchorX: number };
+  internals.stallAnchorX = g.x;
+  internals.stuckMs = 0;
+  internals.sprintStallMs = 500;
+  sim.tick();
+  assert.ok(g.zeal > 0.5, `a ~500 ms snag should keep Zeal, got ${g.zeal}`);
+
+  internals.sprintStallMs = SPRINT.stallResetMs;
+  sim.tick();
+  assert.equal(g.zeal, 0, 'a sustained stall past stallResetMs should still wipe Zeal');
+});
+
+test('HUD renders all 9 synergy callouts and pulses the Faith bar with a refund pip', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Hud } = await import('../src/ui/hud');
+    const container = new FakeElement('div');
+    const hud = new Hud(container as unknown as HTMLElement);
+    const sim = new Sim({ level: makeTestLevel({ sprint: TARGETS }), mode: 'sprint' });
+    const fakeRenderer = {
+      garyHeadScreen: () => ({ x: 100, y: 100 }),
+      worldToScreen: () => ({ x: 120, y: 80 }),
+    } as unknown as import('../src/render/renderer').Renderer;
+    hud.reset(sim);
+
+    const labels: Record<(typeof ALL_SYNERGY_KINDS)[number], string> = {
+      bullseye: 'BULLSEYE!',
+      lightningRod: 'LIGHTNING ROD!',
+      beeSabotage: 'BEE SABOTAGE!',
+      ricochet: 'RICOCHET!',
+      pondSplash: 'BIG SPLASH!',
+      skyPunt: 'SKY PUNT!',
+      superBoing: 'SUPER BOING!',
+      staticCushion: 'STATIC CUSHION!',
+      corkPop: 'CORK POP!',
+    };
+    assert.equal(ALL_SYNERGY_KINDS.length, 9);
+    const events: SimEvent[] = ALL_SYNERGY_KINDS.map((kind, index) => ({
+      type: 'synergy',
+      kind,
+      x: 100 + index,
+      y: 200,
+      refund: 12 + index,
+    }));
+    hud.onEvents(events, sim.now, sim);
+
+    const pip = byClass(container, 'faith-refund-pip');
+    const faith = byClass(container, 'faith');
+    assert.ok(pip, 'expected a faith refund pip element');
+    assert.ok(faith, 'expected the faith meter');
+    assert.equal(pip.textContent, `+${12 + ALL_SYNERGY_KINDS.length - 1}`);
+    assert.equal(pip.classList.contains('show'), true);
+    assert.equal(faith.classList.contains('is-refund'), true);
+
+    for (let i = 0; i < 4; i++) hud.update(sim, fakeRenderer);
+    const callouts = allByClass(container, 'tech-callout').map((el) => el.textContent);
+    for (let i = 0; i < ALL_SYNERGY_KINDS.length; i++) {
+      const kind = ALL_SYNERGY_KINDS[i];
+      assert.ok(
+        callouts.includes(`${labels[kind]} +${12 + i}`),
+        `missing callout for ${kind}: [${callouts.join(' | ')}]`,
+      );
+    }
+
+    // Clutch Saves and shrines also flash the meter and pop a +N pip.
+    hud.reset(sim);
+    hud.onEvents([{ type: 'clutchSave', x: 100, y: 200, refund: 18 }], sim.now, sim);
+    assert.equal(byClass(container, 'faith-refund-pip')?.textContent, '+18');
+    assert.equal(byClass(container, 'faith')?.classList.contains('is-refund'), true);
+
+    hud.onEvents([{ type: 'shrine', x: 100, y: 200, to: 'Gust', power: 'gust' }], sim.now, sim);
+    assert.equal(byClass(container, 'faith-refund-pip')?.textContent, `+${SHRINES.refill}`);
+    assert.equal(byClass(container, 'faith')?.classList.contains('is-refund'), true);
+
+    // Reduced motion shows the pip cleanly without the glow flash animation.
+    hud.applySettings({
+      hudControls: true,
+      reducedMotion: true,
+      earthLabel: 'E',
+      boulderLabel: 'B',
+      swapMousePowers: false,
+    });
+    hud.reset(sim);
+    hud.onEvents([{ type: 'synergy', kind: 'bullseye', x: 100, y: 200, refund: SYNERGY.bullseyeRefund }], sim.now, sim);
+    const reducedPip = byClass(container, 'faith-refund-pip');
+    assert.equal(reducedPip?.classList.contains('show'), true);
+    assert.equal(reducedPip?.classList.contains('is-reduced'), true);
+    assert.equal(byClass(container, 'faith')?.classList.contains('is-refund'), false);
+    hud.reset(sim);
   } finally {
     dom.restore();
   }

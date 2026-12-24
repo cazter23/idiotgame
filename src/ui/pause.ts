@@ -7,13 +7,28 @@ import type { PowerKind } from '../sim/powers';
 import { art, modeIcon, titleLogo } from './art';
 import { activeBonusChallenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
-import { GARY_SKINS, type CitationId, type GarySkinId } from '../sim/citations';
+import {
+  type CitationId,
+  type ClimbStarPayout,
+  type GarySkinId,
+  type PowerFxId,
+  type ShrineMonumentId,
+} from '../sim/citations';
 import { CareerStore } from './career-store';
 import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
 import { WardrobeView } from './wardrobe-view';
 import { LevelLoadingOverlay } from './level-loading';
-import { LAST_LEVEL_STORAGE_KEY, defaultSelectedLevel } from './level-select';
+import {
+  LAST_LEVEL_STORAGE_KEY,
+  LAST_MODE_STORAGE_KEY,
+  LAST_SPRINT_OFFICIAL_STORAGE_KEY,
+  defaultSelectedLevel,
+  defaultSelectedMode,
+  defaultSprintOfficial,
+  parseSavedMode,
+  parseSavedSprintOfficial,
+} from './level-select';
 import {
   loadoutMeta,
   POWER_META,
@@ -39,7 +54,7 @@ const HEADINGS: Record<MenuView, string> = {
   settings: 'Settings',
   challenges: 'Challenges',
   summary: 'Junior God Review',
-  wardrobe: 'Gary’s Wardrobe',
+  wardrobe: 'LOCKER',
 };
 
 interface PauseChrome {
@@ -83,6 +98,7 @@ interface PauseHooks {
     onProgress: (pct: number, stage: number) => void,
     mode: GameMode,
     loadout?: readonly PowerKind[],
+    isCancelled?: () => boolean,
   ) => Promise<void>;
   onDeploy?: (selected: Modifiers, levelId: string, mode: GameMode, loadout?: readonly PowerKind[]) => void;
   onRestart: () => void;
@@ -90,22 +106,36 @@ interface PauseHooks {
   onNextLevel: (levelId: string) => void;
   onTitle: () => void;
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
+  onPreviewPowerFx?: (fxId: PowerFxId, fireDemo: boolean, active: boolean) => void;
+  onPreviewShrine?: (shrineId: ShrineMonumentId | null, active: boolean) => void;
+  onCelebrateLocker?: (kind: 'equip' | 'buy') => void;
+  onPoseGary?: () => void;
+  onTestPowerFx?: (fxId: PowerFxId) => void;
+  onPrestigeHighlight?: (active: boolean) => void;
 }
 
-function readSavedLevel(): string | null {
+function readStored(key: string): string | null {
   try {
-    return localStorage.getItem(LAST_LEVEL_STORAGE_KEY);
+    return localStorage.getItem(key);
   } catch {
     return null;
   }
 }
 
-function saveLastLevel(levelId: string) {
+function writeStored(key: string, value: string) {
   try {
-    localStorage.setItem(LAST_LEVEL_STORAGE_KEY, levelId);
+    localStorage.setItem(key, value);
   } catch {
     // Ignore storage errors when storage is unavailable.
   }
+}
+
+function readSavedLevel(): string | null {
+  return readStored(LAST_LEVEL_STORAGE_KEY);
+}
+
+function saveLastLevel(levelId: string) {
+  writeStored(LAST_LEVEL_STORAGE_KEY, levelId);
 }
 
 /** Pause controls and the shared panel router for the game's menu views. */
@@ -155,6 +185,8 @@ export class Pause {
     showTitle: boolean,
     explicitLevelId?: string | null,
     private readonly career: CareerStore = new CareerStore(),
+    explicitMode?: GameMode | null,
+    explicitSprintOfficial?: boolean | null,
   ) {
     const isTouch = touch();
     this.isTouch = isTouch;
@@ -222,11 +254,29 @@ export class Pause {
     this.settingsPanel = settingsView.panel;
     const wardrobeView = el('div', 'wardrobe-view', this.panel);
     this.wardrobe = new WardrobeView(wardrobeView, this.career, {
-      onPreview: (skinId) => this.hooks.onPreviewSkin?.(skinId, this.wardrobe.isOpen),
+      onPreview: (skinId) =>
+        this.hooks.onPreviewSkin?.(skinId, this.wardrobe.isOpen && this.wardrobeOnTitle),
       onBack: () => this.set(this.returnFromWardrobe),
       getSprintRecords: () => this.getAllSprintBests(),
       onCue: (cue) => this.hooks.onCue(cue),
       prefersReducedMotion: () => this.isReducedMotion(),
+      hasStage: () => this.wardrobeOnTitle,
+      onPreviewPowerFx: (fxId, fireDemo) =>
+        this.hooks.onPreviewPowerFx?.(fxId, Boolean(fireDemo), this.wardrobe.isOpen && this.wardrobeOnTitle),
+      onPreviewShrine: (shrineId) =>
+        this.hooks.onPreviewShrine?.(shrineId, this.wardrobe.isOpen && this.wardrobeOnTitle),
+      onCelebrate: (kind) => {
+        if (this.wardrobeOnTitle) this.hooks.onCelebrateLocker?.(kind);
+      },
+      onPoseGary: () => {
+        if (this.wardrobeOnTitle) this.hooks.onPoseGary?.();
+      },
+      onTestPowerFx: (fxId) => {
+        if (this.wardrobeOnTitle) this.hooks.onTestPowerFx?.(fxId);
+      },
+      onPrestigeHighlight: (active) => {
+        if (this.wardrobeOnTitle || !active) this.hooks.onPrestigeHighlight?.(active);
+      },
     });
 
     this.views = {
@@ -248,9 +298,16 @@ export class Pause {
       wardrobe: this.wardrobe.backButton,
     };
 
+    const savedMode = parseSavedMode(readStored(LAST_MODE_STORAGE_KEY));
+    const savedSprintOfficial = parseSavedSprintOfficial(readStored(LAST_SPRINT_OFFICIAL_STORAGE_KEY));
+    const restoredMode = defaultSelectedMode(savedMode, explicitMode);
+    const restoredOfficial = defaultSprintOfficial(savedSprintOfficial, explicitSprintOfficial);
     this.levels.setSelectionState({
       levelId: defaultSelectedLevel(this.summary.getAllBests(), readSavedLevel(), explicitLevelId),
+      mode: restoredMode,
+      sprintOfficial: restoredOfficial,
     });
+    if (restoredMode === 'sprint' && restoredOfficial) this.selected = { ironGary: true };
     this.syncLevelPicker();
 
     this.settings.subscribe((s) => {
@@ -261,6 +318,7 @@ export class Pause {
     this.career.subscribe((state) => {
       this.syncCareerButtons();
       this.summary.syncEquippedSkin(state.equippedSkin);
+      this.summary.syncEquippedShrine(state.equippedShrine);
     });
     this.bindListeners(isTouch);
     // Only a title-first startup earns the full staggered entrance; later visits get a quick fade.
@@ -331,7 +389,7 @@ export class Pause {
     const view = el('div', 'title-view', this.panel);
     const actions = el('div', 'pause-buttons', view);
     const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
-    const wardrobe = action(actions, 'Wardrobe', () => this.openWardrobe('title'));
+    const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title'));
     wardrobe.classList.add('title-wardrobe-btn');
     action(actions, 'Settings', () => this.openSettings());
     return { view, start, wardrobe };
@@ -345,8 +403,14 @@ export class Pause {
         if (equipped) this.hooks.onCue('stamp');
         return equipped;
       },
+      onEquipShrine: (shrineId) => {
+        const equipped = this.career.equipShrine(shrineId);
+        if (equipped) this.hooks.onCue('stamp');
+        return equipped;
+      },
       onOpenWardrobe: () => this.openWardrobe('summary'),
       getEquippedSkin: () => this.career.equippedSkin,
+      getEquippedShrine: () => this.career.equippedShrine,
     });
     const actions = el('div', 'pause-buttons menu-actions', view);
     const officialBtn = action(actions, 'Try Official', () => this.switchToOfficial());
@@ -410,8 +474,9 @@ export class Pause {
   }
 
   private toTitle() {
-    this.selected = {};
-    this.levels.setSelectionState({ mode: 'casual', sprintOfficial: true, casualIronGary: false });
+    const keepOfficial = this.levels.getMode() === 'sprint' && this.levels.getSprintOfficial();
+    this.selected = keepOfficial ? { ironGary: true } : {};
+    this.levels.setSelectionState({ casualIronGary: false, clearSwap: true });
     this.challengesView.resetToggles();
     this.syncLevelPicker();
     this.hooks.onTitle();
@@ -452,8 +517,8 @@ export class Pause {
     return this.summary.getAllSprintBests();
   }
 
-  setLatestUnlocks(ids: readonly CitationId[]) {
-    this.summary.setLatestUnlocks(ids);
+  setLatestUnlocks(ids: readonly CitationId[], stipend?: ClimbStarPayout | null) {
+    this.summary.setLatestUnlocks(ids, stipend);
   }
 
   private openWardrobe(from: 'title' | 'summary') {
@@ -464,19 +529,22 @@ export class Pause {
 
   private syncCareerButtons() {
     const state = this.career.value;
-    const count = GARY_SKINS.filter((skin) => skin.id === 'classic' || (skin.citationId && state.unlockedCitations.includes(skin.citationId))).length;
-    const dot = state.unseenSkins.length ? '<span class="wardrobe-new-dot" aria-label="New skins available"></span>' : '';
-    this.titleWardrobeBtn.innerHTML = `<span>Wardrobe</span><small class="wardrobe-entry-progress">${count} / ${GARY_SKINS.length}</small>${dot}`;
+    const unseenCount = state.unseenSkins.length + state.unseenShrines.length + state.unseenCitations.length;
+    const dot = unseenCount > 0 ? '<span class="wardrobe-new-dot" aria-label="New locker rewards available"></span>' : '';
+    const starBadge = `<small class="wardrobe-entry-progress">★ ${state.goldStars}</small>`;
+    this.titleWardrobeBtn.innerHTML = `<span>Locker</span>${starBadge}${dot}`;
     this.titleWardrobeBtn.setAttribute(
       'aria-label',
-      `Wardrobe, ${count} of ${GARY_SKINS.length} skins unlocked${state.unseenSkins.length ? ', new skins available' : ''}`,
+      `Locker, ${state.goldStars} Gold Stars${unseenCount > 0 ? ', new rewards available' : ''}`,
     );
   }
 
   private switchToOfficial() {
     this.levels.setSelectionState({ mode: 'sprint', sprintOfficial: true });
+    writeStored(LAST_MODE_STORAGE_KEY, 'sprint');
+    writeStored(LAST_SPRINT_OFFICIAL_STORAGE_KEY, 'true');
     this.selected = { ironGary: true };
-    this.hooks.onCue('start');
+    if (!this.hooks.onSwitchOfficial) this.hooks.onCue('start');
     this.hooks.onSwitchOfficial?.();
   }
 
@@ -721,6 +789,7 @@ export class Pause {
       mode: initialMode,
       modifiers: { ...this.selected },
       loadout: activeLoadout,
+      skinId: this.career.equippedSkin,
       onDeploy: () => {
         if (seq !== this.loadSeq) return;
         this.loadingOverlay = null;
@@ -732,6 +801,15 @@ export class Pause {
         // Keep `starting` true through the state change so `set()` doesn't emit a spurious 'paper' cue.
         this.set(awayPaused || portrait ? 'menu' : 'running');
         this.starting = false;
+      },
+      onCancel: () => {
+        if (seq !== this.loadSeq) return;
+        ++this.loadSeq;
+        this.loadingOverlay = null;
+        this.menu.inert = false;
+        this.starting = false;
+        this.returnFromLevels = 'title';
+        this.set('levels');
       },
     });
     this.loadingOverlay = overlay;
@@ -747,6 +825,7 @@ export class Pause {
           },
           initialMode,
           activeLoadout,
+          () => seq !== this.loadSeq,
         );
       } else {
         this.hooks.onStart?.({ ...this.selected }, resolvedId, initialMode, activeLoadout);
@@ -758,6 +837,7 @@ export class Pause {
         this.loadingOverlay = null;
         this.menu.inert = false;
         this.starting = false;
+        this.returnFromLevels = 'title';
         this.set('levels');
       }
       throw err;
@@ -773,8 +853,8 @@ export class Pause {
     void this.openLoading(this.levels.getSelectedLevelId(), { ...this.selected });
   }
 
-  resume() {
-    this.set('running');
+  resume(silent = false) {
+    this.set('running', silent);
   }
 
   /** Gary just reached the sun: note the climb (and any personal bests) right away, so they count
@@ -789,7 +869,7 @@ export class Pause {
         ? { sprintOfficial: Boolean(sim.modifiers.ironGary) }
         : { casualIronGary: Boolean(sim.modifiers.ironGary) }),
     });
-    this.setLatestUnlocks([]);
+    this.setLatestUnlocks([], null);
     this.summary.show(sim, recordEligible);
     const next = nextLevel(sim.level.id);
     const canTryOfficial = sim.mode === 'sprint' && !sim.officialSprint && Boolean(this.hooks.onSwitchOfficial);
@@ -845,8 +925,8 @@ export class Pause {
     const direction = directionForKey(key);
     if (!direction) return;
 
-    // Settings tabs own left/right tab switching so the roving tab selection stays in sync.
-    if (target instanceof Element && target.closest('.settings-tab, .wardrobe-filter-tab') &&
+    // Settings and Locker tabs own left/right tab switching so roving tab selection stays in sync.
+    if (target instanceof Element && target.closest('.settings-tab, .wardrobe-cat-tab, .wardrobe-filter-tab') &&
         (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright')) {
       return;
     }
@@ -1014,11 +1094,11 @@ export class Pause {
     }
   }
 
-  private set(state: PauseState) {
+  private set(state: PauseState, silent = false) {
     if (state === this.state) return;
     if (this.state === 'settings') this.settingsPanel.onClose();
     if (this.state === 'wardrobe') this.wardrobe.close();
-    if (!this.starting) {
+    if (!this.starting && !silent) {
       if (state === 'summary') this.hooks.onCue('stamp');
       else if (state === 'running' && this.state === 'summary') this.hooks.onCue('start');
       else if (this.state !== 'running' || state !== 'title') this.hooks.onCue('paper');

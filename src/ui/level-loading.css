@@ -175,6 +175,63 @@
   to { translate: 0 -4px; }
 }
 
+/* Varied poster-life details. Kept under .level-loading so both reduced-motion
+   rules below switch every one of them off automatically. */
+.level-loading .lp-marmot,
+.level-loading .lp-cable-car,
+.level-loading .lp-gale-streak,
+.level-loading .lp-aurora,
+.level-loading .lp-steam,
+.level-loading .lp-sled {
+  transform-box: fill-box;
+  transform-origin: center;
+}
+.level-loading .lp-marmot {
+  animation: ll-marmot-bob 3.8s ease-in-out infinite alternate;
+}
+@keyframes ll-marmot-bob {
+  from { translate: 0 0; }
+  to { translate: 0 -5px; }
+}
+.level-loading .lp-cable-car {
+  transform-origin: top center;
+  animation: ll-cable-car 4.5s ease-in-out infinite alternate;
+}
+@keyframes ll-cable-car {
+  from { rotate: -3deg; }
+  to { rotate: 3deg; }
+}
+.level-loading .lp-gale-streak {
+  animation: ll-gale-streak 2.4s ease-in-out infinite;
+}
+@keyframes ll-gale-streak {
+  0% { translate: 34px 0; opacity: .06; }
+  45% { translate: 0 0; opacity: .42; }
+  100% { translate: -58px 0; opacity: .05; }
+}
+.level-loading .lp-aurora {
+  animation: ll-aurora 9s ease-in-out infinite alternate;
+}
+@keyframes ll-aurora {
+  from { translate: -18px 0; opacity: .58; }
+  to { translate: 20px 0; opacity: .92; }
+}
+.level-loading .lp-steam {
+  animation: ll-steam 3.2s ease-in-out infinite;
+}
+@keyframes ll-steam {
+  0% { translate: 0 8px; scale: .92; opacity: .5; }
+  45% { opacity: .95; }
+  100% { translate: 0 -22px; scale: 1.08; opacity: .18; }
+}
+.level-loading .lp-sled {
+  animation: ll-sled-bob 2.6s ease-in-out infinite alternate;
+}
+@keyframes ll-sled-bob {
+  from { translate: 0 0; rotate: 0deg; }
+  to { translate: 0 -6px; rotate: -2deg; }
+}
+
 /* CSS snow flurries for storm mountains */
 .ll-snow {
   position: absolute;
@@ -204,9 +261,9 @@
   position: relative;
   z-index: 2;
   box-sizing: border-box;
-  width: min(1140px, calc(100vw - clamp(32px, 6vw, 80px)));
+  width: min(1040px, calc(100vw - clamp(32px, 6vw, 80px)));
   display: grid;
-  grid-template-columns: minmax(0, 1.55fr) minmax(270px, 1fr);
+  grid-template-columns: minmax(0, 1.25fr) minmax(300px, 1fr);
   gap: 0 clamp(18px, 2.4vw, 28px);
   align-items: stretch;
   padding: var(--ll-pad-top) var(--ll-pad-x);
@@ -328,40 +385,21 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   gap: 8px;
 }
 
-.ll-head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 9px;
-}
-.ll-brand {
-  font: 800 11px/1 var(--body, Nunito, system-ui, sans-serif);
-  letter-spacing: .22em;
-  color: #914122;
-}
 /* Poster crest owns the big display title; keep the slip title compact for context & screen readers. */
 .ll-title {
   margin: 0;
-  font: 15px/1.1 var(--display, Lilita, system-ui, sans-serif);
+  font: clamp(17px, 2.3dvh, 21px)/1.08 var(--display, Lilita, system-ui, sans-serif);
   color: var(--ink, #151930);
   letter-spacing: .02em;
-}
-.ll-alt-chip {
-  margin-left: auto;
-  padding: 3px 8px;
-  border-radius: 7px;
-  background: var(--ink, #151930);
-  color: var(--ll-paper, #fff6df);
-  font: 800 11px/1.1 var(--body, Nunito, system-ui, sans-serif);
-  white-space: nowrap;
 }
 
 .ll-brief {
   margin: 0;
+  max-width: 62ch;
   font: 800 clamp(13.5px, 1.9dvh, 15.5px)/1.36 var(--body, Nunito, system-ui, sans-serif);
   color: var(--ll-notebook-text, #3d332c);
   text-wrap: pretty;
@@ -421,10 +459,17 @@
   min-width: 0;
   display: flex;
   flex-direction: column;
-  justify-content: center;
+  justify-content: space-between;
   gap: 12px;
   padding-left: clamp(16px, 2.2vw, 24px);
   border-left: 2px dashed var(--ll-seam, rgba(21, 25, 48, .26));
+}
+.ll-dispatch-meta {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  width: 100%;
 }
 .ll-dispatch::before,
 .ll-dispatch::after {
@@ -449,17 +494,21 @@
   clip-path: inset(0 0 50% 0);
 }
 
+.ll-section-label {
+  font: 800 10px/1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: .14em;
+  text-transform: uppercase;
+  color: var(--ll-muted, #7c5844);
+}
 .ll-hazards {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 7px 6px;
+  margin-top: auto;
+  padding-top: 6px;
 }
 .ll-hazards-label {
-  font: 800 10px/1 var(--body, Nunito, system-ui, sans-serif);
-  letter-spacing: .14em;
-  text-transform: uppercase;
-  color: var(--ll-muted, #7c5844);
   margin-right: 2px;
 }
 .ll-hazard-chip {
@@ -557,12 +606,53 @@
 
 .ll-deploy-wrap {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
-  gap: 12px;
+  gap: 10px 12px;
+}
+.ll-back-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-height: 38px;
+  padding: 7px 16px;
+  border: 2.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: var(--ll-paper, #fff6df);
+  color: var(--ink, #151930);
+  box-shadow: 1px 3px 0 rgba(21, 25, 48, .28);
+  font: 800 13px/1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform .12s ease, box-shadow .16s ease, background .14s ease;
+}
+.ll-back-btn:hover {
+  background: var(--ll-bar-track, #f0e2be);
+  box-shadow: 0 0 0 4px #ffd45a66, 1px 3px 0 rgba(21, 25, 48, .28);
+}
+.ll-back-btn:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 5px #ffd45a80, 1px 3px 0 rgba(21, 25, 48, .28);
+}
+.ll-back-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 rgba(21, 25, 48, .28);
+}
+.ll-footer > .ll-back-btn { margin-top: 10px; }
+.ll-deploy-wrap .ll-back-btn {
+  order: 2;
+  flex: none;
+  min-height: 36px;
+  padding: 6px 14px;
+  font-size: 12px;
 }
 .ll-deploy-btn {
   position: relative;
+  order: 1;
   flex: 1;
+  min-width: 112px;
   min-height: 48px;
   padding: 10px 24px;
   border: 3px solid var(--ink, #151930);
@@ -590,6 +680,7 @@
   box-shadow: 0 1px 0 var(--ink, #151930);
 }
 .ll-hint {
+  order: 3;
   flex: none;
   font: 800 12px/1.2 var(--body, Nunito, system-ui, sans-serif);
   color: #6b5344;
@@ -613,12 +704,14 @@
     padding: 16px 22px;
   }
   .ll-slip {
-    grid-template-columns: minmax(0, 1.45fr) minmax(240px, 1fr);
+    grid-template-columns: minmax(0, 1.15fr) minmax(270px, 1fr);
   }
   .ll-brief { font-size: 13px; line-height: 1.32; }
   .ll-quote-text { font-size: 12px; }
   .ll-dispatch { gap: 9px; padding-left: 16px; }
+  .ll-dispatch-meta { gap: 6px; }
   .ll-deploy-btn { min-height: 42px; font-size: 21px; padding: 8px 18px; }
+  .ll-deploy-wrap .ll-back-btn { min-height: 34px; padding: 5px 12px; font-size: 11.5px; }
   .ll-hint { font-size: 11px; }
 }
 
@@ -633,7 +726,7 @@
   }
   .ll-slip {
     width: min(96vw, 760px);
-    grid-template-columns: minmax(0, 1.5fr) minmax(205px, 1fr);
+    grid-template-columns: minmax(0, 1.2fr) minmax(220px, 1fr);
     gap: 0 14px;
     border-radius: 11px;
     box-shadow:
@@ -660,10 +753,7 @@
   .ll-stamp::before { inset: 1px; }
   .ll-stamp-text { font-size: 10px; letter-spacing: .09em; }
   .ll-story { gap: 4px; }
-  .ll-head { gap: 3px 6px; }
-  .ll-brand { font-size: 9px; letter-spacing: .16em; }
-  .ll-title { font-size: 12.5px; }
-  .ll-alt-chip { font-size: 9.5px; padding: 2px 6px; }
+  .ll-title { font-size: 14px; }
   .ll-brief { font-size: 11.5px; line-height: 1.24; }
   .ll-quote { margin: 7px 0 0; padding: 5px 8px 4px 6px; gap: 4px 5px; }
   .ll-quote::before { top: -7px; width: 34px; height: 11px; }
@@ -671,15 +761,30 @@
   .ll-quote-label { font-size: 9.5px; }
   .ll-quote-text { font-size: 11px; }
   .ll-dispatch { gap: 7px; padding-left: 12px; }
-  .ll-hazards { gap: 4px; }
-  .ll-hazards-label { font-size: 9px; }
+  .ll-dispatch-meta { gap: 4px; }
+  .ll-dispatch-head { gap: 4px; }
+  .ll-mode-badge { font-size: 11px; padding: 3px 8px 3px 5px; gap: 4px; border-radius: 9px; }
+  .ll-mode-icon { width: 17px; height: 17px; }
+  .ll-mode-icon .mode-emblem { width: 14px; height: 14px; }
+  .ll-rule-pill { font-size: 9px; padding: 1.5px 6px 1.5px 4px; }
+  .ll-mod-chip { font-size: 9px; padding: 1.5px 6px; }
+  .ll-loadout-row { gap: 4px; }
+  .ll-loadout-chip { font-size: 9.5px; padding: 1.5px 6px 1.5px 4px; }
+  .ll-section-label { font-size: 9px; }
+  .ll-hazards { gap: 4px; padding-top: 2px; }
   .ll-hazard-chip { font-size: 9.5px; padding: 2px 6px 2px 4px; gap: 3px; }
   .ll-hazard-icon { width: 11px; height: 11px; }
+  .ll-medal-block { gap: 3px; }
+  .ll-medal-strip { gap: 3px 4px; }
+  .ll-medal-chip { padding: 2px 6px; font-size: 9.5px; }
   .ll-status-row { margin-bottom: 4px; }
   .ll-status { font-size: 11px; }
   .ll-bar { height: 14px; border-width: 2.5px; }
   .ll-bar-rider { width: 16px; height: 12px; }
   .ll-deploy-btn { min-height: 36px; padding: 5px 14px; font-size: 18px; }
+  .ll-footer > .ll-back-btn { margin-top: 6px; min-height: 32px; padding: 4px 12px; font-size: 11px; }
+  .ll-deploy-wrap { gap: 6px 8px; }
+  .ll-deploy-wrap .ll-back-btn { min-height: 32px; padding: 4px 10px; font-size: 11px; }
   .ll-hint { font-size: 10px; }
 }
 
@@ -697,6 +802,7 @@
     gap: 12px;
     transform: rotate(-0.4deg);
   }
+  .ll-hazards { margin-top: 0; }
   .ll-dispatch {
     padding-left: 0;
     padding-top: 10px;
@@ -708,7 +814,7 @@
   .ll-dispatch::after { display: none; }
 }
 
-/* Dispatch mode confirmation, sunset glaze, medal targets & Sprint tips on the loading slip. */
+/* Dispatch mode confirmation, sunset glaze, kit & medal targets on the loading slip. */
 .level-loading[data-mode="sprint"] .ll-slip {
   --ll-rim: #c95826;
 }
@@ -716,13 +822,13 @@
   content: '';
   position: absolute;
   inset: 0;
-  background: linear-gradient(180deg, rgba(255, 114, 46, .28) 0%, rgba(255, 174, 62, .16) 45%, rgba(84, 30, 56, .22) 100%);
+  background: linear-gradient(180deg, rgba(255, 128, 52, .14) 0%, rgba(255, 178, 78, .09) 45%, rgba(84, 30, 56, .12) 100%);
   pointer-events: none;
 }
-.ll-mode-summary {
+.ll-dispatch-head {
   display: flex;
-  flex-direction: column;
-  align-items: flex-start;
+  flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 .ll-mode-badge {
@@ -774,11 +880,6 @@
   background: #234f78;
   color: #fff8eb;
 }
-.ll-mod-row {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-}
 .ll-mod-chip {
   padding: 2px 7px;
   border: 1.5px solid var(--ink, #151930);
@@ -791,55 +892,53 @@
 .ll-loadout-row {
   display: flex;
   flex-wrap: wrap;
-  gap: 4px;
+  align-items: center;
+  gap: 5px 6px;
 }
 .ll-loadout-chip {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  padding: 2px 7px 2px 5px;
+  padding: 3px 8px 3px 6px;
   border: 1.5px solid var(--ink, #151930);
   border-radius: 999px;
   background: #fff9ea;
   color: var(--ink, #151930);
-  font: 800 10px/1.15 var(--body, Nunito, sans-serif);
+  font: 800 11px/1.15 var(--body, Nunito, sans-serif);
 }
 .ll-loadout-icon svg {
   width: 15px;
   height: 12px;
   display: block;
 }
+.ll-medal-block {
+  display: grid;
+  gap: 5px;
+  width: 100%;
+}
 .ll-medal-strip {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 5px 6px;
+  width: 100%;
 }
 .ll-medal-chip {
-  padding: 2px 7px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 3px 10px;
   border: 1.5px solid var(--ink, #151930);
   border-radius: 999px;
   background: #e8b98f;
   color: #2b1810;
-  font: 800 9.5px/1.15 var(--body, Nunito, sans-serif);
+  font: 800 11px/1.15 var(--body, Nunito, sans-serif);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
 }
 .ll-medal-chip[data-medal="silver"] { background: #e2e8f0; color: #1e293b; }
 .ll-medal-chip[data-medal="gold"] { background: #ffe074; color: #4d2608; }
 .ll-medal-chip[data-medal="deity"] { background: linear-gradient(135deg, #ff9966 0%, #ffe082 100%); color: #3d1208; }
-.ll-sprint-tips {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px 8px;
-}
-.ll-sprint-tip {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font: 800 10px/1.2 var(--body, Nunito, sans-serif);
-  color: #6b3515;
-}
-.ll-tip-glyph { font-size: 11px; line-height: 1; }
 
 #game.reduced-motion .level-loading,
 #game.reduced-motion .level-loading *,

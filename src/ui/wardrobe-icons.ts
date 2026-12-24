@@ -1,4 +1,5 @@
 import type { HatIconKind, SkinSwatch } from '../render/gary-skins';
+import type { CosmeticSwatch, PowerFxId, ShrineMonumentId } from '../sim/citations';
 
 const INK = '#151930';
 
@@ -20,34 +21,34 @@ function star(cx: number, cy: number, outer: number, inner: number, fill: string
   return `<polygon points="${points.join(' ')}" fill="${fill}"/>`;
 }
 
-/** Pure inline-SVG sticker icon for a Wardrobe tile, tinted from the skin's live swatch. */
-export function renderSkinTileIcon(hatIcon: HatIconKind, swatch: SkinSwatch): string {
+/** Headwear geometry in the shared 44×44 tile space, centered at (22, 22). */
+export function renderSkinHatParts(hatIcon: HatIconKind, swatch: SkinSwatch): string {
   const { hat, shirt, shorts, accent } = swatch;
   switch (hatIcon) {
     case 'beanie':
-      return wrap(
+      return (
         `<circle cx="22" cy="8.6" r="4.2" fill="${shirt}"/>` +
         `<path d="M10 28.5C10 18 15.2 12 22 12s12 6 12 16.5Z" fill="${hat}"/>` +
         `<path d="M12 20.5c6.2-2.4 13.8-2.4 20 0" fill="none" stroke="${shirt}" stroke-width="2.2"/>` +
-        `<rect x="8.5" y="26" width="27" height="7.5" rx="3.2" fill="${accent}"/>`,
+        `<rect x="8.5" y="26" width="27" height="7.5" rx="3.2" fill="${accent}"/>`
       );
     case 'bucket':
-      return wrap(
+      return (
         `<ellipse cx="22" cy="31" rx="15.5" ry="5" fill="${hat}"/>` +
         `<path d="M12.5 29.5 15 14.5c4.2-2.4 9.8-2.4 14 0l2.5 15Z" fill="${hat}"/>` +
         `<path d="M13.6 23.5c5.5 2 11.3 2 16.8 0l.7 4.2c-6 2-12.2 2-18.2 0Z" fill="${accent}"/>` +
-        `<circle cx="22" cy="11.5" r="2" fill="${shirt}" stroke-width="2"/>`,
+        `<circle cx="22" cy="11.5" r="2" fill="${shirt}" stroke-width="2"/>`
       );
     case 'veil':
-      return wrap(
+      return (
         `<path d="M13.5 22.5c-1.3 7.2 1 13 8.5 13s9.8-5.8 8.5-13Z" fill="${shirt}" fill-opacity=".45"/>` +
         `<ellipse cx="22" cy="22" rx="16" ry="4.4" fill="${hat}"/>` +
         `<path d="M13.5 21.5c0-7 4-10.5 8.5-10.5s8.5 3.5 8.5 10.5Z" fill="${hat}"/>` +
         `<path d="M13.8 17.4c5.4-1.6 11-1.6 16.4 0l.2 3.4c-5.6-1.6-11.2-1.6-16.8 0Z" fill="${accent}"/>` +
-        `<path d="M14.5 23c-1.2 6.7.8 12 7.5 12s8.7-5.3 7.5-12" fill="none" stroke-width="1.8"/>`,
+        `<path d="M14.5 23c-1.2 6.7.8 12 7.5 12s8.7-5.3 7.5-12" fill="none" stroke-width="1.8"/>`
       );
     case 'goggles':
-      return wrap(
+      return (
         `<path d="M10 27.5C10 18 15 12.5 22 12.5S34 18 34 27.5Z" fill="${hat}"/>` +
         `<path d="M12.5 21c6-2 13-2 19 0" fill="none" stroke="${shirt}" stroke-width="2.2"/>` +
         `<rect x="8.5" y="25.5" width="27" height="7" rx="3" fill="${shorts}"/>` +
@@ -55,10 +56,10 @@ export function renderSkinTileIcon(hatIcon: HatIconKind, swatch: SkinSwatch): st
         `<rect x="23" y="17" width="11.5" height="8.6" rx="3.2" fill="${shorts}"/>` +
         `<rect x="11.7" y="19.1" width="7.1" height="4.4" rx="1.8" fill="${shirt}" stroke="none"/>` +
         `<rect x="25.2" y="19.1" width="7.1" height="4.4" rx="1.8" fill="${shirt}" stroke="none"/>` +
-        `<path d="M21 21.3h2" fill="none"/>`,
+        `<path d="M21 21.3h2" fill="none"/>`
       );
     case 'crashHelmet':
-      return wrap(
+      return (
         `<path d="M8.5 28C8.5 15 14 8.5 22 8.5S35.5 15 35.5 28Z" fill="${hat}"/>` +
         `<path d="M22 8.5C29.5 8.5 35.5 15 35.5 28H22Z" fill="${shorts}"/>` +
         `<path d="M15 11.5 22 22v6H8.5C8.5 20 11 14.5 15 11.5Z" fill="${hat}" stroke="none" opacity=".35"/>` +
@@ -66,51 +67,155 @@ export function renderSkinTileIcon(hatIcon: HatIconKind, swatch: SkinSwatch): st
         `<rect x="7.5" y="27" width="29" height="4.8" rx="2.4" fill="${shorts}"/>` +
         `<ellipse cx="8" cy="27.5" rx="3.4" ry="5" fill="${shorts}"/>` +
         `<ellipse cx="36" cy="27.5" rx="3.4" ry="5" fill="${shorts}"/>` +
-        `<circle cx="22" cy="16.2" r="3.2" fill="${hat}"/>`,
+        `<circle cx="22" cy="16.2" r="3.2" fill="${hat}"/>`
       );
     case 'tinfoil':
-      return wrap(
+      return (
         `<path d="M22 5.5 10.5 32h23Z" fill="${hat}"/>` +
         `<path d="M15.4 20.8 27.5 22.5M13.8 26.8 29 25.2M17.4 15.4l5.4 2.7" fill="none" stroke-width="1.8"/>` +
         `<path d="M9 32c4 2.6 9 2.6 13 0s9-2.6 13 0" fill="none"/>` +
-        `<circle cx="22" cy="33.4" r="1.6" fill="${shirt}" stroke="none"/>`,
+        `<circle cx="22" cy="33.4" r="1.6" fill="${shirt}" stroke="none"/>`
       );
     case 'wizard':
-      return wrap(
+      return (
         `<ellipse cx="22" cy="31" rx="16" ry="5" fill="${hat}"/>` +
         `<path d="M13.5 29.5 25.5 12.5c3.1-4.2 7.7-2.4 6.5 3.3l-2.8 13.7Z" fill="${hat}"/>` +
         `<path d="M14.7 25.7c5 1.6 9.9 1.6 14.8 0l.7 4.2c-5 1.7-10.2 1.7-15.2 0Z" fill="${accent}"/>` +
-        star(24.5, 19.5, 3.8, 1.7, accent),
+        star(24.5, 19.5, 3.8, 1.7, accent)
       );
     case 'cloud':
-      return wrap(
+      return (
         `<ellipse cx="22" cy="9" rx="10.5" ry="3.2" fill="none" stroke="${shirt}" stroke-width="2.8"/>` +
         `<path d="M10 33c-3.4 0-5.8-2.2-5.8-5 0-2.4 1.7-4.2 3.9-4.8C8.9 18.5 12.3 16 16.4 16c3 0 5.4 1.3 7 3.3 1.2-1.6 3.1-2.7 5.3-2.7 3.7 0 6.6 2.8 6.6 6.3v.8c2.1.7 3.5 2.5 3.5 4.7 0 2.8-2.4 4.6-5.8 4.6Z" fill="${hat}"/>` +
-        `<path d="M14 27c5-1.7 11-1.7 16 0" fill="none" stroke="${shirt}" stroke-width="2" opacity=".8"/>`,
+        `<path d="M14 27c5-1.7 11-1.7 16 0" fill="none" stroke="${shirt}" stroke-width="2" opacity=".8"/>`
       );
     case 'hardHat':
-      return wrap(
+      return (
         `<path d="M9 29c0-10.5 5.2-17 13-17s13 6.5 13 17Z" fill="${hat}"/>` +
         `<path d="M19.3 12.5c1.8-.6 3.6-.6 5.4 0V29h-5.4Z" fill="${accent}"/>` +
         `<path d="M7 29h30v4.8H7Z" fill="${hat}"/>` +
-        `<path d="M20 31.5h4" fill="none" stroke-width="2"/>`,
+        `<path d="M20 31.5h4" fill="none" stroke-width="2"/>`
       );
     case 'stuntHelmet':
-      return wrap(
+      return (
         `<path d="M8.5 28C8.5 15 14 8.5 22 8.5S35.5 15 35.5 28Z" fill="${hat}"/>` +
         `<path d="M19.4 8.8c1.8-.3 3.4-.3 5.2 0l1.2 19.2h-7.6Z" fill="${shorts}"/>` +
         `<path d="M8.5 28h27" fill="none"/>` +
         `<rect x="7.5" y="27" width="29" height="4.8" rx="2.4" fill="${accent}"/>` +
         `<path d="M11.5 24.3c3.4 1.7 6.8 1.7 10.2 0l.5 3.7h-11.2Z" fill="${shorts}" fill-opacity=".8"/>` +
-        star(22, 17.4, 4.1, 1.9, shirt),
+        star(22, 17.4, 4.1, 1.9, shirt)
       );
     case 'halo':
-      return wrap(
+      return (
         `<ellipse cx="22" cy="8" rx="11.5" ry="3.4" fill="none" stroke="${hat}" stroke-width="3"/>` +
         `<path d="M10 28.5C10 18 15.2 12 22 12s12 6 12 16.5Z" fill="${hat}"/>` +
         `<path d="M12 20.5c6.2-2.4 13.8-2.4 20 0" fill="none" stroke="${shirt}" stroke-width="2.2"/>` +
         `<rect x="8.5" y="26" width="27" height="7.5" rx="3.2" fill="${accent}"/>` +
-        `<path d="M5.5 15.5l1.7-2.2M38.5 15.5l-1.7-2.2" fill="none" stroke-width="2"/>`,
+        `<path d="M5.5 15.5l1.7-2.2M38.5 15.5l-1.7-2.2" fill="none" stroke-width="2"/>`
+      );
+  }
+}
+
+/** Pure inline-SVG sticker icon for a Wardrobe tile, tinted from the skin's live swatch. */
+export function renderSkinTileIcon(hatIcon: HatIconKind, swatch: SkinSwatch): string {
+  return wrap(renderSkinHatParts(hatIcon, swatch));
+}
+
+/** Pure inline-SVG sticker icon for a Divine FX theme tile in the Locker. */
+export function renderPowerFxIcon(id: PowerFxId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  switch (id) {
+    case 'classic':
+      return wrap(
+        `<path d="M7 18c5-4 11-4 16 0s10 4 14-1" fill="none" stroke="${primary}" stroke-width="3.6"/>` +
+        `<path d="M9 26c5-3.5 11-3.5 15 0s9 3.5 12-1" fill="none" stroke="${secondary}" stroke-width="3.2"/>` +
+        star(31, 12, 5.2, 2.3, primary) +
+        `<circle cx="13" cy="33" r="3" fill="${accent}"/>`,
+      );
+    case 'sakura':
+      return wrap(
+        `<circle cx="22" cy="14" r="5.2" fill="${primary}"/>` +
+        `<circle cx="14.5" cy="21" r="5.2" fill="${secondary}"/>` +
+        `<circle cx="29.5" cy="21" r="5.2" fill="${primary}"/>` +
+        `<circle cx="17.5" cy="29.5" r="5.2" fill="${primary}"/>` +
+        `<circle cx="26.5" cy="29.5" r="5.2" fill="${secondary}"/>` +
+        `<circle cx="22" cy="22" r="4.2" fill="#ffe169"/>` +
+        `<path d="M32 34c2-2 4-2 6 0" fill="none" stroke="${accent}" stroke-width="2.4"/>`,
+      );
+    case 'aurora':
+      return wrap(
+        `<path d="M7 30C12 14 20 12 24 22s9 10 13-8" fill="none" stroke="${primary}" stroke-width="4.2"/>` +
+        `<path d="M9 34c5-12 11-14 15-6s9 8 13-6" fill="none" stroke="${accent}" stroke-width="2.8"/>` +
+        star(14, 12, 4.4, 2, secondary) +
+        star(31, 10, 3.4, 1.5, primary),
+      );
+    case 'volcanic':
+      return wrap(
+        `<path d="M22 7c5.5 6.5 10.5 11.5 10.5 19A10.5 10.5 0 0 1 11.5 26C11.5 20.5 15 16 17 13c0 3.2 2 4.5 3.5 4.5C20 13.5 20.8 10 22 7Z" fill="${primary}"/>` +
+        `<path d="M22 18c3 3.2 5 6 5 9.5a5 5 0 0 1-10 0c0-3.5 2-6.3 5-9.5Z" fill="${accent}"/>` +
+        `<rect x="11" y="34" width="22" height="4.5" rx="2.2" fill="${secondary}"/>`,
+      );
+    case 'inkpop':
+      return wrap(
+        star(22, 22, 15.5, 8.6, accent) +
+        star(22, 22, 9.5, 5.2, secondary) +
+        `<circle cx="22" cy="22" r="4.2" fill="${primary}"/>` +
+        `<circle cx="9" cy="11" r="2.2" fill="${primary}"/>` +
+        `<circle cx="35" cy="33" r="2.2" fill="${secondary}"/>`,
+      );
+  }
+}
+
+/** Pure inline-SVG sticker icon for a Shrine Monument tile in the Locker. */
+export function renderShrineIcon(id: ShrineMonumentId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  switch (id) {
+    case 'classic':
+      return wrap(
+        `<ellipse cx="22" cy="9.5" rx="9" ry="2.8" fill="none" stroke="${secondary}" stroke-width="2.8"/>` +
+        `<rect x="10" y="29" width="24" height="7" rx="3.2" fill="${accent}"/>` +
+        `<rect x="13" y="22.5" width="18" height="6.8" rx="3" fill="${primary}"/>` +
+        `<rect x="16.5" y="16.5" width="11" height="6.2" rx="2.8" fill="${primary}"/>`,
+      );
+    case 'campfire':
+      return wrap(
+        `<path d="M22 10c4.5 5 8 9 8 14.5a8 8 0 0 1-16 0C14 19 17.5 15 22 10Z" fill="${primary}"/>` +
+        `<path d="M22 17c2.4 2.8 4 5 4 7.5a4 4 0 0 1-8 0c0-2.5 1.6-4.7 4-7.5Z" fill="${secondary}"/>` +
+        `<path d="M10 34 34 29M10 29l24 5" stroke="${accent}" stroke-width="3.4"/>` +
+        `<circle cx="32.5" cy="15" r="3" fill="#fffdf6"/>` +
+        `<path d="M25 22 31 16.5" stroke="${accent}" stroke-width="2"/>`,
+      );
+    case 'snowman':
+      return wrap(
+        `<circle cx="22" cy="30" r="8.5" fill="${primary}"/>` +
+        `<circle cx="22" cy="19.5" r="6" fill="${primary}"/>` +
+        `<path d="M16 16.5c0-4.5 2.7-7 6-7s6 2.5 6 7Z" fill="${secondary}"/>` +
+        `<rect x="15" y="15.5" width="14" height="3.2" rx="1.6" fill="${secondary}"/>` +
+        `<path d="M22 20.5h5.2" stroke="${accent}" stroke-width="2.4"/>`,
+      );
+    case 'watercooler':
+      return wrap(
+        `<rect x="14.5" y="7" width="15" height="13" rx="4" fill="${primary}"/>` +
+        `<rect x="13" y="19.5" width="18" height="17" rx="2.6" fill="${secondary}"/>` +
+        `<path d="M18 25h8" stroke="${accent}" stroke-width="2.4"/>` +
+        `<circle cx="19" cy="25" r="1.5" fill="#e0473c" stroke="none"/>` +
+        `<circle cx="25" cy="25" r="1.5" fill="${accent}" stroke="none"/>` +
+        `<rect x="17.5" y="29" width="9" height="4.5" rx="1.2" fill="${accent}" fill-opacity=".28"/>`,
+      );
+    case 'neonhalo':
+      return wrap(
+        `<rect x="9" y="10" width="26" height="18" rx="4.5" fill="#1e2240"/>` +
+        `<ellipse cx="22" cy="19" rx="9" ry="4" fill="none" stroke="${primary}" stroke-width="2.8"/>` +
+        `<ellipse cx="22" cy="19" rx="5.5" ry="2" fill="none" stroke="${secondary}" stroke-width="1.8"/>` +
+        `<path d="M22 28v9M15 37h14" stroke="${accent}" stroke-width="2.8"/>`,
+      );
+    case 'goldengary':
+      return wrap(
+        `<rect x="11" y="31" width="22" height="6.5" rx="2.2" fill="${accent}"/>` +
+        `<circle cx="22" cy="14" r="5" fill="${primary}"/>` +
+        `<path d="M15.5 31 17 20h10l1.5 11Z" fill="${primary}"/>` +
+        `<path d="M26 21 33 13" stroke="${secondary}" stroke-width="3.2"/>` +
+        star(34, 11, 3.6, 1.6, secondary),
       );
   }
 }

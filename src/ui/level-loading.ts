@@ -1,3 +1,4 @@
+import type { GarySkinId } from '../sim/citations';
 import type { GameMode, LevelEntry } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
 import type { Modifiers } from '../sim/sim';
@@ -18,12 +19,25 @@ export interface LevelLoadingOptions {
   readonly entry: LevelEntry;
   readonly isReducedMotion: () => boolean;
   readonly onDeploy: () => void;
+  /** Back out of the loading screen without deploying. */
+  readonly onCancel?: () => void;
   /** Game mode selected on Pick a Mountain (defaults to casual). */
   readonly mode?: GameMode;
   /** Modifiers selected for this climb. */
   readonly modifiers?: Modifiers;
   /** Equipped power loadout selected for this climb. */
   readonly loadout?: readonly PowerKind[];
+  /** Equipped Wardrobe skin, painted onto Gary in the loading poster. */
+  readonly skinId?: GarySkinId;
+  /** Optional deterministic poster cameo variant (0–2). */
+  readonly posterVariant?: number;
+}
+
+let posterVisitCount = 0;
+
+function normalizePosterVariant(value: number): number {
+  const whole = Number.isFinite(value) ? Math.trunc(value) : 0;
+  return ((whole % 3) + 3) % 3;
 }
 
 const SNOW_FLAKES = Array.from({ length: 22 }, (_, i) => {
@@ -56,6 +70,8 @@ export class LevelLoadingOverlay {
   private readonly progressWrap: HTMLElement;
   private readonly deployWrap: HTMLElement;
   private readonly deployBtn: HTMLButtonElement;
+  private readonly backBtn: HTMLButtonElement | null;
+  private readonly hintEl: HTMLElement;
   private readonly stampEl: HTMLElement;
   private readonly loadLines: readonly string[];
   private ready = false;
@@ -67,7 +83,15 @@ export class LevelLoadingOverlay {
 
   private readonly onWindowKey = (event: KeyboardEvent) => {
     if (this.dismissed || event.repeat || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && this.opts.onCancel) {
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancel();
+      return;
+    }
     if (event.key === ' ' || event.key === 'Enter') {
+      // A focused Back button must activate on its own (both while loading and when ready) instead of deploying.
+      if (this.backBtn && document.activeElement === this.backBtn) return;
       event.preventDefault();
       event.stopPropagation();
       if (this.ready) this.deploy();
@@ -92,7 +116,13 @@ export class LevelLoadingOverlay {
     this.root = root;
 
     const posterLayer = makeEl('div', 'll-poster-layer', root);
-    posterLayer.innerHTML = renderLevelPoster(entry);
+    const visit = posterVisitCount++;
+    const posterVariant = normalizePosterVariant(opts.posterVariant ?? visit);
+    posterLayer.innerHTML = renderLevelPoster(entry, {
+      skinId: opts.skinId,
+      mode: this.mode,
+      variant: posterVariant,
+    });
 
     if (entry.posterTheme === 'storm' || entry.posterTheme === 'glacier') {
       const snowLayer = makeEl('div', 'll-snow', root);
@@ -120,23 +150,12 @@ export class LevelLoadingOverlay {
     stamp.innerHTML = '<span class="ll-stamp-text">APPROVED</span>';
     this.stampEl = stamp;
 
-    // Left column: Heaven HR case file header, story brief, and Gary's quote.
+    // Left column: Mountain Dossier (title, story brief, Gary's quote, and danger forecast).
     const storyCol = makeEl('div', 'll-story', slip);
 
-    const head = makeEl('div', 'll-head', storyCol);
-    const brand = makeEl('span', 'll-brand', head);
-    brand.textContent = 'HEAVEN HR';
-    const title = makeEl('h2', 'll-title', head);
+    const title = makeEl('h2', 'll-title', storyCol);
     title.id = 'level-loading-title';
     title.textContent = entry.name;
-
-    const altParts: string[] = [];
-    if (entry.altitudeM) altParts.push(`${entry.altitudeM} m`);
-    if (entry.meta) altParts.push(entry.meta);
-    if (altParts.length) {
-      const altChip = makeEl('span', 'll-alt-chip', head);
-      altChip.textContent = altParts.join(' · ');
-    }
 
     const brief = makeEl('p', 'll-brief', storyCol);
     brief.textContent = caseFile?.brief ?? entry.subtitle;
@@ -151,12 +170,9 @@ export class LevelLoadingOverlay {
       qText.textContent = `“${caseFile.garyQuote}”`;
     }
 
-    // Right column: Hazard forecast + progress bar / Deploy CTA.
-    const dispatchCol = makeEl('div', 'll-dispatch', slip);
-
     if (caseFile?.hazards.length) {
-      const hazards = makeEl('div', 'll-hazards', dispatchCol);
-      const hLabel = makeEl('span', 'll-hazards-label', hazards);
+      const hazards = makeEl('div', 'll-hazards', storyCol);
+      const hLabel = makeEl('span', 'll-section-label ll-hazards-label', hazards);
       hLabel.textContent = 'Forecast';
       for (const hazard of caseFile.hazards) {
         const chip = makeEl('span', 'll-hazard-chip', hazards);
@@ -168,7 +184,10 @@ export class LevelLoadingOverlay {
       }
     }
 
-    this.buildDispatchSummary(dispatchCol, entry.sprint);
+    // Right column: Tear-Off Dispatch Ticket (mode, kit, medals, progress / Deploy CTA).
+    const dispatchCol = makeEl('div', 'll-dispatch', slip);
+    const dispatchMeta = makeEl('div', 'll-dispatch-meta', dispatchCol);
+    this.buildDispatchSummary(dispatchMeta, entry.sprint);
 
     const footer = makeEl('div', 'll-footer', dispatchCol);
 
@@ -195,6 +214,18 @@ export class LevelLoadingOverlay {
     rider.setAttribute('aria-hidden', 'true');
     rider.innerHTML = haloBadgeIcon();
 
+    let backBtn: HTMLButtonElement | null = null;
+    if (opts.onCancel) {
+      backBtn = makeEl('button', 'll-back-btn', footer);
+      backBtn.type = 'button';
+      backBtn.textContent = '← Back';
+      backBtn.addEventListener('click', (event) => {
+        event.stopPropagation();
+        this.cancel();
+      });
+    }
+    this.backBtn = backBtn;
+
     const deployWrap = makeEl('div', 'll-deploy-wrap', footer);
     deployWrap.hidden = true;
     this.deployWrap = deployWrap;
@@ -207,7 +238,8 @@ export class LevelLoadingOverlay {
     });
     this.deployBtn = deployBtn;
     const hint = makeEl('span', 'll-hint', deployWrap);
-    hint.textContent = 'Space / Enter';
+    hint.textContent = opts.onCancel ? 'Space · Esc' : 'Space / Enter';
+    this.hintEl = hint;
 
     window.addEventListener('keydown', this.onWindowKey, true);
 
@@ -222,9 +254,9 @@ export class LevelLoadingOverlay {
 
   private buildDispatchSummary(parent: HTMLElement, sprintTargets: LevelEntry['sprint']) {
     const sprint = this.mode === 'sprint';
-    const bar = makeEl('div', 'll-mode-summary', parent);
+    const head = makeEl('div', 'll-dispatch-head', parent);
 
-    const badge = makeEl('div', `ll-mode-badge ${sprint ? 'is-sprint' : 'is-casual'}`, bar);
+    const badge = makeEl('div', `ll-mode-badge ${sprint ? 'is-sprint' : 'is-casual'}`, head);
     const iconWrap = makeEl('span', 'll-mode-icon', badge);
     iconWrap.innerHTML = modeIcon(this.mode);
     const label = makeEl('span', 'll-mode-label', badge);
@@ -240,17 +272,16 @@ export class LevelLoadingOverlay {
     const activeMods = sprint
       ? activeBonusChallenges(this.modifiers)
       : activeChallenges(this.modifiers);
-    if (activeMods.length) {
-      const modRow = makeEl('div', 'll-mod-row', bar);
-      for (const name of activeMods) {
-        const chip = makeEl('span', 'll-mod-chip', modRow);
-        chip.textContent = name;
-      }
+    for (const name of activeMods) {
+      const chip = makeEl('span', 'll-mod-chip', head);
+      chip.textContent = name;
     }
 
     if (this.opts.loadout && this.opts.loadout.length > 0) {
-      const kitRow = makeEl('div', 'll-loadout-row', bar);
+      const kitRow = makeEl('div', 'll-loadout-row', parent);
       kitRow.setAttribute('aria-label', 'Equipped powers');
+      const kitLabel = makeEl('span', 'll-section-label', kitRow);
+      kitLabel.textContent = 'Kit';
       for (const meta of loadoutMeta(this.opts.loadout)) {
         const chip = makeEl('span', 'll-loadout-chip', kitRow);
         chip.dataset.power = meta.kind;
@@ -258,34 +289,27 @@ export class LevelLoadingOverlay {
       }
     }
 
-    if (sprint) {
-      if (sprintTargets) {
-        const medalStrip = makeEl('div', 'll-medal-strip', bar);
-        medalStrip.setAttribute('aria-label', 'Medal target times');
-        const targets: Array<[string, number]> = [
-          ['Bronze', sprintTargets.bronzeSeconds],
-          ['Silver', sprintTargets.silverSeconds],
-          ['Gold', sprintTargets.goldSeconds],
-          ['Deity', sprintTargets.deitySeconds],
-        ];
-        for (const [tier, seconds] of targets) {
-          const chip = makeEl('span', 'll-medal-chip', medalStrip);
-          chip.dataset.medal = tier.toLowerCase();
-          chip.textContent = `${tier} ${formatSprintTime(seconds * 1000)}`;
-        }
-      }
-
-      const tips = makeEl('div', 'll-sprint-tips', bar);
-      for (const [glyph, text] of [
-        ['⚡', 'Stay moving → Zeal'],
-        ['💨', 'Gust behind → Boost'],
-        ['★', 'Save Gary → Surge'],
-      ] as const) {
-        const tip = makeEl('span', 'll-sprint-tip', tips);
-        tip.innerHTML = `<span class="ll-tip-glyph" aria-hidden="true">${glyph}</span><span>${text}</span>`;
+    if (sprint && sprintTargets) {
+      const medalBlock = makeEl('div', 'll-medal-block', parent);
+      const medalLabel = makeEl('span', 'll-section-label', medalBlock);
+      medalLabel.textContent = 'Medals';
+      const medalStrip = makeEl('div', 'll-medal-strip', medalBlock);
+      medalStrip.setAttribute('aria-label', 'Medal target times');
+      const targets: Array<[string, number]> = [
+        ['Bronze', sprintTargets.bronzeSeconds],
+        ['Silver', sprintTargets.silverSeconds],
+        ['Gold', sprintTargets.goldSeconds],
+        ['Deity', sprintTargets.deitySeconds],
+      ];
+      for (const [tier, seconds] of targets) {
+        const chip = makeEl('span', 'll-medal-chip', medalStrip);
+        chip.dataset.medal = tier.toLowerCase();
+        const tierEl = makeEl('span', 'll-medal-tier', chip);
+        tierEl.textContent = `${tier} `;
+        const timeEl = makeEl('span', 'll-medal-time', chip);
+        timeEl.textContent = formatSprintTime(seconds * 1000);
       }
     }
-    return bar;
   }
 
   get isReady(): boolean {
@@ -327,6 +351,10 @@ export class LevelLoadingOverlay {
     this.root.classList.add('is-ready');
     this.progressWrap.hidden = true;
     this.deployWrap.hidden = false;
+    if (this.backBtn) {
+      this.deployWrap.appendChild(this.backBtn);
+      this.deployWrap.appendChild(this.hintEl);
+    }
     this.deployBtn.focus({ preventScroll: true });
   }
 
@@ -336,6 +364,15 @@ export class LevelLoadingOverlay {
     this.dismissed = true;
     this.detachListeners();
     this.opts.onDeploy();
+    this.removeRoot();
+  }
+
+  /** Back out without deploying, whether still loading or already ready. */
+  cancel() {
+    if (this.dismissed || !this.opts.onCancel) return;
+    this.dismissed = true;
+    this.detachListeners();
+    this.opts.onCancel();
     this.removeRoot();
   }
 

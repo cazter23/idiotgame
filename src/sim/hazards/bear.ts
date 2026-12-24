@@ -3,6 +3,7 @@ import { BEAR, CAT, GARY, POWERS, RAGDOLL, SKILL, SYNERGY } from '../config';
 import type { BearDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
+import { awardSynergy } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 /** A bear on patrol: "BEAR!! HUG!!" It mauls what's in front of it. Spook it with a gust or a boulder. */
@@ -116,9 +117,7 @@ export class Bear implements Hazard {
         if (p.zappedIds?.has(this.id)) continue;
         (p.zappedIds ??= new Set()).add(this.id);
         this.scare(now, p.x);
-        const refund = this.ctx.powers.refund(SYNERGY.lightningRodRefund);
-        this.ctx.emit({ type: 'synergy', kind: 'lightningRod', x: this.x, y: this.body.position.y, refund });
-        this.ctx.message(`Lightning Rod! +${refund} Faith`);
+        awardSynergy(this.ctx, 'lightningRod', this.x, this.body.position.y, SYNERGY.lightningRodRefund, 'Lightning Rod');
         break;
       }
     }

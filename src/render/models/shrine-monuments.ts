@@ -1,0 +1,554 @@
+import * as THREE from 'three';
+import type { ShrineMonumentId } from '../../sim/citations';
+import { makeContactShadow, part, toon } from '../materials';
+import { COLORS, facet } from './shared';
+
+export interface ShrineBiomePalette {
+  readonly stoneA: number;
+  readonly stoneB: number;
+  readonly cap: number;
+}
+
+export type ShrineTier = 0 | 1 | 2 | 3;
+
+// All geometries shared at module scope: zero per-shrine GPU allocations across climbs or Locker previews.
+const MONUMENT_GEO = {
+  // Shared devotion accents
+  devotionHalo: new THREE.TorusGeometry(0.26, 0.04, 6, 20),
+  devotionSpark: new THREE.OctahedronGeometry(0.065, 0),
+
+  // Campfire & Marshmallows
+  hearthStone: facet(new THREE.DodecahedronGeometry(0.145, 0)),
+  emberBed: new THREE.CylinderGeometry(0.32, 0.36, 0.06, 10),
+  log: new THREE.CylinderGeometry(0.068, 0.075, 0.72, 7),
+  flameOuter: new THREE.ConeGeometry(0.21, 0.56, 8),
+  flameMid: new THREE.ConeGeometry(0.135, 0.4, 7),
+  flameCore: new THREE.ConeGeometry(0.078, 0.24, 7),
+  stick: new THREE.CylinderGeometry(0.02, 0.024, 0.78, 6),
+  ribbonPost: new THREE.CylinderGeometry(0.026, 0.032, 0.84, 6),
+  marshmallow: new THREE.CylinderGeometry(0.062, 0.062, 0.095, 9),
+  marshmallowToast: new THREE.CylinderGeometry(0.064, 0.064, 0.032, 9),
+
+  // Snowman Altar
+  snowPlinth: new THREE.BoxGeometry(0.96, 0.14, 0.62),
+  snowBot: new THREE.SphereGeometry(0.35, 12, 10),
+  snowMid: new THREE.SphereGeometry(0.25, 12, 10),
+  snowHead: new THREE.SphereGeometry(0.19, 12, 10),
+  carrot: new THREE.ConeGeometry(0.038, 0.22, 7),
+  coal: new THREE.SphereGeometry(0.028, 7, 6),
+  scarfRing: new THREE.TorusGeometry(0.165, 0.042, 7, 16),
+  scarfTail: new THREE.BoxGeometry(0.08, 0.24, 0.04),
+  twigArm: new THREE.CylinderGeometry(0.02, 0.026, 0.48, 6),
+  twigFork: new THREE.CylinderGeometry(0.015, 0.018, 0.16, 5),
+  beanieDome: new THREE.SphereGeometry(0.185, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.56),
+  beanieBrim: new THREE.TorusGeometry(0.178, 0.038, 7, 16),
+  beanieBand: new THREE.TorusGeometry(0.17, 0.024, 6, 16),
+  beaniePom: new THREE.SphereGeometry(0.058, 8, 7),
+
+  // HR Water Cooler
+  coolerBase: new THREE.BoxGeometry(0.68, 0.1, 0.54),
+  coolerCabinet: new THREE.BoxGeometry(0.58, 0.86, 0.46),
+  coolerAlcove: new THREE.BoxGeometry(0.4, 0.28, 0.14),
+  coolerStripe: new THREE.BoxGeometry(0.6, 0.06, 0.48),
+  dripTray: new THREE.BoxGeometry(0.4, 0.055, 0.18),
+  spigot: new THREE.BoxGeometry(0.065, 0.075, 0.08),
+  jugNeck: new THREE.CylinderGeometry(0.095, 0.11, 0.14, 10),
+  jugBody: new THREE.CylinderGeometry(0.23, 0.23, 0.46, 14),
+  jugCap: new THREE.SphereGeometry(0.23, 14, 9, 0, Math.PI * 2, 0, Math.PI / 2),
+  jugRidge: new THREE.TorusGeometry(0.232, 0.018, 6, 16),
+  bubble: new THREE.SphereGeometry(0.042, 8, 6),
+  cupTube: new THREE.CylinderGeometry(0.052, 0.052, 0.36, 9),
+  paperCone: new THREE.ConeGeometry(0.048, 0.11, 8),
+
+  // Neon Halo Sign
+  signBase: new THREE.BoxGeometry(0.76, 0.14, 0.48),
+  signPost: new THREE.CylinderGeometry(0.06, 0.072, 1.04, 8),
+  signCollar: new THREE.CylinderGeometry(0.105, 0.115, 0.12, 8),
+  signBoard: new THREE.BoxGeometry(1.12, 0.68, 0.12),
+  signTrimH: new THREE.BoxGeometry(1.16, 0.055, 0.15),
+  signTrimV: new THREE.BoxGeometry(0.055, 0.72, 0.15),
+  neonHalo: new THREE.TorusGeometry(0.34, 0.042, 8, 24),
+  neonWing: new THREE.BoxGeometry(0.22, 0.052, 0.045),
+  neonCore: new THREE.OctahedronGeometry(0.072, 0),
+  bulb: new THREE.SphereGeometry(0.036, 8, 6),
+
+  // Golden Gary Statue (Trophy)
+  marbleBase: new THREE.BoxGeometry(0.96, 0.18, 0.64),
+  goldTrim: new THREE.BoxGeometry(0.82, 0.09, 0.54),
+  marblePedestal: new THREE.BoxGeometry(0.68, 0.46, 0.46),
+  plaque: new THREE.BoxGeometry(0.42, 0.18, 0.04),
+  statueBoot: new THREE.BoxGeometry(0.13, 0.09, 0.18),
+  statueLeg: new THREE.CylinderGeometry(0.058, 0.064, 0.28, 8),
+  statueTorso: new THREE.CylinderGeometry(0.155, 0.135, 0.36, 10),
+  statueCape: new THREE.ConeGeometry(0.22, 0.42, 7),
+  statueCollar: new THREE.TorusGeometry(0.14, 0.038, 6, 14),
+  statueArm: new THREE.CylinderGeometry(0.045, 0.052, 0.32, 8),
+  statueHand: new THREE.SphereGeometry(0.056, 8, 7),
+  statueHead: new THREE.SphereGeometry(0.165, 12, 10),
+  statueHalo: new THREE.TorusGeometry(0.22, 0.032, 8, 22),
+};
+
+function addMountsAndDevotion(
+  g: THREE.Group,
+  ribbonPos: readonly [number, number, number],
+  lanternPos: readonly [number, number, number],
+  tier: ShrineTier,
+  haloY: number,
+  gildedHaloY: number,
+) {
+  const ribbonMount = new THREE.Object3D();
+  ribbonMount.name = 'ribbonMount';
+  ribbonMount.position.set(ribbonPos[0], ribbonPos[1], ribbonPos[2]);
+  g.add(ribbonMount);
+
+  const lanternMount = new THREE.Object3D();
+  lanternMount.name = 'lanternMount';
+  lanternMount.position.set(lanternPos[0], lanternPos[1], lanternPos[2]);
+  g.add(lanternMount);
+
+  const blessed = tier >= 2;
+  const gilded = tier >= 3;
+  if (blessed) {
+    const halo = new THREE.Mesh(
+      MONUMENT_GEO.devotionHalo,
+      toon(gilded ? 0xffc532 : 0xffd76a, { emissive: gilded ? 0xffb21a : 0xd98a18 }),
+    );
+    halo.name = 'devotionHalo';
+    halo.rotation.x = Math.PI / 2;
+    halo.position.set(0, gilded ? gildedHaloY : haloY, 0);
+    halo.scale.setScalar(gilded ? 1.12 : 0.78);
+    halo.userData.baseY = halo.position.y;
+    g.add(halo);
+  }
+  if (gilded) {
+    for (const [x, y, z, phase] of [
+      [-0.44, gildedHaloY + 0.08, 0.1, 0],
+      [0.44, gildedHaloY - 0.08, 0.1, 1.7],
+    ] as const) {
+      const spark = new THREE.Mesh(
+        MONUMENT_GEO.devotionSpark,
+        toon(0xffe37a, { emissive: 0xffc532 }),
+      );
+      spark.name = 'devotionSpark';
+      spark.position.set(x, y, z);
+      spark.userData.baseY = y;
+      spark.userData.phase = phase;
+      g.add(spark);
+    }
+  }
+}
+
+function buildCampfireMonument(pal: ShrineBiomePalette, tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.62, 0.44);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Ring of 8 faceted hearth stones seated cleanly on y = 0.
+  for (let i = 0; i < 8; i++) {
+    const a = (i / 8) * Math.PI * 2 + 0.2;
+    const tone = gilded && i % 2 === 0 ? 0xffc532 : i % 2 === 0 ? pal.stoneA : pal.stoneB;
+    const stone = part(MONUMENT_GEO.hearthStone, tone, { outline: 0.018 });
+    stone.position.set(Math.cos(a) * 0.44, 0.09, Math.sin(a) * 0.34);
+    stone.scale.set(1.12, 0.72 + (i % 3) * 0.1, 1.0);
+    stone.rotation.set(i * 0.4, a, i * 0.3);
+    g.add(stone);
+  }
+
+  // Glowing coal bed + crossed timber logs.
+  const embers = new THREE.Mesh(MONUMENT_GEO.emberBed, toon(0x7a260e, { emissive: 0xff4b00 }));
+  embers.position.y = 0.05;
+  g.add(embers);
+
+  for (const [ry, rz, py, tone] of [
+    [0.35, Math.PI / 2 - 0.18, 0.14, 0x6e4426],
+    [-0.55, Math.PI / 2 + 0.18, 0.17, 0x5c371d],
+    [1.35, Math.PI / 2 - 0.12, 0.2, 0x7c4f2d],
+  ] as const) {
+    const log = part(MONUMENT_GEO.log, tone, { outline: 0.016 });
+    log.position.set(0, py, 0);
+    log.rotation.set(0, ry, rz);
+    g.add(log);
+  }
+
+  // Layered animated campfire flame (named 'flame' so WorldView & TitleScene flicker it automatically).
+  const flame = new THREE.Group();
+  flame.name = 'flame';
+  flame.position.set(0, 0.19, 0);
+  const outer = new THREE.Mesh(MONUMENT_GEO.flameOuter, toon(0xff8a1f, { emissive: 0xff5200 }));
+  outer.position.y = 0.28;
+  const mid = new THREE.Mesh(MONUMENT_GEO.flameMid, toon(0xffcb38, { emissive: 0xff9d00 }));
+  mid.position.set(0.03, 0.23, 0.04);
+  const core = new THREE.Mesh(MONUMENT_GEO.flameCore, toon(0xfff6b8, { emissive: 0xffd94a }));
+  core.position.set(-0.02, 0.16, 0.07);
+  flame.add(outer, mid, core);
+  g.add(flame);
+
+  // Two angled roasting sticks with plump toasted marshmallows hovering near the embers.
+  for (const side of [-1, 1] as const) {
+    const stickWrap = new THREE.Group();
+    stickWrap.position.set(side * 0.56, 0.06, 0.1);
+    stickWrap.rotation.z = side * 0.58;
+    const stick = part(MONUMENT_GEO.stick, 0x8c5b34, { outline: 0.012, castShadow: false });
+    stick.position.y = 0.39;
+    const mallow = part(MONUMENT_GEO.marshmallow, 0xfff8ee, { outline: 0.014, castShadow: false });
+    mallow.position.y = 0.78;
+    const toast = new THREE.Mesh(MONUMENT_GEO.marshmallowToast, toon(0xd9964e));
+    toast.position.y = 0.81;
+    stickWrap.add(stick, mallow, toast);
+    g.add(stickWrap);
+  }
+
+  // Side trail stake holding the shrine ribbon mount.
+  const stake = part(MONUMENT_GEO.ribbonPost, gilded ? 0xffc532 : 0x7c4f2d, { outline: 0.014 });
+  stake.position.set(0.56, 0.42, -0.14);
+  stake.rotation.z = -0.08;
+  g.add(stake);
+
+  addMountsAndDevotion(g, [0.58, 0.82, -0.1], [0, 0.46, 0.06], tier, 1.18, 1.32);
+  return g;
+}
+
+function buildSnowmanMonument(pal: ShrineBiomePalette, tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.56, 0.42);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  const plinth = part(MONUMENT_GEO.snowPlinth, gilded ? 0xffc532 : pal.stoneB, { outline: 0.02 });
+  plinth.position.y = 0.07;
+  g.add(plinth);
+
+  // 3 stacked snowballs.
+  const bot = part(MONUMENT_GEO.snowBot, 0xf2f7ff, { outline: 0.022, emissive: 0x1a2638 });
+  bot.scale.set(1.06, 0.88, 1.0);
+  bot.position.y = 0.42;
+  const mid = part(MONUMENT_GEO.snowMid, 0xf5f9ff, { outline: 0.02, emissive: 0x1a2638 });
+  mid.scale.set(1.02, 0.94, 1.0);
+  mid.position.y = 0.86;
+  const head = part(MONUMENT_GEO.snowHead, 0xf9fcff, { outline: 0.018, emissive: 0x1a2638 });
+  head.position.y = 1.24;
+  g.add(bot, mid, head);
+
+  // Carrot nose, coal eyes & buttons.
+  const carrot = part(MONUMENT_GEO.carrot, 0xff7a22, { outline: 0.012, castShadow: false });
+  carrot.rotation.x = Math.PI / 2;
+  carrot.rotation.z = -0.12;
+  carrot.position.set(0.03, 1.24, 0.24);
+  g.add(carrot);
+
+  for (const [ex, ey, ez] of [
+    [-0.07, 1.3, 0.165],
+    [0.07, 1.3, 0.165],
+  ] as const) {
+    const eye = new THREE.Mesh(MONUMENT_GEO.coal, toon(COLORS.ink));
+    eye.position.set(ex, ey, ez);
+    g.add(eye);
+  }
+  for (const [by, bz] of [
+    [0.95, 0.245],
+    [0.82, 0.255],
+    [0.69, 0.235],
+  ] as const) {
+    const btn = new THREE.Mesh(MONUMENT_GEO.coal, toon(COLORS.ink));
+    btn.position.set(0, by, bz);
+    btn.scale.setScalar(1.08);
+    g.add(btn);
+  }
+
+  // Cozy scarf around neck.
+  const scarf = part(MONUMENT_GEO.scarfRing, gilded ? 0xffc532 : 0xe0473c, { outline: 0.014, castShadow: false });
+  scarf.rotation.x = Math.PI / 2;
+  scarf.position.y = 1.07;
+  const scarfTail = part(MONUMENT_GEO.scarfTail, gilded ? 0xffe37a : 0xffc532, { outline: 0.012, castShadow: false });
+  scarfTail.position.set(0.14, 0.96, 0.14);
+  scarfTail.rotation.z = 0.22;
+  g.add(scarf, scarfTail);
+
+  // Cheerful twig arms.
+  for (const side of [-1, 1] as const) {
+    const armWrap = new THREE.Group();
+    armWrap.position.set(side * 0.23, 0.89, 0);
+    armWrap.rotation.z = -side * 0.95;
+    const arm = part(MONUMENT_GEO.twigArm, 0x6b4426, { outline: 0.012, castShadow: false });
+    arm.position.y = 0.24;
+    const fork = part(MONUMENT_GEO.twigFork, 0x6b4426, { outline: 0.01, castShadow: false });
+    fork.position.set(side * 0.05, 0.42, 0);
+    fork.rotation.z = -side * 0.55;
+    armWrap.add(arm, fork);
+    g.add(armWrap);
+  }
+
+  // Gary's spare red/gold striped beanie + fluffy gold pom-pom.
+  const hat = new THREE.Group();
+  hat.position.set(0, 1.32, 0);
+  hat.rotation.z = -0.14;
+  const dome = part(MONUMENT_GEO.beanieDome, 0xe0473c, { outline: 0.016, castShadow: false });
+  const band = new THREE.Mesh(MONUMENT_GEO.beanieBand, toon(0xffc532, { emissive: 0x3b2200 }));
+  band.rotation.x = Math.PI / 2;
+  band.position.y = 0.085;
+  const brim = part(MONUMENT_GEO.beanieBrim, 0xc4372d, { outline: 0.014, castShadow: false });
+  brim.rotation.x = Math.PI / 2;
+  const pom = part(MONUMENT_GEO.beaniePom, 0xffd24a, { outline: 0.012, castShadow: false });
+  pom.position.y = 0.215;
+  hat.add(dome, band, brim, pom);
+  g.add(hat);
+
+  addMountsAndDevotion(g, [0.54, 1.1, 0.04], [0, 0.94, 0.24], tier, 1.72, 1.84);
+  return g;
+}
+
+function buildWatercoolerMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.54, 0.4);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Heavy office dispenser base & chunky white cabinet.
+  const base = part(MONUMENT_GEO.coolerBase, gilded ? 0xffc532 : 0xc0ccd9, { outline: 0.02 });
+  base.position.y = 0.05;
+  const cabinet = part(MONUMENT_GEO.coolerCabinet, 0xf4f7fb, { outline: 0.022 });
+  cabinet.position.y = 0.53;
+  const stripe = part(MONUMENT_GEO.coolerStripe, gilded ? 0xffc532 : 0x3d6b99, { outline: 0.014, castShadow: false });
+  stripe.position.y = 0.93;
+  g.add(base, cabinet, stripe);
+
+  // Recessed front alcove, drip tray, and hot/cold spigots.
+  const alcove = new THREE.Mesh(MONUMENT_GEO.coolerAlcove, toon(0xcfdbe8));
+  alcove.position.set(0, 0.66, 0.19);
+  const tray = part(MONUMENT_GEO.dripTray, 0x455266, { outline: 0.012, castShadow: false });
+  tray.position.set(0, 0.52, 0.22);
+  const hotSpigot = part(MONUMENT_GEO.spigot, 0xe0473c, { outline: 0.01, castShadow: false });
+  hotSpigot.position.set(-0.095, 0.74, 0.24);
+  const coldSpigot = part(MONUMENT_GEO.spigot, 0x2f8be6, { outline: 0.01, castShadow: false });
+  coldSpigot.position.set(0.095, 0.74, 0.24);
+  g.add(alcove, tray, hotSpigot, coldSpigot);
+
+  // Translucent sky-blue 5-gallon water jug perched on top with floating internal air bubbles.
+  const jugMat = toon(0x69c9ff, { transparent: true, opacity: 0.72, emissive: 0x164a6e });
+  const neck = new THREE.Mesh(MONUMENT_GEO.jugNeck, jugMat);
+  neck.position.y = 1.03;
+  const jugBody = new THREE.Mesh(MONUMENT_GEO.jugBody, jugMat);
+  jugBody.position.y = 1.3;
+  const jugCap = new THREE.Mesh(MONUMENT_GEO.jugCap, jugMat);
+  jugCap.position.y = 1.53;
+  const ridge1 = new THREE.Mesh(MONUMENT_GEO.jugRidge, toon(0xa8e2ff, { transparent: true, opacity: 0.85 }));
+  ridge1.rotation.x = Math.PI / 2;
+  ridge1.position.y = 1.2;
+  const ridge2 = new THREE.Mesh(MONUMENT_GEO.jugRidge, toon(0xa8e2ff, { transparent: true, opacity: 0.85 }));
+  ridge2.rotation.x = Math.PI / 2;
+  ridge2.position.y = 1.4;
+  g.add(neck, jugBody, jugCap, ridge1, ridge2);
+
+  const bubbleMat = toon(0xedf9ff, { emissive: 0x4f9cc9 });
+  for (const [bx, by, bz, sc] of [
+    [-0.07, 1.24, 0.05, 1.0],
+    [0.08, 1.39, -0.04, 0.82],
+    [-0.02, 1.5, 0.06, 0.65],
+  ] as const) {
+    const bubble = new THREE.Mesh(MONUMENT_GEO.bubble, bubbleMat);
+    bubble.position.set(bx, by, bz);
+    bubble.scale.setScalar(sc);
+    g.add(bubble);
+  }
+
+  // Side cup dispenser cylinder + stacked tiny paper cones.
+  const tube = part(MONUMENT_GEO.cupTube, 0xdbe4ef, { outline: 0.012, castShadow: false });
+  tube.position.set(0.35, 0.78, 0.02);
+  g.add(tube);
+  for (let i = 0; i < 3; i++) {
+    const cone = part(MONUMENT_GEO.paperCone, 0xfffef8, { outline: 0.01, castShadow: false });
+    cone.rotation.z = Math.PI;
+    cone.position.set(0.35, 0.56 - i * 0.036, 0.02);
+    g.add(cone);
+  }
+
+  addMountsAndDevotion(g, [0.38, 0.96, 0.06], [0, 1.36, 0.08], tier, 1.92, 2.04);
+  return g;
+}
+
+function buildNeonHaloMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.58, 0.4);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Retro roadside base & steel sign post.
+  const base = part(MONUMENT_GEO.signBase, gilded ? 0xffc532 : 0x566078, { outline: 0.02 });
+  base.position.y = 0.07;
+  const post = part(MONUMENT_GEO.signPost, gilded ? 0xffe37a : 0x626e8a, { outline: 0.018 });
+  post.position.y = 0.56;
+  const collar = part(MONUMENT_GEO.signCollar, 0x3b4257, { outline: 0.014, castShadow: false });
+  collar.position.y = 0.92;
+  g.add(base, post, collar);
+
+  // Dark backing sign board framed in retro chrome/gold trim.
+  const board = part(MONUMENT_GEO.signBoard, 0x1b203a, { outline: 0.022, emissive: 0x0a0d1c });
+  board.position.set(0, 1.28, 0);
+  const trimColor = gilded ? 0xffc532 : 0x8b95b0;
+  const topTrim = part(MONUMENT_GEO.signTrimH, trimColor, { outline: 0.012, castShadow: false });
+  topTrim.position.set(0, 1.62, 0);
+  const botTrim = part(MONUMENT_GEO.signTrimH, trimColor, { outline: 0.012, castShadow: false });
+  botTrim.position.set(0, 0.94, 0);
+  const leftTrim = part(MONUMENT_GEO.signTrimV, trimColor, { outline: 0.012, castShadow: false });
+  leftTrim.position.set(-0.56, 1.28, 0);
+  const rightTrim = part(MONUMENT_GEO.signTrimV, trimColor, { outline: 0.012, castShadow: false });
+  rightTrim.position.set(0.56, 1.28, 0);
+  g.add(board, topTrim, botTrim, leftTrim, rightTrim);
+
+  // Glowing neon-magenta outer halo ring + neon-cyan chevron wings (high emissive for twilight/glacier pop).
+  const neonHalo = new THREE.Mesh(
+    MONUMENT_GEO.neonHalo,
+    toon(0xff4fd8, { emissive: 0xff1fc4 }),
+  );
+  neonHalo.position.set(0, 1.28, 0.09);
+  neonHalo.scale.set(1.26, 0.62, 1);
+  g.add(neonHalo);
+
+  const cyanMat = toon(0x3cf2ff, { emissive: 0x00d9ff });
+  for (const side of [-1, 1] as const) {
+    const wing = new THREE.Mesh(MONUMENT_GEO.neonWing, cyanMat);
+    wing.position.set(side * 0.14, 1.28, 0.11);
+    wing.rotation.z = side * 0.42;
+    g.add(wing);
+  }
+  const core = new THREE.Mesh(MONUMENT_GEO.neonCore, toon(0xfff2a0, { emissive: 0xffd23f }));
+  core.position.set(0, 1.28, 0.12);
+  g.add(core);
+
+  // Warm gold marquee accent bulbs along top & bottom edges.
+  const bulbMat = toon(0xffe14d, { emissive: 0xffb800 });
+  for (const by of [1.62, 0.94]) {
+    for (const bx of [-0.36, 0, 0.36]) {
+      const bulb = new THREE.Mesh(MONUMENT_GEO.bulb, bulbMat);
+      bulb.position.set(bx, by, 0.09);
+      g.add(bulb);
+    }
+  }
+
+  addMountsAndDevotion(g, [0.57, 1.56, 0.08], [0, 1.28, 0.18], tier, 1.88, 1.98);
+  return g;
+}
+
+function buildGoldenGaryMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+
+  const shadow = makeContactShadow(0.62, 0.44);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Tiered marble & gold museum pedestal.
+  const marbleBase = part(MONUMENT_GEO.marbleBase, 0xf2ede2, { outline: 0.022 });
+  marbleBase.position.y = 0.09;
+  const trimBot = part(MONUMENT_GEO.goldTrim, 0xffc532, { outline: 0.016, emissive: 0x5c3800 });
+  trimBot.position.y = 0.22;
+  const pedestal = part(MONUMENT_GEO.marblePedestal, 0xf7f3ea, { outline: 0.02 });
+  pedestal.position.y = 0.49;
+  const trimTop = part(MONUMENT_GEO.goldTrim, 0xffd24a, { outline: 0.016, emissive: 0x6b4100 });
+  trimTop.position.y = 0.74;
+  const plaque = part(MONUMENT_GEO.plaque, 0xffd24a, { outline: 0.012, castShadow: false, emissive: 0x6b4100 });
+  plaque.position.set(0, 0.48, 0.24);
+  g.add(marbleBase, trimBot, pedestal, trimTop, plaque);
+
+  // Solid 24-karat sculpted mini-Gary figurine pointing heroically upward toward the sun.
+  const statue = new THREE.Group();
+  statue.position.y = 0.79;
+  const goldMain = 0xffd24a;
+  const goldBright = 0xffe882;
+  const goldEmissive = 0x7a4c00;
+  const goldBrightEmissive = 0x996600;
+
+  for (const side of [-1, 1] as const) {
+    const boot = part(MONUMENT_GEO.statueBoot, goldMain, { outline: 0.014, emissive: goldEmissive });
+    boot.position.set(side * 0.1, 0.045, 0.02);
+    const leg = part(MONUMENT_GEO.statueLeg, goldMain, { outline: 0.014, emissive: goldEmissive });
+    leg.position.set(side * 0.095, 0.21, 0);
+    leg.rotation.z = -side * 0.08;
+    statue.add(boot, leg);
+  }
+
+  const torso = part(MONUMENT_GEO.statueTorso, goldBright, { outline: 0.018, emissive: goldBrightEmissive });
+  torso.position.y = 0.48;
+  const collar = part(MONUMENT_GEO.statueCollar, goldMain, { outline: 0.012, emissive: goldEmissive });
+  collar.rotation.x = Math.PI / 2;
+  collar.position.y = 0.65;
+  const cape = part(MONUMENT_GEO.statueCape, goldMain, { outline: 0.015, emissive: goldEmissive });
+  cape.position.set(-0.04, 0.46, -0.14);
+  cape.rotation.x = 0.26;
+  cape.scale.set(1.05, 1.0, 0.52);
+  statue.add(torso, collar, cape);
+
+  // Left arm resting confidently on hip.
+  const leftArm = part(MONUMENT_GEO.statueArm, goldMain, { outline: 0.013, emissive: goldEmissive });
+  leftArm.position.set(-0.19, 0.48, 0.02);
+  leftArm.rotation.z = 0.45;
+  // Right arm pointing heroically upward toward the sun!
+  const rightArm = part(MONUMENT_GEO.statueArm, goldBright, { outline: 0.014, emissive: goldBrightEmissive });
+  rightArm.position.set(0.22, 0.72, 0.04);
+  rightArm.rotation.z = -0.68;
+  const rightHand = part(MONUMENT_GEO.statueHand, goldBright, { outline: 0.012, emissive: goldBrightEmissive });
+  rightHand.position.set(0.34, 0.85, 0.05);
+  statue.add(leftArm, rightArm, rightHand);
+
+  // Sculpted head + signature beanie in gleaming gold.
+  const head = part(MONUMENT_GEO.statueHead, goldBright, { outline: 0.018, emissive: goldBrightEmissive });
+  head.position.y = 0.81;
+  const hat = part(MONUMENT_GEO.beanieDome, goldMain, { outline: 0.014, emissive: goldEmissive });
+  hat.position.y = 0.88;
+  hat.scale.setScalar(0.92);
+  const brim = part(MONUMENT_GEO.beanieBrim, goldMain, { outline: 0.012, emissive: goldEmissive });
+  brim.rotation.x = Math.PI / 2;
+  brim.position.y = 0.88;
+  brim.scale.setScalar(0.92);
+  const pom = part(MONUMENT_GEO.beaniePom, goldBright, { outline: 0.01, emissive: goldBrightEmissive });
+  pom.position.y = 1.07;
+  statue.add(head, hat, brim, pom);
+  g.add(statue);
+
+  // Permanent floating 24k halo above Golden Gary's head (always present even at Tier 0/1).
+  const statueHalo = new THREE.Mesh(
+    MONUMENT_GEO.statueHalo,
+    toon(0xfff2a0, { emissive: 0xffc532 }),
+  );
+  statueHalo.name = 'statueHalo';
+  statueHalo.rotation.x = Math.PI / 2;
+  statueHalo.position.set(0, 1.98, 0);
+  statueHalo.userData.baseY = 1.98;
+  g.add(statueHalo);
+
+  addMountsAndDevotion(g, [0.42, 0.76, 0.08], [0, 1.46, 0.14], tier, 1.98, 2.02);
+  const devotionHalo = g.getObjectByName('devotionHalo');
+  if (devotionHalo) {
+    // Frame the statue's permanent inner halo as a wider concentric celestial crown at Devotion Tier 2/3.
+    devotionHalo.scale.setScalar(tier >= 3 ? 1.48 : 1.32);
+  }
+  return g;
+}
+
+/** Build one of the 5 unlockable 3D Shrine Monuments (classic cairn lives in landmarks.ts). */
+export function buildShrineMonument(
+  monument: Exclude<ShrineMonumentId, 'classic'>,
+  pal: ShrineBiomePalette,
+  tier: ShrineTier,
+): THREE.Group {
+  switch (monument) {
+    case 'campfire':
+      return buildCampfireMonument(pal, tier);
+    case 'snowman':
+      return buildSnowmanMonument(pal, tier);
+    case 'watercooler':
+      return buildWatercoolerMonument(tier);
+    case 'neonhalo':
+      return buildNeonHaloMonument(tier);
+    case 'goldengary':
+      return buildGoldenGaryMonument(tier);
+  }
+}

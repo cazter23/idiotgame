@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import * as THREE from 'three';
-import { GARY_SKINS } from '../src/sim/citations';
+import { DIVINE_FX_THEMES, GARY_SKINS, SHRINE_MONUMENTS } from '../src/sim/citations';
 import { makeBoot, makeGary, makeHat, type GaryRig } from '../src/render/gary-model';
 import { SKIN_RECIPES, getSkinSwatch } from '../src/render/gary-skins';
 import { GaryView } from '../src/render/gary-view';
 import { SouvenirView } from '../src/render/souvenir-view';
-import { renderSkinTileIcon } from '../src/ui/wardrobe-icons';
+import { renderPowerFxIcon, renderShrineIcon, renderSkinTileIcon } from '../src/ui/wardrobe-icons';
 import { mountain } from './helpers';
 
 const skinIds = GARY_SKINS.map((skin) => skin.id);
@@ -28,7 +28,9 @@ function assertCached(first: THREE.Object3D, second: THREE.Object3D) {
   }
 }
 
-test('all wardrobe skins preserve the complete rig, injuries, hats and boots', () => {
+test('all 12 locker skins (including Silver Deity Gary) preserve the complete rig, injuries, hats and boots', () => {
+  assert.equal(skinIds.length, 12);
+  assert.ok(skinIds.includes('silver'));
   for (const skinId of skinIds) {
     const rig = makeGary(skinId);
     const joints = [
@@ -48,7 +50,7 @@ test('all wardrobe skins preserve the complete rig, injuries, hats and boots', (
   }
 });
 
-test('face gear stays on the head and reduced motion disables cosmetic glints', () => {
+test('face gear stays on the head and reduced motion disables cosmetic glints (including Silver Deity)', () => {
   const tourist = makeGary('tourist');
   const faceAccessories = tourist.head.getObjectByName('tourist-face-accessories')!;
   assert.ok(faceAccessories);
@@ -73,6 +75,14 @@ test('face gear stays on the head and reduced motion disables cosmetic glints', 
   tinfoil.skinExtras?.update(0.3, 0, true);
   assert.equal(staticGlint.visible, false);
 
+  const silver = makeGary('silver');
+  const silverOrbit = silver.head.getObjectByName('silver-orbit-glints')!;
+  assert.ok(silverOrbit, 'Silver Deity Gary should have cool-silver orbiting glints');
+  silver.skinExtras?.update(1, 0, false);
+  assert.equal(silverOrbit.visible, true);
+  silver.skinExtras?.update(1, 0, true);
+  assert.equal(silverOrbit.visible, false);
+
   const deity = makeGary('deity');
   const orbit = deity.head.getObjectByName('deity-orbit-glints')!;
   deity.skinExtras?.update(1, 0, false);
@@ -81,7 +91,7 @@ test('face gear stays on the head and reduced motion disables cosmetic glints', 
   assert.equal(orbit.visible, false);
 });
 
-test('repeat Gary, hat and boot construction shares all GPU geometry', () => {
+test('repeat Gary, hat and boot construction shares all GPU geometry across all 12 skins', () => {
   for (const skinId of skinIds) {
     assertCached(makeGary(skinId).root, makeGary(skinId).root);
     assertCached(makeHat(skinId), makeHat(skinId));
@@ -117,8 +127,7 @@ function assertRigFinite(rig: GaryRig) {
   });
 }
 
-
-test('declarative SKIN_RECIPES covers every skin with valid swatches and SVG tile icons', () => {
+test('declarative SKIN_RECIPES, DIVINE_FX_THEMES, and SHRINE_MONUMENTS all render valid SVG tile icons', () => {
   assert.deepEqual(Object.keys(SKIN_RECIPES).sort(), skinIds.slice().sort());
   const iconKinds = new Set<string>();
   for (const skinId of skinIds) {
@@ -146,4 +155,20 @@ test('declarative SKIN_RECIPES covers every skin with valid swatches and SVG til
     shorts: '#3b6bb5',
     accent: '#d9952a',
   });
+  assert.equal(SKIN_RECIPES.silver.hatIcon, 'halo');
+  assert.equal(getSkinSwatch('silver').shirt, '#f2f7fc');
+
+  for (const fx of DIVINE_FX_THEMES) {
+    const svg = renderPowerFxIcon(fx.id, fx.swatch);
+    assert.match(svg, /^<svg /);
+    assert.match(svg, /<\/svg>$/);
+    assert.ok(svg.includes(fx.swatch.primary), `${fx.id} icon should use primary swatch`);
+  }
+
+  for (const shrine of SHRINE_MONUMENTS) {
+    const svg = renderShrineIcon(shrine.id, shrine.swatch);
+    assert.match(svg, /^<svg /);
+    assert.match(svg, /<\/svg>$/);
+    assert.ok(svg.includes(shrine.swatch.primary), `${shrine.id} icon should use primary swatch`);
+  }
 });

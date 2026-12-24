@@ -1,21 +1,22 @@
-/* Wardrobe 3-zone layout, locker grid tiles, detail inspector, and responsive rules. */
+/* Heaven HR Celestial Supply Locker Room: nameplate + star bank, active kit strip, attached folder tabs,
+   enameled locker-door tiles, ISSUED! stamp juice, bounty pinboard & HR Stipend receipt. */
 
 .pause-menu[data-view=wardrobe] .pause-panel {
-  width: min(700px, 94vw);
-  height: min(720px, 93dvh);
+  width: min(720px, 94vw);
+  height: min(740px, 93dvh);
   max-height: 93dvh;
   display: flex;
   flex-direction: column;
   overflow: hidden;
   touch-action: pan-y;
-  padding: clamp(20px, 2.8dvh, 26px) clamp(12px, 2.4vw, 22px) clamp(10px, 1.8dvh, 16px);
+  padding: clamp(16px, 2.2dvh, 22px) clamp(12px, 2vw, 22px) clamp(10px, 1.6dvh, 14px);
 }
 .pause-menu[data-view=wardrobe] .pause-title {
   flex: none;
-  margin-bottom: 8px;
-  font-size: clamp(24px, 4.2vh, 36px);
+  margin-bottom: 5px;
+  font-size: clamp(22px, 3.8vh, 32px);
 }
-[data-view=wardrobe] .pause-title::before { content: 'HEAVEN HR · WARDROBE'; margin-bottom: 4px; }
+[data-view=wardrobe] .pause-title::before { content: 'HEAVEN HR · SUPPLY LOCKER'; margin-bottom: 3px; }
 .pause-menu[data-view=wardrobe].is-title-wardrobe {
   justify-items: start;
   background: transparent;
@@ -24,30 +25,289 @@
 }
 .menu-title .pause-menu[data-view=wardrobe].is-title-wardrobe::before { display: none; }
 .pause-menu[data-view=wardrobe].is-title-wardrobe .pause-panel {
-  width: min(520px, 52vw);
-  height: min(720px, 96dvh);
+  width: min(620px, 56vw);
+  height: min(740px, 96dvh);
   max-height: 96dvh;
   margin-left: clamp(8px, 2vw, 28px);
 }
+
 .wardrobe-view {
+  --locker-accent: #f0b429;
+  --locker-bay-bg: rgba(249, 240, 214, .58);
   flex: 1;
   min-height: 0;
   display: flex;
   flex-direction: column;
-  gap: 8px;
+  gap: 0;
+  user-select: none;
 }
 .wardrobe-view[hidden] { display: none; }
-.wardrobe-top { flex: none; display: flex; flex-direction: column; gap: 7px; }
-.wardrobe-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px; margin: 0; }
-.wardrobe-count, .wardrobe-equipped-pill {
-  padding: 3px 9px;
+.wardrobe-view[data-active-tab=gary] {
+  --locker-accent: #f0b429;
+  --locker-bay-bg: rgba(255, 247, 220, .62);
+}
+.wardrobe-view[data-active-tab=powers] {
+  --locker-accent: #45a9e6;
+  --locker-bay-bg: rgba(226, 245, 255, .58);
+}
+.wardrobe-view[data-active-tab=shrines] {
+  --locker-accent: #5cb552;
+  --locker-bay-bg: rgba(232, 249, 224, .58);
+}
+.wardrobe-view[data-active-tab=citations] {
+  --locker-accent: #e87a42;
+  --locker-bay-bg: rgba(246, 228, 198, .66);
+}
+
+/* ---------------------------------------------------------------- Top Chrome: Nameplate, Star Bank, Active Kit, Attached Tabs */
+
+.wardrobe-top {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.wardrobe-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+  margin: 0;
+}
+
+.wardrobe-nameplate {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 6px;
+  background: linear-gradient(180deg, #e7edf4 0%, #cdd8e4 100%);
+  color: var(--ink);
+  font: 900 10.5px/1.1 var(--body);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .55), inset 0 1px 0 rgba(255, 255, 255, .85);
+}
+.wardrobe-nameplate::before,
+.wardrobe-nameplate::after {
+  content: '';
+  width: 4px;
+  height: 4px;
+  border-radius: 50%;
+  background: rgba(21, 25, 48, .42);
+}
+
+.wardrobe-star-bank-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+.wardrobe-star-bank {
+  position: relative;
+  z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 13px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fff5b8 0%, #ffc532 58%, #e69e18 100%);
+  color: var(--ink);
+  font: 18px/1 var(--display);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  box-shadow: 0 2.5px 0 var(--ink), inset 0 1.5px 0 rgba(255, 255, 255, .78);
+  font-variant-numeric: tabular-nums;
+}
+.wardrobe-star-bank.is-pop {
+  animation: locker-bank-pop .32s cubic-bezier(.2, 1.55, .4, 1);
+}
+@keyframes locker-bank-pop {
+  0% { transform: scale(1); }
+  45% { transform: scale(1.18) rotate(-2deg); }
+  100% { transform: scale(1); }
+}
+
+.wardrobe-star-burst {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  overflow: visible;
+  z-index: 2;
+}
+.locker-star-spark {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  font: 900 13px/1 var(--display);
+  color: #ffc532;
+  text-shadow: 0 1.5px 0 var(--ink), 0 -1px 0 var(--ink), 1px 0 0 var(--ink), -1px 0 0 var(--ink);
+  animation: locker-star-burst .46s cubic-bezier(.16, .84, .32, 1) var(--delay, 0ms) forwards;
+}
+@keyframes locker-star-burst {
+  0% { opacity: 1; transform: translate(-50%, -50%) scale(.5); }
+  45% { opacity: 1; transform: translate(calc(-50% + var(--dx, 0px) * .72), calc(-50% + var(--dy, -18px) * .72)) scale(1.15); }
+  100% { opacity: 0; transform: translate(calc(-50% + var(--dx, 0px)), calc(-50% + var(--dy, -26px))) scale(.45); }
+}
+
+/* ---------------------------------------------------------------- Compact 3-Chip Active Kit Bar */
+
+.wardrobe-kit-strip {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.wardrobe-kit-strip[hidden] { display: none; }
+
+.wardrobe-kit-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 4px 7px;
+  cursor: pointer;
+  border: 2px solid var(--ink);
+  border-radius: 8px;
+  background: linear-gradient(180deg, #fffdf5 0%, #f3e8cf 100%);
+  color: var(--ink);
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .42), inset 0 1px 0 rgba(255, 255, 255, .8);
+  text-align: left;
+  transition: transform .1s ease, background .14s ease, box-shadow .14s ease;
+}
+.wardrobe-kit-chip:hover {
+  background: linear-gradient(180deg, #fffbe2 0%, #ffefbd 100%);
+  transform: translateY(-1px);
+}
+.wardrobe-kit-chip.is-active {
+  background: linear-gradient(180deg, #fffdf0 0%, #ffe89e 100%);
+  box-shadow: 0 2px 0 var(--ink), inset 0 0 0 1px rgba(255, 255, 255, .75);
+}
+.wardrobe-kit-dot {
+  flex: none;
+  width: 11px;
+  height: 11px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+}
+.wardrobe-kit-label {
+  flex: none;
+  font: 900 11px/1 var(--body);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  color: #71543c;
+}
+.wardrobe-kit-value {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font: 800 13px/1.15 var(--body);
+  color: var(--ink);
+}
+
+/* ---------------------------------------------------------------- Attached Color-Coded Folder Tabs */
+
+.wardrobe-cat-tabs {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  align-items: end;
+  gap: 4px;
+  margin-bottom: -2px;
+  position: relative;
+  z-index: 2;
+}
+.wardrobe-cat-tab {
+  position: relative;
+  cursor: pointer;
+  padding: 6px 6px 7px;
+  border: 2px solid var(--ink);
+  border-bottom-color: var(--ink);
+  border-radius: 10px 10px 0 0;
+  background: linear-gradient(180deg, #f2e8cf 0%, #e1d2b1 100%);
+  color: #5b4638;
+  font: 16px/1.05 var(--display);
+  letter-spacing: .02em;
+  white-space: nowrap;
+  text-align: center;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .55);
+  transition: background .14s ease, transform .12s ease, color .12s ease;
+}
+.wardrobe-cat-tab:hover {
+  color: var(--ink);
+  background: linear-gradient(180deg, #fff7df 0%, #f5e5bb 100%);
+}
+.wardrobe-cat-tab.is-active,
+.wardrobe-cat-tab[aria-selected=true] {
+  color: var(--ink);
+  padding-top: 8px;
+  border-bottom-color: transparent;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, .75);
+}
+.wardrobe-cat-tab.is-gary.is-active { background: linear-gradient(180deg, #ffe994, #ffc532); }
+.wardrobe-cat-tab.is-powers.is-active { background: linear-gradient(180deg, #c7eeff, #74cbf8); }
+.wardrobe-cat-tab.is-shrines.is-active { background: linear-gradient(180deg, #d7f6c4, #88d46c); }
+.wardrobe-cat-tab.is-citations.is-active { background: linear-gradient(180deg, #ffd4b8, #ff9962); }
+.wardrobe-cat-tab.has-unseen::after {
+  content: '';
+  position: absolute;
+  top: -3px;
+  right: 3px;
+  width: 8px;
+  height: 8px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 1.5px #fff5c4;
+}
+
+.wardrobe-controls {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 8px;
+  padding: 6px 8px;
+  border: 2px solid var(--ink);
+  border-bottom: 0;
+  border-radius: 0;
+  background: var(--locker-bay-bg);
+  box-shadow: inset 0 3px 0 var(--locker-accent);
+}
+
+.wardrobe-filter-tabs {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px;
   border: 2px solid var(--ink);
   border-radius: 999px;
-  background: #fff0b6;
-  font: 800 11px/1.2 var(--body);
-  white-space: nowrap;
+  background: #efe2c4;
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .35);
 }
-.wardrobe-equipped-pill { background: var(--gold); }
+.wardrobe-filter-tabs[hidden] { display: none; }
+.wardrobe-filter-tab {
+  cursor: pointer;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #5b4638;
+  font: 800 13px/1.1 var(--body);
+  padding: 3.5px 9px;
+  white-space: nowrap;
+  transition: background .14s ease, color .14s ease;
+}
+.wardrobe-filter-tab:hover { color: var(--ink); background: rgba(255, 246, 223, .75); }
+.wardrobe-filter-tab.is-active,
+.wardrobe-filter-tab[aria-selected=true] {
+  background: var(--gold);
+  color: var(--ink);
+  box-shadow: 0 1px 0 var(--ink);
+}
+
 .wardrobe-shuffle-btn {
   --control-shadow: 0 2px var(--ink);
   cursor: pointer;
@@ -56,147 +316,467 @@
   border-radius: 999px;
   background: #fffcf0;
   color: var(--ink);
-  font: 800 11px/1.2 var(--body);
+  font: 800 13px/1.2 var(--body);
   white-space: nowrap;
   box-shadow: var(--control-shadow);
   transition: background .14s ease, box-shadow .14s ease, transform .1s ease;
 }
+.wardrobe-shuffle-btn[hidden] { display: none; }
 .wardrobe-shuffle-btn:hover:not(:disabled) { background: var(--halo-soft); box-shadow: var(--ring-glow), var(--control-shadow); }
 .wardrobe-shuffle-btn.is-on { background: var(--gold); }
 .wardrobe-shuffle-btn:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 0 var(--ink); }
 .wardrobe-shuffle-btn:disabled { opacity: .55; cursor: not-allowed; box-shadow: none; }
-.wardrobe-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: center; gap: 6px 8px; }
-.wardrobe-filter-tabs, .wardrobe-sort {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px;
+
+.wardrobe-citation-progress-pill {
+  padding: 3px 10px;
   border: 2px solid var(--ink);
   border-radius: 999px;
-  background: #efe2c4;
-  box-shadow: 0 2px 0 rgba(21, 25, 48, .45);
-}
-.wardrobe-filter-tab, .wardrobe-sort-btn {
-  cursor: pointer;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: #5b4638;
-  font: 800 11px/1.1 var(--body);
-  padding: 4px 10px;
-  white-space: nowrap;
-  transition: background .14s ease, color .14s ease;
-}
-.wardrobe-filter-tab:hover, .wardrobe-sort-btn:hover { color: var(--ink); background: rgba(255, 246, 223, .75); }
-.wardrobe-filter-tab.is-active, .wardrobe-filter-tab[aria-selected=true] {
-  background: var(--gold);
+  background: #fff0b6;
   color: var(--ink);
-  box-shadow: 0 1px 0 var(--ink);
+  font: 800 13px/1.2 var(--body);
+  white-space: nowrap;
 }
-.wardrobe-sort-btn.is-active { background: #fffcf0; color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+.wardrobe-citation-progress-pill[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- Scrollable Middle Bay */
+
 .wardrobe-grid-scroll {
   position: relative;
   flex: 1;
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  padding: 8px 4px;
-  margin-inline: -2px;
-  border-top: 2px dashed #d8c59f;
-  border-bottom: 2px dashed #d8c59f;
+  padding: 8px 8px 10px;
+  border: 2px solid var(--ink);
+  border-top: 1.5px dashed rgba(21, 25, 48, .25);
+  border-radius: 0 0 11px 11px;
+  background: var(--locker-bay-bg);
   scrollbar-width: thin;
   scrollbar-color: #c79a5b transparent;
-  transition: box-shadow .16s ease;
+  transition: box-shadow .16s ease, background .18s ease;
+}
+.wardrobe-view[data-active-tab=citations] .wardrobe-grid-scroll {
+  background:
+    radial-gradient(rgba(138, 86, 42, .12) 1px, transparent 1px) 0 0 / 12px 12px,
+    linear-gradient(180deg, #ecd3ad 0%, #dfc093 100%);
 }
 .wardrobe-grid-scroll.has-scroll-top { box-shadow: inset 0 12px 10px -10px rgba(60, 35, 10, .45); }
 .wardrobe-grid-scroll.has-scroll-bottom { box-shadow: inset 0 -12px 10px -10px rgba(60, 35, 10, .45); }
 .wardrobe-grid-scroll.has-scroll-top.has-scroll-bottom {
   box-shadow: inset 0 12px 10px -10px rgba(60, 35, 10, .45), inset 0 -12px 10px -10px rgba(60, 35, 10, .45);
 }
+
+/* ---------------------------------------------------------------- Chunky Enameled Locker-Door Tiles */
+
 .wardrobe-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  grid-template-columns: repeat(auto-fill, minmax(126px, 1fr));
   gap: 8px;
   align-content: start;
 }
 .wardrobe-grid[hidden] { display: none; }
+
 .wardrobe-skin-card {
-  --control-shadow: 0 2px var(--ink);
+  --control-shadow: 0 3px var(--ink);
   position: relative;
   display: flex;
   flex-direction: column;
   align-items: center;
-  justify-content: center;
+  justify-content: space-between;
   gap: 5px;
   min-width: 0;
-  min-height: 88px;
-  padding: 7px 6px 10px;
+  min-height: 118px;
+  padding: 13px 10px 7px 8px;
   overflow: hidden;
   cursor: pointer;
   border: 2px solid var(--ink);
-  border-radius: 12px;
-  background: #fffcf0;
+  border-radius: 10px;
+  background: linear-gradient(180deg, #fbfaf2 0%, #efe6d0 64%, #e5d8bc 100%);
   color: var(--ink);
-  box-shadow: var(--control-shadow);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, .85),
+    inset -3px 0 0 rgba(21, 25, 48, .08),
+    var(--control-shadow);
   text-align: center;
-  transition: background .14s ease, box-shadow .16s ease, transform .1s ease;
+  transition: background .14s ease, box-shadow .16s ease, transform .12s ease;
 }
 .wardrobe-skin-card[hidden] { display: none; }
-.wardrobe-skin-card:hover, .wardrobe-skin-card.is-selected {
-  background: #fff0b6;
-  box-shadow: var(--ring-glow), var(--control-shadow);
+
+/* Riveted corner dots on each enameled locker door */
+.wardrobe-skin-card::after {
+  content: '';
+  position: absolute;
+  top: 5px;
+  left: 6px;
+  right: 6px;
+  height: 4px;
+  background:
+    radial-gradient(circle at 2px 2px, rgba(21, 25, 48, .34) 2px, transparent 2.2px),
+    radial-gradient(circle at calc(100% - 2px) 2px, rgba(21, 25, 48, .34) 2px, transparent 2.2px);
+  pointer-events: none;
 }
-.wardrobe-skin-card.is-selected { transform: translateY(-1px); }
-.wardrobe-skin-card.is-equipped { background: #ffe397; }
-.wardrobe-skin-card.is-locked { background: #eee4cf; color: #665c50; }
-.wardrobe-skin-card.is-locked .wardrobe-tile-icon { filter: saturate(.55) opacity(.8); }
-.wardrobe-tile-icon { display: grid; place-items: center; width: 44px; height: 44px; flex: none; pointer-events: none; }
-.wardrobe-tile-icon svg { display: block; width: 44px; height: 44px; overflow: visible; }
+
+/* Stamped top locker vent louvers */
+.locker-vents {
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  translate: -50% 0;
+  width: 32px;
+  height: 7px;
+  border-radius: 2px;
+  background: repeating-linear-gradient(
+    180deg,
+    rgba(21, 25, 48, .32) 0 1.6px,
+    rgba(255, 255, 255, .5) 1.6px 2.3px,
+    transparent 2.3px 3.7px
+  );
+  pointer-events: none;
+}
+
+/* Crisp metallic locker handle pull on the right door edge */
+.locker-handle {
+  position: absolute;
+  right: 4px;
+  top: 44%;
+  width: 4.5px;
+  height: 18px;
+  border: 1.5px solid var(--ink);
+  border-radius: 3px;
+  background: linear-gradient(180deg, #f3f7fb 0%, #99a7ba 60%, #cfd8e4 100%);
+  box-shadow: 0 1px 0 rgba(21, 25, 48, .45);
+  pointer-events: none;
+}
+
+.wardrobe-skin-card:hover {
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, #fffbe2 0%, #ffefba 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, .92),
+    var(--ring-glow),
+    0 4px var(--ink);
+}
+.wardrobe-skin-card.is-selected {
+  transform: translateY(-2px);
+  background: linear-gradient(180deg, #fff9d2 0%, #ffe696 100%);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, .92),
+    var(--ring-glow),
+    0 4px var(--ink);
+}
+.wardrobe-skin-card.is-equipped {
+  background: linear-gradient(180deg, #f0ffe4 0%, #cfeec0 100%);
+}
+.wardrobe-skin-card.is-locked {
+  background: linear-gradient(180deg, #eee5d2 0%, #dfd2b8 100%);
+  color: #55483d;
+}
+.wardrobe-skin-card.is-locked.is-affordable {
+  background: linear-gradient(180deg, #fff9df 0%, #f5e2ae 100%);
+  color: var(--ink);
+  box-shadow:
+    inset 0 2px 0 rgba(255, 255, 255, .85),
+    0 0 0 1.5px rgba(255, 197, 50, .65),
+    var(--control-shadow);
+}
+
+/* Trophy prestige foil sheen + crest tint */
+.wardrobe-skin-card.is-trophy {
+  background: linear-gradient(145deg, #fff7d6 0%, #f5d68a 46%, #fff3c7 54%, #e5b75a 100%);
+  border-color: #3d240b;
+}
+.wardrobe-skin-card.is-trophy::before {
+  content: '';
+  position: absolute;
+  inset: -20% -60%;
+  background: linear-gradient(
+    115deg,
+    transparent 35%,
+    rgba(255, 255, 255, .58) 49%,
+    rgba(255, 245, 195, .28) 54%,
+    transparent 68%
+  );
+  transform: translateX(-65%);
+  animation: locker-trophy-foil 4.2s ease-in-out infinite;
+  pointer-events: none;
+}
+@keyframes locker-trophy-foil {
+  0%, 55% { transform: translateX(-75%); }
+  100% { transform: translateX(85%); }
+}
+.wardrobe-skin-card.is-locked .wardrobe-tile-icon { filter: saturate(.72) opacity(.88); }
+.wardrobe-skin-card.is-locked.is-affordable .wardrobe-tile-icon { filter: none; }
+
+.wardrobe-skin-card.is-issued {
+  box-shadow: 0 0 0 3px #47a846, var(--control-shadow);
+}
+
+/* Recessed 52x52 icon badge frame */
+.wardrobe-tile-icon {
+  display: grid;
+  place-items: center;
+  width: 52px;
+  height: 52px;
+  flex: none;
+  border: 1.5px solid rgba(21, 25, 48, .22);
+  border-radius: 10px;
+  background: radial-gradient(circle at 50% 35%, rgba(255, 255, 255, .85), rgba(21, 25, 48, .06));
+  box-shadow: inset 0 2px 3px rgba(21, 25, 48, .12);
+  pointer-events: none;
+}
+.wardrobe-tile-icon svg { display: block; width: 46px; height: 46px; overflow: visible; }
+
 .wardrobe-skin-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 2;
   line-clamp: 2;
   overflow: hidden;
-  font: clamp(11px, 1.35vw, 13.5px)/1.08 var(--display);
+  font: 16px/1.1 var(--display);
   overflow-wrap: anywhere;
   min-height: 1.08em;
 }
+
 .wardrobe-tile-pip {
   position: absolute;
-  top: 4px;
-  right: 4px;
-  z-index: 1;
-  display: grid;
-  place-items: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 4px;
+  top: 5px;
+  right: 12px;
+  z-index: 2;
+  width: 9px;
+  height: 9px;
   border: 2px solid var(--ink);
-  border-radius: 999px;
-  font: 800 10px/1 var(--body);
-  box-shadow: 0 1px 0 var(--ink);
-}
-.wardrobe-tile-pip[hidden] { display: none; }
-.wardrobe-tile-pip.is-equipped { background: var(--gold); color: var(--ink); rotate: 6deg; }
-.wardrobe-tile-pip.is-locked { background: #e3d7c0; color: #5b5147; border-color: #5b5147; font-size: 9px; }
-.wardrobe-tile-pip.is-unseen {
-  width: 10px;
-  height: 10px;
-  min-width: 0;
-  padding: 0;
+  border-radius: 50%;
   background: var(--gold);
   box-shadow: 0 0 0 2px #fff5c4;
 }
-.wardrobe-tile-progress {
-  position: absolute;
-  inset: auto 0 0;
-  height: 4px;
-  overflow: hidden;
-  background: #e4d7ba;
-  box-shadow: inset 0 1px 0 var(--ink);
+.wardrobe-tile-pip[hidden] { display: none; }
+
+.locker-status-plate {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  box-sizing: border-box;
+  padding: 2.5px 5px;
+  border: 1.5px solid var(--ink);
+  border-radius: 6px;
+  font: 900 12px/1.15 var(--body);
+  letter-spacing: .04em;
+  text-transform: uppercase;
+  white-space: nowrap;
 }
-.wardrobe-tile-progress[hidden] { display: none; }
-.wardrobe-tile-progress-fill { display: block; height: 100%; background: linear-gradient(90deg, #f0a31a, var(--gold)); }
+.locker-status-plate.is-equipped {
+  background: linear-gradient(180deg, #59be58, #3d9a3c);
+  color: #fffef6;
+  box-shadow: 0 1.5px 0 var(--ink);
+}
+.locker-status-plate.is-owned {
+  background: #e9f2df;
+  color: #2c622b;
+  border-color: #4f7e4d;
+}
+.locker-status-plate.is-price.is-affordable {
+  background: linear-gradient(180deg, #fff1a8 0%, #ffc532 65%, #eb9f17 100%);
+  color: var(--ink);
+  box-shadow: 0 1.5px 0 var(--ink), 0 0 8px rgba(255, 197, 50, .55);
+}
+.locker-status-plate.is-price.is-unaffordable {
+  background: #ded2ba;
+  color: #6b5e50;
+  border-color: #8c7e6a;
+}
+.locker-status-plate.is-trophy {
+  background: linear-gradient(180deg, #ffcf70 0%, #d44d38 100%);
+  color: #fffaf0;
+  text-shadow: 0 1px 0 rgba(21, 25, 48, .55);
+}
+
+/* ---------------------------------------------------------------- Citations Pinboard + Next Payout Spotlight */
+
+.bounty-spotlight {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+  padding: 15px 12px 10px;
+  border: 2.5px solid var(--ink);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffbe6 0%, #ffe8a6 100%);
+  box-shadow: 0 3px 0 var(--ink), inset 0 2px 0 rgba(255, 255, 255, .85);
+  text-align: left;
+}
+.bounty-spotlight[hidden] { display: none; }
+.bounty-spotlight::before {
+  content: '';
+  position: absolute;
+  top: 4px;
+  left: 50%;
+  translate: -50% 0;
+  width: 9px;
+  height: 9px;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: #e0473c;
+  box-shadow: 0 1px 0 rgba(21, 25, 48, .45);
+}
+.bounty-spotlight-body {
+  flex: 1;
+  min-width: 0;
+}
+.bounty-spotlight-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 2px;
+}
+.bounty-spotlight-eyebrow {
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #e0473c;
+  color: #fffaf0;
+  font: 900 11px/1.1 var(--body);
+  letter-spacing: .1em;
+  text-transform: uppercase;
+}
+.bounty-spotlight-title {
+  display: block;
+  font: 18px/1.08 var(--display);
+  color: var(--ink);
+}
+.bounty-spotlight-desc {
+  margin: 2px 0 6px;
+  font: 800 14px/1.28 var(--body);
+  color: #543d26;
+}
+.wardrobe-progress.is-spotlight {
+  height: 11px;
+  border-width: 2px;
+  background: #e9d29c;
+}
+
+.wardrobe-citations-list {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.wardrobe-citations-list[hidden] { display: none; }
+
+.bounty-slip {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 12px 10px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fffcf0;
+  box-shadow: 0 2.5px 0 rgba(21, 25, 48, .32);
+  text-align: left;
+  transform: rotate(-.35deg);
+}
+.bounty-slip:nth-child(even) { transform: rotate(.35deg); }
+.bounty-slip::before {
+  content: '';
+  position: absolute;
+  top: 3px;
+  left: 50%;
+  translate: -50% 0;
+  width: 6px;
+  height: 6px;
+  border: 1.5px solid var(--ink);
+  border-radius: 50%;
+  background: #d94a38;
+}
+.bounty-slip.is-done {
+  background: #f2f9e8;
+  border-color: #3f6d3d;
+}
+.bounty-slip.is-done::before { background: #47a846; }
+.bounty-slip.has-trophy:not(.is-done) {
+  background: linear-gradient(180deg, #fffdf4 0%, #fff1cf 100%);
+}
+.bounty-slip-body {
+  flex: 1;
+  min-width: 0;
+}
+.bounty-slip-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+.bounty-slip-title {
+  font: 15px/1.1 var(--display);
+  color: var(--ink);
+}
+.bounty-slip-desc {
+  margin: 2px 0 5px;
+  font: 700 14px/1.28 var(--body);
+  color: #544234;
+}
+
+.bounty-seal {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-width: 80px;
+  padding: 5px 8px;
+  border: 2px solid var(--ink);
+  border-radius: 9px;
+  background: linear-gradient(180deg, #fff3b5, #ffc532);
+  color: var(--ink);
+  text-align: center;
+  box-shadow: 0 2px 0 var(--ink);
+}
+.bounty-seal.is-wax {
+  border-radius: 14px;
+  min-width: 88px;
+  padding: 7px 10px;
+  border-width: 2.5px;
+  background: radial-gradient(circle at 35% 30%, #fff6be 0%, #ffc532 62%, #d98714 100%);
+  box-shadow: 0 2.5px 0 var(--ink), inset 0 1.5px 0 rgba(255, 255, 255, .8);
+}
+.bounty-seal-main { font: 14px/1.05 var(--display); white-space: nowrap; }
+.bounty-seal-sub {
+  margin-top: 2px;
+  font: 800 9px/1.1 var(--body);
+  color: #6b4319;
+  max-width: 90px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.bounty-seal.is-trophy {
+  background: linear-gradient(180deg, #ffe799 0%, #f59b42 100%);
+}
+.bounty-seal.is-paid {
+  background: #3f9e3e;
+  color: #fffef6;
+  border-style: double;
+  border-width: 3px;
+  transform: rotate(-5deg);
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .55);
+}
+.bounty-seal.is-paid .bounty-seal-sub { color: #e6ffe2; }
+
+.bounty-footer-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4px 10px;
+  padding: 2px 0;
+}
+.bounty-footer-summary b { font: 18px/1.1 var(--display); color: var(--ink); }
+.bounty-footer-summary small { font: 800 13px/1.2 var(--body); color: #6b4b32; }
+
 .wardrobe-empty {
   padding: 26px 14px;
   color: #6a4b37;
@@ -204,22 +784,47 @@
   text-align: center;
 }
 .wardrobe-empty[hidden] { display: none; }
+
+/* ---------------------------------------------------------------- Pinned Footer Inspector & ISSUED! Stamp */
+
 .wardrobe-footer {
   flex: none;
   display: flex;
   flex-direction: column;
   gap: 7px;
-  padding-top: 7px;
-  border-top: 2px dashed #b79864;
+  padding-top: 8px;
 }
 .wardrobe-detail { margin: 0; padding: 0; border: 0; text-align: left; }
 .wardrobe-detail-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .wardrobe-detail-names { min-width: 0; }
-.wardrobe-detail-names h2 { margin: 0; font: clamp(18px, 2.4vw, 23px)/1.02 var(--display); }
-.wardrobe-tagline { margin: 2px 0 5px; font-size: 11.5px; line-height: 1.25; color: #6a4a31; }
-.wardrobe-detail-badges { flex: none; display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 4px; max-width: 48%; }
+.wardrobe-detail-names h2 { margin: 0; font: clamp(17px, 2.3vw, 22px)/1.02 var(--display); }
+.wardrobe-tagline { margin: 2px 0 4px; font-size: 14px; line-height: 1.25; color: #6a4a31; }
+.wardrobe-detail-badges { flex: none; display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 4px; max-width: 48%; }
+
+.locker-issued-stamp {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 2.5px solid #2b7a2a;
+  border-radius: 6px;
+  background: rgba(235, 255, 226, .95);
+  color: #1f6b1e;
+  font: 14px/1 var(--display);
+  letter-spacing: .08em;
+  transform: rotate(-7deg);
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .3);
+  animation: locker-issued-slam .28s cubic-bezier(.18, 1.45, .36, 1) forwards;
+}
+@keyframes locker-issued-slam {
+  0% { opacity: 0; transform: scale(1.75) rotate(-14deg); }
+  70% { opacity: 1; transform: scale(.94) rotate(-6deg); }
+  100% { opacity: 1; transform: scale(1) rotate(-7deg); }
+}
+
+.locker-swatch-row { display: inline-flex; align-items: center; gap: 3px; padding: 2px 5px; border: 1.5px solid var(--ink); border-radius: 999px; background: #fffdf5; }
+.locker-swatch-dot { display: block; width: 10px; height: 10px; border: 1.5px solid var(--ink); border-radius: 50%; }
+
 .wardrobe-preview-banner {
-  padding: 3px 7px;
+  padding: 2px 7px;
   border: 2px dashed #9b631d;
   border-radius: 8px;
   background: #fff0b6;
@@ -227,40 +832,188 @@
   color: #754211;
   white-space: nowrap;
 }
-.wardrobe-citation { padding: 7px 10px; border: 2px solid var(--ink); border-radius: 10px; background: #fffaf0; }
+.wardrobe-citation { padding: 6px 9px; border: 2px solid var(--ink); border-radius: 10px; background: #fffaf0; }
+.wardrobe-citation.is-compact { padding: 5px 8px; }
 .wardrobe-citation-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
-.wardrobe-citation-top > b { font: 15px/1.1 var(--display); }
+.wardrobe-citation-top > b { font: 14px/1.1 var(--display); }
+
 .wardrobe-pillar {
   padding: 2px 6px;
   border-radius: 999px;
+  border: 1.5px solid var(--ink);
   background: var(--ink);
   color: var(--paper);
-  font: 800 8px/1.1 var(--body);
+  font: 800 11px/1.1 var(--body);
   text-transform: uppercase;
+  letter-spacing: .04em;
   white-space: nowrap;
 }
-.wardrobe-requirement { margin: 3px 0 4px; font-size: 11px; line-height: 1.3; color: #4f3a2a; }
+.wardrobe-pillar.is-expedition { background: #3b82c4; color: #fff; }
+.wardrobe-pillar.is-combo { background: #6b4ac4; color: #fff; }
+.wardrobe-pillar.is-comedy { background: #d64f3a; color: #fff; }
+.wardrobe-pillar.is-sprint { background: #e89b1e; color: var(--ink); }
+
+.wardrobe-requirement { margin: 2px 0 4px; font: 800 14px/1.3 var(--body); color: #4f3a2a; }
+.wardrobe-requirement.is-owned-note { color: #2b642a; }
+.wardrobe-requirement.is-price-note { color: #7a4612; }
+
 .wardrobe-progress-row { display: flex; align-items: center; gap: 8px; }
 .wardrobe-progress { flex: 1; min-width: 0; height: 8px; overflow: hidden; border: 1.5px solid var(--ink); border-radius: 999px; background: #e4d7ba; }
 .wardrobe-progress-fill { display: block; height: 100%; background: linear-gradient(90deg, #f0a31a, var(--gold)); }
 .wardrobe-progress-label { flex: none; font: 800 10px/1.1 var(--body); color: #765232; text-align: right; white-space: nowrap; }
+
 .wardrobe-actions { display: flex; flex-direction: row; gap: 8px; margin: 0; align-items: stretch; }
 .wardrobe-actions .pause-action { flex: 1 1 0; min-width: 0; min-height: 38px; margin: 0; padding: 4px 12px; font-size: 17px; white-space: nowrap; }
+.wardrobe-actions .wardrobe-stage-btn {
+  flex: 0 0 auto;
+  padding: 4px 14px;
+  font-size: 15px;
+  background: linear-gradient(180deg, #e7f6ff 0%, #b5e3ff 100%);
+}
+.wardrobe-stage-btn[hidden] { display: none; }
 .wardrobe-actions .primary::before { display: none; }
 .wardrobe-equip-btn { display: block; }
+.wardrobe-equip-btn[hidden] { display: none; }
+.wardrobe-equip-btn.is-buy {
+  background: linear-gradient(180deg, #ffe886 0%, #ffc532 60%, #f0a31a 100%);
+}
 .wardrobe-equip-btn:disabled { opacity: .62; cursor: not-allowed; box-shadow: 1px 2px var(--ink); transform: none; }
+
+/* ---------------------------------------------------------------- Run Summary HR Stipend Receipt */
+
+.summary-stipend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fffbe6 0%, #ffeeb6 100%);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: left;
+}
+.summary-stipend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.summary-stipend-label {
+  font: 900 10px/1.1 var(--body);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: #7d4517;
+}
+.summary-stipend-total {
+  padding: 2px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font: 17px/1.1 var(--display);
+  box-shadow: 0 1.5px 0 var(--ink);
+}
+.summary-stipend-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.summary-stipend-chip {
+  padding: 2px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fffdf5;
+  color: var(--ink);
+  font: 800 13px/1.2 var(--body);
+  white-space: nowrap;
+}
+.summary-stipend-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+.summary-locker-link {
+  min-height: 30px;
+  padding: 3px 12px;
+  font-size: 14px;
+}
+
+/* ---------------------------------------------------------------- Reduced Motion */
+
+#game.reduced-motion .wardrobe-star-bank,
+#game.reduced-motion .wardrobe-skin-card,
+#game.reduced-motion .wardrobe-skin-card.is-trophy::before,
+#game.reduced-motion .wardrobe-cat-tab,
+#game.reduced-motion .wardrobe-kit-chip,
+#game.reduced-motion .wardrobe-shuffle-btn,
+#game.reduced-motion .locker-star-spark,
+#game.reduced-motion .locker-issued-stamp {
+  transition: none !important;
+  animation: none !important;
+}
+#game.reduced-motion .wardrobe-skin-card.is-trophy::before,
+#game.reduced-motion .locker-star-spark {
+  display: none !important;
+}
+#game.reduced-motion .bounty-slip,
+#game.reduced-motion .bounty-slip:nth-child(even) {
+  transform: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .wardrobe-star-bank,
+  .wardrobe-skin-card,
+  .wardrobe-skin-card.is-trophy::before,
+  .wardrobe-cat-tab,
+  .wardrobe-kit-chip,
+  .wardrobe-shuffle-btn,
+  .locker-star-spark,
+  .locker-issued-stamp {
+    transition: none !important;
+    animation: none !important;
+  }
+  .wardrobe-skin-card.is-trophy::before,
+  .locker-star-spark {
+    display: none !important;
+  }
+  .bounty-slip,
+  .bounty-slip:nth-child(even) {
+    transform: none !important;
+  }
+}
 
 /* ---------------------------------------------------------------- Responsive */
 
-@media (max-width: 560px) {
+/* Keep the stars on the title row and reserve space for at least one row of items. */
+@media (max-height: 650px), (max-width: 760px) {
+  .wardrobe-nameplate, [data-view=wardrobe] .pause-title::before { display: none; }
+  .wardrobe-header { position: absolute; right: 0; bottom: 100%; }
+  .wardrobe-view { position: relative; }
+  .wardrobe-grid-scroll { min-height: 120px; }
+  .pause-menu[data-view=wardrobe] .pause-panel { overflow-y: auto; }
+  .wardrobe-kit-strip { display: none; }
+}
+@media (max-width: 760px) {
   .pause-menu[data-view=wardrobe].is-title-wardrobe { justify-items: center; }
   .pause-menu[data-view=wardrobe].is-title-wardrobe .pause-panel { width: 94vw; margin-left: 0; }
+  .wardrobe-cat-tab { padding-inline: 2px; font-size: 14px; }
+  .wardrobe-filter-tab { padding-inline: 5px; }
+  .wardrobe-controls { justify-content: center; }
   .wardrobe-detail-heading { flex-wrap: wrap; }
   .wardrobe-detail-badges { max-width: 100%; justify-content: flex-start; }
+  .bounty-spotlight,
+  .bounty-slip { flex-direction: column; align-items: stretch; gap: 6px; }
+  .bounty-seal { flex-direction: row; justify-content: space-between; min-width: 0; }
 }
 @media (max-height: 520px) {
-  .pause-menu[data-view=wardrobe] .pause-title { font-size: 24px; margin-bottom: 4px; }
+  .pause-menu[data-view=wardrobe] .pause-title { font-size: 20px; margin-bottom: 3px; }
   .pause-menu[data-view=wardrobe] .pause-panel { padding-block: 8px; }
-  .wardrobe-detail-names h2 { font-size: 18px; }
+  .wardrobe-cat-tab { padding-block: 4px 5px; }
+  .wardrobe-skin-card { min-height: 98px; padding-top: 10px; }
+  .wardrobe-tile-icon { width: 44px; height: 44px; }
+  .wardrobe-tile-icon svg { width: 40px; height: 40px; }
+  .wardrobe-detail-names h2 { font-size: 17px; }
   .wardrobe-tagline { display: none; }
 }

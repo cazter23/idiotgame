@@ -1,6 +1,8 @@
 import * as THREE from 'three';
+import type { PowerFxId } from '../../sim/citations';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from '../biomes';
 import { part, toon } from '../materials';
+import { getPowerFxRecipe } from '../power-fx-themes';
 import { cloneAsset } from '../assets';
 import { addBakedParts, bakeRigidGroup, COLORS, facet, type BakedPart } from './shared';
 
@@ -260,9 +262,18 @@ const BOULDER_TINT = {
 } as const;
 
 /** A lumpy low-poly boulder matching its physics circle radius r (units). */
-export function makeBoulder(r: number, god: boolean, variant = 0, simX = 3400, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
+export function makeBoulder(
+  r: number,
+  god: boolean,
+  variant = 0,
+  simX = 3400,
+  biomes: BiomeMap = DEFAULT_BIOME_MAP,
+  powerFxId: PowerFxId = 'classic',
+) {
   const group = new THREE.Group();
-  const stoneColor = god ? 0x9aa4c2 : BOULDER_TINT[biomes.at(simX)];
+  const boulderFx = god ? getPowerFxRecipe(powerFxId).boulder : null;
+  const stoneColor = boulderFx ? boulderFx.stone : BOULDER_TINT[biomes.at(simX)];
+  const stoneEmissive = boulderFx ? boulderFx.stoneEmissive : 0;
   // Rock_3 is chunky and nearly round (~1.1:1.2:1.0). fitRockToCircle centres it and sizes it to the physics circle.
   const model = cloneAsset('rock3', {
     radius: r * 1.06,
@@ -270,7 +281,7 @@ export function makeBoulder(r: number, god: boolean, variant = 0, simX = 3400, b
     groundBase: false,
     outline: 0.032,
     tint: stoneColor,
-    emissive: god ? 0x2a2410 : 0,
+    emissive: stoneEmissive,
   });
 
   if (model) {
@@ -288,15 +299,15 @@ export function makeBoulder(r: number, god: boolean, variant = 0, simX = 3400, b
       v.multiplyScalar(n);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
-    const mesh = part(facet(g), god ? 0x9aa0bd : stoneColor, { outline: 0.04, emissive: god ? 0x2a2410 : 0 });
+    const mesh = part(facet(g), stoneColor, { outline: 0.04, emissive: stoneEmissive });
     group.userData.reach = fitRockToCircle(mesh, r);
     group.add(mesh);
   }
 
-  if (god) {
+  if (god && boulderFx) {
     let ring = haloShapes.get(r);
     if (!ring) haloShapes.set(r, (ring = new THREE.TorusGeometry(r * 1.25, 0.05, 6, 24)));
-    const halo = new THREE.Mesh(ring, toon(0xfff3a0, { emissive: 0xffd84a }));
+    const halo = new THREE.Mesh(ring, toon(boulderFx.halo, { emissive: boulderFx.haloEmissive }));
     halo.name = 'halo';
     group.add(halo);
   }

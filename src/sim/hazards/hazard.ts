@@ -1,5 +1,5 @@
 import type Matter from 'matter-js';
-import type { LevelDef, Pt } from '../level';
+import type { GameMode, LevelDef, Pt } from '../level';
 import type { DeathKind, Gary } from '../gary';
 import type { Terrain } from '../terrain';
 import type { GodPowers } from '../powers';
@@ -8,6 +8,7 @@ import type { Modifiers, SimEvent } from '../sim';
 
 /** What hazards need from the simulation. */
 export interface Ctx {
+  readonly mode: GameMode;
   readonly modifiers: Readonly<Modifiers>;
   readonly hazards: readonly Hazard[];
   readonly now: number;
@@ -24,6 +25,8 @@ export interface Ctx {
   /** Do this once the current physics step is over (removing bodies in the middle of one confuses Matter). */
   afterStep(fn: () => void): void;
   message(text: string): void;
+  /** Add Sunset Sprint Zeal (no-op in Casual). */
+  boostZeal(amount: number): void;
   /** The sim's random numbers in [0, 1). Seedable, so tests are repeatable. Never use Math.random in the sim. */
   random(): number;
 }

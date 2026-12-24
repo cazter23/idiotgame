@@ -1,7 +1,13 @@
 import {
   CITATIONS,
+  DIVINE_FX_THEMES,
   GARY_SKINS,
+  SHRINE_MONUMENTS,
   citationProgress,
+  citationTrophyLabel,
+  isPowerFxUnlocked,
+  isShrineUnlocked,
+  isSkinUnlocked,
   skinUnlockSource,
   type CareerState,
   type CitationDef,
@@ -10,34 +16,69 @@ import {
   type CitationProgress,
   type GarySkinDef,
   type GarySkinId,
+  type PowerFxDef,
+  type PowerFxId,
+  type ShrineMonumentDef,
+  type ShrineMonumentId,
   type SprintRecordsSnapshot,
 } from '../sim/citations';
 import { SKIN_RECIPES, getSkinSwatch, type SkinSwatch } from '../render/gary-skins';
 import type { CareerStore } from './career-store';
-import { renderSkinTileIcon } from './wardrobe-icons';
+import { renderPowerFxIcon, renderShrineIcon, renderSkinTileIcon } from './wardrobe-icons';
 
 export interface WardrobeHooks {
   onPreview: (skinId: GarySkinId) => void;
   onBack: () => void;
   getSprintRecords: () => SprintRecordsSnapshot;
   onCue?: (cue: 'paper' | 'stamp') => void;
-  /** Optional catalogs so future/extra skins can scale-test the Wardrobe without editing the registry. */
+  /** Optional catalogs so future/extra cosmetics can scale-test the Locker without editing the registry. */
   skins?: readonly GarySkinDef[];
+  powerFx?: readonly PowerFxDef[];
+  shrines?: readonly ShrineMonumentDef[];
   citations?: readonly CitationDef[];
   prefersReducedMotion?: () => boolean;
+  /** Live 3D stage hooks (optional so existing Locker callers/tests stay backward-compatible). */
+  onPreviewPowerFx?: (fxId: PowerFxId, fireDemo?: boolean) => void;
+  onPreviewShrine?: (shrineId: ShrineMonumentId | null) => void;
+  onCelebrate?: (kind: 'equip' | 'buy') => void;
+  onPoseGary?: () => void;
+  onTestPowerFx?: (fxId: PowerFxId) => void;
+  onPrestigeHighlight?: (active: boolean) => void;
+  /** Returns true when docked on the Title screen with a live 3D stage behind the Locker. */
+  hasStage?: () => boolean;
 }
 
-type WardrobeFilter = 'all' | 'unlocked' | 'locked';
-type WardrobeSort = 'default' | 'closest';
+export type LockerTab = 'gary' | 'powers' | 'shrines' | 'citations';
+type ItemFilter = 'all' | 'owned' | 'locked';
+type CitationFilter = 'active' | 'all' | 'done';
+type KitSlot = 'gary' | 'powers' | 'shrines';
+
+const TAB_ORDER: readonly LockerTab[] = ['gary', 'powers', 'shrines', 'citations'];
+const TAB_LABELS: Record<LockerTab, string> = {
+  gary: 'Gary',
+  powers: 'Powers',
+  shrines: 'Shrines',
+  citations: 'Citations',
+};
+
+const ITEM_FILTER_ORDER: readonly ItemFilter[] = ['all', 'owned', 'locked'];
+const ITEM_FILTER_LABELS: Record<ItemFilter, string> = {
+  all: 'All',
+  owned: 'Owned',
+  locked: 'Locked',
+};
+
+const CITATION_FILTER_ORDER: readonly CitationFilter[] = ['active', 'all', 'done'];
+const CITATION_FILTER_LABELS: Record<CitationFilter, string> = {
+  active: 'Active',
+  all: 'All',
+  done: 'Done',
+};
 
 const PILLAR_LABELS: Record<CitationPillar, string> = {
-  progression: 'Progression',
+  expedition: 'Expedition',
+  combo: 'Combo',
   comedy: 'Comedy',
-  physics: 'Physics',
-  guardian: 'Guardian',
-  flow: 'Flow',
-  loadout: 'Loadout',
-  waiver: 'Waiver',
   sprint: 'Sprint',
 };
 
@@ -48,131 +89,229 @@ const FALLBACK_SWATCH: SkinSwatch = {
   accent: '#d9952a',
 };
 
-const FILTER_ORDER: readonly WardrobeFilter[] = ['all', 'unlocked', 'locked'];
-const SORT_ORDER: readonly WardrobeSort[] = ['default', 'closest'];
+const ISSUED_STAMP_MS = 700;
+const BANK_TICK_MS = 260;
 
-interface SkinCardUi {
+interface LockerCardUi {
   button: HTMLButtonElement;
   pip: HTMLElement;
-  progress: HTMLElement;
-  progressFill: HTMLElement;
+  plate: HTMLElement;
 }
 
-/** Outfit picker and Citation inspector; the caller owns the live Gary preview. */
+interface KitChipUi {
+  button: HTMLButtonElement;
+  dot: HTMLElement;
+  value: HTMLElement;
+}
+
+/** Stylized 4-tab Heaven HR Locker (Gary, Powers, Shrines, Citations) with Gold Star shop & live 3D stage. */
 export class WardrobeView {
   readonly backButton: HTMLButtonElement;
+  private readonly root: HTMLElement;
   private readonly skins: readonly GarySkinDef[];
+  private readonly powerFx: readonly PowerFxDef[];
+  private readonly shrines: readonly ShrineMonumentDef[];
   private readonly citations: readonly CitationDef[];
-  private readonly count: HTMLElement;
-  private readonly equipped: HTMLElement;
+
+  private readonly starBankWrap: HTMLElement;
+  private readonly starBank: HTMLElement;
+  private readonly starBurst: HTMLElement;
+  private readonly kitStrip: HTMLElement;
+  private readonly kitChips = new Map<KitSlot, KitChipUi>();
+  private readonly catButtons = new Map<LockerTab, HTMLButtonElement>();
+  private readonly itemFilterWrap: HTMLElement;
+  private readonly itemFilterButtons = new Map<ItemFilter, HTMLButtonElement>();
   private readonly shuffleBtn: HTMLButtonElement;
-  private readonly filterButtons = new Map<WardrobeFilter, HTMLButtonElement>();
-  private readonly sortButtons = new Map<WardrobeSort, HTMLButtonElement>();
+  private readonly citationFilterWrap: HTMLElement;
+  private readonly citationFilterButtons = new Map<CitationFilter, HTMLButtonElement>();
+  private readonly citationProgressPill: HTMLElement;
+
   private readonly scroll: HTMLElement;
   private readonly grid: HTMLElement;
+  private readonly bountySpotlight: HTMLElement;
+  private readonly citationsList: HTMLElement;
   private readonly empty: HTMLElement;
   private readonly detail: HTMLElement;
+  private readonly stageButton: HTMLButtonElement;
   private readonly equipButton: HTMLButtonElement;
-  private readonly cards = new Map<GarySkinId, SkinCardUi>();
-  private selected: GarySkinId;
-  private filter: WardrobeFilter = 'all';
-  private sort: WardrobeSort = 'default';
+
+  private readonly skinCards = new Map<GarySkinId, LockerCardUi>();
+  private readonly powerCards = new Map<PowerFxId, LockerCardUi>();
+  private readonly shrineCards = new Map<ShrineMonumentId, LockerCardUi>();
+
+  private activeTab: LockerTab = 'gary';
+  private itemFilter: ItemFilter = 'all';
+  private citationFilter: CitationFilter = 'active';
+  private selectedSkinId: GarySkinId;
+  private selectedPowerFxId: PowerFxId;
+  private selectedShrineId: ShrineMonumentId;
+
   private open = false;
-  private renderedOrderKey = '';
-  private sessionUnseen = new Set<GarySkinId>();
+  private renderedGridKey = '';
+  private sessionUnseenSkins = new Set<GarySkinId>();
+  private sessionUnseenShrines = new Set<ShrineMonumentId>();
+  private sessionUnseenCitations = new Set<CitationId>();
+  private bankPopTimer: number | undefined;
+  private bankBurstTimer: number | undefined;
+  private bankRafId: number | undefined;
+  private issuedKey: string | null = null;
+  private issuedTimer: number | undefined;
+  private issuedStampEl: HTMLElement | null = null;
+  private issuedCardBtn: HTMLElement | null = null;
 
   constructor(root: HTMLElement, private readonly career: CareerStore, private readonly hooks: WardrobeHooks) {
+    this.root = root;
     this.skins = hooks.skins ?? GARY_SKINS;
+    this.powerFx = hooks.powerFx ?? DIVINE_FX_THEMES;
+    this.shrines = hooks.shrines ?? SHRINE_MONUMENTS;
     this.citations = hooks.citations ?? CITATIONS;
-    this.selected = this.resolveSelected(career.equippedSkin);
 
+    this.selectedSkinId = this.resolveSkin(career.equippedSkin);
+    this.selectedPowerFxId = this.resolvePowerFx(career.equippedPowerFx);
+    this.selectedShrineId = this.resolveShrine(career.equippedShrine);
+
+    // ── Zone 1: Pinned Header (Nameplate + Star Bank, Active Kit Bar, 4 Attached Folder Tabs, Sub-Controls)
     const top = el('div', 'wardrobe-top', root);
     const header = el('div', 'wardrobe-header', top);
-    this.count = el('span', 'wardrobe-count', header);
-    this.equipped = el('span', 'wardrobe-equipped-pill', header);
-    this.shuffleBtn = el('button', 'wardrobe-shuffle-btn', header);
+
+    const nameplate = el('div', 'wardrobe-nameplate', header);
+    nameplate.textContent = 'EMP #001 · GARY';
+
+    this.starBankWrap = el('div', 'wardrobe-star-bank-wrap', header);
+    this.starBank = el('div', 'wardrobe-star-bank', this.starBankWrap);
+    this.starBank.dataset.starBank = '';
+    this.starBank.setAttribute('aria-live', 'polite');
+    this.starBurst = el('span', 'wardrobe-star-burst', this.starBankWrap);
+    this.starBurst.setAttribute('aria-hidden', 'true');
+
+    this.kitStrip = el('div', 'wardrobe-kit-strip', top);
+    this.kitStrip.setAttribute('aria-label', 'Active equipped kit');
+    for (const [slot, slotLabel] of [
+      ['gary', 'Gary'],
+      ['powers', 'FX'],
+      ['shrines', 'Shrine'],
+    ] as const) {
+      const chip = el('button', `wardrobe-kit-chip is-${slot}`, this.kitStrip);
+      chip.type = 'button';
+      chip.dataset.kitSlot = slot;
+      const dot = el('span', 'wardrobe-kit-dot', chip);
+      dot.setAttribute('aria-hidden', 'true');
+      const label = el('span', 'wardrobe-kit-label', chip);
+      label.textContent = slotLabel;
+      const value = el('span', 'wardrobe-kit-value', chip);
+      chip.addEventListener('click', () => this.jumpToKitSlot(slot));
+      this.kitChips.set(slot, { button: chip, dot, value });
+    }
+
+    const catTablist = el('div', 'wardrobe-cat-tabs', top);
+    catTablist.setAttribute('role', 'tablist');
+    catTablist.setAttribute('aria-label', 'Locker categories');
+    for (const tabId of TAB_ORDER) {
+      const tab = el('button', `wardrobe-cat-tab is-${tabId}`, catTablist);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.dataset.tab = tabId;
+      tab.dataset.lockerTab = tabId;
+      tab.setAttribute('aria-selected', String(tabId === this.activeTab));
+      tab.tabIndex = tabId === this.activeTab ? 0 : -1;
+      tab.textContent = TAB_LABELS[tabId];
+      tab.addEventListener('click', () => this.setTab(tabId));
+      tab.addEventListener('keydown', (event) => this.onTabKey(event, TAB_ORDER, tabId, (next) => {
+        this.catButtons.get(next)?.focus();
+        this.setTab(next);
+      }));
+      this.catButtons.set(tabId, tab);
+    }
+
+    const controls = el('div', 'wardrobe-controls', top);
+
+    this.itemFilterWrap = el('div', 'wardrobe-filter-tabs', controls);
+    this.itemFilterWrap.setAttribute('role', 'tablist');
+    this.itemFilterWrap.setAttribute('aria-label', 'Filter locker items');
+    for (const filter of ITEM_FILTER_ORDER) {
+      const tab = el('button', 'wardrobe-filter-tab', this.itemFilterWrap);
+      tab.type = 'button';
+      tab.setAttribute('role', 'tab');
+      tab.dataset.filter = filter;
+      tab.setAttribute('aria-selected', String(filter === this.itemFilter));
+      tab.tabIndex = filter === this.itemFilter ? 0 : -1;
+      tab.addEventListener('click', () => this.setItemFilter(filter));
+      tab.addEventListener('keydown', (event) => this.onTabKey(event, ITEM_FILTER_ORDER, filter, (next) => {
+        this.itemFilterButtons.get(next)?.focus();
+        this.setItemFilter(next);
+      }));
+      this.itemFilterButtons.set(filter, tab);
+    }
+
+    this.shuffleBtn = el('button', 'wardrobe-shuffle-btn', controls);
     this.shuffleBtn.type = 'button';
     this.shuffleBtn.dataset.shuffle = '';
     this.shuffleBtn.setAttribute('aria-pressed', 'false');
     this.shuffleBtn.addEventListener('click', () => this.toggleShuffle());
 
-    const controls = el('div', 'wardrobe-controls', top);
-    const tablist = el('div', 'wardrobe-filter-tabs', controls);
-    tablist.setAttribute('role', 'tablist');
-    tablist.setAttribute('aria-label', 'Filter outfits');
-    for (const filter of FILTER_ORDER) {
-      const tab = el('button', 'wardrobe-filter-tab', tablist);
+    this.citationFilterWrap = el('div', 'wardrobe-filter-tabs wardrobe-citation-filters', controls);
+    this.citationFilterWrap.setAttribute('role', 'tablist');
+    this.citationFilterWrap.setAttribute('aria-label', 'Filter Citations');
+    this.citationFilterWrap.hidden = true;
+    for (const filter of CITATION_FILTER_ORDER) {
+      const tab = el('button', 'wardrobe-filter-tab', this.citationFilterWrap);
       tab.type = 'button';
       tab.setAttribute('role', 'tab');
-      tab.setAttribute('aria-selected', String(filter === 'all'));
-      tab.dataset.filter = filter;
-      tab.tabIndex = filter === 'all' ? 0 : -1;
-      tab.addEventListener('click', () => this.setFilter(filter));
-      tab.addEventListener('keydown', (event) => this.onFilterTabKey(event, filter));
-      this.filterButtons.set(filter, tab);
+      tab.dataset.citationFilter = filter;
+      tab.setAttribute('aria-selected', String(filter === this.citationFilter));
+      tab.tabIndex = filter === this.citationFilter ? 0 : -1;
+      tab.addEventListener('click', () => this.setCitationFilter(filter));
+      tab.addEventListener('keydown', (event) => this.onTabKey(event, CITATION_FILTER_ORDER, filter, (next) => {
+        this.citationFilterButtons.get(next)?.focus();
+        this.setCitationFilter(next);
+      }));
+      this.citationFilterButtons.set(filter, tab);
     }
 
-    const sortGroup = el('div', 'wardrobe-sort', controls);
-    sortGroup.setAttribute('role', 'group');
-    sortGroup.setAttribute('aria-label', 'Sort outfits');
-    for (const sort of SORT_ORDER) {
-      const button = el('button', 'wardrobe-sort-btn', sortGroup);
-      button.type = 'button';
-      button.dataset.sort = sort;
-      button.textContent = sort === 'default' ? 'Default' : 'Closest';
-      button.setAttribute('aria-pressed', String(sort === 'default'));
-      button.addEventListener('click', () => this.setSort(sort));
-      this.sortButtons.set(sort, button);
-    }
+    this.citationProgressPill = el('span', 'wardrobe-citation-progress-pill', controls);
+    this.citationProgressPill.hidden = true;
 
+    // ── Zone 2: Scrollable Middle (Locker-Door Grid OR Bounty Spotlight + Slips)
     this.scroll = el('div', 'wardrobe-grid-scroll', root);
     this.scroll.addEventListener('scroll', () => this.updateScrollShadows());
+
     this.grid = el('div', 'wardrobe-grid', this.scroll);
     this.grid.setAttribute('role', 'list');
-    this.grid.setAttribute('aria-label', 'Gary skins');
+    this.grid.setAttribute('aria-label', 'Locker items');
+
+    this.bountySpotlight = el('section', 'bounty-spotlight', this.scroll);
+    this.bountySpotlight.setAttribute('aria-label', 'Next payout bounty');
+    this.bountySpotlight.hidden = true;
+
+    this.citationsList = el('div', 'wardrobe-citations-list', this.scroll);
+    this.citationsList.setAttribute('role', 'list');
+    this.citationsList.setAttribute('aria-label', 'Career Citations');
+    this.citationsList.hidden = true;
+
     this.empty = el('div', 'wardrobe-empty', this.scroll);
     this.empty.hidden = true;
 
-    for (const skin of this.skins) {
-      const button = el('button', 'wardrobe-skin-card', this.grid);
-      button.type = 'button';
-      button.dataset.skinId = skin.id;
-      button.setAttribute('role', 'listitem');
-      button.setAttribute('aria-label', `Preview ${skin.name}`);
-      const recipe = SKIN_RECIPES[skin.id as GarySkinId];
-      const swatch = recipe ? getSkinSwatch(skin.id) : FALLBACK_SWATCH;
-      const icon = el('span', 'wardrobe-tile-icon', button);
-      icon.setAttribute('aria-hidden', 'true');
-      icon.innerHTML = renderSkinTileIcon(recipe?.hatIcon ?? 'beanie', swatch);
-      const name = el('span', 'wardrobe-skin-name', button);
-      name.textContent = skin.name;
-      const pip = el('span', 'wardrobe-tile-pip', button);
-      pip.setAttribute('aria-hidden', 'true');
-      pip.hidden = true;
-      const progress = el('span', 'wardrobe-tile-progress', button);
-      progress.setAttribute('aria-hidden', 'true');
-      progress.hidden = true;
-      const progressFill = el('span', 'wardrobe-tile-progress-fill', progress);
-      button.addEventListener('click', () => this.select(skin.id));
-      // The scrollable locker grid owns focus tracking so keyboard navigation glides through long lists.
-      button.addEventListener('focus', () => this.revealCard(button));
-      this.cards.set(skin.id, { button, pip, progress, progressFill });
-    }
+    this.buildItemCards();
 
+    // ── Zone 3: Pinned Footer Inspector & CTA Buttons
     const footer = el('div', 'wardrobe-footer', root);
     this.detail = el('div', 'wardrobe-detail', footer);
     this.detail.setAttribute('aria-live', 'polite');
+
     const actions = el('div', 'pause-buttons wardrobe-actions', footer);
     this.backButton = el('button', 'pause-action wardrobe-back-btn', actions);
     this.backButton.type = 'button';
     this.backButton.textContent = 'Back';
     this.backButton.addEventListener('click', () => this.hooks.onBack());
+
+    this.stageButton = el('button', 'pause-action wardrobe-stage-btn', actions);
+    this.stageButton.type = 'button';
+    this.stageButton.hidden = true;
+    this.stageButton.addEventListener('click', () => this.onStageAction());
+
     this.equipButton = el('button', 'pause-action primary wardrobe-equip-btn', actions);
     this.equipButton.type = 'button';
-    this.equipButton.addEventListener('click', () => {
-      if (this.equipButton.disabled) return;
-      this.select(this.selected);
-    });
+    this.equipButton.addEventListener('click', () => this.onPrimaryCta());
 
     career.subscribe(() => this.render());
     this.render();
@@ -183,15 +322,24 @@ export class WardrobeView {
   }
 
   get selectedSkin() {
-    return this.selected;
+    return this.selectedSkinId;
+  }
+
+  get currentTab(): LockerTab {
+    return this.activeTab;
   }
 
   show() {
     this.open = true;
-    this.selected = this.resolveSelected(this.career.equippedSkin);
-    this.sessionUnseen = new Set(this.career.value.unseenSkins);
-    this.career.markSkinsSeen();
-    this.hooks.onPreview(this.selected);
+    this.selectedSkinId = this.resolveSkin(this.career.equippedSkin);
+    this.selectedPowerFxId = this.resolvePowerFx(this.career.equippedPowerFx);
+    this.selectedShrineId = this.resolveShrine(this.career.equippedShrine);
+    this.sessionUnseenSkins = new Set(this.career.value.unseenSkins);
+    this.sessionUnseenShrines = new Set(this.career.value.unseenShrines);
+    this.sessionUnseenCitations = new Set(this.career.value.unseenCitations);
+    if (this.activeTab === 'citations') this.sessionUnseenCitations.clear();
+    this.career.markLockerSeen();
+    this.syncStagePreviews(false);
     this.render();
     if (typeof requestAnimationFrame === 'function') {
       requestAnimationFrame(() => {
@@ -203,124 +351,493 @@ export class WardrobeView {
   close() {
     if (!this.open) return;
     this.open = false;
-    this.sessionUnseen.clear();
-    // Locked previews never escape the Wardrobe or leak into the next run.
+    this.sessionUnseenSkins.clear();
+    this.sessionUnseenShrines.clear();
+    this.sessionUnseenCitations.clear();
+    this.clearEffects();
+    // Locked previews never escape the Locker or leak into the Title scene / next run.
     this.hooks.onPreview(this.career.equippedSkin);
+    this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
+    this.hooks.onPreviewShrine?.(null);
+    this.hooks.onPrestigeHighlight?.(false);
   }
 
-  private resolveSelected(preferred: GarySkinId): GarySkinId {
-    if (this.skins.some((skin) => skin.id === preferred)) return preferred;
-    return this.skins[0]?.id ?? preferred;
+  private clearEffects() {
+    if (this.bankPopTimer !== undefined) {
+      window.clearTimeout(this.bankPopTimer);
+      this.bankPopTimer = undefined;
+    }
+    if (this.bankBurstTimer !== undefined) {
+      window.clearTimeout(this.bankBurstTimer);
+      this.bankBurstTimer = undefined;
+    }
+    if (this.bankRafId !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.bankRafId);
+      this.bankRafId = undefined;
+    }
+    if (this.issuedTimer !== undefined) {
+      window.clearTimeout(this.issuedTimer);
+      this.issuedTimer = undefined;
+    }
+    this.issuedKey = null;
+    this.issuedStampEl?.remove();
+    this.issuedStampEl = null;
+    this.issuedCardBtn?.classList.remove('is-issued');
+    this.issuedCardBtn = null;
+    this.starBank.classList.remove('is-pop');
+    this.starBurst.replaceChildren();
   }
 
-  private select(skinId: GarySkinId) {
-    if (!this.skins.some((skin) => skin.id === skinId)) return;
-    this.selected = skinId;
-    this.sessionUnseen.delete(skinId);
-    const unlocked = this.isSkinUnlocked(this.skinById(skinId));
-    const wasEquipped = this.career.equippedSkin === skinId;
-    const equipped = unlocked && this.career.equipSkin(skinId);
-    this.hooks.onCue?.(equipped && !wasEquipped ? 'stamp' : 'paper');
-    this.hooks.onPreview(skinId);
+  // ------------------------------------------------------------------ card builders
+
+  private buildItemCards() {
+    for (const skin of this.skins) {
+      const recipe = SKIN_RECIPES[skin.id as GarySkinId];
+      const swatch = recipe ? getSkinSwatch(skin.id) : FALLBACK_SWATCH;
+      const iconSvg = renderSkinTileIcon(recipe?.hatIcon ?? 'beanie', swatch);
+      const card = this.makeLockerCard(skin.name, iconSvg, () => this.selectSkin(skin.id));
+      card.button.dataset.skinId = skin.id;
+      card.button.dataset.itemId = skin.id;
+      this.skinCards.set(skin.id, card);
+    }
+
+    for (const fx of this.powerFx) {
+      const iconSvg = renderPowerFxIcon(fx.id, fx.swatch);
+      const card = this.makeLockerCard(fx.name, iconSvg, () => this.selectPowerFx(fx.id));
+      card.button.dataset.powerFxId = fx.id;
+      card.button.dataset.itemId = fx.id;
+      this.powerCards.set(fx.id, card);
+    }
+
+    for (const shrine of this.shrines) {
+      const iconSvg = renderShrineIcon(shrine.id, shrine.swatch);
+      const card = this.makeLockerCard(shrine.name, iconSvg, () => this.selectShrine(shrine.id));
+      card.button.dataset.shrineId = shrine.id;
+      card.button.dataset.itemId = shrine.id;
+      this.shrineCards.set(shrine.id, card);
+    }
+  }
+
+  private makeLockerCard(nameText: string, iconSvg: string, onClick: () => void): LockerCardUi {
+    const button = document.createElement('button');
+    button.className = 'wardrobe-skin-card locker-door';
+    button.type = 'button';
+    button.setAttribute('role', 'listitem');
+    button.setAttribute('aria-label', nameText);
+
+    const vents = el('span', 'locker-vents', button);
+    vents.setAttribute('aria-hidden', 'true');
+
+    const handle = el('span', 'locker-handle', button);
+    handle.setAttribute('aria-hidden', 'true');
+
+    const icon = el('span', 'wardrobe-tile-icon', button);
+    icon.setAttribute('aria-hidden', 'true');
+    icon.innerHTML = iconSvg;
+
+    const name = el('span', 'wardrobe-skin-name', button);
+    name.textContent = nameText;
+
+    const pip = el('span', 'wardrobe-tile-pip', button);
+    pip.setAttribute('aria-hidden', 'true');
+    pip.hidden = true;
+
+    const plate = el('span', 'locker-status-plate', button);
+
+    button.addEventListener('click', onClick);
+    // Keep keyboard focus comfortably visible while traversing large locker catalogs.
+    button.addEventListener('focus', () => this.revealCard(button));
+    return { button, pip, plate };
+  }
+
+  // ------------------------------------------------------------------ navigation & actions
+
+  private jumpToKitSlot(slot: KitSlot) {
+    if (this.itemFilter === 'locked') this.itemFilter = 'all';
+    if (slot === 'gary') {
+      this.selectedSkinId = this.resolveSkin(this.career.equippedSkin);
+    } else if (slot === 'powers') {
+      this.selectedPowerFxId = this.resolvePowerFx(this.career.equippedPowerFx);
+    } else {
+      this.selectedShrineId = this.resolveShrine(this.career.equippedShrine);
+    }
+    const changedTab = this.activeTab !== slot;
+    this.activeTab = slot;
+    if (changedTab) this.scroll.scrollTop = 0;
+    this.syncStagePreviews(slot === 'powers');
+    this.hooks.onCue?.('paper');
+    this.render();
+    const card =
+      slot === 'gary'
+        ? this.skinCards.get(this.selectedSkinId)?.button
+        : slot === 'powers'
+          ? this.powerCards.get(this.selectedPowerFxId)?.button
+          : this.shrineCards.get(this.selectedShrineId)?.button;
+    if (card) this.revealCard(card);
+  }
+
+  private setTab(tab: LockerTab) {
+    if (this.activeTab === tab) return;
+    this.activeTab = tab;
+    if (tab === 'citations') this.sessionUnseenCitations.clear();
+    this.scroll.scrollTop = 0;
+    this.syncStagePreviews(false);
+    this.hooks.onCue?.('paper');
     this.render();
   }
 
+  private setItemFilter(filter: ItemFilter) {
+    if (this.itemFilter === filter) return;
+    this.itemFilter = filter;
+    this.hooks.onCue?.('paper');
+    this.render();
+  }
+
+  private setCitationFilter(filter: CitationFilter) {
+    if (this.citationFilter === filter) return;
+    this.citationFilter = filter;
+    this.hooks.onCue?.('paper');
+    this.render();
+  }
+
+  private onTabKey<T extends string>(
+    event: KeyboardEvent,
+    order: readonly T[],
+    current: T,
+    activate: (next: T) => void,
+  ) {
+    const key = event.key.toLowerCase();
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (key !== 'arrowleft' && key !== 'arrowright' && key !== 'a' && key !== 'd') return;
+    event.preventDefault();
+    const forward = key === 'arrowright' || key === 'd';
+    const idx = order.indexOf(current);
+    const next = order[(idx + (forward ? 1 : order.length - 1)) % order.length];
+    activate(next);
+  }
+
+  private selectSkin(skinId: GarySkinId) {
+    const skin = this.skinById(skinId);
+    if (!skin) return;
+    this.selectedSkinId = skinId;
+    this.sessionUnseenSkins.delete(skinId);
+    const owned = this.isSkinOwned(skin);
+    const wasEquipped = this.career.equippedSkin === skinId;
+    const equipped = owned && this.career.equipSkin(skinId);
+    const newlyEquipped = equipped && !wasEquipped;
+    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
+    this.syncStagePreviews(false);
+    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
+    this.render();
+  }
+
+  private selectPowerFx(fxId: PowerFxId) {
+    const fx = this.powerFx.find((entry) => entry.id === fxId);
+    if (!fx) return;
+    this.selectedPowerFxId = fxId;
+    const owned = this.isPowerFxOwned(fx);
+    const wasEquipped = this.career.equippedPowerFx === fxId;
+    const equipped = owned && this.career.equipPowerFx(fxId);
+    const newlyEquipped = equipped && !wasEquipped;
+    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
+    this.syncStagePreviews(true);
+    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
+    this.render();
+  }
+
+  private selectShrine(shrineId: ShrineMonumentId) {
+    const shrine = this.shrines.find((entry) => entry.id === shrineId);
+    if (!shrine) return;
+    this.selectedShrineId = shrineId;
+    this.sessionUnseenShrines.delete(shrineId);
+    const owned = this.isShrineOwned(shrine);
+    const wasEquipped = this.career.equippedShrine === shrineId;
+    const equipped = owned && this.career.equipShrine(shrineId);
+    const newlyEquipped = equipped && !wasEquipped;
+    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
+    this.syncStagePreviews(false);
+    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
+    this.render();
+  }
+
+  private onStageAction() {
+    if (this.activeTab === 'gary') {
+      this.hooks.onCue?.('paper');
+      this.hooks.onPoseGary?.();
+    } else if (this.activeTab === 'powers') {
+      this.hooks.onCue?.('paper');
+      this.hooks.onTestPowerFx?.(this.selectedPowerFxId);
+    }
+  }
+
+  private onPrimaryCta() {
+    if (this.equipButton.disabled) return;
+    let acted = false;
+    let bought = false;
+    let equippedNew = false;
+    let boughtKey: string | null = null;
+    const prevStars = this.career.goldStars;
+
+    if (this.activeTab === 'gary') {
+      const skin = this.skinById(this.selectedSkinId);
+      if (!skin) return;
+      if (this.isSkinOwned(skin)) {
+        const wasEquipped = this.career.equippedSkin === skin.id;
+        if (this.career.equipSkin(skin.id)) {
+          this.hooks.onCue?.('stamp');
+          acted = true;
+          equippedNew = !wasEquipped;
+        }
+      } else if (skin.price !== null && skin.price > 0) {
+        if (this.career.buySkin(skin.id)) {
+          this.hooks.onCue?.('stamp');
+          acted = true;
+          bought = true;
+          boughtKey = `gary:${skin.id}`;
+        }
+      }
+      this.syncStagePreviews(false);
+    } else if (this.activeTab === 'powers') {
+      const fx = this.powerFx.find((entry) => entry.id === this.selectedPowerFxId);
+      if (!fx) return;
+      if (this.isPowerFxOwned(fx)) {
+        const wasEquipped = this.career.equippedPowerFx === fx.id;
+        if (this.career.equipPowerFx(fx.id)) {
+          this.hooks.onCue?.('stamp');
+          acted = true;
+          equippedNew = !wasEquipped;
+        }
+      } else if (fx.price > 0) {
+        if (this.career.buyPowerFx(fx.id)) {
+          this.hooks.onCue?.('stamp');
+          acted = true;
+          bought = true;
+          boughtKey = `powers:${fx.id}`;
+        }
+      }
+      this.syncStagePreviews(bought || equippedNew);
+    } else if (this.activeTab === 'shrines') {
+      const shrine = this.shrines.find((entry) => entry.id === this.selectedShrineId);
+      if (!shrine) return;
+      if (this.isShrineOwned(shrine)) {
+        const wasEquipped = this.career.equippedShrine === shrine.id;
+        if (this.career.equipShrine(shrine.id)) {
+          this.hooks.onCue?.('stamp');
+          acted = true;
+          equippedNew = !wasEquipped;
+        }
+      } else if (shrine.price !== null && shrine.price > 0) {
+        if (this.career.buyShrine(shrine.id)) {
+          this.hooks.onCue?.('stamp');
+          acted = true;
+          bought = true;
+          boughtKey = `shrines:${shrine.id}`;
+        }
+      }
+      this.syncStagePreviews(false);
+    }
+
+    if (bought && boughtKey) {
+      this.triggerIssuedStamp(boughtKey);
+      this.animateStarPurchase(prevStars, this.career.goldStars);
+      this.hooks.onCelebrate?.('buy');
+      this.render();
+    } else if (equippedNew) {
+      this.hooks.onCelebrate?.('equip');
+      this.render();
+    } else if (!acted) {
+      this.render();
+    }
+
+    if (acted && this.equipButton.disabled) {
+      this.restoreFocusAfterCta();
+    }
+  }
+
+  private restoreFocusAfterCta() {
+    const activeCard =
+      this.activeTab === 'gary'
+        ? this.skinCards.get(this.selectedSkinId)?.button
+        : this.activeTab === 'powers'
+          ? this.powerCards.get(this.selectedPowerFxId)?.button
+          : this.activeTab === 'shrines'
+            ? this.shrineCards.get(this.selectedShrineId)?.button
+            : undefined;
+    if (activeCard && this.grid.contains(activeCard) && !this.grid.hidden) {
+      activeCard.focus();
+    } else {
+      this.backButton.focus();
+    }
+  }
+
   private toggleShuffle() {
-    const unlockedCount = this.skins.filter((skin) => this.isSkinUnlocked(skin)).length;
-    if (unlockedCount < 2) return;
+    const ownedCount = this.skins.filter((skin) => this.isSkinOwned(skin)).length;
+    if (ownedCount < 2) return;
     const next = !this.career.value.shuffleUnlocked;
     const applied = this.career.setShuffleUnlocked(next);
     this.hooks.onCue?.(applied ? 'stamp' : 'paper');
     this.render();
   }
 
-  private setFilter(filter: WardrobeFilter) {
-    if (this.filter === filter) return;
-    this.filter = filter;
-    this.syncSelectionToVisible();
-    this.hooks.onCue?.('paper');
-    this.render();
-  }
+  private syncStagePreviews(firePowerDemo: boolean) {
+    if (!this.open) return;
+    const skinTarget = this.activeTab === 'gary' ? this.selectedSkinId : this.career.equippedSkin;
+    this.hooks.onPreview(skinTarget);
 
-  private setSort(sort: WardrobeSort) {
-    if (this.sort === sort) return;
-    this.sort = sort;
-    this.syncSelectionToVisible();
-    this.hooks.onCue?.('paper');
-    this.render();
-  }
-
-  private onFilterTabKey(event: KeyboardEvent, current: WardrobeFilter) {
-    const key = event.key.toLowerCase();
-    if (event.ctrlKey || event.metaKey || event.altKey) return;
-    if (key !== 'arrowleft' && key !== 'arrowright' && key !== 'a' && key !== 'd') return;
-    event.preventDefault();
-    const forward = key === 'arrowright' || key === 'd';
-    const idx = FILTER_ORDER.indexOf(current);
-    const next = FILTER_ORDER[(idx + (forward ? 1 : FILTER_ORDER.length - 1)) % FILTER_ORDER.length];
-    this.filterButtons.get(next)?.focus();
-    this.setFilter(next);
-  }
-
-  private syncSelectionToVisible() {
-    const visible = this.visibleSkins();
-    if (!visible.length) return;
-    if (visible.some((skin) => skin.id === this.selected)) return;
-    this.selected = visible[0].id;
-    if (this.open) this.hooks.onPreview(this.selected);
-  }
-
-  private visibleSkins(): GarySkinDef[] {
-    const state = this.career.value;
-    let list = this.skins.filter((skin) => {
-      if (this.filter === 'all') return true;
-      const unlocked = this.isSkinUnlocked(skin);
-      return this.filter === 'unlocked' ? unlocked : !unlocked;
-    });
-    if (this.sort === 'closest') {
-      const rows = list.map((skin, index) => {
-        const unlocked = this.isSkinUnlocked(skin);
-        const progress = unlocked ? null : this.progressFor(skin, state);
-        return {
-          skin,
-          index,
-          unlocked,
-          ratio: progress && progress.target > 0 ? progress.current / progress.target : 0,
-        };
-      });
-      rows.sort((a, b) => {
-        if (a.unlocked !== b.unlocked) return a.unlocked ? 1 : -1;
-        if (!a.unlocked && Math.abs(b.ratio - a.ratio) > 1e-9) return b.ratio - a.ratio;
-        return a.index - b.index;
-      });
-      list = rows.map((row) => row.skin);
+    if (this.activeTab === 'powers') {
+      this.hooks.onPreviewPowerFx?.(this.selectedPowerFxId, firePowerDemo);
+    } else {
+      this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
     }
-    return list;
+
+    if (this.activeTab === 'shrines') {
+      this.hooks.onPreviewShrine?.(this.selectedShrineId);
+    } else {
+      this.hooks.onPreviewShrine?.(null);
+    }
+
+    const prestige =
+      (this.activeTab === 'gary' && (this.selectedSkinId === 'silver' || this.selectedSkinId === 'deity')) ||
+      (this.activeTab === 'shrines' && this.selectedShrineId === 'goldengary');
+    this.hooks.onPrestigeHighlight?.(prestige);
   }
 
-  private isSkinUnlocked(skin: GarySkinDef | undefined): boolean {
-    if (!skin) return false;
-    if (skinUnlockSource(skin) === 'default') return true;
-    const citationId = skin.citationId;
-    return Boolean(citationId && this.career.value.unlockedCitations.includes(citationId));
+  private triggerIssuedStamp(key: string) {
+    this.issuedKey = key;
+    if (this.issuedTimer !== undefined) window.clearTimeout(this.issuedTimer);
+    this.issuedTimer = window.setTimeout(() => {
+      this.issuedKey = null;
+      this.issuedTimer = undefined;
+      this.issuedStampEl?.remove();
+      this.issuedStampEl = null;
+      this.issuedCardBtn?.classList.remove('is-issued');
+      this.issuedCardBtn = null;
+    }, ISSUED_STAMP_MS);
+  }
+
+  private animateStarPurchase(fromStars: number, toStars: number) {
+    if (this.bankRafId !== undefined && typeof cancelAnimationFrame === 'function') {
+      cancelAnimationFrame(this.bankRafId);
+      this.bankRafId = undefined;
+    }
+    const reduced = this.isReducedMotion();
+    if (reduced || typeof requestAnimationFrame !== 'function' || fromStars === toStars) {
+      this.starBank.textContent = `★ ${toStars}`;
+      return;
+    }
+
+    this.starBank.textContent = `★ ${fromStars}`;
+    this.popStarBank();
+    this.spawnStarBurst();
+    const startAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const step = (now: number) => {
+      const elapsed = Math.max(0, now - startAt);
+      const u = Math.min(1, elapsed / BANK_TICK_MS);
+      const eased = 1 - (1 - u) * (1 - u);
+      const value = Math.round(fromStars + (toStars - fromStars) * eased);
+      this.starBank.textContent = `★ ${value}`;
+      if (u < 1 && this.open) {
+        this.bankRafId = requestAnimationFrame(step);
+      } else {
+        this.starBank.textContent = `★ ${toStars}`;
+        this.bankRafId = undefined;
+      }
+    };
+    this.bankRafId = requestAnimationFrame(step);
+  }
+
+  private popStarBank() {
+    if (this.isReducedMotion()) return;
+    this.starBank.classList.remove('is-pop');
+    void this.starBank.offsetWidth;
+    this.starBank.classList.add('is-pop');
+    if (this.bankPopTimer !== undefined) window.clearTimeout(this.bankPopTimer);
+    this.bankPopTimer = window.setTimeout(() => {
+      this.starBank.classList.remove('is-pop');
+      this.bankPopTimer = undefined;
+    }, 340);
+  }
+
+  private spawnStarBurst() {
+    if (this.isReducedMotion()) return;
+    this.starBurst.replaceChildren();
+    const vectors: readonly [number, number][] = [
+      [-32, -16],
+      [-20, -28],
+      [0, -30],
+      [22, -26],
+      [34, -12],
+      [-24, 16],
+      [24, 16],
+    ];
+    for (let i = 0; i < vectors.length; i++) {
+      const [dx, dy] = vectors[i];
+      const spark = el('span', 'locker-star-spark', this.starBurst);
+      spark.textContent = '★';
+      spark.style.setProperty('--dx', `${dx}px`);
+      spark.style.setProperty('--dy', `${dy}px`);
+      spark.style.setProperty('--delay', `${i * 18}ms`);
+    }
+    if (this.bankBurstTimer !== undefined) window.clearTimeout(this.bankBurstTimer);
+    this.bankBurstTimer = window.setTimeout(() => {
+      this.starBurst.replaceChildren();
+      this.bankBurstTimer = undefined;
+    }, 480);
+  }
+
+  private isReducedMotion(): boolean {
+    return this.hooks.prefersReducedMotion?.() ??
+      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
+  }
+
+  private hasLiveStage(): boolean {
+    return this.hooks.hasStage?.() ?? false;
+  }
+
+  // ------------------------------------------------------------------ lookups & predicates
+
+  private resolveSkin(preferred: GarySkinId): GarySkinId {
+    return this.skins.some((skin) => skin.id === preferred) ? preferred : (this.skins[0]?.id ?? preferred);
+  }
+
+  private resolvePowerFx(preferred: PowerFxId): PowerFxId {
+    return this.powerFx.some((fx) => fx.id === preferred) ? preferred : (this.powerFx[0]?.id ?? preferred);
+  }
+
+  private resolveShrine(preferred: ShrineMonumentId): ShrineMonumentId {
+    return this.shrines.some((s) => s.id === preferred) ? preferred : (this.shrines[0]?.id ?? preferred);
   }
 
   private skinById(skinId: GarySkinId): GarySkinDef | undefined {
     return this.skins.find((skin) => skin.id === skinId);
   }
 
-  private citationFor(skin: GarySkinDef): CitationDef | undefined {
-    if (!skin.citationId) return undefined;
-    return this.citations.find((citation) => citation.id === skin.citationId);
+  private isSkinOwned(skin: GarySkinDef | undefined): boolean {
+    if (!skin) return false;
+    const state = this.career.value;
+    if (skinUnlockSource(skin) === 'default') return true;
+    if (GARY_SKINS.some((entry) => entry.id === skin.id)) {
+      return isSkinUnlocked(state, skin.id);
+    }
+    return state.ownedSkins.includes(skin.id) ||
+      Boolean(skin.citationId && state.unlockedCitations.includes(skin.citationId));
   }
 
-  private progressFor(skin: GarySkinDef, state: CareerState = this.career.value): CitationProgress | null {
-    const citation = this.citationFor(skin);
-    if (!citation) return null;
+  private isPowerFxOwned(fx: PowerFxDef | undefined): boolean {
+    if (!fx) return false;
+    return isPowerFxUnlocked(this.career.value, fx.id);
+  }
+
+  private isShrineOwned(shrine: ShrineMonumentDef | undefined): boolean {
+    if (!shrine) return false;
+    return isShrineUnlocked(this.career.value, shrine.id);
+  }
+
+  private progressForCitation(citation: CitationDef, state: CareerState = this.career.value): CitationProgress {
     if (CITATIONS.some((entry) => entry.id === citation.id)) {
       return citationProgress(state, citation.id, this.hooks.getSprintRecords());
     }
-    const unlocked = this.isSkinUnlocked(skin);
+    const unlocked = state.unlockedCitations.includes(citation.id);
     const target = Math.max(1, citation.targetCount);
     const current = unlocked ? target : 0;
     return { current, target, done: unlocked, label: `${current} / ${target}` };
@@ -328,9 +845,7 @@ export class WardrobeView {
 
   private revealCard(card: HTMLElement) {
     if (typeof card.scrollIntoView !== 'function') return;
-    const reduced = this.hooks.prefersReducedMotion?.() ??
-      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-    card.scrollIntoView({ block: 'nearest', behavior: reduced ? 'auto' : 'smooth' });
+    card.scrollIntoView({ block: 'nearest', behavior: this.isReducedMotion() ? 'auto' : 'smooth' });
   }
 
   private updateScrollShadows() {
@@ -342,162 +857,656 @@ export class WardrobeView {
     this.scroll.classList.toggle('has-scroll-bottom', bottom);
   }
 
+  // ------------------------------------------------------------------ rendering
+
   private render() {
     const state = this.career.value;
-    const unlockedCount = this.skins.filter((skin) => this.isSkinUnlocked(skin)).length;
-    const total = this.skins.length;
-    const lockedCount = Math.max(0, total - unlockedCount);
-    this.count.textContent = `Unlocked ${unlockedCount} / ${total}`;
-    const equippedName = this.skinById(state.equippedSkin)?.name ?? 'Classic Gary';
-    this.equipped.textContent = `Equipped: ${equippedName}`;
+    this.root.dataset.activeTab = this.activeTab;
 
-    const canShuffle = unlockedCount >= 2;
+    if (this.bankRafId === undefined) {
+      this.starBank.textContent = `★ ${state.goldStars}`;
+    }
+    this.starBank.setAttribute('aria-label', `Gold Star balance: ${state.goldStars} stars`);
+
+    this.syncActiveKitBar(state);
+
+    for (const [tabId, button] of this.catButtons) {
+      const active = tabId === this.activeTab;
+      button.classList.toggle('is-active', active);
+      button.setAttribute('aria-selected', String(active));
+      button.tabIndex = active ? 0 : -1;
+      const hasUnseen =
+        (tabId === 'gary' && (state.unseenSkins.length > 0 || this.sessionUnseenSkins.size > 0)) ||
+        (tabId === 'shrines' && (state.unseenShrines.length > 0 || this.sessionUnseenShrines.size > 0)) ||
+        (tabId === 'citations' && (state.unseenCitations.length > 0 || this.sessionUnseenCitations.size > 0));
+      button.classList.toggle('has-unseen', hasUnseen);
+    }
+
+    const isCitations = this.activeTab === 'citations';
+    this.itemFilterWrap.hidden = isCitations;
+    this.shuffleBtn.hidden = this.activeTab !== 'gary';
+    this.citationFilterWrap.hidden = !isCitations;
+    this.citationProgressPill.hidden = !isCitations;
+
+    this.syncStageButton();
+
+    if (isCitations) {
+      this.grid.hidden = true;
+      this.citationsList.hidden = false;
+      this.equipButton.hidden = true;
+      this.renderCitationsTab(state);
+    } else {
+      this.bountySpotlight.hidden = true;
+      this.citationsList.hidden = true;
+      this.equipButton.hidden = false;
+      this.renderItemTab(state);
+    }
+
+    this.updateScrollShadows();
+  }
+
+  private syncActiveKitBar(state: Readonly<CareerState>) {
+    const skin = this.skinById(state.equippedSkin) ?? this.skins[0];
+    const skinRecipe = skin ? SKIN_RECIPES[skin.id as GarySkinId] : undefined;
+    const skinSwatch = skin && skinRecipe ? getSkinSwatch(skin.id) : FALLBACK_SWATCH;
+    const garyChip = this.kitChips.get('gary')!;
+    garyChip.dot.style.background = `linear-gradient(135deg, ${skinSwatch.hat} 0%, ${skinSwatch.shirt} 100%)`;
+    garyChip.value.textContent = skin?.name ?? state.equippedSkin;
+    garyChip.button.classList.toggle('is-active', this.activeTab === 'gary');
+    garyChip.button.setAttribute('aria-label', `Equipped Gary skin: ${garyChip.value.textContent}`);
+
+    const fx = this.powerFx.find((entry) => entry.id === state.equippedPowerFx) ?? this.powerFx[0];
+    const powerChip = this.kitChips.get('powers')!;
+    powerChip.dot.style.background = fx
+      ? `linear-gradient(135deg, ${fx.swatch.primary} 0%, ${fx.swatch.secondary} 100%)`
+      : '#ffc532';
+    powerChip.value.textContent = fx?.name ?? state.equippedPowerFx;
+    powerChip.button.classList.toggle('is-active', this.activeTab === 'powers');
+    powerChip.button.setAttribute('aria-label', `Equipped Divine FX: ${powerChip.value.textContent}`);
+
+    const shrine = this.shrines.find((entry) => entry.id === state.equippedShrine) ?? this.shrines[0];
+    const shrineChip = this.kitChips.get('shrines')!;
+    shrineChip.dot.style.background = shrine
+      ? `linear-gradient(135deg, ${shrine.swatch.primary} 0%, ${shrine.swatch.secondary} 100%)`
+      : '#b5ab9e';
+    shrineChip.value.textContent = shrine?.name ?? state.equippedShrine;
+    shrineChip.button.classList.toggle('is-active', this.activeTab === 'shrines');
+    shrineChip.button.setAttribute('aria-label', `Equipped Shrine Monument: ${shrineChip.value.textContent}`);
+  }
+
+  private syncStageButton() {
+    const canStage = this.hasLiveStage();
+    if (canStage && this.activeTab === 'gary') {
+      this.stageButton.hidden = false;
+      this.stageButton.textContent = 'Pose!';
+      this.stageButton.dataset.stageAction = 'pose';
+      this.stageButton.setAttribute('aria-label', 'Cycle Gary pose on the 3D stage');
+    } else if (canStage && this.activeTab === 'powers') {
+      this.stageButton.hidden = false;
+      this.stageButton.textContent = 'Test FX';
+      this.stageButton.dataset.stageAction = 'test-fx';
+      this.stageButton.setAttribute('aria-label', 'Preview selected Power FX on the 3D stage');
+    } else {
+      this.stageButton.hidden = true;
+      delete this.stageButton.dataset.stageAction;
+    }
+  }
+
+  private renderItemTab(state: Readonly<CareerState>) {
+    if (this.activeTab === 'gary') {
+      const ownedCount = this.skins.filter((skin) => this.isSkinOwned(skin)).length;
+      this.syncItemFilters(this.skins.length, ownedCount);
+      this.syncShuffleButton(state, ownedCount);
+
+      const visible = this.skins.filter((skin) => this.matchesItemFilter(this.isSkinOwned(skin)));
+      if (visible.length && !visible.some((skin) => skin.id === this.selectedSkinId)) {
+        this.selectedSkinId = visible[0].id;
+        this.syncStagePreviews(false);
+      }
+      const selected = this.skinById(this.selectedSkinId) ?? this.skins[0];
+      if (selected) this.selectedSkinId = selected.id;
+
+      this.mountGridCards(
+        `gary:${visible.map((s) => s.id).join('|')}`,
+        visible.map((s) => this.skinCards.get(s.id)!),
+      );
+      for (const skin of visible) {
+        const ui = this.skinCards.get(skin.id)!;
+        const owned = this.isSkinOwned(skin);
+        const equipped = state.equippedSkin === skin.id;
+        const isSelected = this.selectedSkinId === skin.id;
+        const unseen = owned && !equipped && (state.unseenSkins.includes(skin.id) || this.sessionUnseenSkins.has(skin.id));
+        this.syncCardState(ui, {
+          owned,
+          equipped,
+          isSelected,
+          unseen,
+          issued: this.issuedKey === `gary:${skin.id}`,
+          price: skin.price,
+          isTrophy: skin.price === null && skin.citationId !== null,
+          goldStars: state.goldStars,
+        });
+      }
+      this.syncEmptyState(visible.length, 'All outfits owned — Heaven HR is officially out of hats.');
+      this.renderSkinDetail(selected, state);
+      return;
+    }
+
+    if (this.activeTab === 'powers') {
+      const ownedCount = this.powerFx.filter((fx) => this.isPowerFxOwned(fx)).length;
+      this.syncItemFilters(this.powerFx.length, ownedCount);
+
+      const visible = this.powerFx.filter((fx) => this.matchesItemFilter(this.isPowerFxOwned(fx)));
+      if (visible.length && !visible.some((fx) => fx.id === this.selectedPowerFxId)) {
+        this.selectedPowerFxId = visible[0].id;
+        this.syncStagePreviews(false);
+      }
+      const selected = this.powerFx.find((fx) => fx.id === this.selectedPowerFxId) ?? this.powerFx[0];
+      if (selected) this.selectedPowerFxId = selected.id;
+
+      this.mountGridCards(
+        `powers:${visible.map((fx) => fx.id).join('|')}`,
+        visible.map((fx) => this.powerCards.get(fx.id)!),
+      );
+      for (const fx of visible) {
+        const ui = this.powerCards.get(fx.id)!;
+        const owned = this.isPowerFxOwned(fx);
+        const equipped = state.equippedPowerFx === fx.id;
+        const isSelected = this.selectedPowerFxId === fx.id;
+        this.syncCardState(ui, {
+          owned,
+          equipped,
+          isSelected,
+          unseen: false,
+          issued: this.issuedKey === `powers:${fx.id}`,
+          price: fx.price,
+          isTrophy: false,
+          goldStars: state.goldStars,
+        });
+      }
+      this.syncEmptyState(visible.length, 'Every Divine FX theme unlocked — full celestial palette.');
+      this.renderPowerFxDetail(selected, state);
+      return;
+    }
+
+    // shrines tab
+    const ownedCount = this.shrines.filter((s) => this.isShrineOwned(s)).length;
+    this.syncItemFilters(this.shrines.length, ownedCount);
+
+    const visible = this.shrines.filter((s) => this.matchesItemFilter(this.isShrineOwned(s)));
+    if (visible.length && !visible.some((s) => s.id === this.selectedShrineId)) {
+      this.selectedShrineId = visible[0].id;
+      this.syncStagePreviews(false);
+    }
+    const selected = this.shrines.find((s) => s.id === this.selectedShrineId) ?? this.shrines[0];
+    if (selected) this.selectedShrineId = selected.id;
+
+    this.mountGridCards(
+      `shrines:${visible.map((s) => s.id).join('|')}`,
+      visible.map((s) => this.shrineCards.get(s.id)!),
+    );
+    for (const shrine of visible) {
+      const ui = this.shrineCards.get(shrine.id)!;
+      const owned = this.isShrineOwned(shrine);
+      const equipped = state.equippedShrine === shrine.id;
+      const isSelected = this.selectedShrineId === shrine.id;
+      const unseen = owned && !equipped && (state.unseenShrines.includes(shrine.id) || this.sessionUnseenShrines.has(shrine.id));
+      this.syncCardState(ui, {
+        owned,
+        equipped,
+        isSelected,
+        unseen,
+        issued: this.issuedKey === `shrines:${shrine.id}`,
+        price: shrine.price,
+        isTrophy: shrine.price === null && Boolean(shrine.citationId),
+        goldStars: state.goldStars,
+      });
+    }
+    this.syncEmptyState(visible.length, 'Every Shrine Monument unlocked — Gary’s pantheon is complete.');
+    this.renderShrineDetail(selected, state);
+  }
+
+  private matchesItemFilter(owned: boolean): boolean {
+    if (this.itemFilter === 'all') return true;
+    return this.itemFilter === 'owned' ? owned : !owned;
+  }
+
+  private syncItemFilters(total: number, owned: number) {
+    const counts: Record<ItemFilter, number> = {
+      all: total,
+      owned,
+      locked: Math.max(0, total - owned),
+    };
+    for (const [filter, tab] of this.itemFilterButtons) {
+      const active = filter === this.itemFilter;
+      tab.textContent = `${ITEM_FILTER_LABELS[filter]} (${counts[filter]})`;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+    }
+  }
+
+  private syncShuffleButton(state: Readonly<CareerState>, ownedCount: number) {
+    const canShuffle = ownedCount >= 2;
     const shuffleOn = state.shuffleUnlocked && canShuffle;
     this.shuffleBtn.disabled = !canShuffle;
     this.shuffleBtn.textContent = '🎲 Shuffle';
     this.shuffleBtn.classList.toggle('is-on', shuffleOn);
     this.shuffleBtn.setAttribute('aria-pressed', String(shuffleOn));
     this.shuffleBtn.title = canShuffle
-      ? 'Shuffle a random unlocked outfit each climb'
+      ? 'Shuffle a random owned outfit each climb'
       : 'Unlock 2+ skins to shuffle';
-
-    const filterCounts: Record<WardrobeFilter, number> = {
-      all: total,
-      unlocked: unlockedCount,
-      locked: lockedCount,
-    };
-    for (const [filter, tab] of this.filterButtons) {
-      const active = filter === this.filter;
-      tab.textContent = `${filter === 'all' ? 'All' : filter === 'unlocked' ? 'Unlocked' : 'Locked'} (${filterCounts[filter]})`;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-    }
-    for (const [sort, button] of this.sortButtons) {
-      const active = sort === this.sort;
-      button.classList.toggle('is-active', active);
-      button.setAttribute('aria-pressed', String(active));
-    }
-
-    const visible = this.visibleSkins();
-    if (visible.length && !visible.some((skin) => skin.id === this.selected)) {
-      this.selected = visible[0].id;
-      if (this.open) this.hooks.onPreview(this.selected);
-    }
-    const selected = this.skinById(this.selected) ?? this.skins[0];
-    if (selected) this.selected = selected.id;
-
-    const orderKey = visible.map((skin) => skin.id).join('|');
-    if (orderKey !== this.renderedOrderKey) {
-      this.renderedOrderKey = orderKey;
-      const visibleIds = new Set(visible.map((skin) => skin.id));
-      for (const [skinId, card] of this.cards) {
-        if (!visibleIds.has(skinId) && card.button.parentNode === this.grid) card.button.remove();
-      }
-      for (const skin of visible) {
-        const ui = this.cards.get(skin.id);
-        if (ui) this.grid.appendChild(ui.button);
-      }
-    }
-    for (const skin of visible) {
-      const ui = this.cards.get(skin.id);
-      if (!ui) continue;
-      const unlocked = this.isSkinUnlocked(skin);
-      const equipped = state.equippedSkin === skin.id;
-      const isSelected = this.selected === skin.id;
-      const unseen = unlocked && !equipped && (state.unseenSkins.includes(skin.id) || this.sessionUnseen.has(skin.id));
-      ui.button.classList.toggle('is-equipped', equipped);
-      ui.button.classList.toggle('is-selected', isSelected);
-      ui.button.classList.toggle('is-locked', !unlocked);
-      ui.button.classList.toggle('is-unseen', unseen);
-      ui.button.setAttribute('aria-pressed', String(isSelected));
-      const status = equipped ? 'equipped' : !unlocked ? 'locked' : unseen ? 'unseen' : 'none';
-      ui.pip.dataset.status = status;
-      ui.pip.className = `wardrobe-tile-pip${status === 'none' ? '' : ` is-${status}`}`;
-      ui.pip.textContent = equipped ? '✓' : !unlocked ? '🔒' : '';
-      ui.pip.hidden = status === 'none';
-
-      const progress = unlocked ? null : this.progressFor(skin, state);
-      const showProgress = Boolean(progress && progress.target > 1);
-      ui.progress.hidden = !showProgress;
-      if (showProgress && progress) {
-        ui.progressFill.style.width = `${Math.min(100, (progress.current / progress.target) * 100)}%`;
-      }
-    }
-    this.grid.hidden = visible.length === 0;
-    this.empty.hidden = visible.length > 0;
-    if (visible.length === 0) {
-      this.empty.textContent = this.filter === 'locked'
-        ? 'All outfits unlocked — Heaven HR is officially out of hats.'
-        : 'No outfits match this filter.';
-    }
-    this.renderDetail(selected);
-    this.updateScrollShadows();
   }
 
-  private renderDetail(skin: GarySkinDef | undefined) {
+  private mountGridCards(orderKey: string, cards: readonly LockerCardUi[]) {
+    if (orderKey === this.renderedGridKey) return;
+    this.renderedGridKey = orderKey;
+    this.grid.replaceChildren();
+    for (const card of cards) {
+      if (card) this.grid.appendChild(card.button);
+    }
+  }
+
+  private syncCardState(
+    ui: LockerCardUi,
+    info: {
+      owned: boolean;
+      equipped: boolean;
+      isSelected: boolean;
+      unseen: boolean;
+      issued: boolean;
+      price: number | null;
+      isTrophy: boolean;
+      goldStars: number;
+    },
+  ) {
+    const { owned, equipped, isSelected, unseen, issued, price, isTrophy, goldStars } = info;
+    const affordable = !owned && !isTrophy && price !== null && price > 0 && goldStars >= price;
+    ui.button.classList.toggle('is-equipped', equipped);
+    ui.button.classList.toggle('is-owned', owned && !equipped);
+    ui.button.classList.toggle('is-selected', isSelected);
+    ui.button.classList.toggle('is-locked', !owned);
+    ui.button.classList.toggle('is-unseen', unseen);
+    ui.button.classList.toggle('is-trophy', isTrophy);
+    ui.button.classList.toggle('is-affordable', affordable);
+    ui.button.classList.toggle('is-issued', issued);
+    if (issued) this.issuedCardBtn = ui.button;
+    ui.button.setAttribute('aria-pressed', String(isSelected));
+
+    ui.pip.className = unseen ? 'wardrobe-tile-pip is-unseen' : 'wardrobe-tile-pip';
+    ui.pip.hidden = !unseen;
+
+    if (equipped) {
+      ui.plate.className = 'locker-status-plate is-equipped';
+      ui.plate.textContent = 'EQUIPPED';
+    } else if (owned) {
+      ui.plate.className = 'locker-status-plate is-owned';
+      ui.plate.textContent = '✓ OWNED';
+    } else if (isTrophy || price === null) {
+      ui.plate.className = 'locker-status-plate is-trophy';
+      ui.plate.textContent = '🏆 TROPHY';
+    } else {
+      ui.plate.className = `locker-status-plate is-price ${affordable ? 'is-affordable' : 'is-unaffordable'}`;
+      ui.plate.textContent = `★ ${price}`;
+    }
+  }
+
+  private syncEmptyState(visibleCount: number, lockedEmptyMessage: string) {
+    this.grid.hidden = visibleCount === 0;
+    this.empty.hidden = visibleCount > 0;
+    if (visibleCount === 0) {
+      this.empty.textContent = this.itemFilter === 'locked'
+        ? lockedEmptyMessage
+        : 'No items match this filter.';
+    }
+  }
+
+  // ------------------------------------------------------------------ footer detail inspectors
+
+  private appendIssuedStampIfActive(badges: HTMLElement, key: string) {
+    if (this.issuedKey !== key) {
+      this.issuedStampEl = null;
+      return;
+    }
+    const stamp = el('span', 'locker-issued-stamp', badges);
+    stamp.textContent = 'ISSUED!';
+    this.issuedStampEl = stamp;
+  }
+
+  private renderSkinDetail(skin: GarySkinDef | undefined, state: Readonly<CareerState>) {
     if (!skin) return;
-    const unlocked = this.isSkinUnlocked(skin);
-    const equipped = this.career.equippedSkin === skin.id;
-    const citation = this.citationFor(skin);
+    const owned = this.isSkinOwned(skin);
+    const equipped = state.equippedSkin === skin.id;
+    const citation = skin.citationId ? this.citations.find((c) => c.id === skin.citationId) : undefined;
     this.detail.replaceChildren();
 
     const heading = el('div', 'wardrobe-detail-heading', this.detail);
     const names = el('div', 'wardrobe-detail-names', heading);
     el('h2', '', names).textContent = skin.name;
     el('p', 'wardrobe-tagline', names).textContent = skin.tagline;
+
     const badges = el('div', 'wardrobe-detail-badges', heading);
+    this.appendIssuedStampIfActive(badges, `gary:${skin.id}`);
     if (citation) {
-      const pillar = el('span', `wardrobe-pillar is-${citation.pillar}`, badges);
-      pillar.textContent = PILLAR_LABELS[citation.pillar] ?? citation.pillar;
+      const trophyBadge = el('span', 'wardrobe-pillar is-sprint', badges);
+      trophyBadge.textContent = '🏆 Trophy';
     }
-    if (!unlocked) {
+    if (!owned) {
       const preview = el('span', 'wardrobe-preview-banner', badges);
       preview.textContent = 'Previewing locked skin';
     }
 
+    if (owned) {
+      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent =
+        skin.id === 'classic' ? 'Standard-issue mountainwear. In your locker.' : 'In your locker.';
+    } else if (citation) {
+      const progress = this.progressForCitation(citation, state);
+      this.renderTrophyRequirement(citation, progress);
+    } else if (skin.price !== null && skin.price > 0) {
+      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
+        `Costs ★ ${skin.price} (You have ★ ${state.goldStars})`;
+    } else {
+      el('p', 'wardrobe-requirement', this.detail).textContent = skin.secretText ?? 'In your locker.';
+    }
+
+    this.equipButton.dataset.equipSkin = skin.id;
+    delete this.equipButton.dataset.equipPowerFx;
+    delete this.equipButton.dataset.equipShrine;
+    this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
+  }
+
+  private renderPowerFxDetail(fx: PowerFxDef | undefined, state: Readonly<CareerState>) {
+    if (!fx) return;
+    const owned = this.isPowerFxOwned(fx);
+    const equipped = state.equippedPowerFx === fx.id;
+    this.detail.replaceChildren();
+
+    const heading = el('div', 'wardrobe-detail-heading', this.detail);
+    const names = el('div', 'wardrobe-detail-names', heading);
+    el('h2', '', names).textContent = fx.name;
+    el('p', 'wardrobe-tagline', names).textContent = fx.tagline;
+
+    const badges = el('div', 'wardrobe-detail-badges', heading);
+    this.appendIssuedStampIfActive(badges, `powers:${fx.id}`);
+    if (!owned) {
+      const preview = el('span', 'wardrobe-preview-banner', badges);
+      preview.textContent = 'Previewing locked FX';
+    }
+    this.appendSwatchPips(badges, fx.swatch);
+
+    if (owned) {
+      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent = 'In your locker.';
+    } else {
+      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
+        `Costs ★ ${fx.price} (You have ★ ${state.goldStars})`;
+    }
+
+    this.equipButton.dataset.equipPowerFx = fx.id;
+    delete this.equipButton.dataset.equipSkin;
+    delete this.equipButton.dataset.equipShrine;
+    this.syncItemCta({ owned, equipped, price: fx.price, isTrophy: false, goldStars: state.goldStars });
+  }
+
+  private renderShrineDetail(shrine: ShrineMonumentDef | undefined, state: Readonly<CareerState>) {
+    if (!shrine) return;
+    const owned = this.isShrineOwned(shrine);
+    const equipped = state.equippedShrine === shrine.id;
+    const citation = shrine.citationId ? this.citations.find((c) => c.id === shrine.citationId) : undefined;
+    this.detail.replaceChildren();
+
+    const heading = el('div', 'wardrobe-detail-heading', this.detail);
+    const names = el('div', 'wardrobe-detail-names', heading);
+    el('h2', '', names).textContent = shrine.name;
+    el('p', 'wardrobe-tagline', names).textContent = shrine.tagline;
+
+    const badges = el('div', 'wardrobe-detail-badges', heading);
+    this.appendIssuedStampIfActive(badges, `shrines:${shrine.id}`);
     if (citation) {
-      const progress = this.progressFor(skin) ?? { current: 0, target: 1, done: false, label: '0 / 1' };
-      const card = el('div', 'wardrobe-citation', this.detail);
-      card.dataset.citationId = citation.id;
-      const top = el('div', 'wardrobe-citation-top', card);
-      el('b', '', top).textContent = citation.title;
-      el('p', 'wardrobe-requirement', card).textContent = citation.description;
-      const row = el('div', 'wardrobe-progress-row', card);
-      const meter = el('div', 'wardrobe-progress', row);
+      const trophyBadge = el('span', 'wardrobe-pillar is-sprint', badges);
+      trophyBadge.textContent = '🏆 Trophy';
+    }
+    if (!owned) {
+      const preview = el('span', 'wardrobe-preview-banner', badges);
+      preview.textContent = 'Previewing locked shrine';
+    }
+    this.appendSwatchPips(badges, shrine.swatch);
+
+    if (owned) {
+      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent = 'In your locker.';
+    } else if (citation) {
+      const progress = this.progressForCitation(citation, state);
+      this.renderTrophyRequirement(citation, progress);
+    } else if (shrine.price !== null && shrine.price > 0) {
+      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
+        `Costs ★ ${shrine.price} (You have ★ ${state.goldStars})`;
+    }
+
+    this.equipButton.dataset.equipShrine = shrine.id;
+    delete this.equipButton.dataset.equipSkin;
+    delete this.equipButton.dataset.equipPowerFx;
+    this.syncItemCta({ owned, equipped, price: shrine.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
+  }
+
+  private renderTrophyRequirement(citation: CitationDef, progress: CitationProgress) {
+    const card = el('div', 'wardrobe-citation is-compact', this.detail);
+    card.dataset.citationId = citation.id;
+    const top = el('div', 'wardrobe-citation-top', card);
+    el('b', '', top).textContent = `Trophy: ${citation.title}`;
+    el('span', 'wardrobe-progress-label', top).textContent = progress.label;
+    el('p', 'wardrobe-requirement', card).textContent = citation.description;
+    const meter = el('div', 'wardrobe-progress', card);
+    meter.setAttribute('role', 'progressbar');
+    meter.setAttribute('aria-label', `${citation.title} progress`);
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', String(progress.target));
+    meter.setAttribute('aria-valuenow', String(progress.current));
+    const fill = el('span', 'wardrobe-progress-fill', meter);
+    fill.style.width = `${Math.min(100, (progress.current / Math.max(1, progress.target)) * 100)}%`;
+  }
+
+  private appendSwatchPips(parent: HTMLElement, swatch: { primary: string; secondary: string; accent: string }) {
+    const row = el('span', 'locker-swatch-row', parent);
+    row.setAttribute('aria-hidden', 'true');
+    for (const color of [swatch.primary, swatch.secondary, swatch.accent]) {
+      const dot = el('span', 'locker-swatch-dot', row);
+      dot.style.background = color;
+    }
+  }
+
+  private syncItemCta(opts: {
+    owned: boolean;
+    equipped: boolean;
+    price: number | null;
+    isTrophy: boolean;
+    goldStars: number;
+  }) {
+    const { owned, equipped, price, isTrophy, goldStars } = opts;
+    this.equipButton.classList.remove('is-buy', 'is-trophy-locked');
+    this.equipButton.title = '';
+
+    if (owned) {
+      if (equipped) {
+        this.equipButton.textContent = 'Equipped ✓';
+        this.equipButton.disabled = true;
+      } else {
+        this.equipButton.textContent = 'Equip';
+        this.equipButton.disabled = false;
+      }
+      return;
+    }
+
+    if (isTrophy || price === null) {
+      this.equipButton.textContent = 'Locked · Trophy';
+      this.equipButton.disabled = true;
+      this.equipButton.classList.add('is-trophy-locked');
+      return;
+    }
+
+    if (goldStars >= price) {
+      this.equipButton.textContent = `Unlock · ★ ${price}`;
+      this.equipButton.disabled = false;
+      this.equipButton.classList.add('is-buy');
+    } else {
+      const shortfall = price - goldStars;
+      this.equipButton.textContent = `Need ★ ${price}`;
+      this.equipButton.disabled = true;
+      this.equipButton.title = `Need ★ ${shortfall} more`;
+    }
+  }
+
+  // ------------------------------------------------------------------ citations tab
+
+  private renderCitationsTab(state: Readonly<CareerState>) {
+    const rows = this.citations.map((citation, index) => {
+      const progress = this.progressForCitation(citation, state);
+      const done = state.unlockedCitations.includes(citation.id) || progress.done;
+      const ratio = progress.target > 0 ? progress.current / progress.target : 0;
+      const remaining = Math.max(0, progress.target - progress.current);
+      return { citation, index, progress, done, ratio, remaining };
+    });
+
+    const total = rows.length;
+    const doneCount = rows.filter((r) => r.done).length;
+    const activeCount = total - doneCount;
+
+    const filterCounts: Record<CitationFilter, number> = {
+      active: activeCount,
+      all: total,
+      done: doneCount,
+    };
+    for (const [filter, tab] of this.citationFilterButtons) {
+      const active = filter === this.citationFilter;
+      tab.textContent = `${CITATION_FILTER_LABELS[filter]} (${filterCounts[filter]})`;
+      tab.classList.toggle('is-active', active);
+      tab.setAttribute('aria-selected', String(active));
+      tab.tabIndex = active ? 0 : -1;
+    }
+    this.citationProgressPill.textContent = `${doneCount} / ${total} Completed`;
+
+    // Featured "Next Payout" spotlight card (closest unfinished Citation) in Active or All views.
+    const unfinished = rows.filter((r) => !r.done);
+    if ((this.citationFilter === 'active' || this.citationFilter === 'all') && unfinished.length > 0) {
+      const nextBest = [...unfinished].sort((a, b) => {
+        if (Math.abs(b.ratio - a.ratio) > 1e-9) return b.ratio - a.ratio;
+        if (a.remaining !== b.remaining) return a.remaining - b.remaining;
+        if (b.citation.rewardStars !== a.citation.rewardStars) return b.citation.rewardStars - a.citation.rewardStars;
+        return a.index - b.index;
+      })[0];
+      this.renderBountySpotlight(nextBest.citation, nextBest.progress);
+      this.bountySpotlight.hidden = false;
+    } else {
+      this.bountySpotlight.replaceChildren();
+      delete this.bountySpotlight.dataset.spotlightCitation;
+      this.bountySpotlight.hidden = true;
+    }
+
+    const visible = rows.filter((row) => {
+      if (this.citationFilter === 'all') return true;
+      return this.citationFilter === 'done' ? row.done : !row.done;
+    });
+
+    // Sort active bounties closest-to-done first, placing completed bounties below active ones.
+    visible.sort((a, b) => {
+      if (a.done !== b.done) return a.done ? 1 : -1;
+      if (!a.done && Math.abs(b.ratio - a.ratio) > 1e-9) return b.ratio - a.ratio;
+      return a.index - b.index;
+    });
+
+    this.citationsList.replaceChildren();
+    for (const { citation, progress, done } of visible) {
+      const slip = el('article', `bounty-slip${done ? ' is-done' : ''}${citation.trophyReward ? ' has-trophy' : ''}`, this.citationsList);
+      slip.setAttribute('role', 'listitem');
+      slip.dataset.citationId = citation.id;
+
+      const body = el('div', 'bounty-slip-body', slip);
+      const top = el('div', 'bounty-slip-top', body);
+      const pillar = el('span', `wardrobe-pillar is-${citation.pillar}`, top);
+      pillar.textContent = PILLAR_LABELS[citation.pillar] ?? citation.pillar;
+      el('b', 'bounty-slip-title', top).textContent = citation.title;
+
+      el('p', 'bounty-slip-desc', body).textContent = citation.description;
+
+      const progRow = el('div', 'wardrobe-progress-row', body);
+      const meter = el('div', 'wardrobe-progress', progRow);
       meter.setAttribute('role', 'progressbar');
       meter.setAttribute('aria-label', `${citation.title} progress`);
       meter.setAttribute('aria-valuemin', '0');
       meter.setAttribute('aria-valuemax', String(progress.target));
       meter.setAttribute('aria-valuenow', String(progress.current));
       const fill = el('span', 'wardrobe-progress-fill', meter);
-      fill.style.width = `${Math.min(100, (progress.current / progress.target) * 100)}%`;
-      el('span', 'wardrobe-progress-label', row).textContent = progress.label;
-    } else {
-      const note = skin.secretText ??
-        (skin.id === 'classic'
-          ? 'Standard-issue mountainwear. No Citation required.'
-          : 'Unlocked outfit — no Citation required.');
-      el('p', 'wardrobe-requirement', this.detail).textContent = note;
+      fill.style.width = `${Math.min(100, (progress.current / Math.max(1, progress.target)) * 100)}%`;
+      el('span', 'wardrobe-progress-label', progRow).textContent = progress.label;
+
+      const seal = el('div', `bounty-seal${done ? ' is-paid' : citation.trophyReward ? ' is-trophy' : ''}`, slip);
+      if (done) {
+        el('b', 'bounty-seal-main', seal).textContent = '✓ PAID';
+        el('small', 'bounty-seal-sub', seal).textContent = `+${citation.rewardStars} ★`;
+      } else {
+        const trophyName = citationTrophyLabel(citation);
+        if (trophyName) {
+          el('b', 'bounty-seal-main', seal).textContent = `🏆 +${citation.rewardStars} ★`;
+          el('small', 'bounty-seal-sub', seal).textContent = trophyName;
+        } else {
+          el('b', 'bounty-seal-main', seal).textContent = `+${citation.rewardStars} ★`;
+          el('small', 'bounty-seal-sub', seal).textContent = 'Bounty';
+        }
+      }
     }
 
-    this.equipButton.dataset.equipSkin = skin.id;
-    if (!unlocked) {
-      this.equipButton.textContent = 'Citation required';
-      this.equipButton.disabled = true;
-    } else if (equipped) {
-      this.equipButton.textContent = 'Equipped ✓';
-      this.equipButton.disabled = true;
+    this.citationsList.hidden = visible.length === 0;
+    this.empty.hidden = visible.length > 0;
+    if (visible.length === 0) {
+      this.empty.textContent = this.citationFilter === 'active'
+        ? `All ${total} Heaven HR Citations completed — you’ve maxed out the personnel file!`
+        : 'No completed Citations yet — finish climbs and pull off tricks to earn Gold Stars!';
+    }
+
+    this.detail.replaceChildren();
+    const summary = el('div', 'bounty-footer-summary', this.detail);
+    el('b', '', summary).textContent = `Total earned: ★ ${state.lifetimeStarsEarned}`;
+    el('small', '', summary).textContent =
+      `Completed ${doneCount} / ${total} Citations · Spend ★ in Gary, Powers & Shrines`;
+  }
+
+  private renderBountySpotlight(citation: CitationDef, progress: CitationProgress) {
+    this.bountySpotlight.replaceChildren();
+    this.bountySpotlight.dataset.spotlightCitation = citation.id;
+
+    const body = el('div', 'bounty-spotlight-body', this.bountySpotlight);
+    const eyebrowRow = el('div', 'bounty-spotlight-head', body);
+    el('span', 'bounty-spotlight-eyebrow', eyebrowRow).textContent = 'NEXT PAYOUT';
+    const pillar = el('span', `wardrobe-pillar is-${citation.pillar}`, eyebrowRow);
+    pillar.textContent = PILLAR_LABELS[citation.pillar] ?? citation.pillar;
+
+    el('b', 'bounty-spotlight-title', body).textContent = citation.title;
+    el('p', 'bounty-spotlight-desc', body).textContent = citation.description;
+
+    const progRow = el('div', 'wardrobe-progress-row is-spotlight', body);
+    const meter = el('div', 'wardrobe-progress is-spotlight', progRow);
+    meter.setAttribute('role', 'progressbar');
+    meter.setAttribute('aria-label', `Next payout ${citation.title} progress`);
+    meter.setAttribute('aria-valuemin', '0');
+    meter.setAttribute('aria-valuemax', String(progress.target));
+    meter.setAttribute('aria-valuenow', String(progress.current));
+    const fill = el('span', 'wardrobe-progress-fill', meter);
+    fill.style.width = `${Math.min(100, (progress.current / Math.max(1, progress.target)) * 100)}%`;
+    el('span', 'wardrobe-progress-label', progRow).textContent = progress.label;
+
+    const seal = el('div', `bounty-seal is-wax${citation.trophyReward ? ' is-trophy' : ''}`, this.bountySpotlight);
+    const trophyName = citationTrophyLabel(citation);
+    if (trophyName) {
+      el('b', 'bounty-seal-main', seal).textContent = `🏆 +${citation.rewardStars} ★`;
+      el('small', 'bounty-seal-sub', seal).textContent = trophyName;
     } else {
-      this.equipButton.textContent = 'Equip Skin';
-      this.equipButton.disabled = false;
+      el('b', 'bounty-seal-main', seal).textContent = `+${citation.rewardStars} ★`;
+      el('small', 'bounty-seal-sub', seal).textContent = 'Wax Seal';
     }
   }
 }
 
 export function citationSkinName(id: CitationId): string {
   const citation = CITATIONS.find((entry) => entry.id === id);
-  return GARY_SKINS.find((skin) => skin.id === citation?.skinId)?.name ?? 'Gary skin';
+  return citation ? (citationTrophyLabel(citation) ?? citation.title) : 'Locker reward';
 }
 
 function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {

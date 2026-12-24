@@ -66,6 +66,18 @@ export function stereoPan(sim: Sim, x: number) {
   return Math.max(-MIX.maxPan, Math.min(MIX.maxPan, norm * MIX.maxPan));
 }
 
+export const STYLE_CHAIN_WINDOW_MS = 4000;
+export const STYLE_CHAIN_MAX = 4;
+export const STYLE_CHAIN_STEP = 0.065;
+
+/** Pure combo-chain step: rapid stylish events escalate pitch up to +4 steps, decaying after 4 s or on clock rollback. */
+export function stepStyleChain(lastStyleAt: number, styleChain: number, now: number) {
+  const restarted = now < lastStyleAt;
+  const expired = now - lastStyleAt > STYLE_CHAIN_WINDOW_MS;
+  const chain = restarted || expired ? 0 : Math.min(STYLE_CHAIN_MAX, styleChain + 1);
+  return { lastStyleAt: now, styleChain: chain, pitch: 1 + chain * STYLE_CHAIN_STEP };
+}
+
 export function playBuffer(
   context: AudioContext,
   bus: AudioNode,
@@ -141,6 +153,8 @@ export class SfxController {
   private lastDeniedAt = -Infinity;
   private lastHopVoiceAt = -Infinity;
   private lastThudGruntAt = -Infinity;
+  private lastStyleAt = -Infinity;
+  private styleChain = 0;
   private pancakePopAt: number | null = null;
 
   constructor(
@@ -160,7 +174,16 @@ export class SfxController {
     this.lastDeniedAt = -Infinity;
     this.lastHopVoiceAt = -Infinity;
     this.lastThudGruntAt = -Infinity;
+    this.lastStyleAt = -Infinity;
+    this.styleChain = 0;
     this.pancakePopAt = null;
+  }
+
+  private nextStylePitch(now: number): number {
+    const next = stepStyleChain(this.lastStyleAt, this.styleChain, now);
+    this.lastStyleAt = next.lastStyleAt;
+    this.styleChain = next.styleChain;
+    return next.pitch;
   }
 
   stop() {
@@ -296,8 +319,18 @@ export class SfxController {
       case 'shrine': {
         const pan = stereoPan(sim, event.x);
         if (event.inStride) {
-          this.cue('shrineChime', EFFECTS.shrineGain * 1.1, { rate: 1.16, jitter: 0.02, pan, critical: true });
-          this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.05, { rate: 1.18, delay: 0.05, pan });
+          const pitch = this.nextStylePitch(sim.now);
+          this.cue('shrineChime', EFFECTS.shrineGain * 1.1, {
+            rate: Math.min(1.65, 1.16 * pitch),
+            jitter: 0.02,
+            pan,
+            critical: true,
+          });
+          this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.05, {
+            rate: Math.min(1.65, 1.18 * pitch),
+            delay: 0.05,
+            pan,
+          });
         } else {
           this.cue('shrineChime', EFFECTS.shrineGain, { jitter: 0.02, pan, critical: true });
           this.cue('shrineShimmer', EFFECTS.shrineShimmerGain, { delay: 0.06, pan });
@@ -307,14 +340,29 @@ export class SfxController {
       }
       case 'featherLanding': {
         const pan = stereoPan(sim, event.x);
-        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.85, { rate: 1.28, jitter: 0.04, pan });
+        const pitch = this.nextStylePitch(sim.now);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.85, {
+          rate: Math.min(1.65, 1.28 * pitch),
+          jitter: 0.04,
+          pan,
+        });
         this.cue('gustLight', EFFECTS.gustGain[0] * 0.9, { rate: 1.32, jitter: 0.05, delay: 0.03, pan });
         break;
       }
       case 'clutchSave': {
         const pan = stereoPan(sim, event.x);
-        this.cue('shrineChime', EFFECTS.shrineGain * 1.05, { rate: 1.38, jitter: 0.02, pan, critical: true });
-        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.7, { rate: 1.34, delay: 0.035, pan });
+        const pitch = this.nextStylePitch(sim.now);
+        this.cue('shrineChime', EFFECTS.shrineGain * 1.05, {
+          rate: Math.min(1.65, 1.38 * pitch),
+          jitter: 0.02,
+          pan,
+          critical: true,
+        });
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.7, {
+          rate: Math.min(1.65, 1.34 * pitch),
+          delay: 0.035,
+          pan,
+        });
         break;
       }
       case 'devotion': {
@@ -327,8 +375,18 @@ export class SfxController {
       }
       case 'iceSurf': {
         const pan = stereoPan(sim, event.x);
-        this.cue('gustLight', EFFECTS.gustGain[0] * 0.95, { rate: 1.24, jitter: 0.05, pan });
-        this.cue('stepStone3', EFFECTS.footstepGain * 1.8, { rate: 1.42, jitter: 0.08, delay: 0.025, pan });
+        const pitch = this.nextStylePitch(sim.now);
+        this.cue('gustLight', EFFECTS.gustGain[0] * 0.95, {
+          rate: Math.min(1.65, 1.24 * pitch),
+          jitter: 0.05,
+          pan,
+        });
+        this.cue('stepStone3', EFFECTS.footstepGain * 1.8, {
+          rate: Math.min(1.65, 1.42 * pitch),
+          jitter: 0.08,
+          delay: 0.025,
+          pan,
+        });
         break;
       }
       case 'surfBrake': {
@@ -403,6 +461,7 @@ export class SfxController {
       }
       case 'synergy': {
         const pan = stereoPan(sim, event.x);
+        const pitch = this.nextStylePitch(sim.now);
         const chimeRate =
           event.kind === 'lightningRod' || event.kind === 'staticCushion'
             ? 1.34
@@ -413,8 +472,17 @@ export class SfxController {
                 : event.kind === 'ricochet' || event.kind === 'skyPunt'
                   ? 1.22
                   : 1.18;
-        this.cue('shrineChime', EFFECTS.shrineGain * 0.86, { rate: chimeRate, jitter: 0.025, pan, critical: true });
-        this.cue('noticePop', EFFECTS.noticeGain * 0.95, { rate: 1.42, delay: 0.035, pan });
+        this.cue('shrineChime', EFFECTS.shrineGain * 0.86, {
+          rate: Math.min(1.65, chimeRate * pitch),
+          jitter: 0.025,
+          pan,
+          critical: true,
+        });
+        this.cue('noticePop', EFFECTS.noticeGain * 0.95, {
+          rate: Math.min(1.65, 1.42 * pitch),
+          delay: 0.035,
+          pan,
+        });
         if (event.kind === 'lightningRod' || event.kind === 'staticCushion') {
           this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.3, delay: 0.02, pan });
         } else if (event.kind === 'pondSplash' || event.kind === 'corkPop') {
@@ -446,8 +514,23 @@ export class SfxController {
       }
       case 'alleyOop': {
         const pan = stereoPan(sim, event.x);
-        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.9, { rate: 1.34, jitter: 0.03, pan });
+        const pitch = this.nextStylePitch(sim.now);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.9, {
+          rate: Math.min(1.65, 1.34 * pitch),
+          jitter: 0.03,
+          pan,
+        });
         this.cue('gustLight', EFFECTS.gustGain[0] * 0.95, { rate: 1.36, delay: 0.02, pan });
+        break;
+      }
+      case 'tailwind': {
+        const pan = stereoPan(sim, event.x);
+        const pitch = this.nextStylePitch(sim.now);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.72, {
+          rate: Math.min(1.65, 1.28 * pitch),
+          jitter: 0.03,
+          pan,
+        });
         break;
       }
       case 'snowballSmash': {

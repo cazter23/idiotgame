@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { PowerFxId, ShrineMonumentId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, toX, toY } from './coords';
 import { isOutlineMaterial, toon, toonRamp } from './materials';
@@ -104,6 +105,8 @@ export class WorldView {
     depthWrite: false,
   });
   private dusk = 0;
+  private powerFxId: PowerFxId = 'classic';
+  private shrineMonument: ShrineMonumentId = 'classic';
   private staticDisposables: (() => void)[] = [];
 
   constructor(
@@ -138,6 +141,16 @@ export class WorldView {
 
   get hasLevel(): boolean {
     return this.levelId !== '';
+  }
+
+  setPowerFxTheme(id: PowerFxId) {
+    this.powerFxId = id;
+    this.pillarView.setPowerFxTheme(id);
+    this.nimbusView.setPowerFxTheme(id);
+  }
+
+  setShrineMonument(id: ShrineMonumentId) {
+    this.shrineMonument = id;
   }
 
   /**
@@ -406,7 +419,7 @@ export class WorldView {
       if (!f) {
         const follow = viewOf(h).follow;
         if (!follow) continue;
-        f = follow(h, this.biomes);
+        f = follow(h, this.biomes, this.powerFxId);
         this.followers.set(h.id, f);
         this.dynamic.add(f.object);
       }
@@ -425,11 +438,13 @@ export class WorldView {
 
     while (this.shrineCount < sim.shrines.length) {
       const s = sim.shrines[this.shrineCount++];
-      const m = makeShrine(s.power, s.x, this.biomes, s.tier ?? 0);
+      const m = makeShrine(s.power, s.x, this.biomes, s.tier ?? 0, this.shrineMonument);
       this.plant(m, s.x, toY(s.y), SHRINE_Z);
       const glow = new THREE.Mesh(this.shrineGlowGeo, this.shrineGlowMat);
       glow.name = 'lanternGlow';
-      glow.position.set(0, 0.68, 0.06);
+      const lanternMount = m.getObjectByName('lanternMount');
+      if (lanternMount) glow.position.copy(lanternMount.position);
+      else glow.position.set(0, 0.68, 0.06);
       glow.scale.setScalar(s.tier && s.tier >= 3 ? 1.25 : 1);
       glow.castShadow = false;
       glow.receiveShadow = false;
@@ -461,6 +476,8 @@ export class WorldView {
       if (spinner) this.spinners.push(spinner);
       const halo = m.getObjectByName('devotionHalo');
       if (halo) this.shrineAccents.push(halo);
+      const statueHalo = m.getObjectByName('statueHalo');
+      if (statueHalo) this.shrineAccents.push(statueHalo);
       for (const child of m.children) {
         if (child.name === 'devotionSpark') this.shrineAccents.push(child);
       }
@@ -506,7 +523,7 @@ export class WorldView {
       const baseY = typeof accent.userData.baseY === 'number' ? accent.userData.baseY : accent.position.y;
       const phase = typeof accent.userData.phase === 'number' ? accent.userData.phase : i * 1.3;
       accent.position.y = baseY + Math.sin(t * 2.1 + phase) * (accent.name === 'devotionSpark' ? 0.06 : 0.045);
-      if (accent.name === 'devotionHalo') accent.rotation.z += dt * 0.55;
+      if (accent.name === 'devotionHalo' || accent.name === 'statueHalo') accent.rotation.z += dt * 0.55;
       else accent.rotation.y += dt * 1.4;
     }
     for (const f of this.staticFlames) {

@@ -1,6 +1,6 @@
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
-import type { GarySkinId } from '../sim/citations';
+import type { GarySkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
@@ -89,6 +89,8 @@ export class Renderer {
   private shadowSnap = new ShadowSnap();
   private sunCenter = new THREE.Vector3();
   private lookAhead = LOOK_UPHILL;
+  private camDistOffset = 0;
+  private camPunch = 0;
   private t = 0;
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -262,6 +264,15 @@ export class Renderer {
     this.souvenirs.setSkin(skinId);
   }
 
+  setPowerFxTheme(id: PowerFxId) {
+    this.fx.setPowerFxTheme(id);
+    this.world.setPowerFxTheme(id);
+  }
+
+  setShrineMonument(id: ShrineMonumentId) {
+    this.world.setShrineMonument(id);
+  }
+
   /** Arm or clear the transparent Sunset Sprint PB ghost (samples come from localStorage in main.ts). */
   setSprintGhost(samples: readonly GhostSample[] | null, enabled: boolean) {
     this.ghost.setGhost(samples, enabled);
@@ -277,18 +288,24 @@ export class Renderer {
    * Reports progress percentages (0..100) and stage index (0..3) so the travel-poster loading screen
    * can animate its bar and cycle cheeky status lines honestly.
    */
-  async prepareSim(sim: Sim, onProgress?: (pct: number, stage: number) => void): Promise<void> {
+  async prepareSim(
+    sim: Sim,
+    onProgress?: (pct: number, stage: number) => void,
+    shouldAbort?: () => boolean,
+  ): Promise<void> {
     // Stage 1: bind sim, biomes, and sky/lighting range.
     this.sim = sim;
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme);
     onProgress?.(20, 0);
     await nextFrame();
+    if (shouldAbort?.()) return;
 
     // Stage 2: rebuild terrain, baked static trees/rocks, and hazard views.
     this.world.setSim(sim);
     onProgress?.(52, 1);
     await nextFrame();
+    if (shouldAbort?.()) return;
 
     // Stage 3: rebuild midground ridges, ambient life, Gary, FX, souvenirs, and snap camera.
     this.midground.setSim(sim, biomes);
@@ -299,6 +316,7 @@ export class Renderer {
     this.snapCamera();
     onProgress?.(78, 2);
     await nextFrame();
+    if (shouldAbort?.()) return;
 
     // Stage 4: pose one warm-up frame to compile shaders and upload the shadow map.
     this.world.update(0, this.t, 1);
@@ -317,6 +335,10 @@ export class Renderer {
     this.showDangerLines = opts.dangerLines;
     this.showAimReticle = opts.aimReticle;
     this.reducedMotion = Boolean(opts.reducedMotion);
+    if (this.reducedMotion) {
+      this.camDistOffset = 0;
+      this.camPunch = 0;
+    }
     this.gary.setReducedMotion(this.reducedMotion);
     setReducedMotion(this.reducedMotion);
     setCartoonSplats(opts.cartoonSplats);
@@ -399,6 +421,14 @@ export class Renderer {
   onEvents(events: SimEvent[]) {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
     if (events.some(event => event.type === 'respawn')) this.snapCamera();
+    if (!this.reducedMotion) {
+      for (const event of events) {
+        if (event.type === 'clutchSave') this.camPunch = Math.max(this.camPunch, 0.85);
+        else if (event.type === 'synergy') this.camPunch = Math.max(this.camPunch, 0.55);
+        else if (event.type === 'alleyOop') this.camPunch = Math.max(this.camPunch, 0.45);
+        else if (event.type === 'win') this.camPunch = Math.max(this.camPunch, 1.4);
+      }
+    }
     const flushed = this.world.onEvents(events);
     if (flushed) this.onBirdFlush?.(flushed.x, flushed.y);
     this.fx.onEvents(events, this.sim);
@@ -414,6 +444,10 @@ export class Renderer {
     const vx = g.body.velocity.x;
     if (vx < -1.2) return LOOK_DOWNHILL;
     if (g.facing < 0) return -1.5;
+    if (g.alive && vx > 2.2) {
+      const t = Math.min(1, Math.max(0, (vx - 2.2) / 3.8));
+      return LOOK_UPHILL + t * 2.4;
+    }
     return LOOK_UPHILL;
   }
 
@@ -429,12 +463,23 @@ export class Renderer {
 
   private snapCamera() {
     this.lookAhead = LOOK_UPHILL;
+    this.camDistOffset = 0;
+    this.camPunch = 0;
     this.desiredTarget(this.camTarget);
   }
 
   /** Jump the camera straight to its current focus (used after debug warps/teleports). */
   snapCameraToSim() {
     this.snapCamera();
+  }
+
+  /** Subtle arrival beat after a restart: deployment pulse plus a short camera settle. */
+  playRestartArrival() {
+    this.fx.deployPulse(this.sim.gary.x, this.sim.gary.y);
+    if (!this.reducedMotion) {
+      this.camTarget.x -= 0.45;
+      this.camTarget.y += 1.05;
+    }
   }
 
   render(dt: number, preview: AimPreview, title = false, alpha = 1) {
@@ -451,6 +496,18 @@ export class Renderer {
     // Smoothly adapt horizontal lookahead before easing camera target so downhill pushes stay visible.
     this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.5));
 
+    // Dynamic speed framing: a gentle pull-back at high Zeal/surf/geyser speed plus brief impact punches.
+    const gary = sim.gary;
+    const airborne = !gary.grounded(sim.now);
+    const speed = gary.alive && (gary.body.velocity.x > 0 || airborne)
+      ? Math.hypot(gary.body.velocity.x, gary.body.velocity.y)
+      : 0;
+    const wantDist = !title && !this.reducedMotion
+      ? Math.min(1, Math.max(0, (speed - 2.4) / 4.2)) * 1.8
+      : 0;
+    this.camDistOffset += (wantDist - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
+
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(this.wantVec, !title);
     const k = 1 - Math.exp(-dt * 3.5);
@@ -459,7 +516,11 @@ export class Renderer {
     const shake = this.fx.shake;
     const sx = shake ? (Math.random() - 0.5) * shake : 0;
     const sy = shake ? (Math.random() - 0.5) * shake : 0;
-    this.camera.position.set(this.camTarget.x + sx, this.camTarget.y + 4 + sy, CAM_DIST);
+    this.camera.position.set(
+      this.camTarget.x + sx,
+      this.camTarget.y + 4 + sy,
+      CAM_DIST + this.camDistOffset - this.camPunch,
+    );
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
     this.applyAtmosphere(dt);
 

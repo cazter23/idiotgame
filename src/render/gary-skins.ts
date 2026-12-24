@@ -62,6 +62,7 @@ const VEIL_MAT = new THREE.MeshToonMaterial({
 });
 const GLINT_MAT = basicGlow(0xc9f4ff, 0.92);
 const GOLD_GLOW_MAT = basicGlow(0xffe68a, 0.92);
+const SILVER_GLOW_MAT = basicGlow(0xdcecff, 0.92);
 const WIZARD_ORB_MAT = basicGlow(0xa8eaff, 0.92);
 
 function mesh(geometry: THREE.BufferGeometry, color: number, outlineWidth: number | false = 0.012) {
@@ -135,6 +136,10 @@ function makeSunEmblem(outerColor: number, innerColor: number, rayCount: number)
 
 function makeClassicEmblem(): THREE.Group {
   return makeSunEmblem(0xff8a2b, 0xffe066, 6);
+}
+
+function makeSilverEmblem(): THREE.Group {
+  return makeSunEmblem(0xd6e3f2, 0xffffff, 8);
 }
 
 function makeDeityEmblem(): THREE.Group {
@@ -594,6 +599,20 @@ function makeStuntHat(): THREE.Group {
   return hat;
 }
 
+function makeSilverHat(): { hat: THREE.Group; halo: THREE.Group } {
+  const hat = makeBeanieShell(0xd6e1ee, 0x99adc4, 0xf7fbff, 0xf7fbff, 0x162230);
+  const halo = new THREE.Group();
+  const ring = thin(new THREE.Mesh(
+    geo('deity-halo-ring', () => new THREE.TorusGeometry(0.21, 0.026, 8, 28)),
+    toon(0xe6f1ff, { emissive: 0x3b5878 }),
+  ));
+  ring.rotation.x = Math.PI / 2;
+  halo.add(ring);
+  halo.position.y = 0.44;
+  hat.add(halo);
+  return { hat, halo };
+}
+
 function makeDeityHat(): { hat: THREE.Group; halo: THREE.Group } {
   const hat = makeBeanieShell(0xffd24a, 0xe5a620, 0xfff8d6, 0xfff8d6, 0x402000);
   const halo = new THREE.Group();
@@ -748,6 +767,16 @@ function fillWizardMug(mug: THREE.Group): void {
   base.rotation.x = Math.PI / 2;
   base.position.y = -0.065;
   mug.add(base);
+}
+
+function fillSilverMug(mug: THREE.Group): void {
+  const cup = mesh(geo('deity-chalice-cup', () => new THREE.CylinderGeometry(0.055, 0.028, 0.07, 12)), 0xd6e1ee, 0.01);
+  cup.position.y = -0.015;
+  const stem = new THREE.Mesh(geo('deity-chalice-stem', () => new THREE.CylinderGeometry(0.012, 0.012, 0.055, 8)), SILVER_GLOW_MAT);
+  stem.position.y = -0.07;
+  const foot = new THREE.Mesh(geo('deity-chalice-foot', () => new THREE.CylinderGeometry(0.045, 0.05, 0.015, 12)), SILVER_GLOW_MAT);
+  foot.position.y = -0.1;
+  mug.add(cup, stem, foot);
 }
 
 function fillDeityMug(mug: THREE.Group): void {
@@ -999,6 +1028,34 @@ function addStuntAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
   };
 }
 
+function addSilverAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
+  const halo = rig.hat.children.find((child): child is THREE.Group => child instanceof THREE.Group && child.children.some((c) => {
+    const m = c as THREE.Mesh;
+    return m.isMesh && m.geometry === geometryCache.get('deity-halo-ring');
+  }));
+  const orbit = new THREE.Group();
+  orbit.name = 'silver-orbit-glints';
+  const glintGeo = makeStarGeometry(0.024, 0.006);
+  for (let i = 0; i < 3; i++) {
+    const glint = new THREE.Mesh(glintGeo, SILVER_GLOW_MAT);
+    const a = i * Math.PI * 2 / 3;
+    glint.position.set(Math.cos(a) * 0.46, 0.17 + i * 0.11, Math.sin(a) * 0.2 + 0.17);
+    orbit.add(glint);
+  }
+  rig.head.add(orbit);
+  return {
+    update(t, _speed, reducedMotion) {
+      if (halo) {
+        halo.position.y = reducedMotion ? 0.44 : 0.44 + Math.sin(t * 2) * 0.02;
+        halo.rotation.y = reducedMotion ? 0 : t * 0.4;
+      }
+      orbit.visible = !reducedMotion;
+      orbit.rotation.y = reducedMotion ? 0 : t * 0.6;
+      orbit.rotation.z = reducedMotion ? 0 : Math.sin(t * 0.85) * 0.07;
+    },
+  };
+}
+
 function addDeityAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
   const halo = rig.hat.children.find((child): child is THREE.Group => child instanceof THREE.Group && child.children.some((c) => {
     const m = c as THREE.Mesh;
@@ -1206,6 +1263,19 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
     makeEmblem: makeStuntEmblem,
     fillMug: (mug, p) => fillStuntMug(mug, p),
     addAccessories: addStuntAccessories,
+  },
+  silver: {
+    palette: {
+      shirt: 0xf2f7fc, shirtDark: 0xd4dfec, sleeve: 0xe6eff8, shorts: 0x7f93ad,
+      pack: 0xc6d4e6, strap: 0x93a8c2, roll: 0xe4edf7, boot: 0xaab9cc, sole: 0x62738a,
+      sock: 0xf2f7fc, sockStripe: 0x93a8c2, lace: 0xffffff,
+    },
+    hatIcon: 'halo',
+    hatAccent: 0xd6e1ee,
+    makeHat: () => makeSilverHat().hat,
+    makeEmblem: makeSilverEmblem,
+    fillMug: (mug) => fillSilverMug(mug),
+    addAccessories: addSilverAccessories,
   },
   deity: {
     palette: {

@@ -5,6 +5,9 @@ import { modeIcon, mountainPoster, sprintRuleIcon } from './art';
 import { challenges } from './challenges';
 import { challengeTierSummary } from './challenges-view';
 import {
+  LAST_LEVEL_STORAGE_KEY,
+  LAST_MODE_STORAGE_KEY,
+  LAST_SPRINT_OFFICIAL_STORAGE_KEY,
   LOADOUTS_STORAGE_KEY,
   climbButtonLabel,
   defaultLoadoutForLevel,
@@ -53,6 +56,14 @@ function readSavedLoadouts(): LoadoutsByLevel {
 function saveLoadouts(loadouts: LoadoutsByLevel) {
   try {
     localStorage.setItem(LOADOUTS_STORAGE_KEY, JSON.stringify(loadouts));
+  } catch {
+    // Ignore storage errors when storage is unavailable.
+  }
+}
+
+function savePreference(key: string, value: string) {
+  try {
+    localStorage.setItem(key, value);
   } catch {
     // Ignore storage errors when storage is unavailable.
   }
@@ -122,8 +133,8 @@ export class LevelsView {
     modeToggle.setAttribute('role', 'radiogroup');
     modeToggle.setAttribute('aria-label', 'Game mode');
     for (const [mode, label, sub] of [
-      ['casual', 'Casual Stroll', 'Relaxed · Checkpoints'],
-      ['sprint', 'Sunset Sprint', 'Speedrun · Fixed seed'],
+      ['casual', 'Casual Stroll', 'Checkpoints'],
+      ['sprint', 'Sunset Sprint', 'Fixed seed'],
     ] as const) {
       const button = el('button', 'mode-btn', modeToggle);
       button.type = 'button';
@@ -144,8 +155,8 @@ export class LevelsView {
     officialToggle.setAttribute('role', 'radiogroup');
     officialToggle.setAttribute('aria-label', 'Sunset Sprint rules');
     for (const [official, label, badge] of [
-      [true, 'Official', '1 Life · Medals'],
-      [false, 'Practice', 'Checkpoints · Unranked'],
+      [true, 'Official', '1 life'],
+      [false, 'Practice', 'Unranked'],
     ] as const) {
       const button = el('button', 'official-btn', officialToggle);
       button.type = 'button';
@@ -155,7 +166,7 @@ export class LevelsView {
       iconWrap.innerHTML = sprintRuleIcon(official);
       el('span', 'official-btn-label', button).textContent = label;
       el('span', 'official-btn-tag', button).textContent = badge;
-      const detail = official ? 'Official (One Life)' : 'Practice (Checkpoints)';
+      const detail = official ? 'Official (One Life)' : 'Practice (Checkpoints, Unranked)';
       button.setAttribute('aria-label', detail);
       button.title = official ? 'Official: 1 life · Fixed seed · Medals & PBs' : 'Practice: Checkpoints · Unranked';
       button.addEventListener('click', () => this.setSprintOfficial(official));
@@ -165,7 +176,6 @@ export class LevelsView {
     const loadoutBar = el('div', 'loadout-bar', view);
     loadoutBar.setAttribute('role', 'group');
     loadoutBar.setAttribute('aria-label', `Power loadout (pick 2 of ${ALL_SPOT_POWERS.length} spot powers)`);
-    el('span', 'loadout-label', loadoutBar).textContent = 'Loadout';
     const loadoutChips = el('div', 'loadout-chips', loadoutBar);
 
     const gustMeta = getPowerMeta('gust');
@@ -173,7 +183,7 @@ export class LevelsView {
     gustChip.dataset.loadoutPower = 'gust';
     gustChip.innerHTML =
       `<span class="loadout-chip-icon" aria-hidden="true">${gustMeta.icon()}</span>` +
-      `<span class="loadout-chip-text"><b>${gustMeta.label}</b><small>Drag · Always</small></span>`;
+      `<span class="loadout-chip-text"><b>${gustMeta.label}</b><small>Drag</small></span>`;
 
     for (const kind of ALL_SPOT_POWERS) {
       const meta = getPowerMeta(kind);
@@ -396,7 +406,7 @@ export class LevelsView {
         .replace('Right-click / ', 'RMB / ')
         .replace('Middle-click / ', 'MMB / ');
       const key = slotHudKeyHint(slot, s.keybinds);
-      return `SLOT ${slot + 1} · ${mouse}${key}`;
+      return `${mouse}${key}`;
     };
     for (const [kind, { button, badge }] of this.loadoutButtons) {
       const idx = spots.indexOf(kind);
@@ -409,7 +419,7 @@ export class LevelsView {
         ? `SWAP SLOT ${idx + 1}`
         : active
           ? slotCopy(idx)
-          : 'Tap to equip';
+          : 'Equip';
     }
   }
 
@@ -428,6 +438,7 @@ export class LevelsView {
       selected.ironGary = this.casualIronGary;
     }
     this.selectedMode = mode;
+    savePreference(LAST_MODE_STORAGE_KEY, mode);
     this.hooks.onCue('paper');
     this.hooks.onStateChange();
   }
@@ -435,6 +446,7 @@ export class LevelsView {
   private setSprintOfficial(official: boolean) {
     if (this.selectedMode !== 'sprint' || this.sprintOfficial === official) return;
     this.sprintOfficial = official;
+    savePreference(LAST_SPRINT_OFFICIAL_STORAGE_KEY, String(official));
     const selected = this.hooks.getModifiers();
     this.hooks.setModifiers(official ? { ironGary: true } : { ...selected, ironGary: false });
     this.hooks.onCue('paper');
@@ -447,6 +459,7 @@ export class LevelsView {
   }
 
   selectMountain(id: string) {
+    savePreference(LAST_LEVEL_STORAGE_KEY, id);
     if (id === this.selectedLevelId) return;
     this.selectedLevelId = id;
     this.pendingSwapSlot = null;
@@ -498,7 +511,7 @@ export class LevelsView {
     for (const child of [...this.levelModSummary.children]) child.remove();
     this.levelModSummary.textContent = '';
     if (officialSprint) {
-      this.levelModSummary.textContent = '1 Life · Fixed seed · Ranked Medals & PBs';
+      this.levelModSummary.textContent = 'Fixed seed · Medals & personal bests';
     } else if (sprint) {
       if (count) {
         for (const name of names) {

@@ -2,10 +2,11 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Matter from 'matter-js';
-import { BEAR, ENERGY, POWERS, SYNERGY } from '../src/sim/config';
+import { BEAR, ENERGY, POWERS, SKILL, SYNERGY } from '../src/sim/config';
 import { Bear, Beehive, Goat, RollingBoulder } from '../src/sim/hazards';
 import type { SimEvent } from '../src/sim/sim';
 import { Sim } from '../src/sim/sim';
+import { resolveGaryPillarContact, type SynergyContext } from '../src/sim/synergies';
 import { SEED, makeTestLevel, run, ticks } from './helpers';
 
 const synergy = (events: SimEvent[], kind: Extract<SimEvent, { type: 'synergy' }>['kind']) =>
@@ -334,4 +335,131 @@ test('Electrified pillars discharge when forced to sink early, and Bullseye igno
   sim.drainEvents();
   const events = run(sim, 0.4, (_s, ev) => ev.some((e) => e.type === 'boulderSmash'));
   assert.ok(!synergy(events, 'bullseye'), 'already-landed god boulder should not award a mid-air Bullseye');
+});
+
+
+test('Sunset Sprint pays synergyZealBonus on cross-power and hazard synergies while Casual stays untouched', () => {
+  const bonus = SYNERGY.synergyZealBonus;
+  assert.ok(bonus > 0, 'expected a positive Sprint synergy Zeal bonus');
+  assert.equal(POWERS.earth.cost, 26);
+  assert.equal(POWERS.earth.windupMs, 280);
+  assert.equal(SYNERGY.bullseyeRefund, 16);
+  assert.equal(SYNERGY.lightningRodRefund, 14);
+  assert.equal(SYNERGY.beeSabotageRefund, 15);
+  assert.equal(SYNERGY.ricochetRefund, 14);
+  assert.equal(SYNERGY.pondSplashRefund, 14);
+
+  const spyZeal = (sim: Sim) => {
+    const calls: number[] = [];
+    const original = sim.boostZeal.bind(sim);
+    sim.boostZeal = (amount: number) => {
+      calls.push(amount);
+      original(amount);
+    };
+    return calls;
+  };
+
+  // Cross-power awardSynergy site: Bullseye sky-boulder intercept.
+  const makeBullseye = (mode: 'casual' | 'sprint') => {
+    const level = makeTestLevel({ bears: [{ minX: 650, maxX: 650, y: 1778 }] });
+    const sim = new Sim({ level, seed: SEED, mode });
+    const hitX = 400;
+    const ground = sim.terrain.heightAt(hitX);
+    const rolling = new RollingBoulder(sim, hitX, ground - 24, 24, false);
+    const god = new RollingBoulder(sim, hitX + 4, ground - 24 - 70, 26, true);
+    Matter.Body.setVelocity(god.body, { x: 0, y: 12 });
+    sim.addHazard(rolling);
+    sim.addHazard(god);
+    sim.powers.energy = 50;
+    return sim;
+  };
+
+  const sprintBull = makeBullseye('sprint');
+  const sprintBullZeal = spyZeal(sprintBull);
+  const bullEvents = run(sprintBull, 1.5, (_s, ev) => synergy(ev, 'bullseye') !== undefined);
+  assert.ok(synergy(bullEvents, 'bullseye'), 'expected Sprint Bullseye payout');
+  assert.ok(
+    sprintBullZeal.some((amount) => Math.abs(amount - bonus) < 1e-9),
+    `expected Bullseye to boost Zeal by ${bonus}, got [${sprintBullZeal.join(', ')}]`,
+  );
+
+  const casualBull = makeBullseye('casual');
+  const casualBullZeal = spyZeal(casualBull);
+  const casualEvents = run(casualBull, 1.5, (_s, ev) => synergy(ev, 'bullseye') !== undefined);
+  assert.ok(synergy(casualEvents, 'bullseye'), 'expected Casual Bullseye payout');
+  assert.equal(casualBullZeal.length, 0, 'Casual synergies must not touch Zeal');
+  assert.equal(casualBull.gary.zeal, 0);
+
+  // Hazard synergy site: Bee Sabotage (beehive routed through awardSynergy).
+  const makeSabotage = (mode: 'casual' | 'sprint') => {
+    const level = makeTestLevel({
+      beehives: [{ x: 400 }],
+      bears: [{ minX: 520, maxX: 520, y: 1778 }],
+    });
+    const sim = new Sim({ level, seed: SEED, mode });
+    const [hive] = sim.hazardsOf(Beehive);
+    ticks(sim, 10);
+    sim.powers.energy = 50;
+    sim.powers.dropBoulder(hive.x);
+    return sim;
+  };
+
+  const sprintSab = makeSabotage('sprint');
+  const sprintSabZeal = spyZeal(sprintSab);
+  const sabEvents = run(sprintSab, 2, (_s, ev) => synergy(ev, 'beeSabotage') !== undefined);
+  assert.ok(synergy(sabEvents, 'beeSabotage'), 'expected Sprint Bee Sabotage payout');
+  assert.ok(
+    sprintSabZeal.some((amount) => Math.abs(amount - bonus) < 1e-9),
+    `expected Bee Sabotage to boost Zeal by ${bonus}, got [${sprintSabZeal.join(', ')}]`,
+  );
+
+  const casualSab = makeSabotage('casual');
+  const casualSabZeal = spyZeal(casualSab);
+  const casualSabEvents = run(casualSab, 2, (_s, ev) => synergy(ev, 'beeSabotage') !== undefined);
+  assert.ok(synergy(casualSabEvents, 'beeSabotage'), 'expected Casual Bee Sabotage payout');
+  assert.equal(casualSabZeal.length, 0, 'Casual hazard synergies must not touch Zeal');
+});
+
+test('Rising Earth pillar gives uphill-moving Gary a gentle Sprint vault boost without disturbing upward lift', () => {
+  const sim = new Sim({ level: makeTestLevel(), seed: SEED });
+  const g = sim.gary;
+  sim.powers.energy = ENERGY.max;
+  const pillarX = 300;
+  sim.powers.raiseEarth(pillarX, sim.terrain.heightAt(pillarX) - 180);
+  const pillar = sim.powers.pillars[0];
+  assert.ok(pillar);
+  run(sim, 1, () => pillar.phase === 'rise');
+  assert.equal(pillar.phase, 'rise');
+
+  const synCtx = (sim as unknown as { synCtx: SynergyContext }).synCtx;
+  g.facing = 1;
+  g.surfBrakeGraceUntil = 0;
+  g.prevVel = { x: 0, y: 0 };
+  Matter.Body.setPosition(g.body, { x: pillarX, y: pillar.body.bounds.min.y - 16 });
+  Matter.Body.setVelocity(g.body, { x: 1.2, y: -2.4 });
+  resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
+  const boosted = POWERS.earth.liftForwardBoost * 0.5;
+  assert.ok(
+    Math.abs(g.body.velocity.x - (1.2 + boosted)) < 1e-6,
+    `expected gentle forward boost to ${1.2 + boosted}, got ${g.body.velocity.x}`,
+  );
+  assert.ok(g.body.velocity.x <= SKILL.surfMaxSpeed, 'boost must stay below surf max speed');
+  assert.ok(Math.abs(g.body.velocity.y - -2.4) < 1e-6, 'upward lift velocity must be preserved');
+
+  // Sustained collisionActive contact must not compound the nudge 60 times/sec.
+  const vxAfterStart = g.body.velocity.x;
+  resolveGaryPillarContact(synCtx, pillar.body, sim.now, false);
+  assert.ok(Math.abs(g.body.velocity.x - vxAfterStart) < 1e-6, 'collisionActive must not compound vault boost');
+
+  // Side-wall contact on a taller rising pillar (used as a shield) must not shove Gary into the wall.
+  Matter.Body.setPosition(g.body, { x: pillarX - 36, y: pillar.body.bounds.min.y + 40 });
+  Matter.Body.setVelocity(g.body, { x: 1.2, y: 0 });
+  resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
+  assert.ok(Math.abs(g.body.velocity.x - 1.2) < 1e-6, 'side-wall contact should not receive a top-lift vault nudge');
+
+  Matter.Body.setPosition(g.body, { x: pillarX, y: pillar.body.bounds.min.y - 16 });
+  g.facing = -1;
+  Matter.Body.setVelocity(g.body, { x: 1.2, y: -2.4 });
+  resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
+  assert.ok(Math.abs(g.body.velocity.x - 1.2) < 1e-6, 'downhill-facing Gary should not receive the vault nudge');
 });

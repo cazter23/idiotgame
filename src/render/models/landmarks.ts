@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import type { ShrineMonumentId } from '../../sim/citations';
 import type { DeathKind } from '../../sim/gary';
 import type { PowerKind } from '../../sim/powers';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from '../biomes';
@@ -6,6 +7,7 @@ import { makeContactShadow, outline, part, toon, toonRamp } from '../materials';
 import { cloneAsset } from '../assets';
 import { COLORS, craftPart, facet, snowPart, SNOW_LUMP } from './shared';
 import { makeCartoonBee } from './hazards';
+import { buildShrineMonument } from './shrine-monuments';
 
 const SHRINE_BIOME = {
   meadow: { stoneA: 0x9a9083, stoneB: 0x82786c, cap: 0x64b648 },
@@ -111,15 +113,19 @@ function buildShrineTopper(
   }
 }
 
-/** A biome-matched wayside shrine topped with whatever power Gary thinks saved him. */
+/** A biome-matched wayside shrine (or unlocked 3D monument) topped with whatever power Gary thinks saved him. */
 export function makeShrine(
   power: PowerKind = 'earth',
   simX = 0,
   biomes: BiomeMap = DEFAULT_BIOME_MAP,
   tier: 0 | 1 | 2 | 3 = 0,
+  monument: ShrineMonumentId = 'classic',
 ): THREE.Group {
-  const g = new THREE.Group();
   const pal = SHRINE_BIOME[biomes.at(simX)];
+  if (monument !== 'classic') {
+    return buildShrineMonument(monument, pal, tier);
+  }
+  const g = new THREE.Group();
   const snowy = biomes.isSnowy(simX);
   const blessed = tier >= 2;
   const gilded = tier >= 3;

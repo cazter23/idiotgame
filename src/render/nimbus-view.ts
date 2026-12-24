@@ -1,8 +1,10 @@
 import * as THREE from 'three';
+import type { PowerFxId } from '../sim/citations';
 import { POWERS } from '../sim/config';
 import type { NimbusPad } from '../sim/powers';
 import { toLen, toX, toY } from './coords';
 import { part, toon } from './materials';
+import { getPowerFxRecipe } from './power-fx-themes';
 
 /** Fade/pulse warning starts this long before an active Nimbus Cloud dissolves. */
 const FADE_WARN_MS = 800;
@@ -39,13 +41,29 @@ interface NimbusParts {
 export class NimbusView {
   private pads = new Map<number, NimbusParts>();
   private live = new Set<number>();
+  private powerFxId: PowerFxId = 'classic';
 
   constructor(private parent: THREE.Object3D) {}
+
+  setPowerFxTheme(id: PowerFxId) {
+    if (this.powerFxId === id) return;
+    this.powerFxId = id;
+    const recipe = getPowerFxRecipe(id).nimbus;
+    for (const v of this.pads.values()) {
+      v.cloudMat.color.setHex(recipe.cloud);
+      v.cloudMat.emissive.setHex(recipe.cloudEmissive);
+      v.underMat.color.setHex(recipe.under);
+      v.underMat.emissive.setHex(recipe.underEmissive);
+      v.haloMat.color.setHex(recipe.halo);
+      v.haloMat.emissive.setHex(recipe.haloEmissive);
+    }
+  }
 
   update(nimbuses: readonly NimbusPad[], now: number, t: number) {
     const live = this.live;
     live.clear();
     const cfg = POWERS.nimbus;
+    const nimbusRecipe = getPowerFxRecipe(this.powerFxId).nimbus;
 
     for (const pad of nimbuses) {
       live.add(pad.id);
@@ -56,10 +74,16 @@ export class NimbusView {
         root.add(body);
 
         const cloudMat = CLOUD_MAT_BASE.clone();
+        cloudMat.color.setHex(nimbusRecipe.cloud);
+        cloudMat.emissive.setHex(nimbusRecipe.cloudEmissive);
         cloudMat.transparent = true;
         const underMat = UNDERSIDE_MAT_BASE.clone();
+        underMat.color.setHex(nimbusRecipe.under);
+        underMat.emissive.setHex(nimbusRecipe.underEmissive);
         underMat.transparent = true;
         const haloMat = HALO_MAT_BASE.clone();
+        haloMat.color.setHex(nimbusRecipe.halo);
+        haloMat.emissive.setHex(nimbusRecipe.haloEmissive);
         haloMat.transparent = true;
 
         // Soft underside shadow puff.
@@ -166,8 +190,8 @@ export class NimbusView {
           b.scale.setScalar(0.8 + 0.35 * Math.sin(t * 32 + i * 2));
         });
       } else {
-        v.cloudMat.emissive.setHex(0x26241c);
-        v.haloMat.emissive.setHex(0xd99b1a);
+        v.cloudMat.emissive.setHex(nimbusRecipe.cloudEmissive);
+        v.haloMat.emissive.setHex(nimbusRecipe.haloEmissive);
         v.bolts.visible = false;
       }
 

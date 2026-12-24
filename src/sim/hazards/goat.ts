@@ -3,6 +3,7 @@ import { CAT, GARY, GOAT, POWERS, SKILL, SYNERGY } from '../config';
 import type { Pillar } from '../powers';
 import type { GoatDef, Pt } from '../level';
 import type { Gary } from '../gary';
+import { awardSynergy } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 export type GoatState = 'idle' | 'windup' | 'charge' | 'dazed';
@@ -337,9 +338,7 @@ export class Goat implements Hazard {
 
   private rewardLightningRod(pillar: Pillar) {
     if (!this.ctx.powers.isElectrifiedPillar(pillar.body)) return;
-    const refund = this.ctx.powers.refund(SYNERGY.lightningRodRefund);
-    this.ctx.emit({ type: 'synergy', kind: 'lightningRod', x: this.x, y: this.body.position.y, refund });
-    this.ctx.message(`Lightning Rod! +${refund} Faith`);
+    awardSynergy(this.ctx, 'lightningRod', this.x, this.body.position.y, SYNERGY.lightningRodRefund, 'Lightning Rod');
   }
 
   applyDrive() {

@@ -1,4 +1,28 @@
-import type { LevelEntry, MountainPosterTheme } from '../sim/level';
+import { SKIN_RECIPES, getSkinSwatch, type HatIconKind, type SkinRecipe, type SkinSwatch } from '../render/gary-skins';
+import type { GarySkinId } from '../sim/citations';
+import type { GameMode, LevelEntry, MountainPosterTheme } from '../sim/level';
+import { renderSkinHatParts } from './wardrobe-icons';
+
+export interface LevelPosterOptions {
+  readonly skinId?: GarySkinId;
+  readonly mode?: GameMode;
+  readonly variant?: number;
+}
+
+interface GaryLook {
+  readonly skinId: GarySkinId;
+  readonly swatch: SkinSwatch;
+  readonly recipe: SkinRecipe;
+}
+
+interface PosterContext {
+  readonly skinId: GarySkinId;
+  readonly mode: GameMode;
+  readonly variant: number;
+  readonly look: GaryLook;
+}
+
+type PosterEntry = Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>;
 
 function escapeXml(text: string): string {
   return text
@@ -9,8 +33,19 @@ function escapeXml(text: string): string {
     .replaceAll("'", '&#39;');
 }
 
+function normalizeVariant(variant: number | undefined): number {
+  const value = variant === undefined || !Number.isFinite(variant) ? 0 : Math.trunc(variant);
+  return ((value % 3) + 3) % 3;
+}
+
+function px(value: number): string {
+  return value.toFixed(1);
+}
+
+/* ── Distinct tree silhouettes (one family per mountain) ───────────────────── */
+
 function pineTree(x: number, y: number, scale: number, fill: string, cap: string, trunk = '#5a392a'): string {
-  return `<g transform="translate(${x} ${y}) scale(${scale})">
+  return `<g class="lp-tree lp-pine" transform="translate(${x} ${y}) scale(${scale})">
     <rect x="-5" y="-12" width="10" height="16" rx="2" fill="${trunk}"/>
     <path fill="${fill}" d="M-28 -8L-10 -34H-20L-6 -58H-15L0 -88L15 -58H6L20 -34H10L28 -8Z"/>
     <path stroke="none" fill="${cap}" d="M-12 -60L0 -83L12 -60L0 -66Z"/>
@@ -18,94 +53,181 @@ function pineTree(x: number, y: number, scale: number, fill: string, cap: string
   </g>`;
 }
 
-/** Stylized cartoon Gary standing on a slope and pointing enthusiastically uphill. */
-function garyPointing(x: number, y: number, scale: number): string {
-  return `<g class="lp-gary" transform="translate(${x} ${y}) scale(${scale})">
-    <!-- Ground contact shadow -->
+/** Gnarled alpine pine bent hard to the left by the Mt. Blunder gale. */
+function windBentPine(x: number, y: number, scale: number, fill: string, cap: string, trunk = '#33283d'): string {
+  return `<g class="lp-tree lp-wind-pine" transform="translate(${x} ${y}) scale(${scale})">
+    <path fill="${trunk}" d="M-4 2C-2 -28 -8 -58 -24 -88L-15 -92C2 -60 7 -30 6 2Z"/>
+    <path fill="${fill}" d="M-20 -90L-48 -98L-27 -75L-60 -71L-24 -57L-69 -43L-17 -41L-43 -24L-5 -28L15 -18L12 -41L36 -49L14 -59L31 -76L3 -71Z"/>
+    <path stroke="none" fill="${cap}" d="M-20 -90L-48 -98L-27 -79L-8 -83ZM-24 -59L-60 -71L-24 -61L-5 -67ZM-17 -43L-63 -43L-17 -38L-2 -45Z"/>
+  </g>`;
+}
+
+/** Layered snow-crusted spruce silhouette for the retro Glacier poster. */
+function snowSpruce(x: number, y: number, scale: number, fill: string, cap: string, trunk = '#24304a'): string {
+  return `<g class="lp-tree lp-spruce" transform="translate(${x} ${y}) scale(${scale})">
+    <rect x="-4" y="-10" width="8" height="14" rx="2" fill="${trunk}"/>
+    <path fill="${fill}" d="M0 -104L-24 -54H-12L-32 -18H-14L-38 4H38L14 -18H32L12 -54H24Z"/>
+    <path stroke="none" fill="${cap}" d="M0 -104L-16 -68L0 -76L16 -68ZM-14 -54L-24 -26L-4 -36L10 -30L22 -50ZM-18 -18L-30 0H-6L4 -8L18 -2L28 -18Z"/>
+  </g>`;
+}
+
+/* ── Shared skin-aware Gary helpers ────────────────────────────────────────── */
+
+const POSTER_HAT_FIT: Record<HatIconKind, { dy: number; scale: number }> = {
+  beanie: { dy: -20.5, scale: 1.48 },
+  goggles: { dy: -20.5, scale: 1.48 },
+  crashHelmet: { dy: -19.5, scale: 1.48 },
+  hardHat: { dy: -20.5, scale: 1.46 },
+  stuntHelmet: { dy: -19.5, scale: 1.48 },
+  halo: { dy: -21, scale: 1.48 },
+  bucket: { dy: -20, scale: 1.42 },
+  wizard: { dy: -20.5, scale: 1.42 },
+  tinfoil: { dy: -20, scale: 1.38 },
+  cloud: { dy: -20.5, scale: 1.3 },
+  veil: { dy: 0, scale: 1 },
+};
+
+/** Poster-fitted beekeeper hat + sheer veil draping softly across Gary's face down to his collar. */
+function posterBeekeeperHat(swatch: SkinSwatch, headCx: number, headCy: number, scale: number): string {
+  return `<g class="lp-gary-hat" data-hat="veil" transform="translate(${headCx} ${headCy}) scale(${scale})" fill="none" stroke="#151930" stroke-width="2.8" stroke-linejoin="round" stroke-linecap="round">
+    <!-- Sheer mesh veil draping over Gary's face to his collar (keeps eyes & grin readable) -->
+    <path d="M-21 -7C-23 10 -16 21 0 21C16 21 23 10 21 -7Z" fill="${swatch.shirt}" fill-opacity=".34" stroke="none"/>
+    <path d="M-20 -7C-22 9 -15 20 0 20C15 20 22 9 20 -7" stroke="#151930" stroke-width="2" opacity=".72"/>
+    <path d="M-16 2H16M-13 10H13M-6 -6L-7 19M6 -6L7 19" stroke="${swatch.shirt}" stroke-width="1.2" opacity=".48"/>
+    <!-- Wide protective sun brim resting cleanly on his brow -->
+    <ellipse cx="0" cy="-9" rx="28" ry="7.2" fill="${swatch.hat}"/>
+    <!-- Rounded dome crown & hatband -->
+    <path d="M-17 -10C-17 -24 -9 -31 0 -31C9 -31 17 -24 17 -10Z" fill="${swatch.hat}"/>
+    <path d="M-16.5 -16C-6 -13 6 -13 16.5 -16L17 -10.5C6 -7.5 -6 -7.5 -17 -10.5Z" fill="${swatch.accent}"/>
+  </g>`;
+}
+
+/** Fit the equipped skin's headwear snugly onto Gary's head center (headCx, headCy). */
+function hatOnHead(look: GaryLook, headCx: number, headCy: number, headScale = 1, rotate = 0): string {
+  const { hatIcon } = look.recipe;
+  let hat: string;
+  if (hatIcon === 'veil') {
+    hat = posterBeekeeperHat(look.swatch, headCx, headCy, headScale);
+  } else {
+    const fit = POSTER_HAT_FIT[hatIcon];
+    const scale = fit.scale * headScale;
+    const cx = headCx;
+    const cy = headCy + fit.dy * headScale;
+    const tx = cx - 22 * scale;
+    const ty = cy - 22 * scale;
+    const parts = renderSkinHatParts(hatIcon, look.swatch);
+    hat = `<g class="lp-gary-hat" data-hat="${hatIcon}" fill="none" stroke="#151930" stroke-width="2.2" stroke-linejoin="round" stroke-linecap="round" transform="translate(${px(tx)} ${px(ty)}) scale(${scale})">${parts}</g>`;
+  }
+  return rotate ? `<g transform="rotate(${rotate} ${headCx} ${headCy})">${hat}</g>` : hat;
+}
+
+/** Stylized cartoon Gary pointing enthusiastically uphill toward the sun. */
+function garyPointing(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-gary lp-gary-pointing" transform="translate(${x} ${y}) scale(${scale})">
     <ellipse cx="4" cy="54" rx="28" ry="6" fill="#151930" opacity=".2" stroke="none"/>
-    <!-- Backpack -->
-    <rect x="-26" y="-4" width="22" height="30" rx="7" fill="#5e7f4f"/>
-    <rect x="-24" y="-11" width="18" height="10" rx="5" fill="#d99f4c"/>
+    <rect x="-26" y="-4" width="22" height="30" rx="7" fill="${swatch.hat}"/>
+    <rect x="-24" y="-11" width="18" height="10" rx="5" fill="${swatch.accent}"/>
     <line x1="-22" y1="9" x2="-7" y2="9" stroke="#151930" stroke-width="2.5"/>
-    <!-- Legs & boots -->
-    <path fill="#3f6299" d="M-6 25L-11 45H0L4 27L12 45H23L15 24Z"/>
+    <path fill="${swatch.shorts}" d="M-6 25L-11 45H0L4 27L12 45H23L15 24Z"/>
     <path fill="#5a3928" d="M-15 44H1Q4 44 4 49V53H-15Q-18 53 -17 48Z"/>
     <path fill="#5a3928" d="M10 44H27Q31 44 31 49V53H10Z"/>
-    <!-- Torso -->
-    <path fill="#fff2d4" d="M-10 -2Q4 -6 16 -1L19 26H-10Z"/>
-    <path stroke="none" fill="#e6d3ad" d="M6 0L16 -1L19 26H8Z"/>
-    <!-- Pointing arm uphill -->
-    <path fill="#fff2d4" d="M13 3L39 -18L44 -10L17 12Z"/>
+    <path fill="${swatch.shirt}" d="M-10 -2Q4 -6 16 -1L19 26H-10Z"/>
+    <path stroke="none" fill="#151930" opacity=".14" d="M6 0L16 -1L19 26H8Z"/>
+    <path fill="${swatch.shirt}" d="M13 3L39 -18L44 -10L17 12Z"/>
     <circle cx="43" cy="-16" r="6" fill="#ffe4c4"/>
-    <!-- Back arm -->
-    <path fill="#fff2d4" d="M-6 4L-18 19L-12 24L-1 10Z"/>
-    <!-- Head -->
+    <path fill="${swatch.shirt}" d="M-6 4L-18 19L-12 24L-1 10Z"/>
     <circle cx="6" cy="-22" r="20" fill="#ffe4c4"/>
     <path stroke="none" fill="#f3cfa7" d="M-12 -18Q-10 -4 8 -4Q20 -4 23 -15Q13 -8 2 -9Q-7 -10 -12 -18Z"/>
-    <!-- Earnest eyes & grin -->
     <circle cx="11" cy="-21" r="2.6" fill="#151930" stroke="none"/>
     <circle cx="20" cy="-22" r="2.4" fill="#151930" stroke="none"/>
     <circle cx="7" cy="-16" r="3" fill="#ff8f80" opacity=".6" stroke="none"/>
     <path fill="#d64a42" d="M10 -13Q17 -10 22 -14Q19 -4 10 -13Z"/>
-    <!-- Iconic red beanie -->
-    <path fill="#eb3f2b" d="M-15 -26Q-15 -49 6 -50Q26 -49 27 -27Z"/>
-    <path fill="none" stroke="#ff8a70" stroke-width="2.5" d="M-9 -34Q-4 -44 7 -45"/>
-    <rect x="-17" y="-31" width="46" height="10" rx="5" fill="#ff6a52"/>
-    <path fill="none" stroke-width="2.2" d="M-10 -30V-22M-2 -30V-22M6 -30V-22M14 -30V-22M22 -30V-22"/>
-    <circle cx="-1" cy="-52" r="7" fill="#fff2d4"/>
+    ${hatOnHead(look, 6, -22, 1)}
   </g>`;
 }
 
-/** Stylized cartoon Gary leaning into alpine wind with his beanie swept back. */
-function garyWindy(x: number, y: number, scale: number): string {
-  return `<g class="lp-gary" transform="translate(${x} ${y}) scale(${scale})">
+/** Stylized cartoon Gary leaning into alpine wind with his skin's headwear swept into the gale. */
+function garyWindy(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch, skinId } = look;
+  const sweptTail = skinId === 'classic'
+    ? `<path fill="${swatch.hat}" d="M-8 -45Q-25 -52 -35 -45Q-24 -34 -8 -36Z"/>
+       <circle cx="-37" cy="-44" r="6.5" fill="${swatch.shirt}"/>`
+    : '';
+  return `<g class="lp-gary lp-gary-windy" transform="translate(${x} ${y}) scale(${scale})">
     <ellipse cx="2" cy="54" rx="28" ry="6" fill="#151930" opacity=".25" stroke="none"/>
     <g transform="rotate(11)">
-      <!-- Tilted backpack -->
-      <rect x="-27" y="-3" width="22" height="29" rx="7" fill="#5e7f4f"/>
-      <rect x="-25" y="-10" width="18" height="10" rx="5" fill="#d99f4c"/>
-      <!-- Mid-stride legs -->
-      <path fill="#3f6299" d="M-7 24L-17 44H-6L3 27L11 45H23L14 23Z"/>
+      <rect x="-27" y="-3" width="22" height="29" rx="7" fill="${swatch.hat}"/>
+      <rect x="-25" y="-10" width="18" height="10" rx="5" fill="${swatch.accent}"/>
+      <path fill="${swatch.shorts}" d="M-7 24L-17 44H-6L3 27L11 45H23L14 23Z"/>
       <path fill="#5a3928" d="M-21 43H-5Q-2 43 -2 48V52H-21Q-24 52 -23 47Z"/>
       <path fill="#5a3928" d="M10 44H27Q31 44 31 49V53H10Z"/>
-      <!-- Torso & fluttering scarf -->
-      <path fill="#fff2d4" d="M-10 -2Q4 -6 16 -1L18 25H-10Z"/>
-      <path fill="#eb3f2b" d="M-3 -3Q-23 -15 -42 -11L-37 -3Q-19 -5 -2 2Z"/>
-      <!-- Arms: one reaching uphill, one braced -->
-      <path fill="#fff2d4" d="M13 3L35 -8L38 0L16 11Z"/>
+      <path fill="${swatch.shirt}" d="M-10 -2Q4 -6 16 -1L18 25H-10Z"/>
+      <path fill="${swatch.accent}" d="M-3 -3Q-23 -15 -42 -11L-37 -3Q-19 -5 -2 2Z"/>
+      <path fill="${swatch.shirt}" d="M13 3L35 -8L38 0L16 11Z"/>
       <circle cx="38" cy="-5" r="5.5" fill="#ffe4c4"/>
-      <path fill="#fff2d4" d="M-6 5L-19 19L-13 24L-1 10Z"/>
-      <!-- Head -->
+      <path fill="${swatch.shirt}" d="M-6 5L-19 19L-13 24L-1 10Z"/>
       <circle cx="7" cy="-22" r="20" fill="#ffe4c4"/>
       <path stroke="none" fill="#e6c39c" d="M-12 -18Q-9 -4 8 -4Q20 -4 23 -15Q13 -8 2 -9Q-7 -10 -12 -18Z"/>
       <path fill="none" stroke="#151930" stroke-width="2.8" d="M9 -23L15 -21M18 -23L24 -22"/>
       <circle cx="13" cy="-19" r="2.2" fill="#151930" stroke="none"/>
       <circle cx="21" cy="-20" r="2.2" fill="#151930" stroke="none"/>
       <ellipse cx="17" cy="-11" rx="4.5" ry="3" fill="#d64a42"/>
-      <!-- Beanie swept back by gale -->
-      <path fill="#eb3f2b" d="M-13 -27Q-12 -50 11 -48Q27 -47 28 -26Z"/>
-      <path fill="#eb3f2b" d="M-7 -44Q-24 -50 -31 -43Q-22 -36 -8 -36Z"/>
-      <circle cx="-33" cy="-42" r="7" fill="#fff2d4"/>
-      <rect x="-15" y="-31" width="46" height="10" rx="5" fill="#ff6a52"/>
-      <path fill="none" stroke-width="2.2" d="M-8 -30V-22M0 -30V-22M8 -30V-22M16 -30V-22M24 -30V-22"/>
+      ${sweptTail}
+      ${hatOnHead(look, 7, -22, 1, -8)}
     </g>
   </g>`;
 }
 
-/** Tiny friendly bear silhouette waving from the hillside. */
+/** Mid-air sledding Gary: arms wide, wooden toboggan underfoot, skin-matched outfit & headwear. */
+function garySledding(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-sled lp-gary-sledding" transform="translate(${x} ${y}) scale(${scale})">
+    <path fill="none" stroke="#fff6df" stroke-width="3.4" stroke-linecap="round" opacity=".78" d="M-68 2L-42 2M-76 -10L-48 -10M-62 16L-44 16"/>
+    <g transform="rotate(-8 0 8)">
+      <rect x="-29" y="-23" width="22" height="30" rx="7" fill="${swatch.hat}"/>
+      <rect x="-27" y="-30" width="18" height="10" rx="5" fill="${swatch.accent}"/>
+      <line x1="-25" y1="-10" x2="-10" y2="-10" stroke="#151930" stroke-width="2.5"/>
+      <path fill="${swatch.accent}" d="M-4 -14Q-24 -26 -48 -20L-42 -11Q-22 -15 -2 -7Z"/>
+      <path fill="#9b5f34" d="M-46 24Q-56 24 -54 32Q-50 28 -42 28H40Q58 28 66 12Q69 6 62 8Q54 20 38 20H-42Q-52 20 -54 26Z"/>
+      <path fill="#c9854b" d="M-48 18H42Q56 18 64 4L70 8Q60 26 40 26H-46Q-52 26 -48 18Z"/>
+      <path fill="none" stroke="#151930" stroke-width="2.4" d="M-39 15V24M-18 15V24M6 15V24M30 15V24"/>
+      <path fill="none" stroke="#f1dca6" stroke-width="2" d="M-46 22Q0 19 44 15Q56 12 64 2"/>
+      <path fill="${swatch.shorts}" d="M-4 6Q8 2 22 8L38 2Q44 8 38 15L18 22Q2 24 -8 16Z"/>
+      <path fill="#5a3928" d="M34 4Q46 -2 54 4Q58 10 48 14L34 16Q28 10 34 4Z"/>
+      <path fill="#4a2f22" stroke="none" d="M40 12H56Q59 12 58 17H40Z"/>
+      <path fill="${swatch.shirt}" d="M-16 -18Q-2 -28 14 -22L18 8Q4 14 -12 10Z"/>
+      <path stroke="none" fill="#151930" opacity=".14" d="M4 -23Q10 -21 14 -18L18 8Q10 11 6 10Z"/>
+      <path fill="${swatch.shirt}" d="M-10 -14L-38 -32L-33 -40L-4 -22Z"/>
+      <circle cx="-40" cy="-35" r="6" fill="#ffe4c4"/>
+      <path fill="${swatch.shirt}" d="M10 -16L40 -34L45 -26L16 -8Z"/>
+      <circle cx="43" cy="-31" r="6" fill="#ffe4c4"/>
+      <circle cx="8" cy="-42" r="19" fill="#ffe4c4"/>
+      <path stroke="none" fill="#f3cfa7" d="M-10 -39Q-8 -25 10 -25Q22 -25 25 -36Q15 -29 4 -30Q-5 -31 -10 -39Z"/>
+      <circle cx="13" cy="-40" r="3" fill="#151930" stroke="none"/>
+      <circle cx="22" cy="-41" r="2.8" fill="#151930" stroke="none"/>
+      <circle cx="12" cy="-41.5" r="1" fill="#fff" stroke="none"/>
+      <circle cx="21" cy="-42.5" r="1" fill="#fff" stroke="none"/>
+      <path fill="none" stroke="#151930" stroke-width="2.4" d="M8 -46Q12 -49 16 -46M19 -47Q23 -49 26 -46"/>
+      <ellipse cx="18" cy="-32" rx="8" ry="6" fill="#a8322a"/>
+      <path fill="#ffe4c4" stroke="none" d="M14 -35Q18 -33 22 -35L21 -32Q18 -31 15 -32Z"/>
+      <circle cx="6" cy="-35" r="3" fill="#ff8f80" opacity=".55" stroke="none"/>
+      ${hatOnHead(look, 8, -42, 0.95, -10)}
+    </g>
+  </g>`;
+}
+
+/* ── Poster landmark cast ──────────────────────────────────────────────────── */
+
 function friendlyBear(x: number, y: number, scale: number): string {
   return `<g transform="translate(${x} ${y}) scale(${scale})">
     <ellipse cx="0" cy="40" rx="28" ry="6" fill="#151930" opacity=".22" stroke="none"/>
-    <!-- Waving paw -->
     <path fill="#6d4732" d="M-18 -8L-36 -26L-26 -35L-10 -15Z"/>
     <circle cx="-33" cy="-31" r="7" fill="#6d4732"/>
-    <!-- Body -->
     <ellipse cx="2" cy="14" rx="24" ry="26" fill="#7c5239"/>
     <ellipse cx="0" cy="18" rx="14" ry="17" fill="#a87956" stroke="none"/>
-    <!-- Feet -->
     <ellipse cx="-14" cy="36" rx="11" ry="7" fill="#6d4732"/>
     <ellipse cx="16" cy="36" rx="11" ry="7" fill="#6d4732"/>
-    <!-- Head & ears -->
     <circle cx="-12" cy="-28" r="8" fill="#6d4732"/>
     <circle cx="14" cy="-28" r="8" fill="#6d4732"/>
     <circle cx="1" cy="-14" r="19" fill="#7c5239"/>
@@ -113,44 +235,31 @@ function friendlyBear(x: number, y: number, scale: number): string {
     <ellipse cx="-3" cy="-12" rx="4" ry="2.8" fill="#151930" stroke="none"/>
     <circle cx="-7" cy="-18" r="2.2" fill="#151930" stroke="none"/>
     <circle cx="6" cy="-18" r="2.2" fill="#151930" stroke="none"/>
-    <!-- Side arm -->
     <path fill="#6d4732" d="M18 -4L31 12L22 19L12 4Z"/>
   </g>`;
 }
 
-/** Defiant mountain goat silhouette standing on an alpine crag. */
 function alpineGoat(x: number, y: number, scale: number): string {
   return `<g transform="translate(${x} ${y}) scale(${scale})">
     <ellipse cx="0" cy="36" rx="28" ry="5" fill="#151930" opacity=".28" stroke="none"/>
-    <!-- Legs -->
     <path fill="#e8eef7" d="M-19 10L-21 34H-13L-10 12M-4 12L-3 34H5L5 12M11 11L15 34H23L20 10M22 11L29 33H36L28 9Z"/>
-    <!-- Hooves -->
     <path stroke="none" fill="#2b2f45" d="M-21 29H-13V35H-21ZM-3 29H5V35H-3ZM15 29H23V35H15ZM29 28H36V34H29Z"/>
-    <!-- Shaggy body -->
     <path fill="#f4f7fc" d="M-24 2Q-26 -14 -8 -14H22Q34 -12 32 4Q30 16 14 15H-14Q-25 14 -24 2Z"/>
     <path stroke="none" fill="#cdd9eb" d="M-22 6Q-10 14 14 14Q28 14 31 4Q28 17 12 16H-14Q-23 15 -22 6Z"/>
-    <!-- Tail -->
     <path fill="#f4f7fc" d="M31 -6L42 -12L36 1Z"/>
-    <!-- Proud neck & head facing downhill toward Gary -->
     <path fill="#f4f7fc" d="M-22 -4L-30 -28L-12 -32L-4 -8Z"/>
     <path fill="#f4f7fc" d="M-29 -28L-46 -18L-43 -10L-24 -12L-14 -24Z"/>
-    <!-- Beard -->
     <path fill="#d5e0f0" d="M-36 -11L-38 2L-29 -9Z"/>
-    <!-- Defiant swept horns -->
     <path fill="#5d526b" d="M-23 -31Q-14 -52 6 -48Q-6 -41 -14 -27Z"/>
     <path fill="#756885" d="M-27 -30Q-22 -56 -2 -55Q-13 -45 -18 -27Z"/>
-    <!-- Narrow glare -->
     <path fill="none" stroke="#151930" stroke-width="2.6" d="M-33 -23L-26 -20"/>
     <circle cx="-29" cy="-19" r="2.2" fill="#151930" stroke="none"/>
   </g>`;
 }
 
-/** Hanging alpine beehive with orbiting cartoon bees. */
 function hangingHive(x: number, y: number): string {
   return `<g transform="translate(${x} ${y})">
-    <!-- Crooked branch -->
     <path fill="#3b2f45" d="M90 -56Q30 -44 -20 -46Q-52 -47 -78 -36L-74 -26Q-46 -35 -18 -34Q34 -32 94 -42Z"/>
-    <!-- Hive cord & body -->
     <line x1="-18" y1="-36" x2="-18" y2="-16" stroke="#151930" stroke-width="3.5"/>
     <g class="lp-beehive">
       <ellipse cx="-18" cy="-4" rx="18" ry="11" fill="#f7b72a"/>
@@ -159,7 +268,6 @@ function hangingHive(x: number, y: number): string {
       <ellipse cx="-18" cy="35" rx="15" ry="9" fill="#d98d16"/>
       <ellipse cx="-18" cy="18" rx="6" ry="7" fill="#3a2417"/>
     </g>
-    <!-- Buzzing bees -->
     <g class="lp-bees">
       <g transform="translate(-58 8)">
         <ellipse rx="7" ry="4.5" fill="#ffd94a"/>
@@ -181,11 +289,289 @@ function hangingHive(x: number, y: number): string {
   </g>`;
 }
 
-function posterFrameAndStamp(entry: Pick<LevelEntry, 'name' | 'altitudeM'>, inkColor: string, accent: string, textFill: string): string {
+function baseCampSign(x: number, y: number): string {
+  return `<g class="lp-basecamp-sign" transform="translate(${x} ${y})">
+    <rect x="-5" y="-122" width="10" height="122" rx="3" fill="#7a4d2b"/>
+    <path stroke="none" fill="#a06a3c" opacity=".55" d="M-4 -118H2V-4H-4Z"/>
+    <g transform="translate(2 -108) rotate(-2)">
+      <path fill="#f6d58a" d="M-70 -24H70L86 0L70 24H-70Z"/>
+      <text x="-56" y="7" stroke="none" fill="#151930" style="font: 22px/1 Lilita, system-ui, sans-serif; letter-spacing: 2px;">SUNNY</text>
+      <path fill="#b82920" d="M46 -10L68 0L46 10L52 0Z"/>
+    </g>
+    <g transform="translate(-2 -62) rotate(3)">
+      <rect x="-29" y="-19" width="58" height="38" rx="3" fill="#fff4da"/>
+      <rect x="-24" y="-14" width="48" height="7" fill="#d64535" stroke="none"/>
+      <text x="0" y="5" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 8px/1 Nunito, system-ui, sans-serif; letter-spacing: 1px;">HEAVEN HR</text>
+      <path stroke="none" fill="#6f7f8f" opacity=".45" d="M-16 10H16"/>
+      <circle cx="23" cy="-15" r="3.2" fill="#aeb8c4"/>
+    </g>
+  </g>`;
+}
+
+function marmotAndRock(x: number, y: number): string {
+  return `
+    <g class="lp-marmot" transform="translate(${x} ${y})">
+      <path fill="#8b5a35" d="M-14 -4Q-31 -13 -28 -26Q-21 -17 -9 -12Z"/>
+      <ellipse cx="0" cy="-13" rx="17" ry="20" fill="#b07a4a"/>
+      <ellipse cx="2" cy="-9" rx="9" ry="13" fill="#d8b07a" stroke="none"/>
+      <circle cx="-6" cy="-45" r="5" fill="#9e6d43"/>
+      <circle cx="14" cy="-45" r="5" fill="#9e6d43"/>
+      <circle cx="4" cy="-34" r="14" fill="#b98352"/>
+      <ellipse cx="9" cy="-30" rx="8" ry="6" fill="#e8c392" stroke="none"/>
+      <circle cx="4" cy="-37" r="2" fill="#151930" stroke="none"/>
+      <circle cx="13" cy="-37" r="2" fill="#151930" stroke="none"/>
+      <circle cx="12" cy="-30" r="2.2" fill="#151930" stroke="none"/>
+      <path fill="none" stroke="#151930" stroke-width="1.8" d="M9 -26Q11 -24 14 -26"/>
+      <path fill="#b98352" d="M10 -18L24 -24L27 -18L12 -12Z"/>
+      <path fill="#ffc532" d="M19 -23L37 -33L39 -29L21 -19Z"/>
+      <path fill="#151930" stroke="none" d="M37 -33L40 -35L39 -29Z"/>
+      <g transform="translate(27 -27) rotate(10)">
+        <rect x="-10" y="-14" width="20" height="26" rx="2" fill="#8b5e3c"/>
+        <rect x="-7" y="-10" width="14" height="19" rx="1" fill="#fff7dc" stroke="none"/>
+        <path fill="none" stroke="#6c5b4c" stroke-width="1.4" d="M-4 -5H4M-4 0H4M-4 5H2"/>
+        <rect x="-5" y="-16" width="10" height="4" rx="1.5" fill="#c7ced8"/>
+      </g>
+    </g>
+    <g class="lp-marmot-rock" transform="translate(${x} ${y})">
+      <path fill="#7d9a68" d="M-48 16Q-50 -4 -30 -12Q-8 -22 14 -14Q38 -8 46 10Q48 26 26 28H-28Q-46 28 -48 16Z"/>
+      <path stroke="none" fill="#9fbe68" d="M-36 -2Q-18 -14 4 -10Q22 -6 34 4Q14 -2 -12 -2Q-28 -2 -36 4Z"/>
+      <path stroke="none" fill="#5f7e56" d="M-40 20Q-8 12 20 18Q36 22 44 14Q42 28 24 28H-28Q-42 28 -40 20Z"/>
+      <circle cx="-26" cy="8" r="3" fill="#d4e894" stroke="none" opacity=".8"/>
+      <circle cx="28" cy="13" r="2.4" fill="#d4e894" stroke="none" opacity=".8"/>
+    </g>`;
+}
+
+function goldenWaysideShrine(x: number, y: number): string {
+  return `<g class="lp-shrine" transform="translate(${x} ${y})">
+    <ellipse cx="0" cy="-42" rx="42" ry="34" fill="#fff0a0" stroke="none" opacity=".24"/>
+    <ellipse cx="0" cy="-42" rx="24" ry="19" fill="#fff6c7" stroke="none" opacity=".35"/>
+    <rect x="-22" y="2" width="44" height="8" rx="2" fill="#c9b37a"/>
+    <rect x="-16" y="-6" width="32" height="8" rx="2" fill="#e0ca8d"/>
+    <rect x="-13" y="-36" width="7" height="30" fill="#d99b21"/>
+    <rect x="6" y="-36" width="7" height="30" fill="#d99b21"/>
+    <path fill="#ffc532" d="M-28 -34Q-16 -40 -10 -52Q0 -62 10 -52Q16 -40 28 -34L20 -28H-20Z"/>
+    <path stroke="none" fill="#f0a91b" d="M-20 -28H20L14 -24H-14Z"/>
+    <circle cx="0" cy="-28" r="7" fill="#fff3b0"/>
+    <circle cx="0" cy="-28" r="4" fill="#ffc532" stroke="none"/>
+    <path fill="none" stroke="#ffe887" stroke-width="2.5" d="M-34 -52V-70M0 -62V-78M34 -52V-70"/>
+  </g>`;
+}
+
+function rollingRidgeBoulder(x: number, y: number): string {
+  return `<g class="lp-rolling-boulder" transform="translate(${x} ${y})">
+    <g fill="#f8e7b6" stroke="none" opacity=".8">
+      <circle cx="-34" cy="-26" r="16"/>
+      <circle cx="-56" cy="-36" r="11" opacity=".7"/>
+      <circle cx="-73" cy="-44" r="7" opacity=".55"/>
+    </g>
+    <path fill="none" stroke="#fff4cf" stroke-width="3" opacity=".7" d="M-26 -8L-48 -14M-34 -42L-54 -50"/>
+    <path fill="#a99c8c" d="M-24 -4Q-30 -22 -12 -28Q8 -36 24 -20Q34 -4 24 12Q8 24 -10 18Q-22 14 -24 -4Z"/>
+    <path stroke="none" fill="#c9bda9" d="M-18 -10Q-8 -24 8 -24Q20 -18 22 -4Q8 -12 -6 -8Z"/>
+    <path stroke="none" fill="#7f7468" d="M-2 14Q12 14 22 4Q18 18 4 20Z"/>
+    <path fill="none" stroke="#6f665c" stroke-width="2.4" d="M-6 -18L4 -6L-2 8M10 -2L18 4"/>
+  </g>`;
+}
+
+function ropeBridge(x1: number, y1: number, x2: number, y2: number, sag: number): string {
+  const cx = (x1 + x2) / 2;
+  const cy = (y1 + y2) / 2 + sag * 2;
+  const pointAt = (t: number) => {
+    const u = 1 - t;
+    return {
+      x: u * u * x1 + 2 * u * t * cx + t * t * x2,
+      y: u * u * y1 + 2 * u * t * cy + t * t * y2,
+      dx: 2 * u * (cx - x1) + 2 * t * (x2 - cx),
+      dy: 2 * u * (cy - y1) + 2 * t * (y2 - cy),
+    };
+  };
+  const planks: string[] = [];
+  const ties: string[] = [];
+  for (let i = 1; i < 16; i++) {
+    const p = pointAt(i / 16);
+    const angle = (Math.atan2(p.dy, p.dx) * 180) / Math.PI;
+    planks.push(
+      `<rect x="${px(p.x - 5)}" y="${px(p.y - 2.5)}" width="10" height="5.5" rx="1.4" fill="${i % 2 ? '#c98b55' : '#b57643'}" transform="rotate(${px(angle)} ${px(p.x)} ${px(p.y)})"/>`,
+    );
+    if (i % 4 === 0) {
+      ties.push(`<line x1="${px(p.x)}" y1="${px(p.y)}" x2="${px(p.x)}" y2="${px(p.y - 27)}" stroke="#2a2035" stroke-width="2.2"/>`);
+    }
+  }
+  return `<g class="lp-rope-bridge">
+    <line x1="${x1}" y1="${y1 + 2}" x2="${x1}" y2="${y1 - 36}" stroke="#5b3d2e" stroke-width="7"/>
+    <line x1="${x2}" y1="${y2 + 2}" x2="${x2}" y2="${y2 - 36}" stroke="#5b3d2e" stroke-width="7"/>
+    <path fill="none" stroke="#2a2035" stroke-width="4" d="M${x1} ${y1 - 28}Q${cx} ${cy - 28} ${x2} ${y2 - 28}"/>
+    ${ties.join('')}
+    <path fill="none" stroke="#8a5b3d" stroke-width="5" d="M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}"/>
+    ${planks.join('')}
+  </g>`;
+}
+
+function shinyCoin(x: number, y: number): string {
+  return `<g class="lp-coin" transform="translate(${x} ${y})">
+    <circle r="18" fill="#ffe45a" opacity=".25" stroke="none"/>
+    <circle r="9.5" fill="#ffd23f"/>
+    <circle r="6" fill="#fff2a0" stroke="none" opacity=".85"/>
+    <path fill="none" stroke="#b8871c" stroke-width="2" d="M0 -4V4M-3 0H3"/>
+    <path fill="#fffdf0" stroke="none" d="M14 -13L16 -18L18 -13L23 -11L18 -9L16 -4L14 -9L9 -11Z"/>
+    <path fill="none" stroke="#fff6c7" stroke-width="2.4" d="M-14 -12L-20 -16M14 12L20 16"/>
+  </g>`;
+}
+
+function slalomGate(x: number, y: number, rotate: number, color: string): string {
+  return `<g class="lp-slalom" transform="translate(${x} ${y}) rotate(${rotate})">
+    <rect x="-3" y="-58" width="6" height="60" rx="2" fill="${color}"/>
+    <g class="lp-pennant">
+      <path fill="${color}" d="M3 -54L32 -44L4 -32Z"/>
+      <path stroke="none" fill="#fff8eb" opacity=".5" d="M6 -49L22 -44L6 -39Z"/>
+    </g>
+    <ellipse cx="0" cy="2" rx="13" ry="4" fill="#bfe8f7" stroke="none"/>
+  </g>`;
+}
+
+function hikerSnowman(x: number, y: number, scale: number): string {
+  return `<g class="lp-snowman" transform="translate(${x} ${y}) scale(${scale})">
+    <ellipse cx="0" cy="2" rx="34" ry="7" fill="#151930" opacity=".18" stroke="none"/>
+    <path fill="none" stroke="#5b4030" stroke-width="5" d="M-20 -62L-48 -84M-42 -84L-52 -78M-42 -84L-34 -92M20 -62L47 -88M42 -88L52 -96M42 -88L50 -80"/>
+    <circle cx="0" cy="-26" r="26" fill="#f4fcff"/>
+    <circle cx="2" cy="-62" r="19" fill="#eefaff"/>
+    <circle cx="4" cy="-90" r="14" fill="#f8fdff"/>
+    <path stroke="none" fill="#c7e8f7" d="M-18 -12Q0 4 24 -14Q18 0 -2 2Q-16 2 -18 -12ZM-10 -54Q8 -44 18 -56Q12 -44 -2 -44ZM-6 -84Q8 -76 16 -86Q10 -76 0 -76Z"/>
+    <path fill="#f58b2c" d="M16 -90L34 -86L17 -84Z"/>
+    <circle cx="8" cy="-94" r="2.4" fill="#151930" stroke="none"/>
+    <circle cx="16" cy="-93" r="2.4" fill="#151930" stroke="none"/>
+    <path fill="none" stroke="#151930" stroke-width="2" stroke-dasharray="2 3" d="M6 -82Q12 -78 18 -82"/>
+    <path fill="#e0473c" d="M-8 -98Q2 -116 16 -100Z"/>
+    <rect x="-10" y="-102" width="28" height="7" rx="3.5" fill="#ff6a52"/>
+    <circle cx="2" cy="-114" r="4.5" fill="#fff2d4"/>
+    <path fill="#5a8f5a" d="M-20 -66Q-28 -58 -22 -46L-14 -50Z"/>
+  </g>`;
+}
+
+function nimbusCushion(x: number, y: number): string {
+  return `<g class="lp-nimbus-cushion" transform="translate(${x} ${y})">
+    <path fill="#ffd45a" d="M-88 18Q-94 -10 -58 -12Q-46 -42 -2 -40Q40 -42 54 -12Q90 -10 84 18Q82 40 42 40H-44Q-84 40 -88 18Z"/>
+    <path fill="#fffcf2" d="M-74 14Q-78 -4 -48 -6Q-36 -32 -2 -30Q34 -32 44 -6Q74 -4 70 14Q68 30 36 30H-38Q-70 30 -74 14Z"/>
+    <ellipse cx="0" cy="32" rx="64" ry="9" fill="#ffd45a" opacity=".55" stroke="none"/>
+    <path fill="none" stroke="#fff8d8" stroke-width="4" d="M-48 8Q-8 -2 38 8"/>
+  </g>`;
+}
+
+function iceSpireCluster(x: number, y: number, scale: number): string {
+  return `<g class="lp-ice-spire" transform="translate(${x} ${y}) scale(${scale})">
+    <path fill="#64c2e6" d="M-36 20L-50 -48L-22 -18L-4 -108L18 -22L44 -64L52 20Z"/>
+    <path stroke="none" fill="#2b77a6" d="M-4 -108L18 -22L44 -64L52 20H8L-2 -32Z"/>
+    <path stroke="none" fill="#dff8ff" d="M-36 20L-50 -48L-22 -18L-12 -64L4 20ZM-4 -108L6 -50L-2 -32L-22 -18Z"/>
+  </g>`;
+}
+
+/* ── Cycling postcard cameo details ────────────────────────────────────────── */
+
+function birdFlock(x: number, y: number, scale: number, color: string): string {
+  const birds = [
+    [0, 0], [24, -12], [24, 12], [48, -24], [48, 24], [72, -36],
+  ].map(([dx, dy]) => `<path transform="translate(${dx} ${dy})" d="M-10 0Q-4 -7 2 0Q8 -7 14 0"/>`).join('');
+  return `<g class="lp-variant-birds" transform="translate(${x} ${y}) scale(${scale})" fill="none" stroke="${color}" stroke-width="2.8" stroke-linecap="round" opacity=".78">${birds}</g>`;
+}
+
+function sunnyMotesDetail(): string {
+  return `<g class="lp-variant-motes">
+    <g fill="#fff8cf" stroke="none" opacity=".85">
+      <circle cx="622" cy="226" r="4"/>
+      <circle cx="668" cy="258" r="2.8"/>
+      <circle cx="724" cy="232" r="3.4"/>
+      <circle cx="774" cy="272" r="2.6"/>
+      <circle cx="828" cy="238" r="3.8"/>
+      <circle cx="568" cy="268" r="2.4"/>
+    </g>
+    <g fill="none" stroke="#fff8cf" stroke-width="1.5" opacity=".7">
+      <path d="M622 214V210M612 226H608M632 218L635 215M634 234L638 237"/>
+      <path d="M724 220V215M714 232H710M736 226L740 224"/>
+    </g>
+    <g class="lp-variant-hawk" transform="translate(842 112)" fill="none" stroke="#1e4b5a" stroke-width="3.2" stroke-linecap="round">
+      <path d="M-20 0Q-9 -11 0 0Q9 -11 20 0"/>
+      <path d="M0 0L-5 9M0 0L5 9" opacity=".65"/>
+    </g>
+  </g>`;
+}
+
+function shootingStarDetail(x: number, y: number): string {
+  return `<g class="lp-variant-shooting-star" transform="translate(${x} ${y})">
+    <path fill="none" stroke="#fff6c7" stroke-width="4" stroke-linecap="round" opacity=".75" d="M-8 2L-38 12"/>
+    <path fill="none" stroke="#fff6c7" stroke-width="2" stroke-linecap="round" opacity=".45" d="M-46 15L-76 24"/>
+    <path fill="#fffbe6" d="M0 0L3 -9L6 0L15 3L6 6L3 15L0 6L-9 3Z"/>
+    <circle cx="3" cy="3" r="2.2" fill="#fff" stroke="none"/>
+  </g>`;
+}
+
+function parachuteDetail(x: number, y: number, scale: number): string {
+  return `<g class="lp-variant-parachute" transform="translate(${x} ${y}) scale(${scale})">
+    <path fill="#fff2d4" d="M-34 -10Q-30 -42 0 -42Q30 -42 34 -10Q20 -18 0 -10Q-20 -18 -34 -10Z"/>
+    <path fill="none" stroke="#ff8f45" stroke-width="4" d="M-14 -40Q-10 -24 -12 -12M14 -40Q10 -24 12 -12M0 -42V-10"/>
+    <path fill="none" stroke="#151930" stroke-width="2.2" d="M-28 -14L-12 14M28 -14L12 14"/>
+    <rect x="-15" y="12" width="30" height="24" rx="3" fill="#d7a05b"/>
+    <rect x="-15" y="12" width="30" height="7" rx="2" fill="#b82920"/>
+    <text x="0" y="30" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 7px/1 Nunito, system-ui, sans-serif;">HEAVEN HR</text>
+  </g>`;
+}
+
+function scorecardMarmotDetail(x: number, y: number): string {
+  return `<g class="lp-variant-scorecard" transform="translate(${x} ${y})">
+    <path fill="#3f7d50" stroke="none" opacity=".55" d="M-30 16Q-8 6 18 10Q34 12 44 18Z"/>
+    <path fill="#8a5a34" d="M-14 10Q-18 -8 -4 -12Q10 -16 16 -2Q19 8 12 12Z"/>
+    <circle cx="4" cy="-14" r="9" fill="#a66e3e"/>
+    <circle cx="11" cy="-20" r="3" fill="#8a5a34"/>
+    <circle cx="10" cy="-15" r="1.5" fill="#151930" stroke="none"/>
+    <path fill="#fff6df" d="M16 -22L44 -26V-2L16 2Z"/>
+    <rect x="20" y="-20" width="20" height="15" rx="2" fill="#fff" stroke="none"/>
+    <text x="30" y="-8" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 11px/1 Nunito, system-ui, sans-serif;">10!</text>
+    <rect x="25" y="2" width="4" height="12" fill="#7a4d2b"/>
+  </g>`;
+}
+
+function variantDetails(theme: MountainPosterTheme, variant: number): string {
+  if (variant === 0) {
+    if (theme === 'sunny') return birdFlock(612, 120, 0.95, '#1f5063');
+    if (theme === 'storm') return birdFlock(566, 92, 0.9, '#201d3c');
+    return birdFlock(612, 138, 0.95, '#102746');
+  }
+  if (variant === 1) {
+    if (theme === 'sunny') return sunnyMotesDetail();
+    if (theme === 'storm') return shootingStarDetail(694, 84);
+    return shootingStarDetail(742, 92);
+  }
+  if (theme === 'sunny') return scorecardMarmotDetail(566, 322);
+  if (theme === 'storm') return parachuteDetail(724, 105, 0.9);
+  return parachuteDetail(1132, 132, 0.95);
+}
+
+/* ── Shared poster crest, borders & dynamic Sunset Sprint energy ───────────── */
+
+function posterFrameAndStamp(
+  entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>,
+  inkColor: string,
+  accent: string,
+  textFill: string,
+  mode: GameMode,
+): string {
   const title = escapeXml(entry.name.toUpperCase());
   const alt = entry.altitudeM ? `${entry.altitudeM} M` : 'EXPEDITION';
+  const sprint = mode === 'sprint';
+  const sprintCrest = sprint ? `
+      <g class="lp-sprint-crest" transform="translate(162 16) rotate(-2 74 12.5)">
+        <rect x="0" y="0" width="152" height="25" rx="12.5" fill="#ff8f45" stroke="${inkColor}" stroke-width="3"/>
+        <circle cx="17" cy="12.5" r="5.5" fill="#ffe57a" stroke="none"/>
+        <path fill="none" stroke="#ffe57a" stroke-width="2.2" stroke-linecap="round" d="M17 3.5V1.5M25 5L27 3M27 12.5H29M9 5L7 3"/>
+        <text x="86" y="17" text-anchor="middle" stroke="none" fill="#2a1420" style="font: 800 11px/1 Nunito, system-ui, sans-serif; letter-spacing: 1.6px;">SUNSET SPRINT</text>
+      </g>` : '';
+  const streaks = sprint ? `
+    <g class="lp-sprint-streaks" fill="none" stroke="#ffe08a" stroke-width="5" stroke-linecap="round" opacity=".42">
+      <path d="M1038 88L1200 58"/>
+      <path d="M1086 118L1252 86"/>
+      <path d="M1138 52L1262 34"/>
+      <path d="M1016 56L1102 42"/>
+    </g>` : '';
   return `
-    <!-- Vintage poster sky crest anchored in the open upper-left sky -->
+    ${streaks}
     <g class="lp-poster-crest" transform="translate(64 124)">
       <text x="0" y="0" text-anchor="start" stroke="${inkColor}" stroke-width="9" paint-order="stroke fill"
         fill="${textFill}" style="font: 54px/1 Lilita, system-ui, sans-serif; letter-spacing: 3px;">${title}</text>
@@ -194,14 +580,16 @@ function posterFrameAndStamp(entry: Pick<LevelEntry, 'name' | 'altitudeM'>, inkC
         <text x="76" y="17" text-anchor="middle" stroke="none" fill="${inkColor}"
           style="font: 800 12px/1 Nunito, system-ui, sans-serif; letter-spacing: 2.2px;">ELEV. ${escapeXml(alt)}</text>
       </g>
+      ${sprintCrest}
     </g>
-    <!-- Vintage cream inner poster border -->
     <rect x="20" y="20" width="1240" height="680" rx="22" fill="none" stroke="#fff6df" stroke-width="4" opacity=".62"/>
     <rect x="28" y="28" width="1224" height="664" rx="16" fill="none" stroke="${inkColor}" stroke-width="2.5" opacity=".32"/>
   `;
 }
 
-function sunnyPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): string {
+/* ── 1. Sunny Foothills: Golden Meadow Panorama ────────────────────────────── */
+
+function sunnyPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
   const rays = Array.from({ length: 16 }, (_, i) => {
     const a = (i * 22.5 * Math.PI) / 180;
@@ -209,10 +597,11 @@ function sunnyPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): stri
     const y1 = Math.sin(a) * 86;
     const x2 = Math.cos(a) * (i % 2 === 0 ? 190 : 145);
     const y2 = Math.sin(a) * (i % 2 === 0 ? 190 : 145);
-    return `<line x1="${x1.toFixed(1)}" y1="${y1.toFixed(1)}" x2="${x2.toFixed(1)}" y2="${y2.toFixed(1)}"/>`;
+    return `<line x1="${px(x1)}" y1="${px(y1)}" x2="${px(x2)}" y2="${px(y2)}"/>`;
   }).join('');
 
   return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
       <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
@@ -224,13 +613,16 @@ function sunnyPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): stri
         <stop offset="0%" stop-color="#6ce2f7"/>
         <stop offset="100%" stop-color="#2ea5d9"/>
       </linearGradient>
+      <radialGradient id="lp-sun-glow-${id}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#fff5a8" stop-opacity=".7"/>
+        <stop offset="100%" stop-color="#fff5a8" stop-opacity="0"/>
+      </radialGradient>
     </defs>
 
-    <!-- Sky backdrop -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
 
-    <!-- Beaming cartoon sun in upper right -->
-    <g transform="translate(1062 182)">
+    <g transform="translate(1078 152)">
+      <circle r="150" fill="url(#lp-sun-glow-${id})" stroke="none"/>
       <g class="lp-sun-rays" stroke="#ffe57a" stroke-width="13" stroke-linecap="round" opacity=".44">${rays}</g>
       <path fill="#ffae26" d="M0 -78L18 -51L47 -66L47 -34L77 -23L55 2L76 26L46 33L44 66L17 51L-2 78L-19 51L-49 64L-47 32L-77 21L-54 -2L-75 -26L-45 -34L-42 -66L-16 -51Z"/>
       <circle r="54" fill="#ffe45a"/>
@@ -240,95 +632,115 @@ function sunnyPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): stri
       <path fill="#ee5950" d="M-17 9Q0 16 17 8Q8 41 -17 9Z"/>
     </g>
 
-    <!-- Soft drifting clouds -->
-    <path class="lp-clouds-a" fill="#fffdf3" opacity=".88" stroke="none"
-      d="M-50 250Q-10 205 50 222Q80 170 150 192Q205 180 230 225Q265 225 280 250Z"/>
-    <path class="lp-clouds-b" fill="#fffdf3" opacity=".88" stroke="none"
-      d="M610 215Q635 180 680 192Q710 155 760 177Q798 170 815 215Z"/>
-    <path class="lp-clouds-a" fill="#fffdf3" opacity=".72" stroke="none"
-      d="M1110 320Q1145 278 1195 296Q1235 260 1295 285Q1325 282 1350 320Z"/>
+    <path class="lp-clouds-a" fill="#fffdf3" opacity=".86" stroke="none"
+      d="M-70 244Q-18 202 44 218Q78 168 144 188Q198 178 226 222Q262 224 278 248Z"/>
+    <path class="lp-clouds-b" fill="#fffdf3" opacity=".84" stroke="none"
+      d="M566 208Q596 168 644 182Q674 144 728 166Q768 162 786 206Z"/>
+    <path class="lp-clouds-a" fill="#fffdf3" opacity=".7" stroke="none"
+      d="M1090 298Q1124 258 1172 276Q1212 240 1270 264Q1302 260 1326 298Z"/>
 
-    <!-- Distant teal mountain silhouettes -->
-    <path fill="#64bea9" stroke="none"
-      d="M-100 430L140 280L340 380L580 250L780 355L1040 235L1240 335L1400 290V740H-100Z"/>
+    ${variantDetails('sunny', ctx.variant)}
+
+    <path fill="#69c2ad" stroke="none"
+      d="M-120 456L84 330L258 398L466 276L650 388L836 292L1024 378L1230 306L1420 366V760H-120Z"/>
     <path fill="#48a38f" stroke="none"
-      d="M580 250L780 355L680 455L530 395ZM1040 235L1240 335L1140 465L990 385Z"/>
+      d="M466 276L650 388L560 458L420 392ZM836 292L1024 378L928 456L790 388ZM84 330L258 398L184 448L56 392Z"/>
 
-    <!-- Summit pennant on the main peak -->
-    <g transform="translate(882 178)">
-      <line x1="0" y1="62" x2="0" y2="-48" stroke="#151930" stroke-width="6"/>
+    <path fill="#7ecf48" d="M320 620Q520 492 676 370Q790 248 902 186Q1006 278 1088 388Q1194 490 1368 558V740H280Z"/>
+    <path stroke="none" fill="#4aa453" d="M902 186Q1006 278 1088 388Q1194 490 1368 558V740H960Q888 578 872 476Q858 356 902 186Z"/>
+    <path stroke="none" fill="#b8ec68" opacity=".65" d="M902 186Q818 250 746 332Q654 440 536 512Q678 398 790 300Q854 240 902 186Z"/>
+
+    <g transform="translate(902 186)">
+      <line x1="0" y1="0" x2="0" y2="-64" stroke="#151930" stroke-width="6"/>
       <g class="lp-pennant">
-        <path fill="#ff5042" d="M0 -46Q28 -36 66 -46L52 -24L68 -8Q32 4 0 -8Z"/>
+        <path fill="#ff5042" d="M0 -62Q28 -52 66 -62L52 -40L68 -24Q32 -12 0 -24Z"/>
       </g>
     </g>
 
-    <!-- Main Sunny Ridge emerald peak -->
-    <path fill="#7ecf48" d="M320 610Q580 440 725 290Q825 155 930 265Q1040 380 1290 495L1380 740H280Z"/>
-    <path stroke="none" fill="#4aa453" d="M876 212Q915 230 960 305Q1080 470 1320 580V740H935Q825 520 896 385Q922 320 876 212Z"/>
-    <path stroke="none" fill="#b8ec68" opacity=".65" d="M735 298Q805 214 862 216Q810 280 760 355Q685 445 550 520Q648 408 735 298Z"/>
+    ${rollingRidgeBoulder(1012, 302)}
 
-    <!-- Tiny pond glint nestled in the valley -->
-    <g transform="translate(762 426) scale(0.92)">
+    <path class="lp-midground-ridge" fill="#6ec24f" stroke="none"
+      d="M250 560C430 505 600 458 800 440C980 424 1140 432 1380 470V760H240Z"/>
+
+    <g transform="translate(712 434) scale(0.95)">
       <path fill="none" stroke="#226e58" stroke-width="4" d="M-76 -2L-84 -24M-68 1L-67 -20M72 -2L81 -25"/>
-      <ellipse cx="0" cy="0" rx="84" ry="26" fill="url(#lp-pond-${id})"/>
+      <ellipse cx="0" cy="0" rx="84" ry="25" fill="url(#lp-pond-${id})"/>
       <ellipse cx="-14" cy="-6" rx="46" ry="9" fill="#b9f4ff" opacity=".75" stroke="none"/>
       <path class="lp-pond-glint" fill="none" stroke="#fff" stroke-width="4" d="M-38 -2H-6M10 6H36"/>
     </g>
 
-    <!-- Distant friendly bear waving beside the ridge trail -->
-    ${friendlyBear(992, 368, 0.94)}
-    <!-- Tiny warning sign next to bear -->
-    <g transform="translate(1048 402) rotate(7)">
-      <line x1="0" y1="0" x2="0" y2="30" stroke="#5a392a" stroke-width="5"/>
+    ${friendlyBear(968, 388, 0.94)}
+    <g transform="translate(1038 398) rotate(7)">
+      <line x1="0" y1="0" x2="0" y2="32" stroke="#5a392a" stroke-width="5"/>
       <rect x="-15" y="-22" width="30" height="22" rx="4" fill="#ffe29a"/>
-      <text x="0" y="-6" text-anchor="middle" stroke="none" fill="#b82920" style="font: 800 17px/1 Nunito, sans-serif;">!</text>
+      <text x="0" y="-6" text-anchor="middle" stroke="none" fill="#b82920" style="font: 800 17px/1 Nunito, system-ui, sans-serif;">!</text>
     </g>
 
-    <!-- Winding dotted trail leading up to the summit pennant -->
+    ${goldenWaysideShrine(614, 378)}
+
+    <path class="lp-foreground" fill="#b9e452"
+      d="M-120 560C140 525 260 500 370 478C480 456 580 488 720 506C860 524 1010 504 1160 478C1240 464 1320 452 1400 444V760H-120Z"/>
+    <path stroke="none" fill="#95c93f"
+      d="M-120 620C200 580 440 600 720 628C960 650 1180 610 1400 580V760H-120Z"/>
+    <path stroke="none" fill="#d8f27b" opacity=".55"
+      d="M-120 560C140 525 260 500 370 478C480 456 580 488 720 506C600 502 480 486 366 500C250 514 120 540 -40 572Z"/>
+
     <path fill="none" stroke="#2d2942" stroke-width="5" stroke-dasharray="10 14"
-      d="M578 468C645 456 765 456 842 426C892 406 916 355 876 318C842 286 890 258 882 224"/>
+      d="M356 478C454 464 532 436 604 406C672 378 764 378 824 334C864 304 886 254 902 200"/>
 
-    <!-- Foreground rolling emerald meadow lifted cleanly above the bottom dispatch bar -->
-    <path fill="#b9e452" d="M-100 455Q210 415 480 475Q710 525 945 468Q1120 422 1380 472V760H-100Z"/>
-    <path stroke="none" fill="#95c93f" d="M-100 530Q280 490 620 538Q880 572 1380 515V760H-100Z"/>
+    ${baseCampSign(148, 512)}
+    ${marmotAndRock(282, 476)}
 
-    <!-- Stylized Gary pointing uphill toward the sun -->
-    ${garyPointing(450, 424, 1.24)}
+    ${garyPointing(410, 415, 1.12, ctx.look)}
 
-    <!-- Framing cel-shaded pines -->
-    ${pineTree(1152, 548, 1.38, '#197562', '#64c95e')}
-    ${pineTree(1224, 578, 1.62, '#136052', '#52b855')}
-    ${pineTree(1078, 576, 1.05, '#20826b', '#75d364')}
-    ${pineTree(236, 540, 1.12, '#1c7c66', '#69cd61')}
-    ${pineTree(96, 562, 1.32, '#156756', '#56bc56')}
+    <g fill="#f7fff0" stroke="none" opacity=".85">
+      <circle cx="68" cy="520" r="3.2"/><circle cx="84" cy="536" r="2.4"/><circle cx="330" cy="512" r="3"/>
+      <circle cx="486" cy="498" r="2.6"/><circle cx="612" cy="526" r="3"/><circle cx="886" cy="500" r="2.5"/>
+    </g>
 
-    ${posterFrameAndStamp(entry, '#151930', '#ffc532', '#fff6df')}
+    ${pineTree(1188, 510, 1.24, '#1c7c66', '#69cd61')}
+    ${pineTree(1252, 544, 1.45, '#156756', '#58bf57')}
+    ${pineTree(1102, 500, 0.92, '#20826b', '#75d364')}
+    ${pineTree(86, 542, 1.18, '#1a6f5b', '#5ec25c')}
+    ${pineTree(190, 562, 0.82, '#21856e', '#70d066')}
+
+    ${posterFrameAndStamp(entry, '#151930', '#ffc532', '#fff6df', ctx.mode)}
   </svg>`;
 }
 
-function stormPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): string {
+/* ── 2. Mt. Blunder: Dramatic Cliff Gorge & Cable Car ──────────────────────── */
+
+function stormPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
+  const leftCliffTop = 'M-90 492L10 472L78 448L146 438L208 452L264 466L320 472L386 468L438 458L452 484L430 506L420 544L438 580L398 630L382 696L370 760H-90Z';
+  const rightCrag = 'M760 760V560L820 470L860 360L905 252L946 160L986 240L1030 315L1092 350L1160 380L1280 430L1400 452V760Z';
+  const rightLedge = 'M760 760L774 610L792 540L818 486L846 456L884 438L940 426L1004 422L1072 430L1150 444L1240 458L1400 466V760Z';
+  const bridge = ropeBridge(442, 462, 850, 446, 12.5);
+
   return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
       <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#2b235e"/>
-        <stop offset="28%" stop-color="#694da6"/>
-        <stop offset="48%" stop-color="#d67892"/>
-        <stop offset="68%" stop-color="#ffc1a0"/>
-        <stop offset="100%" stop-color="#ffe5be"/>
+        <stop offset="0%" stop-color="#211b4e"/>
+        <stop offset="28%" stop-color="#5d458f"/>
+        <stop offset="50%" stop-color="#cd6e91"/>
+        <stop offset="72%" stop-color="#ffb598"/>
+        <stop offset="100%" stop-color="#ffe7c2"/>
       </linearGradient>
       <radialGradient id="lp-glow-${id}" cx="50%" cy="50%" r="55%">
         <stop offset="0%" stop-color="#ffe76e" stop-opacity=".65"/>
         <stop offset="100%" stop-color="#ffe76e" stop-opacity="0"/>
       </radialGradient>
+      <linearGradient id="lp-gorge-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#352c5c" stop-opacity=".25"/>
+        <stop offset="100%" stop-color="#14142c" stop-opacity=".82"/>
+      </linearGradient>
     </defs>
 
-    <!-- Twilight violet-to-coral storm sky -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
 
-    <!-- Subtle twilight stars -->
-    <g fill="#fff8d6" stroke="none" opacity=".75">
+    <g fill="#fff8d6" stroke="none" opacity=".72">
       <circle cx="152" cy="112" r="2.8"/>
       <circle cx="290" cy="78" r="2.1"/>
       <circle cx="430" cy="138" r="2.4"/>
@@ -338,14 +750,86 @@ function stormPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): stri
       <circle cx="1220" cy="184" r="1.9"/>
     </g>
 
-    <!-- Distant jagged violet peaks -->
-    <path fill="#524680" stroke="none"
-      d="M-100 430L100 270L250 350L430 240L620 365L765 255L940 375L1110 245L1380 375V760H-100Z"/>
-    <path fill="#fff3fa" opacity=".45" stroke="none"
-      d="M430 240L478 290L446 282L432 298L416 278L394 286ZM1110 245L1154 291L1122 283L1106 297L1088 277Z"/>
+    ${variantDetails('storm', ctx.variant)}
 
-    <!-- Glowing thundercloud & pulsing lightning bolt -->
-    <g transform="translate(970 142)">
+    <path fill="#4d447d" stroke="none"
+      d="M-100 438L88 328L230 390L392 298L530 402L682 342L822 418L962 326L1120 408L1242 340L1420 420V760H-100Z"/>
+    <path fill="#fff3fa" opacity=".42" stroke="none"
+      d="M392 298L436 346L406 336L392 352L376 332L356 340ZM962 326L1006 370L978 360L962 376L946 356L924 364Z"/>
+
+    <g class="lp-gale-streak" fill="#f5e7ff" stroke="none" opacity=".34">
+      <path d="M934 262C790 278 660 294 500 304C668 302 808 290 944 274Z"/>
+    </g>
+    <g class="lp-gale-streak" fill="#ffe9f4" stroke="none" opacity=".3" style="animation-delay:-.8s">
+      <path d="M1180 336C1010 350 850 362 676 368C858 376 1028 366 1192 350Z"/>
+    </g>
+    <g class="lp-gale-streak" fill="#efe4ff" stroke="none" opacity=".26" style="animation-delay:-1.6s">
+      <path d="M1080 214C948 226 824 238 690 246C832 252 960 244 1092 230Z"/>
+    </g>
+    <g class="lp-gale-streak" fill="#fff0dc" stroke="none" opacity=".24" style="animation-delay:-.4s">
+      <path d="M900 402C790 412 690 420 580 424C700 430 806 424 912 412Z"/>
+    </g>
+
+    <!-- Distant spire anchoring the diagonal cable car -->
+    <path fill="#8e84b7" d="M1072 432L1138 272L1210 92L1256 228L1372 398V620H1060Z"/>
+    <path stroke="none" fill="#c8c0e4" opacity=".7" d="M1210 92L1256 228L1224 208L1206 244L1188 202L1158 218Z"/>
+
+    <!-- Diagonal cable car tower, cable and swinging vintage gondola -->
+    <g class="lp-cable-tower">
+      <path fill="#2b2745" d="M70 446L94 184H110L136 446ZM92 220L114 220M86 286L120 286M80 352L126 352M76 414L130 414"/>
+      <path fill="none" stroke="#2b2745" stroke-width="4" d="M92 220L120 286M114 220L86 286M86 286L126 352M120 286L80 352"/>
+      <circle cx="102" cy="184" r="9" fill="#4a446b"/>
+    </g>
+    <path fill="none" stroke="#151930" stroke-width="4.5" d="M102 186Q650 172 1210 92"/>
+    <path fill="none" stroke="#e4def7" stroke-width="1.6" opacity=".55" d="M108 181Q650 166 1206 87"/>
+    <g class="lp-cable-car" transform="translate(566 162)">
+      <line x1="0" y1="-8" x2="0" y2="36" stroke="#151930" stroke-width="4"/>
+      <rect x="-10" y="-9" width="20" height="10" rx="4" fill="#37314f"/>
+      <path fill="#d64535" d="M-38 42Q0 20 38 42L34 52H-34Z"/>
+      <rect x="-32" y="50" width="64" height="44" rx="7" fill="#fff2d4"/>
+      <rect x="-32" y="66" width="64" height="9" fill="#d64535" stroke="none"/>
+      <rect x="-21" y="56" width="17" height="7" rx="2" fill="#7fb4c9"/>
+      <rect x="4" y="56" width="17" height="7" rx="2" fill="#7fb4c9"/>
+      <path fill="none" stroke="#151930" stroke-width="2.5" d="M-34 94H34M-24 94Q-18 102 -12 94M12 94Q18 102 24 94"/>
+    </g>
+
+    <!-- Misty chasm between the two cliffs -->
+    <path fill="#191734" opacity=".62" stroke="none" d="M418 460L824 444L856 760H384Z"/>
+    <path fill="url(#lp-gorge-${id})" stroke="none" d="M430 470Q620 448 806 458V760H420Z"/>
+    <g fill="#f8e6f4" stroke="none">
+      <ellipse cx="620" cy="470" rx="118" ry="10" opacity=".22"/>
+      <ellipse cx="548" cy="518" rx="78" ry="8" opacity=".18"/>
+      <ellipse cx="700" cy="546" rx="92" ry="9" opacity=".15"/>
+    </g>
+
+    <!-- Left steep dark-slate cliff -->
+    <path fill="#333a5e" d="${leftCliffTop}"/>
+    <path fill="#4b5580" stroke="none" d="M-90 492L10 472L78 448L146 438L208 452L264 466L320 472L386 468L438 458L452 484L428 506L376 490L300 486L224 470L150 466L74 482L0 506Z"/>
+    <path fill="#252a45" stroke="none" d="M370 760L382 696L398 630L438 580L420 544L430 506L452 484L438 458L438 520L418 558L432 592L402 642L390 702L382 760Z"/>
+    <path fill="none" stroke="#6f7ba8" stroke-width="2.5" opacity=".55" d="M74 476L128 512L104 556M210 472L254 512L226 566M300 486L340 532"/>
+
+    <!-- Right jagged snow-capped crag and goat ledge -->
+    <path fill="#6e6b99" d="${rightCrag}"/>
+    <path stroke="none" fill="#403d68" d="M946 160L986 240L1030 315L1092 350L1160 380L1280 430L1400 452V760H962L904 560L860 400L895 292L918 230Z"/>
+    <path fill="#edf7ff" d="M858 300L905 252L946 160L986 240L1018 300L986 274L964 300L942 248L918 284L896 260Z"/>
+    <path stroke="none" fill="#b4e0ff" d="M946 160L986 240L1018 300L992 278L970 292L946 214Z"/>
+    <path class="lp-foreground" fill="#3f466b" d="${rightLedge}"/>
+    <path fill="#d6f0ff" d="M808 474Q858 438 940 430Q1014 422 1090 432Q1180 446 1260 456L1400 464L1400 476Q1230 468 1088 452Q990 442 900 454Q850 462 812 484Z"/>
+    <path stroke="none" fill="#9bc9e4" opacity=".7" d="M910 444L992 438L1002 446L918 452ZM1068 442L1150 452L1146 460L1064 450Z"/>
+
+    ${shinyCoin(642, 524)}
+    ${bridge}
+
+    <path fill="none" stroke="#1e1c38" stroke-width="5" stroke-dasharray="10 14"
+      d="M326 474C368 468 408 462 440 462M854 446C892 430 924 388 938 320C946 276 948 232 946 196"/>
+
+    ${alpineGoat(1038, 389, 0.92)}
+
+    <g transform="translate(1224 316)">
+      ${hangingHive(0, 0)}
+    </g>
+
+    <g transform="translate(918 118)">
       <ellipse class="lp-cloud-glow" cx="-8" cy="36" rx="145" ry="90" fill="url(#lp-glow-${id})" stroke="none"/>
       <g class="lp-lightning">
         <path fill="#ffe84a" d="M-24 22L-58 84H-28L-48 142L24 68H-8L14 22Z"/>
@@ -354,71 +838,42 @@ function stormPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): stri
         d="M-92 34C-145 30 -116 -38 -76 -26C-64 -92 22 -94 46 -44Q96 -52 94 -12C146 -6 122 44 74 36Z"/>
       <path stroke="none" fill="#635c94" opacity=".65"
         d="M-74 -20C-58 -72 16 -76 38 -34Q78 -42 82 -10C40 -26 -24 -24 -74 -20Z"/>
-      <!-- Grumpy storm cloud face -->
       <path fill="none" stroke="#151930" stroke-width="5" d="M-36 -24L-10 -12M36 -24L10 -12"/>
       <path fill="none" stroke="#fff7b8" stroke-width="5" d="M-22 -9v4M22 -9v4"/>
       <path fill="none" stroke="#151930" stroke-width="4.5" d="M-16 14Q0 -2 16 14"/>
     </g>
 
-    <!-- Whipping red summit pennant -->
-    <g transform="translate(822 188)">
-      <line x1="0" y1="68" x2="0" y2="-46" stroke="#151930" stroke-width="6"/>
-      <g class="lp-pennant-wind">
-        <path fill="#ff5042" d="M0 -44Q-32 -36 -74 -46L-58 -22L-76 -6Q-34 2 0 -8Z"/>
-      </g>
+    ${garyWindy(290, 405, 1.12, ctx.look)}
+
+    <g transform="translate(168 456) rotate(7)">
+      <path fill="#323756" d="M-26 0L-14 -22L16 -20L28 2Z"/>
+      <path fill="#d6f0ff" stroke="none" d="M-14 -21L-6 -12L8 -16L16 -20Z"/>
+    </g>
+    <g transform="translate(870 430) rotate(-8)">
+      <path fill="#323756" d="M-22 0L-10 -20L16 -18L24 2Z"/>
+      <path fill="#d6f0ff" stroke="none" d="M-10 -19L-2 -10L10 -14L16 -18Z"/>
     </g>
 
-    <!-- Main jagged snow-capped alpine spire -->
-    <path fill="#7c77a6" d="M310 615L565 398L632 418L762 252L822 192L946 348L1020 308L1290 520V740H280Z"/>
-    <path stroke="none" fill="#464378" d="M822 192L946 348L1020 308L1290 520V740H885L812 355L856 380Z"/>
-    <!-- Snow cap & ice sheen -->
-    <path fill="#edf7ff" d="M678 364L762 252L822 192L922 322L870 292L844 326L806 276L774 316L756 290Z"/>
-    <path stroke="none" fill="#b4e0ff" d="M822 192L922 322L870 292L850 316L818 260Z"/>
+    ${windBentPine(62, 482, 1.12, '#244a63', '#eef7ff', '#2f273b')}
+    ${windBentPine(1256, 472, 1.44, '#1f4059', '#e6f4ff', '#2a2336')}
+    ${windBentPine(1148, 464, 0.82, '#2c5572', '#f0f9ff', '#342b42')}
 
-    <!-- Grounded frosted ice ledge / crag supporting the goat -->
-    <g>
-      <path fill="#4d5787" d="M884 434L928 408L1092 418L1285 460V540L868 508Z"/>
-      <path fill="#d6f0ff" d="M872 432Q958 406 1092 414L1290 448L1275 462Q1072 436 886 450Z"/>
-      <path stroke="none" fill="#ffffff" opacity=".78" d="M928 423L1018 417L1030 425L938 432ZM1060 419L1136 426L1134 433L1058 426Z"/>
-    </g>
-
-    <!-- Winding dotted ridge trail -->
-    <path fill="none" stroke="#1e1c38" stroke-width="5" stroke-dasharray="10 14"
-      d="M578 474C655 452 795 436 812 392C828 350 880 328 826 278C798 252 826 230 822 208"/>
-
-    <!-- Defiant mountain goat on a rocky crag -->
-    ${alpineGoat(1014, 384, 0.98)}
-
-    <!-- Hanging beehive on the upper right alpine branch -->
-    ${hangingHive(1188, 305)}
-
-    <!-- Foreground snowy ground slope lifted cleanly above the bottom dispatch bar -->
-    <path fill="#d8efff" d="M-100 462Q220 424 490 482Q745 534 965 474Q1145 426 1380 476V760H-100Z"/>
-    <path stroke="none" fill="#a8d1f0" d="M-100 536Q320 486 680 532Q980 564 1380 510V760H-100Z"/>
-
-    <!-- Gary trudging uphill against the gale -->
-    ${garyWindy(448, 426, 1.22)}
-
-    <!-- Snow-capped pines framing the edges -->
-    ${pineTree(1168, 548, 1.36, '#2d4b73', '#eef7ff', '#3a2d45')}
-    ${pineTree(1234, 578, 1.6, '#223a5e', '#e1f2ff', '#30253c')}
-    ${pineTree(1096, 574, 0.98, '#365884', '#eef7ff', '#3a2d45')}
-    ${pineTree(230, 544, 1.1, '#2d4b73', '#eef7ff', '#3a2d45')}
-    ${pineTree(96, 566, 1.3, '#28456b', '#e7f4ff', '#33283d')}
-
-    ${posterFrameAndStamp(entry, '#151930', '#ffc532', '#fff6df')}
+    ${posterFrameAndStamp(entry, '#151930', '#ffc532', '#fff6df', ctx.mode)}
   </svg>`;
 }
 
-function glacierPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): string {
+/* ── 3. Mt. Wipeout: 1970s Retro Alpine Ski-Resort Action Poster ───────────── */
+
+function glacierPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
   return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
       <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#111d42"/>
-        <stop offset="32%" stop-color="#1e4472"/>
-        <stop offset="68%" stop-color="#53acc8"/>
+        <stop offset="0%" stop-color="#0e1738"/>
+        <stop offset="34%" stop-color="#1b3d6a"/>
+        <stop offset="70%" stop-color="#4aa3c6"/>
         <stop offset="100%" stop-color="#c9f3f8"/>
       </linearGradient>
       <linearGradient id="lp-aurora-${id}" x1="0" y1="0" x2="1" y2="1">
@@ -426,102 +881,182 @@ function glacierPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): st
         <stop offset="52%" stop-color="#6ee8ff" stop-opacity=".68"/>
         <stop offset="100%" stop-color="#9a6bff" stop-opacity=".75"/>
       </linearGradient>
+      <linearGradient id="lp-snowchute-${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#f4fcff"/>
+        <stop offset="60%" stop-color="#d7f2ff"/>
+        <stop offset="100%" stop-color="#b4e4fa"/>
+      </linearGradient>
     </defs>
 
-    <!-- Polar glacier twilight sky -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
 
-    <!-- Shimmering stars -->
-    <g fill="#fff8d6" stroke="none" opacity=".8">
-      <circle cx="140" cy="96" r="2.8"/>
-      <circle cx="320" cy="72" r="2.2"/>
-      <circle cx="510" cy="118" r="2.5"/>
-      <circle cx="715" cy="74" r="2.6"/>
-      <circle cx="940" cy="88" r="3"/>
-      <circle cx="1165" cy="112" r="2.6"/>
+    <g fill="#fff8d6" stroke="none" opacity=".78">
+      <circle cx="140" cy="92" r="2.8"/>
+      <circle cx="318" cy="68" r="2.2"/>
+      <circle cx="508" cy="112" r="2.5"/>
+      <circle cx="712" cy="70" r="2.6"/>
+      <circle cx="942" cy="84" r="3"/>
+      <circle cx="1166" cy="106" r="2.6"/>
+      <circle cx="1238" cy="188" r="2"/>
     </g>
 
-    <!-- Undulating Aurora Borealis ribbons -->
-    <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".62"
-      d="M-40 245Q220 96 480 185T1020 132Q1180 96 1340 165L1340 250Q1150 185 960 225T440 278Q180 210 -40 315Z"/>
-    <path stroke="none" fill="#4cf5b5" opacity=".32"
-      d="M80 180Q340 72 620 154T1190 92L1220 156Q940 202 640 218T110 242Z"/>
+    <g class="lp-aurora">
+      <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".62"
+        d="M-60 238Q190 92 452 176T1004 122Q1176 86 1340 156L1340 244Q1154 178 962 218T436 272Q176 204 -60 308Z"/>
+    </g>
+    <g class="lp-aurora" style="animation-delay:-3.5s">
+      <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".42"
+        d="M64 176Q314 66 592 148T1160 82L1190 146Q922 196 620 212T96 238Z"/>
+    </g>
+    <g class="lp-aurora" style="animation-delay:-6s">
+      <path fill="#7ff5cf" opacity=".22" stroke="none"
+        d="M180 132Q430 42 720 106T1280 64L1280 118Q980 150 690 160T204 184Z"/>
+    </g>
 
-    <!-- Distant jagged icy peaks -->
+    ${variantDetails('glacier', ctx.variant)}
+
     <path fill="#315880" stroke="none"
-      d="M-100 435L110 265L270 355L470 225L650 350L830 230L1040 360L1210 255L1390 365V760H-100Z"/>
+      d="M-120 444L104 278L272 360L476 228L656 356L838 236L1044 366L1216 258L1420 370V760H-120Z"/>
     <path fill="#e3f7ff" opacity=".55" stroke="none"
-      d="M470 225L516 280L486 270L468 288L448 268ZM830 230L878 282L848 272L830 288L812 268Z"/>
+      d="M476 228L522 284L492 274L474 292L454 272ZM838 236L886 288L856 278L838 294L820 274ZM1044 366L1084 410L1058 402L1044 416L1028 398Z"/>
 
-    <!-- Whipping summit pennant -->
-    <g transform="translate(840 176)">
-      <line x1="0" y1="68" x2="0" y2="-46" stroke="#151930" stroke-width="6"/>
+    <!-- Distant crystalline cyan peak behind the ski chute -->
+    <path fill="#66b3d6" d="M700 620L858 392L936 240L1004 166L1084 286L1146 394L1270 520V740H660Z"/>
+    <path stroke="none" fill="#32739c" d="M1004 166L1084 286L1146 394L1270 520V740H1052L964 520L920 360Z"/>
+    <path fill="#f2fcff" d="M922 286L1004 166L1058 258L1024 238L1000 276L976 226L950 262Z"/>
+    <g transform="translate(1004 166)">
+      <line x1="0" y1="0" x2="0" y2="-52" stroke="#151930" stroke-width="6"/>
       <g class="lp-pennant-wind">
-        <path fill="#ff5042" d="M0 -44Q-32 -36 -74 -46L-58 -22L-76 -6Q-34 2 0 -8Z"/>
+        <path fill="#ff5042" d="M0 -50Q-28 -42 -62 -52L-48 -30L-64 -14Q-30 -6 0 -16Z"/>
       </g>
     </g>
 
-    <!-- Main crystalline cyan glacier spire -->
-    <path fill="#66b3d6" d="M310 610L560 390L645 410L776 238L840 180L964 338L1035 298L1300 515V740H280Z"/>
-    <path stroke="none" fill="#32739c" d="M840 180L964 338L1035 298L1300 515V740H890L820 348L868 372Z"/>
-    <path fill="#f2fcff" d="M685 352L776 238L840 180L934 312L884 282L856 318L820 266L786 308L768 280Z"/>
-
-    <!-- Steaming Hot-Spring Geyser plume in the midground -->
-    <g transform="translate(1038 452)">
-      <ellipse cx="0" cy="8" rx="46" ry="14" fill="#d98a4a"/>
-      <ellipse cx="0" cy="6" rx="22" ry="7" fill="#46c8e8"/>
-      <path stroke="none" fill="#e8fbff" opacity=".82"
-        d="M-16 4Q-26 -72 -38 -148Q-10 -178 16 -166Q42 -176 46 -134Q30 -64 16 4Z"/>
-      <circle cx="-18" cy="-164" r="24" fill="#f2fdff" opacity=".88" stroke="none"/>
-      <circle cx="14" cy="-178" r="30" fill="#ffffff" opacity=".88" stroke="none"/>
-      <circle cx="38" cy="-152" r="20" fill="#dff8ff" opacity=".82" stroke="none"/>
+    <!-- Derelict vintage ski-lift tower and hanging chairs stretching toward the distant spire -->
+    <g class="lp-ski-lift">
+      <path fill="none" stroke="#151930" stroke-width="3.6" d="M-20 236L116 208L1004 166"/>
+      <path fill="#1c2f52" d="M98 326L108 208H122L134 326ZM106 232H124M103 266H128M100 300H131"/>
+      <path fill="none" stroke="#1c2f52" stroke-width="3.8" d="M108 232L122 266M122 232L103 266M103 266L128 300M122 266L100 300"/>
+      <circle cx="115" cy="206" r="8" fill="#2e4e78"/>
+      <g transform="translate(268 201)">
+        <line x1="0" y1="0" x2="0" y2="24" stroke="#1c2f52" stroke-width="3.5"/>
+        <path fill="#1c2f52" d="M-15 24H15L11 40H-11Z"/>
+        <path fill="none" stroke="#1c2f52" stroke-width="3" d="M-11 40V50H11V40"/>
+      </g>
+      <g transform="translate(566 187)">
+        <line x1="0" y1="0" x2="0" y2="22" stroke="#1c2f52" stroke-width="3.5"/>
+        <path fill="#1c2f52" d="M-13 22H13L9 37H-9Z"/>
+        <path fill="none" stroke="#1c2f52" stroke-width="3" d="M-9 37V46H9V37"/>
+      </g>
+      <g transform="translate(174 252) rotate(-3)">
+        <rect x="-38" y="-13" width="76" height="26" rx="4" fill="#f6d58a"/>
+        <text x="0" y="4" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 9px/1 Nunito, system-ui, sans-serif; letter-spacing: .8px;">OUT OF ORDER</text>
+      </g>
     </g>
 
-    <!-- Giant rolling snowball cresting the glacier ridge -->
-    <g transform="translate(690 388)">
-      <circle r="44" fill="#f5fbff"/>
-      <path stroke="none" fill="#c7e5f7" d="M-24 22A42 42 0 0 0 40 -12A44 44 0 0 1 -30 30Z"/>
-      <path fill="none" stroke="#8cb9d6" stroke-width="4" d="M-18 -14Q2 -22 18 -6M-12 10Q8 16 22 4"/>
+    <!-- Sweeping S-curve ski chute plunging from upper-left to the ramp -->
+    <path class="lp-ski-chute" fill="url(#lp-snowchute-${id})"
+      d="M-100 220C20 270 130 330 230 390C310 438 370 460 430 452C470 446 500 424 526 400L590 436C552 482 494 512 424 514C346 516 264 478 180 426C98 374 4 316 -100 274Z"/>
+    <path fill="none" stroke="#9cd6ee" stroke-width="4" opacity=".75"
+      d="M-92 266C26 314 114 364 196 416C272 464 350 502 424 498C486 494 536 460 572 430"/>
+    <path stroke="none" fill="#ffffff" opacity=".68"
+      d="M-80 240C34 288 138 344 230 398C300 438 356 458 414 454C386 472 330 462 260 422C170 370 66 314 -60 262Z"/>
+
+    <!-- Giant growing snowball barreling down the upper-left slope -->
+    <g class="lp-snowball" transform="translate(194 354)">
+      <path fill="none" stroke="#fff8ec" stroke-width="4" stroke-linecap="round" opacity=".8"
+        d="M-104 -90C-70 -62 -38 -38 -8 -24M-126 -62C-94 -42 -66 -24 -42 -12M-92 -112C-66 -86 -42 -62 -22 -42"/>
+      <g fill="#fff7e2" stroke="none">
+        <circle cx="-96" cy="-80" r="7"/><circle cx="-118" cy="-92" r="4.5"/><circle cx="-74" cy="-112" r="5"/>
+        <circle cx="38" cy="18" r="5"/><circle cx="48" cy="2" r="3.5"/>
+      </g>
+      <circle r="34" fill="#f5fbff"/>
+      <path stroke="none" fill="#c7e5f7" d="M-18 17A34 34 0 0 0 31 -10A34 34 0 0 1 -23 24Z"/>
+      <path fill="none" stroke="#8cb9d6" stroke-width="3.2" d="M-14 -11Q2 -18 15 -5M-10 9Q7 14 18 3M-4 -24Q5 -27 12 -22"/>
     </g>
 
-    <!-- Winding dotted ridge trail -->
-    <path fill="none" stroke="#1b2645" stroke-width="5" stroke-dasharray="10 14"
-      d="M578 474C655 452 795 436 812 392C828 350 880 328 836 278C808 252 840 226 840 202"/>
+    <!-- Diagonal red & cyan slalom gates lining the chute (clear of the snowball and Nimbus cushion) -->
+    ${slalomGate(88, 318, 26, '#e0453b')}
+    ${slalomGate(268, 434, 22, '#1fc6d4')}
+    ${slalomGate(348, 466, 8, '#e0453b')}
 
-    <!-- Foreground snowy glacier slope -->
-    <path fill="#e3f7ff" d="M-100 462Q220 424 490 482Q745 534 965 474Q1145 426 1380 476V760H-100Z"/>
-    <path stroke="none" fill="#b4ddf0" d="M-100 536Q320 486 680 532Q980 564 1380 510V760H-100Z"/>
+    <!-- Glossy icy launch ramp lip -->
+    <path fill="#8fd8f2" d="M352 494Q430 462 526 404L586 438Q500 506 410 520Z"/>
+    <path fill="#eafcff" d="M366 488Q438 456 520 410L550 424Q474 474 400 498Z"/>
+    <path fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".9"
+      d="M378 480Q438 452 504 414M396 490Q446 468 492 440"/>
 
-    <!-- Springy Nimbus Cloud cushion launching Gary! -->
-    <g transform="translate(454 456)">
-      <path fill="#ffd966" d="M-76 12Q-82 -14 -50 -16Q-38 -42 0 -40Q36 -40 48 -16Q80 -14 74 12Q72 34 38 34H-42Q-76 34 -76 12Z"/>
-      <path fill="#fffcf2" d="M-68 10Q-72 -10 -46 -12Q-34 -34 0 -32Q30 -32 42 -12Q68 -10 64 10Q62 26 34 26H-38Q-68 26 -68 10Z"/>
+    <!-- Foreground glacier bank spanning edge-to-edge cleanly under the chute -->
+    <path class="lp-foreground" fill="#e3f7ff"
+      d="M-120 554C40 536 160 556 290 540C350 532 376 528 400 520C460 492 520 506 590 520C680 538 760 500 840 486C920 472 990 452 1060 456C1150 462 1240 472 1400 462V760H-120Z"/>
+    <path stroke="none" fill="#b4ddf0"
+      d="M-120 626C140 606 380 628 806 584C1000 562 1180 540 1400 552V760H-120Z"/>
+    <path stroke="none" fill="#ffffff" opacity=".65"
+      d="M430 512C520 492 640 516 760 502C860 490 960 460 1060 458C950 474 858 498 760 512C630 528 520 512 430 528Z"/>
+
+    <!-- Erupting hot-spring geyser on the right snowbank -->
+    <g transform="translate(1068 454)">
+      <ellipse cx="0" cy="4" rx="43" ry="13" fill="#c86b3f"/>
+      <ellipse cx="0" cy="2" rx="30" ry="8.5" fill="#f0a06c"/>
+      <ellipse cx="0" cy="1" rx="21" ry="6" fill="#45c9e8"/>
+      <g class="lp-steam">
+        <path stroke="none" fill="#eafbff" opacity=".78"
+          d="M-14 0Q-24 -66 -36 -136Q-10 -164 14 -152Q40 -160 43 -122Q28 -58 15 0Z"/>
+        <circle cx="-17" cy="-150" r="22" fill="#f2fdff" opacity=".85" stroke="none"/>
+        <circle cx="14" cy="-164" r="28" fill="#ffffff" opacity=".86" stroke="none"/>
+        <circle cx="38" cy="-138" r="18" fill="#dff8ff" opacity=".8" stroke="none"/>
+        <circle cx="-4" cy="-196" r="13" fill="#ffffff" opacity=".65" stroke="none"/>
+      </g>
     </g>
 
-    <!-- Gary bouncing cheerfully above the Nimbus cloud -->
-    ${garyPointing(450, 384, 1.18)}
+    ${hikerSnowman(1190, 466, 0.9)}
 
-    <!-- Snow-laden glacier pines framing the edges -->
-    ${pineTree(1168, 548, 1.36, '#1f5e6e', '#f2fcff', '#2d394f')}
-    ${pineTree(1234, 578, 1.6, '#184a5c', '#e6f8ff', '#242e42')}
-    ${pineTree(1096, 574, 0.98, '#286d7d', '#f2fcff', '#2d394f')}
-    ${pineTree(230, 544, 1.1, '#1f5e6e', '#f2fcff', '#2d394f')}
-    ${pineTree(96, 566, 1.3, '#1a5063', '#e8f9ff', '#263147')}
+    <!-- Springy golden-rimmed Nimbus Cloud cushion + dotted launch arc -->
+    ${nimbusCushion(465, 425)}
+    <path fill="none" stroke="#151930" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 13" opacity=".72"
+      d="M466 392C478 364 494 344 518 332"/>
+    <path fill="none" stroke="#fff6df" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="2 12" opacity=".85"
+      d="M468 390C480 362 496 342 520 330"/>
 
-    ${posterFrameAndStamp(entry, '#151930', '#4cf5b5', '#fff6df')}
+    ${garySledding(520, 340, 1.12, ctx.look)}
+
+    <!-- Sharp faceted framing ice spires & snow-crusted spruces -->
+    ${iceSpireCluster(58, 560, 1.04)}
+    ${iceSpireCluster(1292, 548, 1.0)}
+    ${snowSpruce(24, 528, 1.18, '#1f5e6e', '#f2fcff', '#2d394f')}
+    ${snowSpruce(1352, 516, 1.32, '#184a5c', '#e6f8ff', '#242e42')}
+    ${snowSpruce(1276, 494, 0.86, '#286d7d', '#f2fcff', '#2d394f')}
+
+    ${posterFrameAndStamp(entry, '#151930', '#4cf5b5', '#fff6df', ctx.mode)}
   </svg>`;
 }
 
-const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>) => string> = {
+/* ── Public poster renderer & small inline icon exports ────────────────────── */
+
+const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: PosterEntry, ctx: PosterContext) => string> = {
   sunny: sunnyPoster,
   storm: stormPoster,
   glacier: glacierPoster,
 };
 
 /** Render a full-bleed vintage travel-poster SVG for a mountain loading screen. */
-export function renderLevelPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'posterTheme' | 'altitudeM'>): string {
+export function renderLevelPoster(
+  entry: Pick<LevelEntry, 'id' | 'name' | 'posterTheme' | 'altitudeM'>,
+  opts?: LevelPosterOptions,
+): string {
+  const skinId = opts?.skinId ?? 'classic';
+  const look: GaryLook = {
+    skinId,
+    swatch: getSkinSwatch(skinId),
+    recipe: SKIN_RECIPES[skinId],
+  };
+  const ctx: PosterContext = {
+    skinId,
+    mode: opts?.mode ?? 'casual',
+    variant: normalizeVariant(opts?.variant),
+    look,
+  };
   const build = POSTER_BUILDERS[entry.posterTheme] ?? POSTER_BUILDERS.sunny;
-  return build(entry);
+  return build(entry, ctx);
 }
 
 /** Tiny inline beanie badge for Gary's quote sticky note on the Heaven HR dispatch slip. */
