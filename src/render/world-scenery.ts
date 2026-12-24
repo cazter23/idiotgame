@@ -26,9 +26,11 @@ import {
   makeCloud,
   makeFlowers,
   makeGrassTuft,
+  makeIceSpire,
   makeMarmot,
   makeRock,
   makeSign,
+  makeSkiFence,
   makeSnowDrift,
   makeSnowyRock,
   makeStump,
@@ -147,6 +149,7 @@ function pickBackdropProp(
   theme: LevelVisualTheme,
 ): { obj: THREE.Object3D; spin: boolean; isClutter: boolean } | null {
   const autumn = theme === 'autumn-storm';
+  const glacier = theme === 'glacier-aurora';
   let obj: THREE.Object3D;
   let spin = true;
   let isClutter = farBack;
@@ -154,6 +157,45 @@ function pickBackdropProp(
     // Keep pure flat ice free of rooted trees/bushes; frame only the far back fringe with frosted rocks & drifts.
     if (z > -4.6) return null;
     obj = roll < 0.65 ? makeSnowyRock(0.75 + r() * 0.75, idx, style) : makeSnowDrift(0.85 + r() * 0.65, style);
+  } else if (glacier) {
+    // Glacier-aurora: ski-resort pines & snow fences in Act 1, jagged ice crystal spires in Acts 2–3.
+    if (biome === 'meadow') {
+      if (roll < 0.38) obj = makeTree(0.95 + r() * 0.7, 0.28 + r() * 0.08, 'pine', idx, style, theme);
+      else if (roll < 0.54) obj = makeTree(0.85 + r() * 0.55, 0.28 + r() * 0.08, 'frosted', idx, style, theme);
+      else if (roll < 0.68) {
+        obj = makeSkiFence(0.88 + r() * 0.32, style);
+        spin = false;
+      } else if (roll < 0.87) obj = makeSnowyRock(0.7 + r() * 0.75, idx, style);
+      else {
+        obj = makeSnowDrift(0.85 + r() * 0.65, style);
+        isClutter = true;
+      }
+    } else if (biome === 'alpine') {
+      if (roll < 0.28) {
+        obj = makeWindswept(makeTree(0.8 + r() * 0.6, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.07 + r() * 0.09, r);
+        spin = false;
+      } else if (roll < 0.58) {
+        obj = makeIceSpire(0.78 + r() * 0.62, idx, style);
+      } else if (roll < 0.82) obj = makeSnowyRock(0.75 + r() * 0.85, idx, style);
+      else {
+        obj = makeSnowDrift(0.9 + r() * 0.65, style);
+        isClutter = true;
+      }
+    } else {
+      if (roll < 0.2) {
+        obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28, 'dead', idx, style, theme), 0.1 + r() * 0.12, r);
+        spin = false;
+      } else if (roll < 0.34) {
+        obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.06 + r() * 0.08, r);
+        spin = false;
+      } else if (roll < 0.64) {
+        obj = makeIceSpire(0.85 + r() * 0.7, idx, style);
+      } else if (roll < 0.84) obj = makeSnowyRock(0.75 + r() * 0.8, idx, style);
+      else {
+        obj = makeSnowDrift(0.9 + r() * 0.7, style);
+        isClutter = true;
+      }
+    }
   } else if (biome === 'meadow') {
     // Lush meadow (or warm autumn highlands on Mt. Blunder).
     if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style, theme);
@@ -397,6 +439,24 @@ function makeFgLowLeaf(scale: number, color: number): THREE.Group {
   return g;
 }
 
+function makeFgIceShard(scale: number): THREE.Group {
+  const g = new THREE.Group();
+  const cols = [0x78dcf4, 0xbef5ff, 0x58c2e2];
+  for (let i = 0; i < 3; i++) {
+    const shard = part(FG_GEO.cone5, cols[i], {
+      outline: false,
+      castShadow: false,
+      emissive: 0x133344,
+    });
+    const h = (0.16 + (i === 1 ? 0.08 : 0)) * scale;
+    shard.scale.set(0.055 * scale, h, 0.045 * scale);
+    shard.position.set((i - 1) * 0.09 * scale, h * 0.42, ((i % 2) - 0.5) * 0.06 * scale);
+    shard.rotation.z = (i - 1) * 0.26;
+    g.add(shard);
+  }
+  return g;
+}
+
 /** Scatter trees, rocks, bushes, ground cover and foreground props by biome behind and in front of the lane. */
 export function scatterScenery(
   sim: Sim,
@@ -408,6 +468,7 @@ export function scatterScenery(
   const r = seededRng(42);
   const theme: LevelVisualTheme = sim.level.visualTheme ?? 'sunny';
   const autumn = theme === 'autumn-storm';
+  const glacier = theme === 'glacier-aurora';
   const clearZones = vignetteClearZones(sim.level);
   const startX = sim.level.start.x;
   const campPineStyle: DecorStyle = { outline: 0.015, ink: biomeInk(biomes.at(startX)), castShadow: true };
@@ -481,7 +542,10 @@ export function scatterScenery(
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
-    if (biome === 'meadow') {
+    if (glacier) {
+      if (r() < 0.55 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.42 + r() * 0.36, driftStyle);
+      else tuft = makeFgPebble(0.7 + r() * 0.45, 0x8ea2b8, true);
+    } else if (biome === 'meadow') {
       tuft =
         r() < 0.5
           ? makeFlowers(1.35 + r() * 0.5, theme)
@@ -508,7 +572,9 @@ export function scatterScenery(
     const fgStyle: DecorStyle = { outline: 0.016, ink: biomeInk(biome), castShadow: true };
     const scale = 0.4 + r() * 0.38;
     let prop: THREE.Object3D;
-    if (biome === 'meadow') {
+    if (glacier) {
+      prop = r() < 0.58 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.18, fgStyle);
+    } else if (biome === 'meadow') {
       prop =
         r() < 0.3
           ? makeBush(0.5 + r() * 0.25, r() < 0.5, autumn ? AUTUMN_BUSH_COLORS[fgIdx % AUTUMN_BUSH_COLORS.length] : undefined, fgStyle)
@@ -529,7 +595,12 @@ export function scatterScenery(
     const biome = biomeNear(x);
     const scale = 0.72 + r() * 0.45;
     let prop: THREE.Object3D;
-    if (biome === 'meadow') {
+    if (glacier) {
+      const pick = r();
+      if (biome !== 'meadow' && pick < 0.34) prop = makeFgIceShard(scale);
+      else if (pick < 0.68) prop = makeFgSnowMound(scale);
+      else prop = makeFgPebble(scale, 0x8fa4b8, true);
+    } else if (biome === 'meadow') {
       const pick = r();
       if (pick < 0.36) prop = makeFgGrassBlades(scale, autumn ? 0xc4933f : 0x78b94a);
       else if (pick < 0.62) prop = makeFgFernTip(scale, autumn ? 0xa9823e : 0x4f9f48);

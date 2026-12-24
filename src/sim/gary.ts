@@ -9,7 +9,17 @@ import { LINES, pickLine } from './lines';
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
 
 /** How he died, so the renderer can pick the right slapstick. */
-export type DeathKind = 'drowned' | 'mauled' | 'spiked' | 'flattened' | 'smitten' | 'splat' | 'flung' | 'zapped' | 'stung';
+export type DeathKind =
+  | 'drowned'
+  | 'mauled'
+  | 'spiked'
+  | 'flattened'
+  | 'snowballed'
+  | 'smitten'
+  | 'splat'
+  | 'flung'
+  | 'zapped'
+  | 'stung';
 
 /** Semantic cue attached to a speech bubble so audio never reverse-matches rendered dialogue text. */
 export type SpeechCue =
@@ -101,6 +111,8 @@ export class Gary {
   /** End time of an active Ice Surf glide and its safe Earth-pillar braking grace. */
   surfingUntil = 0;
   surfBrakeGraceUntil = 0;
+  /** Timestamp of Gary's latest Nimbus Cloud bounce (used for Alley-Oop gust combos). */
+  lastNimbusBounceAt = -1e9;
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
@@ -548,6 +560,7 @@ export class Gary {
     this.featherReadyUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
+    this.lastNimbusBounceAt = -1e9;
     this.deathCause = cause;
     this.deathKind = kind;
     this.deathAt = now;
@@ -597,6 +610,7 @@ export class Gary {
     this.hypedUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
+    this.lastNimbusBounceAt = -1e9;
     this.setState('wander', now);
   }
 
@@ -620,6 +634,7 @@ export class Gary {
     this.hypedUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
+    this.lastNimbusBounceAt = -1e9;
     this.lastGodTouchAt = -1e9;
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
   }
@@ -642,6 +657,7 @@ export class Gary {
     this.hypedUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
+    this.lastNimbusBounceAt = -1e9;
     this.target = null;
     this.diving = false;
     this.frustrationMs = 0;
@@ -684,5 +700,5 @@ export class Gary {
  * not ambush him while he's ignoring it.
  */
 function forgetMs(t: Hazard | null, ms: number) {
-  return t?.kind === 'boulder' ? 0 : ms;
+  return t?.kind === 'boulder' || t?.kind === 'snowball' ? 0 : ms;
 }

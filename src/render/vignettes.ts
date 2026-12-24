@@ -51,6 +51,15 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
       case 'closedBarrier':
         zones.push({ x: p.x, radius: 95 });
         break;
+      case 'brokenSled':
+        zones.push({ x: p.x, radius: 85 });
+        break;
+      case 'slalomGate':
+        zones.push({ x: p.x, radius: 85 });
+        break;
+      case 'hikerSnowman':
+        zones.push({ x: p.x, radius: 90 });
+        break;
     }
   }
   const minX = level.surface[1].x;
@@ -63,6 +72,12 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   }
   for (const bz of level.boulderZones) {
     zones.push({ x: bz.spawn.x + 20, radius: 110 });
+  }
+  for (const sz of level.snowballZones ?? []) {
+    zones.push({ x: sz.spawn.x + 20, radius: 105 });
+  }
+  for (const g of level.geysers ?? []) {
+    zones.push({ x: g.x, radius: 90 });
   }
   for (const st of level.storms) {
     zones.push({ x: st.x - 60, radius: 90 });
@@ -527,6 +542,117 @@ function addClosedBarrier(
   decor.add(g);
 }
 
+function addBrokenSled(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  // Half-buried snapped vintage wooden sled tilted into a snowbank.
+  const deckA = ctx.part(new THREE.BoxGeometry(0.95, 0.08, 0.56), 0xb86a35, opts);
+  deckA.position.set(-0.22, 0.34, 0);
+  deckA.rotation.set(0.18, 0.25, -0.46);
+  const deckB = ctx.part(new THREE.BoxGeometry(0.62, 0.08, 0.54), 0xa45c2c, opts);
+  deckB.position.set(0.48, 0.18, 0.12);
+  deckB.rotation.set(-0.12, -0.32, 0.28);
+  // Red painted ski resort racing stripe across the broken deck.
+  const stripe = ctx.part(new THREE.BoxGeometry(0.86, 0.09, 0.12), 0xd94436, { ...opts, castShadow: false });
+  stripe.position.set(-0.22, 0.35, 0);
+  stripe.rotation.set(0.18, 0.25, -0.46);
+  // Bent steel runner sticking up out of the snow.
+  const runner = ctx.part(new THREE.BoxGeometry(1.1, 0.06, 0.05), 0xcbd5e2, opts);
+  runner.position.set(-0.15, 0.22, 0.26);
+  runner.rotation.set(0.1, 0.2, -0.35);
+  const snowBank = ctx.part(new THREE.SphereGeometry(0.52, 8, 5), 0xf0f7fd, { ...opts, castShadow: false });
+  snowBank.scale.set(1.4, 0.42, 0.9);
+  snowBank.position.set(0.08, 0.1, 0.05);
+  g.add(deckA, deckB, stripe, runner, snowBank);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addSlalomGate(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+  tone = 0xe8483c,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  // Retro ski-resort slalom gate: twin angled poles with a numbered cloth flag between them.
+  const poleL = ctx.part(new THREE.CylinderGeometry(0.045, 0.05, 1.95, 7), tone, opts);
+  poleL.position.set(-0.48, 0.94, 0);
+  poleL.rotation.z = 0.09;
+  const poleR = ctx.part(new THREE.CylinderGeometry(0.045, 0.05, 1.92, 7), tone, opts);
+  poleR.position.set(0.46, 0.92, 0);
+  poleR.rotation.z = -0.14;
+  const pennant = ctx.part(new THREE.BoxGeometry(0.92, 0.56, 0.04), tone, opts);
+  pennant.position.set(0.02, 1.38, 0.01);
+  pennant.rotation.z = -0.04;
+  const stripe = ctx.part(new THREE.BoxGeometry(0.86, 0.14, 0.05), 0xfff4d6, { ...opts, castShadow: false });
+  stripe.position.set(0.02, 1.38, 0.02);
+  stripe.rotation.z = -0.04;
+  g.add(poleL, poleR, pennant, stripe);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
+function addHikerSnowman(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  // 3-tier slightly lopsided snowman wearing hiker boots and a yellow hard hat!
+  const base = ctx.part(new THREE.SphereGeometry(0.44, 10, 8), 0xf3f9ff, opts);
+  base.scale.set(1.06, 0.9, 1.0);
+  base.position.set(0, 0.42, 0);
+  const mid = ctx.part(new THREE.SphereGeometry(0.32, 10, 8), 0xf6fbff, opts);
+  mid.position.set(0.03, 0.96, 0);
+  const head = ctx.part(new THREE.SphereGeometry(0.22, 10, 8), 0xf9fcff, opts);
+  head.position.set(0.05, 1.4, 0);
+  // Hiker boots poking out the bottom.
+  for (const sx of [-0.22, 0.24]) {
+    const boot = ctx.part(new THREE.BoxGeometry(0.2, 0.14, 0.3), 0x5c3a25, opts);
+    boot.position.set(sx, 0.09, 0.24);
+    g.add(boot);
+  }
+  // Carrot nose + coal buttons + scarf.
+  const nose = ctx.part(new THREE.ConeGeometry(0.045, 0.22, 6), 0xf07a22, { ...opts, castShadow: false });
+  nose.position.set(0.05, 1.39, 0.24);
+  nose.rotation.x = Math.PI / 2;
+  const scarf = ctx.part(new THREE.CylinderGeometry(0.24, 0.25, 0.09, 10), 0x3dc4b2, opts);
+  scarf.position.set(0.04, 1.2, 0);
+  // Dented yellow hard hat perched jauntily on top.
+  const dome = ctx.part(new THREE.SphereGeometry(0.22, 9, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4c63b, opts);
+  dome.position.set(0.05, 1.56, 0);
+  dome.rotation.z = -0.14;
+  const brim = ctx.part(new THREE.CylinderGeometry(0.27, 0.29, 0.04, 10), 0xe6b62e, opts);
+  brim.position.set(0.05, 1.56, 0);
+  brim.rotation.z = -0.14;
+  // Twig arms.
+  for (const side of [-1, 1]) {
+    const arm = ctx.part(new THREE.CylinderGeometry(0.025, 0.03, 0.55, 5), 0x6b4b32, { ...opts, castShadow: false });
+    arm.position.set(0.03 + side * 0.42, 1.04, 0);
+    arm.rotation.z = side * -1.15;
+    g.add(arm);
+  }
+  g.add(base, mid, head, nose, scarf, dome, brim);
+  g.position.set(wx, wy - 0.04, wz);
+  decor.add(g);
+}
+
 function addIncidentBoard(
   decor: THREE.Object3D,
   group: THREE.Group,
@@ -722,12 +848,21 @@ export function buildVignettes(
       addOldShrine(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx, p.tone);
     } else if (p.kind === 'closedBarrier') {
       addClosedBarrier(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
+    } else if (p.kind === 'brokenSled') {
+      addBrokenSled(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
+    } else if (p.kind === 'slalomGate') {
+      addSlalomGate(decor, toX(p.x), terrainY(p.x), -3.92, st, ctx, p.color);
+    } else if (p.kind === 'hikerSnowman') {
+      addHikerSnowman(decor, toX(p.x), terrainY(p.x), -3.95, st, ctx);
     }
   }
 
-  // Automatic boulder chutes at the top of each boulder slope.
+  // Automatic boulder chutes at the top of each boulder or snowball slope.
   for (const bz of level.boulderZones) {
     addBoulderChute(sim, decor, bz.spawn.x + 20, biomes);
+  }
+  for (const sz of level.snowballZones ?? []) {
+    addBoulderChute(sim, decor, sz.spawn.x + 20, biomes);
   }
 
   // Trail cairns marking biome borders when they fall within the climb.

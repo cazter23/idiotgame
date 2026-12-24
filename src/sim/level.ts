@@ -1,5 +1,6 @@
 // Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
 import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
+import { MT_WIPEOUT_LEVEL } from './levels/mt-wipeout';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
 import type { PowerKind } from './powers';
 
@@ -37,6 +38,28 @@ export interface BoulderZoneDef {
   maxGapMs: number;
 }
 
+export interface SnowballZoneDef {
+  /** Gary inside [fromX, toX] triggers Growing Snowballs. */
+  fromX: number;
+  toX: number;
+  spawn: Pt;
+  minGapMs: number;
+  maxGapMs: number;
+}
+
+export interface GeyserDef {
+  /** Horizontal world coordinate of the hot-spring vent. */
+  x: number;
+  /** Optional total cycle period in ms (defaults to GEYSER.periodMs). */
+  periodMs?: number;
+  /** Optional rumble telegraph duration in ms (defaults to GEYSER.telegraphMs). */
+  telegraphMs?: number;
+  /** Optional active eruption duration in ms (defaults to GEYSER.eruptMs). */
+  eruptMs?: number;
+  /** Deterministic phase offset in ms so adjacent geysers can stagger. */
+  phaseOffsetMs?: number;
+}
+
 export interface StormDef {
   /** Where the storm cloud hangs (it's STORM.cloudHeight above the ground here). */
   x: number;
@@ -54,7 +77,7 @@ export interface WindZoneDef {
   dir?: -1 | 1;
 }
 
-export type LevelVisualTheme = 'sunny' | 'autumn-storm';
+export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora';
 
 export type GameMode = 'casual' | 'sprint';
 
@@ -149,7 +172,10 @@ export type SceneryPropDef =
   | { kind: 'flattenedCamp'; x: number }
   | { kind: 'bentSign'; x: number }
   | { kind: 'oldShrine'; x: number; tone?: number }
-  | { kind: 'closedBarrier'; x: number };
+  | { kind: 'closedBarrier'; x: number }
+  | { kind: 'brokenSled'; x: number }
+  | { kind: 'slalomGate'; x: number; color?: number }
+  | { kind: 'hikerSnowman'; x: number };
 
 /** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
 export interface CaseFileDef {
@@ -174,6 +200,9 @@ export const MARMOT_GAGS = [
   'honeyHeist',
   'sled',
   'staticSummit',
+  'snowboard',
+  'marshmallow',
+  'auroraCheer',
 ] as const;
 
 export type MarmotGag = (typeof MARMOT_GAGS)[number];
@@ -253,6 +282,8 @@ export interface LevelDef {
   bears: BearDef[];
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
+  snowballZones?: SnowballZoneDef[];
+  geysers?: GeyserDef[];
   storms: StormDef[];
   goats?: GoatDef[];
   beehives?: BeehiveDef[];
@@ -271,7 +302,7 @@ export interface LevelDef {
   sprint?: SprintTargets;
 }
 
-export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm'] as const;
+export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier'] as const;
 export type MountainPosterTheme = (typeof MOUNTAIN_POSTER_THEMES)[number];
 
 export interface LevelEntry {
@@ -291,10 +322,12 @@ export interface LevelEntry {
   readonly caseFile?: CaseFileDef;
   /** Sunset Sprint targets and canonical seed for this mountain. */
   readonly sprint?: SprintTargets;
+  /** Default 3-power kit for this mountain (falls back to DEFAULT_LOADOUT). */
+  readonly defaultLoadout?: readonly PowerKind[];
   readonly build: () => LevelDef;
 }
 
-export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL, MT_BLUNDER_LEVEL];
+export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL, MT_BLUNDER_LEVEL, MT_WIPEOUT_LEVEL];
 export const DEFAULT_LEVEL_ID = TUTORIAL_LEVEL.id;
 
 export function getLevel(id: string): LevelEntry | undefined {

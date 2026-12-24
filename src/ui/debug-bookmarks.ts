@@ -33,6 +33,8 @@ function hazardBookmarks(level: LevelDef): HazardBookmark[] {
   const chasms = level.chasms;
   chasms.forEach((chasm, i) => add(chasms.length === 1 ? 'Chasm' : `Chasm ${i + 1}`, chasm.x1));
   level.boulderZones.forEach((zone, i) => add(`Boulder Slope ${i + 1}`, zone.fromX));
+  (level.snowballZones ?? []).forEach((zone, i) => add(`Snowball Slope ${i + 1}`, zone.fromX));
+  (level.geysers ?? []).forEach((geyser, i) => add(`Geyser ${i + 1}`, geyser.x));
   level.storms.forEach((storm, i) => add(`Storm ${i + 1}`, storm.x));
   return out;
 }

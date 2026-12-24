@@ -21,6 +21,8 @@ export {
   makeRock,
   makeSnowyRock,
   makeSnowDrift,
+  makeIceSpire,
+  makeSkiFence,
   makeBroadleafTree,
   makeBush,
   makeGrassTuft,

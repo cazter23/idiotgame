@@ -1,19 +1,34 @@
 import type { AudioMode } from '../audio/game-audio';
 import { DEFAULT_LEVEL_ID, LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
+import { ALL_SPOT_POWERS, normalizeLoadout, type PowerKind, type SpotPowerKind } from '../sim/powers';
 import { art, challengeIcon, modeIcon, mountainPoster, sprintRuleIcon, titleLogo } from './art';
 import { challenges, activeChallenges, activeBonusChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import { LevelLoadingOverlay } from './level-loading';
 import {
   LAST_LEVEL_STORAGE_KEY,
+  LOADOUTS_STORAGE_KEY,
   climbButtonLabel,
+  defaultLoadoutForLevel,
   defaultSelectedLevel,
   formatLevelMeta,
   formatLevelStatus,
   formatSprintStatus,
+  parseSavedLoadouts,
   sprintMedalLabel,
+  type LoadoutsByLevel,
 } from './level-select';
-import { loadoutMeta, POWER_META, powerKeyHint, powerMousePrefix, touchShortcutHelp } from './power-meta';
+import {
+  getPowerMeta,
+  loadoutMeta,
+  loadoutSpotPowers,
+  POWER_META,
+  powerKeyHint,
+  powerMousePrefix,
+  slotHudKeyHint,
+  slotMousePrefix,
+  touchShortcutHelp,
+} from './power-meta';
 import { directionForKey, focusInDirection, type NavDirection } from './menu-nav';
 import { RunSummary } from './run-summary';
 import { formatSprintTime, nextSprintMedal, type SprintMedal, type SprintRecord } from './run-records';
@@ -70,6 +85,7 @@ interface LevelsViewUi {
   modeButtons: Map<GameMode, HTMLButtonElement>;
   sprintOpts: HTMLElement;
   officialButtons: Map<boolean, HTMLButtonElement>;
+  loadoutButtons: Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement }>;
 }
 
 interface ChallengesViewUi {
@@ -96,14 +112,15 @@ interface PauseHooks {
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onChange: (paused: boolean, audioMode: AudioMode) => void;
   tuning: boolean;
-  onStart?: (selected: Modifiers, levelId: string, mode: GameMode) => void;
+  onStart?: (selected: Modifiers, levelId: string, mode: GameMode, loadout?: readonly PowerKind[]) => void;
   onPrepareLevel?: (
     selected: Modifiers,
     levelId: string,
     onProgress: (pct: number, stage: number) => void,
     mode: GameMode,
+    loadout?: readonly PowerKind[],
   ) => Promise<void>;
-  onDeploy?: (selected: Modifiers, levelId: string, mode: GameMode) => void;
+  onDeploy?: (selected: Modifiers, levelId: string, mode: GameMode, loadout?: readonly PowerKind[]) => void;
   onRestart: () => void;
   onSwitchOfficial?: () => void;
   onNextLevel: (levelId: string) => void;
@@ -139,6 +156,22 @@ function saveLastLevel(levelId: string) {
   }
 }
 
+function readSavedLoadouts(): LoadoutsByLevel {
+  try {
+    return parseSavedLoadouts(localStorage.getItem(LOADOUTS_STORAGE_KEY));
+  } catch {
+    return {};
+  }
+}
+
+function saveLoadouts(loadouts: LoadoutsByLevel) {
+  try {
+    localStorage.setItem(LOADOUTS_STORAGE_KEY, JSON.stringify(loadouts));
+  } catch {
+    // Ignore storage errors when storage is unavailable.
+  }
+}
+
 /** Pause controls and the shared panel for the game's menus. */
 export class Pause {
   private starting = false;
@@ -147,8 +180,11 @@ export class Pause {
   private selectedMode: GameMode = 'casual';
   private sprintOfficial = true;
   private casualIronGary = false;
+  private savedLoadouts: LoadoutsByLevel = readSavedLoadouts();
+  private pendingSwapSlot: 0 | 1 | null = null;
   private readonly modeButtons = new Map<GameMode, HTMLButtonElement>();
   private readonly officialButtons = new Map<boolean, HTMLButtonElement>();
+  private readonly loadoutButtons = new Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement }>();
   private sprintOpts!: HTMLElement;
   private state: PauseState = 'running';
   private readonly button: HTMLButtonElement;
@@ -239,6 +275,7 @@ export class Pause {
     this.levelModBtn = levels.levelModBtn;
     for (const [mode, button] of levels.modeButtons) this.modeButtons.set(mode, button);
     for (const [official, button] of levels.officialButtons) this.officialButtons.set(official, button);
+    for (const [kind, entry] of levels.loadoutButtons) this.loadoutButtons.set(kind, entry);
     this.sprintOpts = levels.sprintOpts;
 
     const challenges = this.buildChallengesView();
@@ -283,6 +320,7 @@ export class Pause {
 
     this.settings.subscribe((s) => {
       this.syncShortcutCopy(s, isTouch);
+      this.syncLoadoutUi();
       if (this.state === 'menu') this.renderPauseMenu(this.getSim());
     });
     this.bindListeners(isTouch);
@@ -409,6 +447,37 @@ export class Pause {
       officialButtons.set(official, button);
     }
 
+    const loadoutBar = el('div', 'loadout-bar', view);
+    loadoutBar.setAttribute('role', 'group');
+    loadoutBar.setAttribute('aria-label', 'Power loadout (pick 2 of 3 spot powers)');
+    const loadoutLabel = el('span', 'loadout-label', loadoutBar);
+    loadoutLabel.textContent = 'Loadout';
+    const loadoutChips = el('div', 'loadout-chips', loadoutBar);
+
+    const gustMeta = getPowerMeta('gust');
+    const gustChip = el('span', 'loadout-chip is-locked', loadoutChips);
+    gustChip.dataset.loadoutPower = 'gust';
+    gustChip.innerHTML =
+      `<span class="loadout-chip-icon" aria-hidden="true">${gustMeta.icon()}</span>` +
+      `<span class="loadout-chip-text"><b>${gustMeta.label}</b><small>Drag · Always</small></span>`;
+
+    const loadoutButtons = new Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement }>();
+    for (const kind of ALL_SPOT_POWERS) {
+      const meta = getPowerMeta(kind);
+      const button = el('button', 'loadout-chip is-spot', loadoutChips);
+      button.type = 'button';
+      button.dataset.loadoutPower = kind;
+      const iconWrap = el('span', 'loadout-chip-icon', button);
+      iconWrap.setAttribute('aria-hidden', 'true');
+      iconWrap.innerHTML = meta.icon();
+      const text = el('span', 'loadout-chip-text', button);
+      const name = el('b', '', text);
+      name.textContent = meta.label;
+      const badge = el('small', 'loadout-slot-badge', text);
+      button.addEventListener('click', () => this.toggleLoadoutSpot(kind));
+      loadoutButtons.set(kind, { button, badge });
+    }
+
     const carousel = el('div', 'level-carousel', view);
     const arrow = (direction: number, label: string) => {
       const button = el('button', 'level-arrow', carousel);
@@ -533,6 +602,7 @@ export class Pause {
       modeButtons,
       sprintOpts,
       officialButtons,
+      loadoutButtons,
     };
   }
 
@@ -664,8 +734,83 @@ export class Pause {
     this.set('title');
   }
 
+  /** Active normalized 3-power loadout for a mountain (or the currently selected mountain). */
+  getLoadout(levelId = this.selectedLevelId): readonly PowerKind[] {
+    const resolved = resolveLevelId(levelId);
+    const saved = this.savedLoadouts[resolved];
+    return saved ? normalizeLoadout(saved) : defaultLoadoutForLevel(resolved);
+  }
+
+  private setLevelLoadout(levelId: string, loadout: readonly PowerKind[]) {
+    const resolved = resolveLevelId(levelId);
+    const normalized = [...normalizeLoadout(loadout)];
+    this.savedLoadouts = { ...this.savedLoadouts, [resolved]: normalized };
+    saveLoadouts(this.savedLoadouts);
+    this.syncLoadoutUi();
+  }
+
+  private toggleLoadoutSpot(kind: SpotPowerKind) {
+    const current = loadoutSpotPowers(this.getLoadout(this.selectedLevelId)).map((m) => m.kind);
+    const activeIdx = current.indexOf(kind);
+    if (activeIdx === 0 || activeIdx === 1) {
+      if (this.pendingSwapSlot === activeIdx) {
+        this.pendingSwapSlot = null;
+      } else if (this.pendingSwapSlot !== null) {
+        // Clicking the other active chip swaps Slot 1 & Slot 2 keybind order.
+        const swapped: SpotPowerKind[] = [current[1], current[0]];
+        this.pendingSwapSlot = null;
+        this.setLevelLoadout(this.selectedLevelId, ['gust', ...swapped]);
+        this.hooks.onCue('paper');
+        return;
+      } else {
+        this.pendingSwapSlot = activeIdx;
+      }
+      this.hooks.onCue('paper');
+      this.syncLoadoutUi();
+      return;
+    }
+    // Clicking the inactive 3rd Spot power replaces the marked slot, or rotates out the oldest (slot 0).
+    let next: SpotPowerKind[];
+    if (this.pendingSwapSlot === 0) {
+      next = [kind, current[1]];
+    } else if (this.pendingSwapSlot === 1) {
+      next = [current[0], kind];
+    } else {
+      next = [current[1], kind];
+    }
+    this.pendingSwapSlot = null;
+    this.setLevelLoadout(this.selectedLevelId, ['gust', ...next]);
+    this.hooks.onCue('paper');
+  }
+
+  private syncLoadoutUi() {
+    if (this.loadoutButtons.size === 0) return;
+    const spots = loadoutSpotPowers(this.getLoadout(this.selectedLevelId)).map((m) => m.kind);
+    const s = this.settings.value;
+    const slotCopy = (slot: 0 | 1) => {
+      if (this.isTouch) return `SLOT ${slot + 1}`;
+      const mouse = slotMousePrefix(slot, s.swapMousePowers).replace('Right-click / ', 'RMB / ').replace('Middle-click / ', 'MMB / ');
+      const key = slotHudKeyHint(slot, s.keybinds);
+      return `SLOT ${slot + 1} · ${mouse}${key}`;
+    };
+    for (const [kind, { button, badge }] of this.loadoutButtons) {
+      const idx = spots.indexOf(kind);
+      const active = idx === 0 || idx === 1;
+      const marked = active && this.pendingSwapSlot === idx;
+      button.classList.toggle('is-active', active);
+      button.classList.toggle('is-swap-ready', marked);
+      button.setAttribute('aria-pressed', String(active));
+      badge.textContent = marked
+        ? `SWAP SLOT ${idx + 1}`
+        : active
+          ? slotCopy(idx)
+          : 'Tap to equip';
+    }
+  }
+
   selectLevel(levelId: string) {
     this.selectedLevelId = resolveLevelId(levelId);
+    this.pendingSwapSlot = null;
     this.syncLevelPicker();
   }
 
@@ -764,6 +909,7 @@ export class Pause {
   private selectMountain(id: string) {
     if (id === this.selectedLevelId) return;
     this.selectedLevelId = id;
+    this.pendingSwapSlot = null;
     this.hooks.onCue('paper');
     this.syncLevelPicker();
     if (this.levelList.contains(document.activeElement)) {
@@ -784,6 +930,7 @@ export class Pause {
     this.levelStartBtn.textContent = climbText;
     this.challengeStartBtn.textContent = climbText;
     this.syncModeUi();
+    this.syncLoadoutUi();
 
     for (const entry of LEVELS) {
       const ui = this.levelCards.get(entry.id);
@@ -1036,18 +1183,18 @@ export class Pause {
   }
 
   private renderPauseHelp(sim: Sim, s: Readonly<GameSettings>) {
+    const loadout = sim.loadout && sim.loadout.length ? sim.loadout : POWER_META.map((meta) => meta.kind);
     if (this.isTouch) {
       this.pauseHelp.innerHTML =
-        `<div class="pause-controls-card is-touch"><div class="pause-touch-help">${touchShortcutHelp()}</div></div>`;
+        `<div class="pause-controls-card is-touch"><div class="pause-touch-help">${touchShortcutHelp(loadout)}</div></div>`;
       return;
     }
-    const loadout = sim.loadout && sim.loadout.length ? sim.loadout : POWER_META.map((meta) => meta.kind);
     const metas = loadoutMeta(loadout);
     const powers = metas
       .map((meta) => {
         const gesture = meta.gesture === 'drag'
           ? 'Drag'
-          : `${powerMousePrefix(meta, s.swapMousePowers)}${powerKeyHint(meta, s.keybinds)}`;
+          : `${powerMousePrefix(meta, s.swapMousePowers, loadout)}${powerKeyHint(meta, s.keybinds, loadout)}`;
         return (
           `<div class="pause-power-chip">` +
           `<span class="pause-power-icon">${meta.icon()}</span>` +
@@ -1111,17 +1258,19 @@ export class Pause {
     this.loadingOverlay?.dispose();
     const seq = ++this.loadSeq;
 
+    const activeLoadout = this.getLoadout(resolvedId);
     const overlay = new LevelLoadingOverlay(this.container, {
       entry,
       isReducedMotion: () => this.isReducedMotion(),
       mode: initialMode,
       modifiers: { ...this.selected },
+      loadout: activeLoadout,
       onDeploy: () => {
         if (seq !== this.loadSeq) return;
         this.loadingOverlay = null;
         this.menu.inert = false;
         this.hooks.onCue('start');
-        this.hooks.onDeploy?.({ ...this.selected }, resolvedId, this.selectedMode);
+        this.hooks.onDeploy?.({ ...this.selected }, resolvedId, this.selectedMode, activeLoadout);
         const portrait = touch() && matchMedia('(orientation: portrait)').matches;
         const awayPaused = this.settings.value.autoPause && (document.hidden || !document.hasFocus());
         // Keep `starting` true through the state change so `set()` doesn't emit a spurious 'paper' cue.
@@ -1141,9 +1290,10 @@ export class Pause {
             if (seq === this.loadSeq) overlay.setProgress(pct, stage);
           },
           initialMode,
+          activeLoadout,
         );
       } else {
-        this.hooks.onStart?.({ ...this.selected }, resolvedId, initialMode);
+        this.hooks.onStart?.({ ...this.selected }, resolvedId, initialMode, activeLoadout);
         overlay.setProgress(100);
       }
     } catch (err) {

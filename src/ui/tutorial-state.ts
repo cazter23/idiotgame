@@ -33,6 +33,7 @@ const SHARED_DEATH_TIPS = {
 export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
   ...SHARED_DEATH_TIPS,
   flattened: 'Press **{earth}** ahead to block boulders, or **{boulder}{boulderMouse}** to smash them.',
+  snowballed: '**Gust** small snowballs back early, smash them, block them, or **Sky-Punt** them with a **Nimbus**.',
   smitten: 'Sky rocks crush Gary too — aim slightly **uphill** of him.',
   zapped: 'Plant a tall **{earth}** pillar beside Gary, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or drop a **{boulder}** on the hive early.',
@@ -41,6 +42,7 @@ export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
 export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   ...SHARED_DEATH_TIPS,
   flattened: 'Tap **Earth** ahead to block boulders, or **Boulder** to smash them.',
+  snowballed: '**Gust** small snowballs back early, smash them, block them, or **Sky-Punt** with **Nimbus**.',
   smitten: 'Sky rocks crush Gary too — tap slightly **uphill** of him.',
   zapped: 'Plant a tall **Earth** pillar beside Gary, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
@@ -80,6 +82,7 @@ export function parseTutorialSegments(text: string): TutorialSegment[] {
  */
 export class TutorialState {
   private steps: readonly TutorialStepDef[] = [];
+  private equipped: ReadonlySet<TutorialPower> | null = null;
   private done = new Set<string>();
   private active: { step: TutorialStepDef; shownAt: number } | null = null;
   private flash: { kind: 'done' | 'tip'; title: string; desktop: string; touch: string; until: number } | null = null;
@@ -92,6 +95,7 @@ export class TutorialState {
   reset(sim: Sim, keepDismissed = false) {
     const hasChallenge = Object.values(sim.modifiers).some(Boolean);
     this.steps = sim.level.tutorialSteps ?? [];
+    this.equipped = Array.isArray(sim.loadout) && sim.loadout.length > 0 ? new Set(sim.loadout) : null;
     this.enabled = this.steps.length > 0 && !hasChallenge && sim.mode !== 'sprint';
     if (!keepDismissed) this.dismissed = false;
     this.done.clear();
@@ -100,12 +104,21 @@ export class TutorialState {
     this.shrineTriggered = false;
     this.pendingDeathTip = null;
     this.faithTipShown = false;
-    // Skip steps Gary already started past (e.g. ?at=2400 dev jump).
+    // Skip steps Gary already started past (e.g. ?at=2400 dev jump) or referencing an unequipped power.
     for (const step of this.steps) {
       if (step.trigger.kind === 'range' && sim.gary.x > step.trigger.maxX) {
         this.done.add(step.id);
+      } else if (this.usesUnequippedPower(step)) {
+        this.done.add(step.id);
       }
     }
+  }
+
+  private usesUnequippedPower(step: TutorialStepDef): boolean {
+    if (!this.equipped) return false;
+    if (step.highlight && !this.equipped.has(step.highlight)) return true;
+    if (step.complete.kind === 'power' && !this.equipped.has(step.complete.power)) return true;
+    return false;
   }
 
   dismiss() {
@@ -155,7 +168,8 @@ export class TutorialState {
       const matched =
         (c.kind === 'power' && c.power === 'gust' && e.type === 'gust') ||
         (c.kind === 'power' && c.power === 'earth' && e.type === 'pillar') ||
-        (c.kind === 'power' && c.power === 'boulder' && e.type === 'boulderLanded' && e.god);
+        (c.kind === 'power' && c.power === 'boulder' && e.type === 'boulderLanded' && e.god) ||
+        (c.kind === 'power' && c.power === 'nimbus' && e.type === 'nimbusSpawn');
       if (matched) {
         this.completeActive(now, true);
       }

@@ -11,16 +11,37 @@
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
 import { Sim } from '../src/sim/sim';
-import { DEFAULT_LEVEL_ID } from '../src/sim/level';
+import { DEFAULT_LEVEL_ID, LEVELS, type GameMode } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
-import type { Bear, Beehive, Chasm, Goat, Hazard, RollingBoulder, StormCloud } from '../src/sim/hazards';
+import {
+  Bear,
+  GrowingSnowball,
+  HotSpringGeyser,
+  type Beehive,
+  type Chasm,
+  type Goat,
+  type Hazard,
+  type RollingBoulder,
+  type StormCloud,
+} from '../src/sim/hazards';
 import type { DeathKind } from '../src/sim/gary';
+import { normalizeLoadout, type PowerKind } from '../src/sim/powers';
 
 const args = process.argv.slice(2);
 /** -v: print the story of each death. */
 const verbose = args.includes('-v');
 const levelArg = args.find((a) => a.startsWith('--level='));
 const levelId = levelArg ? levelArg.slice('--level='.length) : DEFAULT_LEVEL_ID;
+const modeArg = args.find((a) => a.startsWith('--mode='));
+const mode: GameMode = modeArg?.slice('--mode='.length) === 'sprint' ? 'sprint' : 'casual';
+const loadoutArg = args.find((a) => a.startsWith('--loadout='));
+const entry = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
+const loadout: readonly PowerKind[] = loadoutArg
+  ? normalizeLoadout(loadoutArg.slice('--loadout='.length).split(',') as PowerKind[])
+  : normalizeLoadout(entry.defaultLoadout);
+const hasEarth = loadout.includes('earth');
+const hasBoulder = loadout.includes('boulder');
+const hasNimbus = loadout.includes('nimbus');
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
 const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-'));
@@ -40,7 +61,7 @@ for (const a of args.filter((a) => a.includes('=') && !a.startsWith('--'))) {
 
 /** How many ticks a rock from the sky takes to land after the key press (measured, so it follows the tuning). */
 function skyRockTicks() {
-  const sim = new Sim({ levelId, startX: 300, seed: 1 });
+  const sim = new Sim({ levelId, startX: 300, seed: 1, loadout: ['gust', 'earth', 'boulder'] });
   sim.gary.body.isStatic = true;
   sim.powers.dropBoulder(sim.gary.x + 400);
   for (let i = 1; i < 600; i++) {
@@ -70,13 +91,15 @@ function zoneOf(sim: Sim, x: number) {
     ...(l.beehives ?? []).map((h, i) => ({ label: `beehive ${i + 1}`, toX: h.x + 180 })),
     ...l.chasms.map((c, i) => ({ label: l.chasms.length > 1 ? `chasm ${i + 1}` : 'chasm', toX: c.x2 + 60 })),
     ...l.boulderZones.map((b, i) => ({ label: `slope ${i + 1}`, toX: b.toX + 80 })),
+    ...(l.snowballZones ?? []).map((b, i) => ({ label: `snowball ${i + 1}`, toX: b.toX + 80 })),
+    ...(l.geysers ?? []).map((g, i) => ({ label: `geyser ${i + 1}`, toX: g.x + 120 })),
     ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
   ].sort((a, b) => a.toX - b.toX);
   return zones.find((z) => x < z.toX)?.label ?? 'summit';
 }
 
 function play(seed: number): Result {
-  const sim = new Sim({ levelId, seed });
+  const sim = new Sim({ levelId, seed, loadout, mode });
   const r: Result = { won: false, seconds: 0, deaths: {}, where: {}, shrines: 0, denied: 0 };
   let lock: Hazard | null = null;
   let lockAt = 0;
@@ -115,7 +138,36 @@ function play(seed: number): Result {
     }
     const now = sim.now;
 
-    // What's about to kill him: what he's locked onto, or a boulder rolling at him.
+    // Emergency mid-air Nimbus catch if Gary is falling fast (e.g., launched off a geyser or luge).
+    if (
+      hasNimbus &&
+      !g.grounded &&
+      !g.inWater &&
+      g.body.velocity.y > 8.2 &&
+      now - lastActAt >= 450 &&
+      !sim.powers.nimbuses.some((n) => n.phase !== 'dissolve' && Math.abs(n.x - g.x) < 75 && n.y > g.y)
+    ) {
+      const targetY = Math.min(sim.terrain.heightAt(g.x + 20) - 42, g.y + 72);
+      sim.powers.summonNimbus(g.x + 18, targetY);
+      lastActAt = now;
+      continue;
+    }
+
+    // If Gary is bee-panicking or distracted near an unscared bear, gust the bear out of the way immediately.
+    if ((g.panicking || g.target?.kind === 'storm') && now - lastActAt >= 450) {
+      const panicBear = sim
+        .hazardsOf(Bear)
+        .find((b) => !b.scared(now) && Math.abs(b.x - g.x) < (g.panicking ? 280 : 170));
+      if (panicBear) {
+        const s = Math.sign(panicBear.x - g.x) || 1;
+        const y = panicBear.body.position.y;
+        sim.powers.gust(panicBear.x - 60 * s, y, panicBear.x + 200 * s, y);
+        lastActAt = now;
+        continue;
+      }
+    }
+
+    // What's about to kill him: what he's locked onto, or a boulder/snowball/geyser threatening him.
     const threat = g.target ?? sim.hazards.find((h) => h.threatens?.(g)) ?? null;
     if (threat !== lock) {
       lock = threat;
@@ -147,7 +199,7 @@ function play(seed: number): Result {
         const goat = lock as Goat;
         if (!goat.dazed(now)) {
           const toward = Math.sign(goat.x - g.x) || 1;
-          if (!walled.has(goat.id)) {
+          if (hasEarth && !walled.has(goat.id)) {
             const gap = Math.min(100, Math.max(48, Math.abs(goat.x - g.x) * 0.5));
             const wx = g.x + toward * gap;
             sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 120);
@@ -167,7 +219,12 @@ function play(seed: number): Result {
           // Gust directly across the chasing bee swarm to scatter it cleanly.
           sim.powers.gust(hive.swarmX - 30, hive.swarmY, hive.swarmX + 160, hive.swarmY - 50);
           act();
-        } else if ((hive.state === 'hanging' || hive.state === 'poking') && hive.x - g.x > 130 && !walled.has(hive.id)) {
+        } else if (
+          hasBoulder &&
+          (hive.state === 'hanging' || hive.state === 'poking') &&
+          hive.x - g.x > 210 &&
+          !walled.has(hive.id)
+        ) {
           // Knock the hanging hive out early with a sky boulder while Gary is still well back.
           sim.powers.dropBoulder(hive.x);
           walled.add(hive.id);
@@ -177,6 +234,16 @@ function play(seed: number): Result {
       }
       case 'chasm': {
         const c = (lock as Chasm).def;
+        if (hasNimbus && g.x > c.x1 - 35 && g.x < c.x2 - 15) {
+          const already = sim.powers.nimbuses.some(
+            (n) => n.phase !== 'dissolve' && n.x > c.x1 - 20 && n.x < c.x2 + 20,
+          );
+          if (!already) {
+            sim.powers.summonNimbus(Math.max(c.x1 + 45, Math.min(c.x2 - 35, g.x + 45)), c.topY + 26);
+            act();
+            break;
+          }
+        }
         if (g.x > c.x1 && g.x < c.x2) {
           // On the bridge or already falling in: throw him over to the far side.
           sim.powers.gust(g.x - 50, g.y + 20, g.x + 200, g.y - 140);
@@ -184,23 +251,74 @@ function play(seed: number): Result {
         }
         break;
       }
+      case 'geyser': {
+        const geyser = lock as HotSpringGeyser;
+        if (geyser.phase === 'idle') break;
+        const capped = sim.powers.pillars.some(
+          (p) => p.phase !== 'sink' && Math.abs(p.x - geyser.x) <= 45,
+        );
+        if (capped) break;
+        if (hasEarth && Math.abs(geyser.x - g.x) < 220) {
+          sim.powers.raiseEarth(geyser.x, sim.terrain.heightAt(geyser.x) - 110);
+          act();
+        } else if (hasBoulder && geyser.phase === 'rumble' && Math.abs(geyser.x - g.x) < 260 && !walled.has(geyser.id)) {
+          sim.powers.dropBoulder(geyser.x);
+          walled.add(geyser.id);
+          act();
+        } else if (Math.abs(geyser.x - g.x) < 95) {
+          // Gust Gary past the active vent before it launches him straight up.
+          sim.powers.gust(g.x - 50, g.y + 20, g.x + 190, g.y - 90);
+          act();
+        }
+        break;
+      }
+      case 'snowball': {
+        const sb = lock as GrowingSnowball;
+        const toward = Math.sign(sb.x - g.x) || 1;
+        if (boulderPlan === 'wind' || (!hasEarth && !hasBoulder && !hasNimbus)) {
+          const y = sb.body.position.y;
+          sim.powers.gust(sb.x - 70 * toward, y + 15, sb.x + 190 * toward, y - 90);
+          act();
+        } else if (hasBoulder && (boulderPlan === 'smash' || (!hasEarth && !hasNimbus))) {
+          if (walled.has(sb.id)) break;
+          const ahead = sb.x + sb.body.velocity.x * rockTicks;
+          const x = toward > 0 ? Math.max(ahead, g.x + 115) : Math.min(ahead, g.x - 115);
+          sim.powers.dropBoulder(x);
+          walled.add(sb.id);
+          act();
+        } else if (hasEarth) {
+          if (walled.has(sb.id)) break;
+          const gap = Math.min(125, Math.max(55, Math.abs(sb.x - g.x) * 0.5));
+          const wx = g.x + toward * gap;
+          sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 135);
+          walled.add(sb.id);
+          act();
+        } else if (hasNimbus) {
+          if (walled.has(sb.id)) break;
+          const px = g.x + toward * Math.min(110, Math.max(60, Math.abs(sb.x - g.x) * 0.55));
+          sim.powers.summonNimbus(px, sim.terrain.heightAt(px) - 8);
+          walled.add(sb.id);
+          act();
+        }
+        break;
+      }
       case 'boulder': {
         const b = lock as RollingBoulder;
         const toward = Math.sign(b.x - g.x) || 1;
-        if (boulderPlan === 'wind') {
+        if (boulderPlan === 'wind' || (!hasEarth && !hasBoulder && !hasNimbus)) {
           // Blow it back up the hill (again if it comes back).
           const y = b.body.position.y;
           sim.powers.gust(b.x - 70 * toward, y + 15, b.x + 180 * toward, y - 80);
           act();
-        } else if (boulderPlan === 'smash') {
-          // Drop a rock where it'll be when the rock lands, but never behind Gary.
+        } else if (hasBoulder && (boulderPlan === 'smash' || (!hasEarth && !hasNimbus))) {
+          // Drop a rock where it'll be when the rock lands, keeping clear of Gary's stride.
           if (walled.has(b.id)) break;
           const ahead = b.x + b.body.velocity.x * rockTicks;
-          const x = toward > 0 ? Math.max(ahead, g.x + 60) : Math.min(ahead, g.x - 60);
+          const x = toward > 0 ? Math.max(ahead, g.x + 115) : Math.min(ahead, g.x - 115);
           sim.powers.dropBoulder(x);
           walled.add(b.id);
           act();
-        } else {
+        } else if (hasEarth) {
           // Wall it off with a pillar between them.
           if (walled.has(b.id)) break;
           const gap = Math.min(120, Math.max(50, Math.abs(b.x - g.x) * 0.5));
@@ -208,21 +326,40 @@ function play(seed: number): Result {
           sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
           walled.add(b.id);
           act();
+        } else if (hasNimbus) {
+          if (walled.has(b.id)) break;
+          const px = g.x + toward * Math.min(110, Math.max(55, Math.abs(b.x - g.x) * 0.55));
+          sim.powers.summonNimbus(px, sim.terrain.heightAt(px) - 8);
+          walled.add(b.id);
+          act();
         }
         break;
       }
       case 'storm': {
-        // A lightning rod: plant a pillar just past the cloud once Gary is near it (so it doesn't time out
-        // on icy/windy approaches), and refresh if an earlier rod already sank before the bolt fired.
+        // Prefer Earth lightning rod, then Nimbus static cushion, then Gust scatter.
         const cloud = lock as StormCloud;
-        const hasRod = sim.powers.pillars.some(
-          (p) => p.phase !== 'sink' && Math.abs(p.x - cloud.x) <= 95,
-        );
-        if (hasRod) break;
-        if (Math.abs(cloud.x - g.x) > 140 && cloud.charge <= 0) break;
-        const wx = cloud.x + 60;
-        sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
-        act();
+        if (hasEarth) {
+          const hasRod = sim.powers.pillars.some(
+            (p) => p.phase !== 'sink' && Math.abs(p.x - cloud.x) <= 95,
+          );
+          if (hasRod) break;
+          if (Math.abs(cloud.x - g.x) > 140 && cloud.charge <= 0) break;
+          const wx = cloud.x + 60;
+          sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 130);
+          act();
+        } else if (hasNimbus) {
+          const hasRod = sim.powers.nimbuses.some(
+            (n) => n.phase !== 'dissolve' && Math.abs(n.x - cloud.x) <= 95,
+          );
+          if (hasRod) break;
+          if (Math.abs(cloud.x - g.x) > 160 && cloud.charge <= 0) break;
+          sim.powers.summonNimbus(cloud.x + 48, sim.terrain.heightAt(cloud.x + 48) - 125);
+          act();
+        } else {
+          const cy = cloud.lurePoint().y;
+          sim.powers.gust(cloud.x - 40, cy, cloud.x + 170, cy - 30);
+          act();
+        }
         break;
       }
     }
@@ -247,7 +384,7 @@ const fmt = (o: Record<string, number>) =>
     .join(', ') || 'none';
 
 console.log(
-  `${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
+  `[${levelId}${mode === 'sprint' ? ' sprint' : ''} · ${loadout.join('+')}] ${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
 );
 console.log(`  reached the sun: ${won.length}/${runs}` + (won.length ? `, median ${won.map((r) => r.seconds).sort((a, b) => a - b)[Math.floor(won.length / 2)]} s` : ''));
 console.log(`  deaths per run: ${(sum((r) => Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0)) / runs).toFixed(1)}`);

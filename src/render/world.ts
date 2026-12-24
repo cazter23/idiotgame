@@ -4,6 +4,7 @@ import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, toX, toY } from './coords';
 import { isOutlineMaterial, toon, toonRamp } from './materials';
 import { bakeStatic } from './bake';
 import { PillarView } from './pillar-view';
+import { NimbusView } from './nimbus-view';
 import { SkyRockMarkers } from './sky-rock-markers';
 import { viewOf, type Follower } from './hazards';
 import type { Atmosphere } from './atmosphere';
@@ -48,6 +49,7 @@ export class WorldView {
   /** The moving part of each hazard's look, by hazard id. */
   private followers = new Map<number, Follower>();
   private pillarView = new PillarView(this.dynamic);
+  private nimbusView = new NimbusView(this.dynamic);
   private markers = new SkyRockMarkers(this.dynamic);
   private shrineCount = 0;
   private graveCount = 0;
@@ -110,6 +112,7 @@ export class WorldView {
     for (const f of this.followers.values()) f.dispose?.();
     this.followers.clear();
     this.pillarView.clear();
+    this.nimbusView.clear();
     this.markers.clear();
     this.dynamic.clear();
     this.group.clear();
@@ -162,6 +165,7 @@ export class WorldView {
     for (const f of this.followers.values()) f.dispose?.();
     this.followers.clear();
     this.pillarView.clear();
+    this.nimbusView.clear();
     this.markers.clear();
     this.flames = [];
     this.spinners = [];
@@ -403,6 +407,7 @@ export class WorldView {
       }
     }
     this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes);
+    this.nimbusView.update(sim.powers.nimbuses, sim.now, t);
     this.markers.update(sim, t);
 
     while (this.shrineCount < sim.shrines.length) {
@@ -429,7 +434,8 @@ export class WorldView {
             phase: idx * 1.37,
             scale: s.tier && s.tier >= 3 ? 1.15 : 1,
           });
-          const col = s.power === 'gust' ? 0x5bc0eb : s.power === 'earth' ? 0x7bc96f : 0xffd166;
+          const col =
+            s.power === 'gust' ? 0x5bc0eb : s.power === 'earth' ? 0x7bc96f : s.power === 'nimbus' ? 0xfff0a8 : 0xffd166;
           this.shrineRibbons.setColorAt(idx, _ribbonColor.setHex(col));
           if (this.shrineRibbons.instanceColor) this.shrineRibbons.instanceColor.needsUpdate = true;
           this.shrineRibbons.count = this.ribbonAnchors.length;
@@ -601,6 +607,44 @@ export class WorldView {
           headX = -0.15 + Math.sin(p) * 0.08;
           headY = shiver * 1.4;
           hop = Math.abs(Math.sin(p)) * (near ? 0.045 : 0.015);
+          break;
+        }
+        case 'snowboard': {
+          // Carves side-to-side on his glacier snowboard with arms out for balance.
+          const p = t * (near ? 4.2 : 2.6) + m.x * 0.01;
+          const carve = Math.sin(p);
+          rotZ = carve * (near ? 0.24 : 0.14);
+          hop = 0.05 + Math.abs(carve) * (near ? 0.06 : 0.025);
+          leftX = -1.65 + carve * 0.3;
+          rightX = -1.65 - carve * 0.3;
+          leftZ = -0.58;
+          rightZ = 0.58;
+          headX = -0.14;
+          headY = carve * 0.32;
+          break;
+        }
+        case 'marshmallow': {
+          // Bobs his marshmallow stick over the tiny thermal steam vent.
+          const p = t * (near ? 3.8 : 2.2) + m.x * 0.01;
+          leftX = -1.1;
+          leftZ = -0.2;
+          rightX = -1.55 + Math.sin(p) * 0.18;
+          rightZ = 0.24 + Math.cos(p * 0.5) * 0.08;
+          headX = 0.14 + Math.sin(p) * 0.08;
+          headY = 0.28 + Math.sin(p * 0.5) * 0.1;
+          hop = near ? Math.abs(Math.sin(p)) * 0.035 : 0;
+          break;
+        }
+        case 'auroraCheer': {
+          // Holds his glowing golden lantern high toward the aurora while cheering Gary home.
+          const p = t * (near ? 5.2 : 3.0) + m.x * 0.01;
+          hop = Math.abs(Math.sin(p)) * (near ? 0.095 : 0.035);
+          leftX = -2.25 + Math.sin(p) * 0.28;
+          leftZ = -0.35;
+          rightX = -2.72 + Math.sin(p * 0.7) * 0.14;
+          rightZ = 0.28;
+          headX = -0.32 + Math.sin(p) * 0.08;
+          headY = Math.sin(p * 0.5) * 0.24 * m.facing;
           break;
         }
         default: {

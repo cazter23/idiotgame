@@ -1,5 +1,5 @@
 import { POWERS } from '../sim/config';
-import { Beehive, RollingBoulder, StormCloud } from '../sim/hazards';
+import { Beehive, GrowingSnowball, HotSpringGeyser, RollingBoulder, StormCloud } from '../sim/hazards';
 import type { Sim } from '../sim/sim';
 import { AMBIENCE, EFFECTS, WHISTLE } from './config';
 
@@ -209,6 +209,20 @@ export class AmbientBeds {
         if (!h.godMade && clearance <= AMBIENCE.rumbleMaxClearance && h.speed >= AMBIENCE.rumbleMinSpeed) {
           const speedFrac = unit((h.speed - AMBIENCE.rumbleMinSpeed) / (AMBIENCE.rumbleFullSpeed - AMBIENCE.rumbleMinSpeed));
           rumbleIntensity = Math.max(rumbleIntensity, distGain * speedFrac);
+        }
+      } else if (h instanceof GrowingSnowball) {
+        const distGain = unit(1 - Math.abs(h.x - sim.focus.x) / EFFECTS.rockRange);
+        if (distGain > 0 && h.speed >= AMBIENCE.rumbleMinSpeed * 0.8) {
+          const speedFrac = unit(h.speed / AMBIENCE.rumbleFullSpeed);
+          rumbleIntensity = Math.max(rumbleIntensity, distGain * speedFrac * (0.45 + 0.55 * h.growth));
+        }
+      } else if (h instanceof HotSpringGeyser) {
+        if (!h.capped && (h.phase === 'rumble' || h.phase === 'erupt')) {
+          const distGain = unit(1 - Math.abs(h.x - sim.focus.x) / EFFECTS.rockRange);
+          if (distGain > 0) {
+            const geyserWeight = h.phase === 'erupt' ? 0.95 : 0.3 + 0.5 * h.phaseProgress;
+            rumbleIntensity = Math.max(rumbleIntensity, distGain * geyserWeight * 0.7);
+          }
         }
       } else if (h instanceof StormCloud) {
         if (h.charge > maxStormCharge) maxStormCharge = h.charge;

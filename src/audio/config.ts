@@ -36,6 +36,13 @@ export const EFFECTS = {
   earthCrunchGain: 0.38,
   /** Gain of a pillar crumbling when sinking early or shattering. */
   pillarSinkGain: 0.24,
+  /** Gain of conjuring a Nimbus Cloud cushion and bouncing off it. */
+  nimbusSpawnGain: 0.34,
+  nimbusBounceGain: 0.44,
+  /** Gain of a Growing Snowball crunching/breaking and a Hot-Spring Geyser rumbling/erupting. */
+  snowballSmashGain: 0.38,
+  geyserRumbleGain: 0.28,
+  geyserEruptGain: 0.52,
   /** Gain of a nearby boulder landing and its layered stone crunch. */
   impactGain: 0.56,
   impactRockGain: 0.30,

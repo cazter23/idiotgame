@@ -71,11 +71,11 @@ export class BiomeMap {
   }
 
   isSnowy(x: number) {
-    return x >= this.ridgeX - this.blend;
+    return this.theme === 'glacier-aurora' || x >= this.ridgeX - this.blend;
   }
 
   isCold(x: number) {
-    return x >= this.ridgeX - 150;
+    return this.theme === 'glacier-aurora' || x >= this.ridgeX - 150;
   }
 }
 

@@ -44,24 +44,35 @@ export function meadow(
   const pos: number[] = [],
     colors: number[] = [],
     tips: number[] = [];
+  const glacier = sim.level.visualTheme === 'glacier-aurora';
   const color = new THREE.Color();
-  const bladePalette: readonly [number, number, number] =
-    sim.level.visualTheme === 'autumn-storm' ? [0xdca33c, 0xc97b36, 0xd8c6a2] : [0xc1ec52, 0xf6c859, 0xf5dfae];
+  const bladePalette: readonly [number, number, number] = glacier
+    ? [0x9dd8ea, 0xbfeef7, 0xa8dcf2]
+    : sim.level.visualTheme === 'autumn-storm'
+      ? [0xdca33c, 0xc97b36, 0xd8c6a2]
+      : [0xc1ec52, 0xf6c859, 0xf5dfae];
   const gaps = [...sim.level.ponds, ...sim.level.chasms, ...(sim.level.iceZones ?? [])];
   const minX = sim.level.surface[1].x + 15;
-  const maxX = Math.min(sim.level.surface[sim.level.surface.length - 2].x, biomes.ridgeX);
-  for (let x = minX; x < maxX; x += 5 + random() * 10) {
+  const maxX = Math.min(sim.level.surface[sim.level.surface.length - 2].x, glacier ? sim.level.summitX - 180 : biomes.ridgeX);
+  const stepBase = glacier ? 11 : 5;
+  const stepRand = glacier ? 16 : 10;
+  for (let x = minX; x < maxX; x += stepBase + random() * stepRand) {
     if (gaps.some((p) => x > p.x1 - 14 && x < p.x2 + 14)) continue;
     const z = random() < 0.57 ? FRONT_Z - 0.16 - random() * 0.6 : -2.8 - random() * 3.6;
-    const h = 0.09 + random() ** 2 * 0.28;
+    const h = glacier ? 0.07 + random() ** 2 * 0.19 : 0.09 + random() ** 2 * 0.28;
     biomes.color(x, bladePalette, color);
-    for (let i = -3; i <= 3; i++) {
+    const halfCount = glacier ? 2 : 3;
+    for (let i = -halfCount; i <= halfCount; i++) {
       const px = x + i * 2;
       const wx = toX(px),
         y = toY(sim.terrain.heightAt(px)) - 0.045;
       pos.push(wx - 0.055, y, z, wx + 0.055, y, z, wx + i * 0.05, y + h * (0.55 + random()), z);
       const { r, g, b } = color;
-      colors.push(r * 0.25, g * 0.45, b * 0.3, r * 0.25, g * 0.45, b * 0.3, r, g, b);
+      if (glacier) {
+        colors.push(r * 0.48, g * 0.62, b * 0.72, r * 0.48, g * 0.62, b * 0.72, r, g, b);
+      } else {
+        colors.push(r * 0.25, g * 0.45, b * 0.3, r * 0.25, g * 0.45, b * 0.3, r, g, b);
+      }
       tips.push(0, 0, 1);
     }
   }

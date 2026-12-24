@@ -653,6 +653,70 @@ export function makeMarmot(opts: { beanie?: boolean; gag?: MarmotGag } = {}): Ma
     pennant.add(cloth);
     arms[1].add(pennant);
     prop = pennant;
+  } else if (gag === 'snowboard') {
+    // Mt. Wipeout 1: snow goggles + carved glacier snowboard underfoot.
+    for (const side of [-1, 1]) {
+      oval(head, 0x22304c, 0.08 * side, 0.125, 0.155, 0.068, 0.048, 0.04, false);
+      oval(head, 0x5ff0c8, 0.08 * side, 0.125, 0.18, 0.052, 0.034, 0.02, false);
+    }
+    const board = new THREE.Group();
+    board.position.set(0, 0.04, 0.03);
+    slab(board, 0x3ecfb2, 0, 0.02, 0, 0.84, 0.036, 0.26);
+    slab(board, 0xff6b52, 0, 0.026, 0, 0.32, 0.038, 0.24, false);
+    for (const side of [-1, 1]) {
+      const tip = slab(board, 0x3ecfb2, side * 0.44, 0.055, 0, 0.14, 0.035, 0.24);
+      tip.rotation.z = side * 0.45;
+    }
+    root.add(board);
+    prop = board;
+  } else if (gag === 'marshmallow') {
+    // Mt. Wipeout 2: tiny steaming vent rock beside him + stick with toasted marshmallow in right paw.
+    const vent = new THREE.Group();
+    vent.position.set(0.42, 0, 0.12);
+    const rim = part(getCyl(), 0xc47b40, { outline: 0.014 });
+    rim.scale.set(0.16, 0.12, 0.16);
+    rim.position.y = 0.06;
+    vent.add(rim);
+    oval(vent, 0xe8f9ff, 0, 0.22, 0, 0.075, 0.09, 0.075, false);
+    root.add(vent);
+
+    const stick = new THREE.Group();
+    stick.position.set(0, -0.34, 0.06);
+    const rod = part(getCyl(), 0x7b563a, { outline: 0.01 });
+    rod.scale.set(0.016, 0.56, 0.016);
+    rod.position.set(0.16, 0.12, 0.08);
+    rod.rotation.z = -1.05;
+    stick.add(rod);
+    const mallow = part(getCyl(), 0xfff5e0, { outline: 0.01 });
+    mallow.scale.set(0.055, 0.09, 0.055);
+    mallow.position.set(0.4, 0.25, 0.08);
+    mallow.rotation.z = -1.05;
+    stick.add(mallow);
+    arms[1].add(stick);
+    prop = vent;
+  } else if (gag === 'auroraCheer') {
+    // Mt. Wipeout 3: emerald aurora scarf + tiny glowing golden summit lantern held up in right paw.
+    const scarf = part(getCyl(), 0x4cf5b5, { outline: 0.012 });
+    scarf.scale.set(0.18, 0.065, 0.18);
+    scarf.position.set(0, 0.48, 0.02);
+    root.add(scarf);
+    const tail = slab(root, 0x4cf5b5, -0.14, 0.36, 0.12, 0.08, 0.24, 0.04, false);
+    tail.rotation.z = -0.25;
+
+    const lantern = new THREE.Group();
+    lantern.position.set(0, -0.35, 0.08);
+    const handle = part(getCyl(), 0x3b3248, { outline: 0.01 });
+    handle.scale.set(0.02, 0.22, 0.02);
+    handle.position.y = 0.09;
+    const bulb = part(sphere, 0xffe478, { outline: 0.01, emissive: 0xffb833 });
+    bulb.scale.set(0.095, 0.115, 0.095);
+    bulb.position.y = 0.22;
+    const cap = part(getCone(), 0x3b3248, { outline: 0.01 });
+    cap.scale.set(0.11, 0.09, 0.11);
+    cap.position.y = 0.34;
+    lantern.add(handle, bulb, cap);
+    arms[1].add(lantern);
+    prop = lantern;
   }
 
   return { root, head, arms, prop };

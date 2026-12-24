@@ -97,6 +97,7 @@ export class StormCloud implements Hazard {
     // The top of Gary, reaching up. Anything of yours that sticks up higher takes the bolt instead.
     let top = g.y - GARY.radius - STORM.handReach;
     let rod: Matter.Body | null = null;
+    let nimbusPad = null as (typeof ctx.powers.nimbuses)[number] | null;
     for (const b of Matter.Composite.allBodies(ctx.world)) {
       if (!RODS.has(b.label)) continue;
       if (b.bounds.max.x < this.def.x - STORM.strikeRange || b.bounds.min.x > this.def.x + STORM.strikeRange) continue;
@@ -104,6 +105,24 @@ export class StormCloud implements Hazard {
         top = b.bounds.min.y;
         rod = b;
       }
+    }
+    for (const pad of ctx.powers.nimbuses) {
+      if (pad.phase === 'dissolve') continue;
+      if (pad.x + pad.width / 2 < this.def.x - STORM.strikeRange || pad.x - pad.width / 2 > this.def.x + STORM.strikeRange) continue;
+      const padTop = pad.y - pad.height / 2;
+      if (padTop < top) {
+        top = padTop;
+        rod = null;
+        nimbusPad = pad;
+      }
+    }
+    if (nimbusPad) {
+      this.lastStrike = { at: now, x: nimbusPad.x, y: top };
+      ctx.emit({ type: 'lightning', x: nimbusPad.x, y: top, hitGary: false });
+      ctx.powers.electrifyNimbus(nimbusPad, SYNERGY.staticCushionMs);
+      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
+      ctx.message('Your Nimbus Cloud absorbs the bolt and crackles with charge!');
+      return;
     }
     if (rod) {
       const x = rod.position.x;
@@ -123,8 +142,8 @@ export class StormCloud implements Hazard {
     }
     this.lastStrike = { at: now, x: g.x, y: top };
     ctx.emit({ type: 'lightning', x: g.x, y: top, hitGary: true });
-    // Standing on your pillar, he was the tallest thing for miles.
-    const lifted = g.lastGodTouchKind === 'earth' && now - g.lastGodTouchAt < GARY.blameMs;
+    // Standing on your pillar (or bounced up by your Nimbus), he was the tallest thing for miles.
+    const lifted = (g.lastGodTouchKind === 'earth' || g.lastGodTouchKind === 'nimbus') && now - g.lastGodTouchAt < GARY.blameMs;
     ctx.killGary(g.line(lifted ? CAUSES.yours.zapped : CAUSES.zapped), 'zapped');
   }
 

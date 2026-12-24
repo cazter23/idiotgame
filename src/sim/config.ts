@@ -245,6 +245,68 @@ export const BOULDERS = {
   crumbleMs: 1500,
 };
 
+export const SNOWBALL = {
+  /** Starting radius of a freshly spawned Growing Snowball. [10, 26] */
+  minRadius: 16,
+  /** Maximum radius a Growing Snowball can reach as it rolls downhill. [28, 64] */
+  maxRadius: 44,
+  /** Radius above which a fast snowball flattens Gary instead of playfully bonking him. [18, 36] */
+  lethalRadius: 24,
+  /** Radius gained per pixel rolled downhill over snow. [0.01, 0.15] */
+  growthPerPx: 0.045,
+  /** Speed a freshly spawned snowball starts rolling downhill at. [0.5, 8] */
+  rollSpeed: 1.8,
+  /** Density of snowballs (lighter than stone so small ones blow back easily). [0.001, 0.015] */
+  density: 0.0028,
+  /** How close a rolling snowball has to be for Gary to want to hug it. [100, 800] */
+  lureRadius: 650,
+  /** Snowballs slower than this aren't alluring to Gary. [0, 5] */
+  chaseMinSpeed: 1.0,
+  /** Closing speed above which a full-grown snowball snowballs Gary. [0.5, 10] */
+  lethalSpeed: 2.6,
+  /** Speed below which a snowball counts as resting and starts crumbling. [0, 5] */
+  restSpeed: 1.3,
+  /** Distance beyond a snowball's edge where Gary counts as in danger. [10, 200] */
+  dangerDistance: 75,
+  /** ETA window (ms) in which an incoming snowball counts as danger. [0, 3000] */
+  dangerMs: 950,
+  /** Delay after entering a snowball slope before the first snowball drops. [0, 6000] */
+  firstDelayMs: 1200,
+  /** Maximum lifetime of a snowball in ms before melting away. [5000, 120000] */
+  lifetimeMs: 32000,
+  /** Clearance uphill of Gary required before spawning a snowball. [0, 600] */
+  spawnClearance: 160,
+  /** How long a stopped snowball sits before crumbling into snow dust. [300, 60000] */
+  crumbleMs: 1600,
+  /** Impact speed needed for a pillar or sky boulder to smash a snowball. [0, 15] */
+  smashSpeed: 2.8,
+  /** Extra gust push multiplier on freshly spawned small snowballs (scales down as they grow). [1, 5] */
+  gustPushSmall: 2.5,
+};
+
+export const GEYSER = {
+  /** Total deterministic cycle period of a Hot-Spring Geyser, in ms. [2500, 12000] */
+  periodMs: 5200,
+  /** Rumble and bubbling telegraph before each eruption, in ms (must stay >= 1200). [1200, 3500] */
+  telegraphMs: 1600,
+  /** Duration of the active vertical steam-water jet, in ms. [400, 3000] */
+  eruptMs: 1100,
+  /** Vertical height of the erupting geyser jet, in px. [120, 420] */
+  jetHeight: 260,
+  /** Half-width of the active geyser vent and jet column, in px. [18, 70] */
+  ventHalfWidth: 34,
+  /** How close Gary has to be to spot the warm bubbles and walk over. [100, 700] */
+  lureRadius: 340,
+  /** How close to the vent centre Gary stands to warm his hands. [10, 80] */
+  underRange: 28,
+  /** Upward launch speed when the geyser erupts beneath Gary (lethal fall if un-arrested). [9, 26] */
+  launchVy: 17.2,
+  /** Gentle forward push applied during a geyser launch (enables aerial skips). [0, 6] */
+  launchVx: 1.6,
+  /** Distance from the vent where Gary counts as in danger during rumble/eruption. [40, 300] */
+  dangerDistance: 120,
+};
+
 export const STORM = {
   /** How close he has to be to notice the sparkles in the storm cloud. [50, 800] */
   lureRadius: 320,
@@ -330,6 +392,38 @@ export const POWERS = {
     /** Speed your boulders start falling at. With windupMs and dropHeight, sets how long one takes to land
      *  (about 0.5 s now): it has to beat a rolling boulder to Gary. [0, 30] */
     dropSpeed: 18,
+  },
+  nimbus: {
+    /** Faith cost of conjuring a Nimbus Cloud cushion. [0, 100] */
+    cost: 20,
+    /** Width of the springy Nimbus Cloud cushion. [40, 150] */
+    width: 84,
+    /** Thickness of the Nimbus Cloud cushion bounce zone. [12, 50] */
+    height: 26,
+    /** Brief poof-in windup before the cloud becomes bouncy, in milliseconds. [0, 600] */
+    windupMs: 90,
+    /** How long a Nimbus Cloud stays bouncy before dissolving, in milliseconds. [1000, 12000] */
+    holdMs: 4500,
+    /** Gentle dissolve fade-out time after hold expires, in milliseconds. [50, 1000] */
+    dissolveMs: 350,
+    /** Maximum active Nimbus Clouds at once; casting another dissolves the oldest. [1, 5] */
+    maxActive: 2,
+    /** Upward bounce speed when Gary lands on a Nimbus Cloud. [4, 20] */
+    upVel: 10.8,
+    /** Slight uphill forward boost given to Gary on a Nimbus bounce. [0, 8] */
+    forwardBias: 2.8,
+    /** Impact grace after a Nimbus bounce so the boing itself never hurts Gary, in ms. [100, 1000] */
+    bounceGraceMs: 300,
+    /** Minimum time before the same body bounces again on the same Nimbus Cloud, in ms. [50, 500] */
+    bounceCooldownMs: 160,
+    /** Window after a Nimbus bounce during which a forward gust triggers Alley-Oop, in ms. [200, 1500] */
+    alleyOopWindowMs: 650,
+    /** Bonus forward speed surge granted by an Alley-Oop gust after a Nimbus bounce. [0, 8] */
+    alleyOopSurgeX: 3.2,
+    /** Zeal burst awarded in Sunset Sprint for a clean Nimbus Alley-Oop. [0, 0.6] */
+    alleyOopZealBonus: 0.24,
+    /** Horizontal momentum boost multiplier when Ice Surfing onto a Nimbus Cloud. [1, 1.8] */
+    surfLaunchMult: 1.22,
   },
 };
 
@@ -557,7 +651,31 @@ export const SYNERGY = {
   splashChainRange: 240,
   /** Faith refunded when a pond splash chain reaches at least one hazard. [0, 40] */
   pondSplashRefund: 10,
+  /** Horizontal vault speed when a Nimbus Cloud Sky-Punts a rolling boulder or snowball. [2, 16] */
+  skyPuntVx: 7.2,
+  /** Upward vault speed when a Nimbus Cloud Sky-Punts a rolling boulder or snowball over Gary. [4, 20] */
+  skyPuntVy: 11.5,
+  /** Faith refunded when a Nimbus Cloud Sky-Punts a rolling boulder or snowball. [0, 40] */
+  skyPuntRefund: 16,
+  /** Uphill horizontal launch speed when a Sky Boulder bounces off a Nimbus Cloud (Super Boing). [2, 18] */
+  superBoingVx: 8.6,
+  /** Upward cannonball launch speed when a Sky Boulder bounces off a Nimbus Cloud (Super Boing). [5, 22] */
+  superBoingVy: 13.2,
+  /** Faith refunded when a Sky Boulder bounces off a Nimbus Cloud (Super Boing). [0, 40] */
+  superBoingRefund: 18,
+  /** How long a Nimbus Cloud stays electrified after absorbing a lightning bolt, in ms. [1000, 8000] */
+  staticCushionMs: 3500,
+  /** How close a bear or goat must be to an electrified Nimbus Cloud to get zapped, in px. [60, 280] */
+  staticCushionZapRadius: 165,
+  /** Faith refunded when an electrified Nimbus Cloud zaps a nearby bear or goat. [0, 40] */
+  staticCushionRefund: 14,
+  /** Uphill horizontal launch speed when a Hot-Spring Geyser blasts a plugged Sky Boulder (Cork Pop). [2, 18] */
+  corkPopVx: 7.8,
+  /** Upward launch speed when a Hot-Spring Geyser blasts a plugged Sky Boulder (Cork Pop). [6, 24] */
+  corkPopVy: 14.5,
+  /** Faith refunded when a Hot-Spring Geyser triggers a Cork Pop on a Sky Boulder. [0, 40] */
+  corkPopRefund: 18,
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, SNOWBALL, GEYSER, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

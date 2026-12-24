@@ -56,7 +56,21 @@ const AUTUMN_STORM_PALETTES: TerrainPalettes = {
   lip: [0xb56930, 0x86643d, 0xe4eef8],
 };
 
+// Mt. Wipeout: crisp polar snow from x = 0 -> turquoise thermal crevasse -> indigo aurora glacier.
+const GLACIER_AURORA_PALETTES: TerrainPalettes = {
+  grassA: [0xedf6fc, 0xd8f1fa, 0xe8f3fc],
+  grassB: [0xd5e9f5, 0xb6e3f2, 0xcadcf0],
+  stone: [0x5c7c99, 0x4da9c9, 0x4b6488],
+  trailA: [0xcde4f2, 0xbfe8f2, 0xd4e6f7],
+  trailB: [0xe3f2fa, 0xd8f4fa, 0xe8f2fc],
+  trailVerge: [0xb4d5e8, 0x8fd6ea, 0xa8c2df],
+  rockTop: [0x47627d, 0x4da9c9, 0x3b5375],
+  rockDeep: [0x2e4259, 0x26546e, 0x223052],
+  lip: [0xf0f8ff, 0x9ce2f2, 0xe6f2ff],
+};
+
 function palettesFor(theme: LevelVisualTheme | undefined): TerrainPalettes {
+  if (theme === 'glacier-aurora') return GLACIER_AURORA_PALETTES;
   return theme === 'autumn-storm' ? AUTUMN_STORM_PALETTES : SUNNY_PALETTES;
 }
 
@@ -209,6 +223,8 @@ function paintTerrainGeometry(
   const c = new THREE.Color();
   const ramp = THREE.MathUtils.smoothstep;
   const pal = palettesFor(sim.level.visualTheme);
+  const geysers = sim.level.geysers ?? [];
+  const mineralCrust = new THREE.Color(0xd98a4a);
   const startX = sim.level.start.x;
   const summitX = sim.level.summitX;
   const ridgeSpan = Math.max(400, summitX - biomes.ridgeX);
@@ -259,6 +275,14 @@ function paintTerrainGeometry(
       const ridgeDust = ridge * ramp(snowVal, snowEdge + 0.02, snowEdge + 0.28) * 0.55;
       trailColor.lerp(SNOW, ridgeDust);
       out.lerp(trailColor, trailMask);
+    }
+    // Warm mineral-orange crust surrounding hot-spring geyser vents.
+    for (let k = 0; k < geysers.length; k++) {
+      const dist = Math.hypot(sx - geysers[k].x, z * 40);
+      if (dist < 110) {
+        const crust = 1 - ramp(dist, 42, 108);
+        out.lerp(mineralCrust, crust * 0.72);
+      }
     }
     return out;
   };

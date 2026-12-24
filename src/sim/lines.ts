@@ -23,6 +23,8 @@ export const LINES = {
     beehive: ['HONEY!!', 'ooh... honey!!', 'STICKY SNACK!!', 'FREE HONEY!!'],
     chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
     boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
+    snowball: ['GIANT SNOWMAN!!', 'SNOW HUG!!', 'BIG SNOWBALL!!', 'FROSTY BALL!!'],
+    geyser: ['WARM BUBBLES!!', 'HOT TUB!!', 'STEAMY!!', 'TOASTY HOLE!!'],
     storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
@@ -34,6 +36,8 @@ export const LINES = {
     beehive: ['honey honey honey', 'yum yum!!', 'gimme honey!!', 'poke poke!!'],
     chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
     boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
+    snowball: ['hug the snowman!!', 'frosty friend!!', 'roll with me!!', 'big chilly hug!!'],
+    geyser: ['warm hands!!', 'ooh bubbles!!', 'cozy steam!!', 'jacuzzi time!!'],
     storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
   } as Partial<Record<HazardKind, Pool>>,
 
@@ -50,6 +54,8 @@ export const LINES = {
     goat: ['sleepy goat :(', 'bye goat', 'aww. dizzy goat'],
     beehive: ['aww. no honey', 'bye bees!!', 'phew. spicy flies'],
     boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
+    snowball: ['aww. melted :(', 'bye snowman', 'no snow hug?'],
+    geyser: ['aww. cold now', 'no more bubbles :(', 'where steam go'],
     pond: ['where did the fish go?', 'fishies went upstairs!', 'rock ate my fish.'],
     chasm: ['huh?', 'aww.'],
     storm: ['aww. no sparkles', 'where did sparkles go', 'come back cloud!!'],
@@ -63,12 +69,17 @@ export const LINES = {
   bored: ['meh. boring.', 'this is taking forever', "i'm bored now", 'whatever. hills!'],
   /** A big gust knocked the obsession clean out of his head. */
   scrambled: ['whoa!', 'WHOOSH', "i'm flying!!", 'which way is up'],
+  /** A playful bonk from a small, not-yet-lethal snowball. */
+  snowballBonk: ['aww chilly', 'brrr!!', 'hey!! cold!!', 'snow boop!!'],
+  /** A geyser blasted a plugged sky boulder into orbit. */
+  corkPop: ['WHOA!!', 'rock flew!!', 'bye rock!!'],
 
   /** One of your powers moved him and he's fine: he's delighted. */
   thanks: {
     gust: ['wow thanks wind', 'wheee!', 'who pushed me', 'the air likes me', 'whoosh!'],
     earth: ['the ground likes me!!', "i'm tall now", 'ooh. elevator', 'up we go!'],
     boulder: ['rock from the sky!!', "it's raining rocks", 'cool rock', 'did the sky drop that'],
+    nimbus: ['boing!!', 'squishy cloud!!', 'i bounced!!', 'fluffy sky!!', 'wheee boing!!'],
   } as Record<PowerKind, Pool>,
 
   /** Back from the dead, by how he died last. */
@@ -77,6 +88,7 @@ export const LINES = {
     mauled: ['ow. hi!', 'bear hugs hurt', 'hi! bear?', 'my arm is fine probably'],
     spiked: ['ow. pointy. hi!', 'hi! coin?', 'my butt hurts'],
     flattened: ['ow. hi!', 'i feel flat. hi!', 'ball was heavy'],
+    snowballed: ['brrr. hi!', 'i was a snowman!!', 'snow was heavy. hi!'],
     smitten: ['ow. hi!', 'the sky hit me', 'who threw that'],
     splat: ['ow. hi!', 'the ground was hard', 'hi! ground?'],
     flung: ['ow. hi!', "i flew!! then i didn't", 'wind was rough'],
@@ -130,6 +142,7 @@ export const SHRINE_NAMES: Record<PowerKind, Pool> = {
   gust: ['the wind', 'a big invisible push', 'Mr. Whoosh', 'the helpful breeze', 'the air (thank u)'],
   earth: ['a rock that stood up', 'the friendly floor', 'Big Standing Rock', 'the ground (good boy)'],
   boulder: ['a rock that fell from the sky', "the sky's spare rock", 'Lord Pebble of the Heavens', 'the ceiling'],
+  nimbus: ['the squishy sky', 'the big marshmallow', 'boing god', 'the fluffy trampoline'],
 };
 
 /** How each death is described on the death card. */
@@ -148,6 +161,8 @@ export const CAUSES = {
   /** Ran at a boulder to catch it. */
   caught: ['Tried to catch a boulder.', 'Caught the boulder. The boulder won.', 'Went for the ball. The ball went for him.'],
   flattened: ['Flattened by a boulder.', 'Rolled over by a rock.', 'Stood in the way of a boulder.'],
+  snowballed: ['Rolled into a snowman.', 'Packed into a giant snowball.', 'Became the core of an avalanche.'],
+  snowballCaught: ['Tried to hug a giant snowball.', 'Embraced a snowball. The snowball grew.', 'Wanted a snowman. Became one.'],
   fell: ['Fell. Hard.', 'Met the ground at speed.', 'Discovered gravity.'],
   zapped: [
     'Reached for the lightning. It reached back.',
@@ -169,6 +184,11 @@ export const CAUSES = {
     ],
     earth: ['Launched by a miracle pillar. (That was you.)', 'Sent flying by the ground. (That was you.)'],
     boulder: ['Smitten. (That was you.)', 'Bonked by a holy rock. (That was you.)'],
+    nimbus: [
+      'Trusted a cloud with his spine. (That was you.)',
+      'Boinged straight into the afterlife. (That was you.)',
+      'Took a miraculous shortcut into a cliff. (That was you.)',
+    ],
     /** A rock from the sky landing right on him. */
     /** Lifted up on your pillar under the storm cloud. */
     zapped: ['Lifted up to meet the lightning. (That was you.)', 'Made the tallest thing on the mountain. (That was you.)'],

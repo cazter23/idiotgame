@@ -404,26 +404,77 @@ export class SfxController {
       case 'synergy': {
         const pan = stereoPan(sim, event.x);
         const chimeRate =
-          event.kind === 'lightningRod'
+          event.kind === 'lightningRod' || event.kind === 'staticCushion'
             ? 1.34
-            : event.kind === 'pondSplash'
+            : event.kind === 'pondSplash' || event.kind === 'corkPop'
               ? 1.28
-              : event.kind === 'beeSabotage'
+              : event.kind === 'beeSabotage' || event.kind === 'superBoing'
                 ? 1.26
-                : event.kind === 'ricochet'
+                : event.kind === 'ricochet' || event.kind === 'skyPunt'
                   ? 1.22
                   : 1.18;
         this.cue('shrineChime', EFFECTS.shrineGain * 0.86, { rate: chimeRate, jitter: 0.025, pan, critical: true });
         this.cue('noticePop', EFFECTS.noticeGain * 0.95, { rate: 1.42, delay: 0.035, pan });
-        if (event.kind === 'lightningRod') {
+        if (event.kind === 'lightningRod' || event.kind === 'staticCushion') {
           this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.3, delay: 0.02, pan });
-        } else if (event.kind === 'pondSplash') {
-          this.cue('splash', EFFECTS.splashGain, { rate: 1.1, delay: 0.02, pan });
+        } else if (event.kind === 'pondSplash' || event.kind === 'corkPop') {
+          this.cue('splash', EFFECTS.splashGain, { rate: event.kind === 'corkPop' ? 1.26 : 1.1, delay: 0.02, pan });
         } else if (event.kind === 'bullseye' || event.kind === 'ricochet') {
           this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.85, { rate: event.kind === 'ricochet' ? 1.24 : 1.12, delay: 0.02, pan });
+        } else if (event.kind === 'skyPunt' || event.kind === 'superBoing') {
+          this.cue('springBoing', EFFECTS.nimbusBounceGain, { rate: event.kind === 'superBoing' ? 1.24 : 1.12, delay: 0.02, pan });
         } else {
           this.cue('swishMed', EFFECTS.summonGain, { rate: 1.2, delay: 0.02, pan });
         }
+        break;
+      }
+      case 'nimbusSpawn': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('poof', EFFECTS.nimbusSpawnGain, { rate: 1.22, jitter: 0.05, pan, critical: true });
+        this.cue('hopPlup', EFFECTS.nimbusSpawnGain * 0.72, { rate: 1.15, delay: 0.03, pan });
+        break;
+      }
+      case 'nimbusBounce': {
+        const pan = stereoPan(sim, event.x);
+        const rate = event.kind === 'gary' ? 1.12 : event.kind === 'boulder' ? 0.92 : 1.05;
+        this.cue('springBoing', EFFECTS.nimbusBounceGain, { rate, jitter: 0.05, pan, critical: true });
+        this.cue(this.picker.pick('boing', BOINGS), EFFECTS.nimbusBounceGain * 0.65, { rate: rate * 1.08, delay: 0.025, pan });
+        if (event.electrified) {
+          this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.22, delay: 0.02, pan });
+        }
+        break;
+      }
+      case 'alleyOop': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.9, { rate: 1.34, jitter: 0.03, pan });
+        this.cue('gustLight', EFFECTS.gustGain[0] * 0.95, { rate: 1.36, delay: 0.02, pan });
+        break;
+      }
+      case 'snowballSmash': {
+        const pan = stereoPan(sim, event.x);
+        const loudness = rockLoudness(sim, event.x);
+        this.cue('poof', EFFECTS.snowballSmashGain * loudness, { rate: 0.95, jitter: 0.07, pan });
+        this.cue('debrisBurst', EFFECTS.snowballSmashGain * 0.72 * loudness, { rate: 1.16, jitter: 0.06, pan });
+        break;
+      }
+      case 'snowballBonk': {
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.snowballSmashGain * 0.9, { rate: 1.18, jitter: 0.06, pan });
+        this.cue('poof', EFFECTS.poofGain * 0.55, { rate: 1.15, delay: 0.02, pan });
+        break;
+      }
+      case 'geyserRumble': {
+        const pan = stereoPan(sim, event.x);
+        const loudness = rockLoudness(sim, event.x);
+        this.cue('earthRumble', EFFECTS.geyserRumbleGain * loudness, { rate: 0.85, jitter: 0.05, pan });
+        this.cue(this.picker.pick('bubble', BUBBLES), EFFECTS.bubbleGain * 1.2 * loudness, { rate: 0.95, delay: 0.08, pan });
+        break;
+      }
+      case 'geyserErupt': {
+        const pan = stereoPan(sim, event.x);
+        const loudness = rockLoudness(sim, event.x);
+        this.cue('splash', EFFECTS.geyserEruptGain * loudness, { rate: 1.18, jitter: 0.05, pan, critical: true });
+        this.cue('gustStrong', EFFECTS.geyserEruptGain * 0.85 * loudness, { rate: 1.22, delay: 0.02, pan });
         break;
       }
       case 'hazardCue':
@@ -557,9 +608,12 @@ export class SfxController {
     } else if (kind === 'beehive') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.12, jitter: 0.04 });
       voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
-    } else if (kind === 'boulder') {
-      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.05, jitter: 0.04 });
+    } else if (kind === 'boulder' || kind === 'snowball') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: kind === 'snowball' ? 1.14 : 1.05, jitter: 0.04 });
       voice.speak(sim, 'garyObsessBoulder', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'geyser') {
+      this.cue('obsessBubble', EFFECTS.obsessGain * 0.9, { rate: 1.12, jitter: 0.04 });
+      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'storm') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.1, jitter: 0.04 });
       voice.speak(sim, 'garyObsessStorm', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
@@ -586,6 +640,11 @@ export class SfxController {
         this.cue(this.picker.pick('spike', SPIKE_HITS), EFFECTS.spikeHitGain, { jitter: 0.08, pan, critical: true });
         this.cue(this.picker.pick('boing', BOINGS), EFFECTS.spikeBoingGain, { rate: 1.08, delay: 0.04, pan });
         voice.speak(sim, 'garyDeathSpiked', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        break;
+      case 'snowballed':
+        this.cue('impactSoft', EFFECTS.flattenImpactGain * 0.92, { rate: 0.88, pan, critical: true });
+        this.cue('poof', EFFECTS.poofGain * 1.1, { rate: 0.86, delay: 0.04, pan });
+        voice.speak(sim, 'garyDeathFlat', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
         break;
       case 'flattened':
       case 'smitten':

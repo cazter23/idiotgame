@@ -293,6 +293,26 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'garyObsessBoulder',
     'garyDeathFlat',
   ],
+  snowball: [
+    'impactSoft',
+    'debrisBurst',
+    'poof',
+    'bonk1',
+    'bonk2',
+    'springBoing',
+    'garyObsessBoulder',
+    'garyDeathFlat',
+  ],
+  geyser: [
+    'earthRumble',
+    'splash',
+    'bubbleSmall',
+    'bubbleMed',
+    'bubbleLarge',
+    'gustStrong',
+    'obsessBubble',
+    'garyOoh',
+  ],
   storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled'],
 };
 
@@ -308,6 +328,8 @@ export function levelHazardKinds(level: LevelDef): HazardKind[] {
   if ((level.beehives?.length ?? 0) > 0) kinds.push('beehive');
   if (level.chasms.length > 0) kinds.push('chasm');
   if (level.boulderZones.length > 0) kinds.push('boulder');
+  if ((level.snowballZones?.length ?? 0) > 0) kinds.push('snowball');
+  if ((level.geysers?.length ?? 0) > 0) kinds.push('geyser');
   if (level.storms.length > 0) kinds.push('storm');
   return kinds;
 }

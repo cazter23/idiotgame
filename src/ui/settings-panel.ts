@@ -44,10 +44,10 @@ const OVERLAY_DESCRIPTIONS: Record<PerformanceOverlayMode, string> = {
   detailed: 'Adds 1% low, worst frame & GPU stats',
 };
 
-const POWER_KEYBINDS: [KeybindAction, string][] = [];
-for (const meta of POWER_META) {
-  if (meta.keybindAction) POWER_KEYBINDS.push([meta.keybindAction, meta.actionLabel]);
-}
+const POWER_KEYBINDS: readonly [KeybindAction, string][] = [
+  ['earth', 'Spot Power 1'],
+  ['boulder', 'Spot Power 2'],
+];
 
 const KEYBIND_LABELS: readonly [KeybindAction, string][] = [
   ...POWER_KEYBINDS,
@@ -358,7 +358,7 @@ export class SettingsPanel {
       return;
     }
 
-    this.addToggle(panel, 'Swap right / middle click', 'Right-click drops boulder, middle-click raises earth',
+    this.addToggle(panel, 'Swap right / middle click', 'Right-click casts Spot Power 2, middle-click casts Spot Power 1',
       (s) => s.swapMousePowers, (v) => store.update({ swapMousePowers: v }));
 
     const keyGroup = el('div', 'settings-keybinds', panel);
@@ -396,7 +396,7 @@ export class SettingsPanel {
       }
       note.textContent = this.capturing
         ? 'Press a key to bind, or Esc to cancel.'
-        : 'Left-drag always casts Gust. Space also drops Boulder on default F.';
+        : 'Left-drag always casts Gust. Space also casts Spot Power 2 on default F.';
     });
   }
 

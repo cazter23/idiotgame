@@ -1,5 +1,6 @@
 import { GameAudio } from './audio/game-audio';
 import { resolveLevelId, type GameMode } from './sim/level';
+import { normalizeLoadout, type PowerKind } from './sim/powers';
 import { Sim, type Modifiers, type SimEvent } from './sim/sim';
 import { TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
@@ -165,6 +166,10 @@ async function boot() {
   let climbStart = startX;
   let mode: GameMode = params.get('mode') === 'sprint' ? 'sprint' : 'casual';
   let modifiers: Modifiers = mode === 'sprint' && params.has('official') ? { ironGary: true } : {};
+  const loadoutParam = params.get('loadout');
+  let loadout: readonly PowerKind[] | undefined = loadoutParam
+    ? normalizeLoadout(loadoutParam.split(',').map((s) => s.trim()) as PowerKind[])
+    : undefined;
   const canRecordClean =
     !startX && !tuning && !debugRequested && !invincibleParam && !infFaithParam && requestedSeed === undefined;
   let recordEligible = canRecordClean;
@@ -175,7 +180,7 @@ async function boot() {
   let tunePanel: TunePanel | undefined;
 
   function makeSim() {
-    const next = new Sim({ levelId, startX: climbStart, seed: requestedSeed, modifiers, mode });
+    const next = new Sim({ levelId, startX: climbStart, seed: requestedSeed, modifiers, mode, loadout });
     if (invincibleParam) next.debug.invincible = true;
     if (infFaithParam) next.debug.infiniteFaith = true;
     debugTools?.bindSim(next);
@@ -262,6 +267,7 @@ async function boot() {
   function setLevel(nextId: string) {
     levelId = resolveLevelId(nextId);
     climbStart = undefined;
+    loadout = pause.getLoadout(levelId);
     recordEligible = freshEligible();
     pause.selectLevel(levelId);
     resetClimb();
@@ -275,10 +281,12 @@ async function boot() {
   function setDebugRun(nextLevelId: string, nextMode: GameMode, official: boolean) {
     clearTitleQuip();
     disposeTitle();
+    const prevLevelId = levelId;
     levelId = resolveLevelId(nextLevelId);
     climbStart = undefined;
     mode = nextMode;
     modifiers = nextMode === 'sprint' && official ? { ironGary: true } : {};
+    if (levelId !== prevLevelId) loadout = pause.getLoadout(levelId);
     recordEligible = false;
     summitAt = null;
     acc = 0;
@@ -310,7 +318,7 @@ async function boot() {
       pause.resume();
     },
     onNextLevel: setLevel,
-    onPrepareLevel: async (selected, chosenLevelId, onProgress, selectedMode) => {
+    onPrepareLevel: async (selected, chosenLevelId, onProgress, selectedMode, selectedLoadout) => {
       clearTitleQuip();
       // Free the title diorama before allocating the new mountain's meshes.
       disposeTitle();
@@ -318,6 +326,7 @@ async function boot() {
       climbStart = undefined;
       modifiers = selected;
       mode = selectedMode ?? 'casual';
+      loadout = selectedLoadout ? normalizeLoadout(selectedLoadout) : pause.getLoadout(levelId);
       recordEligible = freshEligible();
       summitAt = null;
       acc = 0;
@@ -328,12 +337,13 @@ async function boot() {
       input.reset(sim);
       syncSprintAssist();
     },
-    onDeploy: (selected, deployedLevelId, deployedMode) => {
+    onDeploy: (selected, deployedLevelId, deployedMode, deployedLoadout) => {
       if (selected && deployedLevelId && deployedMode) {
         // Casual and Sprint share terrain + 3D world, so re-init only the lightweight Sim/HUD/atmosphere.
         modifiers = { ...selected };
         levelId = resolveLevelId(deployedLevelId);
         mode = deployedMode;
+        if (deployedLoadout) loadout = normalizeLoadout(deployedLoadout);
         recordEligible = freshEligible();
         summitAt = null;
         acc = 0;
@@ -351,6 +361,7 @@ async function boot() {
       climbStart = undefined;
       modifiers = {};
       mode = 'casual';
+      loadout = undefined;
       recordEligible = freshEligible();
       summitAt = null;
       acc = 0;

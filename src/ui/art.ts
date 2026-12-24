@@ -21,6 +21,10 @@ const drawings: Record<PowerKind, string> = {
     <path fill="#756967" d="M26 43L32 25L54 21L49 36Z"/>
     <path fill="#fff2d4" d="M8 27L19 12L39 6L33 13L20 18Z"/>
     <path d="M32 25L25 20M11 6L7 15M23 3L21 6M55 5L51 12M60 14L57 19M6 35L2 32M54 42L60 36"/> `,
+  nimbus: `<path fill="#ffd966" d="M8 34Q6 24 16 22Q20 11 33 12Q44 12 48 22Q58 23 56 34Q55 43 44 43H18Q8 43 8 34Z"/>
+    <path fill="#fffbf0" d="M11 33Q10 25 18 24Q22 15 33 15Q42 15 46 24Q54 25 53 33Q52 39 43 39H19Q11 39 11 33Z"/>
+    <path stroke="none" fill="#d9ecfa" d="M14 35Q20 39 44 39Q51 39 52 34Q44 36 22 36Q16 36 14 35Z"/>
+    <path fill="#ffd966" d="M32 5L41 15H35V24H29V15H23Z"/> `,
 };
 
 export function icon(power: PowerKind) {
@@ -122,6 +126,22 @@ const POSTER_THEMES: Record<MountainPosterTheme, PosterTheme> = {
     peak: `<path fill="#8985b4" d="M61 170L127 91L143 98L187 42L203 41L246 105L260 94L329 172Z"/>
       <path stroke="none" fill="#514f83" d="M199 46L246 107L260 96L325 170H226L201 97L217 106Z"/>
       <path fill="white" d="M143 98L187 42L203 41L246 105L212 84L203 96L186 73L174 92L170 81Z"/>`,
+  },
+  glacier: {
+    skyTop: '#162552',
+    skyBottom: '#65d6de',
+    ridge: '#3a628d',
+    ground: '#dff6ff',
+    pine: '#1f5e6e',
+    pineCap: '#f2fcff',
+    emblem: `<path fill="none" stroke="#4cf5b5" stroke-width="11" opacity=".82" d="M-54 12Q-24 -28 6 -12T62 -22"/>
+      <path fill="none" stroke="#9a6bff" stroke-width="7" opacity=".75" d="M-46 22Q-12 -14 18 -2T58 -10"/>
+      <circle cx="-24" cy="-24" r="3" fill="#fff8d6" stroke="none"/>
+      <circle cx="28" cy="-28" r="2.5" fill="#fff8d6" stroke="none"/>
+      <circle cx="4" cy="14" r="2.2" fill="#fff8d6" stroke="none"/>`,
+    peak: `<path fill="#6db5d8" d="M55 170L128 84L146 95L188 38L204 37L248 96L266 86L334 172Z"/>
+      <path stroke="none" fill="#3a7aa3" d="M198 42L248 98L266 88L330 170H222L198 92L218 102Z"/>
+      <path fill="#f2fcff" d="M146 95L188 38L204 37L248 96L215 76L203 90L188 68L174 88L166 78Z"/>`,
   },
 };
 

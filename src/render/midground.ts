@@ -30,6 +30,11 @@ const STORM_NEAR_LOW: BiomePalette = [0x5d4a60, 0x4b4664, 0x646c90];
 const STORM_FAR_TOP: BiomePalette = [0x8b738f, 0x6e648a, 0x8a8eb2];
 const STORM_FAR_LOW: BiomePalette = [0x6a5978, 0x565076, 0x72789e];
 
+const GLACIER_NEAR_TOP: BiomePalette = [0x5d9cb4, 0x4a8ea6, 0x5b74a8];
+const GLACIER_NEAR_LOW: BiomePalette = [0x3d6e89, 0x326582, 0x3b4d7c];
+const GLACIER_FAR_TOP: BiomePalette = [0x79b8cb, 0x65a4bc, 0x738bb8];
+const GLACIER_FAR_LOW: BiomePalette = [0x558aa6, 0x477b9a, 0x4d608e];
+
 function buildRidgeBand(
   sim: Sim,
   biomes: BiomeMap,
@@ -178,6 +183,7 @@ export class MidgroundView {
     };
 
     const autumn = sim.level.visualTheme === 'autumn-storm';
+    const glacier = sim.level.visualTheme === 'glacier-aurora';
     const nearBand = buildRidgeBand(sim, biomes, {
       startX: minDomain - 1000,
       endX: maxDomain + 800,
@@ -186,8 +192,8 @@ export class MidgroundView {
       depth: 8,
       baseDrop: 20,
       heightAt: nearHeight,
-      topPalette: autumn ? STORM_NEAR_TOP : NEAR_TOP,
-      lowPalette: autumn ? STORM_NEAR_LOW : NEAR_LOW,
+      topPalette: glacier ? GLACIER_NEAR_TOP : autumn ? STORM_NEAR_TOP : NEAR_TOP,
+      lowPalette: glacier ? GLACIER_NEAR_LOW : autumn ? STORM_NEAR_LOW : NEAR_LOW,
       mat: this.nearMat,
     });
     const farBand = buildRidgeBand(sim, biomes, {
@@ -198,8 +204,8 @@ export class MidgroundView {
       depth: 10,
       baseDrop: 28,
       heightAt: farHeight,
-      topPalette: autumn ? STORM_FAR_TOP : FAR_TOP,
-      lowPalette: autumn ? STORM_FAR_LOW : FAR_LOW,
+      topPalette: glacier ? GLACIER_FAR_TOP : autumn ? STORM_FAR_TOP : FAR_TOP,
+      lowPalette: glacier ? GLACIER_FAR_LOW : autumn ? STORM_FAR_LOW : FAR_LOW,
       mat: this.farMat,
     });
     this.group.add(nearBand, farBand);
@@ -215,11 +221,11 @@ export class MidgroundView {
     const coneTop = new THREE.ConeGeometry(0.4, 1.15, 5);
     const trunkGeo = new THREE.CylinderGeometry(0.08, 0.11, 0.45, 5);
     const cragGeo = new THREE.ConeGeometry(0.85, 2.2, 4);
-    const meadowPineMat = toon(autumn ? 0x875842 : 0x417a69);
-    const alpinePineMat = toon(autumn ? 0x364d6d : 0x4f6d69);
+    const meadowPineMat = toon(glacier ? 0x2a6978 : autumn ? 0x875842 : 0x417a69);
+    const alpinePineMat = toon(glacier ? 0x3b7b8c : autumn ? 0x364d6d : 0x4f6d69);
     const trunkMat = toon(0x56463b);
-    const alpineCragMat = toon(autumn ? 0x676d84 : 0x707b82);
-    const ridgeCragMat = toon(autumn ? 0x828ba8 : 0x909ab2);
+    const alpineCragMat = toon(glacier ? 0x5c8ea6 : autumn ? 0x676d84 : 0x707b82);
+    const ridgeCragMat = toon(glacier ? 0x7caac2 : autumn ? 0x828ba8 : 0x909ab2);
 
     for (let sx = minDomain - 500; sx < maxDomain + 200; sx += 115 + r() * 145) {
       // Keep clear sightline around the waterfall and lookout tower.
@@ -304,7 +310,7 @@ export class MidgroundView {
       const body = part(bodyGeo, 0x6e4d3d, { outline: false, castShadow: false });
       body.castShadow = false;
       body.receiveShadow = false;
-      const roof = part(roofGeo, 0x3d3b4c, { outline: false, castShadow: false });
+      const roof = part(roofGeo, glacier ? 0xeaf6ff : 0x3d3b4c, { outline: false, castShadow: false });
       roof.rotation.y = Math.PI / 4;
       roof.position.y = 0.67;
       roof.castShadow = false;
@@ -381,18 +387,21 @@ export class MidgroundView {
       );
     }
 
-    if (waterfallX !== undefined) this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX));
+    if (waterfallX !== undefined) this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX), glacier);
     if (towerX !== undefined) this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX));
     this.buildCloudSea(sim.level.summitX - 700, Math.max(sim.level.summitX + 900, maxDomain - 150), terrainAt, r);
   }
 
-  private buildWaterfall(waterfallX: number, crestY: number) {
+  private buildWaterfall(waterfallX: number, crestY: number, glacier = false) {
     const x = toX(waterfallX);
     const height = 7.2;
     const mat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
-      uniforms: { uTime: this.waterfallTime },
+      uniforms: {
+        uTime: this.waterfallTime,
+        uBase: { value: new THREE.Color(glacier ? 0x62d6f0 : 0x6bc7e6) },
+      },
       vertexShader: /* glsl */ `
         varying vec2 vUv;
         void main() {
@@ -401,6 +410,7 @@ export class MidgroundView {
         }`,
       fragmentShader: /* glsl */ `
         uniform float uTime;
+        uniform vec3 uBase;
         varying vec2 vUv;
         void main() {
           float edge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
@@ -409,7 +419,7 @@ export class MidgroundView {
           float topFoam = smoothstep(0.9, 1.0, vUv.y);
           float fadeBot = smoothstep(0.0, 0.14, vUv.y);
           float foam = clamp(max(max(streakA, streakB) * 0.85, topFoam), 0.0, 1.0);
-          vec3 baseCol = mix(vec3(0.42, 0.78, 0.9), vec3(0.92, 0.98, 1.0), foam);
+          vec3 baseCol = mix(uBase, vec3(0.94, 0.99, 1.0), foam);
           float alpha = edge * fadeBot * (0.72 + foam * 0.2);
           gl_FragColor = vec4(baseCol, alpha);
           #include <colorspace_fragment>

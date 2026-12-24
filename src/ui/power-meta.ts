@@ -60,18 +60,28 @@ export const POWER_META: readonly PowerMeta[] = [
     costLabel: () => String(POWERS.boulder.cost),
     icon: () => icon('boulder'),
   },
+  {
+    kind: 'nimbus',
+    label: 'Nimbus',
+    actionLabel: 'Conjure nimbus',
+    gesture: 'spot',
+    targeted: true,
+    cost: () => POWERS.nimbus.cost,
+    costLabel: () => String(POWERS.nimbus.cost),
+    icon: () => icon('nimbus'),
+  },
 ];
 
 export type SpotPower = Exclude<PowerKind, 'gust'>;
 
 export interface SpotPowerMeta extends PowerMeta {
   readonly kind: SpotPower;
-  readonly keybindAction: KeybindAction;
+  readonly gesture: 'spot';
   readonly targeted: true;
 }
 
 export const SPOT_POWER_META: readonly SpotPowerMeta[] = POWER_META.filter(
-  (meta): meta is SpotPowerMeta => meta.targeted && meta.keybindAction !== undefined,
+  (meta): meta is SpotPowerMeta => meta.gesture === 'spot' && meta.targeted,
 );
 
 export function getPowerMeta(kind: PowerKind): PowerMeta {
@@ -99,9 +109,7 @@ export function loadoutDragPower(loadout: readonly PowerKind[]): PowerMeta | und
 
 /** Equipped spot-cast powers in loadout order (slot 0, slot 1, ...). */
 export function loadoutSpotPowers(loadout: readonly PowerKind[]): SpotPowerMeta[] {
-  return loadoutMeta(loadout).filter(
-    (meta): meta is SpotPowerMeta => meta.gesture === 'spot' && meta.keybindAction !== undefined,
-  );
+  return loadoutMeta(loadout).filter((meta): meta is SpotPowerMeta => meta.gesture === 'spot');
 }
 
 /** Key label for a spot slot, including the shared F/Space fallback on slot 1. */
@@ -128,31 +136,35 @@ export function slotMousePrefix(slotIndex: 0 | 1, swapMousePowers: boolean): str
   return swapMousePowers ? 'Right-click / ' : '';
 }
 
-function slotForPower(kind: PowerKind): 0 | 1 | null {
+function slotForPower(kind: PowerKind, loadout?: readonly PowerKind[]): 0 | 1 | null {
+  if (loadout) {
+    const idx = loadoutSpotPowers(loadout).findIndex((meta) => meta.kind === kind);
+    return idx === 0 || idx === 1 ? idx : null;
+  }
   if (kind === 'earth') return 0;
   if (kind === 'boulder') return 1;
   return null;
 }
 
-/** Key label for shortcut help, including the shared F/Space fallback for Boulder. */
-export function powerKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>): string {
-  const slot = slotForPower(meta.kind);
+/** Key label for shortcut help, including the shared F/Space fallback on slot 1. */
+export function powerKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>, loadout?: readonly PowerKind[]): string {
+  const slot = slotForPower(meta.kind, loadout);
   if (slot !== null) return slotKeyHint(slot, keybinds);
   if (!meta.keybindAction) return '';
   return formatKeyLabel(keybinds[meta.keybindAction]);
 }
 
-/** Compact key label for HUD slots, where Boulder's default shows Space. */
-export function powerHudKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>): string {
-  const slot = slotForPower(meta.kind);
+/** Compact key label for HUD slots, where slot 1's default shows Space. */
+export function powerHudKeyHint(meta: PowerMeta, keybinds: Readonly<Keybinds>, loadout?: readonly PowerKind[]): string {
+  const slot = slotForPower(meta.kind, loadout);
   if (slot !== null) return slotHudKeyHint(slot, keybinds);
   if (!meta.keybindAction) return '';
   return formatKeyLabel(keybinds[meta.keybindAction]);
 }
 
 /** Mouse-button prefix shown ahead of the keybind in desktop shortcut copy. */
-export function powerMousePrefix(meta: PowerMeta, swapMousePowers: boolean): string {
-  const slot = slotForPower(meta.kind);
+export function powerMousePrefix(meta: PowerMeta, swapMousePowers: boolean, loadout?: readonly PowerKind[]): string {
+  const slot = slotForPower(meta.kind, loadout);
   return slot === null ? '' : slotMousePrefix(slot, swapMousePowers);
 }
 
@@ -163,8 +175,9 @@ function joinWithOr(parts: readonly string[]): string {
 }
 
 /** Shared touch-device shortcut line used by pause help and settings controls. */
-export function touchShortcutHelp(): string {
+export function touchShortcutHelp(loadout?: readonly PowerKind[]): string {
   const gust = getPowerMeta('gust');
-  const targets = SPOT_POWER_META.map((meta) => `<b>${meta.actionLabel}</b>`);
+  const spots = loadout ? loadoutSpotPowers(loadout) : SPOT_POWER_META;
+  const targets = spots.map((meta) => `<b>${meta.actionLabel}</b>`);
   return `<b>Drag</b> for a ${gust.actionLabel.toLowerCase()}<br>${joinWithOr(targets)}, then tap a spot`;
 }

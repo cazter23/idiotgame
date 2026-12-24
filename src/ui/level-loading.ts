@@ -1,7 +1,9 @@
 import type { GameMode, LevelEntry } from '../sim/level';
+import type { PowerKind } from '../sim/powers';
 import type { Modifiers } from '../sim/sim';
 import { modeIcon, sprintRuleIcon } from './art';
 import { activeBonusChallenges, activeChallenges } from './challenges';
+import { loadoutMeta } from './power-meta';
 import {
   beanieBadgeIcon,
   dispatchWatermark,
@@ -20,6 +22,8 @@ export interface LevelLoadingOptions {
   readonly mode?: GameMode;
   /** Modifiers selected for this climb. */
   readonly modifiers?: Modifiers;
+  /** Equipped power loadout selected for this climb. */
+  readonly loadout?: readonly PowerKind[];
 }
 
 const SNOW_FLAKES = Array.from({ length: 22 }, (_, i) => {
@@ -90,7 +94,7 @@ export class LevelLoadingOverlay {
     const posterLayer = makeEl('div', 'll-poster-layer', root);
     posterLayer.innerHTML = renderLevelPoster(entry);
 
-    if (entry.posterTheme === 'storm') {
+    if (entry.posterTheme === 'storm' || entry.posterTheme === 'glacier') {
       const snowLayer = makeEl('div', 'll-snow', root);
       snowLayer.setAttribute('aria-hidden', 'true');
       snowLayer.innerHTML = SNOW_FLAKES;
@@ -241,6 +245,16 @@ export class LevelLoadingOverlay {
       for (const name of activeMods) {
         const chip = makeEl('span', 'll-mod-chip', modRow);
         chip.textContent = name;
+      }
+    }
+
+    if (this.opts.loadout && this.opts.loadout.length > 0) {
+      const kitRow = makeEl('div', 'll-loadout-row', bar);
+      kitRow.setAttribute('aria-label', 'Equipped powers');
+      for (const meta of loadoutMeta(this.opts.loadout)) {
+        const chip = makeEl('span', 'll-loadout-chip', kitRow);
+        chip.dataset.power = meta.kind;
+        chip.innerHTML = `<span class="ll-loadout-icon" aria-hidden="true">${meta.icon()}</span><span>${meta.label}</span>`;
       }
     }
 

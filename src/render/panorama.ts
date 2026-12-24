@@ -77,12 +77,60 @@ export class Panorama {
     const material = new THREE.MeshBasicMaterial({ map: paint(i), fog: false, alphaTest: 0.45 });
     return new THREE.Mesh(new THREE.PlaneGeometry(), material);
   });
+  private auroraUniforms = {
+    uTime: { value: 0 },
+    uOpacity: { value: 0 },
+  };
+  private aurora: THREE.Mesh;
+  private auroraAllowed = true;
 
   constructor(scene: THREE.Scene) {
     scene.add(...this.layers);
+    // Single undulating Aurora Borealis curtain ribbon mesh (emerald #4cf5b5 + violet #9a6bff).
+    const auroraGeo = new THREE.PlaneGeometry(1, 1, 24, 1);
+    const auroraMat = new THREE.ShaderMaterial({
+      transparent: true,
+      depthWrite: false,
+      fog: false,
+      blending: THREE.AdditiveBlending,
+      uniforms: this.auroraUniforms,
+      vertexShader: /* glsl */ `
+        varying vec2 vUv;
+        void main() {
+          vUv = uv;
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }`,
+      fragmentShader: /* glsl */ `
+        uniform float uTime;
+        uniform float uOpacity;
+        varying vec2 vUv;
+        void main() {
+          float waveA = sin(vUv.x * 7.5 + uTime * 0.55) * 0.14 + sin(vUv.x * 15.0 - uTime * 0.38) * 0.06;
+          float waveB = cos(vUv.x * 5.2 - uTime * 0.42) * 0.12 + sin(vUv.x * 11.5 + uTime * 0.65) * 0.05;
+          float bandA = smoothstep(0.0, 0.22, vUv.y - 0.34 - waveA) * (1.0 - smoothstep(0.56 + waveA, 0.96, vUv.y));
+          float bandB = smoothstep(0.0, 0.2, vUv.y - 0.44 - waveB) * (1.0 - smoothstep(0.68 + waveB, 0.98, vUv.y));
+          float curtain = 0.65 + 0.35 * sin(vUv.x * 38.0 + uTime * 0.9 + sin(vUv.x * 9.0) * 2.0);
+          float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
+          vec3 emerald = vec3(0.298, 0.961, 0.710);
+          vec3 violet = vec3(0.604, 0.420, 1.000);
+          vec3 col = mix(emerald, violet, smoothstep(0.45, 0.85, vUv.y - waveA * 0.5));
+          float alpha = clamp((bandA * 0.72 + bandB * 0.48) * curtain, 0.0, 1.0) * edge * uOpacity;
+          gl_FragColor = vec4(col, alpha);
+          #include <colorspace_fragment>
+        }`,
+    });
+    this.aurora = new THREE.Mesh(auroraGeo, auroraMat);
+    this.aurora.visible = false;
+    this.aurora.frustumCulled = false;
+    scene.add(this.aurora);
   }
 
-  update(camera: THREE.PerspectiveCamera, a: Atmosphere) {
+  setQuality(quality: 'low' | 'medium' | 'high') {
+    this.auroraAllowed = quality !== 'low';
+    if (!this.auroraAllowed) this.aurora.visible = false;
+  }
+
+  update(camera: THREE.PerspectiveCamera, a: Atmosphere, t = 0, theme: LevelVisualTheme = 'sunny') {
     this.layers.forEach((plane, i) => {
       const depth = 340 - i * 33;
       const height = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
@@ -95,8 +143,25 @@ export class Panorama {
       map.offset.x = 0.5 - map.repeat.x / 2 + camera.position.x * [0.002, 0.005, 0.009][i];
       // As Gary climbs, the tree line sinks below the snowfields.
       map.offset.y = a.climb * (i === 0 ? 0.07 : i * 0.165);
-      plane.material.color.setRGB(1,1,1).lerp(a.fog, 0.18 + 0.66 * a.climb);
+      plane.material.color.setRGB(1, 1, 1).lerp(a.fog, 0.18 + 0.66 * a.climb);
     });
+
+    const auroraStrength =
+      theme === 'glacier-aurora' && this.auroraAllowed
+        ? 0.22 + 0.62 * THREE.MathUtils.smoothstep(a.climb, 0.35, 0.72)
+        : 0;
+    this.aurora.visible = auroraStrength > 0.01;
+    if (this.aurora.visible) {
+      const depth = 355;
+      const height = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+      this.aurora.position.copy(camera.position);
+      this.aurora.quaternion.copy(camera.quaternion);
+      this.aurora.translateZ(-depth);
+      this.aurora.translateY(height * 0.16);
+      this.aurora.scale.set(height * camera.aspect * 1.15, height * 0.52, 1);
+      this.auroraUniforms.uTime.value = t;
+      this.auroraUniforms.uOpacity.value = auroraStrength;
+    }
   }
 }
 
@@ -155,11 +220,13 @@ export class Flurries {
       return;
     }
     const opacity =
-      theme === 'autumn-storm'
-        ? (THREE.MathUtils.smoothstep(climb, 0.24, 0.42) * 0.48 +
-            THREE.MathUtils.smoothstep(climb, 0.52, 0.72) * 0.52) *
-          (1 - 0.22 * THREE.MathUtils.smoothstep(climb, 0.95, 1.0))
-        : THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
+      theme === 'glacier-aurora'
+        ? 0.52 + 0.4 * THREE.MathUtils.smoothstep(climb, 0.25, 0.78)
+        : theme === 'autumn-storm'
+          ? (THREE.MathUtils.smoothstep(climb, 0.24, 0.42) * 0.48 +
+              THREE.MathUtils.smoothstep(climb, 0.52, 0.72) * 0.52) *
+            (1 - 0.22 * THREE.MathUtils.smoothstep(climb, 0.95, 1.0))
+          : THREE.MathUtils.smoothstep(climb, 0.68, 0.82) * (1 - 0.35 * THREE.MathUtils.smoothstep(climb, 0.94, 1.0));
     this.flakes.visible = opacity > 0;
     if (!this.flakes.visible) return;
     this.flakes.material.opacity = opacity * 0.85;

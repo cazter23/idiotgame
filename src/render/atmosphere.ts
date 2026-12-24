@@ -247,9 +247,109 @@ const AUTUMN_STORM_STOPS: Stop[] = [
   },
 ];
 
+// Mt. Wipeout: polar ski timberline -> turquoise thermal crevasse -> indigo aurora twilight -> rose-gold alpenglow summit.
+const GLACIER_AURORA_STOPS: Stop[] = [
+  {
+    // Act 1: crisp polar daylight over snow-covered ski slopes.
+    p: 0.05,
+    skyTop: 0x265f96,
+    skyMid: 0x6ec3de,
+    skyHorizon: 0xdff7fa,
+    fog: 0xb7e4ee,
+    hemiSky: 0xe6f8ff,
+    hemiGround: 0x4b647d,
+    hemiIntensity: 1.46,
+    light: 0xf4f9ff,
+    lightIntensity: 2.45,
+    lightFrom: [-11, 21, 18],
+    cloud: 0xf7fcff,
+    cloudGlow: 0x8bbcd2,
+    sunCore: 0xfff5d4,
+    sunGlow: 0xffeec2,
+    danger: 0xff3b52,
+  },
+  {
+    // Act 2: steaming turquoise thermal crevasse under cooling arctic skies.
+    p: 0.42,
+    skyTop: 0x1e4473,
+    skyMid: 0x4599b5,
+    skyHorizon: 0xbceef0,
+    fog: 0x8dc9d6,
+    hemiSky: 0xd8f6ff,
+    hemiGround: 0x3b5870,
+    hemiIntensity: 1.42,
+    light: 0xe8f6ff,
+    lightIntensity: 2.38,
+    lightFrom: [-3, 18, 19],
+    cloud: 0xe3f7fa,
+    cloudGlow: 0x6ca4ba,
+    sunCore: 0xffe4a0,
+    sunGlow: 0xffd0b0,
+    danger: 0xff3b52,
+  },
+  {
+    // Act 3: deep indigo polar twilight beneath shimmering emerald-violet aurora curtains.
+    p: 0.72,
+    skyTop: 0x1b2754,
+    skyMid: 0x2d587c,
+    skyHorizon: 0x7fd1c7,
+    fog: 0x5d90a8,
+    hemiSky: 0xc8f4f0,
+    hemiGround: 0x324066,
+    hemiIntensity: 1.44,
+    light: 0xdcf4ff,
+    lightIntensity: 2.32,
+    lightFrom: [5, 16, 19],
+    cloud: 0xb9e3e8,
+    cloudGlow: 0x527d96,
+    sunCore: 0xffc694,
+    sunGlow: 0xff9ec2,
+    danger: 0xff3b52,
+  },
+  {
+    // Hold aurora twilight right up to the final spire before opening to rose-gold alpenglow.
+    p: 0.89,
+    skyTop: 0x1b2754,
+    skyMid: 0x365b82,
+    skyHorizon: 0x95d4ce,
+    fog: 0x6a96ae,
+    hemiSky: 0xd4f4f2,
+    hemiGround: 0x3a436b,
+    hemiIntensity: 1.42,
+    light: 0xffe8ea,
+    lightIntensity: 2.36,
+    lightFrom: [7, 15, 19],
+    cloud: 0xd2e4ef,
+    cloudGlow: 0x6a7fa3,
+    sunCore: 0xffb88c,
+    sunGlow: 0xffd0b8,
+    danger: 0xff3b52,
+  },
+  {
+    // Summit: blazing rose-gold alpenglow sun crowning the polar indigo horizon.
+    p: 1.0,
+    skyTop: 0x272a62,
+    skyMid: 0xc96b8e,
+    skyHorizon: 0xffcca6,
+    fog: 0xc99ab2,
+    hemiSky: 0xffe4e6,
+    hemiGround: 0x4c4066,
+    hemiIntensity: 1.4,
+    light: 0xffd2be,
+    lightIntensity: 2.52,
+    lightFrom: [9, 14, 20],
+    cloud: 0xffe6e2,
+    cloudGlow: 0xd48496,
+    sunCore: 0xffc278,
+    sunGlow: 0xffe2be,
+    danger: 0xff2e4c,
+  },
+];
+
 const STOPS_BY_THEME: Record<LevelVisualTheme, Stop[]> = {
   sunny: SUNNY_STOPS,
   'autumn-storm': AUTUMN_STORM_STOPS,
+  'glacier-aurora': GLACIER_AURORA_STOPS,
 };
 
 const COLOR_KEYS = [
@@ -279,6 +379,7 @@ function buildStopColors(stops: readonly Stop[]) {
 const STOP_COLORS_BY_THEME: Record<LevelVisualTheme, Record<ColorKey, THREE.Color>[]> = {
   sunny: buildStopColors(SUNNY_STOPS),
   'autumn-storm': buildStopColors(AUTUMN_STORM_STOPS),
+  'glacier-aurora': buildStopColors(GLACIER_AURORA_STOPS),
 };
 
 function buildPalette(hexes: Record<ColorKey, number>) {

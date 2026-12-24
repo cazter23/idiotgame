@@ -5,6 +5,7 @@ import { CAUSES, LINES } from '../lines';
 import { Bear } from './bear';
 import { Goat } from './goat';
 import { RollingBoulder } from './boulder';
+import { GrowingSnowball } from './snowball';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 export type BeehiveState = 'hanging' | 'poking' | 'swarm' | 'sabotage' | 'scattered' | 'knocked';
@@ -210,11 +211,11 @@ export class Beehive implements Hazard {
     const g = this.ctx.gary;
 
     if (this.state === 'hanging' || this.state === 'poking') {
-      // A falling boulder clipping the hanging hive in mid-air knocks it down immediately.
+      // A falling boulder or vaulted snowball clipping the hanging hive in mid-air knocks it down immediately.
       for (const h of this.ctx.hazards) {
-        if (h instanceof RollingBoulder && !h.removed) {
+        if ((h instanceof RollingBoulder || h instanceof GrowingSnowball) && !h.removed) {
           if (Math.hypot(h.x - this.def.x, h.body.position.y - this.hiveY) < h.radius + 28) {
-            this.knockDown(now, h.godMade);
+            this.knockDown(now, h instanceof RollingBoulder && h.godMade);
             return;
           }
         }

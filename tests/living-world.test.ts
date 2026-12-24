@@ -41,7 +41,7 @@ test('every storytelling prop kind reserves a clear vignette zone', () => {
       `${kind} should reserve a clear zone of at least 75 px`,
     );
   }
-  for (const id of ['tutorial', 'mt-blunder']) {
+  for (const id of ['tutorial', 'mt-blunder', 'mt-wipeout']) {
     const level = buildLevel(id);
     const zones = vignetteClearZones(level);
     for (const kind of NEW_PROP_KINDS) {
@@ -90,7 +90,7 @@ test('incident board starts at 1, flips/wobbles to 0 on death, and resets cleanl
 
 test('foreground parallax props stay below the terrain lip and out of ponds/chasms', () => {
   withFakeDom(() => {
-    for (const id of ['tutorial', 'mt-blunder']) {
+    for (const id of ['tutorial', 'mt-blunder', 'mt-wipeout']) {
       const sim = new Sim({ levelId: id, seed: SEED });
       const decor = new THREE.Group();
       const clutter = new THREE.Group();
@@ -122,7 +122,7 @@ test('foreground parallax props stay below the terrain lip and out of ponds/chas
 
 test('perched bird placement stays within 6–10, perches on real geometry, flushes on nearby events, and respawns on reset', () => {
   withFakeDom(() => {
-    for (const id of ['tutorial', 'mt-blunder']) {
+    for (const id of ['tutorial', 'mt-blunder', 'mt-wipeout']) {
       const sim = new Sim({ levelId: id, seed: SEED });
       const decor = new THREE.Group();
       const clutter = new THREE.Group();

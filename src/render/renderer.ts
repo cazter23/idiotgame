@@ -155,7 +155,7 @@ export class Renderer {
     this.scene.add(this.sun, this.sun.target);
 
     const buildWorld = !opts?.deferWorld;
-    const biomes = new BiomeMap(sim.level.biomes);
+    const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme);
     this.midground = new MidgroundView(this.scene, sim, biomes, buildWorld);
     this.ambient = new AmbientLife(this.scene, sim, biomes, buildWorld);
     this.world = new WorldView(this.scene, sim, buildWorld);
@@ -245,7 +245,7 @@ export class Renderer {
 
   setSim(sim: Sim) {
     this.sim = sim;
-    const biomes = new BiomeMap(sim.level.biomes);
+    const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme);
     this.world.setSim(sim);
     this.midground.setSim(sim, biomes);
@@ -274,7 +274,7 @@ export class Renderer {
   async prepareSim(sim: Sim, onProgress?: (pct: number, stage: number) => void): Promise<void> {
     // Stage 1: bind sim, biomes, and sky/lighting range.
     this.sim = sim;
-    const biomes = new BiomeMap(sim.level.biomes);
+    const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme);
     onProgress?.(20, 0);
     await nextFrame();
@@ -336,6 +336,7 @@ export class Renderer {
       }
       this.renderer.shadowMap.needsUpdate = true;
       this.snow.enabled = opts.graphicsQuality !== 'low';
+      this.panorama.setQuality(this.quality);
       this.world.setQuality(this.quality);
       this.fx.setQuality(this.quality);
     }
@@ -493,7 +494,12 @@ export class Renderer {
   private applyAtmosphere(dt: number) {
     const a = this.atmo.sample(fromX(this.camTarget.x), this.sprintSunset());
     this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon);
-    this.panorama.update(this.camera, a);
+    this.panorama.update(
+      this.camera,
+      a,
+      this.reducedMotion ? 0 : this.t,
+      this.sim.level.visualTheme ?? 'sunny',
+    );
     this.snow.update(
       this.camTarget,
       dt,
@@ -568,11 +574,16 @@ export class Renderer {
 
     this.reticle.visible = true;
     this.reticleCursor.position.set(wx, wy, 1.1);
-    this.reticleBase.position.set(wx, gy + 0.08, 1.1);
-    this.reticleBase.scale.x = toLen(cfg.width);
-    const span = Math.max(0.1, topY - gy);
-    this.reticleGuide.scale.y = span;
-    this.reticleGuide.position.set(wx, gy + span / 2, 1.05);
+    const hasEarth = this.sim.powers.has('earth');
+    this.reticleBase.visible = hasEarth;
+    this.reticleGuide.visible = hasEarth;
+    if (hasEarth) {
+      this.reticleBase.position.set(wx, gy + 0.08, 1.1);
+      this.reticleBase.scale.x = toLen(cfg.width);
+      const span = Math.max(0.1, topY - gy);
+      this.reticleGuide.scale.y = span;
+      this.reticleGuide.position.set(wx, gy + span / 2, 1.05);
+    }
   }
 
   private updateDangerLine() {

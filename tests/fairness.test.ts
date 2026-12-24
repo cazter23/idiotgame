@@ -3,7 +3,8 @@
 // with zero manual coordinate lists to maintain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Goat } from '../src/sim/hazards';
+import { Goat, HotSpringGeyser } from '../src/sim/hazards';
+import { GEYSER } from '../src/sim/config';
 import { LEVELS, type LevelDef } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 
@@ -72,6 +73,23 @@ function deriveProbes(def: LevelDef): Probe[] {
     probes.push({ name: `boulder slope ${i + 1}`, startX: Math.round(startX) });
   });
 
+  (def.snowballZones ?? []).forEach((zone, i) => {
+    let startX = zone.fromX + 80;
+    for (const c of def.chasms) {
+      if (startX >= c.x1 - 30 && startX <= c.x2 + 30) startX = c.x2 + 40;
+    }
+    // Step past an overlapping beehive at the foot of the slope so the snowball itself is probed.
+    for (const h of hives) {
+      if (h.x >= startX - 60 && h.x <= startX + 240) startX = h.x + 220;
+    }
+    const nearGoat = goats.some((g) => Math.abs(g.x - startX) < 500);
+    probes.push({
+      name: `snowball slope ${i + 1}`,
+      startX: Math.round(startX),
+      dazeGoats: nearGoat,
+    });
+  });
+
   def.storms.forEach((storm, i) => {
     const nearGoat = goats.some((g) => Math.abs(g.x - storm.x) < 260);
     probes.push({
@@ -109,5 +127,27 @@ for (const entry of LEVELS) {
         }
       });
     }
+  }
+
+  for (const [i, g] of (def.geysers ?? []).entries()) {
+    test(`[${entry.id}] geyser ${i + 1} (x=${g.x}) telegraphs rumble >= ${MIN_WINDOW_MS / 1000} s before eruption`, () => {
+      const rumbleMs = GEYSER.telegraphMs;
+      assert.ok(rumbleMs >= MIN_WINDOW_MS, `geyser ${i + 1} rumbleMs=${rumbleMs} < ${MIN_WINDOW_MS}`);
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, g.x, 120), seed: 1 });
+      const geyser = sim.hazardsOf(HotSpringGeyser).find((h) => Math.abs(h.x - g.x) < 1);
+      assert.ok(geyser, `expected HotSpringGeyser at x=${g.x}`);
+      let rumbleStart = -1;
+      let eruptStart = -1;
+      for (let tick = 0; tick < 60 * 15 && eruptStart < 0; tick++) {
+        sim.tick();
+        if (geyser.phase === 'rumble' && rumbleStart < 0) rumbleStart = sim.now;
+        if (geyser.phase === 'erupt' && rumbleStart >= 0 && eruptStart < 0) eruptStart = sim.now;
+      }
+      assert.ok(rumbleStart >= 0 && eruptStart >= 0, 'geyser should transition through rumble into erupt');
+      assert.ok(
+        eruptStart - rumbleStart >= MIN_WINDOW_MS,
+        `geyser ${i + 1} rumbled for only ${eruptStart - rumbleStart} ms`,
+      );
+    });
   }
 }

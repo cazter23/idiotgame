@@ -281,6 +281,36 @@ export class Hud {
         case 'boulderLanded':
           if (e.god) this.pulse('boulder', 'translateY(4px) scaleY(.8)');
           break;
+        case 'nimbusSpawn':
+          this.pulse('nimbus', 'scale(1.18, 0.84)');
+          break;
+        case 'nimbusBounce':
+          this.pulse('nimbus', 'scale(1.22, 0.78)');
+          break;
+        case 'alleyOop':
+          this.pendingCallouts.push({
+            text: this.sprintMode ? 'ALLEY-OOP! +ZEAL' : 'ALLEY-OOP!',
+            tone: 'gold',
+            x: e.x,
+            y: e.y,
+          });
+          break;
+        case 'synergy': {
+          const label =
+            e.kind === 'skyPunt'
+              ? `SKY PUNT! +${e.refund}`
+              : e.kind === 'superBoing'
+                ? `SUPER BOING! +${e.refund}`
+                : e.kind === 'staticCushion'
+                  ? `STATIC CUSHION! +${e.refund}`
+                  : e.kind === 'corkPop'
+                    ? `CORK POP! +${e.refund}`
+                    : null;
+          if (label) {
+            this.pendingCallouts.push({ text: label, tone: 'gold', x: e.x, y: e.y });
+          }
+          break;
+        }
         case 'tailwind':
           this.pendingCallouts.push({ text: 'TAILWIND! +ZEAL', tone: 'ember', x: e.x, y: e.y });
           break;

@@ -1,4 +1,6 @@
 import { DEFAULT_LEVEL_ID, getLevel, nextLevel, type GameMode, type LevelEntry } from '../sim/level';
+import { ALL_SPOT_POWERS, DEFAULT_LOADOUT, normalizeLoadout, type PowerKind } from '../sim/powers';
+import { getPowerMeta } from './power-meta';
 import {
   formatClimbTime,
   formatSprintTime,
@@ -9,6 +11,37 @@ import {
 } from './run-records';
 
 export const LAST_LEVEL_STORAGE_KEY = 'keep-gary-alive.last-level';
+export const LOADOUTS_STORAGE_KEY = 'keep-gary-alive:loadouts';
+
+export type LoadoutsByLevel = Record<string, PowerKind[]>;
+
+const VALID_POWER_SET: ReadonlySet<string> = new Set<PowerKind>(['gust', ...ALL_SPOT_POWERS]);
+
+export function parseSavedLoadouts(raw: string | null): LoadoutsByLevel {
+  if (!raw) return {};
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return {};
+    const out: LoadoutsByLevel = {};
+    for (const [id, value] of Object.entries(parsed as Record<string, unknown>)) {
+      if (Array.isArray(value) && value.every((p) => typeof p === 'string' && VALID_POWER_SET.has(p))) {
+        out[id] = [...normalizeLoadout(value as PowerKind[])];
+      }
+    }
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+export function defaultLoadoutForLevel(levelId: string): readonly PowerKind[] {
+  const entry = getLevel(levelId);
+  return normalizeLoadout(entry?.defaultLoadout ?? DEFAULT_LOADOUT);
+}
+
+export function formatLoadoutLabel(loadout: readonly PowerKind[]): string {
+  return loadout.map((kind) => getPowerMeta(kind).label).join(' + ');
+}
 
 /**
  * Decide which mountain should be pre-selected when opening the picker:
@@ -70,13 +103,15 @@ export function sprintMedalLabel(medal: SprintMedal): string {
 export function formatSprintStatus(
   entry: LevelEntry,
   record: SprintRecord | null,
-): { text: string; completed: boolean; medal: SprintMedal | null } {
+): { text: string; completed: boolean; medal: SprintMedal | null; loadout?: readonly PowerKind[] } {
   if (record) {
     const medal = record.medal ? ` · ${sprintMedalLabel(record.medal)}` : '';
+    const kit = record.loadout && record.loadout.length ? ` · ${formatLoadoutLabel(record.loadout)}` : '';
     return {
-      text: `Sprint PB ${formatSprintTime(record.fastestMs)}${medal}`,
+      text: `Sprint PB ${formatSprintTime(record.fastestMs)}${medal}${kit}`,
       completed: true,
       medal: record.medal,
+      loadout: record.loadout,
     };
   }
   const gold = entry.sprint?.goldSeconds;

@@ -9,6 +9,8 @@ import { GOAT_VIEW } from './goat-view';
 import { BEEHIVE_VIEW } from './beehive-view';
 import { CHASM_VIEW } from './chasm-view';
 import { BOULDER_VIEW } from './boulder-view';
+import { SNOWBALL_VIEW } from './snowball-view';
+import { GEYSER_VIEW } from './geyser-view';
 import { STORM_VIEW } from './storm-view';
 
 export type { Follower, HazardView, StaticScene } from './view';
@@ -20,6 +22,8 @@ const VIEWS: { [K in HazardKind]: HazardView<never> } = {
   beehive: BEEHIVE_VIEW,
   chasm: CHASM_VIEW,
   boulder: BOULDER_VIEW,
+  snowball: SNOWBALL_VIEW,
+  geyser: GEYSER_VIEW,
   storm: STORM_VIEW,
 };
 

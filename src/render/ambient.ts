@@ -220,13 +220,18 @@ export class AmbientLife {
     this.windDrift = 0;
     this.butterflies = [];
 
-    // Meadow cartoon butterflies spaced across the meadow biome, skipping ponds and chasms.
+    // Meadow cartoon butterflies spaced across the meadow biome, skipping ponds, chasms, and polar glaciers.
     const zPattern = [-1.9, -2.6, -1.7, -3.1, -2.2, -2.8];
     const gaps = [...sim.level.ponds, ...sim.level.chasms];
     const meadowStart = sim.level.start.x + 240;
     const meadowEnd = Math.min(sim.level.summitX - 150, biomes.alpineX - 240);
     const span = meadowEnd - meadowStart;
-    const count = span > 200 ? Math.max(2, Math.min(MAX_BUTTERFLIES, Math.round(span / 320))) : 0;
+    const count =
+      this.theme === 'glacier-aurora'
+        ? 0
+        : span > 200
+          ? Math.max(2, Math.min(MAX_BUTTERFLIES, Math.round(span / 320)))
+          : 0;
     let idx = 0;
     for (let i = 0; i < count; i++) {
       const t = count === 1 ? 0.5 : i / (count - 1);
@@ -259,12 +264,17 @@ export class AmbientLife {
     const sx = fromX(center.x);
     const { alpine, ridge } = this.biomes.blendAt(sx);
     const autumn = this.theme === 'autumn-storm';
+    const glacier = this.theme === 'glacier-aurora';
 
     // Biome-adaptive particle drift colour, size, and velocity.
-    this.driftMat.color
-      .copy(autumn ? AUTUMN_MOTE : MEADOW_MOTE)
-      .lerp(autumn ? AUTUMN_WISP : ALPINE_WISP, alpine)
-      .lerp(RIDGE_SPINDRIFT, ridge);
+    if (glacier) {
+      this.driftMat.color.copy(RIDGE_SPINDRIFT);
+    } else {
+      this.driftMat.color
+        .copy(autumn ? AUTUMN_MOTE : MEADOW_MOTE)
+        .lerp(autumn ? AUTUMN_WISP : ALPINE_WISP, alpine)
+        .lerp(RIDGE_SPINDRIFT, ridge);
+    }
     this.driftMat.size = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.19, 0.16, alpine), 0.22, ridge);
     this.driftMat.opacity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.68, 0.58, alpine), 0.78, ridge);
     const windStrength = wind && wind.strength > 0.1 ? wind.strength : 0;

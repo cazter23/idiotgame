@@ -1,7 +1,9 @@
 import type { SprintSplitDef } from '../sim/level';
+import type { PowerKind } from '../sim/powers';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
 import { activeBonusChallenges, activeChallenges } from './challenges';
+import { loadoutMeta } from './power-meta';
 import { saveSprintGhost, clearSprintGhosts } from './sprint-ghost';
 import {
   SPRINT_BESTS_KEY,
@@ -193,6 +195,9 @@ export class RunSummary {
 
     if (official) {
       const candidate: SprintRecord = { fastestMs: elapsedMs, medal, peakZeal, featherLandings };
+      if (Array.isArray(sim.loadout) && sim.loadout.length > 0) {
+        candidate.loadout = [...sim.loadout];
+      }
       if (splitDefs.length > 0 && splitTimes.length >= splitDefs.length) {
         candidate.splits = splitTimes.slice(0, splitDefs.length);
         candidate.bestSegments = currentSegments.slice(0, splitDefs.length + 1);
@@ -238,6 +243,7 @@ export class RunSummary {
           ? 'Unranked · Modifiers'
           : 'Unranked Sprint';
     const pbHtml = newPB && official ? '<div class="new-pb">New Sprint PB!</div>' : '';
+    const kitHtml = Array.isArray(sim.loadout) && sim.loadout.length > 0 ? sprintKitHtml(sim.loadout) : '';
     const medalEmblem = sprintMedalIcon(medal);
     const tierBar = sprintMedalBar(medal, next?.medal ?? null);
 
@@ -250,6 +256,7 @@ export class RunSummary {
             <div class="medal-stamp is-${medal ?? 'none'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span></div>
           </div>
           ${pbHtml}
+          ${kitHtml}
           ${unrankedHtml}
           <div class="next-medal">${tierBar}<span class="next-medal-text">${nextText}</span></div>
           <dl class="run-values sprint-stats">
@@ -440,6 +447,13 @@ function sprintMedalBar(medal: SprintMedal | null, nextMedal: SprintMedal | null
 
 function value(label: string, result: string | number, newBest = false) {
   return `<div><dt>${label}</dt><dd>${result}${newBest ? '<strong>New best!</strong>' : ''}</dd></div>`;
+}
+
+function sprintKitHtml(loadout: readonly PowerKind[]): string {
+  const pills = loadoutMeta(loadout)
+    .map((meta) => `<span class="sprint-kit-pill" data-power-kit="${meta.kind}">${meta.icon()}<span>${meta.label}</span></span>`)
+    .join('');
+  return `<div class="sprint-kit-strip" aria-label="Sprint loadout">${pills}</div>`;
 }
 
 function skillRecap(sim: Sim): string {

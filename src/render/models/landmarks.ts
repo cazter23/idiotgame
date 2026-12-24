@@ -35,6 +35,8 @@ const SHRINE_GEO = {
   boulderHalo: new THREE.TorusGeometry(0.33, 0.028, 6, 20),
   devotionHalo: new THREE.TorusGeometry(0.26, 0.04, 6, 20),
   devotionSpark: new THREE.OctahedronGeometry(0.065, 0),
+  nimbusLobe: new THREE.SphereGeometry(0.16, 10, 8),
+  nimbusSide: new THREE.SphereGeometry(0.115, 8, 6),
 };
 
 const PINWHEEL_COLORS = [0x5bc0eb, 0xff6b57, 0xffd23f, 0xfff3d6] as const;
@@ -83,6 +85,19 @@ function buildShrineTopper(
     cap.scale.set(1.0, 0.45, 0.9);
     cap.position.set(0, 1.88, 0);
     g.add(rock, cap);
+  } else if (power === 'nimbus') {
+    const center = part(SHRINE_GEO.nimbusLobe, 0xfffbf0, { outline: 0.016, emissive: 0x2a2618 });
+    center.scale.set(1.25, 0.78, 0.95);
+    center.position.set(0, 1.62, 0);
+    const left = part(SHRINE_GEO.nimbusSide, 0xfffbf0, { outline: 0.014, castShadow: false });
+    left.position.set(-0.18, 1.57, 0.02);
+    const right = part(SHRINE_GEO.nimbusSide, 0xfffbf0, { outline: 0.014, castShadow: false });
+    right.position.set(0.18, 1.57, -0.02);
+    const halo = new THREE.Mesh(SHRINE_GEO.boulderHalo, toon(0xffd966, { emissive: 0xffc532 }));
+    halo.rotation.x = Math.PI / 2;
+    halo.scale.setScalar(0.92);
+    halo.position.set(0, 1.63, 0);
+    g.add(center, left, right, halo);
   } else {
     const cradle = part(SHRINE_GEO.cradle, pal.stoneB, { outline: 0.015 });
     cradle.rotation.x = Math.PI / 2;
@@ -224,6 +239,10 @@ const GRAVE_GEO = {
   duckHead: new THREE.SphereGeometry(0.078, 10, 8),
   duckBeak: new THREE.ConeGeometry(0.032, 0.08, 6),
   bolt: new THREE.BoxGeometry(0.07, 0.24, 0.04),
+  snowBody: new THREE.SphereGeometry(0.28, 12, 10),
+  snowHead: new THREE.SphereGeometry(0.18, 10, 8),
+  carrot: new THREE.ConeGeometry(0.035, 0.18, 6),
+  beanieCap: new THREE.SphereGeometry(0.16, 10, 6, 0, Math.PI * 2, 0, Math.PI / 2),
 };
 
 function addGraveTrim(
@@ -315,6 +334,24 @@ export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap 
     pebble.scale.set(sx, sy, sz);
     pebble.position.set(x, y, z);
     g.add(pebble);
+  }
+
+  if (kind === 'snowballed') {
+    // Snowman memorial wearing Gary's signature red beanie!
+    const base = part(GRAVE_GEO.snowBody, 0xf2f7ff, { outline: 0.02, emissive: 0x1a2638 });
+    base.scale.set(1.08, 0.9, 1.0);
+    base.position.set(0, 0.28, 0);
+    const head = part(GRAVE_GEO.snowHead, 0xf7fbff, { outline: 0.018, emissive: 0x1a2638 });
+    head.position.set(0, 0.64, 0);
+    const carrot = new THREE.Mesh(GRAVE_GEO.carrot, toon(0xff7a2e));
+    carrot.rotation.z = -Math.PI / 2;
+    carrot.position.set(0.21, 0.64, 0.05);
+    const cap = part(GRAVE_GEO.beanieCap, 0xe0473c, { outline: 0.014, castShadow: false });
+    cap.position.set(0, 0.74, 0);
+    cap.rotation.z = -0.14;
+    g.add(base, head, carrot, cap);
+    g.rotation.z = (Math.random() - 0.5) * 0.14;
+    return g;
   }
 
   if (kind === 'flattened' || kind === 'smitten') {

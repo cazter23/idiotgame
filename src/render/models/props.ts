@@ -18,6 +18,10 @@ const STORM_PINE_PALETTE = [0x2d4b73, 0x34557e, 0x264166] as const;
 const STORM_FROSTED_PINE_PALETTE = [0x4c6e92, 0x5a7ba0, 0x6787aa] as const;
 const STORM_BIRCH_PALETTE = [0xe3a830, 0xd48328] as const;
 
+/** Glacier-aurora theme palettes: crisp snow-capped teal pines. */
+const GLACIER_PINE_PALETTE = [0x1f6270, 0x267482, 0x1a5364] as const;
+const GLACIER_FROSTED_PINE_PALETTE = [0x3d8292, 0x4c93a3, 0x5ba0ae] as const;
+
 /**
  * Trees. 'pine' and 'birch' grow in the meadow, 'alpine' pines higher up, 'frosted' pines (with a snowy tip)
  * and bare 'dead' trees on the ridge.
@@ -31,18 +35,23 @@ export function makeTree(
   theme: LevelVisualTheme = 'sunny',
 ) {
   const autumn = theme === 'autumn-storm';
+  const glacier = theme === 'glacier-aurora';
   const pines: AssetId[] = ['pine1', 'pine2', 'pine3'];
   const assetId: AssetId = kind === 'birch' ? 'birch' : kind === 'dead' ? 'deadTree' : pines[variant % pines.length];
   const colorIdx = Math.abs(Math.floor(hue * 100) + variant);
-  const palette = autumn
+  const palette = glacier
     ? kind === 'frosted'
-      ? STORM_FROSTED_PINE_PALETTE
-      : STORM_PINE_PALETTE
-    : kind === 'alpine'
-      ? ALPINE_PINE_PALETTE
-      : kind === 'frosted'
-        ? FROSTED_PINE_PALETTE
-        : PINE_PALETTE;
+      ? GLACIER_FROSTED_PINE_PALETTE
+      : GLACIER_PINE_PALETTE
+    : autumn
+      ? kind === 'frosted'
+        ? STORM_FROSTED_PINE_PALETTE
+        : STORM_PINE_PALETTE
+      : kind === 'alpine'
+        ? ALPINE_PINE_PALETTE
+        : kind === 'frosted'
+          ? FROSTED_PINE_PALETTE
+          : PINE_PALETTE;
   const materialOverrides: Record<string, { color?: number; emissive?: number }> | undefined =
     kind === 'pine' || kind === 'alpine' || kind === 'frosted'
       ? { Green: { color: palette[colorIdx % palette.length] } }
@@ -62,7 +71,7 @@ export function makeTree(
     materialOverrides,
   });
   if (model) {
-    if (kind === 'frosted' || (autumn && kind === 'alpine')) addSnowTip(model, style);
+    if (kind === 'frosted' || (autumn && kind === 'alpine') || (glacier && kind !== 'dead')) addSnowTip(model, style);
     return model;
   }
 
@@ -148,6 +157,77 @@ export function makeSnowDrift(scale: number, style?: DecorStyle) {
   lump.scale.set(0.45 * scale, 0.2 * scale, 0.4 * scale);
   lump.position.set(0.6 * scale, 0, 0.15 * scale);
   g.add(lump);
+  return g;
+}
+
+// Shared unit geometries for glacier-aurora exclusive backdrop props (baked cleanly into chunks).
+const ICE_SPIRE_GEO = facet(new THREE.ConeGeometry(0.42, 1.85, 5));
+const SKI_FENCE_POST_GEO = new THREE.BoxGeometry(0.11, 1.05, 0.11);
+const SKI_FENCE_RAIL_GEO = new THREE.BoxGeometry(1.38, 0.11, 0.06);
+
+/** A jagged cluster of faceted glacial teal-cyan crystal spires (Mt. Wipeout Acts 2–3). */
+export function makeIceSpire(scale: number, variant = 0, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const opts = {
+    outline: style?.outline ?? 0.018,
+    ink: style?.ink,
+    castShadow: style?.castShadow ?? true,
+    emissive: 0x163848,
+  };
+  const mainColor = variant % 2 === 0 ? 0x6cd8f0 : 0x58c4e4;
+  const sideColor = variant % 2 === 0 ? 0xaef1ff : 0x8be4f8;
+
+  const main = part(ICE_SPIRE_GEO, mainColor, opts);
+  main.scale.set(1.0, 1.15 + (variant % 3) * 0.18, 0.85);
+  main.position.set(0, 0.9 * main.scale.y, 0);
+  main.rotation.set(0.06, variant * 1.1, (variant % 2 === 0 ? 1 : -1) * 0.12);
+  g.add(main);
+
+  const sideA = part(ICE_SPIRE_GEO, sideColor, { ...opts, castShadow: false });
+  sideA.scale.set(0.68, 0.78, 0.62);
+  sideA.position.set(-0.46, 0.64, 0.18);
+  sideA.rotation.set(-0.1, variant * 0.7 + 0.5, 0.36);
+  g.add(sideA);
+
+  const sideB = part(ICE_SPIRE_GEO, sideColor, { ...opts, castShadow: false });
+  sideB.scale.set(0.56, 0.62, 0.54);
+  sideB.position.set(0.42, 0.52, -0.12);
+  sideB.rotation.set(0.08, variant * 1.3 + 1.2, -0.34);
+  g.add(sideB);
+
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** A snow-drifted wooden ski-resort trail fence section (Mt. Wipeout Act 1). */
+export function makeSkiFence(scale: number, style?: DecorStyle) {
+  const g = new THREE.Group();
+  const opts = {
+    outline: style?.outline ?? 0.016,
+    ink: style?.ink,
+    castShadow: style?.castShadow ?? true,
+  };
+  for (const [px, rz] of [
+    [-0.52, 0.08],
+    [0.54, -0.12],
+  ] as const) {
+    const post = part(SKI_FENCE_POST_GEO, 0x7b563a, opts);
+    post.position.set(px, 0.48, 0);
+    post.rotation.z = rz;
+    g.add(post);
+  }
+  const topRail = part(SKI_FENCE_RAIL_GEO, 0x9c6e49, { ...opts, castShadow: false });
+  topRail.position.set(0, 0.76, 0.06);
+  topRail.rotation.z = -0.06;
+  const botRail = part(SKI_FENCE_RAIL_GEO, 0x8b613f, { ...opts, castShadow: false });
+  botRail.position.set(0.02, 0.42, 0.06);
+  botRail.rotation.z = 0.04;
+  const snowCap = snowPart(SNOW_LUMP, 0.014, { ...style, castShadow: false });
+  snowCap.scale.set(0.62, 0.11, 0.18);
+  snowCap.position.set(0, 0.84, 0.06);
+  snowCap.rotation.z = -0.06;
+  g.add(topRail, botRail, snowCap);
+  g.scale.setScalar(scale);
   return g;
 }
 

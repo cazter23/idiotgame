@@ -1,12 +1,14 @@
 import { REVIEW } from '../sim/config';
 import type { DeathKind } from '../sim/gary';
 import { DEFAULT_LEVEL_ID, type ReviewTargets, type SprintTargets } from '../sim/level';
+import type { PowerKind } from '../sim/powers';
 
 const CAUSE_LABELS: Record<DeathKind, string> = {
   drowned: 'Pond dives',
   mauled: 'Bear hugs',
   spiked: 'Spike landings',
   flattened: 'Rolling boulders',
+  snowballed: 'Giant snowballs',
   smitten: 'Sky boulders',
   splat: 'Hard landings',
   flung: 'Wind launches',
@@ -97,6 +99,8 @@ export interface SprintRecord {
   splits?: number[];
   /** Fastest-ever segment ms for each split + final summit segment (for Gold Splits). */
   bestSegments?: number[];
+  /** Equipped loadout on the winning PB run (optional for backwards compatibility with legacy records). */
+  loadout?: PowerKind[];
 }
 
 export type SprintRecordsByLevel = Record<string, SprintRecord>;
@@ -172,6 +176,16 @@ function validSegmentArray(value: unknown): value is number[] {
   );
 }
 
+const VALID_POWERS: ReadonlySet<string> = new Set<PowerKind>(['gust', 'earth', 'boulder', 'nimbus']);
+
+function validLoadoutArray(value: unknown): value is PowerKind[] {
+  return (
+    Array.isArray(value) &&
+    value.length > 0 &&
+    value.every((p) => typeof p === 'string' && VALID_POWERS.has(p))
+  );
+}
+
 export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel {
   if (raw === null) return {};
   try {
@@ -186,9 +200,10 @@ export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel 
           peakZeal: entry.peakZeal,
           featherLandings: entry.featherLandings,
         };
-        const candidate = entry as unknown as { splits?: unknown; bestSegments?: unknown };
+        const candidate = entry as unknown as { splits?: unknown; bestSegments?: unknown; loadout?: unknown };
         if (validSegmentArray(candidate.splits)) record.splits = [...candidate.splits];
         if (validSegmentArray(candidate.bestSegments)) record.bestSegments = [...candidate.bestSegments];
+        if (validLoadoutArray(candidate.loadout)) record.loadout = [...candidate.loadout];
         out[id] = record;
       }
     }
@@ -221,6 +236,8 @@ export function updateSprintRecord(previous: SprintRecord | null, candidate: Spr
   if (bestSegments) record.bestSegments = bestSegments;
   const splits = newBest || previous?.splits === undefined ? candidate.splits : previous.splits;
   if (splits) record.splits = [...splits];
+  const loadout = newBest ? candidate.loadout : previous?.loadout;
+  if (loadout) record.loadout = [...loadout];
   return { record, newBest };
 }
 

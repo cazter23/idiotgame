@@ -27,10 +27,52 @@ export interface PendingBoulder {
   at: number;
 }
 
-export type PowerKind = 'earth' | 'gust' | 'boulder';
+export interface NimbusPad {
+  readonly id: number;
+  x: number;
+  y: number;
+  width: number;
+  height: number;
+  phase: 'windup' | 'active' | 'dissolve';
+  phaseAt: number;
+  /** Timestamp of the most recent bounce for squash-and-stretch feedback. */
+  lastBounceAt: number;
+  /** While electrified by a storm bolt, holds and zaps nearby creatures until this time. */
+  electrifiedUntil?: number;
+  /** Creatures already zapped by this electrified cloud so Faith cannot be farmed twice. */
+  zappedIds?: Set<number>;
+  /** Rolling boulders / snowballs / sky rocks that already paid out Sky Punt or Super Boing on this pad. */
+  synergyPaidIds?: Set<number>;
+  /** Per-body bounce cooldown timestamps so a single touch doesn't double-bounce. */
+  bouncedAt: WeakMap<Matter.Body, number>;
+}
+
+export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus';
+export type SpotPowerKind = Exclude<PowerKind, 'gust'>;
+
+/** Every Spot power available to equip alongside Gust. */
+export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus'];
 
 /** The default three-power kit for mountains that don't specify one. */
 export const DEFAULT_LOADOUT: readonly PowerKind[] = ['gust', 'earth', 'boulder'];
+
+/** Normalize any loadout to always have Gust in drag slot 0 plus exactly 2 distinct Spot powers. */
+export function normalizeLoadout(loadout?: readonly PowerKind[]): readonly PowerKind[] {
+  const spots: SpotPowerKind[] = [];
+  if (loadout) {
+    for (const kind of loadout) {
+      if (kind !== 'gust' && !spots.includes(kind) && (ALL_SPOT_POWERS as readonly string[]).includes(kind)) {
+        spots.push(kind);
+        if (spots.length === 2) break;
+      }
+    }
+  }
+  for (const fallback of ALL_SPOT_POWERS) {
+    if (spots.length >= 2) break;
+    if (!spots.includes(fallback)) spots.push(fallback);
+  }
+  return ['gust', ...spots];
+}
 
 /** A power cast gesture: a directional drag or a spot target. */
 export type PowerGesture =
@@ -52,6 +94,8 @@ export interface PowerHooks {
   onPillarRise(x: number, y: number): void;
   /** A pillar started sinking (timed out, replaced, or shattered). */
   onPillarSink?(x: number, y: number): void;
+  /** A Nimbus Cloud cushion was conjured at (x, y). */
+  onNimbusSpawn?(x: number, y: number): void;
 }
 
 /** Pillar bodies are this tall; only the top `h` px stick out of the ground. */
@@ -63,6 +107,7 @@ export function gustStrength(len: number) {
 }
 
 let nextPillarId = 1;
+let nextNimbusId = 1;
 
 /**
  * The player's toolkit as pure actions. Input lives in src/ui/input.ts.
@@ -73,6 +118,7 @@ export class GodPowers {
   /** Multiplier on all Faith costs (Devotion Tier 3 grants a discount). */
   costScale = 1;
   readonly pillars: Pillar[] = [];
+  readonly nimbuses: NimbusPad[] = [];
   readonly pending: PendingBoulder[] = [];
   readonly loadout: readonly PowerKind[];
   private readonly equipped: ReadonlySet<PowerKind>;
@@ -126,6 +172,9 @@ export class GodPowers {
       case 'boulder':
         if (gesture.kind === 'spot') this.dropBoulder(gesture.x);
         break;
+      case 'nimbus':
+        if (gesture.kind === 'spot') this.summonNimbus(gesture.x, gesture.y);
+        break;
     }
   }
 
@@ -151,6 +200,54 @@ export class GodPowers {
     Matter.Composite.add(this.world, body);
     this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now });
     this.hooks.onUse('earth');
+  }
+
+  /** Conjure a springy Nimbus Cloud cushion at (x, y) — works on the ground, mid-air, or over chasms/ponds. */
+  summonNimbus(x: number, y: number): NimbusPad | null {
+    if (!this.has('nimbus')) return null;
+    const cfg = POWERS.nimbus;
+    if (!this.spend(this.effectiveCost(cfg.cost))) return null;
+    const now = this.clock.now;
+    const live = this.nimbuses.filter((n) => n.phase !== 'dissolve');
+    if (live.length >= cfg.maxActive) {
+      this.startDissolve(live[0], now);
+    }
+    const pad: NimbusPad = {
+      id: nextNimbusId++,
+      x,
+      y,
+      width: cfg.width,
+      height: cfg.height,
+      phase: cfg.windupMs <= 0 ? 'active' : 'windup',
+      phaseAt: now,
+      lastBounceAt: -1e9,
+      bouncedAt: new WeakMap(),
+    };
+    this.nimbuses.push(pad);
+    this.hooks.onNimbusSpawn?.(x, y);
+    this.hooks.onUse('nimbus');
+    return pad;
+  }
+
+  /** A lightning bolt charges an active Nimbus Cloud so it crackles and zaps nearby creatures. */
+  electrifyNimbus(pad: NimbusPad, durationMs: number): NimbusPad {
+    const now = this.clock.now;
+    pad.electrifiedUntil = now + durationMs;
+    pad.phase = 'active';
+    pad.phaseAt = now;
+    pad.zappedIds ??= new Set();
+    return pad;
+  }
+
+  isElectrifiedNimbus(pad: NimbusPad, now = this.clock.now): boolean {
+    return pad.electrifiedUntil !== undefined && now < pad.electrifiedUntil;
+  }
+
+  private startDissolve(pad: NimbusPad, now: number) {
+    if (pad.phase === 'dissolve') return;
+    pad.electrifiedUntil = undefined;
+    pad.phase = 'dissolve';
+    pad.phaseAt = now;
   }
 
   /** Drop a boulder from the heavens at x. */
@@ -290,11 +387,35 @@ export class GodPowers {
         this.pending.splice(i, 1);
       }
     }
+
+    const ncfg = POWERS.nimbus;
+    for (let i = this.nimbuses.length - 1; i >= 0; i--) {
+      const pad = this.nimbuses[i];
+      const elapsed = now - pad.phaseAt;
+      if (pad.phase === 'windup') {
+        if (elapsed >= ncfg.windupMs) {
+          pad.phase = 'active';
+          pad.phaseAt = now;
+        }
+      } else if (pad.phase === 'active') {
+        if (pad.electrifiedUntil !== undefined) {
+          if (now >= pad.electrifiedUntil) {
+            pad.electrifiedUntil = undefined;
+            this.startDissolve(pad, now);
+          }
+        } else if (elapsed >= ncfg.holdMs) {
+          this.startDissolve(pad, now);
+        }
+      } else if (pad.phase === 'dissolve' && elapsed >= ncfg.dissolveMs) {
+        this.nimbuses.splice(i, 1);
+      }
+    }
   }
 
   clear() {
     for (const p of this.pillars) Matter.Composite.remove(this.world, p.body);
     this.pillars.length = 0;
+    this.nimbuses.length = 0;
     this.pending.length = 0;
   }
 
@@ -305,6 +426,11 @@ export class GodPowers {
       p.phaseAt = now;
       if (p.electrifiedUntil !== undefined) p.electrifiedUntil = now + SYNERGY.electrifiedMs;
       p.lastGaryShockAt = -1e9;
+    }
+    for (const pad of this.nimbuses) {
+      pad.phaseAt = now;
+      pad.lastBounceAt = -1e9;
+      if (pad.electrifiedUntil !== undefined) pad.electrifiedUntil = now + SYNERGY.staticCushionMs;
     }
   }
 }

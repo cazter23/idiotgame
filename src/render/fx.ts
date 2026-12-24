@@ -337,13 +337,38 @@ export class Fx {
         );
       }
       this.puff(x, y + 0.2, 0.4, 5, 0xffd24a, 1.8);
-    } else if (kind === 'ricochet') {
-      this.spark(x, y, impactGeo, 0xffe870, 0, 0, 0, 0.46);
+    } else if (kind === 'ricochet' || kind === 'skyPunt' || kind === 'superBoing') {
+      const ringColor = kind === 'superBoing' ? 0xffd966 : kind === 'skyPunt' ? 0xfff5c0 : 0xffe870;
+      this.spark(x, y, impactGeo, ringColor, 0, 0, 0, 0.46);
       for (let i = 0; i < 9; i++) {
         const stone = i % 3 === 0;
-        this.spark(x + rnd(0.6), y + 0.1 + rnd(0.2), chipGeo, stone ? 0xd9c8aa : 0xffe356, rnd(6), 3 + Math.random() * 5, 26, 0.38 + Math.random() * 0.12);
+        this.spark(
+          x + rnd(0.6),
+          y + 0.1 + rnd(0.2),
+          chipGeo,
+          stone ? 0xfffbf0 : ringColor,
+          rnd(6),
+          3 + Math.random() * 5,
+          22,
+          0.38 + Math.random() * 0.12,
+        );
       }
-      this.puff(x, y + 0.1, 0.35, 4, 0xd9c8aa, 1.5);
+      this.puff(x, y + 0.1, 0.35, 5, kind === 'ricochet' ? 0xd9c8aa : 0xfff8dc, 1.8);
+    } else if (kind === 'staticCushion') {
+      for (let i = 0; i < 2; i++) {
+        this.spark(x, y, rayGeo, i ? 0xffe870 : 0x5ef2ff, rnd(2), 0, 0, 0.28, i ? 0.6 : -0.6, 0.32, 1.0);
+      }
+      for (let i = 0; i < 8; i++) {
+        this.spark(x + rnd(0.7), y + 0.1 + rnd(0.4), chipGeo, i % 2 ? 0xffe870 : 0x5ef2ff, rnd(7), 2 + Math.random() * 4, 14, 0.35);
+      }
+      this.puff(x, y + 0.15, 0.35, 5, 0xfffbf0, 1.6);
+    } else if (kind === 'corkPop') {
+      this.spark(x, y, impactGeo, 0x7ef2ff, 0, 0, 0, 0.5);
+      for (let i = 0; i < 12; i++) {
+        const col = i % 3 === 0 ? 0xffdf6a : i % 3 === 1 ? 0xffffff : 0x7ef2ff;
+        this.spark(x + rnd(0.9), y + 0.2, chipGeo, col, rnd(5), 5.5 + Math.random() * 6, 26, 0.48 + Math.random() * 0.14);
+      }
+      this.puff(x, y + 0.2, 0.4, 7, 0xeaf8ff, 2.5);
     } else {
       this.spark(x, y, impactGeo, 0x8ff3ff, 0, 0, 0, 0.55);
       for (let i = 0; i < 12; i++) {
@@ -385,9 +410,10 @@ export class Fx {
           const ground = toY(sim.terrain.heightAt(e.x));
           this.thudSplats = 0;
           if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
-          // Lightning: a puff of smoke; stung: puffy golden cloud, not a splat.
+          // Lightning: a puff of smoke; stung: puffy golden cloud; snowballed: snowy burst, not a splat.
           else if (e.kind === 'zapped') this.puff(gx, toY(e.y) + 0.5, 0.4, 12, 0x4a4a52, 1.6);
           else if (e.kind === 'stung') this.puff(gx, toY(e.y) + 0.35, 0.4, 10, 0xffe066, 2.0);
+          else if (e.kind === 'snowballed') this.puff(gx, toY(e.y) + 0.3, 0.4, 14, 0xf2f8ff, 2.6);
           else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
@@ -493,6 +519,50 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y) + 0.12, 0.2, reducedMotionEnabled ? 4 : 9, 0xeaf9ff, 2.5);
           this.spark(toX(e.x), toY(e.y) + 0.1, impactGeo, 0xbfeaff, 0, 0, 0, 0.32, 0, 1, 1, 0.5);
           break;
+        case 'nimbusSpawn': {
+          const nx = toX(e.x);
+          const ny = toY(e.y);
+          this.puff(nx, ny, 0.25, reducedMotionEnabled ? 4 : 8, 0xfffbf0, 1.8);
+          this.spark(nx, ny, impactGeo, 0xffdf70, 0, 0, 0, 0.36, 0, 1, 1, 0.45);
+          break;
+        }
+        case 'nimbusBounce': {
+          const nx = toX(e.x);
+          const ny = toY(e.y);
+          this.puff(nx, ny + 0.1, 0.3, reducedMotionEnabled ? 4 : 7, e.electrified ? 0x9ef4ff : 0xfffbf0, 2.2);
+          this.spark(nx, ny, impactGeo, e.electrified ? 0x5ef2ff : 0xffd966, 0, 0.3, 0, 0.38, 0, 1, 1, 0.5);
+          break;
+        }
+        case 'alleyOop': {
+          const ax = toX(e.x);
+          const ay = toY(e.y);
+          this.puff(ax, ay, 0.35, reducedMotionEnabled ? 4 : 7, 0xfff3b0, 2.1);
+          this.goldenRise(ax, ay, 7, 3.2);
+          break;
+        }
+        case 'snowballSmash': {
+          const sx = toX(e.x);
+          const sy = toY(e.y);
+          const n = Math.round(7 + e.r * 0.32);
+          this.puff(sx, sy, 0.3, n, 0xf4f9ff, 2.6);
+          this.puff(sx, sy, 0.3, Math.round(n / 2), 0xbde8ff, 1.8);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.16);
+          break;
+        }
+        case 'snowballBonk':
+          this.puff(toX(e.x), toY(e.y), 0.3, 6, 0xf4f9ff, 1.9);
+          break;
+        case 'geyserRumble':
+          this.puff(toX(e.x), toY(e.y) + 0.25, 0.2, 5, 0xdff8ff, 1.3);
+          break;
+        case 'geyserErupt': {
+          const gx = toX(e.x);
+          const gy = toY(e.y);
+          this.puff(gx, gy + 0.5, 0.25, reducedMotionEnabled ? 5 : 10, 0xeefbff, 2.8);
+          this.spark(gx, gy + 0.2, impactGeo, 0x7ef2ff, 0, 0.5, 0, 0.42, 0, 1, 1, 0.5);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.22);
+          break;
+        }
       }
     }
   }
@@ -501,7 +571,7 @@ export class Fx {
   private foliageBurst(sim: Sim, xSim: number) {
     const x = toX(xSim);
     const ground = toY(sim.terrain.heightAt(xSim));
-    const ridge = xSim >= sim.level.biomes.ridgeX;
+    const ridge = xSim >= sim.level.biomes.ridgeX || sim.level.visualTheme === 'glacier-aurora';
     if (ridge) {
       this.puff(x, ground + 0.25, 0.2, reducedMotionEnabled ? 3 : 6, 0xf2f8ff, 1.7);
       return;
@@ -544,6 +614,7 @@ export class Fx {
   }
 
   private coldAt(sim: Sim, sx: number): boolean {
+    if (sim.level.visualTheme === 'glacier-aurora') return true;
     if (sx >= sim.level.biomes.ridgeX - 150) return true;
     const zones = sim.level.iceZones;
     if (!zones) return false;

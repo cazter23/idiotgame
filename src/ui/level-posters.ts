@@ -410,9 +410,112 @@ function stormPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): stri
   </svg>`;
 }
 
+function glacierPoster(entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>): string {
+  const id = escapeXml(entry.id);
+  return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#111d42"/>
+        <stop offset="32%" stop-color="#1e4472"/>
+        <stop offset="68%" stop-color="#53acc8"/>
+        <stop offset="100%" stop-color="#c9f3f8"/>
+      </linearGradient>
+      <linearGradient id="lp-aurora-${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#4cf5b5" stop-opacity=".85"/>
+        <stop offset="52%" stop-color="#6ee8ff" stop-opacity=".68"/>
+        <stop offset="100%" stop-color="#9a6bff" stop-opacity=".75"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Polar glacier twilight sky -->
+    <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
+
+    <!-- Shimmering stars -->
+    <g fill="#fff8d6" stroke="none" opacity=".8">
+      <circle cx="140" cy="96" r="2.8"/>
+      <circle cx="320" cy="72" r="2.2"/>
+      <circle cx="510" cy="118" r="2.5"/>
+      <circle cx="715" cy="74" r="2.6"/>
+      <circle cx="940" cy="88" r="3"/>
+      <circle cx="1165" cy="112" r="2.6"/>
+    </g>
+
+    <!-- Undulating Aurora Borealis ribbons -->
+    <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".62"
+      d="M-40 245Q220 96 480 185T1020 132Q1180 96 1340 165L1340 250Q1150 185 960 225T440 278Q180 210 -40 315Z"/>
+    <path stroke="none" fill="#4cf5b5" opacity=".32"
+      d="M80 180Q340 72 620 154T1190 92L1220 156Q940 202 640 218T110 242Z"/>
+
+    <!-- Distant jagged icy peaks -->
+    <path fill="#315880" stroke="none"
+      d="M-100 435L110 265L270 355L470 225L650 350L830 230L1040 360L1210 255L1390 365V760H-100Z"/>
+    <path fill="#e3f7ff" opacity=".55" stroke="none"
+      d="M470 225L516 280L486 270L468 288L448 268ZM830 230L878 282L848 272L830 288L812 268Z"/>
+
+    <!-- Whipping summit pennant -->
+    <g transform="translate(840 176)">
+      <line x1="0" y1="68" x2="0" y2="-46" stroke="#151930" stroke-width="6"/>
+      <g class="lp-pennant-wind">
+        <path fill="#ff5042" d="M0 -44Q-32 -36 -74 -46L-58 -22L-76 -6Q-34 2 0 -8Z"/>
+      </g>
+    </g>
+
+    <!-- Main crystalline cyan glacier spire -->
+    <path fill="#66b3d6" d="M310 610L560 390L645 410L776 238L840 180L964 338L1035 298L1300 515V740H280Z"/>
+    <path stroke="none" fill="#32739c" d="M840 180L964 338L1035 298L1300 515V740H890L820 348L868 372Z"/>
+    <path fill="#f2fcff" d="M685 352L776 238L840 180L934 312L884 282L856 318L820 266L786 308L768 280Z"/>
+
+    <!-- Steaming Hot-Spring Geyser plume in the midground -->
+    <g transform="translate(1038 452)">
+      <ellipse cx="0" cy="8" rx="46" ry="14" fill="#d98a4a"/>
+      <ellipse cx="0" cy="6" rx="22" ry="7" fill="#46c8e8"/>
+      <path stroke="none" fill="#e8fbff" opacity=".82"
+        d="M-16 4Q-26 -72 -38 -148Q-10 -178 16 -166Q42 -176 46 -134Q30 -64 16 4Z"/>
+      <circle cx="-18" cy="-164" r="24" fill="#f2fdff" opacity=".88" stroke="none"/>
+      <circle cx="14" cy="-178" r="30" fill="#ffffff" opacity=".88" stroke="none"/>
+      <circle cx="38" cy="-152" r="20" fill="#dff8ff" opacity=".82" stroke="none"/>
+    </g>
+
+    <!-- Giant rolling snowball cresting the glacier ridge -->
+    <g transform="translate(690 388)">
+      <circle r="44" fill="#f5fbff"/>
+      <path stroke="none" fill="#c7e5f7" d="M-24 22A42 42 0 0 0 40 -12A44 44 0 0 1 -30 30Z"/>
+      <path fill="none" stroke="#8cb9d6" stroke-width="4" d="M-18 -14Q2 -22 18 -6M-12 10Q8 16 22 4"/>
+    </g>
+
+    <!-- Winding dotted ridge trail -->
+    <path fill="none" stroke="#1b2645" stroke-width="5" stroke-dasharray="10 14"
+      d="M578 474C655 452 795 436 812 392C828 350 880 328 836 278C808 252 840 226 840 202"/>
+
+    <!-- Foreground snowy glacier slope -->
+    <path fill="#e3f7ff" d="M-100 462Q220 424 490 482Q745 534 965 474Q1145 426 1380 476V760H-100Z"/>
+    <path stroke="none" fill="#b4ddf0" d="M-100 536Q320 486 680 532Q980 564 1380 510V760H-100Z"/>
+
+    <!-- Springy Nimbus Cloud cushion launching Gary! -->
+    <g transform="translate(454 456)">
+      <path fill="#ffd966" d="M-76 12Q-82 -14 -50 -16Q-38 -42 0 -40Q36 -40 48 -16Q80 -14 74 12Q72 34 38 34H-42Q-76 34 -76 12Z"/>
+      <path fill="#fffcf2" d="M-68 10Q-72 -10 -46 -12Q-34 -34 0 -32Q30 -32 42 -12Q68 -10 64 10Q62 26 34 26H-38Q-68 26 -68 10Z"/>
+    </g>
+
+    <!-- Gary bouncing cheerfully above the Nimbus cloud -->
+    ${garyPointing(450, 384, 1.18)}
+
+    <!-- Snow-laden glacier pines framing the edges -->
+    ${pineTree(1168, 548, 1.36, '#1f5e6e', '#f2fcff', '#2d394f')}
+    ${pineTree(1234, 578, 1.6, '#184a5c', '#e6f8ff', '#242e42')}
+    ${pineTree(1096, 574, 0.98, '#286d7d', '#f2fcff', '#2d394f')}
+    ${pineTree(230, 544, 1.1, '#1f5e6e', '#f2fcff', '#2d394f')}
+    ${pineTree(96, 566, 1.3, '#1a5063', '#e8f9ff', '#263147')}
+
+    ${posterFrameAndStamp(entry, '#151930', '#4cf5b5', '#fff6df')}
+  </svg>`;
+}
+
 const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: Pick<LevelEntry, 'id' | 'name' | 'altitudeM'>) => string> = {
   sunny: sunnyPoster,
   storm: stormPoster,
+  glacier: glacierPoster,
 };
 
 /** Render a full-bleed vintage travel-poster SVG for a mountain loading screen. */
@@ -442,6 +545,8 @@ const HAZARD_ICON_BODIES: Record<string, string> = {
   goats: '<path d="M2.4 5.3C2.4 2.5 4.9 1.8 6.8 3.8C5 3.6 4.4 4.7 4.6 6.5"/><path d="M11.6 5.3C11.6 2.5 9.1 1.8 7.2 3.8C9 3.6 9.6 4.7 9.4 6.5"/><path d="M4.7 9.5Q7 12.2 9.3 9.5"/>',
   ice: '<path d="M7 1.4V12.6M2.2 4.2L11.8 9.8M11.8 4.2L2.2 9.8"/><path d="M5.5 2.5L7 3.9L8.5 2.5M5.5 11.5L7 10.1L8.5 11.5M2.5 6.1L4.1 7L3.5 8.8M11.5 6.1L9.9 7L10.5 8.8"/>',
   gales: '<path d="M1.6 5.1H9.2A1.7 1.7 0 1 0 7.7 3.1"/><path d="M1.2 8H11.1A1.6 1.6 0 1 1 9.6 10.2"/><path d="M3 10.9H7.2A1.2 1.2 0 1 1 6.1 12.4"/>',
+  snowballs: '<circle cx="7" cy="7.4" r="4.6" fill="currentColor" fill-opacity=".22"/><path d="M4.6 5.8Q7 4.4 9.2 6.2M4.8 9.2Q7.2 10.2 9.4 8.6"/>',
+  geysers: '<path d="M3 12.2H11"/><path d="M5.4 12.2V5.8M8.6 12.2V5.8"/><path d="M3.2 4.6Q5 1.8 7 3.4Q9 1.8 10.8 4.6" fill="currentColor" fill-opacity=".22"/>',
 };
 
 const HAZARD_FALLBACK_BODY =
