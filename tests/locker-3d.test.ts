@@ -3,7 +3,14 @@ import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import * as THREE from 'three';
-import { DIVINE_FX_THEMES, SHRINE_MONUMENTS, type PowerFxId } from '../src/sim/citations';
+import {
+  BOULDER_SKINS,
+  DIVINE_FX_THEMES,
+  EARTH_SKINS,
+  NIMBUS_SKINS,
+  SHRINE_MONUMENTS,
+  type PowerFxId,
+} from '../src/sim/citations';
 import type { NimbusPad, Pillar } from '../src/sim/powers';
 import { DEFAULT_BIOME_MAP } from '../src/render/biomes';
 import { Fx } from '../src/render/fx';
@@ -301,5 +308,209 @@ test('architecture: src/render/** never imports from src/ui/**', () => {
       .replace(/\/\*[\s\S]*?\*\//g, '')
       .replace(/\/\/.*$/gm, '');
     assert.doesNotMatch(code, /from\s+['"][^'"]*\/ui\//, `${file} imports from src/ui/`);
+  }
+});
+
+test('every EarthSkinId renders in PillarView across heights and clears without leaking', () => {
+  for (const skin of EARTH_SKINS) {
+    const scene = new THREE.Scene();
+    const view = new PillarView(scene);
+    view.setEarthSkin(skin.id);
+    for (const [index, h] of [20, 90, 140].entries()) {
+      const pillar: Pillar = {
+        id: 1,
+        body: {} as Pillar['body'],
+        x: 400,
+        baseY: 400,
+        fullH: 160,
+        h,
+        targetH: 160,
+        phase: index === 2 ? 'sink' : 'hold',
+        phaseAt: 1000,
+      };
+      view.update([pillar], 1200 + index * 100, 0.5 + index, DEFAULT_BIOME_MAP);
+      assert.ok(scene.children.length > 0, `${skin.id} should create pillar meshes at h=${h}`);
+      scene.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh) {
+          assert.ok(Number.isFinite(mesh.position.x) && Number.isFinite(mesh.position.y));
+          assert.ok(Number.isFinite(mesh.scale.x) && Number.isFinite(mesh.scale.y));
+        }
+      });
+      const custom = scene.getObjectByName(`earthSkin:${skin.id}`);
+      if (skin.id === 'classic') {
+        assert.ok(scene.getObjectByName('rock'), 'classic pillar keeps its rock mesh');
+      } else {
+        assert.ok(custom, `${skin.id} should build its custom Earth model`);
+      }
+    }
+    view.clear();
+    assert.equal(scene.children.length, 0, `${skin.id} PillarView.clear() should remove meshes`);
+  }
+});
+
+test('every BoulderSkinId builds god boulders cleanly while natural boulders stay identical', () => {
+  const naturalSignature = (skin: (typeof BOULDER_SKINS)[number]['id']) => {
+    const group = makeBoulder(0.8, false, 2, 500, DEFAULT_BIOME_MAP, 'classic', skin);
+    const signature: string[] = [];
+    group.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const mat = mesh.material as THREE.MeshToonMaterial;
+      const pos = mesh.geometry?.attributes?.position;
+      signature.push(
+        `${mesh.geometry?.type}|${pos?.count ?? 0}|${mesh.name}|${mat.color?.getHex?.() ?? ''}|${mat.emissive?.getHex?.() ?? ''}|` +
+          `${mesh.scale.x.toFixed(3)},${mesh.scale.y.toFixed(3)},${mesh.scale.z.toFixed(3)}`,
+      );
+    });
+    return { group, signature };
+  };
+  const baselineNatural = naturalSignature('classic');
+  assert.equal(baselineNatural.group.getObjectByName('halo'), undefined);
+  for (const skin of BOULDER_SKINS) {
+    const natural = naturalSignature(skin.id);
+    assert.deepEqual(natural.signature, baselineNatural.signature, `${skin.id} must not alter natural boulders`);
+  }
+
+  for (const skin of BOULDER_SKINS) {
+    const god = makeBoulder(0.8, true, 0, 500, DEFAULT_BIOME_MAP, 'classic', skin.id);
+    const halo = god.getObjectByName('halo') as THREE.Mesh | undefined;
+    assert.ok(halo, `${skin.id} god boulder should attach a halo mesh`);
+    assert.ok(god.userData.reach instanceof Float32Array, `${skin.id} should expose seating reach`);
+    assert.ok((god.userData.reach as Float32Array).every((value) => Number.isFinite(value)));
+    let meshCount = 0;
+    god.traverse((obj) => {
+      if ((obj as THREE.Mesh).isMesh) meshCount++;
+    });
+    assert.ok(meshCount >= 2, `${skin.id} should have a visible model plus halo`);
+  }
+});
+
+test('every NimbusSkinId renders across windup, active, dissolve, and electrified states and clears cleanly', () => {
+  const scene = new THREE.Scene();
+  const view = new NimbusView(scene);
+  const basePad: NimbusPad = {
+    id: 1,
+    x: 450,
+    y: 320,
+    width: 84,
+    height: 22,
+    phase: 'windup',
+    phaseAt: 1000,
+    lastBounceAt: -9999,
+    bouncedAt: new WeakMap(),
+  };
+  for (const skin of NIMBUS_SKINS) {
+    view.setNimbusSkin(skin.id);
+    const states: Array<Omit<NimbusPad, 'id'>> = [
+      { ...basePad, phase: 'windup', phaseAt: 900 },
+      { ...basePad, phase: 'active', phaseAt: 500, lastBounceAt: 1180 },
+      { ...basePad, phase: 'dissolve', phaseAt: 1000 },
+      { ...basePad, phase: 'active', phaseAt: 500, electrifiedUntil: 2000 },
+    ];
+    for (const [index, state] of states.entries()) {
+      const pad: NimbusPad = { ...state, id: index + 1 };
+      view.update([pad], 1200, 0.75 + index * 0.2);
+      const root = scene.children[scene.children.length - 1];
+      assert.ok(root, `${skin.id} ${pad.phase} should create a pad root`);
+      const body = root.children[0];
+      assert.ok(body && body.children.length > 0, `${skin.id} ${pad.phase} should populate the pad body`);
+    }
+    // Rebuilding an existing pad for a new skin should swap content without accumulating roots.
+    const countBefore = scene.children.length;
+    view.setNimbusSkin(skin.id);
+    view.update([{ ...basePad, id: 1, phase: 'active', phaseAt: 1000 }], 1200, 1);
+    assert.ok(scene.children.length <= countBefore);
+  }
+  view.clear();
+  assert.equal(scene.children.length, 0, 'NimbusView.clear() should remove every pad');
+});
+
+test('TitleScene previews every Earth, Boulder, and Nimbus skin, swaps props cleanly, and never disposes shared geometries', () => {
+  const dom = installFakeDom();
+  const disposedGeos = new Set<THREE.BufferGeometry>();
+  const origDispose = THREE.BufferGeometry.prototype.dispose;
+  THREE.BufferGeometry.prototype.dispose = function patchedDispose(this: THREE.BufferGeometry) {
+    disposedGeos.add(this);
+    return origDispose.call(this);
+  };
+  try {
+    const title = new TitleScene();
+    const renderer = fakeRenderer();
+    title.setWardrobePreview(true);
+    title.setReducedMotion(false);
+    title.render(renderer, 0);
+
+    for (const skin of EARTH_SKINS) {
+      title.previewEarthSkin(skin.id, true);
+      title.render(renderer, 0.12);
+      title.render(renderer, 0.3);
+    }
+    for (const skin of BOULDER_SKINS) {
+      title.previewBoulderSkin(skin.id, true);
+      title.render(renderer, 0.12);
+      title.render(renderer, 0.4);
+      const bEntry = (title as unknown as {
+        boulderPreviewCache: Map<string, { holder: THREE.Object3D; model: THREE.Group }>;
+      }).boulderPreviewCache.get(skin.id)!;
+      const halo = bEntry.model.getObjectByName('halo');
+      assert.ok(halo, `${skin.id} boulder preview should keep its halo`);
+      assert.ok(Math.abs(halo.rotation.x - Math.PI / 2) < 1e-4, `${skin.id} preview halo should lie flat`);
+      assert.ok(
+        Math.abs(halo.rotation.z + bEntry.holder.rotation.z) < 1e-4,
+        `${skin.id} preview halo should counter-rotate holder roll`,
+      );
+    }
+    for (const skin of NIMBUS_SKINS) {
+      title.previewNimbusSkin(skin.id, true);
+      title.render(renderer, 0.12);
+      title.render(renderer, 0.5);
+    }
+    title.previewEarthSkin(null);
+    title.previewBoulderSkin(null);
+    title.previewNimbusSkin(null);
+    title.render(renderer, 0.1);
+
+    // Reduced motion snaps previews instantaneously.
+    title.setReducedMotion(true);
+    title.previewEarthSkin('crystal', true);
+    title.previewBoulderSkin('meteor', true);
+    title.previewNimbusSkin('ufo', true);
+    title.render(renderer, 0.016);
+
+    const internals = title as unknown as {
+      earthPreviewCache: Map<string, { holder: THREE.Object3D }>;
+      boulderPreviewCache: Map<string, { holder: THREE.Object3D }>;
+      nimbusPreviewCache: Map<string, { group: THREE.Object3D }>;
+    };
+    const sharedGeos = new Set<THREE.BufferGeometry>();
+    for (const entry of internals.earthPreviewCache.values()) {
+      for (const geo of collectGeometries(entry.holder)) sharedGeos.add(geo);
+    }
+    for (const entry of internals.boulderPreviewCache.values()) {
+      for (const geo of collectGeometries(entry.holder)) sharedGeos.add(geo);
+    }
+    for (const entry of internals.nimbusPreviewCache.values()) {
+      for (const geo of collectGeometries(entry.group)) sharedGeos.add(geo);
+    }
+    assert.ok(sharedGeos.size >= 10, 'preview caches should exercise many shared geometries');
+
+    // Fresh models built after dispose must still reuse intact shared geometry buffers.
+    const freshEarth = new TitleScene();
+    const freshInternals = freshEarth as unknown as { earthPreviewCache: Map<string, { holder: THREE.Object3D }> };
+    freshEarth.previewEarthSkin('crystal');
+    const freshEarthGeos = collectGeometries(freshInternals.earthPreviewCache.get('crystal')!.holder);
+    freshEarth.dispose();
+
+    title.dispose();
+    for (const geo of sharedGeos) {
+      assert.equal(disposedGeos.has(geo), false, 'TitleScene.dispose() must preserve shared preview geometries');
+    }
+    for (const geo of freshEarthGeos) {
+      assert.equal(disposedGeos.has(geo), false, 'cached Earth skin geometry must survive TitleScene teardown');
+    }
+  } finally {
+    THREE.BufferGeometry.prototype.dispose = origDispose;
+    dom.restore();
   }
 });

@@ -369,12 +369,19 @@ export class RunSummary {
 
       const chips = document.createElement('div');
       chips.className = 'summary-stipend-chips';
-      for (const item of this.latestStipend.items) {
+      this.latestStipend.items.forEach((item, index) => {
+        if (index > 0) {
+          const sep = document.createElement('span');
+          sep.className = 'summary-stipend-sep';
+          sep.setAttribute('aria-hidden', 'true');
+          sep.textContent = ' · ';
+          chips.appendChild(sep);
+        }
         const chip = document.createElement('span');
         chip.className = 'summary-stipend-chip';
         chip.textContent = `${item.label} +${item.stars}`;
         chips.appendChild(chip);
-      }
+      });
       stipend.append(head, chips);
 
       if (!this.latestUnlocks.length) {
@@ -382,7 +389,7 @@ export class RunSummary {
         footer.className = 'summary-stipend-footer';
         const openLocker = document.createElement('button');
         openLocker.type = 'button';
-        openLocker.className = 'pause-action summary-wardrobe-btn summary-locker-link';
+        openLocker.className = 'summary-wardrobe-btn summary-locker-link';
         openLocker.textContent = 'Open Locker';
         openLocker.addEventListener('click', () => this.hooks.onOpenWardrobe());
         footer.appendChild(openLocker);

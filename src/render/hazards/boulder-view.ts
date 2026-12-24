@@ -7,10 +7,10 @@ import { makeBoulder } from '../models';
 import type { HazardView } from './view';
 
 export const BOULDER_VIEW: HazardView<RollingBoulder> = {
-  follow(b, biomes, powerFxId) {
+  follow(b, biomes, powerFxId, boulderSkinId) {
     const object = new THREE.Group();
     const r = toLen(b.radius);
-    const m = makeBoulder(r, b.godMade, b.id, b.body.position.x, biomes, powerFxId);
+    const m = makeBoulder(r, b.godMade, b.id, b.body.position.x, biomes, powerFxId, boulderSkinId);
     const halo = m.getObjectByName('halo');
     const shadowRx = r * 0.95;
     const shadowRz = r * 0.55;

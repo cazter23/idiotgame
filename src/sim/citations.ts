@@ -21,6 +21,12 @@ export type GarySkinId =
 
 export type PowerFxId = 'classic' | 'sakura' | 'aurora' | 'volcanic' | 'inkpop';
 
+export type EarthSkinId = 'classic' | 'cabinet' | 'pancakes' | 'totem' | 'crystal';
+
+export type BoulderSkinId = 'classic' | 'cheese' | 'bowling' | 'disco' | 'meteor';
+
+export type NimbusSkinId = 'classic' | 'trampoline' | 'donut' | 'jello' | 'ufo';
+
 export type ShrineMonumentId = 'classic' | 'campfire' | 'snowman' | 'watercooler' | 'neonhalo' | 'goldengary';
 
 export type CitationId =
@@ -73,6 +79,30 @@ export interface GarySkinDef {
 
 export interface PowerFxDef {
   id: PowerFxId;
+  name: string;
+  tagline: string;
+  price: number;
+  swatch: CosmeticSwatch;
+}
+
+export interface EarthSkinDef {
+  id: EarthSkinId;
+  name: string;
+  tagline: string;
+  price: number;
+  swatch: CosmeticSwatch;
+}
+
+export interface BoulderSkinDef {
+  id: BoulderSkinId;
+  name: string;
+  tagline: string;
+  price: number;
+  swatch: CosmeticSwatch;
+}
+
+export interface NimbusSkinDef {
+  id: NimbusSkinId;
   name: string;
   tagline: string;
   price: number;
@@ -156,6 +186,120 @@ export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
     tagline: 'Bold comic halftone cyan, gold, and magenta power bursts.',
     price: 150,
     swatch: { primary: '#26d6f5', secondary: '#ff42a1', accent: '#ffe135' },
+  },
+];
+
+export const EARTH_SKINS: readonly EarthSkinDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Stone',
+    tagline: 'Biome-carved ridge rock. Reliable and OSHA-approved.',
+    price: 0,
+    swatch: { primary: '#9a6d52', secondary: '#74b739', accent: '#857c6f' },
+  },
+  {
+    id: 'cabinet',
+    name: 'HR Filing Cabinet',
+    tagline: 'Four drawers of incident reports rising straight out of the mountain.',
+    price: 80,
+    swatch: { primary: '#efe8d8', secondary: '#465368', accent: '#f1c232' },
+  },
+  {
+    id: 'pancakes',
+    name: 'Stack of Pancakes',
+    tagline: 'Fluffy buttermilk architecture with load-bearing maple syrup.',
+    price: 100,
+    swatch: { primary: '#d99a4e', secondary: '#8b4a1a', accent: '#ffd95a' },
+  },
+  {
+    id: 'totem',
+    name: 'Mountain Totem',
+    tagline: 'Carved faces of Gary, a bear, and one deeply judgmental marmot.',
+    price: 115,
+    swatch: { primary: '#a66a3e', secondary: '#5d7f3a', accent: '#f2c48a' },
+  },
+  {
+    id: 'crystal',
+    name: 'Crystal Geode Spire',
+    tagline: 'Faceted alpine amethyst erupting with suspiciously high resale value.',
+    price: 135,
+    swatch: { primary: '#7d4ce0', secondary: '#c9a8ff', accent: '#5ff0ff' },
+  },
+];
+
+export const BOULDER_SKINS: readonly BoulderSkinDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Meteor',
+    tagline: 'Standard-issue celestial rock with a gleaming warning halo.',
+    price: 0,
+    swatch: { primary: '#9aa4c2', secondary: '#fff3a0', accent: '#5c5348' },
+  },
+  {
+    id: 'cheese',
+    name: 'Giant Wheel of Cheese',
+    tagline: 'Aged alpine cheddar. Terrifying to bears and lactose-intolerant goats.',
+    price: 85,
+    swatch: { primary: '#ffd24a', secondary: '#f0a91e', accent: '#8a4a14' },
+  },
+  {
+    id: 'bowling',
+    name: 'Cosmic Bowling Ball',
+    tagline: 'Three finger holes and a 7-10 split attitude.',
+    price: 100,
+    swatch: { primary: '#2b1a6e', secondary: '#ff42c8', accent: '#5ef2ff' },
+  },
+  {
+    id: 'disco',
+    name: 'Mirror Disco Ball',
+    tagline: '100% reflective funk rolling downhill at unsafe speeds.',
+    price: 125,
+    swatch: { primary: '#dfe7f2', secondary: '#9fb2c8', accent: '#ff5fb0' },
+  },
+  {
+    id: 'meteor',
+    name: 'Molten Meteor',
+    tagline: 'Freshly chipped from the sun. Still sizzling.',
+    price: 140,
+    swatch: { primary: '#2d2628', secondary: '#ff5a14', accent: '#ffd24a' },
+  },
+];
+
+export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Nimbus',
+    tagline: 'Fluffy sunlit cushion with a golden halo rim.',
+    price: 0,
+    swatch: { primary: '#fffbf0', secondary: '#ffd966', accent: '#dbe8f5' },
+  },
+  {
+    id: 'trampoline',
+    name: 'Circus Trampoline',
+    tagline: 'Carnival-grade spring mat. No waivers signed.',
+    price: 80,
+    swatch: { primary: '#e0473c', secondary: '#fff3d6', accent: '#ffd24a' },
+  },
+  {
+    id: 'donut',
+    name: 'Frosted Sprinkle Donut',
+    tagline: 'Strawberry glaze provides an extra 12% sugar bounce.',
+    price: 95,
+    swatch: { primary: '#e8a65a', secondary: '#ff8fb8', accent: '#5ef2ff' },
+  },
+  {
+    id: 'jello',
+    name: 'Wobbly Jello Mold',
+    tagline: 'Translucent lime physics. Certified jiggly.',
+    price: 115,
+    swatch: { primary: '#8ce63a', secondary: '#d9ff9e', accent: '#f2f5f8' },
+  },
+  {
+    id: 'ufo',
+    name: 'Retro UFO Saucer',
+    tagline: 'Chrome flying saucer with a gentle tractor-beam lift.',
+    price: 135,
+    swatch: { primary: '#cfd8e4', secondary: '#5ef2ff', accent: '#ff42a1' },
   },
 ];
 
@@ -265,9 +409,15 @@ export interface CareerState {
   lifetimeStarsEarned: number;
   ownedSkins: GarySkinId[];
   ownedPowerFx: PowerFxId[];
+  ownedEarthSkins: EarthSkinId[];
+  ownedBoulderSkins: BoulderSkinId[];
+  ownedNimbusSkins: NimbusSkinId[];
   ownedShrines: ShrineMonumentId[];
   equippedSkin: GarySkinId;
   equippedPowerFx: PowerFxId;
+  equippedEarthSkin: EarthSkinId;
+  equippedBoulderSkin: BoulderSkinId;
+  equippedNimbusSkin: NimbusSkinId;
   equippedShrine: ShrineMonumentId;
   /** Rotate a fresh unlocked outfit at the start of each climb. */
   shuffleUnlocked: boolean;
@@ -390,6 +540,9 @@ const LEGACY_V1_CITATION_SKIN: Partial<Record<CitationId, GarySkinId>> = {
 const CITATION_BY_ID = new Map(CITATIONS.map((citation) => [citation.id, citation]));
 const SKIN_BY_ID = new Map(GARY_SKINS.map((skin) => [skin.id, skin]));
 const POWER_FX_BY_ID = new Map(DIVINE_FX_THEMES.map((fx) => [fx.id, fx]));
+const EARTH_SKIN_BY_ID = new Map(EARTH_SKINS.map((skin) => [skin.id, skin]));
+const BOULDER_SKIN_BY_ID = new Map(BOULDER_SKINS.map((skin) => [skin.id, skin]));
+const NIMBUS_SKIN_BY_ID = new Map(NIMBUS_SKINS.map((skin) => [skin.id, skin]));
 const SHRINE_BY_ID = new Map(SHRINE_MONUMENTS.map((shrine) => [shrine.id, shrine]));
 const MOUNTAIN_CITATIONS = CITATIONS.filter(
   (citation): citation is CitationDef & { readonly levelId: string } => Boolean(citation.levelId),
@@ -397,6 +550,9 @@ const MOUNTAIN_CITATIONS = CITATIONS.filter(
 
 const ALL_SKIN_IDS = GARY_SKINS.map((skin) => skin.id);
 const ALL_POWER_FX_IDS = DIVINE_FX_THEMES.map((fx) => fx.id);
+const ALL_EARTH_SKIN_IDS = EARTH_SKINS.map((skin) => skin.id);
+const ALL_BOULDER_SKIN_IDS = BOULDER_SKINS.map((skin) => skin.id);
+const ALL_NIMBUS_SKIN_IDS = NIMBUS_SKINS.map((skin) => skin.id);
 const ALL_SHRINE_IDS = SHRINE_MONUMENTS.map((shrine) => shrine.id);
 const ALL_CITATION_IDS = CITATIONS.map((citation) => citation.id);
 
@@ -411,6 +567,18 @@ export function skinDefById(id: GarySkinId): GarySkinDef | undefined {
 
 export function powerFxById(id: PowerFxId): PowerFxDef | undefined {
   return POWER_FX_BY_ID.get(id);
+}
+
+export function earthSkinById(id: EarthSkinId): EarthSkinDef | undefined {
+  return EARTH_SKIN_BY_ID.get(id);
+}
+
+export function boulderSkinById(id: BoulderSkinId): BoulderSkinDef | undefined {
+  return BOULDER_SKIN_BY_ID.get(id);
+}
+
+export function nimbusSkinById(id: NimbusSkinId): NimbusSkinDef | undefined {
+  return NIMBUS_SKIN_BY_ID.get(id);
 }
 
 export function shrineDefById(id: ShrineMonumentId): ShrineMonumentDef | undefined {
@@ -436,9 +604,15 @@ export function emptyCareerState(): CareerState {
     lifetimeStarsEarned: 0,
     ownedSkins: ['classic'],
     ownedPowerFx: ['classic'],
+    ownedEarthSkins: ['classic'],
+    ownedBoulderSkins: ['classic'],
+    ownedNimbusSkins: ['classic'],
     ownedShrines: ['classic'],
     equippedSkin: 'classic',
     equippedPowerFx: 'classic',
+    equippedEarthSkin: 'classic',
+    equippedBoulderSkin: 'classic',
+    equippedNimbusSkin: 'classic',
     equippedShrine: 'classic',
     shuffleUnlocked: false,
     unlockedCitations: [],
@@ -483,6 +657,24 @@ export function isPowerFxUnlocked(state: CareerState, fxId: PowerFxId): boolean 
   const fx = POWER_FX_BY_ID.get(fxId);
   if (!fx) return false;
   return fx.price === 0 || state.ownedPowerFx.includes(fxId);
+}
+
+export function isEarthSkinUnlocked(state: CareerState, skinId: EarthSkinId): boolean {
+  const skin = EARTH_SKIN_BY_ID.get(skinId);
+  if (!skin) return false;
+  return skin.price === 0 || state.ownedEarthSkins.includes(skinId);
+}
+
+export function isBoulderSkinUnlocked(state: CareerState, skinId: BoulderSkinId): boolean {
+  const skin = BOULDER_SKIN_BY_ID.get(skinId);
+  if (!skin) return false;
+  return skin.price === 0 || state.ownedBoulderSkins.includes(skinId);
+}
+
+export function isNimbusSkinUnlocked(state: CareerState, skinId: NimbusSkinId): boolean {
+  const skin = NIMBUS_SKIN_BY_ID.get(skinId);
+  if (!skin) return false;
+  return skin.price === 0 || state.ownedNimbusSkins.includes(skinId);
 }
 
 export function isShrineUnlocked(state: CareerState, shrineId: ShrineMonumentId): boolean {
@@ -540,6 +732,54 @@ export function buyPowerFx(state: CareerState, fxId: PowerFxId): PurchaseResult 
       goldStars: state.goldStars - fx.price,
       ownedPowerFx: unique([...state.ownedPowerFx, fxId]),
       equippedPowerFx: fxId,
+    },
+    purchased: true,
+  };
+}
+
+export function buyEarthSkin(state: CareerState, skinId: EarthSkinId): PurchaseResult {
+  const skin = EARTH_SKIN_BY_ID.get(skinId);
+  if (!skin || skin.price <= 0) return { state, purchased: false };
+  if (isEarthSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (state.goldStars < skin.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - skin.price,
+      ownedEarthSkins: unique([...state.ownedEarthSkins, skinId]),
+      equippedEarthSkin: skinId,
+    },
+    purchased: true,
+  };
+}
+
+export function buyBoulderSkin(state: CareerState, skinId: BoulderSkinId): PurchaseResult {
+  const skin = BOULDER_SKIN_BY_ID.get(skinId);
+  if (!skin || skin.price <= 0) return { state, purchased: false };
+  if (isBoulderSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (state.goldStars < skin.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - skin.price,
+      ownedBoulderSkins: unique([...state.ownedBoulderSkins, skinId]),
+      equippedBoulderSkin: skinId,
+    },
+    purchased: true,
+  };
+}
+
+export function buyNimbusSkin(state: CareerState, skinId: NimbusSkinId): PurchaseResult {
+  const skin = NIMBUS_SKIN_BY_ID.get(skinId);
+  if (!skin || skin.price <= 0) return { state, purchased: false };
+  if (isNimbusSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (state.goldStars < skin.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - skin.price,
+      ownedNimbusSkins: unique([...state.ownedNimbusSkins, skinId]),
+      equippedNimbusSkin: skinId,
     },
     purchased: true,
   };
@@ -1057,6 +1297,9 @@ export function parseCareerState(raw: string | null): CareerState {
 
     const ownedSkins = unique(ownedSkinsList);
     const ownedPowerFx = unique(ownedPowerFxList);
+    const ownedEarthSkins = unique(['classic' as const, ...validIds(saved.ownedEarthSkins, ALL_EARTH_SKIN_IDS)]);
+    const ownedBoulderSkins = unique(['classic' as const, ...validIds(saved.ownedBoulderSkins, ALL_BOULDER_SKIN_IDS)]);
+    const ownedNimbusSkins = unique(['classic' as const, ...validIds(saved.ownedNimbusSkins, ALL_NIMBUS_SKIN_IDS)]);
     const ownedShrines = unique(ownedShrinesList);
 
     let goldStars = nonNegInt(saved.goldStars, 0);
@@ -1078,6 +1321,9 @@ export function parseCareerState(raw: string | null): CareerState {
       lifetimeStarsEarned: Math.max(lifetimeStarsEarned, goldStars),
       ownedSkins,
       ownedPowerFx,
+      ownedEarthSkins,
+      ownedBoulderSkins,
+      ownedNimbusSkins,
       ownedShrines,
       unlockedCitations,
       deathKindsSeen,
@@ -1103,6 +1349,15 @@ export function parseCareerState(raw: string | null): CareerState {
     candidate.equippedSkin = equippedSkin && isSkinUnlocked(candidate, equippedSkin) ? equippedSkin : 'classic';
     const equippedPowerFx = validIds([saved.equippedPowerFx], ALL_POWER_FX_IDS)[0];
     candidate.equippedPowerFx = equippedPowerFx && isPowerFxUnlocked(candidate, equippedPowerFx) ? equippedPowerFx : 'classic';
+    const equippedEarthSkin = validIds([saved.equippedEarthSkin], ALL_EARTH_SKIN_IDS)[0];
+    candidate.equippedEarthSkin =
+      equippedEarthSkin && isEarthSkinUnlocked(candidate, equippedEarthSkin) ? equippedEarthSkin : 'classic';
+    const equippedBoulderSkin = validIds([saved.equippedBoulderSkin], ALL_BOULDER_SKIN_IDS)[0];
+    candidate.equippedBoulderSkin =
+      equippedBoulderSkin && isBoulderSkinUnlocked(candidate, equippedBoulderSkin) ? equippedBoulderSkin : 'classic';
+    const equippedNimbusSkin = validIds([saved.equippedNimbusSkin], ALL_NIMBUS_SKIN_IDS)[0];
+    candidate.equippedNimbusSkin =
+      equippedNimbusSkin && isNimbusSkinUnlocked(candidate, equippedNimbusSkin) ? equippedNimbusSkin : 'classic';
     const equippedShrine = validIds([saved.equippedShrine], ALL_SHRINE_IDS)[0];
     candidate.equippedShrine = equippedShrine && isShrineUnlocked(candidate, equippedShrine) ? equippedShrine : 'classic';
     candidate.shuffleUnlocked = saved.shuffleUnlocked === true && unlockedSkinIds(candidate).length >= 2;

@@ -23,10 +23,10 @@ const DEFAULT_WIPEOUT_LOADOUT: readonly PowerKind[] = ['gust', 'nimbus', 'earth'
 
 const SPRINT_TARGETS: SprintTargets = {
   seed: 3003,
-  bronzeSeconds: 205,
-  silverSeconds: 168,
-  goldSeconds: 140,
-  deitySeconds: 118,
+  bronzeSeconds: 120,
+  silverSeconds: 95,
+  goldSeconds: 75,
+  deitySeconds: 55,
   splits: [
     { label: 'Act 1 · Slalom Crevasse', x: 3800 },
     { label: 'Act 2 · Thermal Canyon', x: 6650 },

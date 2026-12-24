@@ -1,10 +1,28 @@
 import * as THREE from 'three';
-import type { GarySkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
+import type {
+  BoulderSkinId,
+  EarthSkinId,
+  GarySkinId,
+  NimbusSkinId,
+  PowerFxId,
+  ShrineMonumentId,
+} from '../sim/citations';
+import { POWERS } from '../sim/config';
 import { bakeStatic } from './bake';
 import { DEFAULT_BIOME_MAP } from './biomes';
+import { toLen } from './coords';
 import { makeGary } from './gary-model';
 import { makeContactShadow, part, toon } from './materials';
-import { makeCampTent, makeCloud, makeBush, makeMarmot, makeRock, makeShrine, makeTree } from './models';
+import { makeBoulder, makeCampTent, makeCloud, makeBush, makeMarmot, makeRock, makeShrine, makeTree } from './models';
+import {
+  BOULDER_SKIN_SPARKLES,
+  EARTH_SKIN_SPARKLES,
+  NIMBUS_SKIN_SPARKLES,
+  buildEarthSkinModel,
+  buildNimbusSkinModel,
+  type EarthSkinModel,
+  type NimbusSkinMatEntry,
+} from './models/power-cosmetics';
 import { getPowerFxRecipe } from './power-fx-themes';
 
 function place<T extends THREE.Object3D>(parent: THREE.Object3D, item: T, x: number, y: number, z: number) {
@@ -77,16 +95,44 @@ const STAGE_SPARKLE_GEO = (() => {
   s.closePath();
   return new THREE.ShapeGeometry(s);
 })();
-const STAGE_NIMBUS_MAIN = new THREE.SphereGeometry(0.32, 12, 9);
-const STAGE_NIMBUS_SIDE = new THREE.SphereGeometry(0.23, 10, 8);
-const STAGE_NIMBUS_UNDER = new THREE.SphereGeometry(0.29, 10, 7);
-const STAGE_NIMBUS_HALO = new THREE.TorusGeometry(0.58, 0.036, 7, 24);
 const STAGE_PRESTIGE_GEO = new THREE.CircleGeometry(1.12, 28);
 const STAGE_SPARKLE_POOL = 10;
 const SHRINE_PREVIEW_SCALE = 0.68;
 const SHRINE_POP_SECONDS = 0.26;
-const NIMBUS_PREVIEW_SECONDS = 1.8;
 const LOCKER_NOD_SECONDS = 0.45;
+const SHELF_X = -0.82;
+const SHELF_Z = 0.28;
+const EARTH_PREVIEW_HEIGHT = 1.6;
+const EARTH_PREVIEW_SCALE = 0.78;
+const EARTH_RISE_SECONDS = 0.26;
+const BOULDER_PREVIEW_RADIUS = 0.46;
+const BOULDER_SHELF_Y = BOULDER_PREVIEW_RADIUS + 0.02;
+const BOULDER_DROP_SECONDS = 0.36;
+const BOULDER_BOUNCE_SECONDS = 0.46;
+const NIMBUS_PREVIEW_Y = 0.85;
+const NIMBUS_PREVIEW_SCALE = 0.72;
+const NIMBUS_BOUNCE_SECONDS = 0.52;
+
+interface EarthPreviewEntry {
+  holder: THREE.Group;
+  model: EarthSkinModel;
+}
+
+interface BoulderPreviewEntry {
+  holder: THREE.Group;
+  model: THREE.Group;
+}
+
+interface NimbusPreviewEntry {
+  group: THREE.Group;
+  mats: NimbusSkinMatEntry[];
+}
+
+function easeOutBack(u: number): number {
+  const c1 = 1.70158;
+  const c3 = c1 + 1;
+  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
+}
 
 function makePrestigeGlowTexture(): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
@@ -370,11 +416,15 @@ export class TitleScene {
   private shrineHolder = new THREE.Group();
   private shrinePop = 1;
   private previewNimbus = new THREE.Group();
-  private previewNimbusHalo!: THREE.Mesh;
-  private previewNimbusCloudMat!: THREE.MeshToonMaterial;
-  private previewNimbusUnderMat!: THREE.MeshToonMaterial;
-  private previewNimbusHaloMat!: THREE.MeshToonMaterial;
-  private previewNimbusTimer = 0;
+  private previewEarthId: EarthSkinId | null = null;
+  private previewBoulderId: BoulderSkinId | null = null;
+  private previewNimbusId: NimbusSkinId | null = null;
+  private earthPreviewCache = new Map<EarthSkinId, EarthPreviewEntry>();
+  private boulderPreviewCache = new Map<BoulderSkinId, BoulderPreviewEntry>();
+  private nimbusPreviewCache = new Map<NimbusSkinId, NimbusPreviewEntry>();
+  private earthRiseElapsed = EARTH_RISE_SECONDS;
+  private boulderAnimElapsed = BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS;
+  private nimbusBounceElapsed = NIMBUS_BOUNCE_SECONDS;
   private prestigeGlow!: THREE.Mesh;
   private prestigeGlowMat!: THREE.MeshBasicMaterial;
   private prestigeActive = false;
@@ -431,10 +481,6 @@ export class TitleScene {
     scene.add(this.sparkle);
     this.retainedGeometries.add(WIND_RIBBON_GEO);
     this.retainedGeometries.add(STAGE_SPARKLE_GEO);
-    this.retainedGeometries.add(STAGE_NIMBUS_MAIN);
-    this.retainedGeometries.add(STAGE_NIMBUS_SIDE);
-    this.retainedGeometries.add(STAGE_NIMBUS_UNDER);
-    this.retainedGeometries.add(STAGE_NIMBUS_HALO);
     this.retainedGeometries.add(STAGE_PRESTIGE_GEO);
     const gradient = this.backdrop.geometry;
     const top = new THREE.Color(0x58bafa).toArray(),
@@ -561,52 +607,22 @@ export class TitleScene {
     // Module-level shared stage geometries must survive TitleScene.dispose() across climbs.
     this.retainedGeometries.add(WIND_RIBBON_GEO);
     this.retainedGeometries.add(STAGE_SPARKLE_GEO);
-    this.retainedGeometries.add(STAGE_NIMBUS_MAIN);
-    this.retainedGeometries.add(STAGE_NIMBUS_SIDE);
-    this.retainedGeometries.add(STAGE_NIMBUS_UNDER);
-    this.retainedGeometries.add(STAGE_NIMBUS_HALO);
     this.retainedGeometries.add(STAGE_PRESTIGE_GEO);
 
     // 1. Live 3D Shrine Monument pedestal seated on the clear left cliff shelf beside Gary.
     this.shrineHolder.name = 'lockerShrineHolder';
-    this.shrineHolder.position.set(-0.82, 0, 0.28);
+    this.shrineHolder.position.set(SHELF_X, 0, SHELF_Z);
     this.shrineHolder.scale.setScalar(SHRINE_PREVIEW_SCALE);
     this.shrineHolder.visible = false;
     this.stage.add(this.shrineHolder);
 
-    // 2. Pooled floating preview Nimbus Cloud for the Powers FX showcase.
-    const nimbusRecipe = getPowerFxRecipe(this.powerFxId).nimbus;
-    this.previewNimbusCloudMat = toon(nimbusRecipe.cloud, { emissive: nimbusRecipe.cloudEmissive }).clone();
-    this.previewNimbusCloudMat.transparent = true;
-    this.previewNimbusUnderMat = toon(nimbusRecipe.under, { emissive: nimbusRecipe.underEmissive }).clone();
-    this.previewNimbusUnderMat.transparent = true;
-    this.previewNimbusHaloMat = toon(nimbusRecipe.halo, { emissive: nimbusRecipe.haloEmissive }).clone();
-    this.previewNimbusHaloMat.transparent = true;
-    this.ownedMaterials.add(this.previewNimbusCloudMat);
-    this.ownedMaterials.add(this.previewNimbusUnderMat);
-    this.ownedMaterials.add(this.previewNimbusHaloMat);
-
-    const under = new THREE.Mesh(STAGE_NIMBUS_UNDER, this.previewNimbusUnderMat);
-    under.scale.set(1.9, 0.42, 1.0);
-    under.position.set(0, -0.11, 0);
-    const center = new THREE.Mesh(STAGE_NIMBUS_MAIN, this.previewNimbusCloudMat);
-    center.scale.set(1.25, 0.72, 0.95);
-    center.position.set(0, 0.06, 0);
-    const left = new THREE.Mesh(STAGE_NIMBUS_SIDE, this.previewNimbusCloudMat);
-    left.scale.set(1.15, 0.74, 0.9);
-    left.position.set(-0.39, -0.01, 0.03);
-    const right = new THREE.Mesh(STAGE_NIMBUS_SIDE, this.previewNimbusCloudMat);
-    right.scale.set(1.15, 0.74, 0.9);
-    right.position.set(0.39, -0.01, -0.03);
-    this.previewNimbusHalo = new THREE.Mesh(STAGE_NIMBUS_HALO, this.previewNimbusHaloMat);
-    this.previewNimbusHalo.rotation.x = Math.PI / 2;
-    this.previewNimbusHalo.scale.set(1.15, 0.72, 1);
-    this.previewNimbusHalo.position.set(0, 0.04, 0);
+    // 2. Pooled Nimbus preview container (each skin cached lazily; classic prebuilt hidden for GEO reuse).
     this.previewNimbus.name = 'lockerPreviewNimbus';
-    this.previewNimbus.add(under, center, left, right, this.previewNimbusHalo);
-    this.previewNimbus.position.set(-0.28, 1.72, -0.45);
+    this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
+    this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
     this.previewNimbus.visible = false;
     this.stage.add(this.previewNimbus);
+    this.getNimbusPreview('classic');
 
     // 3. Soft golden Prestige Rim Glow behind Gary for Trophy unlocks (Silver/Golden Deity, Golden Gary).
     const glowTex = makePrestigeGlowTexture();
@@ -680,8 +696,15 @@ export class TitleScene {
     this.wardrobePreviewActive = active;
   }
 
-  private emitStageSparkles(count: number, colors: readonly number[]) {
+  private emitStageSparkles(
+    count: number,
+    colors: readonly number[],
+    origin: { x?: number; y?: number; z?: number } = {},
+  ) {
     if (this.reducedMotion) return;
+    const cx = origin.x ?? 0;
+    const cy = origin.y ?? 1.25;
+    const cz = origin.z ?? 0.25;
     const n = Math.min(STAGE_SPARKLE_POOL, count);
     const palette = colors.length > 0 ? colors : [0xffe36a];
     for (let i = 0; i < n; i++) {
@@ -696,7 +719,7 @@ export class TitleScene {
       sp.vz = ((i % 3) - 1) * 0.18;
       sp.mat.color.setHex(palette[i % palette.length]);
       sp.mat.opacity = 0.96;
-      sp.mesh.position.set(Math.cos(angle) * spread, 1.25 + Math.sin(angle) * 0.18, 0.25);
+      sp.mesh.position.set(cx + Math.cos(angle) * spread, cy + Math.sin(angle) * 0.18, cz);
       sp.mesh.scale.setScalar(0.85 + (i % 3) * 0.22);
       sp.mesh.rotation.z = angle;
       sp.mesh.visible = true;
@@ -731,29 +754,221 @@ export class TitleScene {
     return this.garyBubbleAnchor();
   }
 
-  /** Applies a Divine FX theme to the Title stage and optionally fires a live gust + Nimbus cloud showcase. */
+  private hideEarthPreviews() {
+    this.previewEarthId = null;
+    for (const entry of this.earthPreviewCache.values()) {
+      entry.holder.visible = false;
+      entry.holder.position.y = 0;
+      entry.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
+    }
+  }
+
+  private hideBoulderPreviews() {
+    this.previewBoulderId = null;
+    for (const entry of this.boulderPreviewCache.values()) {
+      entry.holder.visible = false;
+      entry.holder.position.y = BOULDER_SHELF_Y;
+      entry.holder.rotation.z = 0;
+    }
+  }
+
+  private hideNimbusPreviews() {
+    this.previewNimbusId = null;
+    this.previewNimbus.visible = false;
+    for (const entry of this.nimbusPreviewCache.values()) {
+      entry.group.visible = false;
+      entry.group.scale.setScalar(1);
+    }
+  }
+
+  private hideShrinePreview() {
+    this.previewShrineId = null;
+    this.shrineHolder.visible = false;
+    this.shrineHolder.clear();
+  }
+
+  private hideShelfPreviews() {
+    this.hideEarthPreviews();
+    this.hideBoulderPreviews();
+    this.hideNimbusPreviews();
+    this.hideShrinePreview();
+  }
+
+  private getEarthPreview(id: EarthSkinId): EarthPreviewEntry {
+    let entry = this.earthPreviewCache.get(id);
+    if (!entry) {
+      const width = toLen(POWERS.earth.width);
+      const model = buildEarthSkinModel(id, width);
+      model.setHeight(EARTH_PREVIEW_HEIGHT);
+      model.group.position.y = EARTH_PREVIEW_HEIGHT;
+      const holder = new THREE.Group();
+      holder.name = `lockerPreviewEarth:${id}`;
+      holder.position.set(SHELF_X, 0, SHELF_Z);
+      holder.scale.setScalar(EARTH_PREVIEW_SCALE);
+      holder.visible = false;
+      holder.add(model.group);
+      holder.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
+      });
+      this.stage.add(holder);
+      entry = { holder, model };
+      this.earthPreviewCache.set(id, entry);
+    }
+    return entry;
+  }
+
+  private getBoulderPreview(id: BoulderSkinId): BoulderPreviewEntry {
+    let entry = this.boulderPreviewCache.get(id);
+    if (!entry) {
+      const model = makeBoulder(
+        BOULDER_PREVIEW_RADIUS,
+        true,
+        0,
+        400,
+        DEFAULT_BIOME_MAP,
+        'classic',
+        id,
+      );
+      const halo = model.getObjectByName('halo');
+      if (halo) halo.rotation.set(Math.PI / 2, 0, 0, 'ZYX');
+      const holder = new THREE.Group();
+      holder.name = `lockerPreviewBoulder:${id}`;
+      holder.position.set(SHELF_X, BOULDER_SHELF_Y, SHELF_Z);
+      holder.visible = false;
+      holder.add(model);
+      holder.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
+      });
+      this.stage.add(holder);
+      entry = { holder, model };
+      this.boulderPreviewCache.set(id, entry);
+    }
+    return entry;
+  }
+
+  private getNimbusPreview(id: NimbusSkinId): NimbusPreviewEntry {
+    let entry = this.nimbusPreviewCache.get(id);
+    if (!entry) {
+      const build = buildNimbusSkinModel(id, this.powerFxId);
+      const group = build.group;
+      group.name = `lockerPreviewNimbus:${id}`;
+      group.visible = false;
+      for (const matEntry of build.mats) this.ownedMaterials.add(matEntry.mat);
+      group.traverse((obj) => {
+        const mesh = obj as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
+      });
+      this.previewNimbus.add(group);
+      entry = { group, mats: build.mats };
+      this.nimbusPreviewCache.set(id, entry);
+    }
+    return entry;
+  }
+
+  private dropNimbusPreview(id: NimbusSkinId) {
+    const entry = this.nimbusPreviewCache.get(id);
+    if (!entry) return;
+    this.previewNimbus.remove(entry.group);
+    for (const matEntry of entry.mats) {
+      matEntry.mat.dispose();
+      this.ownedMaterials.delete(matEntry.mat);
+    }
+    this.nimbusPreviewCache.delete(id);
+  }
+
+  /** Applies a Divine FX theme to the Gust stage and optionally fires themed wind ribbons + sparkles. */
   previewPowerFx(id: PowerFxId, fireDemo = false) {
+    const changed = this.powerFxId !== id;
     this.powerFxId = id;
+    if (changed || !this.nimbusPreviewCache.has('classic')) {
+      const wasClassicActive = this.previewNimbusId === 'classic';
+      if (this.nimbusPreviewCache.has('classic')) this.dropNimbusPreview('classic');
+      const classic = this.getNimbusPreview('classic');
+      classic.group.visible = wasClassicActive;
+      if (wasClassicActive) this.previewNimbus.visible = true;
+    }
+    if (!fireDemo) return;
+    this.hideShelfPreviews();
+    if (this.reducedMotion) return;
     const recipe = getPowerFxRecipe(id);
-    this.previewNimbusCloudMat.color.setHex(recipe.nimbus.cloud);
-    this.previewNimbusCloudMat.emissive.setHex(recipe.nimbus.cloudEmissive);
-    this.previewNimbusUnderMat.color.setHex(recipe.nimbus.under);
-    this.previewNimbusUnderMat.emissive.setHex(recipe.nimbus.underEmissive);
-    this.previewNimbusHaloMat.color.setHex(recipe.nimbus.halo);
-    this.previewNimbusHaloMat.emissive.setHex(recipe.nimbus.haloEmissive);
-    if (!fireDemo) {
-      this.previewNimbusTimer = 0;
-      this.previewNimbus.visible = false;
+    const anchor = this.garyBubbleAnchor();
+    const ndcX = Math.max(-0.9, Math.min(0.9, (anchor.screenX - 0.14) * 2 - 1));
+    const ndcY = Math.max(-0.8, Math.min(0.8, 1 - (anchor.screenY + 0.16) * 2));
+    this.gust(ndcX, ndcY, 1, 0.14, 0.55);
+    this.emitStageSparkles(10, recipe.sparkles);
+  }
+
+  /** Displays a cached 3D Earth mini-pillar on the left stage shelf, or hides it when null. */
+  previewEarthSkin(id: EarthSkinId | null, triggerAnim = false) {
+    this.previewEarthId = id;
+    if (!id) {
+      for (const entry of this.earthPreviewCache.values()) entry.holder.visible = false;
       return;
     }
-    this.previewNimbusTimer = NIMBUS_PREVIEW_SECONDS;
+    this.hideBoulderPreviews();
+    this.hideNimbusPreviews();
+    this.hideShrinePreview();
+    const entry = this.getEarthPreview(id);
+    for (const [skinId, cached] of this.earthPreviewCache) cached.holder.visible = skinId === id;
+    entry.holder.visible = true;
+    entry.holder.position.set(SHELF_X, 0, SHELF_Z);
+    entry.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
+    this.earthRiseElapsed = triggerAnim && !this.reducedMotion ? 0 : EARTH_RISE_SECONDS;
+    entry.holder.position.y = this.reducedMotion || this.earthRiseElapsed >= EARTH_RISE_SECONDS
+      ? 0
+      : -(EARTH_PREVIEW_HEIGHT * EARTH_PREVIEW_SCALE);
+    if (triggerAnim && !this.reducedMotion) {
+      this.emitStageSparkles(8, EARTH_SKIN_SPARKLES[id], { x: SHELF_X, y: 0.95, z: SHELF_Z });
+    }
+  }
+
+  /** Displays a cached 3D god Sky Boulder on the left stage shelf, or hides it when null. */
+  previewBoulderSkin(id: BoulderSkinId | null, triggerAnim = false) {
+    this.previewBoulderId = id;
+    if (!id) {
+      for (const entry of this.boulderPreviewCache.values()) entry.holder.visible = false;
+      return;
+    }
+    this.hideEarthPreviews();
+    this.hideNimbusPreviews();
+    this.hideShrinePreview();
+    const entry = this.getBoulderPreview(id);
+    for (const [skinId, cached] of this.boulderPreviewCache) cached.holder.visible = skinId === id;
+    entry.holder.visible = true;
+    entry.holder.position.set(SHELF_X, BOULDER_SHELF_Y, SHELF_Z);
+    entry.holder.rotation.set(0, 0, 0);
+    this.boulderAnimElapsed = triggerAnim && !this.reducedMotion
+      ? 0
+      : BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS;
+    if (triggerAnim && !this.reducedMotion) {
+      entry.holder.position.y = BOULDER_SHELF_Y + 2.4;
+      this.emitStageSparkles(9, BOULDER_SKIN_SPARKLES[id], { x: SHELF_X, y: 0.55, z: SHELF_Z });
+    }
+  }
+
+  /** Displays a cached 3D Nimbus pad hovering beside Gary, or hides it when null. */
+  previewNimbusSkin(id: NimbusSkinId | null, triggerAnim = false) {
+    this.previewNimbusId = id;
+    if (!id) {
+      this.previewNimbus.visible = false;
+      for (const entry of this.nimbusPreviewCache.values()) entry.group.visible = false;
+      return;
+    }
+    this.hideEarthPreviews();
+    this.hideBoulderPreviews();
+    this.hideShrinePreview();
+    const entry = this.getNimbusPreview(id);
+    for (const [skinId, cached] of this.nimbusPreviewCache) cached.group.visible = skinId === id;
     this.previewNimbus.visible = true;
-    if (!this.reducedMotion) {
-      const anchor = this.garyBubbleAnchor();
-      const ndcX = Math.max(-0.9, Math.min(0.9, (anchor.screenX - 0.14) * 2 - 1));
-      const ndcY = Math.max(-0.8, Math.min(0.8, 1 - (anchor.screenY + 0.16) * 2));
-      this.gust(ndcX, ndcY, 1, 0.14, 0.55);
-      this.emitStageSparkles(10, recipe.sparkles);
+    this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
+    this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
+    entry.group.scale.setScalar(1);
+    this.nimbusBounceElapsed = triggerAnim && !this.reducedMotion ? 0 : NIMBUS_BOUNCE_SECONDS;
+    for (const matEntry of entry.mats) matEntry.mat.opacity = matEntry.baseOpacity;
+    if (triggerAnim && !this.reducedMotion) {
+      this.emitStageSparkles(8, NIMBUS_SKIN_SPARKLES[id], { x: SHELF_X, y: NIMBUS_PREVIEW_Y + 0.15, z: SHELF_Z });
     }
   }
 
@@ -765,6 +980,9 @@ export class TitleScene {
       this.shrineHolder.clear();
       return;
     }
+    this.hideEarthPreviews();
+    this.hideBoulderPreviews();
+    this.hideNimbusPreviews();
     let monument = this.shrineCache.get(id);
     if (!monument) {
       monument = makeShrine('earth', 0, DEFAULT_BIOME_MAP, 2, id);
@@ -811,6 +1029,17 @@ export class TitleScene {
       const light = obj as THREE.Light;
       if (light.isLight && 'shadow' in light) (light as THREE.DirectionalLight).shadow.dispose();
     });
+    for (const entry of this.earthPreviewCache.values()) this.stage.remove(entry.holder);
+    for (const entry of this.boulderPreviewCache.values()) this.stage.remove(entry.holder);
+    this.previewNimbus.clear();
+    this.stage.remove(this.previewNimbus);
+    this.earthPreviewCache.clear();
+    this.boulderPreviewCache.clear();
+    this.nimbusPreviewCache.clear();
+    this.previewEarthId = null;
+    this.previewBoulderId = null;
+    this.previewNimbusId = null;
+    this.previewShrineId = null;
     this.ownedMaterials.clear();
     this.ownedTextures.clear();
     this.retainedGeometries.clear();
@@ -983,9 +1212,6 @@ export class TitleScene {
       this.marmotPoke = Math.max(0, this.marmotPoke - pokeDecay);
       this.sunPoke = Math.max(0, this.sunPoke - pokeDecay);
 
-      if (this.previewNimbusTimer > 0) {
-        this.previewNimbusTimer = Math.max(0, this.previewNimbusTimer - dt);
-      }
       if (this.shrinePop < 1) {
         this.shrinePop = Math.min(1, this.shrinePop + dt / SHRINE_POP_SECONDS);
       }
@@ -1050,29 +1276,79 @@ export class TitleScene {
     sky.scale.set(h / 5, h / 5, 1);
     this.backdrop.scale.set(5 * aspect, 5, 1);
     const stageAnchorX = this.wardrobePreviewActive
-      ? this.previewShrineId
+      ? this.previewShrineId || this.previewEarthId || this.previewBoulderId || this.previewNimbusId
         ? 0.26
         : 0.22
       : 0.155;
     stage.position.set(w * stageAnchorX + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
 
-    // Update Locker stage preview props (Nimbus showcase, Prestige rim glow, 3D Shrine Monument).
-    if (this.previewNimbusTimer > 0) {
-      this.previewNimbus.visible = true;
-      const age = NIMBUS_PREVIEW_SECONDS - this.previewNimbusTimer;
-      const fadeIn = Math.min(1, age / 0.18);
-      const fadeOut = Math.min(1, this.previewNimbusTimer / 0.45);
-      const alpha = this.reducedMotion ? 0.92 : fadeIn * fadeOut;
-      const pop = this.reducedMotion ? 1 : 0.68 + 0.32 * (1 - (1 - fadeIn) * (1 - fadeIn));
-      const bob = this.reducedMotion ? 0 : Math.sin(t * 4.2) * 0.065;
-      this.previewNimbus.position.set(-0.28, 1.72 + bob, -0.45);
-      this.previewNimbus.scale.setScalar(pop);
-      if (!this.reducedMotion) this.previewNimbusHalo.rotation.z = t * 1.6;
-      this.previewNimbusCloudMat.opacity = alpha;
-      this.previewNimbusUnderMat.opacity = alpha * 0.9;
-      this.previewNimbusHaloMat.opacity = alpha * 0.92;
-    } else {
-      this.previewNimbus.visible = false;
+    // Update Locker stage preview props (Earth mini-pillar, Sky Boulder, Nimbus pad, Prestige glow).
+    if (this.previewEarthId) {
+      const activeEarth = this.earthPreviewCache.get(this.previewEarthId);
+      if (activeEarth) {
+        if (this.reducedMotion) {
+          activeEarth.holder.position.y = 0;
+          activeEarth.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
+        } else {
+          this.earthRiseElapsed = Math.min(EARTH_RISE_SECONDS, this.earthRiseElapsed + dt);
+          const u = Math.min(1, this.earthRiseElapsed / EARTH_RISE_SECONDS);
+          const rise = easeOutBack(u);
+          activeEarth.holder.position.y = -(1 - rise) * EARTH_PREVIEW_HEIGHT * EARTH_PREVIEW_SCALE;
+          activeEarth.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
+        }
+      }
+    }
+
+    if (this.previewBoulderId) {
+      const activeBoulder = this.boulderPreviewCache.get(this.previewBoulderId);
+      if (activeBoulder) {
+        const halo = activeBoulder.model.getObjectByName('halo');
+        if (this.reducedMotion) {
+          activeBoulder.holder.position.y = BOULDER_SHELF_Y;
+          activeBoulder.holder.rotation.z = 0;
+          if (halo) halo.rotation.set(Math.PI / 2, 0, 0, 'ZYX');
+        } else {
+          this.boulderAnimElapsed = Math.min(
+            BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS + 1,
+            this.boulderAnimElapsed + dt,
+          );
+          const elapsed = this.boulderAnimElapsed;
+          if (elapsed < BOULDER_DROP_SECONDS) {
+            const u = elapsed / BOULDER_DROP_SECONDS;
+            activeBoulder.holder.position.y = BOULDER_SHELF_Y + 2.4 * (1 - u * u);
+          } else {
+            const bounceT = elapsed - BOULDER_DROP_SECONDS;
+            let bounce = 0;
+            if (bounceT < BOULDER_BOUNCE_SECONDS) {
+              const u = bounceT / BOULDER_BOUNCE_SECONDS;
+              bounce = Math.sin(u * Math.PI) * 0.26 * (1 - u);
+            }
+            activeBoulder.holder.position.y = BOULDER_SHELF_Y + bounce;
+          }
+          const roll = t * 0.55;
+          activeBoulder.holder.rotation.z = roll;
+          if (halo) halo.rotation.set(Math.PI / 2, 0, -roll, 'ZYX');
+        }
+      }
+    }
+
+    if (this.previewNimbusId && this.previewNimbus.visible) {
+      const activeNimbus = this.nimbusPreviewCache.get(this.previewNimbusId);
+      if (activeNimbus) {
+        if (this.reducedMotion) {
+          this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
+          this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
+          activeNimbus.group.scale.setScalar(1);
+        } else {
+          this.nimbusBounceElapsed = Math.min(NIMBUS_BOUNCE_SECONDS, this.nimbusBounceElapsed + dt);
+          const u = Math.min(1, this.nimbusBounceElapsed / NIMBUS_BOUNCE_SECONDS);
+          const env = u < 1 ? Math.exp(-u * 3.5) * Math.cos(u * Math.PI * 2) : 0;
+          activeNimbus.group.scale.set(1 + 0.24 * env, 1 - 0.26 * env, 1 + 0.2 * env);
+          this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y + Math.sin(t * 3.2) * 0.06, SHELF_Z);
+          this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
+        }
+        for (const matEntry of activeNimbus.mats) matEntry.mat.opacity = matEntry.baseOpacity;
+      }
     }
 
     this.prestigeGlow.visible = this.prestigeLevel > 0.01;

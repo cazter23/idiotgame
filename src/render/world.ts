@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { PowerFxId, ShrineMonumentId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, toX, toY } from './coords';
 import { isOutlineMaterial, toon, toonRamp } from './materials';
@@ -62,6 +62,7 @@ export class WorldView {
   private dynamic = new THREE.Group();
   /** The moving part of each hazard's look, by hazard id. */
   private followers = new Map<number, Follower>();
+  private followerKinds = new Map<number, string>();
   private pillarView = new PillarView(this.dynamic);
   private nimbusView = new NimbusView(this.dynamic);
   private markers = new SkyRockMarkers(this.dynamic);
@@ -106,6 +107,7 @@ export class WorldView {
   });
   private dusk = 0;
   private powerFxId: PowerFxId = 'classic';
+  private boulderSkinId: BoulderSkinId = 'classic';
   private shrineMonument: ShrineMonumentId = 'classic';
   private staticDisposables: (() => void)[] = [];
 
@@ -127,6 +129,7 @@ export class WorldView {
     this.disposeStatic();
     for (const f of this.followers.values()) f.dispose?.();
     this.followers.clear();
+    this.followerKinds.clear();
     this.pillarView.clear();
     this.nimbusView.clear();
     this.markers.clear();
@@ -147,6 +150,27 @@ export class WorldView {
     this.powerFxId = id;
     this.pillarView.setPowerFxTheme(id);
     this.nimbusView.setPowerFxTheme(id);
+  }
+
+  setEarthSkin(id: EarthSkinId) {
+    this.pillarView.setEarthSkin(id);
+  }
+
+  setBoulderSkin(id: BoulderSkinId) {
+    if (this.boulderSkinId === id) return;
+    this.boulderSkinId = id;
+    // Boulders are rebuilt on next update so a live skin swap never leaves stale models.
+    for (const [hazardId, follower] of [...this.followers]) {
+      if (this.followerKinds.get(hazardId) !== 'boulder') continue;
+      this.dynamic.remove(follower.object);
+      follower.dispose?.();
+      this.followers.delete(hazardId);
+      this.followerKinds.delete(hazardId);
+    }
+  }
+
+  setNimbusSkin(id: NimbusSkinId) {
+    this.nimbusView.setNimbusSkin(id);
   }
 
   setShrineMonument(id: ShrineMonumentId) {
@@ -190,6 +214,7 @@ export class WorldView {
     this.dynamic.clear();
     for (const f of this.followers.values()) f.dispose?.();
     this.followers.clear();
+    this.followerKinds.clear();
     this.pillarView.clear();
     this.nimbusView.clear();
     this.markers.clear();
@@ -419,8 +444,9 @@ export class WorldView {
       if (!f) {
         const follow = viewOf(h).follow;
         if (!follow) continue;
-        f = follow(h, this.biomes, this.powerFxId);
+        f = follow(h, this.biomes, this.powerFxId, this.boulderSkinId);
         this.followers.set(h.id, f);
+        this.followerKinds.set(h.id, h.kind);
         this.dynamic.add(f.object);
       }
       f.update(sim, dt, t, alpha);
@@ -430,6 +456,7 @@ export class WorldView {
         this.dynamic.remove(f.object);
         f.dispose?.();
         this.followers.delete(id);
+        this.followerKinds.delete(id);
       }
     }
     this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes);

@@ -15,10 +15,10 @@ import type {
 
 const SPRINT_TARGETS: SprintTargets = {
   seed: 1001,
-  bronzeSeconds: 58,
-  silverSeconds: 48,
-  goldSeconds: 40,
-  deitySeconds: 33,
+  bronzeSeconds: 45,
+  silverSeconds: 36,
+  goldSeconds: 28,
+  deitySeconds: 22,
   splits: [
     { label: 'Pond Crossing', x: 1150 },
     { label: 'Bear Ridge', x: 2250 },

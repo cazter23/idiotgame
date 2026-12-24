@@ -1,11 +1,12 @@
 import * as THREE from 'three';
-import type { PowerFxId } from '../sim/citations';
+import type { EarthSkinId, PowerFxId } from '../sim/citations';
 import type { Pillar } from '../sim/powers';
 import { POWERS, SYNERGY } from '../sim/config';
 import { toLen, toX, toY } from './coords';
 import { DEFAULT_BIOME_MAP, type Biome, type BiomeMap, type BiomePalette } from './biomes';
 import { part, toon } from './materials';
 import { getPowerFxRecipe } from './power-fx-themes';
+import { buildEarthSkinModel, type EarthSkinModel } from './models/power-cosmetics';
 
 /** The collapse warning (cracks, glow, timer bar, falling pebbles) starts this long before a pillar sinks. */
 const WARN_MS = 1600;
@@ -106,6 +107,9 @@ function shapesFor(w: number) {
 interface PillarParts {
   mesh: THREE.Group;
   ghost: THREE.LineSegments;
+  rock: THREE.Mesh;
+  grass: THREE.Mesh;
+  custom?: EarthSkinModel;
   rockMat: THREE.MeshToonMaterial;
   grassMat: THREE.MeshToonMaterial;
   baseRockEmissive: THREE.Color;
@@ -129,6 +133,7 @@ export class PillarView {
   private pillars = new Map<number, PillarParts>();
   private live = new Set<number>();
   private powerFxId: PowerFxId = 'classic';
+  private earthSkin: EarthSkinId = 'classic';
   private lastBiomes: BiomeMap = DEFAULT_BIOME_MAP;
 
   constructor(private parent: THREE.Object3D) {}
@@ -141,8 +146,39 @@ export class PillarView {
     }
   }
 
+  setEarthSkin(id: EarthSkinId) {
+    if (this.earthSkin === id) return;
+    this.earthSkin = id;
+    const w = toLen(POWERS.earth.width);
+    for (const v of this.pillars.values()) {
+      this.syncCustomModel(v, w);
+      this.applyThemeToPillar(v, this.lastBiomes);
+    }
+  }
+
+  private syncCustomModel(v: PillarParts, w: number) {
+    if (this.earthSkin === 'classic') {
+      if (v.custom) {
+        v.mesh.remove(v.custom.group);
+        v.custom = undefined;
+      }
+      return;
+    }
+    if (v.custom && v.custom.skinId !== this.earthSkin) {
+      v.mesh.remove(v.custom.group);
+      v.custom = undefined;
+    }
+    if (!v.custom) {
+      v.custom = buildEarthSkinModel(this.earthSkin, w);
+      v.mesh.add(v.custom.group);
+    }
+  }
+
   private applyThemeToPillar(v: PillarParts, biomes: BiomeMap) {
     const pillarFx = getPowerFxRecipe(this.powerFxId).pillar;
+    const classic = this.earthSkin === 'classic';
+    v.rock.visible = classic;
+    v.grass.visible = classic;
     if (pillarFx) {
       v.rockMat.color.setHex(pillarFx.rock);
       v.baseRockEmissive.setHex(pillarFx.rockEmissive);
@@ -151,7 +187,7 @@ export class PillarView {
       v.ghost.material = ghostMatFor(pillarFx.ghost);
       const pebMat = toon(pillarFx.pebble);
       for (const pb of v.pebbles) pb.material = pebMat;
-      const showAccents = pillarFx.capAccent !== undefined;
+      const showAccents = classic && pillarFx.capAccent !== undefined;
       const accentMat = showAccents ? toon(pillarFx.capAccent!) : null;
       for (const acc of v.capAccents) {
         acc.visible = showAccents;
@@ -254,6 +290,8 @@ export class PillarView {
         v = {
           mesh,
           ghost,
+          rock,
+          grass,
           rockMat,
           grassMat,
           baseRockEmissive,
@@ -289,17 +327,32 @@ export class PillarView {
       else if (warning) jitter = Math.sin(t * (38 + warnFrac * 42) + p.id) * (0.025 + warnFrac * 0.075);
 
       v.mesh.position.set(toX(p.x) + jitter, base + h, 0);
-      const rock = v.mesh.getObjectByName('rock')!;
-      rock.scale.y = Math.max(0.01, h);
-      rock.position.y = -Math.max(0.01, h) / 2;
+      this.syncCustomModel(v, w);
+      const classic = this.earthSkin === 'classic';
+      v.rock.visible = classic;
+      v.grass.visible = classic;
+      if (classic) {
+        for (const acc of v.capAccents) {
+          const showAccents = getPowerFxRecipe(this.powerFxId).pillar?.capAccent !== undefined;
+          acc.visible = showAccents;
+        }
+      } else {
+        for (const acc of v.capAccents) acc.visible = false;
+      }
+      if (classic) {
+        v.rock.scale.y = Math.max(0.01, h);
+        v.rock.position.y = -Math.max(0.01, h) / 2;
+      } else {
+        v.custom?.setHeight(h);
+      }
       v.mesh.visible = p.h > 0.5;
       const th = toLen(p.targetH);
       v.ghost.visible = p.phase === 'windup';
       v.ghost.scale.y = th;
       v.ghost.position.set(toX(p.x), base + th / 2, 0);
 
-      // Visual warning: cracks, pulsing amber-red emissive tint, shrinking timer bar, and falling pebbles.
-      v.cracks.visible = warning && h > 0.4;
+      // Visual warning: cracks (on classic stone depth), pulsing glow, shrinking timer bar, and falling pebbles.
+      v.cracks.visible = classic && warning && h > 0.4;
       if (v.cracks.visible) {
         const s = 0.75 + warnFrac * 0.45;
         v.cracks.scale.set(s, Math.min(1.15, h * 0.65), 1);

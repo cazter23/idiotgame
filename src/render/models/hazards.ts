@@ -1,10 +1,11 @@
 import * as THREE from 'three';
-import type { PowerFxId } from '../../sim/citations';
+import type { BoulderSkinId, PowerFxId } from '../../sim/citations';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from '../biomes';
 import { part, toon } from '../materials';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import { cloneAsset } from '../assets';
 import { addBakedParts, bakeRigidGroup, COLORS, facet, type BakedPart } from './shared';
+import { BOULDER_SKIN_HALO, buildBoulderSkinModel } from './power-cosmetics';
 
 // ------------------------------------------------------------------ Beehive & Cartoon Bees
 
@@ -269,8 +270,24 @@ export function makeBoulder(
   simX = 3400,
   biomes: BiomeMap = DEFAULT_BIOME_MAP,
   powerFxId: PowerFxId = 'classic',
+  boulderSkinId: BoulderSkinId = 'classic',
 ) {
   const group = new THREE.Group();
+  const customGodSkin = god && boulderSkinId !== 'classic';
+
+  if (customGodSkin) {
+    const model = buildBoulderSkinModel(boulderSkinId);
+    group.userData.reach = fitRockToCircle(model, r);
+    group.add(model);
+    let ring = haloShapes.get(r);
+    if (!ring) haloShapes.set(r, (ring = new THREE.TorusGeometry(r * 1.25, 0.05, 6, 24)));
+    const haloSpec = BOULDER_SKIN_HALO[boulderSkinId];
+    const halo = new THREE.Mesh(ring, toon(haloSpec.color, { emissive: haloSpec.emissive }));
+    halo.name = 'halo';
+    group.add(halo);
+    return group;
+  }
+
   const boulderFx = god ? getPowerFxRecipe(powerFxId).boulder : null;
   const stoneColor = boulderFx ? boulderFx.stone : BOULDER_TINT[biomes.at(simX)];
   const stoneEmissive = boulderFx ? boulderFx.stoneEmissive : 0;

@@ -454,10 +454,12 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     assert.equal(menu.dataset.mode, 'sprint');
     assert.equal(sprintBtn.classList.contains('is-selected'), true);
     assert.equal(byClass(levels, 'sprint-mode-options')!.hidden, false);
-    assert.match(sprintBtn.textContent, /Fixed seed/);
-    assert.match(byClass(levels, 'sprint-mode-options')!.textContent, /Unranked/);
+    assert.doesNotMatch(sprintBtn.textContent, /Fixed seed/);
+    assert.match(sprintBtn.title, /Fixed seed/);
+    assert.equal(allByClass(levels, 'mode-btn-sub').length, 0);
+    assert.equal(allByClass(levels, 'official-btn-tag').length, 0);
     assert.equal(byText(levels, 'button', 'Sprint Sunny Foothills') !== null, true);
-    assert.match(allByClass(levels, 'level-best')[0].textContent, /Gold target 0:40\.00/);
+    assert.match(allByClass(levels, 'level-best')[0].textContent, /Gold target 0:28\.00/);
     const ladder = allByClass(levels, 'level-medal-ladder')[0];
     assert.equal(ladder.hidden, false);
     for (const tier of ['Bronze', 'Silver', 'Gold', 'Deity']) {
@@ -471,6 +473,8 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     // Switching to Practice reveals Challenges (without Iron Gary) for optional bonus modifiers.
     const practice = byData(levels, 'official', 'false');
     assert.ok(practice);
+    assert.doesNotMatch(practice.textContent, /Unranked/);
+    assert.match(practice.title, /Unranked/);
     practice.trigger('click');
     assert.equal(modBtn.hidden, false);
     modBtn.trigger('click');
@@ -495,8 +499,8 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     assert.match(byClass(overlay, 'll-mode-badge')!.textContent, /Practice/);
     assert.equal(byClass(overlay, 'll-sprint-tips'), null);
     const medalText = allByClass(overlay, 'll-medal-chip').map((chip) => chip.textContent).join(' ');
-    assert.match(medalText, /Bronze 0:58\.00/);
-    assert.match(medalText, /Deity 0:33\.00/);
+    assert.match(medalText, /Bronze 0:45\.00/);
+    assert.match(medalText, /Deity 0:22\.00/);
     resolvePrepare();
     await Promise.resolve();
     byClass(overlay, 'll-deploy-btn')!.trigger('click');

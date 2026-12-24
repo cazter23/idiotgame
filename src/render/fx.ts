@@ -1,10 +1,16 @@
 import * as THREE from 'three';
-import type { PowerFxId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId } from '../sim/citations';
 import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
 import { getPowerFxRecipe } from './power-fx-themes';
 import { getTheme } from './themes';
+import {
+  BOULDER_SKIN_FX,
+  EARTH_SKIN_FX,
+  NIMBUS_SKIN_FX,
+  type SkinFxPalette,
+} from './models/power-cosmetics';
 
 interface Puff {
   mesh: THREE.Mesh;
@@ -85,6 +91,9 @@ export class Fx {
   private basicMatPool: THREE.MeshBasicMaterial[] = [];
   private quality: 'low' | 'medium' | 'high' = 'high';
   private powerFxId: PowerFxId = 'classic';
+  private earthSkinId: EarthSkinId = 'classic';
+  private boulderSkinId: BoulderSkinId = 'classic';
+  private nimbusSkinId: NimbusSkinId = 'classic';
   private breathMesh: THREE.InstancedMesh;
   private breathSlots = Array.from({ length: BREATH_POOL }, () => ({
     active: false,
@@ -129,6 +138,18 @@ export class Fx {
 
   setPowerFxTheme(id: PowerFxId) {
     this.powerFxId = id;
+  }
+
+  setEarthSkin(id: EarthSkinId) {
+    this.earthSkinId = id;
+  }
+
+  setBoulderSkin(id: BoulderSkinId) {
+    this.boulderSkinId = id;
+  }
+
+  setNimbusSkin(id: NimbusSkinId) {
+    this.nimbusSkinId = id;
   }
 
   private acquirePuffMaterial(color: number) {
@@ -318,7 +339,7 @@ export class Fx {
     x: number,
     y: number,
     kind: 'stone' | 'light',
-    stonePalette?: { ring: number; chips: readonly [number, number] },
+    stonePalette?: { ring: number; chips: readonly number[] },
   ) {
     const stone = kind === 'stone';
     for (let i = 0; i < 10; i++) {
@@ -326,7 +347,7 @@ export class Fx {
         ? stonePalette
           ? i === 0
             ? stonePalette.ring
-            : stonePalette.chips[i % 2]
+            : stonePalette.chips[i % stonePalette.chips.length]
           : i % 2
             ? 0x995a39
             : 0xe2a760
@@ -503,15 +524,25 @@ export class Fx {
         }
         case 'boulderLanded': {
           const recipe = getPowerFxRecipe(this.powerFxId);
-          this.puff(toX(e.x), toY(e.y) - 0.4, 0, e.god ? 10 : 5, e.god ? recipe.boulder.impactDust : 0xd9c8aa);
+          const godSkin = this.boulderSkinId !== 'classic' ? BOULDER_SKIN_FX[this.boulderSkinId] : null;
+          const godDust = godSkin ? godSkin.dust : recipe.boulder.impactDust;
+          this.puff(
+            toX(e.x),
+            toY(e.y) - 0.4,
+            0,
+            e.god ? 10 : 5,
+            e.god ? godDust : 0xd9c8aa,
+          );
           if (e.god) {
             this.burst(
               toX(e.x),
               toY(e.y) - 0.4,
               'stone',
-              this.powerFxId !== 'classic'
-                ? { ring: recipe.boulder.impactRing, chips: recipe.boulder.impactChips }
-                : undefined,
+              godSkin
+                ? { ring: godSkin.ring, chips: godSkin.chips }
+                : this.powerFxId !== 'classic'
+                  ? { ring: recipe.boulder.impactRing, chips: recipe.boulder.impactChips }
+                  : undefined,
             );
           }
           if (e.god) this.shakeAmount = Math.max(this.shakeAmount, 0.25);
@@ -520,13 +551,18 @@ export class Fx {
         }
         case 'pillar': {
           const pillarFx = getPowerFxRecipe(this.powerFxId).pillar;
+          const earthSkin = this.earthSkinId !== 'classic' ? EARTH_SKIN_FX[this.earthSkinId] : null;
           this.burst(
             toX(e.x),
             toY(e.y),
             'stone',
-            pillarFx ? { ring: pillarFx.ghost, chips: pillarFx.chips } : undefined,
+            earthSkin
+              ? { ring: earthSkin.ring, chips: earthSkin.chips }
+              : pillarFx
+                ? { ring: pillarFx.ghost, chips: pillarFx.chips }
+                : undefined,
           );
-          this.puff(toX(e.x), toY(e.y), 0, 8, pillarFx ? pillarFx.dust : 0xd9c8aa);
+          this.puff(toX(e.x), toY(e.y), 0, 8, earthSkin ? earthSkin.dust : pillarFx ? pillarFx.dust : 0xd9c8aa);
           break;
         }
         case 'lightning':
@@ -645,18 +681,53 @@ export class Fx {
           break;
         case 'nimbusSpawn': {
           const nimbusFx = getPowerFxRecipe(this.powerFxId).nimbus;
+          const skinFx = this.nimbusSkinId !== 'classic' ? NIMBUS_SKIN_FX[this.nimbusSkinId] : null;
+          const palette: SkinFxPalette = skinFx ?? {
+            ring: nimbusFx.ring,
+            chips: [nimbusFx.puff, nimbusFx.ring],
+            dust: nimbusFx.puff,
+            puff: nimbusFx.puff,
+          };
           const nx = toX(e.x);
           const ny = toY(e.y);
-          this.puff(nx, ny, 0.25, reducedMotionEnabled ? 4 : 8, nimbusFx.puff, 1.8);
-          this.spark(nx, ny, impactGeo, nimbusFx.ring, 0, 0, 0, 0.36, 0, 1, 1, 0.45);
+          this.puff(nx, ny, 0.25, reducedMotionEnabled ? 4 : 8, palette.puff, 1.8);
+          this.spark(nx, ny, impactGeo, palette.ring, 0, 0, 0, 0.36, 0, 1, 1, 0.45);
+          if (skinFx && skinFx.chips.length > 0) {
+            const chipCount = reducedMotionEnabled ? 2 : 4;
+            for (let i = 0; i < chipCount; i++) {
+              const col = skinFx.chips[i % skinFx.chips.length];
+              this.spark(nx + (Math.random() - 0.5) * 0.8, ny + 0.12, chipGeo, col, (Math.random() - 0.5) * 2.6, 1.4 + Math.random() * 1.8, 7, 0.36);
+            }
+          }
           break;
         }
         case 'nimbusBounce': {
           const nimbusFx = getPowerFxRecipe(this.powerFxId).nimbus;
+          const skinFx = this.nimbusSkinId !== 'classic' ? NIMBUS_SKIN_FX[this.nimbusSkinId] : null;
+          const palette: SkinFxPalette = skinFx ?? {
+            ring: nimbusFx.ring,
+            chips: [nimbusFx.puff, nimbusFx.ring],
+            dust: nimbusFx.puff,
+            puff: nimbusFx.puff,
+          };
           const nx = toX(e.x);
           const ny = toY(e.y);
-          this.puff(nx, ny + 0.1, 0.3, reducedMotionEnabled ? 4 : 7, e.electrified ? 0x9ef4ff : nimbusFx.puff, 2.2);
-          this.spark(nx, ny, impactGeo, e.electrified ? 0x5ef2ff : nimbusFx.ring, 0, 0.3, 0, 0.38, 0, 1, 1, 0.5);
+          this.puff(
+            nx,
+            ny + 0.1,
+            0.3,
+            reducedMotionEnabled ? 4 : 7,
+            e.electrified ? 0x9ef4ff : palette.puff,
+            2.2,
+          );
+          this.spark(nx, ny, impactGeo, e.electrified ? 0x5ef2ff : palette.ring, 0, 0.3, 0, 0.38, 0, 1, 1, 0.5);
+          if (skinFx && !e.electrified && skinFx.chips.length > 0) {
+            const chipCount = reducedMotionEnabled ? 2 : 5;
+            for (let i = 0; i < chipCount; i++) {
+              const col = skinFx.chips[i % skinFx.chips.length];
+              this.spark(nx + (Math.random() - 0.5) * 0.7, ny + 0.16, chipGeo, col, (Math.random() - 0.5) * 2.8, 1.6 + Math.random() * 2.1, 8, 0.32);
+            }
+          }
           break;
         }
         case 'alleyOop': {

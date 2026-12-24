@@ -1,5 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { challengeIcon, mountainPoster } from '../src/ui/art';
 import { challenges } from '../src/ui/challenges';
@@ -140,7 +141,7 @@ test('Pick a Mountain renders danger pips, pagination dots and syncs selection',
     assert.ok(carousel);
     assert.ok(dots);
     const dotNodes: FakeElement[] = dots.children;
-    assert.equal(dots.hidden, LEVELS.length < 2);
+    assert.equal(dots.hidden, true, 'zero-width fake layout fits all cards, so overflow chrome is hidden');
     assert.equal(levelsView.children[levelsView.children.indexOf(carousel) + 1], dots);
     assert.equal(dotNodes.length, LEVELS.length);
     for (const [index, entry] of LEVELS.entries()) {
@@ -197,8 +198,122 @@ test('Pick a Mountain renders danger pips, pagination dots and syncs selection',
     assert.ok(summary);
     assert.equal(modBar.dataset.tier, '0');
     assert.equal(modLabel.textContent, 'Standard climb');
+    assert.equal(modLabel.hidden, true);
+    assert.equal(byClass(modBar, 'challenge-meter')?.hidden, true);
     assert.equal(summary.children.length, 0);
-    assert.equal(summary.textContent, 'Personal bests enabled');
+    assert.equal(summary.textContent, '');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Pick a Mountain uses a wide side-by-side gallery and ignores scroll settling when all cards fit', async () => {
+  const css = readFileSync(new URL('../src/ui/levels.css', import.meta.url), 'utf8');
+  assert.match(css, /width:\s*min\(940px, 94vw\)/);
+  assert.match(css, /grid-template-areas:\s*"top-left top-right"/);
+  assert.match(css, /flex: 1 0 0;/);
+  assert.match(css, /min-width: 220px;/);
+  assert.match(css, /poster-frame\s*\{\s*height:\s*clamp\(108px, 19dvh, 148px\)/);
+  assert.match(css, /mask-image:\s*none;/);
+
+  const { dom, levelsView } = await openMountains();
+  try {
+    const list = byClass(levelsView, 'level-list')!;
+    const arrows = allByClass(levelsView, 'level-arrow');
+    const dots = byClass(levelsView, 'level-dots')!;
+    assert.equal(arrows.length, 2);
+    list.scrollWidth = list.clientWidth;
+    dom.dispatchWindow('resize', {});
+    assert.equal(levelsView.classList.contains('is-overflowing'), false);
+    assert.equal(arrows[0].hidden, true);
+    assert.equal(dots.hidden, true);
+
+    list.scrollLeft = 37;
+    const blunder = allByClass(levelsView, 'level-card').find((card) => card.dataset.levelId === 'mt-blunder')!;
+    blunder.trigger('click');
+    assert.equal(blunder.classList.contains('is-selected'), true);
+    assert.equal(list.scrollLeft, 37, 'centerMountain must not scroll a non-overflowing gallery');
+
+    // A stray scroll while everything fits must never re-pick a different card.
+    for (const [index, card] of allByClass(levelsView, 'level-card').entries()) {
+      card.offsetLeft = index * 300;
+      card.offsetWidth = 280;
+    }
+    list.clientWidth = 280;
+    list.scrollWidth = 280;
+    list.scrollLeft = 0;
+    list.trigger('scroll');
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    assert.equal(blunder.classList.contains('is-selected'), true, 'non-overflow scroll settle must early-return');
+
+    list.scrollWidth = 1200;
+    dom.dispatchWindow('resize', {});
+    assert.equal(levelsView.classList.contains('is-overflowing'), true);
+    assert.equal(arrows[0].hidden, false);
+    assert.equal(dots.hidden, false);
+    assert.equal(list.scrollLeft, 300, 'resizing into overflow mode must center the selected mountain');
+
+    // Overflowing multi-card galleries (e.g. 4+ mountains on desktop) must never hijack edge selection on scroll.
+    const cards = allByClass(levelsView, 'level-card');
+    for (const [index, card] of cards.entries()) {
+      card.offsetLeft = 8 + index * 234;
+      card.offsetWidth = 220;
+    }
+    list.clientWidth = 620;
+    list.scrollWidth = 716;
+    const tutorial = cards.find((card) => card.dataset.levelId === 'tutorial')!;
+    tutorial.trigger('click');
+    list.scrollLeft = 0;
+    list.trigger('scroll');
+    await new Promise((resolve) => setTimeout(resolve, 160));
+    assert.equal(tutorial.classList.contains('is-selected'), true, 'scroll settle must not snap edge card to middle card');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Loadout chips show compact slot badges, expose keybinds in title, and swap Slot 1 & Slot 2 cleanly', async () => {
+  const { dom, levelsView } = await openMountains();
+  try {
+    const bar = byClass(levelsView, 'loadout-bar');
+    assert.ok(bar);
+    assert.ok(byText(bar, 'span', 'Powers'));
+    const chips = allByClass(bar, 'loadout-chip');
+    const gust = chips.find((chip) => chip.dataset.loadoutPower === 'gust');
+    const earth = chips.find((chip) => chip.dataset.loadoutPower === 'earth');
+    const boulder = chips.find((chip) => chip.dataset.loadoutPower === 'boulder');
+    const nimbus = chips.find((chip) => chip.dataset.loadoutPower === 'nimbus');
+    assert.ok(gust && earth && boulder && nimbus);
+    assert.equal(gust.classList.contains('is-locked'), true);
+    assert.equal(gust.textContent, 'Gust');
+    assert.doesNotMatch(gust.textContent, /Drag|SLOT/);
+
+    const badgeOf = (chip: FakeElement) => byClass(chip, 'loadout-slot-badge')!;
+    assert.equal(badgeOf(earth).textContent, '1');
+    assert.equal(badgeOf(boulder).textContent, '2');
+    assert.equal(badgeOf(nimbus).hidden, true);
+    assert.match(earth.title, /Right-click/);
+    assert.match(earth.title, /Q/);
+    assert.match(boulder.title, /F \/ Space/);
+
+    earth.trigger('click');
+    assert.equal(earth.classList.contains('is-swap-ready'), true);
+    assert.equal(badgeOf(earth).textContent, 'Swap');
+
+    boulder.trigger('click');
+    assert.equal(badgeOf(boulder).textContent, '1');
+    assert.equal(badgeOf(earth).textContent, '2');
+    assert.match(boulder.title, /Right-click/);
+    assert.match(boulder.title, /Q/);
+    assert.match(earth.title, /F \/ Space/);
+
+    nimbus.trigger('click');
+    assert.equal(badgeOf(earth).textContent, '1');
+    assert.equal(badgeOf(nimbus).textContent, '2');
+    assert.equal(badgeOf(nimbus).hidden, false);
+    assert.equal(badgeOf(boulder).hidden, true);
+    assert.match(earth.title, /Right-click/);
+    assert.match(nimbus.title, /F \/ Space/);
   } finally {
     dom.restore();
   }
@@ -622,7 +737,8 @@ test('Pause menu switches to Sunset Sprint mode pill, stats, modifier tags and r
     );
     byClass(container, 'pause-btn')!.trigger('click');
     const meta = byClass(container, 'pause-meta-bar')!;
-    assert.match(meta.innerHTML, /Sunset Sprint · Official/);
+    assert.match(meta.innerHTML, /Sunny Foothills/);
+    assert.match(meta.innerHTML, /Sunset Sprint \(Official\)/);
 
     const stats = byClass(container, 'pause-stats-grid')!;
     for (const label of ['Clock', 'Zeal', 'Next medal', 'Shrines']) {
@@ -632,8 +748,8 @@ test('Pause menu switches to Sunset Sprint mode pill, stats, modifier tags and r
     assert.match(stats.innerHTML, /data-stat="zeal"/);
     assert.match(stats.innerHTML, /is-warm/);
     assert.match(stats.innerHTML, /MAX/);
-    assert.match(stats.innerHTML, /Deity/);
-    assert.match(stats.innerHTML, /0:33\.00/);
+    assert.match(stats.innerHTML, /Silver/);
+    assert.match(stats.innerHTML, /0:36\.00/);
 
     const view = byClass(container, 'pause-view')!;
     assert.ok(byText(view, 'button', 'Restart sprint'));
@@ -642,7 +758,7 @@ test('Pause menu switches to Sunset Sprint mode pill, stats, modifier tags and r
     (sim.modifiers as { extraDumb?: boolean }).extraDumb = true;
     store.update({});
     assert.match(meta.innerHTML, /Extra Dumb/);
-    assert.match(meta.innerHTML, /Sunset Sprint · Practice/);
+    assert.match(meta.innerHTML, /Sunset Sprint \(Practice\)/);
   } finally {
     dom.restore();
   }
@@ -776,7 +892,7 @@ test('Challenges cards, reactive liability banner, clear all and stamped level p
     assert.equal(menu.dataset.view, 'levels');
     assert.equal(allByClass(modSummary, 'mod-pill').length, 0);
     assert.equal(modSummary.children.length, 0);
-    assert.equal(modSummary.textContent, 'Personal bests enabled');
+    assert.equal(modSummary.textContent, '');
     assert.equal(modBtn.classList.contains('has-active'), false);
     assert.equal(modBtn.textContent, 'Challenges');
   } finally {

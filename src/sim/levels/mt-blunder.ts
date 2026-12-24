@@ -19,10 +19,10 @@ import type {
 
 const SPRINT_TARGETS: SprintTargets = {
   seed: 2002,
-  bronzeSeconds: 185,
-  silverSeconds: 150,
-  goldSeconds: 125,
-  deitySeconds: 105,
+  bronzeSeconds: 120,
+  silverSeconds: 95,
+  goldSeconds: 75,
+  deitySeconds: 58,
   splits: [
     { label: 'Act 1 · Goat Gorge', x: 2700 },
     { label: 'Act 2 · Ice Luge', x: 5200 },

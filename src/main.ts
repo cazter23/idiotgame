@@ -5,9 +5,12 @@ import {
   CITATIONS,
   citationTrophyLabel,
   pickShuffleSkin,
+  type BoulderSkinId,
   type CitationId,
   type ClimbStarPayout,
+  type EarthSkinId,
   type GarySkinId,
+  type NimbusSkinId,
   type PowerFxId,
   type ShrineMonumentId,
 } from './sim/citations';
@@ -242,6 +245,9 @@ async function boot() {
   });
   renderer.setGarySkin(activeClimbSkin);
   renderer.setPowerFxTheme(career.equippedPowerFx);
+  renderer.setEarthSkin(career.equippedEarthSkin);
+  renderer.setBoulderSkin(career.equippedBoulderSkin);
+  renderer.setNimbusSkin(career.equippedNimbusSkin);
   renderer.setShrineMonument(career.equippedShrine);
 
   /** Prepares the outfit for a fresh climb, honouring Shuffle when it is enabled. */
@@ -264,6 +270,9 @@ async function boot() {
   let titleFrame = -Infinity;
   let wardrobePreviewSkin: GarySkinId | null = null;
   let wardrobePreviewPowerFx: PowerFxId | null = null;
+  let wardrobePreviewEarth: EarthSkinId | null = null;
+  let wardrobePreviewBoulder: BoulderSkinId | null = null;
+  let wardrobePreviewNimbus: NimbusSkinId | null = null;
   let wardrobePreviewShrine: ShrineMonumentId | null = null;
   let wardrobePrestigeActive = false;
   let wardrobePreviewActive = false;
@@ -278,6 +287,9 @@ async function boot() {
       title = new TitleScene();
       title.setSkin(wardrobePreviewSkin ?? career.equippedSkin);
       title.previewPowerFx(wardrobePreviewPowerFx ?? career.equippedPowerFx, false);
+      title.previewEarthSkin(wardrobePreviewEarth, false);
+      title.previewBoulderSkin(wardrobePreviewBoulder, false);
+      title.previewNimbusSkin(wardrobePreviewNimbus, false);
       title.previewShrine(wardrobePreviewShrine);
       title.setPrestigeHighlight(wardrobePrestigeActive);
       title.setWardrobePreview(wardrobePreviewActive);
@@ -514,6 +526,21 @@ async function boot() {
       title?.previewPowerFx(fxId, fireDemo && active);
       redraw();
     },
+    onPreviewEarthSkin: (skinId, triggerAnim, active) => {
+      wardrobePreviewEarth = active ? skinId : null;
+      title?.previewEarthSkin(active ? skinId : null, triggerAnim && active);
+      redraw();
+    },
+    onPreviewBoulderSkin: (skinId, triggerAnim, active) => {
+      wardrobePreviewBoulder = active ? skinId : null;
+      title?.previewBoulderSkin(active ? skinId : null, triggerAnim && active);
+      redraw();
+    },
+    onPreviewNimbusSkin: (skinId, triggerAnim, active) => {
+      wardrobePreviewNimbus = active ? skinId : null;
+      title?.previewNimbusSkin(active ? skinId : null, triggerAnim && active);
+      redraw();
+    },
     onPreviewShrine: (shrineId, active) => {
       wardrobePreviewShrine = active ? shrineId : null;
       title?.previewShrine(active ? shrineId : null);
@@ -533,6 +560,13 @@ async function boot() {
       ensureTitle().previewPowerFx(fxId, true);
       redraw();
     },
+    onTestPowerSkin: (subtab, skinId) => {
+      const t = ensureTitle();
+      if (subtab === 'earth') t.previewEarthSkin(skinId as EarthSkinId, true);
+      else if (subtab === 'boulder') t.previewBoulderSkin(skinId as BoulderSkinId, true);
+      else t.previewNimbusSkin(skinId as NimbusSkinId, true);
+      redraw();
+    },
     onPrestigeHighlight: (active) => {
       wardrobePrestigeActive = active;
       title?.setPrestigeHighlight(active);
@@ -548,6 +582,9 @@ async function boot() {
     lastEquippedSkin = state.equippedSkin;
     renderer.setGarySkin(activeClimbSkin);
     renderer.setPowerFxTheme(state.equippedPowerFx);
+    renderer.setEarthSkin(state.equippedEarthSkin);
+    renderer.setBoulderSkin(state.equippedBoulderSkin);
+    renderer.setNimbusSkin(state.equippedNimbusSkin);
     renderer.setShrineMonument(state.equippedShrine);
     if (!wardrobePreviewActive) {
       title?.setSkin(state.equippedSkin);

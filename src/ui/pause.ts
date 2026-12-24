@@ -8,16 +8,19 @@ import { art, modeIcon, titleLogo } from './art';
 import { activeBonusChallenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import {
+  type BoulderSkinId,
   type CitationId,
   type ClimbStarPayout,
+  type EarthSkinId,
   type GarySkinId,
+  type NimbusSkinId,
   type PowerFxId,
   type ShrineMonumentId,
 } from '../sim/citations';
 import { CareerStore } from './career-store';
 import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
-import { WardrobeView } from './wardrobe-view';
+import { WardrobeView, type PowerSkinSubtab } from './wardrobe-view';
 import { LevelLoadingOverlay } from './level-loading';
 import {
   LAST_LEVEL_STORAGE_KEY,
@@ -107,10 +110,17 @@ interface PauseHooks {
   onTitle: () => void;
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
   onPreviewPowerFx?: (fxId: PowerFxId, fireDemo: boolean, active: boolean) => void;
+  onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim: boolean, active: boolean) => void;
+  onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim: boolean, active: boolean) => void;
+  onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewShrine?: (shrineId: ShrineMonumentId | null, active: boolean) => void;
   onCelebrateLocker?: (kind: 'equip' | 'buy') => void;
   onPoseGary?: () => void;
   onTestPowerFx?: (fxId: PowerFxId) => void;
+  onTestPowerSkin?: (
+    subtab: Exclude<PowerSkinSubtab, 'gust'>,
+    skinId: EarthSkinId | BoulderSkinId | NimbusSkinId,
+  ) => void;
   onPrestigeHighlight?: (active: boolean) => void;
 }
 
@@ -263,6 +273,12 @@ export class Pause {
       hasStage: () => this.wardrobeOnTitle,
       onPreviewPowerFx: (fxId, fireDemo) =>
         this.hooks.onPreviewPowerFx?.(fxId, Boolean(fireDemo), this.wardrobe.isOpen && this.wardrobeOnTitle),
+      onPreviewEarthSkin: (skinId, triggerAnim) =>
+        this.hooks.onPreviewEarthSkin?.(skinId, Boolean(triggerAnim), this.wardrobe.isOpen && this.wardrobeOnTitle),
+      onPreviewBoulderSkin: (skinId, triggerAnim) =>
+        this.hooks.onPreviewBoulderSkin?.(skinId, Boolean(triggerAnim), this.wardrobe.isOpen && this.wardrobeOnTitle),
+      onPreviewNimbusSkin: (skinId, triggerAnim) =>
+        this.hooks.onPreviewNimbusSkin?.(skinId, Boolean(triggerAnim), this.wardrobe.isOpen && this.wardrobeOnTitle),
       onPreviewShrine: (shrineId) =>
         this.hooks.onPreviewShrine?.(shrineId, this.wardrobe.isOpen && this.wardrobeOnTitle),
       onCelebrate: (kind) => {
@@ -273,6 +289,11 @@ export class Pause {
       },
       onTestPowerFx: (fxId) => {
         if (this.wardrobeOnTitle) this.hooks.onTestPowerFx?.(fxId);
+      },
+      onTestPowerSkin: (subtab, skinId) => {
+        if (this.wardrobeOnTitle) {
+          this.hooks.onTestPowerSkin?.(subtab, skinId as EarthSkinId | BoulderSkinId | NimbusSkinId);
+        }
       },
       onPrestigeHighlight: (active) => {
         if (this.wardrobeOnTitle || !active) this.hooks.onPrestigeHighlight?.(active);
@@ -608,14 +629,15 @@ export class Pause {
     const sprint = sim.mode === 'sprint';
     const mods = sprint ? activeBonusChallenges(sim.modifiers) : activeChallenges(sim.modifiers);
     const modeLabel = sprint
-      ? `Sunset Sprint · ${sim.officialSprint ? 'Official' : 'Practice'}`
+      ? `Sunset Sprint (${sim.officialSprint ? 'Official' : 'Practice'})`
       : 'Casual Stroll';
     this.pauseMeta.innerHTML =
-      `<span class="pause-mountain-pill">${sim.level.name}</span>` +
+      `<span class="pause-mountain-pill">${sim.level.name}</span> ` +
+      `<span class="pause-meta-sep" aria-hidden="true">·</span> ` +
       `<span class="pause-mode-pill ${sprint ? 'is-sprint' : 'is-casual'}">${modeIcon(sim.mode)}` +
       `<span>${modeLabel}</span></span>` +
       (mods.length
-        ? `<span class="pause-mod-tags">${mods.map((name) => `<span class="mod-pill">${name}</span>`).join('')}</span>`
+        ? ` <span class="pause-mod-tags">${mods.map((name) => `<span class="mod-pill">${name}</span>`).join('')}</span>`
         : '');
 
     const levelWithX = sim.level as typeof sim.level & {
@@ -926,8 +948,11 @@ export class Pause {
     if (!direction) return;
 
     // Settings and Locker tabs own left/right tab switching so roving tab selection stays in sync.
-    if (target instanceof Element && target.closest('.settings-tab, .wardrobe-cat-tab, .wardrobe-filter-tab') &&
-        (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright')) {
+    if (
+      target instanceof Element &&
+      target.closest('.settings-tab, .wardrobe-cat-tab, .wardrobe-power-subtab, .wardrobe-filter-tab') &&
+      (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright')
+    ) {
       return;
     }
     if (this.adjustMenuControl(event, view, direction)) return;

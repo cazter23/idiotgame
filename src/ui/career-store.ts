@@ -1,27 +1,39 @@
 import {
+  BOULDER_SKINS,
   CITATIONS,
   DIVINE_FX_THEMES,
+  EARTH_SKINS,
   GARY_SKINS,
+  NIMBUS_SKINS,
   SHRINE_MONUMENTS,
   applyClimbWin,
   applyMidRunEvent,
+  buyBoulderSkin,
+  buyEarthSkin,
+  buyNimbusSkin,
   buyPowerFx,
   buyShrine,
   buySkin,
   citationProgress,
   emptyCareerState,
+  isBoulderSkinUnlocked,
+  isEarthSkinUnlocked,
+  isNimbusSkinUnlocked,
   isPowerFxUnlocked,
   isShrineUnlocked,
   isSkinUnlocked,
   parseCareerState,
   reconcileCareerFromRecords,
   unlockedSkinIds,
+  type BoulderSkinId,
   type CareerState,
   type CitationId,
   type CitationProgress,
   type ClimbStarPayout,
   type ClimbWinSnapshot,
+  type EarthSkinId,
   type GarySkinId,
+  type NimbusSkinId,
   type PowerFxId,
   type ShrineMonumentId,
   type SprintRecordsSnapshot,
@@ -58,6 +70,18 @@ export class CareerStore {
 
   get equippedPowerFx(): PowerFxId {
     return this.current.equippedPowerFx;
+  }
+
+  get equippedEarthSkin(): EarthSkinId {
+    return this.current.equippedEarthSkin;
+  }
+
+  get equippedBoulderSkin(): BoulderSkinId {
+    return this.current.equippedBoulderSkin;
+  }
+
+  get equippedNimbusSkin(): NimbusSkinId {
+    return this.current.equippedNimbusSkin;
   }
 
   get equippedShrine(): ShrineMonumentId {
@@ -121,6 +145,30 @@ export class CareerStore {
     return true;
   }
 
+  equipEarthSkin(skinId: EarthSkinId): boolean {
+    if (!isEarthSkinUnlocked(this.current, skinId)) return false;
+    if (this.current.equippedEarthSkin !== skinId) {
+      this.commit({ ...this.current, equippedEarthSkin: skinId });
+    }
+    return true;
+  }
+
+  equipBoulderSkin(skinId: BoulderSkinId): boolean {
+    if (!isBoulderSkinUnlocked(this.current, skinId)) return false;
+    if (this.current.equippedBoulderSkin !== skinId) {
+      this.commit({ ...this.current, equippedBoulderSkin: skinId });
+    }
+    return true;
+  }
+
+  equipNimbusSkin(skinId: NimbusSkinId): boolean {
+    if (!isNimbusSkinUnlocked(this.current, skinId)) return false;
+    if (this.current.equippedNimbusSkin !== skinId) {
+      this.commit({ ...this.current, equippedNimbusSkin: skinId });
+    }
+    return true;
+  }
+
   equipShrine(shrineId: ShrineMonumentId): boolean {
     if (!isShrineUnlocked(this.current, shrineId)) return false;
     if (this.current.equippedShrine !== shrineId) {
@@ -138,6 +186,27 @@ export class CareerStore {
 
   buyPowerFx(fxId: PowerFxId): boolean {
     const result = buyPowerFx(this.current, fxId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  buyEarthSkin(skinId: EarthSkinId): boolean {
+    const result = buyEarthSkin(this.current, skinId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  buyBoulderSkin(skinId: BoulderSkinId): boolean {
+    const result = buyBoulderSkin(this.current, skinId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  buyNimbusSkin(skinId: NimbusSkinId): boolean {
+    const result = buyNimbusSkin(this.current, skinId);
     if (!result.purchased) return false;
     this.commit(result.state);
     return true;
@@ -190,6 +259,9 @@ export class CareerStore {
     const unlockedCitations = CITATIONS.map((citation) => citation.id);
     const ownedSkins = GARY_SKINS.map((skin) => skin.id);
     const ownedPowerFx = DIVINE_FX_THEMES.map((fx) => fx.id);
+    const ownedEarthSkins = EARTH_SKINS.map((skin) => skin.id);
+    const ownedBoulderSkins = BOULDER_SKINS.map((skin) => skin.id);
+    const ownedNimbusSkins = NIMBUS_SKINS.map((skin) => skin.id);
     const ownedShrines = SHRINE_MONUMENTS.map((shrine) => shrine.id);
     const unseenSkins = GARY_SKINS.filter((skin) => skin.id !== 'classic').map((skin) => skin.id);
     this.commit({
@@ -197,6 +269,9 @@ export class CareerStore {
       unlockedCitations,
       ownedSkins,
       ownedPowerFx,
+      ownedEarthSkins,
+      ownedBoulderSkins,
+      ownedNimbusSkins,
       ownedShrines,
       unseenSkins,
       goldStars: Math.max(this.current.goldStars, 999),
@@ -212,8 +287,14 @@ export class CareerStore {
     try {
       const raw = localStorage.getItem(CAREER_STORAGE_KEY);
       const parsed = parseCareerState(raw);
-      // Persist upgraded v1 → v2 saves immediately so the one-time migration flag sticks.
-      if (raw !== null && !raw.includes('"v2Migrated":true')) {
+      // Persist upgraded saves immediately so the one-time migration flag and new defaults stick.
+      if (
+        raw !== null &&
+        (!raw.includes('"v2Migrated":true') ||
+          !raw.includes('"equippedEarthSkin"') ||
+          !raw.includes('"equippedBoulderSkin"') ||
+          !raw.includes('"equippedNimbusSkin"'))
+      ) {
         try {
           localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(parsed));
         } catch {

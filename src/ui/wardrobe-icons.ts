@@ -1,5 +1,12 @@
 import type { HatIconKind, SkinSwatch } from '../render/gary-skins';
-import type { CosmeticSwatch, PowerFxId, ShrineMonumentId } from '../sim/citations';
+import type {
+  BoulderSkinId,
+  CosmeticSwatch,
+  EarthSkinId,
+  NimbusSkinId,
+  PowerFxId,
+  ShrineMonumentId,
+} from '../sim/citations';
 
 const INK = '#151930';
 
@@ -162,6 +169,150 @@ export function renderPowerFxIcon(id: PowerFxId, swatch: CosmeticSwatch): string
         `<circle cx="22" cy="22" r="4.2" fill="${primary}"/>` +
         `<circle cx="9" cy="11" r="2.2" fill="${primary}"/>` +
         `<circle cx="35" cy="33" r="2.2" fill="${secondary}"/>`,
+      );
+  }
+}
+
+/** Pure inline-SVG sticker icon for a Raise Earth skin tile in the Locker. */
+export function renderEarthSkinIcon(id: EarthSkinId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  switch (id) {
+    case 'classic':
+      return wrap(
+        `<path d="M13 36 10.5 21l5.5-7 6.2 3.4L26 10l5.5 8 3 18Z" fill="${primary}"/>` +
+        `<path d="M10.5 21c4.2-1.6 8.6-1.6 12.8 0 4-2.1 7.8-2 12.2.2l-.7 4.2H11.2Z" fill="${secondary}"/>` +
+        `<path d="M22 20.5 25 28l3.8-7.4-2.2-3.1Z" fill="${accent}" stroke="none"/>`,
+      );
+    case 'cabinet':
+      return wrap(
+        `<rect x="11.5" y="9" width="21" height="30" rx="2.4" fill="${primary}"/>` +
+        `<rect x="9.5" y="6.8" width="25" height="4.2" rx="1.4" fill="${secondary}"/>` +
+        `<rect x="14" y="13" width="16" height="6.2" rx="1" fill="none" stroke-width="1.8"/>` +
+        `<rect x="14" y="21.4" width="16" height="6.2" rx="1" fill="none" stroke-width="1.8"/>` +
+        `<rect x="14" y="29.8" width="16" height="6.2" rx="1" fill="none" stroke-width="1.8"/>` +
+        `<path d="M20 16.1h4M20 24.5h4M20 32.9h4" stroke="${accent}" stroke-width="2.2"/>` +
+        `<path d="M25 8.4 29.8 4l3 3.2-4.2 3.4Z" fill="${accent}"/>`,
+      );
+    case 'pancakes':
+      return wrap(
+        `<ellipse cx="22" cy="32" rx="13" ry="4.6" fill="${primary}"/>` +
+        `<ellipse cx="22" cy="26.4" rx="13" ry="4.6" fill="${primary}"/>` +
+        `<ellipse cx="22" cy="20.8" rx="12.2" ry="4.4" fill="${primary}"/>` +
+        `<path d="M10.6 19.8c4 4.1 16.2 5.4 22.8 1.3v3.2c-4.4 4.1-18.4 4.1-22.8 0Z" fill="${secondary}"/>` +
+        `<rect x="18" y="11.2" width="8" height="6.4" rx="1.2" transform="rotate(-12 22 14.4)" fill="${accent}"/>` +
+        `<path d="M13 30.5c3.6 1.8 15 2 18 0" fill="none" stroke="${secondary}" stroke-width="2"/>`,
+      );
+    case 'totem':
+      return wrap(
+        `<rect x="14" y="6.5" width="16" height="31.5" rx="2.6" fill="${primary}"/>` +
+        `<path d="M11 17.5 7.6 12l5 1.4M33 17.5l3.4-5.5-5 1.4" fill="${primary}"/>` +
+        `<circle cx="18.4" cy="14" r="2.2" fill="#fff4d8" stroke-width="1.6"/>` +
+        `<circle cx="25.6" cy="14" r="2.2" fill="#fff4d8" stroke-width="1.6"/>` +
+        `<path d="M17.3 15.1h2.2M24.5 15.1h2.2" stroke="${secondary}" stroke-width="1.8"/>` +
+        `<path d="M18 21.2c2.4 3.2 5.6 3.2 8 0" fill="none"/>` +
+        `<path d="M15.2 28.8h13.6l-2 4H17.2Z" fill="${accent}"/>` +
+        `<path d="M12 7.8c4.5-3 15.5-3 20 0" fill="none" stroke="${secondary}" stroke-width="2.6"/>`,
+      );
+    case 'crystal':
+      return wrap(
+        `<path d="M22 4.5 28.5 13 30 35.5l-8 3-8-3L15.5 13Z" fill="${primary}"/>` +
+        `<path d="M22 4.5 23.2 38.5M15.5 13 22 20l6.5-7M13.9 29.5 22 20l8.1 9.5" fill="none" stroke="${secondary}" stroke-width="1.9"/>` +
+        `<path d="M11.6 16.2 7.5 11.4l3.2 10.4M32.4 16.2l4.1-4.8-3.2 10.4" fill="${accent}"/>` +
+        star(22, 9.2, 3.6, 1.6, accent),
+      );
+  }
+}
+
+/** Pure inline-SVG sticker icon for a Sky Boulder skin tile in the Locker. */
+export function renderBoulderSkinIcon(id: BoulderSkinId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  switch (id) {
+    case 'classic':
+      return wrap(
+        `<ellipse cx="22" cy="9.2" rx="11.5" ry="3.4" fill="none" stroke="${secondary}" stroke-width="2.8"/>` +
+        `<path d="M11 29.5c-1-8.8 3.4-16 11-16s12 7.2 11 16c-3 4.2-19 4.2-22 0Z" fill="${primary}"/>` +
+        `<path d="M14.8 26.4c2.2 2.1 10.2 2.6 14.4 0" fill="none" stroke="${accent}" stroke-width="2.2"/>`,
+      );
+    case 'cheese':
+      return wrap(
+        `<circle cx="22" cy="22" r="14" fill="${primary}"/>` +
+        `<circle cx="22" cy="22" r="14" fill="none" stroke="${secondary}" stroke-width="3.2"/>` +
+        `<circle cx="17" cy="17" r="3.2" fill="${accent}"/>` +
+        `<circle cx="27.5" cy="19" r="2.4" fill="${accent}"/>` +
+        `<circle cx="20.5" cy="28.2" r="2.8" fill="${accent}"/>` +
+        `<circle cx="29" cy="27" r="1.8" fill="${accent}"/>`,
+      );
+    case 'bowling':
+      return wrap(
+        `<circle cx="22" cy="22" r="14" fill="${primary}"/>` +
+        `<path d="M9 26.5c7.8 4.2 18.2 4 26-2.5" fill="none" stroke="${secondary}" stroke-width="3.4"/>` +
+        `<path d="M10 18.5c7.5-3 16.5-3 24 .8" fill="none" stroke="${accent}" stroke-width="2.4"/>` +
+        `<circle cx="17" cy="15.4" r="2.3" fill="#0c0818"/>` +
+        `<circle cx="23.2" cy="14.2" r="2.1" fill="#0c0818"/>` +
+        `<circle cx="20.3" cy="20.2" r="2.3" fill="#0c0818"/>`,
+      );
+    case 'disco':
+      return wrap(
+        `<circle cx="22" cy="22" r="13.5" fill="${primary}"/>` +
+        `<path d="M22 8.5v27M8.5 22h27M12.5 12.5l19 19M31.5 12.5l-19 19" stroke="${secondary}" stroke-width="1.6"/>` +
+        `<rect x="18.2" y="5.6" width="7.6" height="6.2" rx="1" fill="${accent}"/>` +
+        `<rect x="9" y="18.4" width="6.2" height="7.2" rx="1" fill="#9ff8ff"/>` +
+        `<rect x="28.8" y="18.4" width="6.2" height="7.2" rx="1" fill="${secondary}"/>` +
+        `<rect x="18.2" y="31.8" width="7.6" height="6" rx="1" fill="#ffffff"/>` +
+        `<circle cx="22" cy="22" r="4.2" fill="${accent}"/>`,
+      );
+    case 'meteor':
+      return wrap(
+        `<path d="M22 7.5c7.4-1 12.6 4.4 13.4 10.8 1.1 7-3.5 13.9-10 16-6.6 2-13-2.4-14.6-8.4-1.8-6.4 2.4-14 11.2-18.4Z" fill="${primary}"/>` +
+        `<path d="M14.5 15.5c4.2 2.8 9.8 3.6 15.8 1.8M12.2 25.5c5.4 3.2 12.6 3.4 19 .8M18.2 33.2c1.8-7.4 6.8-12.6 14.6-16.4" fill="none" stroke="${secondary}" stroke-width="3"/>` +
+        `<circle cx="19" cy="22.5" r="2.2" fill="${accent}" stroke="none"/>` +
+        `<circle cx="27.2" cy="27.8" r="1.7" fill="${accent}" stroke="none"/>`,
+      );
+  }
+}
+
+/** Pure inline-SVG sticker icon for a Nimbus Cloud skin tile in the Locker. */
+export function renderNimbusSkinIcon(id: NimbusSkinId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  switch (id) {
+    case 'classic':
+      return wrap(
+        `<ellipse cx="22" cy="10" rx="10.5" ry="3.2" fill="none" stroke="${secondary}" stroke-width="2.8"/>` +
+        `<path d="M10 31.5c-3.4 0-5.8-2.2-5.8-5 0-2.4 1.7-4.2 3.9-4.8C8.9 17 12.3 14.5 16.4 14.5c3 0 5.4 1.3 7 3.3 1.2-1.6 3.1-2.7 5.3-2.7 3.7 0 6.6 2.8 6.6 6.3v.8c2.1.7 3.5 2.5 3.5 4.7 0 2.8-2.4 4.6-5.8 4.6Z" fill="${primary}"/>` +
+        `<path d="M14 27c5-1.7 11-1.7 16 0" fill="none" stroke="${secondary}" stroke-width="2" opacity=".8"/>`,
+      );
+    case 'trampoline':
+      return wrap(
+        `<ellipse cx="22" cy="24" rx="15.5" ry="8" fill="${secondary}"/>` +
+        `<path d="M11 24c0-2.8 4.9-5 11-5s11 2.2 11 5-4.9 5-11 5-11-2.2-11-5Z" fill="${secondary}" stroke-width="2"/>` +
+        `<path d="M22 19v10M14 20.4l16 6.8M30 20.4l-16 6.8" stroke="${primary}" stroke-width="3.4"/>` +
+        `<circle cx="22" cy="24" r="3.8" fill="none" stroke="${accent}" stroke-width="2.6"/>` +
+        `<path d="M10 31.5v4M34 31.5v4M17 33.5v3.4M27 33.5v3.4" stroke="${accent}" stroke-width="2.4"/>`,
+      );
+    case 'donut':
+      return wrap(
+        `<circle cx="22" cy="22" r="14" fill="${primary}"/>` +
+        `<path d="M8.8 24.5c1.6-6 8-9.2 15.6-8.4 5 .5 9.4 2.8 11.4 6.2-1.6 4.5-6.4 7.6-12.9 7.6-5.5 0-10.6-2-14.1-5.4Z" fill="${secondary}"/>` +
+        `<circle cx="22" cy="22" r="5.4" fill="${primary}" stroke-width="2.6"/>` +
+        `<path d="M14 14l2.2 1.4M27.6 12.6l1.6 2M35 21.6l-2.4.6M9.8 18.8l2.2.6" stroke="${accent}" stroke-width="2.4"/>` +
+        `<circle cx="18" cy="11.6" r="1.4" fill="#5ef2ff"/><circle cx="30" cy="29.4" r="1.5" fill="#ffe052"/>`,
+      );
+    case 'jello':
+      return wrap(
+        `<ellipse cx="22" cy="34" rx="15" ry="4.2" fill="#f2f5f8"/>` +
+        `<path d="M10 32.5c0-11 4.2-19.5 12-19.5s12 8.5 12 19.5c-4 2.2-20 2.2-24 0Z" fill="${primary}" fill-opacity=".82"/>` +
+        `<path d="M13.2 27c2.8 1.4 5.8 2 8.8 2s6-.6 8.8-2" fill="none" stroke="${secondary}" stroke-width="2.2"/>` +
+        `<circle cx="22" cy="11.2" r="3.3" fill="#fffbf0"/>` +
+        `<circle cx="22" cy="7.4" r="2.4" fill="#d92626"/>` +
+        `<path d="M22.6 5.8 24.8 3" stroke="${accent}" stroke-width="2"/>`,
+      );
+    case 'ufo':
+      return wrap(
+        `<path d="M9 21.5c2.4-7 22.6-7 26 0-2.8 4.2-22.6 4.2-26 0Z" fill="${primary}"/>` +
+        `<ellipse cx="22" cy="20.2" rx="15" ry="4.4" fill="none" stroke="${secondary}" stroke-width="2.6"/>` +
+        `<path d="M15.8 18.5c1-5.2 11.4-5.2 12.4 0Z" fill="${secondary}" fill-opacity=".7"/>` +
+        `<circle cx="12.5" cy="21.4" r="1.5" fill="${accent}"/><circle cx="22" cy="23" r="1.5" fill="${accent}"/><circle cx="31.5" cy="21.4" r="1.5" fill="${accent}"/>` +
+        `<path d="M16 25.5 11.5 38h21L28 25.5" fill="${secondary}" fill-opacity=".34" stroke-width="2"/>`,
       );
   }
 }

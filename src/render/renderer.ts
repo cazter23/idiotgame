@@ -1,6 +1,6 @@
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
-import type { GarySkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
@@ -267,6 +267,21 @@ export class Renderer {
   setPowerFxTheme(id: PowerFxId) {
     this.fx.setPowerFxTheme(id);
     this.world.setPowerFxTheme(id);
+  }
+
+  setEarthSkin(id: EarthSkinId) {
+    this.fx.setEarthSkin(id);
+    this.world.setEarthSkin(id);
+  }
+
+  setBoulderSkin(id: BoulderSkinId) {
+    this.fx.setBoulderSkin(id);
+    this.world.setBoulderSkin(id);
+  }
+
+  setNimbusSkin(id: NimbusSkinId) {
+    this.fx.setNimbusSkin(id);
+    this.world.setNimbusSkin(id);
   }
 
   setShrineMonument(id: ShrineMonumentId) {

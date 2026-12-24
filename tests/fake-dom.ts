@@ -52,6 +52,7 @@ export class FakeElement {
   tabIndex = 0;
   scrollLeft = 0;
   scrollTop = 0;
+  scrollWidth = 0;
   scrollHeight = 100;
   clientHeight = 100;
   clientWidth = 960;

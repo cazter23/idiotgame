@@ -218,7 +218,7 @@ test('Citations tab lists all 21 bounties with progress bars, closest-first sort
     citationsTab.click();
     assert.equal(citationsTab.classList.contains('has-unseen'), false, 'viewing Citations tab clears its unseen badge');
 
-    assert.equal(byClass(container, 'wardrobe-citation-progress-pill').textContent, '1 / 21 Completed');
+    assert.match(byClass(container, 'bounty-footer-summary').textContent, /Completed 1 \/ 21 Citations/);
 
     // Active tab defaults to 20 incomplete bounties sorted closest-to-done first
     const activeSlips = allByClass(container, 'bounty-slip');
@@ -266,7 +266,13 @@ test('Run Summary renders HR Stipend receipt, Trophy Citation equips, and Open L
     summary.setLatestUnlocks(winResult.newlyUnlocked, winResult.payout);
 
     assert.match(byClass(root, 'summary-stipend-total').textContent, /\+\d+ ★ Earned/);
-    assert.ok(allByClass(root, 'summary-stipend-chip').length >= 3);
+    const stipendChips = allByClass(root, 'summary-stipend-chip');
+    assert.ok(stipendChips.length >= 3);
+    assert.equal(stipendChips.length, winResult.payout.items.length);
+    for (const [index, item] of winResult.payout.items.entries()) {
+      assert.equal(stipendChips[index].textContent, `${item.label} +${item.stars}`);
+    }
+    assert.match(byClass(root, 'summary-stipend-chips').textContent, /·/);
     assert.match(byClass(root, 'summary-unlocks-title').textContent, /New Heaven HR Citations/);
 
     // Silver Ascension trophy unlocks Silver Deity Gary with 1-click Equip
@@ -433,6 +439,11 @@ test('Locker scales to a 45-skin catalog with pinned footer, focus scrolling and
     const grid = byClass(scroll, 'wardrobe-grid');
     const allCards = cardsIn(grid);
     assert.equal(allCards.length, 45);
+    const filterTabs = allByClass(root, 'wardrobe-filter-tabs').find(
+      (node) => node.getAttribute('aria-label') === 'Filter locker items',
+    );
+    assert.ok(filterTabs);
+    assert.equal(filterTabs.hidden, false, '45-skin catalog keeps All/Owned/Locked filters visible');
     assert.equal(byData(root, 'filter', 'all').textContent, 'All (45)');
     assert.equal(byData(root, 'filter', 'owned').textContent, 'Owned (2)');
     assert.equal(byData(root, 'filter', 'locked').textContent, 'Locked (43)');
@@ -464,58 +475,17 @@ test('pause.css and wardrobe.css hide .wardrobe-view[hidden] so flex layout neve
   assert.match(wardrobeCss, /\.wardrobe-view\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(wardrobeCss, /\.wardrobe-grid\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(wardrobeCss, /\.wardrobe-citations-list\[hidden\]\s*\{\s*display:\s*none;/);
-  assert.match(wardrobeCss, /\.wardrobe-kit-strip\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(wardrobeCss, /\.wardrobe-controls\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(wardrobeCss, /\.wardrobe-filter-tabs\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(wardrobeCss, /\.wardrobe-power-subtabs\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(wardrobeCss, /\.bounty-spotlight\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(wardrobeCss, /\.wardrobe-stage-btn\[hidden\]\s*\{\s*display:\s*none;/);
+  assert.match(wardrobeCss, /\.wardrobe-view\.no-controls\s+\.wardrobe-grid-scroll\s*\{[^}]*border-top:\s*2px\s+solid/);
+  assert.match(wardrobeCss, /\.summary-locker-link\s*\{[^}]*cursor:\s*pointer;/);
   assert.match(wardrobeCss, /#game\.reduced-motion\s+\.wardrobe-skin-card\.is-trophy::before/);
   assert.match(wardrobeCss, /#game\.reduced-motion\s+\.locker-issued-stamp/);
   assert.match(wardrobeCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
   assert.match(pauseCss, /\.pause-panel\s*>\s*\[hidden\]\s*\{\s*display:\s*none\s*!important;/);
-});
-
-test('Active Kit strip reflects equipped combo, updates live on equip, and jumps directly to each tab', () => {
-  withFakeDom(() => {
-    const career = new CareerStore();
-    career.grantStars(300);
-    career.buySkin('tourist');
-    career.buyPowerFx('sakura');
-    career.buyShrine('campfire');
-
-    const root = new FakeElement('div');
-    root.className = 'wardrobe-view';
-    const view = new WardrobeView(root as unknown as HTMLElement, career, {
-      onPreview: () => {},
-      onBack: () => {},
-      getSprintRecords: () => ({}),
-      prefersReducedMotion: () => true,
-    });
-    view.show();
-
-    const garyChip = byData(root, 'kitSlot', 'gary');
-    const powersChip = byData(root, 'kitSlot', 'powers');
-    const shrinesChip = byData(root, 'kitSlot', 'shrines');
-    assert.match(garyChip.textContent, /Sunscreen Tourist/);
-    assert.match(powersChip.textContent, /Sakura Breeze/);
-    assert.match(shrinesChip.textContent, /Campfire & Marshmallows/);
-
-    // Clicking a kit chip jumps straight to that tab and selects the equipped item
-    shrinesChip.click();
-    assert.equal(view.currentTab, 'shrines');
-    assert.equal(byData(root, 'shrineId', 'campfire').classList.contains('is-selected'), true);
-
-    powersChip.click();
-    assert.equal(view.currentTab, 'powers');
-    assert.equal(byData(root, 'powerFxId', 'sakura').classList.contains('is-selected'), true);
-
-    // Equipping Classic Heaven updates the kit chip live
-    byData(root, 'powerFxId', 'classic').click();
-    assert.match(powersChip.textContent, /Classic Heaven/);
-
-    garyChip.click();
-    assert.equal(view.currentTab, 'gary');
-    assert.equal(byData(root, 'skinId', 'tourist').classList.contains('is-selected'), true);
-    view.close();
-  });
 });
 
 test('buying fires onCelebrate("buy"), stamps ISSUED!, and updates Star Bank accurately', () => {
@@ -596,7 +566,7 @@ test('Powers/Shrines previews, Pose!/Test FX stage buttons, Prestige glow, and f
     assert.equal(skinPreviews.at(-1), 'classic');
     assert.equal(prestigeCalls.at(-1), false);
     assert.equal(stageBtn.hidden, false);
-    assert.equal(stageBtn.textContent, 'Test FX');
+    assert.equal(stageBtn.textContent, 'Test Gust');
 
     byData(root, 'powerFxId', 'volcanic').click();
     assert.deepEqual(fxPreviews.at(-1), { id: 'volcanic', fireDemo: true });
@@ -676,5 +646,267 @@ test('Citations tab pins Next Payout spotlight for closest unfinished bounty whi
     assert.equal(allByClass(root, 'bounty-slip').length, 1);
 
     view.close();
+  });
+});
+
+test('Powers tab displays 4 sub-pills with 5 custom-SVG cards each, live filter counts, and contextual stage labels', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+      hasStage: () => true,
+    });
+    view.show();
+    byData(root, 'lockerTab', 'powers').click();
+
+    const strip = byClass(root, 'wardrobe-power-subtabs');
+    assert.equal(strip.hidden, false);
+    const itemFilterWrap = allByClass(root, 'wardrobe-filter-tabs').find(
+      (node) => node.getAttribute('aria-label') === 'Filter locker items',
+    );
+    assert.ok(itemFilterWrap);
+    assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item catalogs hide All/Owned/Locked');
+    assert.equal(strip.getAttribute('role'), 'tablist');
+    assert.equal(strip.getAttribute('aria-label'), 'Power cosmetics');
+    const subtabs = ['gust', 'earth', 'boulder', 'nimbus'] as const;
+    for (const subtab of subtabs) {
+      const button = byData(root, 'powerSubtab', subtab);
+      assert.ok(button, `missing ${subtab} sub-pill`);
+      assert.equal(button.getAttribute('role'), 'tab');
+    }
+    assert.equal(byData(root, 'powerSubtab', 'gust').textContent, 'Gust');
+    assert.equal(byData(root, 'powerSubtab', 'earth').textContent, 'Earth');
+    assert.equal(byData(root, 'powerSubtab', 'boulder').textContent, 'Boulder');
+    assert.equal(byData(root, 'powerSubtab', 'nimbus').textContent, 'Nimbus');
+
+    const expectedLabels: Record<(typeof subtabs)[number], string> = {
+      gust: 'Test Gust',
+      earth: 'Test Earth',
+      boulder: 'Test Boulder',
+      nimbus: 'Test Nimbus',
+    };
+    const stageBtn = byClass(root, 'wardrobe-stage-btn');
+    for (const subtab of subtabs) {
+      byData(root, 'powerSubtab', subtab).click();
+      assert.equal(byData(root, 'powerSubtab', subtab).getAttribute('aria-selected'), 'true');
+      assert.equal(byData(root, 'filter', 'all').textContent, 'All (5)');
+      assert.equal(byData(root, 'filter', 'owned').textContent, 'Owned (1)');
+      assert.equal(byData(root, 'filter', 'locked').textContent, 'Locked (4)');
+      const cards = cardsIn(byClass(root, 'wardrobe-grid'));
+      assert.equal(cards.length, 5, `${subtab} should show 5 cosmetic cards`);
+      for (const card of cards) {
+        const icon = byClass(card, 'wardrobe-tile-icon');
+        assert.match(icon.innerHTML, /<svg[^>]*viewBox="0 0 44 44"/);
+      }
+      assert.equal(stageBtn.hidden, false);
+      assert.equal(stageBtn.textContent, expectedLabels[subtab]);
+    }
+
+    // Sub-tab strip hides cleanly on the non-Powers tabs.
+    for (const tab of ['gary', 'shrines', 'citations'] as const) {
+      byData(root, 'lockerTab', tab).click();
+      assert.equal(strip.hidden, true, `subtab strip should hide on ${tab}`);
+    }
+    byData(root, 'lockerTab', 'powers').click();
+    assert.equal(strip.hidden, false);
+    view.close();
+  });
+});
+
+test('Locker hides filter tabs on small catalogs and resets filters so switching tabs never hides items', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+    });
+    view.show();
+
+    const itemFilterWrap = allByClass(root, 'wardrobe-filter-tabs').find(
+      (node) => node.getAttribute('aria-label') === 'Filter locker items',
+    );
+    assert.ok(itemFilterWrap);
+    assert.equal(itemFilterWrap.hidden, false, 'Gary (12 skins) keeps filter tabs visible');
+    assert.equal(byClass(root, 'wardrobe-controls').hidden, false);
+
+    // Put Gary in the Locked filter, then switch to small catalogs that hide the filter bar.
+    byData(root, 'filter', 'locked').click();
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 11);
+
+    byData(root, 'lockerTab', 'powers').click();
+    assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item sub-tabs hide filter tabs');
+    assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the 4-pill sub-switcher');
+    for (const subtab of ['gust', 'earth', 'boulder', 'nimbus'] as const) {
+      byData(root, 'powerSubtab', subtab).click();
+      assert.equal(itemFilterWrap.hidden, true, `${subtab} should keep filter tabs hidden`);
+      assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 5, `${subtab} should show all 5 items`);
+    }
+
+    byData(root, 'lockerTab', 'shrines').click();
+    assert.equal(itemFilterWrap.hidden, true, 'Shrines 6-item catalog hides filter tabs');
+    assert.equal(byClass(root, 'wardrobe-controls').hidden, true, 'Shrines hides the empty controls row');
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 6, 'Shrines should show all 6 items');
+    assert.equal(root.classList.contains('no-controls'), true, 'Shrines tab should apply no-controls bay border');
+
+    // Returning to Gary still shows All (the stale Locked filter was reset, not trapped).
+    byData(root, 'lockerTab', 'gary').click();
+    assert.equal(root.classList.contains('no-controls'), false);
+    assert.equal(itemFilterWrap.hidden, false);
+    assert.equal(byData(root, 'filter', 'all').getAttribute('aria-selected'), 'true');
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 12);
+    view.close();
+  });
+});
+
+test('buying and equipping Earth, Boulder, and Nimbus cosmetics deducts stars, celebrates, stamps ISSUED!, and persists', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    career.grantStars(500);
+    const celebrations: Array<'equip' | 'buy'> = [];
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      onCelebrate: (kind) => celebrations.push(kind),
+      prefersReducedMotion: () => true,
+      hasStage: () => true,
+    });
+    view.show();
+    byData(root, 'lockerTab', 'powers').click();
+    const cta = byClass(root, 'wardrobe-equip-btn');
+
+    byData(root, 'powerSubtab', 'earth').click();
+    byData(root, 'earthSkinId', 'cabinet').click();
+    assert.equal(cta.textContent, 'Unlock · ★ 80');
+    cta.click();
+    assert.equal(career.goldStars, 420);
+    assert.equal(career.equippedEarthSkin, 'cabinet');
+    assert.equal(byClass(root, 'wardrobe-star-bank').textContent, '★ 420');
+    assert.equal(byClass(root, 'locker-issued-stamp').textContent, 'ISSUED!');
+    assert.equal(byData(root, 'earthSkinId', 'cabinet').classList.contains('is-issued'), true);
+
+    byData(root, 'powerSubtab', 'boulder').click();
+    byData(root, 'boulderSkinId', 'cheese').click();
+    assert.equal(cta.textContent, 'Unlock · ★ 85');
+    cta.click();
+    assert.equal(career.goldStars, 335);
+    assert.equal(career.equippedBoulderSkin, 'cheese');
+    assert.equal(byClass(root, 'locker-issued-stamp').textContent, 'ISSUED!');
+
+    byData(root, 'powerSubtab', 'nimbus').click();
+    byData(root, 'nimbusSkinId', 'trampoline').click();
+    assert.equal(cta.textContent, 'Unlock · ★ 80');
+    cta.click();
+    assert.equal(career.goldStars, 255);
+    assert.equal(career.equippedNimbusSkin, 'trampoline');
+    assert.equal(byClass(root, 'locker-issued-stamp').textContent, 'ISSUED!');
+    assert.deepEqual(celebrations, ['buy', 'buy', 'buy']);
+
+    // Equipping an owned skin again fires the equip celebration.
+    byData(root, 'powerSubtab', 'earth').click();
+    byData(root, 'earthSkinId', 'classic').click();
+    assert.equal(career.equippedEarthSkin, 'classic');
+    assert.deepEqual(celebrations, ['buy', 'buy', 'buy', 'equip']);
+
+    const reloaded = new CareerStore();
+    assert.equal(reloaded.equippedEarthSkin, 'classic');
+    assert.equal(reloaded.equippedBoulderSkin, 'cheese');
+    assert.equal(reloaded.equippedNimbusSkin, 'trampoline');
+    view.close();
+  });
+});
+
+test('Power sub-tabs, main tabs, and closing the Locker revert previews and run contextual Test CTAs', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    const fxPreviews: Array<{ id: string; fireDemo?: boolean }> = [];
+    const earthPreviews: Array<{ id: string | null; trigger?: boolean }> = [];
+    const boulderPreviews: Array<{ id: string | null; trigger?: boolean }> = [];
+    const nimbusPreviews: Array<{ id: string | null; trigger?: boolean }> = [];
+    const testPowerCalls: Array<[string, string]> = [];
+    const testFxCalls: string[] = [];
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+      hasStage: () => true,
+      onPreviewPowerFx: (id, fireDemo) => fxPreviews.push({ id, fireDemo }),
+      onPreviewEarthSkin: (id, trigger) => earthPreviews.push({ id, trigger }),
+      onPreviewBoulderSkin: (id, trigger) => boulderPreviews.push({ id, trigger }),
+      onPreviewNimbusSkin: (id, trigger) => nimbusPreviews.push({ id, trigger }),
+      onTestPowerFx: (id) => testFxCalls.push(id),
+      onTestPowerSkin: (...args: unknown[]) => {
+        testPowerCalls.push([String(args[0]), String(args[1])]);
+      },
+    });
+    view.show();
+    byData(root, 'lockerTab', 'powers').click();
+    const stageBtn = byClass(root, 'wardrobe-stage-btn');
+    stageBtn.click();
+    assert.deepEqual(testFxCalls, ['classic']);
+
+    byData(root, 'powerSubtab', 'earth').click();
+    assert.equal(earthPreviews.at(-1)?.id, 'classic');
+    assert.equal(boulderPreviews.at(-1)?.id, null);
+    assert.equal(nimbusPreviews.at(-1)?.id, null);
+    assert.deepEqual(fxPreviews.at(-1), { id: 'classic', fireDemo: false });
+    byData(root, 'earthSkinId', 'cabinet').click();
+    assert.equal(earthPreviews.at(-1)?.id, 'cabinet');
+    assert.equal(earthPreviews.at(-1)?.trigger, true);
+    stageBtn.click();
+    assert.deepEqual(testPowerCalls.at(-1), ['earth', 'cabinet']);
+
+    byData(root, 'powerSubtab', 'boulder').click();
+    assert.equal(earthPreviews.at(-1)?.id, null);
+    assert.equal(boulderPreviews.at(-1)?.id, 'classic');
+    byData(root, 'boulderSkinId', 'meteor').click();
+    assert.equal(boulderPreviews.at(-1)?.id, 'meteor');
+    stageBtn.click();
+    assert.deepEqual(testPowerCalls.at(-1), ['boulder', 'meteor']);
+
+    byData(root, 'powerSubtab', 'nimbus').click();
+    assert.equal(boulderPreviews.at(-1)?.id, null);
+    assert.equal(nimbusPreviews.at(-1)?.id, 'classic');
+    byData(root, 'nimbusSkinId', 'ufo').click();
+    assert.equal(nimbusPreviews.at(-1)?.id, 'ufo');
+    stageBtn.click();
+    assert.deepEqual(testPowerCalls.at(-1), ['nimbus', 'ufo']);
+
+    byData(root, 'powerSubtab', 'gust').click();
+    assert.equal(nimbusPreviews.at(-1)?.id, null);
+    assert.deepEqual(fxPreviews.at(-1), { id: 'classic', fireDemo: false });
+
+    byData(root, 'powerSubtab', 'boulder').click();
+    byData(root, 'lockerTab', 'shrines').click();
+    assert.equal(earthPreviews.at(-1)?.id, null);
+    assert.equal(boulderPreviews.at(-1)?.id, null);
+    assert.equal(nimbusPreviews.at(-1)?.id, null);
+    assert.deepEqual(fxPreviews.at(-1), { id: 'classic', fireDemo: false });
+
+    byData(root, 'lockerTab', 'powers').click();
+    byData(root, 'powerSubtab', 'earth').click();
+    career.grantStars(150);
+    career.buyEarthSkin('pancakes');
+    byData(root, 'earthSkinId', 'crystal').click();
+    assert.equal(career.equippedEarthSkin, 'pancakes');
+    view.close();
+    assert.equal(earthPreviews.at(-1)?.id, null);
+    assert.equal(boulderPreviews.at(-1)?.id, null);
+    assert.equal(nimbusPreviews.at(-1)?.id, null);
+    assert.deepEqual(fxPreviews.at(-1), { id: 'classic', fireDemo: false });
   });
 });

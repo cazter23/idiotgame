@@ -1,18 +1,27 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import {
+  BOULDER_SKINS,
   CITATIONS,
   DIVINE_FX_THEMES,
+  EARTH_SKINS,
   GARY_SKINS,
+  NIMBUS_SKINS,
   SHRINE_MONUMENTS,
   applyClimbWin,
   applyMidRunEvent,
+  buyBoulderSkin,
+  buyEarthSkin,
+  buyNimbusSkin,
   buyPowerFx,
   buyShrine,
   buySkin,
   citationProgress,
   computeClimbStarPayout,
   emptyCareerState,
+  isBoulderSkinUnlocked,
+  isEarthSkinUnlocked,
+  isNimbusSkinUnlocked,
   isPowerFxUnlocked,
   isShrineUnlocked,
   isSkinUnlocked,
@@ -466,5 +475,177 @@ test('CareerStore buys, equips, grants stars, persists, and resets cleanly', () 
     assert.equal(store.equippedPowerFx, 'classic');
     assert.equal(store.equippedShrine, 'classic');
     assert.equal(store.value.shuffleUnlocked, false);
+  });
+});
+
+test('Earth, Boulder, and Nimbus skin catalogs each have 5 entries (1 free classic + 4 priced)', () => {
+  assert.equal(EARTH_SKINS.length, 5);
+  assert.equal(BOULDER_SKINS.length, 5);
+  assert.equal(NIMBUS_SKINS.length, 5);
+  for (const catalog of [EARTH_SKINS, BOULDER_SKINS, NIMBUS_SKINS]) {
+    assert.equal(catalog[0].id, 'classic');
+    assert.equal(catalog[0].price, 0);
+    const priced = catalog.filter((entry) => entry.price > 0);
+    assert.equal(priced.length, 4);
+    assert.equal(new Set(catalog.map((entry) => entry.id)).size, 5);
+    for (const entry of catalog) {
+      assert.ok(entry.name.length > 0);
+      assert.ok(entry.tagline.length > 0);
+      assert.ok(entry.swatch.primary && entry.swatch.secondary && entry.swatch.accent);
+    }
+  }
+  assert.deepEqual(
+    EARTH_SKINS.map((s) => [s.id, s.name, s.price]),
+    [
+      ['classic', 'Classic Stone', 0],
+      ['cabinet', 'HR Filing Cabinet', 80],
+      ['pancakes', 'Stack of Pancakes', 100],
+      ['totem', 'Mountain Totem', 115],
+      ['crystal', 'Crystal Geode Spire', 135],
+    ],
+  );
+  assert.deepEqual(
+    BOULDER_SKINS.map((s) => [s.id, s.name, s.price]),
+    [
+      ['classic', 'Classic Meteor', 0],
+      ['cheese', 'Giant Wheel of Cheese', 85],
+      ['bowling', 'Cosmic Bowling Ball', 100],
+      ['disco', 'Mirror Disco Ball', 125],
+      ['meteor', 'Molten Meteor', 140],
+    ],
+  );
+  assert.deepEqual(
+    NIMBUS_SKINS.map((s) => [s.id, s.name, s.price]),
+    [
+      ['classic', 'Classic Nimbus', 0],
+      ['trampoline', 'Circus Trampoline', 80],
+      ['donut', 'Frosted Sprinkle Donut', 95],
+      ['jello', 'Wobbly Jello Mold', 115],
+      ['ufo', 'Retro UFO Saucer', 135],
+    ],
+  );
+});
+
+test('buyEarthSkin, buyBoulderSkin, and buyNimbusSkin deduct exact stars, reject invalid buys, and auto-equip', () => {
+  const broke = emptyCareerState();
+  assert.equal(buyEarthSkin(broke, 'cabinet').purchased, false);
+  assert.equal(buyBoulderSkin(broke, 'cheese').purchased, false);
+  assert.equal(buyNimbusSkin(broke, 'trampoline').purchased, false);
+  assert.equal(buyEarthSkin(broke, 'classic').purchased, false);
+
+  const rich: CareerState = { ...emptyCareerState(), goldStars: 500, lifetimeStarsEarned: 500 };
+  const earth = buyEarthSkin(rich, 'cabinet'); // 80
+  assert.equal(earth.purchased, true);
+  assert.equal(earth.state.goldStars, 420);
+  assert.equal(earth.state.equippedEarthSkin, 'cabinet');
+  assert.equal(isEarthSkinUnlocked(earth.state, 'cabinet'), true);
+  assert.equal(buyEarthSkin(earth.state, 'cabinet').purchased, false, 'cannot buy same Earth skin twice');
+
+  const boulder = buyBoulderSkin(earth.state, 'cheese'); // 85
+  assert.equal(boulder.purchased, true);
+  assert.equal(boulder.state.goldStars, 335);
+  assert.equal(boulder.state.equippedBoulderSkin, 'cheese');
+  assert.equal(isBoulderSkinUnlocked(boulder.state, 'cheese'), true);
+  assert.equal(buyBoulderSkin(boulder.state, 'cheese').purchased, false);
+
+  const nimbus = buyNimbusSkin(boulder.state, 'trampoline'); // 80
+  assert.equal(nimbus.purchased, true);
+  assert.equal(nimbus.state.goldStars, 255);
+  assert.equal(nimbus.state.equippedNimbusSkin, 'trampoline');
+  assert.equal(isNimbusSkinUnlocked(nimbus.state, 'trampoline'), true);
+  assert.equal(buyNimbusSkin(nimbus.state, 'trampoline').purchased, false);
+
+  const barelyBroke: CareerState = { ...emptyCareerState(), goldStars: 79 };
+  assert.equal(buyEarthSkin(barelyBroke, 'cabinet').purchased, false);
+  assert.equal(buyNimbusSkin({ ...emptyCareerState(), goldStars: 79 }, 'trampoline').purchased, false);
+  assert.equal(buyBoulderSkin({ ...emptyCareerState(), goldStars: 84 }, 'cheese').purchased, false);
+});
+
+test('parseCareerState upgrades v1 and pre-existing v2 saves with classic power defaults without corrupting stars/v2Migrated', () => {
+  const v1Raw = JSON.stringify({
+    version: 1,
+    goldStars: 40,
+    equippedSkin: 'classic',
+    unlockedCitations: [],
+  });
+  const upgradedV1 = parseCareerState(v1Raw);
+  assert.equal(upgradedV1.version, 2);
+  assert.equal(upgradedV1.v2Migrated, true);
+  assert.deepEqual(upgradedV1.ownedEarthSkins, ['classic']);
+  assert.deepEqual(upgradedV1.ownedBoulderSkins, ['classic']);
+  assert.deepEqual(upgradedV1.ownedNimbusSkins, ['classic']);
+  assert.equal(upgradedV1.equippedEarthSkin, 'classic');
+  assert.equal(upgradedV1.equippedBoulderSkin, 'classic');
+  assert.equal(upgradedV1.equippedNimbusSkin, 'classic');
+
+  const v2Raw = JSON.stringify({
+    version: 2,
+    v2Migrated: true,
+    goldStars: 123,
+    lifetimeStarsEarned: 200,
+    ownedSkins: ['classic', 'tourist'],
+    equippedSkin: 'tourist',
+    ownedPowerFx: ['classic', 'sakura'],
+    equippedPowerFx: 'sakura',
+    ownedShrines: ['classic'],
+    equippedShrine: 'classic',
+    unlockedCitations: [],
+  });
+  const upgradedV2 = parseCareerState(v2Raw);
+  assert.equal(upgradedV2.version, 2);
+  assert.equal(upgradedV2.v2Migrated, true);
+  assert.equal(upgradedV2.goldStars, 123, 'pre-existing v2 saves must not be retro-paid');
+  assert.equal(upgradedV2.equippedSkin, 'tourist');
+  assert.equal(upgradedV2.equippedPowerFx, 'sakura');
+  assert.deepEqual(upgradedV2.ownedEarthSkins, ['classic']);
+  assert.deepEqual(upgradedV2.ownedBoulderSkins, ['classic']);
+  assert.deepEqual(upgradedV2.ownedNimbusSkins, ['classic']);
+  assert.equal(upgradedV2.equippedEarthSkin, 'classic');
+  assert.equal(upgradedV2.equippedBoulderSkin, 'classic');
+  assert.equal(upgradedV2.equippedNimbusSkin, 'classic');
+  assert.equal(parseCareerState(JSON.stringify(upgradedV2)).goldStars, 123);
+
+  const filtered = parseCareerState(JSON.stringify({
+    ...JSON.parse(v2Raw),
+    ownedEarthSkins: ['classic', 'cabinet', 'not-real'],
+    equippedEarthSkin: 'crystal',
+    ownedBoulderSkins: ['classic', 'cheese'],
+    equippedBoulderSkin: 'cheese',
+    ownedNimbusSkins: ['classic', 'bogus'],
+    equippedNimbusSkin: 'ufo',
+  }));
+  assert.deepEqual(filtered.ownedEarthSkins, ['classic', 'cabinet']);
+  assert.equal(filtered.equippedEarthSkin, 'classic', 'unowned equipped Earth skin reverts to classic');
+  assert.deepEqual(filtered.ownedBoulderSkins, ['classic', 'cheese']);
+  assert.equal(filtered.equippedBoulderSkin, 'cheese');
+  assert.deepEqual(filtered.ownedNimbusSkins, ['classic']);
+  assert.equal(filtered.equippedNimbusSkin, 'classic', 'unowned equipped Nimbus skin reverts to classic');
+});
+
+test('CareerStore equips and buys new power skins, persists them, and unlockAll covers all catalogs', () => {
+  withFakeDom(() => {
+    const store = new CareerStore();
+    assert.equal(store.equipEarthSkin('cabinet'), false);
+    assert.equal(store.equipBoulderSkin('cheese'), false);
+    assert.equal(store.equipNimbusSkin('trampoline'), false);
+    store.grantStars(300);
+    assert.equal(store.buyEarthSkin('cabinet'), true);
+    assert.equal(store.equippedEarthSkin, 'cabinet');
+    assert.equal(store.buyBoulderSkin('cheese'), true);
+    assert.equal(store.equippedBoulderSkin, 'cheese');
+    assert.equal(store.buyNimbusSkin('trampoline'), true);
+    assert.equal(store.equippedNimbusSkin, 'trampoline');
+    assert.equal(store.goldStars, 55);
+
+    const reloaded = new CareerStore();
+    assert.equal(reloaded.goldStars, 55);
+    assert.equal(reloaded.equippedEarthSkin, 'cabinet');
+    assert.equal(reloaded.equippedBoulderSkin, 'cheese');
+    assert.equal(reloaded.equippedNimbusSkin, 'trampoline');
+
+    reloaded.unlockAll();
+    assert.equal(reloaded.value.ownedEarthSkins.length, EARTH_SKINS.length);
+    assert.equal(reloaded.value.ownedBoulderSkins.length, BOULDER_SKINS.length);
+    assert.equal(reloaded.value.ownedNimbusSkins.length, NIMBUS_SKINS.length);
   });
 });
