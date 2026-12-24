@@ -96,17 +96,17 @@ function has(ids: readonly CitationId[], id: CitationId) {
   return ids.includes(id);
 }
 
-test('registries expose 12 skins, 5 Divine FX themes, 6 Shrine Monuments, and 22 Citations', () => {
-  assert.equal(GARY_SKINS.length, 12);
+test('registries expose 14 skins, 5 Divine FX themes, 8 Shrine Monuments, and 24 Citations', () => {
+  assert.equal(GARY_SKINS.length, 14);
   assert.equal(DIVINE_FX_THEMES.length, 5);
-  assert.equal(SHRINE_MONUMENTS.length, 6);
-  assert.equal(CITATIONS.length, 22);
+  assert.equal(SHRINE_MONUMENTS.length, 8);
+  assert.equal(CITATIONS.length, 24);
 
   assert.equal(GARY_SKINS[0].id, 'classic');
   assert.equal(GARY_SKINS[0].price, 0);
   const currencySkins = GARY_SKINS.filter((s) => typeof s.price === 'number' && s.price > 0);
   const trophySkins = GARY_SKINS.filter((s) => s.price === null);
-  assert.equal(currencySkins.length, 9);
+  assert.equal(currencySkins.length, 11);
   assert.deepEqual(trophySkins.map((s) => s.id), ['silver', 'deity']);
 
   assert.equal(DIVINE_FX_THEMES[0].id, 'classic');

@@ -543,6 +543,11 @@ export class Gary {
     this.say(line, 1400, cue);
   }
 
+  /** Wake Gary out of a shrine prayer without disturbing any other state. */
+  interruptPray(now: number): void {
+    if (this.state === 'pray') this.setState('wander', now);
+  }
+
   daze(now: number, strong: boolean) {
     if (this.state === 'dead' || this.state === 'won' || this.state === 'pray') return;
     this.resetZeal();

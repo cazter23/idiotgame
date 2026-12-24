@@ -30,6 +30,8 @@ const cssHooks = registerHooks({
 });
 after(() => cssHooks.deregister());
 
+const flushAsync = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
+
 function walk(root: FakeElement, visit: (node: FakeElement) => void) {
   visit(root);
   for (const child of root.children) walk(child, visit);
@@ -427,6 +429,7 @@ test('Pause shows the travel-poster loading screen, blocks dismiss until ready, 
     const levels = byClass(container, 'levels-view');
     assert.ok(levels);
     byText(levels, 'button', `Climb ${getLevel('tutorial')!.name}`)!.trigger('click');
+    await flushAsync();
 
     // Loading overlay opens with mountain story metadata and progress bar.
     const overlay = byClass(container, 'level-loading');
@@ -581,7 +584,7 @@ test('Challenges launch and Summit Next button open the travel-poster loading sc
     firstToggle.checked = true;
     firstToggle.trigger('change');
     byText(byClass(container, 'challenge-view')!, 'button', `Climb ${getLevel('mt-blunder')!.name}`)!.trigger('click');
-    await Promise.resolve();
+    await flushAsync();
 
     const firstOverlay = byClass(container, 'level-loading');
     assert.ok(firstOverlay);
@@ -610,7 +613,7 @@ test('Challenges launch and Summit Next button open the travel-poster loading sc
     const nextBtn = byText(byClass(container, 'summary-view')!, 'button', `Next: ${getLevel('mt-blunder')!.name}`);
     assert.ok(nextBtn);
     nextBtn.trigger('click');
-    await Promise.resolve();
+    await flushAsync();
     const secondOverlay = byClass(container, 'level-loading');
     assert.ok(secondOverlay);
     assert.equal(secondOverlay.dataset.levelId, 'mt-blunder');
@@ -962,6 +965,7 @@ test('cancelling the loading screen mid-load with Back returns to Pick a Mountai
     byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
     const levels = byClass(container, 'levels-view')!;
     byText(levels, 'button', `Climb ${getLevel('tutorial')!.name}`)!.trigger('click');
+    await flushAsync();
 
     const overlay = byClass(container, 'level-loading')!;
     assert.ok(overlay);
@@ -1023,6 +1027,7 @@ test('Escape cancels the loading screen mid-load without deploying or firing rea
     byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
     const levels = byClass(container, 'levels-view')!;
     byClass(levels, 'primary')!.trigger('click');
+    await flushAsync();
     assert.equal(pause.isLoading, true);
     assert.ok(byClass(container, 'level-loading'));
 
@@ -1100,7 +1105,7 @@ test('cancelling after ready preserves Kit/mountain/mode, ignores focused Back a
     nimbus.trigger('click');
 
     byText(levels, 'button', `Sprint ${blunder.name}`)!.trigger('click');
-    await Promise.resolve();
+    await flushAsync();
     assert.equal(prepared.length, 1);
     assert.ok(prepared[0].loadout?.includes('nimbus'));
 
@@ -1139,6 +1144,7 @@ test('cancelling after ready preserves Kit/mountain/mode, ignores focused Back a
     assert.ok(earth);
     earth.trigger('click');
     byText(levels, 'button', `Sprint ${blunder.name}`)!.trigger('click');
+    await flushAsync();
     assert.equal(prepared.length, 2);
     assert.equal(prepared[1].levelId, 'mt-blunder');
     assert.equal(prepared[1].mode, 'sprint');
@@ -1181,6 +1187,7 @@ test('a ready Back button click cancels and backing out of mid-run Pause loading
 
     const levels = byClass(container, 'levels-view')!;
     byClass(levels, 'primary')!.trigger('click');
+    await flushAsync();
     assert.ok(byClass(container, 'level-loading'));
     byClass(container, 'll-back-btn')!.trigger('click');
     assert.equal(byClass(container, 'level-loading'), null);
@@ -1288,7 +1295,7 @@ test('a fresh Pause restores saved Sunset Sprint Official with Iron Gary and sav
     assert.equal(byClass(levels, 'level-mod-label')!.textContent, 'Official Sprint');
 
     byClass(levels, 'primary')!.trigger('click');
-    await Promise.resolve();
+    await flushAsync();
     assert.equal(prepared.length, 1);
     assert.equal(prepared[0].levelId, 'mt-blunder');
     assert.equal(prepared[0].mode, 'sprint');
@@ -1336,7 +1343,7 @@ test('a fresh Pause restores saved Practice Sprint without forcing Iron Gary', a
     assert.equal(byClass(levels, 'level-modifiers')!.classList.contains('is-official-sprint'), false);
 
     byClass(levels, 'primary')!.trigger('click');
-    await Promise.resolve();
+    await flushAsync();
     assert.equal(prepared.length, 1);
     assert.equal(prepared[0].levelId, 'mt-wipeout');
     assert.equal(prepared[0].mode, 'sprint');

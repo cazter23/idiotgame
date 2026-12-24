@@ -1,0 +1,58 @@
+# Builds the self-contained Go launcher binaries for all platforms and publishes a GitHub Release
+# whenever a version tag is pushed (tags containing '-' such as v0.5.0-beta.1 are marked as Pre-releases):
+#   git tag v0.5.0-beta.1 && git push origin v0.5.0-beta.1
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: launcher/go.mod
+      - run: npm ci
+      - name: Typecheck & test
+        run: npm run typecheck && npm test
+      - name: Build launcher binaries for every platform
+        env:
+          RELEASE_VERSION: ${{ startsWith(github.ref, 'refs/tags/') && github.ref_name || '' }}
+        run: node scripts/build-launcher.mjs --all
+      - name: Test launcher against embedded game
+        run: cd launcher && go test -v ./...
+      - name: Package release archives
+        run: |
+          mkdir -p release
+          cd dist-launcher
+          for f in keep-gary-alive-windows-*.exe; do zip -q "../release/${f%.exe}.zip" "$f"; done
+          for f in keep-gary-alive-linux-* keep-gary-alive-darwin-*; do chmod +x "$f"; tar -czf "../release/$f.tar.gz" "$f"; done
+          cd ../release
+          sha256sum * > SHA256SUMS.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keep-gary-alive-release
+          path: release/*
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          prerelease: ${{ contains(github.ref_name, '-') }}
+          generate_release_notes: true
+          body: |
+            **Play instantly in your browser (no download):** https://cazter23.github.io/idiotgame/
+
+            ### Offline Single-File Binaries
+            Download the archive for your OS below, extract it, and run `keep-gary-alive` — it embeds the entire game, starts a local server on `127.0.0.1:17770` (preserving your saves between sessions), and opens the game in a browser window.
+          files: release/*

@@ -1,11 +1,12 @@
 {
   "name": "idiotgame",
   "private": true,
-  "version": "0.1.0",
+  "version": "0.5.0-beta.1",
   "type": "module",
   "scripts": {
     "dev": "vite",
     "build": "tsc --noEmit && vite build",
+    "build:launcher": "node scripts/build-launcher.mjs",
     "preview": "vite preview",
     "typecheck": "tsc --noEmit && tsc --noEmit -p tests",
     "sim": "tsx scripts/simulate.ts",

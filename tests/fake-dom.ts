@@ -197,6 +197,7 @@ interface FakeDocument {
   activeElement: FakeElement | null;
   body: FakeElement;
   createElement(tag: string): FakeElement;
+  createTextNode(text: string): FakeElement;
   addEventListener(): void;
   removeEventListener(): void;
   hasFocus(): boolean;
@@ -229,6 +230,11 @@ export function installFakeDom(): FakeDom {
       if (tag === 'input') return new FakeInputElement(tag);
       if (tag === 'textarea') return new FakeTextareaElement(tag);
       return new FakeElement(tag);
+    },
+    createTextNode(text: string) {
+      const node = new FakeElement('#text');
+      node.textContent = text;
+      return node;
     },
     addEventListener() {},
     removeEventListener() {},

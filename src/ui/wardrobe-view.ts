@@ -1,3 +1,4 @@
+import './wardrobe.css';
 import {
   BOULDER_SKINS,
   CITATIONS,
@@ -6,6 +7,7 @@ import {
   GARY_SKINS,
   NIMBUS_SKINS,
   SHRINE_MONUMENTS,
+  TETHER_SKINS,
   citationProgress,
   citationTrophyLabel,
   isBoulderSkinUnlocked,
@@ -14,6 +16,7 @@ import {
   isPowerFxUnlocked,
   isShrineUnlocked,
   isSkinUnlocked,
+  isTetherSkinUnlocked,
   skinUnlockSource,
   type BoulderSkinDef,
   type BoulderSkinId,
@@ -33,8 +36,10 @@ import {
   type ShrineMonumentDef,
   type ShrineMonumentId,
   type SprintRecordsSnapshot,
+  type TetherSkinDef,
+  type TetherSkinId,
 } from '../sim/citations';
-import { SKIN_RECIPES, getSkinSwatch, type SkinSwatch } from '../render/gary-skins';
+import { GARY_SKIN_META, getSkinSwatch, type SkinSwatch } from '../sim/gary-skin-meta';
 import type { CareerStore } from './career-store';
 import {
   renderBoulderSkinIcon,
@@ -43,9 +48,10 @@ import {
   renderPowerFxIcon,
   renderShrineIcon,
   renderSkinTileIcon,
+  renderTetherSkinIcon,
 } from './wardrobe-icons';
 
-export type PowerSkinSubtab = 'gust' | 'earth' | 'boulder' | 'nimbus';
+export type PowerSkinSubtab = 'gust' | 'earth' | 'boulder' | 'nimbus' | 'tether';
 
 export interface WardrobeHooks {
   onPreview: (skinId: GarySkinId) => void;
@@ -58,6 +64,7 @@ export interface WardrobeHooks {
   earthSkins?: readonly EarthSkinDef[];
   boulderSkins?: readonly BoulderSkinDef[];
   nimbusSkins?: readonly NimbusSkinDef[];
+  tetherSkins?: readonly TetherSkinDef[];
   shrines?: readonly ShrineMonumentDef[];
   citations?: readonly CitationDef[];
   prefersReducedMotion?: () => boolean;
@@ -66,6 +73,7 @@ export interface WardrobeHooks {
   onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim?: boolean) => void;
   onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim?: boolean) => void;
   onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim?: boolean) => void;
+  onPreviewTetherSkin?: (skinId: TetherSkinId | null, triggerAnim?: boolean) => void;
   onPreviewShrine?: (shrineId: ShrineMonumentId | null) => void;
   onCelebrate?: (kind: 'equip' | 'buy') => void;
   onPoseGary?: () => void;
@@ -103,18 +111,20 @@ const CITATION_FILTER_LABELS: Record<CitationFilter, string> = {
   done: 'Done',
 };
 
-const POWER_SUBTAB_ORDER: readonly PowerSkinSubtab[] = ['gust', 'earth', 'boulder', 'nimbus'];
+const POWER_SUBTAB_ORDER: readonly PowerSkinSubtab[] = ['gust', 'earth', 'boulder', 'nimbus', 'tether'];
 const POWER_SUBTAB_LABELS: Record<PowerSkinSubtab, string> = {
   gust: 'Gust',
   earth: 'Earth',
   boulder: 'Boulder',
   nimbus: 'Nimbus',
+  tether: 'Tether',
 };
 const POWER_STAGE_LABELS: Record<PowerSkinSubtab, string> = {
   gust: 'Test Gust',
   earth: 'Test Earth',
   boulder: 'Test Boulder',
   nimbus: 'Test Nimbus',
+  tether: 'Test Tether',
 };
 
 const PILLAR_LABELS: Record<CitationPillar, string> = {
@@ -149,6 +159,7 @@ export class WardrobeView {
   private readonly earthSkins: readonly EarthSkinDef[];
   private readonly boulderSkins: readonly BoulderSkinDef[];
   private readonly nimbusSkins: readonly NimbusSkinDef[];
+  private readonly tetherSkins: readonly TetherSkinDef[];
   private readonly shrines: readonly ShrineMonumentDef[];
   private readonly citations: readonly CitationDef[];
 
@@ -179,6 +190,7 @@ export class WardrobeView {
   private readonly earthCards = new Map<EarthSkinId, LockerCardUi>();
   private readonly boulderCards = new Map<BoulderSkinId, LockerCardUi>();
   private readonly nimbusCards = new Map<NimbusSkinId, LockerCardUi>();
+  private readonly tetherCards = new Map<TetherSkinId, LockerCardUi>();
   private readonly shrineCards = new Map<ShrineMonumentId, LockerCardUi>();
 
   private activeTab: LockerTab = 'gary';
@@ -190,6 +202,7 @@ export class WardrobeView {
   private selectedEarthSkinId: EarthSkinId;
   private selectedBoulderSkinId: BoulderSkinId;
   private selectedNimbusSkinId: NimbusSkinId;
+  private selectedTetherSkinId: TetherSkinId;
   private selectedShrineId: ShrineMonumentId;
 
   private open = false;
@@ -212,6 +225,7 @@ export class WardrobeView {
     this.earthSkins = hooks.earthSkins ?? EARTH_SKINS;
     this.boulderSkins = hooks.boulderSkins ?? BOULDER_SKINS;
     this.nimbusSkins = hooks.nimbusSkins ?? NIMBUS_SKINS;
+    this.tetherSkins = hooks.tetherSkins ?? TETHER_SKINS;
     this.shrines = hooks.shrines ?? SHRINE_MONUMENTS;
     this.citations = hooks.citations ?? CITATIONS;
 
@@ -220,6 +234,7 @@ export class WardrobeView {
     this.selectedEarthSkinId = this.resolveEarthSkin(career.equippedEarthSkin);
     this.selectedBoulderSkinId = this.resolveBoulderSkin(career.equippedBoulderSkin);
     this.selectedNimbusSkinId = this.resolveNimbusSkin(career.equippedNimbusSkin);
+    this.selectedTetherSkinId = this.resolveTetherSkin(career.equippedTetherSkin);
     this.selectedShrineId = this.resolveShrine(career.equippedShrine);
 
     // ── Zone 1: Pinned Header (Star Bank, 4 Attached Folder Tabs, Sub-Controls)
@@ -384,6 +399,7 @@ export class WardrobeView {
     this.selectedEarthSkinId = this.resolveEarthSkin(this.career.equippedEarthSkin);
     this.selectedBoulderSkinId = this.resolveBoulderSkin(this.career.equippedBoulderSkin);
     this.selectedNimbusSkinId = this.resolveNimbusSkin(this.career.equippedNimbusSkin);
+    this.selectedTetherSkinId = this.resolveTetherSkin(this.career.equippedTetherSkin);
     this.selectedShrineId = this.resolveShrine(this.career.equippedShrine);
     this.sessionUnseenSkins = new Set(this.career.value.unseenSkins);
     this.sessionUnseenShrines = new Set(this.career.value.unseenShrines);
@@ -412,6 +428,7 @@ export class WardrobeView {
     this.hooks.onPreviewEarthSkin?.(null, false);
     this.hooks.onPreviewBoulderSkin?.(null, false);
     this.hooks.onPreviewNimbusSkin?.(null, false);
+    this.hooks.onPreviewTetherSkin?.(null, false);
     this.hooks.onPreviewShrine?.(null);
     this.hooks.onPrestigeHighlight?.(false);
   }
@@ -446,9 +463,9 @@ export class WardrobeView {
 
   private buildItemCards() {
     for (const skin of this.skins) {
-      const recipe = SKIN_RECIPES[skin.id as GarySkinId];
-      const swatch = recipe ? getSkinSwatch(skin.id) : FALLBACK_SWATCH;
-      const iconSvg = renderSkinTileIcon(recipe?.hatIcon ?? 'beanie', swatch);
+      const meta = GARY_SKIN_META[skin.id as GarySkinId];
+      const swatch = meta ? getSkinSwatch(skin.id) : FALLBACK_SWATCH;
+      const iconSvg = renderSkinTileIcon(meta?.hatIcon ?? 'beanie', swatch);
       const card = this.makeLockerCard(skin.name, iconSvg, () => this.selectSkin(skin.id));
       card.button.dataset.skinId = skin.id;
       card.button.dataset.itemId = skin.id;
@@ -488,6 +505,15 @@ export class WardrobeView {
       card.button.dataset.powerSkinId = skin.id;
       card.button.dataset.itemId = skin.id;
       this.nimbusCards.set(skin.id, card);
+    }
+
+    for (const skin of this.tetherSkins) {
+      const iconSvg = renderTetherSkinIcon(skin.id, skin.swatch);
+      const card = this.makeLockerCard(skin.name, iconSvg, () => this.selectTetherSkin(skin.id));
+      card.button.dataset.tetherSkinId = skin.id;
+      card.button.dataset.powerSkinId = skin.id;
+      card.button.dataset.itemId = skin.id;
+      this.tetherCards.set(skin.id, card);
     }
 
     for (const shrine of this.shrines) {
@@ -653,6 +679,20 @@ export class WardrobeView {
     this.render();
   }
 
+  private selectTetherSkin(skinId: TetherSkinId) {
+    const skin = this.tetherSkins.find((entry) => entry.id === skinId);
+    if (!skin) return;
+    this.selectedTetherSkinId = skinId;
+    const owned = this.isTetherSkinOwned(skin);
+    const wasEquipped = this.career.equippedTetherSkin === skinId;
+    const equipped = owned && this.career.equipTetherSkin(skinId);
+    const newlyEquipped = equipped && !wasEquipped;
+    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
+    this.syncStagePreviews(true);
+    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
+    this.render();
+  }
+
   private selectShrine(shrineId: ShrineMonumentId) {
     const shrine = this.shrines.find((entry) => entry.id === shrineId);
     if (!shrine) return;
@@ -677,7 +717,8 @@ export class WardrobeView {
     }
     if (subtab === 'earth') this.hooks.onPreviewEarthSkin?.(skinId as EarthSkinId, true);
     else if (subtab === 'boulder') this.hooks.onPreviewBoulderSkin?.(skinId as BoulderSkinId, true);
-    else this.hooks.onPreviewNimbusSkin?.(skinId as NimbusSkinId, true);
+    else if (subtab === 'nimbus') this.hooks.onPreviewNimbusSkin?.(skinId as NimbusSkinId, true);
+    else this.hooks.onPreviewTetherSkin?.(skinId as TetherSkinId, true);
   }
 
   private onStageAction() {
@@ -692,8 +733,10 @@ export class WardrobeView {
         this.callTestPowerSkin('earth', this.selectedEarthSkinId);
       } else if (this.activePowerSubtab === 'boulder') {
         this.callTestPowerSkin('boulder', this.selectedBoulderSkinId);
-      } else {
+      } else if (this.activePowerSubtab === 'nimbus') {
         this.callTestPowerSkin('nimbus', this.selectedNimbusSkinId);
+      } else {
+        this.callTestPowerSkin('tether', this.selectedTetherSkinId);
       }
     }
   }
@@ -780,7 +823,7 @@ export class WardrobeView {
             boughtKey = `boulder:${skin.id}`;
           }
         }
-      } else {
+      } else if (this.activePowerSubtab === 'nimbus') {
         const skin = this.nimbusSkins.find((entry) => entry.id === this.selectedNimbusSkinId);
         if (!skin) return;
         if (this.isNimbusSkinOwned(skin)) {
@@ -796,6 +839,24 @@ export class WardrobeView {
             acted = true;
             bought = true;
             boughtKey = `nimbus:${skin.id}`;
+          }
+        }
+      } else {
+        const skin = this.tetherSkins.find((entry) => entry.id === this.selectedTetherSkinId);
+        if (!skin) return;
+        if (this.isTetherSkinOwned(skin)) {
+          const wasEquipped = this.career.equippedTetherSkin === skin.id;
+          if (this.career.equipTetherSkin(skin.id)) {
+            this.hooks.onCue?.('stamp');
+            acted = true;
+            equippedNew = !wasEquipped;
+          }
+        } else if (skin.price > 0) {
+          if (this.career.buyTetherSkin(skin.id)) {
+            this.hooks.onCue?.('stamp');
+            acted = true;
+            bought = true;
+            boughtKey = `tether:${skin.id}`;
           }
         }
       }
@@ -858,7 +919,8 @@ export class WardrobeView {
     if (this.activePowerSubtab === 'gust') return this.powerCards.get(this.selectedPowerFxId);
     if (this.activePowerSubtab === 'earth') return this.earthCards.get(this.selectedEarthSkinId);
     if (this.activePowerSubtab === 'boulder') return this.boulderCards.get(this.selectedBoulderSkinId);
-    return this.nimbusCards.get(this.selectedNimbusSkinId);
+    if (this.activePowerSubtab === 'nimbus') return this.nimbusCards.get(this.selectedNimbusSkinId);
+    return this.tetherCards.get(this.selectedTetherSkinId);
   }
 
   private toggleShuffle() {
@@ -881,27 +943,38 @@ export class WardrobeView {
         this.hooks.onPreviewEarthSkin?.(null, false);
         this.hooks.onPreviewBoulderSkin?.(null, false);
         this.hooks.onPreviewNimbusSkin?.(null, false);
+        this.hooks.onPreviewTetherSkin?.(null, false);
       } else if (this.activePowerSubtab === 'earth') {
         this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
         this.hooks.onPreviewEarthSkin?.(this.selectedEarthSkinId, triggerPowerAnim);
         this.hooks.onPreviewBoulderSkin?.(null, false);
         this.hooks.onPreviewNimbusSkin?.(null, false);
+        this.hooks.onPreviewTetherSkin?.(null, false);
       } else if (this.activePowerSubtab === 'boulder') {
         this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
         this.hooks.onPreviewEarthSkin?.(null, false);
         this.hooks.onPreviewBoulderSkin?.(this.selectedBoulderSkinId, triggerPowerAnim);
         this.hooks.onPreviewNimbusSkin?.(null, false);
-      } else {
+        this.hooks.onPreviewTetherSkin?.(null, false);
+      } else if (this.activePowerSubtab === 'nimbus') {
         this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
         this.hooks.onPreviewEarthSkin?.(null, false);
         this.hooks.onPreviewBoulderSkin?.(null, false);
         this.hooks.onPreviewNimbusSkin?.(this.selectedNimbusSkinId, triggerPowerAnim);
+        this.hooks.onPreviewTetherSkin?.(null, false);
+      } else {
+        this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
+        this.hooks.onPreviewEarthSkin?.(null, false);
+        this.hooks.onPreviewBoulderSkin?.(null, false);
+        this.hooks.onPreviewNimbusSkin?.(null, false);
+        this.hooks.onPreviewTetherSkin?.(this.selectedTetherSkinId, triggerPowerAnim);
       }
     } else {
       this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
       this.hooks.onPreviewEarthSkin?.(null, false);
       this.hooks.onPreviewBoulderSkin?.(null, false);
       this.hooks.onPreviewNimbusSkin?.(null, false);
+      this.hooks.onPreviewTetherSkin?.(null, false);
     }
 
     if (this.activeTab === 'shrines') {
@@ -1030,6 +1103,10 @@ export class WardrobeView {
     return this.nimbusSkins.some((skin) => skin.id === preferred) ? preferred : (this.nimbusSkins[0]?.id ?? preferred);
   }
 
+  private resolveTetherSkin(preferred: TetherSkinId): TetherSkinId {
+    return this.tetherSkins.some((skin) => skin.id === preferred) ? preferred : (this.tetherSkins[0]?.id ?? preferred);
+  }
+
   private resolveShrine(preferred: ShrineMonumentId): ShrineMonumentId {
     return this.shrines.some((s) => s.id === preferred) ? preferred : (this.shrines[0]?.id ?? preferred);
   }
@@ -1076,6 +1153,14 @@ export class WardrobeView {
       return isNimbusSkinUnlocked(this.career.value, skin.id);
     }
     return skin.price === 0 || this.career.value.ownedNimbusSkins.includes(skin.id);
+  }
+
+  private isTetherSkinOwned(skin: TetherSkinDef | undefined): boolean {
+    if (!skin) return false;
+    if (TETHER_SKINS.some((entry) => entry.id === skin.id)) {
+      return isTetherSkinUnlocked(this.career.value, skin.id);
+    }
+    return skin.price === 0 || this.career.value.ownedTetherSkins.includes(skin.id);
   }
 
   private isShrineOwned(shrine: ShrineMonumentDef | undefined): boolean {
@@ -1324,7 +1409,7 @@ export class WardrobeView {
         }
         this.syncEmptyState(visible.length, 'Every Sky Boulder skin unlocked — plenty of rocks in the sky.');
         this.renderPowerSkinDetail('boulder', selected, state);
-      } else {
+      } else if (this.activePowerSubtab === 'nimbus') {
         const ownedCount = this.nimbusSkins.filter((skin) => this.isNimbusSkinOwned(skin)).length;
         this.syncItemFilters(this.nimbusSkins.length, ownedCount);
         const visible = this.nimbusSkins.filter((skin) => this.matchesItemFilter(this.isNimbusSkinOwned(skin)));
@@ -1356,6 +1441,38 @@ export class WardrobeView {
         }
         this.syncEmptyState(visible.length, 'Every Nimbus Cloud skin unlocked — certified maximum fluff.');
         this.renderPowerSkinDetail('nimbus', selected, state);
+      } else {
+        const ownedCount = this.tetherSkins.filter((skin) => this.isTetherSkinOwned(skin)).length;
+        this.syncItemFilters(this.tetherSkins.length, ownedCount);
+        const visible = this.tetherSkins.filter((skin) => this.matchesItemFilter(this.isTetherSkinOwned(skin)));
+        if (visible.length && !visible.some((skin) => skin.id === this.selectedTetherSkinId)) {
+          this.selectedTetherSkinId = visible[0].id;
+          this.syncStagePreviews(false);
+        }
+        const selected = this.tetherSkins.find((skin) => skin.id === this.selectedTetherSkinId) ?? this.tetherSkins[0];
+        if (selected) this.selectedTetherSkinId = selected.id;
+        this.mountGridCards(
+          `powers:tether:${visible.map((skin) => skin.id).join('|')}`,
+          visible.map((skin) => this.tetherCards.get(skin.id)!),
+        );
+        for (const skin of visible) {
+          const ui = this.tetherCards.get(skin.id)!;
+          const owned = this.isTetherSkinOwned(skin);
+          const equipped = state.equippedTetherSkin === skin.id;
+          const isSelected = this.selectedTetherSkinId === skin.id;
+          this.syncCardState(ui, {
+            owned,
+            equipped,
+            isSelected,
+            unseen: false,
+            issued: this.issuedKey === `tether:${skin.id}`,
+            price: skin.price,
+            isTrophy: false,
+            goldStars: state.goldStars,
+          });
+        }
+        this.syncEmptyState(visible.length, 'Every Halo Tether skin unlocked — maximum celestial slack.');
+        this.renderPowerSkinDetail('tether', selected, state);
       }
       return;
     }
@@ -1404,7 +1521,8 @@ export class WardrobeView {
       if (this.activePowerSubtab === 'gust') return this.powerFx.length;
       if (this.activePowerSubtab === 'earth') return this.earthSkins.length;
       if (this.activePowerSubtab === 'boulder') return this.boulderSkins.length;
-      return this.nimbusSkins.length;
+      if (this.activePowerSubtab === 'nimbus') return this.nimbusSkins.length;
+      return this.tetherSkins.length;
     }
     return 0;
   }
@@ -1560,6 +1678,7 @@ export class WardrobeView {
     delete this.equipButton.dataset.equipEarthSkin;
     delete this.equipButton.dataset.equipBoulderSkin;
     delete this.equipButton.dataset.equipNimbusSkin;
+    delete this.equipButton.dataset.equipTetherSkin;
     delete this.equipButton.dataset.equipShrine;
     this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
   }
@@ -1595,13 +1714,14 @@ export class WardrobeView {
     delete this.equipButton.dataset.equipEarthSkin;
     delete this.equipButton.dataset.equipBoulderSkin;
     delete this.equipButton.dataset.equipNimbusSkin;
+    delete this.equipButton.dataset.equipTetherSkin;
     delete this.equipButton.dataset.equipShrine;
     this.syncItemCta({ owned, equipped, price: fx.price, isTrophy: false, goldStars: state.goldStars });
   }
 
   private renderPowerSkinDetail(
     subtab: Exclude<PowerSkinSubtab, 'gust'>,
-    skin: EarthSkinDef | BoulderSkinDef | NimbusSkinDef | undefined,
+    skin: EarthSkinDef | BoulderSkinDef | NimbusSkinDef | TetherSkinDef | undefined,
     state: Readonly<CareerState>,
   ) {
     if (!skin) return;
@@ -1610,13 +1730,17 @@ export class WardrobeView {
         ? this.isEarthSkinOwned(skin as EarthSkinDef)
         : subtab === 'boulder'
           ? this.isBoulderSkinOwned(skin as BoulderSkinDef)
-          : this.isNimbusSkinOwned(skin as NimbusSkinDef);
+          : subtab === 'nimbus'
+            ? this.isNimbusSkinOwned(skin as NimbusSkinDef)
+            : this.isTetherSkinOwned(skin as TetherSkinDef);
     const equipped =
       subtab === 'earth'
         ? state.equippedEarthSkin === skin.id
         : subtab === 'boulder'
           ? state.equippedBoulderSkin === skin.id
-          : state.equippedNimbusSkin === skin.id;
+          : subtab === 'nimbus'
+            ? state.equippedNimbusSkin === skin.id
+            : state.equippedTetherSkin === skin.id;
     const key = `${subtab}:${skin.id}`;
     this.detail.replaceChildren();
 
@@ -1645,10 +1769,12 @@ export class WardrobeView {
     delete this.equipButton.dataset.equipEarthSkin;
     delete this.equipButton.dataset.equipBoulderSkin;
     delete this.equipButton.dataset.equipNimbusSkin;
+    delete this.equipButton.dataset.equipTetherSkin;
     delete this.equipButton.dataset.equipShrine;
     if (subtab === 'earth') this.equipButton.dataset.equipEarthSkin = skin.id;
     else if (subtab === 'boulder') this.equipButton.dataset.equipBoulderSkin = skin.id;
-    else this.equipButton.dataset.equipNimbusSkin = skin.id;
+    else if (subtab === 'nimbus') this.equipButton.dataset.equipNimbusSkin = skin.id;
+    else this.equipButton.dataset.equipTetherSkin = skin.id;
     this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: false, goldStars: state.goldStars });
   }
 
@@ -1692,6 +1818,7 @@ export class WardrobeView {
     delete this.equipButton.dataset.equipEarthSkin;
     delete this.equipButton.dataset.equipBoulderSkin;
     delete this.equipButton.dataset.equipNimbusSkin;
+    delete this.equipButton.dataset.equipTetherSkin;
     this.syncItemCta({ owned, equipped, price: shrine.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
   }
 

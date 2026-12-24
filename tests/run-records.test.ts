@@ -13,7 +13,7 @@ test('the summary tallies each kind of death with a player-facing label', () => 
     { label: 'Rolling boulders', count: 1 },
     { label: 'Sky boulders', count: 1 },
     { label: 'Hard landings', count: 1 },
-    { label: 'Wind launches', count: 1 },
+    { label: 'Divine launches', count: 1 },
   ]);
   assert.deepEqual(tallyDeaths([]), []);
 });

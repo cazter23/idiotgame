@@ -3,7 +3,8 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 import { DIVINE_FX_THEMES, GARY_SKINS, SHRINE_MONUMENTS } from '../src/sim/citations';
 import { makeBoot, makeGary, makeHat, type GaryRig } from '../src/render/gary-model';
-import { SKIN_RECIPES, getSkinSwatch } from '../src/render/gary-skins';
+import { GARY_SKIN_META, getSkinSwatch } from '../src/sim/gary-skin-meta';
+import { GARY_PALETTES, SKIN_RECIPES } from '../src/render/gary-skins';
 import { GaryView } from '../src/render/gary-view';
 import { SouvenirView } from '../src/render/souvenir-view';
 import { renderPowerFxIcon, renderShrineIcon, renderSkinTileIcon } from '../src/ui/wardrobe-icons';
@@ -28,8 +29,8 @@ function assertCached(first: THREE.Object3D, second: THREE.Object3D) {
   }
 }
 
-test('all 12 locker skins (including Silver Deity Gary) preserve the complete rig, injuries, hats and boots', () => {
-  assert.equal(skinIds.length, 12);
+test('all 14 locker skins (including Silver Deity Gary) preserve the complete rig, injuries, hats and boots', () => {
+  assert.equal(skinIds.length, 14);
   assert.ok(skinIds.includes('silver'));
   for (const skinId of skinIds) {
     const rig = makeGary(skinId);
@@ -91,7 +92,7 @@ test('face gear stays on the head and reduced motion disables cosmetic glints (i
   assert.equal(orbit.visible, false);
 });
 
-test('repeat Gary, hat and boot construction shares all GPU geometry across all 12 skins', () => {
+test('repeat Gary, hat and boot construction shares all GPU geometry across all 14 skins', () => {
   for (const skinId of skinIds) {
     assertCached(makeGary(skinId).root, makeGary(skinId).root);
     assertCached(makeHat(skinId), makeHat(skinId));
@@ -127,35 +128,42 @@ function assertRigFinite(rig: GaryRig) {
   });
 }
 
-test('declarative SKIN_RECIPES, DIVINE_FX_THEMES, and SHRINE_MONUMENTS all render valid SVG tile icons', () => {
+test('declarative SKIN_RECIPES, GARY_SKIN_META, DIVINE_FX_THEMES, and SHRINE_MONUMENTS stay in sync and render valid SVG tile icons', () => {
+  const hex = (color: number) => `#${(color & 0xffffff).toString(16).padStart(6, '0')}`;
   assert.deepEqual(Object.keys(SKIN_RECIPES).sort(), skinIds.slice().sort());
+  assert.deepEqual(Object.keys(GARY_SKIN_META).sort(), skinIds.slice().sort());
   const iconKinds = new Set<string>();
   for (const skinId of skinIds) {
     const recipe = SKIN_RECIPES[skinId];
+    const meta = GARY_SKIN_META[skinId];
+    const palette = GARY_PALETTES[skinId];
     assert.ok(recipe, skinId);
     assert.ok(recipe.palette, `${skinId} needs a palette`);
     assert.equal(typeof recipe.makeHat, 'function', skinId);
     assert.equal(typeof recipe.makeEmblem, 'function', skinId);
-    iconKinds.add(recipe.hatIcon);
+    iconKinds.add(meta.hatIcon);
 
     const swatch = getSkinSwatch(skinId);
     for (const key of ['hat', 'shirt', 'shorts', 'accent'] as const) {
       assert.match(swatch[key], /^#[0-9a-f]{6}$/, `${skinId}.${key}`);
     }
-    const svg = renderSkinTileIcon(recipe.hatIcon, swatch);
+    assert.equal(swatch.shirt, hex(palette.shirt), `${skinId}.shirt must match palette`);
+    assert.equal(swatch.shorts, hex(palette.shorts), `${skinId}.shorts must match palette`);
+    assert.equal(swatch.accent, hex(palette.shirtDark), `${skinId}.accent must match palette.shirtDark`);
+    const svg = renderSkinTileIcon(meta.hatIcon, swatch);
     assert.match(svg, /^<svg /, skinId);
     assert.match(svg, /viewBox="0 0 44 44"/, skinId);
     assert.match(svg, /<\/svg>$/, skinId);
     assert.ok(svg.includes(swatch.hat), `${skinId} icon should be tinted from its swatch`);
   }
-  assert.equal(iconKinds.size, 11);
+  assert.equal(iconKinds.size, 13);
   assert.deepEqual(getSkinSwatch('classic'), {
     hat: '#e0473c',
     shirt: '#f2b134',
     shorts: '#3b6bb5',
     accent: '#d9952a',
   });
-  assert.equal(SKIN_RECIPES.silver.hatIcon, 'halo');
+  assert.equal(GARY_SKIN_META.silver.hatIcon, 'halo');
   assert.equal(getSkinSwatch('silver').shirt, '#f2f7fc');
 
   for (const fx of DIVINE_FX_THEMES) {

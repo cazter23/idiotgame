@@ -21,6 +21,7 @@ import {
 } from './run-records';
 import { DEFAULT_KEYBINDS } from './settings';
 import { TutorialOverlay } from './tutorial';
+import type { TutorialKeyCopy } from './tutorial-state';
 import './hud.css';
 
 /** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, tutorial memos, and the death card. */
@@ -74,6 +75,7 @@ export class Hud {
     slotHudKeyHint(0, DEFAULT_KEYBINDS),
     slotHudKeyHint(1, DEFAULT_KEYBINDS),
   ];
+  private lastSwapMousePowers = false;
   private tuningKey = '';
   private readonly citationLayer: HTMLElement;
   private activeCitation: HTMLElement | null = null;
@@ -152,8 +154,8 @@ export class Hud {
     this.cardHint.hidden = true;
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
-    this.setLoadout(DEFAULT_LOADOUT);
     this.tutorial = new TutorialOverlay(this.root);
+    this.setLoadout(DEFAULT_LOADOUT);
   }
 
   /** Rebuild the HUD power badges and Faith cost ticks for the active loadout. */
@@ -162,6 +164,7 @@ export class Hud {
     const key = metas.map((meta) => meta.kind).join('|');
     if (key === this.loadoutKey) {
       this.syncTuning();
+      this.syncTutorialKeyCopy();
       return;
     }
     this.loadoutKey = key;
@@ -199,6 +202,7 @@ export class Hud {
     }
     this.tuningKey = '';
     this.syncTuning();
+    this.syncTutorialKeyCopy();
   }
 
   applySettings(opts: {
@@ -212,17 +216,45 @@ export class Hud {
     this.reducedMotion = opts.reducedMotion;
     this.citationLayer.classList.toggle('reduced-motion', opts.reducedMotion);
     this.spotLabels = [opts.earthLabel, opts.boulderLabel];
+    this.lastSwapMousePowers = opts.swapMousePowers;
     for (let i = 0; i < this.slotHints.length; i++) {
       const hint = this.slotHints[i];
       if (hint) hint.textContent = this.spotLabels[i] ?? '';
     }
-    this.tutorial.applyKeyCopy({
-      earth: opts.earthLabel,
-      boulder: opts.boulderLabel,
-      earthMouse: opts.swapMousePowers ? 'Middle-click' : 'Right-click',
-      boulderMouse: opts.swapMousePowers ? ' or Right-click' : '',
-      isTouch: matchMedia('(pointer: coarse)').matches,
-    });
+    this.syncTutorialKeyCopy();
+  }
+
+  /** Rebuild tutorial/death-tip key tokens from the equipped spot loadout and current slot labels. */
+  private syncTutorialKeyCopy() {
+    const copy: TutorialKeyCopy = {
+      earth: this.spotLabels[0] ?? '',
+      boulder: this.spotLabels[1] ?? '',
+      earthMouse: this.lastSwapMousePowers ? 'Middle-click' : 'Right-click',
+      boulderMouse: this.lastSwapMousePowers ? ' or Right-click' : '',
+      isTouch: typeof matchMedia === 'function' && matchMedia('(pointer: coarse)').matches,
+    };
+    for (let i = 0; i < this.spotPowers.length && i < 2; i++) {
+      const power = this.spotPowers[i].kind;
+      const label = this.spotLabels[i] ?? '';
+      const rawMouse = i === 0
+        ? (this.lastSwapMousePowers ? 'Middle-click' : 'Right-click')
+        : (this.lastSwapMousePowers ? 'Right-click' : '');
+      const inlineMouse = rawMouse ? ` or ${rawMouse}` : '';
+      if (power === 'earth') {
+        copy.earth = label;
+        copy.earthMouse = rawMouse;
+      } else if (power === 'boulder') {
+        copy.boulder = label;
+        copy.boulderMouse = inlineMouse;
+      } else if (power === 'nimbus') {
+        copy.nimbus = label;
+        copy.nimbusMouse = inlineMouse;
+      } else if (power === 'tether') {
+        copy.tether = label;
+        copy.tetherMouse = inlineMouse;
+      }
+    }
+    this.tutorial.applyKeyCopy(copy);
   }
 
   /** Queue a non-blocking HR stamp. reset() deliberately leaves this queue alone across auto-restarts. */

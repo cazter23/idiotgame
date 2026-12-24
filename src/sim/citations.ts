@@ -16,6 +16,8 @@ export type GarySkinId =
   | 'wizard'
   | 'cloudhopper'
   | 'stunt'
+  | 'explorer'
+  | 'tiki'
   | 'silver'
   | 'deity';
 
@@ -27,7 +29,17 @@ export type BoulderSkinId = 'classic' | 'cheese' | 'bowling' | 'disco' | 'meteor
 
 export type NimbusSkinId = 'classic' | 'trampoline' | 'donut' | 'jello' | 'ufo';
 
-export type ShrineMonumentId = 'classic' | 'campfire' | 'snowman' | 'watercooler' | 'neonhalo' | 'goldengary';
+export type TetherSkinId = 'classic' | 'vine' | 'lasso' | 'plasma' | 'candy';
+
+export type ShrineMonumentId =
+  | 'classic'
+  | 'campfire'
+  | 'snowman'
+  | 'watercooler'
+  | 'neonhalo'
+  | 'goldengary'
+  | 'tikiAltar'
+  | 'magmaLamp';
 
 export type CitationId =
   | 'foothills-graduate'
@@ -45,6 +57,8 @@ export type CitationId =
   | 'alley-oop-ace'
   | 'shrine-architect'
   | 'combo-artist'
+  | 'slingshot-ace'
+  | 'thermal-specialist'
   | 'hr-incident-report'
   | 'full-medical-chart'
   | 'frequent-flyer'
@@ -110,6 +124,14 @@ export interface NimbusSkinDef {
   swatch: CosmeticSwatch;
 }
 
+export interface TetherSkinDef {
+  id: TetherSkinId;
+  name: string;
+  tagline: string;
+  price: number;
+  swatch: CosmeticSwatch;
+}
+
 export interface ShrineMonumentDef {
   id: ShrineMonumentId;
   name: string;
@@ -148,6 +170,8 @@ export const GARY_SKINS: readonly GarySkinDef[] = [
   { id: 'wizard', name: 'Combo Wizard', tagline: 'Turns three good saves into one suspicious robe.', price: 100, citationId: null, unlockSource: 'stars' },
   { id: 'cloudhopper', name: 'Cloud Hopper', tagline: 'Fragile cargo. Miraculous delivery.', price: 105, citationId: null, unlockSource: 'stars' },
   { id: 'stunt', name: 'Stunt Gary', tagline: 'Signed the waiver without reading past “danger”.', price: 120, citationId: null, unlockSource: 'stars' },
+  { id: 'explorer', name: 'Volcano Explorer', tagline: 'Pith helmet rated for mild lava and severe overconfidence.', price: 95, citationId: null, unlockSource: 'stars' },
+  { id: 'tiki', name: 'Lava Luau Gary', tagline: 'Tiki headband, hibiscus shirt, zero fear of active calderas.', price: 115, citationId: null, unlockSource: 'stars' },
   { id: 'silver', name: 'Silver Deity Gary', tagline: 'One mountain perfected. Chrome-plated humility.', price: null, citationId: 'silver-ascension', unlockSource: 'citation' },
   { id: 'deity', name: 'Golden Deity Gary', tagline: 'Every peak perfected. Officially too shiny for HR.', price: null, citationId: 'sunset-legend', unlockSource: 'citation' },
 ];
@@ -304,6 +328,44 @@ export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
   },
 ];
 
+export const TETHER_SKINS: readonly TetherSkinDef[] = [
+  {
+    id: 'classic',
+    name: 'Classic Halo',
+    tagline: 'Celestial golden halo ring and elastic beam. Inherits equipped Divine FX theme.',
+    price: 0,
+    swatch: { primary: '#ffe066', secondary: '#fff6c2', accent: '#ffb833' },
+  },
+  {
+    id: 'vine',
+    name: 'Jungle Vine Lasso',
+    tagline: 'Braided emerald jungle vine with hibiscus blossoms and snappy vine whip.',
+    price: 85,
+    swatch: { primary: '#2da85c', secondary: '#ff5e7e', accent: '#ffd24a' },
+  },
+  {
+    id: 'lasso',
+    name: 'Rodeo Rope Lasso',
+    tagline: 'Braided hemp cowboy lariat with brass cinch knot and taut trail rope.',
+    price: 100,
+    swatch: { primary: '#d8a45c', secondary: '#8f5c2a', accent: '#ffd44a' },
+  },
+  {
+    id: 'plasma',
+    name: 'Cyber Laser Chain',
+    tagline: 'Octagonal neon energy emitter firing a crackling cyan-magenta plasma beam.',
+    price: 125,
+    swatch: { primary: '#38f2ff', secondary: '#ff3ec8', accent: '#23263d' },
+  },
+  {
+    id: 'candy',
+    name: 'Rainbow Candy Ribbon',
+    tagline: 'Glossy peppermint candy halo streaming a pastel carnival ribbon and sprinkles.',
+    price: 140,
+    swatch: { primary: '#ff6ba8', secondary: '#ffe052', accent: '#6ee8ff' },
+  },
+];
+
 export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
   {
     id: 'classic',
@@ -339,6 +401,20 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     tagline: 'Glowing retro roadside halo beacon.',
     price: 120,
     swatch: { primary: '#ff4fd8', secondary: '#3cf2ff', accent: '#ffe14d' },
+  },
+  {
+    id: 'tikiAltar',
+    name: 'Tiki Torch Shrine',
+    tagline: 'Carved basalt tiki totem crowned with a crackling jungle fire bowl.',
+    price: 90,
+    swatch: { primary: '#4e434a', secondary: '#ff8229', accent: '#2ea85e' },
+  },
+  {
+    id: 'magmaLamp',
+    name: 'Retro Lava Lamp',
+    tagline: 'Groovy 1970s molten wax monument. OSHA has questions.',
+    price: 125,
+    swatch: { primary: '#ff6224', secondary: '#ffd24a', accent: '#c8d2de' },
   },
   {
     id: 'goldengary',
@@ -383,6 +459,8 @@ export const CITATIONS: readonly CitationDef[] = [
   { id: 'alley-oop-ace', title: 'Alley-Oop Ace', pillar: 'combo', description: 'Chain 20 Nimbus Alley-Oops across your career.', rewardStars: 90, targetCount: 20 },
   { id: 'shrine-architect', title: 'Shrine Architect', pillar: 'combo', description: 'Build 60 Shrines across your career.', rewardStars: 95, targetCount: 60 },
   { id: 'combo-artist', title: 'Combo Artist', pillar: 'combo', description: 'Trigger 30 total synergies across your career.', rewardStars: 85, targetCount: 30 },
+  { id: 'slingshot-ace', title: 'Airborne HR Policy', pillar: 'combo', description: 'Land 10 Slingshot or Trapeze synergies with Halo Tether.', rewardStars: 55, targetCount: 10 },
+  { id: 'thermal-specialist', title: 'Thermal Hazard Specialist', pillar: 'combo', description: 'Trigger 6 Meteor Catch or Jawbreaker synergies on volcanic climbs.', rewardStars: 65, targetCount: 6 },
   // Comedy & Chaos (3)
   { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary deaths.', rewardStars: 70, targetCount: 7 },
   { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: `Witness all ${DEATH_KINDS.length} unique kinds of Gary deaths.`, rewardStars: 115, targetCount: DEATH_KINDS.length },
@@ -429,12 +507,14 @@ export interface CareerState {
   ownedEarthSkins: EarthSkinId[];
   ownedBoulderSkins: BoulderSkinId[];
   ownedNimbusSkins: NimbusSkinId[];
+  ownedTetherSkins: TetherSkinId[];
   ownedShrines: ShrineMonumentId[];
   equippedSkin: GarySkinId;
   equippedPowerFx: PowerFxId;
   equippedEarthSkin: EarthSkinId;
   equippedBoulderSkin: BoulderSkinId;
   equippedNimbusSkin: NimbusSkinId;
+  equippedTetherSkin: TetherSkinId;
   equippedShrine: ShrineMonumentId;
   /** Rotate a fresh unlocked outfit at the start of each climb. */
   shuffleUnlocked: boolean;
@@ -460,6 +540,8 @@ export interface CareerState {
   totalDeaths: number;
   totalShrines: number;
   totalSynergies: number;
+  tetherSynergies: number;
+  volcanicSynergies: number;
   totalClutchSaves: number;
   totalFeatherLandings: number;
   totalAlleyOops: number;
@@ -560,6 +642,7 @@ const POWER_FX_BY_ID = new Map(DIVINE_FX_THEMES.map((fx) => [fx.id, fx]));
 const EARTH_SKIN_BY_ID = new Map(EARTH_SKINS.map((skin) => [skin.id, skin]));
 const BOULDER_SKIN_BY_ID = new Map(BOULDER_SKINS.map((skin) => [skin.id, skin]));
 const NIMBUS_SKIN_BY_ID = new Map(NIMBUS_SKINS.map((skin) => [skin.id, skin]));
+const TETHER_SKIN_BY_ID = new Map(TETHER_SKINS.map((skin) => [skin.id, skin]));
 const SHRINE_BY_ID = new Map(SHRINE_MONUMENTS.map((shrine) => [shrine.id, shrine]));
 const MOUNTAIN_CITATIONS = CITATIONS.filter(
   (citation): citation is CitationDef & { readonly levelId: string } => Boolean(citation.levelId),
@@ -570,6 +653,7 @@ const ALL_POWER_FX_IDS = DIVINE_FX_THEMES.map((fx) => fx.id);
 const ALL_EARTH_SKIN_IDS = EARTH_SKINS.map((skin) => skin.id);
 const ALL_BOULDER_SKIN_IDS = BOULDER_SKINS.map((skin) => skin.id);
 const ALL_NIMBUS_SKIN_IDS = NIMBUS_SKINS.map((skin) => skin.id);
+const ALL_TETHER_SKIN_IDS = TETHER_SKINS.map((skin) => skin.id);
 const ALL_SHRINE_IDS = SHRINE_MONUMENTS.map((shrine) => shrine.id);
 const ALL_CITATION_IDS = CITATIONS.map((citation) => citation.id);
 
@@ -598,6 +682,10 @@ export function nimbusSkinById(id: NimbusSkinId): NimbusSkinDef | undefined {
   return NIMBUS_SKIN_BY_ID.get(id);
 }
 
+export function tetherSkinById(id: TetherSkinId): TetherSkinDef | undefined {
+  return TETHER_SKIN_BY_ID.get(id);
+}
+
 export function shrineDefById(id: ShrineMonumentId): ShrineMonumentDef | undefined {
   return SHRINE_BY_ID.get(id);
 }
@@ -624,12 +712,14 @@ export function emptyCareerState(): CareerState {
     ownedEarthSkins: ['classic'],
     ownedBoulderSkins: ['classic'],
     ownedNimbusSkins: ['classic'],
+    ownedTetherSkins: ['classic'],
     ownedShrines: ['classic'],
     equippedSkin: 'classic',
     equippedPowerFx: 'classic',
     equippedEarthSkin: 'classic',
     equippedBoulderSkin: 'classic',
     equippedNimbusSkin: 'classic',
+    equippedTetherSkin: 'classic',
     equippedShrine: 'classic',
     shuffleUnlocked: false,
     unlockedCitations: [],
@@ -645,6 +735,8 @@ export function emptyCareerState(): CareerState {
     totalDeaths: 0,
     totalShrines: 0,
     totalSynergies: 0,
+    tetherSynergies: 0,
+    volcanicSynergies: 0,
     totalClutchSaves: 0,
     totalFeatherLandings: 0,
     totalAlleyOops: 0,
@@ -692,6 +784,12 @@ export function isNimbusSkinUnlocked(state: CareerState, skinId: NimbusSkinId): 
   const skin = NIMBUS_SKIN_BY_ID.get(skinId);
   if (!skin) return false;
   return skin.price === 0 || state.ownedNimbusSkins.includes(skinId);
+}
+
+export function isTetherSkinUnlocked(state: CareerState, skinId: TetherSkinId): boolean {
+  const skin = TETHER_SKIN_BY_ID.get(skinId);
+  if (!skin) return false;
+  return skin.price === 0 || state.ownedTetherSkins.includes(skinId);
 }
 
 export function isShrineUnlocked(state: CareerState, shrineId: ShrineMonumentId): boolean {
@@ -797,6 +895,22 @@ export function buyNimbusSkin(state: CareerState, skinId: NimbusSkinId): Purchas
       goldStars: state.goldStars - skin.price,
       ownedNimbusSkins: unique([...state.ownedNimbusSkins, skinId]),
       equippedNimbusSkin: skinId,
+    },
+    purchased: true,
+  };
+}
+
+export function buyTetherSkin(state: CareerState, skinId: TetherSkinId): PurchaseResult {
+  const skin = TETHER_SKIN_BY_ID.get(skinId);
+  if (!skin || skin.price <= 0) return { state, purchased: false };
+  if (isTetherSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (state.goldStars < skin.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - skin.price,
+      ownedTetherSkins: unique([...state.ownedTetherSkins, skinId]),
+      equippedTetherSkin: skinId,
     },
     purchased: true,
   };
@@ -1034,6 +1148,14 @@ export function citationProgress(
         current = unlocked ? target : Math.min(target, state.totalSynergies);
         label = `${current} / ${target} combos`;
         break;
+      case 'slingshot-ace':
+        current = unlocked ? target : Math.min(target, state.tetherSynergies);
+        label = `${current} / ${target} slingshots`;
+        break;
+      case 'thermal-specialist':
+        current = unlocked ? target : Math.min(target, state.volcanicSynergies);
+        label = `${current} / ${target} thermal combos`;
+        break;
       case 'hr-incident-report':
       case 'full-medical-chart':
         current = unlocked ? target : Math.min(target, state.deathKindsSeen.length);
@@ -1098,10 +1220,20 @@ export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpd
         ? state.synergiesSeen
         : [...state.synergiesSeen, event.kind];
       const totalSynergies = state.totalSynergies + 1;
-      next = { ...next, synergiesSeen, totalSynergies };
+      const tetherSynergies =
+        event.kind === 'slingshot' || event.kind === 'trapeze'
+          ? state.tetherSynergies + 1
+          : state.tetherSynergies;
+      const volcanicSynergies =
+        event.kind === 'meteorCatch' || event.kind === 'jawbreaker'
+          ? state.volcanicSynergies + 1
+          : state.volcanicSynergies;
+      next = { ...next, synergiesSeen, totalSynergies, tetherSynergies, volcanicSynergies };
       if (synergiesSeen.length >= 4) candidates.push('field-scientist');
       if (synergiesSeen.length >= ALL_SYNERGY_KINDS.length) candidates.push('mad-scientist');
       if (totalSynergies >= 30) candidates.push('combo-artist');
+      if (tetherSynergies >= 10) candidates.push('slingshot-ace');
+      if (volcanicSynergies >= 6) candidates.push('thermal-specialist');
       break;
     }
     case 'devotion': {
@@ -1317,6 +1449,7 @@ export function parseCareerState(raw: string | null): CareerState {
     const ownedEarthSkins = unique(['classic' as const, ...validIds(saved.ownedEarthSkins, ALL_EARTH_SKIN_IDS)]);
     const ownedBoulderSkins = unique(['classic' as const, ...validIds(saved.ownedBoulderSkins, ALL_BOULDER_SKIN_IDS)]);
     const ownedNimbusSkins = unique(['classic' as const, ...validIds(saved.ownedNimbusSkins, ALL_NIMBUS_SKIN_IDS)]);
+    const ownedTetherSkins = unique(['classic' as const, ...validIds(saved.ownedTetherSkins, ALL_TETHER_SKIN_IDS)]);
     const ownedShrines = unique(ownedShrinesList);
 
     let goldStars = nonNegInt(saved.goldStars, 0);
@@ -1341,6 +1474,7 @@ export function parseCareerState(raw: string | null): CareerState {
       ownedEarthSkins,
       ownedBoulderSkins,
       ownedNimbusSkins,
+      ownedTetherSkins,
       ownedShrines,
       unlockedCitations,
       deathKindsSeen,
@@ -1351,6 +1485,8 @@ export function parseCareerState(raw: string | null): CareerState {
       totalDeaths: Math.max(nonNegInt(saved.totalDeaths, 0), deathKindsSeen.length),
       totalShrines: nonNegInt(saved.totalShrines, 0),
       totalSynergies: Math.max(nonNegInt(saved.totalSynergies, 0), synergiesSeen.length),
+      tetherSynergies: nonNegInt(saved.tetherSynergies, 0),
+      volcanicSynergies: nonNegInt(saved.volcanicSynergies, 0),
       totalClutchSaves: nonNegInt(saved.totalClutchSaves, 0),
       totalFeatherLandings: nonNegInt(saved.totalFeatherLandings, 0),
       totalAlleyOops: nonNegInt(saved.totalAlleyOops, 0),
@@ -1375,6 +1511,9 @@ export function parseCareerState(raw: string | null): CareerState {
     const equippedNimbusSkin = validIds([saved.equippedNimbusSkin], ALL_NIMBUS_SKIN_IDS)[0];
     candidate.equippedNimbusSkin =
       equippedNimbusSkin && isNimbusSkinUnlocked(candidate, equippedNimbusSkin) ? equippedNimbusSkin : 'classic';
+    const equippedTetherSkin = validIds([saved.equippedTetherSkin], ALL_TETHER_SKIN_IDS)[0];
+    candidate.equippedTetherSkin =
+      equippedTetherSkin && isTetherSkinUnlocked(candidate, equippedTetherSkin) ? equippedTetherSkin : 'classic';
     const equippedShrine = validIds([saved.equippedShrine], ALL_SHRINE_IDS)[0];
     candidate.equippedShrine = equippedShrine && isShrineUnlocked(candidate, equippedShrine) ? equippedShrine : 'classic';
     candidate.shuffleUnlocked = saved.shuffleUnlocked === true && unlockedSkinIds(candidate).length >= 2;

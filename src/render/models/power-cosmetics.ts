@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId } from '../../sim/citations';
+import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, TetherSkinId } from '../../sim/citations';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import { outline, part, toon, toonRamp } from '../materials';
 
@@ -65,6 +65,39 @@ export const NIMBUS_SKIN_SPARKLES: Record<NimbusSkinId, readonly number[]> = {
   donut: [0xff8fb8, 0x5ef2ff, 0xffe052, 0xffffff],
   jello: [0x8ce63a, 0xd9ff9e, 0xffffff],
   ufo: [0x5ef2ff, 0xcfd8e4, 0xff42a1],
+};
+
+export const TETHER_SKIN_FX: Record<TetherSkinId, SkinFxPalette> = {
+  classic: { ring: 0xffdf70, chips: [0xfffbf0, 0xffd966, 0xffe36a], dust: 0xfffbf0, puff: 0xfffbf0 },
+  vine: { ring: 0x2da85c, chips: [0x38bf6a, 0xff5e7e, 0xffd24a], dust: 0xd8f5c8, puff: 0xd8f5c8 },
+  lasso: { ring: 0xd8a45c, chips: [0xd8a45c, 0x8f5c2a, 0xffd44a], dust: 0xf3e2c0, puff: 0xf3e2c0 },
+  plasma: { ring: 0x38f2ff, chips: [0x38f2ff, 0xff3ec8, 0x23263d], dust: 0xc8f6ff, puff: 0xc8f6ff },
+  candy: { ring: 0xff6ba8, chips: [0xff6ba8, 0xffe052, 0x6ee8ff, 0xfffbf4], dust: 0xffe6f0, puff: 0xffe6f0 },
+};
+
+export const TETHER_SKIN_SPARKLES: Record<TetherSkinId, readonly number[]> = {
+  classic: [0xffe36a, 0xfff6c2, 0xffd966],
+  vine: [0x2da85c, 0x38bf6a, 0xff5e7e, 0xffd24a],
+  lasso: [0xd8a45c, 0x8f5c2a, 0xffd44a],
+  plasma: [0x38f2ff, 0xff3ec8, 0x23263d],
+  candy: [0xff6ba8, 0xffe052, 0x6ee8ff, 0xfffbf4],
+};
+
+export interface TetherSkinBeamPalette {
+  beam: number;
+  core: number;
+  hot: number;
+  ripple: number;
+  knot: number;
+  spark: number;
+}
+
+export const TETHER_SKIN_BEAM: Record<TetherSkinId, TetherSkinBeamPalette> = {
+  classic: { beam: 0xffe066, core: 0xfffdf0, hot: 0xfff5b8, ripple: 0xffe066, knot: 0xfffdf0, spark: 0xffe36a },
+  vine: { beam: 0x2da85c, core: 0xd8ffb0, hot: 0xfff08a, ripple: 0x38bf6a, knot: 0xff5e7e, spark: 0xffd24a },
+  lasso: { beam: 0xd8a45c, core: 0xfff0c8, hot: 0xffd88a, ripple: 0xd8a45c, knot: 0xffd44a, spark: 0xffd44a },
+  plasma: { beam: 0x38f2ff, core: 0xffffff, hot: 0xff3ec8, ripple: 0x38f2ff, knot: 0xff3ec8, spark: 0x38f2ff },
+  candy: { beam: 0xff6ba8, core: 0xfffbf4, hot: 0xffe052, ripple: 0xff6ba8, knot: 0x6ee8ff, spark: 0xffe052 },
 };
 
 // ------------------------------------------------------------------ Shared cached geometries
@@ -134,6 +167,21 @@ const NIMBUS_LOBE_SIDE_GEO = new THREE.SphereGeometry(0.34, 12, 9);
 const NIMBUS_HALO_GEO = new THREE.TorusGeometry(0.86, 0.055, 8, 28);
 const DONUT_DOUGH_GEO = new THREE.TorusGeometry(0.64, 0.34, 12, 24);
 const DONUT_ICING_GEO = new THREE.TorusGeometry(0.64, 0.352, 10, 20, Math.PI);
+
+// Halo Tether skin geometries: interned once and shared across every anchor and Locker preview.
+const TETHER_HALO_GEO = new THREE.TorusGeometry(0.42, 0.085, 8, 22);
+const TETHER_AURA_GEO = new THREE.CircleGeometry(0.36, 18);
+const TETHER_TWIST_GEO = new THREE.TorusGeometry(0.42, 0.032, 6, 18);
+const TETHER_OCT_RING_GEO = new THREE.TorusGeometry(0.42, 0.085, 4, 8);
+const TETHER_LEAF_GEO = new THREE.ConeGeometry(0.075, 0.2, 4);
+const TETHER_PETAL_GEO = new THREE.SphereGeometry(0.055, 8, 6);
+const TETHER_BLOSSOM_CENTER_GEO = new THREE.SphereGeometry(0.034, 8, 6);
+const TETHER_ROPE_WRAP_GEO = new THREE.TorusGeometry(0.45, 0.024, 6, 18);
+const TETHER_KNOT_GEO = new THREE.DodecahedronGeometry(0.12, 0);
+const TETHER_TAIL_GEO = new THREE.CapsuleGeometry(0.035, 0.24, 3, 6);
+const TETHER_EMITTER_GEO = new THREE.BoxGeometry(0.11, 0.16, 0.1);
+const TETHER_CANDY_SEGMENT_GEO = new THREE.TorusGeometry(0.42, 0.085, 8, 4, Math.PI / 4);
+const TETHER_SPRINKLE_GEO = new THREE.OctahedronGeometry(0.045, 0);
 
 const CRYSTAL_SHARD_MAT = toon(0xb388ff, { emissive: 0x3d1e8a, transparent: true, opacity: 0.78 });
 
@@ -876,4 +924,208 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
     beacon.receiveShadow = false;
   }
   return { group, mats, halo: null };
+}
+
+// ------------------------------------------------------------------ Halo Tether skin models
+
+export interface TetherAnchorModel {
+  readonly root: THREE.Group;
+  readonly spinParts: THREE.Object3D[];
+  readonly auraMesh?: THREE.Mesh;
+}
+
+type TetherFreshMatOpts = {
+  emissive?: number;
+  transparent?: boolean;
+  opacity?: number;
+  depthWrite?: boolean;
+  side?: THREE.Side;
+};
+
+function freshTetherToon(color: number, opts: TetherFreshMatOpts = {}): THREE.MeshToonMaterial {
+  return new THREE.MeshToonMaterial({
+    color,
+    emissive: opts.emissive ?? 0x000000,
+    gradientMap: toonRamp,
+    transparent: opts.transparent ?? true,
+    opacity: opts.opacity ?? 1,
+    depthWrite: opts.depthWrite ?? true,
+    side: opts.side ?? THREE.FrontSide,
+  });
+}
+
+function freshTetherBasic(color: number, opts: TetherFreshMatOpts = {}): THREE.MeshBasicMaterial {
+  return new THREE.MeshBasicMaterial({
+    color,
+    transparent: opts.transparent ?? true,
+    opacity: opts.opacity ?? 1,
+    depthWrite: opts.depthWrite ?? (opts.opacity === undefined || opts.opacity >= 1),
+    side: opts.side ?? THREE.FrontSide,
+  });
+}
+
+/**
+ * Builds the spinning 3D visual head for one Halo Tether anchor skin.
+ * Geometries are shared module-level buffers; materials are fresh per model so the owning
+ * TetherView / TitleScene preview can dispose them without touching cached toon materials.
+ */
+export function makeTetherAnchorModel(
+  skinId: TetherSkinId,
+  powerFxId: PowerFxId = 'classic',
+): TetherAnchorModel {
+  const root = new THREE.Group();
+  root.name = `tetherSkin:${skinId}`;
+  root.rotation.x = 0.45;
+
+  const spinner = new THREE.Group();
+  spinner.name = 'tetherSpinner';
+  spinner.userData.spinDir = 1;
+  root.add(spinner);
+  const spinParts: THREE.Object3D[] = [spinner];
+  let auraMesh: THREE.Mesh | undefined;
+
+  const add = (
+    parent: THREE.Object3D,
+    geo: THREE.BufferGeometry,
+    mat: THREE.Material,
+    opts: {
+      position?: readonly [number, number, number];
+      rotation?: readonly [number, number, number];
+      scale?: readonly [number, number, number];
+      name?: string;
+    } = {},
+  ): THREE.Mesh => {
+    const mesh = new THREE.Mesh(geo, mat);
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    if (opts.position) mesh.position.set(...opts.position);
+    if (opts.rotation) mesh.rotation.set(...opts.rotation);
+    if (opts.scale) mesh.scale.set(...opts.scale);
+    if (opts.name) mesh.name = opts.name;
+    parent.add(mesh);
+    return mesh;
+  };
+
+  const addAura = (mat: THREE.MeshBasicMaterial) => {
+    const auraGroup = new THREE.Group();
+    auraGroup.name = 'tetherAuraGroup';
+    auraGroup.userData.spinDir = -1;
+    auraMesh = add(auraGroup, TETHER_AURA_GEO, mat, { name: 'tetherAuraDisc' });
+    root.add(auraGroup);
+    spinParts.push(auraGroup);
+  };
+
+  if (skinId === 'classic') {
+    const recipe = getPowerFxRecipe(powerFxId).nimbus;
+    const haloMat = freshTetherToon(recipe.halo, { emissive: recipe.haloEmissive });
+    add(spinner, TETHER_HALO_GEO, haloMat, { name: 'tetherHaloRing' });
+    addAura(freshTetherBasic(recipe.ring, { opacity: 0.34, depthWrite: false, side: THREE.DoubleSide }));
+    return { root, spinParts, auraMesh };
+  }
+
+  if (skinId === 'vine') {
+    const vineMat = freshTetherToon(0x2da85c, { emissive: 0x0a3a1c });
+    const leafMat = freshTetherToon(0x38bf6a, { emissive: 0x0c4a24 });
+    const petalMat = freshTetherToon(0xff5e7e, { emissive: 0x4a1024 });
+    const centerMat = freshTetherToon(0xffd24a, { emissive: 0x6b4100 });
+    add(spinner, TETHER_HALO_GEO, vineMat, { name: 'tetherVineRing' });
+    for (let i = 0; i < 3; i++) {
+      add(spinner, TETHER_TWIST_GEO, leafMat, {
+        rotation: [0, 0, (i * Math.PI) / 3],
+        position: [0, 0, i === 1 ? 0.05 : -0.03],
+        scale: [0.99, 0.99, 0.8],
+      });
+    }
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      add(spinner, TETHER_LEAF_GEO, leafMat, {
+        position: [Math.cos(a) * 0.42, Math.sin(a) * 0.42, 0.11],
+        rotation: [0, 0, a - Math.PI / 2],
+        scale: [0.9, 0.95, 0.7],
+      });
+    }
+    for (const [x, y] of [[-0.3, 0.28], [0.31, -0.27]] as const) {
+      const blossom = new THREE.Group();
+      blossom.position.set(x, y, 0.13);
+      for (let i = 0; i < 5; i++) {
+        const a = (i * Math.PI * 2) / 5;
+        add(blossom, TETHER_PETAL_GEO, petalMat, {
+          position: [Math.sin(a) * 0.075, Math.cos(a) * 0.075, 0],
+          rotation: [0, 0, -a],
+          scale: [0.8, 1.15, 0.32],
+        });
+      }
+      add(blossom, TETHER_BLOSSOM_CENTER_GEO, centerMat, { position: [0, 0, 0.035], scale: [1, 1, 0.6] });
+      spinner.add(blossom);
+    }
+    return { root, spinParts, auraMesh };
+  }
+
+  if (skinId === 'lasso') {
+    const ropeMat = freshTetherToon(0xd8a45c, { emissive: 0x3a230a });
+    const darkRopeMat = freshTetherToon(0x8f5c2a, { emissive: 0x241204 });
+    const brassMat = freshTetherToon(0xffd44a, { emissive: 0x5c3a00 });
+    add(spinner, TETHER_HALO_GEO, ropeMat, { name: 'tetherLassoRope' });
+    for (let i = 0; i < 3; i++) {
+      add(spinner, TETHER_ROPE_WRAP_GEO, darkRopeMat, {
+        rotation: [0, 0, (i * Math.PI) / 3 + 0.2],
+        position: [0, 0, -0.05 + i * 0.05],
+        scale: [0.98 + (i % 2) * 0.05, 0.98 + (i % 2) * 0.05, 0.7],
+      });
+    }
+    add(spinner, TETHER_KNOT_GEO, brassMat, {
+      position: [0.42, 0.02, 0.12],
+      rotation: [0.4, 0.3, 0.2],
+      scale: [1.05, 1.05, 0.85],
+      name: 'tetherLassoKnot',
+    });
+    add(spinner, TETHER_TAIL_GEO, darkRopeMat, {
+      position: [0.54, -0.23, 0.09],
+      rotation: [0, 0, -0.58],
+      scale: [0.9, 1, 0.9],
+    });
+    return { root, spinParts, auraMesh };
+  }
+
+  if (skinId === 'plasma') {
+    const metalMat = freshTetherToon(0x23263d, { emissive: 0x0a0d1c });
+    const cyanMat = freshTetherBasic(0x38f2ff);
+    const magentaMat = freshTetherBasic(0xff3ec8);
+    add(spinner, TETHER_OCT_RING_GEO, metalMat, {
+      rotation: [0, 0, Math.PI / 8],
+      name: 'tetherPlasmaRing',
+    });
+    for (let i = 0; i < 4; i++) {
+      const a = (i * Math.PI) / 2 + Math.PI / 4;
+      add(spinner, TETHER_EMITTER_GEO, i % 2 === 0 ? cyanMat : magentaMat, {
+        position: [Math.cos(a) * 0.47, Math.sin(a) * 0.47, 0.06],
+        rotation: [0, 0, a + Math.PI / 2],
+        scale: [1, 1, 0.9],
+      });
+    }
+    addAura(freshTetherBasic(0x38f2ff, { opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+    return { root, spinParts, auraMesh };
+  }
+
+  // candy
+  const pinkMat = freshTetherToon(0xff6ba8, { emissive: 0x4a122d });
+  const creamMat = freshTetherToon(0xfffbf4, { emissive: 0x4a443a });
+  const mintMat = freshTetherToon(0x6ee8ff, { emissive: 0x0b4a5c });
+  const yellowMat = freshTetherToon(0xffe052, { emissive: 0x5c4200 });
+  const candyMats = [pinkMat, creamMat, mintMat];
+  for (let i = 0; i < 8; i++) {
+    add(spinner, TETHER_CANDY_SEGMENT_GEO, candyMats[i % 3], {
+      rotation: [0, 0, (i * Math.PI) / 4],
+    });
+  }
+  for (let i = 0; i < 6; i++) {
+    const a = (i * Math.PI) / 3 + 0.25;
+    add(spinner, TETHER_SPRINKLE_GEO, i % 3 === 0 ? yellowMat : candyMats[i % 3], {
+      position: [Math.cos(a) * 0.6, Math.sin(a) * 0.6, i % 2 === 0 ? 0.11 : -0.08],
+      rotation: [a, a * 0.5, a],
+      scale: [0.95, 0.95, 0.55],
+    });
+  }
+  addAura(freshTetherBasic(0xff6ba8, { opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }));
+  return { root, spinParts, auraMesh };
 }

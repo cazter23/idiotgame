@@ -269,6 +269,62 @@ function makeStuntEmblem(): THREE.Group {
   return badge;
 }
 
+function makeExplorerEmblem(): THREE.Group {
+  const badge = new THREE.Group();
+  const rim = thin(new THREE.Mesh(
+    geo('explorer-compass-rim', () => new THREE.CylinderGeometry(0.074, 0.074, 0.014, 16)),
+    toon(0xb8863a, { emissive: 0x3b2500 }),
+  ));
+  rim.rotation.x = Math.PI / 2;
+  badge.add(rim);
+  badge.add(positioned(flatCircle(0.056, 0xf7efd8, 16), 0, 0, 0.01));
+  const needle = thin(new THREE.Mesh(
+    geo('explorer-compass-needle', () => new THREE.BoxGeometry(0.014, 0.078, 0.008)),
+    toon(0xd94336, { emissive: 0x3b0a08 }),
+  ));
+  needle.position.z = 0.016;
+  needle.rotation.z = 0.58;
+  badge.add(needle);
+  const hub = thin(new THREE.Mesh(geo('explorer-compass-hub', () => new THREE.SphereGeometry(0.014, 8, 6)), toon(0xffd966, { emissive: 0x6b4100 })));
+  hub.position.z = 0.022;
+  hub.scale.z = 0.55;
+  badge.add(hub);
+  return badge;
+}
+
+function makeTikiEmblem(): THREE.Group {
+  const badge = new THREE.Group();
+  const mask = mesh(geo('tiki-emblem-mask', () => new THREE.BoxGeometry(0.12, 0.13, 0.016)), 0x8c5630, 0.012);
+  badge.add(mask);
+  for (const x of [-0.032, 0.032]) {
+    const eye = thin(new THREE.Mesh(
+      geo('tiki-emblem-eye', () => new THREE.BoxGeometry(0.026, 0.022, 0.008)),
+      toon(0xffd24a, { emissive: 0x6b4100 }),
+    ));
+    eye.position.set(x, 0.026, 0.012);
+    badge.add(eye);
+  }
+  const brow = thin(new THREE.Mesh(
+    geo('tiki-emblem-brow', () => new THREE.BoxGeometry(0.098, 0.014, 0.008)),
+    toon(0x45d6c2, { emissive: 0x0c5a52 }),
+  ));
+  brow.position.set(0, 0.048, 0.012);
+  badge.add(brow);
+  const mouth = thin(new THREE.Mesh(
+    geo('tiki-emblem-mouth', () => new THREE.BoxGeometry(0.072, 0.024, 0.008)),
+    toon(0xffd24a, { emissive: 0x6b4100 }),
+  ));
+  mouth.position.set(0, -0.032, 0.012);
+  badge.add(mouth);
+  const teeth = thin(new THREE.Mesh(
+    geo('tiki-emblem-teeth', () => new THREE.BoxGeometry(0.054, 0.009, 0.006)),
+    toon(0xfff8e0),
+  ));
+  teeth.position.set(0, -0.032, 0.017);
+  badge.add(teeth);
+  return badge;
+}
+
 /** Chest artwork is real geometry so it stays crisp in both the game camera and summit photos. */
 export function makeChestEmblem(skinId: GarySkinId): THREE.Group {
   const badge = SKIN_RECIPES[skinId].makeEmblem();
@@ -596,6 +652,147 @@ function makeStuntHat(): THREE.Group {
   ));
   visor.position.y = 0.048;
   crown.add(visor);
+  return hat;
+}
+
+function makeExplorerHat(): THREE.Group {
+  const hat = new THREE.Group();
+  const crown = new THREE.Group();
+  crown.position.set(0, 0.105, -0.015);
+  crown.rotation.x = -0.1;
+  hat.add(crown);
+  // Wide domed safari pith brim sits clear of the eyebrows.
+  const brim = cloth(geo('explorer-pith-brim', () => {
+    const g = new THREE.CylinderGeometry(0.36, 0.39, 0.04, 20);
+    g.scale(1, 1, 0.92);
+    return g;
+  }), 0xe2d2a8);
+  brim.position.y = 0.012;
+  thin(brim);
+  crown.add(brim);
+  const dome = cloth(
+    geo('explorer-pith-dome', () => new THREE.SphereGeometry(0.265, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+    0xe2d2a8,
+  );
+  dome.position.y = 0.03;
+  thin(dome);
+  crown.add(dome);
+  const band = thin(new THREE.Mesh(
+    geo('explorer-pith-band', () => new THREE.CylinderGeometry(0.272, 0.278, 0.062, 18, 1, true)),
+    toon(0x4f5e34),
+  ));
+  band.position.y = 0.058;
+  crown.add(band);
+  const badge = thin(new THREE.Mesh(
+    geo('explorer-pith-badge', () => new THREE.CylinderGeometry(0.04, 0.04, 0.018, 12)),
+    toon(0xffd966, { emissive: 0x6b4100 }),
+  ));
+  badge.rotation.x = Math.PI / 2;
+  badge.position.set(0, 0.085, 0.272);
+  crown.add(badge);
+  // Glowing brass headlamp perched above the brow line so eyes & brows stay readable.
+  const lampHousing = mesh(
+    geo('explorer-headlamp-housing', () => new THREE.CylinderGeometry(0.072, 0.062, 0.06, 12)),
+    0x4a4d36,
+    0.012,
+  );
+  lampHousing.rotation.x = Math.PI / 2;
+  lampHousing.position.set(0, 0.152, 0.245);
+  crown.add(lampHousing);
+  const lampLens = thin(new THREE.Mesh(
+    geo('explorer-headlamp-lens', () => new THREE.CircleGeometry(0.052, 12)),
+    toon(0xffd966, { emissive: 0xffb830 }),
+  ));
+  lampLens.position.set(0, 0.152, 0.279);
+  crown.add(lampLens);
+  const lampRing = thin(new THREE.Mesh(
+    geo('explorer-headlamp-ring', () => new THREE.TorusGeometry(0.058, 0.012, 5, 14)),
+    toon(0xc9982f, { emissive: 0x4a2f00 }),
+  ));
+  lampRing.position.set(0, 0.152, 0.281);
+  crown.add(lampRing);
+  return hat;
+}
+
+function makeTikiHat(): THREE.Group {
+  const hat = new THREE.Group();
+  // Festival headband wraps around the forehead above the brows.
+  const band = thin(new THREE.Mesh(
+    geo('tiki-headband-band', () => new THREE.CylinderGeometry(0.262, 0.27, 0.055, 18, 1, true)),
+    toon(0x8c5630),
+  ));
+  band.position.y = 0.13;
+  hat.add(band);
+  // Miniature carved tiki mask perched high on the forehead (eyes & brows stay fully visible).
+  const mask = mesh(geo('tiki-mask-front', () => new THREE.BoxGeometry(0.17, 0.135, 0.05)), 0x8c5630, 0.014);
+  mask.position.set(0, 0.192, 0.242);
+  hat.add(mask);
+  const maskBrow = thin(new THREE.Mesh(
+    geo('tiki-mask-brow', () => new THREE.BoxGeometry(0.15, 0.028, 0.016)),
+    toon(0x45d6c2, { emissive: 0x0b514a }),
+  ));
+  maskBrow.position.set(0, 0.232, 0.266);
+  hat.add(maskBrow);
+  for (const x of [-0.043, 0.043]) {
+    const eye = thin(new THREE.Mesh(
+      geo('tiki-mask-eye', () => new THREE.BoxGeometry(0.036, 0.026, 0.016)),
+      toon(0xffd24a, { emissive: 0x6b4100 }),
+    ));
+    eye.position.set(x, 0.198, 0.268);
+    hat.add(eye);
+    const stripe = thin(new THREE.Mesh(
+      geo('tiki-mask-cheek-stripe', () => new THREE.BoxGeometry(0.02, 0.044, 0.012)),
+      toon(0x45d6c2, { emissive: 0x0b514a }),
+    ));
+    stripe.position.set(x * 1.55, 0.168, 0.264);
+    hat.add(stripe);
+  }
+  const mouth = thin(new THREE.Mesh(
+    geo('tiki-mask-mouth', () => new THREE.BoxGeometry(0.096, 0.032, 0.016)),
+    toon(0x3a2113),
+  ));
+  mouth.position.set(0, 0.158, 0.266);
+  hat.add(mouth);
+  const teeth = thin(new THREE.Mesh(
+    geo('tiki-mask-teeth', () => new THREE.BoxGeometry(0.072, 0.012, 0.012)),
+    toon(0xfff8e0),
+  ));
+  teeth.position.set(0, 0.158, 0.272);
+  hat.add(teeth);
+  const hibiscus = new THREE.Group();
+  const petalGeo = geo('tiki-hibiscus-petal', () => new THREE.SphereGeometry(0.034, 8, 6));
+  for (let i = 0; i < 5; i++) {
+    const a = (i * Math.PI * 2) / 5;
+    const petal = thin(new THREE.Mesh(petalGeo, toon(0xff6fa1, { emissive: 0x4a1024 })));
+    petal.position.set(Math.sin(a) * 0.042, Math.cos(a) * 0.042, 0);
+    petal.scale.set(0.8, 1.25, 0.32);
+    petal.rotation.z = -a;
+    hibiscus.add(petal);
+  }
+  const flowerCenter = thin(new THREE.Mesh(
+    geo('tiki-hibiscus-center', () => new THREE.SphereGeometry(0.02, 8, 6)),
+    toon(0xffd24a, { emissive: 0x6b4100 }),
+  ));
+  flowerCenter.position.z = 0.014;
+  flowerCenter.scale.z = 0.6;
+  hibiscus.add(flowerCenter);
+  hibiscus.position.set(-0.145, 0.168, 0.21);
+  hibiscus.rotation.z = 0.25;
+  hat.add(hibiscus);
+  // 3 upright emerald palm feathers fanning from the crown.
+  const featherGeo = geo('tiki-palm-feather', () => new THREE.ConeGeometry(0.038, 0.2, 5));
+  for (const [x, rot, scale] of [[-0.07, 0.34, 0.92], [0, 0, 1.08], [0.07, -0.34, 0.92]] as const) {
+    const feather = thin(new THREE.Mesh(featherGeo, toon(0x2ea85e, { emissive: 0x0b3f24 })));
+    feather.position.set(x, 0.305, 0.06);
+    feather.rotation.z = rot;
+    feather.scale.set(scale, scale, scale * 0.7);
+    hat.add(feather);
+    const featherTip = thin(new THREE.Mesh(featherGeo, toon(0x45d6c2, { emissive: 0x0b4f48 })));
+    featherTip.position.set(x + Math.sin(-rot) * 0.055, 0.375, 0.06);
+    featherTip.rotation.z = rot;
+    featherTip.scale.set(scale * 0.48, scale * 0.48, scale * 0.38);
+    hat.add(featherTip);
+  }
   return hat;
 }
 
@@ -1028,6 +1225,56 @@ function addStuntAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
   };
 }
 
+function addExplorerAccessories(rig: AccessoryRig, palette: GaryPalette): GarySkinExtras | undefined {
+  // Tiny brass-trimmed explorer canteen dangling from the hip on a leather loop.
+  const canteen = new THREE.Group();
+  const flask = mesh(geo('explorer-canteen-flask', () => new THREE.CylinderGeometry(0.052, 0.058, 0.11, 10)), 0xa87444, 0.012);
+  const band = thin(new THREE.Mesh(
+    geo('explorer-canteen-band', () => new THREE.CylinderGeometry(0.055, 0.055, 0.022, 10)),
+    toon(0xffd966, { emissive: 0x5a3f00 }),
+  ));
+  band.position.y = 0.02;
+  const cap = mesh(geo('explorer-canteen-cap', () => new THREE.CylinderGeometry(0.022, 0.024, 0.036, 8)), 0x8c6a3c, 0.01);
+  cap.position.y = 0.072;
+  const loop = thin(new THREE.Mesh(
+    geo('explorer-canteen-loop', () => new THREE.TorusGeometry(0.036, 0.008, 4, 8)),
+    toon(palette.strap),
+  ));
+  loop.position.set(0, 0.11, 0);
+  canteen.add(flask, band, cap, loop);
+  canteen.position.set(-0.19, 0.09, 0.04);
+  canteen.rotation.z = 0.14;
+  rig.torso.add(canteen);
+  return {
+    update(t, speed, reducedMotion) {
+      canteen.rotation.z = reducedMotion ? 0.14 : 0.14 + Math.sin(t * 5.2) * 0.05 + Math.min(0.18, speed * 0.012);
+    },
+  };
+}
+
+function addTikiAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
+  // Colorful tropical lei blossoms circling the shirt collar.
+  const lei = new THREE.Group();
+  const blossomGeo = geo('tiki-lei-blossom', () => new THREE.SphereGeometry(0.052, 10, 8));
+  const colors = [0xff6fa1, 0xffd94a, 0x5ce6a0] as const;
+  for (let i = 0; i < 11; i++) {
+    const a = (i / 11) * Math.PI * 2;
+    const blossom = mesh(blossomGeo, colors[i % colors.length], 0.01);
+    blossom.position.set(Math.cos(a) * 0.155, Math.sin(a * 2) * 0.022, Math.sin(a) * 0.14);
+    blossom.scale.set(1.06, 1.0, 0.82);
+    thin(blossom);
+    lei.add(blossom);
+  }
+  lei.position.set(0, 0.415, 0.015);
+  rig.torso.add(lei);
+  return {
+    update(t, _speed, reducedMotion) {
+      lei.rotation.y = reducedMotion ? 0 : Math.sin(t * 2.4) * 0.08;
+      lei.rotation.z = reducedMotion ? 0 : Math.sin(t * 3.1) * 0.03;
+    },
+  };
+}
+
 function addSilverAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
   const halo = rig.hat.children.find((child): child is THREE.Group => child instanceof THREE.Group && child.children.some((c) => {
     const m = c as THREE.Mesh;
@@ -1090,31 +1337,8 @@ export function addSkinAccessories(rig: AccessoryRig, skinId: GarySkinId): GaryS
   return recipe.addAccessories?.(rig, recipe.palette);
 }
 
-export type HatIconKind =
-  | 'beanie'
-  | 'bucket'
-  | 'veil'
-  | 'goggles'
-  | 'crashHelmet'
-  | 'tinfoil'
-  | 'wizard'
-  | 'cloud'
-  | 'hardHat'
-  | 'stuntHelmet'
-  | 'halo';
-
-export interface SkinSwatch {
-  hat: string;
-  shirt: string;
-  shorts: string;
-  accent: string;
-}
-
 export interface SkinRecipe {
   palette: GaryPalette;
-  hatIcon: HatIconKind;
-  /** Primary headgear hex colour for the Wardrobe tile icon (falls back to palette.sockStripe). */
-  hatAccent: number;
   makeHat: () => THREE.Group;
   makeEmblem: () => THREE.Group;
   /** Optional overrides — default implementations handle palette-tinted boots, bedrolls, and mugs automatically! */
@@ -1132,8 +1356,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0x248c91, strap: 0x1b6e73, roll: 0xff9645, boot: 0x6b4423, sole: 0x3f2814,
       sock: 0xffffff, sockStripe: 0xe0473c, lace: 0xffffff,
     },
-    hatIcon: 'beanie',
-    hatAccent: 0xe0473c,
     makeHat: makeClassicHat,
     makeEmblem: makeClassicEmblem,
     mugColors: [0xd94336, 0xfff4e0, 0x3f2414],
@@ -1144,8 +1366,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0xd8b26e, strap: 0xa87843, roll: 0xfff0ce, boot: 0xc68b54, sole: 0x80502e,
       sock: 0xffffff, sockStripe: 0xff7e79, lace: 0xffe3ad,
     },
-    hatIcon: 'bucket',
-    hatAccent: 0xf2dfad,
     makeHat: makeTouristHat,
     makeEmblem: makeTouristEmblem,
     makeBoot: (p) => makeBootWith(p, { scaleY: 0.38, laces: false, flipFlopStrap: 0xffe3ad }),
@@ -1159,8 +1379,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0x6f7f4b, strap: 0x4e5c35, roll: 0xf4bf37, boot: 0x3a3d40, sole: 0x202326,
       sock: 0xe6d5a9, sockStripe: 0xc4ad79, lace: 0x747b80,
     },
-    hatIcon: 'veil',
-    hatAccent: 0xe6d5a9,
     makeHat: makeBeekeeperHat,
     makeEmblem: makeBeekeeperEmblem,
     mugColors: [0xe5a62d, 0xffe088, 0x9a5c16],
@@ -1171,8 +1389,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0x44356f, strap: 0x26d0ce, roll: 0xffe65c, boot: 0x2fd6d6, sole: 0xf2fbff,
       sock: 0xf4f5ff, sockStripe: 0xe83e8c, lace: 0xe83e8c,
     },
-    hatIcon: 'goggles',
-    hatAccent: 0x26d0ce,
     makeHat: makeSkiHat,
     makeEmblem: makeSkiProEmblem,
     makeBoot: (p) => makeBootWith(p, { cuff: true }),
@@ -1185,8 +1401,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0x454a57, strap: 0x252932, roll: 0xf4c430, boot: 0x17191f, sole: 0x08090c,
       sock: 0xf4c430, sockStripe: 0x17191f, lace: 0xf4c430,
     },
-    hatIcon: 'crashHelmet',
-    hatAccent: 0xf4c430,
     makeHat: makeCrashHat,
     makeEmblem: makeCrashTestEmblem,
     makePackRoll: (p) => makePackRollWith(p, { stripeColor: 0x17191f, tiltStripes: true }),
@@ -1199,8 +1413,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0x9aa6b5, strap: 0x657384, roll: 0xcbd5df, boot: 0x30313d, sole: 0x171821,
       sock: 0x43475c, sockStripe: 0x9aa6b5, lace: 0xcbd5df,
     },
-    hatIcon: 'tinfoil',
-    hatAccent: 0xd8e2ec,
     makeHat: makeTinfoilHat,
     makeEmblem: makeTinfoilEmblem,
     makePackRoll: (p) => makePackRollWith(p, { segments: 7 }),
@@ -1213,8 +1425,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0x59327a, strap: 0xd6a936, roll: 0xe8d5a2, boot: 0x543080, sole: 0x2a1746,
       sock: 0x392b7a, sockStripe: 0xd6a936, lace: 0xffd85e,
     },
-    hatIcon: 'wizard',
-    hatAccent: 0x392b7a,
     makeHat: makeWizardHat,
     makeEmblem: makeWizardEmblem,
     makeBoot: (p) => makeBootWith(p, { buckle: 0xffd85e }),
@@ -1227,8 +1437,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0xf0cf7b, strap: 0xfff1b9, roll: 0xeef6ff, boot: 0x75c9f4, sole: 0xf7fcff,
       sock: 0xeef6ff, sockStripe: 0x6ec6f5, lace: 0xffffff,
     },
-    hatIcon: 'cloud',
-    hatAccent: 0xf5fbff,
     makeHat: () => makeCloudHat().hat,
     makeEmblem: makeCloudHopperEmblem,
     makeBoot: (p) => makeBootWith(p, { cuff: true }),
@@ -1242,8 +1450,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0xe86f24, strap: 0x454b53, roll: 0xf27c27, boot: 0x76502e, sole: 0x363a40,
       sock: 0xf3f3e9, sockStripe: 0x2a3c5c, lace: 0xe6edf0,
     },
-    hatIcon: 'hardHat',
-    hatAccent: 0xf5d72d,
     makeHat: makeSafetyHat,
     makeEmblem: makeSafetyEmblem,
     makeBoot: (p) => makeBootWith(p, { steelToe: 0x8c969c }),
@@ -1257,12 +1463,34 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0xf7f4ec, strap: 0x2861a8, roll: 0xd63638, boot: 0xd63638, sole: 0xf7f4ec,
       sock: 0xf7f4ec, sockStripe: 0x2861a8, lace: 0xffffff,
     },
-    hatIcon: 'stuntHelmet',
-    hatAccent: 0xf7f4ec,
     makeHat: makeStuntHat,
     makeEmblem: makeStuntEmblem,
     fillMug: (mug, p) => fillStuntMug(mug, p),
     addAccessories: addStuntAccessories,
+  },
+  explorer: {
+    palette: {
+      shirt: 0x8c9b56, shirtDark: 0x4f5e34, sleeve: 0x8c9b56, shorts: 0x5e5342,
+      pack: 0xa87444, strap: 0x6e4f2c, roll: 0xefe4c8, boot: 0x4c3728, sole: 0x2b1f16,
+      sock: 0xe4d8bd, sockStripe: 0x4f5e34, lace: 0xe8d9b0,
+    },
+    makeHat: makeExplorerHat,
+    makeEmblem: makeExplorerEmblem,
+    makePackRoll: (p) => makePackRollWith(p, { stripeColor: 0xa87444, segments: 8 }),
+    mugColors: [0x8c9b56, 0xe2d2a8, 0x3f2414],
+    addAccessories: addExplorerAccessories,
+  },
+  tiki: {
+    palette: {
+      shirt: 0xe8524a, shirtDark: 0x45d6c2, sleeve: 0xe8524a, shorts: 0xd4b483,
+      pack: 0x6b482f, strap: 0x4a3020, roll: 0xffd24a, boot: 0x5c4333, sole: 0x2e211a,
+      sock: 0xfff3d6, sockStripe: 0xffd24a, lace: 0xffd24a,
+    },
+    makeHat: makeTikiHat,
+    makeEmblem: makeTikiEmblem,
+    makePackRoll: (p) => makePackRollWith(p, { stripeColor: 0x45d6c2 }),
+    mugColors: [0xe8524a, 0xffd94a, 0x3f2414],
+    addAccessories: addTikiAccessories,
   },
   silver: {
     palette: {
@@ -1270,8 +1498,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0xc6d4e6, strap: 0x93a8c2, roll: 0xe4edf7, boot: 0xaab9cc, sole: 0x62738a,
       sock: 0xf2f7fc, sockStripe: 0x93a8c2, lace: 0xffffff,
     },
-    hatIcon: 'halo',
-    hatAccent: 0xd6e1ee,
     makeHat: () => makeSilverHat().hat,
     makeEmblem: makeSilverEmblem,
     fillMug: (mug) => fillSilverMug(mug),
@@ -1283,8 +1509,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
       pack: 0xe5a620, strap: 0xfff2b2, roll: 0xffd24a, boot: 0xffcf4a, sole: 0xd18a16,
       sock: 0xfff2b2, sockStripe: 0xffd24a, lace: 0xfff7d6,
     },
-    hatIcon: 'halo',
-    hatAccent: 0xffd24a,
     makeHat: () => makeDeityHat().hat,
     makeEmblem: makeDeityEmblem,
     fillMug: (mug) => fillDeityMug(mug),
@@ -1295,21 +1519,6 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
 export const GARY_PALETTES: Record<GarySkinId, GaryPalette> = Object.fromEntries(
   (Object.entries(SKIN_RECIPES) as [GarySkinId, SkinRecipe][]).map(([id, recipe]) => [id, recipe.palette]),
 ) as Record<GarySkinId, GaryPalette>;
-
-function hexColor(color: number): string {
-  return `#${(color & 0xffffff).toString(16).padStart(6, '0')}`;
-}
-
-export function getSkinSwatch(skinId: GarySkinId): SkinSwatch {
-  const recipe = SKIN_RECIPES[skinId];
-  const palette = recipe.palette;
-  return {
-    hat: hexColor(recipe.hatAccent ?? palette.sockStripe),
-    shirt: hexColor(palette.shirt),
-    shorts: hexColor(palette.shorts),
-    accent: hexColor(palette.shirtDark),
-  };
-}
 
 /** All headgear shares the beanie souvenir contract: local y=0 is the bottom rim. */
 export function makeSkinHat(skinId: GarySkinId): THREE.Group {

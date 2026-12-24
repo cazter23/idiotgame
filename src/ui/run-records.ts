@@ -11,7 +11,7 @@ const CAUSE_LABELS: Record<DeathKind, string> = {
   snowballed: 'Giant snowballs',
   smitten: 'Sky boulders',
   splat: 'Hard landings',
-  flung: 'Wind launches',
+  flung: 'Divine launches',
   zapped: 'Lightning strikes',
   stung: 'Bee swarms',
   toasted: 'Molten lava',

@@ -59,7 +59,7 @@ const INTRO_MEMOS: TutorialStepDef[] = [
   {
     id: 'mtw-nimbus',
     title: 'Nimbus Cloud',
-    desktop: 'Conjure a springy **Nimbus Cloud** anywhere — bounce Gary over drops or chain into a forward **Gust**!',
+    desktop: 'Press **{nimbus}{nimbusMouse}** to conjure a springy **Nimbus Cloud** anywhere — bounce Gary over drops or chain into a forward **Gust**!',
     touch: 'Tap **Nimbus** then tap anywhere to bounce Gary over drops — or chain into a **Gust**!',
     highlight: 'nimbus',
     trigger: { kind: 'range', minX: 680, maxX: 1260 },

@@ -1,15 +1,13 @@
 import * as THREE from 'three';
-import type { PowerFxId } from '../sim/citations';
+import type { PowerFxId, TetherSkinId } from '../sim/citations';
 import { POWERS } from '../sim/config';
 import type { TetherAnchor } from '../sim/powers';
 import type { Sim } from '../sim/sim';
 import { toLen, toX, toY } from './coords';
-import { toonRamp } from './materials';
 import { getPowerFxRecipe } from './power-fx-themes';
+import { TETHER_SKIN_BEAM, makeTetherAnchorModel } from './models/power-cosmetics';
 
 // Shared module-level geometries (zero per-cast GPU geometry leaks).
-const HALO_GEO = new THREE.TorusGeometry(0.42, 0.085, 8, 22);
-const AURA_GEO = new THREE.CircleGeometry(0.36, 18);
 const SPARK_GEO = new THREE.OctahedronGeometry(0.08, 0);
 const BEAM_GEO = new THREE.CylinderGeometry(0.065, 0.065, 1, 8, 1, true);
 const BEAM_CORE_GEO = new THREE.CylinderGeometry(0.028, 0.028, 1, 6, 1, true);
@@ -17,14 +15,18 @@ const END_KNOT_GEO = new THREE.SphereGeometry(0.12, 8, 6);
 const RING_GEO = new THREE.RingGeometry(0.32, 0.44, 24);
 const RIPPLE_DURATION = 0.28;
 
-// Reusable scratch colors (zero per-frame allocations).
-const _beamHotCol = new THREE.Color(0xfff5b8);
+interface HeadMaterialEntry {
+  mat: THREE.Material;
+  baseOpacity: number;
+  baseDepthWrite: boolean;
+}
 
 interface TetherParts {
   root: THREE.Group;
   haloGroup: THREE.Group;
-  haloMesh: THREE.Mesh;
-  auraMesh: THREE.Mesh;
+  headModelRoot: THREE.Group | null;
+  headMats: HeadMaterialEntry[];
+  spinParts: THREE.Object3D[];
   sparks: THREE.Mesh[];
   beamGroup: THREE.Group;
   beamOuter: THREE.Mesh;
@@ -32,14 +34,16 @@ interface TetherParts {
   endKnot: THREE.Mesh;
   haloRipple: THREE.Mesh;
   targetRipple: THREE.Mesh;
-  haloMat: THREE.MeshToonMaterial;
-  auraMat: THREE.MeshBasicMaterial;
   sparkMat: THREE.MeshBasicMaterial;
   beamMat: THREE.MeshBasicMaterial;
   coreMat: THREE.MeshBasicMaterial;
+  knotMat: THREE.MeshBasicMaterial;
   haloRippleMat: THREE.MeshBasicMaterial;
   targetRippleMat: THREE.MeshBasicMaterial;
   baseBeamHex: number;
+  baseCoreHex: number;
+  baseKnotHex: number;
+  hotColor: THREE.Color;
   wasLatched: boolean;
   rippleAge: number;
   sparkAngle: number;
@@ -48,14 +52,15 @@ interface TetherParts {
 }
 
 /**
- * 3D view for active Halo Tether anchors: a spinning tilted golden Halo Ring with inner aura,
+ * 3D view for active Halo Tether anchors: a spinning skin-matched halo head,
  * 3 orbiting sparkles, anchor-latch shock ripples, and a tension-reactive elastic glowing beam.
- * Automatically tints with the equipped Divine FX theme.
+ * Classic defers beam/halo colours to the equipped Divine FX theme; other skins override them.
  */
 export class TetherView {
   private anchors = new Map<number, TetherParts>();
   private live = new Set<number>();
   private powerFxId: PowerFxId = 'classic';
+  private tetherSkinId: TetherSkinId = 'classic';
   private quality: 'low' | 'medium' | 'high' = 'high';
   private reducedMotion = false;
   private lastT = -1;
@@ -73,53 +78,90 @@ export class TetherView {
   setPowerFxTheme(id: PowerFxId) {
     if (this.powerFxId === id) return;
     this.powerFxId = id;
-    for (const v of this.anchors.values()) this.applyPalette(v);
+    for (const v of this.anchors.values()) {
+      if (this.tetherSkinId === 'classic') this.rebuildHead(v);
+      this.applyPalette(v);
+    }
+  }
+
+  setTetherSkin(id: TetherSkinId) {
+    if (this.tetherSkinId === id) return;
+    this.tetherSkinId = id;
+    for (const v of this.anchors.values()) {
+      this.rebuildHead(v);
+      this.applyPalette(v);
+    }
   }
 
   private palette() {
+    if (this.tetherSkinId !== 'classic') {
+      const skin = TETHER_SKIN_BEAM[this.tetherSkinId];
+      return { ...skin };
+    }
     const recipe = getPowerFxRecipe(this.powerFxId);
     return {
-      halo: recipe.nimbus.halo,
-      haloEmissive: recipe.nimbus.haloEmissive,
-      aura: recipe.nimbus.ring,
-      spark: recipe.sparkles[0] ?? 0xffe36a,
       beam: recipe.nimbus.halo,
       core: 0xfffdf0,
+      hot: TETHER_SKIN_BEAM.classic.hot,
+      ripple: recipe.nimbus.halo,
+      knot: 0xfffdf0,
+      spark: recipe.sparkles[0] ?? 0xffe36a,
     };
   }
 
   private applyPalette(v: TetherParts) {
     const pal = this.palette();
     v.baseBeamHex = pal.beam;
-    v.haloMat.color.setHex(pal.halo);
-    v.haloMat.emissive.setHex(pal.haloEmissive);
-    v.auraMat.color.setHex(pal.aura);
+    v.baseCoreHex = pal.core;
+    v.baseKnotHex = pal.knot;
+    v.hotColor.setHex(pal.hot);
     v.sparkMat.color.setHex(pal.spark);
     v.beamMat.color.setHex(pal.beam);
     v.coreMat.color.setHex(pal.core);
-    v.haloRippleMat.color.setHex(pal.halo);
-    v.targetRippleMat.color.setHex(pal.halo);
+    v.knotMat.color.setHex(pal.knot);
+    v.haloRippleMat.color.setHex(pal.ripple);
+    v.targetRippleMat.color.setHex(pal.ripple);
+  }
+
+  private collectHeadMaterials(root: THREE.Object3D): HeadMaterialEntry[] {
+    const seen = new Set<THREE.Material>();
+    const entries: HeadMaterialEntry[] = [];
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of list) {
+        if (seen.has(mat)) continue;
+        seen.add(mat);
+        entries.push({ mat, baseOpacity: mat.opacity, baseDepthWrite: mat.depthWrite });
+      }
+    });
+    return entries;
+  }
+
+  private buildHead(hierarchy: THREE.Group, parts: { headModelRoot: THREE.Group | null; headMats: HeadMaterialEntry[]; spinParts: THREE.Object3D[] }) {
+    if (parts.headModelRoot) {
+      hierarchy.remove(parts.headModelRoot);
+      this.disposeMaterials(parts.headModelRoot);
+      parts.headModelRoot = null;
+      parts.headMats = [];
+      parts.spinParts = [];
+    }
+    const model = makeTetherAnchorModel(this.tetherSkinId, this.powerFxId);
+    parts.headModelRoot = model.root;
+    parts.headMats = this.collectHeadMaterials(model.root);
+    parts.spinParts = model.spinParts;
+    hierarchy.add(model.root);
+  }
+
+  private rebuildHead(v: TetherParts) {
+    this.buildHead(v.haloGroup, v);
   }
 
   private createParts(): TetherParts {
     const pal = this.palette();
     const root = new THREE.Group();
 
-    const haloMat = new THREE.MeshToonMaterial({
-      color: pal.halo,
-      emissive: pal.haloEmissive,
-      emissiveIntensity: 0.7,
-      gradientMap: toonRamp,
-      transparent: true,
-      opacity: 1,
-    });
-    const auraMat = new THREE.MeshBasicMaterial({
-      color: pal.aura,
-      transparent: true,
-      opacity: 0.34,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
     const sparkMat = new THREE.MeshBasicMaterial({
       color: pal.spark,
       transparent: true,
@@ -140,8 +182,14 @@ export class TetherView {
       depthWrite: false,
       side: THREE.DoubleSide,
     });
+    const knotMat = new THREE.MeshBasicMaterial({
+      color: pal.knot,
+      transparent: true,
+      opacity: 0.95,
+      depthWrite: false,
+    });
     const haloRippleMat = new THREE.MeshBasicMaterial({
-      color: pal.halo,
+      color: pal.ripple,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -149,7 +197,7 @@ export class TetherView {
       side: THREE.DoubleSide,
     });
     const targetRippleMat = new THREE.MeshBasicMaterial({
-      color: pal.halo,
+      color: pal.ripple,
       transparent: true,
       opacity: 0,
       blending: THREE.AdditiveBlending,
@@ -157,15 +205,9 @@ export class TetherView {
       side: THREE.DoubleSide,
     });
 
+    const model = makeTetherAnchorModel(this.tetherSkinId, this.powerFxId);
     const haloGroup = new THREE.Group();
-    const haloMesh = new THREE.Mesh(HALO_GEO, haloMat);
-    haloMesh.rotation.x = 0.45;
-    haloMesh.castShadow = false;
-    haloGroup.add(haloMesh);
-
-    const auraMesh = new THREE.Mesh(AURA_GEO, auraMat);
-    auraMesh.rotation.x = 0.45;
-    haloGroup.add(auraMesh);
+    haloGroup.add(model.root);
 
     const sparks: THREE.Mesh[] = [];
     for (let i = 0; i < 3; i++) {
@@ -181,7 +223,7 @@ export class TetherView {
     beamOuter.name = 'tetherBeamOuter';
     const beamCore = new THREE.Mesh(BEAM_CORE_GEO, coreMat);
     beamCore.name = 'tetherBeamCore';
-    const endKnot = new THREE.Mesh(END_KNOT_GEO, coreMat);
+    const endKnot = new THREE.Mesh(END_KNOT_GEO, knotMat);
     endKnot.name = 'tetherEndKnot';
     beamGroup.add(beamOuter, beamCore, endKnot);
     beamGroup.visible = false;
@@ -195,11 +237,13 @@ export class TetherView {
     targetRipple.visible = false;
     root.add(haloRipple, targetRipple);
 
+    const headMats = this.collectHeadMaterials(model.root);
     return {
       root,
       haloGroup,
-      haloMesh,
-      auraMesh,
+      headModelRoot: model.root,
+      headMats,
+      spinParts: model.spinParts,
       sparks,
       beamGroup,
       beamOuter,
@@ -207,14 +251,16 @@ export class TetherView {
       endKnot,
       haloRipple,
       targetRipple,
-      haloMat,
-      auraMat,
       sparkMat,
       beamMat,
       coreMat,
+      knotMat,
       haloRippleMat,
       targetRippleMat,
       baseBeamHex: pal.beam,
+      baseCoreHex: pal.core,
+      baseKnotHex: pal.knot,
+      hotColor: new THREE.Color(pal.hot),
       wasLatched: false,
       rippleAge: -1,
       sparkAngle: 0,
@@ -316,19 +362,32 @@ export class TetherView {
         const knotPulse = this.reducedMotion ? 0 : 0.25 * Math.sin(t * 18);
         v.endKnot.scale.setScalar(0.85 + tension * 0.45 + knotPulse);
 
-        // Shift beam colour smoothly toward incandescent gold-white as tension approaches Slingshot peak.
-        v.beamMat.color.setHex(v.baseBeamHex).lerp(_beamHotCol, tension * 0.85);
+        // Shift beam/core/knot smoothly toward the skin's incandescent hot colour as tension peaks.
+        v.beamMat.color.setHex(v.baseBeamHex).lerp(v.hotColor, tension * 0.85);
+        v.coreMat.color.setHex(v.baseCoreHex).lerp(v.hotColor, tension * 0.35);
+        v.knotMat.color.setHex(v.baseKnotHex).lerp(v.hotColor, tension * 0.22);
         v.beamMat.opacity = (0.62 + 0.34 * tension) * opacity;
         v.coreMat.opacity = 0.95 * opacity;
+        v.knotMat.opacity = 0.95 * opacity;
       } else {
         v.beamGroup.visible = false;
         v.beamMat.color.setHex(v.baseBeamHex);
+        v.coreMat.color.setHex(v.baseCoreHex);
+        v.knotMat.color.setHex(v.baseKnotHex);
       }
 
       v.haloGroup.position.set(ax, ay, 0.25);
       v.haloGroup.scale.setScalar(scale);
-      v.haloMesh.rotation.z = (this.reducedMotion ? 0 : t * 3.4) + a.id;
-      v.auraMesh.rotation.z = this.reducedMotion ? 0 : -t * 1.8;
+      for (const part of v.spinParts) {
+        const dir = typeof part.userData.spinDir === 'number' ? part.userData.spinDir : 1;
+        part.rotation.z = this.reducedMotion ? 0 : dir * (t * 3.4) + a.id * dir;
+      }
+      for (const entry of v.headMats) {
+        if (!entry.mat.transparent) continue;
+        const nextOpacity = entry.baseOpacity * opacity;
+        entry.mat.opacity = nextOpacity;
+        entry.mat.depthWrite = entry.baseDepthWrite && nextOpacity >= 0.99;
+      }
 
       const sparkSpeed = this.reducedMotion ? 1.5 : 4.5 + tension * 6.0;
       v.sparkAngle += dt * sparkSpeed;
@@ -368,8 +427,6 @@ export class TetherView {
         if (v.rippleAge >= RIPPLE_DURATION) v.rippleAge = -1;
       }
 
-      v.haloMat.opacity = opacity;
-      v.auraMat.opacity = 0.34 * opacity;
       v.sparkMat.opacity = 0.95 * opacity;
     }
 
@@ -381,14 +438,20 @@ export class TetherView {
     }
   }
 
+  private disposeMaterials(root: THREE.Object3D) {
+    const mats = new Set<THREE.Material>();
+    root.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of list) mats.add(mat);
+    });
+    for (const mat of mats) mat.dispose();
+  }
+
   private disposeAnchor(v: TetherParts) {
-    v.haloMat.dispose();
-    v.auraMat.dispose();
-    v.sparkMat.dispose();
-    v.beamMat.dispose();
-    v.coreMat.dispose();
-    v.haloRippleMat.dispose();
-    v.targetRippleMat.dispose();
+    // Every material inside the anchor root is per-anchor (own beam/spark/ripple mats + fresh head mats).
+    this.disposeMaterials(v.root);
     this.parent.remove(v.root);
   }
 

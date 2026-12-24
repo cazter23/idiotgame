@@ -1,6 +1,6 @@
 import * as THREE from 'three';
 import type { ShrineMonumentId } from '../../sim/citations';
-import { makeContactShadow, part, toon } from '../materials';
+import { makeContactShadow, part, toon, toonRamp } from '../materials';
 import { COLORS, facet } from './shared';
 
 export interface ShrineBiomePalette {
@@ -72,6 +72,33 @@ const MONUMENT_GEO = {
   neonCore: new THREE.OctahedronGeometry(0.072, 0),
   bulb: new THREE.SphereGeometry(0.036, 8, 6),
 
+  // Tiki Torch Shrine
+  tikiPlinth: new THREE.BoxGeometry(0.82, 0.14, 0.58),
+  tikiColumnBase: new THREE.CylinderGeometry(0.28, 0.33, 0.34, 8),
+  tikiColumnMid: new THREE.CylinderGeometry(0.23, 0.27, 0.42, 8),
+  tikiHead: new THREE.BoxGeometry(0.46, 0.4, 0.36),
+  tikiBrow: new THREE.BoxGeometry(0.52, 0.09, 0.4),
+  tikiNose: new THREE.BoxGeometry(0.12, 0.18, 0.1),
+  tikiMouth: new THREE.BoxGeometry(0.28, 0.11, 0.06),
+  tikiTeeth: new THREE.BoxGeometry(0.22, 0.045, 0.03),
+  tikiEye: new THREE.BoxGeometry(0.12, 0.07, 0.05),
+  tikiFireBowl: new THREE.CylinderGeometry(0.3, 0.2, 0.18, 12),
+  tikiBowlRim: new THREE.TorusGeometry(0.29, 0.036, 6, 16),
+  tikiLeaf: new THREE.ConeGeometry(0.12, 0.34, 6),
+  tikiPetal: new THREE.SphereGeometry(0.065, 8, 6),
+  tikiPetalCenter: new THREE.SphereGeometry(0.045, 8, 6),
+  tikiFeather: new THREE.ConeGeometry(0.055, 0.28, 5),
+
+  // Retro Lava Lamp
+  lampBase: new THREE.CylinderGeometry(0.28, 0.34, 0.2, 16),
+  lampBaseTrim: new THREE.TorusGeometry(0.3, 0.028, 6, 20),
+  lampCap: new THREE.CylinderGeometry(0.22, 0.26, 0.16, 16),
+  lampCapTop: new THREE.CylinderGeometry(0.17, 0.2, 0.06, 14),
+  lampGlass: new THREE.CylinderGeometry(0.16, 0.28, 0.95, 16, 1, true),
+  lampWaxBig: new THREE.SphereGeometry(0.17, 12, 9),
+  lampWaxMid: new THREE.SphereGeometry(0.11, 10, 8),
+  lampWaxSmall: new THREE.SphereGeometry(0.075, 10, 7),
+
   // Golden Gary Statue (Trophy)
   marbleBase: new THREE.BoxGeometry(0.96, 0.18, 0.64),
   goldTrim: new THREE.BoxGeometry(0.82, 0.09, 0.54),
@@ -87,6 +114,15 @@ const MONUMENT_GEO = {
   statueHead: new THREE.SphereGeometry(0.165, 12, 10),
   statueHalo: new THREE.TorusGeometry(0.22, 0.032, 8, 22),
 };
+
+const LAVA_GLASS_MAT = new THREE.MeshToonMaterial({
+  color: 0xff944d,
+  emissive: 0x4a1c08,
+  gradientMap: toonRamp,
+  transparent: true,
+  opacity: 0.42,
+  depthWrite: false,
+});
 
 function addMountsAndDevotion(
   g: THREE.Group,
@@ -438,6 +474,168 @@ function buildNeonHaloMonument(tier: ShrineTier): THREE.Group {
   return g;
 }
 
+function buildTikiAltarMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.56, 0.42);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Dark stacked basalt tiki plinth & carved column.
+  const plinth = part(MONUMENT_GEO.tikiPlinth, gilded ? 0xffc532 : 0x5e5058, { outline: 0.02 });
+  plinth.position.y = 0.075;
+  const columnBase = part(MONUMENT_GEO.tikiColumnBase, 0x4a4048, { outline: 0.022 });
+  columnBase.position.y = 0.32;
+  const columnMid = part(MONUMENT_GEO.tikiColumnMid, 0x5e5058, { outline: 0.022 });
+  columnMid.position.y = 0.68;
+  g.add(plinth, columnBase, columnMid);
+
+  // Carved tiki head with expressive glowing ember eyes.
+  const head = part(MONUMENT_GEO.tikiHead, 0x4a4048, { outline: 0.024 });
+  head.position.y = 1.07;
+  const brow = part(MONUMENT_GEO.tikiBrow, 0x5e5058, { outline: 0.018 });
+  brow.position.set(0, 1.19, 0.02);
+  const nose = part(MONUMENT_GEO.tikiNose, 0x3c333c, { outline: 0.014 });
+  nose.position.set(0, 1.07, 0.21);
+  const mouth = part(MONUMENT_GEO.tikiMouth, 0x2b2330, { outline: 0.014 });
+  mouth.position.set(0, 0.94, 0.185);
+  const teeth = new THREE.Mesh(MONUMENT_GEO.tikiTeeth, toon(0xfff3d6, { emissive: 0x3a2c12 }));
+  teeth.position.set(0, 0.94, 0.22);
+  g.add(head, brow, nose, mouth, teeth);
+  for (const side of [-1, 1] as const) {
+    const eye = part(MONUMENT_GEO.tikiEye, 0xff9c38, { outline: 0.012, emissive: 0xd94814, castShadow: false });
+    eye.position.set(side * 0.11, 1.1, 0.185);
+    g.add(eye);
+    const cheekStripe = part(MONUMENT_GEO.tikiTeeth, gilded ? 0xffc532 : 0x2ea85e, {
+      outline: false,
+      emissive: gilded ? 0x6b4100 : 0x0b3f24,
+      castShadow: false,
+    });
+    cheekStripe.position.set(side * 0.18, 1.02, 0.18);
+    cheekStripe.rotation.z = side * 0.4;
+    cheekStripe.scale.set(0.28, 1.4, 0.5);
+    g.add(cheekStripe);
+  }
+
+  // Leafy tropical collar + bright hibiscus blossoms around the base.
+  for (let i = 0; i < 7; i++) {
+    const a = (i / 7) * Math.PI * 2 + 0.2;
+    const leaf = part(MONUMENT_GEO.tikiLeaf, i % 2 === 0 ? 0x2ea85e : 0x1f7f44, { outline: 0.014 });
+    leaf.position.set(Math.cos(a) * 0.34, 0.22, Math.sin(a) * 0.24);
+    leaf.rotation.set(Math.sin(a) * 0.75, a, -Math.cos(a) * 0.75);
+    leaf.scale.set(0.95, 0.9, 0.55);
+    g.add(leaf);
+  }
+  for (const [bx, bz] of [[-0.34, 0.16], [0.36, 0.1]] as const) {
+    const blossom = new THREE.Group();
+    blossom.position.set(bx, 0.27, bz);
+    for (let i = 0; i < 5; i++) {
+      const a = (i / 5) * Math.PI * 2;
+      const petal = part(MONUMENT_GEO.tikiPetal, 0xff5e7e, { outline: 0.01, castShadow: false });
+      petal.position.set(Math.cos(a) * 0.07, 0, Math.sin(a) * 0.07);
+      petal.scale.set(0.85, 0.35, 1.1);
+      petal.rotation.y = -a;
+      blossom.add(petal);
+    }
+    const center = part(MONUMENT_GEO.tikiPetalCenter, 0xffd24a, { outline: 0.008, castShadow: false });
+    center.position.y = 0.04;
+    center.scale.y = 0.7;
+    blossom.add(center);
+    blossom.rotation.y = bx * 0.5;
+    g.add(blossom);
+  }
+
+  // Stone jungle fire bowl crowning the totem with animated flame.
+  const bowl = part(MONUMENT_GEO.tikiFireBowl, 0x5e5058, { outline: 0.02 });
+  bowl.position.y = 1.4;
+  const rim = part(MONUMENT_GEO.tikiBowlRim, gilded ? 0xffc532 : 0x7a3b22, {
+    outline: 0.014,
+    emissive: gilded ? 0x6b4100 : 0x3a1408,
+  });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 1.48;
+  g.add(bowl, rim);
+  for (const [fx, fz, col] of [[-0.25, 0.08, 0x2ea85e], [0.24, -0.04, 0x2ea85e]] as const) {
+    const feather = part(MONUMENT_GEO.tikiFeather, col, { outline: 0.012, castShadow: false });
+    feather.position.set(fx, 1.54, fz);
+    feather.rotation.z = fx > 0 ? -0.48 : 0.48;
+    feather.scale.set(0.8, 0.9, 0.65);
+    g.add(feather);
+  }
+  const flame = new THREE.Group();
+  flame.name = 'flame';
+  flame.position.set(0, 1.48, 0);
+  const outer = new THREE.Mesh(MONUMENT_GEO.flameOuter, toon(0xff8a1f, { emissive: 0xff5200 }));
+  outer.position.y = 0.28;
+  const mid = new THREE.Mesh(MONUMENT_GEO.flameMid, toon(0xffcb38, { emissive: 0xff9d00 }));
+  mid.position.set(0.02, 0.22, 0.03);
+  const core = new THREE.Mesh(MONUMENT_GEO.flameCore, toon(0xfff6b8, { emissive: 0xffd94a }));
+  core.position.set(-0.02, 0.15, 0.05);
+  flame.add(outer, mid, core);
+  g.add(flame);
+
+  addMountsAndDevotion(g, [0.5, 1.18, 0.04], [0, 1.42, 0.18], tier, 2.06, 2.18);
+  return g;
+}
+
+function buildMagmaLampMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.52, 0.4);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Brushed-chrome weighted base & top cap sandwiching the warm glass cone.
+  const base = part(MONUMENT_GEO.lampBase, gilded ? 0xffc532 : 0xc8d2de, { outline: 0.022, emissive: 0x2a3038 });
+  base.position.y = 0.11;
+  const baseTrim = part(MONUMENT_GEO.lampBaseTrim, 0x9aa6b8, { outline: 0.014, emissive: 0x1a2028 });
+  baseTrim.rotation.x = Math.PI / 2;
+  baseTrim.position.y = 0.21;
+  g.add(base, baseTrim);
+
+  const glass = new THREE.Mesh(MONUMENT_GEO.lampGlass, LAVA_GLASS_MAT);
+  glass.position.y = 0.72;
+  glass.castShadow = false;
+  glass.renderOrder = 2;
+  g.add(glass);
+
+  const cap = part(MONUMENT_GEO.lampCap, 0xc8d2de, { outline: 0.022, emissive: 0x2a3038 });
+  cap.position.y = 1.26;
+  const capTop = part(MONUMENT_GEO.lampCapTop, 0x9aa6b8, { outline: 0.016, emissive: 0x1a2028 });
+  capTop.position.y = 1.38;
+  const capVent = part(MONUMENT_GEO.lampBaseTrim, 0x9aa6b8, { outline: 0.012, emissive: 0x1a2028 });
+  capVent.rotation.x = Math.PI / 2;
+  capVent.position.y = 1.22;
+  capVent.scale.setScalar(0.78);
+  g.add(cap, capTop, capVent);
+
+  // 3 glowing molten wax blobs inside the glass, gently bobbed vertically by WorldView (not Z-spun as a pinwheel).
+  const lavaWax = new THREE.Group();
+  lavaWax.name = 'lavaWax';
+  lavaWax.position.y = 0.24;
+  const hotWax = toon(0xff5a14, { emissive: 0xe83f08 });
+  const goldWax = toon(0xffd24a, { emissive: 0x9a5a00 });
+  const blobA = new THREE.Mesh(MONUMENT_GEO.lampWaxBig, hotWax);
+  blobA.position.set(0, 0.13, 0.02);
+  blobA.scale.set(1.05, 0.78, 1.0);
+  blobA.userData.baseY = 0.13;
+  const blobB = new THREE.Mesh(MONUMENT_GEO.lampWaxMid, goldWax);
+  blobB.position.set(0.04, 0.44, 0.02);
+  blobB.scale.set(1.1, 0.9, 1.0);
+  blobB.userData.baseY = 0.44;
+  const blobC = new THREE.Mesh(MONUMENT_GEO.lampWaxSmall, hotWax);
+  blobC.position.set(-0.03, 0.71, 0.02);
+  blobC.scale.set(1.15, 0.9, 1.0);
+  blobC.userData.baseY = 0.71;
+  lavaWax.add(blobA, blobB, blobC);
+  g.add(lavaWax);
+
+  addMountsAndDevotion(g, [0.46, 1.16, 0.04], [0, 0.62, 0.22], tier, 1.64, 1.76);
+  return g;
+}
+
 function buildGoldenGaryMonument(tier: ShrineTier): THREE.Group {
   const g = new THREE.Group();
 
@@ -548,6 +746,10 @@ export function buildShrineMonument(
       return buildWatercoolerMonument(tier);
     case 'neonhalo':
       return buildNeonHaloMonument(tier);
+    case 'tikiAltar':
+      return buildTikiAltarMonument(tier);
+    case 'magmaLamp':
+      return buildMagmaLampMonument(tier);
     case 'goldengary':
       return buildGoldenGaryMonument(tier);
   }

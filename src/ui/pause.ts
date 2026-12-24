@@ -1,6 +1,5 @@
 import './pause.css';
 import './levels.css';
-import './wardrobe.css';
 import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
@@ -16,12 +15,13 @@ import {
   type NimbusSkinId,
   type PowerFxId,
   type ShrineMonumentId,
+  type TetherSkinId,
 } from '../sim/citations';
 import { CareerStore } from './career-store';
 import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
-import { WardrobeView, type PowerSkinSubtab } from './wardrobe-view';
-import { LevelLoadingOverlay } from './level-loading';
+import type { WardrobeView, PowerSkinSubtab } from './wardrobe-view';
+import type { LevelLoadingOverlay } from './level-loading';
 import {
   LAST_LEVEL_STORAGE_KEY,
   LAST_MODE_STORAGE_KEY,
@@ -113,13 +113,14 @@ interface PauseHooks {
   onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim: boolean, active: boolean) => void;
+  onPreviewTetherSkin?: (skinId: TetherSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewShrine?: (shrineId: ShrineMonumentId | null, active: boolean) => void;
   onCelebrateLocker?: (kind: 'equip' | 'buy') => void;
   onPoseGary?: () => void;
   onTestPowerFx?: (fxId: PowerFxId) => void;
   onTestPowerSkin?: (
     subtab: Exclude<PowerSkinSubtab, 'gust'>,
-    skinId: EarthSkinId | BoulderSkinId | NimbusSkinId,
+    skinId: EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId,
   ) => void;
   onPrestigeHighlight?: (active: boolean) => void;
 }
@@ -174,6 +175,7 @@ export class Pause {
   private readonly levels: LevelsView;
   private readonly challengesView: ChallengesView;
   private loadingOverlay: LevelLoadingOverlay | null = null;
+  private levelLoadingModPromise: Promise<typeof import('./level-loading')> | null = null;
   private loadSeq = 0;
   private readonly settingsPanel: SettingsPanel;
   private readonly views: Record<MenuView, HTMLElement>;
@@ -183,7 +185,11 @@ export class Pause {
   private returnFromWardrobe: 'title' | 'summary' = 'title';
   private wardrobeOnTitle = false;
   private readonly titleWardrobeBtn: HTMLButtonElement;
-  private readonly wardrobe: WardrobeView;
+  private readonly wardrobeHost: HTMLElement;
+  private wardrobe: WardrobeView | null = null;
+  private wardrobeModPromise: Promise<typeof import('./wardrobe-view')> | null = null;
+  private wardrobeInitPromise: Promise<WardrobeView> | null = null;
+  private wardrobeOpenSeq = 0;
   private titleIntroDone = false;
   private titleVisible = false;
 
@@ -263,42 +269,8 @@ export class Pause {
     const settingsView = this.buildSettingsView(isTouch);
     this.settingsPanel = settingsView.panel;
     const wardrobeView = el('div', 'wardrobe-view', this.panel);
-    this.wardrobe = new WardrobeView(wardrobeView, this.career, {
-      onPreview: (skinId) =>
-        this.hooks.onPreviewSkin?.(skinId, this.wardrobe.isOpen && this.wardrobeOnTitle),
-      onBack: () => this.set(this.returnFromWardrobe),
-      getSprintRecords: () => this.getAllSprintBests(),
-      onCue: (cue) => this.hooks.onCue(cue),
-      prefersReducedMotion: () => this.isReducedMotion(),
-      hasStage: () => this.wardrobeOnTitle,
-      onPreviewPowerFx: (fxId, fireDemo) =>
-        this.hooks.onPreviewPowerFx?.(fxId, Boolean(fireDemo), this.wardrobe.isOpen && this.wardrobeOnTitle),
-      onPreviewEarthSkin: (skinId, triggerAnim) =>
-        this.hooks.onPreviewEarthSkin?.(skinId, Boolean(triggerAnim), this.wardrobe.isOpen && this.wardrobeOnTitle),
-      onPreviewBoulderSkin: (skinId, triggerAnim) =>
-        this.hooks.onPreviewBoulderSkin?.(skinId, Boolean(triggerAnim), this.wardrobe.isOpen && this.wardrobeOnTitle),
-      onPreviewNimbusSkin: (skinId, triggerAnim) =>
-        this.hooks.onPreviewNimbusSkin?.(skinId, Boolean(triggerAnim), this.wardrobe.isOpen && this.wardrobeOnTitle),
-      onPreviewShrine: (shrineId) =>
-        this.hooks.onPreviewShrine?.(shrineId, this.wardrobe.isOpen && this.wardrobeOnTitle),
-      onCelebrate: (kind) => {
-        if (this.wardrobeOnTitle) this.hooks.onCelebrateLocker?.(kind);
-      },
-      onPoseGary: () => {
-        if (this.wardrobeOnTitle) this.hooks.onPoseGary?.();
-      },
-      onTestPowerFx: (fxId) => {
-        if (this.wardrobeOnTitle) this.hooks.onTestPowerFx?.(fxId);
-      },
-      onTestPowerSkin: (subtab, skinId) => {
-        if (this.wardrobeOnTitle) {
-          this.hooks.onTestPowerSkin?.(subtab, skinId as EarthSkinId | BoulderSkinId | NimbusSkinId);
-        }
-      },
-      onPrestigeHighlight: (active) => {
-        if (this.wardrobeOnTitle || !active) this.hooks.onPrestigeHighlight?.(active);
-      },
-    });
+    this.wardrobeHost = wardrobeView;
+    const wardrobePlaceholderBack = this.renderWardrobePlaceholder();
 
     this.views = {
       menu: pause.view,
@@ -316,7 +288,7 @@ export class Pause {
       challenges: this.challengesView.backButton,
       settings: this.settingsPanel.backButton,
       summary: this.againBtn,
-      wardrobe: this.wardrobe.backButton,
+      wardrobe: wardrobePlaceholderBack,
     };
 
     const savedMode = parseSavedMode(readStored(LAST_MODE_STORAGE_KEY));
@@ -346,6 +318,126 @@ export class Pause {
     this.titleIntroDone = !showTitle;
     if (showTitle) this.set('title');
     else this.render();
+    if (showTitle && typeof requestIdleCallback === 'function') {
+      requestIdleCallback(() => {
+        void this.loadWardrobeModule().catch(() => {});
+        void this.loadLevelLoadingModule().catch(() => {});
+      });
+    }
+  }
+
+  private renderWardrobePlaceholder(failed = false): HTMLButtonElement {
+    this.wardrobeHost.replaceChildren();
+    const head = el('div', 'wardrobe-head', this.wardrobeHost);
+    const back = action(head, 'Back', () => this.set(this.returnFromWardrobe));
+    const status = el('p', 'pause-note', this.wardrobeHost);
+    status.textContent = failed ? 'Couldn’t load Locker.' : 'Loading Locker…';
+    if (failed) {
+      action(this.wardrobeHost, 'Retry', () => this.openLazyWardrobe());
+    }
+    return back;
+  }
+
+  private openLazyWardrobe() {
+    const seq = ++this.wardrobeOpenSeq;
+    this.firstButton.wardrobe = this.renderWardrobePlaceholder(false);
+    void this.ensureWardrobe().then(
+      (view) => {
+        if (this.state === 'wardrobe' && seq === this.wardrobeOpenSeq && !view.isOpen) {
+          view.show();
+          view.backButton.focus({ preventScroll: true });
+        }
+      },
+      () => {
+        if (this.state === 'wardrobe' && seq === this.wardrobeOpenSeq && !this.wardrobe) {
+          const back = this.renderWardrobePlaceholder(true);
+          this.firstButton.wardrobe = back;
+          back.focus({ preventScroll: true });
+        }
+      },
+    );
+  }
+
+  private loadWardrobeModule(): Promise<typeof import('./wardrobe-view')> {
+    if (!this.wardrobeModPromise) {
+      this.wardrobeModPromise = import('./wardrobe-view').catch((err) => {
+        this.wardrobeModPromise = null;
+        throw err;
+      });
+    }
+    return this.wardrobeModPromise;
+  }
+
+  private loadLevelLoadingModule(): Promise<typeof import('./level-loading')> {
+    if (!this.levelLoadingModPromise) {
+      this.levelLoadingModPromise = import('./level-loading').catch((err) => {
+        this.levelLoadingModPromise = null;
+        throw err;
+      });
+    }
+    return this.levelLoadingModPromise;
+  }
+
+  private ensureWardrobe(): Promise<WardrobeView> {
+    if (this.wardrobe) return Promise.resolve(this.wardrobe);
+    if (!this.wardrobeInitPromise) {
+      this.wardrobeInitPromise = this.loadWardrobeModule().then(({ WardrobeView }) => {
+        this.wardrobeHost.replaceChildren();
+        const view = new WardrobeView(this.wardrobeHost, this.career, {
+          onPreview: (skinId) =>
+            this.hooks.onPreviewSkin?.(skinId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onBack: () => this.set(this.returnFromWardrobe),
+          getSprintRecords: () => this.getAllSprintBests(),
+          onCue: (cue) => this.hooks.onCue(cue),
+          prefersReducedMotion: () => this.isReducedMotion(),
+          hasStage: () => this.wardrobeOnTitle,
+          onPreviewPowerFx: (fxId, fireDemo) =>
+            this.hooks.onPreviewPowerFx?.(fxId, Boolean(fireDemo), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewEarthSkin: (skinId, triggerAnim) =>
+            this.hooks.onPreviewEarthSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewBoulderSkin: (skinId, triggerAnim) =>
+            this.hooks.onPreviewBoulderSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewNimbusSkin: (skinId, triggerAnim) =>
+            this.hooks.onPreviewNimbusSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewTetherSkin: (skinId, triggerAnim) =>
+            this.hooks.onPreviewTetherSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewShrine: (shrineId) =>
+            this.hooks.onPreviewShrine?.(shrineId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onCelebrate: (kind) => {
+            if (this.wardrobeOnTitle) this.hooks.onCelebrateLocker?.(kind);
+          },
+          onPoseGary: () => {
+            if (this.wardrobeOnTitle) this.hooks.onPoseGary?.();
+          },
+          onTestPowerFx: (fxId) => {
+            if (this.wardrobeOnTitle) this.hooks.onTestPowerFx?.(fxId);
+          },
+          onTestPowerSkin: (subtab, skinId) => {
+            if (this.wardrobeOnTitle) {
+              this.hooks.onTestPowerSkin?.(
+                subtab,
+                skinId as EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId,
+              );
+            }
+          },
+          onPrestigeHighlight: (active) => {
+            if (this.wardrobeOnTitle || !active) this.hooks.onPrestigeHighlight?.(active);
+          },
+        });
+        this.wardrobe = view;
+        this.firstButton.wardrobe = view.backButton;
+        return view;
+      }).catch((err) => {
+        this.wardrobeInitPromise = null;
+        throw err;
+      });
+    }
+    return this.wardrobeInitPromise;
+  }
+
+  /** Resolves once the lazy-loaded Supply Locker chunk has finished mounting. */
+  whenWardrobeReady(): Promise<WardrobeView> {
+    return this.ensureWardrobe();
   }
 
   private buildChrome(isTouch: boolean): PauseChrome {
@@ -412,6 +504,11 @@ export class Pause {
     const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
     const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title'));
     wardrobe.classList.add('title-wardrobe-btn');
+    const prefetchWardrobe = () => {
+      void this.loadWardrobeModule().catch(() => {});
+    };
+    wardrobe.addEventListener('pointerenter', prefetchWardrobe, { once: true });
+    wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
     action(actions, 'Settings', () => this.openSettings());
     return { view, start, wardrobe };
   }
@@ -442,7 +539,9 @@ export class Pause {
       this.levels.setSelectionState({ levelId: next.id, clearSwap: true });
       saveLastLevel(next.id);
       this.syncLevelPicker();
-      void this.openLoading(next.id, { ...this.selected });
+      void this.openLoading(next.id, { ...this.selected }).catch((err) => {
+        console.error('Failed to open mountain loading screen:', err);
+      });
     });
     nextLevelBtn.hidden = true;
     const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart(), true);
@@ -589,6 +688,7 @@ export class Pause {
       });
     }
     this.syncLevelPicker();
+    void this.loadLevelLoadingModule().catch(() => {});
     this.set('levels');
   }
 
@@ -805,6 +905,18 @@ export class Pause {
     const seq = ++this.loadSeq;
 
     const activeLoadout = this.getLoadout(resolvedId);
+    let LevelLoadingOverlay: (typeof import('./level-loading'))['LevelLoadingOverlay'];
+    try {
+      ({ LevelLoadingOverlay } = await this.loadLevelLoadingModule());
+    } catch (err) {
+      if (seq === this.loadSeq) {
+        this.menu.inert = false;
+        this.starting = false;
+        if (this.state !== 'levels') this.set('levels');
+      }
+      throw err;
+    }
+    if (seq !== this.loadSeq) return;
     const overlay = new LevelLoadingOverlay(this.container, {
       entry,
       isReducedMotion: () => this.isReducedMotion(),
@@ -872,7 +984,9 @@ export class Pause {
 
   private start() {
     if (this.starting) return;
-    void this.openLoading(this.levels.getSelectedLevelId(), { ...this.selected });
+    void this.openLoading(this.levels.getSelectedLevelId(), { ...this.selected }).catch((err) => {
+      console.error('Failed to open mountain loading screen:', err);
+    });
   }
 
   resume(silent = false) {
@@ -1122,7 +1236,10 @@ export class Pause {
   private set(state: PauseState, silent = false) {
     if (state === this.state) return;
     if (this.state === 'settings') this.settingsPanel.onClose();
-    if (this.state === 'wardrobe') this.wardrobe.close();
+    if (this.state === 'wardrobe') {
+      ++this.wardrobeOpenSeq;
+      this.wardrobe?.close();
+    }
     if (!this.starting && !silent) {
       if (state === 'summary') this.hooks.onCue('stamp');
       else if (state === 'running' && this.state === 'summary') this.hooks.onCue('start');
@@ -1135,7 +1252,13 @@ export class Pause {
     }
     this.state = state;
     if (state === 'settings') this.settingsPanel.onOpen();
-    if (state === 'wardrobe') this.wardrobe.show();
+    if (state === 'wardrobe') {
+      if (this.wardrobe) {
+        this.wardrobe.show();
+      } else {
+        this.openLazyWardrobe();
+      }
+    }
     if (state === 'levels' || state === 'title' || state === 'challenges') this.syncLevelPicker();
     this.render();
     if (this.paused !== wasPaused || this.audioMode !== wasMode) {

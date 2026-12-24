@@ -97,11 +97,20 @@ test('ALL_POWERS is the single source of truth across sim, power-meta, run-recor
   assert.deepEqual(parsedSprint.tutorial?.loadout, validLoadout);
   assert.equal(parsedSprint.bad?.loadout, undefined);
 
-  // Verify src/render/** stays completely free of src/ui/** imports.
+  // Verify src/render/** stays completely free of src/ui/** imports, and src/ui/** has zero runtime imports from src/render/**.
   const renderDir = new URL('../src/render/', import.meta.url).pathname;
   for (const file of walkTsFiles(renderDir)) {
     const src = readFileSync(file, 'utf8');
     assert.doesNotMatch(src, /from\s+['"][^'"]*\/ui\//, `${file} must not import from src/ui/**`);
+  }
+  const uiDir = new URL('../src/ui/', import.meta.url).pathname;
+  for (const file of walkTsFiles(uiDir)) {
+    const src = readFileSync(file, 'utf8');
+    assert.doesNotMatch(
+      src,
+      /^\s*import\s+(?!type\b)[^;]*from\s+['"][^'"]*\/render\//m,
+      `${file} must not runtime-import src/render/** (use src/sim/** metadata or import type)`,
+    );
   }
 
   // Verify run-records.ts and level-select.ts import ALL_POWERS instead of duplicating power lists.

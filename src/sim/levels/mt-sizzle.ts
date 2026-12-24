@@ -59,7 +59,7 @@ const INTRO_MEMOS: TutorialStepDef[] = [
   {
     id: 'mts-tether',
     title: 'Halo Tether',
-    desktop: 'Cast a **Halo Tether** above Gary to yoink & swing him across lava — or combine with a forward **Gust** for a **Slingshot**!',
+    desktop: 'Press **{tether}{tetherMouse}** above Gary to swing him across lava — or combine with a forward **Gust** for a **Slingshot**!',
     touch: 'Tap **Tether** above Gary to swing him across lava — or swipe a forward **Gust** for a **Slingshot**!',
     highlight: 'tether',
     trigger: { kind: 'range', minX: 780, maxX: 1360 },

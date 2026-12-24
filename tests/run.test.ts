@@ -73,9 +73,14 @@ test('when he dies up on a pillar, his grave goes on the ground under him, not i
   const sim = mountain(300);
   ticks(sim, 30);
   const g = sim.gary;
-  g.setState('pray', sim.now);
   sim.powers.raiseEarth(g.x, g.y - 150);
-  ticks(sim, 70);
+  const pillar = sim.powers.pillars[0];
+  assert.ok(pillar);
+  run(sim, 1, () => pillar.phase === 'hold');
+  assert.equal(pillar.phase, 'hold');
+  // Settle Gary on top of the finished pillar so the new rising springboard vault doesn't launch him off it.
+  g.teleportTo(pillar.x, pillar.body.bounds.min.y - GARY.radius - 2, sim.now);
+  ticks(sim, 10);
   assert.ok(sim.terrain.heightAt(g.x) - g.y > 100, 'he should be up on the pillar');
   g.setState('pray', sim.now);
   sim.powers.energy = 100;

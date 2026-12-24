@@ -1,4 +1,4 @@
-import { SKIN_RECIPES, getSkinSwatch, type HatIconKind, type SkinRecipe, type SkinSwatch } from '../render/gary-skins';
+import { GARY_SKIN_META, getSkinSwatch, type HatIconKind, type SkinSwatch } from '../sim/gary-skin-meta';
 import type { GarySkinId } from '../sim/citations';
 import type { GameMode, LevelEntry, MountainPosterTheme } from '../sim/level';
 import { renderSkinHatParts } from './wardrobe-icons';
@@ -12,7 +12,7 @@ export interface LevelPosterOptions {
 interface GaryLook {
   readonly skinId: GarySkinId;
   readonly swatch: SkinSwatch;
-  readonly recipe: SkinRecipe;
+  readonly hatIcon: HatIconKind;
 }
 
 interface PosterContext {
@@ -114,6 +114,8 @@ const POSTER_HAT_FIT: Record<HatIconKind, { dy: number; scale: number }> = {
   crashHelmet: { dy: -19.5, scale: 1.48 },
   hardHat: { dy: -20.5, scale: 1.46 },
   stuntHelmet: { dy: -19.5, scale: 1.48 },
+  pithHelmet: { dy: -20.5, scale: 1.48 },
+  tikiHeadband: { dy: -20.5, scale: 1.46 },
   halo: { dy: -21, scale: 1.48 },
   bucket: { dy: -20, scale: 1.42 },
   wizard: { dy: -20.5, scale: 1.42 },
@@ -139,7 +141,7 @@ function posterBeekeeperHat(swatch: SkinSwatch, headCx: number, headCy: number, 
 
 /** Fit the equipped skin's headwear snugly onto Gary's head center (headCx, headCy). */
 function hatOnHead(look: GaryLook, headCx: number, headCy: number, headScale = 1, rotate = 0): string {
-  const { hatIcon } = look.recipe;
+  const { hatIcon } = look;
   let hat: string;
   if (hatIcon === 'veil') {
     hat = posterBeekeeperHat(look.swatch, headCx, headCy, headScale);
@@ -1441,7 +1443,7 @@ export function renderLevelPoster(
   const look: GaryLook = {
     skinId,
     swatch: getSkinSwatch(skinId),
-    recipe: SKIN_RECIPES[skinId],
+    hatIcon: GARY_SKIN_META[skinId].hatIcon,
   };
   const ctx: PosterContext = {
     skinId,

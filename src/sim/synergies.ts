@@ -92,6 +92,7 @@ export interface SynergyContext {
   readonly peril: PerilState;
   readonly synergyCooldowns: SynergyCooldowns;
   hazardFor(body: Matter.Body): Hazard | undefined;
+  afterStep?(fn: () => void): void;
   emit(event: SimEvent): void;
   message(text: string, ms?: number): void;
   boostZeal(amount: number): void;
@@ -277,27 +278,67 @@ export function resolveGaryPillarContact(
     g.daze(now, false);
     if (now >= g.speech.until) g.say(g.line(LINES.startled), 1200, 'startled');
   } else if (ctx.powers.isRisingPillar(other)) {
-    g.ignoreImpactUntil = now + POWERS.earth.liftGraceMs;
+    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.earth.liftGraceMs);
     g.lastGodTouchAt = now;
     g.lastGodTouchKind = 'earth';
     g.react('earth', now);
+    const liftingFromTop = g.y <= other.bounds.min.y + GARY.radius * 0.5;
     if (ctx.won && started) {
       ctx.onSummitPowerTouch(false, 'earth');
       // Champion Podium Launch: raising a pillar under Gary at the summit vaults him skyward!
-      Matter.Body.setVelocity(g.body, {
-        x: g.body.velocity.x * 0.65,
-        y: Math.min(g.body.velocity.y, -13.8),
+      const podiumVx = g.body.velocity.x * 0.65;
+      const podiumVy = Math.min(g.body.velocity.y, -13.8);
+      Matter.Body.setVelocity(g.body, { x: podiumVx, y: podiumVy });
+      g.lastGroundAt = -1e9;
+      g.lastIceAt = -1e9;
+      g.onIce = false;
+      ctx.afterStep?.(() => {
+        if (!g.alive) return;
+        Matter.Body.setVelocity(g.body, { x: podiumVx, y: Math.min(g.body.velocity.y, podiumVy) });
+        g.lastGroundAt = -1e9;
+        g.lastIceAt = -1e9;
+        g.onIce = false;
       });
       ctx.onSummitGag?.('podiumLaunch', g.x, g.y);
     }
-    // Apply the gentle forward vault nudge once on initial top-lift contact (not every 60 Hz collisionActive tick).
-    const liftingFromTop = g.y <= other.bounds.min.y + GARY.radius * 0.5;
-    if (started && liftingFromTop && g.alive && g.facing > 0 && !safePillarStop) {
-      const boostedVx = Math.max(g.body.velocity.x, g.body.velocity.x + POWERS.earth.liftForwardBoost * 0.5);
-      Matter.Body.setVelocity(g.body, {
-        x: Math.min(SKILL.surfMaxSpeed, boostedVx),
-        y: g.body.velocity.y,
+    // Grounded springboard vault once on initial top-lift contact (never every 60 Hz collisionActive tick).
+    if (!ctx.won && started && liftingFromTop && g.alive && !safePillarStop) {
+      g.interruptPray(now);
+      const vx = g.facing > 0 && !g.engaging
+        ? Math.max(g.body.velocity.x, Math.min(SKILL.surfMaxSpeed, g.body.velocity.x + POWERS.earth.liftForwardBoost))
+        : g.body.velocity.x;
+      const vy = Math.min(g.body.velocity.y, -POWERS.earth.liftUpVel);
+      Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+      g.lastGroundAt = -1e9;
+      g.lastIceAt = -1e9;
+      g.onIce = false;
+      ctx.afterStep?.(() => {
+        if (!g.alive) return;
+        Matter.Body.setVelocity(g.body, { x: vx, y: Math.min(g.body.velocity.y, vy) });
+        g.lastGroundAt = -1e9;
+        g.lastIceAt = -1e9;
+        g.onIce = false;
       });
+    } else if (!ctx.won && !started && liftingFromTop && g.alive && !safePillarStop) {
+      // While the pillar rises faster than liftUpVel under Gary's boots, prevent its 0.9 static friction
+      // and grounded applyDrive from erasing his vault's forward arc (without compounding velocity).
+      const keepVx = g.facing > 0 && g.prevVel.x > GARY.walkSpeed ? g.prevVel.x : null;
+      const keepVy = g.prevVel.y < -3 ? -POWERS.earth.liftUpVel * 0.85 : null;
+      if (keepVx !== null || keepVy !== null) {
+        g.lastGroundAt = -1e9;
+        g.lastIceAt = -1e9;
+        g.onIce = false;
+        ctx.afterStep?.(() => {
+          if (!g.alive) return;
+          Matter.Body.setVelocity(g.body, {
+            x: keepVx !== null ? Math.max(g.body.velocity.x, keepVx) : g.body.velocity.x,
+            y: keepVy !== null ? Math.min(g.body.velocity.y, keepVy) : g.body.velocity.y,
+          });
+          g.lastGroundAt = -1e9;
+          g.lastIceAt = -1e9;
+          g.onIce = false;
+        });
+      }
     }
   }
 }
@@ -335,6 +376,8 @@ export function resolveGust(
     Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
     if (body === g.body) {
       if (ctx.won) ctx.onSummitPowerTouch(false, 'gust');
+      const prayInterruptLift = g.state === 'pray' && -dy >= 0.4 && dv >= 2.5;
+      if (dx >= SPRINT.tailwindMinDx || prayInterruptLift) g.interruptPray(now);
       const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
       g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
       g.waterGraceUntil = now + POND.gustGraceMs;
@@ -409,8 +452,13 @@ export function resolveGust(
         if (ctx.mode === 'sprint') ctx.boostZeal(POWERS.nimbus.alleyOopZealBonus);
         ctx.emit({ type: 'alleyOop', x: g.x, y: g.y });
       }
-      const tailwind = ctx.mode === 'sprint' && dx >= SPRINT.tailwindMinDx;
-      const dazeThreshold = surfStart ? SKILL.surfDazeSpeed : tailwind ? SPRINT.tailwindDazeSpeed : GARY.gustDazeSpeed;
+      const forwardPush = dx >= SPRINT.tailwindMinDx;
+      const tailwind = ctx.mode === 'sprint' && forwardPush;
+      const dazeThreshold = surfStart
+        ? SKILL.surfDazeSpeed
+        : forwardPush || prayInterruptLift
+          ? SPRINT.tailwindDazeSpeed
+          : GARY.gustDazeSpeed;
       let dazedByGust = false;
       if (!featherCatch && !alleyOop && !slingshot && dv > dazeThreshold) {
         dazedByGust = true;
@@ -540,6 +588,7 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
     if (paidNow && g.alive && now >= g.speech.until) g.say(g.line(LINES.clutch), 1400, 'thanks');
   }
 
+  g.interruptPray(now);
   pad.bouncedAt.set(g.body, now);
   pad.lastBounceAt = now;
   const nextVx = wasSurfing
@@ -760,6 +809,7 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
             g.target = null;
           }
           if (g.state === 'notice' || g.state === 'obsess') g.setState('wander', now);
+          g.interruptPray(now);
 
           g.lastGodTouchAt = now;
           g.lastGodTouchKind = 'tether';

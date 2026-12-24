@@ -1,6 +1,6 @@
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, TetherSkinId } from '../sim/citations';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { POWERS } from '../sim/config';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
@@ -285,6 +285,11 @@ export class Renderer {
   setNimbusSkin(id: NimbusSkinId) {
     this.fx.setNimbusSkin(id);
     this.world.setNimbusSkin(id);
+  }
+
+  setTetherSkin(id: TetherSkinId) {
+    this.fx.setTetherSkin(id);
+    this.world.setTetherSkin(id);
   }
 
   setShrineMonument(id: ShrineMonumentId) {

@@ -481,6 +481,7 @@ test('Pick a Mountain Loadout Picker swaps Spot powers, persists per mountain, a
   const climbBtn = byClass(levelsView, 'primary');
   assert.ok(climbBtn);
   climbBtn.trigger('click');
+  await new Promise<void>((resolve) => setTimeout(resolve, 0));
   assert.equal(startedLevelId, 'tutorial');
   assert.ok(startedLoadout?.includes('nimbus'));
   assert.equal(startedLoadout?.length, 3);

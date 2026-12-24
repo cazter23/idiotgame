@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, TetherSkinId } from '../sim/citations';
 import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
@@ -9,6 +9,7 @@ import {
   BOULDER_SKIN_FX,
   EARTH_SKIN_FX,
   NIMBUS_SKIN_FX,
+  TETHER_SKIN_FX,
   type SkinFxPalette,
 } from './models/power-cosmetics';
 
@@ -111,6 +112,7 @@ export class Fx {
   private earthSkinId: EarthSkinId = 'classic';
   private boulderSkinId: BoulderSkinId = 'classic';
   private nimbusSkinId: NimbusSkinId = 'classic';
+  private tetherSkinId: TetherSkinId = 'classic';
   private breathMesh: THREE.InstancedMesh;
   private breathSlots = Array.from({ length: BREATH_POOL }, () => ({
     active: false,
@@ -167,6 +169,10 @@ export class Fx {
 
   setNimbusSkin(id: NimbusSkinId) {
     this.nimbusSkinId = id;
+  }
+
+  setTetherSkin(id: TetherSkinId) {
+    this.tetherSkinId = id;
   }
 
   private acquirePuffMaterial(color: number) {
@@ -952,25 +958,43 @@ export class Fx {
         case 'tetherSpawn': {
           const tx = toX(e.x);
           const ty = toY(e.y);
-          const haloCol = getPowerFxRecipe(this.powerFxId).nimbus.halo;
+          const recipe = getPowerFxRecipe(this.powerFxId);
+          const skinFx = this.tetherSkinId !== 'classic' ? TETHER_SKIN_FX[this.tetherSkinId] : null;
+          const haloCol = skinFx ? skinFx.ring : recipe.nimbus.halo;
           this.spark(tx, ty, impactGeo, haloCol, 0, 0, 0, 0.34, 0, 1, 1, 0.5);
-          this.goldenRise(tx, ty, 4, 2.0);
+          if (skinFx) {
+            this.puff(tx, ty, 0.35, reducedMotionEnabled ? 2 : 4, skinFx.puff, 1.6);
+            const chipCount = reducedMotionEnabled ? 2 : 4;
+            for (let i = 0; i < chipCount; i++) {
+              const col = skinFx.chips[i % skinFx.chips.length];
+              this.spark(tx + (Math.random() - 0.5) * 0.6, ty + 0.08, chipGeo, col, (Math.random() - 0.5) * 1.8, 1.0 + Math.random() * 1.5, 6, 0.34);
+            }
+          } else {
+            this.goldenRise(tx, ty, 4, 2.0);
+          }
           break;
         }
         case 'tetherLatch': {
           const tx = toX(e.x);
           const ty = toY(e.y);
-          const haloCol = getPowerFxRecipe(this.powerFxId).nimbus.halo;
+          const recipe = getPowerFxRecipe(this.powerFxId);
+          const skinFx = this.tetherSkinId !== 'classic' ? TETHER_SKIN_FX[this.tetherSkinId] : null;
+          const haloCol = skinFx ? skinFx.ring : recipe.nimbus.halo;
           this.spark(tx, ty, impactGeo, haloCol, 0, 0, 0, 0.32, 0, 1.15, 1.15, 0.55);
-          this.puff(tx, ty, 0.3, reducedMotionEnabled ? 3 : 5, 0xfff3b0, 1.8);
+          this.puff(tx, ty, 0.3, reducedMotionEnabled ? 3 : 5, skinFx ? skinFx.puff : 0xfff3b0, 1.8);
           const sparkCount = reducedMotionEnabled ? 2 : 5;
           for (let i = 0; i < sparkCount; i++) {
             const ang = (i / sparkCount) * Math.PI * 2 + Math.random() * 0.4;
+            const chipCol = skinFx
+              ? skinFx.chips[i % skinFx.chips.length]
+              : i % 2 === 0
+                ? 0xfff5b8
+                : haloCol;
             this.spark(
               tx,
               ty,
               chipGeo,
-              i % 2 === 0 ? 0xfff5b8 : haloCol,
+              chipCol,
               Math.cos(ang) * (2.6 + Math.random() * 2.2),
               Math.sin(ang) * (2.6 + Math.random() * 2.2),
               8,
@@ -985,15 +1009,35 @@ export class Fx {
         case 'tetherRelease': {
           const tx = toX(e.x);
           const ty = toY(e.y);
-          this.goldenRise(tx, ty, 3, 2.2);
+          const skinFx = this.tetherSkinId !== 'classic' ? TETHER_SKIN_FX[this.tetherSkinId] : null;
+          if (skinFx) {
+            this.puff(tx, ty, 0.3, reducedMotionEnabled ? 2 : 3, skinFx.puff, 1.4);
+            const chipCount = reducedMotionEnabled ? 1 : 3;
+            for (let i = 0; i < chipCount; i++) {
+              const col = skinFx.chips[i % skinFx.chips.length];
+              this.spark(tx + (Math.random() - 0.5) * 0.5, ty + 0.05, chipGeo, col, (Math.random() - 0.5) * 1.6, 1.2 + Math.random() * 1.4, 5, 0.32);
+            }
+          } else {
+            this.goldenRise(tx, ty, 3, 2.2);
+          }
           break;
         }
         case 'tetherSlingshot': {
           const sx = toX(e.x);
           const sy = toY(e.y);
-          this.puff(sx, sy, 0.35, reducedMotionEnabled ? 4 : 8, 0xffe36a, 2.6);
-          this.spark(sx, sy, impactGeo, 0xffd24a, 0, 0, 0, 0.4, 0, 1.25, 1.25, 0.55);
-          this.goldenRise(sx, sy, 8, 3.4);
+          const recipe = getPowerFxRecipe(this.powerFxId);
+          const skinFx = this.tetherSkinId !== 'classic' ? TETHER_SKIN_FX[this.tetherSkinId] : null;
+          this.puff(sx, sy, 0.35, reducedMotionEnabled ? 4 : 8, skinFx ? skinFx.puff : recipe.nimbus.halo, 2.6);
+          this.spark(sx, sy, impactGeo, skinFx ? skinFx.ring : recipe.nimbus.halo, 0, 0, 0, 0.4, 0, 1.25, 1.25, 0.55);
+          if (skinFx) {
+            const chipCount = reducedMotionEnabled ? 3 : 7;
+            for (let i = 0; i < chipCount; i++) {
+              const col = skinFx.chips[i % skinFx.chips.length];
+              this.spark(sx + (Math.random() - 0.5) * 0.7, sy + 0.12, chipGeo, col, (Math.random() - 0.5) * 3.4, 2.2 + Math.random() * 2.4, 8, 0.42);
+            }
+          } else {
+            this.goldenRise(sx, sy, 8, 3.4);
+          }
           break;
         }
         case 'lavaSplash': {
@@ -1521,11 +1565,16 @@ export class Fx {
           const u = 0.25 + Math.random() * 0.5;
           const sx = THREE.MathUtils.lerp(toX(peakAnchor.x), toX(peakAnchor.targetBody.position.x), u);
           const sy = THREE.MathUtils.lerp(toY(peakAnchor.y), toY(peakAnchor.targetBody.position.y), u);
+          const skinFx = this.tetherSkinId !== 'classic' ? TETHER_SKIN_FX[this.tetherSkinId] : null;
+          const classicSparkles = getPowerFxRecipe(this.powerFxId).sparkles;
+          const crackleCol = skinFx
+            ? skinFx.chips[Math.floor(Math.random() * skinFx.chips.length) % skinFx.chips.length]
+            : classicSparkles[Math.floor(Math.random() * classicSparkles.length) % classicSparkles.length] ?? 0xffe066;
           this.spark(
             sx,
             sy,
             chipGeo,
-            Math.random() < 0.5 ? 0xfff5b8 : 0xffe066,
+            crackleCol,
             (Math.random() - 0.5) * 4.2,
             (Math.random() - 0.5) * 4.2,
             6,

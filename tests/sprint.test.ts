@@ -488,6 +488,7 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     byText(challengeView, 'button', 'Back')!.trigger('click');
 
     byText(levels, 'button', 'Sprint Sunny Foothills')!.trigger('click');
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
     assert.equal(prepared.length, 1);
     assert.equal(prepared[0].mode, 'sprint');
     assert.equal(prepared[0].selected.ironGary, false);

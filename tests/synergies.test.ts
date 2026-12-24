@@ -420,7 +420,7 @@ test('Sunset Sprint pays synergyZealBonus on cross-power and hazard synergies wh
   assert.equal(casualSabZeal.length, 0, 'Casual hazard synergies must not touch Zeal');
 });
 
-test('Rising Earth pillar gives uphill-moving Gary a gentle Sprint vault boost without disturbing upward lift', () => {
+test('Rising Earth pillar gives Gary a grounded springboard vault with uphill boost and guard rails', () => {
   const sim = new Sim({ level: makeTestLevel(), seed: SEED });
   const g = sim.gary;
   sim.powers.energy = ENERGY.max;
@@ -437,29 +437,51 @@ test('Rising Earth pillar gives uphill-moving Gary a gentle Sprint vault boost w
   g.prevVel = { x: 0, y: 0 };
   Matter.Body.setPosition(g.body, { x: pillarX, y: pillar.body.bounds.min.y - 16 });
   Matter.Body.setVelocity(g.body, { x: 1.2, y: -2.4 });
+  const before = sim.now;
   resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
-  const boosted = POWERS.earth.liftForwardBoost * 0.5;
+  const boosted = 1.2 + POWERS.earth.liftForwardBoost;
   assert.ok(
-    Math.abs(g.body.velocity.x - (1.2 + boosted)) < 1e-6,
-    `expected gentle forward boost to ${1.2 + boosted}, got ${g.body.velocity.x}`,
+    Math.abs(g.body.velocity.x - Math.min(SKILL.surfMaxSpeed, boosted)) < 1e-6,
+    `expected uphill vault boost to ${Math.min(SKILL.surfMaxSpeed, boosted)}, got ${g.body.velocity.x}`,
   );
-  assert.ok(g.body.velocity.x <= SKILL.surfMaxSpeed, 'boost must stay below surf max speed');
-  assert.ok(Math.abs(g.body.velocity.y - -2.4) < 1e-6, 'upward lift velocity must be preserved');
+  assert.ok(
+    Math.abs(g.body.velocity.y - -POWERS.earth.liftUpVel) < 1e-6,
+    `expected upward springboard pop to ${-POWERS.earth.liftUpVel}, got ${g.body.velocity.y}`,
+  );
+  assert.ok(g.ignoreImpactUntil >= before + POWERS.earth.liftGraceMs - 1, 'vault should extend landing grace');
 
-  // Sustained collisionActive contact must not compound the nudge 60 times/sec.
+  // Sustained collisionActive contact must not compound the vault impulse 60 times/sec.
   const vxAfterStart = g.body.velocity.x;
+  const vyAfterStart = g.body.velocity.y;
   resolveGaryPillarContact(synCtx, pillar.body, sim.now, false);
   assert.ok(Math.abs(g.body.velocity.x - vxAfterStart) < 1e-6, 'collisionActive must not compound vault boost');
+  assert.ok(Math.abs(g.body.velocity.y - vyAfterStart) < 1e-6, 'collisionActive must not re-apply springboard pop');
 
-  // Side-wall contact on a taller rising pillar (used as a shield) must not shove Gary into the wall.
+  // Side-wall contact on a taller rising pillar (used as a shield) must not shove Gary or vault him.
   Matter.Body.setPosition(g.body, { x: pillarX - 36, y: pillar.body.bounds.min.y + 40 });
   Matter.Body.setVelocity(g.body, { x: 1.2, y: 0 });
   resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
   assert.ok(Math.abs(g.body.velocity.x - 1.2) < 1e-6, 'side-wall contact should not receive a top-lift vault nudge');
+  assert.ok(Math.abs(g.body.velocity.y) < 1e-6, 'side-wall contact should not receive the springboard pop');
 
+  // High-speed combos (e.g. Slingshot / Alley-Oop) must preserve existing horizontal speed instead of braking to surfMaxSpeed.
+  g.facing = 1;
+  Matter.Body.setPosition(g.body, { x: pillarX, y: pillar.body.bounds.min.y - 16 });
+  Matter.Body.setVelocity(g.body, { x: SKILL.surfMaxSpeed + 2.2, y: 0 });
+  resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
+  assert.ok(
+    Math.abs(g.body.velocity.x - (SKILL.surfMaxSpeed + 2.2)) < 1e-6,
+    `vault must preserve higher incoming speed, got ${g.body.velocity.x}`,
+  );
+
+  // Downhill-facing Gary still gets the clean vertical lift without any backward/uphill shove.
   Matter.Body.setPosition(g.body, { x: pillarX, y: pillar.body.bounds.min.y - 16 });
   g.facing = -1;
   Matter.Body.setVelocity(g.body, { x: 1.2, y: -2.4 });
   resolveGaryPillarContact(synCtx, pillar.body, sim.now, true);
-  assert.ok(Math.abs(g.body.velocity.x - 1.2) < 1e-6, 'downhill-facing Gary should not receive the vault nudge');
+  assert.ok(Math.abs(g.body.velocity.x - 1.2) < 1e-6, 'downhill-facing Gary keeps horizontal velocity');
+  assert.ok(
+    Math.abs(g.body.velocity.y - -POWERS.earth.liftUpVel) < 1e-6,
+    'downhill-facing Gary still receives the vertical springboard pop',
+  );
 });

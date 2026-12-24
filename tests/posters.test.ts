@@ -5,7 +5,7 @@ import { registerHooks } from 'node:module';
 import { GARY_SKINS } from '../src/sim/citations';
 import { LEVELS, getLevel, type LevelEntry, type MountainPosterTheme } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
-import { SKIN_RECIPES, getSkinSwatch } from '../src/render/gary-skins';
+import { GARY_SKIN_META, getSkinSwatch } from '../src/sim/gary-skin-meta';
 import { renderLevelPoster } from '../src/ui/level-posters';
 import { renderSkinHatParts, renderSkinTileIcon } from '../src/ui/wardrobe-icons';
 import { FakeElement, installFakeDom } from './fake-dom';
@@ -117,14 +117,14 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
 
 test('shared hat parts stay pixel-identical inside wardrobe tiles and every skin renders on every poster', () => {
   const skinIds = GARY_SKINS.map((skin) => skin.id);
-  assert.ok(skinIds.length >= 11, 'expected at least the core wardrobe skins');
+  assert.ok(skinIds.length >= 14, 'expected at least the core wardrobe skins');
 
   for (const skin of GARY_SKINS) {
-    const recipe = SKIN_RECIPES[skin.id];
+    const meta = GARY_SKIN_META[skin.id];
     const swatch = getSkinSwatch(skin.id);
-    const parts = renderSkinHatParts(recipe.hatIcon, swatch);
+    const parts = renderSkinHatParts(meta.hatIcon, swatch);
     assert.ok(parts.length > 0 && !parts.includes('<svg') && !parts.includes('</svg>'), skin.id);
-    assert.ok(renderSkinTileIcon(recipe.hatIcon, swatch).includes(parts), `${skin.id} tile should wrap the shared parts`);
+    assert.ok(renderSkinTileIcon(meta.hatIcon, swatch).includes(parts), `${skin.id} tile should wrap the shared parts`);
   }
 
   for (const theme of THEMES) {
@@ -306,7 +306,7 @@ test('Pause hands the equipped Wardrobe skin to the loading poster', async () =>
     const levels = byClass(container, 'levels-view');
     assert.ok(levels);
     byText(levels, 'button', `Climb ${getLevel('tutorial')!.name}`)!.trigger('click');
-    await Promise.resolve();
+    await new Promise<void>((resolve) => setTimeout(resolve, 0));
 
     const overlay = byClass(container, 'level-loading');
     assert.ok(overlay);

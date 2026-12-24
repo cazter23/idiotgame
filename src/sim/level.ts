@@ -292,7 +292,7 @@ export interface TutorialStepDef {
   id: string;
   /** Short Heaven HR memo heading. */
   title: string;
-  /** Desktop hint copy. Placeholders `{earth}`, `{boulder}`, `{earthMouse}`, `{boulderMouse}` expand from Settings. */
+  /** Desktop hint copy. Placeholders `{earth}`, `{boulder}`, `{nimbus}`, `{tether}` and `*Mouse` variants expand from Settings & active loadout. */
   desktop: string;
   /** Touch-device hint copy. */
   touch: string;

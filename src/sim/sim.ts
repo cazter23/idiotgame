@@ -242,6 +242,8 @@ export class Sim implements Ctx {
   miracles = 0;
   /** Successful Feather Landing air-catches this climb (both modes). */
   featherLandings = 0;
+  /** Cross-power synergies and Alley-Oops landed this climb (both modes). */
+  synergies = 0;
   /** Last-second Clutch Saves this climb (both modes). */
   clutchSaves = 0;
   /** Consecutive deathless miracles; resets on any death. */
@@ -364,6 +366,7 @@ export class Sim implements Ctx {
       get peril() { return self.peril; },
       synergyCooldowns: self.synergyCooldowns,
       hazardFor: (body) => self.hazardFor(body),
+      afterStep: (fn) => self.afterStep(fn),
       emit: (event) => self.emit(event),
       message: (text, ms) => self.message(text, ms),
       boostZeal: (amount) => self.boostZeal(amount),
@@ -607,6 +610,7 @@ export class Sim implements Ctx {
   }
 
   emit(event: SimEvent) {
+    if (!this.won && (event.type === 'synergy' || event.type === 'alleyOop')) this.synergies++;
     this.events.push(event);
   }
 

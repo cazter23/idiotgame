@@ -417,9 +417,11 @@ export const POWERS = {
     /** How many pillars can be up at once; the oldest sinks to make room. [1, 8] */
     maxActive: 3,
     /** Being shoved up by a rising pillar can't kill him for this long. [0, 1000] */
-    liftGraceMs: 150,
+    liftGraceMs: 280,
+    /** Upward springboard pop when a rising Earth pillar vaults Gary from underneath. [4, 14] */
+    liftUpVel: 8.2,
     /** Gentle forward hop boost when a rising Earth pillar lifts an uphill-moving Gary. [0, 5] */
-    liftForwardBoost: 1.4,
+    liftForwardBoost: 2.6,
   },
   gust: {
     /** Faith cost of any gust. [0, 50] */
@@ -611,7 +613,7 @@ export const SPRINT = {
   noticeFactor: 0.72,
   /** Minimum forward direction component for a gust to count as a Tailwind boost. [0.1, 0.9] */
   tailwindMinDx: 0.45,
-  /** Higher daze threshold for forward Tailwind gusts in Sunset Sprint. [3, 14] */
+  /** Higher daze threshold for forward gusts (and Tailwind in Sunset Sprint). [3, 14] */
   tailwindDazeSpeed: 8.5,
   /** Small Zeal reward for a clean forward Tailwind gust. [0, 0.5] */
   tailwindZealBonus: 0.12,

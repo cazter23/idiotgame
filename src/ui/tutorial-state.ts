@@ -7,6 +7,10 @@ export interface TutorialKeyCopy {
   boulder: string;
   earthMouse: string;
   boulderMouse: string;
+  nimbus?: string;
+  nimbusMouse?: string;
+  tether?: string;
+  tetherMouse?: string;
   isTouch: boolean;
 }
 
@@ -26,7 +30,7 @@ const SHARED_DEATH_TIPS = {
   drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
   mauled: '**Drag across the bear** — not Gary — to scare it off.',
   spiked: '**Drag ↗** as Gary hits the bridge to lift him across.',
-  flung: 'Too strong! Try a **shorter drag** so Gary doesn’t launch.',
+  flung: 'Too strong! Try a **shorter drag** — or catch his fall with an **upward gust ↑**.',
   splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
 } satisfies Partial<Record<DeathKind, string>>;
 
@@ -52,17 +56,124 @@ export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   chomped: 'Drop a **Boulder** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
 };
 
+function joinOr(parts: readonly string[]): string {
+  if (parts.length <= 1) return parts[0] ?? '';
+  if (parts.length === 2) return `${parts[0]} or ${parts[1]}`;
+  return `${parts.slice(0, -1).join(', ')}, or ${parts[parts.length - 1]}`;
+}
+
+/** Adaptive death tips when the equipped kit lacks a power named by the default copy. */
+function loadoutDeathTips(
+  kind: DeathKind,
+  equipped: ReadonlySet<TutorialPower>,
+): { desktop: string; touch: string } | null {
+  const has = (power: TutorialPower) => equipped.has(power);
+  const desktop: string[] = [];
+  const touch: string[] = [];
+  const push = (d: string, t: string) => {
+    desktop.push(d);
+    touch.push(t);
+  };
+
+  switch (kind) {
+    case 'flattened': {
+      if (has('earth')) push('block rolling rocks with **{earth}**', 'block rolling rocks with **Earth**');
+      if (has('boulder')) push('smash them with **{boulder}**', 'smash them with **Boulder**');
+      if (has('nimbus')) push('**Sky-Punt** them with **{nimbus}**', '**Sky-Punt** them with **Nimbus**');
+      if (has('tether')) push('yoink them away with **{tether}**', 'yoink them away with **Tether**');
+      return {
+        desktop: desktop.length
+          ? `Counter rolling rocks: ${joinOr(desktop)} — or **Gust** Gary clear.`
+          : '**Gust** Gary clear of rolling rocks.',
+        touch: touch.length
+          ? `Counter rolling rocks: ${joinOr(touch)} — or **Gust** Gary clear.`
+          : '**Gust** Gary clear of rolling rocks.',
+      };
+    }
+    case 'zapped': {
+      if (has('earth')) return { desktop: DEATH_TIPS_DESKTOP.zapped, touch: DEATH_TIPS_TOUCH.zapped };
+      if (has('nimbus')) {
+        return {
+          desktop: 'Place a **{nimbus}** Nimbus above Gary to absorb the bolt, or **gust the storm cloud** apart.',
+          touch: 'Place a **Nimbus** above Gary to absorb the bolt, or **gust the storm cloud** apart.',
+        };
+      }
+      return {
+        desktop: '**Gust the storm cloud** apart before it can zap Gary.',
+        touch: '**Gust the storm cloud** apart before it can zap Gary.',
+      };
+    }
+    case 'stung': {
+      if (has('boulder')) return { desktop: DEATH_TIPS_DESKTOP.stung, touch: DEATH_TIPS_TOUCH.stung };
+      return {
+        desktop: '**Gust across the bee swarm** to scatter it — then run past.',
+        touch: '**Gust across the bee swarm** to scatter it — then run past.',
+      };
+    }
+    case 'chomped': {
+      if (has('boulder')) {
+        push('drop a **{boulder}** into it for a **Jawbreaker**', 'drop a **Boulder** into it for a **Jawbreaker**');
+      }
+      if (has('tether')) push('swing Gary over with **{tether}**', 'swing Gary over with **Tether**');
+      if (has('nimbus')) push('bounce Gary over on **{nimbus}**', 'bounce Gary over on **Nimbus**');
+      push('**Gust** its jaws shut', '**Gust** its jaws shut');
+      return {
+        desktop: `Chomper counter: ${joinOr(desktop)}.`,
+        touch: `Chomper counter: ${joinOr(touch)}.`,
+      };
+    }
+    case 'toasted': {
+      if (has('tether')) push('swing Gary over lava with **{tether}**', 'swing Gary over lava with **Tether**');
+      if (has('nimbus')) push('bounce Gary over lava on **{nimbus}**', 'bounce Gary over lava on **Nimbus**');
+      if (has('boulder')) {
+        push('intercept **Magma Bombs** with **{boulder}**', 'intercept **Magma Bombs** with **Boulder**');
+      }
+      push('**Gust** him across', '**Gust** him across');
+      return {
+        desktop: `Lava counter: ${joinOr(desktop)}.`,
+        touch: `Lava counter: ${joinOr(touch)}.`,
+      };
+    }
+    case 'snowballed': {
+      if (has('boulder')) push('smash them with **{boulder}**', 'smash them with **Boulder**');
+      if (has('earth')) push('block them with **{earth}**', 'block them with **Earth**');
+      if (has('nimbus')) push('**Sky-Punt** them with **{nimbus}**', '**Sky-Punt** them with **Nimbus**');
+      if (has('tether')) push('yoink them with **{tether}**', 'yoink them with **Tether**');
+      return {
+        desktop: desktop.length
+          ? `**Gust** small snowballs back early, or ${joinOr(desktop)}.`
+          : '**Gust** small snowballs back early before they grow too big.',
+        touch: touch.length
+          ? `**Gust** small snowballs back early, or ${joinOr(touch)}.`
+          : '**Gust** small snowballs back early before they grow too big.',
+      };
+    }
+    default:
+      return null;
+  }
+}
+
 export interface TutorialSegment {
   text: string;
   bold: boolean;
 }
 
 export function formatTutorialText(template: string, copy: TutorialKeyCopy): string {
-  return template
+  const nimbus = copy.nimbus ?? 'Nimbus';
+  const tether = copy.tether ?? 'Tether';
+  let out = template;
+  if (!copy.earthMouse) {
+    out = out.replaceAll(' (**{earthMouse}**)', '').replaceAll('({earthMouse})', '');
+  }
+  return out
+    .replaceAll('{earthMouse}', copy.earthMouse)
+    .replaceAll('{boulderMouse}', copy.boulderMouse)
+    .replaceAll('{nimbusMouse}', copy.nimbusMouse ?? '')
+    .replaceAll('{tetherMouse}', copy.tetherMouse ?? '')
     .replaceAll('{earth}', copy.earth)
     .replaceAll('{boulder}', copy.boulder)
-    .replaceAll('{earthMouse}', copy.earthMouse)
-    .replaceAll('{boulderMouse}', copy.boulderMouse);
+    .replaceAll('{nimbus}', nimbus)
+    .replaceAll('{tether}', tether);
 }
 
 /** Split `**bold**` spans into safe text segments for DOM rendering. */
@@ -145,11 +256,12 @@ export class TutorialState {
       } else if (e.type === 'respawn' && this.pendingDeathTip) {
         const kind = this.pendingDeathTip;
         this.pendingDeathTip = null;
+        const adaptive = this.equipped ? loadoutDeathTips(kind, this.equipped) : null;
         this.flash = {
           kind: 'tip',
           title: 'Field Tip',
-          desktop: DEATH_TIPS_DESKTOP[kind],
-          touch: DEATH_TIPS_TOUCH[kind],
+          desktop: adaptive?.desktop ?? DEATH_TIPS_DESKTOP[kind],
+          touch: adaptive?.touch ?? DEATH_TIPS_TOUCH[kind],
           until: now + DEATH_TIP_MS,
         };
       } else if (e.type === 'denied' && !this.faithTipShown) {

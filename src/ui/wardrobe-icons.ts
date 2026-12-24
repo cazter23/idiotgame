@@ -1,4 +1,4 @@
-import type { HatIconKind, SkinSwatch } from '../render/gary-skins';
+import type { HatIconKind, SkinSwatch } from '../sim/gary-skin-meta';
 import type {
   BoulderSkinId,
   CosmeticSwatch,
@@ -6,6 +6,7 @@ import type {
   NimbusSkinId,
   PowerFxId,
   ShrineMonumentId,
+  TetherSkinId,
 } from '../sim/citations';
 
 const INK = '#151930';
@@ -112,6 +113,28 @@ export function renderSkinHatParts(hatIcon: HatIconKind, swatch: SkinSwatch): st
         `<path d="M11.5 24.3c3.4 1.7 6.8 1.7 10.2 0l.5 3.7h-11.2Z" fill="${shorts}" fill-opacity=".8"/>` +
         star(22, 17.4, 4.1, 1.9, shirt)
       );
+    case 'pithHelmet':
+      return (
+        `<ellipse cx="22" cy="31" rx="16.5" ry="5.2" fill="${hat}"/>` +
+        `<path d="M11.5 30C11.5 19 15.6 12.5 22 12.5S32.5 19 32.5 30Z" fill="${hat}"/>` +
+        `<path d="M12 23.5c6-2 14-2 20 0l.4 4.1c-6.4-2-14.4-2-20.8 0Z" fill="${accent}"/>` +
+        `<path d="M13 28c5.6 1.9 12.4 1.9 18 0" fill="none" stroke="${shirt}" stroke-width="2.2"/>` +
+        `<circle cx="22" cy="16.5" r="3.1" fill="#ffd966"/>` +
+        `<circle cx="22" cy="16.5" r="1.4" fill="#fff6c2" stroke="none"/>` +
+        `<path d="M22 19.5v3.2" fill="none"/>`
+      );
+    case 'tikiHeadband':
+      return (
+        `<rect x="8.5" y="25" width="27" height="6.4" rx="3.2" fill="${hat}"/>` +
+        `<rect x="14" y="13.5" width="16" height="12.5" rx="2.2" fill="${hat}"/>` +
+        `<path d="M15 17h14" fill="none" stroke="${accent}" stroke-width="2.2"/>` +
+        `<rect x="16.5" y="19" width="4.1" height="2.8" rx="1" fill="#ffd24a"/>` +
+        `<rect x="23.4" y="19" width="4.1" height="2.8" rx="1" fill="#ffd24a"/>` +
+        `<path d="M18 23.2h8" fill="none" stroke="${shirt}" stroke-width="2"/>` +
+        `<path d="M22 13.5 18.5 5.8 21 10 22 4l1 6 2.5-4.2Z" fill="${accent}"/>` +
+        `<circle cx="10" cy="18.5" r="3.4" fill="${shirt}"/>` +
+        `<circle cx="10" cy="18.5" r="1.5" fill="#ffd24a" stroke="none"/>`
+      );
     case 'halo':
       return (
         `<ellipse cx="22" cy="8" rx="11.5" ry="3.4" fill="none" stroke="${hat}" stroke-width="3"/>` +
@@ -125,6 +148,11 @@ export function renderSkinHatParts(hatIcon: HatIconKind, swatch: SkinSwatch): st
 
 /** Pure inline-SVG sticker icon for a Wardrobe tile, tinted from the skin's live swatch. */
 export function renderSkinTileIcon(hatIcon: HatIconKind, swatch: SkinSwatch): string {
+  return wrap(renderSkinHatParts(hatIcon, swatch));
+}
+
+/** Alias for standalone headgear silhouette SVG markup. */
+export function renderSkinHatIcon(hatIcon: HatIconKind, swatch: SkinSwatch): string {
   return wrap(renderSkinHatParts(hatIcon, swatch));
 }
 
@@ -317,6 +345,54 @@ export function renderNimbusSkinIcon(id: NimbusSkinId, swatch: CosmeticSwatch): 
   }
 }
 
+/** Pure inline-SVG sticker icon for a Halo Tether skin tile in the Locker. */
+export function renderTetherSkinIcon(id: TetherSkinId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  switch (id) {
+    case 'classic':
+      return wrap(
+        `<ellipse cx="22" cy="13.5" rx="12" ry="4.5" fill="none" stroke="${primary}" stroke-width="3.2"/>` +
+        `<ellipse cx="22" cy="12.8" rx="8.6" ry="2.6" fill="none" stroke="${secondary}" stroke-width="1.8"/>` +
+        `<path d="M7 31.5c5-3.4 10.6-3.4 14.6 0s8.8 3.4 11.8-1" fill="none" stroke="${accent}" stroke-width="3.4"/>` +
+        `<circle cx="21.8" cy="28" r="2.9" fill="${secondary}" stroke="none"/>` +
+        star(32.5, 8.5, 3.4, 1.5, primary),
+      );
+    case 'vine':
+      return wrap(
+        `<ellipse cx="22" cy="21" rx="13" ry="7.2" fill="none" stroke="${primary}" stroke-width="4"/>` +
+        `<path d="M11 19c5 2.2 10 2.2 15 0s8-1.6 9.5-.5" fill="none" stroke="${accent}" stroke-width="2.2"/>` +
+        `<path d="M13 26c3.2-3.2 6.8-2.8 9 0M29 15c-2.8-3-6.2-2.8-8.5-.6" fill="none" stroke="${primary}" stroke-width="2.4"/>` +
+        `<circle cx="34" cy="27" r="4.6" fill="${secondary}"/>` +
+        `<circle cx="34" cy="27" r="1.8" fill="${accent}" stroke="none"/>` +
+        `<path d="M8 33c3-1.6 6-1.4 8 0" fill="none" stroke="${primary}" stroke-width="2.4"/>`,
+      );
+    case 'lasso':
+      return wrap(
+        `<ellipse cx="21" cy="19" rx="12.5" ry="7.5" fill="none" stroke="${primary}" stroke-width="4.2"/>` +
+        `<path d="M10 17c4.5 2.6 10 2.8 16 1.2s6.6-2 7.4-1.4M11 21c4.5 2.8 10.5 3 17 1.2" fill="none" stroke="${secondary}" stroke-width="1.9"/>` +
+        `<path d="M30 24c4.2 2.2 5.4 6.2 3.2 10.4" fill="none" stroke="${primary}" stroke-width="3.4"/>` +
+        `<circle cx="31.5" cy="24.5" r="4" fill="${accent}"/>` +
+        `<circle cx="31.5" cy="24.5" r="1.4" fill="${secondary}" stroke="none"/>`,
+      );
+    case 'plasma':
+      return wrap(
+        `<path d="M22 9.2 32 14.8 34 24 29.2 32.4H14.8L10 24l2-9.2Z" fill="${accent}"/>` +
+        `<path d="M22 12.2 29.8 16.4 31.2 23.4 27.8 29.6H16.2L12.8 23.4l1.4-7Z" fill="none" stroke="${primary}" stroke-width="2.4"/>` +
+        `<path d="M17 17h4v4h-4ZM25 23h4v4h-4ZM25 15h4v3h-4ZM15 25h4v3h-4Z" fill="${secondary}" stroke="none"/>` +
+        `<circle cx="22" cy="22" r="2.4" fill="${primary}" stroke="none"/>`,
+      );
+    case 'candy':
+      return wrap(
+        `<ellipse cx="22" cy="22" rx="12.5" ry="8.4" fill="none" stroke="${primary}" stroke-width="5"/>` +
+        `<path d="M11.5 18.5c3.8-2.4 8.4-2.8 12.8-1.8M12 24c4.4 2.6 9.6 2.8 14.8 1.2M26 14.8c3.2.8 6.2 2.6 7.2 5.6" fill="none" stroke="${accent}" stroke-width="2.6"/>` +
+        `<path d="M14 22.8c2.2 2.2 4.4 2 6.2-.2" fill="none" stroke="#fffbf4" stroke-width="2.4"/>` +
+        star(32.5, 9.5, 3.4, 1.5, secondary) +
+        star(9.5, 31.5, 3, 1.3, secondary) +
+        `<circle cx="22" cy="22" r="2" fill="${secondary}" stroke="none"/>`,
+      );
+  }
+}
+
 /** Pure inline-SVG sticker icon for a Shrine Monument tile in the Locker. */
 export function renderShrineIcon(id: ShrineMonumentId, swatch: CosmeticSwatch): string {
   const { primary, secondary, accent } = swatch;
@@ -359,6 +435,27 @@ export function renderShrineIcon(id: ShrineMonumentId, swatch: CosmeticSwatch): 
         `<ellipse cx="22" cy="19" rx="9" ry="4" fill="none" stroke="${primary}" stroke-width="2.8"/>` +
         `<ellipse cx="22" cy="19" rx="5.5" ry="2" fill="none" stroke="${secondary}" stroke-width="1.8"/>` +
         `<path d="M22 28v9M15 37h14" stroke="${accent}" stroke-width="2.8"/>`,
+      );
+    case 'tikiAltar':
+      return wrap(
+        `<rect x="12" y="34" width="20" height="5.2" rx="2.2" fill="${primary}"/>` +
+        `<rect x="15.5" y="15" width="13" height="19" rx="2.4" fill="${primary}"/>` +
+        `<path d="M14 20 8 18.5l2 5.5-3 4 5.5-1.2M30 20l6-1.5-2 5.5 3 4-5.5-1.2" fill="${accent}"/>` +
+        `<rect x="16.5" y="12.2" width="11" height="4.4" rx="1.8" fill="${secondary}"/>` +
+        `<path d="M22 11.5c2.2-3 1.2-6 0-7.5 3.6 1.4 5 5.2 3 8.6Z" fill="${secondary}"/>` +
+        `<rect x="18" y="21" width="3.4" height="2.4" rx=".8" fill="${secondary}"/>` +
+        `<rect x="22.6" y="21" width="3.4" height="2.4" rx=".8" fill="${secondary}"/>` +
+        `<path d="M18.5 27.5h7" fill="none" stroke="${secondary}" stroke-width="2"/>`,
+      );
+    case 'magmaLamp':
+      return wrap(
+        `<path d="M12 34.5 10 24h24l-2 10.5Z" fill="${accent}"/>` +
+        `<path d="M14 21c-1.8-6.2 2.2-11.8 8-11.8s9.8 5.6 8 11.8Z" fill="${primary}" fill-opacity=".7"/>` +
+        `<path d="M17 30c-1.2-3.8 1-6.2 5-6.2s6.2 2.4 5 6.2Z" fill="${secondary}"/>` +
+        `<circle cx="22" cy="13.8" r="4.2" fill="${accent}"/>` +
+        `<path d="M18 13.8h8" fill="none" stroke="${secondary}" stroke-width="2"/>` +
+        `<circle cx="18.5" cy="22" r="2" fill="${secondary}" stroke="none"/>` +
+        `<circle cx="26" cy="24.5" r="1.7" fill="#fff8e0" stroke="none"/>`,
       );
     case 'goldengary':
       return wrap(

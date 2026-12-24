@@ -6,6 +6,7 @@ import {
   GARY_SKINS,
   NIMBUS_SKINS,
   SHRINE_MONUMENTS,
+  TETHER_SKINS,
   applyClimbWin,
   applyMidRunEvent,
   buyBoulderSkin,
@@ -14,6 +15,7 @@ import {
   buyPowerFx,
   buyShrine,
   buySkin,
+  buyTetherSkin,
   citationProgress,
   emptyCareerState,
   isBoulderSkinUnlocked,
@@ -22,6 +24,7 @@ import {
   isPowerFxUnlocked,
   isShrineUnlocked,
   isSkinUnlocked,
+  isTetherSkinUnlocked,
   parseCareerState,
   reconcileCareerFromRecords,
   unlockedSkinIds,
@@ -37,6 +40,7 @@ import {
   type PowerFxId,
   type ShrineMonumentId,
   type SprintRecordsSnapshot,
+  type TetherSkinId,
 } from '../sim/citations';
 import { LEVELS } from '../sim/level';
 import type { SimEvent } from '../sim/sim';
@@ -82,6 +86,10 @@ export class CareerStore {
 
   get equippedNimbusSkin(): NimbusSkinId {
     return this.current.equippedNimbusSkin;
+  }
+
+  get equippedTetherSkin(): TetherSkinId {
+    return this.current.equippedTetherSkin;
   }
 
   get equippedShrine(): ShrineMonumentId {
@@ -169,6 +177,14 @@ export class CareerStore {
     return true;
   }
 
+  equipTetherSkin(skinId: TetherSkinId): boolean {
+    if (!isTetherSkinUnlocked(this.current, skinId)) return false;
+    if (this.current.equippedTetherSkin !== skinId) {
+      this.commit({ ...this.current, equippedTetherSkin: skinId });
+    }
+    return true;
+  }
+
   equipShrine(shrineId: ShrineMonumentId): boolean {
     if (!isShrineUnlocked(this.current, shrineId)) return false;
     if (this.current.equippedShrine !== shrineId) {
@@ -210,6 +226,17 @@ export class CareerStore {
     if (!result.purchased) return false;
     this.commit(result.state);
     return true;
+  }
+
+  buyTetherSkin(skinId: TetherSkinId): boolean {
+    const result = buyTetherSkin(this.current, skinId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  isTetherSkinOwned(skinId: TetherSkinId): boolean {
+    return isTetherSkinUnlocked(this.current, skinId);
   }
 
   buyShrine(shrineId: ShrineMonumentId): boolean {
@@ -262,6 +289,7 @@ export class CareerStore {
     const ownedEarthSkins = EARTH_SKINS.map((skin) => skin.id);
     const ownedBoulderSkins = BOULDER_SKINS.map((skin) => skin.id);
     const ownedNimbusSkins = NIMBUS_SKINS.map((skin) => skin.id);
+    const ownedTetherSkins = TETHER_SKINS.map((skin) => skin.id);
     const ownedShrines = SHRINE_MONUMENTS.map((shrine) => shrine.id);
     const unseenSkins = GARY_SKINS.filter((skin) => skin.id !== 'classic').map((skin) => skin.id);
     this.commit({
@@ -272,6 +300,7 @@ export class CareerStore {
       ownedEarthSkins,
       ownedBoulderSkins,
       ownedNimbusSkins,
+      ownedTetherSkins,
       ownedShrines,
       unseenSkins,
       goldStars: Math.max(this.current.goldStars, 999),
@@ -293,7 +322,8 @@ export class CareerStore {
         (!raw.includes('"v2Migrated":true') ||
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||
-          !raw.includes('"equippedNimbusSkin"'))
+          !raw.includes('"equippedNimbusSkin"') ||
+          !raw.includes('"equippedTetherSkin"'))
       ) {
         try {
           localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(parsed));

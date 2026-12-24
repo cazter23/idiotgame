@@ -13,6 +13,7 @@ import {
   type NimbusSkinId,
   type PowerFxId,
   type ShrineMonumentId,
+  type TetherSkinId,
 } from './sim/citations';
 import { Sim, type Modifiers, type SimEvent } from './sim/sim';
 import { SKILL, SUMMIT, TICK_MS } from './sim/config';
@@ -246,6 +247,7 @@ async function boot() {
   renderer.setEarthSkin(career.equippedEarthSkin);
   renderer.setBoulderSkin(career.equippedBoulderSkin);
   renderer.setNimbusSkin(career.equippedNimbusSkin);
+  renderer.setTetherSkin(career.equippedTetherSkin);
   renderer.setShrineMonument(career.equippedShrine);
 
   /** Prepares the outfit for a fresh climb, honouring Shuffle when it is enabled. */
@@ -275,6 +277,7 @@ async function boot() {
   let wardrobePreviewEarth: EarthSkinId | null = null;
   let wardrobePreviewBoulder: BoulderSkinId | null = null;
   let wardrobePreviewNimbus: NimbusSkinId | null = null;
+  let wardrobePreviewTether: TetherSkinId | null = null;
   let wardrobePreviewShrine: ShrineMonumentId | null = null;
   let wardrobePrestigeActive = false;
   let wardrobePreviewActive = false;
@@ -292,6 +295,7 @@ async function boot() {
       title.previewEarthSkin(wardrobePreviewEarth, false);
       title.previewBoulderSkin(wardrobePreviewBoulder, false);
       title.previewNimbusSkin(wardrobePreviewNimbus, false);
+      title.previewTetherSkin(wardrobePreviewTether, false);
       title.previewShrine(wardrobePreviewShrine);
       title.setPrestigeHighlight(wardrobePrestigeActive);
       title.setWardrobePreview(wardrobePreviewActive);
@@ -552,6 +556,11 @@ async function boot() {
       title?.previewNimbusSkin(active ? skinId : null, triggerAnim && active);
       redraw();
     },
+    onPreviewTetherSkin: (skinId, triggerAnim, active) => {
+      wardrobePreviewTether = active ? skinId : null;
+      title?.previewTetherSkin(active ? skinId : null, triggerAnim && active);
+      redraw();
+    },
     onPreviewShrine: (shrineId, active) => {
       wardrobePreviewShrine = active ? shrineId : null;
       title?.previewShrine(active ? shrineId : null);
@@ -575,7 +584,8 @@ async function boot() {
       const t = ensureTitle();
       if (subtab === 'earth') t.previewEarthSkin(skinId as EarthSkinId, true);
       else if (subtab === 'boulder') t.previewBoulderSkin(skinId as BoulderSkinId, true);
-      else t.previewNimbusSkin(skinId as NimbusSkinId, true);
+      else if (subtab === 'nimbus') t.previewNimbusSkin(skinId as NimbusSkinId, true);
+      else t.testTetherSkin(skinId as TetherSkinId);
       redraw();
     },
     onPrestigeHighlight: (active) => {
@@ -596,6 +606,7 @@ async function boot() {
     renderer.setEarthSkin(state.equippedEarthSkin);
     renderer.setBoulderSkin(state.equippedBoulderSkin);
     renderer.setNimbusSkin(state.equippedNimbusSkin);
+    renderer.setTetherSkin(state.equippedTetherSkin);
     renderer.setShrineMonument(state.equippedShrine);
     if (!wardrobePreviewActive) {
       title?.setSkin(state.equippedSkin);

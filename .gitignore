@@ -1,4 +1,7 @@
 node_modules/
 dist/
+dist-launcher/
+launcher/game/*
+!launcher/game/.gitkeep
 *.log
 .DS_Store

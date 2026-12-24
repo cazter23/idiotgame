@@ -5,7 +5,6 @@ import { registerHooks } from 'node:module';
 import { CITATIONS, GARY_SKINS, citationTrophyLabel, type GarySkinDef, type GarySkinId } from '../src/sim/citations';
 import type { Sim } from '../src/sim/sim';
 import { CareerStore, CAREER_STORAGE_KEY } from '../src/ui/career-store';
-import { WardrobeView } from '../src/ui/wardrobe-view';
 import { RunSummary, BESTS_KEY } from '../src/ui/run-summary';
 import { SPRINT_BESTS_KEY } from '../src/ui/run-records';
 import { SettingsPanel } from '../src/ui/settings-panel';
@@ -19,6 +18,8 @@ const cssHooks = registerHooks({
   },
 });
 after(() => cssHooks.deregister());
+
+const { WardrobeView } = await import('../src/ui/wardrobe-view');
 
 function walk(root: FakeElement, visit: (node: FakeElement) => void) {
   visit(root);
@@ -96,14 +97,22 @@ function cardsIn(root: FakeElement): FakeElement[] {
   return allByClass(root, 'wardrobe-skin-card');
 }
 
+async function openLocker(
+  container: FakeElement,
+  pause: Awaited<ReturnType<typeof makePause>>['pause'],
+) {
+  byClass(container, 'title-wardrobe-btn').click();
+  await pause.whenWardrobeReady();
+}
+
 test('Locker opens from Title with 4 category tabs and Back returns to Title cleanly', async () => {
   await withFakeDomAsync(async () => {
-    const { container } = await makePause();
+    const { container, pause } = await makePause();
     const menu = byClass(container, 'pause-menu');
     assert.equal(menu.dataset.view, 'title');
     const titleBtn = byClass(container, 'title-wardrobe-btn');
     assert.match(titleBtn.innerHTML, /Locker/);
-    titleBtn.click();
+    await openLocker(container, pause);
     assert.equal(menu.dataset.view, 'wardrobe');
     assert.equal(menu.classList.contains('is-title-wardrobe'), true);
 
@@ -116,12 +125,43 @@ test('Locker opens from Title with 4 category tabs and Back returns to Title cle
   });
 });
 
+test('backing out before the lazy Locker chunk finishes mounting never opens or leaks previews', async () => {
+  await withFakeDomAsync(async () => {
+    const previews: Array<{ id: string; active: boolean }> = [];
+    const { container, pause } = await makePause(new CareerStore(), previews);
+    const menu = byClass(container, 'pause-menu');
+    byClass(container, 'title-wardrobe-btn').click();
+    assert.equal(menu.dataset.view, 'wardrobe');
+    // Immediately close via Back before the lazy chunk resolves.
+    byText(byClass(container, 'wardrobe-view'), 'button', 'Back').click();
+    assert.equal(menu.dataset.view, 'title');
+    await pause.whenWardrobeReady();
+    assert.equal(menu.dataset.view, 'title');
+    assert.equal(previews.length, 0);
+  });
+});
+
+test('re-opening Locker before the lazy chunk resolves only calls show() once', async () => {
+  await withFakeDomAsync(async () => {
+    const previews: Array<{ id: string; active: boolean }> = [];
+    const { container, pause } = await makePause(new CareerStore(), previews);
+    const menu = byClass(container, 'pause-menu');
+    byClass(container, 'title-wardrobe-btn').click();
+    byText(byClass(container, 'wardrobe-view'), 'button', 'Back').click();
+    byClass(container, 'title-wardrobe-btn').click();
+    assert.equal(menu.dataset.view, 'wardrobe');
+    await pause.whenWardrobeReady();
+    assert.equal(menu.dataset.view, 'wardrobe');
+    assert.equal(previews.length, 1, 'rapid reopen should only trigger a single preview show()');
+  });
+});
+
 test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gold Stars, and blocks unaffordable/Trophy items', async () => {
   await withFakeDomAsync(async () => {
     const career = new CareerStore();
     career.grantStars(160);
-    const { container } = await makePause(career);
-    byClass(container, 'title-wardrobe-btn').click();
+    const { container, pause } = await makePause(career);
+    await openLocker(container, pause);
 
     const bank = byClass(container, 'wardrobe-star-bank');
     const cta = byClass(container, 'wardrobe-equip-btn');
@@ -161,7 +201,7 @@ test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gol
 
     // Switch to Shrines tab: Campfire (60 ★) unaffordable with 15 ★, Golden Gary is Trophy
     byData(container, 'tab', 'shrines').click();
-    assert.equal(cardsIn(byClass(container, 'wardrobe-grid')).length, 6);
+    assert.equal(cardsIn(byClass(container, 'wardrobe-grid')).length, 8);
     byData(container, 'shrineId', 'campfire').click();
     assert.equal(cta.textContent, 'Need ★ 60');
     assert.equal(cta.disabled, true);
@@ -177,8 +217,8 @@ test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gol
 test('locked skin previews revert cleanly on tab switch and on Locker close', async () => {
   await withFakeDomAsync(async () => {
     const previews: Array<{ id: string; active: boolean }> = [];
-    const { container } = await makePause(new CareerStore(), previews);
-    byClass(container, 'title-wardrobe-btn').click();
+    const { container, pause } = await makePause(new CareerStore(), previews);
+    await openLocker(container, pause);
     byData(container, 'skinId', 'deity').click();
     assert.deepEqual(previews.at(-1), { id: 'deity', active: true });
 
@@ -194,7 +234,7 @@ test('locked skin previews revert cleanly on tab switch and on Locker close', as
   });
 });
 
-test('Citations tab lists all 21 bounties with progress bars, closest-first sorting, and PAID badges', async () => {
+test('Citations tab lists all 24 bounties with progress bars, closest-first sorting, and PAID badges', async () => {
   await withFakeDomAsync(async () => {
     const career = new CareerStore();
     career.recordWin({
@@ -211,8 +251,8 @@ test('Citations tab lists all 21 bounties with progress bars, closest-first sort
       Array.from({ length: 12 }, () => ({ type: 'clutchSave' as const, x: 0, y: 0, refund: 8 })),
     );
 
-    const { container } = await makePause(career);
-    byClass(container, 'title-wardrobe-btn').click();
+    const { container, pause } = await makePause(career);
+    await openLocker(container, pause);
     const citationsTab = byData(container, 'tab', 'citations');
     assert.equal(citationsTab.classList.contains('has-unseen'), true, 'Citations tab should flag newly completed bounties on Locker open');
     citationsTab.click();
@@ -359,8 +399,8 @@ test('Clear personal bests leaves Career intact; Reset Locker & Citations is sep
 
 test('Locker pins top controls and footer inspector outside the scrollable grid', async () => {
   await withFakeDomAsync(async () => {
-    const { container } = await makePause();
-    byClass(container, 'title-wardrobe-btn').click();
+    const { container, pause } = await makePause();
+    await openLocker(container, pause);
     const view = byClass(container, 'wardrobe-view');
     const top = byClass(view, 'wardrobe-top');
     const scroll = byClass(view, 'wardrobe-grid-scroll');
@@ -385,8 +425,8 @@ test('Locker pins top controls and footer inspector outside the scrollable grid'
 test('Shuffle toggle is disabled with one owned skin and persists once a second is owned', async () => {
   await withFakeDomAsync(async () => {
     const career = new CareerStore();
-    const { container } = await makePause(career);
-    byClass(container, 'title-wardrobe-btn').click();
+    const { container, pause } = await makePause(career);
+    await openLocker(container, pause);
     const shuffle = byClass(container, 'wardrobe-shuffle-btn');
     assert.equal(shuffle.disabled, true);
     shuffle.click();
@@ -481,7 +521,9 @@ test('pause.css and wardrobe.css hide .wardrobe-view[hidden] so flex layout neve
   assert.match(wardrobeCss, /\.bounty-spotlight\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(wardrobeCss, /\.wardrobe-stage-btn\[hidden\]\s*\{\s*display:\s*none;/);
   assert.match(wardrobeCss, /\.wardrobe-view\.no-controls\s+\.wardrobe-grid-scroll\s*\{[^}]*border-top:\s*2px\s+solid/);
-  assert.match(wardrobeCss, /\.summary-locker-link\s*\{[^}]*cursor:\s*pointer;/);
+  assert.doesNotMatch(wardrobeCss, /\.summary-stipend\b/, 'Run Summary stipend CSS must stay in pause.css so it renders before lazy Locker loads');
+  assert.match(pauseCss, /\.summary-stipend\s*\{/);
+  assert.match(pauseCss, /\.summary-locker-link\s*\{[^}]*cursor:\s*pointer;/);
   assert.match(wardrobeCss, /#game\.reduced-motion\s+\.wardrobe-skin-card\.is-trophy::before/);
   assert.match(wardrobeCss, /#game\.reduced-motion\s+\.locker-issued-stamp/);
   assert.match(wardrobeCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)/);
@@ -601,7 +643,7 @@ test('Powers/Shrines previews, Pose!/Test FX stage buttons, Prestige glow, and f
   });
 });
 
-test('Citations tab pins Next Payout spotlight for closest unfinished bounty while keeping all 21 slips', () => {
+test('Citations tab pins Next Payout spotlight for closest unfinished bounty while keeping all 24 slips', () => {
   withFakeDom(() => {
     const career = new CareerStore();
     // 14 / 15 clutch saves = 93.3% progress -> Close Call is closest to completion
@@ -649,7 +691,7 @@ test('Citations tab pins Next Payout spotlight for closest unfinished bounty whi
   });
 });
 
-test('Powers tab displays 4 sub-pills with 5 custom-SVG cards each, live filter counts, and contextual stage labels', () => {
+test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter counts, and contextual stage labels', () => {
   withFakeDom(() => {
     const career = new CareerStore();
     const root = new FakeElement('div');
@@ -673,7 +715,7 @@ test('Powers tab displays 4 sub-pills with 5 custom-SVG cards each, live filter 
     assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item catalogs hide All/Owned/Locked');
     assert.equal(strip.getAttribute('role'), 'tablist');
     assert.equal(strip.getAttribute('aria-label'), 'Power cosmetics');
-    const subtabs = ['gust', 'earth', 'boulder', 'nimbus'] as const;
+    const subtabs = ['gust', 'earth', 'boulder', 'nimbus', 'tether'] as const;
     for (const subtab of subtabs) {
       const button = byData(root, 'powerSubtab', subtab);
       assert.ok(button, `missing ${subtab} sub-pill`);
@@ -683,12 +725,14 @@ test('Powers tab displays 4 sub-pills with 5 custom-SVG cards each, live filter 
     assert.equal(byData(root, 'powerSubtab', 'earth').textContent, 'Earth');
     assert.equal(byData(root, 'powerSubtab', 'boulder').textContent, 'Boulder');
     assert.equal(byData(root, 'powerSubtab', 'nimbus').textContent, 'Nimbus');
+    assert.equal(byData(root, 'powerSubtab', 'tether').textContent, 'Tether');
 
     const expectedLabels: Record<(typeof subtabs)[number], string> = {
       gust: 'Test Gust',
       earth: 'Test Earth',
       boulder: 'Test Boulder',
       nimbus: 'Test Nimbus',
+      tether: 'Test Tether',
     };
     const stageBtn = byClass(root, 'wardrobe-stage-btn');
     for (const subtab of subtabs) {
@@ -735,34 +779,37 @@ test('Locker hides filter tabs on small catalogs and resets filters so switching
       (node) => node.getAttribute('aria-label') === 'Filter locker items',
     );
     assert.ok(itemFilterWrap);
-    assert.equal(itemFilterWrap.hidden, false, 'Gary (12 skins) keeps filter tabs visible');
+    assert.equal(itemFilterWrap.hidden, false, 'Gary (14 skins) keeps filter tabs visible');
     assert.equal(byClass(root, 'wardrobe-controls').hidden, false);
 
     // Put Gary in the Locked filter, then switch to small catalogs that hide the filter bar.
     byData(root, 'filter', 'locked').click();
-    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 11);
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 13);
 
     byData(root, 'lockerTab', 'powers').click();
     assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item sub-tabs hide filter tabs');
-    assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the 4-pill sub-switcher');
-    for (const subtab of ['gust', 'earth', 'boulder', 'nimbus'] as const) {
+    assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the 5-pill sub-switcher');
+    for (const subtab of ['gust', 'earth', 'boulder', 'nimbus', 'tether'] as const) {
       byData(root, 'powerSubtab', subtab).click();
       assert.equal(itemFilterWrap.hidden, true, `${subtab} should keep filter tabs hidden`);
       assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 5, `${subtab} should show all 5 items`);
     }
 
     byData(root, 'lockerTab', 'shrines').click();
-    assert.equal(itemFilterWrap.hidden, true, 'Shrines 6-item catalog hides filter tabs');
-    assert.equal(byClass(root, 'wardrobe-controls').hidden, true, 'Shrines hides the empty controls row');
-    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 6, 'Shrines should show all 6 items');
-    assert.equal(root.classList.contains('no-controls'), true, 'Shrines tab should apply no-controls bay border');
+    assert.equal(itemFilterWrap.hidden, false, 'Shrines 8-item catalog keeps filter tabs visible');
+    assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Shrines keeps the filter controls row');
+    assert.equal(byData(root, 'filter', 'all').textContent, 'All (8)');
+    assert.equal(byData(root, 'filter', 'owned').textContent, 'Owned (1)');
+    assert.equal(byData(root, 'filter', 'locked').textContent, 'Locked (7)');
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 8, 'Shrines should show all 8 items');
+    assert.equal(root.classList.contains('no-controls'), false, 'Shrines tab keeps filter controls visible');
 
     // Returning to Gary still shows All (the stale Locked filter was reset, not trapped).
     byData(root, 'lockerTab', 'gary').click();
     assert.equal(root.classList.contains('no-controls'), false);
     assert.equal(itemFilterWrap.hidden, false);
     assert.equal(byData(root, 'filter', 'all').getAttribute('aria-selected'), 'true');
-    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 12);
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 14);
     view.close();
   });
 });

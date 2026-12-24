@@ -644,10 +644,14 @@ function sprintKitHtml(loadout: readonly PowerKind[]): string {
 }
 
 function skillRecap(sim: Sim): string {
+  const synergies = sim.synergies ?? 0;
+  const featherLandings = sim.mode !== 'sprint' ? (sim.featherLandings ?? 0) : 0;
   const clutchSaves = sim.clutchSaves ?? 0;
   const bestDevotion = sim.bestDevotionStreak ?? 0;
-  if (clutchSaves <= 0 && bestDevotion <= 0) return '';
+  if (synergies <= 0 && featherLandings <= 0 && clutchSaves <= 0 && bestDevotion <= 0) return '';
   const rows: string[] = [];
+  if (synergies > 0) rows.push(value('Combos & synergies', synergies));
+  if (featherLandings > 0) rows.push(value('Feather landings', featherLandings));
   if (clutchSaves > 0) rows.push(value('Clutch saves', clutchSaves));
   if (bestDevotion > 0) rows.push(value('Best devotion streak', bestDevotion));
   return `<dl class="run-values skill-recap">${rows.join('')}</dl>`;

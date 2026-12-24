@@ -1603,6 +1603,81 @@
 .summary-equip-btn { flex: none; }
 .summary-wardrobe-btn { min-height: 36px; font-size: 17px; }
 
+/* Run Summary HR Stipend Receipt (lives here so Run Summary stays styled before the lazy Locker chunk loads). */
+.summary-stipend {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fffbe6 0%, #ffeeb6 100%);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: left;
+}
+.summary-stipend-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.summary-stipend-label {
+  font: 900 10px/1.1 var(--body);
+  letter-spacing: .12em;
+  text-transform: uppercase;
+  color: #7d4517;
+}
+.summary-stipend-total {
+  padding: 2px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font: 17px/1.1 var(--display);
+  box-shadow: 0 1.5px 0 var(--ink);
+}
+.summary-stipend-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 2px;
+}
+.summary-stipend-chip {
+  padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: #5b4638;
+  font: 700 13px/1.35 var(--body);
+  white-space: nowrap;
+}
+.summary-stipend-sep {
+  padding: 0 1px;
+  color: #a08870;
+  font: 700 13px/1.35 var(--body);
+}
+.summary-stipend-footer {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 2px;
+}
+.summary-locker-link {
+  cursor: pointer;
+  min-height: 0;
+  padding: 2px 4px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: #7a3a14;
+  font: 800 13px/1.2 var(--body);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  box-shadow: none;
+}
+.summary-locker-link:hover { color: var(--ink); background: transparent; box-shadow: none; }
+
 /* ---------------------------------------------------------------- Responsive */
 
 @media (max-height: 520px), (max-width: 640px) {

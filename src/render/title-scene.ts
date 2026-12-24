@@ -6,6 +6,7 @@ import type {
   NimbusSkinId,
   PowerFxId,
   ShrineMonumentId,
+  TetherSkinId,
 } from '../sim/citations';
 import { POWERS } from '../sim/config';
 import { bakeStatic } from './bake';
@@ -18,8 +19,11 @@ import {
   BOULDER_SKIN_SPARKLES,
   EARTH_SKIN_SPARKLES,
   NIMBUS_SKIN_SPARKLES,
+  TETHER_SKIN_BEAM,
+  TETHER_SKIN_SPARKLES,
   buildEarthSkinModel,
   buildNimbusSkinModel,
+  makeTetherAnchorModel,
   type EarthSkinModel,
   type NimbusSkinMatEntry,
 } from './models/power-cosmetics';
@@ -96,6 +100,13 @@ const STAGE_SPARKLE_GEO = (() => {
   return new THREE.ShapeGeometry(s);
 })();
 const STAGE_PRESTIGE_GEO = new THREE.CircleGeometry(1.12, 28);
+const TETHER_PREVIEW_CURVE = new THREE.QuadraticBezierCurve3(
+  new THREE.Vector3(0, 0, 0),
+  new THREE.Vector3(0.32, -0.5, 0.14),
+  new THREE.Vector3(0.78, -1.16, -0.1),
+);
+const TETHER_PREVIEW_BEAM_GEO = new THREE.TubeGeometry(TETHER_PREVIEW_CURVE, 14, 0.05, 6, false);
+const TETHER_PREVIEW_CORE_GEO = new THREE.TubeGeometry(TETHER_PREVIEW_CURVE, 14, 0.022, 5, false);
 const STAGE_SPARKLE_POOL = 10;
 const SHRINE_PREVIEW_SCALE = 0.68;
 const SHRINE_POP_SECONDS = 0.26;
@@ -112,6 +123,10 @@ const BOULDER_BOUNCE_SECONDS = 0.46;
 const NIMBUS_PREVIEW_Y = 0.85;
 const NIMBUS_PREVIEW_SCALE = 0.72;
 const NIMBUS_BOUNCE_SECONDS = 0.52;
+const TETHER_PREVIEW_Y = 2.0;
+const TETHER_PREVIEW_SCALE = 0.82;
+const TETHER_PREVIEW_ANIM_SECONDS = 0.55;
+const TETHER_PREVIEW_SPARKLES = 4;
 
 interface EarthPreviewEntry {
   holder: THREE.Group;
@@ -416,6 +431,16 @@ export class TitleScene {
   private shrineHolder = new THREE.Group();
   private shrinePop = 1;
   private previewNimbus = new THREE.Group();
+  private previewTether = new THREE.Group();
+  private previewTetherId: TetherSkinId | null = null;
+  private previewTetherBuiltPowerFx: PowerFxId = 'classic';
+  private previewTetherModel: THREE.Group | null = null;
+  private previewTetherSpinParts: THREE.Object3D[] = [];
+  private previewTetherAnim = 0;
+  private previewTetherBeamMat!: THREE.MeshBasicMaterial;
+  private previewTetherCoreMat!: THREE.MeshBasicMaterial;
+  private previewTetherSparkMats: THREE.MeshBasicMaterial[] = [];
+  private previewTetherSparkles: THREE.Mesh[] = [];
   private previewEarthId: EarthSkinId | null = null;
   private previewBoulderId: BoulderSkinId | null = null;
   private previewNimbusId: NimbusSkinId | null = null;
@@ -624,6 +649,57 @@ export class TitleScene {
     this.stage.add(this.previewNimbus);
     this.getNimbusPreview('classic');
 
+    // 2b. Live 3D Halo Tether preview above the shelf with a shimmering beam arcing down toward Gary.
+    this.retainedGeometries.add(TETHER_PREVIEW_BEAM_GEO);
+    this.retainedGeometries.add(TETHER_PREVIEW_CORE_GEO);
+    this.previewTether.name = 'lockerPreviewTether';
+    this.previewTether.position.set(SHELF_X, TETHER_PREVIEW_Y, SHELF_Z);
+    this.previewTether.scale.setScalar(TETHER_PREVIEW_SCALE);
+    this.previewTether.visible = false;
+    this.stage.add(this.previewTether);
+    this.previewTetherBeamMat = new THREE.MeshBasicMaterial({
+      color: 0xffe066,
+      transparent: true,
+      opacity: 0.62,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.previewTetherCoreMat = new THREE.MeshBasicMaterial({
+      color: 0xfffdf0,
+      transparent: true,
+      opacity: 0.9,
+      blending: THREE.AdditiveBlending,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ownedMaterials.add(this.previewTetherBeamMat);
+    this.ownedMaterials.add(this.previewTetherCoreMat);
+    const tetherBeam = new THREE.Mesh(TETHER_PREVIEW_BEAM_GEO, this.previewTetherBeamMat);
+    tetherBeam.name = 'tetherPreviewBeam';
+    tetherBeam.renderOrder = 3;
+    const tetherCore = new THREE.Mesh(TETHER_PREVIEW_CORE_GEO, this.previewTetherCoreMat);
+    tetherCore.name = 'tetherPreviewBeamCore';
+    tetherCore.renderOrder = 4;
+    this.previewTether.add(tetherBeam, tetherCore);
+    for (let i = 0; i < TETHER_PREVIEW_SPARKLES; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        color: 0xffe36a,
+        transparent: true,
+        opacity: 0.95,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      this.ownedMaterials.add(mat);
+      this.previewTetherSparkMats.push(mat);
+      const sparkle = new THREE.Mesh(STAGE_SPARKLE_GEO, mat);
+      sparkle.name = `tetherPreviewSparkle:${i}`;
+      sparkle.visible = false;
+      sparkle.renderOrder = 5;
+      this.previewTether.add(sparkle);
+      this.previewTetherSparkles.push(sparkle);
+    }
+
     // 3. Soft golden Prestige Rim Glow behind Gary for Trophy unlocks (Silver/Golden Deity, Golden Gary).
     const glowTex = makePrestigeGlowTexture();
     if (glowTex) this.ownedTextures.add(glowTex);
@@ -787,11 +863,71 @@ export class TitleScene {
     this.shrineHolder.clear();
   }
 
+  private hideTetherPreview() {
+    this.previewTetherId = null;
+    this.previewTether.visible = false;
+    this.previewTetherAnim = 0;
+    this.disposeTetherPreviewModel();
+    for (const sparkle of this.previewTetherSparkles) sparkle.visible = false;
+  }
+
+  private disposeTetherPreviewModel() {
+    if (!this.previewTetherModel) return;
+    const mats = new Set<THREE.Material>();
+    const root = this.previewTetherModel;
+    root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (!mesh.isMesh) return;
+      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
+      for (const mat of list) mats.add(mat);
+    });
+    for (const mat of mats) mat.dispose();
+    this.previewTether.remove(root);
+    this.previewTetherModel = null;
+    this.previewTetherSpinParts = [];
+  }
+
+  private applyTetherPreviewPalette(id: TetherSkinId) {
+    const beamPal =
+      id === 'classic'
+        ? (() => {
+            const recipe = getPowerFxRecipe(this.powerFxId);
+            return { beam: recipe.nimbus.halo, core: 0xfffdf0 };
+          })()
+        : { beam: TETHER_SKIN_BEAM[id].beam, core: TETHER_SKIN_BEAM[id].core };
+    const sparklePal =
+      id === 'classic'
+        ? this.powerFxId === 'classic'
+          ? [0xffe36a, 0xfff6c2, 0xffc532]
+          : getPowerFxRecipe(this.powerFxId).sparkles
+        : TETHER_SKIN_SPARKLES[id];
+    this.previewTetherBeamMat.color.setHex(beamPal.beam);
+    this.previewTetherCoreMat.color.setHex(beamPal.core);
+    for (let i = 0; i < this.previewTetherSparkMats.length; i++) {
+      this.previewTetherSparkMats[i].color.setHex(sparklePal[i % sparklePal.length] ?? 0xffe36a);
+    }
+  }
+
+  private buildTetherPreviewModel(id: TetherSkinId) {
+    this.disposeTetherPreviewModel();
+    const model = makeTetherAnchorModel(id, this.powerFxId);
+    model.root.traverse((object) => {
+      const mesh = object as THREE.Mesh;
+      if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
+    });
+    this.previewTetherModel = model.root;
+    this.previewTetherBuiltPowerFx = this.powerFxId;
+    this.previewTetherSpinParts = model.spinParts;
+    this.previewTether.add(model.root);
+    this.applyTetherPreviewPalette(id);
+  }
+
   private hideShelfPreviews() {
     this.hideEarthPreviews();
     this.hideBoulderPreviews();
     this.hideNimbusPreviews();
     this.hideShrinePreview();
+    this.hideTetherPreview();
   }
 
   private getEarthPreview(id: EarthSkinId): EarthPreviewEntry {
@@ -889,6 +1025,10 @@ export class TitleScene {
       classic.group.visible = wasClassicActive;
       if (wasClassicActive) this.previewNimbus.visible = true;
     }
+    if (changed && this.previewTetherId) {
+      if (this.previewTetherId === 'classic') this.buildTetherPreviewModel('classic');
+      else this.applyTetherPreviewPalette(this.previewTetherId);
+    }
     if (!fireDemo) return;
     this.hideShelfPreviews();
     if (this.reducedMotion) return;
@@ -910,6 +1050,7 @@ export class TitleScene {
     this.hideBoulderPreviews();
     this.hideNimbusPreviews();
     this.hideShrinePreview();
+    this.hideTetherPreview();
     const entry = this.getEarthPreview(id);
     for (const [skinId, cached] of this.earthPreviewCache) cached.holder.visible = skinId === id;
     entry.holder.visible = true;
@@ -934,6 +1075,7 @@ export class TitleScene {
     this.hideEarthPreviews();
     this.hideNimbusPreviews();
     this.hideShrinePreview();
+    this.hideTetherPreview();
     const entry = this.getBoulderPreview(id);
     for (const [skinId, cached] of this.boulderPreviewCache) cached.holder.visible = skinId === id;
     entry.holder.visible = true;
@@ -959,6 +1101,7 @@ export class TitleScene {
     this.hideEarthPreviews();
     this.hideBoulderPreviews();
     this.hideShrinePreview();
+    this.hideTetherPreview();
     const entry = this.getNimbusPreview(id);
     for (const [skinId, cached] of this.nimbusPreviewCache) cached.group.visible = skinId === id;
     this.previewNimbus.visible = true;
@@ -972,6 +1115,44 @@ export class TitleScene {
     }
   }
 
+  /** Displays a live 3D Halo Tether anchor + shimmering beam arcing toward Gary, or hides it when null. */
+  previewTetherSkin(id: TetherSkinId | null, triggerAnim = false) {
+    this.previewTetherId = id;
+    if (!id) {
+      this.hideTetherPreview();
+      return;
+    }
+    this.hideEarthPreviews();
+    this.hideBoulderPreviews();
+    this.hideNimbusPreviews();
+    this.hideShrinePreview();
+    const needsRebuild =
+      !this.previewTetherModel ||
+      this.previewTetherModel.name !== `tetherSkin:${id}` ||
+      (id === 'classic' && this.previewTetherBuiltPowerFx !== this.powerFxId);
+    if (needsRebuild) this.buildTetherPreviewModel(id);
+    else this.applyTetherPreviewPalette(id);
+    this.previewTether.visible = true;
+    this.previewTether.position.set(SHELF_X, TETHER_PREVIEW_Y, SHELF_Z);
+    this.previewTether.scale.setScalar(TETHER_PREVIEW_SCALE);
+    this.previewTetherAnim = triggerAnim && !this.reducedMotion ? 1 : 0;
+    for (const sparkle of this.previewTetherSparkles) sparkle.visible = true;
+    if (triggerAnim && !this.reducedMotion) {
+      const sparklePal =
+        id === 'classic'
+          ? this.powerFxId === 'classic'
+            ? [0xffe36a, 0xfff6c2, 0xffc532]
+            : getPowerFxRecipe(this.powerFxId).sparkles
+          : TETHER_SKIN_SPARKLES[id];
+      this.emitStageSparkles(9, sparklePal, { x: SHELF_X, y: TETHER_PREVIEW_Y + 0.12, z: SHELF_Z });
+    }
+  }
+
+  /** Re-triggers the live 3D Halo Tether preview animation, orbited sparkles and stage sparkle burst. */
+  testTetherSkin(id: TetherSkinId) {
+    this.previewTetherSkin(id, true);
+  }
+
   /** Displays a cached 3D Shrine Monument beside Gary on the Title stage, or hides it when null. */
   previewShrine(id: ShrineMonumentId | null) {
     this.previewShrineId = id;
@@ -983,6 +1164,7 @@ export class TitleScene {
     this.hideEarthPreviews();
     this.hideBoulderPreviews();
     this.hideNimbusPreviews();
+    this.hideTetherPreview();
     let monument = this.shrineCache.get(id);
     if (!monument) {
       monument = makeShrine('earth', 0, DEFAULT_BIOME_MAP, 2, id);
@@ -1014,6 +1196,7 @@ export class TitleScene {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.disposeTetherPreviewModel();
     this.shrineHolder.clear();
     this.shrineCache.clear();
     const geometries = new Set<THREE.BufferGeometry>();
@@ -1033,6 +1216,8 @@ export class TitleScene {
     for (const entry of this.boulderPreviewCache.values()) this.stage.remove(entry.holder);
     this.previewNimbus.clear();
     this.stage.remove(this.previewNimbus);
+    this.previewTether.clear();
+    this.stage.remove(this.previewTether);
     this.earthPreviewCache.clear();
     this.boulderPreviewCache.clear();
     this.nimbusPreviewCache.clear();
@@ -1040,6 +1225,12 @@ export class TitleScene {
     this.previewBoulderId = null;
     this.previewNimbusId = null;
     this.previewShrineId = null;
+    this.previewTetherId = null;
+    this.previewTetherModel = null;
+    this.previewTetherSpinParts = [];
+    this.previewTetherSparkMats = [];
+    this.previewTetherSparkles = [];
+    this.previewTetherAnim = 0;
     this.ownedMaterials.clear();
     this.ownedTextures.clear();
     this.retainedGeometries.clear();
@@ -1276,7 +1467,7 @@ export class TitleScene {
     sky.scale.set(h / 5, h / 5, 1);
     this.backdrop.scale.set(5 * aspect, 5, 1);
     const stageAnchorX = this.wardrobePreviewActive
-      ? this.previewShrineId || this.previewEarthId || this.previewBoulderId || this.previewNimbusId
+      ? this.previewShrineId || this.previewEarthId || this.previewBoulderId || this.previewNimbusId || this.previewTetherId
         ? 0.26
         : 0.22
       : 0.155;
@@ -1351,6 +1542,34 @@ export class TitleScene {
       }
     }
 
+    if (this.previewTetherId && this.previewTether.visible && this.previewTetherModel) {
+      const anim = this.previewTetherAnim;
+      this.previewTetherAnim = Math.max(0, anim - dt / TETHER_PREVIEW_ANIM_SECONDS);
+      const bob = this.reducedMotion ? 0 : Math.sin(t * 2.6) * 0.055;
+      const pop = this.reducedMotion || anim <= 0 ? 1 : 1 + Math.sin((1 - anim) * Math.PI) * 0.14;
+      this.previewTether.position.set(SHELF_X, TETHER_PREVIEW_Y + bob, SHELF_Z);
+      this.previewTether.scale.setScalar(TETHER_PREVIEW_SCALE * pop);
+      for (const spinPart of this.previewTetherSpinParts) {
+        const dir = typeof spinPart.userData.spinDir === 'number' ? spinPart.userData.spinDir : 1;
+        spinPart.rotation.z = this.reducedMotion ? 0 : dir * t * 2.8;
+      }
+      this.previewTetherBeamMat.opacity = this.reducedMotion
+        ? 0.62
+        : 0.52 + 0.2 * Math.sin(t * 8.5) + anim * 0.22;
+      this.previewTetherCoreMat.opacity = this.reducedMotion
+        ? 0.9
+        : 0.82 + 0.14 * Math.sin(t * 11 + 0.6);
+      for (let i = 0; i < this.previewTetherSparkles.length; i++) {
+        const sparkle = this.previewTetherSparkles[i];
+        const ang = (i / this.previewTetherSparkles.length) * Math.PI * 2 + (this.reducedMotion ? 0 : t * 1.5);
+        const radius = 0.58 + (this.reducedMotion ? 0 : 0.04 * Math.sin(t * 4 + i));
+        sparkle.position.set(Math.cos(ang) * radius, Math.sin(ang) * radius * 0.72, 0.12);
+        sparkle.rotation.z = this.reducedMotion ? 0 : ang + t * 0.6;
+        const twinkle = this.reducedMotion ? 1 : 0.72 + 0.28 * Math.sin(t * 9 + i * 1.7);
+        sparkle.scale.setScalar(twinkle * (0.85 + anim * 0.25));
+      }
+    }
+
     this.prestigeGlow.visible = this.prestigeLevel > 0.01;
     if (this.prestigeGlow.visible) {
       const pulse = this.reducedMotion ? 1 : 0.96 + 0.06 * Math.sin(t * 2.6);
@@ -1387,6 +1606,21 @@ export class TitleScene {
           const baseY = typeof statueHalo.userData.baseY === 'number' ? statueHalo.userData.baseY : statueHalo.position.y;
           statueHalo.position.y = baseY + Math.sin(t * 2.2 + 0.9) * 0.035;
           statueHalo.rotation.z += dt * 0.65;
+        }
+        const lavaWax = activeShrine.getObjectByName('lavaWax');
+        if (lavaWax) {
+          for (let i = 0; i < lavaWax.children.length; i++) {
+            const blob = lavaWax.children[i];
+            const baseY = typeof blob.userData.baseY === 'number' ? blob.userData.baseY : blob.position.y;
+            blob.position.y = baseY + Math.sin(t * 1.6 + i * 2.1) * 0.055;
+          }
+        }
+      } else {
+        const lavaWax = activeShrine.getObjectByName('lavaWax');
+        if (lavaWax) {
+          for (const blob of lavaWax.children) {
+            if (typeof blob.userData.baseY === 'number') blob.position.y = blob.userData.baseY;
+          }
         }
       }
     }

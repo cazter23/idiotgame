@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, TetherSkinId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toX, toY } from './coords';
 import {
@@ -86,6 +86,7 @@ export class WorldView {
   private graveCount = 0;
   private flames: THREE.Object3D[] = [];
   private spinners: THREE.Object3D[] = [];
+  private lavaWaxes: THREE.Object3D[] = [];
   private shrineAccents: THREE.Object3D[] = [];
   private staticFlames: THREE.Object3D[] = [];
   private flag!: THREE.Object3D;
@@ -204,6 +205,10 @@ export class WorldView {
     this.nimbusView.setNimbusSkin(id);
   }
 
+  setTetherSkin(id: TetherSkinId) {
+    this.tetherView.setTetherSkin(id);
+  }
+
   setShrineMonument(id: ShrineMonumentId) {
     this.shrineMonument = id;
   }
@@ -268,6 +273,7 @@ export class WorldView {
     this.markers.clear();
     this.flames = [];
     this.spinners = [];
+    this.lavaWaxes = [];
     this.shrineAccents = [];
     this.shrineCount = 0;
     this.graveCount = 0;
@@ -659,6 +665,8 @@ export class WorldView {
       if (flame) this.flames.push(flame);
       const spinner = m.getObjectByName('spinner');
       if (spinner) this.spinners.push(spinner);
+      const lavaWax = m.getObjectByName('lavaWax');
+      if (lavaWax) this.lavaWaxes.push(lavaWax);
       const halo = m.getObjectByName('devotionHalo');
       if (halo) this.shrineAccents.push(halo);
       const statueHalo = m.getObjectByName('statueHalo');
@@ -692,6 +700,14 @@ export class WorldView {
       }
     }
     for (const sp of this.spinners) sp.rotation.z -= dt * 4.5;
+    for (let w = 0; w < this.lavaWaxes.length; w++) {
+      const group = this.lavaWaxes[w];
+      for (let i = 0; i < group.children.length; i++) {
+        const blob = group.children[i];
+        const baseY = typeof blob.userData.baseY === 'number' ? blob.userData.baseY : blob.position.y;
+        blob.position.y = baseY + Math.sin(t * 1.6 + i * 2.1 + w * 1.3) * 0.055;
+      }
+    }
     this.shrineGlowMat.opacity = (0.035 + dusk * 0.46) * (0.9 + 0.1 * Math.sin(t * 8.5));
     if (this.shrineGlowPool) {
       const visible = this.quality !== 'low' && this.shrineGlowDefs.length > 0;
