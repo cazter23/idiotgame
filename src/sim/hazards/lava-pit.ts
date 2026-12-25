@@ -1,19 +1,30 @@
 import Matter from 'matter-js';
-import { GARY, LAVA } from '../config';
+import { GARY, LAVA, TICK_MS } from '../config';
 import type { LavaPitDef, Pt } from '../level';
 import type { Gary } from '../gary';
-import { CAUSES } from '../lines';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { CAUSES, LINES } from '../lines';
+import { RollingBoulder } from './boulder';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering } from './hazard';
+
+export interface BasaltCrust {
+  x: number;
+  y: number;
+  until: number;
+  /** 0..16 px sinking offset as Gary walks across it. */
+  sink: number;
+  readonly body: Matter.Body;
+}
 
 /**
- * A bubbling basin of molten lava ("WARM SOUP!!").
+ * A bubbling basin of molten lava ("WARM SOUP!!"), with optional breathing caldera magma surges.
  * Gary sees the warm orange glow and trots right toward the rim; touching the magma surface
  * immediately toasts him with a slapstick charred hop.
  */
 export class LavaPit implements Hazard {
   readonly kind = 'lava';
   readonly id = nextHazardId();
-  readonly lureText = 'WARM SOUP!!';
+  readonly lureText = 'SPICY SOUP!!';
+  readonly noticeStyle = 'tiptoe' as const;
   get lureRadius() {
     return LAVA.lureRadius;
   }
@@ -22,11 +33,18 @@ export class LavaPit implements Hazard {
   removed = false;
   /** Molten basin polygon: surface line, then back along the carved floor. */
   readonly poly: Pt[];
+  /** Live lava surface Y (oscillates when `def.surgeAmp` is set, freezes cleanly under Chrono Bubble). */
+  currentSurfaceY: number;
+  /** Temporary floating basalt stepping stones formed when Sky Boulders hit the lava. */
+  readonly crusts: BasaltCrust[] = [];
+  private pausedMs = 0;
+  private toeDipStartedAt = -1;
 
   constructor(
     private ctx: Ctx,
     readonly def: LavaPitDef,
   ) {
+    this.currentSurfaceY = def.surfaceY;
     const bottom: Pt[] = [];
     for (let x = def.x1; x <= def.x2; x += 4) {
       bottom.push({ x, y: Math.max(def.surfaceY, ctx.terrain.heightAt(x)) });
@@ -39,7 +57,7 @@ export class LavaPit implements Hazard {
   }
 
   lurePoint(): Pt {
-    return { x: this.midX, y: this.def.surfaceY };
+    return { x: this.midX, y: this.currentSurfaceY };
   }
 
   alluring() {
@@ -51,7 +69,28 @@ export class LavaPit implements Hazard {
   }
 
   contains(x: number, y: number) {
-    return x > this.def.x1 + 4 && x < this.def.x2 - 4 && y >= this.def.surfaceY - 2;
+    return x > this.def.x1 + 4 && x < this.def.x2 - 4 && y >= this.currentSurfaceY - 2;
+  }
+
+  obsessSteering(g: Gary, now: number): ObsessSteering {
+    // Pause briefly at the near rim for a comical toe-dip when the pit is open (never before an intact bridge).
+    const bridged = this.ctx.hazards.some(
+      (h) => h.kind === 'crumbleBridge' && (h as { state?: string }).state === 'intact' && h.coversGround?.(this.def.x1 + 20),
+    );
+    const atNearRim =
+      !bridged && g.x >= this.def.x1 - 32 && g.x <= this.def.x1 + 8 && g.grounded(now) && this.crusts.length === 0;
+    if (atNearRim) {
+      if (this.toeDipStartedAt < 0) {
+        this.toeDipStartedAt = now;
+        g.say(g.line(LINES.lavaToeDip), 800, 'babble');
+      }
+      if (now - this.toeDipStartedAt < LAVA.toeDipMs) {
+        return { mode: 'stop', facing: 1, act: 'toeDip' };
+      }
+    } else if (g.x < this.def.x1 - 48) {
+      this.toeDipStartedAt = -1;
+    }
+    return { mode: 'default', act: 'toeDip' };
   }
 
   obsess(g: Gary): boolean {
@@ -61,42 +100,117 @@ export class LavaPit implements Hazard {
   threatens(g: Gary): boolean {
     if (this.removed || !g.alive) return false;
     const distX = g.x < this.def.x1 ? this.def.x1 - g.x : g.x > this.def.x2 ? g.x - this.def.x2 : 0;
-    return distX <= LAVA.dangerDistance && g.y >= this.def.surfaceY - 140;
+    return distX <= LAVA.dangerDistance && g.y >= this.currentSurfaceY - 140;
   }
 
   clutch(g: Gary): boolean {
     if (this.removed || !g.alive) return false;
-    return g.x > this.def.x1 && g.x < this.def.x2 && g.y > this.def.surfaceY - 42;
+    return g.x > this.def.x1 && g.x < this.def.x2 && g.y > this.currentSurfaceY - 42;
   }
 
   update(now: number) {
     if (this.removed) return;
 
-    // Melt boulders or bombs that drop straight into the magma pit so they don't pile up.
+    const amp = this.def.surgeAmp ?? 0;
+    if (amp > 0) {
+      const frozen = this.ctx.powers.chronos.some((bubble) => {
+        if (bubble.phase !== 'active') return false;
+        const cx = Math.max(this.def.x1, Math.min(this.def.x2, bubble.x));
+        return Math.hypot(bubble.x - cx, bubble.y - this.currentSurfaceY) <= bubble.radius;
+      });
+      if (frozen) {
+        this.pausedMs += TICK_MS;
+      } else {
+        const period = Math.max(2000, this.def.surgePeriodMs ?? 5400);
+        const phase = (((now - this.pausedMs) + (this.def.surgePhaseMs ?? 0)) / period) * Math.PI * 2;
+        this.currentSurfaceY = this.def.surfaceY - Math.sin(phase) * amp;
+      }
+    }
+
+    // Spawn floating basalt stepping stones when Sky Boulders drop in; melt other rocks cleanly.
     for (const h of this.ctx.hazards) {
       if (h.removed || (h.kind !== 'boulder' && h.kind !== 'snowball' && h.kind !== 'lavaBomb')) continue;
       const rock = h as Hazard & { body?: Matter.Body; radius?: number; destroy?: () => void };
       if (!rock.body) continue;
       const r = rock.radius ?? 18;
       if (this.contains(rock.body.position.x, rock.body.position.y + r)) {
-        this.ctx.emit({ type: 'lavaSplash', x: rock.body.position.x, y: this.def.surfaceY });
+        const bx = rock.body.position.x;
+        this.ctx.emit({ type: 'lavaSplash', x: bx, y: this.currentSurfaceY });
+        if (h instanceof RollingBoulder && h.godMade) {
+          this.spawnCrust(bx, now);
+        }
         rock.destroy?.();
       }
     }
 
+    // Update floating basalt stepping stones (sync to magma tide, sink slightly under Gary's boots).
     const g = this.ctx.gary;
+    for (let i = this.crusts.length - 1; i >= 0; i--) {
+      const c = this.crusts[i];
+      if (now >= c.until) {
+        Matter.Composite.remove(this.ctx.world, c.body);
+        this.crusts.splice(i, 1);
+        continue;
+      }
+      const garyOnCrust =
+        g.alive &&
+        Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.55 &&
+        g.y + GARY.radius >= c.y - 14 &&
+        g.y <= c.y + 8;
+      if (garyOnCrust) {
+        c.sink = Math.min(16, c.sink + 0.14);
+        g.lastGroundAt = now;
+        g.lastSolidAt = now;
+      } else {
+        c.sink = Math.max(0, c.sink - 0.08);
+      }
+      c.y = this.currentSurfaceY + c.sink;
+      Matter.Body.setPosition(c.body, { x: c.x, y: c.y + 7 });
+    }
+
     if (!g.alive || g.inRespawnProtection(now)) return;
-    if (this.contains(g.x, g.y + GARY.radius)) {
-      this.ctx.emit({ type: 'lavaSplash', x: g.x, y: this.def.surfaceY });
+    // Standing cleanly on a floating basalt stepping stone keeps Gary's boots dry!
+    const safeOnCrust = this.crusts.some(
+      (c) => Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.52 && g.y + GARY.radius <= c.y + 8,
+    );
+    if (!safeOnCrust && this.contains(g.x, g.y + GARY.radius)) {
+      this.ctx.emit({ type: 'lavaSplash', x: g.x, y: this.currentSurfaceY });
       this.ctx.killGary(g.line(CAUSES.lavaPit), 'toasted');
     }
+  }
+
+  private spawnCrust(rawX: number, now: number) {
+    const half = LAVA.crustWidth * 0.5;
+    const minX = this.def.x1 + half + 4;
+    const maxX = this.def.x2 - half - 4;
+    const x = minX <= maxX ? Math.max(minX, Math.min(maxX, rawX)) : this.midX;
+    // Cap at 3 active crusts per pit to keep pools bounded.
+    while (this.crusts.length >= 3) {
+      const old = this.crusts.shift()!;
+      Matter.Composite.remove(this.ctx.world, old.body);
+    }
+    const y = this.currentSurfaceY;
+    const body = Matter.Bodies.rectangle(x, y + 7, LAVA.crustWidth, 14, {
+      isStatic: true,
+      friction: 0.75,
+      label: 'ground',
+    });
+    Matter.Composite.add(this.ctx.world, body);
+    this.crusts.push({ x, y, until: now + LAVA.crustDurationMs, sink: 0, body });
+    this.ctx.message('Your Sky Boulder cools into a floating basalt stepping stone!');
   }
 
   coversGround(x: number) {
     return x > this.def.x1 - 24 && x < this.def.x2 + 24;
   }
 
-  reset() {}
+  reset() {
+    this.pausedMs = 0;
+    this.toeDipStartedAt = -1;
+    this.currentSurfaceY = this.def.surfaceY;
+    for (const c of this.crusts) Matter.Composite.remove(this.ctx.world, c.body);
+    this.crusts.length = 0;
+  }
 }
 
 export const LAVA_PIT_TYPE: HazardType = {

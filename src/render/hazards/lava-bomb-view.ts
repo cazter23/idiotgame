@@ -11,6 +11,7 @@ const VENT_CORE_GEO = new THREE.CircleGeometry(0.46, 12);
 const ARC_DOT_GEO = new THREE.SphereGeometry(0.11, 6, 5);
 const BOMB_GEO = new THREE.DodecahedronGeometry(1, 0);
 const BOMB_GLOW_GEO = new THREE.SphereGeometry(1.18, 10, 8);
+const PUDDLE_GEO = new THREE.CylinderGeometry(1, 1.08, 0.14, 14);
 const ARC_SAMPLES = 14;
 
 const _pos = new THREE.Vector3();
@@ -132,11 +133,33 @@ export const LAVA_BOMB_VIEW: HazardView<LavaVent | LavaBomb> = {
     rock.castShadow = true;
     const aura = new THREE.Mesh(BOMB_GLOW_GEO, glowMat);
     aura.scale.setScalar(r);
-    root.add(rock, aura);
+    const puddleMat = new THREE.MeshBasicMaterial({
+      color: 0xff6214,
+      transparent: true,
+      opacity: 0.92,
+    });
+    const puddle = new THREE.Mesh(PUDDLE_GEO, puddleMat);
+    puddle.visible = false;
+    root.add(rock, aura, puddle);
 
     return {
       object: root,
       update(sim, _dt, t, alpha) {
+        if (bomb.phase === 'puddle') {
+          rock.visible = false;
+          aura.visible = false;
+          puddle.visible = true;
+          const remain = Math.max(0, Math.min(1, (bomb.puddleUntil - sim.now) / Math.max(1, LAVA.puddleDurationMs)));
+          const pr = toLen(LAVA.puddleRadius) * (0.45 + 0.55 * Math.sqrt(remain));
+          root.position.set(toX(bomb.puddleX), toY(bomb.puddleY) + 0.04, 0);
+          puddle.scale.set(pr, 0.8 + 0.35 * Math.sin(t * 16 + bomb.id), pr * 0.68);
+          puddleMat.opacity = Math.min(0.95, 0.25 + remain * 0.75);
+          puddleMat.color.setRGB(1, THREE.MathUtils.lerp(0.18, 0.52, remain), THREE.MathUtils.lerp(0.05, 0.14, remain));
+          return;
+        }
+        rock.visible = true;
+        aura.visible = true;
+        puddle.visible = false;
         const pose = sim.poseBetweenTicks(bomb.body, alpha);
         root.position.set(toX(pose.x), toY(pose.y), 0);
         rock.rotation.set(t * 4.5, t * 3.2, -pose.angle);
@@ -148,6 +171,7 @@ export const LAVA_BOMB_VIEW: HazardView<LavaVent | LavaBomb> = {
       dispose() {
         rockMat.dispose();
         glowMat.dispose();
+        puddleMat.dispose();
       },
     };
   },

@@ -42,11 +42,15 @@ export interface RunSummaryHooks {
   onEquipSkin: (skinId: GarySkinId) => boolean;
   onEquipShrine?: (shrineId: ShrineMonumentId) => boolean;
   onOpenWardrobe: () => void;
+  onCue?: (cue: 'paper' | 'stamp') => void;
+  onLayoutChange?: () => void;
   getEquippedSkin?: () => GarySkinId;
   getEquippedShrine?: () => ShrineMonumentId;
 }
 
 export class RunSummary {
+  private pages?: HTMLElement;
+  private hasSplits = false;
   private bestsByLevel: RecordsByLevel = {};
   private sprintBestsByLevel: SprintRecordsByLevel = {};
   private latestUnlocks: CitationId[] = [];
@@ -62,6 +66,44 @@ export class RunSummary {
     onEquipSkin: () => false,
     onOpenWardrobe: () => {},
   }) {}
+
+  attachPages(nav: HTMLElement) {
+    this.pages = nav;
+    nav.setAttribute('role', 'group');
+    nav.setAttribute('aria-label', 'Climb review');
+  }
+
+  private refreshPages() {
+    if (!this.pages) return;
+    const nav = this.pages;
+    nav.replaceChildren();
+    const buttons = new Map<string, HTMLButtonElement>();
+    const select = (page: string, userInitiated = false) => {
+      const changed = this.root.dataset.page !== page;
+      this.root.dataset.page = page;
+      for (const [key, button] of buttons) button.setAttribute('aria-pressed', String(key === page));
+      if (userInitiated && changed) this.hooks.onCue?.('paper');
+      this.hooks.onLayoutChange?.();
+    };
+    const add = (page: string, label: string) => {
+      const button = document.createElement('button');
+      button.type = 'button';
+      button.textContent = label;
+      button.dataset.review = page;
+      button.addEventListener('click', () => select(page, true));
+      buttons.set(page, button);
+      nav.appendChild(button);
+    };
+    add('summit', 'Summit');
+    if (this.promotionBanner || this.stipendStrip) {
+      const stars = (this.latestStipend?.total ?? 0) + this.latestPromotions.reduce((n, item) => n + item.bonusStars, 0);
+      add('pay', `${this.promotionBanner ? 'Promotion' : 'Rewards'} +${stars} ★`);
+    }
+    if (this.unlockStrip) add('citations', `Citations (${this.latestUnlocks.length})`);
+    if (this.hasSplits) add('splits', 'Splits');
+    add('log', 'Run log');
+    select('summit');
+  }
 
   setLatestUnlocks(
     ids: readonly CitationId[],
@@ -142,6 +184,7 @@ export class RunSummary {
   }
 
   show(sim: Sim, recordEligible: boolean) {
+    this.hasSplits = false;
     if (sim.mode === 'sprint') {
       this.showSprint(sim, recordEligible);
       this.renderLatestUnlocks();
@@ -180,6 +223,7 @@ export class RunSummary {
     this.root.innerHTML = `
       <div class="report">
         <div>
+          <div class="summit-name">${sim.level.name}</div>
           <dl class="run-values">
             ${value('Climb time', formatClimbTime(elapsedMs))}
             ${value('Deaths', sim.deaths)}
@@ -195,8 +239,7 @@ export class RunSummary {
         </div>
       </div>
       ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
-      <details>
-        <summary>Badges, records &amp; incident log</summary>
+      <section class="review-log">
         <div class="badges">
           ${badges.map((badge) => `<span>★ ${badge}</span>`).join('') || 'No badges issued. You may appeal in 400 years.'}
         </div>
@@ -218,7 +261,7 @@ export class RunSummary {
             </dl>` : '<p>Gary made it in one piece!</p>'}
           </div>
         </div>
-      </details>`;
+      </section>`;
     this.renderLatestUnlocks();
   }
 
@@ -282,6 +325,7 @@ export class RunSummary {
       ? sprintSplitBreakdown(splitDefs, splitTimes, currentSegments, elapsedMs, previous)
       : '';
 
+    this.hasSplits = Boolean(splitsHtml);
     const next = targets ? nextSprintMedal(elapsedMs, targets) : null;
     const nextText = next
       ? `${(next.deltaMs / 1000).toFixed(2)} s to ${medalLabel(next.medal)}`
@@ -313,21 +357,15 @@ export class RunSummary {
     this.root.innerHTML = `
       <div class="report sprint-report">
         <div>
+          <div class="summit-name">${sim.level.name}</div>
           <div class="sprint-headline">
             <span class="sprint-time-label">Final time</span>
             <div class="sprint-time">${formatSprintTime(elapsedMs)}</div>
             <div class="medal-stamp is-${medal ?? 'none'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span></div>
           </div>
           ${pbHtml}
-          ${kitHtml}
-          ${unrankedHtml}
           <div class="next-medal">${tierBar}<span class="next-medal-text">${nextText}</span></div>
-          <dl class="run-values sprint-stats">
-            ${value('Peak Zeal', `${Math.round(peakZeal * 100)}%`)}
-            ${value('Feather Landings', featherLandings)}
-            ${value('Miracles', miracles)}
-            ${!modifiers.ironGary ? value('Deaths', deaths) : ''}
-          </dl>
+
         </div>
         <div class="snapshot">
           <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
@@ -335,24 +373,37 @@ export class RunSummary {
         </div>
       </div>
       ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
-      <details>
-        <summary>Sprint details &amp; incident log</summary>
-        ${splitsHtml}
+      ${splitsHtml}
+      <section class="review-log">
         <div class="run-details">
           <div>
             <h2>Sprint summary</h2>
+            ${kitHtml}
+            ${unrankedHtml}
             <p>${official ? 'Official One Life run on the canonical seed.' : 'Practice or modifier run — bonus tags only, no Official Sprint PB.'}</p>
             ${skillRecap(sim)}
           </div>
           <div class="run-causes">
+            <h2>Run stats</h2>
+            <dl class="run-values sprint-stats">
+            ${value('Peak Zeal', `${Math.round(peakZeal * 100)}%`)}
+            ${value('Feather Landings', featherLandings)}
+            ${value('Miracles', miracles)}
+            ${!modifiers.ironGary ? value('Deaths', deaths) : ''}
+            </dl>
             <h2>Gary’s Pantheon</h2>
             <p>${[...new Set((sim.shrines ?? []).map((s) => s.to))].join(' · ') || 'No gods on file. Gary credits his legs.'}</p>
           </div>
         </div>
-      </details>`;
+      </section>`;
   }
 
   private renderLatestUnlocks() {
+    this.renderRewards();
+    this.refreshPages();
+  }
+
+  private renderRewards() {
     this.promotionBanner?.remove();
     this.promotionBanner = null;
     this.stipendStrip?.remove();
@@ -447,17 +498,12 @@ export class RunSummary {
 
       const chips = document.createElement('div');
       chips.className = 'summary-stipend-chips';
-      this.latestStipend.items.forEach((item, index) => {
-        if (index > 0) {
-          const sep = document.createElement('span');
-          sep.className = 'summary-stipend-sep';
-          sep.setAttribute('aria-hidden', 'true');
-          sep.textContent = ' · ';
-          chips.appendChild(sep);
-        }
+      this.latestStipend.items.forEach((item) => {
         const chip = document.createElement('span');
         chip.className = 'summary-stipend-chip';
-        chip.textContent = `${item.label} +${item.stars}`;
+        const amount = document.createElement('b');
+        amount.textContent = `+${item.stars}`;
+        chip.append(`${item.label} `, amount);
         chips.appendChild(chip);
       });
       stipend.append(head, chips);
@@ -489,6 +535,7 @@ export class RunSummary {
 
     const equippedSkinNow = this.hooks.getEquippedSkin?.();
     const equippedShrineNow = this.hooks.getEquippedShrine?.();
+    const cards: HTMLElement[] = [];
     for (const id of this.latestUnlocks) {
       const citation = CITATIONS.find((entry) => entry.id === id);
       if (!citation) continue;
@@ -542,7 +589,36 @@ export class RunSummary {
         card.appendChild(equip);
       }
 
+      cards.push(card);
       strip.appendChild(card);
+    }
+
+    // Large hauls should never push the next-climb controls out of reach.
+    const perPage = 2;
+    if (cards.length > perPage) {
+      const pager = document.createElement('div');
+      pager.className = 'citation-pager';
+      const count = Math.ceil(cards.length / perPage);
+      let page = 0;
+      const label = document.createElement('span');
+      label.setAttribute('aria-live', 'polite');
+      const turn = (step: number, userInitiated = false) => {
+        page = (page + step + count) % count;
+        label.textContent = `${page + 1} / ${count}`;
+        cards.forEach((card, index) => { card.hidden = Math.floor(index / perPage) !== page; });
+        if (userInitiated) this.hooks.onCue?.('paper');
+        this.hooks.onLayoutChange?.();
+      };
+      for (const step of [-1, 1]) {
+        const button = document.createElement('button');
+        button.type = 'button';
+        button.textContent = step < 0 ? 'Previous' : 'Next';
+        button.addEventListener('click', () => turn(step, true));
+        pager.appendChild(button);
+        if (step < 0) pager.appendChild(label);
+      }
+      turn(0);
+      strip.appendChild(pager);
     }
 
     const locker = document.createElement('button');
@@ -577,6 +653,7 @@ const PROMO_POWER_LABELS: Record<SpotPowerKind, string> = {
   boulder: 'Sky Boulder',
   nimbus: 'Nimbus Cloud',
   tether: 'Halo Tether',
+  chrono: 'Chrono Bubble',
 };
 
 function medalLabel(medal: SprintMedal | null) {

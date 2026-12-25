@@ -12,6 +12,7 @@ const POOL_GEO = new THREE.CircleGeometry(0.74, 14);
 const JET_OUTER_GEO = new THREE.CylinderGeometry(0.44, 0.58, 1, 12, 1, true);
 const JET_CORE_GEO = new THREE.CylinderGeometry(0.22, 0.34, 1, 10, 1, true);
 const STEAM_GEO = new THREE.SphereGeometry(0.28, 8, 6);
+const CROWN_GEO = new THREE.TorusGeometry(0.46, 0.14, 7, 14);
 const STEAM_COUNT = 8;
 
 const _pos = new THREE.Vector3();
@@ -93,6 +94,12 @@ export const GEYSER_VIEW: HazardView<HotSpringGeyser> = {
     jetGroup.visible = false;
     object.add(jetGroup);
 
+    // Frothy splash-crown ring directly under Gary's boots while he rides the erupting fountain!
+    const rideCrown = new THREE.Mesh(CROWN_GEO, jetCoreMat);
+    rideCrown.rotation.x = Math.PI / 2;
+    rideCrown.visible = false;
+    object.add(rideCrown);
+
     // Pooled instanced steam/water cloud puffs above the vent (1 draw call).
     const steam = new THREE.InstancedMesh(STEAM_GEO, steamMat, STEAM_COUNT);
     steam.frustumCulled = false;
@@ -102,7 +109,7 @@ export const GEYSER_VIEW: HazardView<HotSpringGeyser> = {
 
     return {
       object,
-      update(_sim, _dt, t) {
+      update(sim, _dt, t) {
         const vx = toX(geyser.x);
         const vy = toY(geyser.groundY);
         const shake =
@@ -141,6 +148,12 @@ export const GEYSER_VIEW: HazardView<HotSpringGeyser> = {
           jetCore.rotation.y = -t * 7.5;
           jetOuterMat.opacity = 0.62 * env;
           jetCoreMat.opacity = 0.85 * env;
+        }
+        rideCrown.visible = erupting && geyser.ridingGary && sim.gary.alive;
+        if (rideCrown.visible) {
+          const s = 0.92 + 0.18 * Math.sin(t * 28);
+          rideCrown.position.set(toX(sim.gary.x), toY(sim.gary.y) - 0.34, 0);
+          rideCrown.scale.set(s, s, 1);
         }
 
         // Pooled steam wisps (idle), churning steam buildup (rumble), and crown spray (erupt).

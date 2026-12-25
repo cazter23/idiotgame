@@ -1,5 +1,6 @@
 // Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
 import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
+import { MT_MIRAGE_LEVEL } from './levels/mt-mirage';
 import { MT_SIZZLE_LEVEL } from './levels/mt-sizzle';
 import { MT_WIPEOUT_LEVEL } from './levels/mt-wipeout';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
@@ -73,6 +74,12 @@ export interface LavaPitDef {
   x2: number;
   surfaceY: number;
   bottomY: number;
+  /** Optional vertical breathing amplitude (px) for surging caldera magma tides. */
+  surgeAmp?: number;
+  /** Optional magma surge cycle duration in ms (defaults to 5400 ms). */
+  surgePeriodMs?: number;
+  /** Optional phase offset in ms so adjacent caldera bays swell in waves. */
+  surgePhaseMs?: number;
 }
 
 export interface LavaVentDef {
@@ -99,6 +106,111 @@ export interface CrumbleBridgeDef {
   rebuildMs?: number;
 }
 
+export type PlatformStyle = 'sandstone' | 'wood' | 'ice' | 'basalt';
+
+/** Static elevated High-Road ledge (one-way jump-through by default, or solid when `solid: true`). */
+export interface PlatformDef {
+  x1: number;
+  x2: number;
+  /** Top walkable surface Y in sim coords (y down). */
+  y: number;
+  thickness?: number;
+  solid?: boolean;
+  style?: PlatformStyle;
+}
+
+export type MovingPlatformStyle = 'counterweight' | 'gondola' | 'basalt';
+
+/** Oscillating or weight-triggered solid platform slab (Counterweight Stone Elevator, Ski-Lift Gondola, Basalt Ferry). */
+export interface MovingPlatformDef {
+  /** Endpoint A center coordinates (sim coords). */
+  x1: number;
+  y1: number;
+  /** Endpoint B center coordinates (sim coords). */
+  x2: number;
+  y2: number;
+  width: number;
+  thickness?: number;
+  periodMs?: number;
+  phaseOffsetMs?: number;
+  style?: MovingPlatformStyle;
+  /** 'cycle' oscillates continuously; 'weight' waits at endpoint 1 and glides to endpoint 2 the instant Gary steps on. */
+  trigger?: 'cycle' | 'weight';
+  /** One-way travel duration in ms for 'weight' mode (defaults to ~42% of periodMs). */
+  travelMs?: number;
+  /** Pause duration at endpoint 2 after Gary exits before returning in 'weight' mode (defaults to 1100 ms). */
+  holdMs?: number;
+}
+
+/** Giant Swinging Sun-Dial Pendulum suspended from an overhead temple pivot. */
+export interface SunPendulumDef {
+  pivotX: number;
+  pivotY: number;
+  /** Arm length from pivot to sun-disc bob center, in px. */
+  armLength: number;
+  bobRadius?: number;
+  /** Half-angle swing amplitude in radians. */
+  maxAngle?: number;
+  periodMs?: number;
+  phaseOffsetMs?: number;
+}
+
+/** Ancient rotating Solar Prism emitting a physically occludable sweeping sun-laser beam. */
+export interface SolarPrismDef {
+  x: number;
+  y: number;
+  /** Minimum sweep angle in radians (0 = right, PI/2 = down, PI = left). */
+  minAngle: number;
+  /** Maximum sweep angle in radians. */
+  maxAngle: number;
+  range?: number;
+  periodMs?: number;
+  phaseOffsetMs?: number;
+}
+
+export interface UpdraftDef {
+  /** Horizontal world coordinate of the ground fissure/vent. */
+  x: number;
+  width?: number;
+  height?: number;
+  lift?: number;
+  forwardPush?: number;
+  style?: 'thermal' | 'canyon';
+}
+
+export interface MushroomDef {
+  /** Horizontal world coordinate of the rooted Giant Jungle Mushroom. */
+  x: number;
+  radius?: number;
+  bounceVy?: number;
+  bounceVx?: number;
+}
+
+export interface PowderZoneDef {
+  x1: number;
+  x2: number;
+}
+
+export interface ScreeZoneDef {
+  x1: number;
+  x2: number;
+}
+
+export interface DustDevilDef {
+  minX: number;
+  maxX: number;
+  y: number;
+  speed?: number;
+  radius?: number;
+}
+
+export interface QuicksandDef {
+  x1: number;
+  x2: number;
+  surfaceY: number;
+  bottomY: number;
+}
+
 export interface StormDef {
   /** Where the storm cloud hangs (it's STORM.cloudHeight above the ground here). */
   x: number;
@@ -116,7 +228,7 @@ export interface WindZoneDef {
   dir?: -1 | 1;
 }
 
-export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora' | 'volcanic-jungle';
+export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora' | 'volcanic-jungle' | 'desert-mirage';
 
 export type GameMode = 'casual' | 'sprint';
 
@@ -217,7 +329,12 @@ export type SceneryPropDef =
   | { kind: 'hikerSnowman'; x: number }
   | { kind: 'tikiTotem'; x: number }
   | { kind: 'seismograph'; x: number }
-  | { kind: 'obsidianSpire'; x: number };
+  | { kind: 'obsidianSpire'; x: number }
+  | { kind: 'hrObelisk'; x: number }
+  | { kind: 'hieroglyphTablet'; x: number }
+  | { kind: 'sphinxMarmot'; x: number }
+  | { kind: 'crackedHourglass'; x: number }
+  | { kind: 'desertPyramid'; x: number };
 
 /** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
 export interface CaseFileDef {
@@ -248,6 +365,9 @@ export const MARMOT_GAGS = [
   'sunbathe',
   'lavaSmore',
   'palmFan',
+  'sunHat',
+  'sandCastle',
+  'obeliskCheer',
 ] as const;
 
 export type MarmotGag = (typeof MARMOT_GAGS)[number];
@@ -333,10 +453,20 @@ export interface LevelDef {
   lavaPits?: LavaPitDef[];
   lavaVents?: LavaVentDef[];
   crumbleBridges?: CrumbleBridgeDef[];
+  platforms?: PlatformDef[];
+  movingPlatforms?: MovingPlatformDef[];
+  sunPendulums?: SunPendulumDef[];
+  solarPrisms?: SolarPrismDef[];
+  updrafts?: UpdraftDef[];
+  mushrooms?: MushroomDef[];
+  dustDevils?: DustDevilDef[];
+  quicksands?: QuicksandDef[];
   storms: StormDef[];
   goats?: GoatDef[];
   beehives?: BeehiveDef[];
   iceZones?: IceZoneDef[];
+  powderZones?: PowderZoneDef[];
+  screeZones?: ScreeZoneDef[];
   windZones?: WindZoneDef[];
   visualTheme?: LevelVisualTheme;
   signs?: TrailSignDef[];
@@ -351,7 +481,7 @@ export interface LevelDef {
   sprint?: SprintTargets;
 }
 
-export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier', 'volcano'] as const;
+export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier', 'volcano', 'desert'] as const;
 export type MountainPosterTheme = (typeof MOUNTAIN_POSTER_THEMES)[number];
 
 export interface LevelEntry {
@@ -376,7 +506,13 @@ export interface LevelEntry {
   readonly build: () => LevelDef;
 }
 
-export const LEVELS: readonly LevelEntry[] = [TUTORIAL_LEVEL, MT_BLUNDER_LEVEL, MT_WIPEOUT_LEVEL, MT_SIZZLE_LEVEL];
+export const LEVELS: readonly LevelEntry[] = [
+  TUTORIAL_LEVEL,
+  MT_BLUNDER_LEVEL,
+  MT_WIPEOUT_LEVEL,
+  MT_SIZZLE_LEVEL,
+  MT_MIRAGE_LEVEL,
+];
 export const DEFAULT_LEVEL_ID = TUTORIAL_LEVEL.id;
 
 export function getLevel(id: string): LevelEntry | undefined {

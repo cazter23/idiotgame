@@ -118,6 +118,55 @@ test('LavaPit toasts Gary with splash; LavaVent telegraphs arc >= 1.2 s and Sky 
   );
 });
 
+test('Pass 2 Sizzle mechanics: Chomper vine tug-of-war rescue, LavaBomb puddle cooling, and LavaPit basalt stepping stone', () => {
+  // 1) Chomper vine snatch enters reeling state (chomperTug) and Gust snaps Gary free!
+  const chompSim = new Sim({
+    level: makeTestLevel({ chompers: [{ x: 420, facing: -1 }] }),
+    loadout: ['gust', 'tether', 'boulder'],
+    seed: SEED,
+    startX: 220,
+  });
+  const chomper = chompSim.hazardsOf(ChomperPlant)[0];
+  for (let i = 0; i < 60 * 10 && chomper.state !== 'reeling'; i++) chompSim.tick();
+  assert.equal(chomper.state, 'reeling', 'Chomper should snatch Gary into tug-of-war reeling');
+  assert.equal(chompSim.gary.trap?.kind, 'chomperTug');
+  assert.ok(chomper.vineEnd, 'reeling Chomper should expose vineEnd for ChomperView');
+  chompSim.powers.gust(chompSim.gary.x + 30, chompSim.gary.y, chompSim.gary.x - 200, chompSim.gary.y - 80);
+  runTicks(chompSim, 3);
+  assert.equal(chompSim.gary.trap, null, 'Gust should snap Gary free from Chomper vine');
+  assert.equal(chompSim.gary.alive, true);
+
+  // 2) Landed LavaBomb transitions to sizzling puddle and Gust cools it down early.
+  const bombSim = new Sim({ level: makeTestLevel(), seed: SEED, startX: 60 });
+  const bomb = new LavaBomb(bombSim, 460, 1740, -0.5, 4, 440);
+  bombSim.addHazard(bomb);
+  for (let i = 0; i < 90 && bomb.phase !== 'puddle'; i++) bombSim.tick();
+  assert.equal(bomb.phase, 'puddle', 'undeflected LavaBomb landing on terrain should leave a magma puddle');
+  const beforeCool = bomb.puddleUntil;
+  bombSim.powers.gust(bomb.puddleX - 40, bomb.puddleY, bomb.puddleX + 180, bomb.puddleY);
+  assert.ok(bomb.puddleUntil < beforeCool, 'Gusting a magma puddle should cool it down faster');
+
+  // 3) Dropping a Sky Boulder into a LavaPit creates a floating basalt stepping stone!
+  const pitLevel = makeTestLevel({
+    surface: [
+      { x: -400, y: 1500 },
+      { x: -400, y: 2000 },
+      { x: 300, y: 2000 },
+      { x: 330, y: 2110 },
+      { x: 470, y: 2110 },
+      { x: 500, y: 2000 },
+      { x: 2400, y: 2000 },
+      { x: 2400, y: 1500 },
+    ],
+    lavaPits: [{ x1: 300, x2: 500, surfaceY: 2006, bottomY: 2110 }],
+  });
+  const crustSim = new Sim({ level: pitLevel, loadout: ['gust', 'earth', 'boulder'], seed: SEED, startX: 60 });
+  const pit = crustSim.hazardsOf(LavaPit)[0];
+  crustSim.powers.dropBoulder(400);
+  runTicks(crustSim, 65);
+  assert.equal(pit.crusts.length, 1, 'Sky Boulder landing in lava should form a floating basalt stepping stone');
+});
+
 test('CrumbleBridge shakes when stepped on, collapses into pit, and rebuilds cleanly without soft-locking', () => {
   const bridgeLevel = makeTestLevel({
     surface: [

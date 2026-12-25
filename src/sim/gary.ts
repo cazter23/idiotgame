@@ -1,8 +1,8 @@
 import Matter from 'matter-js';
-import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, SKILL, SPRINT, TICK_MS } from './config';
+import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, QUICKSAND, SKILL, SPRINT, TICK_MS } from './config';
 import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
 import type { GameMode } from './level';
-import type { Hazard } from './hazards';
+import type { GaryAct, GaryTrap, Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import { LINES, pickLine } from './lines';
 
@@ -21,7 +21,10 @@ export type DeathKind =
   | 'zapped'
   | 'stung'
   | 'toasted'
-  | 'chomped';
+  | 'chomped'
+  | 'quicksunk'
+  | 'scorched'
+  | 'gonged';
 
 /** Semantic cue attached to a speech bubble so audio never reverse-matches rendered dialogue text. */
 export type SpeechCue =
@@ -99,12 +102,22 @@ export class Gary {
   onIce = false;
   inWater = false;
   diving = false;
+  /** True while wading/sinking inside an unfrozen Quicksand Pit. */
+  inQuicksand = false;
+  /** 0..1 progressive sinking progress in Quicksand; dies 'quicksunk' at 1. */
+  quicksandSink = 0;
+  /** True while touched by an active unblocked Solar Prism beam this tick. */
+  inSolarBeam = false;
+  /** 0..1 brief heat sizzle exposure in a Solar Prism beam; dies 'scorched' at 1. */
+  solarHeat = 0;
   /** True while chased by an active bee swarm: sprints blindly uphill into whatever is ahead. */
   panicking = false;
   drown = 0;
   phaseBridgeUntil = 0;
   /** Briefly ignore water drag after a gust so it can actually pull him out. */
   waterGraceUntil = 0;
+  /** Timestamp of Gary's latest uphill Gust boost (enables Dust Devil Dust Surf). */
+  lastForwardGustAt = -1e9;
   /** Sunset Sprint momentum, 0..1. */
   zeal = 0;
   /** Armed by catching a fast fall with an upward gust; landing splat damage is absorbed until then. */
@@ -123,6 +136,10 @@ export class Gary {
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
+  /** Bespoke slapstick act driven by the current obsession's steering directive. */
+  act: GaryAct = 'none';
+  /** Active physical trap (snowball core, chomper vine, dust vortex, geyser plume, pendulum cling), or null. */
+  trap: GaryTrap | null = null;
   /** Just respawned: standing still, not looking for trouble yet. */
   private pausedUntil = 0;
   /** Respawn invulnerability window (separate from gust/pillar impact grace). */
@@ -324,7 +341,10 @@ export class Gary {
 
   setState(s: GaryState, now: number) {
     const prev = this.state;
-    if (s !== 'obsess') this.diving = false;
+    if (s !== 'obsess') {
+      this.diving = false;
+      this.act = 'none';
+    }
     this.state = s;
     this.stateAt = now;
     this.stuckMs = 0;
@@ -337,10 +357,28 @@ export class Gary {
     }
   }
 
+  /** Enter or update a physical slapstick trap state (resets boredom/diving). */
+  setTrap(trap: GaryTrap | null) {
+    this.trap = trap;
+    if (trap) {
+      this.diving = false;
+      this.frustrationMs = 0;
+      this.stuckMs = 0;
+    }
+  }
+
+  /** Clear any active trap state cleanly. */
+  clearTrap() {
+    this.trap = null;
+  }
+
   beginTick() {
     this.inWater = false;
+    this.inQuicksand = false;
+    this.inSolarBeam = false;
     this.engaging = false;
     this.panicking = false;
+    this.act = 'none';
   }
 
   /** Velocity change since the end of last tick (i.e. caused by the physics step). */
@@ -349,7 +387,7 @@ export class Gary {
     return Math.hypot(v.x - this.prevVel.x, v.y - this.prevVel.y);
   }
 
-  update(now: number, hazards: Hazard[]) {
+  update(now: number, hazards: Hazard[], phaseOneWay = false) {
     const dt = TICK_MS;
     const grounded = this.grounded(now);
     this.onIce = grounded && !this.inWater && this.lastIceAt >= this.lastSolidAt && now - this.lastIceAt < 120;
@@ -357,11 +395,15 @@ export class Gary {
     // while on ice so ICE.traction and ICE.friction control his glide cleanly.
     this.body.friction = this.onIce ? 0 : 0.02;
 
-    // Drop through the bridge when he's decided to jump.
-    const base = 0xffffffff & ~CAT.debris;
-    this.body.collisionFilter.mask = now < this.phaseBridgeUntil ? base & ~CAT.bridge : base;
+    // Drop through chasm bridge when jumping, and pass cleanly upward through one-way High-Road ledges.
+    let mask = 0xffffffff & ~CAT.debris;
+    if (now < this.phaseBridgeUntil) mask &= ~CAT.bridge;
+    if (phaseOneWay) mask &= ~CAT.oneWay;
+    this.body.collisionFilter.mask = mask;
 
     if (!this.inWater) this.drown = Math.max(0, this.drown - dt / 2000);
+    if (!this.inQuicksand) this.quicksandSink = Math.max(0, this.quicksandSink - dt / 1800);
+    if (!this.inSolarBeam) this.solarHeat = Math.max(0, this.solarHeat - dt / 400);
 
     if (this.state === 'dead' || this.state === 'won') {
       this.drive = null;
@@ -382,6 +424,17 @@ export class Gary {
     this.drive = null;
 
     for (const h of hazards) if (!h.passed && !h.removed) h.checkPassed(this);
+
+    // Physically trapped inside a hazard (snowball, chomper vine, dust vortex, geyser plume, pendulum cling):
+    // let the owning hazard manage motion until rescued or resolved.
+    if (this.trap !== null) {
+      this.drive = null;
+      this.frustrationMs = 0;
+      this.stuckMs = 0;
+      this.engaging = true;
+      if (this.clock.mode === 'sprint') this.updateZeal(now, dt, moved, grounded);
+      return;
+    }
 
     // Blind bee-panic sprint: bolts uphill ignoring normal notice stops until the swarm is scattered.
     if (this.panicking && this.state !== 'dazed' && this.state !== 'pray') {
@@ -442,13 +495,41 @@ export class Gary {
           break;
         }
         const speed = GARY.obsessSpeed * (this.clock.modifiers.extraDumb ? CHALLENGE.chargeFactor : 1);
-        if (Math.abs(dx) > 8) this.walk(Math.sign(dx), speed);
-        else this.drive = 0;
+        const steer = t.obsessSteering?.(this, now) ?? { mode: 'default' as const };
+        this.act = steer.act ?? 'none';
+        let customManaged = false;
+        switch (steer.mode) {
+          case 'stop':
+            if (steer.facing) this.facing = steer.facing;
+            this.drive = 0;
+            break;
+          case 'walkTo': {
+            const targetDx = steer.x - this.x;
+            const walkSpeed = steer.speed ?? speed;
+            if (Math.abs(targetDx) > 8) this.walk(Math.sign(targetDx), walkSpeed);
+            else {
+              this.drive = 0;
+              if (steer.facing) this.facing = steer.facing;
+            }
+            break;
+          }
+          case 'managed':
+            this.drive = null;
+            customManaged = true;
+            break;
+          default:
+            if (Math.abs(dx) > 8) this.walk(Math.sign(dx), speed);
+            else this.drive = 0;
+            break;
+        }
         this.engaging = t.obsess(this, now);
-        if (this.state !== 'obsess') break; // obsess() may have killed him
+        if (this.state !== 'obsess' || this.trap !== null) break; // obsess() may have killed or trapped him
 
-        // Hopping uselessly at a wall counts as frustration too.
-        const blocked = this.stuckMs > 0 || Math.abs(dx) <= 8 || now - this.lastHopAt < 1200;
+        // Hopping uselessly at a wall counts as frustration too (never while deliberately posed/managed).
+        const blocked =
+          !customManaged &&
+          steer.mode !== 'stop' &&
+          (this.stuckMs > 0 || Math.abs(dx) <= 8 || now - this.lastHopAt < 1200);
         if (!this.engaging && blocked) this.frustrationMs += dt;
         if (this.frustrationMs > GARY.boredomMs) {
           this.loseInterest(now, this.line(LINES.bored), GARY.ignoreMs, 'aww');
@@ -487,6 +568,7 @@ export class Gary {
 
   /** Called right before each physics step: keeps his walking speed steady (or sliding smoothly on ice). */
   applyDrive(now: number) {
+    if (this.trap !== null) return;
     if (this.state === 'won') {
       // Victory sandbox: no air drag (so powers launch him cleanly) and gentle ground damping.
       if (!this.inWater && !this.grounded(now)) return;
@@ -495,7 +577,7 @@ export class Gary {
       }
       return;
     }
-    if (!this.inWater && !this.grounded(now)) return;
+    if (!this.inWater && !this.inQuicksand && !this.grounded(now)) return;
     if (this.onIce && !this.inWater && this.isSurfing(now)) {
       const vx = Math.min(SKILL.surfMaxSpeed, Math.max(0, this.body.velocity.x));
       const glide = vx + (SKILL.surfMaxSpeed - vx) * 0.06;
@@ -509,7 +591,11 @@ export class Gary {
       }
       return;
     }
-    const speed = this.inWater ? this.drive * POND.swimFactor : this.drive;
+    const speed = this.inQuicksand
+      ? this.drive * QUICKSAND.wadeFactor
+      : this.inWater
+        ? this.drive * POND.swimFactor
+        : this.drive;
     if (this.onIce && !this.inWater) {
       const vx = this.body.velocity.x;
       Matter.Body.setVelocity(this.body, { x: vx + (speed - vx) * ICE.traction, y: this.body.velocity.y });
@@ -592,6 +678,8 @@ export class Gary {
     this.target = null;
     this.drive = null;
     this.onIce = false;
+    this.act = 'none';
+    this.trap = null;
     this.setState('dead', now);
     this.speech = { text: '', until: 0 };
   }
@@ -609,6 +697,11 @@ export class Gary {
     this.stuckMs = 0;
     this.frustrationMs = 0;
     this.drown = 0;
+    this.inQuicksand = false;
+    this.quicksandSink = 0;
+    this.inSolarBeam = false;
+    this.solarHeat = 0;
+    this.lastForwardGustAt = -1e9;
     this.target = null;
     this.drive = null;
     this.diving = false;
@@ -628,6 +721,8 @@ export class Gary {
     this.prevVel = { x: 0, y: 0 };
     this.engaging = false;
     this.panicking = false;
+    this.act = 'none';
+    this.trap = null;
     this.hypedUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
@@ -658,6 +753,7 @@ export class Gary {
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
     this.lastTetherAt = -1e9;
+    this.lastForwardGustAt = -1e9;
     this.lastGodTouchAt = -1e9;
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
   }
@@ -674,6 +770,11 @@ export class Gary {
     this.lastSolidAt = -1e9;
     this.onIce = false;
     this.drown = 0;
+    this.inQuicksand = false;
+    this.quicksandSink = 0;
+    this.inSolarBeam = false;
+    this.solarHeat = 0;
+    this.lastForwardGustAt = -1e9;
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;
     this.featherReadyUntil = 0;
@@ -684,6 +785,8 @@ export class Gary {
     this.lastTetherAt = -1e9;
     this.target = null;
     this.diving = false;
+    this.act = 'none';
+    this.trap = null;
     this.frustrationMs = 0;
     this.resetZeal();
     this.ignoreImpactUntil = now + GARY.respawnGraceMs;
@@ -724,5 +827,9 @@ export class Gary {
  * not ambush him while he's ignoring it.
  */
 function forgetMs(t: Hazard | null, ms: number) {
-  return t?.kind === 'boulder' || t?.kind === 'snowball' || t?.kind === 'lavaBomb' ? 0 : ms;
+  return t?.kind === 'boulder' ||
+    t?.kind === 'snowball' ||
+    t?.kind === 'lavaBomb'
+    ? 0
+    : ms;
 }

@@ -1,6 +1,6 @@
 import Matter from 'matter-js';
-import { ICE } from './config';
-import type { IceZoneDef, Pt } from './level';
+import { CAT, ICE } from './config';
+import type { IceZoneDef, PlatformDef, PowderZoneDef, Pt, ScreeZoneDef } from './level';
 
 const THICKNESS = 60;
 
@@ -34,17 +34,27 @@ export function splitPolylineAtIce(surface: readonly Pt[], iceZones: readonly Ic
   return out;
 }
 
-/** The ground: a chain of static slabs that follow the surface polyline. */
+/** The ground: a chain of static slabs that follow the surface polyline plus optional elevated platforms. */
 export class Terrain {
   readonly bodies: Matter.Body[] = [];
+  readonly platformBodies: Matter.Body[] = [];
+  readonly platforms: readonly PlatformDef[];
   readonly iceZones: readonly IceZoneDef[];
+  readonly powderZones: readonly PowderZoneDef[];
+  readonly screeZones: readonly ScreeZoneDef[];
 
   constructor(
     world: Matter.World,
     readonly surface: Pt[],
     iceZones: readonly IceZoneDef[] = [],
+    platforms: readonly PlatformDef[] = [],
+    powderZones: readonly PowderZoneDef[] = [],
+    screeZones: readonly ScreeZoneDef[] = [],
   ) {
     this.iceZones = iceZones;
+    this.platforms = platforms;
+    this.powderZones = powderZones;
+    this.screeZones = screeZones;
     const pts = splitPolylineAtIce(surface, iceZones);
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
@@ -72,12 +82,62 @@ export class Terrain {
       }
       this.bodies.push(body);
     }
-    Matter.Composite.add(world, this.bodies);
+    for (const p of platforms) {
+      const w = Math.max(16, p.x2 - p.x1);
+      const h = p.thickness ?? 18;
+      const isIce = p.style === 'ice';
+      const body = Matter.Bodies.rectangle((p.x1 + p.x2) / 2, p.y + h / 2, w, h, {
+        isStatic: true,
+        friction: 0.85,
+        label: isIce ? 'ice' : 'platform',
+        collisionFilter: {
+          category: p.solid ? CAT.default : CAT.oneWay,
+          mask: 0xffffffff,
+          group: 0,
+        },
+      });
+      if (isIce) {
+        body.friction = ICE.friction;
+        body.frictionStatic = 0;
+      }
+      this.platformBodies.push(body);
+    }
+    Matter.Composite.add(world, [...this.bodies, ...this.platformBodies]);
+  }
+
+  /** True when Gary should pass cleanly up through one-way jump-through ledges (rising or below ledge top). */
+  shouldPhaseOneWay(x: number, y: number, vy: number, radius: number): boolean {
+    if (this.platforms.length === 0) return false;
+    if (vy < -0.35) return true;
+    const feetY = y + radius;
+    for (const p of this.platforms) {
+      if (p.solid) continue;
+      if (x + radius < p.x1 - 4 || x - radius > p.x2 + 4) continue;
+      // Feet are already below the top surface of an overlapping one-way ledge -> phase cleanly through it.
+      if (feetY > p.y + 8 && y - radius < p.y + (p.thickness ?? 18) + 8) return true;
+    }
+    return false;
   }
 
   /** True if x falls within any icy terrain stretch. */
   isIceAt(x: number): boolean {
     for (const z of this.iceZones) {
+      if (x >= z.x1 && x <= z.x2) return true;
+    }
+    return false;
+  }
+
+  /** True if x falls within a deep fluffy snow Powder Drift landing zone. */
+  isPowderAt(x: number): boolean {
+    for (const z of this.powderZones) {
+      if (x >= z.x1 && x <= z.x2) return true;
+    }
+    return false;
+  }
+
+  /** True if x falls within a loose alpine scree / shifting sand slope. */
+  isScreeAt(x: number): boolean {
+    for (const z of this.screeZones) {
       if (x >= z.x1 && x <= z.x2) return true;
     }
     return false;

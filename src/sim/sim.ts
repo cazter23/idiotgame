@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BOULDERS, CHALLENGE, ENERGY, GARY, POWERS, PX_PER_METRE, RAGDOLL, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
+import { BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
@@ -19,8 +19,10 @@ import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
 import {
   applyClutchBonus,
+  resolveChronoRelease,
   resolveGaryPillarContact,
   resolveGust,
+  stepChronoInteractions,
   stepCrosswind,
   stepFeatherLanding,
   stepNimbusInteractions,
@@ -171,7 +173,25 @@ export type SimEvent =
   /** A Crumbling Basalt Bridge began cracking under Gary's boots. */
   | { type: 'bridgeCrack'; x: number; y: number }
   /** A Crumbling Basalt Bridge collapsed into the pit below. */
-  | { type: 'bridgeCollapse'; x: number; y: number };
+  | { type: 'bridgeCollapse'; x: number; y: number }
+  /** A Chrono Bubble temporal stasis dome was conjured at (x, y). */
+  | { type: 'chronoSpawn'; x: number; y: number }
+  /** A Chrono Bubble popped or shattered early, releasing frozen bodies. */
+  | { type: 'chronoPop'; x: number; y: number; bankedCount: number }
+  /** A Gust or Sky Boulder banked kinetic velocity into a Chrono-frozen projectile. */
+  | { type: 'chronoBank'; x: number; y: number; dx: number; dy: number; power: 'gust' | 'boulder' }
+  /** A Giant Sun-Dial Pendulum struck Gary mid-swing. */
+  | { type: 'pendulumHit'; x: number; y: number }
+  /** A Sweeping Solar Prism beam scorched Gary. */
+  | { type: 'solarScorch'; x: number; y: number }
+  /** Gary surfed uphill out of a desert Dust Devil. */
+  | { type: 'dustSurf'; x: number; y: number }
+  /** Gary bounced off a rooted Giant Jungle Mushroom cap. */
+  | { type: 'mushroomBounce'; x: number; y: number }
+  /** Gary landed softly in a deep snow Powder Drift cushion. */
+  | { type: 'powderLand'; x: number; y: number }
+  /** Gary walked blindly into a Dust Devil and got flung backward. */
+  | { type: 'dustFling'; x: number; y: number };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -331,7 +351,14 @@ export class Sim implements Ctx {
     this.world = this.engine.world;
 
     const requestedLoadout = opts.loadout ?? this.level.defaultLoadout ?? DEFAULT_LOADOUT;
-    this.terrain = new Terrain(this.world, this.level.surface, this.level.iceZones);
+    this.terrain = new Terrain(
+      this.world,
+      this.level.surface,
+      this.level.iceZones,
+      this.level.platforms,
+      this.level.powderZones,
+      this.level.screeZones,
+    );
     this.checkpoint = { ...this.level.start };
     this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);
 
@@ -349,6 +376,9 @@ export class Sim implements Ctx {
       onNimbusSpawn: (x, y) => this.events.push({ type: 'nimbusSpawn', x, y }),
       onTetherSpawn: (x, y) => this.events.push({ type: 'tetherSpawn', x, y }),
       onTetherRelease: (x, y) => this.events.push({ type: 'tetherRelease', x, y }),
+      onChronoSpawn: (x, y) => this.events.push({ type: 'chronoSpawn', x, y }),
+      onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
+      onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
     }, requestedLoadout);
     this.loadout = this.powers.loadout;
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
@@ -462,6 +492,11 @@ export class Sim implements Ctx {
     if (this.debug.invincible && !force) return;
     const g = this.gary;
     if (g.state === 'dead') return;
+    if (g.trap) {
+      const owner = this.hazards.find((h) => h.id === g.trap?.hazardId);
+      owner?.releaseTrap?.('respawn', this.now);
+      g.clearTrap();
+    }
     this.killerAt = g.target ? g.target.lurePoint() : null;
     g.kill(this.now, cause, kind);
     this.deaths++;
@@ -504,6 +539,10 @@ export class Sim implements Ctx {
     this.deadAt = null;
     this.pendingShrine = null;
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+    if (this.gary.trap) {
+      const owner = this.hazards.find((h) => h.id === this.gary.trap?.hazardId);
+      owner?.releaseTrap?.('respawn', this.now);
+    }
     this.gary.teleportTo(tx, ty, this.now);
     for (const h of this.hazards) {
       if (h.removed) continue;
@@ -597,6 +636,9 @@ export class Sim implements Ctx {
       stung: CAUSES.stung,
       toasted: CAUSES.lavaPit,
       chomped: CAUSES.chomped,
+      quicksunk: CAUSES.quicksunk,
+      scorched: CAUSES.solarPrism,
+      gonged: CAUSES.sunPendulum,
     };
     this.killGary(this.gary.line(pools[kind]), kind, true);
   }
@@ -631,18 +673,25 @@ export class Sim implements Ctx {
     const now = this.now;
     const g = this.gary;
 
-    // Impact check: velocity change caused by the last physics step.
+    // Impact check: velocity change caused by the last physics step (deep snow Powder Drifts cushion big ski-jump landings!).
     if (g.alive && !this.won && now > g.ignoreImpactUntil) {
-      if (g.impactSinceLastTick() > GARY.lethalImpact) {
-        const [cause, kind] = this.impactCause(now);
-        this.killGary(cause, kind);
+      const impact = g.impactSinceLastTick();
+      if (impact > GARY.lethalImpact) {
+        if (this.terrain.isPowderAt(g.x) && impact <= GARY.lethalImpact * POWDER.cushionMult) {
+          g.ignoreImpactUntil = now + 220;
+          this.events.push({ type: 'powderLand', x: g.x, y: g.y });
+        } else {
+          const [cause, kind] = this.impactCause(now);
+          this.killGary(cause, kind);
+        }
       }
     }
 
     g.beginTick();
     for (const h of this.hazards) h.update(now);
     for (const s of this.spawners) s.update(now);
-    g.update(now, this.hazards);
+    const phaseOneWay = this.terrain.shouldPhaseOneWay(g.x, g.y, g.body.velocity.y, GARY.radius);
+    g.update(now, this.hazards, phaseOneWay);
     stepFeatherLanding(this.synCtx, now);
     if (this.mode === 'sprint' && g.isSurfing(now)) {
       this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
@@ -671,10 +720,19 @@ export class Sim implements Ctx {
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
     g.applyDrive(now);
+    if (g.alive && g.grounded(now)) {
+      if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
+        Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * POWDER.walkDrag, y: g.body.velocity.y });
+      }
+      if (this.terrain.isScreeAt(g.x) && g.body.velocity.x > 0.35 && g.body.velocity.x < 3.0) {
+        Matter.Body.applyForce(g.body, g.body.position, { x: -SCREE.slipForce, y: 0 });
+      }
+    }
     for (const h of this.hazards) h.applyDrive?.();
     stepCrosswind(this.synCtx, now);
     stepNimbusInteractions(this.synCtx, now);
     stepTetherInteractions(this.synCtx, now);
+    stepChronoInteractions(this.synCtx, now);
     if (this.won) this.stepSummitClimax(now);
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
@@ -784,6 +842,8 @@ export class Sim implements Ctx {
           return [g.line(CAUSES.yours.nimbus), 'flung'];
         case 'tether':
           return [g.line(CAUSES.yours.tether), 'flung'];
+        case 'chrono':
+          return [g.line(CAUSES.yours.chrono), 'flung'];
       }
     }
     return [g.line(CAUSES.fell), 'splat'];
@@ -812,7 +872,13 @@ export class Sim implements Ctx {
           if (s && s.y > g.y + GARY.radius * 0.35) {
             g.lastGroundAt = now;
             if (other.label === 'ice' && this.terrain.isIceAt(g.x)) g.lastIceAt = now;
-            else if (other.label === 'pillar' || (other.label === 'ground' && !this.terrain.isIceAt(g.x))) {
+            else if (
+              other.label === 'pillar' ||
+              other.label === 'platform' ||
+              other.label === 'movingPlatform' ||
+              other.label === 'sunPendulum' ||
+              (other.label === 'ground' && !this.terrain.isIceAt(g.x))
+            ) {
               g.lastSolidAt = now;
             }
           }
@@ -865,12 +931,18 @@ export class Sim implements Ctx {
     const inPeril =
       g.target !== null ||
       g.engaging ||
+      g.trap !== null ||
       g.drown > SHRINES.drownLevel ||
+      g.quicksandSink > 0.2 ||
+      g.solarHeat > 0.15 ||
       (!g.grounded(now) && !g.inWater && v.y > SHRINES.fallSpeed) ||
       this.hazards.some((h) => h.threatens?.(g) ?? false);
     const inClutch =
       this.hazards.some((h) => h.clutch?.(g) ?? false) ||
+      (g.trap !== null && g.trap.progress >= 0.65) ||
       g.drown >= SKILL.clutchDrownLevel ||
+      g.quicksandSink >= QUICKSAND.clutchSinkLevel ||
+      g.solarHeat >= 0.45 ||
       (!g.grounded(now) &&
         !g.inWater &&
         v.y >= GARY.lethalImpact * SKILL.clutchFallFactor &&

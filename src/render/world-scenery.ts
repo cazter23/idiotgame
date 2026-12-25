@@ -125,6 +125,47 @@ function topSurfaceY(sim: Sim, x: number): number {
   return Number.isFinite(best) ? best : sim.terrain.heightAt(x);
 }
 
+const DESERT_COL_SHAFT_GEO = new THREE.CylinderGeometry(0.24, 0.3, 1.9, 8);
+const DESERT_COL_BASE_GEO = new THREE.BoxGeometry(0.84, 0.24, 0.84);
+const DESERT_COL_CAP_GEO = new THREE.BoxGeometry(0.76, 0.22, 0.76);
+const DESERT_ARCH_PILLAR_GEO = new THREE.BoxGeometry(0.34, 1.85, 0.38);
+const DESERT_ARCH_LINTEL_GEO = new THREE.BoxGeometry(1.75, 0.32, 0.44);
+
+/** Weathered carved sandstone temple column or ruined archway (100% bespoke desert backdrop, zero palms). */
+function makeSandstoneRuin(scale: number, variant: number, style: DecorStyle) {
+  const g = new THREE.Group();
+  const stoneColor = variant % 2 === 0 ? 0xd4965b : 0xc48248;
+  const trimColor = 0xa36434;
+  if (variant % 3 === 0) {
+    // Weathered temple arch lintel.
+    for (const px of [-0.62, 0.62]) {
+      const col = part(DESERT_ARCH_PILLAR_GEO, stoneColor, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+      col.position.set(px, 0.92, 0);
+      g.add(col);
+    }
+    const lintel = part(DESERT_ARCH_LINTEL_GEO, trimColor, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+    lintel.position.set(0, 1.92, 0);
+    lintel.rotation.z = variant % 2 === 0 ? 0.04 : -0.05;
+    g.add(lintel);
+  } else {
+    // Broken fluted sandstone temple column.
+    const hScale = variant % 3 === 1 ? 1.0 : 0.68;
+    const base = part(DESERT_COL_BASE_GEO, trimColor, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+    base.position.set(0, 0.12, 0);
+    const shaft = part(DESERT_COL_SHAFT_GEO, stoneColor, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+    shaft.scale.y = hScale;
+    shaft.position.set(0, 0.22 + 0.95 * hScale, 0);
+    g.add(base, shaft);
+    if (hScale > 0.85) {
+      const cap = part(DESERT_COL_CAP_GEO, trimColor, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+      cap.position.set(0, 0.22 + 1.9 * hScale + 0.08, 0);
+      g.add(cap);
+    }
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
 /** A few bare rocks huddled together. */
 function makeOutcrop(scale: number, tone: number, variant: number, style: DecorStyle, r: () => number) {
   const g = new THREE.Group();
@@ -233,6 +274,35 @@ function pickBackdropProp(
         obj = makeCharredStump(0.8 + r() * 0.45, style);
         isClutter = true;
       }
+    }
+  } else if (sc.exclusiveBackdrop === 'desert') {
+    // Carved sandstone temple ruins, terracotta outcrops, and arid desert scrub (zero coconut palm clones).
+    if (biome === 'meadow') {
+      if (roll < 0.26) {
+        obj = makeSandstoneRuin(0.85 + r() * 0.48, idx, style);
+        spin = false;
+      } else if (roll < 0.58) obj = makeOutcrop(0.72 + r() * 0.82, 0xc27848, idx, style, r);
+      else if (roll < 0.82) obj = makeRock(0.65 + r() * 0.65, false, idx, 0xb86d42, style, theme);
+      else {
+        obj = makeBush(0.68 + r() * 0.36, false, 0x998b44, style);
+        isClutter = true;
+      }
+    } else if (biome === 'alpine') {
+      if (roll < 0.34) {
+        obj = makeSandstoneRuin(0.9 + r() * 0.55, idx, style);
+        spin = false;
+      } else if (roll < 0.68) obj = makeOutcrop(0.85 + r() * 0.9, 0xb2663c, idx, style, r);
+      else if (roll < 0.88) obj = makeRock(0.7 + r() * 0.68, false, idx, 0xa85e36, style, theme);
+      else {
+        obj = makeBush(0.58 + r() * 0.32, false, 0x9c8b4c, style);
+        isClutter = true;
+      }
+    } else {
+      if (roll < 0.36) {
+        obj = makeSandstoneRuin(0.95 + r() * 0.58, idx, style);
+        spin = false;
+      } else if (roll < 0.72) obj = makeOutcrop(0.88 + r() * 0.95, 0xc8804a, idx, style, r);
+      else obj = makeRock(0.7 + r() * 0.65, false, idx, 0xba7040, style, theme);
     }
   } else if (biome === 'meadow') {
     // Lush meadow (or themed highland palette).
@@ -530,14 +600,17 @@ export function scatterScenery(
     const tree =
       sc.exclusiveBackdrop === 'volcanic'
         ? makePalmTree(1.22 + 0.42 * Math.cos(i * 3), i, campPineStyle)
-        : makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, theme);
+        : sc.exclusiveBackdrop === 'desert'
+          ? makeSandstoneRuin(1.05 + 0.32 * Math.cos(i * 3), i, campPineStyle)
+          : makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, theme);
     tree.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
     decor.add(tree);
   }
   const blocked = (x: number) =>
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
     sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30) ||
-    (sim.level.lavaPits ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30);
+    (sim.level.lavaPits ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
+    (sim.level.quicksands ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30);
   const onIceNear = (x: number) => (sim.level.iceZones ?? []).some((z) => x > z.x1 - 14 && x < z.x2 + 14);
   const inCamp = (x: number) => x > startX - 275 && x < startX - 55;
   const last = sim.level.surface[sim.level.surface.length - 2].x;
@@ -614,6 +687,9 @@ export function scatterScenery(
     } else if (sc.exclusiveBackdrop === 'volcanic') {
       // Act 3 Molten Caldera: dark volcanic pebbles and ember-tinted tufts instead of snow.
       tuft = r() < 0.52 ? makeFgPebble(0.72 + r() * 0.45, 0x3b333d, false) : makeGrassTuft(0.65 + r() * 0.4, 0x7c4332);
+    } else if (sc.exclusiveBackdrop === 'desert') {
+      // Act 3 Pyramid Ridge: warm sandstone pebbles and golden desert scrub instead of snow.
+      tuft = r() < 0.58 ? makeFgPebble(0.72 + r() * 0.45, 0xb87042, false) : makeGrassTuft(0.62 + r() * 0.35, 0xc99c52);
     }
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
     else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
@@ -648,6 +724,8 @@ export function scatterScenery(
     } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, sc.alpineRockTone, fgStyle, theme);
     else if (sc.exclusiveBackdrop === 'volcanic') {
       prop = r() < 0.62 ? makeRock(scale, false, fgIdx, 0x3b333d, fgStyle, theme) : makeFgBasaltShard(scale * 1.45);
+    } else if (sc.exclusiveBackdrop === 'desert') {
+      prop = makeRock(scale, false, fgIdx, 0xb87042, fgStyle, theme);
     } else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
     prop.rotation.y = r() * Math.PI * 2;
     placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
@@ -685,6 +763,10 @@ export function scatterScenery(
       if (pick < 0.46) prop = makeFgBasaltShard(scale);
       else if (pick < 0.82) prop = makeFgPebble(scale, 0x3b333d, false);
       else prop = makeFgLowLeaf(scale, 0x7a4232);
+    } else if (sc.exclusiveBackdrop === 'desert') {
+      const pick = r();
+      if (pick < 0.68) prop = makeFgPebble(scale, 0xb87042, false);
+      else prop = makeFgDryTwig(scale, theme);
     } else {
       const pick = r();
       if (pick < 0.55) prop = makeFgSnowMound(scale);

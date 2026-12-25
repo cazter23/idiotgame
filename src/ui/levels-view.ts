@@ -1,7 +1,9 @@
+import { camps, expeditionMap } from './expedition-map';
 import { DEFAULT_LEVEL_ID, LEVELS, getLevel, resolveLevelId, type GameMode } from '../sim/level';
 import { ALL_SPOT_POWERS, normalizeLoadout, type PowerKind, type SpotPowerKind } from '../sim/powers';
 import {
   HR_RANKS,
+  POWER_UNLOCK_BY_LEVEL,
   levelLockButtonLabel,
   levelLockStampText,
   levelUnlockRequirement,
@@ -32,7 +34,7 @@ import type { RunRecords, SprintMedal, SprintRecord } from './run-records';
 import type { GameSettings } from './settings';
 
 interface LevelCardUi {
-  card: HTMLButtonElement;
+  card: HTMLElement;
   best: HTMLElement;
   sprintMedals: HTMLElement;
   lockStamp: HTMLElement;
@@ -41,7 +43,6 @@ interface LevelCardUi {
 export interface LevelsViewHooks {
   isTouch: boolean;
   tuning: boolean;
-  isActiveView: () => boolean;
   getSettings: () => Readonly<GameSettings>;
   getModifiers: () => Modifiers;
   setModifiers: (next: Modifiers) => void;
@@ -113,7 +114,7 @@ function levelMedalLadderHtml(
   }).join('');
 }
 
-/** Pick a Mountain view: mode toggle, scalable Loadout Picker, mountain carousel, and modifier summary bar. */
+/** Pick a Mountain view: mode toggle, scalable Loadout Picker, expedition map, and modifier summary bar. */
 export class LevelsView {
   readonly root: HTMLElement;
   readonly primaryButton: HTMLButtonElement;
@@ -125,16 +126,17 @@ export class LevelsView {
   private pendingSwapSlot: 0 | 1 | null = null;
   private readonly modeButtons = new Map<GameMode, HTMLButtonElement>();
   private readonly sprintLockIcon: HTMLElement;
+  private readonly sprintHint: HTMLElement;
   private readonly rankStrip: HTMLElement;
   private readonly officialButtons = new Map<boolean, HTMLButtonElement>();
   private readonly loadoutButtons = new Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement }>();
   private readonly sprintOpts: HTMLElement;
-  private readonly carousel: HTMLElement;
-  private readonly levelList: HTMLElement;
+  private readonly map: HTMLElement;
+  private readonly kit: HTMLButtonElement;
+  private readonly hint: HTMLElement;
+  private readonly loadout: HTMLElement;
   private readonly levelCards = new Map<string, LevelCardUi>();
-  private readonly levelDots = new Map<string, HTMLButtonElement>();
-  private readonly levelDotsEl: HTMLElement;
-  private readonly arrows: HTMLButtonElement[] = [];
+  private readonly markers = new Map<string, HTMLButtonElement>();
   private readonly levelModBar: HTMLElement;
   private readonly levelModLabel: HTMLElement;
   private readonly levelModMeter: HTMLElement;
@@ -146,11 +148,15 @@ export class LevelsView {
     const view = el('div', 'levels-view', parent);
     this.root = view;
 
-    const modeBar = el('div', 'mode-bar', view);
+    const details = el('div', 'expedition-details', view);
+    const levelList = el('div', 'level-list', details);
+    levelList.setAttribute('aria-live', 'polite');
+    const modeBar = el('div', 'mode-bar', details);
     const modeToggle = el('div', 'mode-toggle', modeBar);
     modeToggle.setAttribute('role', 'radiogroup');
     modeToggle.setAttribute('aria-label', 'Game mode');
     let sprintLockIcon: HTMLElement | null = null;
+    let sprintHint: HTMLElement | null = null;
     for (const [mode, label, tooltip] of [
       ['casual', 'Casual Stroll', 'Casual Stroll: Relaxed · Checkpoints'],
       ['sprint', 'Sunset Sprint', 'Sunset Sprint: Speedrun · Fixed seed'],
@@ -164,7 +170,10 @@ export class LevelsView {
       iconWrap.innerHTML = modeIcon(mode);
       const copy = el('span', 'mode-btn-copy', button);
       el('span', 'mode-btn-title', copy).textContent = label;
+      const hint = el('span', 'mode-hint', copy);
+      hint.textContent = mode === 'casual' ? 'Checkpoints' : 'Race the clock';
       if (mode === 'sprint') {
+        sprintHint = hint;
         sprintLockIcon = el('span', 'mode-lock-icon', button);
         sprintLockIcon.setAttribute('aria-hidden', 'true');
         sprintLockIcon.textContent = '🔒';
@@ -174,8 +183,9 @@ export class LevelsView {
       this.modeButtons.set(mode, button);
     }
     this.sprintLockIcon = sprintLockIcon!;
+    this.sprintHint = sprintHint!;
 
-    this.rankStrip = el('div', 'levels-rank-pill', modeBar);
+    this.rankStrip = el('div', 'levels-rank-pill', view);
     this.rankStrip.dataset.hrRankPill = '';
 
     const sprintOpts = el('div', 'sprint-mode-options', modeBar);
@@ -202,14 +212,18 @@ export class LevelsView {
     }
 
     const loadoutBar = el('div', 'loadout-bar', view);
+    this.loadout = loadoutBar;
     loadoutBar.setAttribute('role', 'group');
     loadoutBar.setAttribute('aria-label', `Power loadout (pick 2 of ${ALL_SPOT_POWERS.length} spot powers)`);
     el('span', 'loadout-label', loadoutBar).textContent = 'Powers';
+    this.hint = el('span', 'kit-hint', loadoutBar);
+    this.hint.setAttribute('aria-live', 'polite');
     const loadoutChips = el('div', 'loadout-chips', loadoutBar);
 
     const gustMeta = getPowerMeta('gust');
     const gustChip = el('span', 'loadout-chip is-locked', loadoutChips);
     gustChip.dataset.loadoutPower = 'gust';
+    gustChip.dataset.note = `Drag · ${gustMeta.costLabel()} Faith`;
     gustChip.title = `${gustMeta.label} · Drag to cast`;
     const gustIcon = el('span', 'loadout-chip-icon', gustChip);
     gustIcon.setAttribute('aria-hidden', 'true');
@@ -232,28 +246,25 @@ export class LevelsView {
       this.loadoutButtons.set(kind, { button, badge });
     }
 
-    const carousel = el('div', 'level-carousel', view);
-    this.carousel = carousel;
-    const arrow = (direction: number, label: string) => {
-      const button = el('button', 'level-arrow', carousel);
-      button.type = 'button';
-      button.setAttribute('aria-label', label);
-      button.dataset.navSkip = '';
-      button.hidden = LEVELS.length < 2;
-      button.addEventListener('click', () => this.stepLevel(direction));
-      this.arrows.push(button);
-    };
-    arrow(-1, 'Previous mountain');
-    const levelList = el('div', 'level-list', carousel);
-    this.levelList = levelList;
-    arrow(1, 'Next mountain');
-    levelList.setAttribute('role', 'radiogroup');
-    levelList.setAttribute('aria-label', 'Pick a mountain');
-
-    LEVELS.forEach((entry) => {
-      const card = el('button', 'level-card', levelList);
-      card.type = 'button';
-      card.setAttribute('role', 'radio');
+    this.map = el('div', 'expedition-map', view);
+    this.map.innerHTML = expeditionMap();
+    const dots = el('div', 'level-dots', this.map);
+    dots.setAttribute('role', 'radiogroup');
+    dots.setAttribute('aria-label', 'Mountain trail');
+    LEVELS.forEach((entry, index) => {
+      const dot = el('button', 'level-dot', dots);
+      dot.type = 'button';
+      dot.dataset.mountain = entry.id;
+      dot.setAttribute('role', 'radio');
+      dot.setAttribute('aria-label', `Select ${entry.name}`);
+      dot.addEventListener('click', () => this.selectMountain(entry.id));
+      const [x, y] = camps[entry.id] ?? [400, 535];
+      dot.style.left = `${x / 8}%`;
+      dot.style.top = `${y / 6}%`;
+      dot.dataset.stop = String(index + 1);
+      dot.textContent = entry.name;
+      this.markers.set(entry.id, dot);
+      const card = el('section', 'level-card', levelList);
       card.dataset.levelId = entry.id;
       const posterFrame = el('div', 'poster-frame', card);
       posterFrame.innerHTML = mountainPoster(entry);
@@ -261,6 +272,7 @@ export class LevelsView {
       lockStamp.hidden = true;
 
       const head = el('div', 'level-card-head', card);
+      el('span', 'trail-number', head).textContent = String(index + 1).padStart(2, '0');
       const titleGroup = el('div', 'level-card-title', head);
       el('span', 'level-card-name', titleGroup).textContent = entry.name;
 
@@ -295,56 +307,10 @@ export class LevelsView {
       const sprintMedals = el('div', 'level-medal-ladder', foot);
       sprintMedals.hidden = true;
 
-      card.addEventListener('click', () => this.selectMountain(entry.id));
       this.levelCards.set(entry.id, { card, best, sprintMedals, lockStamp });
     });
 
-    const dots = el('div', 'level-dots', view);
-    dots.hidden = LEVELS.length < 2;
-    this.levelDotsEl = dots;
-    for (const entry of LEVELS) {
-      const dot = el('button', 'level-dot', dots);
-      dot.type = 'button';
-      dot.dataset.navSkip = '';
-      dot.setAttribute('aria-label', `Select ${entry.name}`);
-      dot.addEventListener('click', () => this.selectMountain(entry.id));
-      this.levelDots.set(entry.id, dot);
-    }
-
-    // Wait for native scroll snapping so a fling only plays one selection sound.
-    const settle = () => {
-      if (!this.hooks.isActiveView() || !levelList.clientWidth) return;
-      // Side-by-side galleries fit wholly on screen; scrolling must never re-pick a card.
-      if (levelList.scrollWidth <= levelList.clientWidth + 2) return;
-      // Only the single-card mobile carousel owns scroll-to-select; multi-card strips show
-      // several mountains at once and edge cards can't reach the center without side gutters.
-      const selectedCard = this.levelCards.get(this.selectedLevelId)?.card;
-      if (!selectedCard || selectedCard.offsetWidth < levelList.clientWidth * 0.55) return;
-      const center = levelList.scrollLeft + levelList.clientWidth / 2;
-      for (const [id, { card }] of this.levelCards) {
-        if (Math.abs(card.offsetLeft + card.offsetWidth / 2 - center) < card.offsetWidth / 2) {
-          this.selectMountain(id);
-          break;
-        }
-      }
-    };
-    if ('onscrollend' in window) {
-      levelList.addEventListener('scrollend', settle);
-    } else {
-      let timer: number;
-      levelList.addEventListener('scroll', () => {
-        clearTimeout(timer);
-        timer = window.setTimeout(settle, 120);
-      });
-    }
-    // Responsive layout changes can cross the overflow threshold without a scroll.
-    if (typeof ResizeObserver !== 'undefined') {
-      new ResizeObserver(() => this.syncOverflowUi()).observe(levelList);
-    } else if (typeof window !== 'undefined') {
-      window.addEventListener('resize', () => this.syncOverflowUi());
-    }
-
-    const levelModBar = el('div', 'level-modifiers', view);
+    const levelModBar = el('div', 'level-modifiers', details);
     levelModBar.dataset.tier = '0';
     this.levelModBar = levelModBar;
     const modInfo = el('div', 'level-mod-info', levelModBar);
@@ -362,7 +328,10 @@ export class LevelsView {
     this.levelModBtn = levelModBtn;
 
     const levelActions = el('div', 'pause-buttons', view);
-    action(levelActions, 'Back', () => this.hooks.onBack());
+    action(levelActions, 'Back', () => this.back());
+    this.kit = action(levelActions, 'Powers', () => this.toggleKit());
+    this.kit.classList.add('kit-toggle');
+    this.showMap();
     const levelStartBtn = action(levelActions, 'Start climb', () => this.hooks.onStart(), true);
     levelStartBtn.setAttribute('aria-live', 'polite');
     this.primaryButton = levelStartBtn;
@@ -380,9 +349,29 @@ export class LevelsView {
     return this.sprintOfficial;
   }
 
-  /** True when the given DOM node sits inside the mountain carousel (owns Left/Right navigation). */
-  isCarouselTarget(node: EventTarget | null): boolean {
-    return node instanceof Node && this.carousel.contains(node);
+  isMapTarget(node: EventTarget | null): boolean {
+    return node instanceof Node && this.map.contains(node);
+  }
+
+  back() {
+    if (!this.loadout.hidden) this.toggleKit();
+    else this.hooks.onBack();
+  }
+
+  showMap(visible = true) {
+    this.loadout.hidden = visible;
+    this.map.hidden = !visible;
+    this.pendingSwapSlot = null;
+    this.kit.setAttribute('aria-expanded', String(!visible));
+  }
+
+  private toggleKit() {
+    this.showMap(this.map.hidden);
+    this.syncLoadoutUi();
+    this.hooks.onCue('paper');
+    const firstSpot = loadoutSpotPowers(this.getLoadout())[0];
+    const focus = this.loadout.hidden ? this.kit : this.loadoutButtons.get(firstSpot.kind)?.button;
+    focus?.focus({ preventScroll: true });
   }
 
   /** Update selection state programmatically (used by Pause when opening from gameplay, Title, or Summary). */
@@ -488,15 +477,28 @@ export class LevelsView {
 
   syncLoadoutUi() {
     if (this.loadoutButtons.size === 0) return;
-    const spots = loadoutSpotPowers(this.getLoadout(this.selectedLevelId)).map((m) => m.kind);
+    const kit = this.getLoadout();
+    const spots = loadoutSpotPowers(kit).map((m) => m.kind);
+    this.kit.innerHTML = this.loadout.hidden
+      ? `Powers ${kit.map(kind => getPowerMeta(kind).icon()).join('')}`
+      : 'Back to map';
+    this.kit.setAttribute('aria-label', this.loadout.hidden ? `Change powers: ${kit.map(k => getPowerMeta(k).label).join(', ')}` : 'Back to map');
+    this.hint.textContent = this.pendingSwapSlot === null
+      ? 'Select a slot to swap powers.'
+      : `Pick a replacement for ${getPowerMeta(spots[this.pendingSwapSlot]).label}.`;
     const s = this.hooks.getSettings();
     const slotShortcut = (slot: 0 | 1) => {
       if (this.hooks.isTouch) return `Slot ${slot + 1}`;
       return `${slotMousePrefix(slot, s.swapMousePowers)}${slotKeyHint(slot, s.keybinds)}`;
     };
     for (const [kind, { button, badge }] of this.loadoutButtons) {
+      const meta = getPowerMeta(kind);
       const unlocked = this.isPowerUnlocked(kind);
-      const label = getPowerMeta(kind).label;
+      const gate = POWER_UNLOCK_BY_LEVEL[kind];
+      button.dataset.note = unlocked
+        ? `${meta.actionLabel} · ${meta.costLabel()} Faith`
+        : gate ? `Clear ${getLevel(gate.requiredClearLevelId)?.name}` : 'Locked';
+      const label = meta.label;
       button.classList.toggle('is-power-locked', !unlocked);
       button.disabled = !unlocked;
       if (!unlocked) {
@@ -572,36 +574,7 @@ export class LevelsView {
     this.revertSprintIfLocked();
     this.hooks.onCue('paper');
     this.hooks.onStateChange();
-    if (this.levelList.contains(document.activeElement)) {
-      this.levelCards.get(id)?.card.focus({ preventScroll: true });
-    }
-  }
-
-  centerMountain(behavior: ScrollBehavior) {
-    this.syncOverflowUi(false);
-    this.scrollToSelected(behavior);
-  }
-
-  private scrollToSelected(behavior: ScrollBehavior) {
-    if (this.levelList.scrollWidth <= this.levelList.clientWidth + 2) return;
-    const card = this.levelCards.get(this.selectedLevelId)?.card;
-    if (!card) return;
-    const left = card.offsetLeft + (card.offsetWidth - this.levelList.clientWidth) / 2;
-    this.levelList.scrollTo({ left, behavior });
-  }
-
-  /** Hide carousel chrome and skip scroll-following whenever every card fits at once. */
-  private syncOverflowUi(recenterOnEnter = true) {
-    const wasOverflowing = this.root.classList.contains('is-overflowing');
-    const overflowing = this.levelList.scrollWidth > this.levelList.clientWidth + 2;
-    this.root.classList.toggle('is-overflowing', overflowing);
-    const showNav = overflowing && LEVELS.length > 1;
-    for (const arrow of this.arrows) arrow.hidden = !showNav;
-    this.levelDotsEl.hidden = !showNav;
-    // When resizing from a wide gallery into a narrow carousel, snap to the chosen mountain.
-    if (recenterOnEnter && !wasOverflowing && overflowing && this.hooks.isActiveView()) {
-      this.scrollToSelected('instant');
-    }
+    if (this.map.contains(document.activeElement)) this.markers.get(id)?.focus({ preventScroll: true });
   }
 
   syncModeUi() {
@@ -616,6 +589,7 @@ export class LevelsView {
         button.classList.toggle('is-locked', !sprintUnlocked);
         button.disabled = !sprintUnlocked;
         this.sprintLockIcon.hidden = sprintUnlocked;
+        this.sprintHint.textContent = sprintUnlocked ? 'Race the clock' : 'Clear Casual first';
         const lockTip = sprintUnlockRequirement(this.selectedLevelId);
         button.title = sprintUnlocked ? 'Sunset Sprint: Speedrun · Fixed seed' : lockTip;
         button.setAttribute(
@@ -723,19 +697,17 @@ export class LevelsView {
 
       ui.card.classList.toggle('is-selected', isSelected);
       ui.card.classList.toggle('is-completed', completed);
-      ui.card.setAttribute('aria-checked', String(isSelected));
-      ui.card.tabIndex = isSelected ? 0 : -1;
-    }
-
-    for (const [id, dot] of this.levelDots) {
-      const isSelected = id === this.selectedLevelId;
+      ui.card.hidden = !isSelected;
+      const dot = this.markers.get(entry.id)!;
+      dot.classList.toggle('is-locked', !unlocked);
+      dot.classList.toggle('is-completed', completed);
       dot.classList.toggle('is-selected', isSelected);
+      dot.setAttribute('aria-checked', String(isSelected));
+      dot.title = unlocked ? entry.name : levelUnlockRequirement(entry.id) ?? 'Locked';
+      dot.tabIndex = isSelected ? 0 : -1;
       if (isSelected) dot.setAttribute('aria-current', 'true');
       else dot.removeAttribute('aria-current');
     }
-
-    this.syncOverflowUi();
-    if (this.hooks.isActiveView()) this.centerMountain('auto');
     this.syncModifiersBar(selected);
   }
 }

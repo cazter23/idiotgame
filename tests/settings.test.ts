@@ -601,3 +601,87 @@ test('TouchControls.setLoadout rebuilds touch power buttons and clears an unequi
     assert.equal(powerBar().children.length, 2);
   });
 });
+
+test('Vertical settings tabs cycle on up/down and leave right/D free for spatial navigation', () => {
+  withFakeDom(() => {
+    const parent = new FakeElement('div');
+    const store = new SettingsStore(false);
+    let cues = 0;
+    const panel = new SettingsPanel({
+      parent: parent as unknown as HTMLElement,
+      store,
+      isTouch: false,
+      onBack: () => {},
+      onClearBests: () => {},
+      onCue: () => { cues++; },
+    });
+    panel.onOpen();
+
+    const tabs = findByClass(parent, 'settings-tab');
+    assert.equal(tabs[0].getAttribute('aria-selected'), 'true');
+
+    let preventedDown = false;
+    tabs[0].trigger('keydown', { key: 'ArrowDown', preventDefault: () => { preventedDown = true; } });
+    assert.equal(preventedDown, true);
+    assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+    assert.equal(cues, 1);
+
+    let preventedRight = false;
+    tabs[1].trigger('keydown', { key: 'ArrowRight', preventDefault: () => { preventedRight = true; } });
+    assert.equal(preventedRight, false);
+    assert.equal(tabs[1].getAttribute('aria-selected'), 'true');
+    assert.equal(cues, 1);
+  });
+});
+
+test('HUD depleted slots and TouchControls respect discounted effectiveCost()', async () => {
+  const { Hud } = await import('../src/ui/hud');
+  const { TouchControls } = await import('../src/ui/touch-controls');
+  withFakeDom(() => {
+    const parent = new FakeElement('div');
+    const hud = new Hud(parent as unknown as HTMLElement, () => {});
+    hud.setLoadout(['gust', 'earth', 'boulder']);
+    const touchGame = new FakeElement('div');
+    const touch = new TouchControls(touchGame as unknown as HTMLElement, () => {});
+    touch.setLoadout(['gust', 'earth', 'boulder']);
+
+    // Energy sits between discounted Earth cost (80%) and full Earth cost.
+    const discountedEarth = Math.round(POWERS.earth.cost * 0.8);
+    const energy = discountedEarth;
+    const mockPowers = {
+      energy,
+      enabled: true,
+      costScale: 0.8,
+      effectiveCost: (base: number) => Math.round(base * 0.8),
+    };
+    const mockSim = {
+      now: 1000,
+      mode: 'casual',
+      altitude: 10,
+      deaths: 0,
+      shrines: [],
+      won: false,
+      message_: { until: 0, text: '' },
+      level: { start: { x: 0 }, summitX: 1000 },
+      gary: { x: 100, y: 0, alive: true, drown: 0, quicksandSink: 0, speech: { until: 0, text: '' } },
+      powers: mockPowers,
+      modifiers: {},
+    };
+    const mockRenderer = {
+      garyHeadScreen: () => ({ x: 100, y: 100 }),
+      worldToScreen: () => ({ x: 100, y: 100 }),
+    };
+
+    hud.update(mockSim as never, mockRenderer as never);
+    touch.update(mockPowers as never);
+
+    const earthSlot = (hud as unknown as { powerSlots: Map<string, FakeElement> }).powerSlots.get('earth')!;
+    const boulderSlot = (hud as unknown as { powerSlots: Map<string, FakeElement> }).powerSlots.get('boulder')!;
+    assert.equal(earthSlot.classList.contains('is-depleted'), false, 'discounted Earth must be affordable');
+    assert.equal(boulderSlot.classList.contains('is-depleted'), true, 'more expensive Boulder stays depleted');
+
+    const touchButtons = (touch as unknown as { buttons: Map<string, FakeElement> }).buttons;
+    assert.equal(touchButtons.get('earth')!.disabled, false, 'touch Earth button must unlock under discount');
+    assert.equal(touchButtons.get('boulder')!.disabled, true, 'touch Boulder stays disabled');
+  });
+});

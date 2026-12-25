@@ -351,7 +351,7 @@ export class AmbientLife {
 
     // Theme-matched Act 1 wildlife: butterflies in sunny/autumn meadows, pulsing fireflies in volcanic jungle.
     const zPattern = [-1.9, -2.6, -1.7, -3.1, -2.2, -2.8];
-    const gaps = [...sim.level.ponds, ...sim.level.chasms, ...(sim.level.lavaPits ?? [])];
+    const gaps = [...sim.level.ponds, ...sim.level.chasms, ...(sim.level.lavaPits ?? []), ...(sim.level.quicksands ?? [])];
     const meadowStart = sim.level.start.x + 240;
     const meadowEnd = Math.min(sim.level.summitX - 150, biomes.alpineX - 240);
     const span = meadowEnd - meadowStart;
@@ -467,6 +467,7 @@ export class AmbientLife {
     const amb = getTheme(this.theme).ambient;
     const flutterLeaf = amb.particleKind === 'autumn-leaves';
     const risingEmbers = amb.particleKind === 'embers';
+    const blowingSand = amb.particleKind === 'sand-motes';
 
     // Biome-adaptive particle drift colour, size, and velocity.
     if (amb.particleKind === 'snow-motes') {
@@ -486,10 +487,14 @@ export class AmbientLife {
     this.driftPoints.scale.set(1 + windStrength * 0.5, 1 - windStrength * 0.12, 1);
     const windSpeedX = risingEmbers
       ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, -1.2, alpine), -2.4, ridge)
-      : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.55, -3.2, alpine), -7.6, ridge);
+      : blowingSand
+        ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(-2.2, -4.6, alpine), -6.4, ridge)
+        : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.55, -3.2, alpine), -7.6, ridge);
     const windSpeedY = risingEmbers
       ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.32, 1.35, alpine), 2.1, ridge)
-      : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.28, -0.35, alpine), -1.1, ridge);
+      : blowingSand
+        ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.15, 0.35, alpine), 0.52, ridge)
+        : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.28, -0.35, alpine), -1.1, ridge);
     this.driftPhase += dt;
 
     this.driftPoints.position.copy(center);

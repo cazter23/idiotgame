@@ -10,6 +10,7 @@
 //
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
+import type Matter from 'matter-js';
 import { Sim } from '../src/sim/sim';
 import { DEFAULT_LEVEL_ID, LEVELS, type GameMode } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
@@ -17,10 +18,14 @@ import {
   Bear,
   ChomperPlant,
   CrumbleBridge,
+  DustDevil,
   GrowingSnowball,
   HotSpringGeyser,
   LavaBomb,
   LavaPit,
+  QuicksandPit,
+  SolarPrism,
+  SunPendulum,
   type Beehive,
   type Chasm,
   type Goat,
@@ -34,22 +39,28 @@ import { normalizeLoadout, type PowerKind } from '../src/sim/powers';
 const args = process.argv.slice(2);
 /** -v: print the story of each death. */
 const verbose = args.includes('-v');
-const levelArg = args.find((a) => a.startsWith('--level='));
-const levelId = levelArg ? levelArg.slice('--level='.length) : DEFAULT_LEVEL_ID;
-const modeArg = args.find((a) => a.startsWith('--mode='));
-const mode: GameMode = modeArg?.slice('--mode='.length) === 'sprint' ? 'sprint' : 'casual';
-const loadoutArg = args.find((a) => a.startsWith('--loadout='));
+function readFlag(name: string): string | undefined {
+  const eq = args.find((a) => a.startsWith(`--${name}=`));
+  if (eq) return eq.slice(name.length + 3);
+  const idx = args.indexOf(`--${name}`);
+  return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : undefined;
+}
+const levelId = readFlag('level') ?? DEFAULT_LEVEL_ID;
+const mode: GameMode = readFlag('mode') === 'sprint' ? 'sprint' : 'casual';
+const loadoutFlag = readFlag('loadout');
 const entry = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
-const loadout: readonly PowerKind[] = loadoutArg
-  ? normalizeLoadout(loadoutArg.slice('--loadout='.length).split(',') as PowerKind[])
+const loadout: readonly PowerKind[] = loadoutFlag
+  ? normalizeLoadout(loadoutFlag.split(',') as PowerKind[])
   : normalizeLoadout(entry.defaultLoadout);
 const hasEarth = loadout.includes('earth');
 const hasBoulder = loadout.includes('boulder');
 const hasNimbus = loadout.includes('nimbus');
 const hasTether = loadout.includes('tether');
+const hasChrono = loadout.includes('chrono');
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
-const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-'));
+const flagValues = new Set<string>([readFlag('level') ?? '', readFlag('mode') ?? '', loadoutFlag ?? ''].filter(Boolean));
+const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-') && !flagValues.has(a));
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
 const maxMinutes = Number(nums[2] ?? 8);
@@ -102,6 +113,10 @@ function zoneOf(sim: Sim, x: number) {
     ...(l.lavaPits ?? []).map((p, i) => ({ label: `lava ${i + 1}`, toX: p.x2 + 100 })),
     ...(l.lavaVents ?? []).map((v, i) => ({ label: `vent ${i + 1}`, toX: v.toX + 100 })),
     ...(l.crumbleBridges ?? []).map((b, i) => ({ label: `bridge ${i + 1}`, toX: b.x2 + 100 })),
+    ...(l.quicksands ?? []).map((q, i) => ({ label: `quicksand ${i + 1}`, toX: q.x2 + 100 })),
+    ...(l.sunPendulums ?? []).map((p, i) => ({ label: `pendulum ${i + 1}`, toX: p.pivotX + 160 })),
+    ...(l.solarPrisms ?? []).map((p, i) => ({ label: `prism ${i + 1}`, toX: p.x + 180 })),
+    ...(l.dustDevils ?? []).map((d, i) => ({ label: `dustDevil ${i + 1}`, toX: d.maxX + 120 })),
     ...l.storms.map((s, i) => ({ label: l.storms.length > 1 ? `storm ${i + 1}` : 'storm', toX: s.x + 250 })),
   ].sort((a, b) => a.toX - b.toX);
   return zones.find((z) => x < z.toX)?.label ?? 'summit';
@@ -181,6 +196,111 @@ function play(seed: number): Result {
         sim.powers.summonTether(Math.min(overLava.def.x2 + 35, g.x + 110), overLava.def.surfaceY - 205);
         lastActAt = now;
         continue;
+      }
+    }
+
+    // Emergency trap escapes (Pass 2 & Pass 3 physical rescue windows).
+    if (g.trap && now - lastActAt >= 260) {
+      if (g.trap.kind === 'snowballCore') {
+        if (hasBoulder) {
+          sim.powers.dropBoulder(g.x - 10);
+        } else {
+          sim.powers.gust(g.x - 50, g.y + 10, g.x + 210, g.y - 120);
+        }
+        lastActAt = now;
+        continue;
+      }
+      if (g.trap.kind === 'chomperTug') {
+        if (hasTether) {
+          sim.powers.summonTether(g.x + 60, g.y - 180);
+        } else {
+          sim.powers.gust(g.x + 40, g.y, g.x - 190, g.y - 110);
+        }
+        lastActAt = now;
+        continue;
+      }
+      if (g.trap.kind === 'geyserPlume' && g.trap.progress >= 0.45) {
+        sim.powers.gust(g.x - 45, g.y + 10, g.x + 190, g.y - 95);
+        lastActAt = now;
+        continue;
+      }
+      if (g.trap.kind === 'vortexOrbit') {
+        // Mid-spin forward Gust converts vortex capture straight into Dust Surf!
+        sim.powers.gust(g.x - 45, g.y + 10, g.x + 195, g.y - 90);
+        lastActAt = now;
+        continue;
+      }
+      if (g.trap.kind === 'pendulumCling') {
+        if (hasChrono && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          sim.powers.summonChrono(g.x, g.y - 20);
+        } else {
+          sim.powers.gust(g.x - 45, g.y + 10, g.x + 190, g.y - 105);
+        }
+        lastActAt = now;
+        continue;
+      }
+    }
+
+    // Cool or hop fresh LavaBomb puddles sitting directly ahead on Gary's trail.
+    if (now - lastActAt >= 420) {
+      const puddle = sim
+        .hazardsOf(LavaBomb)
+        .find((b) => b.phase === 'puddle' && b.puddleX > g.x - 10 && b.puddleX < g.x + 120);
+      if (puddle) {
+        sim.powers.gust(g.x - 40, g.y + 20, g.x + 180, g.y - 140);
+        lastActAt = now;
+        continue;
+      }
+    }
+
+    // Emergency Quicksand scoop if Gary is sinking deep and the pit isn't solidified under him.
+    if (g.inQuicksand && g.quicksandSink >= 0.32 && now - lastActAt >= 420) {
+      const pit = sim.hazardsOf(QuicksandPit).find((p) => p.contains(g.x, g.y + 10));
+      if (pit && (!pit.solidSpan || g.x < pit.solidSpan.x1 || g.x > pit.solidSpan.x2)) {
+        if (hasChrono && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          sim.powers.summonChrono(Math.min(pit.def.x2 - 40, g.x + 85), pit.def.surfaceY - 8);
+        } else {
+          sim.powers.gust(g.x - 40, g.y + 20, g.x + 195, g.y - 155);
+        }
+        lastActAt = now;
+        continue;
+      }
+    }
+
+    // Emergency Solar Prism dodge if Gary is actively sizzling inside a laser beam.
+    if (g.inSolarBeam && now - lastActAt >= 180) {
+      sim.powers.gust(g.x - 40, g.y + 15, g.x + 195, g.y - 125);
+      lastActAt = now;
+      continue;
+    }
+
+    // Kinetic-Bank any Chrono-frozen projectile or frozen Sun-Dial Pendulum uphill for a Time Bomb!
+    if (hasChrono && now - lastActAt >= 360) {
+      const frozenPend = sim.hazardsOf(SunPendulum).find((p) => p.frozen && p.bankHits === 0);
+      if (frozenPend) {
+        sim.powers.gust(frozenPend.bobX - 45, frozenPend.bobY + 10, frozenPend.bobX + 180, frozenPend.bobY - 90);
+        lastActAt = now;
+        continue;
+      }
+      const activeChrono = sim.powers.chronos.find((c) => c.phase === 'active' && c.frozen.size > 0);
+      if (activeChrono) {
+        let bankedTarget: Matter.Body | null = null;
+        for (const st of activeChrono.frozen.values()) {
+          if (st.bankedHits === 0) {
+            bankedTarget = st.body;
+            break;
+          }
+        }
+        if (bankedTarget) {
+          sim.powers.gust(
+            bankedTarget.position.x - 40,
+            bankedTarget.position.y + 10,
+            bankedTarget.position.x + 190,
+            bankedTarget.position.y - 110,
+          );
+          lastActAt = now;
+          continue;
+        }
       }
     }
 
@@ -285,7 +405,7 @@ function play(seed: number): Result {
       case 'chomper': {
         const ch = lock as ChomperPlant;
         if (ch.state === 'clogged' || ch.stunned(now)) break;
-        if (hasBoulder && ch.x - g.x > 95 && !walled.has(ch.id)) {
+        if (hasBoulder && g.grounded(now) && ch.x - g.x > 115 && !walled.has(ch.id)) {
           sim.powers.dropBoulder(ch.x);
           walled.add(ch.id);
           act();
@@ -424,6 +544,86 @@ function play(seed: number): Result {
           const px = g.x + toward * Math.min(110, Math.max(55, Math.abs(b.x - g.x) * 0.55));
           sim.powers.summonNimbus(px, sim.terrain.heightAt(px) - 8);
           walled.add(b.id);
+          act();
+        }
+        break;
+      }
+      case 'quicksand': {
+        const pit = lock as QuicksandPit;
+        const coveredHere = Boolean(pit.solidSpan && g.x + 40 >= pit.solidSpan.x1 && g.x + 40 <= pit.solidSpan.x2);
+        if (coveredHere) break;
+        if (hasChrono && g.x >= pit.def.x1 - 75 && g.x <= pit.def.x2 + 10) {
+          sim.powers.summonChrono(Math.min(pit.def.x2 - 40, g.x + 85), pit.def.surfaceY - 8);
+          act();
+        } else if (hasNimbus && g.x >= pit.def.x1 - 45 && g.x <= pit.def.x2 - 10) {
+          sim.powers.summonNimbus(Math.max(pit.def.x1 + 30, Math.min(pit.def.x2 - 30, g.x + 42)), pit.def.surfaceY - 6);
+          act();
+        } else if (g.inQuicksand) {
+          sim.powers.gust(g.x - 45, g.y + 25, g.x + 190, g.y - 135);
+          act();
+        }
+        break;
+      }
+      case 'sunPendulum': {
+        const pend = lock as SunPendulum;
+        if (pend.frozen) break;
+        const dist = Math.hypot(pend.bobX - g.x, pend.bobY - g.y);
+        if (hasChrono && dist < 240 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          sim.powers.summonChrono(pend.bobX, pend.bobY);
+          act();
+        } else if (hasNimbus && dist < 190 && g.x < pend.def.pivotX) {
+          sim.powers.summonNimbus(g.x + 45, g.y + 14);
+          act();
+        } else if (dist < 220 && g.x < pend.def.pivotX + 40) {
+          // Surge cleanly underneath whenever the bob swings away uphill or lifts above head height.
+          const swingingAway = pend.bobX >= g.x && pend.omega > 0;
+          const liftedHigh = pend.bobY < g.y - 16;
+          if (swingingAway || liftedHigh) {
+            sim.powers.gust(g.x - 45, g.y + 8, g.x + 215, g.y - 60);
+            act();
+          } else if (dist < 115) {
+            // Brief tap back only if the bob is about to hit Gary right now.
+            sim.powers.gust(g.x + 35, g.y + 8, g.x - 85, g.y - 18);
+            act();
+          }
+        }
+        break;
+      }
+      case 'solarPrism': {
+        const prism = lock as SolarPrism;
+        if (prism.occludedByPower || prism.frozen) break;
+        const alreadyShielded = sim.powers.pillars.some(
+          (p) => p.phase !== 'sink' && p.x > g.x && p.x < prism.def.x + 20,
+        );
+        if (hasEarth && !alreadyShielded && prism.def.x > g.x + 40) {
+          const px = Math.round(g.x + Math.min(95, (prism.def.x - g.x) * 0.45));
+          sim.powers.raiseEarth(px, sim.terrain.heightAt(px) - 180);
+          act();
+        } else if (hasChrono && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          const beamFar = Math.hypot(prism.beamEndX - g.x, prism.beamEndY - g.y) > 95;
+          if (beamFar) {
+            sim.powers.summonChrono(prism.def.x, prism.def.y);
+            act();
+          } else {
+            sim.powers.gust(g.x - 40, g.y + 15, g.x + 195, g.y - 125);
+            act();
+          }
+        } else {
+          sim.powers.gust(g.x - 40, g.y + 15, g.x + 195, g.y - 125);
+          act();
+        }
+        break;
+      }
+      case 'dustDevil': {
+        const devil = lock as DustDevil;
+        if (devil.frozen) break;
+        const dist = Math.abs(devil.x - g.x);
+        if (hasChrono && dist < 170 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          sim.powers.summonChrono(devil.x, devil.y - 48);
+          act();
+        } else if (dist < 160) {
+          // Gust Gary uphill to convert the Dust Devil into a controlled Dust Surf skip!
+          sim.powers.gust(g.x - 45, g.y + 10, g.x + 185, g.y - 75);
           act();
         }
         break;

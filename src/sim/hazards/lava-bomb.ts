@@ -2,9 +2,10 @@ import Matter from 'matter-js';
 import { CAT, GARY, LAVA, SYNERGY, TICK_MS } from '../config';
 import type { LavaVentDef, Pt } from '../level';
 import type { Gary } from '../gary';
-import { CAUSES } from '../lines';
-import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { CAUSES, LINES } from '../lines';
+import { awardSynergy, bankFrozenFromBoulder } from '../synergies';
+import { RollingBoulder } from './boulder';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering } from './hazard';
 
 /** Effective Matter.js gravity acceleration per 60 Hz tick (gravity.y = 1, gravity.scale = 0.001). */
 const GRAV_PER_TICK = 0.001 * TICK_MS * TICK_MS;
@@ -18,7 +19,8 @@ export class LavaBomb implements Hazard {
   readonly kind = 'lavaBomb';
   readonly isVent = false;
   readonly id = nextHazardId();
-  readonly lureText = 'HOT BALL!!';
+  readonly lureText = 'POP FLY!!';
+  readonly noticeStyle = 'skyward' as const;
   get lureRadius() {
     return LAVA.bombLureRadius;
   }
@@ -27,7 +29,16 @@ export class LavaBomb implements Hazard {
   removed = false;
   readonly body: Matter.Body;
   readonly radius: number;
-  readonly born: number;
+  /** Predicted landing X coordinate for Gary's baseball outfielder tracking. */
+  readonly landingX: number;
+  born: number;
+  /** Transitions to 'puddle' when an undeflected bomb lands on ground, leaving a sizzling molten splat. */
+  phase: 'airborne' | 'puddle' = 'airborne';
+  puddleX = 0;
+  puddleY = 0;
+  puddleUntil = 0;
+  private lastHotFootAt = -1e9;
+  private bodyRemoved = false;
   /** True once deflected by a Gust or caught by a Halo Tether (no longer lures/hurts Gary). */
   deflected = false;
   /** True while currently latched to a Halo Tether anchor. */
@@ -46,9 +57,11 @@ export class LavaBomb implements Hazard {
     y: number,
     vx: number,
     vy: number,
+    landingX?: number,
   ) {
     this.born = ctx.now;
     this.radius = LAVA.bombRadius;
+    this.landingX = landingX ?? x + vx * (LAVA.bombFlightMs / TICK_MS) * 0.92;
     const surface = ctx.terrain.surface;
     const maxSurfaceY = surface.reduce((max, p) => Math.max(max, p.y), surface[0]?.y ?? 3000);
     this.killY = maxSurfaceY + 600;
@@ -81,23 +94,44 @@ export class LavaBomb implements Hazard {
   }
 
   lurePoint(): Pt {
+    if (this.phase === 'puddle') return { x: this.puddleX, y: this.puddleY };
     return { x: this.body.position.x, y: this.body.position.y };
   }
 
   alluring() {
-    return !this.removed && !this.deflected && this.speed > 1.5 && this.x > this.ctx.gary.x - 40;
+    return (
+      !this.removed &&
+      this.phase === 'airborne' &&
+      !this.deflected &&
+      !this.ctx.powers.isBodyChronoFrozen(this.body) &&
+      this.speed > 1.5 &&
+      this.x > this.ctx.gary.x - 40
+    );
   }
 
   checkPassed(g: Gary) {
-    if (this.x < g.x - 90) this.passed = true;
+    const px = this.phase === 'puddle' ? this.puddleX : this.x;
+    if (px < g.x - 90) this.passed = true;
+  }
+
+  obsessSteering(): ObsessSteering {
+    if (this.phase === 'airborne') {
+      return { mode: 'walkTo', x: this.landingX, speed: GARY.obsessSpeed * 0.92, act: 'outfieldTrack' };
+    }
+    return { mode: 'default' };
   }
 
   obsess(g: Gary): boolean {
+    if (this.phase === 'puddle') return Math.abs(g.x - this.puddleX) <= LAVA.puddleRadius + 16;
     return Math.hypot(g.x - this.x, g.y - this.y) < this.radius + LAVA.bombDangerDistance;
   }
 
   threatens(g: Gary): boolean {
-    if (this.removed || this.deflected || !g.alive) return false;
+    if (this.removed || !g.alive) return false;
+    if (this.phase === 'puddle') {
+      return Math.abs(g.x - this.puddleX) <= LAVA.puddleRadius + 52 && Math.abs(g.y - this.puddleY) <= 85;
+    }
+    if (this.deflected) return false;
     const dx = g.x - this.x;
     const dy = g.y - this.y;
     const d = Math.hypot(dx, dy) || 1;
@@ -130,6 +164,36 @@ export class LavaBomb implements Hazard {
 
   update(now: number) {
     if (this.removed) return;
+    if (this.phase === 'puddle') {
+      if (this.ctx.powers.isPointInChrono(this.puddleX, this.puddleY)) {
+        this.puddleUntil += TICK_MS;
+        return;
+      }
+      if (now >= this.puddleUntil) {
+        this.destroy();
+        return;
+      }
+      const g = this.ctx.gary;
+      if (
+        g.alive &&
+        !g.inRespawnProtection(now) &&
+        now - this.lastHotFootAt >= 550 &&
+        Math.abs(g.x - this.puddleX) <= LAVA.puddleRadius &&
+        Math.abs(g.y + GARY.radius - this.puddleY) <= 18
+      ) {
+        this.lastHotFootAt = now;
+        this.ctx.emit({ type: 'lavaSplash', x: g.x, y: this.puddleY });
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
+        g.lastGroundAt = -1e9;
+        Matter.Body.setVelocity(g.body, { x: (g.facing || 1) * 3.8, y: -7.4 });
+        g.say(g.line(LINES.hotFoot), 1000, 'aww');
+      }
+      return;
+    }
+    if (this.ctx.powers.isBodyChronoFrozen(this.body)) {
+      this.born += TICK_MS;
+      return;
+    }
     if (now - this.born > LAVA.bombLifetimeMs || this.y > this.killY) {
       this.destroy();
       return;
@@ -156,6 +220,7 @@ export class LavaBomb implements Hazard {
   }
 
   touchGary(body: Matter.Body) {
+    if (this.ctx.powers.isBodyChronoFrozen(body)) return;
     const g = this.ctx.gary;
     if (this.removed || this.deflected || !g.alive || g.inRespawnProtection(this.ctx.now)) return;
     const v = body.velocity;
@@ -170,6 +235,18 @@ export class LavaBomb implements Hazard {
 
   contact(own: Matter.Body, other: Matter.Body): boolean {
     if (this.removed) return true;
+    if (this.ctx.powers.isBodyChronoFrozen(own)) {
+      if (other.label === 'godBoulder') {
+        const rock = this.ctx.hazardFor(other);
+        if (rock instanceof RollingBoulder && !rock.isSpent) {
+          bankFrozenFromBoulder(this.ctx, own, other.position.x, other.position.y);
+          rock.land(0, own);
+          rock.smash();
+        }
+        return true;
+      }
+      return false;
+    }
     if (other.label === 'pillar') {
       this.splashAndDestroy();
       return true;
@@ -181,17 +258,48 @@ export class LavaBomb implements Hazard {
     }
     const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
     this.ctx.hazardFor(other)?.struck?.(this.ctx.now, own.position.x, rel);
-    // Landing on terrain/bridge splashes the magma bomb unless actively swinging on a Halo Tether.
+    // Landing on terrain/bridge leaves a sizzling temporary magma puddle (if not deflected or tethered).
     if (other.isStatic && !this.tethered && this.ctx.now - this.born > 250) {
-      this.splashAndDestroy();
+      if (this.deflected) this.splashAndDestroy();
+      else this.turnIntoPuddle();
       return true;
     }
     return false;
   }
 
+  gustAt(_now: number, x: number, y: number, _dx: number, _dy: number, strength: number) {
+    if (this.phase !== 'puddle' || this.removed) return;
+    if (Math.hypot(x - this.puddleX, y - this.puddleY) <= LAVA.puddleRadius + 130 && strength >= 3.2) {
+      this.puddleUntil -= 2200;
+    }
+  }
+
+  private turnIntoPuddle() {
+    if (this.removed || this.splashing || this.phase === 'puddle') return;
+    this.splashing = true;
+    this.ctx.afterStep(() => {
+      this.splashing = false;
+      if (this.removed || this.phase === 'puddle') return;
+      this.phase = 'puddle';
+      this.puddleX = this.x;
+      this.puddleY = this.ctx.terrain.heightAt(this.x);
+      this.puddleUntil = this.ctx.now + LAVA.puddleDurationMs;
+      this.ctx.emit({ type: 'lavaSplash', x: this.puddleX, y: this.puddleY });
+      this.ctx.powers.forgetFrozenBody(this.body);
+      if (!this.bodyRemoved) {
+        Matter.Composite.remove(this.ctx.world, this.body);
+        this.bodyRemoved = true;
+      }
+    });
+  }
+
   shockwave(point: Pt, radius: number) {
     if (this.removed) return;
     if (Math.hypot(point.x - this.x, point.y - this.y) <= LAVA.bombSmashRadius + radius) {
+      if (this.ctx.powers.isBodyChronoFrozen(this.body)) {
+        bankFrozenFromBoulder(this.ctx, this.body, point.x, point.y);
+        return;
+      }
       this.awardMeteorCatch();
       this.splashAndDestroy();
     }
@@ -217,7 +325,11 @@ export class LavaBomb implements Hazard {
   destroy() {
     if (this.removed) return;
     this.removed = true;
-    Matter.Composite.remove(this.ctx.world, this.body);
+    this.ctx.powers.forgetFrozenBody(this.body);
+    if (!this.bodyRemoved) {
+      Matter.Composite.remove(this.ctx.world, this.body);
+      this.bodyRemoved = true;
+    }
   }
 
   reset() {
@@ -319,6 +431,10 @@ export class LavaVent implements Hazard {
 
   update(now: number) {
     if (this.removed) return;
+    if (this.ctx.powers.isPointInChrono(this.def.x, this.groundY - 22)) {
+      if (this.wasInside) this.nextFireAt += TICK_MS;
+      return;
+    }
     const g = this.ctx.gary;
     const inside = g.alive && g.x >= this.def.fromX && g.x <= this.def.toX;
     const period = Math.max(2500, this.def.periodMs ?? LAVA.ventPeriodMs);
@@ -346,7 +462,7 @@ export class LavaVent implements Hazard {
       this.telegraphProgress = 0;
       const start = this.launchPos;
       const { vx, vy } = this.launchVelocity();
-      this.ctx.addHazard(new LavaBomb(this.ctx, start.x, start.y, vx, vy));
+      this.ctx.addHazard(new LavaBomb(this.ctx, start.x, start.y, vx, vy, this.targetPos.x));
       this.ctx.emit({ type: 'lavaSplash', x: start.x, y: start.y });
       this.nextFireAt = now + period;
     } else {

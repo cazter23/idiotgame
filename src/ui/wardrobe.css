@@ -1139,3 +1139,139 @@
   .wardrobe-detail-names h2 { font-size: 17px; }
   .wardrobe-tagline { display: none; }
 }
+
+/* Keep a clear sight line to the live outfit and power preview. */
+.pause-menu[data-view=wardrobe].is-title-wardrobe .pause-panel {
+  width: min(700px, 54vw);
+  height: min(860px, 91dvh);
+}
+.wardrobe-view:not([data-active-tab=citations]) .wardrobe-grid-scroll {
+  background: #d7eeeb;
+  padding: clamp(7px, 1.2vw, 16px);
+}
+.wardrobe-grid { grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
+.wardrobe-skin-card { border-radius: 16px; min-height: 145px; }
+.wardrobe-skin-card:not(.is-selected, .is-equipped, .is-issued) {
+  background: #fffaf0;
+  box-shadow: 0 3px #17344862;
+  border-color: #445667;
+}
+.wardrobe-tile-icon, .wardrobe-tile-icon svg { width: 64px; height: 64px; }
+.wardrobe-tile-icon { border: none; box-shadow: none; background: none; }
+.wardrobe-skin-card:hover .wardrobe-tile-icon { transform: rotate(-6deg) scale(1.08); }
+.wardrobe-skin-name { font-size: 17px; }
+.wardrobe-actions .wardrobe-stage-btn { background: #bde8ff; }
+.wardrobe-cat-tab.is-active { background: var(--locker-accent); }
+
+/* Personnel file */
+.career-nav[hidden], .career-stats[hidden], .is-career .wardrobe-cat-tabs { display: none; }
+.pause-menu.is-career .pause-panel { width: min(850px, 94vw); height: min(680px, 91dvh); }
+.is-career .pause-title::before { content: 'HEAVEN HR · PERSONNEL FILE'; }
+.career-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.career-page {
+  cursor: pointer;
+  padding: 9px 3px;
+  font: 19px/1 var(--display);
+  border: 2px solid var(--ink);
+  border-radius: 12px 12px 0 0;
+  color: var(--ink);
+  background: #f0dfbe;
+}
+.career-page[aria-pressed=true] { background: var(--gold); }
+.is-career .wardrobe-view .wardrobe-grid-scroll { background: repeating-linear-gradient(0deg, #fff8e8 0 24px, #f4e6ca 24px 25px); padding: 16px; }
+.career-stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 9px; margin-bottom: 15px; overflow-x: auto; }
+.career-stat {
+  background: #fffdf2;
+  border: 2px solid var(--ink);
+  box-shadow: 0 2px var(--ink);
+  border-radius: 12px;
+  padding: 10px 0;
+  font-size: 14px;
+}
+.career-stat b { display: block; font: 30px/1.15 var(--display); color: var(--ink); }
+.career-medal svg { display: block; width: 42px; transform: rotate(-12deg); }
+.rank-history summary { cursor: pointer; text-align: left; font-size: 14px; }
+.is-career .hr-career-ladder { padding: 12px 16px; margin-bottom: 14px; }
+.is-career .hr-ladder-title { font-size: 23px; }
+.is-career .hr-ladder-next-label { font-size: 15px; }
+.is-career .bounty-spotlight { margin: 0; }
+.is-career .wardrobe-footer { flex-direction: row-reverse; justify-content: space-between; align-items: center; gap: 10px; }
+.is-career .bounty-footer-summary { text-align: right; }
+.is-career .wardrobe-citations-list:not([hidden]) { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+.is-career .bounty-slip { flex-direction: column; align-items: stretch; }
+.is-career .bounty-seal { flex-direction: row; justify-content: space-between; }
+.career-records, .career-record-note { grid-column: 1/-1; }
+.career-stat:nth-child(1) { background: #cbecab; transform: rotate(-1deg); }
+.career-stat:nth-child(2) { background: #ffdf7d; transform: rotate(1deg); }
+.career-stat:nth-child(3) { background: #ffc4aa; transform: rotate(-1deg); }
+.career-stat:nth-child(4) { background: #e4d8fc; transform: rotate(1deg); }
+.career-records { border-collapse: collapse; font-variant-numeric: tabular-nums; }
+.career-records th, .career-records td { padding: 9px 3px; border-bottom: 2px dashed #c99d6d; }
+.career-records tbody th { font: 19px/1 var(--display); }
+.career-records th:first-child { text-align: left; }
+.career-records thead { color: #863912; font-size: 13px; text-transform: uppercase; letter-spacing: .04em; }
+.record-scene {
+  width: 86px;
+  height: 42px;
+  display: inline-block;
+  vertical-align: middle;
+  border: 3px solid white;
+  box-shadow: 0 1px 4px #3c251e99;
+  transform: rotate(-3deg);
+  margin: 0 12px 0 4px;
+  overflow: hidden;
+}
+.career-records tr:nth-child(even) .record-scene { transform: rotate(2deg); }
+.record-seal {
+  display: inline-block;
+  padding: 4px 7px;
+  color: #743414;
+  background: #ffc78e;
+  border: 3px double;
+  border-radius: 6px;
+  text-transform: uppercase;
+  font: 16px/1 var(--display);
+  transform: rotate(-5deg);
+}
+.record-seal.is-gold { background: #ffdf58; }
+.record-seal.is-silver { background: #e6e4ee; color: #524b61; }
+.record-seal.is-deity { background: #ffaf70; color: #a21815; }
+.career-record-note { margin: 2px; font-size: 14px; }
+@media (max-height: 620px), (max-width: 840px) {
+  .pause-menu[data-view=wardrobe].is-title-wardrobe { justify-items: start; }
+  .pause-menu[data-view=wardrobe].is-title-wardrobe .pause-panel { width: 57vw; margin-left: 2vw; height: 91dvh; padding: 8px; }
+  .wardrobe-grid { grid-template-columns: repeat(auto-fill,minmax(88px,1fr)); gap: 6px; }
+  .wardrobe-view .wardrobe-grid-scroll { min-height: 0; padding: 6px; }
+  .wardrobe-skin-card { padding: 7px 4px 4px; gap: 2px; min-height: 86px; border-radius: 10px; }
+  .wardrobe-tile-icon, .wardrobe-tile-icon svg { width: 36px; height: 36px; }
+  .wardrobe-skin-name { font-size: 13px; }
+  .wardrobe-controls { gap: 2px; padding: 3px; }
+  .wardrobe-filter-tab { padding: 3px; font-size: 11px; }
+  .wardrobe-power-subtab::before, .locker-handle { display: none; }
+  .wardrobe-power-subtabs { flex-wrap: wrap; justify-content: center; border-radius: 12px; }
+  .wardrobe-power-subtab { font-size: 11px; padding: 4px; }
+  .wardrobe-controls .wardrobe-shuffle-btn { font-size: 11px; padding-inline: 5px; }
+  .wardrobe-top { gap: 3px; }
+  .wardrobe-footer { gap: 3px; padding-top: 5px; }
+  .wardrobe-actions .pause-action { min-height: 34px; font-size: 15px; padding: 4px 8px; }
+  .wardrobe-detail { max-height: 16dvh; overflow: auto; }
+  .wardrobe-detail-names h2 { font-size: 15px; }
+  .career-page { font-size: 16px; padding: 6px; }
+  .career-stat { font-size: 12px; padding: 4px; }
+  .career-stat b { font-size: 20px; }
+  .is-career .wardrobe-view .wardrobe-grid-scroll { padding: 8px; }
+  .is-career .hr-career-ladder { padding: 6px; margin-bottom: 6px; }
+  .is-career .hr-ladder-title { font-size: 18px; }
+  .is-career .hr-ladder-next-label, .career-records { font-size: 12px; }
+  .career-records th, .career-records td { padding: 5px 2px; }
+  .career-records tbody th { font-size: 14px; }
+  .career-records thead { font-size: 10px; }
+  .record-scene { width: 44px; height: 22px; margin-right: 5px; border-width: 2px; }
+  .record-seal { font-size: 11px; padding: 2px; }
+  .career-medal svg { width: 24px; }
+  .career-stats { margin-bottom: 8px; }
+}
+@media (max-height: 360px) {
+  .wardrobe-view .wardrobe-detail { max-height: 36px; }
+  .wardrobe-actions .wardrobe-stage-btn, .wardrobe-actions .wardrobe-equip-btn { padding-inline: 5px; font-size: 14px; }
+}

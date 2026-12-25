@@ -1,12 +1,12 @@
 import * as THREE from 'three';
-import type { ChasmDef, IceZoneDef, PondDef, Pt } from '../sim/level';
+import type { ChasmDef, IceZoneDef, PlatformDef, PlatformStyle, PondDef, Pt } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
-import { BACK_Z, FRONT_Z, fromX, fromY, toX, toY } from './coords';
+import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
 import { cliffPrint } from './cliff';
 import { BiomeMap, patchNoise } from './biomes';
 import { meadow, type GrassUniforms } from './meadow';
-import { toonVertexColors } from './materials';
+import { part, toonVertexColors } from './materials';
 import { seededRng } from './rng';
 import { getTheme } from './themes';
 
@@ -441,6 +441,178 @@ function buildIceSheen(
   );
 }
 
+const PLATFORM_DECK_GEO = new THREE.BoxGeometry(1, 1, 2.02);
+const PLATFORM_TRIM_GEO = new THREE.BoxGeometry(1.02, 0.28, 2.08);
+const PLATFORM_COLUMN_GEO = new THREE.CylinderGeometry(0.24, 0.3, 1, 8);
+const PLATFORM_CAP_GEO = new THREE.BoxGeometry(0.76, 0.24, 0.76);
+const PLATFORM_POST_GEO = new THREE.BoxGeometry(0.2, 1, 0.22);
+const PLATFORM_BRACE_GEO = new THREE.BoxGeometry(0.11, 1, 0.14);
+const PLATFORM_RAIL_GEO = new THREE.BoxGeometry(1, 0.11, 0.12);
+const PLATFORM_BASALT_PIER_GEO = new THREE.CylinderGeometry(0.36, 0.48, 1, 6);
+const POWDER_MOUND_GEO = new THREE.SphereGeometry(0.65, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
+
+const PLATFORM_PALETTE: Record<PlatformStyle, { deck: number; trim: number; accent: number; support: number }> = {
+  sandstone: { deck: 0xdca568, trim: 0xa66b3a, accent: 0xefc050, support: 0xc98b52 },
+  wood: { deck: 0x91613a, trim: 0x5c3b20, accent: 0xc29258, support: 0x6b4528 },
+  ice: { deck: 0xbcecff, trim: 0x86d0f0, accent: 0xf0fbff, support: 0x455a70 },
+  basalt: { deck: 0x4b424d, trim: 0x2d2730, accent: 0xe6722b, support: 0x3b333d },
+};
+
+/**
+ * Build physically grounded 3D bridge/aqueduct structures for `sim.level.platforms`.
+ * Every structure extends full biome-matched supports straight down into the terrain behind Gary's lane
+ * (`z = -0.92`) so nothing ever looks like a floating Mario platform!
+ */
+function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THREE.Group, onDispose: OnDispose) {
+  if (platforms.length === 0) return;
+  const platGroup = new THREE.Group();
+  platGroup.name = 'elevatedPlatforms';
+
+  for (const p of platforms) {
+    const w = Math.max(0.4, toLen(p.x2 - p.x1));
+    const h = Math.max(0.25, toLen(p.thickness ?? 18));
+    const cx = toX((p.x1 + p.x2) * 0.5);
+    const cy = toY(p.y + (p.thickness ?? 18) * 0.5);
+    const deckBottomY = cy - h * 0.5;
+    const style = p.style ?? 'sandstone';
+    const pal = PLATFORM_PALETTE[style];
+
+    const slab = part(PLATFORM_DECK_GEO, pal.deck, { outline: 0.018, castShadow: true });
+    slab.scale.set(w, h, 1);
+    slab.position.set(cx, cy, 0);
+    slab.receiveShadow = true;
+    platGroup.add(slab);
+
+    const trim = part(PLATFORM_TRIM_GEO, pal.trim, { outline: 0.012, castShadow: false });
+    trim.scale.set(w, h, 1);
+    trim.position.set(cx, cy - h * 0.36, 0);
+    platGroup.add(trim);
+
+    // Compute grounded vertical piers spanning straight down into the terrain floor below.
+    const spanPx = p.x2 - p.x1;
+    const pierCount = Math.max(2, Math.min(5, Math.round(spanPx / 160) + 1));
+    const supportZ = -0.92;
+    const pierXs: number[] = [];
+    const pierBottoms: number[] = [];
+    for (let i = 0; i < pierCount; i++) {
+      const frac = pierCount === 1 ? 0.5 : i / (pierCount - 1);
+      const simX = p.x1 + 26 + frac * Math.max(8, spanPx - 52);
+      const wx = toX(simX);
+      const groundY = toY(sim.terrain.heightAt(simX) + 45);
+      const colH = Math.max(0.8, deckBottomY - groundY);
+      pierXs.push(wx);
+      pierBottoms.push(groundY);
+
+      if (style === 'sandstone') {
+        const col = part(PLATFORM_COLUMN_GEO, pal.support, { outline: 0.016, castShadow: true });
+        col.scale.set(1, colH, 1);
+        col.position.set(wx, deckBottomY - colH * 0.5, supportZ);
+        platGroup.add(col);
+
+        const cap = part(PLATFORM_CAP_GEO, pal.trim, { outline: 0.012, castShadow: false });
+        cap.position.set(wx, deckBottomY - 0.12, supportZ);
+        platGroup.add(cap);
+      } else if (style === 'basalt') {
+        const pier = part(PLATFORM_BASALT_PIER_GEO, pal.support, { outline: 0.018, castShadow: true });
+        pier.scale.set(1, colH, 1);
+        pier.position.set(wx, deckBottomY - colH * 0.5, supportZ);
+        platGroup.add(pier);
+      } else {
+        // Timber trestle pilings ('wood') or alpine ski-truss towers ('ice').
+        const post = part(PLATFORM_POST_GEO, pal.support, { outline: 0.014, castShadow: true });
+        post.scale.set(1, colH, 1);
+        post.position.set(wx, deckBottomY - colH * 0.5, supportZ);
+        platGroup.add(post);
+      }
+    }
+
+    // Add rustic timber X-bracing & rear safety handrail on 'wood' alpine trestles!
+    if (style === 'wood') {
+      for (let i = 0; i < pierXs.length - 1; i++) {
+        const ax = pierXs[i];
+        const bx = pierXs[i + 1];
+        const bayW = bx - ax;
+        const bayTop = deckBottomY - 0.15;
+        const bayBot = Math.max(pierBottoms[i], pierBottoms[i + 1]) + 0.5;
+        const bayH = Math.min(3.6, Math.max(0.9, bayTop - bayBot));
+        const diagLen = Math.hypot(bayW, bayH);
+        const angle = Math.atan2(bayW, bayH);
+        const midX = (ax + bx) * 0.5;
+        const midY = bayTop - bayH * 0.5;
+        for (const dir of [-1, 1]) {
+          const brace = part(PLATFORM_BRACE_GEO, pal.trim, { outline: 0.01, castShadow: false });
+          brace.scale.set(1, diagLen, 1);
+          brace.position.set(midX, midY, supportZ + 0.04);
+          brace.rotation.z = dir * angle;
+          platGroup.add(brace);
+        }
+      }
+      const rail = part(PLATFORM_RAIL_GEO, pal.trim, { outline: 0.01, castShadow: false });
+      rail.scale.set(w, 1, 1);
+      rail.position.set(cx, cy + h * 0.5 + 0.68, supportZ);
+      platGroup.add(rail);
+      for (const wx of pierXs) {
+        const stanchion = part(PLATFORM_BRACE_GEO, pal.trim, { outline: 0.01, castShadow: false });
+        stanchion.scale.set(1.2, 0.72, 1.2);
+        stanchion.position.set(wx, cy + h * 0.5 + 0.36, supportZ);
+        platGroup.add(stanchion);
+      }
+    }
+  }
+  group.add(platGroup);
+  onDispose(() => {
+    group.remove(platGroup);
+  });
+}
+
+/** Billowy snow powder landing cushions (`powderZones`) and speckled gravel strips (`screeZones`). */
+function buildPowderAndScree(sim: Sim, group: THREE.Group, onDispose: OnDispose) {
+  const powders = sim.level.powderZones ?? [];
+  const screes = sim.level.screeZones ?? [];
+  if (powders.length === 0 && screes.length === 0) return;
+
+  const extraGroup = new THREE.Group();
+  extraGroup.name = 'mountainSurfaceZones';
+
+  // Fluffy snowdrift cushions hugging deep powder landing slopes.
+  for (const z of powders) {
+    const span = Math.max(40, z.x2 - z.x1);
+    const count = Math.max(4, Math.round(span / 48));
+    for (let i = 0; i <= count; i++) {
+      const sx = z.x1 + (i / count) * span;
+      const sy = sim.terrain.heightAt(sx);
+      const mound = part(POWDER_MOUND_GEO, 0xf7fbff, { outline: 0.012, emissive: 0x1e2a38, castShadow: false });
+      const scaleX = 0.85 + ((i * 37) % 10) * 0.04;
+      const scaleY = 0.42 + ((i * 19) % 7) * 0.04;
+      mound.scale.set(scaleX, scaleY, 1.45);
+      mound.position.set(toX(sx), toY(sy) - 0.06, ((i % 3) - 1) * 0.32);
+      extraGroup.add(mound);
+    }
+  }
+
+  // Scattered loose shale pebbles marking scree slopes.
+  for (const z of screes) {
+    const span = Math.max(40, z.x2 - z.x1);
+    const count = Math.max(5, Math.round(span / 44));
+    for (let i = 0; i <= count; i++) {
+      const sx = z.x1 + (i / count) * span;
+      const sy = sim.terrain.heightAt(sx);
+      const pebble = part(POWDER_MOUND_GEO, i % 2 === 0 ? 0x6f6760 : 0x8b7b6a, {
+        outline: 0.01,
+        castShadow: false,
+      });
+      pebble.scale.set(0.32 + (i % 3) * 0.08, 0.18, 0.55);
+      pebble.position.set(toX(sx), toY(sy) - 0.02, ((i % 5) - 2) * 0.34);
+      extraGroup.add(pebble);
+    }
+  }
+
+  group.add(extraGroup);
+  onDispose(() => {
+    group.remove(extraGroup);
+  });
+}
+
 export interface TerrainBuildResult {
   cliff: ReturnType<typeof cliffPrint>;
   meadowMesh: THREE.Mesh;
@@ -465,7 +637,7 @@ export function buildTerrain(
     ],
     iceZones,
   );
-  const ponds = [...sim.level.ponds, ...(sim.level.lavaPits ?? [])];
+  const ponds = [...sim.level.ponds, ...(sim.level.lavaPits ?? []), ...(sim.level.quicksands ?? [])];
   const chasms = sim.level.chasms;
 
   const ng = buildTerrainGeometry(sim, biomes, pts, path, ponds, chasms);
@@ -480,6 +652,10 @@ export function buildTerrain(
 
   buildTerrainLip(sim, biomes, pts, ponds, chasms, group, onDispose);
   if (iceZones.length > 0) buildIceSheen(sim, pts, ponds, chasms, group, onDispose);
+  if (sim.level.platforms && sim.level.platforms.length > 0) {
+    buildPlatforms(sim, sim.level.platforms, group, onDispose);
+  }
+  buildPowderAndScree(sim, group, onDispose);
 
   const cliffStyle = getTheme(sim.level.visualTheme).terrain.cliffStyle;
   const cliff = cliffPrint(pts, chasms, seededRng(671), biomes, cliffStyle);

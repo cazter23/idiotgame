@@ -47,6 +47,7 @@ export type CitationId =
   | 'blunder-survivor'
   | 'wipeout-legend'
   | 'sizzle-survivor'
+  | 'mirage-survivor'
   | 'osha-compliant'
   | 'waiver-signed'
   | 'field-scientist'
@@ -440,14 +441,18 @@ const DEATH_KINDS: readonly DeathKind[] = [
   'stung',
   'toasted',
   'chomped',
+  'quicksunk',
+  'scorched',
+  'gonged',
 ];
 
 export const CITATIONS: readonly CitationDef[] = [
-  // Expedition (6)
+  // Expedition (7)
   { id: 'foothills-graduate', title: 'Foothills Graduate', pillar: 'expedition', description: 'Summit Sunny Foothills in any non-tainted mode.', rewardStars: 50, targetCount: 1, levelId: 'tutorial' },
   { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'expedition', description: 'Summit Mt. Blunder in any non-tainted mode.', rewardStars: 60, targetCount: 1, levelId: 'mt-blunder' },
   { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-wipeout' },
   { id: 'sizzle-survivor', title: 'Sizzle Survivor', pillar: 'expedition', description: 'Summit Mt. Sizzle in any non-tainted mode.', rewardStars: 55, targetCount: 1, levelId: 'mt-sizzle' },
+  { id: 'mirage-survivor', title: 'Mirage Survivor', pillar: 'expedition', description: 'Summit Mt. Mirage in any non-tainted mode.', rewardStars: 65, targetCount: 1, levelId: 'mt-mirage' },
   { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 80, targetCount: 1 },
   { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 85, targetCount: 3 },
   // Combo & Skill Mastery (9)
@@ -542,6 +547,8 @@ export interface CareerState {
   progressionUnlockedAll: boolean;
   /** One-time gate marking that this save has been initialized for Heaven HR progression. */
   progressionMigrated: boolean;
+  /** One-time gate marking legacy 8-rank claimedRanks [5, 6, 7] -> [6, 7, 8] remap for Mt. Mirage. */
+  mirageRankMigrated: boolean;
   /** Mountains whose one-time First Clear star bonus has been paid. */
   firstClearsPaid: string[];
   /** Per-mountain Official Sprint medal tiers whose one-time star bonus has been paid. */
@@ -640,6 +647,7 @@ const SUMMIT_BASE_STARS: Record<string, number> = {
   'mt-blunder': 50,
   'mt-wipeout': 60,
   'mt-sizzle': 65,
+  'mt-mirage': 70,
 };
 const FALLBACK_SUMMIT_STARS = 35;
 const FIRST_CLEAR_BONUS = 30;
@@ -764,6 +772,7 @@ export function emptyCareerState(): CareerState {
     seenPowerHints: [],
     progressionUnlockedAll: false,
     progressionMigrated: true,
+    mirageRankMigrated: true,
     firstClearsPaid: [],
     claimedMedalTiers: {},
     v2Migrated: true,
@@ -997,7 +1006,7 @@ function effectivePreClimbRank(
   const computed = computeCareerRank(state, sprintRecords, allLevelIds);
   if (state.progressionUnlockedAll) return computed;
   // When a career has progressed through R4 via applyClimbWin, cap pre-climb pay-grade at the highest
-  // already-claimed rank so a newly crossed R5–R7 promotion doesn't apply retroactively to the climb that earned it.
+  // already-claimed rank so a newly crossed R5–R8 promotion doesn't apply retroactively to the climb that earned it.
   if (computed.rank >= 5 && state.claimedRanks.includes(4)) {
     let held = 4;
     for (let r = 5; r <= computed.rank; r++) {
@@ -1568,9 +1577,15 @@ export function parseCareerState(raw: string | null): CareerState {
 
     const isV2 = saved.version === 2 && saved.v2Migrated === true;
     const isProgressionMigrated = saved.progressionMigrated === true;
+    const isMirageRankMigrated = saved.mirageRankMigrated === true;
     // Existing saves start cleanly at R0 so players experience the full unlock arc & promotion bonuses fresh.
+    // Already-migrated saves keep campaignClears intact and remap legacy prestige ranks [5, 6, 7] -> [6, 7, 8].
     const campaignClears = isProgressionMigrated ? validIds(saved.campaignClears, mountainIds) : [];
-    const claimedRanks = isProgressionMigrated ? validRankNumbers(saved.claimedRanks) : [];
+    const rawClaimedRanks = isProgressionMigrated ? validRankNumbers(saved.claimedRanks) : [];
+    const claimedRanks =
+      isProgressionMigrated && !isMirageRankMigrated
+        ? unique(rawClaimedRanks.map((r) => (r >= 5 && r <= 7 ? r + 1 : r))).sort((a, b) => a - b)
+        : rawClaimedRanks;
     const seenPowerHints = isProgressionMigrated ? validIds(saved.seenPowerHints, ALL_SPOT_POWERS) : [];
     const progressionUnlockedAll = isProgressionMigrated && saved.progressionUnlockedAll === true;
 
@@ -1630,6 +1645,7 @@ export function parseCareerState(raw: string | null): CareerState {
       seenPowerHints,
       progressionUnlockedAll,
       progressionMigrated: true,
+      mirageRankMigrated: true,
       firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
       claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
       totalDeaths: Math.max(nonNegInt(saved.totalDeaths, 0), deathKindsSeen.length),

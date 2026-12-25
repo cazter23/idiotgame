@@ -348,7 +348,16 @@ export class CareerStore {
     this.commit({ ...this.current, unseenSkins: [] });
   }
 
-  markLockerSeen() {
+  markLockerSeen(section: 'all' | 'career' | 'locker' = 'all') {
+    if (section === 'career') {
+      if (this.current.unseenCitations.length) this.commit({ ...this.current, unseenCitations: [] });
+      return;
+    }
+    if (section === 'locker') {
+      if (!this.current.unseenSkins.length && !this.current.unseenShrines.length) return;
+      this.commit({ ...this.current, unseenSkins: [], unseenShrines: [] });
+      return;
+    }
     if (!this.current.unseenSkins.length && !this.current.unseenShrines.length && !this.current.unseenCitations.length) {
       return;
     }
@@ -386,6 +395,7 @@ export class CareerStore {
       claimedRanks: allRankNumbers,
       progressionUnlockedAll: true,
       progressionMigrated: true,
+      mirageRankMigrated: true,
       goldStars: Math.max(this.current.goldStars, 999),
       lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
     });
@@ -404,6 +414,7 @@ export class CareerStore {
         raw !== null &&
         (!raw.includes('"v2Migrated":true') ||
           !raw.includes('"progressionMigrated":true') ||
+          !raw.includes('"mirageRankMigrated":true') ||
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||
           !raw.includes('"equippedNimbusSkin"') ||

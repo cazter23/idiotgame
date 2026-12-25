@@ -1,13 +1,16 @@
 import * as THREE from 'three';
+import { LAVA } from '../../sim/config';
 import type { LavaPit } from '../../sim/hazards';
-import { BACK_Z, FRONT_Z, toX, toY } from '../coords';
+import { BACK_Z, FRONT_Z, toLen, toX, toY } from '../coords';
 import { glowsEnabled, makeGlowMesh, toonRamp } from '../materials';
 import type { HazardView } from './view';
 
 // Shared module-level clock & bubble geometry for all molten lava pits.
 const lavaClock = { value: 0 };
 const BUBBLE_GEO = new THREE.SphereGeometry(0.18, 8, 6);
+const CRUST_GEO = new THREE.BoxGeometry(1, 0.34, 1.35);
 const BUBBLE_COUNT = 6;
+const MAX_CRUSTS = 3;
 
 interface LavaPitChurnState {
   x1: number;
@@ -95,16 +98,46 @@ export const LAVA_PIT_VIEW: HazardView<LavaPit> = {
 
     const x1 = toX(pit.def.x1 + 20);
     const x2 = toX(pit.def.x2 - 20);
-    const sy = toY(pit.def.surfaceY);
+    const baseSy = toY(pit.def.surfaceY);
     const width = Math.max(1.5, toX(pit.def.x2) - toX(pit.def.x1));
+
+    // Optional surging magma crest slab when `def.surgeAmp` is active so tides visibly swell & ebb.
+    let surgeMesh: THREE.Mesh | null = null;
+    let surgeGeo: THREE.BoxGeometry | null = null;
+    let surgeMat: THREE.MeshBasicMaterial | null = null;
+    if ((pit.def.surgeAmp ?? 0) > 0) {
+      const ampUnits = (pit.def.surgeAmp ?? 0) / 40;
+      surgeGeo = new THREE.BoxGeometry(width - 0.12, ampUnits * 2.2 + 0.4, FRONT_Z - BACK_Z - 0.42);
+      surgeMat = new THREE.MeshBasicMaterial({ color: 0xff6214 });
+      surgeMesh = new THREE.Mesh(surgeGeo, surgeMat);
+      surgeMesh.position.set((toX(pit.def.x1) + toX(pit.def.x2)) * 0.5, baseSy - ampUnits, 0);
+      surgeMesh.renderOrder = 2;
+      root.add(surgeMesh);
+    }
 
     // Soft additive orange-gold heat halo facing the side-on camera above the magma surface (hidden on low quality).
     const glowBand = makeGlowMesh(1, 0xff6a1a, 0.34);
     glowBand.name = 'lavaGlowBand';
     glowBand.visible = glowsEnabled();
-    glowBand.position.set((toX(pit.def.x1) + toX(pit.def.x2)) * 0.5, sy + 0.42, 0.22);
+    glowBand.position.set((toX(pit.def.x1) + toX(pit.def.x2)) * 0.5, baseSy + 0.42, 0.22);
     glowBand.scale.set(width * 0.56, 0.92, 1);
     root.add(glowBand);
+
+    // Pooled floating basalt stepping-stone slabs formed when Sky Boulders hit the lava.
+    const crustMat = new THREE.MeshToonMaterial({
+      color: 0x3b353e,
+      emissive: 0xb83812,
+      emissiveIntensity: 0.35,
+      gradientMap: toonRamp,
+    });
+    const crustMeshes: THREE.Mesh[] = [];
+    for (let i = 0; i < MAX_CRUSTS; i++) {
+      const m = new THREE.Mesh(CRUST_GEO, crustMat);
+      m.visible = false;
+      m.renderOrder = 3;
+      root.add(m);
+      crustMeshes.push(m);
+    }
 
     const churnState: LavaPitChurnState = { x1: toX(pit.def.x1), x2: toX(pit.def.x2), churn: 0 };
     activeLavaPits.add(churnState);
@@ -112,14 +145,19 @@ export const LAVA_PIT_VIEW: HazardView<LavaPit> = {
 
     return {
       object: root,
-      update(_sim, dt, t) {
+      update(sim, dt, t) {
         lavaClock.value = t;
         churnState.churn = Math.max(0, churnState.churn - dt / 1.1);
         const churn = churnState.churn;
         bubbleClock += dt * (0.65 + churn * 1.15);
+        const sy = toY(pit.currentSurfaceY);
+        if (surgeMesh && surgeGeo) {
+          surgeMesh.position.y = sy - surgeGeo.parameters.height * 0.5;
+        }
 
         glowBand.visible = glowsEnabled();
         if (glowBand.visible) {
+          glowBand.position.y = sy + 0.42;
           const flicker = 0.88 + 0.12 * Math.sin(t * 5.2 + pit.id);
           glowBand.material.opacity = Math.min(0.65, (0.3 + churn * 0.2) * flicker);
         }
@@ -138,12 +176,31 @@ export const LAVA_PIT_VIEW: HazardView<LavaPit> = {
           bubbles.setMatrixAt(i, _mat);
         }
         bubbles.instanceMatrix.needsUpdate = true;
+
+        // Sync pooled floating basalt stepping-stone meshes.
+        const crustW = toLen(LAVA.crustWidth);
+        for (let i = 0; i < MAX_CRUSTS; i++) {
+          const m = crustMeshes[i];
+          const c = pit.crusts[i];
+          if (!c) {
+            m.visible = false;
+            continue;
+          }
+          const remain = Math.max(0, Math.min(1, (c.until - sim.now) / Math.max(1, LAVA.crustDurationMs)));
+          m.visible = true;
+          m.position.set(toX(c.x), toY(c.y) - 0.12, 0);
+          m.scale.set(crustW * (0.7 + 0.3 * remain), 1, 1);
+          m.rotation.z = Math.sin(t * 5 + i * 1.7) * 0.04;
+        }
       },
       dispose() {
         activeLavaPits.delete(churnState);
         glowBand.material.dispose();
         bubbleMat.dispose();
         bubbles.dispose();
+        crustMat.dispose();
+        surgeGeo?.dispose();
+        surgeMat?.dispose();
       },
     };
   },

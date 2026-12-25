@@ -208,6 +208,7 @@ export class Beehive implements Hazard {
     const g = this.ctx.gary;
 
     if (this.state === 'hanging' || this.state === 'poking') {
+      if (this.ctx.powers.isPointInChrono(this.def.x, this.hiveY)) return;
       // A falling boulder or vaulted snowball clipping the hanging hive in mid-air knocks it down immediately.
       for (const h of this.ctx.hazards) {
         if ((h instanceof RollingBoulder || h instanceof GrowingSnowball) && !h.removed) {
@@ -240,6 +241,7 @@ export class Beehive implements Hazard {
     }
 
     if (this.state === 'swarm') {
+      if (this.ctx.powers.isPointInChrono(this.swarmX, this.swarmY)) return;
       if (!g.alive) {
         // Swarm hovers around where he fell until respawn resets it.
         return;
@@ -277,6 +279,10 @@ export class Beehive implements Hazard {
     }
 
     if (this.state === 'sabotage') {
+      if (this.ctx.powers.isPointInChrono(this.swarmX, this.swarmY)) {
+        this.sabotageUntil += TICK_MS;
+        return;
+      }
       const victim = this.sabotageVictim;
       if (!victim || now >= this.sabotageUntil) {
         this.state = 'scattered';

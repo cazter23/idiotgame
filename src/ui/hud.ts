@@ -66,6 +66,7 @@ export class Hud {
   private sprintOneLife = false;
   private controls: HTMLElement;
   private readonly slotHints: Array<HTMLElement | undefined> = [];
+  private readonly powerSlots = new Map<PowerKind, HTMLElement>();
   private readonly slotCosts = new Map<PowerKind, HTMLElement>();
   private readonly faithTicks: HTMLElement[] = [];
   private loadoutPowers: PowerMeta[] = [];
@@ -179,10 +180,12 @@ export class Hud {
     this.controls.replaceChildren();
     this.slotHints.length = 0;
     this.slotCosts.clear();
+    this.powerSlots.clear();
     let spotIndex = 0;
     for (const meta of metas) {
       const span = el('span', '', this.controls);
       span.dataset.powerSlot = meta.kind;
+      this.powerSlots.set(meta.kind, span);
       span.innerHTML = meta.icon();
       span.append(meta.label);
       const b = el('b', '', span);
@@ -252,6 +255,9 @@ export class Hud {
       } else if (power === 'tether') {
         copy.tether = label;
         copy.tetherMouse = inlineMouse;
+      } else if (power === 'chrono') {
+        copy.chrono = label;
+        copy.chronoMouse = inlineMouse;
       }
     }
     this.tutorial.applyKeyCopy(copy);
@@ -377,6 +383,13 @@ export class Hud {
         case 'tetherLatch':
         case 'tetherSlingshot':
           this.pulse('tether', getPowerMeta('tether').secondaryPulseTransform);
+          break;
+        case 'chronoSpawn':
+          this.pulse('chrono');
+          break;
+        case 'chronoPop':
+        case 'chronoBank':
+          this.pulse('chrono', getPowerMeta('chrono').secondaryPulseTransform);
           break;
         case 'alleyOop':
           this.pendingCallouts.push({
@@ -556,11 +569,18 @@ export class Hud {
       this.sprintBadge.textContent = badges.join(' · ');
     }
     const energyPct = (sim.powers.energy / ENERGY.max) * 100;
+    const effectiveCost = (baseCost: number) =>
+      typeof sim.powers.effectiveCost === 'function' ? sim.powers.effectiveCost(baseCost) : baseCost;
     this.faith.setAttribute('aria-valuenow', String(Math.round(sim.powers.energy)));
     const minCost = this.loadoutPowers.length
-      ? Math.min(...this.loadoutPowers.map((meta) => meta.cost()))
-      : POWERS.gust.baseCost;
+      ? Math.min(...this.loadoutPowers.map((meta) => effectiveCost(meta.cost())))
+      : effectiveCost(POWERS.gust.baseCost);
     this.faith.classList.toggle('low', sim.powers.energy < minCost);
+    if (!this.controls.hidden) {
+      for (const power of this.loadoutPowers) {
+        this.powerSlots.get(power.kind)?.classList.toggle('is-depleted', sim.powers.energy < effectiveCost(power.cost()));
+      }
+    }
     this.faithFill.style.width = `${energyPct}%`;
     this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
     const devotionStreak = sim.devotionStreak ?? 0;
@@ -581,7 +601,7 @@ export class Hud {
     let gustCost = 0;
     if (preview?.dragStart) {
       const len = Math.hypot(preview.dragNow.x - preview.dragStart.x, preview.dragNow.y - preview.dragStart.y);
-      if (len >= 12) gustCost = POWERS.gust.baseCost + gustStrength(len) * POWERS.gust.costPerStrength;
+      if (len >= 12) gustCost = effectiveCost(POWERS.gust.baseCost + gustStrength(len) * POWERS.gust.costPerStrength);
     }
     if (gustCost > 0) {
       const costPct = Math.min(energyPct, (gustCost / ENERGY.max) * 100);
@@ -626,10 +646,12 @@ export class Hud {
       if (this.bubble.textContent !== line) this.bubble.textContent = line;
       this.bubble.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
     }
-    const drowning = g.drown > 0.05 && g.alive;
-    this.drown.classList.toggle('show', drowning);
-    if (drowning) {
-      this.drownFill.style.width = `${(1 - g.drown) * 100}%`;
+    const sinkLevel = Math.max(g.drown, g.quicksandSink);
+    const sinking = sinkLevel > 0.05 && g.alive;
+    this.drown.classList.toggle('show', sinking);
+    this.drown.classList.toggle('is-quicksand', g.quicksandSink > g.drown);
+    if (sinking) {
+      this.drownFill.style.width = `${(1 - sinkLevel) * 100}%`;
       this.drown.style.transform = `translate(${head.x}px, ${head.y - (speaking ? 44 : 6)}px) translate(-50%, -100%)`;
     }
 
@@ -708,6 +730,11 @@ const SYNERGY_CALLOUTS: Record<SynergyKind, string> = {
   wreckingBall: 'WRECKING BALL!',
   meteorCatch: 'METEOR CATCH!',
   jawbreaker: 'JAWBREAKER!',
+  timeBomb: 'TIME BOMB!',
+  chronoStep: 'CHRONO STEP!',
+  slipstream: 'SLIPSTREAM!',
+  dustSurf: 'DUST SURF!',
+  eclipse: 'ECLIPSE!',
 };
 
 function el(tag: string, cls: string, parent: HTMLElement) {

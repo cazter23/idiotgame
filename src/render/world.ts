@@ -14,6 +14,7 @@ import { bakeStatic } from './bake';
 import { PillarView } from './pillar-view';
 import { NimbusView } from './nimbus-view';
 import { TetherView } from './tether-view';
+import { ChronoView } from './chrono-view';
 import { SkyRockMarkers } from './sky-rock-markers';
 import { viewOf, type Follower } from './hazards';
 import { applyLavaPitGust } from './hazards/lava-pit-view';
@@ -81,6 +82,7 @@ export class WorldView {
   private pillarView = new PillarView(this.dynamic);
   private nimbusView = new NimbusView(this.dynamic);
   private tetherView = new TetherView(this.dynamic);
+  private chronoView = new ChronoView(this.dynamic);
   private markers = new SkyRockMarkers(this.dynamic);
   private shrineCount = 0;
   private graveCount = 0;
@@ -163,6 +165,7 @@ export class WorldView {
     this.pillarView.clear();
     this.nimbusView.clear();
     this.tetherView.clear();
+    this.chronoView.clear();
     this.markers.clear();
     this.dynamic.clear();
     this.group.clear();
@@ -182,6 +185,7 @@ export class WorldView {
     this.pillarView.setPowerFxTheme(id);
     this.nimbusView.setPowerFxTheme(id);
     this.tetherView.setPowerFxTheme(id);
+    this.chronoView.setPowerFxTheme(id);
   }
 
   setEarthSkin(id: EarthSkinId) {
@@ -222,6 +226,7 @@ export class WorldView {
     this.applyQuality();
     setGlowQuality(q);
     this.tetherView.setQuality(q);
+    this.chronoView.setQuality(q);
     setAmbientQualityForScene(this.scene, q);
     setMidgroundQualityForScene(this.scene, q);
   }
@@ -230,6 +235,7 @@ export class WorldView {
   setReducedMotion(reducedMotion: boolean): void {
     this.reducedMotion = reducedMotion;
     this.tetherView.setReducedMotion(reducedMotion);
+    this.chronoView.setReducedMotion(reducedMotion);
     setAmbientReducedMotionForScene(this.scene, reducedMotion);
     setMidgroundReducedMotionForScene(this.scene, reducedMotion);
     if (reducedMotion) {
@@ -270,6 +276,7 @@ export class WorldView {
     this.pillarView.clear();
     this.nimbusView.clear();
     this.tetherView.clear();
+    this.chronoView.clear();
     this.markers.clear();
     this.flames = [];
     this.spinners = [];
@@ -601,6 +608,7 @@ export class WorldView {
     this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes);
     this.nimbusView.update(sim.powers.nimbuses, sim.now, t);
     this.tetherView.update(sim.powers.tethers, sim, t, alpha, dt);
+    this.chronoView.update(sim.powers.chronos, sim, t);
     this.markers.update(sim, t);
 
     while (this.shrineCount < sim.shrines.length) {
@@ -626,7 +634,10 @@ export class WorldView {
           slope: -sim.slopeAt(s.x),
           tier: Math.min(3, tier),
         });
-        this.shrineGlowPool.setColorAt(idx, _glowColor.setHex(s.power === 'tether' ? 0xffe066 : 0xffc46a));
+        this.shrineGlowPool.setColorAt(
+          idx,
+          _glowColor.setHex(s.power === 'tether' ? 0xffe066 : s.power === 'chrono' ? 0x62f0ff : 0xffc46a),
+        );
         if (this.shrineGlowPool.instanceColor) this.shrineGlowPool.instanceColor.needsUpdate = true;
         this.shrineGlowPool.count = this.shrineGlowDefs.length;
       }
@@ -654,7 +665,9 @@ export class WorldView {
                   ? 0xfff0a8
                   : s.power === 'tether'
                     ? 0xffe066
-                    : 0xffd166;
+                    : s.power === 'chrono'
+                      ? 0x62f0ff
+                      : 0xffd166;
           this.shrineRibbons.setColorAt(idx, _ribbonColor.setHex(col));
           if (this.shrineRibbons.instanceColor) this.shrineRibbons.instanceColor.needsUpdate = true;
           this.shrineRibbons.count = this.ribbonAnchors.length;

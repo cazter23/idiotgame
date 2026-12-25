@@ -3,7 +3,7 @@ import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SKILL, SYNERGY, T
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
-import { awardSynergy, resolvePillarBoulderHit } from '../synergies';
+import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType, type RagdollLaunch, type Spawner } from './hazard';
 
 const isRock = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
@@ -65,9 +65,14 @@ export class RollingBoulder implements Hazard {
     return Math.hypot(this.body.velocity.x, this.body.velocity.y);
   }
 
+  /** True once a Sky Boulder has already landed, started smashing, or been removed (prevents double-banking). */
+  get isSpent(): boolean {
+    return this.removed || this.smashing || (this.godMade && this.landedAt >= 0);
+  }
+
   /** Moving fast enough to flatten him. A boulder at rest is just a rock (and loses its halo). */
   get lethal() {
-    return !this.removed && this.speed > BOULDERS.restSpeed;
+    return !this.removed && !this.ctx.powers.isBodyChronoFrozen(this.body) && this.speed > BOULDERS.restSpeed;
   }
 
   get gustPush() {
@@ -81,7 +86,7 @@ export class RollingBoulder implements Hazard {
 
   alluring() {
     // Once it's rolled past him he lets it go, rather than chasing it all the way back down the hill.
-    return !this.removed && this.speed > BOULDERS.chaseMinSpeed && this.x > this.ctx.gary.x - 40;
+    return !this.removed && !this.ctx.powers.isBodyChronoFrozen(this.body) && this.speed > BOULDERS.chaseMinSpeed && this.x > this.ctx.gary.x - 40;
   }
 
   checkPassed(g: Gary) {
@@ -118,6 +123,11 @@ export class RollingBoulder implements Hazard {
 
   update(now: number) {
     if (this.removed) return;
+    if (this.ctx.powers.isBodyChronoFrozen(this.body)) {
+      this.born += TICK_MS;
+      this.restingSince = null;
+      return;
+    }
     if (now - this.born > BOULDERS.lifetimeMs || this.body.position.y > this.killY) {
       this.destroy();
       return;
@@ -148,6 +158,7 @@ export class RollingBoulder implements Hazard {
   }
 
   touchGary(body: Matter.Body, started: boolean) {
+    if (this.ctx.powers.isBodyChronoFrozen(body)) return;
     const g = this.ctx.gary;
     const now = this.ctx.now;
     // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
@@ -172,10 +183,16 @@ export class RollingBoulder implements Hazard {
 
   shockwave(point: Pt, radius: number) {
     const distance = Math.hypot(this.x - point.x, this.body.position.y - point.y);
-    if (!this.godMade && distance <= radius + this.radius + BOULDERS.smashReach) this.smash();
+    if (!this.godMade && distance <= radius + this.radius + BOULDERS.smashReach) {
+      if (this.ctx.powers.isBodyChronoFrozen(this.body)) {
+        bankFrozenFromBoulder(this.ctx, this.body, point.x, point.y);
+        return;
+      }
+      this.smash();
+    }
   }
 
-  land(extraRadius = 0) {
+  land(extraRadius = 0, skipShockwaveBody?: Matter.Body) {
     // The same impact can touch several rocks or terrain slabs in one physics step; a god boulder bursts once.
     if (this.landedAt === this.ctx.now || (this.godMade && this.landedAt >= 0)) return;
     this.landedAt = this.ctx.now;
@@ -184,6 +201,7 @@ export class RollingBoulder implements Hazard {
     if (!this.godMade) return;
     for (const h of this.ctx.hazards) {
       if (h === this || h.removed) continue;
+      if (skipShockwaveBody && h.owns?.(skipShockwaveBody)) continue;
       h.shockwave?.(point, this.radius + extraRadius);
     }
     const g = this.ctx.gary;
@@ -192,6 +210,27 @@ export class RollingBoulder implements Hazard {
 
   contact(own: Matter.Body, other: Matter.Body) {
     const ctx = this.ctx;
+    // A Sky Boulder hitting a Chrono-frozen projectile banks kinetic velocity once without destroying it mid-stasis!
+    if (this.godMade && ctx.powers.isBodyChronoFrozen(other)) {
+      if (!this.isSpent) {
+        bankFrozenFromBoulder(ctx, other, own.position.x, own.position.y);
+        this.land(0, other);
+        this.smash();
+      }
+      return true;
+    }
+    if (ctx.powers.isBodyChronoFrozen(own)) {
+      if (other.label === 'godBoulder') {
+        const rock = ctx.hazardFor(other);
+        if (rock instanceof RollingBoulder && !rock.isSpent) {
+          bankFrozenFromBoulder(ctx, own, other.position.x, other.position.y);
+          rock.land(0, own);
+          rock.smash();
+        }
+        return true;
+      }
+      return false;
+    }
     // Slamming into one of your pillars breaks it, so a wall is a whole answer, not a pile-up. The pillar has
     // done its job and sinks straight away, so Gary isn't left waiting behind it. A rising pillar instead
     // ricochets a rolling boulder cleanly uphill and stays standing.
@@ -245,6 +284,7 @@ export class RollingBoulder implements Hazard {
   destroy() {
     if (this.removed) return;
     this.removed = true;
+    this.ctx.powers.forgetFrozenBody(this.body);
     Matter.Composite.remove(this.ctx.world, this.body);
   }
 

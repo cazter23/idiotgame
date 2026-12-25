@@ -10,6 +10,7 @@ const STYLE_SEEDS: Record<PanoramaStyle, number> = {
   autumn: 112,
   glacier: 224,
   volcanic: 336,
+  desert: 448,
 };
 
 const panoramaTexCache = new Map<PanoramaStyle, readonly [THREE.CanvasTexture, THREE.CanvasTexture, THREE.CanvasTexture]>();
@@ -198,6 +199,70 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
             shape('#eef9ffaa', cx, y - h, cx + w * 0.36, y - h * 0.72, cx - w * 0.36, y - h * 0.72);
           }
         }
+      }
+    }
+  } else if (style === 'desert') {
+    // 'desert': distant sun-pyramids, layered terracotta mesas, mirage heat-haze bands, and sandstone dunes.
+    if (layer === 0) {
+      // Distant stepped sun-pyramids + shimmering mirage heat-haze horizon wash.
+      const pyrLit = wash(110, '#e8b074', '#f7dca4', 280);
+      const pyrDark = wash(110, '#bd764a', '#e3b27d', 280);
+      for (const [px, py, w, h] of [
+        [340, 128, 320, 260],
+        [1020, 96, 420, 310],
+        [1680, 148, 290, 240],
+      ] as const) {
+        for (const offset of [-2048, 0, 2048]) {
+          ctx.save();
+          ctx.translate(px + offset, py);
+          shape(pyrLit, -w * 0.55, h, 0, 0, w * 0.14, h, -w * 0.55, 640);
+          shape(pyrDark, 0, 0, w * 0.55, h, w * 0.55, 640, -w * 0.08, 640);
+          // Golden pyramid capstone catching the sun.
+          shape('#ffe484', -w * 0.08, h * 0.15, 0, 0, w * 0.08, h * 0.15, 0, h * 0.19);
+          ctx.restore();
+        }
+      }
+      // Subtle translucent mirage heat-haze bands across the lower horizon.
+      const haze = wash(275, 'rgba(255, 240, 196, 0)', 'rgba(255, 232, 178, 0.34)', 180);
+      ctx.fillStyle = haze;
+      ctx.fillRect(0, 275, 2048, 220);
+    } else if (layer === 1) {
+      // Layered terracotta mesas & eroded sandstone buttes.
+      const mesaLit = wash(215, '#c97648', '#ebbc82', 260);
+      const mesaDark = wash(220, '#9e5334', '#d49966', 260);
+      function ridge(x: number) {
+        const p = (x * Math.PI) / 1024;
+        return 320 + Math.sin(2 * p + 0.5) * 28 + Math.cos(5 * p) * 14;
+      }
+      for (let x = 0; x < 2048; x += 12) {
+        const y0 = ridge(x);
+        const y1 = ridge(x + 12);
+        shape(mesaLit, x, y0, x + 13, y1, x + 13, 640, x, 640);
+      }
+      for (let i = 0; i < 8; i++) {
+        const cx = i * 256 + 48 + random() * 110;
+        const base = ridge(cx);
+        const mw = 95 + random() * 110;
+        const mh = 48 + random() * 68;
+        for (const offset of [-2048, 0, 2048]) {
+          const mx = cx + offset;
+          shape(mesaLit, mx - mw * 0.52, base + 20, mx - mw * 0.36, base - mh, mx + mw * 0.34, base - mh, mx + mw * 0.52, base + 20);
+          shape(mesaDark, mx + mw * 0.04, base - mh, mx + mw * 0.34, base - mh, mx + mw * 0.52, base + 20, mx + mw * 0.14, base + 20);
+        }
+      }
+    } else {
+      // Sweeping golden desert dunes + silhouetted sandstone spires & desert scrub.
+      const duneLit = wash(310, '#b56338', '#e0a262', 250);
+      const duneShade = wash(330, '#8d4728', '#c4814a', 250);
+      function dune(x: number) {
+        const p = (x * Math.PI) / 1024;
+        return 384 + Math.sin(3 * p + 1.1) * 34 + Math.cos(6 * p) * 12;
+      }
+      for (let x = 0; x < 2048; x += 8) {
+        const y0 = dune(x);
+        const y1 = dune(x + 8);
+        shape(duneLit, x, y0, x + 9, y1, x + 9, 640, x, 640);
+        if (y1 > y0) shape(duneShade, x, y0 + 8, x + 9, y1 + 8, x + 9, 640, x, 640);
       }
     }
   } else {

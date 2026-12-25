@@ -104,6 +104,7 @@ export class GaryView {
   reset(facing: number) {
     this.endRagdoll(facing);
     const r = this.rig;
+    r.root.visible = true;
     r.body.scale.setScalar(1);
     r.body.position.y = r.bootL.rotation.x = r.bootR.rotation.x = 0;
     r.hat.rotation.set(0, 0, 0);
@@ -131,6 +132,7 @@ export class GaryView {
     r.skinExtras?.update(t, speed, this.reducedMotion);
 
     if (sim.ragdoll) {
+      r.root.visible = true;
       this.shadow.visible = false;
       this.victoryHalo.visible = false;
       this.updateRagdoll(sim, sim.ragdoll);
@@ -142,12 +144,21 @@ export class GaryView {
     const grounded = title || g.grounded(sim.now);
 
     // Render between fixed ticks. Keep launches and other airborne reactions immediate.
-    const blend = grounded && !title && !g.inWater && g.body.velocity.y > -3 ? alpha : 1;
+    const trappedInBall = g.trap?.kind === 'snowballCore';
+    r.root.visible = !trappedInBall;
+    const blend = grounded && !title && !g.inWater && !g.trap && g.body.velocity.y > -3 ? alpha : 1;
     const x = lerp(g.previousX, g.x, blend);
     const y = lerp(g.previousY, g.y, blend);
     const standY = sim.terrain.heightAt(x);
-    r.root.position.set(toX(x), toY(title ? standY - GARY.radius : y), 0);
-    this.shadow.visible = grounded && !g.inWater && (title || Math.abs(standY - y - GARY.radius) < 9);
+    const quicksandDrop = g.inQuicksand ? g.quicksandSink * 0.55 : 0;
+    r.root.position.set(toX(x), toY(title ? standY - GARY.radius : y) - quicksandDrop, 0);
+    if (trappedInBall) r.root.updateMatrixWorld(true);
+    this.shadow.visible =
+      !trappedInBall &&
+      !g.inQuicksand &&
+      grounded &&
+      !g.inWater &&
+      (title || Math.abs(standY - y - GARY.radius) < 9);
     if (this.shadow.visible) {
       this.shadow.position.set(toX(x), toY(standY) + .025, 0);
       this.shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(x), 'ZYX');

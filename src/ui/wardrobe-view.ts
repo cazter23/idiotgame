@@ -1,3 +1,7 @@
+import { mountainPoster } from './art';
+import { LEVELS } from '../sim/level';
+import { formatClimbTime, formatSprintTime, type RecordsByLevel, type SprintRecordsByLevel } from './run-records';
+import { medal } from './title-art';
 import './wardrobe.css';
 import {
   BOULDER_SKINS,
@@ -63,6 +67,7 @@ export interface WardrobeHooks {
   onPreview: (skinId: GarySkinId) => void;
   onBack: () => void;
   getSprintRecords: () => SprintRecordsSnapshot;
+  getPersonalBests?: () => { casual: RecordsByLevel; sprint: SprintRecordsByLevel };
   onCue?: (cue: 'paper' | 'stamp') => void;
   /** Optional catalogs so future/extra cosmetics can scale-test the Locker without editing the registry. */
   skins?: readonly GarySkinDef[];
@@ -92,6 +97,7 @@ export interface WardrobeHooks {
 }
 
 export type LockerTab = 'gary' | 'powers' | 'shrines' | 'citations';
+type CareerPage = 'Overview' | 'Citations' | 'Records';
 type ItemFilter = 'all' | 'owned' | 'locked';
 type CitationFilter = 'active' | 'all' | 'done';
 
@@ -185,6 +191,10 @@ export class WardrobeView {
   private readonly scroll: HTMLElement;
   private readonly powerLockBanner: HTMLElement;
   private readonly grid: HTMLElement;
+  private readonly careerNav: HTMLElement;
+  private readonly careerPages = new Map<CareerPage, HTMLButtonElement>();
+  private readonly careerStats: HTMLElement;
+  private careerPage: CareerPage | null = null;
   private readonly careerLadder: HTMLElement;
   private readonly bountySpotlight: HTMLElement;
   private readonly citationsList: HTMLElement;
@@ -255,6 +265,22 @@ export class WardrobeView {
     this.starBank.setAttribute('aria-live', 'polite');
     this.starBurst = el('span', 'wardrobe-star-burst', this.starBankWrap);
     this.starBurst.setAttribute('aria-hidden', 'true');
+
+    this.careerNav = el('div', 'career-nav', top);
+    this.careerNav.setAttribute('role', 'group');
+    this.careerNav.setAttribute('aria-label', 'Career sections');
+    for (const page of ['Overview', 'Citations', 'Records'] as const) {
+      const button = el('button', 'career-page', this.careerNav);
+      button.type = 'button';
+      button.textContent = page;
+      button.addEventListener('click', () => {
+        this.careerPage = page;
+        this.scroll.scrollTop = 0;
+        this.hooks.onCue?.('paper');
+        this.render();
+      });
+      this.careerPages.set(page, button);
+    }
 
     const catTablist = el('div', 'wardrobe-cat-tabs', top);
     catTablist.setAttribute('role', 'tablist');
@@ -358,6 +384,7 @@ export class WardrobeView {
     this.careerLadder.setAttribute('aria-label', 'Heaven HR Career Ladder');
     this.careerLadder.hidden = true;
 
+    this.careerStats = el('div', 'career-stats', this.scroll);
     this.bountySpotlight = el('section', 'bounty-spotlight', this.scroll);
     this.bountySpotlight.setAttribute('aria-label', 'Next payout bounty');
     this.bountySpotlight.hidden = true;
@@ -408,7 +435,10 @@ export class WardrobeView {
     return this.activeTab;
   }
 
-  show() {
+  show(tab: LockerTab = this.activeTab) {
+    this.careerPage = tab === 'citations' ? 'Overview' : null;
+    this.scroll.scrollTop = 0;
+    this.activeTab = tab;
     this.open = true;
     this.selectedSkinId = this.resolveSkin(this.career.equippedSkin);
     this.selectedPowerFxId = this.resolvePowerFx(this.career.equippedPowerFx);
@@ -421,7 +451,8 @@ export class WardrobeView {
     this.sessionUnseenShrines = new Set(this.career.value.unseenShrines);
     this.sessionUnseenCitations = new Set(this.career.value.unseenCitations);
     if (this.activeTab === 'citations') this.sessionUnseenCitations.clear();
-    this.career.markLockerSeen();
+    // Keep Career's unseen Citations dot intact when opening the Locker on an item tab.
+    this.career.markLockerSeen(this.activeTab === 'citations' ? 'career' : 'locker');
     this.syncStagePreviews(false);
     this.render();
     if (typeof requestAnimationFrame === 'function') {
@@ -578,7 +609,10 @@ export class WardrobeView {
   private setTab(tab: LockerTab) {
     if (this.activeTab === tab) return;
     this.activeTab = tab;
-    if (tab === 'citations') this.sessionUnseenCitations.clear();
+    if (tab === 'citations') {
+      this.sessionUnseenCitations.clear();
+      this.career.markLockerSeen('career');
+    }
     this.scroll.scrollTop = 0;
     this.syncStagePreviews(false);
     this.hooks.onCue?.('paper');
@@ -1224,6 +1258,12 @@ export class WardrobeView {
   private render() {
     const state = this.career.value;
     this.root.dataset.activeTab = this.activeTab;
+    this.root.dataset.page = this.careerPage ?? 'Locker';
+    this.careerNav.hidden = !this.careerPage;
+    this.careerStats.hidden = !this.careerPage || this.careerPage === 'Citations';
+    for (const [page, button] of this.careerPages) {
+      button.setAttribute('aria-pressed', String(page === this.careerPage));
+    }
 
     if (this.bankRafId === undefined) {
       this.starBank.textContent = `★ ${state.goldStars}`;
@@ -1251,6 +1291,7 @@ export class WardrobeView {
     this.powerSubtabStrip.hidden = !showPowerSubtabs;
     this.citationFilterWrap.hidden = !isCitations;
     this.controls.hidden = !showItemFilters && !showShuffle && !showPowerSubtabs && !isCitations;
+    if (this.careerPage && this.careerPage !== 'Citations') this.controls.hidden = true;
     this.root.classList.toggle('no-controls', this.controls.hidden);
     for (const [subtab, button] of this.powerSubtabButtons) {
       const active = subtab === this.activePowerSubtab;
@@ -1273,6 +1314,7 @@ export class WardrobeView {
       this.citationsList.hidden = false;
       this.equipButton.hidden = true;
       this.renderCitationsTab(state);
+      if (this.careerPage) this.renderPersonnelFile(state);
     } else {
       this.careerLadder.hidden = true;
       this.bountySpotlight.hidden = true;
@@ -1983,10 +2025,15 @@ export class WardrobeView {
       tab.tabIndex = active ? 0 : -1;
     }
     // Featured "Next Payout" spotlight card (closest unfinished Citation) in Active or All views.
-    const unfinished = rows.filter((r) => !r.done);
-    if ((this.citationFilter === 'active' || this.citationFilter === 'all') && unfinished.length > 0) {
+    const sprintOpen = LEVELS.some(entry => this.career.isSprintUnlocked(entry.id));
+    const unfinished = rows.filter(({ done, citation }) => !done &&
+      (!citation.levelId || this.career.isLevelUnlocked(citation.levelId)) &&
+      (citation.pillar !== 'sprint' || sprintOpen));
+    const showGoal = this.careerPage === 'Overview' || (!this.careerPage && this.citationFilter !== 'done');
+    if (showGoal && unfinished.length > 0) {
       const nextBest = [...unfinished].sort((a, b) => {
         if (Math.abs(b.ratio - a.ratio) > 1e-9) return b.ratio - a.ratio;
+        if (Boolean(a.citation.levelId) !== Boolean(b.citation.levelId)) return a.citation.levelId ? -1 : 1;
         if (a.remaining !== b.remaining) return a.remaining - b.remaining;
         if (b.citation.rewardStars !== a.citation.rewardStars) return b.citation.rewardStars - a.citation.rewardStars;
         return a.index - b.index;
@@ -1999,6 +2046,13 @@ export class WardrobeView {
       this.bountySpotlight.hidden = true;
     }
 
+    this.detail.replaceChildren();
+    const summary = el('div', 'bounty-footer-summary', this.detail);
+    el('b', '', summary).textContent = `Total earned: ★ ${state.lifetimeStarsEarned}`;
+    el('small', '', summary).textContent =
+      `Completed ${doneCount} / ${total} Citations · Spend ★ in the Locker`;
+
+    if (this.careerPage === 'Overview' || this.careerPage === 'Records') return;
     const visible = rows.filter((row) => {
       if (this.citationFilter === 'all') return true;
       return this.citationFilter === 'done' ? row.done : !row.done;
@@ -2060,11 +2114,54 @@ export class WardrobeView {
         : 'No completed Citations yet — finish climbs and pull off tricks to earn Gold Stars!';
     }
 
-    this.detail.replaceChildren();
-    const summary = el('div', 'bounty-footer-summary', this.detail);
-    el('b', '', summary).textContent = `Total earned: ★ ${state.lifetimeStarsEarned}`;
-    el('small', '', summary).textContent =
-      `Completed ${doneCount} / ${total} Citations · Spend ★ in Gary, Powers & Shrines`;
+
+  }
+
+  private renderPersonnelFile(state: Readonly<CareerState>) {
+    const overview = this.careerPage === 'Overview';
+    this.careerLadder.hidden = !overview;
+    if (!overview) this.bountySpotlight.hidden = true;
+    if (this.careerPage === 'Citations') return;
+    this.citationsList.hidden = true;
+    this.empty.hidden = true;
+    this.careerStats.replaceChildren();
+    if (overview) {
+      for (const [label, count] of [
+        ['Peaks cleared', state.mountainsCleared.length], ['Clutch saves', state.totalClutchSaves],
+        ['Deaths', state.totalDeaths], ['Shrines', state.totalShrines],
+      ] as const) {
+        const stat = el('div', 'career-stat', this.careerStats);
+        el('b', '', stat).textContent = String(count);
+        el('span', '', stat).textContent = label;
+      }
+      return;
+    }
+    const records = this.hooks.getPersonalBests?.();
+    const table = el('table', 'career-records', this.careerStats);
+    const head = el('tr', '', el('thead', '', table));
+    for (const label of ['Mountain', 'Fastest climb', 'Fewest deaths', 'Sprint', 'Medal']) {
+      el('th', '', head).textContent = label;
+    }
+    const body = el('tbody', '', table);
+    for (const entry of LEVELS) {
+      const run = records?.casual[entry.id];
+      const sprint = records?.sprint[entry.id];
+      const row = el('tr', '', body);
+      const name = el('th', '', row);
+      name.scope = 'row';
+      const scene = el('span', 'record-scene', name);
+      scene.innerHTML = mountainPoster({ ...entry, id: 'record-' + entry.id });
+      el('span', '', name).textContent = entry.name;
+      for (const value of [run ? formatClimbTime(run.fastestMs) : '—', run?.fewestDeaths ?? '—',
+        sprint ? formatSprintTime(sprint.fastestMs) : '—']) {
+        el('td', '', row).textContent = String(value);
+      }
+      const award = el('td', '', row);
+      if (sprint?.medal) el('span', 'record-seal is-' + sprint.medal, award).textContent = sprint.medal;
+      else award.textContent = '—';
+    }
+    el('p', 'career-record-note', this.careerStats).textContent =
+      'Standard climbs and Official Sprints count toward personal bests.';
   }
 
   private renderCareerLadder(state: Readonly<CareerState>) {
@@ -2077,6 +2174,7 @@ export class WardrobeView {
 
     const head = el('div', 'hr-ladder-head', this.careerLadder);
     const titleWrap = el('div', 'hr-ladder-title-wrap', head);
+    if (this.careerPage) el('span', 'career-medal', titleWrap).innerHTML = medal;
     const badge = el('span', 'hr-ladder-rank-badge', titleWrap);
     badge.textContent = `RANK ${current.rank}`;
     el('b', 'hr-ladder-title', titleWrap).textContent = current.title;
@@ -2097,10 +2195,12 @@ export class WardrobeView {
       fill.style.width = `${Math.round(Math.max(0, Math.min(1, next.fraction)) * 100)}%`;
     } else {
       el('span', 'hr-ladder-next-label is-max', nextRow).textContent =
-        'Max Rank Reached · Chief Miracle Officer (1.80× Stipend)';
+        `Max Rank Reached · ${current.title} (${current.payGradeMultiplier.toFixed(2)}× Stipend)`;
     }
 
-    const steps = el('ol', 'hr-ladder-steps', this.careerLadder);
+    const ladder = el('details', 'rank-history', this.careerLadder);
+    el('summary', '', ladder).textContent = 'All ranks & pay grades';
+    const steps = el('ol', 'hr-ladder-steps', ladder);
     for (const rankDef of HR_RANKS) {
       const done = rankDef.rank < current.rank;
       const isCurrent = rankDef.rank === current.rank;

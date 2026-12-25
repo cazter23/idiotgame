@@ -49,7 +49,13 @@ export function meadow(
   const color = new THREE.Color();
   const bladePalette = meadowCfg.bladePalette;
   const [baseR, baseG, baseB] = meadowCfg.baseShade;
-  const gaps = [...sim.level.ponds, ...sim.level.chasms, ...(sim.level.lavaPits ?? []), ...(sim.level.iceZones ?? [])];
+  const gaps = [
+    ...sim.level.ponds,
+    ...sim.level.chasms,
+    ...(sim.level.lavaPits ?? []),
+    ...(sim.level.quicksands ?? []),
+    ...(sim.level.iceZones ?? []),
+  ];
   const minX = sim.level.surface[1].x + 15;
   const maxX = Math.min(
     sim.level.surface[sim.level.surface.length - 2].x,

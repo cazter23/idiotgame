@@ -254,6 +254,7 @@
 .bubble.shout::after { inset: 0; background: var(--paper); z-index: -1; }
 .drown { position: absolute; top: 0; left: 0; width: 54px; height: 8px; border: 2px solid; background: var(--ink); display: none; }
 .drown-fill { height: 100%; background: #7fd3ff; }
+.drown.is-quicksand .drown-fill { background: #f2b857; }
 .card { top: 20%; max-width: 76vw; transform: translateX(-50%) rotate(-3deg); border-radius: 4px; }
 .card-title { font-size: clamp(28px, 6vh, 62px); color: #b02820; }
 .card-sub { font: 800 clamp(14px, 2.4vh, 22px) var(--body); }
@@ -759,4 +760,54 @@
   .citation-toast { top: 88px; padding: 7px 11px 7px 8px; }
   .citation-toast-stamp { width: 34px; height: 34px; font-size: 20px; }
   .citation-toast-title { font-size: 19px; }
+}
+
+/* One shared power tray keeps the price next to the matching input. */
+.controls {
+  gap: 4px;
+  padding: 4px;
+  background: #fff6e5;
+  border-radius: 21px;
+  border: var(--edge);
+  box-shadow: 0 4px var(--ink);
+  color: var(--ink);
+  font-size: clamp(15px, 2.25dvh, 23px);
+}
+.controls span {
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1px .3em;
+  min-width: 0;
+  background: #d9f2f4;
+  border-radius: 13px;
+  padding: .3em .6em;
+  -webkit-text-stroke: 0;
+}
+.controls svg { height: 2.25em; width: 2.4em; grid-row: span 2; }
+.controls b { margin: 0; font-size: .75em; padding: 1px 5px; border-width: 1px; }
+.controls span.is-depleted { background: #ebdaca; }
+.controls .is-depleted svg { filter: grayscale(1); opacity: .55; }
+.controls .is-depleted small { color: #a51a14; text-decoration: line-through; }
+.controls span.spotlight { background: #ffda64; }
+.touch-controls button { box-shadow: 0 3px var(--ink); }
+.touch-powers button:not(:disabled, [aria-pressed=true]) { background: #d7f3ee; }
+.touch-powers button span { color: #713514; }
+@media (min-width: 1050px) and (min-height: 560px) {
+  #game:not(.touch-game) .tutorial-memo { bottom: 16px; width: min(30vw, 365px); }
+}
+@media (max-width: 730px) {
+  .touch-controls, .touch-powers { gap: 4px; }
+  .touch-controls { font-size: 13px; }
+  .touch-powers svg { width: 30px; }
+  .touch-controls button, .touch-prompt { padding: 4px 6px; }
+}
+@media (max-height: 420px) {
+  .touch-game .tutorial-memo { bottom: max(65px, calc(62px + env(safe-area-inset-bottom))); width: 54vw; }
+  .tutorial-stamp { display: none; }
+  .tutorial-head { padding: 2px 7px; }
+  .tutorial-title { font-size: 14px; }
+  .tutorial-body { font-size: 12px; padding: 3px 7px; line-height: 1.15; }
+}
+@media (max-height: 350px) {
+  .touch-game .tutorial-memo { top: 76px; bottom: auto; width: 50vw; }
 }

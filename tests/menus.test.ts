@@ -1,6 +1,5 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { challengeIcon, mountainPoster } from '../src/ui/art';
 import { challenges } from '../src/ui/challenges';
@@ -145,21 +144,20 @@ test('challengeIcon draws a custom 40×40 emblem for every assignment', () => {
   assert.equal(new Set(rendered).size, challenges.length);
 });
 
-test('Pick a Mountain renders danger pips, pagination dots and syncs selection', async () => {
+test('Pick a Mountain renders danger pips, trail markers and syncs selection', async () => {
   const { dom, levelsView } = await openMountains();
   try {
-    const carousel = byClass(levelsView, 'level-carousel');
+    const map = byClass(levelsView, 'expedition-map');
     const dots = byClass(levelsView, 'level-dots');
-    assert.ok(carousel);
+    assert.ok(map);
     assert.ok(dots);
     const dotNodes: FakeElement[] = dots.children;
-    assert.equal(dots.hidden, true, 'zero-width fake layout fits all cards, so overflow chrome is hidden');
-    assert.equal(levelsView.children[levelsView.children.indexOf(carousel) + 1], dots);
+    assert.ok(map.contains(dots));
     assert.equal(dotNodes.length, LEVELS.length);
     for (const [index, entry] of LEVELS.entries()) {
       const dot: FakeElement = dotNodes[index];
       assert.equal(dot.tag, 'button');
-      assert.equal(dot.dataset.navSkip, '');
+      assert.equal(dot.textContent, entry.name);
       assert.equal(dot.getAttribute('aria-label'), `Select ${entry.name}`);
     }
 
@@ -219,66 +217,22 @@ test('Pick a Mountain renders danger pips, pagination dots and syncs selection',
   }
 });
 
-test('Pick a Mountain uses a wide side-by-side gallery and ignores scroll settling when all cards fit', async () => {
-  const css = readFileSync(new URL('../src/ui/levels.css', import.meta.url), 'utf8');
-  assert.match(css, /width:\s*min\(940px, 94vw\)/);
-  assert.match(css, /grid-template-areas:\s*"top-left top-right"/);
-  assert.match(css, /flex: 1 0 0;/);
-  assert.match(css, /min-width: 220px;/);
-  assert.match(css, /poster-frame\s*\{\s*height:\s*clamp\(108px, 19dvh, 148px\)/);
-  assert.match(css, /mask-image:\s*none;/);
-
+test('Editing the kit keeps the selected mountain and Back restores its map', async () => {
   const { dom, levelsView } = await openMountains();
   try {
-    const list = byClass(levelsView, 'level-list')!;
-    const arrows = allByClass(levelsView, 'level-arrow');
-    const dots = byClass(levelsView, 'level-dots')!;
-    assert.equal(arrows.length, 2);
-    list.scrollWidth = list.clientWidth;
-    dom.dispatchWindow('resize', {});
-    assert.equal(levelsView.classList.contains('is-overflowing'), false);
-    assert.equal(arrows[0].hidden, true);
-    assert.equal(dots.hidden, true);
-
-    list.scrollLeft = 37;
-    const blunder = allByClass(levelsView, 'level-card').find((card) => card.dataset.levelId === 'mt-blunder')!;
-    blunder.trigger('click');
-    assert.equal(blunder.classList.contains('is-selected'), true);
-    assert.equal(list.scrollLeft, 37, 'centerMountain must not scroll a non-overflowing gallery');
-
-    // A stray scroll while everything fits must never re-pick a different card.
-    for (const [index, card] of allByClass(levelsView, 'level-card').entries()) {
-      card.offsetLeft = index * 300;
-      card.offsetWidth = 280;
-    }
-    list.clientWidth = 280;
-    list.scrollWidth = 280;
-    list.scrollLeft = 0;
-    list.trigger('scroll');
-    await new Promise((resolve) => setTimeout(resolve, 160));
-    assert.equal(blunder.classList.contains('is-selected'), true, 'non-overflow scroll settle must early-return');
-
-    list.scrollWidth = 1200;
-    dom.dispatchWindow('resize', {});
-    assert.equal(levelsView.classList.contains('is-overflowing'), true);
-    assert.equal(arrows[0].hidden, false);
-    assert.equal(dots.hidden, false);
-    assert.equal(list.scrollLeft, 300, 'resizing into overflow mode must center the selected mountain');
-
-    // Overflowing multi-card galleries (e.g. 4+ mountains on desktop) must never hijack edge selection on scroll.
-    const cards = allByClass(levelsView, 'level-card');
-    for (const [index, card] of cards.entries()) {
-      card.offsetLeft = 8 + index * 234;
-      card.offsetWidth = 220;
-    }
-    list.clientWidth = 620;
-    list.scrollWidth = 716;
-    const tutorial = cards.find((card) => card.dataset.levelId === 'tutorial')!;
-    tutorial.trigger('click');
-    list.scrollLeft = 0;
-    list.trigger('scroll');
-    await new Promise((resolve) => setTimeout(resolve, 160));
-    assert.equal(tutorial.classList.contains('is-selected'), true, 'scroll settle must not snap edge card to middle card');
+    const marker = allByClass(levelsView, 'level-dot').at(-1)!;
+    marker.click();
+    const map = byClass(levelsView, 'expedition-map')!;
+    const kit = byClass(levelsView, 'loadout-bar')!;
+    assert.equal(kit.hidden, true);
+    byClass(levelsView, 'kit-toggle')!.click();
+    assert.equal(map.hidden, true);
+    assert.equal(kit.hidden, false);
+    byText(levelsView, 'button', 'Back')!.click();
+    assert.equal(map.hidden, false);
+    assert.equal(kit.hidden, true);
+    assert.equal(marker.getAttribute('aria-current'), 'true');
+    assert.equal(allByClass(levelsView, 'level-card').filter(c => !c.hidden).length, 1);
   } finally {
     dom.restore();
   }
@@ -641,7 +595,7 @@ test('Challenges launch and Summit Next button open the travel-poster loading sc
   }
 });
 
-test('RunSummary renders the Case Closed epilogue above the details disclosure', () => {
+test('RunSummary renders the Case Closed epilogue alongside the run log', () => {
   const dom = installFakeDom();
   try {
     const root = new FakeElement('div');
@@ -653,7 +607,7 @@ test('RunSummary renders the Case Closed epilogue above the details disclosure',
     assert.match(root.innerHTML, /class="run-epilogue"/);
     assert.ok(root.innerHTML.includes(`Case closed · ${caseFile.code}`));
     assert.ok(root.innerHTML.includes(caseFile.epilogue));
-    assert.ok(root.innerHTML.indexOf('class="run-epilogue"') < root.innerHTML.indexOf('<details>'));
+    assert.ok(root.innerHTML.includes('review-log'));
   } finally {
     dom.restore();
   }

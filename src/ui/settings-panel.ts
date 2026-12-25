@@ -87,6 +87,7 @@ export class SettingsPanel {
 
     const tablist = el('div', 'settings-tabs', parent);
     tablist.setAttribute('role', 'tablist');
+    tablist.setAttribute('aria-orientation', 'vertical');
     tablist.setAttribute('aria-label', 'Settings categories');
 
     const body = el('div', 'settings-body', parent);
@@ -107,9 +108,10 @@ export class SettingsPanel {
       tab.addEventListener('keydown', (event) => {
         const key = event.key.toLowerCase();
         if (event.ctrlKey || event.metaKey || event.altKey) return;
-        if (key !== 'arrowleft' && key !== 'arrowright' && key !== 'a' && key !== 'd') return;
+        // Vertical tablist: up/down cycles tabs; right/D stays free for spatial nav into settings controls.
+        if (!['arrowup', 'arrowdown', 'w', 's'].includes(key)) return;
         event.preventDefault();
-        const forward = key === 'arrowright' || key === 'd';
+        const forward = key === 'arrowdown' || key === 's';
         const idx = TABS.findIndex(([t]) => t === id);
         const next = TABS[(idx + (forward ? 1 : TABS.length - 1)) % TABS.length][0];
         onCue();
@@ -178,6 +180,8 @@ export class SettingsPanel {
   private selectTab(tab: SettingsTab) {
     this.cancelCapture();
     this.activeTab = tab;
+    const body = this.tabPanels.get(tab)?.parentElement;
+    if (body) body.scrollTop = 0;
     for (const [id, button] of this.tabButtons) {
       const selected = id === tab;
       button.setAttribute('aria-selected', String(selected));

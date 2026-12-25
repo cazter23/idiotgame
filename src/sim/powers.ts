@@ -62,12 +62,39 @@ export interface TetherAnchor {
   synergyPaidIds?: Set<number>;
 }
 
-export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus' | 'tether';
+export interface FrozenBodyState {
+  readonly body: Matter.Body;
+  readonly hazardId: number | null;
+  readonly savedVx: number;
+  readonly savedVy: number;
+  readonly savedAngularVel: number;
+  readonly savedFrictionAir: number;
+  bankedVx: number;
+  bankedVy: number;
+  bankedHits: number;
+}
+
+export interface ChronoBubble {
+  readonly id: number;
+  x: number;
+  y: number;
+  radius: number;
+  phase: 'windup' | 'active' | 'dissolve';
+  phaseAt: number;
+  /** Bodies currently locked in temporal stasis by this bubble. */
+  readonly frozen: Map<Matter.Body, FrozenBodyState>;
+  /** True once Gary has already claimed Slipstream from this bubble. */
+  slipstreamPaid: boolean;
+  /** Hazard IDs that already paid Chrono Step on this bubble. */
+  readonly stepPaidIds: Set<number>;
+}
+
+export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus' | 'tether' | 'chrono';
 export type SpotPowerKind = Exclude<PowerKind, 'gust'>;
 export type PowerReticleMode = 'none' | 'ground-column' | 'sky-drop' | 'free-spot';
 
 /** Every Spot power available to equip alongside Gust. */
-export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus', 'tether'];
+export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus', 'tether', 'chrono'];
 
 /** Single source of truth for every power in the game (Gust + all Spot powers). */
 export const ALL_POWERS: readonly PowerKind[] = ['gust', ...ALL_SPOT_POWERS];
@@ -79,6 +106,7 @@ export const POWER_RETICLE_MODE: Record<PowerKind, PowerReticleMode> = {
   boulder: 'sky-drop',
   nimbus: 'free-spot',
   tether: 'free-spot',
+  chrono: 'free-spot',
 };
 
 /** True when any power in the loadout uses a ground-column footprint & height guide reticle. */
@@ -133,6 +161,12 @@ export interface PowerHooks {
   onTetherSpawn?(x: number, y: number): void;
   /** A latched Halo Tether anchor released its target cleanly. */
   onTetherRelease?(x: number, y: number): void;
+  /** A Chrono Bubble temporal stasis dome was conjured at (x, y). */
+  onChronoSpawn?(x: number, y: number): void;
+  /** A Chrono Bubble popped/shattered (expired or recast early). */
+  onChronoPop?(x: number, y: number, bankedCount: number): void;
+  /** Released bodies from a popping Chrono Bubble (for Time Bomb tracking). */
+  onChronoRelease?(bubble: ChronoBubble, released: readonly FrozenBodyState[], now: number): void;
 }
 
 /** Pillar bodies are this tall; only the top `h` px stick out of the ground. */
@@ -146,6 +180,7 @@ export function gustStrength(len: number) {
 let nextPillarId = 1;
 let nextNimbusId = 1;
 let nextTetherId = 1;
+let nextChronoId = 1;
 
 /**
  * The player's toolkit as pure actions. Input lives in src/ui/input.ts.
@@ -158,6 +193,7 @@ export class GodPowers {
   readonly pillars: Pillar[] = [];
   readonly nimbuses: NimbusPad[] = [];
   readonly tethers: TetherAnchor[] = [];
+  readonly chronos: ChronoBubble[] = [];
   readonly pending: PendingBoulder[] = [];
   readonly loadout: readonly PowerKind[];
   private readonly equipped: ReadonlySet<PowerKind>;
@@ -216,6 +252,9 @@ export class GodPowers {
         break;
       case 'tether':
         if (gesture.kind === 'spot') this.summonTether(gesture.x, gesture.y);
+        break;
+      case 'chrono':
+        if (gesture.kind === 'spot') this.summonChrono(gesture.x, gesture.y);
         break;
     }
   }
@@ -331,6 +370,159 @@ export class GodPowers {
     anchor.targetBody = null;
     anchor.targetHazardId = null;
     if (wasLatched) this.hooks.onTetherRelease?.(anchor.x, anchor.y);
+  }
+
+  /** Conjure a Chrono Bubble temporal stasis dome at (x, y); recasting shatters any active bubble immediately! */
+  summonChrono(x: number, y: number): ChronoBubble | null {
+    if (!this.has('chrono')) return null;
+    const cfg = POWERS.chrono;
+    if (!this.spend(this.effectiveCost(cfg.cost))) return null;
+    const now = this.clock.now;
+    const live = this.chronos.filter((c) => c.phase !== 'dissolve');
+    while (live.length >= cfg.maxActive) {
+      const oldest = live.shift()!;
+      this.popChrono(oldest, now);
+    }
+    const bubble: ChronoBubble = {
+      id: nextChronoId++,
+      x,
+      y,
+      radius: cfg.radius,
+      phase: cfg.windupMs <= 0 ? 'active' : 'windup',
+      phaseAt: now,
+      frozen: new Map(),
+      slipstreamPaid: false,
+      stepPaidIds: new Set(),
+    };
+    this.chronos.push(bubble);
+    this.hooks.onChronoSpawn?.(x, y);
+    this.hooks.onUse('chrono');
+    return bubble;
+  }
+
+  /** Pop/shatter an active or winding-up Chrono Bubble, releasing all frozen bodies with banked velocity. */
+  popChrono(bubble: ChronoBubble, now = this.clock.now, emitPop = true): void {
+    if (bubble.phase === 'dissolve') return;
+    bubble.phase = 'dissolve';
+    bubble.phaseAt = now;
+    const released: FrozenBodyState[] = [];
+    let bankedCount = 0;
+    const maxSpeed = POWERS.chrono.maxBankSpeed;
+
+    for (const state of bubble.frozen.values()) {
+      const body = state.body;
+      if (body.isStatic) Matter.Body.setStatic(body, false);
+      body.frictionAir = state.savedFrictionAir;
+      let vx = state.savedVx + state.bankedVx;
+      let vy = state.savedVy + state.bankedVy;
+      const spd = Math.hypot(vx, vy);
+      if (spd > maxSpeed && spd > 1e-6) {
+        const scale = maxSpeed / spd;
+        vx *= scale;
+        vy *= scale;
+      }
+      Matter.Body.setVelocity(body, { x: vx, y: vy });
+      Matter.Body.setAngularVelocity(body, state.savedAngularVel);
+      if (state.bankedHits > 0) bankedCount++;
+      released.push(state);
+    }
+    bubble.frozen.clear();
+
+    if (emitPop) {
+      this.hooks.onChronoRelease?.(bubble, released, now);
+      this.hooks.onChronoPop?.(bubble.x, bubble.y, bankedCount);
+    }
+  }
+
+  /** Lock a dynamic projectile body in temporal stasis inside a Chrono Bubble. */
+  freezeBodyInChrono(bubble: ChronoBubble, body: Matter.Body, hazardId: number | null): FrozenBodyState | null {
+    if (bubble.phase !== 'active' || body.isStatic || this.isBodyChronoFrozen(body)) return null;
+    const state: FrozenBodyState = {
+      body,
+      hazardId,
+      savedVx: body.velocity.x,
+      savedVy: body.velocity.y,
+      savedAngularVel: body.angularVelocity,
+      savedFrictionAir: body.frictionAir,
+      bankedVx: 0,
+      bankedVy: 0,
+      bankedHits: 0,
+    };
+    Matter.Body.setStatic(body, true);
+    Matter.Body.setVelocity(body, { x: 0, y: 0 });
+    Matter.Body.setAngularVelocity(body, 0);
+    bubble.frozen.set(body, state);
+    return state;
+  }
+
+  /** Remove a destroyed body cleanly from any Chrono Bubble stasis map. */
+  forgetFrozenBody(body: Matter.Body): void {
+    for (const bubble of this.chronos) {
+      if (bubble.frozen.delete(body)) {
+        if (body.isStatic) Matter.Body.setStatic(body, false);
+      }
+    }
+  }
+
+  /** Active Chrono Bubble containing (x, y) within its freeze dome, or null. */
+  isPointInChrono(x: number, y: number): ChronoBubble | null {
+    for (const bubble of this.chronos) {
+      if (bubble.phase !== 'active') continue;
+      if (Math.hypot(x - bubble.x, y - bubble.y) <= bubble.radius) return bubble;
+    }
+    return null;
+  }
+
+  /** True if `body` is currently locked in stasis by an active Chrono Bubble. */
+  isBodyChronoFrozen(body: Matter.Body): boolean {
+    for (const bubble of this.chronos) {
+      if (bubble.phase !== 'dissolve' && bubble.frozen.has(body)) return true;
+    }
+    return false;
+  }
+
+  /** Lookup active stasis entry for a frozen body (used by renderer kinetic bank arrow & synergies). */
+  getFrozenBodyState(body: Matter.Body): { bubble: ChronoBubble; state: FrozenBodyState } | null {
+    for (const bubble of this.chronos) {
+      if (bubble.phase === 'dissolve') continue;
+      const state = bubble.frozen.get(body);
+      if (state) return { bubble, state };
+    }
+    return null;
+  }
+
+  /** Add clamped Kinetic-Banked impulse to a Chrono-frozen body. Returns true when banked. */
+  bankChronoImpulse(body: Matter.Body, dvx: number, dvy: number): boolean {
+    const entry = this.getFrozenBodyState(body);
+    if (!entry) return false;
+    const { state } = entry;
+    let bx = state.bankedVx + dvx;
+    let by = state.bankedVy + dvy;
+    const maxSpeed = POWERS.chrono.maxBankSpeed;
+    const mag = Math.hypot(bx, by);
+    if (mag > maxSpeed && mag > 1e-6) {
+      const scale = maxSpeed / mag;
+      bx *= scale;
+      by *= scale;
+    }
+    state.bankedVx = bx;
+    state.bankedVy = by;
+    state.bankedHits++;
+    return true;
+  }
+
+  /** Release every active Chrono Bubble cleanly (e.g. respawn or reset) so no static bodies leak. */
+  releaseAllChronos(now = this.clock.now, emitPop = false): void {
+    for (const bubble of this.chronos) {
+      if (bubble.phase !== 'dissolve') {
+        this.popChrono(bubble, now, emitPop);
+      } else if (bubble.frozen.size > 0) {
+        for (const state of bubble.frozen.values()) {
+          if (state.body.isStatic) Matter.Body.setStatic(state.body, false);
+        }
+        bubble.frozen.clear();
+      }
+    }
   }
 
   /** Drop a boulder from the heavens at x. */
@@ -511,13 +703,33 @@ export class GodPowers {
         this.tethers.splice(i, 1);
       }
     }
+
+    const ccfg = POWERS.chrono;
+    for (let i = this.chronos.length - 1; i >= 0; i--) {
+      const bubble = this.chronos[i];
+      const elapsed = now - bubble.phaseAt;
+      if (bubble.phase === 'windup') {
+        if (elapsed >= ccfg.windupMs) {
+          bubble.phase = 'active';
+          bubble.phaseAt = now;
+        }
+      } else if (bubble.phase === 'active') {
+        if (elapsed >= ccfg.durationMs) {
+          this.popChrono(bubble, now, true);
+        }
+      } else if (bubble.phase === 'dissolve' && elapsed >= ccfg.dissolveMs) {
+        this.chronos.splice(i, 1);
+      }
+    }
   }
 
   clear() {
+    this.releaseAllChronos(this.clock.now, false);
     for (const p of this.pillars) Matter.Composite.remove(this.world, p.body);
     this.pillars.length = 0;
     this.nimbuses.length = 0;
     this.tethers.length = 0;
+    this.chronos.length = 0;
     this.pending.length = 0;
   }
 
@@ -537,6 +749,9 @@ export class GodPowers {
     for (const anchor of this.tethers) {
       anchor.phaseAt = now;
       if (anchor.phase === 'latched') anchor.latchedAt = now;
+    }
+    for (const bubble of this.chronos) {
+      bubble.phaseAt = now;
     }
   }
 }

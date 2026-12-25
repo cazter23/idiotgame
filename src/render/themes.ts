@@ -25,11 +25,11 @@ export interface AtmoStop {
   readonly danger: number;
 }
 
-export type PanoramaStyle = 'sunny' | 'autumn' | 'glacier' | 'volcanic';
-export type CliffStyle = 'alpine' | 'glacier' | 'volcanic';
-export type ExclusiveBackdrop = 'none' | 'glacier' | 'volcanic';
+export type PanoramaStyle = 'sunny' | 'autumn' | 'glacier' | 'volcanic' | 'desert';
+export type CliffStyle = 'alpine' | 'glacier' | 'volcanic' | 'desert';
+export type ExclusiveBackdrop = 'none' | 'glacier' | 'volcanic' | 'desert';
 export type WildlifeKind = 'butterflies' | 'fireflies' | 'none';
-export type SummitSpectacle = 'petals' | 'lightning' | 'aurora' | 'volcano';
+export type SummitSpectacle = 'petals' | 'lightning' | 'aurora' | 'volcano' | 'solar';
 
 export interface TerrainPalettes {
   readonly cliffStyle: CliffStyle;
@@ -126,7 +126,7 @@ export interface ThemeProfile {
   };
   /** Ambient particle/wildlife palette (ambient.ts, fx.ts) */
   readonly ambient: {
-    readonly particleKind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers';
+    readonly particleKind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes';
     readonly windStreakTint: number;
     readonly wildlifeKind: WildlifeKind;
     readonly driftMeadowColor: number;
@@ -906,6 +906,170 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       driftAlpineColor: 0xff9b42,
       driftRidgeColor: 0xff6229,
       foliageBurstColors: [0x2ea663, 0x48c468, 0x1f8554, 0xff9b42],
+    },
+  },
+  'desert-mirage': {
+    id: 'desert-mirage',
+    snowEverywhere: false,
+    coldEverywhere: false,
+    auroraSky: false,
+    summitSpectacle: 'solar',
+    terrain: {
+      cliffStyle: 'desert',
+      grassA: [0xd9a25f, 0xc88248, 0xe0b268],
+      grassB: [0xe6b570, 0xd49154, 0xebd08c],
+      stone: [0xb87644, 0xa26038, 0xc89054],
+      trailA: [0xf2ce8d, 0xe8b976, 0xf7db9e],
+      trailB: [0xdeb472, 0xd19c5c, 0xe8c47e],
+      trailVerge: [0xc48c50, 0xb07240, 0xd4a05e],
+      rockTop: [0xbf6e40, 0x9f5232, 0xb87444],
+      rockDeep: [0x7c3f28, 0x643022, 0x76422c],
+      lip: [0xebbd74, 0xd48e50, 0xf2cd86],
+    },
+    atmosphereStops: [
+      {
+        p: 0.05,
+        skyTop: 0x2f86cf,
+        skyMid: 0xf4c486,
+        skyHorizon: 0xffecc0,
+        fog: 0xf0d6a8,
+        hemiSky: 0xfff2d8,
+        hemiGround: 0x9c6742,
+        hemiIntensity: 1.48,
+        light: 0xffe8bd,
+        lightIntensity: 2.55,
+        lightFrom: [-10, 22, 18],
+        cloud: 0xfff8e8,
+        cloudGlow: 0xd9a878,
+        sunCore: 0xfff0a4,
+        sunGlow: 0xfff6ca,
+        danger: 0xe62b3c,
+      },
+      {
+        p: 0.45,
+        skyTop: 0x3b78bd,
+        skyMid: 0xf0a66c,
+        skyHorizon: 0xffe09e,
+        fog: 0xe8bc8d,
+        hemiSky: 0xffebd0,
+        hemiGround: 0x8f5234,
+        hemiIntensity: 1.44,
+        light: 0xffdca8,
+        lightIntensity: 2.52,
+        lightFrom: [-2, 20, 19],
+        cloud: 0xfff0d6,
+        cloudGlow: 0xd48d60,
+        sunCore: 0xffda64,
+        sunGlow: 0xffe99a,
+        danger: 0xe6253c,
+      },
+      {
+        p: 0.82,
+        skyTop: 0x5c539e,
+        skyMid: 0xeb8458,
+        skyHorizon: 0xffcc78,
+        fog: 0xdda286,
+        hemiSky: 0xffe3c8,
+        hemiGround: 0x784438,
+        hemiIntensity: 1.4,
+        light: 0xffcf94,
+        lightIntensity: 2.48,
+        lightFrom: [6, 16, 20],
+        cloud: 0xffe8d2,
+        cloudGlow: 0xd67c5c,
+        sunCore: 0xffbe3e,
+        sunGlow: 0xffde88,
+        danger: 0xd91a3c,
+      },
+      {
+        p: 1.0,
+        skyTop: 0x4b428f,
+        skyMid: 0xff9352,
+        skyHorizon: 0xffe17a,
+        fog: 0xe4b288,
+        hemiSky: 0xffecd2,
+        hemiGround: 0x824c38,
+        hemiIntensity: 1.42,
+        light: 0xffdc96,
+        lightIntensity: 2.6,
+        lightFrom: [9, 14, 20],
+        cloud: 0xfff2dc,
+        cloudGlow: 0xe49266,
+        sunCore: 0xffe86e,
+        sunGlow: 0xfff2a8,
+        danger: 0xd91238,
+      },
+    ],
+    meadow: {
+      bladePalette: [0xcfa054, 0xb88644, 0xdcb464],
+      baseShade: [0.58, 0.42, 0.24],
+      stepBase: 14,
+      stepRand: 18,
+      minHeight: 0.06,
+      heightVariance: 0.16,
+      halfCount: 2,
+      extendToSummit: false,
+    },
+    panorama: {
+      style: 'desert',
+      flurryOpacity: () => 0,
+      starBoost: (climb) => THREE.MathUtils.smoothstep(climb, 0.72, 0.98) * 0.45,
+    },
+    scenery: {
+      mossColor: 0x76964e,
+      broadleafPalette: [0x6e8f48, 0x7fa052, 0x5c7c3f, 0x8ca85a],
+      pinePalette: [0x587a42, 0x698c4e, 0x4c6b39],
+      alpinePinePalette: [0x6b7c46, 0x7b8a50, 0x5c6d3e],
+      frostedPinePalette: [0x828e58, 0x909a62, 0x727e4c],
+      birchPalette: [0x78984e, 0x8aa858],
+      birchDarkColor: 0x5a753d,
+      meadowBushOverride: [0x7a9648, 0x96a652, 0x6c8240],
+      meadowRockTone: 0xc27848,
+      alpineBushColor: 0x9c8b4c,
+      alpineRockTone: 0xb2663c,
+      meadowTuftColor: 0xc49c54,
+      alpineTuftColors: [0xc2924c, 0xa87a40],
+      flowerColors: {
+        green: 0x6f9448,
+        yellow: 0xffcf48,
+        cyan: 0xff8c42,
+        fallback: 0x8ca650,
+      },
+      leafScatterColors: [0xd6a456, 0xc27c42, 0xe8bf6e],
+      twigColor: 0x8a5b38,
+      fgGrassColor: 0xc79d52,
+      fgFernColor: 0x759246,
+      fgMeadowLeafColor: 0xd4a458,
+      fgMeadowPebbleColor: 0xb87446,
+      fgAlpinePebbleColor: 0xa6623a,
+      fgAlpineLeafColor: 0xc98a4a,
+      beehiveFoliage: 'autumn',
+      snowTipAlpine: false,
+      snowCoveredProps: false,
+      exclusiveBackdrop: 'desert',
+    },
+    midground: {
+      waterfallKind: 'water',
+      treeStyle: 'palm',
+      waterfallTint: 0x72c8d8,
+      snowRoof: false,
+      nearTop: [0xc87d4b, 0xb5663e, 0xcf8c4e],
+      nearLow: [0x945234, 0x82422c, 0x9c5e36],
+      farTop: [0xd99b68, 0xc97f54, 0xe0a668],
+      farLow: [0xa96b48, 0x96563c, 0xb0754a],
+      meadowPineColor: 0x6c8a48,
+      alpinePineColor: 0x8c7b48,
+      alpineCragColor: 0xb56a3e,
+      ridgeCragColor: 0xc9864c,
+    },
+    ambient: {
+      particleKind: 'sand-motes',
+      windStreakTint: 0xffe4a8,
+      wildlifeKind: 'none',
+      driftMeadowColor: 0xf4cf84,
+      driftAlpineColor: 0xeba960,
+      driftRidgeColor: 0xffe094,
+      foliageBurstColors: [0xd9a85a, 0xc98448, 0xffe094, 0x6f9448],
     },
   },
 };

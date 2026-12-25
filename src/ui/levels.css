@@ -214,92 +214,6 @@
 .challenge-view .primary::before, .levels-view .primary::before { display: none; }
 
 /* ---------------------------------------------------------------- Pick a Mountain */
-
-[data-view=levels] .pause-panel {
-  width: min(720px, 94vw);
-  touch-action: pan-x pan-y;
-  padding: clamp(12px, 2.4dvh, 24px) clamp(12px, 2vw, 26px);
-}
-[data-view=levels] .pause-title {
-  margin-bottom: 10px;
-  color: var(--gold);
-  paint-order: stroke fill;
-  -webkit-text-stroke: 5px var(--ink);
-  text-shadow: 0 4px var(--ink);
-  transform: rotate(-1deg);
-}
-[data-view=levels] .pause-title::before { display: none; }
-.level-carousel { position: relative; }
-.level-list {
-  --gutter: 14%;
-  position: relative;
-  display: flex;
-  gap: 18px;
-  padding-block: 11px;
-  overflow-x: auto;
-  scrollbar-width: none;
-  overscroll-behavior-x: contain;
-  scroll-snap-type: x mandatory;
-  mask-image: linear-gradient(to right, transparent, black var(--gutter), black calc(100% - var(--gutter)), transparent);
-}
-@media (prefers-reduced-motion: no-preference) {
-  .level-list { scroll-behavior: smooth; }
-}
-#game.reduced-motion .level-list { scroll-behavior: auto; }
-.level-arrow[hidden] { display: none; }
-.level-arrow {
-  --control-shadow: 0 4px var(--ink);
-  position: absolute;
-  z-index: 1;
-  top: 50%;
-  translate: 0 -50%;
-  width: clamp(44px, 8vw, 56px);
-  aspect-ratio: 1;
-  border: var(--edge);
-  border-radius: 50%;
-  background: var(--gold);
-  box-shadow: var(--control-shadow);
-  cursor: pointer;
-}
-.level-arrow:first-child { left: 1%; }
-.level-arrow:last-child { right: 1%; }
-.level-arrow::before {
-  content: '';
-  display: block;
-  width: 12px;
-  height: 12px;
-  border: solid var(--ink);
-  border-width: 5px 5px 0 0;
-  margin: auto;
-  transform: translateX(-3px) rotate(45deg);
-}
-.level-arrow:first-child::before { transform: translateX(3px) rotate(-135deg); }
-.level-arrow:active { translate: 0 calc(-50% + 3px); box-shadow: 0 1px var(--ink); }
-.level-card:first-child { margin-left: var(--gutter); }
-.level-card:last-child { margin-right: var(--gutter); }
-.level-card {
-  --control-shadow: 0 4px var(--ink);
-  scroll-snap-align: center;
-  flex: 0 0 calc(100% - 2 * var(--gutter));
-  min-width: 0;
-  cursor: pointer;
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  align-items: stretch;
-  padding: 0 0 12px;
-  overflow: hidden;
-  color: var(--ink);
-  background: #fffcf0;
-  border: var(--edge);
-  border-radius: 16px;
-  box-shadow: var(--control-shadow);
-  font: 800 14px/1.3 var(--body);
-  opacity: .72;
-  transform: scale(.92);
-  transition: transform .2s ease, opacity .2s ease, background .16s, box-shadow .16s;
-}
-.mountain-poster { display: block; width: 100%; height: 100%; overflow: visible; }
 .poster-frame {
   position: relative;
   overflow: hidden;
@@ -353,15 +267,6 @@
 .level-medal-pip.is-silver.is-earned { background: #e8edf4; }
 .level-medal-pip.is-gold.is-earned { background: #ffecb0; }
 .level-medal-pip.is-deity.is-earned { background: linear-gradient(135deg, #ffd5b8 0%, #ffe9a8 100%); }
-.level-card.is-selected {
-  --control-shadow: 0 0 0 4px var(--gold), 0 4px 0 4px var(--ink);
-  background: var(--halo-soft);
-  box-shadow: var(--control-shadow);
-  opacity: 1;
-  transform: translateY(-3px) scale(1);
-}
-.level-card:active { transform: translateY(1px) scale(.97); }
-.level-card.is-selected:active { transform: translateY(1px) scale(1); }
 .poster-clouds, .poster-pennant, .poster-emblem {
   transform-box: fill-box;
   transform-origin: center;
@@ -387,31 +292,6 @@
 @keyframes poster-bob {
   from { translate: 0 -3px; scale: 1; }
   to { translate: 0 3px; scale: 1.04; }
-}
-.level-dots {
-  display: flex;
-  justify-content: center;
-  align-items: center;
-  gap: 8px;
-  margin-top: 3px;
-}
-.level-dots[hidden] { display: none; }
-.level-dot {
-  cursor: pointer;
-  width: 11px;
-  height: 11px;
-  padding: 0;
-  border: 2px solid var(--ink);
-  border-radius: 999px;
-  background: #f5e6c5;
-  box-shadow: 0 2px 0 var(--ink);
-  transition: width .16s ease, background .16s ease, transform .16s ease;
-}
-.level-dot:hover { background: var(--halo-soft); transform: translateY(-1px); }
-.level-dot.is-selected {
-  width: 24px;
-  background: var(--gold);
-  transform: translateY(-1px);
 }
 .level-card-head { margin: 8px 0 4px; }
 .level-card-name { font: clamp(22px, 3.5vw, 31px)/1 var(--display); }
@@ -776,159 +656,7 @@
 }
 .loadout-chip-text small[hidden] { display: none; }
 
-/* ---------------------------------------------------------------- Responsive */
-
-/* Mobile (<700px): single-card swipeable carousel with arrows and pagination dots. */
-@media (max-width: 699px) {
-  [data-view=levels] .pause-panel { width: min(720px, 94vw); }
-}
-
-/* Desktop (>=700px): full-width side-by-side mountain gallery with zero side gutters. */
-@media (min-width: 700px) {
-  [data-view=levels] .pause-panel {
-    width: min(940px, 94vw);
-    padding: clamp(20px, 2.8dvh, 24px) clamp(16px, 2.4vw, 28px) clamp(12px, 2dvh, 18px);
-  }
-  [data-view=levels] .pause-title {
-    margin-bottom: 8px;
-    font-size: clamp(28px, 4.6dvh, 40px);
-  }
-  .levels-view {
-    display: grid;
-    grid-template-columns: minmax(0, auto) minmax(0, 1fr);
-    grid-template-areas:
-      "top-left top-right"
-      "gallery gallery"
-      "powers powers"
-      "actions actions";
-    align-items: center;
-    gap: 8px 12px;
-  }
-  .levels-view.is-overflowing {
-    grid-template-areas:
-      "top-left top-right"
-      "gallery gallery"
-      "dots dots"
-      "powers powers"
-      "actions actions";
-  }
-  .mode-bar {
-    grid-area: top-left;
-    margin: 0;
-    flex-wrap: wrap;
-    justify-content: flex-start;
-    gap: 4px 8px;
-  }
-  .sprint-mode-options { margin-left: 0; }
-  .levels-view .level-modifiers {
-    grid-area: top-right;
-    margin: 0;
-    padding: 0;
-    flex-wrap: wrap;
-    justify-content: flex-end;
-    gap: 4px 8px;
-    min-width: 0;
-  }
-  .levels-view .level-mod-info {
-    flex: 0 1 auto;
-    flex-basis: auto;
-    justify-content: flex-end;
-    gap: 3px 6px;
-  }
-  .level-mod-head { flex: none; }
-  .levels-view .level-mod-summary { justify-content: flex-end; }
-  .level-carousel { grid-area: gallery; min-width: 0; }
-  .level-dots { grid-area: dots; margin: 0; }
-  .loadout-bar {
-    grid-area: powers;
-    flex-wrap: wrap;
-    margin: 0;
-    gap: 6px 8px;
-  }
-  .loadout-chips {
-    flex: 0 1 auto;
-    flex-wrap: wrap;
-    justify-content: center;
-    gap: 6px;
-  }
-  .loadout-chip { flex: 0 0 auto; }
-  .levels-view .pause-buttons {
-    grid-area: actions;
-    margin: 2px 0 0;
-    align-items: center;
-  }
-  .level-list {
-    --gutter: 0%;
-    gap: 14px;
-    padding: 12px 8px 14px;
-    overflow-x: auto;
-    scroll-snap-type: x proximity;
-    mask-image: none;
-    -webkit-mask-image: none;
-  }
-  .level-arrow {
-    width: 40px;
-    height: 40px;
-  }
-  .level-arrow:first-child { left: 2px; }
-  .level-arrow:last-child { right: 2px; }
-  .level-card:first-child { margin-left: 0; }
-  .level-card:last-child { margin-right: 0; }
-  .level-card {
-    scroll-snap-align: start;
-    flex: 1 0 0;
-    min-width: 220px;
-    padding-bottom: 10px;
-    opacity: .88;
-    transform: none;
-  }
-  .level-card:hover { opacity: 1; }
-  .level-card.is-selected {
-    opacity: 1;
-    transform: translateY(-4px);
-  }
-  .level-card:active { transform: translateY(-1px); }
-  .level-card.is-selected:active { transform: translateY(-2px); }
-  .poster-frame { height: clamp(108px, 19dvh, 148px); }
-  .level-card-head { margin: 8px 10px 4px; }
-  .level-card-name { font: clamp(20px, 2.6vw, 27px)/1 var(--display); }
-  .level-card-sub { margin: 0 12px 6px; }
-  .level-card-meta { gap: 3px 5px; margin-bottom: 4px; }
-  .level-medal-ladder { margin: 3px 8px 0; gap: 1px 3px; }
-  .level-medal-pip { font-size: 11px; }
-  .level-best { font-size: 12px; }
-}
-
-/* Compact desktop (700–860px): keep all 3 cards side-by-side without horizontal overflow. */
-@media (min-width: 700px) and (max-width: 860px) {
-  [data-view=levels] .pause-panel { padding-inline: clamp(12px, 2vw, 20px); }
-  .levels-view { gap: 6px 8px; }
-  .level-list { gap: 10px; }
-  .level-card { min-width: 185px; }
-  .mode-btn-title { font-size: 13px; }
-  .mode-btn { padding: 3px 7px 3px 4px; gap: 3px; }
-  .mode-btn-icon { width: 16px; height: 16px; }
-  .mode-btn-icon .mode-emblem { width: 13px; height: 13px; }
-  .official-btn-icon { display: none; }
-  .official-btn { padding-inline: 6px; }
-  .level-mod-btn { padding: 4px 8px; font-size: 14px; }
-  .levels-view .level-modifiers { gap: 4px 6px; }
-  .level-mod-label { font-size: 11px; }
-}
-
-/* Short viewports: tighten spacing, poster height, and challenge cards. */
 @media (max-height: 600px) {
-  [data-view=levels] .panel-clip { display: none; }
-  [data-view=levels] .pause-panel { padding-block: 6px; }
-  [data-view=levels] .pause-title { margin-bottom: 4px; }
-  .poster-frame { height: clamp(65px, 21dvh, 110px); }
-  .level-card-name { font-size: 22px; }
-  .levels-view .pause-buttons { margin-bottom: 4px; margin-top: 5px; padding-block: 3px; }
-  .level-card-sub { display: none; }
-  .level-card-head { margin: 4px 0; }
-  .level-card { padding-bottom: 5px; }
-  .levels-view .level-modifiers { margin-top: 0; padding: 0; }
-  .level-mod-label { font-size: 12px; }
   .challenge-banner { margin-bottom: 8px; padding: 12px 10px 7px; gap: 4px; }
   .challenge-tier-label { font-size: 16px; }
   .challenge-meter-bar { width: 11px; height: 8px; }
@@ -938,73 +666,6 @@
   .challenge-copy b { font-size: 18px; }
   .challenge-state { min-width: 48px; padding: 5px 7px; }
 }
-@media (min-width: 700px) and (max-height: 600px) {
-  [data-view=levels] .pause-panel { padding-block: 8px; }
-  [data-view=levels] .pause-title { margin-bottom: 4px; font-size: 26px; }
-  .levels-view { gap: 4px 10px; }
-  .level-list { padding: 9px 6px 11px; }
-  .poster-frame { height: clamp(76px, 17dvh, 110px); }
-  .level-card { padding-bottom: 7px; }
-  .level-card-head { margin: 5px 8px 2px; }
-  .level-card-name { font-size: 21px; }
-  .level-card-meta { margin-bottom: 3px; font-size: 11px; }
-  .level-medal-pip { font-size: 10px; }
-  .level-best { font-size: 11px; }
-  .loadout-chip { padding: 3px 7px; font-size: 12px; }
-  .loadout-chip-text b { font-size: 12px; }
-  .loadout-chip-icon, .loadout-chip-icon svg { width: 19px; height: 16px; }
-  .levels-view .pause-buttons { margin: 1px 0 0; }
-  .levels-view .pause-action { min-height: 38px; padding-block: 4px; font-size: 18px; }
-  .level-mod-btn { padding-block: 4px; font-size: 14px; }
-  .mode-btn { padding-block: 2px; }
-  .official-btn { padding-block: 1px; }
-}
-
-@media (max-height: 520px) {
-  .challenge { padding: 5px 8px; margin-bottom: 5px; gap: 8px; }
-  .challenge-banner { margin-bottom: 6px; padding: 4px 8px; }
-  .challenge-banner .challenge-status { font-size: 12px; }
-  .challenge-clear-btn { padding: 4px 8px; font-size: 11px; }
-  .challenge-icon { width: 32px; height: 32px; }
-  .challenge-icon svg { width: 27px; height: 27px; }
-  .challenge-copy b { font-size: 16px; }
-  .challenge-state { min-width: 44px; padding: 4px 6px; }
-}
-@media (min-width: 700px) and (max-height: 520px) {
-  [data-view=levels] .pause-title { position: absolute; clip-path: inset(50%); }
-  .levels-view { gap: 3px 8px; }
-  .level-list { padding: 8px 6px 10px; }
-  .poster-frame { height: clamp(62px, 15dvh, 88px); }
-  .level-card { padding-bottom: 6px; }
-  .level-card-head { margin: 3px 8px 1px; }
-  .level-card-name { font-size: 19px; }
-  .loadout-bar { gap: 4px 6px; }
-  .levels-view .pause-action { min-height: 34px; font-size: 16px; }
-  .levels-view .pause-buttons .primary { font-size: 20px; }
-}
-
-@media (max-width: 600px) {
-  .level-list { --gutter: 6%; }
-  .level-arrow:first-child { left: -8px; }
-  .level-arrow:last-child { right: -8px; }
-  .level-card-sub { display: none; }
-  .level-mod-head { flex-wrap: wrap; }
-  .levels-view .level-modifiers { padding-inline: 0; gap: 6px; flex-wrap: wrap; }
-  .level-mod-btn { padding-inline: 8px; }
-  [data-view=levels] .pause-title { font-size: 30px; }
-  .poster-frame { height: min(35vw, 18dvh); }
-  .level-card-head { margin-top: 6px; }
-  .levels-view .pause-buttons { margin-top: 10px; }
-  .levels-view .pause-action { padding-inline: 8px; font-size: 18px; }
-}
-@media (max-width: 520px) {
-  .mode-bar { justify-content: center; }
-  .mode-btn-title { font-size: 14px; }
-  .mode-btn { padding: 4px 8px 4px 5px; }
-  .official-btn { padding-inline: 7px; }
-  .sprint-mode-options { margin-left: 0; }
-}
-
 /* ---------------------------------------------------------------- Heaven HR Progression Gating */
 
 .levels-rank-pill {
@@ -1133,4 +794,339 @@
 }
 @media (max-width: 520px) {
   .levels-rank-title { display: none; }
+}
+
+/* The map and kit share the same space. Only the dossier scrolls on short screens. */
+[data-view=levels] .pause-panel {
+  width: min(1180px, 94vw, 158dvh);
+  height: min(800px, 92dvh, 78vw);
+  display: flex;
+  flex-direction: column;
+  overflow: visible;
+  padding: clamp(10px, 2.8dvh, 24px) clamp(10px, 1.6vw, 24px);
+}
+[data-view=levels] .pause-title { font-size: clamp(26px, 4.8dvh, 42px); margin-bottom: 1.8dvh; }
+[data-view=levels] .pause-title::before { display: none; }
+.levels-view {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: 1.65fr minmax(320px, 1fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  grid-template-areas: "map info" "actions actions";
+  gap: clamp(10px, 2dvh, 20px);
+}
+.levels-rank-pill { position: absolute; right: 0; bottom: calc(100% + 2dvh); }
+.expedition-map, .levels-view .loadout-bar {
+  grid-area: map;
+  position: relative;
+  border-radius: 18px;
+  overflow: hidden;
+  border: var(--edge);
+  box-shadow: 0 3px var(--ink);
+}
+.expedition-art, .level-dots { position: absolute; inset: 0; width: 100%; height: 100%; }
+.lava-sparks { animation: embers 1.6s infinite alternate ease-in-out; }
+@keyframes embers { to { translate: 0 -8px; } }
+.level-dot {
+  position: absolute;
+  translate: -50% -50%;
+  display: flex;
+  align-items: center;
+  gap: .35em;
+  padding: .25em .65em .25em .25em;
+  border: 2px solid var(--ink);
+  border-radius: 2em;
+  background: var(--paper);
+  color: var(--ink);
+  box-shadow: 0 3px var(--ink);
+  font: clamp(12px, 1.38vw, 20px)/1 var(--display);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: scale .15s;
+}
+.level-dot::before {
+  content: attr(data-stop);
+  display: grid;
+  place-items: center;
+  background: var(--ink);
+  color: white;
+  width: 1.55em;
+  height: 1.55em;
+  border-radius: 50%;
+}
+.level-dot.is-locked::before { content: '🔒'; font-size: .85em; }
+.level-dot.is-completed::before { content: '✓'; background: #137359; }
+.level-dot:hover, .level-dot:focus-visible { scale: 1.06; z-index: 1; }
+.level-dot.is-selected { background: var(--gold); box-shadow: 0 3px var(--ink), 0 0 0 4px #fff9db; }
+.level-dot.is-selected::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  bottom: calc(100% + 7px);
+  width: 0;
+  border: .52em solid transparent;
+  border-top: .8em solid var(--ink);
+  translate: -50%;
+  animation: marker-bob 1s ease-in-out infinite alternate;
+}
+.expedition-details {
+  grid-area: info;
+  align-content: center;
+  align-content: safe center;
+  display: grid;
+  gap: clamp(8px, 1.6dvh, 18px);
+  grid-auto-rows: max-content;
+  min-height: 0;
+  overflow: auto;
+  padding: 3px 4px 7px;
+}
+.level-card {
+  background: #fffcf0;
+  border: var(--edge);
+  border-radius: 16px;
+  overflow: hidden;
+  padding-bottom: 12px;
+  box-shadow: 0 3px var(--ink);
+}
+.mountain-poster { display: block; width: 100%; height: 100%; overflow: visible; }
+.level-card-sub { white-space: normal; font-size: clamp(13px, 1.12vw, 16px); }
+.level-card-meta, .level-best { font-size: clamp(12px, 1vw, 15px); }
+.level-best { color: #226281; }
+.mode-bar, .level-modifiers { justify-content: center; margin: 0; }
+.mode-btn { min-height: 36px; }
+.mode-btn-title { font-size: clamp(14px, 1.25vw, 18px); }
+.level-modifiers { flex-wrap: wrap; }
+.level-mod-info { flex: 0 1 auto; justify-content: center; }
+.level-modifiers[data-tier="0"]:not(.is-official-sprint) .level-mod-info:has(.level-mod-summary:empty) { display:none; }
+.level-mod-btn { min-width: 65%; min-height: 38px; font-size: 17px; background: #ffebcd; }
+.levels-view .pause-buttons {
+  grid-area: actions;
+  grid-template-columns: auto 1fr 1.5fr;
+  gap: clamp(6px, 1vw, 18px);
+  margin: 0 0 4px;
+}
+.kit-toggle { display: flex; align-items: center; justify-content: center; gap: .4em; background: #d3f5f1; }
+.kit-toggle svg { width: 1.55em; height: 1.4em; }
+.levels-view .loadout-bar {
+  display: flex;
+  flex-direction: column;
+  flex-wrap: nowrap;
+  justify-content: safe center;
+  background: #d7f3ee;
+  margin: 0;
+  padding: 2%;
+  overflow-y: auto;
+}
+.levels-view [hidden] { display: none !important; }
+.loadout-label { color: var(--ink); font: 26px/1 var(--display); letter-spacing: 0; text-transform: none; }
+.kit-hint { font-size: 14px; }
+.loadout-chips {
+  flex: 0 0 auto;
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(7px, 1.4dvh, 16px);
+}
+.loadout-chips .loadout-chip {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  justify-items: start;
+  gap: 3px 8px;
+  border-radius: 14px;
+  padding: clamp(8px, 2dvh, 24px) 6%;
+}
+.loadout-chip-icon { grid-row: span 2; }
+.loadout-chip-icon, .loadout-chip-icon svg { width: clamp(30px, 4vw, 60px); height: auto; }
+.loadout-chip-text b { font: clamp(17px, 1.7vw, 24px)/1 var(--display); }
+.loadout-chip::after { content: attr(data-note); font: 800 13px/1.15 var(--body); }
+.loadout-chip.is-spot.is-power-locked { opacity: 1; color: #624c42; }
+@media (max-width: 980px), (max-height: 660px) {
+  .levels-rank-title { display: none; }
+  .levels-view { grid-template-columns: 1.5fr minmax(248px, 1fr); }
+  .level-card-sub { display: none; }
+  .poster-frame { height: 17dvh; }
+  .mode-btn { padding: 3px; gap: 2px; }
+  .mode-btn-title { font-size: 13px; }
+  .level-mod-btn { min-height: 33px; font-size: 15px; }
+  .kit-hint, .loadout-chip::after { font-size: 12px; }
+  .loadout-chip-icon, .loadout-chip-icon svg { width: 27px; }
+}
+@keyframes marker-bob { to { transform: translateY(-4px); } }
+
+/* Waivers can be combined. Keep all options in view while the banner updates. */
+[data-view=challenges] .pause-panel { width: min(870px, 94vw); }
+.challenges { display: flex; gap: clamp(8px, 1.4vw, 18px); }
+.challenge {
+  flex: 1;
+  flex-direction: column;
+  margin: 0;
+  text-align: center;
+  padding: 20px 12px;
+}
+.challenge-icon { width: 76px; height: 76px; border: 0; box-shadow: none; background: none; }
+.challenge-icon svg { width: 100%; height: 100%; }
+.challenge-copy b { font-size: 24px; }
+.challenge-copy small { margin-top: 8px; font-size: 15px; }
+.challenge:not(.is-active):nth-of-type(1) { background: #ffe2cf; }
+.challenge:not(.is-active):nth-of-type(2) { background: #cceffd; }
+.challenge:not(.is-active):nth-of-type(3) { background: #e6ddff; }
+.challenge-state { color: #595040; border-color: currentColor; }
+.challenge-banner-sub { align-items: center; }
+.challenge-view .pause-buttons { margin-bottom: 0; }
+@media (max-height: 540px) {
+  [data-view=challenges] .pause-panel { padding: 8px 12px 12px; }
+  [data-view=challenges] .pause-title { margin-bottom: 5px; font-size: 22px; }
+  .challenge-banner { padding: 10px 7px 4px; gap: 2px; }
+  .challenge-banner-top, .challenge-banner-sub { gap: 4px; }
+  .challenge-status { font-size: 11px; }
+  .challenge { padding: 5px; gap: 4px; }
+  .challenge-icon { width: 33px; height: 33px; }
+  .challenge-copy b { font-size: 17px; }
+  .challenge-copy small { font-size: 12px; margin-top: 2px; }
+  .challenge-state { padding: 3px; font-size: 11px; }
+  .challenge-view .pause-buttons { margin-top: 10px; }
+  .challenge-view .pause-action { min-height: 34px; font-size: 17px; }
+}
+
+/* Align the selected mountain, rules and challenges with the edges of the chart. */
+.expedition-details {
+  grid-template-rows: minmax(max-content, 1fr) auto auto;
+  gap: clamp(8px, 1.5dvh, 16px);
+  align-content: stretch;
+  padding: 0 3px 3px;
+}
+.level-list, .level-card { display: flex; flex-direction: column; min-width: 0; }
+.level-card { flex: 1; padding: 0; }
+.level-card .poster-frame { flex: 1; height: auto; min-height: 75px; position: relative; }
+.level-card .mountain-poster { position: absolute; inset: 0; }
+.level-card-head { display: flex; align-items: center; gap: 10px; margin: 13px 16px 6px; text-align: left; }
+.trail-number {
+  display: inline-grid;
+  place-items: center;
+  color: #fff9dc;
+  background: #963721;
+  height: 1.8em;
+  width: 1.8em;
+  border-radius: 50%;
+  font: 18px/1 var(--display);
+  transform: rotate(-6deg);
+}
+.level-card-sub { text-align: left; margin: 0 16px 12px; color: #514437; }
+.level-card-meta { justify-content: start; gap: 5px; margin: 0 16px 12px; }
+.level-card-meta .level-danger { margin-left: auto; }
+.level-card-meta .level-meta-sep:has(+ .level-danger) { display: none; }
+.level-card-meta .danger-pip { height: 15px; width: 10px; }
+.level-best {
+  display: block;
+  background: #ffedac;
+  padding: 8px;
+  border-top: 2px dashed #c69951;
+  color: #6d3c18;
+}
+.is-completed .level-best { background: #dff2be; }
+.is-locked .level-best { background: #ffe1cc; }
+.level-medal-ladder { margin-block: 5px; }
+.mode-bar { display: grid; gap: 8px; grid-template-columns: 1fr; }
+.mode-toggle, .official-toggle {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  width: 100%;
+  gap: 8px;
+  border: 0;
+  padding: 0;
+  background: none;
+  box-shadow: none;
+}
+.mode-toggle .mode-btn, .official-btn {
+  justify-content: center;
+  padding: 9px 4px;
+  border: 2px solid var(--ink);
+  border-radius: 13px;
+  background: #fffaf0;
+  box-shadow: 0 2px var(--ink);
+}
+.mode-toggle .mode-btn.is-selected[data-mode=casual] { background: #d4efad; box-shadow: 0 2px var(--ink); }
+.mode-btn-copy { display: grid; gap: 3px; }
+.mode-btn-icon, .mode-btn-icon .mode-emblem { width: 26px; height: 26px; }
+.mode-hint { font: 800 12px/1.1 var(--body); }
+.mode-toggle .mode-btn:disabled { opacity: .78; background: #ece2cc; color: #503e29; }
+.mode-lock-icon:not([hidden]) { position: absolute; top: -7px; right: -2px; font-size: 15px; }
+.sprint-mode-options { margin: 0; }
+.level-modifiers { gap: 7px; }
+.level-mod-btn { width: 100%; justify-content: space-between; padding: 8px 18px; background: #fff9e8; border-radius: 12px; }
+.level-mod-btn::after { font: 22px/.9 var(--display); }
+.level-modifiers.is-official-sprint { background: #ffe4ad; border-radius: 8px; padding: 6px; }
+[data-view=levels][data-mode=sprint] .level-card-sub { display: none; }
+@media (max-height: 700px), (max-width: 980px) {
+  .level-card-head { margin: 8px 10px 4px; gap: 6px; }
+  .level-card-name { font-size: 22px; }
+  .trail-number { font-size: 14px; }
+  .level-card-meta { margin: 0 10px 6px; }
+  .level-best { padding: 5px; }
+  .mode-btn-icon { display: none; }
+  .mode-toggle .mode-btn, .official-btn { padding-block: 5px; }
+  .level-mod-btn { padding: 5px 12px; }
+  .mode-hint { font-size: 10px; }
+}
+@media (max-height: 540px), (max-width: 760px) {
+  [data-view=levels] .pause-panel { width: 94vw; height: 92dvh; padding: 6px 10px 9px; }
+  [data-view=levels] .panel-clip, .poster-frame, .mode-btn-icon, .official-btn-icon { display: none; }
+  [data-view=levels] .pause-title { font-size: 23px; margin-bottom: 5px; }
+  .levels-view { grid-template-columns: 1fr minmax(212px, 36%); gap: 7px; }
+  .levels-rank-pill { bottom: calc(100% + 5px); }
+  .expedition-details { gap: 6px; padding: 0 1px 4px; }
+  .level-card { padding: 5px 1px; border-width: 2px; justify-content: center; }
+  .level-card-head { justify-content: center; margin: 5px 2px; flex: 1; }
+  .level-card-foot { margin-top: 0; }
+  .level-card-name { font-size: 18px; }
+  .level-card-meta { justify-content: center; margin: 0 2px 5px; gap: 2px; }
+  .level-card-meta .level-danger { margin-left: 4px; }
+  .level-card-meta .danger-pip { width: 6px; height: 10px; }
+  .level-card-meta .level-danger-label, .mode-hint { display: none; }
+  .level-card-meta, .level-best, .level-medal-pip { font-size: 11px; }
+  .level-dot { font-size: clamp(10px, 1.7vw, 14px); min-height: 32px; }
+  .level-dot.is-selected::after { display: none; }
+  .levels-view .pause-action { min-height: 38px; padding: 3px 9px; font-size: 16px; }
+  .loadout-label { display: none; }
+  .loadout-chips .loadout-chip { padding: 5px; gap: 2px; border-width: 1px; }
+  .loadout-chip-text b { font-size: 14px; }
+  .loadout-chip::after { font-size: 10px; }
+  .loadout-chip-icon, .loadout-chip-icon svg { width: 20px; }
+  .mode-bar { gap: 5px; }
+  .mode-toggle, .official-toggle { gap: 4px; }
+  .mode-btn { min-height: 29px; }
+  .mode-toggle .mode-btn { padding: 4px 1px; }
+  .mode-lock-icon:not([hidden]) { font-size: 11px; }
+  .level-medal-ladder { margin: 2px; display: grid; grid-template-columns: 1fr 1fr; }
+  .level-best { padding: 3px; }
+  .level-modifiers.is-official-sprint { padding: 1px; }
+}
+/* Stack the map above the dossier on narrow portrait screens so the 4:3 chart never crushes vertically. */
+@media (max-width: 680px) and (orientation: portrait) {
+  .levels-view {
+    grid-template-columns: 1fr;
+    grid-template-rows: minmax(190px, 1fr) auto auto;
+    grid-template-areas: "map" "info" "actions";
+  }
+  .level-dot { font-size: clamp(10px, 2.8vw, 13px); min-height: 28px; }
+}
+@media (max-height: 350px) {
+  .levels-view .loadout-bar { padding: 4px; gap: 4px; }
+  .loadout-chips { gap: 4px; }
+  .loadout-chips .loadout-chip { padding: 3px; }
+  .challenge-icon { width: 24px; height: 24px; }
+  .challenge-copy small { font-size: 11px; }
+  .challenge-banner { margin-bottom: 5px; }
+  .level-card-meta, .level-best, .level-medal-pip { font-size: 10px; }
+  .expedition-details { gap: 4px; }
+  .level-card-head { margin: 1px; }
+  .level-card-meta { margin-bottom: 2px; }
+  .level-card-name { font-size: 17px; }
+  .level-card { padding: 2px; }
+  .mode-toggle .mode-btn, .official-btn { min-height: 26px; padding: 2px; }
+  .mode-btn-title { font-size: 12px; }
+  .level-modifiers { font-size: 12px; }
+  .level-modifiers.is-official-sprint { padding: 0; }
 }

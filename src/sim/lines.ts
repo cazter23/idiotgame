@@ -23,13 +23,17 @@ export const LINES = {
     beehive: ['HONEY!!', 'ooh... honey!!', 'STICKY SNACK!!', 'FREE HONEY!!'],
     chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
     boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
-    snowball: ['GIANT SNOWMAN!!', 'SNOW HUG!!', 'BIG SNOWBALL!!', 'FROSTY BALL!!'],
-    geyser: ['WARM BUBBLES!!', 'HOT TUB!!', 'STEAMY!!', 'TOASTY HOLE!!'],
+    snowball: ['GIANT SNOWMAN!!', 'BUILD A SNOWMAN!!', 'FROSTY FRIEND!!', 'SNOW HUG!!'],
+    geyser: ['HAND WARMER!!', 'ooh cozy steam!!', 'STEAM FACIAL!!', 'TOASTY VENT!!'],
     storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
-    chomper: ['ooh free snack!!', 'SHINY BERRY!!', 'SNACK TIME!!', 'YUM BERRY!!'],
-    lava: ['WARM SOUP!!', 'ooh spicy soup!!', 'HOT TUB!!', 'ORANGE POOL!!'],
-    lavaBomb: ['HOT BALL!!', 'SPICY ROCK!!', 'GLOWING BALL!!', 'CATCH!!'],
+    chomper: ['FREE SAMPLE!!', 'ooh free berry!!', 'SNACK TIME!!', 'YUM BERRY!!'],
+    lava: ['SPICY SOUP!!', 'ooh forbidden soup!!', 'ORANGE CHILI!!', 'SOUP TIME!!'],
+    lavaBomb: ['POP FLY!!', 'OUTFIELD CATCH!!', 'i got it!!', 'FLY BALL!!'],
     crumbleBridge: ['NEAT BRIDGE!!', 'SHAKY ROCKS!!', 'ooh... wobbly!'],
+    sunPendulum: ['GIANT SWING!!', 'PLAYGROUND!!', 'BIG GOLD SWING!!', 'PUSH ME!!'],
+    solarPrism: ['ooh free tan!!', 'BEACH BEAM!!', 'WARM SUNSPOT!!', 'TANNING TIME!!'],
+    dustDevil: ['CARNIVAL RIDE!!', 'FREE TORNADO!!', 'SPIN ME!!', 'WHOOSH RIDE!!'],
+    quicksand: ['BURIED TREASURE!!', 'ooh golden handle!!', 'FINDERS KEEPERS!!', 'STUCK LOOT!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Over and over while he goes for it. */
@@ -40,13 +44,17 @@ export const LINES = {
     beehive: ['honey honey honey', 'yum yum!!', 'gimme honey!!', 'poke poke!!'],
     chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
     boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
-    snowball: ['hug the snowman!!', 'frosty friend!!', 'roll with me!!', 'big chilly hug!!'],
-    geyser: ['warm hands!!', 'ooh bubbles!!', 'cozy steam!!', 'jacuzzi time!!'],
+    snowball: ['pat pat snowman!!', 'frosty friend!!', 'needs a carrot!!', 'big chilly hug!!'],
+    geyser: ['warm hands!!', 'toasty fingers!!', 'ooh steamy!!', 'nice sauna!!'],
     storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
-    chomper: ['berry berry berry', 'free snack!!', 'yum yum!!', 'nice plant!!'],
-    lava: ['spicy soup!!', 'dip a toe!!', 'so warm!!', 'hot tub time!!'],
-    lavaBomb: ['hot ball!!', 'i got it!!', 'catch catch!!', 'spicy ball!!'],
+    chomper: ['free sample!!', 'berry berry berry', 'nibbles!!', 'nice salad!!'],
+    lava: ['just one toe!!', 'test the soup!!', 'ooh spicy!!', 'tastes warm!!'],
+    lavaBomb: ['i got it!! i got it!!', 'pop fly!!', 'back back back!!', 'glove ready!!'],
     crumbleBridge: ['tip toe!!', 'wobbly bridge!!', 'neat rocks!!'],
+    sunPendulum: ['swing time!!', 'lemme grab on!!', 'my turn!!'],
+    solarPrism: ['so relaxing!!', 'getting bronze!!', 'crisping nicely'],
+    dustDevil: ['spinny ride!!', 'wheee carnival!!', 'arms out!!', 'swirl me!!'],
+    quicksand: ['ALMOST GOT IT!!', 'pull pull pull!!', 'my treasure!!', 'heavy spoon!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Diving into the pond. */
@@ -71,6 +79,10 @@ export const LINES = {
     lava: ['aww. too hot', 'bye soup'],
     lavaBomb: ['aww. hot ball gone', 'where spicy ball go'],
     crumbleBridge: ['huh? bridge gone'],
+    sunPendulum: ['clock stopped!!', 'neat gold bridge!!'],
+    solarPrism: ['ooh nice shade!!', 'sun took a break'],
+    dustDevil: ['aww. sand stopped', 'where swirl go'],
+    quicksand: ['ooh solid floor!!', 'sand got crunchy'],
   } as Partial<Record<HazardKind, Pool>>,
   goneAny: ['huh?', 'aww.'],
   /** The lightning hit something next to him instead: the bang knocks the sparkles out of his head. */
@@ -85,6 +97,22 @@ export const LINES = {
   snowballBonk: ['aww chilly', 'brrr!!', 'hey!! cold!!', 'snow boop!!'],
   /** A geyser blasted a plugged sky boulder into orbit. */
   corkPop: ['WHOA!!', 'rock flew!!', 'bye rock!!'],
+  /** Muffled shouting while rolled inside a Growing Snowball. */
+  snowballTrapped: ['mffph!! cold!!', 'too much snow!!', 'rolling!! rolling!!', 'i am a snowball!!'],
+  /** Balancing wildly atop an erupting Hot-Spring Geyser plume. */
+  geyserRide: ['WHOA FOUNTAIN!!', 'tall water!!', 'so high!!', 'wobbly jet!!'],
+  /** Snagged by a Chomper Plant vine tongue in a tug-of-war. */
+  chomperTug: ['HEY MY PACK!!', 'bad salad!! let go!!', 'not a snack!!', 'hey!! my beanie!!'],
+  /** Testing the lava rim with one tentative boot. */
+  lavaToeDip: ['just one toe!!', 'ooh warm rim!!', 'test the soup!!'],
+  /** Clinging joyfully to a swinging Sun-Dial Pendulum. */
+  pendulumCling: ['HIGHER!! HIGHER!!', 'BEST SWING EVER!!', 'wheee!! push me!!'],
+  /** Popped free from Quicksand onto a Chrono crust with treasure! */
+  quicksandPop: ['GOT IT!! ZOOM!!', 'crunchy floor!!', 'treasure time!!'],
+  /** Stepping onto a sizzling landed Lava Bomb puddle. */
+  hotFoot: ['HOT HOT HOT!!', 'OW!! MY BOOTS!!', 'SPICY FLOOR!!', 'TOASTY TOES!!'],
+  /** Snapped out of a Solar Prism sunbathing trance by an Eclipse shadow. */
+  solarShade: ['aww shade :(', 'my tan!!', 'who turned off sun'],
 
   /** One of your powers moved him and he's fine: he's delighted. */
   thanks: {
@@ -93,6 +121,7 @@ export const LINES = {
     boulder: ['rock from the sky!!', "it's raining rocks", 'cool rock', 'did the sky drop that'],
     nimbus: ['boing!!', 'squishy cloud!!', 'i bounced!!', 'fluffy sky!!', 'wheee boing!!'],
     tether: ['wheee swing!!', 'shiny vine!!', 'i am a monkey!!', 'zip zip!!', 'halo swing!!'],
+    chrono: ['ooh time bubble!!', 'EVERYTHING STOPPED!!', 'shiny clock dome!!', 'zoom zoom!!'],
   } as Record<PowerKind, Pool>,
 
   /** Back from the dead, by how he died last. */
@@ -109,6 +138,9 @@ export const LINES = {
     stung: ['ow. bumpy. hi!', 'bees are mean', 'hi! (no honey?)', 'ow. itchy. hi!'],
     toasted: ['ow. toasty. hi!', 'soup was too hot', 'hi! my boots smell burnt'],
     chomped: ['ow. soggy. hi!', 'plant was hungry', 'hi! (still want berry)'],
+    quicksunk: ['phooey. sandy. hi!', 'sand was deep. hi!', 'got sand in my beanie'],
+    scorched: ['crispy. hi!', 'beam was bright. hi!', 'got a 3-second tan'],
+    gonged: ['my ears are ringing. hi!', 'BONG!! hi!', 'did a big bell hit me'],
   } as Record<DeathKind, Pool>,
   /** Back from the dead for about the fifth time. */
   respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
@@ -179,6 +211,7 @@ export const SHRINE_NAMES: Record<PowerKind, Pool> = {
   boulder: ['a rock that fell from the sky', "the sky's spare rock", 'Lord Pebble of the Heavens', 'the ceiling'],
   nimbus: ['the squishy sky', 'the big marshmallow', 'boing god', 'the fluffy trampoline'],
   tether: ['the shiny sky vine', 'Saint Swingy', 'the golden yoink', 'Captain Halo Rope'],
+  chrono: ['the magic pause button', 'Lord Clock-Dome', 'Big Shiny Hourglass', 'the time snowglobe'],
 };
 
 /** How each death is described on the death card. */
@@ -226,6 +259,25 @@ export const CAUSES = {
     'Hugged a falling lump of magma.',
     'Caught a volcanic meatball with his face.',
   ],
+  quicksunk: [
+    'Mistook a quicksand pit for a luxury spa.',
+    'Sank steadily while insisting it felt cozy.',
+    'Became a permanent desert landmark.',
+  ],
+  sunPendulum: [
+    'Timed a 3,000-year-old pendulum with his face.',
+    'Tried to high-five a solid gold sun-disc.',
+    'Became the second hand on an ancient clock.',
+  ],
+  solarPrism: [
+    'Stood directly in an ancient solar laser for a quick tan.',
+    'Tried to sunbathe in a focused temple death-ray.',
+    'Discovered the sun-mirror works very well.',
+  ],
+  dustDevil: [
+    'Walked briskly into a swirling sand tornado.',
+    'Took an unscheduled sightseeing flight via dust devil.',
+  ],
   /** Your powers. */
   yours: {
     gust: [
@@ -244,6 +296,10 @@ export const CAUSES = {
       'Swung Gary straight into the cliff. (That was you.)',
       'Tarzan-swung directly into solid basalt. (That was you.)',
       'Learned the hard way that halos have no brakes. (That was you.)',
+    ],
+    chrono: [
+      'Unfroze a projectile straight into Gary. (That was you.)',
+      'Learned that banked kinetic energy has consequences. (That was you.)',
     ],
     /** A rock from the sky landing right on him. */
     /** Lifted up on your pillar under the storm cloud. */

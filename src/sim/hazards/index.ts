@@ -14,6 +14,13 @@ import { CHOMPER_TYPE } from './chomper';
 import { LAVA_PIT_TYPE } from './lava-pit';
 import { LAVA_BOMB_TYPE } from './lava-bomb';
 import { CRUMBLE_BRIDGE_TYPE } from './crumble-bridge';
+import { MOVING_PLATFORM_TYPE } from './moving-platform';
+import { SUN_PENDULUM_TYPE } from './sun-pendulum';
+import { SOLAR_PRISM_TYPE } from './solar-prism';
+import { UPDRAFT_TYPE } from './updraft';
+import { MUSHROOM_TYPE } from './mushroom';
+import { DUST_DEVIL_TYPE } from './dust-devil';
+import { QUICKSAND_TYPE } from './quicksand';
 import { STORM_TYPE } from './storm';
 
 export * from './hazard';
@@ -29,6 +36,13 @@ export { ChomperPlant, type ChomperState } from './chomper';
 export { LavaPit } from './lava-pit';
 export { LavaVent, LavaBomb } from './lava-bomb';
 export { CrumbleBridge, type BridgeState } from './crumble-bridge';
+export { MovingPlatform } from './moving-platform';
+export { SunPendulum } from './sun-pendulum';
+export { SolarPrism } from './solar-prism';
+export { ThermalUpdraft } from './updraft';
+export { BounceMushroom } from './mushroom';
+export { DustDevil } from './dust-devil';
+export { QuicksandPit } from './quicksand';
 export { StormCloud } from './storm';
 
 /** Every kind of hazard. The Sim builds the level's hazards in this order, so their ids and update order follow it. */
@@ -45,5 +59,12 @@ export const HAZARD_TYPES: readonly HazardType[] = [
   LAVA_PIT_TYPE,
   LAVA_BOMB_TYPE,
   CRUMBLE_BRIDGE_TYPE,
+  MOVING_PLATFORM_TYPE,
+  SUN_PENDULUM_TYPE,
+  SOLAR_PRISM_TYPE,
+  UPDRAFT_TYPE,
+  MUSHROOM_TYPE,
+  DUST_DEVIL_TYPE,
+  QUICKSAND_TYPE,
   STORM_TYPE,
 ];

@@ -29,6 +29,9 @@ export const DEATH_KINDS: readonly DeathKind[] = [
   'stung',
   'toasted',
   'chomped',
+  'quicksunk',
+  'scorched',
+  'gonged',
 ];
 
 type ClockKey = 'zero' | 'deity' | 'gold' | 'silver' | 'bronze' | 'dusk';
@@ -414,15 +417,22 @@ export class DebugTools {
 
     const utilRow = el('div', 'debug-pills debug-util-row', actions);
     action(utilRow, 'sliders', 'Open Tuning', () => this.openTune());
+    if (opts.career) {
+      const career = opts.career;
+      action(utilRow, 'trophy', 'Unlock All', () => {
+        career.unlockAll();
+        this.status('All mountains, powers, Sprint, R8 & Locker unlocked');
+      });
+    }
     action(utilRow, 'trash', 'Clear Records', () => this.clearRecords());
     action(utilRow, 'camera', 'Copy Snapshot', () => this.copySnapshot());
     this.statusEl = el('div', 'debug-status', actions);
     this.statusEl.textContent = 'Sky console ready';
 
-    // 4) Locker (cosmetic previews do not change physics; Unlock All / +250 ★ are already debug-tainted).
+    // 4) Career & Locker (cosmetic previews do not change physics; Unlock All / +250 ★ are already debug-tainted).
     if (opts.career) {
       const career = opts.career;
-      const wardrobe = section(this.drawer, 'Locker', 'sparkles', 'wardrobe', false);
+      const wardrobe = section(this.drawer, 'Career & Locker', 'sparkles', 'wardrobe', false);
       const skinRow = el('div', 'debug-row', wardrobe);
       el('span', 'debug-label', skinRow).textContent = 'Gary skin';
       const skinSelect = el('select', 'debug-select', skinRow);
@@ -450,13 +460,13 @@ export class DebugTools {
       const unlock = iconButton(careerButtons, 'debug-btn', 'trophy', 'Unlock all');
       unlock.addEventListener('click', () => {
         career.unlockAll();
-        this.status('All Locker items & Citations unlocked');
+        this.status('All mountains, powers, Sprint, R8 & Locker unlocked');
       });
-      const reset = iconButton(careerButtons, 'debug-btn debug-btn-danger', 'trash', 'Reset locker');
+      const reset = iconButton(careerButtons, 'debug-btn debug-btn-danger', 'trash', 'Reset career');
       reset.addEventListener('click', () => {
         career.reset();
         skinSelect.value = 'classic';
-        this.status('Locker and Citations reset');
+        this.status('Career, progression & Locker reset');
       });
     }
 

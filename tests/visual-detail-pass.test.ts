@@ -94,6 +94,14 @@ test('every theme declares visual identity traits, and volcanic/jungle props res
       tree: 'palm',
       wildlife: 'fireflies',
     },
+    'desert-mirage': {
+      panorama: 'desert',
+      cliff: 'desert',
+      backdrop: 'desert',
+      waterfall: 'water',
+      tree: 'palm',
+      wildlife: 'none',
+    },
   };
   for (const id of Object.keys(expected) as LevelVisualTheme[]) {
     const p = THEMES[id];

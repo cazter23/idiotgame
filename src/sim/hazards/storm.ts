@@ -78,6 +78,15 @@ export class StormCloud implements Hazard {
   }
 
   update(now: number) {
+    const c = this.centre;
+    if (
+      this.ctx.powers.isPointInChrono(c.x, c.y) ||
+      this.ctx.powers.isPointInChrono(this.def.x, this.ctx.terrain.heightAt(this.def.x) - 30)
+    ) {
+      if (this.calmUntil > now) this.calmUntil += TICK_MS;
+      if (this.scatteredUntil > now) this.scatteredUntil += TICK_MS;
+      return;
+    }
     const g = this.ctx.gary;
     // It only charges while he's under it on purpose, arms up. Push him out from under it and it starts over.
     if (g.state !== 'obsess' || g.target !== this || !this.under(g) || !this.alluring(now)) {

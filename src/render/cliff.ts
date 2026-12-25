@@ -837,6 +837,55 @@ function paintVolcanicRidge(random: () => number): THREE.CanvasTexture {
   return toTex(canvas);
 }
 
+/** Desert sandstone stratified layers: warm ochre, terracotta bands, wind-carved fractures, and golden sand flecks. */
+function paintDesert(random: () => number, deep: boolean): THREE.CanvasTexture {
+  const { canvas, c } = makeCanvas();
+  const shade = c.createLinearGradient(0, 0, 0, TEX_H);
+  shade.addColorStop(0, deep ? '#5e2c1ef0' : '#6c3622eb');
+  shade.addColorStop(0.16, deep ? '#823f2454' : '#944f2c48');
+  shade.addColorStop(0.35, '#ffe0a224');
+  shade.addColorStop(0.84, '#4c241c64');
+  shade.addColorStop(1, '#3d1d1700');
+  c.fillStyle = shade;
+  c.fillRect(0, 0, TEX_W, TEX_H);
+
+  // Horizontal stratified sandstone sediment bands.
+  const bands = deep
+    ? ['#6c321f58', '#e6a86832', '#823c244e', '#f2c87e2c', '#57261948']
+    : ['#7d402652', '#f2c07a34', '#944f2d48', '#ffe0a02c', '#69321e44'];
+  for (let i = 0; i < bands.length; i++) {
+    c.fillStyle = bands[i];
+    c.beginPath();
+    for (const side of [0, 1]) {
+      for (let j = 0; j <= 56; j++) {
+        const x = (side ? 56 - j : j) * (TEX_W / 56);
+        const p = (x * Math.PI * 2) / TEX_W;
+        const y = 52 + i * 82 + 12 * Math.sin(p * 3 + i * 0.9) + 5 * Math.cos(p * 8 - i) + side * (22 + i * 5);
+        if (side === 0 && j === 0) c.moveTo(x, y);
+        else c.lineTo(x, y);
+      }
+    }
+    c.closePath();
+    c.fill();
+  }
+
+  // Wind-eroded sandstone flecks & subtle desert pebbles.
+  for (let i = 0; i < 320; i++) {
+    const r = 2 + random() ** 3 * 16;
+    const x = random() * TEX_W;
+    const y = 32 + random() * 410;
+    const fill = random() < 0.55 ? '#59291944' : '#ffe3a83a';
+    for (const ox of OFFSETS) {
+      if (x + ox < -r - 8 || x + ox > TEX_W + r + 8) continue;
+      c.fillStyle = fill;
+      c.beginPath();
+      c.ellipse(x + ox, y, r * 1.4, r * 0.45, (random() - 0.5) * 0.2, 0, Math.PI * 2);
+      c.fill();
+    }
+  }
+  return toTex(canvas);
+}
+
 /**
  * A biome-blended repeating print mapped by distance below the turf. The top stays
  * attached to the hillside through slope changes, transitions smoothly between
@@ -860,6 +909,12 @@ function getCliffTextures(cliffStyle: CliffStyle, random: () => number): CliffTr
         meadowTex: paintVolcanicMeadow(seededRng(seed + 21)),
         alpineTex: paintVolcanicAlpine(seededRng(seed + 22)),
         ridgeTex: paintVolcanicRidge(seededRng(seed + 23)),
+      };
+    } else if (cliffStyle === 'desert') {
+      cached = {
+        meadowTex: paintDesert(seededRng(seed + 31), false),
+        alpineTex: paintDesert(seededRng(seed + 32), true),
+        ridgeTex: paintDesert(seededRng(seed + 33), false),
       };
     } else {
       cached = {

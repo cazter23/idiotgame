@@ -1,12 +1,12 @@
 import Matter from 'matter-js';
-import { GARY, GEYSER, POWERS, SYNERGY } from '../config';
+import { GARY, GEYSER, POWERS, SYNERGY, TICK_MS } from '../config';
 import type { GeyserDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { LINES } from '../lines';
 import { RollingBoulder } from './boulder';
 import { GrowingSnowball } from './snowball';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering, type TrapReleaseReason } from './hazard';
 
 export type GeyserPhase = 'idle' | 'rumble' | 'erupt';
 
@@ -25,7 +25,8 @@ export type GeyserPhase = 'idle' | 'rumble' | 'erupt';
 export class HotSpringGeyser implements Hazard {
   readonly kind = 'geyser';
   readonly id = nextHazardId();
-  readonly lureText = 'WARM BUBBLES!!';
+  readonly lureText = 'HAND WARMER!!';
+  readonly noticeStyle = 'crouch' as const;
   get lureRadius() {
     return GEYSER.lureRadius;
   }
@@ -40,12 +41,16 @@ export class HotSpringGeyser implements Hazard {
   capped = false;
   /** True while a Sky Boulder is plugging the vent just before Cork Pop. */
   plugged = false;
+  /** True while Gary is balancing wildly atop the erupting steam-water plume. */
+  ridingGary = false;
+  private rideStartedAt = 0;
 
   private lastLaunchAt = -1e9;
   private suppressedUntil = 0;
   private pluggedBoulder: RollingBoulder | null = null;
   private pluggedAt = 0;
   private lastEruptCycle = -1;
+  private pausedMs = 0;
   /** Sky boulders already launched by this geyser, so a flying boulder is never re-grabbed on the next tick. */
   private poppedIds = new Set<number>();
 
@@ -79,9 +84,33 @@ export class HotSpringGeyser implements Hazard {
     return Math.abs(x - this.def.x) <= GEYSER.ventHalfWidth + padX && y <= gy + 16 && y >= gy - GEYSER.jetHeight;
   }
 
+  obsessSteering(g: Gary): ObsessSteering {
+    if (Math.abs(g.x - this.def.x) < GEYSER.underRange) {
+      return { mode: 'stop', act: 'warmHands' };
+    }
+    return { mode: 'default', act: 'warmHands' };
+  }
+
   obsess(g: Gary): boolean {
     // Gary trots right over the vent to warm his hands!
     return Math.abs(g.x - this.def.x) < GEYSER.underRange;
+  }
+
+  releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
+    if (!this.ridingGary) return;
+    this.ridingGary = false;
+    this.lastLaunchAt = now;
+    const g = this.ctx.gary;
+    if (g.trap?.hazardId === this.id) g.clearTrap();
+    if (reason === 'gust' && g.alive && dir) {
+      const vx = Math.max(5.2, dir.x * 1.15);
+      const vy = Math.min(-4.2, dir.y * 0.55);
+      Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 420);
+      g.lastGodTouchAt = now;
+      g.lastGodTouchKind = 'gust';
+    }
+    return true;
   }
 
   threatens(g: Gary): boolean {
@@ -102,6 +131,12 @@ export class HotSpringGeyser implements Hazard {
   }
 
   update(now: number) {
+    if (this.ctx.powers.isPointInChrono(this.def.x, this.groundY - 24)) {
+      this.pausedMs += TICK_MS;
+      if (this.suppressedUntil > now) this.suppressedUntil += TICK_MS;
+      if (this.pluggedBoulder) this.pluggedAt += TICK_MS;
+      return;
+    }
     const period = Math.max(2500, this.def.periodMs ?? GEYSER.periodMs);
     const telegraph = Math.max(1200, this.def.telegraphMs ?? GEYSER.telegraphMs);
     const erupt = Math.max(400, this.def.eruptMs ?? GEYSER.eruptMs);
@@ -125,8 +160,9 @@ export class HotSpringGeyser implements Hazard {
     // Check if a Sky Boulder is plugging the vent for Cork Pop!
     this.checkCorkPlug(now);
 
-    const t = (((now + offset) % period) + period) % period;
-    const cycleIndex = Math.floor((now + offset) / period);
+    const effectiveNow = now - this.pausedMs;
+    const t = (((effectiveNow + offset) % period) + period) % period;
+    const cycleIndex = Math.floor((effectiveNow + offset) / period);
     const prevPhase = this.phase;
 
     if (t < idle) {
@@ -157,9 +193,26 @@ export class HotSpringGeyser implements Hazard {
       return;
     }
 
-    if (this.capped || this.phase !== 'erupt') return;
+    if (this.capped || this.phase !== 'erupt') {
+      if (this.ridingGary) this.finishFountainRide(now);
+      return;
+    }
 
     this.blastBodies(now);
+  }
+
+  private finishFountainRide(now: number) {
+    this.ridingGary = false;
+    this.lastLaunchAt = now;
+    const g = this.ctx.gary;
+    if (g.trap?.hazardId === this.id) g.clearTrap();
+    if (!g.alive) return;
+    g.lastGodTouchAt = -1e9;
+    g.lastGodTouchKind = '';
+    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 180);
+    g.lastGroundAt = -1e9;
+    Matter.Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, GEYSER.launchVx), y: -5.2 });
+    g.daze(now, true);
   }
 
   private checkCorkPlug(now: number) {
@@ -200,19 +253,46 @@ export class HotSpringGeyser implements Hazard {
 
   private blastBodies(now: number) {
     const g = this.ctx.gary;
-    if (g.alive && !g.inRespawnProtection(now) && this.overVent(g.x, g.y, GARY.radius * 0.6)) {
-      if (now - this.lastLaunchAt >= 320) {
+    if (this.ridingGary) {
+      if (!g.alive || g.trap?.hazardId !== this.id) {
+        this.ridingGary = false;
+      } else {
+        const elapsed = now - this.rideStartedAt;
+        const progress = Math.min(1, elapsed / Math.max(200, GEYSER.rideMs));
+        g.trap.progress = progress;
+        const peakY = this.groundY - GEYSER.jetHeight * GEYSER.rideHeightRatio;
+        if (elapsed < 280 && g.y > peakY + 12) {
+          // Rapid fountain lift up the water column (preserves punchy upward velocity).
+          Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.55, y: -GEYSER.launchVy * 0.68 });
+        } else {
+          // Bob wildly atop the crest of the water jet until released!
+          const wobbleX = Math.sin(elapsed * 0.022) * 14;
+          const bobY = peakY + Math.sin(elapsed * 0.03) * 10;
+          Matter.Body.setPosition(g.body, {
+            x: g.x + (this.def.x + wobbleX - g.x) * 0.18 + GEYSER.launchVx * 0.12,
+            y: g.y + (bobY - g.y) * 0.35,
+          });
+          Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.6, y: -1.2 });
+        }
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 160);
+        g.lastGroundAt = -1e9;
+        if (progress >= 1) this.finishFountainRide(now);
+      }
+    } else if (g.alive && !g.inRespawnProtection(now) && this.overVent(g.x, g.y, GARY.radius * 0.6)) {
+      if (now - this.lastLaunchAt >= 480) {
         this.lastLaunchAt = now;
+        this.ridingGary = true;
+        this.rideStartedAt = now;
         // Geyser caused this launch, so an earlier god touch must not be blamed if he splats.
         g.lastGodTouchAt = -1e9;
         g.lastGodTouchKind = '';
-        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 160);
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
         g.lastGroundAt = -1e9;
         g.onIce = false;
         g.surfingUntil = 0;
-        const vx = Math.max(g.body.velocity.x, 0) * 0.5 + GEYSER.launchVx;
-        Matter.Body.setVelocity(g.body, { x: vx, y: -GEYSER.launchVy });
-        g.daze(now, true);
+        g.setTrap({ kind: 'geyserPlume', hazardId: this.id, startedAt: now, progress: 0 });
+        Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.6, y: -GEYSER.launchVy * 0.72 });
+        g.say(g.line(LINES.geyserRide), 1000, 'babble');
       }
     }
 
@@ -233,10 +313,13 @@ export class HotSpringGeyser implements Hazard {
     this.phaseProgress = 0;
     this.capped = false;
     this.plugged = false;
+    this.ridingGary = false;
+    this.rideStartedAt = 0;
     this.pluggedBoulder = null;
     this.lastLaunchAt = -1e9;
     this.suppressedUntil = 0;
     this.lastEruptCycle = -1;
+    this.pausedMs = 0;
     this.poppedIds.clear();
   }
 }

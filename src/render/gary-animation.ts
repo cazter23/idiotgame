@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { GARY } from '../sim/config';
+import type { LuringHazardKind } from '../sim/hazards/hazard';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Gary } from '../sim/gary';
 import { UNIT } from './coords';
@@ -87,7 +88,255 @@ function notice(p: Pose, g: Gary, age: number) {
   p.knL = p.knR = 2 * p.hipL;
   p.bootL = p.bootR = -p.hipL;
   if (g.target?.kind === 'pond') p.yaw += 0.28 * crouch * Math.sin(age * 0.041);
+  const style = g.target?.noticeStyle;
+  if (style === 'skyward') {
+    p.gazeY = 1;
+    p.headTilt = -0.62 * turn;
+    p.lean = -0.22 * turn;
+  } else if (style === 'crouch') {
+    p.lean += 0.24 * delight;
+    p.bodyY -= 0.05 * delight;
+  } else if (style === 'tiptoe') {
+    p.lean += 0.3 * turn;
+    p.bootL += 0.28 * turn;
+    p.bootR += 0.28 * turn;
+  }
 }
+
+type ChasePoseFn = (p: Pose, g: Gary, age: number, beat: number, ground: boolean) => void;
+
+/** Compile-time exhaustive pose registry so every luring hazard has a bespoke Gary comedy gag. */
+export const CHASE_POSES: Record<LuringHazardKind, ChasePoseFn> = {
+  bear(p, g, _age, beat, ground) {
+    // A hug that closes as he gets within reach.
+    p.shL = p.shR = -1.55;
+    p.shLz = g.engaging ? 0.25 : 1.08 + 0.12 * beat;
+    p.shRz = -p.shLz;
+    if (ground) p.bodyY += 0.09 * Math.max(0, beat);
+  },
+  goat(p, _g, _age, beat) {
+    // One eager outstretched hand reaching down to pet the fluffy goat.
+    p.shL = -1.25 + 0.16 * beat;
+    p.shR = -0.35;
+    p.shLz = 0.26;
+    p.shRz = -0.18;
+    p.elL = -0.55;
+    p.elR = -0.35;
+    p.lean = 0.26;
+  },
+  beehive(p, g, age, beat, ground) {
+    // Reaching up excitedly to poke the hanging beehive.
+    p.shL = -2.65 + (g.engaging ? 0.35 * Math.sin(age * 0.032) : 0.15 * beat);
+    p.shR = -1.85 - 0.15 * beat;
+    p.shLz = 0.32;
+    p.shRz = -0.28;
+    p.elL = -0.35;
+    p.elR = -0.45;
+    p.headTilt = -0.58;
+    if (ground && g.engaging) p.bodyY += 0.08 * Math.max(0, Math.sin(age * 0.032));
+  },
+  pond(p, g, _age, beat) {
+    p.shL = p.shR = g.diving ? -2.95 : 0.95;
+    p.shLz = 0.24;
+    p.shRz = -0.24;
+    if (g.diving) {
+      p.bodyRotZ = -g.facing * 2.6;
+      p.hipL = 0.5 * beat;
+      p.hipR = -p.hipL;
+      p.knL = 0.4 - 0.4 * beat;
+      p.knR = 0.4 + 0.4 * beat;
+    } else {
+      p.lean = 0.45;
+      p.headTilt = -0.35;
+    }
+  },
+  chasm(p, _g, _age, beat, ground) {
+    p.shL = -1.94 + 0.16 * beat;
+    p.shR = -1.55 - 0.16 * beat;
+    p.shLz = 0.15;
+    p.shRz = -0.24;
+    p.lean = 0.42;
+    if (ground) {
+      p.bodyY += 0.055;
+      p.bootL += 0.42;
+      p.bootR += 0.42;
+    }
+  },
+  boulder(p, _g, _age, _beat, ground) {
+    p.shL = p.shR = -1.1;
+    p.shLz = 0.52;
+    p.shRz = -0.52;
+    p.elL = p.elR = -1.1;
+    p.lean = -0.14;
+    if (ground) {
+      p.bodyY -= 0.07;
+      p.knL += 0.35;
+      p.knR += 0.35;
+      p.hipL += 0.18;
+      p.hipR += 0.18;
+    }
+  },
+  storm(p, g, _age, beat, ground) {
+    p.shR = -2.95;
+    p.shL = g.engaging ? -2.85 : -0.6;
+    p.shLz = 0.78;
+    p.shRz = -0.52;
+    p.headTilt = -0.68;
+    p.lean = -0.14;
+    if (ground && g.engaging) p.bodyY += 0.14 * Math.max(0, beat);
+  },
+  snowball(p, _g, age, beat, ground) {
+    // Eager snowman-building patting arms out in front!
+    const pat = Math.sin(age * 0.024);
+    p.shL = -1.42 + 0.22 * pat;
+    p.shR = -1.42 - 0.22 * pat;
+    p.shLz = 0.72 + 0.14 * beat;
+    p.shRz = -0.72 - 0.14 * beat;
+    p.elL = -0.72;
+    p.elR = -0.72;
+    p.lean = 0.24;
+    if (ground) p.bodyY += 0.05 * Math.max(0, beat);
+  },
+  geyser(p, g, age, beat, ground) {
+    // Crouching over the steaming vent rubbing his hands warm like a campfire.
+    const rub = Math.sin(age * 0.028);
+    const warming = g.act === 'warmHands' || g.engaging;
+    p.shL = -1.18 + 0.14 * rub;
+    p.shR = -1.18 - 0.14 * rub;
+    p.shLz = 0.14;
+    p.shRz = -0.14;
+    p.elL = -1.25;
+    p.elR = -1.25;
+    p.lean = warming ? 0.56 : 0.34;
+    p.headTilt = warming ? 0.26 : 0.1;
+    if (ground && warming) {
+      p.bodyY -= 0.12;
+      p.hipL = p.hipR = 0.72;
+      p.knL = p.knR = 1.38;
+      p.bootL = p.bootR = -0.52;
+    } else if (ground) {
+      p.bodyY += 0.04 * Math.max(0, beat);
+    }
+  },
+  chomper(p, g, age, beat, ground) {
+    // Leaning far forward with mouth wide open trying to nibble the dangling berry!
+    const chomp = Math.sin(age * 0.022);
+    p.shL = 0.55;
+    p.shR = 0.55;
+    p.shLz = 0.42;
+    p.shRz = -0.42;
+    p.elL = p.elR = -0.65;
+    p.lean = g.act === 'nibbleReach' ? 0.62 : 0.42;
+    p.headTilt = -0.35 + 0.12 * chomp;
+    p.mouthOpen = 0.75 + 0.25 * Math.abs(chomp);
+    p.mouthWidth = 1.38;
+    if (ground && g.act === 'nibbleReach') p.bodyY += 0.04 * beat;
+  },
+  lava(p, g, age, beat, ground) {
+    // Tiptoe rim balance extending one tentative boot out toward the forbidden soup.
+    const wobble = Math.sin(age * 0.018);
+    p.shL = -0.32 + 0.18 * wobble;
+    p.shR = -0.32 - 0.18 * wobble;
+    p.shLz = 1.38;
+    p.shRz = -1.38;
+    p.elL = p.elR = -0.18;
+    p.lean = g.act === 'toeDip' ? 0.38 : 0.24;
+    p.headTilt = 0.24;
+    if (ground && g.act === 'toeDip') {
+      p.hipR = 0.78 + 0.16 * beat;
+      p.knR = 0.12;
+      p.bootR = 0.55;
+      p.bodyRotZ = -g.facing * (0.14 + 0.06 * wobble);
+    }
+  },
+  lavaBomb(p, _g, _age, beat, ground) {
+    // Baseball outfielder staring straight up with cupped glove hands tracking the fly ball!
+    p.gazeY = 1;
+    p.headTilt = -0.78;
+    p.shL = -2.15;
+    p.shR = -2.15;
+    p.shLz = 0.36;
+    p.shRz = -0.36;
+    p.elL = p.elR = -0.88;
+    p.lean = -0.22;
+    if (ground) p.bodyY += 0.045 * Math.abs(beat);
+  },
+  quicksand(p, g, age, _beat, ground) {
+    // Planting boots and heaving backward with both hands on the buried relic!
+    const heave = Math.sin(age * 0.02);
+    const tugging = g.act === 'tugTreasure' || g.inQuicksand;
+    p.shL = -1.38 + (tugging ? 0.26 * heave : 0);
+    p.shR = -1.38 + (tugging ? 0.26 * heave : 0);
+    p.shLz = 0.18;
+    p.shRz = -0.18;
+    p.elL = p.elR = tugging ? -0.45 - 0.35 * Math.max(0, heave) : -0.4;
+    p.lean = tugging ? -0.36 - 0.18 * heave : 0.28;
+    p.headTilt = tugging ? 0.28 : 0.12;
+    if (ground && tugging) {
+      p.hipL = 0.55;
+      p.hipR = 0.35;
+      p.knL = 0.95;
+      p.knR = 0.75;
+    }
+  },
+  dustDevil(p, g, age, _beat, ground) {
+    // Carnival ride airplane arms leaning eagerly into the spinning sand funnel!
+    const bank = Math.sin(age * 0.025);
+    p.shL = -0.12;
+    p.shR = -0.12;
+    p.shLz = 1.72 + 0.18 * bank;
+    p.shRz = -1.72 + 0.18 * bank;
+    p.elL = p.elR = -0.08;
+    p.lean = 0.36;
+    p.bodyRotZ = -g.facing * (0.16 + 0.08 * bank);
+    p.mouthWidth = 1.45;
+    if (ground) p.bodyY += 0.06 * Math.abs(bank);
+  },
+  sunPendulum(p, _g, age, beat, ground) {
+    // Playground swing leap — both arms stretched overhead trying to grab the swinging disc!
+    const hop = Math.max(0, Math.sin(age * 0.019));
+    p.gazeY = 1;
+    p.shL = -2.85;
+    p.shR = -2.85;
+    p.shLz = 0.42;
+    p.shRz = -0.42;
+    p.elL = p.elR = -0.15;
+    p.headTilt = -0.64;
+    p.lean = 0.1;
+    if (ground) p.bodyY += 0.12 * hop + 0.03 * Math.max(0, beat);
+  },
+  solarPrism(p, g, age, beat, ground) {
+    // Beach sunbathing tourist leaning way back with hands behind head!
+    const tanning = g.act === 'sunbathe' || g.inSolarBeam;
+    if (tanning) {
+      p.yaw = 0;
+      p.shL = -2.35;
+      p.shR = -2.35;
+      p.shLz = 0.95;
+      p.shRz = -0.95;
+      p.elL = p.elR = -1.85;
+      p.lean = -0.44;
+      p.headTilt = -0.34;
+      p.blink = 0.85;
+      p.mouthOpen = 0.25;
+      p.mouthWidth = 1.42;
+      if (ground) {
+        p.bodyY -= 0.06;
+        p.hipL = 0.32;
+        p.hipR = -0.18;
+        p.knL = 0.55;
+        p.knR = 0.18;
+      }
+      return;
+    }
+    p.shL = -1.65;
+    p.shR = -1.65;
+    p.shLz = 0.95 + 0.1 * beat;
+    p.shRz = -0.95 - 0.1 * beat;
+    p.elL = p.elR = -0.4;
+    p.headTilt = -0.32 + 0.06 * Math.sin(age * 0.014);
+  },
+};
 
 function chase(p: Pose, g: Gary, age: number, ground: boolean) {
   const beat = Math.sin(age * 0.014);
@@ -95,82 +344,79 @@ function chase(p: Pose, g: Gary, age: number, ground: boolean) {
   p.pupil = 1.32;
   p.headTilt = -0.2 * p.gazeY - p.lean;
   p.elL = p.elR = -0.25;
-  switch (g.target?.kind) {
-    case 'bear': // A hug that closes as he gets within reach.
-      p.shL = p.shR = -1.55;
-      p.shLz = g.engaging ? 0.25 : 1.08 + 0.12 * beat;
-      p.shRz = -p.shLz;
-      if (ground) p.bodyY += 0.09 * Math.max(0, beat);
+  const kind = g.target?.kind;
+  if (kind && kind in CHASE_POSES) {
+    CHASE_POSES[kind as LuringHazardKind](p, g, age, beat, ground);
+  }
+}
+
+/** Dramatic animated slapstick poses while Gary is caught in a physical trap rescue window. */
+function trapPose(p: Pose, g: Gary, t: number) {
+  const trap = g.trap;
+  if (!trap) return;
+  p.mouthOpen = 1;
+  p.pupil = 1.42;
+  switch (trap.kind) {
+    case 'snowballCore':
+      p.bodyRotZ = t * 14;
+      p.hipL = p.hipR = 1.1;
+      p.knL = p.knR = 1.6;
+      p.shL = p.shR = -2.2;
       break;
-    case 'goat': // One eager outstretched hand reaching down to pet the fluffy goat.
-      p.shL = -1.25 + 0.16 * beat;
-      p.shR = -0.35;
-      p.shLz = 0.26;
-      p.shRz = -0.18;
-      p.elL = -0.55;
-      p.elR = -0.35;
-      p.lean = 0.26;
+    case 'geyserPlume': {
+      const wob = Math.sin(t * 22);
+      p.bodyRotZ = wob * 0.34;
+      p.shLz = 1.65 + 0.35 * wob;
+      p.shRz = -1.65 + 0.35 * wob;
+      p.shL = -0.3 + 0.25 * wob;
+      p.shR = -0.3 - 0.25 * wob;
+      p.hipL = 0.55 * Math.sin(t * 26);
+      p.hipR = -p.hipL;
+      p.knL = p.knR = 0.8;
+      p.gazeY = -1;
       break;
-    case 'beehive': // Reaching up excitedly to poke the hanging beehive.
-      p.shL = -2.65 + (g.engaging ? 0.35 * Math.sin(age * 0.032) : 0.15 * beat);
-      p.shR = -1.85 - 0.15 * beat;
-      p.shLz = 0.32;
-      p.shRz = -0.28;
-      p.elL = -0.35;
-      p.elR = -0.45;
-      p.headTilt = -0.58;
-      if (ground && g.engaging) p.bodyY += 0.08 * Math.max(0, Math.sin(age * 0.032));
+    }
+    case 'chomperTug': {
+      const pull = Math.sin(t * 24);
+      p.lean = -0.52 + 0.1 * pull;
+      p.shL = -1.45 + 0.35 * pull;
+      p.shR = -1.45 - 0.35 * pull;
+      p.shLz = 0.85;
+      p.shRz = -0.85;
+      p.hipL = 0.85;
+      p.hipR = 0.52;
+      p.knL = 0.45;
+      p.knR = 0.35;
+      p.bootL = p.bootR = -0.55;
+      p.bodyRotZ = g.facing * 0.26;
       break;
-    case 'pond':
-      p.shL = p.shR = g.diving ? -2.95 : 0.95;
-      p.shLz = 0.24;
-      p.shRz = -0.24;
-      if (g.diving) {
-        p.bodyRotZ = -g.facing * 2.6;
-        p.hipL = 0.5 * beat;
-        p.hipR = -p.hipL;
-        p.knL = 0.4 - 0.4 * beat;
-        p.knR = 0.4 + 0.4 * beat;
-      } else {
-        p.lean = 0.45;
-        p.headTilt = -0.35;
-      }
+    }
+    case 'vortexOrbit': {
+      const spin = t * 18;
+      p.yaw = spin;
+      p.bodyRotZ = Math.sin(spin * 0.7) * 0.55;
+      p.shLz = 2.1 + 0.3 * Math.sin(spin);
+      p.shRz = -2.1 - 0.3 * Math.cos(spin);
+      p.hipL = 0.7 * Math.sin(spin);
+      p.hipR = -0.7 * Math.sin(spin);
+      p.knL = p.knR = 0.9;
+      p.mouthWidth = 1.5;
       break;
-    case 'chasm':
-      p.shL = -1.94 + 0.16 * beat;
-      p.shR = -1.55 - 0.16 * beat;
-      p.shLz = 0.15;
-      p.shRz = -0.24;
-      p.lean = 0.42;
-      if (ground) {
-        p.bodyY += 0.055;
-        p.bootL += 0.42;
-        p.bootR += 0.42;
-      }
+    }
+    case 'pendulumCling': {
+      const kick = Math.sin(t * 15);
+      p.shL = p.shR = -3.05;
+      p.shLz = 0.22;
+      p.shRz = -0.22;
+      p.elL = p.elR = -0.2;
+      p.headTilt = -0.45;
+      p.hipL = 0.45 + 0.45 * kick;
+      p.hipR = 0.45 - 0.45 * kick;
+      p.knL = 0.75 + 0.35 * kick;
+      p.knR = 0.75 - 0.35 * kick;
+      p.bodyRotZ = clamp(-g.body.velocity.x * 0.045, -0.45, 0.45);
       break;
-    case 'boulder':
-      p.shL = p.shR = -1.1;
-      p.shLz = 0.52;
-      p.shRz = -0.52;
-      p.elL = p.elR = -1.1;
-      p.lean = -0.14;
-      if (ground) {
-        p.bodyY -= 0.07;
-        p.knL += 0.35;
-        p.knR += 0.35;
-        p.hipL += 0.18;
-        p.hipR += 0.18;
-      }
-      break;
-    case 'storm':
-      p.shR = -2.95;
-      p.shL = g.engaging ? -2.85 : -0.6;
-      p.shLz = 0.78;
-      p.shRz = -0.52;
-      p.headTilt = -0.68;
-      p.lean = -0.14;
-      if (ground && g.engaging) p.bodyY += 0.14 * Math.max(0, beat);
-      break;
+    }
   }
 }
 
@@ -446,12 +692,26 @@ export class GaryAnimation {
     }
     const surfing = g.isSurfing(now);
     if (ground && g.onIce && g.state !== 'notice' && !surfing) slipOnIce(p, g, t);
+    if (g.trap !== null) {
+      trapPose(p, g, t);
+      return p;
+    }
     if (g.inWater && !g.diving) {
       p.shL = -1.6 + Math.sin(t * 10) * 0.7;
       p.shR = -1.6 - Math.sin(t * 10) * 0.7;
       p.knL = 0.7 + 0.6 * Math.sin(t * 14);
       p.knR = 1.4 - p.knL;
       p.headTilt = -0.32;
+    }
+    if (g.inQuicksand && g.act !== 'tugTreasure') {
+      const flail = Math.sin(t * 13);
+      const sink = clamp(g.quicksandSink, 0, 1);
+      p.shL = -1.9 - sink * 0.9 + flail * 0.55;
+      p.shR = -1.9 - sink * 0.9 - flail * 0.55;
+      p.shLz = 0.55 + sink * 0.45;
+      p.shRz = -0.55 - sink * 0.45;
+      p.headTilt = -0.25 - sink * 0.25;
+      p.mouthOpen = Math.max(p.mouthOpen, 0.55 + sink * 0.45);
     }
     if (surfing) surfPose(p, g, t);
     this.react(p, g, ground, now);

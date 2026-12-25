@@ -3,7 +3,7 @@ import type { GameMode, TutorialPower, TutorialStepDef } from '../sim/level';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
 import type { Sim, SimEvent } from '../sim/sim';
 
-export type EquipmentHintPower = 'nimbus' | 'tether';
+export type EquipmentHintPower = 'nimbus' | 'tether' | 'chrono';
 
 export interface EquipmentHintDef {
   readonly power: EquipmentHintPower;
@@ -25,6 +25,12 @@ export const EQUIPMENT_HINTS: Record<EquipmentHintPower, EquipmentHintDef> = {
     desktop: 'Press **{tether}{tetherMouse}** above Gary or a hazard to latch and swing — tap again to release with momentum!',
     touch: 'Tap **Tether** above Gary or a hazard to latch and swing — tap again to release!',
   },
+  chrono: {
+    power: 'chrono',
+    title: 'HR Equipment Issued: Chrono Bubble',
+    desktop: 'Press **{chrono}{chronoMouse}** to freeze hazards & solidify quicksand — **Gust** frozen threats to build a **Time Bomb**, or recast to pop early!',
+    touch: 'Tap **Chrono** to freeze hazards & solidify quicksand — swipe **Gust** on frozen threats for a **Time Bomb**, or tap again to pop!',
+  },
 };
 
 export interface TutorialResetOptions {
@@ -32,7 +38,7 @@ export interface TutorialResetOptions {
   onEquipmentHintDone?: (power: EquipmentHintPower) => void;
 }
 
-/** Pick the first equipped, unlocked, unseen Nimbus/Tether power for a non-Sprint eligible climb. */
+/** Pick the first equipped, unlocked, unseen Nimbus/Tether/Chrono power for a non-Sprint eligible climb. */
 export function pickUnseenEquipmentHint(
   loadout: readonly PowerKind[],
   isUnlocked: (power: EquipmentHintPower) => boolean,
@@ -41,7 +47,7 @@ export function pickUnseenEquipmentHint(
   eligible: boolean,
 ): EquipmentHintPower | null {
   if (!eligible || mode === 'sprint') return null;
-  for (const power of ['nimbus', 'tether'] as const) {
+  for (const power of ['nimbus', 'tether', 'chrono'] as const) {
     if (loadout.includes(power) && isUnlocked(power) && !seenPowerHints.includes(power)) {
       return power;
     }
@@ -58,6 +64,8 @@ export interface TutorialKeyCopy {
   nimbusMouse?: string;
   tether?: string;
   tetherMouse?: string;
+  chrono?: string;
+  chronoMouse?: string;
   isTouch: boolean;
 }
 
@@ -90,6 +98,9 @@ export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
   stung: '**Gust across the bee swarm** to scatter it — or drop a **{boulder}** on the hive early.',
   toasted: 'Swing Gary over lava with **Tether**, **Gust** him across, or intercept magma bombs mid-air!',
   chomped: 'Drop a **{boulder}** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
+  quicksunk: 'Solidify quicksand with **{chrono}**, scoop Gary out with **Gust**, or rescue him with **Nimbus** / **Tether**.',
+  scorched: 'Block **Solar Prism** lasers with **{earth}** or **{boulder}** for an **Eclipse** shadow, or freeze the prism with **{chrono}**.',
+  gonged: 'Freeze **Sun-Dial Pendulums** with **{chrono}** to step across them — or **Gust** Gary safely past the swing!',
 };
 
 export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
@@ -101,6 +112,9 @@ export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   stung: '**Gust across the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
   toasted: 'Swing Gary over lava with **Tether**, **Gust** him across, or intercept magma bombs mid-air!',
   chomped: 'Drop a **Boulder** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
+  quicksunk: 'Solidify quicksand with **Chrono**, scoop Gary out with **Gust**, or rescue him with **Nimbus** / **Tether**.',
+  scorched: 'Block **Solar Prism** lasers with **Earth** or **Boulder** for an **Eclipse** shadow, or freeze the prism with **Chrono**.',
+  gonged: 'Freeze **Sun-Dial Pendulums** with **Chrono** to step across them — or **Gust** Gary safely past the swing!',
 };
 
 function joinOr(parts: readonly string[]): string {
@@ -186,6 +200,7 @@ function loadoutDeathTips(
       if (has('earth')) push('block them with **{earth}**', 'block them with **Earth**');
       if (has('nimbus')) push('**Sky-Punt** them with **{nimbus}**', '**Sky-Punt** them with **Nimbus**');
       if (has('tether')) push('yoink them with **{tether}**', 'yoink them with **Tether**');
+      if (has('chrono')) push('freeze them with **{chrono}**', 'freeze them with **Chrono**');
       return {
         desktop: desktop.length
           ? `**Gust** small snowballs back early, or ${joinOr(desktop)}.`
@@ -193,6 +208,36 @@ function loadoutDeathTips(
         touch: touch.length
           ? `**Gust** small snowballs back early, or ${joinOr(touch)}.`
           : '**Gust** small snowballs back early before they grow too big.',
+      };
+    }
+    case 'quicksunk': {
+      if (has('chrono')) push('solidify the pit with **{chrono}**', 'solidify the pit with **Chrono**');
+      if (has('nimbus')) push('bounce Gary across on **{nimbus}**', 'bounce Gary across on **Nimbus**');
+      if (has('tether')) push('yank Gary out with **{tether}**', 'yank Gary out with **Tether**');
+      push('scoop him out with **Gust**', 'scoop him out with **Gust**');
+      return {
+        desktop: `Quicksand rescue: ${joinOr(desktop)}.`,
+        touch: `Quicksand rescue: ${joinOr(touch)}.`,
+      };
+    }
+    case 'scorched': {
+      if (has('earth')) push('block the beam with **{earth}** for an **Eclipse** shadow', 'block the beam with **Earth** for an **Eclipse** shadow');
+      if (has('chrono')) push('freeze the **Solar Prism** with **{chrono}**', 'freeze the **Solar Prism** with **Chrono**');
+      if (has('boulder')) push('drop a **{boulder}** to cast a shadow', 'drop a **Boulder** to cast a shadow');
+      if (has('nimbus')) push('bounce over the beam on **{nimbus}**', 'bounce over the beam on **Nimbus**');
+      push('**Gust** Gary clear of the sweep', '**Gust** Gary clear of the sweep');
+      return {
+        desktop: `Solar Prism counter: ${joinOr(desktop)}.`,
+        touch: `Solar Prism counter: ${joinOr(touch)}.`,
+      };
+    }
+    case 'gonged': {
+      if (has('chrono')) push('freeze the **Sun-Dial Pendulum** with **{chrono}** into a bridge', 'freeze the **Sun-Dial Pendulum** with **Chrono** into a bridge');
+      if (has('nimbus')) push('bounce cleanly over it on **{nimbus}**', 'bounce cleanly over it on **Nimbus**');
+      push('**Gust** Gary past the swing', '**Gust** Gary past the swing');
+      return {
+        desktop: `Pendulum counter: ${joinOr(desktop)}.`,
+        touch: `Pendulum counter: ${joinOr(touch)}.`,
       };
     }
     default:
@@ -208,6 +253,7 @@ export interface TutorialSegment {
 export function formatTutorialText(template: string, copy: TutorialKeyCopy): string {
   const nimbus = copy.nimbus ?? 'Nimbus';
   const tether = copy.tether ?? 'Tether';
+  const chrono = copy.chrono ?? 'Chrono';
   let out = template;
   if (!copy.earthMouse) {
     out = out.replaceAll(' (**{earthMouse}**)', '').replaceAll('({earthMouse})', '');
@@ -217,10 +263,12 @@ export function formatTutorialText(template: string, copy: TutorialKeyCopy): str
     .replaceAll('{boulderMouse}', copy.boulderMouse)
     .replaceAll('{nimbusMouse}', copy.nimbusMouse ?? '')
     .replaceAll('{tetherMouse}', copy.tetherMouse ?? '')
+    .replaceAll('{chronoMouse}', copy.chronoMouse ?? '')
     .replaceAll('{earth}', copy.earth)
     .replaceAll('{boulder}', copy.boulder)
     .replaceAll('{nimbus}', nimbus)
-    .replaceAll('{tether}', tether);
+    .replaceAll('{tether}', tether)
+    .replaceAll('{chrono}', chrono);
 }
 
 /** Split `**bold**` spans into safe text segments for DOM rendering. */
@@ -311,7 +359,8 @@ export class TutorialState {
       for (const e of events) {
         const matchedHint =
           (this.equipmentHint === 'nimbus' && e.type === 'nimbusSpawn') ||
-          (this.equipmentHint === 'tether' && e.type === 'tetherSpawn');
+          (this.equipmentHint === 'tether' && e.type === 'tetherSpawn') ||
+          (this.equipmentHint === 'chrono' && e.type === 'chronoSpawn');
         if (matchedHint) {
           const power = this.equipmentHint;
           const def = EQUIPMENT_HINTS[power];
@@ -367,7 +416,8 @@ export class TutorialState {
         (c.kind === 'power' && c.power === 'earth' && e.type === 'pillar') ||
         (c.kind === 'power' && c.power === 'boulder' && e.type === 'boulderLanded' && e.god) ||
         (c.kind === 'power' && c.power === 'nimbus' && e.type === 'nimbusSpawn') ||
-        (c.kind === 'power' && c.power === 'tether' && e.type === 'tetherSpawn');
+        (c.kind === 'power' && c.power === 'tether' && e.type === 'tetherSpawn') ||
+        (c.kind === 'power' && c.power === 'chrono' && e.type === 'chronoSpawn');
       if (matched) {
         this.completeActive(now, true);
       }

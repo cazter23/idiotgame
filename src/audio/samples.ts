@@ -317,6 +317,13 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
   lava: ['splash', 'bubbleLarge', 'poof', 'obsessBubble', 'garyOoh', 'garyDeathZapped'],
   lavaBomb: ['splash', 'bubbleLarge', 'poof', 'garyObsessBoulder', 'garyDeathZapped'],
   crumbleBridge: ['rockBreak1', 'rockBreak2', 'earthRumble', 'debrisBurst'],
+  movingPlatform: ['earthRumble', 'stepStone1', 'stepStone2'],
+  sunPendulum: ['impactHeavy1', 'impactHeavy2', 'spikeHit1', 'spikeHit2', 'shrineShimmer', 'garyObsessBoulder', 'garyDeathFlat'],
+  solarPrism: ['zap', 'shrineShimmer', 'poof', 'garyOoh', 'garyDeathZapped'],
+  updraft: ['gustLight', 'swishMed'],
+  mushroom: ['springBoing', 'boing1', 'boing2'],
+  dustDevil: ['gustStrong', 'swishHard', 'swishMed', 'poof', 'garyOoh', 'garyDeathFlung'],
+  quicksand: ['bubbleSmall', 'bubbleMed', 'bubbleLarge', 'drownGurgle', 'poof', 'obsessBubble', 'garyOoh', 'garyDeathDrown'],
   storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled'],
 };
 
@@ -338,6 +345,13 @@ export function levelHazardKinds(level: LevelDef): HazardKind[] {
   if ((level.lavaPits?.length ?? 0) > 0) kinds.push('lava');
   if ((level.lavaVents?.length ?? 0) > 0) kinds.push('lavaBomb');
   if ((level.crumbleBridges?.length ?? 0) > 0) kinds.push('crumbleBridge');
+  if ((level.movingPlatforms?.length ?? 0) > 0) kinds.push('movingPlatform');
+  if ((level.sunPendulums?.length ?? 0) > 0) kinds.push('sunPendulum');
+  if ((level.solarPrisms?.length ?? 0) > 0) kinds.push('solarPrism');
+  if ((level.updrafts?.length ?? 0) > 0) kinds.push('updraft');
+  if ((level.mushrooms?.length ?? 0) > 0) kinds.push('mushroom');
+  if ((level.dustDevils?.length ?? 0) > 0) kinds.push('dustDevil');
+  if ((level.quicksands?.length ?? 0) > 0) kinds.push('quicksand');
   if (level.storms.length > 0) kinds.push('storm');
   return kinds;
 }

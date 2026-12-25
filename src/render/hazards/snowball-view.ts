@@ -9,10 +9,16 @@ const CORE_GEO = new THREE.IcosahedronGeometry(1, 1);
 const LUMP_GEO = new THREE.IcosahedronGeometry(0.45, 0);
 const TWIG_GEO = new THREE.CylinderGeometry(0.055, 0.075, 0.72, 5);
 const PEBBLE_GEO = new THREE.DodecahedronGeometry(0.22, 0);
+const BOOT_GEO = new THREE.BoxGeometry(0.28, 0.34, 0.24);
+const BEANIE_GEO = new THREE.SphereGeometry(0.32, 10, 8, 0, Math.PI * 2, 0, Math.PI * 0.65);
+const POM_GEO = new THREE.SphereGeometry(0.11, 8, 6);
 const SNOW_MAT = toon(0xf5f9ff, { emissive: 0x203148 });
 const SNOW_SHADE_MAT = toon(0xdcebf7, { emissive: 0x162438 });
 const TWIG_MAT = toon(0x6b472b);
 const PEBBLE_MAT = toon(0x56697d);
+const BOOT_MAT = toon(0x5c3622);
+const BEANIE_MAT = toon(0xd63b3b);
+const POM_MAT = toon(0xfff5e4);
 
 /**
  * Faceted stylized toon Growing Snowball that scales smoothly with its physical radius
@@ -66,6 +72,23 @@ export const SNOWBALL_VIEW: HazardView<GrowingSnowball> = {
     bigProps.visible = false;
     ball.add(bigProps);
 
+    // Katamari encase comedy props: Gary's two cartoon boots & red beanie poking out while rolled inside!
+    const encasedProps = new THREE.Group();
+    const bootL = new THREE.Mesh(BOOT_GEO, BOOT_MAT);
+    bootL.position.set(0.95, 0.22, 0.16);
+    bootL.rotation.z = -0.35;
+    const bootR = new THREE.Mesh(BOOT_GEO, BOOT_MAT);
+    bootR.position.set(0.95, -0.22, -0.16);
+    bootR.rotation.z = 0.35;
+    const beanie = new THREE.Mesh(BEANIE_GEO, BEANIE_MAT);
+    beanie.position.set(-0.92, 0.08, 0.1);
+    beanie.rotation.z = Math.PI * 0.5;
+    const pom = new THREE.Mesh(POM_GEO, POM_MAT);
+    pom.position.set(-1.26, 0.08, 0.1);
+    encasedProps.add(bootL, bootR, beanie, pom);
+    encasedProps.visible = false;
+    ball.add(encasedProps);
+
     const shadow = makeContactShadow(1, 0.55);
     object.add(shadow, ball);
 
@@ -81,6 +104,7 @@ export const SNOWBALL_VIEW: HazardView<GrowingSnowball> = {
         const g = sb.growth;
         midProps.visible = g >= 0.48;
         bigProps.visible = g >= 0.78;
+        encasedProps.visible = sb.capturedGary;
 
         const groundY = toY(sim.terrain.heightAt(at.x));
         const lift = Math.max(0, ball.position.y - r - groundY);

@@ -7,6 +7,7 @@ import {
   GARY,
   POND,
   POWERS,
+  QUICKSAND,
   SHRINES,
   SKILL,
   SNOWBALL,
@@ -21,13 +22,14 @@ import type { RollingBoulder } from './hazards/boulder';
 import type { Chasm } from './hazards/chasm';
 import type { ChomperPlant } from './hazards/chomper';
 import type { Goat } from './hazards/goat';
-import type { Ctx, Hazard } from './hazards/hazard';
+import type { Ctx, Hazard, TrapReleaseReason } from './hazards/hazard';
 import type { LavaBomb } from './hazards/lava-bomb';
 import type { LavaPit } from './hazards/lava-pit';
 import type { GrowingSnowball } from './hazards/snowball';
+import type { SunPendulum } from './hazards/sun-pendulum';
 import type { GameMode, LevelDef, PondDef } from './level';
 import { LINES } from './lines';
-import type { GodPowers, NimbusPad, PowerKind } from './powers';
+import type { ChronoBubble, FrozenBodyState, GodPowers, NimbusPad, PowerKind } from './powers';
 import type { Modifiers, SimEvent, SummitGagKind, WindState } from './sim';
 
 export type SynergyKind =
@@ -44,7 +46,12 @@ export type SynergyKind =
   | 'trapeze'
   | 'wreckingBall'
   | 'meteorCatch'
-  | 'jawbreaker';
+  | 'jawbreaker'
+  | 'timeBomb'
+  | 'chronoStep'
+  | 'slipstream'
+  | 'dustSurf'
+  | 'eclipse';
 
 /** Single source of truth for every cross-power & hazard synergy kind. */
 export const ALL_SYNERGY_KINDS: readonly SynergyKind[] = [
@@ -62,6 +69,11 @@ export const ALL_SYNERGY_KINDS: readonly SynergyKind[] = [
   'wreckingBall',
   'meteorCatch',
   'jawbreaker',
+  'timeBomb',
+  'chronoStep',
+  'slipstream',
+  'dustSurf',
+  'eclipse',
 ];
 
 export interface PerilState {
@@ -110,10 +122,31 @@ const isChasm = (h: Hazard): h is Chasm => h.kind === 'chasm';
 const isBeehive = (h: Hazard): h is Beehive => h.kind === 'beehive';
 const isChomper = (h: Hazard): h is ChomperPlant => h.kind === 'chomper';
 const isLavaPit = (h: Hazard): h is LavaPit => h.kind === 'lava';
-const isLavaBomb = (h: Hazard): h is LavaBomb => h.kind === 'lavaBomb' && !(h as { isVent?: boolean }).isVent;
+const isLavaBomb = (h: Hazard): h is LavaBomb =>
+  h.kind === 'lavaBomb' && !(h as { isVent?: boolean }).isVent && (h as LavaBomb).phase === 'airborne';
+const isSunPendulum = (h: Hazard): h is SunPendulum => h.kind === 'sunPendulum';
 
 /** Recently tethered projectiles eligible to trigger Wrecking Ball during swing or within 1200 ms of release. */
 const wreckingTrack = new WeakMap<Matter.Body, { until: number; paid: Set<number> }>();
+
+/** Recently Kinetic-Banked projectiles released from a Chrono Bubble, eligible for Time Bomb hits for 1800 ms. */
+const timeBombTrack = new WeakMap<Matter.Body, { until: number; paid: Set<number> }>();
+
+/** Release Gary cleanly from any active hazard trap when rescued by a god power. */
+export function releaseGaryTrap(
+  ctx: Pick<SynergyContext, 'gary' | 'hazards'>,
+  reason: TrapReleaseReason,
+  now: number,
+  dir?: { x: number; y: number },
+): boolean {
+  const trap = ctx.gary.trap;
+  if (!trap) return false;
+  const owner = ctx.hazards.find((h) => h.id === trap.hazardId);
+  const res = owner?.releaseTrap?.(reason, now, dir);
+  if (res === false) return false;
+  if (ctx.gary.trap?.hazardId === trap.hazardId) ctx.gary.clearTrap();
+  return true;
+}
 
 /** Reset a fast-fall catch window to zero. */
 export function clearFeather(ctx: SynergyContext): void {
@@ -167,13 +200,41 @@ export function awardSynergy(
   y: number,
   amount: number,
   label: string,
+  zealBonus = SYNERGY.synergyZealBonus,
 ): number {
   if (ctx.won) return 0;
   const refund = ctx.powers.refund(amount);
   ctx.emit({ type: 'synergy', kind, x, y, refund });
-  if (ctx.mode === 'sprint' && SYNERGY.synergyZealBonus > 0) ctx.boostZeal?.(SYNERGY.synergyZealBonus);
+  if (ctx.mode === 'sprint' && zealBonus > 0) ctx.boostZeal?.(zealBonus);
   ctx.message(`${label}! +${refund} Faith`);
   return refund;
+}
+
+/** Bank strong Kinetic impulse into a Chrono-frozen projectile when struck or shockwaved by a Sky Boulder. */
+export function bankFrozenFromBoulder(
+  ctx: Pick<Ctx, 'powers' | 'emit'>,
+  body: Matter.Body,
+  fromX: number,
+  fromY: number,
+): boolean {
+  let dx = body.position.x - fromX;
+  let dy = body.position.y - fromY;
+  const len = Math.hypot(dx, dy);
+  if (len < 12 || Math.abs(dx) < len * 0.25) {
+    // Nearly vertical Sky Boulder drop biases uphill/upward so the Time Bomb blasts forward cleanly.
+    dx = 0.78;
+    dy = -0.62;
+  } else {
+    dx /= len;
+    dy = Math.min(-0.25, dy / len);
+    const nlen = Math.hypot(dx, dy) || 1;
+    dx /= nlen;
+    dy /= nlen;
+  }
+  const imp = POWERS.chrono.bankBoulderImpulse;
+  if (!ctx.powers.bankChronoImpulse(body, dx * imp, dy * imp)) return false;
+  ctx.emit({ type: 'chronoBank', x: body.position.x, y: body.position.y, dx, dy, power: 'boulder' });
+  return true;
 }
 
 /**
@@ -364,10 +425,17 @@ export function resolveGust(
   const featherCatch = wasAirborne && preVy >= FEATHER.minFallSpeed && -dy >= FEATHER.minUpDot;
   ctx.emit({ type: 'gust', x, y, dx, dy, strength: s });
   for (const body of Matter.Composite.allBodies(ctx.world)) {
-    if (body.isStatic) continue;
     const d = Math.hypot(x - body.position.x, y - body.position.y);
     if (d > radius) continue;
     const falloff = 1 - (0.5 * d) / radius;
+    if (ctx.powers.isBodyChronoFrozen(body)) {
+      const bankDv = s * falloff * POWERS.chrono.bankForceScale;
+      if (ctx.powers.bankChronoImpulse(body, dx * bankDv, dy * bankDv)) {
+        ctx.emit({ type: 'chronoBank', x: body.position.x, y: body.position.y, dx, dy, power: 'gust' });
+      }
+      continue;
+    }
+    if (body.isStatic) continue;
     // Heavy things move less (some hazards, like boulders, take extra push: see Hazard.gustPush).
     const hazard = ctx.hazardFor(body);
     const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (hazard?.gustPush ?? 1));
@@ -375,12 +443,16 @@ export function resolveGust(
     const v = body.velocity;
     Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
     if (body === g.body) {
+      if (g.trap) {
+        releaseGaryTrap(ctx, 'gust', now, { x: dx * s * falloff, y: dy * s * falloff });
+      }
       if (ctx.won) ctx.onSummitPowerTouch(false, 'gust');
       const prayInterruptLift = g.state === 'pray' && -dy >= 0.4 && dv >= 2.5;
       if (dx >= SPRINT.tailwindMinDx || prayInterruptLift) g.interruptPray(now);
+      if (dx >= SPRINT.tailwindMinDx) g.lastForwardGustAt = now;
       const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
       g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
-      g.waterGraceUntil = now + POND.gustGraceMs;
+      g.waterGraceUntil = now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs);
       g.lastGodTouchAt = now;
       g.lastGodTouchKind = 'gust';
       g.lastGroundAt = -1e9;
@@ -476,7 +548,15 @@ export function resolveGust(
     }
     hazard?.gusted?.(now, s * falloff, dx, dy);
   }
-  for (const h of ctx.hazards) h.gustAt?.(now, x, y, dx, dy, s);
+  for (const h of ctx.hazards) {
+    if (isSunPendulum(h)) {
+      if (!h.removed && h.frozen && Math.hypot(x - h.bobX, y - h.bobY) <= radius + h.bobRadius * 0.65) {
+        h.bankImpulse(dx >= 0 ? 1 : -1, 'gust');
+      }
+      continue;
+    }
+    h.gustAt?.(now, x, y, dx, dy, s);
+  }
 }
 
 /** Deterministic periodic alpine crosswinds with Earth-pillar windbreak shelter. */
@@ -598,12 +678,38 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
   Matter.Body.setVelocity(g.body, { x: nextVx, y: -upVel });
 
   g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.bounceGraceMs);
-  g.waterGraceUntil = Math.max(g.waterGraceUntil, now + POND.gustGraceMs);
+  g.waterGraceUntil = Math.max(g.waterGraceUntil, now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs));
+  g.inQuicksand = false;
   g.lastGodTouchAt = now;
   g.lastGodTouchKind = 'nimbus';
   if (ctx.won) {
     ctx.onSummitPowerTouch(true, 'nimbus');
     ctx.onSummitGag?.('moonBounce', pad.x, pad.y);
+  }
+  // Chrono Step check: Nimbus-bouncing off or right beside a Chrono-frozen projectile or Sun-Dial Pendulum!
+  for (const bubble of ctx.powers.chronos) {
+    if (bubble.phase !== 'active') continue;
+    let paidStep = false;
+    for (const st of bubble.frozen.values()) {
+      if (st.hazardId === null || bubble.stepPaidIds.has(st.hazardId)) continue;
+      if (Math.hypot(g.x - st.body.position.x, g.y - st.body.position.y) <= 78) {
+        bubble.stepPaidIds.add(st.hazardId);
+        awardSynergy(ctx, 'chronoStep', g.x, g.y, SYNERGY.chronoStepRefund, 'Chrono Step', SYNERGY.chronoStepZeal);
+        paidStep = true;
+        break;
+      }
+    }
+    if (paidStep) break;
+    for (const h of ctx.hazards) {
+      if (h.removed || !isSunPendulum(h) || !h.frozen || bubble.stepPaidIds.has(h.id)) continue;
+      if (Math.hypot(g.x - h.bobX, g.y - h.bobY) <= h.bobRadius + 52) {
+        bubble.stepPaidIds.add(h.id);
+        awardSynergy(ctx, 'chronoStep', g.x, g.y, SYNERGY.chronoStepRefund, 'Chrono Step', SYNERGY.chronoStepZeal);
+        paidStep = true;
+        break;
+      }
+    }
+    if (paidStep) break;
   }
   // Trapeze check: bouncing onto Nimbus shortly after a Halo Tether swing!
   if (now - g.lastTetherAt <= POWERS.tether.trapezeWindowMs) {
@@ -638,8 +744,8 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
     const halfH = pad.height / 2;
     const electrified = ctx.powers.isElectrifiedNimbus(pad, now);
 
-    // 1) Gary landing/skimming onto the top of the cloud cushion.
-    if (g.alive) {
+    // 1) Gary landing/skimming onto the top of the cloud cushion (skip when rolled inside a snowball).
+    if (g.alive && g.trap?.kind !== 'snowballCore') {
       const last = pad.bouncedAt.get(g.body) ?? -1e9;
       const withinX = Math.abs(g.x - pad.x) <= halfW + GARY.radius * 0.75;
       const feetY = g.y + GARY.radius;
@@ -680,6 +786,7 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
         }
       } else if (isSnowball(h)) {
         const b = h.body;
+        if (ctx.powers.isBodyChronoFrozen(b)) continue;
         const last = pad.bouncedAt.get(b) ?? -1e9;
         if (now - last < cfg.bounceCooldownMs) continue;
         const withinX = Math.abs(b.position.x - pad.x) <= halfW + h.radius * 0.85;
@@ -687,8 +794,12 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
         if (!withinX || !onBand || b.velocity.y < -2.5 || h.speed <= SNOWBALL.restSpeed) continue;
         pad.bouncedAt.set(b, now);
         pad.lastBounceAt = now;
-        const dir = b.velocity.x >= 0.5 ? 1 : -1;
-        Matter.Body.setVelocity(b, { x: dir * SYNERGY.skyPuntVx, y: -SYNERGY.skyPuntVy });
+        if (h.capturedGary) {
+          h.popGaryFree(now, { x: 3.6, y: -6.2 }, false);
+        } else {
+          const dir = b.velocity.x >= 0.5 ? 1 : -1;
+          Matter.Body.setVelocity(b, { x: dir * SYNERGY.skyPuntVx, y: -SYNERGY.skyPuntVy });
+        }
         ctx.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'snowball', electrified });
         if (!(pad.synergyPaidIds?.has(h.id) ?? false)) {
           (pad.synergyPaidIds ??= new Set()).add(h.id);
@@ -813,9 +924,13 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
 
           g.lastGodTouchAt = now;
           g.lastGodTouchKind = 'tether';
-          g.waterGraceUntil = Math.max(g.waterGraceUntil, now + POND.gustGraceMs);
+          if (g.trap && g.trap.kind !== 'snowballCore') {
+            releaseGaryTrap(ctx, 'tether', now);
+          }
+          g.waterGraceUntil = Math.max(g.waterGraceUntil, now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs));
           g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
           g.inWater = false;
+          g.inQuicksand = false;
           g.lastGroundAt = -1e9;
           g.lastIceAt = -1e9;
           g.onIce = false;
@@ -838,7 +953,7 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
       let nearest: TetherableHazard | null = null;
       let nearestDist = Infinity;
       for (const h of ctx.hazards) {
-        if (h.removed || !isTetherableHazard(h)) continue;
+        if (h.removed || !isTetherableHazard(h) || ctx.powers.isBodyChronoFrozen(h.body)) continue;
         const d = Math.hypot(h.body.position.x - a.x, h.body.position.y - a.y);
         if (d <= cfg.latchRadius && d < nearestDist) {
           nearest = h;
@@ -1042,6 +1157,227 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
       if (hit) {
         track.paid.add(target.id);
         awardSynergy(ctx, 'wreckingBall', tx, ty, SYNERGY.wreckingBallRefund, 'Wrecking Ball');
+      }
+    }
+  }
+}
+
+type ChronoFreezableProjectile = RollingBoulder | GrowingSnowball | LavaBomb;
+
+function isChronoFreezableProjectile(h: Hazard): h is ChronoFreezableProjectile {
+  if (isBoulder(h)) return !h.godMade;
+  return isSnowball(h) || isLavaBomb(h);
+}
+
+/** Register Kinetic-Banked projectiles on Chrono Bubble pop for Time Bomb tracking and reverse-threat payout. */
+export function resolveChronoRelease(
+  ctx: SynergyContext,
+  _bubble: ChronoBubble,
+  released: readonly FrozenBodyState[],
+  now: number,
+): void {
+  const g = ctx.gary;
+  for (const state of released) {
+    if (state.bankedHits <= 0) continue;
+    const paid = new Set<number>();
+    timeBombTrack.set(state.body, { until: now + 1800, paid });
+
+    // Reversing a dangerous incoming lava bomb makes it deflected so it never hurts Gary.
+    const haz = ctx.hazardFor(state.body);
+    if (haz && isLavaBomb(haz) && state.body.velocity.x > 2.0) {
+      haz.deflected = true;
+    }
+
+    // Award Time Bomb immediately when cleanly reversing an incoming downhill threat back uphill away from Gary!
+    const reversedThreat = state.savedVx < -0.5 && state.body.velocity.x >= 3.0 && state.body.position.x >= g.x - 60;
+    if (reversedThreat) {
+      paid.add(-1);
+      awardSynergy(
+        ctx,
+        'timeBomb',
+        state.body.position.x,
+        state.body.position.y,
+        SYNERGY.timeBombRefund,
+        'Time Bomb',
+        SYNERGY.timeBombZeal,
+      );
+    }
+  }
+}
+
+/**
+ * Pure simulation step for Power #6 (Chrono Bubble) outside Matter collision callbacks:
+ * 1) Freeze overlapping dynamic projectiles (`boulder`, `snowball`, `lavaBomb`, `cactus`, `stoneDart`) static.
+ * 2) Gary Slipstream boost & Faith refund when dashing through an active dome (Gary is never slowed).
+ * 3) Chrono Step synergy when Gary lands on / walks across a frozen projectile stepping stone.
+ * 4) Time Bomb hazard-smash resolution for Kinetic-Banked projectiles released within the last 1800 ms.
+ */
+export function stepChronoInteractions(ctx: SynergyContext, now: number): void {
+  const g = ctx.gary;
+  const cfg = POWERS.chrono;
+
+  for (const bubble of ctx.powers.chronos) {
+    if (bubble.phase !== 'active') continue;
+
+    // 1) Capture dynamic projectiles overlapping the active Chrono Bubble.
+    for (const h of ctx.hazards) {
+      if (h.removed || !isChronoFreezableProjectile(h)) continue;
+      if (ctx.powers.isBodyChronoFrozen(h.body)) continue;
+      const d = Math.hypot(h.body.position.x - bubble.x, h.body.position.y - bubble.y);
+      if (d <= bubble.radius + h.radius * 0.6) {
+        ctx.powers.freezeBodyInChrono(bubble, h.body, h.id);
+      }
+    }
+
+    // 2) Gary Slipstream (never slows Gary; grants Zeal, uphill speed nudge, and Faith refund once per bubble).
+    if (g.alive && g.trap) {
+      const distTrap = Math.hypot(g.x - bubble.x, g.y - bubble.y);
+      if (distTrap <= bubble.radius + GARY.radius) {
+        releaseGaryTrap(ctx, 'chrono', now);
+      }
+    }
+    if (g.alive && !bubble.slipstreamPaid) {
+      const distG = Math.hypot(g.x - bubble.x, g.y - bubble.y);
+      if (distG <= bubble.radius) {
+        bubble.slipstreamPaid = true;
+        if (g.facing > 0 && g.state !== 'dead') {
+          g.interruptPray(now);
+          Matter.Body.setVelocity(g.body, {
+            x: Math.max(g.body.velocity.x, GARY.walkSpeed) + cfg.slipstreamSpeedBoost,
+            y: g.body.velocity.y,
+          });
+        }
+        g.react('chrono', now);
+        awardSynergy(
+          ctx,
+          'slipstream',
+          g.x,
+          g.y,
+          cfg.slipstreamFaithRefund,
+          'Slipstream',
+          cfg.slipstreamZeal,
+        );
+      }
+    }
+
+    // 3) Chrono Step: Gary walking/standing on a frozen projectile or frozen Sun-Dial Pendulum stepping stone.
+    if (g.alive) {
+      for (const st of bubble.frozen.values()) {
+        if (st.hazardId === null || bubble.stepPaidIds.has(st.hazardId)) continue;
+        const haz = ctx.hazardFor(st.body);
+        const r = (haz && 'radius' in haz ? (haz as { radius: number }).radius : 18) || 18;
+        const bx = st.body.position.x;
+        const by = st.body.position.y;
+        const withinX = Math.abs(g.x - bx) <= r + GARY.radius * 0.85;
+        const feetY = g.y + GARY.radius;
+        const onTop = feetY >= by - r - 8 && g.y <= by + 4 && g.body.velocity.y >= -2.0;
+        if (withinX && onTop) {
+          bubble.stepPaidIds.add(st.hazardId);
+          g.lastGroundAt = now;
+          g.lastSolidAt = now;
+          awardSynergy(
+            ctx,
+            'chronoStep',
+            g.x,
+            g.y,
+            SYNERGY.chronoStepRefund,
+            'Chrono Step',
+            SYNERGY.chronoStepZeal,
+          );
+        }
+      }
+      for (const h of ctx.hazards) {
+        if (h.removed || !isSunPendulum(h) || !h.frozen || bubble.stepPaidIds.has(h.id)) continue;
+        if (Math.hypot(bubble.x - h.bobX, bubble.y - h.bobY) > bubble.radius + h.bobRadius * 0.7) continue;
+        const withinX = Math.abs(g.x - h.bobX) <= h.bobRadius + GARY.radius * 0.85;
+        const feetY = g.y + GARY.radius;
+        const onTop = feetY >= h.bobY - h.bobRadius - 8 && g.y <= h.bobY + 6 && g.body.velocity.y >= -2.0;
+        if (withinX && onTop) {
+          bubble.stepPaidIds.add(h.id);
+          g.lastGroundAt = now;
+          g.lastSolidAt = now;
+          awardSynergy(
+            ctx,
+            'chronoStep',
+            g.x,
+            g.y,
+            SYNERGY.chronoStepRefund,
+            'Chrono Step',
+            SYNERGY.chronoStepZeal,
+          );
+        }
+      }
+    }
+  }
+
+  // 4) Time Bomb smash checks for Kinetic-Banked projectiles launched on Chrono pop.
+  for (const proj of ctx.hazards) {
+    if (proj.removed || !isChronoFreezableProjectile(proj)) continue;
+    const track = timeBombTrack.get(proj.body);
+    if (!track || now > track.until) continue;
+    const px = proj.body.position.x;
+    const py = proj.body.position.y;
+    const pnx = px + proj.body.velocity.x;
+    const pny = py + proj.body.velocity.y;
+    const pr = proj.radius;
+    const closeEnough = (tx: number, ty: number, tr: number) =>
+      Math.min(Math.hypot(px - tx, py - ty), Math.hypot(pnx - tx, pny - ty)) <= pr + tr + 16;
+
+    for (const target of ctx.hazards) {
+      if (target.removed || target.id === proj.id || track.paid.has(target.id)) continue;
+      let tx = 0;
+      let ty = 0;
+      let hit = false;
+
+      if (isBear(target) && !target.scared(now)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        if (closeEnough(tx, ty, 38)) {
+          target.scare(now, px);
+          hit = true;
+        }
+      } else if (isGoat(target) && !target.dazed(now)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        if (closeEnough(tx, ty, 34)) {
+          target.daze(now, 'Time Bomb sends the goat spinning!');
+          hit = true;
+        }
+      } else if (isChomper(target) && target.state !== 'clogged') {
+        const m = target.mouthPos;
+        tx = m.x;
+        ty = m.y;
+        if (closeEnough(tx, ty, 46)) {
+          target.clog(now, false);
+          hit = true;
+        }
+      } else if (isBeehive(target) && (target.state === 'hanging' || target.state === 'poking')) {
+        const lp = target.lurePoint();
+        tx = lp.x;
+        ty = lp.y;
+        if (closeEnough(tx, ty, 36)) {
+          target.knockDown(now);
+          hit = true;
+        }
+      } else if (isBoulder(target) || isSnowball(target)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        if (closeEnough(tx, ty, target.radius + 10)) {
+          target.smash();
+          hit = true;
+        }
+      } else if (isLavaBomb(target)) {
+        tx = target.body.position.x;
+        ty = target.body.position.y;
+        if (closeEnough(tx, ty, target.radius + 12)) {
+          target.destroy();
+          hit = true;
+        }
+      }
+
+      if (hit) {
+        track.paid.add(target.id);
+        awardSynergy(ctx, 'timeBomb', tx, ty, SYNERGY.timeBombRefund, 'Time Bomb', SYNERGY.timeBombZeal);
       }
     }
   }

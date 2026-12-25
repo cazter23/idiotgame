@@ -15,6 +15,7 @@ export type HrRankId =
   | 'field-guardian'
   | 'senior-guardian'
   | 'field-director'
+  | 'temporal-auditor'
   | 'regional-overseer'
   | 'archangel-of-logistics'
   | 'chief-miracle-officer';
@@ -66,15 +67,16 @@ export interface NextRankProgress {
 }
 
 /** Sequential campaign Case File order aligned with LEVELS. */
-export const CAMPAIGN_ORDER: readonly string[] = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'];
+export const CAMPAIGN_ORDER: readonly string[] = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'];
 
 /** Spot powers locked behind campaign milestones (starter kit gust/earth/boulder are always unlocked). */
 export const POWER_UNLOCK_BY_LEVEL: Partial<Record<SpotPowerKind, PowerUnlockDef>> = {
   nimbus: { requiredClearLevelId: 'mt-blunder', debutLevelId: 'mt-wipeout' },
   tether: { requiredClearLevelId: 'mt-wipeout', debutLevelId: 'mt-sizzle' },
+  chrono: { requiredClearLevelId: 'mt-sizzle', debutLevelId: 'mt-mirage' },
 };
 
-/** Strictly sequential 8-rank Heaven HR Career Ladder (R0 → R7). */
+/** Strictly sequential 9-rank Heaven HR Career Ladder (R0 → R8). */
 export const HR_RANKS: readonly HrRankDef[] = [
   {
     rank: 0,
@@ -131,45 +133,57 @@ export const HR_RANKS: readonly HrRankDef[] = [
     promoBonusStars: 75,
     requirementSummary: 'Clear Case #004 (Mt. Sizzle)',
     requiredClearLevelId: 'mt-sizzle',
-    unlocksLevelId: null,
-    unlocksPower: null,
+    unlocksLevelId: 'mt-mirage',
+    unlocksPower: 'chrono',
     unlocksSprintLevelId: 'mt-sizzle',
   },
   {
     rank: 5,
-    id: 'regional-overseer',
-    title: 'Regional Overseer',
+    id: 'temporal-auditor',
+    title: 'Temporal Auditor',
     payGradeMultiplier: 1.5,
-    promoBonusStars: 100,
-    requirementSummary: 'Bronze+ Sprint on all 4 peaks or 10 Citations',
-    requiredSprintMedal: 'bronze',
-    requiredCitations: 10,
+    promoBonusStars: 90,
+    requirementSummary: 'Clear Case #005 (Mt. Mirage)',
+    requiredClearLevelId: 'mt-mirage',
     unlocksLevelId: null,
     unlocksPower: null,
-    unlocksSprintLevelId: null,
+    unlocksSprintLevelId: 'mt-mirage',
   },
   {
     rank: 6,
-    id: 'archangel-of-logistics',
-    title: 'Archangel of Logistics',
-    payGradeMultiplier: 1.65,
-    promoBonusStars: 125,
-    requirementSummary: 'Gold+ Sprint on all 4 peaks or 16 Citations',
-    requiredSprintMedal: 'gold',
-    requiredCitations: 16,
+    id: 'regional-overseer',
+    title: 'Regional Overseer',
+    payGradeMultiplier: 1.6,
+    promoBonusStars: 110,
+    requirementSummary: 'Bronze+ Sprint on all 5 peaks or 11 Citations',
+    requiredSprintMedal: 'bronze',
+    requiredCitations: 11,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,
   },
   {
     rank: 7,
+    id: 'archangel-of-logistics',
+    title: 'Archangel of Logistics',
+    payGradeMultiplier: 1.7,
+    promoBonusStars: 140,
+    requirementSummary: 'Gold+ Sprint on all 5 peaks or 17 Citations',
+    requiredSprintMedal: 'gold',
+    requiredCitations: 17,
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: null,
+  },
+  {
+    rank: 8,
     id: 'chief-miracle-officer',
     title: 'Chief Miracle Officer',
-    payGradeMultiplier: 1.8,
-    promoBonusStars: 175,
-    requirementSummary: 'Deity Sprint on all 4 peaks or 22 Citations',
+    payGradeMultiplier: 1.85,
+    promoBonusStars: 200,
+    requirementSummary: 'Deity Sprint on all 5 peaks or 23 Citations',
     requiredSprintMedal: 'deity',
-    requiredCitations: 22,
+    requiredCitations: 23,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,
@@ -387,6 +401,7 @@ const POWER_DISPLAY_NAMES: Record<SpotPowerKind, string> = {
   boulder: 'Sky Boulder',
   nimbus: 'Nimbus Cloud',
   tether: 'Halo Tether',
+  chrono: 'Chrono Bubble',
 };
 
 export function powerUnlockRequirement(power: PowerKind): string | null {

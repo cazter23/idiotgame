@@ -278,7 +278,7 @@ test('Growing Snowball grows in radius & mass downhill, bonks gently when small,
   const initialR = sb.radius;
   const initialMass = sb.body.mass;
   Matter.Body.setVelocity(sb.body, { x: -2.2, y: 0 });
-  const growEv = run(growSim, 5, (_s, ev) => ev.some((e) => e.type === 'death'));
+  const growEv = run(growSim, 6.5, (_s, ev) => ev.some((e) => e.type === 'death'));
   assert.ok(sb.radius > initialR + 8, `snowball should grow downhill (${initialR} -> ${sb.radius})`);
   assert.ok(sb.body.mass > initialMass * 1.5, 'snowball mass should scale up as it grows');
   const death = growEv.find((e) => e.type === 'death');
@@ -402,13 +402,61 @@ test('Hot-Spring Geyser cycles deterministically with >= 1.2 s rumble, Earth cap
   assert.ok(rideEv.some((e) => e.type === 'nimbusBounce'));
 });
 
+test('Pass 2 rescues: Snowball Katamari encase pops free on strong Gust/Chrono, and Geyser plume rides & Gust-skips', () => {
+  // 1) Snowball scoops Gary inside (snowballCore trap) and strong Gust pops him free safely!
+  const sim = new Sim({ level: makeTestLevel(), seed: SEED, startX: 200 });
+  const sb = new GrowingSnowball(sim, 265, 1766, 32);
+  sim.addHazard(sb);
+  Matter.Body.setVelocity(sb.body, { x: -5.5, y: 0 });
+  run(sim, 1.2, () => sb.capturedGary);
+  assert.equal(sb.capturedGary, true, 'grown snowball should scoop Gary inside for Katamari rescue');
+  assert.equal(sim.gary.trap?.kind, 'snowballCore');
+  assert.equal(sim.gary.alive, true, 'encasing should grant a rescue window before crushing');
+
+  // Strong gust busts the encasing snowball open and pops Gary free!
+  sim.powers.gust(sim.gary.x - 40, sim.gary.y, sim.gary.x + 220, sim.gary.y - 120);
+  ticks(sim, 4);
+  assert.equal(sb.capturedGary, false, 'strong gust should pop Gary out of the snowball');
+  assert.equal(sim.gary.trap, null);
+  assert.equal(sim.gary.alive, true);
+
+  // 2) Chrono freezing an encasing snowball cracks Gary free instead of soft-locking him inside.
+  const cSim = new Sim({ level: makeTestLevel(), loadout: ['gust', 'chrono', 'nimbus'], seed: SEED, startX: 200 });
+  const sb2 = new GrowingSnowball(cSim, 265, 1766, 32);
+  cSim.addHazard(sb2);
+  Matter.Body.setVelocity(sb2.body, { x: -5.5, y: 0 });
+  run(cSim, 1.2, () => sb2.capturedGary);
+  assert.equal(cSim.gary.trap?.kind, 'snowballCore');
+  cSim.powers.summonChrono(sb2.x, sb2.body.position.y);
+  ticks(cSim, 12);
+  assert.equal(sb2.capturedGary, false, 'Chrono freezing an encasing snowball must free Gary');
+  assert.equal(cSim.gary.trap, null);
+  assert.equal(cSim.gary.alive, true);
+
+  // 3) Geyser fountain ride holds Gary in geyserPlume trap and forward Gust launches him cleanly uphill.
+  const gSim = new Sim({
+    level: makeTestLevel({ geysers: [{ x: 320, periodMs: 4200, phaseOffsetMs: 0 }] }),
+    seed: SEED,
+    startX: 315,
+  });
+  const geyser = gSim.hazardsOf(HotSpringGeyser)[0];
+  run(gSim, 4.5, () => geyser.ridingGary);
+  assert.equal(geyser.ridingGary, true, 'erupting geyser should enter fountain ride');
+  assert.equal(gSim.gary.trap?.kind, 'geyserPlume');
+  gSim.powers.gust(gSim.gary.x - 40, gSim.gary.y, gSim.gary.x + 200, gSim.gary.y - 60);
+  ticks(gSim, 3);
+  assert.equal(geyser.ridingGary, false);
+  assert.equal(gSim.gary.trap, null);
+  assert.ok(gSim.gary.body.velocity.x >= 4.5, 'gusting off the geyser plume should launch Gary uphill');
+});
+
 // ------------------------------------------------------------------ Phase 2: Loadout Picker & Sprint Tagging
 
 test('normalizeLoadout & power-meta enforce locked Gust + 2 of 3 Spot powers and map slots dynamically', () => {
   assert.deepEqual(normalizeLoadout(), ['gust', 'earth', 'boulder']);
   assert.deepEqual(normalizeLoadout(['nimbus', 'earth']), ['gust', 'nimbus', 'earth']);
   assert.deepEqual(normalizeLoadout(['gust', 'nimbus', 'nimbus']), ['gust', 'nimbus', 'earth']);
-  assert.equal(ALL_SPOT_POWERS.length, 4);
+  assert.equal(ALL_SPOT_POWERS.length, 5);
 
   const nimbusKit: PowerKind[] = ['gust', 'nimbus', 'boulder'];
   const spotMeta = loadoutSpotPowers(nimbusKit);

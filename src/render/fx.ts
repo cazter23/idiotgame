@@ -583,12 +583,20 @@ export class Fx {
                 0.38,
               );
             }
+          } else if (e.kind === 'quicksunk') {
+            this.puff(gx, toY(e.y) + 0.15, 0.4, 10, 0xdca75e, 1.6);
+          } else if (e.kind === 'scorched') {
+            this.puff(gx, toY(e.y) + 0.35, 0.35, 8, 0xffc83d, 2.5);
+            this.puff(gx, toY(e.y) + 0.35, 0.35, 6, 0x3b3532, 2.1);
             this.splat(gx, ground, -sim.slopeAt(e.x), 'medium');
+          } else if (e.kind === 'gonged') {
+            this.puff(gx, toY(e.y) + 0.4, 0.45, 12, 0xffda58, 3.2);
+            this.splat(gx, ground, -sim.slopeAt(e.x), 'big');
           } else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
           }
-          this.shakeAmount = e.kind === 'flattened' || e.kind === 'smitten' ? 0.5 : 0.3;
+          this.shakeAmount = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'gonged' ? 0.52 : 0.3;
           break;
         }
         case 'gust': {
@@ -787,6 +795,22 @@ export class Fx {
                 this.fireworkQueue.push(
                   { delay: 0.2, x: flagWorldX + 3.2, y: flagGroundY + 1.8, palette: [0xff7a1a, 0xffe46b, 0xffc845, 0xffffff], count: 16 },
                   { delay: 0.42, x: flagWorldX + 0.4, y: flagGroundY + 2.8, palette: [0xff621a, 0xfff3a8, 0xffaa33, 0xffffff], count: 18 },
+                );
+              }
+            } else if (spectacle === 'solar') {
+              // Mt. Mirage: Sun-Dial high-noon solar halo rings + golden sand-spark vortex!
+              this.spark(sx, sy, impactGeo, 0xffe478, 0, 0, 0, 0.65, 0, 2.4, 2.4, 0.75);
+              this.spark(flagWorldX, flagGroundY + 2.6, impactGeo, 0x62f0ff, 0, 0, 0, 0.58, 0, 2.0, 2.0, 0.65);
+              this.fireworkBurst(
+                flagWorldX + 0.8,
+                flagGroundY + 2.2,
+                [0xffe066, 0xffaa33, 0x62f0ff, 0xfff6d0],
+                18,
+                6.8,
+              );
+              if (!reducedMotionEnabled && this.quality !== 'low') {
+                this.fireworkQueue.push(
+                  { delay: 0.22, x: sx, y: sy + 0.4, palette: [0xffd24a, 0xffe88c, 0x62f0ff, 0xffffff], count: 16 },
                 );
               }
             }
@@ -1065,6 +1089,71 @@ export class Fx {
           const by = toY(e.y);
           this.puff(bx, by - 0.2, 0.25, reducedMotionEnabled ? 5 : 10, 0x524952, 2.5);
           this.shakeAmount = Math.max(this.shakeAmount, 0.22);
+          break;
+        }
+        case 'chronoSpawn': {
+          const cx = toX(e.x);
+          const cy = toY(e.y);
+          this.spark(cx, cy, impactGeo, 0x62f0ff, 0, 0, 0, 0.42, 0, 1.45, 1.45, 0.58);
+          this.puff(cx, cy, 0.3, reducedMotionEnabled ? 3 : 6, 0x8ef7ff, 1.8);
+          break;
+        }
+        case 'chronoPop': {
+          const cx = toX(e.x);
+          const cy = toY(e.y);
+          this.spark(cx, cy, impactGeo, e.bankedCount > 0 ? 0xffd24a : 0x7ef2ff, 0, 0, 0, 0.48, 0, 1.9, 1.9, 0.68);
+          this.puff(cx, cy, 0.35, reducedMotionEnabled ? 4 : 9, e.bankedCount > 0 ? 0xffe478 : 0x7ef2ff, 2.6);
+          if (e.bankedCount > 0) this.shakeAmount = Math.max(this.shakeAmount, 0.2);
+          break;
+        }
+        case 'chronoBank': {
+          const bx = toX(e.x);
+          const by = toY(e.y);
+          this.spark(bx, by, impactGeo, e.power === 'boulder' ? 0xff9436 : 0xffe066, 0, 0, 0, 0.32, 0, 0.95, 0.95, 0.62);
+          this.puff(bx, by, 0.22, reducedMotionEnabled ? 2 : 5, 0xffd94a, 1.8);
+          break;
+        }
+        case 'pendulumHit': {
+          const px = toX(e.x);
+          const py = toY(e.y);
+          this.spark(px, py, impactGeo, 0xffd94a, 0, 0, 0, 0.42, 0, 1.4, 1.4, 0.65);
+          this.puff(px, py, 0.32, reducedMotionEnabled ? 4 : 9, 0xf0be4a, 2.6);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.38);
+          break;
+        }
+        case 'solarScorch': {
+          const sx = toX(e.x);
+          const sy = toY(e.y);
+          this.spark(sx, sy, impactGeo, 0xfff2a6, 0, 0, 0, 0.45, 0, 1.5, 1.5, 0.72);
+          this.puff(sx, sy, 0.3, reducedMotionEnabled ? 4 : 8, 0xffa828, 2.4);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.25);
+          break;
+        }
+        case 'dustSurf': {
+          const dx = toX(e.x);
+          const dy = toY(e.y);
+          this.puff(dx, dy, 0.35, reducedMotionEnabled ? 4 : 9, 0xf2c678, 2.8);
+          this.spark(dx, dy, impactGeo, 0xffe066, 0, 0, 0, 0.4, 0, 1.35, 1.35, 0.56);
+          break;
+        }
+        case 'dustFling': {
+          const dx = toX(e.x);
+          const dy = toY(e.y);
+          this.puff(dx, dy, 0.35, reducedMotionEnabled ? 4 : 8, 0xd49254, 2.5);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.16);
+          break;
+        }
+        case 'mushroomBounce': {
+          const mx = toX(e.x);
+          const my = toY(e.y);
+          this.puff(mx, my, 0.3, reducedMotionEnabled ? 3 : 7, 0xffd26e, 2.2);
+          this.spark(mx, my, impactGeo, 0xff7052, 0, 0, 0, 0.35, 0, 1.15, 1.15, 0.58);
+          break;
+        }
+        case 'powderLand': {
+          const px = toX(e.x);
+          const py = toY(e.y);
+          this.puff(px, py, 0.38, reducedMotionEnabled ? 5 : 12, 0xf4fbff, 2.6);
           break;
         }
       }
@@ -1446,8 +1535,9 @@ export class Fx {
         const inRidge = g.x >= sim.level.biomes.ridgeX;
         const inAlpine = g.x >= sim.level.biomes.alpineX;
         let color = 0xd8ccb4;
-        if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic')) color = 0xedf7ff;
+        if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic' && panoStyle !== 'desert')) color = 0xedf7ff;
         else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
+        else if (panoStyle === 'desert') color = 0xe6be78;
         else if (panoStyle === 'autumn') color = 0xd1a266;
         const mat = this.acquirePuffMaterial(color);
         const mesh = new THREE.Mesh(puffGeo, mat);

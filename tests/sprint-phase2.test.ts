@@ -480,7 +480,6 @@ test('RunSummary renders the Sprint split breakdown against the previous PB and 
     summary.show(pbSim, true);
 
     const html = root.innerHTML;
-    assert.match(html, /<details>/);
     assert.match(html, /class="sprint-splits-table"/);
     for (const label of ['Pond Crossing', 'Bear Ridge', 'Boulder Slope', 'Summit']) {
       assert.match(html, new RegExp(label));
@@ -492,7 +491,13 @@ test('RunSummary renders the Sprint split breakdown against the previous PB and 
     assert.match(html, /split-delta is-ahead/);
     assert.doesNotMatch(html, /split-delta is-behind/);
     assert.equal((html.match(/★ Gold/g) ?? []).length, 1, 'only the 6.50 s summit split beats 8.00 s');
-    assert.equal(html.indexOf('sprint-splits-table') > html.indexOf('<details>'), true);
+    const pages = new FakeElement('div');
+    summary.attachPages(pages as unknown as HTMLElement);
+    summary.setLatestUnlocks([]);
+    const splits = pages.children.find(page => page.dataset.review === 'splits');
+    assert.ok(splits);
+    splits.click();
+    assert.equal(root.dataset.page, 'splits');
 
     assert.deepEqual(loadSprintGhost('tutorial'), pbGhost);
     const saved = parseAllSprintRecords(localStorage.getItem(SPRINT_BESTS_KEY)).tutorial;

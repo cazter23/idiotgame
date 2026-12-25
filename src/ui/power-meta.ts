@@ -104,6 +104,19 @@ export const POWER_META_BY_KIND: Record<PowerKind, PowerMeta> = {
     costLabel: () => String(POWERS.tether.cost),
     icon: () => icon('tether'),
   },
+  chrono: {
+    kind: 'chrono',
+    label: 'Chrono',
+    actionLabel: 'Cast chrono bubble',
+    gesture: 'spot',
+    targeted: true,
+    reticleMode: POWER_RETICLE_MODE.chrono,
+    pulseTransform: 'scale(1.18) rotate(-10deg)',
+    secondaryPulseTransform: 'scale(1.22) rotate(12deg)',
+    cost: () => POWERS.chrono.cost,
+    costLabel: () => String(POWERS.chrono.cost),
+    icon: () => icon('chrono'),
+  },
 };
 
 export const POWER_META: readonly PowerMeta[] = ALL_POWERS.map((kind) => POWER_META_BY_KIND[kind]);

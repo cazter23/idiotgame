@@ -320,7 +320,7 @@ test('Sprint RunSummary renders the SVG medal emblem and 4-tier medal bar', () =
       }) as unknown as Sim;
 
     summary.show(baseSim(38_420), true);
-    assert.match(root.innerHTML, /<details>/);
+    assert.match(root.innerHTML, /review-log/);
     assert.match(root.innerHTML, /class="medal-stamp is-gold"/);
     assert.match(root.innerHTML, /class="medal-emblem is-gold"/);
     assert.match(root.innerHTML, /class="medal-tier-bar"/);
@@ -622,8 +622,13 @@ test('HUD renders all 9 synergy callouts and pulses the Faith bar with a refund 
       wreckingBall: 'WRECKING BALL!',
       meteorCatch: 'METEOR CATCH!',
       jawbreaker: 'JAWBREAKER!',
+      timeBomb: 'TIME BOMB!',
+      chronoStep: 'CHRONO STEP!',
+      slipstream: 'SLIPSTREAM!',
+      dustSurf: 'DUST SURF!',
+      eclipse: 'ECLIPSE!',
     };
-    assert.equal(ALL_SYNERGY_KINDS.length, 14);
+    assert.equal(ALL_SYNERGY_KINDS.length, 19);
     const seenCallouts: string[] = [];
     for (let start = 0; start < ALL_SYNERGY_KINDS.length; start += 8) {
       const batch = ALL_SYNERGY_KINDS.slice(start, start + 8);

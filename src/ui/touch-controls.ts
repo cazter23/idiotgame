@@ -85,9 +85,11 @@ export class TouchControls {
 
   update(powers: GodPowers) {
     this.syncCosts();
+    const effectiveCost = (baseCost: number) =>
+      typeof powers.effectiveCost === 'function' ? powers.effectiveCost(baseCost) : baseCost;
     for (const meta of this.spotPowers) {
       const button = this.buttons.get(meta.kind);
-      if (button) button.disabled = !powers.enabled || powers.energy < meta.cost();
+      if (button) button.disabled = !powers.enabled || powers.energy < effectiveCost(meta.cost());
     }
     if (this.armed && this.buttons.get(this.armed)?.disabled) this.setPower(null);
   }

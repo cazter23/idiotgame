@@ -39,6 +39,13 @@ function hazardBookmarks(level: LevelDef): HazardBookmark[] {
   (level.lavaPits ?? []).forEach((pit, i) => add(`Lava Pit ${i + 1}`, pit.x1));
   (level.lavaVents ?? []).forEach((vent, i) => add(`Lava Vent ${i + 1}`, vent.fromX));
   (level.crumbleBridges ?? []).forEach((bridge, i) => add(`Bridge ${i + 1}`, bridge.x1));
+  (level.quicksands ?? []).forEach((pit, i) => add(`Quicksand ${i + 1}`, pit.x1));
+  (level.movingPlatforms ?? []).forEach((mp, i) => add(`Elevator ${i + 1}`, Math.min(mp.x1, mp.x2)));
+  (level.sunPendulums ?? []).forEach((pend, i) => add(`Sun Pendulum ${i + 1}`, pend.pivotX));
+  (level.solarPrisms ?? []).forEach((prism, i) => add(`Solar Prism ${i + 1}`, prism.x));
+  (level.updrafts ?? []).forEach((up, i) => add(`Updraft ${i + 1}`, up.x));
+  (level.mushrooms ?? []).forEach((mush, i) => add(`Mushroom ${i + 1}`, mush.x));
+  (level.dustDevils ?? []).forEach((devil, i) => add(`Dust Devil ${i + 1}`, devil.minX));
   level.storms.forEach((storm, i) => add(`Storm ${i + 1}`, storm.x));
   return out;
 }

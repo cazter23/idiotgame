@@ -44,7 +44,58 @@ export type HazardKind =
   | 'chomper'
   | 'lava'
   | 'lavaBomb'
-  | 'crumbleBridge';
+  | 'crumbleBridge'
+  | 'movingPlatform'
+  | 'sunPendulum'
+  | 'solarPrism'
+  | 'updraft'
+  | 'mushroom'
+  | 'dustDevil'
+  | 'quicksand';
+
+/** Hazards that can actively lure Gary into an obsession (excludes passive traversal props). */
+export type LuringHazardKind = Exclude<HazardKind, 'crumbleBridge' | 'movingPlatform' | 'updraft' | 'mushroom'>;
+
+/** Distinct notice-beat physical style while Gary is reacting with "?" / "!". */
+export type NoticeStyle = 'default' | 'skyward' | 'crouch' | 'tiptoe';
+
+/** Bespoke slapstick act Gary is performing during an obsession (drives GaryAnimation poses). */
+export type GaryAct =
+  | 'none'
+  | 'warmHands'
+  | 'sunbathe'
+  | 'tugTreasure'
+  | 'toeDip'
+  | 'outfieldTrack'
+  | 'swingGrab'
+  | 'nibbleReach'
+  | 'snowmanBuild'
+  | 'carnivalSpin';
+
+/** Non-instant physical trap states giving the player a 1-2 s rescue window with god powers. */
+export type GaryTrapKind =
+  | 'snowballCore'
+  | 'geyserPlume'
+  | 'chomperTug'
+  | 'vortexOrbit'
+  | 'pendulumCling';
+
+export type TrapReleaseReason = 'gust' | 'boulder' | 'earth' | 'nimbus' | 'tether' | 'chrono' | 'respawn';
+
+export interface GaryTrap {
+  readonly kind: GaryTrapKind;
+  readonly hazardId: number;
+  readonly startedAt: number;
+  /** Progress 0..1 toward lethal or ejection climax (drives animation, HUD & Clutch Save). */
+  progress: number;
+}
+
+/** Optional steering override returned by `Hazard.obsessSteering` so hazards can script bespoke Gary movement. */
+export type ObsessSteering =
+  | { mode: 'default'; act?: GaryAct }
+  | { mode: 'stop'; facing?: 1 | -1; act?: GaryAct }
+  | { mode: 'walkTo'; x: number; speed?: number; facing?: 1 | -1; act?: GaryAct }
+  | { mode: 'managed'; act?: GaryAct };
 
 /**
  * Anything Gary can become obsessed with. Hazards are only half the danger:
@@ -60,6 +111,8 @@ export interface Hazard {
   readonly id: number;
   readonly lureText: string;
   readonly lureRadius: number;
+  /** Optional notice-beat posture style (defaults to standard double-take & crouch). */
+  readonly noticeStyle?: NoticeStyle;
   ignoredUntil: number;
   passed: boolean;
   removed: boolean;
@@ -67,10 +120,20 @@ export interface Hazard {
   alluring(now: number): boolean;
   checkPassed(g: Gary): void;
   /**
+   * Optional custom steering for Gary while obsessed with this hazard.
+   * When omitted, Gary walks straight toward `lurePoint().x` at `GARY.obsessSpeed`.
+   */
+  obsessSteering?(g: Gary, now: number): ObsessSteering;
+  /**
    * Called every tick Gary is obsessed with this hazard. The hazard can steer
    * him. Returns true while Gary is actually "engaging" (in mortal danger).
    */
   obsess(g: Gary, now: number): boolean;
+  /**
+   * Called when a god power (or respawn) attempts to bust Gary free from an active trap owned by this hazard.
+   * Return `false` if the trap resists (e.g., too weak a gust); any other return confirms release.
+   */
+  releaseTrap?(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void;
   update(now: number): void;
   /** Optional: is this about to kill Gary even though he isn't going for it? (Counts as danger for shrines.) */
   threatens?(g: Gary): boolean;

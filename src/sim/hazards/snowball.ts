@@ -3,9 +3,9 @@ import { CAT, GARY, ICE, SKILL, SNOWBALL, SYNERGY, TICK_MS } from '../config';
 import type { Pt, SnowballZoneDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
-import { awardSynergy, resolvePillarBoulderHit } from '../synergies';
+import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
 import { RollingBoulder } from './boulder';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type RagdollLaunch, type Spawner } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering, type RagdollLaunch, type Spawner, type TrapReleaseReason } from './hazard';
 
 /**
  * A Growing Snowball rolling down a snowy chute ("GIANT SNOWMAN!!"). Starts small and playful —
@@ -31,6 +31,10 @@ export class GrowingSnowball implements Hazard {
   readonly body: Matter.Body;
 
   radius: number;
+  /** True while Gary is scooped up inside this rolling snowball (Katamari encase rescue window). */
+  capturedGary = false;
+  private capturedAt = 0;
+  private capturedWasChasing = false;
   private bodyRadius: number;
   private born: number;
   private lastX: number;
@@ -83,7 +87,7 @@ export class GrowingSnowball implements Hazard {
   }
 
   get lethal(): boolean {
-    return !this.removed && this.isLethalSize && this.speed > SNOWBALL.restSpeed;
+    return !this.removed && !this.ctx.powers.isBodyChronoFrozen(this.body) && this.isLethalSize && this.speed > SNOWBALL.restSpeed;
   }
 
   /** Small snowballs blow back uphill easily; giant ones resist wind much harder. */
@@ -96,19 +100,30 @@ export class GrowingSnowball implements Hazard {
   }
 
   alluring(): boolean {
-    return !this.removed && this.speed > SNOWBALL.chaseMinSpeed && this.x > this.ctx.gary.x - 40;
+    return (
+      !this.removed &&
+      !this.capturedGary &&
+      !this.ctx.powers.isBodyChronoFrozen(this.body) &&
+      this.speed > SNOWBALL.chaseMinSpeed &&
+      this.x > this.ctx.gary.x - 40
+    );
   }
 
   checkPassed(g: Gary) {
-    if (this.x < g.x - 80) this.passed = true;
+    if (!this.capturedGary && this.x < g.x - 80) this.passed = true;
+  }
+
+  obsessSteering(): ObsessSteering {
+    return { mode: 'default', act: 'snowmanBuild' };
   }
 
   obsess(g: Gary): boolean {
-    return Math.hypot(g.x - this.x, g.y - this.body.position.y) < this.radius + SNOWBALL.dangerDistance;
+    return this.capturedGary || Math.hypot(g.x - this.x, g.y - this.body.position.y) < this.radius + SNOWBALL.dangerDistance;
   }
 
   threatens(g: Gary): boolean {
     if (this.removed || !g.alive) return false;
+    if (this.capturedGary) return true;
     const dx = g.x - this.x;
     const dy = g.y - this.body.position.y;
     const d = Math.hypot(dx, dy) || 1;
@@ -121,6 +136,9 @@ export class GrowingSnowball implements Hazard {
 
   clutch(g: Gary): boolean {
     if (this.removed || !g.alive || !this.isLethalSize) return false;
+    if (this.capturedGary) {
+      return (this.ctx.now - this.capturedAt) / Math.max(400, SNOWBALL.encaseMs) >= 0.55;
+    }
     const v = this.body.velocity;
     if (Math.hypot(v.x, v.y) < SNOWBALL.lethalSpeed) return false;
     const dx = g.x - this.body.position.x;
@@ -130,9 +148,85 @@ export class GrowingSnowball implements Hazard {
     return etaMs <= SKILL.clutchBoulderMs;
   }
 
+  /** Pop Gary safely out of an encasing snowball (triggered by Boulder/Earth/Nimbus/Gust/Chrono rescue). */
+  popGaryFree(now: number, dir?: Pt, keepBall = false): void {
+    if (!this.capturedGary) return;
+    this.capturedGary = false;
+    this.body.collisionFilter.mask = 0xffffffff;
+    const g = this.ctx.gary;
+    if (g.trap?.hazardId === this.id) g.clearTrap();
+    if (g.alive) {
+      const popY = this.body.position.y - this.radius - GARY.radius * 0.5;
+      Matter.Body.setPosition(g.body, { x: this.body.position.x, y: popY });
+      const pushX = dir ? Math.max(-5, Math.min(6, dir.x * 0.45)) : 2.2;
+      Matter.Body.setVelocity(g.body, { x: pushX, y: -5.8 });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
+      g.lastGroundAt = -1e9;
+      g.daze(now, true);
+      if (g.target === this) g.target = null;
+      this.ignoredUntil = now + 1800;
+    }
+    if (!keepBall) this.smash();
+  }
+
+  releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
+    if (!this.capturedGary) return;
+    if (reason === 'respawn') {
+      this.capturedGary = false;
+      this.body.collisionFilter.mask = 0xffffffff;
+      return;
+    }
+    if (reason === 'gust') {
+      const strength = Math.hypot(dir?.x ?? 0, dir?.y ?? 0);
+      if (strength < SNOWBALL.encaseBustGust) return false;
+      this.popGaryFree(now, dir, false);
+      return true;
+    }
+    if (reason === 'chrono') {
+      this.popGaryFree(now, { x: 2, y: -4 }, true);
+      return true;
+    }
+    this.popGaryFree(now, dir, false);
+    return true;
+  }
+
   update(now: number) {
     if (this.removed) return;
+    if (this.ctx.powers.isBodyChronoFrozen(this.body)) {
+      if (this.capturedGary) this.popGaryFree(now, { x: 2, y: -4 }, true);
+      this.born += TICK_MS;
+      this.restingSince = null;
+      return;
+    }
+    if (this.capturedGary) {
+      const g = this.ctx.gary;
+      if (!g.alive) {
+        this.capturedGary = false;
+        this.body.collisionFilter.mask = 0xffffffff;
+      } else {
+        Matter.Body.setPosition(g.body, { x: this.body.position.x, y: this.body.position.y });
+        Matter.Body.setVelocity(g.body, { x: this.body.velocity.x, y: this.body.velocity.y });
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 180);
+        const progress = Math.min(1, (now - this.capturedAt) / Math.max(400, SNOWBALL.encaseMs));
+        if (g.trap?.hazardId === this.id) g.trap.progress = progress;
+        if (g.speech.until < now) g.say(g.line(LINES.snowballTrapped), 850, 'babble');
+        if (progress >= 1 || this.body.position.y > this.killY - 40) {
+          this.capturedGary = false;
+          this.body.collisionFilter.mask = 0xffffffff;
+          g.clearTrap();
+          this.ctx.killGary(g.line(this.capturedWasChasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed');
+          this.smash();
+          return;
+        }
+      }
+    }
     if (now - this.born > SNOWBALL.lifetimeMs || this.body.position.y > this.killY) {
+      if (this.capturedGary) {
+        this.capturedGary = false;
+        this.body.collisionFilter.mask = 0xffffffff;
+        this.ctx.gary.clearTrap();
+        this.ctx.killGary(this.ctx.gary.line(CAUSES.snowballed), 'snowballed');
+      }
       this.destroy();
       return;
     }
@@ -162,11 +256,20 @@ export class GrowingSnowball implements Hazard {
 
     if (this.speed > SNOWBALL.restSpeed) this.restingSince = null;
     else if (this.restingSince === null) this.restingSince = now;
-    else if (now - this.restingSince > SNOWBALL.crumbleMs) this.smash();
+    else if (now - this.restingSince > SNOWBALL.crumbleMs) {
+      if (this.capturedGary) {
+        this.capturedGary = false;
+        this.body.collisionFilter.mask = 0xffffffff;
+        this.ctx.gary.clearTrap();
+        this.ctx.killGary(this.ctx.gary.line(this.capturedWasChasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed');
+      }
+      this.smash();
+    }
   }
 
   smash() {
     if (this.removed || this.smashing) return;
+    if (this.capturedGary) this.popGaryFree(this.ctx.now, { x: 2.4, y: -4 }, true);
     this.smashing = true;
     this.ctx.afterStep(() => {
       this.smashing = false;
@@ -181,6 +284,7 @@ export class GrowingSnowball implements Hazard {
   }
 
   touchGary(body: Matter.Body) {
+    if (this.ctx.powers.isBodyChronoFrozen(body)) return;
     const g = this.ctx.gary;
     const now = this.ctx.now;
     const v = body.velocity;
@@ -204,20 +308,46 @@ export class GrowingSnowball implements Hazard {
       return;
     }
 
-    if (closing > SNOWBALL.lethalSpeed) {
-      const chasing = g.target === this;
-      this.ctx.killGary(g.line(chasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed');
+    if (closing > SNOWBALL.lethalSpeed && !this.capturedGary && g.alive) {
+      // Scoop Gary up inside the rolling snowball for a Katamari rescue window!
+      this.capturedGary = true;
+      this.capturedAt = now;
+      this.capturedWasChasing = g.target === this;
+      this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary;
+      g.setTrap({ kind: 'snowballCore', hazardId: this.id, startedAt: now, progress: 0 });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
+      g.say(g.line(LINES.snowballTrapped), 1100, 'babble');
+      this.ctx.emit({ type: 'snowballBonk', x: this.x, y: this.body.position.y });
     }
   }
 
   shockwave(point: Pt, radius: number) {
     const distance = Math.hypot(this.x - point.x, this.body.position.y - point.y);
-    if (distance <= radius + this.radius + 50) this.smash();
+    if (distance <= radius + this.radius + 50) {
+      if (this.ctx.powers.isBodyChronoFrozen(this.body)) {
+        bankFrozenFromBoulder(this.ctx, this.body, point.x, point.y);
+        return;
+      }
+      this.smash();
+    }
   }
 
   contact(own: Matter.Body, other: Matter.Body) {
     const ctx = this.ctx;
+    if (ctx.powers.isBodyChronoFrozen(own)) {
+      if (other.label === 'godBoulder') {
+        const rock = ctx.hazardFor(other);
+        if (rock instanceof RollingBoulder && !rock.isSpent) {
+          bankFrozenFromBoulder(ctx, own, other.position.x, other.position.y);
+          rock.land(0, own);
+          rock.smash();
+        }
+        return true;
+      }
+      return false;
+    }
     if (other.label === 'pillar') {
+      if (this.capturedGary) this.popGaryFree(ctx.now, { x: 2.5, y: -5 }, true);
       resolvePillarBoulderHit(ctx, own, other, {
         allowRicochet: true,
         lastRicochetAt: this.lastRicochetAt,
@@ -255,6 +385,7 @@ export class GrowingSnowball implements Hazard {
   destroy() {
     if (this.removed) return;
     this.removed = true;
+    this.ctx.powers.forgetFrozenBody(this.body);
     Matter.Composite.remove(this.ctx.world, this.body);
   }
 

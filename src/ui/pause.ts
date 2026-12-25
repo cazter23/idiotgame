@@ -1,9 +1,10 @@
 import './pause.css';
+import { backpack, gear, medal, sunTrail } from './title-art';
 import './levels.css';
 import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
-import { art, modeIcon, titleLogo } from './art';
+import { art, modeIcon, mountainPoster, titleLogo } from './art';
 import { activeBonusChallenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import {
@@ -58,7 +59,7 @@ const HEADINGS: Record<MenuView, string> = {
   levels: 'Pick a Mountain',
   settings: 'Settings',
   challenges: 'Challenges',
-  summary: 'Junior God Review',
+  summary: 'Gary survived!',
   wardrobe: 'LOCKER',
 };
 
@@ -171,6 +172,7 @@ export class Pause {
   private readonly pauseHelp: HTMLElement;
   private readonly isTouch: boolean;
   private readonly summary: RunSummary;
+  private fitSummaryLayout: () => void = () => {};
   private readonly nextLevelBtn: HTMLButtonElement;
   private readonly summaryOfficialBtn: HTMLButtonElement;
   private readonly againBtn: HTMLButtonElement;
@@ -189,6 +191,7 @@ export class Pause {
   private readonly titleWardrobeBtn: HTMLButtonElement;
   private readonly titleRankBadge: HTMLElement;
   private readonly wardrobeHost: HTMLElement;
+  private lockerEntry: 'gary' | 'citations' = 'gary';
   private wardrobe: WardrobeView | null = null;
   private wardrobeModPromise: Promise<typeof import('./wardrobe-view')> | null = null;
   private wardrobeInitPromise: Promise<WardrobeView> | null = null;
@@ -242,7 +245,6 @@ export class Pause {
     this.levels = new LevelsView(this.panel, {
       isTouch,
       tuning: this.hooks.tuning,
-      isActiveView: () => this.state === 'levels',
       getSettings: () => this.settings.value,
       getModifiers: () => this.selected,
       setModifiers: (next) => {
@@ -371,7 +373,7 @@ export class Pause {
     void this.ensureWardrobe().then(
       (view) => {
         if (this.state === 'wardrobe' && seq === this.wardrobeOpenSeq && !view.isOpen) {
-          view.show();
+          view.show(this.lockerEntry);
           view.backButton.focus({ preventScroll: true });
         }
       },
@@ -415,6 +417,7 @@ export class Pause {
             this.hooks.onPreviewSkin?.(skinId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
           onBack: () => this.set(this.returnFromWardrobe),
           getSprintRecords: () => this.getAllSprintBests(),
+          getPersonalBests: () => ({ casual: this.getAllBests(), sprint: this.getAllSprintBests() }),
           onCue: (cue) => this.hooks.onCue(cue),
           prefersReducedMotion: () => this.isReducedMotion(),
           hasStage: () => this.wardrobeOnTitle,
@@ -527,8 +530,7 @@ export class Pause {
 
   private buildTitleView() {
     const view = el('div', 'title-view', this.panel);
-    const rankBadge = el('div', 'title-rank-badge', view);
-    rankBadge.dataset.titleRankBadge = '';
+    el('div', 'title-trail', view).innerHTML = sunTrail;
     const actions = el('div', 'pause-buttons', view);
     const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
     const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title'));
@@ -538,13 +540,33 @@ export class Pause {
     };
     wardrobe.addEventListener('pointerenter', prefetchWardrobe, { once: true });
     wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
-    action(actions, 'Settings', () => this.openSettings());
+    const settings = action(actions, 'Settings', () => this.openSettings());
+    settings.innerHTML = gear + 'Settings';
+    const rankBadge = action(actions, 'Career', () => this.openWardrobe('title', 'citations'));
+    rankBadge.classList.add('title-rank-badge');
+    rankBadge.dataset.titleRankBadge = '';
+    rankBadge.addEventListener('pointerenter', prefetchWardrobe, { once: true });
+    rankBadge.addEventListener('focus', prefetchWardrobe, { once: true });
     return { view, start, wardrobe, rankBadge };
   }
 
   private buildSummaryView(): SummaryViewUi {
     const view = el('div', 'summary-view', this.panel);
-    const summary = new RunSummary(el('div', 'run-summary', view), {
+    const nav = el('div', 'review-pages', view);
+    const paper = el('div', 'review-paper', view);
+    const report = el('div', 'run-summary', paper);
+    // Allow unusually long reports and small landscape windows to fit a single sheet.
+    const fitSummary = () => {
+      if (!paper.clientHeight || !paper.clientWidth) return;
+      report.style.zoom = '1';
+      if (!report.offsetHeight || !report.scrollWidth) return;
+      const scale = Math.min(1, paper.clientHeight / report.offsetHeight, paper.clientWidth / report.scrollWidth);
+      if (Number.isFinite(scale) && scale > 0) {
+        report.style.zoom = String(Math.max(0.5, scale));
+      }
+    };
+    this.fitSummaryLayout = fitSummary;
+    const summary = new RunSummary(report, {
       onEquipSkin: (skinId) => {
         const equipped = this.career.equipSkin(skinId);
         if (equipped) this.hooks.onCue('stamp');
@@ -556,9 +578,17 @@ export class Pause {
         return equipped;
       },
       onOpenWardrobe: () => this.openWardrobe('summary'),
+      onCue: (cue) => this.hooks.onCue(cue),
+      onLayoutChange: fitSummary,
       getEquippedSkin: () => this.career.equippedSkin,
       getEquippedShrine: () => this.career.equippedShrine,
     });
+    summary.attachPages(nav);
+    // Observe only the outer viewport container so mutating report.style.zoom cannot loop.
+    if (typeof ResizeObserver !== 'undefined') {
+      const fit = new ResizeObserver(fitSummary);
+      fit.observe(paper);
+    }
     const actions = el('div', 'pause-buttons menu-actions', view);
     const officialBtn = action(actions, 'Try Official', () => this.switchToOfficial());
     officialBtn.hidden = true;
@@ -684,9 +714,10 @@ export class Pause {
     }
   }
 
-  private openWardrobe(from: 'title' | 'summary') {
+  private openWardrobe(from: 'title' | 'summary', entry: 'gary' | 'citations' = 'gary') {
+    this.lockerEntry = entry;
     this.returnFromWardrobe = from;
-    this.wardrobeOnTitle = from === 'title';
+    this.wardrobeOnTitle = from === 'title' && entry !== 'citations';
     this.set('wardrobe');
   }
 
@@ -695,19 +726,20 @@ export class Pause {
     const sprintRecords = this.getAllSprintBests();
     const rank = this.career.getRank(sprintRecords);
     const next = this.career.nextRankProgress(sprintRecords);
-    const subline = next
-      ? rank.rank === 0
-        ? `Pay Grade ${rank.payGradeMultiplier.toFixed(2)}× · Clear Sunny Foothills to pass probation`
-        : `Pay Grade ${rank.payGradeMultiplier.toFixed(2)}× · Next: ${next.requirement}`
-      : `Max Rank · Pay Grade ${rank.payGradeMultiplier.toFixed(2)}×`;
-    this.titleRankBadge.innerHTML =
-      `<b class="title-rank-heading">RANK ${rank.rank} · ${rank.title.toUpperCase()}</b>` +
-      `<small class="title-rank-sub">${subline}</small>`;
-
-    const unseenCount = state.unseenSkins.length + state.unseenShrines.length + state.unseenCitations.length;
-    const dot = unseenCount > 0 ? '<span class="wardrobe-new-dot" aria-label="New locker rewards available"></span>' : '';
+    const goal = next?.nextRank.requiredClearLevelId;
+    const promotion = goal ? `Clear ${getLevel(goal)?.name} for promotion`
+      : next ? `Promotion progress · ${next.current} / ${next.target}` : 'Highest rank reached';
+    const dot = '<span class="wardrobe-new-dot" aria-label="New rewards available"></span>';
+    this.titleRankBadge.innerHTML = `${medal}
+      <span class="title-career-copy">
+        <span class="title-career-label">Career ${state.unseenCitations.length ? dot : ''}</span>
+        <span class="title-rank-heading">RANK ${rank.rank} · ${rank.title.toUpperCase()}</span>
+        <span class="title-rank-sub">${promotion}</span>
+      </span>`;
+    this.titleRankBadge.title = next?.requirement ?? promotion;
+    const unseenCount = state.unseenSkins.length + state.unseenShrines.length;
     const starBadge = `<small class="wardrobe-entry-progress">★ ${state.goldStars}</small>`;
-    this.titleWardrobeBtn.innerHTML = `<span>Locker</span>${starBadge}${dot}`;
+    this.titleWardrobeBtn.innerHTML = `${backpack}Locker${starBadge}${unseenCount ? dot : ''}`;
     this.titleWardrobeBtn.setAttribute(
       'aria-label',
       `Locker, ${state.goldStars} Gold Stars${unseenCount > 0 ? ', new rewards available' : ''}`,
@@ -730,6 +762,7 @@ export class Pause {
 
   private openLevels(from: 'title' | 'menu') {
     this.returnFromLevels = from;
+    this.levels.showMap();
     if (from === 'menu') {
       const sim = this.getSim();
       const mode: GameMode = sim.mode === 'sprint' ? 'sprint' : 'casual';
@@ -788,7 +821,9 @@ export class Pause {
     const modeLabel = sprint
       ? `Sunset Sprint (${sim.officialSprint ? 'Official' : 'Practice'})`
       : 'Casual Stroll';
+    const mountain = getLevel(sim.level.id);
     this.pauseMeta.innerHTML =
+      (mountain ? `<div class="pause-postcard" aria-hidden="true">${mountainPoster({ ...mountain, id: 'pause-' + mountain.id })}</div>` : '') +
       `<span class="pause-mountain-pill">${sim.level.name}</span> ` +
       `<span class="pause-meta-sep" aria-hidden="true">·</span> ` +
       `<span class="pause-mode-pill ${sprint ? 'is-sprint' : 'is-casual'}">${modeIcon(sim.mode)}` +
@@ -910,7 +945,7 @@ export class Pause {
       ((this.state === 'levels' || this.state === 'challenges') &&
         this.returnFromLevels === 'title') ||
       (this.state === 'settings' && this.returnFromSettings === 'title') ||
-      (this.state === 'wardrobe' && this.wardrobeOnTitle);
+      (this.state === 'wardrobe' && this.returnFromWardrobe === 'title');
   }
 
   get isLoading() {
@@ -1138,10 +1173,12 @@ export class Pause {
     const direction = directionForKey(key);
     if (!direction) return;
 
-    // Settings and Locker tabs own left/right tab switching so roving tab selection stays in sync.
+    // The tab strips handle selection themselves before the spatial navigation fallback.
+    if (target instanceof Element && target.closest('.settings-tab') &&
+        (direction === 'up' || direction === 'down')) return;
     if (
       target instanceof Element &&
-      target.closest('.settings-tab, .wardrobe-cat-tab, .wardrobe-power-subtab, .wardrobe-filter-tab') &&
+      target.closest('.wardrobe-cat-tab, .wardrobe-power-subtab, .wardrobe-filter-tab') &&
       (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright')
     ) {
       return;
@@ -1150,7 +1187,7 @@ export class Pause {
 
     if (view === 'levels' && (direction === 'left' || direction === 'right')) {
       const focused = document.activeElement instanceof Element ? document.activeElement : target;
-      if (this.levels.isCarouselTarget(focused)) {
+      if (this.levels.isMapTarget(focused)) {
         event.preventDefault();
         this.levels.stepLevel(direction === 'left' ? -1 : 1);
         return;
@@ -1285,7 +1322,7 @@ export class Pause {
       if (view === 'levels') {
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
-          this.set(this.returnFromLevels);
+          this.levels.back();
         } else if (!event.repeat && key === this.settings.value.keybinds.pause) {
           if (key === ' ') event.preventDefault();
           this.set('running');
@@ -1328,10 +1365,11 @@ export class Pause {
       (document.activeElement as HTMLElement)?.blur();
     }
     this.state = state;
+
     if (state === 'settings') this.settingsPanel.onOpen();
     if (state === 'wardrobe') {
       if (this.wardrobe) {
-        this.wardrobe.show();
+        this.wardrobe.show(this.lockerEntry);
       } else {
         this.openLazyWardrobe();
       }
@@ -1354,6 +1392,7 @@ export class Pause {
     this.container.classList.toggle('menu-open', view !== null || this.state === 'loading');
     this.container.classList.toggle('menu-title', this.onTitleScreen);
     this.menu.dataset.view = view ?? '';
+    this.menu.classList.toggle('is-career', view === 'wardrobe' && this.lockerEntry === 'citations');
     this.menu.classList.toggle('is-title-wardrobe', view === 'wardrobe' && this.wardrobeOnTitle);
     if (showingTitle) {
       this.titleVisible = true;
@@ -1368,10 +1407,10 @@ export class Pause {
     }
     if (view) {
       this.panel.scrollTop = 0;
-      this.heading.textContent = HEADINGS[view];
+      this.heading.textContent = view === 'wardrobe' && this.lockerEntry === 'citations' ? 'Career' : HEADINGS[view];
       if (view === 'title') this.heading.innerHTML = titleLogo();
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
-      if (view === 'levels') this.levels.centerMountain('instant');
+      if (view === 'summary') this.fitSummaryLayout();
       const focusTarget = this.firstButton[view];
       focusTarget.focus({ preventScroll: true });
     }

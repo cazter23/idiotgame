@@ -12,6 +12,7 @@ const TOOTH_GEO = new THREE.ConeGeometry(0.08, 0.22, 4);
 const BERRY_STEM_GEO = new THREE.CylinderGeometry(0.028, 0.036, 0.45, 5);
 const BERRY_GEO = new THREE.SphereGeometry(0.18, 10, 8);
 const CLOG_ROCK_GEO = new THREE.DodecahedronGeometry(0.38, 0);
+const VINE_GEO = new THREE.CylinderGeometry(0.055, 0.075, 1, 6);
 
 function makeJawHalf(isTop: boolean): THREE.Group {
   const g = new THREE.Group();
@@ -97,6 +98,12 @@ export const CHOMPER_VIEW: HazardView<ChomperPlant> = {
 
     root.add(head);
 
+    // Taut cartoon green vine tongue stretching from the Chomper's mouth to Gary during tug-of-war reeling.
+    const vineMat = new THREE.MeshBasicMaterial({ color: 0x3ec45a });
+    const vine = new THREE.Mesh(VINE_GEO, vineMat);
+    vine.visible = false;
+    root.add(vine);
+
     return {
       object: root,
       update(sim, _dt, t) {
@@ -128,6 +135,11 @@ export const CHOMPER_VIEW: HazardView<ChomperPlant> = {
           openAngle = 0.65 + p * 0.45;
           shakeX = Math.sin(t * 52 + chomper.id) * 0.06 * (0.3 + p);
           headTilt = 0.15 + p * 0.2;
+        } else if (chomper.state === 'reeling') {
+          const p = chomper.reelProgress;
+          openAngle = 0.82 + 0.18 * Math.sin(t * 24) + p * 0.25;
+          shakeX = Math.sin(t * 42 + chomper.id) * 0.05;
+          headTilt = 0.18 + 0.12 * Math.sin(t * 24);
         } else if (chomper.state === 'snap') {
           openAngle = 0.02;
           headTilt = -0.18;
@@ -140,6 +152,20 @@ export const CHOMPER_VIEW: HazardView<ChomperPlant> = {
         head.rotation.z = headTilt;
         topJaw.rotation.z = openAngle;
         botJaw.rotation.z = -openAngle * 0.8;
+
+        const ve = chomper.vineEnd;
+        if (chomper.state === 'reeling' && ve) {
+          const m = chomper.mouthPos;
+          const dx = toX(ve.x) - toX(m.x);
+          const dy = toY(ve.y) - toY(m.y);
+          const len = Math.max(0.08, Math.hypot(dx, dy));
+          vine.visible = true;
+          vine.position.set(toX(m.x) - vx + dx * 0.5, toY(m.y) - vy + dy * 0.5, 0.12);
+          vine.scale.set(1 + Math.sin(t * 36) * 0.12, len, 1);
+          vine.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
+        } else {
+          vine.visible = false;
+        }
 
         if (berryPivot.visible) {
           berryPivot.rotation.z = Math.sin(t * 4.2 + chomper.id) * 0.18;
@@ -154,6 +180,7 @@ export const CHOMPER_VIEW: HazardView<ChomperPlant> = {
       },
       dispose() {
         berryGlow.material.dispose();
+        vineMat.dispose();
       },
     };
   },

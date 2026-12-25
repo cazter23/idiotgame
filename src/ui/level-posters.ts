@@ -611,17 +611,20 @@ function variantDetails(theme: MountainPosterTheme, variant: number): string {
     if (theme === 'sunny') return birdFlock(612, 120, 0.95, '#1f5063');
     if (theme === 'storm') return birdFlock(566, 92, 0.9, '#201d3c');
     if (theme === 'volcano') return birdFlock(526, 134, 0.95, '#2b162e');
+    if (theme === 'desert') return birdFlock(584, 118, 0.95, '#5e2c1c');
     return birdFlock(612, 138, 0.95, '#102746');
   }
   if (variant === 1) {
     if (theme === 'sunny') return sunnyMotesDetail();
     if (theme === 'storm') return shootingStarDetail(694, 84);
     if (theme === 'volcano') return shootingStarDetail(612, 108);
+    if (theme === 'desert') return shootingStarDetail(648, 96);
     return shootingStarDetail(742, 92);
   }
   if (theme === 'sunny') return scorecardMarmotDetail(566, 322);
   if (theme === 'storm') return parachuteDetail(724, 105, 0.9);
   if (theme === 'volcano') return parachuteDetail(544, 122, 0.92);
+  if (theme === 'desert') return parachuteDetail(612, 118, 0.92);
   return parachuteDetail(1132, 132, 0.95);
 }
 
@@ -1425,6 +1428,248 @@ function volcanoPoster(entry: PosterEntry, ctx: PosterContext): string {
   </svg>`;
 }
 
+/** Brand-new dynamic mid-air leaping Gary pose for Mt. Mirage (vaulting off a Chrono-frozen Sun-Pendulum). */
+function garyVaulting(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-gary lp-gary-vaulting" transform="translate(${x} ${y}) scale(${scale})">
+    <path fill="none" stroke="#8ef7ff" stroke-width="3.6" stroke-linecap="round" opacity=".82"
+      d="M-66 16Q-48 8 -32 10M-74 2Q-52 -4 -36 -2M-56 30Q-40 24 -26 24"/>
+    <g transform="rotate(14)">
+      <!-- Hiking pack angled dynamically behind torso -->
+      <rect x="-28" y="-12" width="22" height="28" rx="7" fill="${swatch.hat}" transform="rotate(-18 -16 2)"/>
+      <rect x="-25" y="-19" width="18" height="10" rx="5" fill="${swatch.accent}" transform="rotate(-18 -16 2)"/>
+      <!-- Trailing scarf / collar accent -->
+      <path fill="${swatch.accent}" d="M-8 -8Q-28 -18 -46 -10L-41 -2Q-24 -7 -6 0Z"/>
+      <!-- Mid-air striding legs & hiking boots -->
+      <path fill="${swatch.shorts}" d="M-6 20L-26 36L-18 44L4 28L18 40L28 32L14 18Z"/>
+      <path fill="#5a3928" d="M-34 34L-18 44Q-14 48 -18 52L-34 44Q-38 40 -34 34Z"/>
+      <path fill="#5a3928" d="M18 36L34 26Q40 28 38 35L24 44Q17 44 18 36Z"/>
+      <!-- Forward-leaning torso -->
+      <path fill="${swatch.shirt}" d="M-12 -6Q4 -12 18 -4L16 24H-10Z"/>
+      <path stroke="none" fill="#151930" opacity=".15" d="M6 -6L18 -4L16 24H6Z"/>
+      <!-- Back arm thrown wide for balance -->
+      <path fill="${swatch.shirt}" d="M-10 -2L-34 -18L-29 -26L-4 -10Z"/>
+      <circle cx="-34" cy="-22" r="5.5" fill="#ffe4c4"/>
+      <!-- Lead arm reaching joyfully up toward the Stepped Pyramid & Eclipse Sun -->
+      <path fill="${swatch.shirt}" d="M14 -2L44 -26L49 -18L19 7Z"/>
+      <circle cx="48" cy="-24" r="6" fill="#ffe4c4"/>
+      <!-- Grinning upturned head with equipped skin headwear -->
+      <circle cx="10" cy="-24" r="20" fill="#ffe4c4"/>
+      <path stroke="none" fill="#f3cfa7" d="M-8 -20Q-6 -6 12 -6Q24 -6 27 -17Q17 -10 6 -11Q-3 -12 -8 -20Z"/>
+      <circle cx="16" cy="-24" r="2.8" fill="#151930" stroke="none"/>
+      <circle cx="24" cy="-25" r="2.6" fill="#151930" stroke="none"/>
+      <circle cx="11" cy="-18" r="3" fill="#ff8f80" opacity=".6" stroke="none"/>
+      <path fill="#d64a42" d="M14 -15Q22 -11 27 -16Q23 -5 14 -15Z"/>
+      ${hatOnHead(look, 10, -24, 1, 8)}
+    </g>
+  </g>`;
+}
+
+/** Carved temple Sphinx-Marmot keeping solemn watch on a sandstone ledge. */
+function sphinxMarmotArt(x: number, y: number, scale: number): string {
+  return `<g class="lp-sphinx-marmot" transform="translate(${x} ${y}) scale(${scale})">
+    <!-- Stepped stone plinth -->
+    <rect x="-56" y="4" width="112" height="16" rx="3" fill="#b87642"/>
+    <rect x="-48" y="-4" width="96" height="10" rx="2" fill="#d49858"/>
+    <!-- Sphinx body & outstretched paws -->
+    <path fill="#dfa866" d="M-38 -4Q-42 -36 -18 -40H14Q30 -40 32 -14L48 -14Q54 -14 54 -4Z"/>
+    <path stroke="none" fill="#b87840" opacity=".55" d="M-36 -4H52V-10H-36Z"/>
+    <!-- Striped gold-and-lapis nemes royal headdress -->
+    <path fill="#274b8a" d="M-4 -42L-24 -12H-6L2 -34L12 -12H30L14 -42Z"/>
+    <path fill="none" stroke="#ffd24a" stroke-width="3" d="M-14 -32H18M-18 -24H22M-20 -16H24"/>
+    <!-- Chubby stone marmot head & buck teeth -->
+    <circle cx="4" cy="-46" r="19" fill="#e6b676"/>
+    <circle cx="-12" cy="-58" r="5" fill="#d49858"/>
+    <circle cx="20" cy="-58" r="5" fill="#d49858"/>
+    <circle cx="0" cy="-48" r="2.4" fill="#151930" stroke="none"/>
+    <circle cx="11" cy="-48" r="2.4" fill="#151930" stroke="none"/>
+    <ellipse cx="6" cy="-42" rx="4.2" ry="2.6" fill="#6b3e24"/>
+    <rect x="2" y="-39" width="4" height="5" rx="1" fill="#fff6e0"/>
+    <rect x="6" y="-39" width="4" height="5" rx="1" fill="#fff6e0"/>
+    <!-- Tiny golden sun-disc crown -->
+    <circle cx="4" cy="-68" r="7" fill="#ffd24a"/>
+  </g>`;
+}
+
+/** Weathered fluted desert sandstone column framing the worm's-eye temple vista. */
+function desertTempleColumn(x: number, y: number, scale: number, broken = false): string {
+  const topY = broken ? -268 : -360;
+  const crown = broken
+    ? `<path fill="#c47e46" d="M-24 ${topY}L-10 ${topY - 22}L8 ${topY - 8}L24 ${topY - 26}L26 ${topY + 14}H-26Z"/>`
+    : `<rect x="-34" y="${topY - 22}" width="68" height="24" rx="4" fill="#b8703c"/>
+       <rect x="-42" y="${topY - 38}" width="84" height="18" rx="3" fill="#d89b5c"/>`;
+  return `<g class="lp-desert-column" transform="translate(${x} ${y}) scale(${scale})">
+    <rect x="-36" y="-18" width="72" height="26" rx="4" fill="#a86234"/>
+    <rect x="-26" y="${topY}" width="52" height="${-topY - 14}" fill="#d89b5c"/>
+    <rect stroke="none" x="6" y="${topY}" width="20" height="${-topY - 14}" fill="#b36e3b" opacity=".68"/>
+    <path fill="none" stroke="#8f5129" stroke-width="2.6" opacity=".65"
+      d="M-12 ${topY + 12}V-24M0 ${topY + 12}V-24M12 ${topY + 12}V-24"/>
+    <rect x="-28" y="${topY + 56}" width="56" height="10" rx="2" fill="#ffd24a" opacity=".75"/>
+    ${crown}
+  </g>`;
+}
+
+/* ── 5. Mt. Mirage: Worm's-Eye Stepped Pyramid & Eclipse Sun-Dial Poster ──── */
+
+function desertPoster(entry: PosterEntry, ctx: PosterContext): string {
+  const id = escapeXml(entry.id);
+  return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
+    aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#172b5c"/>
+        <stop offset="34%" stop-color="#4e4b82"/>
+        <stop offset="68%" stop-color="#e88d4f"/>
+        <stop offset="100%" stop-color="#ffd97d"/>
+      </linearGradient>
+      <radialGradient id="lp-eclipse-${id}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#fffbe0" stop-opacity=".95"/>
+        <stop offset="38%" stop-color="#ffd24a" stop-opacity=".62"/>
+        <stop offset="72%" stop-color="#ff8c2b" stop-opacity=".22"/>
+        <stop offset="100%" stop-color="#ff8c2b" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="lp-chrono-glow-${id}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#8ef7ff" stop-opacity=".56"/>
+        <stop offset="74%" stop-color="#4be4ff" stop-opacity=".2"/>
+        <stop offset="100%" stop-color="#4be4ff" stop-opacity="0"/>
+      </radialGradient>
+      <linearGradient id="lp-laser-${id}" x1="0" y1="0" x2="1" y2="0">
+        <stop offset="0%" stop-color="#fffbe6"/>
+        <stop offset="55%" stop-color="#ffd24a"/>
+        <stop offset="100%" stop-color="#ff8824"/>
+      </linearGradient>
+    </defs>
+
+    <!-- Deep lapis-to-amber twilight sky looking steeply up at the Sun-Dial Pyramid -->
+    <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
+
+    <!-- Subtle twilight desert stars near zenith -->
+    <g fill="#fff6cf" stroke="none" opacity=".72">
+      <circle cx="242" cy="76" r="2.4"/><circle cx="430" cy="54" r="2"/>
+      <circle cx="576" cy="94" r="2.6"/><circle cx="1156" cy="82" r="2.8"/>
+      <circle cx="1210" cy="146" r="2.1"/>
+    </g>
+
+    <!-- Colossal Eclipse Sun-Dial halo crowning the pyramid apex -->
+    <g class="lp-sundial lp-eclipse-sun" transform="translate(876 164)">
+      <circle r="230" fill="url(#lp-eclipse-${id})" stroke="none"/>
+      <circle r="118" fill="none" stroke="#ffe270" stroke-width="4" stroke-dasharray="14 10" opacity=".85"/>
+      <circle r="86" fill="#ffe86e" stroke="#151930" stroke-width="4"/>
+      <!-- Dark golden-indigo eclipse core with glowing corona ring -->
+      <circle r="60" fill="#2c2448" stroke="#ffd24a" stroke-width="4"/>
+      <path d="M0 -86V-114M86 0H114M0 86V114M-86 0H-114M61 -61L82 -82M61 61L82 82M-61 61L-82 82M-61 -61L-82 -82"
+        stroke="#ffe270" stroke-width="4.5" opacity=".9"/>
+    </g>
+
+    ${variantDetails('desert', ctx.variant)}
+
+    <!-- Distant desert ridge & warm haze mesas -->
+    <path fill="#9c553c" stroke="none"
+      d="M-120 492L92 386H244L340 452L488 398H612L688 460L1380 448V760H-120Z"/>
+
+    <!-- Monumental Stepped Pyramid of the First Gary (worm's-eye monumental tiers!) -->
+    <g class="lp-pyramid lp-stepped-pyramid">
+      <!-- Tier 1 (lowest wide tier) -->
+      <path fill="#d89652" d="M518 610H1264L1236 520H556Z"/>
+      <path fill="#ad6636" stroke="none" d="M904 520H1236L1264 610H904Z"/>
+      <!-- Tier 2 -->
+      <path fill="#dfa05a" d="M578 520H1208L1182 436H612Z"/>
+      <path fill="#b36c3b" stroke="none" d="M900 436H1182L1208 520H900Z"/>
+      <!-- Tier 3 -->
+      <path fill="#e5ab64" d="M640 436H1150L1126 356H670Z"/>
+      <path fill="#ba7340" stroke="none" d="M896 356H1126L1150 436H896Z"/>
+      <!-- Tier 4 -->
+      <path fill="#ecb66e" d="M702 356H1092L1070 282H730Z"/>
+      <path fill="#c27c46" stroke="none" d="M892 282H1070L1092 356H892Z"/>
+      <!-- Crown Sun-Temple Cap -->
+      <path fill="#ffd862" d="M768 282H1024L996 220H796Z"/>
+      <path fill="#e0a434" stroke="none" d="M888 220H996L1024 282H888Z"/>
+      <!-- Central grand ascending stone staircase -->
+      <path fill="#f2ca82" d="M788 610L852 220H920L984 610Z"/>
+      <path fill="none" stroke="#8a4e26" stroke-width="3" opacity=".68"
+        d="M848 258H924M842 296H930M835 336H937M828 378H944M820 422H952M812 468H960M802 518H970M792 566H980"/>
+      <!-- Counterweight Stone Elevator riding up the left stepped face -->
+      <g class="lp-poster-elevator" transform="translate(656 392)">
+        <line x1="0" y1="-116" x2="0" y2="112" stroke="#5c3824" stroke-width="5"/>
+        <rect x="-42" y="-12" width="84" height="22" rx="4" fill="#e6b066"/>
+        <rect x="-36" y="-4" width="72" height="6" rx="2" fill="#ffd24a" stroke="none"/>
+      </g>
+    </g>
+
+    <!-- Overhead Temple Arch holding the Giant Sun-Dial Pendulum -->
+    <g class="lp-temple-arch">
+      <path fill="#b86f3d" d="M250 132H654L638 176H268Z"/>
+      <path fill="#d89658" d="M236 112H668V138H236Z"/>
+      <circle cx="468" cy="166" r="18" fill="#ffd24a"/>
+    </g>
+
+    <!-- Giant Sun-Dial Pendulum frozen mid-swing inside a Chrono Bubble stasis dome -->
+    <g class="lp-sun-pendulum">
+      <line x1="468" y1="166" x2="544" y2="342" stroke="#7d5030" stroke-width="14"/>
+      <line x1="468" y1="166" x2="544" y2="342" stroke="#e2a840" stroke-width="5"/>
+      <!-- Chrono Bubble Dome wrapping the golden sun-disc bob -->
+      <g class="lp-chrono-dome" transform="translate(544 342)">
+        <circle r="92" fill="url(#lp-chrono-glow-${id})" stroke="#ffe066" stroke-width="4.5"/>
+        <circle r="78" fill="none" stroke="#7ef2ff" stroke-width="2.8" stroke-dasharray="10 7"/>
+        <!-- Golden Sun-Dial Disc Bob -->
+        <circle r="44" fill="#f5be3e"/>
+        <circle r="30" fill="#c27a2c"/>
+        <path fill="#ffe478" d="M0 -56L8 -42H-8ZM56 0L42 8V-8ZM0 56L-8 42H8ZM-56 0L-42 -8V8Z"/>
+        <path fill="none" stroke="#fff6cf" stroke-width="3.6" d="M0 -22V0L16 10"/>
+        <!-- Glowing cyan Kinetic Bank arrow -->
+        <path fill="none" stroke="#72f0ff" stroke-width="5" d="M44 -12L86 -34"/>
+        <path fill="#72f0ff" stroke="none" d="M96 -39L76 -40L85 -22Z"/>
+      </g>
+    </g>
+
+    <!-- Sweeping Solar Prism firing a golden laser beam across the lower courtyard (clipped on a stone block!) -->
+    <g class="lp-solar-prism">
+      <!-- Prism pedestal on left temple ledge -->
+      <g transform="translate(216 472)">
+        <path fill="#a86234" d="M-24 58L-16 0H16L24 58Z"/>
+        <circle cx="0" cy="-6" r="24" fill="#d89638"/>
+        <path fill="#fff3a8" d="M0 -26L18 -6L0 14L-18 -6Z"/>
+      </g>
+      <!-- Physically clipped laser beam + Eclipse flare against a raised sandstone monolith -->
+      <path fill="none" stroke="#ff9824" stroke-width="22" opacity=".35" d="M234 470L656 544"/>
+      <path fill="none" stroke="url(#lp-laser-${id})" stroke-width="10" d="M234 470L656 544"/>
+      <path fill="none" stroke="#ffffff" stroke-width="3.6" d="M234 470L656 544"/>
+      <!-- Raised sandstone Earth Pillar blocking the beam & casting a safe shadow pocket! -->
+      <path fill="#c27c44" d="M648 646V482Q678 468 708 482V646Z"/>
+      <path fill="#e4ab66" stroke="none" d="M654 484Q678 474 696 484V640H654Z"/>
+      <!-- Impact Eclipse Flare -->
+      <circle cx="654" cy="544" r="26" fill="#72f0ff" opacity=".45" stroke="none"/>
+      <circle cx="654" cy="544" r="14" fill="#fffbe6" stroke="#ffd24a" stroke-width="3"/>
+    </g>
+
+    <!-- Swirling Quicksand Sea & sunken obelisk tips along the foreground floor -->
+    <path class="lp-foreground" fill="#e5b262"
+      d="M-120 558Q160 518 420 568Q680 618 960 554Q1150 512 1380 552V760H-120Z"/>
+    <path fill="#cf9146" stroke="none"
+      d="M280 578Q520 622 760 590Q960 564 1140 590V760H260Z"/>
+    <g fill="none" stroke="#f7d694" stroke-width="3.4" opacity=".68">
+      <ellipse cx="460" cy="612" rx="76" ry="14"/>
+      <ellipse cx="460" cy="612" rx="42" ry="7"/>
+      <ellipse cx="834" cy="628" rx="64" ry="11"/>
+    </g>
+
+    <!-- Mid-air Leaping Gary vaulting off the Chrono-frozen Sun-Dial Pendulum toward the Pyramid! -->
+    ${garyVaulting(598, 250, 1.12, ctx.look)}
+
+    <!-- Carved sandstone temple ledge on the right with the solemn Sphinx-Marmot keeping watch -->
+    <path fill="#c88248" d="M978 594H1320V760H954Z"/>
+    <path fill="#e3ab68" d="M966 572H1328V598H966Z"/>
+    ${sphinxMarmotArt(1086, 568, 1.05)}
+
+    <!-- Weathered fluted desert temple columns framing both sides (zero coconut palms!) -->
+    ${desertTempleColumn(78, 634, 1.18, false)}
+    ${desertTempleColumn(1214, 646, 1.24, true)}
+
+    ${posterFrameAndStamp(entry, '#151930', '#ffd24a', '#fff6df', ctx.mode)}
+  </svg>`;
+}
+
 /* ── Public poster renderer & small inline icon exports ────────────────────── */
 
 const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: PosterEntry, ctx: PosterContext) => string> = {
@@ -1432,6 +1677,7 @@ const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: PosterEntry, ctx: Pos
   storm: stormPoster,
   glacier: glacierPoster,
   volcano: volcanoPoster,
+  desert: desertPoster,
 };
 
 /** Render a full-bleed vintage travel-poster SVG for a mountain loading screen. */
@@ -1482,6 +1728,11 @@ const HAZARD_ICON_BODIES: Record<string, string> = {
   lava: '<path d="M1.6 11.2Q3.4 9.6 5.2 11.2T8.8 11.2T12.4 11.2"/><path d="M7 2.4C5.3 4.6 4.8 6.2 5.4 7.8a1.9 1.9 0 0 0 3.2 0C9.2 6.2 8.7 4.6 7 2.4Z" fill="currentColor" fill-opacity=".26"/>',
   'magma bombs': '<circle cx="8" cy="8.4" r="3.4" fill="currentColor" fill-opacity=".24"/><path d="M2 5.2Q4.6 2.6 7.4 4.2M2.4 8.2L4.2 7.2"/>',
   bridges: '<path d="M1.6 6.2H12.4M3 6.2V11M11 6.2V11M5.6 6.2L6.8 8.6L8.2 6.2"/>',
+  pendulums: '<path d="M7 1.6L9.4 7.8"/><circle cx="9.8" cy="9.8" r="2.6" fill="currentColor" fill-opacity=".26"/><path d="M2.6 10.6Q6 12.6 10.2 11.4" opacity=".6"/>',
+  'solar prisms': '<path d="M3.6 3L6.2 7L3.6 11L1.4 7Z" fill="currentColor" fill-opacity=".24"/><path d="M6.2 7H12.6M10.4 4.8L12.6 7L10.4 9.2"/>',
+  elevators: '<rect x="2.2" y="8.2" width="9.6" height="3.2" rx="1" fill="currentColor" fill-opacity=".24"/><path d="M7 1.8V6.4M4.8 4L7 1.8L9.2 4"/>',
+  'dust devils': '<path d="M2.6 3.2H11.4M3.8 6.2H10.2M5 9.2H9M6.2 12H7.8"/>',
+  quicksand: '<path d="M1.6 5.2Q4.3 3.6 7 5.2T12.4 5.2M2.6 8.2Q4.8 6.8 7 8.2T11.4 8.2M4.4 11H9.6"/>',
 };
 
 const HAZARD_FALLBACK_BODY =

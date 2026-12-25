@@ -734,6 +734,67 @@ export const MARMOT_GAG_BUILDERS: Record<MarmotGag, (ctx: MarmotGagParts) => THR
     arms[1].add(palm);
     return palm;
   },
+  sunHat({ root, head, arms, oval, slab, getCyl }) {
+    // Mt. Mirage 1: wide desert explorer sun-hat + tiny sandstone hieroglyph sketch tablet.
+    const hat = new THREE.Group();
+    hat.position.set(0, 0.2, 0);
+    oval(hat, 0xe8c47a, 0, 0, 0, 0.34, 0.035, 0.34);
+    oval(hat, 0xd4a65a, 0, 0.08, 0, 0.19, 0.11, 0.19);
+    slab(hat, 0xc85238, 0, 0.03, 0, 0.28, 0.032, 0.28, false);
+    head.add(hat);
+
+    const tablet = new THREE.Group();
+    tablet.position.set(0.02, -0.34, 0.08);
+    tablet.rotation.set(0.55, 0.15, -0.15);
+    slab(tablet, 0xd8a866, 0, 0, 0, 0.18, 0.22, 0.032);
+    slab(tablet, 0xffd24a, 0, 0.04, 0.024, 0.06, 0.06, 0.01, false);
+    arms[0].add(tablet);
+
+    const jar = part(getCyl(), 0xc47342, { outline: 0.014 });
+    jar.scale.set(0.11, 0.22, 0.11);
+    jar.position.set(0.38, 0.11, 0.12);
+    root.add(jar);
+    return hat;
+  },
+  sandCastle({ root, arms, oval, slab, getCyl, getCone }) {
+    // Mt. Mirage 2: miniature sandcastle pyramid + tiny yellow bucket in right paw.
+    const castle = new THREE.Group();
+    castle.position.set(0.46, 0, 0.12);
+    slab(castle, 0xe8c074, 0, 0.08, 0, 0.34, 0.16, 0.34);
+    slab(castle, 0xdfb262, 0, 0.2, 0, 0.22, 0.12, 0.22);
+    const tip = part(getCone(), 0xffd24a, { outline: 0.012 });
+    tip.scale.set(0.12, 0.16, 0.12);
+    tip.position.set(0, 0.34, 0);
+    castle.add(tip);
+    root.add(castle);
+
+    const bucket = new THREE.Group();
+    bucket.position.set(0, -0.34, 0.08);
+    const pail = part(getCyl(), 0x45b8e0, { outline: 0.012 });
+    pail.scale.set(0.09, 0.14, 0.09);
+    bucket.add(pail);
+    oval(bucket, 0xf2cf82, 0, 0.07, 0, 0.085, 0.03, 0.085, false);
+    arms[1].add(bucket);
+    return castle;
+  },
+  obeliskCheer({ root, arms, slab, getCone }) {
+    // Mt. Mirage 3 (summit): miniature golden sandstone obelisk + waving sun-dial pennant.
+    const obelisk = new THREE.Group();
+    obelisk.position.set(0.44, 0, 0.08);
+    slab(obelisk, 0xd8a35a, 0, 0.24, 0, 0.16, 0.48, 0.16);
+    const cap = part(getCone(), 0xffd84a, { outline: 0.012, emissive: 0xd99b1e });
+    cap.scale.set(0.115, 0.14, 0.115);
+    cap.position.set(0, 0.55, 0);
+    obelisk.add(cap);
+    root.add(obelisk);
+
+    const flag = new THREE.Group();
+    flag.position.set(0, -0.34, 0.08);
+    slab(flag, 0x8a5832, 0, 0.18, 0, 0.025, 0.42, 0.025);
+    slab(flag, 0xffc83a, 0.12, 0.32, 0, 0.22, 0.12, 0.018);
+    arms[1].add(flag);
+    return obelisk;
+  },
 };
 
 /**

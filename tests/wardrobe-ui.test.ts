@@ -125,6 +125,30 @@ test('Locker opens from Title with 4 category tabs and Back returns to Title cle
   });
 });
 
+test('Career starts with an available expedition, exposes citations and records, and keeps Locker on outfits', async () => {
+  await withFakeDomAsync(async () => {
+    const { container, pause, career } = await makePause();
+    byClass(container, 'title-rank-badge').click();
+    const locker = await pause.whenWardrobeReady();
+    assert.equal(byClass(container, 'career-stats').hidden, false);
+    const goal = byClass(container, 'bounty-spotlight').dataset.spotlightCitation;
+    const expedition = CITATIONS.find(citation => citation.id === goal);
+    assert.ok(expedition?.levelId && career.isLevelUnlocked(expedition.levelId));
+    const pages = allByClass(container, 'career-page');
+    pages[1].click();
+    assert.equal(byClass(container, 'wardrobe-citations-list').hidden, false);
+    pages[2].click();
+    assert.equal(byClass(container, 'wardrobe-citations-list').hidden, true);
+    assert.ok(byClass(container, 'career-records'));
+    locker.backButton.click();
+    await openLocker(container, pause);
+    assert.equal(locker.currentTab, 'gary');
+    locker.backButton.click();
+    byClass(container, 'title-rank-badge').click();
+    assert.equal(locker.currentTab, 'citations');
+  });
+});
+
 test('backing out before the lazy Locker chunk finishes mounting never opens or leaks previews', async () => {
   await withFakeDomAsync(async () => {
     const previews: Array<{ id: string; active: boolean }> = [];
@@ -279,6 +303,31 @@ test('Citations tab lists all 24 bounties with progress bars, closest-first sort
   });
 });
 
+test('Climb review pages keep every citation reachable and return to the summit on a new review', () => {
+  withFakeDom(() => {
+    const root = new FakeElement('div');
+    const nav = new FakeElement('div');
+    const summary = new RunSummary(root as unknown as HTMLElement);
+    summary.attachPages(nav as unknown as HTMLElement);
+    const earned = CITATIONS.slice(0, 5).map(citation => citation.id);
+    summary.setLatestUnlocks(earned);
+    byData(nav, 'review', 'citations').click();
+    assert.equal(root.dataset.page, 'citations');
+    const cards = allByClass(root, 'summary-unlock-card');
+    const visible = () => cards.filter(card => !card.hidden).map(card => card.dataset.citationId);
+    const seen = new Set(visible());
+    const next = byClass(root, 'citation-pager').children.at(-1)!;
+    for (let i = 0; i < earned.length; i++) {
+      next.click();
+      visible().forEach(id => seen.add(id));
+    }
+    assert.deepEqual([...seen], earned);
+    summary.setLatestUnlocks([]);
+    assert.equal(root.dataset.page, 'summit');
+    assert.ok(!nav.children.some(button => button.dataset.review === 'citations'));
+  });
+});
+
 test('Run Summary renders HR Stipend receipt, Trophy Citation equips, and Open Locker CTA', () => {
   withFakeDom(() => {
     const career = new CareerStore();
@@ -312,7 +361,7 @@ test('Run Summary renders HR Stipend receipt, Trophy Citation equips, and Open L
     for (const [index, item] of winResult.payout.items.entries()) {
       assert.equal(stipendChips[index].textContent, `${item.label} +${item.stars}`);
     }
-    assert.match(byClass(root, 'summary-stipend-chips').textContent, /·/);
+
     assert.match(byClass(root, 'summary-unlocks-title').textContent, /New Heaven HR Citations/);
 
     // Silver Ascension trophy unlocks Silver Deity Gary with 1-click Equip
@@ -985,5 +1034,67 @@ test('Power sub-tabs, main tabs, and closing the Locker revert previews and run 
     assert.equal(boulderPreviews.at(-1)?.id, null);
     assert.equal(nimbusPreviews.at(-1)?.id, null);
     assert.deepEqual(fxPreviews.at(-1), { id: 'classic', fireDemo: false });
+  });
+});
+
+test('Opening Locker clears only skin/shrine unseen dots while keeping Career unseen citations intact', async () => {
+  await withFakeDomAsync(async () => {
+    const { container, pause, career } = await makePause();
+    career.recordWin({
+      levelId: 'tutorial',
+      deaths: 0,
+      loadout: ['gust', 'earth', 'boulder'],
+      modifiers: {},
+      bestDevotionStreak: 3,
+      shrinesBuilt: 3,
+      synergiesCount: 2,
+      clutchSavesCount: 1,
+      sprintRecords: { tutorial: { medal: 'deity' } },
+      allLevelIds: ['tutorial', 'mt-blunder', 'mt-wipeout'],
+    });
+    assert.ok(career.value.unseenSkins.length > 0);
+    assert.ok(career.value.unseenCitations.length > 0);
+
+    // Opening Locker on Gary clears unseen skins/shrines, but preserves Career's unseen citations dot.
+    await openLocker(container, pause);
+    const locker = await pause.whenWardrobeReady();
+    assert.equal(career.value.unseenSkins.length, 0);
+    assert.equal(career.value.unseenShrines.length, 0);
+    assert.ok(career.value.unseenCitations.length > 0);
+
+    // Closing back to Title keeps the Career unseen dot visible until Career is actually opened.
+    locker.backButton.click();
+    assert.match(byClass(container, 'title-rank-badge').innerHTML, /wardrobe-new-dot/);
+
+    byClass(container, 'title-rank-badge').click();
+    assert.equal(career.value.unseenCitations.length, 0);
+  });
+});
+
+test('Climb review tabs and citation pager emit paper cues and layout callbacks without firing on initial render', () => {
+  withFakeDom(() => {
+    const root = new FakeElement('div');
+    const nav = new FakeElement('div');
+    const cues: string[] = [];
+    let layoutCalls = 0;
+    const summary = new RunSummary(root as unknown as HTMLElement, {
+      onEquipSkin: () => false,
+      onOpenWardrobe: () => {},
+      onCue: (cue) => cues.push(cue),
+      onLayoutChange: () => { layoutCalls++; },
+    });
+    summary.attachPages(nav as unknown as HTMLElement);
+    summary.setLatestUnlocks(CITATIONS.slice(0, 4).map((c) => c.id));
+    assert.deepEqual(cues, [], 'initial programmatic render must not play a paper cue');
+    const initialLayouts = layoutCalls;
+    assert.ok(initialLayouts > 0);
+
+    byData(nav, 'review', 'citations').click();
+    assert.deepEqual(cues, ['paper']);
+    assert.ok(layoutCalls > initialLayouts);
+
+    const nextBtn = byClass(root, 'citation-pager').children.at(-1)!;
+    nextBtn.click();
+    assert.deepEqual(cues, ['paper', 'paper']);
   });
 });

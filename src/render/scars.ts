@@ -163,6 +163,7 @@ export class RunScars {
     if (sim.level.ponds.some((p) => simX > p.x1 && simX < p.x2)) return false;
     if (sim.level.chasms.some((c) => simX > c.x1 && simX < c.x2)) return false;
     if ((sim.level.lavaPits ?? []).some((p) => simX > p.x1 && simX < p.x2)) return false;
+    if ((sim.level.quicksands ?? []).some((p) => simX > p.x1 && simX < p.x2)) return false;
     return true;
   }
 

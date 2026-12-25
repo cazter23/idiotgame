@@ -30,6 +30,12 @@ const drawings: Record<PowerKind, string> = {
     <ellipse cx="34" cy="13" rx="16" ry="6.5" fill="none" stroke="#ffd84d" stroke-width="7"/>
     <ellipse cx="34" cy="13" rx="16" ry="6.5" fill="none" stroke="#141a32" stroke-width="2.4"/>
     <circle cx="15" cy="40" r="5" fill="#fff2b0"/> `,
+  chrono: `<circle cx="32" cy="24" r="18" fill="#62f0ff" fill-opacity=".34" stroke="#ffd84d" stroke-width="5"/>
+    <circle cx="32" cy="24" r="18" fill="none" stroke="#141a32" stroke-width="2.4"/>
+    <path fill="#ffd84d" d="M23 11H41L34 22L41 37H23L30 22Z"/>
+    <path fill="#fff3b8" stroke="none" d="M27 13.5H37L32 21Z"/>
+    <path fill="#62f0ff" stroke="none" d="M32 26L37 34.5H27Z"/>
+    <path fill="none" d="M21 11H43M21 37H43"/> `,
 };
 
 export function icon(power: PowerKind) {
@@ -163,6 +169,20 @@ const POSTER_THEMES: Record<MountainPosterTheme, PosterTheme> = {
       <path stroke="none" fill="#2d2330" d="M204 56H246L330 170H224Z"/>
       <path fill="#ff621a" d="M144 56H240L222 86L202 74L184 96L164 78Z"/>`,
   },
+  desert: {
+    skyTop: '#2e7ec6',
+    skyBottom: '#ffdc96',
+    ridge: '#c97c48',
+    ground: '#ebba6c',
+    pine: '#4d9448',
+    pineCap: '#ffd24a',
+    emblem: `<circle r="28" fill="#ffe45a"/>
+      <circle r="37" fill="none" stroke="#ffd24a" stroke-width="4" stroke-dasharray="6 6"/>
+      <path fill="none" stroke-width="3.5" d="M0 -22V0L14 9"/>`,
+    peak: `<path fill="#dfa35b" d="M56 170L192 42L330 172Z"/>
+      <path stroke="none" fill="#b46c3d" d="M192 42L330 172H214Z"/>
+      <path fill="#ffe066" d="M164 68L192 42L220 68L192 75Z"/>`,
+  },
 };
 
 /** A little trail poster for each mountain, with the same summit pennant. */
@@ -176,6 +196,7 @@ export function mountainPoster(entry: Pick<LevelEntry, 'id' | 'posterTheme'>) {
       <stop stop-color="${theme.skyTop}"/>
       <stop offset="1" stop-color="${theme.skyBottom}"/>
     </linearGradient></defs>
+    <path stroke="none" fill="${theme.skyTop}" d="M-400-200H760V1H-400Z"/>
     <path stroke="none" fill="url(#sky-${id})" d="M-400 0H760V168H-400Z"/>
     <path class="poster-clouds" fill="#fff" opacity=".7" stroke="none" d="M-5 99V69Q12 54 26 77Q47 68 54 90L117 99ZM250 75Q262 56 283 62Q294 34 317 53Q348 25 370 53V75Z"/>
     <g transform="translate(79 49)">
@@ -186,7 +207,7 @@ export function mountainPoster(entry: Pick<LevelEntry, 'id' | 'posterTheme'>) {
     <path class="poster-pennant" fill="#ff5042" d="M197 53V10Q211 17 233 10L226 21L234 29Q215 36 197 29"/>
     ${theme.peak}
     <path fill="none" stroke="#302744" stroke-dasharray="4 7" d="M133 168C87 124 231 146 185 112S184 86 196 54"/>
-    <path fill="${theme.ground}" d="M-400 130L-6 120Q55 120 113 160Q244 122 370 143L760 110V175H-400Z"/>
+    <path fill="${theme.ground}" d="M-400 130L-6 120Q55 120 113 160Q244 122 370 143L760 110V370H-400Z"/>
     ${pines.map(([x,y,s]) => `<g transform="translate(${x} ${y}) scale(${s})">
       <path fill="${theme.pine}" d="M-20 0L-8 -22H-16L-6 -40H-12L0 -65L13 -40H7L17 -22H10L22 0Z"/>
       <path stroke="none" fill="${theme.pineCap}" d="M-9 -42L0 -61L9 -42L0 -47Z"/></g>`).join('')}

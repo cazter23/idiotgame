@@ -16,6 +16,9 @@ const CAUSE_LABELS: Record<DeathKind, string> = {
   stung: 'Bee swarms',
   toasted: 'Molten lava',
   chomped: 'Chomper plants',
+  quicksunk: 'Quicksand spas',
+  scorched: 'Solar laser beams',
+  gonged: 'Giant sun pendulums',
 };
 
 export interface RunRecords {

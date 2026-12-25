@@ -109,6 +109,15 @@ function buildShrineTopper(
     halo.scale.setScalar(1.08);
     halo.position.set(0, 1.72, 0);
     g.add(knot, halo);
+  } else if (power === 'chrono') {
+    const orb = part(SHRINE_GEO.nimbusSide, 0x7ef2ff, { outline: 0.014, emissive: 0x38d0e8 });
+    orb.scale.setScalar(0.92);
+    orb.position.set(0, 1.58, 0);
+    const ring = new THREE.Mesh(SHRINE_GEO.boulderHalo, toon(0xffdf6b, { emissive: 0xffc532 }));
+    ring.rotation.set(0.65, 0.3, 0);
+    ring.scale.setScalar(1.15);
+    ring.position.set(0, 1.58, 0);
+    g.add(orb, ring);
   } else {
     const cradle = part(SHRINE_GEO.cradle, pal.stoneB, { outline: 0.015 });
     cradle.rotation.x = Math.PI / 2;
@@ -330,6 +339,34 @@ function addGraveTrim(
     berry.scale.set(0.11, 0.11, 0.11);
     berry.position.set(0.12, 0.84, 0.04);
     g.add(leaf, berry);
+  } else if (kind === 'quicksunk') {
+    // Tiny golden sand mound + protruding stone miniature beanie marking a quicksunk hiker.
+    const mound = part(GRAVE_GEO.stone, 0xd9a252, { outline: 0.014, castShadow: false });
+    mound.scale.set(0.32, 0.14, 0.24);
+    mound.position.set(0, 0.82, 0.02);
+    const cap = part(GRAVE_GEO.stone, 0xe0473c, { outline: 0.012, castShadow: false });
+    cap.scale.set(0.12, 0.1, 0.12);
+    cap.position.set(0.02, 0.92, 0.03);
+    g.add(mound, cap);
+  } else if (kind === 'scorched') {
+    // Tiny charred sun-prism crystal + glowing amber ember crowning a solar-scorched hiker's grave.
+    const prism = part(GRAVE_GEO.stone, 0x3b3532, { outline: 0.014, castShadow: false });
+    prism.scale.set(0.14, 0.2, 0.14);
+    prism.rotation.z = 0.22;
+    prism.position.set(0, 0.9, 0.03);
+    const ember = part(GRAVE_GEO.stone, 0xffc83d, { outline: 0.01, emissive: 0xff8c1a, castShadow: false });
+    ember.scale.set(0.09, 0.09, 0.09);
+    ember.position.set(0.04, 1.02, 0.04);
+    g.add(prism, ember);
+  } else if (kind === 'gonged') {
+    // Tiny cracked golden sun-gong disc crowning a pendulum-gonged hiker's grave.
+    const gong = part(GRAVE_GEO.stone, 0xe8b538, { outline: 0.015, emissive: 0x5c3606, castShadow: false });
+    gong.scale.set(0.24, 0.24, 0.06);
+    gong.position.set(0, 0.92, 0.03);
+    const boss = part(GRAVE_GEO.stone, 0xffe478, { outline: 0.01, castShadow: false });
+    boss.scale.set(0.09, 0.09, 0.08);
+    boss.position.set(0, 0.92, 0.07);
+    g.add(gong, boss);
   } else {
     // Crisp white cartoon bandage wrapped across the crossbar ('splat', 'flung', and 'spiked').
     const band = craftPart(GRAVE_GEO.bandage, 0xf5f1e6, 'cloth', { outline: 0.012, castShadow: false });

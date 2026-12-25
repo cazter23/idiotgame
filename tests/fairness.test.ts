@@ -3,8 +3,8 @@
 // with zero manual coordinate lists to maintain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Goat, HotSpringGeyser, LavaVent } from '../src/sim/hazards';
-import { GEYSER, LAVA } from '../src/sim/config';
+import { Goat, HotSpringGeyser, LavaVent, SolarPrism, SunPendulum } from '../src/sim/hazards';
+import { GEYSER, LAVA, SOLAR_PRISM, SUN_PENDULUM } from '../src/sim/config';
 import { LEVELS, type LevelDef } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 
@@ -25,6 +25,7 @@ function safeUpwindX(def: LevelDef, targetX: number, leadPx: number): number {
     ...def.ponds.map((p) => ({ x1: p.x1, x2: p.x2 })),
     ...def.chasms.map((c) => ({ x1: c.x1, x2: c.x2 })),
     ...(def.lavaPits ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),
+    ...(def.quicksands ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),
     ...(def.chompers ?? []).map((c) => ({ x1: c.x - 56, x2: c.x + 56 })),
   ];
   for (const pit of pits) {
@@ -75,6 +76,10 @@ function deriveProbes(def: LevelDef): Probe[] {
     if (!bridged) {
       probes.push({ name: `lava pit ${i + 1}`, startX: safeUpwindX(def, pit.x1, 220) });
     }
+  });
+
+  (def.quicksands ?? []).forEach((pit, i) => {
+    probes.push({ name: `quicksand ${i + 1}`, startX: safeUpwindX(def, pit.x1, 220) });
   });
 
   def.boulderZones.forEach((zone, i) => {
@@ -183,6 +188,33 @@ for (const entry of LEVELS) {
         firedAt - teleStart >= MIN_WINDOW_MS,
         `lava vent ${i + 1} telegraphed for only ${firedAt - teleStart} ms`,
       );
+    });
+  }
+
+  for (const [i, sp] of (def.sunPendulums ?? []).entries()) {
+    test(`[${entry.id}] sun pendulum ${i + 1} (x=${sp.pivotX}) swings deterministically with fair period`, () => {
+      const periodMs = sp.periodMs ?? SUN_PENDULUM.periodMs;
+      assert.ok(periodMs >= 3000, `sun pendulum ${i + 1} periodMs=${periodMs} too frantic`);
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, sp.pivotX, 180), seed: 1 });
+      const pend = sim.hazardsOf(SunPendulum).find((h) => Math.abs(h.def.pivotX - sp.pivotX) < 1);
+      assert.ok(pend, `expected SunPendulum at x=${sp.pivotX}`);
+      const a0 = pend.angle;
+      for (let tick = 0; tick < 30; tick++) sim.tick();
+      assert.notEqual(pend.angle, a0, 'sun pendulum should swing smoothly');
+    });
+  }
+
+  for (const [i, pr] of (def.solarPrisms ?? []).entries()) {
+    test(`[${entry.id}] solar prism ${i + 1} (x=${pr.x}) sweeps fairly with sizzle grace`, () => {
+      const periodMs = pr.periodMs ?? SOLAR_PRISM.periodMs;
+      assert.ok(periodMs >= 3600, `solar prism ${i + 1} periodMs=${periodMs} too frantic`);
+      assert.ok(SOLAR_PRISM.scorchMs >= 200, 'solar prism must grant sizzle grace before scorching');
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, pr.x, 160), seed: 1 });
+      const prism = sim.hazardsOf(SolarPrism).find((h) => Math.abs(h.def.x - pr.x) < 1);
+      assert.ok(prism, `expected SolarPrism at x=${pr.x}`);
+      const a0 = prism.angle;
+      for (let tick = 0; tick < 30; tick++) sim.tick();
+      assert.notEqual(prism.angle, a0, 'solar prism should sweep smoothly');
     });
   }
 }

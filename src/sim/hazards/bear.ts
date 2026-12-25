@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BEAR, CAT, GARY, POWERS, RAGDOLL, SKILL, SYNERGY } from '../config';
+import { BEAR, CAT, GARY, POWERS, RAGDOLL, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { BearDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
@@ -24,6 +24,7 @@ export class Bear implements Hazard {
   /** Set when the bear gets Gary. The renderer plays the toss. */
   maulAt = -1e9;
   private driveVx = 0;
+  private chronoFrozen = false;
 
   constructor(
     private ctx: Ctx,
@@ -85,6 +86,7 @@ export class Bear implements Hazard {
   }
 
   private tryMaul(g: Gary, now: number) {
+    if (this.chronoFrozen) return Infinity;
     const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
     // It only mauls what's in front of it. Hug it from behind and it keeps plodding along until it
     // turns round at the end of its patrol and sees him: that's your window.
@@ -108,6 +110,14 @@ export class Bear implements Hazard {
 
   update(now: number) {
     const g = this.ctx.gary;
+    if (this.ctx.powers.isPointInChrono(this.x, this.body.position.y)) {
+      this.chronoFrozen = true;
+      this.driveVx = 0;
+      if (this.scaredUntil > now) this.scaredUntil += TICK_MS;
+      Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+      return;
+    }
+    this.chronoFrozen = false;
     // An electrified pillar beside it discharges into the bear once per pillar.
     if (!this.scared(now)) {
       for (const p of this.ctx.powers.pillars) {
@@ -147,6 +157,10 @@ export class Bear implements Hazard {
   }
 
   applyDrive() {
+    if (this.chronoFrozen) {
+      Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+      return;
+    }
     Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.body.velocity.y });
   }
 
@@ -179,6 +193,7 @@ export class Bear implements Hazard {
     this.dir = 1;
     this.fleeDir = 1;
     this.driveVx = 0;
+    this.chronoFrozen = false;
     this.scaredUntil = 0;
     this.maulAt = -1e9;
   }

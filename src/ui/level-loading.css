@@ -956,3 +956,11 @@
     transition: none !important;
   }
 }
+
+/* Keep the exit on the same side of the assignment as on the map. */
+.ll-deploy-wrap .ll-back-btn { order: 0; }
+.ll-deploy-btn { background: linear-gradient(#ffe570, #ffb821); text-transform: none; }
+@media (pointer: coarse), (max-height: 500px) {
+  .ll-hint { display: none; }
+  .ll-deploy-wrap .ll-back-btn, .ll-deploy-btn { min-height: 40px; }
+}

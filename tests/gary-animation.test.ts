@@ -1,8 +1,9 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Scene } from 'three';
-import { GaryAnimation } from '../src/render/gary-animation';
+import { CHASE_POSES, GaryAnimation } from '../src/render/gary-animation';
 import { GaryView } from '../src/render/gary-view';
+import type { GaryTrapKind, LuringHazardKind } from '../src/sim/hazards/hazard';
 import { mountain, run, ticks } from './helpers';
 
 test('Gary looks, gasps, celebrates and crouches before charging the bear', () => {
@@ -123,4 +124,84 @@ test('contact velocity alone cannot shake the walking pose', () => {
   const before = animation.sample(sim);
   sim.gary.body.velocity.x = 0;
   assert.deepEqual(animation.sample(sim), before);
+});
+
+test('all 16 luring hazards have bespoke CHASE_POSES and every trap/quicksand pose animates cleanly', () => {
+  const allLuring: readonly LuringHazardKind[] = [
+    'pond',
+    'bear',
+    'goat',
+    'beehive',
+    'chasm',
+    'boulder',
+    'snowball',
+    'geyser',
+    'storm',
+    'chomper',
+    'lava',
+    'lavaBomb',
+    'sunPendulum',
+    'solarPrism',
+    'dustDevil',
+    'quicksand',
+  ];
+  const sim = mountain(300);
+  ticks(sim, 20);
+  const anim = new GaryAnimation();
+  const signatures = new Set<string>();
+  for (const kind of allLuring) {
+    assert.equal(typeof CHASE_POSES[kind], 'function', `missing CHASE_POSES entry for ${kind}`);
+    sim.gary.state = 'obsess';
+    sim.gary.stateAt = sim.now - 350;
+    sim.gary.target = {
+      kind,
+      id: 999,
+      lureText: 'test',
+      lureRadius: 300,
+      ignoredUntil: 0,
+      passed: false,
+      removed: false,
+      lurePoint: () => ({ x: sim.gary.x + 80, y: sim.gary.y }),
+      alluring: () => true,
+      checkPassed: () => {},
+      obsess: () => false,
+      update: () => {},
+      reset: () => {},
+    };
+    const p = anim.sample(sim);
+    const sig = [
+      p.shL.toFixed(2),
+      p.shR.toFixed(2),
+      p.shLz.toFixed(2),
+      p.elL.toFixed(2),
+      p.lean.toFixed(2),
+      p.headTilt.toFixed(2),
+    ].join(',');
+    signatures.add(sig);
+    assert.ok(Object.values(p).every(Number.isFinite), `non-finite pose for ${kind}`);
+  }
+  assert.equal(signatures.size, allLuring.length, 'every luring hazard should yield a distinct chase pose');
+
+  // Verify quicksand wading/sinking and every GaryTrapKind produce finite distinct poses.
+  sim.gary.target = null;
+  sim.gary.state = 'wander';
+  sim.gary.inQuicksand = true;
+  sim.gary.quicksandSink = 0.7;
+  const qsPose = anim.sample(sim);
+  assert.ok(qsPose.shL < -2.0 && Number.isFinite(qsPose.shL), 'quicksand should raise flailing arms');
+  sim.gary.inQuicksand = false;
+
+  const trapKinds: readonly GaryTrapKind[] = [
+    'snowballCore',
+    'geyserPlume',
+    'chomperTug',
+    'vortexOrbit',
+    'pendulumCling',
+  ];
+  for (const kind of trapKinds) {
+    sim.gary.setTrap({ kind, hazardId: 1, startedAt: sim.now - 200, progress: 0.5 });
+    const tp = anim.sample(sim);
+    assert.ok(Object.values(tp).every(Number.isFinite), `non-finite trap pose for ${kind}`);
+  }
+  sim.gary.clearTrap();
 });

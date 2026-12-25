@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { CAT, GARY, GOAT, POWERS, SKILL, SYNERGY } from '../config';
+import { CAT, GARY, GOAT, POWERS, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { Pillar } from '../powers';
 import type { GoatDef, Pt } from '../level';
 import type { Gary } from '../gary';
@@ -45,6 +45,7 @@ export class Goat implements Hazard {
   private windupAnchorX = 0;
   private gustedUntil = -1e9;
   private driveVx = 0;
+  private chronoFrozen = false;
 
   constructor(
     private ctx: Ctx,
@@ -133,7 +134,7 @@ export class Goat implements Hazard {
   }
 
   private headbutt(g: Gary, now: number) {
-    if (!g.alive || this.dazed(now) || now < this.cooldownUntil) return;
+    if (this.chronoFrozen || !g.alive || this.dazed(now) || now < this.cooldownUntil) return;
     const dir = this.chargeDir || (g.x <= this.x ? -1 : 1);
     // Keep the headbutt launch non-lethal on flat ground; peril comes from ponds, chasms, drops, or ice behind him.
     g.ignoreImpactUntil = now + 200;
@@ -175,6 +176,17 @@ export class Goat implements Hazard {
 
   update(now: number) {
     const g = this.ctx.gary;
+    if (this.ctx.powers.isPointInChrono(this.x, this.body.position.y)) {
+      this.chronoFrozen = true;
+      this.driveVx = 0;
+      this.stateAt += TICK_MS;
+      if (this.dazedUntil > now) this.dazedUntil += TICK_MS;
+      if (this.cooldownUntil > now) this.cooldownUntil += TICK_MS;
+      if (this.buttStanceUntil > now) this.buttStanceUntil += TICK_MS;
+      Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+      return;
+    }
+    this.chronoFrozen = false;
     if (this.dazed(now)) {
       // Stay dizzy while Gary is nearby so he can walk safely past.
       if (g.alive && Math.abs(g.x - this.x) < GOAT.lureRadius) {
@@ -342,6 +354,10 @@ export class Goat implements Hazard {
   }
 
   applyDrive() {
+    if (this.chronoFrozen) {
+      Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
+      return;
+    }
     // Let gust pushes and dazed tumbles carry out physically instead of snapping vx immediately.
     if (this.state === 'dazed' || this.ctx.now < this.gustedUntil) return;
     Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.body.velocity.y });
@@ -411,6 +427,7 @@ export class Goat implements Hazard {
     this.windupAnchorX = this.def.x;
     this.gustedUntil = -1e9;
     this.driveVx = 0;
+    this.chronoFrozen = false;
   }
 }
 

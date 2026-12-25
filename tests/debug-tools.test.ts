@@ -30,6 +30,7 @@ const ALL_DEATHS: readonly DeathKind[] = [
   'flung',
   'zapped',
   'stung',
+  'gonged',
 ];
 
 function walk(root: FakeElement, visit: (node: FakeElement) => void) {

@@ -209,6 +209,39 @@ export const MARMOT_GAG_ANIMATORS: Record<MarmotGag, (input: MarmotGagAnimInput,
     out.headX = -0.22 + Math.sin(p * 0.5) * 0.08;
     out.headY = Math.sin(p * 0.35) * 0.22 * facing;
   },
+  sunHat({ t, x, near }, out) {
+    // Sketches ancient Gary hieroglyphs thoughtfully beneath his desert sun-hat.
+    const p = t * (near ? 4.2 : 2.5) + x * 0.01;
+    out.leftX = -1.45 + Math.sin(p * 0.6) * 0.12;
+    out.leftZ = -0.24;
+    out.rightX = -1.6 + Math.sin(p * 2.1) * 0.18;
+    out.rightZ = 0.22;
+    out.headX = 0.16 + Math.sin(p * 0.5) * 0.08;
+    out.headY = Math.sin(p * 0.4) * 0.18;
+    out.hop = near ? Math.abs(Math.sin(p * 0.5)) * 0.02 : 0;
+  },
+  sandCastle({ t, x, near }, out) {
+    // Pats down his miniature pyramid sandcastle proudly with his bucket.
+    const p = t * (near ? 4.8 : 2.8) + x * 0.01;
+    out.leftX = -1.2;
+    out.leftZ = -0.25;
+    out.rightX = -1.75 + Math.sin(p) * 0.35;
+    out.rightZ = 0.3;
+    out.headX = 0.12 + Math.sin(p * 0.5) * 0.08;
+    out.headY = 0.22 + Math.sin(p * 0.4) * 0.14;
+    out.hop = near ? Math.abs(Math.sin(p)) * 0.03 : 0;
+  },
+  obeliskCheer({ t, x, facing, near }, out) {
+    // Waves his golden sun-dial pennant triumphantly atop the desert summit.
+    const p = t * (near ? 6.2 : 3.4) + x * 0.01;
+    out.hop = Math.abs(Math.sin(p)) * (near ? 0.09 : 0.03);
+    out.leftX = -2.2 + Math.sin(p) * 0.24;
+    out.leftZ = -0.34;
+    out.rightX = -2.65 + Math.sin(p * 1.1) * 0.32;
+    out.rightZ = 0.34;
+    out.headX = -0.28 + Math.sin(p * 0.7) * 0.08;
+    out.headY = Math.sin(p * 0.45) * 0.22 * facing;
+  },
 };
 
 /** Fallback cheering/idle pose for a marmot cameo without a scene-specific gag. */
@@ -248,6 +281,9 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   }
   for (const sz of level.snowballZones ?? []) {
     zones.push({ x: sz.spawn.x + 20, radius: 105 });
+  }
+  for (const sp of level.solarPrisms ?? []) {
+    zones.push({ x: sp.x, radius: 70 });
   }
   for (const g of level.geysers ?? []) {
     zones.push({ x: g.x, radius: 90 });
@@ -994,6 +1030,158 @@ function addObsidianSpire(
   decor.add(g);
 }
 
+/** Half-buried ancient sandstone Heaven HR Obelisk ("INCIDENT #0001"). */
+function addHrObelisk(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.018, ink: style.ink, castShadow: style.castShadow ?? true };
+  const shaft = ctx.part(new THREE.BoxGeometry(0.62, 2.35, 0.58), 0xd8a362, opts);
+  shaft.position.set(0, 1.15, 0);
+  const cap = ctx.part(new THREE.ConeGeometry(0.45, 0.56, 4), 0xffd24a, { ...opts, emissive: 0xc28a18 });
+  cap.position.set(0, 2.6, 0);
+  cap.rotation.y = Math.PI / 4;
+  // Carved HR sun glyph plaque embedded on front face.
+  const plaque = ctx.part(new THREE.BoxGeometry(0.44, 0.72, 0.06), 0xb87a42, { outline: false });
+  plaque.position.set(0, 1.4, 0.3);
+  const glyph = ctx.part(new THREE.CylinderGeometry(0.12, 0.12, 0.05, 10), 0xffe484, { outline: false, emissive: 0xd99b26 });
+  glyph.rotation.x = Math.PI / 2;
+  glyph.position.set(0, 1.56, 0.34);
+  const base = ctx.part(new THREE.BoxGeometry(0.95, 0.28, 0.88), 0xc4884c, opts);
+  base.position.set(0, 0.12, 0);
+  g.add(shaft, cap, plaque, glyph, base);
+  g.rotation.z = -0.11;
+  g.position.set(wx, wy - 0.08, wz);
+  decor.add(g);
+}
+
+/** Weathered sandstone hieroglyph mural of an ancient Gary hugging a stone bear & pointing at the sun. */
+function addHieroglyphTablet(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.018, ink: style.ink, castShadow: style.castShadow ?? true };
+  const slab = ctx.part(new THREE.BoxGeometry(1.75, 1.48, 0.32), 0xd49d5c, opts);
+  slab.position.set(0, 0.74, 0);
+  const recess = ctx.part(new THREE.BoxGeometry(1.42, 1.14, 0.08), 0xb47740, { outline: false });
+  recess.position.set(0, 0.78, 0.15);
+  // Stylized carved relief: sun disc, stick-figure ancient Gary, and blocky bear silhouette.
+  const sunRelief = ctx.part(new THREE.CylinderGeometry(0.18, 0.18, 0.05, 12), 0xffd966, { outline: false, emissive: 0xc28a1c });
+  sunRelief.rotation.x = Math.PI / 2;
+  sunRelief.position.set(0.42, 1.06, 0.215);
+  const garyBody = ctx.part(new THREE.BoxGeometry(0.14, 0.44, 0.05), 0x7c4528, { outline: false });
+  garyBody.position.set(-0.32, 0.62, 0.215);
+  const garyHead = ctx.part(new THREE.SphereGeometry(0.12, 8, 6), 0xe0473c, { outline: false });
+  garyHead.position.set(-0.32, 0.94, 0.22);
+  const bearSilhouette = ctx.part(new THREE.BoxGeometry(0.42, 0.32, 0.05), 0x6b3a22, { outline: false });
+  bearSilhouette.position.set(0.14, 0.56, 0.215);
+  g.add(slab, recess, sunRelief, garyBody, garyHead, bearSilhouette);
+  g.rotation.z = 0.05;
+  g.position.set(wx, wy - 0.08, wz);
+  decor.add(g);
+}
+
+/** Giant sandstone Sphinx-Marmot monument wearing a pharaoh nemes headdress & holding a stone scorecard. */
+function addSphinxMarmot(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.02, ink: style.ink, castShadow: style.castShadow ?? true };
+  const plinth = ctx.part(new THREE.BoxGeometry(2.55, 0.42, 1.3), 0xc4864a, opts);
+  plinth.position.set(0, 0.2, 0);
+  const body = ctx.part(new THREE.BoxGeometry(1.9, 0.85, 0.98), 0xdba562, opts);
+  body.position.set(-0.1, 0.8, 0);
+  const paws = ctx.part(new THREE.BoxGeometry(0.85, 0.34, 0.84), 0xd8a05c, opts);
+  paws.position.set(0.82, 0.56, 0.02);
+  const head = ctx.part(new THREE.SphereGeometry(0.48, 12, 10), 0xe0ad68, opts);
+  head.position.set(0.54, 1.5, 0);
+  // Pharaoh nemes headdress + golden stripes.
+  const nemes = ctx.part(new THREE.ConeGeometry(0.68, 0.92, 6), 0x3b6ca8, opts);
+  nemes.position.set(0.44, 1.46, -0.08);
+  nemes.scale.set(1, 1, 0.72);
+  const stripe = ctx.part(new THREE.BoxGeometry(0.78, 0.12, 0.54), 0xffd24a, { outline: false });
+  stripe.position.set(0.48, 1.72, 0.04);
+  const card = ctx.part(new THREE.BoxGeometry(0.38, 0.46, 0.08), 0xf4e3bd, opts);
+  card.position.set(1.06, 0.92, 0.24);
+  card.rotation.z = -0.18;
+  g.add(plinth, body, paws, head, nemes, stripe, card);
+  g.position.set(wx, wy - 0.1, wz);
+  decor.add(g);
+}
+
+/** Giant collapsed Temporal Affairs hourglass spilling golden sand across the desert backdrop. */
+function addCrackedHourglass(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.018, ink: style.ink, castShadow: style.castShadow ?? true };
+  const frame = new THREE.Group();
+  frame.rotation.z = -0.58;
+  frame.position.set(0, 0.95, 0);
+  const capTop = ctx.part(new THREE.CylinderGeometry(0.58, 0.62, 0.16, 10), 0xc48b3b, opts);
+  capTop.position.set(0, 0.84, 0);
+  const capBot = ctx.part(new THREE.CylinderGeometry(0.62, 0.58, 0.16, 10), 0xc48b3b, opts);
+  capBot.position.set(0, -0.84, 0);
+  const bulbTop = ctx.part(new THREE.ConeGeometry(0.48, 0.78, 10), 0x9be6f0, { ...opts, emissive: 0x267a8a });
+  bulbTop.position.set(0, 0.4, 0);
+  bulbTop.rotation.x = Math.PI;
+  const bulbBot = ctx.part(new THREE.ConeGeometry(0.48, 0.78, 10), 0x9be6f0, { ...opts, emissive: 0x267a8a });
+  bulbBot.position.set(0, -0.4, 0);
+  frame.add(capTop, capBot, bulbTop, bulbBot);
+  const spill = ctx.part(new THREE.ConeGeometry(0.95, 0.44, 10), 0xf0c874, opts);
+  spill.position.set(0.58, 0.18, 0.1);
+  g.add(frame, spill);
+  g.position.set(wx, wy - 0.08, wz);
+  decor.add(g);
+}
+
+/** Stepped sandstone Pyramid of the First Gary crowned by a golden sun-dial crest. */
+function addDesertPyramid(
+  decor: THREE.Object3D,
+  wx: number,
+  wy: number,
+  wz: number,
+  style: DecorStyle,
+  ctx: PropBuildCtx,
+) {
+  const g = new THREE.Group();
+  const opts = { outline: style.outline ?? 0.02, ink: style.ink, castShadow: style.castShadow ?? true };
+  const tier1 = ctx.part(new THREE.BoxGeometry(3.2, 0.75, 2.2), 0xc9894c, opts);
+  tier1.position.set(0, 0.36, 0);
+  const tier2 = ctx.part(new THREE.BoxGeometry(2.35, 0.72, 1.7), 0xd89d5a, opts);
+  tier2.position.set(0, 1.06, 0);
+  const tier3 = ctx.part(new THREE.BoxGeometry(1.5, 0.68, 1.2), 0xe2af68, opts);
+  tier3.position.set(0, 1.72, 0);
+  const cap = ctx.part(new THREE.ConeGeometry(0.75, 0.85, 4), 0xffd84a, { ...opts, emissive: 0xd4941c });
+  cap.position.set(0, 2.48, 0);
+  cap.rotation.y = Math.PI / 4;
+  const halo = ctx.part(new THREE.TorusGeometry(0.55, 0.06, 8, 24), 0xffe478, { outline: false, emissive: 0xffb830 });
+  halo.position.set(0, 2.92, 0);
+  g.add(tier1, tier2, tier3, cap, halo);
+  g.position.set(wx, wy - 0.12, wz);
+  decor.add(g);
+}
+
 function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap) {
   const ridge = biomes.at(spawnX) === 'ridge';
   const tone = ridge ? 0x9fa9b8 : 0x8d857b;
@@ -1168,6 +1356,36 @@ export const PROP_REGISTRY: PropRegistry = {
     clearRadius: 92,
     build(p, { decor, terrainY, style, ctx }) {
       addObsidianSpire(decor, toX(p.x), terrainY(p.x), -4.15, style, ctx);
+    },
+  },
+  hrObelisk: {
+    clearRadius: 92,
+    build(p, { decor, terrainY, style, ctx }) {
+      addHrObelisk(decor, toX(p.x), terrainY(p.x), -4.0, style, ctx);
+    },
+  },
+  hieroglyphTablet: {
+    clearRadius: 96,
+    build(p, { decor, terrainY, style, ctx }) {
+      addHieroglyphTablet(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  sphinxMarmot: {
+    clearRadius: 112,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSphinxMarmot(decor, toX(p.x), terrainY(p.x), -4.25, style, ctx);
+    },
+  },
+  crackedHourglass: {
+    clearRadius: 98,
+    build(p, { decor, terrainY, style, ctx }) {
+      addCrackedHourglass(decor, toX(p.x), terrainY(p.x), -4.05, style, ctx);
+    },
+  },
+  desertPyramid: {
+    clearRadius: 120,
+    build(p, { decor, terrainY, style, ctx }) {
+      addDesertPyramid(decor, toX(p.x), terrainY(p.x), -4.45, style, ctx);
     },
   },
 };

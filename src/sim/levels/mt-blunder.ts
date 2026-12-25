@@ -9,8 +9,10 @@ import type {
   LevelDef,
   LevelEntry,
   MarmotCameoDef,
+  PlatformDef,
   PondDef,
   Pt,
+  ScreeZoneDef,
   SprintTargets,
   StormDef,
   TutorialStepDef,
@@ -109,6 +111,9 @@ export function buildMtBlunderLevel(): LevelDef {
   const goats: GoatDef[] = [];
   const beehives: BeehiveDef[] = [];
   const iceZones: IceZoneDef[] = [];
+  const screeZones: ScreeZoneDef[] = [];
+  // Only grounded wall-to-wall X-braced timber trestle bridges spanning real gorges (zero floating slabs!).
+  const platforms: PlatformDef[] = [];
 
   // =========================================================================
   // ACT 1: AUTUMN HIGHLANDS (x = 0 .. 2800, y = 4200 .. 3585)
@@ -124,7 +129,7 @@ export function buildMtBlunderLevel(): LevelDef {
   beehives.push({ x: 920 });
   bears.push({ minX: 1240, maxX: 1420, y: 3890 });
 
-  // 2) Goat Gorge: chasm opening onto an autumn crag guarded by Goat 1.
+  // 2) Goat Gorge: chasm + autumn crag guarded by Goat 1, with grounded wall-to-wall Timber Trestle Bridge!
   at(1860, 3745);
   chasms.push({ x1: 1860, x2: 2080, topY: 3745, floorY: 4075 });
   at(1860, 4075);
@@ -132,9 +137,10 @@ export function buildMtBlunderLevel(): LevelDef {
   at(2080, 3745);
   at(2500, 3725);
   goats.push({ x: 2340, minX: 2270, maxX: 2420, facing: -1 });
+  platforms.push({ x1: 1850, x2: 2100, y: 3630, style: 'wood' });
 
   // =========================================================================
-  // ACT 2: TWILIGHT CRAGS & DOWNHILL ICE LUGE (x = 2800 .. 6000)
+  // ACT 2: TWILIGHT CRAGS & 290 PX VALLEY PLUNGE (x = 2800 .. 6000)
   // =========================================================================
   at(2800, 3585);
 
@@ -153,85 +159,87 @@ export function buildMtBlunderLevel(): LevelDef {
     maxGapMs: 6500,
   });
 
-  // 4) Downhill Ice Luge: crest at (4200, 3040), drop ~150 px on ice straight into glacial plunge pool.
+  // 4) The Big Valley Plunge & Ice Luge: drop 290 px down pure ice straight toward glacial plunge pool!
   at(4200, 3040);
   at(4230, 3040);
-  at(4780, 3190);
-  at(4820, 3190);
-  at(4860, 3282);
-  at(5040, 3290);
-  at(5080, 3194);
-  ponds.push({ x1: 4820, x2: 5080, surfaceY: 3194, bottomY: 3290 });
-  at(5180, 3175);
+  at(4780, 3330); // +290 px thrilling valley plunge!
+  at(4820, 3330);
+  at(4860, 3424);
+  at(5040, 3430);
+  at(5080, 3330);
+  ponds.push({ x1: 4820, x2: 5080, surfaceY: 3330, bottomY: 3430 });
+  at(5180, 3295);
   iceZones.push({ x1: 4220, x2: 5140 });
+  screeZones.push({ x1: 5140, x2: 5420 });
 
-  // 5) Thunder-Bear Terrace: bear patrolling directly beneath Storm 1 as twilight deepens.
-  at(5440, 3055);
-  at(5880, 3035);
-  bears.push({ minX: 5520, maxX: 5800, y: 3022 });
+  // 5) Thunder-Bear Terrace: bear beneath Storm 1 as twilight deepens.
+  at(5440, 3190);
+  at(5880, 3170);
+  bears.push({ minX: 5520, maxX: 5800, y: 3157 });
   storms.push({ x: 5660 });
 
   // =========================================================================
-  // ACT 3: GALE-SWEPT FROST RIDGE & SUMMIT CLIMAX (x = 6000 .. 11200)
+  // ACT 3: GALE-SWEPT TIMBER VIADUCT & SUMMIT SPIRE (x = 6000 .. 11200)
   // =========================================================================
-  at(6000, 2980);
+  at(6000, 3115);
   const windZones: WindZoneDef[] = [{ x1: 6000, x2: 11040, dir: -1 }];
 
-  // 6) Quarry Chute: steep brisk boulder run up into the frost line.
-  at(6180, 2895);
-  at(7160, 2515);
+  // 6) Quarry Scree Chute: brisk boulder run over loose alpine shale gravel.
+  at(6180, 3035);
+  at(7160, 2655);
+  screeZones.push({ x1: 6260, x2: 6960 });
   boulderZones.push({
     fromX: 6200,
     toX: 7120,
-    spawn: { x: 7130, y: 2465 },
+    spawn: { x: 7130, y: 2605 },
     minGapMs: 3600,
     maxGapMs: 5200,
   });
 
-  // 7) Double-Span Frost Gorge: iced approach, central pier, and exit around two chasms in headwinds.
-  at(7360, 2425);
-  at(7520, 2420);
-  chasms.push({ x1: 7520, x2: 7740, topY: 2420, floorY: 2750 });
-  at(7520, 2750);
-  at(7740, 2750);
-  at(7740, 2420);
-  at(7940, 2414);
-  chasms.push({ x1: 7940, x2: 8160, topY: 2414, floorY: 2744 });
-  at(7940, 2744);
-  at(8160, 2744);
-  at(8160, 2414);
-  at(8320, 2408);
+  // 7) Double-Span Frost Gorge + Grounded Wall-to-Wall X-Braced Timber Viaduct!
+  at(7360, 2565);
+  at(7520, 2555);
+  chasms.push({ x1: 7520, x2: 7740, topY: 2555, floorY: 2885 });
+  at(7520, 2885);
+  at(7740, 2885);
+  at(7740, 2555);
+  at(7940, 2548);
+  chasms.push({ x1: 7940, x2: 8160, topY: 2548, floorY: 2878 });
+  at(7940, 2878);
+  at(8160, 2878);
+  at(8160, 2548);
+  at(8320, 2540);
   iceZones.push({ x1: 7360, x2: 8320 });
+  platforms.push({ x1: 7510, x2: 8170, y: 2425, style: 'wood' });
 
   // 8) Bees on Ice: panicking on ice sends Gary sliding wildly toward a charging goat.
-  at(8560, 2305);
-  at(9540, 2280);
+  at(8560, 2440);
+  at(9540, 2415);
   iceZones.push({ x1: 8560, x2: 9540 });
   beehives.push({ x: 8760 });
   goats.push({ x: 9220, minX: 9140, maxX: 9300, facing: -1 });
 
-  // 9) Summit Spire Climax: short final boulder chute onto an icy terrace guarded by Goat 3 + twin storms.
-  at(9860, 2145);
-  at(10460, 1890);
+  // 9) Summit Spire Climax: short final boulder chute onto icy terrace (Goat 3 + twin storms + trestle skip).
+  at(9860, 2280);
+  at(10460, 2030);
   boulderZones.push({
     fromX: 9880,
     toX: 10420,
-    spawn: { x: 10430, y: 1840 },
+    spawn: { x: 10430, y: 1980 },
     minGapMs: 3800,
     maxGapMs: 5400,
   });
-  at(10520, 1872);
-  // Flat/gentle summit terrace keeps storms, goat, and ice cleanly framed below the top HUD.
-  at(11060, 1860);
+  at(10520, 2012);
+  at(11060, 2000);
   iceZones.push({ x1: 10520, x2: 11060 });
   storms.push({ x: 10640 }, { x: 10980 });
   goats.push({ x: 10830, minX: 10760, maxX: 10910, facing: -1 });
 
-  // Summit crown & right boundary wall (4200 -> 1800 = 240 m climb).
-  at(11200, 1800);
-  at(11450, 1795);
-  at(12400, 1785);
-  at(12400, 1100);
+  // Summit crown & right boundary wall (4200 -> 1940 = 226 m climb).
+  at(11200, 1940);
+  at(11450, 1935);
+  at(12400, 1925);
+  at(12400, 1240);
 
   return {
     id: MT_BLUNDER_LEVEL.id,
@@ -241,7 +249,7 @@ export function buildMtBlunderLevel(): LevelDef {
     surface,
     start: { x: 0, y: 4170 },
     summitX: 11200,
-    sun: { x: 11380, y: 1420 },
+    sun: { x: 11380, y: 1560 },
     biomes: { alpineX: 2800, ridgeX: 6000, blend: 280 },
     review: { speedSeconds: 165, miracleShrines: 6, maxDeaths: 4 },
     ponds,
@@ -252,7 +260,9 @@ export function buildMtBlunderLevel(): LevelDef {
     goats,
     beehives,
     iceZones,
+    screeZones,
     windZones,
+    platforms,
     signs: [
       { x: 640, text: 'HONEY & BEARS', subtitle: 'BAD COMBO', clawed: true, width: 2.55, rotZ: 0.08 },
       { x: 1740, text: 'GOAT GORGE', subtitle: 'DO NOT PET', width: 2.4, rotZ: -0.06 },

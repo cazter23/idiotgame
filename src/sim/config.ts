@@ -282,6 +282,10 @@ export const SNOWBALL = {
   smashSpeed: 2.8,
   /** Extra gust push multiplier on freshly spawned small snowballs (scales down as they grow). [1, 5] */
   gustPushSmall: 2.5,
+  /** How long Gary rolls trapped inside a big snowball before being crushed, in ms. [800, 4500] */
+  encaseMs: 1400,
+  /** Gust strength needed to shatter an encasing snowball open and pop Gary free. [2, 14] */
+  encaseBustGust: 5.5,
 };
 
 export const GEYSER = {
@@ -305,6 +309,10 @@ export const GEYSER = {
   launchVx: 1.6,
   /** Distance from the vent where Gary counts as in danger during rumble/eruption. [40, 300] */
   dangerDistance: 120,
+  /** How long Gary balances wildly atop an erupting geyser plume before launching off the peak, in ms. [200, 1200] */
+  rideMs: 650,
+  /** Peak height fraction of jetHeight where Gary bobs atop an erupting fountain column. [0.5, 1.0] */
+  rideHeightRatio: 0.88,
 };
 
 export const CHOMPER = {
@@ -328,6 +336,10 @@ export const CHOMPER = {
   stunMs: 2500,
   /** Distance from the Chomper where Gary counts as in danger (for earning shrines). [40, 300] */
   dangerDistance: 120,
+  /** Tug-of-war reel duration after the Chomper vine snatches Gary before the jaws snap shut, in ms. [500, 2200] */
+  reelMs: 1050,
+  /** Horizontal reach of the Chomper vine tongue when Gary leans in for the berry, in px. [30, 110] */
+  snatchRange: 64,
 };
 
 export const LAVA = {
@@ -355,6 +367,16 @@ export const LAVA = {
   bombDangerDistance: 95,
   /** Mid-air intercept reach for a Sky Boulder smashing a magma bomb (Meteor Catch). [24, 150] */
   bombSmashRadius: 64,
+  /** Brief rim toe-dip beat before Gary steps straight into molten lava, in ms. [200, 1500] */
+  toeDipMs: 600,
+  /** How long a Sky Boulder dropped into lava forms a floating basalt stepping stone, in ms. [1200, 6000] */
+  crustDurationMs: 2800,
+  /** Walkable width of a floating basalt stepping stone on lava, in px. [40, 110] */
+  crustWidth: 68,
+  /** How long a landed magma bomb leaves a sizzling molten splat on the trail, in ms. [1500, 8000] */
+  puddleDurationMs: 3600,
+  /** Horizontal half-width of a temporary molten splat left by a landed magma bomb, in px. [18, 60] */
+  puddleRadius: 34,
 };
 
 export const BRIDGE = {
@@ -364,6 +386,143 @@ export const BRIDGE = {
   rebuildMs: 4500,
   /** Thickness of the walkable basalt bridge deck, in px. [8, 32] */
   deckThickness: 14,
+};
+
+export const MOVING_PLATFORM = {
+  /** Default oscillation cycle duration for Counterweight Stone Elevators and Gondolas, in ms. [2000, 14000] */
+  periodMs: 5600,
+  /** Default deck thickness of a moving platform slab, in px. [12, 36] */
+  thickness: 22,
+};
+
+export const SUN_PENDULUM = {
+  /** Default full swing period of a Giant Sun-Dial Pendulum, in ms. [1800, 9000] */
+  periodMs: 4200,
+  /** Default half-angle swing amplitude in radians (~52 deg). [0.3, 1.35] */
+  maxAngle: 0.92,
+  /** Default radius of the golden sun-disc bob, in px. [26, 68] */
+  bobRadius: 42,
+  /** Angular speed above which an unfrozen swinging pendulum violently flings/flattens Gary. [0.004, 0.05] */
+  lethalOmega: 0.008,
+  /** How close Gary must be to a swinging pendulum to count as in danger. [50, 260] */
+  dangerDistance: 135,
+  /** Knockback launch speed when an unfrozen Sun-Dial Pendulum smacks Gary. [6, 20] */
+  hitLaunchSpeed: 13.5,
+  /** Extra angular whip speed added per Kinetic Bank hit when Chrono pops. [0.01, 0.12] */
+  bankWhipOmega: 0.036,
+  /** How long Gary clings joyfully to a slow Sun-Dial Pendulum rim before slipping off, in ms. [600, 3500] */
+  clingMs: 1850,
+  /** Eager upward hop velocity when Gary tries to grab a passing Sun-Dial Pendulum. [2, 10] */
+  grabHopVy: 5.2,
+};
+
+export const SOLAR_PRISM = {
+  /** Default sweep cycle duration of a Sweeping Solar Prism beam, in ms. [2400, 12000] */
+  periodMs: 5400,
+  /** Default maximum raycast reach of the golden solar heat beam, in px. [180, 900] */
+  range: 460,
+  /** Half-width of the scorching laser beam for Gary hit detection, in px. [6, 28] */
+  beamHalfWidth: 13,
+  /** Sizzle grace time before sustained exposure scorches Gary, in ms (allows reactive Earth pillar Eclipse saves). [120, 900] */
+  scorchMs: 420,
+  /** Distance from an active solar beam where Gary counts as in danger. [40, 220] */
+  dangerDistance: 95,
+  /** Cooldown between ECLIPSE! synergy awards on the same prism, in ms. [1000, 10000] */
+  eclipseCooldownMs: 3200,
+  /** Comedic sizzle grace time when Gary stops to sunbathe in a Solar Prism spotlight, in ms. [300, 2200] */
+  sunbatheScorchMs: 950,
+};
+
+export const DUST_DEVIL = {
+  /** Default patrol speed of a swirling desert Dust Devil, in px per tick. [0.3, 4] */
+  patrolSpeed: 1.05,
+  /** Default core capture radius of a Dust Devil funnel, in px. [24, 90] */
+  radius: 42,
+  /** Vertical height of the swirling Dust Devil wind funnel, in px. [80, 280] */
+  height: 165,
+  /** How close Gary has to be to spot the spinning sand funnel. [100, 700] */
+  lureRadius: 340,
+  /** Distance from the Dust Devil core where Gary counts as in danger. [40, 260] */
+  dangerDistance: 120,
+  /** Violent backward horizontal launch when Gary blindly walks into a Dust Devil. [2, 16] */
+  flingVx: 7.4,
+  /** Violent upward launch when Gary blindly walks into a Dust Devil (lethal splat risk). [8, 24] */
+  flingVy: 15.6,
+  /** Minimum Sunset Sprint Zeal to convert an uphill Dust Devil entry into a controlled Dust Surf. [0.2, 0.9] */
+  surfMinZeal: 0.5,
+  /** Window after a forward Gust during which entering a Dust Devil triggers Dust Surf, in ms. [200, 2000] */
+  surfGustWindowMs: 950,
+  /** Controlled forward launch speed on a Dust Surf aerial skip. [4, 14] */
+  surfLaunchVx: 7.4,
+  /** Controlled upward launch speed on a Dust Surf aerial skip. [6, 18] */
+  surfLaunchVy: 12.4,
+  /** Cooldown between launches from the same Dust Devil, in ms. [300, 3000] */
+  launchCooldownMs: 900,
+  /** Swirling vortex orbit duration before a Dust Devil violently ejects Gary, in ms. [400, 2500] */
+  orbitMs: 1050,
+  /** Horizontal spiral orbit radius while Gary spins inside a Dust Devil funnel, in px. [12, 60] */
+  orbitRadius: 28,
+};
+
+export const QUICKSAND = {
+  /** How close Gary has to be to spot the warm Quicksand Pit. [100, 700] */
+  lureRadius: 310,
+  /** Distance from the rim of a Quicksand Pit where Gary counts as in danger. [40, 260] */
+  dangerDistance: 110,
+  /** Time in ms until Gary fully sinks under the sand if not rescued. [1500, 8000] */
+  sinkMs: 3200,
+  /** Horizontal drag multiplier each tick while wading in Quicksand (lower = stickier). [0.5, 0.98] */
+  dragX: 0.78,
+  /** Vertical drag multiplier each tick while sinking in Quicksand. [0.5, 0.98] */
+  dragY: 0.82,
+  /** Maximum downward sinking pull per tick in Quicksand. [0.05, 1.5] */
+  sinkPull: 0.24,
+  /** Gary's walking speed factor while trudging through Quicksand. [0.1, 0.8] */
+  wadeFactor: 0.32,
+  /** Sink fraction (0..1) above which a rescue counts as a Clutch Save. [0.4, 0.95] */
+  clutchSinkLevel: 0.72,
+  /** Grace period after Gust/Tether/Nimbus so rescues lift Gary cleanly out of sand, in ms. [100, 1500] */
+  rescueGraceMs: 480,
+  /** Sink speed multiplier while Gary stubbornly yanks on the buried golden relic. [1.0, 2.2] */
+  tugBoostFactor: 1.35,
+  /** Brief delighted speed-hop boost when Chrono solidifies Quicksand and pops the relic free, in ms. [800, 4500] */
+  relicPopHypedMs: 2200,
+};
+
+export const UPDRAFT = {
+  /** Default horizontal width of a rising Thermal Updraft air column, in px. [40, 180] */
+  width: 96,
+  /** Default vertical height of a rising Thermal Updraft air column, in px. [120, 480] */
+  height: 290,
+  /** Upward velocity boost applied each tick inside a Thermal Updraft. [0.15, 1.5] */
+  lift: 0.62,
+  /** Maximum upward glide speed inside a Thermal Updraft column. [4, 16] */
+  maxLiftVy: 9.8,
+  /** Gentle uphill forward drift while riding a Thermal Updraft. [0.5, 6] */
+  forwardPush: 3.2,
+};
+
+export const MUSHROOM = {
+  /** Default cap radius of a bouncy Giant Jungle Mushroom, in px. [20, 64] */
+  radius: 36,
+  /** Upward launch speed when Gary bounces off a Giant Jungle Mushroom cap. [6, 20] */
+  bounceVy: 13.6,
+  /** Minimum uphill horizontal speed imparted by a Giant Jungle Mushroom bounce. [2, 10] */
+  bounceVx: 5.2,
+  /** Cooldown between bounces on the same Jungle Mushroom, in ms. [150, 1000] */
+  cooldownMs: 320,
+};
+
+export const POWDER = {
+  /** Impact cushion multiplier for deep snow Powder Drifts (absorbs big ski-jump landings safely). [1.1, 3.0] */
+  cushionMult: 1.95,
+  /** Gentle horizontal drag factor while trudging slowly through deep snow powder. [0.8, 0.99] */
+  walkDrag: 0.93,
+};
+
+export const SCREE = {
+  /** Gentle downhill gravel/sand tug applied when walking slowly over loose scree slopes. [0, 0.002] */
+  slipForce: 0.00016,
 };
 
 export const STORM = {
@@ -521,6 +680,32 @@ export const POWERS = {
     slingshotZealBonus: 0.24,
     /** Time window between a Nimbus bounce and Halo Tether latch (in either order) for Trapeze, in ms. [300, 2500] */
     trapezeWindowMs: 1200,
+  },
+  chrono: {
+    /** Faith cost of conjuring a Chrono Bubble stasis dome. [5, 60] */
+    cost: 26,
+    /** Radius of the Chrono Bubble temporal freeze dome, in px. [70, 240] */
+    radius: 135,
+    /** Brief snappy materialize windup before temporal freeze locks in, in ms. [0, 400] */
+    windupMs: 90,
+    /** Active stasis duration before the Chrono Bubble automatically shatters, in ms. [800, 6000] */
+    durationMs: 2600,
+    /** Visual shatter and fade-out duration when a Chrono Bubble pops, in ms. [80, 600] */
+    dissolveMs: 240,
+    /** Maximum active Chrono Bubbles at once; recasting immediately shatters the existing dome early. [1, 3] */
+    maxActive: 1,
+    /** Multiplier on Gust impulse banked into a Chrono-frozen projectile. [0.5, 3] */
+    bankForceScale: 1.35,
+    /** Impulse banked when a Sky Boulder impacts or shockwaves a Chrono-frozen projectile. [4, 24] */
+    bankBoulderImpulse: 14,
+    /** Maximum launch velocity (px per tick) when a Kinetic-Banked projectile unfreezes. [8, 40] */
+    maxBankSpeed: 24,
+    /** Sunset Sprint Zeal burst when Gary dashes through an active Chrono Bubble (Slipstream). [0, 0.7] */
+    slipstreamZeal: 0.34,
+    /** Crisp uphill speed nudge when Gary slips through an active Chrono Bubble. [0.5, 8] */
+    slipstreamSpeedBoost: 2.6,
+    /** Faith refunded on the first Slipstream dash through a Chrono Bubble. [0, 30] */
+    slipstreamFaithRefund: 8,
   },
 };
 
@@ -735,6 +920,8 @@ export const CAT = {
   bear: 0x0020,
   boulder: 0x0040,
   goat: 0x0080,
+  /** One-way jump-through elevated High-Road ledges (Gary passes upward freely and lands cleanly on top). */
+  oneWay: 0x0100,
 };
 
 /** Bonus rewards and rules for creative cross-power and hazard-on-hazard synergies. */
@@ -809,9 +996,25 @@ export const SYNERGY = {
   meteorCatchRefund: 18,
   /** Faith refunded when a Sky Boulder clogs an open Chomper Plant (Jawbreaker). [0, 40] */
   jawbreakerRefund: 16,
+  /** Faith refunded when a Kinetic-Banked Chrono projectile smashes a hazard or blasts an incoming threat away (Time Bomb). [0, 40] */
+  timeBombRefund: 14,
+  /** Zeal awarded in Sunset Sprint for a Time Bomb synergy. [0, 0.6] */
+  timeBombZeal: 0.30,
+  /** Faith refunded when Gary walks or Nimbus-bounces across a Chrono-frozen projectile (Chrono Step). [0, 40] */
+  chronoStepRefund: 10,
+  /** Zeal awarded in Sunset Sprint for a Chrono Step synergy. [0, 0.6] */
+  chronoStepZeal: 0.25,
+  /** Faith refunded when Gary rides a Dust Devil uphill with Gust or high Zeal (Dust Surf). [0, 40] */
+  dustSurfRefund: 12,
+  /** Zeal awarded in Sunset Sprint for a Dust Surf synergy. [0, 0.6] */
+  dustSurfZeal: 0.32,
+  /** Faith refunded when an Earth pillar or Sky Boulder blocks a Solar Prism beam so Gary passes through the shadow (Eclipse). [0, 40] */
+  eclipseRefund: 14,
+  /** Zeal awarded in Sunset Sprint for an Eclipse beam-block synergy. [0, 0.6] */
+  eclipseZeal: 0.28,
   /** Zeal awarded in Sunset Sprint when you trigger any cross-power or hazard synergy. [0, 0.5] */
   synergyZealBonus: 0.16,
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, SNOWBALL, GEYSER, CHOMPER, LAVA, BRIDGE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, SNOWBALL, GEYSER, CHOMPER, LAVA, BRIDGE, MOVING_PLATFORM, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

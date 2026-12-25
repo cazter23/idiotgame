@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { BRIDGE, GARY } from '../config';
+import { BRIDGE, GARY, TICK_MS } from '../config';
 import type { CrumbleBridgeDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
@@ -121,6 +121,16 @@ export class CrumbleBridge implements Hazard {
 
   update(now: number) {
     if (this.removed) return;
+    // Universal Chrono Freeze: pause bridge shake, collapse, or rebuild timers cleanly inside a Chrono Bubble.
+    const frozenByChrono = this.ctx.powers.chronos.some((bubble) => {
+      if (bubble.phase !== 'active') return false;
+      const closestX = Math.max(this.def.x1, Math.min(this.def.x2, bubble.x));
+      return Math.hypot(bubble.x - closestX, bubble.y - this.def.y) <= bubble.radius;
+    });
+    if (frozenByChrono) {
+      if (this.state !== 'intact') this.stateAt += TICK_MS;
+      return;
+    }
     const collapseMs = Math.max(400, this.def.collapseMs ?? BRIDGE.collapseMs);
     const rebuildMs = Math.max(1500, this.def.rebuildMs ?? BRIDGE.rebuildMs);
 
