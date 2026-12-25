@@ -38,11 +38,25 @@ import {
   type GarySkinId,
   type NimbusSkinId,
   type PowerFxId,
+  type PromotionEvent,
   type ShrineMonumentId,
   type SprintRecordsSnapshot,
   type TetherSkinId,
 } from '../sim/citations';
 import { LEVELS } from '../sim/level';
+import type { PowerKind, SpotPowerKind } from '../sim/powers';
+import {
+  CAMPAIGN_ORDER,
+  HR_RANKS,
+  computeCareerRank,
+  getNextRankProgress,
+  isLevelUnlocked as isLevelUnlockedForState,
+  isPowerUnlocked as isPowerUnlockedForState,
+  isSprintUnlockedForLevel,
+  sanitizeLoadoutForProgression,
+  type HrRankDef,
+  type NextRankProgress,
+} from '../sim/progression';
 import type { SimEvent } from '../sim/sim';
 import type { RecordsByLevel, SprintRecordsByLevel } from './run-records';
 
@@ -96,6 +110,62 @@ export class CareerStore {
     return this.current.equippedShrine;
   }
 
+  get rank(): HrRankDef {
+    return computeCareerRank(
+      this.current,
+      this.sprintRecords,
+      LEVELS.map((level) => level.id),
+    );
+  }
+
+  getRank(sprintRecords: SprintRecordsSnapshot = this.sprintRecords): HrRankDef {
+    return computeCareerRank(
+      this.current,
+      sprintRecords,
+      LEVELS.map((level) => level.id),
+    );
+  }
+
+  nextRankProgress(sprintRecords: SprintRecordsSnapshot = this.sprintRecords): NextRankProgress | null {
+    return getNextRankProgress(
+      this.current,
+      sprintRecords,
+      LEVELS.map((level) => level.id),
+    );
+  }
+
+  isLevelUnlocked(levelId: string): boolean {
+    return isLevelUnlockedForState(this.current, levelId);
+  }
+
+  isPowerUnlocked(power: PowerKind): boolean {
+    return isPowerUnlockedForState(this.current, power);
+  }
+
+  isSprintUnlocked(levelId: string): boolean {
+    return isSprintUnlockedForLevel(this.current, levelId);
+  }
+
+  sanitizeLoadout(loadout?: readonly PowerKind[] | null, fallbackLevelId?: string): readonly PowerKind[] {
+    return sanitizeLoadoutForProgression(this.current, loadout, fallbackLevelId);
+  }
+
+  hasSeenPowerHint(power: SpotPowerKind): boolean {
+    return this.current.seenPowerHints.includes(power);
+  }
+
+  markPowerHintSeen(power: SpotPowerKind): void {
+    if (this.current.seenPowerHints.includes(power)) return;
+    this.commit({
+      ...this.current,
+      seenPowerHints: [...this.current.seenPowerHints, power],
+    });
+  }
+
+  syncSprintRecords(sprintRecords: SprintRecordsSnapshot): void {
+    this.sprintRecords = { ...sprintRecords };
+  }
+
   subscribe(listener: CareerListener): () => void {
     this.listeners.add(listener);
     listener(this.current);
@@ -126,11 +196,19 @@ export class CareerStore {
     return newlyUnlocked;
   }
 
-  recordWin(snapshot: ClimbWinSnapshot): { newlyUnlocked: CitationId[]; payout: ClimbStarPayout } {
+  recordWin(snapshot: ClimbWinSnapshot): {
+    newlyUnlocked: CitationId[];
+    payout: ClimbStarPayout;
+    promotions: PromotionEvent[];
+  } {
     this.sprintRecords = { ...snapshot.sprintRecords };
     const result = applyClimbWin(this.current, snapshot);
     this.commitIfChanged(result.state);
-    return { newlyUnlocked: result.newlyUnlocked, payout: result.payout };
+    return {
+      newlyUnlocked: result.newlyUnlocked,
+      payout: result.payout,
+      promotions: result.promotions,
+    };
   }
 
   progress(id: CitationId): CitationProgress {
@@ -292,6 +370,7 @@ export class CareerStore {
     const ownedTetherSkins = TETHER_SKINS.map((skin) => skin.id);
     const ownedShrines = SHRINE_MONUMENTS.map((shrine) => shrine.id);
     const unseenSkins = GARY_SKINS.filter((skin) => skin.id !== 'classic').map((skin) => skin.id);
+    const allRankNumbers = HR_RANKS.filter((rank) => rank.rank > 0).map((rank) => rank.rank);
     this.commit({
       ...this.current,
       unlockedCitations,
@@ -303,6 +382,10 @@ export class CareerStore {
       ownedTetherSkins,
       ownedShrines,
       unseenSkins,
+      campaignClears: [...CAMPAIGN_ORDER],
+      claimedRanks: allRankNumbers,
+      progressionUnlockedAll: true,
+      progressionMigrated: true,
       goldStars: Math.max(this.current.goldStars, 999),
       lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
     });
@@ -320,6 +403,7 @@ export class CareerStore {
       if (
         raw !== null &&
         (!raw.includes('"v2Migrated":true') ||
+          !raw.includes('"progressionMigrated":true') ||
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||
           !raw.includes('"equippedNimbusSkin"') ||

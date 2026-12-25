@@ -1,0 +1,413 @@
+import type { SprintMedalTier, SprintRecordsSnapshot } from './citations';
+import { LEVELS, getLevel } from './level';
+import {
+  ALL_POWERS,
+  ALL_SPOT_POWERS,
+  DEFAULT_LOADOUT,
+  normalizeLoadout,
+  type PowerKind,
+  type SpotPowerKind,
+} from './powers';
+
+export type HrRankId =
+  | 'probationary-intern'
+  | 'junior-watchman'
+  | 'field-guardian'
+  | 'senior-guardian'
+  | 'field-director'
+  | 'regional-overseer'
+  | 'archangel-of-logistics'
+  | 'chief-miracle-officer';
+
+export interface HrRankDef {
+  readonly rank: number;
+  readonly id: HrRankId;
+  readonly title: string;
+  readonly payGradeMultiplier: number;
+  readonly promoBonusStars: number;
+  /** Short plain-English promotion summary for the Career Ladder. */
+  readonly requirementSummary: string;
+  /** Casual campaign clear required to earn this rank (R1–R4). */
+  readonly requiredClearLevelId?: string;
+  /** Endgame alternative A: Official Sprint medal required on every mountain (R5–R7). */
+  readonly requiredSprintMedal?: SprintMedalTier;
+  /** Endgame alternative B: Total Citations unlocked (R5–R7). */
+  readonly requiredCitations?: number;
+  /** Next mountain Case File opened when reaching this rank, if any. */
+  readonly unlocksLevelId: string | null;
+  /** Spot power issued globally when reaching this rank, if any. */
+  readonly unlocksPower: SpotPowerKind | null;
+  /** Mountain whose Sunset Sprint unlocks when reaching this rank, if any. */
+  readonly unlocksSprintLevelId: string | null;
+}
+
+export interface PowerUnlockDef {
+  readonly requiredClearLevelId: string;
+  readonly debutLevelId: string;
+}
+
+export interface ProgressionState {
+  readonly campaignClears: readonly string[];
+  readonly claimedRanks?: readonly number[];
+  readonly unlockedCitations?: readonly string[];
+  readonly progressionUnlockedAll?: boolean;
+}
+
+export interface NextRankProgress {
+  readonly nextRank: HrRankDef;
+  readonly requirement: string;
+  readonly current: number;
+  readonly target: number;
+  readonly fraction: number;
+  readonly medalCount?: number;
+  readonly medalTarget?: number;
+  readonly citationCount?: number;
+  readonly citationTarget?: number;
+}
+
+/** Sequential campaign Case File order aligned with LEVELS. */
+export const CAMPAIGN_ORDER: readonly string[] = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'];
+
+/** Spot powers locked behind campaign milestones (starter kit gust/earth/boulder are always unlocked). */
+export const POWER_UNLOCK_BY_LEVEL: Partial<Record<SpotPowerKind, PowerUnlockDef>> = {
+  nimbus: { requiredClearLevelId: 'mt-blunder', debutLevelId: 'mt-wipeout' },
+  tether: { requiredClearLevelId: 'mt-wipeout', debutLevelId: 'mt-sizzle' },
+};
+
+/** Strictly sequential 8-rank Heaven HR Career Ladder (R0 → R7). */
+export const HR_RANKS: readonly HrRankDef[] = [
+  {
+    rank: 0,
+    id: 'probationary-intern',
+    title: 'Probationary Intern',
+    payGradeMultiplier: 1.0,
+    promoBonusStars: 0,
+    requirementSummary: 'Starting rank',
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: null,
+  },
+  {
+    rank: 1,
+    id: 'junior-watchman',
+    title: 'Junior Watchman',
+    payGradeMultiplier: 1.1,
+    promoBonusStars: 25,
+    requirementSummary: 'Clear Case #001 (Sunny Foothills)',
+    requiredClearLevelId: 'tutorial',
+    unlocksLevelId: 'mt-blunder',
+    unlocksPower: null,
+    unlocksSprintLevelId: 'tutorial',
+  },
+  {
+    rank: 2,
+    id: 'field-guardian',
+    title: 'Field Guardian',
+    payGradeMultiplier: 1.2,
+    promoBonusStars: 40,
+    requirementSummary: 'Clear Case #002 (Mt. Blunder)',
+    requiredClearLevelId: 'mt-blunder',
+    unlocksLevelId: 'mt-wipeout',
+    unlocksPower: 'nimbus',
+    unlocksSprintLevelId: 'mt-blunder',
+  },
+  {
+    rank: 3,
+    id: 'senior-guardian',
+    title: 'Senior Guardian',
+    payGradeMultiplier: 1.3,
+    promoBonusStars: 55,
+    requirementSummary: 'Clear Case #003 (Mt. Wipeout)',
+    requiredClearLevelId: 'mt-wipeout',
+    unlocksLevelId: 'mt-sizzle',
+    unlocksPower: 'tether',
+    unlocksSprintLevelId: 'mt-wipeout',
+  },
+  {
+    rank: 4,
+    id: 'field-director',
+    title: 'Field Director',
+    payGradeMultiplier: 1.4,
+    promoBonusStars: 75,
+    requirementSummary: 'Clear Case #004 (Mt. Sizzle)',
+    requiredClearLevelId: 'mt-sizzle',
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: 'mt-sizzle',
+  },
+  {
+    rank: 5,
+    id: 'regional-overseer',
+    title: 'Regional Overseer',
+    payGradeMultiplier: 1.5,
+    promoBonusStars: 100,
+    requirementSummary: 'Bronze+ Sprint on all 4 peaks or 10 Citations',
+    requiredSprintMedal: 'bronze',
+    requiredCitations: 10,
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: null,
+  },
+  {
+    rank: 6,
+    id: 'archangel-of-logistics',
+    title: 'Archangel of Logistics',
+    payGradeMultiplier: 1.65,
+    promoBonusStars: 125,
+    requirementSummary: 'Gold+ Sprint on all 4 peaks or 16 Citations',
+    requiredSprintMedal: 'gold',
+    requiredCitations: 16,
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: null,
+  },
+  {
+    rank: 7,
+    id: 'chief-miracle-officer',
+    title: 'Chief Miracle Officer',
+    payGradeMultiplier: 1.8,
+    promoBonusStars: 175,
+    requirementSummary: 'Deity Sprint on all 4 peaks or 22 Citations',
+    requiredSprintMedal: 'deity',
+    requiredCitations: 22,
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: null,
+  },
+];
+
+const MEDAL_ORDER: readonly SprintMedalTier[] = ['bronze', 'silver', 'gold', 'deity'];
+
+function medalAtLeast(medal: SprintMedalTier | null | undefined, min: SprintMedalTier): boolean {
+  if (!medal) return false;
+  return MEDAL_ORDER.indexOf(medal) >= MEDAL_ORDER.indexOf(min);
+}
+
+function levelDisplayName(levelId: string): string {
+  return getLevel(levelId)?.name ?? levelId;
+}
+
+/** Human-readable Heaven HR case code number for a campaign mountain (e.g. "Case #002"). */
+export function caseNumberForLevel(levelId: string): string | null {
+  const idx = CAMPAIGN_ORDER.indexOf(levelId);
+  if (idx < 0) return null;
+  return `Case #${String(idx + 1).padStart(3, '0')}`;
+}
+
+export function isLevelUnlocked(state: Readonly<ProgressionState>, levelId: string): boolean {
+  if (state.progressionUnlockedAll) return true;
+  const idx = CAMPAIGN_ORDER.indexOf(levelId);
+  if (idx <= 0) return true;
+  const required = CAMPAIGN_ORDER[idx - 1];
+  return state.campaignClears.includes(required);
+}
+
+export function getUnlockedLevelIds(state: Readonly<ProgressionState>): string[] {
+  const ids = LEVELS.map((level) => level.id);
+  return ids.filter((id) => isLevelUnlocked(state, id));
+}
+
+export function getHighestUnlockedLevelId(state: Readonly<ProgressionState>): string {
+  const unlocked = getUnlockedLevelIds(state);
+  return unlocked[unlocked.length - 1] ?? CAMPAIGN_ORDER[0];
+}
+
+export function isPowerUnlocked(state: Readonly<ProgressionState>, power: PowerKind): boolean {
+  if (state.progressionUnlockedAll) return true;
+  if (power === 'gust') return true;
+  const def = POWER_UNLOCK_BY_LEVEL[power];
+  if (!def) return true;
+  return state.campaignClears.includes(def.requiredClearLevelId);
+}
+
+export function getUnlockedPowers(state: Readonly<ProgressionState>): PowerKind[] {
+  return ALL_POWERS.filter((power) => isPowerUnlocked(state, power));
+}
+
+export function isSprintUnlockedForLevel(state: Readonly<ProgressionState>, levelId: string): boolean {
+  if (state.progressionUnlockedAll) return true;
+  return state.campaignClears.includes(levelId);
+}
+
+/**
+ * Filter locked powers out of a loadout, fill missing Spot slots from the fallback level's unlocked defaults
+ * and then unlocked ALL_SPOT_POWERS, and normalize via normalizeLoadout().
+ */
+export function sanitizeLoadoutForProgression(
+  state: Readonly<ProgressionState>,
+  loadout?: readonly PowerKind[] | null,
+  fallbackLevelId?: string,
+): readonly PowerKind[] {
+  const spots: SpotPowerKind[] = [];
+  const tryAdd = (kind: PowerKind) => {
+    if (spots.length >= 2) return;
+    if (kind === 'gust') return;
+    if (!(ALL_SPOT_POWERS as readonly string[]).includes(kind)) return;
+    if (!isPowerUnlocked(state, kind)) return;
+    if (!spots.includes(kind)) spots.push(kind);
+  };
+
+  if (loadout) {
+    for (const kind of loadout) tryAdd(kind);
+  }
+  if (spots.length < 2) {
+    const levelDefault = fallbackLevelId ? getLevel(fallbackLevelId)?.defaultLoadout : undefined;
+    for (const kind of levelDefault ?? DEFAULT_LOADOUT) tryAdd(kind);
+  }
+  if (spots.length < 2) {
+    for (const kind of ALL_SPOT_POWERS) tryAdd(kind);
+  }
+  return normalizeLoadout(['gust', ...spots]);
+}
+
+function isRankRequirementMet(
+  rankDef: HrRankDef,
+  state: Readonly<ProgressionState>,
+  sprintRecords: SprintRecordsSnapshot,
+  allLevelIds: readonly string[],
+): boolean {
+  if (rankDef.rank === 0) return true;
+  if (rankDef.requiredClearLevelId) {
+    return state.campaignClears.includes(rankDef.requiredClearLevelId);
+  }
+  const hasSprintAll = Boolean(
+    rankDef.requiredSprintMedal &&
+      allLevelIds.length > 0 &&
+      allLevelIds.every((id) => medalAtLeast(sprintRecords[id]?.medal, rankDef.requiredSprintMedal!)),
+  );
+  const hasCitations = Boolean(
+    rankDef.requiredCitations !== undefined &&
+      (state.unlockedCitations?.length ?? 0) >= rankDef.requiredCitations,
+  );
+  return hasSprintAll || hasCitations;
+}
+
+/**
+ * Evaluate the Heaven HR Career Ladder strictly sequentially (R0 → R7), stopping at the first unmet rank.
+ * Ensures migrated saves with preserved Citations/Sprint medals still progress through Cases #001–#004 first.
+ */
+export function computeCareerRank(
+  state: Readonly<ProgressionState>,
+  sprintRecords: SprintRecordsSnapshot = {},
+  allLevelIds: readonly string[] = LEVELS.map((level) => level.id),
+): HrRankDef {
+  if (state.progressionUnlockedAll) {
+    return HR_RANKS[HR_RANKS.length - 1];
+  }
+  let current = HR_RANKS[0];
+  for (let i = 1; i < HR_RANKS.length; i++) {
+    const candidate = HR_RANKS[i];
+    if (!isRankRequirementMet(candidate, state, sprintRecords, allLevelIds)) break;
+    current = candidate;
+  }
+  return current;
+}
+
+export const getCareerRank = computeCareerRank;
+
+export function getNextRankProgress(
+  state: Readonly<ProgressionState>,
+  sprintRecords: SprintRecordsSnapshot = {},
+  allLevelIds: readonly string[] = LEVELS.map((level) => level.id),
+): NextRankProgress | null {
+  const current = computeCareerRank(state, sprintRecords, allLevelIds);
+  const nextRank = HR_RANKS[current.rank + 1];
+  if (!nextRank) return null;
+
+  if (nextRank.requiredClearLevelId) {
+    const caseCode = caseNumberForLevel(nextRank.requiredClearLevelId);
+    const name = levelDisplayName(nextRank.requiredClearLevelId);
+    const requirement = caseCode ? `Clear ${caseCode} (${name})` : `Clear ${name}`;
+    return {
+      nextRank,
+      requirement,
+      current: 0,
+      target: 1,
+      fraction: 0,
+    };
+  }
+
+  const levelIds = allLevelIds.length > 0 ? allLevelIds : CAMPAIGN_ORDER;
+  const medalTarget = levelIds.length;
+  const medalCount = nextRank.requiredSprintMedal
+    ? levelIds.filter((id) => medalAtLeast(sprintRecords[id]?.medal, nextRank.requiredSprintMedal!)).length
+    : 0;
+  const citationTarget = nextRank.requiredCitations ?? 0;
+  const citationCount = Math.min(citationTarget, state.unlockedCitations?.length ?? 0);
+  const medalLabel =
+    nextRank.requiredSprintMedal === 'deity'
+      ? 'Deity'
+      : nextRank.requiredSprintMedal === 'gold'
+        ? 'Gold'
+        : 'Bronze';
+
+  const medalFrac = medalTarget > 0 ? Math.min(1, medalCount / medalTarget) : 0;
+  const citeFrac = citationTarget > 0 ? Math.min(1, citationCount / citationTarget) : 0;
+  const useCitations = citeFrac >= medalFrac;
+
+  return {
+    nextRank,
+    requirement: `${medalCount} / ${medalTarget} ${medalLabel} Sprint medals or ${citationCount} / ${citationTarget} Citations`,
+    current: useCitations ? citationCount : medalCount,
+    target: useCitations ? citationTarget : medalTarget,
+    fraction: Math.max(medalFrac, citeFrac),
+    medalCount,
+    medalTarget,
+    citationCount,
+    citationTarget,
+  };
+}
+
+export function levelUnlockRequirement(levelId: string): string | null {
+  const idx = CAMPAIGN_ORDER.indexOf(levelId);
+  if (idx <= 0) return null;
+  const reqId = CAMPAIGN_ORDER[idx - 1];
+  const caseCode = caseNumberForLevel(reqId);
+  const name = levelDisplayName(reqId);
+  return caseCode ? `Clear ${caseCode} (${name})` : `Clear ${name}`;
+}
+
+export function levelLockStampText(levelId: string): string | null {
+  const idx = CAMPAIGN_ORDER.indexOf(levelId);
+  if (idx <= 0) return null;
+  const reqId = CAMPAIGN_ORDER[idx - 1];
+  const caseCode = caseNumberForLevel(reqId);
+  return caseCode ? `SEALED · CLEAR ${caseCode.toUpperCase()}` : 'SEALED';
+}
+
+export function levelLockButtonLabel(levelId: string): string | null {
+  const idx = CAMPAIGN_ORDER.indexOf(levelId);
+  if (idx <= 0) return null;
+  const reqId = CAMPAIGN_ORDER[idx - 1];
+  return `Locked · Clear ${levelDisplayName(reqId)}`;
+}
+
+const POWER_DISPLAY_NAMES: Record<SpotPowerKind, string> = {
+  earth: 'Raise Earth',
+  boulder: 'Sky Boulder',
+  nimbus: 'Nimbus Cloud',
+  tether: 'Halo Tether',
+};
+
+export function powerUnlockRequirement(power: PowerKind): string | null {
+  if (power === 'gust') return null;
+  const def = POWER_UNLOCK_BY_LEVEL[power];
+  if (!def) return null;
+  const caseCode = caseNumberForLevel(def.requiredClearLevelId);
+  const reqName = levelDisplayName(def.requiredClearLevelId);
+  const powerName = POWER_DISPLAY_NAMES[power];
+  return caseCode
+    ? `Clear ${caseCode} (${reqName}) to unlock ${powerName}`
+    : `Clear ${reqName} to unlock ${powerName}`;
+}
+
+export function powerChipLockTooltip(power: PowerKind): string | null {
+  if (power === 'gust') return null;
+  const def = POWER_UNLOCK_BY_LEVEL[power];
+  if (!def) return null;
+  return `Issued upon unlocking ${levelDisplayName(def.debutLevelId)}`;
+}
+
+export function sprintUnlockRequirement(levelId: string): string {
+  return `Clear ${levelDisplayName(levelId)} in Casual Stroll to unlock Sunset Sprint`;
+}

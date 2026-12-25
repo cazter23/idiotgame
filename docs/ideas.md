@@ -18,3 +18,16 @@ Saved notes for upcoming progression, powers, mountains, and modes.
 - **Server-side replay verification:** Because `src/sim/**` is pure deterministic TypeScript with zero DOM/Three.js dependencies and Official Sunset Sprint uses fixed canonical seeds, clients can submit a tiny input log (`{ levelId, boardVersion, loadout, handle, inputs[] }`, `< 2 KB` JSON) to a lightweight serverless endpoint (e.g. Cloudflare Worker + D1 or Supabase).
 - The server re-simulates the run headless in ~20 ms to verify Gary reached the sun in the exact reported time — giving near-bulletproof anti-cheat *and* storing replay data that can later power downloadable top-run Ghosts.
 - **Keep UX frictionless:** No accounts/login — arcade handles (3–12 chars or auto-generated Heaven HR callsign like `JR-GOD #409`), rate limiting, profanity filter, and a `boardVersion` key so major physics/level patches start clean seasons.
+
+---
+
+## 2. Level Creator ("Heaven HR Field Architect" — Post-v1.0)
+- **Why it fits the architecture so cleanly:** Every mountain in `src/sim/level.ts` is already a pure, serializable `LevelDef` (terrain control points, biome/visual theme, hazard placement lists, trail signs, default loadout, and Sunset Sprint seed/splits/medal targets), and the entire 3D world + terrain + hazards + audio builds procedurally from that definition.
+- **Core editor loop:**
+  - **Terrain sculpting:** Drag/add/delete control points along the mountain profile with live slope readability, automatic ground/pond/chasm/lava-pit cutouts, and visual theme picker (`Sunny`, `Autumn Storm`, `Glacier Aurora`, `Volcanic Jungle`, etc.).
+  - **Hazard & set-piece palette:** Drop in any of the game's hazards (Bears, Goats, Beehives, Ponds, Chasms, Boulder/Snowball zones, Storms, Ice/Wind zones, Geysers, Chompers, Lava Pits/Vents, Crumble Bridges) plus custom Trail Signs and Sprint Split gates.
+  - **Instant Playtest (`Tab` / Play button):** Zero-reload switch between editing and dropping Gary right at the cursor or Base Camp to test Gust/Nimbus/Tether chains on the spot.
+  - **Optional kit / rule rules:** Set recommended or locked power loadouts (e.g., Nimbus + Tether Kaizo courses!) and custom Sunset Sprint medal targets.
+- **Sharing & "Clear Check":**
+  - **Mario Maker-style verification:** Require the creator to beat their own mountain once (non-tainted) before stamping it `"HR CERTIFIED"` and generating a share code (plus their winning time can auto-seed the Gold/Deity target!).
+  - **Zero-backend sharing first:** Compress the custom `LevelDef` JSON into a compact copy-paste code or shareable URL (`?custom=...`) so players can immediately send chaotic Gary gauntlets to friends — then optionally plug into a lightweight community browser / custom leaderboards alongside Idea #1.

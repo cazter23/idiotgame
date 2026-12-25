@@ -1,5 +1,15 @@
 import { DEFAULT_LEVEL_ID, LEVELS, getLevel, resolveLevelId, type GameMode } from '../sim/level';
 import { ALL_SPOT_POWERS, normalizeLoadout, type PowerKind, type SpotPowerKind } from '../sim/powers';
+import {
+  HR_RANKS,
+  levelLockButtonLabel,
+  levelLockStampText,
+  levelUnlockRequirement,
+  powerChipLockTooltip,
+  powerUnlockRequirement,
+  sprintUnlockRequirement,
+  type HrRankDef,
+} from '../sim/progression';
 import type { Modifiers } from '../sim/sim';
 import { modeIcon, mountainPoster, sprintRuleIcon } from './art';
 import { challenges } from './challenges';
@@ -25,6 +35,7 @@ interface LevelCardUi {
   card: HTMLButtonElement;
   best: HTMLElement;
   sprintMedals: HTMLElement;
+  lockStamp: HTMLElement;
 }
 
 export interface LevelsViewHooks {
@@ -36,6 +47,11 @@ export interface LevelsViewHooks {
   setModifiers: (next: Modifiers) => void;
   getBest: (levelId: string) => RunRecords | null;
   getSprintBest: (levelId: string) => SprintRecord | null;
+  getCareerRank?: () => HrRankDef;
+  isLevelUnlocked?: (levelId: string) => boolean;
+  isPowerUnlocked?: (power: PowerKind) => boolean;
+  isSprintUnlocked?: (levelId: string) => boolean;
+  sanitizeLoadout?: (loadout?: readonly PowerKind[] | null, fallbackLevelId?: string) => readonly PowerKind[];
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onOpenChallenges: () => void;
   onBack: () => void;
@@ -108,6 +124,8 @@ export class LevelsView {
   private savedLoadouts: LoadoutsByLevel = readSavedLoadouts();
   private pendingSwapSlot: 0 | 1 | null = null;
   private readonly modeButtons = new Map<GameMode, HTMLButtonElement>();
+  private readonly sprintLockIcon: HTMLElement;
+  private readonly rankStrip: HTMLElement;
   private readonly officialButtons = new Map<boolean, HTMLButtonElement>();
   private readonly loadoutButtons = new Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement }>();
   private readonly sprintOpts: HTMLElement;
@@ -132,6 +150,7 @@ export class LevelsView {
     const modeToggle = el('div', 'mode-toggle', modeBar);
     modeToggle.setAttribute('role', 'radiogroup');
     modeToggle.setAttribute('aria-label', 'Game mode');
+    let sprintLockIcon: HTMLElement | null = null;
     for (const [mode, label, tooltip] of [
       ['casual', 'Casual Stroll', 'Casual Stroll: Relaxed · Checkpoints'],
       ['sprint', 'Sunset Sprint', 'Sunset Sprint: Speedrun · Fixed seed'],
@@ -145,9 +164,19 @@ export class LevelsView {
       iconWrap.innerHTML = modeIcon(mode);
       const copy = el('span', 'mode-btn-copy', button);
       el('span', 'mode-btn-title', copy).textContent = label;
+      if (mode === 'sprint') {
+        sprintLockIcon = el('span', 'mode-lock-icon', button);
+        sprintLockIcon.setAttribute('aria-hidden', 'true');
+        sprintLockIcon.textContent = '🔒';
+        sprintLockIcon.hidden = true;
+      }
       button.addEventListener('click', () => this.setMode(mode));
       this.modeButtons.set(mode, button);
     }
+    this.sprintLockIcon = sprintLockIcon!;
+
+    this.rankStrip = el('div', 'levels-rank-pill', modeBar);
+    this.rankStrip.dataset.hrRankPill = '';
 
     const sprintOpts = el('div', 'sprint-mode-options', modeBar);
     this.sprintOpts = sprintOpts;
@@ -226,7 +255,10 @@ export class LevelsView {
       card.type = 'button';
       card.setAttribute('role', 'radio');
       card.dataset.levelId = entry.id;
-      el('div', 'poster-frame', card).innerHTML = mountainPoster(entry);
+      const posterFrame = el('div', 'poster-frame', card);
+      posterFrame.innerHTML = mountainPoster(entry);
+      const lockStamp = el('span', 'level-lock-stamp', posterFrame);
+      lockStamp.hidden = true;
 
       const head = el('div', 'level-card-head', card);
       const titleGroup = el('div', 'level-card-title', head);
@@ -264,7 +296,7 @@ export class LevelsView {
       sprintMedals.hidden = true;
 
       card.addEventListener('click', () => this.selectMountain(entry.id));
-      this.levelCards.set(entry.id, { card, best, sprintMedals });
+      this.levelCards.set(entry.id, { card, best, sprintMedals, lockStamp });
     });
 
     const dots = el('div', 'level-dots', view);
@@ -368,22 +400,59 @@ export class LevelsView {
     if (opts.clearSwap) this.pendingSwapSlot = null;
   }
 
-  /** Active normalized 3-power loadout for a mountain (or the currently selected mountain). */
+  private isLevelUnlocked(levelId: string): boolean {
+    return this.hooks.isLevelUnlocked ? this.hooks.isLevelUnlocked(levelId) : true;
+  }
+
+  private isPowerUnlocked(power: PowerKind): boolean {
+    return this.hooks.isPowerUnlocked ? this.hooks.isPowerUnlocked(power) : true;
+  }
+
+  private isSprintUnlocked(levelId: string): boolean {
+    return this.hooks.isSprintUnlocked ? this.hooks.isSprintUnlocked(levelId) : true;
+  }
+
+  /** Re-clamp selected mountain & mode to current progression unlocks (e.g. after Career reset). */
+  clampSelectionToProgression() {
+    if (!this.isLevelUnlocked(this.selectedLevelId)) {
+      const unlocked = LEVELS.filter((entry) => this.isLevelUnlocked(entry.id));
+      const fallback = unlocked[unlocked.length - 1]?.id ?? DEFAULT_LEVEL_ID;
+      this.selectedLevelId = fallback;
+      this.pendingSwapSlot = null;
+    }
+    this.revertSprintIfLocked();
+  }
+
+  private revertSprintIfLocked() {
+    if (this.selectedMode !== 'sprint') return;
+    if (this.isSprintUnlocked(this.selectedLevelId)) return;
+    const selected = this.hooks.getModifiers();
+    this.sprintOfficial = Boolean(selected.ironGary);
+    selected.ironGary = this.casualIronGary;
+    this.selectedMode = 'casual';
+  }
+
+  /** Active normalized 3-power loadout for a mountain (sanitized against locked powers without mutating storage). */
   getLoadout(levelId = this.selectedLevelId): readonly PowerKind[] {
     const resolved = resolveLevelId(levelId);
     const saved = this.savedLoadouts[resolved];
-    return saved ? normalizeLoadout(saved) : defaultLoadoutForLevel(resolved);
+    const base = saved ? normalizeLoadout(saved) : defaultLoadoutForLevel(resolved);
+    return this.hooks.sanitizeLoadout ? this.hooks.sanitizeLoadout(base, resolved) : base;
   }
 
   private setLevelLoadout(levelId: string, loadout: readonly PowerKind[]) {
     const resolved = resolveLevelId(levelId);
-    const normalized = [...normalizeLoadout(loadout)];
+    const sanitized = this.hooks.sanitizeLoadout
+      ? this.hooks.sanitizeLoadout(loadout, resolved)
+      : normalizeLoadout(loadout);
+    const normalized = [...sanitized];
     this.savedLoadouts = { ...this.savedLoadouts, [resolved]: normalized };
     saveLoadouts(this.savedLoadouts);
     this.syncLoadoutUi();
   }
 
   private toggleLoadoutSpot(kind: SpotPowerKind) {
+    if (!this.isPowerUnlocked(kind)) return;
     const current = loadoutSpotPowers(this.getLoadout(this.selectedLevelId)).map((m) => m.kind);
     const activeIdx = current.indexOf(kind);
     if (activeIdx === 0 || activeIdx === 1) {
@@ -426,6 +495,20 @@ export class LevelsView {
       return `${slotMousePrefix(slot, s.swapMousePowers)}${slotKeyHint(slot, s.keybinds)}`;
     };
     for (const [kind, { button, badge }] of this.loadoutButtons) {
+      const unlocked = this.isPowerUnlocked(kind);
+      const label = getPowerMeta(kind).label;
+      button.classList.toggle('is-power-locked', !unlocked);
+      button.disabled = !unlocked;
+      if (!unlocked) {
+        button.classList.remove('is-active', 'is-swap-ready');
+        button.setAttribute('aria-pressed', 'false');
+        badge.textContent = '🔒';
+        badge.hidden = false;
+        const tooltip = powerChipLockTooltip(kind) ?? powerUnlockRequirement(kind) ?? 'Locked';
+        button.title = tooltip;
+        button.setAttribute('aria-label', `${label}, locked. ${tooltip}`);
+        continue;
+      }
       const idx = spots.indexOf(kind);
       const active = idx === 0 || idx === 1;
       const marked = active && this.pendingSwapSlot === idx;
@@ -434,7 +517,6 @@ export class LevelsView {
       button.setAttribute('aria-pressed', String(active));
       badge.textContent = marked ? 'Swap' : active ? String(idx + 1) : '';
       badge.hidden = !active;
-      const label = getPowerMeta(kind).label;
       const shortcut = active ? slotShortcut(idx as 0 | 1) : null;
       button.title = shortcut ? `${label} · ${shortcut}` : `Equip ${label}`;
       button.setAttribute(
@@ -446,6 +528,7 @@ export class LevelsView {
 
   private setMode(mode: GameMode) {
     if (mode === this.selectedMode) return;
+    if (mode === 'sprint' && !this.isSprintUnlocked(this.selectedLevelId)) return;
     const selected = this.hooks.getModifiers();
     if (mode === 'sprint') {
       this.casualIronGary = Boolean(selected.ironGary);
@@ -480,10 +563,13 @@ export class LevelsView {
   }
 
   selectMountain(id: string) {
-    savePreference(LAST_LEVEL_STORAGE_KEY, id);
+    if (this.isLevelUnlocked(id)) {
+      savePreference(LAST_LEVEL_STORAGE_KEY, id);
+    }
     if (id === this.selectedLevelId) return;
     this.selectedLevelId = id;
     this.pendingSwapSlot = null;
+    this.revertSprintIfLocked();
     this.hooks.onCue('paper');
     this.hooks.onStateChange();
     if (this.levelList.contains(document.activeElement)) {
@@ -519,11 +605,24 @@ export class LevelsView {
   }
 
   syncModeUi() {
+    this.revertSprintIfLocked();
+    const sprintUnlocked = this.isSprintUnlocked(this.selectedLevelId);
     const sprint = this.selectedMode === 'sprint';
     for (const [mode, button] of this.modeButtons) {
       const on = mode === this.selectedMode;
       button.classList.toggle('is-selected', on);
       button.setAttribute('aria-checked', String(on));
+      if (mode === 'sprint') {
+        button.classList.toggle('is-locked', !sprintUnlocked);
+        button.disabled = !sprintUnlocked;
+        this.sprintLockIcon.hidden = sprintUnlocked;
+        const lockTip = sprintUnlockRequirement(this.selectedLevelId);
+        button.title = sprintUnlocked ? 'Sunset Sprint: Speedrun · Fixed seed' : lockTip;
+        button.setAttribute(
+          'aria-label',
+          sprintUnlocked ? 'Sunset Sprint' : `Sunset Sprint locked. ${lockTip}`,
+        );
+      }
     }
     this.sprintOpts.hidden = !sprint;
     for (const [official, button] of this.officialButtons) {
@@ -572,17 +671,39 @@ export class LevelsView {
 
   /** Refresh mode buttons, loadout chips, mountain cards, dots, and modifier summary bar. */
   sync(selected: Readonly<Modifiers>) {
-    const active = getLevel(this.selectedLevelId);
-    this.primaryButton.textContent = climbButtonLabel(active, this.selectedMode);
     this.syncModeUi();
+    const active = getLevel(this.selectedLevelId);
+    const activeUnlocked = this.isLevelUnlocked(this.selectedLevelId);
+    this.primaryButton.disabled = !activeUnlocked;
+    this.primaryButton.classList.toggle('is-locked', !activeUnlocked);
+    this.primaryButton.textContent = activeUnlocked
+      ? climbButtonLabel(active, this.selectedMode)
+      : (levelLockButtonLabel(this.selectedLevelId) ?? 'Locked');
+
+    const rank = this.hooks.getCareerRank ? this.hooks.getCareerRank() : HR_RANKS[0];
+    this.rankStrip.innerHTML =
+      `<span class="levels-rank-code">R${rank.rank}</span>` +
+      `<span class="levels-rank-title">${rank.title}</span>` +
+      `<span class="levels-rank-rate">${rank.payGradeMultiplier.toFixed(2)}× ★</span>`;
+    this.rankStrip.title = `Rank ${rank.rank} · ${rank.title} · Pay Grade ${rank.payGradeMultiplier.toFixed(2)}×`;
+
     this.syncLoadoutUi();
 
     for (const entry of LEVELS) {
       const ui = this.levelCards.get(entry.id);
       if (!ui) continue;
       const isSelected = entry.id === this.selectedLevelId;
-      let completed: boolean;
-      if (this.selectedMode === 'sprint') {
+      const unlocked = this.isLevelUnlocked(entry.id);
+      let completed = false;
+      ui.card.classList.toggle('is-locked', !unlocked);
+      if (!unlocked) {
+        const req = levelUnlockRequirement(entry.id) ?? 'Locked';
+        ui.lockStamp.hidden = false;
+        ui.lockStamp.textContent = levelLockStampText(entry.id) ?? 'SEALED';
+        ui.best.textContent = `🔒 ${req}`;
+        ui.sprintMedals.hidden = true;
+      } else if (this.selectedMode === 'sprint') {
+        ui.lockStamp.hidden = true;
         const record = this.hooks.getSprintBest(entry.id);
         const status = formatSprintStatus(entry, record);
         completed = status.completed;
@@ -592,6 +713,7 @@ export class LevelsView {
           ui.sprintMedals.innerHTML = levelMedalLadderHtml(entry.sprint, record?.medal ?? null);
         }
       } else {
+        ui.lockStamp.hidden = true;
         const best = this.hooks.getBest(entry.id);
         const status = formatLevelStatus(entry, best);
         completed = status.completed;

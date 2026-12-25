@@ -21,7 +21,7 @@ import {
 } from './run-records';
 import { DEFAULT_KEYBINDS } from './settings';
 import { TutorialOverlay } from './tutorial';
-import type { TutorialKeyCopy } from './tutorial-state';
+import type { TutorialKeyCopy, TutorialResetOptions } from './tutorial-state';
 import './hud.css';
 
 /** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, tutorial memos, and the death card. */
@@ -287,7 +287,7 @@ export class Hud {
     }, 3600);
   }
 
-  reset(sim?: Sim, keepTutorialDismissed = false) {
+  reset(sim?: Sim, keepTutorialDismissed = false, tutorialOpts?: TutorialResetOptions) {
     this.card.classList.remove('show');
     this.cardHint.hidden = true;
     this.msg.classList.remove('show');
@@ -342,7 +342,7 @@ export class Hud {
       this.sprintOneLife = this.sprintMode && Boolean(sim.modifiers.ironGary);
       this.sprintHud.hidden = !this.sprintMode;
       this.setLoadout(sim.loadout);
-      this.tutorial.reset(sim, keepTutorialDismissed);
+      this.tutorial.reset(sim, keepTutorialDismissed, tutorialOpts);
     }
   }
 

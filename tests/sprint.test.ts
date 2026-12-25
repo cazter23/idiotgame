@@ -414,7 +414,10 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
   const dom = installFakeDom();
   try {
     const { Pause } = await import('../src/ui/pause');
+    const { CareerStore } = await import('../src/ui/career-store');
     const { SettingsStore } = await import('../src/ui/settings');
+    const career = new CareerStore();
+    career.unlockAll();
     const container = new FakeElement('div');
     const prepared: Array<{ selected: Record<string, boolean>; levelId: string; mode?: string }> = [];
     const deployed: Array<{ selected: Record<string, boolean>; mode?: string }> = [];
@@ -440,6 +443,8 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
         onTitle: () => {},
       },
       true,
+      null,
+      career,
     );
 
     const menu = byClass(container, 'pause-menu')!;

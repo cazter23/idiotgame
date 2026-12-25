@@ -3,6 +3,7 @@ import type { Modifiers } from '../sim/sim';
 import { challengeIcon } from './art';
 import { activeBonusChallenges, activeChallenges, challenges } from './challenges';
 import { climbButtonLabel } from './level-select';
+import { levelLockButtonLabel } from '../sim/progression';
 
 interface ChallengeCardUi {
   card: HTMLElement;
@@ -142,8 +143,13 @@ export class ChallengesView {
     sprintOfficial: boolean,
     activeLevel: LevelEntry | undefined,
     tuning: boolean,
+    activeLevelUnlocked = true,
   ) {
-    this.startButton.textContent = climbButtonLabel(activeLevel, mode);
+    this.startButton.disabled = !activeLevelUnlocked;
+    this.startButton.classList.toggle('is-locked', !activeLevelUnlocked);
+    this.startButton.textContent = activeLevelUnlocked
+      ? climbButtonLabel(activeLevel, mode)
+      : (activeLevel ? (levelLockButtonLabel(activeLevel.id) ?? 'Locked') : 'Locked');
     const { sprint, count, tier, tierTitle } = challengeTierSummary(selected, mode, sprintOfficial, tuning);
 
     for (const [key, card] of this.cards) {

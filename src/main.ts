@@ -12,6 +12,7 @@ import {
   type GarySkinId,
   type NimbusSkinId,
   type PowerFxId,
+  type PromotionEvent,
   type ShrineMonumentId,
   type TetherSkinId,
 } from './sim/citations';
@@ -34,7 +35,9 @@ import {
 } from './ui/level-select';
 import { RestartWipe } from './ui/restart-wipe';
 import { CareerStore } from './ui/career-store';
+import { performanceReview } from './ui/run-records';
 import { formatKeyLabel, SettingsStore } from './ui/settings';
+import { pickUnseenEquipmentHint } from './ui/tutorial-state';
 import { TitleQuipPicker } from './ui/title-quips';
 import { loadSprintGhost } from './ui/sprint-ghost';
 import type { DebugTools, TimeScale } from './ui/debug-tools';
@@ -206,7 +209,11 @@ async function boot() {
   } catch {
     // Ignore storage errors when storage is unavailable.
   }
-  const initialMode = defaultSelectedMode(parseSavedMode(savedModeRaw), explicitMode);
+  const initialMode = defaultSelectedMode(
+    parseSavedMode(savedModeRaw),
+    explicitMode,
+    career.isSprintUnlocked(initialLevelId),
+  );
   const initialSprintOfficial = defaultSprintOfficial(parseSavedSprintOfficial(savedOfficialRaw), explicitSprintOfficial);
   let mode: GameMode = initialMode;
   let modifiers: Modifiers = mode === 'sprint' && initialSprintOfficial ? { ironGary: true } : {};
@@ -259,7 +266,20 @@ async function boot() {
     renderer.setGarySkin(activeClimbSkin);
   }
   const hud = new Hud(container, () => audio.menu.play('stamp'));
-  hud.reset(sim);
+  function resetHud(keepTutorialDismissed = false) {
+    const equipmentHint = pickUnseenEquipmentHint(
+      sim.loadout,
+      (power) => career.isPowerUnlocked(power),
+      career.value.seenPowerHints,
+      sim.mode,
+      careerEligible,
+    );
+    hud.reset(sim, keepTutorialDismissed, {
+      equipmentHint,
+      onEquipmentHintDone: (power) => career.markPowerHintSeen(power),
+    });
+  }
+  resetHud();
 
   /** When Gary reached the sun (sim time), while he celebrates before the summary comes up. */
   let summitAt: number | null = null;
@@ -356,7 +376,7 @@ async function boot() {
     last = performance.now();
     sim = makeSim();
     renderer.setSim(sim);
-    hud.reset(sim, keepTutorialDismissed);
+    resetHud(keepTutorialDismissed);
     input.reset(sim);
     syncSprintAssist();
   }
@@ -460,7 +480,9 @@ async function boot() {
       climbStart = undefined;
       modifiers = selected;
       mode = selectedMode ?? 'casual';
-      loadout = selectedLoadout ? normalizeLoadout(selectedLoadout) : pause.getLoadout(levelId);
+      loadout = selectedLoadout
+        ? career.sanitizeLoadout(selectedLoadout, levelId)
+        : pause.getLoadout(levelId);
       recordEligible = freshEligible();
       careerEligible = recordEligible;
       summitAt = null;
@@ -475,7 +497,7 @@ async function boot() {
       onProgress(10, 0);
       await renderer.prepareSim(sim, onProgress, isCancelled);
       if (isCancelled?.()) return;
-      hud.reset(sim);
+      resetHud();
       input.reset(sim);
       syncSprintAssist();
     },
@@ -485,7 +507,7 @@ async function boot() {
         modifiers = { ...selected };
         levelId = resolveLevelId(deployedLevelId);
         mode = deployedMode;
-        if (deployedLoadout) loadout = normalizeLoadout(deployedLoadout);
+        if (deployedLoadout) loadout = career.sanitizeLoadout(deployedLoadout, levelId);
         recordEligible = freshEligible();
         careerEligible = recordEligible;
         summitAt = null;
@@ -499,7 +521,7 @@ async function boot() {
         syncClimbSkin();
         sim = makeSim();
         renderer.setSim(sim);
-        hud.reset(sim);
+        resetHud();
         input.reset(sim);
         syncSprintAssist();
       }
@@ -525,7 +547,7 @@ async function boot() {
       divineFlowThisClimb = 0;
       acc = 0;
       sim = makeSim();
-      hud.reset(sim);
+      resetHud();
       input.reset(sim);
       syncSprintAssist();
     },
@@ -902,7 +924,20 @@ async function boot() {
       pause.recordClimb(recordEligible);
       let winUnlocked: CitationId[] = [];
       let winPayout: ClimbStarPayout | null = null;
+      let winPromotions: PromotionEvent[] = [];
       if (eligible) {
+        const elapsedMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
+        const shiftReview = sim.mode === 'casual'
+          ? performanceReview(
+              {
+                elapsedMs,
+                deaths: sim.deaths,
+                friendlyFireDeaths: sim.friendlyFireDeaths,
+                shrines: sim.shrines.length,
+              },
+              sim.level.review,
+            )
+          : null;
         const result = career.recordWin({
           levelId: sim.level.id,
           deaths: sim.deaths,
@@ -914,14 +949,18 @@ async function boot() {
           shrinesBuilt: sim.shrines.length,
           synergiesCount: synergiesThisClimb,
           clutchSavesCount: clutchSavesThisClimb,
+          mode: sim.mode,
           officialSprint: sim.officialSprint && recordEligible,
+          shiftReviewStars: shiftReview?.shiftBonusStars,
+          shiftReviewLabel: shiftReview?.verdict,
           divineFlowRecordedMidRun: divineFlowThisClimb > 0,
         });
         winUnlocked = result.newlyUnlocked;
         winPayout = result.payout;
+        winPromotions = result.promotions;
       }
       const allClimbUnlocks = [...new Set([...climbUnlocked, ...winUnlocked])];
-      pause.setLatestUnlocks(allClimbUnlocks, winPayout);
+      pause.setLatestUnlocks(allClimbUnlocks, winPayout, winPromotions);
       showCitationUnlocks(winUnlocked);
       summitAt = sim.now;
     }

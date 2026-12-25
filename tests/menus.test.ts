@@ -17,8 +17,15 @@ import {
   parseSavedSprintOfficial,
 } from '../src/ui/level-select';
 import { RunSummary } from '../src/ui/run-summary';
+import { CareerStore } from '../src/ui/career-store';
 import { SettingsStore } from '../src/ui/settings';
 import { FakeElement, installFakeDom } from './fake-dom';
+
+function unlockedCareer() {
+  const career = new CareerStore();
+  career.unlockAll();
+  return career;
+}
 
 const cssHooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -73,10 +80,11 @@ function officialButton(root: FakeElement, official: string): FakeElement {
   return found;
 }
 
-async function openMountains() {
+async function openMountains(opts: { unlockAll?: boolean } = {}) {
   const dom = installFakeDom();
   const { Pause } = await import('../src/ui/pause');
   const store = new SettingsStore(false);
+  const career = opts.unlockAll ? unlockedCareer() : new CareerStore();
   const container = new FakeElement('div');
   const cues: string[] = [];
   new Pause(
@@ -93,6 +101,8 @@ async function openMountains() {
       onTitle: () => {},
     },
     true,
+    null,
+    career,
   );
   const menu = byClass(container, 'pause-menu');
   assert.ok(menu);
@@ -275,7 +285,7 @@ test('Pick a Mountain uses a wide side-by-side gallery and ignores scroll settli
 });
 
 test('Loadout chips show compact slot badges, expose keybinds in title, and swap Slot 1 & Slot 2 cleanly', async () => {
-  const { dom, levelsView } = await openMountains();
+  const { dom, levelsView } = await openMountains({ unlockAll: true });
   try {
     const bar = byClass(levelsView, 'loadout-bar');
     assert.ok(bar);
@@ -417,6 +427,8 @@ test('Pause shows the travel-poster loading screen, blocks dismiss until ready, 
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
 
     const menu = byClass(container, 'pause-menu');
@@ -568,6 +580,8 @@ test('Challenges launch and Summit Next button open the travel-poster loading sc
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
 
     // Launch Mt. Blunder from the Challenges view.
@@ -959,6 +973,8 @@ test('cancelling the loading screen mid-load with Back returns to Pick a Mountai
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
 
     const menu = byClass(container, 'pause-menu')!;
@@ -1022,6 +1038,8 @@ test('Escape cancels the loading screen mid-load without deploying or firing rea
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
     const menu = byClass(container, 'pause-menu')!;
     byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
@@ -1085,6 +1103,8 @@ test('cancelling after ready preserves Kit/mountain/mode, ignores focused Back a
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
 
     const menu = byClass(container, 'pause-menu')!;
@@ -1220,6 +1240,8 @@ test('Pick a Mountain persists mode, Sprint rule, and mountain across toTitle an
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
     const menu = byClass(container, 'pause-menu')!;
     byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
@@ -1280,6 +1302,8 @@ test('a fresh Pause restores saved Sunset Sprint Official with Iron Gary and sav
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
     const menu = byClass(container, 'pause-menu')!;
     byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
@@ -1332,6 +1356,8 @@ test('a fresh Pause restores saved Practice Sprint without forcing Iron Gary', a
         onTitle: () => {},
       },
       true,
+      null,
+      unlockedCareer(),
     );
     byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
     const levels = byClass(container, 'levels-view')!;

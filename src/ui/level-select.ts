@@ -28,9 +28,11 @@ export function parseSavedSprintOfficial(raw: string | null | undefined): boolea
 export function defaultSelectedMode(
   savedMode: GameMode | null | undefined,
   explicitMode?: GameMode | null,
+  sprintUnlocked = true,
 ): GameMode {
   if (explicitMode === 'casual' || explicitMode === 'sprint') return explicitMode;
-  if (savedMode === 'casual' || savedMode === 'sprint') return savedMode;
+  if (savedMode === 'sprint') return sprintUnlocked ? 'sprint' : 'casual';
+  if (savedMode === 'casual') return 'casual';
   return 'casual';
 }
 
@@ -76,17 +78,35 @@ export function formatLoadoutLabel(loadout: readonly PowerKind[]): string {
 /**
  * Decide which mountain should be pre-selected when opening the picker:
  * 1. An explicit `?level=` query parameter (if valid).
- * 2. The player's last-climbed mountain saved in storage (if valid).
- * 3. If the player already completed the tutorial, advance to the next mountain automatically.
- * 4. Otherwise fall back to the default (tutorial) mountain.
+ * 2. The player's last-climbed mountain saved in storage (if valid and unlocked).
+ * 3. When savedLastId was locked, clamp to the highest unlocked campaign mountain.
+ * 4. If the player already completed the tutorial and the next mountain is unlocked, advance automatically.
+ * 5. Otherwise fall back to the default (tutorial) mountain.
  */
 export function defaultSelectedLevel(
   records: RecordsByLevel,
   savedLastId: string | null | undefined,
   explicitLevelId?: string | null,
+  unlockedLevelIds?: readonly string[],
 ): string {
   if (explicitLevelId && getLevel(explicitLevelId)) return explicitLevelId;
-  if (savedLastId && getLevel(savedLastId)) return savedLastId;
+  const allowed = unlockedLevelIds ? new Set(unlockedLevelIds) : null;
+  if (savedLastId && getLevel(savedLastId) && (!allowed || allowed.has(savedLastId))) {
+    return savedLastId;
+  }
+  if (allowed) {
+    if (savedLastId && getLevel(savedLastId)) {
+      for (let i = unlockedLevelIds!.length - 1; i >= 0; i--) {
+        if (getLevel(unlockedLevelIds![i])) return unlockedLevelIds![i];
+      }
+      return DEFAULT_LEVEL_ID;
+    }
+    if (records[DEFAULT_LEVEL_ID]) {
+      const next = nextLevel(DEFAULT_LEVEL_ID);
+      if (next && allowed.has(next.id)) return next.id;
+    }
+    return DEFAULT_LEVEL_ID;
+  }
   if (records[DEFAULT_LEVEL_ID]) {
     const next = nextLevel(DEFAULT_LEVEL_ID);
     if (next) return next.id;

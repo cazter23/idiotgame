@@ -104,13 +104,23 @@ test('Clumsy God increases gusts and sky rock speed and mass without changing st
 test('HR rewards fast or miraculous climbs and refers friendly fire to the workshop', () => {
   const clean = { elapsedMs: 89999, deaths: 0, friendlyFireDeaths: 0, shrines: 4 };
   assert.deepEqual(performanceReview(clean), {
-    verdict: 'Promoted to Mid-Level Deity',
+    verdict: 'Exemplary Shift',
     badges: ['Zero Friendly Fire', 'Deathless', 'Miracle Worker', 'Speed Demon'],
+    shiftTier: 'exemplary',
+    shiftBonusStars: 15,
   });
   const slow = { ...clean, elapsedMs: 90000, shrines: 3, deaths: 3 };
-  assert.deepEqual(performanceReview(slow), { verdict: 'Kept on Probation', badges: ['Zero Friendly Fire'] });
+  assert.deepEqual(performanceReview(slow), {
+    verdict: 'Incident Review Required',
+    badges: ['Zero Friendly Fire'],
+    shiftTier: 'incident',
+    shiftBonusStars: 0,
+  });
   assert.deepEqual(performanceReview({ ...slow, friendlyFireDeaths: 1 }), {
-    verdict: 'Referred to Smite-Control Workshop', badges: [],
+    verdict: 'Referred to Smite-Control Workshop',
+    badges: [],
+    shiftTier: 'workshop',
+    shiftBonusStars: 0,
   });
 });
 

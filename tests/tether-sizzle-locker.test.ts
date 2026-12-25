@@ -555,8 +555,18 @@ test('TITLE 3D: TitleScene previews Tether skins live, supports new skins/shrine
 
 test('WARDROBE UI: Tether sub-tab renders 5 cards, buys/equips with ISSUED stamp, previews/reverts cleanly on tab switch and close', () => {
   withFakeDom(() => {
+    localStorage.setItem(
+      'keep-gary-alive:career-v1',
+      JSON.stringify({
+        version: 2,
+        v2Migrated: true,
+        progressionMigrated: true,
+        campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout'],
+        claimedRanks: [1, 2, 3],
+        goldStars: 300,
+      }),
+    );
     const career = new CareerStore();
-    career.grantStars(300);
     const tetherPreviews: Array<{ id: string | null; trigger?: boolean }> = [];
     const celebrations: Array<'equip' | 'buy'> = [];
     const root = new FakeElement('div');

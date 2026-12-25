@@ -1,6 +1,53 @@
 import type { DeathKind } from '../sim/gary';
-import type { TutorialPower, TutorialStepDef } from '../sim/level';
+import type { GameMode, TutorialPower, TutorialStepDef } from '../sim/level';
+import type { PowerKind, SpotPowerKind } from '../sim/powers';
 import type { Sim, SimEvent } from '../sim/sim';
+
+export type EquipmentHintPower = 'nimbus' | 'tether';
+
+export interface EquipmentHintDef {
+  readonly power: EquipmentHintPower;
+  readonly title: string;
+  readonly desktop: string;
+  readonly touch: string;
+}
+
+export const EQUIPMENT_HINTS: Record<EquipmentHintPower, EquipmentHintDef> = {
+  nimbus: {
+    power: 'nimbus',
+    title: 'HR Equipment Issued: Nimbus Cloud',
+    desktop: 'Press **{nimbus}{nimbusMouse}** anywhere (even mid-air!) to conjure a bouncy cloud pad. Chain Gust + Nimbus to launch Gary!',
+    touch: 'Tap **Nimbus** anywhere (even mid-air!) to conjure a bouncy cloud pad.',
+  },
+  tether: {
+    power: 'tether',
+    title: 'HR Equipment Issued: Halo Tether',
+    desktop: 'Press **{tether}{tetherMouse}** above Gary or a hazard to latch and swing — tap again to release with momentum!',
+    touch: 'Tap **Tether** above Gary or a hazard to latch and swing — tap again to release!',
+  },
+};
+
+export interface TutorialResetOptions {
+  equipmentHint?: EquipmentHintPower | null;
+  onEquipmentHintDone?: (power: EquipmentHintPower) => void;
+}
+
+/** Pick the first equipped, unlocked, unseen Nimbus/Tether power for a non-Sprint eligible climb. */
+export function pickUnseenEquipmentHint(
+  loadout: readonly PowerKind[],
+  isUnlocked: (power: EquipmentHintPower) => boolean,
+  seenPowerHints: readonly SpotPowerKind[],
+  mode: GameMode,
+  eligible: boolean,
+): EquipmentHintPower | null {
+  if (!eligible || mode === 'sprint') return null;
+  for (const power of ['nimbus', 'tether'] as const) {
+    if (loadout.includes(power) && isUnlocked(power) && !seenPowerHints.includes(power)) {
+      return power;
+    }
+  }
+  return null;
+}
 
 export interface TutorialKeyCopy {
   earth: string;
@@ -206,8 +253,10 @@ export class TutorialState {
   private faithTipShown = false;
   private enabled = false;
   private dismissed = false;
+  private equipmentHint: EquipmentHintPower | null = null;
+  private onEquipmentHintDone: ((power: EquipmentHintPower) => void) | undefined;
 
-  reset(sim: Sim, keepDismissed = false) {
+  reset(sim: Sim, keepDismissed = false, opts?: TutorialResetOptions) {
     const hasChallenge = Object.values(sim.modifiers).some(Boolean);
     this.steps = sim.level.tutorialSteps ?? [];
     this.equipped = Array.isArray(sim.loadout) && sim.loadout.length > 0 ? new Set(sim.loadout) : null;
@@ -219,6 +268,12 @@ export class TutorialState {
     this.shrineTriggered = false;
     this.pendingDeathTip = null;
     this.faithTipShown = false;
+    const candidateHint = opts?.equipmentHint ?? null;
+    this.equipmentHint =
+      candidateHint && sim.mode !== 'sprint' && (!this.equipped || this.equipped.has(candidateHint))
+        ? candidateHint
+        : null;
+    this.onEquipmentHintDone = opts?.onEquipmentHintDone;
     // Skip steps Gary already started past (e.g. ?at=2400 dev jump) or referencing an unequipped power.
     for (const step of this.steps) {
       if (step.trigger.kind === 'range' && sim.gary.x > step.trigger.maxX) {
@@ -240,6 +295,11 @@ export class TutorialState {
     this.dismissed = true;
     this.active = null;
     this.flash = null;
+    if (this.equipmentHint) {
+      const doneHint = this.equipmentHint;
+      this.equipmentHint = null;
+      this.onEquipmentHintDone?.(doneHint);
+    }
   }
 
   get isActive() {
@@ -247,6 +307,27 @@ export class TutorialState {
   }
 
   onEvents(events: readonly SimEvent[], now: number) {
+    if (this.equipmentHint && !this.dismissed) {
+      for (const e of events) {
+        const matchedHint =
+          (this.equipmentHint === 'nimbus' && e.type === 'nimbusSpawn') ||
+          (this.equipmentHint === 'tether' && e.type === 'tetherSpawn');
+        if (matchedHint) {
+          const power = this.equipmentHint;
+          const def = EQUIPMENT_HINTS[power];
+          this.equipmentHint = null;
+          this.onEquipmentHintDone?.(power);
+          this.flash = {
+            kind: 'done',
+            title: def.title,
+            desktop: 'Nice save! Heaven HR approves.',
+            touch: 'Nice save! Heaven HR approves.',
+            until: now + DONE_FLASH_MS,
+          };
+          break;
+        }
+      }
+    }
     if (!this.isActive) return;
     for (const e of events) {
       if (e.type === 'shrine') {
@@ -295,13 +376,33 @@ export class TutorialState {
 
   /** Advance state for the current tick and return the card to render (or null when hidden). */
   update(sim: Sim, copy: TutorialKeyCopy): TutorialCard | null {
-    if (!this.isActive || sim.won) return null;
-
     const now = sim.now;
-    const x = sim.gary.x;
-
     // Expire any finished flash.
     if (this.flash && now >= this.flash.until) this.flash = null;
+
+    if (sim.won || !sim.gary.alive) return null;
+
+    if (this.flash?.kind === 'done') {
+      return {
+        kind: 'done',
+        title: this.flash.title,
+        body: formatTutorialText(copy.isTouch ? this.flash.touch : this.flash.desktop, copy),
+      };
+    }
+
+    if (this.equipmentHint && !this.dismissed) {
+      const def = EQUIPMENT_HINTS[this.equipmentHint];
+      return {
+        kind: 'tip',
+        title: def.title,
+        body: formatTutorialText(copy.isTouch ? def.touch : def.desktop, copy),
+        highlight: def.power,
+      };
+    }
+
+    if (!this.isActive) return null;
+
+    const x = sim.gary.x;
 
     // Evaluate completion or range-exit of the currently active step.
     if (this.active) {
@@ -314,18 +415,6 @@ export class TutorialState {
       } else if (step.trigger.kind === 'range' && x > step.trigger.maxX) {
         this.completeActive(now, false);
       }
-    }
-
-    // Never cover the big "GARY DIED" card while he is dead.
-    if (!sim.gary.alive) return null;
-
-    // A brief completion checkmark takes priority so the player sees feedback.
-    if (this.flash?.kind === 'done') {
-      return {
-        kind: 'done',
-        title: this.flash.title,
-        body: formatTutorialText(copy.isTouch ? this.flash.touch : this.flash.desktop, copy),
-      };
     }
 
     // Activate the next eligible step if none is currently active.

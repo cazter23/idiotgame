@@ -276,6 +276,149 @@
   color: var(--ink);
   box-shadow: 0 1px 0 var(--ink);
 }
+.wardrobe-power-subtab.is-power-locked {
+  opacity: .72;
+  color: #6b5d52;
+}
+.wardrobe-power-subtab.is-power-locked.is-active {
+  background: linear-gradient(180deg, #f3e8d2 0%, #e4d4b4 100%);
+  color: #5b4638;
+}
+
+.wardrobe-power-lock-banner {
+  margin: 0 0 8px;
+  padding: 7px 10px;
+  border: 2px dashed #9e2119;
+  border-radius: 9px;
+  background: #fff4df;
+  color: #8c2119;
+  font: 800 12.5px/1.25 var(--body);
+  text-align: left;
+}
+.wardrobe-power-lock-banner[hidden] { display: none; }
+.wardrobe-requirement.is-locked-equipment {
+  color: #9e2119;
+  font-weight: 800;
+}
+.wardrobe-actions .wardrobe-stage-btn:disabled {
+  opacity: .56;
+  cursor: not-allowed;
+  background: #e9dfcb;
+  color: #7a6d5c;
+  box-shadow: none;
+}
+
+/* ---------------------------------------------------------------- HR Career Ladder (Citations Tab) */
+
+.hr-career-ladder {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 10px;
+  padding: 10px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fffdf4 0%, #f8ebd0 100%);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: left;
+}
+.hr-career-ladder[hidden] { display: none; }
+.hr-ladder-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.hr-ladder-title-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+.hr-ladder-rank-badge {
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--gold);
+  font: 13px/1.1 var(--display);
+  letter-spacing: .05em;
+}
+.hr-ladder-title {
+  font: 18px/1.1 var(--display);
+  color: var(--ink);
+}
+.hr-ladder-rate {
+  padding: 2px 9px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #ffe699;
+  color: #6b3c10;
+  font: 800 12px/1.15 var(--body);
+  font-variant-numeric: tabular-nums;
+}
+.hr-ladder-next {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.hr-ladder-next-label {
+  font: 800 12px/1.25 var(--body);
+  color: #5b4638;
+}
+.hr-ladder-next-label.is-max {
+  color: #215928;
+}
+.hr-ladder-steps {
+  list-style: none;
+  margin: 2px 0 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px 6px;
+}
+.hr-ladder-step {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 6px;
+  border: 1.5px solid rgba(21, 25, 48, .22);
+  border-radius: 7px;
+  background: rgba(255, 252, 240, .75);
+  color: #7c6b5a;
+  font: 800 11px/1.15 var(--body);
+}
+.hr-ladder-step.is-done {
+  border-color: rgba(33, 89, 40, .35);
+  background: #ebf7e4;
+  color: #215928;
+}
+.hr-ladder-step.is-current {
+  border-color: var(--ink);
+  background: #fff0b6;
+  color: var(--ink);
+  box-shadow: 0 1.5px 0 var(--ink);
+}
+.hr-ladder-step-mark {
+  flex: none;
+  min-width: 22px;
+  text-align: center;
+  font: 11px/1 var(--display);
+}
+.hr-ladder-step-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.hr-ladder-step-rate {
+  flex: none;
+  font-variant-numeric: tabular-nums;
+  opacity: .85;
+}
+@media (max-width: 520px) {
+  .hr-ladder-steps { grid-template-columns: 1fr; }
+}
 
 .wardrobe-shuffle-btn {
   --control-shadow: 0 2px var(--ink);

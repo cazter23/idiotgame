@@ -425,7 +425,10 @@ test('normalizeLoadout & power-meta enforce locked Gust + 2 of 3 Spot powers and
 test('Pick a Mountain Loadout Picker swaps Spot powers, persists per mountain, and passes loadout on Deploy', async () => {
   const dom = installFakeDom();
   const { Pause } = await import('../src/ui/pause');
+  const { CareerStore } = await import('../src/ui/career-store');
   const store = new SettingsStore(false);
+  const career = new CareerStore();
+  career.unlockAll();
   const container = new FakeElement('div');
   let startedLoadout: readonly PowerKind[] | undefined;
   let startedLevelId = '';
@@ -449,6 +452,8 @@ test('Pick a Mountain Loadout Picker swaps Spot powers, persists per mountain, a
       onTitle: () => {},
     },
     true,
+    null,
+    career,
   );
 
   // Open Pick a Mountain

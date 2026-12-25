@@ -1,7 +1,8 @@
 import { SKILL } from './config';
 import type { DeathKind } from './gary';
-import { LEVELS } from './level';
-import type { PowerKind } from './powers';
+import { LEVELS, type GameMode } from './level';
+import { ALL_SPOT_POWERS, type PowerKind, type SpotPowerKind } from './powers';
+import { HR_RANKS, computeCareerRank, type HrRankDef } from './progression';
 import type { Modifiers, SimEvent } from './sim';
 import { ALL_SYNERGY_KINDS, type SynergyKind } from './synergies';
 
@@ -531,6 +532,16 @@ export interface CareerState {
   synergiesSeen: SynergyKind[];
   /** Mountain IDs summited at least once. */
   mountainsCleared: string[];
+  /** Mountain IDs cleared in non-tainted Casual Stroll under the HR progression system. */
+  campaignClears: string[];
+  /** Rank numbers (1..7) whose one-time HR Promotion Star Bonus has already been granted. */
+  claimedRanks: number[];
+  /** Newly unlocked spot powers whose one-time HUD onboarding hint has been shown/completed. */
+  seenPowerHints: SpotPowerKind[];
+  /** True only when Debug Tools unlockAll() has opened the entire progression ladder. */
+  progressionUnlockedAll: boolean;
+  /** One-time gate marking that this save has been initialized for Heaven HR progression. */
+  progressionMigrated: boolean;
   /** Mountains whose one-time First Clear star bonus has been paid. */
   firstClearsPaid: string[];
   /** Per-mountain Official Sprint medal tiers whose one-time star bonus has been paid. */
@@ -561,11 +572,25 @@ export interface ClimbWinSnapshot {
   shrinesBuilt?: number;
   synergiesCount?: number;
   clutchSavesCount?: number;
+  /** Climb mode ('casual' or 'sprint'). Defaults to 'sprint' when officialSprint is true, else 'casual'. */
+  mode?: GameMode;
   officialSprint?: boolean;
   /** Optional explicit medal for this climb; falls back to sprintRecords[levelId]?.medal. */
   sprintMedal?: SprintMedalTier | null;
+  /** Shift Review Gold Star bonus for Casual climbs (0, 10, or 15). */
+  shiftReviewStars?: number;
+  /** Shift Review verdict label for Casual climbs. */
+  shiftReviewLabel?: string;
   /** True when mid-run devotion Tier 3 events were already fed into applyMidRunEvent. */
   divineFlowRecordedMidRun?: boolean;
+}
+
+export interface PromotionEvent {
+  readonly rank: HrRankDef;
+  readonly bonusStars: number;
+  readonly unlockedLevelId: string | null;
+  readonly unlockedPower: SpotPowerKind | null;
+  readonly unlockedSprintLevelId: string | null;
 }
 
 export interface PayoutLineItem {
@@ -588,7 +613,12 @@ export interface CitationProgress {
 }
 
 export type CareerUpdate = { state: CareerState; newlyUnlocked: CitationId[] };
-export type ClimbWinUpdate = { state: CareerState; newlyUnlocked: CitationId[]; payout: ClimbStarPayout };
+export type ClimbWinUpdate = {
+  state: CareerState;
+  newlyUnlocked: CitationId[];
+  payout: ClimbStarPayout;
+  promotions: PromotionEvent[];
+};
 export type PurchaseResult = { state: CareerState; purchased: boolean };
 
 const MEDAL_ORDER: readonly SprintMedalTier[] = ['bronze', 'silver', 'gold', 'deity'];
@@ -729,6 +759,11 @@ export function emptyCareerState(): CareerState {
     deathKindsSeen: [],
     synergiesSeen: [],
     mountainsCleared: [],
+    campaignClears: [],
+    claimedRanks: [],
+    seenPowerHints: [],
+    progressionUnlockedAll: false,
+    progressionMigrated: true,
     firstClearsPaid: [],
     claimedMedalTiers: {},
     v2Migrated: true,
@@ -954,6 +989,64 @@ function cloneClaimedMedals(medals: Record<string, SprintMedalTier[]>): Record<s
   return copy;
 }
 
+function effectivePreClimbRank(
+  state: Readonly<CareerState>,
+  sprintRecords: SprintRecordsSnapshot,
+  allLevelIds: readonly string[],
+): HrRankDef {
+  const computed = computeCareerRank(state, sprintRecords, allLevelIds);
+  if (state.progressionUnlockedAll) return computed;
+  // When a career has progressed through R4 via applyClimbWin, cap pre-climb pay-grade at the highest
+  // already-claimed rank so a newly crossed R5–R7 promotion doesn't apply retroactively to the climb that earned it.
+  if (computed.rank >= 5 && state.claimedRanks.includes(4)) {
+    let held = 4;
+    for (let r = 5; r <= computed.rank; r++) {
+      if (state.claimedRanks.includes(r)) held = r;
+      else break;
+    }
+    return HR_RANKS[held];
+  }
+  return computed;
+}
+
+function collectSequentialPromotions(
+  state: CareerState,
+  sprintRecords: SprintRecordsSnapshot,
+  allLevelIds: readonly string[],
+): { state: CareerState; promotions: PromotionEvent[] } {
+  const reached = computeCareerRank(state, sprintRecords, allLevelIds);
+  const promotions: PromotionEvent[] = [];
+  let addedStars = 0;
+  const nextClaimedRanks = [...state.claimedRanks];
+
+  for (let r = 1; r <= reached.rank; r++) {
+    if (nextClaimedRanks.includes(r)) continue;
+    const rankDef = HR_RANKS[r];
+    if (!rankDef) continue;
+    nextClaimedRanks.push(r);
+    addedStars += rankDef.promoBonusStars;
+    promotions.push({
+      rank: rankDef,
+      bonusStars: rankDef.promoBonusStars,
+      unlockedLevelId: rankDef.unlocksLevelId,
+      unlockedPower: rankDef.unlocksPower,
+      unlockedSprintLevelId: rankDef.unlocksSprintLevelId,
+    });
+  }
+
+  if (!promotions.length) return { state, promotions };
+  nextClaimedRanks.sort((a, b) => a - b);
+  return {
+    state: {
+      ...state,
+      claimedRanks: nextClaimedRanks,
+      goldStars: state.goldStars + addedStars,
+      lifetimeStarsEarned: state.lifetimeStarsEarned + addedStars,
+    },
+    promotions,
+  };
+}
+
 /** Pure itemized Gold Star payout calculation for a completed non-tainted climb. */
 export function computeClimbStarPayout(
   state: Readonly<CareerState>,
@@ -962,9 +1055,17 @@ export function computeClimbStarPayout(
   const items: PayoutLineItem[] = [];
   const nextFirstClearsPaid = [...state.firstClearsPaid];
   const nextClaimedMedals = cloneClaimedMedals(state.claimedMedalTiers);
+  const isCasual = (snapshot.mode ?? (snapshot.officialSprint ? 'sprint' : 'casual')) === 'casual';
+  let scalableSubtotal = 0;
+
+  const addScalable = (label: string, stars: number) => {
+    if (stars <= 0) return;
+    items.push({ label, stars });
+    scalableSubtotal += stars;
+  };
 
   const baseStars = SUMMIT_BASE_STARS[snapshot.levelId] ?? FALLBACK_SUMMIT_STARS;
-  items.push({ label: 'Summit', stars: baseStars });
+  addScalable('Summit', baseStars);
 
   if (!nextFirstClearsPaid.includes(snapshot.levelId)) {
     items.push({ label: 'First Clear', stars: FIRST_CLEAR_BONUS });
@@ -972,7 +1073,7 @@ export function computeClimbStarPayout(
   }
 
   if (snapshot.deaths === 0) {
-    items.push({ label: 'Deathless', stars: DEATHLESS_BONUS });
+    addScalable('Deathless', DEATHLESS_BONUS);
   }
 
   if (snapshot.officialSprint) {
@@ -994,18 +1095,22 @@ export function computeClimbStarPayout(
       nextClaimedMedals[snapshot.levelId] = claimed;
     }
     if (!claimedAnyNew) {
-      items.push({ label: 'Sprint Finish', stars: REPEAT_SPRINT_BONUS });
+      addScalable('Sprint Finish', REPEAT_SPRINT_BONUS);
     }
-  } else {
+  } else if (isCasual) {
+    const shiftStars = Math.max(0, Math.floor(snapshot.shiftReviewStars ?? 0));
+    if (shiftStars > 0) {
+      addScalable('Shift Review', shiftStars);
+    }
     const waiverCount =
       (snapshot.modifiers.ironGary ? 1 : 0) +
       (snapshot.modifiers.extraDumb ? 1 : 0) +
       (snapshot.modifiers.clumsyGod ? 1 : 0);
     if (waiverCount > 0) {
-      items.push({
-        label: waiverCount === 1 ? 'Waiver' : `${waiverCount} Waivers`,
-        stars: waiverCount * WAIVER_BONUS,
-      });
+      addScalable(
+        waiverCount === 1 ? 'Waiver' : `${waiverCount} Waivers`,
+        waiverCount * WAIVER_BONUS,
+      );
     }
   }
 
@@ -1014,7 +1119,7 @@ export function computeClimbStarPayout(
     Math.max(0, Math.floor(snapshot.shrinesBuilt ?? 0)) * SHRINE_STARS_EACH,
   );
   if (shrinesStars > 0) {
-    items.push({ label: 'Shrines', stars: shrinesStars });
+    addScalable('Shrines', shrinesStars);
   }
 
   const flairActions =
@@ -1022,11 +1127,20 @@ export function computeClimbStarPayout(
     Math.max(0, Math.floor(snapshot.clutchSavesCount ?? 0));
   const flairStars = Math.min(FLAIR_STARS_CAP, flairActions * FLAIR_STARS_EACH);
   if (flairStars > 0) {
-    items.push({ label: 'Flair', stars: flairStars });
+    addScalable('Flair', flairStars);
   }
 
   if (snapshot.bestDevotionStreak >= SKILL.devotionTier3) {
-    items.push({ label: 'Divine Flow', stars: DIVINE_FLOW_CLIMB_BONUS });
+    addScalable('Divine Flow', DIVINE_FLOW_CLIMB_BONUS);
+  }
+
+  const preRank = effectivePreClimbRank(state, snapshot.sprintRecords, snapshot.allLevelIds);
+  const payGradeMultiplier = preRank.payGradeMultiplier;
+  if (payGradeMultiplier > 1) {
+    const payGradeBonus = Math.round(scalableSubtotal * (payGradeMultiplier - 1));
+    if (payGradeBonus > 0) {
+      items.push({ label: `Pay Grade ×${payGradeMultiplier.toFixed(2)}`, stars: payGradeBonus });
+    }
   }
 
   const total = items.reduce((sum, item) => sum + item.stars, 0);
@@ -1275,10 +1389,16 @@ export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpd
 
 export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): ClimbWinUpdate {
   const payout = computeClimbStarPayout(state, summary);
+  const isCasualClear = (summary.mode ?? (summary.officialSprint ? 'sprint' : 'casual')) === 'casual';
 
   const mountainsCleared = state.mountainsCleared.includes(summary.levelId)
     ? state.mountainsCleared
     : [...state.mountainsCleared, summary.levelId];
+
+  const campaignClears =
+    isCasualClear && !state.campaignClears.includes(summary.levelId)
+      ? [...state.campaignClears, summary.levelId]
+      : state.campaignClears;
 
   const hasWaiverOrOfficial = Boolean(
     summary.officialSprint ||
@@ -1307,6 +1427,7 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
     goldStars: state.goldStars + payout.total,
     lifetimeStarsEarned: state.lifetimeStarsEarned + payout.total,
     mountainsCleared,
+    campaignClears,
     firstClearsPaid: payout.nextFirstClearsPaid,
     claimedMedalTiers: payout.nextClaimedMedals,
     waiverClears,
@@ -1324,7 +1445,13 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
   candidates.push(...sprintCitationCandidates(summary.sprintRecords, summary.allLevelIds));
 
   const updated = unlock(next, candidates);
-  return { state: updated.state, newlyUnlocked: updated.newlyUnlocked, payout };
+  const promoted = collectSequentialPromotions(updated.state, summary.sprintRecords, summary.allLevelIds);
+  return {
+    state: promoted.state,
+    newlyUnlocked: updated.newlyUnlocked,
+    payout,
+    promotions: promoted.promotions,
+  };
 }
 
 export function reconcileCareerFromRecords(
@@ -1387,7 +1514,10 @@ export function reconcileCareerFromRecords(
   if (waiverClears >= 3) candidates.push('waiver-signed');
   candidates.push(...sprintCitationCandidates(sprintRecords, allLevelIds));
 
-  return unlock(next, candidates);
+  const updated = unlock(next, candidates);
+  // Strictly sequential: never backfills campaignClears, and only promotes R5–R7 if R4 is already cleared.
+  const promoted = collectSequentialPromotions(updated.state, sprintRecords, allLevelIds);
+  return { state: promoted.state, newlyUnlocked: updated.newlyUnlocked };
 }
 
 function validIds<T extends string>(value: unknown, allowed: readonly T[]): T[] {
@@ -1398,6 +1528,15 @@ function validIds<T extends string>(value: unknown, allowed: readonly T[]): T[] 
 function nonNegInt(value: unknown, fallback = 0): number {
   if (typeof value !== 'number' || !Number.isFinite(value) || value < 0) return fallback;
   return Math.floor(value);
+}
+
+function validRankNumbers(value: unknown): number[] {
+  if (!Array.isArray(value)) return [];
+  const maxRank = HR_RANKS.length - 1;
+  return unique(
+    value
+      .filter((entry): entry is number => typeof entry === 'number' && Number.isInteger(entry) && entry >= 1 && entry <= maxRank),
+  ).sort((a, b) => a - b);
 }
 
 function parseClaimedMedals(
@@ -1428,6 +1567,12 @@ export function parseCareerState(raw: string | null): CareerState {
     const mountainsCleared = validIds(saved.mountainsCleared, mountainIds);
 
     const isV2 = saved.version === 2 && saved.v2Migrated === true;
+    const isProgressionMigrated = saved.progressionMigrated === true;
+    // Existing saves start cleanly at R0 so players experience the full unlock arc & promotion bonuses fresh.
+    const campaignClears = isProgressionMigrated ? validIds(saved.campaignClears, mountainIds) : [];
+    const claimedRanks = isProgressionMigrated ? validRankNumbers(saved.claimedRanks) : [];
+    const seenPowerHints = isProgressionMigrated ? validIds(saved.seenPowerHints, ALL_SPOT_POWERS) : [];
+    const progressionUnlockedAll = isProgressionMigrated && saved.progressionUnlockedAll === true;
 
     // Collect owned items: always start with defaults + trophy rewards for unlocked Citations.
     const ownedSkinsList: GarySkinId[] = ['classic', ...validIds(saved.ownedSkins, ALL_SKIN_IDS)];
@@ -1480,6 +1625,11 @@ export function parseCareerState(raw: string | null): CareerState {
       deathKindsSeen,
       synergiesSeen,
       mountainsCleared,
+      campaignClears,
+      claimedRanks,
+      seenPowerHints,
+      progressionUnlockedAll,
+      progressionMigrated: true,
       firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
       claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
       totalDeaths: Math.max(nonNegInt(saved.totalDeaths, 0), deathKindsSeen.length),

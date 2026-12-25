@@ -40,6 +40,12 @@ import {
   type TetherSkinId,
 } from '../sim/citations';
 import { GARY_SKIN_META, getSkinSwatch, type SkinSwatch } from '../sim/gary-skin-meta';
+import {
+  HR_RANKS,
+  computeCareerRank,
+  getNextRankProgress,
+  powerUnlockRequirement,
+} from '../sim/progression';
 import type { CareerStore } from './career-store';
 import {
   renderBoulderSkinIcon,
@@ -177,7 +183,9 @@ export class WardrobeView {
   private readonly citationFilterButtons = new Map<CitationFilter, HTMLButtonElement>();
 
   private readonly scroll: HTMLElement;
+  private readonly powerLockBanner: HTMLElement;
   private readonly grid: HTMLElement;
+  private readonly careerLadder: HTMLElement;
   private readonly bountySpotlight: HTMLElement;
   private readonly citationsList: HTMLElement;
   private readonly empty: HTMLElement;
@@ -334,13 +342,21 @@ export class WardrobeView {
       this.citationFilterButtons.set(filter, tab);
     }
 
-    // ── Zone 2: Scrollable Middle (Locker-Door Grid OR Bounty Spotlight + Slips)
+    // ── Zone 2: Scrollable Middle (Locker-Door Grid OR HR Career Ladder + Bounty Spotlight + Slips)
     this.scroll = el('div', 'wardrobe-grid-scroll', root);
     this.scroll.addEventListener('scroll', () => this.updateScrollShadows());
+
+    this.powerLockBanner = el('div', 'wardrobe-power-lock-banner', this.scroll);
+    this.powerLockBanner.setAttribute('role', 'status');
+    this.powerLockBanner.hidden = true;
 
     this.grid = el('div', 'wardrobe-grid', this.scroll);
     this.grid.setAttribute('role', 'list');
     this.grid.setAttribute('aria-label', 'Locker items');
+
+    this.careerLadder = el('section', 'hr-career-ladder', this.scroll);
+    this.careerLadder.setAttribute('aria-label', 'Heaven HR Career Ladder');
+    this.careerLadder.hidden = true;
 
     this.bountySpotlight = el('section', 'bounty-spotlight', this.scroll);
     this.bountySpotlight.setAttribute('aria-label', 'Next payout bounty');
@@ -588,7 +604,7 @@ export class WardrobeView {
     this.activePowerSubtab = subtab;
     this.scroll.scrollTop = 0;
     this.hooks.onCue?.('paper');
-    this.syncStagePreviews(false, true);
+    this.syncStagePreviews(false, this.isPowerSubtabUnlocked(subtab));
     this.render();
   }
 
@@ -669,12 +685,13 @@ export class WardrobeView {
     const skin = this.nimbusSkins.find((entry) => entry.id === skinId);
     if (!skin) return;
     this.selectedNimbusSkinId = skinId;
+    const powerUnlocked = this.isPowerSubtabUnlocked('nimbus');
     const owned = this.isNimbusSkinOwned(skin);
     const wasEquipped = this.career.equippedNimbusSkin === skinId;
-    const equipped = owned && this.career.equipNimbusSkin(skinId);
+    const equipped = powerUnlocked && owned && this.career.equipNimbusSkin(skinId);
     const newlyEquipped = equipped && !wasEquipped;
     this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(true);
+    this.syncStagePreviews(powerUnlocked);
     if (newlyEquipped) this.hooks.onCelebrate?.('equip');
     this.render();
   }
@@ -683,12 +700,13 @@ export class WardrobeView {
     const skin = this.tetherSkins.find((entry) => entry.id === skinId);
     if (!skin) return;
     this.selectedTetherSkinId = skinId;
+    const powerUnlocked = this.isPowerSubtabUnlocked('tether');
     const owned = this.isTetherSkinOwned(skin);
     const wasEquipped = this.career.equippedTetherSkin === skinId;
-    const equipped = owned && this.career.equipTetherSkin(skinId);
+    const equipped = powerUnlocked && owned && this.career.equipTetherSkin(skinId);
     const newlyEquipped = equipped && !wasEquipped;
     this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(true);
+    this.syncStagePreviews(powerUnlocked);
     if (newlyEquipped) this.hooks.onCelebrate?.('equip');
     this.render();
   }
@@ -726,6 +744,7 @@ export class WardrobeView {
       this.hooks.onCue?.('paper');
       this.hooks.onPoseGary?.();
     } else if (this.activeTab === 'powers') {
+      if (!this.isPowerSubtabUnlocked(this.activePowerSubtab)) return;
       this.hooks.onCue?.('paper');
       if (this.activePowerSubtab === 'gust') {
         this.hooks.onTestPowerFx?.(this.selectedPowerFxId);
@@ -824,6 +843,7 @@ export class WardrobeView {
           }
         }
       } else if (this.activePowerSubtab === 'nimbus') {
+        if (!this.isPowerSubtabUnlocked('nimbus')) return;
         const skin = this.nimbusSkins.find((entry) => entry.id === this.selectedNimbusSkinId);
         if (!skin) return;
         if (this.isNimbusSkinOwned(skin)) {
@@ -842,6 +862,7 @@ export class WardrobeView {
           }
         }
       } else {
+        if (!this.isPowerSubtabUnlocked('tether')) return;
         const skin = this.tetherSkins.find((entry) => entry.id === this.selectedTetherSkinId);
         if (!skin) return;
         if (this.isTetherSkinOwned(skin)) {
@@ -957,17 +978,19 @@ export class WardrobeView {
         this.hooks.onPreviewNimbusSkin?.(null, false);
         this.hooks.onPreviewTetherSkin?.(null, false);
       } else if (this.activePowerSubtab === 'nimbus') {
+        const allowAnim = triggerPowerAnim && this.isPowerSubtabUnlocked('nimbus');
         this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
         this.hooks.onPreviewEarthSkin?.(null, false);
         this.hooks.onPreviewBoulderSkin?.(null, false);
-        this.hooks.onPreviewNimbusSkin?.(this.selectedNimbusSkinId, triggerPowerAnim);
+        this.hooks.onPreviewNimbusSkin?.(this.selectedNimbusSkinId, allowAnim);
         this.hooks.onPreviewTetherSkin?.(null, false);
       } else {
+        const allowAnim = triggerPowerAnim && this.isPowerSubtabUnlocked('tether');
         this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
         this.hooks.onPreviewEarthSkin?.(null, false);
         this.hooks.onPreviewBoulderSkin?.(null, false);
         this.hooks.onPreviewNimbusSkin?.(null, false);
-        this.hooks.onPreviewTetherSkin?.(this.selectedTetherSkinId, triggerPowerAnim);
+        this.hooks.onPreviewTetherSkin?.(this.selectedTetherSkinId, allowAnim);
       }
     } else {
       this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
@@ -1163,6 +1186,10 @@ export class WardrobeView {
     return skin.price === 0 || this.career.value.ownedTetherSkins.includes(skin.id);
   }
 
+  private isPowerSubtabUnlocked(subtab: PowerSkinSubtab): boolean {
+    return this.career.isPowerUnlocked(subtab);
+  }
+
   private isShrineOwned(shrine: ShrineMonumentDef | undefined): boolean {
     if (!shrine) return false;
     return isShrineUnlocked(this.career.value, shrine.id);
@@ -1227,19 +1254,27 @@ export class WardrobeView {
     this.root.classList.toggle('no-controls', this.controls.hidden);
     for (const [subtab, button] of this.powerSubtabButtons) {
       const active = subtab === this.activePowerSubtab;
+      const unlocked = this.isPowerSubtabUnlocked(subtab);
       button.classList.toggle('is-active', active);
+      button.classList.toggle('is-power-locked', !unlocked);
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
+      button.textContent = unlocked ? POWER_SUBTAB_LABELS[subtab] : `${POWER_SUBTAB_LABELS[subtab]} 🔒`;
+      const lockReq = unlocked ? null : powerUnlockRequirement(subtab);
+      button.title = lockReq ?? POWER_SUBTAB_LABELS[subtab];
     }
 
     this.syncStageButton();
 
     if (isCitations) {
+      this.powerLockBanner.hidden = true;
       this.grid.hidden = true;
+      this.careerLadder.hidden = false;
       this.citationsList.hidden = false;
       this.equipButton.hidden = true;
       this.renderCitationsTab(state);
     } else {
+      this.careerLadder.hidden = true;
       this.bountySpotlight.hidden = true;
       this.citationsList.hidden = true;
       this.equipButton.hidden = false;
@@ -1253,24 +1288,42 @@ export class WardrobeView {
     const canStage = this.hasLiveStage();
     if (canStage && this.activeTab === 'gary') {
       this.stageButton.hidden = false;
+      this.stageButton.disabled = false;
+      this.stageButton.title = '';
       this.stageButton.textContent = 'Pose!';
       this.stageButton.dataset.stageAction = 'pose';
       this.stageButton.setAttribute('aria-label', 'Cycle Gary pose on the 3D stage');
     } else if (canStage && this.activeTab === 'powers') {
+      const unlocked = this.isPowerSubtabUnlocked(this.activePowerSubtab);
       this.stageButton.hidden = false;
+      this.stageButton.disabled = !unlocked;
+      this.stageButton.title = unlocked ? '' : (powerUnlockRequirement(this.activePowerSubtab) ?? 'Power locked');
       this.stageButton.textContent = POWER_STAGE_LABELS[this.activePowerSubtab];
       this.stageButton.dataset.stageAction = `test-${this.activePowerSubtab}`;
       this.stageButton.setAttribute(
         'aria-label',
-        `Preview selected ${POWER_SUBTAB_LABELS[this.activePowerSubtab]} cosmetic on the 3D stage`,
+        unlocked
+          ? `Preview selected ${POWER_SUBTAB_LABELS[this.activePowerSubtab]} cosmetic on the 3D stage`
+          : `${POWER_STAGE_LABELS[this.activePowerSubtab]} locked`,
       );
     } else {
       this.stageButton.hidden = true;
+      this.stageButton.disabled = false;
+      this.stageButton.title = '';
       delete this.stageButton.dataset.stageAction;
     }
   }
 
   private renderItemTab(state: Readonly<CareerState>) {
+    const showPowerLock = this.activeTab === 'powers' && !this.isPowerSubtabUnlocked(this.activePowerSubtab);
+    this.powerLockBanner.hidden = !showPowerLock;
+    if (showPowerLock) {
+      const req = powerUnlockRequirement(this.activePowerSubtab) ?? 'Unlock this power through Heaven HR progression.';
+      this.powerLockBanner.textContent = `🔒 Equipment Not Yet Issued — ${req}`;
+    } else {
+      this.powerLockBanner.textContent = '';
+    }
+
     if (this.activeTab === 'gary') {
       const ownedCount = this.skins.filter((skin) => this.isSkinOwned(skin)).length;
       this.syncItemFilters(this.skins.length, ownedCount);
@@ -1757,7 +1810,12 @@ export class WardrobeView {
     }
     this.appendSwatchPips(badges, skin.swatch);
 
-    if (owned) {
+    const powerUnlocked = this.isPowerSubtabUnlocked(subtab);
+    if (!powerUnlocked) {
+      const req = powerUnlockRequirement(subtab) ?? 'Unlock this power through Heaven HR progression.';
+      el('p', 'wardrobe-requirement is-locked-equipment', this.detail).textContent =
+        `Equipment Not Yet Issued — ${req}`;
+    } else if (owned) {
       el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent = 'In your locker.';
     } else {
       el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
@@ -1775,7 +1833,14 @@ export class WardrobeView {
     else if (subtab === 'boulder') this.equipButton.dataset.equipBoulderSkin = skin.id;
     else if (subtab === 'nimbus') this.equipButton.dataset.equipNimbusSkin = skin.id;
     else this.equipButton.dataset.equipTetherSkin = skin.id;
-    this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: false, goldStars: state.goldStars });
+    if (!powerUnlocked) {
+      this.equipButton.classList.remove('is-buy', 'is-trophy-locked');
+      this.equipButton.textContent = 'Equipment Locked';
+      this.equipButton.disabled = true;
+      this.equipButton.title = powerUnlockRequirement(subtab) ?? 'Equipment not yet issued';
+    } else {
+      this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: false, goldStars: state.goldStars });
+    }
   }
 
   private renderShrineDetail(shrine: ShrineMonumentDef | undefined, state: Readonly<CareerState>) {
@@ -1892,6 +1957,7 @@ export class WardrobeView {
   // ------------------------------------------------------------------ citations tab
 
   private renderCitationsTab(state: Readonly<CareerState>) {
+    this.renderCareerLadder(state);
     const rows = this.citations.map((citation, index) => {
       const progress = this.progressForCitation(citation, state);
       const done = state.unlockedCitations.includes(citation.id) || progress.done;
@@ -1999,6 +2065,56 @@ export class WardrobeView {
     el('b', '', summary).textContent = `Total earned: ★ ${state.lifetimeStarsEarned}`;
     el('small', '', summary).textContent =
       `Completed ${doneCount} / ${total} Citations · Spend ★ in Gary, Powers & Shrines`;
+  }
+
+  private renderCareerLadder(state: Readonly<CareerState>) {
+    const sprintRecords = this.hooks.getSprintRecords();
+    const current = computeCareerRank(state, sprintRecords);
+    const next = getNextRankProgress(state, sprintRecords);
+
+    this.careerLadder.replaceChildren();
+    this.careerLadder.dataset.currentRank = String(current.rank);
+
+    const head = el('div', 'hr-ladder-head', this.careerLadder);
+    const titleWrap = el('div', 'hr-ladder-title-wrap', head);
+    const badge = el('span', 'hr-ladder-rank-badge', titleWrap);
+    badge.textContent = `RANK ${current.rank}`;
+    el('b', 'hr-ladder-title', titleWrap).textContent = current.title;
+    const rate = el('span', 'hr-ladder-rate', head);
+    rate.textContent = `${current.payGradeMultiplier.toFixed(2)}× Climb Stipend`;
+
+    const nextRow = el('div', 'hr-ladder-next', this.careerLadder);
+    if (next) {
+      el('span', 'hr-ladder-next-label', nextRow).textContent =
+        `Next: R${next.nextRank.rank} ${next.nextRank.title} (+${next.nextRank.promoBonusStars} ★) · ${next.requirement}`;
+      const meter = el('div', 'wardrobe-progress hr-ladder-meter', nextRow);
+      meter.setAttribute('role', 'progressbar');
+      meter.setAttribute('aria-label', 'Next HR promotion progress');
+      meter.setAttribute('aria-valuemin', '0');
+      meter.setAttribute('aria-valuemax', String(next.target));
+      meter.setAttribute('aria-valuenow', String(next.current));
+      const fill = el('span', 'wardrobe-progress-fill', meter);
+      fill.style.width = `${Math.round(Math.max(0, Math.min(1, next.fraction)) * 100)}%`;
+    } else {
+      el('span', 'hr-ladder-next-label is-max', nextRow).textContent =
+        'Max Rank Reached · Chief Miracle Officer (1.80× Stipend)';
+    }
+
+    const steps = el('ol', 'hr-ladder-steps', this.careerLadder);
+    for (const rankDef of HR_RANKS) {
+      const done = rankDef.rank < current.rank;
+      const isCurrent = rankDef.rank === current.rank;
+      const li = el(
+        'li',
+        `hr-ladder-step${done ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`,
+        steps,
+      );
+      li.dataset.rankStep = String(rankDef.rank);
+      const mark = el('span', 'hr-ladder-step-mark', li);
+      mark.textContent = done ? '✓' : `R${rankDef.rank}`;
+      el('span', 'hr-ladder-step-name', li).textContent = rankDef.title;
+      el('span', 'hr-ladder-step-rate', li).textContent = `${rankDef.payGradeMultiplier.toFixed(2)}×`;
+    }
   }
 
   private renderBountySpotlight(citation: CitationDef, progress: CitationProgress) {

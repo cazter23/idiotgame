@@ -278,13 +278,17 @@ test('performanceReview honors per-level review targets', () => {
     { deaths: 1, friendlyFireDeaths: 0, shrines: 2, elapsedMs: 45_000 },
     { speedSeconds: 30, miracleShrines: 3, maxDeaths: 0 },
   );
-  assert.equal(strict.verdict, 'Kept on Probation');
+  assert.equal(strict.verdict, 'Incident Review Required');
+  assert.equal(strict.shiftTier, 'incident');
+  assert.equal(strict.shiftBonusStars, 0);
   assert.deepEqual(strict.badges, ['Zero Friendly Fire']);
 
   const relaxed = performanceReview(
     { deaths: 1, friendlyFireDeaths: 0, shrines: 2, elapsedMs: 45_000 },
     { speedSeconds: 60, miracleShrines: 2, maxDeaths: 2 },
   );
-  assert.equal(relaxed.verdict, 'Cleared for Unsupervised Miracles');
+  assert.equal(relaxed.verdict, 'Cleared Shift');
+  assert.equal(relaxed.shiftTier, 'cleared');
+  assert.equal(relaxed.shiftBonusStars, 10);
   assert.deepEqual(relaxed.badges, ['Zero Friendly Fire', 'Miracle Worker', 'Speed Demon']);
 });

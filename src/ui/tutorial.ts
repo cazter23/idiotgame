@@ -1,6 +1,11 @@
 import type { TutorialPower } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
-import { parseTutorialSegments, TutorialState, type TutorialKeyCopy } from './tutorial-state';
+import {
+  parseTutorialSegments,
+  TutorialState,
+  type TutorialKeyCopy,
+  type TutorialResetOptions,
+} from './tutorial-state';
 
 /**
  * Non-blocking Heaven HR Field Manual memo pinned above the power bar.
@@ -61,8 +66,8 @@ export class TutorialOverlay {
     this.lastKey = '';
   }
 
-  reset(sim: Sim, keepDismissed = false) {
-    this.state.reset(sim, keepDismissed);
+  reset(sim: Sim, keepDismissed = false, opts?: TutorialResetOptions) {
+    this.state.reset(sim, keepDismissed, opts);
     this.hide();
   }
 

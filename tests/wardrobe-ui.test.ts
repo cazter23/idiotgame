@@ -693,6 +693,16 @@ test('Citations tab pins Next Payout spotlight for closest unfinished bounty whi
 
 test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter counts, and contextual stage labels', () => {
   withFakeDom(() => {
+    localStorage.setItem(
+      'keep-gary-alive:career-v1',
+      JSON.stringify({
+        version: 2,
+        v2Migrated: true,
+        progressionMigrated: true,
+        campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout'],
+        claimedRanks: [1, 2, 3],
+      }),
+    );
     const career = new CareerStore();
     const root = new FakeElement('div');
     root.className = 'wardrobe-view';
@@ -816,8 +826,18 @@ test('Locker hides filter tabs on small catalogs and resets filters so switching
 
 test('buying and equipping Earth, Boulder, and Nimbus cosmetics deducts stars, celebrates, stamps ISSUED!, and persists', () => {
   withFakeDom(() => {
+    localStorage.setItem(
+      'keep-gary-alive:career-v1',
+      JSON.stringify({
+        version: 2,
+        v2Migrated: true,
+        progressionMigrated: true,
+        campaignClears: ['tutorial', 'mt-blunder'],
+        claimedRanks: [1, 2],
+        goldStars: 500,
+      }),
+    );
     const career = new CareerStore();
-    career.grantStars(500);
     const celebrations: Array<'equip' | 'buy'> = [];
     const root = new FakeElement('div');
     root.className = 'wardrobe-view';
@@ -876,6 +896,16 @@ test('buying and equipping Earth, Boulder, and Nimbus cosmetics deducts stars, c
 
 test('Power sub-tabs, main tabs, and closing the Locker revert previews and run contextual Test CTAs', () => {
   withFakeDom(() => {
+    localStorage.setItem(
+      'keep-gary-alive:career-v1',
+      JSON.stringify({
+        version: 2,
+        v2Migrated: true,
+        progressionMigrated: true,
+        campaignClears: ['tutorial', 'mt-blunder'],
+        claimedRanks: [1, 2],
+      }),
+    );
     const career = new CareerStore();
     const fxPreviews: Array<{ id: string; fireDemo?: boolean }> = [];
     const earthPreviews: Array<{ id: string | null; trigger?: boolean }> = [];

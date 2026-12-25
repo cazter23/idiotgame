@@ -1678,6 +1678,110 @@
 }
 .summary-locker-link:hover { color: var(--ink); background: transparent; box-shadow: none; }
 
+/* ---------------------------------------------------------------- Title Career ID Badge & Summary Promotion */
+
+.title-rank-badge {
+  display: inline-flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  max-width: min(35vw, 320px);
+  margin: 0 auto clamp(6px, 1.2dvh, 12px);
+  padding: 5px 14px 6px;
+  border: 2.5px solid var(--ink);
+  border-radius: 14px;
+  background: rgba(255, 246, 223, .92);
+  color: var(--ink);
+  box-shadow: 1px 3px 0 var(--ink);
+  text-align: center;
+}
+[data-view=title] .title-rank-badge {
+  animation: title-action-in 760ms 840ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
+}
+.pause-menu.title-reentry[data-view=title] .title-rank-badge {
+  animation: title-quick-in 170ms 20ms ease-out both;
+}
+.title-rank-heading {
+  font: clamp(12px, 1.8vh, 15px)/1.1 var(--display);
+  letter-spacing: .05em;
+  color: var(--ink);
+}
+.title-rank-sub {
+  font: 800 clamp(10px, 1.35vh, 12px)/1.25 var(--body);
+  color: #6b5241;
+}
+@media (max-aspect-ratio: 6/5) {
+  .title-rank-badge { max-width: 48vw; }
+}
+@media (max-height: 520px) {
+  .title-rank-badge { padding: 3px 10px; margin-bottom: 4px; }
+  .title-rank-sub { display: none; }
+}
+
+.summary-promotion {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding: 11px 14px;
+  border: 3px double #9e2119;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff9d6 0%, #ffe699 100%);
+  box-shadow: 0 3px 0 var(--ink);
+  text-align: left;
+  animation: stamp .28s .12s backwards;
+}
+.summary-promotion-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px 10px;
+}
+.summary-promotion-stamp {
+  padding: 2px 8px;
+  border: 2px dashed #9e2119;
+  border-radius: 6px;
+  background: #fff8e8;
+  color: #9e2119;
+  font: 13px/1.1 var(--display);
+  letter-spacing: .08em;
+  text-transform: uppercase;
+  transform: rotate(-1.5deg);
+}
+.summary-promotion-bonus {
+  padding: 2px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: var(--gold);
+  color: var(--ink);
+  font: 17px/1.1 var(--display);
+  box-shadow: 0 1.5px 0 var(--ink);
+}
+.summary-promotion-title {
+  font: clamp(19px, 2.8vw, 24px)/1.1 var(--display);
+  color: var(--ink);
+}
+.summary-promotion-rate {
+  font: 800 13px/1.25 var(--body);
+  color: #6b431c;
+}
+.summary-promotion-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 2px;
+}
+.summary-promotion-chip {
+  padding: 3px 9px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fffcf0;
+  color: var(--ink);
+  font: 800 12px/1.2 var(--body);
+  box-shadow: 0 1.5px 0 rgba(21, 25, 48, .28);
+}
+
 /* ---------------------------------------------------------------- Responsive */
 
 @media (max-height: 520px), (max-width: 640px) {

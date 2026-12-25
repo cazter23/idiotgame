@@ -277,24 +277,58 @@ interface ReviewStats {
   elapsedMs: number;
 }
 
+export type ShiftReviewTier = 'exemplary' | 'cleared' | 'incident' | 'workshop';
+
+export interface PerformanceReviewResult {
+  verdict: string;
+  badges: string[];
+  shiftTier: ShiftReviewTier;
+  shiftBonusStars: number;
+}
+
 export function performanceReview(
   { deaths, friendlyFireDeaths, shrines, elapsedMs }: ReviewStats,
   targets?: ReviewTargets,
-) {
+): PerformanceReviewResult {
   const speedSeconds = targets?.speedSeconds ?? REVIEW.speedSeconds;
   const miracleShrines = targets?.miracleShrines ?? REVIEW.miracleShrines;
   const maxDeaths = targets?.maxDeaths ?? REVIEW.maxDeaths;
   const fast = elapsedMs < speedSeconds * 1000;
   const miracles = shrines >= miracleShrines;
-  const badges = [];
+  const badges: string[] = [];
   if (!friendlyFireDeaths) badges.push('Zero Friendly Fire');
   if (!deaths) badges.push('Deathless');
   if (miracles) badges.push('Miracle Worker');
   if (fast) badges.push('Speed Demon');
 
-  let verdict = 'Kept on Probation';
-  if (friendlyFireDeaths) verdict = 'Referred to Smite-Control Workshop';
-  else if (!deaths && (miracles || fast)) verdict = 'Promoted to Mid-Level Deity';
-  else if (deaths <= maxDeaths && (miracles || fast || !deaths)) verdict = 'Cleared for Unsupervised Miracles';
-  return { verdict, badges };
+  if (friendlyFireDeaths > 0) {
+    return {
+      verdict: 'Referred to Smite-Control Workshop',
+      badges,
+      shiftTier: 'workshop',
+      shiftBonusStars: 0,
+    };
+  }
+  if (deaths === 0 && (miracles || fast)) {
+    return {
+      verdict: 'Exemplary Shift',
+      badges,
+      shiftTier: 'exemplary',
+      shiftBonusStars: 15,
+    };
+  }
+  if (deaths <= maxDeaths && (miracles || fast || deaths === 0)) {
+    return {
+      verdict: 'Cleared Shift',
+      badges,
+      shiftTier: 'cleared',
+      shiftBonusStars: 10,
+    };
+  }
+  return {
+    verdict: 'Incident Review Required',
+    badges,
+    shiftTier: 'incident',
+    shiftBonusStars: 0,
+  };
 }

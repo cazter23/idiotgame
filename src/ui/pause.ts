@@ -14,9 +14,11 @@ import {
   type GarySkinId,
   type NimbusSkinId,
   type PowerFxId,
+  type PromotionEvent,
   type ShrineMonumentId,
   type TetherSkinId,
 } from '../sim/citations';
+import { getUnlockedLevelIds } from '../sim/progression';
 import { CareerStore } from './career-store';
 import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
@@ -185,6 +187,7 @@ export class Pause {
   private returnFromWardrobe: 'title' | 'summary' = 'title';
   private wardrobeOnTitle = false;
   private readonly titleWardrobeBtn: HTMLButtonElement;
+  private readonly titleRankBadge: HTMLElement;
   private readonly wardrobeHost: HTMLElement;
   private wardrobe: WardrobeView | null = null;
   private wardrobeModPromise: Promise<typeof import('./wardrobe-view')> | null = null;
@@ -228,6 +231,7 @@ export class Pause {
 
     const title = this.buildTitleView();
     this.titleWardrobeBtn = title.wardrobe;
+    this.titleRankBadge = title.rankBadge;
 
     const summary = this.buildSummaryView();
     this.summary = summary.summary;
@@ -246,6 +250,11 @@ export class Pause {
       },
       getBest: (id) => this.summary.getBest(id),
       getSprintBest: (id) => this.summary.getSprintBest(id),
+      getCareerRank: () => this.career.getRank(this.getAllSprintBests()),
+      isLevelUnlocked: (id) => this.career.isLevelUnlocked(id),
+      isPowerUnlocked: (power) => this.career.isPowerUnlocked(power),
+      isSprintUnlocked: (id) => this.career.isSprintUnlocked(id),
+      sanitizeLoadout: (loadout, id) => this.career.sanitizeLoadout(loadout, id),
       onCue: (cue) => this.hooks.onCue(cue),
       onOpenChallenges: () => this.set('challenges'),
       onBack: () => this.set(this.returnFromLevels),
@@ -293,10 +302,22 @@ export class Pause {
 
     const savedMode = parseSavedMode(readStored(LAST_MODE_STORAGE_KEY));
     const savedSprintOfficial = parseSavedSprintOfficial(readStored(LAST_SPRINT_OFFICIAL_STORAGE_KEY));
-    const restoredMode = defaultSelectedMode(savedMode, explicitMode);
+    this.career.syncSprintRecords(this.summary.getAllSprintBests());
+    const unlockedLevelIds = getUnlockedLevelIds(this.career.value);
+    const restoredLevelId = defaultSelectedLevel(
+      this.summary.getAllBests(),
+      readSavedLevel(),
+      explicitLevelId,
+      unlockedLevelIds,
+    );
+    const restoredMode = defaultSelectedMode(
+      savedMode,
+      explicitMode,
+      this.career.isSprintUnlocked(restoredLevelId),
+    );
     const restoredOfficial = defaultSprintOfficial(savedSprintOfficial, explicitSprintOfficial);
     this.levels.setSelectionState({
-      levelId: defaultSelectedLevel(this.summary.getAllBests(), readSavedLevel(), explicitLevelId),
+      levelId: restoredLevelId,
       mode: restoredMode,
       sprintOfficial: restoredOfficial,
     });
@@ -308,11 +329,17 @@ export class Pause {
       this.levels.syncLoadoutUi();
       if (this.state === 'menu') this.renderPauseMenu(this.getSim());
     });
+    let careerSubscribed = false;
     this.career.subscribe((state) => {
       this.syncCareerButtons();
       this.summary.syncEquippedSkin(state.equippedSkin);
       this.summary.syncEquippedShrine(state.equippedShrine);
+      if (careerSubscribed) {
+        this.levels.clampSelectionToProgression();
+        this.syncLevelPicker();
+      }
     });
+    careerSubscribed = true;
     this.bindListeners(isTouch);
     // Only a title-first startup earns the full staggered entrance; later visits get a quick fade.
     this.titleIntroDone = !showTitle;
@@ -500,6 +527,8 @@ export class Pause {
 
   private buildTitleView() {
     const view = el('div', 'title-view', this.panel);
+    const rankBadge = el('div', 'title-rank-badge', view);
+    rankBadge.dataset.titleRankBadge = '';
     const actions = el('div', 'pause-buttons', view);
     const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
     const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title'));
@@ -510,7 +539,7 @@ export class Pause {
     wardrobe.addEventListener('pointerenter', prefetchWardrobe, { once: true });
     wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
     action(actions, 'Settings', () => this.openSettings());
-    return { view, start, wardrobe };
+    return { view, start, wardrobe, rankBadge };
   }
 
   private buildSummaryView(): SummaryViewUi {
@@ -535,7 +564,7 @@ export class Pause {
     officialBtn.hidden = true;
     const nextLevelBtn = action(actions, 'Next mountain', () => {
       const next = nextLevel(this.getSim().level.id);
-      if (!next) return;
+      if (!next || !this.career.isLevelUnlocked(next.id)) return;
       this.levels.setSelectionState({ levelId: next.id, clearSwap: true });
       saveLastLevel(next.id);
       this.syncLevelPicker();
@@ -558,6 +587,8 @@ export class Pause {
       onBack: () => this.set(this.returnFromSettings),
       onClearBests: () => {
         this.summary.clearBests();
+        this.career.syncSprintRecords({});
+        this.syncCareerButtons();
         this.syncLevelPicker();
       },
       onResetCareer: () => {
@@ -626,6 +657,8 @@ export class Pause {
   /** Clear saved Casual and Sprint bests/medals (debug utilities). Citations are intentionally separate. */
   clearRecords() {
     this.summary.clearBests();
+    this.career.syncSprintRecords({});
+    this.syncCareerButtons();
     this.syncLevelPicker();
   }
 
@@ -637,8 +670,18 @@ export class Pause {
     return this.summary.getAllSprintBests();
   }
 
-  setLatestUnlocks(ids: readonly CitationId[], stipend?: ClimbStarPayout | null) {
-    this.summary.setLatestUnlocks(ids, stipend);
+  setLatestUnlocks(
+    ids: readonly CitationId[],
+    stipend?: ClimbStarPayout | null,
+    promotions?: readonly PromotionEvent[],
+  ) {
+    this.summary.setLatestUnlocks(ids, stipend, promotions);
+    if (promotions !== undefined) {
+      this.syncSummaryActions(this.getSim(), promotions);
+      if (promotions.length > 0 && this.state === 'summary') {
+        this.hooks.onCue('stamp');
+      }
+    }
   }
 
   private openWardrobe(from: 'title' | 'summary') {
@@ -649,6 +692,18 @@ export class Pause {
 
   private syncCareerButtons() {
     const state = this.career.value;
+    const sprintRecords = this.getAllSprintBests();
+    const rank = this.career.getRank(sprintRecords);
+    const next = this.career.nextRankProgress(sprintRecords);
+    const subline = next
+      ? rank.rank === 0
+        ? `Pay Grade ${rank.payGradeMultiplier.toFixed(2)}× · Clear Sunny Foothills to pass probation`
+        : `Pay Grade ${rank.payGradeMultiplier.toFixed(2)}× · Next: ${next.requirement}`
+      : `Max Rank · Pay Grade ${rank.payGradeMultiplier.toFixed(2)}×`;
+    this.titleRankBadge.innerHTML =
+      `<b class="title-rank-heading">RANK ${rank.rank} · ${rank.title.toUpperCase()}</b>` +
+      `<small class="title-rank-sub">${subline}</small>`;
+
     const unseenCount = state.unseenSkins.length + state.unseenShrines.length + state.unseenCitations.length;
     const dot = unseenCount > 0 ? '<span class="wardrobe-new-dot" aria-label="New locker rewards available"></span>' : '';
     const starBadge = `<small class="wardrobe-entry-progress">★ ${state.goldStars}</small>`;
@@ -701,13 +756,15 @@ export class Pause {
   private syncChallengeCopy() {
     const mode = this.levels.getMode();
     const sprintOfficial = this.levels.getSprintOfficial();
+    const selectedLevelId = this.levels.getSelectedLevelId();
     this.levels.syncModifiersBar(this.selected);
     this.challengesView.sync(
       this.selected,
       mode,
       sprintOfficial,
-      getLevel(this.levels.getSelectedLevelId()),
+      getLevel(selectedLevelId),
       this.hooks.tuning,
+      this.career.isLevelUnlocked(selectedLevelId),
     );
   }
 
@@ -889,10 +946,13 @@ export class Pause {
     const resolvedId = resolveLevelId(levelId);
     const entry = getLevel(resolvedId);
     if (!entry) return;
+    if (!this.career.isLevelUnlocked(resolvedId)) return;
+
+    const initialMode = this.levels.getMode();
+    if (initialMode === 'sprint' && !this.career.isSprintUnlocked(resolvedId)) return;
 
     this.starting = true;
     this.selected = { ...selected };
-    const initialMode = this.levels.getMode();
     this.levels.setSelectionState({
       levelId: resolvedId,
       ...(initialMode === 'sprint'
@@ -984,13 +1044,39 @@ export class Pause {
 
   private start() {
     if (this.starting) return;
-    void this.openLoading(this.levels.getSelectedLevelId(), { ...this.selected }).catch((err) => {
+    const selectedLevelId = this.levels.getSelectedLevelId();
+    if (!this.career.isLevelUnlocked(selectedLevelId)) return;
+    if (this.levels.getMode() === 'sprint' && !this.career.isSprintUnlocked(selectedLevelId)) return;
+    void this.openLoading(selectedLevelId, { ...this.selected }).catch((err) => {
       console.error('Failed to open mountain loading screen:', err);
     });
   }
 
   resume(silent = false) {
     this.set('running', silent);
+  }
+
+  private syncSummaryActions(sim: Sim, promotions: readonly PromotionEvent[]) {
+    const next = nextLevel(sim.level.id);
+    const nextUnlocked = Boolean(next && this.career.isLevelUnlocked(next.id));
+    const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
+    const canTryOfficial = sim.mode === 'sprint' && !sim.officialSprint && Boolean(this.hooks.onSwitchOfficial);
+    this.nextLevelBtn.hidden = !nextUnlocked;
+    if (next && nextUnlocked) {
+      this.nextLevelBtn.textContent = justUnlockedNext ? `Next Case: ${next.name}` : `Next: ${next.name}`;
+    }
+    this.summaryOfficialBtn.hidden = !canTryOfficial;
+    this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
+    // Only one summary CTA carries the wing ornament so the buttons never collide.
+    const primaryTarget = canTryOfficial
+      ? this.summaryOfficialBtn
+      : nextUnlocked
+        ? this.nextLevelBtn
+        : this.againBtn;
+    this.nextLevelBtn.classList.toggle('primary', primaryTarget === this.nextLevelBtn);
+    this.summaryOfficialBtn.classList.toggle('primary', primaryTarget === this.summaryOfficialBtn);
+    this.againBtn.classList.toggle('primary', primaryTarget === this.againBtn);
+    this.firstButton.summary = primaryTarget;
   }
 
   /** Gary just reached the sun: note the climb (and any personal bests) right away, so they count
@@ -1005,20 +1091,11 @@ export class Pause {
         ? { sprintOfficial: Boolean(sim.modifiers.ironGary) }
         : { casualIronGary: Boolean(sim.modifiers.ironGary) }),
     });
-    this.setLatestUnlocks([], null);
+    this.setLatestUnlocks([], null, []);
     this.summary.show(sim, recordEligible);
-    const next = nextLevel(sim.level.id);
-    const canTryOfficial = sim.mode === 'sprint' && !sim.officialSprint && Boolean(this.hooks.onSwitchOfficial);
-    this.nextLevelBtn.hidden = !next;
-    if (next) this.nextLevelBtn.textContent = `Next: ${next.name}`;
-    this.summaryOfficialBtn.hidden = !canTryOfficial;
-    this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
-    // Only one summary CTA carries the wing ornament so the buttons never collide.
-    const primaryTarget = canTryOfficial ? this.summaryOfficialBtn : next ? this.nextLevelBtn : this.againBtn;
-    this.nextLevelBtn.classList.toggle('primary', primaryTarget === this.nextLevelBtn);
-    this.summaryOfficialBtn.classList.toggle('primary', primaryTarget === this.summaryOfficialBtn);
-    this.againBtn.classList.toggle('primary', primaryTarget === this.againBtn);
-    this.firstButton.summary = primaryTarget;
+    this.career.syncSprintRecords(this.summary.getAllSprintBests());
+    this.syncCareerButtons();
+    this.syncSummaryActions(sim, []);
   }
 
   showSummary(canvas: HTMLCanvasElement, head: { x: number; y: number }) {
@@ -1142,7 +1219,7 @@ export class Pause {
 
   private moveMenuFocus(view: MenuView, direction: NavDirection) {
     const root = this.views[view];
-    const fallback = view === 'summary' && !this.nextLevelBtn.hidden ? this.nextLevelBtn : this.firstButton[view];
+    const fallback = this.firstButton[view];
     const active = document.activeElement;
     if (!(active instanceof HTMLElement) || !root.contains(active)) {
       fallback.focus();
@@ -1295,9 +1372,7 @@ export class Pause {
       if (view === 'title') this.heading.innerHTML = titleLogo();
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       if (view === 'levels') this.levels.centerMountain('instant');
-      const focusTarget = view === 'summary' && !this.nextLevelBtn.hidden
-        ? this.nextLevelBtn
-        : this.firstButton[view];
+      const focusTarget = this.firstButton[view];
       focusTarget.focus({ preventScroll: true });
     }
   }

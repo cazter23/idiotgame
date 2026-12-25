@@ -1,13 +1,15 @@
-import type { SprintSplitDef } from '../sim/level';
+import { getLevel, type SprintSplitDef } from '../sim/level';
 import {
   CITATIONS,
   citationTrophyLabel,
   type CitationId,
   type ClimbStarPayout,
   type GarySkinId,
+  type PromotionEvent,
   type ShrineMonumentId,
 } from '../sim/citations';
-import type { PowerKind } from '../sim/powers';
+import type { PowerKind, SpotPowerKind } from '../sim/powers';
+import { HR_RANKS, caseNumberForLevel } from '../sim/progression';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
 import { activeBonusChallenges, activeChallenges } from './challenges';
@@ -49,6 +51,8 @@ export class RunSummary {
   private sprintBestsByLevel: SprintRecordsByLevel = {};
   private latestUnlocks: CitationId[] = [];
   private latestStipend: ClimbStarPayout | null = null;
+  private latestPromotions: PromotionEvent[] = [];
+  private promotionBanner: HTMLElement | null = null;
   private stipendStrip: HTMLElement | null = null;
   private unlockStrip: HTMLElement | null = null;
   private equipButtons: Array<{ skinId: GarySkinId; button: HTMLButtonElement }> = [];
@@ -59,9 +63,14 @@ export class RunSummary {
     onOpenWardrobe: () => {},
   }) {}
 
-  setLatestUnlocks(ids: readonly CitationId[], stipend?: ClimbStarPayout | null) {
+  setLatestUnlocks(
+    ids: readonly CitationId[],
+    stipend?: ClimbStarPayout | null,
+    promotions?: readonly PromotionEvent[],
+  ) {
     this.latestUnlocks = [...ids];
     if (stipend !== undefined) this.latestStipend = stipend;
+    if (promotions !== undefined) this.latestPromotions = [...promotions];
     this.renderLatestUnlocks();
   }
 
@@ -344,12 +353,81 @@ export class RunSummary {
   }
 
   private renderLatestUnlocks() {
+    this.promotionBanner?.remove();
+    this.promotionBanner = null;
     this.stipendStrip?.remove();
     this.stipendStrip = null;
     this.unlockStrip?.remove();
     this.unlockStrip = null;
     this.equipButtons = [];
     this.shrineEquipButtons = [];
+
+    if (this.latestPromotions.length > 0 && typeof this.root.appendChild === 'function') {
+      const first = this.latestPromotions[0];
+      const last = this.latestPromotions[this.latestPromotions.length - 1];
+      const prevRank = HR_RANKS[Math.max(0, first.rank.rank - 1)] ?? HR_RANKS[0];
+      const totalBonus = this.latestPromotions.reduce((sum, item) => sum + item.bonusStars, 0);
+
+      const banner = document.createElement('section');
+      banner.className = 'summary-promotion';
+      banner.dataset.promotionRank = String(last.rank.rank);
+      banner.setAttribute('aria-label', 'HR Promotion Approved');
+      this.promotionBanner = banner;
+
+      const head = document.createElement('div');
+      head.className = 'summary-promotion-head';
+      const stamp = document.createElement('span');
+      stamp.className = 'summary-promotion-stamp';
+      stamp.textContent = 'HR PROMOTION APPROVED';
+      const bonus = document.createElement('b');
+      bonus.className = 'summary-promotion-bonus';
+      bonus.textContent = `+${totalBonus} ★`;
+      head.append(stamp, bonus);
+
+      const title = document.createElement('div');
+      title.className = 'summary-promotion-title';
+      title.textContent = `R${prevRank.rank} → R${last.rank.rank}: ${last.rank.title}`;
+
+      const payLine = document.createElement('div');
+      payLine.className = 'summary-promotion-rate';
+      payLine.textContent =
+        `Stipend ${prevRank.payGradeMultiplier.toFixed(2)}× → ${last.rank.payGradeMultiplier.toFixed(2)}×` +
+        (this.latestPromotions.length > 1
+          ? ` · ${this.latestPromotions.length} ranks promoted`
+          : '');
+
+      banner.append(head, title, payLine);
+
+      const unlockChips: string[] = [];
+      for (const promo of this.latestPromotions) {
+        if (promo.unlockedLevelId) {
+          const code = caseNumberForLevel(promo.unlockedLevelId);
+          const name = getLevel(promo.unlockedLevelId)?.name ?? promo.unlockedLevelId;
+          unlockChips.push(code ? `${code} Opened: ${name}` : `Case Opened: ${name}`);
+        }
+        if (promo.unlockedPower) {
+          unlockChips.push(`Equipment Issued: ${PROMO_POWER_LABELS[promo.unlockedPower]}`);
+        }
+        if (promo.unlockedSprintLevelId) {
+          const name = getLevel(promo.unlockedSprintLevelId)?.name ?? promo.unlockedSprintLevelId;
+          unlockChips.push(`Sunset Sprint Unlocked: ${name}`);
+        }
+      }
+      if (unlockChips.length > 0) {
+        const chips = document.createElement('div');
+        chips.className = 'summary-promotion-chips';
+        for (const text of unlockChips) {
+          const chip = document.createElement('span');
+          chip.className = 'summary-promotion-chip';
+          chip.textContent = text;
+          chips.appendChild(chip);
+        }
+        banner.appendChild(chips);
+      }
+
+      if (typeof this.root.prepend === 'function') this.root.prepend(banner);
+      else this.root.appendChild(banner);
+    }
 
     if (this.latestStipend && this.latestStipend.total > 0) {
       const stipend = document.createElement('section');
@@ -493,6 +571,13 @@ export class RunSummary {
     }
   }
 }
+
+const PROMO_POWER_LABELS: Record<SpotPowerKind, string> = {
+  earth: 'Raise Earth',
+  boulder: 'Sky Boulder',
+  nimbus: 'Nimbus Cloud',
+  tether: 'Halo Tether',
+};
 
 function medalLabel(medal: SprintMedal | null) {
   if (!medal) return 'No Medal';

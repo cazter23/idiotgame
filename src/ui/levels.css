@@ -1004,3 +1004,133 @@
   .official-btn { padding-inline: 7px; }
   .sprint-mode-options { margin-left: 0; }
 }
+
+/* ---------------------------------------------------------------- Heaven HR Progression Gating */
+
+.levels-rank-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 9px 3px 5px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffdf2 0%, #f5e5be 100%);
+  color: var(--ink);
+  font: 800 12px/1.1 var(--body);
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .28);
+  white-space: nowrap;
+}
+.levels-rank-code {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--ink);
+  color: var(--gold);
+  font: 12px/1 var(--display);
+  letter-spacing: .04em;
+}
+.levels-rank-title {
+  color: var(--ink);
+  font-weight: 800;
+}
+.levels-rank-rate {
+  padding-left: 5px;
+  border-left: 1.5px solid rgba(21, 25, 48, .22);
+  color: #8c4416;
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+}
+
+.mode-btn.is-locked,
+.mode-btn:disabled {
+  opacity: .56;
+  cursor: not-allowed;
+  background: rgba(215, 200, 172, .45);
+  color: #7c6b5a;
+}
+.mode-btn.is-locked:hover,
+.mode-btn:disabled:hover {
+  background: rgba(215, 200, 172, .45);
+  color: #7c6b5a;
+}
+.mode-lock-icon {
+  font-size: 11px;
+  line-height: 1;
+}
+.mode-lock-icon[hidden] { display: none; }
+
+.level-card.is-locked {
+  background: #f4ebd8;
+}
+.level-card.is-locked .poster-frame svg {
+  filter: grayscale(.78) brightness(.72) contrast(.92);
+}
+.level-lock-stamp {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  transform: translate(-50%, -50%) rotate(-6deg);
+  z-index: 2;
+  max-width: 88%;
+  padding: 4px 8px;
+  border: 2.5px dashed #9e2119;
+  border-radius: 8px;
+  background: rgba(255, 246, 223, .94);
+  color: #9e2119;
+  font: clamp(10px, 1.35vw, 13px)/1.12 var(--display);
+  letter-spacing: .05em;
+  text-transform: uppercase;
+  text-align: center;
+  box-shadow: 0 3px 0 rgba(21, 25, 48, .42);
+  pointer-events: none;
+  white-space: normal;
+}
+.level-lock-stamp[hidden] { display: none; }
+.level-card.is-locked .level-best {
+  color: #8b3e24;
+  font-weight: 800;
+}
+
+.loadout-chip.is-spot.is-power-locked,
+.loadout-chip.is-spot:disabled {
+  opacity: .56;
+  cursor: not-allowed;
+  border-style: dashed;
+  background: #ede2cb;
+  color: #736252;
+  box-shadow: none;
+}
+.loadout-chip.is-spot.is-power-locked:hover {
+  box-shadow: none;
+}
+.loadout-chip.is-spot.is-power-locked .loadout-chip-text b {
+  color: #736252;
+}
+.loadout-chip.is-spot.is-power-locked .loadout-chip-icon {
+  filter: grayscale(.85);
+  opacity: .72;
+}
+
+.levels-view .pause-action.is-locked,
+.levels-view .pause-action:disabled,
+.challenge-view .pause-action.is-locked,
+.challenge-view .pause-action:disabled {
+  opacity: .64;
+  cursor: not-allowed;
+  background: #e5d8bc;
+  color: #6b5848;
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .4);
+}
+.levels-view .pause-action.is-locked:hover,
+.levels-view .pause-action:disabled:hover,
+.challenge-view .pause-action.is-locked:hover,
+.challenge-view .pause-action:disabled:hover {
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .4);
+}
+
+@media (max-height: 440px), (max-width: 600px) {
+  .levels-rank-pill { padding: 2px 7px 2px 4px; font-size: 11px; gap: 4px; }
+  .levels-rank-code { font-size: 11px; padding: 1px 5px; }
+}
+@media (max-width: 520px) {
+  .levels-rank-title { display: none; }
+}
