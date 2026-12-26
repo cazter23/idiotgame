@@ -2,7 +2,7 @@
 import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
 import { MT_MIRAGE_LEVEL } from './levels/mt-mirage';
 import { MT_SIZZLE_LEVEL } from './levels/mt-sizzle';
-import { MT_WIPEOUT_LEVEL } from './levels/mt-wipeout';
+import { buildMtWipeoutLevel, MT_WIPEOUT_LEVEL } from './levels/mt-wipeout';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
 import type { PowerKind } from './powers';
 
@@ -88,6 +88,10 @@ export interface CorniceDef {
 }
 
 export interface GeyserDef {
+  /** Practice vents launch safely even when Gary walks into the center. */
+  gentle?: boolean;
+  /** Start the first rumble on approach instead of using the global clock. */
+  onApproach?: boolean;
   /** Horizontal world coordinate of the hot-spring vent. */
   x: number;
   /** Optional total cycle period in ms (defaults to GEYSER.periodMs). */
@@ -518,7 +522,15 @@ export interface TutorialStepDef {
   complete: TutorialComplete;
 }
 
+export type WipeoutTrial = 'physics' | 'layout' | 'full';
+
+export function parseTrial(value?: string | null): WipeoutTrial | undefined {
+  return value === 'physics' || value === 'layout' || value === 'full' ? value : undefined;
+}
+
 export interface LevelDef {
+  readonly resort?: boolean;
+  readonly trial?: WipeoutTrial;
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
   /** Player-facing mountain name. */
@@ -626,7 +638,8 @@ export function nextLevel(id: string): LevelEntry | null {
   return idx >= 0 && idx + 1 < LEVELS.length ? LEVELS[idx + 1] : null;
 }
 
-export function buildLevel(id: string = DEFAULT_LEVEL_ID): LevelDef {
+export function buildLevel(id: string = DEFAULT_LEVEL_ID, trial?: WipeoutTrial): LevelDef {
+  if (trial && id === MT_WIPEOUT_LEVEL.id) return buildMtWipeoutLevel(trial);
   const entry = getLevel(id);
   if (!entry) throw new Error(`Unknown level: "${id}"`);
   return entry.build();

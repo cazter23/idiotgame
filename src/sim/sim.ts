@@ -1,3 +1,4 @@
+import { WinterRun } from './winter';
 import Matter from 'matter-js';
 import { BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
@@ -82,6 +83,7 @@ export type SimEvent =
   | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
   | { type: 'respawn'; x: number; y: number }
   | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind; inStride?: boolean; tier?: 1 | 2 | 3 }
+  | { type: 'trialLaunch'; kind: 'snow' | 'steam' | 'nimbus' | 'jump'; x: number; y: number }
   | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number }
   | { type: 'pillar'; x: number; y: number }
   | { type: 'boulderLanded'; x: number; y: number; god: boolean }
@@ -221,6 +223,7 @@ const SHRINE_PLANT_OFFSET_X = 30;
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));
 
 export interface SimOptions {
+  trial?: LevelDef['trial'];
   /** Registered level id (defaults to DEFAULT_LEVEL_ID). Ignored if `level` is passed directly. */
   levelId?: string;
   /** Custom level definition (useful for tests or procedural climbs). */
@@ -242,6 +245,7 @@ export class Sim implements Ctx {
   readonly engine: Matter.Engine;
   readonly world: Matter.World;
   readonly level: LevelDef;
+  readonly winter?: WinterRun;
   readonly terrain: Terrain;
   readonly gary: Gary;
   readonly powers: GodPowers;
@@ -316,6 +320,8 @@ export class Sim implements Ctx {
   /** Exact sim timestamp (ms) when Gary died in a one-life (Iron Gary) run, freezing the displayed clock until reset. */
   private deadAt: number | null = null;
   private peril: PerilState = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+  /** Successful casts, including multiple powers in one simulation step. */
+  readonly casts = new Map<PowerKind, number>();
   private lastPower = { at: -1e9, kind: 'earth' as PowerKind };
   private pendingShrine: { until: number; helper: PowerKind; clutch: boolean } | null = null;
   private synergyCooldowns: SynergyCooldowns = { lastSurfCalloutAt: -1e9, lastTailwindZealAt: -1e9, lastClutchAt: -1e9 };
@@ -353,7 +359,7 @@ export class Sim implements Ctx {
   constructor(opts: SimOptions = {}) {
     this.modifiers = { ...opts.modifiers };
     this.mode = opts.mode ?? 'casual';
-    this.level = opts.level ?? buildLevel(opts.levelId);
+    this.level = opts.level ?? buildLevel(opts.levelId, opts.trial);
     this.sprintSplits = this.mode === 'sprint' ? resolveSprintSplits(this.level) : [];
     const seed = opts.seed ?? (this.mode === 'sprint' ? this.level.sprint?.seed ?? 1337 : Math.floor(Math.random() * 2 ** 32));
     this.seed = seed;
@@ -381,7 +387,10 @@ export class Sim implements Ctx {
 
     this.powers = new GodPowers(this.world, this, this.terrain, {
       onUse: (kind) => this.onPowerUsed(kind),
-      onGust: (x, y, dx, dy, s) => resolveGust(this.synCtx, this.now, x, y, dx, dy, s),
+      onGust: (x, y, dx, dy, s) => {
+        resolveGust(this.synCtx, this.now, x, y, dx, dy, s);
+        this.winter?.gust(x, y, dx, dy, s);
+      },
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
       onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
       denied: () => this.events.push({ type: 'denied' }),
@@ -395,6 +404,7 @@ export class Sim implements Ctx {
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
     }, requestedLoadout);
     this.loadout = this.powers.loadout;
+    if (this.level.resort) this.winter = new WinterRun(this);
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
     const self = this;
     this.synCtx = {
@@ -428,6 +438,7 @@ export class Sim implements Ctx {
       const y = this.terrain.heightAt(x) - GARY.radius - 4;
       if (!this.modifiers.ironGary) this.checkpoint = { x, y };
       this.gary.respawn(x, y, this.now, false);
+      this.winter?.reset(x);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
         this.nextSplitIndex++;
@@ -449,7 +460,7 @@ export class Sim implements Ctx {
 
   /** Un-modified Official (One Life) Sunset Sprint run eligible for Medals and Official Sprint PBs. */
   get officialSprint(): boolean {
-    return this.mode === 'sprint' && !this.sprintPractice && !this.modifiers.extraDumb && !this.modifiers.clumsyGod;
+    return !this.level.trial && this.mode === 'sprint' && !this.sprintPractice && !this.modifiers.extraDumb && !this.modifiers.clumsyGod;
   }
 
   /** Elapsed run clock in ms: freezes the instant Gary wins, or dies in a one-life (Iron Gary) run. */
@@ -558,6 +569,7 @@ export class Sim implements Ctx {
       owner?.releaseTrap?.('respawn', this.now);
     }
     this.gary.teleportTo(tx, ty, this.now);
+    this.winter?.reset(tx);
     for (const h of this.hazards) {
       if (h.removed) continue;
       const ahead = h.lurePoint().x >= tx - 120;
@@ -690,7 +702,7 @@ export class Sim implements Ctx {
     // Impact check: velocity change caused by the last physics step (deep snow Powder Drifts cushion big ski-jump landings!).
     if (g.alive && !this.won && now > g.ignoreImpactUntil) {
       const impact = g.impactSinceLastTick();
-      if (impact > GARY.lethalImpact) {
+      if (impact > GARY.lethalImpact && !this.winter?.wreck()) {
         if (this.terrain.isPowderAt(g.x) && impact <= GARY.lethalImpact * POWDER.cushionMult) {
           g.ignoreImpactUntil = now + 220;
           this.events.push({ type: 'powderLand', x: g.x, y: g.y });
@@ -733,7 +745,8 @@ export class Sim implements Ctx {
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
-    g.applyDrive(now);
+    if (!this.winter?.ride) g.applyDrive(now);
+    this.winter?.tick();
     if (g.alive && g.grounded(now)) {
       if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
         Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * POWDER.walkDrag, y: g.body.velocity.y });
@@ -1045,6 +1058,7 @@ export class Sim implements Ctx {
   }
 
   private onPowerUsed(kind: PowerKind) {
+    this.casts.set(kind, (this.casts.get(kind) ?? 0) + 1);
     this.lastPower = { at: this.now, kind };
     if (this.peril.since !== null) {
       this.peril.helped = true;
@@ -1164,7 +1178,7 @@ export class Sim implements Ctx {
     const y = this.terrain.heightAt(sx);
     this.shrines.push({ x: sx, y, to, power: helper, tier: this.devotionTier });
     this.powers.bless();
-    const save = !this.modifiers.ironGary && g.x > this.checkpoint.x;
+    const save = !this.modifiers.ironGary && g.x > this.checkpoint.x && !this.winter?.unsafeCheckpoint(g.x);
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
     this.events.push({
       type: 'shrine',
@@ -1221,6 +1235,7 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
+    this.winter?.reset(this.checkpoint.x);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });
   }

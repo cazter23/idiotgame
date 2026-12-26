@@ -253,7 +253,11 @@ test('every registered mountain maps footsteps to grass, alpine stone, and ice s
       !def.ponds.some((p) => x >= p.x1 - 20 && x <= p.x2 + 20) &&
       !def.chasms.some((c) => x >= c.x1 - 20 && x <= c.x2 + 20);
 
-    const grassX = Math.max(def.start.x + 100, Math.min(def.biomes.alpineX - 300, def.start.x + 500));
+    let grassX = def.start.x + 100;
+    while (grassX < def.biomes.alpineX && (!isClear(grassX) || def.iceZones?.some(z => grassX >= z.x1 && grassX <= z.x2))) {
+      grassX += 60;
+    }
+    assert.ok(grassX < def.biomes.alpineX);
     const meadow = new Sim({ level: def, startX: grassX, seed: SEED });
     assert.equal(footstepSurface(meadow), 'grass', `${entry.id}: expected grass at x=${grassX}`);
 

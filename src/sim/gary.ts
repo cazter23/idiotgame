@@ -1,7 +1,8 @@
+import { resort } from './levels/resort';
 import Matter from 'matter-js';
-import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, QUICKSAND, SKILL, SPRINT, TICK_MS } from './config';
+import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, QUICKSAND, SKILL, SPRINT, TICK_MS, WIPEOUT } from './config';
 import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
-import type { GameMode } from './level';
+import type { GameMode, LevelDef } from './level';
 import type { GaryAct, GaryTrap, Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import { LINES, pickLine } from './lines';
@@ -71,6 +72,7 @@ const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
 ]);
 
 export interface Clock {
+  readonly level?: LevelDef;
   readonly modifiers: Readonly<Modifiers>;
   readonly debug: Readonly<SimDebugFlags>;
   readonly now: number;
@@ -122,6 +124,8 @@ export class Gary {
   phaseBridgeUntil = 0;
   /** Briefly ignore water drag after a gust so it can actually pull him out. */
   waterGraceUntil = 0;
+  /** Brief window after a gust where Gary's boots yield instead of immediately braking or snapping back. */
+  gustYieldUntil = 0;
   /** Timestamp of Gary's latest uphill Gust boost (enables Dust Devil Dust Surf). */
   lastForwardGustAt = -1e9;
   /** Sunset Sprint momentum, 0..1. */
@@ -139,6 +143,14 @@ export class Gary {
   lastNimbusBounceAt = -1e9;
   /** Timestamp of Gary's latest Halo Tether latch/release (used for Trapeze combos with Nimbus). */
   lastTetherAt = -1e9;
+  /** End time of an intentional uphill ecosystem launch (Goat Boost / Tree Seesaw) for superhero air pose. */
+  ecoLaunchUntil = 0;
+  /** End time of a hostile backward Goat headbutt recoil pose. */
+  goatButtUntil = 0;
+  /** End time of a comical static-electricity frizz buzz near lightning rods / electrified pillars. */
+  staticShockUntil = 0;
+  /** Dry-ground stride multiplier applied by unsheltered alpine crosswinds (1 = calm or sheltered). */
+  windStrideFactor = 1;
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
@@ -165,6 +177,23 @@ export class Gary {
   /** When he'll next pipe up about nothing in particular. */
   /** He lets the opening message have the stage before he starts chatting. */
   private nextChatAt = 2500;
+  get trialPhysics() {
+    const trial = this.clock.level?.trial;
+    return !!this.clock.level?.resort || trial === 'physics' || trial === 'full';
+  }
+
+  private jumpArmed = false;
+  private lastLaunchAt = -1e9;
+
+  trialLaunch(kind: 'steam' | 'snow' | 'nimbus' | 'jump') {
+    const now = this.clock.now;
+    this.clock.emit({ type: 'trialLaunch', kind, x: this.x, y: this.y });
+    this.ecoLaunchUntil = now + WIPEOUT.launchGraceMs;
+    if (now - this.lastLaunchAt < GARY.reactGapMs || (now < this.speech.until && this.isCriticalCue(this.speechCue))) return;
+    this.lastLaunchAt = this.reactedAt = now;
+    this.say(this.line(LINES.trial[kind]), WIPEOUT.reactionMs, 'babble');
+  }
+
   private reactedAt = -1e9;
   private stuckMs = 0;
   private sprintStallMs = 0;
@@ -400,7 +429,8 @@ export class Gary {
     if (
       this.clock.now < this.speech.until &&
       this.isCriticalCue(this.speechCue) &&
-      resolvedCue === 'babble'
+      (resolvedCue === 'babble' ||
+        (this.trialPhysics && this.speechCue === 'lure' && (resolvedCue === 'aww' || resolvedCue === 'far')))
     ) {
       return;
     }
@@ -487,7 +517,27 @@ export class Gary {
 
   update(now: number, hazards: Hazard[], phaseOneWay = false) {
     const dt = TICK_MS;
-    const grounded = this.grounded(now);
+    let grounded = this.grounded(now);
+    if (this.trialPhysics && this.alive && this.state !== 'won') {
+      const jumpX = this.clock.level?.resort ? resort.summitLip : WIPEOUT.jumpX;
+      const vx = this.body.velocity.x;
+      if (this.jumpArmed && grounded && this.lastX < jumpX && this.x >= jumpX && (this.clock.level?.resort ? vx > 0 : vx >= WIPEOUT.jumpSpeed) && !this.trap) {
+        // Only a fast crossing of the lip converts the descent into a jump.
+        this.lastGroundAt = -1e9;
+        grounded = false;
+        this.ignoreImpactUntil = Math.max(this.ignoreImpactUntil, now + WIPEOUT.launchGraceMs);
+        Matter.Body.setVelocity(this.body, {
+          x: Math.min(GARY.maxGroundSpeed, Math.max(this.clock.level?.resort ? WIPEOUT.summitSpeed : 0, vx + WIPEOUT.jumpPush)),
+          y: -WIPEOUT.jumpLift,
+        });
+        this.jumpArmed = false;
+        this.trialLaunch('jump');
+      } else if (grounded) this.jumpArmed = this.x < jumpX;
+      else if (this.jumpArmed && this.x >= jumpX + WIPEOUT.jumpDistance) {
+        this.jumpArmed = false;
+        this.trialLaunch('jump');
+      }
+    }
     this.onIce = grounded && !this.inWater && this.lastIceAt >= this.lastSolidAt && now - this.lastIceAt < 120;
     // Matter.js caches pair.friction on collisionStart and accumulates tangent impulses on inertia=Infinity
     // circles; keep contact friction at 0 while alive so applyDrive owns all traction, braking, and momentum.
@@ -759,6 +809,12 @@ export class Gary {
       return;
     }
 
+    if (now < this.gustYieldUntil) {
+      const vx = this.body.velocity.x * (this.trialPhysics && target > 0 ? 1 - 0.05 * WIPEOUT.flatDrag : 0.95);
+      Matter.Body.setVelocity(this.body, { x: Math.max(-maxCap, Math.min(maxCap, vx)), y: this.body.velocity.y });
+      return;
+    }
+
     let vx = this.body.velocity.x;
     if (this.onIce) {
       if (target > 0 && vx > target) {
@@ -776,7 +832,7 @@ export class Gary {
     // Normal ground: accelerate briskly up to target speed (overcoming uphill slope),
     // preserve excess forward momentum, and let downhill slopes build speed.
     if (target === 0) {
-      if (Math.abs(vx) < 0.9) {
+      if (Math.abs(vx) < 1.1) {
         vx = 0;
         // Cancel slope gravity while boots are deliberately planted (keeps body.friction = 0).
         const clampedTan = Math.max(-1.2, Math.min(1.2, Math.tan(slope)));
@@ -785,7 +841,7 @@ export class Gary {
           y: 0,
         });
       } else {
-        vx *= 0.72;
+        vx *= 0.62;
       }
     } else if (target > 0) {
       if (vx < target) {
@@ -802,9 +858,12 @@ export class Gary {
           const downhillCap = Math.max(vx, GARY.downhillMaxSpeed);
           vx = Math.min(Math.min(maxCap, downhillCap), vx + sinSlope * GARY.downhillGain);
         } else {
-          const drag = GARY.excessDrag + Math.max(0, -sinSlope) * GARY.uphillDrag;
+          // Keep big launches gliding smoothly, but settle low-speed excess briskly so normal walking feels crisp.
+          const baseDrag = vx - target <= 1.2 ? Math.max(GARY.excessDrag, 0.06) : GARY.excessDrag;
+          const drag = baseDrag * (this.trialPhysics ? WIPEOUT.flatDrag : 1)
+            + Math.max(0, -sinSlope) * GARY.uphillDrag * (this.trialPhysics ? WIPEOUT.climbDrag : 1);
           vx = target + (vx - target) * (1 - drag);
-          if (vx - target < 0.04) vx = target;
+          if (vx - target < 0.06) vx = target;
         }
       }
       // Natural downhill acceleration even from walk speed when slope is steep.
@@ -948,6 +1007,10 @@ export class Gary {
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
     this.lastTetherAt = -1e9;
+    this.ecoLaunchUntil = 0;
+    this.goatButtUntil = 0;
+    this.staticShockUntil = 0;
+    this.windStrideFactor = 1;
     this.deathCause = cause;
     this.deathKind = kind;
     this.deathAt = now;
@@ -992,6 +1055,7 @@ export class Gary {
     this.onIce = false;
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;
+    this.gustYieldUntil = 0;
     this.featherReadyUntil = 0;
     this.ignoreImpactUntil = now + 400;
     this.lastGroundAt = -1e9;
@@ -1007,6 +1071,8 @@ export class Gary {
     this.tucking = false;
     this.act = 'none';
     this.trap = null;
+    this.jumpArmed = false;
+    this.lastLaunchAt = -1e9;
     this.glancedIds.clear();
     this.lastIncomingAlertAt = -1e9;
     this.speechCue = 'babble';
@@ -1015,6 +1081,10 @@ export class Gary {
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
     this.lastTetherAt = -1e9;
+    this.ecoLaunchUntil = 0;
+    this.goatButtUntil = 0;
+    this.staticShockUntil = 0;
+    this.windStrideFactor = 1;
     this.setState('wander', now);
   }
 
@@ -1025,6 +1095,8 @@ export class Gary {
     this.lastIceAt = -1e9;
     this.lastSolidAt = -1e9;
     this.lastHopAt = -1e9;
+    this.jumpArmed = false;
+    this.lastLaunchAt = -1e9;
     this.reactedAt = -1e9;
     this.nextChatAt = now + 2500;
     this.nextZealBarkAt = -1e9;
@@ -1033,6 +1105,7 @@ export class Gary {
     this.pausedUntil = 0;
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;
+    this.gustYieldUntil = 0;
     this.featherReadyUntil = 0;
     this.miracleSurgeUntil = 0;
     this.hypedUntil = 0;
@@ -1040,12 +1113,18 @@ export class Gary {
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
     this.lastTetherAt = -1e9;
+    this.ecoLaunchUntil = 0;
+    this.goatButtUntil = 0;
+    this.staticShockUntil = 0;
+    this.windStrideFactor = 1;
     this.lastForwardGustAt = -1e9;
     this.lastGodTouchAt = -1e9;
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
   }
 
   respawn(x: number, y: number, now: number, withGrace = true) {
+    this.jumpArmed = false;
+    this.lastLaunchAt = -1e9;
     Matter.Body.setPosition(this.body, { x, y });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
     this.lastX = x;
@@ -1064,12 +1143,17 @@ export class Gary {
     this.lastForwardGustAt = -1e9;
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;
+    this.gustYieldUntil = 0;
     this.featherReadyUntil = 0;
     this.hypedUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
     this.lastNimbusBounceAt = -1e9;
     this.lastTetherAt = -1e9;
+    this.ecoLaunchUntil = 0;
+    this.goatButtUntil = 0;
+    this.staticShockUntil = 0;
+    this.windStrideFactor = 1;
     this.target = null;
     this.diving = false;
     this.tucking = false;

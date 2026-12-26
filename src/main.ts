@@ -1,5 +1,5 @@
 import { GameAudio } from './audio/game-audio';
-import { LEVELS, resolveLevelId, type GameMode } from './sim/level';
+import { LEVELS, parseTrial, resolveLevelId, type GameMode } from './sim/level';
 import { normalizeLoadout, type PowerKind } from './sim/powers';
 import {
   CITATIONS,
@@ -48,6 +48,7 @@ import type { TunePanel } from './ui/tune';
 const params = new URLSearchParams(location.search);
 const explicitLevelId = params.get('level');
 const initialLevelId = resolveLevelId(explicitLevelId);
+const trial = import.meta.env.DEV && initialLevelId === 'mt-wipeout' ? parseTrial(params.get('trial')) : undefined;
 const modeParam = params.get('mode');
 const explicitMode: GameMode | null = modeParam === 'sprint' || modeParam === 'casual' ? modeParam : null;
 const explicitSprintOfficial: boolean | null = params.has('official')
@@ -223,9 +224,15 @@ async function boot() {
     : undefined;
   const canRecordClean =
     !startX && !tuning && !debugRequested && !invincibleParam && !infFaithParam && requestedSeed === undefined;
-  let recordEligible = canRecordClean;
+  const badge = trial ? document.createElement('small') : null;
+  if (badge) {
+    badge.textContent = `WIPEOUT · ${trial?.toUpperCase()} · UNRANKED`;
+    badge.style.cssText = 'position:fixed;top:calc(env(safe-area-inset-top) + 52px);left:50%;transform:translateX(-50%);z-index:20;pointer-events:none;background:#162e46e6;color:white;border-radius:6px;padding:3px 8px;font:bold 10px system-ui;white-space:nowrap';
+    container.append(badge);
+  }
+  let recordEligible = canRecordClean && !trial;
   // Waivers and Practice Sprint still earn non-medal Citations; only dev/cheat runs are excluded.
-  let careerEligible = canRecordClean;
+  let careerEligible = recordEligible;
   let debugTimeScale: TimeScale = 1;
   let debugFrozen = false;
   let debugTools: DebugTools | undefined;
@@ -233,7 +240,8 @@ async function boot() {
   let tunePanel: TunePanel | undefined;
 
   function makeSim() {
-    const next = new Sim({ levelId, startX: climbStart, seed: requestedSeed, modifiers, mode, loadout });
+    const next = new Sim({ levelId, trial, startX: climbStart, seed: requestedSeed, modifiers, mode, loadout });
+    if (badge) badge.hidden = !next.level.trial;
     if (invincibleParam) next.debug.invincible = true;
     if (infFaithParam) next.debug.infiniteFaith = true;
     debugTools?.bindSim(next);
@@ -241,7 +249,7 @@ async function boot() {
   }
 
   function freshEligible() {
-    return canRecordClean && !debugTools?.tainted;
+    return canRecordClean && !(trial && levelId === 'mt-wipeout') && !debugTools?.tainted;
   }
 
   let sim = makeSim();
@@ -662,7 +670,7 @@ async function boot() {
 
   /** Load the saved PB ghost (if enabled) and HUD split reference for the active climb. */
   function syncSprintAssist() {
-    const sprint = sim.mode === 'sprint';
+    const sprint = sim.mode === 'sprint' && !sim.level.trial;
     renderer.setSprintGhost(sprint ? loadSprintGhost(sim.level.id) : null, settings.value.sprintGhost);
     hud.setSprintReference(sprint ? pause.getSprintBest(sim.level.id) : null);
   }

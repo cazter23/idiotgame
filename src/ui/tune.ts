@@ -19,6 +19,7 @@ const DEFAULTS = new Map(KNOBS.map(([path, obj, key]) => [path, obj[key]]));
 
 export const SECTION_TITLES: Record<string, string> = {
   GARY: 'Gary',
+  WIPEOUT: 'Mt. Wipeout trial',
   POND: 'Ponds',
   BEAR: 'Bears',
   CHASM: 'Chasm',

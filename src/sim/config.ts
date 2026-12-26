@@ -16,6 +16,113 @@ export const TICK_MS = 1000 / 60;
 /** 10 px of world = 1 metre on the altimeter. */
 export const PX_PER_METRE = 10;
 
+export const WIPEOUT = {
+  /** How long a backward Gust holds the sled below the collision limit, in ms. */
+  brakeMs: 2050,
+  /** Minimum takeoff speed for the marked practice and snowboard ramps. */
+  rampSpeed: 11,
+  /** Minimum forward speed from a deliberate chair dismount. */
+  chairPush: 12.5,
+  /** Upward boost when leaving the chair before the cable snaps. */
+  chairLift: 15,
+  /** Minimum forward speed off the summit ramp. */
+  summitSpeed: 8,
+  /** Faith earned by sticking a snowboard trick. */
+  trickFaith: 10,
+  /** Extra angle forgiveness on casual snowboard landings, in radians. */
+  casualTolerance: 0.35,
+  /** Top horizontal speed on a sled or board. */
+  rideLimit: 14,
+  /** Rolling resistance as a fraction of speed per tick. */
+  rideDrag: 0.003,
+  /** Minimum speed Gary can push a stuck sled up to. */
+  pushOff: 4,
+  /** Speed above which a fence breaks the sled. */
+  wreckSpeed: 9.5,
+  /** Vertical landing speed that buckles the runners. */
+  wreckFall: 12.5,
+  /** Upward speed from a downhill ramp. */
+  rampLift: 7.5,
+  /** Airborne spin per unit of sideways gust. */
+  boardTorque: 0.007,
+  /** Maximum landing angle error in radians. */
+  boardTolerance: 0.72,
+  /** Snowball growth per pixel rolled. */
+  rollGrowth: 0.044,
+  /** Distance before a danger where Gary notices it, including at sled speed. */
+  warningDistance: 1150,
+  /** Fastest safe collision speed against a striped pine or rock. */
+  safeImpact: 6.8,
+  /** Time to escape a critically cracked snowball in milliseconds. */
+  crushMs: 1900,
+  /** Portion of the crossing completed when the chair cable breaks. */
+  snapAt: 0.8,
+  /** How much a kicker spins an airborne snowboard per tick. */
+  flipSpin: 0.044,
+  /** Angle past which a head-first board landing is lethal, in radians. */
+  headFirst: 1.45,
+  /** Speed of lateral floe drift in the lake. */
+  driftSpeed: 0.0018,
+  /** Safe speed to skim the broken river crust. */
+  skimSpeed: 7.5,
+  /** Radius where the snowball starts cracking. */
+  burstRadius: 79,
+  /** Radius needed to plough through a cabin. */
+  cabinRadius: 60,
+  /** Chair cable travel per tick. */
+  liftSpeed: 5,
+  /** Length of the hanging chair arm. */
+  liftArm: 130,
+  /** Fraction of the lift trip when Gary stands up. */
+  standAt: 0.52,
+  /** Minimum downward speed for shattering a floe. */
+  iceBreak: 10.5,
+  /** Time Gary can spend submerged before drowning. */
+  swimMs: 3200,
+  /** Time to rescue Gary from the avalanche edge. */
+  burialMs: 1300,
+  /** Walking speed multiplier in untouched powder. */
+  tunnelDrag: 0.65,
+  /** Time before a buried Gary gets another shot at a sled. */
+  remountMs: 750,
+  /** Fraction of normal drag retained when coasting. */
+  flatDrag: 0.55,
+  /** Fraction of uphill resistance retained. */
+  climbDrag: 0.75,
+  /** Forward speed where extra travel gusts start losing thrust. */
+  taperStart: 5,
+  /** Forward speed where extra travel gusts reach minimum thrust. */
+  taperEnd: 10,
+  /** Fraction of forward thrust retained at high speed. [0, 1] */
+  minThrust: 0.2,
+  /** Horizontal speed after a timed snowball exit. */
+  snowSpeed: 12.5,
+  /** Upward speed after a timed snowball exit. */
+  snowLift: 10,
+  /** Horizontal launch speed from the edge of a plume. */
+  steamSpeed: 11,
+  /** Upward speed from the edge of a plume. */
+  steamLift: 16,
+  /** Distance before a vent where the first rumble begins. */
+  approachPx: 580,
+  /** Impact protection after a successful launch in ms. */
+  launchGraceMs: 650,
+  /** Position of the final jump lip. */
+  jumpX: 10930,
+  /** Minimum approach speed to spring off the ski jump. */
+  jumpSpeed: 4,
+  /** Forward kick gained by extending his legs on the lip. */
+  jumpPush: 4,
+  /** Upward speed from the summit kicker at minimum approach speed. */
+  jumpLift: 19,
+  /** Distance where a successful Earth cap gives way under Gary. */
+  capReleasePx: 75,
+  /** Air distance past the lip for a summit reaction. */
+  jumpDistance: 180,
+  /** Duration of launch chatter in ms. */
+  reactionMs: 1100,
+};
+
 export const GARY = {
   /** Size of his walking body (restart to apply). The drawn human is taller than this. [10, 24] */
   radius: 16,
@@ -41,6 +148,10 @@ export const GARY = {
   gustScrambleSpeed: 6,
   /** After a brain-scrambling gust, how long he ignores what he was chasing. [0, 10000] */
   scrambleIgnoreMs: 2500,
+  /** How long Gary's boots yield to a gust before digging back in, in ms. [0, 800] */
+  gustYieldMs: 180,
+  /** How far behind him a non-threatening hazard can get before he stops U-turning for it. [60, 400] */
+  obsessBehindDropPx: 150,
   /** How long he kneels and prays after witnessing a miracle. [0, 5000] */
   prayMs: 1800,
   /** Walking into something for this long makes him hop. [50, 2000] */
@@ -1146,4 +1257,4 @@ export const SYNERGY = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { WIPEOUT, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

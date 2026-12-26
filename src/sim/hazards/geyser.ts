@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { GARY, GEYSER, POWERS, SYNERGY, TICK_MS } from '../config';
+import { GARY, GEYSER, POWERS, SYNERGY, TICK_MS, WIPEOUT } from '../config';
 import type { GeyserDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { LINES } from '../lines';
@@ -57,6 +57,8 @@ export class HotSpringGeyser implements Hazard {
   private pluggedBoulder: RollingBoulder | null = null;
   private pluggedAt = 0;
   private lastEruptCycle = -1;
+  private approachAt?: number;
+  private launched = false;
   private pausedMs = 0;
   /** Sky boulders already launched by this geyser, so a flying boulder is never re-grabbed on the next tick. */
   private poppedIds = new Set<number>();
@@ -187,13 +189,23 @@ export class HotSpringGeyser implements Hazard {
     const offset = this.def.phaseOffsetMs ?? 0;
 
     // Check if an Earth pillar is capping the vent.
-    this.capped = this.ctx.powers.pillars.some(
+    const cap = this.ctx.powers.pillars.find(
       (p) =>
         p.phase !== 'windup' &&
         p.h > 10 &&
         Math.abs(p.x - this.def.x) <= GEYSER.ventHalfWidth + POWERS.earth.width * 0.45,
     );
 
+    this.capped = !!cap;
+    // Let steam pressure settle for one cycle after the cap sinks so stepping over
+    // our own pillar cannot immediately send Gary back to the same vent.
+    const trialCap = this.def.onApproach || this.ctx.gary.trialPhysics;
+    if (trialCap && cap?.phase === 'hold' && Math.abs(this.ctx.gary.x - cap.x) < WIPEOUT.capReleasePx) {
+      this.ctx.powers.sinkPillar(cap.body);
+    }
+    if (trialCap && cap?.phase === 'sink') {
+      this.suppressedUntil = now + period;
+    }
     if (now < this.suppressedUntil) {
       this.phase = 'idle';
       this.phaseProgress = 0;
@@ -203,7 +215,14 @@ export class HotSpringGeyser implements Hazard {
     // Check if a Sky Boulder is plugging the vent for Cork Pop!
     this.checkCorkPlug(now);
 
-    const effectiveNow = now - this.pausedMs;
+    let effectiveNow = now - this.pausedMs;
+    if (this.def.onApproach) {
+      if (this.approachAt === undefined) {
+        if (this.ctx.gary.x < this.def.x - WIPEOUT.approachPx) return;
+        this.approachAt = effectiveNow;
+      }
+      effectiveNow = effectiveNow - this.approachAt + idle;
+    }
     const t = (((effectiveNow + offset) % period) + period) % period;
     const cycleIndex = Math.floor((effectiveNow + offset) / period);
     const prevPhase = this.phase;
@@ -212,6 +231,7 @@ export class HotSpringGeyser implements Hazard {
       this.phase = 'idle';
       this.phaseProgress = idle > 0 ? t / idle : 0;
     } else if (t < idle + telegraph) {
+      this.launched = false;
       this.phase = 'rumble';
       this.phaseProgress = (t - idle) / telegraph;
       if (prevPhase !== 'rumble' && !this.capped) {
@@ -332,7 +352,7 @@ export class HotSpringGeyser implements Hazard {
         if (progress >= 1) this.finishFountainRide(now);
       }
     } else if (g.alive && !g.inRespawnProtection(now) && this.inOuterPlume(g.x, g.y)) {
-      const inCore = this.overVent(g.x, g.y, GARY.radius * 0.45);
+      const inCore = !this.def.gentle && this.overVent(g.x, g.y, GARY.radius * 0.45);
       const fastPassing = g.body.velocity.x > GARY.walkSpeed * 1.9;
       if (inCore && !fastPassing && !this.ctx.won && g.trap === null && now - this.lastLaunchAt >= 480) {
         // Direct hit over the scalding core jet traps Gary atop the fountain column (dangerous if un-rescued).
@@ -351,9 +371,24 @@ export class HotSpringGeyser implements Hazard {
         Matter.Body.setVelocity(g.body, { x: carryVx, y: -GEYSER.launchVy * 0.72 });
         g.say(g.line(LINES.geyserRide), 1000, 'babble');
       } else {
+        if (g.trialPhysics && !this.launched && !inCore && !g.trap && !this.ctx.won) {
+          this.launched = true;
+          Matter.Body.setVelocity(g.body, {
+            x: Math.min(GARY.maxGroundSpeed, Math.max(g.body.velocity.x, WIPEOUT.steamSpeed)),
+            y: Math.min(g.body.velocity.y, -WIPEOUT.steamLift),
+          });
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + WIPEOUT.launchGraceMs);
+          if (g.target === this) {
+            g.target = null;
+            g.setState('wander', now);
+          }
+          g.trialLaunch('steam');
+        }
         // Useful lifting outer steam plume (or fast skim across): adds controllable lift while preserving horizontal speed!
         const vx = Math.min(GARY.maxGroundSpeed, Math.max(g.body.velocity.x, g.body.velocity.x + dir.x * GEYSER.outerLiftAccel * 1.25));
-        const vy = Math.max(-GEYSER.outerMaxVy, g.body.velocity.y + dir.y * GEYSER.outerLiftAccel);
+        const vy = this.launched && g.body.velocity.y < -GEYSER.outerMaxVy
+          ? g.body.velocity.y
+          : Math.max(-GEYSER.outerMaxVy, g.body.velocity.y + dir.y * GEYSER.outerLiftAccel);
         Matter.Body.setVelocity(g.body, { x: vx, y: vy });
         g.lastGroundAt = -1e9;
         g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 240);
@@ -383,6 +418,8 @@ export class HotSpringGeyser implements Hazard {
     this.lastLaunchAt = -1e9;
     this.suppressedUntil = 0;
     this.lastEruptCycle = -1;
+    this.approachAt = undefined;
+    this.launched = false;
     this.pausedMs = 0;
     this.poppedIds.clear();
   }

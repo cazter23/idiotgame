@@ -109,6 +109,13 @@ export const LINES = {
   /** Muffled shouting while rolled inside a Growing Snowball. */
   snowballTrapped: ['mffph!! cold!!', 'too much snow!!', 'rolling!! rolling!!', 'i am a snowball!!'],
   /** Balancing wildly atop an erupting Hot-Spring Geyser plume. */
+  crackingSnow: ['crunchy floor!!', 'i think it likes me', 'the snow is clapping!!'],
+  trial: {
+    snow: ['i am a snowball now', 'look no legs!!'],
+    steam: ['the mountain sneezed', 'warm elevator!!'],
+    nimbus: ['again again AGAIN', 'i meant to do that'],
+    jump: ['i can see my lodge!!', 'where did my legs go'],
+  },
   geyserRide: ['WHOA FOUNTAIN!!', 'tall water!!', 'so high!!', 'wobbly jet!!'],
   /** Snagged by a Chomper Plant vine tongue in a tug-of-war. */
   chomperTug: ['HEY MY PACK!!', 'bad salad!! let go!!', 'not a snack!!', 'hey!! my beanie!!'],
@@ -251,6 +258,16 @@ export const CAUSES = {
   flattened: ['Flattened by a boulder.', 'Rolled over by a rock.', 'Stood in the way of a boulder.'],
   snowballed: ['Rolled into a snowman.', 'Packed into a giant snowball.', 'Became the core of an avalanche.'],
   snowballCaught: ['Tried to hug a giant snowball.', 'Embraced a snowball. The snowball grew.', 'Wanted a snowman. Became one.'],
+  snowballPatch: [
+    'Rode a runaway snowball straight into disaster.',
+    'Forgot to bail off the giant rolling snowball.',
+    'Turned a loose-snow unicycle into a full-body cast.',
+  ],
+  avalanche: [
+    'Lost a footrace to an entire mountainside of snow.',
+    'Buried under an avalanche while trying to surf it.',
+    'Became the filling in a glacier-sized snow sandwich.',
+  ],
   fell: ['Fell. Hard.', 'Met the ground at speed.', 'Discovered gravity.'],
   zapped: [
     'Reached for the lightning. It reached back.',

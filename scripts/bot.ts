@@ -2,6 +2,8 @@
 // locks onto something, then uses the obvious save for that hazard. Run it after changing tuning
 // numbers to see how a full climb plays out.
 //
+//   npm run bot -- 600 5 --level=mt-wipeout --trial=full --report --route
+//   npm run bot -- 600 1 --level=mt-wipeout --trial=full --mode=sprint --canonical --lift=145
 //   npm run bot                                10 runs, 600 ms reactions
 //   npm run bot -- 900 20                      20 runs, 900 ms reactions (a slower player)
 //   npm run bot -- 600 10 BOULDERS.lureRadius=450 POWERS.earth.windupMs=250
@@ -10,9 +12,10 @@
 //
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
+import { resort } from '../src/sim/levels/resort';
 import type Matter from 'matter-js';
 import { Sim } from '../src/sim/sim';
-import { DEFAULT_LEVEL_ID, LEVELS, type GameMode } from '../src/sim/level';
+import { buildLevel, DEFAULT_LEVEL_ID, LEVELS, parseTrial, type GameMode } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
 import {
   Avalanche,
@@ -46,14 +49,20 @@ const verbose = args.includes('-v');
 /** --report: print detailed notice, repeat-notice, stationary-notice and stall metrics. */
 const report = args.includes('--report');
 /** --momentum: active speedrun strategy using real Tailwind gusts, Alley-Oop launches, and early skips (normal Faith, no cheats). */
-const momentum = args.includes('--momentum');
+const route = args.includes('--route');
+const momentum = args.includes('--momentum') || route;
 function readFlag(name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`--${name}=`));
   if (eq) return eq.slice(name.length + 3);
   const idx = args.indexOf(`--${name}`);
   return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : undefined;
 }
+const trial = parseTrial(readFlag('trial'));
+if (readFlag('trial') && !trial) throw new Error('Choose --trial=physics, --trial=layout or --trial=full.');
+const fixedLift = Number(readFlag('lift') ?? 0);
+if (!Number.isFinite(fixedLift) || (fixedLift && momentum)) throw new Error('Use a numeric --lift without --route or --momentum.');
 const levelId = readFlag('level') ?? DEFAULT_LEVEL_ID;
+if (trial && levelId !== 'mt-wipeout') throw new Error('Trials require --level=mt-wipeout.');
 const mode: GameMode = readFlag('mode') === 'sprint' ? 'sprint' : 'casual';
 const loadoutFlag = readFlag('loadout');
 const entry = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
@@ -67,7 +76,7 @@ const hasTether = loadout.includes('tether');
 const hasChrono = loadout.includes('chrono');
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
-const flagValues = new Set<string>([readFlag('level') ?? '', readFlag('mode') ?? '', loadoutFlag ?? ''].filter(Boolean));
+const flagValues = new Set<string>([trial ?? '', readFlag('lift') ?? '', readFlag('level') ?? '', readFlag('mode') ?? '', loadoutFlag ?? ''].filter(Boolean));
 const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-') && !flagValues.has(a));
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
@@ -97,6 +106,11 @@ function skyRockTicks() {
 const rockTicks = skyRockTicks();
 
 interface Result {
+  casts: number;
+  gusts: number;
+  travel: number;
+  shouts: number;
+  launches: string[];
   seed: number;
   won: boolean;
   seconds: number;
@@ -117,6 +131,7 @@ interface Result {
 
 function zoneOf(sim: Sim, x: number) {
   const l = sim.level;
+  if (l.resort) return l.signs?.filter(sign => sign.x <= x).at(-1)?.text ?? 'Lodge';
   const zones: { label: string; toX: number }[] = [
     ...l.ponds.map((p, i) => ({ label: `pond ${i + 1}`, toX: p.x2 + 150 })),
     ...l.bears.map((b, i) => ({ label: `bear ${i + 1}`, toX: b.maxX + 250 })),
@@ -145,8 +160,9 @@ function zoneOf(sim: Sim, x: number) {
 }
 
 function play(seed: number): Result {
-  const sim = new Sim({ levelId, seed, loadout, mode });
+  const sim = new Sim({ levelId, trial, seed, loadout, mode });
   const r: Result = {
+    casts: 0, gusts: 0, travel: 0, shouts: 0, launches: [],
     seed,
     won: false,
     seconds: 0,
@@ -223,6 +239,8 @@ function play(seed: number): Result {
     }
     wasAlive = g.alive;
     for (const e of sim.drainEvents()) {
+      if (e.type === 'garySpeak' && e.cue === 'lure') r.shouts++;
+      if (e.type === 'trialLaunch') r.launches.push(e.kind);
       if (e.type === 'death') {
         r.deaths[e.kind] = (r.deaths[e.kind] ?? 0) + 1;
         const z = zoneOf(sim, e.x);
@@ -251,6 +269,54 @@ function play(seed: number): Result {
     }
     const now = sim.now;
 
+    // Repeat one fixed swipe every 1.5 seconds with no hazard awareness.
+    if (fixedLift) {
+      if (i % 90 === 0 && sim.powers.energy >= 24.8) {
+        const before = sim.casts.get('gust');
+        sim.powers.gust(g.x - 45, g.y + 10, g.x + 175, g.y + 10 - fixedLift);
+        if (sim.casts.get('gust') !== before) r.travel++;
+      }
+      continue;
+    }
+
+    // Read the resort cues before the generic travel strategy spends the next rescue Gust.
+    const winter = sim.winter;
+    if (winter && (g.x >= resort.avalancheEndX || (!g.target && !g.trap))) {
+      if (now - lastActAt < reactionMs) continue;
+      const rock = resort.rocks[0];
+      const backflip = resort.boardFlips[1].x;
+      const ahead = g.x + g.body.velocity.x * reactionMs / TICK_MS;
+      let swipe: [number, number] | undefined;
+      if ((winter.submerged && winter.submerged >= reactionMs) || winter.wave?.burial) swipe = [95, -190];
+      else if (winter.ride === 'sled' && g.x > resort.trees[0] && g.x < rock && ahead > rock - 120) swipe = [-200, 0];
+      else if (winter.ride === 'ball' && winter.crushing >= reactionMs / TUNING.WIPEOUT.crushMs) swipe = [40, -180];
+      else if (winter.ride === 'chair' && winter.standing && winter.cableStress > .5) swipe = [70, -180];
+      else if (winter.ride === 'board' && g.x > backflip && g.x < resort.backflipLanding && winter.angle < -.45) swipe = [180, 0];
+      else if (!winter.ride && g.x > resort.escapeRamp - 100 && g.x < resort.escapeRamp + 50) swipe = [180, -175];
+      else if (winter.chase && g.x > resort.bridgeGapX && g.x < resort.river.x && g.body.velocity.x < 4) swipe = [185, -30];
+      if (swipe) {
+        sim.powers.gust(g.x, g.y, g.x + swipe[0], g.y + swipe[1]);
+        lastActAt = now;
+      }
+      continue;
+    }
+
+    // Set a cloud just ahead of a falling skier, then push off the rebound.
+    if (route && !g.trap && !g.grounded(now) && now - lastActAt >= 180) {
+      const v = g.body.velocity;
+      if (now - g.lastNimbusBounceAt < 500 && sim.powers.energy >= 25) {
+        sim.powers.gust(g.x - 45, g.y + 10, g.x + 65, g.y - 18);
+        lastActAt = now;
+        continue;
+      }
+      if (hasNimbus && sim.slopeAt(g.x) < -0.25 && now - lastActAt >= 600 && sim.powers.energy >= 45 &&
+          v.x > 4 && v.x < 10 && v.y > 2 && g.y + 240 > sim.terrain.heightAt(g.x) && g.y + 65 < sim.terrain.heightAt(g.x + v.x * 8)) {
+        sim.powers.summonNimbus(g.x + v.x * 8, g.y + 55);
+        lastActAt = now;
+        continue;
+      }
+    }
+
     // Momentum strategy: proactive Tailwind gusts and Alley-Oop bounces on open stretches
     // (only when no imminent hazard ahead requires a defensive answer).
     if (
@@ -259,6 +325,7 @@ function play(seed: number): Result {
       !g.inWater &&
       !g.inQuicksand &&
       g.state === 'wander' &&
+      (!route || (!g.onIce && g.body.velocity.x < 4.5)) &&
       now - lastActAt >= 680 &&
       sim.powers.energy >= 62
     ) {
@@ -271,8 +338,10 @@ function play(seed: number): Result {
       );
       const slope = sim.slopeAt(g.x);
       if (!imminent && g.grounded(now) && g.body.velocity.x < 5.6 && slope > -0.45) {
-        const upLift = slope < -0.15 ? -55 : g.onIce ? -25 : -42;
+        const before = sim.casts.get('gust');
+        const upLift = route ? -135 : slope < -0.15 ? -55 : g.onIce ? -25 : -42;
         sim.powers.gust(g.x - 45, g.y + 12, g.x + 175, g.y + upLift);
+        if (sim.casts.get('gust') !== before) r.travel++;
         lastActAt = now;
         continue;
       }
@@ -331,7 +400,7 @@ function play(seed: number): Result {
         lastActAt = now;
         continue;
       }
-      if (g.trap.kind === 'snowballRide' && g.trap.progress >= 0.42) {
+      if (g.trap.kind === 'snowballRide' && g.trap.progress >= (route ? 0.32 : 0.42)) {
         // Tangential forward Gust bailout off the Growing Snowball ride!
         sim.powers.gust(g.x - 50, g.y + 15, g.x + 210, g.y - 105);
         lastActAt = now;
@@ -597,7 +666,7 @@ function play(seed: number): Result {
       }
       case 'geyser': {
         const geyser = lock as HotSpringGeyser;
-        if (geyser.phase === 'idle') break;
+        if (route || geyser.phase === 'idle') break;
         const capped = sim.powers.pillars.some(
           (p) => p.phase !== 'sink' && Math.abs(p.x - geyser.x) <= 45,
         );
@@ -836,7 +905,9 @@ function play(seed: number): Result {
       }
     }
   }
-  r.seconds = Math.round(sim.now / 1000);
+  r.casts = [...sim.casts.values()].reduce((a, b) => a + b, 0);
+  r.gusts = sim.casts.get('gust') ?? 0;
+  r.seconds = Number((sim.now / 1000).toFixed(2));
   r.uniqueNoticed = noticedIds.size;
   r.noticeStationarySec = Number(((noticeStationaryTicks * TICK_MS) / 1000).toFixed(2));
   r.longestStallSec = Number(((maxStallTicks * TICK_MS) / 1000).toFixed(2));
@@ -844,7 +915,8 @@ function play(seed: number): Result {
   return r;
 }
 
-const results = [...Array(runs)].map((_, i) => play(i + 1));
+const firstSeed = args.includes('--canonical') ? buildLevel(levelId).sprint?.seed ?? 1 : 1;
+const results = [...Array(runs)].map((_, i) => play(firstSeed + i));
 const won = results.filter((r) => r.won);
 const sum = (f: (r: Result) => number) => results.reduce((a, r) => a + f(r), 0);
 const deaths: Record<string, number> = {};
@@ -860,7 +932,7 @@ const fmt = (o: Record<string, number>) =>
     .join(', ') || 'none';
 
 console.log(
-  `[${levelId}${mode === 'sprint' ? ' sprint' : ''}${momentum ? ' momentum' : ''} · ${loadout.join('+')}] ${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
+  `[${levelId}${mode === 'sprint' ? ' sprint' : ''}${fixedLift ? ' fixed lift ' + fixedLift : route ? ' route' : momentum ? ' momentum' : ''} · ${loadout.join('+')}] ${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
 );
 console.log(`  reached the sun: ${won.length}/${runs}` + (won.length ? `, median ${won.map((r) => r.seconds).sort((a, b) => a - b)[Math.floor(won.length / 2)]} s` : ''));
 console.log(`  deaths per run: ${(sum((r) => Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0)) / runs).toFixed(1)}`);
@@ -868,13 +940,16 @@ console.log(`  where he dies (per run): ${fmt(where)}`);
 console.log(`  how he dies (per run): ${fmt(deaths)}`);
 console.log(`  shrines per run: ${(sum((r) => r.shrines) / runs).toFixed(1)}   powers refused (no Faith) per run: ${(sum((r) => r.denied) / runs).toFixed(1)}`);
 if (report) {
+  for (const r of results) {
+    console.log(`  [${trial ?? 'baseline'}] seed ${r.seed}: casts=${r.casts} gusts=${r.gusts} travel=${r.travel} shouts=${r.shouts} launches=${r.launches.join(',') || '-'}`);
+  }
   const avgNotices = (sum((r) => r.noticesTotal) / runs).toFixed(1);
   const avgUnique = (sum((r) => r.uniqueNoticed) / runs).toFixed(1);
   const avgRepeats = (sum((r) => r.repeatNotices) / runs).toFixed(1);
   const avgStat = (sum((r) => r.noticeStationarySec) / runs).toFixed(2);
   const worstStall = results.reduce((a, b) => (b.longestStallSec > a.longestStallSec ? b : a), results[0]);
   console.log(
-    `  [report] notices/run: ${avgNotices} (unique ${avgUnique}, repeat ${avgRepeats}) | stationary-in-notice: ${avgStat}s | worst stall: ${worstStall.longestStallSec}s @ x=${worstStall.longestStallX} (${zoneOf(new Sim({ levelId, seed: 1 }), worstStall.longestStallX)})`,
+    `  [report] notices/run: ${avgNotices} (unique ${avgUnique}, repeat ${avgRepeats}) | stationary-in-notice: ${avgStat}s | worst stall: ${worstStall.longestStallSec}s @ x=${worstStall.longestStallX} (${zoneOf(new Sim({ levelId, trial, seed: 1 }), worstStall.longestStallX)})`,
   );
   for (const r of results) {
     const deathTotal = Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0);

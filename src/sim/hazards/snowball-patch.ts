@@ -1,5 +1,5 @@
 import Matter from 'matter-js';
-import { GARY, POWERS, SNOWBALL, TICK_MS } from '../config';
+import { GARY, POWERS, SNOWBALL, TICK_MS, WIPEOUT } from '../config';
 import type { Pt, SnowballPatchDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
@@ -116,6 +116,7 @@ export class SnowballPatch implements Hazard {
   /** Eject Gary tangentially off the rolling snowball with his accumulated forward momentum! */
   bailOut(now: number, boostVx = 0, launchVy = -6.8, touchKind: PowerKind | null = 'gust'): void {
     if (this.state !== 'riding') return;
+    const timed = this.ctx.gary.trialPhysics && touchKind !== null && this.wobbling;
     this.state = 'resolved';
     this.passed = true;
     const g = this.ctx.gary;
@@ -125,7 +126,14 @@ export class SnowballPatch implements Hazard {
       const exitY = Math.min(this.ballY - this.radius - GARY.radius * 0.6, this.ctx.terrain.heightAt(exitX) - GARY.radius - 12);
       Matter.Body.setPosition(g.body, { x: exitX, y: exitY });
       const carryVx = Math.min(GARY.maxGroundSpeed, Math.max(this.vx * 1.12 + boostVx, 5.8));
-      Matter.Body.setVelocity(g.body, { x: carryVx, y: launchVy });
+      if (timed) {
+        g.trialLaunch('snow');
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + WIPEOUT.launchGraceMs);
+      }
+      Matter.Body.setVelocity(g.body, {
+        x: timed ? Math.min(GARY.maxGroundSpeed, Math.max(carryVx, WIPEOUT.snowSpeed)) : carryVx,
+        y: timed ? Math.min(launchVy, -WIPEOUT.snowLift) : launchVy,
+      });
       g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
       g.lastGroundAt = -1e9;
       if (g.target === this) g.target = null;
@@ -134,7 +142,7 @@ export class SnowballPatch implements Hazard {
         g.lastGodTouchAt = now;
         g.lastGodTouchKind = touchKind;
       }
-      g.say(g.line(LINES.snowballBailout), 1100, 'thanks');
+      if (!timed) g.say(g.line(LINES.snowballBailout), 1100, 'thanks');
     }
     this.ctx.emit({ type: 'snowballBailout', x: this.ballX, y: this.ballY });
     this.ctx.emit({ type: 'snowballSmash', x: this.ballX, y: this.ballY, r: this.radius });
@@ -278,7 +286,7 @@ export class SnowballPatch implements Hazard {
       if (this.wobbleProgress >= 1) {
         this.state = 'resolved';
         g.clearTrap();
-        this.ctx.killGary(g.line(CAUSES.snowballed), 'snowballed');
+        this.ctx.killGary(g.line(CAUSES.snowballPatch), 'snowballed');
         this.ctx.emit({ type: 'snowballSmash', x: this.ballX, y: this.ballY, r: this.radius });
       }
     } else if (g.trap?.hazardId === this.id) {

@@ -1,3 +1,4 @@
+import { WinterView } from './winter-view';
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, TetherSkinId } from '../sim/citations';
@@ -82,6 +83,7 @@ export class Renderer {
   private reducedMotion = false;
   private quality: QualityLevel = 'high';
   private world: WorldView;
+  private winter = new WinterView(this.scene);
   private gary: GaryView;
   private ghost: GhostView;
   private fx: Fx;
@@ -351,6 +353,7 @@ export class Renderer {
     this.world.update(0, this.t, 1);
     this.midground.update(0, this.t);
     this.gary.update(sim, 0, false, 1);
+    this.winter.update(sim, this.gary.rig, false);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
     this.camera.lookAt(this.camTarget.x, this.camTarget.y, 0);
@@ -501,12 +504,28 @@ export class Renderer {
 
   private desiredLookAheadY(): number {
     const g = this.sim.gary;
-    if (this.sim.won || this.sim.ragdoll || !g.alive || this.reducedMotion) return 0;
+    if (this.sim.won || this.sim.ragdoll || !g.alive) return 0;
+    let bias = 0;
+    // Hazard-aware vertical framing so overhead storm clouds and chasm coins/spikes stay inside HUD-safe bounds.
+    const nearStorm = this.sim.level.storms.some((s) => Math.abs(g.x - s.x) < 260);
+    if (nearStorm) {
+      bias = 1.2;
+    } else if (this.sim.level.chasms.some((c) => g.x > c.x1 - 240 && g.x < c.x2 + 60)) {
+      bias = -0.95;
+    }
+    if (this.reducedMotion) return bias;
     const vy = g.body.velocity.y;
     // Sim y is down, Three.js y is up: falling fast looks downward (-y) to frame the landing, rising looks slightly up.
-    if (vy > 3.2) return -Math.min(2.1, ((vy - 3.2) / 8) * 2.1);
-    if (vy < -4.2) return Math.min(1.4, ((-vy - 4.2) / 9) * 1.4);
-    return 0;
+    if (vy > 3.2) return Math.min(bias, -Math.min(2.1, ((vy - 3.2) / 8) * 2.1));
+    if (vy < -4.2) return Math.max(bias, Math.min(1.4, ((-vy - 4.2) / 9) * 1.4));
+    return bias;
+  }
+
+  private frameTrial(target: THREE.Vector3, focusX = toX(this.sim.focus.x)) {
+    if (!this.sim.level.trial && !this.sim.winter) return;
+    const dist = CAM_DIST + this.camDistOffset;
+    const halfWidth = dist * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
+    target.x = THREE.MathUtils.clamp(target.x, focusX - halfWidth * 0.45, focusX + halfWidth * 0.5);
   }
 
   private desiredTarget(out: THREE.Vector3, followWalk = false) {
@@ -526,6 +545,7 @@ export class Renderer {
     this.camDistOffset = 0;
     this.camPunch = 0;
     this.desiredTarget(this.camTarget);
+    this.frameTrial(this.camTarget);
   }
 
   /** Jump the camera straight to its current focus (used after debug warps/teleports). */
@@ -549,6 +569,7 @@ export class Renderer {
     this.world.update(dt, this.t, title ? 1 : alpha);
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
+    this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
@@ -571,14 +592,22 @@ export class Renderer {
       : !title && !this.reducedMotion
         ? Math.min(1, Math.max(0, (speed - 2.4) / 7.0)) * 3.4
         : 0;
-    this.camDistOffset += (wantDist - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    const winterPullback = !title && !this.reducedMotion && sim.winter
+      ? sim.winter.chase ? 7 : sim.winter.crossing ? 6 : 0
+      : 0;
+    this.camDistOffset += (wantDist + winterPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(this.wantVec, !title);
+    if (winterPullback && sim.winter?.chase) want.x -= 2.4;
     const followRate = speed > 4.5 ? 5.2 : 3.6;
     const k = 1 - Math.exp(-dt * followRate);
     this.camTarget.lerp(want, k);
+    const focusX = !title && !this.sim.ragdoll && !this.sim.gary.inWater
+      ? this.gary.rig.root.position.x
+      : toX(this.sim.focus.x);
+    this.frameTrial(this.camTarget, focusX);
     this.ambient.update(this.camTarget, dt, this.t, sim.wind);
     const shake = this.fx.shake;
     const sx = shake ? (Math.random() - 0.5) * shake : 0;

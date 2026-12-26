@@ -64,14 +64,25 @@ export class Terrain {
       const len = Math.hypot(dx, dy);
       if (len < 1) continue;
       const isIce = Math.abs(dx) >= 1 && this.isIceAt((a.x + b.x) / 2);
+      const isVertWall = Math.abs(dx) < 2 && Math.abs(dy) > 40;
+      const thick = isVertWall ? 12 : THICKNESS;
+      // Trim the upper end of vertical ravine walls so thick slabs never poke above an uphill kicker lip.
+      const ax = a.x;
+      const ay = isVertWall && dy > 0 ? a.y + 14 : a.y;
+      const bx = b.x;
+      const by = isVertWall && dy < 0 ? b.y + 14 : b.y;
+      const sdx = bx - ax;
+      const sdy = by - ay;
+      const slen = Math.hypot(sdx, sdy);
+      if (slen < 1) continue;
       // Normal pointing into the ground (rotate the direction +90° in screen space).
-      const nx = -dy / len;
-      const ny = dx / len;
-      const cx = (a.x + b.x) / 2 + (nx * THICKNESS) / 2;
-      const cy = (a.y + b.y) / 2 + (ny * THICKNESS) / 2;
-      const body = Matter.Bodies.rectangle(cx, cy, len + 6, THICKNESS, {
+      const nx = -sdy / slen;
+      const ny = sdx / slen;
+      const cx = (ax + bx) / 2 + (nx * thick) / 2;
+      const cy = (ay + by) / 2 + (ny * thick) / 2;
+      const body = Matter.Bodies.rectangle(cx, cy, isVertWall ? slen : slen + 6, thick, {
         isStatic: true,
-        angle: Math.atan2(dy, dx),
+        angle: Math.atan2(sdy, sdx),
         friction: 0.9,
         label: isIce ? 'ice' : 'ground',
       });

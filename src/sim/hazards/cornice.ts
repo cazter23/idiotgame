@@ -1,7 +1,8 @@
 import Matter from 'matter-js';
-import { CAT, CORNICE, GARY, POWERS, TICK_MS } from '../config';
+import { CAT, CORNICE, GARY, POWERS, TICK_MS, WIPEOUT } from '../config';
 import type { CorniceDef, Pt } from '../level';
 import type { Gary } from '../gary';
+import { LINES } from '../lines';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 export type CorniceState = 'intact' | 'cracking' | 'fallen';
@@ -145,6 +146,7 @@ export class Cornice implements Hazard {
       this.body.collisionFilter.mask = 0xffffffff;
       if (garyOnSpan && !this.propped) {
         this.state = 'cracking';
+        if (g.trialPhysics && !g.target) g.say(g.line(LINES.crackingSnow), WIPEOUT.reactionMs, 'startled');
         this.stateAt = now;
         this.pausedMs = 0;
         this.crackProgress = 0;

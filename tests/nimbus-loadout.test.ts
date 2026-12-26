@@ -612,7 +612,7 @@ test('TutorialState auto-skips memos for unequipped Spot powers and completes Ni
 
 // ------------------------------------------------------------------ Phase 3: Mt. Wipeout & Glacier-Aurora
 
-test('Mt. Wipeout is registered with glacier-aurora snow from x=0, 4 Sprint splits, and valid case file', () => {
+test('Mt. Wipeout registers the snowy resort with Sprint splits covering the climb', () => {
   const entry = LEVELS.find((l) => l.id === 'mt-wipeout');
   assert.ok(entry, 'mt-wipeout must be registered in LEVELS');
   assert.equal(entry.posterTheme, 'glacier');
@@ -620,11 +620,10 @@ test('Mt. Wipeout is registered with glacier-aurora snow from x=0, 4 Sprint spli
 
   const def = entry.build();
   assert.equal(def.visualTheme, 'glacier-aurora');
-  assert.equal(def.sprint?.splits?.length, 4);
-  assert.ok((def.snowballPatches?.length ?? 0) >= 2);
-  assert.ok((def.avalanches?.length ?? 0) >= 1);
-  assert.ok((def.cornices?.length ?? 0) >= 2);
-  assert.ok((def.geysers?.length ?? 0) >= 3);
+  assert.ok(new Sim({ level: def, seed: SEED }).winter);
+  assert.equal(def.sprint?.splits?.at(-1)?.x, def.summitX);
+  assert.ok(def.avalanches?.some(a => a.runoutX < def.summitX));
+  assert.ok(def.geysers?.some(g => g.gentle));
 
   const biomes = new BiomeMap(def.biomes, def.visualTheme);
   assert.equal(biomes.isSnowy(0), true, 'glacier-aurora should be snowy from x = 0');

@@ -14,6 +14,7 @@ import {
   SPRINT,
   SYNERGY,
   WIND,
+  WIPEOUT,
 } from './config';
 import type { Gary } from './gary';
 import type { Bear } from './hazards/bear';
@@ -418,6 +419,7 @@ export function resolveGust(
   const radius = POWERS.gust.radius;
   const g = ctx.gary;
   const garyMass = g.body.mass;
+  const approachVx = g.body.velocity.x;
   const preVy = g.body.velocity.y;
   const wasAirborne = !g.grounded(now) && !g.inWater;
   const wasOnIce = g.onIce || now - g.lastIceAt < 180;
@@ -441,7 +443,17 @@ export function resolveGust(
     const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (hazard?.gustPush ?? 1));
     const dv = s * falloff * massFactor;
     const v = body.velocity;
-    Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
+    // Taper only Gary's travel impulse. The same gust may still need to stop a projectile.
+    let thrust = 1;
+    if (body === g.body && g.trialPhysics && !ctx.won && dx >= SPRINT.tailwindMinDx &&
+        !g.trap && !featherCatch && preVy < FEATHER.minFallSpeed &&
+        now - g.lastNimbusBounceAt > POWERS.nimbus.alleyOopWindowMs &&
+        !ctx.hazards.some(h => !h.removed && h.threatens?.(g))) {
+      const span = Math.max(Number.EPSILON, WIPEOUT.taperEnd - WIPEOUT.taperStart);
+      const fraction = Math.max(0, Math.min(1, (approachVx - WIPEOUT.taperStart) / span));
+      thrust -= fraction * (1 - WIPEOUT.minThrust);
+    }
+    Matter.Body.setVelocity(body, { x: v.x + dx * dv * thrust, y: v.y + dy * dv });
     if (body === g.body) {
       const wasCleanTrapKind =
         g.trap !== null &&
@@ -457,6 +469,7 @@ export function resolveGust(
       const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
       g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.gust.impactGraceMs);
       g.waterGraceUntil = now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs);
+      if (dv >= 1.8) g.gustYieldUntil = Math.max(g.gustYieldUntil, now + GARY.gustYieldMs);
       g.lastGodTouchAt = now;
       g.lastGodTouchKind = 'gust';
       g.lastGroundAt = -1e9;
@@ -470,8 +483,9 @@ export function resolveGust(
         g.state !== 'dazed' &&
         g.state !== 'dead';
       if (surfStart) {
-        if (g.body.velocity.x > SKILL.surfMaxSpeed) {
-          Matter.Body.setVelocity(g.body, { x: SKILL.surfMaxSpeed, y: g.body.velocity.y });
+        const surfCap = g.trialPhysics ? Math.max(approachVx, SKILL.surfMaxSpeed) : SKILL.surfMaxSpeed;
+        if (g.body.velocity.x > surfCap) {
+          Matter.Body.setVelocity(g.body, { x: surfCap, y: g.body.velocity.y });
         }
         if (Math.abs(dy) <= 0.35) {
           g.lastIceAt = now;
@@ -539,6 +553,8 @@ export function resolveGust(
       if (!featherCatch && !alleyOop && !slingshot && !cleanTrapRelease && dv > dazeThreshold) {
         dazedByGust = true;
         g.daze(now, dv > GARY.gustScrambleSpeed);
+      } else if (!(g.trialPhysics && forwardPush) && !dazedByGust && dv > GARY.gustScrambleSpeed && (g.state === 'notice' || g.state === 'obsess') && g.target) {
+        g.loseInterest(now, g.line(LINES.scrambled), GARY.scrambleIgnoreMs, 'scrambled');
       }
       if (tailwind && !alleyOop && !slingshot && !dazedByGust && g.state !== 'dazed') {
         if (now - ctx.synergyCooldowns.lastTailwindZealAt >= POWERS.gust.cooldownMs) {
@@ -675,9 +691,13 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
   g.interruptPray(now);
   pad.bouncedAt.set(g.body, now);
   pad.lastBounceAt = now;
-  const nextVx = wasSurfing
+  let nextVx = wasSurfing
     ? Math.max(preVx * cfg.surfLaunchMult, cfg.forwardBias + 3.0)
     : Math.max(preVx * 0.55, 0) + cfg.forwardBias;
+  if (g.trialPhysics && !ctx.won && preVy > 0 && preVx >= WIPEOUT.taperStart) {
+    nextVx = Math.max(nextVx, preVx);
+    g.trialLaunch('nimbus');
+  }
   const upVel = ctx.won ? cfg.upVel * 1.16 : cfg.upVel;
   Matter.Body.setVelocity(g.body, { x: nextVx, y: -upVel });
 

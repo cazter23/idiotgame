@@ -14,6 +14,7 @@ export interface Ctx {
   readonly now: number;
   readonly won?: boolean;
   readonly world: Matter.World;
+  readonly level: LevelDef;
   gary: Gary;
   terrain: Terrain;
   readonly powers: GodPowers;

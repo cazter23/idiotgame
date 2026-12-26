@@ -420,6 +420,8 @@ export class Hud {
           this.pendingCallouts.push({ text: `CLUTCH! +${e.refund}`, tone: 'gold', x: e.x, y: e.y });
           break;
         case 'iceSurf':
+          // Resort ramps use the spray effect while Gary announces the trick.
+          if (sim?.winter?.ride) break;
           this.pendingCallouts.push({ text: 'ICE SURF!', tone: 'sky', x: e.x, y: e.y });
           break;
         case 'surfBrake':
@@ -624,7 +626,10 @@ export class Hud {
     } else {
       this.ascentGhost.hidden = true;
     }
-    const altitude = `${sim.altitude.toFixed(0)} m`;
+    const wave = sim.winter?.wave;
+    const altitude = sim.winter?.guidance || (sim.winter?.chase && wave
+      ? `❄ ${Math.max(0, Math.round((sim.gary.x - wave.frontX) / 10))} m behind`
+      : `${sim.altitude.toFixed(0)} m`);
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;
     const stats = `Deaths ${sim.deaths}` + (sim.shrines.length ? ` · Shrines ${sim.shrines.length}` : '');
     if (this.stats.textContent !== stats) this.stats.textContent = stats;

@@ -1,3 +1,4 @@
+import { buildResort, RESORT_CASE, RESORT_SPRINT } from './resort';
 import type {
   AvalancheDef,
   CaseFileDef,
@@ -13,6 +14,7 @@ import type {
   SnowballPatchDef,
   SprintTargets,
   TutorialStepDef,
+  WipeoutTrial,
 } from '../level';
 import type { PowerKind } from '../powers';
 
@@ -91,7 +93,9 @@ const INTRO_MEMOS: TutorialStepDef[] = [
   },
 ];
 
-export function buildMtWipeoutLevel(): LevelDef {
+export function buildMtWipeoutLevel(trial?: WipeoutTrial): LevelDef {
+  if (!trial) return buildResort(MT_WIPEOUT_LEVEL);
+  const layout = trial === 'full' || trial === 'layout';
   const surface: Pt[] = [];
   let x = -400;
   let y = 3600;
@@ -232,7 +236,38 @@ export function buildMtWipeoutLevel(): LevelDef {
   at(12960, 3045);
   at(12960, 2340);
 
+  if (layout) {
+    // Keep both lines walkable. The lower catches feed the next attempt without a climb back.
+    const heights = new Map([
+      [640, 3790], [1080, 3990], [1340, 4040], [1520, 3970],
+      [3720, 4460], [4180, 4590], [4620, 4540], [5040, 4370],
+      [7420, 4430], [7860, 4225], [8320, 3990], [8760, 3760],
+      [9180, 3520], [9520, 3320], [10680, 3570], [10960, 3610], [11220, 3380],
+    ]);
+    for (const point of surface) point.y = heights.get(point.x) ?? point.y;
+    platforms.splice(0, platforms.length,
+      { x1: 1750, x2: 2220, y: 3910, style: 'ice' },
+      { x1: 5880, x2: 6550, y: 4310, style: 'ice' },
+      { x1: 7390, x2: 7800, y: 4180, style: 'ice' },
+      { x1: 8170, x2: 8590, y: 3800, style: 'ice' },
+      { x1: 9080, x2: 9490, y: 3330, style: 'ice' },
+    );
+    snowballPatches[0] = { x: 2320, runoutX: 3180, growthPerPx: 0.042 };
+    snowballPatches[1] = { x: 8620, runoutX: 9120, growthPerPx: 0.048 };
+    avalanches[0].ridgeX = 5450;
+    iceZones[1].x2 = 4480;
+    iceZones[iceZones.length - 1].x2 = 10930;
+    geysers.forEach((vent, i) => {
+      vent.onApproach = true;
+      vent.angleDeg = [24, 26, 28][i];
+      vent.outerHalfWidth = [88, 76, 70][i];
+      vent.periodMs = 3900;
+      vent.phaseOffsetMs = 0;
+    });
+  }
+
   return {
+    ...(trial && { trial }),
     id: MT_WIPEOUT_LEVEL.id,
     name: MT_WIPEOUT_LEVEL.name,
     subtitle: MT_WIPEOUT_LEVEL.subtitle,
@@ -289,7 +324,14 @@ export function buildMtWipeoutLevel(): LevelDef {
       cableCar: { x1: 2600, x2: 8800 },
       cabinX: 9660,
     },
-    tutorialSteps: INTRO_MEMOS,
+    tutorialSteps: trial === 'physics' || trial === 'full' ? INTRO_MEMOS.map(step => {
+      const hint = step.id === 'mtw-snowball'
+        ? 'Wait for the **wobble**, then **Gust** Gary off the snowball for a longer jump!'
+        : step.id === 'mtw-geyser'
+          ? 'Catch the **edge** of the steam to launch uphill. Cap the center with **Earth** for a safe crossing.'
+          : null;
+      return hint ? { ...step, desktop: hint, touch: hint } : step;
+    }) : INTRO_MEMOS,
     caseFile: CASE_FILE,
     marmots: MARMOTS,
     sprint: SPRINT_TARGETS,
@@ -299,13 +341,13 @@ export function buildMtWipeoutLevel(): LevelDef {
 export const MT_WIPEOUT_LEVEL: LevelEntry = {
   id: 'mt-wipeout',
   name: 'Mt. Wipeout',
-  subtitle: 'A gravity-driven alpine ski resort of ice bowls, growing snowballs, avalanches, cornices, and steam launches.',
+  subtitle: 'Stolen sleds, cracking ice, a faulty chairlift and a runaway avalanche chase.',
   posterTheme: 'glacier',
   altitudeM: 185,
-  meta: 'Ski Resort · Flow Course',
+  meta: 'Ski Resort · Black Diamond',
   danger: 3,
-  caseFile: CASE_FILE,
-  sprint: SPRINT_TARGETS,
+  caseFile: RESORT_CASE,
+  sprint: RESORT_SPRINT,
   defaultLoadout: DEFAULT_WIPEOUT_LOADOUT,
   build: buildMtWipeoutLevel,
 };
