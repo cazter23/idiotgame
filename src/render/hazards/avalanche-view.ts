@@ -118,9 +118,9 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
     return {
       object,
       update(sim, _dt, t, alpha) {
-        const ridgeY = toY(sim.terrain.heightAt(av.def.ridgeX));
-        const ridgeSlope = sim.slopeAt(av.def.ridgeX);
-        ridgeGroup.position.set(toX(av.def.ridgeX), ridgeY - 0.14, 0);
+        const ridgeY = toY(sim.terrain.heightAt(av.frontX));
+        const ridgeSlope = sim.slopeAt(av.frontX);
+        ridgeGroup.position.set(toX(av.frontX), ridgeY - 0.14, 0);
         ridgeGroup.visible = av.state === 'telegraph';
         if (ridgeGroup.visible) {
           const shake = Math.sin(t * 52) * 0.1 * av.telegraphProgress;
@@ -132,28 +132,43 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
         }
 
         const runoutY = toY(sim.terrain.heightAt(av.def.runoutX));
+        const dissAge = av.state === 'dissipated' && Number.isFinite(av.dissipatedAt)
+          ? (sim.now - av.dissipatedAt) / 1000
+          : -1;
+        const dissipating = dissAge >= 0 && dissAge < 1.9;
         runoutGroup.position.set(toX(av.def.runoutX), runoutY - 0.12, -0.35);
         runoutGroup.rotation.z = -sim.slopeAt(av.def.runoutX) * 0.8;
         runoutGroup.visible = av.state !== 'dormant';
+        if (runoutGroup.visible) {
+          // Swell the runout powder bank smoothly as the avalanche settles into it.
+          const settle = av.state === 'dissipated'
+            ? (dissAge >= 0 ? Math.min(1, 0.35 + dissAge * 0.7) : 1)
+            : 0.45;
+          runoutGroup.scale.set(0.75 + settle * 0.4, 0.55 + settle * 0.65, 1);
+        }
 
         const flowing = av.state === 'flowing';
-        frontGroup.visible = flowing;
-        if (flowing) {
-          const fx = toX(av.frontX);
-          const energy = Math.min(1, Math.max(0.25, av.frontSpeed / 4.2));
-          frontMat.opacity = 0.68 + 0.28 * energy;
-          sprayMat.opacity = 0.35 + 0.32 * energy;
+        frontGroup.visible = flowing || dissipating;
+        if (frontGroup.visible) {
+          const diss = dissipating ? Math.min(1, Math.max(0, dissAge / 1.9)) : 0;
+          const fade = 1 - diss * diss;
+          const surgeU = dissipating ? 2.4 * (1 - Math.exp(-dissAge * 2.0)) : 0;
+          const fx = toX(av.frontX) + surgeU;
+          const energy = Math.min(1, Math.max(0.25, av.frontSpeed / 4.2)) * fade;
+          frontMat.opacity = (0.68 + 0.28 * energy) * fade;
+          sprayMat.opacity = (0.35 + 0.32 * energy) * fade;
           for (let i = 0; i < puffs.length; i++) {
             const p = puffs[i];
             const isCrest = i < 4;
-            const back = isCrest ? i * 0.68 : (i - 3.5) * 0.92;
+            const back = (isCrest ? i * 0.68 : (i - 3.5) * 0.92) * (1 + diss * 0.55);
             const px = fx - back;
-            const groundH = toY(sim.terrain.heightAt(av.frontX - back * 40));
-            const lift = isCrest ? 0.52 + (i % 2) * 0.36 : 1.35 + (i % 3) * 0.42;
-            const swell = (isCrest ? 0.92 : 1.18) * (0.85 + 0.25 * Math.sin(t * 12 + i * 1.5)) * (0.72 + 0.42 * energy);
+            const groundH = toY(av.flowY(av.frontX - back * 40));
+            const baseLift = isCrest ? 0.52 + (i % 2) * 0.36 : 1.35 + (i % 3) * 0.42;
+            const lift = isCrest ? baseLift * (1 - diss * 0.72) : baseLift + diss * 1.15;
+            const swell = (isCrest ? 0.92 : 1.18) * (0.85 + 0.25 * Math.sin(t * 12 * (1 - diss * 0.6) + i * 1.5)) * (0.72 + 0.42 * energy) * (1 + diss * 0.32);
             p.position.set(px, groundH + lift, isCrest ? -0.18 - (i % 2) * 0.28 : -0.55 - (i % 2) * 0.35);
-            p.scale.set(swell * 1.18, swell * 0.88, swell);
-            p.rotation.z = -t * (3.8 + i * 0.35);
+            p.scale.set(swell * (1.18 + diss * 0.5), swell * Math.max(0.15, 0.88 - diss * 0.45), swell);
+            p.rotation.z = -t * (3.8 + i * 0.35) * (1 - diss * 0.7);
           }
         }
 

@@ -104,7 +104,7 @@ export class WinterRun {
       collisionFilter: { category: CAT.oneWay, mask: 0xffffffff, group: 0 },
     });
     body.friction = 0.35;
-    return { home: x, x, body, cracks: 0, broken: false, offset: 0, tilt: 0, landed: false };
+    return { home: x, x, body, cracks: 0, broken: false, brokenAt: -Infinity, offset: 0, tilt: 0, landed: false };
   });
   readonly debris: DebrisPiece[] = [];
 
@@ -127,6 +127,7 @@ export class WinterRun {
       f.x = f.home;
       f.cracks = resort.weakIce.some(n => n === i) ? .52 : 0;
       f.broken = f.body.isSensor = resort.openWater.some(n => n === i);
+      f.brokenAt = -Infinity;
       f.offset = f.tilt = 0;
       f.landed = false;
       Body.setPosition(f.body, { x: f.x, y: lake.y + (f.broken ? 500 : 12) });
@@ -394,6 +395,7 @@ export class WinterRun {
   private shatter(f: WinterRun['floes'][number]) {
     if (f.broken) return;
     f.broken = f.body.isSensor = true;
+    f.brokenAt = this.sim.now;
     // Move the invisible collider clear of the water, including any cached contact pairs.
     Body.setPosition(f.body, { x: f.x, y: lake.y + 500 });
     this.spray(f.x, lake.y, 'ice');

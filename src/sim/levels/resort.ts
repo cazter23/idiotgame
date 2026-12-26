@@ -1,4 +1,7 @@
 import type { CaseFileDef, LevelDef, LevelEntry, SprintTargets, TutorialStepDef } from '../level';
+import type { PowerKind } from '../powers';
+
+const DEFAULT_WIPEOUT_LOADOUT: readonly PowerKind[] = ['gust', 'nimbus', 'earth'];
 
 export const RESORT_SPRINT: SprintTargets = {
   seed: 3003,
@@ -270,3 +273,17 @@ export function buildResort(entry: LevelEntry): LevelDef {
     caseFile: RESORT_CASE,
   };
 }
+
+export const MT_WIPEOUT_LEVEL: LevelEntry = {
+  id: 'mt-wipeout',
+  name: 'Mt. Wipeout',
+  subtitle: 'Stolen sleds, cracking ice, a faulty chairlift and a runaway avalanche chase.',
+  posterTheme: 'glacier',
+  altitudeM: 185,
+  meta: 'Ski Resort · Black Diamond',
+  danger: 3,
+  caseFile: RESORT_CASE,
+  sprint: RESORT_SPRINT,
+  defaultLoadout: DEFAULT_WIPEOUT_LOADOUT,
+  build: () => buildResort(MT_WIPEOUT_LEVEL),
+};

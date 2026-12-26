@@ -2,8 +2,8 @@
 // locks onto something, then uses the obvious save for that hazard. Run it after changing tuning
 // numbers to see how a full climb plays out.
 //
-//   npm run bot -- 600 5 --level=mt-wipeout --trial=full --report --route
-//   npm run bot -- 600 1 --level=mt-wipeout --trial=full --mode=sprint --canonical --lift=145
+//   npm run bot -- 600 5 --level=mt-wipeout --report --route
+//   npm run bot -- 600 1 --level=mt-wipeout --mode=sprint --canonical --lift=145
 //   npm run bot                                10 runs, 600 ms reactions
 //   npm run bot -- 900 20                      20 runs, 900 ms reactions (a slower player)
 //   npm run bot -- 600 10 BOULDERS.lureRadius=450 POWERS.earth.windupMs=250
@@ -15,7 +15,7 @@
 import { resort } from '../src/sim/levels/resort';
 import type Matter from 'matter-js';
 import { Sim } from '../src/sim/sim';
-import { buildLevel, DEFAULT_LEVEL_ID, LEVELS, parseTrial, type GameMode } from '../src/sim/level';
+import { buildLevel, DEFAULT_LEVEL_ID, LEVELS, type GameMode } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
 import {
   Avalanche,
@@ -57,12 +57,9 @@ function readFlag(name: string): string | undefined {
   const idx = args.indexOf(`--${name}`);
   return idx >= 0 && idx + 1 < args.length ? args[idx + 1] : undefined;
 }
-const trial = parseTrial(readFlag('trial'));
-if (readFlag('trial') && !trial) throw new Error('Choose --trial=physics, --trial=layout or --trial=full.');
 const fixedLift = Number(readFlag('lift') ?? 0);
 if (!Number.isFinite(fixedLift) || (fixedLift && momentum)) throw new Error('Use a numeric --lift without --route or --momentum.');
 const levelId = readFlag('level') ?? DEFAULT_LEVEL_ID;
-if (trial && levelId !== 'mt-wipeout') throw new Error('Trials require --level=mt-wipeout.');
 const mode: GameMode = readFlag('mode') === 'sprint' ? 'sprint' : 'casual';
 const loadoutFlag = readFlag('loadout');
 const entry = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
@@ -76,7 +73,7 @@ const hasTether = loadout.includes('tether');
 const hasChrono = loadout.includes('chrono');
 /** How it answers a rolling boulder: a pillar wall (default), a gust back up the hill, or a rock from the sky. */
 const boulderPlan = args.includes('--wind') ? 'wind' : args.includes('--smash') ? 'smash' : 'wall';
-const flagValues = new Set<string>([trial ?? '', readFlag('lift') ?? '', readFlag('level') ?? '', readFlag('mode') ?? '', loadoutFlag ?? ''].filter(Boolean));
+const flagValues = new Set<string>([readFlag('lift') ?? '', readFlag('level') ?? '', readFlag('mode') ?? '', loadoutFlag ?? ''].filter(Boolean));
 const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-') && !flagValues.has(a));
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
@@ -160,7 +157,7 @@ function zoneOf(sim: Sim, x: number) {
 }
 
 function play(seed: number): Result {
-  const sim = new Sim({ levelId, trial, seed, loadout, mode });
+  const sim = new Sim({ levelId, seed, loadout, mode });
   const r: Result = {
     casts: 0, gusts: 0, travel: 0, shouts: 0, launches: [],
     seed,
@@ -941,7 +938,7 @@ console.log(`  how he dies (per run): ${fmt(deaths)}`);
 console.log(`  shrines per run: ${(sum((r) => r.shrines) / runs).toFixed(1)}   powers refused (no Faith) per run: ${(sum((r) => r.denied) / runs).toFixed(1)}`);
 if (report) {
   for (const r of results) {
-    console.log(`  [${trial ?? 'baseline'}] seed ${r.seed}: casts=${r.casts} gusts=${r.gusts} travel=${r.travel} shouts=${r.shouts} launches=${r.launches.join(',') || '-'}`);
+    console.log(`  [baseline] seed ${r.seed}: casts=${r.casts} gusts=${r.gusts} travel=${r.travel} shouts=${r.shouts} launches=${r.launches.join(',') || '-'}`);
   }
   const avgNotices = (sum((r) => r.noticesTotal) / runs).toFixed(1);
   const avgUnique = (sum((r) => r.uniqueNoticed) / runs).toFixed(1);
@@ -949,7 +946,7 @@ if (report) {
   const avgStat = (sum((r) => r.noticeStationarySec) / runs).toFixed(2);
   const worstStall = results.reduce((a, b) => (b.longestStallSec > a.longestStallSec ? b : a), results[0]);
   console.log(
-    `  [report] notices/run: ${avgNotices} (unique ${avgUnique}, repeat ${avgRepeats}) | stationary-in-notice: ${avgStat}s | worst stall: ${worstStall.longestStallSec}s @ x=${worstStall.longestStallX} (${zoneOf(new Sim({ levelId, trial, seed: 1 }), worstStall.longestStallX)})`,
+    `  [report] notices/run: ${avgNotices} (unique ${avgUnique}, repeat ${avgRepeats}) | stationary-in-notice: ${avgStat}s | worst stall: ${worstStall.longestStallSec}s @ x=${worstStall.longestStallX} (${zoneOf(new Sim({ levelId, seed: 1 }), worstStall.longestStallX)})`,
   );
   for (const r of results) {
     const deathTotal = Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0);

@@ -451,7 +451,14 @@ export class Renderer {
 
   /** Screen position just above Gary's head, for the speech bubble. */
   garyHeadScreen() {
-    return this.project(this.gary.headWorld(this.headVec));
+    const head = this.gary.headWorld(this.headVec);
+    const w = this.sim.winter;
+    // Keep speech clear of the skis even when the skier is upside down.
+    if (w?.ride && this.sim.gary.alive) {
+      const clearance = w.ride === 'ball' ? w.radius / 40 + .32 : 1.65;
+      head.y = Math.max(head.y, this.gary.rig.root.position.y + clearance);
+    }
+    return this.project(head);
   }
 
   onEvents(events: SimEvent[]) {
@@ -522,7 +529,7 @@ export class Renderer {
   }
 
   private frameTrial(target: THREE.Vector3, focusX = toX(this.sim.focus.x)) {
-    if (!this.sim.level.trial && !this.sim.winter) return;
+    if (!this.sim.winter) return;
     const dist = CAM_DIST + this.camDistOffset;
     const halfWidth = dist * Math.tan(THREE.MathUtils.degToRad(FOV / 2)) * this.camera.aspect;
     target.x = THREE.MathUtils.clamp(target.x, focusX - halfWidth * 0.45, focusX + halfWidth * 0.5);
@@ -593,14 +600,17 @@ export class Renderer {
         ? Math.min(1, Math.max(0, (speed - 2.4) / 7.0)) * 3.4
         : 0;
     const winterPullback = !title && !this.reducedMotion && sim.winter
-      ? sim.winter.chase ? 7 : sim.winter.crossing ? 6 : 0
+      ? sim.winter.chase ? 10 : sim.winter.crossing ? 6 : 0
       : 0;
     this.camDistOffset += (wantDist + winterPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(this.wantVec, !title);
-    if (winterPullback && sim.winter?.chase) want.x -= 2.4;
+    if (winterPullback && sim.winter) {
+      if (sim.winter.chase) want.x -= Math.min(5.5, this.camera.aspect * 3);
+      if (sim.winter.crossing && sim.winter.ride !== 'chair') want.y -= 1.65;
+    }
     const followRate = speed > 4.5 ? 5.2 : 3.6;
     const k = 1 - Math.exp(-dt * followRate);
     this.camTarget.lerp(want, k);

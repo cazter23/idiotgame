@@ -178,8 +178,7 @@ export class Gary {
   /** He lets the opening message have the stage before he starts chatting. */
   private nextChatAt = 2500;
   get trialPhysics() {
-    const trial = this.clock.level?.trial;
-    return !!this.clock.level?.resort || trial === 'physics' || trial === 'full';
+    return !!this.clock.level?.resort;
   }
 
   private jumpArmed = false;

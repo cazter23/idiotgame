@@ -49,6 +49,8 @@ export class Avalanche implements Hazard {
   /** Readable, individually divertible snow masses carried along the front. */
   readonly masses: AvalancheMass[] = [];
   burial = 0;
+  /** Sim timestamp when the wave transitioned to `'dissipated'`, for smooth runout settling visuals. */
+  dissipatedAt = -Infinity;
   private stateAt = 0;
   private lastSkimAt = -1e9;
   /** Lazily evaluated on first alive tick so checkpoint respawn / startX positioning always runs first. */
@@ -369,6 +371,7 @@ export class Avalanche implements Hazard {
       if (this.frontX >= this.def.runoutX || this.frontSpeed <= 0.35) {
         this.burial = 0;
         this.state = 'dissipated';
+        this.dissipatedAt = now;
         this.passed = true;
         this.clearMasses();
       }
@@ -377,6 +380,7 @@ export class Avalanche implements Hazard {
 
   reset(): void {
     this.burial = 0;
+    this.dissipatedAt = -Infinity;
     this.clearMasses();
     this.state = 'dormant';
     this.telegraphProgress = 0;

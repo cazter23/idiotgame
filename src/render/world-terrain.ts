@@ -458,6 +458,8 @@ const PLATFORM_POST_GEO = new THREE.BoxGeometry(0.2, 1, 0.22);
 const PLATFORM_BRACE_GEO = new THREE.BoxGeometry(0.11, 1, 0.14);
 const PLATFORM_RAIL_GEO = new THREE.BoxGeometry(1, 0.11, 0.12);
 const PLATFORM_BASALT_PIER_GEO = new THREE.CylinderGeometry(0.36, 0.48, 1, 6);
+const PLATFORM_ICICLE_GEO = new THREE.ConeGeometry(0.16, 1, 4);
+const PLATFORM_PENNANT_GEO = new THREE.ConeGeometry(0.26, 0.76, 3);
 const POWDER_MOUND_GEO = new THREE.SphereGeometry(0.65, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
 
 const PLATFORM_PALETTE: Record<PlatformStyle, { deck: number; trim: number; accent: number; support: number }> = {
@@ -535,6 +537,119 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
       }
     }
 
+    // Alpine ski-patrol truss & glacial ice deck detailing for 'ice' elevated shelves!
+    if (style === 'ice') {
+      const deckTopY = cy + h * 0.5;
+      const leftEdgeX = cx - w * 0.5;
+      const rightEdgeX = cx + w * 0.5;
+
+      // Crisp frosted snow-cap lip along the top and luminous cyan glacier fascia underneath
+      const snowCap = part(PLATFORM_TRIM_GEO, 0xf6feff, { outline: false, castShadow: false });
+      snowCap.scale.set(w * 0.99, h * 0.42, 1.02);
+      snowCap.position.set(cx, deckTopY + 0.02, 0);
+      const cyanUnder = part(PLATFORM_TRIM_GEO, 0x4fc0ea, { outline: false, castShadow: false });
+      cyanUnder.scale.set(w * 0.96, h * 0.65, 0.94);
+      cyanUnder.position.set(cx, deckBottomY - 0.04, 0);
+      // Bold ski-resort safety bumper stripe along the front deck edge (red + white alpine trim)
+      const bumper = part(PLATFORM_RAIL_GEO, 0xe63344, { outline: 0.01, castShadow: false });
+      bumper.scale.set(w * 0.98, 1.25, 0.85);
+      bumper.position.set(cx, cy + 0.02, 1.02);
+      platGroup.add(snowCap, cyanUnder, bumper);
+      const chevronCount = Math.max(3, Math.floor(w / 1.5));
+      for (let i = 0; i < chevronCount; i++) {
+        const ch = part(PLATFORM_RAIL_GEO, i % 2 === 0 ? 0xffb634 : 0xf6feff, { outline: false, castShadow: false });
+        ch.scale.set(0.34, 1.32, 0.95);
+        ch.position.set(leftEdgeX + ((i + 0.5) / chevronCount) * w, cy + 0.02, 1.03);
+        platGroup.add(ch);
+      }
+
+      // Faceted hanging crystal icicles fringing the front & rear overhang underneath
+      const icicleCount = Math.max(5, Math.round(w * 1.45));
+      for (let i = 0; i < icicleCount; i++) {
+        const frac = (i + 0.5) / icicleCount;
+        const ix = leftEdgeX + 0.22 + frac * Math.max(0.2, w - 0.44);
+        const ih = 0.48 + ((i * 29) % 7) * 0.14;
+        const ic = part(PLATFORM_ICICLE_GEO, i % 3 === 0 ? 0xe8fdff : 0x7ce2ff, {
+          outline: 0.008,
+          emissive: 0x1e6b8a,
+          castShadow: false,
+        });
+        ic.scale.set(0.75 + (i % 3) * 0.18, ih, 0.75);
+        ic.position.set(ix, deckBottomY - ih * 0.46, i % 2 === 0 ? 0.72 : -0.68);
+        ic.rotation.z = Math.PI + ((i % 3) - 1) * 0.05;
+        platGroup.add(ic);
+      }
+
+      // Industrial ski-lift steel X-bracing, horizontal truss chords & snow-anchored pier footings
+      for (let i = 0; i < pierXs.length; i++) {
+        const wx = pierXs[i];
+        const gy = pierBottoms[i];
+        // Steel base collar + anchor footing pad embedded into the mountainside
+        const footing = part(PLATFORM_CAP_GEO, 0x33475c, { outline: 0.014, castShadow: false });
+        footing.scale.set(1.05, 1.4, 1.05);
+        footing.position.set(wx, gy + 0.95, supportZ);
+        // Steel girder bracket cap bolting the tower to the underside of the ice deck
+        const bracket = part(PLATFORM_CAP_GEO, 0x2a3b4f, { outline: 0.012, castShadow: false });
+        bracket.scale.set(0.95, 1.0, 1.45);
+        bracket.position.set(wx, deckBottomY - 0.14, supportZ + 0.15);
+        // Yellow/red safety wrap near top of each truss tower
+        const band = part(PLATFORM_CAP_GEO, 0xffb634, { outline: false, castShadow: false });
+        band.scale.set(0.34, 1.15, 0.36);
+        band.position.set(wx, deckBottomY - 0.48, supportZ);
+        platGroup.add(footing, bracket, band);
+      }
+      for (let i = 0; i < pierXs.length - 1; i++) {
+        const ax = pierXs[i];
+        const bx = pierXs[i + 1];
+        const bayW = bx - ax;
+        const bayTop = deckBottomY - 0.18;
+        const bayBot = Math.max(pierBottoms[i], pierBottoms[i + 1]) + 0.95;
+        const bayH = Math.min(3.4, Math.max(0.85, bayTop - bayBot));
+        const diagLen = Math.hypot(bayW, bayH);
+        const angle = Math.atan2(bayW, bayH);
+        const midX = (ax + bx) * 0.5;
+        const midY = bayTop - bayH * 0.5;
+        for (const dir of [-1, 1]) {
+          const brace = part(PLATFORM_BRACE_GEO, 0x385068, { outline: 0.01, castShadow: false });
+          brace.scale.set(1.05, diagLen, 1.05);
+          brace.position.set(midX, midY, supportZ + 0.04);
+          brace.rotation.z = dir * angle;
+          platGroup.add(brace);
+        }
+        // Horizontal truss chord halfway down the bay
+        const chord = part(PLATFORM_RAIL_GEO, 0x2e4359, { outline: 0.008, castShadow: false });
+        chord.scale.set(bayW, 1.05, 1.1);
+        chord.position.set(midX, midY, supportZ + 0.04);
+        platGroup.add(chord);
+      }
+
+      // Rear ski-patrol safety handrail + double cables (kept behind Gary's lane at z = supportZ)
+      for (const ry of [0.42, 0.82]) {
+        const rail = part(PLATFORM_RAIL_GEO, ry > 0.6 ? 0xffb634 : 0x3b536b, { outline: 0.008, castShadow: false });
+        rail.scale.set(w * 0.96, 0.72, 0.75);
+        rail.position.set(cx, deckTopY + ry, supportZ);
+        platGroup.add(rail);
+      }
+      for (const wx of pierXs) {
+        const stanchion = part(PLATFORM_BRACE_GEO, 0x2c3f54, { outline: 0.01, castShadow: false });
+        stanchion.scale.set(1.25, 0.88, 1.25);
+        stanchion.position.set(wx, deckTopY + 0.44, supportZ);
+        platGroup.add(stanchion);
+      }
+      // Alpine patrol wind-pennant mast at the uphill right end of the observation deck
+      const mastX = rightEdgeX - 0.36;
+      const mast = part(PLATFORM_BRACE_GEO, 0x26374b, { outline: 0.01, castShadow: false });
+      mast.scale.set(0.95, 2.05, 0.95);
+      mast.position.set(mastX, deckTopY + 1.02, supportZ - 0.04);
+      const pennant = part(PLATFORM_PENNANT_GEO, 0xe63344, { outline: 0.012, emissive: 0x3b0b10, castShadow: false });
+      pennant.position.set(mastX + 0.36, deckTopY + 1.84, supportZ - 0.04);
+      pennant.rotation.z = -Math.PI / 2 + 0.08;
+      const mastBall = part(PLATFORM_CAP_GEO, 0xffb634, { outline: false, castShadow: false });
+      mastBall.scale.set(0.24, 0.75, 0.24);
+      mastBall.position.set(mastX, deckTopY + 2.06, supportZ - 0.04);
+      platGroup.add(mast, pennant, mastBall);
+    }
+
     // Add rustic timber X-bracing & rear safety handrail on 'wood' alpine trestles!
     if (style === 'wood') {
       for (let i = 0; i < pierXs.length - 1; i++) {
@@ -591,18 +706,27 @@ function buildPowderAndScree(sim: Sim, group: THREE.Group, onDispose: OnDispose)
   const extraGroup = new THREE.Group();
   extraGroup.name = 'mountainSurfaceZones';
 
-  // Fluffy snowdrift cushions hugging deep powder landing slopes.
+  // Smooth slope-aligned, tapered windswept snow cushions hugging deep powder landing zones.
   for (const z of powders) {
     const span = Math.max(40, z.x2 - z.x1);
-    const count = Math.max(4, Math.round(span / 48));
+    const count = Math.max(5, Math.round(span / 42));
     for (let i = 0; i <= count; i++) {
-      const sx = z.x1 + (i / count) * span;
+      const frac = i / count;
+      const envelope = 0.35 + 0.65 * Math.sin(frac * Math.PI);
+      const sx = z.x1 + frac * span;
       const sy = sim.terrain.heightAt(sx);
-      const mound = part(POWDER_MOUND_GEO, 0xf7fbff, { outline: 0.012, emissive: 0x1e2a38, castShadow: false });
-      const scaleX = 0.85 + ((i * 37) % 10) * 0.04;
-      const scaleY = 0.42 + ((i * 19) % 7) * 0.04;
-      mound.scale.set(scaleX, scaleY, 1.45);
-      mound.position.set(toX(sx), toY(sy) - 0.06, ((i % 3) - 1) * 0.32);
+      const slope = -sim.terrain.slopeAt(sx);
+      // Soft pale-blue leeward snow shadow + crisp bright-white windward pillow, aligned to slope without chunky outlines.
+      const mound = part(POWDER_MOUND_GEO, i % 3 === 0 ? 0xeaf6ff : 0xf7fcff, {
+        outline: false,
+        emissive: 0x1b2b3d,
+        castShadow: false,
+      });
+      const scaleX = (1.15 + ((i * 37) % 10) * 0.04) * envelope;
+      const scaleY = (0.24 + ((i * 19) % 7) * 0.025) * envelope;
+      mound.scale.set(scaleX, scaleY, 1.55);
+      mound.position.set(toX(sx), toY(sy) - 0.05, ((i % 3) - 1) * 0.26 - 0.08);
+      mound.rotation.z = slope;
       extraGroup.add(mound);
     }
   }
@@ -680,8 +804,8 @@ export function buildTerrain(
   buildPowderAndScree(sim, group, onDispose);
 
   const cliffStyle = getTheme(sim.level.visualTheme).terrain.cliffStyle;
+  // Keep chasms out of cliffExclusions so cliffPrint paints seamless strata below the pit floor (vertical walls are skipped automatically).
   const cliffExclusions = [
-    ...chasms,
     ...sim.level.ponds.map((p) => ({ x1: p.x1, x2: p.x2 })),
     ...(sim.level.lavaPits ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),
     ...(sim.level.quicksands ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),

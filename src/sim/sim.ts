@@ -223,7 +223,6 @@ const SHRINE_PLANT_OFFSET_X = 30;
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));
 
 export interface SimOptions {
-  trial?: LevelDef['trial'];
   /** Registered level id (defaults to DEFAULT_LEVEL_ID). Ignored if `level` is passed directly. */
   levelId?: string;
   /** Custom level definition (useful for tests or procedural climbs). */
@@ -359,7 +358,7 @@ export class Sim implements Ctx {
   constructor(opts: SimOptions = {}) {
     this.modifiers = { ...opts.modifiers };
     this.mode = opts.mode ?? 'casual';
-    this.level = opts.level ?? buildLevel(opts.levelId, opts.trial);
+    this.level = opts.level ?? buildLevel(opts.levelId);
     this.sprintSplits = this.mode === 'sprint' ? resolveSprintSplits(this.level) : [];
     const seed = opts.seed ?? (this.mode === 'sprint' ? this.level.sprint?.seed ?? 1337 : Math.floor(Math.random() * 2 ** 32));
     this.seed = seed;
@@ -460,7 +459,7 @@ export class Sim implements Ctx {
 
   /** Un-modified Official (One Life) Sunset Sprint run eligible for Medals and Official Sprint PBs. */
   get officialSprint(): boolean {
-    return !this.level.trial && this.mode === 'sprint' && !this.sprintPractice && !this.modifiers.extraDumb && !this.modifiers.clumsyGod;
+    return this.mode === 'sprint' && !this.sprintPractice && !this.modifiers.extraDumb && !this.modifiers.clumsyGod;
   }
 
   /** Elapsed run clock in ms: freezes the instant Gary wins, or dies in a one-life (Iron Gary) run. */
