@@ -594,12 +594,11 @@ export function makeStump(scale: number, style?: DecorStyle) {
 
 // ------------------------------------------------------------------ Camp props
 
-/** Base-camp hiker tent in warm terracotta & cream so it reads cheerfully against the meadow. */
+/** Base-camp hiker tent in warm terracotta & cream (unbaked so gust sway keeps crisp 0.022 outline). */
 export function makeCampTent() {
   const model = cloneAsset('tent', {
     height: 2.0,
-    baked: true,
-    outline: 0.024,
+    outline: 0.012,
     materialOverrides: {
       Green: { color: 0xe37c3b },
       LightGreen: { color: 0xf4c77b },

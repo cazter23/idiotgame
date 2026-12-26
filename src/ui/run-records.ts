@@ -21,9 +21,27 @@ const CAUSE_LABELS: Record<DeathKind, string> = {
   gonged: 'Giant sun pendulums',
 };
 
+/** Revision of the five-mountain campaign geometry; bumps archive legacy times/ghosts non-destructively. */
+export const COURSE_REVISION = 2;
+
+/** True when a record was set on the active course revision (legacy rev-1 records are archived, not compared). */
+export function isCurrentCourseRevision(record: { courseRevision?: number } | null | undefined): boolean {
+  return Boolean(record && (record.courseRevision ?? 1) === COURSE_REVISION);
+}
+
+export interface LegacyRunRecords {
+  fastestMs: number;
+  fewestDeaths: number;
+  courseRevision?: number;
+}
+
 export interface RunRecords {
   fastestMs: number;
   fewestDeaths: number;
+  /** Course layout revision this record was set on (missing = legacy revision 1). */
+  courseRevision?: number;
+  /** Archived best from a previous course revision, preserved non-destructively. */
+  legacyBest?: LegacyRunRecords;
 }
 
 export type RecordsByLevel = Record<string, RunRecords>;
@@ -41,6 +59,15 @@ function isValidRecords(saved: unknown): saved is RunRecords {
   );
 }
 
+function validRevision(value: unknown): number | undefined {
+  return typeof value === 'number' && Number.isSafeInteger(value) && value >= 1 ? value : undefined;
+}
+
+export function isLegacyRunRecord(record: RunRecords | null | undefined, revision = COURSE_REVISION): boolean {
+  if (!record) return false;
+  return (record.courseRevision ?? 1) < revision;
+}
+
 export function tallyDeaths(injuries: readonly DeathKind[]) {
   const counts = new Map<DeathKind, number>();
   for (const kind of injuries) counts.set(kind, (counts.get(kind) ?? 0) + 1);
@@ -50,17 +77,61 @@ export function tallyDeaths(injuries: readonly DeathKind[]) {
   });
 }
 
-export function updateRecords(previous: RunRecords | null, elapsedMs: number, deaths: number) {
+export function updateRecords(
+  previous: RunRecords | null,
+  elapsedMs: number,
+  deaths: number,
+  revision = COURSE_REVISION,
+) {
+  if (previous && isLegacyRunRecord(previous, revision)) {
+    // Archive the legacy personal best non-destructively so fresh runs on the redesigned course can set new PBs.
+    const legacyBest: LegacyRunRecords = previous.legacyBest ?? {
+      fastestMs: previous.fastestMs,
+      fewestDeaths: previous.fewestDeaths,
+      courseRevision: previous.courseRevision ?? 1,
+    };
+    return {
+      records: {
+        fastestMs: elapsedMs,
+        fewestDeaths: deaths,
+        courseRevision: revision,
+        legacyBest,
+      } satisfies RunRecords,
+      newTime: true,
+      newDeaths: true,
+    };
+  }
   const newTime = !previous || elapsedMs < previous.fastestMs;
   const newDeaths = !previous || deaths < previous.fewestDeaths;
+  const records: RunRecords = {
+    fastestMs: newTime ? elapsedMs : previous.fastestMs,
+    fewestDeaths: newDeaths ? deaths : previous.fewestDeaths,
+    courseRevision: revision,
+  };
+  if (previous?.legacyBest) records.legacyBest = { ...previous.legacyBest };
   return {
-    records: {
-      fastestMs: newTime ? elapsedMs : previous.fastestMs,
-      fewestDeaths: newDeaths ? deaths : previous.fewestDeaths,
-    },
+    records,
     newTime,
     newDeaths,
   };
+}
+
+function copyParsedRecord(entry: RunRecords): RunRecords {
+  const out: RunRecords = {
+    fastestMs: entry.fastestMs,
+    fewestDeaths: entry.fewestDeaths,
+  };
+  const rev = validRevision(entry.courseRevision);
+  if (rev !== undefined) out.courseRevision = rev;
+  const leg = (entry as { legacyBest?: unknown }).legacyBest;
+  if (isValidRecords(leg)) {
+    out.legacyBest = {
+      fastestMs: leg.fastestMs,
+      fewestDeaths: leg.fewestDeaths,
+      ...(validRevision(leg.courseRevision) !== undefined ? { courseRevision: validRevision(leg.courseRevision) } : {}),
+    };
+  }
+  return out;
 }
 
 /**
@@ -73,12 +144,12 @@ export function parseAllRecords(raw: string | null, defaultLevelId: string = DEF
     const saved: unknown = JSON.parse(raw);
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return {};
     if (isValidRecords(saved)) {
-      return { [defaultLevelId]: { fastestMs: saved.fastestMs, fewestDeaths: saved.fewestDeaths } };
+      return { [defaultLevelId]: copyParsedRecord(saved) };
     }
     const out: RecordsByLevel = {};
     for (const [id, entry] of Object.entries(saved as Record<string, unknown>)) {
       if (isValidRecords(entry)) {
-        out[id] = { fastestMs: entry.fastestMs, fewestDeaths: entry.fewestDeaths };
+        out[id] = copyParsedRecord(entry);
       }
     }
     return out;
@@ -106,6 +177,28 @@ export interface SprintRecord {
   bestSegments?: number[];
   /** Equipped loadout on the winning PB run (optional for backwards compatibility with legacy records). */
   loadout?: PowerKind[];
+  /** Course layout revision this comparable Sprint PB was set on (missing = legacy revision 1). */
+  courseRevision?: number;
+  /** Archived pre-redesign Sprint PB preserved non-destructively while keeping earned medals. */
+  legacy?: Omit<SprintRecord, 'legacy'>;
+}
+
+export function isLegacySprintRecord(record: SprintRecord | null | undefined, revision = COURSE_REVISION): boolean {
+  if (!record) return false;
+  return (record.courseRevision ?? 1) < revision;
+}
+
+const MEDAL_RANK: Record<SprintMedal, number> = {
+  bronze: 1,
+  silver: 2,
+  gold: 3,
+  deity: 4,
+};
+
+function bestMedal(a: SprintMedal | null, b: SprintMedal | null): SprintMedal | null {
+  if (!a) return b;
+  if (!b) return a;
+  return MEDAL_RANK[a] >= MEDAL_RANK[b] ? a : b;
 }
 
 export type SprintRecordsByLevel = Record<string, SprintRecord>;
@@ -191,6 +284,33 @@ function validLoadoutArray(value: unknown): value is PowerKind[] {
   );
 }
 
+function copyParsedSprintRecord(entry: SprintRecord): SprintRecord {
+  const record: SprintRecord = {
+    fastestMs: entry.fastestMs,
+    medal: entry.medal,
+    peakZeal: entry.peakZeal,
+    featherLandings: entry.featherLandings,
+  };
+  const candidate = entry as unknown as {
+    splits?: unknown;
+    bestSegments?: unknown;
+    loadout?: unknown;
+    courseRevision?: unknown;
+    legacy?: unknown;
+  };
+  if (validSegmentArray(candidate.splits)) record.splits = [...candidate.splits];
+  if (validSegmentArray(candidate.bestSegments)) record.bestSegments = [...candidate.bestSegments];
+  if (validLoadoutArray(candidate.loadout)) record.loadout = [...candidate.loadout];
+  const rev = validRevision(candidate.courseRevision);
+  if (rev !== undefined) record.courseRevision = rev;
+  if (isValidSprintRecord(candidate.legacy)) {
+    const leg = copyParsedSprintRecord(candidate.legacy);
+    delete leg.legacy;
+    record.legacy = leg;
+  }
+  return record;
+}
+
 export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel {
   if (raw === null) return {};
   try {
@@ -199,17 +319,7 @@ export function parseAllSprintRecords(raw: string | null): SprintRecordsByLevel 
     const out: SprintRecordsByLevel = {};
     for (const [id, entry] of Object.entries(saved as Record<string, unknown>)) {
       if (isValidSprintRecord(entry)) {
-        const record: SprintRecord = {
-          fastestMs: entry.fastestMs,
-          medal: entry.medal,
-          peakZeal: entry.peakZeal,
-          featherLandings: entry.featherLandings,
-        };
-        const candidate = entry as unknown as { splits?: unknown; bestSegments?: unknown; loadout?: unknown };
-        if (validSegmentArray(candidate.splits)) record.splits = [...candidate.splits];
-        if (validSegmentArray(candidate.bestSegments)) record.bestSegments = [...candidate.bestSegments];
-        if (validLoadoutArray(candidate.loadout)) record.loadout = [...candidate.loadout];
-        out[id] = record;
+        out[id] = copyParsedSprintRecord(entry);
       }
     }
     return out;
@@ -232,17 +342,41 @@ function mergeBestSegments(previous?: readonly number[], candidate?: readonly nu
   return merged;
 }
 
-export function updateSprintRecord(previous: SprintRecord | null, candidate: SprintRecord) {
+export function updateSprintRecord(
+  previous: SprintRecord | null,
+  candidate: SprintRecord,
+  revision = COURSE_REVISION,
+) {
+  if (previous && isLegacySprintRecord(previous, revision)) {
+    // Archive pre-redesign Sprint time/splits non-destructively, write the fresh comparable time,
+    // and never revoke a higher previously earned medal.
+    const { legacy: existingLegacy, ...prevSnapshot } = previous;
+    const archivedLegacy = existingLegacy ?? {
+      ...prevSnapshot,
+      courseRevision: previous.courseRevision ?? 1,
+    };
+    const record: SprintRecord = {
+      ...candidate,
+      medal: bestMedal(previous.medal, candidate.medal),
+      courseRevision: revision,
+      legacy: archivedLegacy,
+    };
+    if (candidate.splits) record.splits = [...candidate.splits];
+    if (candidate.bestSegments) record.bestSegments = [...candidate.bestSegments];
+    if (candidate.loadout) record.loadout = [...candidate.loadout];
+    return { record, newBest: true };
+  }
   const newBest = !previous || candidate.fastestMs < previous.fastestMs;
   const record: SprintRecord = newBest
-    ? { ...candidate }
-    : { ...previous };
+    ? { ...candidate, medal: bestMedal(previous?.medal ?? null, candidate.medal), courseRevision: revision }
+    : { ...previous, medal: bestMedal(previous.medal, candidate.medal), courseRevision: revision };
   const bestSegments = mergeBestSegments(previous?.bestSegments, candidate.bestSegments);
   if (bestSegments) record.bestSegments = bestSegments;
   const splits = newBest || previous?.splits === undefined ? candidate.splits : previous.splits;
   if (splits) record.splits = [...splits];
   const loadout = newBest ? candidate.loadout : previous?.loadout;
   if (loadout) record.loadout = [...loadout];
+  if (previous?.legacy) record.legacy = previous.legacy;
   return { record, newBest };
 }
 
@@ -256,9 +390,13 @@ export function evaluateSplitDelta(
   elapsedMs: number,
   segmentMs: number,
   record: SprintRecord | null,
+  revision = COURSE_REVISION,
 ): SplitDelta {
-  const pbSplit = record?.splits?.[index];
-  const bestSegment = record?.bestSegments?.[index];
+  if (!record || isLegacySprintRecord(record, revision)) {
+    return { deltaMs: null, gold: false };
+  }
+  const pbSplit = record.splits?.[index];
+  const bestSegment = record.bestSegments?.[index];
   return {
     deltaMs: pbSplit === undefined ? null : elapsedMs - pbSplit,
     gold: bestSegment !== undefined && segmentMs < bestSegment,

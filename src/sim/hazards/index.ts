@@ -9,12 +9,18 @@ import { BEEHIVE_TYPE } from './beehive';
 import { CHASM_TYPE } from './chasm';
 import { BOULDER_TYPE } from './boulder';
 import { SNOWBALL_TYPE } from './snowball';
+import { SNOWBALL_PATCH_TYPE } from './snowball-patch';
+import { AVALANCHE_TYPE } from './avalanche';
+import { CORNICE_TYPE } from './cornice';
+import { FALLING_TREE_TYPE } from './falling-tree';
 import { GEYSER_TYPE } from './geyser';
 import { CHOMPER_TYPE } from './chomper';
 import { LAVA_PIT_TYPE } from './lava-pit';
+import { BLOWHOLE_TYPE } from './blowhole';
 import { LAVA_BOMB_TYPE } from './lava-bomb';
 import { CRUMBLE_BRIDGE_TYPE } from './crumble-bridge';
 import { MOVING_PLATFORM_TYPE } from './moving-platform';
+import { ROTATING_SLAB_TYPE } from './rotating-slab';
 import { SUN_PENDULUM_TYPE } from './sun-pendulum';
 import { SOLAR_PRISM_TYPE } from './solar-prism';
 import { UPDRAFT_TYPE } from './updraft';
@@ -31,12 +37,23 @@ export { Beehive, type BeehiveState } from './beehive';
 export { Chasm } from './chasm';
 export { RollingBoulder, BoulderZone, skyRock } from './boulder';
 export { GrowingSnowball, SnowballZone } from './snowball';
-export { HotSpringGeyser, type GeyserPhase } from './geyser';
+export { SnowballPatch, type SnowballPatchState } from './snowball-patch';
+export { Avalanche, type AvalancheState, type AvalancheMass } from './avalanche';
+export { Cornice, type CorniceState } from './cornice';
+export { FallingTree, TREE_PIVOT_OFFSET_PX, type FallingTreeState } from './falling-tree';
+export { HotSpringGeyser, geyserEruptEnvelope, type GeyserPhase } from './geyser';
 export { ChomperPlant, type ChomperState } from './chomper';
 export { LavaPit } from './lava-pit';
+export {
+  VolcanicBlowhole,
+  BLOWHOLE_CORE_HEIGHT_RATIO,
+  blowholeEnvelope,
+  type BlowholePhase,
+} from './blowhole';
 export { LavaVent, LavaBomb } from './lava-bomb';
 export { CrumbleBridge, type BridgeState } from './crumble-bridge';
 export { MovingPlatform } from './moving-platform';
+export { RotatingSlab } from './rotating-slab';
 export { SunPendulum } from './sun-pendulum';
 export { SolarPrism } from './solar-prism';
 export { ThermalUpdraft } from './updraft';
@@ -54,12 +71,18 @@ export const HAZARD_TYPES: readonly HazardType[] = [
   CHASM_TYPE,
   BOULDER_TYPE,
   SNOWBALL_TYPE,
+  SNOWBALL_PATCH_TYPE,
+  AVALANCHE_TYPE,
+  CORNICE_TYPE,
+  FALLING_TREE_TYPE,
   GEYSER_TYPE,
   CHOMPER_TYPE,
   LAVA_PIT_TYPE,
+  BLOWHOLE_TYPE,
   LAVA_BOMB_TYPE,
   CRUMBLE_BRIDGE_TYPE,
   MOVING_PLATFORM_TYPE,
+  ROTATING_SLAB_TYPE,
   SUN_PENDULUM_TYPE,
   SOLAR_PRISM_TYPE,
   UPDRAFT_TYPE,

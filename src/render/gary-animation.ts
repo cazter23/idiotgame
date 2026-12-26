@@ -38,8 +38,8 @@ function stepLeg(phase: number, stride: number, slope: number, side: number, lif
 
 function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
   // Contact friction changes the reported velocity even on a steady walk.
-  // Use intent for pose strength and rendered distance for the stride clock.
-  const speed = Math.abs(g.drive ?? 0);
+  // Use the faster of intent and actual horizontal speed so momentum glides keep striding naturally.
+  const speed = Math.max(Math.abs(g.drive ?? 0), Math.abs(g.body.velocity.x));
   const amount = smoothstep(speed, 0, 1.1);
   const run = Math.max(smoothstep(speed, 1.6, 2.6), sprintZeal * 0.72);
   const cycle = 40 - 10 * sprintZeal; // px travelled per full stride
@@ -67,15 +67,15 @@ function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
   p.hatTilt = 0.025 * pump;
 }
 
-function notice(p: Pose, g: Gary, age: number) {
+function notice(p: Pose, g: Gary, age: number, moving: boolean) {
   const turn = smoothstep(age, 90, 300);
   const delight = smoothstep(age, 390, 480);
-  const crouch = smoothstep(age, GARY.noticeMs * 0.72, GARY.noticeMs * 0.96);
+  const crouch = moving ? 0 : smoothstep(age, GARY.noticeMs * 0.72, GARY.noticeMs * 0.96);
   const gasp = smoothstep(age, 180, 340) * (1 - delight);
-  p.yaw *= 1 - 0.45 * turn;
+  p.yaw *= 1 - (moving ? 0.25 : 0.45) * turn;
   p.headTurn = g.facing * 0.35 * turn;
   p.headTilt = -p.gazeY * 0.45 * turn + 0.12 * gasp;
-  p.lean = -0.26 * gasp + 0.32 * crouch;
+  p.lean = (moving ? p.lean : 0) - 0.18 * gasp + 0.32 * crouch;
   p.pupil = 1 + 0.5 * turn;
   p.mouthOpen = 0.15 + 0.75 * gasp + delight;
   p.mouthWidth = 1 - 0.4 * gasp + 0.3 * delight;
@@ -83,10 +83,24 @@ function notice(p: Pose, g: Gary, age: number) {
   p.shRz = -p.shLz;
   p.shL = p.shR = crouch * 0.95;
   p.stretch = 1 + 0.08 * gasp - 0.12 * crouch;
-  p.bodyY = -0.05 - 0.09 * crouch;
-  p.hipL = p.hipR = 0.45 + 0.35 * crouch;
-  p.knL = p.knR = 2 * p.hipL;
-  p.bootL = p.bootR = -p.hipL;
+  if (!moving) {
+    p.bodyY = -0.05 - 0.09 * crouch;
+    p.hipL = p.hipR = 0.45 + 0.35 * crouch;
+    p.knL = p.knR = 2 * p.hipL;
+    p.bootL = p.bootR = -p.hipL;
+  }
+  if (g.act === 'bearArms') {
+    // Deliberate hesitation: after gasping, opens arms wide for a bear hug as he delights and readies to charge.
+    p.shL = p.shR = p.shL * (1 - delight) - 1.45 * delight;
+    p.shLz = Math.max(p.shLz, 1.35 * delight);
+    p.shRz = -p.shLz;
+  } else if (g.act === 'goatCharge') {
+    // Lowers his head to imitate the goat's charge while moving.
+    p.lean = 0.58 * turn;
+    p.headTilt = 0.46 * turn;
+    p.shL = p.shR = 0.65 * turn;
+    p.elL = p.elR = -0.85 * turn;
+  }
   if (g.target?.kind === 'pond') p.yaw += 0.28 * crouch * Math.sin(age * 0.041);
   const style = g.target?.noticeStyle;
   if (style === 'skyward') {
@@ -115,14 +129,16 @@ export const CHASE_POSES: Record<LuringHazardKind, ChasePoseFn> = {
     if (ground) p.bodyY += 0.09 * Math.max(0, beat);
   },
   goat(p, _g, _age, beat) {
-    // One eager outstretched hand reaching down to pet the fluffy goat.
-    p.shL = -1.25 + 0.16 * beat;
-    p.shR = -0.35;
-    p.shLz = 0.26;
-    p.shRz = -0.18;
-    p.elL = -0.55;
-    p.elR = -0.35;
-    p.lean = 0.26;
+    // Lowers his head to imitate the mountain goat's charge!
+    p.lean = 0.68;
+    p.headTilt = 0.52;
+    p.shL = 0.72 + 0.14 * beat;
+    p.shR = 0.72 - 0.14 * beat;
+    p.shLz = 0.38;
+    p.shRz = -0.38;
+    p.elL = -0.95;
+    p.elR = -0.95;
+    p.mouthWidth = 1.3;
   },
   beehive(p, g, age, beat, ground) {
     // Reaching up excitedly to poke the hanging beehive.
@@ -196,6 +212,41 @@ export const CHASE_POSES: Record<LuringHazardKind, ChasePoseFn> = {
     p.elR = -0.72;
     p.lean = 0.24;
     if (ground) p.bodyY += 0.05 * Math.max(0, beat);
+  },
+  snowballPatch(p, _g, age, beat, ground) {
+    // Eager surf crouch leaning into the loose snow mound.
+    const hop = Math.sin(age * 0.022);
+    p.shL = -0.55;
+    p.shR = -0.55;
+    p.shLz = 1.48 + 0.16 * beat;
+    p.shRz = -1.48 - 0.16 * beat;
+    p.elL = -0.35;
+    p.elR = -0.35;
+    p.lean = 0.36;
+    if (ground) p.bodyY += 0.04 * Math.abs(hop);
+  },
+  avalanche(p, _g, age, _beat, ground) {
+    // Wide-eyed head-over-shoulder look back while bolting ahead of the wave!
+    const pump = Math.sin(age * 0.03);
+    p.headTurn = -0.55;
+    p.shL = -1.75 + 0.45 * pump;
+    p.shR = -1.75 - 0.45 * pump;
+    p.shLz = 0.92;
+    p.shRz = -0.92;
+    p.lean = 0.44;
+    p.mouthOpen = 1;
+    if (ground) p.bodyY += 0.06 * Math.abs(pump);
+  },
+  fallingTree(p, _g, age, beat, ground) {
+    // Eager tightrope-walk arms out believing the tipping tree is a free bridge!
+    const sway = Math.sin(age * 0.018);
+    p.shL = -0.25 + 0.14 * sway;
+    p.shR = -0.25 - 0.14 * sway;
+    p.shLz = 1.48;
+    p.shRz = -1.48;
+    p.lean = 0.22;
+    p.headTilt = -0.18;
+    if (ground) p.bodyY += 0.05 * Math.abs(beat);
   },
   geyser(p, g, age, beat, ground) {
     // Crouching over the steaming vent rubbing his hands warm like a campfire.
@@ -363,6 +414,21 @@ function trapPose(p: Pose, g: Gary, t: number) {
       p.knL = p.knR = 1.6;
       p.shL = p.shR = -2.2;
       break;
+    case 'snowballRide': {
+      // Balances triumphantly atop the growing snowball, then windmills arms wildly as progress rises!
+      const wob = trap.progress > 0.45 ? (trap.progress - 0.45) / 0.55 : 0;
+      const mill = Math.sin(t * (12 + wob * 18));
+      p.bodyRotZ = mill * (0.14 + 0.34 * wob);
+      p.shL = -0.45 + mill * (0.25 + 1.45 * wob);
+      p.shR = -0.45 - mill * (0.25 + 1.45 * wob);
+      p.shLz = 1.55 + 0.45 * wob;
+      p.shRz = -1.55 - 0.45 * wob;
+      p.hipL = 0.55 + 0.35 * Math.sin(t * 14);
+      p.hipR = 0.55 - 0.35 * Math.sin(t * 14);
+      p.knL = p.knR = 0.9;
+      p.mouthWidth = 1.4;
+      break;
+    }
     case 'geyserPlume': {
       const wob = Math.sin(t * 22);
       p.bodyRotZ = wob * 0.34;
@@ -468,6 +534,28 @@ function slipOnIce(p: Pose, g: Gary, t: number) {
   p.hatTilt += slip * 0.09 * wave;
 }
 
+function skiTuckPose(p: Pose, g: Gary, t: number) {
+  const vib = Math.sin(t * 24) * 0.03;
+  p.lean = 0.62;
+  p.headTilt = -0.36;
+  p.bodyY = -0.14 + vib;
+  p.hipL = 0.95;
+  p.hipR = 0.85;
+  p.knL = 1.55;
+  p.knR = 1.45;
+  p.bootL = -0.45;
+  p.bootR = -0.4;
+  p.shL = 0.95;
+  p.shR = 0.95;
+  p.elL = -0.75;
+  p.elR = -0.75;
+  p.shLz = 0.32;
+  p.shRz = -0.32;
+  p.bodyRotZ = clamp(-g.body.velocity.x * 0.025, -0.18, 0.18);
+  p.mouthOpen = 0.85;
+  p.mouthWidth = 1.45;
+}
+
 function surfPose(p: Pose, g: Gary, t: number) {
   const sway = Math.sin(t * 15);
   const bob = Math.sin(t * 19);
@@ -563,11 +651,15 @@ export class GaryAnimation {
       case 'wander':
         if (ground) idle(p, t);
         break;
-      case 'notice':
-        notice(p, g, age);
+      case 'notice': {
+        const moving = !ground || Math.abs(g.body.velocity.x) > 0.45 || (g.drive !== null && g.drive !== 0);
+        notice(p, g, age, moving);
         // Double take as the question mark changes to a shout.
-        if (ground) p.bodyY += 0.23 * Math.max(0, Math.cos(Math.min(Math.PI / 2, Math.abs(age - 480) * Math.PI / 250)));
+        if (ground && !moving) {
+          p.bodyY += 0.23 * Math.max(0, Math.cos(Math.min(Math.PI / 2, Math.abs(age - 480) * Math.PI / 250)));
+        }
         break;
+      }
       case 'obsess':
         chase(p, g, age, ground);
         break;
@@ -714,6 +806,7 @@ export class GaryAnimation {
       p.mouthOpen = Math.max(p.mouthOpen, 0.55 + sink * 0.45);
     }
     if (surfing) surfPose(p, g, t);
+    else if (ground && g.tucking && g.state === 'wander') skiTuckPose(p, g, t);
     this.react(p, g, ground, now);
     this.stridePump(p, g, now);
     return p;

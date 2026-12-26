@@ -197,8 +197,8 @@ export const BEEHIVE_VIEW: HazardView<Beehive> = {
           for (let i = 0; i < POOL_SIZE; i++) {
             const speed = 7.5 + (i % 5) * 1.3;
             const a = t * speed + i * 1.37;
-            const rx = 0.34 + (i % 4) * 0.14;
-            const ry = 0.26 + ((i + 1) % 3) * 0.12;
+            const rx = 0.56 + (i % 4) * 0.19;
+            const ry = 0.42 + ((i + 1) % 3) * 0.16;
             writeBee(
               i,
               sx + Math.cos(a) * rx,

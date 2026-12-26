@@ -191,7 +191,21 @@ export type SimEvent =
   /** Gary landed softly in a deep snow Powder Drift cushion. */
   | { type: 'powderLand'; x: number; y: number }
   /** Gary walked blindly into a Dust Devil and got flung backward. */
-  | { type: 'dustFling'; x: number; y: number };
+  | { type: 'dustFling'; x: number; y: number }
+  /** A snowy ridge cracked to telegraph an incoming Avalanche. */
+  | { type: 'avalancheCrack'; x: number; y: number }
+  /** An overhanging snow Cornice started cracking under weight. */
+  | { type: 'corniceCrack'; x: number; y: number }
+  /** An overhanging snow Cornice sheared off locally. */
+  | { type: 'corniceFall'; x: number; y: number }
+  /** Gary mounted a loose-snow Growing Snowball roll. */
+  | { type: 'snowballMount'; x: number; y: number }
+  /** Gary bailed tangentially off a Growing Snowball with carried speed. */
+  | { type: 'snowballBailout'; x: number; y: number }
+  /** A weakened tree began groaning before tipping. */
+  | { type: 'treeGroan'; x: number; y: number }
+  /** A falling tree slammed into place (clearing actors or forming a bridge). */
+  | { type: 'treeFall'; x: number; y: number; cleared: number };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -413,7 +427,7 @@ export class Sim implements Ctx {
       const x = opts.startX;
       const y = this.terrain.heightAt(x) - GARY.radius - 4;
       if (!this.modifiers.ironGary) this.checkpoint = { x, y };
-      this.gary.respawn(x, y, this.now);
+      this.gary.respawn(x, y, this.now, false);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
         this.nextSplitIndex++;
@@ -690,7 +704,7 @@ export class Sim implements Ctx {
     g.beginTick();
     for (const h of this.hazards) h.update(now);
     for (const s of this.spawners) s.update(now);
-    const phaseOneWay = this.terrain.shouldPhaseOneWay(g.x, g.y, g.body.velocity.y, GARY.radius);
+    const phaseOneWay = this.shouldPhaseOneWay(g);
     g.update(now, this.hazards, phaseOneWay);
     stepFeatherLanding(this.synCtx, now);
     if (this.mode === 'sprint' && g.isSurfing(now)) {
@@ -738,6 +752,7 @@ export class Sim implements Ctx {
     this.ragdoll?.update(now, this.level.ponds);
     this.rememberPoses();
     Matter.Engine.update(this.engine, TICK_MS);
+    this.preventThinDeckTunneling(now);
     const after = this.afterStepQueue;
     this.afterStepQueue = [];
     for (const fn of after) fn();
@@ -745,6 +760,118 @@ export class Sim implements Ctx {
     // Deaths can happen inside the physics step (collisions), so the ragdoll
     // takes over after it, before anything gets rendered.
     if (!g.alive && !this.ragdoll && this.respawnAt !== null) this.spawnRagdoll(now);
+  }
+
+  /**
+   * Unified one-way phasing across all `CAT.oneWay` decks (`Terrain.platforms`, `Cornice`,
+   * resting `FallingTree`, and walkable `RotatingSlab`), using swept `previousFeetY` so fast
+   * downward falls never phase through a thin ledge.
+   */
+  private shouldPhaseOneWay(g: Gary): boolean {
+    if (!g.alive) return false;
+    if (g.body.velocity.y < -0.35) return true;
+    const x = g.x;
+    const feetY = g.feetY;
+    const prevFeetY = g.previousFeetY;
+    const r = GARY.radius;
+
+    // 1) Static non-solid elevated platforms.
+    for (const p of this.terrain.platforms) {
+      if (p.solid) continue;
+      if (x + r < p.x1 - 4 || x - r > p.x2 + 4) continue;
+      if (prevFeetY <= p.y + 8) continue;
+      if (feetY > p.y + 8 && g.y - r < p.y + (p.thickness ?? 18) + 8) return true;
+    }
+
+    // 2) Dynamic one-way hazard decks (Cornice, resting FallingTree, RotatingSlab).
+    for (const h of this.hazards) {
+      if (h.removed) continue;
+      if (h.kind === 'cornice') {
+        const cn = h as unknown as {
+          state: string;
+          def: { x1: number; x2: number; y: number };
+          surfaceYAt?: (px: number) => number | null;
+        };
+        if (cn.state !== 'intact' && cn.state !== 'cracking') continue;
+        const topY = cn.surfaceYAt ? cn.surfaceYAt(x) : x + r >= cn.def.x1 - 4 && x - r <= cn.def.x2 + 4 ? cn.def.y : null;
+        if (topY === null || prevFeetY <= topY + 8) continue;
+        if (feetY > topY + 8 && g.y - r < topY + 24) return true;
+      } else if (h.kind === 'fallingTree') {
+        const ft = h as unknown as {
+          state: string;
+          restBody: Matter.Body | null;
+          surfaceYAt?: (px: number) => number | null;
+        };
+        if (ft.state !== 'resting' || !ft.restBody) continue;
+        const topY = ft.surfaceYAt?.(x) ?? null;
+        if (topY === null || prevFeetY <= topY + 10) continue;
+        if (feetY > topY + 10 && g.y - r < topY + 28) return true;
+      } else if (h.kind === 'rotatingSlab') {
+        const rs = h as unknown as { surfaceYAt?: (px: number) => { topY: number; botY: number } | null };
+        const span = rs.surfaceYAt?.(x) ?? null;
+        if (!span || prevFeetY <= span.topY + 8) continue;
+        if (feetY > span.topY + 8 && g.y - r < span.botY + 8) return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Swept anti-tunneling catch for fast downward falls over thin static/one-way decks
+   * (10-18 px platforms, cornices, crumble bridges, chasm bridges) where a single tick can
+   * step Gary's feet completely past the slab thickness.
+   */
+  private preventThinDeckTunneling(now: number): void {
+    const g = this.gary;
+    if (!g.alive || g.trap || g.body.velocity.y <= 6.5) return;
+    const prevFeetY = g.previousFeetY;
+    const curFeetY = g.feetY;
+    if (curFeetY <= prevFeetY) return;
+    const x = g.x;
+
+    let catchY: number | null = null;
+    let isIceDeck = false;
+    const considerDeck = (x1: number, x2: number, topY: number, ice = false) => {
+      if (x < x1 - 4 || x > x2 + 4) return;
+      if (prevFeetY <= topY + 6 && curFeetY > topY + 2) {
+        if (catchY === null || topY < catchY) {
+          catchY = topY;
+          isIceDeck = ice;
+        }
+      }
+    };
+
+    for (const p of this.terrain.platforms) {
+      considerDeck(p.x1, p.x2, p.y, p.style === 'ice');
+    }
+    for (const h of this.hazards) {
+      if (h.removed) continue;
+      if (h.kind === 'cornice') {
+        const cn = h as unknown as {
+          state: string;
+          def: { x1: number; x2: number; y: number };
+          surfaceYAt?: (px: number) => number | null;
+        };
+        if (cn.state === 'intact' || cn.state === 'cracking') {
+          const ty = cn.surfaceYAt?.(x) ?? cn.def.y;
+          considerDeck(cn.def.x1, cn.def.x2, ty, false);
+        }
+      } else if (h.kind === 'crumbleBridge') {
+        const cb = h as unknown as { state: string; def: { x1: number; x2: number; y: number } };
+        if (cb.state !== 'gone') considerDeck(cb.def.x1, cb.def.x2, cb.def.y, false);
+      } else if (h.kind === 'chasm') {
+        const ch = h as unknown as { bridge: Matter.Body | null; def: { x1: number; x2: number; topY: number } };
+        if (ch.bridge) considerDeck(ch.def.x1, ch.def.x2, ch.def.topY, false);
+      }
+    }
+
+    if (catchY !== null) {
+      Matter.Body.setPosition(g.body, { x, y: catchY - GARY.radius });
+      Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
+      g.lastGroundAt = now;
+      if (isIceDeck) g.lastIceAt = now;
+      else g.lastSolidAt = now;
+    }
   }
 
   /** Swap Gary's walking body for a ragdoll, launched according to how he died. */
@@ -802,6 +929,11 @@ export class Sim implements Ctx {
   /** Ground slope at x in radians (y down, so uphill to the right is negative). */
   slopeAt(x: number) {
     return this.terrain.slopeAt(x);
+  }
+
+  /** Ground surface height at x in sim px (y down). */
+  heightAt(x: number) {
+    return this.terrain.heightAt(x);
   }
 
   private rememberPoses() {
@@ -876,6 +1008,11 @@ export class Sim implements Ctx {
               other.label === 'pillar' ||
               other.label === 'platform' ||
               other.label === 'movingPlatform' ||
+              other.label === 'crumbleBridge' ||
+              other.label === 'bridge' ||
+              other.label === 'cornice' ||
+              other.label === 'fallingTree' ||
+              other.label === 'rotatingSlab' ||
               other.label === 'sunPendulum' ||
               (other.label === 'ground' && !this.terrain.isIceAt(g.x))
             ) {
@@ -1060,10 +1197,22 @@ export class Sim implements Ctx {
         h.ignoredUntil = 0;
       }
     }
-    // The grave goes where the body ended up, on the ground under it (he may have died in mid-air,
-    // up on a pillar, or been swatted down the hill). It appears out of the poof.
+    // The grave goes where the body ended up, on the nearest solid bank (never submerged inside a pond, chasm, lava pit or quicksand).
     const rest = this.ragdoll ? this.ragdoll.pelvis : { x: this.gary.x, y: this.gary.y };
-    this.graves.push({ x: rest.x, y: this.terrain.heightAt(rest.x), kind: this.gary.deathKind });
+    let graveX = rest.x;
+    const pitSpans = [
+      ...this.level.ponds,
+      ...this.level.chasms,
+      ...(this.level.lavaPits ?? []),
+      ...(this.level.quicksands ?? []),
+    ];
+    for (const pit of pitSpans) {
+      if (graveX > pit.x1 - 16 && graveX < pit.x2 + 16) {
+        graveX = Math.abs(graveX - pit.x1) <= Math.abs(graveX - pit.x2) ? pit.x1 - 28 : pit.x2 + 28;
+        break;
+      }
+    }
+    this.graves.push({ x: graveX, y: this.terrain.heightAt(graveX), kind: this.gary.deathKind });
     if (this.ragdoll) {
       const p = this.ragdoll.pelvis;
       this.events.push({ type: 'poof', x: p.x, y: p.y });

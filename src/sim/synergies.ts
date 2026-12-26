@@ -443,15 +443,19 @@ export function resolveGust(
     const v = body.velocity;
     Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
     if (body === g.body) {
-      if (g.trap) {
-        releaseGaryTrap(ctx, 'gust', now, { x: dx * s * falloff, y: dy * s * falloff });
-      }
+      const wasCleanTrapKind =
+        g.trap !== null &&
+        (g.trap.kind === 'pendulumCling' || g.trap.kind === 'snowballRide' || g.trap.kind === 'chomperTug');
+      const releasedTrap = g.trap
+        ? releaseGaryTrap(ctx, 'gust', now, { x: dx * s * falloff, y: dy * s * falloff })
+        : false;
+      const cleanTrapRelease = Boolean(releasedTrap && wasCleanTrapKind);
       if (ctx.won) ctx.onSummitPowerTouch(false, 'gust');
       const prayInterruptLift = g.state === 'pray' && -dy >= 0.4 && dv >= 2.5;
       if (dx >= SPRINT.tailwindMinDx || prayInterruptLift) g.interruptPray(now);
       if (dx >= SPRINT.tailwindMinDx) g.lastForwardGustAt = now;
       const counterBrake = wasOnIce && dx < -0.3 && wasSurfing;
-      g.ignoreImpactUntil = now + POWERS.gust.impactGraceMs;
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.gust.impactGraceMs);
       g.waterGraceUntil = now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs);
       g.lastGodTouchAt = now;
       g.lastGodTouchKind = 'gust';
@@ -532,7 +536,7 @@ export function resolveGust(
           ? SPRINT.tailwindDazeSpeed
           : GARY.gustDazeSpeed;
       let dazedByGust = false;
-      if (!featherCatch && !alleyOop && !slingshot && dv > dazeThreshold) {
+      if (!featherCatch && !alleyOop && !slingshot && !cleanTrapRelease && dv > dazeThreshold) {
         dazedByGust = true;
         g.daze(now, dv > GARY.gustScrambleSpeed);
       }
@@ -748,9 +752,10 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
     if (g.alive && g.trap?.kind !== 'snowballCore') {
       const last = pad.bouncedAt.get(g.body) ?? -1e9;
       const withinX = Math.abs(g.x - pad.x) <= halfW + GARY.radius * 0.75;
-      const feetY = g.y + GARY.radius;
-      const onTopBand = feetY >= pad.y - halfH - 6 && g.y - GARY.radius <= pad.y + halfH;
-      if (now - last >= cfg.bounceCooldownMs && withinX && onTopBand && g.body.velocity.y >= -1.2) {
+      const feetY = g.feetY;
+      const onTopBand = feetY >= pad.y - halfH - 6 && feetY <= pad.y + halfH + 8 && g.previousFeetY <= pad.y + halfH + 10;
+      if (now - last >= cfg.bounceCooldownMs && withinX && onTopBand && g.body.velocity.y >= -0.6) {
+        if (g.trap) releaseGaryTrap(ctx, 'nimbus', now, { x: 0, y: -1 });
         bounceGaryOnNimbus(ctx, pad, now, electrified);
       }
     }

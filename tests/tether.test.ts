@@ -162,7 +162,7 @@ test('Halo Tether awards Clutch Yoink on fast falls and blames player if swung f
     lavaPits: [{ x1: 300, x2: 520, surfaceY: 1960, bottomY: 2080 }],
   });
   const sim = new Sim({ level, loadout: ['gust', 'tether', 'boulder'], seed: SEED, startX: 400 });
-  Matter.Body.setPosition(sim.gary.body, { x: 400, y: 1930 });
+  Matter.Body.setPosition(sim.gary.body, { x: 400, y: 1865 });
   Matter.Body.setVelocity(sim.gary.body, { x: 1, y: GARY.lethalImpact * 0.9 });
   sim.gary.lastGroundAt = -1e9;
   sim.gary.lastGodTouchAt = -1e9;

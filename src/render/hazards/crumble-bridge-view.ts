@@ -8,7 +8,8 @@ import type { HazardView } from './view';
 // Shared module-level geometries for crumbling basalt bridge slabs and end piers.
 const SLAB_GEO = new THREE.BoxGeometry(1, 1, 1.9);
 const CRACK_GEO = new THREE.BoxGeometry(0.08, 1.05, 1.94);
-const PIER_GEO = new THREE.BoxGeometry(0.42, 0.55, 2.05);
+const PIER_GEO = new THREE.BoxGeometry(0.56, 3.2, 2.08);
+const PIER_CAP_GEO = new THREE.BoxGeometry(0.72, 0.24, 2.18);
 
 const SLAB_COUNT = 5;
 
@@ -25,11 +26,13 @@ export const CRUMBLE_BRIDGE_VIEW: HazardView<CrumbleBridge> = {
     const deckY = toY(bridge.def.y + BRIDGE.deckThickness * 0.5);
     const deckH = toLen(BRIDGE.deckThickness);
 
-    // Anchored stone abutment piers at both rims.
-    for (const px of [x1 - 0.12, x2 + 0.12]) {
-      const pier = part(PIER_GEO, 0x453d46, { outline: 0.018, castShadow: true });
-      pier.position.set(px, deckY - 0.1, 0);
-      root.add(pier);
+    // Deep anchored stone abutment piers descending cleanly into both pit rims.
+    for (const px of [x1 - 0.18, x2 + 0.18]) {
+      const pier = part(PIER_GEO, 0x3b343d, { outline: 0.018, castShadow: true });
+      pier.position.set(px, deckY - 1.48, 0);
+      const cap = part(PIER_CAP_GEO, 0x564c56, { outline: 0.014, castShadow: false });
+      cap.position.set(px, deckY - 0.02, 0);
+      root.add(pier, cap);
     }
 
     const slabW = span / SLAB_COUNT;
@@ -93,15 +96,15 @@ export const CRUMBLE_BRIDGE_VIEW: HazardView<CrumbleBridge> = {
               s.group.rotation.set(u * 0.6 * (i % 2 ? 1 : -1), 0, u * 1.1 * (i - 2));
               s.group.scale.setScalar(Math.max(0.05, 1 - u * 0.7));
             }
-          } else if (elapsed > rebuildMs - 450) {
-            const u = Math.min(1, (elapsed - (rebuildMs - 450)) / 450);
+          } else if (elapsed > rebuildMs - 140) {
+            const u = Math.min(1, (elapsed - (rebuildMs - 140)) / 140);
             crackMat.opacity = 0.25 * u;
             for (let i = 0; i < slabs.length; i++) {
               const s = slabs[i];
               s.group.visible = true;
-              s.group.position.set(s.baseX, s.baseY - (1 - u) * 0.4, 0);
+              s.group.position.set(s.baseX, s.baseY - (1 - u) * 0.28, 0);
               s.group.rotation.set(0, 0, 0);
-              s.group.scale.setScalar(0.4 + 0.6 * u);
+              s.group.scale.setScalar(0.55 + 0.45 * u);
             }
           } else {
             for (const s of slabs) s.group.visible = false;

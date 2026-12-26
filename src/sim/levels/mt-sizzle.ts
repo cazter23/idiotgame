@@ -1,24 +1,18 @@
 import type {
-  BearDef,
-  BeehiveDef,
-  BoulderZoneDef,
+  BlowholeDef,
   CaseFileDef,
   ChomperDef,
   CrumbleBridgeDef,
-  GoatDef,
   LavaPitDef,
   LavaVentDef,
   LevelDef,
   LevelEntry,
   MarmotCameoDef,
-  MovingPlatformDef,
   MushroomDef,
   Pt,
   SprintTargets,
-  StormDef,
   TutorialStepDef,
   UpdraftDef,
-  WindZoneDef,
 } from '../level';
 import type { PowerKind } from '../powers';
 
@@ -26,286 +20,239 @@ const DEFAULT_SIZZLE_LOADOUT: readonly PowerKind[] = ['gust', 'tether', 'boulder
 
 const SPRINT_TARGETS: SprintTargets = {
   seed: 4004,
-  bronzeSeconds: 114,
-  silverSeconds: 90,
-  goldSeconds: 70,
-  deitySeconds: 52,
+  bronzeSeconds: 102,
+  silverSeconds: 80,
+  goldSeconds: 62,
+  deitySeconds: 46,
   splits: [
-    { label: 'Act 1 · Jungle Canopy', x: 3700 },
-    { label: 'Act 2 · Surging Caldera', x: 7160 },
-    { label: 'Act 3 · Basalt Chimney', x: 9800 },
-    { label: 'Caldera Crown', x: 11600 },
+    { label: 'Jungle Canopy', x: 3200 },
+    { label: 'Great Caldera', x: 7000 },
+    { label: 'Volcanic Chimney', x: 10200 },
+    { label: 'Crater Rim', x: 11260 },
   ],
 };
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #004 · THERMAL HAZARD',
-  brief: 'Gary got chilly on Mt. Wipeout and heard there is a "giant warm hot tub" atop an active jungle volcano. Bounce off giant jungle mushrooms, swing across a surging molten caldera on thermal updrafts, and intercept arcing magma bombs.',
-  epilogue: 'Case closed. Gary dipped one boot in the caldera, pronounced it "toasty," and asked if the sun has a beach. Heaven HR has ordered asbestos beanies.',
-  garyQuote: 'ooh spicy soup!!',
-  hazards: ['Chompers', 'Lava', 'Magma Bombs', 'Bridges'],
+  brief: 'Gary heard there is a "giant warm hot tub" atop an active jungle volcano. Bounce off giant mushrooms, slingshot out of elastic Chomper vines, cross a vast surging caldera on Halo Tether arcs, and ride volcanic blowholes up the chimney.',
+  epilogue: 'Case closed. Gary soared over the crater rim on a thermal plume, called the magma "extra spicy," and asked if the sun has a beach. Heaven HR has ordered asbestos beanies.',
+  garyQuote: 'ooh bouncy jungle!!',
+  hazards: ['Chompers', 'Caldera Lava', 'Blowholes', 'Lava Bombs'],
   loadLines: [
-    'Cooling the surging caldera (slightly)…',
-    'Telling plants not to eat Gary…',
     'Inflating bouncy jungle mushrooms…',
+    'Stretching elastic Chomper vines…',
+    'Pressurizing volcanic blowholes…',
     'Issuing asbestos beanies…',
   ],
 };
 
 const MARMOTS: MarmotCameoDef[] = [
-  { x: 660, z: -2.15, facing: 1, beanie: true, gag: 'sunbathe' },
-  { x: 5360, z: -2.2, facing: 1, beanie: false, gag: 'lavaSmore' },
-  { x: 11720, z: -1.85, facing: 1, beanie: true, gag: 'palmFan' },
+  { x: 540, z: -2.15, facing: 1, beanie: true, gag: 'sunbathe' },
+  { x: 5280, z: -2.2, facing: 1, beanie: false, gag: 'lavaSmore' },
+  { x: 11380, z: -1.85, facing: 1, beanie: true, gag: 'palmFan' },
 ];
 
 const INTRO_MEMOS: TutorialStepDef[] = [
   {
+    id: 'mts-chomper',
+    title: 'Elastic Chomper & Mushrooms',
+    desktop: 'Ride **Jungle Mushrooms** to carry speed! If a **Chomper** snags Gary, **Gust** him free for a slingshot launch or drop **{boulder}** for **Jawbreaker**.',
+    touch: 'Ride **Jungle Mushrooms** for speed! If a **Chomper** snags Gary, **Gust** him free or tap **Boulder** for **Jawbreaker**.',
+    highlight: 'boulder',
+    trigger: { kind: 'range', minX: 620, maxX: 1480 },
+    complete: { kind: 'pastX', x: 1460 },
+  },
+  {
     id: 'mts-tether',
-    title: 'Halo Tether Slingshot',
-    desktop: 'Press **{tether}{tetherMouse}** above Gary to swing across lava — or chain with a forward **Gust** for a **Slingshot**!',
-    touch: 'Tap **Tether** above Gary to swing across lava — or swipe a forward **Gust** for a **Slingshot**!',
+    title: 'Halo Tether Swings',
+    desktop: 'Press **{tether}{tetherMouse}** above Gary to swing across lava — chain a forward **Gust** for a **Slingshot**!',
+    touch: 'Tap **Tether** above Gary to swing across lava — swipe a forward **Gust** for a **Slingshot**!',
     highlight: 'tether',
-    trigger: { kind: 'range', minX: 720, maxX: 1320 },
+    trigger: { kind: 'range', minX: 1480, maxX: 2100 },
     complete: { kind: 'power', power: 'tether' },
   },
   {
-    id: 'mts-chomper',
-    title: 'Chompers & Jungle Mushrooms',
-    desktop: 'Bounce off **Giant Jungle Mushrooms** right over Chompers, drop a **Boulder** for **Jawbreaker**, or swing overhead with **Tether**.',
-    touch: 'Bounce off **Jungle Mushrooms** over Chompers, drop a **Boulder** for **Jawbreaker**, or swing with **Tether**.',
-    highlight: 'boulder',
-    trigger: { kind: 'range', minX: 1520, maxX: 2260 },
-    complete: { kind: 'pastX', x: 2220 },
-  },
-  {
-    id: 'mts-caldera',
-    title: 'Surging Caldera & Updrafts',
-    desktop: 'Sprint **Crumble Bridges** above surging magma — or ride rising **Thermal Updrafts** straight into **Halo Tether** swing chains!',
-    touch: 'Sprint **Crumble Bridges** above surging magma — or ride **Thermal Updrafts** into **Tether** swing chains!',
+    id: 'mts-blowhole',
+    title: 'Volcanic Blowholes',
+    desktop: 'Avoid the glowing magma core! Ride the wide outer **thermal plume** high into the sky, then latch **{tether}** overhead.',
+    touch: 'Avoid the glowing magma core! Ride the wide outer **thermal plume** up, then tap **Tether** overhead.',
     highlight: 'tether',
-    trigger: { kind: 'range', minX: 4720, maxX: 5400 },
-    complete: { kind: 'pastX', x: 5480 },
+    trigger: { kind: 'range', minX: 5060, maxX: 5760 },
+    complete: { kind: 'pastX', x: 5740 },
   },
 ];
 
 export function buildMtSizzleLevel(): LevelDef {
   const surface: Pt[] = [];
   let x = -400;
-  let y = 4600;
+  let y = 4560;
   const at = (nx: number, ny: number) => {
     x = nx;
     y = ny;
     surface.push({ x, y });
   };
 
-  const bears: BearDef[] = [];
-  const boulderZones: BoulderZoneDef[] = [];
-  const storms: StormDef[] = [];
-  const goats: GoatDef[] = [];
-  const beehives: BeehiveDef[] = [];
   const chompers: ChomperDef[] = [];
   const lavaPits: LavaPitDef[] = [];
+  const blowholes: BlowholeDef[] = [];
   const lavaVents: LavaVentDef[] = [];
   const crumbleBridges: CrumbleBridgeDef[] = [];
   const mushrooms: MushroomDef[] = [];
   const updrafts: UpdraftDef[] = [];
-  const movingPlatforms: MovingPlatformDef[] = [];
 
   // =========================================================================
-  // ACT 1: EMERALD TIKI JUNGLE & BOUNCY MUSHROOMS (x = 0 .. 3700)
-  // Zero floating platforms — organic jungle mushrooms launch Gary into Tether air!
+  // BEAT 1: JUNGLE CANOPY (x = 0 .. 3240)
+  // Forgiving mushroom arc -> safe-ground Elastic Chomper intro -> overhead Tether
+  // gorge -> combined elastic swing & optional crumble bridge!
   // =========================================================================
-  surface.push({ x: -400, y: 3900 });
-  at(-400, 4600);
-  at(680, 4600);
+  surface.push({ x: -400, y: 3860 });
+  at(-400, 4560);
+  at(540, 4560);
 
-  // 1) Canopy Gorge Drop: dramatic opening Lava Gorge built for Halo Tether Slingshot.
-  at(920, 4490);
-  at(1040, 4490);
-  at(1070, 4655);
-  at(1250, 4655);
-  at(1280, 4490);
-  lavaPits.push({ x1: 1040, x2: 1280, surfaceY: 4510, bottomY: 4655 });
+  // 1) Forgiving Mushroom Launch onto broad Jungle Rock Landing.
+  at(860, 4540);
+  mushrooms.push({ x: 740, bounceVy: 13.0, bounceVx: 5.8 });
+  at(1020, 4445);
+  at(1540, 4435); // Broad recoverable rock landing
 
-  // 2) Berry Trap Glade: Chomper pair + Bear, with rooted Giant Jungle Mushroom springboards!
-  at(1600, 4450);
-  at(2580, 4390);
-  mushrooms.push({ x: 1660, bounceVy: 12.8, bounceVx: 5.4 });
-  chompers.push({ x: 1850, facing: -1 }, { x: 2180, facing: -1 });
-  bears.push({ minX: 2360, maxX: 2510, y: 4380 });
+  // 2) Single Elastic Chomper over recoverable ground (teaches vine tension & Gust/Boulder release safely!).
+  chompers.push({ x: 1310, facing: -1 });
 
-  // 3) Canopy Crumble Gorge: Mushroom launch pad + Crumble Bridge + Beehive on far bank.
-  at(2880, 4255);
-  at(2960, 4255);
-  at(2960, 4455);
-  at(3220, 4455);
-  at(3220, 4255);
-  mushrooms.push({ x: 2880, bounceVy: 13.4, bounceVx: 5.8 });
-  lavaPits.push({ x1: 2960, x2: 3220, surfaceY: 4340, bottomY: 4455, surgeAmp: 18, surgePeriodMs: 4800 });
-  crumbleBridges.push({ x1: 2960, x2: 3220, y: 4255 });
-  at(3560, 4220);
-  beehives.push({ x: 3420 });
-  at(3700, 4155);
+  // 3) Overhead Tether Canopy Gorge: Mushroom + open molten gorge + generous landing beyond.
+  mushrooms.push({ x: 1500, bounceVy: 12.8, bounceVx: 6.0 });
+  at(1580, 4435);
+  at(1610, 4620);
+  at(1830, 4620);
+  at(1860, 4425);
+  lavaPits.push({ x1: 1580, x2: 1860, surfaceY: 4485, bottomY: 4620, surgeAmp: 14, surgePeriodMs: 5000 });
+
+  // 4) Elastic Chomper #2 + Optional Recoverable Crumble Bridge -> Mushroom into Great Caldera.
+  at(2460, 4340);
+  chompers.push({ x: 2220, facing: -1 });
+  at(2460, 4530);
+  at(2720, 4530);
+  at(2720, 4325);
+  lavaPits.push({ x1: 2460, x2: 2720, surfaceY: 4410, bottomY: 4530, surgeAmp: 16, surgePeriodMs: 4800, quietLure: true });
+  crumbleBridges.push({ x1: 2460, x2: 2720, y: 4332 });
+  at(3240, 4150);
+  mushrooms.push({ x: 2940, bounceVy: 13.8, bounceVx: 6.2 });
 
   // =========================================================================
-  // ACT 2: THE SURGING MOLTEN CALDERA (x = 3700 .. 7160)
-  // 1,640 px volcanic lake of basalt spires, breathing magma tides, rapid
-  // Crumble Bridges, and rising Thermal Updrafts for Halo Tether swings!
+  // BEAT 2: THE GREAT CALDERA (x = 3240 .. 7260)
+  // One continuous vast volcanic basin with irregular basalt spires, connected
+  // surging waterline (no repeated toe-dipping at every seam!), Blowhole lift,
+  // and Mortar arcs creating flight-path choices!
   // =========================================================================
-  // 4) Magma Mortar Approach: arcing Lava Vent + Chomper & Goat rim.
-  at(4220, 3925);
-  at(4540, 3785);
-  at(4960, 3620);
+  at(3560, 4135); // Caldera Rim
+
+  // Bay 1 -> Basalt Spire 1 (Thermal Updraft #1)
+  at(3580, 4330);
+  at(3820, 4330);
+  at(3840, 4125);
+  at(3880, 4100);
+  lavaPits.push({ x1: 3560, x2: 3840, surfaceY: 4215, bottomY: 4330, surgeAmp: 16, surgePeriodMs: 5400, surgePhaseMs: 0 });
+  at(4140, 4095);
+  updrafts.push({ x: 4000, width: 100, height: 320, style: 'thermal' });
+
+  // Bay 2 -> Basalt Spire 2 (Chomper #3 + Mortar Vent #1 aiming over Bay 2 for flight-path choice)
+  at(4160, 4295);
+  at(4420, 4295);
+  at(4440, 4085);
+  at(4490, 4045);
+  lavaPits.push({ x1: 4140, x2: 4440, surfaceY: 4175, bottomY: 4295, surgeAmp: 16, surgePeriodMs: 5400, surgePhaseMs: 1100, quietLure: true });
+  at(4820, 4035);
+  chompers.push({ x: 4650, facing: -1 });
   lavaVents.push({
-    x: 4540,
-    fromX: 3820,
-    toX: 4460,
-    periodMs: 4600,
-    telegraphMs: 1550,
-    targetOffsetX: -320,
-  });
-  chompers.push({ x: 4340, facing: -1 });
-  goats.push({ x: 4720, minX: 4640, maxX: 4800, facing: -1 });
-
-  // 5) Surging Caldera Gorge (4 breathing molten bays + basalt spires + 2 volcanic thermal updrafts!).
-  at(5000, 3620);
-  at(5000, 3820);
-  at(5280, 3820);
-  at(5280, 3620);
-  lavaPits.push({ x1: 5000, x2: 5280, surfaceY: 3705, bottomY: 3820, surgeAmp: 22, surgePeriodMs: 5200, surgePhaseMs: 0 });
-  crumbleBridges.push({ x1: 5000, x2: 5280, y: 3620 });
-
-  // Basalt Spire 1 (Thermal Updraft 1 launches straight into Tether swing!) -> Bay 2 (Open molten bay)
-  at(5460, 3620);
-  updrafts.push({ x: 5370, width: 92, height: 300, style: 'thermal' });
-  at(5488, 3820);
-  at(5652, 3820);
-  at(5680, 3620);
-  lavaPits.push({ x1: 5460, x2: 5680, surfaceY: 3655, bottomY: 3820, surgeAmp: 18, surgePeriodMs: 5200, surgePhaseMs: 1300 });
-
-  // Basalt Spire 2 (Chomper) -> Bay 3 (Crumble Bridge 3)
-  at(5880, 3620);
-  chompers.push({ x: 5780, facing: -1 });
-  at(5880, 3820);
-  at(6160, 3820);
-  at(6160, 3620);
-  lavaPits.push({ x1: 5880, x2: 6160, surfaceY: 3705, bottomY: 3820, surgeAmp: 22, surgePeriodMs: 5200, surgePhaseMs: 2600 });
-  crumbleBridges.push({ x1: 5880, x2: 6160, y: 3620 });
-
-  // Basalt Spire 3 (Storm 1 + Thermal Updraft 2) -> Bay 4 (Crumble Bridge 4)
-  at(6360, 3620);
-  storms.push({ x: 6260 });
-  at(6360, 3820);
-  at(6640, 3820);
-  at(6640, 3620);
-  lavaPits.push({ x1: 6360, x2: 6640, surfaceY: 3705, bottomY: 3820, surgeAmp: 22, surgePeriodMs: 5200, surgePhaseMs: 3900 });
-  crumbleBridges.push({ x1: 6360, x2: 6640, y: 3620 });
-
-  at(7160, 3450);
-  lavaVents.push({
-    x: 7100,
-    fromX: 6680,
-    toX: 7040,
+    x: 4780,
+    fromX: 3920,
+    toX: 4640,
     periodMs: 4900,
     telegraphMs: 1550,
-    targetOffsetX: -270,
+    targetOffsetX: -390,
+    maxSpawns: 3,
   });
 
-  // =========================================================================
-  // ACT 3: PYROCLASTIC CHUTE, BASALT CHIMNEY & CALDERA CROWN (x = 7160 .. 11600)
-  // =========================================================================
-  // 6) Pyroclastic Chute: rolling Boulders + arcing Lava Vent.
-  at(7300, 3390);
-  at(8340, 2940);
-  boulderZones.push({
-    fromX: 7300,
-    toX: 8260,
-    spawn: { x: 8290, y: 2905 },
-    minGapMs: 4200,
-    maxGapMs: 5800,
-  });
+  // Bay 3 -> Basalt Spire 3 (Volcanic Blowhole #1 launching high into the caldera sky!)
+  at(4840, 4245);
+  at(5120, 4245);
+  at(5140, 4025);
+  at(5200, 3985);
+  lavaPits.push({ x1: 4820, x2: 5140, surfaceY: 4115, bottomY: 4245, surgeAmp: 16, surgePeriodMs: 5400, surgePhaseMs: 2200, quietLure: true });
+  at(5540, 3975);
+  blowholes.push({ x: 5360, height: 420, periodMs: 5600, telegraphMs: 1500, eruptMs: 2200, phaseOffsetMs: 400 });
+
+  // Bay 4 -> Basalt Spire 4 (Mushroom #4 + Mortar Vent #2 aiming over Bay 4)
+  at(5560, 4195);
+  at(5860, 4195);
+  at(5880, 3975);
+  at(5940, 3940);
+  lavaPits.push({ x1: 5540, x2: 5880, surfaceY: 4065, bottomY: 4195, surgeAmp: 16, surgePeriodMs: 5400, surgePhaseMs: 3300, quietLure: true });
+  at(6300, 3930);
+  mushrooms.push({ x: 5980, bounceVy: 13.8, bounceVx: 4.5 });
   lavaVents.push({
-    x: 8200,
-    fromX: 7480,
-    toX: 8060,
-    periodMs: 5000,
+    x: 6260,
+    fromX: 5420,
+    toX: 6120,
+    periodMs: 5100,
     telegraphMs: 1550,
-    targetOffsetX: -340,
+    targetOffsetX: -410,
+    maxSpawns: 3,
   });
 
-  // 7) Basalt Chimney Steps: twin flush weight-triggered Basalt Lifts + volcanic Thermal Updraft fissures!
-  at(8600, 2940);
-  at(8601, 2825);
-  movingPlatforms.push({
-    x1: 8542,
-    y1: 2944,
-    x2: 8542,
-    y2: 2832,
-    width: 108,
-    travelMs: 1200,
-    trigger: 'weight',
-    style: 'basalt',
+  // Bay 5 -> Far Caldera Rim & Breathing Stretch
+  at(6320, 4155);
+  at(6600, 4155);
+  at(6620, 3930);
+  at(6680, 3900);
+  lavaPits.push({ x1: 6300, x2: 6620, surfaceY: 4020, bottomY: 4155, surgeAmp: 16, surgePeriodMs: 5400, surgePhaseMs: 4400, quietLure: true });
+  at(7260, 3740);
+  updrafts.push({ x: 6960, width: 100, height: 320, style: 'thermal' });
+
+  // =========================================================================
+  // BEAT 3: VOLCANIC CHIMNEY (x = 7260 .. 11260)
+  // Steep forward-rising volcanic ledges, tall Blowholes, Mushrooms, finite
+  // Mortar arc, and wide headroom for Tether targeting — ZERO lift walls!
+  // =========================================================================
+  // Lower Chimney: Walkable ramp + Blowhole #2 + Mushroom #5.
+  at(7740, 3540);
+  at(8180, 3360);
+  blowholes.push({ x: 7680, height: 430, periodMs: 5800, telegraphMs: 1500, eruptMs: 2200, phaseOffsetMs: 1200 });
+  mushrooms.push({ x: 8040, bounceVy: 13.8, bounceVx: 6.0 });
+
+  // Mid Chimney: Elastic Chomper #4 + Blowhole #3 + Mortar Vent #3 (trajectory choice, finite salvo!).
+  at(8660, 3150);
+  at(9160, 2945);
+  at(9660, 2735);
+  chompers.push({ x: 8600, facing: -1 });
+  blowholes.push({ x: 9040, height: 440, periodMs: 5600, telegraphMs: 1500, eruptMs: 2200, phaseOffsetMs: 1600 });
+  lavaVents.push({
+    x: 9600,
+    fromX: 8740,
+    toX: 9440,
+    periodMs: 5200,
+    telegraphMs: 1550,
+    targetOffsetX: -360,
+    maxSpawns: 3,
   });
-  updrafts.push({ x: 8420, width: 92, height: 260, style: 'thermal' });
 
-  // Mid-Chimney Crumble Bridge + Chomper -> Basalt Lift 2
-  at(8800, 2825);
-  at(8800, 3030);
-  at(9060, 3030);
-  at(9060, 2825);
-  lavaPits.push({ x1: 8800, x2: 9060, surfaceY: 2910, bottomY: 3030, surgeAmp: 20, surgePeriodMs: 4800 });
-  crumbleBridges.push({ x1: 8800, x2: 9060, y: 2825 });
-  at(9360, 2825);
-  chompers.push({ x: 9160, facing: -1 });
-  at(9361, 2710);
-  movingPlatforms.push({
-    x1: 9302,
-    y1: 2829,
-    x2: 9302,
-    y2: 2717,
-    width: 108,
-    travelMs: 1200,
-    trigger: 'weight',
-    style: 'basalt',
-  });
+  // Upper Chimney & High Arc Over the Crater Rim Toward the Sun!
+  at(10180, 2515);
+  at(10620, 2320);
+  mushrooms.push({ x: 10340, bounceVy: 14.4, bounceVx: 6.4 });
+  blowholes.push({ x: 10540, height: 440, periodMs: 5400, telegraphMs: 1500, eruptMs: 2300, phaseOffsetMs: 800 });
 
-  // 8) Caldera Crown Climax: thermal crosswind -> final Crumble Bridge + Updraft -> twin Lava Vents & Storm!
-  const windZones: WindZoneDef[] = [{ x1: 9400, x2: 10240, dir: -1 }];
-  at(10040, 2410);
-  at(10120, 2410);
-  at(10120, 2620);
-  at(10380, 2620);
-  at(10380, 2410);
-  updrafts.push({ x: 10040, width: 88, height: 270, style: 'thermal' });
-  lavaPits.push({ x1: 10120, x2: 10380, surfaceY: 2495, bottomY: 2620, surgeAmp: 22, surgePeriodMs: 4600 });
-  crumbleBridges.push({ x1: 10120, x2: 10380, y: 2410 });
+  // Final Crater Rim Vent Gap: soar high over it from Mushroom #6 / Blowhole #4 / Tether!
+  at(10720, 2310);
+  at(10750, 2520);
+  at(10950, 2520);
+  at(10980, 2285);
+  lavaPits.push({ x1: 10720, x2: 10980, surfaceY: 2375, bottomY: 2520, surgeAmp: 16, surgePeriodMs: 4600, quietLure: true });
 
-  at(11240, 2220);
-  at(11600, 2120);
-  lavaVents.push(
-    {
-      x: 10940,
-      fromX: 10440,
-      toX: 10840,
-      periodMs: 4900,
-      telegraphMs: 1550,
-      targetOffsetX: -270,
-    },
-    {
-      x: 11240,
-      fromX: 10760,
-      toX: 11140,
-      periodMs: 5300,
-      telegraphMs: 1550,
-      targetOffsetX: -270,
-    },
-  );
-  storms.push({ x: 11420 });
-
-  // Summit crown & right boundary wall (4600 -> 2120 = 248 m climb).
-  at(11900, 2115);
-  at(12780, 2105);
-  at(12780, 1400);
+  // Summit Crown & right boundary wall (4560 -> 2220 = 234 m climb).
+  at(11260, 2220);
+  at(11580, 2215);
+  at(12480, 2205);
+  at(12480, 1500);
 
   return {
     id: MT_SIZZLE_LEVEL.id,
@@ -314,59 +261,50 @@ export function buildMtSizzleLevel(): LevelDef {
     visualTheme: 'volcanic-jungle',
     defaultLoadout: DEFAULT_SIZZLE_LOADOUT,
     surface,
-    start: { x: 0, y: 4570 },
-    summitX: 11600,
-    sun: { x: 11780, y: 1740 },
-    biomes: { alpineX: 3700, ridgeX: 7160, blend: 280 },
-    review: { speedSeconds: 175, miracleShrines: 6, maxDeaths: 4 },
+    start: { x: 0, y: 4530 },
+    summitX: 11260,
+    sun: { x: 11440, y: 1840 },
+    biomes: { alpineX: 3300, ridgeX: 7260, blend: 280 },
+    review: { speedSeconds: 145, miracleShrines: 5, maxDeaths: 3 },
     ponds: [],
-    bears,
+    bears: [],
     chasms: [],
-    boulderZones,
-    storms,
-    goats,
-    beehives,
+    boulderZones: [],
+    storms: [],
     chompers,
     lavaPits,
+    blowholes,
     lavaVents,
     crumbleBridges,
     mushrooms,
     updrafts,
-    windZones,
-    movingPlatforms,
     signs: [
-      { x: 860, text: 'CANOPY GORGE', subtitle: 'HOT SOUP — SWING OVER', width: 2.7, rotZ: -0.05 },
-      { x: 1580, text: 'MUSHROOM GLADE', subtitle: 'BOUNCE OVER CHOMPERS', width: 2.65, rotZ: 0.05 },
-      { x: 2800, text: 'CANOPY CRUMBLE', subtitle: 'BRIDGE INSPECTED 1984', width: 2.65, rotZ: -0.05 },
-      { x: 3920, text: 'MAGMA MORTAR', subtitle: 'DUCK FOR HOT ROCKS', width: 2.55, rotZ: 0.05 },
-      { x: 4920, text: 'SURGING CALDERA', subtitle: 'RIDE THERMAL UPDRAFTS', width: 2.75, rotZ: -0.04 },
-      { x: 7220, text: 'PYROCLASTIC CHUTE', subtitle: 'BOULDERS & BOMBS', width: 2.7, rotZ: 0.05 },
-      { x: 8400, text: 'BASALT CHIMNEY', subtitle: 'THERMAL FISSURES & LIFTS', width: 2.7, rotZ: -0.05 },
-      { x: 9960, text: 'CALDERA CROWN', subtitle: 'ASBESTOS BEANIE ZONE', width: 2.65, rotZ: 0.04 },
+      { x: 660, text: 'JUNGLE CANOPY', subtitle: 'BOUNCE & CARRY SPEED', width: 2.65, rotZ: -0.05 },
+      { x: 1480, text: 'TETHER GORGE', subtitle: 'SWING OVER HOT SOUP', width: 2.65, rotZ: 0.05 },
+      { x: 3380, text: 'GREAT CALDERA', subtitle: 'HOP SPIRES OR FLY HIGH', width: 2.75, rotZ: -0.04 },
+      { x: 5220, text: 'BLOWHOLE BASIN', subtitle: 'RIDE OUTER PLUMES UP', width: 2.7, rotZ: 0.05 },
+      { x: 7360, text: 'VOLCANIC CHIMNEY', subtitle: 'PLUMES & TETHER ARCS', width: 2.75, rotZ: -0.05 },
+      { x: 10240, text: 'CRATER RIM', subtitle: 'HIGH ARC TO THE SUN', width: 2.65, rotZ: 0.04 },
     ],
     props: [
       { kind: 'incidentBoard', x: 150 },
-      { kind: 'tikiTotem', x: 420 },
-      { kind: 'crate', x: 580, stumpX: 520 },
-      { kind: 'tikiTotem', x: 1540 },
-      { kind: 'clawedPost', x: 2660 },
-      { kind: 'tikiTotem', x: 3340 },
-      { kind: 'seismograph', x: 4060 },
-      { kind: 'obsidianSpire', x: 4860 },
-      { kind: 'seismograph', x: 5360 },
-      { kind: 'oldShrine', x: 6260, tone: 0x544a4c },
-      { kind: 'obsidianSpire', x: 6980 },
-      { kind: 'closedBarrier', x: 7120 },
-      { kind: 'seismograph', x: 8400 },
-      { kind: 'obsidianSpire', x: 9440 },
-      { kind: 'flattenedCamp', x: 9960 },
-      { kind: 'obsidianSpire', x: 10760 },
-      { kind: 'tikiTotem', x: 11520 },
+      { kind: 'tikiTotem', x: 380 },
+      { kind: 'crate', x: 480, stumpX: 430 },
+      { kind: 'tikiTotem', x: 1200 },
+      { kind: 'tikiTotem', x: 2040 },
+      { kind: 'seismograph', x: 3440 },
+      { kind: 'obsidianSpire', x: 4060 },
+      { kind: 'seismograph', x: 5440 },
+      { kind: 'oldShrine', x: 6820, tone: 0x544a4c },
+      { kind: 'obsidianSpire', x: 7520 },
+      { kind: 'seismograph', x: 8420 },
+      { kind: 'obsidianSpire', x: 9840 },
+      { kind: 'tikiTotem', x: 11180 },
     ],
     midground: {
-      waterfallX: 3320,
-      towerX: 6760,
-      cabinX: 9600,
+      waterfallX: 2860,
+      towerX: 6860,
+      cabinX: 9360,
     },
     tutorialSteps: INTRO_MEMOS,
     caseFile: CASE_FILE,
@@ -378,10 +316,10 @@ export function buildMtSizzleLevel(): LevelDef {
 export const MT_SIZZLE_LEVEL: LevelEntry = {
   id: 'mt-sizzle',
   name: 'Mt. Sizzle',
-  subtitle: 'A surging volcanic caldera of bouncy jungle mushrooms, thermal updrafts, chompers, and Tether swings.',
+  subtitle: 'An aerial volcanic playground of elastic Chomper vines, bouncy mushrooms, surging caldera spires, and blowholes.',
   posterTheme: 'volcano',
-  altitudeM: 250,
-  meta: '3 Acts · Surging Caldera',
+  altitudeM: 235,
+  meta: 'Volcanic Aerial · Swings & Plumes',
   danger: 3,
   caseFile: CASE_FILE,
   sprint: SPRINT_TARGETS,

@@ -154,26 +154,28 @@ export function buildTutorialLevel(): LevelDef {
   at(2300, 2668);
   const bears: BearDef[] = [{ minX: 1850, maxX: 2200, y: 2640 }];
 
-  // 3) Chasm: read the red danger line and lift Gary across.
-  at(2650, 2540);
-  const chasms: ChasmDef[] = [{ x1: 2650, x2: 2900, topY: 2540, floorY: 2860 }];
+  // 3) Chasm: visible takeoff lip and generous far bank for both cautious lifts and high-speed skips.
+  at(2540, 2572);
+  at(2650, 2536);
+  const chasms: ChasmDef[] = [{ x1: 2650, x2: 2900, topY: 2536, floorY: 2860 }];
   at(2650, 2860);
   at(2900, 2860);
-  at(2900, 2540);
-  at(3100, 2500);
+  at(2900, 2538);
+  at(3140, 2496);
 
-  // 4) Boulder slope: block with Raise Earth, then smash with Drop Boulder.
-  at(3900, 2180);
+  // 4) Short rising boulder chute: finite salvo gives a real passage window after blocking/deflecting.
+  at(3900, 2178);
   const boulderZones: BoulderZoneDef[] = [
-    { fromX: 3250, toX: 3960, spawn: { x: 3870, y: 2110 }, minGapMs: 4200, maxGapMs: 6500 },
+    { fromX: 3250, toX: 3960, spawn: { x: 3870, y: 2108 }, minGapMs: 4200, maxGapMs: 6200, maxSpawns: 4 },
   ];
-  at(4100, 2150);
+  at(4100, 2145);
 
-  // 5) Frosted ridge climb & summit storm cloud (lightning rod or scatter).
-  at(4360, 2030);
-  at(4440, 2005);
+  // 5) Clean convex ridge lip toward the sunny crown (storm cloud can be rodded, gusted, or vaulted over).
+  at(4340, 2032);
+  at(4440, 2002);
   const storms: StormDef[] = [{ x: 4560 }];
-  at(4880, 1990);
+  at(4680, 1988);
+  at(4880, 1986);
   at(6200, 1970);
   at(6200, 1300);
 

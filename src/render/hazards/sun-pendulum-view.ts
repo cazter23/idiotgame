@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SunPendulum } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
+import { buildTempleArch } from '../grounding';
 import { part } from '../materials';
 import type { HazardView } from './view';
 
@@ -26,6 +27,11 @@ const RAY_COUNT = 8;
  * - Bright Kinetic Bank arrow on the bob when Gust/Sky Boulder banks whip force while frozen
  */
 export const SUN_PENDULUM_VIEW: HazardView<SunPendulum> = {
+  build(pendulum, sim, scene) {
+    // Grounded sandstone temple portal archway supporting the suspended overhead pivot hub.
+    const arch = buildTempleArch(sim, pendulum.def.pivotX, pendulum.def.pivotY, 2.75, -1.14);
+    scene.decor.add(arch);
+  },
   follow(pendulum) {
     const root = new THREE.Group();
     const pivotX = toX(pendulum.def.pivotX);

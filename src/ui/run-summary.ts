@@ -20,6 +20,7 @@ import {
   evaluateSplitDelta,
   formatSplitDelta,
   formatSprintTime,
+  isCurrentCourseRevision,
   nextSprintMedal,
   parseAllSprintRecords,
   performanceReview,
@@ -734,9 +735,10 @@ function sprintSplitBreakdown(
     );
   }
   const finalSegment = currentSegments[splitDefs.length] ?? elapsedMs;
-  const prevBest = previous?.bestSegments?.[splitDefs.length];
+  const comparablePrev = previous && isCurrentCourseRevision(previous) ? previous : null;
+  const prevBest = comparablePrev?.bestSegments?.[splitDefs.length];
   const finalGold = prevBest !== undefined && finalSegment < prevBest;
-  const finalDelta = previous ? elapsedMs - previous.fastestMs : null;
+  const finalDelta = comparablePrev ? elapsedMs - comparablePrev.fastestMs : null;
   rows.push(
     `<tr class="is-summit${finalGold ? ' is-gold-split' : ''}">` +
     `<th scope="row">Summit</th>` +

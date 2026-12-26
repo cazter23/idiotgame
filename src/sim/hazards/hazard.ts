@@ -12,6 +12,7 @@ export interface Ctx {
   readonly modifiers: Readonly<Modifiers>;
   readonly hazards: readonly Hazard[];
   readonly now: number;
+  readonly won?: boolean;
   readonly world: Matter.World;
   gary: Gary;
   terrain: Terrain;
@@ -39,13 +40,19 @@ export type HazardKind =
   | 'chasm'
   | 'boulder'
   | 'snowball'
+  | 'snowballPatch'
+  | 'avalanche'
+  | 'cornice'
+  | 'fallingTree'
   | 'geyser'
   | 'storm'
   | 'chomper'
   | 'lava'
+  | 'blowhole'
   | 'lavaBomb'
   | 'crumbleBridge'
   | 'movingPlatform'
+  | 'rotatingSlab'
   | 'sunPendulum'
   | 'solarPrism'
   | 'updraft'
@@ -54,12 +61,12 @@ export type HazardKind =
   | 'quicksand';
 
 /** Hazards that can actively lure Gary into an obsession (excludes passive traversal props). */
-export type LuringHazardKind = Exclude<HazardKind, 'crumbleBridge' | 'movingPlatform' | 'updraft' | 'mushroom'>;
+export type LuringHazardKind = Exclude<HazardKind, 'crumbleBridge' | 'cornice' | 'blowhole' | 'movingPlatform' | 'rotatingSlab' | 'updraft' | 'mushroom'>;
 
 /** Distinct notice-beat physical style while Gary is reacting with "?" / "!". */
 export type NoticeStyle = 'default' | 'skyward' | 'crouch' | 'tiptoe';
 
-/** Bespoke slapstick act Gary is performing during an obsession (drives GaryAnimation poses). */
+/** Bespoke slapstick act Gary is performing during a notice or obsession (drives GaryAnimation poses). */
 export type GaryAct =
   | 'none'
   | 'warmHands'
@@ -70,11 +77,24 @@ export type GaryAct =
   | 'swingGrab'
   | 'nibbleReach'
   | 'snowmanBuild'
-  | 'carnivalSpin';
+  | 'carnivalSpin'
+  | 'bearArms'
+  | 'goatCharge'
+  | 'skiTuck'
+  | 'snowballBalance'
+  | 'chomperVine'
+  | 'treeBridge';
+
+/** Steering directive while Gary is in his "?" -> "!" notice beat (separates attention from braking). */
+export type NoticeSteering =
+  | { mode: 'keepMoving'; speedFactor?: number; act?: GaryAct }
+  | { mode: 'slow'; speedFactor?: number; act?: GaryAct }
+  | { mode: 'stop'; act?: GaryAct };
 
 /** Non-instant physical trap states giving the player a 1-2 s rescue window with god powers. */
 export type GaryTrapKind =
   | 'snowballCore'
+  | 'snowballRide'
   | 'geyserPlume'
   | 'chomperTug'
   | 'vortexOrbit'
@@ -119,6 +139,11 @@ export interface Hazard {
   lurePoint(): Pt;
   alluring(now: number): boolean;
   checkPassed(g: Gary): void;
+  /**
+   * Optional movement behavior while Gary is noticing this hazard ("?" -> "!").
+   * Defaults to moving smoothly (`keepMoving`) so alerts coexist with running, surfing, or flight.
+   */
+  noticeSteering?(g: Gary, now: number): NoticeSteering;
   /**
    * Optional custom steering for Gary while obsessed with this hazard.
    * When omitted, Gary walks straight toward `lurePoint().x` at `GARY.obsessSpeed`.

@@ -134,11 +134,17 @@ export class SunPendulum implements Hazard {
       g.lastGroundAt = now;
       g.lastSolidAt = now;
     } else if (reason === 'gust' && dir) {
-      const tangentX = Math.cos(this.angle) * this.omega * this.armLength;
-      Matter.Body.setVelocity(g.body, {
-        x: Math.max(-9, Math.min(11, tangentX * 0.8 + dir.x * 0.65)),
-        y: Math.min(-4.2, dir.y * 0.6),
-      });
+      // Deliberate release inherits exact tangential velocity at the release point without dazing Gary!
+      const tangentVx = Math.cos(this.angle) * this.omega * this.armLength;
+      const tangentVy = -Math.sin(this.angle) * this.omega * this.armLength;
+      const launchVx = Math.max(-10, Math.min(12.5, tangentVx * 1.35 + dir.x * 0.6));
+      const launchVy = Math.max(-13.5, Math.min(-4.8, tangentVy * 1.2 + dir.y * 0.45 - 2.6));
+      Matter.Body.setVelocity(g.body, { x: launchVx, y: launchVy });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 560);
+      g.lastGroundAt = -1e9;
+      g.target = null;
+      if (g.state !== 'wander') g.setState('wander', now);
+      if (launchVx > 4.5) g.say(g.line(LINES.uphillBoost), 1000, 'thanks');
     }
     return true;
   }
@@ -186,18 +192,23 @@ export class SunPendulum implements Hazard {
   }
 
   private strikeGary(g: Gary, now: number): void {
-    if (!g.alive || g.inRespawnProtection(now) || this.frozen || this.clingingGary) return;
+    if (!g.alive || this.ctx.won || g.inRespawnProtection(now) || this.frozen || this.clingingGary) return;
     const dir = this.omega !== 0 ? Math.sign(this.omega) : Math.sign(g.x - this.bobX) || -1;
     const speed = Math.abs(this.omega);
-    if (speed >= SUN_PENDULUM.lethalOmega) {
+    // Allow voluntary playground clings while riding uphill or hopping up from below; fast head-on smacks gong him!
+    const voluntaryGrab =
+      g.trap === null &&
+      now >= this.clingCooldownUntil &&
+      (speed < SUN_PENDULUM.lethalOmega || (g.target === this && g.y > this.bobY + 8 && speed < SUN_PENDULUM.lethalOmega * 1.45));
+    if (!voluntaryGrab && speed >= SUN_PENDULUM.lethalOmega) {
       Matter.Body.setVelocity(g.body, {
         x: dir * SUN_PENDULUM.hitLaunchSpeed,
         y: -7.8,
       });
       this.ctx.emit({ type: 'pendulumHit', x: this.bobX, y: this.bobY });
       this.ctx.killGary(g.line(CAUSES.sunPendulum), 'gonged');
-    } else if (now >= this.clingCooldownUntil) {
-      // Slow apex: Gary grabs right onto the rim like a giant playground swing!
+    } else if (g.trap === null && now >= this.clingCooldownUntil) {
+      // Slow apex or eager grab: Gary grabs right onto the rim like a giant playground swing!
       this.clingingGary = true;
       this.clingStartedAt = now;
       g.setTrap({ kind: 'pendulumCling', hazardId: this.id, startedAt: now, progress: 0 });
@@ -309,7 +320,7 @@ export class SunPendulum implements Hazard {
       return;
     }
     if (g.alive && !g.inRespawnProtection(now)) {
-      const dist = Math.hypot(g.x - this.bobX, g.y - this.bobY);
+      const dist = g.distToCapsule(this.bobX, this.bobY);
       if (dist <= this.bobRadius + GARY.radius + 1) {
         this.strikeGary(g, now);
       }

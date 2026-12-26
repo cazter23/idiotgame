@@ -77,6 +77,10 @@ export interface Clock {
   readonly mode: GameMode;
   /** How high he is, in metres (for what he chats about). */
   readonly altitude: number;
+  /** Optional terrain slope query (rad, y down: positive = downhill right) for momentum physics. */
+  slopeAt?(x: number): number;
+  /** Optional terrain surface height query (sim px, y down) for airborne trajectory prediction. */
+  heightAt?(x: number): number;
   /** Random numbers for what he says: separate from the gameplay ones, so talking never changes what happens. */
   chatter(): number;
   /** Emit a discrete simulation event for the renderer, HUD, and audio. */
@@ -112,6 +116,8 @@ export class Gary {
   solarHeat = 0;
   /** True while chased by an active bee swarm: sprints blindly uphill into whatever is ahead. */
   panicking = false;
+  /** True while tucked aerodynamically down a steep slope or off a ski lip. */
+  tucking = false;
   drown = 0;
   phaseBridgeUntil = 0;
   /** Briefly ignore water drag after a gust so it can actually pull him out. */
@@ -150,6 +156,12 @@ export class Gary {
   private lastLine = new Map<readonly string[], string>();
   /** Tracks the pool reference used by the most recent `line()` call for `POOL_CUES` lookup. */
   private lastPicked?: { text: string; pool: readonly string[] };
+  /** Semantic cue of the currently active speech bubble, so flavor chatter never drowns out warnings. */
+  private speechCue: SpeechCue = 'babble';
+  /** Hazards Gary already waved at during a clean airborne/high-road pass this life. */
+  private glancedIds = new Set<number>();
+  /** Rate-limit incoming warning callouts for returning deflected projectiles. */
+  private lastIncomingAlertAt = -1e9;
   /** When he'll next pipe up about nothing in particular. */
   /** He lets the opening message have the stage before he starts chatting. */
   private nextChatAt = 2500;
@@ -215,21 +227,85 @@ export class Gary {
   get y() {
     return this.body.position.y;
   }
+  get feetY() {
+    return this.body.position.y + GARY.radius;
+  }
+  get previousFeetY() {
+    return this.previousY + GARY.radius;
+  }
   get alive() {
     return this.state !== 'dead';
+  }
+
+  /**
+   * Upright capsule centerline representing Gary's full visual body (~72 px standing, ~48 px tucked)
+   * while keeping his Matter.js ground locomotion on the stable lower circle.
+   */
+  hitSegment(): { x: number; topY: number; bottomY: number; radius: number } {
+    const torsoReach = this.tucking || this.diving ? 24 : 42;
+    return {
+      x: this.x,
+      topY: this.y - torsoReach,
+      bottomY: this.y,
+      radius: GARY.radius,
+    };
+  }
+
+  /** Closest distance from a world point (px, py) to Gary's upright capsule centerline. */
+  distToCapsule(px: number, py: number): number {
+    const seg = this.hitSegment();
+    const cy = Math.max(seg.topY, Math.min(seg.bottomY, py));
+    return Math.hypot(px - seg.x, py - cy);
+  }
+
+  /** Closest distance from world segment (ax, ay)-(bx, by) to Gary's upright capsule centerline. */
+  distToSegment(ax: number, ay: number, bx: number, by: number): number {
+    const seg = this.hitSegment();
+    const dx = bx - ax;
+    const dy = by - ay;
+    const lenSq = dx * dx + dy * dy;
+    if (lenSq < 1e-6) return this.distToCapsule(ax, ay);
+
+    const clamp01 = (t: number) => (t < 0 ? 0 : t > 1 ? 1 : t);
+    // Check intersection of the segment with the vertical centerline x = seg.x first.
+    if (Math.abs(dx) > 1e-6) {
+      const tCross = (seg.x - ax) / dx;
+      if (tCross >= 0 && tCross <= 1) {
+        const yCross = ay + dy * tCross;
+        if (yCross >= seg.topY && yCross <= seg.bottomY) return 0;
+      }
+    }
+    // Otherwise closest distance occurs at one of the 4 endpoint-to-other-segment projections.
+    const ptToSeg = (px: number, py: number) => {
+      const t = clamp01(((px - ax) * dx + (py - ay) * dy) / lenSq);
+      return Math.hypot(px - (ax + dx * t), py - (ay + dy * t));
+    };
+    return Math.min(
+      this.distToCapsule(ax, ay),
+      this.distToCapsule(bx, by),
+      ptToSeg(seg.x, seg.topY),
+      ptToSeg(seg.x, seg.bottomY),
+    );
+  }
+
+  /** True when Gary's upright capsule overlaps axis-aligned rectangle [x1, x2] x [y1, y2] expanded by `pad`. */
+  overlapsRect(x1: number, y1: number, x2: number, y2: number, pad = 0): boolean {
+    const seg = this.hitSegment();
+    const r = seg.radius + pad;
+    return seg.x + r >= x1 && seg.x - r <= x2 && seg.bottomY + r >= y1 && seg.topY - r <= y2;
   }
 
   grounded(now: number) {
     return now - this.lastGroundAt < 120;
   }
 
-  /** Actively gliding on ice from a shallow forward surf gust. */
+  /** Actively gliding on ice from a shallow forward surf gust (survives moving notice). */
   isSurfing(now: number): boolean {
     return (
       this.alive &&
       this.surfingUntil > now &&
-      this.state === 'wander' &&
-      (this.onIce || now - this.lastIceAt < 180) &&
+      (this.state === 'wander' || this.state === 'notice') &&
+      (this.onIce || now - this.lastIceAt < 220) &&
       this.body.velocity.x > GARY.walkSpeed * 1.15
     );
   }
@@ -272,11 +348,12 @@ export class Gary {
   private updateZeal(now: number, dt: number, moved: number, grounded: boolean) {
     if (this.clock.mode !== 'sprint' || !this.alive || this.state === 'won') return;
     const forwardDx = this.x - this.previousX;
-    if (this.state === 'wander' || this.panicking) {
+    const makingProgress = (moved > 0.35 && forwardDx > 0) || (!grounded && this.body.velocity.x > 1.5);
+    if (this.state === 'wander' || this.state === 'notice' || this.panicking) {
       if (this.x > this.stallAnchorX + 6) {
         this.stallAnchorX = this.x;
         this.sprintStallMs = 0;
-      } else if (!this.inWater && now >= this.pausedUntil) {
+      } else if (!this.inWater && !this.inQuicksand && now >= this.pausedUntil) {
         this.sprintStallMs += dt;
       }
     } else {
@@ -287,14 +364,12 @@ export class Gary {
       this.resetZeal();
       return;
     }
-    if (this.inWater || this.state === 'notice' || this.state === 'obsess') {
+    const slowedNotice = this.state === 'notice' && !makingProgress;
+    const slowedObsess = this.state === 'obsess' && (this.engaging || !makingProgress);
+    if (this.inWater || this.inQuicksand || slowedNotice || slowedObsess) {
       this.zeal = Math.max(0, this.zeal - (SPRINT.zealDecayPerSec * dt) / 1000);
-    } else if (this.state === 'wander' || this.panicking) {
-      const uphill = moved > 0.35 && forwardDx > 0;
-      const airbornePush = !grounded && this.body.velocity.x > 1.5;
-      if (uphill || airbornePush) {
-        this.zeal = Math.min(1, this.zeal + (SPRINT.zealGainPerSec * dt) / 1000);
-      }
+    } else if (makingProgress) {
+      this.zeal = Math.min(1, this.zeal + (SPRINT.zealGainPerSec * dt) / 1000);
     }
     this.emitZealTiers();
     if (
@@ -309,18 +384,39 @@ export class Gary {
     }
   }
 
-  /** True while Gary is still in his post-respawn grace or pause window. */
+  /** True while Gary is still in his post-death respawn invulnerability window. */
   inRespawnProtection(now: number) {
-    return now < this.pausedUntil || now < this.respawnGraceUntil;
+    return now < this.respawnGraceUntil;
+  }
+
+  private isCriticalCue(cue: SpeechCue): boolean {
+    return cue === 'notice' || cue === 'lure' || cue === 'startled' || cue === 'dive' || cue === 'jump';
   }
 
   say(text: string, ms = 1500, cue?: SpeechCue) {
     const resolvedCue =
       cue ?? (this.lastPicked?.text === text ? POOL_CUES.get(this.lastPicked.pool) : undefined) ?? 'babble';
+    // Never let idle flavor chatter overwrite an active critical warning bubble.
+    if (
+      this.clock.now < this.speech.until &&
+      this.isCriticalCue(this.speechCue) &&
+      resolvedCue === 'babble'
+    ) {
+      return;
+    }
     this.speech = { text, until: this.clock.now + ms };
+    this.speechCue = resolvedCue;
     const gap = GARY.chatterMinMs + this.clock.chatter() * Math.max(0, GARY.chatterMaxMs - GARY.chatterMinMs);
     this.nextChatAt = this.clock.now + ms + gap;
     this.clock.emit({ type: 'garySpeak', text, ms, cue: resolvedCue, x: this.x, y: this.y });
+  }
+
+  /** Brief non-obsessive warning shout when a previously deflected projectile genuinely returns at speed. */
+  warnIncoming(now: number) {
+    if (!this.alive || this.state === 'dead' || this.state === 'won') return;
+    if (now - this.lastIncomingAlertAt < 1400) return;
+    this.lastIncomingAlertAt = now;
+    this.say(this.line(LINES.incoming), 900, 'startled');
   }
 
   /** A line from one of the lists in lines.ts (not the same one twice in a row). */
@@ -341,9 +437,11 @@ export class Gary {
 
   setState(s: GaryState, now: number) {
     const prev = this.state;
-    if (s !== 'obsess') {
+    if (s !== 'obsess' && s !== 'notice') {
       this.diving = false;
       this.act = 'none';
+    } else if (s === 'notice') {
+      this.diving = false;
     }
     this.state = s;
     this.stateAt = now;
@@ -391,9 +489,9 @@ export class Gary {
     const dt = TICK_MS;
     const grounded = this.grounded(now);
     this.onIce = grounded && !this.inWater && this.lastIceAt >= this.lastSolidAt && now - this.lastIceAt < 120;
-    // Matter.js accumulates persistent tangent impulses on inertia=Infinity circles; zero contact friction
-    // while on ice so ICE.traction and ICE.friction control his glide cleanly.
-    this.body.friction = this.onIce ? 0 : 0.02;
+    // Matter.js caches pair.friction on collisionStart and accumulates tangent impulses on inertia=Infinity
+    // circles; keep contact friction at 0 while alive so applyDrive owns all traction, braking, and momentum.
+    this.body.friction = this.state === 'dead' ? 0.5 : 0;
 
     // Drop through chasm bridge when jumping, and pass cleanly upward through one-way High-Road ledges.
     let mask = 0xffffffff & ~CAT.debris;
@@ -411,9 +509,29 @@ export class Gary {
       return;
     }
 
-    if ((this.state === 'notice' || this.state === 'obsess') || (!this.onIce && now - this.lastIceAt > 200)) {
+    if (
+      this.state === 'obsess' ||
+      this.state === 'dazed' ||
+      this.state === 'pray' ||
+      this.inWater ||
+      this.inQuicksand ||
+      (!this.onIce && now - this.lastIceAt > 220) ||
+      (grounded && this.body.velocity.x < GARY.walkSpeed * 0.85)
+    ) {
       this.surfingUntil = 0;
     }
+
+    // Ski-tuck on genuine downhill runs: Gary ducks in and lets gravity build speed.
+    const slope = this.clock.slopeAt?.(this.x) ?? 0;
+    const tuckRad = (GARY.tuckSlopeDeg * Math.PI) / 180;
+    this.tucking =
+      grounded &&
+      !this.inWater &&
+      !this.inQuicksand &&
+      this.state !== 'pray' &&
+      this.state !== 'dazed' &&
+      slope >= tuckRad &&
+      this.body.velocity.x > GARY.walkSpeed * 1.15;
 
     // Stuck detection: he wanted to walk last tick but didn't go anywhere.
     const tryingToMove = (this.state === 'wander' || this.state === 'obsess') && !!this.drive;
@@ -472,8 +590,32 @@ export class Gary {
           this.loseInterest(now, this.line((t && LINES.gone[t.kind]) || LINES.goneAny), forgetMs(t, 2000), 'aww');
           break;
         }
-        this.facing = Math.sign(t.lurePoint().x - this.x) || 1;
-        this.drive = 0;
+        const lp = t.lurePoint();
+        // If Gary already zoomed cleanly past the hazard during a moving notice, drop it without stalling.
+        if (lp.x < this.x - 65 && !t.threatens?.(this)) {
+          this.target = null;
+          this.setState('wander', now);
+          break;
+        }
+        const nsteer = t.noticeSteering?.(this, now) ?? { mode: 'keepMoving' as const, speedFactor: 0.78 };
+        this.act = nsteer.act ?? 'none';
+        const baseWalk = GARY.walkSpeed * this.zealSpeedFactor(now);
+        const fastCarry = this.isSurfing(now) || this.body.velocity.x > GARY.walkSpeed * 2.1;
+        if (!grounded) {
+          // Airborne attention never overwrites velocity.
+          this.drive = null;
+          if (Math.abs(this.body.velocity.x) < 1.2) this.facing = Math.sign(lp.x - this.x) || 1;
+        } else if (nsteer.mode === 'stop' && !fastCarry) {
+          this.facing = Math.sign(lp.x - this.x) || 1;
+          this.drive = 0;
+        } else if (nsteer.mode === 'slow' && !fastCarry) {
+          this.facing = 1;
+          this.drive = baseWalk * (nsteer.speedFactor ?? 0.52);
+        } else {
+          this.facing = 1;
+          const factor = 'speedFactor' in nsteer && nsteer.speedFactor !== undefined ? nsteer.speedFactor : 0.82;
+          this.drive = baseWalk * factor;
+        }
         if (now - this.stateAt > 400 && this.speech.text === '?') this.say('!  ' + this.lureLine, noticeMs, 'lure');
         if (now - this.stateAt > noticeMs) {
           this.frustrationMs = 0;
@@ -566,7 +708,7 @@ export class Gary {
     this.drive = dir * speed;
   }
 
-  /** Called right before each physics step: keeps his walking speed steady (or sliding smoothly on ice). */
+  /** Called right before each physics step: accelerates toward target speed while preserving downhill & launch momentum. */
   applyDrive(now: number) {
     if (this.trap !== null) return;
     if (this.state === 'won') {
@@ -578,34 +720,160 @@ export class Gary {
       return;
     }
     if (!this.inWater && !this.inQuicksand && !this.grounded(now)) return;
+    const slope = this.clock.slopeAt?.(this.x) ?? 0;
+    const sinSlope = Math.sin(slope); // >0 = downhill right, <0 = uphill right
+    const maxCap = GARY.maxGroundSpeed;
+
     if (this.onIce && !this.inWater && this.isSurfing(now)) {
-      const vx = Math.min(SKILL.surfMaxSpeed, Math.max(0, this.body.velocity.x));
-      const glide = vx + (SKILL.surfMaxSpeed - vx) * 0.06;
-      Matter.Body.setVelocity(this.body, { x: glide, y: this.body.velocity.y });
+      let vx = Math.max(0, this.body.velocity.x);
+      if (sinSlope > 0.06) {
+        // Steep downhill ice accelerates past base surf speed cleanly!
+        vx = Math.min(maxCap, vx + sinSlope * GARY.downhillGain * 1.45);
+      } else {
+        const targetSurf = SKILL.surfMaxSpeed;
+        if (vx < targetSurf) vx = vx + (targetSurf - vx) * 0.06;
+        else vx = vx - (vx - targetSurf) * 0.012;
+      }
+      Matter.Body.setVelocity(this.body, { x: Math.min(maxCap, vx), y: this.body.velocity.y });
       return;
     }
     if (this.drive === null) {
       if (this.onIce && !this.inWater) {
-        const vx = this.body.velocity.x;
-        Matter.Body.setVelocity(this.body, { x: vx * (1 - ICE.friction), y: this.body.velocity.y });
+        let vx = this.body.velocity.x * (1 - ICE.friction);
+        if (sinSlope > 0.06) vx = Math.min(maxCap, vx + sinSlope * GARY.downhillGain * 1.15);
+        Matter.Body.setVelocity(this.body, { x: vx, y: this.body.velocity.y });
+      } else if (!this.inWater && !this.inQuicksand) {
+        const vx = this.body.velocity.x * 0.96;
+        Matter.Body.setVelocity(this.body, { x: vx, y: this.body.velocity.y });
       }
       return;
     }
-    const speed = this.inQuicksand
+    const target = this.inQuicksand
       ? this.drive * QUICKSAND.wadeFactor
       : this.inWater
         ? this.drive * POND.swimFactor
         : this.drive;
-    if (this.onIce && !this.inWater) {
-      const vx = this.body.velocity.x;
-      Matter.Body.setVelocity(this.body, { x: vx + (speed - vx) * ICE.traction, y: this.body.velocity.y });
+
+    if (this.inWater || this.inQuicksand) {
+      Matter.Body.setVelocity(this.body, { x: target, y: this.body.velocity.y });
       return;
     }
-    Matter.Body.setVelocity(this.body, { x: speed, y: this.body.velocity.y });
+
+    let vx = this.body.velocity.x;
+    if (this.onIce) {
+      if (target > 0 && vx > target) {
+        // Carrying fast glide/downhill momentum on ice: let downhill gravity add speed, gently bleed excess on uphill.
+        if (sinSlope > 0.05) vx = Math.min(maxCap, vx + sinSlope * GARY.downhillGain * 1.35);
+        else vx = Math.max(target, vx * (1 - ICE.friction - Math.max(0, -sinSlope) * 0.015));
+      } else {
+        vx = vx + (target - vx) * ICE.traction;
+        if (sinSlope > 0.08 && target >= 0) vx = Math.min(maxCap, vx + sinSlope * GARY.downhillGain * 1.15);
+      }
+      Matter.Body.setVelocity(this.body, { x: Math.max(-maxCap, Math.min(maxCap, vx)), y: this.body.velocity.y });
+      return;
+    }
+
+    // Normal ground: accelerate briskly up to target speed (overcoming uphill slope),
+    // preserve excess forward momentum, and let downhill slopes build speed.
+    if (target === 0) {
+      if (Math.abs(vx) < 0.9) {
+        vx = 0;
+        // Cancel slope gravity while boots are deliberately planted (keeps body.friction = 0).
+        const clampedTan = Math.max(-1.2, Math.min(1.2, Math.tan(slope)));
+        Matter.Body.applyForce(this.body, this.body.position, {
+          x: -this.body.mass * 0.001 * clampedTan,
+          y: 0,
+        });
+      } else {
+        vx *= 0.72;
+      }
+    } else if (target > 0) {
+      if (vx < target) {
+        if (vx < 0) {
+          // Recover smoothly from backward knockback instead of snapping instantaneously.
+          vx = Math.min(target, vx + GARY.groundAccel * 2.2);
+        } else {
+          // Firm boot traction accelerates promptly to walking speed and overcomes uphill contact friction.
+          vx = Math.min(target, vx + Math.max(GARY.groundAccel * 3.5, target - vx));
+        }
+      } else {
+        // Excess forward momentum!
+        if (sinSlope > 0.08) {
+          const downhillCap = Math.max(vx, GARY.downhillMaxSpeed);
+          vx = Math.min(Math.min(maxCap, downhillCap), vx + sinSlope * GARY.downhillGain);
+        } else {
+          const drag = GARY.excessDrag + Math.max(0, -sinSlope) * GARY.uphillDrag;
+          vx = target + (vx - target) * (1 - drag);
+          if (vx - target < 0.04) vx = target;
+        }
+      }
+      // Natural downhill acceleration even from walk speed when slope is steep.
+      if (sinSlope > 0.12 && vx < GARY.downhillMaxSpeed) {
+        vx = Math.min(GARY.downhillMaxSpeed, vx + sinSlope * GARY.downhillGain);
+      }
+    } else {
+      // Walking left toward a lure behind him.
+      if (vx > target) {
+        if (vx > 0) {
+          vx = Math.max(target, vx - GARY.groundAccel * 2.2);
+        } else {
+          vx = Math.max(target, vx - Math.max(GARY.groundAccel * 3.5, vx - target));
+        }
+      } else {
+        vx = target + (vx - target) * (1 - GARY.excessDrag);
+      }
+    }
+    Matter.Body.setVelocity(this.body, { x: Math.max(-maxCap, Math.min(maxCap, vx)), y: this.body.velocity.y });
+  }
+
+  /**
+   * Predict whether a candidate hazard is genuinely relevant along Gary's current trajectory
+   * or if he is soaring / riding high cleanly overhead (worthy of a passing wave without braking).
+   */
+  private predictRelevance(grounded: boolean, h: Hazard): 'engage' | 'glance' {
+    const lp = h.lurePoint();
+    // Moving projectiles (boulders, snowballs, lava bombs) or overhead storms/pendulums/prisms remain engaging.
+    if (h.kind === 'boulder' || h.kind === 'snowball' || h.kind === 'lavaBomb' || h.kind === 'storm') {
+      return 'engage';
+    }
+    const clearY = GARY.airGlanceClearY;
+    // Grounded high road (e.g. bridge/aqueduct) far above a low-route hazard.
+    if (grounded && this.y < lp.y - clearY * 1.15 && this.body.velocity.x > GARY.walkSpeed * 0.7) {
+      return 'glance';
+    }
+    if (!grounded && this.body.velocity.x > 1.8 && this.y < lp.y - clearY * 0.75) {
+      // Simulate clean ballistic path for up to ~1.05s to see where Gary actually lands.
+      const gPerTick = 0.001 * TICK_MS * TICK_MS;
+      let px = this.x;
+      let py = this.y;
+      let vx = this.body.velocity.x;
+      let vy = this.body.velocity.y;
+      let clearedOverhead = false;
+      for (let step = 0; step < 16; step++) {
+        const dtTicks = 4;
+        px += vx * dtTicks;
+        py += vy * dtTicks + 0.5 * gPerTick * dtTicks * dtTicks;
+        vy += gPerTick * dtTicks;
+        if (px >= lp.x - 12 && py < lp.y - clearY * 0.65) clearedOverhead = true;
+        if (this.clock.heightAt) {
+          const gy = this.clock.heightAt(px) - GARY.radius;
+          if (py >= gy) {
+            py = gy;
+            break;
+          }
+        }
+      }
+      const landDist = Math.hypot(px - lp.x, py - lp.y);
+      if (clearedOverhead && px > lp.x + 60 && landDist > Math.max(120, h.lureRadius * 0.45)) {
+        return 'glance';
+      }
+    }
+    return 'engage';
   }
 
   private lookForTrouble(now: number, hazards: Hazard[]): Hazard | null {
     if (this.clock.debug.ignoreLures) return null;
+    const grounded = this.grounded(now);
     let best: Hazard | null = null;
     let bestD = Infinity;
     for (const h of hazards) {
@@ -613,9 +881,21 @@ export class Gary {
       const p = h.lurePoint();
       if (p.x < this.x - 40) continue; // he only looks forward
       const d = Math.hypot(p.x - this.x, p.y - this.y);
-      if (d < h.lureRadius * (this.clock.modifiers.extraDumb ? CHALLENGE.lureFactor : 1) && d < bestD) {
-        best = h;
-        bestD = d;
+      const radius = h.lureRadius * (this.clock.modifiers.extraDumb ? CHALLENGE.lureFactor : 1);
+      if (d < radius) {
+        if (this.predictRelevance(grounded, h) === 'glance') {
+          if (!this.glancedIds.has(h.id) && p.x > this.x - 20 && p.x < this.x + 240) {
+            this.glancedIds.add(h.id);
+            if (now >= this.speech.until) {
+              this.say(this.line(LINES.passBy), 950, 'babble');
+            }
+          }
+          continue;
+        }
+        if (d < bestD) {
+          best = h;
+          bestD = d;
+        }
       }
     }
     return best;
@@ -678,10 +958,13 @@ export class Gary {
     this.target = null;
     this.drive = null;
     this.onIce = false;
+    this.tucking = false;
     this.act = 'none';
     this.trap = null;
+    this.glancedIds.clear();
     this.setState('dead', now);
     this.speech = { text: '', until: 0 };
+    this.speechCue = 'babble';
   }
 
   /** Move him cleanly (debug teleport) and reset transient motion/obsession state. */
@@ -721,8 +1004,12 @@ export class Gary {
     this.prevVel = { x: 0, y: 0 };
     this.engaging = false;
     this.panicking = false;
+    this.tucking = false;
     this.act = 'none';
     this.trap = null;
+    this.glancedIds.clear();
+    this.lastIncomingAlertAt = -1e9;
+    this.speechCue = 'babble';
     this.hypedUntil = 0;
     this.surfingUntil = 0;
     this.surfBrakeGraceUntil = 0;
@@ -758,7 +1045,7 @@ export class Gary {
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
   }
 
-  respawn(x: number, y: number, now: number) {
+  respawn(x: number, y: number, now: number, withGrace = true) {
     Matter.Body.setPosition(this.body, { x, y });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
     this.lastX = x;
@@ -785,12 +1072,16 @@ export class Gary {
     this.lastTetherAt = -1e9;
     this.target = null;
     this.diving = false;
+    this.tucking = false;
     this.act = 'none';
     this.trap = null;
+    this.glancedIds.clear();
+    this.lastIncomingAlertAt = -1e9;
+    this.speechCue = 'babble';
     this.frustrationMs = 0;
     this.resetZeal();
-    this.ignoreImpactUntil = now + GARY.respawnGraceMs;
-    this.respawnGraceUntil = now + GARY.respawnGraceMs;
+    this.ignoreImpactUntil = withGrace ? now + GARY.respawnGraceMs : 0;
+    this.respawnGraceUntil = withGrace ? now + GARY.respawnGraceMs : 0;
     this.pausedUntil = this.clock.mode === 'sprint' ? 0 : now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
     this.lastGodTouchKind = '';

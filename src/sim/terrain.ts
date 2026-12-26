@@ -105,15 +105,18 @@ export class Terrain {
     Matter.Composite.add(world, [...this.bodies, ...this.platformBodies]);
   }
 
-  /** True when Gary should pass cleanly up through one-way jump-through ledges (rising or below ledge top). */
-  shouldPhaseOneWay(x: number, y: number, vy: number, radius: number): boolean {
+  /** True when Gary should pass cleanly up through one-way jump-through ledges (rising or already below ledge top). */
+  shouldPhaseOneWay(x: number, y: number, vy: number, radius: number, prevY = y): boolean {
     if (this.platforms.length === 0) return false;
     if (vy < -0.35) return true;
     const feetY = y + radius;
+    const prevFeetY = prevY + radius;
     for (const p of this.platforms) {
       if (p.solid) continue;
       if (x + radius < p.x1 - 4 || x - radius > p.x2 + 4) continue;
-      // Feet are already below the top surface of an overlapping one-way ledge -> phase cleanly through it.
+      // Swept guard: if Gary was above the ledge on the previous tick, keep it solid so fast falls never tunnel.
+      if (prevFeetY <= p.y + 8) continue;
+      // Feet were already below the top surface of an overlapping one-way ledge -> phase cleanly through it.
       if (feetY > p.y + 8 && y - radius < p.y + (p.thickness ?? 18) + 8) return true;
     }
     return false;

@@ -3,8 +3,9 @@ import { CAT, GARY, GOAT, POWERS, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { Pillar } from '../powers';
 import type { GoatDef, Pt } from '../level';
 import type { Gary } from '../gary';
+import { LINES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering } from './hazard';
 
 export type GoatState = 'idle' | 'windup' | 'charge' | 'dazed';
 
@@ -98,6 +99,15 @@ export class Goat implements Hazard {
     if (g.x > this.maxX + 110 && g.x > this.x + 80) this.passed = true;
   }
 
+  noticeSteering(): NoticeSteering {
+    // Gary lowers his head while moving slowly to imitate the goat's charge.
+    return { mode: 'slow', speedFactor: 0.25, act: 'goatCharge' };
+  }
+
+  obsessSteering(): ObsessSteering {
+    return { mode: 'default', act: 'goatCharge' };
+  }
+
   obsess(g: Gary, now: number): boolean {
     if (this.dazed(now)) return false;
     const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
@@ -134,19 +144,28 @@ export class Goat implements Hazard {
   }
 
   private headbutt(g: Gary, now: number) {
-    if (this.chronoFrozen || !g.alive || this.dazed(now) || now < this.cooldownUntil) return;
+    if (this.chronoFrozen || !g.alive || this.ctx.won || g.inRespawnProtection(now) || this.dazed(now) || now < this.cooldownUntil) return;
     const dir = this.chargeDir || (g.x <= this.x ? -1 : 1);
-    // Keep the headbutt launch non-lethal on flat ground; peril comes from ponds, chasms, drops, or ice behind him.
-    g.ignoreImpactUntil = now + 200;
+    g.ignoreImpactUntil = now + 380;
     g.lastGroundAt = -1e9;
     g.lastIceAt = -1e9;
     // The goat caused this launch, so an earlier gust/pillar must not be blamed if he hits a wall or cliff.
     g.lastGodTouchAt = -1e9;
     g.lastGodTouchKind = '';
     g.onIce = false;
-    Matter.Body.setVelocity(g.body, { x: dir * GOAT.knockbackX, y: -GOAT.knockbackY });
-    g.resetZeal();
-    g.daze(now, true);
+    if (dir > 0) {
+      // Redirected uphill goat launch: send Gary soaring uphill onto a real shortcut without cancelling momentum via daze!
+      Matter.Body.setVelocity(g.body, { x: GOAT.boostVx, y: -GOAT.boostVy });
+      g.target = null;
+      if (g.state !== 'wander') g.setState('wander', now);
+      this.ignoredUntil = now + 2600;
+      g.say(g.line(LINES.uphillBoost), 1100, 'thanks');
+    } else {
+      // Uncontrolled downhill headbutt: readable comedic tumble with an opportunity to save him.
+      Matter.Body.setVelocity(g.body, { x: dir * GOAT.knockbackX, y: -GOAT.knockbackY });
+      g.resetZeal();
+      g.daze(now, true);
+    }
     // Snappy follow-through recoil hop and brief stance facing Gary instead of dead-stopping and turning away.
     this.facing = dir;
     Matter.Body.setVelocity(this.body, { x: -dir * 2.2, y: -1.8 });
@@ -276,8 +295,8 @@ export class Goat implements Hazard {
         const drift = this.windupAnchorX - this.x;
         this.driveVx = Math.abs(drift) > 1 ? Math.max(-2.5, Math.min(2.5, drift * 0.45)) : 0;
         const elapsed = now - this.stateAt;
-        // Unleash early if Gary literally bumps into its lowered horns after the telegraph beat.
-        if (elapsed >= GOAT.windupMs || (elapsed >= GOAT.windupMs * 0.5 && dist < GARY.radius + GOAT.reach + 4)) {
+        // Unleash early only if Gary literally collides with lowered horns near the end of the telegraph beat.
+        if (elapsed >= GOAT.windupMs || (elapsed >= GOAT.windupMs * 0.85 && dist < GARY.radius + GOAT.reach + 4)) {
           this.chargeDir = this.facing;
           this.state = 'charge';
           this.stateAt = now;
@@ -308,7 +327,8 @@ export class Goat implements Hazard {
           break;
         }
         this.driveVx = this.chargeDir * GOAT.chargeSpeed;
-        if (g.alive && dist < GARY.radius + GOAT.reach) {
+        const ahead = dx * this.chargeDir;
+        if (g.alive && ahead >= -14 && ahead < GARY.radius + GOAT.reach && Math.abs(dy) <= 34) {
           this.headbutt(g, now);
         }
         break;
@@ -405,10 +425,21 @@ export class Goat implements Hazard {
     }
   }
 
-  gusted(now: number, strength: number) {
+  gusted(now: number, strength: number, dx = 0) {
     this.gustedUntil = now + 350;
     if (strength > GOAT.gustDazeStrength) {
       this.daze(now, 'The gust tumbles the goat dizzy!');
+    } else if (
+      (this.state === 'windup' || this.state === 'charge') &&
+      strength >= GOAT.gustRedirectStrength &&
+      Math.abs(dx) >= 0.35
+    ) {
+      // Moderate directional gust redirects the goat's committed charge vector!
+      const newDir: 1 | -1 = dx >= 0 ? 1 : -1;
+      this.facing = newDir;
+      this.chargeDir = newDir;
+      this.state = 'charge';
+      this.stateAt = now;
     }
   }
 

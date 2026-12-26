@@ -912,7 +912,13 @@ export class WorldView {
 
   /** Stand a flat-bottomed prop at sim x, sunk just enough that its downhill edge still touches a slope. */
   private plant(m: THREE.Object3D, x: number, y: number, z: number) {
-    const halfWidth = _plantBox.setFromObject(m).getSize(_plantSize).x / 2;
-    m.position.set(toX(x), y - halfWidth * Math.abs(Math.tan(this.sim.slopeAt(x))), z);
+    const rawHalfW = _plantBox.setFromObject(m).getSize(_plantSize).x / 2;
+    // Cap footprint half-width so wide decorative overhangs (e.g., marshmallow sticks, neon signs) don't over-sink the pedestal.
+    const halfWidth = Math.min(0.68, rawHalfW);
+    const slope = this.sim.slopeAt(x);
+    m.position.set(toX(x), y - halfWidth * Math.abs(Math.tan(slope)), z);
+    // Align any flat ground contact shadow with the local hill slope so it never pokes out on the downhill side.
+    const shadow = m.getObjectByName('contactShadow');
+    if (shadow) shadow.rotation.z = -slope;
   }
 }

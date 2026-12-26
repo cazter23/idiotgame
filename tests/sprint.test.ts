@@ -11,6 +11,7 @@ import { Sim, type SimEvent } from '../src/sim/sim';
 import { ALL_SYNERGY_KINDS } from '../src/sim/synergies';
 import { TutorialState } from '../src/ui/tutorial-state';
 import {
+  COURSE_REVISION,
   SPRINT_BESTS_KEY,
   formatSprintTime,
   nextSprintMedal,
@@ -98,15 +99,19 @@ test('Zeal builds on clean uphill walking, decays while stalled in place, and re
   assert.ok(g.zealSpeedFactor(sim.now) >= SPRINT.baseSpeedFactor);
 
   const beforeDecay = g.zeal;
+  // Stationary hesitation during notice decays Zeal; clean forward movement preserves it.
+  Matter.Body.setVelocity(g.body, { x: 0, y: 0 });
+  g.previousX = g.x;
   g.setState('notice', sim.now);
   (g as unknown as { target: unknown }).target = {
-    kind: 'pond',
+    kind: 'bear',
     alluring: () => true,
     lurePoint: () => ({ x: g.x + 100, y: g.y }),
+    noticeSteering: () => ({ mode: 'stop' }),
     removed: false,
   };
   g.update(sim.now + 500, sim.hazards);
-  assert.ok(g.zeal < beforeDecay, 'notice state should decay Zeal');
+  assert.ok(g.zeal < beforeDecay, 'stationary notice hesitation should decay Zeal');
 
   g.zeal = 0.7;
   g.daze(sim.now, false);
@@ -233,7 +238,13 @@ test('Sprint records, medals, and formatting utilities behave predictably', () =
   assert.deepEqual(nextSprintMedal(29_000, TARGETS), null);
   assert.deepEqual(nextSprintMedal(70_000, TARGETS), { medal: 'bronze', deltaMs: 10_000 });
 
-  const record: SprintRecord = { fastestMs: 41_840, medal: 'silver', peakZeal: 0.8, featherLandings: 2 };
+  const record: SprintRecord = {
+    fastestMs: 41_840,
+    medal: 'silver',
+    peakZeal: 0.8,
+    featherLandings: 2,
+    courseRevision: COURSE_REVISION,
+  };
   const first = updateSprintRecord(null, record);
   assert.equal(first.newBest, true);
   assert.deepEqual(first.record, record);

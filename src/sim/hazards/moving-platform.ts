@@ -33,6 +33,8 @@ export class MovingPlatform implements Hazard {
 
   x: number;
   y: number;
+  prevX: number;
+  prevY: number;
   dx = 0;
   dy = 0;
   /** 0..1 eased interpolation progress from endpoint 1 to endpoint 2. */
@@ -63,6 +65,8 @@ export class MovingPlatform implements Hazard {
     const init = this.trigger === 'weight' ? { x: def.x1, y: def.y1, u: 0 } : this.sampleCyclePos(0);
     this.x = init.x;
     this.y = init.y;
+    this.prevX = init.x;
+    this.prevY = init.y;
     this.progress = init.u;
 
     this.body = Matter.Bodies.rectangle(this.x, this.y, this.width, this.thickness, {
@@ -142,14 +146,15 @@ export class MovingPlatform implements Hazard {
     }
 
     this.frozen = false;
-    const prevX = this.x;
-    const prevY = this.y;
+    this.prevX = this.x;
+    this.prevY = this.y;
     const g = this.ctx.gary;
     const wasRiding =
       g.alive &&
-      Math.abs(g.x - prevX) <= halfW + GARY.radius * 0.65 &&
-      g.y + GARY.radius >= prevY - halfH - 8 &&
-      g.y + GARY.radius <= prevY + halfH + 8 &&
+      Math.abs(g.x - this.prevX) <= halfW + GARY.radius * 0.45 &&
+      g.feetY >= this.prevY - halfH - 8 &&
+      g.feetY <= this.prevY - halfH + 10 &&
+      g.previousFeetY <= this.prevY - halfH + 10 &&
       g.body.velocity.y >= -1.8;
 
     let next: { x: number; y: number; u: number };
@@ -185,8 +190,8 @@ export class MovingPlatform implements Hazard {
       next = this.sampleCyclePos(Math.max(0, now - this.pausedMs));
     }
 
-    this.dx = next.x - prevX;
-    this.dy = next.y - prevY;
+    this.dx = next.x - this.prevX;
+    this.dy = next.y - this.prevY;
     this.x = next.x;
     this.y = next.y;
     this.progress = next.u;
@@ -219,6 +224,8 @@ export class MovingPlatform implements Hazard {
     const init = this.trigger === 'weight' ? { x: this.def.x1, y: this.def.y1, u: 0 } : this.sampleCyclePos(0);
     this.x = init.x;
     this.y = init.y;
+    this.prevX = init.x;
+    this.prevY = init.y;
     this.progress = init.u;
     Matter.Body.setPosition(this.body, { x: this.x, y: this.y });
   }

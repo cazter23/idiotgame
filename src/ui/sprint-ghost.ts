@@ -1,4 +1,5 @@
 import type { GhostSample } from '../sim/sim';
+import { COURSE_REVISION } from './run-records';
 export { sampleGhostAt, type GhostPoint } from '../sim/ghost';
 
 export const SPRINT_GHOSTS_KEY = 'keep-gary-alive:sprint-ghosts';
@@ -6,6 +7,8 @@ export const SPRINT_GHOSTS_KEY = 'keep-gary-alive:sprint-ghosts';
 interface StoredGhost {
   fastestMs: number;
   samples: GhostSample[];
+  /** Course layout revision that generated these samples (missing = legacy revision 1). */
+  courseRevision?: number;
 }
 
 type GhostStore = Record<string, StoredGhost>;
@@ -41,7 +44,14 @@ function readStore(): GhostStore {
     const out: GhostStore = {};
     for (const [id, entry] of Object.entries(saved as Record<string, unknown>)) {
       if (isStoredGhost(entry)) {
-        out[id] = { fastestMs: entry.fastestMs, samples: entry.samples.map((s) => [s[0], s[1], s[2]] as const) };
+        const rev = typeof entry.courseRevision === 'number' && Number.isSafeInteger(entry.courseRevision)
+          ? entry.courseRevision
+          : undefined;
+        out[id] = {
+          fastestMs: entry.fastestMs,
+          samples: entry.samples.map((s) => [s[0], s[1], s[2]] as const),
+          ...(rev !== undefined ? { courseRevision: rev } : {}),
+        };
       }
     }
     return out;
@@ -50,8 +60,11 @@ function readStore(): GhostStore {
   }
 }
 
-/** Load the saved Official Sprint PB ghost samples for a mountain, or null if unavailable/malformed. */
-export function loadSprintGhost(levelId: string): GhostSample[] | null {
+/**
+ * Load the saved Official Sprint PB ghost samples for a mountain at `expectedRevision`,
+ * or null if unavailable, malformed, or recorded on an older pre-redesign course revision.
+ */
+export function loadSprintGhost(levelId: string, expectedRevision = COURSE_REVISION): GhostSample[] | null {
   try {
     const raw = localStorage.getItem(SPRINT_GHOSTS_KEY);
     if (!raw) return null;
@@ -59,6 +72,8 @@ export function loadSprintGhost(levelId: string): GhostSample[] | null {
     if (!saved || typeof saved !== 'object' || Array.isArray(saved)) return null;
     const entry = (saved as Record<string, unknown>)[levelId];
     if (!isStoredGhost(entry)) return null;
+    const storedRevision = entry.courseRevision ?? 1;
+    if (storedRevision !== expectedRevision) return null;
     return entry.samples.map((s) => [s[0], s[1], s[2]] as const);
   } catch {
     return null;
@@ -66,7 +81,12 @@ export function loadSprintGhost(levelId: string): GhostSample[] | null {
 }
 
 /** Save a PB ghost for one mountain, preserving other mountains' ghosts when storage allows. */
-export function saveSprintGhost(levelId: string, fastestMs: number, samples: readonly GhostSample[]): void {
+export function saveSprintGhost(
+  levelId: string,
+  fastestMs: number,
+  samples: readonly GhostSample[],
+  courseRevision = COURSE_REVISION,
+): void {
   if (
     typeof fastestMs !== 'number' ||
     !Number.isSafeInteger(fastestMs) ||
@@ -77,7 +97,11 @@ export function saveSprintGhost(levelId: string, fastestMs: number, samples: rea
     return;
   }
   const store = readStore();
-  store[levelId] = { fastestMs, samples: samples.map((s) => [s[0], s[1], s[2]] as const) };
+  store[levelId] = {
+    fastestMs,
+    samples: samples.map((s) => [s[0], s[1], s[2]] as const),
+    courseRevision,
+  };
   try {
     localStorage.setItem(SPRINT_GHOSTS_KEY, JSON.stringify(store));
   } catch {

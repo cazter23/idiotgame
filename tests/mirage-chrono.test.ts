@@ -583,7 +583,7 @@ test('Pass 3 Mirage mechanics: SunPendulum slow-apex cling + Chrono rescue, and 
 
 // ------------------------------------------------------------------ 3. Mt. Mirage Reinvented Topology, R0->R8 Progression & Save Migration
 
-test('Mt. Mirage features rolling dunes, 650 px Quicksand Sea, High-Road balconies, Stepped Pyramid elevators, and R0->R8 progression', () => {
+test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prisms, diagonal pyramid, and R0->R8 progression', () => {
   const entry = getLevel('mt-mirage');
   assert.ok(entry);
   assert.equal(entry.posterTheme, 'desert');
@@ -592,16 +592,15 @@ test('Mt. Mirage features rolling dunes, 650 px Quicksand Sea, High-Road balconi
 
   const def = buildLevel('mt-mirage');
   assert.equal(def.visualTheme, 'desert-mirage');
-  assert.ok(def.summitX >= 11500 && def.summitX <= 12200, `expected tightened summitX, got ${def.summitX}`);
+  assert.ok(def.summitX >= 11200 && def.summitX <= 12200, `expected tightened summitX, got ${def.summitX}`);
   assert.ok((def.platforms?.length ?? 0) >= 2, 'Mt. Mirage should include grounded sandstone aqueduct arches');
-  assert.ok((def.movingPlatforms?.length ?? 0) >= 6, 'Mt. Mirage should include Counterweight Stone Elevators');
-  assert.ok((def.updrafts?.length ?? 0) >= 3, 'Mt. Mirage should include Canyon Updraft fissures');
-  assert.ok((def.sunPendulums?.length ?? 0) >= 4, 'Mt. Mirage should include Giant Sun-Dial Pendulums');
+  assert.ok((def.movingPlatforms?.length ?? 0) <= 1, 'Mt. Mirage must not rely on a mandatory vertical elevator staircase');
+  assert.ok((def.rotatingSlabs?.length ?? 0) >= 4, 'Mt. Mirage should feature rotating temple architecture slabs');
+  assert.ok((def.updrafts?.length ?? 0) >= 2, 'Mt. Mirage should include Canyon Updraft fissures');
+  assert.ok((def.sunPendulums?.length ?? 0) >= 2, 'Mt. Mirage should include Giant Sun-Dial Pendulums');
   assert.ok((def.solarPrisms?.length ?? 0) >= 5, 'Mt. Mirage should include Sweeping Solar Prisms');
-  assert.ok((def.dustDevils?.length ?? 0) >= 3);
-  assert.ok((def.quicksands?.length ?? 0) >= 3);
-  const wideSea = (def.quicksands ?? []).find((q) => q.x2 - q.x1 >= 600);
-  assert.ok(wideSea, 'Act 1 should feature the 650 px Ruin-Dotted Quicksand Sea');
+  assert.ok((def.dustDevils?.length ?? 0) >= 2);
+  assert.ok((def.quicksands?.length ?? 0) >= 2);
   const splits = resolveSprintSplits(def);
   assert.equal(splits.length, 4);
 

@@ -164,7 +164,7 @@ test('a nearby Sky Boulder shockwave dazes the goat', () => {
   assert.equal(goat.dazed(sim.now), true, 'sky boulder shockwave nearby should daze the goat');
 });
 
-test('GoatView renders windup pose and dazed stars, and GaryAnimation has a distinct petting pose', () => {
+test('GoatView renders windup pose and dazed stars, and GaryAnimation has a distinct head-lowered charge pose', () => {
   const sim = new Sim({ level: makeGoatLevel(), seed: SEED });
   const [goat] = sim.hazardsOf(Goat);
   const follower = viewOf(goat).follow!(goat);
@@ -175,7 +175,7 @@ test('GoatView renders windup pose and dazed stars, and GaryAnimation has a dist
 
   const anim = new GaryAnimation();
   const pose = anim.sample(sim);
-  assert.ok(pose.shL < -0.9 && pose.shR > -0.6, 'Gary should reach one hand out to pet the goat');
+  assert.ok(pose.lean > 0.45 && pose.headTilt > 0.3, 'Gary should lower his head to imitate the goat charge');
 
   goat.daze(sim.now);
   follower.update(sim, 1 / 60, sim.now / 1000, 1);

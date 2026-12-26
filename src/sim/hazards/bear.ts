@@ -4,7 +4,7 @@ import type { BearDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering } from './hazard';
 
 /** A bear on patrol: "BEAR!! HUG!!" It mauls what's in front of it. Spook it with a gust or a boulder. */
 export class Bear implements Hazard {
@@ -86,16 +86,24 @@ export class Bear implements Hazard {
   }
 
   private tryMaul(g: Gary, now: number) {
-    if (this.chronoFrozen) return Infinity;
-    const d = Math.hypot(g.x - this.x, g.y - this.body.position.y);
-    // It only mauls what's in front of it. Hug it from behind and it keeps plodding along until it
-    // turns round at the end of its patrol and sees him: that's your window.
-    const inFront = (Math.sign(g.x - this.x) || this.facing) === this.facing;
-    if (d < GARY.radius + (inFront ? BEAR.reach : BEAR.backReach) && g.alive) {
+    if (this.chronoFrozen || !g.alive || g.inRespawnProtection(now)) return Infinity;
+    const dx = g.x - this.x;
+    const dy = g.y - this.body.position.y;
+    const d = Math.hypot(dx, dy);
+    // It only mauls what's in front of it at bear torso/paw height — cleanly jumping over its head is safe.
+    const inFront = (Math.sign(dx) || this.facing) === this.facing;
+    const reachX = GARY.radius + (inFront ? BEAR.reach : BEAR.backReach);
+    const inVerticalReach = dy >= -36 && dy <= 34;
+    if (Math.abs(dx) < reachX && inVerticalReach && d < reachX + 4) {
       this.maulAt = now;
       this.ctx.killGary(g.line(CAUSES.mauled), 'mauled');
     }
     return d;
+  }
+
+  noticeSteering(): NoticeSteering {
+    // Rare deliberate hesitation: Gary stops, opens his arms wide, then charges for a hug.
+    return { mode: 'stop', act: 'bearArms' };
   }
 
   obsess(g: Gary, now: number): boolean {

@@ -1,10 +1,10 @@
 import Matter from 'matter-js';
-import { CHOMPER, GARY, POWERS, SYNERGY, TICK_MS } from '../config';
+import { CHOMPER, POWERS, SYNERGY, TICK_MS } from '../config';
 import type { ChomperDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering, type TrapReleaseReason } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering, type TrapReleaseReason } from './hazard';
 
 export type ChomperState = 'idle' | 'windup' | 'reeling' | 'snap' | 'chewing' | 'clogged';
 
@@ -80,16 +80,22 @@ export class ChomperPlant implements Hazard {
 
   private inSnatchZone(g: Gary, pad = 0): boolean {
     const gy = this.groundY;
-    return Math.abs(g.x - this.def.x) <= CHOMPER.snatchRange + pad && Math.abs(g.y - (gy - GARY.radius)) <= 86;
+    const forwardDx = (g.x - this.def.x) * this.facing;
+    const dyAbove = gy - g.y;
+    return forwardDx >= -30 - pad && forwardDx <= CHOMPER.snatchRange + 8 + pad && dyAbove >= -10 && dyAbove <= 68;
+  }
+
+  noticeSteering(): NoticeSteering {
+    return { mode: 'keepMoving', speedFactor: 0.72, act: 'chomperVine' };
   }
 
   obsessSteering(g: Gary): ObsessSteering {
     const standX = this.def.x + this.facing * 42;
     const facePlant: 1 | -1 = this.facing === -1 ? 1 : -1;
     if (Math.abs(g.x - standX) <= 18) {
-      return { mode: 'stop', facing: facePlant, act: 'nibbleReach' };
+      return { mode: 'stop', facing: facePlant, act: 'chomperVine' };
     }
-    return { mode: 'walkTo', x: standX, facing: facePlant, act: 'nibbleReach' };
+    return { mode: 'walkTo', x: standX, facing: facePlant, act: 'chomperVine' };
   }
 
   obsess(g: Gary): boolean {
@@ -113,21 +119,36 @@ export class ChomperPlant implements Hazard {
     return this.windupProgress >= 0.65 && this.inSnatchZone(g, 24);
   }
 
-  private freeReeledGary(now: number, pushBack: boolean) {
+  private freeReeledGary(now: number, pushBack: boolean, dir?: Pt, elasticLaunch = false) {
+    const tension = this.reelProgress;
     this.vineEnd = null;
     this.reelProgress = 0;
     const g = this.ctx.gary;
     if (g.trap?.hazardId === this.id) {
       g.clearTrap();
-      if (pushBack && g.alive) {
-        Matter.Body.setVelocity(g.body, { x: this.facing * 4.4, y: -3.6 });
-        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 380);
-        g.lastGroundAt = -1e9;
+      if (g.alive) {
+        if (elasticLaunch) {
+          // Timed Gust or Tether release converts stored elastic tongue tension into a real directional launch arc!
+          const dirX = dir && Math.abs(dir.x) > 0.2 ? Math.sign(dir.x) : 1;
+          const launchVx = dirX * (CHOMPER.elasticLaunchVx * (0.75 + 0.45 * tension));
+          const launchVy = -(CHOMPER.elasticLaunchVy * (0.78 + 0.35 * tension));
+          Matter.Body.setVelocity(g.body, { x: launchVx, y: launchVy });
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
+          g.lastGroundAt = -1e9;
+          g.target = null;
+          if (g.state !== 'wander') g.setState('wander', now);
+          g.say(g.line(LINES.uphillBoost), 1000, 'thanks');
+        } else if (pushBack) {
+          const dirX = dir && Math.abs(dir.x) > 0.2 ? Math.sign(dir.x) : this.facing;
+          Matter.Body.setVelocity(g.body, { x: dirX * 4.4, y: -3.6 });
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 380);
+          g.lastGroundAt = -1e9;
+        }
       }
     }
   }
 
-  releaseTrap(reason: TrapReleaseReason, now: number): boolean | void {
+  releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
     if (this.state !== 'reeling') return;
     if (reason === 'respawn') {
       this.vineEnd = null;
@@ -135,9 +156,16 @@ export class ChomperPlant implements Hazard {
       this.state = 'idle';
       return;
     }
-    this.freeReeledGary(now, reason === 'gust');
+    const elastic = reason === 'gust' && this.reelProgress >= 0.22;
+    this.freeReeledGary(now, reason === 'gust', dir, elastic);
     if (reason === 'gust') {
       this.stun(now);
+    } else if (reason === 'tether') {
+      // Explicitly yield ownership to Halo Tether with a brief stun cooldown so constraints never fight!
+      this.stunnedUntil = Math.max(this.stunnedUntil, now + 950);
+      this.state = 'idle';
+      this.stateAt = now;
+      this.windupProgress = 0;
     } else {
       this.state = 'idle';
       this.stateAt = now;
@@ -200,13 +228,20 @@ export class ChomperPlant implements Hazard {
     if (speed >= 2.2) this.clog(now, false);
   }
 
-  gustAt(now: number, x: number, y: number, _dx: number, _dy: number, strength: number) {
+  gustAt(now: number, x: number, y: number, dx: number, dy: number, strength: number) {
     if (this.removed || this.state === 'clogged') return;
     const m = this.mouthPos;
-    const d = Math.hypot(x - m.x, y - m.y);
-    const radius = POWERS.gust.radius + 36;
+    const g = this.ctx.gary;
+    const targetX = this.state === 'reeling' ? g.x : m.x;
+    const targetY = this.state === 'reeling' ? g.y : m.y;
+    const d = Math.min(Math.hypot(x - m.x, y - m.y), Math.hypot(x - targetX, y - targetY));
+    const radius = POWERS.gust.radius + 44;
     if (d > radius) return;
     const effective = strength * (1 - (0.5 * d) / radius);
+    if (this.state === 'reeling' && effective >= CHOMPER.gustStun * 0.6) {
+      this.releaseTrap('gust', now, { x: dx, y: dy });
+      return;
+    }
     if (effective >= CHOMPER.gustStun) {
       this.stun(now);
     }
@@ -224,7 +259,7 @@ export class ChomperPlant implements Hazard {
       return;
     }
 
-    // Catch incoming boulders, snowballs, or magma bombs right in the jaws!
+    // Catch or tongue-snatch incoming boulders, snowballs, or magma bombs right into the jaws!
     if (this.state !== 'clogged') {
       const m = this.mouthPos;
       for (const h of this.ctx.hazards) {
@@ -242,6 +277,17 @@ export class ChomperPlant implements Hazard {
           this.clog(now, Boolean(rock.godMade));
           if (rock.destroy) rock.destroy();
           return;
+        }
+        // Elastic tongue can actively snatch a nearby rolling rock/bomb as a substitute target!
+        if (dist <= CHOMPER.snatchRange + 55 && !this.ctx.powers.isBodyChronoFrozen(rock.body)) {
+          const pullDx = m.x - px;
+          const pullDy = m.y - py;
+          const d = Math.hypot(pullDx, pullDy) || 1;
+          Matter.Body.setVelocity(rock.body, {
+            x: rock.body.velocity.x * 0.7 + (pullDx / d) * 4.5,
+            y: rock.body.velocity.y * 0.7 + (pullDy / d) * 4.5,
+          });
+          if (this.state !== 'reeling') this.vineEnd = { x: px, y: py };
         }
       }
     }
@@ -266,7 +312,7 @@ export class ChomperPlant implements Hazard {
         this.windupProgress = 0;
         this.reelProgress = 0;
         this.vineEnd = null;
-        if (g.alive && !g.inRespawnProtection(now) && this.inSnatchZone(g)) {
+        if (g.alive && !this.ctx.won && !g.inRespawnProtection(now) && g.trap === null && this.inSnatchZone(g)) {
           this.state = 'windup';
           this.stateAt = now;
         }
@@ -277,7 +323,7 @@ export class ChomperPlant implements Hazard {
         const elapsed = now - this.stateAt;
         this.windupProgress = Math.min(1, elapsed / windupDur);
         if (elapsed >= windupDur) {
-          if (g.alive && !g.inRespawnProtection(now) && this.inSnatchZone(g, 18)) {
+          if (g.alive && !this.ctx.won && !g.inRespawnProtection(now) && g.trap === null && this.inSnatchZone(g, 18)) {
             this.state = 'reeling';
             this.stateAt = now;
             this.reelProgress = 0;

@@ -77,7 +77,7 @@ export class Pond implements Hazard {
       });
     }
     const g = this.ctx.gary;
-    if (g.state === 'dead') return;
+    if (g.state === 'dead' || g.inRespawnProtection(now)) return;
     if (!this.contains(g.x, g.y)) return;
     g.inWater = true;
     if (now < g.waterGraceUntil) return;

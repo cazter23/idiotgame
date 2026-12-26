@@ -956,6 +956,32 @@ export class Fx {
           this.goldenRise(ax, ay, 7, 3.2);
           break;
         }
+        case 'snowballMount':
+          this.puff(toX(e.x), toY(e.y), 0.3, reducedMotionEnabled ? 4 : 8, 0xf2f8ff, 2.2);
+          break;
+        case 'snowballBailout':
+          this.puff(toX(e.x), toY(e.y), 0.35, reducedMotionEnabled ? 5 : 10, 0xe8f6ff, 2.8);
+          this.goldenRise(toX(e.x), toY(e.y), 6, 2.8);
+          break;
+        case 'avalancheCrack':
+          this.puff(toX(e.x), toY(e.y), 0.35, reducedMotionEnabled ? 6 : 12, 0xeef7ff, 3.0);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.32);
+          break;
+        case 'corniceCrack':
+          this.puff(toX(e.x), toY(e.y) - 0.15, 0.25, reducedMotionEnabled ? 3 : 6, 0xdff2ff, 1.8);
+          break;
+        case 'corniceFall':
+          this.puff(toX(e.x), toY(e.y) - 0.2, 0.3, reducedMotionEnabled ? 5 : 10, 0xe8f5ff, 2.6);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.2);
+          break;
+        case 'treeGroan':
+          this.puff(toX(e.x), toY(e.y), 0.25, reducedMotionEnabled ? 3 : 5, 0xc89a66, 1.5);
+          break;
+        case 'treeFall':
+          this.puff(toX(e.x), toY(e.y), 0.35, reducedMotionEnabled ? 6 : 12, 0xb87a42, 2.8);
+          this.puff(toX(e.x), toY(e.y) + 0.2, 0.3, reducedMotionEnabled ? 4 : 8, 0xd9662c, 2.4);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.28);
+          break;
         case 'snowballSmash': {
           const sx = toX(e.x);
           const sy = toY(e.y);

@@ -10,12 +10,18 @@ import { BEEHIVE_VIEW } from './beehive-view';
 import { CHASM_VIEW } from './chasm-view';
 import { BOULDER_VIEW } from './boulder-view';
 import { SNOWBALL_VIEW } from './snowball-view';
+import { SNOWBALL_PATCH_VIEW } from './snowball-patch-view';
+import { AVALANCHE_VIEW } from './avalanche-view';
+import { CORNICE_VIEW } from './cornice-view';
+import { FALLING_TREE_VIEW } from './falling-tree-view';
 import { GEYSER_VIEW } from './geyser-view';
 import { CHOMPER_VIEW } from './chomper-view';
 import { LAVA_PIT_VIEW } from './lava-pit-view';
+import { BLOWHOLE_VIEW } from './blowhole-view';
 import { LAVA_BOMB_VIEW } from './lava-bomb-view';
 import { CRUMBLE_BRIDGE_VIEW } from './crumble-bridge-view';
 import { MOVING_PLATFORM_VIEW } from './moving-platform-view';
+import { ROTATING_SLAB_VIEW } from './rotating-slab-view';
 import { SUN_PENDULUM_VIEW } from './sun-pendulum-view';
 import { SOLAR_PRISM_VIEW } from './solar-prism-view';
 import { UPDRAFT_VIEW } from './updraft-view';
@@ -34,12 +40,18 @@ const VIEWS: { [K in HazardKind]: HazardView<never> } = {
   chasm: CHASM_VIEW,
   boulder: BOULDER_VIEW,
   snowball: SNOWBALL_VIEW,
+  snowballPatch: SNOWBALL_PATCH_VIEW,
+  avalanche: AVALANCHE_VIEW,
+  cornice: CORNICE_VIEW,
+  fallingTree: FALLING_TREE_VIEW,
   geyser: GEYSER_VIEW,
   chomper: CHOMPER_VIEW,
   lava: LAVA_PIT_VIEW,
+  blowhole: BLOWHOLE_VIEW,
   lavaBomb: LAVA_BOMB_VIEW,
   crumbleBridge: CRUMBLE_BRIDGE_VIEW,
   movingPlatform: MOVING_PLATFORM_VIEW,
+  rotatingSlab: ROTATING_SLAB_VIEW,
   sunPendulum: SUN_PENDULUM_VIEW,
   solarPrism: SOLAR_PRISM_VIEW,
   updraft: UPDRAFT_VIEW,

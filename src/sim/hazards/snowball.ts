@@ -5,7 +5,7 @@ import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
 import { RollingBoulder } from './boulder';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering, type RagdollLaunch, type Spawner, type TrapReleaseReason } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering, type RagdollLaunch, type Spawner, type TrapReleaseReason } from './hazard';
 
 /**
  * A Growing Snowball rolling down a snowy chute ("GIANT SNOWMAN!!"). Starts small and playful —
@@ -40,6 +40,8 @@ export class GrowingSnowball implements Hazard {
   private lastX: number;
   private restingSince: number | null = null;
   private smashing = false;
+  /** Once deflected by a god power, do not replay the fascination joke on the same snowball. */
+  fascinationSpent = false;
   private lastRicochetAt = -1e9;
   private lastBonkAt = -1e9;
   private readonly killY: number;
@@ -103,10 +105,27 @@ export class GrowingSnowball implements Hazard {
     return (
       !this.removed &&
       !this.capturedGary &&
+      !this.fascinationSpent &&
       !this.ctx.powers.isBodyChronoFrozen(this.body) &&
       this.speed > SNOWBALL.chaseMinSpeed &&
       this.x > this.ctx.gary.x - 40
     );
+  }
+
+  noticeSteering(): NoticeSteering {
+    return { mode: 'slow', speedFactor: 0.55 };
+  }
+
+  gusted(_now: number, strength: number) {
+    if (strength >= 2.2) {
+      this.fascinationSpent = true;
+      if (this.ctx.gary.target === this) {
+        this.ctx.gary.target = null;
+        if (this.ctx.gary.state === 'notice' || this.ctx.gary.state === 'obsess') {
+          this.ctx.gary.setState('wander', this.ctx.now);
+        }
+      }
+    }
   }
 
   checkPassed(g: Gary) {
@@ -200,7 +219,7 @@ export class GrowingSnowball implements Hazard {
     }
     if (this.capturedGary) {
       const g = this.ctx.gary;
-      if (!g.alive) {
+      if (!g.alive || g.trap?.hazardId !== this.id) {
         this.capturedGary = false;
         this.body.collisionFilter.mask = 0xffffffff;
       } else {
@@ -265,6 +284,20 @@ export class GrowingSnowball implements Hazard {
       }
       this.smash();
     }
+    if (this.fascinationSpent && this.threatens(this.ctx.gary)) {
+      this.ctx.gary.warnIncoming(now);
+    }
+    // Upright capsule check catches rolling/airborne snowballs striking Gary's torso or head.
+    const g = this.ctx.gary;
+    if (
+      !this.capturedGary &&
+      g.alive &&
+      !g.inRespawnProtection(now) &&
+      this.speed > SNOWBALL.restSpeed &&
+      g.distToCapsule(this.x, this.body.position.y) <= this.radius + GARY.radius * 0.78
+    ) {
+      this.touchGary(this.body);
+    }
   }
 
   smash() {
@@ -287,6 +320,7 @@ export class GrowingSnowball implements Hazard {
     if (this.ctx.powers.isBodyChronoFrozen(body)) return;
     const g = this.ctx.gary;
     const now = this.ctx.now;
+    if (!g.alive || g.inRespawnProtection(now)) return;
     const v = body.velocity;
     if (Math.hypot(v.x, v.y) <= SNOWBALL.restSpeed) return;
     const dx = g.x - body.position.x;
@@ -295,7 +329,7 @@ export class GrowingSnowball implements Hazard {
 
     if (!this.isLethalSize) {
       // Playful non-lethal bonk from a small snowball!
-      if (now - this.lastBonkAt >= 600 && g.alive && closing > 1.0) {
+      if (now - this.lastBonkAt >= 600 && !this.ctx.won && g.alive && closing > 1.0) {
         this.lastBonkAt = now;
         const pushDir = Math.sign(dx) || -1;
         g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
@@ -308,7 +342,7 @@ export class GrowingSnowball implements Hazard {
       return;
     }
 
-    if (closing > SNOWBALL.lethalSpeed && !this.capturedGary && g.alive) {
+    if (closing > SNOWBALL.lethalSpeed && !this.capturedGary && g.trap === null && g.alive) {
       // Scoop Gary up inside the rolling snowball for a Katamari rescue window!
       this.capturedGary = true;
       this.capturedAt = now;
@@ -355,6 +389,7 @@ export class GrowingSnowball implements Hazard {
         ricochetLabel: 'Snowball Ricochet',
         onRicochet: (now) => {
           this.lastRicochetAt = now;
+          this.fascinationSpent = true;
         },
         onSmash: () => this.smash(),
       });
@@ -398,6 +433,7 @@ export class GrowingSnowball implements Hazard {
 export class SnowballZone implements Spawner {
   private nextAt = 0;
   private wasInside = false;
+  private spawned = 0;
 
   constructor(
     private ctx: Ctx,
@@ -408,23 +444,26 @@ export class SnowballZone implements Spawner {
     const g = this.ctx.gary;
     const top = Math.min(this.def.toX, this.def.spawn.x - SNOWBALL.spawnClearance);
     const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
+    const cap = this.def.maxSpawns ?? 5;
     if (inside && !this.wasInside) {
       this.nextAt = now + SNOWBALL.firstDelayMs;
-      this.ctx.message('Snow is rolling down from the crest...');
+      if (this.spawned < cap) this.ctx.message('Snow is rolling down from the crest...');
     }
     this.wasInside = inside;
-    if (!inside || now < this.nextAt) return;
+    if (!inside || now < this.nextAt || this.spawned >= cap) return;
     const r = SNOWBALL.minRadius;
     const sx = this.def.spawn.x + (this.ctx.random() - 0.5) * 30;
     const sy = this.def.spawn.y - r;
     const sb = new GrowingSnowball(this.ctx, sx, sy, r);
     Matter.Body.setVelocity(sb.body, { x: -SNOWBALL.rollSpeed, y: 0 });
     this.ctx.addHazard(sb);
+    this.spawned++;
     this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
   }
 
   reset() {
     this.wasInside = false;
+    this.spawned = 0;
   }
 }
 

@@ -189,10 +189,13 @@ export class DustDevil implements Hazard {
       return;
     }
 
-    if (!g.alive || g.inRespawnProtection(now)) return;
+    if (!g.alive || this.ctx.won || g.inRespawnProtection(now)) return;
     if (now - this.lastLaunchAt < DUST_DEVIL.launchCooldownMs) return;
 
-    const inCoreX = Math.abs(g.x - this.x) <= this.radius + GARY.radius * 0.45;
+    // Tapered funnel check matching the visual dust cone (narrow base at feet, wider aloft).
+    const hFrac = Math.max(0, Math.min(1, (this.y - g.y) / DUST_DEVIL.height));
+    const funnelR = this.radius * (0.62 + 0.76 * hFrac);
+    const inCoreX = Math.abs(g.x - this.x) <= funnelR + GARY.radius * 0.4;
     const inCoreY = g.y >= this.y - DUST_DEVIL.height && g.y <= this.y + 12;
     if (!inCoreX || !inCoreY) return;
 
@@ -214,6 +217,7 @@ export class DustDevil implements Hazard {
       return;
     }
 
+    if (g.trap !== null) return;
     // Blind walk-in: sweep Gary up into a swirling vortex orbit rescue window before violent ejection!
     this.capturedGary = true;
     this.capturedAt = now;

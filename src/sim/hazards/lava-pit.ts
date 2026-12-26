@@ -73,6 +73,9 @@ export class LavaPit implements Hazard {
   }
 
   obsessSteering(g: Gary, now: number): ObsessSteering {
+    if (this.def.quietLure) {
+      return { mode: 'default', act: 'none' };
+    }
     // Pause briefly at the near rim for a comical toe-dip when the pit is open (never before an intact bridge).
     const bridged = this.ctx.hazards.some(
       (h) => h.kind === 'crumbleBridge' && (h as { state?: string }).state === 'intact' && h.coversGround?.(this.def.x1 + 20),
@@ -147,18 +150,21 @@ export class LavaPit implements Hazard {
     const g = this.ctx.gary;
     for (let i = this.crusts.length - 1; i >= 0; i--) {
       const c = this.crusts[i];
-      if (now >= c.until) {
+      const remain = c.until - now;
+      if (remain <= 0) {
         Matter.Composite.remove(this.ctx.world, c.body);
         this.crusts.splice(i, 1);
         continue;
       }
+      const scale = 0.7 + 0.3 * Math.min(1, remain / 1500);
+      const halfW = LAVA.crustWidth * 0.5 * scale;
       const garyOnCrust =
         g.alive &&
-        Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.55 &&
+        Math.abs(g.x - c.x) <= halfW + 4 &&
         g.y + GARY.radius >= c.y - 14 &&
         g.y <= c.y + 8;
       if (garyOnCrust) {
-        c.sink = Math.min(16, c.sink + 0.14);
+        c.sink = Math.min(12, c.sink + 0.12);
         g.lastGroundAt = now;
         g.lastSolidAt = now;
       } else {
@@ -169,10 +175,12 @@ export class LavaPit implements Hazard {
     }
 
     if (!g.alive || g.inRespawnProtection(now)) return;
-    // Standing cleanly on a floating basalt stepping stone keeps Gary's boots dry!
-    const safeOnCrust = this.crusts.some(
-      (c) => Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.52 && g.y + GARY.radius <= c.y + 8,
-    );
+    // Standing cleanly on a floating basalt stepping stone keeps Gary's boots dry (matched to live shrunk crust width).
+    const safeOnCrust = this.crusts.some((c) => {
+      const remain = Math.max(0, c.until - now);
+      const scale = 0.7 + 0.3 * Math.min(1, remain / 1500);
+      return Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.52 * scale && g.y + GARY.radius <= c.y + 8;
+    });
     if (!safeOnCrust && this.contains(g.x, g.y + GARY.radius)) {
       this.ctx.emit({ type: 'lavaSplash', x: g.x, y: this.currentSurfaceY });
       this.ctx.killGary(g.line(CAUSES.lavaPit), 'toasted');

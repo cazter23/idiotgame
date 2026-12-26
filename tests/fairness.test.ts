@@ -3,8 +3,20 @@
 // with zero manual coordinate lists to maintain.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Goat, HotSpringGeyser, LavaVent, SolarPrism, SunPendulum } from '../src/sim/hazards';
-import { GEYSER, LAVA, SOLAR_PRISM, SUN_PENDULUM } from '../src/sim/config';
+import Matter from 'matter-js';
+import {
+  Avalanche,
+  FallingTree,
+  Goat,
+  HotSpringGeyser,
+  LavaBomb,
+  LavaVent,
+  SnowballPatch,
+  SolarPrism,
+  SunPendulum,
+  VolcanicBlowhole,
+} from '../src/sim/hazards';
+import { AVALANCHE, BLOWHOLE, GEYSER, LAVA, SNOWBALL, SOLAR_PRISM, SUN_PENDULUM, TREE } from '../src/sim/config';
 import { LEVELS, type LevelDef } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 
@@ -14,7 +26,7 @@ const MIN_WINDOW_MS = 1200;
 interface Probe {
   name: string;
   startX: number;
-  /** Non-lethal goats sitting next to a storm can punt Gary out of its zap zone; daze them when probing the storm. */
+  /** Non-lethal goats sitting next to a hazard can punt Gary into/out of its zone; daze them when probing that hazard. */
   dazeGoats?: boolean;
 }
 
@@ -36,6 +48,21 @@ function safeUpwindX(def: LevelDef, targetX: number, leadPx: number): number {
   return Math.round(x);
 }
 
+/** Find a solid spot inside `[fromX, toX]` outside pits/chompers so a trigger-zone probe stays alive. */
+function solidPointInZone(def: LevelDef, fromX: number, toX: number): number {
+  const pits = [
+    ...def.ponds.map((p) => ({ x1: p.x1 - 24, x2: p.x2 + 24 })),
+    ...def.chasms.map((c) => ({ x1: c.x1 - 24, x2: c.x2 + 24 })),
+    ...(def.lavaPits ?? []).map((p) => ({ x1: p.x1 - 24, x2: p.x2 + 24 })),
+    ...(def.quicksands ?? []).map((p) => ({ x1: p.x1 - 24, x2: p.x2 + 24 })),
+    ...(def.chompers ?? []).map((c) => ({ x1: c.x - 64, x2: c.x + 64 })),
+  ];
+  for (let x = fromX + 40; x <= toX - 40; x += 20) {
+    if (!pits.some((p) => x >= p.x1 && x <= p.x2)) return Math.round(x);
+  }
+  return Math.round((fromX + toX) / 2);
+}
+
 /** Derive lethal fairness probes for a level straight from its hazard definitions. */
 function deriveProbes(def: LevelDef): Probe[] {
   const probes: Probe[] = [];
@@ -47,8 +74,6 @@ function deriveProbes(def: LevelDef): Probe[] {
   });
 
   hives.forEach((hive, i) => {
-    // Standalone hives and Honey & Bears combos must be lethal with >= 1.2 s warning;
-    // hives immediately facing a non-lethal goat are tested by goat/beehive encounter tests.
     const blockedByGoat = goats.some((g) => g.x > hive.x && g.x - hive.x < 550);
     if (!blockedByGoat) {
       probes.push({ name: `beehive ${i + 1}`, startX: safeUpwindX(def, hive.x, 260) });
@@ -56,10 +81,11 @@ function deriveProbes(def: LevelDef): Probe[] {
   });
 
   def.bears.forEach((bear, i) => {
-    // Bears directly chained after a beehive are already exercised by that beehive's probe.
     const chainedAfterHive = hives.some((h) => bear.minX > h.x && bear.minX - h.x < 420);
     if (!chainedAfterHive) {
-      probes.push({ name: `bear ${i + 1}`, startX: safeUpwindX(def, bear.minX, 240) });
+      const startX = safeUpwindX(def, bear.minX, 240);
+      const nearGoat = goats.some((g) => Math.abs(g.x - startX) < 300);
+      probes.push({ name: `bear ${i + 1}`, startX, dazeGoats: nearGoat });
     }
   });
 
@@ -83,7 +109,6 @@ function deriveProbes(def: LevelDef): Probe[] {
   });
 
   def.boulderZones.forEach((zone, i) => {
-    // Start inside the boulder trigger window, stepping past any chasm right at the zone entry.
     let startX = zone.fromX + 80;
     for (const c of def.chasms) {
       if (startX >= c.x1 - 30 && startX <= c.x2 + 30) startX = c.x2 + 40;
@@ -96,7 +121,6 @@ function deriveProbes(def: LevelDef): Probe[] {
     for (const c of def.chasms) {
       if (startX >= c.x1 - 30 && startX <= c.x2 + 30) startX = c.x2 + 40;
     }
-    // Step past an overlapping beehive at the foot of the slope so the snowball itself is probed.
     for (const h of hives) {
       if (h.x >= startX - 60 && h.x <= startX + 240) startX = h.x + 220;
     }
@@ -147,6 +171,96 @@ for (const entry of LEVELS) {
     }
   }
 
+  for (const [i, sp] of (def.snowballPatches ?? []).entries()) {
+    test(`[${entry.id}] snowball patch ${i + 1} (x=${sp.x}) gives >= ${MIN_WINDOW_MS / 1000} s from "?" / mount to destabilize`, () => {
+      assert.ok(SNOWBALL.patchCrashGraceMs >= 900, 'snowball patch wobble grace must be readable');
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, sp.x, 180), seed: 1 });
+      const patch = sim.hazardsOf(SnowballPatch).find((h) => Math.abs(h.def.x - sp.x) < 1);
+      assert.ok(patch, `expected SnowballPatch at x=${sp.x}`);
+      let warnedAt = -1;
+      let mountedAt = -1;
+      let endedAt = -1;
+      for (let tick = 0; tick < 60 * 18 && endedAt < 0; tick++) {
+        sim.tick();
+        if (sim.gary.target === patch && warnedAt < 0) warnedAt = sim.now;
+        for (const ev of sim.drainEvents()) {
+          if (ev.type === 'snowballMount' && mountedAt < 0) mountedAt = sim.now;
+          if (ev.type === 'death') endedAt = sim.now;
+        }
+        if (mountedAt >= 0 && patch.state === 'resolved' && endedAt < 0) endedAt = sim.now;
+      }
+      assert.ok(mountedAt >= 0, `Gary should mount snowball patch ${i + 1} when left alone`);
+      const ref = warnedAt >= 0 ? warnedAt : mountedAt;
+      if (endedAt >= 0) {
+        assert.ok(endedAt - ref >= MIN_WINDOW_MS, `snowball patch ${i + 1} resolved in only ${endedAt - ref} ms`);
+      }
+    });
+  }
+
+  for (const [i, av] of (def.avalanches ?? []).entries()) {
+    test(`[${entry.id}] avalanche ${i + 1} (trigger=${av.triggerX}) telegraphs ridge crack >= ${MIN_WINDOW_MS / 1000} s before active sweep`, () => {
+      assert.ok(AVALANCHE.telegraphMs >= MIN_WINDOW_MS, 'avalanche telegraphMs must be >= 1.2 s');
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, av.triggerX, 120), seed: 1 });
+      const aval = sim.hazardsOf(Avalanche).find((h) => Math.abs(h.def.triggerX - av.triggerX) < 1);
+      assert.ok(aval, `expected Avalanche at triggerX=${av.triggerX}`);
+      let crackAt = -1;
+      let activeAt = -1;
+      for (let tick = 0; tick < 60 * 15 && activeAt < 0; tick++) {
+        sim.tick();
+        if (aval.state === 'telegraph' && crackAt < 0) crackAt = sim.now;
+        if (aval.state === 'flowing' && crackAt >= 0 && activeAt < 0) activeAt = sim.now;
+      }
+      assert.ok(crackAt >= 0 && activeAt >= 0, `avalanche ${i + 1} should telegraph then sweep`);
+      assert.ok(
+        activeAt - crackAt >= MIN_WINDOW_MS,
+        `avalanche ${i + 1} telegraphed for only ${activeAt - crackAt} ms`,
+      );
+    });
+  }
+
+  for (const [i, ft] of (def.fallingTrees ?? []).entries()) {
+    if (ft.triggerOnApproach === false) continue;
+    test(`[${entry.id}] falling tree ${i + 1} (x=${ft.x}) groans >= ${MIN_WINDOW_MS / 1000} s before falling`, () => {
+      assert.ok(TREE.groanMs >= MIN_WINDOW_MS, 'tree groanMs must be >= 1.2 s');
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, ft.x, 180), seed: 1 });
+      const tree = sim.hazardsOf(FallingTree).find((h) => Math.abs(h.def.x - ft.x) < 1);
+      assert.ok(tree, `expected FallingTree at x=${ft.x}`);
+      let groanAt = -1;
+      let fallAt = -1;
+      for (let tick = 0; tick < 60 * 14 && fallAt < 0; tick++) {
+        sim.tick();
+        if (tree.state === 'groaning' && groanAt < 0) groanAt = sim.now;
+        if (tree.state === 'falling' && groanAt >= 0 && fallAt < 0) fallAt = sim.now;
+      }
+      assert.ok(groanAt >= 0 && fallAt >= 0, `falling tree ${i + 1} should groan then fall`);
+      assert.ok(fallAt - groanAt >= MIN_WINDOW_MS, `tree ${i + 1} groaned for only ${fallAt - groanAt} ms`);
+    });
+  }
+
+  for (const [i, bh] of (def.blowholes ?? []).entries()) {
+    test(`[${entry.id}] volcanic blowhole ${i + 1} (x=${bh.x}) telegraphs fissure rumble >= ${MIN_WINDOW_MS / 1000} s before eruption`, () => {
+      const rumbleMs = bh.telegraphMs ?? BLOWHOLE.telegraphMs;
+      assert.ok(rumbleMs >= MIN_WINDOW_MS, `blowhole ${i + 1} telegraphMs=${rumbleMs} < ${MIN_WINDOW_MS}`);
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, bh.x, 140), seed: 1 });
+      sim.gary.setState('pray', sim.now);
+      sim.gary.stateAt = 1e9;
+      const hole = sim.hazardsOf(VolcanicBlowhole).find((h) => Math.abs(h.def.x - bh.x) < 1);
+      assert.ok(hole, `expected VolcanicBlowhole at x=${bh.x}`);
+      let rumbleStart = -1;
+      let eruptStart = -1;
+      for (let tick = 0; tick < 60 * 15 && eruptStart < 0; tick++) {
+        sim.tick();
+        if (hole.phase === 'rumble' && rumbleStart < 0) rumbleStart = sim.now;
+        if (hole.phase === 'erupt' && rumbleStart >= 0 && eruptStart < 0) eruptStart = sim.now;
+      }
+      assert.ok(rumbleStart >= 0 && eruptStart >= 0, 'blowhole should transition through rumble into erupt');
+      assert.ok(
+        eruptStart - rumbleStart >= MIN_WINDOW_MS,
+        `blowhole ${i + 1} rumbled for only ${eruptStart - rumbleStart} ms`,
+      );
+    });
+  }
+
   for (const [i, g] of (def.geysers ?? []).entries()) {
     test(`[${entry.id}] geyser ${i + 1} (x=${g.x}) telegraphs rumble >= ${MIN_WINDOW_MS / 1000} s before eruption`, () => {
       const rumbleMs = GEYSER.telegraphMs;
@@ -173,17 +287,22 @@ for (const entry of LEVELS) {
     test(`[${entry.id}] lava vent ${i + 1} (x=${v.x}) telegraphs arc >= ${MIN_WINDOW_MS / 1000} s before launch`, () => {
       const teleMs = v.telegraphMs ?? LAVA.ventTelegraphMs;
       assert.ok(teleMs >= MIN_WINDOW_MS, `lava vent ${i + 1} telegraphMs=${teleMs} < ${MIN_WINDOW_MS}`);
-      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, Math.round((v.fromX + v.toX) / 2), 80), seed: 1 });
+      const standX = solidPointInZone(def, v.fromX, v.toX);
+      const sim = new Sim({ levelId: entry.id, startX: standX, seed: 1 });
+      // Hold Gary alive on solid ground inside the vent trigger zone so we measure the true firing telegraph.
+      sim.gary.setState('pray', sim.now);
+      sim.gary.stateAt = 1e9;
       const vent = sim.hazardsOf(LavaVent).find((h) => Math.abs(h.x - v.x) < 1);
       assert.ok(vent, `expected LavaVent at x=${v.x}`);
       let teleStart = -1;
       let firedAt = -1;
       for (let tick = 0; tick < 60 * 10 && firedAt < 0; tick++) {
+        Matter.Body.setPosition(sim.gary.body, { x: standX, y: sim.terrain.heightAt(standX) - 22 });
         sim.tick();
         if (vent.telegraphing && teleStart < 0) teleStart = sim.now;
-        if (!vent.telegraphing && teleStart >= 0) firedAt = sim.now;
+        if (teleStart >= 0 && sim.hazardsOf(LavaBomb).length > 0) firedAt = sim.now;
       }
-      assert.ok(teleStart >= 0 && firedAt >= 0, 'lava vent should telegraph before firing');
+      assert.ok(teleStart >= 0 && firedAt >= 0, 'lava vent should telegraph before firing a real bomb');
       assert.ok(
         firedAt - teleStart >= MIN_WINDOW_MS,
         `lava vent ${i + 1} telegraphed for only ${firedAt - teleStart} ms`,

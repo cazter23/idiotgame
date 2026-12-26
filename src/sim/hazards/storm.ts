@@ -3,6 +3,7 @@ import { GARY, POWERS, RAGDOLL, SKILL, STORM, SYNERGY, TICK_MS } from '../config
 import type { Pt, StormDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
+import { FallingTree } from './falling-tree';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
 /** Your things that stick up high enough to take a bolt: pillars, and rocks piled up on them. */
@@ -89,7 +90,7 @@ export class StormCloud implements Hazard {
     }
     const g = this.ctx.gary;
     // It only charges while he's under it on purpose, arms up. Push him out from under it and it starts over.
-    if (g.state !== 'obsess' || g.target !== this || !this.under(g) || !this.alluring(now)) {
+    if (g.state !== 'obsess' || g.target !== this || !this.under(g) || !this.alluring(now) || g.inRespawnProtection(now)) {
       this.charge = 0;
       return;
     }
@@ -139,6 +140,12 @@ export class StormCloud implements Hazard {
       ctx.emit({ type: 'lightning', x, y: top, hitGary: false });
       // The bolt charges a pillar instead of shattering it: it stays up as an electrified lightning rod.
       if (rod.label === 'pillar') ctx.powers.electrifyPillar(rod, SYNERGY.electrifiedMs);
+      // An adjacent weakened tree within arc range gets felled by the redirected discharge!
+      for (const h of ctx.hazards) {
+        if (h instanceof FallingTree && (h.state === 'standing' || h.state === 'groaning') && Math.abs(h.x - x) <= STORM.strikeRange + 55) {
+          h.strikeByLightning(now);
+        }
+      }
       // The bang right next to him knocks the sparkles clean out of his head.
       g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
       if (rod.label === 'pillar') {
@@ -147,6 +154,22 @@ export class StormCloud implements Hazard {
         const what = rod.label === 'godBoulder' ? 'your boulder' : 'a boulder';
         ctx.message(`The lightning hit ${what} instead.`);
       }
+      return;
+    }
+    // Check if a tall standing/groaning FallingTree directly under the storm draws the bolt!
+    const struckTree = ctx.hazards.find(
+      (h): h is FallingTree =>
+        h instanceof FallingTree &&
+        (h.state === 'standing' || h.state === 'groaning') &&
+        Math.abs(h.x - this.def.x) <= STORM.strikeRange + 25 &&
+        h.baseY - h.height < top,
+    );
+    if (struckTree) {
+      const ty = struckTree.baseY - struckTree.height * 0.8;
+      this.lastStrike = { at: now, x: struckTree.x, y: ty };
+      ctx.emit({ type: 'lightning', x: struckTree.x, y: ty, hitGary: false });
+      struckTree.strikeByLightning(now);
+      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
       return;
     }
     this.lastStrike = { at: now, x: g.x, y: top };

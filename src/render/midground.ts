@@ -7,7 +7,7 @@ import { BiomeMap, type BiomePalette } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toon, toonRamp, toonVertexColors, part } from './materials';
 import { seededRng } from './rng';
-import { getTheme } from './themes';
+import { getTheme, type LandmarkStyle } from './themes';
 
 type QualityLevel = 'low' | 'medium' | 'high';
 const _smokePos = new THREE.Vector3();
@@ -184,15 +184,15 @@ export class MidgroundView {
     const dropStart = biomes.ridgeX - 400;
     const dropEnd = Math.max(dropStart + 200, sim.level.summitX - 450);
 
-    // Lower ridges and taper them sharply below the summit so Panorama peaks and the giant sun stay unobstructed.
+    // Frame ridges above the camera's BACK_Z=-7 occlusion ray while tapering gracefully below the summit sun.
     const nearHeight = (sx: number) => {
       const ridgeDrop = THREE.MathUtils.smoothstep(sx, dropStart, dropEnd);
-      const bluff = waterfallX !== undefined ? 1.65 * Math.exp(-(((sx - waterfallX) / 140) ** 2)) : 0;
-      return -2.25 + Math.sin(sx * 0.0029 + 0.5) * 0.72 + Math.cos(sx * 0.0067) * 0.35 + bluff - ridgeDrop * 3.4;
+      const bluff = waterfallX !== undefined ? 2.1 * Math.exp(-(((sx - waterfallX) / 150) ** 2)) : 0;
+      return -0.65 + Math.sin(sx * 0.0029 + 0.5) * 0.72 + Math.cos(sx * 0.0067) * 0.35 + bluff - ridgeDrop * 1.65;
     };
     const farHeight = (sx: number) => {
       const ridgeDrop = THREE.MathUtils.smoothstep(sx, dropStart, dropEnd);
-      return -3.55 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 4.8;
+      return -1.85 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 2.2;
     };
 
     const mg = getTheme(sim.level.visualTheme).midground;
@@ -235,6 +235,7 @@ export class MidgroundView {
     const palmTrunkGeo = new THREE.CylinderGeometry(0.06, 0.1, 1.5, 5);
     const palmLeafGeo = new THREE.ConeGeometry(0.24, 1.05, 4);
     const cragGeo = new THREE.ConeGeometry(0.85, 2.2, 4);
+    const butteGeo = new THREE.CylinderGeometry(0.45, 0.88, 2.1, 6);
     const meadowPineMat = toon(mg.meadowPineColor);
     const alpinePineMat = toon(mg.alpinePineColor);
     const trunkMat = toon(0x56463b);
@@ -252,10 +253,17 @@ export class MidgroundView {
         const count = 1 + Math.floor(r() * 3);
         const leafMat = b === 'meadow' ? meadowPineMat : alpinePineMat;
         const usePalms = mg.treeStyle === 'palm' && b === 'meadow';
+        const useButtes = mg.treeStyle === 'butte';
         for (let k = 0; k < count; k++) {
           const s = 0.85 + r() * 0.7;
           const tree = new THREE.Group();
-          if (usePalms) {
+          if (useButtes) {
+            // Carved terracotta desert spires & stepped sandstone buttes (zero palms on Mt. Mirage!).
+            const spire = new THREE.Mesh(butteGeo, b === 'alpine' ? alpineCragMat : ridgeCragMat);
+            spire.scale.set(0.85 + r() * 0.5, 0.8 + r() * 0.75, 0.85);
+            spire.position.y = 0.85;
+            tree.add(spire);
+          } else if (usePalms) {
             const lean = (r() < 0.5 ? 1 : -1) * (0.14 + r() * 0.12);
             const tr = new THREE.Mesh(palmTrunkGeo, trunkMat);
             tr.position.set(lean * 0.6, 0.72, 0);
@@ -312,14 +320,16 @@ export class MidgroundView {
       wire.position.set((ax + bx) * 0.5, (ay + by) * 0.5, -18);
       wire.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
       decor.add(wire);
-      // Two slim pylons framing the wire line.
+      // Slim pylons framing the wire line + intermediate support towers across wide bowls (e.g., Mt. Wipeout).
       const pylonGeo = new THREE.CylinderGeometry(0.07, 0.11, 1, 5);
       extraGeos.push(pylonGeo);
-      for (const [px, topY, sx] of [
-        [ax, ay, cable.x1],
-        [bx, by, cable.x2],
-      ] as const) {
-        const baseY = terrainAt(sx) - 0.3;
+      const segments = Math.max(1, Math.min(4, Math.ceil(span / 42)));
+      for (let i = 0; i <= segments; i++) {
+        const f = i / segments;
+        const sx = THREE.MathUtils.lerp(cable.x1, cable.x2, f);
+        const px = THREE.MathUtils.lerp(ax, bx, f);
+        const topY = THREE.MathUtils.lerp(ay, by, f);
+        const baseY = terrainAt(sx) - 0.5;
         const h = Math.max(1, topY - baseY + 0.35);
         const pylon = part(pylonGeo, 0x3d485b, { outline: false, castShadow: false });
         pylon.castShadow = false;
@@ -331,32 +341,48 @@ export class MidgroundView {
     }
     if (cabinX !== undefined) {
       const cx = toX(cabinX);
-      const cy = terrainAt(cabinX) + nearHeight(cabinX) - 0.28;
+      const cy = terrainAt(cabinX) + nearHeight(cabinX) + 0.42;
       const cabin = new THREE.Group();
       const bodyGeo = new THREE.BoxGeometry(1.15, 0.82, 0.86);
       const roofGeo = new THREE.ConeGeometry(0.92, 0.55, 4);
       const winGeo = new THREE.BoxGeometry(0.36, 0.24, 0.04);
       const chimneyGeo = new THREE.BoxGeometry(0.14, 0.45, 0.14);
       extraGeos.push(bodyGeo, roofGeo, winGeo, chimneyGeo);
-      const body = part(bodyGeo, 0x6e4d3d, { outline: false, castShadow: false });
-      body.castShadow = false;
-      body.receiveShadow = false;
-      const roof = part(roofGeo, mg.snowRoof ? 0xeaf6ff : 0x3d3b4c, { outline: false, castShadow: false });
-      roof.rotation.y = Math.PI / 4;
-      roof.position.y = 0.67;
-      roof.castShadow = false;
-      roof.receiveShadow = false;
-      const windowMesh = new THREE.Mesh(winGeo, toon(0xffd26a, { emissive: 0xffb340 }));
-      windowMesh.position.set(0.05, 0.05, 0.45);
-      const chimney = part(chimneyGeo, 0x555264, { outline: false, castShadow: false });
-      chimney.position.set(-0.32, 0.86, -0.12);
-      chimney.castShadow = false;
-      chimney.receiveShadow = false;
-      cabin.add(body, roof, windowMesh, chimney);
+      if (mg.landmarkStyle === 'volcanic') {
+        // Obsidian caldera shrine sanctuary with glowing magma brazier instead of an alpine log cabin.
+        const body = part(bodyGeo, 0x3d3540, { outline: false, castShadow: false });
+        const roof = part(roofGeo, 0x2a232e, { outline: false, castShadow: false });
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 0.72;
+        const glowWin = new THREE.Mesh(winGeo, toon(0xff7e28, { emissive: 0xff5214 }));
+        glowWin.position.set(0.05, 0.05, 0.45);
+        cabin.add(body, roof, glowWin);
+        this.cabinSmokeOrigin.set(cx, cy + 1.05, -25.1);
+      } else if (mg.landmarkStyle === 'desert') {
+        // Carved sandstone desert oasis pavilion with gilded cupola.
+        const body = part(bodyGeo, 0xd4965b, { outline: false, castShadow: false });
+        const roof = part(roofGeo, 0xe8b84b, { outline: false, castShadow: false });
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 0.68;
+        const glowWin = new THREE.Mesh(winGeo, toon(0xffe184, { emissive: 0xffb838 }));
+        glowWin.position.set(0.05, 0.05, 0.45);
+        cabin.add(body, roof, glowWin);
+        this.cabinSmokeOrigin.set(cx, cy + 1.02, -25.1);
+      } else {
+        const body = part(bodyGeo, 0x6e4d3d, { outline: false, castShadow: false });
+        const roof = part(roofGeo, mg.snowRoof ? 0xeaf6ff : 0x3d3b4c, { outline: false, castShadow: false });
+        roof.rotation.y = Math.PI / 4;
+        roof.position.y = 0.67;
+        const windowMesh = new THREE.Mesh(winGeo, toon(0xffd26a, { emissive: 0xffb340 }));
+        windowMesh.position.set(0.05, 0.05, 0.45);
+        const chimney = part(chimneyGeo, 0x555264, { outline: false, castShadow: false });
+        chimney.position.set(-0.32, 0.86, -0.12);
+        cabin.add(body, roof, windowMesh, chimney);
+        this.cabinSmokeOrigin.set(cx - 0.32, cy + 1.08, -25.1);
+      }
       cabin.position.set(cx, cy, -25.2);
       cabin.rotation.y = -0.22;
       decor.add(cabin);
-      this.cabinSmokeOrigin.set(cx - 0.32, cy + 1.08, -25.1);
     }
     this.decorGroup = this.addBaked(decor, 48);
     this.decorGroup.name = 'midgroundDecor';
@@ -367,6 +393,7 @@ export class MidgroundView {
     palmTrunkGeo.dispose();
     palmLeafGeo.dispose();
     cragGeo.dispose();
+    butteGeo.dispose();
     for (const geo of extraGeos) geo.dispose();
 
     if (cable && cable.x2 > cable.x1) {
@@ -443,7 +470,23 @@ export class MidgroundView {
         minDomain + 800,
         maxDomain - 400,
       );
-      this.volcanoPuffOrigin.set(toX(puffSimX), terrainAt(puffSimX) + farHeight(puffSimX) + 4.2, -46);
+      const coneTopY = terrainAt(puffSimX) + farHeight(puffSimX) + 5.6;
+      // Anchor an actual 3D silhouetted midground volcano cone directly beneath the eruption puff!
+      const coneGeo = new THREE.CylinderGeometry(2.2, 8.8, 12.5, 9);
+      const coneMat = toon(0x3a2b38);
+      const coneMesh = new THREE.Mesh(coneGeo, coneMat);
+      coneMesh.position.set(toX(puffSimX), coneTopY - 6.2, -46.4);
+      const glowRimGeo = new THREE.CylinderGeometry(2.0, 2.25, 0.65, 9);
+      const glowRimMat = new THREE.MeshBasicMaterial({ color: 0xff6e24 });
+      const glowRim = new THREE.Mesh(glowRimGeo, glowRimMat);
+      glowRim.position.set(toX(puffSimX), coneTopY - 0.15, -46.2);
+      this.group.add(coneMesh, glowRim);
+      this.disposables.push(
+        () => coneGeo.dispose(),
+        () => glowRimGeo.dispose(),
+        () => glowRimMat.dispose(),
+      );
+      this.volcanoPuffOrigin.set(toX(puffSimX), coneTopY + 0.25, -46);
       this.group.add(puff);
       this.volcanoPuff = puff;
       this.volcanoPuffMat = puffMat;
@@ -455,8 +498,9 @@ export class MidgroundView {
     }
 
     if (waterfallX !== undefined)
-      this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX), mg.waterfallTint, mg.waterfallKind);
-    if (towerX !== undefined) this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX));
+      this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX) + 1.25, mg.waterfallTint, mg.waterfallKind);
+    if (towerX !== undefined)
+      this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX) + 0.35, mg.landmarkStyle);
     this.buildCloudSea(sim.level.summitX - 700, Math.max(sim.level.summitX + 900, maxDomain - 150), terrainAt, r);
   }
 
@@ -467,7 +511,7 @@ export class MidgroundView {
     kind: 'water' | 'lava' = 'water',
   ) {
     const x = toX(waterfallX);
-    const height = 7.2;
+    const height = 4.35;
     const lava = kind === 'lava';
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -562,8 +606,44 @@ export class MidgroundView {
     }
   }
 
-  private buildLookoutTower(towerX: number, crestY: number) {
+  private buildLookoutTower(towerX: number, crestY: number, landmarkStyle: LandmarkStyle = 'alpine') {
     const tower = new THREE.Group();
+    if (landmarkStyle === 'desert') {
+      // Tall sandstone temple obelisk spire with gleaming golden pyramidion.
+      const shaftGeo = new THREE.CylinderGeometry(0.32, 0.56, 3.6, 4);
+      const capGeo = new THREE.ConeGeometry(0.42, 0.85, 4);
+      const shaft = new THREE.Mesh(shaftGeo, toon(0xd4965b));
+      shaft.position.y = 1.8;
+      shaft.rotation.y = Math.PI / 4;
+      const cap = new THREE.Mesh(capGeo, toon(0xffcf4d, { emissive: 0x6b4208 }));
+      cap.position.y = 4.0;
+      cap.rotation.y = Math.PI / 4;
+      tower.add(shaft, cap);
+      tower.position.set(toX(towerX), crestY - 0.35, -27);
+      this.addBaked(tower, 100);
+      shaftGeo.dispose();
+      capGeo.dispose();
+      return;
+    }
+    if (landmarkStyle === 'volcanic') {
+      // Basalt caldera watch-shrine beacon with glowing magma lantern.
+      const baseGeo = new THREE.CylinderGeometry(0.45, 0.72, 2.2, 6);
+      const lanternGeo = new THREE.OctahedronGeometry(0.44, 0);
+      const capGeo = new THREE.ConeGeometry(0.86, 0.65, 6);
+      const base = new THREE.Mesh(baseGeo, toon(0x3a323d));
+      base.position.y = 1.1;
+      const lantern = new THREE.Mesh(lanternGeo, toon(0xff8428, { emissive: 0xff5a12 }));
+      lantern.position.y = 2.45;
+      const cap = new THREE.Mesh(capGeo, toon(0x28222c));
+      cap.position.y = 3.05;
+      tower.add(base, lantern, cap);
+      tower.position.set(toX(towerX), crestY - 0.35, -27);
+      this.addBaked(tower, 100);
+      baseGeo.dispose();
+      lanternGeo.dispose();
+      capGeo.dispose();
+      return;
+    }
     const wood = toon(0x6d5244);
     const roofMat = toon(0x88483c);
     const winMat = toon(0xffd26a, { emissive: 0xffb340 });
@@ -639,9 +719,9 @@ export class MidgroundView {
       return mesh;
     };
 
-    // Two batched parallax cloud layers (2 draw calls total instead of ~64).
-    this.nearClouds = buildLayer(8, -26, 6, 3.3, 1.1);
-    this.farClouds = buildLayer(8, -35, 7, 5.2, 1.4);
+    // Two batched parallax cloud layers framed cleanly above the terrain back-lip occlusion ray!
+    this.nearClouds = buildLayer(8, -26, 6, 1.45, 0.9);
+    this.farClouds = buildLayer(8, -35, 7, 2.85, 1.2);
     this.group.add(this.nearClouds, this.farClouds);
   }
 

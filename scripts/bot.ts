@@ -15,17 +15,21 @@ import { Sim } from '../src/sim/sim';
 import { DEFAULT_LEVEL_ID, LEVELS, type GameMode } from '../src/sim/level';
 import { TICK_MS, TUNING } from '../src/sim/config';
 import {
+  Avalanche,
   Bear,
   ChomperPlant,
   CrumbleBridge,
   DustDevil,
+  FallingTree,
   GrowingSnowball,
   HotSpringGeyser,
   LavaBomb,
   LavaPit,
   QuicksandPit,
+  SnowballPatch,
   SolarPrism,
   SunPendulum,
+  VolcanicBlowhole,
   type Beehive,
   type Chasm,
   type Goat,
@@ -39,6 +43,10 @@ import { normalizeLoadout, type PowerKind } from '../src/sim/powers';
 const args = process.argv.slice(2);
 /** -v: print the story of each death. */
 const verbose = args.includes('-v');
+/** --report: print detailed notice, repeat-notice, stationary-notice and stall metrics. */
+const report = args.includes('--report');
+/** --momentum: active speedrun strategy using real Tailwind gusts, Alley-Oop launches, and early skips (normal Faith, no cheats). */
+const momentum = args.includes('--momentum');
 function readFlag(name: string): string | undefined {
   const eq = args.find((a) => a.startsWith(`--${name}=`));
   if (eq) return eq.slice(name.length + 3);
@@ -89,6 +97,7 @@ function skyRockTicks() {
 const rockTicks = skyRockTicks();
 
 interface Result {
+  seed: number;
   won: boolean;
   seconds: number;
   deaths: Partial<Record<DeathKind, number>>;
@@ -96,6 +105,14 @@ interface Result {
   where: Record<string, number>;
   shrines: number;
   denied: number;
+  noticesTotal: number;
+  uniqueNoticed: number;
+  repeatNotices: number;
+  noticesByKind: Record<string, number>;
+  repeatsByKind: Record<string, number>;
+  noticeStationarySec: number;
+  longestStallSec: number;
+  longestStallX: number;
 }
 
 function zoneOf(sim: Sim, x: number) {
@@ -108,9 +125,14 @@ function zoneOf(sim: Sim, x: number) {
     ...l.chasms.map((c, i) => ({ label: l.chasms.length > 1 ? `chasm ${i + 1}` : 'chasm', toX: c.x2 + 60 })),
     ...l.boulderZones.map((b, i) => ({ label: `slope ${i + 1}`, toX: b.toX + 80 })),
     ...(l.snowballZones ?? []).map((b, i) => ({ label: `snowball ${i + 1}`, toX: b.toX + 80 })),
+    ...(l.snowballPatches ?? []).map((p, i) => ({ label: `snowballPatch ${i + 1}`, toX: (p.runoutX ?? p.x + 600) + 80 })),
+    ...(l.avalanches ?? []).map((a, i) => ({ label: `avalanche ${i + 1}`, toX: a.runoutX + 100 })),
+    ...(l.cornices ?? []).map((c, i) => ({ label: `cornice ${i + 1}`, toX: c.x2 + 80 })),
+    ...(l.fallingTrees ?? []).map((t, i) => ({ label: `tree ${i + 1}`, toX: t.x + (t.height ?? 225) + 60 })),
     ...(l.geysers ?? []).map((g, i) => ({ label: `geyser ${i + 1}`, toX: g.x + 120 })),
     ...(l.chompers ?? []).map((c, i) => ({ label: `chomper ${i + 1}`, toX: c.x + 120 })),
     ...(l.lavaPits ?? []).map((p, i) => ({ label: `lava ${i + 1}`, toX: p.x2 + 100 })),
+    ...(l.blowholes ?? []).map((b, i) => ({ label: `blowhole ${i + 1}`, toX: b.x + 120 })),
     ...(l.lavaVents ?? []).map((v, i) => ({ label: `vent ${i + 1}`, toX: v.toX + 100 })),
     ...(l.crumbleBridges ?? []).map((b, i) => ({ label: `bridge ${i + 1}`, toX: b.x2 + 100 })),
     ...(l.quicksands ?? []).map((q, i) => ({ label: `quicksand ${i + 1}`, toX: q.x2 + 100 })),
@@ -124,14 +146,82 @@ function zoneOf(sim: Sim, x: number) {
 
 function play(seed: number): Result {
   const sim = new Sim({ levelId, seed, loadout, mode });
-  const r: Result = { won: false, seconds: 0, deaths: {}, where: {}, shrines: 0, denied: 0 };
+  const r: Result = {
+    seed,
+    won: false,
+    seconds: 0,
+    deaths: {},
+    where: {},
+    shrines: 0,
+    denied: 0,
+    noticesTotal: 0,
+    uniqueNoticed: 0,
+    repeatNotices: 0,
+    noticesByKind: {},
+    repeatsByKind: {},
+    noticeStationarySec: 0,
+    longestStallSec: 0,
+    longestStallX: 0,
+  };
   let lock: Hazard | null = null;
   let lockAt = 0;
   let lastActAt = -1e9;
   const walled = new Set<number>();
+  let prevState = sim.gary.state;
+  let prevTargetId: number | null = sim.gary.target?.id ?? null;
+  const noticedIds = new Map<number, number>();
+  let noticeStationaryTicks = 0;
+  let stallAnchorX = sim.gary.x;
+  let stallTicks = 0;
+  let maxStallTicks = 0;
+  let maxStallX = sim.gary.x;
+  let wasAlive = true;
 
   for (let i = 0; i < maxMinutes * 3600; i++) {
     sim.tick();
+    const g = sim.gary;
+    if (g.alive && !sim.won) {
+      if (!wasAlive) {
+        stallAnchorX = g.x;
+        stallTicks = 0;
+      }
+      const curTargetId = g.target?.id ?? null;
+      if (g.state === 'notice' && (prevState !== 'notice' || curTargetId !== prevTargetId)) {
+        r.noticesTotal++;
+        const kind = g.target?.kind ?? 'unknown';
+        r.noticesByKind[kind] = (r.noticesByKind[kind] ?? 0) + 1;
+        if (curTargetId !== null) {
+          const prevCount = noticedIds.get(curTargetId) ?? 0;
+          noticedIds.set(curTargetId, prevCount + 1);
+          if (prevCount >= 1) {
+            r.repeatNotices++;
+            r.repeatsByKind[kind] = (r.repeatsByKind[kind] ?? 0) + 1;
+          }
+        }
+      }
+      if (g.state === 'notice' && Math.abs(g.body.velocity.x) < 0.25) {
+        noticeStationaryTicks++;
+      }
+      if (g.state !== 'pray') {
+        if (g.x > stallAnchorX + 35) {
+          stallAnchorX = g.x;
+          stallTicks = 0;
+        } else {
+          stallTicks++;
+          if (stallTicks > maxStallTicks) {
+            maxStallTicks = stallTicks;
+            maxStallX = Math.round(g.x);
+          }
+        }
+      }
+      prevState = g.state;
+      prevTargetId = curTargetId;
+    } else {
+      prevState = g.state;
+      prevTargetId = null;
+      stallTicks = 0;
+    }
+    wasAlive = g.alive;
     for (const e of sim.drainEvents()) {
       if (e.type === 'death') {
         r.deaths[e.kind] = (r.deaths[e.kind] ?? 0) + 1;
@@ -154,13 +244,44 @@ function play(seed: number): Result {
       if (e.type === 'win') r.won = true;
     }
     if (r.won) break;
-    const g = sim.gary;
     if (!g.alive) {
       lock = null;
       walled.clear();
       continue;
     }
     const now = sim.now;
+
+    // Momentum strategy: proactive Tailwind gusts and Alley-Oop bounces on open stretches
+    // (only when no imminent hazard ahead requires a defensive answer).
+    if (
+      momentum &&
+      !g.trap &&
+      !g.inWater &&
+      !g.inQuicksand &&
+      g.state === 'wander' &&
+      now - lastActAt >= 680 &&
+      sim.powers.energy >= 62
+    ) {
+      const imminent = sim.hazards.some(
+        (h) =>
+          !h.removed &&
+          (h.threatens?.(g) ||
+            ((h.kind === 'boulder' || h.kind === 'lavaBomb' || h.kind === 'bear' || h.kind === 'goat') &&
+              Math.abs(h.lurePoint().x - g.x) < 280)),
+      );
+      const slope = sim.slopeAt(g.x);
+      if (!imminent && g.grounded(now) && g.body.velocity.x < 5.6 && slope > -0.45) {
+        const upLift = slope < -0.15 ? -55 : g.onIce ? -25 : -42;
+        sim.powers.gust(g.x - 45, g.y + 12, g.x + 175, g.y + upLift);
+        lastActAt = now;
+        continue;
+      }
+      if (!imminent && !g.grounded(now) && g.body.velocity.x > 2.8 && g.body.velocity.y > 0.4 && now - g.lastNimbusBounceAt < 500) {
+        sim.powers.gust(g.x - 45, g.y + 10, g.x + 190, g.y - 55);
+        lastActAt = now;
+        continue;
+      }
+    }
 
     // Emergency mid-air Nimbus catch if Gary is falling fast (e.g., launched off a geyser or luge).
     if (
@@ -207,6 +328,12 @@ function play(seed: number): Result {
         } else {
           sim.powers.gust(g.x - 50, g.y + 10, g.x + 210, g.y - 120);
         }
+        lastActAt = now;
+        continue;
+      }
+      if (g.trap.kind === 'snowballRide' && g.trap.progress >= 0.42) {
+        // Tangential forward Gust bailout off the Growing Snowball ride!
+        sim.powers.gust(g.x - 50, g.y + 15, g.x + 210, g.y - 105);
         lastActAt = now;
         continue;
       }
@@ -373,7 +500,7 @@ function play(seed: number): Result {
         } else if (
           hasBoulder &&
           (hive.state === 'hanging' || hive.state === 'poking') &&
-          hive.x - g.x > 210 &&
+          hive.x - g.x > 255 &&
           !walled.has(hive.id)
         ) {
           // Knock the hanging hive out early with a sky boulder while Gary is still well back.
@@ -459,6 +586,15 @@ function play(seed: number): Result {
         }
         break;
       }
+      case 'blowhole': {
+        const bh = lock as VolcanicBlowhole;
+        if ((bh.phase === 'rumble' || bh.phase === 'erupt') && Math.abs(bh.x - g.x) < 110) {
+          // Gust Gary cleanly through the safe outer plume / over the magma core!
+          sim.powers.gust(g.x - 45, g.y + 15, g.x + 195, g.y - 125);
+          act();
+        }
+        break;
+      }
       case 'geyser': {
         const geyser = lock as HotSpringGeyser;
         if (geyser.phase === 'idle') break;
@@ -477,6 +613,49 @@ function play(seed: number): Result {
           // Gust Gary past the active vent before it launches him straight up.
           sim.powers.gust(g.x - 50, g.y + 20, g.x + 190, g.y - 90);
           act();
+        }
+        break;
+      }
+      case 'fallingTree': {
+        const tree = lock as FallingTree;
+        if (tree.state === 'groaning') {
+          if (walled.has(tree.id)) break;
+          if (hasEarth && tree.fallDir > 0 && g.x > tree.x - 180) {
+            // Prop the falling tree safely with an Earth pillar so it forms a sheltered ramp!
+            const px = tree.x + 95;
+            sim.powers.raiseEarth(px, sim.terrain.heightAt(px) - 135);
+            walled.add(tree.id);
+            act();
+          } else if (tree.fallDir > 0 && g.x > tree.x + 15) {
+            // Only flip downhill when Gary is already past the stump on the uphill side.
+            sim.powers.gust(tree.x + 55, tree.baseY - 90, tree.x - 170, tree.baseY - 90);
+            walled.add(tree.id);
+            act();
+          }
+        }
+        break;
+      }
+      case 'snowballPatch': {
+        const patch = lock as SnowballPatch;
+        if (patch.state === 'riding' && patch.growth >= 0.4) {
+          sim.powers.gust(g.x - 50, g.y + 15, g.x + 210, g.y - 105);
+          act();
+        }
+        break;
+      }
+      case 'avalanche': {
+        const av = lock as Avalanche;
+        if (av.state === 'flowing') {
+          if (g.x < av.frontX + 120) {
+            if (hasEarth && !sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - g.x) < 110)) {
+              const px = Math.max(av.frontX + 18, g.x - 42);
+              sim.powers.raiseEarth(px, sim.terrain.heightAt(px) - 135);
+              act();
+            } else {
+              sim.powers.gust(g.x - 50, g.y + 10, g.x + 210, g.y - 80);
+              act();
+            }
+          }
         }
         break;
       }
@@ -658,6 +837,10 @@ function play(seed: number): Result {
     }
   }
   r.seconds = Math.round(sim.now / 1000);
+  r.uniqueNoticed = noticedIds.size;
+  r.noticeStationarySec = Number(((noticeStationaryTicks * TICK_MS) / 1000).toFixed(2));
+  r.longestStallSec = Number(((maxStallTicks * TICK_MS) / 1000).toFixed(2));
+  r.longestStallX = maxStallX;
   return r;
 }
 
@@ -677,10 +860,30 @@ const fmt = (o: Record<string, number>) =>
     .join(', ') || 'none';
 
 console.log(
-  `[${levelId}${mode === 'sprint' ? ' sprint' : ''} · ${loadout.join('+')}] ${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
+  `[${levelId}${mode === 'sprint' ? ' sprint' : ''}${momentum ? ' momentum' : ''} · ${loadout.join('+')}] ${runs} runs, ${reactionMs} ms reactions, boulders answered with ${boulderPlan === 'wall' ? 'walls' : boulderPlan === 'wind' ? 'wind' : `rocks from the sky (${((rockTicks * TICK_MS) / 1000).toFixed(2)} s to land)`}`,
 );
 console.log(`  reached the sun: ${won.length}/${runs}` + (won.length ? `, median ${won.map((r) => r.seconds).sort((a, b) => a - b)[Math.floor(won.length / 2)]} s` : ''));
 console.log(`  deaths per run: ${(sum((r) => Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0)) / runs).toFixed(1)}`);
 console.log(`  where he dies (per run): ${fmt(where)}`);
 console.log(`  how he dies (per run): ${fmt(deaths)}`);
 console.log(`  shrines per run: ${(sum((r) => r.shrines) / runs).toFixed(1)}   powers refused (no Faith) per run: ${(sum((r) => r.denied) / runs).toFixed(1)}`);
+if (report) {
+  const avgNotices = (sum((r) => r.noticesTotal) / runs).toFixed(1);
+  const avgUnique = (sum((r) => r.uniqueNoticed) / runs).toFixed(1);
+  const avgRepeats = (sum((r) => r.repeatNotices) / runs).toFixed(1);
+  const avgStat = (sum((r) => r.noticeStationarySec) / runs).toFixed(2);
+  const worstStall = results.reduce((a, b) => (b.longestStallSec > a.longestStallSec ? b : a), results[0]);
+  console.log(
+    `  [report] notices/run: ${avgNotices} (unique ${avgUnique}, repeat ${avgRepeats}) | stationary-in-notice: ${avgStat}s | worst stall: ${worstStall.longestStallSec}s @ x=${worstStall.longestStallX} (${zoneOf(new Sim({ levelId, seed: 1 }), worstStall.longestStallX)})`,
+  );
+  for (const r of results) {
+    const deathTotal = Object.values(r.deaths).reduce((a, n) => a + (n ?? 0), 0);
+    const repByKind = Object.entries(r.repeatsByKind)
+      .sort((a, b) => b[1] - a[1])
+      .map(([k, n]) => `${k}:${n}`)
+      .join(',');
+    console.log(
+      `    seed ${r.seed}: ${r.won ? 'WIN' : 'TIMEOUT'} ${r.seconds}s | deaths=${deathTotal} | notices=${r.noticesTotal} (uniq=${r.uniqueNoticed}, rep=${r.repeatNotices}${repByKind ? ` [${repByKind}]` : ''}) | statNotice=${r.noticeStationarySec}s | maxStall=${r.longestStallSec}s@x=${r.longestStallX}`,
+    );
+  }
+}

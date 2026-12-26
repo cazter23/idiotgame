@@ -546,6 +546,46 @@ export class SfxController {
         this.cue('poof', EFFECTS.poofGain * 0.55, { rate: 1.15, delay: 0.02, pan });
         break;
       }
+      case 'snowballMount': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('poof', EFFECTS.poofGain * 0.85, { rate: 1.1, jitter: 0.05, pan });
+        this.cue('hopPlup', EFFECTS.snowballSmashGain * 0.8, { rate: 1.05, delay: 0.03, pan });
+        break;
+      }
+      case 'snowballBailout': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('springBoing', EFFECTS.nimbusBounceGain * 0.9, { rate: 1.18, jitter: 0.05, pan, critical: true });
+        this.cue('poof', EFFECTS.poofGain * 0.9, { rate: 1.25, delay: 0.02, pan });
+        break;
+      }
+      case 'avalancheCrack': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('earthRumble', EFFECTS.geyserRumbleGain * 1.15, { rate: 0.72, jitter: 0.04, pan, critical: true });
+        this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.9, { rate: 0.85, delay: 0.04, pan });
+        break;
+      }
+      case 'corniceCrack': {
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.7, { rate: 1.32, jitter: 0.06, pan });
+        break;
+      }
+      case 'corniceFall': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('debrisBurst', EFFECTS.snowballSmashGain, { rate: 0.92, jitter: 0.05, pan });
+        this.cue('poof', EFFECTS.poofGain * 0.85, { rate: 0.88, delay: 0.03, pan });
+        break;
+      }
+      case 'treeGroan': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('earthRumble', EFFECTS.geyserRumbleGain * 0.85, { rate: 0.78, jitter: 0.04, pan });
+        break;
+      }
+      case 'treeFall': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('impactHeavy1', EFFECTS.impactRockGain * 1.05, { rate: 0.88, jitter: 0.05, pan, critical: true });
+        this.cue('debrisBurst', EFFECTS.snowballSmashGain * 0.85, { rate: 0.95, delay: 0.03, pan });
+        break;
+      }
       case 'geyserRumble': {
         const pan = stereoPan(sim, event.x);
         const loudness = rockLoudness(sim, event.x);

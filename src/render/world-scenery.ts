@@ -7,15 +7,17 @@ import {
   BACK_Z,
   DECOR_BACK_Z,
   DECOR_FRONT_Z,
+  FRONT_Z,
   SUMMIT_FLAG_Z,
   fromX,
   toX,
   toY,
 } from './coords';
 import { BiomeMap, biomeInk, type Biome } from './biomes';
-import { glowsEnabled, makeGlowMesh, part } from './materials';
+import { slopeSinkY } from './grounding';
+import { glowsEnabled, makeGlowMesh, part, toon } from './materials';
 import { seededRng } from './rng';
-import { getTheme } from './themes';
+import { getTheme, type BaseCampStyle } from './themes';
 import { buildVignettes, vignetteClearZones } from './vignettes';
 import type { PerchPoint } from './wildlife';
 import {
@@ -412,12 +414,23 @@ function scorecardGeo(index: number, cols = 4, rows = 2): THREE.BufferGeometry {
   return geo;
 }
 
-/** Keep a foreground clutter prop strictly at or below the front terrain lip so it can never occlude gameplay. */
+/**
+ * Keep a foreground clutter prop strictly below the front walkable terrain lip (so it can NEVER occlude
+ * Gary or hazards), while placing it in front of FRONT_Z so it is actually visible instead of buried inside
+ * the solid terrain slab! Accounts for steep slopes by sampling both downhill/uphill edges of its footprint.
+ */
 function placeForegroundBelowLip(obj: THREE.Object3D, simX: number, z: number, sim: Sim) {
   obj.updateMatrixWorld(true);
-  const localTop = new THREE.Box3().setFromObject(obj).max.y;
-  const terrainTop = toY(sim.terrain.heightAt(simX));
-  obj.position.set(toX(simX), terrainTop - 0.085 - localTop, z);
+  const box = new THREE.Box3().setFromObject(obj);
+  const localTop = box.max.y;
+  const hwPx = Math.min(48, (box.max.x - box.min.x) * 20);
+  // Use the lower of left/center/right terrain heights so downhill edges never poke above the lip.
+  const terrainTop = Math.min(
+    toY(sim.terrain.heightAt(simX)),
+    toY(sim.terrain.heightAt(simX - hwPx)),
+    toY(sim.terrain.heightAt(simX + hwPx)),
+  );
+  obj.position.set(toX(simX), terrainTop - 0.09 - localTop, z);
 }
 
 // Shared unit geometries for foreground clutter props (baked into static chunks with zero per-prop geo churn).
@@ -610,7 +623,8 @@ export function scatterScenery(
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
     sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30) ||
     (sim.level.lavaPits ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
-    (sim.level.quicksands ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30);
+    (sim.level.quicksands ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
+    (sim.level.cornices ?? []).some((c) => x > c.x1 - 24 && x < c.x2 + 24);
   const onIceNear = (x: number) => (sim.level.iceZones ?? []).some((z) => x > z.x1 - 14 && x < z.x2 + 14);
   const inCamp = (x: number) => x > startX - 275 && x < startX - 55;
   const last = sim.level.surface[sim.level.surface.length - 2].x;
@@ -643,7 +657,10 @@ export function scatterScenery(
     const onIce = sim.terrain.isIceAt(here) || onIceNear(here);
     const picked = pickBackdropProp(biome, onIce, z, roll, idx, style, farBack, r, theme);
     if (!picked) continue;
-    picked.obj.position.set(toX(here), y, z);
+    picked.obj.updateMatrixWorld(true);
+    const propHw = Math.min(1.4, new THREE.Box3().setFromObject(picked.obj).getSize(new THREE.Vector3()).x * 0.5);
+    const groundedY = Math.min(y, slopeSinkY(sim, here, propHw, 0.05));
+    picked.obj.position.set(toX(here), groundedY, z);
     if (picked.spin) picked.obj.rotation.y = r() * Math.PI * 2;
     (picked.isClutter ? clutterDecor : decor).add(picked.obj);
     if (
@@ -669,7 +686,7 @@ export function scatterScenery(
     if (biome === 'ridge' && r() < 0.55) continue;
     const y = toY(sim.terrain.heightAt(x)) - 0.03;
     const front = r() >= 0.7;
-    const z = front ? 1.55 + r() * 0.75 : BACK_Z + 1.2 + r() * 4.4;
+    const z = front ? FRONT_Z + 0.06 + r() * 0.28 : BACK_Z + 1.2 + r() * 4.4;
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
@@ -728,11 +745,11 @@ export function scatterScenery(
       prop = makeRock(scale, false, fgIdx, 0xb87042, fgStyle, theme);
     } else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
     prop.rotation.y = r() * Math.PI * 2;
-    placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
+    placeForegroundBelowLip(prop, x, FRONT_Z + 0.06 + r() * 0.28, sim);
     clutterDecor.add(prop);
   }
 
-  // Sparse low-profile foreground parallax silhouettes tucked strictly under the front terrain lip.
+  // Sparse low-profile foreground parallax silhouettes tucked strictly under the front terrain lip (in front of FRONT_Z!).
   let lipIdx = 0;
   for (let x = startX - 260; x < last; x += 58 + r() * 78) {
     lipIdx++;
@@ -773,7 +790,7 @@ export function scatterScenery(
       else prop = makeFgPebble(scale, 0x9aa5b4, true);
     }
     prop.rotation.y = r() * Math.PI * 2;
-    placeForegroundBelowLip(prop, x, 1.55 + r() * 0.75, sim);
+    placeForegroundBelowLip(prop, x, FRONT_Z + 0.06 + r() * 0.28, sim);
     clutterDecor.add(prop);
   }
 }
@@ -821,8 +838,8 @@ export function buildCloudBackdrop(
   const laneMinX = startWorldX;
   const span = Math.max(endWorldX - startWorldX, count * 20 + 12);
 
-  // Precompute a smooth 16-sample elevation profile so drifting clouds track mountain altitude without bobbing.
-  const samples = 16;
+  // Precompute a dense 64-sample elevation profile so drifting clouds smoothly track deep bowls & valleys.
+  const samples = 64;
   const profile: number[] = [];
   for (let s = 0; s < samples; s++) {
     const wx = laneMinX + (span * s) / (samples - 1);
@@ -833,8 +850,9 @@ export function buildCloudBackdrop(
   const byVariant: [CloudDef[], CloudDef[]] = [[], []];
   for (let i = 0; i < count; i++) {
     const x = startWorldX + i * 20 + r() * 12;
-    const scale = 2.5 + r() * 2.2;
-    const yOffset = 14 + r() * 18;
+    const scale = 2.4 + r() * 2.1;
+    // Frame clouds cleanly inside the upper sky band instead of clipping 30% above the viewport.
+    const yOffset = 9.5 + r() * 12.5;
     const z = -125 - r() * 40;
     byVariant[i % 2].push({ baseX: x, yOffset, z, scale });
   }
@@ -896,6 +914,224 @@ export interface LandmarksResult {
   scorecardGeos: THREE.BufferGeometry[];
 }
 
+/**
+ * Build a genuinely distinct per-mountain Base Camp shelter + bespoke trailhead props:
+ * - meadow: cheerful meadow hiker tent + backpack
+ * - ranger: timber ranger A-frame trailhead shelter + stacked firewood & axe stump
+ * - lodge: snow-roofed alpine ski chalet hut + crossed skis rack
+ * - cabana: bamboo-stilt thatched palm cabana + expedition supply crate
+ * - oasis: striped saffron-and-crimson sun-canopy pavilion + woven rug & sandstone amphorae
+ */
+function buildThemedBaseCampShelter(
+  style: BaseCampStyle,
+  decor: THREE.Group,
+  packX: number,
+  packY: number,
+  _fireX: number,
+  _fireY: number,
+  _onDispose: OnDispose,
+): THREE.Object3D {
+  if (style === 'meadow') {
+    const pack = makeCampPack();
+    pack.position.set(toX(packX), packY, -1.9);
+    pack.rotation.y = 0.55;
+    decor.add(pack);
+    return makeCampTent();
+  }
+
+  const g = new THREE.Group();
+  const opts = { outline: 0.02, castShadow: true };
+
+  if (style === 'ranger') {
+    // Timber Ranger Trailhead A-frame shelter with forest-green storm tarp & glowing wall lantern.
+    for (const [px, pz] of [
+      [-1.05, -0.75],
+      [1.05, -0.75],
+      [-1.05, 0.75],
+      [1.05, 0.75],
+    ] as const) {
+      const post = part(new THREE.CylinderGeometry(0.08, 0.1, 1.95, 6), 0x6b4528, opts);
+      post.position.set(px, 0.96, pz);
+      g.add(post);
+    }
+    const backWall = part(new THREE.BoxGeometry(2.15, 1.45, 0.14), 0x7a5132, opts);
+    backWall.position.set(0, 0.74, -0.75);
+    const roofL = part(new THREE.BoxGeometry(1.48, 0.12, 1.9), 0x3b6e52, opts);
+    roofL.position.set(-0.62, 2.02, 0);
+    roofL.rotation.z = 0.42;
+    const roofR = part(new THREE.BoxGeometry(1.48, 0.12, 1.9), 0x2f5a42, opts);
+    roofR.position.set(0.62, 2.02, 0);
+    roofR.rotation.z = -0.42;
+    const ridgeBeam = part(new THREE.CylinderGeometry(0.07, 0.07, 2.05, 6), 0x5c381f, opts);
+    ridgeBeam.rotation.x = Math.PI / 2;
+    ridgeBeam.position.set(0, 2.34, 0);
+    const lantern = part(new THREE.BoxGeometry(0.24, 0.34, 0.24), 0xffd25a, {
+      outline: 0.014,
+      emissive: 0xffa624,
+      castShadow: false,
+    });
+    lantern.position.set(0.95, 1.65, 0.85);
+    g.add(backWall, roofL, roofR, ridgeBeam, lantern);
+
+    // Side prop: stacked firewood logs & ranger pack.
+    const logStack = new THREE.Group();
+    for (let i = 0; i < 4; i++) {
+      const log = part(new THREE.CylinderGeometry(0.11, 0.12, 0.78, 6), i % 2 ? 0x7c4e2e : 0x663e24, opts);
+      log.rotation.z = Math.PI / 2;
+      log.position.set(0, 0.12 + (i >= 3 ? 0.19 : 0), (i % 3 - 1) * 0.22);
+      logStack.add(log);
+    }
+    logStack.position.set(toX(packX), packY, -1.85);
+    decor.add(logStack);
+    return g;
+  }
+
+  if (style === 'lodge') {
+    // Polar Alpine Ski-Lodge Hut with thick snow-laden chalet roof, warm window, and crossed skis rack!
+    const walls = part(new THREE.BoxGeometry(2.15, 1.68, 1.65), 0x825536, opts);
+    walls.position.y = 0.84;
+    const roof = part(new THREE.ConeGeometry(1.88, 1.15, 4), 0xb83834, opts);
+    roof.position.y = 2.22;
+    roof.rotation.y = Math.PI / 4;
+    const snowCap = part(new THREE.ConeGeometry(1.94, 0.76, 4), 0xf4faff, {
+      outline: 0.018,
+      emissive: 0x1c2838,
+      castShadow: false,
+    });
+    snowCap.position.y = 2.42;
+    snowCap.rotation.y = Math.PI / 4;
+    const winFrame = part(new THREE.BoxGeometry(0.68, 0.56, 0.12), 0x4c3020, opts);
+    winFrame.position.set(0.32, 1.0, 0.84);
+    const winPane = new THREE.Mesh(
+      new THREE.BoxGeometry(0.54, 0.42, 0.15),
+      toon(0xffe07a, { emissive: 0xffb338 }),
+    );
+    winPane.position.set(0.32, 1.0, 0.85);
+    const door = part(new THREE.BoxGeometry(0.56, 1.08, 0.1), 0x5c3a22, opts);
+    door.position.set(-0.48, 0.54, 0.84);
+    g.add(walls, roof, snowCap, winFrame, winPane, door);
+
+    // Side prop: crossed racing skis & poles planted in a snowdrift.
+    const skiRack = new THREE.Group();
+    for (const [rz, col] of [
+      [-0.22, 0xe63946],
+      [0.24, 0x38c6e8],
+    ] as const) {
+      const ski = part(new THREE.BoxGeometry(0.14, 1.55, 0.05), col, opts);
+      ski.position.set(0, 0.76, 0);
+      ski.rotation.z = rz;
+      skiRack.add(ski);
+    }
+    skiRack.position.set(toX(packX), packY, -1.85);
+    decor.add(skiRack);
+    return g;
+  }
+
+  if (style === 'cabana') {
+    // Tropical Expedition Bamboo Cabana with woven palm-frond thatch roof & volcanic research crate!
+    for (const [px, pz] of [
+      [-0.95, -0.7],
+      [0.95, -0.7],
+      [-0.95, 0.7],
+      [0.95, 0.7],
+    ] as const) {
+      const bamboo = part(new THREE.CylinderGeometry(0.075, 0.09, 2.05, 6), 0xc4a254, opts);
+      bamboo.position.set(px, 1.02, pz);
+      g.add(bamboo);
+    }
+    const deck = part(new THREE.BoxGeometry(2.15, 0.2, 1.65), 0x8f6236, opts);
+    deck.position.y = 0.36;
+    const thatchBot = part(new THREE.ConeGeometry(1.85, 0.82, 7), 0xd4a448, opts);
+    thatchBot.position.y = 2.15;
+    const thatchTop = part(new THREE.ConeGeometry(1.25, 0.65, 7), 0x3a944a, opts);
+    thatchTop.position.y = 2.6;
+    g.add(deck, thatchBot, thatchTop);
+
+    // Side prop: volcanic field pack + research crate.
+    const crate = part(new THREE.BoxGeometry(0.76, 0.56, 0.62), 0x7c5534, opts);
+    crate.position.set(toX(packX), packY + 0.28, -1.9);
+    crate.rotation.y = 0.3;
+    decor.add(crate);
+    return g;
+  }
+
+  // 'oasis': Saffron & crimson striped Oasis Sun-Canopy Pavilion + terracotta amphorae & woven rug!
+  for (const [px, pz] of [
+    [-1.1, -0.78],
+    [1.1, -0.78],
+    [-1.1, 0.78],
+    [1.1, 0.78],
+  ] as const) {
+    const pole = part(new THREE.CylinderGeometry(0.06, 0.075, 2.1, 6), 0xa86b3a, opts);
+    pole.position.set(px, 1.05, pz);
+    const finial = part(new THREE.SphereGeometry(0.11, 7, 5), 0xf4c44e, { outline: 0.012, emissive: 0x422a06 });
+    finial.position.set(px, 2.15, pz);
+    g.add(pole, finial);
+  }
+  const canopy = part(new THREE.ConeGeometry(1.9, 0.85, 4), 0xe6a63c, opts);
+  canopy.position.y = 2.28;
+  canopy.rotation.y = Math.PI / 4;
+  const trimBand = part(new THREE.BoxGeometry(2.38, 0.26, 1.72), 0xc44336, opts);
+  trimBand.position.y = 1.88;
+  const rug = part(new THREE.BoxGeometry(2.05, 0.06, 1.45), 0xa8383b, { outline: 0.012, castShadow: false });
+  rug.position.y = 0.05;
+  g.add(canopy, trimBand, rug);
+
+  // Side prop: twin terracotta desert amphorae jars.
+  const jars = new THREE.Group();
+  for (const [jx, jz, sc] of [
+    [-0.18, 0, 1.0],
+    [0.24, 0.16, 0.78],
+  ] as const) {
+    const jar = part(new THREE.CylinderGeometry(0.14 * sc, 0.22 * sc, 0.62 * sc, 8), 0xc87442, opts);
+    jar.position.set(jx, 0.31 * sc, jz);
+    jars.add(jar);
+  }
+  jars.position.set(toX(packX), packY, -1.9);
+  decor.add(jars);
+  return g;
+}
+
+/** Build a theme-matched camp hearth/brazier whose flickering flame mesh is named `'flame'`. */
+function buildThemedCampHearth(style: BaseCampStyle): THREE.Object3D {
+  if (style === 'meadow' || style === 'ranger') return makeCampfire();
+  const g = new THREE.Group();
+  const opts = { outline: 0.018, castShadow: true };
+  if (style === 'lodge') {
+    // Cast-iron alpine warming stove barrel with glowing grate & tall flame.
+    const stove = part(new THREE.CylinderGeometry(0.32, 0.36, 0.65, 8), 0x364252, opts);
+    stove.position.y = 0.32;
+    const coals = part(new THREE.CylinderGeometry(0.28, 0.28, 0.08, 8), 0xff621a, {
+      outline: false,
+      emissive: 0xff4500,
+    });
+    coals.position.y = 0.65;
+    g.add(stove, coals);
+  } else if (style === 'cabana') {
+    // Carved basalt tiki fire-brazier pedestal.
+    const ped = part(new THREE.CylinderGeometry(0.36, 0.28, 0.72, 6), 0x3b333d, opts);
+    ped.position.y = 0.36;
+    const bowl = part(new THREE.CylinderGeometry(0.42, 0.28, 0.22, 6), 0x4f444e, opts);
+    bowl.position.y = 0.74;
+    g.add(ped, bowl);
+  } else {
+    // Golden bronze desert fire-bowl on tripod legs.
+    const bowl = part(new THREE.CylinderGeometry(0.42, 0.22, 0.28, 10), 0xc98b32, opts);
+    bowl.position.y = 0.56;
+    const stand = part(new THREE.CylinderGeometry(0.14, 0.34, 0.48, 6), 0x8f5d24, opts);
+    stand.position.y = 0.24;
+    g.add(stand, bowl);
+  }
+  const flame = new THREE.Mesh(
+    new THREE.ConeGeometry(0.22, 0.58, 7),
+    toon(0xffa82b, { emissive: 0xff6600 }),
+  );
+  flame.name = 'flame';
+  flame.position.y = style === 'cabana' ? 1.05 : 0.92;
+  g.add(flame);
+  return g;
+}
+
 /** Base camp sign/tent/pack/fire, the summit flag, and the handcrafted vignettes along the trail. */
 export function buildLandmarks(
   sim: Sim,
@@ -906,49 +1142,43 @@ export function buildLandmarks(
 ): LandmarksResult {
   // The sun itself is drawn by SunView (it keeps its place on screen rather than in the world).
   const { start, summitX } = sim.level;
-
-  // Base Camp: hiker tent, backpack, crackling campfire, and signpost behind Gary's start.
-  const sign = makeSign('BASE CAMP');
+  const cfg = getTheme(sim.level.visualTheme).baseCamp;
+  const sign = makeSign(cfg.signTitle, { subtitle: cfg.signSub, snowy: cfg.snowySign });
   sign.position.set(toX(start.x - 140), toY(sim.terrain.heightAt(start.x - 140)), -1.2);
   group.add(sign);
   if (typeof sign.userData.dispose === 'function') onDispose(sign.userData.dispose as () => void);
 
-  // Keep tent unbaked in group (+1 draw call at Base Camp) so gusts can ripple/sway its canvas.
   const tentX = start.x - 235;
-  const tent = makeCampTent();
-  tent.name = 'campTent';
-  tent.position.set(toX(tentX), toY(sim.terrain.heightAt(tentX)) - 0.04, -2.5);
-  tent.rotation.y = 0.38;
-  group.add(tent);
-
-  const packX = start.x - 185;
-  const pack = makeCampPack();
-  pack.position.set(toX(packX), toY(sim.terrain.heightAt(packX)) - 0.02, -1.9);
-  pack.rotation.y = 0.55;
-  decor.add(pack);
-
+  const tentY = toY(sim.terrain.heightAt(tentX)) - 0.04;
   const fireX = start.x - 85;
   const fireY = toY(sim.terrain.heightAt(fireX)) - 0.02;
-  const campfire = makeCampfire();
+  const packX = start.x - 185;
+  const packY = toY(sim.terrain.heightAt(packX)) - 0.02;
+
+  const tent = buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose);
+  tent.name = 'campTent';
+  tent.position.set(toX(tentX), tentY, -2.5);
+  tent.rotation.y = cfg.style === 'meadow' ? 0.38 : 0.14;
+  group.add(tent);
+
+  const campfire = buildThemedCampHearth(cfg.style);
   campfire.position.set(toX(fireX), fireY, -2.1);
   group.add(campfire);
-  const campGlow = makeGlowMesh(1.45, 0xff9e3d, 0.32);
+  const campGlow = makeGlowMesh(1.45, cfg.glowColor, 0.34);
   campGlow.name = 'campGlow';
   campGlow.visible = glowsEnabled();
-  campGlow.position.set(toX(fireX), fireY + 0.42, -2.02);
+  campGlow.position.set(toX(fireX), fireY + 0.52, -2.02);
   group.add(campGlow);
   onDispose(() => campGlow.material.dispose());
   const staticFlames: THREE.Object3D[] = [];
   const campFlame = campfire.getObjectByName('flame');
   if (campFlame) staticFlames.push(campFlame);
 
-  // Planted a step before the finish and well back in its own lane, so it frames Gary when he wins instead of
-  // sitting on top of him. Its pennant streams away from him, in the wind coming down off the summit (the same wind
-  // that bends the trees up here).
+  // Planted a step before the finish and well back in its own lane, sunk cleanly on sloped crowns.
   const flagX = summitX - SUMMIT_FLAG_BACK_PX;
   const { group: summitFlag, flag } = makeSummitFlag();
   summitFlag.name = 'summitFlag';
-  summitFlag.position.set(toX(flagX), toY(sim.terrain.heightAt(flagX)), SUMMIT_FLAG_Z);
+  summitFlag.position.set(toX(flagX), slopeSinkY(sim, flagX, 0.22, 0.05), SUMMIT_FLAG_Z);
   summitFlag.rotation.y = Math.PI;
   group.add(summitFlag);
   const vignettes = buildVignettes(sim, group, decor, biomes);

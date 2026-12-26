@@ -2,11 +2,15 @@ import * as THREE from 'three';
 import { POWERS } from '../sim/config';
 import { buildLevel, type LevelDef, type MarmotGag, type SceneryPropDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
+import { cloneAsset } from './assets';
 import { BiomeMap, biomeInk } from './biomes';
 import { fromX, toX, toY } from './coords';
+import { slopeSinkY } from './grounding';
 import { part, toon, toonRamp } from './materials';
+import { getTheme } from './themes';
 import {
   MARMOT_GAG_BUILDERS,
+  makeBasaltColumn,
   makeCampPack,
   makeRock,
   makeSign,
@@ -27,6 +31,7 @@ export interface PropBuildArgs {
   readonly decor: THREE.Group;
   readonly group: THREE.Group;
   readonly terrainY: (sx: number) => number;
+  readonly slope: number;
   readonly style: DecorStyle;
   readonly ctx: PropBuildCtx;
   readonly incidentBoards: IncidentBoardState[];
@@ -306,6 +311,45 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   for (const gt of level.goats ?? []) {
     zones.push({ x: gt.x, radius: 85 });
   }
+  for (const ft of level.fallingTrees ?? []) {
+    zones.push({ x: ft.x, radius: 105 });
+  }
+  for (const av of level.avalanches ?? []) {
+    zones.push({ x: av.triggerX, radius: 80 });
+  }
+  for (const cn of level.cornices ?? []) {
+    zones.push({ x: (cn.x1 + cn.x2) * 0.5, radius: (cn.x2 - cn.x1) * 0.5 + 50 });
+  }
+  for (const bh of level.blowholes ?? []) {
+    zones.push({ x: bh.x, radius: 95 });
+  }
+  for (const m of level.mushrooms ?? []) {
+    zones.push({ x: m.x, radius: 75 });
+  }
+  for (const u of level.updrafts ?? []) {
+    zones.push({ x: u.x, radius: 85 });
+  }
+  for (const sp of level.snowballPatches ?? []) {
+    zones.push({ x: sp.x, radius: 85 });
+  }
+  for (const rs of level.rotatingSlabs ?? []) {
+    zones.push({ x: rs.pivotX, radius: rs.length * 0.5 + 45 });
+  }
+  for (const sp of level.sunPendulums ?? []) {
+    zones.push({ x: sp.pivotX, radius: 135 });
+  }
+  for (const mp of level.movingPlatforms ?? []) {
+    zones.push({ x: (mp.x1 + mp.x2) * 0.5, radius: Math.abs(mp.x2 - mp.x1) * 0.5 + 75 });
+  }
+  for (const dd of level.dustDevils ?? []) {
+    zones.push({ x: (dd.minX + dd.maxX) * 0.5, radius: 70 });
+  }
+  for (const pl of level.platforms ?? []) {
+    zones.push({ x: (pl.x1 + pl.x2) * 0.5, radius: (pl.x2 - pl.x1) * 0.5 + 36 });
+  }
+  for (const mc of level.marmots ?? []) {
+    zones.push({ x: mc.x, radius: 68 });
+  }
   if (level.summitX < maxX) {
     zones.push({ x: level.summitX - 100, radius: 185 });
   }
@@ -481,6 +525,7 @@ function addClawedPost(
   wx: number,
   wy: number,
   wz: number,
+  slope: number,
   style: DecorStyle,
   ctx: PropBuildCtx,
 ) {
@@ -511,14 +556,16 @@ function addClawedPost(
   const pom = ctx.part(new THREE.SphereGeometry(0.07, 6, 5), 0xfff2d4, { ...opts, castShadow: false });
   pom.position.set(0.34, 1.46, 0.2);
   g.add(scrap, pom);
-  // Sticky honey pawprints leading back toward the tree line.
+  // Sticky honey pawprints following the hill's exact slope so none ever float downhill.
   const honeyMatOpts = { outline: 0.01, castShadow: false, emissive: 0x4a2a05 };
+  const tanSlope = THREE.MathUtils.clamp(-Math.tan(slope), -0.9, 0.9);
   for (let i = 0; i < 5; i++) {
     const side = i % 2 === 0 ? -1 : 1;
+    const dx = -0.42 - i * 0.42;
     const pad = ctx.part(new THREE.SphereGeometry(0.14, 7, 5), 0xe3a62d, honeyMatOpts);
     pad.scale.set(1.25, 0.22, 0.9);
-    pad.position.set(-0.42 - i * 0.42, 0.055, 0.18 + side * 0.12);
-    pad.rotation.y = side * 0.4;
+    pad.position.set(dx, 0.04 + dx * tanSlope, 0.18 + side * 0.12);
+    pad.rotation.set(0, side * 0.4, Math.atan(tanSlope));
     g.add(pad);
   }
   g.position.set(wx, wy - 0.04, wz);
@@ -579,14 +626,25 @@ function addSingedGear(
 function addFlattenedCamp(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, ctx: PropBuildCtx) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  // Squashed tent fabric spread flat under the boulder.
-  const tent = ctx.part(new THREE.BoxGeometry(1.7, 0.13, 0.95), 0xd9793e, opts);
-  tent.position.y = 0.1;
-  tent.rotation.y = 0.12;
-  const tentSide = ctx.part(new THREE.BoxGeometry(1.05, 0.1, 0.8), 0xf2c172, opts);
-  tentSide.position.set(0.36, 0.17, 0.06);
-  tentSide.rotation.set(0.08, 0.2, 0.12);
-  g.add(tent, tentSide);
+  // Reuse preloaded CC0 Tent.glb pancaked flat under the boulder (with primitive fallback in headless tests).
+  const squashedTent = cloneAsset('tent', {
+    height: 1.85,
+    outline: style.outline ?? 0.014,
+    ink: style.ink,
+    castShadow: true,
+    baked: true,
+  });
+  if (squashedTent) {
+    squashedTent.scale.set(1.25, 0.2, 1.15);
+    squashedTent.position.set(0, 0.02, 0);
+    squashedTent.rotation.y = 0.16;
+    g.add(squashedTent);
+  } else {
+    const tent = ctx.part(new THREE.BoxGeometry(1.7, 0.13, 0.95), 0xd9793e, opts);
+    tent.position.y = 0.1;
+    tent.rotation.y = 0.12;
+    g.add(tent);
+  }
   // Bent/snapped tent poles.
   for (const [x, rz] of [
     [-0.7, 0.7],
@@ -600,12 +658,26 @@ function addFlattenedCamp(decor: THREE.Object3D, wx: number, wy: number, wz: num
     pole.rotation.z = rz;
     g.add(pole);
   }
-  // The offending boulder resting on top.
-  const boulder = ctx.part(new THREE.DodecahedronGeometry(0.5, 0), 0x8b877f, opts);
-  boulder.scale.set(1.25, 0.82, 1.05);
-  boulder.position.set(-0.12, 0.58, 0);
-  boulder.rotation.set(0.2, 0.5, -0.15);
-  g.add(boulder);
+  // The offending boulder resting on top (reusing preloaded CC0 rock3 when loaded).
+  const cc0Rock = cloneAsset('rock3', {
+    height: 0.92,
+    outline: style.outline ?? 0.015,
+    ink: style.ink,
+    tint: 0x8b877f,
+    castShadow: true,
+    baked: true,
+  });
+  if (cc0Rock) {
+    cc0Rock.position.set(-0.12, 0.14, 0);
+    cc0Rock.rotation.set(0.15, 0.5, -0.1);
+    g.add(cc0Rock);
+  } else {
+    const boulder = ctx.part(new THREE.DodecahedronGeometry(0.5, 0), 0x8b877f, opts);
+    boulder.scale.set(1.25, 0.82, 1.05);
+    boulder.position.set(-0.12, 0.58, 0);
+    boulder.rotation.set(0.2, 0.5, -0.15);
+    g.add(boulder);
+  }
   // Dented yellow hard hat knocked aside.
   const hat = new THREE.Group();
   const dome = ctx.part(new THREE.SphereGeometry(0.22, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4c63b, opts);
@@ -1182,14 +1254,14 @@ function addDesertPyramid(
   decor.add(g);
 }
 
-function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap) {
+function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap, spawnY?: number) {
   const ridge = biomes.at(spawnX) === 'ridge';
   const tone = ridge ? 0x9fa9b8 : 0x8d857b;
   const style = styleAt(spawnX, biomes, true);
   const makeBoulderProp = (sc: number, v: number) =>
     ridge ? makeSnowyRock(sc, v, style) : makeRock(sc, false, v, tone, style);
 
-  // Overhanging crag boulders framing the chute mouth.
+  // Overhanging crag boulders framing the chute mouth + cantilevered cliff lip right behind the boulder spawn height.
   const mouth: [number, number, number][] = [
     [spawnX - 28, -4.4, 1.25],
     [spawnX + 26, -4.6, 1.45],
@@ -1197,10 +1269,21 @@ function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes
   ];
   mouth.forEach(([sx, sz, sc], idx) => {
     const r = makeBoulderProp(sc, idx + 1);
-    r.position.set(toX(sx), toY(sim.terrain.heightAt(sx)) - 0.1, sz);
+    r.position.set(toX(sx), slopeSinkY(sim, sx, sc * 0.65, 0.12), sz);
     r.rotation.y = idx * 1.3;
     decor.add(r);
   });
+
+  // Cantilevered chute overhang lip bridging the background cliff to z = -1.25 so boulders emerge from rock, not empty air.
+  const lipY = spawnY !== undefined ? toY(spawnY) - 0.35 : toY(sim.terrain.heightAt(spawnX)) + 1.1;
+  const lip = part(new THREE.BoxGeometry(2.4, 0.52, 3.2), tone, { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true });
+  lip.position.set(toX(spawnX + 14), lipY, -2.65);
+  lip.rotation.z = 0.26;
+  const propLeft = part(new THREE.BoxGeometry(0.32, 3.4, 0.45), 0x6b4b32, { outline: style.outline ?? 0.014, ink: style.ink });
+  propLeft.position.set(toX(spawnX - 18), lipY - 1.55, -1.55);
+  const propRight = part(new THREE.BoxGeometry(0.32, 3.4, 0.45), 0x6b4b32, { outline: style.outline ?? 0.014, ink: style.ink });
+  propRight.position.set(toX(spawnX + 42), lipY - 1.35, -1.55);
+  decor.add(lip, propLeft, propRight);
 
   // Scree rubble stones fanning downhill along the back slope.
   const scree: [number, number, number][] = [
@@ -1212,7 +1295,7 @@ function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes
   ];
   scree.forEach(([sx, sz, sc], idx) => {
     const r = makeRock(sc, false, idx + 2, tone, { ...style, castShadow: false });
-    r.position.set(toX(sx), toY(sim.terrain.heightAt(sx)) - 0.05, sz);
+    r.position.set(toX(sx), slopeSinkY(sim, sx, sc * 0.5, 0.05), sz);
     r.rotation.y = idx * 1.9 + 0.4;
     decor.add(r);
   });
@@ -1288,8 +1371,8 @@ export const PROP_REGISTRY: PropRegistry = {
   },
   clawedPost: {
     clearRadius: 85,
-    build(p, { decor, terrainY, style, ctx }) {
-      addClawedPost(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    build(p, { decor, terrainY, slope, style, ctx }) {
+      addClawedPost(decor, toX(p.x), terrainY(p.x), -3.95, slope, style, ctx);
     },
   },
   singedGear: {
@@ -1418,35 +1501,53 @@ export function buildVignettes(
       snowy: s.snowy,
       width: s.width,
     });
-    sign.position.set(toX(s.x), terrainY(s.x) - 0.04, -3.7);
+    sign.position.set(toX(s.x), slopeSinkY(sim, s.x, 0.28, 0.06), -3.7);
     sign.rotation.z = s.rotZ ?? 0;
     group.add(sign);
     if (typeof sign.userData.dispose === 'function') disposables.push(sign.userData.dispose as () => void);
   }
 
-  // Handcrafted storytelling props defined by the level.
+  // Handcrafted storytelling props defined by the level, auto-sunk by half-width * |tan(slope)| so wide monuments never overhang hills.
+  const propBox = new THREE.Box3();
+  const propSize = new THREE.Vector3();
   for (const p of level.props ?? []) {
     const entry = PROP_REGISTRY[p.kind] as PropRegistryEntry<typeof p>;
-    entry.build(p, { decor, group, terrainY, style: styleAt(p.x, biomes, true), ctx, incidentBoards });
+    const slope = sim.slopeAt(p.x);
+    const before = decor.children.length;
+    entry.build(p, { decor, group, terrainY, slope, style: styleAt(p.x, biomes, true), ctx, incidentBoards });
+    if (p.kind !== 'clawedPost') {
+      const tanAbs = Math.min(1.0, Math.abs(Math.tan(slope)));
+      if (tanAbs > 0.04) {
+        for (let i = before; i < decor.children.length; i++) {
+          const child = decor.children[i];
+          child.updateMatrixWorld(true);
+          const hw = Math.min(1.65, propBox.setFromObject(child).getSize(propSize).x * 0.5);
+          child.position.y -= Math.min(1.1, hw * tanAbs);
+        }
+      }
+    }
   }
 
   // Automatic boulder chutes at the top of each boulder or snowball slope.
   for (const bz of level.boulderZones) {
-    addBoulderChute(sim, decor, bz.spawn.x + 20, biomes);
+    addBoulderChute(sim, decor, bz.spawn.x + 20, biomes, bz.spawn.y);
   }
   for (const sz of level.snowballZones ?? []) {
-    addBoulderChute(sim, decor, sz.spawn.x + 20, biomes);
+    addBoulderChute(sim, decor, sz.spawn.x + 20, biomes, sz.spawn.y);
   }
 
-  // Trail cairns marking biome borders when they fall within the climb.
+  // Trail cairns marking biome borders when they fall within the climb (theme-matched rock tones).
   const minX = level.surface[1].x;
+  const themeId = level.visualTheme ?? 'sunny';
+  const themeProfile = getTheme(themeId);
+  const [cairnA, cairnB] = themeProfile.borderCairnTones;
   const borderCairns: [number, number][] = [
-    [biomes.alpineX - 40, 0x8d897c],
-    [biomes.ridgeX - 20, 0x93908c],
+    [biomes.alpineX - 40, cairnA],
+    [biomes.ridgeX - 20, cairnB],
   ];
   for (const [sx, tone] of borderCairns) {
     if (sx > minX + 100 && sx < level.summitX) {
-      addCairn(decor, toX(sx), terrainY(sx), -3.75, tone, styleAt(sx, biomes, true), 1.05);
+      addCairn(decor, toX(sx), slopeSinkY(sim, sx, 0.42, 0.05), -3.75, tone, styleAt(sx, biomes, true), 1.05);
     }
   }
 
@@ -1593,16 +1694,45 @@ export function buildVignettes(
     () => flagInst.dispose(),
   );
 
-  // Sculpted frosted summit crown framing the finish line beneath the giant sun.
+  // Sculpted theme-matched summit crown framing the finish line beneath the giant sun.
   const crownX = level.summitX + 25;
   const crownStyle = styleAt(crownX, biomes, true);
-  const crownBase = makeSnowyRock(1.75, 0, crownStyle);
-  crownBase.position.set(toX(crownX), terrainY(crownX) - 0.12, -4.15);
-  const crownSideL = makeSnowyRock(1.05, 1, crownStyle);
-  crownSideL.position.set(toX(crownX - 42), terrainY(crownX - 42) - 0.12, -4.45);
-  const crownSideR = makeSnowyRock(1.1, 2, crownStyle);
-  crownSideR.position.set(toX(crownX + 44), terrainY(crownX + 44) - 0.12, -4.45);
-  decor.add(crownBase, crownSideL, crownSideR);
+  if (themeProfile.summitCrownStyle === 'volcanic') {
+    const cMain = makeBasaltColumn(1.45, 0, crownStyle);
+    cMain.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.75, 0.14), -4.15);
+    const cLeft = makeRock(1.15, false, 1, 0x3b333d, crownStyle, themeId);
+    cLeft.position.set(toX(crownX - 42), slopeSinkY(sim, crownX - 42, 0.65, 0.14), -4.45);
+    const cRight = makeBasaltColumn(1.1, 2, crownStyle);
+    cRight.position.set(toX(crownX + 44), slopeSinkY(sim, crownX + 44, 0.6, 0.14), -4.45);
+    decor.add(cMain, cLeft, cRight);
+  } else if (themeProfile.summitCrownStyle === 'desert') {
+    const cMain = makeRock(1.55, false, 0, 0xd4965b, crownStyle, themeId);
+    cMain.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.85, 0.14), -4.15);
+    const obL = part(new THREE.CylinderGeometry(0.18, 0.34, 2.3, 4), 0xdca568, {
+      outline: crownStyle.outline ?? 0.015,
+      ink: crownStyle.ink,
+      castShadow: true,
+    });
+    obL.position.set(toX(crownX - 46), slopeSinkY(sim, crownX - 46, 0.45, 0.12) + 1.1, -4.45);
+    obL.rotation.y = Math.PI / 4;
+    const capL = part(new THREE.ConeGeometry(0.24, 0.48, 4), 0xf4c44e, {
+      outline: crownStyle.outline ?? 0.014,
+      emissive: 0x4a2f08,
+    });
+    capL.position.set(toX(crownX - 46), obL.position.y + 1.38, -4.45);
+    capL.rotation.y = Math.PI / 4;
+    const cRight = makeRock(1.1, false, 2, 0xc27b48, crownStyle, themeId);
+    cRight.position.set(toX(crownX + 44), slopeSinkY(sim, crownX + 44, 0.65, 0.14), -4.45);
+    decor.add(cMain, obL, capL, cRight);
+  } else {
+    const crownBase = makeSnowyRock(1.75, 0, crownStyle);
+    crownBase.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.9, 0.14), -4.15);
+    const crownSideL = makeSnowyRock(1.05, 1, crownStyle);
+    crownSideL.position.set(toX(crownX - 42), slopeSinkY(sim, crownX - 42, 0.6, 0.14), -4.45);
+    const crownSideR = makeSnowyRock(1.1, 2, crownStyle);
+    crownSideR.position.set(toX(crownX + 44), slopeSinkY(sim, crownX + 44, 0.6, 0.14), -4.45);
+    decor.add(crownBase, crownSideL, crownSideR);
+  }
 
   let lastT: number | null = null;
   let flagWhip = 0;

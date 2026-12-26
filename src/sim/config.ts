@@ -61,6 +61,22 @@ export const GARY = {
   chatterMaxMs: 14000,
   /** After thanking you for a gust or a pillar, he won't thank you again for this long. [0, 10000] */
   reactGapMs: 3000,
+  /** How fast Gary accelerates up to his normal walking speed on ground. [0.05, 1] */
+  groundAccel: 0.22,
+  /** Fraction of excess forward speed lost each tick on flat normal ground. [0.005, 0.15] */
+  excessDrag: 0.022,
+  /** Extra uphill speed resistance per tick when carrying momentum up a steep slope. [0, 0.15] */
+  uphillDrag: 0.045,
+  /** Downhill gravity boost per tick when running or tucking down a slope. [0, 0.25] */
+  downhillGain: 0.075,
+  /** Maximum unassisted downhill speed on normal ground (ice can go faster). [3, 12] */
+  downhillMaxSpeed: 7.4,
+  /** Hard horizontal ground speed safety cap so Gary never tunnels through geometry. [6, 20] */
+  maxGroundSpeed: 13.5,
+  /** Downhill slope angle in degrees where Gary enters an aerodynamic ski tuck. [6, 35] */
+  tuckSlopeDeg: 13,
+  /** Vertical clearance (px) above a hazard for a clean airborne pass-by glance instead of targeting. [40, 220] */
+  airGlanceClearY: 92,
 };
 
 export const ICE = {
@@ -139,11 +155,11 @@ export const BEAR = {
 
 export const GOAT = {
   /** How close Gary has to be to spot the mountain goat and want to pet it. [50, 800] */
-  lureRadius: 340,
+  lureRadius: 380,
   /** How close Gary has to get before the goat lowers its horns to charge. [50, 500] */
   aggroRadius: 240,
   /** How long the goat paws the ground and lowers its horns before charging. [300, 3000] */
-  windupMs: 850,
+  windupMs: 960,
   /** How fast the goat charges head-first. [2, 12] */
   chargeSpeed: 5.4,
   /** Maximum time a single goat charge lasts before braking. [400, 4000] */
@@ -168,8 +184,33 @@ export const GOAT = {
   boulderDazeSpeed: 2.5,
   /** How fast the goat paces on its ledge while waiting for Gary. [0, 3] */
   patrolSpeed: 0.65,
-  /** Within this distance of the goat, Gary counts as in danger (for earning shrines). [50, 400] */
+  /** Distance within which the goat's horns count as a danger zone. [50, 400] */
   dangerDistance: 160,
+  /** Uphill horizontal launch speed when a redirected goat boosts Gary forward onto a shortcut. [5, 16] */
+  boostVx: 9.2,
+  /** Upward launch speed when a redirected goat boosts Gary uphill onto a shortcut. [5, 16] */
+  boostVy: 10.2,
+  /** Moderate gust strength that redirects a winding-up goat's charge direction without dazing it. [1.0, 6] */
+  gustRedirectStrength: 1.8,
+};
+
+export const TREE = {
+  /** Default trunk length of a weakened Falling Tree, in px. [140, 340] */
+  height: 225,
+  /** Thickness of the falling tree trunk, in px. [14, 34] */
+  thickness: 22,
+  /** Groaning hinge telegraph duration before the trunk tips, in ms (must stay >= 1200). [1200, 3000] */
+  groanMs: 1350,
+  /** Duration of the physical rotational sweep as the trunk falls, in ms. [400, 1400] */
+  fallMs: 760,
+  /** Distance from the stump at which Gary triggers an approach-triggered weakened tree. [120, 420] */
+  triggerRadius: 270,
+  /** Gust strength needed during the groaning telegraph to flip the tree's fall direction. [1.5, 8] */
+  gustFlipStrength: 3.0,
+  /** Horizontal launch speed when the rising seesaw end of a tipping tree catapults Gary uphill. [4, 14] */
+  seesawVx: 7.8,
+  /** Upward launch speed when the rising seesaw end of a tipping tree catapults Gary uphill. [5, 16] */
+  seesawVy: 11.2,
 };
 
 export const BEEHIVE = {
@@ -188,7 +229,7 @@ export const BEEHIVE = {
   /** How long sustained bee stinging takes to kill Gary. [1000, 8000] */
   stingMs: 3200,
   /** How close the swarm has to stay to Gary to sting him. [20, 140] */
-  stingRadius: 68,
+  stingRadius: 52,
   /** How far the swarm chases Gary before giving up if he gets flung far away. [150, 1200] */
   maxChaseDist: 750,
   /** Effective size of the bee swarm for catching gusts. [20, 160] */
@@ -214,7 +255,7 @@ export const BOULDERS = {
   /** Extra gap between rock edges that a sky impact can smash across. [0, 120] */
   smashReach: 45,
   /** How close a rolling boulder has to be for him to want to catch it. Further = earlier warning ("?"). [50, 800] */
-  lureRadius: 450,
+  lureRadius: 490,
   /** He only chases boulders moving faster than this. [0, 5] */
   chaseMinSpeed: 1.2,
   /** A boulder coming at him faster than this flattens him. Slower ones just shove him. [0.5, 10] */
@@ -243,6 +284,8 @@ export const BOULDERS = {
   smashSpeed: 3,
   /** A boulder that's been lying still this long crumbles away, so nothing parks in Gary's path. [300, 60000] */
   crumbleMs: 1500,
+  /** Default finite number of boulders a slope spawns per encounter pass so slow players get a passage window. [1, 15] */
+  defaultMaxSpawns: 5,
 };
 
 export const SNOWBALL = {
@@ -286,6 +329,46 @@ export const SNOWBALL = {
   encaseMs: 1400,
   /** Gust strength needed to shatter an encasing snowball open and pop Gary free. [2, 14] */
   encaseBustGust: 5.5,
+  /** Radius growth per px rolled on a mounted loose-snow Growing Snowball ride. [0.01, 0.15] */
+  patchGrowthPerPx: 0.048,
+  /** Maximum radius of a mounted loose-snow ride before destabilizing and crashing. [30, 70] */
+  patchMaxRadius: 46,
+  /** Minimum forward speed (px/tick) of a mounted snowball roll on flat or downhill snow. [2, 8] */
+  patchMinSpeed: 3.6,
+  /** Maximum forward speed (px/tick) of a mounted snowball roll down steep slopes. [4, 14] */
+  patchMaxSpeed: 8.6,
+  /** Growth fraction (0..1) where Gary begins windmilling arms to telegraph imminent destabilization. [0.4, 0.9] */
+  patchWobbleAt: 0.62,
+  /** Time (ms) Gary wobbles at max snowball size before a lethal crash if not bailed out. [600, 3000] */
+  patchCrashGraceMs: 1300,
+  /** Gust strength needed to bail Gary cleanly off a mounted snowball with forward momentum. [1.5, 10] */
+  patchBailGust: 3.2,
+};
+
+export const AVALANCHE = {
+  /** Ridge cracking warning duration before the avalanche front releases, in ms (must stay >= 1200). [1200, 3000] */
+  telegraphMs: 1500,
+  /** Base horizontal flow speed of the avalanche front along gentle snow, in px/tick. [1.5, 8] */
+  baseSpeed: 3.6,
+  /** Extra flow speed gained on steep downhill slopes, in px/tick. [0, 6] */
+  slopeGain: 2.8,
+  /** Speed lost per tick once the avalanche runs onto flat or uphill snow. [0.005, 0.08] */
+  uphillDrain: 0.025,
+  /** Radius of each readable, divertible snow mass along the avalanche front, in px. [14, 34] */
+  massRadius: 22,
+  /** Horizontal skim window ahead of the front that grants a forward powder boost. [20, 120] */
+  skimWindowPx: 68,
+  /** Forward speed boost added when skimming the leading edge of an avalanche. [0.5, 4] */
+  skimPushVx: 1.6,
+};
+
+export const CORNICE = {
+  /** Time from Gary's first footstep on a cracked snow cornice until local shear drop, in ms. [600, 3000] */
+  crackMs: 1150,
+  /** How long a sheared snow cornice takes to drift back cleanly, in ms. [2000, 12000] */
+  rebuildMs: 5000,
+  /** Thickness of the overhanging snow cornice lip, in px. [10, 32] */
+  thickness: 16,
 };
 
 export const GEYSER = {
@@ -313,6 +396,14 @@ export const GEYSER = {
   rideMs: 650,
   /** Peak height fraction of jetHeight where Gary bobs atop an erupting fountain column. [0.5, 1.0] */
   rideHeightRatio: 0.88,
+  /** Half-width of the narrower scalding core jet (vs useful lifting outer steam plume), in px. [10, 36] */
+  coreHalfWidth: 18,
+  /** Half-width of the useful outer lifting steam plume that preserves horizontal speed, in px. [30, 100] */
+  outerHalfWidth: 56,
+  /** Upward lift per tick inside the useful outer steam plume. [0.2, 1.5] */
+  outerLiftAccel: 0.68,
+  /** Maximum upward speed gained from the useful outer steam plume. [5, 16] */
+  outerMaxVy: 10.6,
 };
 
 export const CHOMPER = {
@@ -340,6 +431,29 @@ export const CHOMPER = {
   reelMs: 1050,
   /** Horizontal reach of the Chomper vine tongue when Gary leans in for the berry, in px. [30, 110] */
   snatchRange: 64,
+  /** Elastic launch horizontal speed when a timed Gust or Tether breaks Gary free from high tongue tension. [4, 14] */
+  elasticLaunchVx: 7.4,
+  /** Elastic launch upward speed when a timed Gust breaks Gary free from high tongue tension. [5, 16] */
+  elasticLaunchVy: 9.8,
+};
+
+export const BLOWHOLE = {
+  /** Default vertical height of a Volcanic Blowhole thermal column, in px. [240, 560] */
+  height: 410,
+  /** Default full cycle period of a Volcanic Blowhole, in ms. [3200, 12000] */
+  periodMs: 5800,
+  /** Fissure glow and rumble telegraph before eruption, in ms (must stay >= 1200). [1200, 3500] */
+  telegraphMs: 1500,
+  /** Sustained eruption duration for high aerial lifts and Tether links, in ms. [1000, 4000] */
+  eruptMs: 2100,
+  /** Half-width of the glowing scalding core inside a Volcanic Blowhole, in px. [12, 36] */
+  coreHalfWidth: 20,
+  /** Half-width of the wide sustained lifting outer thermal plume, in px. [45, 130] */
+  outerHalfWidth: 82,
+  /** Sustained upward lift acceleration per tick inside the safe outer plume. [0.25, 1.6] */
+  outerLiftAccel: 0.78,
+  /** Maximum upward climb speed inside the Volcanic Blowhole outer plume. [6, 16] */
+  outerMaxVy: 11.4,
 };
 
 export const LAVA = {
@@ -377,6 +491,8 @@ export const LAVA = {
   puddleDurationMs: 3600,
   /** Horizontal half-width of a temporary molten splat left by a landed magma bomb, in px. [18, 60] */
   puddleRadius: 34,
+  /** Default finite number of bombs a lava vent fires per encounter pass before pausing. [1, 12] */
+  defaultMaxSpawns: 4,
 };
 
 export const BRIDGE = {
@@ -393,6 +509,19 @@ export const MOVING_PLATFORM = {
   periodMs: 5600,
   /** Default deck thickness of a moving platform slab, in px. [12, 36] */
   thickness: 22,
+};
+
+export const ROTATING_SLAB = {
+  /** Default oscillation or turn period of a Rotating Temple Slab, in ms. [2400, 14000] */
+  periodMs: 6400,
+  /** Default thickness of a Rotating Temple Slab, in px. [16, 40] */
+  thickness: 24,
+  /** Minimum distance from the axle pivot for a rotational edge launch (prevents pivot jitter), in px. [20, 90] */
+  minLaunchRadius: 48,
+  /** Maximum upward launch speed imparted by a rising rotating stone slab edge. [5, 16] */
+  maxLaunchVy: 11.2,
+  /** Cooldown between rotational edge launches from the same slab, in ms. [250, 1500] */
+  launchCooldownMs: 520,
 };
 
 export const SUN_PENDULUM = {
@@ -539,7 +668,7 @@ export const STORM = {
   /** The bolt hits the tallest thing within this distance of the cloud's middle (put your lightning rod in here). [20, 300] */
   strikeRange: 110,
   /** How far above his body his raised hands reach. A lightning rod has to stick up higher than this. [0, 80] */
-  handReach: 30,
+  handReach: 52,
   /** After a bolt, how long the cloud rumbles before it sparkles again. [1000, 30000] */
   rechargeMs: 9000,
   /** A gust stronger than this (where it hits the cloud) blows the cloud apart. [0, 14] */
@@ -1017,4 +1146,4 @@ export const SYNERGY = {
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, BEEHIVE, CHASM, BOULDERS, SNOWBALL, GEYSER, CHOMPER, LAVA, BRIDGE, MOVING_PLATFORM, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

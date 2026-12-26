@@ -5,6 +5,7 @@ import { part } from '../materials';
 import type { HazardView } from './view';
 
 // Shared module-level geometries for rooted bouncy Giant Jungle Mushrooms on Mt. Sizzle.
+const ROOT_SKIRT_GEO = new THREE.CylinderGeometry(0.42, 0.65, 0.78, 10);
 const STALK_GEO = new THREE.CylinderGeometry(0.32, 0.44, 0.72, 10);
 const COLLAR_GEO = new THREE.TorusGeometry(0.46, 0.12, 7, 14);
 const CAP_GEO = new THREE.SphereGeometry(1, 16, 10, 0, Math.PI * 2, 0, Math.PI * 0.58);
@@ -33,6 +34,12 @@ export const MUSHROOM_VIEW: HazardView<BounceMushroom> = {
     const capR = toLen(mush.radius);
 
     root.position.set(ox, oy, 0);
+
+    // Deep mossy root skirt extending -0.65u underground so steep 22 deg volcano slopes never leave gaps.
+    const rootSkirt = part(ROOT_SKIRT_GEO, 0x26753f, { outline: 0.015, castShadow: false });
+    rootSkirt.scale.set(capR * 0.85, 1, capR * 0.85);
+    rootSkirt.position.set(0, -0.32, 0);
+    root.add(rootSkirt);
 
     // Mossy root collar grounded flush in the soil.
     const collar = part(COLLAR_GEO, 0x2c8a4b, { outline: 0.014, castShadow: false });
@@ -69,7 +76,8 @@ export const MUSHROOM_VIEW: HazardView<BounceMushroom> = {
 
     return {
       object: root,
-      update(_sim, _dt, t) {
+      update(sim, _dt, t) {
+        root.rotation.z = -sim.slopeAt(mush.x) * 0.32;
         if (mush.squash > 0.001) {
           // Bouncy damped overshoot wobble after Gary springs off the cap.
           const s = mush.squash;

@@ -5,7 +5,7 @@ import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder } from '../synergies';
 import { RollingBoulder } from './boulder';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering } from './hazard';
 
 /** Effective Matter.js gravity acceleration per 60 Hz tick (gravity.y = 1, gravity.scale = 0.001). */
 const GRAV_PER_TICK = 0.001 * TICK_MS * TICK_MS;
@@ -114,6 +114,10 @@ export class LavaBomb implements Hazard {
     if (px < g.x - 90) this.passed = true;
   }
 
+  noticeSteering(): NoticeSteering {
+    return { mode: 'keepMoving', speedFactor: 0.85, act: 'outfieldTrack' };
+  }
+
   obsessSteering(): ObsessSteering {
     if (this.phase === 'airborne') {
       return { mode: 'walkTo', x: this.landingX, speed: GARY.obsessSpeed * 0.92, act: 'outfieldTrack' };
@@ -169,16 +173,19 @@ export class LavaBomb implements Hazard {
         this.puddleUntil += TICK_MS;
         return;
       }
-      if (now >= this.puddleUntil) {
+      const remain = this.puddleUntil - now;
+      if (remain <= 0) {
         this.destroy();
         return;
       }
+      const livePuddleRadius = LAVA.puddleRadius * (0.45 + 0.55 * Math.min(1, remain / 1400));
       const g = this.ctx.gary;
       if (
         g.alive &&
+        !this.ctx.won &&
         !g.inRespawnProtection(now) &&
         now - this.lastHotFootAt >= 550 &&
-        Math.abs(g.x - this.puddleX) <= LAVA.puddleRadius &&
+        Math.abs(g.x - this.puddleX) <= livePuddleRadius &&
         Math.abs(g.y + GARY.radius - this.puddleY) <= 18
       ) {
         this.lastHotFootAt = now;
@@ -212,6 +219,17 @@ export class LavaBomb implements Hazard {
         this.destroy();
         return;
       }
+    }
+
+    // Upright capsule check catches airborne lava bombs striking Gary's upper torso/head cleanly.
+    const g = this.ctx.gary;
+    if (
+      !this.deflected &&
+      g.alive &&
+      !g.inRespawnProtection(now) &&
+      g.distToCapsule(this.x, this.y) <= this.radius + GARY.radius * 0.78
+    ) {
+      this.touchGary(this.body);
     }
   }
 
@@ -359,6 +377,7 @@ export class LavaVent implements Hazard {
   telegraphProgress = 0;
   private wasInside = false;
   private nextFireAt = 0;
+  private spawned = 0;
 
   constructor(
     private ctx: Ctx,
@@ -440,8 +459,9 @@ export class LavaVent implements Hazard {
     const period = Math.max(2500, this.def.periodMs ?? LAVA.ventPeriodMs);
     const telegraph = Math.max(1200, this.def.telegraphMs ?? LAVA.ventTelegraphMs);
 
-    if (!inside) {
-      this.wasInside = false;
+    const cap = this.def.maxSpawns ?? LAVA.defaultMaxSpawns;
+    if (!inside || this.spawned >= cap) {
+      this.wasInside = inside;
       this.telegraphing = false;
       this.telegraphProgress = 0;
       return;
@@ -464,6 +484,7 @@ export class LavaVent implements Hazard {
       const { vx, vy } = this.launchVelocity();
       this.ctx.addHazard(new LavaBomb(this.ctx, start.x, start.y, vx, vy, this.targetPos.x));
       this.ctx.emit({ type: 'lavaSplash', x: start.x, y: start.y });
+      this.spawned++;
       this.nextFireAt = now + period;
     } else {
       this.telegraphing = false;
@@ -476,6 +497,7 @@ export class LavaVent implements Hazard {
     this.telegraphing = false;
     this.telegraphProgress = 0;
     this.nextFireAt = 0;
+    this.spawned = 0;
   }
 }
 

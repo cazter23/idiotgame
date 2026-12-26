@@ -35,16 +35,17 @@ All powers cost **Faith** (the yellow bar), which regenerates. Use **Settings** 
 adjust audio mix, graphics quality, screen shake, PB Ghost, and keybinds. **M** toggles mute on a keyboard. The browser remembers your settings, per-mountain personal bests, Sunset Sprint medals, splits, and PB ghosts. At the summit, expand **Badges, records & incident log** (or **Sprint details & incident log**) for the full breakdown and choose **Next mountain**, **Climb again**, or **Title screen**.
 
 Dev shortcuts skip the title screen:
-- `?level=tutorial` or `?level=mt-blunder` jumps straight to a mountain (`?mode=sprint` launches Sunset Sprint).
-- `?at=<x>` starts Gary at that x position (on Sunny Foothills: pond ≈ 900, bear ≈ 1800, chasm ≈ 2500, boulder slope ≈ 3000, storm ≈ 4500, summit ≈ 4750; on Mt. Blunder: summit ≈ 11300).
+- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`) jumps straight to a mountain (`?mode=sprint` launches Sunset Sprint).
+- `?at=<x>` starts Gary at that x position (on Sunny Foothills: pond ≈ 900, bear ≈ 1800, chasm ≈ 2500, boulder slope ≈ 3000, storm ≈ 4500, summit ≈ 4750; on Mt. Blunder: summit ≈ 10760).
 - `?tune` opens the live tuning panel (every gameplay number as a slider, with "Copy changes" to hand them to an agent).
 - `?debug` (or `` ` `` / `F2` in dev) opens the **Sky Console** developer suite (bookmarks, teleport, time scale, invincible/infinite Faith, physics overlay).
 - `?fps` shows live frame rate, draw calls, triangles, and GPU geometry/texture counts.
 
 ## How it works (design)
 
-- **Readable idiocy.** Gary never dies at random. When he spots something, he stops, shows `?`,
-  then `! BEAR!! HUG!!`, and a dotted line shows what he's going for. You always get a beat to react.
+- **Readable idiocy with momentum.** Gary never dies at random. When he spots something, he shows `?`,
+  then `! BEAR!! HUG!!`, and a dotted line shows what he's going for — while keeping momentum through most
+  encounters instead of stopping dead at every glance. You always get >= 1.2 s to react.
 - **Obsession and boredom.** Once obsessed, Gary goes for it. If you keep him from reaching it for
   ~4 seconds (wall him off, stand him on a pillar), he gets bored and moves on, and ignores it for a while.
   A big gust scrambles his brain and resets the obsession. He only looks forward, so throwing him
@@ -54,14 +55,17 @@ Dev shortcuts skip the title screen:
 - **Shrines are checkpoints you earn.** If Gary is in real danger, you intervene, and he survives,
   he witnesses a miracle and builds a shrine to whatever he thinks saved him ("a rock that stood up").
   That shrine is where he respawns. Quiet, safe play earns no checkpoints.
-- **Cross-power synergies & Feather Landing.** Creative combos refund bonus Faith: **Bullseye** (sky boulder intercepting a rolling boulder), **Lightning Rod** (storm-electrified Earth pillar zapping bears/goats), **Bee Sabotage** (diverting hives/swarms onto creatures), **Boulder Ricochet** (rising pillar launching a rolling boulder uphill), and **Pond Splash Chain** (splashing a pond to startle nearby hazards). Catching a fast-falling Gary with an upward gust triggers a **Feather Landing** that absorbs splat damage.
+- **Cross-power synergies & Feather Landing.** Creative combos refund bonus Faith: **Bullseye** (sky boulder intercepting a rolling boulder), **Lightning Rod** (storm-electrified Earth pillar zapping bears/goats or felling weakened trees), **Bee Sabotage** (diverting hives/swarms onto creatures), **Boulder Ricochet** / **Timber Clear** (knocking hazards into each other), and **Pond Splash Chain** (splashing a pond to startle nearby hazards). Catching a fast-falling Gary with an upward gust triggers a **Feather Landing** that absorbs splat damage.
 - **Sunset Sprint (Speedrun Mode).** Race a warming-to-dusk sky on fixed canonical seeds with **Zeal** momentum, in-stride miracles, Tailwind boosts, live split deltas, Gold Splits, 4-tier Medals (Bronze / Silver / Gold / Deity), and a translucent golden **PB Ghost**. Toggle **Practice** for checkpoints or go **Official** (1-life auto-reset) for medals and PBs.
 - **Challenges.** Stack optional Heaven HR hazard waivers (**Iron Gary**, **Extra Dumb**, **Clumsy God**) before climbing.
 
 ### The mountains
 
 - **Sunny Foothills** *(Case #001 · Tutorial)* — Guided meadow-to-ridge climb introducing gusts, pillars, sky boulders, shrines, ponds, bears, chasms, rolling boulders, and storm clouds.
-- **Mt. Blunder** *(Case #002 · 3 Acts)* — A full three-act autumn-storm gauntlet adding hanging beehives & bee swarms, charging mountain goats, alpine crosswinds, slippery frosted ice zones, and multi-hazard combos.
+- **Mt. Blunder** *(Case #002 · 3 Acts)* — An autumn-storm causal sandbox of beehives, bears, redirectable mountain goats, weakened falling trees, timber shelters, local squalls, and lightning-rod chains.
+- **Mt. Wipeout** *(Case #003 · Flow Course)* — A high-lodge ski-resort descent into concave ice bowls, growing snowball rides, cracking snow cornices, a world-space avalanche, and angled steam plumes launching to the aurora crown.
+- **Mt. Sizzle** *(Case #004 · Volcanic Aerial)* — A jungle-to-volcano aerial playground of bouncy mushrooms, elastic Chomper vines, a surging multi-bay caldera, finite magma mortars, and tall volcanic blowholes built for Halo Tether chains.
+- **Mt. Mirage** *(Case #005 · Sands of Overtime)* — A desert-temple precision course of dune tailwinds, dust devils, rotating stone slabs casting dynamic and Chrono-frozen shade over sweeping solar prisms, enlarged sun-dial pendulums, and a climbable diagonal Great Pyramid.
 
 ## Code and contributing
 

@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import type { Sim } from '../src/sim/sim';
 import { DEFAULT_LEVEL_ID } from '../src/sim/level';
-import { formatClimbTime, parseAllRecords, tallyDeaths, updateRecords } from '../src/ui/run-records';
+import { COURSE_REVISION, formatClimbTime, parseAllRecords, tallyDeaths, updateRecords } from '../src/ui/run-records';
 import { BESTS_KEY, RunSummary } from '../src/ui/run-summary';
 
 test('the summary tallies each kind of death with a player-facing label', () => {
@@ -20,24 +20,24 @@ test('the summary tallies each kind of death with a player-facing label', () => 
 
 test('the first full climb establishes both records including a deathless climb', () => {
   assert.deepEqual(updateRecords(null, 65_000, 0), {
-    records: { fastestMs: 65_000, fewestDeaths: 0 }, newTime: true, newDeaths: true,
+    records: { fastestMs: 65_000, fewestDeaths: 0, courseRevision: COURSE_REVISION }, newTime: true, newDeaths: true,
   });
 });
 
 test('fastest time and fewest deaths are tracked independently', () => {
-  const previous = { fastestMs: 65_800, fewestDeaths: 4 };
+  const previous = { fastestMs: 65_800, fewestDeaths: 4, courseRevision: COURSE_REVISION };
   const fast = updateRecords(previous, 65_300, 8);
   assert.deepEqual(fast, {
-    records: { fastestMs: 65_300, fewestDeaths: 4 }, newTime: true, newDeaths: false,
+    records: { fastestMs: 65_300, fewestDeaths: 4, courseRevision: COURSE_REVISION }, newTime: true, newDeaths: false,
   });
   assert.deepEqual(updateRecords(fast.records, 80_500, 1), {
-    records: { fastestMs: 65_300, fewestDeaths: 1 }, newTime: false, newDeaths: true,
+    records: { fastestMs: 65_300, fewestDeaths: 1, courseRevision: COURSE_REVISION }, newTime: false, newDeaths: true,
   });
-  assert.deepEqual(previous, { fastestMs: 65_800, fewestDeaths: 4 });
+  assert.deepEqual(previous, { fastestMs: 65_800, fewestDeaths: 4, courseRevision: COURSE_REVISION });
 });
 
 test('a tie leaves the personal bests unchanged', () => {
-  const previous = { fastestMs: 80_000, fewestDeaths: 0 };
+  const previous = { fastestMs: 80_000, fewestDeaths: 0, courseRevision: COURSE_REVISION };
   assert.deepEqual(updateRecords(previous, 80_000, 0), { records: previous, newTime: false, newDeaths: false });
 });
 
@@ -97,7 +97,7 @@ test('RunSummary respects cleared or empty stored bests instead of resurrecting 
     const summary = new RunSummary(root);
     summary.show(fakeSummit(), true);
     assert.deepEqual(summary.getAllBests(), {
-      tutorial: { fastestMs: 65_000, fewestDeaths: 0 },
+      tutorial: { fastestMs: 65_000, fewestDeaths: 0, courseRevision: COURSE_REVISION },
     });
 
     // Another tab cleared storage (or wrote a valid empty map): do not fall back to memory.
@@ -125,12 +125,12 @@ test('RunSummary falls back to in-memory bests only when storage access throws',
     const summary = new RunSummary({ innerHTML: '' } as unknown as HTMLElement);
     summary.show(fakeSummit(), true);
     assert.deepEqual(summary.getAllBests(), {
-      tutorial: { fastestMs: 65_000, fewestDeaths: 0 },
+      tutorial: { fastestMs: 65_000, fewestDeaths: 0, courseRevision: COURSE_REVISION },
     });
 
     failReads = true;
     assert.deepEqual(summary.getAllBests(), {
-      tutorial: { fastestMs: 65_000, fewestDeaths: 0 },
+      tutorial: { fastestMs: 65_000, fewestDeaths: 0, courseRevision: COURSE_REVISION },
     });
   });
 });

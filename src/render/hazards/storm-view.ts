@@ -61,7 +61,7 @@ export const STORM_VIEW: HazardView<StormCloud> = {
         }
 
         const g = sim.gary;
-        const hands = toY(g.y - GARY.radius - STORM.handReach * 0.6);
+        const hands = toY(g.y - GARY.radius - STORM.handReach * 0.9);
         fizz.forEach((f, i) => {
           f.visible = charge > 0.25 && g.alive;
           if (!f.visible) return;

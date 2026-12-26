@@ -38,6 +38,8 @@ export interface BoulderZoneDef {
   spawn: Pt;
   minGapMs: number;
   maxGapMs: number;
+  /** Optional finite boulder count per pass before giving a passage window (defaults to BOULDERS.defaultMaxSpawns). */
+  maxSpawns?: number;
 }
 
 export interface SnowballZoneDef {
@@ -47,6 +49,42 @@ export interface SnowballZoneDef {
   spawn: Pt;
   minGapMs: number;
   maxGapMs: number;
+  maxSpawns?: number;
+}
+
+export interface SnowballPatchDef {
+  /** Horizontal world coordinate of the loose-snow mound Gary inadvertently mounts. */
+  x: number;
+  /** Optional x coordinate where the snow roll naturally runs out into soft powder. */
+  runoutX?: number;
+  /** Optional radius growth per px rolled (defaults to SNOWBALL.patchGrowthPerPx). */
+  growthPerPx?: number;
+}
+
+export interface AvalancheDef {
+  /** Crossing this x triggers the ridge crack telegraph (never triggers on respawn inside the zone). */
+  triggerX: number;
+  /** World x of the cracking ridge crest where the avalanche front originates. */
+  ridgeX: number;
+  /** World x where the avalanche loses energy and dissipates into a marked powder runout. */
+  runoutX: number;
+  /** Optional base downhill front speed in px/tick (defaults to AVALANCHE.baseSpeed). */
+  speed?: number;
+  /** Optional number of readable divertible snow masses along the front (defaults to 3). */
+  massCount?: number;
+}
+
+export interface CorniceDef {
+  x1: number;
+  x2: number;
+  /** Top walkable elevation of the overhanging snow lip (sim y, y down). */
+  y: number;
+  /** Which bank supports the cornice overhang (defaults to 'left'). */
+  anchorSide?: 'left' | 'right';
+  /** Time from first footstep until local shear drop in ms (defaults to CORNICE.crackMs). */
+  crackMs?: number;
+  /** Rebuild time after shearing off in ms (defaults to CORNICE.rebuildMs). */
+  rebuildMs?: number;
 }
 
 export interface GeyserDef {
@@ -60,6 +98,10 @@ export interface GeyserDef {
   eruptMs?: number;
   /** Deterministic phase offset in ms so adjacent geysers can stagger. */
   phaseOffsetMs?: number;
+  /** Optional forward tilt of the steam plume in degrees (0 = vertical, positive tilts uphill right). */
+  angleDeg?: number;
+  /** Optional half-width of the useful outer lifting steam envelope (defaults to GEYSER.outerHalfWidth). */
+  outerHalfWidth?: number;
 }
 
 export interface ChomperDef {
@@ -80,6 +122,23 @@ export interface LavaPitDef {
   surgePeriodMs?: number;
   /** Optional phase offset in ms so adjacent caldera bays swell in waves. */
   surgePhaseMs?: number;
+  /** Optional flag for secondary bays of a single connected caldera so Gary doesn't repeat toe-dip at every seam. */
+  quietLure?: boolean;
+}
+
+export interface BlowholeDef {
+  /** Horizontal world coordinate of the volcanic magma fissure. */
+  x: number;
+  /** Sustained vertical plume height in px (defaults to BLOWHOLE.height). */
+  height?: number;
+  /** Total deterministic cycle period in ms (defaults to BLOWHOLE.periodMs). */
+  periodMs?: number;
+  /** Fissure glow + rumble telegraph duration in ms (defaults to BLOWHOLE.telegraphMs). */
+  telegraphMs?: number;
+  /** Sustained active eruption duration in ms (defaults to BLOWHOLE.eruptMs). */
+  eruptMs?: number;
+  /** Deterministic phase offset in ms. */
+  phaseOffsetMs?: number;
 }
 
 export interface LavaVentDef {
@@ -94,6 +153,8 @@ export interface LavaVentDef {
   telegraphMs?: number;
   /** Horizontal offset from vent x where the lobbed magma bomb aims (negative = downhill toward Gary). */
   targetOffsetX: number;
+  /** Optional finite bomb count per pass before pausing (defaults to LAVA.defaultMaxSpawns). */
+  maxSpawns?: number;
 }
 
 export interface CrumbleBridgeDef {
@@ -140,6 +201,24 @@ export interface MovingPlatformDef {
   travelMs?: number;
   /** Pause duration at endpoint 2 after Gary exits before returning in 'weight' mode (defaults to 1100 ms). */
   holdMs?: number;
+}
+
+/** Ancient massive stone slab rotating on a visible temple axle (bridge, ramp, launcher, and dynamic prism shade). */
+export interface RotatingSlabDef {
+  pivotX: number;
+  pivotY: number;
+  /** Full length of the stone slab across its axle, in px. */
+  length: number;
+  thickness?: number;
+  /** 'seesaw' oscillates smoothly between [-maxAngle, +maxAngle]; 'continuous' turns steadily. */
+  mode?: 'seesaw' | 'continuous';
+  /** Half-angle amplitude in radians for 'seesaw' mode (defaults to 0.58 rad ≈ 33 deg). */
+  maxAngle?: number;
+  /** Full cycle period in ms (defaults to ROTATING_SLAB.periodMs). */
+  periodMs?: number;
+  phaseOffsetMs?: number;
+  /** Rotation direction (+1 clockwise / -1 counter-clockwise for continuous mode). */
+  dir?: 1 | -1;
 }
 
 /** Giant Swinging Sun-Dial Pendulum suspended from an overhead temple pivot. */
@@ -209,6 +288,17 @@ export interface QuicksandDef {
   x2: number;
   surfaceY: number;
   bottomY: number;
+}
+
+export interface FallingTreeDef {
+  /** Horizontal world coordinate of the notched tree stump. */
+  x: number;
+  /** Length of the tipping trunk in px (defaults to TREE.height). */
+  height?: number;
+  /** Initial lean / natural fall direction (+1 right/uphill, -1 left/downhill; defaults to 1). */
+  leanDir?: 1 | -1;
+  /** Whether Gary approaching starts the creaking groan telegraph automatically (defaults to true). */
+  triggerOnApproach?: boolean;
 }
 
 export interface StormDef {
@@ -448,13 +538,18 @@ export interface LevelDef {
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
   snowballZones?: SnowballZoneDef[];
+  snowballPatches?: SnowballPatchDef[];
+  avalanches?: AvalancheDef[];
+  cornices?: CorniceDef[];
   geysers?: GeyserDef[];
   chompers?: ChomperDef[];
   lavaPits?: LavaPitDef[];
+  blowholes?: BlowholeDef[];
   lavaVents?: LavaVentDef[];
   crumbleBridges?: CrumbleBridgeDef[];
   platforms?: PlatformDef[];
   movingPlatforms?: MovingPlatformDef[];
+  rotatingSlabs?: RotatingSlabDef[];
   sunPendulums?: SunPendulumDef[];
   solarPrisms?: SolarPrismDef[];
   updrafts?: UpdraftDef[];
@@ -462,6 +557,7 @@ export interface LevelDef {
   dustDevils?: DustDevilDef[];
   quicksands?: QuicksandDef[];
   storms: StormDef[];
+  fallingTrees?: FallingTreeDef[];
   goats?: GoatDef[];
   beehives?: BeehiveDef[];
   iceZones?: IceZoneDef[];

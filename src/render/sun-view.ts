@@ -205,7 +205,9 @@ export class SunView {
     this.halo.name = 'sunHalo';
     const glowTex = glowTexture();
     if (glowTex) this.halo.material.map = glowTex;
-    this.halo.renderOrder = -10;
+    // Sun disc, halo & rays sit between Panorama layer 0 (-22) and layers 1-2 (-19, -16) so the sun sets
+    // naturally behind closer mountain ridges, while additive sunbeams (-11) wash across the valleys!
+    this.halo.renderOrder = -21;
     this.halo.position.z = -0.5;
 
     const beamTex = sunbeamTexture();
@@ -226,7 +228,7 @@ export class SunView {
     this.sunbeams.visible = false;
 
     this.rays = new THREE.Mesh(raysGeometry(), basic(0xffffff, 0.3));
-    this.rays.renderOrder = -9;
+    this.rays.renderOrder = -21;
     this.rays.position.z = -0.45;
     this.boopRingMat = new THREE.MeshBasicMaterial({
       color: 0xffe46b,
@@ -245,7 +247,7 @@ export class SunView {
     RINGS.forEach((r, i) => {
       const ring = new THREE.Mesh(disc, basic(0xffffff, r.opacity));
       ring.scale.setScalar(r.size);
-      ring.renderOrder = -8 + (RINGS.length - i);
+      ring.renderOrder = -21;
       ring.position.z = -0.1 * (i + 1);
       this.rings.push(ring);
       this.group.add(ring);
@@ -254,11 +256,11 @@ export class SunView {
     this.core.name = 'sunCore';
     // The disc hides the inner part of the rings behind it.
     this.core.material.depthWrite = true;
-    this.core.renderOrder = -2;
+    this.core.renderOrder = -20;
     this.highlight = new THREE.Mesh(disc, basic(0xffffff, 0.55));
     this.highlight.scale.setScalar(0.8);
     this.highlight.position.set(-0.05, 0.05, 0.05);
-    this.highlight.renderOrder = -1;
+    this.highlight.renderOrder = -20;
     this.group.add(this.core, this.highlight);
 
     // Expressive cartoon summit face: fades in cleanly once Gary reaches the summit!
@@ -466,7 +468,10 @@ export class SunView {
       this.sunbeams.material.color.copy(atmo.sunGlow);
       const breathe = this.reducedMotion ? 1 : 0.9 + 0.1 * Math.sin(t * 0.85);
       this.sunbeams.material.opacity = sunbeamOpacity * breathe;
-      this.sunbeams.rotation.z = this.reducedMotion ? 0 : Math.sin(t * 0.32) * 0.035;
+      // Rotate god-rays gently to follow the directional sunlight vector (held at 0 under reducedMotion).
+      const lightAngle = Math.atan2(-Math.max(4, atmo.lightFrom.y), -atmo.lightFrom.x);
+      const baseTilt = THREE.MathUtils.clamp((lightAngle - -2.28) * 0.45, -0.55, 0.72);
+      this.sunbeams.rotation.z = this.reducedMotion ? 0 : baseTilt + Math.sin(t * 0.32) * 0.035;
       const beamScale = this.reducedMotion ? 1 : 0.98 + 0.04 * Math.cos(t * 0.55);
       this.sunbeams.scale.set(beamScale, 1, 1);
     }

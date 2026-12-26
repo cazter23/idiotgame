@@ -4,6 +4,11 @@ import type { MushroomDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
+/** Height from ground to the top peak of the mushroom cap dome (matches MushroomView geometry). */
+export function mushroomCapTopOffset(radius: number): number {
+  return 25 + radius * 0.72;
+}
+
 /**
  * Giant elastic Jungle Cap Mushroom rooted into Mt. Sizzle's volcanic soil.
  * - Organic, non-lethal springboard: stepping or dropping onto the cap cushions falls and
@@ -39,8 +44,12 @@ export class BounceMushroom implements Hazard {
     this.bounceVx = def.bounceVx ?? MUSHROOM.bounceVx;
   }
 
+  get capTopY(): number {
+    return this.groundY - mushroomCapTopOffset(this.radius);
+  }
+
   lurePoint(): Pt {
-    return { x: this.x, y: this.groundY - 22 };
+    return { x: this.x, y: this.capTopY };
   }
 
   alluring(): boolean {
@@ -66,21 +75,31 @@ export class BounceMushroom implements Hazard {
     }
 
     const g = this.ctx.gary;
-    if (!g.alive || now - this.lastBounceAt < MUSHROOM.cooldownMs) return;
+    if (!g.alive || this.ctx.won || g.inRespawnProtection(now) || now - this.lastBounceAt < MUSHROOM.cooldownMs) return;
 
-    const capY = this.groundY - 24;
-    const withinX = Math.abs(g.x - this.x) <= this.radius + GARY.radius * 0.65;
-    const onCap = g.y + GARY.radius >= capY - 14 && g.y <= this.groundY + 4 && g.body.velocity.y >= -1.5;
-    if (!withinX || !onCap) return;
+    const dx = Math.abs(g.x - this.x);
+    if (dx > this.radius + GARY.radius * 0.45) return;
+
+    // Parabolic cap dome height at Gary's horizontal offset so edges lower cleanly and walking past the narrow stalk never bounces.
+    const u = Math.min(1, dx / (this.radius + GARY.radius * 0.45));
+    const domeY = this.groundY - 25 - this.radius * 0.72 * Math.sqrt(Math.max(0, 1 - u * u));
+    const underCap = dx <= this.radius * 0.92 && g.feetY >= domeY - 12 && g.feetY <= this.groundY + 4;
+    const rimDrop =
+      dx > this.radius * 0.92 &&
+      g.feetY >= domeY - 12 &&
+      g.feetY <= this.groundY - 8 &&
+      g.previousFeetY <= domeY + 20;
+    if (g.body.velocity.y < -1.5 || (!underCap && !rimDrop)) return;
 
     this.lastBounceAt = now;
     this.squash = 1;
     g.interruptPray(now);
-    const nextVx = Math.max(g.body.velocity.x * 0.85, this.bounceVx);
+    // Preserve useful incoming horizontal momentum cleanly through mushroom contact!
+    const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(g.body.velocity.x * 1.04, this.bounceVx));
     Matter.Body.setVelocity(g.body, { x: nextVx, y: -this.bounceVy });
     g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
     g.lastGroundAt = -1e9;
-    this.ctx.emit({ type: 'mushroomBounce', x: this.x, y: capY });
+    this.ctx.emit({ type: 'mushroomBounce', x: this.x, y: domeY });
   }
 
   reset(): void {

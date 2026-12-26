@@ -4,7 +4,7 @@ import type { Pt, SolarPrismDef } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { awardSynergy } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteering } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering } from './hazard';
 
 /** Ray (ox, oy) + t*(dx, dy) vs segment (ax, ay)-(bx, by). Returns t >= 0 or Infinity. */
 function raySegment(
@@ -65,6 +65,29 @@ function rayAabb(
 
   if (tmax < 0 || tmin > tmax) return Infinity;
   return tmin >= 0 ? tmin : tmax;
+}
+
+/** Ray (ox, oy) + t*(dx, dy) vs oriented box centered at (cx, cy), rotated by `angle`, half-extents (hw, hh). */
+function rayObb(
+  ox: number,
+  oy: number,
+  dx: number,
+  dy: number,
+  cx: number,
+  cy: number,
+  angle: number,
+  hw: number,
+  hh: number,
+): number {
+  const c = Math.cos(-angle);
+  const s = Math.sin(-angle);
+  const rx = ox - cx;
+  const ry = oy - cy;
+  const lox = rx * c - ry * s;
+  const loy = rx * s + ry * c;
+  const ldx = dx * c - dy * s;
+  const ldy = dx * s + dy * c;
+  return rayAabb(lox, loy, ldx, ldy, -hw, -hh, hw, hh);
 }
 
 /** Ray (ox, oy) + t*(dx, dy) vs circle (cx, cy, r). Returns entry t >= 0 or Infinity. */
@@ -167,6 +190,11 @@ export class SolarPrism implements Hazard {
     if (g.x > maxX + 120) this.passed = true;
   }
 
+  noticeSteering(): NoticeSteering {
+    // Follows the reflection while running; only stops to tan if caught inside the spotlight.
+    return { mode: 'keepMoving', speedFactor: 0.85 };
+  }
+
   obsessSteering(g: Gary, now: number): ObsessSteering {
     if (this.occludedByPower) {
       if (this.sunbathingGary) {
@@ -175,7 +203,7 @@ export class SolarPrism implements Hazard {
       }
       return { mode: 'default' };
     }
-    const inSpotlight = this.distToBeam(g.x, g.y) <= SOLAR_PRISM.beamHalfWidth + GARY.radius + 16;
+    const inSpotlight = this.distToGary(g) <= SOLAR_PRISM.beamHalfWidth + GARY.radius + 16;
     if (inSpotlight) {
       this.sunbathingGary = true;
       return { mode: 'stop', act: 'sunbathe' };
@@ -186,22 +214,17 @@ export class SolarPrism implements Hazard {
 
   obsess(g: Gary): boolean {
     if (this.occludedByPower) return false;
-    return this.distToBeam(g.x, g.y) <= SOLAR_PRISM.dangerDistance;
+    return this.distToGary(g) <= SOLAR_PRISM.dangerDistance;
   }
 
-  private distToBeam(px: number, py: number): number {
-    const dx = Math.cos(this.angle);
-    const dy = Math.sin(this.angle);
-    const proj = Math.max(0, Math.min(this.beamLength, (px - this.def.x) * dx + (py - this.def.y) * dy));
-    const cx = this.def.x + dx * proj;
-    const cy = this.def.y + dy * proj;
-    return Math.hypot(px - cx, py - cy);
+  private distToGary(g: Gary): number {
+    return g.distToSegment(this.def.x, this.def.y, this.beamEndX, this.beamEndY);
   }
 
   threatens(g: Gary): boolean {
     if (this.removed || !g.alive) return false;
     if (g.inSolarBeam || g.solarHeat > 0.15) return true;
-    return this.distToBeam(g.x, g.y) <= SOLAR_PRISM.dangerDistance;
+    return this.distToGary(g) <= SOLAR_PRISM.dangerDistance;
   }
 
   clutch(g: Gary): boolean {
@@ -234,9 +257,8 @@ export class SolarPrism implements Hazard {
       consider(raySegment(ox, oy, dx, dy, a.x, a.y, b.x, b.y), false);
     }
 
-    // 2) Solid elevated platforms (and one-way sandstone roofs if thick solid slabs).
+    // 2) Elevated platforms (solid slabs and sandstone decks cast real shadow).
     for (const p of this.ctx.terrain.platforms) {
-      if (!p.solid) continue;
       consider(rayAabb(ox, oy, dx, dy, p.x1, p.y, p.x2, p.y + (p.thickness ?? 18)), false);
     }
 
@@ -247,7 +269,7 @@ export class SolarPrism implements Hazard {
       consider(rayAabb(ox, oy, dx, dy, p.x - hw, p.baseY - p.h, p.x + hw, p.baseY), true);
     }
 
-    // 4) Hazards: MovingPlatforms, Sky/Rolling Boulders, frozen SunPendulums, and Chrono-frozen bodies.
+    // 4) Hazards: MovingPlatforms, RotatingSlabs, intact bridges/cornices, FallingTrees, Sky/Rolling Boulders, frozen SunPendulums & Chrono-frozen bodies.
     for (const h of this.ctx.hazards ?? []) {
       if (h.removed) continue;
       if (h.kind === 'movingPlatform') {
@@ -255,14 +277,44 @@ export class SolarPrism implements Hazard {
         const hw = mp.width / 2;
         const hh = mp.thickness / 2;
         consider(rayAabb(ox, oy, dx, dy, mp.x - hw, mp.y - hh, mp.x + hw, mp.y + hh), mp.frozen);
+      } else if (h.kind === 'rotatingSlab') {
+        const rs = h as unknown as {
+          pivotX: number;
+          pivotY: number;
+          length: number;
+          thickness: number;
+          angle: number;
+          frozen: boolean;
+        };
+        consider(
+          rayObb(ox, oy, dx, dy, rs.pivotX, rs.pivotY, rs.angle, rs.length / 2, rs.thickness / 2),
+          rs.frozen,
+        );
+      } else if (h.kind === 'crumbleBridge') {
+        const cb = h as unknown as { def: { x1: number; x2: number; y: number }; state: string };
+        if (cb.state !== 'gone') {
+          consider(rayAabb(ox, oy, dx, dy, cb.def.x1, cb.def.y, cb.def.x2, cb.def.y + 14), false);
+        }
+      } else if (h.kind === 'cornice') {
+        const cn = h as unknown as { def: { x1: number; x2: number; y: number }; state: string };
+        if (cn.state === 'intact' || cn.state === 'cracking') {
+          consider(rayAabb(ox, oy, dx, dy, cn.def.x1, cn.def.y, cn.def.x2, cn.def.y + 16), false);
+        }
       } else if (h.kind === 'sunPendulum') {
         const sp = h as unknown as { bobX: number; bobY: number; bobRadius: number; frozen: boolean };
         consider(rayCircle(ox, oy, dx, dy, sp.bobX, sp.bobY, sp.bobRadius), sp.frozen);
       } else if (h.kind === 'boulder' || h.kind === 'snowball' || h.kind === 'lavaBomb') {
-        const proj = h as unknown as { body: Matter.Body; radius: number; godMade?: boolean };
+        const proj = h as unknown as {
+          body?: Matter.Body;
+          radius?: number;
+          godMade?: boolean;
+          isVent?: boolean;
+          phase?: string;
+        };
+        if (proj.isVent || !proj.body || (h.kind === 'lavaBomb' && proj.phase !== 'airborne')) continue;
         const frozen = this.ctx.powers?.isBodyChronoFrozen(proj.body) ?? false;
         consider(
-          rayCircle(ox, oy, dx, dy, proj.body.position.x, proj.body.position.y, proj.radius + 2),
+          rayCircle(ox, oy, dx, dy, proj.body.position.x, proj.body.position.y, (proj.radius ?? 20) + 2),
           Boolean(proj.godMade) || frozen,
         );
       }
@@ -297,7 +349,7 @@ export class SolarPrism implements Hazard {
     const g = this.ctx.gary;
     if (!g.alive || g.inRespawnProtection(now)) return;
 
-    const hitDist = this.distToBeam(g.x, g.y);
+    const hitDist = this.distToGary(g);
     const beamHitRadius = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.72;
     if (hitDist <= beamHitRadius) {
       g.inSolarBeam = true;

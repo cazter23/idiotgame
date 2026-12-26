@@ -39,24 +39,67 @@ export function setAmbientReducedMotionForScene(scene: THREE.Scene, rm: boolean)
   ambientByScene.get(scene)?.setReducedMotion(rm);
 }
 
-function softCircleTexture(): THREE.CanvasTexture | null {
+function particleTextureFor(
+  kind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes',
+): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const size = 32;
   const c = document.createElement('canvas');
   c.width = c.height = size;
   const ctx = c.getContext('2d')!;
-  const g = ctx.createRadialGradient?.(size / 2, size / 2, 1, size / 2, size / 2, size / 2) as
-    | CanvasGradient
-    | undefined;
-  if (!g || typeof g.addColorStop !== 'function') return null;
-  g.addColorStop(0, 'rgba(255,255,255,1)');
-  g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
-  g.addColorStop(1, 'rgba(255,255,255,0)');
-  ctx.fillStyle = g;
-  ctx.fillRect(0, 0, size, size);
+  if (kind === 'petals' || kind === 'autumn-leaves') {
+    // Crisp tilted leaf/petal diamond silhouette so fluttering leaves read as foliage, not fuzzy dots.
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(16, 2);
+    ctx.quadraticCurveTo(28, 12, 16, 30);
+    ctx.quadraticCurveTo(4, 12, 16, 2);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'embers') {
+    // Bright hot diamond spark with soft outer ember halo.
+    const g = ctx.createRadialGradient?.(16, 16, 1, 16, 16, 15) as CanvasGradient | undefined;
+    if (g && typeof g.addColorStop === 'function') {
+      g.addColorStop(0, 'rgba(255,255,255,1)');
+      g.addColorStop(0.35, 'rgba(255,235,200,0.9)');
+      g.addColorStop(1, 'rgba(255,180,100,0)');
+      ctx.fillStyle = g;
+      ctx.fillRect(0, 0, size, size);
+    }
+    ctx.fillStyle = '#ffffff';
+    ctx.beginPath();
+    ctx.moveTo(16, 4);
+    ctx.lineTo(22, 16);
+    ctx.lineTo(16, 28);
+    ctx.lineTo(10, 16);
+    ctx.closePath();
+    ctx.fill();
+  } else if (kind === 'sand-motes') {
+    // Wind-streaked horizontal desert sand grain.
+    ctx.fillStyle = 'rgba(255,255,255,0.92)';
+    ctx.beginPath();
+    ctx.ellipse(16, 16, 13, 5, -0.15, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    const g = ctx.createRadialGradient?.(size / 2, size / 2, 1, size / 2, size / 2, size / 2) as
+      | CanvasGradient
+      | undefined;
+    if (!g || typeof g.addColorStop !== 'function') return null;
+    g.addColorStop(0, 'rgba(255,255,255,1)');
+    g.addColorStop(0.5, 'rgba(255,255,255,0.85)');
+    g.addColorStop(1, 'rgba(255,255,255,0)');
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, size, size);
+  }
   const tex = new THREE.CanvasTexture(c);
   tex.colorSpace = THREE.SRGBColorSpace;
   return tex;
+}
+
+const cachedParticleTex = new Map<string, THREE.CanvasTexture | null>();
+function getParticleTexture(kind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes') {
+  if (!cachedParticleTex.has(kind)) cachedParticleTex.set(kind, particleTextureFor(kind));
+  return cachedParticleTex.get(kind) ?? null;
 }
 
 interface ButterflyData {
@@ -136,7 +179,7 @@ export class AmbientLife {
   private group = new THREE.Group();
   private driftGeo: THREE.BufferGeometry;
   private driftPos = new THREE.BufferAttribute(new Float32Array(PARTICLE_COUNT * 3), 3);
-  private driftTex = softCircleTexture();
+  private driftTex: THREE.CanvasTexture | null = null;
   private driftMat: THREE.PointsMaterial;
   private driftPoints: THREE.Points;
   private driftPhase = 0;
@@ -152,7 +195,8 @@ export class AmbientLife {
   private fireflies: FireflyData[] = [];
 
   private birdWingGeo: THREE.BufferGeometry;
-  private birdMat = new THREE.MeshBasicMaterial({ color: BIRD_BASE.getHex(), side: THREE.DoubleSide });
+  // Disable Three.js scene fog on distant birds because applyAtmosphere already blends them cleanly into a.fog (fixes double-fogging).
+  private birdMat = new THREE.MeshBasicMaterial({ color: BIRD_BASE.getHex(), side: THREE.DoubleSide, fog: false });
   private birdMesh: THREE.InstancedMesh;
   private birds: BirdData[] = [];
 
@@ -180,6 +224,7 @@ export class AmbientLife {
   constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes), build = true) {
     this.biomes = biomes;
     this.theme = sim.level.visualTheme ?? 'sunny';
+    this.driftTex = getParticleTexture(getTheme(this.theme).ambient.particleKind);
 
     // 1) Single-draw-call biome-adaptive ambient particles wrapped in camera space.
     this.driftMat = new THREE.PointsMaterial({
@@ -343,6 +388,9 @@ export class AmbientLife {
     this.levelId = sim.level.id;
     this.biomes = biomes;
     this.theme = sim.level.visualTheme ?? 'sunny';
+    this.driftTex = getParticleTexture(getTheme(this.theme).ambient.particleKind);
+    this.driftMat.map = this.driftTex;
+    this.driftMat.needsUpdate = true;
     this.windDrift = 0;
     this.butterflies = [];
     this.fireflies = [];
@@ -456,7 +504,8 @@ export class AmbientLife {
   }
 
   applyAtmosphere(a: Atmosphere) {
-    this.birdMat.color.copy(BIRD_BASE).lerp(a.fog, 0.42 + 0.25 * a.climb);
+    const baseHex = getTheme(this.theme).ambient.birdBaseColor;
+    this.birdMat.color.setHex(baseHex).lerp(a.fog, 0.42 + 0.25 * a.climb);
   }
 
   update(center: THREE.Vector3, dt: number, t: number, wind?: WindState) {
@@ -687,7 +736,6 @@ export class AmbientLife {
   dispose() {
     this.driftGeo.dispose();
     this.driftMat.dispose();
-    this.driftTex?.dispose();
     this.wingGeo.dispose();
     this.butterflyMat.dispose();
     this.butterflyMesh.dispose();

@@ -504,8 +504,14 @@ test('Sim emits explicit hazardCue, powerCue, garyCue, and garySpeak events and 
   assert.deepEqual(poolEvents.map((e) => e.cue), ['dive', 'jump']);
 
   // 5. Goat windup + Gary notice/obsess cues emit during live simulation when Gary approaches.
-  const goatSim = new Sim({ levelId: 'mt-blunder', startX: mtBlunder.goats![1].x - 350, seed: SEED });
-  const liveEvents = run(goatSim, 6, (_s, ev) => ev.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup'));
+  const goatSim = new Sim({ levelId: 'mt-blunder', startX: mtBlunder.goats![0].x - 280, seed: SEED });
+  let sawWindup = false;
+  let sawObsess = false;
+  const liveEvents = run(goatSim, 6, (_s, ev) => {
+    if (ev.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup')) sawWindup = true;
+    if (ev.some((e) => e.type === 'garyCue' && e.kind === 'obsess' && e.hazard === 'goat')) sawObsess = true;
+    return sawWindup && sawObsess;
+  });
   assert.ok(liveEvents.some((e) => e.type === 'hazardCue' && e.kind === 'goatWindup'));
   assert.ok(liveEvents.some((e) => e.type === 'garyCue' && e.kind === 'notice'));
   assert.ok(liveEvents.some((e) => e.type === 'garyCue' && e.kind === 'obsess' && e.hazard === 'goat'));

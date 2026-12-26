@@ -21,7 +21,7 @@ export function toon(
   opts: { emissive?: number; transparent?: boolean; opacity?: number; side?: THREE.Side } = {},
 ) {
   const side = opts.side ?? THREE.FrontSide;
-  const key = `${color}|${opts.emissive ?? 0}|${opts.opacity ?? 1}|${side}`;
+  const key = `${color}|${opts.emissive ?? 0}|${opts.transparent ? 1 : 0}|${opts.opacity ?? 1}|${side}`;
   let m = toonCache.get(key);
   if (!m) {
     m = new THREE.MeshToonMaterial({
@@ -234,6 +234,7 @@ const CONTACT_SHADOW_MAT = new THREE.MeshBasicMaterial({
 /** Shared soft plum-tinted ground contact shadow (zero per-spawn GPU allocations). */
 export function makeContactShadow(rx: number, rz = rx): THREE.Mesh {
   const m = new THREE.Mesh(CONTACT_SHADOW_GEO, CONTACT_SHADOW_MAT);
+  m.name = 'contactShadow';
   m.rotation.x = -Math.PI / 2;
   m.scale.set(rx, rz, 1);
   m.castShadow = false;

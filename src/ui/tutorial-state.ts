@@ -430,7 +430,12 @@ export class TutorialState {
     // Expire any finished flash.
     if (this.flash && now >= this.flash.until) this.flash = null;
 
-    if (sim.won || !sim.gary.alive) return null;
+    if (sim.won) {
+      this.active = null;
+      this.flash = null;
+      return null;
+    }
+    if (!sim.gary.alive) return null;
 
     if (this.flash?.kind === 'done') {
       return {
@@ -453,6 +458,15 @@ export class TutorialState {
     if (!this.isActive) return null;
 
     const x = sim.gary.x;
+
+    // Retire any range-triggered tutorial prompts Gary already flew or sped past so skipped lessons never stall UI.
+    for (const step of this.steps) {
+      if (this.done.has(step.id)) continue;
+      if (step.trigger.kind === 'range' && x > step.trigger.maxX) {
+        if (this.active?.step.id === step.id) this.active = null;
+        this.done.add(step.id);
+      }
+    }
 
     // Evaluate completion or range-exit of the currently active step.
     if (this.active) {

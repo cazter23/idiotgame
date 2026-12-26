@@ -603,7 +603,7 @@ test('TutorialState auto-skips memos for unequipped Spot powers and completes Ni
   const mtwTut = new TutorialState();
   mtwTut.reset(mtwSim);
   const mtwCard = mtwTut.update(mtwSim, DESKTOP_COPY);
-  assert.equal(mtwCard?.title, 'Nimbus Cloud');
+  assert.equal(mtwCard?.highlight, 'nimbus');
   const ev: SimEvent[] = [{ type: 'nimbusSpawn', x: 800, y: 4000 }];
   mtwTut.onEvents(ev, mtwSim.now);
   const doneCard = mtwTut.update(mtwSim, DESKTOP_COPY);
@@ -621,8 +621,10 @@ test('Mt. Wipeout is registered with glacier-aurora snow from x=0, 4 Sprint spli
   const def = entry.build();
   assert.equal(def.visualTheme, 'glacier-aurora');
   assert.equal(def.sprint?.splits?.length, 4);
-  assert.ok((def.snowballZones?.length ?? 0) >= 3);
-  assert.ok((def.geysers?.length ?? 0) >= 4);
+  assert.ok((def.snowballPatches?.length ?? 0) >= 2);
+  assert.ok((def.avalanches?.length ?? 0) >= 1);
+  assert.ok((def.cornices?.length ?? 0) >= 2);
+  assert.ok((def.geysers?.length ?? 0) >= 3);
 
   const biomes = new BiomeMap(def.biomes, def.visualTheme);
   assert.equal(biomes.isSnowy(0), true, 'glacier-aurora should be snowy from x = 0');

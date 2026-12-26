@@ -5,6 +5,7 @@ import { glowsEnabled, makeGlowMesh, part } from '../materials';
 import type { HazardView } from './view';
 
 // Shared module-level geometries (reused across all Chomper Plants).
+const BULB_SKIRT_GEO = new THREE.CylinderGeometry(0.32, 0.54, 0.82, 8);
 const STEM_GEO = new THREE.CylinderGeometry(0.16, 0.24, 0.92, 8);
 const LEAF_GEO = new THREE.ConeGeometry(0.32, 0.72, 5);
 const JAW_GEO = new THREE.SphereGeometry(0.56, 12, 8, 0, Math.PI * 2, 0, Math.PI * 0.54);
@@ -52,8 +53,11 @@ export const CHOMPER_VIEW: HazardView<ChomperPlant> = {
   follow(chomper) {
     const root = new THREE.Group();
 
-    // Base leaves anchored on the jungle floor.
+    // Buried root bulb extending -0.65u underground + base leaves so steep 22 deg slopes never float.
     const base = new THREE.Group();
+    const bulb = part(BULB_SKIRT_GEO, 0x1b6639, { outline: 0.016, castShadow: false });
+    bulb.position.y = -0.32;
+    base.add(bulb);
     for (let i = 0; i < 4; i++) {
       const leaf = part(LEAF_GEO, i % 2 ? 0x1e8048 : 0x2fa85a, { outline: 0.016, castShadow: false });
       const ang = (i * Math.PI) / 2 + 0.4;
@@ -154,7 +158,7 @@ export const CHOMPER_VIEW: HazardView<ChomperPlant> = {
         botJaw.rotation.z = -openAngle * 0.8;
 
         const ve = chomper.vineEnd;
-        if (chomper.state === 'reeling' && ve) {
+        if (ve && chomper.state !== 'clogged') {
           const m = chomper.mouthPos;
           const dx = toX(ve.x) - toX(m.x);
           const dy = toY(ve.y) - toY(m.y);

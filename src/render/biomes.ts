@@ -72,11 +72,15 @@ export class BiomeMap {
   }
 
   isSnowy(x: number) {
-    return getTheme(this.theme).snowEverywhere || x >= this.ridgeX - this.blend;
+    const profile = getTheme(this.theme);
+    if (!profile.ridgeSnow && !profile.snowEverywhere) return false;
+    return profile.snowEverywhere || x >= this.ridgeX - this.blend;
   }
 
   isCold(x: number) {
-    return getTheme(this.theme).coldEverywhere || x >= this.ridgeX - 150;
+    const profile = getTheme(this.theme);
+    if (!profile.ridgeSnow && !profile.coldEverywhere) return false;
+    return profile.coldEverywhere || x >= this.ridgeX - 150;
   }
 }
 

@@ -3,6 +3,7 @@ import type { ChasmDef, IceZoneDef, PlatformDef, PlatformStyle, PondDef, Pt } fr
 import type { Sim } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
 import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
+import { bakeStatic } from './bake';
 import { cliffPrint } from './cliff';
 import { BiomeMap, patchNoise } from './biomes';
 import { meadow, type GrassUniforms } from './meadow';
@@ -165,7 +166,9 @@ function paintTerrainGeometry(
   const rockDeep = new THREE.Color();
   const c = new THREE.Color();
   const ramp = THREE.MathUtils.smoothstep;
-  const pal = getTheme(sim.level.visualTheme).terrain;
+  const themeProfile = getTheme(sim.level.visualTheme);
+  const pal = themeProfile.terrain;
+  const noRidgeSnow = !themeProfile.ridgeSnow;
   const geysers = sim.level.geysers ?? [];
   const mineralCrust = new THREE.Color(0xd98a4a);
   const startX = sim.level.start.x;
@@ -196,7 +199,9 @@ function paintTerrainGeometry(
     const deep = THREE.MathUtils.clamp((sx - biomes.ridgeX) / ridgeSpan, 0, 1);
     const snowEdge = 1 - ridge * (0.36 + 0.16 * deep);
     const snowVal = patchNoise(x * 0.38 + 40, z * 0.42);
-    out.lerp(SNOW, ramp(snowVal, snowEdge, snowEdge + 0.05));
+    if (!noRidgeSnow) {
+      out.lerp(SNOW, ramp(snowVal, snowEdge, snowEdge + 0.05));
+    }
 
     // Gently meandering hiking trail along z ≈ 0, widening into a cleared dirt pad around base camp.
     const trailFade = ramp(sx, startX - 340, startX - 250) * (1 - ramp(sx, summitX + 80, summitX + 200));
@@ -214,9 +219,11 @@ function paintTerrainGeometry(
       const trailMask = (1 - ramp(dist, halfW * 0.55, halfW * 0.95)) * trailFade;
       const mottle = ramp(patchNoise(x * 0.65 + 23, z * 0.7 + 9), 0.35, 0.65);
       trailColor.copy(trailA).lerp(trailB, mottle);
-      // Dust the ridge footpath lightly where surrounding snowdrifts are thickest.
-      const ridgeDust = ridge * ramp(snowVal, snowEdge + 0.02, snowEdge + 0.28) * 0.55;
-      trailColor.lerp(SNOW, ridgeDust);
+      // Dust the ridge footpath lightly where surrounding snowdrifts are thickest (alpine/glacier themes only).
+      if (!noRidgeSnow) {
+        const ridgeDust = ridge * ramp(snowVal, snowEdge + 0.02, snowEdge + 0.28) * 0.55;
+        trailColor.lerp(SNOW, ridgeDust);
+      }
       out.lerp(trailColor, trailMask);
     }
     // Warm mineral-orange crust surrounding hot-spring geyser vents.
@@ -356,7 +363,9 @@ function buildTerrainLip(
   lipGeo.setAttribute('color', new THREE.Float32BufferAttribute(lipColors, 3));
   lipGeo.computeVertexNormals();
   const lipMat = toonVertexColors();
-  group.add(new THREE.Mesh(lipGeo, lipMat));
+  const lipMesh = new THREE.Mesh(lipGeo, lipMat);
+  lipMesh.receiveShadow = true;
+  group.add(lipMesh);
   onDispose(
     () => lipGeo.dispose(),
     () => lipMat.dispose(),
@@ -559,9 +568,17 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
       }
     }
   }
-  group.add(platGroup);
+  const bakedPlatforms = bakeStatic(platGroup, 36);
+  bakedPlatforms.name = 'elevatedPlatforms';
+  bakedPlatforms.traverse((o) => {
+    if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).receiveShadow = true;
+  });
+  group.add(bakedPlatforms);
   onDispose(() => {
-    group.remove(platGroup);
+    group.remove(bakedPlatforms);
+    bakedPlatforms.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+    });
   });
 }
 
@@ -607,9 +624,14 @@ function buildPowderAndScree(sim: Sim, group: THREE.Group, onDispose: OnDispose)
     }
   }
 
-  group.add(extraGroup);
+  const bakedZones = bakeStatic(extraGroup, 36);
+  bakedZones.name = 'mountainSurfaceZones';
+  group.add(bakedZones);
   onDispose(() => {
-    group.remove(extraGroup);
+    group.remove(bakedZones);
+    bakedZones.traverse((o) => {
+      if ((o as THREE.Mesh).isMesh) (o as THREE.Mesh).geometry.dispose();
+    });
   });
 }
 
@@ -658,7 +680,13 @@ export function buildTerrain(
   buildPowderAndScree(sim, group, onDispose);
 
   const cliffStyle = getTheme(sim.level.visualTheme).terrain.cliffStyle;
-  const cliff = cliffPrint(pts, chasms, seededRng(671), biomes, cliffStyle);
+  const cliffExclusions = [
+    ...chasms,
+    ...sim.level.ponds.map((p) => ({ x1: p.x1, x2: p.x2 })),
+    ...(sim.level.lavaPits ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),
+    ...(sim.level.quicksands ?? []).map((p) => ({ x1: p.x1, x2: p.x2 })),
+  ];
+  const cliff = cliffPrint(pts, cliffExclusions, seededRng(671), biomes, cliffStyle);
   group.add(cliff.mesh);
   onDispose(() => cliff.dispose());
 

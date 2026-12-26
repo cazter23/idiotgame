@@ -90,6 +90,7 @@ export class Renderer {
   private shadowSnap = new ShadowSnap();
   private sunCenter = new THREE.Vector3();
   private lookAhead = LOOK_UPHILL;
+  private lookAheadY = 0;
   private camDistOffset = 0;
   private camPunch = 0;
   private t = 0;
@@ -133,12 +134,15 @@ export class Renderer {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
     this.atmo = new Atmosphere(sim.level.summitX, sim.level.start.x, sim.level.visualTheme);
     this.scene.background = this.sky.texture;
-    this.fog = new THREE.Fog(0xc4e5fb, 90, 420);
+    // Start atmospheric fog past the gameplay lane (dist ~22..32) so midground ridges & props share unified haze!
+    this.fog = new THREE.Fog(0xc4e5fb, 54, 340);
     this.scene.fog = this.fog;
 
     // Colours and intensities are set every frame from the time of day (applyAtmosphere).
@@ -489,25 +493,36 @@ export class Renderer {
     if (vx < -1.2) return LOOK_DOWNHILL;
     if (g.facing < 0) return -1.5;
     if (g.alive && vx > 2.2) {
-      const t = Math.min(1, Math.max(0, (vx - 2.2) / 3.8));
-      return LOOK_UPHILL + t * 2.4;
+      const t = Math.min(1, Math.max(0, (vx - 2.2) / 6.0));
+      return LOOK_UPHILL + t * 4.2;
     }
     return LOOK_UPHILL;
   }
 
+  private desiredLookAheadY(): number {
+    const g = this.sim.gary;
+    if (this.sim.won || this.sim.ragdoll || !g.alive || this.reducedMotion) return 0;
+    const vy = g.body.velocity.y;
+    // Sim y is down, Three.js y is up: falling fast looks downward (-y) to frame the landing, rising looks slightly up.
+    if (vy > 3.2) return -Math.min(2.1, ((vy - 3.2) / 8) * 2.1);
+    if (vy < -4.2) return Math.min(1.4, ((-vy - 4.2) / 9) * 1.4);
+    return 0;
+  }
+
   private desiredTarget(out: THREE.Vector3, followWalk = false) {
     const lift = this.sim.won ? 2.5 : 1.8;
-    // Follow Gary (or his ragdoll), shifting horizontal lookahead when he's pushed or runs downhill.
+    // Follow Gary (or his ragdoll), shifting horizontal and vertical lookahead at speed.
     if (followWalk && !this.sim.ragdoll && !this.sim.gary.inWater) {
       const pos = this.gary.rig.root.position;
-      return out.set(pos.x + this.lookAhead, pos.y + lift, 0);
+      return out.set(pos.x + this.lookAhead, pos.y + lift + this.lookAheadY, 0);
     }
     const f = this.sim.focus;
-    return out.set(toX(f.x) + this.lookAhead, toY(f.y) + lift, 0);
+    return out.set(toX(f.x) + this.lookAhead, toY(f.y) + lift + this.lookAheadY, 0);
   }
 
   private snapCamera() {
     this.lookAhead = LOOK_UPHILL;
+    this.lookAheadY = 0;
     this.camDistOffset = 0;
     this.camPunch = 0;
     this.desiredTarget(this.camTarget);
@@ -538,10 +553,11 @@ export class Renderer {
     this.fx.update(dt, sim);
     this.souvenirs.update(sim);
 
-    // Smoothly adapt horizontal lookahead before easing camera target so downhill pushes stay visible.
-    this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.5));
+    // Smoothly adapt horizontal & vertical lookahead before easing camera target so high-speed launches and landings stay framed.
+    this.lookAhead = THREE.MathUtils.lerp(this.lookAhead, this.desiredLookAhead(), 1 - Math.exp(-dt * 2.8));
+    this.lookAheadY = THREE.MathUtils.lerp(this.lookAheadY, this.desiredLookAheadY(), 1 - Math.exp(-dt * 2.4));
 
-    // Dynamic speed framing: a gentle pull-back at high Zeal/surf/geyser speed plus brief impact punches.
+    // Dynamic speed framing: a gentle pull-back at high Zeal/surf/ski/launch speed plus brief impact punches.
     // During the summit victory lap pull wider so Gary, the flag, and the Giant Sun share the frame.
     const gary = sim.gary;
     const airborne = !gary.grounded(sim.now);
@@ -553,14 +569,15 @@ export class Renderer {
         ? 0.6
         : 2.1
       : !title && !this.reducedMotion
-        ? Math.min(1, Math.max(0, (speed - 2.4) / 4.2)) * 1.8
+        ? Math.min(1, Math.max(0, (speed - 2.4) / 7.0)) * 3.4
         : 0;
     this.camDistOffset += (wantDist - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(this.wantVec, !title);
-    const k = 1 - Math.exp(-dt * 3.5);
+    const followRate = speed > 4.5 ? 5.2 : 3.6;
+    const k = 1 - Math.exp(-dt * followRate);
     this.camTarget.lerp(want, k);
     this.ambient.update(this.camTarget, dt, this.t, sim.wind);
     const shake = this.fx.shake;
@@ -612,7 +629,7 @@ export class Renderer {
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
   private applyAtmosphere(dt: number) {
     const a = this.atmo.sample(fromX(this.camTarget.x), this.sprintSunset());
-    this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon);
+    this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon, a.sunGlow, a.sun.x, a.sun.y);
     this.panorama.update(
       this.camera,
       a,
@@ -762,7 +779,7 @@ export class Renderer {
   }
 }
 
-/** The sky behind everything: a vertical gradient, repainted only when its colours actually change. */
+/** The sky behind everything: vertical gradient + subtle azimuthal sun-scatter glow, repainted only when colours or sun shift. */
 class SkyGradient {
   readonly texture: THREE.CanvasTexture;
   private ctx: CanvasRenderingContext2D;
@@ -770,24 +787,41 @@ class SkyGradient {
 
   constructor() {
     const c = document.createElement('canvas');
-    c.width = 4;
+    c.width = 64;
     c.height = 256;
     this.ctx = c.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(c);
     this.texture.colorSpace = THREE.SRGBColorSpace;
   }
 
-  paint(top: THREE.Color, mid: THREE.Color, horizon: THREE.Color) {
+  paint(top: THREE.Color, mid: THREE.Color, horizon: THREE.Color, sunGlow?: THREE.Color, sunNdcX = 0.4, sunNdcY = 0.5) {
     const [t, m, h] = [top, mid, horizon].map((c) => `#${c.getHexString()}`);
-    const key = t + m + h;
+    const sg = sunGlow ? `#${sunGlow.getHexString()}` : '';
+    const sx = Math.round(((sunNdcX + 1) * 0.5) * 64);
+    const sy = Math.round(((1 - sunNdcY) * 0.5) * 256);
+    const key = `${t}|${m}|${h}|${sg}|${Math.round(sx / 2)}|${Math.round(sy / 4)}`;
     if (key === this.key) return;
     this.key = key;
     const grad = this.ctx.createLinearGradient(0, 0, 0, 256);
     grad.addColorStop(0, t);
-    grad.addColorStop(0.55, m);
-    grad.addColorStop(0.9, h);
+    grad.addColorStop(0.52, m);
+    grad.addColorStop(0.84, h);
+    grad.addColorStop(1, h);
     this.ctx.fillStyle = grad;
-    this.ctx.fillRect(0, 0, 4, 256);
+    this.ctx.fillRect(0, 0, 64, 256);
+
+    // Warm azimuthal atmospheric scattering bloom around the sun's sky position.
+    if (sunGlow) {
+      const r = Math.round(sunGlow.r * 255);
+      const g = Math.round(sunGlow.g * 255);
+      const b = Math.round(sunGlow.b * 255);
+      const rad = this.ctx.createRadialGradient(sx, sy, 2, sx, sy, 92);
+      rad.addColorStop(0, `rgba(${r},${g},${b},0.34)`);
+      rad.addColorStop(0.45, `rgba(${r},${g},${b},0.12)`);
+      rad.addColorStop(1, `rgba(${r},${g},${b},0)`);
+      this.ctx.fillStyle = rad;
+      this.ctx.fillRect(0, 0, 64, 256);
+    }
     this.texture.needsUpdate = true;
   }
 }

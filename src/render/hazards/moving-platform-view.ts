@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { MovingPlatform } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
+import { buildSupportColumn } from '../grounding';
 import { part } from '../materials';
 import type { HazardView } from './view';
 
@@ -11,8 +12,8 @@ const GLYPH_GEO = new THREE.BoxGeometry(0.16, 0.42, 0.08);
 const PLATE_GEO = new THREE.BoxGeometry(0.68, 0.14, 1.48);
 const RAIL_GEO = new THREE.BoxGeometry(0.14, 1, 0.14);
 const CABLE_GEO = new THREE.BoxGeometry(0.08, 1, 0.08);
-const HANGER_GEO = new THREE.BoxGeometry(0.12, 1.55, 0.14);
-const CANOPY_GEO = new THREE.BoxGeometry(1.06, 0.18, 1.85);
+const HANGER_GEO = new THREE.BoxGeometry(0.12, 2.25, 0.14);
+const CANOPY_GEO = new THREE.BoxGeometry(1.12, 0.22, 1.92);
 const PULLEY_GEO = new THREE.CylinderGeometry(0.28, 0.28, 0.22, 12);
 const WEIGHT_GEO = new THREE.BoxGeometry(0.68, 0.56, 0.52);
 const STASIS_GEO = new THREE.BoxGeometry(1.06, 1.28, 2.2);
@@ -30,6 +31,21 @@ const STYLE_COLORS = {
  * - Glowing cyan-gold stasis shell when frozen in place by a Chrono Bubble
  */
 export const MOVING_PLATFORM_VIEW: HazardView<MovingPlatform> = {
+  build(mp, sim, scene) {
+    const isGondola = mp.style === 'gondola';
+    const trackOffsetY = isGondola ? 2.35 : 0.3;
+    const supportZ = isGondola ? -0.62 : -1.04;
+    const style = mp.style === 'basalt' ? 'basalt' : mp.style === 'gondola' ? 'alpine' : 'sandstone';
+    const top1 = toY(mp.def.y1) + trackOffsetY;
+    const top2 = toY(mp.def.y2) + trackOffsetY;
+    // Anchor both endpoints (or the single top pulley column for vertical elevators) straight into terrain.
+    if (Math.abs(mp.def.x2 - mp.def.x1) < 24) {
+      scene.decor.add(buildSupportColumn(sim, mp.def.x1, Math.max(top1, top2) + 0.18, supportZ, style));
+    } else {
+      scene.decor.add(buildSupportColumn(sim, mp.def.x1, top1, supportZ, style));
+      scene.decor.add(buildSupportColumn(sim, mp.def.x2, top2, supportZ, style));
+    }
+  },
   follow(mp) {
     const root = new THREE.Group();
     const pal = STYLE_COLORS[mp.style] ?? STYLE_COLORS.counterweight;
@@ -44,7 +60,7 @@ export const MOVING_PLATFORM_VIEW: HazardView<MovingPlatform> = {
     const trackAngle = Math.atan2(p2y - p1y, p2x - p1x) - Math.PI / 2;
 
     const isGondola = mp.style === 'gondola';
-    const trackOffsetY = isGondola ? 1.65 : 0;
+    const trackOffsetY = isGondola ? 2.35 : 0;
     const trackZ = isGondola ? -0.45 : -0.92;
 
     const rail = part(isGondola ? CABLE_GEO : RAIL_GEO, isGondola ? 0x263242 : 0x5c4738, {
@@ -64,14 +80,6 @@ export const MOVING_PLATFORM_VIEW: HazardView<MovingPlatform> = {
       pulley.rotation.x = Math.PI / 2;
       pulley.position.set(px, py + trackOffsetY, trackZ + 0.08);
       root.add(pulley);
-      // Grounded vertical steel ski-lift pylon extending into the snow below so pulleys never float.
-      if (isGondola) {
-        const pylonH = trackOffsetY + 4.4;
-        const pylon = part(RAIL_GEO, 0x334154, { outline: 0.014, castShadow: true });
-        pylon.scale.set(1.85, pylonH, 1.85);
-        pylon.position.set(px, py + trackOffsetY - pylonH * 0.5, trackZ - 0.14);
-        root.add(pylon);
-      }
     }
 
     let counterweight: THREE.Object3D | null = null;
@@ -97,16 +105,16 @@ export const MOVING_PLATFORM_VIEW: HazardView<MovingPlatform> = {
       slabGroup.add(glyph);
     }
 
-    // Ski-lift gondola overhead hanger struts + vintage red-trimmed canopy bar (clear of Gary's head!).
+    // Ski-lift gondola overhead hanger struts + vintage red-trimmed canopy bar (clear of Gary's 82 px beanie!).
     if (isGondola) {
       for (const hx of [-w * 0.38, w * 0.38]) {
         const strut = part(HANGER_GEO, 0x2f3b4d, { outline: 0.012, castShadow: false });
-        strut.position.set(hx, h * 0.5 + 0.78, -0.45);
+        strut.position.set(hx, h * 0.5 + 1.12, -0.45);
         slabGroup.add(strut);
       }
       const canopy = part(CANOPY_GEO, 0xd9483b, { outline: 0.014, castShadow: false });
       canopy.scale.set(w, 1, 1);
-      canopy.position.set(0, h * 0.5 + 1.54, -0.45);
+      canopy.position.set(0, h * 0.5 + 2.24, -0.45);
       slabGroup.add(canopy);
     }
 
@@ -136,8 +144,10 @@ export const MOVING_PLATFORM_VIEW: HazardView<MovingPlatform> = {
 
     return {
       object: root,
-      update(_sim, _dt, t) {
-        slabGroup.position.set(toX(mp.x), toY(mp.y), 0);
+      update(_sim, _dt, t, alpha) {
+        const ix = mp.prevX + (mp.x - mp.prevX) * alpha;
+        const iy = mp.prevY + (mp.y - mp.prevY) * alpha;
+        slabGroup.position.set(toX(ix), toY(iy), 0);
         if (counterweight) {
           const invU = 1 - mp.progress;
           counterweight.position.set(

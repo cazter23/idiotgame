@@ -8,6 +8,7 @@ import type {
   PlatformDef,
   Pt,
   QuicksandDef,
+  RotatingSlabDef,
   ScreeZoneDef,
   SolarPrismDef,
   SprintTargets,
@@ -22,90 +23,81 @@ const DEFAULT_MIRAGE_LOADOUT: readonly PowerKind[] = ['gust', 'chrono', 'nimbus'
 
 const SPRINT_TARGETS: SprintTargets = {
   seed: 5005,
-  bronzeSeconds: 116,
-  silverSeconds: 90,
-  goldSeconds: 70,
-  deitySeconds: 52,
+  bronzeSeconds: 102,
+  silverSeconds: 80,
+  goldSeconds: 62,
+  deitySeconds: 46,
   splits: [
-    { label: 'Act 1 · Quicksand Sea', x: 3900 },
-    { label: 'Act 2 · Sunken Sun-Temple', x: 7900 },
-    { label: 'Act 3 · Pyramid Tiers', x: 10440 },
-    { label: 'Sun-Dial Crown', x: 11800 },
+    { label: 'Dune Sea', x: 3500 },
+    { label: 'Sun Temple', x: 7500 },
+    { label: 'Pyramid Ascent', x: 9800 },
+    { label: 'Sun-Dial Crown', x: 11520 },
   ],
 };
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #005 · SANDS OF OVERTIME',
-  brief: 'Gary read a tourist brochure claiming ancient desert builders reached the sun via stepped pyramids and assumes the elevators still work. Heaven HR has dusted off Form 404-T (Chrono Bubble) to pause giant temple clocks and sweeping solar lasers.',
-  epilogue: 'Case closed. Gary rode ancient counterweight elevators up the Pyramid of the First Gary, called the hieroglyphs of earlier mortals hugging bears "inspirational," and spotted a golden staircase in the clouds above. Escalated to Executive Management.',
-  garyQuote: 'ooh ancient sun stairs!!',
-  hazards: ['Pendulums', 'Solar Prisms', 'Elevators', 'Quicksand'],
+  brief: 'Gary read a brochure claiming ancient desert builders reached the sun via a great stepped pyramid. Ride tailwind dunes, freeze rotating temple stone to carve dynamic shade and launch ramps, and time giant sun-dial pendulums to skip whole pyramid tiers.',
+  epilogue: 'Case closed. Gary scaled the diagonal faces of the Pyramid of the First Gary, called the hieroglyphs of earlier mortals hugging bears "inspirational," and spotted a golden staircase in the clouds above. Escalated to Executive Management.',
+  garyQuote: 'ooh giant sun clock!!',
+  hazards: ['Pendulums', 'Rotating Stone', 'Solar Prisms', 'Dust Devils'],
   loadLines: [
     'Rewinding ancient HR paperwork…',
+    'Balancing rotating temple stonework…',
     'Polishing the sweeping solar prisms…',
-    'Greasing the pyramid counterweight elevators…',
     'Calibrating Form 404-T Chrono Bubbles…',
   ],
 };
 
 const MARMOTS: MarmotCameoDef[] = [
-  { x: 640, z: -2.15, facing: 1, beanie: true, gag: 'sunHat' },
-  { x: 6320, z: -2.2, facing: 1, beanie: false, gag: 'sandCastle' },
-  { x: 11960, z: -1.85, facing: 1, beanie: true, gag: 'obeliskCheer' },
+  { x: 560, z: -2.15, facing: 1, beanie: true, gag: 'sunHat' },
+  { x: 6420, z: -2.2, facing: 1, beanie: false, gag: 'sandCastle' },
+  { x: 11640, z: -1.85, facing: 1, beanie: true, gag: 'obeliskCheer' },
 ];
 
 const INTRO_MEMOS: TutorialStepDef[] = [
   {
-    id: 'mtm-solar-prism',
-    title: 'Solar Prisms & Eclipse',
-    desktop: 'Block a **Solar Prism** laser with **Raise Earth** or **Sky Boulder** to cast an **Eclipse** shadow, or press **{chrono}{chronoMouse}** to freeze its sweep!',
-    touch: 'Block a **Solar Prism** laser with **Earth** or **Boulder** for an **Eclipse** shadow, or tap **Chrono** to freeze its sweep!',
-    highlight: 'chrono',
-    trigger: { kind: 'range', minX: 760, maxX: 1460 },
-    complete: { kind: 'pastX', x: 1580 },
+    id: 'mtm-dust-dune',
+    title: 'Dune Tailwinds & Dust Surf',
+    desktop: 'Follow the desert tailwind! **Gust** Gary forward into a **Dust Devil** for a **Dust Surf** launch over the low quicksand.',
+    touch: 'Follow the tailwind! Swipe **Gust** forward into a **Dust Devil** for a **Dust Surf** over the low quicksand.',
+    highlight: 'gust',
+    trigger: { kind: 'range', minX: 880, maxX: 1800 },
+    complete: { kind: 'pastX', x: 1780 },
   },
   {
-    id: 'mtm-quicksand-sea',
-    title: 'The Quicksand Sea',
-    desktop: 'Cast **{chrono}{chronoMouse}** over **Quicksand** to solidify a sandstone bridge — or launch off the dune lip onto the **Sandstone Aqueduct**!',
-    touch: 'Tap **Chrono** over **Quicksand** to solidify a bridge — or launch off the dune lip onto the **Sandstone Aqueduct**!',
+    id: 'mtm-rotating-stone',
+    title: 'Rotating Temple Stone',
+    desktop: 'Freeze rotating stonework with **{chrono}{chronoMouse}** to lock a ramp or cast **Eclipse** shade — or ride its rising edge!',
+    touch: 'Tap **Chrono** on rotating stonework to lock a ramp or cast **Eclipse** shade — or ride its rising edge!',
     highlight: 'chrono',
-    trigger: { kind: 'range', minX: 1620, maxX: 2380 },
+    trigger: { kind: 'range', minX: 3720, maxX: 4460 },
     complete: { kind: 'power', power: 'chrono' },
   },
   {
     id: 'mtm-pendulum',
-    title: 'Sun-Dial Pendulums',
-    desktop: 'Freeze a **Sun-Dial Pendulum** mid-swing with **{chrono}{chronoMouse}** to walk across it (**Chrono Step**) or **Gust** it while frozen for a **Time Bomb**!',
-    touch: 'Freeze a **Sun-Dial Pendulum** with **Chrono** to step across it (**Chrono Step**) or **Gust** it for a **Time Bomb**!',
+    title: 'Giant Pendulum Arcs',
+    desktop: 'Freeze a **Sun-Dial Pendulum** with **{chrono}** for **Chrono Step**, or release Gary from a swing with **Gust** to soar across tiers!',
+    touch: 'Freeze a **Pendulum** with **Chrono**, or swipe **Gust** mid-swing to launch across pyramid tiers!',
     highlight: 'chrono',
-    trigger: { kind: 'range', minX: 2660, maxX: 3340 },
-    complete: { kind: 'pastX', x: 3440 },
-  },
-  {
-    id: 'mtm-dust-highroad',
-    title: 'Dust Devils & Canyon Updrafts',
-    desktop: '**Gust** Gary uphill into a **Dust Devil** for a **Dust Surf** launch, or ride rising **Canyon Updrafts** across the sunken temple!',
-    touch: 'Swipe **Gust** forward into a **Dust Devil** for a **Dust Surf**, or ride rising **Canyon Updrafts**!',
-    highlight: 'gust',
-    trigger: { kind: 'range', minX: 4060, maxX: 4680 },
-    complete: { kind: 'pastX', x: 4860 },
+    trigger: { kind: 'range', minX: 5720, maxX: 6480 },
+    complete: { kind: 'pastX', x: 6460 },
   },
 ];
 
 export function buildMtMirageLevel(): LevelDef {
   const surface: Pt[] = [];
   let x = -400;
-  let y = 5200;
+  let y = 5160;
   const at = (nx: number, ny: number) => {
     x = nx;
     y = ny;
     surface.push({ x, y });
   };
 
-  // Only grounded column-supported desert aqueducts spanning real Quicksand basins — zero floating slabs!
   const platforms: PlatformDef[] = [];
   const movingPlatforms: MovingPlatformDef[] = [];
+  const rotatingSlabs: RotatingSlabDef[] = [];
   const sunPendulums: SunPendulumDef[] = [];
   const solarPrisms: SolarPrismDef[] = [];
   const updrafts: UpdraftDef[] = [];
@@ -115,277 +107,204 @@ export function buildMtMirageLevel(): LevelDef {
   const windZones: WindZoneDef[] = [];
 
   // =========================================================================
-  // ACT 1: TAILWIND MIRAGE DUNES & THE QUICKSAND SEA (x = 0 .. 3900)
+  // BEAT 1: DUNE SEA (x = 0 .. 3520)
+  // Smooth golden crests + helpful tailwinds + Dust Devil forward exit +
+  // meaningful high/low altitude choice over a single buried-treasure pit!
   // =========================================================================
-  surface.push({ x: -400, y: 4500 });
-  at(-400, 5200);
-  at(680, 5200);
+  surface.push({ x: -400, y: 4460 });
+  at(-400, 5160);
+  at(540, 5160);
 
-  // Rolling sand dunes supercharged by a desert tailwind corridor (dir = +1) launching toward the Aqueduct!
-  windZones.push({ x1: 720, x2: 1840, dir: 1 });
-  at(980, 5070);
-  at(1260, 5150); // +80 px downhill dune trough
-  at(1580, 5020);
-  at(1740, 5090);
-  at(1860, 5062);
+  // Rolling tailwind dunes feeding straight into Dust Devil #1.
+  windZones.push({ x1: 520, x2: 2640, dir: 1 });
+  at(920, 5040);
+  at(1240, 5110);
+  at(1640, 4985);
+  at(1940, 5060);
+  dustDevils.push({ minX: 1200, maxX: 1580, y: 5055, speed: 1.0, radius: 44 });
+
+  // Altitude Decision: Low route = Buried Treasure Quicksand #1; High route = Sandstone Aqueduct!
+  at(1980, 5190);
+  at(2360, 5190);
+  at(2400, 5060);
+  quicksands.push({ x1: 1940, x2: 2400, surfaceY: 5075, bottomY: 5190 });
+  platforms.push({ x1: 1920, x2: 2420, y: 4935, style: 'sandstone' });
+
+  // Open Dune Prism intro: clear sightline before the Sun Temple gates.
+  at(2860, 4920);
+  at(3280, 4820);
+  at(3520, 4740);
   solarPrisms.push({
-    x: 1460,
-    y: 4830,
-    minAngle: 1.75,
+    x: 3060,
+    y: 4620,
+    minAngle: 1.72,
     maxAngle: 2.46,
-    range: 430,
-    periodMs: 5600,
+    range: 420,
+    periodMs: 5400,
     phaseOffsetMs: 400,
   });
 
-  // Wide 650 px Ruin-Dotted Quicksand Sea with 2 sloped sandstone shoals
-  // AND a grounded column-supported Sandstone Aqueduct anchored straight into the basin floor!
-  at(1896, 5185);
-  at(1985, 5185);
-  at(2055, 5064);
-  at(2120, 5064);
-  at(2175, 5185);
-  at(2225, 5185);
-  at(2295, 5064);
-  at(2360, 5064);
-  at(2415, 5185);
-  at(2450, 5185);
-  at(2510, 5070);
-  quicksands.push({ x1: 1860, x2: 2510, surfaceY: 5072, bottomY: 5185 });
-  platforms.push({ x1: 1860, x2: 2495, y: 4968, style: 'sandstone' });
-
-  // Rolling dune climb through the Sun-Dial Pendulum Gateway -> Canyon Updraft boosting up into Act 2!
-  at(2860, 4910);
-  at(3440, 4880);
-  sunPendulums.push({
-    pivotX: 3140,
-    pivotY: 4625,
-    armLength: 215,
-    bobRadius: 42,
-    maxAngle: 0.9,
-    periodMs: 4200,
-    phaseOffsetMs: 600,
+  // =========================================================================
+  // BEAT 2: SUN TEMPLE (x = 3520 .. 7520)
+  // Contrasting high/low arches, safe rotating stone intro, dynamic rotating
+  // shade + ramp over a prism, and an enlarged traversal Sun-Dial Pendulum!
+  // =========================================================================
+  // 1) Rotating Temple Stone Intro over completely safe open temple floor.
+  at(3760, 4725);
+  at(4460, 4715);
+  rotatingSlabs.push({
+    pivotX: 4060,
+    pivotY: 4615,
+    length: 270,
+    mode: 'seesaw',
+    maxAngle: 0.44,
+    periodMs: 5600,
+    phaseOffsetMs: 0,
   });
-  updrafts.push({ x: 3520, width: 92, height: 280, style: 'canyon' });
-  at(3900, 4660);
 
-  // =========================================================================
-  // ACT 2: SUNKEN SUN-TEMPLE RUINS (x = 3900 .. 7900)
-  // =========================================================================
-  // Courtyard 1: Shifting Sand Scree + Dust Devil + Solar Prism.
-  at(4180, 4530);
-  at(5050, 4480);
-  screeZones.push({ x1: 4200, x2: 4960 });
-  dustDevils.push({ minX: 4320, maxX: 4720, y: 4505, speed: 1.05, radius: 44 });
+  // 2) Dual-Purpose Rotating Slab + Solar Prism #2:
+  //    Rotating Slab #2 simultaneously blocks Prism #2's beam AND acts as a launch ramp
+  //    onto the High Sun Arch, while the lower floor stays open and traversable at all angles!
+  at(4720, 4640);
+  at(5560, 4610);
+  rotatingSlabs.push({
+    pivotX: 5020,
+    pivotY: 4480,
+    length: 290,
+    mode: 'seesaw',
+    maxAngle: 0.52,
+    periodMs: 6000,
+    phaseOffsetMs: 900,
+  });
   solarPrisms.push({
-    x: 5060,
-    y: 4240,
-    minAngle: 1.72,
-    maxAngle: 2.45,
-    range: 390,
-    periodMs: 5200,
+    x: 5340,
+    y: 4230,
+    minAngle: 1.76,
+    maxAngle: 2.48,
+    range: 480,
+    periodMs: 5400,
     phaseOffsetMs: 1200,
   });
-  at(5250, 4390);
+  platforms.push({ x1: 5220, x2: 5640, y: 4385, thickness: 20, solid: true, style: 'sandstone' });
 
-  // Courtyard 2: Twin Pendulum Colonnade + Canyon Updraft skip corridor.
-  at(5480, 4440);
-  at(6280, 4400);
-  updrafts.push({ x: 5560, width: 92, height: 280, style: 'canyon' });
-  sunPendulums.push(
-    {
-      pivotX: 5760,
-      pivotY: 4160,
-      armLength: 200,
-      bobRadius: 40,
-      maxAngle: 0.88,
-      periodMs: 3900,
-      phaseOffsetMs: 0,
-    },
-    {
-      pivotX: 6180,
-      pivotY: 3980,
-      armLength: 215,
-      bobRadius: 42,
-      maxAngle: 0.9,
-      periodMs: 4100,
-      phaseOffsetMs: 1400,
-    },
-  );
-  at(6600, 4250);
+  // 3) Grand Traversal Pendulum Hall over purposeful sunken sand moat (#2).
+  at(5920, 4565);
+  at(5960, 4690);
+  at(6280, 4690);
+  at(6320, 4555);
+  quicksands.push({ x1: 5920, x2: 6320, surfaceY: 4575, bottomY: 4690 });
+  sunPendulums.push({
+    pivotX: 6120,
+    pivotY: 4235,
+    armLength: 270,
+    bobRadius: 44,
+    maxAngle: 0.96,
+    periodMs: 4400,
+    phaseOffsetMs: 600,
+  });
 
-  // Courtyard 3: Sunken Prism Oasis — grounded column-supported solid stone temple roof casting real shade!
-  at(6880, 4120);
-  at(6940, 4120);
-  at(6970, 4240);
-  at(7250, 4240);
-  at(7280, 4120);
-  quicksands.push({ x1: 6940, x2: 7280, surfaceY: 4126, bottomY: 4240 });
-  platforms.push({ x1: 6940, x2: 7280, y: 3940, thickness: 22, solid: true, style: 'sandstone' });
+  // 4) Shaded Temple Archway + Prism #3 + Dust Devil Express onto the Great Pyramid Base!
+  at(6960, 4490);
+  at(7520, 4340);
+  platforms.push({ x1: 6560, x2: 6860, y: 4290, thickness: 22, solid: true, style: 'sandstone' });
   solarPrisms.push({
-    x: 7460,
-    y: 3860,
-    minAngle: 1.65,
-    maxAngle: 2.42,
-    range: 450,
+    x: 6960,
+    y: 4160,
+    minAngle: 1.78,
+    maxAngle: 2.48,
+    range: 460,
     periodMs: 5200,
     phaseOffsetMs: 700,
   });
-  at(7680, 4050);
-  dustDevils.push({ minX: 7340, maxX: 7620, y: 4080, speed: 1.12, radius: 44 });
-  at(7900, 3950);
+  dustDevils.push({ minX: 7040, maxX: 7380, y: 4425, speed: 1.1, radius: 44 });
 
   // =========================================================================
-  // ACT 3: MONUMENTAL STEPPED PYRAMID OF THE FIRST GARY (x = 7900 .. 11800)
-  // Flush masonry weight-triggered Counterweight Elevators + natural Canyon
-  // Updrafts & buried sand-drift speed slopes (ZERO floating balconies!).
+  // BEAT 3: THE GREAT PYRAMID (x = 7520 .. 11520)
+  // Iconic long climbable diagonal exterior faces broken by broad stepped
+  // recovery shelves, a tier-skipping giant pendulum, rotating ramp/shield,
+  // and ONE optional counterweight lift callback — ZERO mandatory elevator walls!
   // =========================================================================
-  // Pyramid Forecourt -> Tier 1 (+115 px vertical stone wall at x = 8320).
-  at(8320, 3950);
-  at(8321, 3835);
-  movingPlatforms.push({
-    x1: 8262,
-    y1: 3954,
-    x2: 8262,
-    y2: 3842,
-    width: 108,
-    travelMs: 1250,
-    trigger: 'weight',
-    style: 'counterweight',
-  });
-  updrafts.push({ x: 8150, width: 92, height: 260, style: 'canyon' });
-  at(8880, 3835);
-  solarPrisms.push({
-    x: 8840,
-    y: 3570,
-    minAngle: 1.72,
-    maxAngle: 2.42,
-    range: 410,
-    periodMs: 5000,
-    phaseOffsetMs: 900,
-  });
-
-  // Tier 2 (+120 px vertical stone wall at x = 8880): Pendulum & Dust Devil chamber.
-  at(8881, 3715);
-  movingPlatforms.push({
-    x1: 8822,
-    y1: 3839,
-    x2: 8822,
-    y2: 3722,
-    width: 108,
-    travelMs: 1250,
-    trigger: 'weight',
-    style: 'counterweight',
-  });
-  at(9500, 3715);
-  sunPendulums.push({
-    pivotX: 9200,
-    pivotY: 3462,
-    armLength: 210,
-    bobRadius: 42,
-    maxAngle: 0.94,
-    periodMs: 3800,
-    phaseOffsetMs: 500,
-  });
-  dustDevils.push({ minX: 9020, maxX: 9380, y: 3690, speed: 1.18, radius: 42 });
-
-  // Tier 3 Double-Step (+120 px at 9500, +120 px at 9780) with flush lifts + Canyon Updraft express!
-  at(9501, 3595);
-  movingPlatforms.push({
-    x1: 9442,
-    y1: 3719,
-    x2: 9442,
-    y2: 3602,
-    width: 108,
-    travelMs: 1200,
-    trigger: 'weight',
-    style: 'counterweight',
-  });
-  at(9780, 3595);
-  at(9781, 3475);
-  movingPlatforms.push({
-    x1: 9722,
-    y1: 3599,
-    x2: 9722,
-    y2: 3482,
-    width: 108,
-    travelMs: 1200,
-    trigger: 'weight',
-    style: 'counterweight',
-  });
-  updrafts.push({ x: 9600, width: 92, height: 260, style: 'canyon' });
-
-  // Tier 4 Sun-Chamber: Recessed Quicksand Moat + grounded stone bridge arch + Solar Prism.
-  at(9980, 3475);
-  at(10010, 3585);
-  at(10190, 3585);
-  at(10220, 3475);
-  quicksands.push({ x1: 9980, x2: 10220, surfaceY: 3481, bottomY: 3585 });
-  at(10440, 3380);
-  solarPrisms.push({
-    x: 10460,
-    y: 3140,
-    minAngle: 1.72,
-    maxAngle: 2.48,
-    range: 450,
-    periodMs: 4800,
+  // Tier 1: Long Diagonal Exterior Face (7520 -> 8580, 22 deg golden slope) + Rotating Launch Ramp #3.
+  at(8580, 3890);
+  screeZones.push({ x1: 7660, x2: 8040 });
+  rotatingSlabs.push({
+    pivotX: 8160,
+    pivotY: 3985,
+    length: 280,
+    mode: 'seesaw',
+    maxAngle: 0.45,
+    periodMs: 5400,
     phaseOffsetMs: 1400,
   });
 
-  // Tier 5 & 6 Final Grand Pyramid Steps + Shifting Sand approach + Final Pendulum & Crown Prism.
-  windZones.push({ x1: 10380, x2: 10720, dir: -1 });
-  screeZones.push({ x1: 10240, x2: 10540 });
-  at(10530, 3280);
-  at(10660, 3280);
-  at(10661, 3165);
+  // Broad Stepped Recovery Shelf + Optional Counterweight Lift Callback (never blocks the diagonal climb!)
+  at(8920, 3875);
   movingPlatforms.push({
-    x1: 10602,
-    y1: 3284,
-    x2: 10602,
-    y2: 3172,
+    x1: 8740,
+    y1: 3886,
+    x2: 8740,
+    y2: 3695,
     width: 108,
-    travelMs: 1200,
+    travelMs: 1300,
     trigger: 'weight',
     style: 'counterweight',
   });
-  at(11040, 3120);
-  at(11180, 3120);
+  // High optional pyramid shortcut shelf reachable from Rotating Ramp #3 or Optional Lift.
+  platforms.push({ x1: 8820, x2: 9160, y: 3685, style: 'sandstone' });
+
+  // Tier 2: Diagonal Face + Giant Tier-Skipping Pendulum #2!
+  at(9540, 3600);
+  at(9840, 3585);
   sunPendulums.push({
-    pivotX: 10890,
-    pivotY: 2872,
-    armLength: 210,
-    bobRadius: 42,
-    maxAngle: 0.92,
-    periodMs: 3800,
-    phaseOffsetMs: 1000,
+    pivotX: 9380,
+    pivotY: 3290,
+    armLength: 265,
+    bobRadius: 44,
+    maxAngle: 0.96,
+    periodMs: 4200,
+    phaseOffsetMs: 500,
   });
-  at(11181, 3005);
-  movingPlatforms.push({
-    x1: 11122,
-    y1: 3124,
-    x2: 11122,
-    y2: 3012,
-    width: 108,
-    travelMs: 1200,
-    trigger: 'weight',
-    style: 'counterweight',
+  updrafts.push({ x: 9680, width: 96, height: 310, style: 'canyon' });
+
+  // Tier 3: Wide Exposed Grand Pyramid Ascent + Continuous Rotating Stone Shield #4 + Solar Prism #4 & #5!
+  at(10560, 3160);
+  rotatingSlabs.push({
+    pivotX: 10200,
+    pivotY: 3250,
+    length: 270,
+    mode: 'continuous',
+    dir: -1,
+    periodMs: 7400,
+    phaseOffsetMs: 400,
   });
-  at(11480, 2865);
   solarPrisms.push({
-    x: 11620,
-    y: 2500,
-    minAngle: 1.72,
-    maxAngle: 2.44,
-    range: 430,
+    x: 10540,
+    y: 2860,
+    minAngle: 1.76,
+    maxAngle: 2.48,
+    range: 490,
+    periodMs: 5000,
+    phaseOffsetMs: 1100,
+  });
+
+  // Final Exposed Pyramid Face + Dramatic Crown Solar Sweep + High Line Canyon Updraft to Summit Crown!
+  at(11080, 2865);
+  at(11520, 2660); // Summit Sun-Dial Crown (5160 -> 2660 = 250 m climb!)
+  updrafts.push({ x: 10940, width: 96, height: 320, style: 'canyon' });
+  solarPrisms.push({
+    x: 11380,
+    y: 2440,
+    minAngle: 1.74,
+    maxAngle: 2.46,
+    range: 460,
     periodMs: 4800,
     phaseOffsetMs: 300,
   });
 
-  // Summit Sun-Dial Crown & right boundary wall (5200 -> 2720 = 248 m climb).
-  at(11800, 2720);
-  at(12120, 2715);
-  at(12960, 2705);
-  at(12960, 2000);
+  // Summit terrace & right boundary wall.
+  at(11840, 2655);
+  at(12680, 2645);
+  at(12680, 1940);
 
   return {
     id: MT_MIRAGE_LEVEL.id,
@@ -394,11 +313,11 @@ export function buildMtMirageLevel(): LevelDef {
     visualTheme: 'desert-mirage',
     defaultLoadout: DEFAULT_MIRAGE_LOADOUT,
     surface,
-    start: { x: 0, y: 5170 },
-    summitX: 11800,
-    sun: { x: 11980, y: 2340 },
-    biomes: { alpineX: 3900, ridgeX: 7900, blend: 280 },
-    review: { speedSeconds: 180, miracleShrines: 5, maxDeaths: 4 },
+    start: { x: 0, y: 5130 },
+    summitX: 11520,
+    sun: { x: 11700, y: 2280 },
+    biomes: { alpineX: 3520, ridgeX: 7520, blend: 280 },
+    review: { speedSeconds: 150, miracleShrines: 5, maxDeaths: 3 },
     ponds: [],
     bears: [],
     chasms: [],
@@ -406,6 +325,7 @@ export function buildMtMirageLevel(): LevelDef {
     storms: [],
     platforms,
     movingPlatforms,
+    rotatingSlabs,
     sunPendulums,
     solarPrisms,
     updrafts,
@@ -414,36 +334,34 @@ export function buildMtMirageLevel(): LevelDef {
     screeZones,
     windZones,
     signs: [
-      { x: 640, text: 'MIRAGE DUNES', subtitle: 'TAILWIND GUSTS AHEAD', width: 2.7, rotZ: -0.05 },
-      { x: 1760, text: 'QUICKSAND SEA', subtitle: 'AQUEDUCT OR CHRONO BRIDGE', width: 2.75, rotZ: 0.04 },
-      { x: 2760, text: 'PENDULUM GATE', subtitle: 'UPDRAFT OR FREEZE CLOCK', width: 2.7, rotZ: -0.04 },
-      { x: 4060, text: 'SUNKEN TEMPLE', subtitle: 'SHIFTING SAND & DUST SURF', width: 2.8, rotZ: 0.05 },
-      { x: 5280, text: 'PENDULUM HALL', subtitle: 'RIDE THE CANYON DRAFT', width: 2.75, rotZ: -0.05 },
-      { x: 6780, text: 'PRISM OASIS', subtitle: 'CAST SHADOWS FOR ECLIPSE', width: 2.65, rotZ: 0.04 },
-      { x: 8060, text: 'PYRAMID OF GARY I', subtitle: 'COUNTERWEIGHT LIFTS OPEN 24/7', width: 2.8, rotZ: -0.05 },
-      { x: 9880, text: 'SUN CHAMBER', subtitle: 'FORM 404-T MANDATORY', width: 2.65, rotZ: 0.05 },
-      { x: 11380, text: 'SUN-DIAL CROWN', subtitle: 'HIGH-NOON OVERTIME ZONE', width: 2.65, rotZ: -0.04 },
+      { x: 640, text: 'DUNE SEA', subtitle: 'RIDE THE TAILWIND', width: 2.65, rotZ: -0.05 },
+      { x: 1840, text: 'HIGH AQUEDUCT', subtitle: 'OR TREASURE BELOW', width: 2.7, rotZ: 0.04 },
+      { x: 3680, text: 'SUN TEMPLE', subtitle: 'ROTATING STONEWORK', width: 2.7, rotZ: -0.04 },
+      { x: 4720, text: 'ECLIPSE COURT', subtitle: 'LOCK SHADE WITH CHRONO', width: 2.75, rotZ: 0.05 },
+      { x: 5840, text: 'PENDULUM HALL', subtitle: 'SWING OR CHRONO STEP', width: 2.7, rotZ: -0.05 },
+      { x: 7620, text: 'GREAT PYRAMID', subtitle: 'CLIMB OR LAUNCH TIERS', width: 2.75, rotZ: 0.04 },
+      { x: 10840, text: 'SUN-DIAL CROWN', subtitle: 'FINAL SOLAR SWEEP', width: 2.65, rotZ: -0.04 },
     ],
     props: [
       { kind: 'incidentBoard', x: 150 },
-      { kind: 'hrObelisk', x: 420 },
-      { kind: 'crate', x: 560, stumpX: 500 },
-      { kind: 'hieroglyphTablet', x: 1620 },
-      { kind: 'crackedHourglass', x: 2660 },
-      { kind: 'hrObelisk', x: 3820 },
-      { kind: 'sphinxMarmot', x: 5160 },
-      { kind: 'hieroglyphTablet', x: 6480 },
-      { kind: 'crackedHourglass', x: 7800 },
-      { kind: 'desertPyramid', x: 8160 },
-      { kind: 'hrObelisk', x: 8620 },
-      { kind: 'hieroglyphTablet', x: 9660 },
-      { kind: 'crackedHourglass', x: 10340 },
-      { kind: 'sphinxMarmot', x: 11020 },
-      { kind: 'desertPyramid', x: 11720 },
+      { kind: 'hrObelisk', x: 380 },
+      { kind: 'crate', x: 485, stumpX: 435 },
+      { kind: 'hieroglyphTablet', x: 2560 },
+      { kind: 'crackedHourglass', x: 3440 },
+      { kind: 'hrObelisk', x: 4540 },
+      { kind: 'sphinxMarmot', x: 5720 },
+      { kind: 'hieroglyphTablet', x: 6460 },
+      { kind: 'crackedHourglass', x: 7440 },
+      { kind: 'desertPyramid', x: 7780 },
+      { kind: 'hrObelisk', x: 8820 },
+      { kind: 'hieroglyphTablet', x: 9780 },
+      { kind: 'crackedHourglass', x: 10720 },
+      { kind: 'sphinxMarmot', x: 11180 },
+      { kind: 'desertPyramid', x: 11440 },
     ],
     midground: {
       towerX: 5600,
-      cabinX: 9400,
+      cabinX: 9200,
     },
     tutorialSteps: INTRO_MEMOS,
     caseFile: CASE_FILE,
@@ -455,10 +373,10 @@ export function buildMtMirageLevel(): LevelDef {
 export const MT_MIRAGE_LEVEL: LevelEntry = {
   id: 'mt-mirage',
   name: 'Mt. Mirage',
-  subtitle: 'Sunken Sun-Temple & Stepped Pyramid of the First Gary',
+  subtitle: 'A sunlit desert temple and grand diagonal pyramid of rotating stone, giant pendulums, and sweeping solar beams.',
   posterTheme: 'desert',
   altitudeM: 250,
-  meta: '3 Acts · Stepped Pyramid',
+  meta: 'Time & Geometry · Great Pyramid',
   danger: 3,
   caseFile: CASE_FILE,
   sprint: SPRINT_TARGETS,

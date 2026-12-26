@@ -304,7 +304,7 @@ test('HUD maps tutorial keys from equipped spot slots and refreshes copy on setL
     assert.equal(body.textContent.includes('QRight-click'), false);
 
     // Mt. Sizzle default loadout (Tether in slot 0) must also format "Q or Right-click".
-    const sizzleSim = new Sim({ levelId: 'mt-sizzle', seed: SEED, startX: 900 });
+    const sizzleSim = new Sim({ levelId: 'mt-sizzle', seed: SEED, startX: 1600 });
     hud.reset(sizzleSim);
     hud.update(sizzleSim, renderer);
     assert.ok(body.textContent.includes('Q or Right-click'), `got "${body.textContent}"`);

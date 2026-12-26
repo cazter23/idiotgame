@@ -266,7 +266,7 @@ export class Beehive implements Hazard {
       }
       g.panicking = true;
 
-      if (Math.hypot(g.x - this.swarmX, g.y - this.swarmY) <= BEEHIVE.stingRadius) {
+      if (!g.inRespawnProtection(now) && g.distToCapsule(this.swarmX, this.swarmY) <= BEEHIVE.stingRadius) {
         this.sting += TICK_MS / Math.max(1, BEEHIVE.stingMs);
         if (this.sting >= 1) {
           this.sting = 1;

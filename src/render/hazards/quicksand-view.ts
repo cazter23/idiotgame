@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { QuicksandPit } from '../../sim/hazards';
+import { cloneAsset } from '../assets';
 import { BACK_Z, FRONT_Z, toX, toY } from '../coords';
 import { part, toon } from '../materials';
 import type { HazardView } from './view';
@@ -83,6 +84,14 @@ export const QUICKSAND_VIEW: HazardView<QuicksandPit> = {
     beanie.position.set(midX + 0.85, toY(pit.def.surfaceY) - 0.02, -0.75);
     beanie.rotation.z = -0.22;
     group.add(beanie);
+
+    // Partially submerged hiker backpack relic (reusing preloaded CC0 Backpack.glb) on the opposite side of the pit.
+    const buriedPack = cloneAsset('backpack', { height: 0.72, outline: 0.014, castShadow: false });
+    if (buriedPack) {
+      buriedPack.position.set(midX - 0.95, toY(pit.def.surfaceY) - 0.34, -0.68);
+      buriedPack.rotation.set(0.28, 0.45, 0.35);
+      group.add(buriedPack);
+    }
 
     onDispose(() => {
       geo.dispose();

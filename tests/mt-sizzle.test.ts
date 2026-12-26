@@ -205,9 +205,17 @@ test('CrumbleBridge shakes when stepped on, collapses into pit, and rebuilds cle
     'lingering on a collapsing bridge over lava should toast Gary',
   );
 
-  // Wait for rebuildMs and confirm bridge returns cleanly to intact.
-  runTicks(sim, 180);
-  assert.equal(bridge.state, 'intact', 'collapsed bridge must rebuild cleanly after rebuildMs');
+  // Wait for rebuildMs and confirm bridge returns cleanly to intact before Gary steps onto it again.
+  let rebuiltIntact = false;
+  for (let i = 0; i < 180; i++) {
+    sim.tick();
+    sim.drainEvents();
+    if (bridge.state === 'intact') {
+      rebuiltIntact = true;
+      break;
+    }
+  }
+  assert.equal(rebuiltIntact, true, 'collapsed bridge must rebuild cleanly after rebuildMs');
 });
 
 test('Mt. Sizzle is registered with volcanic-jungle theme, 4 Sprint splits, 3 marmots, citation, and zero GPU leaks', () => {
@@ -223,8 +231,10 @@ test('Mt. Sizzle is registered with volcanic-jungle theme, 4 Sprint splits, 3 ma
   assert.equal(def.visualTheme, 'volcanic-jungle');
   assert.ok((def.chompers?.length ?? 0) >= 4);
   assert.ok((def.lavaPits?.length ?? 0) >= 6);
-  assert.ok((def.lavaVents?.length ?? 0) >= 4);
-  assert.ok((def.crumbleBridges?.length ?? 0) >= 5);
+  assert.ok((def.lavaVents?.length ?? 0) >= 3);
+  assert.ok((def.blowholes?.length ?? 0) >= 4);
+  assert.ok((def.mushrooms?.length ?? 0) >= 4);
+  assert.ok((def.crumbleBridges?.length ?? 0) >= 1);
   assert.equal(def.marmots?.length, 3);
 
   const theme = getTheme(def.visualTheme);

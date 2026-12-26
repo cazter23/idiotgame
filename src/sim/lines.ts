@@ -24,6 +24,9 @@ export const LINES = {
     chasm: ['SHINY!!', 'A COIN!! MINE!!', 'ooh... sparkly!', 'MONEY!!'],
     boulder: ['BALL!!', 'BIG BALL!!', 'ROCK BALL!!', 'CATCH!!'],
     snowball: ['GIANT SNOWMAN!!', 'BUILD A SNOWMAN!!', 'FROSTY FRIEND!!', 'SNOW HUG!!'],
+    snowballPatch: ['SNOWBALL SURF!!', 'LOOK MA NO HANDS!!', 'BIG ROLLY SNOW!!', 'SNOW UNICYCLE!!'],
+    avalanche: ['WHOA BIG SNOW!!', 'WHITE WAVE!!', 'RACE THE SNOW!!', 'BIG FLUFFY WAVE!!'],
+    fallingTree: ['FREE BRIDGE!!', 'TIMBER BRIDGE!!', 'ooh log walk!!', 'NICE TREE!!'],
     geyser: ['HAND WARMER!!', 'ooh cozy steam!!', 'STEAM FACIAL!!', 'TOASTY VENT!!'],
     storm: ['ooh... sparkly!', 'SPARKLES!!', 'SKY GLITTER!!', 'pretty lights!!'],
     chomper: ['FREE SAMPLE!!', 'ooh free berry!!', 'SNACK TIME!!', 'YUM BERRY!!'],
@@ -45,6 +48,9 @@ export const LINES = {
     chasm: ['mine mine mine', 'shiny!!', "i'm coming coin!!"],
     boulder: ['ball!!', 'i got it i got it', 'mine!!', 'catch!!'],
     snowball: ['pat pat snowman!!', 'frosty friend!!', 'needs a carrot!!', 'big chilly hug!!'],
+    snowballPatch: ['WHOA FASTER!!', 'i am balancing!!', 'TOO BIG TOO BIG!!', 'wobble wobble!!'],
+    avalanche: ['gotta go fast!!', 'SO MUCH SNOW!!', 'outrun the fluff!!'],
+    fallingTree: ['bridge time!!', 'walking on wood!!', 'coming through!!'],
     geyser: ['warm hands!!', 'toasty fingers!!', 'ooh steamy!!', 'nice sauna!!'],
     storm: ['sparkly sparkly', 'i wanna touch it', 'up up up!!', 'come here sparkles'],
     chomper: ['free sample!!', 'berry berry berry', 'nibbles!!', 'nice salad!!'],
@@ -71,6 +77,9 @@ export const LINES = {
     beehive: ['aww. no honey', 'bye bees!!', 'phew. spicy flies'],
     boulder: ['aww.', 'my ball!!', 'ball broke :(', 'where ball go'],
     snowball: ['aww. melted :(', 'bye snowman', 'no snow hug?'],
+    snowballPatch: ['nice dismount!!', 'wheee snow launch!!', 'ta-da!!'],
+    avalanche: ['phew. too cold', 'beat the snow!!', 'bye big snow!!'],
+    fallingTree: ['neat log!!', 'free ramp!!', 'timber!!'],
     geyser: ['aww. cold now', 'no more bubbles :(', 'where steam go'],
     pond: ['where did the fish go?', 'fishies went upstairs!', 'rock ate my fish.'],
     chasm: ['huh?', 'aww.'],
@@ -113,6 +122,16 @@ export const LINES = {
   hotFoot: ['HOT HOT HOT!!', 'OW!! MY BOOTS!!', 'SPICY FLOOR!!', 'TOASTY TOES!!'],
   /** Snapped out of a Solar Prism sunbathing trance by an Eclipse shadow. */
   solarShade: ['aww shade :(', 'my tan!!', 'who turned off sun'],
+  /** Passing cleanly overhead past a hazard during a fast glide or flight. */
+  passBy: ['hi down there!!', 'bye!! busy!!', 'wheee excuuuuse me!!', 'later!!'],
+  /** Non-obsessive incoming alert when a previously deflected projectile truly returns. */
+  incoming: ['WHOA COMING BACK!!', 'uh oh again!!', 'duck!!'],
+  /** Clean tangential bailout off a Growing Snowball ride. */
+  snowballBailout: ['TA-DA!!', 'SICK DISMOUNT!!', 'WHEEE SNOW LAUNCH!!'],
+  /** Skimming the leading edge of an avalanche for a powder boost. */
+  avalancheSkim: ['SURFING THE WAVE!!', 'FAST SNOW!!', 'WHOOSH!!'],
+  /** Launched cleanly uphill by a redirected goat or tipping tree seesaw. */
+  uphillBoost: ['WHEEE SHORTCUT!!', 'BOOST!!', 'EXPRESS LANE!!'],
 
   /** One of your powers moved him and he's fine: he's delighted. */
   thanks: {

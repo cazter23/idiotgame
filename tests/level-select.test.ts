@@ -30,8 +30,8 @@ test('formatLevelMeta, formatLevelStatus, and climbButtonLabel render mountain c
   const tutorial = getLevel('tutorial')!;
   const mtBlunder = getLevel('mt-blunder')!;
 
-  assert.deepEqual(formatLevelMeta(tutorial), ['100 m', 'Guided']);
-  assert.deepEqual(formatLevelMeta(mtBlunder), ['240 m', '3 Acts · 9 Set Pieces']);
+  assert.deepEqual(formatLevelMeta(tutorial), ['100 m', tutorial.meta]);
+  assert.deepEqual(formatLevelMeta(mtBlunder), [`${mtBlunder.altitudeM} m`, mtBlunder.meta]);
 
   assert.deepEqual(formatLevelStatus(tutorial, null), { text: 'Recommended first climb', completed: false });
   assert.deepEqual(formatLevelStatus(mtBlunder, null), { text: 'Not yet climbed', completed: false });

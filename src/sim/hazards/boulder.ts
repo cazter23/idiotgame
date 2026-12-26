@@ -4,7 +4,7 @@ import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
 import { CAUSES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
-import { nextHazardId, type Ctx, type Hazard, type HazardType, type RagdollLaunch, type Spawner } from './hazard';
+import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type RagdollLaunch, type Spawner } from './hazard';
 
 const isRock = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoulder';
 
@@ -29,6 +29,8 @@ export class RollingBoulder implements Hazard {
   private restingSince: number | null = null;
   /** Already due to break up after this physics step. */
   private smashing = false;
+  /** True once a god power has deflected this boulder: physical danger remains, fascination will not replay. */
+  fascinationSpent = false;
   /** Last time a rising pillar ricocheted this boulder uphill. */
   private lastRicochetAt = -1e9;
   /** Level-relative safety floor below the deepest terrain vertex (matches world.ts). */
@@ -85,8 +87,30 @@ export class RollingBoulder implements Hazard {
   }
 
   alluring() {
-    // Once it's rolled past him he lets it go, rather than chasing it all the way back down the hill.
-    return !this.removed && !this.ctx.powers.isBodyChronoFrozen(this.body) && this.speed > BOULDERS.chaseMinSpeed && this.x > this.ctx.gary.x - 40;
+    // Once it's rolled past him or been deflected by a god power, he won't restart the fascination joke.
+    return (
+      !this.removed &&
+      !this.fascinationSpent &&
+      !this.ctx.powers.isBodyChronoFrozen(this.body) &&
+      this.speed > BOULDERS.chaseMinSpeed &&
+      this.x > this.ctx.gary.x - 40
+    );
+  }
+
+  noticeSteering(): NoticeSteering {
+    return { mode: 'slow', speedFactor: 0.3 };
+  }
+
+  gusted(_now: number, strength: number) {
+    if (strength >= 2.2) {
+      this.fascinationSpent = true;
+      if (this.ctx.gary.target === this) {
+        this.ctx.gary.target = null;
+        if (this.ctx.gary.state === 'notice' || this.ctx.gary.state === 'obsess') {
+          this.ctx.gary.setState('wander', this.ctx.now);
+        }
+      }
+    }
   }
 
   checkPassed(g: Gary) {
@@ -139,6 +163,20 @@ export class RollingBoulder implements Hazard {
     if (this.speed > BOULDERS.restSpeed) this.restingSince = null;
     else if (this.restingSince === null) this.restingSince = now;
     else if (now - this.restingSince > BOULDERS.crumbleMs) this.smash();
+    // If a previously deflected boulder truly returns at lethal speed, show a brief incoming warning without re-obsessing.
+    if (this.fascinationSpent && this.threatens(this.ctx.gary)) {
+      this.ctx.gary.warnIncoming(now);
+    }
+    // Upright capsule check catches boulders hitting Gary's upper torso/head (above his foot circle).
+    const g = this.ctx.gary;
+    if (
+      g.alive &&
+      !g.inRespawnProtection(now) &&
+      this.speed > BOULDERS.lethalSpeed &&
+      g.distToCapsule(this.x, this.body.position.y) <= this.radius + GARY.radius * 0.78
+    ) {
+      this.touchGary(this.body, false);
+    }
   }
 
   /** Break up into gravel (a puff for the renderer) once this physics step is over. */
@@ -161,6 +199,7 @@ export class RollingBoulder implements Hazard {
     if (this.ctx.powers.isBodyChronoFrozen(body)) return;
     const g = this.ctx.gary;
     const now = this.ctx.now;
+    if (!g.alive || g.inRespawnProtection(now)) return;
     // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
     const v = body.velocity;
     if (Math.hypot(v.x, v.y) <= BOULDERS.restSpeed) return;
@@ -242,6 +281,7 @@ export class RollingBoulder implements Hazard {
         ricochetLabel: 'Boulder Ricochet',
         onRicochet: (now) => {
           this.lastRicochetAt = now;
+          this.fascinationSpent = true;
         },
         onSmash: () => this.smash(),
       });
@@ -306,6 +346,7 @@ export function skyRock(ctx: Ctx, x: number, y: number) {
 export class BoulderZone implements Spawner {
   private nextAt = 0;
   private wasInside = false;
+  private spawned = 0;
 
   constructor(
     private ctx: Ctx,
@@ -317,21 +358,24 @@ export class BoulderZone implements Spawner {
     // Only while he's well below where the boulders come from: never on top of him or behind him.
     const top = Math.min(this.def.toX, this.def.spawn.x - BOULDERS.spawnClearance);
     const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
+    const cap = this.def.maxSpawns ?? BOULDERS.defaultMaxSpawns;
     if (inside && !this.wasInside) {
       this.nextAt = now + BOULDERS.firstDelayMs;
-      this.ctx.message('Rumbling from up the slope...');
+      if (this.spawned < cap) this.ctx.message('Rumbling from up the slope...');
     }
     this.wasInside = inside;
-    if (!inside || now < this.nextAt) return;
+    if (!inside || now < this.nextAt || this.spawned >= cap) return;
     const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
     const b = new RollingBoulder(this.ctx, this.def.spawn.x + (this.ctx.random() - 0.5) * 40, this.def.spawn.y - r, r, false);
     Matter.Body.setVelocity(b.body, { x: -BOULDERS.rollSpeed, y: 0 });
     this.ctx.addHazard(b);
+    this.spawned++;
     this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
   }
 
   reset() {
     this.wasInside = false;
+    this.spawned = 0;
   }
 }
 

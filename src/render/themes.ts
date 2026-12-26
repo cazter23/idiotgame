@@ -30,6 +30,9 @@ export type CliffStyle = 'alpine' | 'glacier' | 'volcanic' | 'desert';
 export type ExclusiveBackdrop = 'none' | 'glacier' | 'volcanic' | 'desert';
 export type WildlifeKind = 'butterflies' | 'fireflies' | 'none';
 export type SummitSpectacle = 'petals' | 'lightning' | 'aurora' | 'volcano' | 'solar';
+export type BaseCampStyle = 'meadow' | 'ranger' | 'lodge' | 'cabana' | 'oasis';
+export type LandmarkStyle = 'alpine' | 'volcanic' | 'desert';
+export type SummitCrownStyle = 'snowy' | 'volcanic' | 'desert';
 
 export interface TerrainPalettes {
   readonly cliffStyle: CliffStyle;
@@ -50,9 +53,23 @@ export interface ThemeProfile {
   /** Biome & weather flags */
   readonly snowEverywhere: boolean;
   readonly coldEverywhere: boolean;
+  /** Whether the upper ridge biome gets frost/snow patches and cold breath. */
+  readonly ridgeSnow: boolean;
   readonly auroraSky: boolean;
   /** Mountain-specific summit finale spectacle triggered on Gary's Sun Boops. */
   readonly summitSpectacle: SummitSpectacle;
+  /** Summit rock crown architecture framing the finish line. */
+  readonly summitCrownStyle: SummitCrownStyle;
+  /** Pair of cairn rock tones for the alpine and ridge biome border markers. */
+  readonly borderCairnTones: readonly [number, number];
+  /** Bespoke base camp shelter, hearth, and sign configuration. */
+  readonly baseCamp: {
+    readonly style: BaseCampStyle;
+    readonly signTitle: string;
+    readonly signSub: string;
+    readonly snowySign: boolean;
+    readonly glowColor: number;
+  };
   /** Terrain vertex-colour palettes (moved from world-terrain.ts) */
   readonly terrain: TerrainPalettes;
   /** Atmosphere keyframe stops (referenced by atmosphere.ts) */
@@ -112,7 +129,8 @@ export interface ThemeProfile {
   /** Midground accents (midground.ts) */
   readonly midground: {
     readonly waterfallKind: 'water' | 'lava';
-    readonly treeStyle: 'pine' | 'palm';
+    readonly treeStyle: 'pine' | 'palm' | 'butte';
+    readonly landmarkStyle: LandmarkStyle;
     readonly waterfallTint: number;
     readonly snowRoof: boolean;
     readonly nearTop: BiomePalette;
@@ -129,6 +147,7 @@ export interface ThemeProfile {
     readonly particleKind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes';
     readonly windStreakTint: number;
     readonly wildlifeKind: WildlifeKind;
+    readonly birdBaseColor: number;
     readonly driftMeadowColor: number;
     readonly driftAlpineColor: number;
     readonly driftRidgeColor: number;
@@ -593,8 +612,18 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     id: 'sunny',
     snowEverywhere: false,
     coldEverywhere: false,
+    ridgeSnow: true,
     auroraSky: false,
     summitSpectacle: 'petals',
+    summitCrownStyle: 'snowy',
+    borderCairnTones: [0x8d897c, 0x93908c],
+    baseCamp: {
+      style: 'meadow',
+      signTitle: 'BASE CAMP',
+      signSub: 'SUNNY FOOTHILLS',
+      snowySign: false,
+      glowColor: 0xff9e3d,
+    },
     terrain: SUNNY_TERRAIN,
     atmosphereStops: SUNNY_STOPS,
     meadow: {
@@ -646,6 +675,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     midground: {
       waterfallKind: 'water',
       treeStyle: 'pine',
+      landmarkStyle: 'alpine',
       waterfallTint: 0x6bc7e6,
       snowRoof: false,
       nearTop: [0x5b9a7d, 0x6c7c7a, 0x8c97ad],
@@ -661,6 +691,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       particleKind: 'petals',
       windStreakTint: 0xeaf6ff,
       wildlifeKind: 'butterflies',
+      birdBaseColor: 0x263244,
       driftMeadowColor: 0xfff6c4,
       driftAlpineColor: 0xd8c882,
       driftRidgeColor: 0xf2f8ff,
@@ -671,8 +702,18 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     id: 'autumn-storm',
     snowEverywhere: false,
     coldEverywhere: false,
+    ridgeSnow: true,
     auroraSky: false,
     summitSpectacle: 'lightning',
+    summitCrownStyle: 'snowy',
+    borderCairnTones: [0x8d897c, 0x93908c],
+    baseCamp: {
+      style: 'ranger',
+      signTitle: 'RANGER POST',
+      signSub: 'MT. BLUNDER TRAIL',
+      snowySign: false,
+      glowColor: 0xffa640,
+    },
     terrain: AUTUMN_STORM_TERRAIN,
     atmosphereStops: AUTUMN_STORM_STOPS,
     meadow: {
@@ -729,6 +770,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     midground: {
       waterfallKind: 'water',
       treeStyle: 'pine',
+      landmarkStyle: 'alpine',
       waterfallTint: 0x6bc7e6,
       snowRoof: false,
       nearTop: [0x7e6576, 0x625a7a, 0x7a80a4],
@@ -744,6 +786,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       particleKind: 'autumn-leaves',
       windStreakTint: 0xeaf6ff,
       wildlifeKind: 'butterflies',
+      birdBaseColor: 0x263244,
       driftMeadowColor: 0xf0b45a,
       driftAlpineColor: 0xc9864c,
       driftRidgeColor: 0xf2f8ff,
@@ -754,8 +797,18 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     id: 'glacier-aurora',
     snowEverywhere: true,
     coldEverywhere: true,
+    ridgeSnow: true,
     auroraSky: true,
     summitSpectacle: 'aurora',
+    summitCrownStyle: 'snowy',
+    borderCairnTones: [0x8d897c, 0x93908c],
+    baseCamp: {
+      style: 'lodge',
+      signTitle: 'HIGH LODGE',
+      signSub: 'MT. WIPEOUT RUN',
+      snowySign: true,
+      glowColor: 0xffa854,
+    },
     terrain: GLACIER_AURORA_TERRAIN,
     atmosphereStops: GLACIER_AURORA_STOPS,
     meadow: {
@@ -806,6 +859,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     midground: {
       waterfallKind: 'water',
       treeStyle: 'pine',
+      landmarkStyle: 'alpine',
       waterfallTint: 0x62d6f0,
       snowRoof: true,
       nearTop: [0x5d9cb4, 0x4a8ea6, 0x5b74a8],
@@ -821,18 +875,29 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       particleKind: 'snow-motes',
       windStreakTint: 0xeaf6ff,
       wildlifeKind: 'none',
+      birdBaseColor: 0xdcf4ff,
       driftMeadowColor: 0xf2f8ff,
       driftAlpineColor: 0xf2f8ff,
       driftRidgeColor: 0xf2f8ff,
-      foliageBurstColors: [0x62b348, 0x84c45a, 0x4e9c3b, 0xb7c76a],
+      foliageBurstColors: [0xbef2ff, 0xe8f9ff, 0x7fd4ee, 0xffffff],
     },
   },
   'volcanic-jungle': {
     id: 'volcanic-jungle',
     snowEverywhere: false,
     coldEverywhere: false,
+    ridgeSnow: false,
     auroraSky: false,
     summitSpectacle: 'volcano',
+    summitCrownStyle: 'volcanic',
+    borderCairnTones: [0x4b424c, 0x38303b],
+    baseCamp: {
+      style: 'cabana',
+      signTitle: 'BASE CABANA',
+      signSub: 'MT. SIZZLE CALDERA',
+      snowySign: false,
+      glowColor: 0xff7824,
+    },
     terrain: VOLCANIC_JUNGLE_TERRAIN,
     atmosphereStops: VOLCANIC_JUNGLE_STOPS,
     meadow: {
@@ -887,6 +952,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     midground: {
       waterfallKind: 'lava',
       treeStyle: 'palm',
+      landmarkStyle: 'volcanic',
       waterfallTint: 0xff621a,
       snowRoof: false,
       nearTop: [0x2b7d64, 0x5c464a, 0x463142],
@@ -902,6 +968,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       particleKind: 'embers',
       windStreakTint: 0xffc896,
       wildlifeKind: 'fireflies',
+      birdBaseColor: 0x2f222a,
       driftMeadowColor: 0xd8ff96,
       driftAlpineColor: 0xff9b42,
       driftRidgeColor: 0xff6229,
@@ -912,8 +979,18 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     id: 'desert-mirage',
     snowEverywhere: false,
     coldEverywhere: false,
+    ridgeSnow: false,
     auroraSky: false,
     summitSpectacle: 'solar',
+    summitCrownStyle: 'desert',
+    borderCairnTones: [0xc27b48, 0xd4965b],
+    baseCamp: {
+      style: 'oasis',
+      signTitle: 'OASIS CAMP',
+      signSub: 'MT. MIRAGE DUNES',
+      snowySign: false,
+      glowColor: 0xffc14d,
+    },
     terrain: {
       cliffStyle: 'desert',
       grassA: [0xd9a25f, 0xc88248, 0xe0b268],
@@ -1050,7 +1127,8 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     },
     midground: {
       waterfallKind: 'water',
-      treeStyle: 'palm',
+      treeStyle: 'butte',
+      landmarkStyle: 'desert',
       waterfallTint: 0x72c8d8,
       snowRoof: false,
       nearTop: [0xc87d4b, 0xb5663e, 0xcf8c4e],
@@ -1066,6 +1144,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       particleKind: 'sand-motes',
       windStreakTint: 0xffe4a8,
       wildlifeKind: 'none',
+      birdBaseColor: 0x3b2620,
       driftMeadowColor: 0xf4cf84,
       driftAlpineColor: 0xeba960,
       driftRidgeColor: 0xffe094,

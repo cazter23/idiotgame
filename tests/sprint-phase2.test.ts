@@ -10,6 +10,7 @@ import { GhostView } from '../src/render/ghost-view';
 import { SettingsPanel } from '../src/ui/settings-panel';
 import { DEFAULT_KEYBINDS, parseSettings, SettingsStore } from '../src/ui/settings';
 import {
+  COURSE_REVISION,
   SPRINT_BESTS_KEY,
   evaluateSplitDelta,
   formatSplitDelta,
@@ -159,6 +160,7 @@ test('Sprint records preserve legacy payloads, validate split arrays, and merge 
 
   const withSplits: SprintRecord = {
     ...legacy,
+    courseRevision: COURSE_REVISION,
     splits: [10_000, 20_000],
     bestSegments: [9_000, 10_000, 5_000],
   };
@@ -369,6 +371,7 @@ test('Hud shows ahead, behind, gold and neutral split toasts, clears on reset, a
       medal: 'gold',
       peakZeal: 0.8,
       featherLandings: 0,
+      courseRevision: COURSE_REVISION,
       splits: [10_000, 20_000],
       bestSegments: [9_000, 9_000, 5_000],
     });
@@ -463,6 +466,7 @@ test('RunSummary renders the Sprint split breakdown against the previous PB and 
       medal: 'gold',
       peakZeal: 0.8,
       featherLandings: 1,
+      courseRevision: COURSE_REVISION,
       splits: [12_000, 24_000, 36_000],
       bestSegments: [11_000, 10_000, 10_000, 8_000],
     };

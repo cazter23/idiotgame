@@ -150,21 +150,27 @@ test('a strong gust can blow a rolling boulder back up the hill', () => {
   assert.ok(b.body.velocity.x > 1, `it's still going ${b.body.velocity.x.toFixed(1)} px/tick`);
 });
 
-test('a boulder you blew back up the hill gets a fresh warning when it rolls back down at him', () => {
+test('a boulder you blew back up the hill does not restart fascination, but stays physically dangerous with an incoming cue', () => {
   const sim = mountain(3100);
   run(sim, 15, (s) => s.gary.target?.kind === 'boulder');
   const g = sim.gary;
   const b = g.target as RollingBoulder;
   const y = b.body.position.y;
   sim.powers.gust(b.x - 70, y + 15, b.x + 180, y - 80);
-  run(sim, 2, () => g.target !== b); // it stalls, he loses interest ("aww.")
+  run(sim, 1, () => g.target !== b);
   assert.notEqual(g.target, b);
-  let warnedAt = -1;
-  run(sim, 6, (s) => {
-    if (s.gary.target === b) warnedAt = Math.abs(b.x - s.gary.x);
-    return warnedAt >= 0 || !s.gary.alive || b.removed;
+  assert.equal(b.fascinationSpent, true, 'deflected boulder should spend its fascination');
+  let retargeted = false;
+  let threatenedOrAlerted = false;
+  run(sim, 6, (s, ev) => {
+    if (s.gary.target === b) retargeted = true;
+    if (b.threatens(s.gary) || ev.some((e) => e.type === 'garySpeak' && e.cue === 'startled')) {
+      threatenedOrAlerted = true;
+    }
+    return !s.gary.alive || b.removed;
   });
-  assert.ok(warnedAt > 250, `he should spot it again in good time (spotted it ${warnedAt.toFixed(0)} px away)`);
+  assert.equal(retargeted, false, 'deflected boulder must not replay the fascination joke');
+  assert.equal(threatenedOrAlerted || !g.alive, true, 'returning boulder must remain physically dangerous with an incoming cue');
 });
 
 test('boulder cull threshold follows terrain depth rather than a hardcoded y = 3600', () => {

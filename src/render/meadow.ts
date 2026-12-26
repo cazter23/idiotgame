@@ -100,5 +100,7 @@ export function meadow(
         transformed.y += tip * (uGustDir.y * hit * 0.14 - abs(uGustDir.x) * hit * 0.14);`,
       );
   };
-  return new THREE.Mesh(geo, mat);
+  const mesh = new THREE.Mesh(geo, mat);
+  mesh.receiveShadow = true;
+  return mesh;
 }

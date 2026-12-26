@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import type { SolarPrism } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
+import { buildSupportColumn } from '../grounding';
 import { part } from '../materials';
 import type { HazardView } from './view';
 
@@ -8,8 +9,8 @@ import type { HazardView } from './view';
 const HOUSING_GEO = new THREE.CylinderGeometry(0.42, 0.52, 0.56, 8);
 const RING_GEO = new THREE.TorusGeometry(0.56, 0.07, 8, 20);
 const CRYSTAL_GEO = new THREE.OctahedronGeometry(0.36, 0);
-const BEAM_CORE_GEO = new THREE.CylinderGeometry(0.085, 0.085, 1, 10);
-const BEAM_GLOW_GEO = new THREE.CylinderGeometry(0.24, 0.24, 1, 10);
+const BEAM_CORE_GEO = new THREE.CylinderGeometry(0.125, 0.125, 1, 10);
+const BEAM_GLOW_GEO = new THREE.CylinderGeometry(0.3, 0.3, 1, 10);
 const FLARE_GEO = new THREE.SphereGeometry(0.34, 12, 10);
 const ECLIPSE_RING_GEO = new THREE.TorusGeometry(0.48, 0.055, 8, 20);
 const STASIS_RING_GEO = new THREE.TorusGeometry(0.72, 0.055, 8, 24);
@@ -23,6 +24,11 @@ const SPOTLIGHT_GEO = new THREE.CircleGeometry(0.78, 18);
  * - Chrono stasis ring around the prism crystal when its sweep angle is frozen
  */
 export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
+  build(prism, sim, scene) {
+    // Slender sandstone obelisk spire anchoring the floating prism housing cleanly to terrain or an underlying platform.
+    const col = buildSupportColumn(sim, prism.def.x, toY(prism.def.y) - 0.1, -0.96, 'obelisk');
+    scene.decor.add(col);
+  },
   follow(prism) {
     const root = new THREE.Group();
     const ox = toX(prism.def.x);

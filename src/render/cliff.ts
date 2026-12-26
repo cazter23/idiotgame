@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { LevelDef, Pt } from '../sim/level';
+import type { Pt } from '../sim/level';
 import type { Atmosphere } from './atmosphere';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
@@ -838,7 +838,7 @@ function paintVolcanicRidge(random: () => number): THREE.CanvasTexture {
 }
 
 /** Desert sandstone stratified layers: warm ochre, terracotta bands, wind-carved fractures, and golden sand flecks. */
-function paintDesert(random: () => number, deep: boolean): THREE.CanvasTexture {
+function paintDesert(random: () => number, deep: boolean, masonry = false): THREE.CanvasTexture {
   const { canvas, c } = makeCanvas();
   const shade = c.createLinearGradient(0, 0, 0, TEX_H);
   shade.addColorStop(0, deep ? '#5e2c1ef0' : '#6c3622eb');
@@ -883,6 +883,24 @@ function paintDesert(random: () => number, deep: boolean): THREE.CanvasTexture {
       c.fill();
     }
   }
+  // Carved sandstone block courses (and gilded pyramid masonry joints in Acts 2-3).
+  if (masonry) {
+    const rowH = 68;
+    for (let row = 0; row < 7; row++) {
+      const y = 36 + row * rowH;
+      c.fillStyle = '#5c2c1c5a';
+      c.fillRect(0, y, TEX_W, 4);
+      c.fillStyle = '#ffe59c36';
+      c.fillRect(0, y + 4, TEX_W, 2.5);
+      const stagger = (row % 2) * 72;
+      for (let bx = stagger; bx < TEX_W; bx += 144) {
+        c.fillStyle = '#5c2c1c52';
+        c.fillRect(bx, y, 4, rowH);
+        c.fillStyle = '#ffd97828';
+        c.fillRect(bx + 4, y + 4, 2, rowH - 8);
+      }
+    }
+  }
   return toTex(canvas);
 }
 
@@ -912,9 +930,9 @@ function getCliffTextures(cliffStyle: CliffStyle, random: () => number): CliffTr
       };
     } else if (cliffStyle === 'desert') {
       cached = {
-        meadowTex: paintDesert(seededRng(seed + 31), false),
-        alpineTex: paintDesert(seededRng(seed + 32), true),
-        ridgeTex: paintDesert(seededRng(seed + 33), false),
+        meadowTex: paintDesert(seededRng(seed + 31), false, false),
+        alpineTex: paintDesert(seededRng(seed + 32), true, true),
+        ridgeTex: paintDesert(seededRng(seed + 33), false, true),
       };
     } else {
       cached = {
@@ -930,7 +948,7 @@ function getCliffTextures(cliffStyle: CliffStyle, random: () => number): CliffTr
 
 export function cliffPrint(
   surface: Pt[],
-  chasms: LevelDef['chasms'],
+  chasms: readonly { x1: number; x2: number }[],
   random: () => number,
   biomes: BiomeMap = DEFAULT_BIOME_MAP,
   cliffStyle: CliffStyle = 'alpine',
@@ -961,7 +979,7 @@ export function cliffPrint(
         [p1, 1],
       ] as const) {
         const bWeights = biomes.blendAt(p.x);
-        pos.push(toX(p.x), toY(p.y) - d * 8, FRONT_Z + 0.012);
+        pos.push(toX(p.x), toY(p.y) - d * 12, FRONT_Z + 0.012);
         uv.push(toX(p.x) / 24, 1 - d);
         blend.push(bWeights.alpine, bWeights.ridge);
       }

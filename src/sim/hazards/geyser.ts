@@ -22,6 +22,13 @@ export type GeyserPhase = 'idle' | 'rumble' | 'erupt';
  * - Gust: pull Gary past before eruption, or ride the jet + forward Tailwind Gust + Feather Landing!
  * - Nimbus Cloud: catch Gary's landing safely or chain into a double-height Geyser -> Nimbus skip!
  */
+/** Shared eruption jet height envelope (0..1) used by both sim and GeyserView. */
+export function geyserEruptEnvelope(p: number): number {
+  if (p < 0.14) return 0.45 + 0.55 * Math.max(0, p / 0.14);
+  if (p > 0.82) return Math.max(0, (1 - p) / 0.18);
+  return 1;
+}
+
 export class HotSpringGeyser implements Hazard {
   readonly kind = 'geyser';
   readonly id = nextHazardId();
@@ -67,6 +74,28 @@ export class HotSpringGeyser implements Hazard {
     return this.ctx.terrain.heightAt(this.def.x);
   }
 
+  /** Tilt angle of the steam plume in radians (0 = straight up, positive tilts uphill right). */
+  get angleRad(): number {
+    return ((this.def.angleDeg ?? 0) * Math.PI) / 180;
+  }
+
+  /** Unit vector pointing along the steam plume axis (sim coords: y is down, so up is negative y). */
+  get plumeDir(): Pt {
+    const a = this.angleRad;
+    return { x: Math.sin(a), y: -Math.cos(a) };
+  }
+
+  /** Project a world point onto the tilted steam plume: returns axial height s in [0, jetHeight] and signed perpendicular distance. */
+  private plumeCoords(x: number, y: number): { s: number; perp: number } {
+    const dx = x - this.def.x;
+    const dy = y - this.groundY;
+    const dir = this.plumeDir;
+    const s = dx * dir.x + dy * dir.y;
+    // Perpendicular distance from plume centerline.
+    const perp = dx * -dir.y + dy * dir.x;
+    return { s, perp };
+  }
+
   lurePoint(): Pt {
     return { x: this.def.x, y: this.groundY - GARY.radius };
   }
@@ -79,9 +108,23 @@ export class HotSpringGeyser implements Hazard {
     if (g.x > this.def.x + 120) this.passed = true;
   }
 
+  /** Active jet height in px for the current eruption progress. */
+  activeJetHeight(): number {
+    if (this.capped || this.phase !== 'erupt') return 0;
+    return GEYSER.jetHeight * Math.max(0.15, geyserEruptEnvelope(this.phaseProgress));
+  }
+
   private overVent(x: number, y: number, padX = 0): boolean {
-    const gy = this.groundY;
-    return Math.abs(x - this.def.x) <= GEYSER.ventHalfWidth + padX && y <= gy + 16 && y >= gy - GEYSER.jetHeight;
+    const { s, perp } = this.plumeCoords(x, y);
+    const h = this.activeJetHeight() || GEYSER.jetHeight;
+    return s >= -16 && s <= h && Math.abs(perp) <= GEYSER.coreHalfWidth + padX;
+  }
+
+  private inOuterPlume(x: number, y: number): boolean {
+    const { s, perp } = this.plumeCoords(x, y);
+    const h = this.activeJetHeight() || GEYSER.jetHeight;
+    const outer = this.def.outerHalfWidth ?? GEYSER.outerHalfWidth;
+    return s >= -10 && s <= h * 1.05 && Math.abs(perp) <= outer;
   }
 
   obsessSteering(g: Gary): ObsessSteering {
@@ -211,7 +254,9 @@ export class HotSpringGeyser implements Hazard {
     g.lastGodTouchKind = '';
     g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 180);
     g.lastGroundAt = -1e9;
-    Matter.Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, GEYSER.launchVx), y: -5.2 });
+    const dir = this.plumeDir;
+    const launchVx = Math.max(g.body.velocity.x, GEYSER.launchVx + dir.x * 5.2);
+    Matter.Body.setVelocity(g.body, { x: launchVx, y: -5.2 });
     g.daze(now, true);
   }
 
@@ -253,6 +298,7 @@ export class HotSpringGeyser implements Hazard {
 
   private blastBodies(now: number) {
     const g = this.ctx.gary;
+    const dir = this.plumeDir;
     if (this.ridingGary) {
       if (!g.alive || g.trap?.hazardId !== this.id) {
         this.ridingGary = false;
@@ -260,26 +306,36 @@ export class HotSpringGeyser implements Hazard {
         const elapsed = now - this.rideStartedAt;
         const progress = Math.min(1, elapsed / Math.max(200, GEYSER.rideMs));
         g.trap.progress = progress;
-        const peakY = this.groundY - GEYSER.jetHeight * GEYSER.rideHeightRatio;
+        const rideDist = GEYSER.jetHeight * GEYSER.rideHeightRatio;
+        const peakX = this.def.x + dir.x * rideDist;
+        const peakY = this.groundY + dir.y * rideDist;
         if (elapsed < 280 && g.y > peakY + 12) {
-          // Rapid fountain lift up the water column (preserves punchy upward velocity).
-          Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.55, y: -GEYSER.launchVy * 0.68 });
-        } else {
-          // Bob wildly atop the crest of the water jet until released!
-          const wobbleX = Math.sin(elapsed * 0.022) * 14;
-          const bobY = peakY + Math.sin(elapsed * 0.03) * 10;
-          Matter.Body.setPosition(g.body, {
-            x: g.x + (this.def.x + wobbleX - g.x) * 0.18 + GEYSER.launchVx * 0.12,
-            y: g.y + (bobY - g.y) * 0.35,
+          // Rapid fountain lift along the angled water column (preserves punchy upward velocity).
+          Matter.Body.setVelocity(g.body, {
+            x: GEYSER.launchVx * 0.55 + dir.x * GEYSER.launchVy * 0.62,
+            y: dir.y * GEYSER.launchVy * 0.68,
           });
-          Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.6, y: -1.2 });
+        } else {
+          // Bob wildly atop the crest of the angled water jet until released!
+          const wobble = Math.sin(elapsed * 0.022) * 14;
+          const bob = Math.sin(elapsed * 0.03) * 10;
+          const targetX = peakX + -dir.y * wobble;
+          const targetY = peakY + dir.y * bob;
+          Matter.Body.setPosition(g.body, {
+            x: g.x + (targetX - g.x) * 0.24 + GEYSER.launchVx * 0.08,
+            y: g.y + (targetY - g.y) * 0.35,
+          });
+          Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.6 + dir.x * 2.4, y: -1.2 });
         }
         g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 160);
         g.lastGroundAt = -1e9;
         if (progress >= 1) this.finishFountainRide(now);
       }
-    } else if (g.alive && !g.inRespawnProtection(now) && this.overVent(g.x, g.y, GARY.radius * 0.6)) {
-      if (now - this.lastLaunchAt >= 480) {
+    } else if (g.alive && !g.inRespawnProtection(now) && this.inOuterPlume(g.x, g.y)) {
+      const inCore = this.overVent(g.x, g.y, GARY.radius * 0.45);
+      const fastPassing = g.body.velocity.x > GARY.walkSpeed * 1.9;
+      if (inCore && !fastPassing && !this.ctx.won && g.trap === null && now - this.lastLaunchAt >= 480) {
+        // Direct hit over the scalding core jet traps Gary atop the fountain column (dangerous if un-rescued).
         this.lastLaunchAt = now;
         this.ridingGary = true;
         this.rideStartedAt = now;
@@ -291,8 +347,16 @@ export class HotSpringGeyser implements Hazard {
         g.onIce = false;
         g.surfingUntil = 0;
         g.setTrap({ kind: 'geyserPlume', hazardId: this.id, startedAt: now, progress: 0 });
-        Matter.Body.setVelocity(g.body, { x: GEYSER.launchVx * 0.6, y: -GEYSER.launchVy * 0.72 });
+        const carryVx = Math.max(g.body.velocity.x, GEYSER.launchVx * 0.6 + dir.x * 4.2);
+        Matter.Body.setVelocity(g.body, { x: carryVx, y: -GEYSER.launchVy * 0.72 });
         g.say(g.line(LINES.geyserRide), 1000, 'babble');
+      } else {
+        // Useful lifting outer steam plume (or fast skim across): adds controllable lift while preserving horizontal speed!
+        const vx = Math.min(GARY.maxGroundSpeed, Math.max(g.body.velocity.x, g.body.velocity.x + dir.x * GEYSER.outerLiftAccel * 1.25));
+        const vy = Math.max(-GEYSER.outerMaxVy, g.body.velocity.y + dir.y * GEYSER.outerLiftAccel);
+        Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+        g.lastGroundAt = -1e9;
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 240);
       }
     }
 

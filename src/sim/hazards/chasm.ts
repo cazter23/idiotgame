@@ -67,9 +67,9 @@ export class Chasm implements Hazard {
     return !this.removed && g.x >= this.def.x1 && g.x <= this.def.x2 && g.y > this.def.topY + SKILL.clutchChasmDrop;
   }
 
-  update() {
+  update(now: number) {
     const g = this.ctx.gary;
-    if (g.state === 'dead') return;
+    if (g.state === 'dead' || g.inRespawnProtection(now)) return;
     const { x1, x2, floorY } = this.def;
     if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - CHASM.spikeDepth) {
       this.ctx.killGary(g.line(g.target === this ? CAUSES.coin : CAUSES.spikes), 'spiked');
