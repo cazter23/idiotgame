@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { blunder } from '../sim/levels/mt-blunder';
 import type { LevelVisualTheme } from '../sim/level';
 import type { MarmotGag } from '../sim/level';
 import type { Sim } from '../sim/sim';
@@ -47,8 +48,8 @@ import {
   type MarmotRig,
 } from './models';
 
-/** How far before the finish line (px) the summit flag's origin is (its pole stands ~40 px uphill of that). */
-const SUMMIT_FLAG_BACK_PX = 125;
+/** How far before the finish line (px) the summit flag's origin is (its pole stands ~40 px uphill of that, aligning with summitX). */
+const SUMMIT_FLAG_BACK_PX = 42;
 
 type OnDispose = (...fns: (() => void)[]) => void;
 
@@ -277,6 +278,24 @@ function pickBackdropProp(
         isClutter = true;
       }
     }
+  } else if (sc.exclusiveBackdrop === 'celestial') {
+    // Gilded marble columns, sunlit cloud-puffs, and floating ivory plinths (pure celestial sky campus).
+    if (roll < 0.36) {
+      const colG = new THREE.Group();
+      const h = 1.6 + r() * 1.4;
+      const shaft = part(new THREE.CylinderGeometry(0.18, 0.22, h, 8), 0xf7f2e6, { outline: style.outline ?? 0.014, ink: style.ink, castShadow: false });
+      shaft.position.y = h * 0.5;
+      const cap = part(new THREE.BoxGeometry(0.54, 0.18, 0.54), 0xf2c952, { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false });
+      cap.position.y = h + 0.08;
+      colG.add(shaft, cap);
+      obj = colG;
+      spin = false;
+    } else if (roll < 0.72) {
+      obj = makeCloud(0.55 + r() * 0.45, idx % 3);
+      isClutter = true;
+    } else {
+      obj = makeRock(0.65 + r() * 0.55, false, idx, 0xece6d8, style, theme);
+    }
   } else if (sc.exclusiveBackdrop === 'desert') {
     // Carved sandstone temple ruins, terracotta outcrops, and arid desert scrub (zero coconut palm clones).
     if (biome === 'meadow') {
@@ -415,22 +434,25 @@ function scorecardGeo(index: number, cols = 4, rows = 2): THREE.BufferGeometry {
 }
 
 /**
- * Keep a foreground clutter prop strictly below the front walkable terrain lip (so it can NEVER occlude
- * Gary or hazards), while placing it in front of FRONT_Z so it is actually visible instead of buried inside
- * the solid terrain slab! Accounts for steep slopes by sampling both downhill/uphill edges of its footprint.
+ * Seat a low-profile foreground verge prop naturally ON TOP of the front terrain shelf (strictly inside
+ * FRONT_Z so nothing ever floats off the vertical soil cutaway face), while capping its height below the
+ * camera-to-Gary sightline so it never occludes Gary or hazards.
  */
-function placeForegroundBelowLip(obj: THREE.Object3D, simX: number, z: number, sim: Sim) {
+function placeOnFrontVerge(obj: THREE.Object3D, simX: number, z: number, sim: Sim, maxHeight = 0.36) {
   obj.updateMatrixWorld(true);
   const box = new THREE.Box3().setFromObject(obj);
-  const localTop = box.max.y;
-  const hwPx = Math.min(48, (box.max.x - box.min.x) * 20);
-  // Use the lower of left/center/right terrain heights so downhill edges never poke above the lip.
-  const terrainTop = Math.min(
-    toY(sim.terrain.heightAt(simX)),
-    toY(sim.terrain.heightAt(simX - hwPx)),
-    toY(sim.terrain.heightAt(simX + hwPx)),
-  );
-  obj.position.set(toX(simX), terrainTop - 0.09 - localTop, z);
+  const height = box.max.y - box.min.y;
+  if (height > maxHeight && height > 1e-4) {
+    obj.scale.y *= maxHeight / height;
+    obj.updateMatrixWorld(true);
+    box.setFromObject(obj);
+  }
+  const hw = Math.min(0.85, (box.max.x - box.min.x) * 0.5);
+  const groundedY = slopeSinkY(sim, simX, hw, 0.04) - Math.min(0, box.min.y);
+  // Keep every vertex inside the top tabletop shelf (FRONT_Z - 0.16) so wide props never poke past the lip.
+  const halfD = (box.max.z - box.min.z) * 0.5;
+  const clampedZ = Math.min(z, FRONT_Z - 0.16 - halfD);
+  obj.position.set(toX(simX), groundedY, Math.max(1.25, clampedZ));
 }
 
 // Shared unit geometries for foreground clutter props (baked into static chunks with zero per-prop geo churn).
@@ -619,7 +641,18 @@ export function scatterScenery(
     tree.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
     decor.add(tree);
   }
+  const inBlunderPit = (x: number) =>
+    !!sim.level.blunder &&
+    (
+      (x > blunder.barrel.creek.x1 - 35 && x < blunder.barrel.creek.x2 + 35) ||
+      (x > blunder.bridge.x1 - 50 && x < blunder.bridge.x2 + 50) ||
+      (x > blunder.flume.gapX1 - 35 && x < blunder.flume.gapX2 + 35) ||
+      (x > blunder.lookout.gorgeX1 - 45 && x < blunder.lookout.gorgeX2 + 45)
+    );
+  const inBlunderSetPiece = (x: number) =>
+    !!sim.level.blunder && blunder.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
   const blocked = (x: number) =>
+    inBlunderPit(x) ||
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
     sim.level.chasms.some((c) => x > c.x1 - 30 && x < c.x2 + 30) ||
     (sim.level.lavaPits ?? []).some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
@@ -645,8 +678,10 @@ export function scatterScenery(
     const z = DECOR_BACK_Z + r() * (DECOR_FRONT_Z - DECOR_BACK_Z);
     // Keep base-camp clearing open near the foreground so tent/sign/campfire read cleanly.
     if (inCamp(here) && z > BACK_Z + 2.4) continue;
-    // Keep handcrafted signs and vignettes unobstructed in the mid background lane.
-    if (z > -4.9 && clearZones.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
+    // Keep handcrafted signs and vignettes unobstructed in the mid-to-rear background lane.
+    if (z > -5.5 && clearZones.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
+    // Keep Mt. Blunder interactive set-pieces clean near the trail while letting autumn trees frame the rear hillside.
+    if (z > -3.8 && inBlunderSetPiece(here)) continue;
     // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
     const farBack = z < -5.2;
     const style: DecorStyle = farBack
@@ -673,8 +708,27 @@ export function scatterScenery(
       ((roll < 0.28) || (roll >= 0.42 && roll < 0.76))
     ) {
       picked.obj.updateMatrixWorld(true);
-      const top = new THREE.Box3().setFromObject(picked.obj).max.y;
-      perchSink.push({ x: toX(here), y: top + 0.025, z: z + 0.18 });
+      if (sim.level.sunny) {
+        // Sample vertex height directly above the prop center so birds never hover inside U-shaped dead-tree forks.
+        const cx = toX(here);
+        let centerTop = -Infinity;
+        picked.obj.traverse((o) => {
+          const m = o as THREE.Mesh;
+          if (!m.isMesh || !m.geometry?.attributes.position) return;
+          const p = m.geometry.attributes.position;
+          const v = new THREE.Vector3();
+          for (let vi = 0; vi < p.count; vi++) {
+            v.fromBufferAttribute(p, vi).applyMatrix4(m.matrixWorld);
+            if (Math.abs(v.x - cx) <= 0.09 && v.y > centerTop) centerTop = v.y;
+          }
+        });
+        if (centerTop > groundedY + 0.35) {
+          perchSink.push({ x: cx, y: centerTop + 0.015, z: z + 0.18 });
+        }
+      } else {
+        const top = new THREE.Box3().setFromObject(picked.obj).max.y;
+        perchSink.push({ x: toX(here), y: top + 0.025, z: z + 0.18 });
+      }
     }
   }
 
@@ -686,7 +740,7 @@ export function scatterScenery(
     if (biome === 'ridge' && r() < 0.55) continue;
     const y = toY(sim.terrain.heightAt(x)) - 0.03;
     const front = r() >= 0.7;
-    const z = front ? FRONT_Z + 0.06 + r() * 0.28 : BACK_Z + 1.2 + r() * 4.4;
+    const z = front ? 1.45 + r() * 0.72 : BACK_Z + 1.2 + r() * 4.4;
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
@@ -707,49 +761,46 @@ export function scatterScenery(
     } else if (sc.exclusiveBackdrop === 'desert') {
       // Act 3 Pyramid Ridge: warm sandstone pebbles and golden desert scrub instead of snow.
       tuft = r() < 0.58 ? makeFgPebble(0.72 + r() * 0.45, 0xb87042, false) : makeGrassTuft(0.62 + r() * 0.35, 0xc99c52);
+    } else if (sc.exclusiveBackdrop === 'celestial') {
+      // Celestial marble pebbles and golden accent tufts.
+      tuft = r() < 0.58 ? makeFgPebble(0.68 + r() * 0.4, 0xefe7d4, false) : makeGrassTuft(0.55 + r() * 0.3, 0xf2c952);
     }
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
     else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
     else tuft = makeGrassTuft(0.65 + r() * 0.4, 0xcfc89c);
     tuft.rotation.y = r() * Math.PI * 2;
-    if (front) placeForegroundBelowLip(tuft, x, z, sim);
+    if (front) placeOnFrontVerge(tuft, x, z, sim, 0.34);
     else tuft.position.set(toX(x), y, z);
     clutterDecor.add(tuft);
   }
 
-  // Low foreground rocks and occasional bushes in front of the lane for 2.5D diorama depth.
+  // Low-profile foreground stones and snow cushions seated cleanly on the front verge (no cliff-face overhang).
   let fgIdx = 0;
-  for (let x = startX - 200; x < last; x += 240 + r() * 280) {
+  for (let x = startX - 200; x < last; x += 260 + r() * 300) {
     fgIdx++;
     if (blocked(x) || onIceNear(x)) continue;
     const biome = biomeNear(x);
-    const fgStyle: DecorStyle = { outline: 0.016, ink: biomeInk(biome), castShadow: true };
-    const scale = 0.4 + r() * 0.38;
+    const fgStyle: DecorStyle = { outline: 0.014, ink: biomeInk(biome), castShadow: false };
+    const scale = 0.26 + r() * 0.22;
     let prop: THREE.Object3D;
     if (sc.snowCoveredProps) {
-      prop = r() < 0.58 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.18, fgStyle);
+      prop = r() < 0.58 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.15, fgStyle);
     } else if (biome === 'meadow') {
-      prop =
-        r() < 0.3
-          ? makeBush(
-              0.5 + r() * 0.25,
-              r() < 0.5,
-              sc.meadowBushOverride ? sc.meadowBushOverride[fgIdx % sc.meadowBushOverride.length] : undefined,
-              fgStyle,
-            )
-          : makeRock(scale, r() < 0.6, fgIdx, sc.meadowRockTone, fgStyle, theme);
+      prop = makeRock(scale, r() < 0.65, fgIdx, sc.meadowRockTone, fgStyle, theme);
     } else if (biome === 'alpine') prop = makeRock(scale, false, fgIdx, sc.alpineRockTone, fgStyle, theme);
     else if (sc.exclusiveBackdrop === 'volcanic') {
-      prop = r() < 0.62 ? makeRock(scale, false, fgIdx, 0x3b333d, fgStyle, theme) : makeFgBasaltShard(scale * 1.45);
+      prop = r() < 0.62 ? makeRock(scale, false, fgIdx, 0x3b333d, fgStyle, theme) : makeFgBasaltShard(scale * 1.35);
     } else if (sc.exclusiveBackdrop === 'desert') {
       prop = makeRock(scale, false, fgIdx, 0xb87042, fgStyle, theme);
-    } else prop = r() < 0.6 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.2, fgStyle);
+    } else if (sc.exclusiveBackdrop === 'celestial') {
+      prop = makeRock(scale, false, fgIdx, 0xede6d6, fgStyle, theme);
+    } else prop = r() < 0.55 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.15, fgStyle);
     prop.rotation.y = r() * Math.PI * 2;
-    placeForegroundBelowLip(prop, x, FRONT_Z + 0.06 + r() * 0.28, sim);
+    placeOnFrontVerge(prop, x, 1.55 + r() * 0.62, sim, 0.3);
     clutterDecor.add(prop);
   }
 
-  // Sparse low-profile foreground parallax silhouettes tucked strictly under the front terrain lip (in front of FRONT_Z!).
+  // Sparse low-profile foreground verge details seated on top of the front edge (strictly inside FRONT_Z).
   let lipIdx = 0;
   for (let x = startX - 260; x < last; x += 58 + r() * 78) {
     lipIdx++;
@@ -784,13 +835,17 @@ export function scatterScenery(
       const pick = r();
       if (pick < 0.68) prop = makeFgPebble(scale, 0xb87042, false);
       else prop = makeFgDryTwig(scale, theme);
+    } else if (sc.exclusiveBackdrop === 'celestial') {
+      const pick = r();
+      if (pick < 0.65) prop = makeFgPebble(scale, 0xefe7d4, false);
+      else prop = makeFgLowLeaf(scale, 0xf2c952);
     } else {
       const pick = r();
       if (pick < 0.55) prop = makeFgSnowMound(scale);
       else prop = makeFgPebble(scale, 0x9aa5b4, true);
     }
     prop.rotation.y = r() * Math.PI * 2;
-    placeForegroundBelowLip(prop, x, FRONT_Z + 0.06 + r() * 0.28, sim);
+    placeOnFrontVerge(prop, x, 1.62 + r() * 0.58, sim, 0.32);
     clutterDecor.add(prop);
   }
 }
@@ -929,7 +984,7 @@ function buildThemedBaseCampShelter(
   packY: number,
   _fireX: number,
   _fireY: number,
-  _onDispose: OnDispose,
+  onDispose: OnDispose,
 ): THREE.Object3D {
   if (style === 'meadow') {
     const pack = makeCampPack();
@@ -943,86 +998,404 @@ function buildThemedBaseCampShelter(
   const opts = { outline: 0.02, castShadow: true };
 
   if (style === 'ranger') {
-    // Timber Ranger Trailhead A-frame shelter with forest-green storm tarp & glowing wall lantern.
-    for (const [px, pz] of [
-      [-1.05, -0.75],
-      [1.05, -0.75],
-      [-1.05, 0.75],
-      [1.05, 0.75],
-    ] as const) {
-      const post = part(new THREE.CylinderGeometry(0.08, 0.1, 1.95, 6), 0x6b4528, opts);
-      post.position.set(px, 0.96, pz);
-      g.add(post);
+    // Two-story Autumn Timber Reserve Ranger Headquarters with river-stone foundation, log porch,
+    // glowing mullioned windows, stone fireplace chimney, copper weather-vane, fascia sign, and yard props!
+    const stonePlinth = part(new THREE.BoxGeometry(3.05, 0.72, 2.15), 0x5d5a6b, opts);
+    stonePlinth.position.y = 0.08;
+    const walls = part(new THREE.BoxGeometry(2.72, 2.02, 1.82), 0x8f5d32, opts);
+    walls.position.y = 1.42;
+    // Horizontal notched timber log trim & corner posts
+    for (const ty of [0.85, 1.45, 2.05]) {
+      const logBand = part(new THREE.BoxGeometry(2.86, 0.12, 1.94), 0x613c20, { outline: 0.012, castShadow: false });
+      logBand.position.y = ty;
+      g.add(logBand);
     }
-    const backWall = part(new THREE.BoxGeometry(2.15, 1.45, 0.14), 0x7a5132, opts);
-    backWall.position.set(0, 0.74, -0.75);
-    const roofL = part(new THREE.BoxGeometry(1.48, 0.12, 1.9), 0x3b6e52, opts);
-    roofL.position.set(-0.62, 2.02, 0);
-    roofL.rotation.z = 0.42;
-    const roofR = part(new THREE.BoxGeometry(1.48, 0.12, 1.9), 0x2f5a42, opts);
-    roofR.position.set(0.62, 2.02, 0);
-    roofR.rotation.z = -0.42;
-    const ridgeBeam = part(new THREE.CylinderGeometry(0.07, 0.07, 2.05, 6), 0x5c381f, opts);
+    // Steep pitched rustic autumn-shingle gable roof with timber ridge beam
+    const roofL = part(new THREE.BoxGeometry(1.98, 0.18, 2.24), 0x8f302c, opts);
+    roofL.position.set(-0.82, 2.86, 0);
+    roofL.rotation.z = 0.46;
+    const roofR = part(new THREE.BoxGeometry(1.98, 0.18, 2.24), 0x752624, opts);
+    roofR.position.set(0.82, 2.86, 0);
+    roofR.rotation.z = -0.46;
+    const gableFill = part(new THREE.ConeGeometry(1.72, 1.05, 4), 0xdccfba, { outline: false, castShadow: false });
+    gableFill.position.set(0, 2.82, 0);
+    gableFill.rotation.y = Math.PI / 4;
+    gableFill.scale.set(1.08, 0.92, 0.74);
+    const ridgeBeam = part(new THREE.CylinderGeometry(0.08, 0.08, 2.34, 6), 0x523118, opts);
     ridgeBeam.rotation.x = Math.PI / 2;
-    ridgeBeam.position.set(0, 2.34, 0);
-    const lantern = part(new THREE.BoxGeometry(0.24, 0.34, 0.24), 0xffd25a, {
-      outline: 0.014,
+    ridgeBeam.position.set(0, 3.36, 0);
+
+    // Copper weather-vane finial atop the Ranger Post roof ridge
+    const vanePole = part(new THREE.CylinderGeometry(0.035, 0.04, 0.72, 6), 0xc97b42, { outline: 0.01, castShadow: false });
+    vanePole.position.set(-0.45, 3.68, 0);
+    const vaneBar = part(new THREE.BoxGeometry(0.68, 0.05, 0.05), 0xe5a928, { outline: false, castShadow: false });
+    vaneBar.position.set(-0.45, 3.92, 0);
+    const vaneTip = part(new THREE.ConeGeometry(0.09, 0.2, 4), 0xa83834, { outline: false, castShadow: false });
+    vaneTip.position.set(-0.1, 3.92, 0);
+    vaneTip.rotation.z = -Math.PI / 2;
+
+    // Stacked river-stone fireplace chimney
+    const chimney = part(new THREE.BoxGeometry(0.52, 1.85, 0.52), 0x5d5a6b, opts);
+    chimney.position.set(1.02, 3.05, -0.35);
+    const chimCap = part(new THREE.BoxGeometry(0.64, 0.14, 0.64), 0x3b384a, opts);
+    chimCap.position.set(1.02, 3.98, -0.35);
+
+    // Covered timber porch roof + deck posts + warm brass hanging storm lantern
+    const porchDeck = part(new THREE.BoxGeometry(2.84, 0.16, 0.78), 0x613c20, opts);
+    porchDeck.position.set(0, 0.44, 1.24);
+    const porchRoof = part(new THREE.BoxGeometry(2.92, 0.14, 0.84), 0x752624, opts);
+    porchRoof.position.set(0, 1.62, 1.24);
+    porchRoof.rotation.x = 0.24;
+    for (const px of [-1.24, 0.12, 1.24]) {
+      const pPost = part(new THREE.CylinderGeometry(0.06, 0.075, 1.18, 6), 0x523118, opts);
+      pPost.position.set(px, 1.04, 1.54);
+      g.add(pPost);
+    }
+    const porchRail = part(new THREE.BoxGeometry(1.18, 0.07, 0.07), 0x6b4528, { outline: false, castShadow: false });
+    porchRail.position.set(0.68, 0.86, 1.54);
+    const lantern = part(new THREE.BoxGeometry(0.22, 0.3, 0.22), 0xffd25a, {
+      outline: 0.012,
       emissive: 0xffa624,
       castShadow: false,
     });
-    lantern.position.set(0.95, 1.65, 0.85);
-    g.add(backWall, roofL, roofR, ridgeBeam, lantern);
+    lantern.position.set(-0.56, 1.4, 1.48);
 
-    // Side prop: stacked firewood logs & ranger pack.
-    const logStack = new THREE.Group();
-    for (let i = 0; i < 4; i++) {
-      const log = part(new THREE.CylinderGeometry(0.11, 0.12, 0.78, 6), i % 2 ? 0x7c4e2e : 0x663e24, opts);
-      log.rotation.z = Math.PI / 2;
-      log.position.set(0, 0.12 + (i >= 3 ? 0.19 : 0), (i % 3 - 1) * 0.22);
-      logStack.add(log);
+    // Glowing mullioned windows (upstairs lookout + downstairs office) and sturdy timber door
+    const winMat = toon(0xffd46a, { emissive: 0xe69524 });
+    for (const [wx, wy, ww, wh] of [
+      [-0.76, 2.02, 0.56, 0.42],
+      [0.76, 2.02, 0.56, 0.42],
+      [0.0, 2.02, 0.58, 0.42],
+      [0.72, 1.02, 0.76, 0.54],
+    ] as const) {
+      const wf = part(new THREE.BoxGeometry(ww + 0.14, wh + 0.12, 0.1), 0x354d62, opts);
+      wf.position.set(wx, wy, 0.92);
+      const wp = new THREE.Mesh(new THREE.BoxGeometry(ww, wh, 0.13), winMat);
+      wp.position.set(wx, wy, 0.93);
+      const mull = part(new THREE.BoxGeometry(0.04, wh, 0.15), 0x354d62, { outline: false, castShadow: false });
+      mull.position.set(wx, wy, 0.94);
+      g.add(wf, wp, mull);
     }
-    logStack.position.set(toX(packX), packY, -1.85);
-    decor.add(logStack);
+    const door = part(new THREE.BoxGeometry(0.66, 1.08, 0.1), 0x4f2f1a, opts);
+    door.position.set(-0.62, 0.98, 0.92);
+    const knob = part(new THREE.SphereGeometry(0.05, 6, 5), 0xe5a928, { outline: false, castShadow: false });
+    knob.position.set(-0.42, 0.96, 0.99);
+
+    // Painted wooden fascia board: "RANGER POST"
+    if (typeof document !== 'undefined') {
+      const cv = document.createElement('canvas');
+      cv.width = 256;
+      cv.height = 64;
+      const cx = cv.getContext('2d');
+      if (cx) {
+        cx.fillStyle = '#3d2514';
+        cx.fillRect(0, 0, 256, 64);
+        cx.strokeStyle = '#e5a928';
+        cx.lineWidth = 6;
+        cx.strokeRect(4, 4, 248, 56);
+        cx.fillStyle = '#f2e6cf';
+        cx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
+        cx.textAlign = 'center';
+        cx.textBaseline = 'middle';
+        cx.fillText('RANGER POST', 128, 34);
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sMat = new THREE.MeshBasicMaterial({ map: tex });
+      const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(1.86, 0.44), sMat);
+      signBoard.position.set(0, 2.52, 1.18);
+      g.add(signBoard);
+      onDispose(() => {
+        tex.dispose();
+        sMat.dispose();
+        signBoard.geometry.dispose();
+      });
+    }
+    g.add(
+      stonePlinth,
+      walls,
+      roofL,
+      roofR,
+      gableFill,
+      ridgeBeam,
+      vanePole,
+      vaneBar,
+      vaneTip,
+      chimney,
+      chimCap,
+      porchDeck,
+      porchRoof,
+      porchRail,
+      lantern,
+      door,
+      knob,
+    );
+
+    // Side prop 1: Chopping stump with embedded axe, firewood stack & spare honey barrel!
+    const yardProp = new THREE.Group();
+    const stump = part(new THREE.CylinderGeometry(0.24, 0.3, 0.48, 8), 0x7c4e2e, opts);
+    stump.position.set(-0.34, 0.24, 0.14);
+    const stumpTop = part(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 8), 0xd9ba8c, { outline: false, castShadow: false });
+    stumpTop.position.set(-0.34, 0.49, 0.14);
+    const axeHandle = part(new THREE.BoxGeometry(0.06, 0.56, 0.05), 0xbf864b, opts);
+    axeHandle.position.set(-0.24, 0.72, 0.14);
+    axeHandle.rotation.z = -0.58;
+    const axeHead = part(new THREE.BoxGeometry(0.22, 0.16, 0.07), 0x50667a, opts);
+    axeHead.position.set(-0.36, 0.54, 0.14);
+    axeHead.rotation.z = -0.35;
+    // Weathered reserve honey barrel beside the chopping block
+    const hBarrel = part(new THREE.CylinderGeometry(0.28, 0.28, 0.62, 10), 0xbf864b, opts);
+    hBarrel.position.set(0.32, 0.32, -0.08);
+    for (const hy of [0.16, 0.48]) {
+      const hoop = part(new THREE.CylinderGeometry(0.3, 0.3, 0.06, 10), 0x354d62, { outline: false, castShadow: false });
+      hoop.position.set(0.32, hy, -0.08);
+      yardProp.add(hoop);
+    }
+    for (let i = 0; i < 4; i++) {
+      const log = part(new THREE.CylinderGeometry(0.09, 0.1, 0.66, 6), i % 2 ? 0x7c4e2e : 0x613c20, opts);
+      log.rotation.z = Math.PI / 2;
+      log.position.set(0.02, 0.1 + (i >= 3 ? 0.16 : 0), -0.34 + (i % 3) * 0.16);
+      yardProp.add(log);
+    }
+    yardProp.add(stump, stumpTop, axeHandle, axeHead, hBarrel);
+    yardProp.position.set(toX(packX - 8), packY, -1.85);
+    decor.add(yardProp);
+
+    // Side prop 2: Covered Timber Reserve Trail Map & Fire-Danger Notice Kiosk!
+    if (typeof document !== 'undefined') {
+      const kiosk = new THREE.Group();
+      for (const kx of [-0.46, 0.46]) {
+        const kp = part(new THREE.BoxGeometry(0.085, 1.32, 0.085), 0x5c3a22, opts);
+        kp.position.set(kx, 0.66, 0);
+        kiosk.add(kp);
+      }
+      const kRoof = part(new THREE.BoxGeometry(1.28, 0.14, 0.54), 0x8f302c, opts);
+      kRoof.position.set(0, 1.38, 0);
+      const mcv = document.createElement('canvas');
+      mcv.width = 180;
+      mcv.height = 112;
+      const mg = mcv.getContext('2d');
+      if (mg) {
+        mg.fillStyle = '#f0e2c4';
+        mg.fillRect(0, 0, 180, 112);
+        mg.strokeStyle = '#4f2f1a';
+        mg.lineWidth = 6;
+        mg.strokeRect(3, 3, 174, 106);
+        // Fire-danger semicircular gauge at top!
+        const gaugeCols = ['#4d9e4d', '#e5c138', '#e07a24', '#b82e2a'];
+        for (let gi = 0; gi < 4; gi++) {
+          mg.beginPath();
+          mg.strokeStyle = gaugeCols[gi];
+          mg.lineWidth = 14;
+          mg.arc(90, 62, 34, Math.PI + (gi * Math.PI) / 4, Math.PI + ((gi + 1) * Math.PI) / 4);
+          mg.stroke();
+        }
+        // Needle pinned hard to EXTREME!
+        mg.strokeStyle = '#1e1c28';
+        mg.lineWidth = 4;
+        mg.beginPath();
+        mg.moveTo(90, 62);
+        mg.lineTo(122, 54);
+        mg.stroke();
+        mg.fillStyle = '#8f2420';
+        mg.font = 'bold 16px Trebuchet MS, Arial, sans-serif';
+        mg.textAlign = 'center';
+        mg.fillText('BEAR & FIRE RISK: MAX', 90, 94);
+      }
+      const mTex = new THREE.CanvasTexture(mcv);
+      mTex.colorSpace = THREE.SRGBColorSpace;
+      const mMat = new THREE.MeshBasicMaterial({ map: mTex });
+      const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.92, 0.58), mMat);
+      boardMesh.position.set(0, 0.96, 0.06);
+      kiosk.add(kRoof, boardMesh);
+      kiosk.position.set(toX(packX + 415), packY, -2.25);
+      decor.add(kiosk);
+      onDispose(() => {
+        mTex.dispose();
+        mMat.dispose();
+        boardMesh.geometry.dispose();
+      });
+    }
     return g;
   }
 
   if (style === 'lodge') {
-    // Polar Alpine Ski-Lodge Hut with thick snow-laden chalet roof, warm window, and crossed skis rack!
-    const walls = part(new THREE.BoxGeometry(2.15, 1.68, 1.65), 0x825536, opts);
-    walls.position.y = 0.84;
-    const roof = part(new THREE.ConeGeometry(1.88, 1.15, 4), 0xb83834, opts);
-    roof.position.y = 2.22;
+    // Two-story Mt. Wipeout Ski-Resort Base Lodge with stone foundation, overhanging snow eaves, icicles,
+    // glowing lobby windows, chimney, and a fascia sign (replaces the old single-box hut).
+    const stonePlinth = part(new THREE.BoxGeometry(2.95, 0.72, 2.0), 0x4b5c72, opts);
+    stonePlinth.position.y = 0.08;
+    const walls = part(new THREE.BoxGeometry(2.75, 2.05, 1.82), 0x7a4e32, opts);
+    walls.position.y = 1.42;
+    const upperBeam = part(new THREE.BoxGeometry(2.86, 0.14, 1.92), 0x4d3020, opts);
+    upperBeam.position.y = 1.38;
+    const roof = part(new THREE.ConeGeometry(2.38, 1.32, 4), 0xa82e2e, opts);
+    roof.position.y = 3.04;
+    roof.scale.set(1.06, 1, 0.88);
     roof.rotation.y = Math.PI / 4;
-    const snowCap = part(new THREE.ConeGeometry(1.94, 0.76, 4), 0xf4faff, {
-      outline: 0.018,
+    const snowCap = part(new THREE.ConeGeometry(2.44, 0.82, 4), 0xf4faff, {
+      outline: 0.016,
       emissive: 0x1c2838,
       castShadow: false,
     });
-    snowCap.position.y = 2.42;
+    snowCap.position.y = 3.28;
+    snowCap.scale.set(1.06, 1, 0.88);
     snowCap.rotation.y = Math.PI / 4;
-    const winFrame = part(new THREE.BoxGeometry(0.68, 0.56, 0.12), 0x4c3020, opts);
-    winFrame.position.set(0.32, 1.0, 0.84);
-    const winPane = new THREE.Mesh(
-      new THREE.BoxGeometry(0.54, 0.42, 0.15),
-      toon(0xffe07a, { emissive: 0xffb338 }),
-    );
-    winPane.position.set(0.32, 1.0, 0.85);
-    const door = part(new THREE.BoxGeometry(0.56, 1.08, 0.1), 0x5c3a22, opts);
-    door.position.set(-0.48, 0.54, 0.84);
-    g.add(walls, roof, snowCap, winFrame, winPane, door);
-
-    // Side prop: crossed racing skis & poles planted in a snowdrift.
-    const skiRack = new THREE.Group();
-    for (const [rz, col] of [
-      [-0.22, 0xe63946],
-      [0.24, 0x38c6e8],
+    // Hanging eaves icicles along the front roofline (clear of roof slope).
+    const icGeo = new THREE.ConeGeometry(0.05, 0.28, 4);
+    for (let i = -3; i <= 3; i++) {
+      const ic = part(icGeo, 0xccf4ff, { outline: false, castShadow: false });
+      ic.position.set(i * 0.34, 2.28, 1.06);
+      ic.rotation.z = Math.PI;
+      ic.scale.set(1, 0.72 + ((i * 7 + 10) % 3) * 0.3, 1);
+      g.add(ic);
+    }
+    icGeo.dispose();
+    // Glowing arched lobby windows (upper + lower floor) and timber porch entry.
+    const winMat = toon(0xffe07a, { emissive: 0xffb338 });
+    for (const [wx, wy, ww, wh] of [
+      [-0.78, 1.92, 0.54, 0.44],
+      [0.78, 1.92, 0.54, 0.44],
+      [0.0, 1.92, 0.62, 0.46],
+      [0.76, 0.88, 0.74, 0.56],
     ] as const) {
-      const ski = part(new THREE.BoxGeometry(0.14, 1.55, 0.05), col, opts);
-      ski.position.set(0, 0.76, 0);
+      const wf = part(new THREE.BoxGeometry(ww + 0.14, wh + 0.12, 0.1), 0x42291c, opts);
+      wf.position.set(wx, wy, 0.92);
+      const wp = new THREE.Mesh(new THREE.BoxGeometry(ww, wh, 0.13), winMat);
+      wp.position.set(wx, wy, 0.93);
+      const mull = part(new THREE.BoxGeometry(0.04, wh, 0.15), 0x42291c, { outline: false, castShadow: false });
+      mull.position.set(wx, wy, 0.94);
+      g.add(wf, wp, mull);
+    }
+    const porchRoof = part(new THREE.BoxGeometry(1.12, 0.12, 0.58), 0x42291c, opts);
+    porchRoof.position.set(-0.62, 1.32, 1.12);
+    porchRoof.rotation.x = 0.22;
+    const porchSnow = part(new THREE.BoxGeometry(1.14, 0.08, 0.58), 0xf4faff, { outline: false, castShadow: false });
+    porchSnow.position.set(-0.62, 1.4, 1.12);
+    porchSnow.rotation.x = 0.22;
+    const door = part(new THREE.BoxGeometry(0.68, 1.06, 0.1), 0x52311c, opts);
+    door.position.set(-0.62, 0.76, 0.92);
+    const chimney = part(new THREE.BoxGeometry(0.46, 1.6, 0.46), 0x4b5c72, opts);
+    chimney.position.set(0.95, 3.0, -0.35);
+    const chimSnow = part(new THREE.BoxGeometry(0.54, 0.12, 0.54), 0xf4faff, { outline: false, castShadow: false });
+    chimSnow.position.set(0.95, 3.82, -0.35);
+    // Fascia sign board: "MT. WIPEOUT · BASE LODGE" (lazy CanvasTexture, safely skipped under headless fake DOM).
+    if (typeof document !== 'undefined') {
+      const cv = document.createElement('canvas');
+      cv.width = 256;
+      cv.height = 64;
+      const cx = cv.getContext('2d');
+      if (cx) {
+        cx.fillStyle = '#243651';
+        cx.fillRect(0, 0, 256, 64);
+        cx.strokeStyle = '#ffd166';
+        cx.lineWidth = 6;
+        cx.strokeRect(4, 4, 248, 56);
+        cx.fillStyle = '#fff6df';
+        cx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
+        cx.textAlign = 'center';
+        cx.textBaseline = 'middle';
+        cx.fillText('BASE LODGE', 128, 34);
+      }
+      const tex = new THREE.CanvasTexture(cv);
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const sMat = new THREE.MeshBasicMaterial({ map: tex });
+      const signBoard = new THREE.Mesh(new THREE.PlaneGeometry(1.78, 0.44), sMat);
+      signBoard.position.set(0, 2.36, 1.18);
+      g.add(signBoard);
+      onDispose(() => {
+        tex.dispose();
+        sMat.dispose();
+        signBoard.geometry.dispose();
+      });
+    }
+    g.add(stonePlinth, walls, upperBeam, roof, snowCap, porchRoof, porchSnow, door, chimney, chimSnow);
+
+    // Non-flickering wooden A-frame Ski & Snowboard Rack (skis offset in Z to prevent coplanar Z-fighting!).
+    const skiRack = new THREE.Group();
+    const drift = part(new THREE.IcosahedronGeometry(0.68, 1), 0xf2f9ff, { outline: 0.012, castShadow: false });
+    drift.scale.set(1.45, 0.24, 0.72);
+    drift.position.set(0, 0.05, 0);
+    skiRack.add(drift);
+    // Wooden rack posts & crossbar.
+    for (const rx of [-0.52, 0.52]) {
+      const post = part(new THREE.BoxGeometry(0.09, 1.05, 0.1), 0x5c3a22, opts);
+      post.position.set(rx, 0.5, -0.14);
+      skiRack.add(post);
+    }
+    const bar = part(new THREE.BoxGeometry(1.18, 0.08, 0.09), 0x6b4528, opts);
+    bar.position.set(0, 0.94, -0.14);
+    skiRack.add(bar);
+    // Paired red & blue skis cleanly separated in Z (-0.045 vs +0.045) with curved tips & dark bindings.
+    const skiDefs: readonly [number, number, number, number][] = [
+      [-0.36, -0.05, -0.16, 0xe63946],
+      [-0.22, 0.05, -0.08, 0xe63946],
+      [0.02, -0.05, 0.12, 0x38c6e8],
+      [0.16, 0.05, 0.2, 0x38c6e8],
+    ];
+    for (const [sx, sz, rz, col] of skiDefs) {
+      const ski = part(new THREE.BoxGeometry(0.11, 1.48, 0.04), col, opts);
+      ski.position.set(sx, 0.74, sz);
       ski.rotation.z = rz;
+      const tip = part(new THREE.BoxGeometry(0.11, 0.22, 0.04), col, opts);
+      tip.position.set(0, 0.78, 0.04);
+      tip.rotation.x = 0.45;
+      const bind = part(new THREE.BoxGeometry(0.12, 0.16, 0.065), 0x243651, { outline: false, castShadow: false });
+      bind.position.set(0, -0.08, 0.02);
+      ski.add(tip, bind);
       skiRack.add(ski);
     }
-    skiRack.position.set(toX(packX), packY, -1.85);
+    // Propped teal snowboard leaning at right end of rack.
+    const board = part(new THREE.BoxGeometry(0.28, 1.24, 0.045), 0x16cbb7, opts);
+    board.position.set(0.42, 0.62, 0.12);
+    board.rotation.set(-0.12, -0.18, -0.14);
+    skiRack.add(board);
+    // Trail-map kiosk beside the rack showing green / blue / black-diamond runs.
+    if (typeof document !== 'undefined') {
+      const kiosk = new THREE.Group();
+      for (const kx of [-0.42, 0.42]) {
+        const kp = part(new THREE.BoxGeometry(0.08, 1.25, 0.08), 0x5c3a22, opts);
+        kp.position.set(kx, 0.62, 0);
+        kiosk.add(kp);
+      }
+      const kRoof = part(new THREE.BoxGeometry(1.16, 0.12, 0.48), 0x8f2d2e, opts);
+      kRoof.position.set(0, 1.32, 0);
+      const kSnow = part(new THREE.BoxGeometry(1.18, 0.08, 0.5), 0xf4faff, { outline: false, castShadow: false });
+      kSnow.position.set(0, 1.4, 0);
+      const mcv = document.createElement('canvas');
+      mcv.width = 160;
+      mcv.height = 100;
+      const mg = mcv.getContext('2d');
+      if (mg) {
+        mg.fillStyle = '#edf8ff';
+        mg.fillRect(0, 0, 160, 100);
+        mg.strokeStyle = '#243651';
+        mg.lineWidth = 6;
+        mg.strokeRect(3, 3, 154, 94);
+        mg.lineWidth = 5;
+        mg.strokeStyle = '#2ca05a';
+        mg.beginPath(); mg.moveTo(22, 82); mg.quadraticCurveTo(58, 34, 134, 24); mg.stroke();
+        mg.strokeStyle = '#168dba';
+        mg.beginPath(); mg.moveTo(30, 82); mg.quadraticCurveTo(85, 62, 138, 32); mg.stroke();
+        mg.strokeStyle = '#1b1d2b';
+        mg.beginPath(); mg.moveTo(46, 82); mg.lineTo(140, 44); mg.stroke();
+        mg.fillStyle = '#e63344';
+        mg.beginPath(); mg.arc(136, 24, 6, 0, Math.PI * 2); mg.fill();
+      }
+      const mTex = new THREE.CanvasTexture(mcv);
+      mTex.colorSpace = THREE.SRGBColorSpace;
+      const mMat = new THREE.MeshBasicMaterial({ map: mTex });
+      const boardMesh = new THREE.Mesh(new THREE.PlaneGeometry(0.84, 0.54), mMat);
+      boardMesh.position.set(0, 0.94, 0.06);
+      kiosk.add(kRoof, kSnow, boardMesh);
+      kiosk.position.set(toX(packX + 75), packY, -2.55);
+      decor.add(kiosk);
+      onDispose(() => {
+        mTex.dispose();
+        mMat.dispose();
+        boardMesh.geometry.dispose();
+      });
+    }
+    skiRack.position.set(toX(packX - 10), packY, -1.9);
     decor.add(skiRack);
     return g;
   }
@@ -1052,6 +1425,34 @@ function buildThemedBaseCampShelter(
     crate.position.set(toX(packX), packY + 0.28, -1.9);
     crate.rotation.y = 0.3;
     decor.add(crate);
+    return g;
+  }
+
+  if (style === 'celestial') {
+    // Golden marble Sky Campus Reception Gazebo with velvet carpet & gilded dome roof!
+    for (const [px, pz] of [
+      [-1.08, -0.74],
+      [1.08, -0.74],
+      [-1.08, 0.74],
+      [1.08, 0.74],
+    ] as const) {
+      const col = part(new THREE.CylinderGeometry(0.09, 0.11, 2.2, 8), 0xfaf7ef, opts);
+      col.position.set(px, 1.1, pz);
+      const cap = part(new THREE.BoxGeometry(0.28, 0.14, 0.28), 0xf2c952, opts);
+      cap.position.set(px, 2.22, pz);
+      g.add(col, cap);
+    }
+    const dome = part(new THREE.SphereGeometry(1.45, 14, 10, 0, Math.PI * 2, 0, Math.PI * 0.5), 0xf4cc56, opts);
+    dome.position.y = 2.24;
+    const finial = part(new THREE.OctahedronGeometry(0.24, 0), 0xfff5b8, { outline: 0.012, emissive: 0xc28e18 });
+    finial.position.y = 3.82;
+    const carpet = part(new THREE.BoxGeometry(2.1, 0.06, 1.5), 0xc82b3f, { outline: 0.012, castShadow: false });
+    carpet.position.y = 0.05;
+    g.add(dome, finial, carpet);
+
+    const desk = part(new THREE.BoxGeometry(0.86, 0.68, 0.56), 0xf2ece0, opts);
+    desk.position.set(toX(packX), packY + 0.34, -1.9);
+    decor.add(desk);
     return g;
   }
 
@@ -1094,9 +1495,30 @@ function buildThemedBaseCampShelter(
 
 /** Build a theme-matched camp hearth/brazier whose flickering flame mesh is named `'flame'`. */
 function buildThemedCampHearth(style: BaseCampStyle): THREE.Object3D {
-  if (style === 'meadow' || style === 'ranger') return makeCampfire();
+  if (style === 'meadow') return makeCampfire();
   const g = new THREE.Group();
   const opts = { outline: 0.018, castShadow: true };
+  if (style === 'ranger') {
+    // Stone-ring camp firepit with iron tripod & hanging cast-iron ranger kettle!
+    const baseFire = makeCampfire();
+    g.add(baseFire);
+    for (const [tx, tz, rz] of [
+      [-0.42, 0.08, -0.32],
+      [0.42, 0.08, 0.32],
+      [0, -0.38, 0],
+    ] as const) {
+      const leg = part(new THREE.CylinderGeometry(0.028, 0.032, 1.38, 5), 0x354d62, { outline: 0.01, castShadow: false });
+      leg.position.set(tx * 0.6, 0.66, tz * 0.6);
+      leg.rotation.z = rz;
+      if (tz < -0.2) leg.rotation.x = 0.28;
+      g.add(leg);
+    }
+    const pot = part(new THREE.SphereGeometry(0.24, 8, 6), 0x262a36, opts);
+    pot.scale.set(1, 0.82, 1);
+    pot.position.set(0, 0.68, 0);
+    g.add(pot);
+    return g;
+  }
   if (style === 'lodge') {
     // Cast-iron alpine warming stove barrel with glowing grate & tall flame.
     const stove = part(new THREE.CylinderGeometry(0.32, 0.36, 0.65, 8), 0x364252, opts);
@@ -1173,6 +1595,165 @@ export function buildLandmarks(
   const staticFlames: THREE.Object3D[] = [];
   const campFlame = campfire.getObjectByName('flame');
   if (campFlame) staticFlames.push(campFlame);
+  // Ski-resort launch banner arch & warm string lights framing Gary's start onto the sled run.
+  if (cfg.style === 'lodge') {
+    const archX = start.x + 18;
+    const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
+    const archZ = -2.25;
+    const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.0, 7);
+    const postL = part(postGeo, 0x5c3a22, { outline: 0.015, castShadow: true });
+    postL.position.set(toX(archX - 85), archY + 1.48, archZ);
+    const postR = part(postGeo, 0x5c3a22, { outline: 0.015, castShadow: true });
+    postR.position.set(toX(archX + 85), archY + 1.48, archZ);
+    const beam = part(new THREE.BoxGeometry(4.65, 0.34, 0.16), 0xb83232, { outline: 0.014, castShadow: false });
+    beam.position.set(toX(archX), archY + 2.86, archZ);
+    const beamSnow = part(new THREE.BoxGeometry(4.72, 0.1, 0.2), 0xf4faff, { outline: false, castShadow: false });
+    beamSnow.position.set(toX(archX), archY + 3.06, archZ);
+    decor.add(postL, postR, beam, beamSnow);
+    if (typeof document !== 'undefined') {
+      const acv = document.createElement('canvas');
+      acv.width = 512;
+      acv.height = 64;
+      const ag = acv.getContext('2d');
+      if (ag) {
+        ag.fillStyle = '#b83232';
+        ag.fillRect(0, 0, 512, 64);
+        ag.strokeStyle = '#ffd166';
+        ag.lineWidth = 6;
+        ag.strokeRect(4, 4, 504, 56);
+        ag.fillStyle = '#fff6df';
+        ag.font = 'bold 34px Trebuchet MS, Arial, sans-serif';
+        ag.textAlign = 'center';
+        ag.textBaseline = 'middle';
+        ag.fillText('MT. WIPEOUT · START', 256, 34);
+      }
+      const aTex = new THREE.CanvasTexture(acv);
+      aTex.colorSpace = THREE.SRGBColorSpace;
+      const aMat = new THREE.MeshBasicMaterial({ map: aTex });
+      const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.45, 0.34), aMat);
+      banner.position.set(toX(archX), archY + 2.86, archZ + 0.09);
+      decor.add(banner);
+      onDispose(() => {
+        aTex.dispose();
+        aMat.dispose();
+        banner.geometry.dispose();
+      });
+    }
+    // Warm patio fairy-light strand draping from lodge eave to launch post.
+    const lightCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(toX(tentX) + 1.1, tentY + 2.32, -1.75),
+      new THREE.Vector3(toX((tentX + archX - 85) * 0.5), Math.min(tentY, archY) + 1.85, -2.0),
+      new THREE.Vector3(toX(archX - 85), archY + 2.75, archZ),
+    );
+    const strandGeo = new THREE.TubeGeometry(lightCurve, 12, 0.018, 4);
+    const strand = new THREE.Mesh(strandGeo, toon(0x243651));
+    decor.add(strand);
+    const bulbGeo = new THREE.SphereGeometry(0.065, 6, 5);
+    const bulbMat = toon(0xffe07a, { emissive: 0xffb338 });
+    for (let i = 1; i <= 6; i++) {
+      const b = new THREE.Mesh(bulbGeo, bulbMat);
+      b.position.copy(lightCurve.getPoint(i / 7));
+      b.position.y -= 0.05;
+      decor.add(b);
+    }
+    onDispose(() => {
+      postGeo.dispose();
+      strandGeo.dispose();
+      bulbGeo.dispose();
+    });
+  } else if (cfg.style === 'ranger') {
+    // National-Park Carved-Log Entry Arch ("MT. BLUNDER · RESERVE") + hanging autumn lanterns & flagpole!
+    const archX = start.x + 22;
+    const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
+    const archZ = -2.25;
+    const postGeo = new THREE.CylinderGeometry(0.11, 0.14, 3.18, 8);
+    const footGeo = new THREE.DodecahedronGeometry(0.32, 0);
+    const braceGeo = new THREE.BoxGeometry(0.12, 0.85, 0.12);
+    for (const side of [-1, 1] as const) {
+      const px = toX(archX + side * 88);
+      const p = part(postGeo, 0x6b4528, { outline: 0.016, castShadow: true });
+      p.position.set(px, archY + 1.56, archZ);
+      const foot = part(footGeo, 0x5d5a6b, { outline: 0.014, castShadow: false });
+      foot.position.set(px, archY + 0.14, archZ);
+      foot.scale.set(1.2, 0.72, 1.1);
+      const brace = part(braceGeo, 0x523118, { outline: false, castShadow: false });
+      brace.position.set(px - side * 0.28, archY + 2.58, archZ);
+      brace.rotation.z = side * 0.78;
+      decor.add(p, foot, brace);
+    }
+    const lintel = part(new THREE.BoxGeometry(4.95, 0.44, 0.24), 0x4f2f1a, { outline: 0.016, castShadow: true });
+    lintel.position.set(toX(archX), archY + 2.94, archZ);
+    const capL = part(new THREE.BoxGeometry(2.65, 0.12, 0.56), 0x8f302c, { outline: 0.012, castShadow: false });
+    capL.position.set(toX(archX) - 1.24, archY + 3.24, archZ);
+    capL.rotation.z = 0.09;
+    const capR = part(new THREE.BoxGeometry(2.65, 0.12, 0.56), 0x752624, { outline: 0.012, castShadow: false });
+    capR.position.set(toX(archX) + 1.24, archY + 3.24, archZ);
+    capR.rotation.z = -0.09;
+    decor.add(lintel, capL, capR);
+    if (typeof document !== 'undefined') {
+      const acv = document.createElement('canvas');
+      acv.width = 512;
+      acv.height = 64;
+      const ag = acv.getContext('2d');
+      if (ag) {
+        ag.fillStyle = '#3d2514';
+        ag.fillRect(0, 0, 512, 64);
+        ag.strokeStyle = '#e5a928';
+        ag.lineWidth = 6;
+        ag.strokeRect(4, 4, 504, 56);
+        ag.fillStyle = '#f6ead4';
+        ag.font = 'bold 31px Trebuchet MS, Arial, sans-serif';
+        ag.textAlign = 'center';
+        ag.textBaseline = 'middle';
+        ag.fillText('MT. BLUNDER · RESERVE', 256, 34);
+      }
+      const aTex = new THREE.CanvasTexture(acv);
+      aTex.colorSpace = THREE.SRGBColorSpace;
+      const aMat = new THREE.MeshBasicMaterial({ map: aTex });
+      const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 0.36), aMat);
+      banner.position.set(toX(archX), archY + 2.94, archZ + 0.13);
+      decor.add(banner);
+      onDispose(() => {
+        aTex.dispose();
+        aMat.dispose();
+        banner.geometry.dispose();
+      });
+    }
+    // Warm string lanterns draping from Ranger Post eave to the carved-log Reserve Arch!
+    const lightCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(toX(tentX) + 1.25, tentY + 2.45, -1.7),
+      new THREE.Vector3(toX((tentX + archX - 88) * 0.5), Math.min(tentY, archY) + 1.92, -2.0),
+      new THREE.Vector3(toX(archX - 88), archY + 2.84, archZ),
+    );
+    const strandGeo = new THREE.TubeGeometry(lightCurve, 12, 0.018, 4);
+    const strand = new THREE.Mesh(strandGeo, toon(0x2d2620));
+    decor.add(strand);
+    const bulbGeo = new THREE.SphereGeometry(0.072, 6, 5);
+    const bulbMat = toon(0xffd46a, { emissive: 0xffa624 });
+    for (let i = 1; i <= 6; i++) {
+      const b = new THREE.Mesh(bulbGeo, bulbMat);
+      b.position.copy(lightCurve.getPoint(i / 7));
+      b.position.y -= 0.06;
+      decor.add(b);
+    }
+    // Reserve Ranger Flagpole behind the cabin
+    const fPoleGeo = new THREE.CylinderGeometry(0.04, 0.055, 3.8, 6);
+    const fPole = part(fPoleGeo, 0xdccfba, { outline: 0.012, castShadow: false });
+    fPole.position.set(toX(tentX - 75), tentY + 1.88, -3.1);
+    const fBanner = part(new THREE.BoxGeometry(0.86, 0.44, 0.04), 0xa83834, { outline: 0.01, castShadow: false });
+    fBanner.position.set(toX(tentX - 75) + 0.44, tentY + 3.44, -3.1);
+    const fStripe = part(new THREE.BoxGeometry(0.86, 0.12, 0.05), 0xe5a928, { outline: false, castShadow: false });
+    fStripe.position.set(toX(tentX - 75) + 0.44, tentY + 3.44, -3.1);
+    decor.add(fPole, fBanner, fStripe);
+    onDispose(() => {
+      postGeo.dispose();
+      footGeo.dispose();
+      braceGeo.dispose();
+      strandGeo.dispose();
+      bulbGeo.dispose();
+      fPoleGeo.dispose();
+    });
+  }
 
   // Planted a step before the finish and well back in its own lane, sunk cleanly on sloped crowns.
   const flagX = summitX - SUMMIT_FLAG_BACK_PX;
@@ -1181,15 +1762,86 @@ export function buildLandmarks(
   summitFlag.position.set(toX(flagX), slopeSinkY(sim, flagX, 0.22, 0.05), SUMMIT_FLAG_Z);
   summitFlag.rotation.y = Math.PI;
   group.add(summitFlag);
+  if (getTheme(sim.level.visualTheme).id === 'sunny') {
+    // Festive alpine prayer-flag bunting framing the final crest up to the practice sun.
+    const buntingZ = SUMMIT_FLAG_Z - 0.15;
+    const xA = summitX - 235;
+    const xB = summitX - 95;
+    const yA = slopeSinkY(sim, xA, 0.18, 0.04);
+    const yB = slopeSinkY(sim, xB, 0.18, 0.04);
+    const poleGeo = new THREE.CylinderGeometry(0.045, 0.055, 1.85, 6);
+    const poleA = part(poleGeo, 0x7b5635, { outline: 0.012, castShadow: false });
+    poleA.position.set(toX(xA), yA + 0.88, buntingZ);
+    const poleB = part(poleGeo, 0x7b5635, { outline: 0.012, castShadow: false });
+    poleB.position.set(toX(xB), yB + 0.88, buntingZ);
+    decor.add(poleA, poleB);
+    const pennantColors = [0xe85d4a, 0xf2c94c, 0x4aa3df, 0x6fcf97, 0xf2994a, 0xbb6bd9];
+    const pennantGeo = new THREE.ConeGeometry(0.14, 0.3, 3);
+    const pA = new THREE.Vector3(toX(xA), yA + 1.72, buntingZ);
+    const pB = new THREE.Vector3(toX(xB), yB + 1.72, buntingZ);
+    const mid = pA.clone().lerp(pB, 0.5);
+    mid.y -= 0.34;
+    const cordCurve = new THREE.QuadraticBezierCurve3(pA, mid, pB);
+    const cordGeo = new THREE.TubeGeometry(cordCurve, 14, 0.016, 4);
+    const cord = new THREE.Mesh(cordGeo, toon(0xd8c39e));
+    decor.add(cord);
+    for (let i = 1; i <= 7; i++) {
+      const t = i / 8;
+      const pt = cordCurve.getPoint(t);
+      const pennant = part(pennantGeo, pennantColors[(i - 1) % pennantColors.length], { outline: 0.01, castShadow: false });
+      pennant.position.set(pt.x, pt.y - 0.14, buntingZ);
+      pennant.rotation.z = Math.PI + (t - 0.5) * 0.25;
+      decor.add(pennant);
+    }
+    onDispose(() => {
+      poleGeo.dispose();
+      pennantGeo.dispose();
+      cordGeo.dispose();
+    });
+  } else if (getTheme(sim.level.visualTheme).summitSpectacle === 'lightning') {
+    // Storm-lashed autumn warning pennants framing WindZones and the final summit break.
+    const pennantZ = SUMMIT_FLAG_Z - 0.15;
+    const poleGeo = new THREE.CylinderGeometry(0.036, 0.052, 1.85, 6);
+    const flagGeo = new THREE.ConeGeometry(0.24, 0.62, 3);
+    const pennantColors = [0xd94b2b, 0xf2a52e, 0xc73636, 0xf0c14b];
+    const windAnchors: { x: number; dir: 1 | -1 }[] = [];
+    for (const wz of sim.level.windZones ?? []) {
+      const d: 1 | -1 = wz.dir ?? -1;
+      windAnchors.push({ x: wz.x1 + 35, dir: d }, { x: wz.x2 - 35, dir: d });
+    }
+    windAnchors.push({ x: summitX - 180, dir: 1 }, { x: summitX - 75, dir: 1 });
+    windAnchors.forEach(({ x, dir }, idx) => {
+      const y = slopeSinkY(sim, x, 0.18, 0.04);
+      const pole = part(poleGeo, 0x5c3c24, { outline: 0.016, castShadow: true });
+      pole.position.set(toX(x), y + 0.88, pennantZ);
+      pole.rotation.z = -dir * 0.12;
+      decor.add(pole);
+      const flag = part(flagGeo, pennantColors[idx % pennantColors.length], { outline: 0.014, castShadow: false });
+      flag.position.set(toX(x) + dir * 0.34, y + 1.56, pennantZ);
+      flag.rotation.z = -dir * (Math.PI * 0.5 - 0.16);
+      decor.add(flag);
+    });
+    onDispose(() => {
+      poleGeo.dispose();
+      flagGeo.dispose();
+    });
+  }
   const vignettes = buildVignettes(sim, group, decor, biomes);
   onDispose(() => vignettes.dispose());
 
   // Marmot spectators watch the climb from behind the lane, plus 2 Summit Party marmots that pop up on win!
   const marmots: MarmotActor[] = [];
-  const summitPartyDefs: readonly { x: number; facing: 1 | -1; z: number; beanie: boolean; summitParty: true }[] = [
+  const levelMarmots = sim.level.marmots ?? [];
+  const rawSummitPartyDefs: { x: number; facing: 1 | -1; z: number; beanie: boolean; summitParty: true }[] = [
     { x: summitX - 185, facing: 1, z: -2.35, beanie: true, summitParty: true },
     { x: summitX - 55, facing: -1, z: -2.15, beanie: false, summitParty: true },
   ];
+  const summitPartyDefs = sim.level.sunny
+    ? rawSummitPartyDefs.map((p) => {
+        const collides = levelMarmots.some((m) => Math.abs(m.x - p.x) < 75);
+        return collides ? { ...p, x: summitX + 55, z: -2.2 } : p;
+      })
+    : rawSummitPartyDefs;
   const marmotDefs: readonly {
     x: number;
     facing?: 1 | -1;
@@ -1197,7 +1849,7 @@ export function buildLandmarks(
     beanie?: boolean;
     gag?: MarmotGag;
     summitParty?: boolean;
-  }[] = [...(sim.level.marmots ?? []), ...summitPartyDefs];
+  }[] = [...levelMarmots, ...summitPartyDefs];
   const scorecardGeos: THREE.BufferGeometry[] = [];
   let scorecardAtlas: ReturnType<typeof makeScorecardAtlas> | null = null;
   if (marmotDefs.length > 0) {

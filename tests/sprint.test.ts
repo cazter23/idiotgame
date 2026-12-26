@@ -638,8 +638,12 @@ test('HUD renders all 9 synergy callouts and pulses the Faith bar with a refund 
       slipstream: 'SLIPSTREAM!',
       dustSurf: 'DUST SURF!',
       eclipse: 'ECLIPSE!',
+      paperJam: 'PAPER JAM!',
+      expressMail: 'EXPRESS MAIL!',
+      haloHop: 'HALO HOP!',
+      sunscreen: 'SUNSCREEN!',
     };
-    assert.equal(ALL_SYNERGY_KINDS.length, 19);
+    assert.equal(ALL_SYNERGY_KINDS.length, 23);
     const seenCallouts: string[] = [];
     for (let start = 0; start < ALL_SYNERGY_KINDS.length; start += 8) {
       const batch = ALL_SYNERGY_KINDS.slice(start, start + 8);

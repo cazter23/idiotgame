@@ -6,41 +6,95 @@ import { SNOW_LUMP } from '../models/shared';
 import type { HazardView } from './view';
 
 const CLOUD_GEO = new THREE.IcosahedronGeometry(1, 1);
-const CRACK_SLAB_GEO = new THREE.DodecahedronGeometry(0.7, 0);
-const FISSURE_GEO = new THREE.ConeGeometry(0.14, 1.5, 4);
-const POLE_GEO = new THREE.CylinderGeometry(0.04, 0.05, 1.85, 6);
-const PENNANT_GEO = new THREE.ConeGeometry(0.32, 0.75, 3);
+const CRACK_SLAB_GEO = new THREE.DodecahedronGeometry(0.75, 0);
+const FISSURE_GEO = new THREE.ConeGeometry(0.14, 1.8, 4);
+const POLE_GEO = new THREE.CylinderGeometry(0.045, 0.055, 2.25, 6);
+const PENNANT_GEO = new THREE.ConeGeometry(0.38, 0.92, 3);
 const LUMP_GEO = new THREE.IcosahedronGeometry(0.45, 0);
+const STREAK_GEO = new THREE.BoxGeometry(1, 0.06, 0.04);
 const FRONT_PUFFS = 8;
+const VENT_PUFFS = 6;
+const PEBBLES = 5;
+const WIND_STREAKS = 5;
 
 /**
- * Storybook cracking glacier ridge telegraph (jagged blue fault + shivering snow shelf + alpine
- * hazard pennant), billowing multi-tier curling snow wave front, lumpy katamari snow masses with
+ * 3-beat glacier cornice telegraph (crack -> powder vent & forward lean -> shear drop),
+ * billowing multi-tier curling snow wave front, lumpy katamari snow masses with
  * contact shadows + distinct diverted-safe state, and a slope-grounded runout powder fan!
  */
 export const AVALANCHE_VIEW: HazardView<Avalanche> = {
   follow(av) {
     const object = new THREE.Group();
 
-    // Stylized cracking snow-ridge slab + jagged fault lines + fluttering alpine avalanche pennant.
+    // Tall layered overhanging glacier cornice shelf + branching cyan fault lines + hazard pennant.
     const ridgeGroup = new THREE.Group();
-    const slab = part(CRACK_SLAB_GEO, 0xe8f6ff, { outline: 0.024, castShadow: true });
-    slab.scale.set(1.6, 0.65, 1.1);
-    slab.position.set(0, 0.25, -0.15);
-    const fissureMat = new THREE.MeshBasicMaterial({ color: 0x204d78 });
+    const shelfPivot = new THREE.Group();
+    const slabBase = part(CRACK_SLAB_GEO, 0x5c7f9e, { outline: 0.028, castShadow: true });
+    slabBase.scale.set(2.9, 1.55, 2.2);
+    slabBase.position.set(-0.35, 0.85, -0.35);
+    const slabTop = part(SNOW_LUMP, 0xf2fbff, { outline: 0.026, castShadow: true });
+    slabTop.scale.set(2.6, 1.05, 1.85);
+    slabTop.position.set(-0.08, 1.78, -0.2);
+    const lipOverhang = part(SNOW_LUMP, 0xe4f5ff, { outline: 0.02, castShadow: true });
+    lipOverhang.scale.set(1.8, 0.68, 1.55);
+    lipOverhang.position.set(1.15, 1.62, -0.15);
+    lipOverhang.rotation.z = -0.32;
+    const fissureMat = new THREE.MeshBasicMaterial({ color: 0x164a78 });
+    const fisGlowMat = new THREE.MeshBasicMaterial({ color: 0xc2f5ff, transparent: true, opacity: 0.85 });
     const fisA = new THREE.Mesh(FISSURE_GEO, fissureMat);
-    fisA.position.set(-0.22, 0.65, 0.35);
-    fisA.rotation.z = 0.42;
+    fisA.position.set(0.05, 1.25, 0.95);
+    fisA.rotation.z = 0.38;
     const fisB = new THREE.Mesh(FISSURE_GEO, fissureMat);
-    fisB.position.set(0.28, 0.58, 0.35);
-    fisB.rotation.z = -0.35;
-    const pole = part(POLE_GEO, 0x455a70, { outline: 0.016, castShadow: false });
-    pole.position.set(0.65, 0.88, -0.32);
-    pole.rotation.z = -0.08;
-    const pennant = part(PENNANT_GEO, 0xe63946, { outline: 0.015, emissive: 0x3b0b10, castShadow: false });
-    pennant.position.set(0.95, 1.52, -0.32);
+    fisB.position.set(0.55, 1.0, 0.95);
+    fisB.rotation.z = -0.32;
+    const fisC = new THREE.Mesh(FISSURE_GEO, fisGlowMat);
+    fisC.position.set(0.28, 1.15, 1.02);
+    fisC.rotation.z = 0.06;
+    const pole = part(POLE_GEO, 0x3b5068, { outline: 0.018, castShadow: false });
+    pole.position.set(0.82, 2.45, -0.32);
+    pole.rotation.z = -0.1;
+    const pennant = part(PENNANT_GEO, 0xe63946, { outline: 0.016, emissive: 0x3b0b10, castShadow: false });
+    pennant.position.set(1.22, 3.22, -0.32);
     pennant.rotation.z = -Math.PI / 2;
-    ridgeGroup.add(slab, fisA, fisB, pole, pennant);
+    shelfPivot.add(slabBase, slabTop, lipOverhang, fisA, fisB, fisC, pole, pennant);
+    ridgeGroup.add(shelfPivot);
+
+    // Pressurized powder puffs venting out of the spreading crack (Beat 2).
+    const ventMat = new THREE.MeshToonMaterial({
+      color: 0xeffaff,
+      emissive: 0x62b4d8,
+      emissiveIntensity: 0.25,
+      gradientMap: toonRamp,
+      transparent: true,
+      opacity: 0.8,
+      depthWrite: false,
+    });
+    const vents = Array.from({ length: VENT_PUFFS }, () => {
+      const m = new THREE.Mesh(CLOUD_GEO, ventMat);
+      m.visible = false;
+      ridgeGroup.add(m);
+      return m;
+    });
+    // Warning snow pebbles & icy chips tumbling off the cornice lip (Beat 1 -> 2).
+    const pebbles = Array.from({ length: PEBBLES }, (_, i) => {
+      const m = part(LUMP_GEO, i % 2 ? 0xd9f2ff : 0x6b8aa8, { outline: 0.016, castShadow: false });
+      m.visible = false;
+      ridgeGroup.add(m);
+      return m;
+    });
+    // Forward spindrift wind streaks shooting past the ridge during late telegraph.
+    const streakMat = new THREE.MeshBasicMaterial({
+      color: 0xe8f9ff,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+    const streaks = Array.from({ length: WIND_STREAKS }, () => {
+      const m = new THREE.Mesh(STREAK_GEO, streakMat);
+      m.visible = false;
+      ridgeGroup.add(m);
+      return m;
+    });
     ridgeGroup.visible = false;
     object.add(ridgeGroup);
 
@@ -123,12 +177,53 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
         ridgeGroup.position.set(toX(av.frontX), ridgeY - 0.14, 0);
         ridgeGroup.visible = av.state === 'telegraph';
         if (ridgeGroup.visible) {
-          const shake = Math.sin(t * 52) * 0.1 * av.telegraphProgress;
-          ridgeGroup.position.x += shake;
-          ridgeGroup.rotation.z = -ridgeSlope * 0.45;
-          fisA.scale.setScalar(0.75 + av.telegraphProgress * 0.65);
-          fisB.scale.setScalar(0.75 + av.telegraphProgress * 0.65);
-          pennant.rotation.y = Math.sin(t * 22) * 0.45;
+          const p = av.telegraphProgress;
+          const crackBeat = THREE.MathUtils.clamp(p / 0.4, 0, 1);
+          const ventBeat = THREE.MathUtils.clamp((p - 0.32) / 0.55, 0, 1);
+          const shearBeat = THREE.MathUtils.clamp((p - 0.76) / 0.24, 0, 1);
+          const shakeFreq = 34 + p * 36;
+          const shakeAmp = 0.05 + p * 0.16;
+          ridgeGroup.position.x += Math.sin(t * shakeFreq) * shakeAmp;
+          ridgeGroup.rotation.z = -ridgeSlope * 0.42;
+          // Beat 2->3: cornice leans forward ominously, then begins shearing downward into the wave.
+          shelfPivot.rotation.z = -(ventBeat * 0.22 + shearBeat * 0.28);
+          shelfPivot.position.set(shearBeat * 0.65, -shearBeat * 0.85, 0);
+          fisA.scale.set(0.7 + crackBeat * 0.85, 0.45 + crackBeat * 0.95, 1);
+          fisB.scale.set(0.65 + crackBeat * 0.9, 0.4 + crackBeat * 0.9, 1);
+          fisC.scale.set(0.5 + ventBeat * 1.4, 0.35 + crackBeat * 1.15, 1);
+          fisGlowMat.opacity = 0.3 + ventBeat * 0.7;
+          pennant.rotation.y = Math.sin(t * (20 + p * 22)) * (0.35 + p * 0.45);
+          // Venting powder jets hissing out of the fissure.
+          vents.forEach((v, i) => {
+            v.visible = ventBeat > 0.02;
+            if (!v.visible) return;
+            const u = (ventBeat * 1.65 + i / VENT_PUFFS) % 1;
+            const sc = (0.35 + u * 0.95) * (1 - u * 0.35) * Math.min(1, ventBeat * 1.6);
+            v.position.set(0.35 + u * (1.8 + (i % 3) * 0.8), 1.05 + u * (1.5 + (i % 2) * 0.75) - u * u * 0.4, 0.6 + (i % 2 ? 0.35 : -0.15));
+            v.scale.set(sc * 1.15, sc * 0.9, sc);
+            v.rotation.z = -t * 2.5 + i;
+          });
+          // Tumbling warning pebbles spilling off the cornice lip ahead of the release.
+          pebbles.forEach((pb, i) => {
+            const u = Math.max(0, (p * 1.45 - i * 0.14) % 1);
+            pb.visible = p > i * 0.1;
+            if (!pb.visible) return;
+            const sc = (0.28 + (i % 3) * 0.14) * (1 - u * 0.45);
+            pb.position.set(1.2 + u * (2.6 + i * 0.4), 1.55 + u * 0.4 - u * u * 3.1, 0.45 + (i % 2 - 0.5) * 0.5);
+            pb.scale.setScalar(sc);
+            pb.rotation.set(t * 4 + i, t * 2, -t * 6);
+          });
+          // Wind-pressure spindrift streaks whipping past Gary during late telegraph.
+          streaks.forEach((st, i) => {
+            st.visible = ventBeat > 0.12;
+            if (!st.visible) return;
+            const u = (t * 2.4 + i / WIND_STREAKS) % 1;
+            st.position.set(1.5 + u * 9.5, 0.65 + (i % 3) * 0.75 + Math.sin(u * Math.PI) * 0.25, 0.35 + (i % 2) * 0.45);
+            st.scale.set(1.4 + ventBeat * 2.2, 0.8 + (i % 2) * 0.3, 1);
+            st.rotation.z = -ridgeSlope * 0.35;
+          });
+          ventMat.opacity = Math.min(0.85, ventBeat * 0.9);
+          streakMat.opacity = ventBeat * 0.58;
         }
 
         const runoutY = toY(sim.terrain.heightAt(av.def.runoutX));
@@ -148,10 +243,13 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
         }
 
         const flowing = av.state === 'flowing';
+        const emerge = flowing && Number.isFinite(av.flowStartedAt)
+          ? THREE.MathUtils.smoothstep((sim.now - av.flowStartedAt) / 1000, 0, 0.45)
+          : 1;
         frontGroup.visible = flowing || dissipating;
         if (frontGroup.visible) {
           const diss = dissipating ? Math.min(1, Math.max(0, dissAge / 1.9)) : 0;
-          const fade = 1 - diss * diss;
+          const fade = (1 - diss * diss) * (0.25 + 0.75 * emerge);
           const surgeU = dissipating ? 2.4 * (1 - Math.exp(-dissAge * 2.0)) : 0;
           const fx = toX(av.frontX) + surgeU;
           const energy = Math.min(1, Math.max(0.25, av.frontSpeed / 4.2)) * fade;
@@ -163,9 +261,9 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
             const back = (isCrest ? i * 0.68 : (i - 3.5) * 0.92) * (1 + diss * 0.55);
             const px = fx - back;
             const groundH = toY(av.flowY(av.frontX - back * 40));
-            const baseLift = isCrest ? 0.52 + (i % 2) * 0.36 : 1.35 + (i % 3) * 0.42;
+            const baseLift = (isCrest ? 0.52 + (i % 2) * 0.36 : 1.35 + (i % 3) * 0.42) * emerge;
             const lift = isCrest ? baseLift * (1 - diss * 0.72) : baseLift + diss * 1.15;
-            const swell = (isCrest ? 0.92 : 1.18) * (0.85 + 0.25 * Math.sin(t * 12 * (1 - diss * 0.6) + i * 1.5)) * (0.72 + 0.42 * energy) * (1 + diss * 0.32);
+            const swell = (isCrest ? 0.92 : 1.18) * (0.85 + 0.25 * Math.sin(t * 12 * (1 - diss * 0.6) + i * 1.5)) * (0.72 + 0.42 * energy) * (1 + diss * 0.32) * (0.4 + 0.6 * emerge);
             p.position.set(px, groundH + lift, isCrest ? -0.18 - (i % 2) * 0.28 : -0.55 - (i % 2) * 0.35);
             p.scale.set(swell * (1.18 + diss * 0.5), swell * Math.max(0.15, 0.88 - diss * 0.45), swell);
             p.rotation.z = -t * (3.8 + i * 0.35) * (1 - diss * 0.7);
@@ -211,6 +309,9 @@ export const AVALANCHE_VIEW: HazardView<Avalanche> = {
       },
       dispose() {
         fissureMat.dispose();
+        fisGlowMat.dispose();
+        ventMat.dispose();
+        streakMat.dispose();
         frontMat.dispose();
         sprayMat.dispose();
         for (const slot of massSlots) slot.mat.dispose();

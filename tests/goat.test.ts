@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Goat } from '../src/sim/hazards';
-import type { ChasmDef, GoatDef, IceZoneDef, LevelDef, Pt } from '../src/sim/level';
+import { buildLevel, type ChasmDef, type GoatDef, type IceZoneDef, type LevelDef, type Pt } from '../src/sim/level';
 import { LINES } from '../src/sim/lines';
 import { Sim } from '../src/sim/sim';
 import { GaryAnimation } from '../src/render/gary-animation';
@@ -248,7 +248,8 @@ test('a direct Sky Boulder hit on a goat emits boulderLanded once, pops the goat
 });
 
 test('a goat at a chasm edge does not loop frozen in windup and trots cleanly back to its ledge', () => {
-  const sim = new Sim({ levelId: 'mt-blunder', startX: 2090, seed: SEED });
+  const def = buildLevel('mt-blunder');
+  const sim = new Sim({ levelId: 'mt-blunder', startX: def.goats![0].x - 100, seed: SEED });
   const goat = sim.hazardsOf(Goat)[0];
   let windupCues = 0;
   let butted = false;

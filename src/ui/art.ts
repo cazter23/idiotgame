@@ -183,6 +183,20 @@ const POSTER_THEMES: Record<MountainPosterTheme, PosterTheme> = {
       <path stroke="none" fill="#b46c3d" d="M192 42L330 172H214Z"/>
       <path fill="#ffe066" d="M164 68L192 42L220 68L192 75Z"/>`,
   },
+  celestial: {
+    skyTop: '#1c2f78',
+    skyBottom: '#fff2b2',
+    ridge: '#c6d6fa',
+    ground: '#fffaf0',
+    pine: '#e8be4a',
+    pineCap: '#fff8d6',
+    emblem: `<circle r="30" fill="#fff07a"/>
+      <circle r="40" fill="none" stroke="#ffe46b" stroke-width="3.5" stroke-dasharray="8 6"/>
+      <ellipse cx="0" cy="-2" rx="22" ry="7" fill="none" stroke="#fffdf5" stroke-width="3"/>`,
+    peak: `<path fill="#faf7ef" d="M56 170L132 96H252L330 172Z"/>
+      <path fill="#f2c952" d="M132 96L192 44L252 96Z"/>
+      <path stroke="none" fill="#d8dff2" d="M192 44L252 96L328 170H210Z"/>`,
+  },
 };
 
 /** A little trail poster for each mountain, with the same summit pennant. */

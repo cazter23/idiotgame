@@ -2,11 +2,13 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import Matter from 'matter-js';
+import { Sim } from '../src/sim/sim';
 import { RollingBoulder } from '../src/sim/hazards';
-import { mountain, run, ticks } from './helpers';
+import { makeTestLevel, mountain, run, ticks } from './helpers';
 
 test('no boulders come down on Gary once he is past the top of a boulder slope', () => {
-  const zone = mountain().level.boulderZones[0];
+  const zones = mountain().level.boulderZones;
+  const zone = zones[zones.length - 1];
   const sim = mountain(zone.spawn.x - 60);
   const events = run(sim, 8);
   assert.ok(!events.some((e) => e.type === 'message' && /Rumbling/.test(e.text)), 'no rumbling up here');
@@ -151,7 +153,19 @@ test('a strong gust can blow a rolling boulder back up the hill', () => {
 });
 
 test('a boulder you blew back up the hill does not restart fascination, but stays physically dangerous with an incoming cue', () => {
-  const sim = mountain(3100);
+  const sim = new Sim({
+    seed: 1,
+    level: makeTestLevel({
+      surface: [
+        { x: -100, y: 800 },
+        { x: 200, y: 800 },
+        { x: 1000, y: 480 },
+        { x: 1300, y: 480 },
+      ],
+      start: { x: 220, y: 770 },
+      boulderZones: [{ fromX: 200, toX: 900, spawn: { x: 960, y: 492 }, minGapMs: 5000, maxGapMs: 6000, maxSpawns: 1 }],
+    }),
+  });
   run(sim, 15, (s) => s.gary.target?.kind === 'boulder');
   const g = sim.gary;
   const b = g.target as RollingBoulder;
@@ -171,6 +185,85 @@ test('a boulder you blew back up the hill does not restart fascination, but stay
   });
   assert.equal(retargeted, false, 'deflected boulder must not replay the fascination joke');
   assert.equal(threatenedOrAlerted || !g.alive, true, 'returning boulder must remain physically dangerous with an incoming cue');
+});
+
+test('boulderCatches settles a rolling boulder in the gravel pocket so it crumbles naturally', () => {
+  const sim = new Sim({
+    seed: 1,
+    level: makeTestLevel({
+      surface: [
+        { x: -100, y: 800 },
+        { x: 300, y: 800 },
+        { x: 420, y: 814 },
+        { x: 520, y: 810 },
+        { x: 900, y: 650 },
+        { x: 1100, y: 650 },
+      ],
+      start: { x: 0, y: 770 },
+      boulderCatches: [{ x1: 360, x2: 520 }],
+    }),
+  });
+  const b = new RollingBoulder(sim, 880, 634, 24, false);
+  sim.addHazard(b);
+  let minX = 880;
+  run(sim, 10, () => {
+    if (!b.removed && b.x < minX) minX = b.x;
+    return b.removed;
+  });
+  assert.equal(b.removed, true, 'boulder should slow to rest and crumble inside the catch pocket');
+  assert.ok(minX >= 340, `expected boulder to settle in catch pocket (>= 340), rolled to ${minX.toFixed(0)}`);
+});
+
+test('boulder pillar block and sky-rock smash emit semantic hazardCounter events', () => {
+  // 1) Pillar block emits hazardCounter with power=earth
+  const s1 = new Sim({
+    seed: 1,
+    level: makeTestLevel({
+      surface: [
+        { x: -100, y: 800 },
+        { x: 200, y: 800 },
+        { x: 900, y: 520 },
+        { x: 1100, y: 520 },
+      ],
+      start: { x: 220, y: 770 },
+    }),
+  });
+  s1.powers.raiseEarth(420, s1.terrain.heightAt(420) - 65);
+  const b1 = new RollingBoulder(s1, 760, s1.terrain.heightAt(760) - 24, 24, false);
+  s1.addHazard(b1);
+  let earthCounter = false;
+  run(s1, 6, (_s, ev) => {
+    if (ev.some((e) => e.type === 'hazardCounter' && e.hazard === 'boulder' && e.power === 'earth')) {
+      earthCounter = true;
+      return true;
+    }
+    return false;
+  });
+  assert.equal(earthCounter, true, 'expected hazardCounter(earth) when boulder hits pillar');
+
+  // 2) Sky-rock interception emits hazardCounter with power=boulder
+  const s2 = new Sim({
+    seed: 1,
+    level: makeTestLevel({
+      surface: [
+        { x: -100, y: 800 },
+        { x: 900, y: 800 },
+      ],
+      start: { x: 100, y: 770 },
+    }),
+  });
+  const b2 = new RollingBoulder(s2, 500, 774, 24, false);
+  s2.addHazard(b2);
+  s2.powers.dropBoulder(500);
+  let boulderCounter = false;
+  run(s2, 3, (_s, ev) => {
+    if (ev.some((e) => e.type === 'hazardCounter' && e.hazard === 'boulder' && e.power === 'boulder')) {
+      boulderCounter = true;
+      return true;
+    }
+    return false;
+  });
+  assert.equal(boulderCounter, true, 'expected hazardCounter(boulder) when sky rock smashes natural boulder');
 });
 
 test('boulder cull threshold follows terrain depth rather than a hardcoded y = 3600', () => {

@@ -22,6 +22,7 @@ const STYLE_COLORS = {
   counterweight: { deck: 0xd8a264, trim: 0x9b6232, glyph: 0xf4c44e, weight: 0x7b563c },
   gondola: { deck: 0xc93b34, trim: 0x2f3b4d, glyph: 0xf8e7c4, weight: 0x526175 },
   basalt: { deck: 0x4b424d, trim: 0x2e2830, glyph: 0xff7b28, weight: 0x3a323c },
+  cloudLift: { deck: 0xfaf7ef, trim: 0xe6b94c, glyph: 0x72e8ff, weight: 0xd8b058 },
 } as const;
 
 /**

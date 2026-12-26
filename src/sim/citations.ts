@@ -48,6 +48,8 @@ export type CitationId =
   | 'wipeout-legend'
   | 'sizzle-survivor'
   | 'mirage-survivor'
+  | 'audacity-survivor'
+  | 'executive-clearance'
   | 'osha-compliant'
   | 'waiver-signed'
   | 'field-scientist'
@@ -444,6 +446,8 @@ const DEATH_KINDS: readonly DeathKind[] = [
   'quicksunk',
   'scorched',
   'gonged',
+  'stamped',
+  'flared',
 ];
 
 export const CITATIONS: readonly CitationDef[] = [
@@ -453,6 +457,7 @@ export const CITATIONS: readonly CitationDef[] = [
   { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-wipeout' },
   { id: 'sizzle-survivor', title: 'Sizzle Survivor', pillar: 'expedition', description: 'Summit Mt. Sizzle in any non-tainted mode.', rewardStars: 55, targetCount: 1, levelId: 'mt-sizzle' },
   { id: 'mirage-survivor', title: 'Mirage Survivor', pillar: 'expedition', description: 'Summit Mt. Mirage in any non-tainted mode.', rewardStars: 65, targetCount: 1, levelId: 'mt-mirage' },
+  { id: 'audacity-survivor', title: 'Executive Ascension', pillar: 'expedition', description: 'Summit Mt. Audacity in any non-tainted mode.', rewardStars: 90, targetCount: 1, levelId: 'mt-audacity' },
   { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 80, targetCount: 1 },
   { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 85, targetCount: 3 },
   // Combo & Skill Mastery (9)
@@ -467,6 +472,7 @@ export const CITATIONS: readonly CitationDef[] = [
   { id: 'combo-artist', title: 'Combo Artist', pillar: 'combo', description: 'Trigger 30 total synergies across your career.', rewardStars: 85, targetCount: 30 },
   { id: 'slingshot-ace', title: 'Airborne HR Policy', pillar: 'combo', description: 'Land 10 Slingshot or Trapeze synergies with Halo Tether.', rewardStars: 55, targetCount: 10 },
   { id: 'thermal-specialist', title: 'Thermal Hazard Specialist', pillar: 'combo', description: 'Trigger 6 Meteor Catch or Jawbreaker synergies on volcanic climbs.', rewardStars: 65, targetCount: 6 },
+  { id: 'executive-clearance', title: 'Executive Clearance', pillar: 'combo', description: 'Trigger all 4 celestial synergies (Paper Jam, Express Mail, Halo Hop, Sunscreen).', rewardStars: 100, targetCount: 4 },
   // Comedy & Chaos (3)
   { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary deaths.', rewardStars: 70, targetCount: 7 },
   { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: `Witness all ${DEATH_KINDS.length} unique kinds of Gary deaths.`, rewardStars: 115, targetCount: DEATH_KINDS.length },
@@ -549,6 +555,8 @@ export interface CareerState {
   progressionMigrated: boolean;
   /** One-time gate marking legacy 8-rank claimedRanks [5, 6, 7] -> [6, 7, 8] remap for Mt. Mirage. */
   mirageRankMigrated: boolean;
+  /** One-time gate marking legacy 9-rank claimedRanks [6, 7, 8] -> [7, 8, 9] remap for Mt. Audacity. */
+  audacityRankMigrated: boolean;
   /** Mountains whose one-time First Clear star bonus has been paid. */
   firstClearsPaid: string[];
   /** Per-mountain Official Sprint medal tiers whose one-time star bonus has been paid. */
@@ -648,6 +656,7 @@ const SUMMIT_BASE_STARS: Record<string, number> = {
   'mt-wipeout': 60,
   'mt-sizzle': 65,
   'mt-mirage': 70,
+  'mt-audacity': 85,
 };
 const FALLBACK_SUMMIT_STARS = 35;
 const FIRST_CLEAR_BONUS = 30;
@@ -773,6 +782,7 @@ export function emptyCareerState(): CareerState {
     progressionUnlockedAll: false,
     progressionMigrated: true,
     mirageRankMigrated: true,
+    audacityRankMigrated: true,
     firstClearsPaid: [],
     claimedMedalTiers: {},
     v2Migrated: true,
@@ -1279,6 +1289,13 @@ export function citationProgress(
         current = unlocked ? target : Math.min(target, state.volcanicSynergies);
         label = `${current} / ${target} thermal combos`;
         break;
+      case 'executive-clearance': {
+        const celestial: readonly SynergyKind[] = ['paperJam', 'expressMail', 'haloHop', 'sunscreen'];
+        const count = celestial.filter((k) => state.synergiesSeen.includes(k)).length;
+        current = unlocked ? target : Math.min(target, count);
+        label = `${current} / ${target} celestial`;
+        break;
+      }
       case 'hr-incident-report':
       case 'full-medical-chart':
         current = unlocked ? target : Math.min(target, state.deathKindsSeen.length);
@@ -1357,6 +1374,9 @@ export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpd
       if (totalSynergies >= 30) candidates.push('combo-artist');
       if (tetherSynergies >= 10) candidates.push('slingshot-ace');
       if (volcanicSynergies >= 6) candidates.push('thermal-specialist');
+      if ((['paperJam', 'expressMail', 'haloHop', 'sunscreen'] as const).every((k) => synergiesSeen.includes(k))) {
+        candidates.push('executive-clearance');
+      }
       break;
     }
     case 'devotion': {
@@ -1578,14 +1598,19 @@ export function parseCareerState(raw: string | null): CareerState {
     const isV2 = saved.version === 2 && saved.v2Migrated === true;
     const isProgressionMigrated = saved.progressionMigrated === true;
     const isMirageRankMigrated = saved.mirageRankMigrated === true;
+    const isAudacityRankMigrated = saved.audacityRankMigrated === true;
     // Existing saves start cleanly at R0 so players experience the full unlock arc & promotion bonuses fresh.
-    // Already-migrated saves keep campaignClears intact and remap legacy prestige ranks [5, 6, 7] -> [6, 7, 8].
+    // Already-migrated saves keep campaignClears intact and remap legacy prestige ranks cleanly across Case #005 & #006.
     const campaignClears = isProgressionMigrated ? validIds(saved.campaignClears, mountainIds) : [];
     const rawClaimedRanks = isProgressionMigrated ? validRankNumbers(saved.claimedRanks) : [];
-    const claimedRanks =
+    const afterMirage =
       isProgressionMigrated && !isMirageRankMigrated
         ? unique(rawClaimedRanks.map((r) => (r >= 5 && r <= 7 ? r + 1 : r))).sort((a, b) => a - b)
         : rawClaimedRanks;
+    const claimedRanks =
+      isProgressionMigrated && !isAudacityRankMigrated
+        ? unique(afterMirage.map((r) => (r >= 6 && r <= 8 ? r + 1 : r))).sort((a, b) => a - b)
+        : afterMirage;
     const seenPowerHints = isProgressionMigrated ? validIds(saved.seenPowerHints, ALL_SPOT_POWERS) : [];
     const progressionUnlockedAll = isProgressionMigrated && saved.progressionUnlockedAll === true;
 
@@ -1646,6 +1671,7 @@ export function parseCareerState(raw: string | null): CareerState {
       progressionUnlockedAll,
       progressionMigrated: true,
       mirageRankMigrated: true,
+      audacityRankMigrated: true,
       firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
       claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
       totalDeaths: Math.max(nonNegInt(saved.totalDeaths, 0), deathKindsSeen.length),

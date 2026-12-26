@@ -60,7 +60,7 @@ export const resort = {
   bears: [],
   avalancheScenery: [12680, 12880, 13780, 13960, 16040],
   fences: [760, 1080, 4380, 15540],
-  huts: [4700, 4930, 5160, 15880, 16100],
+  huts: [4700, 4930, 5160, 15740, 16100],
   rocks: [2240],
   branches: [],
   trees: [1620],
@@ -194,7 +194,7 @@ export function buildResort(entry: LevelEntry): LevelDef {
     boulderZones: [],
     storms: [],
     fallingTrees: [],
-    crumbleBridges: [{ x1: bridgeGapX, x2: 13440, y: 3720, collapseMs: 650 }],
+    crumbleBridges: [{ x1: bridgeGapX, x2: 13440, y: 3720, collapseMs: 650, style: 'alpine' }],
     avalanches: [{ triggerX: 12460, ridgeX: 12260, runoutX: 16900, speed: 7.4, massCount: 4 }],
     cornices: [],
     geysers: [17240, 17820].map((x, i) => ({

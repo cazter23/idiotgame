@@ -79,9 +79,17 @@ export class Pond implements Hazard {
     const g = this.ctx.gary;
     if (g.state === 'dead' || g.inRespawnProtection(now)) return;
     if (!this.contains(g.x, g.y)) return;
+    const v = g.body.velocity;
+    // High-speed momentum entry skims across the pond surface like a flat stone instead of stalling in water drag.
+    if (!g.diving && v.x >= POND.skimSpeed && g.y <= this.def.surfaceY + 14) {
+      Matter.Body.setVelocity(g.body, {
+        x: v.x * POND.skimDragX,
+        y: Math.min(v.y * 0.5, -0.45),
+      });
+      return;
+    }
     g.inWater = true;
     if (now < g.waterGraceUntil) return;
-    const v = g.body.velocity;
     const vx = v.x * POND.dragX;
     let vy = v.y * POND.dragY;
     if (this.alluring(now) && g.diving && g.target === this) {

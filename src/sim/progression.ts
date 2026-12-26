@@ -16,6 +16,7 @@ export type HrRankId =
   | 'senior-guardian'
   | 'field-director'
   | 'temporal-auditor'
+  | 'celestial-executive'
   | 'regional-overseer'
   | 'archangel-of-logistics'
   | 'chief-miracle-officer';
@@ -67,7 +68,14 @@ export interface NextRankProgress {
 }
 
 /** Sequential campaign Case File order aligned with LEVELS. */
-export const CAMPAIGN_ORDER: readonly string[] = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'];
+export const CAMPAIGN_ORDER: readonly string[] = [
+  'tutorial',
+  'mt-blunder',
+  'mt-wipeout',
+  'mt-sizzle',
+  'mt-mirage',
+  'mt-audacity',
+];
 
 /** Spot powers locked behind campaign milestones (starter kit gust/earth/boulder are always unlocked). */
 export const POWER_UNLOCK_BY_LEVEL: Partial<Record<SpotPowerKind, PowerUnlockDef>> = {
@@ -145,45 +153,57 @@ export const HR_RANKS: readonly HrRankDef[] = [
     promoBonusStars: 90,
     requirementSummary: 'Clear Case #005 (Mt. Mirage)',
     requiredClearLevelId: 'mt-mirage',
-    unlocksLevelId: null,
+    unlocksLevelId: 'mt-audacity',
     unlocksPower: null,
     unlocksSprintLevelId: 'mt-mirage',
   },
   {
     rank: 6,
-    id: 'regional-overseer',
-    title: 'Regional Overseer',
+    id: 'celestial-executive',
+    title: 'Celestial Executive',
     payGradeMultiplier: 1.6,
     promoBonusStars: 110,
-    requirementSummary: 'Bronze+ Sprint on all 5 peaks or 11 Citations',
-    requiredSprintMedal: 'bronze',
-    requiredCitations: 11,
+    requirementSummary: 'Clear Case #006 (Mt. Audacity)',
+    requiredClearLevelId: 'mt-audacity',
     unlocksLevelId: null,
     unlocksPower: null,
-    unlocksSprintLevelId: null,
+    unlocksSprintLevelId: 'mt-audacity',
   },
   {
     rank: 7,
-    id: 'archangel-of-logistics',
-    title: 'Archangel of Logistics',
+    id: 'regional-overseer',
+    title: 'Regional Overseer',
     payGradeMultiplier: 1.7,
-    promoBonusStars: 140,
-    requirementSummary: 'Gold+ Sprint on all 5 peaks or 17 Citations',
-    requiredSprintMedal: 'gold',
-    requiredCitations: 17,
+    promoBonusStars: 125,
+    requirementSummary: 'Bronze+ Sprint on all 6 peaks or 12 Citations',
+    requiredSprintMedal: 'bronze',
+    requiredCitations: 12,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,
   },
   {
     rank: 8,
+    id: 'archangel-of-logistics',
+    title: 'Archangel of Logistics',
+    payGradeMultiplier: 1.8,
+    promoBonusStars: 150,
+    requirementSummary: 'Gold+ Sprint on all 6 peaks or 18 Citations',
+    requiredSprintMedal: 'gold',
+    requiredCitations: 18,
+    unlocksLevelId: null,
+    unlocksPower: null,
+    unlocksSprintLevelId: null,
+  },
+  {
+    rank: 9,
     id: 'chief-miracle-officer',
     title: 'Chief Miracle Officer',
-    payGradeMultiplier: 1.85,
-    promoBonusStars: 200,
-    requirementSummary: 'Deity Sprint on all 5 peaks or 23 Citations',
+    payGradeMultiplier: 1.95,
+    promoBonusStars: 220,
+    requirementSummary: 'Deity Sprint on all 6 peaks or 25 Citations',
     requiredSprintMedal: 'deity',
-    requiredCitations: 23,
+    requiredCitations: 25,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,

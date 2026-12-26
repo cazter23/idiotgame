@@ -11,6 +11,7 @@ const ROOT_GEO = new THREE.CylinderGeometry(0.11, 0.18, 0.72, 6);
 const TRUNK_GEO = new THREE.CylinderGeometry(0.22, 0.37, 1, 9);
 const BARK_RING_GEO = new THREE.TorusGeometry(0.32, 0.06, 6, 10);
 const WEDGE_GEO = new THREE.ConeGeometry(0.36, 0.42, 4);
+const LEVER_ROOT_GEO = new THREE.BoxGeometry(0.95, 0.16, 0.46);
 const BOUGH_GEO = new THREE.DodecahedronGeometry(0.95, 0);
 const TOP_CONE_GEO = new THREE.ConeGeometry(0.95, 1.55, 7);
 
@@ -19,11 +20,12 @@ const TOP_CONE_GEO = new THREE.ConeGeometry(0.95, 1.55, 7);
  * Pivot height strictly matches `TREE_PIVOT_OFFSET_PX` so Gary walks flush on the resting timber bridge!
  */
 export const FALLING_TREE_VIEW: HazardView<FallingTree> = {
-  follow(tree) {
+  follow(tree, biomes) {
     const object = new THREE.Group();
     const hUnit = toLen(tree.height);
     const pivotY = toLen(TREE_PIVOT_OFFSET_PX);
     const thickScale = toLen(TREE.thickness) / 0.58;
+    const isRidge = biomes?.at(tree.x) === 'ridge';
 
     // Deeply rooted stump skirt extending -0.62u underground so downhill edges never float on slopes.
     const stumpGroup = new THREE.Group();
@@ -59,24 +61,37 @@ export const FALLING_TREE_VIEW: HazardView<FallingTree> = {
     const pivot = new THREE.Group();
     pivot.position.set(0, pivotY, 0);
 
-    const trunk = part(TRUNK_GEO, 0x7d4e2d, { outline: 0.025, castShadow: true });
-    trunk.scale.set(thickScale, hUnit, thickScale);
-    trunk.position.y = hUnit * 0.5;
+    // Trunk terminates cleanly inside the foliage crown (0.78 * hUnit) so it never pokes through the pine tip!
+    const trunkH = hUnit * 0.78;
+    const trunk = part(TRUNK_GEO, isRidge ? 0x674736 : 0x7d4e2d, { outline: 0.025, castShadow: true });
+    trunk.scale.set(thickScale, trunkH, thickScale);
+    trunk.position.y = trunkH * 0.5;
     pivot.add(trunk);
 
-    // Flared butt-root collar near the hinge (signals the rising seesaw end naturally without a floating box).
+    // Flared butt-root collar + levered seesaw root spur opposite the fall side (signals the catapult end!).
     const collar = part(BARK_RING_GEO, 0x6a4124, { outline: 0.016, castShadow: false });
     collar.rotation.x = Math.PI / 2;
     collar.scale.set(thickScale * 1.25, thickScale * 1.15, 1.35);
     collar.position.y = 0.1;
     pivot.add(collar);
 
-    // Layered storybook autumn foliage clusters (warm amber, burnt orange, russet red) matching canopy crush width.
-    const crownTiers: [number, number, number, number][] = [
-      [0.64, 1.12, 0.82, 0xd45b2a],
-      [0.77, 0.96, 0.85, 0xe8862e],
-      [0.89, 0.78, 0.8, 0xc74428],
-    ];
+    const leverRoot = part(LEVER_ROOT_GEO, 0x8f5b34, { outline: 0.015, castShadow: false });
+    leverRoot.position.set(-tree.fallDir * 0.55, -0.04, 0);
+    leverRoot.rotation.z = tree.fallDir * 0.14;
+    pivot.add(leverRoot);
+
+    // Layered storybook foliage clusters (warm autumn amber/orange in lowlands, frosted russet-slate on the ridge).
+    const crownTiers: [number, number, number, number][] = isRidge
+      ? [
+          [0.64, 1.12, 0.82, 0x8b5649],
+          [0.77, 0.96, 0.85, 0xb5794d],
+          [0.89, 0.78, 0.82, 0xcad6e4],
+        ]
+      : [
+          [0.64, 1.12, 0.82, 0xd45b2a],
+          [0.77, 0.96, 0.85, 0xe8862e],
+          [0.89, 0.78, 0.82, 0xc74428],
+        ];
     for (let i = 0; i < crownTiers.length; i++) {
       const [frac, rx, ry, col] = crownTiers[i];
       const cluster = part(i === 2 ? TOP_CONE_GEO : BOUGH_GEO, col, { outline: 0.022, castShadow: true });
@@ -97,6 +112,8 @@ export const FALLING_TREE_VIEW: HazardView<FallingTree> = {
         notch.visible = tree.state !== 'resting';
         notch.position.x = tree.fallDir * 0.22;
         notch.rotation.z = tree.fallDir * Math.PI * 0.5;
+        leverRoot.position.x = -tree.fallDir * 0.55;
+        leverRoot.rotation.z = tree.fallDir * 0.14;
         if (tree.state === 'groaning') {
           const pulse = 1 + 0.35 * Math.sin(t * 28) * tree.groanProgress;
           notch.scale.set(pulse, 0.9 + 0.55 * tree.groanProgress, pulse);

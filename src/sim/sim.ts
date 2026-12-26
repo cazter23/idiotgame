@@ -1,3 +1,5 @@
+import { BlunderRun } from './blunder';
+import { SunnyRun } from './sunny';
 import { WinterRun } from './winter';
 import Matter from 'matter-js';
 import { BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
@@ -7,6 +9,7 @@ import { Gary, type DeathKind, type SpeechCue } from './gary';
 import {
   HAZARD_TYPES,
   RollingBoulder,
+  StarlightDome,
   skyRock,
   type Ctx,
   type Hazard,
@@ -77,6 +80,23 @@ export type { SynergyKind } from './synergies';
 /** How Gary touched the sun during the summit climax. */
 export type SunBoopStyle = 'highFive' | 'cosmicDunk' | 'sunBonk' | 'superBoop';
 export type SummitGagKind = 'moonBounce' | 'sunLasso' | 'podiumLaunch' | 'goldenPinball';
+export type ResortBeatKind =
+  | 'sledMount'
+  | 'ravineLaunch'
+  | 'hutSmash'
+  | 'ballCrack'
+  | 'floeBreak'
+  | 'submerge'
+  | 'chairMount'
+  | 'chairSnap'
+  | 'chairSave'
+  | 'flipLaunch'
+  | 'flipStomp'
+  | 'flipFlub'
+  | 'avalancheStart'
+  | 'bridgeLaunch'
+  | 'riverBreak'
+  | 'finishGate';
 
 /** Things that happened this tick, for the renderer, HUD and audio. */
 export type SimEvent =
@@ -99,6 +119,8 @@ export type SimEvent =
   | { type: 'lightning'; x: number; y: number; hitGary: boolean }
   /** The corpse vanishes in a puff when Gary respawns. */
   | { type: 'poof'; x: number; y: number }
+  /** A natural rolling boulder just dropped out of an uphill rock chute. */
+  | { type: 'boulderSpawn'; x: number; y: number; r: number }
   /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
   | { type: 'boulderSmash'; x: number; y: number; r: number }
   /** A mountain goat headbutted Gary or bonked itself dizzy on a pillar/boulder. */
@@ -109,6 +131,16 @@ export type SimEvent =
   | { type: 'hiveKnock'; x: number; y: number }
   /** A hazard changed state in a way that triggers a one-shot audio/visual cue. */
   | { type: 'hazardCue'; kind: 'bearSpook' | 'goatWindup' | 'goatDaze' | 'stormScatter'; x: number; y: number }
+  /** A player power directly countered a hazard (used for truthful tutorial feedback & analytics). */
+  | {
+      type: 'hazardCounter';
+      hazard: HazardKind;
+      hazardId: number;
+      power: PowerKind;
+      outcome: 'block' | 'ricochet' | 'smash' | 'bullseye' | 'spook' | 'scatter' | 'rod';
+      x: number;
+      y: number;
+    }
   /** A god power entered a lifecycle phase (sky rock summon windup, pillar sinking). */
   | { type: 'powerCue'; kind: 'boulderSummon' | 'pillarSink'; x: number; y: number }
   /** Gary transitioned state or triggered a physical cue (notice, obsess, dazed, hop, souvenir pop). */
@@ -192,6 +224,8 @@ export type SimEvent =
   | { type: 'mushroomBounce'; x: number; y: number }
   /** Gary landed softly in a deep snow Powder Drift cushion. */
   | { type: 'powderLand'; x: number; y: number }
+  /** Theatrical Mt. Wipeout beat cue for camera, FX, aurora, and layered audio. */
+  | { type: 'resortBeat'; kind: ResortBeatKind; x: number; y: number; intensity?: number }
   /** Gary walked blindly into a Dust Devil and got flung backward. */
   | { type: 'dustFling'; x: number; y: number }
   /** A snowy ridge cracked to telegraph an incoming Avalanche. */
@@ -207,7 +241,31 @@ export type SimEvent =
   /** A weakened tree began groaning before tipping. */
   | { type: 'treeGroan'; x: number; y: number }
   /** A falling tree slammed into place (clearing actors or forming a bridge). */
-  | { type: 'treeFall'; x: number; y: number; cleared: number };
+  | { type: 'treeFall'; x: number; y: number; cleared: number }
+  /** A Cosmic Rubber Stamp slammed onto the marble floor (or bounced off Nimbus). */
+  | { type: 'stampSlam'; x: number; y: number; bounced: boolean }
+  /** An Earth Pillar jammed a Cosmic Rubber Stamp open (Paper Jam). */
+  | { type: 'stampJam'; x: number; y: number }
+  /** Gary clung desperately to a Pneumatic Soul-Tube rim. */
+  | { type: 'tubeCling'; x: number; y: number }
+  /** Gary (or a loose boulder) zipped through a Pneumatic Soul-Tube pipe. */
+  | { type: 'tubeZip'; x: number; y: number; route: 'reject' | 'express' }
+  /** A Pneumatic Soul-Tube Brass Diverter flipped between REJECT and EXPRESS UP. */
+  | { type: 'tubeFlip'; x: number; y: number; route: 'reject' | 'express' }
+  /** A Winged Hall Monitor blew its whistle to evict Gary. */
+  | { type: 'monitorWhistle'; x: number; y: number }
+  /** A Winged Hall Monitor punted Gary backward with its velvet rope. */
+  | { type: 'monitorPunt'; x: number; y: number }
+  /** A Winged Hall Monitor got bonked dizzy with a spinning halo. */
+  | { type: 'monitorDaze'; x: number; y: number }
+  /** Gary drifted into a Zero-G Starlight Dome. */
+  | { type: 'zeroGEnter'; x: number; y: number }
+  /** A Nervous Sun Flare began glowing its floor sigil telegraph. */
+  | { type: 'flareTelegraph'; x: number; y: number }
+  /** A Nervous Sun Flare erupted downward from the sky. */
+  | { type: 'flareErupt'; x: number; y: number }
+  /** A Sky Boulder superheated inside an active Nervous Sun Flare. */
+  | { type: 'flareSuperheat'; x: number; y: number };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -244,6 +302,8 @@ export class Sim implements Ctx {
   readonly engine: Matter.Engine;
   readonly world: Matter.World;
   readonly level: LevelDef;
+  readonly sunny?: SunnyRun;
+  readonly blunder?: BlunderRun;
   readonly winter?: WinterRun;
   readonly terrain: Terrain;
   readonly gary: Gary;
@@ -388,6 +448,8 @@ export class Sim implements Ctx {
       onUse: (kind) => this.onPowerUsed(kind),
       onGust: (x, y, dx, dy, s) => {
         resolveGust(this.synCtx, this.now, x, y, dx, dy, s);
+        this.sunny?.gust(x, y, dx, dy, s);
+        this.blunder?.gust(x, y, dx, dy, s);
         this.winter?.gust(x, y, dx, dy, s);
       },
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
@@ -403,6 +465,8 @@ export class Sim implements Ctx {
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
     }, requestedLoadout);
     this.loadout = this.powers.loadout;
+    if (this.level.sunny) this.sunny = new SunnyRun(this);
+    if (this.level.blunder) this.blunder = new BlunderRun(this);
     if (this.level.resort) this.winter = new WinterRun(this);
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
     const self = this;
@@ -437,13 +501,17 @@ export class Sim implements Ctx {
       const y = this.terrain.heightAt(x) - GARY.radius - 4;
       if (!this.modifiers.ironGary) this.checkpoint = { x, y };
       this.gary.respawn(x, y, this.now, false);
+      this.sunny?.reset(x);
+      this.blunder?.reset(x);
       this.winter?.reset(x);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
         this.nextSplitIndex++;
       }
     }
-    this.message('Gary wants to touch the sun. Keep him alive on the way up.', 4000);
+    if (this.gary.x < this.level.start.x + 300) {
+      this.message('Gary wants to touch the sun. Keep him alive on the way up.', 3400);
+    }
     if (this.mode === 'sprint') this.recordGhostSample(0, true);
   }
 
@@ -568,6 +636,8 @@ export class Sim implements Ctx {
       owner?.releaseTrap?.('respawn', this.now);
     }
     this.gary.teleportTo(tx, ty, this.now);
+    this.sunny?.reset(tx);
+    this.blunder?.reset(tx);
     this.winter?.reset(tx);
     for (const h of this.hazards) {
       if (h.removed) continue;
@@ -664,6 +734,8 @@ export class Sim implements Ctx {
       quicksunk: CAUSES.quicksunk,
       scorched: CAUSES.solarPrism,
       gonged: CAUSES.sunPendulum,
+      stamped: CAUSES.stamped,
+      flared: CAUSES.flared,
     };
     this.killGary(this.gary.line(pools[kind]), kind, true);
   }
@@ -679,6 +751,8 @@ export class Sim implements Ctx {
   emit(event: SimEvent) {
     if (!this.won && (event.type === 'synergy' || event.type === 'alleyOop')) this.synergies++;
     this.events.push(event);
+    this.sunny?.onEvent(event);
+    this.blunder?.onEvent(event);
   }
 
   afterStep(fn: () => void) {
@@ -701,7 +775,7 @@ export class Sim implements Ctx {
     // Impact check: velocity change caused by the last physics step (deep snow Powder Drifts cushion big ski-jump landings!).
     if (g.alive && !this.won && now > g.ignoreImpactUntil) {
       const impact = g.impactSinceLastTick();
-      if (impact > GARY.lethalImpact && !this.winter?.wreck()) {
+      if (impact > GARY.lethalImpact && !this.winter?.wreck() && !this.blunder?.wreck()) {
         if (this.terrain.isPowderAt(g.x) && impact <= GARY.lethalImpact * POWDER.cushionMult) {
           g.ignoreImpactUntil = now + 220;
           this.events.push({ type: 'powderLand', x: g.x, y: g.y });
@@ -744,7 +818,9 @@ export class Sim implements Ctx {
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
-    if (!this.winter?.ride) g.applyDrive(now);
+    if (!this.winter?.ride && !this.blunder?.ride) g.applyDrive(now);
+    this.sunny?.tick();
+    this.blunder?.tick();
     this.winter?.tick();
     if (g.alive && g.grounded(now)) {
       if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
@@ -759,6 +835,19 @@ export class Sim implements Ctx {
     stepNimbusInteractions(this.synCtx, now);
     stepTetherInteractions(this.synCtx, now);
     stepChronoInteractions(this.synCtx, now);
+    // Apply Zero-G Starlight Dome buoyancy counter-force cleanly to Gary & dynamic boulders before Matter steps.
+    const domes = this.hazardsOf(StarlightDome);
+    if (domes.length > 0) {
+      const gy = this.engine.gravity.y;
+      const gs = this.engine.gravity.scale;
+      for (const dome of domes) {
+        if (g.alive) dome.applyBuoyancy(g.body, gy, gs, true);
+        for (const h of this.hazards) {
+          if (h.removed || !(h instanceof RollingBoulder)) continue;
+          dome.applyBuoyancy(h.body, gy, gs, false);
+        }
+      }
+    }
     if (this.won) this.stepSummitClimax(now);
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
@@ -1177,7 +1266,7 @@ export class Sim implements Ctx {
     const y = this.terrain.heightAt(sx);
     this.shrines.push({ x: sx, y, to, power: helper, tier: this.devotionTier });
     this.powers.bless();
-    const save = !this.modifiers.ironGary && g.x > this.checkpoint.x && !this.winter?.unsafeCheckpoint(g.x);
+    const save = !this.modifiers.ironGary && g.x > this.checkpoint.x && !this.winter?.unsafeCheckpoint(g.x) && !this.blunder?.unsafeCheckpoint(g.x);
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
     this.events.push({
       type: 'shrine',
@@ -1234,6 +1323,8 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
+    this.sunny?.reset(this.checkpoint.x);
+    this.blunder?.reset(this.checkpoint.x);
     this.winter?.reset(this.checkpoint.x);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });
@@ -1444,14 +1535,16 @@ export class Sim implements Ctx {
       Matter.Body.setVelocity(g.body, { x: pull, y: style === 'superBoop' ? 2.1 : 2.6 });
 
       const linePool =
-        style === 'superBoop'
-          ? LINES.sunSuperBoop
-          : nextCount === 2
-            ? LINES.sunBoop2
-            : style === 'cosmicDunk'
-              ? LINES.sunCosmicDunk
-              : LINES.sunBoop;
-      g.say(g.line(linePool), 3000, 'win');
+        this.level.id === 'mt-audacity'
+          ? LINES.finaleMoon
+          : style === 'superBoop'
+            ? LINES.sunSuperBoop
+            : nextCount === 2
+              ? LINES.sunBoop2
+              : style === 'cosmicDunk'
+                ? LINES.sunCosmicDunk
+                : LINES.sunBoop;
+      g.say(g.line(linePool), 3200, 'win');
       this.events.push({
         type: 'sunBoop',
         style,

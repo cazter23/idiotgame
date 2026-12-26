@@ -59,7 +59,12 @@ export type HazardKind =
   | 'updraft'
   | 'mushroom'
   | 'dustDevil'
-  | 'quicksand';
+  | 'quicksand'
+  | 'rubberStamp'
+  | 'soulTube'
+  | 'hallMonitor'
+  | 'starlightDome'
+  | 'sunFlare';
 
 /** Hazards that can actively lure Gary into an obsession (excludes passive traversal props). */
 export type LuringHazardKind = Exclude<HazardKind, 'crumbleBridge' | 'cornice' | 'blowhole' | 'movingPlatform' | 'rotatingSlab' | 'updraft' | 'mushroom'>;
@@ -84,7 +89,11 @@ export type GaryAct =
   | 'skiTuck'
   | 'snowballBalance'
   | 'chomperVine'
-  | 'treeBridge';
+  | 'treeBridge'
+  | 'zeroGFloat'
+  | 'stampGawk'
+  | 'monitorWave'
+  | 'tubeCling';
 
 /** Steering directive while Gary is in his "?" -> "!" notice beat (separates attention from braking). */
 export type NoticeSteering =
@@ -99,7 +108,8 @@ export type GaryTrapKind =
   | 'geyserPlume'
   | 'chomperTug'
   | 'vortexOrbit'
-  | 'pendulumCling';
+  | 'pendulumCling'
+  | 'tubeSuction';
 
 export type TrapReleaseReason = 'gust' | 'boulder' | 'earth' | 'nimbus' | 'tether' | 'chrono' | 'respawn';
 

@@ -577,19 +577,33 @@ export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
     return { group, flag: pivot };
   }
 
-  const pole = part(new THREE.CylinderGeometry(0.06, 0.06, 3, 8), 0xdddddd, { outline: 0.02 });
-  pole.position.y = 1.5;
-  group.add(pole);
+  const plinth = part(new THREE.CylinderGeometry(0.18, 0.24, 0.2, 7), 0x5c626d, { outline: 0.016 });
+  plinth.position.y = 0.08;
+  const pole = part(new THREE.CylinderGeometry(0.055, 0.07, 3.05, 8), 0x7c5333, { outline: 0.018 });
+  pole.position.y = 1.54;
+  const finial = part(new THREE.SphereGeometry(0.11, 8, 6), 0xf6c543, { outline: 0.015, emissive: 0x4b3204 });
+  finial.position.y = 3.1;
+  group.add(plinth, pole, finial);
+  // Sculpted two-segment pennant with gold hoist trim so it reads crisp and draped against the sun glow.
+  const flag = new THREE.Group();
+  flag.name = 'summitFlagPivot';
+  flag.position.set(0.05, 2.98, 0);
+  const sleeve = part(new THREE.BoxGeometry(0.1, 0.88, 0.08), 0xa81f2c, { outline: 0.012, castShadow: false });
+  sleeve.position.set(0, -0.44, 0);
   const flagShape = new THREE.Shape();
   flagShape.moveTo(0, 0);
-  flagShape.lineTo(1.4, -0.4);
-  flagShape.lineTo(0, -0.8);
-  const flag = new THREE.Mesh(
-    new THREE.ShapeGeometry(flagShape),
-    new THREE.MeshToonMaterial({ color: 0xe63946, side: THREE.DoubleSide, gradientMap: toonRamp }),
-  );
-  flag.name = 'summitFlagPivot';
-  flag.position.set(0.05, 3, 0);
+  flagShape.quadraticCurveTo(0.45, 0.08, 0.9, -0.18);
+  flagShape.quadraticCurveTo(1.22, -0.34, 1.48, -0.38);
+  flagShape.quadraticCurveTo(1.05, -0.52, 0.65, -0.68);
+  flagShape.quadraticCurveTo(0.32, -0.84, 0, -0.86);
+  flagShape.closePath();
+  const clothGeo = new THREE.ExtrudeGeometry(flagShape, { depth: 0.04, bevelEnabled: false });
+  clothGeo.translate(0, 0, -0.02);
+  const cloth = part(clothGeo, 0xd93240, { outline: 0.014, castShadow: false });
+  const stripe = part(new THREE.BoxGeometry(0.86, 0.09, 0.055), 0xffd166, { outline: 0.008, castShadow: false });
+  stripe.position.set(0.45, -0.43, 0);
+  stripe.rotation.z = -0.12;
+  flag.add(sleeve, cloth, stripe);
   group.add(flag);
   return { group, flag };
 }

@@ -48,6 +48,14 @@ export class StormCloud implements Hazard {
     return { x: this.def.x, y: this.ctx.terrain.heightAt(this.def.x) - STORM.cloudHeight };
   }
 
+  /** Minimum pillar height (px) at `rodX` required to exceed Gary's raised hands under this cloud (uses exact strike() rules). */
+  recommendedRodHeight(rodX: number): number {
+    const stanceGroundY = this.ctx.terrain.heightAt(this.def.x);
+    const handTopY = stanceGroundY - GARY.radius * 2 - STORM.handReach;
+    const rodGroundY = this.ctx.terrain.heightAt(rodX);
+    return Math.min(POWERS.earth.maxHeight, Math.max(125, rodGroundY - handTopY + 44));
+  }
+
   /** Where he stands to reach for it: right under it. */
   lurePoint(): Pt {
     return { x: this.def.x, y: this.ctx.terrain.heightAt(this.def.x) - GARY.radius };
@@ -139,10 +147,18 @@ export class StormCloud implements Hazard {
       this.lastStrike = { at: now, x, y: top };
       ctx.emit({ type: 'lightning', x, y: top, hitGary: false });
       // The bolt charges a pillar instead of shattering it: it stays up as an electrified lightning rod.
-      if (rod.label === 'pillar') ctx.powers.electrifyPillar(rod, SYNERGY.electrifiedMs);
+      if (rod.label === 'pillar') {
+        ctx.powers.electrifyPillar(rod, SYNERGY.electrifiedMs);
+        ctx.powers.refund(STORM.rodFaithRefund);
+        ctx.emit({ type: 'hazardCounter', hazard: 'storm', hazardId: this.id, power: 'earth', outcome: 'rod', x, y: top });
+        if (Math.abs(g.x - x) <= 220) {
+          g.hypedUntil = Math.max(g.hypedUntil, now + STORM.rodHypedMs);
+        }
+      }
+      if (Math.abs(g.x - x) <= 160) g.staticShockUntil = Math.max(g.staticShockUntil, now + 380);
       // An adjacent weakened tree within arc range gets felled by the redirected discharge!
       for (const h of ctx.hazards) {
-        if (h instanceof FallingTree && (h.state === 'standing' || h.state === 'groaning') && Math.abs(h.x - x) <= STORM.strikeRange + 55) {
+        if (h instanceof FallingTree && (h.state === 'standing' || h.state === 'groaning') && Math.abs(h.x - x) <= STORM.strikeRange + 115) {
           h.strikeByLightning(now);
         }
       }
@@ -190,6 +206,7 @@ export class StormCloud implements Hazard {
     if (!this.scattered(now)) {
       this.ctx.message('The wind blows the storm cloud apart.');
       this.ctx.emit({ type: 'hazardCue', kind: 'stormScatter', x: c.x, y: c.y });
+      this.ctx.emit({ type: 'hazardCounter', hazard: 'storm', hazardId: this.id, power: 'gust', outcome: 'scatter', x: c.x, y: c.y });
     }
     this.scatteredUntil = now + STORM.scatteredMs;
     this.charge = 0;

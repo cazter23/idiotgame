@@ -37,6 +37,11 @@ export const LINES = {
     solarPrism: ['ooh free tan!!', 'BEACH BEAM!!', 'WARM SUNSPOT!!', 'TANNING TIME!!'],
     dustDevil: ['CARNIVAL RIDE!!', 'FREE TORNADO!!', 'SPIN ME!!', 'WHOOSH RIDE!!'],
     quicksand: ['BURIED TREASURE!!', 'ooh golden handle!!', 'FINDERS KEEPERS!!', 'STUCK LOOT!!'],
+    rubberStamp: ['ooh red rug!!', 'BIG BUTTON!!', 'FREE STAMP!!', 'SHINY RED DOT!!'],
+    soulTube: ['ooh big straw!!', 'MAIL RIDE!!', 'SHINY TUBE!!', 'WHEEE VACUUM!!'],
+    hallMonitor: ['FRIEND WITH WINGS!!', 'NICE HALO!!', 'HIGH FIVE!!', 'ooh tiny wings!!'],
+    starlightDome: ['ooh floaty!!', 'I AM CLOUD!!', 'STAR BUBBLE!!', 'SPACE HOP!!'],
+    sunFlare: ['ooh warm spot!!', 'SUN WAVING!!', 'GOLD SPOTLIGHT!!', 'TOASTY BEAM!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Over and over while he goes for it. */
@@ -61,6 +66,11 @@ export const LINES = {
     solarPrism: ['so relaxing!!', 'getting bronze!!', 'crisping nicely'],
     dustDevil: ['spinny ride!!', 'wheee carnival!!', 'arms out!!', 'swirl me!!'],
     quicksand: ['ALMOST GOT IT!!', 'pull pull pull!!', 'my treasure!!', 'heavy spoon!!'],
+    rubberStamp: ['standing on red!!', 'boop the button!!', 'what does it say??', 'neat big stamp!!'],
+    soulTube: ['whoa windy!!', 'big gold straw!!', 'sucky tube!!', 'hang on beanie!!'],
+    hallMonitor: ['high five friend!!', 'nice visor!!', 'pet the wings!!', 'i have a pass!!'],
+    starlightDome: ['wheee floating!!', 'look no floor!!', 'space gary!!', 'so bouncy!!'],
+    sunFlare: ['ooh warm glow!!', 'hi up there sun!!', 'standing in gold!!', 'cozy beam!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Diving into the pond. */
@@ -92,6 +102,11 @@ export const LINES = {
     solarPrism: ['ooh nice shade!!', 'sun took a break'],
     dustDevil: ['aww. sand stopped', 'where swirl go'],
     quicksand: ['ooh solid floor!!', 'sand got crunchy'],
+    rubberStamp: ['ooh paper jam!!', 'stamp got stuck!!', 'boing stamp!!'],
+    soulTube: ['EXPRESS MAIL!!', 'wheee fast tube!!', 'tube stopped :('],
+    hallMonitor: ['dizzy halo!!', 'bye wing friend', 'nice velvet rope'],
+    starlightDome: ['gravity is back!!', 'that was floaty!!'],
+    sunFlare: ['ooh nice shade!!', 'sun calmed down', 'cool umbrella!!'],
   } as Partial<Record<HazardKind, Pool>>,
   goneAny: ['huh?', 'aww.'],
   /** The lightning hit something next to him instead: the bang knocks the sparkles out of his head. */
@@ -167,6 +182,8 @@ export const LINES = {
     quicksunk: ['phooey. sandy. hi!', 'sand was deep. hi!', 'got sand in my beanie'],
     scorched: ['crispy. hi!', 'beam was bright. hi!', 'got a 3-second tan'],
     gonged: ['my ears are ringing. hi!', 'BONG!! hi!', 'did a big bell hit me'],
+    stamped: ['i got denied. hi!', 'am i paperwork now', 'red ink tastes funny'],
+    flared: ['sun is shy. hi!', 'extra crispy. hi!', 'warm beam!! hi!'],
   } as Record<DeathKind, Pool>,
   /** Back from the dead for about the fifth time. */
   respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
@@ -187,6 +204,8 @@ export const LINES = {
   ],
   /** Booped the giant sun: a normal, glorious High-Five. */
   sunBoop: ['I BOOPED THE SUN!!!', 'HIGH FIVE!! HOT HOT HOT!!', 'WORTH IT!!! :D', 'TOASTY HIGH FIVE!!'],
+  /** Series-finale Mt. Audacity summit punchline after booping the giant sun. */
+  finaleMoon: ['ooh shiny moon!!'],
   /** Second consecutive Sun Boop juggle. */
   sunBoop2: ['AGAIN!! AGAIN!!', 'DOUBLE BOOP!!', 'SO BOUNCY!!', 'ONE MORE!!'],
   /** Third consecutive Sun Boop juggle: Super Nova Boop. */
@@ -256,7 +275,13 @@ export const CAUSES = {
   /** Ran at a boulder to catch it. */
   caught: ['Tried to catch a boulder.', 'Caught the boulder. The boulder won.', 'Went for the ball. The ball went for him.'],
   flattened: ['Flattened by a boulder.', 'Rolled over by a rock.', 'Stood in the way of a boulder.'],
-  snowballed: ['Rolled into a snowman.', 'Packed into a giant snowball.', 'Became the core of an avalanche.'],
+  fallingTree: [
+    'Stood directly under a falling pine tree.',
+    'Heard "TIMBER!" and walked closer to look.',
+    'Mistook a falling tree for a free bridge.',
+    'Flattened by autumn forestry.',
+  ],
+  snowballed: ['Rolled into a snowman.', 'Packed into a giant snowball.', 'Became the core of a runaway snowball.'],
   snowballCaught: ['Tried to hug a giant snowball.', 'Embraced a snowball. The snowball grew.', 'Wanted a snowman. Became one.'],
   snowballPatch: [
     'Rode a runaway snowball straight into disaster.',
@@ -295,6 +320,11 @@ export const CAUSES = {
     'Hugged a falling lump of magma.',
     'Caught a volcanic meatball with his face.',
   ],
+  blowhole: [
+    'Stood directly over an erupting volcanic vent.',
+    'Looked down a rumbling blowhole to see what was inside.',
+    'Launched into a scalding geothermal chimney.',
+  ],
   quicksunk: [
     'Mistook a quicksand pit for a luxury spa.',
     'Sank steadily while insisting it felt cozy.',
@@ -313,6 +343,16 @@ export const CAUSES = {
   dustDevil: [
     'Walked briskly into a swirling sand tornado.',
     'Took an unscheduled sightseeing flight via dust devil.',
+  ],
+  stamped: [
+    'Formally rejected by a three-ton Heaven HR rubber stamp.',
+    'Stamped DENIED straight into the marble floor.',
+    'Mistook a glowing red rejection zone for a welcome mat.',
+  ],
+  flared: [
+    'Startled the sun into firing a defensive solar flare.',
+    'Stood proudly in a warning beam from a very nervous star.',
+    'Discovered the sun prefers a little personal space.',
   ],
   /** Your powers. */
   yours: {

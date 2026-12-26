@@ -1,8 +1,11 @@
+import { BlunderView } from './blunder-view';
+import { SunnyView } from './sunny-view';
 import { WinterView } from './winter-view';
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, TetherSkinId } from '../sim/citations';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
+import { StormCloud } from '../sim/hazards';
 import { POWERS } from '../sim/config';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
@@ -83,6 +86,8 @@ export class Renderer {
   private reducedMotion = false;
   private quality: QualityLevel = 'high';
   private world: WorldView;
+  private sunny = new SunnyView(this.scene);
+  private blunder = new BlunderView(this.scene);
   private winter = new WinterView(this.scene);
   private gary: GaryView;
   private ghost: GhostView;
@@ -95,6 +100,10 @@ export class Renderer {
   private lookAheadY = 0;
   private camDistOffset = 0;
   private camPunch = 0;
+  private gatePullback = 0;
+  private stormMood = 0;
+  private stormSkyTint = new THREE.Color(0x162640);
+  private stormFogTint = new THREE.Color(0x4a668a);
   private t = 0;
   private raycaster = new THREE.Raycaster();
   private plane = new THREE.Plane(new THREE.Vector3(0, 0, 1), 0);
@@ -353,6 +362,8 @@ export class Renderer {
     this.world.update(0, this.t, 1);
     this.midground.update(0, this.t);
     this.gary.update(sim, 0, false, 1);
+    this.sunny.update(sim, false);
+    this.blunder.update(sim, this.gary.rig, false);
     this.winter.update(sim, this.gary.rig, false);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
@@ -484,6 +495,18 @@ export class Renderer {
         else if (event.type === 'synergy') this.camPunch = Math.max(this.camPunch, 0.55);
         else if (event.type === 'alleyOop') this.camPunch = Math.max(this.camPunch, 0.45);
         else if (event.type === 'win') this.camPunch = Math.max(this.camPunch, 1.4);
+        else if (event.type === 'resortBeat') {
+          if (event.kind === 'hutSmash') this.camPunch = Math.max(this.camPunch, 0.65);
+          else if (event.kind === 'chairSnap') this.camPunch = Math.max(this.camPunch, 1.1);
+          else if (event.kind === 'avalancheStart') this.camPunch = Math.max(this.camPunch, 0.95);
+          else if (event.kind === 'bridgeLaunch') this.camPunch = Math.max(this.camPunch, 0.6);
+          else if (event.kind === 'flipStomp') this.camPunch = Math.max(this.camPunch, 0.48);
+          else if (event.kind === 'finishGate') {
+            this.camPunch = Math.max(this.camPunch, 0.9);
+            this.gatePullback = 1.9;
+            if (getTheme(this.sim.level.visualTheme).auroraSky) this.panorama.triggerAuroraFlare();
+          }
+        }
       }
     }
     const flushed = this.world.onEvents(events);
@@ -551,6 +574,8 @@ export class Renderer {
     this.lookAheadY = 0;
     this.camDistOffset = 0;
     this.camPunch = 0;
+    this.gatePullback = 0;
+    this.stormMood = 0;
     this.desiredTarget(this.camTarget);
     this.frameTrial(this.camTarget);
   }
@@ -576,6 +601,8 @@ export class Renderer {
     this.world.update(dt, this.t, title ? 1 : alpha);
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
+    this.sunny.update(sim, title, title ? 1 : alpha);
+    this.blunder.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim);
@@ -599,17 +626,39 @@ export class Renderer {
       : !title && !this.reducedMotion
         ? Math.min(1, Math.max(0, (speed - 2.4) / 7.0)) * 3.4
         : 0;
-    const winterPullback = !title && !this.reducedMotion && sim.winter
-      ? sim.winter.chase ? 10 : sim.winter.crossing ? 6 : 0
+    this.gatePullback = Math.max(0, this.gatePullback - dt);
+    const ballPullback = !title && !this.reducedMotion && sim.winter?.ride === 'ball'
+      ? Math.min(8, Math.max(0, (sim.winter.radius - 35) / 14))
       : 0;
-    this.camDistOffset += (wantDist + winterPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    const gateZoom = !title && !this.reducedMotion && this.gatePullback > 0
+      ? 6 * Math.sin(Math.min(1, this.gatePullback / 1.9) * Math.PI * 0.5)
+      : 0;
+    const wave = sim.winter?.wave;
+    const telegraphing = !title && !this.reducedMotion && wave?.state === 'telegraph';
+    const avZoom = telegraphing
+      ? 3.8 + 2.6 * wave.telegraphProgress
+      : 0;
+    const winterPullback = !title && !this.reducedMotion && sim.winter
+      ? (sim.winter.chase ? 10 : sim.winter.crossing ? 6 : 0) + ballPullback + gateZoom + avZoom
+      : 0;
+    const nearLookout = !title && !this.reducedMotion && !!sim.blunder && gary.x > 9480 && gary.x < 10220;
+    const blunderPullback = !title && !this.reducedMotion && sim.blunder
+      ? (sim.blunder.chase ? 7.5 : sim.blunder.crossing ? 5.5 : 0) + (nearLookout ? 4.8 : 0)
+      : 0;
+    this.camDistOffset += (wantDist + winterPullback + blunderPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
     const want = this.desiredTarget(this.wantVec, !title);
     if (winterPullback && sim.winter) {
       if (sim.winter.chase) want.x -= Math.min(5.5, this.camera.aspect * 3);
+      else if (telegraphing) want.x -= Math.min(6.2, this.camera.aspect * 3.4);
       if (sim.winter.crossing && sim.winter.ride !== 'chair') want.y -= 1.65;
+      if (gateZoom > 0) want.y += gateZoom * 0.25;
+    }
+    if (nearLookout) {
+      want.y += 1.65;
+      want.x += 0.9;
     }
     const followRate = speed > 4.5 ? 5.2 : 3.6;
     const k = 1 - Math.exp(-dt * followRate);
@@ -620,8 +669,17 @@ export class Renderer {
     this.frameTrial(this.camTarget, focusX);
     this.ambient.update(this.camTarget, dt, this.t, sim.wind);
     const shake = this.fx.shake;
-    const sx = shake ? (Math.random() - 0.5) * shake : 0;
-    const sy = shake ? (Math.random() - 0.5) * shake : 0;
+    let rumble = 0;
+    if (!title && !this.reducedMotion && wave) {
+      if (wave.state === 'telegraph') {
+        rumble = 0.025 + wave.telegraphProgress * 0.075;
+      } else if (wave.state === 'flowing' && sim.winter?.chase) {
+        const dist = Math.max(0, gary.x - wave.frontX);
+        rumble = 0.13 * Math.max(0, 1 - dist / 650);
+      }
+    }
+    const sx = (shake ? (Math.random() - 0.5) * shake : 0) + rumble * Math.sin(this.t * 47);
+    const sy = (shake ? (Math.random() - 0.5) * shake : 0) + rumble * Math.cos(this.t * 53) * 0.7;
     this.camera.position.set(
       this.camTarget.x + sx,
       this.camTarget.y + 4 + sy,
@@ -668,6 +726,21 @@ export class Renderer {
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
   private applyAtmosphere(dt: number) {
     const a = this.atmo.sample(fromX(this.camTarget.x), this.sprintSunset());
+    const sunnyStorm =
+      !!this.sim.level.sunny &&
+      this.sim.hazards.some(
+        (h) => h instanceof StormCloud && h.alluring(this.sim.now) && Math.abs(this.sim.gary.x - h.x) < 280,
+      );
+    const wantStorm = this.sim.winter?.chase || this.sim.blunder?.chase ? 1 : sunnyStorm ? 0.55 : 0;
+    this.stormMood += (wantStorm - this.stormMood) * (1 - Math.exp(-dt * (wantStorm ? 1.8 : 1.1)));
+    const sm = this.stormMood;
+    if (sm > 0.01) {
+      a.skyTop.lerp(this.stormSkyTint, sm * 0.26);
+      a.skyMid.lerp(this.stormSkyTint, sm * 0.16);
+      a.fog.lerp(this.stormFogTint, sm * 0.28);
+      a.lightIntensity *= 1 - sm * 0.18;
+      if (this.sim.level.sunny) a.sunGlow.lerp(this.stormFogTint, sm * 0.42);
+    }
     this.sky.paint(a.skyTop, a.skyMid, a.skyHorizon, a.sunGlow, a.sun.x, a.sun.y);
     this.panorama.update(
       this.camera,

@@ -54,7 +54,8 @@ export class RollingBoulder implements Hazard {
       frictionAir: 0.002,
       restitution: 0.15,
       label: godMade ? 'godBoulder' : 'boulder',
-      collisionFilter: { category: CAT.boulder, mask: 0xffffffff, group: 0 },
+      // Pass cleanly through jump-through one-way High Roads so Sky Boulders hit ground threats below and ricochets never snag undersides.
+      collisionFilter: { category: CAT.boulder, mask: 0xffffffff & ~CAT.oneWay, group: 0 },
     });
     Matter.Composite.add(ctx.world, this.body);
   }
@@ -98,7 +99,7 @@ export class RollingBoulder implements Hazard {
   }
 
   noticeSteering(): NoticeSteering {
-    return { mode: 'slow', speedFactor: 0.3 };
+    return { mode: 'stop' };
   }
 
   gusted(_now: number, strength: number) {
@@ -160,6 +161,15 @@ export class RollingBoulder implements Hazard {
     this.body.friction = onIce ? ICE.boulderFriction : 0.05;
     this.body.frictionStatic = onIce ? 0 : 0.5;
     this.body.frictionAir = onIce ? 0.0004 : 0.002;
+    if (!this.godMade && this.ctx.level.boulderCatches?.length) {
+      const inCatch = this.ctx.level.boulderCatches.some((c) => this.x >= c.x1 && this.x <= c.x2);
+      if (inCatch && this.body.position.y + this.radius >= this.ctx.terrain.heightAt(this.x) - 24) {
+        Matter.Body.setVelocity(this.body, {
+          x: this.body.velocity.x * BOULDERS.catchDrag,
+          y: this.body.velocity.y,
+        });
+      }
+    }
     if (this.speed > BOULDERS.restSpeed) this.restingSince = null;
     else if (this.restingSince === null) this.restingSince = now;
     else if (now - this.restingSince > BOULDERS.crumbleMs) this.smash();
@@ -227,6 +237,15 @@ export class RollingBoulder implements Hazard {
         bankFrozenFromBoulder(this.ctx, this.body, point.x, point.y);
         return;
       }
+      this.ctx.emit({
+        type: 'hazardCounter',
+        hazard: 'boulder',
+        hazardId: this.id,
+        power: 'boulder',
+        outcome: 'smash',
+        x: this.x,
+        y: this.body.position.y,
+      });
       this.smash();
     }
   }
@@ -282,8 +301,30 @@ export class RollingBoulder implements Hazard {
         onRicochet: (now) => {
           this.lastRicochetAt = now;
           this.fascinationSpent = true;
+          ctx.emit({
+            type: 'hazardCounter',
+            hazard: 'boulder',
+            hazardId: this.id,
+            power: 'earth',
+            outcome: 'ricochet',
+            x: own.position.x,
+            y: own.position.y,
+          });
         },
-        onSmash: () => this.smash(),
+        onSmash: () => {
+          if (!this.godMade) {
+            ctx.emit({
+              type: 'hazardCounter',
+              hazard: 'boulder',
+              hazardId: this.id,
+              power: 'earth',
+              outcome: 'block',
+              x: own.position.x,
+              y: own.position.y,
+            });
+          }
+          this.smash();
+        },
       });
       return true;
     }
@@ -299,7 +340,19 @@ export class RollingBoulder implements Hazard {
         const rel = Math.hypot(own.velocity.x - other.velocity.x, own.velocity.y - other.velocity.y);
         if (rel > BOULDERS.smashSpeed) {
           const godRock = this.godMade ? this : otherBoulder;
+          const naturalRock = this.godMade ? otherBoulder : this;
           const bullseye = godPair && this.godMade !== otherBoulder.godMade && godRock.landedAt < 0;
+          if (godPair && this.godMade !== otherBoulder.godMade) {
+            ctx.emit({
+              type: 'hazardCounter',
+              hazard: 'boulder',
+              hazardId: naturalRock.id,
+              power: 'boulder',
+              outcome: bullseye ? 'bullseye' : 'smash',
+              x: naturalRock.x,
+              y: naturalRock.body.position.y,
+            });
+          }
           this.smash();
           if (bullseye) godRock.land(SYNERGY.bullseyeShockBonus);
           else if (godPair) godRock.land();
@@ -360,17 +413,26 @@ export class BoulderZone implements Spawner {
     const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
     const cap = this.def.maxSpawns ?? BOULDERS.defaultMaxSpawns;
     if (inside && !this.wasInside) {
-      this.nextAt = now + BOULDERS.firstDelayMs;
+      this.nextAt = now + (this.def.firstDelayMs ?? BOULDERS.firstDelayMs);
       if (this.spawned < cap) this.ctx.message('Rumbling from up the slope...');
     }
     this.wasInside = inside;
     if (!inside || now < this.nextAt || this.spawned >= cap) return;
     const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
-    const b = new RollingBoulder(this.ctx, this.def.spawn.x + (this.ctx.random() - 0.5) * 40, this.def.spawn.y - r, r, false);
-    Matter.Body.setVelocity(b.body, { x: -BOULDERS.rollSpeed, y: 0 });
+    const spawnX = this.def.spawn.x + (this.ctx.random() - 0.5) * 40;
+    const spawnY = this.def.spawn.y - r;
+    const b = new RollingBoulder(this.ctx, spawnX, spawnY, r, false);
+    const launchSpeed = this.def.rollSpeed ?? BOULDERS.rollSpeed;
+    Matter.Body.setVelocity(b.body, { x: -launchSpeed, y: 0 });
     this.ctx.addHazard(b);
+    this.ctx.emit({ type: 'boulderSpawn', x: spawnX, y: spawnY, r });
     this.spawned++;
     this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
+  }
+
+  /** Exhaust remaining spawns for the current pass (e.g. when a quarry boulder stack is shattered early). */
+  disarm() {
+    this.spawned = this.def.maxSpawns ?? BOULDERS.defaultMaxSpawns;
   }
 
   reset() {

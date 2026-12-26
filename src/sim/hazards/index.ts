@@ -28,6 +28,11 @@ import { MUSHROOM_TYPE } from './mushroom';
 import { DUST_DEVIL_TYPE } from './dust-devil';
 import { QUICKSAND_TYPE } from './quicksand';
 import { STORM_TYPE } from './storm';
+import { RUBBER_STAMP_TYPE } from './rubber-stamp';
+import { SOUL_TUBE_TYPE } from './soul-tube';
+import { HALL_MONITOR_TYPE } from './hall-monitor';
+import { STARLIGHT_DOME_TYPE } from './starlight-dome';
+import { SUN_FLARE_TYPE } from './sun-flare';
 
 export * from './hazard';
 export { Pond } from './pond';
@@ -61,6 +66,11 @@ export { BounceMushroom } from './mushroom';
 export { DustDevil } from './dust-devil';
 export { QuicksandPit } from './quicksand';
 export { StormCloud } from './storm';
+export { CosmicRubberStamp, type RubberStampState } from './rubber-stamp';
+export { PneumaticSoulTube, evalQuadBezier, type SoulTubeRoute, type SoulTubeState } from './soul-tube';
+export { WingedHallMonitor, type HallMonitorState } from './hall-monitor';
+export { StarlightDome } from './starlight-dome';
+export { NervousSunFlare, type SunFlarePhase } from './sun-flare';
 
 /** Every kind of hazard. The Sim builds the level's hazards in this order, so their ids and update order follow it. */
 export const HAZARD_TYPES: readonly HazardType[] = [
@@ -90,4 +100,9 @@ export const HAZARD_TYPES: readonly HazardType[] = [
   DUST_DEVIL_TYPE,
   QUICKSAND_TYPE,
   STORM_TYPE,
+  RUBBER_STAMP_TYPE,
+  SOUL_TUBE_TYPE,
+  HALL_MONITOR_TYPE,
+  STARLIGHT_DOME_TYPE,
+  SUN_FLARE_TYPE,
 ];

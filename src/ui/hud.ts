@@ -2,7 +2,7 @@ import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import type { CitationDef } from '../sim/citations';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
-import { ENERGY, POWERS, SHRINES } from '../sim/config';
+import { ENERGY, POWERS, SHRINES, WIPEOUT } from '../sim/config';
 import { DEFAULT_LOADOUT, gustStrength, type PowerKind } from '../sim/powers';
 import {
   getPowerMeta,
@@ -43,6 +43,7 @@ export class Hud {
   private bubble: HTMLElement;
   private drown: HTMLElement;
   private drownFill: HTMLElement;
+  private resortRim: HTMLElement;
   private card: HTMLElement;
   private cardTitle: HTMLElement;
   private cardSub: HTMLElement;
@@ -92,6 +93,8 @@ export class Hud {
 
   constructor(parent: HTMLElement, private readonly onCitationStamp: () => void = () => {}) {
     this.root = el('div', 'hud', parent);
+    this.resortRim = el('div', 'resort-rim', this.root);
+    this.resortRim.setAttribute('aria-hidden', 'true');
     this.citationLayer = el('div', 'citation-toast-layer', this.root);
     const top = el('div', 'hud-top', this.root);
     const faithRow = el('div', 'faith-row', top);
@@ -421,7 +424,7 @@ export class Hud {
           break;
         case 'iceSurf':
           // Resort ramps use the spray effect while Gary announces the trick.
-          if (sim?.winter?.ride) break;
+          if (sim?.winter?.ride || sim?.blunder?.ride) break;
           this.pendingCallouts.push({ text: 'ICE SURF!', tone: 'sky', x: e.x, y: e.y });
           break;
         case 'surfBrake':
@@ -627,7 +630,7 @@ export class Hud {
       this.ascentGhost.hidden = true;
     }
     const wave = sim.winter?.wave;
-    const altitude = sim.winter?.guidance || (sim.winter?.chase && wave
+    const altitude = sim.winter?.guidance || sim.blunder?.guidance || (sim.winter?.chase && wave
       ? `❄ ${Math.max(0, Math.round((sim.gary.x - wave.frontX) / 10))} m behind`
       : `${sim.altitude.toFixed(0)} m`);
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;
@@ -650,6 +653,17 @@ export class Hud {
       const line = shout ? g.speech.text.slice(1).trim() : g.speech.text;
       if (this.bubble.textContent !== line) this.bubble.textContent = line;
       this.bubble.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
+    }
+    const w = sim.winter;
+    if (w && g.alive && !this.reducedMotion) {
+      const frost = Math.max(w.submerged / WIPEOUT.swimMs, w.crushing * 0.7);
+      const burial = w.wave?.burial ?? 0;
+      const rimIntensity = Math.min(1, Math.max(frost, burial));
+      const isStorm = burial > frost && burial > 0.05;
+      this.resortRim.classList.toggle('is-storm', isStorm);
+      this.resortRim.style.opacity = rimIntensity > 0.04 ? rimIntensity.toFixed(2) : '0';
+    } else if (this.resortRim.style.opacity !== '0') {
+      this.resortRim.style.opacity = '0';
     }
     const sinkLevel = Math.max(g.drown, g.quicksandSink);
     const sinking = sinkLevel > 0.05 && g.alive;
@@ -740,6 +754,10 @@ const SYNERGY_CALLOUTS: Record<SynergyKind, string> = {
   slipstream: 'SLIPSTREAM!',
   dustSurf: 'DUST SURF!',
   eclipse: 'ECLIPSE!',
+  paperJam: 'PAPER JAM!',
+  expressMail: 'EXPRESS MAIL!',
+  haloHop: 'HALO HOP!',
+  sunscreen: 'SUNSCREEN!',
 };
 
 function el(tag: string, cls: string, parent: HTMLElement) {

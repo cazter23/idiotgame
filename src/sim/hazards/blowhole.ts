@@ -173,7 +173,7 @@ export class VolcanicBlowhole implements Hazard {
       (now - g.lastGodTouchAt < 500 && Math.hypot(v.x, v.y) > 3.2);
     if (inCore && !safeSpeedPass && this.phaseProgress >= 0.12 && this.phaseProgress <= 0.88) {
       this.ctx.emit({ type: 'lavaSplash', x: g.x, y: g.y });
-      this.ctx.killGary(g.line(CAUSES.lavaPit), 'toasted');
+      this.ctx.killGary(g.line(CAUSES.blowhole), 'toasted');
       return;
     }
 

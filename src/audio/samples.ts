@@ -347,6 +347,11 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
   dustDevil: ['gustStrong', 'swishHard', 'swishMed', 'poof', 'garyOoh', 'garyDeathFlung'],
   quicksand: ['bubbleSmall', 'bubbleMed', 'bubbleLarge', 'drownGurgle', 'poof', 'obsessBubble', 'garyOoh', 'garyDeathDrown'],
   storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled'],
+  rubberStamp: ['impactHeavy1', 'splat', 'springBoing', 'bonk1', 'bonk2', 'deflate', 'garyDeathFlat'],
+  soulTube: ['gustStrong', 'noticePop', 'shrineShimmer', 'swishHard', 'hopPlup'],
+  hallMonitor: ['obsessAlert', 'boing1', 'boing2', 'bonk1', 'bonk2', 'garyWhoa1', 'garyWhoa2'],
+  starlightDome: ['shrineShimmer'],
+  sunFlare: ['shrineShimmer', 'gustStrong', 'zap', 'poof', 'garyDeathZapped'],
 };
 
 /** Summit celebration stingers loaded in low-priority idle batches during the climb. */
@@ -374,6 +379,11 @@ export function levelHazardKinds(level: LevelDef): HazardKind[] {
   if ((level.mushrooms?.length ?? 0) > 0) kinds.push('mushroom');
   if ((level.dustDevils?.length ?? 0) > 0) kinds.push('dustDevil');
   if ((level.quicksands?.length ?? 0) > 0) kinds.push('quicksand');
+  if ((level.rubberStamps?.length ?? 0) > 0) kinds.push('rubberStamp');
+  if ((level.soulTubes?.length ?? 0) > 0) kinds.push('soulTube');
+  if ((level.hallMonitors?.length ?? 0) > 0) kinds.push('hallMonitor');
+  if ((level.starlightDomes?.length ?? 0) > 0) kinds.push('starlightDome');
+  if ((level.sunFlares?.length ?? 0) > 0) kinds.push('sunFlare');
   if (level.storms.length > 0) kinds.push('storm');
   return kinds;
 }

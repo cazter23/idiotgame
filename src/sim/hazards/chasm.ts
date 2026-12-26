@@ -5,6 +5,9 @@ import type { Gary } from '../gary';
 import { CAUSES, LINES } from '../lines';
 import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 
+const PANEL_OPEN_MS = 220;
+const PANEL_RECLOSE_MS = 2200;
+
 /** A spiked chasm with a rope bridge and a shiny coin at the bottom: "SHINY!!" He jumps in after it. */
 export class Chasm implements Hazard {
   readonly kind = 'chasm';
@@ -17,19 +20,70 @@ export class Chasm implements Hazard {
   passed = false;
   removed = false;
   readonly bridge: Matter.Body;
+  readonly bridgeBodies: readonly Matter.Body[];
+  readonly centerPanel: Matter.Body | null;
+  readonly panelWidth: number;
+  private panelOpenedAt = -1;
+  private coinBuriedUntil = 0;
 
   constructor(
     private ctx: Ctx,
     readonly def: ChasmDef,
   ) {
     const w = def.x2 - def.x1;
-    this.bridge = Matter.Bodies.rectangle(def.x1 + w / 2, def.topY + 5, w + 8, 10, {
+    const requestedPanel = def.dropPanelWidth ?? 0;
+    const panelW = requestedPanel > 0 ? Math.min(w - 40, Math.max(36, requestedPanel)) : 0;
+    this.panelWidth = panelW;
+    const bridgeOpts = {
       isStatic: true,
       friction: 0.9,
       label: 'bridge',
       collisionFilter: { category: CAT.bridge, mask: 0xffffffff, group: 0 },
-    });
-    Matter.Composite.add(ctx.world, this.bridge);
+    };
+    if (panelW > 0) {
+      const mid = (def.x1 + def.x2) / 2;
+      const leftStart = def.x1 - 4;
+      const leftEnd = mid - panelW / 2;
+      const rightStart = mid + panelW / 2;
+      const rightEnd = def.x2 + 4;
+      const leftBody = Matter.Bodies.rectangle((leftStart + leftEnd) / 2, def.topY + 5, leftEnd - leftStart, 10, bridgeOpts);
+      const centerBody = Matter.Bodies.rectangle(mid, def.topY + 5, panelW, 10, bridgeOpts);
+      const rightBody = Matter.Bodies.rectangle((rightStart + rightEnd) / 2, def.topY + 5, rightEnd - rightStart, 10, bridgeOpts);
+      this.bridge = leftBody;
+      this.centerPanel = centerBody;
+      this.bridgeBodies = [leftBody, centerBody, rightBody];
+      Matter.Composite.add(ctx.world, [...this.bridgeBodies]);
+    } else {
+      this.bridge = Matter.Bodies.rectangle(def.x1 + w / 2, def.topY + 5, w + 8, 10, bridgeOpts);
+      this.centerPanel = null;
+      this.bridgeBodies = [this.bridge];
+      Matter.Composite.add(ctx.world, this.bridge);
+    }
+  }
+
+  get hasDropPanel(): boolean {
+    return this.centerPanel !== null;
+  }
+
+  get isPanelOpen(): boolean {
+    return this.panelOpenedAt >= 0;
+  }
+
+  /** 0 when closed, 1 when fully swung open (read by ChasmView). */
+  get panelOpenFraction(): number {
+    if (this.panelOpenedAt < 0) return 0;
+    return Math.min(1, Math.max(0, (this.ctx.now - this.panelOpenedAt) / PANEL_OPEN_MS));
+  }
+
+  private setPanelOpen(open: boolean, now: number) {
+    if (!this.centerPanel) return;
+    if (open) {
+      if (this.panelOpenedAt < 0) this.panelOpenedAt = now;
+      this.centerPanel.collisionFilter.mask = 0;
+    } else {
+      this.panelOpenedAt = -1;
+      this.centerPanel.collisionFilter.mask = 0xffffffff;
+    }
   }
 
   get midX() {
@@ -45,8 +99,23 @@ export class Chasm implements Hazard {
     return { x: this.midX, y: this.def.topY };
   }
 
-  alluring() {
-    return true;
+  alluring(now = this.ctx.now) {
+    return now >= this.coinBuriedUntil;
+  }
+
+  shockwave(point: Pt, radius: number) {
+    const now = this.ctx.now;
+    const halfSpan = (this.def.x2 - this.def.x1) * 0.5 + radius;
+    if (Math.abs(point.x - this.midX) > halfSpan || point.y < this.def.topY - 40) return;
+    const wasAlluring = this.alluring(now);
+    this.coinBuriedUntil = now + CHASM.coinBuryMs;
+    if (wasAlluring) {
+      this.ctx.message('The boulder buries the shiny coin. Nothing to dive for!');
+      const g = this.ctx.gary;
+      if (g.alive && g.target === this) {
+        g.loseInterest(now, g.line(LINES.bored), GARY.ignoreMs);
+      }
+    }
   }
 
   checkPassed(g: Gary) {
@@ -57,8 +126,14 @@ export class Chasm implements Hazard {
     const inside = g.x > this.def.x1 && g.x < this.def.x2 && g.y > this.def.topY + 8;
     if (!inside && Math.abs(g.x - this.midX) < 14 && g.grounded(now) && g.y < this.def.topY) {
       g.say(g.line(LINES.jump), 1200);
-      g.phaseBridgeUntil = now + CHASM.phaseMs;
-      Matter.Body.setVelocity(g.body, { x: 0, y: -CHASM.jumpVelocity });
+      if (this.hasDropPanel) {
+        // Open only the localized center board panel; the flanking bridge planks stay physically solid.
+        this.setPanelOpen(true, now);
+      } else {
+        g.phaseBridgeUntil = now + CHASM.phaseMs;
+      }
+      const diveVx = this.hasDropPanel ? (this.midX - g.x) * 0.15 : 0;
+      Matter.Body.setVelocity(g.body, { x: diveVx, y: -CHASM.jumpVelocity });
     }
     return inside;
   }
@@ -69,6 +144,13 @@ export class Chasm implements Hazard {
 
   update(now: number) {
     const g = this.ctx.gary;
+    if (this.hasDropPanel && this.isPanelOpen) {
+      const clearOfOpening =
+        !g.alive ||
+        (now - this.panelOpenedAt > PANEL_RECLOSE_MS &&
+          (g.y < this.def.topY - 4 || Math.abs(g.x - this.midX) > this.panelWidth * 0.85));
+      if (clearOfOpening) this.setPanelOpen(false, now);
+    }
     if (g.state === 'dead' || g.inRespawnProtection(now)) return;
     const { x1, x2, floorY } = this.def;
     if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - CHASM.spikeDepth) {
@@ -77,14 +159,17 @@ export class Chasm implements Hazard {
   }
 
   owns(body: Matter.Body) {
-    return body === this.bridge;
+    return this.bridgeBodies.includes(body);
   }
 
   coversGround(x: number) {
     return x > this.def.x1 - 20 && x < this.def.x2 + 20;
   }
 
-  reset() {}
+  reset() {
+    this.setPanelOpen(false, 0);
+    this.coinBuriedUntil = 0;
+  }
 }
 
 export const CHASM_TYPE: HazardType = {

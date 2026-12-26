@@ -96,6 +96,13 @@
 .touch-game .perf-hud {
   bottom: max(68px, calc(env(safe-area-inset-bottom) + 60px));
 }
+@media (max-width: 1180px) {
+  .perf-hud {
+    left: auto;
+    right: max(14px, env(safe-area-inset-right));
+    bottom: max(14px, env(safe-area-inset-bottom));
+  }
+}
 @media (max-width: 640px) {
   .perf-hud {
     padding: 4px 8px;

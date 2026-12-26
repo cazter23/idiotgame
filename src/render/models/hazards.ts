@@ -291,15 +291,19 @@ export function makeBoulder(
   const boulderFx = god ? getPowerFxRecipe(powerFxId).boulder : null;
   const stoneColor = boulderFx ? boulderFx.stone : BOULDER_TINT[biomes.at(simX)];
   const stoneEmissive = boulderFx ? boulderFx.stoneEmissive : 0;
-  // Rock_3 is chunky and nearly round (~1.1:1.2:1.0). fitRockToCircle centres it and sizes it to the physics circle.
-  const model = cloneAsset('rock3', {
-    radius: r * 1.06,
-    scaleXYZ: [1.0, 1.08, 1.0],
-    groundBase: false,
-    outline: 0.032,
-    tint: stoneColor,
-    emissive: stoneEmissive,
-  });
+  // Sunny Foothills uses the chunky displaced low-poly icosahedron so rolling boulders avoid rock3's boxy vertical seam
+  // while leaving Mt. Blunder and other mountains completely unchanged.
+  const model =
+    biomes.theme === 'sunny'
+      ? null
+      : cloneAsset('rock3', {
+          radius: r * 1.06,
+          scaleXYZ: [1.0, 1.08, 1.0],
+          groundBase: false,
+          outline: 0.032,
+          tint: stoneColor,
+          emissive: stoneEmissive,
+        });
 
   if (model) {
     // Vary the static orientation per boulder so consecutive rolling rocks look distinct.
@@ -310,13 +314,14 @@ export function makeBoulder(
     const g = new THREE.IcosahedronGeometry(r, 1);
     const pos = g.attributes.position;
     const v = new THREE.Vector3();
+    const seed = variant * 1.73;
     for (let i = 0; i < pos.count; i++) {
       v.fromBufferAttribute(pos, i);
-      const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3) * Math.cos(v.z * 7.7);
+      const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3 + seed) * Math.cos(v.z * 7.7 - seed * 0.5);
       v.multiplyScalar(n);
       pos.setXYZ(i, v.x, v.y, v.z);
     }
-    const mesh = part(facet(g), stoneColor, { outline: 0.04, emissive: stoneEmissive });
+    const mesh = part(facet(g), stoneColor, { outline: 0.036, emissive: stoneEmissive });
     group.userData.reach = fitRockToCircle(mesh, r);
     group.add(mesh);
   }

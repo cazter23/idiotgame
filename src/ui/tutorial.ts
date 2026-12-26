@@ -87,6 +87,7 @@ export class TutorialOverlay {
       this.root.classList.add('show');
       this.root.classList.toggle('is-done', card.kind === 'done');
       this.root.classList.toggle('is-tip', card.kind === 'tip');
+      this.root.classList.toggle('is-ack', card.kind === 'ack');
       this.heading.textContent = card.kind === 'done' ? `✓ ${card.title}` : card.title;
       this.body.replaceChildren(
         ...parseTutorialSegments(card.body).map((seg) => {
@@ -103,7 +104,7 @@ export class TutorialOverlay {
   private hide() {
     if (this.lastKey !== '') {
       this.lastKey = '';
-      this.root.classList.remove('show', 'is-done', 'is-tip');
+      this.root.classList.remove('show', 'is-done', 'is-tip', 'is-ack');
     }
     this.setHighlight(undefined);
   }

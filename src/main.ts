@@ -287,6 +287,10 @@ async function boot() {
   let skipSummitSummary = false;
   /** Brief apex hitstop freeze-frame (ms) on Cosmic Dunk / 3x Super-Boop (never affects frozen Sprint time). */
   let summitHitstopMs = 0;
+  /** Brief Casual-only theatrical hitstop & eased slow-mo triggered by Mt. Wipeout resortBeat cues. */
+  let beatHitstopMs = 0;
+  let beatSlowMoMs = 0;
+  let beatSlowMoTotalMs = 0;
   // Fixed-timestep simulation, rendered every animation frame.
   let last = performance.now();
   let acc = 0;
@@ -916,6 +920,17 @@ async function boot() {
             summitHitstopMs,
             event.style === 'superBoop' ? SUMMIT.superBoopHitstopMs : SUMMIT.superBoopHitstopMs * 0.65,
           );
+        } else if (event.type === 'resortBeat' && sim.mode === 'casual') {
+          if (event.kind === 'chairSnap') {
+            beatHitstopMs = Math.max(beatHitstopMs, 65);
+            beatSlowMoMs = beatSlowMoTotalMs = 360;
+          } else if (event.kind === 'flipLaunch' && (event.intensity ?? 0) >= 1) {
+            beatSlowMoMs = beatSlowMoTotalMs = 320;
+          } else if (event.kind === 'avalancheStart') {
+            beatHitstopMs = Math.max(beatHitstopMs, 45);
+          } else if (event.kind === 'finishGate') {
+            beatHitstopMs = Math.max(beatHitstopMs, 50);
+          }
         }
       }
     }
@@ -977,7 +992,13 @@ async function boot() {
       if (events.length) handleSimEvents(events);
       return;
     }
-    acc += dt * 1000 * debugTimeScale;
+    let simScale = debugTimeScale;
+    if (beatSlowMoMs > 0 && beatSlowMoTotalMs > 0) {
+      const progress = 1 - beatSlowMoMs / beatSlowMoTotalMs;
+      simScale *= 0.42 + 0.58 * progress;
+      beatSlowMoMs = Math.max(0, beatSlowMoMs - dt * 1000);
+    }
+    acc += dt * 1000 * simScale;
     let ticks = 0;
     const maxTicks = Math.ceil(6 * debugTimeScale);
     const wasWon = sim.won;
@@ -1011,8 +1032,9 @@ async function boot() {
     last = t;
     let review = false;
     if (!pause.paused && !restartWipe.covering) {
-      if (summitHitstopMs > 0) {
+      if (summitHitstopMs > 0 || beatHitstopMs > 0) {
         summitHitstopMs = Math.max(0, summitHitstopMs - dt * 1000);
+        beatHitstopMs = Math.max(0, beatHitstopMs - dt * 1000);
       } else {
         tickSimulation(dt);
       }
@@ -1021,10 +1043,12 @@ async function boot() {
       if (skipSummitSummary) {
         skipSummitSummary = false;
         summitHitstopMs = 0;
+        beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
         review = true;
       } else if (summitAt !== null && sim.summitReadyForSummary) {
         summitAt = null;
         summitHitstopMs = 0;
+        beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
         review = true;
       }
     }

@@ -36,7 +36,7 @@ adjust audio mix, graphics quality, screen shake, PB Ghost, and keybinds. **M** 
 
 Dev shortcuts skip the title screen:
 - `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`) jumps straight to a mountain (`?mode=sprint` launches Sunset Sprint).
-- `?at=<x>` starts Gary at that x position (on Sunny Foothills: pond ≈ 900, bear ≈ 1800, chasm ≈ 2500, boulder slope ≈ 3000, storm ≈ 4500, summit ≈ 4750; on Mt. Blunder: summit ≈ 10760).
+- `?at=<x>` starts Gary at that x position (on Sunny Foothills: pond ≈ 900, bear ≈ 1800, chasm ≈ 2500, boulder tier 1 ≈ 3160, middle shelf ≈ 3740, storm ≈ 4580, summit = 5140; on Mt. Blunder: summit ≈ 10760).
 - `?tune` opens the live tuning panel (every gameplay number as a slider, with "Copy changes" to hand them to an agent).
 - `?debug` (or `` ` `` / `F2` in dev) opens the **Sky Console** developer suite (bookmarks, teleport, time scale, invincible/infinite Faith, physics overlay).
 - `?fps` shows live frame rate, draw calls, triangles, and GPU geometry/texture counts.

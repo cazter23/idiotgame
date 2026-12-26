@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { ChasmDef, IceZoneDef, PlatformDef, PlatformStyle, PondDef, Pt } from '../sim/level';
+import { blunder } from '../sim/levels/mt-blunder';
 import type { Sim } from '../sim/sim';
 import { splitPolylineAtIce } from '../sim/terrain';
 import { BACK_Z, FRONT_Z, fromX, fromY, toLen, toX, toY } from './coords';
@@ -175,9 +176,31 @@ function paintTerrainGeometry(
   const summitX = sim.level.summitX;
   const ridgeSpan = Math.max(400, summitX - biomes.ridgeX);
   /** Glossy frosted cyan-white surface on ice stretches. */
+  const resortIce = new THREE.Color(0x8de6ff);
+  const iceTmp = new THREE.Color();
+  const iceZones = sim.terrain.iceZones;
+  /** Organic 0..1 snow-to-ice blend across every iceZone boundary so edges transition into slush instead of hard tape. */
+  const iceWeight = (x: number, z: number) => {
+    if (iceZones.length === 0) return 0;
+    const sx = fromX(x);
+    if (sim.winter && sim.terrain.isPowderAt(sx)) return 0;
+    const jitter = (patchNoise(x * 0.42 + 9, z * 0.55 + 3) - 0.5) * 46;
+    const edgeSpan = 92;
+    let best = 0;
+    for (let k = 0; k < iceZones.length; k++) {
+      const iz = iceZones[k];
+      if (sx < iz.x1 - edgeSpan || sx > iz.x2 + edgeSpan) continue;
+      const a = ramp(sx + jitter, iz.x1 - edgeSpan * 0.55, iz.x1 + edgeSpan * 0.55);
+      const b = 1 - ramp(sx + jitter, iz.x2 - edgeSpan * 0.55, iz.x2 + edgeSpan * 0.55);
+      const w = Math.min(a, b);
+      if (w > best) best = w;
+    }
+    return best;
+  };
   const iceAt = (x: number, z: number, out: THREE.Color) => {
     const mottle = ramp(patchNoise(x * 0.32 + 17, z * 0.38 + 5), 0.3, 0.72);
     out.copy(ICE_TOP_A).lerp(ICE_TOP_B, mottle);
+    if (sim.winter) out.multiply(resortIce);
     const vein = ramp(patchNoise(x * 0.55 + 3, z * 0.5 + 19), 0.62, 0.78);
     out.lerp(ICE_STREAK, vein * 0.5);
     const band = Math.sin(x * 0.9 + z * 0.65) * 0.5 + 0.5;
@@ -242,9 +265,19 @@ function paintTerrainGeometry(
     const shade = r();
     const midSimX = fromX((pos.getX(i) + pos.getX(i + 1) + pos.getX(i + 2)) / 3);
     const midSimY = fromY((pos.getY(i) + pos.getY(i + 1) + pos.getY(i + 2)) / 3);
-    const inPond = ponds.some((p) => midSimX > p.x1 - 2 && midSimX < p.x2 + 2 && midSimY > p.surfaceY - 8);
-    const inChasm = chasms.some((ch) => midSimX > ch.x1 - 2 && midSimX < ch.x2 + 2 && midSimY > ch.topY + 10);
-    const onIce = !inPond && !inChasm && sim.terrain.isIceAt(midSimX);
+    const inPond =
+      ponds.some((p) => midSimX > p.x1 - 2 && midSimX < p.x2 + 2 && midSimY > p.surfaceY - 8) ||
+      (!!sim.level.blunder &&
+        ((midSimX > blunder.barrel.creek.x1 - 2 && midSimX < blunder.barrel.creek.x2 + 2 && midSimY > blunder.barrel.creek.surfaceY - 12) ||
+          (midSimX > blunder.flume.gapX1 - 6 && midSimX < blunder.flume.gapX2 + 6 && midSimY > 4175) ||
+          (midSimX > blunder.flume.splashPond.x1 - 2 &&
+            midSimX < blunder.flume.splashPond.x2 + 2 &&
+            midSimY > blunder.flume.splashPond.surfaceY - 8)));
+    const inChasm =
+      chasms.some((ch) => midSimX > ch.x1 - 2 && midSimX < ch.x2 + 2 && midSimY > ch.topY + 10) ||
+      (!!sim.level.blunder &&
+        ((midSimX > blunder.bridge.x1 - 2 && midSimX < blunder.bridge.x2 + 2 && midSimY > 3950) ||
+          (midSimX > blunder.lookout.gorgeX1 - 2 && midSimX < blunder.lookout.gorgeX2 + 2 && midSimY > 3690)));
     for (let j = 0; j < 3; j++) {
       const x = pos.getX(i + j);
       const y = pos.getY(i + j);
@@ -253,15 +286,71 @@ function paintTerrainGeometry(
         uvs.set([x * 0.22, z * 0.22], (i + j) * 2);
         if (inPond) c.copy(shade > 0.5 ? pondBedA : pondBedB);
         else if (inChasm) c.copy(shade > 0.5 ? chasmFloorA : chasmFloorB);
-        else if (onIce) iceAt(x, z, c);
-        else groundAt(x, z, c);
+        else {
+          groundAt(x, z, c);
+          const iw = iceWeight(x, z);
+          if (iw > 0.001) {
+            iceAt(x, z, iceTmp);
+            c.lerp(iceTmp, iw);
+          }
+        }
       } else {
         uvs.set([x * 0.16, y * 0.16], (i + j) * 2);
-        const surface = toY(surfaceTopAt(sim, path, chasms, fromX(x)));
+        const sx = fromX(x);
+        const sy = fromY(y);
+        const surface = toY(surfaceTopAt(sim, path, chasms, sx));
         const depth = THREE.MathUtils.clamp((surface - y) / 12, 0, 1);
-        biomes.color(fromX(x), pal.rockTop, rockTop);
-        biomes.color(fromX(x), pal.rockDeep, rockDeep);
+        biomes.color(sx, pal.rockTop, rockTop);
+        biomes.color(sx, pal.rockDeep, rockDeep);
         c.copy(rockTop).lerp(rockDeep, depth);
+        // Smooth pond-bank silt tinting so banks meet surrounding subsoil organically instead of a hard cut.
+        for (const p of ponds) {
+          if (sx >= p.x1 - 70 && sx <= p.x2 + 70 && sy > p.surfaceY - 24) {
+            const edge = Math.min(ramp(sx, p.x1 - 70, p.x1 + 35), 1 - ramp(sx, p.x2 - 35, p.x2 + 70));
+            const vFade = ramp(sy, p.surfaceY - 20, p.bottomY + 28) * (1 - ramp(sy, p.bottomY + 60, p.bottomY + 260));
+            const bedTint = shade > 0.5 ? pondBedA : pondBedB;
+            c.lerp(bedTint, edge * (0.45 * (1 - vFade * 0.6)));
+          }
+        }
+        if (sim.level.blunder) {
+          const blunderWaterBasins: readonly [number, number, number, number][] = [
+            [blunder.barrel.creek.x1, blunder.barrel.creek.x2, blunder.barrel.creek.surfaceY, blunder.barrel.creek.floorY],
+            [blunder.flume.gapX1, blunder.flume.gapX2, 4195, blunder.flume.gapFloorY],
+            [blunder.flume.splashPond.x1, blunder.flume.splashPond.x2, blunder.flume.splashPond.surfaceY, blunder.flume.splashPond.floorY],
+          ];
+          for (const [x1, x2, surfY, botY] of blunderWaterBasins) {
+            if (sx >= x1 - 65 && sx <= x2 + 65 && sy > surfY - 28 && sy <= botY + 140) {
+              const edge = Math.min(ramp(sx, x1 - 65, x1 + 30), 1 - ramp(sx, x2 - 30, x2 + 65));
+              const vFade = 1 - ramp(sy, botY + 20, botY + 140);
+              const bedTint = shade > 0.5 ? pondBedA : pondBedB;
+              c.lerp(bedTint, edge * vFade * 0.52);
+            }
+          }
+        }
+        // Soften vertical chasm & gorge cliff seams on Sunny Foothills and Mt. Blunder.
+        if (sim.level.sunny || sim.level.blunder) {
+          for (const ch of chasms) {
+            if (sx >= ch.x1 - 48 && sx <= ch.x2 + 48 && sy > ch.topY - 12 && sy <= ch.floorY + 120) {
+              const nearEdge = Math.min(ramp(sx, ch.x1 - 48, ch.x1 + 8), 1 - ramp(sx, ch.x2 - 8, ch.x2 + 48));
+              const darkWall = shade > 0.5 ? chasmFloorA : chasmFloorB;
+              c.lerp(darkWall, nearEdge * 0.42);
+            }
+          }
+          if (sim.level.blunder) {
+            const surfacePits: readonly [number, number, number, number][] = [
+              [blunder.bridge.x1, blunder.bridge.x2, Math.min(blunder.bridge.leftY, blunder.bridge.rightY), blunder.bridge.floorY],
+              [blunder.flume.gapX1, blunder.flume.gapX2, 4150, blunder.flume.gapFloorY],
+              [blunder.lookout.gorgeX1, blunder.lookout.gorgeX2, 3660, blunder.lookout.gorgeFloorY],
+            ];
+            for (const [x1, x2, topY, floorY] of surfacePits) {
+              if (sx >= x1 - 48 && sx <= x2 + 48 && sy > topY - 14 && sy <= floorY + 130) {
+                const nearEdge = Math.min(ramp(sx, x1 - 48, x1 + 10), 1 - ramp(sx, x2 - 10, x2 + 48));
+                const darkWall = shade > 0.5 ? chasmFloorA : chasmFloorB;
+                c.lerp(darkWall, nearEdge * 0.48);
+              }
+            }
+          }
+        }
       }
       colors.set([c.r, c.g, c.b], (i + j) * 3);
     }
@@ -319,8 +408,12 @@ function buildTerrainLip(
   const pal = getTheme(sim.level.visualTheme).terrain;
   const c = new THREE.Color();
   const pushLipColor = (sx: number, ice: boolean, top: boolean) => {
-    if (ice) c.copy(top ? ICE_LIP_TOP : ICE_LIP_TIP);
-    else biomes.color(sx, pal.lip, c);
+    if (ice && sim.winter) c.setHex(top ? 0x95ecff : 0x358ec1);
+    else if (ice) c.copy(top ? ICE_LIP_TOP : ICE_LIP_TIP);
+    else {
+      biomes.color(sx, pal.lip, c);
+      if (!top) c.multiplyScalar(0.82);
+    }
     lipColors.push(c.r, c.g, c.b);
   };
   for (let i = 0; i < pts.length - 1; i++) {
@@ -330,12 +423,22 @@ function buildTerrainLip(
     const midX = (a.x + b.x) / 2;
     if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
     if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
-    const segIce = sim.terrain.isIceAt(midX);
+    if (
+      sim.level.blunder &&
+      ((midX > blunder.barrel.creek.x1 && midX < blunder.barrel.creek.x2) ||
+        (midX > blunder.bridge.x1 && midX < blunder.bridge.x2) ||
+        (midX > blunder.flume.gapX1 && midX < blunder.flume.gapX2) ||
+        (midX > blunder.flume.splashPond.x1 && midX < blunder.flume.splashPond.x2) ||
+        (midX > blunder.lookout.gorgeX1 && midX < blunder.lookout.gorgeX2))
+    ) {
+      continue;
+    }
+    const segIce = sim.terrain.isIceAt(midX) && !(sim.winter && sim.terrain.isPowderAt(midX));
     const ax = toX(a.x);
     const ay = toY(a.y);
     const bx = toX(b.x);
     const by = toY(b.y);
-    const z = FRONT_Z + 0.025;
+    const z = FRONT_Z + 0.032;
     const steps = Math.max(1, Math.ceil(Math.abs(bx - ax) / 0.45));
     for (let s = 0; s < steps; s++) {
       const t0 = s / steps;
@@ -419,7 +522,17 @@ function buildIceSheen(
     const midX = (a.x + b.x) / 2;
     if (ponds.some((p) => midX > p.x1 && midX < p.x2)) continue;
     if (chasms.some((ch) => midX > ch.x1 && midX < ch.x2)) continue;
-    if (!sim.terrain.isIceAt(midX)) continue;
+    if (
+      sim.level.blunder &&
+      ((midX > blunder.barrel.creek.x1 && midX < blunder.barrel.creek.x2) ||
+        (midX > blunder.bridge.x1 && midX < blunder.bridge.x2) ||
+        (midX > blunder.flume.gapX1 && midX < blunder.flume.gapX2) ||
+        (midX > blunder.flume.splashPond.x1 && midX < blunder.flume.splashPond.x2) ||
+        (midX > blunder.lookout.gorgeX1 && midX < blunder.lookout.gorgeX2))
+    ) {
+      continue;
+    }
+    if (!sim.terrain.isIceAt(midX) || (sim.winter && sim.terrain.isPowderAt(midX))) continue;
     appendIceSegment(pos, uvs, toX(a.x), toY(a.y), toX(b.x), toY(b.y));
   }
   if (pos.length === 0) return;
@@ -467,6 +580,7 @@ const PLATFORM_PALETTE: Record<PlatformStyle, { deck: number; trim: number; acce
   wood: { deck: 0x91613a, trim: 0x5c3b20, accent: 0xc29258, support: 0x6b4528 },
   ice: { deck: 0xbcecff, trim: 0x86d0f0, accent: 0xf0fbff, support: 0x455a70 },
   basalt: { deck: 0x4b424d, trim: 0x2d2730, accent: 0xe6722b, support: 0x3b333d },
+  celestial: { deck: 0xfaf7ef, trim: 0xe8be4a, accent: 0xffe47a, support: 0xe8e3d5 },
 };
 
 /**
@@ -514,7 +628,7 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
       pierXs.push(wx);
       pierBottoms.push(groundY);
 
-      if (style === 'sandstone') {
+      if (style === 'sandstone' || style === 'celestial') {
         const col = part(PLATFORM_COLUMN_GEO, pal.support, { outline: 0.016, castShadow: true });
         col.scale.set(1, colH, 1);
         col.position.set(wx, deckBottomY - colH * 0.5, supportZ);
@@ -681,6 +795,47 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
         stanchion.position.set(wx, cy + h * 0.5 + 0.36, supportZ);
         platGroup.add(stanchion);
       }
+
+      // Role-specific storytelling cues (kept in the background/edge lane so one-way collision stays honest).
+      const deckTopY = cy + h * 0.5;
+      const leftEdgeX = cx - w * 0.5;
+      const rightEdgeX = cx + w * 0.5;
+      if (p.role === 'lookout') {
+        // Picnic Lookout: warm timber entry chevron post on the left takeoff side + scenic lookout awning & exit lip.
+        const entryPost = part(PLATFORM_POST_GEO, pal.trim, { outline: 0.012, castShadow: false });
+        entryPost.scale.set(0.85, 1.25, 0.85);
+        entryPost.position.set(leftEdgeX + 0.25, deckTopY + 0.62, supportZ - 0.08);
+        const arrowBoard = part(PLATFORM_RAIL_GEO, 0xf2c94c, { outline: 0.012, castShadow: false });
+        arrowBoard.scale.set(0.9, 2.2, 1.1);
+        arrowBoard.position.set(leftEdgeX + 0.35, deckTopY + 1.05, supportZ - 0.04);
+        arrowBoard.rotation.z = 0.24;
+        // Small picnic bench silhouette tucked along the rear rail of the lookout.
+        const bench = part(PLATFORM_RAIL_GEO, pal.accent, { outline: 0.01, castShadow: false });
+        bench.scale.set(1.6, 1.6, 2.8);
+        bench.position.set(cx, deckTopY + 0.34, supportZ + 0.28);
+        // Gentle angled visual exit apron hinting the dry return toward the chasm approach.
+        const exitApron = part(PLATFORM_RAIL_GEO, pal.accent, { outline: 0.012, castShadow: false });
+        exitApron.scale.set(1.15, 1.5, 4.5);
+        exitApron.position.set(rightEdgeX + 0.45, deckTopY - 0.22, supportZ + 0.25);
+        exitApron.rotation.z = -0.34;
+        platGroup.add(entryPost, arrowBoard, bench, exitApron);
+      } else if (p.role === 'quarry') {
+        // Quarry Loading Trestle: timber hoist A-frame on the uphill end + yellow/black quarry entry marker.
+        const entryBeam = part(PLATFORM_RAIL_GEO, 0xe8b93c, { outline: 0.012, castShadow: false });
+        entryBeam.scale.set(0.95, 2.0, 1.2);
+        entryBeam.position.set(leftEdgeX + 0.3, deckTopY + 0.92, supportZ - 0.04);
+        entryBeam.rotation.z = 0.28;
+        const hoistLeft = part(PLATFORM_POST_GEO, pal.trim, { outline: 0.014, castShadow: false });
+        hoistLeft.scale.set(0.9, 2.1, 0.9);
+        hoistLeft.position.set(rightEdgeX - 1.1, deckTopY + 1.05, supportZ - 0.05);
+        const hoistRight = part(PLATFORM_POST_GEO, pal.trim, { outline: 0.014, castShadow: false });
+        hoistRight.scale.set(0.9, 2.1, 0.9);
+        hoistRight.position.set(rightEdgeX - 0.2, deckTopY + 1.05, supportZ - 0.05);
+        const hoistCross = part(PLATFORM_RAIL_GEO, 0x7a5230, { outline: 0.014, castShadow: false });
+        hoistCross.scale.set(1.5, 1.8, 1.8);
+        hoistCross.position.set(rightEdgeX - 0.65, deckTopY + 2.05, supportZ - 0.05);
+        platGroup.add(entryBeam, hoistLeft, hoistRight, hoistCross);
+      }
     }
   }
   const bakedPlatforms = bakeStatic(platGroup, 36);
@@ -697,11 +852,13 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
   });
 }
 
-/** Billowy snow powder landing cushions (`powderZones`) and speckled gravel strips (`screeZones`). */
+/** Billowy snow powder landing cushions (`powderZones`), speckled gravel strips (`screeZones`), boulder catch pockets, and rock-source chute scars. */
 function buildPowderAndScree(sim: Sim, group: THREE.Group, onDispose: OnDispose) {
   const powders = sim.level.powderZones ?? [];
   const screes = sim.level.screeZones ?? [];
-  if (powders.length === 0 && screes.length === 0) return;
+  const catches = sim.level.boulderCatches ?? [];
+  const boulderZones = sim.level.boulderZones ?? [];
+  if (powders.length === 0 && screes.length === 0 && catches.length === 0 && boulderZones.length === 0) return;
 
   const extraGroup = new THREE.Group();
   extraGroup.name = 'mountainSurfaceZones';
@@ -747,6 +904,75 @@ function buildPowderAndScree(sim: Sim, group: THREE.Group, onDispose: OnDispose)
       extraGroup.add(pebble);
     }
   }
+
+  // Loose gravel runout beds + low rear timber crib-log stops for simulated boulder catch pockets.
+  for (const z of catches) {
+    const span = Math.max(40, z.x2 - z.x1);
+    const count = Math.max(5, Math.round(span / 26));
+    for (let i = 0; i <= count; i++) {
+      const sx = z.x1 + (i / count) * span;
+      const sy = sim.terrain.heightAt(sx);
+      const gravel = part(POWDER_MOUND_GEO, i % 2 === 0 ? 0x7e756b : 0x655e57, {
+        outline: 0.01,
+        castShadow: false,
+      });
+      gravel.scale.set(0.36 + (i % 3) * 0.1, 0.22, 0.85);
+      gravel.position.set(toX(sx), toY(sy) - 0.03, ((i % 3) - 1) * 0.38 - 0.2);
+      extraGroup.add(gravel);
+    }
+    // Rear boulder-stop / timber crib behind the lane (Sunny uses staggered stones + short end posts instead of a flat plank).
+    const midX = (z.x1 + z.x2) * 0.5;
+    const midY = sim.terrain.heightAt(midX);
+    if (sim.level.sunny) {
+      const stopGeo = new THREE.DodecahedronGeometry(0.28, 0);
+      for (const [f, sc, col] of [[-0.28, 1.0, 0x706962], [0.0, 1.15, 0x5d5752], [0.29, 0.92, 0x797169]] as const) {
+        const bx = midX + span * f;
+        const stop = part(stopGeo, col, { outline: 0.014, castShadow: false });
+        stop.scale.set(1.25 * sc, 0.72 * sc, 0.85 * sc);
+        stop.position.set(toX(bx), toY(sim.terrain.heightAt(bx)) + 0.08, -0.96);
+        stop.rotation.set(0.18, f * 4.2, -0.1);
+        extraGroup.add(stop);
+      }
+      stopGeo.dispose();
+    } else {
+      const bumper = part(PLATFORM_RAIL_GEO, 0x6b4528, { outline: 0.012, castShadow: false });
+      bumper.scale.set(toLen(span * 0.82), 2.4, 2.2);
+      bumper.position.set(toX(midX), toY(midY) + 0.16, -0.98);
+      extraGroup.add(bumper);
+    }
+  }
+
+  // Distinct rocky chute scars tucked behind each boulder zone spawn point so players read where rocks originate.
+  // Skip redundant crags on Sunny Foothills where the sculptural teetering quarry stack already occupies the spawn lip.
+  const cragGeo = sim.level.sunny ? new THREE.DodecahedronGeometry(0.58, 0) : null;
+  for (let zi = 0; zi < boulderZones.length; zi++) {
+    const bz = boulderZones[zi];
+    if (sim.level.sunny && Math.abs(bz.spawn.x - 4235) < 80) continue;
+    const sx = bz.spawn.x;
+    const sy = sim.terrain.heightAt(sx);
+    const wx = toX(sx);
+    const wy = toY(sy);
+    for (let k = 0; k < 3; k++) {
+      const crag = part(cragGeo ?? POWDER_MOUND_GEO, k === 1 ? 0x6c6560 : 0x55504c, {
+        outline: 0.014,
+        castShadow: false,
+      });
+      if (cragGeo) {
+        crag.scale.set(1.0 + k * 0.18, 0.92 + (k === 1 ? 0.65 : 0.12), 0.95);
+        crag.position.set(wx + (k - 1) * 0.68, wy + 0.18, -1.25 - k * 0.18);
+        crag.rotation.set(k * 0.35, k * 1.4, (k - 1) * 0.22);
+      } else {
+        crag.scale.set(1.05 + k * 0.25, 0.85 + (k === 1 ? 0.55 : 0.15), 0.9);
+        crag.position.set(wx + (k - 1) * 0.65, wy - 0.05, -1.25 - k * 0.18);
+      }
+      extraGroup.add(crag);
+    }
+    const apron = part(POWDER_MOUND_GEO, 0x867a6d, { outline: 0.01, castShadow: false });
+    apron.scale.set(1.5, 0.2, 0.75);
+    apron.position.set(wx - 0.45, wy - 0.04, -0.82);
+    extraGroup.add(apron);
+  }
+  cragGeo?.dispose();
 
   const bakedZones = bakeStatic(extraGroup, 36);
   bakedZones.name = 'mountainSurfaceZones';

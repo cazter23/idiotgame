@@ -6,17 +6,34 @@ import assert from 'node:assert/strict';
 import Matter from 'matter-js';
 import {
   Avalanche,
+  CosmicRubberStamp,
   FallingTree,
   Goat,
   HotSpringGeyser,
   LavaBomb,
   LavaVent,
+  NervousSunFlare,
+  PneumaticSoulTube,
   SnowballPatch,
   SolarPrism,
   SunPendulum,
   VolcanicBlowhole,
+  WingedHallMonitor,
 } from '../src/sim/hazards';
-import { AVALANCHE, BLOWHOLE, GEYSER, LAVA, SNOWBALL, SOLAR_PRISM, SUN_PENDULUM, TREE } from '../src/sim/config';
+import {
+  AVALANCHE,
+  BLOWHOLE,
+  GEYSER,
+  HALL_MONITOR,
+  LAVA,
+  RUBBER_STAMP,
+  SNOWBALL,
+  SOLAR_PRISM,
+  SOUL_TUBE,
+  SUN_FLARE,
+  SUN_PENDULUM,
+  TREE,
+} from '../src/sim/config';
 import { LEVELS, type LevelDef } from '../src/sim/level';
 import { Sim } from '../src/sim/sim';
 
@@ -334,6 +351,74 @@ for (const entry of LEVELS) {
       const a0 = prism.angle;
       for (let tick = 0; tick < 30; tick++) sim.tick();
       assert.notEqual(prism.angle, a0, 'solar prism should sweep smoothly');
+    });
+  }
+
+  for (const [i, rs] of (def.rubberStamps ?? []).entries()) {
+    test(`[${entry.id}] cosmic rubber stamp ${i + 1} (x=${rs.x}) telegraphs >= ${MIN_WINDOW_MS / 1000} s before slam`, () => {
+      const teleMs = rs.telegraphMs ?? RUBBER_STAMP.telegraphMs;
+      assert.ok(teleMs >= MIN_WINDOW_MS, `rubber stamp ${i + 1} telegraphMs=${teleMs} < ${MIN_WINDOW_MS}`);
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, rs.x, 140), seed: 1 });
+      const stamp = sim.hazardsOf(CosmicRubberStamp).find((h) => Math.abs(h.x - rs.x) < 1);
+      assert.ok(stamp, `expected CosmicRubberStamp at x=${rs.x}`);
+      let teleStart = -1;
+      let slamAt = -1;
+      for (let tick = 0; tick < 60 * 14 && slamAt < 0; tick++) {
+        sim.tick();
+        if (stamp.state === 'telegraph' && teleStart < 0) teleStart = sim.now;
+        if (stamp.state === 'slam' && teleStart >= 0 && slamAt < 0) slamAt = sim.now;
+      }
+      assert.ok(teleStart >= 0 && slamAt >= 0, `rubber stamp ${i + 1} should telegraph then slam`);
+      assert.ok(slamAt - teleStart >= MIN_WINDOW_MS, `rubber stamp ${i + 1} telegraphed for only ${slamAt - teleStart} ms`);
+    });
+  }
+
+  for (const [i, st] of (def.soulTubes ?? []).entries()) {
+    test(`[${entry.id}] pneumatic soul-tube ${i + 1} (x=${st.x}) clings >= ${MIN_WINDOW_MS / 1000} s before reject zip`, () => {
+      assert.ok(SOUL_TUBE.clingMs >= MIN_WINDOW_MS, 'soul tube clingMs must be >= 1.2 s');
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, st.x, 160), seed: 1 });
+      const tube = sim.hazardsOf(PneumaticSoulTube).find((h) => Math.abs(h.intake.x - st.x) < 1);
+      assert.ok(tube, `expected PneumaticSoulTube at x=${st.x}`);
+      let clingAt = -1;
+      let zipAt = -1;
+      for (let tick = 0; tick < 60 * 14 && zipAt < 0; tick++) {
+        sim.tick();
+        if (tube.state === 'clinging' && clingAt < 0) clingAt = sim.now;
+        if (tube.state === 'zipping' && clingAt >= 0 && zipAt < 0) zipAt = sim.now;
+      }
+      assert.ok(clingAt >= 0 && zipAt >= 0, `soul-tube ${i + 1} should cling then zip`);
+      assert.ok(zipAt - clingAt >= MIN_WINDOW_MS, `soul-tube ${i + 1} clung for only ${zipAt - clingAt} ms`);
+    });
+  }
+
+  for (const [i, hm] of (def.hallMonitors ?? []).entries()) {
+    test(`[${entry.id}] winged hall monitor ${i + 1} (minX=${hm.minX}) whistles >= ${MIN_WINDOW_MS / 1000} s before punt`, () => {
+      assert.ok(HALL_MONITOR.whistleMs >= MIN_WINDOW_MS, 'hall monitor whistleMs must be >= 1.2 s');
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, hm.minX, 140), seed: 1 });
+      const mon = sim.hazardsOf(WingedHallMonitor).find((h) => Math.abs(h.minX - hm.minX) < 1);
+      assert.ok(mon, `expected WingedHallMonitor at minX=${hm.minX}`);
+      assert.ok(mon.lureRadius >= 200);
+    });
+  }
+
+  for (const [i, sf] of (def.sunFlares ?? []).entries()) {
+    test(`[${entry.id}] nervous sun flare ${i + 1} (x=${sf.x}) telegraphs >= ${MIN_WINDOW_MS / 1000} s before erupting`, () => {
+      const teleMs = sf.telegraphMs ?? SUN_FLARE.telegraphMs;
+      assert.ok(teleMs >= MIN_WINDOW_MS, `sun flare ${i + 1} telegraphMs=${teleMs} < ${MIN_WINDOW_MS}`);
+      const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, sf.x, 150), seed: 1 });
+      sim.gary.setState('pray', sim.now);
+      sim.gary.stateAt = 1e9;
+      const flare = sim.hazardsOf(NervousSunFlare).find((h) => Math.abs(h.x - sf.x) < 1);
+      assert.ok(flare, `expected NervousSunFlare at x=${sf.x}`);
+      let teleStart = -1;
+      let activeAt = -1;
+      for (let tick = 0; tick < 60 * 14 && activeAt < 0; tick++) {
+        sim.tick();
+        if (flare.phase === 'telegraph' && teleStart < 0) teleStart = sim.now;
+        if (flare.phase === 'active' && teleStart >= 0 && activeAt < 0) activeAt = sim.now;
+      }
+      assert.ok(teleStart >= 0 && activeAt >= 0, `sun flare ${i + 1} should telegraph then erupt`);
+      assert.ok(activeAt - teleStart >= MIN_WINDOW_MS, `sun flare ${i + 1} telegraphed for only ${activeAt - teleStart} ms`);
     });
   }
 }

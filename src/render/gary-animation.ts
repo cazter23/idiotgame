@@ -27,13 +27,14 @@ function stepLeg(phase: number, stride: number, slope: number, side: number, lif
   const swing = phase >= stance;
   const u = swing ? (phase - stance) / (1 - stance) : phase / stance;
   const z = stride * (swing ? 2 * smoothstep(u, 0, 1) - 1 : 1 - 2 * u);
-  const up = swing ? Math.sin(Math.PI * u) ** 2 : 0;
+  // Fuller arc than sin^2 so the swinging boot clears rising uphill terrain from toe-off to heel-strike.
+  const up = swing ? Math.sin(Math.PI * u) ** 0.82 : 0;
   const slopeY = slope * (z * Math.sin(SIDE_YAW) + side * 0.1 * Math.cos(SIDE_YAW));
-  const down = clamp(0.397 - up * lift - slopeY, 0.17, 0.446);
+  const down = clamp(0.397 - up * lift - slopeY, 0.13, 0.446);
   const d = Math.min(0.45, Math.hypot(z, down));
   const knee = Math.acos(clamp((d * d - 0.24 ** 2 - 0.21 ** 2) / (2 * 0.24 * 0.21), -1, 1));
   const hip = Math.atan2(z, down) + Math.atan2(0.21 * Math.sin(knee), 0.24 + 0.21 * Math.cos(knee));
-  return { hip, knee, boot: hip - knee - slope * Math.sin(SIDE_YAW) - up * 0.3 };
+  return { hip, knee, boot: hip - knee - Math.atan(slope) * Math.sin(SIDE_YAW) - up * 0.34 };
 }
 
 function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
@@ -41,11 +42,12 @@ function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
   // Use the faster of intent and actual horizontal speed so momentum glides keep striding naturally.
   const speed = Math.max(Math.abs(g.drive ?? 0), Math.abs(g.body.velocity.x));
   const amount = smoothstep(speed, 0, 1.1);
-  const run = Math.max(smoothstep(speed, 1.6, 2.6), sprintZeal * 0.72);
-  const cycle = 40 - 10 * sprintZeal; // px travelled per full stride
+  const run = Math.max(smoothstep(speed, 1.6, 2.6), sprintZeal * 0.65);
+  const cycle = 40 - 7 * sprintZeal; // px travelled per full stride (gentle shrink so boots stay planted at high Zeal)
   const phase = ((x * g.facing / cycle) % 1 + 1) % 1;
-  const stride = amount * cycle * stance / (2 * UNIT * 1.2 * Math.sin(SIDE_YAW));
-  const lift = amount * (0.09 + run * 0.055);
+  const stride = Math.min(0.24, amount * cycle * stance / (2 * UNIT * 1.2 * Math.sin(SIDE_YAW)));
+  const uphill = Math.max(0, slope);
+  const lift = amount * (0.12 + run * 0.055 + uphill * 0.11);
   const left = stepLeg(phase, stride, slope, -1, lift);
   const right = stepLeg((phase + 0.5) % 1, stride, slope, 1, lift);
   p.hipL = left.hip;
@@ -55,14 +57,17 @@ function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
   p.bootL = left.boot;
   p.bootR = right.boot;
   const pump = Math.cos(phase * tau) * amount;
-  p.shL = pump * (0.6 + run * 0.4 + sprintZeal * 0.12);
+  p.shL = pump * (0.6 + run * 0.36 + sprintZeal * 0.1);
   p.shR = -p.shL;
-  p.elL = p.elR = -0.25 - run * 0.7;
+  p.elL = p.elR = -0.25 - run * 0.65;
   const bob = Math.sin(phase * tau) ** 2;
-  p.bodyY = -0.05 + amount * (0.009 + run * 0.012) * bob;
+  // Exact circle-on-slope compensation (without over-sinking the boots into the terrain on steep climbs).
+  const secMinus1 = 1 / Math.cos(Math.atan(slope)) - 1;
+  const slopeSink = secMinus1 * 0.28;
+  p.bodyY = -0.05 - slopeSink + amount * (0.012 + Math.min(0.016, run * 0.012)) * bob;
   p.packBob = amount * 0.012 * (bob - 0.5);
   p.packTilt = 0.045 * pump;
-  p.lean = amount * (0.12 + run * 0.15 + sprintZeal * 0.14);
+  p.lean = amount * (0.12 + run * 0.14 + sprintZeal * 0.11 + uphill * 0.16);
   p.headTilt = -0.6 * p.lean + 0.016 * pump;
   p.hatTilt = 0.025 * pump;
 }
@@ -387,6 +392,53 @@ export const CHASE_POSES: Record<LuringHazardKind, ChasePoseFn> = {
     p.elL = p.elR = -0.4;
     p.headTilt = -0.32 + 0.06 * Math.sin(age * 0.014);
   },
+  rubberStamp(p, _g, age, beat, ground) {
+    // Staring eagerly down at the glowing red DENIED floor target!
+    p.lean = 0.34;
+    p.headTilt = 0.42;
+    p.shL = -0.85 + 0.2 * Math.sin(age * 0.02);
+    p.shR = -0.85 - 0.2 * Math.sin(age * 0.02);
+    p.shLz = 0.65 + 0.12 * beat;
+    p.shRz = -0.65 - 0.12 * beat;
+    if (ground) p.bodyY += 0.04 * Math.max(0, beat);
+  },
+  soulTube(p, _g, age, beat) {
+    // Reaching eagerly toward the gleaming brass vacuum tube!
+    p.lean = 0.42;
+    p.shL = -1.75 + 0.18 * Math.sin(age * 0.024);
+    p.shR = -1.65 - 0.18 * Math.sin(age * 0.024);
+    p.shLz = 0.55 + 0.12 * beat;
+    p.shRz = -0.55 - 0.12 * beat;
+  },
+  hallMonitor(p, _g, age, beat, ground) {
+    // Enthusiastically waving one arm high for a cherub high-five!
+    p.shL = -2.75 + 0.32 * Math.sin(age * 0.026);
+    p.shR = -0.45;
+    p.shLz = 0.72 + 0.15 * beat;
+    p.shRz = -0.25;
+    p.headTilt = -0.25;
+    if (ground) p.bodyY += 0.07 * Math.max(0, beat);
+  },
+  starlightDome(p, _g, age) {
+    // Dreamy zero-G space-float pose!
+    const sway = Math.sin(age * 0.012);
+    p.shL = -1.35 + 0.24 * sway;
+    p.shR = -1.35 - 0.24 * sway;
+    p.shLz = 1.45;
+    p.shRz = -1.45;
+    p.bodyRotZ = sway * 0.22;
+  },
+  sunFlare(p, g, age, beat, ground) {
+    // Warm admiring gaze upward at the nervous glowing Sun!
+    p.gazeY = 1;
+    p.headTilt = -0.58;
+    p.lean = g.inSolarBeam ? -0.35 : -0.14;
+    p.shL = -2.25;
+    p.shR = -2.25;
+    p.shLz = 0.95 + 0.12 * beat;
+    p.shRz = -0.95 - 0.12 * beat;
+    if (ground) p.bodyY += 0.03 * Math.sin(age * 0.016);
+  },
 };
 
 function chase(p: Pose, g: Gary, age: number, ground: boolean) {
@@ -483,11 +535,83 @@ function trapPose(p: Pose, g: Gary, t: number) {
       p.bodyRotZ = clamp(-g.body.velocity.x * 0.045, -0.45, 0.45);
       break;
     }
+    case 'tubeSuction': {
+      // Gripping the brass suction rim horizontally while boots kick furiously!
+      const kick = Math.sin(t * 26);
+      p.bodyRotZ = -g.facing * 1.15;
+      p.shL = p.shR = -2.85;
+      p.shLz = 0.22;
+      p.shRz = -0.22;
+      p.hipL = 0.45 + 0.55 * kick;
+      p.hipR = 0.45 - 0.55 * kick;
+      p.knL = 0.65 + 0.4 * kick;
+      p.knR = 0.65 - 0.4 * kick;
+      p.mouthWidth = 1.45;
+      break;
+    }
   }
 }
 
-function airborne(p: Pose, g: Gary, t: number) {
+function airborne(p: Pose, g: Gary, t: number, now = 0) {
+  if (g.inZeroG) {
+    // Dreamy zero-gravity astronaut float!
+    const drift = Math.sin(t * 3.6);
+    p.bodyRotZ = clamp(-g.body.velocity.x * 0.035 + drift * 0.18, -0.55, 0.55);
+    p.shL = -1.25 + 0.35 * drift;
+    p.shR = -1.25 - 0.35 * drift;
+    p.shLz = 1.45 + 0.25 * Math.cos(t * 3.2);
+    p.shRz = -1.45 - 0.25 * Math.cos(t * 3.2);
+    p.hipL = 0.35 + 0.3 * drift;
+    p.hipR = 0.35 - 0.3 * drift;
+    p.knL = 0.55 + 0.2 * drift;
+    p.knR = 0.55 - 0.2 * drift;
+    p.mouthOpen = 0.55;
+    p.mouthWidth = 1.35;
+    p.gazeY = 0.4;
+    return;
+  }
   const { x, y } = g.body.velocity;
+  if (now < g.ecoLaunchUntil) {
+    // Ecstatic "wheee!" superhero glide off a Goat Boost or Falling Tree Seesaw!
+    const kick = Math.sin(t * 14);
+    p.shL = -1.85;
+    p.shR = -1.85;
+    p.shLz = 1.95 + 0.14 * kick;
+    p.shRz = -1.95 - 0.14 * kick;
+    p.elL = p.elR = -0.15;
+    p.hipL = 0.42 + 0.22 * kick;
+    p.hipR = -0.35 - 0.22 * kick;
+    p.knL = 0.65;
+    p.knR = 0.45;
+    p.lean = 0.38;
+    p.headTilt = -0.28;
+    p.bodyRotZ = clamp(-x * 0.032, -0.32, 0.32);
+    p.stretch = 1 + 0.015 * Math.min(8, Math.abs(y));
+    p.mouthOpen = 0.95;
+    p.mouthWidth = 1.48;
+    p.pupil = 1.28;
+    p.gazeY = 0.6;
+    return;
+  }
+  if (now < g.goatButtUntil) {
+    // Hostile backward goat-butt recoil: wide-eyed shock, knees tucked, clutching tailbone!
+    const shake = Math.sin(t * 32);
+    p.headTurn = -g.facing * 0.45;
+    p.headTilt = -0.22;
+    p.shL = 0.95 + 0.15 * shake;
+    p.shR = 0.95 - 0.15 * shake;
+    p.shLz = 0.28;
+    p.shRz = -0.28;
+    p.elL = p.elR = -1.35;
+    p.hipL = p.hipR = 1.05;
+    p.knL = p.knR = 1.55;
+    p.bodyRotZ = clamp(-x * 0.055 + shake * 0.08, -0.58, 0.58);
+    p.mouthOpen = 1;
+    p.mouthWidth = 0.72;
+    p.pupil = 1.5;
+    p.hatTilt = -0.24;
+    return;
+  }
   const fall = smoothstep(y, -2, 4);
   p.shLz = 0.54 + fall * (1.6 + Math.sin(t * 21) * 0.44);
   p.shRz = -0.72 - fall * (1.4 + Math.cos(t * 21) * 0.44);
@@ -630,8 +754,8 @@ export class GaryAnimation {
         this.landedAt = now;
         this.impact = Math.min(1, this.fallSpeed / 9);
       }
-      walk(p, g, clamp(-Math.tan(sim.slopeAt(x)), -0.42, 0.42), x, sim.mode === 'sprint' ? g.zeal : 0);
-    } else if (!g.inWater) airborne(p, g, t);
+      walk(p, g, clamp(-Math.tan(sim.slopeAt(x)) * g.facing, -0.62, 0.62), x, sim.mode === 'sprint' ? g.zeal : 0);
+    } else if (!g.inWater) airborne(p, g, t, now);
     this.fallSpeed = ground || g.inWater ? 0 : Math.max(this.fallSpeed, vy);
 
     // Irregular spacing without consuming gameplay randomness.
@@ -807,7 +931,35 @@ export class GaryAnimation {
     }
     if (surfing) surfPose(p, g, t);
     else if (ground && g.tucking && g.state === 'wander') skiTuckPose(p, g, t);
+    else if (ground && !g.inWater && !g.panicking && g.state === 'wander' && sim.wind.strength > 0.2 && !sim.wind.sheltered) {
+      // Alpine crosswind response: clutch red beanie into headwinds, lean joyfully into tailwinds!
+      const w = clamp((sim.wind.strength - 0.2) / 0.8, 0, 1);
+      if (sim.wind.dir < 0) {
+        p.lean += 0.34 * w;
+        p.shL = -2.45 * w + p.shL * (1 - w);
+        p.shLz = 0.38 * w + p.shLz * (1 - w);
+        p.elL = -1.15 * w + p.elL * (1 - w);
+        p.headTilt += 0.16 * w;
+        p.hatTilt -= 0.14 * w;
+        p.packTilt -= 0.16 * w;
+      } else {
+        p.lean += 0.22 * w;
+        p.hatTilt += 0.18 * w;
+        p.packTilt += 0.12 * w;
+        p.mouthWidth = Math.max(p.mouthWidth, 1.28);
+      }
+    }
     this.react(p, g, ground, now);
+    if (now < g.staticShockUntil && !this.reducedMotion) {
+      // Snappy static-electricity frizz buzz near lightning rods or electrified pillars.
+      const buzz = Math.sin(t * 75);
+      p.bodyRotZ += buzz * 0.12;
+      p.hatTilt += 0.25 + 0.08 * buzz;
+      p.shLz = Math.max(p.shLz, 1.35);
+      p.shRz = Math.min(p.shRz, -1.35);
+      p.pupil = Math.max(p.pupil, 1.48);
+      p.mouthOpen = Math.max(p.mouthOpen, 0.85);
+    }
     this.stridePump(p, g, now);
     return p;
   }

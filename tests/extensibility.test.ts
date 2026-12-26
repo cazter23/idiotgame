@@ -36,7 +36,7 @@ function walkTsFiles(dir: string): string[] {
 }
 
 test('THEMES covers every LevelVisualTheme and no other render file branches on theme names', () => {
-  const expectedThemes: readonly LevelVisualTheme[] = ['sunny', 'autumn-storm', 'glacier-aurora', 'volcanic-jungle'];
+  const expectedThemes: readonly LevelVisualTheme[] = ['sunny', 'autumn-storm', 'glacier-aurora', 'volcanic-jungle', 'desert-mirage', 'celestial'];
   for (const id of expectedThemes) {
     const profile = THEMES[id];
     assert.ok(profile, `missing theme profile for ${id}`);

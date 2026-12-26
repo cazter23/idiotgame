@@ -48,16 +48,23 @@ function buildRidgeBand(
 ) {
   const minDomain = sim.level.surface[1].x;
   const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;
-  const terrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
+  // Smooth over narrow crevasse drops so distant mountain ridges flow continuously behind ravines.
+  const rawTerrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
+  const terrainAt = (sx: number) =>
+    Math.max(rawTerrainAt(sx), (rawTerrainAt(sx - 360) + rawTerrainAt(sx + 360)) * 0.5);
 
-  const shape = new THREE.Shape();
-  const firstY = terrainAt(opts.startX);
-  shape.moveTo(toX(opts.startX), firstY - opts.baseDrop);
+  const pts: [number, number][] = [];
+  let minY = Infinity;
   for (let sx = opts.startX; sx <= opts.endX; sx += opts.stepX) {
-    shape.lineTo(toX(sx), terrainAt(sx) + opts.heightAt(sx));
+    const wy = terrainAt(sx) + opts.heightAt(sx);
+    pts.push([toX(sx), wy]);
+    if (wy < minY) minY = wy;
   }
-  const lastY = terrainAt(opts.endX);
-  shape.lineTo(toX(opts.endX), lastY - opts.baseDrop);
+  const bottomY = minY - opts.baseDrop;
+  const shape = new THREE.Shape();
+  shape.moveTo(pts[0][0], bottomY);
+  for (const [wx, wy] of pts) shape.lineTo(wx, wy);
+  shape.lineTo(pts[pts.length - 1][0], bottomY);
   shape.closePath();
 
   const geo = new THREE.ExtrudeGeometry(shape, { depth: opts.depth, bevelEnabled: false });
@@ -247,7 +254,13 @@ export class MidgroundView {
       if (waterfallX !== undefined && Math.abs(sx - waterfallX) < 150) continue;
       if (towerX !== undefined && Math.abs(sx - towerX) < 170) continue;
       const b = biomes.at(sx);
-      const y = terrainAt(sx) + nearHeight(sx) - 0.35;
+      // Sample flanking terrain so steep ridge drops never leave cone/crag bases hanging above the slope.
+      const yMin = Math.min(
+        terrainAt(sx) + nearHeight(sx),
+        terrainAt(sx - 45) + nearHeight(sx - 45),
+        terrainAt(sx + 45) + nearHeight(sx + 45),
+      );
+      const y = yMin - 0.55;
       const z = -24.2 - r() * 6.4;
       if (b === 'meadow' || (b === 'alpine' && r() < 0.55)) {
         const count = 1 + Math.floor(r() * 3);
@@ -305,8 +318,8 @@ export class MidgroundView {
     if (cable && cable.x2 > cable.x1) {
       const ax = toX(cable.x1);
       const bx = toX(cable.x2);
-      const ay = terrainAt(cable.x1) + 4.4;
-      const by = terrainAt(cable.x2) + 5.0;
+      const ay = terrainAt(cable.x1) + 3.5;
+      const by = terrainAt(cable.x2) + 4.0;
       this.cableFrom.set(ax, ay, -18);
       this.cableTo.set(bx, by, -18);
       const dx = bx - ax;
@@ -320,23 +333,47 @@ export class MidgroundView {
       wire.position.set((ax + bx) * 0.5, (ay + by) * 0.5, -18);
       wire.rotation.z = Math.atan2(dy, dx) - Math.PI / 2;
       decor.add(wire);
-      // Slim pylons framing the wire line + intermediate support towers across wide bowls (e.g., Mt. Wipeout).
-      const pylonGeo = new THREE.CylinderGeometry(0.07, 0.11, 1, 5);
-      extraGeos.push(pylonGeo);
+      // Grounded alpine cable-car towers with stone footings, tapered masts, and T-bar crossarms.
+      const pylonGeo = new THREE.CylinderGeometry(0.08, 0.14, 1, 6);
+      const footingGeo = new THREE.BoxGeometry(0.72, 0.52, 0.62);
+      const crossarmGeo = new THREE.BoxGeometry(0.88, 0.1, 0.14);
+      const pulleyGeo = new THREE.CylinderGeometry(0.09, 0.09, 0.08, 7);
+      extraGeos.push(pylonGeo, footingGeo, crossarmGeo, pulleyGeo);
       const segments = Math.max(1, Math.min(4, Math.ceil(span / 42)));
       for (let i = 0; i <= segments; i++) {
         const f = i / segments;
         const sx = THREE.MathUtils.lerp(cable.x1, cable.x2, f);
         const px = THREE.MathUtils.lerp(ax, bx, f);
         const topY = THREE.MathUtils.lerp(ay, by, f);
-        const baseY = terrainAt(sx) - 0.5;
-        const h = Math.max(1, topY - baseY + 0.35);
+        const baseY = terrainAt(sx) - 0.65;
+        const h = Math.max(1, topY - baseY + 0.2);
         const pylon = part(pylonGeo, 0x3d485b, { outline: false, castShadow: false });
         pylon.castShadow = false;
         pylon.receiveShadow = false;
         pylon.scale.y = h;
         pylon.position.set(px, baseY + h * 0.5, -18);
         decor.add(pylon);
+
+        const footing = part(footingGeo, 0x565a6e, { outline: false, castShadow: false });
+        footing.castShadow = false;
+        footing.receiveShadow = false;
+        footing.position.set(px, baseY + 0.34, -18);
+        decor.add(footing);
+
+        const arm = part(crossarmGeo, 0x485468, { outline: false, castShadow: false });
+        arm.castShadow = false;
+        arm.receiveShadow = false;
+        arm.position.set(px, topY + 0.04, -18);
+        decor.add(arm);
+
+        for (const side of [-0.34, 0.34]) {
+          const wheel = part(pulleyGeo, 0x2e3748, { outline: false, castShadow: false });
+          wheel.castShadow = false;
+          wheel.receiveShadow = false;
+          wheel.rotation.x = Math.PI / 2;
+          wheel.position.set(px + side, topY + 0.04, -18);
+          decor.add(wheel);
+        }
       }
     }
     if (cabinX !== undefined) {
@@ -498,7 +535,13 @@ export class MidgroundView {
     }
 
     if (waterfallX !== undefined)
-      this.buildWaterfall(waterfallX, terrainAt(waterfallX) + nearHeight(waterfallX) + 1.25, mg.waterfallTint, mg.waterfallKind);
+      this.buildWaterfall(
+        waterfallX,
+        terrainAt(waterfallX) + nearHeight(waterfallX) - 0.05,
+        mg.waterfallTint,
+        mg.waterfallKind,
+        sim.level.midground?.waterfallStyle ?? 'cliff',
+      );
     if (towerX !== undefined)
       this.buildLookoutTower(towerX, terrainAt(towerX) + nearHeight(towerX) + 0.35, mg.landmarkStyle);
     this.buildCloudSea(sim.level.summitX - 700, Math.max(sim.level.summitX + 900, maxDomain - 150), terrainAt, r);
@@ -509,9 +552,11 @@ export class MidgroundView {
     crestY: number,
     tint = 0x6bc7e6,
     kind: 'water' | 'lava' = 'water',
+    style: 'meadow' | 'cliff' = 'cliff',
   ) {
     const x = toX(waterfallX);
-    const height = 4.35;
+    const meadow = style === 'meadow' && kind === 'water';
+    const height = meadow ? 3.5 : 4.35;
     const lava = kind === 'lava';
     const mat = new THREE.ShaderMaterial({
       transparent: true,
@@ -564,14 +609,87 @@ export class MidgroundView {
           #include <colorspace_fragment>
         }`,
     });
-    const ribbonGeo = new THREE.PlaneGeometry(1.35, height);
+    const ribbonGeo = new THREE.PlaneGeometry(meadow ? 1.05 : 1.35, height);
     const ribbon = new THREE.Mesh(ribbonGeo, mat);
-    ribbon.position.set(x, crestY - height * 0.5 - 0.12, -22.75);
+    ribbon.position.set(x, crestY - height * 0.5 - (meadow ? 0.35 : 0.12), -22.75);
     this.group.add(ribbon);
     this.disposables.push(
       () => ribbonGeo.dispose(),
       () => mat.dispose(),
     );
+
+    // Rocky cliff spillway shoulders & backing. Meadow waterfalls use terraced mossy banks + feeder brook + plunge pool
+    // instead of a vertical dark cliff slab so they read naturally nestled into Sunny Foothills' rolling ridge.
+    const ledgeGroup = new THREE.Group();
+    const rockCol = lava ? 0x3a2e38 : meadow ? 0x6f7c78 : 0x4b6a82;
+    const bluffDark = lava ? 0x2b222a : 0x325069;
+    const shoulderGeo = new THREE.DodecahedronGeometry(0.75, 0);
+    if (meadow) {
+      const grassBankMat = toon(0x639856);
+      const rockMat = toon(rockCol);
+      const brookGeo = new THREE.CylinderGeometry(0.58, 0.72, 0.22, 10);
+      const brookMat = toon(tint);
+      const brook = new THREE.Mesh(brookGeo, brookMat);
+      brook.scale.set(1.35, 1, 0.85);
+      brook.position.set(x, crestY - 0.3, -23.1);
+      // Compact mossy rock ledges tucked gently behind the ribbon so they frame the cascade without winging outward.
+      const leftBank = new THREE.Mesh(shoulderGeo, grassBankMat);
+      leftBank.scale.set(1.18, 0.72, 0.92);
+      leftBank.position.set(x - 0.96, crestY - 0.72, -23.16);
+      leftBank.rotation.set(0.08, 0.3, 0.38);
+      const rightBank = new THREE.Mesh(shoulderGeo, grassBankMat);
+      rightBank.scale.set(1.22, 0.76, 0.92);
+      rightBank.position.set(x + 1.0, crestY - 0.7, -23.16);
+      rightBank.rotation.set(-0.06, -0.26, -0.35);
+      const leftStone = new THREE.Mesh(shoulderGeo, rockMat);
+      leftStone.scale.set(0.76, 0.68, 0.8);
+      leftStone.position.set(x - 0.7, crestY - 0.62, -22.92);
+      leftStone.rotation.set(0.12, 0.6, 0.22);
+      const rightStone = new THREE.Mesh(shoulderGeo, rockMat);
+      rightStone.scale.set(0.72, 0.62, 0.78);
+      rightStone.position.set(x + 0.72, crestY - 0.6, -22.92);
+      rightStone.rotation.set(-0.1, 1.3, -0.18);
+      // Shallow recessed rock bed tucked tightly behind the ribbon (no tall doorway slab).
+      const bedGeo = new THREE.BoxGeometry(1.45, height - 0.35, 0.55);
+      const bed = new THREE.Mesh(bedGeo, toon(0x4b6a7a));
+      bed.position.set(x, crestY - height * 0.5 - 0.35, -23.22);
+      // Turquoise plunge pool & foam rim nestled cleanly beneath the base mist.
+      const poolGeo = new THREE.CylinderGeometry(1.55, 1.35, 0.28, 12);
+      const pool = new THREE.Mesh(poolGeo, brookMat);
+      pool.scale.set(1.2, 1, 0.75);
+      pool.position.set(x, crestY - height - 0.28, -22.55);
+      const foamGeo = new THREE.RingGeometry(0.45, 0.95, 12);
+      const foam = new THREE.Mesh(foamGeo, toon(0xe8fbff));
+      foam.rotation.x = -Math.PI / 2;
+      foam.position.set(x, crestY - height - 0.12, -22.45);
+      ledgeGroup.add(leftBank, rightBank, leftStone, rightStone, bed, brook, pool, foam);
+      this.addBaked(ledgeGroup, 64);
+      shoulderGeo.dispose();
+      brookGeo.dispose();
+      bedGeo.dispose();
+      poolGeo.dispose();
+      foamGeo.dispose();
+    } else {
+      const lipGeo = new THREE.BoxGeometry(1.65, 0.36, 0.7);
+      const bluffGeo = new THREE.BoxGeometry(2.6, height + 2.4, 0.9);
+      const bluff = new THREE.Mesh(bluffGeo, toon(bluffDark));
+      bluff.position.set(x, crestY - height * 0.5 - 0.95, -23.38);
+      const leftRock = new THREE.Mesh(shoulderGeo, toon(rockCol));
+      leftRock.scale.set(1.25, 0.9, 0.85);
+      leftRock.position.set(x - 0.95, crestY - 0.12, -22.92);
+      leftRock.rotation.set(0.1, 0.4, 0.18);
+      const rightRock = new THREE.Mesh(shoulderGeo, toon(rockCol));
+      rightRock.scale.set(1.3, 0.95, 0.85);
+      rightRock.position.set(x + 0.98, crestY - 0.08, -22.92);
+      rightRock.rotation.set(-0.08, 1.1, -0.15);
+      const backLip = new THREE.Mesh(lipGeo, toon(bluffDark));
+      backLip.position.set(x, crestY - 0.14, -23.08);
+      ledgeGroup.add(bluff, leftRock, rightRock, backLip);
+      this.addBaked(ledgeGroup, 64);
+      shoulderGeo.dispose();
+      lipGeo.dispose();
+      bluffGeo.dispose();
+    }
 
     // Merge the 4 base mist puffs into one draw call.
     const mistGeos: THREE.BufferGeometry[] = [];
@@ -648,11 +766,14 @@ export class MidgroundView {
     const roofMat = toon(0x88483c);
     const winMat = toon(0xffd26a, { emissive: 0xffb340 });
 
-    const legGeo = new THREE.BoxGeometry(0.14, 1.6, 0.14);
+    const legGeo = new THREE.BoxGeometry(0.14, 1.9, 0.14);
+    const footGeo = new THREE.BoxGeometry(0.32, 0.24, 0.32);
+    const braceGeo = new THREE.BoxGeometry(1.22, 0.08, 0.08);
     const deckGeo = new THREE.BoxGeometry(1.5, 0.12, 1.5);
     const cabinGeo = new THREE.BoxGeometry(1.1, 0.92, 1.1);
     const winGeo = new THREE.BoxGeometry(0.76, 0.34, 1.14);
     const roofGeo = new THREE.ConeGeometry(1.06, 0.65, 4);
+    const footMat = toon(0x5d6166);
     for (const [lx, lz] of [
       [-0.45, -0.45],
       [0.45, -0.45],
@@ -660,8 +781,24 @@ export class MidgroundView {
       [0.45, 0.45],
     ]) {
       const leg = new THREE.Mesh(legGeo, wood);
-      leg.position.set(lx, 0.8, lz);
-      tower.add(leg);
+      leg.position.set(lx, 0.65, lz);
+      const foot = new THREE.Mesh(footGeo, footMat);
+      foot.position.set(lx, -0.18, lz);
+      tower.add(leg, foot);
+    }
+    // Diagonal X-bracing across the front/back and side faces so stilts read anchored to the crest.
+    for (const [z, ry, ang] of [
+      [0.45, 0, 0.72],
+      [0.45, 0, -0.72],
+      [-0.45, 0, 0.72],
+      [-0.45, 0, -0.72],
+      [0.45, Math.PI / 2, 0.72],
+      [-0.45, Math.PI / 2, -0.72],
+    ] as const) {
+      const b = new THREE.Mesh(braceGeo, wood);
+      b.position.set(ry === 0 ? 0 : z, 0.78, ry === 0 ? z : 0);
+      b.rotation.set(0, ry, ang);
+      tower.add(b);
     }
     const deck = new THREE.Mesh(deckGeo, wood);
     deck.position.y = 1.6;
@@ -676,9 +813,11 @@ export class MidgroundView {
 
     tower.position.set(toX(towerX), crestY - 0.35, -27);
     tower.rotation.y = -0.28;
-    // Merge static tower parts by material (8 parts -> 3 draw calls).
+    // Merge static tower parts by material.
     this.addBaked(tower, 100);
     legGeo.dispose();
+    footGeo.dispose();
+    braceGeo.dispose();
     deckGeo.dispose();
     cabinGeo.dispose();
     winGeo.dispose();
@@ -719,9 +858,9 @@ export class MidgroundView {
       return mesh;
     };
 
-    // Two batched parallax cloud layers framed cleanly above the terrain back-lip occlusion ray!
-    this.nearClouds = buildLayer(8, -26, 6, 1.45, 0.9);
-    this.farClouds = buildLayer(8, -35, 7, 2.85, 1.2);
+    // Two batched parallax cloud layers seated cleanly in the valley gaps between nearBand (-27) and farBand (-48) so they never slice through ridge geometry.
+    this.nearClouds = buildLayer(8, -33.5, 4, 1.55, 0.85);
+    this.farClouds = buildLayer(8, -41.5, 4, 2.85, 1.15);
     this.group.add(this.nearClouds, this.farClouds);
   }
 

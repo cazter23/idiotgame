@@ -934,6 +934,40 @@ function getCliffTextures(cliffStyle: CliffStyle, random: () => number): CliffTr
         alpineTex: paintDesert(seededRng(seed + 32), true, true),
         ridgeTex: paintDesert(seededRng(seed + 33), false, true),
       };
+    } else if (cliffStyle === 'celestial') {
+      const paintMarble = (rnd: () => number, tint: string, vein: string) => {
+        const { canvas, c } = makeCanvas();
+        const g = c.createLinearGradient(0, 0, 0, TEX_H);
+        g.addColorStop(0, tint);
+        g.addColorStop(0.55, '#d6dcf066');
+        g.addColorStop(1, '#7c88b000');
+        c.fillStyle = g;
+        c.fillRect(0, 0, TEX_W, TEX_H);
+        // Fluted marble stonework pilasters + gilded horizontal frieze lines.
+        c.fillStyle = '#ffffff38';
+        for (let x = 0; x < TEX_W; x += 64) {
+          c.fillRect(x, 0, 12, TEX_H * 0.72);
+        }
+        c.fillStyle = '#f2c95288';
+        c.fillRect(0, 18, TEX_W, 8);
+        c.fillRect(0, 146, TEX_W, 5);
+        c.strokeStyle = vein;
+        c.lineWidth = 2.4;
+        for (let i = 0; i < 42; i++) {
+          const sx = rnd() * TEX_W;
+          const sy = 28 + rnd() * 320;
+          c.beginPath();
+          c.moveTo(sx, sy);
+          c.quadraticCurveTo(sx + 48, sy + (rnd() - 0.5) * 44, sx + 96, sy + (rnd() - 0.5) * 32);
+          c.stroke();
+        }
+        return toTex(canvas);
+      };
+      cached = {
+        meadowTex: paintMarble(seededRng(seed + 41), '#fffaf0aa', '#f2c95255'),
+        alpineTex: paintMarble(seededRng(seed + 42), '#e6ecffaa', '#8fd8ff55'),
+        ridgeTex: paintMarble(seededRng(seed + 43), '#fff4d4aa', '#ffd85966'),
+      };
     } else {
       cached = {
         meadowTex: paintMeadow(seededRng(seed + 1)),
@@ -979,7 +1013,7 @@ export function cliffPrint(
         [p1, 1],
       ] as const) {
         const bWeights = biomes.blendAt(p.x);
-        pos.push(toX(p.x), toY(p.y) - d * 12, FRONT_Z + 0.012);
+        pos.push(toX(p.x), toY(p.y) - d * 12, FRONT_Z + 0.014);
         uv.push(toX(p.x) / 24, 1 - d);
         blend.push(bWeights.alpine, bWeights.ridge);
       }
@@ -997,6 +1031,9 @@ export function cliffPrint(
   const mat = new THREE.ShaderMaterial({
     transparent: true,
     depthWrite: false,
+    polygonOffset: true,
+    polygonOffsetFactor: -1,
+    polygonOffsetUnits: -1,
     uniforms: {
       uMeadow: { value: meadowTex },
       uAlpine: { value: alpineTex },

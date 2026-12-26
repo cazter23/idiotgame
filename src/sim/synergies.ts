@@ -22,6 +22,7 @@ import type { Beehive } from './hazards/beehive';
 import type { RollingBoulder } from './hazards/boulder';
 import type { Chasm } from './hazards/chasm';
 import type { ChomperPlant } from './hazards/chomper';
+import type { FallingTree } from './hazards/falling-tree';
 import type { Goat } from './hazards/goat';
 import type { Ctx, Hazard, TrapReleaseReason } from './hazards/hazard';
 import type { LavaBomb } from './hazards/lava-bomb';
@@ -52,7 +53,11 @@ export type SynergyKind =
   | 'chronoStep'
   | 'slipstream'
   | 'dustSurf'
-  | 'eclipse';
+  | 'eclipse'
+  | 'paperJam'
+  | 'expressMail'
+  | 'haloHop'
+  | 'sunscreen';
 
 /** Single source of truth for every cross-power & hazard synergy kind. */
 export const ALL_SYNERGY_KINDS: readonly SynergyKind[] = [
@@ -75,6 +80,10 @@ export const ALL_SYNERGY_KINDS: readonly SynergyKind[] = [
   'slipstream',
   'dustSurf',
   'eclipse',
+  'paperJam',
+  'expressMail',
+  'haloHop',
+  'sunscreen',
 ];
 
 export interface PerilState {
@@ -120,6 +129,7 @@ const isSnowball = (h: Hazard): h is GrowingSnowball => h.kind === 'snowball';
 const isBear = (h: Hazard): h is Bear => h.kind === 'bear';
 const isGoat = (h: Hazard): h is Goat => h.kind === 'goat';
 const isChasm = (h: Hazard): h is Chasm => h.kind === 'chasm';
+const isFallingTree = (h: Hazard): h is FallingTree => h.kind === 'fallingTree';
 const isBeehive = (h: Hazard): h is Beehive => h.kind === 'beehive';
 const isChomper = (h: Hazard): h is ChomperPlant => h.kind === 'chomper';
 const isLavaPit = (h: Hazard): h is LavaPit => h.kind === 'lava';
@@ -336,6 +346,7 @@ export function resolveGaryPillarContact(
     ctx.powers.markGaryShocked(other, now);
     const away = Math.sign(g.x - other.position.x) || 1;
     g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 400);
+    g.staticShockUntil = Math.max(g.staticShockUntil, now + 450);
     Matter.Body.setVelocity(g.body, { x: away * SYNERGY.pillarShockBounceX, y: -SYNERGY.pillarShockBounceY });
     g.daze(now, false);
     if (now >= g.speech.until) g.say(g.line(LINES.startled), 1200, 'startled');
@@ -588,6 +599,7 @@ export function stepCrosswind(ctx: SynergyContext, now: number): void {
     ctx.wind.dir = zone?.dir ?? -1;
     ctx.wind.strength = 0;
     ctx.wind.sheltered = false;
+    g.windStrideFactor = 1;
     return;
   }
 
@@ -637,8 +649,19 @@ export function stepCrosswind(ctx: SynergyContext, now: number): void {
   }
 
   if (strength > 0) {
+    if (!sheltered && !g.onIce) {
+      g.windStrideFactor =
+        dir < 0 ? Math.max(0.4, 1 - WIND.dryGroundDrag * strength) : 1 + WIND.dryGroundDrag * 0.85 * strength;
+    } else {
+      g.windStrideFactor = 1;
+    }
     if (!sheltered && WIND.garyForce > 0) {
-      Matter.Body.applyForce(g.body, g.body.position, { x: dir * WIND.garyForce * strength, y: 0 });
+      const airBoost = !g.grounded(now) && !g.inWater ? 1.45 : 1;
+      Matter.Body.applyForce(g.body, g.body.position, { x: dir * WIND.garyForce * strength * airBoost, y: 0 });
+    }
+    for (const h of ctx.hazards) {
+      if (h.removed || !isFallingTree(h)) continue;
+      if (h.x >= zone.x1 && h.x <= zone.x2) h.windPush(dir, strength);
     }
     if (WIND.boulderForce > 0) {
       for (const h of ctx.hazards) {
@@ -656,6 +679,8 @@ export function stepCrosswind(ctx: SynergyContext, now: number): void {
         }
       }
     }
+  } else {
+    g.windStrideFactor = 1;
   }
 }
 

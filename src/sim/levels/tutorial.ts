@@ -20,9 +20,10 @@ const SPRINT_TARGETS: SprintTargets = {
   goldSeconds: 28,
   deitySeconds: 22,
   splits: [
-    { label: 'Pond Crossing', x: 1150 },
-    { label: 'Bear Ridge', x: 2250 },
-    { label: 'Boulder Slope', x: 3750 },
+    { label: 'Pond Crossing', x: 1280 },
+    { label: 'Bear Ridge', x: 2300 },
+    { label: 'Boulder Shelf', x: 3720 },
+    { label: 'Storm Knoll', x: 4680 },
   ],
 };
 
@@ -43,7 +44,7 @@ const CASE_FILE: CaseFileDef = {
 const MARMOTS: MarmotCameoDef[] = [
   { x: 240, z: -2.0, facing: 1, gag: 'sketch' },
   { x: 2560, z: -2.3, facing: 1, gag: 'practiceHop' },
-  { x: 4720, z: -1.8, facing: 1, beanie: true, gag: 'miniShrine' },
+  { x: 4950, z: -1.8, facing: 1, beanie: true, gag: 'miniShrine' },
 ];
 
 const TUTORIAL_STEPS: TutorialStepDef[] = [
@@ -94,31 +95,49 @@ const TUTORIAL_STEPS: TutorialStepDef[] = [
   {
     id: 'earth-wall',
     title: 'Raise Earth',
-    desktop: 'Aim ahead & press **{earth}** (**{earthMouse}**) to block boulders. Higher aim = taller wall.',
-    touch: 'Tap **Earth**, then tap ahead to block boulders. Tap higher = taller wall.',
+    desktop: 'Aim ahead & press **{earth}** (**{earthMouse}**) for a low wall to block the rock.',
+    touch: 'Tap **Earth**, then tap ahead for a low wall to block the rock.',
     highlight: 'earth',
-    trigger: { kind: 'range', minX: 2980, maxX: 3550 },
-    complete: { kind: 'power', power: 'earth' },
+    trigger: { kind: 'range', minX: 3180, maxX: 3650 },
+    complete: {
+      kind: 'counter',
+      hazard: 'boulder',
+      power: 'earth',
+      outcomes: ['block', 'ricochet'],
+      ackDesktop: 'Pillar raised — place a low wall ahead of the incoming rock.',
+      ackTouch: 'Pillar raised — tap ahead of the incoming rock.',
+      doneDesktop: 'Nice block! Short gust ↗ over the wall, or let it sink.',
+      doneTouch: 'Nice block! Short drag ↗ over the wall, or let it sink.',
+    },
   },
   {
     id: 'boulder-smash',
     title: 'Drop Boulder',
-    desktop: 'Press **{boulder}{boulderMouse}** ahead of a rolling rock to smash it. (Not on Gary!)',
-    touch: 'Tap **Boulder**, then tap ahead of a rolling rock to smash it. (Not on Gary!)',
+    desktop: 'Press **{boulder}{boulderMouse}** ahead of the rolling rock to intercept it. (Not on Gary!)',
+    touch: 'Tap **Boulder**, then tap ahead of the rolling rock to intercept it. (Not on Gary!)',
     highlight: 'boulder',
-    trigger: { kind: 'range', minX: 3180, maxX: 4050 },
+    trigger: { kind: 'range', minX: 3670, maxX: 4280 },
     after: 'earth-wall',
-    bypassAfterX: 3550,
-    complete: { kind: 'power', power: 'boulder' },
+    bypassAfterX: 3670,
+    complete: {
+      kind: 'counter',
+      hazard: 'boulder',
+      power: 'boulder',
+      outcomes: ['smash', 'bullseye'],
+      ackDesktop: 'Sky rock dropped — lead ahead of the rolling boulder to smash it.',
+      ackTouch: 'Sky rock dropped — tap ahead of the rolling boulder to smash it.',
+      doneDesktop: 'Direct hit! Path clear.',
+      doneTouch: 'Direct hit! Path clear.',
+    },
   },
   {
     id: 'storm-rod',
     title: 'Summit Storm',
-    desktop: 'Plant a tall **{earth}** pillar beside Gary — or **gust the cloud** apart.',
+    desktop: 'Plant a tall **Earth** (**{earth}**) pillar beside Gary — or **gust the cloud** apart.',
     touch: 'Plant a tall **Earth** pillar beside Gary — or **gust the cloud** apart.',
     highlight: 'earth',
-    trigger: { kind: 'range', minX: 4160, maxX: 4680 },
-    complete: { kind: 'pastX', x: 4650 },
+    trigger: { kind: 'range', minX: 4290, maxX: 4700 },
+    complete: { kind: 'pastX', x: 4680 },
   },
 ];
 
@@ -135,86 +154,126 @@ export function buildTutorialLevel(): LevelDef {
   // Left boundary wall, then Base Camp.
   surface.push({ x: -400, y: 2300 });
   at(-400, 3000);
-  at(300, 3000);
+  at(260, 3000);
 
-  // Open meadow to try a gentle gust before the first hazard.
-  at(700, 2880);
-  at(900, 2840);
+  // Opening rolling meadow: longer -15° tuck dip and gentler launch lip so speed players can skim or clear the pond.
+  at(490, 2895);
+  at(710, 2954);
+  at(900, 2902);
 
-  // 1) Pond: fish Gary out with wind, earn a first shrine.
+  // 1) Pond: fish Gary out with wind (or skim/clear off the launch lip at speed), earn a first shrine.
   const ponds: PondDef[] = [];
-  at(940, 2935);
-  at(1120, 2945);
-  at(1160, 2858);
-  ponds.push({ x1: 900, x2: 1160, surfaceY: 2852, bottomY: 2945 });
-  at(1300, 2818);
+  at(940, 2995);
+  at(1120, 3005);
+  at(1160, 2920);
+  ponds.push({ x1: 900, x2: 1160, surfaceY: 2914, bottomY: 3005 });
 
-  // 2) Bear plateau: blast the hazard itself.
-  at(1700, 2680);
-  at(2300, 2668);
-  const bears: BearDef[] = [{ minX: 1850, maxX: 2200, y: 2640 }];
+  // Forgiving dry pond-recovery landing (x1205-1365) so extraction & first shrine resolve cleanly.
+  at(1205, 2896);
+  at(1365, 2886);
 
-  // 3) Chasm: visible takeoff lip and generous far bank for both cautious lifts and high-speed skips.
-  at(2540, 2572);
-  at(2650, 2536);
-  const chasms: ChasmDef[] = [{ x1: 2650, x2: 2900, topY: 2536, floorY: 2860 }];
-  at(2650, 2860);
-  at(2900, 2860);
-  at(2900, 2538);
-  at(3140, 2496);
+  // Rolling foothill swell #2 (-14.9° tuck dip) into a smoother takeoff lip (x1645-1840) for Picnic Lookout or Bear Plateau.
+  at(1465, 2848);
+  at(1645, 2896);
+  at(1790, 2848);
+  at(1840, 2842);
 
-  // 4) Short rising boulder chute: finite salvo gives a real passage window after blocking/deflecting.
-  at(3900, 2178);
+  // 2) Bear plateau (x1840-2300) and dry exit (x2300-2380) — one unified trail so players engage the bear directly.
+  at(2300, 2830);
+  at(2380, 2830);
+  const bears: BearDef[] = [{ minX: 1890, maxX: 2210, y: 2802 }];
+
+  // 3) Rolling dip #3 into a smooth takeoff lip and spiked Chasm.
+  at(2520, 2874);
+  at(2650, 2834);
+  const chasms: ChasmDef[] = [{ x1: 2650, x2: 2900, topY: 2834, floorY: 3154, dropPanelWidth: 64 }];
+  at(2650, 3154);
+  at(2900, 3154);
+  at(2900, 2836);
+
+  // Chasm exit recovery shelf (~215 px near-level, -1.6 deg) so chasm rescue & shrine resolve before Tier 1.
+  at(2945, 2824);
+  at(3160, 2818);
+
+  // 4) Tier 1 (Earth Wall: block & pass) -> level middle shelf with catch saddle -> Tier 2 (Sky Boulder: intercept).
+  at(3620, 2634);
+  // Middle shelf (x3620-3825) with shallow physical catch pocket (x3680-3765) that settles deflected Tier 1 & rolling Tier 2 rocks.
+  at(3680, 2650);
+  at(3765, 2646);
+  at(3825, 2628);
+  // Tier 2 exposed interception slope (x3825-4255) + upper capture pocket (x4255-4375) keeping rocks out of Storm Knoll.
+  at(4255, 2480);
+  at(4300, 2494);
+  at(4375, 2488);
+
   const boulderZones: BoulderZoneDef[] = [
-    { fromX: 3250, toX: 3960, spawn: { x: 3870, y: 2108 }, minGapMs: 4200, maxGapMs: 6200, maxSpawns: 4 },
+    { fromX: 3200, toX: 3560, spawn: { x: 3600, y: 2638 }, minGapMs: 2800, maxGapMs: 3600, maxSpawns: 2, firstDelayMs: 900, rollSpeed: 2.2 },
+    { fromX: 3840, toX: 4220, spawn: { x: 4240, y: 2482 }, minGapMs: 2800, maxGapMs: 3600, maxSpawns: 2, firstDelayMs: 900, rollSpeed: 2.7 },
   ];
-  at(4100, 2145);
+  const boulderCatches = [
+    { x1: 3140, x2: 3215 },
+    { x1: 3650, x2: 3795 },
+    { x1: 4265, x2: 4375 },
+  ];
 
-  // 5) Clean convex ridge lip toward the sunny crown (storm cloud can be rodded, gusted, or vaulted over).
-  at(4340, 2032);
-  at(4440, 2002);
-  const storms: StormDef[] = [{ x: 4560 }];
-  at(4680, 1988);
-  at(4880, 1986);
-  at(6200, 1970);
-  at(6200, 1300);
+  // 5) Exposed Storm Knoll with near-level stance & rod patch (x4485-4630), leading into a tighter celebratory Summit Crown.
+  at(4440, 2448);
+  at(4490, 2442);
+  const storms: StormDef[] = [{ x: 4540, rodHintX: 4608 }];
+  at(4635, 2434);
+  at(4700, 2414);
+  at(4910, 2318);
+  at(4980, 2290);
+  at(5100, 2286);
+  // Taper non-playable far-right slope past the Practice Sun so the summit reads as a real mountain crest.
+  at(5210, 2308);
+  at(5420, 2410);
+  at(5800, 2560);
+  at(6440, 2660);
+  at(6440, 1500);
 
   return {
     id: TUTORIAL_LEVEL.id,
     name: TUTORIAL_LEVEL.name,
     subtitle: TUTORIAL_LEVEL.subtitle,
     badge: TUTORIAL_LEVEL.badge,
+    sunny: true,
     surface,
     start: { x: 0, y: 2970 },
-    summitX: 4740,
-    sun: { x: 4910, y: 1620 },
-    biomes: { alpineX: 2350, ridgeX: 4000, blend: 240 },
-    review: { speedSeconds: 70, miracleShrines: 3, maxDeaths: 2 },
+    summitX: 4980,
+    sun: { x: 5150, y: 1916 },
+    biomes: { alpineX: 2350, ridgeX: 4240, blend: 380 },
+    review: { speedSeconds: 76, miracleShrines: 3, maxDeaths: 2 },
     ponds,
     bears,
     chasms,
     boulderZones,
+    boulderCatches,
     storms,
     signs: [
       { x: 760, text: 'NO SWIMMING', width: 2.35, rotZ: -0.07 },
       { x: 1690, text: 'BEARS:', subtitle: 'DO NOT HUG', clawed: true, width: 2.3, rotZ: 0.09 },
-      { x: 2990, text: 'FALLING ROCKS', width: 2.45, rotZ: -0.06 },
-      { x: 4180, text: 'THIN AIR', subtitle: 'ALMOST SUN', snowy: true, width: 2.2, rotZ: 0.05 },
+      { x: 3060, text: 'FALLING ROCKS', width: 2.45, rotZ: -0.06 },
+      { x: 4370, text: 'THIN AIR', subtitle: 'ALMOST SUN', snowy: true, width: 2.2, rotZ: 0.05 },
     ],
     props: [
-      { kind: 'incidentBoard', x: 140 },
+      { kind: 'incidentBoard', x: 185 },
+      { kind: 'cairn', x: 860, tone: 0x8d887e },
+      { kind: 'crate', x: 1410, stumpX: 1455 },
       { kind: 'clawedPost', x: 1560 },
-      { kind: 'picnic', x: 1815, stumpX: 1760 },
       { kind: 'oldShrine', x: 2500 },
-      { kind: 'flattenedCamp', x: 3330 },
-      { kind: 'snappedTrunk', x: 3460 },
-      { kind: 'singedGear', x: 4310 },
-      { kind: 'cairn', x: 4410, tone: 0xa2abb8 },
-      { kind: 'cairn', x: 4680, tone: 0xa8b2c2 },
+      { kind: 'cairn', x: 2610, tone: 0x8f8a82 },
+      { kind: 'flattenedCamp', x: 3340 },
+      { kind: 'snappedTrunk', x: 3785 },
+      { kind: 'singedGear', x: 4418 },
+      { kind: 'cairn', x: 4710, tone: 0xa2abb8 },
+      { kind: 'cairn', x: 4800, tone: 0xa5afbe },
+      { kind: 'cairn', x: 4905, tone: 0xa8b2c2 },
     ],
     midground: {
       waterfallX: 1320,
-      towerX: 3420,
+      waterfallStyle: 'meadow',
+      towerX: 3650,
     },
     tutorialSteps: TUTORIAL_STEPS,
     caseFile: CASE_FILE,

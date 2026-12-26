@@ -1670,6 +1670,149 @@ function desertPoster(entry: PosterEntry, ctx: PosterContext): string {
   </svg>`;
 }
 
+/** Unique zero-G floating Gary pose for Mt. Audacity (reaching joyfully for the massive Sun). */
+function garyFloating(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-gary lp-gary-floating" transform="translate(${x} ${y}) scale(${scale})">
+    <circle cx="0" cy="4" r="64" fill="none" stroke="#8ef2ff" stroke-width="3.2" stroke-dasharray="10 8" opacity=".82"/>
+    <g transform="rotate(-16)">
+      <rect x="-28" y="-12" width="22" height="28" rx="7" fill="${swatch.hat}" transform="rotate(-12 -16 2)"/>
+      <rect x="-25" y="-19" width="18" height="10" rx="5" fill="${swatch.accent}" transform="rotate(-12 -16 2)"/>
+      <path fill="${swatch.accent}" d="M-8 -6Q-30 -16 -50 -6L-44 2Q-26 -5 -6 2Z"/>
+      <path fill="${swatch.shorts}" d="M-8 18L-26 36L-16 44L4 26L20 38L30 28L14 16Z"/>
+      <path fill="#5a3928" d="M-34 34L-18 44Q-14 48 -18 52L-34 44Q-38 40 -34 34Z"/>
+      <path fill="#5a3928" d="M18 32L34 22Q40 24 38 31L24 40Q17 40 18 32Z"/>
+      <path fill="${swatch.shirt}" d="M-12 -6Q4 -12 18 -4L16 24H-10Z"/>
+      <path fill="${swatch.shirt}" d="M-10 -2L-38 -16L-32 -24L-4 -10Z"/>
+      <circle cx="-38" cy="-20" r="5.5" fill="#ffe4c4"/>
+      <path fill="${swatch.shirt}" d="M14 -2L46 -26L52 -18L20 8Z"/>
+      <circle cx="50" cy="-24" r="6" fill="#ffe4c4"/>
+      <circle cx="10" cy="-24" r="20" fill="#ffe4c4"/>
+      <circle cx="16" cy="-24" r="2.8" fill="#151930" stroke="none"/>
+      <circle cx="24" cy="-25" r="2.6" fill="#151930" stroke="none"/>
+      <circle cx="11" cy="-18" r="3" fill="#ff8f80" opacity=".6" stroke="none"/>
+      <path fill="#d64a42" d="M14 -15Q22 -11 27 -16Q23 -5 14 -15Z"/>
+      ${hatOnHead(look, 10, -24, 1, 6)}
+    </g>
+  </g>`;
+}
+
+/** Gilded alabaster Sky Campus column framing Mt. Audacity's travel poster. */
+function celestialColumn(x: number, y: number, scale: number): string {
+  return `<g class="lp-celestial-column" transform="translate(${x} ${y}) scale(${scale})">
+    <rect x="-34" y="-18" width="68" height="24" rx="4" fill="#e8be4a"/>
+    <rect x="-24" y="-350" width="48" height="334" fill="#faf7ef"/>
+    <rect stroke="none" x="6" y="-350" width="18" height="334" fill="#d8dff2" opacity=".7"/>
+    <path fill="none" stroke="#c8d0e6" stroke-width="2.4" d="M-10 -336V-24M2 -336V-24M12 -336V-24"/>
+    <rect x="-36" y="-372" width="72" height="24" rx="4" fill="#f2c952"/>
+    <circle cx="0" cy="-386" r="14" fill="#fff3a8"/>
+  </g>`;
+}
+
+/* ── 6. Mt. Audacity: Celestial Sky Campus & Golden Staircase Finale Poster ── */
+
+function celestialPoster(entry: PosterEntry, ctx: PosterContext): string {
+  const id = escapeXml(entry.id);
+  return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
+    data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
+    aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
+    <defs>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#17245e"/>
+        <stop offset="38%" stop-color="#3a5cb8"/>
+        <stop offset="72%" stop-color="#a8d4ff"/>
+        <stop offset="100%" stop-color="#fff4c4"/>
+      </linearGradient>
+      <radialGradient id="lp-corona-${id}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#ffffe8" stop-opacity="1"/>
+        <stop offset="40%" stop-color="#ffe46b" stop-opacity=".72"/>
+        <stop offset="74%" stop-color="#ffaa33" stop-opacity=".26"/>
+        <stop offset="100%" stop-color="#ffaa33" stop-opacity="0"/>
+      </radialGradient>
+      <radialGradient id="lp-zerog-${id}" cx="50%" cy="50%" r="50%">
+        <stop offset="0%" stop-color="#9cf4ff" stop-opacity=".42"/>
+        <stop offset="75%" stop-color="#5ce0ff" stop-opacity=".18"/>
+        <stop offset="100%" stop-color="#5ce0ff" stop-opacity="0"/>
+      </radialGradient>
+    </defs>
+
+    <!-- Stratosphere sapphire-to-gold celestial sky -->
+    <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
+
+    <!-- Stratosphere stars & subtle aurora ribbon -->
+    <g fill="#fff8d6" stroke="none" opacity=".82">
+      <circle cx="210" cy="76" r="2.6"/><circle cx="380" cy="64" r="2.2"/>
+      <circle cx="520" cy="108" r="2.8"/><circle cx="1120" cy="86" r="2.6"/>
+      <circle cx="1186" cy="152" r="2.1"/><circle cx="290" cy="140" r="2"/>
+    </g>
+
+    <!-- Massive glowing Sun crowning the Golden Staircase -->
+    <g class="lp-celestial-sun" transform="translate(888 158)">
+      <circle r="245" fill="url(#lp-corona-${id})" stroke="none"/>
+      <circle r="118" fill="none" stroke="#fff2a8" stroke-width="4" stroke-dasharray="14 10" opacity=".85"/>
+      <circle r="88" fill="#fff28a" stroke="#151930" stroke-width="4"/>
+      <circle cx="-18" cy="-14" r="10" fill="#151930" stroke="none"/>
+      <circle cx="18" cy="-14" r="10" fill="#151930" stroke="none"/>
+      <ellipse cx="0" cy="18" rx="14" ry="10" fill="#d64a42"/>
+    </g>
+
+    ${variantDetails('celestial', ctx.variant)}
+
+    <!-- Ascending Golden Staircase viaduct rising into the clouds -->
+    <g class="lp-golden-stair">
+      <path fill="#faf7ef" d="M210 580L460 470L720 350L990 230L1060 270L780 410L510 530L280 620Z"/>
+      <path fill="#f2c952" d="M210 580L990 230L1008 248L228 598Z"/>
+    </g>
+
+    <!-- Translucent Pneumatic Soul-Tube arching across the marble terrace -->
+    <g class="lp-pneumatic-tube">
+      <path fill="none" stroke="#5ef2a8" stroke-width="26" opacity=".48" d="M310 510Q460 320 670 365"/>
+      <path fill="none" stroke="#151930" stroke-width="4" d="M310 497Q460 307 670 352M310 523Q460 333 670 378"/>
+      <rect x="284" y="484" width="38" height="52" rx="8" fill="#e8be4a"/>
+    </g>
+
+    <!-- Hovering Heaven HR Cosmic Rubber Stamp ("DENIED") -->
+    <g class="lp-rubber-stamp" transform="translate(880 404)">
+      <line x1="-26" y1="-150" x2="-26" y2="-36" stroke="#e8be4a" stroke-width="8"/>
+      <line x1="26" y1="-150" x2="26" y2="-36" stroke="#e8be4a" stroke-width="8"/>
+      <rect x="-64" y="-36" width="128" height="44" rx="8" fill="#823426"/>
+      <rect x="-60" y="4" width="120" height="14" rx="4" fill="#d62b3e"/>
+      <circle cx="0" cy="-64" r="22" fill="#f2c952"/>
+    </g>
+
+    <!-- Grumpy Winged Hall Monitor hovering with halo & velvet rope -->
+    <g class="lp-hall-monitor" transform="translate(1060 358)">
+      <ellipse cx="0" cy="-42" rx="22" ry="7" fill="none" stroke="#ffe052" stroke-width="5"/>
+      <path fill="#fffdf6" d="M-24 -8Q-54 -28 -48 8Q-32 14 -20 4Z"/>
+      <path fill="#fffdf6" d="M24 -8Q54 -28 48 8Q32 14 20 4Z"/>
+      <circle cx="0" cy="4" r="24" fill="#faf7ef"/>
+      <circle cx="0" cy="-16" r="16" fill="#ffdfb8"/>
+      <rect x="-18" y="-26" width="36" height="8" rx="4" fill="#26a869"/>
+    </g>
+
+    <!-- Shimmering Zero-G Starlight Dome cradling floating Gary -->
+    <g class="lp-zerog-dome" transform="translate(560 286)">
+      <circle r="118" fill="url(#lp-zerog-${id})" stroke="#ffe484" stroke-width="4"/>
+      <ellipse rx="112" ry="38" fill="none" stroke="#a8f2ff" stroke-width="3" transform="rotate(-18)"/>
+    </g>
+
+    <!-- Billowing cumulus cloud sea foreground -->
+    <path class="lp-foreground" fill="#fffaf0"
+      d="M-120 568Q120 510 340 572Q560 508 820 566Q1050 516 1380 564V760H-120Z"/>
+    <path fill="#dce6fa" stroke="none" opacity=".68"
+      d="M-120 604Q200 562 490 612Q820 568 1380 612V760H-120Z"/>
+
+    <!-- Zero-G Floating Gary reaching blissfully toward the giant Sun -->
+    ${garyFloating(560, 286, 1.12, ctx.look)}
+
+    <!-- Gilded marble Sky Campus columns framing both edges -->
+    ${celestialColumn(76, 636, 1.18)}
+    ${celestialColumn(1204, 646, 1.24)}
+
+    ${posterFrameAndStamp(entry, '#151930', '#ffe066', '#fffaf0', ctx.mode)}
+  </svg>`;
+}
+
 /* ── Public poster renderer & small inline icon exports ────────────────────── */
 
 const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: PosterEntry, ctx: PosterContext) => string> = {
@@ -1678,6 +1821,7 @@ const POSTER_BUILDERS: Record<MountainPosterTheme, (entry: PosterEntry, ctx: Pos
   glacier: glacierPoster,
   volcano: volcanoPoster,
   desert: desertPoster,
+  celestial: celestialPoster,
 };
 
 /** Render a full-bleed vintage travel-poster SVG for a mountain loading screen. */
@@ -1733,6 +1877,11 @@ const HAZARD_ICON_BODIES: Record<string, string> = {
   elevators: '<rect x="2.2" y="8.2" width="9.6" height="3.2" rx="1" fill="currentColor" fill-opacity=".24"/><path d="M7 1.8V6.4M4.8 4L7 1.8L9.2 4"/>',
   'dust devils': '<path d="M2.6 3.2H11.4M3.8 6.2H10.2M5 9.2H9M6.2 12H7.8"/>',
   quicksand: '<path d="M1.6 5.2Q4.3 3.6 7 5.2T12.4 5.2M2.6 8.2Q4.8 6.8 7 8.2T11.4 8.2M4.4 11H9.6"/>',
+  'hr stamps': '<rect x="2.2" y="7.8" width="9.6" height="3.8" rx="1" fill="currentColor" fill-opacity=".26"/><path d="M7 7.8V4.2"/><circle cx="7" cy="3" r="1.6" fill="currentColor" fill-opacity=".26"/>',
+  'soul-tubes': '<path d="M2 10.6Q5.2 3.2 12 4.6"/><path d="M2 7.8H4.6V12.2H2Z" fill="currentColor" fill-opacity=".24"/><path d="M9.8 2.8L12.2 4.6L10.2 6.6"/>',
+  'hall monitors': '<ellipse cx="7" cy="2.8" rx="3.4" ry="1.2"/><circle cx="7" cy="7.8" r="2.6" fill="currentColor" fill-opacity=".22"/><path d="M4.2 7.4Q1.6 5.4 2.2 9.4M9.8 7.4Q12.4 5.4 11.8 9.4"/>',
+  'zero-g': '<circle cx="7" cy="7" r="4.8" fill="currentColor" fill-opacity=".16"/><ellipse cx="7" cy="7" rx="5.6" ry="2.2" transform="rotate(-24 7 7)"/>',
+  'sun flares': '<path d="M7 1.6V11.8M4.4 11.8H9.6"/><path d="M4.2 4.2L7 1.6L9.8 4.2" fill="currentColor" fill-opacity=".24"/>',
 };
 
 const HAZARD_FALLBACK_BODY =

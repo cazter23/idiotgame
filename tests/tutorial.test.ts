@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Matter from 'matter-js';
 import { buildLevel } from '../src/sim/level';
+import { CAUSES } from '../src/sim/lines';
 import { Sim, type Modifiers } from '../src/sim/sim';
 import {
   DEATH_TIPS_DESKTOP,
@@ -11,7 +12,7 @@ import {
   TutorialState,
   type TutorialKeyCopy,
 } from '../src/ui/tutorial-state';
-import { mountain, run, runUntilDeath } from './helpers';
+import { makeTestLevel, mountain, run, runUntilDeath } from './helpers';
 
 const DESKTOP: TutorialKeyCopy = {
   earth: 'Q',
@@ -39,6 +40,16 @@ test('Sunny Foothills defines unique, well-formed tutorial steps covering all th
     if (s.trigger.kind === 'range') {
       assert.ok(s.trigger.minX < s.trigger.maxX, `${s.id} has inverted range`);
     }
+  }
+});
+
+test('Sunny Foothills defines a unified climb with two boulder tiers and clean storm-to-summit separation', () => {
+  const level = buildLevel('tutorial');
+  assert.ok(level.boulderZones.length >= 2, 'expected separate boulder tiers for Earth Wall and Sky Boulder');
+  assert.equal((level.platforms ?? []).length, 0, 'Sunny Foothills keeps one unified trail without bypass platforms');
+  // Storm cloud must sit cleanly before the summit crown so the finale isn't crowded.
+  for (const st of level.storms) {
+    assert.ok(level.summitX - st.x >= 400, `storm at ${st.x} is too close to summitX=${level.summitX}`);
   }
 });
 
@@ -82,7 +93,7 @@ test('TutorialState expands custom keybinds, swapped mouse controls, touch copy,
     { text: ').', bold: false },
   ]);
 
-  const sim = mountain(3020);
+  const sim = mountain(3200);
   const tut = new TutorialState();
   tut.reset(sim);
   const desktopCard = tut.update(sim, { ...DESKTOP, earth: 'E' });
@@ -91,7 +102,7 @@ test('TutorialState expands custom keybinds, swapped mouse controls, touch copy,
   assert.ok(touchCard && touchCard.body.includes('Tap **Earth**'));
 });
 
-test('TutorialState gates boulder-smash behind earth-wall and unlocks it after raising a pillar', () => {
+test('earth-wall distinguishes empty cast ack from real boulder block/ricochet and separates from boulder-smash', () => {
   const sim = mountain(3220);
   const tut = new TutorialState();
   tut.reset(sim);
@@ -100,55 +111,84 @@ test('TutorialState gates boulder-smash behind earth-wall and unlocks it after r
   assert.ok(first);
   assert.equal(first.highlight, 'earth');
 
-  sim.powers.raiseEarth(sim.gary.x + 120, sim.terrain.heightAt(sim.gary.x + 120) - 120);
-  run(sim, 0.8, () => false);
+  // Empty pillar cast gives neutral ack, not a rescue celebration.
   tut.onEvents([{ type: 'pillar', x: sim.gary.x + 120, y: sim.gary.y }], sim.now);
-  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+  const ack = tut.update(sim, DESKTOP);
+  assert.ok(ack);
+  assert.equal(ack.kind, 'ack');
+  assert.equal(tut.learnedIds.has('earth-wall'), false);
 
-  // After the brief completion flash expires, boulder-smash takes over on the slope.
-  run(sim, 1.5);
+  // Real boulder block completes the earth-wall step truthfully.
+  tut.onEvents([
+    { type: 'hazardCounter', hazard: 'boulder', hazardId: 1, power: 'earth', outcome: 'block', x: sim.gary.x + 120, y: sim.gary.y },
+  ], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+  assert.equal(tut.learnedIds.has('earth-wall'), true);
+
+  // Moving onto the middle shelf / Tier 2 activates boulder-smash cleanly.
+  run(sim, 1.8);
+  Matter.Body.setPosition(sim.gary.body, { x: 3720, y: sim.terrain.heightAt(3720) - 30 });
   const next = tut.update(sim, DESKTOP);
   assert.ok(next);
   assert.equal(next.highlight, 'boulder');
 });
 
-test('boulder-smash completes on a god boulder impact, not a natural boulder smash', () => {
-  const sim = mountain(3220);
+test('boulder-smash distinguishes empty sky rock landing from real rolling-rock interception', () => {
+  const sim = mountain(3720);
   const tut = new TutorialState();
   tut.reset(sim);
-  assert.equal(tut.update(sim, DESKTOP)?.highlight, 'earth');
-
-  sim.powers.raiseEarth(sim.gary.x + 120, sim.terrain.heightAt(sim.gary.x + 120) - 120);
-  run(sim, 0.8, () => false);
-  tut.onEvents([{ type: 'pillar', x: sim.gary.x + 120, y: sim.gary.y }], sim.now);
-  assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
-  run(sim, 1.5);
   const boulderStep = tut.update(sim, DESKTOP);
   assert.ok(boulderStep);
   assert.equal(boulderStep.highlight, 'boulder');
 
-  // A natural rolling boulder crumbling or breaking on a pillar must not complete the step.
+  // A natural rolling boulder crumbling must not complete the step.
   tut.onEvents([{ type: 'boulderSmash', x: sim.gary.x + 200, y: sim.gary.y, r: 24 }], sim.now);
-  const stillWaiting = tut.update(sim, DESKTOP);
-  assert.ok(stillWaiting);
-  assert.equal(stillWaiting.kind, 'step');
-  assert.equal(stillWaiting.highlight, 'boulder');
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'step');
 
-  // A player-dropped god boulder hitting the ground/rock emits boulderLanded with god=true.
+  // A sky rock landing on empty ground shows neutral ack, not a rescue celebration.
   tut.onEvents([{ type: 'boulderLanded', x: sim.gary.x + 200, y: sim.gary.y, god: true }], sim.now);
+  assert.equal(tut.update(sim, DESKTOP)?.kind, 'ack');
+  assert.equal(tut.learnedIds.has('boulder-smash'), false);
+
+  // A real god-rock vs natural-rock smash completes the step truthfully.
+  tut.onEvents([
+    { type: 'hazardCounter', hazard: 'boulder', hazardId: 2, power: 'boulder', outcome: 'smash', x: sim.gary.x + 200, y: sim.gary.y },
+  ], sim.now);
   assert.equal(tut.update(sim, DESKTOP)?.kind, 'done');
+  assert.equal(tut.learnedIds.has('boulder-smash'), true);
 });
 
-test('boulder-smash unlocks past bypassAfterX even when earth-wall was skipped', () => {
+test('boulder-smash unlocks past bypassAfterX even when earth-wall was skipped and records alternate completion', () => {
   const sim = mountain(3400);
   const tut = new TutorialState();
   tut.reset(sim);
-  // Jump straight over the earth-wall range before its memo ever goes active.
-  Matter.Body.setPosition(sim.gary.body, { x: 3600, y: sim.terrain.heightAt(3600) - 30 });
+  assert.equal(tut.update(sim, DESKTOP)?.highlight, 'earth');
+  // Clear Tier 1 without casting Earth -> alternate completion, then Tier 2 unlocks cleanly.
+  Matter.Body.setPosition(sim.gary.body, { x: 3720, y: sim.terrain.heightAt(3720) - 30 });
   const card = tut.update(sim, DESKTOP);
   assert.ok(card);
   assert.equal(card.kind, 'step');
   assert.equal(card.highlight, 'boulder');
+  assert.equal(tut.alternateIds.has('earth-wall'), true);
+  assert.equal(tut.learnedIds.has('earth-wall'), false);
+});
+
+test('death takes precedence over a same-tick counter event so no false celebration flashes', () => {
+  const sim = mountain(3720);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  assert.equal(tut.update(sim, DESKTOP)?.highlight, 'boulder');
+
+  tut.onEvents([
+    { type: 'hazardCounter', hazard: 'boulder', hazardId: 3, power: 'boulder', outcome: 'smash', x: sim.gary.x + 40, y: sim.gary.y },
+    { type: 'death', cause: 'Smitten by his own guardian.', kind: 'smitten', x: sim.gary.x, y: sim.gary.y },
+  ], sim.now);
+  assert.equal(tut.learnedIds.has('boulder-smash'), false);
+  tut.onEvents([{ type: 'respawn', x: sim.gary.x, y: sim.gary.y }], sim.now);
+  const tip = tut.update(sim, DESKTOP);
+  assert.ok(tip);
+  assert.equal(tip.kind, 'tip');
+  assert.equal(tip.title, 'Field Tip');
 });
 
 test('TutorialState shows the Low Faith field tip once per climb and re-arms on reset', () => {
@@ -271,4 +311,107 @@ test('TutorialState disables itself for challenge climbs, levels without steps, 
   assert.equal(tut.update(normalSim, DESKTOP), null);
   tut.reset(normalSim, false);
   assert.ok(tut.update(normalSim, DESKTOP));
+});
+
+test('Elevated high-road platforms let Gary glance past bears below even from low horizontal speed', () => {
+  const level = makeTestLevel({
+    bears: [{ minX: 320, maxX: 620, y: 1770 }],
+    platforms: [{ x1: 280, x2: 680, y: 1650, thickness: 18, style: 'wood' }],
+  });
+  const sim = new Sim({ level, seed: 1, startX: 300 });
+  Matter.Body.setPosition(sim.gary.body, { x: 320, y: 1650 - 16 });
+  Matter.Body.setVelocity(sim.gary.body, { x: 0.4, y: 0 });
+  run(sim, 2.0);
+  assert.equal(sim.gary.alive, true);
+  assert.ok(sim.gary.x > 400, 'Gary should stroll cleanly across the platform without dropping to hug the bear');
+  assert.ok(sim.gary.y < 1650, 'Gary should stay on top of the elevated platform');
+});
+
+test('Pond skims high-speed Gary across the surface instead of stalling him in water drag', () => {
+  const level = makeTestLevel({
+    surface: [
+      { x: -200, y: 500 },
+      { x: 200, y: 500 },
+      { x: 240, y: 590 },
+      { x: 420, y: 590 },
+      { x: 460, y: 500 },
+      { x: 1000, y: 500 },
+    ],
+    ponds: [{ x1: 200, x2: 460, surfaceY: 506, bottomY: 590 }],
+  });
+  const fastSim = new Sim({ level, seed: 1, startX: 120 });
+  run(fastSim, 1.1);
+  fastSim.gary.lastGroundAt = -1e9;
+  Matter.Body.setPosition(fastSim.gary.body, { x: 230, y: 508 });
+  Matter.Body.setVelocity(fastSim.gary.body, { x: 7.0, y: 0.4 });
+  run(fastSim, 0.25);
+
+  const slowSim = new Sim({ level, seed: 1, startX: 120 });
+  run(slowSim, 1.1);
+  slowSim.gary.lastGroundAt = -1e9;
+  Matter.Body.setPosition(slowSim.gary.body, { x: 230, y: 508 });
+  Matter.Body.setVelocity(slowSim.gary.body, { x: 2.0, y: 0.4 });
+  run(slowSim, 0.25);
+
+  assert.equal(fastSim.gary.diving, false);
+  assert.equal(fastSim.gary.drown, 0);
+  assert.ok(
+    fastSim.gary.body.velocity.x > slowSim.gary.body.velocity.x + 2.0,
+    `expected skim speed (${fastSim.gary.body.velocity.x.toFixed(2)}) to far exceed normal water drag (${slowSim.gary.body.velocity.x.toFixed(2)})`,
+  );
+});
+
+test('Sky Boulder dropped over a Chasm buries the shiny coin so Gary walks across safely', () => {
+  const level = makeTestLevel({
+    surface: [
+      { x: -200, y: 500 },
+      { x: 300, y: 500 },
+      { x: 300, y: 800 },
+      { x: 540, y: 800 },
+      { x: 540, y: 500 },
+      { x: 1000, y: 500 },
+    ],
+    chasms: [{ x1: 300, x2: 540, topY: 500, floorY: 800, dropPanelWidth: 64 }],
+  });
+  const sim = new Sim({ level, seed: 1, startX: 200 });
+  sim.powers.dropBoulder(420);
+  run(sim, 6.0);
+  assert.equal(sim.gary.alive, true, 'Gary should cross the bridge safely once the coin is buried');
+  assert.ok(sim.gary.x > 560, `expected Gary past the chasm, got x=${sim.gary.x.toFixed(0)}`);
+});
+
+test('Storm lightning-rod catch refunds Faith and grants Gary a static Hyped sprint boost', () => {
+  const level = makeTestLevel({
+    storms: [{ x: 400, rodHintX: 460 }],
+  });
+  const sim = new Sim({ level, seed: 1, startX: 350 });
+  run(sim, 1.4);
+  sim.powers.raiseEarth(460, sim.terrain.heightAt(460) - 200);
+  assert.equal(sim.powers.pillars.length, 1, 'expected Earth lightning rod to raise');
+  const faithAfterCast = sim.powers.energy;
+  let rodHit = false;
+  run(sim, 4.0, (_s, events) => {
+    if (events.some((ev) => ev.type === 'hazardCounter' && ev.hazard === 'storm' && ev.outcome === 'rod')) rodHit = true;
+    return rodHit;
+  });
+  assert.equal(rodHit, true, 'expected lightning bolt to strike the Earth rod');
+  assert.ok(sim.gary.hypedUntil > sim.now, 'expected Gary to receive a Hyped sprint boost from the lightning-rod catch');
+  assert.ok(sim.powers.energy > faithAfterCast + 10, 'expected Faith refund from the lightning-rod catch');
+});
+
+test('cause-specific Field Tips distinguish Falling Trees and Blowholes from boulders and lava pits', () => {
+  const sim = mountain(650);
+  const tut = new TutorialState();
+  tut.reset(sim);
+  tut.onEvents([{ type: 'death', cause: CAUSES.fallingTree[0], kind: 'flattened', x: 650, y: 1800 }], sim.now);
+  tut.onEvents([{ type: 'respawn', x: 650, y: 1800 }], sim.now + 100);
+  const treeTip = tut.update(sim, DESKTOP);
+  assert.ok(treeTip && treeTip.kind === 'tip', 'expected Field Tip after Falling Tree death');
+  assert.match(treeTip.body, /groaning tree/i, 'Falling Tree death should show timber tip instead of boulder tip');
+
+  tut.onEvents([{ type: 'death', cause: CAUSES.blowhole[0], kind: 'toasted', x: 650, y: 1800 }], sim.now + 200);
+  tut.onEvents([{ type: 'respawn', x: 650, y: 1800 }], sim.now + 300);
+  const blowholeTip = tut.update(sim, DESKTOP);
+  assert.ok(blowholeTip && blowholeTip.kind === 'tip', 'expected Field Tip after Blowhole death');
+  assert.match(blowholeTip.body, /Blowhole/i, 'Blowhole death should show Blowhole tip instead of lava pit tip');
 });

@@ -10,7 +10,7 @@ test('the summary tallies each kind of death with a player-facing label', () => 
     { label: 'Pond dives', count: 1 },
     { label: 'Bear hugs', count: 2 },
     { label: 'Spike landings', count: 1 },
-    { label: 'Rolling boulders', count: 1 },
+    { label: 'Boulders & timber', count: 1 },
     { label: 'Sky boulders', count: 1 },
     { label: 'Hard landings', count: 1 },
     { label: 'Divine launches', count: 1 },

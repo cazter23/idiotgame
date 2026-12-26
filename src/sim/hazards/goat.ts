@@ -100,8 +100,8 @@ export class Goat implements Hazard {
   }
 
   noticeSteering(): NoticeSteering {
-    // Gary lowers his head while moving slowly to imitate the goat's charge.
-    return { mode: 'slow', speedFactor: 0.25, act: 'goatCharge' };
+    // Gary plants his boots and lowers his head to imitate the goat's charge.
+    return { mode: 'stop', act: 'goatCharge' };
   }
 
   obsessSteering(): ObsessSteering {
@@ -143,7 +143,7 @@ export class Goat implements Hazard {
     }
   }
 
-  private headbutt(g: Gary, now: number) {
+  private headbutt(g: Gary, now: number, keepCharging = false) {
     if (this.chronoFrozen || !g.alive || this.ctx.won || g.inRespawnProtection(now) || this.dazed(now) || now < this.cooldownUntil) return;
     const dir = this.chargeDir || (g.x <= this.x ? -1 : 1);
     g.ignoreImpactUntil = now + 380;
@@ -156,6 +156,7 @@ export class Goat implements Hazard {
     if (dir > 0) {
       // Redirected uphill goat launch: send Gary soaring uphill onto a real shortcut without cancelling momentum via daze!
       Matter.Body.setVelocity(g.body, { x: GOAT.boostVx, y: -GOAT.boostVy });
+      g.ecoLaunchUntil = now + 1150;
       g.target = null;
       if (g.state !== 'wander') g.setState('wander', now);
       this.ignoredUntil = now + 2600;
@@ -163,19 +164,29 @@ export class Goat implements Hazard {
     } else {
       // Uncontrolled downhill headbutt: readable comedic tumble with an opportunity to save him.
       Matter.Body.setVelocity(g.body, { x: dir * GOAT.knockbackX, y: -GOAT.knockbackY });
+      g.goatButtUntil = now + 520;
       g.resetZeal();
       g.daze(now, true);
     }
-    // Snappy follow-through recoil hop and brief stance facing Gary instead of dead-stopping and turning away.
     this.facing = dir;
-    Matter.Body.setVelocity(this.body, { x: -dir * 2.2, y: -1.8 });
-    this.gustedUntil = now + 220;
     this.buttAt = now;
-    this.buttStanceUntil = now + 650;
     this.cooldownUntil = now + GOAT.cooldownMs;
-    this.state = 'idle';
-    this.stateAt = now;
-    this.driveVx = 0;
+    if (keepCharging) {
+      this.chargeDir = dir;
+      this.state = 'charge';
+      this.stateAt = now;
+      this.buttStanceUntil = 0;
+      this.gustedUntil = -1e9;
+      this.driveVx = dir * GOAT.chargeSpeed;
+    } else {
+      // Snappy follow-through recoil hop and brief stance facing Gary instead of dead-stopping and turning away.
+      Matter.Body.setVelocity(this.body, { x: -dir * 2.2, y: -1.8 });
+      this.gustedUntil = now + 220;
+      this.buttStanceUntil = now + 650;
+      this.state = 'idle';
+      this.stateAt = now;
+      this.driveVx = 0;
+    }
     this.ctx.emit({
       type: 'goatHit',
       x: (this.x + g.x) / 2,
@@ -427,10 +438,17 @@ export class Goat implements Hazard {
 
   gusted(now: number, strength: number, dx = 0) {
     this.gustedUntil = now + 350;
-    if (strength > GOAT.gustDazeStrength) {
+    const g = this.ctx.gary;
+    const alertIdle = this.state === 'idle' && g.alive && Math.abs(g.x - this.x) < GOAT.aggroRadius;
+    const forwardRedirect =
+      (this.state === 'windup' || this.state === 'charge' || alertIdle) &&
+      dx >= 0.35 &&
+      strength >= GOAT.gustRedirectStrength &&
+      strength <= GOAT.gustRedirectMaxStrength;
+    if (!forwardRedirect && strength > GOAT.gustDazeStrength) {
       this.daze(now, 'The gust tumbles the goat dizzy!');
     } else if (
-      (this.state === 'windup' || this.state === 'charge') &&
+      (this.state === 'windup' || this.state === 'charge' || alertIdle) &&
       strength >= GOAT.gustRedirectStrength &&
       Math.abs(dx) >= 0.35
     ) {
@@ -440,6 +458,17 @@ export class Goat implements Hazard {
       this.chargeDir = newDir;
       this.state = 'charge';
       this.stateAt = now;
+      // Forward-gust Goat Boost: if Gary is close when the goat stampedes uphill, scoop him cleanly onto a shortcut
+      // while letting the goat keep charging forward to ram any Falling Tree ahead!
+      if (
+        newDir > 0 &&
+        g.alive &&
+        !g.inRespawnProtection(now) &&
+        Math.abs(g.x - this.x) <= 95 &&
+        Math.abs(g.y - this.body.position.y) <= 65
+      ) {
+        this.headbutt(g, now, true);
+      }
     }
   }
 

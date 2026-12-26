@@ -68,6 +68,10 @@ const _glowScale = new THREE.Vector3();
 const _glowMat = new THREE.Matrix4();
 const _glowColor = new THREE.Color();
 const MAX_SHRINE_RIBBONS = 32;
+const WINDSOCK_POLE_GEO = new THREE.CylinderGeometry(0.036, 0.048, 2.25, 6);
+const WINDSOCK_BAND_A_GEO = new THREE.CylinderGeometry(0.075, 0.125, 0.34, 8, 1, true);
+const WINDSOCK_BAND_B_GEO = new THREE.CylinderGeometry(0.055, 0.075, 0.28, 8, 1, true);
+const WINDSOCK_BAND_C_GEO = new THREE.CylinderGeometry(0.035, 0.055, 0.24, 8, 1, true);
 
 /**
  * Builds the static diorama and keeps the dynamic props (bears, boulders,
@@ -128,6 +132,7 @@ export class WorldView {
   private ribbonAnchors: { x: number; y: number; z: number; phase: number; scale: number; gustWhip: number; gustDir: number }[] = [];
   private shrineGlowPool: THREE.InstancedMesh | null = null;
   private shrineGlowDefs: { x: number; y: number; z: number; slope: number; tier: number }[] = [];
+  private windsocks: { pivot: THREE.Group; x1: number; x2: number; dir: -1 | 1; phase: number }[] = [];
   private readonly shrineGlowGeo = new THREE.SphereGeometry(0.19, 8, 6);
   private readonly shrineGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffc46a,
@@ -341,6 +346,7 @@ export class WorldView {
     this.shrineGlowPool = null;
     this.shrineGlowDefs = [];
     this.ribbonAnchors = [];
+    this.windsocks = [];
     this.campGlow = null;
     this.tent = null;
     this.cloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
@@ -383,6 +389,44 @@ export class WorldView {
     this.staticFlames = landmarks.staticFlames;
     this.marmots = landmarks.marmots;
     this.scorecardGeos = landmarks.scorecardGeos;
+
+    // Trail windsock poles marking every WindZone boundary so alpine crosswinds & tailwinds are visually unmistakable.
+    const windZones = this.sim.level.windZones ?? [];
+    if (windZones.length > 0) {
+      const poleMat = toon(0x5b4638);
+      const sockCreamMat = toon(0xfff5e4, { side: THREE.DoubleSide });
+      const headwindMat = toon(0xe85d2a, { side: THREE.DoubleSide });
+      const tailwindMat = toon(0xf2b830, { side: THREE.DoubleSide });
+      for (let zi = 0; zi < windZones.length; zi++) {
+        const z = windZones[zi];
+        const dir: -1 | 1 = z.dir ?? -1;
+        const accentMat = dir > 0 ? tailwindMat : headwindMat;
+        const marks = z.x2 - z.x1 >= 220 ? [z.x1 + 26, z.x2 - 26] : [(z.x1 + z.x2) * 0.5];
+        for (let mi = 0; mi < marks.length; mi++) {
+          const sx = marks[mi];
+          const wx = toX(sx);
+          const wy = toY(this.sim.terrain.heightAt(sx));
+          const pole = new THREE.Mesh(WINDSOCK_POLE_GEO, poleMat);
+          pole.position.set(wx, wy + 1.0, -1.65);
+          pole.castShadow = false;
+          this.decor.add(pole);
+
+          const pivot = new THREE.Group();
+          pivot.name = 'windsockPivot';
+          pivot.position.set(wx, wy + 2.08, -1.65);
+          // Cone points along +Y in local space so rotating Z smoothly swings it from drooping (-PI) to horizontal (±PI/2).
+          const b1 = new THREE.Mesh(WINDSOCK_BAND_A_GEO, accentMat);
+          b1.position.y = 0.2;
+          const b2 = new THREE.Mesh(WINDSOCK_BAND_B_GEO, sockCreamMat);
+          b2.position.y = 0.5;
+          const b3 = new THREE.Mesh(WINDSOCK_BAND_C_GEO, accentMat);
+          b3.position.y = 0.76;
+          pivot.add(b1, b2, b3);
+          this.group.add(pivot);
+          this.windsocks.push({ pivot, x1: z.x1, x2: z.x2, dir, phase: zi * 2.3 + mi * 1.4 });
+        }
+      }
+    }
 
     // One pooled InstancedMesh for all planted shrine cloth ribbons.
     const ribbonShape = new THREE.Shape();
@@ -893,6 +937,17 @@ export class WorldView {
       ? 0
       : Math.sin(t * 3) * 0.22 + this.flagGustDir * this.flagGustWhip * 0.58;
     this.flag.rotation.z = this.reducedMotion ? 0 : -this.flagGustWhip * 0.16 * this.flagGustDir;
+    for (let i = 0; i < this.windsocks.length; i++) {
+      const ws = this.windsocks[i];
+      const activeZone = sim.gary.x >= ws.x1 && sim.gary.x <= ws.x2;
+      const strength = activeZone ? sim.wind.strength : 0.18 + 0.08 * Math.sin(t * 1.4 + ws.phase);
+      const lift = THREE.MathUtils.clamp(strength, 0.1, 1);
+      // Droops down (≈ -2.55 rad) when calm, snaps horizontal (≈ ±1.55 rad in wind dir) when blowing!
+      const droop = THREE.MathUtils.lerp(2.65, 1.48, lift);
+      const flutter = this.reducedMotion ? 0 : Math.sin(t * (5 + lift * 16) + ws.phase) * (0.06 + 0.14 * lift);
+      ws.pivot.rotation.z = -ws.dir * droop + flutter;
+      ws.pivot.rotation.y = this.reducedMotion ? 0 : Math.cos(t * (4 + lift * 12) + ws.phase) * 0.18 * lift;
+    }
     if (this.tent) {
       if (this.reducedMotion) {
         this.tent.rotation.set(0, this.tentBaseRotY, 0);

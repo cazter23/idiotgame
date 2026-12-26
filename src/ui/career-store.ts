@@ -396,6 +396,7 @@ export class CareerStore {
       progressionUnlockedAll: true,
       progressionMigrated: true,
       mirageRankMigrated: true,
+      audacityRankMigrated: true,
       goldStars: Math.max(this.current.goldStars, 999),
       lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
     });
@@ -415,6 +416,7 @@ export class CareerStore {
         (!raw.includes('"v2Migrated":true') ||
           !raw.includes('"progressionMigrated":true') ||
           !raw.includes('"mirageRankMigrated":true') ||
+          !raw.includes('"audacityRankMigrated":true') ||
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||
           !raw.includes('"equippedNimbusSkin"') ||

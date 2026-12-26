@@ -1,3 +1,4 @@
+import Matter from 'matter-js';
 import { BEEHIVE, GARY, POWERS, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { BeehiveDef, Pt } from '../level';
 import type { Gary } from '../gary';
@@ -46,6 +47,7 @@ export class Beehive implements Hazard {
   sabotageBurst = false;
   private sabotageVictim: Bear | Goat | null = null;
   private sabotageUntil = 0;
+  private panicStartedAt = -1e9;
 
   constructor(
     private ctx: Ctx,
@@ -225,6 +227,7 @@ export class Beehive implements Hazard {
         if (this.poke >= 1) {
           this.poke = 1;
           this.state = 'swarm';
+          this.panicStartedAt = now;
           this.sting = 0;
           this.swarmX = this.def.x;
           this.swarmY = this.hiveY;
@@ -330,6 +333,11 @@ export class Beehive implements Hazard {
       const g = this.ctx.gary;
       g.panicking = false;
       if (g.target === this) g.target = null;
+      if (g.alive && this.panicStartedAt >= 0 && now - this.panicStartedAt >= BEEHIVE.turboMinPanicMs) {
+        g.hypedUntil = Math.max(g.hypedUntil, now + BEEHIVE.turboHypedMs);
+        const turboVx = Math.max(g.body.velocity.x, BEEHIVE.panicSpeed * 0.9);
+        Matter.Body.setVelocity(g.body, { x: turboVx, y: g.body.velocity.y });
+      }
       this.startSabotage(now, [target], target, this.swarmX, this.swarmY, true);
       return;
     }
@@ -355,6 +363,7 @@ export class Beehive implements Hazard {
     this.sabotageBurst = false;
     this.sabotageVictim = null;
     this.sabotageUntil = 0;
+    this.panicStartedAt = -1e9;
   }
 }
 

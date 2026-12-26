@@ -373,6 +373,7 @@ export class SfxController {
         }
         break;
       }
+      case 'trialLaunch':
       case 'iceSurf': {
         const pan = stereoPan(sim, event.x);
         const pitch = this.nextStylePitch(sim.now);
@@ -586,6 +587,75 @@ export class SfxController {
         this.cue('debrisBurst', EFFECTS.snowballSmashGain * 0.85, { rate: 0.95, delay: 0.03, pan });
         break;
       }
+      case 'stampSlam': {
+        const pan = stereoPan(sim, event.x);
+        if (event.bounced) {
+          this.cue('springBoing', EFFECTS.nimbusBounceGain * 1.05, { rate: 0.92, jitter: 0.04, pan, critical: true });
+        } else {
+          this.cue('impactHeavy1', EFFECTS.impactRockGain * 1.1, { rate: 0.78, jitter: 0.04, pan, critical: true });
+          this.cue('splat', EFFECTS.splatGain * 0.55, { rate: 1.15, delay: 0.02, pan });
+        }
+        break;
+      }
+      case 'stampJam': {
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.goatBonkGain * 1.1, { rate: 0.84, pan, critical: true });
+        this.cue('shrineChime', EFFECTS.shrineGain * 0.7, { rate: 1.12, delay: 0.04, pan });
+        break;
+      }
+      case 'tubeCling': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('gustStrong', EFFECTS.gustGain[0] * 0.9, { rate: 1.32, jitter: 0.04, pan });
+        break;
+      }
+      case 'tubeFlip': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('noticePop', EFFECTS.noticeGain * 1.05, { rate: event.route === 'express' ? 1.42 : 0.86, pan, critical: true });
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.55, { rate: event.route === 'express' ? 1.3 : 0.9, delay: 0.02, pan });
+        break;
+      }
+      case 'tubeZip': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('swishHard', EFFECTS.gustGain[1] * 0.95, { rate: event.route === 'express' ? 1.42 : 1.02, pan, critical: true });
+        this.cue('hopPlup', EFFECTS.hopGain * 1.1, { rate: event.route === 'express' ? 1.38 : 0.88, delay: 0.04, pan });
+        break;
+      }
+      case 'monitorWhistle': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('obsessAlert', EFFECTS.beeBurstGain * 0.85, { rate: 1.45, jitter: 0.03, pan, critical: true });
+        break;
+      }
+      case 'monitorPunt': {
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('boing', BOINGS), EFFECTS.goatButtGain * 0.95, { rate: 1.18, pan, critical: true });
+        voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.04, pan });
+        break;
+      }
+      case 'monitorDaze': {
+        const pan = stereoPan(sim, event.x);
+        this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.goatBonkGain, { rate: 1.12, pan, critical: true });
+        break;
+      }
+      case 'zeroGEnter': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.72, { rate: 1.24, jitter: 0.03, pan });
+        break;
+      }
+      case 'flareTelegraph': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.5, { rate: 1.48, pan });
+        break;
+      }
+      case 'flareErupt': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('gustStrong', EFFECTS.geyserEruptGain * 0.8, { rate: 1.36, pan, critical: true });
+        break;
+      }
+      case 'flareSuperheat': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('zap', EFFECTS.lightningRodZapGain * 0.9, { rate: 1.28, pan, critical: true });
+        break;
+      }
       case 'geyserRumble': {
         const pan = stereoPan(sim, event.x);
         const loudness = rockLoudness(sim, event.x);
@@ -725,6 +795,79 @@ export class SfxController {
       case 'powderLand': {
         const pan = stereoPan(sim, event.x);
         this.cue('poof', EFFECTS.poofGain * 1.05, { rate: 0.88, jitter: 0.06, pan });
+        break;
+      }
+      case 'resortBeat': {
+        const pan = stereoPan(sim, event.x);
+        switch (event.kind) {
+          case 'sledMount':
+            this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 0.82, pan });
+            this.cue('gustLight', EFFECTS.gustGain[0] * 0.9, { rate: 1.05, delay: 0.05, pan });
+            break;
+          case 'ravineLaunch':
+            this.cue('gustMed', EFFECTS.gustGain[1] * 0.95, { rate: 1.12, pan });
+            this.cue('swishHard', EFFECTS.gustGain[1] * 0.85, { rate: 1.18, delay: 0.02, pan });
+            break;
+          case 'hutSmash':
+            this.cue('woodHeavy', EFFECTS.impactRockGain * 1.05, { rate: 0.92, pan, critical: true });
+            this.cue(this.picker.pick('heavy', IMPACTS_HEAVY), EFFECTS.impactRockGain * 0.9, { rate: 0.84, delay: 0.02, pan });
+            this.cue('debrisBurst', EFFECTS.poofGain * 1.0, { rate: 1.05, delay: 0.045, pan });
+            break;
+          case 'ballCrack':
+            this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.95, { rate: 1.45, pan });
+            this.cue('earthRumble', EFFECTS.impactRockGain * 0.72, { rate: 0.9, delay: 0.03, pan });
+            break;
+          case 'floeBreak':
+            this.cue('splash', EFFECTS.drownDeathGain * 0.9, { rate: 1.06, pan, critical: true });
+            this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.8, { rate: 1.5, delay: 0.02, pan });
+            break;
+          case 'submerge':
+            this.cue('drownGurgle', EFFECTS.drownDeathGain * 0.8, { rate: 0.95, pan });
+            this.cue('bubbleMed', EFFECTS.bubbleGain * 1.15, { rate: 0.9, delay: 0.08, pan });
+            break;
+          case 'chairMount':
+            this.cue('noticePop', EFFECTS.noticeGain, { rate: 0.9, pan });
+            break;
+          case 'chairSnap':
+            this.cue(this.picker.pick('spike', SPIKE_HITS), EFFECTS.spikeHitGain * 1.1, { rate: 1.55, pan, critical: true });
+            this.cue('earthRumble', EFFECTS.impactRockGain * 0.9, { rate: 0.82, delay: 0.03, pan });
+            break;
+          case 'chairSave':
+            this.cue('shrineChime', EFFECTS.shrineGain * 0.92, { rate: 1.18, pan });
+            this.cue('gustStrong', EFFECTS.gustGain[1] * 0.85, { rate: 1.15, pan });
+            break;
+          case 'flipLaunch':
+            this.cue('swishHard', EFFECTS.gustGain[1] * 0.95, { rate: 1.24, pan });
+            this.cue(this.picker.pick('boing', BOINGS), EFFECTS.hopGain * 1.15, { rate: 1.25, delay: 0.02, pan });
+            break;
+          case 'flipStomp':
+            this.cue('impactSoft', EFFECTS.flattenImpactGain * 0.82, { rate: 1.04, pan });
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.15, { rate: 1.28, delay: 0.03, pan });
+            this.cue('winPopper', EFFECTS.shrineGain * 0.82, { rate: 1.08, delay: 0.05, pan });
+            break;
+          case 'flipFlub':
+            this.cue(this.picker.pick('thud', BODY_THUDS), EFFECTS.impactRockGain * 0.72, { rate: 0.96, pan });
+            this.cue('deflate', EFFECTS.flattenDeflateGain * 0.85, { rate: 1.15, delay: 0.06, pan });
+            break;
+          case 'avalancheStart':
+            this.cue('earthRumble', EFFECTS.impactRockGain * 1.15, { rate: 0.72, pan, critical: true });
+            this.cue('thunder', EFFECTS.impactRockGain * 0.78, { rate: 0.78, delay: 0.04, pan, filter: { type: 'lowpass', frequency: 420 } });
+            break;
+          case 'bridgeLaunch':
+            this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.goatBonkGain * 0.92, { rate: 1.05, pan });
+            this.cue('woodHeavy', EFFECTS.impactRockGain * 0.85, { rate: 0.94, delay: 0.055, pan });
+            this.cue('bonk2', EFFECTS.goatBonkGain * 0.78, { rate: 0.86, delay: 0.11, pan });
+            break;
+          case 'riverBreak':
+            this.cue('rockBreak2', EFFECTS.impactRockGain * 0.92, { rate: 1.5, pan });
+            this.cue('splash', EFFECTS.drownDeathGain * 0.88, { rate: 0.98, delay: 0.03, pan });
+            break;
+          case 'finishGate':
+            this.cue('winPopper', EFFECTS.shrineGain * 1.05, { rate: 1.02, pan, critical: true });
+            this.cue('shrineChime', EFFECTS.shrineGain * 0.95, { rate: 1.32, delay: 0.05, pan });
+            this.cue('winApplause', EFFECTS.shrineGain * 0.75, { rate: 1.0, delay: 0.1 });
+            break;
+        }
         break;
       }
       case 'hazardCue':
@@ -1013,6 +1156,17 @@ export class SfxController {
         this.cue('impactHeavy1', EFFECTS.flattenImpactGain * 0.95, { rate: 0.85, pan });
         this.cue(this.picker.pick('boing', BOINGS), EFFECTS.spikeBoingGain * 0.9, { rate: 0.78, delay: 0.06, pan });
         voice.speak(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.05, pan });
+        break;
+      case 'stamped':
+        this.cue('impactHeavy1', EFFECTS.flattenImpactGain * 1.1, { rate: 0.8, pan, critical: true });
+        this.cue('deflate', EFFECTS.flattenDeflateGain, { rate: 0.96, delay: 0.04, pan });
+        voice.speak(sim, 'garyDeathFlat', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
+        this.pancakePopAt = sim.now + RAGDOLL.pancakeMs;
+        break;
+      case 'flared':
+        this.cue('zap', EFFECTS.zapDeathGain * 0.98, { rate: 1.24, pan, critical: true });
+        this.cue('poof', EFFECTS.poofGain * 0.9, { rate: 1.12, delay: 0.05, pan });
+        voice.speak(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'flung':
         this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan, critical: true });

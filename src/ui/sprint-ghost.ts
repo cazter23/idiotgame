@@ -1,5 +1,5 @@
 import type { GhostSample } from '../sim/sim';
-import { COURSE_REVISION } from './run-records';
+import { courseRevision as revisionFor } from './run-records';
 export { sampleGhostAt, type GhostPoint } from '../sim/ghost';
 
 export const SPRINT_GHOSTS_KEY = 'keep-gary-alive:sprint-ghosts';
@@ -64,7 +64,7 @@ function readStore(): GhostStore {
  * Load the saved Official Sprint PB ghost samples for a mountain at `expectedRevision`,
  * or null if unavailable, malformed, or recorded on an older pre-redesign course revision.
  */
-export function loadSprintGhost(levelId: string, expectedRevision = COURSE_REVISION): GhostSample[] | null {
+export function loadSprintGhost(levelId: string, expectedRevision = revisionFor(levelId)): GhostSample[] | null {
   try {
     const raw = localStorage.getItem(SPRINT_GHOSTS_KEY);
     if (!raw) return null;
@@ -85,7 +85,7 @@ export function saveSprintGhost(
   levelId: string,
   fastestMs: number,
   samples: readonly GhostSample[],
-  courseRevision = COURSE_REVISION,
+  courseRevision = revisionFor(levelId),
 ): void {
   if (
     typeof fastestMs !== 'number' ||

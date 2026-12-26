@@ -4,7 +4,7 @@ import type { Sim } from '../sim/sim';
 import { cableY, type WinterRun } from '../sim/winter';
 import { resort } from '../sim/levels/resort';
 import { WIPEOUT } from '../sim/config';
-import { part } from './materials';
+import { makeContactShadow, part } from './materials';
 import { makeBear } from './models';
 import { toX, toY } from './coords';
 import type { GaryRig } from './gary-model';
@@ -22,13 +22,65 @@ const fangGlowMat = new THREE.MeshToonMaterial({ color: 0x8ef0ff, emissive: 0x2a
 const fangAuroraMat = new THREE.MeshToonMaterial({ color: 0x62f5cf, emissive: 0x1ca685, emissiveIntensity: 0.65 });
 const tipWhiteMat = new THREE.MeshToonMaterial({ color: 0xf6ffff, emissive: 0x9ceeff, emissiveIntensity: 0.45 });
 const mistMat = new THREE.MeshBasicMaterial({ color: 0xc2eeff, transparent: true, opacity: 0.22, depthWrite: false });
-const glass = new THREE.MeshToonMaterial({ color: 0x259dcc, transparent: true, opacity: .48, depthWrite: false });
-const deepWaterMat = new THREE.MeshToonMaterial({ color: 0x0b4b75, transparent: true, opacity: .76, depthWrite: false });
-const rippleMat = new THREE.MeshBasicMaterial({ color: 0xeafaff, transparent: true, opacity: .46, depthWrite: false });
-const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xdff8ff, transparent: true, opacity: .55, depthWrite: false });
+const glassFrontMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vec3 topCol = vec3(0.24, 0.78, 0.96);
+      vec3 midCol = vec3(0.08, 0.44, 0.68);
+      vec3 botCol = vec3(0.04, 0.19, 0.36);
+      float topMix = smoothstep(0.45, 0.96, vUv.y);
+      float botMix = smoothstep(0.0, 0.55, vUv.y);
+      vec3 col = mix(botCol, midCol, botMix);
+      col = mix(col, topCol, topMix);
+      float meniscus = smoothstep(0.962, 0.992, vUv.y);
+      col = mix(col, vec3(0.88, 0.98, 1.0), meniscus * 0.85);
+      float alpha = mix(0.68, 0.30, topMix);
+      alpha = mix(alpha, 0.82, meniscus);
+      gl_FragColor = vec4(col, alpha);
+      #include <colorspace_fragment>
+    }`,
+});
+const glassBackMat = new THREE.ShaderMaterial({
+  transparent: true,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+  vertexShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vUv = uv;
+      gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+    }`,
+  fragmentShader: /* glsl */ `
+    varying vec2 vUv;
+    void main() {
+      vec3 topCol = vec3(0.16, 0.62, 0.84);
+      vec3 botCol = vec3(0.05, 0.21, 0.38);
+      float h = smoothstep(0.0, 1.0, vUv.y);
+      vec3 col = mix(botCol, topCol, h);
+      float alpha = mix(0.84, 0.48, h);
+      gl_FragColor = vec4(col, alpha);
+      #include <colorspace_fragment>
+    }`,
+});
+const rippleMat = new THREE.MeshBasicMaterial({ color: 0xeafaff, transparent: true, opacity: .52, depthWrite: false });
+const bubbleMat = new THREE.MeshBasicMaterial({ color: 0xdff8ff, transparent: true, opacity: .58, depthWrite: false });
 const crackGlowMat = new THREE.MeshBasicMaterial({ color: 0xdcfaff });
 const splashMat = new THREE.MeshBasicMaterial({ color: 0xf4fdff, transparent: true, opacity: .78, depthWrite: false });
-const white = 0xf6ffff, frost = 0xbfeaff, ink = 0x243651, cherry = 0xe63344, honey = 0xffb634, wood = 0xa64e2c, blue = 0x168dba;
+const waveBellyMat = new THREE.MeshToonMaterial({ color: 0x4b7096, emissive: 0x162a42, emissiveIntensity: .3 });
+const waveCrestMat = new THREE.MeshToonMaterial({ color: 0xf4fcff, emissive: 0x5aa4c8, emissiveIntensity: .22 });
+const wavePlumeMat = new THREE.MeshToonMaterial({ color: 0xdcf4ff, transparent: true, opacity: .62, depthWrite: false });
+const waterPlaneGeo = new THREE.PlaneGeometry(1, 1);
+const white = 0xf6ffff, frost = 0xbfeaff, ink = 0x243651, cherry = 0xe63344, honey = 0xffb634, wood = 0xa64e2c;
 const chair = resort.rides[1];
 const { lake } = resort;
 
@@ -84,19 +136,21 @@ function vehicle(parent: THREE.Object3D, kind: 'sled' | 'board' | 'chair') {
       shape(node, cherry, side * 32, 8.8, 0, 6, 3.6, 28.8);
     }
   } else {
-    shape(node, ink, 0, 0, 0, 58, 9, 65);
-    shape(node, cherry, 0, 6, 0, 55, 8, 62);
-    shape(node, cherry, -24, 24, 0, 9, 38, 62, .08);
-    beam(node, ink, -26, 0, -26, WIPEOUT.liftArm - 16, -22, 5);
-    beam(node, ink, -26, WIPEOUT.liftArm - 16, 0, WIPEOUT.liftArm, -22, 6);
-    shape(node, honey, 0, WIPEOUT.liftArm, -22, 20, 14, 12);
-    shape(node, ink, 0, 17, 28, 55, 4, 4);
+    // Calibrated chairlift seat: wider pan, cushion pad at y=8, backrest pushed to x=-26, bar clearance at y=24/z=32.
+    shape(node, ink, 0, 0, 0, 62, 10, 65);
+    shape(node, cherry, 0, 6, 0, 58, 7, 62);
+    shape(node, honey, 2, 9.2, 0, 52, 2.5, 58);
+    shape(node, cherry, -26, 26, 0, 8, 40, 62, .06);
+    beam(node, ink, -28, 0, -28, WIPEOUT.liftArm - 16, -22, 5);
+    beam(node, ink, -28, WIPEOUT.liftArm - 16, 0, WIPEOUT.liftArm, -22, 6);
+    shape(node, honey, 0, WIPEOUT.liftArm, -22, 22, 13, 14);
+    shape(node, ink, 2, 24, 32, 56, 4.0, 4.0);
   }
   return node;
 }
 
 function passenger(parent: THREE.Object3D) {
-  const bear = makeBear(true);
+  const bear = makeBear('polar');
   bear.root.scale.setScalar(37);
   bear.root.position.y = 24;
   bear.root.rotation.y = Math.PI + .25;
@@ -116,6 +170,12 @@ export class WinterView {
   private root = new THREE.Group();
   private drift = new Spindrift();
   private beard = new THREE.Group();
+  private collar = new THREE.Group();
+  private neckWorld = new THREE.Vector3();
+  private scarfRef?: THREE.Group;
+  private beaconMat = new THREE.MeshBasicMaterial({ color: cherry });
+  private paddleMat10?: THREE.MeshBasicMaterial;
+  private paddleMat2?: THREE.MeshBasicMaterial;
   private liftedHat?: { hat: THREE.Object3D; y: number };
   private run?: WinterRun;
   private generation = -1;
@@ -126,6 +186,10 @@ export class WinterView {
     for (let i = -2; i <= 2; i++) {
       shape(this.beard, white, i * .068, Math.abs(i) * .035, .21 - i * i * .01, .12, .135, .12, 0, snow);
     }
+    // Wrapped wool scarf collar attached directly to Gary's torso neck pivot so it never floats detached.
+    const band = shape(this.collar, cherry, 0, 0.34, 0.0, 0.38, 0.11, 0.34, 0, snow);
+    band.rotation.x = 0.08;
+    shape(this.collar, honey, -0.14, 0.31, 0.08, 0.12, 0.11, 0.12, 0.25, snow);
   }
 
   private build(sim: Sim, w: WinterRun) {
@@ -142,30 +206,105 @@ export class WinterView {
       const rightLipY = floor - sim.heightAt(b + 18);
 
       if (isRiver) {
-        // Freezing glacial riverbed: dark cobble floor, boulders, and churning underwater current puffs.
+        // Fast glacial mountain river interior: cobble floor, terraced canyon back-wall ledges,
+        // hanging icicles, sunken footbridge/resort wreckage, light shafts, darting fish,
+        // racing current streaks, and ceiling foam crests hugging beneath the ice crust.
+        const riverH = 580; // river.y = 3880 vs gap floor = 4460
         const bed = new THREE.Mesh(cube, abyssMat);
         bed.position.set(span / 2, -16, -8);
         bed.scale.set(span + 12, 36, 150);
         pit.add(bed);
-        const rockCount = Math.max(5, Math.floor(span / 68));
+        const rockCount = Math.max(6, Math.floor(span / 62));
         for (let i = 0; i < rockCount; i++) {
           const rx = (i + .5) * (span / rockCount) + Math.sin(i * 4.1) * 14;
           const rw = 44 + (i % 3) * 18;
           const rh = 28 + ((i * 7) % 3) * 14;
-          shape(pit, i % 2 ? ink : 0x3b5370, rx, rh * .35, (i % 3 - 1) * 26, rw, rh, rw * .85, i * .7, rockChip);
+          shape(pit, i % 2 ? ink : 0x355373, rx, rh * .38, (i % 3 - 1) * 26, rw, rh, rw * .85, i * .7, rockChip);
         }
+        // Terraced back-wall rocky canyon shelves with hanging under-ice stalactites.
+        for (let i = 0; i < 3; i++) {
+          const sx = 90 + i * (span - 180) / 2;
+          const sy = 185 + (i % 2) * 155;
+          shape(pit, 0x1c3d5c, sx, sy, -48, 128 + (i % 2) * 34, 24, 26, i % 2 ? -.09 : .08, rockChip);
+          for (let k = 0; k < 2; k++) {
+            const st = new THREE.Mesh(shard, fangMidMat);
+            st.position.set(sx + (k - .5) * 44, sy - 26, -44);
+            st.scale.set(13, 38 + k * 14, 11);
+            st.rotation.z = Math.PI;
+            pit.add(st);
+          }
+        }
+        // Slapstick sunken river wreckage behind z = -30 (callback to collapsing bridge uphill!).
+        const plank = group(pit, span * .36, 26, -34);
+        shape(plank, wood, 0, 12, 0, 92, 10, 22, .22);
+        shape(plank, 0x7a4b2a, -18, 22, 2, 14, 26, 12, -.48);
+        shape(plank, honey, 32, 18, 10, 22, 6, 6, .5);
+        // Jammed pine log wedged between boulders on the right side.
+        const log = group(pit, span * .72, 42, -32);
+        shape(log, 0x5c3a22, 0, 0, 0, 118, 20, 20, -.32);
+        shape(log, 0x1f6d6c, -36, 12, 6, 28, 18, 14, .4, cone);
+        // Lost yellow ski pole + red barrel resting on the cobble bed.
+        const lostPole = group(pit, span * .52, 24, -30);
+        beam(lostPole, honey, -26, -8, 26, 24, 0, 4.5);
+        shape(lostPole, ink, 16, 15, 0, 15, 15, 5, .45, snow);
+        const barrel = group(pit, span * .18, 30, -34);
+        shape(barrel, cherry, 0, 0, 0, 34, 42, 32, .62);
+        shape(barrel, ink, 0, 8, 0, 36, 5, 34, .62);
+        shape(barrel, ink, 0, -8, 0, 36, 5, 34, .62);
+        // Diagonal sunlit caustic shafts slicing down through the center ice fracture.
+        for (const [lx, rot, w] of [[span * .44, -.24, 88], [span * .62, -.19, 62]] as const) {
+          const shaft = new THREE.Mesh(waterPlaneGeo, mistMat);
+          shaft.position.set(lx, riverH * .54, -22);
+          shaft.scale.set(w, riverH * .94, 1);
+          shaft.rotation.z = rot;
+          pit.add(shaft);
+        }
+        // Horizontal current ribbons streaking downstream (proves it's a rushing river!).
+        const currents = Array.from({ length: 7 }, (_, i) => {
+          const m = new THREE.Mesh(waterPlaneGeo, rippleMat);
+          m.scale.set(58 + (i % 3) * 34, 4 + (i % 2) * 2.5, 1);
+          pit.add(m);
+          return { m, y: 120 + (i * 68) % 390, z: (i % 2 ? -14 : 14) - 8, spd: .42 + (i % 3) * .16, off: i / 7 };
+        });
+        // Small school of darting fish silhouettes holding against the river current.
+        const fishSchool = Array.from({ length: 6 }, (_, i) => {
+          const fg = group(pit, span * .5, 220 + (i % 3) * 65, -26 - (i % 2) * 10);
+          shape(fg, 0x0f2f4a, 0, 0, 0, 22, 10, 6, 0, snow);
+          shape(fg, 0x0f2f4a, -13, 0, 0, 12, 12, 3, Math.PI / 2, shard);
+          return { fg, baseX: 70 + (i * 64) % (span - 140), baseY: 165 + (i % 3) * 72 + (i > 2 ? 140 : 0), phase: i * 1.4 };
+        });
+        // Rising/sweeping bubbles carried downstream + compact foam crests hugging under the ice ceiling.
+        const bubbles = Array.from({ length: 8 }, (_, i) => {
+          const m = new THREE.Mesh(snow, bubbleMat);
+          m.scale.setScalar(5 + (i % 3) * 3.5);
+          pit.add(m);
+          return { m, off: i / 8, lane: (i % 3 - 1) * 16 };
+        });
         const foam = Array.from({ length: 6 }, (_, i) => {
-          const m = new THREE.Mesh(snow, mistMat);
-          m.scale.set(34 + (i % 3) * 14, 14, 24);
+          const m = new THREE.Mesh(snow, splashMat);
+          m.scale.set(36 + (i % 3) * 14, 10, 22);
           pit.add(m);
           return m;
         });
         moves.push((_s, t, x) => {
           pit.visible = x > a - 1300 && x < b + 1300;
           if (!pit.visible) return;
+          currents.forEach((c) => {
+            const p = (t * c.spd + c.off) % 1;
+            c.m.position.set(14 + p * (span - 28), c.y + Math.sin(t * 4 + c.off * 9) * 8, c.z);
+          });
+          fishSchool.forEach((f) => {
+            const swim = Math.sin(t * 2.1 + f.phase) * 34;
+            f.fg.position.set(f.baseX + swim, f.baseY + Math.cos(t * 3.2 + f.phase) * 10, f.fg.position.z);
+            f.fg.rotation.y = Math.cos(t * 2.1 + f.phase) > 0 ? 0 : Math.PI;
+          });
+          bubbles.forEach((bu) => {
+            const p = (t * .55 + bu.off) % 1;
+            bu.m.position.set(22 + p * (span - 44), 60 + p * (riverH - 85) + Math.sin(t * 6 + bu.off * 11) * 10, bu.lane);
+          });
           foam.forEach((m, i) => {
-            const p = ((t * .45 + i / foam.length) % 1);
-            m.position.set(p * span, 220 + Math.sin(t * 5 + i * 2) * 18, (i % 2 ? 18 : -18));
+            const p = ((t * .65 + i / foam.length) % 1);
+            m.position.set(24 + p * (span - 48), riverH - 22 + Math.sin(t * 7 + i * 2) * 4, (i % 2 ? 16 : -16));
           });
         });
         continue;
@@ -185,8 +324,8 @@ export class WinterView {
         pit.add(m);
         if (tip) {
           const cap = new THREE.Mesh(shard, tipWhiteMat);
-          cap.position.set(x - Math.sin(tilt) * h * .82, y + Math.cos(tilt) * h * .82, z);
-          cap.scale.set(w * .38, h * .34, w * .38);
+          cap.position.set(x - Math.sin(tilt) * h * .72, y + Math.cos(tilt) * h * .72, z);
+          cap.scale.set(w * .42, h * .38, w * .42);
           cap.rotation.set(0, x * .13 + z * .07, tilt);
           pit.add(cap);
         }
@@ -333,8 +472,9 @@ export class WinterView {
       for (const dy of [18, 35]) shape(finish, white, x, foot + dy, 0, 23, 8, 23);
       shape(finish, honey, x, 207, 0, 17, 17, 17, 0, snow);
     }
+    shape(finish, ink, 0, 190.5, 4, 210, 40, 4.5);
     for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) {
-      shape(finish, (i + j) % 2 ? ink : white, (i - 5.5) * 17, 182 + j * 17, 6, 17, 17, 4);
+      shape(finish, (i + j) % 2 ? ink : white, (i - 5.5) * 17, 182 + j * 17, 6.5, 17, 17, 4);
     }
     moves.push((_s, _t, x) => { finish.visible = Math.abs(x - gateX) < 1150; });
 
@@ -347,14 +487,17 @@ export class WinterView {
         beam(arrow, white, dx + 4, 76, dx - 5, 84, 5, 4);
       }
     }
+    let hutIdx = 0;
     for (const p of w.props) {
       const hut = p.kind === 'hut', tree = p.kind === 'tree' || p.kind === 'scenery', gate = p.kind === 'gate';
       const node = group(root, p.x, -sim.heightAt(p.x), p.kind === 'scenery' ? -145 : hut ? -86 : -12);
       if (p.kind === 'bear') {
-        const bear = makeBear(true);
+        const bear = makeBear('polar');
         bear.root.scale.setScalar(37);
         bear.root.position.y = 24;
         node.add(bear.root);
+        // Subtle frosty breath puffs drifting off the patrolling polar bear's snout.
+        const breath = Array.from({ length: 2 }, () => shape(node, white, 0, 0, 14, 1, 1, 1, 0, snow));
         moves.push((_s, t, x, alpha) => {
           const age = t - p.broken / 1000;
           const px = THREE.MathUtils.lerp(p.previousX, p.x, alpha);
@@ -364,6 +507,7 @@ export class WinterView {
           if (p.broken >= 0) {
             node.rotation.z = -age * 3.4;
             node.scale.y = Math.max(.02, 1 - age * 2.1);
+            breath.forEach(b => { b.visible = false; });
             return;
           }
           node.rotation.z = 0;
@@ -375,6 +519,14 @@ export class WinterView {
           bear.legs.forEach((l, i) => { l.rotation.z = Math.sin(t * 7 + (i % 2 ? Math.PI : 0)) * .36; });
           bear.body.position.y = Math.abs(Math.sin(t * 7)) * .04;
           bear.head.rotation.z = Math.sin(t * 3.5) * .06;
+          breath.forEach((b, i) => {
+            const u = (t * .8 + i * .5 + p.x * .01) % 1;
+            b.visible = u < .72;
+            if (!b.visible) return;
+            const k = u / .72;
+            b.position.set(face * (44 + k * 28), 38 + k * 14, 14);
+            b.scale.setScalar((4 + 9 * Math.sin(k * Math.PI)) * (1 - k * .45));
+          });
         });
         continue;
       }
@@ -392,48 +544,164 @@ export class WinterView {
         shape(node, white, 0, 104, 0, 19, 7, 112);
         shape(node, cherry, 0, 94, 52, 24, 17, 11);
       } else if (hut) {
-        for (const x of [-52, 52]) shape(node, ink, x, 40, 48, 8, 81, 7);
-        for (const y of [8, 71]) shape(node, 0x753f32, 0, y, 50, 111, 5, 4);
-        shape(node, honey, 8, 30, 53, 5, 5, 4, 0, snow);
-        shape(node, cherry, 0, 64, 52, 34, 8, 10);
-        shape(node, white, 0, 69, 52, 36, 5, 11);
-        shape(node, wood, 0, 41, 0, 116, 86, 98);
-        shape(node, ink, 0, 28, 48, 25, 58, 6);
-        for (const sign of [-1, 1]) {
-          shape(node, honey, sign * 34, 49, 50, 25, 26, 4);
-          shape(node, ink, sign * 34, 49, 54, 3, 26, 3);
-          shape(node, ink, sign * 34, 49, 54, 25, 3, 3);
-          shape(node, ink, sign * 33, 98, 0, 85, 17, 118, -sign * .42);
-          shape(node, white, sign * 33, 108, 0, 85, 13, 120, -sign * .42);
+        // Sequential silhouette cycling guarantees neighboring Snowball Valley cabins never repeat.
+        const variant = hutIdx++ % 4;
+        const slope = sim.slopeAt(p.x);
+        const slopeAng = -Math.atan(slope);
+        const wallColor = [0x8b4d32, 0x6b5240, 0x7b6a58, 0x5d4a44][variant];
+        const awningColor = [cherry, 0x1e7d74, 0xd46b2c, 0x2f6da3][variant];
+        const roofTrimColor = [ink, 0x2a3f57, 0x3b3544, 0x2c3442][variant];
+        const footW = [104, 148, 86, 114][variant];
+        // Deep stone foundation + corner quoins extending well below any downhill corner (never hovers).
+        const baseMesh = shape(node, 0x3b4d63, 0, -40, -2, footW + 10, 86, 104);
+        baseMesh.castShadow = true;
+        for (const sx of [-1, 1]) {
+          shape(node, 0x2b3a4d, sx * (footW * 0.5 + 3), -24, 49, 10, 56, 7);
         }
-        shape(node, wood, 33, 118, -22, 18, 45, 20);
-        shape(node, white, 33, 141, -22, 24, 7, 25);
+        // Upper level water-table band tucked directly into the siding + slope-aligned cap slab.
+        shape(node, 0x52657d, 0, 1, 50, footW + 11, 8, 6);
+        shape(node, 0x6c8099, 0, -3 - Math.abs(slope) * 4, 51, footW + 14, 10, 8, slopeAng);
+        // Sculpted snow-drift skirt hugging the front & both sides, pitched along the hillside.
+        const skirt = group(node, 0, -2, 0);
+        skirt.rotation.z = slopeAng;
+        for (const [mx, my, mz, mw, mh, md] of [
+          [0, -2, 54, footW * 0.68, 18, 28],
+          [-footW * 0.42, 0, 44, 44, 22, 42],
+          [footW * 0.42, 0, 44, 44, 22, 42],
+          [0, -6, 66, footW * 0.42, 10, 26],
+        ] as const) {
+          shape(skirt, white, mx, my, mz, mw, mh, md, 0, snow);
+        }
+        // Small wooden doorstep & shoveled front entry pad tying the doorway visually to the trail.
+        shape(skirt, 0x6b452c, variant === 1 ? -26 : variant === 3 ? -22 : 0, 2, 54, 30, 6, 14);
+        shape(skirt, 0xdcf0fa, variant === 1 ? -26 : variant === 3 ? -22 : 0, -1, 68, 26, 4, 24);
+        // Sloped ground contact shadow under the hut base so it feels firmly planted.
+        const shadow = makeContactShadow(1, 0.48);
+        shadow.position.set(0, -1, 54);
+        shadow.rotation.set(-Math.PI / 2, 0, slopeAng, 'ZYX');
+        shadow.scale.set(footW * 1.18, 42, 1);
+        node.add(shadow);
+        let chimX = 33, chimTop = 148;
+        if (variant === 0) {
+          // Variant 0: Tall narrow A-frame alpine chalet with triangular loft window & front balcony rail.
+          shape(node, wallColor, 0, 42, 0, 96, 86, 94);
+          shape(node, wallColor, 0, 92, 0, 56, 48, 92);
+          for (const sign of [-1, 1]) {
+            shape(node, roofTrimColor, sign * 30, 82, 0, 14, 152, 116, sign * .4);
+            shape(node, white, sign * 34, 86, 0, 12, 150, 118, sign * .4);
+          }
+          shape(node, honey, 0, 92, 48, 32, 34, 4);
+          shape(node, roofTrimColor, 0, 92, 51, 3, 34, 3);
+          shape(node, roofTrimColor, 0, 28, 48, 24, 58, 6);
+          shape(node, roofTrimColor, 0, 62, 56, 62, 6, 14);
+          for (const bx of [-24, -8, 8, 24]) shape(node, roofTrimColor, bx, 69, 61, 3, 14, 3);
+          shape(node, roofTrimColor, 0, 76, 61, 62, 3, 4);
+          chimX = 24; chimTop = 160;
+          shape(node, 0x4b5c72, chimX, 130, -22, 18, 48, 20);
+          shape(node, white, chimX, 154, -22, 24, 7, 25);
+        } else if (variant === 1) {
+          // Variant 1: Wide log lodge with offset covered porch awning, stacked firewood, & twin glowing windows.
+          shape(node, wallColor, 0, 38, 0, 144, 80, 98);
+          for (const sign of [-1, 1]) {
+            shape(node, roofTrimColor, sign * 42, 92, 0, 96, 16, 118, -sign * .34);
+            shape(node, white, sign * 42, 102, 0, 96, 13, 120, -sign * .34);
+          }
+          shape(node, roofTrimColor, -26, 26, 50, 26, 54, 5);
+          shape(node, awningColor, -26, 58, 56, 46, 8, 18);
+          shape(node, white, -26, 63, 56, 48, 5, 19);
+          for (const wx of [18, 50]) {
+            shape(node, honey, wx, 42, 50, 22, 26, 4);
+            shape(node, roofTrimColor, wx, 42, 53, 3, 26, 3);
+            shape(node, roofTrimColor, wx, 42, 53, 22, 3, 3);
+          }
+          // Stacked firewood rack tucked on left end.
+          for (let li = 0; li < 3; li++) shape(node, li % 2 ? 0x8f5d34 : 0x5c3a22, -60, 10 + li * 10, 50, 22, 8, 10);
+          chimX = -48; chimTop = 136;
+          shape(node, 0x4b5c72, chimX, 112, -22, 20, 42, 20);
+          shape(node, white, chimX, 133, -22, 25, 7, 25);
+        } else if (variant === 2) {
+          // Variant 2: Compact ski-patrol ticket kiosk with steep hip roof & big glowing service counter window.
+          shape(node, wallColor, 0, 34, 0, 82, 72, 82);
+          shape(node, roofTrimColor, 0, 90, 0, 108, 46, 104, 0, cone);
+          shape(node, white, 0, 98, 0, 94, 34, 92, 0, cone);
+          shape(node, honey, 0, 42, 42, 54, 28, 4);
+          shape(node, roofTrimColor, 0, 42, 45, 3, 28, 3);
+          shape(node, awningColor, 0, 62, 49, 64, 9, 16);
+          shape(node, white, 0, 67, 49, 66, 5, 17);
+          // Ski-patrol red cross badge above the counter awning.
+          shape(node, white, 0, 21, 43, 18, 18, 3);
+          shape(node, cherry, 0, 21, 45, 12, 4, 2);
+          shape(node, cherry, 0, 21, 45, 4, 12, 2);
+          chimX = 20; chimTop = 128;
+          shape(node, 0x4b5c72, chimX, 108, -16, 14, 34, 16);
+        } else {
+          // Variant 3: Clockhouse gable chalet with side bay bump-out, stone chimney, & eaves icicles.
+          shape(node, wallColor, -6, 46, 0, 106, 94, 98);
+          shape(node, 0x705846, 48, 34, 2, 28, 68, 72);
+          for (const sign of [-1, 1]) {
+            shape(node, roofTrimColor, -6 + sign * 30, 104, 0, 78, 15, 116, -sign * .48);
+            shape(node, white, -6 + sign * 30, 113, 0, 78, 12, 118, -sign * .48);
+          }
+          shape(node, roofTrimColor, 50, 72, 2, 36, 10, 78, -.28);
+          shape(node, white, 50, 78, 2, 38, 8, 80, -.28);
+          shape(node, honey, 48, 42, 39, 16, 22, 4);
+          shape(node, roofTrimColor, -22, 28, 50, 24, 56, 5);
+          shape(node, honey, 14, 50, 50, 24, 24, 4);
+          // Round illuminated clockface near the peak.
+          shape(node, white, -6, 86, 50, 22, 22, 4, 0, snow);
+          beam(node, ink, -6, 86, -6, 94, 53, 2.5);
+          beam(node, ink, -6, 86, 0, 84, 53, 2.5);
+          for (let ic = -2; ic <= 2; ic++) {
+            const c = new THREE.Mesh(shard, tipWhiteMat);
+            c.position.set(-6 + ic * 22, 86, 58);
+            c.scale.set(6, 16 + (ic & 1) * 8, 6);
+            c.rotation.z = Math.PI;
+            node.add(c);
+          }
+          chimX = -40; chimTop = 152;
+          shape(node, 0x4b5c72, chimX, 126, -22, 20, 46, 22);
+          shape(node, white, chimX, 149, -22, 26, 7, 26);
+        }
         for (let i = 0; i < 4; i++) {
           const puff = shape(node, white, 0, 0, -22, 1, 1, 1, 0, snow);
           moves.push((_s, t) => {
             if (!node.visible) return;
             const life = (t * .5 + i / 4 + p.x) % 1;
-            puff.position.set(33 - 51 * life * life + Math.sin(t * 3 + i) * 3, 148 + life * 75, -22);
-            puff.scale.setScalar(5 + 19 * Math.sin(life * Math.PI));
+            puff.position.set(chimX - 48 * life * life + Math.sin(t * 3 + i) * 3, chimTop + life * 72, -22);
+            puff.scale.setScalar(5 + 17 * Math.sin(life * Math.PI));
           });
         }
       } else if (tree) {
-        shape(node, wood, 0, 48, 0, 17, 100, 17);
-        for (let i = 0; i < 8; i++) {
-          const side = i % 2 ? 1 : -1;
-          const y = 55 + i * 11;
-          const x = side * (46 - i * 4);
-          shape(node, 0x13595c, x, y, 12, 46 - i * 3, 20, 38, side * .38, snow);
-          shape(node, white, x, y + 6, 14, 44 - i * 3, 14, 39, side * .38, snow);
-        }
+        // Stylized Nordic spruce: tapered trunk + 4 staggered overlapping evergreen tiers with flush draped snow caps.
+        const seed = Math.abs(Math.sin(p.x * 0.137));
+        const hScale = 0.88 + seed * 0.34;
+        const wScale = 0.9 + (Math.abs(Math.cos(p.x * 0.21)) * 0.22);
+        const greens = [0x114f54, 0x175f63, 0x1e6f72, 0x28807f];
+        // Low snow collar grounding the trunk.
+        shape(node, white, 0, 6, 0, 52 * wScale, 14, 46 * wScale, 0, snow);
+        shape(node, wood, 0, 36 * hScale, 0, 17, 78 * hScale, 17);
         if (p.kind === 'tree') {
-          shape(node, cherry, 0, 27, 9, 28, 30, 8);
-          for (const y of [20, 34]) shape(node, white, 0, y, 15, 30, 6, 4, -.3);
+          // Crisp red/white practice-pine band wrapped cleanly around the lower trunk.
+          shape(node, cherry, 0, 26, 0, 23, 20, 23);
+          shape(node, white, 0, 26, 0, 24.5, 6, 24.5);
         }
-        for (let i = 0; i < 3; i++) {
-          shape(node, 0x1c6468, 0, 76 + i * 31, 0, 97 - i * 18, 85, 96 - i * 18, 0, cone);
-          shape(node, white, 0, 88 + i * 31, 0, 83 - i * 17, 75, 82 - i * 17, 0, cone);
-        }
+        const tiers: readonly [number, number, number][] = [
+          [72, 108, 72],
+          [104, 88, 66],
+          [134, 68, 58],
+          [162, 46, 52],
+        ];
+        tiers.forEach(([ty, tw, th], i) => {
+          const jitterX = Math.sin(p.x + i * 2.1) * 4;
+          const tilt = Math.cos(p.x * 0.7 + i * 1.4) * 0.045;
+          const w = tw * wScale;
+          const h = th * hScale;
+          const y = ty * hScale;
+          shape(node, greens[i], jitterX, y, 0, w, h, w * 0.92, tilt, cone);
+          // Flush top snow cap resting on the upper slope (never sideways floating macarons).
+          shape(node, white, jitterX, y + h * 0.28, 1.5, w * 0.68, h * 0.44, w * 0.64, tilt, cone);
+        });
+        node.rotation.z = (seed - 0.5) * 0.07;
       } else {
         const h = gate ? 86 : 37;
         for (const dx of [-25, 25]) shape(node, wood, dx, h / 2, 0, 8, h + 14, 9);
@@ -524,66 +792,199 @@ export class WinterView {
         holeRim.visible = hole.visible = d.tunnel && d.depth > 38;
       });
     }
+    // Frozen River: full-depth gradient water column down to the riverbed (y = -580),
+    // snow-overhung rocky banks on both lips, and varied fractured crust tiles.
     const river = resort.river;
     const current = group(root, river.x, -river.y, 0);
     const span = river.end - river.x;
-    shape(current, blue, span / 2, -200, -14, span, 390, 160).material = glass;
-    const crust = group(current);
-    for (let i = 0; i < 9; i++) {
-      shape(crust, frost, 25 + i * 50, -6, 0, 48, 12, 120);
-      shape(crust, blue, 25 + i * 50, 1, 0, 2, 2, 85).rotation.y = i % 2 ? .4 : -.4;
+    const riverDepth = 582;
+    const rBack = new THREE.Mesh(waterPlaneGeo, glassBackMat);
+    rBack.position.set(span / 2, -riverDepth / 2 - 4, -56);
+    rBack.scale.set(span + 8, riverDepth, 1);
+    const rFront = new THREE.Mesh(waterPlaneGeo, glassFrontMat);
+    rFront.position.set(span / 2, -riverDepth / 2 - 4, 48);
+    rFront.scale.set(span + 4, riverDepth, 1);
+    current.add(rBack, rFront);
+    for (const [bx, dir] of [[-12, 1], [span + 12, -1]] as const) {
+      shape(current, 0x2a5678, bx, -riverDepth / 2, -10, 34, riverDepth, 128);
+      shape(current, frost, bx + dir * 10, -8, 0, 42, 18, 126);
+      shape(current, white, bx + dir * 6, 4, 4, 38, 11, 130, -dir * .08, snow);
+      for (let k = 0; k < 3; k++) {
+        const ih = 26 + k * 14;
+        const ic = new THREE.Mesh(shard, k % 2 ? fangGlowMat : tipWhiteMat);
+        ic.position.set(bx + dir * (16 + k * 6), -18 - ih * .5, (k - 1) * 26);
+        ic.scale.set(11, ih, 11);
+        ic.rotation.z = Math.PI + dir * .08;
+        current.add(ic);
+      }
     }
-    moves.push(s => { crust.visible = !s.brokenRiver; });
-    // Detailed glacial Lake Hypothermia: deep lakebed, submerged rocks & kelp, icy banks, layered water,
-    // undulating ripples, rising bubbles, a darting school of minnows, bobbing warning buoy, and the hero fish!
+    // Continuous translucent ice crust spanning the Frozen River with branching spiderweb cracks
+    // and hinged jagged slabs that tilt/drop with ice shards when Gary breaks through!
+    const crust = group(current);
+    const slabCount = 4;
+    const slabW = span / slabCount;
+    const riverSlabs = Array.from({ length: slabCount }, (_, si) => {
+      const cx = (si + .5) * slabW;
+      const sg = group(crust, cx, -6, 0);
+      const slabMatCol = si % 2 ? 0xc2ecff : 0xd5f4ff;
+      shape(sg, slabMatCol, 0, 0, 0, slabW + 2, 13, 122);
+      // Thin frosted snow top lip + translucent deep-blue underside edge.
+      shape(sg, 0xf2fbff, 0, 6.2, 42, slabW - 10, 2.2, 26);
+      shape(sg, 0x3f95bf, 0, -7, 56, slabW, 4, 10);
+      // Branching hairline spiderweb fractures across top surface & front cutaway face.
+      const cracks: { x: number; y: number; z: number; len: number; w: number; rz: number; ry: number; front: boolean }[] = [
+        { x: (si % 2 ? -8 : 10), y: 7.2, z: 0, len: 48, w: 1.9, rz: 0, ry: Math.PI / 2 + (si % 2 ? .28 : -.24), front: false },
+        { x: (si % 2 ? 8 : -10), y: 7.2, z: 28, len: 36, w: 1.4, rz: 0, ry: .54 * (si % 2 ? -1 : 1), front: false },
+        { x: -16, y: 7.2, z: -22, len: 42, w: 1.3, rz: 0, ry: -.46, front: false },
+        { x: 18, y: 7.2, z: -16, len: 34, w: 1.2, rz: 0, ry: .72, front: false },
+        { x: -12 + si * 5, y: 1, z: 61.5, len: 13, w: 1.7, rz: -1.18, ry: 0, front: true },
+        { x: -6 + si * 5, y: -4, z: 61.5, len: 11, w: 1.3, rz: -2.06, ry: 0, front: true },
+      ];
+      const glowBars = cracks.map((c) => {
+        const cg = group(sg, c.x, c.y, c.z);
+        cg.rotation.set(0, c.ry, c.rz);
+        if (c.front) {
+          shape(cg, 0x164a72, 0, 0, 0, c.len, c.w, .9);
+        } else {
+          shape(cg, 0x164a72, 0, 0, 0, c.len, .55, c.w);
+        }
+        const gl = new THREE.Mesh(cube, crackGlowMat);
+        gl.scale.set(c.len * .92, c.front ? c.w * .46 : .35, c.front ? .65 : c.w * .55);
+        gl.position.set(c.front ? 1.1 : 0, c.front ? 0 : .18, c.front ? .2 : c.w * .7);
+        cg.add(gl);
+        return gl;
+      });
+      // Hanging underside icicle teeth so the slab reads thick & glacial when plunging.
+      for (const ix of [-slabW * .26, slabW * .22]) {
+        const ic = new THREE.Mesh(shard, fangGlowMat);
+        ic.position.set(ix, -16, 18);
+        ic.scale.set(14, 22, 12);
+        ic.rotation.z = Math.PI + (si % 2 ? .08 : -.08);
+        sg.add(ic);
+      }
+      return { sg, cx, side: si < slabCount / 2 ? -1 : 1, glowBars };
+    });
+    const riverShards = Array.from({ length: 10 }, (_, i) => {
+      const m = new THREE.Mesh(shard, i % 2 ? fangGlowMat : tipWhiteMat);
+      m.visible = false;
+      current.add(m);
+      return { m, ox: span * (.12 + (i / 10) * .76), vx: (i - 4.5) * 42, vy: 110 + (i % 4) * 38 };
+    });
+    moves.push((s, t, gx) => {
+      if (!s.brokenRiver) {
+        crust.visible = true;
+        const near = gx > river.x - 140 && gx < river.end + 60;
+        const shudder = near ? Math.sin(t * 48) * 1.1 : 0;
+        riverSlabs.forEach((r, si) => {
+          r.sg.position.set(r.cx, -6 + shudder * (si === 1 || si === 2 ? 1 : .4), 0);
+          r.sg.rotation.set(0, 0, 0);
+          r.sg.scale.set(1, 1, 1);
+          r.glowBars.forEach(gl => { gl.visible = near; });
+        });
+        riverShards.forEach(sh => { sh.m.visible = false; });
+        return;
+      }
+      const age = Math.max(0, t - s.riverBrokenAt / 1000);
+      const active = Number.isFinite(s.riverBrokenAt) && age < 1.05;
+      crust.visible = active;
+      if (!active) return;
+      riverSlabs.forEach((r, si) => {
+        const delay = (si === 1 || si === 2 ? 0 : .08);
+        const u = Math.max(0, age - delay);
+        r.sg.position.set(r.cx + r.side * u * 28, -6 - 380 * u * u, 0);
+        r.sg.rotation.z = r.side * u * (si === 1 || si === 2 ? 1.35 : .85);
+        r.sg.rotation.x = (si % 2 ? .4 : -.3) * u;
+        r.sg.scale.setScalar(Math.max(.05, 1 - u * .85));
+      });
+      riverShards.forEach((sh) => {
+        sh.m.visible = age < .85;
+        if (!sh.m.visible) return;
+        sh.m.position.set(sh.ox + sh.vx * age, 4 + sh.vy * age - 460 * age * age, 34);
+        sh.m.rotation.set(age * 5, age * 3, age * 6);
+        sh.m.scale.set(12 * (1 - age * .9), 22 * (1 - age * .9), 8 * (1 - age * .9));
+      });
+    });
+
+    // Detailed glacial Lake Hypothermia: seamless full-depth gradient water reaching the snowy floor
+    // (no floating mid-air shelf, no black bed slab), grounded cobbles & kelp, vibrant hero fish,
+    // bobbing warning buoy, and varied ice floe fractures.
     const lakeW = lake.width * lake.count;
+    const lakeDepth = 280; // floor is y = 4680 vs lake.y = 4400
     const lakeGroup = group(root, lake.x, -lake.y, 0);
-    // Deep indigo abyss bed & rocky basin walls
-    const lakeBed = new THREE.Mesh(cube, abyssMat);
-    lakeBed.position.set(lakeW / 2, -264, -22);
-    lakeBed.scale.set(lakeW + 44, 40, 185);
-    lakeGroup.add(lakeBed);
     for (let i = 0; i < 9; i++) {
       const rx = 38 + i * (lakeW - 76) / 8 + Math.sin(i * 3.1) * 18;
       const rw = 46 + (i % 3) * 20;
       const rh = 24 + ((i * 5) % 3) * 14;
-      shape(lakeGroup, i % 2 ? 0x1a3554 : 0x264b70, rx, -246 + rh * .32, (i % 3 - 1) * 28 - 14, rw, rh, rw * .8, i * .6, rockChip);
+      shape(lakeGroup, i % 2 ? 0x1e4066 : 0x2c5680, rx, -lakeDepth + rh * .38, -32 - (i % 3) * 14, rw, rh, rw * .8, i * .6, rockChip);
     }
-    const kelps = Array.from({ length: 7 }, (_, i) => {
+    // Rich underwater kelp/pondweed clusters (multi-blade swaying fronds behind Gary).
+    const kelps: { mesh: THREE.Object3D; phase: number }[] = [];
+    for (let i = 0; i < 7; i++) {
       const kx = 64 + i * (lakeW - 128) / 6;
-      const kh = 54 + (i % 3) * 24;
-      const k = shape(lakeGroup, i % 2 ? 0x116670 : 0x187d7d, kx, -242 + kh * .5, -36 + (i % 2) * 20, 10, kh, 6, 0, shard);
-      return { mesh: k, baseX: kx, h: kh, phase: i * 1.3 };
-    });
-    // Icy snow-overhung shoreline ledges on both banks
+      const cluster = group(lakeGroup, kx, -lakeDepth + 6, -34 + (i % 2) * 18);
+      const blades = 2 + (i % 2);
+      for (let b = 0; b < blades; b++) {
+        const bh = 54 + ((i + b) % 3) * 28;
+        const frond = shape(cluster, (i + b) % 2 ? 0x116670 : 0x1f8e88, (b - 0.5) * 12, bh * 0.48, b * 4, 11, bh, 5, (b - 0.5) * 0.2, shard);
+        kelps.push({ mesh: frond, phase: i * 1.3 + b * 0.7 });
+      }
+    }
+    // Rocky back-wall shelf ledges + under-ice stalactites adding glacial depth.
+    for (let i = 0; i < 4; i++) {
+      const sx = 95 + i * (lakeW - 190) / 3;
+      shape(lakeGroup, 0x1a3b5c, sx, -142 - (i % 2) * 44, -48, 128 + (i % 2) * 42, 22, 28, (i % 2 ? 0.08 : -0.06), rockChip);
+      for (let k = 0; k < 2; k++) {
+        const st = new THREE.Mesh(shard, fangMidMat);
+        st.position.set(sx + (k - 0.5) * 48, -162 - (i % 2) * 44, -46);
+        st.scale.set(14, 34 + k * 14, 12);
+        st.rotation.z = Math.PI;
+        lakeGroup.add(st);
+      }
+    }
+    // Slapstick sunken ski-resort props resting behind Gary on the lakebed cobbles (lost ski boot + bent ski pole).
+    const lostBoot = group(lakeGroup, lakeW * 0.28, -lakeDepth + 24, -34);
+    shape(lostBoot, cherry, 0, 12, 0, 16, 28, 18, 0.35);
+    shape(lostBoot, ink, 12, 3, 2, 24, 12, 18, 0.35);
+    const lostPole = group(lakeGroup, lakeW * 0.62, -lakeDepth + 28, -32);
+    beam(lostPole, honey, -24, -8, 22, 26, 0, 4.5);
+    shape(lostPole, ink, 14, 16, 0, 14, 14, 5, 0.5, snow);
+    // Diagonal sunlit caustic light shaft pouring down through the open-water hole.
+    const holeX = ((resort.openWater[0] ?? 3) + .5) * lake.width;
+    const beamShaft = new THREE.Mesh(waterPlaneGeo, mistMat);
+    beamShaft.position.set(holeX - 28, -lakeDepth * 0.45, -18);
+    beamShaft.scale.set(110, lakeDepth * 0.92, 1);
+    beamShaft.rotation.z = -0.22;
+    lakeGroup.add(beamShaft);
+    // Icy snow-overhung shoreline ledges on both banks descending cleanly to the floor
     for (const [bx, dir] of [[-10, 1], [lakeW + 10, -1]] as const) {
-      shape(lakeGroup, 0x286794, bx, -124, -18, 32, 248, 146);
+      shape(lakeGroup, 0x286794, bx, -lakeDepth / 2, -16, 34, lakeDepth + 4, 146);
       shape(lakeGroup, frost, bx + dir * 10, -6, 0, 38, 18, 128);
       shape(lakeGroup, white, bx + dir * 6, 5, 2, 34, 10, 132, -dir * .08, snow);
       for (let k = 0; k < 3; k++) {
         const ih = 24 + k * 14;
         const ic = new THREE.Mesh(shard, k % 2 ? fangGlowMat : tipWhiteMat);
-        ic.position.set(bx + dir * (16 + k * 6), -14 - ih * .5, (k - 1) * 26);
+        ic.position.set(bx + dir * (16 + k * 6), -16 - ih * .5, (k - 1) * 26);
         ic.scale.set(11, ih, 11);
         ic.rotation.z = Math.PI + dir * .08;
         lakeGroup.add(ic);
       }
     }
-    // Two-tone layered glacial water (deep lower teal + translucent turquoise surface)
-    const deepWater = new THREE.Mesh(cube, deepWaterMat);
-    deepWater.position.set(lakeW / 2, -162, -46);
-    deepWater.scale.set(lakeW + 8, 195, 130);
-    lakeGroup.add(deepWater);
-    const water = shape(lakeGroup, blue, lakeW / 2, -118, -16, lakeW + 4, 224, 146);
-    water.material = glass;
+    // Single seamless glacial gradient from surface meniscus (-4) down to snowy basin floor (-284)
+    const lakeWaterBack = new THREE.Mesh(waterPlaneGeo, glassBackMat);
+    lakeWaterBack.position.set(lakeW / 2, -lakeDepth / 2 - 4, -56);
+    lakeWaterBack.scale.set(lakeW + 12, lakeDepth, 1);
+    const lakeWaterFront = new THREE.Mesh(waterPlaneGeo, glassFrontMat);
+    lakeWaterFront.position.set(lakeW / 2, -lakeDepth / 2 - 4, 48);
+    lakeWaterFront.scale.set(lakeW + 6, lakeDepth, 1);
+    lakeGroup.add(lakeWaterBack, lakeWaterFront);
     // Animated surface meniscus ripples along the top of the lake
     const ripples = Array.from({ length: 12 }, (_, i) => {
       const m = new THREE.Mesh(cube, rippleMat);
-      m.scale.set(42 + (i % 3) * 18, 3.2, 6);
+      m.scale.set(42 + (i % 3) * 18, 3.6, 6);
       lakeGroup.add(m);
-      return { mesh: m, baseX: (i + .5) * (lakeW / 12), z: i % 2 ? 56 : -44, phase: i * .9 };
+      return { mesh: m, baseX: (i + .5) * (lakeW / 12), z: i % 2 ? 52 : -44, phase: i * .9 };
     });
-    // Rising trapped air bubbles drifting up from the lakebed
+    // Rising trapped air bubbles drifting up from the lakebed cobbles
     const bubbles = Array.from({ length: 10 }, (_, i) => {
       const m = new THREE.Mesh(snow, bubbleMat);
       const r = 5 + (i % 3) * 3.5;
@@ -591,23 +992,22 @@ export class WinterView {
       lakeGroup.add(m);
       return { mesh: m, baseX: 45 + ((i * 83) % (lakeW - 90)), z: (i % 3 - 1) * 24, speed: .22 + (i % 4) * .06, phase: i * .37 };
     });
-    // Small darting minnow silhouettes deep under the ice
-    const minnows = Array.from({ length: 4 }, (_, i) => {
-      const m = group(lakeGroup, 0, -110 - i * 28, -22 + (i % 2) * 32);
-      shape(m, i % 2 ? 0x7fd8f0 : 0x5ab7d6, 0, 0, 0, 22, 10, 6, 0, snow);
-      shape(m, 0x9ceeff, -12, 0, 0, 11, 10, 4, -Math.PI / 2, cone);
-      return { node: m, baseX: 110 + i * 145, amp: 55 + i * 15, speed: 1.4 + i * .35, phase: i * 1.9, y: -102 - i * 26 };
+    // Lively school of 8 darting minnows at two depths behind Gary.
+    const minnows = Array.from({ length: 8 }, (_, i) => {
+      const m = group(lakeGroup, 0, -90 - (i % 4) * 34, -26 - (i % 2) * 14);
+      shape(m, i % 3 === 0 ? 0x9ceeff : i % 2 ? 0x7fd8f0 : 0x5ab7d6, 0, 0, 0, 20 + (i % 3) * 5, 9, 6, 0, snow);
+      shape(m, 0xbef6ff, -12, 0, 0, 11, 10, 4, -Math.PI / 2, cone);
+      return { node: m, baseX: 85 + (i % 4) * 155 + (i >= 4 ? 50 : 0), amp: 48 + (i % 3) * 20, speed: 1.2 + (i % 4) * .35, phase: i * 1.35, y: -92 - (i % 4) * 34 };
     });
     // Slapstick red/white warning buoy bobbing in the open-water hole
-    const holeX = ((resort.openWater[0] ?? 3) + .5) * lake.width;
     const buoy = group(lakeGroup, holeX, -8, -14);
     shape(buoy, cherry, 0, 10, 0, 18, 22, 18, 0, snow);
     shape(buoy, white, 0, 12, 0, 20, 6, 20);
     beam(buoy, ink, 0, 20, 0, 42, 0, 3);
     shape(buoy, honey, 0, 44, 0, 9, 9, 9, 0, snow);
-    // Hero golden-orange alpine fish with wagging tail & smooth turn-around
-    const fish = group(lakeGroup, 520, -48, 38);
-    shape(fish, honey, 0, 0, 0, 42, 22, 14, 0, snow);
+    // Hero golden-orange alpine fish placed cleanly near the sunlit front plane so colors stay vibrant
+    const fish = group(lakeGroup, 520, -68, 56);
+    shape(fish, 0xff9b26, 0, 0, 0, 42, 22, 14, 0, snow);
     const fishTail = shape(fish, cherry, -22, 0, 0, 24, 20, 6, -Math.PI / 2, cone);
     shape(fish, cherry, 4, 11, 0, 16, 10, 4, .35, shard);
     shape(fish, white, 12, 4, 6.5, 7, 7, 3, 0, snow);
@@ -617,18 +1017,18 @@ export class WinterView {
       if (!lakeGroup.visible) return;
       const fx = lakeW * .68 + Math.sin(t * 1.45) * 115;
       const vx = Math.cos(t * 1.45);
-      fish.position.set(fx, -54 + Math.sin(t * 3.1) * 14, 38);
+      fish.position.set(fx, -68 + Math.sin(t * 3.1) * 14, 56);
       fish.scale.x = vx >= 0 ? 1 : -1;
       fish.rotation.z = Math.cos(t * 3.1) * .18;
       fishTail.rotation.y = Math.sin(t * 13) * .42;
       buoy.position.y = -6 + Math.sin(t * 2.8) * 5;
       buoy.rotation.z = Math.sin(t * 2.1 + .6) * .22;
       for (const r of ripples) {
-        r.mesh.position.set(r.baseX + Math.sin(t * 1.7 + r.phase) * 14, -3 + Math.sin(t * 3.4 + r.phase) * 2.4, r.z);
+        r.mesh.position.set(r.baseX + Math.sin(t * 1.7 + r.phase) * 14, -4 + Math.sin(t * 3.4 + r.phase) * 2.2, r.z);
       }
       for (const b of bubbles) {
         const u = (t * b.speed + b.phase) % 1;
-        b.mesh.position.set(b.baseX + Math.sin(t * 3.2 + b.phase * 6) * 9, -236 + u * 224, b.z);
+        b.mesh.position.set(b.baseX + Math.sin(t * 3.2 + b.phase * 6) * 9, -264 + u * 250, b.z);
         const s = Math.sin(u * Math.PI);
         b.mesh.scale.setScalar((4 + (b.phase * 10 % 4)) * (.35 + s * .8));
       }
@@ -665,21 +1065,25 @@ export class WinterView {
         return { half, side };
       });
 
-      // Progressive fracture network: razor-thin inlaid top-surface ice fissures + flush front cross-section
-      // V-cracks that race across the slab as f.cracks grows from 0 -> 1.
+      // Jagged branching spiderweb fracture network radiating from impact center (tapered zig-zag segments).
       const crackSpec: { x: number; y: number; z: number; len: number; w: number; rz: number; ry: number; front: boolean; start: number; end: number }[] = [
-        // Primary center fault line across the top deck & jagged split down the front ice edge
-        { x: 0, y: .12, z: 4, len: 108, w: 1.8, rz: 0, ry: Math.PI / 2 + .14, front: false, start: .04, end: .36 },
-        { x: -1.5, y: -5.5, z: 60.6, len: 14, w: 1.8, rz: -1.18, ry: 0, front: true, start: .06, end: .34 },
-        { x: 2.5, y: -15, z: 60.6, len: 15, w: 1.7, rz: -1.95, ry: 0, front: true, start: .18, end: .48 },
-        // Secondary diagonal ice fractures branching outward across the surface
-        { x: -16, y: .12, z: 18, len: 56, w: 1.5, rz: 0, ry: .62, front: false, start: .26, end: .62 },
-        { x: 18, y: .12, z: -12, len: 60, w: 1.5, rz: 0, ry: -.54, front: false, start: .38, end: .74 },
-        // Front edge fracture forks
-        { x: -20, y: -7.5, z: 60.6, len: 16, w: 1.5, rz: -1.02, ry: 0, front: true, start: .45, end: .78 },
-        { x: 22, y: -8.5, z: 60.6, len: 16, w: 1.5, rz: -2.12, ry: 0, front: true, start: .56, end: .88 },
-        // Critical cross-fractures right before shattering
-        { x: 0, y: .12, z: 32, len: 80, w: 1.7, rz: 0, ry: .08, front: false, start: .68, end: .98 },
+        // Main jagged fault zigzagging across top surface
+        { x: 0, y: .14, z: 0, len: 34, w: 2.2, rz: 0, ry: Math.PI / 2 + .24, front: false, start: .04, end: .26 },
+        { x: 8, y: .14, z: 24, len: 38, w: 1.8, rz: 0, ry: Math.PI / 2 - .32, front: false, start: .14, end: .38 },
+        { x: -6, y: .14, z: -26, len: 36, w: 1.6, rz: 0, ry: Math.PI / 2 + .36, front: false, start: .2, end: .46 },
+        // Front cross-section lightning forks racing downward
+        { x: -2, y: -5, z: 60.6, len: 13, w: 2.1, rz: -1.1, ry: 0, front: true, start: .06, end: .32 },
+        { x: 3, y: -13, z: 60.6, len: 14, w: 1.7, rz: -2.02, ry: 0, front: true, start: .18, end: .46 },
+        { x: -1, y: -21, z: 60.6, len: 12, w: 1.3, rz: -1.24, ry: 0, front: true, start: .32, end: .6 },
+        // Radial branching spurs across top deck
+        { x: -16, y: .14, z: 10, len: 42, w: 1.4, rz: 0, ry: .52, front: false, start: .26, end: .58 },
+        { x: -34, y: .14, z: 22, len: 24, w: 1.0, rz: 0, ry: .96, front: false, start: .42, end: .72 },
+        { x: 18, y: .14, z: -6, len: 44, w: 1.4, rz: 0, ry: -.48, front: false, start: .34, end: .66 },
+        { x: 34, y: .14, z: -18, len: 24, w: 1.0, rz: 0, ry: -.92, front: false, start: .5, end: .8 },
+        // Secondary side edge cracks & final cross-stress shear
+        { x: -21, y: -7.5, z: 60.6, len: 16, w: 1.4, rz: -.96, ry: 0, front: true, start: .46, end: .78 },
+        { x: 22, y: -8.5, z: 60.6, len: 16, w: 1.4, rz: -2.18, ry: 0, front: true, start: .56, end: .88 },
+        { x: 0, y: .14, z: 32, len: 74, w: 1.6, rz: 0, ry: .06, front: false, start: .68, end: .98 },
       ];
       const crackMeshes = crackSpec.map((c) => {
         const g = group(node, c.x, c.y, c.z);
@@ -790,11 +1194,69 @@ export class WinterView {
       shape(root, honey, x, -cableY(x), -33, 90, 14, 40);
       for (const dx of [-32, 32]) {
         beam(root, ink, x, -cableY(x) - 48, x + dx, -cableY(x), -43, 6);
-        shape(root, ink, x + dx, -cableY(x) + 6, -26, 22, 22, 16, 0, snow);
-        shape(root, honey, x + dx, -cableY(x) + 6, -16, 10, 10, 5, 0, snow);
+        shape(root, ink, x + dx, -cableY(x) + 4, -26, 20, 20, 14, 0, snow);
+        shape(root, honey, x + dx, -cableY(x) + 4, -18, 9, 9, 4, 0, snow);
       }
       for (let y = base + 12; y < -cableY(x) - 24; y += 18) shape(root, 0x7495b2, x, y, -33, 21, 4, 5);
     }
+    // Blinking red warning beacon atop the far chairlift tower, escalating with cableStress.
+    const beaconMat = this.beaconMat;
+    const beacon = new THREE.Mesh(snow, beaconMat);
+    beacon.position.set(chair.end, -cableY(chair.end) + 26, -33);
+    beacon.scale.setScalar(18);
+    root.add(beacon);
+    moves.push((s, t, gx) => {
+      beacon.visible = Math.abs(gx - chair.end) < 1600;
+      if (!beacon.visible) return;
+      const freq = 3 + s.cableStress * 18;
+      const on = Math.sin(t * freq) > (s.cableStress > 0.3 ? -0.15 : 0.45);
+      beaconMat.color.setHex(on ? 0xff3b4c : 0x5c1922);
+      beacon.scale.setScalar(on ? 20 + s.cableStress * 10 : 14);
+    });
+    // Deadpan judge score paddle behind the halfpipe backflip landing ('10' on stomp, '2' on flub).
+    if (!this.paddleMat10 || !this.paddleMat2) {
+      const makeScoreTex = (label: string, accent: string) => {
+        const c = document.createElement('canvas');
+        c.width = 128; c.height = 128;
+        const g = c.getContext('2d');
+        if (g) {
+          g.fillStyle = '#fff6df';
+          g.fillRect(0, 0, 128, 128);
+          g.strokeStyle = '#151930';
+          g.lineWidth = 10;
+          g.strokeRect(5, 5, 118, 118);
+          g.fillStyle = accent;
+          g.font = 'bold 78px Trebuchet MS, Arial, sans-serif';
+          g.textAlign = 'center';
+          g.textBaseline = 'middle';
+          g.fillText(label, 64, 68);
+        }
+        const tex = new THREE.CanvasTexture(c);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        return tex;
+      };
+      this.paddleMat10 = new THREE.MeshBasicMaterial({ map: makeScoreTex('10', '#168dba') });
+      this.paddleMat2 = new THREE.MeshBasicMaterial({ map: makeScoreTex('2', '#e63344') });
+    }
+    const paddleMat10 = this.paddleMat10;
+    const paddleMat2 = this.paddleMat2;
+    const paddle = group(root, resort.backflipLanding + 115, -sim.heightAt(resort.backflipLanding + 115), -74);
+    beam(paddle, ink, 0, 0, 0, 74, 0, 6);
+    const paddleCard = new THREE.Mesh(cube, paddleMat10);
+    paddleCard.position.set(0, 92, 0);
+    paddleCard.scale.set(54, 54, 5);
+    paddle.add(paddleCard);
+    paddle.visible = false;
+    moves.push((s, t) => {
+      const res = s.flipResult;
+      const age = res ? t - res.at / 1000 : -1;
+      paddle.visible = !!res && age >= 0 && age < 3.4;
+      if (!paddle.visible || !res) return;
+      paddleCard.material = res.score === 10 ? paddleMat10 : paddleMat2;
+      const pop = age < 0.25 ? Math.sin((age / 0.25) * Math.PI * 0.5) * 1.15 : 1 + Math.sin(age * 6) * 0.04;
+      paddle.scale.setScalar(pop);
+      paddle.rotation.z = age < 0.35 ? Math.sin(age * 24) * 0.16 * (1 - age / 0.35) : 0;
+    });
     for (let i = 0; i < 3; i++) {
       const seat = vehicle(root, 'chair');
       seat.scale.setScalar(.78);
@@ -811,6 +1273,14 @@ export class WinterView {
     const stress = shape(fray, cherry, 0, 0, 14, 1, 1, 1, 0, snow);
     const strands = Array.from({ length: 7 }, (_, i) => beam(fray, i % 2 ? cherry : honey,
       0, 0, (i-3)*10, -15 - i*2, 10, 4));
+    // Trolley friction sparks spraying off the pulley wheel while the cable frays.
+    const liftSparks = Array.from({ length: 6 }, (_, i) => {
+      const m = new THREE.Mesh(shard, sparkMat);
+      m.scale.set(5, 16, 4);
+      m.visible = false;
+      fray.add(m);
+      return { m, phase: i / 6 };
+    });
     moves.push((s, t, _x, alpha) => {
       const dt = t - s.snappedAt / 1000;
       const detached = Number.isFinite(dt);
@@ -819,6 +1289,15 @@ export class WinterView {
       strands.forEach((wire, i) => { wire.visible = s.cableStress * strands.length > i; });
       stress.scale.setScalar(s.cableStress * (17 + Math.sin(t * 21) * 5));
       fray.rotation.z = Math.sin(t * 30) * s.cableStress * .3;
+      const sparking = !detached && s.cableStress > 0.35;
+      liftSparks.forEach((sp, i) => {
+        sp.m.visible = sparking;
+        if (!sparking) return;
+        const u = (t * 2.8 + sp.phase) % 1;
+        sp.m.position.set((i % 2 ? 1 : -1) * u * 34, -u * u * 48 + (1 - u) * 10, 12);
+        sp.m.rotation.z = (i % 2 ? -0.9 : 0.9) + u * 2.2;
+        sp.m.scale.set(4.5 * (1 - u * 0.6), 18 * (1 - u * 0.7), 4);
+      });
       seat.visible = !detached || dt < 1.2;
       seat.position.set(chairX + Math.sin(swing) * WIPEOUT.liftArm,
         -cableY(chairX) - Math.cos(swing) * WIPEOUT.liftArm - (detached ? 450 * dt * dt : 0), 0);
@@ -863,7 +1342,11 @@ export class WinterView {
     });
     wreckedSled.visible = wreckedBoard.visible = false;
     const scarf = group(root);
-    const ribbons = Array.from({ length: 8 }, (_, i) => shape(scarf, i === 6 ? honey : cherry, -i * 9, 0, 0, 12, 8, 5));
+    this.scarfRef = scarf;
+    const ribbons = Array.from({ length: 8 }, (_, i) => {
+      const taper = 1 - i * 0.045;
+      return shape(scarf, i === 6 ? honey : cherry, -i * 6.5, 0, 0, 12.5, 8.2 * taper, 5.2 * taper);
+    });
     const ball = group(root);
     shape(ball, frost, 0, 0, 0, 2, 2, 2, 0, snow);
     for (let i = 0; i < 10; i++) {
@@ -911,10 +1394,12 @@ export class WinterView {
         model.rotation.z = -angle;
         model.rotation.x = carveEnv * .22;
         model.scale.set(1 + squash * .45, 1 - squash, 1);
-        scarf.position.set(gx - 7, -gy + (sled.visible ? 23 : 37) - squash * 8, -8 + carveEnv * 14);
+        const velMag = Math.abs(g.body.velocity.x);
         ribbons.forEach((bit, i) => {
-          bit.position.x = -i * Math.min(9.5, 4 + Math.abs(g.body.velocity.x) * .58);
-          bit.position.y = Math.sin(t * (14 + Math.abs(g.body.velocity.x) * .6) - i * .9) * i * .85 - i * .45;
+          const step = Math.min(7.5, 4.2 + velMag * 0.36);
+          bit.position.x = -i * step;
+          bit.position.y = Math.sin(t * (14 + velMag * .6) - i * .85) * i * .68 - i * .22;
+          bit.rotation.z = Math.cos(t * (14 + velMag * .6) - i * .85) * 0.14;
         });
       }
       wreckedSled.visible = s.wrecked?.kind === 'sled';
@@ -1000,9 +1485,41 @@ export class WinterView {
         mesh.material = bit.seed > .6 ? woodLightMat : woodMat;
       }
     }));
+    // Layered curling alpine avalanche wave: dark icy underbelly + bright forward-curling crest lip
+    // + tall translucent backlit powder plume + forward spindrift streaks + mixed resort debris.
     const wall = group(root);
-    const clouds = Array.from({ length: 24 }, (_, i) => shape(wall, i % 3 ? white : frost, 0, 0, -60 - i % 3 * 24, 1, 1, 1, 0, snow));
-    const rocks = Array.from({ length: 5 }, (_, i) => shape(wall, i % 2 ? ink : 0x627493, 0, 0, -24, 43, 37, 36, 0, snow));
+    const belly = Array.from({ length: 8 }, (_, i) => {
+      const m = new THREE.Mesh(snow, waveBellyMat);
+      m.position.z = -56 - (i % 2) * 16;
+      wall.add(m);
+      return m;
+    });
+    const crest = Array.from({ length: 10 }, (_, i) => {
+      const m = new THREE.Mesh(snow, waveCrestMat);
+      m.position.z = -42 - (i % 3) * 14;
+      wall.add(m);
+      return m;
+    });
+    const plumes = Array.from({ length: 10 }, (_, i) => {
+      const m = new THREE.Mesh(snow, wavePlumeMat);
+      m.position.z = -84 - (i % 2) * 28;
+      wall.add(m);
+      return m;
+    });
+    const streaks = Array.from({ length: 8 }, () => {
+      const m = new THREE.Mesh(cube, splashMat);
+      wall.add(m);
+      return m;
+    });
+    const rocks = Array.from({ length: 5 }, (_, i) => shape(wall, i % 2 ? ink : 0x627493, 0, 0, -24, 43, 37, 36, 0, rockChip));
+    const waveDebris = Array.from({ length: 6 }, (_, i) => {
+      const m = i % 3 === 0
+        ? shape(wall, 0x175f63, 0, 0, -22, 34, 52, 22, 0, cone)
+        : i % 3 === 1
+          ? shape(wall, cherry, 0, 0, -20, 62, 11, 8)
+          : shape(wall, honey, 0, 0, -22, 54, 7, 7);
+      return m;
+    });
     const rescue = group(root);
     shape(rescue, ink, 0, 0, 0, 90, 13, 4);
     const time = shape(rescue, cherry, 0, 0, 4, 83, 8, 3);
@@ -1015,19 +1532,49 @@ export class WinterView {
       wall.visible = wave?.state === 'flowing' || dissipating;
       if (wave && wall.visible) {
         const diss = dissipating ? THREE.MathUtils.clamp(dissAge / 2.25, 0, 1) : 0;
-        // Decelerating forward surge, slump downward into the crevasse/runout, and billow fade-out!
+        const emerge = !dissipating && Number.isFinite(wave.flowStartedAt)
+          ? THREE.MathUtils.smoothstep(t - wave.flowStartedAt / 1000, 0, .48)
+          : 1;
         const surgeX = dissipating ? 125 * (1 - Math.exp(-dissAge * 2.1)) : 0;
         const fade = dissipating ? 1 - THREE.MathUtils.smoothstep(diss, .18, 1) : 1;
-        clouds.forEach((c, i) => {
-          const tier = Math.floor(i / 8);
-          const col = i % 8;
-          const x = wave.frontX + surgeX - 55 - col * (72 + diss * 22);
-          const baseSize = 175 + col * 31 + 15 * Math.sin(i + t * 9 * (1 - diss * .7));
-          const spreadY = dissipating ? (tier === 2 ? diss * 85 : -diss * diss * (110 + tier * 24)) : 0;
-          const size = Math.max(.5, baseSize * (1 + diss * .24) * fade);
-          c.position.set(x, -wave.flowY(x) + baseSize * (.18 + tier * .34) + spreadY, c.position.z);
-          c.scale.set(size * (1 + diss * .38), size * (1 - diss * .28), size);
-          c.rotation.z = -(t * (2 - diss * 1.4)) - i;
+        const env = (0.28 + 0.72 * emerge) * fade;
+        wavePlumeMat.opacity = 0.62 * fade * emerge;
+        // 1) Dark dense underbelly hugging the ground.
+        belly.forEach((b, i) => {
+          const x = wave.frontX + surgeX - 42 - i * (68 + diss * 20);
+          const sz = Math.max(.5, (128 + (i % 3) * 28 + Math.sin(t * 10 + i * 1.9) * 14) * env);
+          b.position.set(x, -wave.flowY(x) + sz * .2 - diss * diss * 92, b.position.z);
+          b.scale.set(sz * (1.28 + diss * .35), sz * .72, sz);
+          b.rotation.z = -(t * 2.8) - i * 1.2;
+        });
+        // 2) Bright forward-curling crest lip arcing ahead over the slope.
+        crest.forEach((c, i) => {
+          const arcFwd = i < 3 ? 28 - i * 8 : 0;
+          const x = wave.frontX + surgeX + arcFwd - 18 - i * (58 + diss * 18);
+          const base = 148 + (i % 4) * 26 + Math.sin(t * 13 + i * 1.3) * 18;
+          const sz = Math.max(.5, base * env * (1 + diss * .16));
+          const lift = (i < 3 ? 125 + i * 24 : 108 + (i % 3) * 42) * emerge - diss * diss * 108;
+          c.position.set(x, -wave.flowY(x) + lift, c.position.z);
+          c.scale.set(sz * (1.22 + diss * .4), sz * Math.max(.2, .86 - diss * .3), sz);
+          c.rotation.z = -(t * (3.6 + (i % 3) * .6)) - i;
+        });
+        // 3) Tall translucent backlit powder plume billowing behind the crest.
+        plumes.forEach((p, i) => {
+          const x = wave.frontX + surgeX - 115 - i * (72 + diss * 24);
+          const sz = Math.max(.5, (215 + i * 24 + Math.sin(t * 6 + i) * 16) * (0.35 + 0.65 * emerge) * fade * (1 + diss * .28));
+          p.position.set(x, -wave.flowY(x) + (195 + (i % 3) * 58) * emerge + diss * 82, p.position.z);
+          p.scale.set(sz * (1.35 + diss * .32), sz * .92, sz);
+          p.rotation.z = -(t * 1.1) - i;
+        });
+        // Forward wind/spindrift streaks whipping past the leading edge toward Gary.
+        streaks.forEach((st, i) => {
+          st.visible = !dissipating;
+          if (!st.visible) return;
+          const u = (t * 2.8 + i / streaks.length) % 1;
+          const x = wave.frontX + 20 + u * 260;
+          st.position.set(x, -wave.flowY(x) + 34 + (i % 4) * 44, 18 + (i % 2) * 14);
+          st.scale.set((54 + (i % 3) * 28) * emerge, 4.5, 4);
+          st.rotation.z = -sim.slopeAt(x) * .8;
         });
         rocks.forEach((rock, i) => {
           const baseX = wave.frontX - 80 - i * 102;
@@ -1038,10 +1585,17 @@ export class WinterView {
             rock.scale.setScalar(Math.max(.1, (1 - diss) * (43 - i * 2)));
             rock.rotation.z = -t * (3 + i) * (1 - diss * .5);
           } else {
-            rock.position.set(baseX, -wave.flowY(baseX) + 40 + Math.abs(Math.sin(t * 4 + i)) * 128, -28);
-            rock.scale.set(43, 37, 36);
+            rock.position.set(baseX, -wave.flowY(baseX) + (40 + Math.abs(Math.sin(t * 4 + i)) * 128) * emerge, -28);
+            rock.scale.set(43 * env, 37 * env, 36 * env);
             rock.rotation.z = -t * (3 + i);
           }
+        });
+        waveDebris.forEach((db, i) => {
+          const bx = wave.frontX + surgeX - 45 - i * 82;
+          const lift = (78 + Math.abs(Math.sin(t * 5.2 + i * 1.7)) * 142) * emerge - diss * diss * 96;
+          db.position.set(bx, -wave.flowY(bx) + lift, -20);
+          db.scale.setScalar(Math.max(.1, env));
+          db.rotation.set(t * 2 + i, t * 1.3, -(t * (4 + (i % 3))));
         });
       }
       const danger = Math.max(s.crushing, wave?.burial ?? 0, s.submerged / WIPEOUT.swimMs);
@@ -1058,11 +1612,13 @@ export class WinterView {
       this.liftedHat = undefined;
     }
     this.beard.visible = false;
+    this.collar.visible = false;
     const w = sim.winter;
     if (this.run !== w || this.generation !== (w?.generation ?? -1)) {
       this.generation = w?.generation ?? -1;
       this.root.clear();
       this.moves.length = 0;
+      this.scarfRef = undefined;
       this.run = w;
       if (w) this.build(sim, w);
     }
@@ -1079,6 +1635,10 @@ export class WinterView {
     if (gx < chair.x && w.drifts.some(d => d.tunnel)) {
       if (this.beard.parent !== rig.head) rig.head.add(this.beard);
       this.beard.visible = true;
+    }
+    if (w.ride === 'sled' || w.ride === 'board') {
+      if (this.collar.parent !== rig.torso) rig.torso.add(this.collar);
+      this.collar.visible = true;
     }
     if (w.ride === 'ball') {
       const spin = Math.abs(w.spin - w.previousSpin) < Math.PI ? THREE.MathUtils.lerp(w.previousSpin, w.spin, a) : w.spin;
@@ -1098,15 +1658,18 @@ export class WinterView {
       const angle = rideAngle(w, sim.now, a);
       const buzz = grounded && w.ride !== 'chair' ? Math.sin(t * 42) * speedFrac * .018 : 0;
       if (w.ride === 'chair') {
-        // Lock Gary directly to the chair seat's exact interpolated arc so Matter gravity ticks never cause jitter!
+        // Lock Gary cleanly on top of the cushion (seatUp=-8, +5 forward along chair frame) with back against backrest.
         const chairX = THREE.MathUtils.lerp(w.previousChairX, w.chairX, a);
         const seatX = chairX + Math.sin(swing) * WIPEOUT.liftArm;
         const seatY = -cableY(chairX) - Math.cos(swing) * WIPEOUT.liftArm;
-        const seatUp = w.standing ? 6 : -17;
-        rig.root.position.set((seatX - Math.sin(swing) * seatUp) / 40, (seatY + Math.cos(swing) * seatUp) / 40, 0);
+        const seatUp = w.standing ? 11 : -8;
+        const seatFwd = w.standing ? 9 : 4;
+        const cx = seatX - Math.sin(swing) * seatUp + Math.cos(swing) * seatFwd;
+        const cy = seatY + Math.cos(swing) * seatUp + Math.sin(swing) * seatFwd;
+        rig.root.position.set(cx / 40, cy / 40, 0);
         rig.root.rotation.z = swing;
-        rig.body.rotation.set(0, 1.24, 0);
-        rig.body.position.y = seated ? -.18 : .13;
+        rig.body.rotation.set(0, 1.28, 0);
+        rig.body.position.y = seated ? .12 : .24;
         rig.body.scale.setScalar(1);
       } else {
         rig.root.position.set(toX(gx), toY(gy) + buzz, carveEnv * .35);
@@ -1161,23 +1724,35 @@ export class WinterView {
         rig.kneeL.rotation.x += .45 * grab;
         rig.hipL.rotation.x -= .32 * grab;
       } else {
-        // Chairlift: smooth seated leg-swing holding the armrests, then proudly standing & waving at the marmot.
-        // Explicitly set every joint channel so GaryAnimation's midair flail cannot leak through and shake him.
+        // Chairlift 3-phase custom animation:
+        // 1) cruising: relaxed lean against backrest, thighs flat on cushion, calves hanging over lip, hand on bar
+        // 2) high cableStress: tense forward hunch, both hands clutching safety bar, nervously glancing up at pulley
+        // 3) standing: braced on seat edge leaning forward, waving proudly toward the summit.
         const strain = w.cableStress;
-        rig.hipL.rotation.x = rig.hipR.rotation.x = seated ? -1.36 : -.28;
-        const kick = Math.sin(t * 3.8) * .34;
-        rig.kneeL.rotation.x = seated ? .82 + kick : .42;
-        rig.kneeR.rotation.x = seated ? .82 - kick : .42;
-        rig.bootL.rotation.x = rig.bootR.rotation.x = 0;
-        rig.torso.rotation.x = seated ? -.10 : .08 + Math.sin(t * 3.2) * .04;
-        rig.head.rotation.y = 0;
-        rig.head.rotation.x = w.standing ? -.28 * strain : .04 * Math.sin(t * 2.1);
-        rig.hat.rotation.x = -.05 - .08 * strain;
+        const tremor = strain > .35 ? Math.sin(t * 36) * .06 * strain : 0;
+        rig.hipL.rotation.x = rig.hipR.rotation.x = seated ? -1.48 : -.32;
+        const kick = Math.sin(t * 3.6) * (1 - strain * .6) * .28;
+        rig.kneeL.rotation.x = seated ? 1.44 + kick : .44;
+        rig.kneeR.rotation.x = seated ? 1.44 - kick : .44;
+        rig.bootL.rotation.x = rig.bootR.rotation.x = seated ? .12 : 0;
+        rig.torso.rotation.x = seated ? -.14 + strain * .38 + tremor : .1 + Math.sin(t * 3.2) * .04;
+        rig.head.rotation.y = strain > .35 ? -.22 : 0;
+        rig.head.rotation.x = w.standing ? -.24 * strain : seated ? .06 - strain * .52 : .04;
+        rig.hat.rotation.x = -.05 - .14 * strain;
         const wave = w.standing ? Math.sin(t * 7.5) * .36 : 0;
-        rig.shoulderL.rotation.z = -(w.standing ? 2.5 + wave : .48);
-        rig.shoulderR.rotation.z = w.standing ? 2.4 - wave : .48;
-        rig.shoulderL.rotation.x = rig.shoulderR.rotation.x = seated ? .32 : -.12;
-        rig.elbowL.rotation.x = rig.elbowR.rotation.x = seated ? -.58 : -.22;
+        if (w.standing) {
+          rig.shoulderL.rotation.z = -(.62);
+          rig.shoulderR.rotation.z = 2.4 - wave;
+          rig.shoulderL.rotation.x = -.75;
+          rig.shoulderR.rotation.x = -.15;
+          rig.elbowL.rotation.x = -.55;
+          rig.elbowR.rotation.x = -.22;
+        } else {
+          rig.shoulderL.rotation.z = -(.22 + tremor);
+          rig.shoulderR.rotation.z = .22 - tremor;
+          rig.shoulderL.rotation.x = rig.shoulderR.rotation.x = -.95 - strain * .18;
+          rig.elbowL.rotation.x = rig.elbowR.rotation.x = -.52 - strain * .28;
+        }
       }
       if (sim.now < w.tumbleUntil) {
         const progress = (w.tumbleUntil - sim.now) / WIPEOUT.remountMs;
@@ -1192,6 +1767,12 @@ export class WinterView {
         rig.shoulderR.rotation.z = 2.7 * progress;
         rig.root.rotation.z += progress * Math.PI * 2;
         rig.root.position.y += Math.sin(progress * Math.PI) * .65;
+      }
+      // Snap trailing scarf anchor to the live posed neck collar with zero 1-frame lag.
+      if (this.scarfRef && (w.ride === 'sled' || w.ride === 'board')) {
+        rig.root.updateMatrixWorld(true);
+        this.collar.getWorldPosition(this.neckWorld);
+        this.scarfRef.position.set(this.neckWorld.x * 40 - 2, this.neckWorld.y * 40 + 4, this.neckWorld.z * 40 - 2);
       }
     } else if (sim.now < w.tumbleUntil) {
       rig.root.rotation.z = (w.tumbleUntil - sim.now) * .013;

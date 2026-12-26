@@ -29,6 +29,11 @@ import { MUSHROOM_VIEW } from './mushroom-view';
 import { DUST_DEVIL_VIEW } from './dust-devil-view';
 import { QUICKSAND_VIEW } from './quicksand-view';
 import { STORM_VIEW } from './storm-view';
+import { RUBBER_STAMP_VIEW } from './rubber-stamp-view';
+import { SOUL_TUBE_VIEW } from './soul-tube-view';
+import { HALL_MONITOR_VIEW } from './hall-monitor-view';
+import { STARLIGHT_DOME_VIEW } from './starlight-dome-view';
+import { SUN_FLARE_VIEW } from './sun-flare-view';
 
 export type { Follower, HazardView, StaticScene } from './view';
 
@@ -59,6 +64,11 @@ const VIEWS: { [K in HazardKind]: HazardView<never> } = {
   dustDevil: DUST_DEVIL_VIEW,
   quicksand: QUICKSAND_VIEW,
   storm: STORM_VIEW,
+  rubberStamp: RUBBER_STAMP_VIEW,
+  soulTube: SOUL_TUBE_VIEW,
+  hallMonitor: HALL_MONITOR_VIEW,
+  starlightDome: STARLIGHT_DOME_VIEW,
+  sunFlare: SUN_FLARE_VIEW,
 };
 
 /** How a hazard looks. */

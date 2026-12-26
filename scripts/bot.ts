@@ -12,6 +12,7 @@
 //
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
+import { blunder } from '../src/sim/levels/mt-blunder';
 import { resort } from '../src/sim/levels/resort';
 import type Matter from 'matter-js';
 import { Sim } from '../src/sim/sim';
@@ -21,6 +22,7 @@ import {
   Avalanche,
   Bear,
   ChomperPlant,
+  CosmicRubberStamp,
   CrumbleBridge,
   DustDevil,
   FallingTree,
@@ -28,11 +30,15 @@ import {
   HotSpringGeyser,
   LavaBomb,
   LavaPit,
+  NervousSunFlare,
+  PneumaticSoulTube,
   QuicksandPit,
   SnowballPatch,
   SolarPrism,
+  StarlightDome,
   SunPendulum,
   VolcanicBlowhole,
+  WingedHallMonitor,
   type Beehive,
   type Chasm,
   type Goat,
@@ -274,6 +280,85 @@ function play(seed: number): Result {
         if (sim.casts.get('gust') !== before) r.travel++;
       }
       continue;
+    }
+
+    // Read Mt. Blunder set-piece cues (Honey Barrel, Rope Bridge, Cedar Log Flume, Fire Lookout, Stalking Supercell).
+    const blunderRun = sim.blunder;
+    if (blunderRun && now - lastActAt >= Math.min(reactionMs, 360)) {
+      if (
+        blunderRun.ride === 'barrel' &&
+        blunderRun.orchardPineBrokenAt < 0 &&
+        g.x > blunder.barrel.startX + 40 &&
+        g.x < blunder.barrel.pineX - 55
+      ) {
+        if (hasBoulder && sim.powers.energy >= 28) {
+          sim.powers.dropBoulder(blunder.barrel.pineX);
+          lastActAt = now + 450;
+          continue;
+        } else if (sim.powers.energy >= 18) {
+          sim.powers.gust(g.x, g.y, g.x - 190, g.y);
+          lastActAt = now;
+          continue;
+        }
+      }
+      // Rope Suspension Bridge: hop Gary over cracking/broken slats and drop Bridge King or prop spire!
+      if (g.x > blunder.bridge.x1 - 30 && g.x < blunder.bridge.x2 + 10) {
+        const aheadBroken = blunderRun.planks.some(
+          (p) => (p.broken || p.cracks >= 0.72) && p.homeX >= g.x - 18 && p.homeX <= g.x + 110,
+        );
+        if (aheadBroken && sim.powers.energy >= 18) {
+          sim.powers.gust(g.x - 35, g.y + 10, g.x + 150, g.y - 125);
+          lastActAt = now + 260;
+          continue;
+        }
+      }
+      if (blunderRun.ride === 'flume') {
+        if (
+          blunderRun.flumeBeamBrokenAt < 0 &&
+          g.x > blunder.flume.startX + 35 &&
+          g.x < blunder.flume.beamX - 40 &&
+          hasBoulder &&
+          sim.powers.energy >= 28
+        ) {
+          sim.powers.dropBoulder(blunder.flume.beamX);
+          lastActAt = now + 420;
+          continue;
+        }
+        if (g.x > blunder.flume.beamX - 40 && g.x < blunder.flume.gapX1 + 20 && hasEarth && sim.powers.energy >= 24) {
+          const gapMid = (blunder.flume.gapX1 + blunder.flume.gapX2) * 0.5;
+          const alreadyBridged = sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - gapMid) < 65);
+          if (!alreadyBridged) {
+            sim.powers.raiseEarth(gapMid, blunder.flume.gapFloorY - 190);
+            lastActAt = now + 420;
+            continue;
+          }
+        }
+        if (g.x > blunder.flume.gapX2 + 80 && g.x < blunder.flume.endX - 30 && hasBoulder && sim.powers.energy >= 28) {
+          const hive3 = sim.hazards.find((h) => h.kind === 'beehive' && Math.abs(h.lurePoint().x - 8180) < 40);
+          if (hive3 && hive3.alluring(now)) {
+            sim.powers.dropBoulder(8180);
+            lastActAt = now + 450;
+            continue;
+          }
+        }
+      }
+      if (blunderRun.lookoutState === 'groaning' && blunderRun.lookoutFallDir !== 1 && sim.powers.energy >= 18) {
+        const ty = sim.terrain.heightAt(blunder.lookout.baseX) - 140;
+        sim.powers.gust(blunder.lookout.baseX - 80, ty, blunder.lookout.baseX + 130, ty);
+        lastActAt = now + 380;
+        continue;
+      }
+      if (blunderRun.supercellState === 'locking' && now - blunderRun.supercellLockAt >= Math.min(reactionMs, 420)) {
+        const tx = blunderRun.supercellTargetX;
+        const hasRod = sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - tx) < 160);
+        if (!hasRod && hasEarth && sim.powers.energy >= 24) {
+          // Plant rod just behind Gary (still inside supercellRodRadius = 175) so he never stalls behind his own pillar!
+          const rodX = Math.max(tx - 135, g.x - 45);
+          sim.powers.raiseEarth(rodX, sim.terrain.heightAt(rodX) - 180);
+          lastActAt = now + 460;
+          continue;
+        }
+      }
     }
 
     // Read the resort cues before the generic travel strategy spends the next rescue Gust.
@@ -805,6 +890,87 @@ function play(seed: number): Result {
           act();
         } else if (g.inQuicksand) {
           sim.powers.gust(g.x - 45, g.y + 25, g.x + 190, g.y - 135);
+          act();
+        }
+        break;
+      }
+      case 'rubberStamp': {
+        const rs = lock as CosmicRubberStamp;
+        if (rs.frozen || rs.state === 'jammed') break;
+        if (hasEarth && (rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 170 && !sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - rs.x) < 40)) {
+          sim.powers.raiseEarth(rs.x, rs.groundY - 125);
+          act();
+        } else if (hasNimbus && rs.state === 'telegraph' && Math.abs(rs.x - g.x) < 170 && !sim.powers.nimbuses.some((n) => n.phase !== 'dissolve' && Math.abs(n.x - rs.x) < 55)) {
+          sim.powers.summonNimbus(rs.x, rs.groundY - 22);
+          act();
+        } else if (hasChrono && (rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 180) {
+          sim.powers.summonChrono(rs.x, rs.bottomY - 22);
+          act();
+        } else if ((rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 115) {
+          sim.powers.gust(g.x - 45, g.y + 15, g.x + 200, g.y - 95);
+          act();
+        }
+        break;
+      }
+      case 'soulTube': {
+        const st = lock as PneumaticSoulTube;
+        if (st.plugged || st.frozen) break;
+        if (st.route === 'reject' && Math.abs(st.intake.x - g.x) < 220) {
+          if (hasBoulder && !walled.has(st.id)) {
+            sim.powers.dropBoulder(st.diverter.x);
+            walled.add(st.id);
+            act();
+          } else {
+            sim.powers.gust(st.diverter.x - 40, st.diverter.y, st.diverter.x + 110, st.diverter.y - 30);
+            act();
+          }
+        } else if (st.state === 'clinging') {
+          sim.powers.gust(g.x - 45, g.y + 15, g.x + 195, g.y - 95);
+          act();
+        }
+        break;
+      }
+      case 'hallMonitor': {
+        const hm = lock as WingedHallMonitor;
+        if (hm.state === 'dazed' || hm.frozen) break;
+        if (Math.abs(hm.y - g.y) > 130) break;
+        if (hasBoulder && Math.abs(hm.x - g.x) < 220 && hm.x > g.x + 70 && !walled.has(hm.id)) {
+          sim.powers.dropBoulder(hm.x);
+          walled.add(hm.id);
+          act();
+        } else if (hasEarth && hm.state === 'whistle' && Math.abs(hm.x - g.x) < 150) {
+          const px = (g.x + hm.x) * 0.5;
+          sim.powers.raiseEarth(px, sim.terrain.heightAt(px) - 125);
+          act();
+        } else if (hasChrono && hm.state === 'whistle' && Math.abs(hm.x - g.x) < 160 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          sim.powers.summonChrono(hm.x, hm.y);
+          act();
+        } else if (Math.abs(hm.x - g.x) < 155) {
+          // Vault Gary cleanly over the Hall Monitor (often scoring a Halo Hop!).
+          sim.powers.gust(g.x - 45, g.y + 12, g.x + 205, g.y - 95);
+          act();
+        }
+        break;
+      }
+      case 'starlightDome': {
+        const dome = lock as StarlightDome;
+        if (dome.garyInside && g.body.velocity.x < 3.6) {
+          sim.powers.gust(g.x - 45, g.y + 10, g.x + 165, g.y - 25);
+          act();
+        }
+        break;
+      }
+      case 'sunFlare': {
+        const sf = lock as NervousSunFlare;
+        if (sf.frozen || sf.shieldedByEarth || sf.phase === 'dormant') break;
+        if (hasEarth && Math.abs(sf.x - g.x) < 155) {
+          sim.powers.raiseEarth(sf.x, sf.groundY - 125);
+          act();
+        } else if (hasChrono && Math.abs(sf.x - g.x) < 165) {
+          sim.powers.summonChrono(sf.x, sf.groundY - 55);
+          act();
+        } else if (Math.abs(sf.x - g.x) < 110) {
+          sim.powers.gust(g.x - 45, g.y + 15, g.x + 205, g.y - 100);
           act();
         }
         break;

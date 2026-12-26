@@ -20,6 +20,7 @@ import {
   evaluateSplitDelta,
   formatSplitDelta,
   formatSprintTime,
+  courseRevision,
   isCurrentCourseRevision,
   nextSprintMedal,
   parseAllSprintRecords,
@@ -152,22 +153,30 @@ export class RunSummary {
 
   getAllBests(): RecordsByLevel {
     this.bestsByLevel = this.readAllBests();
-    return { ...this.bestsByLevel };
+    const bests = { ...this.bestsByLevel };
+    if (!isCurrentCourseRevision(bests['mt-wipeout'], courseRevision('mt-wipeout'))) delete bests['mt-wipeout'];
+    return bests;
   }
 
   getBest(levelId: string): RunRecords | null {
     this.bestsByLevel = this.readAllBests();
-    return this.bestsByLevel[levelId] ?? null;
+    const record = this.bestsByLevel[levelId];
+    if (levelId === 'mt-wipeout' && !isCurrentCourseRevision(record, courseRevision(levelId))) return null;
+    return record ?? null;
   }
 
   getAllSprintBests(): SprintRecordsByLevel {
     this.sprintBestsByLevel = this.readAllSprintBests();
-    return { ...this.sprintBestsByLevel };
+    const bests = { ...this.sprintBestsByLevel };
+    if (!isCurrentCourseRevision(bests['mt-wipeout'], courseRevision('mt-wipeout'))) delete bests['mt-wipeout'];
+    return bests;
   }
 
   getSprintBest(levelId: string): SprintRecord | null {
     this.sprintBestsByLevel = this.readAllSprintBests();
-    return this.sprintBestsByLevel[levelId] ?? null;
+    const record = this.sprintBestsByLevel[levelId];
+    if (levelId === 'mt-wipeout' && !isCurrentCourseRevision(record, courseRevision(levelId))) return null;
+    return record ?? null;
   }
 
   // Copy the winning frame before WebGL clears its drawing buffer.
@@ -201,7 +210,7 @@ export class RunSummary {
     let newTime = false;
     let newDeaths = false;
     if (recordEligible) {
-      const result = updateRecords(bests, elapsedMs, sim.deaths);
+      const result = updateRecords(bests, elapsedMs, sim.deaths, courseRevision(levelId));
       bests = result.records;
       this.bestsByLevel[levelId] = bests;
       newTime = result.newTime;
@@ -309,7 +318,7 @@ export class RunSummary {
         candidate.splits = splitTimes.slice(0, splitDefs.length);
         candidate.bestSegments = currentSegments.slice(0, splitDefs.length + 1);
       }
-      const result = updateSprintRecord(previous, candidate);
+      const result = updateSprintRecord(previous, candidate, courseRevision(sim.level.id));
       this.sprintBestsByLevel[sim.level.id] = result.record;
       newPB = result.newBest;
       try {
@@ -323,7 +332,7 @@ export class RunSummary {
     }
 
     const splitsHtml = splitDefs.length > 0
-      ? sprintSplitBreakdown(splitDefs, splitTimes, currentSegments, elapsedMs, previous)
+      ? sprintSplitBreakdown(splitDefs, splitTimes, currentSegments, elapsedMs, previous, courseRevision(sim.level.id))
       : '';
 
     this.hasSplits = Boolean(splitsHtml);
@@ -712,6 +721,7 @@ function sprintSplitBreakdown(
   currentSegments: readonly number[],
   elapsedMs: number,
   previous: SprintRecord | null,
+  revision: number,
 ): string {
   const rows: string[] = [];
   for (let i = 0; i < splitDefs.length; i++) {
@@ -724,7 +734,7 @@ function sprintSplitBreakdown(
       );
       continue;
     }
-    const { deltaMs, gold } = evaluateSplitDelta(i, time, segment, previous);
+    const { deltaMs, gold } = evaluateSplitDelta(i, time, segment, previous, revision);
     rows.push(
       `<tr${gold ? ' class="is-gold-split"' : ''}>` +
       `<th scope="row">${escapeHtml(split.label)}</th>` +
@@ -735,7 +745,7 @@ function sprintSplitBreakdown(
     );
   }
   const finalSegment = currentSegments[splitDefs.length] ?? elapsedMs;
-  const comparablePrev = previous && isCurrentCourseRevision(previous) ? previous : null;
+  const comparablePrev = previous && isCurrentCourseRevision(previous, revision) ? previous : null;
   const prevBest = comparablePrev?.bestSegments?.[splitDefs.length];
   const finalGold = prevBest !== undefined && finalSegment < prevBest;
   const finalDelta = comparablePrev ? elapsedMs - comparablePrev.fastestMs : null;

@@ -604,8 +604,8 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   const splits = resolveSprintSplits(def);
   assert.equal(splits.length, 4);
 
-  // 9-rank HR Career Ladder (R0..R8)
-  assert.equal(HR_RANKS.length, 9);
+  // 10-rank HR Career Ladder (R0..R9)
+  assert.equal(HR_RANKS.length, 10);
   assert.equal(CAMPAIGN_ORDER[4], 'mt-mirage');
   assert.equal(HR_RANKS[4].unlocksLevelId, 'mt-mirage');
   assert.equal(HR_RANKS[4].unlocksPower, 'chrono');
@@ -614,10 +614,10 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   assert.equal(HR_RANKS[5].promoBonusStars, 90);
   assert.deepEqual(
     HR_RANKS.slice(6).map((r) => r.payGradeMultiplier),
-    [1.6, 1.7, 1.85],
+    [1.6, 1.7, 1.8, 1.95],
   );
 
-  // Legacy 8-rank save preserves campaignClears and remaps claimedRanks [5, 6, 7] -> [6, 7, 8]!
+  // Legacy 8-rank save preserves campaignClears and remaps claimedRanks [5, 6, 7] -> [7, 8, 9]!
   const legacyRaw = JSON.stringify({
     version: 2,
     v2Migrated: true,
@@ -630,8 +630,9 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   });
   const migrated = parseCareerState(legacyRaw);
   assert.equal(migrated.mirageRankMigrated, true);
+  assert.equal(migrated.audacityRankMigrated, true);
   assert.deepEqual(migrated.campaignClears, ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle']);
-  assert.deepEqual(migrated.claimedRanks, [1, 2, 3, 4, 6, 7, 8]);
+  assert.deepEqual(migrated.claimedRanks, [1, 2, 3, 4, 7, 8, 9]);
   assert.equal(isLevelUnlocked(migrated, 'mt-mirage'), true);
   assert.equal(isPowerUnlocked(migrated, 'chrono'), true);
   assert.equal(isSprintUnlockedForLevel(migrated, 'mt-mirage'), false);
@@ -654,13 +655,14 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   assert.equal(cleared.promotions[0].rank.rank, 5);
   assert.equal(cleared.promotions[0].bonusStars, 90);
   assert.equal(isSprintUnlockedForLevel(cleared.state, 'mt-mirage'), true);
-  assert.deepEqual(cleared.state.claimedRanks, [1, 2, 3, 4, 5, 6, 7, 8]);
+  assert.deepEqual(cleared.state.claimedRanks, [1, 2, 3, 4, 5, 7, 8, 9]);
 
   withFakeDom(() => {
     localStorage.setItem(CAREER_STORAGE_KEY, legacyRaw);
     const store = new CareerStore();
     assert.equal(store.value.mirageRankMigrated, true);
-    assert.deepEqual(store.value.claimedRanks, [1, 2, 3, 4, 6, 7, 8]);
+    assert.equal(store.value.audacityRankMigrated, true);
+    assert.deepEqual(store.value.claimedRanks, [1, 2, 3, 4, 7, 8, 9]);
     assert.equal(store.isPowerUnlocked('chrono'), true);
     const hint = pickUnseenEquipmentHint(
       ['gust', 'chrono', 'nimbus'],
@@ -849,7 +851,7 @@ test('review-diff regressions: single Sky Boulder bank on frozen projectiles, Qu
     maxLabel = null;
     walk(lockerRoot);
     assert.ok(maxLabel);
-    assert.match((maxLabel as FakeElement).textContent, /1\.85× Stipend/);
+    assert.match((maxLabel as FakeElement).textContent, /1\.95× Stipend/);
     wardrobe.close();
   } finally {
     dom.restore();

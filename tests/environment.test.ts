@@ -10,6 +10,7 @@ import { VIGNETTE_CLEAR_ZONES } from '../src/render/vignettes';
 import { makeGary } from '../src/render/gary-model';
 import { makeBear, makeBoulder, makeGrave, makeShrine, makeStormCloud } from '../src/render/models';
 import type { DeathKind } from '../src/sim/gary';
+import { buildLevel } from '../src/sim/level';
 import type { Pillar, PowerKind } from '../src/sim/powers';
 
 test('bakeStatic chunks meshes along X and separates shadow flags on shared materials', () => {
@@ -119,12 +120,19 @@ test('PillarView applies biome colours across meadow, alpine, and ridge and clea
 });
 
 test('VIGNETTE_CLEAR_ZONES covers key trail signs, chutes, and summit landmarks cleanly', () => {
+  const tutorial = buildLevel('tutorial');
   assert.ok(VIGNETTE_CLEAR_ZONES.length >= 8);
   for (const z of VIGNETTE_CLEAR_ZONES) {
     assert.ok(Number.isFinite(z.x) && z.radius > 0);
   }
   const covers = (x: number) => VIGNETTE_CLEAR_ZONES.some((z) => Math.abs(x - z.x) < z.radius);
-  for (const anchor of [760, 1690, 1795, 2990, 3890, 4180, 4560, 4740]) {
+  const anchors = [
+    ...(tutorial.signs ?? []).map((s) => s.x),
+    ...tutorial.boulderZones.map((b) => b.spawn.x + 20),
+    ...tutorial.storms.map((s) => s.x - 60),
+    tutorial.summitX,
+  ];
+  for (const anchor of anchors) {
     assert.ok(covers(anchor), `expected clear zone covering x=${anchor}`);
   }
 });

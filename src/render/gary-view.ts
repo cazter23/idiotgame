@@ -143,10 +143,11 @@ export class GaryView {
 
     const grounded = title || g.grounded(sim.now);
 
-    // Render between fixed ticks. Keep launches and other airborne reactions immediate.
+    // Render between fixed ticks; skip blending only across large teleports/respawns.
     const trappedInBall = g.trap?.kind === 'snowballCore';
     r.root.visible = !trappedInBall;
-    const blend = grounded && !title && !g.inWater && !g.trap && g.body.velocity.y > -3 ? alpha : 1;
+    const stepSq = (g.x - g.previousX) ** 2 + (g.y - g.previousY) ** 2;
+    const blend = !title && !g.inWater && !g.trap && stepSq < 2500 ? alpha : 1;
     const x = lerp(g.previousX, g.x, blend);
     const y = lerp(g.previousY, g.y, blend);
     const standY = sim.terrain.heightAt(x);

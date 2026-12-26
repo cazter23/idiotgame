@@ -81,6 +81,11 @@ export class Avalanche implements Hazard {
     return this.flowY(this.frontX);
   }
 
+  /** Sim timestamp when the wave transitioned into `'flowing'`, for smooth emergence visuals. */
+  get flowStartedAt(): number {
+    return this.state === 'flowing' ? this.stateAt : -Infinity;
+  }
+
   get gustPush(): number {
     return 1.85;
   }

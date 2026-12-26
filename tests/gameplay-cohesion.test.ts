@@ -249,8 +249,8 @@ test('loadout-aware death tips never recommend unequipped spot powers and keep G
   );
   const earthZapped = earthTut.update(earthSim, COPY);
   assert.ok(earthZapped && earthZapped.kind === 'tip');
+  assert.ok(earthZapped.body.includes('**Earth**'), earthZapped.body);
   assert.ok(earthZapped.body.includes('**Q**'), earthZapped.body);
-  assert.doesNotMatch(earthZapped.body, /Earth/i);
 });
 
 test('HUD maps tutorial keys from equipped spot slots and refreshes copy on setLoadout/applySettings', () => {
@@ -264,7 +264,7 @@ test('HUD maps tutorial keys from equipped spot slots and refreshes copy on setL
       boulderLabel: 'Space',
       swapMousePowers: false,
     });
-    const sim = new Sim({ levelId: 'tutorial', loadout: ['gust', 'nimbus', 'earth'], seed: SEED, startX: 3100 });
+    const sim = new Sim({ levelId: 'tutorial', loadout: ['gust', 'nimbus', 'earth'], seed: SEED, startX: 3200 });
     hud.reset(sim);
     const renderer = {
       garyHeadScreen: () => ({ x: 0, y: 0 }),

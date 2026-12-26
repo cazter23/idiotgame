@@ -6,6 +6,17 @@
   color: var(--ink);
   user-select: none;
 }
+.resort-rim {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  opacity: 0;
+  background: radial-gradient(ellipse at center, rgba(160, 232, 255, 0) 52%, rgba(92, 198, 240, 0.52) 100%);
+  transition: opacity 0.16s ease-out;
+}
+.resort-rim.is-storm {
+  background: radial-gradient(ellipse at center, rgba(220, 238, 255, 0) 48%, rgba(42, 72, 108, 0.58) 100%);
+}
 .hud-top { position: absolute; top: 24px; left: 38px; }
 .faith-row { display: flex; align-items: center; gap: 8px; }
 .devotion-badge {
@@ -343,6 +354,7 @@
 }
 .tutorial-memo.is-done .tutorial-head { background: #8ed973; }
 .tutorial-memo.is-tip .tutorial-head { background: #ffb86c; }
+.tutorial-memo.is-ack .tutorial-head { background: #dce7ef; }
 .tutorial-stamp {
   font: 800 12px/1 var(--body);
   letter-spacing: .08em;
@@ -801,12 +813,27 @@
   .touch-powers svg { width: 30px; }
   .touch-controls button, .touch-prompt { padding: 4px 6px; }
 }
-@media (max-height: 420px) {
-  .touch-game .tutorial-memo { bottom: max(65px, calc(62px + env(safe-area-inset-bottom))); width: 54vw; }
+@media (max-height: 450px) {
+  .msg {
+    top: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+    line-height: 1.15;
+    border-width: 2px;
+    max-width: 40vw;
+  }
+  /* Tuck the tutorial memo into the open top-left sky below Faith/Deaths so Gary, chasm pit, and storm rod stay clear. */
+  .tutorial-memo,
+  .touch-game .tutorial-memo {
+    top: 64px;
+    bottom: auto;
+    left: max(12px, env(safe-area-inset-left));
+    width: min(33vw, 275px);
+  }
   .tutorial-stamp { display: none; }
   .tutorial-head { padding: 2px 7px; }
-  .tutorial-title { font-size: 14px; }
-  .tutorial-body { font-size: 12px; padding: 3px 7px; line-height: 1.15; }
+  .tutorial-title { font-size: 13px; }
+  .tutorial-body { font-size: 11.5px; padding: 3px 7px; line-height: 1.18; }
 }
 @media (max-height: 350px) {
   .touch-game .tutorial-memo { top: 76px; bottom: auto; width: 50vw; }

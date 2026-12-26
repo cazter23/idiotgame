@@ -30,7 +30,7 @@ npm run sim -- 60 [x]    # watch headless 60 s run with no god helping (check no
 npm run bot              # plays full climbs (--wind, --smash, -v, KEY=value overrides)
 ```
 
-- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`) + `?mode=sprint` jumps straight into a mountain/mode; `?at=<x>` jumps to an x coordinate (Sunny Foothills summit ≈ 4750; Mt. Blunder summit ≈ 10760).
+- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`) + `?mode=sprint` jumps straight into a mountain/mode; `?at=<x>` jumps to an x coordinate (Sunny Foothills summit = 5140, storm = 4580; Mt. Blunder summit ≈ 10760).
 - `?debug` (or `` ` `` / `F2` in dev) opens the lazy-loaded **Sky Console** (`src/ui/debug-tools.ts`) with bookmarks, teleport, time scale, invincible/infinite Faith, and physics overlay (every action taints records).
 - `?fps` shows frames per second, draw calls, triangles, and GPU geometries/textures (geometries should stay flat across restarts).
 - Headless browser testing: `window.__game = { sim, renderer, pause, settings, setLevel, worldToScreen(x, y) }`. Wait on `__game.sim.now` rather than wall-clock time. For software WebGL Chromium: `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.

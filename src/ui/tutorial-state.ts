@@ -1,5 +1,6 @@
 import type { DeathKind } from '../sim/gary';
 import type { GameMode, TutorialPower, TutorialStepDef } from '../sim/level';
+import { CAUSES } from '../sim/lines';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
 import type { Sim, SimEvent } from '../sim/sim';
 
@@ -70,21 +71,22 @@ export interface TutorialKeyCopy {
 }
 
 export interface TutorialCard {
-  kind: 'step' | 'done' | 'tip';
+  kind: 'step' | 'done' | 'tip' | 'ack';
   title: string;
   body: string;
   highlight?: TutorialPower;
 }
 
-const DONE_FLASH_MS = 1100;
+const DONE_FLASH_MS = 1400;
+const ACK_FLASH_MS = 2200;
 const DEATH_TIP_MS = 4800;
 const FAITH_TIP_MS = 4000;
 const FAITH_TIP_BODY = 'Out of **Faith** — wait a beat for your halo to refill.';
 
 const SHARED_DEATH_TIPS = {
-  drowned: '**Drag ↗** under Gary to scoop him out of the pond.',
+  drowned: '**Drag ↗** under Gary to scoop him out of the pond — or carry speed to **skim** across!',
   mauled: '**Drag across the bear** — not Gary — to scare it off.',
-  spiked: '**Drag ↗** as Gary hits the bridge to lift him across.',
+  spiked: '**Drag ↗** over the chasm, drop a **Boulder** to bury the coin, or fell a tree across.',
   flung: 'Too strong! Try a **shorter drag** — or catch his fall with an **upward gust ↑**.',
   splat: 'Catch big falls with a quick **upward drag ↑** before he lands.',
 } satisfies Partial<Record<DeathKind, string>>;
@@ -94,13 +96,15 @@ export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
   flattened: 'Press **{earth}** ahead to block boulders, or **{boulder}{boulderMouse}** to smash them.',
   snowballed: '**Gust** small snowballs back early, smash them, block them, or **Sky-Punt** them with a **Nimbus**.',
   smitten: 'Sky rocks crush Gary too — aim slightly **uphill** of him.',
-  zapped: 'Plant a tall **{earth}** pillar beside Gary, or **gust the cloud** away.',
+  zapped: 'Plant an **Earth** (**{earth}**) lightning rod beside Gary for a **Static Surge**, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or drop a **{boulder}** on the hive early.',
   toasted: 'Swing Gary over lava with **Tether**, **Gust** him across, or intercept magma bombs mid-air!',
   chomped: 'Drop a **{boulder}** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
   quicksunk: 'Solidify quicksand with **{chrono}**, scoop Gary out with **Gust**, or rescue him with **Nimbus** / **Tether**.',
   scorched: 'Block **Solar Prism** lasers with **{earth}** or **{boulder}** for an **Eclipse** shadow, or freeze the prism with **{chrono}**.',
   gonged: 'Freeze **Sun-Dial Pendulums** with **{chrono}** to step across them — or **Gust** Gary safely past the swing!',
+  stamped: 'Prop slamming **HR Stamps** open with **{earth}**, bounce them with **{nimbus}**, freeze with **{chrono}**, or **Gust** clear!',
+  flared: 'Shield **Sun Flares** from above with **{earth}** (**Sunscreen!**), freeze with **{chrono}**, or **Gust** cleanly between beams!',
 };
 
 export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
@@ -108,19 +112,64 @@ export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   flattened: 'Tap **Earth** ahead to block boulders, or **Boulder** to smash them.',
   snowballed: '**Gust** small snowballs back early, smash them, block them, or **Sky-Punt** with **Nimbus**.',
   smitten: 'Sky rocks crush Gary too — tap slightly **uphill** of him.',
-  zapped: 'Plant a tall **Earth** pillar beside Gary, or **gust the cloud** away.',
+  zapped: 'Plant an **Earth** lightning rod beside Gary for a **Static Surge**, or **gust the cloud** away.',
   stung: '**Gust across the bee swarm** to scatter it — or tap **Boulder** on the hive early.',
   toasted: 'Swing Gary over lava with **Tether**, **Gust** him across, or intercept magma bombs mid-air!',
   chomped: 'Drop a **Boulder** into the Chomper for a **Jawbreaker**, **Gust** it shut, or swing Gary over!',
   quicksunk: 'Solidify quicksand with **Chrono**, scoop Gary out with **Gust**, or rescue him with **Nimbus** / **Tether**.',
   scorched: 'Block **Solar Prism** lasers with **Earth** or **Boulder** for an **Eclipse** shadow, or freeze the prism with **Chrono**.',
   gonged: 'Freeze **Sun-Dial Pendulums** with **Chrono** to step across them — or **Gust** Gary safely past the swing!',
+  stamped: 'Prop slamming **HR Stamps** open with **Earth**, bounce them with **Nimbus**, freeze with **Chrono**, or **Gust** clear!',
+  flared: 'Shield **Sun Flares** from above with **Earth** (**Sunscreen!**), freeze with **Chrono**, or **Gust** cleanly between beams!',
 };
 
 function joinOr(parts: readonly string[]): string {
   if (parts.length <= 1) return parts[0] ?? '';
   if (parts.length === 2) return `${parts[0]} or ${parts[1]}`;
   return `${parts.slice(0, -1).join(', ')}, or ${parts[parts.length - 1]}`;
+}
+
+/** Hazard-specific death tips when multiple distinct hazards share one DeathKind. */
+function causeSpecificDeathTip(
+  cause: string,
+  equipped: ReadonlySet<TutorialPower> | null,
+): { desktop: string; touch: string } | null {
+  const has = (power: TutorialPower) => !equipped || equipped.has(power);
+  if (CAUSES.fallingTree.includes(cause)) {
+    return has('earth')
+      ? {
+          desktop: '**Gust** a groaning tree to flip its fall, or prop it into a springy ramp with **{earth}**!',
+          touch: '**Gust** a groaning tree to flip its fall, or prop it into a springy ramp with **Earth**!',
+        }
+      : {
+          desktop: '**Gust** a groaning tree to flip its fall direction — or **Gust** Gary clear!',
+          touch: '**Gust** a groaning tree to flip its fall direction — or **Gust** Gary clear!',
+        };
+  }
+  if (CAUSES.blowhole.includes(cause)) {
+    return {
+      desktop: 'Ride the **outer steam plume** of a Blowhole to soar upward — keep Gary out of the scalding core!',
+      touch: 'Ride the **outer steam plume** of a Blowhole to soar upward — keep Gary out of the scalding core!',
+    };
+  }
+  if (CAUSES.avalanche.includes(cause)) {
+    return has('earth')
+      ? {
+          desktop: '**Gust** an avalanche wave upward to divert it, shelter behind **{earth}**, or **Gust** Gary ahead!',
+          touch: '**Gust** an avalanche wave upward to divert it, shelter behind **Earth**, or **Gust** Gary ahead!',
+        }
+      : {
+          desktop: '**Gust** an avalanche wave upward to divert it, or **Gust** Gary ahead to outrun it!',
+          touch: '**Gust** an avalanche wave upward to divert it, or **Gust** Gary ahead to outrun it!',
+        };
+  }
+  if (CAUSES.snowballPatch.includes(cause)) {
+    return {
+      desktop: '**Gust** Gary forward off a rolling snowball ride before it grows too big — clean bailouts keep his speed!',
+      touch: '**Gust** Gary forward off a rolling snowball ride before it grows too big — clean bailouts keep his speed!',
+    };
+  }
+  return null;
 }
 
 /** Adaptive death tips when the equipped kit lacks a power named by the default copy. */
@@ -240,6 +289,26 @@ function loadoutDeathTips(
         touch: `Pendulum counter: ${joinOr(touch)}.`,
       };
     }
+    case 'stamped': {
+      if (has('earth')) push('prop the **HR Stamp** open with **{earth}** for **Paper Jam**', 'prop the **HR Stamp** open with **Earth** for **Paper Jam**');
+      if (has('nimbus')) push('bounce the stamp back up with **{nimbus}**', 'bounce the stamp back up with **Nimbus**');
+      if (has('chrono')) push('freeze it mid-air with **{chrono}**', 'freeze it mid-air with **Chrono**');
+      push('**Gust** Gary clear of the red target', '**Gust** Gary clear of the red target');
+      return {
+        desktop: `Rubber Stamp counter: ${joinOr(desktop)}.`,
+        touch: `Rubber Stamp counter: ${joinOr(touch)}.`,
+      };
+    }
+    case 'flared': {
+      if (has('earth')) push('raise **{earth}** above Gary as a parasol (**Sunscreen**)', 'raise **Earth** above Gary as a parasol (**Sunscreen**)');
+      if (has('chrono')) push('crystallize the **Sun Flare** with **{chrono}**', 'crystallize the **Sun Flare** with **Chrono**');
+      if (has('nimbus')) push('vault cleanly over it on **{nimbus}**', 'vault cleanly over it on **Nimbus**');
+      push('**Gust** Gary cleanly between beams', '**Gust** Gary cleanly between beams');
+      return {
+        desktop: `Sun Flare counter: ${joinOr(desktop)}.`,
+        touch: `Sun Flare counter: ${joinOr(touch)}.`,
+      };
+    }
     default:
       return null;
   }
@@ -294,10 +363,14 @@ export class TutorialState {
   private steps: readonly TutorialStepDef[] = [];
   private equipped: ReadonlySet<TutorialPower> | null = null;
   private done = new Set<string>();
+  /** Steps completed via their taught outcome (vs. alternate completion or range skip). */
+  private learned = new Set<string>();
+  /** Steps retired cleanly by clearing the region via another power or route. */
+  private alternateCompleted = new Set<string>();
   private active: { step: TutorialStepDef; shownAt: number } | null = null;
-  private flash: { kind: 'done' | 'tip'; title: string; desktop: string; touch: string; until: number } | null = null;
+  private flash: { kind: 'done' | 'tip' | 'ack'; title: string; desktop: string; touch: string; until: number; highlight?: TutorialPower } | null = null;
   private shrineTriggered = false;
-  private pendingDeathTip: DeathKind | null = null;
+  private pendingDeathTip: { kind: DeathKind; cause: string } | null = null;
   private faithTipShown = false;
   private enabled = false;
   private dismissed = false;
@@ -311,6 +384,8 @@ export class TutorialState {
     this.enabled = this.steps.length > 0 && !hasChallenge && sim.mode !== 'sprint';
     if (!keepDismissed) this.dismissed = false;
     this.done.clear();
+    this.learned.clear();
+    this.alternateCompleted.clear();
     this.active = null;
     this.flash = null;
     this.shrineTriggered = false;
@@ -336,7 +411,16 @@ export class TutorialState {
     if (!this.equipped) return false;
     if (step.highlight && !this.equipped.has(step.highlight)) return true;
     if (step.complete.kind === 'power' && !this.equipped.has(step.complete.power)) return true;
+    if (step.complete.kind === 'counter' && step.complete.power && !this.equipped.has(step.complete.power)) return true;
     return false;
+  }
+
+  get learnedIds(): ReadonlySet<string> {
+    return this.learned;
+  }
+
+  get alternateIds(): ReadonlySet<string> {
+    return this.alternateCompleted;
   }
 
   dismiss() {
@@ -378,15 +462,22 @@ export class TutorialState {
       }
     }
     if (!this.isActive) return;
+    // Death always takes precedence over any completion celebration in the same tick.
+    const diedThisBatch = events.some((e) => e.type === 'death');
+    if (diedThisBatch && (this.flash?.kind === 'done' || this.flash?.kind === 'ack')) {
+      this.flash = null;
+    }
     for (const e of events) {
       if (e.type === 'shrine') {
         this.shrineTriggered = true;
       } else if (e.type === 'death') {
-        this.pendingDeathTip = e.kind;
+        this.pendingDeathTip = { kind: e.kind, cause: e.cause };
+        if (this.flash?.kind === 'done' || this.flash?.kind === 'ack') this.flash = null;
       } else if (e.type === 'respawn' && this.pendingDeathTip) {
-        const kind = this.pendingDeathTip;
+        const { kind, cause } = this.pendingDeathTip;
         this.pendingDeathTip = null;
-        const adaptive = this.equipped ? loadoutDeathTips(kind, this.equipped) : null;
+        const specific = causeSpecificDeathTip(cause, this.equipped);
+        const adaptive = specific ?? (this.equipped ? loadoutDeathTips(kind, this.equipped) : null);
         this.flash = {
           kind: 'tip',
           title: 'Field Tip',
@@ -408,9 +499,35 @@ export class TutorialState {
         }
       }
 
-      if (!this.active) continue;
+      if (!this.active || diedThisBatch) continue;
       const { step } = this.active;
       const c = step.complete;
+      if (c.kind === 'counter') {
+        const counterMatch =
+          e.type === 'hazardCounter' &&
+          e.hazard === c.hazard &&
+          (!c.power || e.power === c.power) &&
+          (!c.outcomes || c.outcomes.includes(e.outcome));
+        if (counterMatch) {
+          this.completeActive(now, true, c.doneDesktop, c.doneTouch);
+          continue;
+        }
+        // Neutral cast acknowledgement when the player fires the power without countering a hazard yet.
+        const castMatch =
+          (c.power === 'earth' && e.type === 'pillar') ||
+          (c.power === 'boulder' && e.type === 'boulderLanded' && e.god);
+        if (castMatch && (c.ackDesktop || c.ackTouch) && this.flash?.kind !== 'done') {
+          this.flash = {
+            kind: 'ack',
+            title: step.title,
+            desktop: c.ackDesktop ?? c.ackTouch ?? '',
+            touch: c.ackTouch ?? c.ackDesktop ?? '',
+            until: now + ACK_FLASH_MS,
+            highlight: step.highlight,
+          };
+        }
+        continue;
+      }
       const matched =
         (c.kind === 'power' && c.power === 'gust' && e.type === 'gust') ||
         (c.kind === 'power' && c.power === 'earth' && e.type === 'pillar') ||
@@ -463,8 +580,12 @@ export class TutorialState {
     for (const step of this.steps) {
       if (this.done.has(step.id)) continue;
       if (step.trigger.kind === 'range' && x > step.trigger.maxX) {
-        if (this.active?.step.id === step.id) this.active = null;
+        if (this.active?.step.id === step.id) {
+          this.active = null;
+          if (this.flash?.kind === 'ack') this.flash = null;
+        }
         this.done.add(step.id);
+        this.alternateCompleted.add(step.id);
       }
     }
 
@@ -477,7 +598,7 @@ export class TutorialState {
       } else if (c.kind === 'timer' && now - shownAt >= c.ms) {
         this.completeActive(now, false);
       } else if (step.trigger.kind === 'range' && x > step.trigger.maxX) {
-        this.completeActive(now, false);
+        this.completeActive(now, false, undefined, undefined, true);
       }
     }
 
@@ -486,20 +607,21 @@ export class TutorialState {
       const next = this.pickNextStep(x);
       if (next) {
         this.active = { step: next, shownAt: now };
-        // If Gary walked into a new tutorial beat, yield any stale respawn tip.
+        // If Gary walked into a new tutorial beat, yield any stale respawn tip or ack.
+        if (this.flash?.kind === 'ack') this.flash = null;
         if (this.flash?.kind === 'tip' && next.trigger.kind === 'range' && x > next.trigger.minX + 120) {
           this.flash = null;
         }
       }
     }
 
-    // Show a fresh HR death tip right after respawn before falling back to the zone hint.
-    if (this.flash?.kind === 'tip') {
+    // Show a fresh HR death tip or neutral cast acknowledgement before falling back to the zone hint.
+    if (this.flash?.kind === 'tip' || this.flash?.kind === 'ack') {
       return {
-        kind: 'tip',
+        kind: this.flash.kind,
         title: this.flash.title,
         body: formatTutorialText(copy.isTouch ? this.flash.touch : this.flash.desktop, copy),
-        highlight: this.active?.step.highlight,
+        highlight: this.flash.highlight ?? this.active?.step.highlight,
       };
     }
 
@@ -513,17 +635,25 @@ export class TutorialState {
     };
   }
 
-  private completeActive(now: number, celebrate: boolean) {
+  private completeActive(
+    now: number,
+    celebrate: boolean,
+    doneDesktop?: string,
+    doneTouch?: string,
+    alternate = false,
+  ) {
     if (!this.active) return;
     const { step } = this.active;
     this.done.add(step.id);
+    if (alternate) this.alternateCompleted.add(step.id);
+    else this.learned.add(step.id);
     this.active = null;
     if (celebrate) {
       this.flash = {
         kind: 'done',
         title: step.title,
-        desktop: 'Nice save! Heaven HR approves.',
-        touch: 'Nice save! Heaven HR approves.',
+        desktop: doneDesktop ?? 'Nice save! Heaven HR approves.',
+        touch: doneTouch ?? doneDesktop ?? 'Nice save! Heaven HR approves.',
         until: now + DONE_FLASH_MS,
       };
     }

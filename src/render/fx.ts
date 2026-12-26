@@ -20,6 +20,8 @@ interface Puff {
   max: number;
   grow: number;
   baseScale?: number;
+  /** Optional ceiling (y up) so underwater bubbles pop cleanly at the pond meniscus instead of flying skyward. */
+  ceilY?: number;
 }
 
 interface Streak {
@@ -254,6 +256,26 @@ export class Fx {
         life: 0,
         max: 0.5 + Math.random() * 0.4,
         grow: 1.5 + Math.random(),
+      });
+      this.group.add(mesh);
+    }
+  }
+
+  private bubble(x: number, y: number, ceilY: number, n: number) {
+    for (let i = 0; i < n; i++) {
+      const mat = this.acquirePuffMaterial(0xdcf6ff);
+      const mesh = new THREE.Mesh(puffGeo, mat);
+      mesh.position.set(x + (Math.random() - 0.5) * 0.45, Math.min(y, ceilY - 0.08), 0.35 + (Math.random() - 0.5) * 0.35);
+      const bs = 0.26 + Math.random() * 0.18;
+      mesh.scale.setScalar(bs);
+      this.puffs.push({
+        mesh,
+        vel: new THREE.Vector3((Math.random() - 0.5) * 0.35, 1.1 + Math.random() * 0.55, 0),
+        life: 0,
+        max: 0.48 + Math.random() * 0.25,
+        grow: 0.45,
+        baseScale: bs,
+        ceilY,
       });
       this.group.add(mesh);
     }
@@ -521,7 +543,7 @@ export class Fx {
         const white = i % 3 === 0;
         this.spark(x + rnd(1.1), y + 0.15, chipGeo, white ? 0xffffff : 0x8ff3ff, rnd(5), 5 + Math.random() * 6, 30, 0.5 + Math.random() * 0.15, 0, 0.8, 0.8);
       }
-      this.puff(x, y + 0.2, 0.4, 5, 0xbfe6ff, 2.2);
+      this.puff(x, y + 0.12, 0.35, 3, 0xd8f3ff, 1.15);
     }
   }
 
@@ -555,7 +577,11 @@ export class Fx {
           const gx = toX(e.x);
           const ground = toY(sim.terrain.heightAt(e.x));
           this.thudSplats = 0;
-          if (e.kind === 'drowned') this.puff(gx, toY(e.y), 0.4, 8, 0xbfe6ff, 1.2);
+          if (e.kind === 'drowned') {
+            const pond = sim.level.ponds.find((p) => e.x >= p.x1 && e.x <= p.x2);
+            if (pond) this.bubble(gx, toY(e.y), toY(pond.surfaceY), 6);
+            else this.puff(gx, toY(e.y), 0.4, 6, 0xbfe6ff, 1.0);
+          }
           // Lightning: a puff of smoke; stung: puffy golden cloud; snowballed: snowy burst; toasted: soot & embers; chomped: leafy puff.
           else if (e.kind === 'zapped') this.puff(gx, toY(e.y) + 0.5, 0.4, 12, 0x4a4a52, 1.6);
           else if (e.kind === 'stung') this.puff(gx, toY(e.y) + 0.35, 0.4, 10, 0xffe066, 2.0);
@@ -813,6 +839,24 @@ export class Fx {
                   { delay: 0.22, x: sx, y: sy + 0.4, palette: [0xffd24a, 0xffe88c, 0x62f0ff, 0xffffff], count: 16 },
                 );
               }
+            } else if (spectacle === 'grandFinale') {
+              // Mt. Audacity Series Finale: petals + aurora + golden fireworks + double ring burst!
+              this.spark(sx, sy, impactGeo, 0xffe478, 0, 0, 0, 0.72, 0, 2.8, 2.8, 0.8);
+              this.spark(flagWorldX, flagGroundY + 2.6, rayGeo, 0xfff8cc, 0, 0, 0, 0.5, Math.PI, 1.0, 1.5, 0.75);
+              this.fireworkBurst(
+                sx,
+                sy + 0.4,
+                [0xffe066, 0x72f0ff, 0xff8fb8, 0x5ef2a8, 0xffffff],
+                22,
+                8.2,
+              );
+              if (!reducedMotionEnabled && this.quality !== 'low') {
+                this.fireworkQueue.push(
+                  { delay: 0.18, x: flagWorldX - 2.0, y: flagGroundY + 2.4, palette: [0xffe066, 0xffa6c9, 0x72f0ff, 0xffffff], count: 18 },
+                  { delay: 0.36, x: flagWorldX + 2.4, y: flagGroundY + 2.6, palette: [0x4cf5b5, 0xffe46b, 0x9a6bff, 0xffffff], count: 18 },
+                  { delay: 0.56, x: sx, y: sy + 0.8, palette: [0xffe066, 0xfff8cc, 0xff9f40, 0xffffff], count: 22 },
+                );
+              }
             }
           }
           break;
@@ -849,6 +893,15 @@ export class Fx {
           this.shakeAmount = Math.max(this.shakeAmount, Math.min(0.3, e.speed * 0.025));
           break;
         }
+        case 'boulderSpawn': {
+          // Gravel dust puff bursting out of the uphill rock chute as a boulder drops.
+          const x = toX(e.x);
+          const y = toY(e.y);
+          this.puff(x, y, 0.25, 6, 0x9e9282, 1.5);
+          this.puff(x - 0.2, y + 0.1, 0.2, 4, 0xd9c8aa, 1.1);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.06);
+          break;
+        }
         case 'boulderSmash': {
           // Gravel and grit where the boulder was.
           const x = toX(e.x);
@@ -875,6 +928,41 @@ export class Fx {
           this.puff(toX(e.x), toY(e.y), 0.3, 8, 0xe8b23a, 2.1);
           this.shakeAmount = Math.max(this.shakeAmount, 0.16);
           break;
+        case 'stampSlam':
+          this.puff(toX(e.x), toY(e.y), 0.35, e.bounced ? 8 : 11, e.bounced ? 0xfffbf0 : 0xd62b3e, e.bounced ? 2.2 : 2.6);
+          this.shakeAmount = Math.max(this.shakeAmount, e.bounced ? 0.16 : 0.3);
+          break;
+        case 'stampJam':
+          this.spark(toX(e.x), toY(e.y), impactGeo, 0xffe066, 0, 0, 0, 0.42);
+          this.puff(toX(e.x), toY(e.y), 0.3, 7, 0xfff2c2, 1.8);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.22);
+          break;
+        case 'tubeFlip':
+          this.spark(toX(e.x), toY(e.y), impactGeo, e.route === 'express' ? 0x5ef2a8 : 0xff6b57, 0, 0, 0, 0.36);
+          this.puff(toX(e.x), toY(e.y), 0.24, 5, e.route === 'express' ? 0xb8ffd8 : 0xffc2b8, 1.5);
+          break;
+        case 'tubeZip':
+          this.puff(toX(e.x), toY(e.y), 0.32, 8, e.route === 'express' ? 0x7effbe : 0xffe29a, 2.4);
+          break;
+        case 'monitorPunt':
+          this.spark(toX(e.x), toY(e.y), impactGeo, 0xffe066, 0, 0, 0, 0.4);
+          this.puff(toX(e.x), toY(e.y), 0.3, 7, 0xfff8e6, 2.0);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.2);
+          break;
+        case 'monitorDaze':
+          this.puff(toX(e.x), toY(e.y), 0.28, 7, 0xffe47a, 1.8);
+          break;
+        case 'zeroGEnter':
+          this.spark(toX(e.x), toY(e.y), impactGeo, 0x8ef2ff, 0, 0, 0, 0.45);
+          break;
+        case 'flareErupt':
+          this.puff(toX(e.x), toY(e.y), 0.35, 9, 0xffe47a, 2.2);
+          this.shakeAmount = Math.max(this.shakeAmount, 0.16);
+          break;
+        case 'flareSuperheat':
+          this.spark(toX(e.x), toY(e.y), impactGeo, 0xffd24a, 0, 0, 0, 0.45);
+          this.puff(toX(e.x), toY(e.y), 0.35, 9, 0xffb830, 2.5);
+          break;
         case 'synergy': {
           const x = toX(e.x);
           const y = toY(e.y);
@@ -891,6 +979,7 @@ export class Fx {
           this.goldenRise(x, y - 0.15, reducedMotionEnabled ? 4 : 9, 3.3);
           break;
         }
+        case 'trialLaunch':
         case 'iceSurf':
           this.puff(toX(e.x), toY(e.y) + 0.12, 0.2, reducedMotionEnabled ? 3 : 7, 0xdff5ff, 2.1);
           break;
@@ -1182,6 +1271,127 @@ export class Fx {
           this.puff(px, py, 0.38, reducedMotionEnabled ? 5 : 12, 0xf4fbff, 2.6);
           break;
         }
+        case 'resortBeat': {
+          const bx = toX(e.x);
+          const by = toY(e.y);
+          switch (e.kind) {
+            case 'sledMount':
+            case 'chairMount':
+              this.puff(bx, by - 0.1, 0.25, reducedMotionEnabled ? 3 : 6, 0xe8f7ff, 1.8);
+              break;
+            case 'ravineLaunch':
+              this.puff(bx - 0.25, by - 0.15, 0.3, reducedMotionEnabled ? 4 : 9, 0xdcf4ff, 2.4);
+              break;
+            case 'hutSmash': {
+              // Slapstick cabin-swallow: dark chimney soot + warm honey lantern sparks + wood shingles!
+              this.puff(bx, by + 0.35, 0.45, reducedMotionEnabled ? 5 : 11, 0x3f434e, 2.6);
+              this.puff(bx, by + 0.25, 0.42, reducedMotionEnabled ? 4 : 8, 0xf2f8ff, 2.4);
+              const n = reducedMotionEnabled ? 4 : 10;
+              for (let i = 0; i < n; i++) {
+                this.spark(
+                  bx + (Math.random() - 0.5) * 1.1,
+                  by + 0.2 + Math.random() * 0.5,
+                  chipGeo,
+                  i % 3 === 0 ? 0xffb634 : i % 3 === 1 ? 0xe63344 : 0x8f5532,
+                  (Math.random() - 0.5) * 7.5,
+                  3.2 + Math.random() * 4.5,
+                  14,
+                  0.65 + Math.random() * 0.3,
+                  Math.random() * Math.PI,
+                  0.72,
+                  0.45,
+                );
+              }
+              this.shakeAmount = Math.max(this.shakeAmount, 0.42);
+              break;
+            }
+            case 'ballCrack':
+              this.puff(bx, by + 0.2, 0.4, reducedMotionEnabled ? 5 : 10, 0xd8f6ff, 2.8);
+              this.spark(bx, by + 0.1, impactGeo, 0x7ce2ff, 0, 0, 0, 0.32, 0, 1.35, 1.35, 0.65);
+              break;
+            case 'floeBreak':
+            case 'riverBreak': {
+              // Tall icy splash column + flying turquoise shards.
+              this.puff(bx, by + 0.15, 0.42, reducedMotionEnabled ? 5 : 11, 0xc9f1ff, 2.8);
+              const drops = reducedMotionEnabled ? 4 : 10;
+              for (let i = 0; i < drops; i++) {
+                this.spark(
+                  bx + (Math.random() - 0.5) * 1.2,
+                  by + 0.1,
+                  chipGeo,
+                  i % 2 ? 0xffffff : 0x55caf2,
+                  (Math.random() - 0.5) * 5.6,
+                  4.5 + Math.random() * 4.8,
+                  16,
+                  0.58 + Math.random() * 0.25,
+                  Math.random() * Math.PI,
+                  0.58,
+                  0.48,
+                );
+              }
+              this.shakeAmount = Math.max(this.shakeAmount, 0.34);
+              break;
+            }
+            case 'chairSnap': {
+              this.spark(bx, by, impactGeo, 0xffea70, 0, 0, 0, 0.36, 0, 1.65, 1.65, 0.9);
+              this.fireworkBurst(bx, by, [0xffe066, 0xff8235, 0xe63344, 0xffffff], 14, 8.2);
+              this.shakeAmount = Math.max(this.shakeAmount, 0.55);
+              break;
+            }
+            case 'chairSave':
+              this.fireworkBurst(bx, by, [0xffd84d, 0xffffff, 0x8ef0ff], 10, 6.2);
+              break;
+            case 'flipLaunch':
+              this.puff(bx, by - 0.1, 0.3, reducedMotionEnabled ? 4 : 9, 0xbef2ff, 2.6);
+              break;
+            case 'flipStomp':
+              this.puff(bx, by, 0.45, reducedMotionEnabled ? 6 : 14, 0xf6fdff, 3.1);
+              this.fireworkBurst(bx, by + 0.35, [0xffb634, 0xe63344, 0x16cbb7, 0xffffff], 16, 7.6);
+              this.shakeAmount = Math.max(this.shakeAmount, 0.3);
+              break;
+            case 'flipFlub':
+              this.puff(bx, by + 0.1, 0.45, reducedMotionEnabled ? 5 : 12, 0xf0f9ff, 2.8);
+              break;
+            case 'avalancheStart':
+              this.puff(bx, by + 0.5, 0.85, reducedMotionEnabled ? 6 : 15, 0xf4fbff, 3.6);
+              this.shakeAmount = Math.max(this.shakeAmount, 0.5);
+              break;
+            case 'bridgeLaunch':
+              this.fireworkBurst(bx, by - 0.15, [0x8f5532, 0xc28a52, 0xf2fbff, 0x38c6e8], 10, 6.8);
+              this.shakeAmount = Math.max(this.shakeAmount, 0.32);
+              break;
+            case 'finishGate': {
+              // Twin race-palette confetti cannons shooting up from both gate finials!
+              const palette = [0xe63344, 0xffb634, 0x38c6e8, 0xffffff];
+              const perSide = reducedMotionEnabled ? 10 : 20;
+              for (const side of [-1, 1] as const) {
+                const px = bx + side * 2.55;
+                const py = by + 4.9;
+                this.spark(px, py, impactGeo, 0xffe470, 0, 0, 0, 0.36, 0, 1.35, 1.35, 1.15);
+                for (let i = 0; i < perSide; i++) {
+                  const col = palette[i % palette.length];
+                  this.spark(
+                    px + (Math.random() - 0.5) * 0.5,
+                    py + (Math.random() - 0.5) * 0.3,
+                    chipGeo,
+                    col,
+                    side * (1.2 + Math.random() * 4.2) + (Math.random() - 0.5) * 3.4,
+                    4.8 + Math.random() * 4.8,
+                    7.2,
+                    1.15 + Math.random() * 0.45,
+                    Math.random() * Math.PI,
+                    1.15,
+                    0.68,
+                    1.2,
+                  );
+                }
+              }
+              this.puff(bx, by + 0.5, 0.5, reducedMotionEnabled ? 5 : 10, 0xf6ffff, 2.8);
+              break;
+            }
+          }
+          break;
+        }
       }
     }
   }
@@ -1332,7 +1542,9 @@ export class Fx {
       if (this.bubbleT > 0.3) {
         this.bubbleT = 0;
         const h = rd.parts.head.position;
-        this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
+        const pond = sim.level.ponds.find((p) => h.x >= p.x1 && h.x <= p.x2);
+        if (pond) this.bubble(toX(h.x), toY(h.y), toY(pond.surfaceY), 2);
+        else this.puff(toX(h.x), toY(h.y), 0.4, 1, 0xbfe6ff, 0.5);
       }
     }
     // Sizzling charcoal smoke & occasional ember spark rising from toasted/smitten ragdolls.
@@ -1456,9 +1668,10 @@ export class Fx {
         this.windRibbonT = 0;
         let activeRibbons = 0;
         for (const s of this.streaks) if (s.windRibbon) activeRibbons++;
-        if (activeRibbons < 16) {
-          const baseOpacity = w.phase === 'blow' ? 0.16 + 0.22 * w.strength : 0.12 + 0.14 * w.strength;
-          const mat = this.acquireBasicMaterial(getTheme(sim.level.visualTheme).ambient.windStreakTint, 0);
+        if (activeRibbons < 18) {
+          const baseOpacity = w.phase === 'blow' ? 0.24 + 0.28 * w.strength : 0.18 + 0.2 * w.strength;
+          const tint = w.dir > 0 ? 0xffe9a8 : getTheme(sim.level.visualTheme).ambient.windStreakTint;
+          const mat = this.acquireBasicMaterial(tint, 0);
           const mesh = new THREE.Mesh(streakGeo, mat);
           const fx = toX(sim.focus.x);
           const fy = toY(sim.focus.y);
@@ -1468,8 +1681,8 @@ export class Fx {
             -1.4 + Math.random() * 3.0,
           );
           mesh.rotation.z = w.dir > 0 ? 0 : Math.PI;
-          const sy = (Math.random() < 0.5 ? 1 : -1) * (0.32 + Math.random() * 0.24);
-          mesh.scale.set(1.5 + Math.random() * 1.4, sy, 1);
+          const sy = (Math.random() < 0.5 ? 1 : -1) * (0.42 + Math.random() * 0.26);
+          mesh.scale.set(1.75 + Math.random() * 1.5, sy, 1);
           const speed = 15 + 17 * w.strength + Math.random() * 4;
           this.streaks.push({
             mesh,
@@ -1715,8 +1928,8 @@ export class Fx {
       p.mesh.position.addScaledVector(p.vel, dt);
       p.vel.multiplyScalar(0.92);
       p.mesh.scale.setScalar((p.baseScale ?? 1) * (1 + k * p.grow));
-      (p.mesh.material as THREE.MeshToonMaterial).opacity = 0.9 * (1 - k);
-      if (k >= 1) {
+      (p.mesh.material as THREE.MeshToonMaterial).opacity = (p.ceilY !== undefined ? 0.58 : 0.9) * (1 - k);
+      if (k >= 1 || (p.ceilY !== undefined && p.mesh.position.y >= p.ceilY)) {
         this.group.remove(p.mesh);
         this.releasePuffMaterial(p.mesh.material as THREE.Material);
         this.puffs.splice(i, 1);

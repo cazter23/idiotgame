@@ -7,26 +7,33 @@ const CAUSE_LABELS: Record<DeathKind, string> = {
   drowned: 'Pond dives',
   mauled: 'Bear hugs',
   spiked: 'Spike landings',
-  flattened: 'Rolling boulders',
-  snowballed: 'Giant snowballs',
+  flattened: 'Boulders & timber',
+  snowballed: 'Snowballs & avalanches',
   smitten: 'Sky boulders',
   splat: 'Hard landings',
   flung: 'Divine launches',
   zapped: 'Lightning strikes',
   stung: 'Bee swarms',
-  toasted: 'Molten lava',
+  toasted: 'Lava & volcanic vents',
   chomped: 'Chomper plants',
   quicksunk: 'Quicksand spas',
   scorched: 'Solar laser beams',
   gonged: 'Giant sun pendulums',
+  stamped: 'HR rubber stamps',
+  flared: 'Nervous solar flares',
 };
 
 /** Revision of the five-mountain campaign geometry; bumps archive legacy times/ghosts non-destructively. */
 export const COURSE_REVISION = 2;
 
+/** The ski resort redesign changes the route and split count only on Wipeout. */
+export function courseRevision(levelId: string): number {
+  return levelId === 'mt-wipeout' ? 4 : COURSE_REVISION;
+}
+
 /** True when a record was set on the active course revision (legacy rev-1 records are archived, not compared). */
-export function isCurrentCourseRevision(record: { courseRevision?: number } | null | undefined): boolean {
-  return Boolean(record && (record.courseRevision ?? 1) === COURSE_REVISION);
+export function isCurrentCourseRevision(record: { courseRevision?: number } | null | undefined, revision = COURSE_REVISION): boolean {
+  return Boolean(record && (record.courseRevision ?? 1) === revision);
 }
 
 export interface LegacyRunRecords {

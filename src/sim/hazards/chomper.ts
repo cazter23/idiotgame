@@ -86,7 +86,7 @@ export class ChomperPlant implements Hazard {
   }
 
   noticeSteering(): NoticeSteering {
-    return { mode: 'keepMoving', speedFactor: 0.72, act: 'chomperVine' };
+    return { mode: 'stop', act: 'chomperVine' };
   }
 
   obsessSteering(g: Gary): ObsessSteering {

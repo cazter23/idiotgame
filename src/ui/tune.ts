@@ -19,7 +19,9 @@ const DEFAULTS = new Map(KNOBS.map(([path, obj, key]) => [path, obj[key]]));
 
 export const SECTION_TITLES: Record<string, string> = {
   GARY: 'Gary',
-  WIPEOUT: 'Mt. Wipeout trial',
+  SUNNY: 'Sunny Foothills set-pieces',
+  BLUNDER: 'Mt. Blunder set-pieces',
+  WIPEOUT: 'Mt. Wipeout',
   POND: 'Ponds',
   BEAR: 'Bears',
   CHASM: 'Chasm',
@@ -39,6 +41,11 @@ export const SECTION_TITLES: Record<string, string> = {
   SOLAR_PRISM: 'Sweeping solar prisms',
   DUST_DEVIL: 'Dust devils',
   QUICKSAND: 'Quicksand pits',
+  RUBBER_STAMP: 'Cosmic rubber stamps',
+  SOUL_TUBE: 'Pneumatic soul-tubes',
+  HALL_MONITOR: 'Winged hall monitors',
+  STARLIGHT_DOME: 'Zero-G starlight domes',
+  SUN_FLARE: 'Nervous sun flares',
   UPDRAFT: 'Thermal & canyon updrafts',
   MUSHROOM: 'Bouncy jungle mushrooms',
   POWDER: 'Deep snow powder drifts',

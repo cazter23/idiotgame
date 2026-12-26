@@ -59,6 +59,7 @@ export class WinterRun {
   private cleared = new Set<number>();
   private turned = false;
   private riverBroken = false;
+  riverBrokenAt = -Infinity;
   get crossing() {
     const x = this.sim.gary.x;
     return resort.gaps.some(([a, b]) => x > a - 480 && x < b + 90);
@@ -89,6 +90,11 @@ export class WinterRun {
   private fishJumped = false;
   private fishSeen = false;
   private airTicks = 0;
+  private avalancheAnnounced = false;
+  private passedFinishGate = false;
+  private flipPending = false;
+  /** Latest deadpan judge paddle result shown behind the halfpipe landing (10 stomp, 2 powder flub). */
+  flipResult: { score: 10 | 2; at: number } | null = null;
   private pickups = new Set<number>();
   private usedLips = new Set<number>();
   private packed = new Set<number>();
@@ -152,6 +158,8 @@ export class WinterRun {
     this.ride = null;
     this.angle = this.previousAngle = this.spin = this.previousSpin = this.radius = this.omega = this.submerged = this.airTicks = 0;
     this.airborne = this.standing = this.liftJolted = false;
+    this.avalancheAnnounced = this.passedFinishGate = this.flipPending = false;
+    this.flipResult = null;
     this.fishSeen = this.fishJumped = x > lake.x + 500;
     this.chairX = this.previousChairX = lift.x;
     this.swing = this.previousSwing = this.tumbleUntil = this.carveUntil = this.brakingUntil = 0;
@@ -169,6 +177,7 @@ export class WinterRun {
     this.prepareIce();
     this.crushing = 0;
     this.turned = this.riverBroken = false;
+    this.riverBrokenAt = -Infinity;
     this.warnings.clear();
     this.tempted.clear();
     this.cleared.clear();
@@ -178,8 +187,8 @@ export class WinterRun {
       this.pickups.add(r.x);
       if (x < r.end && r.kind === 'chair' && x < lift.x + (lift.end-lift.x)*W.snapAt) {
         this.chairX = x;
-        this.mount('chair', r.end);
-      } else if (x < r.end && r.kind !== 'chair') this.mount(r.kind, r.end);
+        this.mount('chair', r.end, true);
+      } else if (x < r.end && r.kind !== 'chair') this.mount(r.kind, r.end, true);
     }
     if (this.ride === 'sled' && x > resort.bridgeGapX && x < resort.river.x) {
       // Restore the speed a successful bridge landing would have carried into the river.
@@ -261,7 +270,7 @@ export class WinterRun {
     };
   }
 
-  private mount(kind: Ride, end: number) {
+  private mount(kind: Ride, end: number, silent = false) {
     const { gary: g, now } = this.sim;
     this.ride = kind;
     this.exitX = end;
@@ -272,6 +281,8 @@ export class WinterRun {
       this.spin = this.previousSpin = 0;
       this.sim.emit({ type: 'powderLand', x: g.x, y: g.y });
     }
+    if (!silent && kind === 'sled') this.sim.emit({ type: 'resortBeat', kind: 'sledMount', x: g.x, y: g.y });
+    if (!silent && kind === 'chair') this.sim.emit({ type: 'resortBeat', kind: 'chairMount', x: g.x, y: g.y });
     if (kind !== 'chair') Body.setVelocity(g.body, { x: Math.max(kind === 'ball' ? 8 : W.pushOff, g.body.velocity.x), y: g.body.velocity.y });
     g.say(({ sled: 'oh sweet. a chair.', chair: 'finally. a sit.', board: "floor's moving.", ball: 'i am winter.' })[kind], 1400);
     g.ignoreImpactUntil = now + W.launchGraceMs;
@@ -308,6 +319,7 @@ export class WinterRun {
     this.leave();
     this.snappedAt = now;
     this.sim.emit({ type: 'corniceCrack', x: this.chairX, y: cableY(this.chairX) });
+    this.sim.emit({ type: 'resortBeat', kind: snap ? 'chairSnap' : 'chairSave', x: this.chairX, y: cableY(this.chairX) });
     const launchVx = clamp(W.liftSpeed + push + Math.max(0, gustDx) * 4.5, W.chairPush, W.rideLimit);
     const launchVy = -W.chairLift - push * .45;
     Body.setVelocity(g.body, { x: snap ? 2.0 : launchVx, y: snap ? -1.2 : launchVy });
@@ -399,6 +411,7 @@ export class WinterRun {
     // Move the invisible collider clear of the water, including any cached contact pairs.
     Body.setPosition(f.body, { x: f.x, y: lake.y + 500 });
     this.spray(f.x, lake.y, 'ice');
+    this.sim.emit({ type: 'resortBeat', kind: 'floeBreak', x: f.x, y: lake.y });
   }
 
   private lakeTick() {
@@ -446,6 +459,7 @@ export class WinterRun {
         if (this.ride) this.leave();
         g.say('the floor is soup!', 1400, 'startled');
         this.sim.message('Thin ice! Gust Gary up and out!', W.swimMs);
+        this.sim.emit({ type: 'resortBeat', kind: 'submerge', x: g.x, y: g.y });
       }
       this.submerged += TICK_MS;
       if (this.submerged >= W.swimMs) this.sim.killGary('The fish declined the invitation.', 'drowned');
@@ -463,7 +477,9 @@ export class WinterRun {
     if (this.riverBroken || !this.overRiver(g.x) || g.feetY < y || g.previousFeetY > y + 6) return;
     if (g.body.velocity.x < W.skimSpeed || g.body.velocity.y > W.iceBreak || this.radius >= W.cabinRadius) {
       this.riverBroken = true;
+      this.riverBrokenAt = now;
       this.spray(g.x, y, 'ice');
+      this.sim.emit({ type: 'resortBeat', kind: 'riverBreak', x: g.x, y });
       return;
     }
     Body.setPosition(g.body, { x: g.x, y: y - GARY.radius });
@@ -623,12 +639,19 @@ export class WinterRun {
             return;
           }
           if (p.kind !== 'bear') {
-            // Braked below safeImpact: carve cleanly past the pine/rock without wrecking the ride.
+            // Forgiving pass (braking, early-warning, or grace): hop cleanly over the shoulder instead of ghosting through stone.
             this.cleared.add(p.homeX);
             this.carveUntil = now + 520;
-            Body.setVelocity(g.body, { x: Math.max(W.pushOff, g.body.velocity.x * .85), y: g.body.velocity.y });
-            this.spray(p.x, y, 'snow', 6);
-            g.say('excuse me.', 900, 'thanks');
+            const hopVy = p.kind === 'rock' ? Math.min(g.body.velocity.y, -3.5) : g.body.velocity.y;
+            Body.setVelocity(g.body, { x: Math.max(W.pushOff, g.body.velocity.x * .86), y: hopVy });
+            if (p.kind === 'rock') {
+              p.hitAt = now;
+              this.spray(p.x - 10, y - 28, 'rock', 5, 16, 12, 0.8);
+              this.spray(p.x, y - 34, 'snow', 7, 22, 12, 0.5);
+            } else {
+              this.spray(p.x, y, 'snow', 6);
+            }
+            g.say(p.kind === 'rock' ? 'boing!' : 'excuse me.', 900, 'thanks');
             continue;
           }
         }
@@ -645,6 +668,7 @@ export class WinterRun {
         p.packed = true;
         this.radius += hut ? 10 : 6;
         if (p.kind === 'bear') g.say('group hug!', 900, 'babble');
+        if (hut) this.sim.emit({ type: 'resortBeat', kind: 'hutSmash', x: p.x, y: y - 40 });
         this.sim.emit({ type: 'powderLand', x: p.x, y });
       } else {
         this.spray(p.x, y - (hut ? 48 : 30), 'wood', hut ? 10 : 5, hut ? 42 : 24, hut ? 32 : 16, 2.5);
@@ -753,6 +777,14 @@ export class WinterRun {
     if (!g.alive) return;
     this.scenery();
     if (!g.alive) return;
+    if (this.chase && !this.avalancheAnnounced) {
+      this.avalancheAnnounced = true;
+      this.sim.emit({ type: 'resortBeat', kind: 'avalancheStart', x: this.wave?.frontX ?? g.x - 200, y: g.y });
+    }
+    if (!this.passedFinishGate && g.x >= resort.summitLip - 90 && g.previousX < resort.summitLip - 90) {
+      this.passedFinishGate = true;
+      this.sim.emit({ type: 'resortBeat', kind: 'finishGate', x: resort.summitLip - 90, y: this.sim.heightAt(resort.summitLip - 90) });
+    }
     for (const r of resort.rides) {
       if (!this.available(r.x) || g.x < r.x || g.x > r.x + 100) continue;
       if (g.feetY < this.sim.heightAt(g.x) - 85) continue;
@@ -786,6 +818,7 @@ export class WinterRun {
           this.sim.message('Snowball cracking! Gust up to bail!', W.crushMs);
           g.say('! TOO MUCH WINTER!!', W.crushMs, 'startled');
           this.sim.emit({ type: 'corniceCrack', x: g.x, y: g.y });
+          this.sim.emit({ type: 'resortBeat', kind: 'ballCrack', x: g.x, y: g.y });
         }
         this.radius = W.burstRadius;
         this.crushing += TICK_MS / W.crushMs;
@@ -822,6 +855,11 @@ export class WinterRun {
           this.airTicks = this.omega = this.angle = 0;
           Body.setVelocity(g.body, { x: W.pushOff, y: 0 });
           g.say('powder tastes cold.', 900, 'startled');
+          if (this.flipPending) {
+            this.flipPending = false;
+            this.flipResult = { score: 2, at: now };
+            this.sim.emit({ type: 'resortBeat', kind: 'flipFlub', x: g.x, y: g.feetY });
+          }
           return;
         }
         this.leave(true);
@@ -833,6 +871,11 @@ export class WinterRun {
         this.sim.boostZeal(.15);
         this.sim.powers.refund(W.trickFaith);
         g.say('first try.', 900, 'thanks');
+        if (this.flipPending) {
+          this.flipPending = false;
+          this.flipResult = { score: 10, at: now };
+          this.sim.emit({ type: 'resortBeat', kind: 'flipStomp', x: g.x, y: g.feetY });
+        }
       }
     }
     this.airTicks = this.omega = 0;
@@ -856,8 +899,15 @@ export class WinterRun {
         if (flip) {
           this.flipAt = now;
           this.flipDirection = Math.sign(flip.spin);
+          this.flipPending = true;
           g.say(flip.line, 950, 'lure');
+          this.sim.emit({ type: 'resortBeat', kind: 'flipLaunch', x: g.x, y: g.y, intensity: flip.spin < 0 ? 1 : 0.6 });
         }
+      }
+      if (x === resort.jumps[0]) {
+        this.sim.emit({ type: 'resortBeat', kind: 'ravineLaunch', x: g.x, y: g.y });
+      } else if (x === resort.bridgeRamp) {
+        this.sim.emit({ type: 'resortBeat', kind: 'bridgeLaunch', x: g.x, y: g.y });
       }
       this.sim.emit({ type: 'iceSurf', x: g.x, y: g.y });
       break;

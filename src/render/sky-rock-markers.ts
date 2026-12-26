@@ -12,6 +12,17 @@ const RING_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: tru
 const BEAM = new THREE.PlaneGeometry(0.08, 14);
 const BEAM_MAT = new THREE.MeshBasicMaterial({ color: 0xff3b3b, transparent: true, opacity: 0.35, depthWrite: false });
 
+/** First collision surface Y (sim coords) a falling sky rock hits at x (solid platforms or terrain; one-way platforms are passed through). */
+function firstSkyRockSurfaceY(sim: Sim, x: number): number {
+  let y = sim.terrain.heightAt(x);
+  for (const p of sim.terrain.platforms) {
+    if (p.solid && x >= p.x1 && x <= p.x2 && p.y < y) {
+      y = p.y;
+    }
+  }
+  return y;
+}
+
 /** Red target reticles where your rocks from the sky are about to land: while they wind up, and all the way down. */
 export class SkyRockMarkers {
   private markers: THREE.Group[] = [];
@@ -19,12 +30,13 @@ export class SkyRockMarkers {
   constructor(private parent: THREE.Object3D) {}
 
   update(sim: Sim, t: number) {
-    const pend = sim.powers.pending.map((p) => ({x: p.x, size: .22}));
+    const pend = sim.powers.pending.map((p) => ({ x: p.x, size: 0.22 }));
     for (const b of sim.hazardsOf(RollingBoulder)) {
       const falling = b.godMade && b.body.velocity.y > 2;
-      if (falling && sim.terrain.heightAt(b.x) - b.body.position.y > b.radius + 6) {
-        const height = sim.terrain.heightAt(b.x) - b.body.position.y;
-        pend.push({ x: b.x, size: .22 + .83 * THREE.MathUtils.clamp(1 - height / 500, 0, 1) });
+      const surfaceY = firstSkyRockSurfaceY(sim, b.x);
+      if (falling && surfaceY - b.body.position.y > b.radius + 6) {
+        const height = surfaceY - b.body.position.y;
+        pend.push({ x: b.x, size: 0.22 + 0.83 * THREE.MathUtils.clamp(1 - height / 500, 0, 1) });
       }
     }
     while (this.markers.length < pend.length) {
@@ -42,11 +54,12 @@ export class SkyRockMarkers {
       m.visible = !!target;
       if (!target) return;
       const { x, size } = target;
-      m.position.set(toX(x), toY(sim.terrain.heightAt(x)) + 0.5, 0.6);
+      const surfaceY = firstSkyRockSurfaceY(sim, x);
+      m.position.set(toX(x), toY(surfaceY) + 0.5, 0.6);
       m.children[0].scale.setScalar(1 + Math.sin(t * 25) * 0.12);
       const shadow = m.children[2];
-      shadow.position.set(0, -.465, -.6);
-      shadow.rotation.set(-Math.PI/2, 0, -sim.slopeAt(x), 'ZYX');
+      shadow.position.set(0, -0.465, -0.6);
+      shadow.rotation.set(-Math.PI / 2, 0, -sim.slopeAt(x), 'ZYX');
       shadow.scale.setScalar(size);
     });
   }

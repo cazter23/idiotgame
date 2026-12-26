@@ -22,15 +22,19 @@ export function glacier(pit: THREE.Group, span: number, left: number, right: num
         colors.push(col.r * shade, col.g * shade, col.b * shade);
       }
     };
-    // A recessed blue throat, dark at its base, leaves open sky between the two lips.
+    // A recessed blue throat, dark at its base, blended gently into the glacier strata at the lips.
     const depth = Math.min(left, right);
     for (let i = 0; i < 18; i++) {
       const x = i * span / 18, end = (i + 1) * span / 18;
-      const rim = (u: number) => depth - 52 - Math.min(depth * .45, span * .22) * Math.sin(Math.PI * u / 18) + hash(u) * 28;
+      const rim = (u: number) => depth - 58 - Math.min(depth * .42, span * .2) * Math.sin(Math.PI * u / 18) + hash(u) * 26;
+      const midY = (u: number) => rim(u) * .48 + hash(u + 9) * 18;
       const a: Point = [x, rim(i), -134], b: Point = [end, rim(i + 1), -134];
+      const m1: Point = [x, midY(i), -134], m2: Point = [end, midY(i + 1), -134];
       const c: Point = [x, 0, -134], d: Point = [end, 0, -134];
-      triangle(a, b, c, 0x235581, .6 + hash(i) * .4);
-      triangle(c, b, d, 0x122d51);
+      triangle(a, b, m1, 0x3b769d, .68 + hash(i) * .28);
+      triangle(m1, b, m2, 0x2c5c82, .72 + hash(i + 3) * .26);
+      triangle(m1, m2, c, 0x1d3f64, .75 + hash(i + 5) * .22);
+      triangle(c, m2, d, 0x142b4a);
     }
     for (const side of [1, -1]) {
       const lip = side === 1 ? left : right;
@@ -39,26 +43,28 @@ export function glacier(pit: THREE.Group, span: number, left: number, right: num
       const point = (i: number, j: number): Point => {
         const v = i / rows;
         const seed = i * 7 + j + side * 4;
-        const width = (1 - v) * Math.min(82, span * .19) + 5 + hash(seed) * 21;
-        return [edge + side * (j === 0 ? -13 : width * (j === 2 ? 1 : .65)),
-          lip * v + (i > 0 && i < rows ? (hash(seed + 2) - .5) * 30 : -6),
+        const width = (1 - v) * Math.min(82, span * .19) + 7 + hash(seed) * 21;
+        return [edge + side * (j === 0 ? -15 : width * (j === 2 ? 1 : .65)),
+          lip * v + (i > 0 && i < rows ? (hash(seed + 2) - .5) * 30 : -10),
           [81, 41, -31, -137][j]];
       };
       for (let i = 0; i < rows; i++) for (let j = 0; j < 3; j++) {
         const a = point(i, j), b = point(i, j + 1), c = point(i + 1, j), d = point(i + 1, j + 1);
-        const bright = .24 + .82 * (i / rows) ** 2;
-        const tint = i === rows - 1 ? 0x96edff : i % 4 === 2 ? 0x4796bd : 0x386990;
-        triangle(a, b, c, tint, bright * (.52 + hash(i + j) * .48));
-        triangle(c, b, d, tint, bright * (.35 + hash(i - j) * .55));
-        if (j === 1) triangle(c, d, [c[0], c[1] - 5, c[2] + 1], 0xc2faff, bright);
+        const bright = .28 + .74 * (i / rows) ** 1.8;
+        const tint = i === rows - 1 ? 0x7fd4f2 : i % 4 === 2 ? 0x4189b2 : 0x326288;
+        triangle(a, b, c, tint, bright * (.58 + hash(i + j) * .38));
+        triangle(c, b, d, tint, bright * (.42 + hash(i - j) * .45));
+        if (j === 1) triangle(c, d, [c[0], c[1] - 5, c[2] + 1], 0xaef2ff, bright * .92);
       }
+      // Recess icicle anchors cleanly below the top snow lip so cones only hang downward.
       for (let i = 0; i < 11; i++) {
-        const x = edge + side * (hash(i) * 30), y = lip - 13 - hash(i + 7) * 16;
-        const z = 72 - i * 12;
-        const tip: Point = [x + side * 7, y - 32 - hash(i + 3) * 98, z];
-        const ridge: Point = [x, y, z + 9];
-        triangle([x - 9, y, z], ridge, tip, 0xe3ffff);
-        triangle(ridge, [x + 9, y, z], tip, 0x52c9ef);
+        const x = edge + side * (4 + hash(i) * 26);
+        const y = lip - 24 - hash(i + 7) * 18;
+        const z = 70 - i * 12;
+        const tip: Point = [x + side * 6, y - 30 - hash(i + 3) * 90, z];
+        const ridge: Point = [x, Math.min(lip - 16, y), z + 8];
+        triangle([x - 8, Math.min(lip - 16, y), z], ridge, tip, 0xd8faff);
+        triangle(ridge, [x + 8, Math.min(lip - 16, y), z], tip, 0x4ec3ea);
       }
     }
     geo = new THREE.BufferGeometry();

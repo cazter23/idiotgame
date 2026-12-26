@@ -18,7 +18,7 @@ const cssHooks = registerHooks({
 });
 after(() => cssHooks.deregister());
 
-const THEMES: readonly MountainPosterTheme[] = ['sunny', 'storm', 'glacier', 'volcano', 'desert'];
+const THEMES: readonly MountainPosterTheme[] = ['sunny', 'storm', 'glacier', 'volcano', 'desert', 'celestial'];
 
 function entryFor(theme: MountainPosterTheme): LevelEntry {
   const entry = LEVELS.find((candidate) => candidate.posterTheme === theme);
@@ -71,6 +71,7 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   const glacier = renderLevelPoster(entryFor('glacier'));
   const volcano = renderLevelPoster(entryFor('volcano'));
   const desert = renderLevelPoster(entryFor('desert'));
+  const celestial = renderLevelPoster(entryFor('celestial'));
 
   // Signature landmarks + pose per mountain.
   for (const token of ['lp-marmot', 'lp-basecamp-sign', 'SUNNY', 'HEAVEN HR', 'lp-sun-rays', 'lp-pond-glint', 'lp-shrine', 'lp-rolling-boulder']) {
@@ -88,11 +89,18 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   for (const token of ['lp-sundial', 'lp-stepped-pyramid', 'lp-chrono-dome', 'lp-sun-pendulum', 'lp-solar-prism', 'lp-sphinx-marmot', 'lp-desert-column']) {
     assert.ok(desert.includes(token), `Mt. Mirage poster should include ${token}`);
   }
+  for (const token of ['lp-golden-stair', 'lp-rubber-stamp', 'lp-pneumatic-tube', 'lp-hall-monitor', 'lp-zerog-dome', 'lp-celestial-column']) {
+    assert.ok(celestial.includes(token), `Mt. Audacity poster should include ${token}`);
+  }
   assert.ok(hasClass(sunny, 'lp-gary-pointing'), 'sunny should use the pointing pose');
   assert.ok(hasClass(storm, 'lp-gary-windy'), 'storm should use the windy pose');
   assert.ok(hasClass(glacier, 'lp-sled') && hasClass(glacier, 'lp-gary-sledding'), 'glacier should use the sledding pose');
   assert.ok(hasClass(volcano, 'lp-gary-swinging'), 'volcano should use its own swinging pose');
   assert.ok(hasClass(desert, 'lp-gary-vaulting'), 'desert should use its own mid-air vaulting pose');
+  assert.ok(hasClass(celestial, 'lp-gary-floating'), 'celestial should use its own zero-G floating pose');
+  assert.equal(hasClass(celestial, 'lp-gary-pointing'), false);
+  assert.equal(hasClass(celestial, 'lp-pine'), false);
+  assert.equal(hasClass(celestial, 'lp-palm'), false);
   assert.equal(hasClass(volcano, 'lp-gary-pointing'), false);
   assert.equal(hasClass(desert, 'lp-gary-pointing'), false, 'Mt. Mirage must not reuse Sunny Foothills pointing pose');
   assert.equal(hasClass(volcano, 'lp-pine'), false, 'Mt. Sizzle should use tropical palms, not alpine pines');
@@ -103,12 +111,12 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   assert.equal(hasClass(glacier, 'lp-gary-pointing'), false);
   assert.equal(hasClass(sunny, 'lp-gary-windy'), false);
 
-  for (const [theme, svg] of [['sunny', sunny], ['storm', storm], ['glacier', glacier], ['volcano', volcano], ['desert', desert]] as const) {
+  for (const [theme, svg] of [['sunny', sunny], ['storm', storm], ['glacier', glacier], ['volcano', volcano], ['desert', desert], ['celestial', celestial]] as const) {
     assertBalancedSvg(svg, theme);
     assert.equal(svg.includes('NaN'), false);
   }
 
-  const foregrounds = [sunny, storm, glacier, volcano, desert].map((svg, i) => foregroundPath(svg, THEMES[i]));
+  const foregrounds = [sunny, storm, glacier, volcano, desert, celestial].map((svg, i) => foregroundPath(svg, THEMES[i]));
   assert.equal(new Set(foregrounds).size, THEMES.length, 'foreground terrain paths must be unique per mountain');
 
   const treeSets = [sunny, storm, glacier, volcano].map(treeTransforms);

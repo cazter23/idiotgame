@@ -88,7 +88,7 @@ test('incident board starts at 1, flips/wobbles to 0 on death, and resets cleanl
   });
 });
 
-test('foreground parallax props stay below the terrain lip and out of ponds/chasms', () => {
+test('foreground verge props stay grounded inside FRONT_Z, low-profile, and out of ponds/chasms', () => {
   withFakeDom(() => {
     for (const id of ['tutorial', 'mt-blunder', 'mt-wipeout']) {
       const sim = new Sim({ levelId: id, seed: SEED });
@@ -98,15 +98,19 @@ test('foreground parallax props stay below the terrain lip and out of ponds/chas
       let frontCount = 0;
       for (const child of clutter.children) {
         const z = child.position.z;
-        if (z < 2.62 || z > 3.05) continue;
+        if (z < 1.2) continue;
         frontCount++;
         child.updateMatrixWorld(true);
         const box = new THREE.Box3().setFromObject(child);
         const sx = fromX(child.position.x);
         const terrainY = toY(sim.terrain.heightAt(sx));
         assert.ok(
-          box.max.y <= terrainY - 0.079,
-          `${id} foreground prop at x=${sx.toFixed(0)} pokes above the lip (${box.max.y} > ${terrainY - 0.079})`,
+          box.max.z <= 2.55,
+          `${id} foreground prop at x=${sx.toFixed(0)} overhangs the front cutaway wall (max.z=${box.max.z.toFixed(2)})`,
+        );
+        assert.ok(
+          box.max.y <= terrainY + 0.44,
+          `${id} foreground prop at x=${sx.toFixed(0)} rises into Gary's sightline (${box.max.y.toFixed(2)} > ${(terrainY + 0.44).toFixed(2)})`,
         );
         for (const pond of sim.level.ponds) {
           assert.ok(!(sx > pond.x1 && sx < pond.x2), `${id} foreground prop spawned inside a pond at x=${sx}`);
@@ -115,7 +119,7 @@ test('foreground parallax props stay below the terrain lip and out of ponds/chas
           assert.ok(!(sx > chasm.x1 && sx < chasm.x2), `${id} foreground prop spawned inside a chasm at x=${sx}`);
         }
       }
-      assert.ok(frontCount >= 12, `${id} expected a sparse foreground layer, found ${frontCount}`);
+      assert.ok(frontCount >= 12, `${id} expected a sparse foreground verge layer, found ${frontCount}`);
     }
   });
 });

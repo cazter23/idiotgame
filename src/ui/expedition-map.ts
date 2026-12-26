@@ -1,7 +1,7 @@
 // Coordinates are shared by the ink trail and the accessible HTML trail markers.
 export const camps: Record<string, [number, number]> = {
   tutorial: [149, 471], 'mt-blunder': [344, 333], 'mt-wipeout': [164, 170],
-  'mt-sizzle': [514, 173], 'mt-mirage': [638, 432],
+  'mt-sizzle': [514, 173], 'mt-mirage': [638, 432], 'mt-audacity': [698, 126],
 };
 
 const grove = (x: number, y: number, snowy = false) =>
@@ -24,7 +24,7 @@ function peak(x:number, y:number, scale:number, light:string, shade:string) {
 }
 
 export function expeditionMap() {
-  const route = 'M149 471C85 400 298 440 344 333S42 302 164 170S380 52 514 173S752 206 638 432';
+  const route = 'M149 471C85 400 298 440 344 333S42 302 164 170S380 52 514 173S752 206 638 432C708 355 752 246 698 126';
   return `<svg viewBox="0 0 800 600" preserveAspectRatio="none" aria-hidden="true" class="expedition-art"
     stroke="#22334a" stroke-width="3" stroke-linejoin="round" stroke-linecap="round" fill="none">
     <defs>
@@ -94,8 +94,20 @@ export function expeditionMap() {
       <path d="M-16 1H16V-5H-16Z" fill="#fff5d9"/>
     </g>
     <path stroke="#fff" stroke-width="4" d="M670 456q16 4 32 0m-22 8h12M411 566h20m28 0h18"/>
-    <g transform="translate(717 79)"><circle r="44" fill="#fff8db"/><circle r="36" stroke-dasharray="1 8"/>
+    <g transform="translate(744 542) scale(.78)"><circle r="44" fill="#fff8db"/><circle r="36" stroke-dasharray="1 8"/>
       <path d="M0-50 10 0 0 50-10 0Z" fill="#fff"/><path fill="#ef4933" d="M0-50 10 0H-10Z"/><circle r="5" fill="#ffdd39"/></g>
+    <!-- Floating Celestial Sky Campus (Mt. Audacity) rising in golden clouds above the pyramids -->
+    <g transform="translate(698 126)">
+      <ellipse cx="0" cy="24" rx="76" ry="22" fill="#fffaf0"/>
+      <ellipse cx="-42" cy="14" rx="34" ry="18" fill="#ffffff"/>
+      <ellipse cx="42" cy="14" rx="36" ry="18" fill="#ffffff"/>
+      <ellipse cx="0" cy="8" rx="48" ry="20" fill="#fffdf7"/>
+      <path fill="#f7f2e6" d="M-38 8V-30H38V8Z"/>
+      <path fill="#ffe066" d="M-46-30Q0-64 46-30Z"/>
+      <path stroke="#d6a536" stroke-width="3" d="M-24 6V-28M0 6V-28M24 6V-28"/>
+      <circle cx="0" cy="-64" r="14" fill="#fff294"/>
+      <circle cx="0" cy="-64" r="22" stroke="#ffe066" stroke-dasharray="5 6"/>
+    </g>
     <path d="${route}"
       stroke="#fff5c4" stroke-width="10"/>
     <path d="${route}"

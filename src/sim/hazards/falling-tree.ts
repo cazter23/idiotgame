@@ -61,6 +61,8 @@ export class FallingTree implements Hazard {
   private launchedGary = false;
   private crushedGary = false;
   private clearedCount = 0;
+  private propRewarded = false;
+  private rampBoosted = false;
 
   constructor(
     private ctx: Ctx,
@@ -116,7 +118,7 @@ export class FallingTree implements Hazard {
   }
 
   noticeSteering(): NoticeSteering {
-    return { mode: 'keepMoving', speedFactor: 0.78, act: 'treeBridge' };
+    return { mode: 'stop', act: 'treeBridge' };
   }
 
   obsessSteering(): ObsessSteering {
@@ -246,6 +248,13 @@ export class FallingTree implements Hazard {
     }
   }
 
+  /** Strong ridge crosswinds shift a creaking tree's fall direction unless counter-gusted. */
+  windPush(dir: 1 | -1, strength: number): void {
+    if (this.removed || this.state !== 'groaning' || strength <= 0.6 || this.fallDir === dir) return;
+    this.fallDir = dir;
+    this.ctx.message('The ridge gale shifts the creaking tree!');
+  }
+
   /** Lightning strike from a nearby StormCloud fells the tree immediately toward its lean/gap! */
   strikeByLightning(now: number): void {
     if (this.state === 'falling' || this.state === 'resting') return;
@@ -306,11 +315,12 @@ export class FallingTree implements Hazard {
     if (!g.alive || g.inRespawnProtection(now)) return;
 
     // Seesaw launch: Gary standing right behind the stump (opposite fallDir) or riding the rising base hinge!
-    if (!this.launchedGary && frac >= 0.2 && frac <= 0.75) {
+    if (!this.launchedGary && frac >= 0.15 && frac <= 0.82) {
       const behind = (this.def.x - g.x) * this.fallDir;
-      if (behind >= -12 && behind <= 56 && Math.abs(g.y - (this.baseY - GARY.radius)) < 58) {
+      if (behind >= -18 && behind <= 68 && Math.abs(g.y - (this.baseY - GARY.radius)) < 62) {
         this.launchedGary = true;
         g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
+        g.ecoLaunchUntil = now + 1200;
         g.lastGroundAt = -1e9;
         g.onIce = false;
         g.target = null;
@@ -334,7 +344,7 @@ export class FallingTree implements Hazard {
       });
       if (hit) {
         this.crushedGary = true;
-        this.ctx.killGary(g.line(CAUSES.flattened), 'flattened');
+        this.ctx.killGary(g.line(CAUSES.fallingTree), 'flattened');
       }
     }
   }
@@ -389,11 +399,33 @@ export class FallingTree implements Hazard {
         this.state = 'resting';
         this.angle = this.restAngle;
         this.buildRestingBridge();
+        if (this.propped && !this.propRewarded) {
+          this.propRewarded = true;
+          const refund = this.ctx.powers.refund(TREE.propFaithRefund);
+          this.ctx.message(`Timber ramp! +${refund} Faith`);
+        }
         this.ctx.emit({ type: 'treeFall', x: this.tipPos.x, y: this.tipPos.y, cleared: this.clearedCount });
         if (g.target === this) {
           g.target = null;
           if (g.state === 'obsess' || g.state === 'notice') g.setState('wander', now);
         }
+      }
+      return;
+    }
+
+    if (this.state === 'resting' && this.propped && !this.rampBoosted && this.fallDir > 0 && g.alive && !g.inRespawnProtection(now)) {
+      const tip = this.tipPos;
+      if (g.x >= tip.x - 36 && g.x <= tip.x + 28 && Math.abs(g.y - tip.y) < 46 && g.grounded(now)) {
+        this.rampBoosted = true;
+        g.hypedUntil = Math.max(g.hypedUntil, now + TREE.propHypedMs);
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 400);
+        g.lastGroundAt = -1e9;
+        g.onIce = false;
+        Matter.Body.setVelocity(g.body, {
+          x: Math.max(g.body.velocity.x, 6.2),
+          y: Math.min(g.body.velocity.y, -5.8),
+        });
+        g.say(g.line(LINES.uphillBoost), 1100, 'thanks');
       }
     }
   }
@@ -413,6 +445,8 @@ export class FallingTree implements Hazard {
     this.launchedGary = false;
     this.crushedGary = false;
     this.clearedCount = 0;
+    this.propRewarded = false;
+    this.rampBoosted = false;
   }
 }
 

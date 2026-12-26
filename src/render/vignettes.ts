@@ -2,7 +2,6 @@ import * as THREE from 'three';
 import { POWERS } from '../sim/config';
 import { buildLevel, type LevelDef, type MarmotGag, type SceneryPropDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
-import { cloneAsset } from './assets';
 import { BiomeMap, biomeInk } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { slopeSinkY } from './grounding';
@@ -16,7 +15,6 @@ import {
   makeSign,
   makeSnowyRock,
   makeStump,
-  makeTree,
   type DecorStyle,
 } from './models';
 
@@ -247,6 +245,40 @@ export const MARMOT_GAG_ANIMATORS: Record<MarmotGag, (input: MarmotGagAnimInput,
     out.headX = -0.28 + Math.sin(p * 0.7) * 0.08;
     out.headY = Math.sin(p * 0.45) * 0.22 * facing;
   },
+  cloudClipboard({ t, x, near }, out) {
+    // Inspects Gary's celestial HR paperwork while bobbing gently on a cloud puff.
+    const p = t * (near ? 3.8 : 2.2) + x * 0.01;
+    out.hop = 0.04 + Math.sin(p) * 0.03;
+    out.leftX = -1.35;
+    out.leftZ = -0.28;
+    out.rightX = -1.65 + Math.sin(p * 2.5) * 0.22;
+    out.rightZ = 0.24;
+    out.headX = 0.12 + Math.sin(p * 0.6) * 0.08;
+    out.headY = Math.sin(p * 0.5) * 0.16;
+  },
+  zeroGFloat({ t, x, near }, out) {
+    // Slow zero-gravity tumbling float with arms out in pure delight!
+    const p = t * (near ? 2.4 : 1.5) + x * 0.01;
+    out.hop = 0.22 + Math.sin(p) * 0.12;
+    out.rotZ = Math.sin(p * 0.8) * 0.24;
+    out.leftX = -1.95 + Math.sin(p) * 0.25;
+    out.rightX = -1.95 - Math.sin(p) * 0.25;
+    out.leftZ = -0.52;
+    out.rightZ = 0.52;
+    out.headX = -0.18;
+    out.headY = Math.sin(p * 0.7) * 0.24;
+  },
+  finalePanel({ t, x, facing, near }, out) {
+    // All-Star Summit judge enthusiastically hoisting the 10/10 scorecard!
+    const p = t * (near ? 6.4 : 3.4) + x * 0.01;
+    out.hop = Math.abs(Math.sin(p)) * (near ? 0.1 : 0.035);
+    out.leftX = -2.3 + Math.sin(p) * 0.25;
+    out.leftZ = -0.32;
+    out.rightX = -2.85 + Math.sin(p * 1.2) * 0.22;
+    out.rightZ = 0.28;
+    out.headX = -0.26 + Math.sin(p * 0.8) * 0.08;
+    out.headY = Math.sin(p * 0.5) * 0.2 * facing;
+  },
 };
 
 /** Fallback cheering/idle pose for a marmot cameo without a scene-specific gag. */
@@ -313,6 +345,18 @@ export function vignetteClearZones(level: LevelDef): ClearZone[] {
   }
   for (const ft of level.fallingTrees ?? []) {
     zones.push({ x: ft.x, radius: 105 });
+  }
+  for (const rs of level.rubberStamps ?? []) {
+    zones.push({ x: rs.x, radius: 110 });
+  }
+  for (const st of level.soulTubes ?? []) {
+    zones.push({ x: st.x, radius: 115 });
+  }
+  for (const hm of level.hallMonitors ?? []) {
+    zones.push({ x: (hm.minX + hm.maxX) * 0.5, radius: (hm.maxX - hm.minX) * 0.5 + 50 });
+  }
+  for (const sf of level.sunFlares ?? []) {
+    zones.push({ x: sf.x, radius: 90 });
   }
   for (const av of level.avalanches ?? []) {
     zones.push({ x: av.triggerX, radius: 80 });
@@ -509,13 +553,23 @@ function addSupplyCrate(decor: THREE.Object3D, wx: number, wy: number, wz: numbe
 function addSnappedTrunk(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, tone = 0x6f533c) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  const trunk = part(new THREE.CylinderGeometry(0.11, 0.19, 1.65, 7), tone, opts);
-  trunk.position.set(-0.42, 0.36, 0);
-  trunk.rotation.z = 1.18;
-  const splinter = part(new THREE.ConeGeometry(0.12, 0.36, 5), 0xd4b68c, opts);
-  splinter.position.set(0.32, 0.66, 0);
-  splinter.rotation.z = -0.39;
-  g.add(trunk, splinter);
+  // Rooted flared stump left behind so the snapped trunk reads like a fallen tree rather than a flat beam.
+  const stump = part(new THREE.CylinderGeometry(0.16, 0.28, 0.56, 7), tone, opts);
+  stump.position.set(-0.92, 0.24, -0.04);
+  stump.rotation.z = 0.08;
+  const trunk = part(new THREE.CylinderGeometry(0.11, 0.19, 1.5, 7), tone, opts);
+  trunk.position.set(-0.18, 0.34, 0.03);
+  trunk.rotation.z = 1.28;
+  const splinterA = part(new THREE.ConeGeometry(0.11, 0.42, 5), 0xd4b68c, opts);
+  splinterA.position.set(0.55, 0.44, 0.04);
+  splinterA.rotation.z = -1.2;
+  const splinterB = part(new THREE.ConeGeometry(0.075, 0.34, 5), 0xe6cca4, opts);
+  splinterB.position.set(-0.82, 0.56, 0.02);
+  splinterB.rotation.z = -0.35;
+  const moss = part(new THREE.DodecahedronGeometry(0.18, 0), 0x5c9142, { outline: 0.01, castShadow: false });
+  moss.scale.set(1.2, 0.55, 0.9);
+  moss.position.set(-0.68, 0.1, 0.2);
+  g.add(stump, trunk, splinterA, splinterB, moss);
   g.position.set(wx, wy - 0.05, wz);
   decor.add(g);
 }
@@ -549,13 +603,19 @@ function addClawedPost(
     gouge.rotation.z = 0.34;
     g.add(gouge);
   }
-  // Shredded red beanie scraps snagged on the bark.
-  const scrap = ctx.part(new THREE.BoxGeometry(0.34, 0.12, 0.05), 0xe0473c, { ...opts, castShadow: false });
-  scrap.position.set(0.13, 1.55, 0.2);
-  scrap.rotation.z = -0.6;
-  const pom = ctx.part(new THREE.SphereGeometry(0.07, 6, 5), 0xfff2d4, { ...opts, castShadow: false });
-  pom.position.set(0.34, 1.46, 0.2);
-  g.add(scrap, pom);
+  // Shredded red beanie scrap draped limply off the bark splinter.
+  const cuff = ctx.part(new THREE.BoxGeometry(0.18, 0.16, 0.06), 0xfff2d4, { ...opts, castShadow: false });
+  cuff.position.set(0.1, 1.56, 0.21);
+  cuff.rotation.z = -0.35;
+  const scrapTop = ctx.part(new THREE.BoxGeometry(0.19, 0.14, 0.05), 0xe0473c, { ...opts, castShadow: false });
+  scrapTop.position.set(0.16, 1.44, 0.21);
+  scrapTop.rotation.z = -1.05;
+  const scrapTail = ctx.part(new THREE.ConeGeometry(0.1, 0.24, 5), 0xc7362c, { ...opts, castShadow: false });
+  scrapTail.position.set(0.22, 1.24, 0.21);
+  scrapTail.rotation.z = 2.95;
+  const pom = ctx.part(new THREE.SphereGeometry(0.065, 6, 5), 0xfff2d4, { ...opts, castShadow: false });
+  pom.position.set(0.23, 1.12, 0.22);
+  g.add(cuff, scrapTop, scrapTail, pom);
   // Sticky honey pawprints following the hill's exact slope so none ever float downhill.
   const honeyMatOpts = { outline: 0.01, castShadow: false, emissive: 0x4a2a05 };
   const tanSlope = THREE.MathUtils.clamp(-Math.tan(slope), -0.9, 0.9);
@@ -583,31 +643,36 @@ function addSingedGear(
 ) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  const stump = ctx.part(new THREE.CylinderGeometry(0.28, 0.36, 0.42, 8), tone, opts);
-  stump.position.y = 0.2;
+  const stump = ctx.part(new THREE.CylinderGeometry(0.28, 0.36, 0.48, 8), tone, opts);
+  stump.position.y = 0.22;
   g.add(stump);
-  // Charred boot perched on the stump.
+  // Warm scorched-tan hiker boot perched on the stump so it reads clearly against twilight snow.
   const boot = new THREE.Group();
-  const shaft = ctx.part(new THREE.CylinderGeometry(0.12, 0.16, 0.42, 7), 0x35313a, opts);
+  const shaft = ctx.part(new THREE.CylinderGeometry(0.12, 0.16, 0.42, 7), 0x8f5b38, opts);
   shaft.position.y = 0.22;
-  const toe = ctx.part(new THREE.BoxGeometry(0.28, 0.18, 0.2), 0x2a2730, opts);
+  const cuff = ctx.part(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 7), 0xe6d3b3, { ...opts, castShadow: false });
+  cuff.position.y = 0.4;
+  const toe = ctx.part(new THREE.BoxGeometry(0.28, 0.18, 0.2), 0x5c3922, opts);
   toe.position.set(0.12, 0.07, 0.08);
   toe.rotation.y = -0.25;
-  boot.add(shaft, toe);
-  boot.position.set(0.02, 0.4, 0.06);
+  boot.add(shaft, cuff, toe);
+  boot.position.set(0.02, 0.44, 0.06);
   boot.rotation.z = -0.2;
   g.add(boot);
-  // Inside-out scorched umbrella lying beside the stump.
+  // Faded crimson-and-cream inside-out umbrella lying beside the stump instead of a dark charcoal disc.
   const umbrella = new THREE.Group();
-  const pole = ctx.part(new THREE.CylinderGeometry(0.028, 0.032, 1.2, 6), 0x5c5660, opts);
+  const pole = ctx.part(new THREE.CylinderGeometry(0.032, 0.036, 1.25, 6), 0xb8c0cc, opts);
   pole.rotation.z = 1.1;
   pole.position.set(-0.55, 0.38, 0.05);
-  const canopyGeo = new THREE.SphereGeometry(0.44, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-  const canopy = ctx.part(canopyGeo, 0x4a3f52, { ...opts, castShadow: false });
-  canopy.scale.set(1.05, 0.48, 0.9);
+  const canopyGeo = new THREE.SphereGeometry(0.46, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+  const canopy = ctx.part(canopyGeo, 0xb83c44, { ...opts, castShadow: false });
+  canopy.scale.set(1.05, 0.5, 0.92);
   canopy.position.set(-0.62, 0.22, 0.12);
   canopy.rotation.set(0.15, 0.4, Math.PI);
-  umbrella.add(pole, canopy);
+  const trim = ctx.part(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 9, 1, true), 0xf3e4c8, { ...opts, castShadow: false });
+  trim.position.set(-0.62, 0.24, 0.12);
+  trim.rotation.set(0.15, 0.4, 0);
+  umbrella.add(pole, canopy, trim);
   g.add(umbrella);
   // Thin smoke curls rising from the boot.
   for (let i = 0; i < 3; i++) {
@@ -626,67 +691,44 @@ function addSingedGear(
 function addFlattenedCamp(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, ctx: PropBuildCtx) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  // Reuse preloaded CC0 Tent.glb pancaked flat under the boulder (with primitive fallback in headless tests).
-  const squashedTent = cloneAsset('tent', {
-    height: 1.85,
-    outline: style.outline ?? 0.014,
-    ink: style.ink,
-    castShadow: true,
-    baked: true,
-  });
-  if (squashedTent) {
-    squashedTent.scale.set(1.25, 0.2, 1.15);
-    squashedTent.position.set(0, 0.02, 0);
-    squashedTent.rotation.y = 0.16;
-    g.add(squashedTent);
-  } else {
-    const tent = ctx.part(new THREE.BoxGeometry(1.7, 0.13, 0.95), 0xd9793e, opts);
-    tent.position.y = 0.1;
-    tent.rotation.y = 0.12;
-    g.add(tent);
-  }
-  // Bent/snapped tent poles.
+  // Bright burnt-orange canvas tent crumpled sideways under the boulder so it reads unmistakably as a flattened camp.
+  const tentBody = ctx.part(new THREE.ConeGeometry(0.88, 1.15, 4), 0xe67232, opts);
+  tentBody.scale.set(1.35, 0.42, 0.95);
+  tentBody.position.set(0.32, 0.22, 0.08);
+  tentBody.rotation.set(0.18, 0.35, -0.58);
+  const flap = ctx.part(new THREE.BoxGeometry(0.75, 0.09, 0.56), 0xfff1d4, opts);
+  flap.position.set(0.74, 0.28, 0.22);
+  flap.rotation.set(0.28, 0.35, -0.25);
+  g.add(tentBody, flap);
+  // Bent/snapped tent poles jutting cleanly outward.
   for (const [x, rz] of [
-    [-0.7, 0.7],
-    [0.68, -0.86],
+    [-0.78, 0.72],
+    [0.92, -0.92],
   ] as const) {
-    const pole = ctx.part(new THREE.CylinderGeometry(0.025, 0.03, 0.8, 6), 0x7c5535, {
+    const pole = ctx.part(new THREE.CylinderGeometry(0.03, 0.035, 0.95, 6), 0x7c5535, {
       ...opts,
       castShadow: false,
     });
-    pole.position.set(x, 0.28, 0.28);
+    pole.position.set(x, 0.32, 0.26);
     pole.rotation.z = rz;
     g.add(pole);
   }
-  // The offending boulder resting on top (reusing preloaded CC0 rock3 when loaded).
-  const cc0Rock = cloneAsset('rock3', {
-    height: 0.92,
-    outline: style.outline ?? 0.015,
-    ink: style.ink,
-    tint: 0x8b877f,
-    castShadow: true,
-    baked: true,
-  });
-  if (cc0Rock) {
-    cc0Rock.position.set(-0.12, 0.14, 0);
-    cc0Rock.rotation.set(0.15, 0.5, -0.1);
-    g.add(cc0Rock);
-  } else {
-    const boulder = ctx.part(new THREE.DodecahedronGeometry(0.5, 0), 0x8b877f, opts);
-    boulder.scale.set(1.25, 0.82, 1.05);
-    boulder.position.set(-0.12, 0.58, 0);
-    boulder.rotation.set(0.2, 0.5, -0.15);
-    g.add(boulder);
-  }
-  // Dented yellow hard hat knocked aside.
+  // Darker offending boulder resting sharply on top of the tent's left flank.
+  const boulder = ctx.part(new THREE.DodecahedronGeometry(0.56, 0), 0x6f737d, opts);
+  boulder.scale.set(1.22, 0.88, 1.05);
+  boulder.position.set(-0.22, 0.56, 0.02);
+  boulder.rotation.set(0.22, 0.48, -0.16);
+  g.add(boulder);
+  // Dented yellow hard hat knocked forward in clear view.
   const hat = new THREE.Group();
-  const dome = ctx.part(new THREE.SphereGeometry(0.22, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4c63b, opts);
-  dome.scale.set(1, 0.72, 1);
-  const brim = ctx.part(new THREE.CylinderGeometry(0.28, 0.3, 0.04, 10), 0xe6b62e, opts);
+  const dome = ctx.part(new THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4c63b, opts);
+  dome.scale.set(1.08, 0.76, 1.08);
+  const brim = ctx.part(new THREE.CylinderGeometry(0.31, 0.33, 0.05, 10), 0xe6b62e, opts);
   brim.position.y = -0.03;
   hat.add(dome, brim);
-  hat.position.set(0.95, 0.16, 0.28);
-  hat.rotation.set(0.25, 0.5, 0.22);
+  hat.position.set(1.02, 0.22, 0.42);
+  hat.rotation.set(0.26, 0.55, 0.24);
+  hat.scale.setScalar(1.2);
   g.add(hat);
   g.position.set(wx, wy - 0.04, wz);
   decor.add(g);
@@ -964,7 +1006,7 @@ function addIncidentBoard(
     bg: '#e7d2a2',
     fg: '#4b2c17',
     border: '#5b3a1e',
-    font: 'bold 58px Trebuchet MS, Arial, sans-serif',
+    font: 'bold 38px Trebuchet MS, Arial, sans-serif',
   });
   const headerFace = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(2.36, 0.42)), headerMat);
   headerFace.position.set(0, 1.82, 0.066);
@@ -1364,7 +1406,7 @@ export const PROP_REGISTRY: PropRegistry = {
     },
   },
   incidentBoard: {
-    clearRadius: 95,
+    clearRadius: 115,
     build(p, { decor, group, terrainY, style, ctx, incidentBoards }) {
       incidentBoards.push(addIncidentBoard(decor, group, toX(p.x), terrainY(p.x), -3.92, style, ctx));
     },
@@ -1471,6 +1513,125 @@ export const PROP_REGISTRY: PropRegistry = {
       addDesertPyramid(decor, toX(p.x), terrainY(p.x), -4.45, style, ctx);
     },
   },
+  goldenArch: {
+    clearRadius: 105,
+    build(p, { decor, terrainY, style, ctx }) {
+      const g = new THREE.Group();
+      const base = terrainY(p.x);
+      for (const side of [-1.25, 1.25]) {
+        const col = part(ctx.trackGeo(new THREE.CylinderGeometry(0.2, 0.24, 3.1, 8)), 0xfaf7ef, {
+          outline: style.outline ?? 0.016,
+          ink: style.ink,
+          castShadow: true,
+        });
+        col.position.set(side, 1.55, 0);
+        g.add(col);
+      }
+      const arch = part(ctx.trackGeo(new THREE.TorusGeometry(1.25, 0.22, 8, 18, Math.PI)), 0xf2c952, {
+        outline: style.outline ?? 0.016,
+        ink: style.ink,
+        emissive: 0x3b2608,
+      });
+      arch.position.set(0, 3.05, 0);
+      g.add(arch);
+      g.position.set(toX(p.x), base - 0.08, -4.15);
+      decor.add(g);
+    },
+  },
+  floatingDesk: {
+    clearRadius: 92,
+    build(p, { decor, terrainY, style, ctx }) {
+      const g = new THREE.Group();
+      const desk = part(ctx.trackGeo(new THREE.BoxGeometry(1.45, 0.72, 0.72)), 0xf2ece0, {
+        outline: style.outline ?? 0.015,
+        ink: style.ink,
+      });
+      desk.position.y = 1.45;
+      desk.rotation.z = 0.14;
+      const lamp = part(ctx.trackGeo(new THREE.ConeGeometry(0.22, 0.24, 8)), 0x26a869, {
+        outline: style.outline ?? 0.012,
+        ink: style.ink,
+      });
+      lamp.position.set(0.42, 2.02, 0.08);
+      g.add(desk, lamp);
+      g.position.set(toX(p.x), terrainY(p.x), -4.05);
+      decor.add(g);
+    },
+  },
+  velvetPost: {
+    clearRadius: 72,
+    build(p, { decor, terrainY, style, ctx }) {
+      const g = new THREE.Group();
+      for (const side of [-0.65, 0.65]) {
+        const post = part(ctx.trackGeo(new THREE.CylinderGeometry(0.06, 0.08, 1.15, 8)), 0xf2c952, {
+          outline: style.outline ?? 0.012,
+          ink: style.ink,
+        });
+        post.position.set(side, 0.58, 0);
+        const orb = part(ctx.trackGeo(new THREE.SphereGeometry(0.11, 8, 6)), 0xffe47a, {
+          outline: style.outline ?? 0.01,
+          ink: style.ink,
+        });
+        orb.position.set(side, 1.2, 0);
+        g.add(post, orb);
+      }
+      const rope = part(ctx.trackGeo(new THREE.BoxGeometry(1.3, 0.09, 0.09)), 0xc82b3f, {
+        outline: style.outline ?? 0.01,
+        ink: style.ink,
+      });
+      rope.position.set(0, 0.88, 0);
+      g.add(rope);
+      g.position.set(toX(p.x), terrainY(p.x) - 0.04, -3.85);
+      decor.add(g);
+    },
+  },
+  hrCloudBoard: {
+    clearRadius: 96,
+    build(p, { decor, terrainY, style, ctx }) {
+      const g = new THREE.Group();
+      const post = part(ctx.trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 1.9, 6)), 0xd8a846, {
+        outline: style.outline ?? 0.014,
+        ink: style.ink,
+      });
+      post.position.y = 0.95;
+      const frame = part(ctx.trackGeo(new THREE.BoxGeometry(1.8, 1.05, 0.14)), 0xfaf7ef, {
+        outline: style.outline ?? 0.015,
+        ink: style.ink,
+      });
+      frame.position.y = 1.9;
+      const trim = part(ctx.trackGeo(new THREE.BoxGeometry(1.9, 0.12, 0.18)), 0xf2c952, {
+        outline: style.outline ?? 0.012,
+        ink: style.ink,
+      });
+      trim.position.y = 2.45;
+      g.add(post, frame, trim);
+      g.position.set(toX(p.x), terrainY(p.x) - 0.04, -3.95);
+      decor.add(g);
+    },
+  },
+  sunPorch: {
+    clearRadius: 120,
+    build(p, { decor, terrainY, style, ctx }) {
+      const g = new THREE.Group();
+      const arch = part(ctx.trackGeo(new THREE.TorusGeometry(2.1, 0.26, 10, 24, Math.PI)), 0xffe066, {
+        outline: style.outline ?? 0.018,
+        ink: style.ink,
+        emissive: 0x6b450c,
+      });
+      arch.position.set(0, 2.2, 0);
+      g.add(arch);
+      for (const side of [-2.1, 2.1]) {
+        const col = part(ctx.trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 2.3, 8)), 0xfffdf5, {
+          outline: style.outline ?? 0.016,
+          ink: style.ink,
+        });
+        col.position.set(side, 1.15, 0);
+        g.add(col);
+      }
+      g.position.set(toX(p.x), terrainY(p.x) - 0.08, -4.3);
+      decor.add(g);
+    },
+  },
 };
 
 /** Clear zones for the default tutorial level (used by unit tests). */
@@ -1551,19 +1712,37 @@ export function buildVignettes(
     }
   }
 
-  // Charred lightning-struck tree flanking each storm cloud cleanly left of the cloud.
+  // Lightning-split charred stump & glowing ember fork flanking each storm cloud cleanly left of the cloud.
   for (const st of level.storms) {
-    const charredX = st.x - 60;
-    const charred = makeTree(0.92, 0.28, 'dead', 1, styleAt(charredX, biomes, true));
-    charred.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.name !== 'outline') m.material = toon(0x322f38);
-    });
-    const ember = new THREE.Mesh(new THREE.SphereGeometry(0.11, 6, 5), toon(0xffa438, { emissive: 0xff6200 }));
-    ember.position.set(0.15, 2.25, 0);
-    charred.add(ember);
-    charred.position.set(toX(charredX), terrainY(charredX) - 0.05, -4.3);
-    charred.rotation.z = -0.14;
+    const charredX = st.x - 68;
+    const charred = new THREE.Group();
+    const cStyle = styleAt(charredX, biomes, true);
+    const opts = { outline: cStyle.outline ?? 0.015, ink: cStyle.ink, castShadow: true };
+    const barkDark = 0x2f2a33;
+    const barkInner = 0x453b42;
+    const base = ctx.part(new THREE.CylinderGeometry(0.24, 0.36, 0.88, 7), barkDark, opts);
+    base.position.y = 0.44;
+    const forkL = ctx.part(new THREE.CylinderGeometry(0.08, 0.16, 1.05, 6), barkDark, opts);
+    forkL.position.set(-0.18, 1.18, 0.02);
+    forkL.rotation.z = 0.28;
+    const forkR = ctx.part(new THREE.CylinderGeometry(0.06, 0.14, 0.82, 6), barkInner, opts);
+    forkR.position.set(0.18, 1.08, -0.02);
+    forkR.rotation.z = -0.34;
+    // Glowing scorched ember coals nestled cleanly inside the lightning-split fork.
+    const emberCore = new THREE.Mesh(
+      ctx.trackGeo(new THREE.DodecahedronGeometry(0.14, 0)),
+      toon(0xffa438, { emissive: 0xff5a00 }),
+    );
+    emberCore.scale.set(1.1, 0.72, 0.9);
+    emberCore.position.set(0, 0.86, 0.04);
+    const scorchRing = new THREE.Mesh(
+      ctx.trackGeo(new THREE.CylinderGeometry(0.68, 0.74, 0.06, 9)),
+      toon(0x28252d),
+    );
+    scorchRing.position.y = 0.02;
+    charred.add(scorchRing, base, forkL, forkR, emberCore);
+    charred.position.set(toX(charredX), slopeSinkY(sim, charredX, 0.4, 0.05), -4.15);
+    charred.rotation.y = 0.22;
     decor.add(charred);
   }
 
@@ -1705,6 +1884,23 @@ export function buildVignettes(
     const cRight = makeBasaltColumn(1.1, 2, crownStyle);
     cRight.position.set(toX(crownX + 44), slopeSinkY(sim, crownX + 44, 0.6, 0.14), -4.45);
     decor.add(cMain, cLeft, cRight);
+  } else if (themeProfile.summitCrownStyle === 'celestial') {
+    // Gilded Celestial Porch Balustrade framing the final summit finish beneath the giant Sun!
+    for (const dx of [-54, 0, 54]) {
+      const pillar = part(new THREE.CylinderGeometry(0.22, 0.28, dx === 0 ? 2.8 : 2.1, 8), 0xfffdf5, {
+        outline: crownStyle.outline ?? 0.015,
+        ink: crownStyle.ink,
+        castShadow: true,
+      });
+      const yBase = slopeSinkY(sim, crownX + dx, 0.5, 0.1);
+      pillar.position.set(toX(crownX + dx), yBase + (dx === 0 ? 1.4 : 1.05), -4.35);
+      const orb = part(new THREE.SphereGeometry(0.28, 10, 8), 0xffe066, {
+        outline: crownStyle.outline ?? 0.014,
+        emissive: 0x6b480a,
+      });
+      orb.position.set(toX(crownX + dx), pillar.position.y + (dx === 0 ? 1.56 : 1.2), -4.35);
+      decor.add(pillar, orb);
+    }
   } else if (themeProfile.summitCrownStyle === 'desert') {
     const cMain = makeRock(1.55, false, 0, 0xd4965b, crownStyle, themeId);
     cMain.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.85, 0.14), -4.15);
@@ -1724,6 +1920,21 @@ export function buildVignettes(
     const cRight = makeRock(1.1, false, 2, 0xc27b48, crownStyle, themeId);
     cRight.position.set(toX(crownX + 44), slopeSinkY(sim, crownX + 44, 0.65, 0.14), -4.45);
     decor.add(cMain, obL, capL, cRight);
+  } else if (themeId === 'sunny') {
+    // Staggered slate alpine crags with angled snow caps so the summit silhouettes sharply beneath the Practice Sun.
+    const crownBase = makeRock(1.7, false, 0, 0x626c80, crownStyle);
+    crownBase.scale.set(1.15, 1.25, 0.95);
+    crownBase.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.85, 0.18), -4.25);
+    crownBase.rotation.set(0.08, 0.4, -0.1);
+    const crownSideL = makeRock(1.15, false, 1, 0x525c70, crownStyle);
+    crownSideL.scale.set(0.9, 1.45, 0.9);
+    crownSideL.position.set(toX(crownX - 48), slopeSinkY(sim, crownX - 48, 0.55, 0.2), -4.55);
+    crownSideL.rotation.set(-0.05, 1.1, 0.16);
+    const crownSideR = makeRock(0.92, false, 2, 0x6f798e, crownStyle);
+    crownSideR.scale.set(1.25, 0.88, 0.85);
+    crownSideR.position.set(toX(crownX + 52), slopeSinkY(sim, crownX + 52, 0.6, 0.2), -4.45);
+    crownSideR.rotation.set(0.1, 2.0, -0.2);
+    decor.add(crownBase, crownSideL, crownSideR);
   } else {
     const crownBase = makeSnowyRock(1.75, 0, crownStyle);
     crownBase.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.9, 0.14), -4.15);

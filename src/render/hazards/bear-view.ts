@@ -4,12 +4,13 @@ import { DEFAULT_BIOME_MAP } from '../biomes';
 import { BEAR_SCARED_Z, BEAR_Z, toX, toY } from '../coords';
 import { makeContactShadow } from '../materials';
 import { makeBear, type BearRig } from '../models';
+import { getTheme } from '../themes';
 import type { HazardView } from './view';
 
 export const BEAR_VIEW: HazardView<Bear> = {
   follow(b, biomes = DEFAULT_BIOME_MAP) {
     const object = new THREE.Group();
-    const rig = makeBear(biomes.at(b.def.minX) !== 'meadow');
+    const rig = makeBear(getTheme(biomes.theme).coldEverywhere ? 'polar' : biomes.at(b.def.minX) !== 'meadow');
     object.position.z = BEAR_Z;
     const shadow = makeContactShadow(0.92, 0.56);
     object.add(shadow, rig.root);

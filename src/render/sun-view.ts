@@ -94,9 +94,9 @@ function sunbeamTexture(): THREE.CanvasTexture | null {
 /** Single merged BufferGeometry of 3 tapered diagonal god-ray quads radiating down-left from the sun disc. */
 function sunbeamsGeometry(): THREE.BufferGeometry {
   const specs = [
-    { angle: -2.28, start: 0.75, len: 8.6, wTop: 0.55, wBot: 2.35 },
-    { angle: -2.04, start: 0.85, len: 7.4, wTop: 0.45, wBot: 1.95 },
-    { angle: -2.52, start: 0.9, len: 6.8, wTop: 0.38, wBot: 1.65 },
+    { angle: -2.28, start: 0.75, len: 7.0, wTop: 0.52, wBot: 1.85 },
+    { angle: -2.04, start: 0.85, len: 6.1, wTop: 0.42, wBot: 1.55 },
+    { angle: -2.52, start: 0.9, len: 5.6, wTop: 0.36, wBot: 1.32 },
   ] as const;
   const quads: THREE.BufferGeometry[] = [];
   for (const s of specs) {
@@ -160,7 +160,7 @@ export class SunView {
   readonly group = new THREE.Group();
   private core: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
   private highlight: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>;
-  private rings: THREE.Mesh<THREE.CircleGeometry, THREE.MeshBasicMaterial>[] = [];
+  private rings: THREE.Mesh<THREE.RingGeometry, THREE.MeshBasicMaterial>[] = [];
   private rays: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
   private halo: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
   private sunbeams: THREE.Mesh<THREE.BufferGeometry, THREE.MeshBasicMaterial>;
@@ -245,7 +245,9 @@ export class SunView {
     this.sunBoopRing.position.z = -0.22;
     this.group.add(this.sunbeams, this.halo, this.rays, this.sunBoopRing);
     RINGS.forEach((r, i) => {
-      const ring = new THREE.Mesh(disc, basic(0xffffff, r.opacity));
+      // Hollow annuli tucked cleanly behind the opaque core (r = 1) so the giant summit sun never overdraws 3 extra full discs.
+      const inner = Math.min(0.95, 0.96 / r.size);
+      const ring = new THREE.Mesh(new THREE.RingGeometry(inner, 1, 48), basic(0xffffff, r.opacity));
       ring.scale.setScalar(r.size);
       ring.renderOrder = -21;
       ring.position.z = -0.1 * (i + 1);
@@ -445,7 +447,7 @@ export class SunView {
     this.halo.material.opacity =
       THREE.MathUtils.lerp(0.35, 0.75, climb) +
       (invitation ? 0.12 + (this.reducedMotion ? 0 : 0.03 * Math.sin(motionT * 4.2)) : 0);
-    this.halo.scale.setScalar(THREE.MathUtils.lerp(3.2, 4.6, climb));
+    this.halo.scale.setScalar(THREE.MathUtils.lerp(2.6, 3.4, climb));
     this.rays.material.color.copy(atmo.sunGlow);
     this.rays.material.opacity = 0.32 * THREE.MathUtils.smoothstep(climb, 0.35, 0.85);
     this.rays.visible = this.rays.material.opacity > 0.005;
@@ -560,7 +562,10 @@ export class SunView {
     this.cheekMat.dispose();
     this.shadesMat.dispose();
     this.shadesShineMat.dispose();
-    for (const ring of this.rings) ring.material.dispose();
+    for (const ring of this.rings) {
+      ring.geometry.dispose();
+      ring.material.dispose();
+    }
     this.group.removeFromParent();
   }
 }

@@ -11,6 +11,7 @@ const STYLE_SEEDS: Record<PanoramaStyle, number> = {
   glacier: 224,
   volcanic: 336,
   desert: 448,
+  celestial: 560,
 };
 
 const panoramaTexCache = new Map<PanoramaStyle, readonly [THREE.CanvasTexture, THREE.CanvasTexture, THREE.CanvasTexture]>();
@@ -86,28 +87,34 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
     }
   } else if (style === 'autumn') {
     if (layer === 0) {
-      // Distant moody storm-anvil cloud silhouettes looming behind Thunderhead peaks.
-      const anvilWash = wash(40, 'rgba(72, 62, 98, 0.42)', 'rgba(130, 96, 128, 0.0)', 185);
-      for (const [ax, ay, aw, ah] of [
-        [420, 62, 340, 120],
-        [1360, 50, 410, 135],
+      // Soft curved cumulonimbus storm banks looming behind Thunderhead peaks (no hard straight edges).
+      const bankGrad = wash(34, 'rgba(84, 72, 114, 0.36)', 'rgba(138, 104, 136, 0.0)', 168);
+      const bankHighlight = wash(44, 'rgba(216, 178, 194, 0.14)', 'rgba(216, 178, 194, 0.0)', 95);
+      for (const [cx, cy, rx, ry] of [
+        [440, 128, 210, 62],
+        [1390, 118, 245, 68],
       ] as const) {
         for (const offset of [-2048, 0, 2048]) {
-          shape(
-            anvilWash,
-            ax + offset - aw * 0.52,
-            ay + ah,
-            ax + offset - aw * 0.34,
-            ay + ah * 0.3,
-            ax + offset - aw * 0.48,
-            ay + ah * 0.08,
-            ax + offset + aw * 0.46,
-            ay + ah * 0.05,
-            ax + offset + aw * 0.32,
-            ay + ah * 0.35,
-            ax + offset + aw * 0.5,
-            ay + ah,
-          );
+          const drawPuffs = (fill: string | CanvasGradient, yOff: number, scale: number) => {
+            ctx.fillStyle = fill;
+            ctx.beginPath();
+            const puffs: readonly [number, number, number][] = [
+              [-0.64, 0.24, 0.34],
+              [-0.28, -0.04, 0.44],
+              [0.14, -0.1, 0.48],
+              [0.54, 0.16, 0.36],
+              [0.0, 0.22, 0.56],
+            ];
+            for (const [px, py, pr] of puffs) {
+              const bx = cx + offset + px * rx * scale;
+              const by = cy + yOff + py * ry * scale;
+              ctx.moveTo(bx + pr * rx * scale, by);
+              ctx.ellipse(bx, by, pr * rx * scale, pr * ry * 1.15 * scale, 0, 0, Math.PI * 2);
+            }
+            ctx.fill();
+          };
+          drawPuffs(bankGrad, 0, 1);
+          drawPuffs(bankHighlight, -10, 0.72);
         }
       }
       // Sharper craggy slate peaks with sparse high snow streaks.
@@ -336,7 +343,7 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
         }
       }
     }
-  } else {
+  } else if (style === 'volcanic') {
     // 'volcanic': jagged caldera peaks + central glowing volcano cone, dark basalt mesa ridge, lush palm/jungle canopy.
     if (layer === 0) {
       // Back row jagged volcanic crags.
@@ -478,6 +485,37 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
         }
       }
     }
+  } else if (style === 'celestial') {
+    if (layer === 0) {
+      // Distant floating marble sky-cathedrals & golden spires rising above a cloud sea.
+      for (let i = 0; i < 8; i++) {
+        const cx = i * 256 + random() * 90;
+        const baseY = 230 + random() * 90;
+        const spireH = 120 + random() * 95;
+        const fill = wash(baseY - spireH, '#fffdf5', '#cbd8f5', spireH + 140);
+        const gold = '#f2c952';
+        for (const offset of [-2048, 0, 2048]) {
+          shape(fill, cx + offset - 58, 640, cx + offset - 46, baseY, cx + offset - 18, baseY - spireH * 0.55, cx + offset, baseY - spireH, cx + offset + 18, baseY - spireH * 0.55, cx + offset + 46, baseY, cx + offset + 58, 640);
+          shape(gold, cx + offset - 8, baseY - spireH * 0.65, cx + offset, baseY - spireH - 18, cx + offset + 8, baseY - spireH * 0.65);
+        }
+      }
+    } else {
+      // Layered sunlit cumulus cloud ocean + slender marble viaduct silhouettes.
+      const near = layer === 2;
+      const cloudFill = wash(near ? 310 : 250, near ? '#ffffff' : '#edf2ff', near ? '#d4e0fa' : '#b8c8eb', 280);
+      for (let x = 0; x < 2048; x += 64) {
+        const y = (near ? 385 : 320) + Math.sin((x * Math.PI) / 512 + layer) * 28;
+        const rx = 56 + random() * 44;
+        const ry = 32 + random() * 24;
+        ctx.fillStyle = cloudFill;
+        for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
+          ctx.beginPath();
+          ctx.ellipse(cx, y, rx, ry, 0, 0, Math.PI * 2);
+          ctx.fill();
+          ctx.fillRect(cx - rx, y, rx * 2, 640 - y);
+        }
+      }
+    }
   }
 
   const map = new THREE.CanvasTexture(canvas);
@@ -573,6 +611,7 @@ export class Panorama {
     uTime: { value: 0 },
     uOpacity: { value: 0 },
     uFlare: { value: 0 },
+    uCamX: { value: 0 },
   };
   private aurora: THREE.Mesh;
   private auroraFlare = 0;
@@ -611,13 +650,14 @@ export class Panorama {
           );
       };
       const mesh = new THREE.Mesh(new THREE.PlaneGeometry(), material);
+      mesh.frustumCulled = false;
       // Leave room at -20 so SunView's disc/halo can set behind the nearer mountain ridges (-18, -16) while sunbeams (-12) wash across valleys!
       mesh.renderOrder = -22 + i * 3;
       return mesh;
     });
     scene.add(...this.layers);
-    // Single undulating Aurora Borealis curtain ribbon mesh (emerald #4cf5b5 + violet #9a6bff).
-    const auroraGeo = new THREE.PlaneGeometry(1, 1, 24, 1);
+    // Single mesh hosting 2 parallax-staggered arched Aurora Borealis curtains via FBM noise (1 draw call, scene child index 3).
+    const auroraGeo = new THREE.PlaneGeometry(1, 1, 32, 1);
     const auroraMat = new THREE.ShaderMaterial({
       transparent: true,
       depthWrite: false,
@@ -634,21 +674,85 @@ export class Panorama {
         uniform float uTime;
         uniform float uOpacity;
         uniform float uFlare;
+        uniform float uCamX;
         varying vec2 vUv;
+
+        float hash21(vec2 p) {
+          p = fract(p * vec2(123.34, 456.21));
+          p += dot(p, p + 45.32);
+          return fract(p.x * p.y);
+        }
+
+        float vnoise(vec2 p) {
+          vec2 i = floor(p);
+          vec2 f = fract(p);
+          vec2 u = f * f * (3.0 - 2.0 * f);
+          float a = hash21(i);
+          float b = hash21(i + vec2(1.0, 0.0));
+          float c = hash21(i + vec2(0.0, 1.0));
+          float d = hash21(i + vec2(1.0, 1.0));
+          return mix(mix(a, b, u.x), mix(c, d, u.x), u.y);
+        }
+
+        float fbm(vec2 p) {
+          float v = 0.0;
+          float amp = 0.5;
+          for (int i = 0; i < 3; i++) {
+            v += amp * vnoise(p);
+            p = p * 2.03 + vec2(17.1, 31.7);
+            amp *= 0.5;
+          }
+          return v;
+        }
+
+        // Single arched drapery curtain: crisp emerald lower hem, sinuous folds, wispy upward rays.
+        vec4 curtainLayer(vec2 uv, float shiftX, float baseY, float height, float scaleX, float speed, float t, float seed) {
+          float dx = (uv.x - 0.5) * 1.85;
+          float arch = (1.0 - dx * dx) * 0.09;
+          float x = (uv.x + shiftX) * scaleX + seed;
+          float drift = t * speed;
+          float fold = sin(x * 2.15 + drift * 0.35 + fbm(vec2(x * 0.6, seed)) * 2.1) * 0.13
+                     + (fbm(vec2(x * 1.05 - drift * 0.14, seed * 0.7)) - 0.5) * 0.12;
+          float yBase = baseY + arch + fold;
+          float h = uv.y - yBase;
+          if (h < -0.025 || h > height) return vec4(0.0);
+
+          // Strong ribbon gaps so bright folds drape organically over the starry sky.
+          float cluster = smoothstep(0.28, 0.72, fbm(vec2(x * 0.75 - drift * 0.1, seed + 3.1)));
+          // Prominent vertical ray striations driven by domain-warped FBM.
+          float warp = fbm(vec2(x * 1.8 + drift * 0.14, h * 1.6 - drift * 0.08)) * 1.35;
+          float rays = smoothstep(0.18, 0.82, fbm(vec2(x * 6.8 + warp, h * 0.32 + drift * 0.08)));
+          float rayCurtain = 0.22 + 0.78 * rays;
+
+          // Iconic aurora vertical profile: glowing emerald hem launching tall wispy green->violet rays.
+          float lowerHem = smoothstep(-0.02, 0.045, h);
+          float hemLine = exp(-abs(h - 0.04) * 14.0) * 0.62;
+          float upperFade = pow(max(0.0, 1.0 - h / height), 0.92);
+          float density = lowerHem * upperFade * rayCurtain * (0.35 + 0.65 * cluster);
+          density = clamp(density + hemLine * rayCurtain * (0.35 + 0.65 * cluster), 0.0, 1.0);
+
+          float tCol = clamp(h / height, 0.0, 1.0);
+          vec3 emerald = vec3(0.08, 0.92, 0.56);
+          vec3 cyan = vec3(0.12, 0.78, 0.94);
+          vec3 violet = vec3(0.62, 0.30, 1.00);
+          vec3 magenta = vec3(1.00, 0.36, 0.80);
+          vec3 col = mix(emerald, cyan, smoothstep(0.18, 0.52, tCol));
+          col = mix(col, mix(violet, magenta, 0.16 + uFlare * 0.64), smoothstep(0.45, 0.92, tCol));
+          col += emerald * hemLine * 0.32;
+          return vec4(col, density);
+        }
+
         void main() {
           float speed = 1.0 + uFlare * 0.95;
-          float waveA = sin(vUv.x * 7.5 + uTime * 0.55 * speed) * 0.14 + sin(vUv.x * 15.0 - uTime * 0.38 * speed) * 0.06;
-          float waveB = cos(vUv.x * 5.2 - uTime * 0.42 * speed) * 0.12 + sin(vUv.x * 11.5 + uTime * 0.65 * speed) * 0.05;
-          float bandA = smoothstep(0.0, 0.22, vUv.y - 0.34 - waveA) * (1.0 - smoothstep(0.56 + waveA, 0.96, vUv.y));
-          float bandB = smoothstep(0.0, 0.2, vUv.y - 0.44 - waveB) * (1.0 - smoothstep(0.68 + waveB, 0.98, vUv.y));
-          float curtain = 0.65 + 0.35 * sin(vUv.x * 38.0 + uTime * 0.9 * speed + sin(vUv.x * 9.0) * 2.0);
-          float edge = smoothstep(0.0, 0.14, vUv.x) * smoothstep(1.0, 0.86, vUv.x);
-          vec3 emerald = vec3(0.298, 0.961, 0.710);
-          vec3 violet = vec3(0.604, 0.420, 1.000);
-          vec3 magenta = vec3(1.0, 0.42, 0.86);
-          vec3 col = mix(emerald, mix(violet, magenta, uFlare * 0.55), smoothstep(0.45, 0.85, vUv.y - waveA * 0.5));
-          col *= 1.0 + uFlare * 0.45;
-          float alpha = clamp((bandA * 0.72 + bandB * 0.48) * curtain * (1.0 + uFlare * 0.75), 0.0, 1.0) * edge * uOpacity;
+          float t = uTime * speed;
+          vec4 cA = curtainLayer(vUv, uCamX * 0.008, 0.20, 0.54, 3.2, 0.18, t, 1.7);
+          vec4 cB = curtainLayer(vUv, uCamX * 0.0045, 0.36, 0.48, 2.5, -0.15, t, 9.4);
+          vec3 col = cA.rgb * cA.a + cB.rgb * cB.a * 0.82;
+          col *= 1.0 + uFlare * 0.58;
+          float sideEdge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
+          float topEdge = smoothstep(1.0, 0.84, vUv.y);
+          float alpha = clamp((cA.a * 0.88 + cB.a * 0.68) * (1.0 + uFlare * 0.65), 0.0, 1.0)
+                      * sideEdge * topEdge * uOpacity * 0.92;
           gl_FragColor = vec4(col, alpha);
           #include <colorspace_fragment>
         }`,
@@ -745,11 +849,12 @@ export class Panorama {
       this.aurora.position.copy(camera.position);
       this.aurora.quaternion.copy(camera.quaternion);
       this.aurora.translateZ(-depth);
-      this.aurora.translateY(height * 0.16);
-      this.aurora.scale.set(height * camera.aspect * 1.15, height * 0.52, 1);
+      this.aurora.translateY(height * 0.26);
+      this.aurora.scale.set(height * camera.aspect * 1.18, height * 0.48, 1);
       this.auroraUniforms.uTime.value = this.reducedMotion ? 0 : t;
       this.auroraUniforms.uOpacity.value = auroraStrength;
       this.auroraUniforms.uFlare.value = this.auroraFlare;
+      this.auroraUniforms.uCamX.value = camera.position.x;
     }
 
     // Dusk & high-altitude starfield (1 draw call, hidden on low quality or daytime).

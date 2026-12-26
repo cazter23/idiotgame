@@ -125,3 +125,22 @@ test('when a boulder absorbs the lightning bolt, the message says boulder instea
     assert.equal(msg.text, expected);
   }
 });
+
+test('recommendedRodHeight clears Gary raised hands and pillar strike emits hazardCounter', () => {
+  const sim = mountain(RIDGE);
+  const s = storm(sim);
+  const rodX = s.def.rodHintX ?? s.x + 65;
+  const h = s.recommendedRodHeight(rodX);
+  assert.ok(h >= 120 && h <= 180, `expected practical rod height, got ${h}`);
+  untilUnder(sim);
+  sim.powers.raiseEarth(rodX, sim.terrain.heightAt(rodX) - h);
+  const events = run(sim, 5, (_s, e) => e.some((x) => x.type === 'lightning'));
+  const bolts = lightning(events);
+  assert.equal(bolts.length, 1);
+  assert.equal((bolts[0] as Extract<SimEvent, { type: 'lightning' }>).hitGary, false);
+  assert.ok(
+    events.some((e) => e.type === 'hazardCounter' && e.hazard === 'storm' && e.power === 'earth' && e.outcome === 'rod'),
+    'expected semantic hazardCounter(storm, earth, rod)',
+  );
+  assert.equal(sim.gary.alive, true);
+});

@@ -9,88 +9,210 @@ import type {
   LevelDef,
   LevelEntry,
   MarmotCameoDef,
-  PlatformDef,
   Pt,
-  ScreeZoneDef,
   SprintTargets,
   StormDef,
   TutorialStepDef,
   WindZoneDef,
 } from '../level';
 
+/** Single source of truth for Mt. Blunder's 5-Act set-piece anchors, pits, checkpoints, and scenery clear-zones. */
+export const blunder = {
+  // Act 1: Ranger Apiary & Runaway Honey Barrel
+  apiary: {
+    standX: 840,
+    fenceX: 980,
+    shedX: 1335,
+  },
+  barrel: {
+    startX: 1660,
+    fenceX: 1830,
+    cratesX: 1970,
+    pineX: 2150,
+    creek: { x1: 2280, x2: 2426, surfaceY: 4350, floorY: 4445 },
+    bumperX: 2560,
+  },
+
+  // Act 2: Seesaw Crag & Rope Suspension Bridge
+  seesaw: {
+    pivotX: 3120,
+    halfSpan: 110,
+    padX: 3205,
+  },
+  bridge: {
+    x1: 3940,
+    x2: 4880,
+    leftTowerX: 3900,
+    rightTowerX: 4920,
+    snapTriggerX: 4935,
+    leftY: 3940,
+    rightY: 3860,
+    floorY: 4420,
+    spireX: 4420,
+    spireHalfW: 50,
+    spireTopY: 4080,
+    planks: 12,
+    goatWakeX: 4120,
+  },
+
+  // Act 3: Lumberyard Dominoes & Cedar Log Flume
+  lumberyard: {
+    craneX: 5815,
+    logPileX: 5860,
+    cookhouseX: 6210,
+  },
+  flume: {
+    startX: 6640,
+    endX: 7960,
+    beamX: 7060,
+    gapX1: 7440,
+    gapX2: 7600,
+    gapFloorY: 4270,
+    startY: 3900,
+    endY: 4240,
+    splashPond: { x1: 7965, x2: 8135, surfaceY: 4256, floorY: 4298 },
+  },
+
+  // Act 4: Gale Gorge & Condemned Fire Lookout Tower
+  lookout: {
+    triggerX: 9580,
+    braceX: 9820,
+    baseX: 9900,
+    height: 410,
+    gorgeX1: 9920,
+    gorgeX2: 10300,
+    gorgeFloorY: 4220,
+    goatSpawnX: 10180,
+  },
+
+  // Act 5: Thunderhead Ridge Stalking Supercell & Summit Weather-Vane
+  supercell: {
+    startX: 10900,
+    endX: 13150,
+    vaneX: 13120,
+    vaneTriggerX: 13065,
+  },
+
+  checkpoints: [2620, 3760, 5100, 6560, 8460, 9560, 10680],
+
+  /** World X spans kept free of background autumn trees/bushes so interactive set-pieces pop cleanly. */
+  clearSpans: [
+    [760, 1380],   // Apiary Yard & Honey Shed
+    [1580, 2600],  // Honey Barrel Chock, Leaning Pine & Creek
+    [2980, 3440],  // Seesaw Crag & Goat #1
+    [3820, 5020],  // Rope Suspension Bridge & Towers
+    [5540, 6380],  // Lumberyard Dominoes, Crane & Cookhouse
+    [6520, 8420],  // Cedar Log Flume Trestle & Splashdown
+    [9660, 10440], // Condemned Fire Lookout & Gorge
+    [12980, 13440], // Summit Weather-Vane & Crown
+  ] as readonly (readonly [number, number])[],
+} as const;
+
 const SPRINT_TARGETS: SprintTargets = {
   seed: 2002,
-  bronzeSeconds: 108,
-  silverSeconds: 84,
-  goldSeconds: 66,
-  deitySeconds: 50,
+  bronzeSeconds: 132,
+  silverSeconds: 105,
+  goldSeconds: 82,
+  deitySeconds: 62,
   splits: [
-    { label: 'Wildlife Reserve', x: 3200 },
-    { label: 'Timber Valley', x: 6400 },
-    { label: 'Thunderhead Ridge', x: 9600 },
-    { label: 'Summit Break', x: 10760 },
+    { label: 'Rope Bridge', x: 3900 },
+    { label: 'Log Flume', x: 6560 },
+    { label: 'Fire Lookout', x: 9620 },
+    { label: 'Thunderhead Ridge', x: 10900 },
   ],
 };
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #002 · PROBATION EXTENDED',
-  brief: 'Gary wandered into a chaotic autumn wildlife reserve of bees, stubborn goats, notched falling trees, and isolated thunderheads. Turn wildlife and falling timber against each other — or turn a charging goat into an uphill express launch.',
-  epilogue: 'Case closed. Gary befriended a dizzy goat, rode a tipping pine tree across the ridge, and is now asking where to buy skis. Heaven HR has pre-approved your overtime.',
+  brief: 'Gary wandered into a condemned autumn timber reserve of apiary bears, barrel hills, a snapping rope bridge, a runaway log flume, a creaking fire lookout, and a stalking thunderhead. Turn timber, wildlife, and lightning against each other.',
+  epilogue: 'Case closed. Gary barrel-rolled an orchard, crossed a snapping rope bridge, surfed a log flume, bridged a gorge with a fire lookout, and rode a thunderbolt to the sun. Heaven HR has approved hazard pay.',
   garyQuote: 'bigger sun!! free bridges!!',
-  hazards: ['Bees', 'Goats', 'Falling Trees', 'Storms'],
+  hazards: ['Bees', 'Goats', 'Log Flume', 'Supercell'],
   loadLines: [
-    'Bribing the bees…',
-    'Notching the autumn pines…',
-    'Negotiating with the goat…',
+    'Bribing the apiary bees…',
+    'Loosening the honey barrel chock…',
+    'Fraying the suspension bridge…',
     'Charging Thunderhead Ridge…',
   ],
 };
 
 const MARMOTS: MarmotCameoDef[] = [
-  { x: 600, z: -2.1, facing: 1, beanie: true, gag: 'honeyHeist' },
-  { x: 4320, z: -2.2, facing: 1, beanie: true, gag: 'sled' },
-  { x: 10840, z: -1.8, facing: 1, beanie: true, gag: 'staticSummit' },
+  { x: 520, z: -2.1, facing: 1, beanie: true, gag: 'honeyHeist' },
+  { x: 6560, z: -2.2, facing: 1, beanie: true, gag: 'sled' },
+  { x: 13480, z: -1.8, facing: 1, beanie: true, gag: 'staticSummit' },
 ];
 
-/** Concise Heaven HR intro memos for Mt. Blunder's chain-reaction ecosystem. */
+/** Concise Heaven HR intro memos for Mt. Blunder's wildlife, contraptions, and storm mechanics. */
 const INTRO_MEMOS: TutorialStepDef[] = [
   {
     id: 'mtb-bees',
-    title: 'Bee Sabotage',
-    desktop: '**Gust a bee swarm** into a bear ahead — or drop **{boulder}{boulderMouse}** on the hive early.',
-    touch: '**Gust a bee swarm** into a bear ahead — or tap **Boulder** on the hive early.',
-    highlight: 'gust',
+    title: 'Ranger Apiary!',
+    desktop: 'Drop **{boulder}{boulderMouse}** on the hive or **Gust** the swarm onto the bear!',
+    touch: 'Tap **Boulder** on the hive or **Gust** the swarm onto the bear!',
+    highlight: 'boulder',
     trigger: { kind: 'range', minX: 480, maxX: 1120 },
     complete: { kind: 'pastX', x: 1080 },
   },
   {
-    id: 'mtb-goats',
-    title: 'Goats & Falling Trees',
-    desktop: 'Block goats with **{earth}**, redirect charges with **Gust**, or fell weakened **trees** onto threats ahead.',
-    touch: 'Block goats with **Earth**, redirect with **Gust**, or fell weakened **trees** onto threats ahead.',
+    id: 'mtb-barrel',
+    title: 'Runaway Barrel!',
+    desktop: 'Smash the leaning pine with **{boulder}{boulderMouse}**, vault it with **{earth}**, or **Gust** back to brake!',
+    touch: 'Smash the leaning pine with **Boulder**, vault it with **Earth**, or **Gust** back to brake!',
     highlight: 'earth',
-    trigger: { kind: 'range', minX: 1760, maxX: 2560 },
-    complete: { kind: 'pastX', x: 2520 },
+    trigger: { kind: 'range', minX: 1500, maxX: 2220 },
+    complete: { kind: 'pastX', x: 2200 },
+  },
+  {
+    id: 'mtb-goats',
+    title: 'Seesaw & Cliff Goats!',
+    desktop: 'Drop **{boulder}{boulderMouse}** on the striped seesaw pad to launch the goat — or block charges with **{earth}**!',
+    touch: 'Tap **Boulder** on the striped seesaw pad to launch the goat — or block charges with **Earth**!',
+    highlight: 'earth',
+    trigger: { kind: 'range', minX: 2880, maxX: 3440 },
+    complete: { kind: 'pastX', x: 3420 },
+  },
+  {
+    id: 'mtb-bridge',
+    title: 'Snapping Rope Bridge!',
+    desktop: 'Block the Bridge King with **{earth}** on the stone spire — or cut the planks under him with **{boulder}{boulderMouse}**!',
+    touch: 'Block the Bridge King with **Earth** on the stone spire — or cut the planks under him with **Boulder**!',
+    highlight: 'earth',
+    trigger: { kind: 'range', minX: 3820, maxX: 4520 },
+    complete: { kind: 'pastX', x: 4500 },
+  },
+  {
+    id: 'mtb-flume',
+    title: 'Cedar Log Flume!',
+    desktop: 'Smash the striped beam with **{boulder}{boulderMouse}**, prop the broken chute with **{earth}**, and **Gust** over the bear!',
+    touch: 'Smash the striped beam with **Boulder**, prop the broken chute with **Earth**, and **Gust** over the bear!',
+    highlight: 'boulder',
+    trigger: { kind: 'range', minX: 6520, maxX: 7360 },
+    complete: { kind: 'pastX', x: 7340 },
+  },
+  {
+    id: 'mtb-lookout',
+    title: 'Condemned Lookout!',
+    desktop: '**Gust right** or drop **{boulder}{boulderMouse}** on the striped brace to tip the tower across the gorge!',
+    touch: '**Gust right** or tap **Boulder** on the striped brace to tip the tower across the gorge!',
+    highlight: 'gust',
+    trigger: { kind: 'range', minX: 9540, maxX: 10120 },
+    complete: { kind: 'pastX', x: 10100 },
   },
   {
     id: 'mtb-lightning',
-    title: 'Thunderhead Conductors',
-    desktop: 'Plant **{earth}** as a lightning rod to zap nearby beasts — or let a bolt drop a weakened tree across a gap!',
-    touch: 'Tap **Earth** as a lightning rod to zap beasts — or let lightning drop a weakened tree across a gap!',
+    title: 'Stalking Supercell!',
+    desktop: 'Plant **{earth}** inside the target ring to catch the bolt, stun the storm, and arc lightning into trees!',
+    touch: 'Tap **Earth** inside the target ring to catch the bolt, stun the storm, and arc lightning into trees!',
     highlight: 'earth',
-    trigger: { kind: 'range', minX: 7580, maxX: 8360 },
-    complete: { kind: 'pastX', x: 8320 },
+    trigger: { kind: 'range', minX: 10860, maxX: 11640 },
+    complete: { kind: 'pastX', x: 11600 },
   },
 ];
 
 export function buildMtBlunderLevel(): LevelDef {
   const surface: Pt[] = [];
-  let x = -400;
-  let y = 4120;
   const at = (nx: number, ny: number) => {
-    x = nx;
-    y = ny;
-    surface.push({ x, y });
+    surface.push({ x: nx, y: ny });
   };
 
   const bears: BearDef[] = [];
@@ -100,131 +222,160 @@ export function buildMtBlunderLevel(): LevelDef {
   const goats: GoatDef[] = [];
   const beehives: BeehiveDef[] = [];
   const fallingTrees: FallingTreeDef[] = [];
-  const screeZones: ScreeZoneDef[] = [];
   const windZones: WindZoneDef[] = [];
-  const platforms: PlatformDef[] = [];
 
   // =========================================================================
-  // BEAT 1: WILDLIFE RESERVE (x = 0 .. 3220)
-  // Irregular rolling autumn hills with clean sightlines for actor-to-actor chains.
+  // ACT 1: RANGER APIARY & RUNAWAY HONEY BARREL (x = 0 .. 2650)
   // =========================================================================
-  surface.push({ x: -400, y: 3420 });
-  at(-400, 4120);
-  at(360, 4120);
+  at(-400, 3600);
+  at(-400, 4400);
+  at(300, 4400);
 
-  // 1) Bee Diversion into Bear (flat meadow shelf so sky boulders land cleanly without rolling back).
-  at(740, 3925);
-  at(1060, 3920);
-  at(1480, 3905);
-  beehives.push({ x: 920 });
-  bears.push({ minX: 1180, maxX: 1380, y: 3890 });
+  // 1A) Ranger Apiary Yard: Beehive #1 -> Fence -> Bear #1 -> Honey Shed.
+  at(520, 4310);
+  at(760, 4270);
+  at(1440, 4260);
+  beehives.push({ x: 860 });
+  bears.push({ minX: 1090, maxX: 1240, y: 4245 });
 
-  // Breathing stretch over a rolling knoll.
-  at(1840, 3775);
-  at(2060, 3765);
-
-  // 2) Goat + Weakened Tree + Bear chain: changing one affects the next!
-  //    - Redirect goat uphill -> launches Gary onto the upper ridge OR rams Tree 1 onto Bear 2.
-  //    - Fell Tree 1 with Boulder or Gust -> knocks Bear 2 out AND creates a bridge/ramp!
-  at(2460, 3745);
-  at(2920, 3695);
-  at(3220, 3580);
-  goats.push({ x: 2190, minX: 2100, maxX: 2270, facing: -1 });
-  fallingTrees.push({ x: 2480, height: 235, leanDir: 1, triggerOnApproach: false });
-  bears.push({ minX: 2650, maxX: 2830, y: 3705 });
+  // 1B) Orchard Crest -> Runaway Honey Barrel Plunge -> Natural Sloped Forest Creek -> CP1.
+  at(1640, 4170);
+  at(1720, 4170);
+  at(2060, 4255);
+  at(2250, 4308);
+  at(2280, 4322);
+  // Sloped U-shaped mountain creek gully (above mountain base, never a deep rectangular basement shaft!)
+  at(2308, 4412);
+  at(2332, 4445);
+  at(2378, 4445);
+  at(2402, 4412);
+  at(2426, 4340);
+  at(2660, 4340);
 
   // =========================================================================
-  // BEAT 2: THE WOODED VALLEY (x = 3220 .. 7480)
-  // One dramatic plunge into a wooded floor + broad sweeping recovery climb!
-  // High launch off the valley crest / Tipping Trunk #2 carries across much of the valley;
-  // missed launches feed naturally into the wooded forest floor with timber shelter.
+  // ACT 2: SEESAW CRAG & ROPE SUSPENSION BRIDGE (x = 2650 .. 5250)
   // =========================================================================
-  // Valley crest + Tipping Trunk #2 (rising seesaw end launches Gary high over the valley!).
-  at(3400, 3560);
-  fallingTrees.push({ x: 3350, height: 220, leanDir: 1, triggerOnApproach: true });
+  // 2A) Seesaw Crag: solid walkable shelf -> Seesaw (3120) -> Goat #1 (3330).
+  at(2940, 4220);
+  at(3480, 4130);
+  goats.push({ x: 3330, minX: 3230, maxX: 3420, facing: -1 });
+  at(3780, 3980);
+  at(3940, 3940);
 
-  // Long dramatic plunge down into the wooded floor (3560 -> 4010 = +450 px plunge!).
-  at(3880, 3810);
-  at(4320, 4010);
-  at(4760, 4010); // Broad wooded valley floor
+  // 2B) Rope Suspension Bridge Canyon (3940..4880) with mid-canyon Earth spire at x = 4420.
+  at(3940, 4420);
+  at(4340, 4420);
+  at(4370, 4080);
+  at(4470, 4080);
+  at(4500, 4420);
+  at(4880, 4420);
+  at(4880, 3860);
+  at(5220, 3850);
+  // Bridge King Goat #2 patrols the far half of the bridge (supported by BlunderRun planks).
+  goats.push({ x: 4680, minX: 4320, maxX: 4830, facing: -1 });
+  windZones.push({ x1: 3960, x2: 4860, dir: -1 });
 
-  // Sweeping recovery climb with fallen timber shelter & Mt. Blunder's ONE finite rockfall sequence.
-  at(5160, 3920);
-  at(5560, 3770);
-  at(6140, 3510);
-  // Natural timber shelter canopy over the lower forest track (blocks rocks, open high route above!).
-  platforms.push({ x1: 5260, x2: 5600, y: 3695, thickness: 18, solid: true, style: 'wood' });
-  fallingTrees.push({ x: 4860, height: 225, leanDir: 1, triggerOnApproach: true });
-  screeZones.push({ x1: 5420, x2: 5980 });
+  // =========================================================================
+  // ACT 3: LUMBERYARD DOMINOES & CEDAR LOG FLUME (x = 5250 .. 8300)
+  // =========================================================================
+  // 3A) Timber Mill: Falling Tree #1 -> Beehive Crane #2 + Log Pile -> Bear #2 -> Cookhouse -> Saw-Pit Chasm.
+  at(5460, 3940);
+  at(6380, 3920);
+  fallingTrees.push({ x: 5560, height: 245, leanDir: -1, triggerOnApproach: true });
+  beehives.push({ x: 5800 });
+  bears.push({ minX: 5950, maxX: 6080, y: 3910 });
+  chasms.push({ x1: 6380, x2: 6520, topY: 3920, floorY: 4240 });
+  at(6380, 4240);
+  at(6520, 4240);
+  at(6520, 3920);
+  at(6590, 3920);
+
+  // 3B) Cedar Log Flume: elevated wooden water trough riding on trestle stilts above sloped creek gully + carved splashdown millpond!
+  at(6640, 3915);
+  at(6740, 3965);
+  at(7430, 4152);
+  at(7465, 4245);
+  at(7495, 4270);
+  at(7545, 4270);
+  at(7575, 4248);
+  at(7610, 4195);
+  at(7920, 4260);
+  at(7965, 4252);
+  at(7995, 4296);
+  at(8085, 4298);
+  at(8125, 4252);
+  at(8155, 4236);
+  at(8520, 4230);
+  beehives.push({ x: 8180 });
+  bears.push({ minX: 8300, maxX: 8420, y: 4220 });
+
+  // =========================================================================
+  // ACT 4: GALE GORGE & CONDEMNED FIRE LOOKOUT (x = 8520 .. 10800)
+  // =========================================================================
+  // 4A) Gale Rockfall: Headwind #2 + finite wind-accelerated boulders (flat Lookout mesa 9560..9920 fits full collapsed tower!).
+  at(8860, 4050);
+  at(9220, 3850);
+  at(9560, 3680);
+  windZones.push({ x1: 8540, x2: 9480, dir: -1 });
   boulderZones.push({
-    fromX: 5080,
-    toX: 6040,
-    spawn: { x: 6100, y: 3460 },
+    fromX: 8580,
+    toX: 9440,
+    spawn: { x: 9520, y: 3620 },
     minGapMs: 4200,
     maxGapMs: 5800,
     maxSpawns: 4,
   });
 
-  // Forest Climb Chain: Beehive #2 + Goat #2 on the sweeping climb out of the valley.
-  at(6560, 3320);
-  at(7040, 3145);
-  at(7480, 2970);
-  beehives.push({ x: 6520 });
-  goats.push({ x: 6860, minX: 6780, maxX: 6960, facing: -1 });
+  // 4B) Condemned Fire Lookout Tower (9900) tipping across Lookout Gorge (9920..10300).
+  at(9920, 3680);
+  at(9920, 4220);
+  at(10300, 4220);
+  at(10300, 3660);
+  at(10800, 3500);
+  // Goat #3 waits on the far ridge past the gorge (and charges onto the fallen lookout roof).
+  goats.push({ x: 10440, minX: 10340, maxX: 10540, facing: -1 });
 
   // =========================================================================
-  // BEAT 3: THUNDERHEAD RIDGE (x = 7480 .. 10760)
-  // Exposed broken ridges, isolated local squalls, lightning conductors,
-  // and a causal climax: redirect a strike to drop Tree #5 across the final break!
+  // ACT 5: THUNDERHEAD RIDGE — STALKING SUPERCELL & WEATHER-VANE (x = 10800 .. 13400)
   // =========================================================================
-  // 1) Lightning Rod Showcase: Storm #1 + Bear #3 with a local wind squall.
-  at(7880, 2810);
-  at(8360, 2790);
-  windZones.push({ x1: 7720, x2: 8320, dir: -1 });
-  storms.push({ x: 8000 });
-  bears.push({ minX: 8110, maxX: 8290, y: 2775 });
+  // 5A) Lightning-Rod Leapfrog: Storm Crag shelf (Storm #1 + Goat #4 + Falling Tree #2).
+  at(11180, 3330);
+  at(11580, 3300);
+  storms.push({ x: 11260 });
+  goats.push({ x: 11405, minX: 11350, maxX: 11460, facing: -1 });
+  fallingTrees.push({ x: 11505, height: 225, leanDir: -1, triggerOnApproach: false });
 
-  // Breathing stretch climbing toward the upper crags.
-  at(8680, 2655);
+  // 5B) Tailwind Crag (walkable 25 deg climb) + Storm #2 + Falling Tree #3 on flat Final Break shelf beside Final Chasm.
+  at(11920, 3140);
+  at(12260, 2980);
+  windZones.push({ x1: 11850, x2: 12200, dir: 1 });
+  at(12500, 2970);
+  storms.push({ x: 12320 });
+  fallingTrees.push({ x: 12468, height: 275, leanDir: 1, triggerOnApproach: false });
+  chasms.push({ x1: 12500, x2: 12720, topY: 2970, floorY: 3350 });
+  at(12500, 3350);
+  at(12720, 3350);
+  at(12720, 2970);
 
-  // 2) Storm + Goat + Weakened Tree combo: multiple player-directed chain outcomes!
-  at(9160, 2510);
-  at(9580, 2360);
-  windZones.push({ x1: 9120, x2: 9560, dir: -1 });
-  storms.push({ x: 8960 });
-  goats.push({ x: 9150, minX: 9070, maxX: 9240, facing: -1 });
-  fallingTrees.push({ x: 9320, height: 225, leanDir: -1, triggerOnApproach: false });
-
-  // 3) Causal Climax: Storm #3 + Weakened Tree #5 beside the final ridge chasm!
-  //    Redirect lightning with an Earth rod (or drop a Boulder / Gust) to drop Tree #5 across the chasm —
-  //    or take a clean aerial launch directly over the break to the Summit Crown!
-  at(9880, 2230);
-  at(10072, 2220);
-  storms.push({ x: 9890 });
-  fallingTrees.push({ x: 10040, height: 275, leanDir: 1, triggerOnApproach: false });
-  chasms.push({ x1: 10072, x2: 10280, topY: 2220, floorY: 2560 });
-  at(10072, 2560);
-  at(10280, 2560);
-  at(10280, 2220);
-
-  // Clean approach to Summit Crown (zero stacked summit timers!).
-  at(10540, 2150);
-  at(10760, 2120);
-  at(11060, 2115);
-  at(11960, 2105);
-  at(11960, 1420);
+  // 5C) Summit Weather-Vane Launch -> Summit Crown (183 m climb).
+  at(13060, 2790);
+  at(13400, 2600);
+  at(13800, 2595);
+  at(14600, 2585);
+  at(14600, 1860);
 
   return {
     id: MT_BLUNDER_LEVEL.id,
     name: MT_BLUNDER_LEVEL.name,
     subtitle: MT_BLUNDER_LEVEL.subtitle,
+    blunder: true,
     visualTheme: 'autumn-storm',
     surface,
-    start: { x: 0, y: 4090 },
-    summitX: 10760,
-    sun: { x: 10940, y: 1740 },
-    biomes: { alpineX: 3300, ridgeX: 7400, blend: 280 },
-    review: { speedSeconds: 150, miracleShrines: 5, maxDeaths: 3 },
+    start: { x: 0, y: 4370 },
+    summitX: 13400,
+    sun: { x: 13580, y: 2220 },
+    biomes: { alpineX: 3800, ridgeX: 10600, blend: 300 },
+    review: { speedSeconds: 155, miracleShrines: 4, maxDeaths: 3 },
     ponds: [],
     bears,
     chasms,
@@ -234,35 +385,34 @@ export function buildMtBlunderLevel(): LevelDef {
     goats,
     beehives,
     iceZones: [],
-    screeZones,
     windZones,
-    platforms,
+    platforms: [],
     signs: [
-      { x: 685, text: 'WILDLIFE RESERVE', subtitle: 'BEES HATE BEARS', clawed: true, width: 2.6, rotZ: 0.06 },
-      { x: 2040, text: 'TIMBER & GOATS', subtitle: 'TIP TREES OR REDIRECT', width: 2.6, rotZ: -0.05 },
-      { x: 3260, text: 'VALLEY CREST', subtitle: 'LAUNCH HIGH OR TAKE FOREST', width: 2.75, rotZ: 0.04 },
-      { x: 5040, text: 'ROCKFALL SHELTER', subtitle: 'FINITE SLIDE AHEAD', width: 2.55, rotZ: -0.05 },
-      { x: 7660, text: 'THUNDERHEAD RIDGE', subtitle: 'USE EARTH AS ROD', snowy: true, width: 2.65, rotZ: 0.05 },
-      { x: 9780, text: 'FINAL BREAK', subtitle: 'DROP TREE OR FLY OVER', snowy: true, width: 2.65, rotZ: -0.04 },
+      { x: 640, text: 'RANGER APIARY', subtitle: 'BEES HATE BEARS', clawed: true, width: 2.7, rotZ: 0.04 },
+      { x: 1520, text: 'CIDER HILL', subtitle: 'BRAKE OR RAMP THE BARREL', width: 2.8, rotZ: -0.04 },
+      { x: 2960, text: 'SEESAW CRAG', subtitle: 'BOULDER THE STRIPED PAD', width: 2.8, rotZ: 0.04 },
+      { x: 3820, text: 'ROPE BRIDGE', subtitle: 'MIND THE BRIDGE KING', width: 2.75, rotZ: -0.05 },
+      { x: 5400, text: 'TIMBER MILL', subtitle: 'FLIP THE PINE OR LOGS', width: 2.75, rotZ: 0.04 },
+      { x: 6535, text: 'CEDAR FLUME', subtitle: 'SMASH BEAM & PROP GAP', width: 2.8, rotZ: -0.04 },
+      { x: 8540, text: 'GALE ROCKFALL', subtitle: 'WINDBREAK + WALL', width: 2.65, rotZ: 0.04 },
+      { x: 9515, text: 'FIRE LOOKOUT', subtitle: 'TIP RIGHT ACROSS GORGE', width: 2.8, rotZ: -0.04 },
+      { x: 10820, text: 'THUNDERHEAD RIDGE', subtitle: 'PLANT LIGHTNING RODS', snowy: true, width: 2.85, rotZ: 0.05 },
+      { x: 12285, text: 'FINAL BREAK', subtitle: 'ARC BOLT OR RIDE WIND', snowy: true, width: 2.75, rotZ: -0.04 },
     ],
     props: [
-      { kind: 'incidentBoard', x: 140 },
-      { kind: 'crate', x: 740, stumpX: 685 },
-      { kind: 'clawedPost', x: 1560 },
-      { kind: 'bentSign', x: 1960 },
-      { kind: 'snappedTrunk', x: 3060 },
-      { kind: 'cairn', x: 3390, tone: 0x8a7e78 },
-      { kind: 'flattenedCamp', x: 4540 },
-      { kind: 'oldShrine', x: 6340 },
-      { kind: 'singedGear', x: 7800 },
-      { kind: 'cairn', x: 8660, tone: 0x9aa4b2 },
-      { kind: 'snappedTrunk', x: 9660 },
-      { kind: 'cairn', x: 10660, tone: 0xa8b2c2 },
+      { kind: 'incidentBoard', x: 145 },
+      { kind: 'cairn', x: 2720, tone: 0x8a7e78 },
+      { kind: 'bentSign', x: 3640 },
+      { kind: 'cairn', x: 5260, tone: 0x8a7e78 },
+      { kind: 'oldShrine', x: 8480 },
+      { kind: 'cairn', x: 9430, tone: 0x9aa4b2 },
+      { kind: 'singedGear', x: 10720 },
+      { kind: 'cairn', x: 11800, tone: 0xa2acb8 },
+      { kind: 'cairn', x: 13260, tone: 0xa8b2c2 },
     ],
     midground: {
-      towerX: 5900,
-      cableCar: { x1: 4200, x2: 8600 },
-      cabinX: 6400,
+      cableCar: { x1: 5250, x2: 8400 },
+      cabinX: 5150,
     },
     tutorialSteps: INTRO_MEMOS,
     caseFile: CASE_FILE,
@@ -274,10 +424,10 @@ export function buildMtBlunderLevel(): LevelDef {
 export const MT_BLUNDER_LEVEL: LevelEntry = {
   id: 'mt-blunder',
   name: 'Mt. Blunder',
-  subtitle: 'A chaotic autumn ecosystem of interacting wildlife, falling trees, valley launches, and thunderhead chains.',
+  subtitle: 'A wild autumn timber reserve of apiary bears, runaway honey barrels, snapping rope bridges, log flumes, and a stalking thunderhead.',
   posterTheme: 'storm',
-  altitudeM: 205,
-  meta: 'Autumn Ecosystem · Chain Reactions',
+  altitudeM: 183,
+  meta: 'Autumn Timber · Set-Piece Chaos',
   danger: 3,
   caseFile: CASE_FILE,
   sprint: SPRINT_TARGETS,

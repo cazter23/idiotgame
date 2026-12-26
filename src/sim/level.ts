@@ -1,4 +1,5 @@
 // Mountain definitions and registry. Each mountain is one continuous surface, walked left to right (uphill = smaller y).
+import { MT_AUDACITY_LEVEL } from './levels/mt-audacity';
 import { MT_BLUNDER_LEVEL } from './levels/mt-blunder';
 import { MT_MIRAGE_LEVEL } from './levels/mt-mirage';
 import { MT_SIZZLE_LEVEL } from './levels/mt-sizzle';
@@ -29,6 +30,8 @@ export interface ChasmDef {
   x2: number;
   topY: number;
   floorY: number;
+  /** Optional width (px) of a localized center drop-board panel that opens when Gary commits to the coin dive. */
+  dropPanelWidth?: number;
 }
 
 export interface BoulderZoneDef {
@@ -40,6 +43,16 @@ export interface BoulderZoneDef {
   maxGapMs: number;
   /** Optional finite boulder count per pass before giving a passage window (defaults to BOULDERS.defaultMaxSpawns). */
   maxSpawns?: number;
+  /** Optional delay before the first boulder spawns on entry (defaults to BOULDERS.firstDelayMs). */
+  firstDelayMs?: number;
+  /** Optional initial downhill launch speed (defaults to BOULDERS.rollSpeed). */
+  rollSpeed?: number;
+}
+
+/** Loose-gravel runout pocket that visibly slows and settles rolling boulders so they crumble instead of rolling back across earlier encounters. */
+export interface BoulderCatchDef {
+  x1: number;
+  x2: number;
 }
 
 export interface SnowballZoneDef {
@@ -169,9 +182,12 @@ export interface CrumbleBridgeDef {
   collapseMs?: number;
   /** Optional rebuild delay after collapse in ms (defaults to BRIDGE.rebuildMs). */
   rebuildMs?: number;
+  /** Visual material theme (defaults to 'basalt'). */
+  style?: 'basalt' | 'alpine';
 }
 
-export type PlatformStyle = 'sandstone' | 'wood' | 'ice' | 'basalt';
+export type PlatformStyle = 'sandstone' | 'wood' | 'ice' | 'basalt' | 'celestial';
+export type PlatformRole = 'lookout' | 'quarry';
 
 /** Static elevated High-Road ledge (one-way jump-through by default, or solid when `solid: true`). */
 export interface PlatformDef {
@@ -182,9 +198,11 @@ export interface PlatformDef {
   thickness?: number;
   solid?: boolean;
   style?: PlatformStyle;
+  /** Optional structural dressing cue distinguishing authored high-road identities (e.g. picnic lookout vs quarry trestle). */
+  role?: PlatformRole;
 }
 
-export type MovingPlatformStyle = 'counterweight' | 'gondola' | 'basalt';
+export type MovingPlatformStyle = 'counterweight' | 'gondola' | 'basalt' | 'cloudLift';
 
 /** Oscillating or weight-triggered solid platform slab (Counterweight Stone Elevator, Ski-Lift Gondola, Basalt Ferry). */
 export interface MovingPlatformDef {
@@ -308,6 +326,59 @@ export interface FallingTreeDef {
 export interface StormDef {
   /** Where the storm cloud hangs (it's STORM.cloudHeight above the ground here). */
   x: number;
+  /** Optional teaching lightning-rod placement patch x (within strikeRange) for a subtle height guide. */
+  rodHintX?: number;
+}
+
+export interface RubberStampDef {
+  x: number;
+  groundY?: number;
+  width?: number;
+  hoverHeight?: number;
+  periodMs?: number;
+  telegraphMs?: number;
+  phaseOffsetMs?: number;
+  label?: string;
+}
+
+export interface SoulTubeDef {
+  x: number;
+  intakeY?: number;
+  diverter?: Pt;
+  rejectExit: Pt;
+  rejectVel?: Pt;
+  rejectCtrl?: Pt;
+  expressExit: Pt;
+  expressVel?: Pt;
+  expressCtrl?: Pt;
+}
+
+export interface HallMonitorDef {
+  minX: number;
+  maxX: number;
+  y?: number;
+  speed?: number;
+  facing?: 1 | -1;
+}
+
+export interface StarlightDomeDef {
+  x: number;
+  y: number;
+  radius?: number;
+  gravityScale?: number;
+  driftVx?: number;
+  driftVy?: number;
+}
+
+export interface SunFlareDef {
+  x: number;
+  groundY?: number;
+  height?: number;
+  halfWidth?: number;
+  periodMs?: number;
+  telegraphMs?: number;
+  activeMs?: number;
+  phaseOffsetMs?: number;
 }
 
 export interface IceZoneDef {
@@ -322,7 +393,7 @@ export interface WindZoneDef {
   dir?: -1 | 1;
 }
 
-export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora' | 'volcanic-jungle' | 'desert-mirage';
+export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora' | 'volcanic-jungle' | 'desert-mirage' | 'celestial';
 
 export type GameMode = 'casual' | 'sprint';
 
@@ -428,7 +499,12 @@ export type SceneryPropDef =
   | { kind: 'hieroglyphTablet'; x: number }
   | { kind: 'sphinxMarmot'; x: number }
   | { kind: 'crackedHourglass'; x: number }
-  | { kind: 'desertPyramid'; x: number };
+  | { kind: 'desertPyramid'; x: number }
+  | { kind: 'goldenArch'; x: number }
+  | { kind: 'floatingDesk'; x: number }
+  | { kind: 'velvetPost'; x: number }
+  | { kind: 'hrCloudBoard'; x: number }
+  | { kind: 'sunPorch'; x: number };
 
 /** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
 export interface CaseFileDef {
@@ -462,6 +538,9 @@ export const MARMOT_GAGS = [
   'sunHat',
   'sandCastle',
   'obeliskCheer',
+  'cloudClipboard',
+  'zeroGFloat',
+  'finalePanel',
 ] as const;
 
 export type MarmotGag = (typeof MARMOT_GAGS)[number];
@@ -483,6 +562,8 @@ export interface MarmotCameoDef {
 /** Optional distant midground landmarks tucked on the back ridge spur. */
 export interface MidgroundDef {
   waterfallX?: number;
+  /** 'meadow' softens the spillway into terraced grassy banks + plunge pool; defaults to 'cliff'. */
+  waterfallStyle?: 'meadow' | 'cliff';
   towerX?: number;
   /** A distant silhouetted cable car line spanning between two valley ridges. */
   cableCar?: { x1: number; x2: number };
@@ -492,12 +573,24 @@ export interface MidgroundDef {
 
 export type TutorialPower = PowerKind;
 
+export type HazardCounterOutcome = 'block' | 'ricochet' | 'smash' | 'bullseye' | 'spook' | 'scatter' | 'rod';
+
 export type TutorialTrigger =
   | { kind: 'range'; minX: number; maxX: number }
   | { kind: 'shrine' };
 
 export type TutorialComplete =
   | { kind: 'power'; power: TutorialPower }
+  | {
+      kind: 'counter';
+      hazard: string;
+      power?: TutorialPower;
+      outcomes?: readonly HazardCounterOutcome[];
+      ackDesktop?: string;
+      ackTouch?: string;
+      doneDesktop?: string;
+      doneTouch?: string;
+    }
   | { kind: 'pastX'; x: number }
   | { kind: 'timer'; ms: number };
 
@@ -523,6 +616,8 @@ export interface TutorialStepDef {
 }
 
 export interface LevelDef {
+  readonly sunny?: boolean;
+  readonly blunder?: boolean;
   readonly resort?: boolean;
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
@@ -542,6 +637,7 @@ export interface LevelDef {
   bears: BearDef[];
   chasms: ChasmDef[];
   boulderZones: BoulderZoneDef[];
+  boulderCatches?: BoulderCatchDef[];
   snowballZones?: SnowballZoneDef[];
   snowballPatches?: SnowballPatchDef[];
   avalanches?: AvalancheDef[];
@@ -562,6 +658,11 @@ export interface LevelDef {
   dustDevils?: DustDevilDef[];
   quicksands?: QuicksandDef[];
   storms: StormDef[];
+  rubberStamps?: RubberStampDef[];
+  soulTubes?: SoulTubeDef[];
+  hallMonitors?: HallMonitorDef[];
+  starlightDomes?: StarlightDomeDef[];
+  sunFlares?: SunFlareDef[];
   fallingTrees?: FallingTreeDef[];
   goats?: GoatDef[];
   beehives?: BeehiveDef[];
@@ -582,7 +683,7 @@ export interface LevelDef {
   sprint?: SprintTargets;
 }
 
-export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier', 'volcano', 'desert'] as const;
+export const MOUNTAIN_POSTER_THEMES = ['sunny', 'storm', 'glacier', 'volcano', 'desert', 'celestial'] as const;
 export type MountainPosterTheme = (typeof MOUNTAIN_POSTER_THEMES)[number];
 
 export interface LevelEntry {
@@ -613,6 +714,7 @@ export const LEVELS: readonly LevelEntry[] = [
   MT_WIPEOUT_LEVEL,
   MT_SIZZLE_LEVEL,
   MT_MIRAGE_LEVEL,
+  MT_AUDACITY_LEVEL,
 ];
 export const DEFAULT_LEVEL_ID = TUTORIAL_LEVEL.id;
 

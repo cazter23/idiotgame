@@ -1,8 +1,8 @@
 import * as THREE from 'three';
 import type { Chasm } from '../../sim/hazards';
 import { BACK_Z, FRONT_Z, toX, toY } from '../coords';
-import { part, toon } from '../materials';
-import { COLORS, makeCoin } from '../models';
+import { part, toon, toonVertexColors } from '../materials';
+import { COLORS, makeCoin, makeRock } from '../models';
 import type { HazardView } from './view';
 
 /** Visual height lift (three.js units) above Chasm.coin so the shiny lure clears foreground spikes and the bottom HUD. */
@@ -31,7 +31,7 @@ function makeCragRib(side: -1 | 1, width: number, height: number, depth: number,
 }
 
 export const CHASM_VIEW: HazardView<Chasm> = {
-  build(c, _sim, { group, decor, onDispose }) {
+  build(c, sim, { group, decor, onDispose }) {
     const d = c.def;
     const x1 = toX(d.x1);
     const x2 = toX(d.x2);
@@ -39,23 +39,73 @@ export const CHASM_VIEW: HazardView<Chasm> = {
     const midX = (x1 + x2) / 2;
     const top = toY(d.topY);
     const floor = toY(d.floorY);
-    const pitH = top - floor - 0.04;
+    // Camera sits at (camY + 4, z = 25) looking through the bridge at z = 0, so its sightline hits BACK_Z (-7)
+    // at y ≈ top - 1.12. Keep the cavern backdrop and rear crag ribs below that line so no dark box peeks behind the handrail.
+    const pitH = Math.max(0.5, top - floor - 1.18);
+    const backRibH = Math.max(0.5, top - floor - 1.08);
+    const midRibH = Math.max(0.5, top - floor - 0.92);
 
-    // Deeper cavern backdrop so the layered crags and golden coin read clearly.
-    const backGeo = new THREE.PlaneGeometry(width, pitH);
-    const back = new THREE.Mesh(backGeo, toon(0x171211));
+    // Vertically shaded cavern backdrop tucked cleanly below the camera's bridge sightline.
+    const backGeo = new THREE.PlaneGeometry(width, pitH, 1, 6);
+    const bPos = backGeo.attributes.position;
+    const bCols = new Float32Array(bPos.count * 3);
+    const cTop = new THREE.Color(0x362d2a);
+    const cMid = new THREE.Color(0x211b19);
+    const cBot = new THREE.Color(0x130f0e);
+    const cOut = new THREE.Color();
+    for (let i = 0; i < bPos.count; i++) {
+      const t = THREE.MathUtils.clamp((bPos.getY(i) + pitH * 0.5) / Math.max(0.1, pitH), 0, 1);
+      if (t < 0.55) cOut.copy(cBot).lerp(cMid, t / 0.55);
+      else cOut.copy(cMid).lerp(cTop, (t - 0.55) / 0.45);
+      bCols.set([cOut.r, cOut.g, cOut.b], i * 3);
+    }
+    backGeo.setAttribute('color', new THREE.BufferAttribute(bCols, 3));
+    const backMat = toonVertexColors();
+    const back = new THREE.Mesh(backGeo, backMat);
     back.position.set(midX, floor + pitH / 2, BACK_Z + 0.02);
-    group.add(back);
-    onDispose(() => backGeo.dispose());
+    // Sloped dark roof apron connecting rear cavern wall to underside of bridge planks:
+    // strictly below the camera's bridge sightline from above, while sealing out sky/star bleed when viewed from the pit.
+    const apronZ0 = BACK_Z + 0.02;
+    const apronZ1 = -1.15;
+    const apronY0 = floor + pitH;
+    const apronY1 = top - 0.22;
+    const apronDepth = Math.hypot(apronZ1 - apronZ0, apronY1 - apronY0);
+    const apronGeo = new THREE.PlaneGeometry(width + 0.06, apronDepth);
+    const apronMat = toon(0x1f1918, { side: THREE.DoubleSide });
+    const apron = new THREE.Mesh(apronGeo, apronMat);
+    apron.position.set(midX, (apronY0 + apronY1) * 0.5, (apronZ0 + apronZ1) * 0.5);
+    apron.rotation.x = Math.PI / 2 - Math.atan2(apronY1 - apronY0, apronZ1 - apronZ0);
+    group.add(back, apron);
+    onDispose(() => {
+      backGeo.dispose();
+      backMat.dispose();
+      apronGeo.dispose();
+      apronMat.dispose();
+    });
+
+    // Craggy rim stones flanking the chasm shoulders to soften the vertical cutaway edge.
+    const rimStyle = { outline: 0.014, castShadow: false };
+    const rimStones: [number, number, number, number][] = [
+      [x1 - 0.12, top - 0.28, FRONT_Z - 0.25, 0.38],
+      [x1 - 0.08, top - 1.05, FRONT_Z - 0.42, 0.34],
+      [x2 + 0.12, top - 0.32, FRONT_Z - 0.25, 0.4],
+      [x2 + 0.08, top - 1.12, FRONT_Z - 0.42, 0.33],
+    ];
+    rimStones.forEach(([rx, ry, rz, sc], idx) => {
+      const rock = makeRock(sc, false, idx + 4, 0x5c524a, rimStyle);
+      rock.position.set(rx, ry, rz);
+      rock.rotation.set(0.15, idx * 1.6, idx < 2 ? -0.18 : 0.18);
+      decor.add(rock);
+    });
 
     // Two layered rocky crag wall ribs framing the left and right walls while leaving the centre dark.
-    const leftBack = makeCragRib(1, 1.55, pitH, 0.55, 0x2b2422, 1.2);
+    const leftBack = makeCragRib(1, 1.55, backRibH, 0.55, 0x2b2422, 1.2);
     leftBack.position.set(x1, floor, BACK_Z + 0.45);
-    const rightBack = makeCragRib(-1, 1.5, pitH, 0.55, 0x2b2422, 2.7);
+    const rightBack = makeCragRib(-1, 1.5, backRibH, 0.55, 0x2b2422, 2.7);
     rightBack.position.set(x2, floor, BACK_Z + 0.45);
-    const leftMid = makeCragRib(1, 1.05, pitH * 0.94, 0.5, 0x39312e, 4.1);
+    const leftMid = makeCragRib(1, 1.05, midRibH, 0.5, 0x39312e, 4.1);
     leftMid.position.set(x1, floor, BACK_Z + 1.05);
-    const rightMid = makeCragRib(-1, 0.98, pitH * 0.92, 0.5, 0x39312e, 5.4);
+    const rightMid = makeCragRib(-1, 0.98, midRibH, 0.5, 0x39312e, 5.4);
     rightMid.position.set(x2, floor, BACK_Z + 1.05);
     decor.add(leftBack, rightBack, leftMid, rightMid);
 
@@ -136,15 +186,22 @@ export const CHASM_VIEW: HazardView<Chasm> = {
     bootUpper.rotation.z = -0.65;
     decor.add(crate, bootUpper);
 
-    // Broken splintered beam jutting from the left wall underneath the bridge.
-    const stub = part(new THREE.BoxGeometry(1.15, 0.15, 0.26), 0x6f4b2b, { outline: 0.014, castShadow: false });
-    stub.position.set(x1 + 0.46, top - 1.35, -1.0);
-    stub.rotation.z = -0.26;
+    // Broken splintered beam jutting from the left wall underneath the bridge (tucked closer on Sunny Foothills).
+    const stub = part(
+      new THREE.BoxGeometry(sim.level.sunny ? 0.62 : 1.15, 0.15, 0.26),
+      0x6f4b2b,
+      { outline: 0.014, castShadow: false },
+    );
+    stub.position.set(sim.level.sunny ? x1 + 0.22 : x1 + 0.46, top - 1.35, -1.0);
+    stub.rotation.z = sim.level.sunny ? -0.62 : -0.26;
     decor.add(stub);
 
     // Rope bridge: alternating plank tones, posts, catenary ropes, and vertical suspension cords.
+    // When the chasm has a localized center drop-board panel, leave that narrow gap for the hinged dynamic boards in follow().
+    const panelHalfW = c.hasDropPanel ? (c.panelWidth / 40) * 0.5 : 0;
     const plankGeo = new THREE.BoxGeometry(0.34, 0.12, 2.0);
     for (let x = x1 + 0.2, idx = 0; x < x2; x += 0.4, idx++) {
+      if (panelHalfW > 0 && Math.abs(x - midX) < panelHalfW - 0.05) continue;
       const p = part(plankGeo, idx % 2 ? 0x9c6b3c : 0x865930, { outline: 0.015 });
       p.position.set(x, top - 0.08, 0);
       p.rotation.z = Math.sin(x * 13) * 0.05;
@@ -184,22 +241,62 @@ export const CHASM_VIEW: HazardView<Chasm> = {
     }
   },
 
-  // The shiny coin down on the spikes, spinning and glinting.
+  // The shiny coin down on the spikes, plus optional hinged center drop-board leaves driven by sim state.
   follow(c) {
+    const root = new THREE.Group();
     const coin = makeCoin();
     coin.position.set(toX(c.coin.x), toY(c.coin.y) + COIN_LIFT, 0.35);
+    root.add(coin);
     const disc = coin.getObjectByName('coinDisc');
     const glint = coin.getObjectByName('glint');
+
+    let leftLeaf: THREE.Group | null = null;
+    let rightLeaf: THREE.Group | null = null;
+    const disposables: Array<{ dispose(): void }> = [];
+    if (c.hasDropPanel) {
+      const midX = toX(c.midX);
+      const top = toY(c.def.topY);
+      const halfW = (c.panelWidth / 40) * 0.5;
+      const leafGeo = new THREE.BoxGeometry(halfW * 0.94, 0.13, 1.98);
+      disposables.push(leafGeo);
+
+      leftLeaf = new THREE.Group();
+      leftLeaf.position.set(midX - halfW, top - 0.08, 0);
+      const leftMesh = part(leafGeo, 0xb07c48, { outline: 0.015 });
+      leftMesh.position.x = halfW * 0.5;
+      leftLeaf.add(leftMesh);
+
+      rightLeaf = new THREE.Group();
+      rightLeaf.position.set(midX + halfW, top - 0.08, 0);
+      const rightMesh = part(leafGeo, 0xa26f3e, { outline: 0.015 });
+      rightMesh.position.x = -halfW * 0.5;
+      rightLeaf.add(rightMesh);
+
+      root.add(leftLeaf, rightLeaf);
+    }
+
     return {
-      object: coin,
-      update(_sim, _dt, t) {
+      object: root,
+      update(sim, _dt, t) {
         mistClock.value = t;
+        coin.visible = c.alluring(sim.now);
         if (disc) disc.rotation.y = t * 2.8;
         if (glint) {
           glint.rotation.z = t * 1.6;
-          glint.scale.setScalar(0.95 + Math.sin(t * 5) * 0.2);
+          const base = sim.level.sunny ? 0.5 : 0.95;
+          glint.scale.setScalar(base + Math.sin(t * 5) * (sim.level.sunny ? 0.14 : 0.2));
         }
         coin.position.y = toY(c.coin.y) + COIN_LIFT + Math.sin(t * 3) * 0.12;
+        if (leftLeaf && rightLeaf) {
+          const open = c.panelOpenFraction;
+          const eased = 1 - (1 - open) * (1 - open);
+          const swing = eased * 1.28;
+          leftLeaf.rotation.z = -swing;
+          rightLeaf.rotation.z = swing;
+        }
+      },
+      dispose() {
+        for (const d of disposables) d.dispose();
       },
     };
   },

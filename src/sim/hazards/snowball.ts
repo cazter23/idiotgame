@@ -113,7 +113,7 @@ export class GrowingSnowball implements Hazard {
   }
 
   noticeSteering(): NoticeSteering {
-    return { mode: 'slow', speedFactor: 0.55 };
+    return { mode: 'stop' };
   }
 
   gusted(_now: number, strength: number) {

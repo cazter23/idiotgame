@@ -39,7 +39,7 @@ import type { SimEvent, SynergyKind } from '../src/sim/sim';
 import { CareerStore, CAREER_STORAGE_KEY } from '../src/ui/career-store';
 import { withFakeDom } from './fake-dom';
 
-const LEVEL_IDS = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'] as const;
+const LEVEL_IDS = ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage', 'mt-audacity'] as const;
 const DEATHS: readonly DeathKind[] = [
   'drowned',
   'mauled',
@@ -56,6 +56,8 @@ const DEATHS: readonly DeathKind[] = [
   'quicksunk',
   'scorched',
   'gonged',
+  'stamped',
+  'flared',
 ];
 const SYNERGIES: readonly SynergyKind[] = [
   'bullseye',
@@ -77,6 +79,10 @@ const SYNERGIES: readonly SynergyKind[] = [
   'slipstream',
   'dustSurf',
   'eclipse',
+  'paperJam',
+  'expressMail',
+  'haloHop',
+  'sunscreen',
 ];
 
 function win(patch: Partial<ClimbWinSnapshot> = {}): ClimbWinSnapshot {
@@ -104,11 +110,11 @@ function has(ids: readonly CitationId[], id: CitationId) {
   return ids.includes(id);
 }
 
-test('registries expose 14 skins, 5 Divine FX themes, 8 Shrine Monuments, and 25 Citations', () => {
+test('registries expose 14 skins, 5 Divine FX themes, 8 Shrine Monuments, and 27 Citations', () => {
   assert.equal(GARY_SKINS.length, 14);
   assert.equal(DIVINE_FX_THEMES.length, 5);
   assert.equal(SHRINE_MONUMENTS.length, 8);
-  assert.equal(CITATIONS.length, 25);
+  assert.equal(CITATIONS.length, 27);
 
   assert.equal(GARY_SKINS[0].id, 'classic');
   assert.equal(GARY_SKINS[0].price, 0);
@@ -140,6 +146,7 @@ test('each mountain summit unlocks only its progression Citation and pays stars'
     ['mt-wipeout', 'wipeout-legend'],
     ['mt-sizzle', 'sizzle-survivor'],
     ['mt-mirage', 'mirage-survivor'],
+    ['mt-audacity', 'audacity-survivor'],
   ] as const) {
     const result = applyClimbWin(emptyCareerState(), win({ levelId }));
     assert.ok(has(result.newlyUnlocked, id));
@@ -163,6 +170,7 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
     'mt-wipeout': { medal: 'bronze' as const },
     'mt-sizzle': { medal: 'bronze' as const },
     'mt-mirage': { medal: 'bronze' as const },
+    'mt-audacity': { medal: 'bronze' as const },
   };
   const rBronze = applyClimbWin(emptyCareerState(), win({ sprintRecords: allBronze }));
   assert.ok(has(rBronze.newlyUnlocked, 'bronze-sprinter'));
@@ -183,6 +191,7 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
     'mt-wipeout': { medal: 'gold' as const },
     'mt-sizzle': { medal: 'gold' as const },
     'mt-mirage': { medal: 'gold' as const },
+    'mt-audacity': { medal: 'gold' as const },
   };
   const rGold = applyClimbWin(emptyCareerState(), win({ sprintRecords: allGold }));
   assert.ok(has(rGold.newlyUnlocked, 'gold-standard'));
@@ -197,6 +206,7 @@ test('Sprint prestige Citations distinguish bronze-sprinter, gold-standard, silv
     'mt-wipeout': { medal: 'deity' as const },
     'mt-sizzle': { medal: 'deity' as const },
     'mt-mirage': { medal: 'deity' as const },
+    'mt-audacity': { medal: 'deity' as const },
   };
   const rDeity = applyClimbWin(emptyCareerState(), win({ sprintRecords: allDeity }));
   assert.ok(has(rDeity.newlyUnlocked, 'sunset-legend'));

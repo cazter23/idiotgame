@@ -126,7 +126,8 @@ export class Ragdoll {
     this.kind = o.kind;
     this.bornAt = o.now;
     this.ignoreUntil = o.now + (o.ignoreMs ?? 0);
-    this.baseMask = 0xffffffff & ~CAT.gary & ~(o.ignoreBridge ? CAT.bridge : 0);
+    // One-way jump-through decks should never act as solid ceilings when a bear or goat swats Gary upward.
+    this.baseMask = 0xffffffff & ~CAT.gary & ~CAT.oneWay & ~(o.ignoreBridge ? CAT.bridge : 0);
     const f = this.facing;
     const pose: Pose = { neck: 0, shL: -0.3, elL: -0.4, shR: 0.4, elR: -0.3, hipL: -0.25, knL: 0.3, hipR: 0.2, knR: 0.2, ...o.pose };
     // Poses are authored for facing right; mirror them for facing left.

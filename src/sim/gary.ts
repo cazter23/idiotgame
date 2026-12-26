@@ -25,7 +25,9 @@ export type DeathKind =
   | 'chomped'
   | 'quicksunk'
   | 'scorched'
-  | 'gonged';
+  | 'gonged'
+  | 'stamped'
+  | 'flared';
 
 /** Semantic cue attached to a speech bubble so audio never reverse-matches rendered dialogue text. */
 export type SpeechCue =
@@ -116,6 +118,8 @@ export class Gary {
   inSolarBeam = false;
   /** 0..1 brief heat sizzle exposure in a Solar Prism beam; dies 'scorched' at 1. */
   solarHeat = 0;
+  /** True while floating inside an active Zero-G Starlight Dome this tick. */
+  inZeroG = false;
   /** True while chased by an active bee swarm: sprints blindly uphill into whatever is ahead. */
   panicking = false;
   /** True while tucked aerodynamically down a steep slope or off a ski lip. */
@@ -503,6 +507,7 @@ export class Gary {
     this.inWater = false;
     this.inQuicksand = false;
     this.inSolarBeam = false;
+    this.inZeroG = false;
     this.engaging = false;
     this.panicking = false;
     this.act = 'none';
@@ -640,13 +645,16 @@ export class Gary {
           break;
         }
         const lp = t.lurePoint();
-        // If Gary already zoomed cleanly past the hazard during a moving notice, drop it without stalling.
-        if (lp.x < this.x - 65 && !t.threatens?.(this)) {
+        // If Gary already zoomed cleanly past or soared high above the hazard during notice, drop it without stalling.
+        if (
+          (lp.x < this.x - 65 && !t.threatens?.(this)) ||
+          (!grounded && this.predictRelevance(false, t) === 'glance')
+        ) {
           this.target = null;
           this.setState('wander', now);
           break;
         }
-        const nsteer = t.noticeSteering?.(this, now) ?? { mode: 'keepMoving' as const, speedFactor: 0.78 };
+        const nsteer = t.noticeSteering?.(this, now) ?? { mode: 'stop' as const };
         this.act = nsteer.act ?? 'none';
         const baseWalk = GARY.walkSpeed * this.zealSpeedFactor(now);
         const fastCarry = this.isSurfing(now) || this.body.velocity.x > GARY.walkSpeed * 2.1;
@@ -681,7 +689,7 @@ export class Gary {
         const lp = t.lurePoint();
         const dx = lp.x - this.x;
         const dist = Math.hypot(dx, lp.y - this.y);
-        if (dist > t.lureRadius * 1.7) {
+        if (dist > t.lureRadius * 1.7 || (this.x - lp.x > GARY.obsessBehindDropPx && !t.threatens?.(this))) {
           this.loseInterest(now, this.line(LINES.far), 3000, 'far');
           break;
         }
@@ -754,7 +762,10 @@ export class Gary {
 
   private walk(dir: number, speed: number) {
     this.facing = dir;
-    this.drive = dir * speed;
+    const windMult = dir > 0 && this.state === 'wander' && !this.onIce && !this.inWater && !this.inQuicksand
+      ? this.windStrideFactor
+      : 1;
+    this.drive = dir * speed * windMult;
   }
 
   /** Called right before each physics step: accelerates toward target speed while preserving downhill & launch momentum. */
@@ -890,14 +901,21 @@ export class Gary {
    */
   private predictRelevance(grounded: boolean, h: Hazard): 'engage' | 'glance' {
     const lp = h.lurePoint();
-    // Moving projectiles (boulders, snowballs, lava bombs) or overhead storms/pendulums/prisms remain engaging.
-    if (h.kind === 'boulder' || h.kind === 'snowball' || h.kind === 'lavaBomb' || h.kind === 'storm') {
+    // Overhead storms always remain engaging regardless of elevation.
+    if (h.kind === 'storm') {
       return 'engage';
     }
     const clearY = GARY.airGlanceClearY;
-    // Grounded high road (e.g. bridge/aqueduct) far above a low-route hazard.
-    if (grounded && this.y < lp.y - clearY * 1.15 && this.body.velocity.x > GARY.walkSpeed * 0.7) {
-      return 'glance';
+    const isProjectile = h.kind === 'boulder' || h.kind === 'snowball' || h.kind === 'lavaBomb';
+    // Grounded high road (e.g. lookout/trestle/aqueduct) far above a low-route hazard or rolling rock below.
+    if (grounded && this.body.velocity.x >= -0.25) {
+      const clearance = isProjectile ? clearY * 1.25 : clearY * 1.15;
+      if (this.y < lp.y - clearance) {
+        return 'glance';
+      }
+    }
+    if (isProjectile) {
+      return 'engage';
     }
     if (!grounded && this.body.velocity.x > 1.8 && this.y < lp.y - clearY * 0.75) {
       // Simulate clean ballistic path for up to ~1.05s to see where Gary actually lands.
@@ -1046,6 +1064,7 @@ export class Gary {
     this.quicksandSink = 0;
     this.inSolarBeam = false;
     this.solarHeat = 0;
+    this.inZeroG = false;
     this.lastForwardGustAt = -1e9;
     this.target = null;
     this.drive = null;
@@ -1139,6 +1158,7 @@ export class Gary {
     this.quicksandSink = 0;
     this.inSolarBeam = false;
     this.solarHeat = 0;
+    this.inZeroG = false;
     this.lastForwardGustAt = -1e9;
     this.phaseBridgeUntil = 0;
     this.waterGraceUntil = 0;

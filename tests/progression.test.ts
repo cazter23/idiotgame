@@ -225,29 +225,42 @@ test('sequential Case File campaign (R0 → R4) unlocks mountains, powers, Sprin
   assert.equal(isPowerUnlocked(state, 'chrono'), true);
   assert.deepEqual(state.claimedRanks, [1, 2, 3, 4]);
 
-  // Case #005: R4 → R5 (+90★, 1.50×), Temporal Auditor, unlocks mt-mirage Sprint.
+  // Case #005: R4 → R5 (+90★, 1.50×), Temporal Auditor, unlocks mt-audacity & mt-mirage Sprint.
   const r5 = applyClimbWin(state, winSnapshot({ levelId: 'mt-mirage' }));
   state = r5.state;
   assert.equal(r5.promotions.length, 1);
   assert.equal(r5.promotions[0].rank.rank, 5);
   assert.equal(r5.promotions[0].rank.title, 'Temporal Auditor');
   assert.equal(r5.promotions[0].bonusStars, 90);
-  assert.equal(r5.promotions[0].unlockedLevelId, null);
+  assert.equal(r5.promotions[0].unlockedLevelId, 'mt-audacity');
   assert.equal(r5.promotions[0].unlockedSprintLevelId, 'mt-mirage');
   assert.equal(computeCareerRank(state).payGradeMultiplier, 1.5);
+  assert.equal(isLevelUnlocked(state, 'mt-audacity'), true);
   assert.deepEqual(state.claimedRanks, [1, 2, 3, 4, 5]);
+
+  // Case #006: R5 → R6 (+110★, 1.60×), Celestial Executive, unlocks mt-audacity Sprint.
+  const r6 = applyClimbWin(state, winSnapshot({ levelId: 'mt-audacity' }));
+  state = r6.state;
+  assert.equal(r6.promotions.length, 1);
+  assert.equal(r6.promotions[0].rank.rank, 6);
+  assert.equal(r6.promotions[0].rank.title, 'Celestial Executive');
+  assert.equal(r6.promotions[0].bonusStars, 110);
+  assert.equal(r6.promotions[0].unlockedLevelId, null);
+  assert.equal(r6.promotions[0].unlockedSprintLevelId, 'mt-audacity');
+  assert.equal(computeCareerRank(state).payGradeMultiplier, 1.6);
+  assert.deepEqual(state.claimedRanks, [1, 2, 3, 4, 5, 6]);
 });
 
-test('endgame ranks (R6 → R8) enforce strict sequential advancement and cascade cleanly without double-paying', () => {
-  // Even with 23 Citations at R0, rank MUST remain R0 until Cases #001–#005 are cleared sequentially.
-  const all23Citations: CitationId[] = CITATIONS.slice(0, 23).map((c) => c.id);
+test('endgame ranks (R7 → R9) enforce strict sequential advancement and cascade cleanly without double-paying', () => {
+  // Even with 25 Citations at R0, rank MUST remain R0 until Cases #001–#006 are cleared sequentially.
+  const all25Citations: CitationId[] = CITATIONS.slice(0, 25).map((c) => c.id);
   let state = {
     ...emptyCareerState(),
-    unlockedCitations: all23Citations,
+    unlockedCitations: all25Citations,
   };
   assert.equal(computeCareerRank(state).rank, 0);
 
-  // Clear R1, R2, R3, R4 one by one — cannot skip to R6 yet.
+  // Clear R1–R5 one by one — cannot skip to R7 yet.
   state = applyClimbWin(state, winSnapshot({ levelId: 'tutorial' })).state;
   assert.equal(computeCareerRank(state).rank, 1);
   state = applyClimbWin(state, winSnapshot({ levelId: 'mt-blunder' })).state;
@@ -256,34 +269,36 @@ test('endgame ranks (R6 → R8) enforce strict sequential advancement and cascad
   assert.equal(computeCareerRank(state).rank, 3);
   state = applyClimbWin(state, winSnapshot({ levelId: 'mt-sizzle' })).state;
   assert.equal(computeCareerRank(state).rank, 4);
+  state = applyClimbWin(state, winSnapshot({ levelId: 'mt-mirage' })).state;
+  assert.equal(computeCareerRank(state).rank, 5);
 
-  // Clearing Case #005 cascades R4 → R5 → R6 → R7 → R8 and pays all 4 promotion bonuses once.
+  // Clearing Case #006 cascades R5 → R6 → R7 → R8 → R9 and pays all 4 promotion bonuses once.
   const starsBefore = state.goldStars;
-  const cascade = applyClimbWin(state, winSnapshot({ levelId: 'mt-mirage' }));
+  const cascade = applyClimbWin(state, winSnapshot({ levelId: 'mt-audacity' }));
   assert.deepEqual(
     cascade.promotions.map((p) => p.rank.rank),
-    [5, 6, 7, 8],
+    [6, 7, 8, 9],
   );
-  const expectedPromoSum = 90 + 110 + 140 + 200;
+  const expectedPromoSum = 110 + 125 + 150 + 220;
   assert.equal(
     cascade.promotions.reduce((sum, p) => sum + p.bonusStars, 0),
     expectedPromoSum,
   );
   assert.equal(cascade.state.goldStars, starsBefore + cascade.payout.total + expectedPromoSum);
-  assert.deepEqual(cascade.state.claimedRanks, [1, 2, 3, 4, 5, 6, 7, 8]);
-  assert.equal(computeCareerRank(cascade.state).rank, 8);
-  assert.equal(computeCareerRank(cascade.state).payGradeMultiplier, 1.85);
+  assert.deepEqual(cascade.state.claimedRanks, [1, 2, 3, 4, 5, 6, 7, 8, 9]);
+  assert.equal(computeCareerRank(cascade.state).rank, 9);
+  assert.equal(computeCareerRank(cascade.state).payGradeMultiplier, 1.95);
   assert.equal(getNextRankProgress(cascade.state), null);
 
-  // Repeat climb at R8 awards zero new promotions (never double-pays).
-  const repeat = applyClimbWin(cascade.state, winSnapshot({ levelId: 'mt-mirage' }));
+  // Repeat climb at R9 awards zero new promotions (never double-pays).
+  const repeat = applyClimbWin(cascade.state, winSnapshot({ levelId: 'mt-audacity' }));
   assert.equal(repeat.promotions.length, 0);
 
-  // Sprint medal pathway also unlocks R6, R7, R8 independently of Citations.
+  // Sprint medal pathway also unlocks R7, R8, R9 independently of Citations.
   let sprintCareer = {
     ...emptyCareerState(),
     campaignClears: [...CAMPAIGN_ORDER],
-    claimedRanks: [1, 2, 3, 4, 5],
+    claimedRanks: [1, 2, 3, 4, 5, 6],
   };
   const bronzeAll: SprintRecordsSnapshot = {
     tutorial: { medal: 'bronze' },
@@ -291,13 +306,14 @@ test('endgame ranks (R6 → R8) enforce strict sequential advancement and cascad
     'mt-wipeout': { medal: 'bronze' },
     'mt-sizzle': { medal: 'gold' },
     'mt-mirage': { medal: 'bronze' },
+    'mt-audacity': { medal: 'bronze' },
   };
-  assert.equal(computeCareerRank(sprintCareer, bronzeAll, ALL_LEVEL_IDS).rank, 6);
-  assert.equal(computeCareerRank(sprintCareer, bronzeAll, ALL_LEVEL_IDS).payGradeMultiplier, 1.6);
-  const nextForR7 = getNextRankProgress(sprintCareer, bronzeAll, ALL_LEVEL_IDS);
-  assert.ok(nextForR7);
-  assert.equal(nextForR7.nextRank.rank, 7);
-  assert.match(nextForR7.requirement, /1 \/ 5 Gold Sprint medals/);
+  assert.equal(computeCareerRank(sprintCareer, bronzeAll, ALL_LEVEL_IDS).rank, 7);
+  assert.equal(computeCareerRank(sprintCareer, bronzeAll, ALL_LEVEL_IDS).payGradeMultiplier, 1.7);
+  const nextForR8 = getNextRankProgress(sprintCareer, bronzeAll, ALL_LEVEL_IDS);
+  assert.ok(nextForR8);
+  assert.equal(nextForR8.nextRank.rank, 8);
+  assert.match(nextForR8.requirement, /1 \/ 6 Gold Sprint medals/);
 
   const goldAll: SprintRecordsSnapshot = {
     tutorial: { medal: 'gold' },
@@ -305,9 +321,10 @@ test('endgame ranks (R6 → R8) enforce strict sequential advancement and cascad
     'mt-wipeout': { medal: 'deity' },
     'mt-sizzle': { medal: 'gold' },
     'mt-mirage': { medal: 'gold' },
+    'mt-audacity': { medal: 'gold' },
   };
-  assert.equal(computeCareerRank(sprintCareer, goldAll, ALL_LEVEL_IDS).rank, 7);
-  assert.equal(computeCareerRank(sprintCareer, goldAll, ALL_LEVEL_IDS).payGradeMultiplier, 1.7);
+  assert.equal(computeCareerRank(sprintCareer, goldAll, ALL_LEVEL_IDS).rank, 8);
+  assert.equal(computeCareerRank(sprintCareer, goldAll, ALL_LEVEL_IDS).payGradeMultiplier, 1.8);
 
   const deityAll: SprintRecordsSnapshot = {
     tutorial: { medal: 'deity' },
@@ -315,11 +332,12 @@ test('endgame ranks (R6 → R8) enforce strict sequential advancement and cascad
     'mt-wipeout': { medal: 'deity' },
     'mt-sizzle': { medal: 'deity' },
     'mt-mirage': { medal: 'deity' },
+    'mt-audacity': { medal: 'deity' },
   };
-  const r8Sprint = applyClimbWin(
+  const r9Sprint = applyClimbWin(
     sprintCareer,
     winSnapshot({
-      levelId: 'mt-mirage',
+      levelId: 'mt-audacity',
       mode: 'sprint',
       officialSprint: true,
       sprintRecords: deityAll,
@@ -327,17 +345,31 @@ test('endgame ranks (R6 → R8) enforce strict sequential advancement and cascad
     }),
   );
   assert.deepEqual(
-    r8Sprint.promotions.map((p) => p.rank.rank),
-    [6, 7, 8],
+    r9Sprint.promotions.map((p) => p.rank.rank),
+    [7, 8, 9],
   );
-  // Pre-climb rank was R5 (1.50×), so this climb's payout uses 1.50× rather than jumping retroactively to 1.85×.
-  assert.ok(r8Sprint.payout.items.some((item) => item.label === 'Pay Grade ×1.50'));
-  // Subsequent climb now uses R8 (1.85×).
-  const nextAtR8 = computeClimbStarPayout(
-    r8Sprint.state,
+  // Pre-climb rank was R6 (1.60×), so this climb's payout uses 1.60× rather than jumping retroactively to 1.95×.
+  assert.ok(r9Sprint.payout.items.some((item) => item.label === 'Pay Grade ×1.60'));
+  // Subsequent climb now uses R9 (1.95×).
+  const nextAtR9 = computeClimbStarPayout(
+    r9Sprint.state,
     winSnapshot({ levelId: 'tutorial', mode: 'casual', sprintRecords: deityAll }),
   );
-  assert.ok(nextAtR8.items.some((item) => item.label === 'Pay Grade ×1.85'));
+  assert.ok(nextAtR9.items.some((item) => item.label === 'Pay Grade ×1.95'));
+
+  // Legacy 9-rank save (pre-Mt. Audacity) cleanly remaps claimedRanks [6, 7, 8] -> [7, 8, 9].
+  const legacy9 = parseCareerState(
+    JSON.stringify({
+      version: 2,
+      v2Migrated: true,
+      progressionMigrated: true,
+      mirageRankMigrated: true,
+      campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'],
+      claimedRanks: [1, 2, 3, 4, 5, 6, 7, 8],
+    }),
+  );
+  assert.equal(legacy9.audacityRankMigrated, true);
+  assert.deepEqual(legacy9.claimedRanks, [1, 2, 3, 4, 5, 7, 8, 9]);
 });
 
 test('Shift Reviews and Pay-Grade multiplier scale repeat stipends only (never First Clear, Medals, Citations, or Promotion Bonuses)', () => {
@@ -617,10 +649,10 @@ test('UI gating: Title badge, locked mountains/powers/Sprint, Run Summary Promot
     assert.equal(allByClass(ladder, 'hr-ladder-step').length, HR_RANKS.length);
     wardrobe.close();
 
-    // 5. Debug unlockAll() unlocks R8 + all content; reset() restores R0 and immediately re-clamps LevelsView.
+    // 5. Debug unlockAll() unlocks R9 + all content; reset() restores R0 and immediately re-clamps LevelsView.
     career.unlockAll();
-    assert.equal(career.rank.rank, 8);
-    assert.match(titleBadge.innerHTML, /RANK 8 · CHIEF MIRACLE OFFICER/);
+    assert.equal(career.rank.rank, 9);
+    assert.match(titleBadge.innerHTML, /RANK 9 · CHIEF MIRACLE OFFICER/);
     assert.equal(byData(levels, 'loadoutPower', 'tether')!.disabled, false);
     assert.equal(byData(levels, 'loadoutPower', 'chrono')!.disabled, false);
 
@@ -738,7 +770,7 @@ test('one-time Nimbus and Tether HUD hints trigger once per unlocked power and p
 test('review-diff regressions: locked Challenges CTA, clearRecords rank sync, locked Locker preview anim gate, and CSS wrapping/hidden rules', async () => {
   const dom = installFakeDom();
   try {
-    // 1. Seed R5 + all-Gold Sprint medals (R7), verify clearRecords drops Sprint rank cleanly on CareerStore & Title badge.
+    // 1. Seed R6 + all-Gold Sprint medals (R8), verify clearRecords drops Sprint rank cleanly on CareerStore & Title badge.
     localStorage.setItem(
       CAREER_STORAGE_KEY,
       JSON.stringify({
@@ -746,19 +778,21 @@ test('review-diff regressions: locked Challenges CTA, clearRecords rank sync, lo
         v2Migrated: true,
         progressionMigrated: true,
         mirageRankMigrated: true,
+        audacityRankMigrated: true,
         campaignClears: [...CAMPAIGN_ORDER],
-        claimedRanks: [1, 2, 3, 4, 5, 6, 7],
+        claimedRanks: [1, 2, 3, 4, 5, 6, 7, 8],
       }),
     );
-    const { SPRINT_BESTS_KEY } = await import('../src/ui/run-records');
+    const { SPRINT_BESTS_KEY, courseRevision } = await import('../src/ui/run-records');
     localStorage.setItem(
       SPRINT_BESTS_KEY,
       JSON.stringify({
         tutorial: { fastestMs: 40_000, medal: 'gold', peakZeal: 1, featherLandings: 2 },
         'mt-blunder': { fastestMs: 120_000, medal: 'gold', peakZeal: 1, featherLandings: 2 },
-        'mt-wipeout': { fastestMs: 120_000, medal: 'gold', peakZeal: 1, featherLandings: 2 },
+        'mt-wipeout': { fastestMs: 120_000, medal: 'gold', peakZeal: 1, featherLandings: 2, courseRevision: courseRevision('mt-wipeout') },
         'mt-sizzle': { fastestMs: 120_000, medal: 'gold', peakZeal: 1, featherLandings: 2 },
         'mt-mirage': { fastestMs: 120_000, medal: 'gold', peakZeal: 1, featherLandings: 2 },
+        'mt-audacity': { fastestMs: 70_000, medal: 'gold', peakZeal: 1, featherLandings: 2 },
       }),
     );
 
@@ -785,12 +819,12 @@ test('review-diff regressions: locked Challenges CTA, clearRecords rank sync, lo
     );
 
     const titleBadge = byClass(container, 'title-rank-badge')!;
-    assert.equal(career.rank.rank, 7);
-    assert.match(titleBadge.innerHTML, /RANK 7 · ARCHANGEL OF LOGISTICS/);
+    assert.equal(career.rank.rank, 8);
+    assert.match(titleBadge.innerHTML, /RANK 8 · ARCHANGEL OF LOGISTICS/);
 
     pause.clearRecords();
-    assert.equal(career.rank.rank, 5);
-    assert.match(titleBadge.innerHTML, /RANK 5 · TEMPORAL AUDITOR/);
+    assert.equal(career.rank.rank, 6);
+    assert.match(titleBadge.innerHTML, /RANK 6 · CELESTIAL EXECUTIVE/);
 
     // 2. Reset back to R0, inspect a locked mountain, open Challenges -> Start button must be disabled & labeled Locked.
     career.reset();

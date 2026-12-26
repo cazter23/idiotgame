@@ -40,10 +40,16 @@ const BEAR_GEO = {
   claw: new THREE.ConeGeometry(0.026, 0.075, 6),
 };
 
-const BEAR_PALETTES = {
+export type BearVariant = 'meadow' | 'alpine' | 'polar';
+
+const BEAR_PALETTES: Record<
+  BearVariant,
+  { coat: number; belly: number; snout: number; earInner: number; brow: number; claw: number }
+> = {
   meadow: { coat: 0x8b522c, belly: 0xc99662, snout: 0xdcb27e, earInner: 0xd99b7c, brow: 0x4b2916, claw: 0xf4ecd8 },
   alpine: { coat: 0x736358, belly: 0xb6a492, snout: 0xc9b8a4, earInner: 0xb88b7d, brow: 0x3b312b, claw: 0xf4ecd8 },
-} as const;
+  polar:  { coat: 0xf0f5fb, belly: 0xd4e2f0, snout: 0xe3ecf5, earInner: 0xd4b6be, brow: 0x2c3b52, claw: 0x2c3b52 },
+};
 
 interface BearBaked {
   body: BakedPart[];
@@ -52,9 +58,9 @@ interface BearBaked {
   leg: BakedPart[];
 }
 
-const bearBakedCache: { meadow?: BearBaked; alpine?: BearBaked } = {};
+const bearBakedCache: Partial<Record<BearVariant, BearBaked>> = {};
 
-function buildBearBody(alpine: boolean, pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+function buildBearBody(variant: BearVariant, pal: BearPalette): THREE.Group {
   // Rigid body parts (torso first so body.children[0] keeps the coat material).
   const bodySrc = new THREE.Group();
   const torso = craftPart(BEAR_GEO.torso, pal.coat, 'fur', { outline: 0.032 });
@@ -77,7 +83,7 @@ function buildBearBody(alpine: boolean, pal: (typeof BEAR_PALETTES)['meadow' | '
   hump.position.set(0.26, 0.34, 0);
   bodySrc.add(hump);
 
-  if (alpine) {
+  if (variant === 'alpine') {
     // Frost-dusted shoulder tuft distinguishes the high-mountain grizzly at a glance.
     const frost = craftPart(BEAR_GEO.hump, 0xdde5ec, 'fur', { outline: false });
     frost.scale.set(0.92, 0.36, 0.72);
@@ -91,7 +97,9 @@ function buildBearBody(alpine: boolean, pal: (typeof BEAR_PALETTES)['meadow' | '
   return bodySrc;
 }
 
-function buildBearHead(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+type BearPalette = (typeof BEAR_PALETTES)['meadow'];
+
+function buildBearHead(pal: BearPalette): THREE.Group {
   // Rigid head parts (skull, ears, cheeks, snout, nose, upper teeth).
   const headSrc = new THREE.Group();
   const skull = craftPart(BEAR_GEO.head, pal.coat, 'fur', { outline: 0.026 });
@@ -135,7 +143,7 @@ function buildBearHead(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.
   return headSrc;
 }
 
-function buildBearJaw(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+function buildBearJaw(pal: BearPalette): THREE.Group {
   // Rigid jaw parts.
   const jawSrc = new THREE.Group();
   const chin = craftPart(BEAR_GEO.chin, pal.snout, 'fur', { outline: 0.02 });
@@ -153,7 +161,7 @@ function buildBearJaw(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.G
   return jawSrc;
 }
 
-function buildBearLeg(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.Group {
+function buildBearLeg(pal: BearPalette): THREE.Group {
   // Rigid leg template (reused across all 4 leg pivots).
   const legSrc = new THREE.Group();
   const leg = craftPart(BEAR_GEO.leg, pal.coat, 'fur', { outline: 0.026 });
@@ -171,26 +179,26 @@ function buildBearLeg(pal: (typeof BEAR_PALETTES)['meadow' | 'alpine']): THREE.G
   return legSrc;
 }
 
-function getBearBaked(alpine: boolean): BearBaked {
-  const key = alpine ? 'alpine' : 'meadow';
-  const existing = bearBakedCache[key];
+function getBearBaked(variant: BearVariant): BearBaked {
+  const existing = bearBakedCache[variant];
   if (existing) return existing;
 
-  const pal = BEAR_PALETTES[key];
+  const pal = BEAR_PALETTES[variant];
   const baked: BearBaked = {
-    body: bakeRigidGroup(buildBearBody(alpine, pal)),
+    body: bakeRigidGroup(buildBearBody(variant, pal)),
     head: bakeRigidGroup(buildBearHead(pal)),
     jaw: bakeRigidGroup(buildBearJaw(pal)),
     leg: bakeRigidGroup(buildBearLeg(pal)),
   };
-  bearBakedCache[key] = baked;
+  bearBakedCache[variant] = baked;
   return baked;
 }
 
 /** A chunky sculpted storybook bear, built facing +x. Body size matches the 74x44 px physics box. */
-export function makeBear(alpine = false): BearRig {
-  const pal = alpine ? BEAR_PALETTES.alpine : BEAR_PALETTES.meadow;
-  const baked = getBearBaked(alpine);
+export function makeBear(variant: boolean | BearVariant = false): BearRig {
+  const key: BearVariant = typeof variant === 'string' ? variant : variant ? 'alpine' : 'meadow';
+  const pal = BEAR_PALETTES[key];
+  const baked = getBearBaked(key);
   const root = new THREE.Group();
   const body = new THREE.Group();
   root.add(body);
@@ -794,6 +802,53 @@ export const MARMOT_GAG_BUILDERS: Record<MarmotGag, (ctx: MarmotGagParts) => THR
     slab(flag, 0xffc83a, 0.12, 0.32, 0, 0.22, 0.12, 0.018);
     arms[1].add(flag);
     return obelisk;
+  },
+  cloudClipboard({ root, arms, oval, slab }) {
+    // Mt. Audacity 1 (base staircase): sitting on a tiny cloud puff holding an HR clipboard!
+    const cloud = new THREE.Group();
+    oval(cloud, 0xffffff, 0, 0.02, 0, 0.42, 0.16, 0.32);
+    oval(cloud, 0xf2f7ff, -0.22, 0.06, 0.04, 0.22, 0.12, 0.22, false);
+    oval(cloud, 0xf2f7ff, 0.22, 0.06, 0.04, 0.22, 0.12, 0.22, false);
+    root.add(cloud);
+
+    const board = new THREE.Group();
+    board.position.set(0, -0.34, 0.1);
+    slab(board, 0xd49b46, 0, 0.08, 0, 0.22, 0.28, 0.03);
+    slab(board, 0xfffdf5, 0, 0.08, 0.02, 0.18, 0.22, 0.02, false);
+    arms[0].add(board);
+    return cloud;
+  },
+  zeroGFloat({ root, head, oval }) {
+    // Mt. Audacity 2 (Weightlessness Annex): tiny golden halo ring & translucent bubble!
+    const bubble = new THREE.Group();
+    const ring = new THREE.Mesh(
+      new THREE.TorusGeometry(0.16, 0.025, 8, 18),
+      new THREE.MeshBasicMaterial({ color: 0xffe46b }),
+    );
+    ring.rotation.x = Math.PI / 2;
+    ring.position.set(0, 0.26, 0);
+    head.add(ring);
+    oval(bubble, 0x8ef2ff, 0.38, 0.42, 0.05, 0.12, 0.12, 0.12);
+    oval(bubble, 0xffe47a, -0.34, 0.56, 0.04, 0.09, 0.09, 0.09);
+    root.add(bubble);
+    return bubble;
+  },
+  finalePanel({ root, arms, slab, oval }) {
+    // Mt. Audacity 3 (summit All-Star Marmot panel): gilded 10/10 judge desk + golden trophy!
+    const desk = new THREE.Group();
+    desk.position.set(0, 0, 0.36);
+    slab(desk, 0xfaf7ef, 0, 0.22, 0, 0.96, 0.44, 0.28);
+    slab(desk, 0xf2c952, 0, 0.45, 0, 1.02, 0.07, 0.32);
+    oval(desk, 0xffe46b, -0.34, 0.58, 0, 0.12, 0.14, 0.12);
+    oval(desk, 0xffe46b, 0.34, 0.58, 0, 0.12, 0.14, 0.12);
+    root.add(desk);
+
+    const card = new THREE.Group();
+    card.position.set(0, -0.34, 0.08);
+    slab(card, 0xfffdf5, 0, 0.2, 0, 0.28, 0.22, 0.025);
+    slab(card, 0xe63946, 0, 0.2, 0.02, 0.18, 0.08, 0.015, false);
+    arms[1].add(card);
+    return desk;
   },
 };
 

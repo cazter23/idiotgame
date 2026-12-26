@@ -143,9 +143,9 @@ export const GARY = {
   /** How long he stays dizzy after a gust knocks him about. [0, 3000] */
   dazedMs: 700,
   /** A gust that changes his speed by more than this makes him dizzy. [0, 10] */
-  gustDazeSpeed: 3,
+  gustDazeSpeed: 3.5,
   /** A gust stronger than this scrambles his brain: he forgets what he was obsessed with. [0, 14] */
-  gustScrambleSpeed: 6,
+  gustScrambleSpeed: 4.2,
   /** After a brain-scrambling gust, how long he ignores what he was chasing. [0, 10000] */
   scrambleIgnoreMs: 2500,
   /** How long Gary's boots yield to a gust before digging back in, in ms. [0, 800] */
@@ -173,9 +173,9 @@ export const GARY = {
   /** After thanking you for a gust or a pillar, he won't thank you again for this long. [0, 10000] */
   reactGapMs: 3000,
   /** How fast Gary accelerates up to his normal walking speed on ground. [0.05, 1] */
-  groundAccel: 0.22,
+  groundAccel: 0.3,
   /** Fraction of excess forward speed lost each tick on flat normal ground. [0.005, 0.15] */
-  excessDrag: 0.022,
+  excessDrag: 0.024,
   /** Extra uphill speed resistance per tick when carrying momentum up a steep slope. [0, 0.15] */
   uphillDrag: 0.045,
   /** Downhill gravity boost per tick when running or tucking down a slope. [0, 0.25] */
@@ -212,6 +212,8 @@ export const WIND = {
   boulderForce: 0.0012,
   /** How far downwind an Earth pillar shelters Gary from alpine crosswinds. [50, 300] */
   windbreakRange: 150,
+  /** Fraction of dry-ground walking speed resisted or boosted by alpine crosswinds when unsheltered. [0, 0.6] */
+  dryGroundDrag: 0.34,
 };
 
 export const POND = {
@@ -233,6 +235,10 @@ export const POND = {
   swimFactor: 0.8,
   /** After a gust, water drag pauses this long so the gust can actually pull him out. [0, 2000] */
   gustGraceMs: 450,
+  /** Horizontal speed above which Gary skims across the pond surface instead of sinking. [2, 12] */
+  skimSpeed: 5.2,
+  /** Lighter horizontal drag per tick while skimming across the top of a pond. [0.9, 1] */
+  skimDragX: 0.985,
 };
 
 export const BEAR = {
@@ -303,6 +309,8 @@ export const GOAT = {
   boostVy: 10.2,
   /** Moderate gust strength that redirects a winding-up goat's charge direction without dazing it. [1.0, 6] */
   gustRedirectStrength: 1.8,
+  /** Strongest forward gust that still redirects an alert/charging goat uphill instead of dazing it. [4, 14] */
+  gustRedirectMaxStrength: 10,
 };
 
 export const TREE = {
@@ -315,13 +323,17 @@ export const TREE = {
   /** Duration of the physical rotational sweep as the trunk falls, in ms. [400, 1400] */
   fallMs: 760,
   /** Distance from the stump at which Gary triggers an approach-triggered weakened tree. [120, 420] */
-  triggerRadius: 270,
+  triggerRadius: 165,
   /** Gust strength needed during the groaning telegraph to flip the tree's fall direction. [1.5, 8] */
   gustFlipStrength: 3.0,
   /** Horizontal launch speed when the rising seesaw end of a tipping tree catapults Gary uphill. [4, 14] */
   seesawVx: 7.8,
   /** Upward launch speed when the rising seesaw end of a tipping tree catapults Gary uphill. [5, 16] */
   seesawVy: 11.2,
+  /** Faith refunded when an Earth pillar catches and props a falling tree into a safe ramp. [0, 30] */
+  propFaithRefund: 12,
+  /** How long Gary keeps Hyped sprint speed after launching off an Earth-propped timber ramp, in ms. [0, 5000] */
+  propHypedMs: 2200,
 };
 
 export const BEEHIVE = {
@@ -349,6 +361,10 @@ export const BEEHIVE = {
   gustScatter: 4.5,
   /** How far a sky boulder's landing knocks down a hanging beehive early. [30, 300] */
   boulderKnockRadius: 150,
+  /** Minimum bee-panic sprint duration (ms) before a Bee Sabotage gust awards turbo hyped carryover. [200, 2500] */
+  turboMinPanicMs: 700,
+  /** How long Gary keeps hyped speed carryover after surfing bee panic into a Bee Sabotage, in ms. [500, 5000] */
+  turboHypedMs: 2200,
 };
 
 export const CHASM = {
@@ -360,6 +376,8 @@ export const CHASM = {
   phaseMs: 700,
   /** Spikes kill him when he gets this close to the pit floor. [0, 40] */
   spikeDepth: 16,
+  /** How long a Sky Boulder dropped over the chasm buries the shiny coin so Gary ignores it. [2000, 16000] */
+  coinBuryMs: 8500,
 };
 
 export const BOULDERS = {
@@ -397,6 +415,8 @@ export const BOULDERS = {
   crumbleMs: 1500,
   /** Default finite number of boulders a slope spawns per encounter pass so slow players get a passage window. [1, 15] */
   defaultMaxSpawns: 5,
+  /** Per-tick horizontal velocity multiplier inside a gravel rock-catch pocket so spent boulders roll to a stop and crumble. [0.7, 0.99] */
+  catchDrag: 0.88,
 };
 
 export const SNOWBALL = {
@@ -458,7 +478,7 @@ export const SNOWBALL = {
 
 export const AVALANCHE = {
   /** Ridge cracking warning duration before the avalanche front releases, in ms (must stay >= 1200). [1200, 3000] */
-  telegraphMs: 1500,
+  telegraphMs: 1950,
   /** Base horizontal flow speed of the avalanche front along gentle snow, in px/tick. [1.5, 8] */
   baseSpeed: 3.6,
   /** Extra flow speed gained on steep downhill slopes, in px/tick. [0, 6] */
@@ -729,6 +749,93 @@ export const QUICKSAND = {
   relicPopHypedMs: 2200,
 };
 
+export const RUBBER_STAMP = {
+  /** Full stamp cycle period between slams, in ms. [2800, 10000] */
+  periodMs: 5200,
+  /** Pulsing floor target telegraph before a Cosmic Rubber Stamp slams down, in ms (must stay >= 1200). [1200, 3200] */
+  telegraphMs: 1380,
+  /** How long a Cosmic Rubber Stamp rests down on the marble floor before retracting, in ms. [400, 2600] */
+  downMs: 1150,
+  /** How long an Earth-propped Cosmic Rubber Stamp stays jammed open, in ms. [1500, 6500] */
+  jamMs: 3600,
+  /** Default walkable/crushing width of a Cosmic Rubber Stamp head, in px. [60, 180] */
+  headWidth: 112,
+  /** Default vertical hover clearance above the marble deck, in px. [120, 320] */
+  hoverHeight: 195,
+  /** How close Gary has to be to spot the bright red DENIED floor target. [100, 600] */
+  lureRadius: 310,
+  /** Distance from the target zone where Gary counts as in danger (for shrines). [40, 240] */
+  dangerDistance: 120,
+};
+
+export const SOUL_TUBE = {
+  /** How long Gary clings to the brass rim before getting slurped into the Pneumatic Soul-Tube, in ms (>= 1200). [1200, 3000] */
+  clingMs: 1420,
+  /** Animated travel time while Gary zips through the translucent glass sky-pipe, in ms. [350, 1600] */
+  zipMs: 680,
+  /** Suction intake capture radius around the brass mouth, in px. [32, 110] */
+  intakeRadius: 56,
+  /** How long the Brass Diverter stays flipped to EXPRESS UP after a Boulder or Gust hit, in ms. [3000, 16000] */
+  diverterHoldMs: 9500,
+  /** Launch speed when fired out the EXPRESS UP nozzle (px/tick). [6, 18] */
+  expressSpeed: 12.6,
+  /** Launch speed when ejected out the REJECT nozzle (px/tick). [5, 16] */
+  rejectSpeed: 9.8,
+  /** How close Gary has to be to spot the gleaming brass suction intake. [100, 600] */
+  lureRadius: 300,
+  /** Distance from the intake where Gary counts as in danger. [40, 240] */
+  dangerDistance: 115,
+};
+
+export const HALL_MONITOR = {
+  /** Default patrol hover speed of a Winged Hall Monitor, in px/tick. [0.4, 3.5] */
+  patrolSpeed: 1.15,
+  /** Whistle + velvet-rope windup telegraph before evicting Gary, in ms (>= 1200). [1200, 3000] */
+  whistleMs: 1360,
+  /** How long a Boulder-bonked or pillar-stunned Hall Monitor spins its halo dizzy, in ms. [1200, 7000] */
+  dazeMs: 3200,
+  /** Horizontal eviction punt speed applied to Gary (backwards), in px/tick. [4, 16] */
+  puntVx: 8.6,
+  /** Upward eviction punt speed applied to Gary, in px/tick. [4, 15] */
+  puntVy: 8.2,
+  /** Hover collision radius of the cherub-bouncer, in px. [20, 48] */
+  radius: 28,
+  /** How close Gary has to be to trot toward the winged bouncer for a high-five. [100, 600] */
+  lureRadius: 320,
+  /** Distance from the Hall Monitor where Gary counts as in danger. [40, 240] */
+  dangerDistance: 130,
+};
+
+export const STARLIGHT_DOME = {
+  /** Fraction of normal gravity felt inside a Zero-G Starlight Dome (0.16 = dreamy 16% gravity). [0.05, 0.5] */
+  gravityScale: 0.16,
+  /** Gentle horizontal velocity damping per tick inside the Zero-G dome. [0.95, 1] */
+  airDrag: 0.992,
+  /** Gentle upward/sideways buoyancy speed cap inside Zero-G, in px/tick. [4, 16] */
+  maxFloatSpeed: 10.5,
+  /** Default dome radius in px. [120, 360] */
+  radius: 210,
+  /** How close Gary has to be to marvel at the floating starry dome. [120, 600] */
+  lureRadius: 320,
+};
+
+export const SUN_FLARE = {
+  /** Default full cycle period of a Nervous Sun Flare, in ms. [2800, 10000] */
+  periodMs: 5400,
+  /** Rising golden floor-sigil shimmer telegraph before the flare erupts, in ms (>= 1200). [1200, 3200] */
+  telegraphMs: 1450,
+  /** Sustained active flare duration, in ms. [800, 3200] */
+  activeMs: 1550,
+  /** Half-width of the vertical solar flare column, in px. [16, 60] */
+  halfWidth: 32,
+  /** Brief sizzle grace inside an unshielded flare before scorching Gary, in ms. [150, 800] */
+  scorchMs: 280,
+  /** How close Gary has to be to spot the warm glowing floor sigil. [100, 600] */
+  lureRadius: 310,
+  /** Distance from the flare column where Gary counts as in danger. [40, 240] */
+  dangerDistance: 115,
+};
+
 export const UPDRAFT = {
   /** Default horizontal width of a rising Thermal Updraft air column, in px. [40, 180] */
   width: 96,
@@ -786,6 +893,10 @@ export const STORM = {
   gustScatter: 5,
   /** How long a blown-apart cloud takes to gather again. [1000, 30000] */
   scatteredMs: 9000,
+  /** Faith refunded when an Earth pillar catches a lightning bolt as a lightning rod. [0, 40] */
+  rodFaithRefund: 14,
+  /** How long Gary gets a static-charged Hyped sprint boost after a nearby lightning-rod catch, in ms. [0, 5000] */
+  rodHypedMs: 2600,
 };
 
 export const ENERGY = {
@@ -1172,8 +1283,8 @@ export const SYNERGY = {
   bullseyeShockBonus: 110,
   /** How long an Earth pillar stays standing and crackling after taking a lightning bolt, in milliseconds. [1000, 10000] */
   electrifiedMs: 4500,
-  /** How close a bear or goat must be to an electrified pillar for the charge to zap it, in pixels. [40, 200] */
-  pillarZapRadius: 155,
+  /** How close a bear or goat must be to an electrified pillar for the charge to zap it, in pixels. [40, 260] */
+  pillarZapRadius: 215,
   /** Faith refunded when an electrified pillar zaps a bear or goat. [0, 40] */
   lightningRodRefund: 14,
   /** Minimum wait before the same electrified pillar can zap Gary again, in milliseconds. [300, 3000] */
@@ -1183,7 +1294,7 @@ export const SYNERGY = {
   /** Gentle upward hop when Gary bumps an electrified pillar, in pixels per tick. [1, 8] */
   pillarShockBounceY: 3.2,
   /** How close a bear or goat must be under a knocked beehive to get swarmed, in pixels. [80, 450] */
-  hiveSabotageRadius: 240,
+  hiveSabotageRadius: 370,
   /** How far a gusted bee swarm can redirect onto a nearby bear or goat, in pixels. [120, 700] */
   swarmRedirectRange: 380,
   /** Minimum alignment between the gust direction and a creature for a bee swarm redirect. [0, 0.9] */
@@ -1252,9 +1363,125 @@ export const SYNERGY = {
   eclipseRefund: 14,
   /** Zeal awarded in Sunset Sprint for an Eclipse beam-block synergy. [0, 0.6] */
   eclipseZeal: 0.28,
+  /** Faith refunded when propping a Cosmic Rubber Stamp with Earth or bouncing it with Nimbus (Paper Jam). [0, 40] */
+  paperJamRefund: 16,
+  /** Zeal awarded in Sunset Sprint for a Paper Jam synergy. [0, 0.6] */
+  paperJamZeal: 0.26,
+  /** Faith refunded when routing Gary through an Express Soul-Tube or catching a Reject launch (Express Mail). [0, 40] */
+  expressMailRefund: 16,
+  /** Zeal awarded in Sunset Sprint for an Express Mail synergy. [0, 0.6] */
+  expressMailZeal: 0.34,
+  /** Faith refunded when vaulting off a Chrono-frozen or Nimbus-bounced Winged Hall Monitor halo (Halo Hop). [0, 40] */
+  haloHopRefund: 14,
+  /** Zeal awarded in Sunset Sprint for a Halo Hop synergy. [0, 0.6] */
+  haloHopZeal: 0.28,
+  /** Faith refunded when shielding a Nervous Sun Flare with Earth or superheating a Sky Boulder (Sunscreen). [0, 40] */
+  sunscreenRefund: 16,
+  /** Zeal awarded in Sunset Sprint for a Sunscreen synergy. [0, 0.6] */
+  sunscreenZeal: 0.28,
   /** Zeal awarded in Sunset Sprint when you trigger any cross-power or hazard synergy. [0, 0.5] */
   synergyZealBonus: 0.16,
 };
 
+/** Authored slapstick set-pieces on Sunny Foothills (tutorial). */
+export const SUNNY = {
+  /** Base Camp starting x for the loose picnic hat Gust toy. [80, 320] */
+  hatStartX: 195,
+  /** Horizontal x of the springy wooden pond diving plank tip. [860, 920] */
+  plankX: 896,
+  /** Forward speed imparted when Gary springs off the pond diving plank. [1, 6] */
+  plankBounceVx: 2.6,
+  /** Upward pop when Gary springs off the pond diving plank. [1.5, 8] */
+  plankBounceVy: 4.1,
+  /** Horizontal center of the destructible Bear Picnic campsite. [1940, 2140] */
+  picnicX: 2050,
+  /** Horizontal x of the sacrificial Tier 1 quarry warning barricade. [3340, 3500] */
+  barricadeX: 3420,
+  /** Horizontal x of the teetering Tier 2 quarry boulder stack. [4160, 4280] */
+  stackX: 4235,
+  /** Radius around the Tier 2 quarry stack within which a Sky Boulder shatters it cleanly. [60, 180] */
+  stackHitRadius: 120,
+  /** Horizontal x of the sacrificial metal trail pole that draws the demo lightning bolt. [4420, 4500] */
+  demoPoleX: 4465,
+  /** Gary x that triggers the harmless demonstration lightning strike on the metal pole. [4260, 4400] */
+  demoTriggerX: 4320,
+  /** Height (px) of the sacrificial metal demo pole on Storm Knoll. [90, 180] */
+  demoPoleHeight: 138,
+  /** How long the grumpy summit cloud stays busted away after a pillar absorbs its bolt (ms). [4000, 18000] */
+  cloudBustMs: 12000,
+  /** Horizontal x of the celebratory mossy victory kicker right before the Practice Sun. [4860, 4950] */
+  kickerX: 4915,
+  /** Forward launch speed off the victory meadow kicker. [2, 8] */
+  kickerVx: 4.4,
+  /** Upward launch pop off the victory meadow kicker toward the Practice Sun. [3, 10] */
+  kickerVy: 6.2,
+};
+
+/** Authored set-pieces, rides, and storm chase on Mt. Blunder (CASE #002). */
+export const BLUNDER = {
+  /** Minimum cruising speed (px/tick) on the runaway Honey Barrel. [2.5, 7] */
+  barrelMinSpeed: 3.5,
+  /** Maximum downhill speed (px/tick) on the runaway Honey Barrel. [5, 11] */
+  barrelMaxSpeed: 7.2,
+  /** Downhill acceleration (px/tick²) applied while rolling on the Honey Barrel. [0.02, 0.14] */
+  barrelAccel: 0.036,
+  /** Maximum impact speed (px/tick) at which Gary safely bumps the leaning pine instead of flattening. [2, 6] */
+  barrelSafeImpact: 4.6,
+  /** Upward launch pop when the Honey Barrel hits an Earth pillar ramp. [5, 12] */
+  barrelRampVy: 8.4,
+  /** Radius (px) around the leaning orchard pine within which a Sky Boulder shatters it. [55, 150] */
+  pineSmashRadius: 96,
+  /** Radius (px) around the Seesaw drop pad within which a Sky Boulder triggers a catapult launch. [55, 160] */
+  seesawHitRadius: 115,
+  /** Upward velocity (px/tick) imparted by a Sky Boulder seesaw catapult launch. [9, 18] */
+  seesawLaunchVy: 13.5,
+  /** Forward velocity (px/tick) imparted by a Sky Boulder seesaw catapult launch. [3, 10] */
+  seesawLaunchVx: 6.4,
+  /** Maximum catenary sag (px) at the center of the Rope Suspension Bridge. [12, 64] */
+  bridgeSag: 32,
+  /** How long (ms) sustained load on a suspension bridge plank takes to crack it to breaking. [900, 3500] */
+  bridgeCrackMs: 1550,
+  /** Crack rate multiplier applied while Gary walks normally over an intact plank. [0.1, 1.5] */
+  bridgeWalkCrackRate: 0.42,
+  /** Extra crack rate multiplier on visibly rotted bridge planks. [1.0, 3.5] */
+  bridgeRottedRate: 1.95,
+  /** Crack fraction [0..1] added to a bridge plank by a charging goat stomp. [0.25, 1] */
+  bridgeGoatCrack: 0.72,
+  /** Radius (px) around the Lumberyard log-pile chock within which a Sky Boulder releases the log stampede. [55, 150] */
+  logChockRadius: 105,
+  /** Speed (px/tick) of rolling cedar logs unleashed from the Lumberyard log pile. [4, 10] */
+  logStampedeSpeed: 6.8,
+  /** Cruising speed (px/tick) of Gary surfing the Cedar Log Flume. [3.5, 8.5] */
+  flumeSpeed: 5.4,
+  /** Radius (px) around the Flume overhead cross-beam within which a Sky Boulder smashes it. [55, 150] */
+  flumeBeamRadius: 100,
+  /** Upward jump pop (px/tick) off the Flume splashdown mouth. [5, 11] */
+  flumeLaunchVy: 7.4,
+  /** Forward speed (px/tick) off the Flume splashdown mouth. [4, 9.5] */
+  flumeLaunchVx: 6.2,
+  /** How long (ms) the lightning-struck Fire Lookout Tower groans before tipping. [1800, 4000] */
+  towerGroanMs: 2200,
+  /** Duration (ms) of the Fire Lookout Tower falling arc across the gorge. [650, 1500] */
+  towerFallMs: 850,
+  /** Radius (px) around the Fire Lookout uphill brace within which a Sky Boulder flips it right. [60, 160] */
+  towerBraceRadius: 115,
+  /** Interval (ms) between Stalking Supercell lightning target locks on Thunderhead Ridge. [2400, 6500] */
+  supercellPeriodMs: 4100,
+  /** Telegraph duration (ms) of the Supercell ground reticle before the lethal bolt strikes. [1250, 2400] */
+  supercellTelegraphMs: 1480,
+  /** Horizontal lethal strike radius (px) of a Stalking Supercell bolt. [40, 100] */
+  supercellStrikeRadius: 68,
+  /** Radius (px) within which an Earth pillar catches and redirects the Supercell bolt. [110, 240] */
+  supercellRodRadius: 175,
+  /** How long (ms) catching a bolt on an Earth pillar stuns the Stalking Supercell. [1800, 5500] */
+  supercellStunMs: 3400,
+  /** Chain-lightning arc radius (px) from an electrified Earth pillar into nearby goats or trees. [140, 340] */
+  supercellArcRadius: 250,
+  /** Upward launch pop (px/tick) from the Summit Weather-Vane finale blast. [5, 12] */
+  vaneLaunchVy: 8.6,
+  /** Forward speed (px/tick) from the Summit Weather-Vane finale blast. [4, 10] */
+  vaneLaunchVx: 6.4,
+};
+
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { WIPEOUT, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { SUNNY, BLUNDER, WIPEOUT, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
