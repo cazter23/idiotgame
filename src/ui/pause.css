@@ -682,7 +682,7 @@
   text-transform: uppercase;
 }
 .sprint-stats { margin-top: 6px; }
-.report.sprint-report .snapshot .verdict { background: #ffd45a; }
+.report.sprint-report .verdict { background: #ffd45a; }
 @media (prefers-reduced-motion: reduce) {
   #game *, #game *::before, #game *::after { transition: none !important; animation: none !important; }
 }
@@ -1988,15 +1988,15 @@
 .review-pages button:hover { background: #fffaf0; }
 .review-pages button[aria-pressed=true] { background: var(--gold); }
 .review-pages button[data-review=pay]:not([aria-pressed=true]) { background: #cfecaf; }
-.review-paper { display: flex; align-items: center; flex: 1; min-height: 0; }
+.review-paper { display: flex; align-items: safe center; overflow: auto; flex: 1; min-height: 0; }
 .run-summary > * { display: none; }
 .run-summary[data-page=summit] .report,
-.run-summary[data-page=citations] .summary-unlocks { display: grid; }
+.run-summary[data-page=pay] .summary-unlocks { display: grid; }
 .run-summary[data-page=pay] .summary-promotion,
 .run-summary[data-page=pay] .summary-stipend { display: flex; margin-top: 6px; animation-delay: 0s; }
 .run-summary[data-page=log] .review-log,
 .run-summary[data-page=log] .run-epilogue,
-.run-summary[data-page=splits] .sprint-splits-block { display: block; }
+.run-summary[data-page=log] .sprint-splits-block { display: block; }
 .run-summary .summary-unlock-card[hidden] { display: none; }
 .citation-pager { display: flex; align-items: center; justify-content: center; gap: 12px; }
 .citation-pager button { border: 2px solid var(--ink); border-radius: 20px; padding: 6px 12px; flex: none; font-size: 16px; }
@@ -2030,8 +2030,6 @@
 .run-summary .summary-stipend-footer { justify-content: center; }
 .run-summary .summary-locker-link { padding: 6px 15px; font: 16px/1 var(--display); }
 @media (min-height: 561px) and (min-width: 761px) {
-  .run-summary[data-page=summit] .run-epilogue { display: block; margin-top: 20px; }
-  .run-summary[data-page=log] .run-epilogue { display: none; }
   .review-log .run-details > div { padding: 18px; }
   .review-log .run-details h2 { font-size: 15px; }
   .review-log .run-details p, .review-log .run-details .run-values { font-size: 17px; }
@@ -2067,4 +2065,79 @@
   .review-log .run-details > div { padding: 4px 6px; }
   .review-log .run-values div { padding: 2px; font-size: 13px; }
   .review-log .run-values strong { margin: 0; }
+}
+
+/* Summit keepsake and pay stub */
+.run-summary[data-page=summit] .shift-recap {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  padding: 14px;
+  margin: 20px 4px 0;
+  background: #fff9e7;
+  border-block: 2px dashed #a87341;
+  animation: menu-content-in .35s .85s backwards;
+}
+.shift-recap svg { width: 52px; }
+.shift-stars { color: #86400e; font: 28px/1 var(--display); }
+.shift-recap small { display: block; font: 800 14px/1.2 var(--body); }
+.shift-rank { flex: 1; text-align: left; font: 20px/1 var(--display); }
+.rank-meter { margin: 5px 0; background: #ecddbb; border: 2px solid var(--ink); border-radius: 10px; overflow: hidden; }
+.rank-meter span { display: block; height: 9px; background: #90d270; transform-origin: left; }
+.shift-rank .rank-meter span { animation: fill-rank .5s 1s backwards; }
+@keyframes fill-rank { from { transform: scaleX(0); } }
+.shift-recap button, .save-photo {
+  color: var(--ink);
+  font: 17px/1 var(--display);
+  cursor: pointer;
+  padding: 10px;
+  border: 2px solid;
+  border-radius: 10px;
+  background: var(--gold);
+  box-shadow: 0 2px var(--ink);
+}
+.shift-recap button:hover, .save-photo:hover { background: white; }
+.run-summary .snapshot { position: relative; background: white; padding: 10px; box-shadow: 1px 4px 10px #42250d55; }
+.run-summary .snapshot canvas { width: 100%; border: 0; box-shadow: none; display: block; }
+.run-summary .snapshot::before { left: 32%; width: 37%; top: -10px; }
+.snapshot .run-quip { font: italic bold 19px/1.2 Georgia, serif; margin: 10px 0 3px; }
+.save-photo { font-size: 14px; padding: 5px 8px; background: #fff3d5; }
+.run-summary .verdict { margin-top: 12px; animation-delay: .5s; transform: rotate(-2deg); }
+.report .run-values div { animation: menu-content-in .3s .65s backwards; }
+.run-summary.skip-reveal * { animation: none !important; }
+.run-summary[data-page=pay] .summary-unlocks { flex-basis: 100%; }
+.run-summary[data-page=pay] .summary-stipend:has(~ .summary-unlocks) .summary-stipend-footer { display: none; }
+@media (max-width: 660px), (max-height: 550px) {
+  .run-summary[data-page=summit] .shift-recap { gap: 6px; padding: 6px; margin-top: 9px; }
+  .shift-recap svg { width: 30px; }
+  .shift-rank, .shift-stars { font-size: 16px; }
+  .shift-recap small { font-size: 12px; }
+  .shift-recap button, .save-photo { font-size: 13px; padding: 5px; }
+  .snapshot .run-quip { font-size: 15px; }
+  .run-summary[data-page=pay] > * { flex-basis: 100%; }
+}
+@media (max-width: 500px) and (orientation: portrait) {
+  .run-summary .report { grid-template-columns: 1fr; }
+  .run-summary .snapshot { width: 65%; }
+  .run-summary[data-page=summit] .shift-recap { flex-wrap: wrap; }
+  .shift-rank { flex-basis: 50%; }
+  .shift-recap button { width: 100%; }
+}
+@media (max-width: 540px) {
+  [data-view=summary] .panel-clip, .is-career .panel-clip { display: none; }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  .run-summary .snapshot { width: min(82%, 64dvh); padding: 5px; max-width: none; }
+  .run-summary .snapshot canvas { max-height: 25dvh; object-fit: cover; }
+  .snapshot .run-quip { font-size: 13px; margin: 4px; }
+  .snapshot .save-photo { position: absolute; right: 6px; top: 6px; }
+  .run-summary .verdict { margin-top: 5px; }
+  .run-summary .report { padding: 2px; }
+  .run-summary .report .run-values:not(.sprint-stats) { gap: 4px; }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  .sprint-report .sprint-time-label, .sprint-report .medal-tier-bar { display: none; }
+  .sprint-report .next-medal { padding: 2px; margin: 4px 0 0; }
+  .sprint-report .new-pb { display: inline-block; margin: 2px 6px; }
+  .sprint-report .verdict { font-size: 14px; margin: 2px; }
 }

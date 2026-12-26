@@ -1,5 +1,6 @@
 import * as THREE from 'three';
-import type { PowerFxId } from '../sim/citations';
+import { decorateChrono } from './chrono-skins';
+import type { ChronoSkinId, PowerFxId } from '../sim/citations';
 import { POWERS } from '../sim/config';
 import type { ChronoBubble } from '../sim/powers';
 import type { Sim } from '../sim/sim';
@@ -29,6 +30,7 @@ interface BankArrowParts {
 
 interface ChronoParts {
   root: THREE.Group;
+  decor: ReturnType<typeof decorateChrono>;
   dome: THREE.Mesh;
   outerRing: THREE.Mesh;
   innerRing: THREE.Mesh;
@@ -61,11 +63,18 @@ const _tmpColor = new THREE.Color();
 export class ChronoView {
   private bubbles = new Map<number, ChronoParts>();
   private live = new Set<number>();
+  private skin: ChronoSkinId = 'classic';
   private powerFxId: PowerFxId = 'classic';
   private quality: 'low' | 'medium' | 'high' = 'high';
   private reducedMotion = false;
 
   constructor(private parent: THREE.Object3D) {}
+
+  setChronoSkin(id: ChronoSkinId) {
+    if (this.skin === id) return;
+    this.clear();
+    this.skin = id;
+  }
 
   setQuality(quality: 'low' | 'medium' | 'high') {
     this.quality = quality;
@@ -82,6 +91,12 @@ export class ChronoView {
   }
 
   private palette() {
+    switch (this.skin) {
+      case 'grandfather': return { dome: 0xf5b346, ring: 0xffcf56, hand: 0x522510, mote: 0xffcc46, shatter: 0xffda70 };
+      case 'universe': return { dome: 0x5412ab, ring: 0x8ceaff, hand: 0xffed8c, mote: 0xf9aaff, shatter: 0xb576ff };
+      case 'bubblegum': return { dome: 0xff52bc, ring: 0xff7dc5, hand: 0xffffff, mote: 0x96ffee, shatter: 0xff88d6 };
+      case 'heaven-hr': return { dome: 0xffedc0, ring: 0xf94c36, hand: 0xdb2415, mote: 0xfbe7bc, shatter: 0xff6841 };
+    }
     const recipe = getPowerFxRecipe(this.powerFxId);
     if (this.powerFxId === 'classic') {
       return {
@@ -172,6 +187,8 @@ export class ChronoView {
     const shortMesh = new THREE.Mesh(HAND_SHORT_GEO, handMat);
     shortMesh.position.y = 0.18;
     shortHand.add(shortMesh);
+    // Keep the hands above the tinted dome and below the bank arrows.
+    longMesh.renderOrder = shortMesh.renderOrder = 6;
     clockPivot.add(longHand, shortHand);
 
     const motes: THREE.Mesh[] = [];
@@ -210,6 +227,7 @@ export class ChronoView {
 
     return {
       root,
+      decor: decorateChrono(root, this.skin),
       dome,
       outerRing,
       innerRing,
@@ -229,6 +247,7 @@ export class ChronoView {
 
   private disposeParts(v: ChronoParts) {
     this.parent.remove(v.root);
+    v.decor?.dispose();
     v.domeMat.dispose();
     v.ringMat.dispose();
     v.handMat.dispose();
@@ -240,7 +259,7 @@ export class ChronoView {
     }
   }
 
-  update(chronos: readonly ChronoBubble[], sim: Sim, t: number) {
+  update(chronos: readonly ChronoBubble[], sim: Pick<Sim, 'now'>, t: number) {
     const cfg = POWERS.chrono;
     const now = sim.now;
     this.live.clear();
@@ -285,19 +304,26 @@ export class ChronoView {
       v.root.position.set(toX(b.x), toY(b.y), 0.15);
       v.root.scale.setScalar(scale);
 
+      const pop = b.phase === 'dissolve' ? 1 - alpha : 0;
+      v.decor?.update(t, alpha, pop, this.reducedMotion);
+      v.clockPivot.visible = this.skin !== 'bubblegum' && this.skin !== 'universe';
+      v.innerRing.visible = this.skin === 'classic' || this.skin === 'universe';
+      if (this.skin === 'bubblegum') {
+        const wobble = this.reducedMotion ? 0 : Math.sin(t * 5) * 0.035;
+        v.dome.scale.set(1 + wobble, 1 - wobble, 1);
+      }
       const spinRate = this.reducedMotion ? 0 : 1;
       v.outerRing.rotation.z = t * 0.55 * spinRate;
       v.innerRing.rotation.z = -t * 0.85 * spinRate;
       v.innerRing.rotation.x = Math.sin(t * 0.9 * spinRate) * 0.28;
       // Clock hands tick sharply while stasis holds!
       const tickAngle = this.reducedMotion ? 0 : Math.floor(t * 6) * (Math.PI / 12);
-      v.longHand.rotation.z = -tickAngle;
-      v.shortHand.rotation.z = -tickAngle * 0.15;
+      v.longHand.rotation.z = this.reducedMotion ? -1.05 : -tickAngle;
+      v.shortHand.rotation.z = this.reducedMotion ? 1.05 : -tickAngle * 0.15 + 1;
 
       v.domeMat.opacity = (0.14 + warningPulse * 0.12) * alpha;
       v.ringMat.opacity = (0.82 + warningPulse * 0.18) * alpha;
-      v.handMat.opacity = 0.72 * alpha;
-
+      v.handMat.opacity = 0.9 * alpha;
       const activeMotes = this.quality === 'low' ? 0 : this.quality === 'medium' ? 4 : MOTE_COUNT;
       v.moteMat.opacity = 0.85 * alpha;
       for (let i = 0; i < MOTE_COUNT; i++) {

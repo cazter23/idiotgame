@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, TetherSkinId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toX, toY } from './coords';
 import {
@@ -212,6 +212,10 @@ export class WorldView {
 
   setNimbusSkin(id: NimbusSkinId) {
     this.nimbusView.setNimbusSkin(id);
+  }
+
+  setChronoSkin(id: ChronoSkinId) {
+    this.chronoView.setChronoSkin(id);
   }
 
   setTetherSkin(id: TetherSkinId) {
@@ -639,7 +643,7 @@ export class WorldView {
         this.followerKinds.set(h.id, h.kind);
         this.dynamic.add(f.object);
       }
-      f.update(sim, dt, t, alpha);
+      f.update(sim, dt, t, alpha, this.reducedMotion);
     }
     for (const [id, f] of this.followers) {
       if (!seen.has(id)) {
@@ -649,8 +653,8 @@ export class WorldView {
         this.followerKinds.delete(id);
       }
     }
-    this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes);
-    this.nimbusView.update(sim.powers.nimbuses, sim.now, t);
+    this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes, this.reducedMotion);
+    this.nimbusView.update(sim.powers.nimbuses, sim.now, t, this.reducedMotion);
     this.tetherView.update(sim.powers.tethers, sim, t, alpha, dt);
     this.chronoView.update(sim.powers.chronos, sim, t);
     this.markers.update(sim, t);

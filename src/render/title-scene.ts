@@ -7,7 +7,12 @@ import type {
   PowerFxId,
   ShrineMonumentId,
   TetherSkinId,
+  ChronoSkinId,
 } from '../sim/citations';
+import { TetherTrim } from './models/tether-trim';
+import { ChronoView } from './chrono-view';
+import { UNIT } from './coords';
+import type { ChronoBubble } from '../sim/powers';
 import { POWERS } from '../sim/config';
 import { bakeStatic } from './bake';
 import { DEFAULT_BIOME_MAP } from './biomes';
@@ -22,6 +27,7 @@ import {
   TETHER_SKIN_BEAM,
   TETHER_SKIN_SPARKLES,
   buildEarthSkinModel,
+  animatePowerModel,
   buildNimbusSkinModel,
   makeTetherAnchorModel,
   type EarthSkinModel,
@@ -411,6 +417,12 @@ export class TitleScene {
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-5, 5, 2.5, -2.5, 0.1, 80);
   private stage = new THREE.Group();
+  private showroom = new THREE.Group();
+  private backdropTint = new THREE.MeshBasicMaterial({ color: 0xffe6a7 });
+  private lightRing = new THREE.MeshBasicMaterial({ color: 0xffd958 });
+  private previewYaw = 0;
+  private camp!: THREE.Object3D;
+  private pennant?: number;
   private backdrop = new THREE.Mesh(
     new THREE.PlaneGeometry(1, 1),
     new THREE.MeshBasicMaterial({ vertexColors: true }),
@@ -431,7 +443,12 @@ export class TitleScene {
   private shrineHolder = new THREE.Group();
   private shrinePop = 1;
   private previewNimbus = new THREE.Group();
+  private chronoHolder = new THREE.Group();
+  private chronoPreview = new ChronoView(this.chronoHolder);
+  private chronoDemo: ChronoBubble | null = null;
+  private chronoElapsed = 0;
   private previewTether = new THREE.Group();
+  private tetherTrim = new TetherTrim(this.previewTether);
   private previewTetherId: TetherSkinId | null = null;
   private previewTetherBuiltPowerFx: PowerFxId = 'classic';
   private previewTetherModel: THREE.Group | null = null;
@@ -612,6 +629,33 @@ export class TitleScene {
     });
     this.tent = tent;
     stage.add(bakedDecor, gary.root, friend.root);
+    this.camp = bakedDecor;
+    this.ownedMaterials.add(this.backdropTint);
+    this.ownedMaterials.add(this.lightRing);
+    const ink = new THREE.MeshBasicMaterial({ color: 0x23334b });
+    const ivory = new THREE.MeshBasicMaterial({ color: 0xfff6db });
+    this.ownedMaterials.add(ink);
+    this.ownedMaterials.add(ivory);
+    // Concentric enamel disks frame the silhouette without changing the title camera.
+    for (const [radius, z, mat] of [[1.67, -1.64, ink], [1.63, -1.63, ivory], [1.55, -1.62, this.backdropTint]] as const) {
+      const disk = new THREE.Mesh(new THREE.CircleGeometry(radius, 64), mat);
+      disk.position.set(-0.23, 1.03, z);
+      this.showroom.add(disk);
+    }
+    const glint = new THREE.OctahedronGeometry(1);
+    for (const [x,y] of [[-1.28,1.55],[-0.99,1.92],[0.75,1.72],[0.97,1.37],[0.82,0.54]]) {
+      const gem = new THREE.Mesh(glint, ivory);
+      gem.position.set(x, y, -1.54);
+      gem.scale.set(0.059, 0.126, 0.04);
+      this.showroom.add(gem);
+    }
+    for (const [radius, y, mat] of [[1.4,-0.24,ink], [1.38,-0.17,this.lightRing], [1.38,-0.09,ink], [1.34,-0.052,ivory]] as const) {
+      const base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.1, 48), mat);
+      base.position.set(-0.24, y, 0);
+      this.showroom.add(base);
+    }
+    this.showroom.visible = false;
+    stage.add(this.showroom);
     // Gary shares module-level geometries and outlineGeoCache buffers with gameplay GaryView/SouvenirView.
     gary.root.traverse((o) => {
       const m = o as THREE.Mesh;
@@ -639,6 +683,8 @@ export class TitleScene {
     this.shrineHolder.position.set(SHELF_X, 0, SHELF_Z);
     this.shrineHolder.scale.setScalar(SHRINE_PREVIEW_SCALE);
     this.shrineHolder.visible = false;
+    this.chronoHolder.position.set(SHELF_X, 1.04, 0);
+    this.stage.add(this.chronoHolder);
     this.stage.add(this.shrineHolder);
 
     // 2. Pooled Nimbus preview container (each skin cached lazily; classic prebuilt hidden for GEO reuse).
@@ -746,10 +792,11 @@ export class TitleScene {
     gary.pupilR.position.y += 0.016;
   }
 
-  setSkin(skinId: GarySkinId, celebrate = false) {
-    if (skinId === this.skinId) return;
+  setSkin(skinId: GarySkinId, celebrate = false, pennant?: number) {
+    if (skinId === this.skinId && pennant === this.pennant) return;
+    this.pennant = pennant;
     this.stage.remove(this.gary.root);
-    this.gary = makeGary(skinId);
+    this.gary = makeGary(skinId, pennant);
     this.skinId = skinId;
     this.gary.root.traverse((object) => {
       const mesh = object as THREE.Mesh;
@@ -768,7 +815,16 @@ export class TitleScene {
   }
 
   /** Frames Gary in the open right half while the title Wardrobe clipboard is docked left. */
+  setShowcase(yaw: number, tint: string) {
+    this.previewYaw = yaw;
+    this.lightRing.color.set(tint);
+    this.backdropTint.color.set(tint).lerp(new THREE.Color(0xfff8eb), 0.48);
+  }
+
   setWardrobePreview(active: boolean) {
+    this.showroom.visible = active;
+    this.tent.visible = this.camp.visible = this.friend.root.visible = !active;
+    if (!active) this.previewYaw = 0;
     this.wardrobePreviewActive = active;
   }
 
@@ -812,7 +868,10 @@ export class TitleScene {
       const palette = this.powerFxId === 'classic'
         ? [0xffe36a, 0xffc532, 0xfff6c2]
         : getPowerFxRecipe(this.powerFxId).sparkles;
-      this.emitStageSparkles(kind === 'buy' ? 10 : 8, palette);
+      const colors = this.wardrobePreviewActive ? [this.lightRing.color.getHex(), ...palette] : palette;
+      this.emitStageSparkles(kind === 'buy' ? 10 : 8, colors, {
+        x: this.gary.root.position.x, y: 1.25 * this.gary.root.scale.y,
+      });
     }
     return this.garyBubbleAnchor();
   }
@@ -923,6 +982,7 @@ export class TitleScene {
   }
 
   private hideShelfPreviews() {
+    this.previewChronoSkin(null);
     this.hideEarthPreviews();
     this.hideBoulderPreviews();
     this.hideNimbusPreviews();
@@ -1018,6 +1078,7 @@ export class TitleScene {
   previewPowerFx(id: PowerFxId, fireDemo = false) {
     const changed = this.powerFxId !== id;
     this.powerFxId = id;
+    this.chronoPreview.setPowerFxTheme(id);
     if (changed || !this.nimbusPreviewCache.has('classic')) {
       const wasClassicActive = this.previewNimbusId === 'classic';
       if (this.nimbusPreviewCache.has('classic')) this.dropNimbusPreview('classic');
@@ -1115,6 +1176,20 @@ export class TitleScene {
     }
   }
 
+  previewChronoSkin(id: ChronoSkinId | null, triggerAnim = false) {
+    if (!id) {
+      this.chronoDemo = null;
+      this.chronoPreview.clear();
+      return;
+    }
+    this.chronoPreview.setChronoSkin(id);
+    this.chronoElapsed = triggerAnim && !this.reducedMotion ? 0 : Infinity;
+    this.chronoDemo = {
+      id: 0, x: 0, y: 0, radius: UNIT * 0.72,
+      phase: 'active', phaseAt: 0, frozen: new Map(), slipstreamPaid: false, stepPaidIds: new Set(),
+    };
+  }
+
   /** Displays a live 3D Halo Tether anchor + shimmering beam arcing toward Gary, or hides it when null. */
   previewTetherSkin(id: TetherSkinId | null, triggerAnim = false) {
     this.previewTetherId = id;
@@ -1196,6 +1271,8 @@ export class TitleScene {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.tetherTrim.dispose();
+    this.chronoPreview.dispose();
     this.disposeTetherPreviewModel();
     this.shrineHolder.clear();
     this.shrineCache.clear();
@@ -1281,8 +1358,7 @@ export class TitleScene {
     camera.updateMatrixWorld();
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     this.gary.root.updateWorldMatrix(true, false);
-    const point = this.gary.root.getWorldPosition(new THREE.Vector3());
-    point.y += 0.7;
+    const point = new THREE.Vector3(0, 0.7, 0).applyMatrix4(this.gary.root.matrixWorld);
     const ndc = point.project(camera);
     return {
       screenX: Math.min(1, Math.max(0, ndc.x * 0.5 + 0.5)),
@@ -1466,17 +1542,29 @@ export class TitleScene {
     camera.updateMatrixWorld();
     sky.scale.set(h / 5, h / 5, 1);
     this.backdrop.scale.set(5 * aspect, 5, 1);
-    const stageAnchorX = this.wardrobePreviewActive
-      ? this.previewShrineId || this.previewEarthId || this.previewBoulderId || this.previewNimbusId || this.previewTetherId
-        ? 0.26
-        : 0.22
-      : 0.155;
-    stage.position.set(w * stageAnchorX + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
+    const shelfInUse = this.previewShrineId || this.previewEarthId || this.previewBoulderId || this.previewNimbusId || this.previewTetherId;
+    const turn = this.wardrobePreviewActive ? this.previewYaw : 0;
+    this.chronoHolder.rotation.y = turn;
+    this.shrineHolder.rotation.y = turn;
+    this.previewNimbus.rotation.y = turn;
+    if (this.previewTetherModel) this.previewTetherModel.rotation.y = turn;
+    if (this.wardrobePreviewActive) {
+      const stacked = aspect <= 1;
+      const scale = stacked ? 0.077 * h : Math.min(1.12, w * 0.112);
+      stage.scale.setScalar(scale);
+      stage.position.set(stacked ? 0.22 * scale : w * 0.28 + 0.18 * scale,
+        1.29 + h * (stacked ? 0.357 : 0.055) - 1.19 * scale, 0);
+    } else {
+      stage.scale.setScalar(1);
+      stage.position.set(w * 0.155 + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
+    }
 
     // Update Locker stage preview props (Earth mini-pillar, Sky Boulder, Nimbus pad, Prestige glow).
     if (this.previewEarthId) {
       const activeEarth = this.earthPreviewCache.get(this.previewEarthId);
       if (activeEarth) {
+        activeEarth.holder.rotation.y = turn;
+        activeEarth.model.animate?.(this.reducedMotion ? 0 : t);
         if (this.reducedMotion) {
           activeEarth.holder.position.y = 0;
           activeEarth.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
@@ -1493,6 +1581,9 @@ export class TitleScene {
     if (this.previewBoulderId) {
       const activeBoulder = this.boulderPreviewCache.get(this.previewBoulderId);
       if (activeBoulder) {
+        activeBoulder.holder.rotation.y = turn;
+        const custom = activeBoulder.model.getObjectByName(`boulderSkin:${this.previewBoulderId}`);
+        if (custom) animatePowerModel(custom, this.reducedMotion ? 0 : t);
         const halo = activeBoulder.model.getObjectByName('halo');
         if (this.reducedMotion) {
           activeBoulder.holder.position.y = BOULDER_SHELF_Y;
@@ -1526,6 +1617,7 @@ export class TitleScene {
     if (this.previewNimbusId && this.previewNimbus.visible) {
       const activeNimbus = this.nimbusPreviewCache.get(this.previewNimbusId);
       if (activeNimbus) {
+        animatePowerModel(activeNimbus.group, this.reducedMotion ? 0 : t);
         if (this.reducedMotion) {
           this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
           this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
@@ -1542,7 +1634,20 @@ export class TitleScene {
       }
     }
 
+    if (this.chronoDemo) {
+      const bubble = this.chronoDemo;
+      const { windupMs, durationMs, dissolveMs } = POWERS.chrono;
+      this.chronoElapsed += dt * 1000;
+      const now = this.chronoElapsed;
+      const end = windupMs + durationMs;
+      const resting = now >= end + dissolveMs || this.reducedMotion;
+      bubble.phase = resting ? 'active' : now < windupMs ? 'windup' : now < end ? 'active' : 'dissolve';
+      bubble.phaseAt = resting || bubble.phase === 'windup' ? 0 : bubble.phase === 'active' ? windupMs : end;
+      this.chronoPreview.setReducedMotion(this.reducedMotion);
+      this.chronoPreview.update([bubble], { now: resting ? 0 : now }, t);
+    }
     if (this.previewTetherId && this.previewTether.visible && this.previewTetherModel) {
+      this.tetherTrim.update(this.previewTetherId, this.reducedMotion ? 0 : t, 1.5, TETHER_PREVIEW_CURVE);
       const anim = this.previewTetherAnim;
       this.previewTetherAnim = Math.max(0, anim - dt / TETHER_PREVIEW_ANIM_SECONDS);
       const bob = this.reducedMotion ? 0 : Math.sin(t * 2.6) * 0.055;
@@ -1750,7 +1855,7 @@ export class TitleScene {
         if (p < arcEnd) {
           const u = p / arcEnd;
           const air = Math.sin(u * Math.PI);
-          hatY += air * 0.62;
+          hatY += air * (this.wardrobePreviewActive ? 0.39 : 0.62);
           rootY += air * 0.16;
           hatZ += u * Math.PI * 4;
           hatX += Math.sin(u * Math.PI * 2) * 0.5;
@@ -1844,7 +1949,16 @@ export class TitleScene {
       }
     }
 
-    g.root.position.set(rootX, rootY, 0);
+    const dressing = this.wardrobePreviewActive;
+    const magnification = dressing ? (shelfInUse || this.chronoDemo ? 1.12 : 1.28) : 1;
+    g.root.scale.setScalar(magnification);
+    g.root.position.set(rootX + (dressing && !shelfInUse && !this.chronoDemo ? -0.18 : 0), rootY * magnification, 0);
+    if (dressing) {
+      bodyY += this.previewYaw - 0.62;
+      headX = headX * 0.36 + 0.1;
+      shoulderLX += 0.78;
+      shoulderRX += 0.78;
+    }
     g.body.rotation.set(bodyX, bodyY, 0);
     g.torso.rotation.set(torsoX, 0, torsoZ);
     g.head.rotation.set(headX, headY, headZ);

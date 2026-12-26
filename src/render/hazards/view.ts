@@ -20,7 +20,7 @@ export interface StaticScene {
 export interface Follower {
   readonly object: THREE.Object3D;
   /** `alpha` is how far the screen is between the last two sim ticks (see Sim.poseBetweenTicks). */
-  update(sim: Sim, dt: number, t: number, alpha: number): void;
+  update(sim: Sim, dt: number, t: number, alpha: number, reducedMotion?: boolean): void;
   /** Free anything it made just for itself (shared shapes and materials stay). */
   dispose?(): void;
 }

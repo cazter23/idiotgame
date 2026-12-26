@@ -1,5 +1,5 @@
 import './pause.css';
-import { backpack, gear, medal, sunTrail } from './title-art';
+import { backpack, gear, rankBadge, sunTrail } from './title-art';
 import './levels.css';
 import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
@@ -18,6 +18,7 @@ import {
   type PromotionEvent,
   type ShrineMonumentId,
   type TetherSkinId,
+  type ChronoSkinId,
 } from '../sim/citations';
 import { getUnlockedLevelIds } from '../sim/progression';
 import { CareerStore } from './career-store';
@@ -111,19 +112,21 @@ interface PauseHooks {
   onSwitchOfficial?: () => void;
   onNextLevel: (levelId: string) => void;
   onTitle: () => void;
+  onShowcase?: (yaw: number, tint: string) => void;
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
   onPreviewPowerFx?: (fxId: PowerFxId, fireDemo: boolean, active: boolean) => void;
   onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewTetherSkin?: (skinId: TetherSkinId | null, triggerAnim: boolean, active: boolean) => void;
+  onPreviewChronoSkin?: (skinId: ChronoSkinId | null, triggerAnim: boolean, active: boolean) => void;
   onPreviewShrine?: (shrineId: ShrineMonumentId | null, active: boolean) => void;
   onCelebrateLocker?: (kind: 'equip' | 'buy') => void;
   onPoseGary?: () => void;
   onTestPowerFx?: (fxId: PowerFxId) => void;
   onTestPowerSkin?: (
     subtab: Exclude<PowerSkinSubtab, 'gust'>,
-    skinId: EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId,
+    skinId: EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId | ChronoSkinId,
   ) => void;
   onPrestigeHighlight?: (active: boolean) => void;
 }
@@ -336,6 +339,7 @@ export class Pause {
       this.syncCareerButtons();
       this.summary.syncEquippedSkin(state.equippedSkin);
       this.summary.syncEquippedShrine(state.equippedShrine);
+      this.summary.syncEquippedChrono(state.equippedChronoSkin);
       if (careerSubscribed) {
         this.levels.clampSelectionToProgression();
         this.syncLevelPicker();
@@ -413,6 +417,8 @@ export class Pause {
       this.wardrobeInitPromise = this.loadWardrobeModule().then(({ WardrobeView }) => {
         this.wardrobeHost.replaceChildren();
         const view = new WardrobeView(this.wardrobeHost, this.career, {
+          stageHost: this.menu,
+          onShowcase: this.hooks.onShowcase,
           onPreview: (skinId) =>
             this.hooks.onPreviewSkin?.(skinId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
           onBack: () => this.set(this.returnFromWardrobe),
@@ -431,6 +437,8 @@ export class Pause {
             this.hooks.onPreviewNimbusSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
           onPreviewTetherSkin: (skinId, triggerAnim) =>
             this.hooks.onPreviewTetherSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewChronoSkin: (skinId, triggerAnim) =>
+            this.hooks.onPreviewChronoSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
           onPreviewShrine: (shrineId) =>
             this.hooks.onPreviewShrine?.(shrineId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
           onCelebrate: (kind) => {
@@ -446,7 +454,7 @@ export class Pause {
             if (this.wardrobeOnTitle) {
               this.hooks.onTestPowerSkin?.(
                 subtab,
-                skinId as EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId,
+                skinId as EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId | ChronoSkinId,
               );
             }
           },
@@ -555,14 +563,15 @@ export class Pause {
     const nav = el('div', 'review-pages', view);
     const paper = el('div', 'review-paper', view);
     const report = el('div', 'run-summary', paper);
-    // Allow unusually long reports and small landscape windows to fit a single sheet.
+    // Keep results readable on small screens. Longer reward and report pages scroll.
     const fitSummary = () => {
       if (!paper.clientHeight || !paper.clientWidth) return;
       report.style.zoom = '1';
+      if (report.dataset.page !== 'summit') return;
       if (!report.offsetHeight || !report.scrollWidth) return;
       const scale = Math.min(1, paper.clientHeight / report.offsetHeight, paper.clientWidth / report.scrollWidth);
       if (Number.isFinite(scale) && scale > 0) {
-        report.style.zoom = String(Math.max(0.5, scale));
+        report.style.zoom = String(Math.max(0.8, scale));
       }
     };
     this.fitSummaryLayout = fitSummary;
@@ -572,18 +581,27 @@ export class Pause {
         if (equipped) this.hooks.onCue('stamp');
         return equipped;
       },
+      getEquippedChrono: () => this.career.equippedChronoSkin,
+      onEquipChrono: (id) => {
+        const equipped = this.career.equipChronoSkin(id);
+        if (equipped) this.hooks.onCue('stamp');
+        return equipped;
+      },
       onEquipShrine: (shrineId) => {
         const equipped = this.career.equipShrine(shrineId);
         if (equipped) this.hooks.onCue('stamp');
         return equipped;
       },
       onOpenWardrobe: () => this.openWardrobe('summary'),
+      onOpenCareer: () => this.openWardrobe('summary', 'citations'),
+      getProgress: () => ({ rank: this.career.getRank(), next: this.career.nextRankProgress() }),
       onCue: (cue) => this.hooks.onCue(cue),
       onLayoutChange: fitSummary,
       getEquippedSkin: () => this.career.equippedSkin,
       getEquippedShrine: () => this.career.equippedShrine,
     });
     summary.attachPages(nav);
+    view.addEventListener('click', () => report.classList.add('skip-reveal'), true);
     // Observe only the outer viewport container so mutating report.style.zoom cannot loop.
     if (typeof ResizeObserver !== 'undefined') {
       const fit = new ResizeObserver(fitSummary);
@@ -730,7 +748,7 @@ export class Pause {
     const promotion = goal ? `Clear ${getLevel(goal)?.name} for promotion`
       : next ? `Promotion progress · ${next.current} / ${next.target}` : 'Highest rank reached';
     const dot = '<span class="wardrobe-new-dot" aria-label="New rewards available"></span>';
-    this.titleRankBadge.innerHTML = `${medal}
+    this.titleRankBadge.innerHTML = `${rankBadge(rank.rank)}
       <span class="title-career-copy">
         <span class="title-career-label">Career ${state.unseenCitations.length ? dot : ''}</span>
         <span class="title-rank-heading">RANK ${rank.rank} · ${rank.title.toUpperCase()}</span>

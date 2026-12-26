@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { TetherTrim } from './models/tether-trim';
 import type { PowerFxId, TetherSkinId } from '../sim/citations';
 import { POWERS } from '../sim/config';
 import type { TetherAnchor } from '../sim/powers';
@@ -28,6 +29,7 @@ interface TetherParts {
   headMats: HeadMaterialEntry[];
   spinParts: THREE.Object3D[];
   sparks: THREE.Mesh[];
+  trim: TetherTrim;
   beamGroup: THREE.Group;
   beamOuter: THREE.Mesh;
   beamCore: THREE.Mesh;
@@ -245,6 +247,7 @@ export class TetherView {
       headMats,
       spinParts: model.spinParts,
       sparks,
+      trim: new TetherTrim(beamGroup),
       beamGroup,
       beamOuter,
       beamCore,
@@ -354,6 +357,9 @@ export class TetherView {
         v.beamOuter.rotation.set(0, 0, angle);
         v.beamOuter.scale.set(pulse * (1 + tension * 0.38), len, 1);
 
+        v.trim.mesh.position.set(midX, midY, 0.24);
+        v.trim.mesh.rotation.z = angle;
+        v.trim.update(this.tetherSkinId, this.reducedMotion ? 0 : t, len);
         v.beamCore.position.set(midX, midY, 0.24);
         v.beamCore.rotation.set(0, 0, angle);
         v.beamCore.scale.set(pulse * (0.95 + tension * 0.52), len, 1);
@@ -451,6 +457,7 @@ export class TetherView {
 
   private disposeAnchor(v: TetherParts) {
     // Every material inside the anchor root is per-anchor (own beam/spark/ripple mats + fresh head mats).
+    v.trim.dispose();
     this.disposeMaterials(v.root);
     this.parent.remove(v.root);
   }

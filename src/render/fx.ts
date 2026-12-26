@@ -1,5 +1,7 @@
 import * as THREE from 'three';
+import { chronoSkinById, type ChronoSkinId } from '../sim/citations';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, TetherSkinId } from '../sim/citations';
+import type { RollingBoulder } from '../sim/hazards/boulder';
 import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
@@ -112,8 +114,10 @@ export class Fx {
   private quality: 'low' | 'medium' | 'high' = 'high';
   private powerFxId: PowerFxId = 'classic';
   private earthSkinId: EarthSkinId = 'classic';
+  private trailClock = 0;
   private boulderSkinId: BoulderSkinId = 'classic';
   private nimbusSkinId: NimbusSkinId = 'classic';
+  private chronoTint: number | null = null;
   private tetherSkinId: TetherSkinId = 'classic';
   private breathMesh: THREE.InstancedMesh;
   private breathSlots = Array.from({ length: BREATH_POOL }, () => ({
@@ -171,6 +175,11 @@ export class Fx {
 
   setNimbusSkin(id: NimbusSkinId) {
     this.nimbusSkinId = id;
+  }
+
+  setChronoSkin(id: ChronoSkinId) {
+    const skin = chronoSkinById(id);
+    this.chronoTint = skin && id !== 'classic' ? Number.parseInt(skin.swatch.primary.slice(1), 16) : null;
   }
 
   setTetherSkin(id: TetherSkinId) {
@@ -1209,15 +1218,15 @@ export class Fx {
         case 'chronoSpawn': {
           const cx = toX(e.x);
           const cy = toY(e.y);
-          this.spark(cx, cy, impactGeo, 0x62f0ff, 0, 0, 0, 0.42, 0, 1.45, 1.45, 0.58);
-          this.puff(cx, cy, 0.3, reducedMotionEnabled ? 3 : 6, 0x8ef7ff, 1.8);
+          this.spark(cx, cy, impactGeo, this.chronoTint ?? 0x62f0ff, 0, 0, 0, 0.42, 0, 1.45, 1.45, 0.58);
+          this.puff(cx, cy, 0.3, reducedMotionEnabled ? 3 : 6, this.chronoTint ?? 0x8ef7ff, 1.8);
           break;
         }
         case 'chronoPop': {
           const cx = toX(e.x);
           const cy = toY(e.y);
-          this.spark(cx, cy, impactGeo, e.bankedCount > 0 ? 0xffd24a : 0x7ef2ff, 0, 0, 0, 0.48, 0, 1.9, 1.9, 0.68);
-          this.puff(cx, cy, 0.35, reducedMotionEnabled ? 4 : 9, e.bankedCount > 0 ? 0xffe478 : 0x7ef2ff, 2.6);
+          this.spark(cx, cy, impactGeo, e.bankedCount > 0 ? 0xffd24a : this.chronoTint ?? 0x7ef2ff, 0, 0, 0, 0.48, 0, 1.9, 1.9, 0.68);
+          this.puff(cx, cy, 0.35, reducedMotionEnabled ? 4 : 9, e.bankedCount > 0 ? 0xffe478 : this.chronoTint ?? 0x7ef2ff, 2.6);
           if (e.bankedCount > 0) this.shakeAmount = Math.max(this.shakeAmount, 0.2);
           break;
         }
@@ -1536,6 +1545,26 @@ export class Fx {
   }
 
   update(dt: number, sim: Sim) {
+    const skin = this.boulderSkinId;
+    if (skin !== 'classic' && !reducedMotionEnabled && this.quality !== 'low') {
+      this.trailClock += dt;
+      if (this.trailClock >= 0.065) {
+        this.trailClock = 0;
+        for (const hazard of sim.hazards) {
+          if (hazard.kind !== 'boulder' || hazard.removed) continue;
+          const rock = hazard as RollingBoulder;
+          if (!rock.godMade || rock.body.speed < 1.3) continue;
+          const { x, y } = rock.body.position;
+          const shade = BOULDER_SKIN_FX[skin].chips;
+          const color = shade[Math.floor(Math.random() * shade.length)];
+          const crumb = skin === 'cheese';
+          const hot = skin === 'meteor';
+          this.spark(toX(x), toY(y), crumb ? puffGeo : impactGeo, color,
+            (Math.random() - 0.5) * 2.4, hot ? 2.8 : 0.8, crumb ? 8 : 0,
+            hot ? 0.44 : 0.28, Math.random() * 3, crumb ? 0.35 : 0.18, hot ? 0.54 : 0.18);
+        }
+      }
+    }
     const rd = sim.ragdoll;
     if (rd?.kind === 'drowned') {
       this.bubbleT += dt;

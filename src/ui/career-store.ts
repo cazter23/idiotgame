@@ -1,3 +1,4 @@
+import { COLLECTIONS, EQUIPMENT, pieceOwned, wornSet, type CosmeticSet } from '../sim/cosmetic-sets';
 import {
   BOULDER_SKINS,
   CITATIONS,
@@ -7,6 +8,7 @@ import {
   NIMBUS_SKINS,
   SHRINE_MONUMENTS,
   TETHER_SKINS,
+  CHRONO_SKINS,
   applyClimbWin,
   applyMidRunEvent,
   buyBoulderSkin,
@@ -16,6 +18,7 @@ import {
   buyShrine,
   buySkin,
   buyTetherSkin,
+  buyChronoSkin,
   citationProgress,
   emptyCareerState,
   isBoulderSkinUnlocked,
@@ -25,6 +28,7 @@ import {
   isShrineUnlocked,
   isSkinUnlocked,
   isTetherSkinUnlocked,
+  isChronoSkinUnlocked,
   parseCareerState,
   reconcileCareerFromRecords,
   unlockedSkinIds,
@@ -42,6 +46,7 @@ import {
   type ShrineMonumentId,
   type SprintRecordsSnapshot,
   type TetherSkinId,
+  type ChronoSkinId,
 } from '../sim/citations';
 import { LEVELS } from '../sim/level';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
@@ -78,6 +83,17 @@ export class CareerStore {
     return this.current;
   }
 
+  get collection() {
+    return wornSet(this.current);
+  }
+
+  equipCollection(set: CosmeticSet) {
+    if (!COLLECTIONS.includes(set) || !set.pieces.every(piece => pieceOwned(this.current, piece))) return false;
+    const changes = Object.fromEntries(set.pieces.map(piece => [EQUIPMENT[piece.slot], piece.id]));
+    this.commit({ ...this.current, ...changes });
+    return true;
+  }
+
   get goldStars(): number {
     return this.current.goldStars;
   }
@@ -104,6 +120,10 @@ export class CareerStore {
 
   get equippedTetherSkin(): TetherSkinId {
     return this.current.equippedTetherSkin;
+  }
+
+  get equippedChronoSkin(): ChronoSkinId {
+    return this.current.equippedChronoSkin;
   }
 
   get equippedShrine(): ShrineMonumentId {
@@ -184,11 +204,11 @@ export class CareerStore {
     return result.newlyUnlocked;
   }
 
-  recordSimEvents(events: readonly SimEvent[]): CitationId[] {
+  recordSimEvents(events: readonly SimEvent[], levelId?: string): CitationId[] {
     let state = this.current;
     const newlyUnlocked: CitationId[] = [];
     for (const event of events) {
-      const result = applyMidRunEvent(state, event);
+      const result = applyMidRunEvent(state, event, levelId);
       state = result.state;
       newlyUnlocked.push(...result.newlyUnlocked);
     }
@@ -263,6 +283,14 @@ export class CareerStore {
     return true;
   }
 
+  equipChronoSkin(skinId: ChronoSkinId): boolean {
+    if (!this.isPowerUnlocked('chrono') || !isChronoSkinUnlocked(this.current, skinId)) return false;
+    if (this.current.equippedChronoSkin !== skinId) {
+      this.commit({ ...this.current, equippedChronoSkin: skinId });
+    }
+    return true;
+  }
+
   equipShrine(shrineId: ShrineMonumentId): boolean {
     if (!isShrineUnlocked(this.current, shrineId)) return false;
     if (this.current.equippedShrine !== shrineId) {
@@ -315,6 +343,18 @@ export class CareerStore {
 
   isTetherSkinOwned(skinId: TetherSkinId): boolean {
     return isTetherSkinUnlocked(this.current, skinId);
+  }
+
+  buyChronoSkin(skinId: ChronoSkinId): boolean {
+    if (!this.isPowerUnlocked('chrono')) return false;
+    const result = buyChronoSkin(this.current, skinId);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  isChronoSkinOwned(skinId: ChronoSkinId): boolean {
+    return isChronoSkinUnlocked(this.current, skinId);
   }
 
   buyShrine(shrineId: ShrineMonumentId): boolean {
@@ -377,6 +417,7 @@ export class CareerStore {
     const ownedBoulderSkins = BOULDER_SKINS.map((skin) => skin.id);
     const ownedNimbusSkins = NIMBUS_SKINS.map((skin) => skin.id);
     const ownedTetherSkins = TETHER_SKINS.map((skin) => skin.id);
+    const ownedChronoSkins = CHRONO_SKINS.map((skin) => skin.id);
     const ownedShrines = SHRINE_MONUMENTS.map((shrine) => shrine.id);
     const unseenSkins = GARY_SKINS.filter((skin) => skin.id !== 'classic').map((skin) => skin.id);
     const allRankNumbers = HR_RANKS.filter((rank) => rank.rank > 0).map((rank) => rank.rank);
@@ -389,6 +430,7 @@ export class CareerStore {
       ownedBoulderSkins,
       ownedNimbusSkins,
       ownedTetherSkins,
+      ownedChronoSkins,
       ownedShrines,
       unseenSkins,
       campaignClears: [...CAMPAIGN_ORDER],
@@ -420,7 +462,8 @@ export class CareerStore {
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||
           !raw.includes('"equippedNimbusSkin"') ||
-          !raw.includes('"equippedTetherSkin"'))
+          !raw.includes('"equippedTetherSkin"') ||
+          !raw.includes('"equippedChronoSkin"'))
       ) {
         try {
           localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify(parsed));

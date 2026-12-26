@@ -1,8 +1,9 @@
+import { COLLECTIONS } from '../src/sim/cosmetic-sets';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
-import { CITATIONS, GARY_SKINS, citationTrophyLabel, type GarySkinDef, type GarySkinId } from '../src/sim/citations';
+import { CITATIONS, emptyCareerState, GARY_SKINS, citationTrophyLabel, type GarySkinDef, type GarySkinId } from '../src/sim/citations';
 import type { Sim } from '../src/sim/sim';
 import { CareerStore, CAREER_STORAGE_KEY } from '../src/ui/career-store';
 import { RunSummary, BESTS_KEY } from '../src/ui/run-summary';
@@ -140,9 +141,14 @@ test('Career starts with an available expedition, exposes citations and records,
     pages[2].click();
     assert.equal(byClass(container, 'wardrobe-citations-list').hidden, true);
     assert.ok(byClass(container, 'career-records'));
+    pages[3].click();
+    assert.ok(allByClass(container, 'hr-ladder-step').some(step => step.dataset.rankStep === String(career.rank.rank)));
+    pages[0].click();
+    assert.equal(byClass(container, 'shift-note').hidden, false);
     locker.backButton.click();
     await openLocker(container, pause);
     assert.equal(locker.currentTab, 'gary');
+    assert.equal(byClass(container, 'shift-note').hidden, true);
     locker.backButton.click();
     byClass(container, 'title-rank-badge').click();
     assert.equal(locker.currentTab, 'citations');
@@ -311,8 +317,8 @@ test('Climb review pages keep every citation reachable and return to the summit 
     summary.attachPages(nav as unknown as HTMLElement);
     const earned = CITATIONS.slice(0, 5).map(citation => citation.id);
     summary.setLatestUnlocks(earned);
-    byData(nav, 'review', 'citations').click();
-    assert.equal(root.dataset.page, 'citations');
+    byData(nav, 'review', 'pay').click();
+    assert.equal(root.dataset.page, 'pay');
     const cards = allByClass(root, 'summary-unlock-card');
     const visible = () => cards.filter(card => !card.hidden).map(card => card.dataset.citationId);
     const seen = new Set(visible());
@@ -324,7 +330,7 @@ test('Climb review pages keep every citation reachable and return to the summit 
     assert.deepEqual([...seen], earned);
     summary.setLatestUnlocks([]);
     assert.equal(root.dataset.page, 'summit');
-    assert.ok(!nav.children.some(button => button.dataset.review === 'citations'));
+    assert.ok(!nav.children.some(button => button.dataset.review === 'pay'));
   });
 });
 
@@ -748,7 +754,7 @@ test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter 
         version: 2,
         v2Migrated: true,
         progressionMigrated: true,
-        campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout'],
+        campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'],
         claimedRanks: [1, 2, 3],
       }),
     );
@@ -774,7 +780,7 @@ test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter 
     assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item catalogs hide All/Owned/Locked');
     assert.equal(strip.getAttribute('role'), 'tablist');
     assert.equal(strip.getAttribute('aria-label'), 'Power cosmetics');
-    const subtabs = ['gust', 'earth', 'boulder', 'nimbus', 'tether'] as const;
+    const subtabs = ['gust', 'earth', 'boulder', 'nimbus', 'tether', 'chrono'] as const;
     for (const subtab of subtabs) {
       const button = byData(root, 'powerSubtab', subtab);
       assert.ok(button, `missing ${subtab} sub-pill`);
@@ -792,6 +798,7 @@ test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter 
       boulder: 'Test Boulder',
       nimbus: 'Test Nimbus',
       tether: 'Test Tether',
+      chrono: 'Test Chrono',
     };
     const stageBtn = byClass(root, 'wardrobe-stage-btn');
     for (const subtab of subtabs) {
@@ -847,8 +854,8 @@ test('Locker hides filter tabs on small catalogs and resets filters so switching
 
     byData(root, 'lockerTab', 'powers').click();
     assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item sub-tabs hide filter tabs');
-    assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the 5-pill sub-switcher');
-    for (const subtab of ['gust', 'earth', 'boulder', 'nimbus', 'tether'] as const) {
+    assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the power sub-switcher');
+    for (const subtab of ['gust', 'earth', 'boulder', 'nimbus', 'tether', 'chrono'] as const) {
       byData(root, 'powerSubtab', subtab).click();
       assert.equal(itemFilterWrap.hidden, true, `${subtab} should keep filter tabs hidden`);
       assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 5, `${subtab} should show all 5 items`);
@@ -1089,12 +1096,87 @@ test('Climb review tabs and citation pager emit paper cues and layout callbacks 
     const initialLayouts = layoutCalls;
     assert.ok(initialLayouts > 0);
 
-    byData(nav, 'review', 'citations').click();
+    byData(nav, 'review', 'pay').click();
     assert.deepEqual(cues, ['paper']);
     assert.ok(layoutCalls > initialLayouts);
 
     const nextBtn = byClass(root, 'citation-pager').children.at(-1)!;
     nextBtn.click();
     assert.deepEqual(cues, ['paper', 'paper']);
+  });
+});
+
+test('Chrono previews stay separate from purchases, and the Mirage reward equips from Results', () => {
+  withFakeDom(() => {
+    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify({
+      ...emptyCareerState(), goldStars: 500, campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'],
+      unlockedCitations: ['mirage-survivor'],
+    }));
+    const career = new CareerStore();
+    const root = new FakeElement('div');
+    let preview: string | null = null;
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {}, onBack: () => {}, hasStage: () => true, getSprintRecords: () => ({}),
+      onPreviewChronoSkin: id => { preview = id; },
+    });
+    view.show();
+    byData(root, 'lockerTab', 'powers').click();
+    byData(root, 'powerSubtab', 'chrono').click();
+    byData(root, 'chronoSkinId', 'universe').click();
+    assert.equal(preview, 'universe');
+    assert.equal(career.equippedChronoSkin, 'classic');
+    byClass(root, 'wardrobe-equip-btn').click();
+    assert.equal(career.equippedChronoSkin, 'universe');
+    view.close();
+    assert.equal(preview, null);
+    const report = new FakeElement('div');
+    const summary = new RunSummary(report as unknown as HTMLElement, {
+      onEquipSkin: () => false, onOpenWardrobe: () => {},
+      getEquippedChrono: () => career.equippedChronoSkin,
+      onEquipChrono: id => career.equipChronoSkin(id),
+    });
+    summary.setLatestUnlocks(['mirage-survivor']);
+    byData(report, 'equipChronoSkin', 'heaven-hr').click();
+    assert.equal(new CareerStore().equippedChronoSkin, 'heaven-hr');
+  });
+});
+
+test('Collections require every piece, persist together and lose the pennant when mixed', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    const initial = career.value;
+    for (const set of COLLECTIONS) assert.equal(career.equipCollection(set), false);
+    assert.deepEqual(career.value, initial);
+    career.unlockAll();
+    const balance = career.goldStars;
+    for (const set of COLLECTIONS) {
+      assert.ok(career.equipCollection(set));
+      assert.equal(new CareerStore().collection, set);
+      assert.equal(career.goldStars, balance);
+      career.equipSkin('classic');
+      assert.equal(career.collection, undefined);
+    }
+  });
+});
+
+test('Inspecting and comparing a locked collection piece never equips or buys it', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    const root = new FakeElement('div');
+    const previews: GarySkinId[] = [];
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: id => previews.push(id), onBack: () => {}, hasStage: () => true,
+      getSprintRecords: () => ({}),
+    });
+    view.show('sets');
+    const before = career.value;
+    byData(root, 'piece', 'tourist').click();
+    const compare = allByClass(root, 'showcase-control')[1];
+    compare.click();
+    compare.click();
+    assert.deepEqual(previews.slice(-3), ['tourist', 'classic', 'tourist']);
+    assert.deepEqual(career.value, before);
+    view.close();
+    assert.equal(previews.at(-1), 'classic');
   });
 });

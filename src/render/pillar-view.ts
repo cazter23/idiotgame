@@ -207,7 +207,7 @@ export class PillarView {
     v.grassMat.emissive.copy(v.baseCapEmissive);
   }
 
-  update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP) {
+  update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP, reduced = false) {
     this.lastBiomes = biomes;
     const live = this.live;
     live.clear();
@@ -344,6 +344,7 @@ export class PillarView {
         v.rock.position.y = -Math.max(0.01, h) / 2;
       } else {
         v.custom?.setHeight(h);
+        v.custom?.animate?.(reduced ? 0 : t);
       }
       v.mesh.visible = p.h > 0.5;
       const th = toLen(p.targetH);

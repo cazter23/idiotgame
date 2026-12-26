@@ -7,6 +7,7 @@ import type {
   PowerFxId,
   ShrineMonumentId,
   TetherSkinId,
+  ChronoSkinId,
 } from '../sim/citations';
 
 const INK = '#151930';
@@ -465,5 +466,29 @@ export function renderShrineIcon(id: ShrineMonumentId, swatch: CosmeticSwatch): 
         `<path d="M26 21 33 13" stroke="${secondary}" stroke-width="3.2"/>` +
         star(34, 11, 3.6, 1.6, secondary),
       );
+  }
+}
+
+export function renderChronoSkinIcon(id: ChronoSkinId, swatch: CosmeticSwatch): string {
+  const { primary, secondary, accent } = swatch;
+  const face = `<circle cx="22" cy="21" r="17" fill="${primary}"/>`;
+  const hands = '<path d="M22 11v10l7 4" stroke-width="3"/><circle cx="22" cy="21" r="1.7"/>';
+  switch (id) {
+    case 'classic':
+      return wrap(face + `<circle cx="22" cy="21" r="13" stroke="${secondary}"/>` + hands + star(35, 9, 6, 3, accent));
+    case 'grandfather':
+      return wrap(`<path d="M10 39V9L22 3l12 6v30Z" fill="${primary}"/><path d="M22 23v9" stroke="${secondary}"/>
+        <circle cx="22" cy="32" r="4" fill="${secondary}"/><circle cx="22" cy="15" r="11" fill="${accent}"/>
+        <path d="M22 9v6l5 3"/>`);
+    case 'universe':
+      return wrap(face + `<g transform="rotate(-26 22 22)"><circle cx="22" cy="22" r="10" fill="${accent}"/>
+        <ellipse cx="22" cy="22" rx="21" ry="5" stroke="${secondary}"/></g>` + star(33, 7, 5, 2, '#fff7ab'));
+    case 'bubblegum':
+      return wrap(face + `<path d="M10 21q1-9 10-12" stroke="white"/><path d="M34 19q1 8-7 12" stroke="${accent}"/>
+        <circle cx="34" cy="33" r="7" fill="${secondary}"/><circle cx="36" cy="9" r="4" fill="${primary}"/>`);
+    case 'heaven-hr':
+      return wrap(face + `<circle cx="22" cy="21" r="14" fill="${secondary}"/>` + hands +
+        `<g transform="rotate(-12 23 31)"><rect x="9" y="26" width="29" height="11" rx="2" fill="${accent}"/>
+        <path d="M15 31h17" stroke="white"/></g>`);
   }
 }

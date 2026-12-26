@@ -3,6 +3,9 @@ import assert from 'node:assert/strict';
 import {
   BOULDER_SKINS,
   CITATIONS,
+  CHRONO_SKINS,
+  buyChronoSkin,
+  isChronoSkinUnlocked,
   DIVINE_FX_THEMES,
   EARTH_SKINS,
   GARY_SKINS,
@@ -702,4 +705,39 @@ test('CareerStore equips and buys new power skins, persists them, and unlockAll 
     assert.equal(reloaded.value.ownedBoulderSkins.length, BOULDER_SKINS.length);
     assert.equal(reloaded.value.ownedNimbusSkins.length, NIMBUS_SKINS.length);
   });
+});
+
+test('older careers retain totals while new incidents and the last shift survive a reload', () => {
+  const state = parseCareerState(JSON.stringify({ version: 2, totalDeaths: 12 }));
+  assert.deepEqual(state.deathsByKind, {});
+  assert.equal(state.lastShift, null);
+  const shift = win();
+  const incident = applyMidRunEvent(state, {
+    type: 'death', kind: 'flattened', cause: 'A rock. (That was you.)', x: 0, y: 0,
+  }, shift.levelId);
+  const result = applyClimbWin(incident.state, shift);
+  const saved = parseCareerState(JSON.stringify(result.state));
+  assert.equal(saved.totalDeaths, 13);
+  assert.equal(saved.friendlyFire, 1);
+  assert.equal(saved.deathsByKind.flattened, 1);
+  assert.equal(saved.deathsByLevel[shift.levelId], 1);
+  assert.deepEqual(saved.lastShift, { levelId: shift.levelId, deaths: shift.deaths, stars: result.payout.total });
+});
+
+test('Chrono purchases persist and the Mirage trophy is granted to existing and new winners', () => {
+  const base = { ...emptyCareerState(), goldStars: 1000 };
+  for (const skin of CHRONO_SKINS) {
+    if (!skin.price) continue;
+    assert.equal(buyChronoSkin(emptyCareerState(), skin.id).purchased, false);
+    const result = buyChronoSkin(base, skin.id);
+    assert.equal(result.state.goldStars, base.goldStars - skin.price);
+    assert.equal(buyChronoSkin(result.state, skin.id).purchased, false);
+    assert.equal(parseCareerState(JSON.stringify(result.state)).equippedChronoSkin, skin.id);
+  }
+  assert.equal(buyChronoSkin(base, 'heaven-hr').purchased, false);
+  assert.equal(parseCareerState(JSON.stringify({ ...base, equippedChronoSkin: 'heaven-hr' })).equippedChronoSkin, 'classic');
+  const legacy = parseCareerState(JSON.stringify({ version: 2, unlockedCitations: ['mirage-survivor'] }));
+  assert.ok(isChronoSkinUnlocked(legacy, 'heaven-hr'));
+  const winState = applyClimbWin(base, win({ levelId: 'mt-mirage' })).state;
+  assert.ok(isChronoSkinUnlocked(winState, 'heaven-hr'));
 });

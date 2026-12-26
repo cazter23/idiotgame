@@ -498,10 +498,10 @@ test('RunSummary renders the Sprint split breakdown against the previous PB and 
     const pages = new FakeElement('div');
     summary.attachPages(pages as unknown as HTMLElement);
     summary.setLatestUnlocks([]);
-    const splits = pages.children.find(page => page.dataset.review === 'splits');
+    const splits = pages.children.find(page => page.dataset.review === 'log');
     assert.ok(splits);
     splits.click();
-    assert.equal(root.dataset.page, 'splits');
+    assert.equal(root.dataset.page, 'log');
 
     assert.deepEqual(loadSprintGhost('tutorial'), pbGhost);
     const saved = parseAllSprintRecords(localStorage.getItem(SPRINT_BESTS_KEY)).tutorial;

@@ -3,13 +3,15 @@ import {
   CITATIONS,
   citationTrophyLabel,
   type CitationId,
+  type ChronoSkinId,
   type ClimbStarPayout,
   type GarySkinId,
   type PromotionEvent,
   type ShrineMonumentId,
 } from '../sim/citations';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
-import { HR_RANKS, caseNumberForLevel } from '../sim/progression';
+import { rankBadge, rankMeter } from './title-art';
+import { type HrRankDef, type NextRankProgress, HR_RANKS, caseNumberForLevel } from '../sim/progression';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
 import { activeBonusChallenges, activeChallenges } from './challenges';
@@ -42,8 +44,12 @@ export const BESTS_KEY = 'keep-gary-alive:run-records';
 
 export interface RunSummaryHooks {
   onEquipSkin: (skinId: GarySkinId) => boolean;
+  getEquippedChrono?: () => ChronoSkinId;
+  onEquipChrono?: (id: ChronoSkinId) => boolean;
   onEquipShrine?: (shrineId: ShrineMonumentId) => boolean;
   onOpenWardrobe: () => void;
+  onOpenCareer?: () => void;
+  getProgress?: () => { rank: HrRankDef; next: NextRankProgress | null };
   onCue?: (cue: 'paper' | 'stamp') => void;
   onLayoutChange?: () => void;
   getEquippedSkin?: () => GarySkinId;
@@ -52,7 +58,7 @@ export interface RunSummaryHooks {
 
 export class RunSummary {
   private pages?: HTMLElement;
-  private hasSplits = false;
+
   private bestsByLevel: RecordsByLevel = {};
   private sprintBestsByLevel: SprintRecordsByLevel = {};
   private latestUnlocks: CitationId[] = [];
@@ -62,6 +68,7 @@ export class RunSummary {
   private stipendStrip: HTMLElement | null = null;
   private unlockStrip: HTMLElement | null = null;
   private equipButtons: Array<{ skinId: GarySkinId; button: HTMLButtonElement }> = [];
+  private chronoEquipButtons = new Map<ChronoSkinId, HTMLButtonElement>();
   private shrineEquipButtons: Array<{ shrineId: ShrineMonumentId; button: HTMLButtonElement }> = [];
 
   constructor(private root: HTMLElement, private hooks: RunSummaryHooks = {
@@ -83,6 +90,7 @@ export class RunSummary {
     const select = (page: string, userInitiated = false) => {
       const changed = this.root.dataset.page !== page;
       this.root.dataset.page = page;
+      if (this.root.parentElement) this.root.parentElement.scrollTop = 0;
       for (const [key, button] of buttons) button.setAttribute('aria-pressed', String(key === page));
       if (userInitiated && changed) this.hooks.onCue?.('paper');
       this.hooks.onLayoutChange?.();
@@ -96,14 +104,9 @@ export class RunSummary {
       buttons.set(page, button);
       nav.appendChild(button);
     };
-    add('summit', 'Summit');
-    if (this.promotionBanner || this.stipendStrip) {
-      const stars = (this.latestStipend?.total ?? 0) + this.latestPromotions.reduce((n, item) => n + item.bonusStars, 0);
-      add('pay', `${this.promotionBanner ? 'Promotion' : 'Rewards'} +${stars} ★`);
-    }
-    if (this.unlockStrip) add('citations', `Citations (${this.latestUnlocks.length})`);
-    if (this.hasSplits) add('splits', 'Splits');
-    add('log', 'Run log');
+    add('summit', 'Results');
+    if (this.promotionBanner || this.stipendStrip || this.unlockStrip) add('pay', 'Rewards');
+    add('log', 'Report');
     select('summit');
   }
 
@@ -128,6 +131,13 @@ export class RunSummary {
       const equipped = skinId === equippedSkin;
       button.textContent = equipped ? 'Equipped ✓' : 'Equip';
       button.disabled = equipped;
+    }
+  }
+
+  syncEquippedChrono(id: ChronoSkinId) {
+    for (const [skin, button] of this.chronoEquipButtons) {
+      button.disabled = skin === id;
+      button.textContent = button.disabled ? 'Equipped ✓' : 'Equip';
     }
   }
 
@@ -182,6 +192,20 @@ export class RunSummary {
   // Copy the winning frame before WebGL clears its drawing buffer.
   capture(source: HTMLCanvasElement, head: { x: number; y: number }) {
     const photo = this.root.querySelector('canvas')!;
+    if (photo.parentElement) {
+      this.root.classList.remove('skip-reveal');
+      const save = document.createElement('button');
+      save.className = 'save-photo';
+      save.textContent = '↓ Save photo';
+      save.onclick = () => {
+        const link = document.createElement('a');
+        link.download = 'gary-summit.png';
+        link.href = photo.toDataURL('image/png');
+        link.click();
+      };
+      photo.parentElement.appendChild(save);
+      this.renderShift();
+    }
     const rect = source.getBoundingClientRect();
     const w = Math.min(source.width, source.height * 0.7);
     const h = w * photo.height / photo.width;
@@ -193,8 +217,41 @@ export class RunSummary {
       w, h, 0, 0, photo.width, photo.height);
   }
 
+  private renderShift() {
+    const progress = this.hooks.getProgress?.();
+    if (!progress) return;
+    const { rank, next } = progress;
+    const stars = (this.latestStipend?.total ?? 0)
+      + this.latestPromotions.reduce((total, event) => total + event.bonusStars, 0)
+      + this.latestUnlocks.reduce((total, id) => total + (CITATIONS.find(c => c.id === id)?.rewardStars ?? 0), 0);
+    const strip = document.createElement('section');
+    strip.className = 'shift-recap';
+    const count = this.latestUnlocks.length;
+    strip.innerHTML = `
+      <div class="shift-stars">+<span>${stars}</span> ★<small>${count ? `${count} new citation${count === 1 ? '' : 's'}` : 'Shift earnings'}</small></div>
+      ${rankBadge(rank.rank)}
+      <div class="shift-rank">
+        <b>${this.latestPromotions.length ? 'Promoted! · ' : ''}${rank.title}</b>
+        ${rankMeter(rank.rank, next)}
+        <small>${next?.requirement ?? 'Highest rank reached'}</small>
+      </div>
+      <button>View Career</button>`;
+    strip.querySelector('button')!.onclick = () => this.hooks.onOpenCareer?.();
+    this.root.appendChild(strip);
+    if (stars && !matchMedia('(prefers-reduced-motion: reduce)').matches) {
+      const amount = strip.querySelector('.shift-stars span')!;
+      const start = performance.now() + 850;
+      const tally = (now: number) => {
+        if (!strip.isConnected) return;
+        const fraction = this.root.classList.contains('skip-reveal') ? 1 : Math.min(1, Math.max(0, (now - start) / 450));
+        amount.textContent = String(Math.round(stars * fraction));
+        if (fraction < 1) requestAnimationFrame(tally);
+      };
+      requestAnimationFrame(tally);
+    }
+  }
+
   show(sim: Sim, recordEligible: boolean) {
-    this.hasSplits = false;
     if (sim.mode === 'sprint') {
       this.showSprint(sim, recordEligible);
       this.renderLatestUnlocks();
@@ -228,6 +285,7 @@ export class RunSummary {
       sim.level.review,
     );
     const verdict = isPractice ? 'Practice · Not for Promotion' : reviewed.verdict;
+    const grade = { exemplary: 'A+', cleared: 'A', incident: 'B', workshop: 'C' }[reviewed.shiftTier];
     const badges = reviewed.badges;
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
     this.root.innerHTML = `
@@ -241,11 +299,11 @@ export class RunSummary {
             ${value('Shrines built', sim.shrines.length)}
           </dl>
           ${recordEligible ? '' : `<small>${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
-          <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
+          <b class="verdict${isPractice ? ' practice' : ''}">${isPractice ? '' : grade + ' · '}${verdict}</b>
         </div>
         <div class="snapshot">
           <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
-          <b class="verdict${isPractice ? ' practice' : ''}">${verdict}</b>
+          <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
         </div>
       </div>
       ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
@@ -335,7 +393,6 @@ export class RunSummary {
       ? sprintSplitBreakdown(splitDefs, splitTimes, currentSegments, elapsedMs, previous, courseRevision(sim.level.id))
       : '';
 
-    this.hasSplits = Boolean(splitsHtml);
     const next = targets ? nextSprintMedal(elapsedMs, targets) : null;
     const nextText = next
       ? `${(next.deltaMs / 1000).toFixed(2)} s to ${medalLabel(next.medal)}`
@@ -374,12 +431,13 @@ export class RunSummary {
             <div class="medal-stamp is-${medal ?? 'none'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span></div>
           </div>
           ${pbHtml}
+          <b class="verdict${official ? '' : ' practice'}">${verdictLabel}</b>
           <div class="next-medal">${tierBar}<span class="next-medal-text">${nextText}</span></div>
 
         </div>
         <div class="snapshot">
           <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
-          <b class="verdict${official ? '' : ' practice'}">${verdictLabel}</b>
+          <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
         </div>
       </div>
       ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
@@ -422,6 +480,7 @@ export class RunSummary {
     this.unlockStrip = null;
     this.equipButtons = [];
     this.shrineEquipButtons = [];
+    this.chronoEquipButtons.clear();
 
     if (this.latestPromotions.length > 0 && typeof this.root.appendChild === 'function') {
       const first = this.latestPromotions[0];
@@ -563,7 +622,20 @@ export class RunSummary {
       copy.append(title, unlocked);
       card.appendChild(copy);
 
-      if (citation.trophyReward?.kind === 'skin') {
+      if (citation.trophyReward?.kind === 'chrono' && this.hooks.onEquipChrono) {
+        const id = citation.trophyReward.id;
+        const equip = document.createElement('button');
+        equip.type = 'button';
+        equip.className = 'settings-mini-btn summary-equip-btn';
+        equip.dataset.equipChronoSkin = id;
+        equip.setAttribute('aria-label', `Equip ${trophyName ?? id}`);
+        equip.addEventListener('click', () => {
+          if (this.hooks.onEquipChrono?.(id)) this.syncEquippedChrono(id);
+        });
+        this.chronoEquipButtons.set(id, equip);
+        this.syncEquippedChrono(this.hooks.getEquippedChrono?.() ?? 'classic');
+        card.appendChild(equip);
+      } else if (citation.trophyReward?.kind === 'skin') {
         const skinId = citation.trophyReward.id;
         const equip = document.createElement('button');
         equip.type = 'button';

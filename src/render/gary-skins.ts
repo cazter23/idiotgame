@@ -1072,6 +1072,7 @@ function addPackSkis(pack: THREE.Group) {
   }
   skis.position.set(0, 0.01, -0.155);
   pack.add(skis);
+  return skis;
 }
 
 function addClipboard(pack: THREE.Group) {
@@ -1085,6 +1086,7 @@ function addClipboard(pack: THREE.Group) {
   board.position.set(-0.17, -0.02, -0.08);
   board.rotation.z = -0.18;
   pack.add(board);
+  return board;
 }
 
 function addAntenna(pack: THREE.Group) {
@@ -1097,6 +1099,7 @@ function addAntenna(pack: THREE.Group) {
   antenna.position.set(0.1, 0.12, -0.04);
   antenna.rotation.z = -0.2;
   pack.add(antenna);
+  return antenna;
 }
 
 function makeCape(): { cape: THREE.Group; clothMesh: THREE.Mesh } {
@@ -1129,8 +1132,11 @@ function addTouristAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
 }
 
 function addSkiProAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
-  addPackSkis(rig.pack);
-  return undefined;
+  const skis = addPackSkis(rig.pack);
+  skis.scale.setScalar(1.28);
+  return { update(t, speed, reduced) {
+    skis.rotation.z = reduced ? 0 : Math.sin(t * 7) * (0.045 + Math.min(0.14, speed * 0.012));
+  } };
 }
 
 function addCrashTestAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
@@ -1141,7 +1147,7 @@ function addCrashTestAccessories(rig: AccessoryRig): GarySkinExtras | undefined 
 }
 
 function addTinfoilAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
-  addAntenna(rig.pack);
+  const antenna = addAntenna(rig.pack);
   const crown = rig.hat.children[0] ?? rig.hat;
   const spark = new THREE.Mesh(makeStarGeometry(0.036, 0.008), GLINT_MAT);
   spark.name = 'tinfoil-static-glint';
@@ -1149,6 +1155,7 @@ function addTinfoilAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
   crown.add(spark);
   return {
     update(t, _speed, reducedMotion) {
+      antenna.rotation.x = reducedMotion ? 0 : 0.32 * Math.sin(t * 9);
       spark.visible = !reducedMotion && Math.sin(t * 5.7) > 0.86;
       spark.rotation.z = reducedMotion ? 0 : t * 1.7;
     },
@@ -1202,8 +1209,12 @@ function addSafetyAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
     band.scale.set(1, 1, 0.86);
     rig.torso.add(band);
   }
-  addClipboard(rig.pack);
-  return undefined;
+  const board = addClipboard(rig.pack);
+  board.scale.setScalar(1.22);
+  board.rotation.y = -1.4;
+  return { update(t, speed, reduced) {
+    board.rotation.x = reduced ? 0 : Math.sin(t * 5) * (0.23 + Math.min(speed * 0.03, 0.4));
+  } };
 }
 
 function addStuntAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
@@ -1331,10 +1342,101 @@ function addDeityAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
   };
 }
 
+export function addPennant(pack: THREE.Group, color: number) {
+  const pole = mesh(geo('pennant-pole', () => new THREE.CylinderGeometry(0.012, 0.012, 0.74, 6)), 0x59402d, false);
+  pole.position.set(0, 0.29, -0.18);
+  pole.rotation.x = -0.42;
+  const flag = mesh(geo('pennant-cloth', () => {
+    const shape = new THREE.Shape();
+    shape.moveTo(0, 0);
+    shape.lineTo(0.32, -0.1);
+    shape.lineTo(0, -0.21);
+    shape.closePath();
+    return new THREE.ExtrudeGeometry(shape, { depth: 0.014, bevelEnabled: false });
+  }), color);
+  flag.rotation.y = Math.PI / 2;
+  flag.position.y = 0.36;
+  const star = new THREE.Mesh(makeStarGeometry(0.055), GOLD_GLOW_MAT);
+  star.position.set(0.09, -0.1, 0.018);
+  flag.add(star);
+  pole.add(flag);
+  pack.add(pole);
+}
+
+function makeHatOrnament(id: GarySkinId): THREE.Group | undefined {
+  const group = new THREE.Group();
+  group.name = `hat-detail-${id}`;
+  if (id === 'beekeeper') {
+    const ball = geo('bee-ball', () => new THREE.SphereGeometry(1, 9, 6));
+    const bee = mesh(ball, 0xffbc16, false);
+    bee.scale.set(0.065, 0.046, 0.047);
+    group.add(bee);
+    const belt = mesh(ball, 0x33263c, false);
+    belt.scale.set(0.026, 0.05, 0.051);
+    group.add(belt);
+    for (const side of [-1, 1]) {
+      const wing = new THREE.Mesh(ball, GLINT_MAT);
+      wing.scale.set(0.027, 0.045, 0.016);
+      wing.position.set(0, 0.047, side * 0.021);
+      wing.rotation.x = side * 0.67;
+      group.add(wing);
+    }
+  } else if (id === 'wizard') {
+    for (let i = 0; i < 3; i++) {
+      const star = new THREE.Mesh(makeStarGeometry(0.045, 0.012), i === 1 ? GOLD_GLOW_MAT : WIZARD_ORB_MAT);
+      star.position.set(Math.cos(i * 2.094) * 0.31, 0.36 + 0.09 * i, Math.sin(i * 2.094) * 0.31);
+      group.add(star);
+    }
+  } else if (id === 'tourist' || id === 'explorer') {
+    const feather = mesh(geo('brim-feather', () => new THREE.SphereGeometry(1, 10, 7)),
+      id === 'tourist' ? 0xfc5a62 : 0x23cfb4, false);
+    feather.scale.set(0.044, 0.135, 0.025);
+    feather.position.set(-0.246, 0.29, 0.075);
+    feather.rotation.z = 0.55;
+    group.add(feather);
+  } else if (id === 'crashtest' || id === 'safety') {
+    const shell = geo('helmet-beacon', () => new THREE.SphereGeometry(0.068, 12, 8));
+    const lamp = new THREE.Mesh(shell, toon(0xff6324, { emissive: 0x95361a }));
+    lamp.position.y = 0.37;
+    const gleam = new THREE.Mesh(shell, GOLD_GLOW_MAT);
+    gleam.position.set(-0.03, 0.397, 0.044);
+    gleam.scale.setScalar(0.34);
+    group.add(lamp, gleam);
+  } else return undefined;
+  return group;
+}
+
 /** Adds the silhouette-scale props and returns the small, cosmetic-only animation hook. */
 export function addSkinAccessories(rig: AccessoryRig, skinId: GarySkinId): GarySkinExtras | undefined {
   const recipe = SKIN_RECIPES[skinId];
-  return recipe.addAccessories?.(rig, recipe.palette);
+  const extras = recipe.addAccessories?.(rig, recipe.palette);
+  if (skinId === 'classic') return extras;
+  const ornament = makeHatOrnament(skinId);
+  if (ornament) rig.hat.add(ornament);
+  const glasses = rig.head.getObjectByName('tourist-face-accessories');
+  const flex = skinId === 'wizard' || skinId === 'tourist' || skinId === 'tiki' ? 0.09 : 0.035;
+  const beat = 2.6 + recipe.palette.shirt % 7 * 0.22;
+  return {
+    update(t, speed, reduced) {
+      extras?.update(t, speed, reduced);
+      const pace = Math.min(1, speed / 9);
+      const sway = reduced ? 0 : Math.sin(t * beat) * 0.55 + Math.sin(t * 10) * pace;
+      rig.pack.rotation.z = sway * 0.075;
+      rig.hat.rotation.z += reduced ? 0 : flex * sway;
+      if (glasses) glasses.position.y = reduced ? 0 : -0.032 * Math.max(0, Math.sin(t * 2.3)) ** 6;
+      if (!ornament) return;
+      const time = reduced ? 0 : t;
+      if (skinId === 'beekeeper') {
+        ornament.position.set(Math.cos(time * 3) * 0.36, 0.46 + 0.06 * Math.sin(time * 6), Math.sin(time * 3) * 0.32);
+        ornament.rotation.y = -time * 3;
+      } else if (skinId === 'wizard') {
+        ornament.rotation.y = time * 1.9;
+        ornament.position.y = 0.03 * Math.sin(time * 4);
+      } else {
+        ornament.rotation.z = sway * 0.19;
+      }
+    },
+  };
 }
 
 export interface SkinRecipe {

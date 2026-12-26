@@ -38,6 +38,7 @@ import {
 } from '../src/sim/progression';
 import { Sim, type SimEvent } from '../src/sim/sim';
 import { BiomeMap } from '../src/render/biomes';
+import { CHRONO_SKINS } from '../src/sim/citations';
 import { ChronoView } from '../src/render/chrono-view';
 import { viewOf } from '../src/render/hazards';
 import { THEMES } from '../src/render/themes';
@@ -717,19 +718,26 @@ test('ChronoView, all new desert temple hazard views, desert-mirage theme, and 5
     step(sim, 8);
     sim.powers.bankChronoImpulse(boulder.body, 9, -6);
 
-    for (const quality of ['low', 'medium', 'high'] as const) {
-      for (const reducedMotion of [false, true]) {
-        chronoView.setQuality(quality);
-        chronoView.setReducedMotion(reducedMotion);
-        chronoView.setPowerFxTheme('classic');
-        chronoView.update(sim.powers.chronos, sim, 1.2);
-        chronoView.setPowerFxTheme('aurora');
-        chronoView.update(sim.powers.chronos, sim, 2.5);
+    for (const skin of CHRONO_SKINS) {
+      chronoView.setChronoSkin(skin.id);
+      for (const quality of ['low', 'medium', 'high'] as const) {
+        for (const reducedMotion of [false, true]) {
+          chronoView.setQuality(quality);
+          chronoView.setReducedMotion(reducedMotion);
+          chronoView.setPowerFxTheme('classic');
+          chronoView.update(sim.powers.chronos, sim, 1.2);
+          chronoView.setPowerFxTheme('aurora');
+          chronoView.update(sim.powers.chronos, sim, 2.5);
+        }
       }
+      assert.equal(bubble.frozen.size, 1);
+      const arrowVisible = parent.children.some((c) => c.name.startsWith('chronoBankArrow:') && c.visible);
+      assert.equal(arrowVisible, true, 'ChronoView should show a 3D Kinetic Bank Arrow for banked projectiles');
+      chronoView.update([{ ...bubble, phase: 'dissolve', phaseAt: sim.now - 50 }], sim, 3);
+      assert.ok(parent.getObjectByName('chronoShatterRing')?.visible);
+      chronoView.update([], sim, 4);
+      assert.equal(parent.children.length, 0);
     }
-    assert.equal(bubble.frozen.size, 1);
-    const arrowVisible = parent.children.some((c) => c.name.startsWith('chronoBankArrow:') && c.visible);
-    assert.equal(arrowVisible, true, 'ChronoView should show a 3D Kinetic Bank Arrow for banked projectiles');
     chronoView.dispose();
     assert.equal(parent.children.length, 0, 'ChronoView.dispose should remove all meshes cleanly');
 

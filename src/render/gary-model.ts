@@ -4,6 +4,7 @@ import { outline, part, toon, toonCraft } from './materials';
 import { COLORS as SHARED } from './models';
 import {
   addSkinAccessories,
+  addPennant,
   fillSkinMug,
   GARY_PALETTES,
   makeChestEmblem,
@@ -509,7 +510,7 @@ function buildInjuries(head: THREE.Group, armL: ArmRig, armR: ArmRig, legL: LegR
  * Gary: a cheerful hiker in a beanie, sized so his boots touch the bottom of the
  * 16 px physics circle. Faces +z (toward the camera) in his local frame.
  */
-export function makeGary(skinId: GarySkinId = 'classic'): GaryRig {
+export function makeGary(skinId: GarySkinId = 'classic', pennant?: number): GaryRig {
   const palette = GARY_PALETTES[skinId];
   const root = new THREE.Group();
   const { body, hips } = buildLowerBody(root, palette);
@@ -552,6 +553,7 @@ export function makeGary(skinId: GarySkinId = 'classic'): GaryRig {
     deadFace,
     injuries,
   };
+  if (pennant !== undefined) addPennant(rig.pack, pennant);
   rig.skinExtras = addSkinAccessories(rig, skinId);
   return rig;
 }

@@ -3,7 +3,7 @@ import type { DeathKind } from '../sim/gary';
 import { DEFAULT_LEVEL_ID, type ReviewTargets, type SprintTargets } from '../sim/level';
 import { ALL_POWERS, type PowerKind } from '../sim/powers';
 
-const CAUSE_LABELS: Record<DeathKind, string> = {
+export const CAUSE_LABELS: Record<DeathKind, string> = {
   drowned: 'Pond dives',
   mauled: 'Bear hugs',
   spiked: 'Spike landings',

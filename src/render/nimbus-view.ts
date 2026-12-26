@@ -3,7 +3,7 @@ import type { NimbusSkinId, PowerFxId } from '../sim/citations';
 import { POWERS } from '../sim/config';
 import type { NimbusPad } from '../sim/powers';
 import { toLen, toX, toY } from './coords';
-import { buildNimbusSkinModel, type NimbusSkinMatEntry } from './models/power-cosmetics';
+import { animatePowerModel, buildNimbusSkinModel, type NimbusSkinMatEntry } from './models/power-cosmetics';
 
 /** Fade/pulse warning starts this long before an active Nimbus Cloud dissolves. */
 const FADE_WARN_MS = 800;
@@ -73,7 +73,7 @@ export class NimbusView {
     v.body.add(bolts);
   }
 
-  update(nimbuses: readonly NimbusPad[], now: number, t: number) {
+  update(nimbuses: readonly NimbusPad[], now: number, t: number, reduced = false) {
     const live = this.live;
     live.clear();
     const cfg = POWERS.nimbus;
@@ -98,6 +98,7 @@ export class NimbusView {
         this.parent.add(root);
       }
 
+      animatePowerModel(v.body.children[0], reduced ? 0 : t);
       const elapsed = now - pad.phaseAt;
       const widthScale = toLen(pad.width) / 2.1;
       const bob = Math.sin(t * 3.8 + pad.id * 1.4) * 0.055;

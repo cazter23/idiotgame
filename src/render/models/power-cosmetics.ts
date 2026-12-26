@@ -211,6 +211,7 @@ export interface EarthSkinModel {
   readonly group: THREE.Group;
   readonly skinId: EarthSkinId;
   setHeight(h: number): void;
+  animate?(t: number): void;
 }
 
 const MAX_PANCAKES = 22;
@@ -267,10 +268,33 @@ export function buildEarthSkinModel(id: EarthSkinId, w: number): EarthSkinModel 
     folder.scale.set(0.34, 0.26, 0.05);
     folder.position.set(w * 0.18, 0.17, 0.52);
     folder.rotation.z = 0.24;
+    const papers = [-1, 1].map(side => {
+      const paper = makePart(UNIT_BOX, 0xfff9d7, { outline: 0.009, castShadow: false });
+      paper.scale.set(0.26, 0.32, 0.016);
+      paper.position.set(side * w * 0.25, 0, 0.87);
+      group.add(paper);
+      return paper;
+    });
     group.add(shaft, topCap, bottomTrim, folder);
     return {
       group,
       skinId: id,
+      animate(t) {
+        drawers.forEach((drawer, i) => {
+          const slide = Math.max(0, Math.sin(t * 3 - i * 1.6)) ** 4;
+          drawer.position.z = 0.76 + slide * 0.25;
+          drawer.position.x = handles[i].position.x = slide * (i % 2 ? -0.09 : 0.09);
+          handles[i].position.z = drawer.position.z + 0.07;
+        });
+        papers.forEach((paper, i) => {
+          const u = (t * 0.7 + i * 0.5) % 1;
+          const flight = Math.sin(u * Math.PI);
+          paper.visible = folder.visible && flight > 0.05;
+          paper.position.y = flight * 0.56 - 0.17;
+          paper.rotation.z = (i ? 1 : -1) * u * 3;
+          paper.rotation.y = u * Math.PI;
+        });
+      },
       setHeight(rawH) {
         const h = clampH(rawH);
         shaft.scale.set(w * 0.88, h, 1.45);
@@ -337,6 +361,19 @@ export function buildEarthSkinModel(id: EarthSkinId, w: number): EarthSkinModel 
     return {
       group,
       skinId: id,
+      animate(t) {
+        discs.forEach((disc, i) => {
+          disc.position.x = 0.048 * Math.sin(4 * t - i * 0.75);
+          disc.rotation.z = 0.035 * Math.sin(4 * t - i * 0.75);
+        });
+        butter.position.x = 0.21 * Math.sin(t * 2.8);
+        drips.forEach((drip, i) => {
+          const length = 0.13 + 0.16 * (1 + Math.sin(t * 3 + i * 2));
+          drip.position.y = -length + 0.03;
+          drip.scale.y = length;
+          drip.position.z = radius * 0.76 * Math.sqrt(1 - (drip.position.x / radius) ** 2);
+        });
+      },
       setHeight(rawH) {
         const h = clampH(rawH);
         const count = Math.min(MAX_PANCAKES, Math.max(1, Math.ceil(h / PANCAKE_SPACING)));
@@ -380,6 +417,11 @@ export function buildEarthSkinModel(id: EarthSkinId, w: number): EarthSkinModel 
     return {
       group,
       skinId: id,
+      animate(t) {
+        faceGroups.gary.rotation.z = 0.12 * Math.sin(t * 4);
+        faceGroups.bear.rotation.z = -faceGroups.gary.rotation.z;
+        faceGroups.marmot.rotation.y = 0.38 * Math.sin(t * 3);
+      },
       setHeight(rawH) {
         const h = clampH(rawH);
         shaft.scale.set(w * 0.8, h, 1.1);
@@ -437,6 +479,10 @@ export function buildEarthSkinModel(id: EarthSkinId, w: number): EarthSkinModel 
   return {
     group,
     skinId: id,
+    animate(t) {
+      crown.rotation.y = t * 0.7;
+      crown.position.y = 0.045 * Math.sin(t * 3);
+    },
     setHeight(rawH) {
       const h = clampH(rawH);
       shaft.scale.set(w * 0.45, h, w * 0.45);
@@ -546,6 +592,12 @@ function makeTotemFace(kind: 'marmot' | 'bear' | 'gary'): THREE.Group {
 
 // ------------------------------------------------------------------ Boulder skin models
 
+// Keep the per-model transforms out of shared materials and Three's serialised userData.
+const motion = new WeakMap<THREE.Object3D, (t: number) => void>();
+export function animatePowerModel(model: THREE.Object3D, t: number) {
+  motion.get(model)?.(t);
+}
+
 export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): THREE.Group {
   const group = new THREE.Group();
   group.name = `boulderSkin:${id}`;
@@ -566,7 +618,12 @@ export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): TH
     for (const [x, y, z, r] of holes) {
       const hole = makePart(FACE_HOLE_GEO, 0x8a4a14, { outline: false });
       hole.scale.set(r, r, 0.05);
-      hole.position.set(x, y, z);
+      hole.position.set(x, y, Math.max(0.28, z));
+      hole.scale.y *= 0.8;
+      const lip = makePart(FACE_HOLE_GEO, 0xffa31c, { outline: false });
+      lip.scale.set(r * 1.17, r, 0.02);
+      lip.position.set(x, y - 0.018, 0.273);
+      group.add(lip);
       group.add(hole);
     }
     for (const [x, y] of [
@@ -595,6 +652,14 @@ export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): TH
     bandB.rotation.set(Math.PI / 2, -0.16, 0.22);
     bandB.scale.set(1.0, 1.0, 1);
     group.add(bandA, bandB);
+    const gleam = makePart(UNIT_SPHERE, 0xfffaff, { outline: false, castShadow: false });
+    gleam.scale.set(0.18, 0.065, 0.07);
+    gleam.rotation.z = -0.63;
+    group.add(gleam);
+    motion.set(group, t => {
+      const x = 0.5 + 0.08 * Math.sin(t * 3);
+      gleam.position.set(x, 0.45, Math.sqrt(1 - x * x - 0.45 ** 2));
+    });
     const holes: [number, number][] = [
       [-0.22, 0.28],
       [0.16, 0.34],
@@ -615,7 +680,8 @@ export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): TH
     group.add(ball);
     const tileColors = [0xffffff, 0x9ff8ff, 0xff6fc4];
     const tileEmissive = [0x9aa7b8, 0x1f7c96, 0x8a1a52];
-    const count = 34;
+    const mirrors: THREE.Mesh[] = [];
+    const count = 42;
     for (let i = 0; i < count; i++) {
       const y = 1 - (i / (count - 1)) * 2;
       const radius = Math.sqrt(Math.max(0, 1 - y * y));
@@ -628,17 +694,25 @@ export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): TH
         emissive: tileEmissive[colorIndex],
         castShadow: false,
       });
-      tile.scale.set(0.15, 0.15, 0.06);
+      tile.scale.set(0.31, 0.31, 0.045);
+      mirrors.push(tile);
       tile.position.set(x * 1.025, y * 1.025, z * 1.025);
       tile.lookAt(x * 2, y * 2, z * 2);
       group.add(tile);
     }
+    motion.set(group, t => {
+      mirrors.forEach((tile, i) => {
+        const flare = Math.max(0, Math.cos(t * 4 + i * 0.85)) ** 6;
+        tile.scale.x = tile.scale.y = 0.31 + 0.16 * flare;
+      });
+    });
     return group;
   }
 
   // meteor
   const rock = makePart(METEOR_BASE_GEO, 0x2d2628, { outline: 0.038, emissive: 0x120d0d });
   group.add(rock);
+  const cracks: THREE.Mesh[] = [];
   const fissures: [[number, number, number], number][] = [
     [[0.4, 0.2, 0.2], 0.065],
     [[1.2, 0.7, -0.3], 0.055],
@@ -649,8 +723,14 @@ export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): TH
     const ring = makePart(UNIT_TORUS, 0xff5a14, { outline: 0.012, emissive: 0xff5a14, castShadow: false });
     ring.rotation.set(rot[0], rot[1], rot[2]);
     ring.scale.set(1.03, 1.03, tube / 0.16);
+    cracks.push(ring);
     group.add(ring);
   }
+  motion.set(group, t => {
+    cracks.forEach((line, i) => {
+      line.scale.x = line.scale.y = 1.015 + 0.022 * Math.sin(t * 5 + i);
+    });
+  });
   return group;
 }
 
@@ -796,12 +876,20 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
       outline: 0.012,
     });
     center.receiveShadow = false;
+    motion.set(group, t => { center.position.y = 0.13 + 0.06 * Math.sin(t * 5); });
     return { group, mats, halo: null };
   }
 
   if (id === 'donut') {
     const dough = track(freshNimbusMat(0xe8a65a, { emissive: 0x4a2608 }), 1);
     const icing = track(freshNimbusMat(0xff8fb8, { emissive: 0x4a1730 }), 1);
+    const gloss = track(freshNimbusMat(0xffebf9, { emissive: 0x683c48 }), 1);
+    const streak = add(UNIT_SPHERE, gloss, { position: [-0.36, 0.48, 0.31], scale: [0.14, 0.04, 0.04], outline: false });
+    streak.rotation.z = 0.38;
+    motion.set(group, t => {
+      streak.scale.x = 0.14 + 0.055 * Math.sin(t * 3.8);
+      group.rotation.z = 0.05 * Math.sin(t * 3.8);
+    });
     const sprinkleColors = [0x5ef2ff, 0xffe052, 0xffffff, 0x8ce63a, 0xff6fb5];
     const sprinkleMats = sprinkleColors.map((c) => track(freshNimbusMat(c, { emissive: 0x1c2c33 }), 1));
     add(DONUT_DOUGH_GEO, dough, { scale: [1.06, 0.66, 0.9], outline: 0.026 });
@@ -852,7 +940,7 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
       });
       scallop.receiveShadow = false;
     }
-    add(DOME_GEO, jello, { scale: [0.72, 0.6, 0.66], position: [0, -0.08, 0], outline: 0.026 });
+    const jelly = add(DOME_GEO, jello, { scale: [0.72, 0.6, 0.66], position: [0, -0.08, 0], outline: 0.026 });
     add(UNIT_TORUS, highlight, {
       scale: [0.66, 0.66, 0.4],
       position: [0, -0.02, 0],
@@ -862,6 +950,11 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
     add(UNIT_SPHERE, cream, { scale: [0.16, 0.12, 0.14], position: [0, 0.54, 0.02], outline: 0.018 });
     add(UNIT_SPHERE, cream, { scale: [0.12, 0.1, 0.11], position: [0.06, 0.63, 0], outline: 0.016 });
     add(UNIT_SPHERE, cream, { scale: [0.09, 0.08, 0.09], position: [-0.04, 0.7, 0], outline: 0.014 });
+    motion.set(group, t => {
+      jelly.scale.x = 0.72 + 0.035 * Math.sin(t * 6);
+      jelly.scale.y = 0.6 - 0.035 * Math.sin(t * 6);
+      group.rotation.z = 0.05 * Math.sin(t * 6);
+    });
     add(UNIT_SPHERE, cherry, { scale: [0.13, 0.13, 0.13], position: [0.02, 0.83, 0.04], outline: 0.02 });
     add(UNIT_CAPSULE, stem, {
       scale: [0.045, 0.18, 0.045],
@@ -893,6 +986,7 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
     castShadow: false,
   });
   beamMesh.receiveShadow = false;
+  const lights: THREE.Mesh[] = [];
   add(FRUSTUM_HULL_GEO, darkChrome, { position: [0, -0.03, 0], outline: 0.024 });
   add(FRUSTUM_TOP_GEO, chrome, { position: [0, 0.09, 0], outline: 0.024 });
   add(UNIT_TORUS, chrome, {
@@ -922,7 +1016,16 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
       castShadow: false,
     });
     beacon.receiveShadow = false;
+    lights.push(beacon);
   }
+  motion.set(group, t => {
+    beamMesh.scale.x = 1 + Math.sin(t * 4) * 0.19;
+    lights.forEach((light, i) => {
+      const a = i * Math.PI / 3 + t * 2;
+      light.position.set(Math.cos(a) * 0.84, 0.015, Math.sin(a) * 0.75);
+      light.scale.setScalar(0.09 + 0.035 * Math.sin(a));
+    });
+  });
   return { group, mats, halo: null };
 }
 

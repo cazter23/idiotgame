@@ -15,6 +15,7 @@ import {
   type PromotionEvent,
   type ShrineMonumentId,
   type TetherSkinId,
+  type ChronoSkinId,
 } from './sim/citations';
 import { Sim, type Modifiers, type SimEvent } from './sim/sim';
 import { SKILL, SUMMIT, TICK_MS } from './sim/config';
@@ -249,12 +250,13 @@ async function boot() {
     deferWorld: !skipTitle,
     onBirdFlush: (x) => audio.birdFlutter(x),
   });
-  renderer.setGarySkin(activeClimbSkin);
+  renderer.setGarySkin(activeClimbSkin, activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined);
   renderer.setPowerFxTheme(career.equippedPowerFx);
   renderer.setEarthSkin(career.equippedEarthSkin);
   renderer.setBoulderSkin(career.equippedBoulderSkin);
   renderer.setNimbusSkin(career.equippedNimbusSkin);
   renderer.setTetherSkin(career.equippedTetherSkin);
+  renderer.setChronoSkin(career.equippedChronoSkin);
   renderer.setShrineMonument(career.equippedShrine);
 
   /** Prepares the outfit for a fresh climb, honouring Shuffle when it is enabled. */
@@ -263,7 +265,7 @@ async function boot() {
     activeClimbSkin = state.shuffleUnlocked
       ? pickShuffleSkin(career.value, Math.random, activeClimbSkin)
       : state.equippedSkin;
-    renderer.setGarySkin(activeClimbSkin);
+    renderer.setGarySkin(activeClimbSkin, activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined);
   }
   const hud = new Hud(container, () => audio.menu.play('stamp'));
   function resetHud(keepTutorialDismissed = false) {
@@ -302,6 +304,7 @@ async function boot() {
   let wardrobePreviewBoulder: BoulderSkinId | null = null;
   let wardrobePreviewNimbus: NimbusSkinId | null = null;
   let wardrobePreviewTether: TetherSkinId | null = null;
+  let wardrobePreviewChrono: ChronoSkinId | null = null;
   let wardrobePreviewShrine: ShrineMonumentId | null = null;
   let wardrobePrestigeActive = false;
   let wardrobePreviewActive = false;
@@ -314,12 +317,14 @@ async function boot() {
   function ensureTitle() {
     if (!title) {
       title = new TitleScene();
-      title.setSkin(wardrobePreviewSkin ?? career.equippedSkin);
+      const outfit = wardrobePreviewSkin ?? career.equippedSkin;
+      title.setSkin(outfit, false, outfit === career.equippedSkin ? career.collection?.color : undefined);
       title.previewPowerFx(wardrobePreviewPowerFx ?? career.equippedPowerFx, false);
       title.previewEarthSkin(wardrobePreviewEarth, false);
       title.previewBoulderSkin(wardrobePreviewBoulder, false);
       title.previewNimbusSkin(wardrobePreviewNimbus, false);
       title.previewTetherSkin(wardrobePreviewTether, false);
+      title.previewChronoSkin(wardrobePreviewChrono, false);
       title.previewShrine(wardrobePreviewShrine);
       title.setPrestigeHighlight(wardrobePrestigeActive);
       title.setWardrobePreview(wardrobePreviewActive);
@@ -555,11 +560,15 @@ async function boot() {
       input.reset(sim);
       syncSprintAssist();
     },
+    onShowcase: (yaw, tint) => {
+      ensureTitle().setShowcase(yaw, tint);
+      redraw();
+    },
     onPreviewSkin: (skinId, active) => {
       wardrobePreviewActive = active;
       wardrobePreviewSkin = active ? skinId : null;
       title?.setWardrobePreview(active);
-      title?.setSkin(skinId, active);
+      title?.setSkin(skinId, false, skinId === career.equippedSkin ? career.collection?.color : undefined);
       redraw();
     },
     onPreviewPowerFx: (fxId, fireDemo, active) => {
@@ -587,6 +596,11 @@ async function boot() {
       title?.previewTetherSkin(active ? skinId : null, triggerAnim && active);
       redraw();
     },
+    onPreviewChronoSkin: (skinId, triggerAnim, active) => {
+      wardrobePreviewChrono = active ? skinId : null;
+      title?.previewChronoSkin(active ? skinId : null, triggerAnim && active);
+      redraw();
+    },
     onPreviewShrine: (shrineId, active) => {
       wardrobePreviewShrine = active ? shrineId : null;
       title?.previewShrine(active ? shrineId : null);
@@ -611,6 +625,7 @@ async function boot() {
       if (subtab === 'earth') t.previewEarthSkin(skinId as EarthSkinId, true);
       else if (subtab === 'boulder') t.previewBoulderSkin(skinId as BoulderSkinId, true);
       else if (subtab === 'nimbus') t.previewNimbusSkin(skinId as NimbusSkinId, true);
+      else if (subtab === 'chrono') t.previewChronoSkin(skinId as ChronoSkinId, true);
       else t.testTetherSkin(skinId as TetherSkinId);
       redraw();
     },
@@ -627,15 +642,16 @@ async function boot() {
       activeClimbSkin = state.equippedSkin;
     }
     lastEquippedSkin = state.equippedSkin;
-    renderer.setGarySkin(activeClimbSkin);
+    renderer.setGarySkin(activeClimbSkin, activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined);
     renderer.setPowerFxTheme(state.equippedPowerFx);
     renderer.setEarthSkin(state.equippedEarthSkin);
     renderer.setBoulderSkin(state.equippedBoulderSkin);
     renderer.setNimbusSkin(state.equippedNimbusSkin);
     renderer.setTetherSkin(state.equippedTetherSkin);
+    renderer.setChronoSkin(state.equippedChronoSkin);
     renderer.setShrineMonument(state.equippedShrine);
     if (!wardrobePreviewActive) {
-      title?.setSkin(state.equippedSkin);
+      title?.setSkin(state.equippedSkin, false, career.collection?.color);
       title?.previewPowerFx(state.equippedPowerFx, false);
     }
   });
@@ -896,7 +912,7 @@ async function boot() {
     }
     const eligible = careerEligible;
     if (eligible) {
-      const midUnlocked = career.recordSimEvents(events);
+      const midUnlocked = career.recordSimEvents(events, sim.level.id);
       if (midUnlocked.length) {
         climbUnlocked = [...new Set([...climbUnlocked, ...midUnlocked])];
         showCitationUnlocks(midUnlocked);

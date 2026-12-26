@@ -3,6 +3,7 @@ import type { Sim } from '../../sim/sim';
 import type { RollingBoulder } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
 import { makeContactShadow } from '../materials';
+import { animatePowerModel } from '../models/power-cosmetics';
 import { makeBoulder } from '../models';
 import type { HazardView } from './view';
 
@@ -11,6 +12,7 @@ export const BOULDER_VIEW: HazardView<RollingBoulder> = {
     const object = new THREE.Group();
     const r = toLen(b.radius);
     const m = makeBoulder(r, b.godMade, b.id, b.body.position.x, biomes, powerFxId, boulderSkinId);
+    const custom = b.godMade && boulderSkinId !== 'classic' ? m.getObjectByName(`boulderSkin:${boulderSkinId}`) : null;
     const halo = m.getObjectByName('halo');
     const shadowRx = r * 0.95;
     const shadowRz = r * 0.55;
@@ -18,7 +20,8 @@ export const BOULDER_VIEW: HazardView<RollingBoulder> = {
     object.add(shadow, m);
     return {
       object,
-      update(sim, _dt, _t, alpha) {
+      update(sim, _dt, t, alpha, reducedMotion) {
+        if (custom) animatePowerModel(custom, reducedMotion ? 0 : t);
         const at = sim.poseBetweenTicks(b.body, alpha);
         m.position.set(toX(at.x), toY(at.y), 0);
         m.rotation.z = -at.angle;

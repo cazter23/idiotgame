@@ -30,6 +30,7 @@ export type BoulderSkinId = 'classic' | 'cheese' | 'bowling' | 'disco' | 'meteor
 
 export type NimbusSkinId = 'classic' | 'trampoline' | 'donut' | 'jello' | 'ufo';
 
+export type ChronoSkinId = 'classic' | 'grandfather' | 'universe' | 'bubblegum' | 'heaven-hr';
 export type TetherSkinId = 'classic' | 'vine' | 'lasso' | 'plasma' | 'candy';
 
 export type ShrineMonumentId =
@@ -128,6 +129,15 @@ export interface NimbusSkinDef {
   swatch: CosmeticSwatch;
 }
 
+export interface ChronoSkinDef {
+  id: ChronoSkinId;
+  name: string;
+  tagline: string;
+  price: number | null;
+  citationId?: CitationId;
+  swatch: CosmeticSwatch;
+}
+
 export interface TetherSkinDef {
   id: TetherSkinId;
   name: string;
@@ -148,6 +158,7 @@ export interface ShrineMonumentDef {
 
 export type TrophyReward =
   | { kind: 'skin'; id: GarySkinId }
+  | { kind: 'chrono'; id: ChronoSkinId }
   | { kind: 'shrine'; id: ShrineMonumentId };
 
 export interface CitationDef {
@@ -332,6 +343,34 @@ export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
   },
 ];
 
+export const CHRONO_SKINS: readonly ChronoSkinDef[] = [
+  {
+    id: 'classic', name: 'Classic', price: 0,
+    tagline: 'A little borrowed time. Inherits your Divine FX colours.',
+    swatch: { primary: '#52e8ff', secondary: '#ffdf68', accent: '#fff3b8' },
+  },
+  {
+    id: 'grandfather', name: 'Grandfather Clock', price: 85,
+    tagline: 'Brass gears, walnut trim and a pendulum older than Gary.',
+    swatch: { primary: '#914721', secondary: '#ffc454', accent: '#fff0bd' },
+  },
+  {
+    id: 'universe', name: 'Pocket Universe', price: 140,
+    tagline: 'Three planets. One black hole. No forwarding address.',
+    swatch: { primary: '#633ab8', secondary: '#85efff', accent: '#ffab65' },
+  },
+  {
+    id: 'bubblegum', name: 'Bubblegum', price: 100,
+    tagline: 'Stretch a second until it pops. Strawberry scented.',
+    swatch: { primary: '#fa68af', secondary: '#fff1fb', accent: '#77ffea' },
+  },
+  {
+    id: 'heaven-hr', name: 'Heaven HR', price: null, citationId: 'mirage-survivor',
+    tagline: 'All overtime requests must be filed in triplicate.',
+    swatch: { primary: '#293a59', secondary: '#ffefc0', accent: '#ed4034' },
+  },
+];
+
 export const TETHER_SKINS: readonly TetherSkinDef[] = [
   {
     id: 'classic',
@@ -456,7 +495,7 @@ export const CITATIONS: readonly CitationDef[] = [
   { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'expedition', description: 'Summit Mt. Blunder in any non-tainted mode.', rewardStars: 60, targetCount: 1, levelId: 'mt-blunder' },
   { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-wipeout' },
   { id: 'sizzle-survivor', title: 'Sizzle Survivor', pillar: 'expedition', description: 'Summit Mt. Sizzle in any non-tainted mode.', rewardStars: 55, targetCount: 1, levelId: 'mt-sizzle' },
-  { id: 'mirage-survivor', title: 'Mirage Survivor', pillar: 'expedition', description: 'Summit Mt. Mirage in any non-tainted mode.', rewardStars: 65, targetCount: 1, levelId: 'mt-mirage' },
+  { id: 'mirage-survivor', title: 'Mirage Survivor', pillar: 'expedition', description: 'Summit Mt. Mirage in any non-tainted mode.', rewardStars: 65, targetCount: 1, levelId: 'mt-mirage', trophyReward: { kind: 'chrono', id: 'heaven-hr' } },
   { id: 'audacity-survivor', title: 'Executive Ascension', pillar: 'expedition', description: 'Summit Mt. Audacity in any non-tainted mode.', rewardStars: 90, targetCount: 1, levelId: 'mt-audacity' },
   { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 80, targetCount: 1 },
   { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 85, targetCount: 3 },
@@ -520,6 +559,7 @@ export interface CareerState {
   ownedBoulderSkins: BoulderSkinId[];
   ownedNimbusSkins: NimbusSkinId[];
   ownedTetherSkins: TetherSkinId[];
+  ownedChronoSkins: ChronoSkinId[];
   ownedShrines: ShrineMonumentId[];
   equippedSkin: GarySkinId;
   equippedPowerFx: PowerFxId;
@@ -527,6 +567,7 @@ export interface CareerState {
   equippedBoulderSkin: BoulderSkinId;
   equippedNimbusSkin: NimbusSkinId;
   equippedTetherSkin: TetherSkinId;
+  equippedChronoSkin: ChronoSkinId;
   equippedShrine: ShrineMonumentId;
   /** Rotate a fresh unlocked outfit at the start of each climb. */
   shuffleUnlocked: boolean;
@@ -564,6 +605,10 @@ export interface CareerState {
   /** One-time gate so v1 → v2 retroactive Citation star payouts never double-pay. */
   v2Migrated: boolean;
   totalDeaths: number;
+  friendlyFire: number;
+  deathsByKind: Partial<Record<DeathKind, number>>;
+  deathsByLevel: Record<string, number>;
+  lastShift: { levelId: string; deaths: number; stars: number } | null;
   totalShrines: number;
   totalSynergies: number;
   tetherSynergies: number;
@@ -690,6 +735,7 @@ const EARTH_SKIN_BY_ID = new Map(EARTH_SKINS.map((skin) => [skin.id, skin]));
 const BOULDER_SKIN_BY_ID = new Map(BOULDER_SKINS.map((skin) => [skin.id, skin]));
 const NIMBUS_SKIN_BY_ID = new Map(NIMBUS_SKINS.map((skin) => [skin.id, skin]));
 const TETHER_SKIN_BY_ID = new Map(TETHER_SKINS.map((skin) => [skin.id, skin]));
+const CHRONO_SKIN_BY_ID = new Map(CHRONO_SKINS.map((skin) => [skin.id, skin]));
 const SHRINE_BY_ID = new Map(SHRINE_MONUMENTS.map((shrine) => [shrine.id, shrine]));
 const MOUNTAIN_CITATIONS = CITATIONS.filter(
   (citation): citation is CitationDef & { readonly levelId: string } => Boolean(citation.levelId),
@@ -701,6 +747,7 @@ const ALL_EARTH_SKIN_IDS = EARTH_SKINS.map((skin) => skin.id);
 const ALL_BOULDER_SKIN_IDS = BOULDER_SKINS.map((skin) => skin.id);
 const ALL_NIMBUS_SKIN_IDS = NIMBUS_SKINS.map((skin) => skin.id);
 const ALL_TETHER_SKIN_IDS = TETHER_SKINS.map((skin) => skin.id);
+const ALL_CHRONO_SKIN_IDS = CHRONO_SKINS.map((skin) => skin.id);
 const ALL_SHRINE_IDS = SHRINE_MONUMENTS.map((shrine) => shrine.id);
 const ALL_CITATION_IDS = CITATIONS.map((citation) => citation.id);
 
@@ -733,6 +780,10 @@ export function tetherSkinById(id: TetherSkinId): TetherSkinDef | undefined {
   return TETHER_SKIN_BY_ID.get(id);
 }
 
+export function chronoSkinById(id: ChronoSkinId): ChronoSkinDef | undefined {
+  return CHRONO_SKIN_BY_ID.get(id);
+}
+
 export function shrineDefById(id: ShrineMonumentId): ShrineMonumentDef | undefined {
   return SHRINE_BY_ID.get(id);
 }
@@ -745,6 +796,7 @@ export function citationDefById(id: CitationId): CitationDef | undefined {
 export function citationTrophyLabel(citation: CitationDef): string | null {
   const trophy = citation.trophyReward;
   if (!trophy) return null;
+  if (trophy.kind === 'chrono') return (CHRONO_SKIN_BY_ID.get(trophy.id)?.name ?? trophy.id) + ' · Chrono';
   if (trophy.kind === 'skin') return SKIN_BY_ID.get(trophy.id)?.name ?? trophy.id;
   return SHRINE_BY_ID.get(trophy.id)?.name ?? trophy.id;
 }
@@ -760,6 +812,7 @@ export function emptyCareerState(): CareerState {
     ownedBoulderSkins: ['classic'],
     ownedNimbusSkins: ['classic'],
     ownedTetherSkins: ['classic'],
+    ownedChronoSkins: ['classic'],
     ownedShrines: ['classic'],
     equippedSkin: 'classic',
     equippedPowerFx: 'classic',
@@ -767,6 +820,7 @@ export function emptyCareerState(): CareerState {
     equippedBoulderSkin: 'classic',
     equippedNimbusSkin: 'classic',
     equippedTetherSkin: 'classic',
+    equippedChronoSkin: 'classic',
     equippedShrine: 'classic',
     shuffleUnlocked: false,
     unlockedCitations: [],
@@ -787,6 +841,10 @@ export function emptyCareerState(): CareerState {
     claimedMedalTiers: {},
     v2Migrated: true,
     totalDeaths: 0,
+    friendlyFire: 0,
+    deathsByKind: {},
+    deathsByLevel: {},
+    lastShift: null,
     totalShrines: 0,
     totalSynergies: 0,
     tetherSynergies: 0,
@@ -844,6 +902,13 @@ export function isTetherSkinUnlocked(state: CareerState, skinId: TetherSkinId): 
   const skin = TETHER_SKIN_BY_ID.get(skinId);
   if (!skin) return false;
   return skin.price === 0 || state.ownedTetherSkins.includes(skinId);
+}
+
+export function isChronoSkinUnlocked(state: CareerState, skinId: ChronoSkinId): boolean {
+  const skin = CHRONO_SKIN_BY_ID.get(skinId);
+  if (!skin) return false;
+  if (skin.citationId) return state.unlockedCitations.includes(skin.citationId);
+  return skin.price === 0 || state.ownedChronoSkins.includes(skinId);
 }
 
 export function isShrineUnlocked(state: CareerState, shrineId: ShrineMonumentId): boolean {
@@ -965,6 +1030,22 @@ export function buyTetherSkin(state: CareerState, skinId: TetherSkinId): Purchas
       goldStars: state.goldStars - skin.price,
       ownedTetherSkins: unique([...state.ownedTetherSkins, skinId]),
       equippedTetherSkin: skinId,
+    },
+    purchased: true,
+  };
+}
+
+export function buyChronoSkin(state: CareerState, skinId: ChronoSkinId): PurchaseResult {
+  const skin = CHRONO_SKIN_BY_ID.get(skinId);
+  if (!skin || skin.price === null || skin.price <= 0) return { state, purchased: false };
+  if (isChronoSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (state.goldStars < skin.price) return { state, purchased: false };
+  return {
+    state: {
+      ...state,
+      goldStars: state.goldStars - skin.price,
+      ownedChronoSkins: unique([...state.ownedChronoSkins, skinId]),
+      equippedChronoSkin: skinId,
     },
     purchased: true,
   };
@@ -1339,7 +1420,7 @@ export function citationProgress(
   return { current, target, done: unlocked || current >= target, label };
 }
 
-export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpdate {
+export function applyMidRunEvent(state: CareerState, event: SimEvent, levelId?: string): CareerUpdate {
   let next = state;
   const candidates: CitationId[] = [];
 
@@ -1349,7 +1430,14 @@ export function applyMidRunEvent(state: CareerState, event: SimEvent): CareerUpd
         ? state.deathKindsSeen
         : [...state.deathKindsSeen, event.kind];
       const totalDeaths = state.totalDeaths + 1;
-      next = { ...next, deathKindsSeen, totalDeaths };
+      next = {
+        ...next, deathKindsSeen, totalDeaths,
+        friendlyFire: state.friendlyFire + Number(event.cause.endsWith('(That was you.)')),
+        deathsByKind: { ...state.deathsByKind, [event.kind]: (state.deathsByKind[event.kind] ?? 0) + 1 },
+        deathsByLevel: levelId
+          ? { ...state.deathsByLevel, [levelId]: (state.deathsByLevel[levelId] ?? 0) + 1 }
+          : state.deathsByLevel,
+      };
       if (deathKindsSeen.length >= 7) candidates.push('hr-incident-report');
       if (deathKindsSeen.length >= DEATH_KINDS.length) candidates.push('full-medical-chart');
       if (totalDeaths >= 50) candidates.push('frequent-flyer');
@@ -1453,6 +1541,7 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
 
   const next: CareerState = {
     ...state,
+    lastShift: { levelId: summary.levelId, deaths: summary.deaths, stars: payout.total },
     goldStars: state.goldStars + payout.total,
     lifetimeStarsEarned: state.lifetimeStarsEarned + payout.total,
     mountainsCleared,
@@ -1582,6 +1671,13 @@ function parseClaimedMedals(
   return result;
 }
 
+function parseCounts(counts: Partial<Record<string, number>> | undefined, keys: readonly string[]) {
+  return Object.fromEntries(keys.flatMap(key => {
+    const count = nonNegInt(counts?.[key]);
+    return count ? [[key, count]] : [];
+  }));
+}
+
 export function parseCareerState(raw: string | null): CareerState {
   const empty = emptyCareerState();
   if (raw === null) return empty;
@@ -1635,6 +1731,7 @@ export function parseCareerState(raw: string | null): CareerState {
     const ownedBoulderSkins = unique(['classic' as const, ...validIds(saved.ownedBoulderSkins, ALL_BOULDER_SKIN_IDS)]);
     const ownedNimbusSkins = unique(['classic' as const, ...validIds(saved.ownedNimbusSkins, ALL_NIMBUS_SKIN_IDS)]);
     const ownedTetherSkins = unique(['classic' as const, ...validIds(saved.ownedTetherSkins, ALL_TETHER_SKIN_IDS)]);
+    const ownedChronoSkins = unique(['classic' as const, ...validIds(saved.ownedChronoSkins, ALL_CHRONO_SKIN_IDS).filter(id => !chronoSkinById(id)?.citationId)]);
     const ownedShrines = unique(ownedShrinesList);
 
     let goldStars = nonNegInt(saved.goldStars, 0);
@@ -1660,6 +1757,7 @@ export function parseCareerState(raw: string | null): CareerState {
       ownedBoulderSkins,
       ownedNimbusSkins,
       ownedTetherSkins,
+      ownedChronoSkins,
       ownedShrines,
       unlockedCitations,
       deathKindsSeen,
@@ -1674,6 +1772,12 @@ export function parseCareerState(raw: string | null): CareerState {
       audacityRankMigrated: true,
       firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
       claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
+      friendlyFire: nonNegInt(saved.friendlyFire),
+      deathsByKind: parseCounts(saved.deathsByKind, DEATH_KINDS),
+      deathsByLevel: parseCounts(saved.deathsByLevel, mountainIds),
+      lastShift: saved.lastShift && mountainIds.includes(saved.lastShift.levelId)
+        ? { levelId: saved.lastShift.levelId, deaths: nonNegInt(saved.lastShift.deaths), stars: nonNegInt(saved.lastShift.stars) }
+        : null,
       totalDeaths: Math.max(nonNegInt(saved.totalDeaths, 0), deathKindsSeen.length),
       totalShrines: nonNegInt(saved.totalShrines, 0),
       totalSynergies: Math.max(nonNegInt(saved.totalSynergies, 0), synergiesSeen.length),
@@ -1706,6 +1810,9 @@ export function parseCareerState(raw: string | null): CareerState {
     const equippedTetherSkin = validIds([saved.equippedTetherSkin], ALL_TETHER_SKIN_IDS)[0];
     candidate.equippedTetherSkin =
       equippedTetherSkin && isTetherSkinUnlocked(candidate, equippedTetherSkin) ? equippedTetherSkin : 'classic';
+    const equippedChronoSkin = validIds([saved.equippedChronoSkin], ALL_CHRONO_SKIN_IDS)[0];
+    candidate.equippedChronoSkin =
+      equippedChronoSkin && isChronoSkinUnlocked(candidate, equippedChronoSkin) ? equippedChronoSkin : 'classic';
     const equippedShrine = validIds([saved.equippedShrine], ALL_SHRINE_IDS)[0];
     candidate.equippedShrine = equippedShrine && isShrineUnlocked(candidate, equippedShrine) ? equippedShrine : 'classic';
     candidate.shuffleUnlocked = saved.shuffleUnlocked === true && unlockedSkinIds(candidate).length >= 2;

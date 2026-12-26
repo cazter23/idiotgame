@@ -1167,7 +1167,7 @@
 .career-nav[hidden], .career-stats[hidden], .is-career .wardrobe-cat-tabs { display: none; }
 .pause-menu.is-career .pause-panel { width: min(850px, 94vw); height: min(680px, 91dvh); }
 .is-career .pause-title::before { content: 'HEAVEN HR · PERSONNEL FILE'; }
-.career-nav { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+.career-nav { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
 .career-page {
   cursor: pointer;
   padding: 9px 3px;
@@ -1274,4 +1274,128 @@
 @media (max-height: 360px) {
   .wardrobe-view .wardrobe-detail { max-height: 36px; }
   .wardrobe-actions .wardrobe-stage-btn, .wardrobe-actions .wardrobe-equip-btn { padding-inline: 5px; font-size: 14px; }
+}
+
+.is-career .hr-ladder-steps { grid-template-columns: 1fr; margin-top: 12px; gap: 7px; }
+.is-career .hr-ladder-step { gap: 10px; padding: 7px; font-size: 14px; color: var(--ink); }
+.is-career .hr-ladder-step.is-current { background: #ffdc68; box-shadow: 0 3px var(--ink); }
+.rank-description { flex: 1; text-align: left; }
+.rank-description small { display: block; margin-top: 3px; }
+.is-career .hr-ladder-step-mark svg, .citation-pin svg { width: 34px; display: block; }
+.bounty-slip:not(.is-done) .citation-pin { filter: grayscale(1); opacity: .5; }
+.new-ribbon { background: #b33228; color: white; padding: 3px 7px; transform: rotate(-5deg); }
+.shift-note {
+  background: #fff4bc;
+  border-left: 4px solid #dc8346;
+  box-shadow: 1px 3px 5px #57382030;
+  margin: 14px 4px 6px;
+  padding: 9px 15px;
+  text-align: left;
+  font-size: 15px;
+}
+.shift-note div { color: #804025; font: italic bold 17px/1.5 Georgia, serif; }
+.shift-note small { display: block; border-top: 1px dashed #bc905e; padding-top: 5px; }
+@media (max-width: 540px) {
+  .career-page { font-size: clamp(11px,3.4vw,16px); padding-inline: 1px; }
+  .is-career .wardrobe-citations-list:not([hidden]) { grid-template-columns: 1fr; }
+  .is-career .hr-ladder-step { font-size: 12px; }
+}
+.is-career .bounty-seal.is-paid { transform: rotate(-1deg); }
+.wardrobe-power-subtab.is-chrono::before { content: '◷'; }
+.wardrobe-power-subtabs { flex-wrap: wrap; justify-content: center; }
+
+/* The stage controls sit outside the scrolling clipboard. */
+.wardrobe-cat-tabs { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+.wardrobe-cat-tab { padding-inline: 2px; font-size: clamp(12px, 1.55vw, 17px); }
+.showcase-tools, .collection-list[hidden] { display: none; }
+.is-title-wardrobe .showcase-tools:not([hidden]) {
+  position: absolute;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  width: 40vw;
+  left: 58vw;
+  bottom: 5dvh;
+  gap: 8px;
+  z-index: 5;
+  pointer-events: auto;
+}
+.showcase-label {
+  flex-basis: 100%;
+  color: #fff9db;
+  text-align: center;
+  font: clamp(17px,2.3vw,30px)/1.15 var(--display);
+  -webkit-text-stroke: 4px var(--ink);
+  paint-order: stroke fill;
+  text-shadow: 0 3px var(--ink);
+}
+.showcase-control, .collection-equip {
+  cursor: pointer;
+  border: 2px solid var(--ink);
+  box-shadow: 0 3px var(--ink);
+  border-radius: 14px;
+  color: var(--ink);
+  background: #fff7df;
+  font: 18px/1 var(--display);
+  padding: 10px 16px;
+}
+.showcase-control:not([aria-pressed]) { font: bold 24px/1 var(--body); padding: 7px 11px; }
+.showcase-control[aria-pressed=true], .collection-equip { background: var(--gold); }
+.showcase-control:disabled, .collection-equip:disabled { background: #c6edaa; cursor: default; }
+.showcase-control:enabled:hover, .collection-equip:enabled:hover { background: white; transform: translateY(-2px); }
+.wardrobe-view .wardrobe-skin-card .wardrobe-tile-icon {
+  background: radial-gradient(ellipse at 50% 40%, #fff9e9 18%, color-mix(in srgb, var(--tile-color) 38%, white) 64%, var(--tile-color) 68%, transparent 71%);
+  border-radius: 50%;
+}
+.wardrobe-tile-icon svg { filter: drop-shadow(0 2px 0 #4a322939); }
+.wardrobe-view .wardrobe-skin-card.is-selected .wardrobe-tile-icon {
+  background: radial-gradient(ellipse at 50% 40%, #fff9d8, #ffd961 64%, #fa9d2f 68%, transparent 71%);
+}
+.collection-list { display: grid; gap: 14px; }
+.collection {
+  background: #fff9ec;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  overflow: hidden;
+  box-shadow: 0 3px var(--ink);
+}
+.collection-head { display: flex; align-items: center; gap: 10px; padding: 7px 12px; border-bottom: 2px solid var(--ink); background: color-mix(in srgb, var(--set-color) 56%, #fff9de); }
+.collection-head strong { font: 21px/1.1 var(--display); margin-right: auto; }
+.collection-equip { font-size: 15px; padding: 5px 10px; border-radius: 8px; }
+.collection-pieces { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 6px; padding: 8px; }
+.collection-piece {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  font: 800 13px/1.15 var(--body);
+  border: 2px dashed #b89463;
+  border-radius: 9px;
+  padding: 6px 2px;
+  cursor: pointer;
+  background: #f6ebd2;
+  color: var(--ink);
+  position: relative;
+}
+.collection-piece.owned { background: #e3f6cd; border: 2px solid #6e9a4f; }
+.collection-piece.owned::after { content: '✓'; position: absolute; top: 3px; right: 5px; color: #30612e; }
+.collection-piece:hover { border-color: var(--ink); background: white; }
+.collection-piece svg { width: 42px; height: 42px; }
+@media (max-height: 540px), (max-width: 860px) {
+  .wardrobe-cat-tab { font-size: clamp(10px,1.65vw,14px); }
+  .collection-head strong { font-size: 16px; }
+  .collection-piece { font-size: 11px; }
+  .collection-piece svg { width: 30px; height: 30px; }
+  .is-title-wardrobe .showcase-tools:not([hidden]) { gap: 5px; bottom: 3dvh; }
+  .showcase-control, .showcase-control:not([aria-pressed]) { font-size: 15px; padding: 7px 9px; }
+}
+@media (max-aspect-ratio: 1/1) {
+  .pause-menu[data-view=wardrobe].is-title-wardrobe .pause-panel {
+    width: 96vw; height: 60dvh; margin: 0 2vw 1dvh; align-self: end; padding: 8px;
+  }
+  .is-title-wardrobe .showcase-tools:not([hidden]) { bottom: 62dvh; width: 96vw; left: 2vw; gap: 5px; }
+  .is-title-wardrobe .pause-title::before, .is-title-wardrobe .panel-clip { display: none; }
+  .wardrobe-cat-tab { font-size: clamp(11px,3.2vw,16px); }
+  .collection-pieces { padding: 5px; gap: 3px; }
 }

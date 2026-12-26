@@ -67,11 +67,14 @@ export class GaryView {
     this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
   }
 
-  setSkin(skinId: GarySkinId) {
-    if (skinId === this.skinId) return;
+  private pennant?: number;
+
+  setSkin(skinId: GarySkinId, pennant?: number) {
+    if (skinId === this.skinId && pennant === this.pennant) return;
+    this.pennant = pennant;
     const facing = this.yaw < 0 ? -1 : 1;
     this.unsquash.remove(this.rig.root);
-    this.rig = makeGary(skinId);
+    this.rig = makeGary(skinId, pennant);
     this.skinId = skinId;
     this.unsquash.add(this.rig.root);
     this.rig.root.add(this.stars);
@@ -129,6 +132,7 @@ export class GaryView {
     const g = sim.gary;
     const r = this.rig;
     const speed = Math.hypot(g.body.velocity.x, g.body.velocity.y);
+    r.hat.rotation.z = 0;
     r.skinExtras?.update(t, speed, this.reducedMotion);
 
     if (sim.ragdoll) {
@@ -303,6 +307,11 @@ export class GaryView {
       r.torso.rotation.set(0, 0, 0);
       this.ragYaw = rd.holdUntil ? 0 : rd.facing * RAGDOLL_YAW;
     }
+    // A hard-shell helmet can turn around its rim while the head follows the ragdoll.
+    if (!this.reducedMotion && ['crashtest', 'safety', 'stunt'].includes(this.skinId)) {
+      const spin = Math.min(1, (sim.now - rd.bornAt) / 640);
+      r.hat.rotation.y = rd.facing * Math.PI * (1 - (1 - spin) ** 3);
+    }
     r.hat.visible = rd.lost !== 'beanie';
     r.bootR.visible = rd.lost !== 'bootR';
 
@@ -368,6 +377,7 @@ export class GaryView {
     r.root.rotation.set(0, 0, 0);
     for (const p of [r.pupilL, r.pupilR]) p.visible = true;
     r.deadFace.visible = false;
+    r.hat.rotation.y = 0;
     r.hat.visible = true;
     r.bootR.visible = true;
     this.yaw = SIDE_YAW * facing;

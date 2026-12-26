@@ -3,7 +3,7 @@ import { SunnyView } from './sunny-view';
 import { WinterView } from './winter-view';
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, TetherSkinId } from '../sim/citations';
+import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { StormCloud } from '../sim/hazards';
 import { POWERS } from '../sim/config';
@@ -277,8 +277,8 @@ export class Renderer {
     this.snapCamera();
   }
 
-  setGarySkin(skinId: GarySkinId) {
-    this.gary.setSkin(skinId);
+  setGarySkin(skinId: GarySkinId, pennant?: number) {
+    this.gary.setSkin(skinId, pennant);
     this.souvenirs.setSkin(skinId);
   }
 
@@ -300,6 +300,11 @@ export class Renderer {
   setNimbusSkin(id: NimbusSkinId) {
     this.fx.setNimbusSkin(id);
     this.world.setNimbusSkin(id);
+  }
+
+  setChronoSkin(id: ChronoSkinId) {
+    this.fx.setChronoSkin(id);
+    this.world.setChronoSkin(id);
   }
 
   setTetherSkin(id: TetherSkinId) {
