@@ -355,9 +355,15 @@ export class SolarPrism implements Hazard {
     if (!g.alive || g.inRespawnProtection(now)) return;
 
     const hitDist = this.distToGary(g);
-    const beamHitRadius = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.72;
+    const beamHitRadius = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.9;
     if (hitDist <= beamHitRadius) {
       g.inSolarBeam = true;
+      // If Gary was walking into the spotlight to tan, snap cleanly into his sunbathe pose on beam contact.
+      if (g.target === this && g.state === 'notice') {
+        g.setState('obsess', now);
+        this.sunbathingGary = true;
+        g.act = 'sunbathe';
+      }
       const scorchWindow = g.act === 'sunbathe' ? SOLAR_PRISM.sunbatheScorchMs : SOLAR_PRISM.scorchMs;
       g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / Math.max(120, scorchWindow));
       if (g.solarHeat >= 1) {

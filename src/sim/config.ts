@@ -662,8 +662,8 @@ export const SUN_PENDULUM = {
   maxAngle: 0.92,
   /** Default radius of the golden sun-disc bob, in px. [26, 68] */
   bobRadius: 42,
-  /** Angular speed above which an unfrozen swinging pendulum violently flings/flattens Gary. [0.004, 0.05] */
-  lethalOmega: 0.008,
+  /** Angular speed above which an unfrozen swinging pendulum violently flings/flattens Gary. [0.002, 0.05] */
+  lethalOmega: 0.0045,
   /** How close Gary must be to a swinging pendulum to count as in danger. [50, 260] */
   dangerDistance: 135,
   /** Knockback launch speed when an unfrozen Sun-Dial Pendulum smacks Gary. [6, 20] */
@@ -674,6 +674,10 @@ export const SUN_PENDULUM = {
   clingMs: 1850,
   /** Eager upward hop velocity when Gary tries to grab a passing Sun-Dial Pendulum. [2, 10] */
   grabHopVy: 5.2,
+  /** How long a strong Gust or Sky Boulder shockwave stalls an unfrozen Sun-Dial Pendulum, in ms. [600, 3000] */
+  stallMs: 1900,
+  /** Minimum Gust strength needed to stall an unfrozen Sun-Dial Pendulum swing. [2, 10] */
+  gustStallStrength: 4.2,
 };
 
 export const SOLAR_PRISM = {
@@ -682,15 +686,15 @@ export const SOLAR_PRISM = {
   /** Default maximum raycast reach of the golden solar heat beam, in px. [180, 900] */
   range: 460,
   /** Half-width of the scorching laser beam for Gary hit detection, in px. [6, 28] */
-  beamHalfWidth: 13,
+  beamHalfWidth: 16,
   /** Sizzle grace time before sustained exposure scorches Gary, in ms (allows reactive Earth pillar Eclipse saves). [120, 900] */
-  scorchMs: 420,
+  scorchMs: 340,
   /** Distance from an active solar beam where Gary counts as in danger. [40, 220] */
   dangerDistance: 95,
   /** Cooldown between ECLIPSE! synergy awards on the same prism, in ms. [1000, 10000] */
   eclipseCooldownMs: 3200,
   /** Comedic sizzle grace time when Gary stops to sunbathe in a Solar Prism spotlight, in ms. [300, 2200] */
-  sunbatheScorchMs: 950,
+  sunbatheScorchMs: 560,
 };
 
 export const DUST_DEVIL = {
@@ -1553,6 +1557,8 @@ export const MIRAGE = {
   hourglassGustBendMs: 4500,
   /** Downward slowing tug (px/tick) when Gary stands inside the unblocked Hourglass sand waterfall. [0.05, 0.8] */
   hourglassSandPush: 0.24,
+  /** How long (ms) Gary can stand directly under the pouring Hourglass sandfall before being buried. [1200, 3500] */
+  hourglassBuryMs: 1450,
   /** Radius (px) around the Hourglass Tilt-Lever within which a Sky Boulder or Gust clamps the chute. [55, 160] */
   hourglassLeverRadius: 108,
   /** Duration (ms) a Reflecting Temple Mirror stays aligned skyward into its Sun-Crystal / Sun-Lock. [4000, 24000] */
@@ -1564,10 +1570,76 @@ export const MIRAGE = {
   /** Maximum upward speed (px/tick) inside a Sun-Crystal-charged Golden Super-Updraft. [6, 15] */
   mirrorUpdraftMaxVy: 11.4,
   /** Sizzle grace (ms) inside a live reflected Mirror sun-beam before scorching Gary. [240, 1400] */
-  mirrorScorchGraceMs: 540,
+  mirrorScorchGraceMs: 280,
   /** Bonus Faith refunded when triggering a major Mt. Mirage optical or clockwork mechanism. [0, 35] */
-  actionFaithRefund: 14,
+  actionFaithRefund: 9,
+};
+
+/** Mt. Audacity (CASE #006) finale tuning: Pearly Gates, Auditor Rival, Archive Spire, Gravity Office & Nervous Sun Boss Chase. */
+export const AUDACITY = {
+  /** Leftward push speed (px/tick) on the Act 1 Pearly Gates Intake moving queue walkway. [0.1, 1.8] */
+  walkwaySpeed: 0.62,
+  /** Full open-slam-reopen period (ms) of the Act 1 Pearly Gates crusher doors. [3000, 9000] */
+  gatePeriodMs: 5200,
+  /** Warning chime + shudder telegraph (ms) before the Pearly Gates slam shut (must stay >= 1200). [1200, 2800] */
+  gateTelegraphMs: 1500,
+  /** How long (ms) the Pearly Gates remain slammed shut before swinging open again. [500, 2400] */
+  gateClosedMs: 1100,
+  /** How long (ms) an Earth pillar or Tether latch holds the Pearly Gates jammed open. [1800, 6500] */
+  gateJamMs: 3400,
+  /** How long (ms) a strong Gust stalls the Pearly Gates before slamming. [300, 2000] */
+  gateGustHoldMs: 900,
+  /** How long (ms) a Sky Boulder wedged in the Pearly Gates hinge jams them open. [3000, 12000] */
+  gateBoulderJamMs: 6500,
+  /** Interval (ms) between Auditor construct inspections in Acts 1–3. [4000, 16000] */
+  auditorInspectMs: 9000,
+  /** Shadow + wind-up telegraph (ms) before the Auditor slams VOID on a construct (>= 1200). [1200, 2600] */
+  auditorTelegraphMs: 1400,
+  /** Sliding window (ms) in which repeated spot-power casts count toward FORM 27B suspension. [8000, 35000] */
+  auditorSpamWindowMs: 20000,
+  /** Cast count of the same spot power within the spam window that triggers a FORM 27B suspension. [2, 8] */
+  auditorSpamThreshold: 4,
+  /** Duration (ms) a FORM 27B suspension blocks an overused spot power. [2000, 10000] */
+  auditorSuspendMs: 5000,
+  /** How long (ms) a Boulder bonk or Tether yank dazes the Auditor and pauses inspections. [3000, 14000] */
+  auditorDazeMs: 8000,
+  /** How long (ms) Gusting away the Auditor's paperwork delays its next inspection. [1500, 8000] */
+  auditorPaperworkDelayMs: 4500,
+  /** Restitution kick speed (px/tick) when Gary bounces off an Archive Spire stamp bumper. [4, 14] */
+  spireBumperKick: 8.6,
+  /** Slam extension distance (px) of a reactive Archive Spire filing drawer. [40, 140] */
+  spireDrawerReach: 88,
+  /** Radius (px) within which Earth, Boulder, or Gust depresses an Archive Spire pressure pedal. [45, 130] */
+  spirePedalRadius: 82,
+  /** Gravity-ON duration (ms) in the Act 3 Gravity Office cycle. [3000, 12000] */
+  officeOnMs: 6000,
+  /** Gravity-OFF duration (ms) in the Act 3 Gravity Office cycle. [2500, 10000] */
+  officeOffMs: 5000,
+  /** Warning klaxon duration (ms) before gravity flips OFF or ON in Act 3 (>= 1200). [1200, 2600] */
+  officeWarnMs: 1500,
+  /** Fraction of normal gravity felt while gravity is OFF in the Act 3 Gravity Office. [0.05, 0.35] */
+  officeGravityScale: 0.12,
+  /** Extra duration (ms) added or forced when Boulder smashes the Act 3 Gravity Breaker Box. [1500, 7000] */
+  officeBreakerForceMs: 3200,
+  /** Horizontal distance (px) at which Gary startles the Act 4 Nervous Sun into flinching. [350, 950] */
+  sunFlinchDist: 700,
+  /** Sweat-drop flinch telegraph (ms) before the Nervous Sun flees to its next perch (>= 1200). [1200, 2600] */
+  sunFlinchMs: 1400,
+  /** Travel speed (px/s) of the Nervous Sun darting between perches. [320, 1400] */
+  sunFleeSpeed: 960,
+  /** How long (ms) blowing away the Sun's Shyness Cloud pins it in embarrassment. [1500, 6000] */
+  sunPinGustMs: 2800,
+  /** How long (ms) Halo Tether or Chrono Bubble pins the Nervous Sun in place. [2000, 7000] */
+  sunPinControlMs: 4200,
+  /** How long (ms) bonking the Nervous Sun with a Sky Boulder dazes and pins it. [1800, 6000] */
+  sunPinBoulderMs: 3400,
+  /** Flicker warning duration (ms) before a retreating Sun light-bridge retracts. [900, 2400] */
+  bridgeRetractTelegraphMs: 1350,
+  /** Fall distance (px) below the cloud deck inside a Return-to-Sender Void before Gary is returned to Earth. [90, 280] */
+  voidKillDepth: 195,
+  /** Bonus Faith refunded when triggering a major Mt. Audacity mechanism or Sun pin. [0, 35] */
+  actionFaithRefund: 10,
 };
 
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

@@ -12,6 +12,7 @@
 //
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
+import { audacity } from '../src/sim/levels/mt-audacity';
 import { blunder } from '../src/sim/levels/mt-blunder';
 import { mirage } from '../src/sim/levels/mt-mirage';
 import { sizzle } from '../src/sim/levels/mt-sizzle';
@@ -69,7 +70,9 @@ const fixedLift = Number(readFlag('lift') ?? 0);
 if (!Number.isFinite(fixedLift) || (fixedLift && momentum)) throw new Error('Use a numeric --lift without --route or --momentum.');
 const levelId = readFlag('level') ?? DEFAULT_LEVEL_ID;
 const mode: GameMode = readFlag('mode') === 'sprint' ? 'sprint' : 'casual';
-const loadoutFlag = readFlag('loadout');
+const loadoutKv = args.find((a) => a.startsWith('LOADOUT='))?.slice('LOADOUT='.length);
+const requisitionTest = args.includes('--requisition') || args.some((a) => /^REQUISITION=(1|true)$/i.test(a));
+const loadoutFlag = readFlag('loadout') ?? loadoutKv;
 const entry = LEVELS.find((l) => l.id === levelId) ?? LEVELS[0];
 const loadout: readonly PowerKind[] = loadoutFlag
   ? normalizeLoadout(loadoutFlag.split(',') as PowerKind[])
@@ -86,7 +89,7 @@ const nums = args.filter((a) => !a.includes('=') && !a.startsWith('-') && !flagV
 const reactionMs = Number(nums[0] ?? 600);
 const runs = Number(nums[1] ?? 10);
 const maxMinutes = Number(nums[2] ?? 8);
-for (const a of args.filter((a) => a.includes('=') && !a.startsWith('--'))) {
+for (const a of args.filter((a) => a.includes('=') && !a.startsWith('--') && !a.startsWith('LOADOUT=') && !a.startsWith('REQUISITION='))) {
   const [path, value] = a.split('=');
   const keys = path.split('.');
   let obj: Record<string, unknown> = TUNING as unknown as Record<string, unknown>;
@@ -257,7 +260,7 @@ function play(seed: number): Result {
             .map((b) => `${Math.round(b.x - e.x)}:${b.speed.toFixed(1)}`)
             .join(' ');
           console.log(
-            `  seed ${seed} ${(sim.now / 1000).toFixed(1)}s ${z}: ${e.cause} | locked ${lock?.kind ?? '-'} ` +
+            `  seed ${seed} ${(sim.now / 1000).toFixed(1)}s ${z}@${Math.round(e.x)}: ${e.cause} | locked ${lock?.kind ?? '-'} ` +
               `${((sim.now - lockAt) / 1000).toFixed(2)}s ago | pillars ${pillars || '-'} | boulders dx:speed ${boulders || '-'}`,
           );
         }
@@ -591,6 +594,246 @@ function play(seed: number): Result {
         }
       }
       if (mirageActed) continue;
+    }
+
+    // Read Mt. Audacity (CASE #006) Finale set pieces across all 6 powers!
+    const audRun = sim.audacity;
+    if (audRun && g.alive && !sim.won) {
+      const can = (k: PowerKind) => sim.powers.has(k);
+
+      // Optional mid-climb Requisition Desk swap test (REQUISITION=1)
+      if (requisitionTest && audRun.deskInRange) {
+        const idx = audRun.deskInRange.index;
+        const plan: readonly PowerKind[][] = [
+          ['gust', 'earth', 'boulder'],
+          ['gust', 'nimbus', 'chrono'],
+          ['gust', 'tether', 'chrono'],
+        ];
+        const want = plan[idx];
+        if (want && sim.loadout.join(',') !== want.join(',')) {
+          sim.requisition(want);
+        }
+      }
+
+      if (now - lastActAt >= Math.min(reactionMs, 280)) {
+        let audActed = false;
+
+        // 0) Auditor counterplay: if Auditor is about to stamp right next to Gary, Gust its paperwork away!
+        if (
+          audRun.auditor.mode === 'inspect' &&
+          audRun.auditor.inspectTarget &&
+          Math.abs(audRun.auditor.inspectTarget.x - g.x) < 95 &&
+          sim.powers.energy >= 20
+        ) {
+          sim.powers.gust(audRun.auditor.x - 45, audRun.auditor.y, audRun.auditor.x + 115, audRun.auditor.y - 30);
+          lastActAt = now + 420;
+          audActed = true;
+        }
+
+        // 1) Act 1 Moving Walkway: give Gary a helpful tailwind so he doesn't crawl on the conveyor
+        if (
+          !audActed &&
+          g.x >= audacity.walkway.x1 + 20 &&
+          g.x <= audacity.walkway.x2 - 40 &&
+          g.grounded(now) &&
+          g.body.velocity.x < 1.1 &&
+          sim.powers.energy >= 24
+        ) {
+          sim.powers.gust(g.x - 45, g.y + 8, g.x + 175, g.y - 38);
+          lastActAt = now + 420;
+          audActed = true;
+        }
+
+        // 2) Act 1 Pearly Gates crusher doors
+        const gd = audacity.pearlyGates;
+        if (
+          !audActed &&
+          g.x >= gd.x - 240 &&
+          g.x <= gd.x + 30 &&
+          sim.powers.energy >= 22
+        ) {
+          const gatePillar = sim.powers.pillars.find((p) => p.phase !== 'sink' && Math.abs(p.x - gd.x) < 60);
+          if (gatePillar && g.x < gatePillar.x && g.x > gatePillar.x - 85) {
+            // Boost Gary cleanly over our own prop pillar while the gates are jammed open!
+            sim.powers.gust(g.x - 35, g.y + 30, g.x + 190, g.y - 175);
+            lastActAt = now + 420;
+            audActed = true;
+          } else if (audRun.gates.state !== 'jammed' && !audRun.gates.frozen) {
+            if (can('tether') && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+              sim.powers.summonTether(gd.x, gd.groundY - 120);
+            } else if (can('chrono') && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+              sim.powers.summonChrono(gd.x, gd.groundY - 115);
+            } else if (can('boulder') && g.x < gd.x - 115 && sim.powers.energy >= 35) {
+              sim.powers.dropBoulder(gd.x);
+            } else if (can('earth') && !gatePillar) {
+              sim.powers.raiseEarth(gd.x, gd.groundY - 75);
+            } else {
+              sim.powers.gust(g.x - 40, g.y + 10, g.x + 210, g.y - 65);
+            }
+            lastActAt = now + 460;
+            audActed = true;
+          }
+        }
+
+        // 3) Act 2 Archive Spire: flip Soul-Tubes to EXPRESS UP early via Pedals or Diverters
+        if (!audActed && audRun.spire) {
+          // If Gary landed on a Spire fire-escape step ledge next to a vertical riser, boost him cleanly onto the upper floor
+          const onRiserStep =
+            (g.x > 3890 && g.x < 4075 && g.y < 5080 && g.y > 4810) ||
+            (g.x > 5590 && g.x < 5775 && g.y < 4340 && g.y > 4050);
+          if (onRiserStep && g.body.velocity.x < 1.2 && sim.powers.energy >= 28) {
+            if (can('tether') && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+              sim.powers.summonTether(g.x + 85, g.y - 175);
+            } else if (can('nimbus') && !sim.powers.nimbuses.some((n) => n.phase !== 'dissolve')) {
+              sim.powers.summonNimbus(g.x + 10, g.y + 22);
+            } else {
+              // Steep upward lift clears the vertical riser lip cleanly instead of pressing into the wall
+              sim.powers.gust(g.x, g.y + 38, g.x + 48, g.y - 195);
+            }
+            lastActAt = now + 520;
+            audActed = true;
+          }
+          const tubes = sim.hazardsOf(PneumaticSoulTube);
+          for (let ti = 0; !audActed && ti < tubes.length; ti++) {
+            const st = tubes[ti];
+            const pedal = audacity.spirePedals[ti];
+            // If an Earth pillar on a pedal is blocking Gary right behind it, hop him cleanly over into the tube!
+            const pedPillar = pedal
+              ? sim.powers.pillars.find((p) => p.phase !== 'sink' && Math.abs(p.x - pedal.x) < 55)
+              : undefined;
+            if (pedPillar && g.x < pedPillar.x && g.x > pedPillar.x - 75 && Math.abs(g.y - pedal.y) < 90) {
+              sim.powers.gust(g.x - 35, g.y + 25, g.x + 165, g.y - 130);
+              lastActAt = now + 420;
+              audActed = true;
+              break;
+            }
+            if (st.route === 'reject' && Math.abs(st.intake.x - g.x) < 300 && Math.abs(st.intake.y - g.y) < 160 && sim.powers.energy >= 20) {
+              if (can('boulder') && g.x < st.diverter.x - 185 && sim.powers.energy >= 35) {
+                sim.powers.dropBoulder(st.diverter.x);
+              } else if (can('earth') && pedal && Math.abs(pedal.x - g.x) < 220 && !pedPillar) {
+                sim.powers.raiseEarth(pedal.x, pedal.y - 70);
+              } else {
+                sim.powers.gust(st.diverter.x - 45, st.diverter.y, st.diverter.x + 115, st.diverter.y - 25);
+              }
+              lastActAt = now + 420;
+              audActed = true;
+              break;
+            }
+          }
+        }
+
+        // 4) Act 4 Nervous Sun Boss Chase: pin Sun immediately whenever hiding so its Light-Bridge extends!
+        const sun = audRun.sun;
+        if (
+          !audActed &&
+          audRun.climax &&
+          sun.mode === 'hiding' &&
+          g.x >= audacity.sunPerches[Math.max(0, sun.perchIndex - 1)].deckX1 - 120 &&
+          sim.powers.energy >= 22
+        ) {
+          if (can('tether') && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+            sim.powers.summonTether(sun.x, sun.y);
+          } else if (can('chrono') && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+            sim.powers.summonChrono(sun.x, sun.y);
+          } else if (can('boulder') && g.x < sun.x - 160 && sim.powers.energy >= 35) {
+            sim.powers.dropBoulder(sun.x);
+          } else {
+            sim.powers.gust(sun.x - 65, sun.y + 10, sun.x + 120, sun.y - 35);
+          }
+          lastActAt = now + 480;
+          audActed = true;
+        }
+
+        // 5) Return-to-Sender Voids (Act 1 Void #1, Spire voids, Gravity Office holes, or any retracted Sun bridge)
+        if (!audActed && g.trap?.kind !== 'tubeSuction' && sim.powers.energy >= 18) {
+          for (const v of audacity.voids) {
+            // Skip Act 4 bridges that are currently solid
+            const bridge = audRun.bridges.find((b) => Math.abs(b.def.x1 - v.x1) < 20);
+            if (bridge && bridge.state === 'solid') continue;
+
+            const approaching = g.x >= v.x1 - 145 && g.x <= v.x2 + 10 && Math.abs(g.y - v.deckY) < 170;
+            const fallingIn = g.x > v.x1 - 8 && g.x < v.x2 + 8 && g.y > v.deckY - 10 && g.body.velocity.y > 0.8;
+            if (!approaching && !fallingIn) continue;
+
+            const midX = (v.x1 + v.x2) * 0.5;
+            const hasPadInVoid = sim.powers.nimbuses.some(
+              (n) => n.phase !== 'dissolve' && n.x >= v.x1 - 20 && n.x <= v.x2 + 20,
+            );
+            if (fallingIn && !hasPadInVoid) {
+              if (can('nimbus')) {
+                sim.powers.summonNimbus(g.x + 16, Math.max(v.deckY - 4, g.y + 24));
+              } else {
+                sim.powers.gust(g.x - 20, g.y + 26, g.x + 115, g.y - 98);
+              }
+              lastActAt = now + 260;
+              audActed = true;
+              break;
+            }
+            if (hasPadInVoid && g.x > v.x1 + 30 && g.x < v.x2 - 20 && g.body.velocity.y < -2 && g.body.velocity.x < 4.4 && sim.powers.energy >= 22) {
+              // Gentle Alley-Oop tailwind off our Nimbus pad so wide voids clear the far lip without flinging
+              sim.powers.gust(g.x - 25, g.y + 8, g.x + 95, g.y - 14);
+              lastActAt = now + 420;
+              audActed = true;
+              break;
+            }
+            if (!hasPadInVoid && g.x >= v.x1 - 135 && g.x <= v.x1 + 20) {
+              const padX = v.x1 + 58;
+              if (can('nimbus')) {
+                sim.powers.summonNimbus(padX, v.deckY - 8);
+                lastActAt = now + 320;
+              } else if (can('earth') && !sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - midX) < 55)) {
+                sim.powers.raiseEarth(midX, v.deckY - 4);
+                lastActAt = now + 340;
+              } else if (can('tether') && !sim.powers.tethers.some((t) => t.phase !== 'dissolve') && g.x >= v.x1 - 65) {
+                sim.powers.summonTether(midX, v.deckY - 165);
+                lastActAt = now + 380;
+              } else if (g.x >= v.x1 - 70) {
+                // Controlled forward-upward gust vault over the cloud hole (well below lethalImpact)
+                sim.powers.gust(g.x - 30, g.y + 18, g.x + 150, g.y - 102);
+                lastActAt = now + 360;
+              }
+              audActed = true;
+              break;
+            }
+          }
+        }
+
+        // 5b) Fast Rubber Stamp reaction when arriving mid-slam right after a void/office hop
+        if (!audActed && sim.powers.energy >= 20) {
+          for (const rs of sim.hazardsOf(CosmicRubberStamp)) {
+            if (rs.frozen || rs.state === 'jammed') continue;
+            if ((rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 135 && Math.abs(rs.groundY - g.feetY) < 90) {
+              if (can('nimbus') && rs.state === 'telegraph' && !sim.powers.nimbuses.some((n) => n.phase !== 'dissolve' && Math.abs(n.x - rs.x) < 55)) {
+                sim.powers.summonNimbus(rs.x, rs.groundY - 22);
+              } else if (can('earth') && !sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - rs.x) < 45)) {
+                sim.powers.raiseEarth(rs.x, rs.groundY - 125);
+              } else if (can('chrono') && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+                sim.powers.summonChrono(rs.x, rs.bottomY - 22);
+              } else {
+                sim.powers.gust(g.x - 40, g.y + 12, g.x + 165, g.y - 82);
+              }
+              lastActAt = now + 420;
+              audActed = true;
+              break;
+            }
+          }
+        }
+
+        // 6) Act 3 Gravity Office: while floating over solid ground during warnOn/off, nudge Gary forward
+        if (
+          !audActed &&
+          audRun.inOffice &&
+          (audRun.office.phase === 'off' || audRun.office.phase === 'warnOn') &&
+          g.body.velocity.x < 2.2 &&
+          sim.powers.energy >= 24
+        ) {
+          sim.powers.gust(g.x - 45, g.y + 10, g.x + 165, g.y - 35);
+          lastActAt = now + 450;
+          audActed = true;
+        }
+
+        if (audActed) continue;
+      }
     }
 
     // Read the resort cues before the generic travel strategy spends the next rescue Gust.
@@ -1140,17 +1383,17 @@ function play(seed: number): Result {
       case 'rubberStamp': {
         const rs = lock as CosmicRubberStamp;
         if (rs.frozen || rs.state === 'jammed') break;
-        if (hasEarth && (rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 170 && !sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - rs.x) < 40)) {
+        if (sim.powers.has('earth') && (rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 170 && !sim.powers.pillars.some((p) => p.phase !== 'sink' && Math.abs(p.x - rs.x) < 40)) {
           sim.powers.raiseEarth(rs.x, rs.groundY - 125);
           act();
-        } else if (hasNimbus && rs.state === 'telegraph' && Math.abs(rs.x - g.x) < 170 && !sim.powers.nimbuses.some((n) => n.phase !== 'dissolve' && Math.abs(n.x - rs.x) < 55)) {
+        } else if (sim.powers.has('nimbus') && rs.state === 'telegraph' && Math.abs(rs.x - g.x) < 170 && !sim.powers.nimbuses.some((n) => n.phase !== 'dissolve' && Math.abs(n.x - rs.x) < 55)) {
           sim.powers.summonNimbus(rs.x, rs.groundY - 22);
           act();
-        } else if (hasChrono && (rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 180) {
+        } else if (sim.powers.has('chrono') && (rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 180) {
           sim.powers.summonChrono(rs.x, rs.bottomY - 22);
           act();
         } else if ((rs.state === 'telegraph' || rs.state === 'slam') && Math.abs(rs.x - g.x) < 115) {
-          sim.powers.gust(g.x - 45, g.y + 15, g.x + 200, g.y - 95);
+          sim.powers.gust(g.x - 45, g.y + 15, g.x + 170, g.y - 85);
           act();
         }
         break;
@@ -1159,7 +1402,7 @@ function play(seed: number): Result {
         const st = lock as PneumaticSoulTube;
         if (st.plugged || st.frozen) break;
         if (st.route === 'reject' && Math.abs(st.intake.x - g.x) < 220) {
-          if (hasBoulder && !walled.has(st.id)) {
+          if (sim.powers.has('boulder') && !walled.has(st.id) && Math.abs(st.diverter.x - g.x) > 100) {
             sim.powers.dropBoulder(st.diverter.x);
             walled.add(st.id);
             act();
@@ -1167,7 +1410,7 @@ function play(seed: number): Result {
             sim.powers.gust(st.diverter.x - 40, st.diverter.y, st.diverter.x + 110, st.diverter.y - 30);
             act();
           }
-        } else if (st.state === 'clinging') {
+        } else if (st.state === 'clinging' && st.route === 'reject') {
           sim.powers.gust(g.x - 45, g.y + 15, g.x + 195, g.y - 95);
           act();
         }
@@ -1177,20 +1420,20 @@ function play(seed: number): Result {
         const hm = lock as WingedHallMonitor;
         if (hm.state === 'dazed' || hm.frozen) break;
         if (Math.abs(hm.y - g.y) > 130) break;
-        if (hasBoulder && Math.abs(hm.x - g.x) < 220 && hm.x > g.x + 70 && !walled.has(hm.id)) {
+        if (sim.powers.has('boulder') && Math.abs(hm.x - g.x) < 220 && hm.x > g.x + 115 && !walled.has(hm.id)) {
           sim.powers.dropBoulder(hm.x);
           walled.add(hm.id);
           act();
-        } else if (hasEarth && hm.state === 'whistle' && Math.abs(hm.x - g.x) < 150) {
+        } else if (sim.powers.has('earth') && hm.state === 'whistle' && Math.abs(hm.x - g.x) < 150) {
           const px = (g.x + hm.x) * 0.5;
           sim.powers.raiseEarth(px, sim.terrain.heightAt(px) - 125);
           act();
-        } else if (hasChrono && hm.state === 'whistle' && Math.abs(hm.x - g.x) < 160 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+        } else if (sim.powers.has('chrono') && hm.state === 'whistle' && Math.abs(hm.x - g.x) < 160 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
           sim.powers.summonChrono(hm.x, hm.y);
           act();
         } else if (Math.abs(hm.x - g.x) < 155) {
           // Vault Gary cleanly over the Hall Monitor (often scoring a Halo Hop!).
-          sim.powers.gust(g.x - 45, g.y + 12, g.x + 205, g.y - 95);
+          sim.powers.gust(g.x - 45, g.y + 12, g.x + 175, g.y - 88);
           act();
         }
         break;
@@ -1205,15 +1448,18 @@ function play(seed: number): Result {
       }
       case 'sunFlare': {
         const sf = lock as NervousSunFlare;
-        if (sf.frozen || sf.shieldedByEarth || sf.phase === 'dormant') break;
-        if (hasEarth && Math.abs(sf.x - g.x) < 155) {
-          sim.powers.raiseEarth(sf.x, sf.groundY - 125);
+        if (sf.frozen || sf.phase === 'dormant') break;
+        const flarePillar = sim.powers.pillars.find((p) => p.phase !== 'sink' && Math.abs(p.x - sf.x) < 48);
+        if (flarePillar && g.x < flarePillar.x && g.x > flarePillar.x - 85) {
+          sim.powers.gust(g.x - 35, g.y + 25, g.x + 180, g.y - 140);
           act();
-        } else if (hasChrono && Math.abs(sf.x - g.x) < 165) {
+        } else if (sf.shieldedByEarth) {
+          break;
+        } else if (sim.powers.has('chrono') && Math.abs(sf.x - g.x) < 165 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
           sim.powers.summonChrono(sf.x, sf.groundY - 55);
           act();
-        } else if (Math.abs(sf.x - g.x) < 110) {
-          sim.powers.gust(g.x - 45, g.y + 15, g.x + 205, g.y - 100);
+        } else if (Math.abs(sf.x - g.x) < 120) {
+          sim.powers.gust(g.x - 40, g.y + 15, g.x + 185, g.y - 95);
           act();
         }
         break;
@@ -1222,24 +1468,24 @@ function play(seed: number): Result {
         const pend = lock as SunPendulum;
         if (pend.frozen) break;
         const dist = Math.hypot(pend.bobX - g.x, pend.bobY - g.y);
+        if (now < pend.stalledUntil) {
+          // While the pendulum is stalled, surge Gary briskly past its reach!
+          if (g.grounded(now) && g.x < pend.def.pivotX + 80 && g.body.velocity.x < 3.6) {
+            sim.powers.gust(g.x - 40, g.y + 8, g.x + 210, g.y - 45);
+            act();
+          }
+          break;
+        }
         const chronoCoversPend = sim.powers.chronos.some(
           (c) => c.phase !== 'dissolve' && Math.hypot(c.x - pend.bobX, c.y - pend.bobY) <= c.radius + 30,
         );
         if (hasChrono && dist < 240 && !chronoCoversPend) {
           sim.powers.summonChrono(pend.bobX, pend.bobY);
           act();
-        } else if (dist < 230 && g.x < pend.def.pivotX + 60) {
-          // Surge cleanly underneath whenever the bob swings away uphill or lifts above head height.
-          const swingingAway = pend.bobX >= g.x && pend.omega > 0;
-          const liftedHigh = pend.bobY < g.y - 24;
-          if (swingingAway || liftedHigh) {
-            sim.powers.gust(g.x - 45, g.y + 8, g.x + 215, g.y - 60);
-            act();
-          } else if (dist < 130) {
-            // Brief tap back if the bob is swinging straight toward Gary right now.
-            sim.powers.gust(g.x + 35, g.y + 8, g.x - 95, g.y - 18);
-            act();
-          }
+        } else if (dist < 260 && g.x < pend.def.pivotX + 90) {
+          // Non-Chrono counterplay: stall the swinging bob directly with a strong Gust!
+          sim.powers.gust(pend.bobX - 55, pend.bobY, pend.bobX + 195, pend.bobY - 30);
+          act();
         }
         break;
       }

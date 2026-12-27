@@ -29,7 +29,8 @@ export const QUICKSAND_VIEW: HazardView<QuicksandPit> = {
     const shape = new THREE.Shape(
       pit.poly.map((p, idx) => {
         const wx = THREE.MathUtils.clamp(toX(p.x), minXWorld, maxXWorld);
-        const wy = idx < 2 ? syWorld : Math.min(syWorld - 0.02, toY(p.y) + 0.04);
+        // Extend basin bottom slightly into the carved floor so no dark horizontal seam shows along the pit base.
+        const wy = idx < 2 ? syWorld : Math.min(syWorld - 0.02, toY(p.y) - 0.08);
         return new THREE.Vector2(wx, wy);
       }),
     );

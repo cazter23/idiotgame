@@ -12,6 +12,7 @@ import {
   SKILL,
   SNOWBALL,
   SPRINT,
+  SUN_PENDULUM,
   SYNERGY,
   WIND,
   WIPEOUT,
@@ -581,8 +582,9 @@ export function resolveGust(
   }
   for (const h of ctx.hazards) {
     if (isSunPendulum(h)) {
-      if (!h.removed && h.frozen && Math.hypot(x - h.bobX, y - h.bobY) <= radius + h.bobRadius * 0.65) {
-        h.bankImpulse(dx >= 0 ? 1 : -1, 'gust');
+      if (!h.removed && Math.hypot(x - h.bobX, y - h.bobY) <= radius + h.bobRadius * 0.65) {
+        if (h.frozen) h.bankImpulse(dx >= 0 ? 1 : -1, 'gust');
+        else if (s >= SUN_PENDULUM.gustStallStrength) h.stall(now);
       }
       continue;
     }

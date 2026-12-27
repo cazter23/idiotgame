@@ -1319,24 +1319,84 @@ function addSphinxMarmot(
 ) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.02, ink: style.ink, castShadow: style.castShadow ?? true };
-  const plinth = ctx.part(new THREE.BoxGeometry(2.55, 0.42, 1.3), 0xc4864a, opts);
-  plinth.position.set(0, 0.2, 0);
-  const body = ctx.part(new THREE.BoxGeometry(1.9, 0.85, 0.98), 0xdba562, opts);
-  body.position.set(-0.1, 0.8, 0);
-  const paws = ctx.part(new THREE.BoxGeometry(0.85, 0.34, 0.84), 0xd8a05c, opts);
-  paws.position.set(0.82, 0.56, 0.02);
-  const head = ctx.part(new THREE.SphereGeometry(0.48, 12, 10), 0xe0ad68, opts);
-  head.position.set(0.54, 1.5, 0);
-  // Pharaoh nemes headdress + golden stripes.
-  const nemes = ctx.part(new THREE.ConeGeometry(0.68, 0.92, 6), 0x3b6ca8, opts);
-  nemes.position.set(0.44, 1.46, -0.08);
-  nemes.scale.set(1, 1, 0.72);
-  const stripe = ctx.part(new THREE.BoxGeometry(0.78, 0.12, 0.54), 0xffd24a, { outline: false });
-  stripe.position.set(0.48, 1.72, 0.04);
-  const card = ctx.part(new THREE.BoxGeometry(0.38, 0.46, 0.08), 0xf4e3bd, opts);
-  card.position.set(1.06, 0.92, 0.24);
-  card.rotation.z = -0.18;
-  g.add(plinth, body, paws, head, nemes, stripe, card);
+  // Face left (-x) via positive-determinant Y rotation (never negative scale, which flips BackSide ink hulls!)
+  const pose = new THREE.Group();
+  pose.rotation.y = Math.PI;
+  pose.scale.setScalar(1.18);
+
+  // Stepped sandstone pedestal plinth
+  const plinthBase = ctx.part(new THREE.BoxGeometry(2.95, 0.34, 1.48), 0xba7c42, opts);
+  plinthBase.position.set(0.05, 0.16, 0);
+  const plinthTop = ctx.part(new THREE.BoxGeometry(2.55, 0.24, 1.28), 0xcc8e50, opts);
+  plinthTop.position.set(0.05, 0.42, 0);
+
+  // Sculpted crouching lion-marmot torso, arched haunch & curled stone tail
+  const body = ctx.part(new THREE.BoxGeometry(1.72, 0.78, 0.96), 0xdba562, opts);
+  body.position.set(-0.18, 0.92, 0);
+  const chest = ctx.part(new THREE.CylinderGeometry(0.42, 0.48, 0.84, 8), 0xe0ac68, opts);
+  chest.position.set(0.46, 0.96, 0);
+  chest.rotation.z = -0.14;
+  const haunch = ctx.part(new THREE.SphereGeometry(0.46, 10, 8), 0xd49a56, opts);
+  haunch.scale.set(1.18, 0.92, 1.04);
+  haunch.position.set(-0.78, 0.88, 0);
+  const tail = ctx.part(new THREE.TorusGeometry(0.28, 0.09, 6, 12, Math.PI * 1.25), 0xcf934f, opts);
+  tail.position.set(-1.12, 0.98, 0.04);
+  tail.rotation.z = 0.7;
+
+  // Two distinct outstretched forepaws with carved knuckles
+  for (const pz of [-0.28, 0.28]) {
+    const paw = ctx.part(new THREE.BoxGeometry(0.98, 0.28, 0.32), 0xdba562, opts);
+    paw.position.set(0.92, 0.66, pz);
+    const toes = ctx.part(new THREE.SphereGeometry(0.16, 8, 6), 0xe3b170, opts);
+    toes.scale.set(1.15, 0.8, 1.0);
+    toes.position.set(1.38, 0.64, pz);
+    pose.add(paw, toes);
+  }
+
+  // Carved Marmot-Sphinx head: round crown, snout, tiny nose, buck teeth, eyes & ears
+  const head = ctx.part(new THREE.SphereGeometry(0.44, 12, 10), 0xe4b26e, opts);
+  head.position.set(0.56, 1.62, 0);
+  const snout = ctx.part(new THREE.SphereGeometry(0.24, 10, 8), 0xebd09c, opts);
+  snout.scale.set(1.18, 0.82, 0.92);
+  snout.position.set(0.92, 1.54, 0);
+  const nose = ctx.part(new THREE.SphereGeometry(0.08, 8, 6), 0x5c3a22, { outline: false });
+  nose.position.set(1.14, 1.58, 0);
+  const tooth = ctx.part(new THREE.BoxGeometry(0.08, 0.11, 0.14), 0xfaf6eb, { outline: false });
+  tooth.position.set(1.06, 1.44, 0);
+  for (const ez of [-0.2, 0.2]) {
+    const eye = ctx.part(new THREE.SphereGeometry(0.065, 8, 6), 0x1b1d2b, { outline: false });
+    eye.position.set(0.84, 1.7, ez);
+    const ear = ctx.part(new THREE.SphereGeometry(0.13, 8, 6), 0xdba562, opts);
+    ear.position.set(0.48, 2.04, ez * 1.15);
+    pose.add(eye, ear);
+  }
+
+  // Royal Lapis & Gold Pharaoh Nemes headdress with swept crown, side lappets & cobra crest
+  const nemesCrown = ctx.part(new THREE.ConeGeometry(0.56, 0.86, 6), 0x2458b8, opts);
+  nemesCrown.position.set(0.34, 1.64, 0);
+  nemesCrown.rotation.z = 0.42;
+  nemesCrown.scale.set(0.95, 1.0, 0.88);
+  for (const lz of [-0.34, 0.34]) {
+    const lappet = ctx.part(new THREE.BoxGeometry(0.32, 0.72, 0.18), 0x2458b8, opts);
+    lappet.position.set(0.46, 1.38, lz);
+    lappet.rotation.z = -0.14;
+    const band = ctx.part(new THREE.BoxGeometry(0.35, 0.1, 0.2), 0xffd24a, { outline: false });
+    band.position.set(0.46, 1.48, lz);
+    pose.add(lappet, band);
+  }
+  const headband = ctx.part(new THREE.BoxGeometry(0.76, 0.13, 0.74), 0xffd24a, { outline: false });
+  headband.position.set(0.5, 1.88, 0);
+  const uraeus = ctx.part(new THREE.ConeGeometry(0.09, 0.24, 6), 0xffe066, opts);
+  uraeus.position.set(0.84, 2.0, 0);
+  uraeus.rotation.z = -0.25;
+
+  // Stone Heaven-HR tablet propped between the Sphinx's forepaws
+  const card = ctx.part(new THREE.BoxGeometry(0.36, 0.5, 0.12), 0xf4e3bd, opts);
+  card.position.set(1.12, 0.96, 0);
+  card.rotation.z = -0.22;
+
+  pose.add(plinthBase, plinthTop, body, chest, haunch, tail, head, snout, nose, tooth, nemesCrown, headband, uraeus, card);
+  g.add(pose);
   g.position.set(wx, wy - 0.1, wz);
   decor.add(g);
 }

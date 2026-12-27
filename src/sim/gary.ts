@@ -27,7 +27,8 @@ export type DeathKind =
   | 'scorched'
   | 'gonged'
   | 'stamped'
-  | 'flared';
+  | 'flared'
+  | 'returned';
 
 /** Semantic cue attached to a speech bubble so audio never reverse-matches rendered dialogue text. */
 export type SpeechCue =
@@ -555,7 +556,7 @@ export class Gary {
 
     if (!this.inWater) this.drown = Math.max(0, this.drown - dt / 2000);
     if (!this.inQuicksand) this.quicksandSink = Math.max(0, this.quicksandSink - dt / 1800);
-    if (!this.inSolarBeam) this.solarHeat = Math.max(0, this.solarHeat - dt / 400);
+    if (!this.inSolarBeam) this.solarHeat = Math.max(0, this.solarHeat - dt / 1200);
 
     if (this.state === 'dead' || this.state === 'won') {
       this.drive = null;

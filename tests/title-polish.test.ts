@@ -1,3 +1,4 @@
+import { TitleAntics } from '../src/render/title-antics';
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
@@ -640,4 +641,32 @@ test('title secrets time out, and the idle takeover waits for uninterrupted inac
   } finally {
     dom.restore();
   }
+});
+
+test('title gesture sequences expire, and a full marmot crowd disperses after filing', () => {
+  const a = new TitleAntics();
+  a.landmark('G');
+  a.landmark('M');
+  a.tick(2, false, 0);
+  a.landmark('G');
+  a.landmark('M');
+  assert.equal(a.trick, null);
+  a.landmark('G');
+  a.landmark('M');
+  assert.equal(a.trick, 'handshake');
+  a.tick(4, false, 0);
+  for (let i = 0; i < 7; i++) a.landmark('M');
+  assert.ok(a.discoveries.has('army'));
+  assert.ok(a.recruits > 0);
+  a.tick(10, false, 0);
+  assert.equal(a.recruits, 0);
+  for (let i = 0; i <= 40; i++) a.orbit(Math.sin(i * Math.PI / 10), Math.cos(i * Math.PI / 10));
+  assert.equal(a.trick, 'fall');
+  a.switchMenu();
+  for (let i = 0; i < 3; i++) a.lockerTap('hat');
+  assert.equal(a.trick, 'inspect');
+  a.tick(3, true, 0);
+  assert.ok(a.hatBackwards);
+  a.switchMenu();
+  assert.ok(!a.hatBackwards);
 });

@@ -45,6 +45,8 @@ export class SunPendulum implements Hazard {
 
   /** True while Gary is clinging joyfully to the rim of the swinging sun-disc! */
   clingingGary = false;
+  /** Timestamp until which an unfrozen pendulum is harmlessly stalled by a strong Gust or Sky Boulder. */
+  stalledUntil = -1e9;
   private clingStartedAt = 0;
   private clingCooldownUntil = 0;
   private lastGrabHopAt = -1e9;
@@ -89,7 +91,7 @@ export class SunPendulum implements Hazard {
   }
 
   alluring(): boolean {
-    return !this.removed && !this.frozen;
+    return !this.removed && !this.frozen && this.ctx.now >= this.stalledUntil;
   }
 
   checkPassed(g: Gary): void {
@@ -115,7 +117,7 @@ export class SunPendulum implements Hazard {
   }
 
   obsess(g: Gary): boolean {
-    if (this.frozen) return false;
+    if (this.frozen || this.ctx.now < this.stalledUntil) return false;
     return this.clingingGary || Math.abs(g.x - this.def.pivotX) <= this.armLength * 0.75 + this.bobRadius;
   }
 
@@ -169,22 +171,40 @@ export class SunPendulum implements Hazard {
     return true;
   }
 
+  /** Briefly stall an unfrozen swinging pendulum (non-Chrono Gust / Sky Boulder counterplay). */
+  stall(now: number): boolean {
+    if (this.removed || this.frozen) return false;
+    const wasStalled = now < this.stalledUntil;
+    this.stalledUntil = Math.max(this.stalledUntil, now + SUN_PENDULUM.stallMs);
+    this.omega = 0;
+    this.whipOmega = 0;
+    if (this.clingingGary) this.releaseTrap('gust', now, { x: 4, y: -3 });
+    if (!wasStalled) {
+      this.ctx.emit({ type: 'boulderSmash', x: this.bobX, y: this.bobY, r: this.bobRadius * 0.55 });
+    }
+    return true;
+  }
+
   shockwave(point: Pt, radius: number): void {
-    if (this.removed || !this.frozen) return;
+    if (this.removed) return;
     const d = Math.hypot(point.x - this.bobX, point.y - this.bobY);
     if (d <= radius + this.bobRadius) {
-      const dirX = this.bobX - point.x;
-      this.bankImpulse(dirX >= -10 ? 1 : -1, 'boulder');
+      if (this.frozen) {
+        const dirX = this.bobX - point.x;
+        this.bankImpulse(dirX >= -10 ? 1 : -1, 'boulder');
+      } else {
+        this.stall(this.ctx.now);
+      }
     }
   }
 
   threatens(g: Gary): boolean {
-    if (this.removed || this.frozen || !g.alive) return false;
+    if (this.removed || this.frozen || this.ctx.now < this.stalledUntil || !g.alive) return false;
     return Math.hypot(g.x - this.bobX, g.y - this.bobY) <= this.bobRadius + SUN_PENDULUM.dangerDistance;
   }
 
   clutch(g: Gary): boolean {
-    if (this.removed || this.frozen || !g.alive) return false;
+    if (this.removed || this.frozen || this.ctx.now < this.stalledUntil || !g.alive) return false;
     return (
       Math.abs(this.omega) >= SUN_PENDULUM.lethalOmega &&
       Math.hypot(g.x - this.bobX, g.y - this.bobY) <= this.bobRadius + GARY.radius + 54
@@ -192,14 +212,11 @@ export class SunPendulum implements Hazard {
   }
 
   private strikeGary(g: Gary, now: number): void {
-    if (!g.alive || this.ctx.won || g.inRespawnProtection(now) || this.frozen || this.clingingGary) return;
+    if (!g.alive || this.ctx.won || g.inRespawnProtection(now) || this.frozen || now < this.stalledUntil || this.clingingGary) return;
     const dir = this.omega !== 0 ? Math.sign(this.omega) : Math.sign(g.x - this.bobX) || -1;
     const speed = Math.abs(this.omega);
-    // Allow voluntary playground clings while riding uphill or hopping up from below; fast head-on smacks gong him!
-    const voluntaryGrab =
-      g.trap === null &&
-      now >= this.clingCooldownUntil &&
-      (speed < SUN_PENDULUM.lethalOmega || (g.target === this && g.y > this.bobY + 8 && speed < SUN_PENDULUM.lethalOmega * 1.45));
+    // Only genuinely slow turning-apex contact allows playful clinging; any active mid-swing hit reliably gongs Gary!
+    const voluntaryGrab = g.trap === null && now >= this.clingCooldownUntil && speed < SUN_PENDULUM.lethalOmega;
     if (!voluntaryGrab && speed >= SUN_PENDULUM.lethalOmega) {
       Matter.Body.setVelocity(g.body, {
         x: dir * SUN_PENDULUM.hitLaunchSpeed,
@@ -268,6 +285,12 @@ export class SunPendulum implements Hazard {
       );
     }
 
+    if (now < this.stalledUntil) {
+      this.pausedMs += TICK_MS;
+      this.omega = 0;
+      return;
+    }
+
     // Damped spring decay for banked angular whip offset.
     if (Math.abs(this.whipOmega) > 1e-4 || Math.abs(this.whipAngle) > 1e-4) {
       this.whipAngle += this.whipOmega;
@@ -321,7 +344,9 @@ export class SunPendulum implements Hazard {
     }
     if (g.alive && !g.inRespawnProtection(now)) {
       const dist = g.distToCapsule(this.bobX, this.bobY);
-      if (dist <= this.bobRadius + GARY.radius + 1) {
+      // Include visible sun-ray spike tips (+10 px) while swinging so spikes never visibly clip Gary without registering.
+      const spikePad = Math.abs(this.omega) >= SUN_PENDULUM.lethalOmega ? 10 : 2;
+      if (dist <= this.bobRadius + GARY.radius + spikePad) {
         this.strikeGary(g, now);
       }
     }
@@ -330,6 +355,7 @@ export class SunPendulum implements Hazard {
   reset(): void {
     this.pausedMs = 0;
     this.frozen = false;
+    this.stalledUntil = -1e9;
     this.clingingGary = false;
     this.clingStartedAt = 0;
     this.clingCooldownUntil = 0;

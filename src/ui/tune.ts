@@ -23,6 +23,7 @@ export const SECTION_TITLES: Record<string, string> = {
   BLUNDER: 'Mt. Blunder set-pieces',
   SIZZLE: 'Mt. Sizzle set-pieces',
   MIRAGE: 'Mt. Mirage set-pieces',
+  AUDACITY: 'Mt. Audacity set-pieces',
   WIPEOUT: 'Mt. Wipeout',
   POND: 'Ponds',
   BEAR: 'Bears',

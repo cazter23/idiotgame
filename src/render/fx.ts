@@ -627,6 +627,9 @@ export class Fx {
           } else if (e.kind === 'gonged') {
             this.puff(gx, toY(e.y) + 0.4, 0.45, 12, 0xffda58, 3.2);
             this.splat(gx, ground, -sim.slopeAt(e.x), 'big');
+          } else if (e.kind === 'returned') {
+            this.puff(gx, toY(e.y) + 0.25, 0.55, 14, 0xe8f4ff, 2.8);
+            this.puff(gx, toY(e.y) - 0.6, 0.35, 8, 0xffe4a0, 2.2);
           } else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');

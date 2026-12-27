@@ -1,3 +1,4 @@
+import { AudacityRun, type AudacityBeatKind } from './audacity';
 import { BlunderRun } from './blunder';
 import { MirageRun } from './mirage';
 import { SizzleRun } from './sizzle';
@@ -20,7 +21,7 @@ import {
   type RagdollLaunch,
   type Spawner,
 } from './hazards';
-import { DEFAULT_LOADOUT, GodPowers, type Pillar, type PowerKind } from './powers';
+import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, type Pillar, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
 import {
@@ -267,7 +268,11 @@ export type SimEvent =
   /** A Nervous Sun Flare erupted downward from the sky. */
   | { type: 'flareErupt'; x: number; y: number }
   /** A Sky Boulder superheated inside an active Nervous Sun Flare. */
-  | { type: 'flareSuperheat'; x: number; y: number };
+  | { type: 'flareSuperheat'; x: number; y: number }
+  /** Mt. Audacity set-piece beat cue (gates, auditor, spire, gravity office, nervous sun, voids). */
+  | { type: 'audacityBeat'; kind: AudacityBeatKind; x: number; y: number }
+  /** Mid-climb Requisition Desk swapped the active power loadout. */
+  | { type: 'requisitioned'; loadout: readonly PowerKind[] };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -289,6 +294,8 @@ export interface SimOptions {
   level?: LevelDef;
   /** Power loadout for this climb (defaults to the level's defaultLoadout, then DEFAULT_LOADOUT). */
   loadout?: readonly PowerKind[];
+  /** Pool of unlocked powers permitted at mid-climb Requisition Desks (defaults to ALL_POWERS). */
+  requisitionPool?: readonly PowerKind[];
   startX?: number;
   seed?: number;
   modifiers?: Modifiers;
@@ -308,11 +315,12 @@ export class Sim implements Ctx {
   readonly blunder?: BlunderRun;
   readonly sizzle?: SizzleRun;
   readonly mirage?: MirageRun;
+  readonly audacity?: AudacityRun;
   readonly winter?: WinterRun;
   readonly terrain: Terrain;
   readonly gary: Gary;
   readonly powers: GodPowers;
-  readonly loadout: readonly PowerKind[];
+  readonly requisitionPool: readonly PowerKind[];
   readonly mode: GameMode;
   readonly seed: number;
   /** Sunset Sprint split gates resolved from the mountain (empty in Casual). */
@@ -456,6 +464,7 @@ export class Sim implements Ctx {
         this.blunder?.gust(x, y, dx, dy, s);
         this.sizzle?.gust(x, y, dx, dy, s);
         this.mirage?.gust(x, y, dx, dy, s);
+        this.audacity?.gust(x, y, dx, dy, s);
         this.winter?.gust(x, y, dx, dy, s);
       },
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
@@ -470,11 +479,12 @@ export class Sim implements Ctx {
       onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
     }, requestedLoadout);
-    this.loadout = this.powers.loadout;
+    this.requisitionPool = opts.requisitionPool ? [...new Set(opts.requisitionPool)] : [...ALL_POWERS];
     if (this.level.sunny) this.sunny = new SunnyRun(this);
     if (this.level.blunder) this.blunder = new BlunderRun(this);
     if (this.level.sizzle) this.sizzle = new SizzleRun(this);
     if (this.level.mirage) this.mirage = new MirageRun(this);
+    if (this.level.audacity) this.audacity = new AudacityRun(this);
     if (this.level.resort) this.winter = new WinterRun(this);
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
     const self = this;
@@ -513,6 +523,7 @@ export class Sim implements Ctx {
       this.blunder?.reset(x);
       this.sizzle?.reset(x);
       this.mirage?.reset(x);
+      this.audacity?.reset(x);
       this.winter?.reset(x);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
@@ -523,6 +534,29 @@ export class Sim implements Ctx {
       this.message('Gary wants to touch the sun. Keep him alive on the way up.', 3400);
     }
     if (this.mode === 'sprint') this.recordGhostSample(0, true);
+  }
+
+  /** Active three-power loadout (Gust + 2 Spot powers), live across mid-climb Requisition Desk swaps. */
+  get loadout(): readonly PowerKind[] {
+    return this.powers.loadout;
+  }
+
+  /** Swap the active loadout mid-climb at a Requisition Desk, validated against `requisitionPool`. */
+  requisition(next: readonly PowerKind[]): boolean {
+    const allowed = new Set<PowerKind>(this.requisitionPool);
+    for (const kind of next) {
+      if (kind !== 'gust' && !allowed.has(kind)) return false;
+    }
+    const normalized = normalizeLoadout(next);
+    for (const kind of normalized) {
+      if (kind !== 'gust' && !allowed.has(kind)) return false;
+    }
+    this.powers.setLoadout(normalized);
+    if (this.gary.alive) {
+      this.gary.say(this.gary.line(LINES.requisition), 1400, 'thanks');
+    }
+    this.emit({ type: 'requisitioned', loadout: this.powers.loadout });
+    return true;
   }
 
   /** Completed Sunset Sprint segments, including the final summit leg once the run is won. */
@@ -554,6 +588,11 @@ export class Sim implements Ctx {
 
   get zeal(): number {
     return this.gary.zeal;
+  }
+
+  /** True when Gary is currently in tracked danger (used by directors for fairness guards). */
+  get inPeril(): boolean {
+    return this.peril.since !== null;
   }
 
   /** What the camera should follow: Gary, or what's left of him. */
@@ -650,6 +689,7 @@ export class Sim implements Ctx {
     this.blunder?.reset(tx);
     this.sizzle?.reset(tx);
     this.mirage?.reset(tx);
+    this.audacity?.reset(tx);
     this.winter?.reset(tx);
     for (const h of this.hazards) {
       if (h.removed) continue;
@@ -748,6 +788,7 @@ export class Sim implements Ctx {
       gonged: CAUSES.sunPendulum,
       stamped: CAUSES.stamped,
       flared: CAUSES.flared,
+      returned: CAUSES.returned,
     };
     this.killGary(this.gary.line(pools[kind]), kind, true);
   }
@@ -767,6 +808,7 @@ export class Sim implements Ctx {
     this.blunder?.onEvent(event);
     this.sizzle?.onEvent(event);
     this.mirage?.onEvent(event);
+    this.audacity?.onEvent(event);
   }
 
   afterStep(fn: () => void) {
@@ -837,6 +879,7 @@ export class Sim implements Ctx {
     this.blunder?.tick();
     this.sizzle?.tick();
     this.mirage?.tick();
+    this.audacity?.tick();
     this.winter?.tick();
     if (g.alive && g.grounded(now)) {
       if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
@@ -864,6 +907,7 @@ export class Sim implements Ctx {
         }
       }
     }
+    this.audacity?.applyGravityOverride();
     if (this.won) this.stepSummitClimax(now);
     g.endTick();
     this.ragdoll?.update(now, this.level.ponds);
@@ -1164,6 +1208,7 @@ export class Sim implements Ctx {
   private onPowerUsed(kind: PowerKind) {
     this.casts.set(kind, (this.casts.get(kind) ?? 0) + 1);
     this.lastPower = { at: this.now, kind };
+    this.audacity?.onPowerUsed(kind);
     if (this.peril.since !== null) {
       this.peril.helped = true;
       this.peril.helper = kind;
@@ -1288,7 +1333,8 @@ export class Sim implements Ctx {
       !this.winter?.unsafeCheckpoint(g.x) &&
       !this.blunder?.unsafeCheckpoint(g.x) &&
       !this.sizzle?.unsafeCheckpoint(g.x) &&
-      !this.mirage?.unsafeCheckpoint(g.x);
+      !this.mirage?.unsafeCheckpoint(g.x) &&
+      !this.audacity?.unsafeCheckpoint(g.x);
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
     this.events.push({
       type: 'shrine',
@@ -1349,6 +1395,7 @@ export class Sim implements Ctx {
     this.blunder?.reset(this.checkpoint.x);
     this.sizzle?.reset(this.checkpoint.x);
     this.mirage?.reset(this.checkpoint.x);
+    this.audacity?.reset(this.checkpoint.x);
     this.winter?.reset(this.checkpoint.x);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });

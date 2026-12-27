@@ -27,11 +27,10 @@ test('Mt. Audacity is registered as Case #006 with purely celestial hazards and 
   assert.equal(def.chasms.length, 0);
   assert.equal(def.boulderZones.length, 0);
   assert.equal(def.storms.length, 0);
-  // Uses all 5 original celestial hazards.
-  assert.ok((def.rubberStamps?.length ?? 0) >= 4);
+  assert.equal(def.audacity, true, 'Mt. Audacity should enable the AudacityRun set-piece director');
+  assert.ok((def.rubberStamps?.length ?? 0) >= 3);
   assert.ok((def.soulTubes?.length ?? 0) >= 3);
-  assert.ok((def.hallMonitors?.length ?? 0) >= 4);
-  assert.ok((def.starlightDomes?.length ?? 0) >= 4);
+  assert.ok((def.hallMonitors?.length ?? 0) >= 2);
   assert.ok((def.sunFlares?.length ?? 0) >= 4);
 });
 
@@ -220,7 +219,8 @@ test('NervousSunFlare telegraphs >= 1.2 s, scorches unshielded Gary with flared,
 });
 
 test('Mt. Audacity summit Sun Boop delivers the series-finale moon punchline', () => {
-  const sim = new Sim({ levelId: 'mt-audacity', startX: 14350, seed: 7 });
+  const def = buildLevel('mt-audacity');
+  const sim = new Sim({ levelId: 'mt-audacity', startX: def.summitX - 60, seed: 7 });
   for (let i = 0; i < 60 * 5 && !sim.won; i++) sim.tick();
   assert.equal(sim.won, true);
   // Launch Gary up into the massive Sun to trigger the boop.

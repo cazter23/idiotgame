@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { audacity } from '../sim/levels/mt-audacity';
 import { blunder } from '../sim/levels/mt-blunder';
 import { mirage } from '../sim/levels/mt-mirage';
 import { sizzle } from '../sim/levels/mt-sizzle';
@@ -468,33 +469,26 @@ function pickBackdropProp(
       obj = makeRock(0.65 + r() * 0.55, false, idx, 0xece6d8, style, theme);
     }
   } else if (sc.exclusiveBackdrop === 'desert') {
-    // Carved sandstone temple ruins, terracotta outcrops, and arid desert scrub (zero coconut palm clones).
+    // Low-profile pale-terracotta outcrops, weathered desert rocks, and arid scrub (soft thin outlines so
+    // background decor never blends into bold Royal Lapis & Gold interactive temple obstacles).
+    const softDesertStyle: DecorStyle = { ...style, outline: 0.007, castShadow: false };
     if (biome === 'meadow') {
-      if (roll < 0.26) {
-        obj = makeSandstoneRuin(0.85 + r() * 0.48, idx, style);
-        spin = false;
-      } else if (roll < 0.58) obj = makeOutcrop(0.72 + r() * 0.82, 0xc27848, idx, style, r);
-      else if (roll < 0.82) obj = makeRock(0.65 + r() * 0.65, false, idx, 0xb86d42, style, theme);
+      if (roll < 0.44) obj = makeOutcrop(0.55 + r() * 0.52, 0xd4a47c, idx, softDesertStyle, r);
+      else if (roll < 0.78) obj = makeRock(0.52 + r() * 0.48, false, idx, 0xc9966e, softDesertStyle, theme);
       else {
-        obj = makeBush(0.68 + r() * 0.36, false, 0x998b44, style);
+        obj = makeBush(0.58 + r() * 0.3, false, 0xa89b62, softDesertStyle);
         isClutter = true;
       }
     } else if (biome === 'alpine') {
-      if (roll < 0.34) {
-        obj = makeSandstoneRuin(0.9 + r() * 0.55, idx, style);
-        spin = false;
-      } else if (roll < 0.68) obj = makeOutcrop(0.85 + r() * 0.9, 0xb2663c, idx, style, r);
-      else if (roll < 0.88) obj = makeRock(0.7 + r() * 0.68, false, idx, 0xa85e36, style, theme);
+      if (roll < 0.46) obj = makeOutcrop(0.55 + r() * 0.54, 0xc89672, idx, softDesertStyle, r);
+      else if (roll < 0.82) obj = makeRock(0.52 + r() * 0.48, false, idx, 0xbe8b68, softDesertStyle, theme);
       else {
-        obj = makeBush(0.58 + r() * 0.32, false, 0x9c8b4c, style);
+        obj = makeBush(0.5 + r() * 0.28, false, 0xa89b68, softDesertStyle);
         isClutter = true;
       }
     } else {
-      if (roll < 0.36) {
-        obj = makeSandstoneRuin(0.95 + r() * 0.58, idx, style);
-        spin = false;
-      } else if (roll < 0.72) obj = makeOutcrop(0.88 + r() * 0.95, 0xc8804a, idx, style, r);
-      else obj = makeRock(0.7 + r() * 0.65, false, idx, 0xba7040, style, theme);
+      if (roll < 0.52) obj = makeOutcrop(0.58 + r() * 0.55, 0xd29c76, idx, softDesertStyle, r);
+      else obj = makeRock(0.55 + r() * 0.48, false, idx, 0xc8906a, softDesertStyle, theme);
     }
   } else if (biome === 'meadow') {
     // Lush meadow (or themed highland palette).
@@ -826,6 +820,8 @@ export function scatterScenery(
     !!sim.level.sizzle && sizzle.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
   const inMirageSetPiece = (x: number) =>
     !!sim.level.mirage && mirage.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
+  const inAudacitySetPiece = (x: number) =>
+    !!sim.level.audacity && audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2);
   const blocked = (x: number) =>
     inBlunderPit(x) ||
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
@@ -855,8 +851,8 @@ export function scatterScenery(
     if (inCamp(here) && z > BACK_Z + 2.4) continue;
     // Keep handcrafted signs and vignettes unobstructed in the mid-to-rear background lane.
     if (z > -5.5 && clearZones.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
-    // Keep Mt. Blunder, Mt. Sizzle & Mt. Mirage interactive set-pieces clean near the trail while framing the rear hillside.
-    if (z > -3.8 && (inBlunderSetPiece(here) || inSizzleSetPiece(here) || inMirageSetPiece(here))) continue;
+    // Keep Mt. Blunder, Mt. Sizzle, Mt. Mirage & Mt. Audacity interactive set-pieces clean near the trail while framing the rear hillside.
+    if (z > -3.8 && (inBlunderSetPiece(here) || inSizzleSetPiece(here) || inMirageSetPiece(here) || inAudacitySetPiece(here))) continue;
     // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
     const farBack = z < -5.2;
     const style: DecorStyle = farBack

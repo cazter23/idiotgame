@@ -1,0 +1,129 @@
+.requisition-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 60;
+  display: grid;
+  place-items: center;
+  background: rgba(16, 22, 36, 0.56);
+  backdrop-filter: blur(4px);
+}
+
+.requisition-overlay[hidden] {
+  display: none;
+}
+
+.requisition-card {
+  width: min(520px, calc(100vw - 32px));
+  padding: 20px 22px;
+  border-radius: 16px;
+  background: linear-gradient(180deg, #fffaf0 0%, #f3e7cf 100%);
+  border: 3px solid #23222b;
+  box-shadow: 0 12px 0 rgba(20, 22, 34, 0.35);
+  color: #1f1e26;
+  font-family: inherit;
+}
+
+.requisition-stamp {
+  display: inline-block;
+  font-size: 11px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  padding: 3px 8px;
+  border-radius: 6px;
+  background: #179c8c;
+  color: #fff;
+  margin-bottom: 8px;
+}
+
+.requisition-title {
+  margin: 0 0 4px;
+  font-size: 20px;
+  font-weight: 900;
+}
+
+.requisition-sub {
+  margin: 0 0 14px;
+  font-size: 13px;
+  color: #554f46;
+}
+
+.requisition-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(90px, 1fr));
+  gap: 8px;
+  margin-bottom: 16px;
+}
+
+.req-power-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  padding: 10px 6px;
+  border-radius: 11px;
+  border: 2.5px solid #2b2935;
+  background: #fffdf8;
+  color: #1f1e26;
+  cursor: pointer;
+  font-weight: 700;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.req-power-btn:hover:not(:disabled) {
+  transform: translateY(-2px);
+}
+
+.req-power-btn.is-selected {
+  background: #d8faf4;
+  border-color: #0e8b7d;
+  box-shadow: 0 0 0 2px rgba(23, 185, 165, 0.35);
+}
+
+.req-power-btn.is-locked {
+  opacity: 0.42;
+  cursor: not-allowed;
+}
+
+.req-icon svg {
+  width: 24px;
+  height: 24px;
+}
+
+.req-name {
+  font-size: 12px;
+}
+
+.req-cost {
+  font-size: 10px;
+  color: #6b6254;
+}
+
+.requisition-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 10px;
+}
+
+.req-btn-primary,
+.req-btn-secondary {
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 2.5px solid #23222b;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.req-btn-primary {
+  background: #f5b938;
+  color: #1f1e26;
+}
+
+.req-btn-primary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.req-btn-secondary {
+  background: #efe6d4;
+  color: #3a342c;
+}

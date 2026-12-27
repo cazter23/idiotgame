@@ -621,6 +621,7 @@ export interface LevelDef {
   readonly resort?: boolean;
   readonly sizzle?: boolean;
   readonly mirage?: boolean;
+  readonly audacity?: boolean;
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
   /** Player-facing mountain name. */

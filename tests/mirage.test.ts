@@ -104,7 +104,7 @@ test('Act 2: Colossal Hourglass Cistern reacts cleanly to Chrono freeze, Gust be
 
 test('Act 2 & 3: Live Raycast Reflecting Mirrors bounce lethal beams at rest, extinguish on Earth cut, and charge Super-Updraft when aligned', () => {
   const mDef = mirage.mirrors[0];
-  const sim = new Sim({ levelId: 'mt-mirage', seed: 31, startX: 6560, loadout: ['gust', 'earth', 'boulder'] });
+  const sim = new Sim({ levelId: 'mt-mirage', seed: 31, startX: 6720, loadout: ['gust', 'earth', 'boulder'] });
   const run = sim.mirage!;
   const m = run.mirrors[0];
 
@@ -169,10 +169,27 @@ test('Act 3 Climax: Eclipse Wheel rhythmically clips SolarPrism #4 and Capstone 
   assert.equal(alignedLock, true, 'Capstone Mirror #2 should align into Golden Sun-Lock and supercharge Crown Updraft');
 });
 
-test('MirageRun guidance is loadout-aware, reset(startX) is clean, and MirageView builds/updates/disposes cleanly', () => {
+test('MirageRun guidance is compact (<= 24 chars), loadout-aware, reset(startX) is clean, and MirageView builds/updates/disposes cleanly', () => {
+  const loadouts = [
+    ['gust', 'chrono', 'nimbus'] as const,
+    ['gust', 'tether', 'boulder'] as const,
+    ['gust', 'earth', 'nimbus'] as const,
+  ];
+  for (const loadout of loadouts) {
+    const simCheck = new Sim({ levelId: 'mt-mirage', seed: 51, startX: 1750, loadout });
+    const r = simCheck.mirage!;
+    for (const x of [1750, 2900, 4900, 6600, 10400, 11200]) {
+      Matter.Body.setPosition(simCheck.gary.body, { x, y: simCheck.terrain.heightAt(x) - 24 });
+      const text = r.guidance;
+      assert.ok(text.length <= 24, `Mirage guidance at x=${x} too long (${text.length} chars): "${text}"`);
+      if (!loadout.includes('chrono' as never)) assert.equal(/Chrono/i.test(text), false, `unequipped Chrono in "${text}"`);
+      if (!loadout.includes('earth' as never)) assert.equal(/Earth/i.test(text), false, `unequipped Earth in "${text}"`);
+    }
+  }
+
   const sim = new Sim({ levelId: 'mt-mirage', seed: 51, startX: 1750, loadout: ['gust', 'tether', 'boulder'] });
   const run = sim.mirage!;
-  assert.ok(run.guidance.length > 0);
+  assert.ok(run.guidance.length > 0 && run.guidance.length <= 24);
   assert.equal(/Chrono|Nimbus|Earth/i.test(run.guidance), false, `guidance must not mention unequipped powers: "${run.guidance}"`);
 
   // Teleport past Obelisk -> pre-resolved as bridged; teleport back -> upright again!
@@ -193,4 +210,95 @@ test('MirageRun guidance is loadout-aware, reset(startX) is clean, and MirageVie
     view.dispose();
     assert.equal(scene.children.length, 0, 'MirageView.dispose should remove its root cleanly from scene');
   });
+});
+
+test('Colossal Hourglass buries an unassisted Gary fairly (>= 1.2 s) and SunPendulum stalls cleanly under strong Gust', () => {
+  // 1) Standing unassisted under the active Hourglass sandfall buries Gary in >= 1.2 s.
+  const hg = mirage.hourglass;
+  const burySim = new Sim({ levelId: 'mt-mirage', seed: 61, startX: hg.spoutX - 180 });
+  let enteredAt = -1;
+  let buriedAt = -1;
+  for (let i = 0; i < 60 * 10 && buriedAt < 0; i++) {
+    burySim.tick();
+    if (enteredAt < 0 && burySim.gary.quicksandSink > 0) enteredAt = burySim.now;
+    if (burySim.drainEvents().some((e) => e.type === 'death' && e.kind === 'quicksunk')) {
+      buriedAt = burySim.now;
+    }
+  }
+  assert.ok(enteredAt >= 0 && buriedAt >= 0, 'Unstopped Hourglass sandfall must bury an unassisted Gary');
+  assert.ok(buriedAt - enteredAt >= 1200, `Hourglass burial must give >= 1.2 s, got ${buriedAt - enteredAt} ms`);
+
+  // 2) Strong Gust stalls an unfrozen SunPendulum bob for non-Chrono counterplay!
+  const pendSim = new Sim({ levelId: 'mt-mirage', seed: 62, startX: 5860, loadout: ['gust', 'tether', 'boulder'] });
+  const pend = pendSim.hazards.find((h) => h.kind === 'sunPendulum') as
+    | { bobX: number; bobY: number; stalledUntil: number; omega: number }
+    | undefined;
+  assert.ok(pend, 'expected SunPendulum #1');
+  ticks(pendSim, 20);
+  pendSim.powers.gust(pend.bobX - 50, pend.bobY, pend.bobX + 180, pend.bobY);
+  ticks(pendSim, 4);
+  assert.ok(pendSim.now < pend.stalledUntil, 'Strong Gust should stall an unfrozen SunPendulum');
+  assert.equal(pend.omega, 0, 'Stalled SunPendulum must pause its swing velocity');
+
+  // 3) High-Road elevated sandstone decks grant Solar Zeal & brisk forward speed over low-road hazards!
+  const hrSim = new Sim({ levelId: 'mt-mirage', mode: 'sprint', seed: 63, startX: 1960 });
+  Matter.Body.setPosition(hrSim.gary.body, { x: 2040, y: 4930 - 28 });
+  Matter.Body.setVelocity(hrSim.gary.body, { x: 1.5, y: 0 });
+  const zealBefore = hrSim.zeal;
+  let peakVx = 0;
+  for (let i = 0; i < 90; i++) {
+    hrSim.tick();
+    peakVx = Math.max(peakVx, hrSim.gary.body.velocity.x);
+  }
+  assert.ok(hrSim.zeal > zealBefore, `Running along the High Aqueduct deck should grant a Solar Zeal boost (${zealBefore} -> ${hrSim.zeal})`);
+  assert.ok(peakVx > 3.2, `High-Road deck should accelerate Gary forward, got peakVx=${peakVx}`);
+});
+
+test('Capstone Crown Updraft fires ahead of Mirror #2, Fake Sun baits Gary into a hop, and High-Road Counterweight Ledge clears Dust Devil #3', () => {
+  // 1) Capstone Mirror #2's Super-Updraft sits ahead of the mirror so aligning it launches Gary toward the Summit Crown!
+  const capDef = mirage.mirrors[1];
+  assert.ok(capDef.updraftX > capDef.x + 80, `Capstone Crown Updraft (${capDef.updraftX}) should fire ahead of Mirror #2 (${capDef.x})`);
+  const capSim = new Sim({ levelId: 'mt-mirage', seed: 71, startX: 11220, loadout: ['gust', 'chrono', 'nimbus'] });
+  const cap = capSim.mirage!.mirrors[1];
+  capSim.powers.gust(capDef.x - 40, capDef.y + 15, capDef.x + 90, capDef.y - 75);
+  let charged = false;
+  for (let i = 0; i < 320; i++) {
+    capSim.tick();
+    if (cap.crystalCharged && capSim.now < cap.updraftActiveUntil) {
+      charged = true;
+      break;
+    }
+  }
+  assert.equal(charged, true, 'Aligning Capstone Mirror #2 should charge the Golden Sun-Lock and ignite the Crown Updraft');
+  const uY = capSim.terrain.heightAt(capDef.updraftX) - 36;
+  Matter.Body.setPosition(capSim.gary.body, { x: capDef.updraftX, y: uY });
+  Matter.Body.setVelocity(capSim.gary.body, { x: 0, y: 0 });
+  ticks(capSim, 6);
+  assert.ok(capSim.gary.body.velocity.y < -3.0 && capSim.gary.body.velocity.x >= 5.0, 'Crown Updraft should launch Gary upward & forward toward the summit');
+
+  // 2) Fake Sun Mirage baits unassisted Gary into an eager leap and pops on arrival, while proactive Gust dispels it early.
+  const baitSim = new Sim({ levelId: 'mt-mirage', seed: 72, startX: 9220, loadout: ['gust', 'chrono', 'nimbus'] });
+  const fakeSun = baitSim.mirage!.mirages[1];
+  assert.equal(fakeSun.def.kind, 'fakeSun');
+  assert.equal(fakeSun.state, 'active');
+  for (let i = 0; i < 240 && fakeSun.state === 'active'; i++) baitSim.tick();
+  assert.ok(fakeSun.baitedAt > 0, 'Approaching the Fake Sun Mirage should trigger Gary\'s eager bait hop');
+  assert.equal(fakeSun.state, 'gone', 'Gary\'s bait hop should reach and pop the Fake Sun Mirage');
+
+  const dispelSim = new Sim({ levelId: 'mt-mirage', seed: 73, startX: 9060, loadout: ['gust', 'chrono', 'nimbus'] });
+  const fakeSun2 = dispelSim.mirage!.mirages[1];
+  dispelSim.powers.gust(fakeSun2.def.x - 50, fakeSun2.def.y, fakeSun2.def.x + 80, fakeSun2.def.y - 20);
+  ticks(dispelSim, 6);
+  assert.equal(fakeSun2.state, 'gone', 'Proactive Gust should dispel the Fake Sun Mirage before Gary reaches it');
+
+  // 3) High-Road Counterweight Lift Ledge (x = 8980..9380, y = 3630) stays cleanly clear of Dust Devil #3 below!
+  const ledgeSim = new Sim({ levelId: 'mt-mirage', seed: 74, startX: 8990, loadout: ['gust', 'chrono', 'nimbus'] });
+  Matter.Body.setPosition(ledgeSim.gary.body, { x: 9020, y: 3630 - 26 });
+  Matter.Body.setVelocity(ledgeSim.gary.body, { x: 2.2, y: 0 });
+  let snagged = false;
+  for (let i = 0; i < 120 && ledgeSim.gary.x < 9340; i++) {
+    ledgeSim.tick();
+    if (ledgeSim.gary.body.velocity.y < -5.0 && ledgeSim.gary.x < 9180) snagged = true;
+  }
+  assert.equal(snagged, false, 'Dust Devil #3 must not snag Gary while running across the elevated Counterweight Lift Ledge');
 });

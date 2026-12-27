@@ -4,14 +4,12 @@ import type {
   LevelDef,
   LevelEntry,
   MarmotCameoDef,
-  MovingPlatformDef,
   PlatformDef,
   Pt,
   RubberStampDef,
   SceneryPropDef,
   SoulTubeDef,
   SprintTargets,
-  StarlightDomeDef,
   SunFlareDef,
   TrailSignDef,
   TutorialStepDef,
@@ -20,76 +18,300 @@ import type { PowerKind } from '../powers';
 
 const DEFAULT_AUDACITY_LOADOUT: readonly PowerKind[] = ['gust', 'nimbus', 'tether'];
 
+export interface ReturnVoidDef {
+  readonly id: number;
+  readonly x1: number;
+  readonly x2: number;
+  readonly deckY: number;
+  readonly lureCoin?: Pt;
+}
+
+export interface SpirePedalDef {
+  readonly index: number;
+  readonly x: number;
+  readonly y: number;
+  readonly tubeIndex: number;
+}
+
+export interface SpireBumperDef {
+  readonly x: number;
+  readonly y: number;
+  readonly radius: number;
+}
+
+export interface SpireDrawerDef {
+  readonly x: number;
+  readonly y: number;
+  readonly width: number;
+  readonly height: number;
+  readonly dir: -1 | 1;
+}
+
+export interface OfficeFurnitureDef {
+  readonly kind: 'desk' | 'cooler' | 'cabinet' | 'copier';
+  readonly x: number;
+  readonly deckY: number;
+  readonly floorMinX: number;
+  readonly floorMaxX: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export interface SunPerchDef {
+  readonly index: number;
+  readonly x: number;
+  readonly y: number;
+  readonly triggerX: number;
+  readonly deckX1: number;
+  readonly deckX2: number;
+  readonly deckY: number;
+  readonly cornerLedge?: { readonly x1: number; readonly x2: number; readonly y: number };
+}
+
+export interface LightBridgeDef {
+  readonly index: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly x2: number;
+  readonly y2: number;
+}
+
+export interface RequisitionDeskDef {
+  readonly index: number;
+  readonly x: number;
+  readonly y: number;
+  readonly label: string;
+}
+
+/** Single source of truth for Mt. Audacity's 4-Act set-piece anchors, voids, perches, and clear-zones. */
+export const audacity = {
+  // Act 1 — Pearly Gates Intake (700 .. 3380)
+  walkway: {
+    x1: 820,
+    x2: 1860,
+    y: 5360,
+    cutoutXs: [980, 1200, 1440, 1680] as readonly number[],
+  },
+  pearlyGates: {
+    x: 2560,
+    groundY: 5280,
+    halfWidth: 56,
+    height: 230,
+    lintelY: 5050,
+    triggerX: 2430,
+  },
+  auditorIntroX: 2860,
+  auditorClockOutX: 10020,
+
+  // Act 2 — The Archive Spire (vertical pinball tower, 3420 .. 6520)
+  spireSpan: { x1: 3420, x2: 6320, baseY: 5160, roofY: 4040 },
+  spirePedals: [
+    { index: 0, x: 3740, y: 5160, tubeIndex: 0 },
+    { index: 1, x: 4520, y: 4800, tubeIndex: 1 },
+    { index: 2, x: 5460, y: 4420, tubeIndex: 2 },
+  ] as readonly SpirePedalDef[],
+  spireBumpers: [
+    { x: 4150, y: 4655, radius: 30 },
+    { x: 4990, y: 4460, radius: 30 },
+    { x: 5710, y: 4095, radius: 30 },
+  ] as readonly SpireBumperDef[],
+  spireDrawers: [
+    { x: 4380, y: 4762, width: 76, height: 32, dir: -1 },
+    { x: 5320, y: 4382, width: 76, height: 32, dir: -1 },
+  ] as readonly SpireDrawerDef[],
+  spireHookRings: [
+    { x: 4060, y: 4650 },
+    { x: 4960, y: 4330 },
+    { x: 5720, y: 3940 },
+  ] as readonly Pt[],
+
+  // Act 3 — Gravity Is A Privilege (6520 .. 10020)
+  officeSpan: { x1: 6560, x2: 9980 },
+  breakerBox: { x: 8965, y: 3780, deckY: 3840 },
+  sprinklerRings: [
+    { x: 7380, y: 3740 },
+    { x: 8645, y: 3620 },
+    { x: 9155, y: 3620 },
+    { x: 9645, y: 3620 },
+  ] as readonly Pt[],
+  officeFurniture: [
+    // Floor 1 (y = 3960)
+    { kind: 'desk', x: 6860, deckY: 3960, floorMinX: 6760, floorMaxX: 7230, width: 64, height: 34 },
+    { kind: 'cooler', x: 7060, deckY: 3960, floorMinX: 6760, floorMaxX: 7230, width: 32, height: 52 },
+    { kind: 'cabinet', x: 7180, deckY: 3960, floorMinX: 6760, floorMaxX: 7230, width: 36, height: 56 },
+    { kind: 'desk', x: 7620, deckY: 3960, floorMinX: 7530, floorMaxX: 8030, width: 64, height: 34 },
+    { kind: 'cooler', x: 7980, deckY: 3960, floorMinX: 7530, floorMaxX: 8030, width: 32, height: 52 },
+    // Floor 2 (y = 3840)
+    { kind: 'desk', x: 8460, deckY: 3840, floorMinX: 8410, floorMaxX: 8520, width: 58, height: 34 },
+    { kind: 'cabinet', x: 8820, deckY: 3840, floorMinX: 8770, floorMaxX: 9020, width: 36, height: 56 },
+    { kind: 'cooler', x: 8975, deckY: 3840, floorMinX: 8770, floorMaxX: 9020, width: 32, height: 52 },
+    { kind: 'copier', x: 9360, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 56, height: 48 },
+    { kind: 'desk', x: 9470, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 58, height: 34 },
+    { kind: 'cooler', x: 9820, deckY: 3840, floorMinX: 9770, floorMaxX: 9930, width: 32, height: 52 },
+    { kind: 'cabinet', x: 9895, deckY: 3840, floorMinX: 9770, floorMaxX: 9930, width: 36, height: 56 },
+  ] as readonly OfficeFurnitureDef[],
+
+  // Act 4 — The Nervous Sun Boss Chase (10200 .. 14600)
+  sunSpan: { x1: 10200, x2: 15100 },
+  sunPerches: [
+    {
+      index: 0,
+      x: 10960,
+      y: 3500,
+      triggerX: 10440,
+      deckX1: 10960,
+      deckX2: 11820,
+      deckY: 3660,
+      cornerLedge: { x1: 11620, x2: 11800, y: 3510 },
+    },
+    {
+      index: 1,
+      x: 12120,
+      y: 3390,
+      triggerX: 11980,
+      deckX1: 12160,
+      deckX2: 13040,
+      deckY: 3560,
+      cornerLedge: { x1: 12840, x2: 13020, y: 3410 },
+    },
+    {
+      index: 2,
+      x: 13380,
+      y: 3270,
+      triggerX: 13240,
+      deckX1: 13420,
+      deckX2: 14140,
+      deckY: 3440,
+      cornerLedge: { x1: 13940, x2: 14120, y: 3290 },
+    },
+    {
+      index: 3,
+      x: 14460,
+      y: 3160,
+      triggerX: 14600,
+      deckX1: 14440,
+      deckX2: 15100,
+      deckY: 3340,
+    },
+  ] as readonly SunPerchDef[],
+  lightBridges: [
+    { index: 0, x1: 10680, y1: 3740, x2: 10960, y2: 3660 },
+    { index: 1, x1: 11820, y1: 3660, x2: 12160, y2: 3560 },
+    { index: 2, x1: 13040, y1: 3560, x2: 13420, y2: 3440 },
+    { index: 3, x1: 14140, y1: 3440, x2: 14440, y2: 3340 },
+  ] as readonly LightBridgeDef[],
+
+  // Requisition Desks (mid-climb opt-in loadout swap kiosks)
+  requisitionDesks: [
+    { index: 0, x: 3260, y: 5180, label: 'ARCHIVE REQUISITION' },
+    { index: 1, x: 6400, y: 4040, label: 'GRAVITY ANNEX REQUISITION' },
+    { index: 2, x: 10080, y: 3794, label: 'SOLAR THRESHOLD REQUISITION' },
+  ] as readonly RequisitionDeskDef[],
+
+  // All 11 Return-to-Sender Voids (holes in the cloud floor showing the campaign diorama below)
+  voids: [
+    { id: 0, x1: 1990, x2: 2210, deckY: 5320, lureCoin: { x: 2100, y: 5355 } },
+    { id: 1, x1: 3440, x2: 3640, deckY: 5160 },
+    { id: 2, x1: 4840, x2: 5060, deckY: 4800 },
+    { id: 3, x1: 7260, x2: 7500, deckY: 3960 },
+    { id: 4, x1: 8540, x2: 8750, deckY: 3840 },
+    { id: 5, x1: 9040, x2: 9270, deckY: 3840 },
+    { id: 6, x1: 9540, x2: 9750, deckY: 3840 },
+    { id: 7, x1: 10680, x2: 10960, deckY: 3740 },
+    { id: 8, x1: 11820, x2: 12160, deckY: 3660 },
+    { id: 9, x1: 13040, x2: 13420, deckY: 3560 },
+    { id: 10, x1: 14140, x2: 14440, deckY: 3440 },
+  ] as readonly ReturnVoidDef[],
+
+  // Scenery clear zones so generic decor never clips set-piece silhouettes
+  clearSpans: [
+    { x1: 780, x2: 1900 },
+    { x1: 1960, x2: 2880 },
+    { x1: 3180, x2: 6480 },
+    { x1: 6600, x2: 10160 },
+    { x1: 10620, x2: 15020 },
+  ] as readonly { readonly x1: number; readonly x2: number }[],
+};
+
 const SPRINT_TARGETS: SprintTargets = {
   seed: 6006,
-  bronzeSeconds: 126,
-  silverSeconds: 98,
-  goldSeconds: 76,
-  deitySeconds: 58,
+  bronzeSeconds: 152,
+  silverSeconds: 120,
+  goldSeconds: 94,
+  deitySeconds: 74,
   splits: [
-    { label: 'Golden Staircase', x: 3600 },
-    { label: 'Weightlessness Annex', x: 7400 },
-    { label: 'Executive Sky-Spire', x: 11000 },
-    { label: 'Solar Threshold', x: 14400 },
+    { label: 'Pearly Gates', x: 3300 },
+    { label: 'Archive Spire', x: 6300 },
+    { label: 'Gravity Office', x: 10040 },
+    { label: 'The Nervous Sun', x: 14600 },
   ],
 };
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #006 · EXECUTIVE ESCALATION',
-  brief: 'Gary climbed straight up the golden staircase into Heaven HR’s Sky Campus. Outsmart Cosmic Rubber Stamps, flip Pneumatic Soul-Tubes from REJECT to EXPRESS UP, dodge grumpy Winged Hall Monitors, float through Zero-G Starlight Domes, and weather a very nervous Sun.',
-  epilogue: 'Case permanently closed. Gary reached the Sun’s front porch, gave it a resounding high-five, received a lifetime supply of gold stars, and immediately spotted the Moon. Heaven HR has granted you Permanent Tenure.',
+  brief: 'Gary cut the line straight into Heaven HR’s Sky Campus — and now the building is fighting back. Outwit a roaming Auditor that voids unpermitted miracles, ride vertical pneumatic pinball up the Archive Spire, survive an office where gravity is a revocable privilege, and corner a very nervous Sun.',
+  epilogue: 'Case permanently closed. Gary cornered the Sun on its front porch, gave it a resounding high-five, received a lifetime supply of gold stars, and immediately spotted the Moon. Heaven HR has granted you Permanent Tenure.',
   garyQuote: 'ooh golden stairs!!',
-  hazards: ['HR Stamps', 'Soul-Tubes', 'Hall Monitors', 'Zero-G', 'Sun Flares'],
+  hazards: ['The Auditor', 'Pearly Gates', 'Archive Spire', 'Gravity Office', 'Nervous Sun'],
   loadLines: [
-    'Polishing the golden staircase…',
-    'Inking the giant DENIED stamps…',
-    'Pressurizing pneumatic soul-tubes…',
+    'Issuing Form 27B miracle citations…',
+    'Pressurizing vertical archive pinball tubes…',
+    'Revoking office gravity privileges…',
     'Calming down a very nervous Sun…',
   ],
 };
 
 const MARMOTS: MarmotCameoDef[] = [
-  { x: 460, z: -2.15, facing: 1, beanie: true, gag: 'cloudClipboard' },
-  { x: 4720, z: -2.2, facing: 1, beanie: false, gag: 'zeroGFloat' },
-  { x: 14500, z: -1.85, facing: 1, beanie: true, gag: 'finalePanel' },
+  { x: 420, z: -2.15, facing: 1, beanie: true, gag: 'cloudClipboard' },
+  { x: 6260, z: -2.2, facing: 1, beanie: false, gag: 'zeroGFloat' },
+  { x: 14760, z: -1.85, facing: 1, beanie: true, gag: 'finalePanel' },
 ];
 
 const INTRO_MEMOS: TutorialStepDef[] = [
   {
-    id: 'mta-stamp',
-    title: 'Cosmic Rubber Stamps',
-    desktop: 'Prop a slamming **HR Stamp** open with **{earth}**, bounce it with **{nimbus}**, freeze it with **{chrono}**, or ride its flat back up!',
-    touch: 'Prop a slamming **HR Stamp** with **Earth**, bounce it with **Nimbus**, freeze with **Chrono**, or ride its flat back!',
+    id: 'mta-gates',
+    title: 'The Pearly Gates',
+    desktop: 'The **Pearly Gates** slam shut on line-cutters! Jam them with **Earth**, **Boulder**, or **Tether**, freeze with **Chrono**, vault with **Nimbus**, or **Gust** Gary through.',
+    touch: 'Jam the **Pearly Gates** with **Earth**, **Boulder**, or **Tether**, freeze with **Chrono**, vault with **Nimbus**, or **Gust** through.',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 660, maxX: 1320 },
-    complete: { kind: 'pastX', x: 1280 },
+    trigger: { kind: 'range', minX: 2220, maxX: 2740 },
+    complete: { kind: 'pastX', x: 2660 },
   },
   {
-    id: 'mta-tube',
-    title: 'Pneumatic Soul-Tubes',
-    desktop: 'Flip the overhead **Brass Diverter** with **Gust** or **{boulder}** to switch `REJECT` to **`EXPRESS UP`** — or catch the exit with **{nimbus}** / **{tether}**!',
-    touch: 'Flip the **Brass Diverter** with **Gust** or **Boulder** for **`EXPRESS UP`** — or catch the exit with **Nimbus** / **Tether**!',
+    id: 'mta-auditor',
+    title: 'The Heaven HR Auditor',
+    desktop: 'The **Auditor** stamps old constructs **VOID** and suspends spammed powers! Rotate tools — or bonk it with **Boulder**, yank with **Tether**, freeze with **Chrono**, or **Gust** its papers.',
+    touch: 'Rotate powers to dodge **FORM 27B**! Bonk the **Auditor** with **Boulder**, yank with **Tether**, freeze with **Chrono**, or **Gust** its papers.',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 2380, maxX: 3040 },
-    complete: { kind: 'pastX', x: 3000 },
+    trigger: { kind: 'range', minX: 2820, maxX: 3340 },
+    complete: { kind: 'pastX', x: 3300 },
   },
   {
-    id: 'mta-zerog',
-    title: 'Zero-G Starlight Domes',
-    desktop: 'Inside **Starlight Domes**, gravity drops to 16%! Swipe gentle **Gusts** to astronaut-glide across sky-gaps, or sling with **{tether}**.',
-    touch: 'Inside **Starlight Domes**, gravity drops to 16%! Swipe gentle **Gusts** to float across sky-gaps, or sling with **Tether**.',
+    id: 'mta-spire',
+    title: 'Archive Spire Pinball',
+    desktop: 'Flip overhead **Brass Diverters** with **Gust** or **Boulder** — or stomp the linked **Pressure Pedals** with **Earth** / **Boulder** — to rocket up all 3 Archive tiers!',
+    touch: 'Flip **Brass Diverters** or stomp **Pressure Pedals** to switch **Soul-Tubes** to **EXPRESS UP** and climb the Spire!',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 3820, maxX: 4580 },
-    complete: { kind: 'pastX', x: 4540 },
+    trigger: { kind: 'range', minX: 3640, maxX: 4160 },
+    complete: { kind: 'pastX', x: 4120 },
   },
   {
-    id: 'mta-flare',
-    title: 'Nervous Sun Flares',
-    desktop: 'The Sun is getting shy! Shield **Sun Flares** from above with **{earth}** (**Sunscreen!**), freeze them with **{chrono}**, or weave cleanly between beams.',
-    touch: 'Shield **Sun Flares** from above with **Earth**, crystallize with **Chrono**, or weave cleanly between beams.',
+    id: 'mta-gravity',
+    title: 'Gravity Is A Privilege',
+    desktop: 'Watch the **Gravity Klaxon**! Steer floating Gary over solid floor before gravity resumes, plug holes with **Earth**, catch with **Nimbus** / **Tether**, or smash the **Breaker Box**!',
+    touch: 'Steer Gary over solid floor before gravity resumes, catch holes with **Nimbus** / **Tether** / **Earth**, or smash the **Breaker Box**!',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 11060, maxX: 11780 },
-    complete: { kind: 'pastX', x: 11740 },
+    trigger: { kind: 'range', minX: 6560, maxX: 7220 },
+    complete: { kind: 'pastX', x: 7540 },
+  },
+  {
+    id: 'mta-sun',
+    title: 'Corner The Nervous Sun',
+    desktop: 'The **Sun** is fleeing! Blow away its **Shyness Cloud** with **Gust**, lasso with **Tether**, freeze with **Chrono**, bonk with **Boulder**, or climb the **Corner Ledge** to extend each light-bridge!',
+    touch: 'Pin the fleeing **Sun** by **Gusting** its cloud, **Tethering**, **Chrono**-freezing, **Boulder**-bonking, or climbing the **Corner Ledge**!',
+    highlight: 'gust',
+    trigger: { kind: 'range', minX: 10300, maxX: 11260 },
+    complete: { kind: 'pastX', x: 12200 },
   },
 ];
 
@@ -102,200 +324,167 @@ export function buildMtAudacityLevel(): LevelDef {
     y = ny;
     surface.push({ x, y });
   };
+  const cutVoid = (x1: number, x2: number, deckY: number, rightY = deckY) => {
+    at(x1, deckY);
+    at(x1 + 10, deckY + 260);
+    at(x2 - 10, deckY + 260);
+    at(x2, rightY);
+  };
 
   const platforms: PlatformDef[] = [];
-  const movingPlatforms: MovingPlatformDef[] = [];
   const rubberStamps: RubberStampDef[] = [];
   const soulTubes: SoulTubeDef[] = [];
   const hallMonitors: HallMonitorDef[] = [];
-  const starlightDomes: StarlightDomeDef[] = [];
   const sunFlares: SunFlareDef[] = [];
   const signs: TrailSignDef[] = [];
   const props: SceneryPropDef[] = [];
 
-  // Left boundary wall & Base Camp Sky Reception Plaza
+  // Left boundary wall & Reception Plaza
   surface.push({ x: -400, y: 4700 });
   at(-400, 5400);
-  at(560, 5400);
+  at(700, 5400);
+  signs.push({ x: 580, text: 'HEAVEN HR HQ', subtitle: 'TAKE A NUMBER · NO MIRACLES' });
+  props.push({ kind: 'hrCloudBoard', x: 260 });
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // ACT 1 — THE GOLDEN STAIRCASE (0 → 3,600)
-  // Bright sunlit cloud campus introducing Stamps, Hall Monitors, and Soul-Tubes.
+  // ACT 1 — PEARLY GATES INTAKE (700 → 3,380)
+  // Moving queue walkway, Lost & Found void #1, Pearly Gates crusher, Auditor intro.
   // ═══════════════════════════════════════════════════════════════════════════
-  at(880, 5320);
-  at(1280, 5320); // Stamp #1 plaza (x=1080)
-  rubberStamps.push({ x: 1080, groundY: 5320, width: 112, hoverHeight: 195, periodMs: 5200, label: 'DENIED' });
-  // Optional High-Road celestial colonnade reached by riding the stamp top or Nimbus/Gust
-  platforms.push({ x1: 1220, x2: 1580, y: 5150, thickness: 20, style: 'celestial' });
+  at(820, 5360);
+  at(1860, 5360); // Moving queue walkway
+  hallMonitors.push({ minX: 1180, maxX: 1620, y: 5298, speed: 1.15, facing: -1 });
+  // VIP velvet catwalk above the conveyor queue
+  platforms.push({ x1: 1040, x2: 1760, y: 5195, thickness: 18, style: 'celestial' });
 
-  at(1640, 5200);
-  at(2140, 5200); // Hall Monitor #1 terrace
-  hallMonitors.push({ minX: 1760, maxX: 2040, y: 5140, speed: 1.05, facing: -1 });
-  props.push({ kind: 'velvetPost', x: 1710 }, { kind: 'goldenArch', x: 2180 });
+  at(1960, 5320);
+  cutVoid(1990, 2210, 5320); // Void #1 — Lost & Found cloud hole
 
-  at(2460, 5080);
-  at(2980, 5080); // Soul-Tube #1 plaza (x=2780)
+  at(2320, 5280);
+  at(2880, 5280); // Pearly Gates plaza (gate at x=2560)
+  // Optional Nimbus/Tether vault gallery above the Pearly Gates lintel
+  platforms.push({ x1: 2480, x2: 2640, y: 5050, thickness: 18, style: 'celestial' });
+
+  at(3080, 5220);
+  at(3420, 5160); // Auditor arrival + Requisition Desk #1 (x=3260)
+  signs.push({ x: 3000, text: 'ARCHIVE SPIRE', subtitle: 'VERTICAL FILING · EXPRESS TUBES' });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ACT 2 — THE ARCHIVE SPIRE (3,420 → 6,520, vertical +1,120 px)
+  // 3 stepped skyscraper tiers linked by Pneumatic Soul-Tubes, pedals, bumpers & drawers.
+  // ═══════════════════════════════════════════════════════════════════════════
+  cutVoid(3440, 3640, 5160); // Void #2 — Base Reject Chute
+  // Base Floor (Tier 0): Pedal #1 (3740), Tube #1 (4010 right against Riser #1 wall so Gary never misses intake)
+  at(4060, 5160);
   soulTubes.push({
-    x: 2780,
-    intakeY: 5056,
-    diverter: { x: 2800, y: 4948 },
-    rejectExit: { x: 2520, y: 4930 },
-    rejectVel: { x: -6.8, y: -6.2 },
-    expressExit: { x: 3060, y: 4840 },
-    expressVel: { x: 9.8, y: -5.4 },
+    x: 4010,
+    intakeY: 5136,
+    diverter: { x: 3960, y: 5025 },
+    rejectExit: { x: 3560, y: 5000 },
+    rejectVel: { x: -3.2, y: -3.0 },
+    expressExit: { x: 4180, y: 4720 },
+    expressVel: { x: 7.0, y: -5.4 },
   });
-  // Express landing high marble terrace (also walkable via steps below)
-  platforms.push({ x1: 3040, x2: 3440, y: 4880, thickness: 20, style: 'celestial' });
+  // Fire-escape step ledge on Riser #1 for non-tube vertical climbs
+  platforms.push({ x1: 3900, x2: 4080, y: 4960, thickness: 16, style: 'celestial' });
 
-  at(3260, 4980);
-  at(3640, 4840);
-  signs.push({ x: 3480, text: 'WEIGHTLESSNESS DEPT.', subtitle: 'KEEP HELMETS TETHERED' });
-  props.push({ kind: 'hrCloudBoard', x: 3560 });
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // ACT 2 — THE WEIGHTLESSNESS ANNEX (3,600 → 7,400)
-  // Twilight stratosphere introducing Zero-G Starlight Domes + multi-tool sky-flow.
-  // ═══════════════════════════════════════════════════════════════════════════
-  at(3940, 4840);
-  // Wide sunken celestial amphitheatre bridged by Starlight Dome #1 (smooth <= 20° exit slope!)
-  at(4140, 4900);
-  at(4460, 4900);
-  at(4740, 4800);
-  starlightDomes.push({ x: 4300, y: 4740, radius: 235, gravityScale: 0.16, driftVx: 0.045, driftVy: -0.025 });
-  platforms.push({ x1: 4160, x2: 4540, y: 4620, thickness: 18, style: 'celestial' });
-  props.push({ kind: 'floatingDesk', x: 4040 });
-
-  at(4960, 4740);
-  at(5880, 4740); // Stamp #2 + Hall Monitor #2 bureaucratic checkpoint
-  rubberStamps.push({ x: 5180, groundY: 4740, width: 116, hoverHeight: 195, periodMs: 5000, phaseOffsetMs: 1100, label: 'REJECTED' });
-  hallMonitors.push({ minX: 5480, maxX: 5760, y: 4678, speed: 1.15, facing: -1 });
-  platforms.push({ x1: 5340, x2: 5820, y: 4565, thickness: 20, style: 'celestial' });
-  props.push({ kind: 'velvetPost', x: 5420 }, { kind: 'goldenArch', x: 5900 });
-
-  at(6140, 4640);
-  at(6560, 4640); // Soul-Tube #2 -> launches EXPRESS UP straight into Starlight Dome #2!
+  // Vertical Tower Riser #1 (5160 -> 4800) & Tier 1 Floor
+  at(4065, 4800);
+  at(4840, 4800); // Tier 1: Drawer #1 (4380), Pedal #2 (4520), Tube #2 (4720)
   soulTubes.push({
-    x: 6360,
-    intakeY: 4616,
-    diverter: { x: 6385, y: 4508 },
-    rejectExit: { x: 6120, y: 4490 },
-    rejectVel: { x: -7.2, y: -6.0 },
-    expressExit: { x: 6680, y: 4400 },
-    expressVel: { x: 10.2, y: -5.0 },
+    x: 4720,
+    intakeY: 4776,
+    diverter: { x: 4742, y: 4665 },
+    rejectExit: { x: 4860, y: 4720 },
+    rejectVel: { x: 3.6, y: -2.0 },
+    expressExit: { x: 5180, y: 4340 },
+    expressVel: { x: 7.2, y: -5.6 },
   });
 
-  at(6740, 4680);
-  at(7040, 4680);
-  at(7360, 4560);
-  at(7580, 4480);
-  starlightDomes.push({ x: 6880, y: 4490, radius: 245, gravityScale: 0.15, driftVx: 0.05, driftVy: -0.03 });
-  platforms.push({ x1: 6720, x2: 7160, y: 4360, thickness: 18, style: 'celestial' });
-  signs.push({ x: 7360, text: 'EXECUTIVE SKY-SPIRE', subtitle: 'NO MORTALS PAST DESK 4' });
-  props.push({ kind: 'floatingDesk', x: 7440 });
-
-  // ═══════════════════════════════════════════════════════════════════════════
-  // ACT 3 — THE EXECUTIVE SKY-SPIRE (7,400 → 11,000)
-  // Purely celestial multi-hazard architecture: Cloud Lifts, stacked viaducts, combos.
-  // ═══════════════════════════════════════════════════════════════════════════
-  at(7860, 4380);
-  at(8360, 4380); // Cloud Lift #1 ascending past Stamp #3
-  movingPlatforms.push({
-    x1: 7740,
-    y1: 4320,
-    x2: 8160,
-    y2: 4150,
-    width: 132,
-    thickness: 22,
-    periodMs: 5600,
-    style: 'cloudLift',
-  });
-  rubberStamps.push({ x: 8060, groundY: 4380, width: 116, hoverHeight: 198, periodMs: 4900, phaseOffsetMs: 700, label: 'NO SUN' });
-  platforms.push({ x1: 8220, x2: 8660, y: 4150, thickness: 20, style: 'celestial' });
-
-  at(8700, 4260);
-  at(9560, 4260); // Hall Monitor #3 + Stamp #4 twin security hall
-  hallMonitors.push({ minX: 8820, maxX: 9100, y: 4198, speed: 1.2, facing: -1 });
-  rubberStamps.push({ x: 9360, groundY: 4260, width: 118, hoverHeight: 196, periodMs: 4800, phaseOffsetMs: 2100, label: 'DENIED' });
-  props.push({ kind: 'goldenArch', x: 8740 }, { kind: 'velvetPost', x: 9160 });
-
-  at(9800, 4180);
-  at(10140, 4180); // Zero-G Dome #3 with a floating Hall Monitor #4 inside the upper arc!
-  starlightDomes.push({ x: 9970, y: 4000, radius: 245, gravityScale: 0.16, driftVx: 0.045, driftVy: -0.025 });
-  hallMonitors.push({ minX: 9860, maxX: 10120, y: 3960, speed: 1.05, facing: -1 });
-  platforms.push({ x1: 9840, x2: 10200, y: 3880, thickness: 18, style: 'celestial' });
-
-  at(10380, 4090);
-  at(10700, 4090); // Soul-Tube #3 launching up to the Spire Crown
+  // Void #3 (Mid Reject Chute) + Vertical Tower Riser #2 (4800 -> 4420) & Tier 2 Floor
+  cutVoid(4840, 5060, 4800, 4420);
+  at(5080, 4420);
+  at(5760, 4420); // Tier 2: Drawer #2 (5320), Pedal #3 (5460), Tube #3 (5710 right against Riser #3 wall)
   soulTubes.push({
-    x: 10480,
-    intakeY: 4066,
-    diverter: { x: 10505, y: 3958 },
-    rejectExit: { x: 10260, y: 3940 },
-    rejectVel: { x: -6.8, y: -5.8 },
-    expressExit: { x: 10760, y: 3820 },
-    expressVel: { x: 10.4, y: -5.6 },
+    x: 5710,
+    intakeY: 4396,
+    diverter: { x: 5660, y: 4285 },
+    rejectExit: { x: 5160, y: 4300 },
+    rejectVel: { x: -7.5, y: -5.2 },
+    expressExit: { x: 5880, y: 3960 },
+    expressVel: { x: 7.6, y: -5.8 },
   });
-  platforms.push({ x1: 10740, x2: 11100, y: 3860, thickness: 20, style: 'celestial' });
+  // Fire-escape step ledge on Riser #3 for non-tube vertical climbs
+  platforms.push({ x1: 5600, x2: 5780, y: 4210, thickness: 16, style: 'celestial' });
 
-  at(10980, 3980);
-  at(11260, 3880);
-  signs.push({ x: 11020, text: 'PLEASE DO NOT TOUCH SUN', subtitle: 'SOLAR THRESHOLD AHEAD' });
-  props.push({ kind: 'hrCloudBoard', x: 11100 });
+  // Vertical Tower Riser #3 (4420 -> 4040) & Spire Roof
+  at(5765, 4040);
+  at(6520, 4040); // Spire Roof: Stamp #1 (6080), Marmot #2 (6260), Desk #2 (6400)
+  rubberStamps.push({ x: 6080, groundY: 4040, width: 114, hoverHeight: 196, periodMs: 5000, label: 'CONFIDENTIAL' });
+  signs.push({ x: 6500, text: 'GRAVITY IS A PRIVILEGE', subtitle: 'AUTHORIZED FLOATING ONLY' });
 
   // ═══════════════════════════════════════════════════════════════════════════
-  // ACT 4 — THE SOLAR THRESHOLD (11,000 → 14,400)
-  // Colossal nervous Sun, Nervous Sun Flares, final security gauntlet, Zero-G leap!
+  // ACT 3 — GRAVITY IS A PRIVILEGE (6,520 → 10,180)
+  // Open-plan celestial office over void holes with cycling Gravity Breaker & floating furniture.
   // ═══════════════════════════════════════════════════════════════════════════
-  at(11760, 3880); // Sun Flare #1 solo intro (x=11520)
-  sunFlares.push({ x: 11520, groundY: 3880, halfWidth: 32, periodMs: 5400, telegraphMs: 1480, activeMs: 1500, phaseOffsetMs: 400 });
+  at(6740, 3960);
+  cutVoid(7260, 7500, 3960); // Void #4 — Office Hole #1
+  at(8040, 3960); // Floor 1 east deck: Stamp #2 (7840)
+  rubberStamps.push({ x: 7840, groundY: 3960, width: 114, hoverHeight: 196, periodMs: 5000, phaseOffsetMs: 1200, label: 'OVERDUE' });
 
-  at(12040, 3780);
-  at(12640, 3780); // Twin Staggered Sun Flares #2 & #3 + overhead Cloud-Lift #2
+  at(8400, 3840); // Floor 2 west
+  cutVoid(8540, 8750, 3840); // Void #5 — Office Hole #2
+  // Breaker Box Island (8750..9040): Hall Monitor #2 patrols west side, Breaker Box stands clear at 8965
+  hallMonitors.push({ minX: 8765, maxX: 8865, y: 3778, speed: 1.05, facing: -1 });
+  cutVoid(9040, 9270, 3840); // Void #6 — Office Hole #3
+  // Copier Island (9270..9540)
+  cutVoid(9540, 9750, 3840); // Void #7 — Office Hole #4
+  at(9920, 3840);
+  at(10200, 3760); // Auditor clocks out (10020) + Requisition Desk #3 (10080)
+  signs.push({ x: 10160, text: 'SOLAR THRESHOLD', subtitle: 'PLEASE DO NOT HUG THE SUN' });
+
+  // ═══════════════════════════════════════════════════════════════════════════
+  // ACT 4 — THE NERVOUS SUN BOSS CHASE (10,200 → 14,600)
+  // Fleeing Sun across 4 perches, retracting light-bridges, flares & Front Porch climax!
+  // ═══════════════════════════════════════════════════════════════════════════
+  at(10680, 3740);
+  cutVoid(10680, 10960, 3740, 3660); // Void #8 / Light-Bridge #1
+  at(11820, 3660); // Perch Deck #1
+  sunFlares.push({ x: 11360, groundY: 3660, halfWidth: 32, periodMs: 5400, telegraphMs: 1480, activeMs: 1500, phaseOffsetMs: 400 });
+  platforms.push({ x1: 11620, x2: 11800, y: 3510, thickness: 18, style: 'celestial' });
+
+  cutVoid(11820, 12160, 3660, 3560); // Void #9 / Light-Bridge #2
+  at(13040, 3560); // Perch Deck #2
   sunFlares.push(
-    { x: 12160, groundY: 3780, halfWidth: 32, periodMs: 5400, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 0 },
-    { x: 12460, groundY: 3780, halfWidth: 32, periodMs: 5400, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 2500 },
+    { x: 12440, groundY: 3560, halfWidth: 32, periodMs: 5400, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 0 },
+    { x: 12760, groundY: 3560, halfWidth: 32, periodMs: 5400, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 2500 },
   );
-  movingPlatforms.push({
-    x1: 11980,
-    y1: 3630,
-    x2: 12580,
-    y2: 3560,
-    width: 136,
-    thickness: 22,
-    periodMs: 5800,
-    style: 'cloudLift',
-  });
-  props.push({ kind: 'goldenArch', x: 12680 });
+  platforms.push({ x1: 12840, x2: 13020, y: 3410, thickness: 18, style: 'celestial' });
 
-  at(12900, 3680);
-  at(13780, 3680); // Final HR Security Gauntlet: Stamp #5 + Sun Flare #4 + Hall Monitor #5
-  rubberStamps.push({ x: 13000, groundY: 3680, width: 118, hoverHeight: 196, periodMs: 5000, phaseOffsetMs: 900, label: 'FINAL WARN' });
-  sunFlares.push({ x: 13300, groundY: 3680, halfWidth: 32, periodMs: 5200, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 1600 });
-  hallMonitors.push({ minX: 13480, maxX: 13720, y: 3618, speed: 1.2, facing: -1 });
-  platforms.push({ x1: 13160, x2: 13660, y: 3505, thickness: 20, style: 'celestial' });
-  props.push({ kind: 'velvetPost', x: 13440 });
+  cutVoid(13040, 13420, 3560, 3440); // Void #10 / Light-Bridge #3
+  at(14140, 3440); // Perch Deck #3
+  rubberStamps.push({ x: 13640, groundY: 3440, width: 116, hoverHeight: 196, periodMs: 5000, phaseOffsetMs: 900, label: 'FINAL WARN' });
+  sunFlares.push({ x: 13900, groundY: 3440, halfWidth: 32, periodMs: 5200, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 1600 });
+  platforms.push({ x1: 13940, x2: 14120, y: 3290, thickness: 18, style: 'celestial' });
 
-  // Grand Zero-G Ascension Leap up onto The Sun's Front Porch! (gentle <= 20° slope!)
-  at(14060, 3580);
-  at(14320, 3490);
-  at(14860, 3490);
-  starlightDomes.push({ x: 14040, y: 3440, radius: 250, gravityScale: 0.14, driftVx: 0.06, driftVy: -0.04 });
-  signs.push({ x: 14240, text: 'PERMANENT TENURE', subtitle: 'THE SUN’S FRONT PORCH' });
-  props.push({ kind: 'sunPorch', x: 14560 });
+  cutVoid(14140, 14440, 3440, 3340); // Void #11 / Front Porch Bridge #4
+  at(15100, 3340); // The Sun's Front Porch!
+  signs.push({ x: 14490, text: 'PERMANENT TENURE', subtitle: 'THE SUN’S FRONT PORCH' });
+  props.push({ kind: 'sunPorch', x: 14740 });
 
   // Right boundary wall
-  surface.push({ x: 14860, y: 2780 });
+  surface.push({ x: 15100, y: 2600 });
 
   return {
     id: 'mt-audacity',
     name: 'Mt. Audacity',
-    subtitle: 'Golden cloud campus, cosmic stamps, soul-tubes, zero-G domes & a very nervous Sun.',
+    subtitle: 'Heaven HR fights back: the Auditor, vertical Archive Spire, Gravity Office & fleeing Sun.',
     badge: 'Finale',
+    audacity: true,
     surface,
     start: { x: 0, y: 5370 },
-    summitX: 14400,
-    sun: { x: 14680, y: 2950 },
-    biomes: { alpineX: 4000, ridgeX: 10800, blend: 380 },
+    summitX: 14600,
+    sun: { x: 14780, y: 2800 },
+    biomes: { alpineX: 3600, ridgeX: 10200, blend: 380 },
     review: { speedSeconds: 185, miracleShrines: 4, maxDeaths: 3 },
     visualTheme: 'celestial',
     defaultLoadout: DEFAULT_AUDACITY_LOADOUT,
@@ -306,11 +495,9 @@ export function buildMtAudacityLevel(): LevelDef {
     boulderZones: [],
     storms: [],
     platforms,
-    movingPlatforms,
     rubberStamps,
     soulTubes,
     hallMonitors,
-    starlightDomes,
     sunFlares,
     signs,
     props,
@@ -324,11 +511,11 @@ export function buildMtAudacityLevel(): LevelDef {
 export const MT_AUDACITY_LEVEL: LevelEntry = {
   id: 'mt-audacity',
   name: 'Mt. Audacity',
-  subtitle: 'Golden cloud campus, cosmic stamps, soul-tubes, zero-G domes & a very nervous Sun.',
+  subtitle: 'Heaven HR fights back: the Auditor, vertical Archive Spire, Gravity Office & fleeing Sun.',
   badge: 'Finale',
   posterTheme: 'celestial',
   altitudeM: 9999,
-  meta: 'Pure Celestial · 4 Acts',
+  meta: 'Heaven HR Finale · 4 Acts',
   danger: 3,
   caseFile: CASE_FILE,
   sprint: SPRINT_TARGETS,

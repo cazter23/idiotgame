@@ -501,6 +501,7 @@ const DEATH_KINDS: readonly DeathKind[] = [
   'gonged',
   'stamped',
   'flared',
+  'returned',
 ];
 
 export const CITATIONS: readonly CitationDef[] = [

@@ -105,6 +105,7 @@ export const DEATH_TIPS_DESKTOP: Record<DeathKind, string> = {
   gonged: 'Freeze **Sun-Dial Pendulums** with **{chrono}** to step across them — or **Gust** Gary safely past the swing!',
   stamped: 'Prop slamming **HR Stamps** open with **{earth}**, bounce them with **{nimbus}**, freeze with **{chrono}**, or **Gust** clear!',
   flared: 'Shield **Sun Flares** from above with **{earth}** (**Sunscreen!**), freeze with **{chrono}**, or **Gust** cleanly between beams!',
+  returned: 'Catch Gary over cloud holes with **{nimbus}** / **{tether}**, plug holes with **{earth}**, or **Gust** him cleanly across!',
 };
 
 export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
@@ -121,6 +122,7 @@ export const DEATH_TIPS_TOUCH: Record<DeathKind, string> = {
   gonged: 'Freeze **Sun-Dial Pendulums** with **Chrono** to step across them — or **Gust** Gary safely past the swing!',
   stamped: 'Prop slamming **HR Stamps** open with **Earth**, bounce them with **Nimbus**, freeze with **Chrono**, or **Gust** clear!',
   flared: 'Shield **Sun Flares** from above with **Earth** (**Sunscreen!**), freeze with **Chrono**, or **Gust** cleanly between beams!',
+  returned: 'Catch Gary over cloud holes with **Nimbus** / **Tether**, plug holes with **Earth**, or **Gust** him cleanly across!',
 };
 
 function joinOr(parts: readonly string[]): string {
@@ -307,6 +309,16 @@ function loadoutDeathTips(
       return {
         desktop: `Sun Flare counter: ${joinOr(desktop)}.`,
         touch: `Sun Flare counter: ${joinOr(touch)}.`,
+      };
+    }
+    case 'returned': {
+      if (has('nimbus')) push('catch him over the cloud hole with **{nimbus}**', 'catch him over the cloud hole with **Nimbus**');
+      if (has('tether')) push('sling him across with **{tether}**', 'sling him across with **Tether**');
+      if (has('earth')) push('plug the hole or bridge it with **{earth}**', 'plug the hole or bridge it with **Earth**');
+      push('**Gust** Gary cleanly over the drop', '**Gust** Gary cleanly over the drop');
+      return {
+        desktop: `Return-to-Sender Void counter: ${joinOr(desktop)}.`,
+        touch: `Return-to-Sender Void counter: ${joinOr(touch)}.`,
       };
     }
     default:

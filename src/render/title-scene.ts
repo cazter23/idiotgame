@@ -851,7 +851,7 @@ export class TitleScene {
     if (this.antics.stolen) this.antics.returnHat();
     this.borrowedHat.clear();
     this.pennant = pennant;
-    this.antics.trick = null;
+    if (this.antics.trick !== 'mismatch') this.antics.trick = null;
     this.antics.hatBackwards = false;
     this.stage.remove(this.gary.root);
     this.gary = makeGary(skinId, pennant);
@@ -891,6 +891,7 @@ export class TitleScene {
       this.garyPoke = this.sunPoke = this.sunCover = 0;
     }
     this.showroom.visible = active;
+    this.releaseCloud();
     this.tent.visible = this.camp.visible = this.friend.root.visible = !active;
     if (!active) this.previewYaw = 0;
     this.wardrobePreviewActive = active;
@@ -1278,7 +1279,7 @@ export class TitleScene {
     this.chronoElapsed = triggerAnim && !this.reducedMotion ? 0 : Infinity;
     this.chronoDemo = {
       id: 0, x: 0, y: 0, radius: UNIT * 0.72,
-      phase: 'active', phaseAt: 0, frozen: new Map(), slipstreamPaid: false, stepPaidIds: new Set(),
+      phase: 'active', phaseAt: 0, bornAt: 0, frozen: new Map(), slipstreamPaid: false, stepPaidIds: new Set(),
     };
   }
 
@@ -1563,9 +1564,12 @@ export class TitleScene {
     this.windX = Math.max(-WIND_LIMIT, Math.min(WIND_LIMIT, this.windX + ux * push));
     this.windY = Math.max(-WIND_LIMIT, Math.min(WIND_LIMIT, this.windY + uy * push));
 
-    if (!this.wardrobePreviewActive && !this.reducedMotion && push >= 0.35) this.antics.gust(uy);
+    if (!this.wardrobePreviewActive && !this.reducedMotion && push >= 0.35) {
+      this.antics.gust(uy);
+      if (this.antics.trick === 'fly' && this.antics.stolen) this.antics.returnHat();
+    }
     const start = this.worldAtNdc(ndcX, ndcY, 1.4, new THREE.Vector3());
-    if (!this.wardrobePreviewActive && !this.antics.stolen && ux > 0.55 && strength > 0.28) {
+    if (!this.reducedMotion && !this.wardrobePreviewActive && !this.antics.stolen && ux > 0.55 && strength > 0.28) {
       const head = this.gary.head.getWorldPosition(new THREE.Vector3()).project(this.camera);
       if (Math.abs(ndcX - head.x) < 0.17 && Math.abs(ndcY - head.y) < 0.26) this.antics.steal();
     }
@@ -1946,7 +1950,7 @@ export class TitleScene {
     const copy = pulse(8.5, 1);
     const blink = 1 - 0.96 * (pulse(2.2, 0.076) + pulse(6.7, 0.08) + pulse(9.2, 0.09));
 
-    const garyPokeActive = this.garyPoke > 0;
+    const garyPokeActive = this.garyPoke > 0 && !trick;
     const marmotPokeActive = this.marmotPoke > 0;
     const marmotP = marmotPokeActive ? 1 - this.marmotPoke : 0;
     const marmotEnvelope = marmotPokeActive ? Math.sin(marmotP * Math.PI) : 0;
@@ -2260,10 +2264,12 @@ export class TitleScene {
     } else if (trick === 'handshake') {
       const shake = Math.sin(p * Math.PI * 10);
       bodyY = 1.4;
-      rootX += 0.31 * env;
-      torsoX += env * 0.41;
-      headX = 0.09;
-      shoulderRX = -1.18 + shake * 0.46;
+      rootX -= 0.08 * env;
+      torsoX = 0.16;
+      headX = 0.32;
+      headY = -0.15;
+      shoulderRZ = shoulderLZ = 0;
+      shoulderRX = -1.12 + shake * 0.17;
       shoulderLX = -0.45 - ease(p, 0.63, 0.77) * 2.1;
       elbowRX = -0.24;
       rootY += 0.13 * Math.sin(Math.PI * ease(p, 0.62, 0.91));
@@ -2371,9 +2377,9 @@ export class TitleScene {
       f.root.rotation.y = -1.3;
       fHeadY = 0;
       fHeadX = -0.3;
-      fArmX[0] = -1.9 - Math.sin(p * Math.PI * 10) * 0.46;
+      fArmX[0] = -2.01 + Math.sin(p * Math.PI * 10) * 0.26;
       fArmX[1] = -0.5 - 2 * ease(p, 0.78, 0.94);
-      fRootY += clasp * (0.28 + 0.1 * Math.sin(t * 11));
+      fRootY = clasp * 0.21;
     }
     f.root.position.set(guest ? 0.76 + (a.stolen ? 0 : 1 - a.photobomb) * 2 : 1,
       fRootY + (guest ? 0.1 : 0), guest ? 0.42 : -0.09);

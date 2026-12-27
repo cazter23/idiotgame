@@ -9,6 +9,7 @@ import {
   DIVINE_FX_THEMES,
   EARTH_SKINS,
   GARY_SKINS,
+  INCIDENT_IDS,
   NIMBUS_SKINS,
   SHRINE_MONUMENTS,
   applyClimbWin,
@@ -61,6 +62,7 @@ const DEATHS: readonly DeathKind[] = [
   'gonged',
   'stamped',
   'flared',
+  'returned',
 ];
 const SYNERGIES: readonly SynergyKind[] = [
   'bullseye',
@@ -740,4 +742,26 @@ test('Chrono purchases persist and the Mirage trophy is granted to existing and 
   assert.ok(isChronoSkinUnlocked(legacy, 'heaven-hr'));
   const winState = applyClimbWin(base, win({ levelId: 'mt-mirage' })).state;
   assert.ok(isChronoSkinUnlocked(winState, 'heaven-hr'));
+});
+
+test('incident discoveries persist once and award the secret outfit only on completion', () => {
+  withFakeDom(() => {
+    const store = new CareerStore();
+    for (const id of INCIDENT_IDS.slice(1)) {
+      assert.equal(store.recordIncident(id), false);
+      assert.equal(store.recordIncident(id), false);
+    }
+    assert.equal(store.equipSkin('marmot'), false);
+    const saved = new CareerStore();
+    assert.equal(saved.recordIncident(INCIDENT_IDS[0]), true);
+    assert.equal(saved.recordIncident(INCIDENT_IDS[0]), false);
+    assert.equal(saved.equippedSkin, 'classic');
+    assert.ok(saved.equipSkin('marmot'));
+    const reloaded = new CareerStore();
+    assert.equal(reloaded.equippedSkin, 'marmot');
+    assert.deepEqual(new Set(reloaded.value.incidents), new Set(INCIDENT_IDS));
+    reloaded.reset();
+    assert.equal(reloaded.equipSkin('marmot'), false);
+    assert.deepEqual(reloaded.value.incidents, []);
+  });
 });

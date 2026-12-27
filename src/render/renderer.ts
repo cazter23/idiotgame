@@ -1,3 +1,4 @@
+import { AudacityView } from './audacity-view';
 import { BlunderView } from './blunder-view';
 import { MirageView } from './mirage-view';
 import { SizzleView } from './sizzle-view';
@@ -92,6 +93,7 @@ export class Renderer {
   private blunder = new BlunderView(this.scene);
   private sizzle = new SizzleView(this.scene);
   private mirage = new MirageView(this.scene);
+  private audacityView = new AudacityView(this.scene);
   private winter = new WinterView(this.scene);
   private gary: GaryView;
   private ghost: GhostView;
@@ -375,6 +377,7 @@ export class Renderer {
     this.blunder.update(sim, this.gary.rig, false);
     this.sizzle.update(sim, false);
     this.mirage.update(sim, false);
+    this.audacityView.update(sim, false);
     this.winter.update(sim, this.gary.rig, false);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
@@ -551,6 +554,9 @@ export class Renderer {
     const nearStorm = this.sim.level.storms.some((s) => Math.abs(g.x - s.x) < 260);
     if (nearStorm) {
       bias = 1.2;
+    } else if (this.sim.audacity?.spire) {
+      // Vertical Archive Spire framing: look up toward the next filing-cabinet tier & tube exits!
+      bias = 2.4;
     } else if (this.sim.level.chasms.some((c) => g.x > c.x1 - 240 && g.x < c.x2 + 60)) {
       bias = -0.95;
     }
@@ -616,6 +622,7 @@ export class Renderer {
     this.blunder.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.sizzle.update(sim, title, title ? 1 : alpha);
     this.mirage.update(sim, title);
+    this.audacityView.update(sim, title);
     this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim);
@@ -662,9 +669,12 @@ export class Renderer {
       ? (sim.sizzle.climax ? 6.2 : sim.sizzle.crossing ? 4.8 : 0)
       : 0;
     const miragePullback = !title && !this.reducedMotion && sim.mirage
-      ? (sim.mirage.climax ? 6.2 : sim.mirage.templeGallery ? 4.6 : 0)
+      ? (sim.mirage.climax ? 7.4 : sim.mirage.templeGallery ? 5.8 : 0)
       : 0;
-    this.camDistOffset += (wantDist + winterPullback + blunderPullback + sizzlePullback + miragePullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    const audacityPullback = !title && !this.reducedMotion && sim.audacity
+      ? (sim.audacity.climax ? 6.4 : sim.audacity.spire ? 6.8 : sim.audacity.crossing ? 4.5 : 0)
+      : 0;
+    this.camDistOffset += (wantDist + winterPullback + blunderPullback + sizzlePullback + miragePullback + audacityPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.
@@ -706,6 +716,7 @@ export class Renderer {
     );
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
     this.sunView.setSummitMode(sim.won);
+    this.sunView.setHidden(!title && Boolean(sim.audacity?.climax) && !sim.won);
     this.applyAtmosphere(dt);
 
     this.updateAim(preview);

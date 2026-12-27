@@ -366,6 +366,16 @@ function addGraveTrim(
     boss.scale.set(0.09, 0.09, 0.08);
     boss.position.set(0, 0.92, 0.07);
     g.add(gong, boss);
+  } else if (kind === 'returned') {
+    // Tiny stamped Return-to-Sender parcel envelope perched on the grave crossbar.
+    const env = part(GRAVE_GEO.stone, 0xf8f3e6, { outline: 0.014, castShadow: false });
+    env.scale.set(0.28, 0.19, 0.05);
+    env.rotation.z = -0.14;
+    env.position.set(0, 0.9, 0.03);
+    const seal = part(GRAVE_GEO.stone, 0xd93a32, { outline: 0.01, castShadow: false });
+    seal.scale.set(0.08, 0.08, 0.06);
+    seal.position.set(0.04, 0.9, 0.06);
+    g.add(env, seal);
   } else {
     // Crisp white cartoon bandage wrapped across the crossbar ('splat', 'flung', and 'spiked').
     const band = craftPart(GRAVE_GEO.bandage, 0xf5f1e6, 'cloth', { outline: 0.012, castShadow: false });

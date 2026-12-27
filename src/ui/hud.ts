@@ -80,6 +80,7 @@ export class Hud {
   private lastSwapMousePowers = false;
   private tuningKey = '';
   private readonly citationLayer: HTMLElement;
+  private readonly requisitionBtn: HTMLButtonElement;
   private activeCitation: HTMLElement | null = null;
   private citationQueue: Array<{ citation: CitationDef; trophyName: string | null }> = [];
 
@@ -91,7 +92,11 @@ export class Hud {
   private reducedMotion = false;
   private deniedUntil = 0;
 
-  constructor(parent: HTMLElement, private readonly onCitationStamp: () => void = () => {}) {
+  constructor(
+    parent: HTMLElement,
+    private readonly onCitationStamp: () => void = () => {},
+    private readonly onOpenRequisition: () => void = () => {},
+  ) {
     this.root = el('div', 'hud', parent);
     this.resortRim = el('div', 'resort-rim', this.root);
     this.resortRim.setAttribute('aria-hidden', 'true');
@@ -158,6 +163,15 @@ export class Hud {
     this.cardHint.hidden = true;
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
+    this.requisitionBtn = document.createElement('button');
+    this.requisitionBtn.type = 'button';
+    this.requisitionBtn.className = 'requisition-pill';
+    this.requisitionBtn.hidden = true;
+    this.requisitionBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onOpenRequisition();
+    });
+    this.root.appendChild(this.requisitionBtn);
     this.tutorial = new TutorialOverlay(this.root);
     this.setLoadout(DEFAULT_LOADOUT);
   }
@@ -582,9 +596,28 @@ export class Hud {
       : effectiveCost(POWERS.gust.baseCost);
     this.faith.classList.toggle('low', sim.powers.energy < minCost);
     if (!this.controls.hidden) {
+      if (Array.isArray(sim.loadout)) this.setLoadout(sim.loadout);
       for (const power of this.loadoutPowers) {
-        this.powerSlots.get(power.kind)?.classList.toggle('is-depleted', sim.powers.energy < effectiveCost(power.cost()));
+        const slot = this.powerSlots.get(power.kind);
+        if (!slot) continue;
+        const suspUntil = typeof sim.powers.suspendedUntil === 'function' ? sim.powers.suspendedUntil(power.kind) : 0;
+        const suspended = suspUntil > sim.now;
+        slot.classList.toggle('is-suspended', suspended);
+        slot.classList.toggle('is-depleted', !suspended && sim.powers.energy < effectiveCost(power.cost()));
+        if (suspended) {
+          slot.dataset.suspendLabel = `27B · ${Math.ceil((suspUntil - sim.now) / 1000)}s`;
+        } else {
+          delete slot.dataset.suspendLabel;
+        }
       }
+    }
+    const desk = sim.audacity?.deskInRange ?? null;
+    if (desk) {
+      const label = `⚡ ${desk.label} [E]`;
+      if (this.requisitionBtn.textContent !== label) this.requisitionBtn.textContent = label;
+      this.requisitionBtn.hidden = false;
+    } else {
+      this.requisitionBtn.hidden = true;
     }
     this.faithFill.style.width = `${energyPct}%`;
     this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
@@ -630,7 +663,7 @@ export class Hud {
       this.ascentGhost.hidden = true;
     }
     const wave = sim.winter?.wave;
-    const altitude = sim.winter?.guidance || sim.blunder?.guidance || sim.sizzle?.guidance || sim.mirage?.guidance || (sim.winter?.chase && wave
+    const altitude = sim.winter?.guidance || sim.blunder?.guidance || sim.sizzle?.guidance || sim.mirage?.guidance || sim.audacity?.guidance || (sim.winter?.chase && wave
       ? `❄ ${Math.max(0, Math.round((sim.gary.x - wave.frontX) / 10))} m behind`
       : `${sim.altitude.toFixed(0)} m`);
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;

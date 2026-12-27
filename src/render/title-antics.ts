@@ -56,6 +56,7 @@ export class TitleAntics {
 
   outfit(poor: boolean) {
     this.hatBackwards = false;
+    if (this.trick === 'mismatch') return;
     if (this.add('S').endsWith('SSSSS')) {
       this.play('mismatch', 'too many shirts!!');
       this.combo = '';

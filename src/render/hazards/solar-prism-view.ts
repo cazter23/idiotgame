@@ -28,6 +28,13 @@ export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
     // Slender sandstone obelisk spire anchoring the floating prism housing cleanly to terrain or an underlying platform.
     const col = buildSupportColumn(sim, prism.def.x, toY(prism.def.y) - 0.1, -0.96, 'obelisk');
     scene.decor.add(col);
+    // Stepped sandstone & bronze collar footing so steep pyramid slopes never look like bare sticks jabbed into sand.
+    const gx = toX(prism.def.x);
+    const gy = toY(sim.terrain.heightAt(prism.def.x));
+    const plinth = part(HOUSING_GEO, 0xb88652, { outline: 0.016, castShadow: false });
+    plinth.scale.set(1.25, 0.72, 1.25);
+    plinth.position.set(gx, gy - 0.06, -0.96);
+    scene.decor.add(plinth);
   },
   follow(prism) {
     const root = new THREE.Group();

@@ -14,6 +14,7 @@ export interface Pillar {
   h: number;
   phase: 'windup' | 'rise' | 'hold' | 'sink';
   phaseAt: number;
+  bornAt?: number;
   /** While electrified the pillar holds until this time instead of its normal hold timer. */
   electrifiedUntil?: number;
   /** Last time an electrified pillar zapped Gary, for the readable cooldown. */
@@ -35,6 +36,7 @@ export interface NimbusPad {
   height: number;
   phase: 'windup' | 'active' | 'dissolve';
   phaseAt: number;
+  bornAt?: number;
   /** Timestamp of the most recent bounce for squash-and-stretch feedback. */
   lastBounceAt: number;
   /** While electrified by a storm bolt, holds and zaps nearby creatures until this time. */
@@ -53,6 +55,7 @@ export interface TetherAnchor {
   y: number;
   phase: 'windup' | 'armed' | 'latched' | 'dissolve';
   phaseAt: number;
+  bornAt?: number;
   targetKind: 'none' | 'gary' | 'hazard';
   targetBody: Matter.Body | null;
   targetHazardId: number | null;
@@ -81,6 +84,7 @@ export interface ChronoBubble {
   radius: number;
   phase: 'windup' | 'active' | 'dissolve';
   phaseAt: number;
+  bornAt?: number;
   /** Bodies currently locked in temporal stasis by this bubble. */
   readonly frozen: Map<Matter.Body, FrozenBodyState>;
   /** True once Gary has already claimed Slipstream from this bubble. */
@@ -92,6 +96,15 @@ export interface ChronoBubble {
 export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus' | 'tether' | 'chrono';
 export type SpotPowerKind = Exclude<PowerKind, 'gust'>;
 export type PowerReticleMode = 'none' | 'ground-column' | 'sky-drop' | 'free-spot';
+export type ConstructKind = 'pillar' | 'nimbus' | 'tether' | 'chrono';
+
+export interface ConstructRef {
+  readonly kind: ConstructKind;
+  readonly id: number;
+  readonly x: number;
+  readonly y: number;
+  readonly bornAt: number;
+}
 
 /** Every Spot power available to equip alongside Gust. */
 export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'nimbus', 'tether', 'chrono'];
@@ -195,8 +208,9 @@ export class GodPowers {
   readonly tethers: TetherAnchor[] = [];
   readonly chronos: ChronoBubble[] = [];
   readonly pending: PendingBoulder[] = [];
-  readonly loadout: readonly PowerKind[];
-  private readonly equipped: ReadonlySet<PowerKind>;
+  private _loadout: readonly PowerKind[];
+  private equipped: Set<PowerKind>;
+  private readonly suspended = new Map<SpotPowerKind, number>();
   private lastGustAt = -1e9;
   enabled = true;
 
@@ -207,12 +221,126 @@ export class GodPowers {
     private hooks: PowerHooks,
     loadout: readonly PowerKind[] = DEFAULT_LOADOUT,
   ) {
-    this.loadout = [...new Set(loadout)];
-    this.equipped = new Set(this.loadout);
+    this._loadout = [...new Set(loadout)];
+    this.equipped = new Set(this._loadout);
+  }
+
+  get loadout(): readonly PowerKind[] {
+    return this._loadout;
+  }
+
+  /** Re-equip mid-climb (Requisition Desks). Retires constructs belonging to unequipped powers. */
+  setLoadout(next: readonly PowerKind[]): void {
+    const normalized = [...new Set(next)];
+    const nextSet = new Set<PowerKind>(normalized);
+    const now = this.clock.now;
+    if (!nextSet.has('earth')) {
+      for (const p of this.pillars) this.startSink(p, now);
+    }
+    if (!nextSet.has('nimbus')) {
+      for (const pad of this.nimbuses) this.startDissolve(pad, now);
+    }
+    if (!nextSet.has('tether')) {
+      for (const anchor of this.tethers) this.dissolveTether(anchor, now);
+    }
+    if (!nextSet.has('chrono')) {
+      this.releaseAllChronos(now, false);
+    }
+    if (!nextSet.has('boulder')) {
+      this.pending.length = 0;
+    }
+    for (const key of this.suspended.keys()) {
+      if (!nextSet.has(key)) this.suspended.delete(key);
+    }
+    this._loadout = normalized;
+    this.equipped = nextSet;
+  }
+
+  /** Auditor FORM 27B: temporarily suspend a spot power (Gust is never suspendable). */
+  suspend(kind: SpotPowerKind, untilMs: number): void {
+    if (!this.equipped.has(kind)) return;
+    const prev = this.suspended.get(kind) ?? 0;
+    this.suspended.set(kind, Math.max(prev, untilMs));
+  }
+
+  /** Timestamp until which `kind` is suspended, or 0 if active. */
+  suspendedUntil(kind: PowerKind): number {
+    if (kind === 'gust') return 0;
+    const until = this.suspended.get(kind) ?? 0;
+    return until > this.clock.now ? until : 0;
+  }
+
+  isSuspended(kind: PowerKind): boolean {
+    return this.suspendedUntil(kind) > this.clock.now;
+  }
+
+  clearSuspensions(): void {
+    this.suspended.clear();
+  }
+
+  /** Oldest live player-placed construct (pillar, nimbus, tether, chrono), or null if none. */
+  oldestConstruct(): ConstructRef | null {
+    let oldest: ConstructRef | null = null;
+    const consider = (ref: ConstructRef) => {
+      if (!oldest || ref.bornAt < oldest.bornAt) oldest = ref;
+    };
+    for (const p of this.pillars) {
+      if (p.phase !== 'sink') consider({ kind: 'pillar', id: p.id, x: p.x, y: p.baseY - Math.max(p.h, p.targetH * 0.5), bornAt: p.bornAt ?? p.phaseAt });
+    }
+    for (const pad of this.nimbuses) {
+      if (pad.phase !== 'dissolve') consider({ kind: 'nimbus', id: pad.id, x: pad.x, y: pad.y, bornAt: pad.bornAt ?? pad.phaseAt });
+    }
+    for (const anchor of this.tethers) {
+      if (anchor.phase !== 'dissolve') consider({ kind: 'tether', id: anchor.id, x: anchor.x, y: anchor.y, bornAt: anchor.bornAt ?? anchor.phaseAt });
+    }
+    for (const bubble of this.chronos) {
+      if (bubble.phase !== 'dissolve') consider({ kind: 'chrono', id: bubble.id, x: bubble.x, y: bubble.y, bornAt: bubble.bornAt ?? bubble.phaseAt });
+    }
+    return oldest;
+  }
+
+  /** Auditor VOID stamp: retire one construct via its normal sink/dissolve/release lifecycle. */
+  voidConstruct(ref: Pick<ConstructRef, 'kind' | 'id'>): boolean {
+    const now = this.clock.now;
+    switch (ref.kind) {
+      case 'pillar': {
+        const p = this.pillars.find((x) => x.id === ref.id && x.phase !== 'sink');
+        if (!p) return false;
+        this.startSink(p, now);
+        return true;
+      }
+      case 'nimbus': {
+        const pad = this.nimbuses.find((x) => x.id === ref.id && x.phase !== 'dissolve');
+        if (!pad) return false;
+        this.startDissolve(pad, now);
+        return true;
+      }
+      case 'tether': {
+        const anchor = this.tethers.find((x) => x.id === ref.id && x.phase !== 'dissolve');
+        if (!anchor) return false;
+        this.dissolveTether(anchor, now);
+        return true;
+      }
+      case 'chrono': {
+        const bubble = this.chronos.find((x) => x.id === ref.id && x.phase !== 'dissolve');
+        if (!bubble) return false;
+        this.popChrono(bubble, now, true);
+        return true;
+      }
+    }
   }
 
   has(kind: PowerKind): boolean {
-    return this.equipped.has(kind);
+    return this.equipped.has(kind) && !this.isSuspended(kind);
+  }
+
+  private checkCastable(kind: PowerKind): boolean {
+    if (!this.equipped.has(kind)) return false;
+    if (this.isSuspended(kind)) {
+      this.hooks.denied();
+      return false;
+    }
+    return true;
   }
 
   /** Faith cost after active devotion discounts, rounded to a clean integer. */
@@ -236,7 +364,7 @@ export class GodPowers {
 
   /** Route a gesture to the equipped power. Unequipped powers silently no-op. */
   cast(kind: PowerKind, gesture: PowerGesture): void {
-    if (!this.has(kind)) return;
+    if (!this.checkCastable(kind)) return;
     switch (kind) {
       case 'gust':
         if (gesture.kind === 'drag') this.gust(gesture.x0, gesture.y0, gesture.x1, gesture.y1);
@@ -261,7 +389,7 @@ export class GodPowers {
 
   /** Raise a pillar at x whose top reaches up to y. */
   raiseEarth(x: number, y: number) {
-    if (!this.has('earth')) return;
+    if (!this.checkCastable('earth')) return;
     const cfg = POWERS.earth;
     const baseY = this.terrain.heightAt(x);
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
@@ -279,13 +407,13 @@ export class GodPowers {
       label: 'pillar',
     });
     Matter.Composite.add(this.world, body);
-    this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now });
+    this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now, bornAt: now });
     this.hooks.onUse('earth');
   }
 
   /** Conjure a springy Nimbus Cloud cushion at (x, y) — works on the ground, mid-air, or over chasms/ponds. */
   summonNimbus(x: number, y: number): NimbusPad | null {
-    if (!this.has('nimbus')) return null;
+    if (!this.checkCastable('nimbus')) return null;
     const cfg = POWERS.nimbus;
     if (!this.spend(this.effectiveCost(cfg.cost))) return null;
     const now = this.clock.now;
@@ -301,6 +429,7 @@ export class GodPowers {
       height: cfg.height,
       phase: cfg.windupMs <= 0 ? 'active' : 'windup',
       phaseAt: now,
+      bornAt: now,
       lastBounceAt: -1e9,
       bouncedAt: new WeakMap(),
     };
@@ -333,7 +462,7 @@ export class GodPowers {
 
   /** Cast a Halo Tether anchor at (x, y) to yoink and pendulum-swing Gary or a nearby moveable hazard. */
   summonTether(x: number, y: number): TetherAnchor | null {
-    if (!this.has('tether')) return null;
+    if (!this.checkCastable('tether')) return null;
     const cfg = POWERS.tether;
     if (!this.spend(this.effectiveCost(cfg.cost))) return null;
     const now = this.clock.now;
@@ -348,6 +477,7 @@ export class GodPowers {
       y,
       phase: cfg.windupMs <= 0 ? 'armed' : 'windup',
       phaseAt: now,
+      bornAt: now,
       targetKind: 'none',
       targetBody: null,
       targetHazardId: null,
@@ -374,7 +504,7 @@ export class GodPowers {
 
   /** Conjure a Chrono Bubble temporal stasis dome at (x, y); recasting shatters any active bubble immediately! */
   summonChrono(x: number, y: number): ChronoBubble | null {
-    if (!this.has('chrono')) return null;
+    if (!this.checkCastable('chrono')) return null;
     const cfg = POWERS.chrono;
     if (!this.spend(this.effectiveCost(cfg.cost))) return null;
     const now = this.clock.now;
@@ -390,6 +520,7 @@ export class GodPowers {
       radius: cfg.radius,
       phase: cfg.windupMs <= 0 ? 'active' : 'windup',
       phaseAt: now,
+      bornAt: now,
       frozen: new Map(),
       slipstreamPaid: false,
       stepPaidIds: new Set(),
@@ -527,7 +658,7 @@ export class GodPowers {
 
   /** Drop a boulder from the heavens at x. */
   dropBoulder(x: number) {
-    if (!this.has('boulder')) return;
+    if (!this.checkCastable('boulder')) return;
     if (!this.spend(this.effectiveCost(POWERS.boulder.cost))) return;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
@@ -731,11 +862,13 @@ export class GodPowers {
     this.tethers.length = 0;
     this.chronos.length = 0;
     this.pending.length = 0;
+    this.suspended.clear();
   }
 
   /** Reset cooldowns & active pillar timers cleanly after a debug clock jump. */
   resyncClock(now: number) {
     this.lastGustAt = -1e9;
+    this.suspended.clear();
     for (const p of this.pillars) {
       p.phaseAt = now;
       if (p.electrifiedUntil !== undefined) p.electrifiedUntil = now + SYNERGY.electrifiedMs;

@@ -21,6 +21,7 @@ export const CAUSE_LABELS: Record<DeathKind, string> = {
   gonged: 'Giant sun pendulums',
   stamped: 'HR rubber stamps',
   flared: 'Nervous solar flares',
+  returned: 'Return-to-Sender drops',
 };
 
 /** Revision of the five-mountain campaign geometry; bumps archive legacy times/ghosts non-destructively. */

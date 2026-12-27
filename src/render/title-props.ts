@@ -65,8 +65,8 @@ export class TitleProps {
     this.twilight.scale.y = 0.96 + 0.04 * Math.sin(t * 2);
     this.phone.visible = trick === 'selfie' && env > 0.3;
     if (this.phone.visible) {
-      this.phone.position.copy(this.stage.worldToLocal(g.elbowR.localToWorld(new THREE.Vector3(0, -0.27, 0.02))));
-      this.phone.rotation.set(0, g.body.rotation.y - 0.5, -0.13);
+      this.phone.position.copy(this.stage.worldToLocal(g.elbowR.localToWorld(new THREE.Vector3(0, -0.34, 0.04))));
+      this.phone.rotation.set(0, g.body.rotation.y - 0.84, -0.13);
     }
     this.pillar.visible = trick === 'pillar';
     this.pillar.scale.y = 0.01 + 0.33 * env;
@@ -79,7 +79,7 @@ export class TitleProps {
       this.pebble.scale.setScalar(env);
       this.pebble.rotation.z = t * 8;
     } else if (trick === 'pockets') {
-      this.pebble.position.copy(this.stage.worldToLocal(g.elbowL.localToWorld(new THREE.Vector3(0, -0.255, 0))));
+      this.pebble.position.copy(this.stage.worldToLocal(g.elbowL.localToWorld(new THREE.Vector3(0, -0.32, 0))));
       this.pebble.scale.setScalar(ease(p, 0.4, 0.52) * env);
     }
     this.ropes.visible = trick === 'fly' && p > 0.34 && p < 0.94;

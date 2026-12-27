@@ -121,15 +121,17 @@ export const SUN_PENDULUM_VIEW: HazardView<SunPendulum> = {
 
     return {
       object: root,
-      update(_sim, _dt, t) {
+      update(sim, _dt, t) {
         // Sim angle > 0 swings right (+X); in Three.js +Y is up, so rotating +angle around Z swings -Y tip to +X!
         swing.rotation.z = pendulum.angle;
-        if (!pendulum.frozen) {
+        const stalled = !pendulum.frozen && sim.now < pendulum.stalledUntil;
+        if (!pendulum.frozen && !stalled) {
           sunRays.rotation.z = t * 0.9;
         }
 
-        if (pendulum.frozen) {
+        if (pendulum.frozen || stalled) {
           stasisRing.visible = true;
+          stasisMat.color.setHex(pendulum.frozen ? 0x62ecff : 0xffd058);
           stasisMat.opacity = 0.62 + 0.25 * Math.sin(t * 7);
           stasisRing.rotation.z = -t * 1.1;
         } else {

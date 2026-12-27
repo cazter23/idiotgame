@@ -1,6 +1,6 @@
 import { GameAudio } from './audio/game-audio';
 import { LEVELS, resolveLevelId, type GameMode } from './sim/level';
-import { normalizeLoadout, type PowerKind } from './sim/powers';
+import { ALL_POWERS, normalizeLoadout, type PowerKind } from './sim/powers';
 import {
   CITATIONS,
   citationTrophyLabel,
@@ -26,6 +26,7 @@ import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
+import { RequisitionModal } from './ui/requisition';
 import {
   LAST_MODE_STORAGE_KEY,
   LAST_SPRINT_OFFICIAL_STORAGE_KEY,
@@ -233,8 +234,22 @@ async function boot() {
   let debugLoading = false;
   let tunePanel: TunePanel | undefined;
 
+  function requisitionPoolForCareer(): readonly PowerKind[] {
+    // Mt. Audacity is the all-powers finale (unlocked after Case #005); also keep all 6 powers available on direct ?level=mt-audacity playtests.
+    if (levelId === 'mt-audacity') return [...ALL_POWERS];
+    return ALL_POWERS.filter((p) => p === 'gust' || career.isPowerUnlocked(p));
+  }
+
   function makeSim() {
-    const next = new Sim({ levelId, startX: climbStart, seed: requestedSeed, modifiers, mode, loadout });
+    const next = new Sim({
+      levelId,
+      startX: climbStart,
+      seed: requestedSeed,
+      modifiers,
+      mode,
+      loadout,
+      requisitionPool: requisitionPoolForCareer(),
+    });
     if (invincibleParam) next.debug.invincible = true;
     if (infFaithParam) next.debug.infiniteFaith = true;
     debugTools?.bindSim(next);
@@ -267,7 +282,29 @@ async function boot() {
       : state.equippedSkin;
     renderer.setGarySkin(activeClimbSkin, activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined);
   }
-  const hud = new Hud(container, () => audio.menu.play('stamp'));
+  let requisition: RequisitionModal | undefined;
+  function openRequisitionDesk() {
+    const desk = sim.audacity?.deskInRange;
+    if (!desk || pause.paused || pause.onTitleScreen || pause.isLoading || restartWipe.covering || requisition?.open) return;
+    input.paused = true;
+    input.reset(sim);
+    requisition?.show(desk.label, sim.loadout, sim.requisitionPool);
+  }
+  const hud = new Hud(container, () => audio.menu.play('stamp'), openRequisitionDesk);
+  requisition = new RequisitionModal(container, {
+    onApply: (nextLoadout) => {
+      sim.requisition(nextLoadout);
+      hud.setLoadout(sim.loadout);
+      input.reset(sim);
+      input.paused = pause.paused || restartWipe.covering;
+      last = performance.now();
+    },
+    onClose: () => {
+      input.paused = pause.paused || restartWipe.covering;
+      last = performance.now();
+    },
+    onAudio: (cue) => audio.menu.play(cue === 'stamp' ? 'stamp' : 'paper'),
+  });
   function resetHud(keepTutorialDismissed = false) {
     const equipmentHint = pickUnseenEquipmentHint(
       sim.loadout,
@@ -667,6 +704,19 @@ async function boot() {
       if (event.repeat) return;
       const target = event.target as HTMLElement | null;
       if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.tagName === 'SELECT')) return;
+      if (
+        event.code === 'KeyE' &&
+        !pause.paused &&
+        !pause.onTitleScreen &&
+        !pause.isLoading &&
+        !restartWipe.covering &&
+        !requisition?.open &&
+        sim.audacity?.deskInRange
+      ) {
+        event.preventDefault();
+        openRequisitionDesk();
+        return;
+      }
       if (
         summitAt !== null &&
         !pause.paused &&
@@ -1088,7 +1138,8 @@ async function boot() {
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
     let review = false;
-    if (!pause.paused && !restartWipe.covering) {
+    const blocked = pause.paused || restartWipe.covering || Boolean(requisition?.open);
+    if (!blocked) {
       if (summitHitstopMs > 0 || beatHitstopMs > 0) {
         summitHitstopMs = Math.max(0, summitHitstopMs - dt * 1000);
         beatHitstopMs = Math.max(0, beatHitstopMs - dt * 1000);
@@ -1117,7 +1168,7 @@ async function boot() {
     } else {
       if (title) disposeTitle();
       titleFrame = -Infinity;
-      renderer.render(pause.paused || restartWipe.covering ? 0 : dt, input, false, acc / TICK_MS);
+      renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
       hud.update(sim, renderer, input);
       if (review) pause.showSummary(renderer.canvas, renderer.garyHeadScreen());
     }

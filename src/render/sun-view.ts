@@ -383,8 +383,14 @@ export class SunView {
     );
   }
 
+  /** Hide the far-sky sun disc (used during Mt. Audacity Act 4 so only the near-plane Nervous Sun is on screen). */
+  setHidden(hidden: boolean) {
+    this.group.visible = !hidden;
+  }
+
   /** Reset summit mode and boop reaction cleanly when the simulation changes. */
   reset() {
+    this.group.visible = true;
     this.summitMode = false;
     this.boopDone = false;
     this.boopActive = false;

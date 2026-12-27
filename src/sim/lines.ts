@@ -146,10 +146,22 @@ export const LINES = {
   solarShade: ['aww shade :(', 'my tan!!', 'who turned off sun'],
   /** Comedic barks when a shimmering desert Mirage pops right in front of Gary. */
   miragePop: ['hey my pool!!', 'where beach go??', 'fake sand!!', 'ooh sparkly air!!'],
+  /** Excited barks when Gary spots the Fake Sun mirage and leaps eagerly toward it. */
+  fakeSunBait: ['TINY SUN!!', 'MINI SUN!! HUG!!', 'OOH LOW SUN!!'],
   /** Comedic barks when Gary wanders under the Colossal Hourglass sand cascade. */
   hourglassSand: ['ooh giant sandbox!!', 'sandy beanie!!', 'big clock shower!!'],
   /** Comedic barks when a Temple Reflecting Mirror aligns into a glowing Sun-Crystal. */
   mirrorLock: ['ooh shiny mirror!!', 'LASER SHOW!!', 'cool light trick!!'],
+  /** Mt. Audacity barks: queue cutting, Pearly Gates, Archive Spire, Gravity Office, Nervous Sun, Requisition. */
+  queueFriends: ['hi new friends!!', 'nice waiting line!!', 'excuse me!! coming thru!!'],
+  pearlyGates: ['PEARLY!! SHINY!!', 'BIG FANCY DOOR!!', 'KNOCK KNOCK!!'],
+  tubeWhee: ['WHEEE TUBE!!', 'UP UP UP!!', 'FAST ELEVATOR!!'],
+  flyingDesk: ['a FLYING desk!!', 'FLOATY STAPLER!!', 'WHOA NO FLOOR!!'],
+  freeWater: ['FREE WATER!!', 'ooh office snacks!!', 'NICE COOLER!!'],
+  sunHug: ['SUN!! HUG!!', 'COME HERE SUN!!', 'HIGH FIVE TIME!!'],
+  sunRunsAway: ['why is it running', 'WAIT UP SUN!!', 'HEY COME BACK!!'],
+  requisition: ['new magic!!', 'ooh shiny tools!!', 'FANCY DESK!!'],
+  auditorUhOh: ['uh oh boss angel!!', 'IS THAT A CLIPBOARD??', 'NO PAPERWORK!!'],
   /** Passing cleanly overhead past a hazard during a fast glide or flight. */
   passBy: ['hi down there!!', 'bye!! busy!!', 'wheee excuuuuse me!!', 'later!!'],
   /** Non-obsessive incoming alert when a previously deflected projectile truly returns. */
@@ -190,6 +202,7 @@ export const LINES = {
     gonged: ['my ears are ringing. hi!', 'BONG!! hi!', 'did a big bell hit me'],
     stamped: ['i got denied. hi!', 'am i paperwork now', 'red ink tastes funny'],
     flared: ['sun is shy. hi!', 'extra crispy. hi!', 'warm beam!! hi!'],
+    returned: ['long fall. hi!', 'saw my house!! hi!', 'back already!! hi!'],
   } as Record<DeathKind, Pool>,
   /** Back from the dead for about the fifth time. */
   respawnAgain: ["i've been here before", 'hi again!', 'deja vu!', 'again!! ok!'],
@@ -360,6 +373,25 @@ export const CAUSES = {
     'Stood proudly in a warning beam from a very nervous star.',
     'Discovered the sun prefers a little personal space.',
   ],
+  returned: [
+    'Gary fell back to Earth. It took four minutes.',
+    'Returned to sender via Express Sky Drop.',
+    'Stepped off the cloud floor and saw all five mountains on the way down.',
+  ],
+  gateSlam: [
+    'Cut the queue and got pinched flat by the Pearly Gates.',
+    'Tried to slip through a closing heavenly crusher.',
+    'Denied entry at the front door with extreme prejudice.',
+  ],
+  furnitureDrop: [
+    'Gravity resumed while a flying office desk was directly overhead.',
+    'Flattened by an unscheduled water-cooler delivery.',
+    'Learned that zero-G is a revocable workplace privilege.',
+  ],
+  auditorStamp: [
+    'Stood directly beneath an active Heaven HR VOID audit.',
+    'Formally audited out of existence.',
+  ],
   /** Your powers. */
   yours: {
     gust: [
@@ -390,6 +422,10 @@ export const CAUSES = {
       'Smitten by a rock from the heavens. (That was you.)',
       'Struck by divine geology. (That was you.)',
       'Hit by a rock from the sky. (That was you.)',
+    ],
+    returned: [
+      'Shoved straight through a hole in the clouds. (That was you.)',
+      'Returned to Earth ahead of schedule. (That was you.)',
     ],
   },
 };
