@@ -630,7 +630,7 @@ export class Hud {
       this.ascentGhost.hidden = true;
     }
     const wave = sim.winter?.wave;
-    const altitude = sim.winter?.guidance || sim.blunder?.guidance || (sim.winter?.chase && wave
+    const altitude = sim.winter?.guidance || sim.blunder?.guidance || sim.sizzle?.guidance || sim.mirage?.guidance || (sim.winter?.chase && wave
       ? `❄ ${Math.max(0, Math.round((sim.gary.x - wave.frontX) / 10))} m behind`
       : `${sim.altitude.toFixed(0)} m`);
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;

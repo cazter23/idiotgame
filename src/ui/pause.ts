@@ -112,6 +112,7 @@ interface PauseHooks {
   onSwitchOfficial?: () => void;
   onNextLevel: (levelId: string) => void;
   onTitle: () => void;
+  onOutfit?: (poor: boolean) => void;
   onShowcase?: (yaw: number, tint: string) => void;
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
   onPreviewPowerFx?: (fxId: PowerFxId, fireDemo: boolean, active: boolean) => void;
@@ -418,6 +419,7 @@ export class Pause {
         this.wardrobeHost.replaceChildren();
         const view = new WardrobeView(this.wardrobeHost, this.career, {
           stageHost: this.menu,
+          onOutfit: this.hooks.onOutfit,
           onShowcase: this.hooks.onShowcase,
           onPreview: (skinId) =>
             this.hooks.onPreviewSkin?.(skinId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),

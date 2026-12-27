@@ -247,7 +247,12 @@ export function buildResort(entry: LevelEntry): LevelDef {
       { kind: 'brokenSled', x: 12320 },
       { kind: 'hikerSnowman', x: 18940 },
     ],
-    midground: { cabinX: 7260, waterfallX: 17620 },
+    midground: {
+      cableCar: { x1: 1200, x2: 5200 },
+      cabinX: 7260,
+      towerX: 11850,
+      waterfallX: 17620,
+    },
     marmots: [
       { x: 520, z: -2, facing: 1, beanie: true, gag: 'snowboard' },
       { x: 9140, z: -2, facing: 1, beanie: false, gag: 'marshmallow' },

@@ -73,7 +73,7 @@ test('every theme declares visual identity traits, and volcanic/jungle props res
     'autumn-storm': {
       panorama: 'autumn',
       cliff: 'alpine',
-      backdrop: 'none',
+      backdrop: 'autumn',
       waterfall: 'water',
       tree: 'pine',
       wildlife: 'butterflies',
@@ -157,13 +157,17 @@ test('Panorama paints cached per-theme layers lazily, swaps maps cleanly, and ga
     camera.lookAt(0, 2, 0);
     camera.updateMatrixWorld();
     const pano = new Panorama(scene);
-    // 3 ridge planes + aurora ribbon (scene child index 3) + starfield.
-    assert.equal(scene.children.length, 5);
+    // 3 ridge planes + aurora ribbon (scene child index 3) + starfield + volcanic caldera glow + autumn storm front.
+    assert.equal(scene.children.length, 7);
     assert.equal(scene.children[3].type, 'Mesh');
     const planes = scene.children.slice(0, 3) as THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
     const stars = scene.children[4] as THREE.Points<THREE.BufferGeometry, THREE.ShaderMaterial>;
+    const volcanoGlow = scene.children[5] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
+    const stormFront = scene.children[6] as THREE.Mesh<THREE.PlaneGeometry, THREE.ShaderMaterial>;
     assert.equal(stars.isPoints, true);
     assert.equal(stars.name, 'panoramaStarfield');
+    assert.equal(volcanoGlow.name, 'volcanoCalderaGlow');
+    assert.equal(stormFront.name, 'autumnStormFront');
 
     const sunnyAtmo = new Atmosphere(4750, 0, 'sunny');
     const sunny = sunnyAtmo.sample(0);

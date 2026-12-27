@@ -12,7 +12,20 @@ import type { GaryRig } from './gary-model';
 const cube = new THREE.BoxGeometry();
 const snow = new THREE.IcosahedronGeometry(.5, 1);
 const cone = new THREE.ConeGeometry(.5, 1, 7);
-const shard = new THREE.ConeGeometry(.5, 1, 3);
+/** Faceted hexagonal glacial quartz prism with a chiseled beveled point (richer than a 3-sided pyramid). */
+const shard = (() => {
+  const g = new THREE.CylinderGeometry(0.28, 0.46, 1, 6, 2);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y > 0.46) pos.setXYZ(i, 0.03, 0.56, -0.02);
+    else if (y > -0.1) pos.setXYZ(i, pos.getX(i) * 1.08, 0.18, pos.getZ(i) * 1.08);
+  }
+  const flat = g.index ? g.toNonIndexed() : g;
+  flat.computeVertexNormals();
+  return flat;
+})();
+const shelfBlock = new THREE.DodecahedronGeometry(0.5, 0);
 const rockChip = new THREE.DodecahedronGeometry(.5, 0);
 const sparkMat = new THREE.MeshToonMaterial({ color: 0xfff08a, emissive: 0xffe46b, emissiveIntensity: 0.9 });
 const abyssMat = new THREE.MeshBasicMaterial({ color: 0x0a1529 });
@@ -316,7 +329,17 @@ export class WinterView {
       abyss.scale.set(span + 24, 48, 175);
       pit.add(abyss);
 
-      const addFang = (x: number, y: number, z: number, w: number, h: number, tilt: number, mat: THREE.Material, tip = false) => {
+      const addFang = (
+        x: number,
+        y: number,
+        z: number,
+        w: number,
+        h: number,
+        tilt: number,
+        mat: THREE.Material,
+        tip = false,
+        cluster = false,
+      ) => {
         const m = new THREE.Mesh(shard, mat);
         m.position.set(x, y + Math.cos(tilt) * h * .5, z);
         m.scale.set(w, h, w * .92);
@@ -325,39 +348,67 @@ export class WinterView {
         if (tip) {
           const cap = new THREE.Mesh(shard, tipWhiteMat);
           cap.position.set(x - Math.sin(tilt) * h * .72, y + Math.cos(tilt) * h * .72, z);
-          cap.scale.set(w * .42, h * .38, w * .42);
+          cap.scale.set(w * .42, h * .34, w * .42);
           cap.rotation.set(0, x * .13 + z * .07, tilt);
           pit.add(cap);
         }
+        if (cluster) {
+          // Asymmetric sidekick crystal bud emerging from the base of the main spire
+          const side = (Math.floor(x) % 2 === 0 ? 1 : -1);
+          const subH = h * 0.56;
+          const subTilt = tilt + side * 0.28;
+          const sub = new THREE.Mesh(shard, mat);
+          sub.position.set(x + side * w * 0.36, y + Math.cos(subTilt) * subH * 0.46, z + side * 8);
+          sub.scale.set(w * 0.62, subH, w * 0.58);
+          sub.rotation.set(0.08 * side, x * 0.2, subTilt);
+          pit.add(sub);
+        }
       };
 
-      // 3 staggered Z-depth rows of jagged glacial crystal fangs.
+      // Stepped glacial ice ledges & frost shelves breaking up the vertical crevasse walls.
+      for (const [side, lipY] of [
+        [-1, leftLipY],
+        [1, rightLipY],
+      ] as const) {
+        const wx = side < 0 ? 18 : span - 18;
+        for (let k = 0; k < 2; k++) {
+          const ly = Math.min(lipY - 70, 72 + k * 102);
+          if (ly < 50) continue;
+          const ledge = new THREE.Mesh(shelfBlock, k === 0 ? fangDarkMat : fangMidMat);
+          ledge.position.set(wx, ly, (k === 0 ? -18 : 14) * side);
+          ledge.scale.set(46 + k * 10, 26, 54);
+          ledge.rotation.set(0.1, side * 0.5, side * -0.18);
+          pit.add(ledge);
+        }
+      }
+
+      // 3 staggered Z-depth rows of clustered hexagonal glacial crystal spires.
       const backN = Math.max(5, Math.ceil(span / 62));
       for (let i = 0; i < backN; i++) {
         const u = (i + .5) / backN;
         const fx = u * span + Math.sin(i * 3.7 + a) * 16;
         const fh = 115 + Math.abs(Math.sin(i * 2.3 + a)) * 85;
         const tilt = (u < .3 ? -.2 : u > .7 ? .2 : Math.sin(i * 5.1) * .16);
-        addFang(fx, -6, -50 + Math.sin(i * 2.9) * 10, 44 + (i % 3) * 12, fh, tilt, fangDarkMat, false);
+        addFang(fx, -6, -50 + Math.sin(i * 2.9) * 10, 44 + (i % 3) * 12, fh, tilt, fangDarkMat, false, i % 2 === 0);
       }
 
-      const midN = Math.max(6, Math.ceil(span / 44));
+      const midN = Math.max(6, Math.ceil(span / 46));
       for (let i = 0; i < midN; i++) {
         const u = (i + .5) / midN;
         const fx = u * span + Math.cos(i * 4.3 + a) * 12;
         const fh = 82 + Math.abs(Math.sin(i * 1.9 + a * .3)) * 78;
         const tilt = Math.sin(i * 3.1 + a) * .26;
         const mat = isAurora ? (i % 2 ? fangAuroraMat : fangGlowMat) : (i % 3 === 0 ? fangGlowMat : fangMidMat);
-        addFang(fx, -4, Math.sin(i * 2.1) * 14, 30 + (i % 3) * 10, fh, tilt, mat, i % 2 === 0);
+        addFang(fx, -4, Math.sin(i * 2.1) * 14, 30 + (i % 3) * 10, fh, tilt, mat, i % 2 === 0, true);
       }
 
-      const frontN = Math.max(5, Math.ceil(span / 58));
+      const frontN = Math.max(5, Math.ceil(span / 60));
       for (let i = 0; i < frontN; i++) {
         const u = (i + .5) / frontN;
         const fx = u * span + Math.sin(i * 5.3 + a) * 14;
         const fh = 52 + Math.abs(Math.cos(i * 2.7 + a)) * 56;
         const tilt = Math.cos(i * 3.9) * .28;
-        addFang(fx, -2, 42 + Math.cos(i * 2.2) * 8, 26 + (i % 2) * 10, fh, tilt, isAurora ? fangAuroraMat : fangGlowMat, true);
+        addFang(fx, -2, 42 + Math.cos(i * 2.2) * 8, 26 + (i % 2) * 10, fh, tilt, isAurora ? fangAuroraMat : fangGlowMat, true, i % 2 === 1);
       }
 
       // Giant inward-leaning ice spears jutting out of both vertical chasm walls like open jaws.

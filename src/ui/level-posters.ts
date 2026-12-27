@@ -109,6 +109,7 @@ function tropicalPalm(
 /* ── Shared skin-aware Gary helpers ────────────────────────────────────────── */
 
 const POSTER_HAT_FIT: Record<HatIconKind, { dy: number; scale: number }> = {
+  marmot: { dy: -20.5, scale: 1.48 },
   beanie: { dy: -20.5, scale: 1.48 },
   goggles: { dy: -20.5, scale: 1.48 },
   crashHelmet: { dy: -19.5, scale: 1.48 },

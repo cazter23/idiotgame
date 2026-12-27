@@ -186,8 +186,8 @@ export interface CrumbleBridgeDef {
   style?: 'basalt' | 'alpine';
 }
 
-export type PlatformStyle = 'sandstone' | 'wood' | 'ice' | 'basalt' | 'celestial';
-export type PlatformRole = 'lookout' | 'quarry';
+export type PlatformStyle = 'sandstone' | 'wood' | 'ice' | 'basalt' | 'celestial' | 'bamboo';
+export type PlatformRole = 'lookout' | 'quarry' | 'gazebo';
 
 /** Static elevated High-Road ledge (one-way jump-through by default, or solid when `solid: true`). */
 export interface PlatformDef {
@@ -619,6 +619,8 @@ export interface LevelDef {
   readonly sunny?: boolean;
   readonly blunder?: boolean;
   readonly resort?: boolean;
+  readonly sizzle?: boolean;
+  readonly mirage?: boolean;
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
   /** Player-facing mountain name. */

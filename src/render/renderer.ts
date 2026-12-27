@@ -1,4 +1,6 @@
 import { BlunderView } from './blunder-view';
+import { MirageView } from './mirage-view';
+import { SizzleView } from './sizzle-view';
 import { SunnyView } from './sunny-view';
 import { WinterView } from './winter-view';
 import { Flurries, Panorama } from './panorama';
@@ -88,6 +90,8 @@ export class Renderer {
   private world: WorldView;
   private sunny = new SunnyView(this.scene);
   private blunder = new BlunderView(this.scene);
+  private sizzle = new SizzleView(this.scene);
+  private mirage = new MirageView(this.scene);
   private winter = new WinterView(this.scene);
   private gary: GaryView;
   private ghost: GhostView;
@@ -369,6 +373,8 @@ export class Renderer {
     this.gary.update(sim, 0, false, 1);
     this.sunny.update(sim, false);
     this.blunder.update(sim, this.gary.rig, false);
+    this.sizzle.update(sim, false);
+    this.mirage.update(sim, false);
     this.winter.update(sim, this.gary.rig, false);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
@@ -608,6 +614,8 @@ export class Renderer {
     this.gary.update(sim, dt, title, alpha);
     this.sunny.update(sim, title, title ? 1 : alpha);
     this.blunder.update(sim, this.gary.rig, title, title ? 1 : alpha);
+    this.sizzle.update(sim, title, title ? 1 : alpha);
+    this.mirage.update(sim, title);
     this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim);
@@ -650,7 +658,13 @@ export class Renderer {
     const blunderPullback = !title && !this.reducedMotion && sim.blunder
       ? (sim.blunder.chase ? 7.5 : sim.blunder.crossing ? 5.5 : 0) + (nearLookout ? 4.8 : 0)
       : 0;
-    this.camDistOffset += (wantDist + winterPullback + blunderPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    const sizzlePullback = !title && !this.reducedMotion && sim.sizzle
+      ? (sim.sizzle.climax ? 6.2 : sim.sizzle.crossing ? 4.8 : 0)
+      : 0;
+    const miragePullback = !title && !this.reducedMotion && sim.mirage
+      ? (sim.mirage.climax ? 6.2 : sim.mirage.templeGallery ? 4.6 : 0)
+      : 0;
+    this.camDistOffset += (wantDist + winterPullback + blunderPullback + sizzlePullback + miragePullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
 
     // Camera follow, slightly above and looking a touch down: the 2.5D diorama look.

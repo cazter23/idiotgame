@@ -39,6 +39,8 @@ export class QuicksandPit implements Hazard {
   solidified = false;
   /** Horizontal world X span currently solidified by Chrono Bubble, or null. */
   solidSpan: { x1: number; x2: number } | null = null;
+  /** True when sealed overhead by a fallen architectural bridge (e.g. Mt. Mirage Tipping Obelisk). */
+  externalSealed = false;
 
   private crustBody: Matter.Body | null = null;
   private crustX1 = 0;
@@ -69,7 +71,7 @@ export class QuicksandPit implements Hazard {
   }
 
   alluring() {
-    return !this.removed && !this.solidified;
+    return !this.removed && !this.solidified && !this.externalSealed;
   }
 
   checkPassed(g: Gary) {
@@ -81,7 +83,7 @@ export class QuicksandPit implements Hazard {
   }
 
   obsessSteering(g: Gary): ObsessSteering {
-    if (this.solidified) return { mode: 'default' };
+    if (this.solidified || this.externalSealed) return { mode: 'default' };
     if (g.inQuicksand && Math.abs(g.x - this.relicX) < 36) {
       return { mode: 'stop', facing: g.x <= this.relicX ? 1 : -1, act: 'tugTreasure' };
     }
@@ -89,14 +91,14 @@ export class QuicksandPit implements Hazard {
   }
 
   obsess(g: Gary): boolean {
-    if (this.solidified) return false;
+    if (this.solidified || this.externalSealed) return false;
     // Once Gary reaches the buried relic, he plants both hands and yanks furiously!
     if (g.inQuicksand && Math.abs(g.x - this.relicX) < 36) g.drive = 0;
     return g.x >= this.def.x1 - 12 && g.x <= this.def.x2 + 12;
   }
 
   threatens(g: Gary): boolean {
-    if (this.removed || this.solidified || !g.alive) return false;
+    if (this.removed || this.solidified || this.externalSealed || !g.alive) return false;
     if (g.inQuicksand && g.quicksandSink > 0.15) return true;
     const distX = g.x < this.def.x1 ? this.def.x1 - g.x : g.x > this.def.x2 ? g.x - this.def.x2 : 0;
     return distX <= QUICKSAND.dangerDistance && g.y >= this.def.surfaceY - 120;
@@ -189,6 +191,7 @@ export class QuicksandPit implements Hazard {
       return;
     }
 
+    if (this.externalSealed) return;
     if (g.inRespawnProtection(now)) return;
 
     if (!this.contains(g.x, g.y + GARY.radius * 0.5)) return;
@@ -213,6 +216,7 @@ export class QuicksandPit implements Hazard {
   reset() {
     this.solidified = false;
     this.solidSpan = null;
+    this.externalSealed = false;
     this.relicPopped = false;
     this.relicPoppedAt = -1e9;
     this.removeCrust();

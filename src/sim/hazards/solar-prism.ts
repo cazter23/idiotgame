@@ -7,7 +7,7 @@ import { awardSynergy } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type ObsessSteering } from './hazard';
 
 /** Ray (ox, oy) + t*(dx, dy) vs segment (ax, ay)-(bx, by). Returns t >= 0 or Infinity. */
-function raySegment(
+export function raySegment(
   ox: number,
   oy: number,
   dx: number,
@@ -30,7 +30,7 @@ function raySegment(
 }
 
 /** Ray (ox, oy) + t*(dx, dy) vs AABB [minX, maxX] x [minY, maxY]. Returns entry t >= 0 or Infinity. */
-function rayAabb(
+export function rayAabb(
   ox: number,
   oy: number,
   dx: number,
@@ -68,7 +68,7 @@ function rayAabb(
 }
 
 /** Ray (ox, oy) + t*(dx, dy) vs oriented box centered at (cx, cy), rotated by `angle`, half-extents (hw, hh). */
-function rayObb(
+export function rayObb(
   ox: number,
   oy: number,
   dx: number,
@@ -91,7 +91,7 @@ function rayObb(
 }
 
 /** Ray (ox, oy) + t*(dx, dy) vs circle (cx, cy, r). Returns entry t >= 0 or Infinity. */
-function rayCircle(
+export function rayCircle(
   ox: number,
   oy: number,
   dx: number,
@@ -318,6 +318,11 @@ export class SolarPrism implements Hazard {
           Boolean(proj.godMade) || frozen,
         );
       }
+    }
+
+    // 5) Optional Mt. Mirage optical set-piece occluders (Swiveling Sun-Baffle, Reflecting Mirrors, Eclipse Wheel).
+    for (const occ of this.ctx.mirage?.solarOccluders() ?? []) {
+      consider(rayObb(ox, oy, dx, dy, occ.cx, occ.cy, occ.angle, occ.halfW, occ.halfH), occ.byPower);
     }
 
     this.beamLength = bestT;

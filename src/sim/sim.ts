@@ -1,4 +1,6 @@
 import { BlunderRun } from './blunder';
+import { MirageRun } from './mirage';
+import { SizzleRun } from './sizzle';
 import { SunnyRun } from './sunny';
 import { WinterRun } from './winter';
 import Matter from 'matter-js';
@@ -304,6 +306,8 @@ export class Sim implements Ctx {
   readonly level: LevelDef;
   readonly sunny?: SunnyRun;
   readonly blunder?: BlunderRun;
+  readonly sizzle?: SizzleRun;
+  readonly mirage?: MirageRun;
   readonly winter?: WinterRun;
   readonly terrain: Terrain;
   readonly gary: Gary;
@@ -450,23 +454,27 @@ export class Sim implements Ctx {
         resolveGust(this.synCtx, this.now, x, y, dx, dy, s);
         this.sunny?.gust(x, y, dx, dy, s);
         this.blunder?.gust(x, y, dx, dy, s);
+        this.sizzle?.gust(x, y, dx, dy, s);
+        this.mirage?.gust(x, y, dx, dy, s);
         this.winter?.gust(x, y, dx, dy, s);
       },
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
       onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
       denied: () => this.events.push({ type: 'denied' }),
-      onPillarRise: (x, y) => this.events.push({ type: 'pillar', x, y }),
+      onPillarRise: (x, y) => this.emit({ type: 'pillar', x, y }),
       onPillarSink: (x, y) => this.events.push({ type: 'powerCue', kind: 'pillarSink', x, y }),
-      onNimbusSpawn: (x, y) => this.events.push({ type: 'nimbusSpawn', x, y }),
-      onTetherSpawn: (x, y) => this.events.push({ type: 'tetherSpawn', x, y }),
-      onTetherRelease: (x, y) => this.events.push({ type: 'tetherRelease', x, y }),
-      onChronoSpawn: (x, y) => this.events.push({ type: 'chronoSpawn', x, y }),
+      onNimbusSpawn: (x, y) => this.emit({ type: 'nimbusSpawn', x, y }),
+      onTetherSpawn: (x, y) => this.emit({ type: 'tetherSpawn', x, y }),
+      onTetherRelease: (x, y) => this.emit({ type: 'tetherRelease', x, y }),
+      onChronoSpawn: (x, y) => this.emit({ type: 'chronoSpawn', x, y }),
       onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
     }, requestedLoadout);
     this.loadout = this.powers.loadout;
     if (this.level.sunny) this.sunny = new SunnyRun(this);
     if (this.level.blunder) this.blunder = new BlunderRun(this);
+    if (this.level.sizzle) this.sizzle = new SizzleRun(this);
+    if (this.level.mirage) this.mirage = new MirageRun(this);
     if (this.level.resort) this.winter = new WinterRun(this);
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
     const self = this;
@@ -503,6 +511,8 @@ export class Sim implements Ctx {
       this.gary.respawn(x, y, this.now, false);
       this.sunny?.reset(x);
       this.blunder?.reset(x);
+      this.sizzle?.reset(x);
+      this.mirage?.reset(x);
       this.winter?.reset(x);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
@@ -638,6 +648,8 @@ export class Sim implements Ctx {
     this.gary.teleportTo(tx, ty, this.now);
     this.sunny?.reset(tx);
     this.blunder?.reset(tx);
+    this.sizzle?.reset(tx);
+    this.mirage?.reset(tx);
     this.winter?.reset(tx);
     for (const h of this.hazards) {
       if (h.removed) continue;
@@ -753,6 +765,8 @@ export class Sim implements Ctx {
     this.events.push(event);
     this.sunny?.onEvent(event);
     this.blunder?.onEvent(event);
+    this.sizzle?.onEvent(event);
+    this.mirage?.onEvent(event);
   }
 
   afterStep(fn: () => void) {
@@ -821,6 +835,8 @@ export class Sim implements Ctx {
     if (!this.winter?.ride && !this.blunder?.ride) g.applyDrive(now);
     this.sunny?.tick();
     this.blunder?.tick();
+    this.sizzle?.tick();
+    this.mirage?.tick();
     this.winter?.tick();
     if (g.alive && g.grounded(now)) {
       if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
@@ -1266,7 +1282,13 @@ export class Sim implements Ctx {
     const y = this.terrain.heightAt(sx);
     this.shrines.push({ x: sx, y, to, power: helper, tier: this.devotionTier });
     this.powers.bless();
-    const save = !this.modifiers.ironGary && g.x > this.checkpoint.x && !this.winter?.unsafeCheckpoint(g.x) && !this.blunder?.unsafeCheckpoint(g.x);
+    const save =
+      !this.modifiers.ironGary &&
+      g.x > this.checkpoint.x &&
+      !this.winter?.unsafeCheckpoint(g.x) &&
+      !this.blunder?.unsafeCheckpoint(g.x) &&
+      !this.sizzle?.unsafeCheckpoint(g.x) &&
+      !this.mirage?.unsafeCheckpoint(g.x);
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
     this.events.push({
       type: 'shrine',
@@ -1325,6 +1347,8 @@ export class Sim implements Ctx {
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
     this.sunny?.reset(this.checkpoint.x);
     this.blunder?.reset(this.checkpoint.x);
+    this.sizzle?.reset(this.checkpoint.x);
+    this.mirage?.reset(this.checkpoint.x);
     this.winter?.reset(this.checkpoint.x);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });

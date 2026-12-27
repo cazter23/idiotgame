@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { blunder } from '../sim/levels/mt-blunder';
 import type { Sim } from '../sim/sim';
 import { BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
@@ -49,13 +50,22 @@ export function meadow(
   const color = new THREE.Color();
   const bladePalette = meadowCfg.bladePalette;
   const [baseR, baseG, baseB] = meadowCfg.baseShade;
-  const gaps = [
+  const gaps: { x1: number; x2: number }[] = [
     ...sim.level.ponds,
     ...sim.level.chasms,
     ...(sim.level.lavaPits ?? []),
     ...(sim.level.quicksands ?? []),
     ...(sim.level.iceZones ?? []),
   ];
+  if (sim.blunder) {
+    gaps.push(
+      blunder.barrel.creek,
+      blunder.bridge,
+      { x1: blunder.flume.gapX1, x2: blunder.flume.gapX2 },
+      blunder.flume.splashPond,
+      { x1: blunder.lookout.gorgeX1, x2: blunder.lookout.gorgeX2 },
+    );
+  }
   const minX = sim.level.surface[1].x + 15;
   const maxX = Math.min(
     sim.level.surface[sim.level.surface.length - 2].x,

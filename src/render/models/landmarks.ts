@@ -4,7 +4,6 @@ import type { DeathKind } from '../../sim/gary';
 import type { PowerKind } from '../../sim/powers';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from '../biomes';
 import { makeContactShadow, outline, part, toon, toonRamp } from '../materials';
-import { cloneAsset } from '../assets';
 import { COLORS, craftPart, facet, snowPart, SNOW_LUMP } from './shared';
 import { makeCartoonBee } from './hazards';
 import { buildShrineMonument } from './shrine-monuments';
@@ -463,18 +462,40 @@ export interface SignOpts {
   width?: number;
 }
 
-const SIGN_POST_GEO = new THREE.BoxGeometry(0.16, 1.65, 0.16);
+const SIGN_POST_GEO = new THREE.CylinderGeometry(0.085, 0.115, 1.82, 7);
+const SIGN_CAP_GEO = new THREE.ConeGeometry(0.115, 0.14, 7);
+const SIGN_BRACE_GEO = new THREE.BoxGeometry(0.08, 0.52, 0.08);
+const SIGN_STONE_GEO = facet(new THREE.DodecahedronGeometry(0.24, 0));
 
-/** Wooden signpost anchored in a KayKit carved stone base plaque. */
+/** Rustic trail signpost anchored in river stones with a timber knee-brace (keeps board height for perched birds). */
 export function makeSign(text: string, opts: SignOpts = {}) {
   const g = new THREE.Group();
-  const stoneBase = cloneAsset('plaque', { height: 0.24, scaleXYZ: [0.85, 1, 0.7], outline: 0.02 });
-  if (stoneBase) {
-    g.add(stoneBase);
+  const stoneToneA = opts.snowy ? 0x9aa4b4 : 0x7d7a72;
+  const stoneToneB = opts.snowy ? 0xb4bfd0 : 0x67655e;
+  for (const [sx, sy, sz, rx, ry, rz, col] of [
+    [-0.18, 0.09, 0.05, 1.15, 0.62, 0.95, stoneToneA],
+    [0.2, 0.08, 0.02, 1.05, 0.56, 0.9, stoneToneB],
+    [0.01, 0.1, -0.12, 1.25, 0.68, 0.85, stoneToneA],
+  ] as const) {
+    const stone = part(SIGN_STONE_GEO, col, { outline: 0.015, castShadow: false });
+    stone.scale.set(rx, ry, rz);
+    stone.position.set(sx, sy, sz);
+    g.add(stone);
+  }
+  if (opts.snowy) {
+    const baseSnow = snowPart(SNOW_LUMP, 0.012);
+    baseSnow.scale.set(0.36, 0.1, 0.28);
+    baseSnow.position.set(-0.04, 0.16, 0.06);
+    g.add(baseSnow);
   }
   const post = part(SIGN_POST_GEO, COLORS.wood, { outline: 0.02 });
-  post.position.y = 0.85;
-  g.add(post);
+  post.position.y = 0.92;
+  const postCap = part(SIGN_CAP_GEO, 0x6b4524, { outline: 0.014, castShadow: false });
+  postCap.position.y = 1.88;
+  const brace = part(SIGN_BRACE_GEO, 0x6b4524, { outline: 0.012, castShadow: false });
+  brace.position.set(0.16, 1.06, 0.02);
+  brace.rotation.z = -0.68;
+  g.add(post, postCap, brace);
   const canvas = document.createElement('canvas');
   canvas.width = 512;
   canvas.height = 160;
@@ -559,49 +580,49 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   return g;
 }
 
-/** Summit victory flag; returns the whole group plus the waving flag pivot. */
-export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
-  const group = new THREE.Group();
-  const model = cloneAsset('flagRed', {
-    height: 2.9,
-    scaleXYZ: [0.65, 1, 0.95],
-    outline: 0.022,
-  });
-  if (model) {
-    // KayKit flag streams along -Z; rotate -PI/2 around Y so it streams toward +X (the sun).
-    model.rotation.y = -Math.PI / 2;
-    const pivot = new THREE.Group();
-    pivot.name = 'summitFlagPivot';
-    pivot.add(model);
-    group.add(pivot);
-    return { group, flag: pivot };
-  }
-
-  const plinth = part(new THREE.CylinderGeometry(0.18, 0.24, 0.2, 7), 0x5c626d, { outline: 0.016 });
-  plinth.position.y = 0.08;
-  const pole = part(new THREE.CylinderGeometry(0.055, 0.07, 3.05, 8), 0x7c5333, { outline: 0.018 });
-  pole.position.y = 1.54;
-  const finial = part(new THREE.SphereGeometry(0.11, 8, 6), 0xf6c543, { outline: 0.015, emissive: 0x4b3204 });
-  finial.position.y = 3.1;
-  group.add(plinth, pole, finial);
-  // Sculpted two-segment pennant with gold hoist trim so it reads crisp and draped against the sun glow.
-  const flag = new THREE.Group();
-  flag.name = 'summitFlagPivot';
-  flag.position.set(0.05, 2.98, 0);
-  const sleeve = part(new THREE.BoxGeometry(0.1, 0.88, 0.08), 0xa81f2c, { outline: 0.012, castShadow: false });
-  sleeve.position.set(0, -0.44, 0);
+// Module-shared summit flag geometries so restarts reuse GPU buffers with zero leaks.
+const SUMMIT_FLAG_GEO = (() => {
   const flagShape = new THREE.Shape();
   flagShape.moveTo(0, 0);
-  flagShape.quadraticCurveTo(0.45, 0.08, 0.9, -0.18);
-  flagShape.quadraticCurveTo(1.22, -0.34, 1.48, -0.38);
-  flagShape.quadraticCurveTo(1.05, -0.52, 0.65, -0.68);
-  flagShape.quadraticCurveTo(0.32, -0.84, 0, -0.86);
+  flagShape.quadraticCurveTo(0.45, 0.09, 0.92, -0.17);
+  flagShape.quadraticCurveTo(1.24, -0.33, 1.52, -0.38);
+  flagShape.quadraticCurveTo(1.06, -0.52, 0.66, -0.68);
+  flagShape.quadraticCurveTo(0.32, -0.84, 0, -0.88);
   flagShape.closePath();
-  const clothGeo = new THREE.ExtrudeGeometry(flagShape, { depth: 0.04, bevelEnabled: false });
-  clothGeo.translate(0, 0, -0.02);
-  const cloth = part(clothGeo, 0xd93240, { outline: 0.014, castShadow: false });
-  const stripe = part(new THREE.BoxGeometry(0.86, 0.09, 0.055), 0xffd166, { outline: 0.008, castShadow: false });
-  stripe.position.set(0.45, -0.43, 0);
+  const cloth = new THREE.ExtrudeGeometry(flagShape, { depth: 0.045, bevelEnabled: false });
+  cloth.translate(0, 0, -0.0225);
+  return {
+    plinth: facet(new THREE.CylinderGeometry(0.24, 0.34, 0.24, 8)),
+    collar: facet(new THREE.CylinderGeometry(0.14, 0.2, 0.12, 8)),
+    pole: new THREE.CylinderGeometry(0.052, 0.072, 3.12, 8),
+    finial: new THREE.SphereGeometry(0.12, 9, 7),
+    sleeve: new THREE.BoxGeometry(0.11, 0.9, 0.09),
+    cloth,
+    stripe: new THREE.BoxGeometry(0.88, 0.095, 0.06),
+  };
+})();
+
+/** Sculpted summit victory flag on a carved stone plinth; returns the whole group plus the waving flag pivot. */
+export function makeSummitFlag(): { group: THREE.Group; flag: THREE.Object3D } {
+  const group = new THREE.Group();
+  const plinth = part(SUMMIT_FLAG_GEO.plinth, 0x626874, { outline: 0.018 });
+  plinth.position.y = 0.1;
+  const collar = part(SUMMIT_FLAG_GEO.collar, 0x7b818f, { outline: 0.014, castShadow: false });
+  collar.position.y = 0.26;
+  const pole = part(SUMMIT_FLAG_GEO.pole, 0x7c5333, { outline: 0.018 });
+  pole.position.y = 1.62;
+  const finial = part(SUMMIT_FLAG_GEO.finial, 0xf6c543, { outline: 0.015, emissive: 0x4b3204 });
+  finial.position.y = 3.22;
+  group.add(plinth, collar, pole, finial);
+  // Sculpted flowing pennant with gold hoist trim so it reads crisp and draped against the summit sun glow.
+  const flag = new THREE.Group();
+  flag.name = 'summitFlagPivot';
+  flag.position.set(0.05, 3.08, 0);
+  const sleeve = part(SUMMIT_FLAG_GEO.sleeve, 0xa81f2c, { outline: 0.012, castShadow: false });
+  sleeve.position.set(0, -0.45, 0);
+  const cloth = part(SUMMIT_FLAG_GEO.cloth, 0xd93240, { outline: 0.016, castShadow: false });
+  const stripe = part(SUMMIT_FLAG_GEO.stripe, 0xffd166, { outline: 0.008, castShadow: false });
+  stripe.position.set(0.46, -0.44, 0);
   stripe.rotation.z = -0.12;
   flag.add(sleeve, cloth, stripe);
   group.add(flag);

@@ -144,6 +144,12 @@ export const LINES = {
   hotFoot: ['HOT HOT HOT!!', 'OW!! MY BOOTS!!', 'SPICY FLOOR!!', 'TOASTY TOES!!'],
   /** Snapped out of a Solar Prism sunbathing trance by an Eclipse shadow. */
   solarShade: ['aww shade :(', 'my tan!!', 'who turned off sun'],
+  /** Comedic barks when a shimmering desert Mirage pops right in front of Gary. */
+  miragePop: ['hey my pool!!', 'where beach go??', 'fake sand!!', 'ooh sparkly air!!'],
+  /** Comedic barks when Gary wanders under the Colossal Hourglass sand cascade. */
+  hourglassSand: ['ooh giant sandbox!!', 'sandy beanie!!', 'big clock shower!!'],
+  /** Comedic barks when a Temple Reflecting Mirror aligns into a glowing Sun-Crystal. */
+  mirrorLock: ['ooh shiny mirror!!', 'LASER SHOW!!', 'cool light trick!!'],
   /** Passing cleanly overhead past a hazard during a fast glide or flight. */
   passBy: ['hi down there!!', 'bye!! busy!!', 'wheee excuuuuse me!!', 'later!!'],
   /** Non-obsessive incoming alert when a previously deflected projectile truly returns. */

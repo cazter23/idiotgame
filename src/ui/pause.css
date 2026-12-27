@@ -60,6 +60,7 @@
 }
 .pause-menu.show { display: grid; animation: menu-backdrop-in 420ms ease-out backwards; }
 .menu-title .pause-menu {
+  user-select: none;
   background: transparent;
   -webkit-backdrop-filter: none;
   backdrop-filter: none;

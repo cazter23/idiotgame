@@ -1,6 +1,7 @@
 import type { GarySkinId } from './citations';
 
 export type HatIconKind =
+  | 'marmot'
   | 'beanie'
   | 'bucket'
   | 'veil'
@@ -32,6 +33,10 @@ export const GARY_SKIN_META: Record<GarySkinId, GarySkinMeta> = {
   classic: {
     hatIcon: 'beanie',
     swatch: { hat: '#e0473c', shirt: '#f2b134', shorts: '#3b6bb5', accent: '#d9952a' },
+  },
+  marmot: {
+    hatIcon: 'marmot',
+    swatch: { hat: '#b76233', shirt: '#db8840', shorts: '#703e33', accent: '#813c23' },
   },
   tourist: {
     hatIcon: 'bucket',

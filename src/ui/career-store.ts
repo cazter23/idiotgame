@@ -2,6 +2,8 @@ import { COLLECTIONS, EQUIPMENT, pieceOwned, wornSet, type CosmeticSet } from '.
 import {
   BOULDER_SKINS,
   CITATIONS,
+  INCIDENT_IDS,
+  type Incident,
   DIVINE_FX_THEMES,
   EARTH_SKINS,
   GARY_SKINS,
@@ -442,6 +444,19 @@ export class CareerStore {
       goldStars: Math.max(this.current.goldStars, 999),
       lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
     });
+  }
+
+  recordIncident(id: Incident) {
+    const state = this.current;
+    if (state.incidents.includes(id)) return false;
+    const incidents = [...state.incidents, id];
+    const reward = incidents.length === INCIDENT_IDS.length && !state.ownedSkins.includes('marmot');
+    this.commit({
+      ...state, incidents,
+      ownedSkins: reward ? [...state.ownedSkins, 'marmot'] : state.ownedSkins,
+      unseenSkins: reward ? [...state.unseenSkins, 'marmot'] : state.unseenSkins,
+    });
+    return reward;
   }
 
   reset() {

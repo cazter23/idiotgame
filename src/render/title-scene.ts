@@ -1,3 +1,5 @@
+import { TitleProps } from './title-props';
+import { TitleAntics } from './title-antics';
 import * as THREE from 'three';
 import type {
   BoulderSkinId,
@@ -432,10 +434,29 @@ export class TitleScene {
   private ownedTextures = new Set<THREE.Texture>();
   private retainedGeometries = new Set<THREE.BufferGeometry>();
   private sky = new THREE.Group();
+  private props: TitleProps;
+  private movingCloud: THREE.Group | null = null;
+  private rewind = false;
+  private lastPose: GaryPokeKind = 'spin';
+  readonly antics = new TitleAntics();
+  private sunFace = new THREE.Group();
+  private shades = new THREE.Group();
+  private brows = new THREE.Group();
+  private orbit = new THREE.Group();
+  private borrowedHat = new THREE.Group();
+  private sunCover = 0;
   private sun = new THREE.Group();
   private peak = mountain(0x85bce7, 0x5895d1, this.ownedMaterials);
   private clouds: THREE.Group[] = [];
   private gary = makeGary();
+  private lockerSmile = new THREE.Mesh(
+    new THREE.TubeGeometry(new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(-0.063, 0.116, 0.231),
+      new THREE.Vector3(0, 0.065, 0.23),
+      new THREE.Vector3(0.063, 0.116, 0.231),
+    ), 12, 0.009, 6),
+    this.gary.mouth.material,
+  );
   private skinId: GarySkinId = 'classic';
   private powerFxId: PowerFxId = 'classic';
   private previewShrineId: ShrineMonumentId | null = null;
@@ -505,6 +526,7 @@ export class TitleScene {
 
   constructor() {
     const { scene, camera, sky, stage, sun, gary, friend } = this;
+    this.props = new TitleProps(stage, sky, this.ownedMaterials, this.retainedGeometries);
     this.ownedMaterials.add(this.backdrop.material as THREE.Material);
     scene.add(camera, stage, new THREE.HemisphereLight(0xfff9f0, 0xc7d6ff, 1.68));
     const key = place(scene, new THREE.DirectionalLight(0xffedcf, 2.12), 4, 7, 3);
@@ -553,6 +575,32 @@ export class TitleScene {
       });
       this.ownedMaterials.add(glow);
       place(sun, new THREE.Mesh(new THREE.CircleGeometry(0.26 + i * 0.03, 48), glow), 0, 0, -0.1);
+    }
+    const sunInk = new THREE.MeshBasicMaterial({ color: 0x302237 });
+    const shine = new THREE.MeshBasicMaterial({ color: 0xbdf6ff });
+    this.ownedMaterials.add(sunInk);
+    this.ownedMaterials.add(shine);
+    sun.add(this.sunFace);
+    this.sunFace.add(this.brows, this.shades);
+    for (const side of [-1, 1]) {
+      place(this.sunFace, new THREE.Mesh(new THREE.SphereGeometry(0.027), sunInk), side * 0.09, 0.02, 0.25);
+      place(this.brows, new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.024, 0.02), sunInk),
+        side * 0.09, 0.09, 0.26).rotation.z = side * 0.4;
+      place(this.shades, new THREE.Mesh(new THREE.CircleGeometry(0.097, 18), sunInk),
+        side * 0.108, 0.01, 0.29).scale.y = 0.81;
+      place(this.shades, new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.074, 0.01), shine),
+        side * 0.108 - 0.03, 0.023, 0.30).rotation.z = -0.55;
+    }
+    place(this.shades, new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.032, 0.02), sunInk), 0, 0.056, 0.29);
+    place(this.sunFace, new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.013, 6, 16, Math.PI), sunInk),
+      0, -0.065, 0.258).rotation.z = Math.PI;
+    const amber = new THREE.MeshBasicMaterial({ color: 0xffa000 });
+    this.ownedMaterials.add(amber);
+    stage.add(this.orbit, this.borrowedHat);
+    for (let i = 0; i < 4; i++) {
+      const angle = i * Math.PI / 2;
+      place(this.orbit, new THREE.Mesh(STAGE_SPARKLE_GEO, amber),
+        Math.cos(angle) * 0.57, 0.055 * (i % 2), Math.sin(angle) * 0.57);
     }
     sun.add(new THREE.Mesh(new THREE.SphereGeometry(0.26, 32, 24), gold));
     for (let i = 0; i < 14; i++) {
@@ -786,15 +834,25 @@ export class TitleScene {
     gary.body.rotation.y = 1.22;
     gary.hipL.rotation.x = 0.33;
     gary.hipR.rotation.x = -0.32;
-    gary.teeth.visible = true;
+    gary.head.add(this.lockerSmile);
+    this.setGaryExpression();
     gary.mouth.scale.y = 0.94;
     gary.pupilL.position.y += 0.016;
     gary.pupilR.position.y += 0.016;
   }
 
+  private setGaryExpression() {
+    this.lockerSmile.visible = this.wardrobePreviewActive;
+    this.gary.mouth.visible = this.gary.teeth.visible = !this.wardrobePreviewActive;
+  }
+
   setSkin(skinId: GarySkinId, celebrate = false, pennant?: number) {
     if (skinId === this.skinId && pennant === this.pennant) return;
+    if (this.antics.stolen) this.antics.returnHat();
+    this.borrowedHat.clear();
     this.pennant = pennant;
+    this.antics.trick = null;
+    this.antics.hatBackwards = false;
     this.stage.remove(this.gary.root);
     this.gary = makeGary(skinId, pennant);
     this.skinId = skinId;
@@ -811,21 +869,32 @@ export class TitleScene {
   }
 
   setReducedMotion(reducedMotion: boolean) {
+    if (reducedMotion && !this.reducedMotion) {
+      this.antics.switchMenu();
+      this.antics.returnHat();
+      this.sunCover = 0;
+    }
     this.reducedMotion = reducedMotion;
   }
 
   /** Frames Gary in the open right half while the title Wardrobe clipboard is docked left. */
   setShowcase(yaw: number, tint: string) {
+    if (yaw !== this.previewYaw && this.wardrobePreviewActive && !this.reducedMotion) this.antics.turn(yaw - this.previewYaw);
     this.previewYaw = yaw;
     this.lightRing.color.set(tint);
     this.backdropTint.color.set(tint).lerp(new THREE.Color(0xfff8eb), 0.48);
   }
 
   setWardrobePreview(active: boolean) {
+    if (this.wardrobePreviewActive !== active) {
+      this.antics.switchMenu();
+      this.garyPoke = this.sunPoke = this.sunCover = 0;
+    }
     this.showroom.visible = active;
     this.tent.visible = this.camp.visible = this.friend.root.visible = !active;
     if (!active) this.previewYaw = 0;
     this.wardrobePreviewActive = active;
+    this.setGaryExpression();
   }
 
   private emitStageSparkles(
@@ -881,9 +950,22 @@ export class TitleScene {
     if (this.reducedMotion) {
       this.lockerNod = 1;
     } else {
+      this.antics.trick = null;
+      this.rewind = false;
+      this.antics.pose();
+      if (this.antics.flex) {
+        this.garyPoke = 0;
+        return this.garyBubbleAnchor();
+      }
+      if (this.pennant !== undefined) {
+        this.garyPoke = 0;
+        this.antics.play('set', 'the whole outfit!!');
+        this.emitStageSparkles(12, [this.pennant, 0xffefae]);
+        return this.garyBubbleAnchor();
+      }
       const reaction = GARY_POKE_KINDS[this.garyPokeIndex];
       this.garyPokeIndex = (this.garyPokeIndex + 1) % GARY_POKE_KINDS.length;
-      this.garyPokeKind = reaction;
+      this.lastPose = this.garyPokeKind = reaction;
       this.garyPoke = 1;
     }
     return this.garyBubbleAnchor();
@@ -1093,6 +1175,7 @@ export class TitleScene {
     if (!fireDemo) return;
     this.hideShelfPreviews();
     if (this.reducedMotion) return;
+    if (this.wardrobePreviewActive) this.antics.play('wind', 'hold on hat!!');
     const recipe = getPowerFxRecipe(id);
     const anchor = this.garyBubbleAnchor();
     const ndcX = Math.max(-0.9, Math.min(0.9, (anchor.screenX - 0.14) * 2 - 1));
@@ -1117,6 +1200,7 @@ export class TitleScene {
     entry.holder.visible = true;
     entry.holder.position.set(SHELF_X, 0, SHELF_Z);
     entry.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
+    if (triggerAnim && !this.reducedMotion) this.antics.play('pillar', 'i got taller!!');
     this.earthRiseElapsed = triggerAnim && !this.reducedMotion ? 0 : EARTH_RISE_SECONDS;
     entry.holder.position.y = this.reducedMotion || this.earthRiseElapsed >= EARTH_RISE_SECONDS
       ? 0
@@ -1142,6 +1226,7 @@ export class TitleScene {
     entry.holder.visible = true;
     entry.holder.position.set(SHELF_X, BOULDER_SHELF_Y, SHELF_Z);
     entry.holder.rotation.set(0, 0, 0);
+    if (triggerAnim && !this.reducedMotion) this.antics.play('pebble', 'tiny mountain!!');
     this.boulderAnimElapsed = triggerAnim && !this.reducedMotion
       ? 0
       : BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS;
@@ -1183,6 +1268,13 @@ export class TitleScene {
       return;
     }
     this.chronoPreview.setChronoSkin(id);
+    if (triggerAnim && !this.reducedMotion) {
+      this.antics.trick = null;
+      this.garyPokeKind = this.lastPose;
+      this.rewind = true;
+      this.garyPoke = 1;
+      this.antics.line = 'yesterday again!!';
+    }
     this.chronoElapsed = triggerAnim && !this.reducedMotion ? 0 : Infinity;
     this.chronoDemo = {
       id: 0, x: 0, y: 0, radius: UNIT * 0.72,
@@ -1280,6 +1372,7 @@ export class TitleScene {
     this.scene.traverse((obj) => {
       const mesh = obj as THREE.Mesh;
       if (!mesh.isMesh) return;
+      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
       if (mesh.geometry && !this.retainedGeometries.has(mesh.geometry)) geometries.add(mesh.geometry);
     });
     for (const geometry of geometries) geometry.dispose();
@@ -1318,6 +1411,10 @@ export class TitleScene {
 
   /** Aims Gary's and the marmot's gaze at normalized device coordinates in [-1, 1] (y up). */
   setPointer(nx: number, ny: number) {
+    if (!this.wardrobePreviewActive && !this.reducedMotion) {
+      const head = this.gary.head.localToWorld(scratchCursor.set(0, 0.2, 0)).project(this.camera);
+      this.antics.orbit((nx - head.x) * this.camera.right, (ny - head.y) * this.camera.top);
+    }
     this.targetPointerX = Math.max(-1, Math.min(1, nx));
     this.targetPointerY = Math.max(-1, Math.min(1, ny));
     this.pointerActive = true;
@@ -1353,6 +1450,13 @@ export class TitleScene {
     return out;
   }
 
+  takeQuip() {
+    const line = this.antics.line;
+    if (!line) return;
+    this.antics.line = '';
+    return { line, ...this.garyBubbleAnchor() };
+  }
+
   private garyBubbleAnchor() {
     const camera = this.camera;
     camera.updateMatrixWorld();
@@ -1364,6 +1468,26 @@ export class TitleScene {
       screenX: Math.min(1, Math.max(0, ndc.x * 0.5 + 0.5)),
       screenY: Math.min(1, Math.max(0, 1 - (ndc.y * 0.5 + 0.5) - 0.14)),
     };
+  }
+
+  beginCloudDrag(x: number, y: number) {
+    if (this.wardrobePreviewActive || this.reducedMotion) return false;
+    this.movingCloud = this.clouds.find(cloud => {
+      const point = cloud.getWorldPosition(scratchCursor).project(this.camera);
+      return Math.abs(point.x - x) < 0.15 && Math.abs(point.y - y) < 0.09;
+    }) ?? null;
+    return !!this.movingCloud;
+  }
+
+  moveCloud(x: number, y: number) {
+    if (!this.movingCloud) return;
+    this.movingCloud.position.set(x * this.camera.right / this.sky.scale.x, y * 2.5, this.movingCloud.position.z);
+    if (Math.hypot(x - 0.74, y - 0.736) < 0.16 && this.antics.trick !== 'eclipse')
+      this.antics.play('eclipse', 'i broke daytime', 5);
+  }
+
+  releaseCloud() {
+    this.movingCloud = null;
   }
 
   /** Hit-tests Gary, the marmot and the sun; Gary cycles through beanie, teeter and spin reactions. */
@@ -1379,22 +1503,52 @@ export class TitleScene {
       point.y += lift;
       return point.project(camera);
     };
+    if (this.wardrobePreviewActive && !this.reducedMotion) {
+      const zones = [
+        ['hat', this.gary.hat, 0.14, 0.42],
+        ['boot', this.gary.bootL, 0, 0.24],
+        ['boot', this.gary.bootR, 0, 0.24],
+        ['belly', this.gary.torso, 0.21, 0.39],
+      ] as const;
+      for (const [zone, part, lift, radius] of zones) {
+        const point = anchor(part, lift * this.stage.scale.x);
+        const distance = Math.hypot((point.x - ndcX) * this.camera.right, (point.y - ndcY) * this.camera.top);
+        if (distance > radius * this.stage.scale.x || (zone === 'hat' && this.antics.stolen)) continue;
+        this.garyPoke = 0;
+        this.antics.lockerTap(zone);
+        if (!this.antics.trick) this.lockerNod = 1;
+        return { target: 'gary', ...this.garyBubbleAnchor() };
+      }
+    }
     const anchors = [
       { target: 'gary' as const, point: anchor(this.gary.root, 0.7) },
       { target: 'marmot' as const, point: anchor(this.friend.root, 0.45) },
+      ...(this.antics.stolen ? [{ target: 'marmot' as const, point: anchor(this.borrowedHat, 0.06) }] : []),
       { target: 'sun' as const, point: anchor(this.sun, 0) },
-    ].map(({ target, point }) => ({ target, ndcX: point.x, ndcY: point.y }));
+    ].filter(({ target }) => target !== 'marmot' || this.friend.root.visible)
+      .map(({ target, point }) => ({ target, ndcX: point.x, ndcY: point.y }));
     const target = pickTitlePokeTarget(anchors, ndcX, ndcY);
     if (!target) return null;
+    if (!this.wardrobePreviewActive && !this.reducedMotion && target !== 'sun')
+      this.antics.landmark(target === 'gary' ? 'G' : 'M');
     const match = anchors.find((entry) => entry.target === target)!;
     let garyReaction: GaryPokeKind | undefined;
     if (target === 'gary') {
+      this.rewind = false;
       garyReaction = GARY_POKE_KINDS[this.garyPokeIndex];
       this.garyPokeIndex = (this.garyPokeIndex + 1) % GARY_POKE_KINDS.length;
       this.garyPokeKind = garyReaction;
       this.garyPoke = 1;
-    } else if (target === 'marmot') this.marmotPoke = 1;
-    else this.sunPoke = 1;
+    } else if (target === 'marmot') {
+      this.marmotPoke = 1;
+      if (this.antics.stolen) {
+        this.antics.returnHat();
+        this.antics.line = 'my hat came home!!';
+      }
+    } else {
+      this.sunPoke = 1;
+      if (!this.wardrobePreviewActive && !this.reducedMotion) this.antics.sun();
+    }
     const screenX = Math.min(1, Math.max(0, match.ndcX * 0.5 + 0.5));
     const screenY = Math.min(1, Math.max(0, 1 - (match.ndcY * 0.5 + 0.5) - 0.14));
     return garyReaction ? { target, screenX, screenY, garyReaction } : { target, screenX, screenY };
@@ -1409,7 +1563,12 @@ export class TitleScene {
     this.windX = Math.max(-WIND_LIMIT, Math.min(WIND_LIMIT, this.windX + ux * push));
     this.windY = Math.max(-WIND_LIMIT, Math.min(WIND_LIMIT, this.windY + uy * push));
 
+    if (!this.wardrobePreviewActive && !this.reducedMotion && push >= 0.35) this.antics.gust(uy);
     const start = this.worldAtNdc(ndcX, ndcY, 1.4, new THREE.Vector3());
+    if (!this.wardrobePreviewActive && !this.antics.stolen && ux > 0.55 && strength > 0.28) {
+      const head = this.gary.head.getWorldPosition(new THREE.Vector3()).project(this.camera);
+      if (Math.abs(ndcX - head.x) < 0.17 && Math.abs(ndcY - head.y) < 0.26) this.antics.steal();
+    }
     const baseAngle = Math.atan2(uy, ux);
     const perpX = -uy,
       perpY = ux;
@@ -1450,13 +1609,20 @@ export class TitleScene {
     return this.garyBubbleAnchor();
   }
 
-  render(renderer: THREE.WebGLRenderer, dt: number) {
+  render(renderer: THREE.WebGLRenderer, dt: number, idleDt = dt) {
     if (this.disposed) return;
     const { camera, sky, stage, sun, gary: g, friend: f, tent } = this;
     const canvas = renderer.domElement;
     const aspect = canvas.width / canvas.height;
     const h = Math.max(5, 7.45 / aspect),
       w = h * aspect;
+    const a = this.antics;
+    if (!this.reducedMotion) a.tick(idleDt, this.wardrobePreviewActive, this.previewYaw, this.skinId === 'tourist');
+    const ease = THREE.MathUtils.smoothstep;
+    const trick = a.trick;
+    const p = a.progress;
+    const env = ease(p, 0, 0.2) * (1 - ease(p, 0.8, 1));
+    const eclipse = trick === 'eclipse' ? env : 0;
     this.time += dt;
     const t = this.time;
 
@@ -1474,6 +1640,7 @@ export class TitleScene {
       this.marmotGazeWeight += (this.gazeWeight - this.marmotGazeWeight) * marmotEase;
 
       this.garyPoke = Math.max(0, this.garyPoke - dt / GARY_POKE_SECONDS);
+      if (!this.garyPoke) this.rewind = false;
       this.lockerNod = Math.max(0, this.lockerNod - dt / LOCKER_NOD_SECONDS);
       const pokeDecay = dt / POKE_SECONDS;
       this.marmotPoke = Math.max(0, this.marmotPoke - pokeDecay);
@@ -1733,13 +1900,22 @@ export class TitleScene {
     const sunP = this.sunPoke > 0 ? 1 - this.sunPoke : 0;
     sun.scale.setScalar(1 + Math.sin(sunP * Math.PI) * 0.16);
     sun.rotation.z = t * 0.05 + sunP * sunP * (3 - 2 * sunP) * Math.PI * 2;
+    this.sunFace.visible = a.sunTaps > 0;
+    this.sunFace.rotation.z = -sun.rotation.z;
+    this.brows.visible = a.sunTaps >= 3 && a.sunTaps < 5;
+    this.shades.visible = a.sunTaps >= 5;
+    this.sunCover = THREE.MathUtils.damp(this.sunCover, a.sunTaps >= 10 ? 1 : 0, 4, dt);
+    sun.scale.multiplyScalar(1 - ease(this.sunCover, 0.83, 1) * 0.99);
     this.peak.position.set(5 * aspect * 0.37, 1.46, -37);
     this.peak.scale.set(4.4, 4.85, 3);
     this.clouds.forEach((cloud, i) => {
+      if (cloud === this.movingCloud) return;
+      cloud.position.y = [1.84, 1.46, -0.55, -1.72, -0.9][i];
       cloud.position.x =
         5 * aspect * [-0.01, -0.46, 0.46, 0.39, -0.29][i] +
         0.48 * Math.sin(t * 0.14 + i) +
         this.cloudOffset;
+      if (i === 0) cloud.position.x = THREE.MathUtils.lerp(cloud.position.x, sun.position.x, Math.max(this.sunCover, eclipse));
     });
 
     // Cursor sparkle: unprojected from the smoothed pointer onto a near world plane.
@@ -1774,7 +1950,8 @@ export class TitleScene {
     const marmotPokeActive = this.marmotPoke > 0;
     const marmotP = marmotPokeActive ? 1 - this.marmotPoke : 0;
     const marmotEnvelope = marmotPokeActive ? Math.sin(marmotP * Math.PI) : 0;
-    const garyTracking = garyPokeActive || gustActive ? 0 : this.gazeWeight;
+    const dressing = this.wardrobePreviewActive;
+    const garyTracking = dressing || garyPokeActive || gustActive ? 0 : this.gazeWeight;
     const marmotTracking = marmotPokeActive || garyPokeActive || gustActive ? 0 : this.marmotGazeWeight;
 
     // Cursor angle relative to Gary's head, plus the marmot's delayed copy of it.
@@ -1835,6 +2012,27 @@ export class TitleScene {
     let eyeY = blink;
     let marmotAlarm = 0;
 
+    // Start the Locker from a planted stance so reactions and turns layer over it.
+    if (dressing) {
+      const breath = this.reducedMotion ? 0 : Math.sin(t * 2.2);
+      rootY = 0.385;
+      bodyY = 0.32 + this.previewYaw;
+      torsoX = 0.045 + 0.016 * breath;
+      torsoZ = -0.025;
+      headX = 0.055 - 0.028 * breath;
+      headY = -0.16;
+      headZ = 0.05;
+      hatX = 0;
+      shoulderLX = 0.04 + 0.025 * breath;
+      shoulderRX = -0.05 - 0.025 * breath;
+      shoulderLZ = -0.23;
+      shoulderRZ = 0.22;
+      elbowLX = -0.27;
+      elbowRX = -0.2;
+      hipLX = 0.08;
+      hipRX = -0.08;
+    }
+
     if (garyTracking > 0) {
       const weight = garyTracking;
       headX += -0.62 * garyAimY * weight;
@@ -1849,7 +2047,7 @@ export class TitleScene {
     }
 
     if (garyPokeActive) {
-      const p = Math.max(0, Math.min(1, 1 - this.garyPoke));
+      const p = this.rewind ? this.garyPoke : Math.max(0, Math.min(1, 1 - this.garyPoke));
       if (this.garyPokeKind === 'beanie') {
         const arcEnd = 0.72;
         if (p < arcEnd) {
@@ -1949,27 +2147,170 @@ export class TitleScene {
       }
     }
 
-    const dressing = this.wardrobePreviewActive;
+    const sit = dressing ? 0 : ease(a.idle, 60, 61);
+    const asleep = dressing ? 0 : ease(a.idle, 120, 121);
+    const flex = ease(a.flex, 0, 0.4) * ease(2.2 - a.flex, 0, 0.3);
+    const dizzy = ease(a.dizzy, 0, 0.6);
+    if (dressing) {
+      const peek = ease(a.backwards, 1.3, 2.2);
+      headY -= peek * 1.48;
+      bodyY -= peek * 0.69;
+      headZ += 0.18 * peek;
+      const shake = Math.sin(t * 32) * 0.065;
+      shoulderLZ -= flex * (1.53 + shake);
+      shoulderRZ += flex * (1.53 - shake);
+      headX -= 0.25 * flex;
+      rootX += 0.18 * dizzy * Math.sin(t * 6);
+      torsoZ += 0.32 * dizzy * Math.sin(t * 6 + 1);
+      headZ += 0.27 * dizzy * Math.cos(t * 8);
+      shoulderLZ -= dizzy;
+      shoulderRZ += dizzy;
+    } else {
+      const scratch = ease(a.idle, 15, 15.4) - ease(a.idle, 17, 17.4);
+      const wave = ease(a.idle, 30, 30.4) - ease(a.idle, 33, 33.4);
+      const read = ease(a.reading, 0, 0.45);
+      const lookUp = ease(a.reading, 1.9, 2.35);
+      const lower = Math.max(sit, read, this.sunCover, a.stolen ? 1 : 0, wave, scratch);
+      const relax = (angle: number, target = 0) => THREE.MathUtils.lerp(angle, target, lower);
+      const stare = a.stolen ? 1 - Math.max(read, sit, wave, scratch, this.sunCover) : 0;
+      bodyY = relax(bodyY, 0.18 + 0.86 * stare);
+      torsoX = relax(torsoX, 0.04);
+      headX = relax(headX, 0.1 - lookUp * 0.7 + asleep * 0.41 + 0.5 * stare);
+      headY = relax(headY, -0.18 - lookUp * 0.94);
+      shoulderLX = relax(shoulderLX, -0.3 - scratch * 2.2);
+      shoulderRX = relax(shoulderRX, -0.3);
+      shoulderLZ = relax(shoulderLZ, -0.19 + scratch * 0.16 * Math.sin(t * 13));
+      shoulderRZ = relax(shoulderRZ, 0.19 + wave * (2.25 + 0.42 * Math.sin(t * 9)));
+      elbowLX -= scratch * 1.15;
+      rootX += sit * 0.36;
+      rootY -= sit * 0.27;
+      hipLX -= sit * 1.75;
+      hipRX -= sit * 1.2;
+      torsoZ -= asleep * (0.28 + Math.sin(t * 2) * 0.025);
+      eyeY *= 1 - asleep * 0.97;
+    }
+
+    let hatTurn = a.hatBackwards ? Math.PI : 0;
+    let hatScale = 1;
+    let hatOffset = 0;
+    let knee = 0;
+    const clasp = trick === 'handshake' ? env : 0;
+    if (trick === 'tickle') {
+      torsoX += 0.66 * env;
+      headX -= 0.5 * env;
+      torsoZ += 0.15 * Math.sin(t * 20) * env;
+      shoulderLZ += 0.65 * env;
+      shoulderRZ -= 0.65 * env;
+      elbowLX = elbowRX = -1.5 * env;
+      eyeY *= 1 - 0.94 * env;
+    } else if (trick === 'inspect') {
+      const lift = Math.sin(p * Math.PI * 2) ** 2;
+      hatOffset = env * 0.49;
+      hatY += 0.56 * lift - 0.47 * env;
+      hatTurn += Math.PI * ease(p, 0.3, 0.7);
+      headX += 0.43 * env;
+      shoulderLX = shoulderRX = -1.32 * env - lift;
+      shoulderLZ += 0.38 * env;
+      shoulderRZ -= 0.38 * env;
+    } else if (trick === 'boot') {
+      hipRX -= 1.85 * env;
+      headX += 0.82 * env;
+      torsoZ += env * (0.2 + Math.sin(t * 12) * 0.21);
+      shoulderLZ -= 1.37 * env;
+      shoulderRZ += 1.18 * env;
+    } else if (trick === 'practice' || trick === 'set') {
+      const theme = trick === 'practice' ? 'practice' : this.skinId;
+      const heroic = theme === 'safety' || theme === 'deity';
+      torsoZ += env * (heroic ? -0.12 : 0.23);
+      bodyY += env * (theme === 'tourist' ? -0.82 : 0.35);
+      headY -= env * 0.48;
+      headX -= 0.23 * env;
+      shoulderLX -= env * (theme === 'safety' ? 2.88 : 0.4);
+      shoulderLZ -= env * (theme === 'deity' ? 2.13 : 0.61);
+      shoulderRZ += env * (theme === 'beekeeper' ? 1.26 + 0.35 * Math.sin(t * 22) : 2.13);
+      elbowRX -= env * (heroic ? 0.2 : 1.1);
+      elbowLX -= 1.12 * env;
+      if (theme === 'tinfoil') rootY += env * (0.22 + 0.06 * Math.sin(t * 4));
+    } else if (trick === 'selfie') {
+      shoulderRX -= 2.14 * env;
+      shoulderRZ += 0.67 * env;
+      headY += 0.98 * env;
+      headX -= 0.28 * env;
+      if (p > 0.6 && p - idleDt / 3 <= 0.6) this.emitStageSparkles(6, [0xffffff], { x: 0.62, y: 1.8 });
+    } else if (trick === 'pockets') {
+      headX += 0.75 * env;
+      headY -= 0.43 * env;
+      elbowLX -= ease(p, 0.23, 0.49) * 1.67 * env;
+      shoulderRX += 0.23 * env;
+    } else if (trick === 'wind') {
+      hatY += 0.3 * env;
+      hatZ += 2 * Math.PI * p;
+      headX -= 0.43 * env;
+    } else if (trick === 'pebble') {
+      headX += 0.5 * Math.exp(-(((p - 0.42) / 0.07) ** 2));
+    } else if (trick === 'pillar') {
+      rootY += 0.29 * env;
+      shoulderLZ -= env;
+      shoulderRZ += env;
+      headX += 0.68 * env;
+    } else if (trick === 'mismatch') {
+      torsoZ += env * Math.sin(t * 12) * 0.18;
+      shoulderLZ -= 1.24 * env;
+      shoulderRZ += 1.24 * env;
+    } else if (trick === 'handshake') {
+      const shake = Math.sin(p * Math.PI * 10);
+      bodyY = 1.4;
+      rootX += 0.31 * env;
+      torsoX += env * 0.41;
+      headX = 0.09;
+      shoulderRX = -1.18 + shake * 0.46;
+      shoulderLX = -0.45 - ease(p, 0.63, 0.77) * 2.1;
+      elbowRX = -0.24;
+      rootY += 0.13 * Math.sin(Math.PI * ease(p, 0.62, 0.91));
+    } else if (trick === 'fall' || trick === 'prayer' || trick === 'eclipse') {
+      const pray = trick === 'prayer';
+      bodyY = 0.2;
+      headX = pray ? -0.55 : -0.2;
+      torsoX = 0.04;
+      shoulderLX = shoulderRX = pray ? -0.7 : -0.3;
+      shoulderLZ = pray ? 0.4 : -1.13;
+      shoulderRZ = -shoulderLZ;
+      elbowLX = elbowRX = pray ? -1.59 : -0.3;
+      if (trick !== 'eclipse') rootY -= env * 0.24;
+      if (pray) knee = 1.57 * env;
+      if (trick === 'fall') {
+        hipLX = hipRX = -1.44 * env;
+        headZ = Math.sin(t * 9) * 0.33 * env;
+      }
+    } else if (trick === 'fly') {
+      const parachute = ease(p, 0.29, 0.38) * (1 - ease(p, 0.85, 0.96));
+      rootY += (h + 0.5) * (ease(p, 0, 0.25) - ease(p, 0.31, 0.94));
+      rootX += 0.28 * Math.sin(t * 4) * parachute;
+      bodyY = 0.12;
+      headX = torsoX = 0;
+      shoulderLX = shoulderRX = -2.85;
+      shoulderLZ = -0.35;
+      shoulderRZ = 0.35;
+      hatY += parachute * 0.55;
+      hatScale += parachute * 1.25;
+    }
+
     const magnification = dressing ? (shelfInUse || this.chronoDemo ? 1.12 : 1.28) : 1;
     g.root.scale.setScalar(magnification);
     g.root.position.set(rootX + (dressing && !shelfInUse && !this.chronoDemo ? -0.18 : 0), rootY * magnification, 0);
-    if (dressing) {
-      bodyY += this.previewYaw - 0.62;
-      headX = headX * 0.36 + 0.1;
-      shoulderLX += 0.78;
-      shoulderRX += 0.78;
-    }
     g.body.rotation.set(bodyX, bodyY, 0);
     g.torso.rotation.set(torsoX, 0, torsoZ);
     g.head.rotation.set(headX, headY, headZ);
-    g.hat.position.y = hatY;
-    g.hat.rotation.set(hatX, 0, hatZ);
+    g.kneeL.rotation.x = g.kneeR.rotation.x = knee;
+    g.hat.position.set(trick === 'wind' ? 0.69 * env : 0, hatY, hatOffset);
+    g.hat.scale.setScalar(hatScale);
+    g.hat.rotation.set(hatX, hatTurn, hatZ);
     g.shoulderL.rotation.set(shoulderLX, 0, shoulderLZ);
     g.shoulderR.rotation.set(shoulderRX, 0, shoulderRZ);
-    g.elbowL.rotation.set(elbowLX, 0, 0);
-    g.elbowR.rotation.set(elbowRX, 0, 0);
-    g.hipL.rotation.set(hipLX, 0, 0);
-    g.hipR.rotation.set(hipRX, 0, 0);
+    g.elbowL.rotation.set(elbowLX, 0, -1.62 * flex);
+    g.elbowR.rotation.set(elbowRX, 0, 1.62 * flex);
+    g.hipL.rotation.set(hipLX, 0, dressing ? -0.11 : 0);
+    g.hipR.rotation.set(hipRX, 0, dressing ? 0.11 : 0);
     g.eyeL.scale.x = g.eyeR.scale.x = eyeX;
     g.eyeL.scale.y = g.eyeR.scale.y = g.pupilL.scale.y = g.pupilR.scale.y = eyeY;
     g.pupilL.scale.x = g.pupilR.scale.x = 1;
@@ -2009,10 +2350,61 @@ export class TitleScene {
     }
     if (gustActive) fRootZ = -this.windX * 0.24;
 
-    f.root.position.set(1, fRootY, -0.09);
+    const guest = dressing && (a.photobomb > 0 || a.stolen);
+    f.root.visible = !dressing || guest;
+    f.root.rotation.y = guest || a.stolen ? -0.32 : 1.23;
+    if (guest || a.stolen) {
+      fHeadX = guest ? headX : -0.15;
+      fHeadY = guest ? headY * 0.5 : 0;
+      const reach = a.idle >= 300 && !dressing;
+      if (reach) {
+        f.root.rotation.y = 1.12;
+        fHeadX = -0.67;
+      }
+      fArmX[0] = guest ? shoulderLX : reach ? -2.16 : -0.3;
+      fArmX[1] = guest ? shoulderRX : reach ? -2.52 : -0.3;
+      fArmZ[0] = guest ? shoulderLZ : reach ? -0.09 : -0.55;
+      fArmZ[1] = guest ? shoulderRZ : reach ? 0.09 : 0.55;
+      if (guest) fRootZ += torsoZ;
+    }
+    if (clasp) {
+      f.root.rotation.y = -1.3;
+      fHeadY = 0;
+      fHeadX = -0.3;
+      fArmX[0] = -1.9 - Math.sin(p * Math.PI * 10) * 0.46;
+      fArmX[1] = -0.5 - 2 * ease(p, 0.78, 0.94);
+      fRootY += clasp * (0.28 + 0.1 * Math.sin(t * 11));
+    }
+    f.root.position.set(guest ? 0.76 + (a.stolen ? 0 : 1 - a.photobomb) * 2 : 1,
+      fRootY + (guest ? 0.1 : 0), guest ? 0.42 : -0.09);
     f.root.rotation.z = fRootZ;
     f.head.rotation.set(fHeadX, fHeadY, fHeadZ);
     f.arms.forEach((arm, i) => arm.rotation.set(fArmX[i], 0, fArmZ[i]));
+    this.orbit.visible = dizzy > 0;
+    if (dizzy) {
+      this.orbit.position.set(g.root.position.x, 2.02 * magnification, 0);
+      this.orbit.rotation.set(0.22, t * 5, 0.12);
+      this.orbit.scale.setScalar(dizzy);
+      for (const star of this.orbit.children) star.quaternion.copy(this.orbit.quaternion).invert();
+    }
+    g.hat.visible = !a.stolen;
+    this.borrowedHat.visible = a.stolen;
+    if (a.stolen) {
+      if (!this.borrowedHat.children.length) {
+        const hat = g.hat.clone();
+        hat.visible = true;
+        hat.position.set(0, 0, 0);
+        hat.rotation.set(0, 0, 0);
+        this.borrowedHat.add(hat);
+      }
+      const start = stage.worldToLocal(g.hat.getWorldPosition(scratchCursor));
+      const end = stage.worldToLocal(f.head.localToWorld(scratchMarmotCursor.set(0, 0.125, 0)));
+      this.borrowedHat.position.lerpVectors(start, end, a.flight);
+      this.borrowedHat.position.y += 0.75 * Math.sin(a.flight * Math.PI);
+      this.borrowedHat.rotation.set(fHeadX, f.root.rotation.y + fHeadY, fRootZ - 0.1 - Math.PI * 2 * a.flight);
+      this.borrowedHat.scale.setScalar(1 - a.flight * 0.32);
+    }
+    this.props.update(a, g, t, eclipse);
     renderer.render(this.scene, camera);
   }
 }

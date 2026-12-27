@@ -34,6 +34,11 @@ function star(cx: number, cy: number, outer: number, inner: number, fill: string
 export function renderSkinHatParts(hatIcon: HatIconKind, swatch: SkinSwatch): string {
   const { hat, shirt, shorts, accent } = swatch;
   switch (hatIcon) {
+    case 'marmot':
+      return `<g fill="${hat}"><circle cx="11" cy="14" r="6"/><circle cx="33" cy="14" r="6"/>
+        <path d="M7 30Q7 11 22 11T37 30Z"/><ellipse cx="22" cy="28" rx="11" ry="5" fill="#ffe3ae"/>
+        <path d="M18 31v5h8v-5m-4 0v5" fill="white"/>
+        <g fill="#312332"><circle cx="16" cy="21" r="1.6"/><circle cx="28" cy="21" r="1.6"/><ellipse cx="22" cy="26" rx="3" ry="2"/></g></g>`;
     case 'beanie':
       return (
         `<circle cx="22" cy="8.6" r="4.2" fill="${shirt}"/>` +

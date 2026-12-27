@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { blunder } from '../sim/levels/mt-blunder';
+import { mirage } from '../sim/levels/mt-mirage';
+import { sizzle } from '../sim/levels/mt-sizzle';
 import type { LevelVisualTheme } from '../sim/level';
 import type { MarmotGag } from '../sim/level';
 import type { Sim } from '../sim/sim';
@@ -133,6 +135,124 @@ const DESERT_COL_BASE_GEO = new THREE.BoxGeometry(0.84, 0.24, 0.84);
 const DESERT_COL_CAP_GEO = new THREE.BoxGeometry(0.76, 0.22, 0.76);
 const DESERT_ARCH_PILLAR_GEO = new THREE.BoxGeometry(0.34, 1.85, 0.38);
 const DESERT_ARCH_LINTEL_GEO = new THREE.BoxGeometry(1.75, 0.32, 0.44);
+const VOLC_TORCH_POLE_GEO = new THREE.CylinderGeometry(0.08, 0.11, 2.35, 6);
+const VOLC_TORCH_BOWL_GEO = new THREE.CylinderGeometry(0.28, 0.18, 0.34, 7);
+const VOLC_TORCH_FLAME_GEO = new THREE.ConeGeometry(0.2, 0.56, 6);
+const VOLC_TORCH_FOOT_GEO = new THREE.DodecahedronGeometry(0.45, 0);
+const TIMBER_FENCE_POST_GEO = new THREE.CylinderGeometry(0.075, 0.095, 1.15, 6);
+const TIMBER_FENCE_RAIL_GEO = new THREE.CylinderGeometry(0.055, 0.06, 1.85, 6);
+const TIMBER_LOG_GEO = new THREE.CylinderGeometry(0.16, 0.17, 1.25, 7);
+const TIMBER_LOG_CAP_GEO = new THREE.CylinderGeometry(0.135, 0.135, 1.27, 7);
+const MILEPOST_SHAFT_GEO = new THREE.BoxGeometry(0.14, 1.35, 0.14);
+const MILEPOST_BLAZE_GEO = new THREE.BoxGeometry(0.24, 0.24, 0.05);
+const PISTE_POLE_GEO = new THREE.CylinderGeometry(0.036, 0.044, 1.65, 6);
+const PISTE_SIGN_GEO = new THREE.BoxGeometry(0.28, 0.28, 0.04);
+
+/** Rustic split-rail cedar timber reserve fence (bespoke Mt. Blunder back-lane prop). */
+function makeTimberFence(scale: number, style: DecorStyle) {
+  const g = new THREE.Group();
+  for (const px of [-0.72, 0.72]) {
+    const post = part(TIMBER_FENCE_POST_GEO, 0x6b4528, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+    post.position.set(px, 0.52, 0);
+    post.rotation.z = px < 0 ? 0.04 : -0.05;
+    g.add(post);
+  }
+  for (const [ry, rz] of [
+    [0.36, 0.03],
+    [0.74, -0.04],
+  ] as const) {
+    const rail = part(TIMBER_FENCE_RAIL_GEO, 0x875a36, { outline: style.outline, ink: style.ink, castShadow: false });
+    rail.rotation.z = Math.PI / 2 + rz;
+    rail.position.set(0, ry, 0.06);
+    g.add(rail);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Pyramid stack of cut cedar timber logs with warm pale end-grain (bespoke Mt. Blunder timber-reserve prop). */
+function makeStackedLogs(scale: number, style: DecorStyle) {
+  const g = new THREE.Group();
+  const offsets: readonly [number, number][] = [
+    [-0.28, 0.16],
+    [0, 0.16],
+    [0.28, 0.16],
+    [-0.14, 0.42],
+    [0.14, 0.42],
+    [0, 0.67],
+  ];
+  for (const [lx, ly] of offsets) {
+    const log = part(TIMBER_LOG_GEO, 0x694226, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+    log.rotation.x = Math.PI / 2;
+    log.position.set(lx, ly, 0);
+    const grain = part(TIMBER_LOG_CAP_GEO, 0xd8b17b, { outline: false, castShadow: false });
+    grain.rotation.x = Math.PI / 2;
+    grain.position.set(lx, ly, 0);
+    g.add(log, grain);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Weathered wooden ranger trail milepost with painted diamond blaze (Mt. Blunder alpine reserve prop). */
+function makeTrailMilepost(scale: number, idx: number, style: DecorStyle) {
+  const g = new THREE.Group();
+  const post = part(MILEPOST_SHAFT_GEO, 0x64432a, { outline: style.outline, ink: style.ink, castShadow: style.castShadow });
+  post.position.y = 0.64;
+  post.rotation.z = idx % 2 === 0 ? 0.05 : -0.06;
+  const blaze = part(MILEPOST_BLAZE_GEO, idx % 2 === 0 ? 0xe59c2c : 0xc9422c, {
+    outline: false,
+    castShadow: false,
+  });
+  blaze.position.set(0, 1.05, 0.075);
+  blaze.rotation.z = Math.PI / 4;
+  g.add(post, blaze);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Alpine ski-piste boundary marker pole with bright diamond trail sign (Mt. Wipeout resort slope prop). */
+function makeSkiPisteMarker(scale: number, idx: number, style: DecorStyle) {
+  const g = new THREE.Group();
+  const col = idx % 3 === 0 ? 0x1b2232 : idx % 3 === 1 ? 0x2a8be0 : 0xe03d3c;
+  const pole = part(PISTE_POLE_GEO, col, { outline: style.outline, ink: style.ink, castShadow: false });
+  pole.position.y = 0.78;
+  pole.rotation.z = idx % 2 === 0 ? 0.04 : -0.04;
+  const diamond = part(PISTE_SIGN_GEO, col, { outline: style.outline, ink: style.ink, castShadow: false });
+  diamond.position.set(0, 1.48, 0.03);
+  diamond.rotation.z = Math.PI / 4;
+  const inner = part(PISTE_SIGN_GEO, 0xf2fbff, { outline: false, castShadow: false });
+  inner.scale.set(0.55, 0.55, 1.2);
+  inner.position.set(0, 1.48, 0.036);
+  inner.rotation.z = Math.PI / 4;
+  g.add(pole, diamond, inner);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Grounded obsidian-and-bamboo tiki spa torch standing atop a craggy basalt rock islet in rear caldera lava banks. */
+function makeCalderaTorch(scale: number, style: DecorStyle) {
+  const g = new THREE.Group();
+  const isletBase = part(VOLC_TORCH_FOOT_GEO, 0x26202d, { outline: style.outline, ink: style.ink, castShadow: false });
+  isletBase.scale.set(1.85, 1.55, 1.55);
+  isletBase.position.y = 0.18;
+  const isletCap = part(VOLC_TORCH_FOOT_GEO, 0x3b3342, { outline: style.outline, ink: style.ink, castShadow: false });
+  isletCap.scale.set(1.32, 0.92, 1.18);
+  isletCap.position.set(0.06, 0.68, 0.04);
+  const pole = part(VOLC_TORCH_POLE_GEO, 0x7c552e, { outline: style.outline, ink: style.ink, castShadow: false });
+  pole.position.y = 1.88;
+  const bowl = part(VOLC_TORCH_BOWL_GEO, 0x2a2330, { outline: style.outline, ink: style.ink, castShadow: false });
+  bowl.position.y = 3.1;
+  const flame = part(VOLC_TORCH_FLAME_GEO, 0xff942e, {
+    outline: false,
+    emissive: 0xe64e10,
+    castShadow: false,
+  });
+  flame.position.y = 3.52;
+  g.add(isletBase, isletCap, pole, bowl, flame);
+  g.scale.setScalar(scale);
+  return g;
+}
 
 /** Weathered carved sandstone temple column or ruined archway (100% bespoke desert backdrop, zero palms). */
 function makeSandstoneRuin(scale: number, variant: number, style: DecorStyle) {
@@ -203,26 +323,77 @@ function pickBackdropProp(
     // Keep pure flat ice free of rooted trees/bushes; frame only the far back fringe with frosted rocks & drifts.
     if (z > -4.6) return null;
     obj = roll < 0.65 ? makeSnowyRock(0.75 + r() * 0.75, idx, style) : makeSnowDrift(0.85 + r() * 0.65, style);
-  } else if (sc.exclusiveBackdrop === 'glacier') {
-    // Polar ski-resort pines & snow fences in Act 1, jagged ice crystal spires in Acts 2–3.
+  } else if (sc.exclusiveBackdrop === 'autumn') {
+    // Pacific Northwest Autumn Timber Reserve: flaming maples, tall redwoods, split-rail cedar fences,
+    // stacked logging timber piles, and weathered ranger mileposts (distinct from Sunny Foothills!).
     if (biome === 'meadow') {
-      if (roll < 0.38) obj = makeTree(0.95 + r() * 0.7, 0.28 + r() * 0.08, 'pine', idx, style, theme);
-      else if (roll < 0.54) obj = makeTree(0.85 + r() * 0.55, 0.28 + r() * 0.08, 'frosted', idx, style, theme);
+      if (roll < 0.24) obj = makeBroadleafTree(0.95 + r() * 0.55, idx, style, theme);
+      else if (roll < 0.44) obj = makeTree(1.0 + r() * 0.72, 0.26 + r() * 0.06, 'pine', idx, style, theme);
+      else if (roll < 0.56) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, theme);
       else if (roll < 0.68) {
+        obj = makeTimberFence(0.86 + r() * 0.28, style);
+        spin = false;
+      } else if (roll < 0.78) {
+        obj = makeStackedLogs(0.82 + r() * 0.3, style);
+        isClutter = true;
+      } else if (roll < 0.89) {
+        const bushColor = sc.meadowBushOverride ? sc.meadowBushOverride[idx % sc.meadowBushOverride.length] : undefined;
+        obj = makeBush(0.85 + r() * 0.5, r() < 0.45, bushColor, style);
+        isClutter = true;
+      } else obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, theme);
+    } else if (biome === 'alpine') {
+      if (roll < 0.34) {
+        obj = makeWindswept(makeTree(0.85 + r() * 0.65, 0.26 + r() * 0.08, 'alpine', idx, style, theme), 0.08 + r() * 0.1, r);
+        spin = false;
+      } else if (roll < 0.48) {
+        obj = makeTrailMilepost(0.88 + r() * 0.24, idx, style);
+        spin = false;
+      } else if (roll < 0.6) {
+        obj = makeStackedLogs(0.78 + r() * 0.28, style);
+        isClutter = true;
+      } else if (roll < 0.72) {
+        obj = makeBush(0.65 + r() * 0.4, false, sc.alpineBushColor, style);
+        isClutter = true;
+      } else obj = makeOutcrop(0.8 + r() * 0.9, sc.alpineRockTone, idx, style, r);
+    } else {
+      if (roll < 0.3) {
+        obj = makeWindswept(makeTree(0.72 + r() * 0.55, 0.28, 'dead', idx, style, theme), 0.12 + r() * 0.12, r);
+        spin = false;
+      } else if (roll < 0.46) {
+        obj = makeWindswept(makeTree(0.72 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.08 + r() * 0.08, r);
+        spin = false;
+      } else if (roll < 0.78) obj = makeSnowyRock(0.78 + r() * 0.82, idx, style);
+      else {
+        obj = makeSnowDrift(0.9 + r() * 0.7, style);
+        isClutter = true;
+      }
+    }
+  } else if (sc.exclusiveBackdrop === 'glacier') {
+    // Polar ski-resort pines, snow fences & piste trail markers in Act 1, jagged ice crystal spires in Acts 2–3.
+    if (biome === 'meadow') {
+      if (roll < 0.34) obj = makeTree(0.95 + r() * 0.7, 0.28 + r() * 0.08, 'pine', idx, style, theme);
+      else if (roll < 0.48) obj = makeTree(0.85 + r() * 0.55, 0.28 + r() * 0.08, 'frosted', idx, style, theme);
+      else if (roll < 0.62) {
         obj = makeSkiFence(0.88 + r() * 0.32, style);
         spin = false;
-      } else if (roll < 0.87) obj = makeSnowyRock(0.7 + r() * 0.75, idx, style);
+      } else if (roll < 0.72) {
+        obj = makeSkiPisteMarker(0.88 + r() * 0.24, idx, style);
+        spin = false;
+      } else if (roll < 0.89) obj = makeSnowyRock(0.7 + r() * 0.75, idx, style);
       else {
         obj = makeSnowDrift(0.85 + r() * 0.65, style);
         isClutter = true;
       }
     } else if (biome === 'alpine') {
-      if (roll < 0.28) {
+      if (roll < 0.26) {
         obj = makeWindswept(makeTree(0.8 + r() * 0.6, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.07 + r() * 0.09, r);
         spin = false;
-      } else if (roll < 0.58) {
+      } else if (roll < 0.34) {
+        obj = makeSkiPisteMarker(0.84 + r() * 0.22, idx, style);
+        spin = false;
+      } else if (roll < 0.62) {
         obj = makeIceSpire(0.78 + r() * 0.62, idx, style);
-      } else if (roll < 0.82) obj = makeSnowyRock(0.75 + r() * 0.85, idx, style);
+      } else if (roll < 0.84) obj = makeSnowyRock(0.75 + r() * 0.85, idx, style);
       else {
         obj = makeSnowDrift(0.9 + r() * 0.65, style);
         isClutter = true;
@@ -651,6 +822,10 @@ export function scatterScenery(
     );
   const inBlunderSetPiece = (x: number) =>
     !!sim.level.blunder && blunder.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
+  const inSizzleSetPiece = (x: number) =>
+    !!sim.level.sizzle && sizzle.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
+  const inMirageSetPiece = (x: number) =>
+    !!sim.level.mirage && mirage.clearSpans.some(([x1, x2]) => x >= x1 && x <= x2);
   const blocked = (x: number) =>
     inBlunderPit(x) ||
     sim.level.ponds.some((p) => x > p.x1 - 30 && x < p.x2 + 30) ||
@@ -680,8 +855,8 @@ export function scatterScenery(
     if (inCamp(here) && z > BACK_Z + 2.4) continue;
     // Keep handcrafted signs and vignettes unobstructed in the mid-to-rear background lane.
     if (z > -5.5 && clearZones.some((zone) => Math.abs(here - zone.x) < zone.radius)) continue;
-    // Keep Mt. Blunder interactive set-pieces clean near the trail while letting autumn trees frame the rear hillside.
-    if (z > -3.8 && inBlunderSetPiece(here)) continue;
+    // Keep Mt. Blunder, Mt. Sizzle & Mt. Mirage interactive set-pieces clean near the trail while framing the rear hillside.
+    if (z > -3.8 && (inBlunderSetPiece(here) || inSizzleSetPiece(here) || inMirageSetPiece(here))) continue;
     // Far back silhouettes skip outlines and shadows (their shadows fall off the back slab edge).
     const farBack = z < -5.2;
     const style: DecorStyle = farBack
@@ -728,6 +903,52 @@ export function scatterScenery(
       } else {
         const top = new THREE.Box3().setFromObject(picked.obj).max.y;
         perchSink.push({ x: toX(here), y: top + 0.025, z: z + 0.18 });
+      }
+    }
+  }
+
+  // Volcanic rear-bank caldera framing behind every lava bay (deep rear lane z in [-6.5, -3.7], zero gameplay clutter).
+  if (sc.exclusiveBackdrop === 'volcanic') {
+    const vr = seededRng(4207);
+    let vIdx = 0;
+    for (const lp of sim.level.lavaPits ?? []) {
+      const span = lp.x2 - lp.x1;
+      if (span < 140) continue;
+      const bankY = toY(lp.surfaceY) - 0.28;
+      for (let lx = lp.x1 + 42; lx < lp.x2 - 42; lx += 96 + vr() * 78) {
+        vIdx++;
+        const biome = biomes.at(lx);
+        const z = -3.75 - vr() * 2.55;
+        const farBack = z < -5.2;
+        const style: DecorStyle = farBack
+          ? { outline: false, castShadow: false }
+          : { outline: 0.015, ink: biomeInk(biome), castShadow: false };
+        const pick = vr();
+        let obj: THREE.Object3D;
+        if (pick < 0.44) {
+          obj = makeBasaltColumn(1.05 + vr() * 0.85, vIdx * 2 + 1, style);
+        } else if (pick < 0.68 && biome !== 'ridge') {
+          // Seat leaning rear-bank palm atop a jagged basalt rock islet so trunks never poke straight into magma
+          const palmIsland = new THREE.Group();
+          const rockFoot = part(VOLC_TORCH_FOOT_GEO, 0x2b2432, { outline: style.outline, ink: style.ink, castShadow: false });
+          rockFoot.scale.set(2.05, 1.45, 1.65);
+          rockFoot.position.y = 0.22;
+          const palm = makeWindswept(
+            makePalmTree(0.95 + vr() * 0.55, vIdx, style),
+            (vr() < 0.5 ? 1 : -1) * (0.1 + vr() * 0.1),
+            vr,
+          );
+          palm.position.y = 0.65;
+          palmIsland.add(rockFoot, palm);
+          obj = palmIsland;
+        } else if (pick < 0.84) {
+          obj = makeOutcrop(0.9 + vr() * 0.75, 0x38303d, vIdx, style, vr);
+        } else {
+          obj = makeCalderaTorch(0.88 + vr() * 0.24, style);
+        }
+        obj.position.set(toX(lx), bankY, z);
+        if (pick < 0.44 || (pick >= 0.68 && pick < 0.84)) obj.rotation.y = vr() * Math.PI * 2;
+        (farBack ? clutterDecor : decor).add(obj);
       }
     }
   }
@@ -877,6 +1098,223 @@ export function updateCloudBatches(backdrop: CloudBackdrop, drift: number) {
   }
 }
 
+/** Build wide, flat-bottomed layered volcanic ash-stratus / anvil plume geometry (distinct from puffy alpine clouds!). */
+function buildVolcanicCloudVariantGeo(variant: number): THREE.BufferGeometry | null {
+  const geos: THREE.BufferGeometry[] = [];
+  // Flat wide drifting ash shelf + stepped billowing upper anvil domes
+  const puffs: readonly [x: number, y: number, z: number, sx: number, sy: number, sz: number][] =
+    variant === 0
+      ? [
+          [-2.1, -0.18, 0, 1.55, 0.42, 0.9],
+          [-0.6, 0.14, 0.1, 1.85, 0.62, 1.05],
+          [1.1, 0.02, -0.05, 1.7, 0.5, 0.95],
+          [2.4, -0.2, 0.05, 1.25, 0.36, 0.8],
+          [-0.1, 0.56, 0, 1.15, 0.46, 0.82],
+        ]
+      : [
+          [-2.3, -0.16, 0, 1.35, 0.38, 0.85],
+          [-0.9, 0.06, -0.06, 1.65, 0.52, 0.96],
+          [0.65, 0.24, 0.08, 1.9, 0.64, 1.05],
+          [2.15, -0.12, 0, 1.45, 0.42, 0.88],
+          [0.95, 0.66, 0, 1.05, 0.42, 0.8],
+        ];
+  for (const [px, py, pz, sx, sy, sz] of puffs) {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    nonIdx.scale(sx, sy, sz);
+    nonIdx.translate(px, py, pz);
+    for (const name of Object.keys(nonIdx.attributes)) {
+      if (name !== 'position' && name !== 'normal') nonIdx.deleteAttribute(name);
+    }
+    nonIdx.computeVertexNormals();
+    geos.push(nonIdx);
+    if (nonIdx !== g) g.dispose();
+  }
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return merged ?? null;
+}
+
+/** Underlit volcanic ash-stratus shader: dark smoky cloud tops lit from BELOW by molten caldera glow! */
+function makeVolcanicCloudMaterial(cloudMat: THREE.Material): THREE.ShaderMaterial {
+  const toonCloud = cloudMat as THREE.MeshToonMaterial;
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      // Share the exact THREE.Color references updated every frame by WorldView.applyAtmosphere()!
+      uTopColor: { value: toonCloud.color },
+      uUnderGlow: { value: toonCloud.emissive },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying float vLocalY;
+      void main() {
+        vNormal = normalize(normalMatrix * normal);
+        vLocalY = position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTopColor;
+      uniform vec3 uUnderGlow;
+      varying vec3 vNormal;
+      varying float vLocalY;
+      void main() {
+        float underMask = smoothstep(0.18, -0.62, vNormal.y) * 0.72 + smoothstep(0.28, -0.35, vLocalY) * 0.42;
+        float rimBand = smoothstep(0.24, 0.82, clamp(underMask, 0.0, 1.0));
+        // Soft smoky volcanic cloud body with warm underside glow that stays tucked in the distant sky
+        vec3 body = uTopColor * mix(0.76, 1.04, smoothstep(-0.3, 0.7, vNormal.y));
+        vec3 col = mix(body, uUnderGlow * 1.15, rimBand * 0.74);
+        gl_FragColor = vec4(col, 0.84);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/** Build cohesive billowing supercell stormhead thundercloud geometry (Mt. Blunder, zero detached saucer seams). */
+function buildStormCloudVariantGeo(variant: number): THREE.BufferGeometry | null {
+  const geos: THREE.BufferGeometry[] = [];
+  const puffs: readonly [x: number, y: number, z: number, sx: number, sy: number, sz: number][] =
+    variant === 0
+      ? [
+          // Broad flat-bottomed dark storm belly
+          [-1.65, -0.14, 0, 1.35, 0.44, 0.92],
+          [0.0, -0.12, 0.06, 1.85, 0.48, 1.05],
+          [1.62, -0.16, -0.04, 1.32, 0.42, 0.9],
+          // Overlapping billowing cumulus core rising smoothly out of the base
+          [-0.85, 0.24, 0.04, 1.25, 0.68, 0.96],
+          [0.35, 0.36, 0.02, 1.38, 0.78, 1.02],
+          [1.15, 0.16, -0.03, 1.05, 0.56, 0.9],
+          // Nested wind-sheared anvil shoulder integrated directly into the dome crest
+          [-0.15, 0.68, -0.02, 1.72, 0.42, 0.94],
+        ]
+      : [
+          [-1.72, -0.14, 0, 1.28, 0.42, 0.9],
+          [0.05, -0.12, -0.05, 1.8, 0.46, 1.02],
+          [1.68, -0.15, 0.04, 1.3, 0.42, 0.9],
+          [-0.45, 0.34, 0.05, 1.42, 0.76, 1.0],
+          [0.82, 0.22, -0.03, 1.18, 0.64, 0.94],
+          [-1.2, 0.14, 0.02, 0.98, 0.52, 0.88],
+          [0.18, 0.66, 0, 1.78, 0.4, 0.94],
+        ];
+  for (const [px, py, pz, sx, sy, sz] of puffs) {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    nonIdx.scale(sx, sy, sz);
+    nonIdx.translate(px, py, pz);
+    for (const name of Object.keys(nonIdx.attributes)) {
+      if (name !== 'position' && name !== 'normal') nonIdx.deleteAttribute(name);
+    }
+    nonIdx.computeVertexNormals();
+    geos.push(nonIdx);
+    if (nonIdx !== g) g.dispose();
+  }
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return merged ?? null;
+}
+
+/** Build sleek wind-sculpted high-altitude lenticular / wave lens clouds (Mt. Wipeout, tightly nested lenses). */
+function buildGlacierCloudVariantGeo(variant: number): THREE.BufferGeometry | null {
+  const geos: THREE.BufferGeometry[] = [];
+  const puffs: readonly [x: number, y: number, z: number, sx: number, sy: number, sz: number][] =
+    variant === 0
+      ? [
+          [0.0, -0.04, 0, 2.75, 0.3, 0.95],
+          [-0.22, 0.18, 0.04, 1.95, 0.28, 0.86],
+          [-0.38, 0.36, 0, 1.15, 0.22, 0.74],
+          [1.45, -0.1, -0.04, 1.25, 0.2, 0.72],
+        ]
+      : [
+          [0.0, -0.06, 0, 2.58, 0.28, 0.92],
+          [0.28, 0.16, -0.04, 1.85, 0.26, 0.84],
+          [0.44, 0.34, 0.04, 1.06, 0.2, 0.7],
+          [-1.4, -0.1, 0.04, 1.28, 0.2, 0.74],
+        ];
+  for (const [px, py, pz, sx, sy, sz] of puffs) {
+    const g = new THREE.IcosahedronGeometry(1, 1);
+    const nonIdx = g.index ? g.toNonIndexed() : g;
+    nonIdx.scale(sx, sy, sz);
+    nonIdx.translate(px, py, pz);
+    for (const name of Object.keys(nonIdx.attributes)) {
+      if (name !== 'position' && name !== 'normal') nonIdx.deleteAttribute(name);
+    }
+    nonIdx.computeVertexNormals();
+    geos.push(nonIdx);
+    if (nonIdx !== g) g.dispose();
+  }
+  const merged = mergeGeometries(geos, false);
+  for (const g of geos) g.dispose();
+  return merged ?? null;
+}
+
+/** Stormhead cumulonimbus shader: warm sunlit apricot/lavender anvil tops over heavy brooding storm-slate bases. */
+function makeStormCloudMaterial(cloudMat: THREE.Material): THREE.ShaderMaterial {
+  const toonCloud = cloudMat as THREE.MeshToonMaterial;
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTopColor: { value: toonCloud.color },
+      uBaseColor: { value: toonCloud.emissive },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying float vLocalY;
+      void main() {
+        vNormal = normalize(normalMatrix * normal);
+        vLocalY = position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTopColor;
+      uniform vec3 uBaseColor;
+      varying vec3 vNormal;
+      varying float vLocalY;
+      void main() {
+        float topRim = smoothstep(-0.15, 0.78, vNormal.y) * 0.68 + smoothstep(0.05, 0.95, vLocalY) * 0.42;
+        float rimBand = smoothstep(0.28, 0.85, clamp(topRim, 0.0, 1.0));
+        vec3 darkBelly = uBaseColor * 0.72;
+        vec3 litCrown = mix(uTopColor * 0.96, uTopColor * 1.12 + vec3(0.05, 0.03, 0.02), rimBand);
+        vec3 col = mix(darkBelly, litCrown, rimBand);
+        gl_FragColor = vec4(col, 0.82);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
+/** High-altitude lenticular glacier cloud shader: crisp snow-lit upper crest over cool arctic cyan undersides. */
+function makeGlacierCloudMaterial(cloudMat: THREE.Material): THREE.ShaderMaterial {
+  const toonCloud = cloudMat as THREE.MeshToonMaterial;
+  return new THREE.ShaderMaterial({
+    uniforms: {
+      uTopColor: { value: toonCloud.color },
+      uShadeColor: { value: toonCloud.emissive },
+    },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: /* glsl */ `
+      varying vec3 vNormal;
+      varying float vLocalY;
+      void main() {
+        vNormal = normalize(normalMatrix * normal);
+        vLocalY = position.y;
+        gl_Position = projectionMatrix * modelViewMatrix * instanceMatrix * vec4(position, 1.0);
+      }`,
+    fragmentShader: /* glsl */ `
+      uniform vec3 uTopColor;
+      uniform vec3 uShadeColor;
+      varying vec3 vNormal;
+      varying float vLocalY;
+      void main() {
+        float lit = smoothstep(-0.4, 0.65, vNormal.y) * 0.75 + smoothstep(-0.18, 0.42, vLocalY) * 0.35;
+        vec3 col = mix(uShadeColor * 0.92, uTopColor * 1.04, clamp(lit, 0.0, 1.0));
+        gl_FragColor = vec4(col, 0.78);
+        #include <colorspace_fragment>
+      }`,
+  });
+}
+
 /** Build the instanced cloud backdrop lanes and their elevation profile. */
 export function buildCloudBackdrop(
   sim: Sim,
@@ -885,6 +1323,10 @@ export function buildCloudBackdrop(
   onDispose: OnDispose,
 ): CloudBackdrop {
   const r = seededRng(3);
+  const style = getTheme(sim.level.visualTheme).panorama.style;
+  const isVolcanic = style === 'volcanic';
+  const isStorm = style === 'autumn';
+  const isGlacier = style === 'glacier';
   const minX = sim.level.surface[1].x;
   const maxX = sim.level.surface[sim.level.surface.length - 2].x;
   const startWorldX = toX(minX) - 55;
@@ -905,21 +1347,36 @@ export function buildCloudBackdrop(
   const byVariant: [CloudDef[], CloudDef[]] = [[], []];
   for (let i = 0; i < count; i++) {
     const x = startWorldX + i * 20 + r() * 12;
-    const scale = 2.4 + r() * 2.1;
+    const scale = isVolcanic || isStorm ? 2.9 + r() * 2.4 : isGlacier ? 2.8 + r() * 2.3 : 2.4 + r() * 2.1;
     // Frame clouds cleanly inside the upper sky band instead of clipping 30% above the viewport.
-    const yOffset = 9.5 + r() * 12.5;
+    const yOffset = (isVolcanic || isStorm ? 10.5 : isGlacier ? 11.2 : 9.5) + r() * 11.5;
     const z = -125 - r() * 40;
     byVariant[i % 2].push({ baseX: x, yOffset, z, scale });
   }
 
-  // Batch all 12–30 clouds into at most 2 InstancedMesh draw calls sharing this.cloudMat.
+  const activeMat = isVolcanic
+    ? makeVolcanicCloudMaterial(cloudMat)
+    : isStorm
+      ? makeStormCloudMaterial(cloudMat)
+      : isGlacier
+        ? makeGlacierCloudMaterial(cloudMat)
+        : cloudMat;
+  if (activeMat !== cloudMat) onDispose(() => activeMat.dispose());
+
+  // Batch all 12–30 clouds into at most 2 InstancedMesh draw calls sharing activeMat.
   const batches: CloudBatch[] = [];
   for (let v = 0; v < 2; v++) {
     const defs = byVariant[v];
     if (defs.length === 0) continue;
-    const geo = buildCloudVariantGeo(v);
+    const geo = isVolcanic
+      ? buildVolcanicCloudVariantGeo(v)
+      : isStorm
+        ? buildStormCloudVariantGeo(v)
+        : isGlacier
+          ? buildGlacierCloudVariantGeo(v)
+          : buildCloudVariantGeo(v);
     if (!geo) continue;
-    const inst = new THREE.InstancedMesh(geo, cloudMat, defs.length);
+    const inst = new THREE.InstancedMesh(geo, activeMat, defs.length);
     inst.castShadow = false;
     inst.receiveShadow = false;
     inst.frustumCulled = false;
@@ -988,9 +1445,91 @@ function buildThemedBaseCampShelter(
 ): THREE.Object3D {
   if (style === 'meadow') {
     const pack = makeCampPack();
-    pack.position.set(toX(packX), packY, -1.9);
-    pack.rotation.y = 0.55;
+    pack.position.set(toX(packX), packY, -2.05);
+    pack.rotation.y = 0.52;
     decor.add(pack);
+
+    // Cozy Sunny Foothills camp yard: timber tent deck, checkered picnic blanket, camp cooler,
+    // rolled sleeping pad, and a stump-table with an enamel campfire mug.
+    const meadowGeos: THREE.BufferGeometry[] = [];
+    const track = <G extends THREE.BufferGeometry>(geo: G): G => {
+      meadowGeos.push(geo);
+      return geo;
+    };
+    const mOpts = { outline: 0.015, castShadow: true };
+    const mNoShadow = { outline: 0.012, castShadow: false };
+
+    // Grounded timber deck mat tucked under the tent footprint
+    const deckX = toX(packX - 40);
+    const deck = part(track(new THREE.BoxGeometry(2.35, 0.14, 1.85)), 0x8a5d36, mOpts);
+    deck.position.set(deckX, packY + 0.03, -2.5);
+    deck.rotation.y = 0.36;
+    decor.add(deck);
+
+    // Checkered picnic blanket beside the tent
+    const blanketX = toX(packX + 26);
+    const blanketBase = part(track(new THREE.BoxGeometry(1.18, 0.045, 0.88)), 0xd6453a, mNoShadow);
+    blanketBase.position.set(blanketX, packY + 0.04, -2.22);
+    blanketBase.rotation.y = 0.14;
+    decor.add(blanketBase);
+    const stripeGeo = track(new THREE.BoxGeometry(0.18, 0.052, 0.89));
+    for (const sx of [-0.36, 0, 0.36]) {
+      const st = part(stripeGeo, 0xfff3d8, { outline: false, castShadow: false });
+      st.position.set(sx, 0.004, 0);
+      blanketBase.add(st);
+    }
+
+    // Classic red-and-cream camp cooler with carry handle
+    const cooler = new THREE.Group();
+    const coolerBody = part(track(new THREE.BoxGeometry(0.56, 0.36, 0.34)), 0xd43d34, mOpts);
+    coolerBody.position.y = 0.18;
+    const coolerLid = part(track(new THREE.BoxGeometry(0.6, 0.09, 0.38)), 0xf7f0df, mNoShadow);
+    coolerLid.position.y = 0.38;
+    const coolerHandle = part(track(new THREE.TorusGeometry(0.12, 0.022, 5, 10, Math.PI)), 0xd8dce3, {
+      outline: false,
+      castShadow: false,
+    });
+    coolerHandle.position.set(0, 0.41, 0);
+    cooler.add(coolerBody, coolerLid, coolerHandle);
+    cooler.position.set(blanketX + 0.28, packY + 0.04, -2.32);
+    cooler.rotation.y = -0.35;
+    decor.add(cooler);
+
+    // Rolled teal sleeping pad tucked against the deck corner
+    const pad = part(track(new THREE.CylinderGeometry(0.13, 0.13, 0.68, 9)), 0x3ba89a, mOpts);
+    pad.rotation.set(0, 0.45, Math.PI / 2);
+    pad.position.set(toX(packX - 10), packY + 0.13, -1.78);
+    const strapGeo = track(new THREE.CylinderGeometry(0.142, 0.142, 0.05, 9));
+    for (const sy of [-0.18, 0.18]) {
+      const strap = part(strapGeo, 0x4b3424, { outline: false, castShadow: false });
+      strap.position.y = sy;
+      pad.add(strap);
+    }
+    decor.add(pad);
+
+    // Cozy stump side-table with a yellow enamel campfire mug near the hearth
+    const stumpSeat = part(track(new THREE.CylinderGeometry(0.24, 0.31, 0.42, 8)), 0x7a502d, mOpts);
+    stumpSeat.position.set(toX(_fireX - 36), _fireY + 0.18, -2.25);
+    const stumpTop = part(track(new THREE.CylinderGeometry(0.21, 0.21, 0.04, 8)), 0xd8b482, {
+      outline: false,
+      castShadow: false,
+    });
+    stumpTop.position.y = 0.21;
+    stumpSeat.add(stumpTop);
+    const mug = part(track(new THREE.CylinderGeometry(0.075, 0.07, 0.13, 8)), 0xf2be38, mNoShadow);
+    mug.position.set(0.04, 0.28, 0.02);
+    const mugHandle = part(track(new THREE.TorusGeometry(0.045, 0.014, 5, 8)), 0xf2be38, {
+      outline: false,
+      castShadow: false,
+    });
+    mugHandle.position.set(0.08, 0, 0);
+    mug.add(mugHandle);
+    stumpSeat.add(mug);
+    decor.add(stumpSeat);
+
+    onDispose(() => {
+      for (const geo of meadowGeos) geo.dispose();
+    });
     return makeCampTent();
   }
 
@@ -1401,30 +1940,85 @@ function buildThemedBaseCampShelter(
   }
 
   if (style === 'cabana') {
-    // Tropical Expedition Bamboo Cabana with woven palm-frond thatch roof & volcanic research crate!
+    // Volcanic Hot-Tub Spa Resort Cabana: raised bamboo-railed deck, sculpted layered palm-thatch roof,
+    // surfboard/towel rack, and a steaming miniature volcanic stone hot-spring foot-bath!
+    const cabanaGeos: THREE.BufferGeometry[] = [];
+    const track = <G extends THREE.BufferGeometry>(geo: G): G => {
+      cabanaGeos.push(geo);
+      return geo;
+    };
+    const postGeo = track(new THREE.CylinderGeometry(0.085, 0.1, 2.22, 7));
+    const ringGeo = track(new THREE.TorusGeometry(0.105, 0.025, 5, 10));
     for (const [px, pz] of [
-      [-0.95, -0.7],
-      [0.95, -0.7],
-      [-0.95, 0.7],
-      [0.95, 0.7],
+      [-1.08, -0.78],
+      [1.08, -0.78],
+      [-1.08, 0.78],
+      [1.08, 0.78],
     ] as const) {
-      const bamboo = part(new THREE.CylinderGeometry(0.075, 0.09, 2.05, 6), 0xc4a254, opts);
-      bamboo.position.set(px, 1.02, pz);
+      const bamboo = part(postGeo, 0xd4b26a, opts);
+      bamboo.position.set(px, 1.12, pz);
       g.add(bamboo);
+      for (const ry of [0.65, 1.32, 1.92]) {
+        const ring = part(ringGeo, 0x6f4c24, { outline: false, castShadow: false });
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(px, ry, pz);
+        g.add(ring);
+      }
     }
-    const deck = part(new THREE.BoxGeometry(2.15, 0.2, 1.65), 0x8f6236, opts);
-    deck.position.y = 0.36;
-    const thatchBot = part(new THREE.ConeGeometry(1.85, 0.82, 7), 0xd4a448, opts);
-    thatchBot.position.y = 2.15;
-    const thatchTop = part(new THREE.ConeGeometry(1.25, 0.65, 7), 0x3a944a, opts);
-    thatchTop.position.y = 2.6;
-    g.add(deck, thatchBot, thatchTop);
+    const deck = part(track(new THREE.BoxGeometry(2.42, 0.24, 1.82)), 0x8f6236, opts);
+    deck.position.y = 0.34;
+    const step = part(track(new THREE.BoxGeometry(1.05, 0.14, 0.42)), 0xa87544, opts);
+    step.position.set(0.15, 0.12, 0.98);
+    // Rear & side bamboo spa railings + hanging turquoise spa towel
+    const railBack = part(track(new THREE.BoxGeometry(2.24, 0.08, 0.08)), 0xead59a, { outline: 0.01, castShadow: false });
+    railBack.position.set(0, 0.92, -0.78);
+    const towel = part(track(new THREE.BoxGeometry(0.46, 0.44, 0.12)), 0x38d8c8, { outline: 0.01, castShadow: false });
+    towel.position.set(-0.55, 0.76, -0.72);
+    // Layered pitched tropical thatch pavilion roof + palm-leaf ridge crest + coral finial
+    const roofEave = part(track(new THREE.ConeGeometry(2.12, 0.78, 7)), 0xd8a84a, opts);
+    roofEave.position.y = 2.26;
+    const roofMid = part(track(new THREE.ConeGeometry(1.68, 0.66, 7)), 0xc99638, opts);
+    roofMid.position.y = 2.58;
+    const roofCrown = part(track(new THREE.ConeGeometry(1.08, 0.56, 7)), 0x349c4c, opts);
+    roofCrown.position.y = 2.94;
+    const valance = part(track(new THREE.CylinderGeometry(1.52, 1.62, 0.16, 7)), 0x38d8c8, { outline: 0.012, castShadow: false });
+    valance.position.y = 1.94;
+    const finial = part(track(new THREE.SphereGeometry(0.16, 7, 6)), 0xf05d4e, { outline: 0.01, castShadow: false });
+    finial.position.y = 3.26;
+    // Leaning colorful tropical surfboard beside the cabana deck
+    const board = part(track(new THREE.BoxGeometry(0.38, 1.48, 0.08)), 0xf05d4e, opts);
+    board.position.set(-1.38, 0.76, 0.22);
+    board.rotation.set(0.08, 0.25, -0.2);
+    const stripe = part(track(new THREE.BoxGeometry(0.12, 1.44, 0.09)), 0xfff3c4, { outline: false, castShadow: false });
+    stripe.position.set(-1.38, 0.76, 0.22);
+    stripe.rotation.set(0.08, 0.25, -0.2);
+    g.add(deck, step, railBack, towel, roofEave, roofMid, roofCrown, valance, finial, board, stripe);
 
-    // Side prop: volcanic field pack + research crate.
-    const crate = part(new THREE.BoxGeometry(0.76, 0.56, 0.62), 0x7c5534, opts);
-    crate.position.set(toX(packX), packY + 0.28, -1.9);
-    crate.rotation.y = 0.3;
-    decor.add(crate);
+    // Side prop: steaming stone hot-spring foot-bath tub + volcanic research crate!
+    const tub = new THREE.Group();
+    const tubRim = part(track(new THREE.CylinderGeometry(0.68, 0.76, 0.42, 9)), 0x4b424d, opts);
+    tubRim.position.y = 0.21;
+    const tubWater = part(track(new THREE.CylinderGeometry(0.56, 0.56, 0.08, 9)), 0x52ecd8, {
+      outline: false,
+      emissive: 0x168074,
+      castShadow: false,
+    });
+    tubWater.position.y = 0.41;
+    const steamGeo = track(new THREE.SphereGeometry(0.14, 7, 5));
+    for (let s = 0; s < 3; s++) {
+      const puff = new THREE.Mesh(steamGeo, toon(0xdffcf8, { transparent: true, opacity: 0.52 - s * 0.1 }));
+      puff.position.set((s - 1) * 0.16, 0.64 + s * 0.24, (s % 2) * 0.1);
+      puff.scale.set(1.1 + s * 0.2, 0.75, 1.1);
+      tub.add(puff);
+    }
+    tub.position.set(toX(packX), packY, -2.02);
+    const crate = part(track(new THREE.BoxGeometry(0.62, 0.46, 0.52)), 0x7c5534, opts);
+    crate.position.set(toX(packX + 42), packY + 0.23, -1.85);
+    crate.rotation.y = 0.34;
+    decor.add(tub, crate);
+    onDispose(() => {
+      for (const geo of cabanaGeos) geo.dispose();
+    });
     return g;
   }
 
@@ -1566,15 +2160,16 @@ export function buildLandmarks(
   const { start, summitX } = sim.level;
   const cfg = getTheme(sim.level.visualTheme).baseCamp;
   const sign = makeSign(cfg.signTitle, { subtitle: cfg.signSub, snowy: cfg.snowySign });
-  sign.position.set(toX(start.x - 140), toY(sim.terrain.heightAt(start.x - 140)), -1.2);
+  const signX = cfg.style === 'meadow' ? start.x - 122 : start.x - 140;
+  sign.position.set(toX(signX), toY(sim.terrain.heightAt(signX)), -1.2);
   group.add(sign);
   if (typeof sign.userData.dispose === 'function') onDispose(sign.userData.dispose as () => void);
 
-  const tentX = start.x - 235;
+  const tentX = cfg.style === 'meadow' ? start.x - 195 : start.x - 235;
   const tentY = toY(sim.terrain.heightAt(tentX)) - 0.04;
   const fireX = start.x - 85;
   const fireY = toY(sim.terrain.heightAt(fireX)) - 0.02;
-  const packX = start.x - 185;
+  const packX = cfg.style === 'meadow' ? start.x - 155 : start.x - 185;
   const packY = toY(sim.terrain.heightAt(packX)) - 0.02;
 
   const tent = buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose);
@@ -1595,8 +2190,117 @@ export function buildLandmarks(
   const staticFlames: THREE.Object3D[] = [];
   const campFlame = campfire.getObjectByName('flame');
   if (campFlame) staticFlames.push(campFlame);
-  // Ski-resort launch banner arch & warm string lights framing Gary's start onto the sled run.
-  if (cfg.style === 'lodge') {
+  // Sunny Foothills wooden trailhead entry arch + festive pennant bunting framing Gary's start.
+  if (cfg.style === 'meadow') {
+    const archX = start.x + 16;
+    const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
+    const archZ = -2.25;
+    const meadowArchGeos: THREE.BufferGeometry[] = [];
+    const track = <G extends THREE.BufferGeometry>(geo: G): G => {
+      meadowArchGeos.push(geo);
+      return geo;
+    };
+    const postGeo = track(new THREE.CylinderGeometry(0.095, 0.12, 3.08, 8));
+    const stoneGeo = track(new THREE.DodecahedronGeometry(0.28, 0));
+    const braceGeo = track(new THREE.BoxGeometry(0.11, 0.78, 0.11));
+    for (const side of [-1, 1] as const) {
+      const px = toX(archX + side * 82);
+      const p = part(postGeo, 0x7d512d, { outline: 0.016, castShadow: true });
+      p.position.set(px, archY + 1.5, archZ);
+      const foot = part(stoneGeo, 0x7c7974, { outline: 0.014, castShadow: false });
+      foot.position.set(px, archY + 0.12, archZ);
+      foot.scale.set(1.25, 0.68, 1.05);
+      const brace = part(braceGeo, 0x623d20, { outline: false, castShadow: false });
+      brace.position.set(px - side * 0.26, archY + 2.5, archZ);
+      brace.rotation.z = side * 0.76;
+      decor.add(p, foot, brace);
+    }
+    const lintel = part(track(new THREE.BoxGeometry(4.65, 0.42, 0.22)), 0x5c381c, {
+      outline: 0.016,
+      castShadow: true,
+    });
+    lintel.position.set(toX(archX), archY + 2.84, archZ);
+    const roofL = part(track(new THREE.BoxGeometry(2.5, 0.11, 0.52)), 0x3b7a47, {
+      outline: 0.012,
+      castShadow: false,
+    });
+    roofL.position.set(toX(archX) - 1.18, archY + 3.12, archZ);
+    roofL.rotation.z = 0.09;
+    const roofR = part(track(new THREE.BoxGeometry(2.5, 0.11, 0.52)), 0x2f683a, {
+      outline: 0.012,
+      castShadow: false,
+    });
+    roofR.position.set(toX(archX) + 1.18, archY + 3.12, archZ);
+    roofR.rotation.z = -0.09;
+    // Hanging warm brass trailhead lantern under the right brace
+    const hook = part(track(new THREE.CylinderGeometry(0.018, 0.018, 0.24, 5)), 0x3a3735, {
+      outline: false,
+      castShadow: false,
+    });
+    hook.position.set(toX(archX + 54), archY + 2.54, archZ + 0.05);
+    const lanternCap = part(track(new THREE.ConeGeometry(0.14, 0.1, 6)), 0x3a3735, {
+      outline: 0.01,
+      castShadow: false,
+    });
+    lanternCap.position.set(toX(archX + 54), archY + 2.41, archZ + 0.05);
+    const lanternGlass = part(track(new THREE.CylinderGeometry(0.095, 0.08, 0.22, 6)), 0xffe078, {
+      outline: 0.01,
+      emissive: 0xffa624,
+      castShadow: false,
+    });
+    lanternGlass.position.set(toX(archX + 54), archY + 2.26, archZ + 0.05);
+    decor.add(lintel, roofL, roofR, hook, lanternCap, lanternGlass);
+
+    if (typeof document !== 'undefined') {
+      const acv = document.createElement('canvas');
+      acv.width = 512;
+      acv.height = 64;
+      const ag = acv.getContext('2d');
+      if (ag) {
+        ag.fillStyle = '#5c381c';
+        ag.fillRect(0, 0, 512, 64);
+        ag.strokeStyle = '#ffd166';
+        ag.lineWidth = 6;
+        ag.strokeRect(4, 4, 504, 56);
+        ag.fillStyle = '#fff5dc';
+        ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
+        ag.textAlign = 'center';
+        ag.textBaseline = 'middle';
+        ag.fillText('SUNNY FOOTHILLS · TRAILHEAD', 256, 34);
+      }
+      const aTex = new THREE.CanvasTexture(acv);
+      aTex.colorSpace = THREE.SRGBColorSpace;
+      const aMat = new THREE.MeshBasicMaterial({ map: aTex });
+      const banner = new THREE.Mesh(track(new THREE.PlaneGeometry(4.42, 0.34)), aMat);
+      banner.position.set(toX(archX), archY + 2.84, archZ + 0.12);
+      decor.add(banner);
+      onDispose(() => {
+        aTex.dispose();
+        aMat.dispose();
+      });
+    }
+
+    // Cheerful pennant bunting strung from the camp tent peak to the left trailhead post
+    const buntCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(toX(tentX) + 0.55, tentY + 1.52, -2.35),
+      new THREE.Vector3(toX((tentX + archX - 82) * 0.5), Math.min(tentY, archY) + 1.38, -2.3),
+      new THREE.Vector3(toX(archX - 82), archY + 2.66, archZ),
+    );
+    const ropeGeo = track(new THREE.TubeGeometry(buntCurve, 14, 0.016, 4));
+    decor.add(new THREE.Mesh(ropeGeo, toon(0x523924)));
+    const flagGeo = track(new THREE.ConeGeometry(0.12, 0.24, 3));
+    const flagColors = [0xe84a3c, 0xffd166, 0x3eb489, 0x4ca3e8, 0xf27d32] as const;
+    for (let i = 1; i <= 7; i++) {
+      const f = part(flagGeo, flagColors[i % flagColors.length], { outline: 0.008, castShadow: false });
+      const pt = buntCurve.getPoint(i / 8);
+      f.position.set(pt.x, pt.y - 0.11, pt.z);
+      f.rotation.z = Math.PI;
+      decor.add(f);
+    }
+    onDispose(() => {
+      for (const geo of meadowArchGeos) geo.dispose();
+    });
+  } else if (cfg.style === 'lodge') {
     const archX = start.x + 18;
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
     const archZ = -2.25;
@@ -1752,6 +2456,114 @@ export function buildLandmarks(
       strandGeo.dispose();
       bulbGeo.dispose();
       fPoleGeo.dispose();
+    });
+  } else if (cfg.style === 'cabana') {
+    // Volcanic Hot-Tub Spa Trailhead Arch ("MT. SIZZLE · HOT TUB SPA") + tropical bunting & hanging tiki lanterns!
+    const archX = start.x + 18;
+    const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
+    const archZ = -2.25;
+    const sizzleArchGeos: THREE.BufferGeometry[] = [];
+    const track = <G extends THREE.BufferGeometry>(geo: G): G => {
+      sizzleArchGeos.push(geo);
+      return geo;
+    };
+    const postGeo = track(new THREE.CylinderGeometry(0.11, 0.135, 3.16, 8));
+    const ringGeo = track(new THREE.TorusGeometry(0.14, 0.032, 5, 10));
+    const footGeo = track(new THREE.DodecahedronGeometry(0.36, 0));
+    const braceGeo = track(new THREE.CylinderGeometry(0.06, 0.065, 0.88, 6));
+    for (const side of [-1, 1] as const) {
+      const px = toX(archX + side * 88);
+      const p = part(postGeo, 0xd9be84, { outline: 0.016, castShadow: true });
+      p.position.set(px, archY + 1.56, archZ);
+      const foot = part(footGeo, 0x3b333d, { outline: 0.015, emissive: 0x260d05, castShadow: false });
+      foot.position.set(px, archY + 0.16, archZ);
+      foot.scale.set(1.25, 0.72, 1.1);
+      const brace = part(braceGeo, 0x8f6b36, { outline: false, castShadow: false });
+      brace.position.set(px - side * 0.28, archY + 2.58, archZ);
+      brace.rotation.z = side * 0.78;
+      decor.add(p, foot, brace);
+      for (const ry of [0.85, 1.75, 2.45]) {
+        const ring = part(ringGeo, 0x6b4a24, { outline: false, castShadow: false });
+        ring.rotation.x = Math.PI / 2;
+        ring.position.set(px, archY + ry, archZ);
+        decor.add(ring);
+      }
+    }
+    const lintel = part(track(new THREE.BoxGeometry(4.95, 0.44, 0.24)), 0x6b4726, { outline: 0.016, castShadow: true });
+    lintel.position.set(toX(archX), archY + 2.94, archZ);
+    const thatchL = part(track(new THREE.BoxGeometry(2.7, 0.14, 0.62)), 0xd8a84a, { outline: 0.013, castShadow: false });
+    thatchL.position.set(toX(archX) - 1.24, archY + 3.24, archZ);
+    thatchL.rotation.z = 0.1;
+    const thatchR = part(track(new THREE.BoxGeometry(2.7, 0.14, 0.62)), 0xc49438, { outline: 0.013, castShadow: false });
+    thatchR.position.set(toX(archX) + 1.24, archY + 3.24, archZ);
+    thatchR.rotation.z = -0.1;
+    const crownFrond = part(track(new THREE.BoxGeometry(3.2, 0.12, 0.34)), 0x34a85a, { outline: 0.01, castShadow: false });
+    crownFrond.position.set(toX(archX), archY + 3.4, archZ);
+    decor.add(lintel, thatchL, thatchR, crownFrond);
+
+    // Twin warm brass hanging lanterns under the arch braces
+    const lHookGeo = track(new THREE.CylinderGeometry(0.018, 0.018, 0.22, 5));
+    const lCapGeo = track(new THREE.ConeGeometry(0.14, 0.1, 6));
+    const lGlassGeo = track(new THREE.CylinderGeometry(0.095, 0.08, 0.22, 6));
+    for (const side of [-1, 1] as const) {
+      const lx = toX(archX + side * 56);
+      const hook = part(lHookGeo, 0x3a3238, { outline: false, castShadow: false });
+      hook.position.set(lx, archY + 2.62, archZ + 0.06);
+      const cap = part(lCapGeo, 0x3a3238, { outline: 0.01, castShadow: false });
+      cap.position.set(lx, archY + 2.49, archZ + 0.06);
+      const glass = part(lGlassGeo, 0xffe078, { outline: 0.01, emissive: 0xffa624, castShadow: false });
+      glass.position.set(lx, archY + 2.34, archZ + 0.06);
+      decor.add(hook, cap, glass);
+    }
+
+    if (typeof document !== 'undefined') {
+      const acv = document.createElement('canvas');
+      acv.width = 512;
+      acv.height = 64;
+      const ag = acv.getContext('2d');
+      if (ag) {
+        ag.fillStyle = '#24585c';
+        ag.fillRect(0, 0, 512, 64);
+        ag.strokeStyle = '#ffd166';
+        ag.lineWidth = 6;
+        ag.strokeRect(4, 4, 504, 56);
+        ag.fillStyle = '#fff5dc';
+        ag.font = 'bold 30px Trebuchet MS, Arial, sans-serif';
+        ag.textAlign = 'center';
+        ag.textBaseline = 'middle';
+        ag.fillText('MT. SIZZLE · HOT TUB SPA', 256, 34);
+      }
+      const aTex = new THREE.CanvasTexture(acv);
+      aTex.colorSpace = THREE.SRGBColorSpace;
+      const aMat = new THREE.MeshBasicMaterial({ map: aTex });
+      const banner = new THREE.Mesh(track(new THREE.PlaneGeometry(4.65, 0.36)), aMat);
+      banner.position.set(toX(archX), archY + 2.94, archZ + 0.13);
+      decor.add(banner);
+      onDispose(() => {
+        aTex.dispose();
+        aMat.dispose();
+      });
+    }
+
+    // Tropical turquoise/coral/gold pennant bunting draping from the Resort Cabana to the Spa Arch
+    const buntCurve = new THREE.QuadraticBezierCurve3(
+      new THREE.Vector3(toX(tentX) + 1.05, tentY + 2.15, -1.85),
+      new THREE.Vector3(toX((tentX + archX - 88) * 0.5), Math.min(tentY, archY) + 1.72, -2.05),
+      new THREE.Vector3(toX(archX - 88), archY + 2.8, archZ),
+    );
+    const strandGeo = track(new THREE.TubeGeometry(buntCurve, 12, 0.018, 4));
+    decor.add(new THREE.Mesh(strandGeo, toon(0x5a3e22)));
+    const flagGeo = track(new THREE.ConeGeometry(0.13, 0.26, 3));
+    const flagColors = [0x38d8c8, 0xf05d4e, 0xffd166, 0x34b868] as const;
+    for (let i = 1; i <= 7; i++) {
+      const f = part(flagGeo, flagColors[i % flagColors.length], { outline: 0.008, castShadow: false });
+      const pt = buntCurve.getPoint(i / 8);
+      f.position.set(pt.x, pt.y - 0.12, pt.z);
+      f.rotation.z = Math.PI;
+      decor.add(f);
+    }
+    onDispose(() => {
+      for (const geo of sizzleArchGeos) geo.dispose();
     });
   }
 

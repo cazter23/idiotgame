@@ -13,6 +13,8 @@
 // It's a measuring stick, not a perfect player: one canned save per hazard, no aiming mistakes.
 
 import { blunder } from '../src/sim/levels/mt-blunder';
+import { mirage } from '../src/sim/levels/mt-mirage';
+import { sizzle } from '../src/sim/levels/mt-sizzle';
 import { resort } from '../src/sim/levels/resort';
 import type Matter from 'matter-js';
 import { Sim } from '../src/sim/sim';
@@ -361,6 +363,236 @@ function play(seed: number): Result {
       }
     }
 
+    // Read Mt. Sizzle set-piece cues across ANY loadout (Stacked Canopy, Caldera Rafts, Counterweight, Linked Vents, Crater Cork).
+    const sizzleRun = sim.sizzle;
+    if (sizzleRun && now - lastActAt >= Math.min(reactionMs, 340)) {
+      let sizzleActed = false;
+      // 0) Deflect or Meteor-Catch incoming airborne LavaBombs before they hit Gary on bridges/rafts!
+      const incomingBomb = sim
+        .hazardsOf(LavaBomb)
+        .find((b) => !b.removed && b.phase === 'airborne' && !b.deflected && Math.hypot(b.x - g.x, b.y - g.y) < 250);
+      if (incomingBomb && sim.powers.energy >= 18) {
+        if (hasTether && sim.powers.energy >= 22 && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
+          sim.powers.summonTether(incomingBomb.x + 40, incomingBomb.y - 110);
+        } else {
+          sim.powers.gust(incomingBomb.x - 50, incomingBomb.y + 15, incomingBomb.x + 190, incomingBomb.y - 110);
+        }
+        lastActAt = now + 240;
+        continue;
+      }
+
+      // 1) Knock Hanging Canopy Drops onto guarding Chompers ahead (only when Gary is on the low road, never smiting him on the deck!).
+      for (const drop of sizzleRun.drops) {
+        const onHighDeck = g.feetY <= drop.def.deckY + 24;
+        if (!onHighDeck && drop.state === 'hanging' && g.x > drop.def.x - 240 && g.x < drop.def.x - 40 && sim.powers.energy >= 22) {
+          if (hasBoulder && sim.powers.energy >= 28) {
+            sim.powers.dropBoulder(drop.def.x);
+          } else {
+            sim.powers.gust(drop.def.x - 60, drop.def.y, drop.def.x + 120, drop.def.y + 40);
+          }
+          lastActAt = now + 420;
+          sizzleActed = true;
+          break;
+        }
+      }
+      if (sizzleActed) continue;
+
+      // 1b) Give Gary a light upward Gust onto Zone 1 Launch Mushrooms to trigger Super-Bounce onto High Canopy / Tether Gorge!
+      if (g.x < 3000 && g.grounded(now) && sim.powers.energy >= 18) {
+        const nearMush = sim.level.mushrooms?.find((m) => m.x > g.x + 15 && m.x - g.x < 105);
+        if (nearMush) {
+          sim.powers.gust(g.x - 18, g.y + 12, nearMush.x + 40, g.y - 110);
+          lastActAt = now + 460;
+          continue;
+        }
+      }
+
+      // 2) Tiki Counterweight Causeway: hoist the submerged Stone Spa Bridge early (Boulder on Ladle OR Gust loose rock!).
+      const cw = sizzleRun.counterweight;
+      const cwDef = sizzle.counterweight;
+      if (g.x > 4820 && g.x < cwDef.bridgeX1 + 40 && cw.bridgeRaise < 0.72 && sim.powers.energy >= 20) {
+        if (hasBoulder && sim.powers.energy >= 28) {
+          sim.powers.dropBoulder(cwDef.ladleX);
+          lastActAt = now + 480;
+          continue;
+        } else if (cw.rockState === 'perched') {
+          sim.powers.gust(cwDef.shelfX - 50, cwDef.shelfY, cwDef.ladleX + 90, cwDef.ladleY);
+          lastActAt = now + 480;
+          continue;
+        }
+      }
+
+      // 3) Sinking Pumice Rafts: skip cleanly forward off rafts before they sink (or freeze/swing/cloud-hop).
+      const onRaft = sizzleRun.rafts.find((r) => r.garyOn);
+      if (onRaft && (onRaft.sinkFrac > 0.16 || g.x > onRaft.x + 8) && sim.powers.energy >= 18) {
+        if (hasTether && sim.powers.energy >= 22) {
+          sim.powers.summonTether(g.x + 95, g.y - 145);
+        } else if (hasNimbus && sim.powers.energy >= 20) {
+          sim.powers.summonNimbus(g.x + 48, g.y + 12);
+        } else {
+          sim.powers.gust(g.x - 24, g.y + 18, g.x + 175, g.y - 175);
+        }
+        lastActAt = now + 380;
+        continue;
+      }
+      // Mid-air Nimbus/Gust rescue when descending over wide Caldera lava bays between rafts!
+      const overCalderaLava = sim.hazardsOf(LavaPit).find(
+        (p) => g.x > p.def.x1 + 10 && g.x < p.def.x2 - 10 && g.y > p.currentSurfaceY - 125 && g.body.velocity.y > 0.4,
+      );
+      const onDryBridge =
+        cw.bridgeRaise > 0.72 && g.x >= cwDef.bridgeX1 - 8 && g.x <= cwDef.bridgeX2 + 8 && g.feetY <= cw.bridgeY + 18;
+      if (!onRaft && !onDryBridge && overCalderaLava && sim.powers.energy >= 18) {
+        if (hasNimbus && sim.powers.energy >= 20) {
+          sim.powers.summonNimbus(g.x + Math.max(24, g.body.velocity.x * 8), Math.min(overCalderaLava.currentSurfaceY - 26, g.y + 28));
+          lastActAt = now + 380;
+          continue;
+        } else if (!hasTether) {
+          sim.powers.gust(g.x - 24, g.y + 18, g.x + 175, g.y - 180);
+          lastActAt = now + 380;
+          continue;
+        }
+      }
+      // Step off the end of the hoisted Stone Spa Bridge (5770) onto Raft #3 cleanly.
+      if (
+        !onRaft &&
+        g.grounded(now) &&
+        g.x > cwDef.bridgeX2 - 55 &&
+        g.x < cwDef.bridgeX2 + 12 &&
+        sim.powers.energy >= 18
+      ) {
+        if (hasTether && sim.powers.energy >= 22) {
+          sim.powers.summonTether(g.x + 105, g.y - 150);
+        } else if (hasNimbus && sim.powers.energy >= 20) {
+          sim.powers.summonNimbus(g.x + 42, g.y + 8);
+        } else {
+          sim.powers.gust(g.x - 20, g.y + 15, g.x + 165, g.y - 165);
+        }
+        lastActAt = now + 420;
+        continue;
+      }
+
+      // 4) Linked Pressure Chimney: plug Source Blowholes (Boulder cork / Earth cap / Gust Totem) to ride Super-Vents!
+      for (const link of sizzleRun.pressureLinks) {
+        if (
+          !link.plugged &&
+          g.x > link.def.totemX - 220 &&
+          g.x < link.def.sourceBlowholeX - 30 &&
+          sim.powers.energy >= 20
+        ) {
+          if (hasBoulder && sim.powers.energy >= 28) {
+            sim.powers.dropBoulder(link.def.sourceBlowholeX);
+          } else if (hasEarth && sim.powers.energy >= 24) {
+            sim.powers.raiseEarth(link.def.sourceBlowholeX, link.sourceGroundY - 90);
+          } else if (link.totemState === 'leaning') {
+            sim.powers.gust(link.def.totemX - 50, link.sourceGroundY - 50, link.def.sourceBlowholeX + 80, link.sourceGroundY - 50);
+          }
+          lastActAt = now + 480;
+          sizzleActed = true;
+          break;
+        }
+      }
+      if (sizzleActed) continue;
+
+      // 5) Grand Crater Cork finale: board or pop the trembling cork cleanly to the Summit Crown!
+      const cork = sizzleRun.craterCork;
+      const cDef = sizzle.craterCork;
+      if (cork.state !== 'launched' && cork.state !== 'tipped' && g.x > cDef.throatX1 - 80 && g.x < cDef.throatX2) {
+        if (cork.boardedAt > 0 && sim.powers.energy >= 18) {
+          sim.powers.gust(cDef.x - 25, cDef.y + 12, cDef.x + 150, cDef.y - 185);
+          lastActAt = now + 520;
+          continue;
+        } else if (g.grounded(now) && g.x > cDef.throatX1 - 60 && g.x < cDef.throatX1 + 15 && sim.powers.energy >= 18) {
+          // Hop cleanly onto the Grand Crater Cork
+          sim.powers.gust(g.x - 20, g.y + 10, g.x + 145, g.y - 135);
+          lastActAt = now + 450;
+          continue;
+        }
+      }
+    }
+
+    // Read Mt. Mirage (CASE #005) Time, Light & Sand Clockwork set pieces across all 6 powers!
+    const mirageRun = sim.mirage;
+    if (mirageRun && now - lastActAt >= Math.min(reactionMs, 340)) {
+      let mirageActed = false;
+
+      // 1) Tipping Lapis Obelisk over Mirage Oasis (Quicksand #1): topple into a stone bridge!
+      const ob = mirage.obelisk;
+      if (
+        mirageRun.obelisk.state === 'upright' &&
+        g.x >= ob.x - 240 &&
+        g.x <= ob.x + 20 &&
+        sim.powers.energy >= 18
+      ) {
+        if (hasBoulder && g.x < ob.x - 110 && sim.powers.energy >= 35) {
+          sim.powers.dropBoulder(ob.x + 12);
+        } else {
+          sim.powers.gust(ob.x - 45, ob.groundY - 120, ob.x + 120, ob.groundY - 120);
+        }
+        lastActAt = now + 450;
+        mirageActed = true;
+      }
+      if (mirageActed) continue;
+
+      // 2) Swiveling Bronze Sun-Baffle beneath Solar Prism #1: flip flat to cast Eclipse shade!
+      const bDef = mirage.sunBaffle;
+      if (
+        mirageRun.sunBaffle.state === 'open' &&
+        g.x >= bDef.x - 280 &&
+        g.x <= bDef.x + 40 &&
+        sim.powers.energy >= 18
+      ) {
+        if (hasBoulder && g.x < bDef.x - 110 && sim.powers.energy >= 35) {
+          sim.powers.dropBoulder(bDef.x);
+        } else {
+          sim.powers.gust(bDef.x - 50, bDef.y + 10, bDef.x + 95, bDef.y - 20);
+        }
+        lastActAt = now + 450;
+        continue;
+      }
+
+      // 3) Colossal Hourglass Cistern: Chrono-freeze sand-fall, Boulder-clamp Tilt-Lever, or Gust sand sideways!
+      const hg = mirage.hourglass;
+      if (
+        g.x >= hg.spoutX - 240 &&
+        g.x <= hg.spoutX + 70 &&
+        !mirageRun.hourglass.frozen &&
+        now >= mirageRun.hourglass.clampedUntil &&
+        now >= mirageRun.hourglass.gustBendUntil &&
+        sim.powers.energy >= 20
+      ) {
+        if (hasChrono && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+          sim.powers.summonChrono(hg.spoutX, hg.spoutY + 80);
+        } else if (hasBoulder && g.x < hg.leverX - 110 && sim.powers.energy >= 35) {
+          sim.powers.dropBoulder(hg.leverX);
+        } else {
+          sim.powers.gust(hg.spoutX - 30, hg.spoutY + 120, hg.spoutX + 140, hg.spoutY + 90);
+        }
+        lastActAt = now + 480;
+        continue;
+      }
+
+      // 4) Live Raycast Reflecting Mirrors (#1 Temple, #2 Capstone): align skyward into Sun-Crystal / Sun-Lock!
+      for (const m of mirageRun.mirrors) {
+        const def = m.def;
+        if (
+          m.state === 'rest' &&
+          g.x >= def.x - 340 &&
+          g.x <= def.x + 120 &&
+          sim.powers.energy >= 18
+        ) {
+          if (hasBoulder && Math.abs(g.x - def.x) > 110 && sim.powers.energy >= 35) {
+            sim.powers.dropBoulder(def.x);
+          } else {
+            sim.powers.gust(def.x - 45, def.y + 20, def.x + 95, def.y - 75);
+          }
+          lastActAt = now + 480;
+          mirageActed = true;
+          break;
+        }
+      }
+      if (mirageActed) continue;
+    }
+
     // Read the resort cues before the generic travel strategy spends the next rescue Gust.
     const winter = sim.winter;
     if (winter && (g.x >= resort.avalancheEndX || (!g.target && !g.trap))) {
@@ -702,9 +934,14 @@ function play(seed: number): Result {
         const spannedByIntactBridge = sim
           .hazardsOf(CrumbleBridge)
           .some((b) => b.state === 'intact' && b.def.x1 <= pit.def.x1 + 12 && b.def.x2 >= pit.def.x2 - 12);
-        if (spannedByIntactBridge && g.x < pit.def.x1 + 10) break;
+        const onHoistedSizzleBridge =
+          Boolean(sim.sizzle) &&
+          sim.sizzle!.counterweight.bridgeRaise > 0.7 &&
+          g.x >= sizzle.counterweight.bridgeX1 - 30 &&
+          g.x <= sizzle.counterweight.bridgeX2 - 20;
+        if ((spannedByIntactBridge && g.x < pit.def.x1 + 10) || onHoistedSizzleBridge) break;
         if (hasTether && g.x >= pit.def.x1 - 75 && g.x <= pit.def.x2 + 10 && !sim.powers.tethers.some((t) => t.phase !== 'dissolve')) {
-          sim.powers.summonTether(pit.midX + 60, pit.def.surfaceY - 205);
+          sim.powers.summonTether(Math.min(pit.def.x2 + 30, g.x + 115), pit.def.surfaceY - 205);
           act();
         } else if (g.x >= pit.def.x1 - 55 && g.x <= pit.def.x2 + 10) {
           sim.powers.gust(g.x - 50, g.y + 25, g.x + 210, g.y - 145);
@@ -880,6 +1117,12 @@ function play(seed: number): Result {
       }
       case 'quicksand': {
         const pit = lock as QuicksandPit;
+        const bridgedByObelisk =
+          Boolean(sim.mirage) &&
+          sim.mirage!.obelisk.state === 'bridged' &&
+          pit.def.x1 <= mirage.obelisk.bridgeX2 &&
+          pit.def.x2 >= mirage.obelisk.bridgeX1;
+        if (bridgedByObelisk) break;
         const coveredHere = Boolean(pit.solidSpan && g.x + 40 >= pit.solidSpan.x1 && g.x + 40 <= pit.solidSpan.x2);
         if (coveredHere) break;
         if (hasChrono && g.x >= pit.def.x1 - 75 && g.x <= pit.def.x2 + 10) {
@@ -979,22 +1222,22 @@ function play(seed: number): Result {
         const pend = lock as SunPendulum;
         if (pend.frozen) break;
         const dist = Math.hypot(pend.bobX - g.x, pend.bobY - g.y);
-        if (hasChrono && dist < 240 && !sim.powers.chronos.some((c) => c.phase !== 'dissolve')) {
+        const chronoCoversPend = sim.powers.chronos.some(
+          (c) => c.phase !== 'dissolve' && Math.hypot(c.x - pend.bobX, c.y - pend.bobY) <= c.radius + 30,
+        );
+        if (hasChrono && dist < 240 && !chronoCoversPend) {
           sim.powers.summonChrono(pend.bobX, pend.bobY);
           act();
-        } else if (hasNimbus && dist < 190 && g.x < pend.def.pivotX) {
-          sim.powers.summonNimbus(g.x + 45, g.y + 14);
-          act();
-        } else if (dist < 220 && g.x < pend.def.pivotX + 40) {
+        } else if (dist < 230 && g.x < pend.def.pivotX + 60) {
           // Surge cleanly underneath whenever the bob swings away uphill or lifts above head height.
           const swingingAway = pend.bobX >= g.x && pend.omega > 0;
-          const liftedHigh = pend.bobY < g.y - 16;
+          const liftedHigh = pend.bobY < g.y - 24;
           if (swingingAway || liftedHigh) {
             sim.powers.gust(g.x - 45, g.y + 8, g.x + 215, g.y - 60);
             act();
-          } else if (dist < 115) {
-            // Brief tap back only if the bob is about to hit Gary right now.
-            sim.powers.gust(g.x + 35, g.y + 8, g.x - 85, g.y - 18);
+          } else if (dist < 130) {
+            // Brief tap back if the bob is swinging straight toward Gary right now.
+            sim.powers.gust(g.x + 35, g.y + 8, g.x - 95, g.y - 18);
             act();
           }
         }

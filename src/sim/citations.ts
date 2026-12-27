@@ -8,6 +8,7 @@ import { ALL_SYNERGY_KINDS, type SynergyKind } from './synergies';
 
 export type GarySkinId =
   | 'classic'
+  | 'marmot'
   | 'tourist'
   | 'beekeeper'
   | 'skipro'
@@ -189,7 +190,20 @@ export const GARY_SKINS: readonly GarySkinDef[] = [
   { id: 'tiki', name: 'Lava Luau Gary', tagline: 'Tiki headband, hibiscus shirt, zero fear of active calderas.', price: 115, citationId: null, unlockSource: 'stars' },
   { id: 'silver', name: 'Silver Deity Gary', tagline: 'One mountain perfected. Chrome-plated humility.', price: null, citationId: 'silver-ascension', unlockSource: 'citation' },
   { id: 'deity', name: 'Golden Deity Gary', tagline: 'Every peak perfected. Officially too shiny for HR.', price: null, citationId: 'sunset-legend', unlockSource: 'citation' },
+  { id: 'marmot', name: 'Marmot Gary', tagline: 'The promotion went to his head. And his tail.', price: null, citationId: null, unlockSource: 'secret' },
 ];
+
+export const INCIDENTS = {
+  dizzy: 'Motion Sickness',
+  theft: 'Identity Theft',
+  sun: 'Workplace Harassment',
+  flex: 'Employee of the Month',
+  sleep: 'Divine Negligence',
+  army: 'Union Formation',
+  logo: 'Existential Crisis',
+} as const;
+export type Incident = keyof typeof INCIDENTS;
+export const INCIDENT_IDS = Object.keys(INCIDENTS) as Incident[];
 
 export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
   {
@@ -553,6 +567,7 @@ export interface CareerState {
   version: 2;
   goldStars: number;
   lifetimeStarsEarned: number;
+  incidents: Incident[];
   ownedSkins: GarySkinId[];
   ownedPowerFx: PowerFxId[];
   ownedEarthSkins: EarthSkinId[];
@@ -806,6 +821,7 @@ export function emptyCareerState(): CareerState {
     version: 2,
     goldStars: 0,
     lifetimeStarsEarned: 0,
+    incidents: [],
     ownedSkins: ['classic'],
     ownedPowerFx: ['classic'],
     ownedEarthSkins: ['classic'],
@@ -1725,6 +1741,8 @@ export function parseCareerState(raw: string | null): CareerState {
       }
     }
 
+    const incidents = validIds(saved.incidents, INCIDENT_IDS);
+    if (incidents.length === INCIDENT_IDS.length) ownedSkinsList.push('marmot');
     const ownedSkins = unique(ownedSkinsList);
     const ownedPowerFx = unique(ownedPowerFxList);
     const ownedEarthSkins = unique(['classic' as const, ...validIds(saved.ownedEarthSkins, ALL_EARTH_SKIN_IDS)]);
@@ -1751,6 +1769,7 @@ export function parseCareerState(raw: string | null): CareerState {
       v2Migrated: true,
       goldStars,
       lifetimeStarsEarned: Math.max(lifetimeStarsEarned, goldStars),
+      incidents,
       ownedSkins,
       ownedPowerFx,
       ownedEarthSkins,

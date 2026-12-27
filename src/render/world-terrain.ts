@@ -351,6 +351,15 @@ function paintTerrainGeometry(
             }
           }
         }
+        // Soften vertical cliff rims around volcanic lava basins so caldera cuts blend organically into rock.
+        const lavaPits = sim.level.lavaPits ?? [];
+        for (const lp of lavaPits) {
+          if (sx >= lp.x1 - 56 && sx <= lp.x2 + 56 && sy > lp.surfaceY - 36 && sy <= lp.bottomY + 120) {
+            const nearEdge = Math.min(ramp(sx, lp.x1 - 56, lp.x1 + 14), 1 - ramp(sx, lp.x2 - 14, lp.x2 + 56));
+            const vFade = 1 - ramp(sy, lp.bottomY + 18, lp.bottomY + 120);
+            c.lerp(chasmFloorB, nearEdge * vFade * 0.48);
+          }
+        }
       }
       colors.set([c.r, c.g, c.b], (i + j) * 3);
     }
@@ -571,6 +580,11 @@ const PLATFORM_POST_GEO = new THREE.BoxGeometry(0.2, 1, 0.22);
 const PLATFORM_BRACE_GEO = new THREE.BoxGeometry(0.11, 1, 0.14);
 const PLATFORM_RAIL_GEO = new THREE.BoxGeometry(1, 0.11, 0.12);
 const PLATFORM_BASALT_PIER_GEO = new THREE.CylinderGeometry(0.36, 0.48, 1, 6);
+const PLATFORM_BAMBOO_POST_GEO = new THREE.CylinderGeometry(0.11, 0.135, 1, 7);
+const PLATFORM_BAMBOO_RING_GEO = new THREE.TorusGeometry(0.145, 0.036, 5, 10);
+const PLATFORM_BOULDER_FOOT_GEO = new THREE.DodecahedronGeometry(0.42, 0);
+const PLATFORM_THATCH_GEO = new THREE.BoxGeometry(1, 0.14, 1.38);
+const PLATFORM_UMBRELLA_GEO = new THREE.ConeGeometry(1.05, 0.42, 7);
 const PLATFORM_ICICLE_GEO = new THREE.ConeGeometry(0.16, 1, 4);
 const PLATFORM_PENNANT_GEO = new THREE.ConeGeometry(0.26, 0.76, 3);
 const POWDER_MOUND_GEO = new THREE.SphereGeometry(0.65, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.55);
@@ -581,6 +595,7 @@ const PLATFORM_PALETTE: Record<PlatformStyle, { deck: number; trim: number; acce
   ice: { deck: 0xbcecff, trim: 0x86d0f0, accent: 0xf0fbff, support: 0x455a70 },
   basalt: { deck: 0x4b424d, trim: 0x2d2730, accent: 0xe6722b, support: 0x3b333d },
   celestial: { deck: 0xfaf7ef, trim: 0xe8be4a, accent: 0xffe47a, support: 0xe8e3d5 },
+  bamboo: { deck: 0xd9be84, trim: 0x8f6b36, accent: 0x38d8c8, support: 0xc4a462 },
 };
 
 /**
@@ -638,10 +653,89 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
         cap.position.set(wx, deckBottomY - 0.12, supportZ);
         platGroup.add(cap);
       } else if (style === 'basalt') {
-        const pier = part(PLATFORM_BASALT_PIER_GEO, pal.support, { outline: 0.018, castShadow: true });
-        pier.scale.set(1, colH, 1);
+        // Sculpted volcanic viaduct pier: bundled organ-pipe basalt ribs, ember seam, stepped plinth & corbel capital.
+        const hostPit = (sim.level.lavaPits ?? []).find((lp) => simX >= lp.x1 - 24 && simX <= lp.x2 + 24);
+        const footY = hostPit ? toY(hostPit.surfaceY) : groundY + 1.05;
+
+        const pier = part(PLATFORM_BASALT_PIER_GEO, 0x312a38, { outline: 0.018, castShadow: true });
+        pier.scale.set(1.02, colH, 1.02);
         pier.position.set(wx, deckBottomY - colH * 0.5, supportZ);
         platGroup.add(pier);
+
+        // Flanking staggered hexagonal organ-pipe basalt ribs giving authentic columnar rock silhouettes
+        const ribLH = Math.max(0.7, colH * 0.66);
+        const ribL = part(PLATFORM_BASALT_PIER_GEO, 0x443b4c, { outline: 0.014, castShadow: false });
+        ribL.scale.set(0.62, ribLH, 0.62);
+        ribL.position.set(wx - 0.42, groundY + ribLH * 0.5, supportZ + 0.14);
+        ribL.rotation.y = 0.52;
+        const ribRH = Math.max(0.6, colH * 0.52);
+        const ribR = part(PLATFORM_BASALT_PIER_GEO, 0x26202d, { outline: 0.014, castShadow: false });
+        ribR.scale.set(0.56, ribRH, 0.56);
+        ribR.position.set(wx + 0.44, groundY + ribRH * 0.5, supportZ - 0.12);
+        ribR.rotation.y = -0.4;
+        platGroup.add(ribL, ribR);
+
+        // Recessed vertical glowing magma vein carved along the front face of the column
+        const seamH = Math.max(0.55, (deckBottomY - footY) * 0.68);
+        const seam = part(PLATFORM_BRACE_GEO, 0xff6e24, {
+          outline: false,
+          emissive: 0xc83a0a,
+          castShadow: false,
+        });
+        seam.scale.set(0.85, seamH, 0.55);
+        seam.position.set(wx, footY + (deckBottomY - footY) * 0.5, supportZ + 0.42);
+        platGroup.add(seam);
+
+        // Two-tier stepped cantilevered stone corbel capital gripping the terrace underside
+        const capTop = part(PLATFORM_CAP_GEO, 0x26202c, { outline: 0.014, castShadow: false });
+        capTop.scale.set(1.36, 1.18, 1.28);
+        capTop.position.set(wx, deckBottomY - 0.14, supportZ + 0.08);
+        const capMid = part(PLATFORM_CAP_GEO, 0x3b3342, { outline: 0.012, castShadow: false });
+        capMid.scale.set(1.12, 0.92, 1.1);
+        capMid.position.set(wx, deckBottomY - 0.38, supportZ + 0.04);
+        platGroup.add(capTop, capMid);
+
+        // Stepped basalt plinth & jagged volcanic collar rocks visibly gripping the lava/trench waterline
+        const plinth = part(PLATFORM_CAP_GEO, 0x241e2a, { outline: 0.014, castShadow: false });
+        plinth.scale.set(1.42, 1.65, 1.32);
+        plinth.position.set(wx, footY + 0.18, supportZ);
+        platGroup.add(plinth);
+        for (const [bx, bz, sc, rot] of [
+          [-0.48, 0.24, 0.95, 0.5],
+          [0.46, -0.18, 0.85, 1.8],
+        ] as const) {
+          const collar = part(PLATFORM_BOULDER_FOOT_GEO, 0x3a323f, {
+            outline: 0.014,
+            emissive: 0x381206,
+            castShadow: false,
+          });
+          collar.scale.set(sc * 1.18, sc * 0.78, sc);
+          collar.position.set(wx + bx, footY + 0.06, supportZ + bz);
+          collar.rotation.set(0.15, rot + i, 0.1);
+          platGroup.add(collar);
+        }
+      } else if (style === 'bamboo') {
+        // Segmented bamboo stilt culms anchored into jagged basalt pier boulders (never bare sticks in lava!).
+        const post = part(PLATFORM_BAMBOO_POST_GEO, pal.support, { outline: 0.014, castShadow: true });
+        post.scale.set(1, colH, 1);
+        post.position.set(wx, deckBottomY - colH * 0.5, supportZ);
+        platGroup.add(post);
+        const joints = Math.max(1, Math.min(4, Math.floor(colH / 1.45)));
+        for (let j = 1; j <= joints; j++) {
+          const ring = part(PLATFORM_BAMBOO_RING_GEO, 0x6b4a24, { outline: false, castShadow: false });
+          ring.rotation.x = Math.PI / 2;
+          ring.position.set(wx, deckBottomY - (j / (joints + 1)) * colH, supportZ);
+          platGroup.add(ring);
+        }
+        const foot = part(PLATFORM_BOULDER_FOOT_GEO, 0x3a323d, {
+          outline: 0.015,
+          emissive: 0x301006,
+          castShadow: false,
+        });
+        foot.scale.set(1.32, 0.95, 1.15);
+        foot.position.set(wx, groundY + 1.05, supportZ);
+        foot.rotation.set(0.15, i * 1.3, 0.1);
+        platGroup.add(foot);
       } else {
         // Timber trestle pilings ('wood') or alpine ski-truss towers ('ice').
         const post = part(PLATFORM_POST_GEO, pal.support, { outline: 0.014, castShadow: true });
@@ -677,31 +771,53 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
         platGroup.add(ch);
       }
 
-      // Faceted hanging crystal icicles fringing the front & rear overhang underneath
-      const icicleCount = Math.max(5, Math.round(w * 1.45));
-      for (let i = 0; i < icicleCount; i++) {
-        const frac = (i + 0.5) / icicleCount;
-        const ix = leftEdgeX + 0.22 + frac * Math.max(0.2, w - 0.44);
-        const ih = 0.48 + ((i * 29) % 7) * 0.14;
-        const ic = part(PLATFORM_ICICLE_GEO, i % 3 === 0 ? 0xe8fdff : 0x7ce2ff, {
-          outline: 0.008,
-          emissive: 0x1e6b8a,
-          castShadow: false,
-        });
-        ic.scale.set(0.75 + (i % 3) * 0.18, ih, 0.75);
-        ic.position.set(ix, deckBottomY - ih * 0.46, i % 2 === 0 ? 0.72 : -0.68);
-        ic.rotation.z = Math.PI + ((i % 3) - 1) * 0.05;
-        platGroup.add(ic);
+      // Organic multi-scale icicle clusters & frozen overhang fillets (replaces uniform comb teeth)
+      const clusterCount = Math.max(3, Math.round(w * 0.72));
+      for (let i = 0; i < clusterCount; i++) {
+        const frac = (i + 0.5) / clusterCount;
+        const cxIc = leftEdgeX + 0.34 + frac * Math.max(0.4, w - 0.68) + (((i * 19) % 5) - 2) * 0.08;
+        const mainH = 0.58 + ((i * 29) % 7) * 0.14;
+        const zSide = i % 2 === 0 ? 0.78 : -0.7;
+        // Ice-shelf fillet anchoring the cluster to the beam underside
+        const fillet = part(POWDER_MOUND_GEO, 0xc9f3ff, { outline: false, emissive: 0x1c5c7a, castShadow: false });
+        fillet.scale.set(0.56, 0.22, 0.34);
+        fillet.rotation.x = Math.PI;
+        fillet.position.set(cxIc, deckBottomY - 0.02, zSide);
+        platGroup.add(fillet);
+        // Primary icicle + 1–2 shorter irregular side shards per cluster
+        for (const [dx, hMul, wMul, tilt, col] of [
+          [0, 1.0, 0.92, ((i % 3) - 1) * 0.04, 0xe8fdff],
+          [-0.18, 0.58, 0.62, 0.08, 0x8ce8ff],
+          [0.17, 0.44 + (i % 2) * 0.2, 0.56, -0.07, 0xbef5ff],
+        ] as const) {
+          const ih = mainH * hMul;
+          const ic = part(PLATFORM_ICICLE_GEO, col, {
+            outline: 0.008,
+            emissive: 0x1e6b8a,
+            castShadow: false,
+          });
+          ic.scale.set(wMul, ih, wMul * 0.9);
+          ic.position.set(cxIc + dx, deckBottomY - ih * 0.46, zSide + dx * 0.25);
+          ic.rotation.z = Math.PI + tilt;
+          platGroup.add(ic);
+        }
       }
 
       // Industrial ski-lift steel X-bracing, horizontal truss chords & snow-anchored pier footings
       for (let i = 0; i < pierXs.length; i++) {
         const wx = pierXs[i];
         const gy = pierBottoms[i];
-        // Steel base collar + anchor footing pad embedded into the mountainside
+        // Steel base collar + anchor footing pad embedded into the mountainside + snow-drift mound
         const footing = part(PLATFORM_CAP_GEO, 0x33475c, { outline: 0.014, castShadow: false });
         footing.scale.set(1.05, 1.4, 1.05);
         footing.position.set(wx, gy + 0.95, supportZ);
+        const snowCollar = part(POWDER_MOUND_GEO, 0xeff7ff, {
+          outline: 0.012,
+          emissive: 0x1b2838,
+          castShadow: false,
+        });
+        snowCollar.scale.set(1.42, 0.62, 1.25);
+        snowCollar.position.set(wx, gy + 0.72, supportZ);
         // Steel girder bracket cap bolting the tower to the underside of the ice deck
         const bracket = part(PLATFORM_CAP_GEO, 0x2a3b4f, { outline: 0.012, castShadow: false });
         bracket.scale.set(0.95, 1.0, 1.45);
@@ -710,7 +826,7 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
         const band = part(PLATFORM_CAP_GEO, 0xffb634, { outline: false, castShadow: false });
         band.scale.set(0.34, 1.15, 0.36);
         band.position.set(wx, deckBottomY - 0.48, supportZ);
-        platGroup.add(footing, bracket, band);
+        platGroup.add(footing, snowCollar, bracket, band);
       }
       for (let i = 0; i < pierXs.length - 1; i++) {
         const ax = pierXs[i];
@@ -835,6 +951,193 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
         hoistCross.scale.set(1.5, 1.8, 1.8);
         hoistCross.position.set(rightEdgeX - 0.65, deckTopY + 2.05, supportZ - 0.05);
         platGroup.add(entryBeam, hoistLeft, hoistRight, hoistCross);
+      }
+    }
+
+    // Volcanic Jungle Bamboo Canopy Decks & Sun-Deck Spa Gazebo detailing!
+    if (style === 'bamboo') {
+      const deckTopY = cy + h * 0.5;
+      const leftEdgeX = cx - w * 0.5;
+      const rightEdgeX = cx + w * 0.5;
+
+      // Cross-lashed bamboo front fascia pole + rope lash bindings
+      const fascia = part(PLATFORM_RAIL_GEO, 0xf0dfa8, { outline: 0.01, castShadow: false });
+      fascia.scale.set(w * 0.99, 1.35, 1.1);
+      fascia.position.set(cx, cy + 0.02, 0.98);
+      platGroup.add(fascia);
+      const bindCount = Math.max(3, Math.floor(w / 1.8));
+      for (let i = 0; i < bindCount; i++) {
+        const bx = leftEdgeX + ((i + 0.5) / bindCount) * w;
+        const lash = part(PLATFORM_BRACE_GEO, 0x6b4a24, { outline: false, castShadow: false });
+        lash.scale.set(1.25, h * 1.15, 14.5);
+        lash.position.set(bx, cy, 0);
+        platGroup.add(lash);
+      }
+      // Diagonal bamboo X-bracing between piers
+      for (let i = 0; i < pierXs.length - 1; i++) {
+        const ax = pierXs[i];
+        const bx = pierXs[i + 1];
+        const bayW = bx - ax;
+        const bayTop = deckBottomY - 0.14;
+        const bayBot = Math.max(pierBottoms[i], pierBottoms[i + 1]) + 0.85;
+        const bayH = Math.min(3.5, Math.max(0.85, bayTop - bayBot));
+        const diagLen = Math.hypot(bayW, bayH);
+        const angle = Math.atan2(bayW, bayH);
+        const midX = (ax + bx) * 0.5;
+        const midY = bayTop - bayH * 0.5;
+        for (const dir of [-1, 1]) {
+          const brace = part(PLATFORM_BAMBOO_POST_GEO, pal.trim, { outline: 0.008, castShadow: false });
+          brace.scale.set(0.68, diagLen, 0.68);
+          brace.position.set(midX, midY, supportZ + 0.04);
+          brace.rotation.z = dir * angle;
+          platGroup.add(brace);
+        }
+      }
+      // Rear bamboo safety handrail with turquoise spa rope trim
+      const rail = part(PLATFORM_RAIL_GEO, 0xf2e3be, { outline: 0.01, castShadow: false });
+      rail.scale.set(w * 0.98, 1.05, 1.05);
+      rail.position.set(cx, deckTopY + 0.72, supportZ);
+      const midRail = part(PLATFORM_RAIL_GEO, pal.accent, { outline: false, castShadow: false });
+      midRail.scale.set(w * 0.96, 0.52, 0.72);
+      midRail.position.set(cx, deckTopY + 0.38, supportZ);
+      platGroup.add(rail, midRail);
+      for (const wx of pierXs) {
+        const stanchion = part(PLATFORM_BAMBOO_POST_GEO, pal.support, { outline: 0.01, castShadow: false });
+        stanchion.scale.set(0.85, 0.84, 0.85);
+        stanchion.position.set(wx, deckTopY + 0.42, supportZ);
+        platGroup.add(stanchion);
+      }
+
+      if (p.role === 'gazebo') {
+        // Sun-Deck Spa Gazebo: pitched palm-thatch pavilion roof, turquoise/coral valance, lanterns & beach umbrella (rear lane).
+        const roofH = 2.65;
+        const pavPosts = [leftEdgeX + 0.8, cx, rightEdgeX - 0.8];
+        for (const px of pavPosts) {
+          const col = part(PLATFORM_BAMBOO_POST_GEO, 0xd9be84, { outline: 0.012, castShadow: false });
+          col.scale.set(1.05, roofH, 1.05);
+          col.position.set(px, deckTopY + roofH * 0.5, supportZ - 0.06);
+          platGroup.add(col);
+        }
+        const roofL = part(PLATFORM_THATCH_GEO, 0xd4a448, { outline: false, castShadow: false });
+        roofL.scale.set(w * 0.54, 1.85, 1.12);
+        roofL.position.set(cx - w * 0.24, deckTopY + roofH + 0.32, supportZ - 0.05);
+        roofL.rotation.z = 0.14;
+        const roofR = part(PLATFORM_THATCH_GEO, 0xc4943c, { outline: false, castShadow: false });
+        roofR.scale.set(w * 0.54, 1.85, 1.12);
+        roofR.position.set(cx + w * 0.24, deckTopY + roofH + 0.32, supportZ - 0.05);
+        roofR.rotation.z = -0.14;
+        const ridgeCap = part(PLATFORM_RAIL_GEO, 0x34a85a, { outline: false, castShadow: false });
+        ridgeCap.scale.set(w * 0.28, 2.1, 3.8);
+        ridgeCap.position.set(cx, deckTopY + roofH + 0.66, supportZ - 0.05);
+        const valance = part(PLATFORM_RAIL_GEO, 0x38d8c8, { outline: false, castShadow: false });
+        valance.scale.set(w * 0.96, 2.1, 1.5);
+        valance.position.set(cx, deckTopY + roofH - 0.06, supportZ + 0.14);
+        platGroup.add(roofL, roofR, ridgeCap, valance);
+        // Twin warm spa lanterns hanging under eaves + coral beach umbrella on the sun-deck
+        for (const lx of [leftEdgeX + 1.5, rightEdgeX - 1.5]) {
+          const globe = part(PLATFORM_BOULDER_FOOT_GEO, 0xffe07a, {
+            outline: 0.008,
+            emissive: 0xffa624,
+            castShadow: false,
+          });
+          globe.scale.set(0.45, 0.52, 0.45);
+          globe.position.set(lx, deckTopY + roofH - 0.52, supportZ + 0.2);
+          platGroup.add(globe);
+        }
+        const uPole = part(PLATFORM_BAMBOO_POST_GEO, 0x8f6b36, { outline: 0.008, castShadow: false });
+        uPole.scale.set(0.42, 1.75, 0.42);
+        uPole.position.set(cx + 1.4, deckTopY + 0.88, supportZ + 0.22);
+        uPole.rotation.z = -0.14;
+        const uTop = part(PLATFORM_UMBRELLA_GEO, 0xf05d4e, { outline: 0.012, castShadow: false });
+        uTop.position.set(cx + 1.52, deckTopY + 1.78, supportZ + 0.22);
+        uTop.rotation.z = -0.14;
+        platGroup.add(uPole, uTop);
+      }
+    }
+
+    // Carved volcanic aqueduct arch bracing, flagstone masonry fascia & rear brazier parapet on 'basalt' terraces!
+    if (style === 'basalt') {
+      const deckTopY = cy + h * 0.5;
+      const leftEdgeX = cx - w * 0.5;
+      const rightEdgeX = cx + w * 0.5;
+
+      // Subtle glowing volcanic ember mortar seam along the underside lip
+      const emberTrim = part(PLATFORM_RAIL_GEO, 0xff6e24, {
+        outline: false,
+        emissive: 0xd9460c,
+        castShadow: false,
+      });
+      emberTrim.scale.set(w * 0.96, 0.52, 1.15);
+      emberTrim.position.set(cx, deckBottomY + 0.05, 0.92);
+      platGroup.add(emberTrim);
+
+      // Alternating beveled basalt flagstone blocks along the front edge (replaces flat chocolate bar)
+      const blockCount = Math.max(4, Math.round(w / 1.45));
+      const blockW = (w * 0.96) / blockCount;
+      for (let i = 0; i < blockCount; i++) {
+        const bx = leftEdgeX + w * 0.02 + (i + 0.5) * blockW;
+        const stone = part(PLATFORM_RAIL_GEO, i % 2 === 0 ? 0x4a4152 : 0x373040, {
+          outline: false,
+          castShadow: false,
+        });
+        stone.scale.set(blockW * 0.88, h * 5.2, 2.2);
+        stone.position.set(bx, cy + 0.02, 0.96);
+        platGroup.add(stone);
+      }
+
+      // Carved arched volcanic buttress struts & glowing magma keystone spanning each pier bay
+      for (let i = 0; i < pierXs.length - 1; i++) {
+        const ax = pierXs[i];
+        const bx = pierXs[i + 1];
+        const bayW = bx - ax;
+        const midX = (ax + bx) * 0.5;
+        const dropH = Math.min(1.38, Math.max(0.75, bayW * 0.25));
+        const strutLen = Math.hypot(bayW * 0.46, dropH);
+        const strutAng = Math.atan2(bayW * 0.46, dropH);
+        for (const side of [-1, 1]) {
+          const strut = part(PLATFORM_BRACE_GEO, 0x2c2533, { outline: 0.012, castShadow: false });
+          strut.scale.set(2.35, strutLen, 2.4);
+          strut.position.set(midX + side * bayW * 0.24, deckBottomY - dropH * 0.52, supportZ - 0.06);
+          strut.rotation.z = side * strutAng;
+          platGroup.add(strut);
+        }
+        // Central carved basalt keystone block + glowing ember medallion under the span arch
+        const keystone = part(PLATFORM_CAP_GEO, 0x3e3547, { outline: 0.012, castShadow: false });
+        keystone.scale.set(0.76, 1.55, 0.85);
+        keystone.position.set(midX, deckBottomY - 0.22, supportZ + 0.14);
+        const emberCore = part(PLATFORM_CAP_GEO, 0xff7a24, {
+          outline: false,
+          emissive: 0xd9460c,
+          castShadow: false,
+        });
+        emberCore.scale.set(0.36, 0.88, 0.96);
+        emberCore.position.set(midX, deckBottomY - 0.22, supportZ + 0.2);
+        platGroup.add(keystone, emberCore);
+      }
+
+      // Low carved obsidian temple parapet rail & corner glowing braziers in the rear lane (z = supportZ)
+      const parapetRail = part(PLATFORM_RAIL_GEO, 0x3c3444, { outline: false, castShadow: false });
+      parapetRail.scale.set(w * 0.95, 2.2, 2.2);
+      parapetRail.position.set(cx, deckTopY + 0.34, supportZ);
+      platGroup.add(parapetRail);
+      for (const wx of pierXs) {
+        const merlon = part(PLATFORM_CAP_GEO, 0x2c2533, { outline: 0.012, castShadow: false });
+        merlon.scale.set(0.56, 2.6, 0.58);
+        merlon.position.set(wx, deckTopY + 0.32, supportZ);
+        platGroup.add(merlon);
+      }
+      for (const bx of [leftEdgeX + 0.65, rightEdgeX - 0.65]) {
+        const bowl = part(PLATFORM_CAP_GEO, 0x26202d, { outline: 0.012, castShadow: false });
+        bowl.scale.set(0.62, 1.5, 0.62);
+        bowl.position.set(bx, deckTopY + 0.72, supportZ);
+        const ember = part(PLATFORM_BOULDER_FOOT_GEO, 0xff942e, {
+          outline: false,
+          emissive: 0xe64e10,
+          castShadow: false,
+        });
+        ember.scale.set(0.46, 0.52, 0.46);
+        ember.position.set(bx, deckTopY + 1.02, supportZ);
+        platGroup.add(bowl, ember);
       }
     }
   }

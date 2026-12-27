@@ -550,26 +550,62 @@ function addSupplyCrate(decor: THREE.Object3D, wx: number, wy: number, wz: numbe
   decor.add(g);
 }
 
+const SNAPPED_STUMP_GEO = new THREE.CylinderGeometry(0.18, 0.34, 0.62, 8);
+const SNAPPED_ROOT_GEO = new THREE.CylinderGeometry(0.06, 0.11, 0.48, 6);
+const SNAPPED_TRUNK_GEO = new THREE.CylinderGeometry(0.11, 0.21, 1.62, 8);
+const SNAPPED_BRANCH_GEO = new THREE.CylinderGeometry(0.04, 0.065, 0.46, 5);
+const SNAPPED_SPLINTER_GEO = new THREE.ConeGeometry(0.085, 0.38, 5);
+const SNAPPED_MOSS_GEO = new THREE.DodecahedronGeometry(0.18, 0);
+
 function addSnappedTrunk(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, tone = 0x6f533c) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  // Rooted flared stump left behind so the snapped trunk reads like a fallen tree rather than a flat beam.
-  const stump = part(new THREE.CylinderGeometry(0.16, 0.28, 0.56, 7), tone, opts);
+  const noShadow = { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false };
+  // Rooted flared stump with buttress roots and jagged pale heartwood splinters at the break.
+  const stump = part(SNAPPED_STUMP_GEO, tone, opts);
   stump.position.set(-0.92, 0.24, -0.04);
   stump.rotation.z = 0.08;
-  const trunk = part(new THREE.CylinderGeometry(0.11, 0.19, 1.5, 7), tone, opts);
-  trunk.position.set(-0.18, 0.34, 0.03);
+  g.add(stump);
+  for (const [rx, rz, rot] of [
+    [-1.16, 0.14, 0.72],
+    [-0.72, -0.16, -0.68],
+  ] as const) {
+    const root = part(SNAPPED_ROOT_GEO, tone, noShadow);
+    root.position.set(rx, 0.08, rz);
+    root.rotation.z = rot;
+    g.add(root);
+  }
+  const trunk = part(SNAPPED_TRUNK_GEO, tone, opts);
+  trunk.position.set(-0.14, 0.34, 0.03);
   trunk.rotation.z = 1.28;
-  const splinterA = part(new THREE.ConeGeometry(0.11, 0.42, 5), 0xd4b68c, opts);
-  splinterA.position.set(0.55, 0.44, 0.04);
-  splinterA.rotation.z = -1.2;
-  const splinterB = part(new THREE.ConeGeometry(0.075, 0.34, 5), 0xe6cca4, opts);
-  splinterB.position.set(-0.82, 0.56, 0.02);
-  splinterB.rotation.z = -0.35;
-  const moss = part(new THREE.DodecahedronGeometry(0.18, 0), 0x5c9142, { outline: 0.01, castShadow: false });
-  moss.scale.set(1.2, 0.55, 0.9);
-  moss.position.set(-0.68, 0.1, 0.2);
-  g.add(stump, trunk, splinterA, splinterB, moss);
+  g.add(trunk);
+  // Broken side branch spur on the fallen timber so its tree silhouette reads immediately.
+  const branch = part(SNAPPED_BRANCH_GEO, tone, noShadow);
+  branch.position.set(0.18, 0.56, -0.12);
+  branch.rotation.set(-0.28, 0.2, 0.42);
+  g.add(branch);
+  for (const [sx, sy, sz, rot, sc] of [
+    [-0.84, 0.58, 0.02, -0.26, 0.95],
+    [-0.98, 0.54, -0.06, 0.32, 0.75],
+    [0.58, 0.44, 0.04, -1.22, 1.05],
+    [0.52, 0.34, -0.04, -1.48, 0.78],
+  ] as const) {
+    const sp = part(SNAPPED_SPLINTER_GEO, sc > 0.9 ? 0xe6cca4 : 0xcfb082, noShadow);
+    sp.position.set(sx, sy, sz);
+    sp.rotation.z = rot;
+    sp.scale.setScalar(sc);
+    g.add(sp);
+  }
+  // Cushion of woodland moss & pebbles hugging the stump base.
+  for (const [mx, my, mz, sx, sy] of [
+    [-0.68, 0.1, 0.2, 1.25, 0.52],
+    [-1.18, 0.08, 0.12, 0.95, 0.42],
+  ] as const) {
+    const moss = part(SNAPPED_MOSS_GEO, 0x5c9142, { outline: 0.01, castShadow: false });
+    moss.scale.set(sx, sy, 0.9);
+    moss.position.set(mx, my, mz);
+    g.add(moss);
+  }
   g.position.set(wx, wy - 0.05, wz);
   decor.add(g);
 }
@@ -643,45 +679,90 @@ function addSingedGear(
 ) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  const stump = ctx.part(new THREE.CylinderGeometry(0.28, 0.36, 0.48, 8), tone, opts);
+  const noShadow = { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false };
+
+  // Soft translucent scorch ring grounding the lightning mishap vignette.
+  const scorch = new THREE.Mesh(
+    new THREE.RingGeometry(0.18, 0.95, 16),
+    new THREE.MeshBasicMaterial({
+      color: 0x1c1824,
+      transparent: true,
+      opacity: 0.32,
+      depthWrite: false,
+    }),
+  );
+  ctx.disposables.push(() => {
+    scorch.geometry.dispose();
+    (scorch.material as THREE.Material).dispose();
+  });
+  scorch.rotation.x = -Math.PI / 2;
+  scorch.position.set(-0.18, 0.03, 0.05);
+  g.add(scorch);
+
+  const stump = ctx.part(new THREE.CylinderGeometry(0.28, 0.38, 0.5, 8), tone, opts);
   stump.position.y = 0.22;
-  g.add(stump);
-  // Warm scorched-tan hiker boot perched on the stump so it reads clearly against twilight snow.
+  const stumpRing = ctx.part(new THREE.CylinderGeometry(0.24, 0.24, 0.04, 8), 0x3b332d, noShadow);
+  stumpRing.position.y = 0.47;
+  g.add(stump, stumpRing);
+
+  // Recognizable hiking boot perched on the stump with dark lug sole, bright tan cuff & cross-laces.
   const boot = new THREE.Group();
-  const shaft = ctx.part(new THREE.CylinderGeometry(0.12, 0.16, 0.42, 7), 0x8f5b38, opts);
-  shaft.position.y = 0.22;
-  const cuff = ctx.part(new THREE.CylinderGeometry(0.15, 0.15, 0.08, 7), 0xe6d3b3, { ...opts, castShadow: false });
-  cuff.position.y = 0.4;
-  const toe = ctx.part(new THREE.BoxGeometry(0.28, 0.18, 0.2), 0x5c3922, opts);
-  toe.position.set(0.12, 0.07, 0.08);
-  toe.rotation.y = -0.25;
-  boot.add(shaft, cuff, toe);
-  boot.position.set(0.02, 0.44, 0.06);
-  boot.rotation.z = -0.2;
+  const sole = ctx.part(new THREE.BoxGeometry(0.42, 0.075, 0.22), 0x2a2528, noShadow);
+  sole.position.set(0.08, 0.03, 0.03);
+  const shaft = ctx.part(new THREE.CylinderGeometry(0.125, 0.16, 0.42, 7), 0x99603a, opts);
+  shaft.position.y = 0.24;
+  const cuff = ctx.part(new THREE.CylinderGeometry(0.155, 0.155, 0.085, 7), 0xefe0c2, noShadow);
+  cuff.position.y = 0.43;
+  const toe = ctx.part(new THREE.SphereGeometry(0.135, 8, 6), 0x6b4125, opts);
+  toe.scale.set(1.3, 0.72, 0.85);
+  toe.position.set(0.14, 0.11, 0.04);
+  boot.add(sole, shaft, cuff, toe);
+  for (let l = 0; l < 2; l++) {
+    const lace = ctx.part(new THREE.BoxGeometry(0.05, 0.035, 0.16), 0xf6cf5c, { outline: false, castShadow: false });
+    lace.position.set(0.1, 0.22 + l * 0.085, 0.04);
+    boot.add(lace);
+  }
+  boot.position.set(0.02, 0.46, 0.06);
+  boot.rotation.z = -0.18;
   g.add(boot);
-  // Faded crimson-and-cream inside-out umbrella lying beside the stump instead of a dark charcoal disc.
+
+  // Inside-out crimson-and-cream umbrella with bent metal ribs and curved J-handle!
   const umbrella = new THREE.Group();
-  const pole = ctx.part(new THREE.CylinderGeometry(0.032, 0.036, 1.25, 6), 0xb8c0cc, opts);
-  pole.rotation.z = 1.1;
-  pole.position.set(-0.55, 0.38, 0.05);
-  const canopyGeo = new THREE.SphereGeometry(0.46, 9, 5, 0, Math.PI * 2, 0, Math.PI / 2);
-  const canopy = ctx.part(canopyGeo, 0xb83c44, { ...opts, castShadow: false });
-  canopy.scale.set(1.05, 0.5, 0.92);
-  canopy.position.set(-0.62, 0.22, 0.12);
-  canopy.rotation.set(0.15, 0.4, Math.PI);
-  const trim = ctx.part(new THREE.CylinderGeometry(0.44, 0.44, 0.06, 9, 1, true), 0xf3e4c8, { ...opts, castShadow: false });
-  trim.position.set(-0.62, 0.24, 0.12);
-  trim.rotation.set(0.15, 0.4, 0);
-  umbrella.add(pole, canopy, trim);
+  const pole = ctx.part(new THREE.CylinderGeometry(0.03, 0.034, 1.32, 6), 0xc2cbd6, opts);
+  pole.rotation.z = 1.08;
+  pole.position.set(-0.56, 0.4, 0.05);
+  const handle = ctx.part(new THREE.TorusGeometry(0.095, 0.024, 5, 10, Math.PI * 1.15), 0x6b4324, noShadow);
+  handle.position.set(-1.16, 0.12, 0.05);
+  handle.rotation.z = 2.4;
+  const canopyGeo = new THREE.SphereGeometry(0.48, 10, 5, 0, Math.PI * 2, 0, Math.PI / 2);
+  const canopy = ctx.part(canopyGeo, 0xc73c46, noShadow);
+  canopy.scale.set(1.08, 0.52, 0.94);
+  canopy.position.set(-0.56, 0.34, 0.1);
+  canopy.rotation.set(0.16, 0.35, Math.PI + 0.12);
+  const trim = ctx.part(new THREE.CylinderGeometry(0.46, 0.46, 0.065, 10, 1, true), 0xf7e8cb, noShadow);
+  trim.position.set(-0.56, 0.36, 0.1);
+  trim.rotation.set(0.16, 0.35, 0.12);
+  umbrella.add(pole, handle, canopy, trim);
+  // Bent umbrella wire ribs splaying outward from the inside-out cone
+  for (let r = 0; r < 3; r++) {
+    const rib = ctx.part(new THREE.CylinderGeometry(0.012, 0.012, 0.42, 4), 0x525a66, {
+      outline: false,
+      castShadow: false,
+    });
+    rib.position.set(-0.44 + r * 0.14, 0.56 - r * 0.04, 0.14);
+    rib.rotation.z = -0.35 + r * 0.45;
+    umbrella.add(rib);
+  }
   g.add(umbrella);
-  // Thin smoke curls rising from the boot.
+
+  // Rising smoke curls from the singed boot.
   for (let i = 0; i < 3; i++) {
     const smoke = new THREE.Mesh(
-      new THREE.SphereGeometry(0.085 + i * 0.02, 6, 5),
-      toon(0xb9b4be, { transparent: true, opacity: 0.32 - i * 0.06 }),
+      new THREE.SphereGeometry(0.085 + i * 0.024, 6, 5),
+      toon(0xc8c4d0, { transparent: true, opacity: 0.36 - i * 0.07 }),
     );
     ctx.disposables.push(() => smoke.geometry.dispose());
-    smoke.position.set(0.02 + i * 0.09, 0.98 + i * 0.26, 0.06);
+    smoke.position.set(0.04 + i * 0.09, 1.0 + i * 0.27, 0.06);
     g.add(smoke);
   }
   g.position.set(wx, wy - 0.04, wz);
@@ -691,45 +772,67 @@ function addSingedGear(
 function addFlattenedCamp(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, ctx: PropBuildCtx) {
   const g = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  // Bright burnt-orange canvas tent crumpled sideways under the boulder so it reads unmistakably as a flattened camp.
-  const tentBody = ctx.part(new THREE.ConeGeometry(0.88, 1.15, 4), 0xe67232, opts);
-  tentBody.scale.set(1.35, 0.42, 0.95);
-  tentBody.position.set(0.32, 0.22, 0.08);
-  tentBody.rotation.set(0.18, 0.35, -0.58);
-  const flap = ctx.part(new THREE.BoxGeometry(0.75, 0.09, 0.56), 0xfff1d4, opts);
-  flap.position.set(0.74, 0.28, 0.22);
-  flap.rotation.set(0.28, 0.35, -0.25);
-  g.add(tentBody, flap);
-  // Bent/snapped tent poles jutting cleanly outward.
+  const noShadow = { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false };
+
+  // Grounded camp footprint & kicked-up impact dirt mound framing the boulder smash.
+  const mat = ctx.part(new THREE.CylinderGeometry(0.98, 1.08, 0.06, 10), 0x876a4a, noShadow);
+  mat.scale.set(1.22, 1, 0.85);
+  mat.position.set(0.18, 0.02, 0.1);
+  g.add(mat);
+
+  // Bright burnt-orange canvas dome tent visibly pancaked sideways beneath the boulder.
+  const tentBody = ctx.part(new THREE.ConeGeometry(0.92, 1.2, 5), 0xe8702e, opts);
+  tentBody.scale.set(1.38, 0.38, 0.98);
+  tentBody.position.set(0.36, 0.22, 0.08);
+  tentBody.rotation.set(0.16, 0.35, -0.56);
+  const creamPanel = ctx.part(new THREE.BoxGeometry(0.84, 0.09, 0.62), 0xfff1d4, opts);
+  creamPanel.position.set(0.76, 0.26, 0.2);
+  creamPanel.rotation.set(0.24, 0.35, -0.24);
+  const doorZip = ctx.part(new THREE.BoxGeometry(0.56, 0.05, 0.08), 0x3b2820, { outline: false, castShadow: false });
+  doorZip.position.set(0.78, 0.32, 0.22);
+  doorZip.rotation.set(0.24, 0.35, -0.24);
+  g.add(tentBody, creamPanel, doorZip);
+
+  // Bent/snapped tent poles jutting outward with wooden tent stakes.
   for (const [x, rz] of [
-    [-0.78, 0.72],
-    [0.92, -0.92],
+    [-0.84, 0.76],
+    [0.98, -0.88],
   ] as const) {
-    const pole = ctx.part(new THREE.CylinderGeometry(0.03, 0.035, 0.95, 6), 0x7c5535, {
-      ...opts,
-      castShadow: false,
-    });
-    pole.position.set(x, 0.32, 0.26);
+    const pole = ctx.part(new THREE.CylinderGeometry(0.032, 0.038, 1.02, 6), 0x7c5535, noShadow);
+    pole.position.set(x, 0.34, 0.26);
     pole.rotation.z = rz;
     g.add(pole);
   }
-  // Darker offending boulder resting sharply on top of the tent's left flank.
-  const boulder = ctx.part(new THREE.DodecahedronGeometry(0.56, 0), 0x6f737d, opts);
-  boulder.scale.set(1.22, 0.88, 1.05);
-  boulder.position.set(-0.22, 0.56, 0.02);
+
+  // Craggy offending boulder squashing the left flank of the tent + kicked-up turf clods.
+  const boulder = ctx.part(new THREE.DodecahedronGeometry(0.62, 0), 0x676b76, opts);
+  boulder.scale.set(1.24, 0.9, 1.06);
+  boulder.position.set(-0.24, 0.6, 0.02);
   boulder.rotation.set(0.22, 0.48, -0.16);
-  g.add(boulder);
-  // Dented yellow hard hat knocked forward in clear view.
+  const clod = ctx.part(new THREE.DodecahedronGeometry(0.22, 0), 0x7e6446, noShadow);
+  clod.scale.set(1.3, 0.6, 1.0);
+  clod.position.set(-0.78, 0.12, 0.28);
+  g.add(boulder, clod);
+
+  // Dented yellow hard hat & spilled enamel campfire mug knocked forward in clear view.
   const hat = new THREE.Group();
-  const dome = ctx.part(new THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf4c63b, opts);
-  dome.scale.set(1.08, 0.76, 1.08);
-  const brim = ctx.part(new THREE.CylinderGeometry(0.31, 0.33, 0.05, 10), 0xe6b62e, opts);
+  const dome = ctx.part(new THREE.SphereGeometry(0.24, 8, 6, 0, Math.PI * 2, 0, Math.PI / 2), 0xf6c93b, opts);
+  dome.scale.set(1.08, 0.78, 1.08);
+  const ridge = ctx.part(new THREE.BoxGeometry(0.08, 0.14, 0.36), 0xe6b52c, noShadow);
+  ridge.position.y = 0.14;
+  const brim = ctx.part(new THREE.CylinderGeometry(0.32, 0.34, 0.055, 10), 0xe6b52c, opts);
   brim.position.y = -0.03;
-  hat.add(dome, brim);
-  hat.position.set(1.02, 0.22, 0.42);
-  hat.rotation.set(0.26, 0.55, 0.24);
-  hat.scale.setScalar(1.2);
+  hat.add(dome, ridge, brim);
+  hat.position.set(1.06, 0.24, 0.42);
+  hat.rotation.set(0.26, 0.55, 0.22);
+  hat.scale.setScalar(1.22);
   g.add(hat);
+
+  const mug = ctx.part(new THREE.CylinderGeometry(0.085, 0.08, 0.15, 8), 0xd84339, noShadow);
+  mug.position.set(0.46, 0.11, 0.54);
+  mug.rotation.set(0.3, 0.4, 1.38);
+  g.add(mug);
+
   g.position.set(wx, wy - 0.04, wz);
   decor.add(g);
 }
@@ -1003,10 +1106,10 @@ function addIncidentBoard(
   header.position.set(0, 1.82, 0);
   body.add(header);
   const headerMat = ctx.textMaterial('DAYS SINCE LAST INCIDENT', 768, 128, {
-    bg: '#e7d2a2',
-    fg: '#4b2c17',
-    border: '#5b3a1e',
-    font: 'bold 38px Trebuchet MS, Arial, sans-serif',
+    bg: '#4a2812',
+    fg: '#fff4d2',
+    border: '#d6a04e',
+    font: 'bold 46px Trebuchet MS, Arial, sans-serif',
   });
   const headerFace = new THREE.Mesh(ctx.trackGeo(new THREE.PlaneGeometry(2.36, 0.42)), headerMat);
   headerFace.position.set(0, 1.82, 0.066);
@@ -1299,44 +1402,72 @@ function addDesertPyramid(
 function addBoulderChute(sim: Sim, decor: THREE.Object3D, spawnX: number, biomes: BiomeMap, spawnY?: number) {
   const ridge = biomes.at(spawnX) === 'ridge';
   const tone = ridge ? 0x9fa9b8 : 0x8d857b;
+  const darkTone = ridge ? 0x768296 : 0x6b635b;
   const style = styleAt(spawnX, biomes, true);
   const makeBoulderProp = (sc: number, v: number) =>
     ridge ? makeSnowyRock(sc, v, style) : makeRock(sc, false, v, tone, style);
 
-  // Overhanging crag boulders framing the chute mouth + cantilevered cliff lip right behind the boulder spawn height.
-  const mouth: [number, number, number][] = [
-    [spawnX - 28, -4.4, 1.25],
-    [spawnX + 26, -4.6, 1.45],
-    [spawnX + 8, -5.0, 1.6],
+  // Tiered crag boulders framing the chute mouth cleanly behind the rolling lane (z <= -2.1) so rocks never clip.
+  const mouth: [number, number, number, number][] = [
+    [spawnX - 34, -3.55, 1.15, darkTone],
+    [spawnX + 42, -3.45, 1.45, darkTone],
+    [spawnX + 18, -4.45, 1.75, tone],
+    [spawnX - 8, -4.85, 1.4, tone],
   ];
-  mouth.forEach(([sx, sz, sc], idx) => {
-    const r = makeBoulderProp(sc, idx + 1);
-    r.position.set(toX(sx), slopeSinkY(sim, sx, sc * 0.65, 0.12), sz);
+  mouth.forEach(([sx, sz, sc, t], idx) => {
+    const r = ridge ? makeSnowyRock(sc, idx + 1, style) : makeRock(sc, false, idx + 1, t, style);
+    r.position.set(toX(sx), slopeSinkY(sim, sx, sc * 0.65, 0.14), sz);
     r.rotation.y = idx * 1.3;
     decor.add(r);
   });
 
-  // Cantilevered chute overhang lip bridging the background cliff to z = -1.25 so boulders emerge from rock, not empty air.
-  const lipY = spawnY !== undefined ? toY(spawnY) - 0.35 : toY(sim.terrain.heightAt(spawnX)) + 1.1;
-  const lip = part(new THREE.BoxGeometry(2.4, 0.52, 3.2), tone, { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true });
-  lip.position.set(toX(spawnX + 14), lipY, -2.65);
-  lip.rotation.z = 0.26;
-  const propLeft = part(new THREE.BoxGeometry(0.32, 3.4, 0.45), 0x6b4b32, { outline: style.outline ?? 0.014, ink: style.ink });
-  propLeft.position.set(toX(spawnX - 18), lipY - 1.55, -1.55);
-  const propRight = part(new THREE.BoxGeometry(0.32, 3.4, 0.45), 0x6b4b32, { outline: style.outline ?? 0.014, ink: style.ink });
-  propRight.position.set(toX(spawnX + 42), lipY - 1.35, -1.55);
-  decor.add(lip, propLeft, propRight);
+  // Grounded timber-cribbed rockfall hopper tucked strictly behind z = -1.75 (zero clipping with spawning boulders!).
+  const groundY = toY(sim.terrain.heightAt(spawnX));
+  const lipY = spawnY !== undefined ? Math.max(groundY + 0.55, toY(spawnY) - 0.1) : groundY + 0.85;
+  const hopper = new THREE.Group();
+  const timberOpts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
+  // Sloped timber chute trough + side guide boards channeling down-left from the rear crags.
+  const floorPlank = part(new THREE.BoxGeometry(2.25, 0.16, 1.55), 0x7c5332, timberOpts);
+  floorPlank.position.set(0, 0, 0);
+  floorPlank.rotation.z = 0.28;
+  hopper.add(floorPlank);
+  for (const sz of [-0.74, 0.74]) {
+    const wall = part(new THREE.BoxGeometry(2.15, 0.44, 0.12), 0x8f613b, timberOpts);
+    wall.position.set(0.05, 0.24, sz);
+    wall.rotation.z = 0.28;
+    hopper.add(wall);
+  }
+  // Sturdy angled crib legs + horizontal brace sinking cleanly into the slope behind the trail.
+  for (const [lx, h] of [
+    [-0.78, 1.7],
+    [0.72, 2.25],
+  ] as const) {
+    for (const lz of [-0.62, 0.62]) {
+      const leg = part(new THREE.CylinderGeometry(0.095, 0.12, h, 6), 0x5c3c22, timberOpts);
+      leg.position.set(lx, -h * 0.44 + (lx > 0 ? 0.24 : -0.16), lz);
+      hopper.add(leg);
+    }
+  }
+  const crossBeam = part(new THREE.BoxGeometry(1.75, 0.12, 0.14), 0x6b4528, { ...timberOpts, castShadow: false });
+  crossBeam.position.set(-0.02, -0.58, 0.62);
+  crossBeam.rotation.z = 0.26;
+  // Caution chevron plank across the hopper mouth.
+  const header = part(new THREE.BoxGeometry(0.18, 0.26, 1.66), 0xf0b83a, { ...timberOpts, castShadow: false });
+  header.position.set(-0.96, 0.26, 0);
+  hopper.add(crossBeam, header);
+  hopper.position.set(toX(spawnX + 18), lipY, -2.55);
+  decor.add(hopper);
 
   // Scree rubble stones fanning downhill along the back slope.
   const scree: [number, number, number][] = [
-    [spawnX - 88, -3.95, 0.42],
-    [spawnX - 150, -4.35, 0.34],
-    [spawnX - 220, -3.85, 0.38],
-    [spawnX - 310, -4.45, 0.3],
-    [spawnX - 420, -4.05, 0.36],
+    [spawnX - 88, -3.75, 0.44],
+    [spawnX - 150, -4.25, 0.36],
+    [spawnX - 220, -3.65, 0.4],
+    [spawnX - 310, -4.35, 0.32],
+    [spawnX - 420, -3.95, 0.38],
   ];
   scree.forEach(([sx, sz, sc], idx) => {
-    const r = makeRock(sc, false, idx + 2, tone, { ...style, castShadow: false });
+    const r = makeBoulderProp(sc, idx + 2);
     r.position.set(toX(sx), slopeSinkY(sim, sx, sc * 0.5, 0.05), sz);
     r.rotation.y = idx * 1.9 + 0.4;
     decor.add(r);
@@ -1712,35 +1843,55 @@ export function buildVignettes(
     }
   }
 
-  // Lightning-split charred stump & glowing ember fork flanking each storm cloud cleanly left of the cloud.
+  // Lightning-split charred stump with visible ash bark, pale split heartwood splinters, flared roots & ember core.
   for (const st of level.storms) {
     const charredX = st.x - 68;
     const charred = new THREE.Group();
     const cStyle = styleAt(charredX, biomes, true);
     const opts = { outline: cStyle.outline ?? 0.015, ink: cStyle.ink, castShadow: true };
-    const barkDark = 0x2f2a33;
-    const barkInner = 0x453b42;
-    const base = ctx.part(new THREE.CylinderGeometry(0.24, 0.36, 0.88, 7), barkDark, opts);
-    base.position.y = 0.44;
-    const forkL = ctx.part(new THREE.CylinderGeometry(0.08, 0.16, 1.05, 6), barkDark, opts);
-    forkL.position.set(-0.18, 1.18, 0.02);
-    forkL.rotation.z = 0.28;
-    const forkR = ctx.part(new THREE.CylinderGeometry(0.06, 0.14, 0.82, 6), barkInner, opts);
-    forkR.position.set(0.18, 1.08, -0.02);
-    forkR.rotation.z = -0.34;
+    const barkAsh = 0x544b52;
+    const barkScorch = 0x3b333a;
+    const heartwood = 0xc9ab82;
+    const base = ctx.part(new THREE.CylinderGeometry(0.24, 0.38, 0.86, 8), barkAsh, opts);
+    base.position.y = 0.42;
+    // Flared anchor roots gripping the ridge slope so the stump reads naturally rooted.
+    for (const [rx, rz, rotZ] of [
+      [-0.36, 0.14, 0.74],
+      [0.36, -0.1, -0.72],
+      [0.08, 0.32, -0.25],
+    ] as const) {
+      const root = ctx.part(new THREE.CylinderGeometry(0.075, 0.13, 0.56, 6), barkScorch, { ...opts, castShadow: false });
+      root.position.set(rx, 0.14, rz);
+      root.rotation.z = rotZ;
+      charred.add(root);
+    }
+    const forkL = ctx.part(new THREE.CylinderGeometry(0.07, 0.17, 1.08, 6), barkAsh, opts);
+    forkL.position.set(-0.2, 1.18, 0.02);
+    forkL.rotation.z = 0.32;
+    const forkR = ctx.part(new THREE.CylinderGeometry(0.06, 0.15, 0.86, 6), barkScorch, opts);
+    forkR.position.set(0.2, 1.08, -0.02);
+    forkR.rotation.z = -0.38;
+    // Exposed pale-amber jagged split heartwood splinters contrasting sharply against charred bark.
+    const splinterL = ctx.part(new THREE.ConeGeometry(0.08, 0.56, 4), heartwood, { ...opts, castShadow: false });
+    splinterL.position.set(-0.08, 1.16, 0.12);
+    splinterL.rotation.z = 0.2;
+    const splinterR = ctx.part(new THREE.ConeGeometry(0.065, 0.44, 4), heartwood, { ...opts, castShadow: false });
+    splinterR.position.set(0.12, 1.04, 0.1);
+    splinterR.rotation.z = -0.28;
     // Glowing scorched ember coals nestled cleanly inside the lightning-split fork.
     const emberCore = new THREE.Mesh(
-      ctx.trackGeo(new THREE.DodecahedronGeometry(0.14, 0)),
+      ctx.trackGeo(new THREE.DodecahedronGeometry(0.15, 0)),
       toon(0xffa438, { emissive: 0xff5a00 }),
     );
-    emberCore.scale.set(1.1, 0.72, 0.9);
-    emberCore.position.set(0, 0.86, 0.04);
+    emberCore.scale.set(1.15, 0.72, 0.9);
+    emberCore.position.set(0, 0.86, 0.06);
     const scorchRing = new THREE.Mesh(
-      ctx.trackGeo(new THREE.CylinderGeometry(0.68, 0.74, 0.06, 9)),
-      toon(0x28252d),
+      ctx.trackGeo(new THREE.RingGeometry(0.32, 0.74, 14)),
+      toon(0x3a343b, { transparent: true, opacity: 0.45, side: THREE.DoubleSide }),
     );
-    scorchRing.position.y = 0.02;
-    charred.add(scorchRing, base, forkL, forkR, emberCore);
+    scorchRing.rotation.x = -Math.PI / 2;
+    scorchRing.position.y = 0.03;
+    charred.add(scorchRing, base, forkL, forkR, splinterL, splinterR, emberCore);
     charred.position.set(toX(charredX), slopeSinkY(sim, charredX, 0.4, 0.05), -4.15);
     charred.rotation.y = 0.22;
     decor.add(charred);

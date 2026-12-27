@@ -37,6 +37,8 @@ export class LavaPit implements Hazard {
   currentSurfaceY: number;
   /** Temporary floating basalt stepping stones formed when Sky Boulders hit the lava. */
   readonly crusts: BasaltCrust[] = [];
+  /** Set externally by set-piece directors (e.g. hoisted Spa Bridge or flush entry raft) to suppress rim toe-dip pauses. */
+  bridgedAtRim = false;
   private pausedMs = 0;
   private toeDipStartedAt = -1;
 
@@ -57,11 +59,18 @@ export class LavaPit implements Hazard {
   }
 
   lurePoint(): Pt {
+    // Wide caldera basins lure Gary from whichever shore he approaches rather than only the distant center.
+    if (this.def.x2 - this.def.x1 > 320) {
+      const gx = this.ctx.gary.x;
+      const x = Math.max(this.def.x1 + 36, Math.min(this.def.x2 - 36, gx + 80));
+      return { x, y: this.currentSurfaceY };
+    }
     return { x: this.midX, y: this.currentSurfaceY };
   }
 
   alluring() {
-    return !this.removed;
+    // Ignore lava basins far underneath Gary (e.g., walking across an overhead Spa Gazebo or Obsidian Terrace).
+    return !this.removed && this.currentSurfaceY - this.ctx.gary.y <= 115;
   }
 
   checkPassed(g: Gary) {
@@ -76,10 +85,12 @@ export class LavaPit implements Hazard {
     if (this.def.quietLure) {
       return { mode: 'default', act: 'none' };
     }
-    // Pause briefly at the near rim for a comical toe-dip when the pit is open (never before an intact bridge).
-    const bridged = this.ctx.hazards.some(
-      (h) => h.kind === 'crumbleBridge' && (h as { state?: string }).state === 'intact' && h.coversGround?.(this.def.x1 + 20),
-    );
+    // Pause briefly at the near rim for a comical toe-dip when the pit is open (never before an intact bridge or hoisted deck).
+    const bridged =
+      this.bridgedAtRim ||
+      this.ctx.hazards.some(
+        (h) => h.kind === 'crumbleBridge' && (h as { state?: string }).state === 'intact' && h.coversGround?.(this.def.x1 + 20),
+      );
     const atNearRim =
       !bridged && g.x >= this.def.x1 - 32 && g.x <= this.def.x1 + 8 && g.grounded(now) && this.crusts.length === 0;
     if (atNearRim) {
@@ -213,6 +224,7 @@ export class LavaPit implements Hazard {
   }
 
   reset() {
+    this.bridgedAtRim = false;
     this.pausedMs = 0;
     this.toeDipStartedAt = -1;
     this.currentSurfaceY = this.def.surfaceY;

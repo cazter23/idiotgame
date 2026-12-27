@@ -35,6 +35,16 @@ export function makeTree(
           }
         : undefined;
 
+  if (kind === 'birch') {
+    const birchColor = sc.birchPalette[colorIdx % sc.birchPalette.length];
+    return makeStorybookDeciduous(scale, variant, style, {
+      birch: true,
+      baseColor: birchColor,
+      darkColor: sc.birchDarkColor,
+      snowy: sc.snowCoveredProps,
+    });
+  }
+
   const model = cloneAsset(assetId, {
     height: (kind === 'dead' ? 2.6 : 3.0) * scale,
     baked: true,
@@ -110,15 +120,33 @@ export function makeRock(
   return grp;
 }
 
-/** A pale frosted rock with a cap of snow on top (the high ridge). */
+/** A pale frosted rock crowned with contoured snow pillows and a grounded drift apron (the high ridge). */
 export function makeSnowyRock(scale: number, variant = 0, style?: DecorStyle) {
   const rock = makeRock(scale, false, variant, 0xb4bcc8, style);
   const box = new THREE.Box3().setFromObject(rock);
   const size = box.getSize(new THREE.Vector3());
-  const cap = snowPart(SNOW_LUMP, 0.02, style);
-  cap.scale.set(size.x * 0.42, size.y * 0.2, size.z * 0.4);
-  cap.position.set((box.min.x + box.max.x) / 2, box.max.y - size.y * 0.1, (box.min.z + box.max.z) / 2);
-  rock.add(cap);
+  const cx = (box.min.x + box.max.x) * 0.5;
+  const cz = (box.min.z + box.max.z) * 0.5;
+
+  // Primary draped snow pillow + flanking shoulder cap so it hugs the crag instead of sitting like a button.
+  const mainCap = snowPart(SNOW_LUMP, 0.018, style);
+  mainCap.scale.set(size.x * 0.44, size.y * 0.19, size.z * 0.42);
+  mainCap.position.set(cx - size.x * 0.04, box.max.y - size.y * 0.08, cz);
+  mainCap.rotation.z = variant % 2 === 0 ? 0.08 : -0.08;
+  rock.add(mainCap);
+
+  const sideCap = snowPart(SNOW_LUMP, 0.014, { ...style, castShadow: false });
+  sideCap.scale.set(size.x * 0.28, size.y * 0.14, size.z * 0.3);
+  const dir = variant % 2 === 0 ? 1 : -1;
+  sideCap.position.set(cx + dir * size.x * 0.24, box.max.y - size.y * 0.26, cz + size.z * 0.08);
+  sideCap.rotation.z = -dir * 0.26;
+  rock.add(sideCap);
+
+  // Subtle grounded snow-drift collar around the base so the crag nests seamlessly into snowy slopes.
+  const apron = snowPart(SNOW_LUMP, 0.012, { ...style, castShadow: false });
+  apron.scale.set(size.x * 0.58, Math.max(0.08, size.y * 0.14), size.z * 0.54);
+  apron.position.set(cx, box.min.y + Math.max(0.03, size.y * 0.05), cz + size.z * 0.06);
+  rock.add(apron);
   return rock;
 }
 
@@ -172,8 +200,28 @@ function makeArchedFrondGeo(length: number, width: number, archHeight: number, d
   return g;
 }
 
+/** Build a hexagonal quartz-style faceted crystal prism with a chiseled beveled point. */
+function makeFacetedCrystalGeo(): THREE.BufferGeometry {
+  const g = new THREE.CylinderGeometry(0.28, 0.38, 1.55, 6, 2);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const y = pos.getY(i);
+    if (y > 0.72) {
+      // Collapse top cap ring into an asymmetric chiseled crystal point
+      pos.setXYZ(i, 0.03, 1.12, -0.02);
+    } else if (y > -0.1) {
+      // Shoulder ring slightly wider for natural hexagonal quartz silhouette
+      pos.setXYZ(i, pos.getX(i) * 1.06, 0.54, pos.getZ(i) * 1.06);
+    }
+  }
+  g.translate(0, 0.775, 0);
+  const flat = g.index ? g.toNonIndexed() : g;
+  flat.computeVertexNormals();
+  return flat;
+}
+
 // Shared unit geometries for glacial & volcanic exclusive backdrop props (baked cleanly into chunks).
-const ICE_SPIRE_GEO = facet(new THREE.ConeGeometry(0.42, 1.85, 5));
+const ICE_CRYSTAL_GEO = makeFacetedCrystalGeo();
 const SKI_FENCE_POST_GEO = new THREE.BoxGeometry(0.11, 1.05, 0.11);
 const SKI_FENCE_RAIL_GEO = new THREE.BoxGeometry(1.38, 0.11, 0.06);
 const PALM_TRUNK_GEO = new THREE.CylinderGeometry(0.105, 0.14, 0.64, 6);
@@ -184,7 +232,7 @@ const BASALT_HEX_GEO = new THREE.CylinderGeometry(0.24, 0.27, 1, 6);
 const CHARRED_STUMP_GEO = facet(new THREE.CylinderGeometry(0.18, 0.27, 0.72, 7));
 const EMBER_ACCENT_GEO = new THREE.DodecahedronGeometry(0.1, 0);
 
-/** A jagged cluster of faceted glacial teal-cyan crystal spires (Mt. Wipeout Acts 2–3). */
+/** A faceted hexagonal cluster of glacial teal-cyan quartz spires nested in a snow-drift collar (Mt. Wipeout Acts 2–3). */
 export function makeIceSpire(scale: number, variant = 0, style?: DecorStyle) {
   const g = new THREE.Group();
   const opts = {
@@ -193,26 +241,39 @@ export function makeIceSpire(scale: number, variant = 0, style?: DecorStyle) {
     castShadow: style?.castShadow ?? true,
     emissive: 0x163848,
   };
-  const mainColor = variant % 2 === 0 ? 0x6cd8f0 : 0x58c4e4;
-  const sideColor = variant % 2 === 0 ? 0xaef1ff : 0x8be4f8;
+  const mainColor = variant % 2 === 0 ? 0x62d2ee : 0x50bfe0;
+  const midColor = variant % 2 === 0 ? 0x92e6fa : 0x7adcf5;
+  const tipColor = 0xcbf6ff;
 
-  const main = part(ICE_SPIRE_GEO, mainColor, opts);
-  main.scale.set(1.0, 1.15 + (variant % 3) * 0.18, 0.85);
-  main.position.set(0, 0.9 * main.scale.y, 0);
-  main.rotation.set(0.06, variant * 1.1, (variant % 2 === 0 ? 1 : -1) * 0.12);
+  const main = part(ICE_CRYSTAL_GEO, mainColor, opts);
+  main.scale.set(0.95, 1.02 + (variant % 3) * 0.16, 0.85);
+  main.position.set(0, -0.05, 0);
+  main.rotation.set(0.05, variant * 1.1, (variant % 2 === 0 ? 1 : -1) * 0.1);
   g.add(main);
 
-  const sideA = part(ICE_SPIRE_GEO, sideColor, { ...opts, castShadow: false });
-  sideA.scale.set(0.68, 0.78, 0.62);
-  sideA.position.set(-0.46, 0.64, 0.18);
-  sideA.rotation.set(-0.1, variant * 0.7 + 0.5, 0.36);
+  const sideA = part(ICE_CRYSTAL_GEO, midColor, { ...opts, castShadow: false });
+  sideA.scale.set(0.68, 0.72, 0.62);
+  sideA.position.set(-0.36, -0.04, 0.16);
+  sideA.rotation.set(-0.1, variant * 0.7 + 0.5, 0.34);
   g.add(sideA);
 
-  const sideB = part(ICE_SPIRE_GEO, sideColor, { ...opts, castShadow: false });
-  sideB.scale.set(0.56, 0.62, 0.54);
-  sideB.position.set(0.42, 0.52, -0.12);
-  sideB.rotation.set(0.08, variant * 1.3 + 1.2, -0.34);
+  const sideB = part(ICE_CRYSTAL_GEO, midColor, { ...opts, castShadow: false });
+  sideB.scale.set(0.58, 0.56, 0.54);
+  sideB.position.set(0.36, -0.04, -0.1);
+  sideB.rotation.set(0.08, variant * 1.3 + 1.2, -0.32);
   g.add(sideB);
+
+  const shard = part(ICE_CRYSTAL_GEO, tipColor, { ...opts, castShadow: false });
+  shard.scale.set(0.38, 0.38, 0.36);
+  shard.position.set(0.14, -0.02, 0.26);
+  shard.rotation.set(0.2, variant * 0.5, -0.18);
+  g.add(shard);
+
+  // Grounded snow-drift collar seating the crystal cluster into the glacier floor.
+  const collar = snowPart(SNOW_LUMP, 0.014, { ...style, castShadow: false });
+  collar.scale.set(0.72, 0.2, 0.62);
+  collar.position.set(0, 0.04, 0.04);
+  g.add(collar);
 
   g.scale.setScalar(scale);
   return g;
@@ -403,21 +464,40 @@ export function makeCharredStump(scale: number, style?: DecorStyle) {
   return g;
 }
 
-/** A white snowy tip on a pine, sized from the tree's own bounds. */
+/** Multi-tier draped snow bough blankets hugging the upper pine shelves (replaces pointy cone hats). */
 function addSnowTip(tree: THREE.Object3D, style?: DecorStyle) {
   const box = new THREE.Box3().setFromObject(tree);
   const size = box.getSize(new THREE.Vector3());
-  const tip = snowPart(SNOW_TIP, 0.018, style);
-  tip.scale.set(size.x * 0.13, size.y * 0.15, size.z * 0.13);
-  tip.position.set((box.min.x + box.max.x) / 2, box.max.y - size.y * 0.08, (box.min.z + box.max.z) / 2);
-  tree.add(tip);
+  const cx = (box.min.x + box.max.x) * 0.5;
+  const cz = (box.min.z + box.max.z) * 0.5;
+  const topY = box.max.y;
+  const noShadow = { ...style, castShadow: false };
+
+  // Fitted snow crest + sleek tucked shelf drapes matching real snow-laden evergreen boughs (SNOW_LUMP has radius 1).
+  const crown = snowPart(SNOW_LUMP, 0.014, style);
+  crown.scale.set(size.x * 0.13, size.y * 0.055, size.z * 0.12);
+  crown.position.set(cx, topY - size.y * 0.07, cz);
+  tree.add(crown);
+
+  for (const [dx, dy, dz, sx, sy, rz] of [
+    [-0.11, 0.21, 0.05, 0.15, 0.042, 0.22],
+    [0.12, 0.24, -0.04, 0.145, 0.04, -0.24],
+    [-0.18, 0.42, 0.06, 0.175, 0.038, 0.2],
+    [0.17, 0.45, 0.04, 0.17, 0.036, -0.22],
+  ] as const) {
+    const shelf = snowPart(SNOW_LUMP, 0.011, noShadow);
+    shelf.scale.set(size.x * sx, size.y * sy, size.z * (sx * 0.82));
+    shelf.position.set(cx + size.x * dx, topY - size.y * dy, cz + size.z * dz);
+    shelf.rotation.z = rz;
+    tree.add(shelf);
+  }
 }
 
-const SNOW_TIP = facet(new THREE.ConeGeometry(1, 1, 7));
-
 const BROADLEAF = {
-  trunk: new THREE.CylinderGeometry(0.09, 0.15, 1, 7),
-  branch: new THREE.CylinderGeometry(0.045, 0.07, 0.62, 6),
+  trunk: new THREE.CylinderGeometry(0.085, 0.165, 1, 8),
+  root: new THREE.CylinderGeometry(0.045, 0.085, 0.44, 6),
+  branch: new THREE.CylinderGeometry(0.04, 0.068, 0.68, 6),
+  birchBand: new THREE.CylinderGeometry(0.118, 0.128, 0.055, 8),
   canopy: facet(new THREE.IcosahedronGeometry(1, 1)),
 };
 const BROADLEAF_CANOPY_MAT = toonVertexColors();
@@ -441,47 +521,107 @@ function getBroadleafCanopyGeo(hex: number): THREE.BufferGeometry {
   return geo;
 }
 
-/** A round broadleaf (deciduous) tree for the meadow: a forked trunk under four two-tone faceted lobes. */
-export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle, theme: LevelVisualTheme = 'sunny') {
+/** Shared storybook deciduous builder used for both broadleaf meadow trees and silver-bark birches. */
+function makeStorybookDeciduous(
+  scale: number,
+  variant: number,
+  style: DecorStyle | undefined,
+  opts: { birch: boolean; baseColor: number; darkColor?: number; snowy?: boolean },
+) {
   const g = new THREE.Group();
-  const outlineThickness = style?.outline ?? 0.022;
+  const outlineThickness = style?.outline ?? 0.02;
   const partOpts = { outline: outlineThickness, ink: style?.ink, castShadow: style?.castShadow };
+  const noShadow = { outline: outlineThickness, ink: style?.ink, castShadow: false };
 
-  const trunk = part(BROADLEAF.trunk, 0x7a5232, partOpts);
-  trunk.scale.y = 1.28;
-  trunk.position.y = 0.64;
+  const barkColor = opts.birch ? 0xece6da : 0x764f30;
+  const trunkH = opts.birch ? 1.56 : 1.32;
+  const trunk = part(BROADLEAF.trunk, barkColor, partOpts);
+  trunk.scale.set(opts.birch ? 0.84 : 1.0, trunkH, opts.birch ? 0.84 : 1.0);
+  trunk.position.y = trunkH * 0.5;
+  trunk.rotation.z = (variant % 2 === 0 ? 1 : -1) * 0.03;
   g.add(trunk);
 
-  const fork = part(BROADLEAF.branch, 0x7a5232, partOpts);
-  const forkSide = variant % 2 === 0 ? 1 : -1;
-  fork.position.set(forkSide * 0.2, 1.08, 0.02);
-  fork.rotation.z = -forkSide * 0.58;
-  g.add(fork);
+  // Flared root buttresses grounding the tree into hillsides.
+  for (const dir of [-1, 1] as const) {
+    const root = part(BROADLEAF.root, barkColor, noShadow);
+    root.position.set(dir * 0.14, 0.12, dir * 0.05);
+    root.rotation.z = -dir * 0.65;
+    g.add(root);
+  }
 
-  const pal = getTheme(theme).scenery.broadleafPalette;
-  const base = new THREE.Color(pal[variant % pal.length]);
-  const sunlit = base.clone().offsetHSL(-0.015, 0.05, 0.09).getHex();
-  const shaded = base.clone().offsetHSL(0.02, -0.02, -0.08).getHex();
+  // Signature dark charcoal bark lenticel bands for silver birch trunks.
+  if (opts.birch) {
+    for (const [by, sx] of [
+      [0.34, 1.06],
+      [0.64, 0.96],
+      [0.98, 0.86],
+      [1.26, 0.78],
+    ] as const) {
+      const band = part(BROADLEAF.birchBand, 0x3b3634, { outline: false, castShadow: false });
+      band.position.set(0, by, 0);
+      band.scale.set(sx, 1, sx);
+      band.rotation.z = 0.08;
+      g.add(band);
+    }
+  }
+
+  // Two asymmetric forked branches supporting the leafy storybook crown.
+  const forkSide = variant % 2 === 0 ? 1 : -1;
+  const forkA = part(BROADLEAF.branch, barkColor, noShadow);
+  forkA.position.set(forkSide * 0.2, trunkH * 0.84, 0.02);
+  forkA.rotation.z = -forkSide * 0.56;
+  const forkB = part(BROADLEAF.branch, barkColor, noShadow);
+  forkB.scale.set(0.82, 0.78, 0.82);
+  forkB.position.set(-forkSide * 0.18, trunkH * 0.72, -0.04);
+  forkB.rotation.z = forkSide * 0.62;
+  g.add(forkA, forkB);
+
+  const base = new THREE.Color(opts.baseColor);
+  const sunlit = base.clone().offsetHSL(-0.015, 0.06, 0.1).getHex();
+  const shaded =
+    opts.darkColor !== undefined ? opts.darkColor : base.clone().offsetHSL(0.02, -0.02, -0.09).getHex();
   const mid = base.getHex();
-  // [x, y, z, rx, ry, rz, color] — slightly brighter upper-left crown and deeper lower-right lobe.
+  const cy = opts.birch ? 0.24 : 0;
+  // 7 layered organic puffs: sunlit crown apex, full mid-body, and deeper shaded lower-side clusters.
   const lobes: [number, number, number, number, number, number, number][] = [
-    [-0.18, 2.02, 0.08, 0.56, 0.44, 0.52, sunlit],
-    [0.06, 1.66, 0.0, 0.68, 0.54, 0.62, mid],
-    [-0.46, 1.48, 0.14, 0.48, 0.39, 0.45, mid],
-    [0.44, 1.46, -0.1, 0.52, 0.41, 0.48, shaded],
+    [-0.14 * forkSide, 2.22 + cy, 0.08, 0.52, 0.42, 0.48, sunlit],
+    [0.24 * forkSide, 2.04 + cy, -0.06, 0.44, 0.36, 0.42, sunlit],
+    [0.04, 1.78 + cy, 0.02, 0.68, 0.52, 0.6, mid],
+    [-0.52 * forkSide, 1.66 + cy, 0.12, 0.48, 0.38, 0.46, mid],
+    [0.5 * forkSide, 1.62 + cy, -0.1, 0.5, 0.39, 0.46, shaded],
+    [-0.24 * forkSide, 1.38 + cy, 0.16, 0.36, 0.29, 0.35, shaded],
+    [0.26 * forkSide, 1.35 + cy, -0.14, 0.38, 0.3, 0.36, shaded],
   ];
   lobes.forEach(([x, y, z, rx, ry, rz, color], i) => {
     const blob = new THREE.Mesh(getBroadleafCanopyGeo(color), BROADLEAF_CANOPY_MAT);
-    blob.castShadow = partOpts.castShadow ?? true;
+    blob.castShadow = (partOpts.castShadow ?? true) && i < 5;
     blob.receiveShadow = true;
-    if (partOpts.outline !== false) outline(blob, partOpts.outline ?? 0.035, partOpts.ink);
+    if (partOpts.outline !== false) outline(blob, partOpts.outline ?? 0.028, partOpts.ink);
     blob.scale.set(rx, ry, rz);
-    blob.rotation.set(i * 0.65 + variant * 0.9, i * 1.25, (i - 1.5) * 0.12);
+    blob.rotation.set(i * 0.65 + variant * 0.9, i * 1.25, (i - 2.5) * 0.1);
     blob.position.set(x, y, z);
     g.add(blob);
   });
+
+  if (opts.snowy) {
+    const cap = snowPart(SNOW_LUMP, 0.014, { ...style, castShadow: false });
+    cap.scale.set(0.54, 0.18, 0.46);
+    cap.position.set(-0.08 * forkSide, 2.54 + cy, 0.06);
+    g.add(cap);
+  }
   g.scale.setScalar(scale);
   return g;
+}
+
+/** A round broadleaf (deciduous) tree for the meadow: a forked trunk under layered two-tone canopy puffs. */
+export function makeBroadleafTree(scale: number, variant = 0, style?: DecorStyle, theme: LevelVisualTheme = 'sunny') {
+  const sc = getTheme(theme).scenery;
+  const pal = sc.broadleafPalette;
+  return makeStorybookDeciduous(scale, variant, style, {
+    birch: false,
+    baseColor: pal[variant % pal.length],
+    snowy: sc.snowCoveredProps,
+  });
 }
 
 /** A bush. `color` is for drier, hardier bushes higher up. */

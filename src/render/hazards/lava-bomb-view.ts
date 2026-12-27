@@ -1,13 +1,14 @@
 import * as THREE from 'three';
 import { LAVA } from '../../sim/config';
 import { LavaBomb, LavaVent } from '../../sim/hazards';
-import { toLen, toX, toY } from '../coords';
+import { fromX, toLen, toX, toY } from '../coords';
 import { glowsEnabled, makeGlowMesh, outline, part, toonRamp } from '../materials';
 import type { HazardView } from './view';
 
 // Shared module-level geometries for vents, dotted warning arcs, and airborne magma bombs.
-const VENT_SKIRT_GEO = new THREE.CylinderGeometry(0.58, 1.18, 1.32, 8);
-const VENT_ROCK_GEO = new THREE.DodecahedronGeometry(0.28, 0);
+const VENT_SKIRT_GEO = new THREE.CylinderGeometry(0.58, 1.42, 2.45, 8);
+const VENT_APRON_GEO = new THREE.CylinderGeometry(0.84, 1.54, 0.72, 8);
+const VENT_ROCK_GEO = new THREE.DodecahedronGeometry(0.32, 0);
 const VENT_CORE_GEO = new THREE.CircleGeometry(0.48, 12);
 const ARC_DOT_GEO = new THREE.SphereGeometry(0.11, 6, 5);
 const BOMB_GEO = new THREE.DodecahedronGeometry(1, 0);
@@ -33,22 +34,27 @@ export const LAVA_BOMB_VIEW: HazardView<LavaVent | LavaBomb> = {
       const root = new THREE.Group();
       const ventGroup = new THREE.Group();
 
-      // Buried obsidian mortar skirt extending -0.85u underground so 22 deg chimney vents never float.
+      // Deeply buried obsidian mortar pedestal (-1.96u) + slope-tilted rocky collar so 27 deg chimney slopes never hover.
       const crater = part(VENT_SKIRT_GEO, 0x3b333d, { outline: 0.022, castShadow: true });
-      crater.position.y = -0.16;
-      ventGroup.add(crater);
+      crater.position.y = -0.74;
+      const apron = part(VENT_APRON_GEO, 0x2c2530, { outline: 0.018, emissive: 0x280d05, castShadow: false });
+      apron.position.y = -0.22;
+      ventGroup.add(crater, apron);
 
+      const rimRocks: Array<{ mesh: THREE.Object3D; rx: number }> = [];
       for (const [rx, rz, sc] of [
-        [-0.68, 0.18, 1.0],
-        [0.7, -0.12, 0.92],
-        [-0.24, -0.58, 0.8],
-        [0.28, 0.56, 0.78],
+        [-0.72, 0.18, 1.05],
+        [0.74, -0.12, 0.96],
+        [-0.26, -0.6, 0.86],
+        [0.3, 0.58, 0.84],
       ] as const) {
         const rock = part(VENT_ROCK_GEO, 0x2d2630, { outline: 0.016, emissive: 0x2e0f06, castShadow: false });
-        rock.position.set(rx, 0.28, rz);
-        rock.scale.set(sc * 1.15, sc * 0.8, sc);
+        rock.position.set(rx, 0.14, rz);
+        rock.scale.set(sc * 1.18, sc * 0.86, sc);
         ventGroup.add(rock);
+        rimRocks.push({ mesh: rock, rx });
       }
+      let grounded = false;
 
       const coreMat = new THREE.MeshBasicMaterial({ color: 0xff621a });
       const core = new THREE.Mesh(VENT_CORE_GEO, coreMat);
@@ -82,13 +88,21 @@ export const LAVA_BOMB_VIEW: HazardView<LavaVent | LavaBomb> = {
 
       return {
         object: root,
-        update(_sim, _dt, t) {
+        update(sim, _dt, t) {
           if (LAVA.bombFlightMs !== lastFlightMs) {
             cachedArc = vent.arcPoints(ARC_SAMPLES);
             lastFlightMs = LAVA.bombFlightMs;
           }
           const vx = toX(vent.x);
           const vy = toY(vent.groundY);
+          if (!grounded) {
+            grounded = true;
+            apron.rotation.z = -sim.terrain.slopeAt(vent.x);
+            for (const r of rimRocks) {
+              const localY = toY(sim.terrain.heightAt(fromX(vx + r.rx))) - vy;
+              r.mesh.position.y = localY + 0.12;
+            }
+          }
           const shake = vent.telegraphing ? Math.sin(t * 48 + vent.id) * 0.06 * vent.telegraphProgress : 0;
           ventGroup.position.set(vx + shake, vy, 0);
 

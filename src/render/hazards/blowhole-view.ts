@@ -5,12 +5,13 @@ import {
   blowholeEnvelope,
   type VolcanicBlowhole,
 } from '../../sim/hazards';
-import { toLen, toX, toY } from '../coords';
+import { fromX, toLen, toX, toY } from '../coords';
 import { glowsEnabled, makeGlowMesh, part, toonRamp } from '../materials';
 import type { HazardView } from './view';
 
-const CRATER_SKIRT_GEO = new THREE.CylinderGeometry(0.92, 1.55, 1.38, 8);
-const RIM_ROCK_GEO = new THREE.DodecahedronGeometry(0.36, 0);
+const CRATER_SKIRT_GEO = new THREE.CylinderGeometry(0.92, 1.72, 2.55, 8);
+const CRATER_APRON_GEO = new THREE.CylinderGeometry(1.18, 1.86, 0.74, 8);
+const RIM_ROCK_GEO = new THREE.DodecahedronGeometry(0.38, 0);
 const FISSURE_GEO = new THREE.CircleGeometry(0.76, 12);
 const CORE_GEO = new THREE.CylinderGeometry(1, 1.15, 1, 12, 1, true);
 const PLUME_GEO = new THREE.CylinderGeometry(1, 1.12, 1, 14, 1, true);
@@ -33,24 +34,29 @@ export const BLOWHOLE_VIEW: HazardView<VolcanicBlowhole> = {
   follow(bh) {
     const object = new THREE.Group();
 
-    // Deep buried volcanic collar extending -0.9u below y=0 so 22 deg chimney slopes never hover.
+    // Deep buried volcanic pedestal (-2.1u below groundY) + slope-aligned rocky apron so 27 deg chimney slopes never hover.
     const crater = part(CRATER_SKIRT_GEO, 0x362f38, { outline: 0.024, castShadow: true });
-    crater.position.y = -0.22;
-    object.add(crater);
+    crater.position.y = -0.82;
+    const apron = part(CRATER_APRON_GEO, 0x2b242f, { outline: 0.018, emissive: 0x280d05, castShadow: false });
+    apron.position.y = -0.22;
+    object.add(crater, apron);
 
+    const rimRocks: Array<{ mesh: THREE.Object3D; rx: number }> = [];
     for (const [rx, rz, sc, rot] of [
-      [-0.95, 0.2, 1.05, 0.4],
-      [0.98, -0.15, 0.96, 1.3],
-      [-0.4, -0.78, 0.88, 2.1],
-      [0.45, 0.72, 0.82, 0.9],
-      [0.05, -0.88, 0.76, 2.7],
+      [-0.95, 0.2, 1.08, 0.4],
+      [0.98, -0.15, 0.98, 1.3],
+      [-0.4, -0.78, 0.92, 2.1],
+      [0.45, 0.72, 0.86, 0.9],
+      [0.05, -0.88, 0.82, 2.7],
     ] as const) {
       const rock = part(RIM_ROCK_GEO, 0x2b252e, { outline: 0.018, emissive: 0x2e0f06, castShadow: false });
-      rock.position.set(rx, 0.32, rz);
-      rock.scale.set(sc * 1.15, sc * 0.82, sc);
+      rock.position.set(rx, 0.16, rz);
+      rock.scale.set(sc * 1.2, sc * 0.88, sc);
       rock.rotation.set(0.15, rot, 0.12);
       object.add(rock);
+      rimRocks.push({ mesh: rock, rx });
     }
+    let grounded = false;
 
     const fissureMat = new THREE.MeshBasicMaterial({ color: 0xff621a });
     const fissure = new THREE.Mesh(FISSURE_GEO, fissureMat);
@@ -134,9 +140,17 @@ export const BLOWHOLE_VIEW: HazardView<VolcanicBlowhole> = {
 
     return {
       object,
-      update(_sim, _dt, t) {
+      update(sim, _dt, t) {
         const vx = toX(bh.x);
         const vy = toY(bh.groundY);
+        if (!grounded) {
+          grounded = true;
+          apron.rotation.z = -sim.terrain.slopeAt(bh.x);
+          for (const r of rimRocks) {
+            const localY = toY(sim.terrain.heightAt(fromX(vx + r.rx))) - vy;
+            r.mesh.position.y = localY + 0.14;
+          }
+        }
         const shake =
           bh.phase === 'rumble' && !bh.capped
             ? Math.sin(t * 50 + bh.id) * 0.07 * bh.phaseProgress

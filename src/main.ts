@@ -560,6 +560,9 @@ async function boot() {
       input.reset(sim);
       syncSprintAssist();
     },
+    onOutfit: (poor) => {
+      if (!reducedMotion() && wardrobePreviewActive) ensureTitle().antics.outfit(poor);
+    },
     onShowcase: (yaw, tint) => {
       ensureTitle().setShowcase(yaw, tint);
       redraw();
@@ -763,7 +766,7 @@ async function boot() {
       y: 1 - ((clientY - rect.top) / rect.height) * 2,
     };
   };
-  let titleDrag: { id: number; x: number; y: number } | null = null;
+  let titleDrag: { cloud: boolean; id: number; x: number; y: number } | null = null;
 
   if (pauseMenu) {
     let wasOnTitle = titleLikeMenu();
@@ -787,7 +790,19 @@ async function boot() {
     new MutationObserver(syncTitleMenu).observe(pauseMenu, { attributes: true, attributeFilter: ['data-view', 'class'] });
   }
 
+  const wakeTitle = () => {
+    if (titleIsActive()) title?.antics.wake();
+  };
+  container.addEventListener('pointerdown', wakeTitle, true);
+  container.addEventListener('pointermove', wakeTitle);
+  window.addEventListener('keydown', wakeTitle);
+
   container.addEventListener('pointermove', (event) => {
+    if (titleDrag?.cloud && titleDrag.id === event.pointerId) {
+      const point = ndcFromClient(event.clientX, event.clientY);
+      if (point) title?.moveCloud(point.x, point.y);
+      return;
+    }
     if (event.pointerType !== 'mouse' || !titleIsActive() || reducedMotion()) return;
     if (pauseMenu?.classList.contains('is-title-wardrobe') && event.target !== pauseMenu) {
       title?.resetPointer();
@@ -800,12 +815,21 @@ async function boot() {
 
   pauseMenu?.addEventListener('pointerdown', (event) => {
     if (event.target !== pauseMenu || !titleIsActive()) return;
-    titleDrag = { id: event.pointerId, x: event.clientX, y: event.clientY };
+    const point = ndcFromClient(event.clientX, event.clientY);
+    const cloud = !!point && ensureTitle().beginCloudDrag(point.x, point.y);
+    if (cloud) pauseMenu.setPointerCapture(event.pointerId);
+    titleDrag = { cloud, id: event.pointerId, x: event.clientX, y: event.clientY };
   });
   pauseMenu?.addEventListener('pointerup', (event) => {
     const drag = titleDrag;
     if (!drag || drag.id !== event.pointerId) return;
     titleDrag = null;
+    if (drag.cloud) {
+      const point = ndcFromClient(event.clientX, event.clientY);
+      if (point) title?.moveCloud(point.x, point.y);
+      title?.releaseCloud();
+      return;
+    }
     if (!titleIsActive()) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
@@ -814,6 +838,14 @@ async function boot() {
     if (!startNdc) return;
     if (dist < 14) {
       const endNdc = ndcFromClient(event.clientX, event.clientY) ?? startNdc;
+      const logo = pauseMenu.querySelector('.title-logo')?.getBoundingClientRect();
+      if (logo && pauseMenu.dataset.view === 'title' && !reducedMotion() &&
+          event.clientX >= logo.left && event.clientX <= logo.right &&
+          event.clientY >= logo.top && event.clientY <= logo.bottom) {
+        ensureTitle().antics.logo();
+        audio.menu.play('paper');
+        return;
+      }
       const hit = ensureTitle().poke(endNdc.x, endNdc.y);
       if (!hit) return;
       audio.menu.play('paper');
@@ -831,6 +863,7 @@ async function boot() {
     }
   });
   pauseMenu?.addEventListener('pointercancel', () => {
+    title?.releaseCloud();
     titleDrag = null;
   });
 
@@ -1038,7 +1071,15 @@ async function boot() {
     if (document.hidden || (reduced && Number.isFinite(titleFrame)) || (Number.isFinite(titleFrame) && elapsed < 33)) {
       return;
     }
-    ensureTitle().render(renderer.renderer, Number.isFinite(titleFrame) ? Math.min(.1, elapsed / 1000) : 0);
+    const scene = ensureTitle();
+    const seconds = Number.isFinite(titleFrame) ? elapsed / 1000 : 0;
+    scene.render(renderer.renderer, Math.min(0.1, seconds), titleIsActive() ? Math.min(1, seconds) : 0);
+    for (const id of scene.antics.discoveries) {
+      if (career.recordIncident(id)) scene.antics.line = 'marmot suit unlocked!!';
+    }
+    scene.antics.discoveries.clear();
+    const quip = scene.takeQuip();
+    if (quip && titleIsActive()) showTitleQuip(quip.line, quip.screenX, quip.screenY);
     renderer.recordFrame();
     titleFrame = t;
   }

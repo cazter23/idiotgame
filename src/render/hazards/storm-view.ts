@@ -16,6 +16,8 @@ export const STORM_VIEW: HazardView<StormCloud> = {
     const cloud = makeStormCloud();
     object.add(cloud);
     const sparkles = cloud.children.filter((c) => c.name === 'sparkle');
+    const rainStreaks = cloud.children.filter((c) => c.name === 'rainStreak');
+    const rainBaseX = rainStreaks.map((r) => r.position.x);
     const chargeGlow = cloud.getObjectByName('chargeGlow') as THREE.Mesh | undefined;
     const chargeGlowMat = chargeGlow?.material as THREE.MeshBasicMaterial | undefined;
 
@@ -32,50 +34,91 @@ export const STORM_VIEW: HazardView<StormCloud> = {
     const fizz = Array.from({ length: 3 }, () => makeSparkle());
     for (const f of fizz) object.add(f);
 
-    // High-contrast schematic rod-placement & height guide while learning (driven by sim's recommendedRodHeight).
+    // Diegetic lightning-rod stake & ground chalk target preview while learning (driven by sim's recommendedRodHeight).
     let rodGuide: THREE.Group | null = null;
-    let rodGuideRails: THREE.Mesh[] = [];
+    let rodGuideShaft: THREE.Mesh | null = null;
+    let rodGuideRings: THREE.Mesh[] = [];
     let rodGuideCap: THREE.Group | null = null;
     let rodGuideMat: THREE.MeshBasicMaterial | null = null;
+    let rodSoftMat: THREE.MeshBasicMaterial | null = null;
     let rodInkMat: THREE.MeshBasicMaterial | null = null;
     const guideDisposables: Array<{ dispose(): void }> = [];
     if (storm.def.rodHintX !== undefined) {
       rodGuide = new THREE.Group();
-      const dashGeo = new THREE.PlaneGeometry(toLen(7), 0.24);
-      const capBgGeo = new THREE.PlaneGeometry(toLen(64), 0.2);
-      const capFgGeo = new THREE.PlaneGeometry(toLen(54), 0.11);
-      const padBgGeo = new THREE.PlaneGeometry(toLen(68), 0.22);
-      const padFgGeo = new THREE.PlaneGeometry(toLen(56), 0.12);
-      const chevronGeo = new THREE.ConeGeometry(toLen(12), 0.26, 3);
-      rodGuideMat = new THREE.MeshBasicMaterial({ color: 0xffd23f, transparent: true, opacity: 0.9, depthWrite: false, side: THREE.DoubleSide });
-      rodInkMat = new THREE.MeshBasicMaterial({ color: 0x1b1d2b, transparent: true, opacity: 0.85, depthWrite: false, side: THREE.DoubleSide });
-      guideDisposables.push(dashGeo, capBgGeo, capFgGeo, padBgGeo, padFgGeo, chevronGeo, rodGuideMat, rodInkMat);
+      const ringOuterGeo = new THREE.RingGeometry(0.46, 0.62, 24);
+      const ringInnerGeo = new THREE.CircleGeometry(0.44, 24);
+      const shaftGeo = new THREE.CylinderGeometry(0.08, 0.11, 1, 8, 1, true);
+      const collarGeo = new THREE.TorusGeometry(0.24, 0.032, 6, 16);
+      const boltBarGeo = new THREE.BoxGeometry(0.09, 0.28, 0.05);
+      const capRingGeo = new THREE.TorusGeometry(0.32, 0.038, 6, 20);
+      rodGuideMat = new THREE.MeshBasicMaterial({
+        color: 0xffe066,
+        transparent: true,
+        opacity: 0.86,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      rodSoftMat = new THREE.MeshBasicMaterial({
+        color: 0xffe066,
+        transparent: true,
+        opacity: 0.24,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      rodInkMat = new THREE.MeshBasicMaterial({
+        color: 0x1b1d2b,
+        transparent: true,
+        opacity: 0.45,
+        depthWrite: false,
+        side: THREE.DoubleSide,
+      });
+      guideDisposables.push(
+        ringOuterGeo,
+        ringInnerGeo,
+        shaftGeo,
+        collarGeo,
+        boltBarGeo,
+        capRingGeo,
+        rodGuideMat,
+        rodSoftMat,
+        rodInkMat,
+      );
 
-      const padBg = new THREE.Mesh(padBgGeo, rodInkMat);
-      padBg.position.set(0, 0.09, -0.01);
-      const padFg = new THREE.Mesh(padFgGeo, rodGuideMat);
-      padFg.position.set(0, 0.09, 0.01);
-      const chev = new THREE.Mesh(chevronGeo, rodGuideMat);
-      chev.position.set(0, 0.34, 0.02);
-      rodGuide.add(padBg, padFg, chev);
+      // Soft ground chalk target ring hugging the snow crest.
+      const groundOuter = new THREE.Mesh(ringOuterGeo, rodGuideMat);
+      groundOuter.rotation.x = -Math.PI / 2;
+      groundOuter.position.y = 0.04;
+      const groundFill = new THREE.Mesh(ringInnerGeo, rodInkMat);
+      groundFill.rotation.x = -Math.PI / 2;
+      groundFill.position.y = 0.03;
+      rodGuide.add(groundFill, groundOuter);
 
-      // 2 columns of crisp segmented amber rails so the guide reads clearly over snow and twilight haze.
-      for (let i = 0; i < 6; i++) {
-        for (const sx of [-1, 1]) {
-          const d = new THREE.Mesh(dashGeo, rodGuideMat);
-          d.position.set(sx * toLen(22), 0.4 + i * 0.42, 0.01);
-          d.userData.slot = i;
-          rodGuideRails.push(d);
-          rodGuide.add(d);
-        }
+      // Translucent silhouette pillar core + rising pulse collars showing target rod height.
+      rodGuideShaft = new THREE.Mesh(shaftGeo, rodSoftMat);
+      rodGuide.add(rodGuideShaft);
+      for (let i = 0; i < 3; i++) {
+        const ring = new THREE.Mesh(collarGeo, rodGuideMat);
+        ring.rotation.x = Math.PI / 2;
+        ring.userData.slot = i;
+        rodGuideRings.push(ring);
+        rodGuide.add(ring);
       }
 
+      // Floating lightning-bolt finial at recommended rod tip height.
       rodGuideCap = new THREE.Group();
-      const capBg = new THREE.Mesh(capBgGeo, rodInkMat);
-      capBg.position.z = -0.01;
-      const capFg = new THREE.Mesh(capFgGeo, rodGuideMat);
-      capFg.position.z = 0.01;
-      rodGuideCap.add(capBg, capFg);
+      const capHalo = new THREE.Mesh(capRingGeo, rodSoftMat);
+      capHalo.rotation.x = Math.PI / 2;
+      const b1 = new THREE.Mesh(boltBarGeo, rodGuideMat);
+      b1.position.set(-0.04, 0.16, 0.02);
+      b1.rotation.z = -0.4;
+      const b2 = new THREE.Mesh(boltBarGeo, rodGuideMat);
+      b2.position.set(0.03, 0.01, 0.02);
+      b2.rotation.z = 0.58;
+      b2.scale.y = 0.65;
+      const b3 = new THREE.Mesh(boltBarGeo, rodGuideMat);
+      b3.position.set(-0.02, -0.14, 0.02);
+      b3.rotation.z = -0.38;
+      rodGuideCap.add(capHalo, b1, b2, b3);
       rodGuide.add(rodGuideCap);
       rodGuide.renderOrder = 3;
       rodGuide.visible = false;
@@ -99,8 +142,17 @@ export const STORM_VIEW: HazardView<StormCloud> = {
         sparkles.forEach((s, i) => {
           const flicker = Math.sin(t * (4 + charge * 30) + i * 2.1);
           s.visible = live && flicker > -0.3;
-          s.scale.setScalar(0.8 + 0.5 * Math.max(0, flicker) + charge * 0.6);
-          s.rotation.z = t * 2 + i;
+          s.scale.setScalar(0.75 + 0.5 * Math.max(0, flicker) + charge * 0.55);
+          s.rotation.y = t * 3.5 + i * 1.4;
+          s.rotation.z = Math.sin(t * 5 + i) * 0.45;
+        });
+        const raining = !storm.scattered(now);
+        rainStreaks.forEach((drop, i) => {
+          drop.visible = raining;
+          if (!raining) return;
+          const u = (t * (1.5 + charge * 1.8) + i * 0.37) % 1;
+          drop.position.set(rainBaseX[i] - u * 0.22, -0.42 - u * 1.25, drop.position.z);
+          drop.scale.set(1, 0.7 + charge * 0.55, 1);
         });
         if (chargeGlow && chargeGlowMat) {
           chargeGlow.visible = !storm.scattered(now);
@@ -118,6 +170,7 @@ export const STORM_VIEW: HazardView<StormCloud> = {
           const a = t * 9 + (i * Math.PI * 2) / 3;
           f.position.set(toX(g.x) + Math.cos(a) * 0.32, hands + Math.sin(a * 1.7) * 0.12, 0.8);
           f.scale.setScalar(0.4 + charge * 0.6 + Math.sin(t * 40 + i) * 0.15);
+          f.rotation.y = t * 6 + i;
         });
 
         // The bolt, for a moment after it strikes.
@@ -136,8 +189,8 @@ export const STORM_VIEW: HazardView<StormCloud> = {
           glow.material.opacity = 0.55 * fade;
         }
 
-        // High-contrast tutorial lightning-rod placement & height preview (only when approaching an active cloud in Casual).
-        if (rodGuide && rodGuideCap && rodGuideMat && rodInkMat && storm.def.rodHintX !== undefined) {
+        // Diegetic tutorial lightning-rod target preview (only when approaching an active cloud in Casual).
+        if (rodGuide && rodGuideShaft && rodGuideCap && rodGuideMat && rodSoftMat && rodInkMat && storm.def.rodHintX !== undefined) {
           const rx = storm.def.rodHintX;
           const hasTallRod = sim.powers.pillars.some(
             (p) => p.phase !== 'sink' && Math.abs(p.x - storm.x) <= STORM.strikeRange && p.targetH >= 110,
@@ -156,18 +209,22 @@ export const STORM_VIEW: HazardView<StormCloud> = {
             const groundY = sim.terrain.heightAt(rx);
             const hPx = storm.recommendedRodHeight(rx);
             const hUnits = toLen(hPx);
-            rodGuide.position.set(toX(rx), toY(groundY), 0.38);
-            rodGuideCap.position.y = hUnits;
-            const segCount = Math.max(1, Math.min(6, Math.round(hUnits / 0.55)));
-            const step = (hUnits - 0.35) / segCount;
-            for (const d of rodGuideRails) {
-              const slot = d.userData.slot as number;
-              d.visible = slot < segCount;
-              if (d.visible) d.position.y = 0.35 + slot * step;
+            rodGuide.position.set(toX(rx), toY(groundY), 0.18);
+            rodGuideShaft.scale.set(1, hUnits, 1);
+            rodGuideShaft.position.y = hUnits * 0.5;
+            rodGuideCap.position.y = hUnits + 0.16 + Math.sin(t * 4.2) * 0.07;
+            rodGuideCap.rotation.y = t * 1.4;
+            for (const ring of rodGuideRings) {
+              const slot = ring.userData.slot as number;
+              const u = (t * 0.65 + slot / rodGuideRings.length) % 1;
+              ring.position.y = 0.18 + u * (hUnits - 0.28);
+              const sc = 1.15 - u * 0.45;
+              ring.scale.setScalar(sc);
             }
             const pulse = 0.78 + 0.22 * Math.sin(t * 5.2);
-            rodGuideMat.opacity = Math.min(0.95, (0.68 + charge * 0.28) * pulse);
-            rodInkMat.opacity = 0.78 * pulse;
+            rodGuideMat.opacity = Math.min(0.92, (0.64 + charge * 0.28) * pulse);
+            rodSoftMat.opacity = (0.18 + charge * 0.16) * pulse;
+            rodInkMat.opacity = 0.42 * pulse;
           }
         }
       },

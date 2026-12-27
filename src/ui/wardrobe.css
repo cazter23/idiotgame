@@ -1399,3 +1399,14 @@
   .wardrobe-cat-tab { font-size: clamp(11px,3.2vw,16px); }
   .collection-pieces { padding: 5px; gap: 3px; }
 }
+
+.incident-log {
+  border: 2px dashed #ac623c;
+  border-radius: 8px;
+  background: #fff9e5;
+  padding: 8px 11px;
+  color: #63311e;
+  font-size: 14px;
+}
+.incident-log summary { cursor: pointer; font-weight: 900; }
+.incident-log ol { margin: 8px 0; padding-left: 24px; line-height: 1.6; }

@@ -411,8 +411,10 @@ export function buildMtBlunderLevel(): LevelDef {
       { kind: 'cairn', x: 13260, tone: 0xa8b2c2 },
     ],
     midground: {
+      waterfallX: 3560,
       cableCar: { x1: 5250, x2: 8400 },
       cabinX: 5150,
+      towerX: 11250,
     },
     tutorialSteps: INTRO_MEMOS,
     caseFile: CASE_FILE,

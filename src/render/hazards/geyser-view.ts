@@ -4,6 +4,7 @@ import { geyserEruptEnvelope, type HotSpringGeyser } from '../../sim/hazards';
 import { cloneAsset } from '../assets';
 import { toLen, toX, toY } from '../coords';
 import { part, toonRamp } from '../materials';
+import { SNOW_LUMP } from '../models/shared';
 import type { HazardView } from './view';
 
 // Shared module-level geometries so all geysers reuse GPU buffers cleanly.
@@ -45,19 +46,28 @@ export const GEYSER_VIEW: HazardView<HotSpringGeyser> = {
       side: THREE.DoubleSide,
       vertexShader: /* glsl */ `
         varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
         void main() {
           vUv = uv;
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+          vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
+          vNormalV = normalize(normalMatrix * normal);
+          vViewDir = normalize(-mvPos.xyz);
+          gl_Position = projectionMatrix * mvPos;
         }`,
       fragmentShader: /* glsl */ `
         uniform float uTime, uOpacity;
         varying vec2 vUv;
+        varying vec3 vNormalV;
+        varying vec3 vViewDir;
         void main() {
           float streak = sin(vUv.x * 20.0 + sin(vUv.y * 8.0 - uTime * 11.0)) * 0.5 + 0.5;
-          float foam = smoothstep(0.45, 0.9, streak);
-          float topFade = 1.0 - smoothstep(0.82, 1.0, vUv.y);
-          vec3 col = mix(vec3(0.68, 0.94, 1.0), vec3(1.0, 1.0, 1.0), foam * 0.72);
-          gl_FragColor = vec4(col, topFade * uOpacity * (0.55 + 0.45 * foam));
+          float foam = smoothstep(0.42, 0.9, streak);
+          float edgeFade = smoothstep(0.08, 0.65, abs(dot(normalize(vNormalV), normalize(vViewDir))));
+          float topFade = 1.0 - smoothstep(0.68, 1.0, vUv.y);
+          float botFade = smoothstep(0.0, 0.1, vUv.y);
+          vec3 col = mix(vec3(0.72, 0.95, 1.0), vec3(1.0, 1.0, 1.0), foam * 0.72);
+          gl_FragColor = vec4(col, edgeFade * topFade * botFade * uOpacity * (0.55 + 0.45 * foam));
           #include <colorspace_fragment>
         }`,
     });
@@ -76,35 +86,55 @@ export const GEYSER_VIEW: HazardView<HotSpringGeyser> = {
       depthWrite: false,
     });
 
-    // Buried mineral-orange terraced crater rim extending -0.9u underground so 27 deg glacier slopes never overhang.
+    // Frosted wet-slate & pale mineral-travertine terraced basin ringed with snow-drift cushions
+    // so the geyser blends organically into alpine snow slopes while framing the glowing turquoise pool.
     const vent = new THREE.Group();
-    const skirt = part(SKIRT_GEO, 0xb86832, { outline: 0.02, castShadow: true });
-    skirt.position.y = -0.45;
+    const skirt = part(SKIRT_GEO, 0x5d6c7d, { outline: 0.02, castShadow: true });
+    skirt.position.y = -0.46;
     vent.add(skirt);
 
-    const rim = part(RIM_GEO, 0xd98a4a, { outline: 0.022, castShadow: true });
+    const rim = part(RIM_GEO, 0xc9d0d6, { outline: 0.02, castShadow: true });
     rim.rotation.x = Math.PI / 2;
-    rim.scale.set(1.08, 0.82, 0.85);
-    rim.position.y = 0.08;
+    rim.scale.set(1.06, 0.84, 0.72);
+    rim.position.y = 0.07;
     vent.add(rim);
 
-    for (const [rx, rz, s] of [
-      [-0.78, 0.12, 1.0],
-      [0.82, -0.08, 0.92],
-      [-0.35, -0.58, 0.78],
-      [0.42, 0.56, 0.72],
+    // Subtle warm mineral-ochre inner lip hinting at geothermal heat without looking neon-orange.
+    const mineralLip = part(RIM_GEO, 0xc7a379, { outline: false, castShadow: false });
+    mineralLip.rotation.x = Math.PI / 2;
+    mineralLip.scale.set(0.84, 0.72, 0.5);
+    mineralLip.position.y = 0.11;
+    vent.add(mineralLip);
+
+    // Flanking wet slate boulders & soft snow-drift pillows tucking the basin into the slope.
+    for (const [rx, rz, s, col] of [
+      [-0.8, 0.14, 1.0, 0x677586],
+      [0.84, -0.06, 0.94, 0x768494],
+      [-0.36, -0.58, 0.78, 0x5c6a7a],
+      [0.44, 0.54, 0.74, 0x6f7e8e],
     ] as const) {
-      const cc0 = cloneAsset('rock3', { height: 0.46 * s, tint: 0xc7743a, outline: 0.016, castShadow: false });
+      const cc0 = cloneAsset('rock3', { height: 0.44 * s, tint: col, outline: 0.016, castShadow: false });
       if (cc0) {
         cc0.position.set(rx, -0.02, rz);
         cc0.rotation.y = rx * 3;
         vent.add(cc0);
       } else {
-        const rock = part(ROCK_GEO, 0xc7743a, { outline: 0.018, castShadow: false });
+        const rock = part(ROCK_GEO, col, { outline: 0.018, castShadow: false });
         rock.position.set(rx, 0.12, rz);
         rock.scale.set(s * 1.15, s * 0.68, s);
         vent.add(rock);
       }
+    }
+    for (const [sx, sy, sz, rx, ry] of [
+      [-1.12, 0.02, 0.18, 0.76, 0.24],
+      [1.14, 0.02, -0.1, 0.72, 0.22],
+      [0.08, 0.01, 0.72, 0.84, 0.18],
+      [-0.12, 0.01, -0.7, 0.78, 0.2],
+    ] as const) {
+      const drift = part(SNOW_LUMP, 0xeef5fc, { outline: 0.012, emissive: 0x1c2838, castShadow: false });
+      drift.scale.set(rx, ry, rx * 0.78);
+      drift.position.set(sx, sy, sz);
+      vent.add(drift);
     }
 
     const pool = new THREE.Mesh(POOL_GEO, poolMat);

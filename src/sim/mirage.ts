@@ -1,0 +1,1028 @@
+import Matter from 'matter-js';
+import { CAT, GARY, MIRAGE, POWERS, SOLAR_PRISM, SYNERGY, TICK_MS } from './config';
+import { QuicksandPit, RollingBoulder, RotatingSlab, SolarPrism, rayAabb, rayCircle, rayObb, raySegment } from './hazards';
+import { mirage, type MirageDecoyDef, type ReflectingMirrorDef } from './levels/mt-mirage';
+import { CAUSES, LINES } from './lines';
+import type { Sim, SimEvent } from './sim';
+
+/** Oriented box occluder exposed to SolarPrism.computeBeam() for real physical beam clipping. */
+export interface MirageSolarOccluder {
+  readonly cx: number;
+  readonly cy: number;
+  readonly angle: number;
+  readonly halfW: number;
+  readonly halfH: number;
+  readonly byPower: boolean;
+}
+
+export type MirageDebrisKind = 'sand' | 'sandstone' | 'lapis' | 'bronze' | 'sparkle' | 'crystal';
+
+export interface MirageDebris {
+  active: boolean;
+  kind: MirageDebrisKind;
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  size: number;
+  age: number;
+  life: number;
+}
+
+export interface MirageDecoyState {
+  readonly def: MirageDecoyDef;
+  state: 'active' | 'gone';
+  poppedAt: number;
+  shimmer: number;
+}
+
+export interface ObeliskState {
+  state: 'upright' | 'falling' | 'bridged';
+  /** Angle in radians from upright vertical (0 = straight up, PI/2 = flat rightward bridge). */
+  angle: number;
+  fallStartedAt: number;
+  readonly bridgeBody: Matter.Body;
+}
+
+export interface SunBaffleState {
+  state: 'open' | 'shaded';
+  /** Angle in radians (PI/2 = vertical/open, 0 = horizontal Eclipse canopy). */
+  angle: number;
+  shadedUntil: number;
+  frozen: boolean;
+}
+
+export interface HourglassState {
+  /** 0 = stopped/clamped/frozen, 1 = full live pouring sand stream. */
+  flow: number;
+  clampedUntil: number;
+  gustBendUntil: number;
+  gustBendDir: -1 | 0 | 1;
+  frozen: boolean;
+  pillarDeflected: boolean;
+  /** Bottom Y reached by the live pouring sand stream (clipped by Earth pillars or terrain). */
+  streamBottomY: number;
+  /** Horizontal offset (px) at the bottom of the sand stream when bent by Gust. */
+  streamBendX: number;
+  /** Last time Gary barked while standing in the sand stream. */
+  lastBarkAt: number;
+  /** Current top-bulb sand fraction (0.25..0.85) cycling smoothly for visual life. */
+  topBulbFill: number;
+}
+
+export interface ReflectingMirrorState {
+  readonly def: ReflectingMirrorDef;
+  state: 'rest' | 'aligned';
+  /** Current mirror surface angle (radians) interpolated smoothly between rest and aligned. */
+  surfaceAngle: number;
+  lockedUntil: number;
+  frozen: boolean;
+  /** True when the linked SolarPrism beam reaches this mirror face unoccluded. */
+  receivingBeam: boolean;
+  /** True when the reflected beam is actively firing (either hazard sweep or crystal lock). */
+  reflectActive: boolean;
+  /** Origin of reflected beam (the exact prism hit point on the mirror face). */
+  beamOriginX: number;
+  beamOriginY: number;
+  /** Direction angle (radians) of the reflected beam. */
+  beamAngle: number;
+  /** Clipped end point of the reflected beam. */
+  beamEndX: number;
+  beamEndY: number;
+  beamLength: number;
+  occludedByPower: boolean;
+  /** True when aligned and receiving light, charging the overhead Sun-Crystal & Super-Updraft! */
+  crystalCharged: boolean;
+  /** Remaining super-updraft grace (ms timestamp) so brief prism swings keep the lift smooth. */
+  updraftActiveUntil: number;
+  lastEclipseAt: number;
+}
+
+export interface EclipseWheelState {
+  angle: number;
+  frozen: boolean;
+  clippingPrism: boolean;
+}
+
+const DEBRIS_COUNT = 72;
+
+/**
+ * Pure 60 Hz deterministic director for Mt. Mirage (CASE #005):
+ * - Act 1: Shimmering Mirage Oasis + Tipping Lapis Obelisk bridge + Swiveling Bronze Sun-Baffle
+ * - Act 2: Cut-Away Sun-Clock Temple housing the Colossal Pouring Hourglass + Hall of Reflecting Mirrors (#1)
+ * - Act 3: Great Pyramid exterior clockwork, Mirage Fake Sun, Colossal Rotating Eclipse Wheel,
+ *          and Grand Capstone Mirror (#2) Sun-Dial Alignment climax!
+ *
+ * Every set piece works cleanly with all 6 powers (Gust, Chrono, Nimbus, Earth, Sky Boulder, Halo Tether).
+ */
+export class MirageRun {
+  readonly mirages: MirageDecoyState[] = [];
+  readonly obelisk: ObeliskState;
+  readonly sunBaffle: SunBaffleState;
+  readonly hourglass: HourglassState;
+  readonly mirrors: ReflectingMirrorState[] = [];
+  readonly eclipseWheel: EclipseWheelState;
+  readonly debris: MirageDebris[] = [];
+
+  private emittingSelf = false;
+  private debrisCursor = 0;
+
+  constructor(private readonly sim: Sim) {
+    for (const def of mirage.mirages) {
+      this.mirages.push({ def, state: 'active', poppedAt: -1e9, shimmer: 1 });
+    }
+
+    const ob = mirage.obelisk;
+    const bridgeW = ob.bridgeX2 - ob.bridgeX1;
+    const bridgeBody = Matter.Bodies.rectangle(
+      (ob.bridgeX1 + ob.bridgeX2) * 0.5,
+      ob.bridgeY + 12,
+      bridgeW,
+      24,
+      {
+        isStatic: true,
+        friction: 0.78,
+        label: 'ground',
+        collisionFilter: { category: CAT.default, mask: 0, group: 0 },
+      },
+    );
+    Matter.Composite.add(sim.world, bridgeBody);
+    this.obelisk = {
+      state: 'upright',
+      angle: 0.1,
+      fallStartedAt: -1e9,
+      bridgeBody,
+    };
+
+    this.sunBaffle = {
+      state: 'open',
+      angle: Math.PI * 0.48,
+      shadedUntil: -1e9,
+      frozen: false,
+    };
+
+    this.hourglass = {
+      flow: 1,
+      clampedUntil: -1e9,
+      gustBendUntil: -1e9,
+      gustBendDir: 0,
+      frozen: false,
+      pillarDeflected: false,
+      streamBottomY: mirage.hourglass.floorY,
+      streamBendX: 0,
+      lastBarkAt: -1e9,
+      topBulbFill: 0.72,
+    };
+
+    for (const def of mirage.mirrors) {
+      this.mirrors.push({
+        def,
+        state: 'rest',
+        surfaceAngle: def.restSurfaceAngle,
+        lockedUntil: -1e9,
+        frozen: false,
+        receivingBeam: false,
+        reflectActive: false,
+        beamOriginX: def.x,
+        beamOriginY: def.y,
+        beamAngle: def.restReflectAngle,
+        beamEndX: def.x,
+        beamEndY: def.y,
+        beamLength: 0,
+        occludedByPower: false,
+        crystalCharged: false,
+        updraftActiveUntil: -1e9,
+        lastEclipseAt: -1e9,
+      });
+    }
+
+    this.eclipseWheel = {
+      angle: 0,
+      frozen: false,
+      clippingPrism: false,
+    };
+
+    for (let i = 0; i < DEBRIS_COUNT; i++) {
+      this.debris.push({
+        active: false,
+        kind: 'sand',
+        x: 0,
+        y: 0,
+        vx: 0,
+        vy: 0,
+        angle: 0,
+        spin: 0,
+        size: 6,
+        age: 0,
+        life: 600,
+      });
+    }
+  }
+
+  /** True while Gary is inside the Cut-Away Sun-Clock Temple's main optical chambers (for camera framing). */
+  get templeGallery(): boolean {
+    const gx = this.sim.gary.x;
+    return (gx >= 4750 && gx <= 5620) || (gx >= 6480 && gx <= 7320);
+  }
+
+  /** True during the Great Pyramid Sun-Dial Alignment climax (for heroic camera pullback). */
+  get climax(): boolean {
+    const gx = this.sim.gary.x;
+    return gx >= 10040 && gx <= 11880;
+  }
+
+  /** Context-sensitive, loadout-aware 1-line guidance cue for the HUD banner. */
+  get guidance(): string {
+    const g = this.sim.gary;
+    if (!g.alive || this.sim.won) return '';
+    const x = g.x;
+    const p = this.sim.powers;
+
+    // 1. Mirage Oasis & Tipping Obelisk
+    if (x >= 1650 && x <= 2460 && this.obelisk.state === 'upright') {
+      if (p.has('chrono') && p.has('nimbus')) return 'Gust the leaning Obelisk, freeze the Mirage Oasis, or Nimbus onto the aqueduct!';
+      if (p.has('boulder')) return 'Gust or Sky Boulder the leaning Obelisk to bridge the Mirage Oasis!';
+      if (p.has('tether')) return 'Gust or Tether the leaning Obelisk into a bridge over the Mirage Oasis!';
+      if (p.has('earth')) return 'Gust the leaning Obelisk or raise Earth steps across the Mirage Oasis!';
+      return 'Gust the leaning Lapis Obelisk right to bridge the Mirage Oasis!';
+    }
+
+    // 2. Swiveling Bronze Sun-Baffle
+    if (x >= 2740 && x <= 3380 && this.sunBaffle.state === 'open') {
+      if (p.has('chrono')) return 'Gust the Bronze Sun-Baffle flat for Eclipse shade — or Chrono-freeze the Prism!';
+      if (p.has('earth')) return 'Flip the Sun-Baffle with Gust or raise an Earth shadow pillar!';
+      return 'Gust the Bronze Sun-Baffle flat to shade Gary past Solar Prism #1!';
+    }
+
+    // 3. Colossal Hourglass Cistern
+    if (x >= 4740 && x <= 5480) {
+      if (this.hourglass.frozen) return 'Hourglass frozen in stasis! Sprint through cleanly!';
+      if (this.sim.now < this.hourglass.clampedUntil) return 'Hourglass chute clamped shut! Cross to the High Sun-Arch!';
+      if (p.has('chrono')) return 'Chrono-freeze the Hourglass sand-fall, Gust it sideways, or flip the Tilt-Lever!';
+      if (p.has('boulder')) return 'Drop a Sky Boulder on the Hourglass Tilt-Lever or Gust the sand sideways!';
+      if (p.has('earth')) return 'Raise Earth under the Hourglass spout to split the sand & cast Eclipse shade!';
+      return 'Gust the Hourglass sand stream sideways or flip its overhead Tilt-Lever!';
+    }
+
+    // 4. Hall of Reflecting Mirrors (#1)
+    const templeMirror = this.mirrors[0];
+    if (x >= 6440 && x <= 7360) {
+      if (templeMirror.crystalCharged || this.sim.now < templeMirror.updraftActiveUntil) {
+        return 'Sun-Crystal charged! Ride the Golden Super-Updraft onto the Great Pyramid!';
+      }
+      if (p.has('chrono')) return 'Gust the Temple Mirror up into the Sun-Crystal — or Chrono-freeze the Prism!';
+      if (p.has('earth')) return 'Flip the Temple Mirror skyward with Gust or cut the beam with Earth!';
+      if (p.has('boulder')) return 'Gust or Sky Boulder the Temple Mirror skyward to charge the Sun-Crystal!';
+      return 'Gust the Temple Mirror skyward to aim the laser into the Lapis Sun-Crystal!';
+    }
+
+    // 5. Great Sun-Dial Alignment Climax (Eclipse Wheel & Capstone Mirror #2)
+    const capMirror = this.mirrors[1];
+    if (x >= 10120 && x <= 10940) {
+      if (p.has('chrono')) return 'Sun-Dial Alignment! Surf the moving Eclipse Wheel shadow or Chrono-lock it!';
+      if (p.has('earth')) return 'Sun-Dial Alignment! Match the Eclipse Wheel cadence or raise Earth shade!';
+      if (p.has('nimbus')) return 'Sun-Dial Alignment! Ride the Eclipse shadow or Nimbus-vault the solar beam!';
+      return 'Sun-Dial Alignment! Time the rotating Eclipse Wheel shadow up the Pyramid!';
+    }
+    if (x > 10940 && x <= 11780) {
+      if (capMirror.crystalCharged || this.sim.now < capMirror.updraftActiveUntil) {
+        return 'Capstone Sun-Lock aligned! Ride the supercharged Crown Updraft to the Sun!';
+      }
+      if (p.has('boulder')) return 'Align the Capstone Mirror (Gust / Boulder) into the Sun-Lock to charge the Crown!';
+      if (p.has('chrono')) return 'Gust the Capstone Mirror into the Sun-Lock — or Chrono-freeze Prism #5!';
+      if (p.has('nimbus')) return 'Gust the Capstone Mirror into the Sun-Lock or Nimbus-chain to the Crown!';
+      return 'Gust the Capstone Mirror skyward into the Golden Sun-Lock!';
+    }
+
+    return '';
+  }
+
+  /** Never place a checkpoint inside Mirage Quicksand, Pendulum swing arcs, Hourglass spout, or Capstone laser zone. */
+  unsafeCheckpoint(x: number): boolean {
+    const ob = mirage.obelisk;
+    if (x >= ob.bridgeX1 - 30 && x <= ob.bridgeX2 + 30 && this.obelisk.state !== 'bridged') return true;
+    const hg = mirage.hourglass;
+    if (Math.abs(x - hg.spoutX) <= 85) return true;
+    // Never allow a checkpoint inside either giant Sun-Dial Pendulum's swing reach (prevents spawn-kill loops).
+    if (x >= 5860 && x <= 6380) return true;
+    if (x >= 9240 && x <= 9760) return true;
+    if (x >= 11180 && x <= 11680) return true;
+    return false;
+  }
+
+  /**
+   * Real physical OBB occluders queried by `SolarPrism.computeBeam()` every tick:
+   * - Swiveling Bronze Sun-Baffle (clips Prism #1 when horizontal/shaded -> genuine ECLIPSE!)
+   * - Reflecting Temple Mirrors #1 & #2 (terminate primary prism beam cleanly on the mirror glass)
+   * - Colossal Rotating Eclipse Wheel outer shade vanes (rhythmically clip Prism #4 -> moving shadow pocket!)
+   */
+  solarOccluders(): readonly MirageSolarOccluder[] {
+    const out: MirageSolarOccluder[] = [];
+
+    // 1) Swiveling Bronze Sun-Baffle (only clips wide beam when tilted into shaded horizontal canopy).
+    const bDef = mirage.sunBaffle;
+    if (this.sunBaffle.state === 'shaded' || Math.abs(Math.cos(this.sunBaffle.angle)) > 0.45) {
+      out.push({
+        cx: bDef.x,
+        cy: bDef.y,
+        angle: this.sunBaffle.angle,
+        halfW: bDef.width * 0.5,
+        halfH: bDef.thickness * 0.5,
+        byPower: this.sunBaffle.state === 'shaded' || this.sunBaffle.frozen,
+      });
+    }
+
+    // 2) Reflecting Mirrors #1 & #2 — physically intercept their source Solar Prism beam right on the mirror plane!
+    for (const m of this.mirrors) {
+      out.push({
+        cx: m.def.x,
+        cy: m.def.y,
+        angle: m.surfaceAngle,
+        halfW: m.def.halfLen,
+        halfH: 10,
+        byPower: m.state === 'aligned' || m.frozen,
+      });
+    }
+
+    // 3) Colossal Eclipse Wheel outer bronze shade arcs synced with Rotating Slab #4.
+    const ew = mirage.eclipseWheel;
+    const slabs = this.sim.hazardsOf(RotatingSlab);
+    const slab = slabs[ew.slabIndex];
+    const wheelAngle = slab ? slab.angle : this.eclipseWheel.angle;
+    const wheelFrozen = slab ? slab.frozen : this.eclipseWheel.frozen;
+    const halfVaneW = ew.vaneWidth * 0.5;
+    for (const sign of [-1, 1] as const) {
+      const a = wheelAngle + (sign > 0 ? 0 : Math.PI);
+      const vx = ew.pivotX + Math.cos(a) * ew.outerRadius;
+      const vy = ew.pivotY + Math.sin(a) * ew.outerRadius;
+      out.push({
+        cx: vx,
+        cy: vy,
+        angle: a + Math.PI * 0.5,
+        halfW: halfVaneW,
+        halfH: 14,
+        byPower: wheelFrozen,
+      });
+    }
+
+    return out;
+  }
+
+  private emitDebris(
+    x: number,
+    y: number,
+    count: number,
+    kind: MirageDebrisKind,
+    spreadVx: number,
+    baseVy: number,
+    minSize: number,
+    maxSize: number,
+    lifeMs: number,
+  ) {
+    for (let i = 0; i < count; i++) {
+      const d = this.debris[this.debrisCursor];
+      this.debrisCursor = (this.debrisCursor + 1) % DEBRIS_COUNT;
+      d.active = true;
+      d.kind = kind;
+      d.x = x + (this.sim.random() - 0.5) * 26;
+      d.y = y + (this.sim.random() - 0.5) * 20;
+      d.vx = (this.sim.random() - 0.5) * spreadVx * 2;
+      d.vy = baseVy - this.sim.random() * Math.abs(baseVy) * 0.7;
+      d.angle = this.sim.random() * Math.PI * 2;
+      d.spin = (this.sim.random() - 0.5) * 0.28;
+      d.size = minSize + this.sim.random() * (maxSize - minSize);
+      d.age = 0;
+      d.life = lifeMs * (0.72 + this.sim.random() * 0.45);
+    }
+  }
+
+  private popMirage(m: MirageDecoyState, now: number, byGary: boolean) {
+    if (m.state === 'gone') return;
+    m.state = 'gone';
+    m.poppedAt = now;
+    m.shimmer = 0;
+    this.emitDebris(m.def.x, m.def.y - 24, 16, 'sparkle', 5.2, -4.6, 5, 13, 860);
+    this.emitDebris(m.def.x, m.def.y - 10, 8, 'sand', 3.4, -2.6, 4, 9, 680);
+    if (byGary && this.sim.gary.alive) {
+      this.sim.gary.say(this.sim.gary.line(LINES.miragePop), 1300, 'aww');
+    }
+  }
+
+  private triggerObelisk(now: number, refund: boolean) {
+    if (this.obelisk.state !== 'upright') return;
+    this.obelisk.state = 'falling';
+    this.obelisk.fallStartedAt = now;
+    const ob = mirage.obelisk;
+    this.emitDebris(ob.x, ob.groundY - 120, 12, 'sandstone', 4.2, -4.0, 7, 15, 920);
+    this.emitDebris(ob.x, ob.groundY - 160, 8, 'lapis', 4.6, -4.8, 5, 11, 880);
+    // Toppling the obelisk immediately dispels the Oasis Mirage over Quicksand #1!
+    const oasis = this.mirages[0];
+    if (oasis && oasis.state === 'active') this.popMirage(oasis, now, false);
+    if (refund) {
+      const amt = this.sim.powers.refund(MIRAGE.actionFaithRefund);
+      if (amt > 0) this.sim.message(`Obelisk Bridge! +${amt} Faith`, 1600);
+    }
+  }
+
+  private flipSunBaffle(now: number, refund: boolean) {
+    const wasOpen = this.sunBaffle.state === 'open';
+    this.sunBaffle.state = 'shaded';
+    this.sunBaffle.shadedUntil = Math.max(this.sunBaffle.shadedUntil, now + MIRAGE.baffleShadeMs);
+    const bDef = mirage.sunBaffle;
+    this.emitDebris(bDef.x, bDef.y, 10, 'bronze', 4.2, -3.5, 5, 11, 720);
+    this.emitDebris(bDef.x, bDef.y, 8, 'lapis', 3.8, -3.2, 4, 10, 700);
+    if (wasOpen && refund) {
+      const amt = this.sim.powers.refund(Math.round(MIRAGE.actionFaithRefund * 0.75));
+      if (amt > 0) this.sim.message(`Sun-Baffle Shaded! +${amt} Faith`, 1500);
+    }
+  }
+
+  private clampHourglass(now: number, refund: boolean) {
+    const wasFlowing = now >= this.hourglass.clampedUntil;
+    this.hourglass.clampedUntil = Math.max(this.hourglass.clampedUntil, now + MIRAGE.hourglassClampMs);
+    const hg = mirage.hourglass;
+    this.emitDebris(hg.leverX, hg.leverY, 12, 'bronze', 4.8, -4.2, 5, 12, 820);
+    this.emitDebris(hg.spoutX, hg.spoutY + 24, 12, 'sand', 4.0, -2.5, 5, 11, 780);
+    if (!this.emittingSelf) {
+      this.emittingSelf = true;
+      this.sim.emit({ type: 'boulderSmash', x: hg.leverX, y: hg.leverY, r: 20 });
+      this.emittingSelf = false;
+    }
+    if (wasFlowing && refund) {
+      const amt = this.sim.powers.refund(MIRAGE.actionFaithRefund);
+      if (amt > 0) this.sim.message(`Hourglass Clamped! +${amt} Faith`, 1600);
+    }
+  }
+
+  private alignMirror(m: ReflectingMirrorState, now: number, refund: boolean) {
+    const wasRest = m.state !== 'aligned';
+    m.state = 'aligned';
+    m.lockedUntil = Math.max(m.lockedUntil, now + MIRAGE.mirrorLockMs);
+    this.emitDebris(m.def.x, m.def.y, 12, 'crystal', 5.0, -4.8, 5, 12, 860);
+    this.emitDebris(m.def.x, m.def.y, 8, 'lapis', 4.2, -3.8, 5, 11, 800);
+    if (wasRest) {
+      if (this.sim.gary.alive && Math.abs(this.sim.gary.x - m.def.x) < 460) {
+        this.sim.gary.say(this.sim.gary.line(LINES.mirrorLock), 1200, 'thanks');
+      }
+      if (refund) {
+        const bonus = m.def.id === 'capstone' ? Math.round(MIRAGE.actionFaithRefund * 1.25) : MIRAGE.actionFaithRefund;
+        const amt = this.sim.powers.refund(bonus);
+        const label = m.def.id === 'capstone' ? 'Sun-Dial Aligned!' : 'Sun-Crystal Charged!';
+        if (amt > 0) this.sim.message(`${label} +${amt} Faith`, 1800);
+      }
+    }
+  }
+
+  /** Handle player Gust drags interacting with Obelisk, Mirages, Sun-Baffle, Hourglass, and Mirrors. */
+  gust(x: number, y: number, dx: number, dy: number, strength: number) {
+    const now = this.sim.now;
+    const tipX = x + dx * 85;
+    const tipY = y + dy * 85;
+
+    // 1. Pop any Mirage brushed by wind!
+    for (const m of this.mirages) {
+      if (m.state !== 'active') continue;
+      if (
+        Math.hypot(x - m.def.x, y - m.def.y) <= m.def.radius + 95 ||
+        Math.hypot(tipX - m.def.x, tipY - m.def.y) <= m.def.radius + 95
+      ) {
+        this.popMirage(m, now, false);
+      }
+    }
+
+    // 2. Topple the Leaning Lapis Obelisk with a rightward Gust!
+    const ob = mirage.obelisk;
+    if (this.obelisk.state === 'upright' && dx > 0.15 && strength >= 2.2) {
+      const obMidY = ob.groundY - ob.length * 0.48;
+      const d = Math.min(Math.hypot(x - ob.x, y - obMidY), Math.hypot(tipX - ob.x, tipY - obMidY));
+      if (d <= MIRAGE.obeliskTriggerRadius + 80) {
+        this.triggerObelisk(now, true);
+      }
+    }
+
+    // 3. Spin the Bronze Sun-Baffle flat with Gust!
+    const bDef = mirage.sunBaffle;
+    if (Math.min(Math.hypot(x - bDef.x, y - bDef.y), Math.hypot(tipX - bDef.x, tipY - bDef.y)) <= MIRAGE.baffleHitRadius + 50) {
+      this.flipSunBaffle(now, true);
+    }
+
+    // 4. Hourglass: Gust either bends the falling sand stream sideways OR clamps the upper Tilt-Lever!
+    const hg = mirage.hourglass;
+    const streamMidY = (hg.spoutY + hg.floorY) * 0.5;
+    const dLever = Math.min(Math.hypot(x - hg.leverX, y - hg.leverY), Math.hypot(tipX - hg.leverX, tipY - hg.leverY));
+    const startedOnStream = Math.abs(x - hg.spoutX) <= 105 && y >= hg.spoutY + 60 && y <= hg.floorY + 30;
+    if (!startedOnStream && dLever <= 86 && strength >= 3.2) {
+      this.clampHourglass(now, true);
+    } else {
+      const nearStream =
+        (Math.abs(x - hg.spoutX) <= 135 && y >= hg.spoutY - 30 && y <= hg.floorY + 30) ||
+        Math.hypot(tipX - hg.spoutX, tipY - streamMidY) <= 145;
+      if (nearStream && Math.abs(dx) >= 0.2) {
+        this.hourglass.gustBendDir = dx >= 0 ? 1 : -1;
+        this.hourglass.gustBendUntil = now + MIRAGE.hourglassGustBendMs;
+        this.emitDebris(hg.spoutX + this.hourglass.gustBendDir * 35, streamMidY, 10, 'sand', 5.5, -2.2, 4, 10, 620);
+      } else if (dLever <= MIRAGE.hourglassLeverRadius && strength >= 3.2) {
+        this.clampHourglass(now, true);
+      }
+    }
+
+    // 5. Tilt Reflecting Mirrors #1 & #2 skyward into their Sun-Crystals!
+    for (const m of this.mirrors) {
+      const d = Math.min(Math.hypot(x - m.def.x, y - m.def.y), Math.hypot(tipX - m.def.x, tipY - m.def.y));
+      if (d <= MIRAGE.mirrorHitRadius + 55) {
+        this.alignMirror(m, now, true);
+      }
+    }
+  }
+
+  /** React to Sky Boulders, Halo Tether, Chrono, Nimbus, and Earth events. */
+  onEvent(event: SimEvent) {
+    if (this.emittingSelf) return;
+    const now = this.sim.now;
+
+    if (
+      event.type === 'boulderLanded' ||
+      event.type === 'boulderSmash' ||
+      event.type === 'tetherSpawn' ||
+      event.type === 'tetherLatch' ||
+      event.type === 'chronoSpawn' ||
+      event.type === 'nimbusSpawn' ||
+      event.type === 'pillar'
+    ) {
+      const ex = event.x;
+      const ey = event.y;
+
+      // Any power pop dispels a shimmering Mirage right nearby.
+      for (const m of this.mirages) {
+        if (m.state === 'active' && Math.hypot(ex - m.def.x, ey - m.def.y) <= m.def.radius + 70) {
+          this.popMirage(m, now, false);
+        }
+      }
+
+      // Sky Boulder impact or Halo Tether pull triggers Obelisk, Sun-Baffle, Hourglass Lever, & Reflecting Mirrors.
+      if (event.type === 'boulderLanded' || event.type === 'boulderSmash' || event.type === 'tetherSpawn') {
+        const ob = mirage.obelisk;
+        if (
+          this.obelisk.state === 'upright' &&
+          Math.abs(ex - ob.x) <= MIRAGE.obeliskTriggerRadius + 40 &&
+          ey >= ob.groundY - ob.length - 50 &&
+          ey <= ob.groundY + 45
+        ) {
+          this.triggerObelisk(now, true);
+        }
+
+        const bDef = mirage.sunBaffle;
+        if (Math.hypot(ex - bDef.x, ey - bDef.y) <= MIRAGE.baffleHitRadius + 45) {
+          this.flipSunBaffle(now, true);
+        }
+
+        const hg = mirage.hourglass;
+        if (Math.hypot(ex - hg.leverX, ey - hg.leverY) <= MIRAGE.hourglassLeverRadius + 45) {
+          this.clampHourglass(now, true);
+        }
+
+        for (const m of this.mirrors) {
+          if (Math.hypot(ex - m.def.x, ey - m.def.y) <= MIRAGE.mirrorHitRadius + 45) {
+            this.alignMirror(m, now, true);
+          }
+        }
+      }
+    }
+  }
+
+  /** Raycast a live reflected mirror beam against terrain, platforms, pillars, rotating slabs, and boulders. */
+  private castReflectedBeam(
+    ox: number,
+    oy: number,
+    angle: number,
+    maxRange: number,
+  ): { endX: number; endY: number; length: number; occludedByPower: boolean } {
+    const dx = Math.cos(angle);
+    const dy = Math.sin(angle);
+    const minT = 18;
+    let bestT = maxRange;
+    let byPower = false;
+
+    const consider = (t: number, powerOccluder: boolean) => {
+      if (t >= minT && t < bestT) {
+        bestT = t;
+        byPower = powerOccluder;
+      }
+    };
+
+    const surf = this.sim.terrain.surface;
+    for (let i = 0; i < surf.length - 1; i++) {
+      const a = surf[i];
+      const b = surf[i + 1];
+      consider(raySegment(ox, oy, dx, dy, a.x, a.y, b.x, b.y), false);
+    }
+
+    for (const p of this.sim.terrain.platforms) {
+      consider(rayAabb(ox, oy, dx, dy, p.x1, p.y, p.x2, p.y + (p.thickness ?? 18)), false);
+    }
+
+    for (const p of this.sim.powers.pillars) {
+      if (p.phase === 'windup' || p.h < 10) continue;
+      const hw = POWERS.earth.width * 0.5;
+      consider(rayAabb(ox, oy, dx, dy, p.x - hw, p.baseY - p.h, p.x + hw, p.baseY), true);
+    }
+
+    for (const h of this.sim.hazards) {
+      if (h.removed) continue;
+      if (h.kind === 'rotatingSlab') {
+        const rs = h as RotatingSlab;
+        consider(rayObb(ox, oy, dx, dy, rs.pivotX, rs.pivotY, rs.angle, rs.length * 0.5, rs.thickness * 0.5), rs.frozen);
+      } else if (h.kind === 'boulder') {
+        const rb = h as RollingBoulder;
+        const frozen = this.sim.powers.isBodyChronoFrozen(rb.body);
+        consider(rayCircle(ox, oy, dx, dy, rb.body.position.x, rb.body.position.y, rb.radius + 2), rb.godMade || frozen);
+      }
+    }
+
+    return {
+      endX: ox + dx * bestT,
+      endY: oy + dy * bestT,
+      length: bestT,
+      occludedByPower: byPower && bestT < maxRange - 1,
+    };
+  }
+
+  tick() {
+    const now = this.sim.now;
+    const g = this.sim.gary;
+    const prisms = this.sim.hazardsOf(SolarPrism);
+    const slabs = this.sim.hazardsOf(RotatingSlab);
+
+    // Check live falling Sky Boulders colliding mid-air with elevated Baffle, Hourglass Lever, Obelisk, or Mirrors!
+    const consumeSkyBoulder = (rb: RollingBoulder, sx: number, sy: number) => {
+      rb.removed = true;
+      this.sim.afterStep(() => Matter.Composite.remove(this.sim.world, rb.body));
+      this.emitDebris(sx, sy, 10, 'sandstone', 4.6, -3.8, 5, 11, 760);
+      if (!this.emittingSelf) {
+        this.emittingSelf = true;
+        this.sim.emit({ type: 'boulderSmash', x: sx, y: sy, r: rb.radius });
+        this.emittingSelf = false;
+      }
+    };
+    for (const h of this.sim.hazards) {
+      if (h.removed || h.kind !== 'boulder') continue;
+      const rb = h as RollingBoulder;
+      if (!rb.godMade) continue;
+      const bx = rb.body.position.x;
+      const by = rb.body.position.y;
+
+      const ob = mirage.obelisk;
+      if (
+        this.obelisk.state === 'upright' &&
+        Math.abs(bx - ob.x) <= 78 &&
+        by >= ob.groundY - ob.length &&
+        by <= ob.groundY + 12
+      ) {
+        this.triggerObelisk(now, true);
+        consumeSkyBoulder(rb, bx, by);
+        continue;
+      }
+      const bDef = mirage.sunBaffle;
+      if (Math.hypot(bx - bDef.x, by - bDef.y) <= bDef.width * 0.55 + rb.radius) {
+        this.flipSunBaffle(now, true);
+        consumeSkyBoulder(rb, bx, by);
+        continue;
+      }
+      const hg = mirage.hourglass;
+      if (Math.hypot(bx - hg.leverX, by - hg.leverY) <= 64 + rb.radius) {
+        this.clampHourglass(now, true);
+        consumeSkyBoulder(rb, bx, by);
+        continue;
+      }
+      for (const m of this.mirrors) {
+        if (Math.hypot(bx - m.def.x, by - m.def.y) <= m.def.halfLen + rb.radius + 12) {
+          this.alignMirror(m, now, true);
+          consumeSkyBoulder(rb, bx, by);
+          break;
+        }
+      }
+    }
+
+    // 1. Update Shimmering Mirages
+    for (const m of this.mirages) {
+      if (m.state !== 'active') continue;
+      m.shimmer = 0.78 + 0.22 * Math.sin(now * 0.008 + m.def.x * 0.01);
+      if (g.alive && Math.hypot(g.x - m.def.x, g.y - (m.def.y - 26)) <= MIRAGE.miragePopDist) {
+        this.popMirage(m, now, true);
+      }
+    }
+
+    // 2. Update Tipping Lapis Obelisk
+    const ob = mirage.obelisk;
+    if (this.obelisk.state === 'falling') {
+      const t = Math.min(1, (now - this.obelisk.fallStartedAt) / Math.max(200, MIRAGE.obeliskFallMs));
+      const eased = t * t * (3 - 2 * t);
+      this.obelisk.angle = 0.1 + eased * (Math.PI * 0.5 - 0.1);
+      if (t >= 0.72 && this.obelisk.bridgeBody.collisionFilter.mask === 0) {
+        this.obelisk.bridgeBody.collisionFilter.mask = 0xffffffff;
+        const pit0 = this.sim.hazardsOf(QuicksandPit)[0];
+        if (pit0) {
+          pit0.externalSealed = true;
+          if (g.target === pit0) g.loseInterest(now, 'neat bridge!!', 1400, 'thanks');
+        }
+        // If Gary was partially sunk in Quicksand #1 when the obelisk slammed across, lift him cleanly onto the bridge!
+        if (g.alive && g.x >= ob.bridgeX1 - 16 && g.x <= ob.bridgeX2 + 16 && g.y + GARY.radius > ob.bridgeY - 4) {
+          Matter.Body.setPosition(g.body, { x: g.x, y: ob.bridgeY - GARY.radius - 2 });
+          Matter.Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, 1.8), y: -2.2 });
+          g.quicksandSink = 0;
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 360);
+        }
+      }
+      if (t >= 1) {
+        this.obelisk.state = 'bridged';
+        this.obelisk.angle = Math.PI * 0.5;
+        this.emitDebris((ob.bridgeX1 + ob.bridgeX2) * 0.5, ob.bridgeY, 14, 'sand', 6.2, -3.8, 6, 14, 880);
+        this.emitDebris(ob.bridgeX2 - 40, ob.bridgeY, 10, 'sandstone', 4.8, -4.4, 6, 13, 860);
+        if (!this.emittingSelf) {
+          this.emittingSelf = true;
+          this.sim.emit({ type: 'boulderLanded', x: (ob.bridgeX1 + ob.bridgeX2) * 0.5, y: ob.bridgeY, god: false });
+          this.emittingSelf = false;
+        }
+      }
+    }
+
+    // 3. Update Swiveling Bronze Sun-Baffle
+    const bDef = mirage.sunBaffle;
+    this.sunBaffle.frozen = Boolean(this.sim.powers.isPointInChrono(bDef.x, bDef.y));
+    if (this.sunBaffle.frozen) {
+      if (this.sunBaffle.state === 'shaded') {
+        this.sunBaffle.shadedUntil += TICK_MS;
+      }
+    } else if (this.sunBaffle.state === 'shaded' && now >= this.sunBaffle.shadedUntil) {
+      this.sunBaffle.state = 'open';
+    }
+    const targetBaffleAngle = this.sunBaffle.state === 'shaded' ? 0 : Math.PI * 0.48;
+    if (!this.sunBaffle.frozen) {
+      this.sunBaffle.angle += (targetBaffleAngle - this.sunBaffle.angle) * 0.16;
+    }
+
+    // 4. Update Colossal Hourglass Cistern
+    const hg = mirage.hourglass;
+    const hgMidY = (hg.spoutY + hg.floorY) * 0.5;
+    this.hourglass.frozen = Boolean(
+      this.sim.powers.isPointInChrono(hg.spoutX, hg.spoutY + 40) ||
+      this.sim.powers.isPointInChrono(hg.spoutX, hgMidY),
+    );
+    if (this.hourglass.frozen) {
+      if (now < this.hourglass.clampedUntil) this.hourglass.clampedUntil += TICK_MS;
+      if (now < this.hourglass.gustBendUntil) this.hourglass.gustBendUntil += TICK_MS;
+    } else {
+      this.hourglass.topBulbFill = 0.52 + 0.28 * Math.cos(now * 0.00055);
+    }
+
+    // Check if an active Earth pillar stands right beneath the spout to deflect/split the sand cascade.
+    let pillarTopY: number | null = null;
+    for (const p of this.sim.powers.pillars) {
+      if (p.phase === 'windup' || p.h < 22) continue;
+      if (Math.abs(p.x - hg.spoutX) <= POWERS.earth.width * 0.5 + hg.width * 0.55) {
+        const topY = p.baseY - p.h;
+        if (pillarTopY === null || topY < pillarTopY) pillarTopY = topY;
+      }
+    }
+    this.hourglass.pillarDeflected = pillarTopY !== null;
+
+    const clamped = now < this.hourglass.clampedUntil;
+    const targetFlow = clamped || this.hourglass.frozen ? 0 : 1;
+    this.hourglass.flow += (targetFlow - this.hourglass.flow) * 0.2;
+
+    const bendActive = !clamped && !this.hourglass.frozen && now < this.hourglass.gustBendUntil;
+    const targetBendX = bendActive ? this.hourglass.gustBendDir * 145 : 0;
+    this.hourglass.streamBendX += (targetBendX - this.hourglass.streamBendX) * 0.18;
+    this.hourglass.streamBottomY = pillarTopY !== null ? Math.max(hg.spoutY + 24, pillarTopY) : hg.floorY;
+
+    // Live sand stream pushes & slows Gary if he walks straight under the active unbent spout!
+    if (
+      g.alive &&
+      !this.sim.won &&
+      this.hourglass.flow > 0.45 &&
+      !this.hourglass.frozen &&
+      !clamped &&
+      !bendActive &&
+      g.y >= hg.spoutY + 18 &&
+      g.y <= this.hourglass.streamBottomY + 12 &&
+      Math.abs(g.x - hg.spoutX) <= hg.width * 0.58 + GARY.radius * 0.5
+    ) {
+      const vx = g.body.velocity.x * 0.88;
+      const vy = Math.min(4.8, g.body.velocity.y + MIRAGE.hourglassSandPush);
+      Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+      if (now - this.hourglass.lastBarkAt >= 2600) {
+        this.hourglass.lastBarkAt = now;
+        g.say(g.line(LINES.hourglassSand), 1100, 'babble');
+      }
+      if (Math.floor(now / 90) !== Math.floor((now - TICK_MS) / 90)) {
+        this.emitDebris(g.x, g.y - 16, 2, 'sand', 2.6, -1.8, 4, 8, 480);
+      }
+    }
+
+    // 5. Update Live Raycast Reflecting Mirrors (#1 Temple, #2 Capstone)
+    for (const m of this.mirrors) {
+      const def = m.def;
+      m.frozen = Boolean(this.sim.powers.isPointInChrono(def.x, def.y));
+      if (m.frozen) {
+        if (m.state === 'aligned') m.lockedUntil += TICK_MS;
+      } else if (m.state === 'aligned' && now >= m.lockedUntil) {
+        m.state = 'rest';
+      }
+
+      const targetAngle = m.state === 'aligned' ? def.alignedSurfaceAngle : def.restSurfaceAngle;
+      if (!m.frozen) {
+        m.surfaceAngle += (targetAngle - m.surfaceAngle) * 0.18;
+      }
+
+      // Check whether the linked SolarPrism's live ray reaches this mirror face unoccluded by other objects!
+      const prism = prisms[def.prismIndex];
+      const prismHitsMirror =
+        Boolean(prism) &&
+        !prism.removed &&
+        prism.occluded &&
+        Math.hypot(prism.beamEndX - def.x, prism.beamEndY - def.y) <= def.halfLen + 20;
+      m.receivingBeam = prismHitsMirror;
+
+      if (prismHitsMirror && prism) {
+        m.beamOriginX = prism.beamEndX;
+        m.beamOriginY = prism.beamEndY;
+        m.reflectActive = true;
+
+        if (m.state === 'aligned') {
+          // Aimed straight into the overhead Lapis Sun-Crystal / Golden Capstone Sun-Lock!
+          const toCrystalX = def.crystalX - m.beamOriginX;
+          const toCrystalY = def.crystalY - m.beamOriginY;
+          const distToCrystal = Math.hypot(toCrystalX, toCrystalY);
+          m.beamAngle = Math.atan2(toCrystalY, toCrystalX);
+          const cast = this.castReflectedBeam(m.beamOriginX, m.beamOriginY, m.beamAngle, distToCrystal);
+          m.beamEndX = cast.endX;
+          m.beamEndY = cast.endY;
+          m.beamLength = cast.length;
+          m.occludedByPower = cast.occludedByPower;
+          m.crystalCharged = cast.length >= distToCrystal - 18;
+          if (m.crystalCharged) {
+            m.updraftActiveUntil = Math.max(m.updraftActiveUntil, now + 1800);
+          }
+        } else {
+          // Rest pose: live sweeping reflected hazard beam coupled dynamically to prism sweep!
+          const prismMid = (prism.def.minAngle + prism.def.maxAngle) * 0.5;
+          const sweepDelta = (prism.angle - prismMid) * 0.85;
+          m.beamAngle = def.restReflectAngle - sweepDelta;
+          const cast = this.castReflectedBeam(m.beamOriginX, m.beamOriginY, m.beamAngle, def.restReflectRange);
+          m.beamEndX = cast.endX;
+          m.beamEndY = cast.endY;
+          m.beamLength = cast.length;
+          m.occludedByPower = cast.occludedByPower;
+          m.crystalCharged = false;
+
+          // Scorch Gary fairly if he walks through the live reflected hazard beam (same sizzle bar as SolarPrism!).
+          if (g.alive && !this.sim.won && !g.inRespawnProtection(now)) {
+            const dist = g.distToSegment(m.beamOriginX, m.beamOriginY, m.beamEndX, m.beamEndY);
+            const hitR = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.72;
+            if (dist <= hitR) {
+              g.inSolarBeam = true;
+              g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / Math.max(180, MIRAGE.mirrorScorchGraceMs));
+              if (g.solarHeat >= 1) {
+                if (!this.emittingSelf) {
+                  this.emittingSelf = true;
+                  this.sim.emit({ type: 'solarScorch', x: g.x, y: g.y });
+                  this.emittingSelf = false;
+                }
+                this.sim.killGary(g.line(CAUSES.solarPrism), 'scorched');
+              }
+            } else if (m.occludedByPower && now - m.lastEclipseAt >= SOLAR_PRISM.eclipseCooldownMs) {
+              const rdx = Math.cos(m.beamAngle);
+              const rdy = Math.sin(m.beamAngle);
+              const proj = (g.x - m.beamOriginX) * rdx + (g.y - m.beamOriginY) * rdy;
+              const perp = Math.abs((g.x - m.beamOriginX) * -rdy + (g.y - m.beamOriginY) * rdx);
+              if (proj > m.beamLength + 4 && proj <= def.restReflectRange && perp <= hitR + 22) {
+                m.lastEclipseAt = now;
+                const amt = this.sim.powers.refund(SYNERGY.eclipseRefund);
+                this.sim.boostZeal(SYNERGY.eclipseZeal);
+                if (!this.emittingSelf) {
+                  this.emittingSelf = true;
+                  this.sim.emit({ type: 'synergy', kind: 'eclipse', x: g.x, y: g.y, refund: amt });
+                  this.emittingSelf = false;
+                }
+              }
+            }
+          }
+        }
+      } else {
+        m.reflectActive = false;
+        m.beamLength = 0;
+        m.occludedByPower = false;
+        m.crystalCharged = false;
+      }
+
+      // Apply the Crystal-Charged Golden Super-Updraft when active!
+      if (g.alive && !this.sim.won && now < m.updraftActiveUntil) {
+        const groundY = this.sim.terrain.heightAt(def.updraftX);
+        if (
+          Math.abs(g.x - def.updraftX) <= def.updraftWidth * 0.56 &&
+          g.y <= groundY + 12 &&
+          g.y >= groundY - def.updraftHeight
+        ) {
+          const vy = Math.max(-MIRAGE.mirrorUpdraftMaxVy, g.body.velocity.y - MIRAGE.mirrorUpdraftLift);
+          const vx = Math.max(g.body.velocity.x, def.updraftForwardVx);
+          Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 420);
+          g.lastGroundAt = -1e9;
+          g.lastGodTouchAt = now;
+          g.lastGodTouchKind = 'gust';
+        }
+      }
+    }
+
+    // 6. Update Colossal Eclipse Wheel readout synced to RotatingSlab #4
+    const ew = mirage.eclipseWheel;
+    const wheelSlab = slabs[ew.slabIndex];
+    if (wheelSlab) {
+      this.eclipseWheel.angle = wheelSlab.angle;
+      this.eclipseWheel.frozen = wheelSlab.frozen;
+    }
+    const prism4 = prisms[ew.prismIndex];
+    this.eclipseWheel.clippingPrism =
+      Boolean(prism4) &&
+      prism4.occluded &&
+      Math.hypot(prism4.beamEndX - ew.pivotX, prism4.beamEndY - ew.pivotY) <= ew.outerRadius + 42;
+
+    // 7. Step typed 3D debris particles
+    for (const d of this.debris) {
+      if (!d.active) continue;
+      d.age += TICK_MS;
+      if (d.age >= d.life) {
+        d.active = false;
+        continue;
+      }
+      d.x += d.vx;
+      d.y += d.vy;
+      d.vy += d.kind === 'sparkle' || d.kind === 'crystal' ? 0.04 : 0.24;
+      d.vx *= 0.985;
+      d.angle += d.spin;
+    }
+  }
+
+  /** Cleanly reset or pre-resolve set pieces for respawns and `?at=<x>` teleports. */
+  reset(startX: number) {
+    const ob = mirage.obelisk;
+    const pit0 = this.sim.hazardsOf(QuicksandPit)[0];
+    if (startX > ob.bridgeX2 + 40) {
+      this.obelisk.state = 'bridged';
+      this.obelisk.angle = Math.PI * 0.5;
+      this.obelisk.bridgeBody.collisionFilter.mask = 0xffffffff;
+      if (pit0) pit0.externalSealed = true;
+    } else {
+      this.obelisk.state = 'upright';
+      this.obelisk.angle = 0.1;
+      this.obelisk.fallStartedAt = -1e9;
+      this.obelisk.bridgeBody.collisionFilter.mask = 0;
+      if (pit0) pit0.externalSealed = false;
+    }
+
+    for (const m of this.mirages) {
+      if (startX > m.def.x + m.def.radius) {
+        m.state = 'gone';
+        m.shimmer = 0;
+      } else {
+        m.state = 'active';
+        m.poppedAt = -1e9;
+        m.shimmer = 1;
+      }
+    }
+
+    this.sunBaffle.state = 'open';
+    this.sunBaffle.angle = Math.PI * 0.48;
+    this.sunBaffle.shadedUntil = -1e9;
+    this.sunBaffle.frozen = false;
+
+    this.hourglass.flow = 1;
+    this.hourglass.clampedUntil = -1e9;
+    this.hourglass.gustBendUntil = -1e9;
+    this.hourglass.gustBendDir = 0;
+    this.hourglass.frozen = false;
+    this.hourglass.pillarDeflected = false;
+    this.hourglass.streamBottomY = mirage.hourglass.floorY;
+    this.hourglass.streamBendX = 0;
+    this.hourglass.lastBarkAt = -1e9;
+
+    for (const m of this.mirrors) {
+      m.state = 'rest';
+      m.surfaceAngle = m.def.restSurfaceAngle;
+      m.lockedUntil = -1e9;
+      m.frozen = false;
+      m.receivingBeam = false;
+      m.reflectActive = false;
+      m.beamLength = 0;
+      m.occludedByPower = false;
+      m.crystalCharged = false;
+      m.updraftActiveUntil = -1e9;
+      m.lastEclipseAt = -1e9;
+    }
+
+    this.eclipseWheel.clippingPrism = false;
+    for (const d of this.debris) d.active = false;
+  }
+}

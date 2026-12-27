@@ -60,7 +60,7 @@ export { CrumbleBridge, type BridgeState } from './crumble-bridge';
 export { MovingPlatform } from './moving-platform';
 export { RotatingSlab } from './rotating-slab';
 export { SunPendulum } from './sun-pendulum';
-export { SolarPrism } from './solar-prism';
+export { SolarPrism, rayAabb, rayCircle, rayObb, raySegment } from './solar-prism';
 export { ThermalUpdraft } from './updraft';
 export { BounceMushroom } from './mushroom';
 export { DustDevil } from './dust-devil';

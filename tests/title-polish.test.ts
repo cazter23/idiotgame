@@ -552,3 +552,92 @@ test('Pause renders and syncs the title quick-mute button without starting a cli
     dom.restore();
   }
 });
+
+test('the marmot can steal a hat, follow Gary into the Locker and give it back', () => {
+  const dom = installFakeDom();
+  try {
+    const scene = new TitleScene();
+    const renderer = fakeRenderer();
+    const inner = scene as unknown as TitleSceneInternals;
+    scene.render(renderer, 0);
+    const head = projectAnchor(inner, inner.gary.head, 0);
+    scene.gust(head.x, head.y, -1, 0, 1);
+    scene.render(renderer, 0.1);
+    assert.ok(inner.gary.hat.visible);
+    scene.gust(head.x, head.y, 1, -0.5, 1);
+    scene.render(renderer, 1);
+    assert.ok(!inner.gary.hat.visible);
+    scene.setWardrobePreview(true);
+    scene.render(renderer, 0);
+    assert.ok(inner.friend.root.visible);
+    assert.ok(!inner.gary.hat.visible);
+    const friend = projectAnchor(inner, inner.friend.root, 0.45);
+    assert.equal(scene.poke(friend.x, friend.y)?.target, 'marmot');
+    scene.render(renderer, 0.1);
+    assert.ok(inner.gary.hat.visible);
+    scene.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Locker secrets respect timing and reset on exit', () => {
+  const dom = installFakeDom();
+  try {
+    const scene = new TitleScene();
+    const renderer = fakeRenderer();
+    scene.setWardrobePreview(true);
+    for (let i = 1; i <= 16; i++) {
+      scene.setShowcase(i * Math.PI / 4, '#ffffff');
+      scene.render(renderer, 0.1, 1);
+    }
+    assert.ok(!scene.takeQuip());
+    for (let i = 17; i <= 32; i++) scene.setShowcase(i * Math.PI / 4, '#ffffff');
+    assert.ok(scene.takeQuip());
+    scene.setShowcase(9 * Math.PI, '#ffffff');
+    scene.render(renderer, 0.1, 3);
+    assert.ok(scene.takeQuip());
+    scene.render(renderer, 0.1, 3);
+    assert.ok(!scene.takeQuip());
+    for (let i = 0; i < 5; i++) scene.poseGary();
+    assert.ok(scene.takeQuip());
+    scene.setWardrobePreview(false);
+    scene.render(renderer, 0);
+    assert.ok(!scene.takeQuip());
+    scene.dispose();
+  } finally {
+    dom.restore();
+  }
+});
+
+test('title secrets time out, and the idle takeover waits for uninterrupted inactivity', () => {
+  const dom = installFakeDom();
+  try {
+    const scene = new TitleScene();
+    const renderer = fakeRenderer();
+    const inner = scene as unknown as TitleSceneInternals;
+    scene.render(renderer, 0);
+    const sun = projectAnchor(inner, inner.sun, 0);
+    for (let i = 0; i < 10; i++) scene.poke(sun.x, sun.y);
+    assert.ok(scene.takeQuip());
+    scene.render(renderer, 0.1, 6);
+    scene.poke(sun.x, sun.y);
+    assert.ok(!scene.takeQuip());
+    for (let i = 0; i < 3; i++) scene.antics.logo();
+    assert.ok(!scene.takeQuip());
+    scene.render(renderer, 0.1, 1.2);
+    assert.ok(scene.takeQuip());
+    scene.render(renderer, 0.1, 250);
+    scene.antics.wake();
+    scene.render(renderer, 0.1, 120);
+    assert.ok(inner.gary.hat.visible);
+    scene.render(renderer, 0.1, 180);
+    assert.ok(!inner.gary.hat.visible);
+    scene.setReducedMotion(true);
+    scene.render(renderer, 0, 301);
+    assert.ok(inner.gary.hat.visible);
+    scene.dispose();
+  } finally {
+    dom.restore();
+  }
+});

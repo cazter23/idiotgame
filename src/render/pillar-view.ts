@@ -28,10 +28,27 @@ const CRACKS = [
   [0.24, -0.26, 0.34, 0.85],
 ] as const;
 
+/** Build a jagged V-fracture crack polygon so collapse cracks read like split stone, not straight bars. */
+function makeJaggedCrackGeo(len: number, zig: number): THREE.BufferGeometry {
+  const s = new THREE.Shape();
+  const h = len * 0.5;
+  const w = 0.036;
+  s.moveTo(-h, 0);
+  s.lineTo(-h * 0.35, zig + w);
+  s.lineTo(h * 0.15, -zig * 0.7 + w);
+  s.lineTo(h, 0);
+  s.lineTo(h * 0.15, -zig * 0.7 - w);
+  s.lineTo(-h * 0.35, zig - w);
+  s.closePath();
+  const g = new THREE.ExtrudeGeometry(s, { depth: 0.025, bevelEnabled: false });
+  g.translate(0, 0, -0.0125);
+  return g;
+}
+
 // Every pillar is the same shape (for a given width), so they all share one set of shapes and fixed materials.
 // Each pillar used to make its own, and they stayed on the GPU after it sank, a dozen or so per wall, until
 // the page was reloaded. Only the materials a pillar tints during its warning are its own (see clear()).
-const CRACK_SHAPES = CRACKS.map(([, , len]) => new THREE.BoxGeometry(len, 0.055, 0.02));
+const CRACK_SHAPES = CRACKS.map(([, , len], idx) => makeJaggedCrackGeo(len, idx % 2 === 0 ? 0.07 : -0.065));
 const PEBBLE_SHAPE = new THREE.DodecahedronGeometry(0.08, 0);
 const CAP_ACCENT_SHAPE = new THREE.DodecahedronGeometry(0.075, 0);
 const BOLT_SHAPE = new THREE.BoxGeometry(0.055, 0.48, 0.045);
@@ -88,9 +105,16 @@ function makeShapes(w: number) {
   });
   grass.rotateX(-Math.PI / 2);
   grass.translate(0, -0.065, 0);
+  const strata = new THREE.ExtrudeGeometry(chamferedRectShape(w + 0.05, 2.26, 0.14), {
+    depth: 0.11,
+    bevelEnabled: false,
+  });
+  strata.rotateX(-Math.PI / 2);
+  strata.translate(0, -0.055, 0);
   return {
     rock: facet(rock),
     grass: facet(grass),
+    strata: facet(strata),
     barBack: new THREE.BoxGeometry(barW + 0.06, 0.14, 0.02),
     timerFill: new THREE.BoxGeometry(barW, 0.09, 0.03),
     ghost: new THREE.EdgesGeometry(new THREE.BoxGeometry(w, 1, 2.2)),
@@ -109,6 +133,7 @@ interface PillarParts {
   ghost: THREE.LineSegments;
   rock: THREE.Mesh;
   grass: THREE.Mesh;
+  strata: THREE.Mesh[];
   custom?: EarthSkinModel;
   rockMat: THREE.MeshToonMaterial;
   grassMat: THREE.MeshToonMaterial;
@@ -229,6 +254,19 @@ export class PillarView {
         grass.material = grassMat;
         grass.position.y = -0.06;
 
+        // Subtle carved horizontal stone-strata bands breaking up the classic vertical shaft.
+        const strataGroup = new THREE.Group();
+        const strata: THREE.Mesh[] = [];
+        for (let sIdx = 0; sIdx < 2; sIdx++) {
+          const band = new THREE.Mesh(shapes.strata, rockMat);
+          band.castShadow = false;
+          band.receiveShadow = true;
+          band.scale.set(1.015 - sIdx * 0.008, 1, 1.01);
+          band.visible = false;
+          strataGroup.add(band);
+          strata.push(band);
+        }
+
         // Optional decorative cap chips for themed pillars (e.g. Sakura petals, Volcanic embers, Inkpop trim).
         const capAccents: THREE.Mesh[] = [];
         for (const [ax, az, sc] of [
@@ -283,7 +321,7 @@ export class PillarView {
           pebbles.push(pb);
         }
 
-        mesh.add(rock, grass, cracks, timerBar, bolts);
+        mesh.add(rock, grass, strataGroup, cracks, timerBar, bolts);
         const ghost = new THREE.LineSegments(shapes.ghost, GHOST_MAT);
         const baseRockEmissive = new THREE.Color(0x000000);
         const baseCapEmissive = new THREE.Color(0x000000);
@@ -292,6 +330,7 @@ export class PillarView {
           ghost,
           rock,
           grass,
+          strata,
           rockMat,
           grassMat,
           baseRockEmissive,
@@ -342,7 +381,12 @@ export class PillarView {
       if (classic) {
         v.rock.scale.y = Math.max(0.01, h);
         v.rock.position.y = -Math.max(0.01, h) / 2;
+        v.strata.forEach((band, sIdx) => {
+          band.visible = h > 0.7 + sIdx * 0.5;
+          band.position.y = -h * (0.36 + sIdx * 0.34);
+        });
       } else {
+        for (const band of v.strata) band.visible = false;
         v.custom?.setHeight(h);
         v.custom?.animate?.(reduced ? 0 : t);
       }

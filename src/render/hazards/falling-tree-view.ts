@@ -4,16 +4,31 @@ import { TREE_PIVOT_OFFSET_PX, type FallingTree } from '../../sim/hazards';
 import { cloneAsset } from '../assets';
 import { toLen, toX, toY } from '../coords';
 import { part } from '../materials';
+import { SNOW_LUMP } from '../models/shared';
 import type { HazardView } from './view';
 
 const STUMP_SKIRT_GEO = new THREE.CylinderGeometry(0.4, 0.68, 1.05, 8);
 const ROOT_GEO = new THREE.CylinderGeometry(0.11, 0.18, 0.72, 6);
 const TRUNK_GEO = new THREE.CylinderGeometry(0.22, 0.37, 1, 9);
 const BARK_RING_GEO = new THREE.TorusGeometry(0.32, 0.06, 6, 10);
+const BRANCH_STUB_GEO = new THREE.CylinderGeometry(0.065, 0.11, 0.68, 6);
 const WEDGE_GEO = new THREE.ConeGeometry(0.36, 0.42, 4);
 const LEVER_ROOT_GEO = new THREE.BoxGeometry(0.95, 0.16, 0.46);
-const BOUGH_GEO = new THREE.DodecahedronGeometry(0.95, 0);
-const TOP_CONE_GEO = new THREE.ConeGeometry(0.95, 1.55, 7);
+/** Sculpted scalloped conifer bough lobe: softer than a bare dodecahedron and free of pointy cone tips. */
+const BOUGH_LOBE_GEO = (() => {
+  const g = new THREE.IcosahedronGeometry(1, 1);
+  const pos = g.attributes.position;
+  const v = new THREE.Vector3();
+  for (let i = 0; i < pos.count; i++) {
+    v.fromBufferAttribute(pos, i);
+    const droop = v.y < 0 ? 1.12 : 0.86;
+    const scallop = 1 + 0.12 * Math.cos(Math.atan2(v.z, v.x) * 5);
+    pos.setXYZ(i, v.x * scallop, v.y * droop, v.z * scallop);
+  }
+  const flat = g.index ? g.toNonIndexed() : g;
+  flat.computeVertexNormals();
+  return flat;
+})();
 
 /**
  * Weakened axe-notched autumn pine on a rooted hinge stump (reusing preloaded CC0 TreeStump.glb).
@@ -80,25 +95,65 @@ export const FALLING_TREE_VIEW: HazardView<FallingTree> = {
     leverRoot.rotation.z = tree.fallDir * 0.14;
     pivot.add(leverRoot);
 
-    // Layered storybook foliage clusters (warm autumn amber/orange in lowlands, frosted russet-slate on the ridge).
-    const crownTiers: [number, number, number, number][] = isRidge
+    // Bark branch stubs jutting along the mid-trunk so the lower shaft reads as timber, not a smooth pole.
+    for (const [frac, side, tilt] of [
+      [0.27, -1, 0.85],
+      [0.42, 1, -0.78],
+    ] as const) {
+      const stub = part(BRANCH_STUB_GEO, isRidge ? 0x674736 : 0x744729, { outline: 0.015, castShadow: false });
+      stub.position.set(side * 0.26 * thickScale, hUnit * frac, side * 0.08);
+      stub.rotation.z = tilt;
+      pivot.add(stub);
+    }
+
+    // 4-tier asymmetric scalloped conifer bough silhouette (autumn amber in lowlands, frosted russet-slate on ridge).
+    const crownTiers: {
+      frac: number;
+      rx: number;
+      ry: number;
+      col: number;
+      sideCol: number;
+      spread: number;
+      snow?: boolean;
+    }[] = isRidge
       ? [
-          [0.64, 1.12, 0.82, 0x8b5649],
-          [0.77, 0.96, 0.85, 0xb5794d],
-          [0.89, 0.78, 0.82, 0xcad6e4],
+          { frac: 0.52, rx: 1.18, ry: 0.52, col: 0x7e4d41, sideCol: 0x6f4339, spread: 0.62, snow: true },
+          { frac: 0.66, rx: 0.98, ry: 0.48, col: 0x9c6745, sideCol: 0x87563c, spread: 0.48, snow: true },
+          { frac: 0.79, rx: 0.76, ry: 0.44, col: 0xb6845c, sideCol: 0xa1714d, spread: 0.32, snow: true },
+          { frac: 0.91, rx: 0.5, ry: 0.48, col: 0xcbd7e6, sideCol: 0xb8c8da, spread: 0.14 },
         ]
       : [
-          [0.64, 1.12, 0.82, 0xd45b2a],
-          [0.77, 0.96, 0.85, 0xe8862e],
-          [0.89, 0.78, 0.82, 0xc74428],
+          { frac: 0.52, rx: 1.18, ry: 0.52, col: 0xc94e24, sideCol: 0xb2401f, spread: 0.62 },
+          { frac: 0.66, rx: 0.98, ry: 0.48, col: 0xde6e28, sideCol: 0xc85921, spread: 0.48 },
+          { frac: 0.79, rx: 0.76, ry: 0.44, col: 0xed922d, sideCol: 0xd97926, spread: 0.32 },
+          { frac: 0.91, rx: 0.5, ry: 0.48, col: 0xd65826, sideCol: 0xc04620, spread: 0.14 },
         ];
     for (let i = 0; i < crownTiers.length; i++) {
-      const [frac, rx, ry, col] = crownTiers[i];
-      const cluster = part(i === 2 ? TOP_CONE_GEO : BOUGH_GEO, col, { outline: 0.022, castShadow: true });
-      cluster.scale.set(rx, ry, rx * 0.86);
-      cluster.position.set((i % 2 === 0 ? -0.06 : 0.08), hUnit * frac, 0);
-      cluster.rotation.y = i * 1.1;
-      pivot.add(cluster);
+      const tier = crownTiers[i];
+      const y = hUnit * tier.frac;
+      const center = part(BOUGH_LOBE_GEO, tier.col, { outline: 0.022, castShadow: true });
+      center.scale.set(tier.rx, tier.ry, tier.rx * 0.82);
+      center.position.set(i % 2 === 0 ? -0.05 : 0.06, y, 0);
+      center.rotation.y = i * 1.15;
+      pivot.add(center);
+
+      if (i < 3) {
+        for (const side of [-1, 1] as const) {
+          const bough = part(BOUGH_LOBE_GEO, tier.sideCol, { outline: 0.018, castShadow: true });
+          bough.scale.set(tier.rx * 0.56, tier.ry * 0.72, tier.rx * 0.54);
+          bough.position.set(side * tier.spread, y - 0.14 - (side === 1 ? 0.04 : 0), side * 0.16);
+          bough.rotation.set(0, i * 0.9 + side * 0.5, -side * 0.24);
+          pivot.add(bough);
+        }
+      }
+
+      if (tier.snow) {
+        const cap = part(SNOW_LUMP, 0xebf3fc, { outline: 0.012, castShadow: false });
+        cap.scale.set(tier.rx * 0.72, 0.24, tier.rx * 0.58);
+        cap.position.set(i % 2 === 0 ? -0.08 : 0.1, y + tier.ry * 0.62, 0.08);
+        cap.rotation.z = i % 2 === 0 ? 0.1 : -0.08;
+        pivot.add(cap);
+      }
     }
 
     object.add(pivot);

@@ -338,28 +338,31 @@ export function makeBoulder(
 
 // ------------------------------------------------------------------ Storm Cloud
 
-// Sparkles in the storm cloud: little four-point stars, shared by every cloud.
-const SPARKLE_SHAPE = (() => {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 8; i++) {
-    const r = i % 2 ? 0.035 : 0.14;
-    const a = (i / 8) * Math.PI * 2;
-    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  return new THREE.ShapeGeometry(s);
+// Faceted 3D electric spark crystal shared by every storm cloud and hand-fizz warning.
+const SPARKLE_GEO = (() => {
+  const g = new THREE.OctahedronGeometry(0.11, 0);
+  g.scale(0.68, 1.32, 0.52);
+  return facet(g);
 })();
-const SPARKLE_MAT = new THREE.MeshBasicMaterial({ color: 0xfff27a, side: THREE.DoubleSide });
+const SPARKLE_MAT = toon(0xfff48c, { emissive: 0xffd23f });
 
-/** A little sparkle (four-point star), facing the camera. */
+/** A crisp faceted 3D electric spark crystal. */
 export function makeSparkle() {
-  return new THREE.Mesh(SPARKLE_SHAPE, SPARKLE_MAT);
+  return new THREE.Mesh(SPARKLE_GEO, SPARKLE_MAT);
 }
 
 const STORM_GEO = {
   puff: new THREE.SphereGeometry(1, 14, 10),
-  glow: new THREE.PlaneGeometry(3.2, 2.0),
+  glow: new THREE.PlaneGeometry(3.5, 2.2),
+  rain: new THREE.PlaneGeometry(0.055, 0.72),
 };
+const STORM_RAIN_MAT = new THREE.MeshBasicMaterial({
+  color: 0xaad8ff,
+  transparent: true,
+  opacity: 0.42,
+  depthWrite: false,
+  side: THREE.DoubleSide,
+});
 let stormGlowTex: THREE.CanvasTexture | null | undefined;
 function getStormGlowTex(): THREE.CanvasTexture | null {
   if (stormGlowTex !== undefined) return stormGlowTex;
@@ -369,9 +372,9 @@ function getStormGlowTex(): THREE.CanvasTexture | null {
   canvas.width = canvas.height = size;
   const ctx = canvas.getContext('2d')!;
   const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(255, 240, 122, 0.95)');
-  grad.addColorStop(0.45, 'rgba(255, 200, 48, 0.42)');
-  grad.addColorStop(1, 'rgba(255, 190, 40, 0)');
+  grad.addColorStop(0, 'rgba(255, 244, 148, 0.95)');
+  grad.addColorStop(0.42, 'rgba(255, 198, 56, 0.45)');
+  grad.addColorStop(1, 'rgba(255, 184, 42, 0)');
   ctx.fillStyle = grad;
   ctx.fillRect(0, 0, size, size);
   const tex = new THREE.CanvasTexture(canvas);
@@ -384,24 +387,38 @@ let stormCloudBakedCache: BakedPart[] | null = null;
 function getStormCloudBaked(): BakedPart[] {
   if (stormCloudBakedCache) return stormCloudBakedCache;
   const src = new THREE.Group();
-  // Upper billowing slate-indigo crown.
+  // Sculpted 3-tier miniature cumulonimbus harmonizing with Mt. Blunder's volumetric Supercell:
+  // 1) High sunlit slate-silver anvil turret crown.
   for (const [x, y, z, rx, ry, rz] of [
-    [-0.58, 0.14, -0.04, 0.54, 0.46, 0.48],
-    [0.04, 0.32, 0.0, 0.72, 0.58, 0.56],
-    [0.66, 0.12, -0.02, 0.52, 0.44, 0.46],
+    [-0.22, 0.56, -0.06, 0.52, 0.44, 0.42],
+    [0.24, 0.62, -0.04, 0.58, 0.48, 0.46],
+    [0.02, 0.42, 0.04, 0.66, 0.48, 0.48],
   ] as const) {
-    const puff = part(STORM_GEO.puff, 0x6c7591, { outline: 0.03, castShadow: false, emissive: 0x181c2b });
+    const puff = part(STORM_GEO.puff, 0x7c8aa8, { outline: 0.024, castShadow: false, emissive: 0x1d2336 });
     puff.scale.set(rx, ry, rz);
     puff.position.set(x, y, z);
     src.add(puff);
   }
-  // Lower brooding charcoal anvil belly.
+  // 2) Mid steel-indigo billowing shoulders.
   for (const [x, y, z, rx, ry, rz] of [
-    [-0.62, -0.22, 0.06, 0.52, 0.3, 0.46],
-    [0.02, -0.26, 0.1, 0.66, 0.32, 0.5],
-    [0.64, -0.22, 0.05, 0.5, 0.28, 0.44],
+    [-0.86, 0.16, -0.04, 0.58, 0.44, 0.48],
+    [-0.28, 0.14, 0.04, 0.68, 0.48, 0.52],
+    [0.36, 0.16, 0.02, 0.66, 0.46, 0.5],
+    [0.88, 0.1, -0.05, 0.54, 0.4, 0.44],
   ] as const) {
-    const puff = part(STORM_GEO.puff, 0x44495e, { outline: 0.03, castShadow: false, emissive: 0x10131e });
+    const puff = part(STORM_GEO.puff, 0x505a76, { outline: 0.024, castShadow: false, emissive: 0x131726 });
+    puff.scale.set(rx, ry, rz);
+    puff.position.set(x, y, z);
+    src.add(puff);
+  }
+  // 3) Dark brooding charcoal storm belly (flat-bottomed thunderhead shelf).
+  for (const [x, y, z, rx, ry, rz] of [
+    [-0.84, -0.22, 0.08, 0.54, 0.28, 0.46],
+    [-0.24, -0.28, 0.12, 0.68, 0.3, 0.52],
+    [0.34, -0.26, 0.1, 0.64, 0.3, 0.5],
+    [0.82, -0.22, 0.06, 0.5, 0.26, 0.44],
+  ] as const) {
+    const puff = part(STORM_GEO.puff, 0x2f354a, { outline: 0.026, castShadow: false, emissive: 0x0b0e18 });
     puff.scale.set(rx, ry, rz);
     puff.position.set(x, y, z);
     src.add(puff);
@@ -411,8 +428,8 @@ function getStormCloudBaked(): BakedPart[] {
 }
 
 /**
- * A small dark storm cloud with sparkles in it (the storm hazard), centred on its middle. Its sparkles are the
- * children named 'sparkle', and 'chargeGlow' pulses beneath it as it charges a bolt.
+ * A sculpted 3-tier storm thunderhead with 3D crackling spark crystals and rain wisps.
+ * Exposes 'sparkle' children, 'rainStreak' wisps, and 'chargeGlow' beneath the anvil belly.
  */
 export function makeStormCloud(): THREE.Group {
   const g = new THREE.Group();
@@ -427,54 +444,114 @@ export function makeStormCloud(): THREE.Group {
   });
   const chargeGlow = new THREE.Mesh(STORM_GEO.glow, glowMat);
   chargeGlow.name = 'chargeGlow';
-  chargeGlow.position.set(0, -0.52, 0.35);
+  chargeGlow.position.set(0, -0.5, 0.35);
   chargeGlow.renderOrder = 2;
   g.add(chargeGlow);
 
-  for (const [x, y] of [
-    [-0.7, -0.15],
-    [-0.25, 0.3],
-    [0.2, -0.25],
-    [0.6, 0.2],
-    [0.95, -0.1],
-  ]) {
+  for (const [x, y, z, rz] of [
+    [-0.74, -0.18, 0.58, 0.38],
+    [-0.24, 0.24, 0.62, -0.45],
+    [0.18, -0.28, 0.65, 0.25],
+    [0.64, 0.14, 0.58, -0.32],
+    [0.92, -0.14, 0.54, 0.52],
+  ] as const) {
     const sparkle = makeSparkle();
     sparkle.name = 'sparkle';
-    sparkle.position.set(x, y, 0.75);
+    sparkle.position.set(x, y, z);
+    sparkle.rotation.z = rz;
     g.add(sparkle);
+  }
+
+  // Subtle slanting drizzle streaks beneath the storm belly (animated in storm-view.ts).
+  for (const [rx, rz] of [
+    [-0.58, -0.18],
+    [0.02, 0.12],
+    [0.56, -0.08],
+  ] as const) {
+    const drop = new THREE.Mesh(STORM_GEO.rain, STORM_RAIN_MAT);
+    drop.name = 'rainStreak';
+    drop.position.set(rx, -0.78, rz);
+    drop.rotation.z = -0.18;
+    drop.renderOrder = 1;
+    g.add(drop);
   }
   return g;
 }
 
 // ------------------------------------------------------------------ Coin & Fish
 
+let coinGlowTex: THREE.CanvasTexture | null | undefined;
+function getCoinGlowTex(): THREE.CanvasTexture | null {
+  if (coinGlowTex !== undefined) return coinGlowTex;
+  if (typeof document === 'undefined') return (coinGlowTex = null);
+  const size = 96;
+  const canvas = document.createElement('canvas');
+  canvas.width = canvas.height = size;
+  const ctx = canvas.getContext('2d')!;
+  const grad = ctx.createRadialGradient(size / 2, size / 2, 4, size / 2, size / 2, size / 2);
+  grad.addColorStop(0, 'rgba(255, 250, 196, 0.92)');
+  grad.addColorStop(0.38, 'rgba(255, 222, 92, 0.45)');
+  grad.addColorStop(1, 'rgba(255, 200, 48, 0)');
+  ctx.fillStyle = grad;
+  ctx.fillRect(0, 0, size, size);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return (coinGlowTex = tex);
+}
+
 // The coin is made again every climb, so it shares its shapes and materials rather than leaving new ones on the GPU.
 const COIN = {
-  disc: new THREE.CylinderGeometry(0.38, 0.38, 0.1, 20),
-  halo: new THREE.RingGeometry(0.46, 0.58, 24),
-  haloMat: new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.65, side: THREE.DoubleSide, depthWrite: false }),
-  rayV: new THREE.PlaneGeometry(0.11, 1.35),
-  rayH: new THREE.PlaneGeometry(1.35, 0.11),
-  rayMat: new THREE.MeshBasicMaterial({ color: 0xffffff, transparent: true, opacity: 0.9, depthWrite: false }),
+  disc: new THREE.CylinderGeometry(0.36, 0.36, 0.1, 20),
+  rim: new THREE.TorusGeometry(0.34, 0.048, 8, 22),
+  boss: new THREE.OctahedronGeometry(0.14, 0),
+  glowPlane: new THREE.PlaneGeometry(1.55, 1.55),
+  mote: facet(new THREE.OctahedronGeometry(0.085, 0)),
+  moteMat: new THREE.MeshBasicMaterial({ color: 0xfff8d2, transparent: true, opacity: 0.92, depthWrite: false }),
 };
+let coinGlowMatCache: THREE.MeshBasicMaterial | null = null;
+function getCoinGlowMat(): THREE.MeshBasicMaterial {
+  if (coinGlowMatCache) return coinGlowMatCache;
+  const map = getCoinGlowTex();
+  coinGlowMatCache = new THREE.MeshBasicMaterial({
+    color: map ? 0xffffff : 0xffe478,
+    map,
+    transparent: true,
+    opacity: 0.72,
+    depthWrite: false,
+    blending: THREE.AdditiveBlending,
+  });
+  return coinGlowMatCache;
+}
 
 export function makeCoin() {
   const g = new THREE.Group();
   const discHolder = new THREE.Group();
   discHolder.name = 'coinDisc';
-  const coin = part(COIN.disc, 0xffdc4a, { outline: 0.025, emissive: 0x996300 });
+  const coin = part(COIN.disc, 0xffd23f, { outline: 0.024, emissive: 0x8a5800 });
   coin.rotation.x = Math.PI / 2;
-  discHolder.add(coin);
+  const rim = part(COIN.rim, 0xffe678, { outline: 0.014, castShadow: false, emissive: 0x7a4e00 });
+  const boss = new THREE.Mesh(COIN.boss, toon(0xfff3b0, { emissive: 0xb87a08 }));
+  boss.scale.set(1.0, 1.0, 0.55);
+  discHolder.add(coin, rim, boss);
   g.add(discHolder);
 
-  // Bright camera-facing sparkle halo + star glint so the lure pops against the dark pit.
+  // Soft radial golden aura + 3 tiny orbiting diamond twinkles (no stiff white cross planes).
   const glint = new THREE.Group();
   glint.name = 'glint';
-  const halo = new THREE.Mesh(COIN.halo, COIN.haloMat);
-  const rayV = new THREE.Mesh(COIN.rayV, COIN.rayMat);
-  const rayH = new THREE.Mesh(COIN.rayH, COIN.rayMat);
-  glint.add(halo, rayV, rayH);
-  glint.position.z = 0.08;
+  const glow = new THREE.Mesh(COIN.glowPlane, getCoinGlowMat());
+  glow.position.z = -0.08;
+  glint.add(glow);
+  for (const [mx, my, sc] of [
+    [0.44, 0.34, 0.95],
+    [-0.46, -0.22, 0.75],
+    [0.08, -0.48, 0.65],
+  ] as const) {
+    const mote = new THREE.Mesh(COIN.mote, COIN.moteMat);
+    mote.position.set(mx, my, 0.08);
+    mote.scale.set(sc * 0.7, sc * 1.25, sc * 0.7);
+    glint.add(mote);
+  }
+  glint.position.z = 0.04;
   g.add(glint);
   return g;
 }

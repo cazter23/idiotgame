@@ -577,8 +577,8 @@ export const BLOWHOLE = {
   telegraphMs: 1500,
   /** Sustained eruption duration for high aerial lifts and Tether links, in ms. [1000, 4000] */
   eruptMs: 2100,
-  /** Half-width of the glowing scalding core inside a Volcanic Blowhole, in px. [12, 36] */
-  coreHalfWidth: 20,
+  /** Half-width of the glowing scalding core inside a Volcanic Blowhole, in px. [12, 42] */
+  coreHalfWidth: 30,
   /** Half-width of the wide sustained lifting outer thermal plume, in px. [45, 130] */
   outerHalfWidth: 82,
   /** Sustained upward lift acceleration per tick inside the safe outer plume. [0.25, 1.6] */
@@ -856,6 +856,10 @@ export const MUSHROOM = {
   bounceVy: 13.6,
   /** Minimum uphill horizontal speed imparted by a Giant Jungle Mushroom bounce. [2, 10] */
   bounceVx: 5.2,
+  /** Small upward hop speed when a grounded, unassisted Gary walks into a Jungle Mushroom cap. [3, 10] */
+  walkHopVy: 7.4,
+  /** Small uphill forward speed when a grounded, unassisted Gary hops over a Jungle Mushroom cap. [1.5, 6] */
+  walkHopVx: 4.2,
   /** Cooldown between bounces on the same Jungle Mushroom, in ms. [150, 1000] */
   cooldownMs: 320,
 };
@@ -1483,5 +1487,87 @@ export const BLUNDER = {
   vaneLaunchVx: 6.4,
 };
 
+/** Mt. Sizzle (CASE #004) set-piece contraption tuning: Stacked Canopy, Caldera Spa, Linked Pressure Chimney & Crater Cork. */
+export const SIZZLE = {
+  /** Radius (px) within which a Sky Boulder or Gust knocks loose a hanging Canopy Coconut, Tiki Gong, or Obsidian Lantern. [50, 150] */
+  dropTriggerRadius: 96,
+  /** Upward velocity (px/tick) from the High Canopy Bamboo Spring-Bough launcher. [10, 18] */
+  springBoughVy: 14.4,
+  /** Forward velocity (px/tick) from the High Canopy Bamboo Spring-Bough launcher. [4, 11] */
+  springBoughVx: 7.6,
+  /** Width (px) of each buoyant Caldera Pumice Raft. [110, 220] */
+  raftWidth: 146,
+  /** How long (ms) Gary can stand on a Sinking Pumice Raft before it submerges into magma. [1000, 3500] */
+  raftSinkMs: 1450,
+  /** Maximum sink depth (px) when a Pumice Raft submerges beneath the magma surface. [36, 90] */
+  raftMaxSink: 62,
+  /** Upward catapult pop (px/tick) when a Sky Boulder snaps a Pumice Raft's anchor chain. [7, 15] */
+  raftPopVy: 11.4,
+  /** Radius (px) around the Tiki Counterweight Magma Ladle that triggers hoisting the submerged Stone Spa Bridge. [60, 160] */
+  ladleHitRadius: 112,
+  /** How long (ms) the hoisted Stone Spa Bridge stays dry above the caldera before slowly sinking back. [5000, 24000] */
+  bridgeHoldMs: 8500,
+  /** Depth (px) the Stone Spa Bridge rests below the caldera magma surface when submerged. [30, 90] */
+  bridgeSubmergeDepth: 56,
+  /** Rise speed (px/s) of the hoisted Stone Spa Bridge. [70, 320] */
+  bridgeRaiseSpeed: 240,
+  /** How long (ms) a Sky Boulder cork plugs a Pressure-Linked Source Blowhole. [5000, 18000] */
+  boulderCorkMs: 8000,
+  /** How long (ms) a toppled Leaning Tiki Totem plugs a Pressure-Linked Source Blowhole. [5000, 18000] */
+  totemPlugMs: 8500,
+  /** Radius (px) around a Source Blowhole within which a Sky Boulder wedges into a Boulder Cork. [45, 130] */
+  corkDropRadius: 82,
+  /** Idle plume height (px) of a Pressure-Linked uphill Super-Vent before its source is plugged. [140, 300] */
+  baseVentHeight: 220,
+  /** Supercharged safe turquoise plume height (px) of a Super-Vent when its Source Blowhole is plugged. [360, 680] */
+  superPlumeHeight: 530,
+  /** Vertical acceleration (px/tick²) inside an active Super-Vent plume. [0.4, 1.8] */
+  superPlumeLift: 1.05,
+  /** Maximum upward speed (px/tick) inside an active Super-Vent plume. [7, 15] */
+  superPlumeMaxVy: 12.2,
+  /** Minimum uphill forward push (px/tick) inside an active Super-Vent plume. [3, 9] */
+  superPlumeForwardVx: 5.8,
+  /** Pressure buildup duration (ms) once Gary boards the Grand Crater Cork before it tips if unpopped. [1500, 3500] */
+  corkTiltFailMs: 1750,
+  /** Upward launch velocity (px/tick) when the Grand Crater Cork blasts skyward. [11, 19] */
+  corkLaunchVy: 15.6,
+  /** Forward launch velocity (px/tick) when the Grand Crater Cork blasts Gary over the Crater Rim. [5, 12] */
+  corkLaunchVx: 8.8,
+};
+
+/** Mt. Mirage (CASE #005) set-piece tuning: Mirage Oasis, Tipping Obelisk, Sun-Baffle, Colossal Hourglass, Reflecting Mirrors & Sun-Dial Alignment. */
+export const MIRAGE = {
+  /** Duration (ms) for the Tipping Lapis Obelisk to topple into a stone bridge over Quicksand #1. [300, 1400] */
+  obeliskFallMs: 620,
+  /** Radius (px) around the Tipping Obelisk within which a Gust, Sky Boulder, or Tether knocks it over. [60, 170] */
+  obeliskTriggerRadius: 118,
+  /** Distance (px) at which Gary's approach pops a shimmering heat-haze Mirage. [80, 360] */
+  miragePopDist: 185,
+  /** Duration (ms) the Swiveling Bronze Sun-Baffle holds its shaded horizontal Eclipse canopy. [4000, 20000] */
+  baffleShadeMs: 10500,
+  /** Radius (px) around the Swiveling Sun-Baffle within which a power flips it into shade. [60, 160] */
+  baffleHitRadius: 112,
+  /** Duration (ms) the Colossal Hourglass chute stays clamped shut after striking its Tilt-Lever. [4000, 22000] */
+  hourglassClampMs: 11000,
+  /** Duration (ms) a Gust bends the Colossal Hourglass sand cascade safely sideways. [1500, 10000] */
+  hourglassGustBendMs: 4500,
+  /** Downward slowing tug (px/tick) when Gary stands inside the unblocked Hourglass sand waterfall. [0.05, 0.8] */
+  hourglassSandPush: 0.24,
+  /** Radius (px) around the Hourglass Tilt-Lever within which a Sky Boulder or Gust clamps the chute. [55, 160] */
+  hourglassLeverRadius: 108,
+  /** Duration (ms) a Reflecting Temple Mirror stays aligned skyward into its Sun-Crystal / Sun-Lock. [4000, 24000] */
+  mirrorLockMs: 12500,
+  /** Radius (px) around a Reflecting Mirror within which a Gust, Sky Boulder, or Tether aligns it skyward. [60, 170] */
+  mirrorHitRadius: 118,
+  /** Vertical lift acceleration (px/tick²) of a Sun-Crystal-charged Golden Super-Updraft. [0.4, 2.0] */
+  mirrorUpdraftLift: 1.04,
+  /** Maximum upward speed (px/tick) inside a Sun-Crystal-charged Golden Super-Updraft. [6, 15] */
+  mirrorUpdraftMaxVy: 11.4,
+  /** Sizzle grace (ms) inside a live reflected Mirror sun-beam before scorching Gary. [240, 1400] */
+  mirrorScorchGraceMs: 540,
+  /** Bonus Faith refunded when triggering a major Mt. Mirage optical or clockwork mechanism. [0, 35] */
+  actionFaithRefund: 14,
+};
+
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { SUNNY, BLUNDER, WIPEOUT, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };

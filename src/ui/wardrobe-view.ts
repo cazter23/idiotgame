@@ -10,6 +10,8 @@ import {
   DIVINE_FX_THEMES,
   EARTH_SKINS,
   GARY_SKINS,
+  INCIDENTS,
+  INCIDENT_IDS,
   NIMBUS_SKINS,
   SHRINE_MONUMENTS,
   TETHER_SKINS,
@@ -71,6 +73,7 @@ export type PowerSkinSubtab = 'gust' | 'earth' | 'boulder' | 'nimbus' | 'tether'
 
 export interface WardrobeHooks {
   stageHost?: HTMLElement;
+  onOutfit?: (poor: boolean) => void;
   onShowcase?: (yaw: number, tint: string) => void;
   onPreview: (skinId: GarySkinId) => void;
   onBack: () => void;
@@ -733,6 +736,7 @@ export class WardrobeView {
   private selectSkin(skinId: GarySkinId) {
     const skin = this.skinById(skinId);
     if (!skin) return;
+    const changed = this.selectedSkinId !== skinId;
     this.selectedSkinId = skinId;
     this.sessionUnseenSkins.delete(skinId);
     const owned = this.isSkinOwned(skin);
@@ -741,6 +745,7 @@ export class WardrobeView {
     const newlyEquipped = equipped && !wasEquipped;
     this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
     this.syncStagePreviews(false);
+    if (changed) this.hooks.onOutfit?.(!owned && skin.price !== null && skin.price > this.career.goldStars);
     if (newlyEquipped) this.hooks.onCelebrate?.('equip');
     this.render();
   }
@@ -1579,10 +1584,11 @@ export class WardrobeView {
 
     if (this.activeTab === 'gary') {
       const ownedCount = this.skins.filter((skin) => this.isSkinOwned(skin)).length;
-      this.syncItemFilters(this.skins.length, ownedCount);
+      const listed = this.skins.filter(skin => skinUnlockSource(skin) !== 'secret' || this.isSkinOwned(skin));
+      this.syncItemFilters(listed.length, ownedCount);
       this.syncShuffleButton(state, ownedCount);
 
-      const visible = this.skins.filter((skin) => this.matchesItemFilter(this.isSkinOwned(skin)));
+      const visible = listed.filter((skin) => this.matchesItemFilter(this.isSkinOwned(skin)));
       if (visible.length && !visible.some((skin) => skin.id === this.selectedSkinId)) {
         this.selectedSkinId = visible[0].id;
         this.syncStagePreviews(false);
@@ -2402,6 +2408,15 @@ export class WardrobeView {
         : state.friendlyFire ? '“Please remember which side of the boulder Gary belongs on.”'
         : state.totalDeaths ? '“We have approved your request for more bandages.”'
         : '“Your first assignment is simple. Keep the human in one piece.”';
+      if (state.incidents.length) {
+        const log = el('details', 'incident-log', note);
+        el('summary', '', log).textContent = `Heaven HR Incident Log · ${state.incidents.length}/${INCIDENT_IDS.length}`;
+        const list = el('ol', '', log);
+        for (const id of state.incidents) el('li', '', list).textContent = INCIDENTS[id];
+        el('small', '', log).textContent = state.incidents.length === INCIDENT_IDS.length
+          ? 'Case closed. Marmot Gary issued to your Locker.'
+          : 'Complete the file for a classified outfit.';
+      }
       const recent = state.unlockedCitations.slice(-3).reverse().map(id => CITATIONS.find(c => c.id === id)?.title);
       if (recent.length) el('small', '', note).textContent = 'Latest citations · ' + recent.join('  ✦  ');
 

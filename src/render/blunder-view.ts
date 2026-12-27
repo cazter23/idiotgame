@@ -670,17 +670,29 @@ export class BlunderView {
       apiaryDrip.scale.set(6.5 + cycle * 2, 10.5 - cycle * 3, 6.5);
     });
 
-    // Destructible Weathered Timber Picket Fence
+    // Destructible Weathered Cedar Split-Rail Apiary Fence + perched honey pot
     const fenceX = blunder.apiary.fenceX;
     const fence = group(root, fenceX, -sim.heightAt(fenceX), 0);
-    detail(fence, OAK_LIGHT, 0, 28, -3, 62, 6, 4);
-    detail(fence, OAK_LIGHT, 0, 13, -3, 62, 6, 4);
-    for (let i = -2; i <= 2; i++) {
-      const hVar = 42 + (i & 1) * 4;
-      solid(fence, i % 2 === 0 ? CREAM : WHITE, i * 13, hVar * 0.5, 2, 7, hVar, 6, 0, cube, 0.015);
-      detail(fence, CREAM, i * 13, hVar + 3, 2, 7, 7, 6, Math.PI / 4);
+    // Three sturdy bark-brown timber posts with beveled caps
+    for (const [px, hVar, tilt] of [
+      [-28, 46, 0.05],
+      [0, 44, -0.04],
+      [28, 48, -0.06],
+    ] as const) {
+      solid(fence, OAK_DARK, px, hVar * 0.5, 0, 8, hVar, 8, tilt, cyl, 0.015);
+      detail(fence, OAK_MID, px, hVar + 2, 0, 9.5, 4, 9.5, tilt, cyl);
     }
-    addShadow(fence, 0, 0, 2, 72, 22, -Math.atan(sim.slopeAt(fenceX)));
+    // Two hand-split cedar cross-rails & a rustic diagonal brace
+    solid(fence, OAK_MID, 0, 33, 2, 68, 6.5, 5, 0.025, cube, 0.012);
+    solid(fence, OAK_LIGHT, 0, 16, 2, 68, 6.5, 5, -0.02, cube, 0.012);
+    detail(fence, OAK_DARK, -14, 24, -1, 30, 5, 4, 0.58);
+    // Tiny golden honey pot balanced atop the right fence post (flies away when smashed!)
+    const postPot = new THREE.Mesh(sphere, honeyMat);
+    postPot.position.set(28, 55, 0);
+    postPot.scale.set(9.5, 10, 9.5);
+    fence.add(postPot);
+    detail(fence, OAK_MID, 28, 61, 0, 8, 3, 8, 0, cyl);
+    addShadow(fence, 0, 0, 2, 74, 22, -Math.atan(sim.slopeAt(fenceX)));
     moves.push((r) => {
       fence.visible = r.apiaryFenceBrokenAt < 0;
     });

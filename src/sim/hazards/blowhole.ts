@@ -37,6 +37,8 @@ export class VolcanicBlowhole implements Hazard {
   phase: BlowholePhase = 'idle';
   phaseProgress = 0;
   capped = false;
+  /** External cap timestamp (ms) set by mountain set-pieces such as Mt. Sizzle Boulder Corks or Tiki Totems. */
+  externalCapUntil = 0;
   /** True while Gary is riding the safe outer thermal lift envelope. */
   liftingGary = false;
   private pausedMs = 0;
@@ -108,12 +110,14 @@ export class VolcanicBlowhole implements Hazard {
     const idle = Math.max(0, period - telegraph - erupt);
     const offset = this.def.phaseOffsetMs ?? 0;
 
-    this.capped = this.ctx.powers.pillars.some(
-      (p) =>
-        p.phase !== 'windup' &&
-        p.h > 14 &&
-        Math.abs(p.x - this.def.x) <= BLOWHOLE.coreHalfWidth + POWERS.earth.width * 0.5,
-    );
+    this.capped =
+      now < this.externalCapUntil ||
+      this.ctx.powers.pillars.some(
+        (p) =>
+          p.phase !== 'windup' &&
+          p.h > 14 &&
+          Math.abs(p.x - this.def.x) <= BLOWHOLE.coreHalfWidth + POWERS.earth.width * 0.5,
+      );
 
     const effectiveNow = now - this.pausedMs;
     const t = (((effectiveNow + offset) % period) + period) % period;
@@ -165,11 +169,13 @@ export class VolcanicBlowhole implements Hazard {
       -4,
     );
 
-    // Scalding glowing magma core is lethal if Gary lingers slowly right over the erupting vent core;
-    // riding the outer lifting plume or swinging/gusting briskly across soars cleanly into Tether air!
+    // Scalding glowing magma core is lethal if Gary lingers or walks blindly into the erupting vent core;
+    // riding the outer lifting plume while airborne or player-assisted soars cleanly into Tether air!
     const v = g.body.velocity;
+    const grounded = g.grounded(now);
+    const playerAssisted = now - g.lastGodTouchAt < 850;
     const safeSpeedPass =
-      (!g.grounded(now) && Math.abs(v.x) > 2.6) ||
+      (!grounded && Math.abs(v.x) > 2.6) ||
       (now - g.lastGodTouchAt < 500 && Math.hypot(v.x, v.y) > 3.2);
     if (inCore && !safeSpeedPass && this.phaseProgress >= 0.12 && this.phaseProgress <= 0.88) {
       this.ctx.emit({ type: 'lavaSplash', x: g.x, y: g.y });
@@ -177,12 +183,21 @@ export class VolcanicBlowhole implements Hazard {
       return;
     }
 
+    // Only engage the safe outer thermal lift if Gary is airborne above the fissure rim or recently assisted —
+    // an unassisted grounded Gary walking straight into an erupting blowhole continues into the scalding core!
+    const onGround = grounded && g.feetY >= gy - 18;
+    if (onGround && !playerAssisted) return;
+
     // Safe lifting outer thermal plume: adds sustained height & carries horizontal speed for Tether links!
+    // Soften upward velocity near the top of the plume and grant generous landing grace so safe outer plumes never splat Gary.
     this.liftingGary = true;
-    const nextVy = Math.max(-BLOWHOLE.outerMaxVy, v.y - BLOWHOLE.outerLiftAccel);
-    const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(v.x, 3.4));
+    const heightFrac = Math.max(0, Math.min(1, (gy - g.y) / Math.max(1, curHeight)));
+    const topEase = heightFrac > 0.72 ? Math.max(0.28, 1 - (heightFrac - 0.72) / 0.28) : 1;
+    const maxVy = BLOWHOLE.outerMaxVy * (0.68 + 0.32 * topEase);
+    const nextVy = Math.max(-maxVy, v.y - BLOWHOLE.outerLiftAccel * topEase);
+    const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(v.x, 3.6));
     Matter.Body.setVelocity(g.body, { x: nextVx, y: nextVy });
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 280);
+    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 1150);
     g.lastGroundAt = -1e9;
   }
 
@@ -190,6 +205,7 @@ export class VolcanicBlowhole implements Hazard {
     this.phase = 'idle';
     this.phaseProgress = 0;
     this.capped = false;
+    this.externalCapUntil = 0;
     this.liftingGary = false;
     this.pausedMs = 0;
     this.lastEruptCycle = -1;

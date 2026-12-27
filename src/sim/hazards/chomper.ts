@@ -70,8 +70,13 @@ export class ChomperPlant implements Hazard {
     return now < this.stunnedUntil;
   }
 
+  /** True when Gary is near the plant's elevation (not safely cruising on an overhead canopy deck or terrace). */
+  private onSameLevel(g: Gary, maxAbove = 95): boolean {
+    return this.groundY - g.y <= maxAbove;
+  }
+
   alluring(now = this.ctx.now): boolean {
-    return !this.removed && this.state !== 'clogged' && now >= this.stunnedUntil;
+    return !this.removed && this.state !== 'clogged' && now >= this.stunnedUntil && this.onSameLevel(this.ctx.gary);
   }
 
   checkPassed(g: Gary) {
@@ -90,6 +95,9 @@ export class ChomperPlant implements Hazard {
   }
 
   obsessSteering(g: Gary): ObsessSteering {
+    if (!this.onSameLevel(g, 85)) {
+      return { mode: 'default', act: 'none' };
+    }
     const standX = this.def.x + this.facing * 42;
     const facePlant: 1 | -1 = this.facing === -1 ? 1 : -1;
     if (Math.abs(g.x - standX) <= 18) {
@@ -104,6 +112,7 @@ export class ChomperPlant implements Hazard {
 
   threatens(g: Gary): boolean {
     if (this.removed || !g.alive || this.state === 'clogged' || this.stunned(this.ctx.now)) return false;
+    if (!this.onSameLevel(g)) return false;
     return (
       this.state === 'windup' ||
       this.state === 'reeling' ||

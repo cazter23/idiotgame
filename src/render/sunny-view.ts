@@ -133,19 +133,50 @@ export class SunnyView {
       hatShadow.visible = fade > 0.08;
     });
 
-    // Rickety cantilevered wooden diving plank projecting out over the left pond bank
+    // Mortised timber diving springboard projecting out over the left pond bank
     const plankBaseX = SUNNY.plankX - 30;
     const plankBaseY = -sim.heightAt(plankBaseX) + 3;
     const plankAnchor = group(root, plankBaseX, plankBaseY, 0);
-    // Support posts driven into the muddy bank
-    shape(plankAnchor, darkWood, 4, -14, -18, 8, 32, 8);
-    shape(plankAnchor, darkWood, 4, -14, 18, 8, 32, 8);
-    shape(plankAnchor, darkWood, 24, -18, -18, 8, 38, 8);
-    shape(plankAnchor, darkWood, 24, -18, 18, 8, 38, 8);
-    const plankPivot = group(plankAnchor, 8, 2, 0);
-    shape(plankPivot, wood, 26, 0, 0, 56, 6, 34);
-    shape(plankPivot, honey, 48, 3.2, 0, 10, 1.6, 35);
-    shape(plankPivot, cherry, 52, 0.2, 0, 3.5, 6.4, 35);
+    // Mossy bank footing stones & timber pilings with diagonal knee-braces
+    for (const [fx, fy, fz, fw] of [
+      [4, -22, -17, 16],
+      [4, -22, 17, 16],
+      [24, -27, -17, 18],
+      [24, -27, 17, 18],
+    ] as const) {
+      shape(plankAnchor, 0x767a72, fx, fy, fz, fw, 12, 14, 0, sphere);
+    }
+    shape(plankAnchor, darkWood, 4, -13, -17, 8, 30, 8, 0, cyl);
+    shape(plankAnchor, darkWood, 4, -13, 17, 8, 30, 8, 0, cyl);
+    shape(plankAnchor, darkWood, 24, -18, -17, 8, 38, 8, 0, cyl);
+    shape(plankAnchor, darkWood, 24, -18, 17, 8, 38, 8, 0, cyl);
+    // Cross-tie beams and diagonal fulcrum knee-braces
+    shape(plankAnchor, darkWood, 4, -3, 0, 7, 7, 40);
+    shape(plankAnchor, darkWood, 24, -4, 0, 8, 8, 40);
+    beam(plankAnchor, darkWood, 6, -20, 23, -5, -17, 5);
+    beam(plankAnchor, darkWood, 6, -20, 23, -5, 17, 5);
+    // Fulcrum roller & rusted iron hinge straps
+    shape(plankAnchor, 0x5c626c, 24, 0.5, 0, 7, 6, 38, Math.PI / 2, cyl);
+    const plankPivot = group(plankAnchor, 8, 2.5, 0);
+    // Three weathered longitudinal board slats with cross-battens and brass carriage bolts
+    for (const [sz, tone] of [
+      [-11, wood],
+      [0, 0xac7847],
+      [11, wood],
+    ] as const) {
+      shape(plankPivot, tone, 26, 0, sz, 56, 5.4, 10.2);
+    }
+    for (const bx of [6, 24, 42]) {
+      shape(plankPivot, darkWood, bx, -3.2, 0, 4.5, 3, 33);
+    }
+    for (const bz of [-11, 11]) {
+      shape(plankPivot, 0x454952, 6, 3.2, bz, 3, 1.8, 3, 0, cyl);
+      shape(plankPivot, 0x454952, 24, 3.2, bz, 3, 1.8, 3, 0, cyl);
+    }
+    // Crisp painted cream-and-cherry diving tip stripes + grip pad
+    shape(plankPivot, white, 46.5, 3.0, 0, 9.5, 1.5, 33);
+    shape(plankPivot, cherry, 52.8, 0.4, 0, 4.4, 6.2, 33.4);
+    shape(plankPivot, honey, 40, 3.0, 0, 3.5, 1.4, 33);
     moves.push((s, t, gx, alpha) => {
       plankAnchor.visible = Math.abs(plankBaseX - gx) < 1100;
       if (!plankAnchor.visible) return;

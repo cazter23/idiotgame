@@ -1462,6 +1462,44 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
     makeEmblem: makeClassicEmblem,
     mugColors: [0xd94336, 0xfff4e0, 0x3f2414],
   },
+  marmot: {
+    palette: {
+      shirt: 0xdb8840, shirtDark: 0x813c23, sleeve: 0xb76233, shorts: 0x703e33,
+      pack: 0x7f4231, strap: 0x603425, roll: 0xffca81, boot: 0x643122, sole: 0x331d23,
+      sock: 0xffdfaa, sockStripe: 0xb76233, lace: 0xffda93,
+    },
+    makeHat() {
+      const hood = new THREE.Group();
+      const dome = geo('marmot-hood', () => new THREE.SphereGeometry(0.28, 20, 12, 0, Math.PI * 2, 0, 1.43));
+      hood.add(positioned(cloth(dome, 0xb76233), 0, 0.026, 0));
+      const oval = geo('marmot-ear', () => new THREE.SphereGeometry(1, 14, 10));
+      for (const side of [-1, 1]) {
+        const ear = positioned(mesh(oval, 0xb76233), side * 0.206, 0.228, 0);
+        ear.scale.set(0.099, 0.104, 0.06);
+        const inner = positioned(mesh(oval, 0x773623, false), side * 0.206, 0.228, 0.045);
+        inner.scale.set(0.06, 0.065, 0.024);
+        hood.add(ear, inner);
+      }
+      const band = geo('marmot-band', () => new THREE.TorusGeometry(0.258, 0.028, 8, 24));
+      const trim = positioned(cloth(band, 0xffda93), 0, 0.079, 0);
+      trim.rotation.x = Math.PI / 2;
+      hood.add(trim);
+      return hood;
+    },
+    makeEmblem: makeClassicEmblem,
+    addAccessories(rig) {
+      const tail = positioned(mesh(geo('marmot-tail', () => new THREE.SphereGeometry(1, 16, 10)), 0xa85028),
+        -0.23, -0.01, -0.28);
+      tail.rotation.z = -0.94;
+      tail.scale.set(0.115, 0.34, 0.125);
+      rig.torso.add(tail);
+      for (const side of [-1, 1]) {
+        const tooth = mesh(geo('marmot-tooth', () => new THREE.BoxGeometry(0.04, 0.073, 0.03)), 0xfff9db, 0.004);
+        rig.head.add(positioned(tooth, side * 0.023, 0.063, 0.235));
+      }
+      return undefined;
+    },
+  },
   tourist: {
     palette: {
       shirt: 0x28b5b5, shirtDark: 0x168b91, sleeve: 0x28b5b5, shorts: 0xe0c080,

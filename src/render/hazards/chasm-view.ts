@@ -98,37 +98,45 @@ export const CHASM_VIEW: HazardView<Chasm> = {
       decor.add(rock);
     });
 
-    // Two layered rocky crag wall ribs framing the left and right walls while leaving the centre dark.
-    const leftBack = makeCragRib(1, 1.55, backRibH, 0.55, 0x2b2422, 1.2);
-    leftBack.position.set(x1, floor, BACK_Z + 0.45);
-    const rightBack = makeCragRib(-1, 1.5, backRibH, 0.55, 0x2b2422, 2.7);
-    rightBack.position.set(x2, floor, BACK_Z + 0.45);
-    const leftMid = makeCragRib(1, 1.05, midRibH, 0.5, 0x39312e, 4.1);
-    leftMid.position.set(x1, floor, BACK_Z + 1.05);
-    const rightMid = makeCragRib(-1, 0.98, midRibH, 0.5, 0x39312e, 5.4);
-    rightMid.position.set(x2, floor, BACK_Z + 1.05);
-    decor.add(leftBack, rightBack, leftMid, rightMid);
+    // Two layered rocky crag wall ribs + overhanging strata shelves framing both walls organically.
+    const leftBack = makeCragRib(1, 1.65, backRibH, 0.62, 0x2b2422, 1.2);
+    leftBack.position.set(x1, floor, BACK_Z + 0.42);
+    const rightBack = makeCragRib(-1, 1.6, backRibH, 0.62, 0x2b2422, 2.7);
+    rightBack.position.set(x2, floor, BACK_Z + 0.42);
+    const leftMid = makeCragRib(1, 1.18, midRibH, 0.56, 0x3b322e, 4.1);
+    leftMid.position.set(x1, floor, BACK_Z + 1.1);
+    const rightMid = makeCragRib(-1, 1.12, midRibH, 0.56, 0x3b322e, 5.4);
+    rightMid.position.set(x2, floor, BACK_Z + 1.1);
+    const leftFore = makeCragRib(1, 0.78, Math.max(0.5, midRibH - 0.35), 0.52, 0x4b403a, 7.3);
+    leftFore.position.set(x1, floor, -1.55);
+    const rightFore = makeCragRib(-1, 0.74, Math.max(0.5, midRibH - 0.35), 0.52, 0x4b403a, 8.9);
+    rightFore.position.set(x2, floor, -1.55);
+    decor.add(leftBack, rightBack, leftMid, rightMid, leftFore, rightFore);
 
-    // Hanging gnarled roots/vines dangling from the upper chasm lip (strictly behind Gary and above the coin).
-    const rootMat = toon(0x4a3425);
-    const roots: [number, number, number, number][] = [
-      [x1 + 0.85, -1.6, 1.45, 0.14],
-      [x1 + 1.65, -2.5, 1.95, -0.09],
-      [midX - 0.55, -2.2, 1.15, 0.07],
-      [midX + 0.85, -2.7, 1.6, -0.12],
-      [x2 - 1.35, -1.8, 1.75, -0.15],
-      [x2 - 0.65, -2.4, 1.25, 0.11],
+    // Gnarled root clusters anchored to soil clods beneath both chasm lips (organic taper, no uniform squiggles).
+    const rootMat = toon(0x523927);
+    const clodGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    const rootSpecs: [number, number, number, number, number][] = [
+      [x1 + 0.42, -1.35, 1.35, 0.24, 0.052],
+      [x1 + 0.92, -2.05, 1.8, -0.14, 0.044],
+      [x1 + 1.35, -2.55, 1.1, 0.18, 0.036],
+      [x2 - 0.48, -1.45, 1.45, -0.22, 0.052],
+      [x2 - 1.05, -2.2, 1.65, 0.16, 0.042],
+      [x2 - 1.45, -2.65, 1.05, -0.15, 0.034],
     ];
-    for (const [rx, rz, len, tilt] of roots) {
+    for (const [rx, rz, len, tilt, rad] of rootSpecs) {
+      const clod = new THREE.Mesh(clodGeo, toon(0x4a382c));
+      clod.scale.set(1.25, 0.65, 1.0);
+      clod.position.set(rx, top - 0.12, rz);
       const curve = new THREE.CatmullRomCurve3([
         new THREE.Vector3(0, 0, 0),
-        new THREE.Vector3(tilt * 0.9, -len * 0.45, 0.06),
-        new THREE.Vector3(-tilt * 0.6, -len * 0.78, -0.04),
-        new THREE.Vector3(tilt * 0.35, -len, 0),
+        new THREE.Vector3(tilt * 0.75, -len * 0.35, 0.08),
+        new THREE.Vector3(-tilt * 0.45, -len * 0.7, -0.05),
+        new THREE.Vector3(tilt * 0.3, -len, 0.03),
       ]);
-      const vine = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, 0.036, 4), rootMat);
-      vine.position.set(rx, top - 0.06, rz);
-      decor.add(vine);
+      const vine = new THREE.Mesh(new THREE.TubeGeometry(curve, 10, rad, 5), rootMat);
+      vine.position.set(rx, top - 0.1, rz);
+      decor.add(clod, vine);
     }
 
     // Subtle rising pit-mist plane placed behind the coin (z = -0.9 vs coin at z = 0.35).
@@ -165,15 +173,34 @@ export const CHASM_VIEW: HazardView<Chasm> = {
       mistMat.dispose();
     });
 
-    // Spikes (leave a small sightline pocket in front of the coin so it reads clearly).
-    const spikeGeo = new THREE.ConeGeometry(0.16, 0.55, 6);
-    for (let x = x1 + 0.2; x < x2 - 0.1; x += 0.42) {
-      for (let z = BACK_Z + 0.6; z < FRONT_Z - 0.2; z += 0.7) {
-        const sx = x + (Math.round(z * 10) % 2 ? 0.2 : 0);
-        if (Math.abs(sx - midX) < 0.45 && z > 0.2) continue;
-        const s = part(spikeGeo, 0xd9d9d9, { outline: 0.015 });
-        s.position.set(sx, floor + 0.27, z);
-        decor.add(s);
+    // Varied, clustered jagged rock stalagmites & rubble along the pit floor (replaces uniform cone grid).
+    const stalGeo = new THREE.ConeGeometry(0.18, 0.68, 5);
+    const rubbleGeo = new THREE.DodecahedronGeometry(0.24, 0);
+    let stIdx = 0;
+    for (let x = x1 + 0.24; x < x2 - 0.16; x += 0.46) {
+      for (let z = BACK_Z + 0.75; z < FRONT_Z - 0.22; z += 0.76) {
+        stIdx++;
+        const jx = Math.sin(stIdx * 4.7) * 0.12;
+        const jz = Math.cos(stIdx * 3.1) * 0.14;
+        const sx = x + jx;
+        const sz = z + jz;
+        if (Math.abs(sx - midX) < 0.52 && sz > 0.1) continue;
+        const hScale = 0.68 + ((stIdx * 17) % 7) * 0.12;
+        const wScale = 0.78 + ((stIdx * 11) % 5) * 0.11;
+        const tone = stIdx % 3 === 0 ? 0x767275 : stIdx % 3 === 1 ? 0x999596 : 0xb8b5b4;
+        const stal = part(stalGeo, tone, { outline: 0.015, castShadow: false });
+        stal.scale.set(wScale, hScale, wScale * 0.92);
+        stal.position.set(sx, floor + 0.3 * hScale, sz);
+        stal.rotation.set(Math.sin(stIdx * 2.3) * 0.08, stIdx * 1.1, Math.cos(stIdx * 1.9) * 0.14);
+        decor.add(stal);
+        // Add a low base rubble stone beside every third stalagmite so clusters look rooted in bedrock.
+        if (stIdx % 3 === 0) {
+          const rock = part(rubbleGeo, 0x564e49, { outline: 0.012, castShadow: false });
+          rock.scale.set(1.1, 0.52, 0.95);
+          rock.position.set(sx + 0.14, floor + 0.1, sz - 0.08);
+          rock.rotation.y = stIdx * 0.8;
+          decor.add(rock);
+        }
       }
     }
 
@@ -196,26 +223,50 @@ export const CHASM_VIEW: HazardView<Chasm> = {
     stub.rotation.z = sim.level.sunny ? -0.62 : -0.26;
     decor.add(stub);
 
-    // Rope bridge: alternating plank tones, posts, catenary ropes, and vertical suspension cords.
+    // Timber-stringer rope bridge: twin under-deck logs, irregular weathered planks, lashed posts, catenary ropes.
     // When the chasm has a localized center drop-board panel, leave that narrow gap for the hinged dynamic boards in follow().
     const panelHalfW = c.hasDropPanel ? (c.panelWidth / 40) * 0.5 : 0;
-    const plankGeo = new THREE.BoxGeometry(0.34, 0.12, 2.0);
+    const stringerMatColor = 0x674224;
+    if (panelHalfW > 0) {
+      const leftLen = Math.max(0.2, midX - panelHalfW - x1);
+      const rightLen = Math.max(0.2, x2 - (midX + panelHalfW));
+      for (const sz of [-0.72, 0.72]) {
+        const sL = part(new THREE.BoxGeometry(leftLen + 0.25, 0.13, 0.16), stringerMatColor, { outline: 0.012, castShadow: false });
+        sL.position.set(x1 + leftLen * 0.5 - 0.08, top - 0.18, sz);
+        const sR = part(new THREE.BoxGeometry(rightLen + 0.25, 0.13, 0.16), stringerMatColor, { outline: 0.012, castShadow: false });
+        sR.position.set(x2 - rightLen * 0.5 + 0.08, top - 0.18, sz);
+        decor.add(sL, sR);
+      }
+    } else {
+      for (const sz of [-0.72, 0.72]) {
+        const beam = part(new THREE.BoxGeometry(width + 0.35, 0.14, 0.16), stringerMatColor, { outline: 0.012, castShadow: false });
+        beam.position.set(midX, top - 0.18, sz);
+        decor.add(beam);
+      }
+    }
+    const plankGeo = new THREE.BoxGeometry(0.35, 0.11, 2.04);
     for (let x = x1 + 0.2, idx = 0; x < x2; x += 0.4, idx++) {
       if (panelHalfW > 0 && Math.abs(x - midX) < panelHalfW - 0.05) continue;
-      const p = part(plankGeo, idx % 2 ? 0x9c6b3c : 0x865930, { outline: 0.015 });
-      p.position.set(x, top - 0.08, 0);
-      p.rotation.z = Math.sin(x * 13) * 0.05;
+      const tone = idx % 3 === 0 ? 0x9c6b3c : idx % 3 === 1 ? 0x865930 : 0xa67746;
+      const p = part(plankGeo, tone, { outline: 0.015 });
+      p.scale.set(0.94 + (idx % 3) * 0.05, 1, 0.96 + ((idx * 5) % 3) * 0.04);
+      p.position.set(x, top - 0.08 + Math.sin(idx * 2.1) * 0.012, 0);
+      p.rotation.set(0, Math.sin(idx * 4.3) * 0.03, Math.sin(x * 13) * 0.05);
       decor.add(p);
     }
     const postLeft = x1 - 0.1;
     const postRight = x2 + 0.1;
     const ropeMat = toon(0xd8b07a);
+    const lashingGeo = new THREE.TorusGeometry(0.085, 0.024, 5, 10);
     for (const z of [-1.0, 1.0]) {
       for (const x of [postLeft, postRight]) {
         const post = part(BRIDGE_POST_GEO, COLORS.wood, { outline: 0.015 });
         post.position.set(x, top + 0.45, z);
         post.castShadow = false;
-        group.add(post);
+        const lash = new THREE.Mesh(lashingGeo, ropeMat);
+        lash.rotation.x = Math.PI / 2;
+        lash.position.set(x, top + 0.82, z);
+        group.add(post, lash);
       }
       const ropeYAt = (t: number) => top + 0.85 - Math.sin(t * Math.PI) * 0.35;
       const curve = new THREE.CatmullRomCurve3(
@@ -224,7 +275,7 @@ export const CHASM_VIEW: HazardView<Chasm> = {
           return new THREE.Vector3(postLeft + (postRight - postLeft) * t, ropeYAt(t), z);
         }),
       );
-      const ropeGeo = new THREE.TubeGeometry(curve, 24, 0.03, 5);
+      const ropeGeo = new THREE.TubeGeometry(curve, 24, 0.032, 5);
       const rope = new THREE.Mesh(ropeGeo, ropeMat);
       group.add(rope);
       onDispose(() => ropeGeo.dispose());
@@ -234,11 +285,17 @@ export const CHASM_VIEW: HazardView<Chasm> = {
         const cx = postLeft + (postRight - postLeft) * t;
         const ry = ropeYAt(t);
         const cordH = ry - (top - 0.04);
-        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.014, 0.014, cordH, 4), ropeMat);
+        const cord = new THREE.Mesh(new THREE.CylinderGeometry(0.016, 0.016, cordH, 4), ropeMat);
         cord.position.set(cx, top - 0.04 + cordH * 0.5, z);
         decor.add(cord);
       }
     }
+    onDispose(() => {
+      clodGeo.dispose();
+      stalGeo.dispose();
+      rubbleGeo.dispose();
+      lashingGeo.dispose();
+    });
   },
 
   // The shiny coin down on the spikes, plus optional hinged center drop-board leaves driven by sim state.

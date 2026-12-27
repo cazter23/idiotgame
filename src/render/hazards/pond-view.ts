@@ -9,28 +9,64 @@ import type { HazardView } from './view';
 // The water stays in the static world on restart. Its clock follows the active fish.
 const clock = { value: 0 };
 
+// Shared geometries for pond reeds & mooring pier (zero per-build GPU leaks across restarts).
+const REED_BLADE_GEO = (() => {
+  // Gently arching tapered sedge blade so reeds read as organic shoreline plants, not rigid spikes.
+  const g = new THREE.PlaneGeometry(0.09, 0.92, 1, 4);
+  const pos = g.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i) + 0.46; // 0 at base, 0.92 at tip
+    const t = y / 0.92;
+    const taper = Math.max(0.08, 1 - t * 0.92);
+    const bend = t * t * 0.24;
+    pos.setXYZ(i, x * taper + bend, y, t * t * 0.04);
+  }
+  g.computeVertexNormals();
+  return g;
+})();
+const REED_STEM_GEO = new THREE.CylinderGeometry(0.016, 0.024, 1.04, 5);
+const REED_HEAD_GEO = new THREE.CapsuleGeometry(0.046, 0.17, 4, 7);
+const REED_FINIAL_GEO = new THREE.ConeGeometry(0.014, 0.16, 4);
+const REED_TUSSOCK_GEO = new THREE.DodecahedronGeometry(0.18, 0);
+
+const PIER_POST_GEO = new THREE.CylinderGeometry(0.068, 0.085, 1.15, 7);
+const PIER_CAP_GEO = new THREE.CylinderGeometry(0.078, 0.072, 0.06, 7);
+const PIER_STRINGER_GEO = new THREE.BoxGeometry(1.52, 0.09, 0.11);
+const PIER_PLANK_GEO = new THREE.BoxGeometry(0.34, 0.075, 0.94);
+const PIER_ROPE_GEO = new THREE.TorusGeometry(0.105, 0.022, 5, 10);
+const PIER_BUCKET_GEO = new THREE.CylinderGeometry(0.11, 0.085, 0.2, 8);
+const PIER_HANDLE_GEO = new THREE.TorusGeometry(0.095, 0.012, 4, 8, Math.PI);
+
 function addReedCluster(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle, scale = 1) {
   const g = new THREE.Group();
-  const bladeGeo = new THREE.ConeGeometry(0.04, 0.85, 4);
-  const stemGeo = new THREE.CylinderGeometry(0.018, 0.024, 0.95, 5);
-  const headGeo = new THREE.CapsuleGeometry(0.048, 0.16, 4, 6);
   const opts = { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false };
 
-  for (let i = 0; i < 4; i++) {
-    const blade = part(bladeGeo, i % 2 ? 0x5c9d3e : 0x4b8736, { outline: false, castShadow: false });
-    const h = 0.72 + (i % 3) * 0.22;
+  // Muddy root tussock grounding the reeds into the water edge.
+  const tussock = part(REED_TUSSOCK_GEO, 0x456333, { outline: 0.01, ink: style.ink, castShadow: false });
+  tussock.scale.set(1.35, 0.45, 1.1);
+  tussock.position.set(0, 0.02, 0);
+  g.add(tussock);
+
+  for (let i = 0; i < 6; i++) {
+    const shade = i % 3 === 0 ? 0x67a844 : i % 3 === 1 ? 0x4d8c37 : 0x3d732e;
+    const blade = part(REED_BLADE_GEO, shade, { outline: false, castShadow: false });
+    const h = 0.68 + ((i * 5) % 4) * 0.15;
     blade.scale.set(1, h, 1);
-    blade.position.set((i - 1.5) * 0.11, h * 0.36, ((i * 7) % 3 - 1) * 0.09);
-    blade.rotation.z = (i - 1.5) * 0.16;
+    const angle = (i / 6) * Math.PI * 2 + 0.35;
+    blade.position.set(Math.cos(angle) * 0.13, 0.02, Math.sin(angle) * 0.11);
+    blade.rotation.set(0, angle, (i % 2 === 0 ? -1 : 1) * 0.08);
     g.add(blade);
   }
   for (let i = 0; i < 2; i++) {
-    const stem = part(stemGeo, 0x4f7e34, { outline: false, castShadow: false });
-    stem.position.set((i === 0 ? -0.1 : 0.14), 0.42, i === 0 ? -0.05 : 0.07);
-    stem.rotation.z = i === 0 ? 0.1 : -0.12;
-    const head = part(headGeo, 0x6b3e24, opts);
-    head.position.y = 0.4;
-    stem.add(head);
+    const stem = part(REED_STEM_GEO, 0x4f7e34, { outline: false, castShadow: false });
+    stem.position.set(i === 0 ? -0.1 : 0.13, 0.5, i === 0 ? -0.05 : 0.07);
+    stem.rotation.z = i === 0 ? 0.11 : -0.14;
+    const head = part(REED_HEAD_GEO, 0x6b3e24, opts);
+    head.position.y = 0.34;
+    const finial = part(REED_FINIAL_GEO, 0x8a6d3b, { outline: false, castShadow: false });
+    finial.position.y = 0.53;
+    stem.add(head, finial);
     g.add(stem);
   }
   g.position.set(wx, wy, wz);
@@ -41,20 +77,57 @@ function addReedCluster(decor: THREE.Object3D, wx: number, wy: number, wz: numbe
 function addMiniPier(decor: THREE.Object3D, wx: number, wy: number, wz: number, style: DecorStyle) {
   const pier = new THREE.Group();
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
-  const postGeo = new THREE.CylinderGeometry(0.065, 0.08, 0.95, 6);
-  const plankGeo = new THREE.BoxGeometry(0.42, 0.08, 0.9);
-  for (const px of [0.15, 0.92]) {
-    const post = part(postGeo, 0x6b472a, opts);
-    post.position.set(px, -0.02, -0.35);
-    post.rotation.z = px < 0.5 ? 0.08 : -0.06;
+  const noShadow = { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false };
+
+  // Four weathered timber pilings driven into the bank & pond bed with beveled caps.
+  for (const [px, pz, tilt] of [
+    [0.14, -0.36, 0.07],
+    [0.14, 0.36, -0.04],
+    [1.18, -0.36, -0.06],
+    [1.18, 0.36, 0.05],
+  ] as const) {
+    const post = part(PIER_POST_GEO, 0x624024, opts);
+    post.position.set(px, -0.06, pz);
+    post.rotation.z = tilt;
+    const cap = part(PIER_CAP_GEO, 0x855a36, noShadow);
+    cap.position.y = 0.58;
+    post.add(cap);
     pier.add(post);
   }
-  for (let i = 0; i < 3; i++) {
-    const plank = part(plankGeo, i % 2 ? 0x99693d : 0x875a32, opts);
-    plank.position.set(0.18 + i * 0.44, 0.12, 0);
-    plank.rotation.z = (i - 1) * 0.03;
+
+  // Twin longitudinal stringer beams beneath the decking.
+  for (const sz of [-0.32, 0.32]) {
+    const stringer = part(PIER_STRINGER_GEO, 0x5c3c22, noShadow);
+    stringer.position.set(0.68, 0.05, sz);
+    pier.add(stringer);
+  }
+
+  // Four slightly uneven weathered cedar planks.
+  const tones = [0x9b6b3e, 0x845731, 0xa37345, 0x8d5e34] as const;
+  for (let i = 0; i < 4; i++) {
+    const plank = part(PIER_PLANK_GEO, tones[i], opts);
+    plank.position.set(0.12 + i * 0.38, 0.13 + (i % 2) * 0.008, (i % 2 === 0 ? -0.02 : 0.02));
+    plank.rotation.set(0, (i - 1.5) * 0.025, (i - 1.5) * 0.018);
     pier.add(plank);
   }
+
+  // Coiled mooring rope wrapped around the outer front piling.
+  for (let r = 0; r < 2; r++) {
+    const loop = part(PIER_ROPE_GEO, 0xd8bd86, noShadow);
+    loop.rotation.x = Math.PI / 2;
+    loop.position.set(1.18, 0.34 + r * 0.045, 0.36);
+    pier.add(loop);
+  }
+
+  // Tin fishing bucket resting on the inner corner of the dock.
+  const bucket = part(PIER_BUCKET_GEO, 0x9aa4b0, noShadow);
+  bucket.position.set(0.32, 0.27, -0.22);
+  bucket.rotation.z = 0.06;
+  const handle = part(PIER_HANDLE_GEO, 0x5d646e, { outline: false, castShadow: false });
+  handle.position.y = 0.08;
+  bucket.add(handle);
+  pier.add(bucket);
+
   pier.position.set(wx, wy, wz);
   pier.rotation.z = -0.04;
   decor.add(pier);

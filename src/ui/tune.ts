@@ -21,6 +21,8 @@ export const SECTION_TITLES: Record<string, string> = {
   GARY: 'Gary',
   SUNNY: 'Sunny Foothills set-pieces',
   BLUNDER: 'Mt. Blunder set-pieces',
+  SIZZLE: 'Mt. Sizzle set-pieces',
+  MIRAGE: 'Mt. Mirage set-pieces',
   WIPEOUT: 'Mt. Wipeout',
   POND: 'Ponds',
   BEAR: 'Bears',

@@ -31,6 +31,17 @@ export interface Ctx {
   boostZeal(amount: number): void;
   /** The sim's random numbers in [0, 1). Seedable, so tests are repeatable. Never use Math.random in the sim. */
   random(): number;
+  /** Optional Mt. Mirage director hook exposing live optical occluders to SolarPrism. */
+  readonly mirage?: {
+    solarOccluders(): readonly {
+      readonly cx: number;
+      readonly cy: number;
+      readonly angle: number;
+      readonly halfW: number;
+      readonly halfH: number;
+      readonly byPower: boolean;
+    }[];
+  };
 }
 
 export type HazardKind =
