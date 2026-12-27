@@ -1,3 +1,4 @@
+import { resort } from '../sim/levels/resort';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Sim } from '../sim/sim';
@@ -7,7 +8,7 @@ import { BiomeMap, type BiomePalette } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toon, toonRamp, toonVertexColors } from './materials';
 import { seededRng } from './rng';
-import { getTheme, type LandmarkStyle } from './themes';
+import { resolveTheme, type LandmarkStyle } from './themes';
 
 type QualityLevel = 'low' | 'medium' | 'high';
 const _smokePos = new THREE.Vector3();
@@ -52,8 +53,16 @@ function buildRidgeBand(
   const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;
   // Smooth over narrow crevasse drops so distant mountain ridges flow continuously behind ravines.
   const rawTerrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
-  const terrainAt = (sx: number) =>
-    Math.max(rawTerrainAt(sx), (rawTerrainAt(sx - 360) + rawTerrainAt(sx + 360)) * 0.5);
+  // The chairlift gap is wider than the smoothing kernel. Span it with a
+  // recessed valley so the far ridge does not echo the vertical collision walls.
+  const lift = resort.rides[1];
+  const terrainAt = (sx: number) => {
+    if (opts.ridgeStyle === 'glacier' && sx >= lift.x && sx <= lift.end) {
+      const u = (sx - lift.x) / (lift.end - lift.x);
+      return THREE.MathUtils.lerp(rawTerrainAt(lift.x), rawTerrainAt(lift.end), u) - 8 * Math.sin(Math.PI * u);
+    }
+    return Math.max(rawTerrainAt(sx), (rawTerrainAt(sx - 360) + rawTerrainAt(sx + 360)) * 0.5);
+  };
 
   const pts: [number, number][] = [];
   let minY = Infinity;
@@ -144,6 +153,7 @@ export class MidgroundView {
   private quality: QualityLevel = 'high';
   private reducedMotion = false;
   private levelId = '';
+  private lookKey = '';
   private fogMaterials: { mat: THREE.MeshToonMaterial; baseColor: THREE.Color; baseEmissive: THREE.Color; pull: number }[] = [];
   private mgMatCache = new Map<string, THREE.MeshToonMaterial>();
   private disposables: (() => void)[] = [];
@@ -212,9 +222,16 @@ export class MidgroundView {
     }
   }
 
-  /** Rebuild midground ridges and landmarks only when switching to a different mountain. */
-  setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
-    if (sim.level.id === this.levelId) return;
+  private levelLookKey(sim: Sim): string {
+    const o = sim.level.themeOverrides;
+    const m = sim.level.midground;
+    return `${sim.level.visualTheme ?? 'sunny'}|${o?.palette ?? ''}|${o?.backdrop ?? ''}|${o?.waterfallKind ?? ''}|${o?.snowy ?? ''}|${m?.waterfallX ?? ''}|${m?.towerX ?? ''}|${m?.cabinX ?? ''}|${m?.cableCar?.x1 ?? ''}|${m?.cableCar?.x2 ?? ''}|${sim.level.biomes.alpineX}|${sim.level.biomes.ridgeX}`;
+  }
+
+  /** Rebuild midground ridges and landmarks when switching to a different mountain or look. */
+  setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides)) {
+    const nextLook = this.levelLookKey(sim);
+    if (sim.level.id === this.levelId && nextLook === this.lookKey) return;
     this.clearStatic();
     this.build(sim, biomes);
   }
@@ -251,6 +268,7 @@ export class MidgroundView {
 
   private build(sim: Sim, biomes: BiomeMap) {
     this.levelId = sim.level.id;
+    this.lookKey = this.levelLookKey(sim);
     const minDomain = sim.level.surface[1].x;
     const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;
     const terrainAt = (sx: number) => toY(sim.terrain.heightAt(THREE.MathUtils.clamp(sx, minDomain, maxDomain)));
@@ -259,7 +277,9 @@ export class MidgroundView {
     const dropStart = biomes.ridgeX - 400;
     const dropEnd = Math.max(dropStart + 200, sim.level.summitX - 450);
 
-    const mg = getTheme(sim.level.visualTheme).midground;
+    const mg = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).midground;
+    // The floating campus has its own parallax skyline and open space below the decks.
+    if (mg.landmarkStyle === 'celestial') return;
     const isVolcanic = mg.landmarkStyle === 'volcanic';
     const isTimber = mg.landmarkStyle === 'timber';
     const isGlacier = mg.landmarkStyle === 'glacier';
@@ -292,20 +312,20 @@ export class MidgroundView {
         const raw = Math.sin(sx * 0.0031 + 0.4) * 1.1 + Math.cos(sx * 0.0079) * 0.65;
         const stepped = Math.round(raw * 2.1) / 2.1;
         const tooth = Math.abs(((sx * 0.0042) % 2) - 1) * 0.65;
-        return -0.55 + stepped + tooth + bluff - ridgeDrop * 1.5;
+        return -2.7 + stepped + tooth + bluff - ridgeDrop * 2.4 - 4.7 * (1 - THREE.MathUtils.smoothstep(sx, 500, 1900));
       }
       if (isTimber) {
         // Broad terraced granite bluffs & notched river gorges for Pacific Northwest timber highlands
         const plateau = Math.tanh(Math.sin(sx * 0.0024 + 0.8) * 1.9) * 1.15;
         const notch = -Math.pow(Math.max(0, Math.sin(sx * 0.0046 + 1.2)), 4) * 1.1;
         const crag = Math.cos(sx * 0.0092) * 0.34;
-        return -0.45 + plateau + notch + crag + bluff - ridgeDrop * 1.55;
+        return -1.52 + plateau + notch + crag + bluff - ridgeDrop * 1.55;
       }
       if (isGlacier) {
         // Sharp faceted glacial arêtes & crystalline snow cornices (zero soft rolling pastures!)
         const triA = (Math.abs((((sx * 0.0026) % 2) + 2) % 2 - 1) - 0.5) * 2.15;
         const triB = (Math.abs((((sx * 0.0063 + 0.7) % 2) + 2) % 2 - 1) - 0.5) * 1.05;
-        return -0.5 + triA + triB + bluff - ridgeDrop * 1.55;
+        return -2.05 + triA + triB + bluff - ridgeDrop * 1.55;
       }
       return -0.65 + Math.sin(sx * 0.0029 + 0.5) * 0.72 + Math.cos(sx * 0.0067) * 0.35 + bluff - ridgeDrop * 1.65;
     };
@@ -314,17 +334,17 @@ export class MidgroundView {
       if (isVolcanic) {
         const raw = Math.sin(sx * 0.0024 + 1.6) * 1.45 + Math.cos(sx * 0.0061 + 0.3) * 0.85;
         const jagged = Math.round(raw * 1.8) / 1.8;
-        return -1.45 + jagged - ridgeDrop * 2.0;
+        return -4 + jagged - ridgeDrop * 3 - 6 * (1 - THREE.MathUtils.smoothstep(sx, 500, 1900));
       }
       if (isTimber) {
         const massif = Math.tanh(Math.sin(sx * 0.0019 + 2.1) * 2.1) * 1.48;
         const shoulder = Math.cos(sx * 0.0056 + 0.4) * 0.62;
-        return -1.55 + massif + shoulder - ridgeDrop * 2.05;
+        return -2.28 + massif + shoulder - ridgeDrop * 2.05;
       }
       if (isGlacier) {
         const hornA = (Math.abs((((sx * 0.0021 + 0.4) % 2) + 2) % 2 - 1) - 0.5) * 2.95;
         const hornB = (Math.abs((((sx * 0.0052 + 1.3) % 2) + 2) % 2 - 1) - 0.5) * 1.25;
-        return -1.45 + hornA + hornB - ridgeDrop * 2.05;
+        return -2.83 + hornA + hornB - ridgeDrop * 2.05;
       }
       return -1.85 + Math.sin(sx * 0.0022 + 1.8) * 1.05 + Math.cos(sx * 0.0051 + 0.3) * 0.5 - ridgeDrop * 2.2;
     };
@@ -376,7 +396,6 @@ export class MidgroundView {
     const cabanaBodyGeo = new THREE.BoxGeometry(1.35, 0.72, 0.92);
     const cabanaRoofGeo = new THREE.ConeGeometry(1.12, 0.62, 4);
     const emberDotGeo = new THREE.OctahedronGeometry(0.28, 0);
-    const aFrameGeo = new THREE.ConeGeometry(1.05, 1.9, 4);
     const graniteSlabGeo = new THREE.CylinderGeometry(0.42, 0.98, 2.0, 6);
     const mapleCanopyGeo = new THREE.DodecahedronGeometry(0.68, 0);
     const iceFinGeo = new THREE.ConeGeometry(0.46, 2.35, 4);
@@ -401,6 +420,26 @@ export class MidgroundView {
     const glacierIceDeepMat = this.mgMat(0x498cb0);
     const chaletWallMat = this.mgMat(0x5e4d4e);
     const skiPoleRedMat = this.mgMat(0xc45858);
+
+    if (isTimber) {
+      // A continuous fir line breaks up the straight edges of the extruded ridge.
+      // Keep its seed independent from the cabins and cable car.
+      const grove = seededRng(823);
+      const needles = this.mgMat(0x234758, { pull: 0.53 });
+      for (let sx = minDomain - 500; sx < biomes.ridgeX; sx += 21 + grove() * 23) {
+        if (waterfallX !== undefined && Math.abs(sx - waterfallX) < 115) continue;
+        const y = terrainAt(sx) + nearHeight(sx) - 0.55;
+        const h = (1.1 + grove() ** 2 * 2.2) * (0.9 + Math.sin(sx * 0.014) * 0.27);
+        const z = -22.8 + grove() * 0.9;
+        for (let tier = 0; tier < 3; tier++) {
+          const fir = new THREE.Mesh(coneBot, needles);
+          const w = h * (0.33 - tier * 0.065);
+          fir.scale.set(w, h * 0.42, w);
+          fir.position.set(toX(sx), y + h * (0.2 + 0.24 * tier), z);
+          decor.add(fir);
+        }
+      }
+    }
 
     // Keep Sunny's calm midground rhythm so silhouettes never crowd the playable slope lip.
     const stepMin = 112;
@@ -519,33 +558,24 @@ export class MidgroundView {
         cluster.position.set(toX(sx), y - r() * 0.2, z);
         decor.add(cluster);
       } else if (isGlacier) {
-        // Grand Alpine Ski Resort & Crystalline Glacier: warm-lit snow-roofed A-frame ski chalets,
-        // snow-mantled polar spruces, faceted turquoise serac ice-fin clusters & ski-piste markers!
         const pick = r();
         const cluster = new THREE.Group();
         const s = 0.95 + r() * 0.68;
         if (b !== 'ridge' && pick < 0.2) {
-          // High-contrast alpine A-frame ski chalet: rich cedar-timber gable facade, dark timber eave trim,
-          // pitched snow roof cap, and warm golden glowing windows that pop sharply against the snow!
-          const snowRoof = new THREE.Mesh(aFrameGeo, snowCapMat);
-          snowRoof.scale.set(1.2, 1.12, 0.95);
-          snowRoof.rotation.y = Math.PI / 4;
-          snowRoof.position.set(0, 1.24, -0.06);
-          const eaveTrim = new THREE.Mesh(aFrameGeo, timberRoofMat);
-          eaveTrim.scale.set(1.12, 1.06, 0.9);
-          eaveTrim.rotation.y = Math.PI / 4;
-          eaveTrim.position.set(0, 1.14, 0.02);
-          const gableFace = new THREE.Mesh(aFrameGeo, chaletWallMat);
-          gableFace.scale.set(0.95, 0.96, 0.88);
-          gableFace.rotation.y = Math.PI / 4;
-          gableFace.position.set(0, 1.04, 0.14);
-          const win = new THREE.Mesh(emberDotGeo, warmWinMat);
-          win.scale.set(1.15, 0.88, 0.45);
-          win.position.set(0, 0.68, 0.66);
-          const upperWin = new THREE.Mesh(emberDotGeo, warmWinMat);
-          upperWin.scale.set(0.68, 0.62, 0.4);
-          upperWin.position.set(0, 1.28, 0.44);
-          cluster.add(snowRoof, eaveTrim, gableFace, win, upperWin);
+          const walls = new THREE.Mesh(cabanaBodyGeo, chaletWallMat);
+          walls.scale.set(1.5, 1.8, 1.35);
+          walls.position.y = 0.63;
+          const roof = new THREE.Mesh(cabanaRoofGeo, snowCapMat);
+          roof.rotation.y = Math.PI / 4;
+          roof.scale.set(1.65, 1.45, 1.15);
+          roof.position.y = 1.68;
+          cluster.add(walls, roof);
+          for (const x of [-0.68, -0.24, 0.24, 0.68]) {
+            const win = new THREE.Mesh(cabanaBodyGeo, warmWinMat);
+            win.scale.set(0.18, 0.47, 0.08);
+            win.position.set(x, 0.95, 0.65);
+            cluster.add(win);
+          }
         } else if (b === 'ridge' || (b === 'alpine' && pick > 0.46)) {
           // Sharp jagged leaning crystalline turquoise glacial serac ice-fins (zero flat mushroom caps!)
           for (const [ox, hMul, rMul, tilt, mat] of [
@@ -571,14 +601,14 @@ export class MidgroundView {
             const c1 = new THREE.Mesh(coneBot, spruceMat);
             c1.position.y = 0.92;
             const s1 = new THREE.Mesh(coneBot, snowCapMat);
-            s1.scale.set(0.88, 0.46, 0.88);
+            s1.scale.set(0.66, 0.42, 0.66);
             s1.position.y = 1.22;
             const c2 = new THREE.Mesh(coneMid, spruceMat);
             c2.position.y = 1.56;
             const s2 = new THREE.Mesh(coneMid, snowCapMat);
-            s2.scale.set(0.86, 0.48, 0.86);
+            s2.scale.set(0.64, 0.4, 0.64);
             s2.position.y = 1.84;
-            const c3 = new THREE.Mesh(coneTop, snowCapMat);
+            const c3 = new THREE.Mesh(coneTop, spruceMat);
             c3.position.y = 2.18;
             tree.add(tr, c1, s1, c2, s2, c3);
             const ts = 0.82 + r() * 0.58;
@@ -880,7 +910,6 @@ export class MidgroundView {
     cabanaBodyGeo.dispose();
     cabanaRoofGeo.dispose();
     emberDotGeo.dispose();
-    aFrameGeo.dispose();
     graniteSlabGeo.dispose();
     mapleCanopyGeo.dispose();
     iceFinGeo.dispose();

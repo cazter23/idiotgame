@@ -401,7 +401,7 @@ function paintGlacierMeadow(random: () => number): THREE.CanvasTexture {
 
   // Compacted snowpack wave strata.
   for (let i = 0; i < 4; i++) {
-    c.fillStyle = ['#e8f8ff44', '#74c2e038', '#ffffff34', '#3b7ca63a'][i];
+    c.fillStyle = ['#e8f8ff24', '#74c2e038', '#ffffff18', '#3b7ca624'][i];
     c.beginPath();
     for (const side of [0, 1]) {
       for (let j = 0; j <= 56; j++) {
@@ -417,7 +417,7 @@ function paintGlacierMeadow(random: () => number): THREE.CanvasTexture {
   }
 
   // Embedded faceted blue glacier cobbles.
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 82; i++) {
     const radius = 3 + random() ** 3.2 * 20;
     const x = random() * TEX_W;
     const y = 34 + random() ** 1.45 * 380;
@@ -484,7 +484,7 @@ function paintGlacierAlpine(random: () => number): THREE.CanvasTexture {
   }
 
   // Faceted translucent ice blocks.
-  for (let i = 0; i < 240; i++) {
+  for (let i = 0; i < 65; i++) {
     const r = 7 + random() ** 2.2 * 24;
     const x = random() * TEX_W;
     const y = 26 + random() ** 1.35 * 385;
@@ -520,7 +520,7 @@ function paintGlacierAlpine(random: () => number): THREE.CanvasTexture {
   // Diagonal crystalline ice fractures.
   c.lineCap = 'round';
   c.lineJoin = 'round';
-  for (let i = 0; i < 26; i++) {
+  for (let i = 0; i < 7; i++) {
     const x0 = random() * TEX_W;
     const y0 = 26 + random() * 320;
     const segs = 5 + Math.floor(random() * 4);
@@ -588,7 +588,7 @@ function paintGlacierRidge(random: () => number): THREE.CanvasTexture {
   }
 
   // Shimmering white frost lenses.
-  for (let i = 0; i < 54; i++) {
+  for (let i = 0; i < 20; i++) {
     const x = random() * TEX_W;
     const y = 30 + random() * 345;
     const w = 12 + random() * 26;
@@ -651,7 +651,7 @@ function paintVolcanicMeadow(random: () => number): THREE.CanvasTexture {
   }
 
   // Porous dark volcanic lava stones.
-  for (let i = 0; i < 380; i++) {
+  for (let i = 0; i < 148; i++) {
     const r = 2.5 + random() ** 3.2 * 22;
     const x = random() * TEX_W;
     const y = 38 + random() ** 1.45 * 380;
@@ -687,7 +687,7 @@ function paintVolcanicMeadow(random: () => number): THREE.CanvasTexture {
 
   // Tangled tropical jungle roots hanging beneath the emerald turf.
   c.lineCap = 'round';
-  for (let x = 18; x < TEX_W; x += 48 + random() * 98) {
+  for (let x = 18; x < TEX_W; x += 98 + random() * 158) {
     const h = 48 + random() * 72;
     for (const ox of OFFSETS) {
       if (x + ox < -48 || x + ox > TEX_W + 48) continue;
@@ -723,7 +723,7 @@ function paintVolcanicAlpine(random: () => number): THREE.CanvasTexture {
   c.fillRect(0, 0, TEX_W, TEX_H);
 
   // Stacked vertical basalt columns tiled seamlessly across TEX_W.
-  const cols = 48;
+  const cols = 32;
   const colW = TEX_W / cols;
   for (let i = 0; i < cols; i++) {
     const x = i * colW;
@@ -968,6 +968,147 @@ function getCliffTextures(cliffStyle: CliffStyle, random: () => number): CliffTr
         alpineTex: paintMarble(seededRng(seed + 42), '#e6ecffaa', '#8fd8ff55'),
         ridgeTex: paintMarble(seededRng(seed + 43), '#fff4d4aa', '#ffd85966'),
       };
+    } else if (cliffStyle === 'grid') {
+      const paintGrid = () => {
+        const { canvas, c } = makeCanvas();
+        const g = c.createLinearGradient(0, 0, 0, TEX_H);
+        g.addColorStop(0, '#0c1628cc');
+        g.addColorStop(0.7, '#080f1eaa');
+        g.addColorStop(1, '#080f1e00');
+        c.fillStyle = g;
+        c.fillRect(0, 0, TEX_W, TEX_H);
+        c.strokeStyle = 'rgba(130, 235, 255, 0.36)';
+        c.lineWidth = 2;
+        for (let x = 0; x <= TEX_W; x += 48) {
+          c.beginPath(); c.moveTo(x, 0); c.lineTo(x, TEX_H * 0.85); c.stroke();
+        }
+        for (let y = 0; y <= TEX_H * 0.85; y += 48) {
+          c.beginPath(); c.moveTo(0, y); c.lineTo(TEX_W, y); c.stroke();
+        }
+        c.strokeStyle = 'rgba(255, 255, 255, 0.55)';
+        c.lineWidth = 3;
+        c.beginPath(); c.moveTo(0, 6); c.lineTo(TEX_W, 6); c.stroke();
+        return toTex(canvas);
+      };
+      const t = paintGrid();
+      cached = { meadowTex: t, alpineTex: t, ridgeTex: t };
+    } else if (cliffStyle === 'crystal') {
+      const paintCrystal = (rnd: () => number) => {
+        const { canvas, c } = makeCanvas();
+        const g = c.createLinearGradient(0, 0, 0, TEX_H);
+        g.addColorStop(0, '#ffffff44');
+        g.addColorStop(0.65, '#3b2e6633');
+        g.addColorStop(1, '#1a123000');
+        c.fillStyle = g;
+        c.fillRect(0, 0, TEX_W, TEX_H);
+        for (let i = 0; i < 95; i++) {
+          const cx = rnd() * TEX_W;
+          const cy = 20 + rnd() * 340;
+          const r = 24 + rnd() * 54;
+          const sides = 4 + Math.floor(rnd() * 3);
+          const bright = rnd() > 0.45;
+          for (const ox of OFFSETS) {
+            if (cx + ox < -r || cx + ox > TEX_W + r) continue;
+            c.beginPath();
+            for (let s = 0; s < sides; s++) {
+              const ang = (s / sides) * Math.PI * 2 + (i % 5) * 0.2;
+              const px = cx + ox + Math.cos(ang) * r;
+              const py = cy + Math.sin(ang) * r * 0.72;
+              if (s === 0) c.moveTo(px, py);
+              else c.lineTo(px, py);
+            }
+            c.closePath();
+            c.fillStyle = bright ? 'rgba(255, 255, 255, 0.26)' : 'rgba(24, 18, 46, 0.28)';
+            c.fill();
+            c.strokeStyle = 'rgba(255, 255, 255, 0.48)';
+            c.lineWidth = 1.6;
+            c.stroke();
+          }
+        }
+        return toTex(canvas);
+      };
+      const t = paintCrystal(seededRng(seed + 51));
+      cached = { meadowTex: t, alpineTex: t, ridgeTex: t };
+    } else if (cliffStyle === 'brick') {
+      const paintBrick = (rnd: () => number) => {
+        const { canvas, c } = makeCanvas();
+        const g = c.createLinearGradient(0, 0, 0, TEX_H);
+        g.addColorStop(0, '#1e192444');
+        g.addColorStop(0.75, '#1e192433');
+        g.addColorStop(1, '#1e192400');
+        c.fillStyle = g;
+        c.fillRect(0, 0, TEX_W, TEX_H);
+        const rowH = 38;
+        const brickW = 96;
+        for (let row = 0; row < 11; row++) {
+          const y = 8 + row * rowH;
+          const off = (row % 2) * (brickW / 2);
+          for (let x = -brickW; x < TEX_W + brickW; x += brickW) {
+            const shade = rnd() > 0.5 ? 'rgba(255, 252, 240, 0.2)' : 'rgba(22, 18, 28, 0.22)';
+            c.fillStyle = shade;
+            c.fillRect(x + off + 3, y + 3, brickW - 6, rowH - 6);
+            c.strokeStyle = 'rgba(24, 20, 30, 0.42)';
+            c.lineWidth = 2.5;
+            c.strokeRect(x + off + 2, y + 2, brickW - 4, rowH - 4);
+          }
+        }
+        return toTex(canvas);
+      };
+      const t = paintBrick(seededRng(seed + 61));
+      cached = { meadowTex: t, alpineTex: t, ridgeTex: t };
+    } else if (cliffStyle === 'paper') {
+      const paintPaper = (rnd: () => number) => {
+        const { canvas, c } = makeCanvas();
+        c.strokeStyle = 'rgba(28, 24, 20, 0.24)';
+        c.lineWidth = 1.6;
+        for (let x = -TEX_H; x < TEX_W + TEX_H; x += 22) {
+          c.beginPath();
+          c.moveTo(x, 0);
+          c.lineTo(x + 140, TEX_H * 0.85);
+          c.stroke();
+        }
+        c.strokeStyle = 'rgba(28, 24, 20, 0.14)';
+        for (let i = 0; i < 65; i++) {
+          const x = rnd() * TEX_W;
+          const y = 16 + rnd() * 340;
+          const len = 30 + rnd() * 70;
+          c.beginPath();
+          c.moveTo(x, y);
+          c.lineTo(x + len, y + (rnd() - 0.5) * 18);
+          c.stroke();
+        }
+        return toTex(canvas);
+      };
+      const t = paintPaper(seededRng(seed + 71));
+      cached = { meadowTex: t, alpineTex: t, ridgeTex: t };
+    } else if (cliffStyle === 'striped') {
+      const paintStriped = () => {
+        const { canvas, c } = makeCanvas();
+        const bands = 9;
+        for (let b = 0; b < bands; b++) {
+          const yBase = 16 + b * 44;
+          c.fillStyle = b % 2 === 0 ? 'rgba(255, 255, 255, 0.28)' : 'rgba(28, 18, 40, 0.18)';
+          c.beginPath();
+          for (let j = 0; j <= 64; j++) {
+            const x = (j / 64) * TEX_W;
+            const p = (x * Math.PI * 2) / TEX_W;
+            const y = yBase + Math.sin(p * 3 + b * 0.7) * 14;
+            if (j === 0) c.moveTo(x, y);
+            else c.lineTo(x, y);
+          }
+          for (let j = 64; j >= 0; j--) {
+            const x = (j / 64) * TEX_W;
+            const p = (x * Math.PI * 2) / TEX_W;
+            const y = yBase + 22 + Math.sin(p * 3 + b * 0.7) * 14;
+            c.lineTo(x, y);
+          }
+          c.closePath();
+          c.fill();
+        }
+        return toTex(canvas);
+      };
+      const t = paintStriped();
+      cached = { meadowTex: t, alpineTex: t, ridgeTex: t };
     } else {
       cached = {
         meadowTex: paintMeadow(seededRng(seed + 1)),

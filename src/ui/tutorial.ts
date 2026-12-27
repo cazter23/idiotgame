@@ -67,6 +67,7 @@ export class TutorialOverlay {
   }
 
   reset(sim: Sim, keepDismissed = false, opts?: TutorialResetOptions) {
+    this.root.classList.toggle('is-audacity', !!sim.level.audacity);
     this.state.reset(sim, keepDismissed, opts);
     this.hide();
   }

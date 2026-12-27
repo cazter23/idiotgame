@@ -21,7 +21,7 @@ export type ChomperState = 'idle' | 'windup' | 'reeling' | 'snap' | 'chewing' | 
 export class ChomperPlant implements Hazard {
   readonly kind = 'chomper';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh free snack!!';
+  readonly lureText: string;
   get lureRadius() {
     return CHOMPER.lureRadius;
   }
@@ -47,6 +47,7 @@ export class ChomperPlant implements Hazard {
     private ctx: Ctx,
     readonly def: ChomperDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh free snack!!';
     this.facing = def.facing ?? -1;
   }
 

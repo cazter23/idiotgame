@@ -27,6 +27,11 @@ import './hud.css';
 /** HTML overlay: Faith meter, stats, messages, Gary's speech bubble, tutorial memos, and the death card. */
 export class Hud {
   private root: HTMLElement;
+  private readonly host: HTMLElement;
+  private readonly cinemascopeTop: HTMLElement;
+  private readonly cinemascopeBottom: HTMLElement;
+  private readonly cinemascopeSkip: HTMLButtonElement;
+  private cinemascopeActive = false;
   private faithFill: HTMLElement;
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
@@ -96,8 +101,24 @@ export class Hud {
     parent: HTMLElement,
     private readonly onCitationStamp: () => void = () => {},
     private readonly onOpenRequisition: () => void = () => {},
+    private readonly onSkipFinale: () => void = () => {},
   ) {
+    this.host = parent;
     this.root = el('div', 'hud', parent);
+    this.cinemascopeTop = el('div', 'cinemascope-bar is-top', this.root);
+    this.cinemascopeTop.setAttribute('aria-hidden', 'true');
+    this.cinemascopeBottom = el('div', 'cinemascope-bar is-bottom', this.root);
+    this.cinemascopeBottom.setAttribute('aria-hidden', 'true');
+    this.cinemascopeSkip = document.createElement('button');
+    this.cinemascopeSkip.type = 'button';
+    this.cinemascopeSkip.className = 'cinemascope-skip';
+    this.cinemascopeSkip.hidden = true;
+    this.cinemascopeSkip.innerHTML = '<kbd>Space</kbd> / <kbd>Click</kbd> Skip';
+    this.cinemascopeSkip.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.onSkipFinale();
+    });
+    this.root.appendChild(this.cinemascopeSkip);
     this.resortRim = el('div', 'resort-rim', this.root);
     this.resortRim.setAttribute('aria-hidden', 'true');
     this.citationLayer = el('div', 'citation-toast-layer', this.root);
@@ -310,7 +331,17 @@ export class Hud {
     }, 3600);
   }
 
+  /** Toggle Mt. Audacity's 9% cinemascope letterbox bars, HUD fade, and Skip hint. */
+  setCinemascope(active: boolean) {
+    if (this.cinemascopeActive === active) return;
+    this.cinemascopeActive = active;
+    this.root.classList.toggle('is-cinemascope', active);
+    this.host.classList.toggle('is-cinemascope', active);
+    this.cinemascopeSkip.hidden = !active;
+  }
+
   reset(sim?: Sim, keepTutorialDismissed = false, tutorialOpts?: TutorialResetOptions) {
+    this.setCinemascope(false);
     this.card.classList.remove('show');
     this.cardHint.hidden = true;
     this.msg.classList.remove('show');
@@ -597,12 +628,17 @@ export class Hud {
     this.faith.classList.toggle('low', sim.powers.energy < minCost);
     if (!this.controls.hidden) {
       if (Array.isArray(sim.loadout)) this.setLoadout(sim.loadout);
+      const form27B = sim.audacity?.auditor.form27B;
+      const form27BActive = Boolean(form27B && sim.now < form27B.until);
       for (const power of this.loadoutPowers) {
         const slot = this.powerSlots.get(power.kind);
         if (!slot) continue;
-        const suspUntil = typeof sim.powers.suspendedUntil === 'function' ? sim.powers.suspendedUntil(power.kind) : 0;
+        const isForm27B = form27BActive && form27B!.kind === power.kind;
+        const powerSuspUntil = typeof sim.powers.suspendedUntil === 'function' ? sim.powers.suspendedUntil(power.kind) : 0;
+        const suspUntil = isForm27B ? Math.max(form27B!.until, powerSuspUntil) : powerSuspUntil;
         const suspended = suspUntil > sim.now;
         slot.classList.toggle('is-suspended', suspended);
+        slot.classList.toggle('is-form27b', isForm27B || suspended);
         slot.classList.toggle('is-depleted', !suspended && sim.powers.energy < effectiveCost(power.cost()));
         if (suspended) {
           slot.dataset.suspendLabel = `27B · ${Math.ceil((suspUntil - sim.now) / 1000)}s`;
@@ -611,6 +647,7 @@ export class Hud {
         }
       }
     }
+    this.setCinemascope(Boolean(sim.won && sim.audacity));
     const desk = sim.audacity?.deskInRange ?? null;
     if (desk) {
       const label = `⚡ ${desk.label} [E]`;

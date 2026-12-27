@@ -1,5 +1,10 @@
 import * as THREE from 'three';
-import type { LevelVisualTheme } from '../sim/level';
+import type {
+  CustomFoliageStyle,
+  CustomSkyFx,
+  CustomWeatherKind,
+  LevelVisualTheme,
+} from '../sim/custom-theme-contract';
 import type { BiomePalette } from './biomes';
 
 export interface AtmoStop {
@@ -25,14 +30,34 @@ export interface AtmoStop {
   readonly danger: number;
 }
 
-export type PanoramaStyle = 'sunny' | 'autumn' | 'glacier' | 'volcanic' | 'desert' | 'celestial';
-export type CliffStyle = 'alpine' | 'glacier' | 'volcanic' | 'desert' | 'celestial';
+export type PanoramaStyle =
+  | 'sunny'
+  | 'autumn'
+  | 'glacier'
+  | 'volcanic'
+  | 'desert'
+  | 'celestial'
+  | 'minimal'
+  | 'none'
+  | 'city'
+  | 'monoliths';
+export type CliffStyle =
+  | 'alpine'
+  | 'glacier'
+  | 'volcanic'
+  | 'desert'
+  | 'celestial'
+  | 'grid'
+  | 'crystal'
+  | 'brick'
+  | 'paper'
+  | 'striped';
 export type ExclusiveBackdrop = 'none' | 'autumn' | 'glacier' | 'volcanic' | 'desert' | 'celestial';
 export type WildlifeKind = 'butterflies' | 'fireflies' | 'none';
 export type SummitSpectacle = 'petals' | 'lightning' | 'aurora' | 'volcano' | 'solar' | 'grandFinale';
-export type BaseCampStyle = 'meadow' | 'ranger' | 'lodge' | 'cabana' | 'oasis' | 'celestial';
-export type LandmarkStyle = 'alpine' | 'timber' | 'glacier' | 'volcanic' | 'desert';
-export type SummitCrownStyle = 'snowy' | 'volcanic' | 'desert' | 'celestial';
+export type BaseCampStyle = 'meadow' | 'ranger' | 'lodge' | 'cabana' | 'oasis' | 'celestial' | 'none';
+export type LandmarkStyle = 'alpine' | 'timber' | 'glacier' | 'volcanic' | 'desert' | 'celestial';
+export type SummitCrownStyle = 'snowy' | 'volcanic' | 'desert' | 'celestial' | 'none';
 
 export interface TerrainPalettes {
   readonly cliffStyle: CliffStyle;
@@ -129,7 +154,7 @@ export interface ThemeProfile {
   /** Midground accents (midground.ts) */
   readonly midground: {
     readonly waterfallKind: 'water' | 'lava';
-    readonly treeStyle: 'pine' | 'palm' | 'butte';
+    readonly treeStyle: 'pine' | 'palm' | 'butte' | 'none';
     readonly landmarkStyle: LandmarkStyle;
     readonly waterfallTint: number;
     readonly snowRoof: boolean;
@@ -144,7 +169,7 @@ export interface ThemeProfile {
   };
   /** Ambient particle/wildlife palette (ambient.ts, fx.ts) */
   readonly ambient: {
-    readonly particleKind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes';
+    readonly particleKind: CustomWeatherKind;
     readonly windStreakTint: number;
     readonly wildlifeKind: WildlifeKind;
     readonly birdBaseColor: number;
@@ -153,6 +178,12 @@ export interface ThemeProfile {
     readonly driftRidgeColor: number;
     readonly foliageBurstColors: readonly number[];
   };
+  /** Optional decoupled custom-level overrides synthesized by custom-theme.ts */
+  readonly skyFx?: CustomSkyFx;
+  readonly fogDensity?: number;
+  readonly foliageStyle?: CustomFoliageStyle;
+  readonly foliageDensity?: number;
+  readonly panoramaTint?: number;
 }
 
 // Lights stay close to white and fairly bright so Gary, the hazards and the ink outlines keep their contrast;
@@ -279,10 +310,10 @@ const AUTUMN_STORM_STOPS: readonly AtmoStop[] = [
   {
     // Act 1: moody slate-teal & toasted amber autumn highlands (immediately distinct from Sunny Foothills' blue morning!).
     p: 0.05,
-    skyTop: 0x354d75,
-    skyMid: 0xc97b62,
-    skyHorizon: 0xffd29e,
-    fog: 0xc7a39b,
+    skyTop: 0x276887,
+    skyMid: 0xf2a45e,
+    skyHorizon: 0xffe3ac,
+    fog: 0xffc89b,
     hemiSky: 0xffe2c4,
     hemiGround: 0x5c5370,
     hemiIntensity: 1.42,
@@ -298,10 +329,10 @@ const AUTUMN_STORM_STOPS: readonly AtmoStop[] = [
   {
     // Act 2: bruised copper-violet dusk gathering across the timber gorges and log flume.
     p: 0.4,
-    skyTop: 0x352a6b,
-    skyMid: 0x9e547d,
-    skyHorizon: 0xffa682,
-    fog: 0xa184a8,
+    skyTop: 0x355584,
+    skyMid: 0xe58a69,
+    skyHorizon: 0xffd29b,
+    fog: 0xf8bea2,
     hemiSky: 0xead6f0,
     hemiGround: 0x4f4466,
     hemiIntensity: 1.4,
@@ -317,10 +348,10 @@ const AUTUMN_STORM_STOPS: readonly AtmoStop[] = [
   {
     // Act 3: deep electric storm-indigo twilight with crisp storm-lit cloud rims.
     p: 0.72,
-    skyTop: 0x1d1747,
-    skyMid: 0x543c8f,
+    skyTop: 0x212656,
+    skyMid: 0x5868a4,
     skyHorizon: 0xe39698,
-    fog: 0x766aa0,
+    fog: 0x9994bf,
     hemiSky: 0xd6dfff,
     hemiGround: 0x403c62,
     hemiIntensity: 1.42,
@@ -336,10 +367,10 @@ const AUTUMN_STORM_STOPS: readonly AtmoStop[] = [
   {
     // Hold electric twilight right up to the final spire before breaking open at the summit.
     p: 0.89,
-    skyTop: 0x20194c,
-    skyMid: 0x5c4196,
+    skyTop: 0x161e48,
+    skyMid: 0x505d96,
     skyHorizon: 0xeb9892,
-    fog: 0x8272a6,
+    fog: 0x9391bc,
     hemiSky: 0xdce2ff,
     hemiGround: 0x463f66,
     hemiIntensity: 1.4,
@@ -355,10 +386,10 @@ const AUTUMN_STORM_STOPS: readonly AtmoStop[] = [
   {
     // Summit: dramatic break in the storm clouds opening onto a blazing gold-coral horizon around the sun.
     p: 1.0,
-    skyTop: 0x433b86,
-    skyMid: 0xf48a72,
+    skyTop: 0x885384,
+    skyMid: 0xff9252,
     skyHorizon: 0xffd578,
-    fog: 0xd6a6a0,
+    fog: 0xffc28c,
     hemiSky: 0xffe8d2,
     hemiGround: 0x5e4a5a,
     hemiIntensity: 1.38,
@@ -378,14 +409,14 @@ const GLACIER_AURORA_STOPS: readonly AtmoStop[] = [
   {
     // Act 1: crisp polar daylight over snow-covered ski slopes.
     p: 0.05,
-    skyTop: 0x265f96,
-    skyMid: 0x6ec3de,
-    skyHorizon: 0xdff7fa,
-    fog: 0xb7e4ee,
+    skyTop: 0x21558d,
+    skyMid: 0x72b9de,
+    skyHorizon: 0xffe7ce,
+    fog: 0xb4cee4,
     hemiSky: 0xe6f8ff,
     hemiGround: 0x4b647d,
     hemiIntensity: 1.46,
-    light: 0xf4f9ff,
+    light: 0xfff0d9,
     lightIntensity: 2.45,
     lightFrom: [-11, 21, 18],
     cloud: 0xf7fcff,
@@ -398,9 +429,9 @@ const GLACIER_AURORA_STOPS: readonly AtmoStop[] = [
     // Act 2: steaming turquoise thermal crevasse under cooling arctic skies.
     p: 0.42,
     skyTop: 0x1e4473,
-    skyMid: 0x4599b5,
+    skyMid: 0x4788b8,
     skyHorizon: 0xbceef0,
-    fog: 0x8dc9d6,
+    fog: 0x94bed6,
     hemiSky: 0xd8f6ff,
     hemiGround: 0x3b5870,
     hemiIntensity: 1.42,
@@ -417,9 +448,9 @@ const GLACIER_AURORA_STOPS: readonly AtmoStop[] = [
     // Act 3: deep indigo polar twilight beneath shimmering emerald-violet aurora curtains.
     p: 0.72,
     skyTop: 0x1b2754,
-    skyMid: 0x2d587c,
+    skyMid: 0x253a70,
     skyHorizon: 0x7fd1c7,
-    fog: 0x5d90a8,
+    fog: 0x496892,
     hemiSky: 0xc8f4f0,
     hemiGround: 0x324066,
     hemiIntensity: 1.44,
@@ -436,9 +467,9 @@ const GLACIER_AURORA_STOPS: readonly AtmoStop[] = [
     // Hold aurora twilight right up to the final spire before opening to rose-gold alpenglow.
     p: 0.89,
     skyTop: 0x1b2754,
-    skyMid: 0x365b82,
+    skyMid: 0x354375,
     skyHorizon: 0x95d4ce,
-    fog: 0x6a96ae,
+    fog: 0x5c7192,
     hemiSky: 0xd4f4f2,
     hemiGround: 0x3a436b,
     hemiIntensity: 1.42,
@@ -519,50 +550,58 @@ const VOLCANIC_JUNGLE_STOPS: readonly AtmoStop[] = [
   {
     // Act 1: deep tropical lagoon teal sky + humid golden-coral coastal horizon (distinct from Sunny morning!).
     p: 0.05,
-    skyTop: 0x0f5a78,
-    skyMid: 0x269e9e,
-    skyHorizon: 0xffce84,
-    fog: 0x6ea89c,
+    skyTop: 0x087fae,
+    skyMid: 0x44c7df,
+    skyHorizon: 0xfff5cf,
+    fog: 0x82cacc,
     hemiSky: 0xdffcf5,
     hemiGround: 0x524638,
     hemiIntensity: 1.46,
     light: 0xffe8b8,
     lightIntensity: 2.5,
     lightFrom: [-10, 22, 18],
-    cloud: 0xffe2be,
-    cloudGlow: 0x8a5e5a,
+    cloud: 0xfff6e8,
+    cloudGlow: 0xa1dae2,
     sunCore: 0xffe05a,
     sunGlow: 0xfff0a0,
     danger: 0xff2f45,
   },
   {
-    // Act 2: steaming caldera spa rim — smoky twilight plum sky above, molten amber-coral horizon below!
-    p: 0.34,
-    skyTop: 0x28193d,
-    skyMid: 0x7e3046,
-    skyHorizon: 0xff7c34,
-    fog: 0x7d424e,
+    // Humid green light through the canopy before sunset at the baths.
+    p: 0.21,
+    skyTop: 0x246c95, skyMid: 0x63b7b0, skyHorizon: 0xffda97, fog: 0x74afa2,
+    hemiSky: 0xe1fff0, hemiGround: 0x385445, hemiIntensity: 1.45,
+    light: 0xffeeb4, lightIntensity: 2.5, lightFrom: [-6, 20, 18],
+    cloud: 0xffe8ce, cloudGlow: 0x90b6ac, sunCore: 0xffe689, sunGlow: 0xffcd84, danger: 0xff2f45,
+  },
+  {
+    // Golden hour at the mineral baths.
+    p: 0.42,
+    skyTop: 0x68569c,
+    skyMid: 0xf09781,
+    skyHorizon: 0xffd681,
+    fog: 0xb37579,
     hemiSky: 0xffd8bc,
     hemiGround: 0x452b2c,
     hemiIntensity: 1.4,
     light: 0xffcb94,
     lightIntensity: 2.4,
     lightFrom: [-2, 18, 19],
-    cloud: 0x463248,
-    cloudGlow: 0xf26424,
+    cloud: 0xffcca0,
+    cloudGlow: 0xf58d62,
     sunCore: 0xffb23c,
     sunGlow: 0xffd278,
     danger: 0xff2b42,
   },
   {
     // Act 3: inside the molten caldera amphitheater — obsidian night violet lit from below by lava!
-    p: 0.68,
-    skyTop: 0x160f2b,
-    skyMid: 0x5e1e36,
-    skyHorizon: 0xff5c22,
-    fog: 0x5c2738,
+    p: 0.73,
+    skyTop: 0x24133d,
+    skyMid: 0x602d65,
+    skyHorizon: 0xff7040,
+    fog: 0x794161,
     hemiSky: 0xffc6b0,
-    hemiGround: 0x381e28,
+    hemiGround: 0x853039,
     hemiIntensity: 1.4,
     light: 0xffc098,
     lightIntensity: 2.38,
@@ -577,11 +616,11 @@ const VOLCANIC_JUNGLE_STOPS: readonly AtmoStop[] = [
     // Summit: blazing molten-gold caldera crown sun erupting above dark volcanic twilight.
     p: 1.0,
     skyTop: 0x20103a,
-    skyMid: 0xc23c30,
+    skyMid: 0xb64455,
     skyHorizon: 0xffbc42,
-    fog: 0x9e483e,
+    fog: 0xa45356,
     hemiSky: 0xffdcb2,
-    hemiGround: 0x4a2424,
+    hemiGround: 0x893c48,
     hemiIntensity: 1.44,
     light: 0xffd086,
     lightIntensity: 2.55,
@@ -596,15 +635,15 @@ const VOLCANIC_JUNGLE_STOPS: readonly AtmoStop[] = [
 
 const VOLCANIC_JUNGLE_TERRAIN: TerrainPalettes = {
   cliffStyle: 'volcanic',
-  grassA: [0x2ea86e, 0x5c5354, 0x38323e],
-  grassB: [0x1f855c, 0x494246, 0x2b2530],
+  grassA: [0x48bd78, 0x8ca999, 0x38323e],
+  grassB: [0x1c996b, 0x557975, 0x2b2530],
   stone: [0x786258, 0x4f484e, 0x36303c],
-  trailA: [0xb86f46, 0x6e5952, 0x4a3d46],
-  trailB: [0x9e5c38, 0x5c4a46, 0x3d323b],
+  trailA: [0xf5c479, 0xe6b780, 0x4a3d46],
+  trailB: [0xe6a361, 0xc48564, 0x3d323b],
   trailVerge: [0x3d9458, 0x7a503d, 0x663830],
-  rockTop: [0x8c563c, 0x4a4248, 0x302936],
-  rockDeep: [0x472d32, 0x2a232b, 0x1c1622],
-  lip: [0x35b86c, 0x8a523a, 0xd45b2c],
+  rockTop: [0x9b6247, 0x6d5361, 0x443551],
+  rockDeep: [0x472d32, 0x2a232b, 0x24192f],
+  lip: [0x35b86c, 0xfac993, 0xf48040],
 };
 
 export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
@@ -737,8 +776,8 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     scenery: {
       mossColor: 0x9c7b38,
       broadleafPalette: [0xd98e2b, 0xc8552a, 0xb5342b, 0xe0aa38],
-      pinePalette: [0x2d4b73, 0x34557e, 0x264166],
-      alpinePinePalette: [0x2d4b73, 0x34557e, 0x264166],
+      pinePalette: [0x185255, 0x236869, 0x203d49],
+      alpinePinePalette: [0x185255, 0x236869, 0x203d49],
       frostedPinePalette: [0x4c6e92, 0x5a7ba0, 0x6787aa],
       birchPalette: [0xe3a830, 0xd48328],
       birchDarkColor: 0xb86220,
@@ -773,9 +812,9 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
       landmarkStyle: 'timber',
       waterfallTint: 0x79b8d4,
       snowRoof: false,
-      nearTop: [0x6e4e5c, 0x4f4769, 0x60668c],
+      nearTop: [0x527877, 0x586080, 0x656b89],
       nearLow: [0x46354a, 0x353252, 0x43496e],
-      farTop: [0x7c5f78, 0x5c527a, 0x6e7399],
+      farTop: [0x799191, 0x917f94, 0x9091af],
       farLow: [0x534260, 0x403b60, 0x4f567d],
       meadowPineColor: 0xa85230,
       alpinePineColor: 0x2f4666,
@@ -823,7 +862,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     },
     panorama: {
       style: 'glacier',
-      flurryOpacity: (climb) => 0.52 + 0.4 * THREE.MathUtils.smoothstep(climb, 0.25, 0.78),
+      flurryOpacity: (climb) => 0.26 + 0.44 * THREE.MathUtils.smoothstep(climb, 0.25, 0.78),
       starBoost: (climb) => THREE.MathUtils.smoothstep(climb, 0.42, 0.82) * 0.72,
     },
     scenery: {
@@ -1303,8 +1342,8 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     },
     midground: {
       waterfallKind: 'water',
-      treeStyle: 'butte',
-      landmarkStyle: 'desert',
+      treeStyle: 'none',
+      landmarkStyle: 'celestial',
       waterfallTint: 0x9ce8ff,
       snowRoof: false,
       nearTop: [0xf2ece0, 0xd8dff2, 0xf7e4b0],
@@ -1332,3 +1371,5 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
 export function getTheme(theme?: LevelVisualTheme): ThemeProfile {
   return (theme ? THEMES[theme] : undefined) ?? THEMES.sunny;
 }
+
+export { resolveTheme } from './custom-theme';

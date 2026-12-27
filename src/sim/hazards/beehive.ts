@@ -25,7 +25,7 @@ export type BeehiveState = 'hanging' | 'poking' | 'swarm' | 'sabotage' | 'scatte
 export class Beehive implements Hazard {
   readonly kind = 'beehive';
   readonly id = nextHazardId();
-  readonly lureText = 'HONEY!!';
+  readonly lureText: string;
   get lureRadius() {
     return BEEHIVE.lureRadius;
   }
@@ -53,6 +53,7 @@ export class Beehive implements Hazard {
     private ctx: Ctx,
     readonly def: BeehiveDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'HONEY!!';
     this.swarmX = def.x;
     this.swarmY = this.hiveY;
   }

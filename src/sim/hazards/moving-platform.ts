@@ -43,6 +43,8 @@ export class MovingPlatform implements Hazard {
   frozen = false;
   /** True while actively lifting/carrying in 'weight' mode (used for subtle visual feedback). */
   active = false;
+  /** External toggle state flipped by linked custom triggerPads. */
+  private triggerActive = false;
 
   private pausedMs = 0;
   private linearT = 0;
@@ -123,6 +125,16 @@ export class MovingPlatform implements Hazard {
     return body === this.body;
   }
 
+  /** Toggle/activate this platform from a linked custom triggerPad. */
+  triggerToggle(): void {
+    this.triggerActive = !this.triggerActive;
+    if (this.trigger === 'weight') {
+      this.weightState = this.triggerActive ? 'going' : 'returning';
+    } else {
+      this.frozen = this.triggerActive;
+    }
+  }
+
   update(now: number): void {
     if (this.removed) return;
 
@@ -137,7 +149,7 @@ export class MovingPlatform implements Hazard {
       return Math.hypot(bubble.x - closestX, bubble.y - closestY) <= bubble.radius;
     });
 
-    if (frozenByChrono) {
+    if (frozenByChrono || (this.trigger === 'cycle' && this.triggerActive)) {
       this.frozen = true;
       this.pausedMs += TICK_MS;
       this.dx = 0;
@@ -216,6 +228,7 @@ export class MovingPlatform implements Hazard {
     this.pausedMs = 0;
     this.frozen = false;
     this.active = false;
+    this.triggerActive = false;
     this.linearT = 0;
     this.weightState = 'idle';
     this.holdRemainingMs = 0;

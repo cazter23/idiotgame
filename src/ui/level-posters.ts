@@ -607,12 +607,56 @@ function scorecardMarmotDetail(x: number, y: number): string {
   </g>`;
 }
 
+function celestialBlimpDetail(): string {
+  return `<g class="lp-celestial-blimp" transform="translate(744 102) rotate(-4)">
+    <line x1="-18" y1="22" x2="-10" y2="38" stroke="#4f4258" stroke-width="2.5"/>
+    <line x1="18" y1="22" x2="10" y2="38" stroke="#4f4258" stroke-width="2.5"/>
+    <rect x="-18" y="36" width="36" height="12" rx="5" fill="#6b4b5c"/>
+    <ellipse cx="-48" cy="-4" rx="14" ry="18" fill="#a86454" transform="rotate(-18 -48 -4)"/>
+    <ellipse cx="0" cy="0" rx="52" ry="24" fill="#fff2c9"/>
+    <ellipse cx="4" cy="0" rx="48" ry="13" fill="#ffe09c" stroke="none"/>
+    <rect x="-16" y="-11" width="32" height="22" rx="3" fill="#fffaf0"/>
+    <path fill="none" stroke="#a86454" stroke-width="2.5" d="M-14 -9L0 3L14 -9"/>
+  </g>`;
+}
+
+function celestialMarmotDetail(): string {
+  return `<g class="lp-celestial-marmot" transform="translate(748 118) rotate(6)">
+    <ellipse cx="0" cy="-34" rx="16" ry="5" fill="none" stroke="#ffe052" stroke-width="3.5"/>
+    <ellipse cx="0" cy="8" rx="16" ry="20" fill="#a66e3e"/>
+    <circle cx="0" cy="-12" r="13" fill="#b97f4c"/>
+    <path fill="#eb3f2b" d="M-12 -16Q0 -28 12 -16Z"/>
+    <circle cx="0" cy="-26" r="4" fill="#fff2d4"/>
+    <circle cx="-4" cy="-12" r="2" fill="#151930" stroke="none"/>
+    <circle cx="5" cy="-12" r="2" fill="#151930" stroke="none"/>
+    <rect x="14" y="-8" width="22" height="28" rx="3" fill="#9a5634"/>
+    <rect x="17" y="-4" width="16" height="20" fill="#fff9eb" stroke="none"/>
+  </g>`;
+}
+
+function celestialForm27BDetail(): string {
+  return `<g class="lp-celestial-forms">
+    <g transform="translate(716 106) rotate(-18)">
+      <rect x="-18" y="-22" width="36" height="44" rx="3" fill="#fff6df"/>
+      <line x1="-11" y1="-11" x2="11" y2="-11" stroke="#85788a" stroke-width="2.5"/>
+      <line x1="-11" y1="-3" x2="9" y2="-3" stroke="#85788a" stroke-width="2.5"/>
+      <rect x="-13" y="4" width="26" height="11" rx="2" fill="#d62b3e" stroke="none"/>
+    </g>
+    <g transform="translate(784 134) rotate(14) scale(.84)">
+      <rect x="-18" y="-22" width="36" height="44" rx="3" fill="#fff6df"/>
+      <line x1="-11" y1="-11" x2="11" y2="-11" stroke="#85788a" stroke-width="2.5"/>
+      <rect x="-13" y="4" width="26" height="11" rx="2" fill="#d62b3e" stroke="none"/>
+    </g>
+  </g>`;
+}
+
 function variantDetails(theme: MountainPosterTheme, variant: number): string {
   if (variant === 0) {
     if (theme === 'sunny') return birdFlock(612, 120, 0.95, '#1f5063');
     if (theme === 'storm') return birdFlock(566, 92, 0.9, '#201d3c');
     if (theme === 'volcano') return birdFlock(526, 134, 0.95, '#2b162e');
     if (theme === 'desert') return birdFlock(584, 118, 0.95, '#5e2c1c');
+    if (theme === 'celestial') return celestialBlimpDetail();
     return birdFlock(612, 138, 0.95, '#102746');
   }
   if (variant === 1) {
@@ -620,12 +664,14 @@ function variantDetails(theme: MountainPosterTheme, variant: number): string {
     if (theme === 'storm') return shootingStarDetail(694, 84);
     if (theme === 'volcano') return shootingStarDetail(612, 108);
     if (theme === 'desert') return shootingStarDetail(648, 96);
+    if (theme === 'celestial') return celestialMarmotDetail();
     return shootingStarDetail(742, 92);
   }
   if (theme === 'sunny') return scorecardMarmotDetail(566, 322);
   if (theme === 'storm') return parachuteDetail(724, 105, 0.9);
   if (theme === 'volcano') return parachuteDetail(544, 122, 0.92);
   if (theme === 'desert') return parachuteDetail(612, 118, 0.92);
+  if (theme === 'celestial') return celestialForm27BDetail();
   return parachuteDetail(1132, 132, 0.95);
 }
 
@@ -1671,144 +1717,351 @@ function desertPoster(entry: PosterEntry, ctx: PosterContext): string {
   </svg>`;
 }
 
-/** Unique zero-G floating Gary pose for Mt. Audacity (reaching joyfully for the massive Sun). */
-function garyFloating(x: number, y: number, scale: number, look: GaryLook): string {
+/**
+ * 100% bespoke Mt. Audacity pose: Gary blasting joyfully out of an EXPRESS UP Pneumatic Soul-Tube
+ * like a human cannonball — waving his #9,999 queue ticket, high-five hand reaching for the Sun!
+ */
+function garyTubeCannonball(x: number, y: number, scale: number, look: GaryLook): string {
   const { swatch } = look;
   return `<g class="lp-gary lp-gary-floating" transform="translate(${x} ${y}) scale(${scale})">
-    <circle cx="0" cy="4" r="64" fill="none" stroke="#8ef2ff" stroke-width="3.2" stroke-dasharray="10 8" opacity=".82"/>
-    <g transform="rotate(-16)">
-      <rect x="-28" y="-12" width="22" height="28" rx="7" fill="${swatch.hat}" transform="rotate(-12 -16 2)"/>
-      <rect x="-25" y="-19" width="18" height="10" rx="5" fill="${swatch.accent}" transform="rotate(-12 -16 2)"/>
-      <path fill="${swatch.accent}" d="M-8 -6Q-30 -16 -50 -6L-44 2Q-26 -5 -6 2Z"/>
-      <path fill="${swatch.shorts}" d="M-8 18L-26 36L-16 44L4 26L20 38L30 28L14 16Z"/>
-      <path fill="#5a3928" d="M-34 34L-18 44Q-14 48 -18 52L-34 44Q-38 40 -34 34Z"/>
-      <path fill="#5a3928" d="M18 32L34 22Q40 24 38 31L24 40Q17 40 18 32Z"/>
-      <path fill="${swatch.shirt}" d="M-12 -6Q4 -12 18 -4L16 24H-10Z"/>
-      <path fill="${swatch.shirt}" d="M-10 -2L-38 -16L-32 -24L-4 -10Z"/>
-      <circle cx="-38" cy="-20" r="5.5" fill="#ffe4c4"/>
-      <path fill="${swatch.shirt}" d="M14 -2L46 -26L52 -18L20 8Z"/>
-      <circle cx="50" cy="-24" r="6" fill="#ffe4c4"/>
-      <circle cx="10" cy="-24" r="20" fill="#ffe4c4"/>
-      <circle cx="16" cy="-24" r="2.8" fill="#151930" stroke="none"/>
-      <circle cx="24" cy="-25" r="2.6" fill="#151930" stroke="none"/>
-      <circle cx="11" cy="-18" r="3" fill="#ff8f80" opacity=".6" stroke="none"/>
-      <path fill="#d64a42" d="M14 -15Q22 -11 27 -16Q23 -5 14 -15Z"/>
-      ${hatOnHead(look, 10, -24, 1, 6)}
+    <!-- Emerald pneumatic blast burst & whoosh lines right behind his kicking boots -->
+    <g stroke="none">
+      <circle cx="-66" cy="36" r="18" fill="#8fffc4" opacity=".68"/>
+      <circle cx="-50" cy="48" r="13" fill="#e8fff2" opacity=".82"/>
+      <circle cx="-78" cy="20" r="11" fill="#52f29c" opacity=".55"/>
+    </g>
+    <path fill="none" stroke="#fff6cf" stroke-width="3.6" stroke-linecap="round" opacity=".85"
+      d="M-92 44Q-74 34 -56 30M-84 58Q-64 48 -46 42M-86 14Q-66 8 -48 10"/>
+
+    <g transform="rotate(-24)">
+      <!-- Hiking pack bumped back by the tube blast + fluttering strap -->
+      <rect x="-34" y="-8" width="24" height="30" rx="8" fill="${swatch.hat}" transform="rotate(-14 -22 7)"/>
+      <rect x="-31" y="-16" width="18" height="11" rx="5" fill="${swatch.accent}" transform="rotate(-14 -22 7)"/>
+      <path stroke="none" fill="#151930" opacity=".16" d="M-24 -6H-12V20H-24Z" transform="rotate(-14 -22 7)"/>
+      <!-- Wind-whipped camp scarf streaming behind -->
+      <path fill="${swatch.accent}" d="M-8 -8Q-34 -22 -64 -10L-56 1Q-32 -8 -6 0Z"/>
+      <path fill="none" stroke="#fff6df" stroke-width="2" opacity=".55" d="M-16 -7Q-36 -14 -54 -7"/>
+
+      <!-- Kicking cannonball legs & chunky hiking boots trailing out of the tube nozzle -->
+      <path fill="${swatch.shorts}" d="M-18 14L-44 26L-38 38L-12 28L-36 44L-26 52L4 30L10 18Z"/>
+      <path fill="#5a3928" d="M-54 22L-42 38Q-38 42 -43 46L-50 48L-62 32Q-64 26 -54 22Z"/>
+      <path stroke="none" fill="#7c523c" d="M-54 25L-46 36L-51 39L-58 29Z"/>
+      <path fill="#5a3928" d="M-40 42L-26 52Q-21 55 -25 60L-32 62L-46 50Q-48 45 -40 42Z"/>
+      <path stroke="none" fill="#7c523c" d="M-39 45L-29 53L-33 56L-42 49Z"/>
+
+      <!-- Barrel-chested flying torso with cel shading -->
+      <path fill="${swatch.shirt}" d="M-16 -6Q4 -16 24 -4L16 26Q-2 30 -16 20Z"/>
+      <path stroke="none" fill="#151930" opacity=".15" d="M4 -8L24 -4L16 26L2 27Z"/>
+
+      <!-- Back arm thrown high waving a fluttering pink #9,999 Heaven HR deli ticket! -->
+      <path fill="${swatch.shirt}" d="M-10 -6L-28 -36L-18 -42L0 -10Z"/>
+      <circle cx="-24" cy="-40" r="6" fill="#ffe4c4"/>
+      <g transform="translate(-32 -60) rotate(-18)">
+        <path fill="#ff8aa1" d="M-18 -14H18V12L12 16L6 12L0 16L-6 12L-12 16L-18 12Z"/>
+        <rect x="-13" y="-9" width="26" height="17" rx="2" fill="#fff8eb" stroke="none"/>
+        <text x="0" y="3" text-anchor="middle" stroke="none" fill="#c92334"
+          style="font: 900 8.5px/1 Nunito, system-ui, sans-serif;">#9999</text>
+      </g>
+
+      <!-- Lead superhero arm thrust far forward-right for an eager high-five with the Sun! -->
+      <path fill="${swatch.shirt}" d="M18 -4L56 -16L60 -5L20 9Z"/>
+      <circle cx="60" cy="-12" r="7" fill="#ffe4c4"/>
+      <path fill="none" stroke="#ffe45a" stroke-width="3" stroke-linecap="round"
+        d="M70 -20L78 -26M74 -10L84 -10M70 0L78 6"/>
+
+      <!-- Huge ecstatic 3/4 head with sparkling eyes, rosy cheeks & giant open grin -->
+      <circle cx="14" cy="-24" r="21" fill="#ffe4c4"/>
+      <path stroke="none" fill="#f3cfa7" d="M-5 -19Q-2 -4 16 -4Q28 -5 32 -16Q22 -9 10 -10Q0 -11 -5 -19Z"/>
+      <circle cx="20" cy="-26" r="3.4" fill="#151930" stroke="none"/>
+      <circle cx="29" cy="-25" r="3.1" fill="#151930" stroke="none"/>
+      <circle cx="19" cy="-27.5" r="1.2" fill="#ffffff" stroke="none"/>
+      <circle cx="28" cy="-26.5" r="1.1" fill="#ffffff" stroke="none"/>
+      <circle cx="12" cy="-19" r="3.6" fill="#ff8f80" opacity=".62" stroke="none"/>
+      <path fill="#c43a32" d="M16 -16Q25 -12 32 -16Q28 -2 15 -8Q14 -13 16 -16Z"/>
+      <path fill="#ff8f8a" stroke="none" d="M20 -8Q24 -10 28 -7Q24 -4 20 -8Z"/>
+      <path fill="#ffffff" stroke="none" d="M18 -15Q24 -13 30 -15L29 -12Q24 -11 19 -12Z"/>
+      ${hatOnHead(look, 14, -24, 1.02, -8)}
     </g>
   </g>`;
 }
 
-/** Gilded alabaster Sky Campus column framing Mt. Audacity's travel poster. */
-function celestialColumn(x: number, y: number, scale: number): string {
-  return `<g class="lp-celestial-column" transform="translate(${x} ${y}) scale(${scale})">
-    <rect x="-34" y="-18" width="68" height="24" rx="4" fill="#e8be4a"/>
-    <rect x="-24" y="-350" width="48" height="334" fill="#faf7ef"/>
-    <rect stroke="none" x="6" y="-350" width="18" height="334" fill="#d8dff2" opacity=".7"/>
-    <path fill="none" stroke="#c8d0e6" stroke-width="2.4" d="M-10 -336V-24M2 -336V-24M12 -336V-24"/>
-    <rect x="-36" y="-372" width="72" height="24" rx="4" fill="#f2c952"/>
-    <circle cx="0" cy="-386" r="14" fill="#fff3a8"/>
-  </g>`;
-}
-
-/* ── 6. Mt. Audacity: Celestial Sky Campus & Golden Staircase Finale Poster ── */
+/* ── 6. Mt. Audacity: Bespoke Art-Deco Cloud Metropolis & Tube-Cannonball Finale Poster ── */
 
 function celestialPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
+  // Crisp Art-Deco geometric sunburst wedges radiating from the upper-right solar zenith.
+  const decoRays = Array.from({ length: 14 }, (_, i) => {
+    const a1 = (-172 + i * 16) * (Math.PI / 180);
+    const a2 = a1 + 7.5 * (Math.PI / 180);
+    const x1 = 1046 + Math.cos(a1) * 1280;
+    const y1 = 186 + Math.sin(a1) * 1280;
+    const x2 = 1046 + Math.cos(a2) * 1280;
+    const y2 = 186 + Math.sin(a2) * 1280;
+    return `<polygon points="1046,186 ${px(x1)},${px(y1)} ${px(x2)},${px(y2)}"/>`;
+  }).join('');
+
   return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
     data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
-      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#17245e"/>
-        <stop offset="38%" stop-color="#3a5cb8"/>
-        <stop offset="72%" stop-color="#a8d4ff"/>
-        <stop offset="100%" stop-color="#fff4c4"/>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0.85" y2="1">
+        <stop offset="0%" stop-color="#193b7a"/>
+        <stop offset="40%" stop-color="#4b84d2"/>
+        <stop offset="76%" stop-color="#b8dcf9"/>
+        <stop offset="100%" stop-color="#fff4d6"/>
       </linearGradient>
       <radialGradient id="lp-corona-${id}" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#ffffe8" stop-opacity="1"/>
-        <stop offset="40%" stop-color="#ffe46b" stop-opacity=".72"/>
-        <stop offset="74%" stop-color="#ffaa33" stop-opacity=".26"/>
-        <stop offset="100%" stop-color="#ffaa33" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#fffce6" stop-opacity=".96"/>
+        <stop offset="46%" stop-color="#ffe169" stop-opacity=".6"/>
+        <stop offset="82%" stop-color="#ffb142" stop-opacity=".18"/>
+        <stop offset="100%" stop-color="#ffb142" stop-opacity="0"/>
       </radialGradient>
-      <radialGradient id="lp-zerog-${id}" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#9cf4ff" stop-opacity=".42"/>
-        <stop offset="75%" stop-color="#5ce0ff" stop-opacity=".18"/>
-        <stop offset="100%" stop-color="#5ce0ff" stop-opacity="0"/>
-      </radialGradient>
+      <linearGradient id="lp-stair-${id}" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0%" stop-color="#dbe6fa"/>
+        <stop offset="52%" stop-color="#fff5df"/>
+        <stop offset="100%" stop-color="#ffe082"/>
+      </linearGradient>
+      <linearGradient id="lp-tube-glass-${id}" x1="0" y1="1" x2="1" y2="0">
+        <stop offset="0%" stop-color="#22d478" stop-opacity=".72"/>
+        <stop offset="55%" stop-color="#7effb9" stop-opacity=".62"/>
+        <stop offset="100%" stop-color="#c9ffe0" stop-opacity=".75"/>
+      </linearGradient>
     </defs>
 
-    <!-- Stratosphere sapphire-to-gold celestial sky -->
+    <!-- Radiant Royal-Sapphire-to-Ivory Daylight Celestial Sky + Art-Deco Sunburst Wedges -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
+    <g fill="#fff8d8" opacity=".13" stroke="none">${decoRays}</g>
 
-    <!-- Stratosphere stars & subtle aurora ribbon -->
-    <g fill="#fff8d6" stroke="none" opacity=".82">
-      <circle cx="210" cy="76" r="2.6"/><circle cx="380" cy="64" r="2.2"/>
-      <circle cx="520" cy="108" r="2.8"/><circle cx="1120" cy="86" r="2.6"/>
-      <circle cx="1186" cy="152" r="2.1"/><circle cx="290" cy="140" r="2"/>
+    <!-- Subtle High-Altitude Stars & Concentric Art-Deco Celestial Compass Rings -->
+    <g fill="#fff9d6" stroke="none" opacity=".78">
+      <circle cx="520" cy="64" r="2.6"/><circle cx="662" cy="48" r="2.2"/>
+      <circle cx="842" cy="74" r="2.8"/><circle cx="1192" cy="70" r="2.6"/>
+      <circle cx="1224" cy="144" r="2"/>
+    </g>
+    <g fill="none" stroke="#fff6cf" opacity=".28">
+      <circle cx="1046" cy="186" r="244" stroke-width="3" stroke-dasharray="18 14"/>
+      <circle cx="1046" cy="186" r="372" stroke-width="2"/>
+      <circle cx="1046" cy="186" r="515" stroke-width="2" stroke-dasharray="10 18"/>
     </g>
 
-    <!-- Massive glowing Sun crowning the Golden Staircase -->
-    <g class="lp-celestial-sun" transform="translate(888 158)">
-      <circle r="245" fill="url(#lp-corona-${id})" stroke="none"/>
-      <circle r="118" fill="none" stroke="#fff2a8" stroke-width="4" stroke-dasharray="14 10" opacity=".85"/>
-      <circle r="88" fill="#fff28a" stroke="#151930" stroke-width="4"/>
-      <circle cx="-18" cy="-14" r="10" fill="#151930" stroke="none"/>
-      <circle cx="18" cy="-14" r="10" fill="#151930" stroke="none"/>
-      <ellipse cx="0" cy="18" rx="14" ry="10" fill="#d64a42"/>
+    <!-- Distant Art-Deco Cloud City Silhouettes & Layered Cumulus Horizon -->
+    <g class="lp-sky-city" fill="#6b96d4" stroke="none" opacity=".52">
+      <path d="M56 540V326H86V282H120V326H152V540ZM282 540V342H310V304H344V342H372V540ZM602 540V296H630V250H668V296H696V540ZM1148 540V314H1176V270H1210V314H1240V540Z"/>
     </g>
+    <path class="lp-clouds-a" fill="#e6f2ff" opacity=".82" stroke="none"
+      d="M-90 436Q22 382 132 406Q214 352 336 392Q432 366 516 420Q628 378 740 432V610H-90Z"/>
+    <path class="lp-clouds-b" fill="#ffffff" opacity=".86" stroke="none"
+      d="M620 458Q734 400 854 432Q968 382 1104 424Q1214 390 1360 434V640H620Z"/>
 
     ${variantDetails('celestial', ctx.variant)}
 
-    <!-- Ascending Golden Staircase viaduct rising into the clouds -->
-    <g class="lp-golden-stair">
-      <path fill="#faf7ef" d="M210 580L460 470L720 350L990 230L1060 270L780 410L510 530L280 620Z"/>
-      <path fill="#f2c952" d="M210 580L990 230L1008 248L228 598Z"/>
+    <!-- Nervous Sun Peeking in Wide-Eyed Worry as Cannonball Gary Rockets Straight Toward It! -->
+    <g class="lp-nervous-sun" transform="translate(1056 178)">
+      <circle r="218" fill="url(#lp-corona-${id})" stroke="none"/>
+      <g class="lp-sun-rays" fill="#ffb624">
+        <polygon points="0,-118 -16,-78 16,-78"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(30)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(60)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(90)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(120)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(150)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(180)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(210)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(240)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(270)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(300)"/>
+        <polygon points="0,-118 -16,-78 16,-78" transform="rotate(330)"/>
+      </g>
+      <circle r="79" fill="#ffd74a"/>
+      <path stroke="none" fill="#ffb326" opacity=".42" d="M22 -74A79 79 0 0 1 28 74A66 76 0 0 0 22 -74Z"/>
+      <ellipse cx="-26" cy="-38" rx="17" ry="8" fill="#fffce0" stroke="none" transform="rotate(-24 -26 -38)"/>
+      <ellipse cx="-25" cy="-10" rx="15" ry="18" fill="#fffdf6"/>
+      <ellipse cx="25" cy="-10" rx="15" ry="18" fill="#fffdf6"/>
+      <!-- Pupils looking nervously down-left toward Cannonball Gary -->
+      <circle cx="-31" cy="-6" r="6.4" fill="#151930" stroke="none"/>
+      <circle cx="19" cy="-6" r="6.4" fill="#151930" stroke="none"/>
+      <circle cx="-33" cy="-9" r="2.3" fill="#ffffff" stroke="none"/>
+      <circle cx="17" cy="-9" r="2.3" fill="#ffffff" stroke="none"/>
+      <!-- Worried upturned inner brows (/ \) instead of angry brows! -->
+      <path fill="none" stroke="#151930" stroke-width="4.4" d="M-43 -25Q-28 -31 -14 -37M43 -25Q28 -31 14 -37"/>
+      <circle cx="-44" cy="4" r="7.5" fill="#ff8a7a" opacity=".55" stroke="none"/>
+      <circle cx="44" cy="4" r="7.5" fill="#ff8a7a" opacity=".55" stroke="none"/>
+      <path fill="#6ce0ff" d="M64 -44Q77 -22 64 -13Q51 -22 64 -44Z"/>
+      <ellipse cx="61" cy="-26" rx="2.5" ry="5" fill="#e8fbff" stroke="none"/>
+      <!-- Shaded Shyness Cloud & Golden Mitten-Hands Gripping Its Rim -->
+      <path fill="#fffaf0" d="M-100 58Q-114 20 -72 18Q-54 -10 -18 4Q14 -16 48 6Q86 4 94 38Q104 64 74 70H-78Q-100 70 -100 58Z"/>
+      <path stroke="none" fill="#d5e2fa" opacity=".7" d="M-86 58Q-34 50 18 58Q60 54 88 58Q84 68 68 68H-72Q-86 68 -86 58Z"/>
+      <circle cx="-52" cy="14" r="15" fill="#ffe26a"/>
+      <circle cx="48" cy="14" r="15" fill="#ffe26a"/>
     </g>
 
-    <!-- Translucent Pneumatic Soul-Tube arching across the marble terrace -->
+    <!-- Towering Stepped Art-Deco Heaven HR Sky-Campus Citadel & Left Archive Island -->
+    <g class="lp-sky-campus">
+      <!-- Right Floating Sky-Campus Island: Tapered Keel, Vaulted Arches & Marble Deck -->
+      <path fill="#314169" d="M814 522H1274L1184 630H904Z"/>
+      <polygon fill="#ffd559" points="1044,698 984,630 1104,630"/>
+      <path fill="#6a73a6" stroke="none" d="M846 522H1246V570H1212V546A22 22 0 0 0 1168 546V570H1118V546A22 22 0 0 0 1074 546V570H1024V546A22 22 0 0 0 980 546V570H930V546A22 22 0 0 0 886 546V570H846Z"/>
+      <rect x="796" y="486" width="490" height="20" rx="5" fill="#fff3dc"/>
+      <rect x="796" y="504" width="490" height="22" fill="#263454"/>
+      <line x1="810" y1="515" x2="1272" y2="515" stroke="#f2c952" stroke-width="4"/>
+
+      <!-- Main Stepped Art-Deco Sky-Campus Tower with Shaded Setbacks & Golden Finial -->
+      <rect x="862" y="330" width="212" height="156" rx="4" fill="#fff2d6"/>
+      <rect stroke="none" x="976" y="348" width="98" height="138" fill="#e6cfa4" opacity=".55"/>
+      <rect x="862" y="330" width="212" height="18" fill="#263454"/>
+      <rect x="894" y="252" width="148" height="80" rx="4" fill="#f7e4be"/>
+      <rect x="894" y="252" width="148" height="15" fill="#e9a854"/>
+      <g fill="#ffdf7a">
+        <path d="M884 466V382A14 14 0 0 1 912 382V466Z"/>
+        <path d="M928 466V382A14 14 0 0 1 956 382V466Z"/>
+        <path d="M972 466V382A14 14 0 0 1 1000 382V466Z"/>
+        <path d="M1016 466V382A14 14 0 0 1 1044 382V466Z"/>
+        <path d="M912 322V282A11 11 0 0 1 934 282V322Z"/>
+        <path d="M956 322V282A11 11 0 0 1 978 282V322Z"/>
+        <path d="M1000 322V282A11 11 0 0 1 1022 282V322Z"/>
+      </g>
+
+      <!-- Sun's Storybook Porch Hobbit Cottage on the East Terrace (with chimney, glowing windows & SUN mailbox!) -->
+      <g transform="translate(1158 438)">
+        <rect x="34" y="-64" width="18" height="42" rx="2" fill="#ba624a"/>
+        <rect x="30" y="-68" width="26" height="9" rx="2" fill="#263454"/>
+        <rect x="-62" y="-8" width="124" height="56" rx="6" fill="#f6a96b"/>
+        <path fill="none" stroke="#d47d54" stroke-width="2" d="M-58 8H58M-58 24H58M-58 40H58"/>
+        <path fill="#3b4d7c" d="M-74 -6Q0 -66 74 -6Z"/>
+        <rect x="-78" y="-12" width="156" height="11" rx="5" fill="#e9a854"/>
+        <!-- Twin glowing arched cottage windows + round teal Hobbit door -->
+        <path fill="#ffe87a" d="M-52 30V10A10 10 0 0 1 -32 10V30Z"/>
+        <path fill="#ffe87a" d="M32 30V10A10 10 0 0 1 52 10V30Z"/>
+        <circle cx="0" cy="24" r="21" fill="#34747a"/>
+        <circle cx="8" cy="26" r="3.5" fill="#ffe69e" stroke="none"/>
+        <circle cx="0" cy="-22" r="14" fill="#263454"/>
+        <circle cx="0" cy="-22" r="7" fill="#ffe69e" stroke="none"/>
+        <!-- Tiny red SUN mailbox standing beside the cottage -->
+        <rect x="-79" y="22" width="5" height="26" fill="#263454"/>
+        <path fill="#c23e48" d="M-90 12Q-88 2 -76 2Q-66 2 -64 12V22H-90Z"/>
+      </g>
+
+      <!-- Left Grounded Floating Terrace Deck supporting BOTH the Pearly Gates AND Archive Spire Vault! -->
+      <path fill="#314169" d="M-20 554H482L436 626H24Z"/>
+      <polygon fill="#e9a854" points="230,680 184,626 276,626"/>
+      <rect x="-32" y="518" width="530" height="20" rx="5" fill="#fff3dc"/>
+      <rect x="-32" y="536" width="530" height="22" fill="#263454"/>
+      <line x1="-20" y1="547" x2="486" y2="547" stroke="#f2c952" stroke-width="4"/>
+
+      <!-- Archive Spire Filing Vault seated flush on the Left Marble Terrace -->
+      <g transform="translate(366 446)">
+        <rect x="-74" y="-68" width="148" height="140" rx="5" fill="#4f3542"/>
+        <rect stroke="none" x="6" y="-56" width="68" height="128" fill="#382430" opacity=".45"/>
+        <rect x="-80" y="-80" width="160" height="16" rx="4" fill="#263454"/>
+        <rect x="-58" y="-50" width="50" height="24" rx="2" fill="#7c5250"/>
+        <rect x="6" y="-50" width="50" height="24" rx="2" fill="#7c5250"/>
+        <rect x="-58" y="34" width="50" height="24" rx="2" fill="#7c5250"/>
+        <rect x="6" y="34" width="50" height="24" rx="2" fill="#7c5250"/>
+        <!-- Pulled-open Brass Drawer bursting with golden manila folders -->
+        <rect x="-34" y="-12" width="68" height="28" rx="2" fill="#9c6654"/>
+        <path fill="#ffe08a" d="M-26 -12L-18 -28H6L14 -12Z"/>
+        <circle cx="0" cy="2" r="4.5" fill="#f2c952"/>
+      </g>
+    </g>
+
+    <!-- Grand Pearly Gates Rotunda Arch Grounded Cleanly on the Left Marble Terrace -->
+    <g class="lp-pearly-gates" transform="translate(152 400)">
+      <path fill="#263454" d="M-104 118V-30A104 104 0 0 1 104 -30V118H72V-26A72 72 0 0 0 -72 -26V118Z"/>
+      <path fill="none" stroke="#ffe47a" stroke-width="10" d="M-88 114V-28A88 88 0 0 1 88 -28V114"/>
+      <rect x="-68" y="-20" width="36" height="134" fill="#fff6df"/>
+      <rect x="-34" y="-20" width="9" height="134" fill="#d62b3e"/>
+      <rect x="32" y="-20" width="36" height="134" fill="#fff6df"/>
+      <rect x="25" y="-20" width="9" height="134" fill="#d62b3e"/>
+      <g transform="translate(0 -122) scale(.72)">
+        <path fill="#ffe69e" d="M-34 0Q-88 -26 -112 -6Q-90 14 -34 14Z"/>
+        <path fill="#ffe69e" d="M34 0Q88 -26 112 -6Q90 14 34 14Z"/>
+        <circle r="32" fill="#263454"/>
+        <circle r="24" fill="none" stroke="#f2c952" stroke-width="4"/>
+        <ellipse cx="0" cy="-12" rx="12" ry="4" fill="none" stroke="#ffe69e" stroke-width="3"/>
+      </g>
+    </g>
+
+    <!-- Hero Glossy EXPRESS UP & REJECT Pneumatic Soul-Tubes Launching Gary Across the Cloud Abyss! -->
     <g class="lp-pneumatic-tube">
-      <path fill="none" stroke="#5ef2a8" stroke-width="26" opacity=".48" d="M310 510Q460 320 670 365"/>
-      <path fill="none" stroke="#151930" stroke-width="4" d="M310 497Q460 307 670 352M310 523Q460 333 670 378"/>
-      <rect x="284" y="484" width="38" height="52" rx="8" fill="#e8be4a"/>
+      <!-- Crimson REJECT branch curving off left -->
+      <path fill="none" stroke="#ff5c52" stroke-width="20" opacity=".62" d="M402 414C348 390 318 334 276 346"/>
+      <path fill="none" stroke="#151930" stroke-width="3.2" d="M402 404C348 380 318 324 276 336M402 424C348 400 318 344 276 356"/>
+      <!-- Giant Translucent Emerald EXPRESS UP Launcher Tube aiming right toward the Sun! -->
+      <path fill="none" stroke="url(#lp-tube-glass-${id})" stroke-width="46" d="M402 430C444 378 492 334 558 300"/>
+      <path fill="none" stroke="#ffffff" stroke-width="7" opacity=".55" d="M402 416C444 364 492 320 558 286"/>
+      <path fill="none" stroke="#151930" stroke-width="4" d="M388 412C430 360 478 316 544 282M416 448C458 396 506 352 572 318"/>
+      <!-- Brass Diverter Junction Box (Switched GREEN) -->
+      <rect x="378" y="394" width="52" height="58" rx="10" fill="#f2c952"/>
+      <circle cx="404" cy="423" r="11" fill="#3dff92"/>
+      <!-- Flared Brass Launcher Nozzle Mouth right behind Gary's boots! -->
+      <g transform="translate(556 298) rotate(-28)">
+        <rect x="-12" y="-34" width="24" height="68" rx="7" fill="#e9a854"/>
+        <rect x="4" y="-38" width="14" height="76" rx="5" fill="#ffe066"/>
+        <ellipse cx="14" cy="0" rx="8" ry="30" fill="#23483e"/>
+      </g>
     </g>
 
-    <!-- Hovering Heaven HR Cosmic Rubber Stamp ("DENIED") -->
-    <g class="lp-rubber-stamp" transform="translate(880 404)">
-      <line x1="-26" y1="-150" x2="-26" y2="-36" stroke="#e8be4a" stroke-width="8"/>
-      <line x1="26" y1="-150" x2="26" y2="-36" stroke="#e8be4a" stroke-width="8"/>
-      <rect x="-64" y="-36" width="128" height="44" rx="8" fill="#823426"/>
-      <rect x="-60" y="4" width="120" height="14" rx="4" fill="#d62b3e"/>
-      <circle cx="0" cy="-64" r="22" fill="#f2c952"/>
+    <!-- Cantilevered Overhead Gantry Arm + Slamming Heaven HR Cosmic Rubber Stamp (Anchored to the Sky-Campus Tower!) -->
+    <g class="lp-rubber-stamp">
+      <!-- Anchored Navy-and-Brass Overhead Press Arm extending cleanly out from the Archive Tower wall -->
+      <path fill="#263454" d="M708 274H898V296H708Z"/>
+      <rect x="704" y="268" width="168" height="10" rx="4" fill="#f2c952"/>
+      <g transform="translate(768 410) rotate(5)">
+        <line x1="-24" y1="-122" x2="-24" y2="-32" stroke="#f2c952" stroke-width="7"/>
+        <line x1="24" y1="-122" x2="24" y2="-32" stroke="#f2c952" stroke-width="7"/>
+        <rect x="-56" y="-32" width="112" height="36" rx="7" fill="#823426"/>
+        <rect x="-52" y="2" width="104" height="13" rx="4" fill="#d62b3e"/>
+        <circle cx="0" cy="-54" r="19" fill="#ffe066"/>
+        <path fill="none" stroke="#ff5c52" stroke-width="3.4" d="M-64 22L-78 28M64 22L78 28M0 24V36"/>
+      </g>
     </g>
 
-    <!-- Grumpy Winged Hall Monitor hovering with halo & velvet rope -->
-    <g class="lp-hall-monitor" transform="translate(1060 358)">
-      <ellipse cx="0" cy="-42" rx="22" ry="7" fill="none" stroke="#ffe052" stroke-width="5"/>
-      <path fill="#fffdf6" d="M-24 -8Q-54 -28 -48 8Q-32 14 -20 4Z"/>
-      <path fill="#fffdf6" d="M24 -8Q54 -28 48 8Q32 14 20 4Z"/>
-      <circle cx="0" cy="4" r="24" fill="#faf7ef"/>
-      <circle cx="0" cy="-16" r="16" fill="#ffdfb8"/>
-      <rect x="-18" y="-26" width="36" height="8" rx="4" fill="#26a869"/>
+    <!-- Zero-G Office Clutter Spinning Cleanly in Open Sky (Clear of Gary's Head & Hands!) -->
+    <g transform="translate(822 184) rotate(24)">
+      <rect x="-11" y="-13" width="22" height="26" rx="4" fill="#fff4db"/>
+      <path fill="none" stroke="#fff4db" stroke-width="3.8" d="M11 -6Q20 -6 20 0Q20 6 11 6"/>
+    </g>
+    <g transform="translate(526 426) rotate(-18)">
+      <rect x="-22" y="-7" width="44" height="13" rx="4" fill="#d62b3e"/>
+      <rect x="-24" y="4" width="48" height="6" rx="2" fill="#c7d0e0"/>
+    </g>
+    <g transform="translate(486 174) rotate(-16)">
+      <rect x="-13" y="-17" width="26" height="34" rx="3" fill="#fff8e6"/>
+      <line x1="-7" y1="-7" x2="7" y2="-7" stroke="#8c7f8f" stroke-width="2.4"/>
+      <line x1="-7" y1="0" x2="5" y2="0" stroke="#8c7f8f" stroke-width="2.4"/>
+      <rect x="-8" y="6" width="16" height="6.5" rx="1.5" fill="#d62b3e" stroke="none"/>
     </g>
 
-    <!-- Shimmering Zero-G Starlight Dome cradling floating Gary -->
-    <g class="lp-zerog-dome" transform="translate(560 286)">
-      <circle r="118" fill="url(#lp-zerog-${id})" stroke="#ffe484" stroke-width="4"/>
-      <ellipse rx="112" ry="38" fill="none" stroke="#a8f2ff" stroke-width="3" transform="rotate(-18)"/>
+    <!-- Frantic Winged Heaven HR Auditor Diving in Pursuit with Crisp Suit Collar, Clipboard & VOID Stamp! -->
+    <g class="lp-auditor" transform="translate(362 224) rotate(12)">
+      <path fill="#fff4dd" d="M-24 2Q-78 -30 -88 8Q-58 26 -22 14Z"/>
+      <path fill="#fff4dd" d="M24 2Q78 -30 88 8Q58 26 22 14Z"/>
+      <ellipse cx="0" cy="24" rx="28" ry="30" fill="#22365b"/>
+      <polygon fill="#fff8e8" points="-12,4 0,14 12,4 8,-2 -8,-2"/>
+      <polygon fill="#d94239" points="-4,6 4,6 6,25 0,33 -6,25"/>
+      <ellipse cx="0" cy="-52" rx="22" ry="6" fill="none" stroke="#ffc046" stroke-width="4.5"/>
+      <circle cx="0" cy="-22" r="22" fill="#ffc091"/>
+      <path fill="#263454" d="M-22 -28Q-8 -48 22 -30Q6 -36 -22 -28Z"/>
+      <circle cx="-9" cy="-20" r="8" fill="#fffaf0"/>
+      <circle cx="9" cy="-20" r="8" fill="#fffaf0"/>
+      <circle cx="-6" cy="-20" r="3" fill="#151930" stroke="none"/>
+      <circle cx="12" cy="-20" r="3" fill="#151930" stroke="none"/>
+      <rect x="-52" y="4" width="24" height="32" rx="3" fill="#995032" transform="rotate(-14 -40 20)"/>
+      <rect x="-48" y="8" width="16" height="24" fill="#fffaf0" stroke="none" transform="rotate(-14 -40 20)"/>
+      <g transform="translate(50 22) rotate(22)">
+        <rect x="-6" y="-26" width="12" height="22" rx="4" fill="#853638"/>
+        <rect x="-24" y="-6" width="48" height="16" rx="4" fill="#c92334"/>
+      </g>
     </g>
 
-    <!-- Billowing cumulus cloud sea foreground -->
+    <!-- Bespoke Cannonball Gary Blasting Cleanly Out of the EXPRESS UP Pneumatic Tube Toward the Sun! -->
+    ${garyTubeCannonball(664, 240, 1.18, ctx.look)}
+
+    <!-- Billowing Multi-Layered Sunlit Cloud Sea & Foreground Cumulus Rim -->
     <path class="lp-foreground" fill="#fffaf0"
-      d="M-120 568Q120 510 340 572Q560 508 820 566Q1050 516 1380 564V760H-120Z"/>
-    <path fill="#dce6fa" stroke="none" opacity=".68"
-      d="M-120 604Q200 562 490 612Q820 568 1380 612V760H-120Z"/>
-
-    <!-- Zero-G Floating Gary reaching blissfully toward the giant Sun -->
-    ${garyFloating(560, 286, 1.12, ctx.look)}
-
-    <!-- Gilded marble Sky Campus columns framing both edges -->
-    ${celestialColumn(76, 636, 1.18)}
-    ${celestialColumn(1204, 646, 1.24)}
+      d="M-120 618Q64 562 246 614Q462 544 686 606Q904 548 1118 602Q1254 568 1380 598V760H-120Z"/>
+    <path fill="#dce8fc" stroke="none" opacity=".78"
+      d="M-120 656Q136 608 386 654Q668 600 946 652Q1184 612 1380 644V760H-120Z"/>
 
     ${posterFrameAndStamp(entry, '#151930', '#ffe066', '#fffaf0', ctx.mode)}
   </svg>`;
@@ -1883,6 +2136,11 @@ const HAZARD_ICON_BODIES: Record<string, string> = {
   'hall monitors': '<ellipse cx="7" cy="2.8" rx="3.4" ry="1.2"/><circle cx="7" cy="7.8" r="2.6" fill="currentColor" fill-opacity=".22"/><path d="M4.2 7.4Q1.6 5.4 2.2 9.4M9.8 7.4Q12.4 5.4 11.8 9.4"/>',
   'zero-g': '<circle cx="7" cy="7" r="4.8" fill="currentColor" fill-opacity=".16"/><ellipse cx="7" cy="7" rx="5.6" ry="2.2" transform="rotate(-24 7 7)"/>',
   'sun flares': '<path d="M7 1.6V11.8M4.4 11.8H9.6"/><path d="M4.2 4.2L7 1.6L9.8 4.2" fill="currentColor" fill-opacity=".24"/>',
+  'the auditor': '<ellipse cx="7" cy="2.5" rx="3.4" ry="1.1"/><circle cx="5.1" cy="6.6" r="1.6" fill="currentColor" fill-opacity=".2"/><circle cx="8.9" cy="6.6" r="1.6" fill="currentColor" fill-opacity=".2"/><path d="M2.6 10.4H11.4V12.4H2.6Z" fill="currentColor" fill-opacity=".28"/>',
+  'pearly gates': '<path d="M2.4 12.2V6.2A4.6 4.6 0 0 1 11.6 6.2V12.2"/><path d="M7 2.2V12.2M2.4 7.8H11.6M2.4 10.2H11.6"/>',
+  'archive spire': '<rect x="2.4" y="4.8" width="4.4" height="7.4" rx=".8" fill="currentColor" fill-opacity=".22"/><path d="M6.8 9.8Q9.4 3.4 12 4.4"/><path d="M10.2 2.8L12.2 4.4L10.4 6.2"/>',
+  'gravity office': '<circle cx="7" cy="7" r="4.2" fill="currentColor" fill-opacity=".18"/><ellipse cx="7" cy="7" rx="5.6" ry="2.1" transform="rotate(-22 7 7)"/><path d="M7 1.4V3.2M7 10.8V12.6"/>',
+  'nervous sun': '<circle cx="7" cy="5.6" r="2.7" fill="currentColor" fill-opacity=".24"/><path d="M7 1.2V2.2M3.2 2.8L4 3.6M10.8 2.8L10 3.6"/><path d="M2.6 11.4Q2 8.8 4.4 8.8Q5.6 7.4 7.4 8.2Q9.8 7.6 10.8 9.4Q12 11.4 10 11.4Z" fill="currentColor" fill-opacity=".26"/>',
 };
 
 const HAZARD_FALLBACK_BODY =

@@ -45,8 +45,8 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
 
 - **Source:** Generated for *Keep Gary Alive* using Google's **Gemini 3.8 Flash TTS** (`gemini-3.8-flash-tts`)
   with a custom rubber-hose cartoon Voice Design persona and formant/pitch-shifted slapstick gibberish processing:
-  - `gary/*.wav`: 32 chaotic slapstick cartoon gibberish grunts, hops, notice/obsess shrieks, startled/dazed yelps,
-    death-specific reactions, miracle cheers, respawn giggles, and summit celebration.
+  - `gary/*.wav`: 86 chaotic slapstick cartoon gibberish grunts, hops, notice/obsess shrieks for every mountain hazard, startled/dazed yelps,
+    death-specific reactions, power cheers, miracle/respawn giggles, summit boops, and finale lines (54 added via the Gemini Batch API).
   - `voice-a.wav`..`voice-u.wav`: 5 short spoken cartoon gibberish syllables (`bwa`, `bweh`, `bwee`, `bwo`, `bwoo`)
     from the same voice for Gary's idle & chase chatter.
 
@@ -85,11 +85,18 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - Distribution mirror: https://github.com/receptron/mulmocast-media
 - **Files used** (converted to 24 kHz mono WAV): `bing_01.wav`, `bing_02.wav`, `bloop.wav`, `plup.wav`, `uah.wav`
 
-### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-climb.mp3`)
+### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-climb.mp3`, `music-blunder.mp3`, `music-wipeout.mp3`, `music-sizzle.mp3`, `music-mirage.mp3`, `music-audacity.mp3`, `music-summary.mp3`, `music-ending.mp3`)
 
 - **Source:** Generated for *Keep Gary Alive* using Google's **Lyria 4** (`lyria-4`) via the Gemini API.
   - `music-menu.mp3`: Cozy acoustic-folk, marimba, and flute main menu & review theme.
-  - `music-climb.mp3`: Playful slapstick acoustic-folk, bassoon, marimba, and flute gameplay climb theme.
+  - `music-climb.mp3`: Playful slapstick acoustic-folk, bassoon, marimba, and flute gameplay climb theme (Sunny Foothills & default).
+  - `music-blunder.mp3`: Lively acoustic bluegrass-swing theme (fiddle, mandolin, flute, marimba, walking upright bass, brushed snare, distant timpani) for Mt. Blunder.
+  - `music-wipeout.mp3`: Crisp chalet jazz-swing theme (xylophone, vibraphone, sleigh bells, muted trumpet, clarinet, walking upright bass) for Mt. Wipeout.
+  - `music-sizzle.mp3`: Retro volcanic surf-exotica theme (spring-reverb surf guitar, kalimba, marimba, bongos, vibraslap) for Mt. Sizzle.
+  - `music-mirage.mp3`: Sunlit oasis caravan theme (santoor/dulcimer, nylon guitar, frame drum, flute, warm French horn) for Mt. Mirage.
+  - `music-audacity.mp3`: Jaunty baroque cloud-bureaucracy march (harpsichord, concert harp, pizzicato, bassoon/oboe, typewriter-click percussion) for Mt. Audacity.
+  - `music-summary.mp3`: Cozy bossa-nova / retro lounge theme (vibraphone, nylon guitar, brushed snare, upright bass, flute) for the post-level Performance Review screen.
+  - `music-ending.mp3`: Warm 3/4 storybook credits waltz (upright piano, flute, celesta, pizzicato strings & bass) for the Mt. Audacity Ending Cutscene.
 - **Notes:** Outputs include embedded SynthID and C2PA provenance metadata.
 
 ### Lilita One

@@ -28,11 +28,11 @@ export class Score {
     private readonly loader: AudioLoader,
   ) {}
 
-  setTrack(track: MusicTrack | null) {
+  setTrack(track: MusicTrack | null, fadeOutSeconds?: number) {
     if (track === this.desired) return;
     this.desired = track;
     if (track === null) {
-      if (this.active) this.fadeOut(this.active, SOUNDTRACK.fadeIn);
+      if (this.active) this.fadeOut(this.active, fadeOutSeconds ?? SOUNDTRACK.fadeIn);
       this.active = undefined;
       return;
     }
@@ -102,7 +102,14 @@ export class Score {
 
     const gain = this.context.createGain();
     const now = this.context.currentTime;
-    const target = track === 'menu' ? SOUNDTRACK.menuGain : SOUNDTRACK.climbGain;
+    const target =
+      track === 'menu'
+        ? SOUNDTRACK.menuGain
+        : track === 'summary'
+          ? SOUNDTRACK.summaryGain
+          : track === 'ending'
+            ? SOUNDTRACK.endingGain
+            : SOUNDTRACK.climbGain;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(target, now + fadeSeconds);
 

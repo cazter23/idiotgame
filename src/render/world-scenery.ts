@@ -1,11 +1,11 @@
+import { resortSign } from './sizzle-brand';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audacity } from '../sim/levels/mt-audacity';
 import { blunder } from '../sim/levels/mt-blunder';
 import { mirage } from '../sim/levels/mt-mirage';
 import { sizzle } from '../sim/levels/mt-sizzle';
-import type { LevelVisualTheme } from '../sim/level';
-import type { MarmotGag } from '../sim/level';
+import type { CustomLookDef, LevelVisualTheme, MarmotGag } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import {
   BACK_Z,
@@ -21,7 +21,7 @@ import { BiomeMap, biomeInk, type Biome } from './biomes';
 import { slopeSinkY } from './grounding';
 import { glowsEnabled, makeGlowMesh, part, toon } from './materials';
 import { seededRng } from './rng';
-import { getTheme, type BaseCampStyle } from './themes';
+import { resolveTheme, type BaseCampStyle } from './themes';
 import { buildVignettes, vignetteClearZones } from './vignettes';
 import type { PerchPoint } from './wildlife';
 import {
@@ -148,6 +148,92 @@ const MILEPOST_SHAFT_GEO = new THREE.BoxGeometry(0.14, 1.35, 0.14);
 const MILEPOST_BLAZE_GEO = new THREE.BoxGeometry(0.24, 0.24, 0.05);
 const PISTE_POLE_GEO = new THREE.CylinderGeometry(0.036, 0.044, 1.65, 6);
 const PISTE_SIGN_GEO = new THREE.BoxGeometry(0.28, 0.28, 0.04);
+const CELESTIAL_COL_GEO = new THREE.CylinderGeometry(0.18, 0.22, 1, 8);
+const CELESTIAL_CAP_GEO = new THREE.BoxGeometry(0.54, 0.18, 0.54);
+// Shared module-level geometries for non-campaign custom foliage ('crystal' spires & 'mushroom' toadstools).
+const CUSTOM_CRYSTAL_MAIN_GEO = new THREE.ConeGeometry(0.32, 1.95, 5);
+const CUSTOM_CRYSTAL_SIDE_GEO = new THREE.ConeGeometry(0.2, 1.25, 5);
+const CUSTOM_MUSH_STEM_GEO = new THREE.CylinderGeometry(0.16, 0.24, 1.25, 7);
+const CUSTOM_MUSH_CAP_GEO = new THREE.SphereGeometry(0.72, 10, 7, 0, Math.PI * 2, 0, Math.PI * 0.56);
+const CUSTOM_MUSH_SPOT_GEO = new THREE.CircleGeometry(0.13, 6);
+
+function makeCustomCrystalCluster(scale: number, color: number, style: DecorStyle): THREE.Group {
+  const g = new THREE.Group();
+  const main = part(CUSTOM_CRYSTAL_MAIN_GEO, color, {
+    outline: style.outline,
+    ink: style.ink,
+    emissive: color,
+    castShadow: style.castShadow,
+  });
+  main.position.y = 0.95;
+  main.rotation.z = 0.08;
+  const sideL = part(CUSTOM_CRYSTAL_SIDE_GEO, color, {
+    outline: style.outline,
+    ink: style.ink,
+    emissive: color,
+    castShadow: false,
+  });
+  sideL.position.set(-0.34, 0.55, 0.06);
+  sideL.rotation.z = 0.36;
+  const sideR = part(CUSTOM_CRYSTAL_SIDE_GEO, color, {
+    outline: style.outline,
+    ink: style.ink,
+    emissive: color,
+    castShadow: false,
+  });
+  sideR.position.set(0.32, 0.48, -0.05);
+  sideR.rotation.z = -0.34;
+  g.add(main, sideL, sideR);
+  g.scale.setScalar(scale);
+  return g;
+}
+
+function makeCustomGiantMushroom(scale: number, capColor: number, style: DecorStyle): THREE.Group {
+  const g = new THREE.Group();
+  const stem = part(CUSTOM_MUSH_STEM_GEO, 0xf2ead9, {
+    outline: style.outline,
+    ink: style.ink,
+    castShadow: style.castShadow,
+  });
+  stem.position.y = 0.62;
+  const cap = part(CUSTOM_MUSH_CAP_GEO, capColor, {
+    outline: style.outline,
+    ink: style.ink,
+    castShadow: style.castShadow,
+  });
+  cap.position.y = 1.12;
+  cap.scale.set(1.15, 0.85, 1.15);
+  g.add(stem, cap);
+  for (const [sx, sy, sz, rx, ry] of [
+    [-0.36, 1.48, 0.54, -0.45, -0.5],
+    [0.34, 1.54, 0.52, -0.42, 0.45],
+    [0.02, 1.66, 0.36, -0.68, 0],
+  ] as const) {
+    const spot = part(CUSTOM_MUSH_SPOT_GEO, 0xfff8ea, { outline: false, castShadow: false });
+    spot.position.set(sx, sy, sz);
+    spot.rotation.set(rx, ry, 0);
+    g.add(spot);
+  }
+  g.scale.setScalar(scale);
+  return g;
+}
+
+/** Dispose every unique BufferGeometry under one or more freshly built subtrees when the level unloads. */
+function disposeSubtreeGeos(onDispose: OnDispose, ...roots: (THREE.Object3D | null | undefined)[]) {
+  const geos = new Set<THREE.BufferGeometry>();
+  for (const root of roots) {
+    if (!root) continue;
+    root.traverse((o) => {
+      const m = o as THREE.Mesh;
+      if (m.isMesh && m.geometry) geos.add(m.geometry);
+    });
+  }
+  if (geos.size > 0) {
+    onDispose(() => {
+      for (const geo of geos) geo.dispose();
+    });
+  }
+}
 
 /** Rustic split-rail cedar timber reserve fence (bespoke Mt. Blunder back-lane prop). */
 function makeTimberFence(scale: number, style: DecorStyle) {
@@ -315,8 +401,10 @@ function pickBackdropProp(
   farBack: boolean,
   r: () => number,
   theme: LevelVisualTheme,
+  themeOverrides?: CustomLookDef,
 ): { obj: THREE.Object3D; spin: boolean; isClutter: boolean } | null {
-  const sc = getTheme(theme).scenery;
+  const sc = resolveTheme(theme, themeOverrides).scenery;
+  const palTheme = themeOverrides?.palette ?? theme;
   let obj: THREE.Object3D;
   let spin = true;
   let isClutter = farBack;
@@ -328,9 +416,9 @@ function pickBackdropProp(
     // Pacific Northwest Autumn Timber Reserve: flaming maples, tall redwoods, split-rail cedar fences,
     // stacked logging timber piles, and weathered ranger mileposts (distinct from Sunny Foothills!).
     if (biome === 'meadow') {
-      if (roll < 0.24) obj = makeBroadleafTree(0.95 + r() * 0.55, idx, style, theme);
-      else if (roll < 0.44) obj = makeTree(1.0 + r() * 0.72, 0.26 + r() * 0.06, 'pine', idx, style, theme);
-      else if (roll < 0.56) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, theme);
+      if (roll < 0.24) obj = makeBroadleafTree(0.95 + r() * 0.55, idx, style, palTheme);
+      else if (roll < 0.44) obj = makeTree(1.0 + r() * 0.72, 0.26 + r() * 0.06, 'pine', idx, style, palTheme);
+      else if (roll < 0.56) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, palTheme);
       else if (roll < 0.68) {
         obj = makeTimberFence(0.86 + r() * 0.28, style);
         spin = false;
@@ -341,10 +429,10 @@ function pickBackdropProp(
         const bushColor = sc.meadowBushOverride ? sc.meadowBushOverride[idx % sc.meadowBushOverride.length] : undefined;
         obj = makeBush(0.85 + r() * 0.5, r() < 0.45, bushColor, style);
         isClutter = true;
-      } else obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, theme);
+      } else obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, palTheme);
     } else if (biome === 'alpine') {
       if (roll < 0.34) {
-        obj = makeWindswept(makeTree(0.85 + r() * 0.65, 0.26 + r() * 0.08, 'alpine', idx, style, theme), 0.08 + r() * 0.1, r);
+        obj = makeWindswept(makeTree(0.85 + r() * 0.65, 0.26 + r() * 0.08, 'alpine', idx, style, palTheme), 0.08 + r() * 0.1, r);
         spin = false;
       } else if (roll < 0.48) {
         obj = makeTrailMilepost(0.88 + r() * 0.24, idx, style);
@@ -358,10 +446,10 @@ function pickBackdropProp(
       } else obj = makeOutcrop(0.8 + r() * 0.9, sc.alpineRockTone, idx, style, r);
     } else {
       if (roll < 0.3) {
-        obj = makeWindswept(makeTree(0.72 + r() * 0.55, 0.28, 'dead', idx, style, theme), 0.12 + r() * 0.12, r);
+        obj = makeWindswept(makeTree(0.72 + r() * 0.55, 0.28, 'dead', idx, style, palTheme), 0.12 + r() * 0.12, r);
         spin = false;
       } else if (roll < 0.46) {
-        obj = makeWindswept(makeTree(0.72 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.08 + r() * 0.08, r);
+        obj = makeWindswept(makeTree(0.72 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, palTheme), 0.08 + r() * 0.08, r);
         spin = false;
       } else if (roll < 0.78) obj = makeSnowyRock(0.78 + r() * 0.82, idx, style);
       else {
@@ -372,8 +460,8 @@ function pickBackdropProp(
   } else if (sc.exclusiveBackdrop === 'glacier') {
     // Polar ski-resort pines, snow fences & piste trail markers in Act 1, jagged ice crystal spires in Acts 2–3.
     if (biome === 'meadow') {
-      if (roll < 0.34) obj = makeTree(0.95 + r() * 0.7, 0.28 + r() * 0.08, 'pine', idx, style, theme);
-      else if (roll < 0.48) obj = makeTree(0.85 + r() * 0.55, 0.28 + r() * 0.08, 'frosted', idx, style, theme);
+      if (roll < 0.34) obj = makeTree(0.95 + r() * 0.7, 0.28 + r() * 0.08, 'pine', idx, style, palTheme);
+      else if (roll < 0.48) obj = makeTree(0.85 + r() * 0.55, 0.28 + r() * 0.08, 'frosted', idx, style, palTheme);
       else if (roll < 0.62) {
         obj = makeSkiFence(0.88 + r() * 0.32, style);
         spin = false;
@@ -387,7 +475,7 @@ function pickBackdropProp(
       }
     } else if (biome === 'alpine') {
       if (roll < 0.26) {
-        obj = makeWindswept(makeTree(0.8 + r() * 0.6, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.07 + r() * 0.09, r);
+        obj = makeWindswept(makeTree(0.8 + r() * 0.6, 0.28 + r() * 0.08, 'frosted', idx, style, palTheme), 0.07 + r() * 0.09, r);
         spin = false;
       } else if (roll < 0.34) {
         obj = makeSkiPisteMarker(0.84 + r() * 0.22, idx, style);
@@ -401,10 +489,10 @@ function pickBackdropProp(
       }
     } else {
       if (roll < 0.2) {
-        obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28, 'dead', idx, style, theme), 0.1 + r() * 0.12, r);
+        obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28, 'dead', idx, style, palTheme), 0.1 + r() * 0.12, r);
         spin = false;
       } else if (roll < 0.34) {
-        obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, theme), 0.06 + r() * 0.08, r);
+        obj = makeWindswept(makeTree(0.7 + r() * 0.5, 0.28 + r() * 0.08, 'frosted', idx, style, palTheme), 0.06 + r() * 0.08, r);
         spin = false;
       } else if (roll < 0.64) {
         obj = makeIceSpire(0.85 + r() * 0.7, idx, style);
@@ -418,11 +506,11 @@ function pickBackdropProp(
     // Tropical jungle palms & ferns in Act 1, basalt columns & scorched palms in Act 2, obsidian caldera in Act 3.
     if (biome === 'meadow') {
       if (roll < 0.34) obj = makePalmTree(0.92 + r() * 0.62, idx, style);
-      else if (roll < 0.52) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, theme);
+      else if (roll < 0.52) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, palTheme);
       else if (roll < 0.74) {
         obj = makeJungleFern(0.9 + r() * 0.55, idx, style);
         isClutter = true;
-      } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, theme);
+      } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, palTheme);
       else {
         const bushColor = sc.meadowBushOverride ? sc.meadowBushOverride[idx % sc.meadowBushOverride.length] : undefined;
         obj = makeBush(0.85 + r() * 0.5, false, bushColor, style);
@@ -455,9 +543,10 @@ function pickBackdropProp(
     if (roll < 0.36) {
       const colG = new THREE.Group();
       const h = 1.6 + r() * 1.4;
-      const shaft = part(new THREE.CylinderGeometry(0.18, 0.22, h, 8), 0xf7f2e6, { outline: style.outline ?? 0.014, ink: style.ink, castShadow: false });
+      const shaft = part(CELESTIAL_COL_GEO, 0xf7f2e6, { outline: style.outline ?? 0.014, ink: style.ink, castShadow: false });
+      shaft.scale.y = h;
       shaft.position.y = h * 0.5;
-      const cap = part(new THREE.BoxGeometry(0.54, 0.18, 0.54), 0xf2c952, { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false });
+      const cap = part(CELESTIAL_CAP_GEO, 0xf2c952, { outline: style.outline ?? 0.012, ink: style.ink, castShadow: false });
       cap.position.y = h + 0.08;
       colG.add(shaft, cap);
       obj = colG;
@@ -492,14 +581,14 @@ function pickBackdropProp(
     }
   } else if (biome === 'meadow') {
     // Lush meadow (or themed highland palette).
-    if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style, theme);
-    else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, theme);
-    else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, theme);
+    if (roll < 0.3) obj = makeTree(0.95 + r() * 0.75, 0.28 + r() * 0.08, 'pine', idx, style, palTheme);
+    else if (roll < 0.43) obj = makeTree(0.95 + r() * 0.6, 0.28 + r() * 0.08, 'birch', idx, style, palTheme);
+    else if (roll < 0.6) obj = makeBroadleafTree(0.95 + r() * 0.5, idx, style, palTheme);
     else if (roll < 0.76) {
       const bushColor = sc.meadowBushOverride ? sc.meadowBushOverride[idx % sc.meadowBushOverride.length] : undefined;
       obj = makeBush(0.85 + r() * 0.55, r() < 0.45, bushColor, style);
       isClutter = true;
-    } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, theme);
+    } else if (roll < 0.92) obj = makeRock(0.65 + r() * 0.7, true, idx, sc.meadowRockTone, style, palTheme);
     else {
       obj = makeStump(0.8 + r() * 0.45, style);
       isClutter = true;
@@ -507,7 +596,7 @@ function pickBackdropProp(
   } else if (biome === 'alpine') {
     // Alpine crags: sparse hardy pines bent by the wind, scrubby dry bushes, exposed rock outcrops.
     if (roll < 0.4) {
-      obj = makeWindswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style, theme), 0.07 + r() * 0.1, r);
+      obj = makeWindswept(makeTree(0.8 + r() * 0.65, 0.28 + r() * 0.08, 'alpine', idx, style, palTheme), 0.07 + r() * 0.1, r);
       spin = false;
     } else if (roll < 0.52) {
       obj = makeBush(0.65 + r() * 0.4, false, sc.alpineBushColor, style);
@@ -682,9 +771,9 @@ function makeFgPebble(scale: number, tone: number, frosty = false): THREE.Group 
   return g;
 }
 
-function makeFgFallenLeaves(scale: number, theme: LevelVisualTheme): THREE.Group {
+function makeFgFallenLeaves(scale: number, theme: LevelVisualTheme, themeOverrides?: CustomLookDef): THREE.Group {
   const g = new THREE.Group();
-  const cols = getTheme(theme).scenery.leafScatterColors;
+  const cols = resolveTheme(theme, themeOverrides).scenery.leafScatterColors;
   for (let i = 0; i < 4; i++) {
     const leaf = part(FG_GEO.leaf, cols[i % cols.length], {
       outline: false,
@@ -698,9 +787,9 @@ function makeFgFallenLeaves(scale: number, theme: LevelVisualTheme): THREE.Group
   return g;
 }
 
-function makeFgDryTwig(scale: number, theme: LevelVisualTheme): THREE.Group {
+function makeFgDryTwig(scale: number, theme: LevelVisualTheme, themeOverrides?: CustomLookDef): THREE.Group {
   const g = new THREE.Group();
-  const col = getTheme(theme).scenery.twigColor;
+  const col = resolveTheme(theme, themeOverrides).scenery.twigColor;
   const twig = part(FG_GEO.twig, col, {
     outline: false,
     castShadow: false,
@@ -792,19 +881,41 @@ export function scatterScenery(
 ) {
   const r = seededRng(42);
   const theme: LevelVisualTheme = sim.level.visualTheme ?? 'sunny';
-  const sc = getTheme(theme).scenery;
+  const themeOverrides = sim.level.themeOverrides;
+  const palTheme: LevelVisualTheme = themeOverrides?.palette ?? theme;
+  const resolvedProfile = resolveTheme(theme, themeOverrides);
+  const sc = resolvedProfile.scenery;
+  const foliageDensity = resolvedProfile.foliageDensity ?? 1;
+  const foliageStyle = resolvedProfile.foliageStyle ?? 'auto';
+  if (sim.level.audacity) return;
+  if (foliageDensity <= 0.01) return;
   const clearZones = vignetteClearZones(sim.level);
   const startX = sim.level.start.x;
   const campPineStyle: DecorStyle = { outline: 0.015, ink: biomeInk(biomes.at(startX)), castShadow: true };
-  for (let i = 0; i < 6; i++) {
-    const tree =
-      sc.exclusiveBackdrop === 'volcanic'
-        ? makePalmTree(1.22 + 0.42 * Math.cos(i * 3), i, campPineStyle)
-        : sc.exclusiveBackdrop === 'desert'
-          ? makeSandstoneRuin(1.05 + 0.32 * Math.cos(i * 3), i, campPineStyle)
-          : makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, theme);
-    tree.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
-    decor.add(tree);
+  if (foliageStyle !== 'none') {
+    for (let i = 0; i < 6; i++) {
+      const s = 1.2 + 0.45 * Math.cos(i * 3);
+      const tree =
+        foliageStyle === 'crystal'
+          ? makeCustomCrystalCluster(s, sc.broadleafPalette[i % sc.broadleafPalette.length], campPineStyle)
+          : foliageStyle === 'mushroom'
+            ? makeCustomGiantMushroom(s, sc.broadleafPalette[i % sc.broadleafPalette.length], campPineStyle)
+            : foliageStyle === 'palm'
+              ? makePalmTree(s, i, campPineStyle)
+              : foliageStyle === 'broadleaf'
+                ? makeBroadleafTree(s, i, campPineStyle, palTheme)
+                : foliageStyle === 'birch'
+                  ? makeTree(s, 0.32, 'birch', i, campPineStyle, palTheme)
+                  : foliageStyle === 'pine'
+                    ? makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, palTheme)
+                    : sc.exclusiveBackdrop === 'volcanic'
+                      ? makePalmTree(1.22 + 0.42 * Math.cos(i * 3), i, campPineStyle)
+                      : sc.exclusiveBackdrop === 'desert'
+                        ? makeSandstoneRuin(1.05 + 0.32 * Math.cos(i * 3), i, campPineStyle)
+                        : makeTree(1.45 + 0.65 * Math.cos(i * 3), 0.32, 'pine', i, campPineStyle, palTheme);
+      tree.position.set(toX(startX - 390 - 86 * i), toY(sim.terrain.heightAt(startX - 390)), -3.9 - (i % 2));
+      decor.add(tree);
+    }
   }
   const inBlunderPit = (x: number) =>
     !!sim.level.blunder &&
@@ -843,8 +954,12 @@ export function scatterScenery(
     idx++;
     const biome = biomeNear(x);
     const here = x;
-    x += biome === 'meadow' ? 68 + r() * 82 : biome === 'alpine' ? 82 + r() * 105 : 78 + r() * 95;
+    const stepMul = 1 / Math.max(0.25, foliageDensity);
+    x += (biome === 'meadow' ? 68 + r() * 82 : biome === 'alpine' ? 82 + r() * 105 : 78 + r() * 95) * stepMul;
     if (blocked(here)) continue;
+    if (sim.level.sizzle && (here < 630 || here > sim.level.summitX - 250)) continue;
+    // Leave a clear silhouette around the start arch and first sled.
+    if (sc.exclusiveBackdrop === 'glacier' && here < startX + 420) continue;
     const y = toY(sim.terrain.heightAt(here)) - 0.05;
     const z = DECOR_BACK_Z + r() * (DECOR_FRONT_Z - DECOR_BACK_Z);
     // Keep base-camp clearing open near the foreground so tent/sign/campfire read cleanly.
@@ -861,7 +976,26 @@ export function scatterScenery(
 
     const roll = r();
     const onIce = sim.terrain.isIceAt(here) || onIceNear(here);
-    const picked = pickBackdropProp(biome, onIce, z, roll, idx, style, farBack, r, theme);
+    let picked = pickBackdropProp(biome, onIce, z, roll, idx, style, farBack, r, theme, themeOverrides);
+    if (foliageStyle === 'none') {
+      if (roll < 0.72) picked = null;
+    } else if (foliageStyle !== 'auto' && roll < 0.68 && !onIce) {
+      const s = 0.85 + r() * 0.75;
+      const col = sc.broadleafPalette[idx % sc.broadleafPalette.length];
+      const obj =
+        foliageStyle === 'crystal'
+          ? makeCustomCrystalCluster(s, col, style)
+          : foliageStyle === 'mushroom'
+            ? makeCustomGiantMushroom(s, col, style)
+            : foliageStyle === 'palm'
+              ? makePalmTree(s, idx, style)
+              : foliageStyle === 'broadleaf'
+                ? makeBroadleafTree(s, idx, style, palTheme)
+                : foliageStyle === 'birch'
+                  ? makeTree(s, 0.3, 'birch', idx, style, palTheme)
+                  : makeTree(s, 0.32, 'pine', idx, style, palTheme);
+      picked = { obj, spin: true, isClutter: false };
+    }
     if (!picked) continue;
     picked.obj.updateMatrixWorld(true);
     const propHw = Math.min(1.4, new THREE.Box3().setFromObject(picked.obj).getSize(new THREE.Vector3()).x * 0.5);
@@ -909,7 +1043,7 @@ export function scatterScenery(
     let vIdx = 0;
     for (const lp of sim.level.lavaPits ?? []) {
       const span = lp.x2 - lp.x1;
-      if (span < 140) continue;
+      if (span < 140 || biomes.at(lp.x1 + span / 2) === 'alpine') continue;
       const bankY = toY(lp.surfaceY) - 0.28;
       for (let lx = lp.x1 + 42; lx < lp.x2 - 42; lx += 96 + vr() * 78) {
         vIdx++;
@@ -961,13 +1095,17 @@ export function scatterScenery(
     const driftStyle: DecorStyle =
       z < -5.2 ? { outline: false, castShadow: false } : { outline: 0.015, ink: biomeInk(biome), castShadow: true };
     let tuft: THREE.Object3D;
-    if (sc.snowCoveredProps) {
+    if (sc.exclusiveBackdrop === 'celestial') {
+      // Keep indoor Heaven HR Sky Campus marble spotless; only subtle gilded marble pebbles on outdoor ledges.
+      if (audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
+      tuft = makeFgPebble(0.62 + r() * 0.32, 0xefe7d4, false);
+    } else if (sc.snowCoveredProps) {
       if (r() < 0.55 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.42 + r() * 0.36, driftStyle);
       else tuft = makeFgPebble(0.7 + r() * 0.45, 0x8ea2b8, true);
     } else if (biome === 'meadow') {
       tuft =
         r() < 0.5
-          ? makeFlowers(1.35 + r() * 0.5, theme)
+          ? makeFlowers(1.35 + r() * 0.5, palTheme)
           : makeGrassTuft(0.8 + r() * 0.55, sc.meadowTuftColor);
     } else if (biome === 'alpine') {
       const c = r() < 0.5 ? sc.alpineTuftColors[0] : sc.alpineTuftColors[1];
@@ -978,9 +1116,6 @@ export function scatterScenery(
     } else if (sc.exclusiveBackdrop === 'desert') {
       // Act 3 Pyramid Ridge: warm sandstone pebbles and golden desert scrub instead of snow.
       tuft = r() < 0.58 ? makeFgPebble(0.72 + r() * 0.45, 0xb87042, false) : makeGrassTuft(0.62 + r() * 0.35, 0xc99c52);
-    } else if (sc.exclusiveBackdrop === 'celestial') {
-      // Celestial marble pebbles and golden accent tufts.
-      tuft = r() < 0.58 ? makeFgPebble(0.68 + r() * 0.4, 0xefe7d4, false) : makeGrassTuft(0.55 + r() * 0.3, 0xf2c952);
     }
     // Drifts stay out of the lanes where Gary, shrines and graves stand.
     else if (r() < 0.35 && (front || z < DECOR_FRONT_Z)) tuft = makeSnowDrift(0.45 + r() * 0.35, driftStyle);
@@ -989,6 +1124,29 @@ export function scatterScenery(
     if (front) placeOnFrontVerge(tuft, x, z, sim, 0.34);
     else tuft.position.set(toX(x), y, z);
     clutterDecor.add(tuft);
+  }
+
+  if (sim.level.blunder) {
+    // Tiny chanterelles in leaf litter along the lower trail. Their own seed
+    // leaves the placement of rocks and hero props unchanged.
+    const patch = seededRng(438);
+    for (let x = startX; x < blunder.lookout.triggerX; x += 150 + patch() * 240) {
+      if (blocked(x) || (x >= blunder.flume.startX && x <= blunder.flume.splashPond.x2)) continue;
+      const cluster = makeFgFallenLeaves(1.6, theme, themeOverrides);
+      for (const dx of [-0.16, 0, 0.19]) {
+        const h = 0.12 + patch() * 0.16;
+        const stem = part(FG_GEO.twig, 0xffdf9d, { outline: false, castShadow: false });
+        stem.position.set(dx, h / 2, dx);
+        stem.scale.set(0.036, h, 0.036);
+        const cap = part(FG_GEO.sphere8, dx ? 0xfba826 : 0xe65021, { outline: false, castShadow: false });
+        cap.scale.set(h * 0.59, h * 0.3, h * 0.59);
+        cap.position.set(dx, h, dx);
+        cap.rotation.z = dx * 2;
+        cluster.add(stem, cap);
+      }
+      placeOnFrontVerge(cluster, x, 1.95, sim);
+      clutterDecor.add(cluster);
+    }
   }
 
   // Low-profile foreground stones and snow cushions seated cleanly on the front verge (no cliff-face overhang).
@@ -1000,7 +1158,10 @@ export function scatterScenery(
     const fgStyle: DecorStyle = { outline: 0.014, ink: biomeInk(biome), castShadow: false };
     const scale = 0.26 + r() * 0.22;
     let prop: THREE.Object3D;
-    if (sc.snowCoveredProps) {
+    if (sc.exclusiveBackdrop === 'celestial') {
+      if (audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
+      prop = makeRock(scale, false, fgIdx, 0xede6d6, fgStyle, theme);
+    } else if (sc.snowCoveredProps) {
       prop = r() < 0.58 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.15, fgStyle);
     } else if (biome === 'meadow') {
       prop = makeRock(scale, r() < 0.65, fgIdx, sc.meadowRockTone, fgStyle, theme);
@@ -1009,8 +1170,6 @@ export function scatterScenery(
       prop = r() < 0.62 ? makeRock(scale, false, fgIdx, 0x3b333d, fgStyle, theme) : makeFgBasaltShard(scale * 1.35);
     } else if (sc.exclusiveBackdrop === 'desert') {
       prop = makeRock(scale, false, fgIdx, 0xb87042, fgStyle, theme);
-    } else if (sc.exclusiveBackdrop === 'celestial') {
-      prop = makeRock(scale, false, fgIdx, 0xede6d6, fgStyle, theme);
     } else prop = r() < 0.55 ? makeSnowyRock(scale, fgIdx, fgStyle) : makeSnowDrift(scale * 1.15, fgStyle);
     prop.rotation.y = r() * Math.PI * 2;
     placeOnFrontVerge(prop, x, 1.55 + r() * 0.62, sim, 0.3);
@@ -1026,7 +1185,10 @@ export function scatterScenery(
     const biome = biomeNear(x);
     const scale = 0.72 + r() * 0.45;
     let prop: THREE.Object3D;
-    if (sc.snowCoveredProps) {
+    if (sc.exclusiveBackdrop === 'celestial') {
+      if (audacity.clearSpans.some(({ x1, x2 }) => x >= x1 && x <= x2)) continue;
+      prop = makeFgPebble(scale * 0.85, 0xefe7d4, false);
+    } else if (sc.snowCoveredProps) {
       const pick = r();
       if (biome !== 'meadow' && pick < 0.34) prop = makeFgIceShard(scale);
       else if (pick < 0.68) prop = makeFgSnowMound(scale);
@@ -1039,9 +1201,9 @@ export function scatterScenery(
       else prop = makeFgPebble(scale, sc.fgMeadowPebbleColor);
     } else if (biome === 'alpine') {
       const pick = r();
-      if (pick < 0.36) prop = makeFgFallenLeaves(scale, theme);
+      if (pick < 0.36) prop = makeFgFallenLeaves(scale, theme, themeOverrides);
       else if (pick < 0.62) prop = makeFgPebble(scale, sc.fgAlpinePebbleColor);
-      else if (pick < 0.82) prop = makeFgDryTwig(scale, theme);
+      else if (pick < 0.82) prop = makeFgDryTwig(scale, theme, themeOverrides);
       else prop = makeFgLowLeaf(scale, sc.fgAlpineLeafColor);
     } else if (sc.exclusiveBackdrop === 'volcanic') {
       const pick = r();
@@ -1051,11 +1213,7 @@ export function scatterScenery(
     } else if (sc.exclusiveBackdrop === 'desert') {
       const pick = r();
       if (pick < 0.68) prop = makeFgPebble(scale, 0xb87042, false);
-      else prop = makeFgDryTwig(scale, theme);
-    } else if (sc.exclusiveBackdrop === 'celestial') {
-      const pick = r();
-      if (pick < 0.65) prop = makeFgPebble(scale, 0xefe7d4, false);
-      else prop = makeFgLowLeaf(scale, 0xf2c952);
+      else prop = makeFgDryTwig(scale, theme, themeOverrides);
     } else {
       const pick = r();
       if (pick < 0.55) prop = makeFgSnowMound(scale);
@@ -1319,7 +1477,7 @@ export function buildCloudBackdrop(
   onDispose: OnDispose,
 ): CloudBackdrop {
   const r = seededRng(3);
-  const style = getTheme(sim.level.visualTheme).panorama.style;
+  const style = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).panorama.style;
   const isVolcanic = style === 'volcanic';
   const isStorm = style === 'autumn';
   const isGlacier = style === 'glacier';
@@ -1327,9 +1485,10 @@ export function buildCloudBackdrop(
   const maxX = sim.level.surface[sim.level.surface.length - 2].x;
   const startWorldX = toX(minX) - 55;
   const endWorldX = toX(maxX) + 55;
-  const count = Math.max(12, Math.ceil((endWorldX - startWorldX) / 20));
+  const spacing = isStorm ? 63 : isVolcanic ? 78 : isGlacier ? 55 : 20;
+  const count = style === 'celestial' ? 0 : Math.max(isStorm ? 4 : 12, Math.ceil((endWorldX - startWorldX) / spacing));
   const laneMinX = startWorldX;
-  const span = Math.max(endWorldX - startWorldX, count * 20 + 12);
+  const span = Math.max(endWorldX - startWorldX, count * spacing + 12);
 
   // Precompute a dense 64-sample elevation profile so drifting clouds smoothly track deep bowls & valleys.
   const samples = 64;
@@ -1342,10 +1501,10 @@ export function buildCloudBackdrop(
 
   const byVariant: [CloudDef[], CloudDef[]] = [[], []];
   for (let i = 0; i < count; i++) {
-    const x = startWorldX + i * 20 + r() * 12;
+    const x = startWorldX + i * spacing + r() * 12;
     const scale = isVolcanic || isStorm ? 2.9 + r() * 2.4 : isGlacier ? 2.8 + r() * 2.3 : 2.4 + r() * 2.1;
     // Frame clouds cleanly inside the upper sky band instead of clipping 30% above the viewport.
-    const yOffset = (isVolcanic || isStorm ? 10.5 : isGlacier ? 11.2 : 9.5) + r() * 11.5;
+    const yOffset = (isStorm ? 16 : isVolcanic ? 10.5 : isGlacier ? 11.2 : 9.5) + r() * 11.5;
     const z = -125 - r() * 40;
     byVariant[i % 2].push({ baseX: x, yOffset, z, scale });
   }
@@ -1438,6 +1597,7 @@ function buildThemedBaseCampShelter(
   _fireX: number,
   _fireY: number,
   onDispose: OnDispose,
+  customSignTitle?: string,
 ): THREE.Object3D {
   if (style === 'meadow') {
     const pack = makeCampPack();
@@ -1632,7 +1792,7 @@ function buildThemedBaseCampShelter(
         cx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
-        cx.fillText('RANGER POST', 128, 34);
+        cx.fillText((customSignTitle ?? 'RANGER POST').toUpperCase(), 128, 34, 224);
       }
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -1745,12 +1905,13 @@ function buildThemedBaseCampShelter(
       kiosk.add(kRoof, boardMesh);
       kiosk.position.set(toX(packX + 415), packY, -2.25);
       decor.add(kiosk);
+      disposeSubtreeGeos(onDispose, kiosk);
       onDispose(() => {
         mTex.dispose();
         mMat.dispose();
-        boardMesh.geometry.dispose();
       });
     }
+    disposeSubtreeGeos(onDispose, g, yardProp);
     return g;
   }
 
@@ -1829,7 +1990,7 @@ function buildThemedBaseCampShelter(
         cx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
-        cx.fillText('BASE LODGE', 128, 34);
+        cx.fillText((customSignTitle ?? 'BASE LODGE').toUpperCase(), 128, 34, 224);
       }
       const tex = new THREE.CanvasTexture(cv);
       tex.colorSpace = THREE.SRGBColorSpace;
@@ -1924,14 +2085,15 @@ function buildThemedBaseCampShelter(
       kiosk.add(kRoof, kSnow, boardMesh);
       kiosk.position.set(toX(packX + 75), packY, -2.55);
       decor.add(kiosk);
+      disposeSubtreeGeos(onDispose, kiosk);
       onDispose(() => {
         mTex.dispose();
         mMat.dispose();
-        boardMesh.geometry.dispose();
       });
     }
     skiRack.position.set(toX(packX - 10), packY, -1.9);
     decor.add(skiRack);
+    disposeSubtreeGeos(onDispose, g, skiRack);
     return g;
   }
 
@@ -2043,6 +2205,7 @@ function buildThemedBaseCampShelter(
     const desk = part(new THREE.BoxGeometry(0.86, 0.68, 0.56), 0xf2ece0, opts);
     desk.position.set(toX(packX), packY + 0.34, -1.9);
     decor.add(desk);
+    disposeSubtreeGeos(onDispose, g, desk);
     return g;
   }
 
@@ -2080,11 +2243,12 @@ function buildThemedBaseCampShelter(
   }
   jars.position.set(toX(packX), packY, -1.9);
   decor.add(jars);
+  disposeSubtreeGeos(onDispose, g, jars);
   return g;
 }
 
 /** Build a theme-matched camp hearth/brazier whose flickering flame mesh is named `'flame'`. */
-function buildThemedCampHearth(style: BaseCampStyle): THREE.Object3D {
+function buildThemedCampHearth(style: BaseCampStyle, onDispose: OnDispose): THREE.Object3D {
   if (style === 'meadow') return makeCampfire();
   const g = new THREE.Group();
   const opts = { outline: 0.018, castShadow: true };
@@ -2092,6 +2256,7 @@ function buildThemedCampHearth(style: BaseCampStyle): THREE.Object3D {
     // Stone-ring camp firepit with iron tripod & hanging cast-iron ranger kettle!
     const baseFire = makeCampfire();
     g.add(baseFire);
+    const extras = new THREE.Group();
     for (const [tx, tz, rz] of [
       [-0.42, 0.08, -0.32],
       [0.42, 0.08, 0.32],
@@ -2101,12 +2266,14 @@ function buildThemedCampHearth(style: BaseCampStyle): THREE.Object3D {
       leg.position.set(tx * 0.6, 0.66, tz * 0.6);
       leg.rotation.z = rz;
       if (tz < -0.2) leg.rotation.x = 0.28;
-      g.add(leg);
+      extras.add(leg);
     }
     const pot = part(new THREE.SphereGeometry(0.24, 8, 6), 0x262a36, opts);
     pot.scale.set(1, 0.82, 1);
     pot.position.set(0, 0.68, 0);
-    g.add(pot);
+    extras.add(pot);
+    g.add(extras);
+    disposeSubtreeGeos(onDispose, extras);
     return g;
   }
   if (style === 'lodge') {
@@ -2141,6 +2308,7 @@ function buildThemedCampHearth(style: BaseCampStyle): THREE.Object3D {
   flame.name = 'flame';
   flame.position.y = style === 'cabana' ? 1.05 : 0.92;
   g.add(flame);
+  disposeSubtreeGeos(onDispose, g);
   return g;
 }
 
@@ -2154,12 +2322,18 @@ export function buildLandmarks(
 ): LandmarksResult {
   // The sun itself is drawn by SunView (it keeps its place on screen rather than in the world).
   const { start, summitX } = sim.level;
-  const cfg = getTheme(sim.level.visualTheme).baseCamp;
-  const sign = makeSign(cfg.signTitle, { subtitle: cfg.signSub, snowy: cfg.snowySign });
-  const signX = cfg.style === 'meadow' ? start.x - 122 : start.x - 140;
-  sign.position.set(toX(signX), toY(sim.terrain.heightAt(signX)), -1.2);
-  group.add(sign);
-  if (typeof sign.userData.dispose === 'function') onDispose(sign.userData.dispose as () => void);
+  const profile = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides);
+  const cfg = profile.baseCamp;
+  const customSign = sim.level.baseCampSign;
+  if (customSign || (cfg.style !== 'lodge' && cfg.style !== 'cabana')) {
+    const signTitle = customSign ? customSign.title : cfg.signTitle;
+    const signSub = customSign ? customSign.subtitle : cfg.signSub;
+    const sign = makeSign(signTitle, { subtitle: signSub, snowy: cfg.snowySign });
+    const signX = cfg.style === 'meadow' ? start.x - 122 : start.x - 140;
+    sign.position.set(toX(signX), toY(sim.terrain.heightAt(signX)), -1.2);
+    group.add(sign);
+    if (typeof sign.userData.dispose === 'function') onDispose(sign.userData.dispose as () => void);
+  }
 
   const tentX = cfg.style === 'meadow' ? start.x - 195 : start.x - 235;
   const tentY = toY(sim.terrain.heightAt(tentX)) - 0.04;
@@ -2168,24 +2342,36 @@ export function buildLandmarks(
   const packX = cfg.style === 'meadow' ? start.x - 155 : start.x - 185;
   const packY = toY(sim.terrain.heightAt(packX)) - 0.02;
 
-  const tent = buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose);
-  tent.name = 'campTent';
-  tent.position.set(toX(tentX), tentY, -2.5);
-  tent.rotation.y = cfg.style === 'meadow' ? 0.38 : 0.14;
-  group.add(tent);
-
-  const campfire = buildThemedCampHearth(cfg.style);
-  campfire.position.set(toX(fireX), fireY, -2.1);
-  group.add(campfire);
-  const campGlow = makeGlowMesh(1.45, cfg.glowColor, 0.34);
-  campGlow.name = 'campGlow';
-  campGlow.visible = glowsEnabled();
-  campGlow.position.set(toX(fireX), fireY + 0.52, -2.02);
-  group.add(campGlow);
-  onDispose(() => campGlow.material.dispose());
+  let tent: THREE.Object3D;
+  let campGlow: ReturnType<typeof makeGlowMesh>;
   const staticFlames: THREE.Object3D[] = [];
-  const campFlame = campfire.getObjectByName('flame');
-  if (campFlame) staticFlames.push(campFlame);
+  if (cfg.style === 'none') {
+    // Minimal Base Camp: custom trailhead sign only, no campaign shelter or hearth.
+    tent = new THREE.Group();
+    tent.name = 'campTent';
+    campGlow = makeGlowMesh(0.01, cfg.glowColor, 0);
+    campGlow.name = 'campGlow';
+    campGlow.visible = false;
+    onDispose(() => campGlow.material.dispose());
+  } else {
+    tent = buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose, customSign?.title);
+    tent.name = 'campTent';
+    tent.position.set(toX(tentX), tentY, -2.5);
+    tent.rotation.y = cfg.style === 'meadow' ? 0.38 : 0.14;
+    group.add(tent);
+
+    const campfire = buildThemedCampHearth(cfg.style, onDispose);
+    campfire.position.set(toX(fireX), fireY, -2.1);
+    group.add(campfire);
+    campGlow = makeGlowMesh(1.45, cfg.glowColor, 0.34);
+    campGlow.name = 'campGlow';
+    campGlow.visible = glowsEnabled();
+    campGlow.position.set(toX(fireX), fireY + 0.52, -2.02);
+    group.add(campGlow);
+    onDispose(() => campGlow.material.dispose());
+    const campFlame = campfire.getObjectByName('flame');
+    if (campFlame) staticFlames.push(campFlame);
+  }
   // Sunny Foothills wooden trailhead entry arch + festive pennant bunting framing Gary's start.
   if (cfg.style === 'meadow') {
     const archX = start.x + 16;
@@ -2262,7 +2448,7 @@ export function buildLandmarks(
         ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
-        ag.fillText('SUNNY FOOTHILLS · TRAILHEAD', 256, 34);
+        ag.fillText(customSign ? customSign.title.toUpperCase() : 'SUNNY FOOTHILLS · TRAILHEAD', 256, 34, 464);
       }
       const aTex = new THREE.CanvasTexture(acv);
       aTex.colorSpace = THREE.SRGBColorSpace;
@@ -2301,36 +2487,42 @@ export function buildLandmarks(
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
     const archZ = -2.25;
     const postGeo = new THREE.CylinderGeometry(0.08, 0.1, 3.0, 7);
-    const postL = part(postGeo, 0x5c3a22, { outline: 0.015, castShadow: true });
+    const postL = part(postGeo, 0x21324e, { outline: 0.015, castShadow: true });
     postL.position.set(toX(archX - 85), archY + 1.48, archZ);
-    const postR = part(postGeo, 0x5c3a22, { outline: 0.015, castShadow: true });
+    const postR = part(postGeo, 0x21324e, { outline: 0.015, castShadow: true });
     postR.position.set(toX(archX + 85), archY + 1.48, archZ);
-    const beam = part(new THREE.BoxGeometry(4.65, 0.34, 0.16), 0xb83232, { outline: 0.014, castShadow: false });
+    const beam = part(new THREE.BoxGeometry(4.65, 0.82, 0.16), 0xb83232, { outline: 0.014, castShadow: false });
     beam.position.set(toX(archX), archY + 2.86, archZ);
     const beamSnow = part(new THREE.BoxGeometry(4.72, 0.1, 0.2), 0xf4faff, { outline: false, castShadow: false });
-    beamSnow.position.set(toX(archX), archY + 3.06, archZ);
+    beamSnow.position.set(toX(archX), archY + 3.31, archZ);
     decor.add(postL, postR, beam, beamSnow);
     if (typeof document !== 'undefined') {
       const acv = document.createElement('canvas');
       acv.width = 512;
-      acv.height = 64;
+      acv.height = 96;
       const ag = acv.getContext('2d');
       if (ag) {
-        ag.fillStyle = '#b83232';
-        ag.fillRect(0, 0, 512, 64);
+        ag.fillStyle = '#c22b38';
+        ag.fillRect(0, 0, 512, 96);
         ag.strokeStyle = '#ffd166';
         ag.lineWidth = 6;
-        ag.strokeRect(4, 4, 504, 56);
+        ag.strokeRect(4, 4, 504, 88);
         ag.fillStyle = '#fff6df';
-        ag.font = 'bold 34px Trebuchet MS, Arial, sans-serif';
+        ag.font = 'italic 900 53px Trebuchet MS, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
-        ag.fillText('MT. WIPEOUT · START', 256, 34);
+        ag.fillText(customSign ? customSign.title.toUpperCase() : 'MT. WIPEOUT', 256, 52, 351);
+        for (const x of [12, 446]) {
+          for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
+            ag.fillStyle = (i + j) % 2 ? '#fff6df' : '#1c2947';
+            ag.fillRect(x + i * 18, 12 + j * 18, 18, 18);
+          }
+        }
       }
       const aTex = new THREE.CanvasTexture(acv);
       aTex.colorSpace = THREE.SRGBColorSpace;
       const aMat = new THREE.MeshBasicMaterial({ map: aTex });
-      const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.45, 0.34), aMat);
+      const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.55, 0.79), aMat);
       banner.position.set(toX(archX), archY + 2.86, archZ + 0.09);
       decor.add(banner);
       onDispose(() => {
@@ -2361,6 +2553,7 @@ export function buildLandmarks(
       strandGeo.dispose();
       bulbGeo.dispose();
     });
+    disposeSubtreeGeos(onDispose, beam, beamSnow);
   } else if (cfg.style === 'ranger') {
     // National-Park Carved-Log Entry Arch ("MT. BLUNDER · RESERVE") + hanging autumn lanterns & flagpole!
     const archX = start.x + 22;
@@ -2405,13 +2598,13 @@ export function buildLandmarks(
         ag.font = 'bold 31px Trebuchet MS, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
-        ag.fillText('MT. BLUNDER · RESERVE', 256, 34);
+        ag.fillText(customSign ? customSign.title.toUpperCase() : 'MT. BLUNDER · RESERVE', 256, 34, 464);
       }
       const aTex = new THREE.CanvasTexture(acv);
       aTex.colorSpace = THREE.SRGBColorSpace;
       const aMat = new THREE.MeshBasicMaterial({ map: aTex });
-      const banner = new THREE.Mesh(new THREE.PlaneGeometry(4.65, 0.36), aMat);
-      banner.position.set(toX(archX), archY + 2.94, archZ + 0.13);
+      const banner = new THREE.Mesh(new THREE.PlaneGeometry(5.06, 1.42), aMat);
+      banner.position.set(toX(archX), archY + 3.36, archZ + 0.34);
       decor.add(banner);
       onDispose(() => {
         aTex.dispose();
@@ -2453,8 +2646,9 @@ export function buildLandmarks(
       bulbGeo.dispose();
       fPoleGeo.dispose();
     });
+    disposeSubtreeGeos(onDispose, lintel, capL, capR, fBanner, fStripe);
   } else if (cfg.style === 'cabana') {
-    // Volcanic Hot-Tub Spa Trailhead Arch ("MT. SIZZLE · HOT TUB SPA") + tropical bunting & hanging tiki lanterns!
+    // Resort reception with tropical bunting and hanging lanterns.
     const archX = start.x + 18;
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
     const archZ = -2.25;
@@ -2515,25 +2709,34 @@ export function buildLandmarks(
     if (typeof document !== 'undefined') {
       const acv = document.createElement('canvas');
       acv.width = 512;
-      acv.height = 64;
+      acv.height = 160;
       const ag = acv.getContext('2d');
       if (ag) {
-        ag.fillStyle = '#24585c';
-        ag.fillRect(0, 0, 512, 64);
-        ag.strokeStyle = '#ffd166';
-        ag.lineWidth = 6;
-        ag.strokeRect(4, 4, 504, 56);
-        ag.fillStyle = '#fff5dc';
-        ag.font = 'bold 30px Trebuchet MS, Arial, sans-serif';
-        ag.textAlign = 'center';
-        ag.textBaseline = 'middle';
-        ag.fillText('MT. SIZZLE · HOT TUB SPA', 256, 34);
+        if (customSign) {
+          ag.fillStyle = '#3b251c';
+          ag.fillRect(0, 0, 512, 160);
+          ag.strokeStyle = '#ffd372';
+          ag.lineWidth = 8;
+          ag.strokeRect(6, 6, 500, 148);
+          ag.textAlign = 'center';
+          ag.textBaseline = 'middle';
+          ag.fillStyle = '#fff5dc';
+          ag.font = 'bold 46px Trebuchet MS, Arial, sans-serif';
+          ag.fillText(customSign.title.toUpperCase(), 256, customSign.subtitle ? 60 : 80, 456);
+          if (customSign.subtitle) {
+            ag.fillStyle = '#ffd576';
+            ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
+            ag.fillText(customSign.subtitle.toUpperCase(), 256, 114, 444);
+          }
+        } else {
+          resortSign(ag, 'SIZZLE SPRINGS', 'THE HOTTEST GETAWAY', 0);
+        }
       }
       const aTex = new THREE.CanvasTexture(acv);
       aTex.colorSpace = THREE.SRGBColorSpace;
       const aMat = new THREE.MeshBasicMaterial({ map: aTex });
-      const banner = new THREE.Mesh(track(new THREE.PlaneGeometry(4.65, 0.36)), aMat);
-      banner.position.set(toX(archX), archY + 2.94, archZ + 0.13);
+      const banner = new THREE.Mesh(track(new THREE.PlaneGeometry(5.06, 1.42)), aMat);
+      banner.position.set(toX(archX), archY + 3.36, archZ + 0.34);
       decor.add(banner);
       onDispose(() => {
         aTex.dispose();
@@ -2570,7 +2773,7 @@ export function buildLandmarks(
   summitFlag.position.set(toX(flagX), slopeSinkY(sim, flagX, 0.22, 0.05), SUMMIT_FLAG_Z);
   summitFlag.rotation.y = Math.PI;
   group.add(summitFlag);
-  if (getTheme(sim.level.visualTheme).id === 'sunny') {
+  if (profile.id === 'sunny') {
     // Festive alpine prayer-flag bunting framing the final crest up to the practice sun.
     const buntingZ = SUMMIT_FLAG_Z - 0.15;
     const xA = summitX - 235;
@@ -2606,7 +2809,7 @@ export function buildLandmarks(
       pennantGeo.dispose();
       cordGeo.dispose();
     });
-  } else if (getTheme(sim.level.visualTheme).summitSpectacle === 'lightning') {
+  } else if (profile.summitSpectacle === 'lightning') {
     // Storm-lashed autumn warning pennants framing WindZones and the final summit break.
     const pennantZ = SUMMIT_FLAG_Z - 0.15;
     const poleGeo = new THREE.CylinderGeometry(0.036, 0.052, 1.85, 6);

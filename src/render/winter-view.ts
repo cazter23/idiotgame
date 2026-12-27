@@ -382,33 +382,17 @@ export class WinterView {
         }
       }
 
-      // 3 staggered Z-depth rows of clustered hexagonal glacial crystal spires.
-      const backN = Math.max(5, Math.ceil(span / 62));
-      for (let i = 0; i < backN; i++) {
-        const u = (i + .5) / backN;
-        const fx = u * span + Math.sin(i * 3.7 + a) * 16;
-        const fh = 115 + Math.abs(Math.sin(i * 2.3 + a)) * 85;
-        const tilt = (u < .3 ? -.2 : u > .7 ? .2 : Math.sin(i * 5.1) * .16);
-        addFang(fx, -6, -50 + Math.sin(i * 2.9) * 10, 44 + (i % 3) * 12, fh, tilt, fangDarkMat, false, i % 2 === 0);
-      }
-
-      const midN = Math.max(6, Math.ceil(span / 46));
-      for (let i = 0; i < midN; i++) {
-        const u = (i + .5) / midN;
-        const fx = u * span + Math.cos(i * 4.3 + a) * 12;
-        const fh = 82 + Math.abs(Math.sin(i * 1.9 + a * .3)) * 78;
-        const tilt = Math.sin(i * 3.1 + a) * .26;
-        const mat = isAurora ? (i % 2 ? fangAuroraMat : fangGlowMat) : (i % 3 === 0 ? fangGlowMat : fangMidMat);
-        addFang(fx, -4, Math.sin(i * 2.1) * 14, 30 + (i % 3) * 10, fh, tilt, mat, i % 2 === 0, true);
-      }
-
-      const frontN = Math.max(5, Math.ceil(span / 60));
-      for (let i = 0; i < frontN; i++) {
-        const u = (i + .5) / frontN;
-        const fx = u * span + Math.sin(i * 5.3 + a) * 14;
-        const fh = 52 + Math.abs(Math.cos(i * 2.7 + a)) * 56;
-        const tilt = Math.cos(i * 3.9) * .28;
-        addFang(fx, -2, 42 + Math.cos(i * 2.2) * 8, 26 + (i % 2) * 10, fh, tilt, isAurora ? fangAuroraMat : fangGlowMat, true, i % 2 === 1);
+      // Leave low saddles in front of the wrecks. A dark distant face anchors each
+      // fan so the luminous points stay distinct even at the bottom of Last Chair.
+      const fans = Math.max(3, Math.round(span / 170));
+      for (let i = 0; i < fans; i++) {
+        const x = (i + .5) * span / fans;
+        const h = 106 + Math.sin(a + i * 4.7) * 62;
+        const tilt = Math.sin(i * 2.4) * .3;
+        addFang(x, -8, -68, 92, h + 40, tilt, fangDarkMat, false, true);
+        addFang(x - 24, -6, -31, 48, h, tilt + .26, fangMidMat, false, true);
+        addFang(x + 21, -4, -19, 32, h * .78, tilt - .23, isAurora ? fangAuroraMat : fangGlowMat, true);
+        addFang(x - 12, -4, 43, 39, 32 + (i % 3) * 9, .28, fangMidMat, false, true);
       }
 
       // Giant inward-leaning ice spears jutting out of both vertical chasm walls like open jaws.
@@ -435,7 +419,7 @@ export class WinterView {
         for (const [frac, ang] of [[.34, -.72], [.72, .85]] as const) {
           const wreckedChair = vehicle(pit, 'chair');
           wreckedChair.scale.setScalar(.86);
-          wreckedChair.position.set(span * frac, 74, 8);
+          wreckedChair.position.set(span * frac, 37, 8);
           wreckedChair.rotation.set(.15, .2, ang);
         }
       } else if (a === 11340) {
@@ -523,6 +507,8 @@ export class WinterView {
       for (const dy of [18, 35]) shape(finish, white, x, foot + dy, 0, 23, 8, 23);
       shape(finish, honey, x, 207, 0, 17, 17, 17, 0, snow);
     }
+    shape(finish, cherry, 0, 190.5, 2, 227, 52, 6);
+    shape(finish, white, 0, 218, 2, 230, 6, 9);
     shape(finish, ink, 0, 190.5, 4, 210, 40, 4.5);
     for (let i = 0; i < 12; i++) for (let j = 0; j < 2; j++) {
       shape(finish, (i + j) % 2 ? ink : white, (i - 5.5) * 17, 182 + j * 17, 6.5, 17, 17, 4);
@@ -1242,13 +1228,16 @@ export class WinterView {
     for (const x of [chair.x, chair.end]) {
       const base = -sim.heightAt(x);
       beam(root, ink, x, base, x, -cableY(x), -43, 16);
+      // Striped crash padding below the ladder keeps the playable chair silhouette clear.
+      shape(root, cherry, x, base + 32, -43, 34, 70, 34);
+      for (const y of [38, 53]) shape(root, white, x, base + y, -43, 35, 7, 35);
       shape(root, honey, x, -cableY(x), -33, 90, 14, 40);
       for (const dx of [-32, 32]) {
         beam(root, ink, x, -cableY(x) - 48, x + dx, -cableY(x), -43, 6);
         shape(root, ink, x + dx, -cableY(x) + 4, -26, 20, 20, 14, 0, snow);
         shape(root, honey, x + dx, -cableY(x) + 4, -18, 9, 9, 4, 0, snow);
       }
-      for (let y = base + 12; y < -cableY(x) - 24; y += 18) shape(root, 0x7495b2, x, y, -33, 21, 4, 5);
+      for (let y = base + 75; y < -cableY(x) - 24; y += 18) shape(root, 0x7495b2, x, y, -33, 21, 4, 5);
     }
     // Blinking red warning beacon atop the far chairlift tower, escalating with cableStress.
     const beaconMat = this.beaconMat;

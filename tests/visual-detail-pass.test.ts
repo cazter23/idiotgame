@@ -107,7 +107,7 @@ test('every theme declares visual identity traits, and volcanic/jungle props res
       cliff: 'celestial',
       backdrop: 'celestial',
       waterfall: 'water',
-      tree: 'butte',
+      tree: 'none',
       wildlife: 'none',
     },
   };

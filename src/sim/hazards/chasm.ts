@@ -12,7 +12,7 @@ const PANEL_RECLOSE_MS = 2200;
 export class Chasm implements Hazard {
   readonly kind = 'chasm';
   readonly id = nextHazardId();
-  readonly lureText = 'SHINY!!';
+  readonly lureText: string;
   get lureRadius() {
     return CHASM.lureRadius;
   }
@@ -30,6 +30,7 @@ export class Chasm implements Hazard {
     private ctx: Ctx,
     readonly def: ChasmDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'SHINY!!';
     const w = def.x2 - def.x1;
     const requestedPanel = def.dropPanelWidth ?? 0;
     const panelW = requestedPanel > 0 ? Math.min(w - 40, Math.max(36, requestedPanel)) : 0;

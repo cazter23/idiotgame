@@ -11,7 +11,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
 export class Pond implements Hazard {
   readonly kind = 'pond';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh... fishies!';
+  readonly lureText: string;
   get lureRadius() {
     return POND.lureRadius;
   }
@@ -25,6 +25,7 @@ export class Pond implements Hazard {
     private ctx: Ctx,
     readonly def: PondDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh... fishies!';
     const bottom: Pt[] = [];
     for (let x = def.x1; x <= def.x2; x += 4) {
       bottom.push({ x, y: Math.max(def.surfaceY, ctx.terrain.heightAt(x)) });

@@ -95,12 +95,34 @@ export const CLIP_FILES = {
   // Gary's custom voicelines & grunts (Gemini 3.8 Flash TTS)
   garyHuh1: 'gary/huh-1.wav',
   garyHuh2: 'gary/huh-2.wav',
+  garyHuh3: 'gary/huh-3.wav',
   garyOoh: 'gary/ooh-1.wav',
+  garyOoh2: 'gary/ooh-2.wav',
+  garyOoh3: 'gary/ooh-3.wav',
   garyObsessBear: 'gary/obsess-bear.wav',
   garyObsessPond: 'gary/obsess-pond.wav',
   garyObsessChasm: 'gary/obsess-chasm.wav',
   garyObsessBoulder: 'gary/obsess-boulder.wav',
   garyObsessStorm: 'gary/obsess-storm.wav',
+  garyObsessGoat: 'gary/obsess-goat.wav',
+  garyObsessBeehive: 'gary/obsess-beehive.wav',
+  garyObsessGeyser: 'gary/obsess-geyser.wav',
+  garyObsessLava: 'gary/obsess-lava.wav',
+  garyObsessChomper: 'gary/obsess-chomper.wav',
+  garyObsessSnowball: 'gary/obsess-snowball.wav',
+  garyObsessSnowpatch: 'gary/obsess-snowpatch.wav',
+  garyObsessAvalanche: 'gary/obsess-avalanche.wav',
+  garyObsessTree: 'gary/obsess-tree.wav',
+  garyObsessLavaBomb: 'gary/obsess-lavabomb.wav',
+  garyObsessPendulum: 'gary/obsess-pendulum.wav',
+  garyObsessPrism: 'gary/obsess-prism.wav',
+  garyObsessQuicksand: 'gary/obsess-quicksand.wav',
+  garyObsessDustDevil: 'gary/obsess-dustdevil.wav',
+  garyObsessStamp: 'gary/obsess-stamp.wav',
+  garyObsessTube: 'gary/obsess-tube.wav',
+  garyObsessMonitor: 'gary/obsess-monitor.wav',
+  garyObsessDome: 'gary/obsess-dome.wav',
+  garyObsessFlare: 'gary/obsess-flare.wav',
   garyHop1: 'gary/hop-1.wav',
   garyHop2: 'gary/hop-2.wav',
   garyJump1: 'gary/jump-1.wav',
@@ -108,23 +130,55 @@ export const CLIP_FILES = {
   garyWhoa1: 'gary/whoa-1.wav',
   garyWhoa2: 'gary/whoa-2.wav',
   garyDazed: 'gary/dazed-1.wav',
+  garyDazed2: 'gary/dazed-2.wav',
   garyStartled: 'gary/startled.wav',
+  garyStartled2: 'gary/startled-2.wav',
   garyOof1: 'gary/oof-1.wav',
   garyOof2: 'gary/oof-2.wav',
   garyOw1: 'gary/ow-1.wav',
   garyOw2: 'gary/ow-2.wav',
+  garyDive1: 'gary/dive-1.wav',
+  garyDive2: 'gary/dive-2.wav',
   garyDeathFlung: 'gary/death-flung.wav',
   garyDeathSpiked: 'gary/death-spiked.wav',
   garyDeathFlat: 'gary/death-flat.wav',
   garyDeathDrown: 'gary/death-drown.wav',
   garyDeathZapped: 'gary/death-zapped.wav',
+  garyDeathToasted: 'gary/death-toasted.wav',
+  garyDeathStung: 'gary/death-stung.wav',
+  garyDeathSnowballed: 'gary/death-snowballed.wav',
+  garyDeathChomped: 'gary/death-chomped.wav',
+  garyDeathQuicksunk: 'gary/death-quicksunk.wav',
+  garyDeathScorched: 'gary/death-scorched.wav',
+  garyDeathGonged: 'gary/death-gonged.wav',
+  garyDeathStamped: 'gary/death-stamped.wav',
+  garyDeathReturned: 'gary/death-returned.wav',
   garyAww: 'gary/aww.wav',
+  garyAww2: 'gary/aww-2.wav',
+  garyAww3: 'gary/aww-3.wav',
   garyThanks1: 'gary/thanks-1.wav',
   garyThanks2: 'gary/thanks-2.wav',
+  garyThanks3: 'gary/thanks-3.wav',
   garyMiracle: 'gary/miracle.wav',
+  garyMiracle2: 'gary/miracle-2.wav',
+  garyMiracle3: 'gary/miracle-3.wav',
   garyRespawn1: 'gary/respawn-1.wav',
   garyRespawn2: 'gary/respawn-2.wav',
+  garyRespawn3: 'gary/respawn-3.wav',
+  garyPowerNimbus: 'gary/power-nimbus.wav',
+  garyPowerTether: 'gary/power-tether.wav',
+  garyPowerChrono: 'gary/power-chrono.wav',
+  garyBeePanic: 'gary/bee-panic.wav',
+  garyClutch1: 'gary/clutch-1.wav',
+  garyHotFoot: 'gary/hot-foot.wav',
+  garyTubeWhee: 'gary/tube-whee.wav',
+  garyAuditorUhOh: 'gary/auditor-uhoh.wav',
   garyWin: 'gary/win.wav',
+  garyWin2: 'gary/win-2.wav',
+  garySunBoop2: 'gary/sun-boop-2.wav',
+  garyFinaleStars: 'gary/finale-stars.wav',
+  garyFinaleMoon: 'gary/finale-moon.wav',
+  garyFinaleNext: 'gary/finale-next.wav',
 
   // Gary's real-voice babble syllables (Gemini 3.8 Flash TTS)
   'voice-a': 'voice-a.wav',
@@ -202,12 +256,16 @@ export const CORE_GAMEPLAY_CLIPS: readonly Clip[] = [
   'voice-u',
   'garyHuh1',
   'garyHuh2',
+  'garyHuh3',
   'garyOoh',
+  'garyOoh2',
+  'garyOoh3',
   'garyHop1',
   'garyHop2',
   'garyWhoa1',
   'garyWhoa2',
   'garyDazed',
+  'garyDazed2',
   'garyOof1',
   'garyOof2',
   'garyOw1',
@@ -215,11 +273,18 @@ export const CORE_GAMEPLAY_CLIPS: readonly Clip[] = [
   'garyDeathFlung',
   'garyDeathFlat',
   'garyAww',
+  'garyAww2',
+  'garyAww3',
   'garyThanks1',
   'garyThanks2',
+  'garyThanks3',
   'garyMiracle',
+  'garyMiracle2',
+  'garyMiracle3',
   'garyRespawn1',
   'garyRespawn2',
+  'garyRespawn3',
+  'garyClutch1',
 ];
 
 /** Hazard-specific SFX & voice banks loaded selectively based on the active mountain. */
@@ -232,6 +297,8 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'drownGurgle',
     'obsessBubble',
     'garyObsessPond',
+    'garyDive1',
+    'garyDive2',
     'garyDeathDrown',
   ],
   bear: ['roar', 'punchHeavy1', 'punchHeavy2', 'swishHard', 'yelp', 'garyObsessBear', 'garyDeathFlung'],
@@ -246,6 +313,7 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'dazedSpin',
     'stepStone1',
     'stepStone2',
+    'garyObsessGoat',
     'garyWhoa1',
     'garyWhoa2',
   ],
@@ -259,6 +327,9 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'boing1',
     'boing2',
     'poof',
+    'garyObsessBeehive',
+    'garyBeePanic',
+    'garyDeathStung',
     'garyWhoa1',
     'garyWhoa2',
     'garyThanks1',
@@ -300,8 +371,8 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'bonk1',
     'bonk2',
     'springBoing',
-    'garyObsessBoulder',
-    'garyDeathFlat',
+    'garyObsessSnowball',
+    'garyDeathSnowballed',
   ],
   snowballPatch: [
     'impactSoft',
@@ -309,8 +380,8 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'poof',
     'bonk1',
     'springBoing',
-    'garyObsessBoulder',
-    'garyDeathFlat',
+    'garyObsessSnowpatch',
+    'garyDeathSnowballed',
   ],
   avalanche: [
     'earthRumble',
@@ -319,10 +390,11 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'impactHeavy1',
     'gustStrong',
     'poof',
-    'garyDeathFlat',
+    'garyObsessAvalanche',
+    'garyDeathSnowballed',
   ],
   cornice: ['rockBreak1', 'rockBreak2', 'earthRumble', 'debrisBurst', 'poof'],
-  fallingTree: ['stepWood1', 'stepWood2', 'earthRumble', 'impactHeavy1', 'debrisBurst', 'boing1'],
+  fallingTree: ['stepWood1', 'stepWood2', 'earthRumble', 'impactHeavy1', 'debrisBurst', 'boing1', 'garyObsessTree'],
   geyser: [
     'earthRumble',
     'splash',
@@ -331,31 +403,44 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
     'bubbleLarge',
     'gustStrong',
     'obsessBubble',
-    'garyOoh',
+    'garyObsessGeyser',
   ],
-  chomper: ['bonk1', 'bonk2', 'punchHeavy1', 'punchHeavy2', 'rockBreak1', 'boing1', 'boing2', 'garyOoh', 'garyDeathFlung'],
-  lava: ['splash', 'bubbleLarge', 'poof', 'obsessBubble', 'garyOoh', 'garyDeathZapped'],
-  blowhole: ['earthRumble', 'gustStrong', 'splash', 'bubbleLarge', 'poof', 'garyDeathZapped'],
-  lavaBomb: ['splash', 'bubbleLarge', 'poof', 'garyObsessBoulder', 'garyDeathZapped'],
+  chomper: ['bonk1', 'bonk2', 'punchHeavy1', 'punchHeavy2', 'rockBreak1', 'boing1', 'boing2', 'garyObsessChomper', 'garyDeathChomped'],
+  lava: ['splash', 'bubbleLarge', 'poof', 'obsessBubble', 'garyObsessLava', 'garyHotFoot', 'garyDeathToasted'],
+  blowhole: ['earthRumble', 'gustStrong', 'splash', 'bubbleLarge', 'poof', 'garyDeathToasted'],
+  lavaBomb: ['splash', 'bubbleLarge', 'poof', 'garyObsessLavaBomb', 'garyHotFoot', 'garyDeathToasted'],
   crumbleBridge: ['rockBreak1', 'rockBreak2', 'earthRumble', 'debrisBurst'],
   movingPlatform: ['earthRumble', 'stepStone1', 'stepStone2'],
   rotatingSlab: ['earthRumble', 'stepStone1', 'stepStone2', 'boing1'],
-  sunPendulum: ['impactHeavy1', 'impactHeavy2', 'spikeHit1', 'spikeHit2', 'shrineShimmer', 'garyObsessBoulder', 'garyDeathFlat'],
-  solarPrism: ['zap', 'shrineShimmer', 'poof', 'garyOoh', 'garyDeathZapped'],
+  sunPendulum: ['impactHeavy1', 'impactHeavy2', 'spikeHit1', 'spikeHit2', 'shrineShimmer', 'garyObsessPendulum', 'garyDeathGonged'],
+  solarPrism: ['zap', 'shrineShimmer', 'poof', 'garyObsessPrism', 'garyDeathScorched'],
   updraft: ['gustLight', 'swishMed'],
   mushroom: ['springBoing', 'boing1', 'boing2'],
-  dustDevil: ['gustStrong', 'swishHard', 'swishMed', 'poof', 'garyOoh', 'garyDeathFlung'],
-  quicksand: ['bubbleSmall', 'bubbleMed', 'bubbleLarge', 'drownGurgle', 'poof', 'obsessBubble', 'garyOoh', 'garyDeathDrown'],
-  storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled'],
-  rubberStamp: ['impactHeavy1', 'splat', 'springBoing', 'bonk1', 'bonk2', 'deflate', 'garyDeathFlat'],
-  soulTube: ['gustStrong', 'noticePop', 'shrineShimmer', 'swishHard', 'hopPlup'],
-  hallMonitor: ['obsessAlert', 'boing1', 'boing2', 'bonk1', 'bonk2', 'garyWhoa1', 'garyWhoa2'],
-  starlightDome: ['shrineShimmer'],
-  sunFlare: ['shrineShimmer', 'gustStrong', 'zap', 'poof', 'garyDeathZapped'],
+  dustDevil: ['gustStrong', 'swishHard', 'swishMed', 'poof', 'garyObsessDustDevil', 'garyDeathFlung'],
+  quicksand: ['bubbleSmall', 'bubbleMed', 'bubbleLarge', 'drownGurgle', 'poof', 'obsessBubble', 'garyObsessQuicksand', 'garyDeathQuicksunk'],
+  storm: ['thunder', 'zap', 'cloudScatter', 'garyObsessStorm', 'garyDeathZapped', 'garyStartled', 'garyStartled2'],
+  rubberStamp: ['impactHeavy1', 'splat', 'springBoing', 'bonk1', 'bonk2', 'deflate', 'garyObsessStamp', 'garyDeathStamped', 'garyAuditorUhOh'],
+  soulTube: ['gustStrong', 'noticePop', 'shrineShimmer', 'swishHard', 'hopPlup', 'garyObsessTube', 'garyTubeWhee', 'garyDeathReturned'],
+  hallMonitor: ['obsessAlert', 'boing1', 'boing2', 'bonk1', 'bonk2', 'garyObsessMonitor', 'garyWhoa1', 'garyWhoa2'],
+  starlightDome: ['shrineShimmer', 'garyObsessDome'],
+  sunFlare: ['shrineShimmer', 'gustStrong', 'zap', 'poof', 'garyObsessFlare', 'garyDeathScorched'],
 };
 
 /** Summit celebration stingers loaded in low-priority idle batches during the climb. */
-export const SUMMIT_CLIPS: readonly Clip[] = ['winFanfare', 'winPopper', 'winApplause', 'garyWin'];
+export const SUMMIT_CLIPS: readonly Clip[] = [
+  'winFanfare',
+  'winPopper',
+  'winApplause',
+  'garyWin',
+  'garyWin2',
+  'garySunBoop2',
+  'garyFinaleStars',
+  'garyFinaleMoon',
+  'garyFinaleNext',
+  'garyPowerNimbus',
+  'garyPowerTether',
+  'garyPowerChrono',
+];
 
 /** Returns which hazard kinds appear on a level so Tier 2 can prioritize only what's needed. */
 export function levelHazardKinds(level: LevelDef): HazardKind[] {
@@ -411,7 +496,25 @@ export function clipsForLevel(level?: LevelDef): { priority: Clip[]; idle: Clip[
   return { priority, idle };
 }
 
-export type MusicTrack = 'menu' | 'climb';
+export const MUSIC_TRACKS = ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'summary', 'ending'] as const;
+export type MusicTrack = (typeof MUSIC_TRACKS)[number];
+
+/** Picks the looping climb soundtrack for a mountain (or null for ambient-only 'none'), falling back to Sunny Foothills. */
+export function trackForLevel(level?: Pick<LevelDef, 'id' | 'musicTrack'> | string): MusicTrack | null {
+  const id = typeof level === 'object' && level ? level.id : level;
+  if (typeof level === 'object' && level?.musicTrack) {
+    if (level.musicTrack === 'none') return null;
+    if ((MUSIC_TRACKS as readonly string[]).includes(level.musicTrack)) {
+      return level.musicTrack as MusicTrack;
+    }
+  }
+  if (id === 'mt-blunder') return 'blunder';
+  if (id === 'mt-wipeout') return 'wipeout';
+  if (id === 'mt-sizzle') return 'sizzle';
+  if (id === 'mt-mirage') return 'mirage';
+  if (id === 'mt-audacity') return 'audacity';
+  return 'climb';
+}
 
 function audioBaseUrl(): string {
   return import.meta.env?.BASE_URL ?? '/';

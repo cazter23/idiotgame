@@ -12,14 +12,21 @@ export const PRI_GRUNT: VoicePriority = 1;
 export const PRI_LINE: VoicePriority = 2;
 export const PRI_MAJOR: VoicePriority = 3;
 
-export const GARY_HUH: readonly Clip[] = ['garyHuh1', 'garyHuh2', 'garyOoh'];
+export const GARY_HUH: readonly Clip[] = ['garyHuh1', 'garyHuh2', 'garyHuh3', 'garyOoh', 'garyOoh2', 'garyOoh3'];
+export const GARY_OOH: readonly Clip[] = ['garyOoh', 'garyOoh2', 'garyOoh3'];
 export const GARY_HOP: readonly Clip[] = ['garyHop1', 'garyHop2'];
 export const GARY_JUMP: readonly Clip[] = ['garyJump1', 'garyJump2'];
+export const GARY_DIVE: readonly Clip[] = ['garyDive1', 'garyDive2'];
 export const GARY_WHOA: readonly Clip[] = ['garyWhoa1', 'garyWhoa2'];
+export const GARY_DAZED: readonly Clip[] = ['garyDazed', 'garyDazed2'];
+export const GARY_STARTLED: readonly Clip[] = ['garyStartled', 'garyStartled2'];
 export const GARY_OOF: readonly Clip[] = ['garyOof1', 'garyOof2'];
 export const GARY_OW: readonly Clip[] = ['garyOw1', 'garyOw2'];
-export const GARY_THANKS: readonly Clip[] = ['garyThanks1', 'garyThanks2'];
-export const GARY_RESPAWN: readonly Clip[] = ['garyRespawn1', 'garyRespawn2'];
+export const GARY_AWW: readonly Clip[] = ['garyAww', 'garyAww2', 'garyAww3'];
+export const GARY_THANKS: readonly Clip[] = ['garyThanks1', 'garyThanks2', 'garyThanks3'];
+export const GARY_MIRACLE: readonly Clip[] = ['garyMiracle', 'garyMiracle2', 'garyMiracle3'];
+export const GARY_RESPAWN: readonly Clip[] = ['garyRespawn1', 'garyRespawn2', 'garyRespawn3'];
+export const GARY_WIN: readonly Clip[] = ['garyWin', 'garyWin2'];
 
 /**
  * Owns Gary's single-voice channel: spoken reaction voicelines, physical grunts, and vowel
@@ -114,17 +121,17 @@ export class VoiceController {
         // Already voiced by their dedicated state/event cues.
         return 'skip';
       case 'miracleAgain':
-        return 'garyThanks1';
+        return this.picker.pick('gary-thanks', GARY_THANKS);
       case 'startled':
-        return 'garyStartled';
+        return this.picker.pick('gary-startled', GARY_STARTLED);
       case 'aww':
-        return 'garyAww';
+        return this.picker.pick('gary-aww', GARY_AWW);
       case 'far':
         return this.picker.pick('gary-huh', GARY_HUH);
       case 'thanks':
         return this.picker.pick('gary-thanks', GARY_THANKS);
       case 'dive':
-        return 'garyDeathDrown';
+        return this.picker.pick('gary-dive', GARY_DIVE);
       case 'jump':
         return this.picker.pick('gary-jump', GARY_JUMP);
       case 'scrambled':

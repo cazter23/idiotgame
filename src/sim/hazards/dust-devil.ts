@@ -15,7 +15,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteeri
 export class DustDevil implements Hazard {
   readonly kind = 'dustDevil';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh spinny sand!!';
+  readonly lureText: string;
   get lureRadius() {
     return DUST_DEVIL.lureRadius;
   }
@@ -40,6 +40,7 @@ export class DustDevil implements Hazard {
     private ctx: Ctx,
     readonly def: DustDevilDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh spinny sand!!';
     this.x = (def.minX + def.maxX) / 2;
     this.y = ctx.terrain.heightAt(this.x);
     this.radius = def.radius ?? DUST_DEVIL.radius;

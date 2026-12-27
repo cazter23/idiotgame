@@ -1,12 +1,14 @@
+import { porch } from './audacity/porch';
+import { Studio } from './audacity/studio';
 import * as THREE from 'three';
 import { POWERS } from '../sim/config';
 import { buildLevel, type LevelDef, type MarmotGag, type SceneryPropDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
 import { BiomeMap, biomeInk } from './biomes';
-import { fromX, toX, toY } from './coords';
+import { fromX, fromY, toX, toY } from './coords';
 import { slopeSinkY } from './grounding';
 import { part, toon, toonRamp } from './materials';
-import { getTheme } from './themes';
+import { resolveTheme } from './themes';
 import {
   MARMOT_GAG_BUILDERS,
   makeBasaltColumn,
@@ -1709,23 +1711,61 @@ export const PROP_REGISTRY: PropRegistry = {
     build(p, { decor, terrainY, style, ctx }) {
       const g = new THREE.Group();
       const base = terrainY(p.x);
-      for (const side of [-1.25, 1.25]) {
-        const col = part(ctx.trackGeo(new THREE.CylinderGeometry(0.2, 0.24, 3.1, 8)), 0xfaf7ef, {
+      for (const side of [-1.28, 1.28]) {
+        const plinth = part(ctx.trackGeo(new THREE.BoxGeometry(0.76, 0.42, 0.72)), 0x263454, {
           outline: style.outline ?? 0.016,
           ink: style.ink,
           castShadow: true,
         });
-        col.position.set(side, 1.55, 0);
-        g.add(col);
+        plinth.position.set(side, 0.21, 0);
+        const plinthCap = part(ctx.trackGeo(new THREE.BoxGeometry(0.64, 0.16, 0.64)), 0xe9a854, {
+          outline: style.outline ?? 0.012,
+          ink: style.ink,
+        });
+        plinthCap.position.set(side, 0.48, 0);
+        const col = part(ctx.trackGeo(new THREE.CylinderGeometry(0.22, 0.26, 2.55, 10)), 0xfff4db, {
+          outline: style.outline ?? 0.016,
+          ink: style.ink,
+          castShadow: true,
+        });
+        col.position.set(side, 1.82, 0);
+        const capital = part(ctx.trackGeo(new THREE.BoxGeometry(0.74, 0.26, 0.72)), 0xe9a854, {
+          outline: style.outline ?? 0.014,
+          ink: style.ink,
+        });
+        capital.position.set(side, 3.16, 0);
+        const capCrown = part(ctx.trackGeo(new THREE.BoxGeometry(0.84, 0.14, 0.78)), 0x263454, {
+          outline: style.outline ?? 0.012,
+          ink: style.ink,
+        });
+        capCrown.position.set(side, 3.34, 0);
+        g.add(plinth, plinthCap, col, capital, capCrown);
       }
-      const arch = part(ctx.trackGeo(new THREE.TorusGeometry(1.25, 0.22, 8, 18, Math.PI)), 0xf2c952, {
+      const outerArch = part(ctx.trackGeo(new THREE.TorusGeometry(1.28, 0.3, 10, 22, Math.PI)), 0x263454, {
         outline: style.outline ?? 0.016,
+        ink: style.ink,
+      });
+      outerArch.position.set(0, 3.32, -0.05);
+      const arch = part(ctx.trackGeo(new THREE.TorusGeometry(1.28, 0.21, 10, 22, Math.PI)), 0xf2c952, {
+        outline: style.outline ?? 0.014,
         ink: style.ink,
         emissive: 0x3b2608,
       });
-      arch.position.set(0, 3.05, 0);
-      g.add(arch);
-      g.position.set(toX(p.x), base - 0.08, -4.15);
+      arch.position.set(0, 3.32, 0.06);
+      const keystone = part(ctx.trackGeo(new THREE.CylinderGeometry(0.38, 0.38, 0.24, 14)), 0x263454, {
+        outline: style.outline ?? 0.014,
+        ink: style.ink,
+      });
+      keystone.rotation.x = Math.PI / 2;
+      keystone.position.set(0, 4.6, 0.14);
+      const sunSeal = part(ctx.trackGeo(new THREE.CylinderGeometry(0.24, 0.24, 0.28, 14)), 0xffe47a, {
+        outline: false,
+        emissive: 0x6b450c,
+      });
+      sunSeal.rotation.x = Math.PI / 2;
+      sunSeal.position.set(0, 4.6, 0.16);
+      g.add(outerArch, arch, keystone, sunSeal);
+      g.position.set(toX(p.x), base - 0.04, -4.15);
       decor.add(g);
     },
   },
@@ -1780,47 +1820,78 @@ export const PROP_REGISTRY: PropRegistry = {
     clearRadius: 96,
     build(p, { decor, terrainY, style, ctx }) {
       const g = new THREE.Group();
-      const post = part(ctx.trackGeo(new THREE.CylinderGeometry(0.08, 0.1, 1.9, 6)), 0xd8a846, {
-        outline: style.outline ?? 0.014,
-        ink: style.ink,
-      });
-      post.position.y = 0.95;
-      const frame = part(ctx.trackGeo(new THREE.BoxGeometry(1.8, 1.05, 0.14)), 0xfaf7ef, {
+      const post = part(ctx.trackGeo(new THREE.CylinderGeometry(0.09, 0.12, 1.9, 8)), 0xd8a846, {
         outline: style.outline ?? 0.015,
         ink: style.ink,
       });
-      frame.position.y = 1.9;
-      const trim = part(ctx.trackGeo(new THREE.BoxGeometry(1.9, 0.12, 0.18)), 0xf2c952, {
-        outline: style.outline ?? 0.012,
+      post.position.y = 0.95;
+      const base = part(ctx.trackGeo(new THREE.CylinderGeometry(0.32, 0.38, 0.2, 10)), 0xe8be4a, {
+        outline: style.outline ?? 0.014,
         ink: style.ink,
       });
-      trim.position.y = 2.45;
-      g.add(post, frame, trim);
+      base.position.y = 0.1;
+      const frame = part(ctx.trackGeo(new THREE.BoxGeometry(2.05, 1.22, 0.16)), 0xd9a844, {
+        outline: style.outline ?? 0.016,
+        ink: style.ink,
+      });
+      frame.position.y = 1.95;
+      const trim = part(ctx.trackGeo(new THREE.BoxGeometry(2.18, 0.14, 0.2)), 0xf2c952, {
+        outline: style.outline ?? 0.014,
+        ink: style.ink,
+      });
+      trim.position.y = 2.6;
+      g.add(post, base, frame, trim);
+
+      // Paint a legible Heaven HR ticket-counter face onto the board (never a blank white slab!).
+      const faceGeo = ctx.trackGeo(new THREE.PlaneGeometry(1.88, 1.06));
+      let faceMat: THREE.MeshBasicMaterial;
+      const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+      const c2d = canvas?.getContext('2d') ?? null;
+      if (canvas && c2d) {
+        canvas.width = 512;
+        canvas.height = 288;
+        c2d.fillStyle = '#fff9ea';
+        c2d.fillRect(0, 0, 512, 288);
+        c2d.fillStyle = '#25355c';
+        c2d.fillRect(0, 0, 512, 74);
+        c2d.fillStyle = '#ffd55a';
+        c2d.font = '900 34px system-ui, sans-serif';
+        c2d.textAlign = 'center';
+        c2d.textBaseline = 'middle';
+        c2d.fillText('HEAVEN HR · INTAKE', 256, 39);
+        c2d.fillStyle = '#5c4b36';
+        c2d.font = '800 26px system-ui, sans-serif';
+        c2d.fillText('NOW SERVING', 256, 114);
+        c2d.fillStyle = '#c92334';
+        c2d.font = '900 76px system-ui, sans-serif';
+        c2d.fillText('#9,999', 256, 184);
+        c2d.fillStyle = '#25355c';
+        c2d.font = '800 24px system-ui, sans-serif';
+        c2d.fillText('NO CUTTING · NO MIRACLES', 256, 250);
+        const tex = new THREE.CanvasTexture(canvas);
+        tex.colorSpace = THREE.SRGBColorSpace;
+        faceMat = new THREE.MeshBasicMaterial({ map: tex });
+        ctx.disposables.push(() => {
+          tex.dispose();
+          faceMat.dispose();
+        });
+      } else {
+        faceMat = new THREE.MeshBasicMaterial({ color: 0xfff9ea });
+        ctx.disposables.push(() => faceMat.dispose());
+      }
+      const face = new THREE.Mesh(faceGeo, faceMat);
+      face.position.set(0, 1.95, 0.09);
+      g.add(face);
+
       g.position.set(toX(p.x), terrainY(p.x) - 0.04, -3.95);
       decor.add(g);
     },
   },
   sunPorch: {
     clearRadius: 120,
-    build(p, { decor, terrainY, style, ctx }) {
-      const g = new THREE.Group();
-      const arch = part(ctx.trackGeo(new THREE.TorusGeometry(2.1, 0.26, 10, 24, Math.PI)), 0xffe066, {
-        outline: style.outline ?? 0.018,
-        ink: style.ink,
-        emissive: 0x6b450c,
-      });
-      arch.position.set(0, 2.2, 0);
-      g.add(arch);
-      for (const side of [-2.1, 2.1]) {
-        const col = part(ctx.trackGeo(new THREE.CylinderGeometry(0.24, 0.28, 2.3, 8)), 0xfffdf5, {
-          outline: style.outline ?? 0.016,
-          ink: style.ink,
-        });
-        col.position.set(side, 1.15, 0);
-        g.add(col);
-      }
-      g.position.set(toX(p.x), terrainY(p.x) - 0.08, -4.3);
-      decor.add(g);
+    build(p, { group, terrainY, ctx }) {
+      // Keep instanced fence posts and flowers out of the static mesh merger.
+      porch(new Studio(group, (...fns) => ctx.disposables.push(...fns)), p.x, fromY(terrainY(p.x)));
     },
   },
 };
@@ -1845,6 +1916,13 @@ export function buildVignettes(
   const level = sim.level;
   const incidentBoards: IncidentBoardState[] = [];
 
+  // Mount ski signs on the rear rail of an ice shelf when one crosses the slope.
+  // Share the same anchor with the fluttering ribbon so it follows the board.
+  const signAnchor = (x: number) => {
+    const shelf = sim.winter && level.platforms?.find((p) => p.style === 'ice' && x >= p.x1 && x <= p.x2);
+    return shelf ? { y: toY(shelf.y), z: -0.92 } : { y: slopeSinkY(sim, x, 0.28, 0.06), z: -3.7 };
+  };
+
   // Comic trail signs (kept in `group` because each board owns a unique CanvasTexture).
   for (const s of level.signs ?? []) {
     const sign = makeSign(s.text, {
@@ -1852,8 +1930,11 @@ export function buildVignettes(
       clawed: s.clawed,
       snowy: s.snowy,
       width: s.width,
+      piste: !!sim.winter,
+      resort: sim.sizzle ? s.x / level.summitX : undefined,
     });
-    sign.position.set(toX(s.x), slopeSinkY(sim, s.x, 0.28, 0.06), -3.7);
+    const anchor = signAnchor(s.x);
+    sign.position.set(toX(s.x), anchor.y, anchor.z);
     sign.rotation.z = s.rotZ ?? 0;
     group.add(sign);
     if (typeof sign.userData.dispose === 'function') disposables.push(sign.userData.dispose as () => void);
@@ -1891,7 +1972,7 @@ export function buildVignettes(
   // Trail cairns marking biome borders when they fall within the climb (theme-matched rock tones).
   const minX = level.surface[1].x;
   const themeId = level.visualTheme ?? 'sunny';
-  const themeProfile = getTheme(themeId);
+  const themeProfile = resolveTheme(themeId, level.themeOverrides);
   const [cairnA, cairnB] = themeProfile.borderCairnTones;
   const borderCairns: [number, number][] = [
     [biomes.alpineX - 40, cairnA],
@@ -1992,10 +2073,11 @@ export function buildVignettes(
       const oy = 1.42;
       const cos = Math.cos(rotZ);
       const sin = Math.sin(rotZ);
+      const anchor = signAnchor(s.x);
       const state: SignRibbonState = {
         x: toX(s.x) + ox * cos - oy * sin,
-        y: terrainY(s.x) - 0.04 + ox * sin + oy * cos,
-        z: -3.63,
+        y: (sim.winter ? anchor.y : terrainY(s.x) - 0.04) + ox * sin + oy * cos,
+        z: anchor.z + 0.07,
         phase: i * 1.37 + 0.4,
         whip: 0,
       };
@@ -2087,7 +2169,9 @@ export function buildVignettes(
   // Sculpted theme-matched summit crown framing the finish line beneath the giant sun.
   const crownX = level.summitX + 25;
   const crownStyle = styleAt(crownX, biomes, true);
-  if (themeProfile.summitCrownStyle === 'volcanic') {
+  if (themeProfile.summitCrownStyle === 'none') {
+    // Clean minimal summit: flagpole only, no campaign rock crown.
+  } else if (themeProfile.summitCrownStyle === 'volcanic') {
     const cMain = makeBasaltColumn(1.45, 0, crownStyle);
     cMain.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.75, 0.14), -4.15);
     const cLeft = makeRock(1.15, false, 1, 0x3b333d, crownStyle, themeId);
@@ -2096,22 +2180,7 @@ export function buildVignettes(
     cRight.position.set(toX(crownX + 44), slopeSinkY(sim, crownX + 44, 0.6, 0.14), -4.45);
     decor.add(cMain, cLeft, cRight);
   } else if (themeProfile.summitCrownStyle === 'celestial') {
-    // Gilded Celestial Porch Balustrade framing the final summit finish beneath the giant Sun!
-    for (const dx of [-54, 0, 54]) {
-      const pillar = part(new THREE.CylinderGeometry(0.22, 0.28, dx === 0 ? 2.8 : 2.1, 8), 0xfffdf5, {
-        outline: crownStyle.outline ?? 0.015,
-        ink: crownStyle.ink,
-        castShadow: true,
-      });
-      const yBase = slopeSinkY(sim, crownX + dx, 0.5, 0.1);
-      pillar.position.set(toX(crownX + dx), yBase + (dx === 0 ? 1.4 : 1.05), -4.35);
-      const orb = part(new THREE.SphereGeometry(0.28, 10, 8), 0xffe066, {
-        outline: crownStyle.outline ?? 0.014,
-        emissive: 0x6b480a,
-      });
-      orb.position.set(toX(crownX + dx), pillar.position.y + (dx === 0 ? 1.56 : 1.2), -4.35);
-      decor.add(pillar, orb);
-    }
+    // The Sun's cottage already frames the flag.
   } else if (themeProfile.summitCrownStyle === 'desert') {
     const cMain = makeRock(1.55, false, 0, 0xd4965b, crownStyle, themeId);
     cMain.position.set(toX(crownX), slopeSinkY(sim, crownX, 0.85, 0.14), -4.15);

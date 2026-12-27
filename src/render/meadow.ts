@@ -4,7 +4,7 @@ import type { Sim } from '../sim/sim';
 import { BiomeMap } from './biomes';
 import { FRONT_Z, toX, toY } from './coords';
 import { toonVertexColors } from './materials';
-import { getTheme } from './themes';
+import { resolveTheme } from './themes';
 
 export interface GrassUniforms {
   breeze: THREE.IUniform<number>;
@@ -46,7 +46,7 @@ export function meadow(
   const pos: number[] = [],
     colors: number[] = [],
     tips: number[] = [];
-  const meadowCfg = getTheme(sim.level.visualTheme).meadow;
+  const meadowCfg = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).meadow;
   const color = new THREE.Color();
   const bladePalette = meadowCfg.bladePalette;
   const [baseR, baseG, baseB] = meadowCfg.baseShade;

@@ -1,3 +1,5 @@
+import { Studio } from './audacity/studio';
+import { buildDecks, buildCloudCity } from './audacity/campus';
 import * as THREE from 'three';
 import type { ChasmDef, IceZoneDef, PlatformDef, PlatformStyle, PondDef, Pt } from '../sim/level';
 import { blunder } from '../sim/levels/mt-blunder';
@@ -10,7 +12,7 @@ import { BiomeMap, patchNoise } from './biomes';
 import { meadow, type GrassUniforms } from './meadow';
 import { part, toonVertexColors } from './materials';
 import { seededRng } from './rng';
-import { getTheme } from './themes';
+import { resolveTheme } from './themes';
 
 const DEPTH = FRONT_Z - BACK_Z;
 
@@ -167,7 +169,7 @@ function paintTerrainGeometry(
   const rockDeep = new THREE.Color();
   const c = new THREE.Color();
   const ramp = THREE.MathUtils.smoothstep;
-  const themeProfile = getTheme(sim.level.visualTheme);
+  const themeProfile = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides);
   const pal = themeProfile.terrain;
   const noRidgeSnow = !themeProfile.ridgeSnow;
   const geysers = sim.level.geysers ?? [];
@@ -414,7 +416,7 @@ function buildTerrainLip(
 ) {
   const lip: number[] = [];
   const lipColors: number[] = [];
-  const pal = getTheme(sim.level.visualTheme).terrain;
+  const pal = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).terrain;
   const c = new THREE.Color();
   const pushLipColor = (sx: number, ice: boolean, top: boolean) => {
     if (ice && sim.winter) c.setHex(top ? 0x95ecff : 0x358ec1);
@@ -643,7 +645,28 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
       pierXs.push(wx);
       pierBottoms.push(groundY);
 
-      if (style === 'sandstone' || style === 'celestial') {
+      if (style === 'celestial') {
+        // Ornate celestial Art-Deco column: ivory shaft, stepped navy/brass floor plinth, and gilded corbel capital.
+        const floorY = toY(sim.terrain.heightAt(simX));
+        const col = part(PLATFORM_COLUMN_GEO, 0xfff4db, { outline: 0.016, castShadow: true });
+        col.scale.set(1.04, colH, 1.04);
+        col.position.set(wx, deckBottomY - colH * 0.5, supportZ);
+        platGroup.add(col);
+
+        const capTop = part(PLATFORM_CAP_GEO, 0x263454, { outline: 0.014, castShadow: false });
+        capTop.scale.set(1.32, 1.05, 1.25);
+        capTop.position.set(wx, deckBottomY - 0.12, supportZ);
+        const capBrass = part(PLATFORM_CAP_GEO, 0xe9a854, { outline: 0.012, castShadow: false });
+        capBrass.scale.set(1.18, 0.72, 1.15);
+        capBrass.position.set(wx, deckBottomY - 0.34, supportZ);
+        const plinthBase = part(PLATFORM_CAP_GEO, 0x263454, { outline: 0.014, castShadow: false });
+        plinthBase.scale.set(1.38, 1.35, 1.28);
+        plinthBase.position.set(wx, floorY + 0.16, supportZ);
+        const plinthTrim = part(PLATFORM_CAP_GEO, 0xce9048, { outline: 0.012, castShadow: false });
+        plinthTrim.scale.set(1.22, 0.65, 1.18);
+        plinthTrim.position.set(wx, floorY + 0.38, supportZ);
+        platGroup.add(capTop, capBrass, plinthBase, plinthTrim);
+      } else if (style === 'sandstone') {
         const col = part(PLATFORM_COLUMN_GEO, pal.support, { outline: 0.016, castShadow: true });
         col.scale.set(1, colH, 1);
         col.position.set(wx, deckBottomY - colH * 0.5, supportZ);
@@ -1055,7 +1078,31 @@ function buildPlatforms(sim: Sim, platforms: readonly PlatformDef[], group: THRE
       }
     }
 
-    // Carved volcanic aqueduct arch bracing, flagstone masonry fascia & rear brazier parapet on 'basalt' terraces!
+      // Carved volcanic aqueduct arch bracing, flagstone masonry fascia & rear brazier parapet on 'basalt' terraces!
+    if (style === 'celestial') {
+      const deckTopY = cy + h * 0.5;
+      // Art-Deco navy frieze band & gilded lower molding matching the floating marble campus decks.
+      const navyBand = part(PLATFORM_RAIL_GEO, 0x263454, { outline: 0.01, castShadow: false });
+      navyBand.scale.set(w * 0.99, 2.25, 1.05);
+      navyBand.position.set(cx, cy - 0.02, 0.96);
+      const goldLip = part(PLATFORM_RAIL_GEO, 0xffcc63, { outline: false, castShadow: false });
+      goldLip.scale.set(w * 1.0, 0.62, 1.15);
+      goldLip.position.set(cx, deckTopY - 0.02, 0.99);
+      const rearRail = part(PLATFORM_RAIL_GEO, 0xce9048, { outline: 0.01, castShadow: false });
+      rearRail.scale.set(w * 0.96, 0.85, 0.95);
+      rearRail.position.set(cx, deckTopY + 0.62, supportZ);
+      platGroup.add(navyBand, goldLip, rearRail);
+      for (const wx of pierXs) {
+        const post = part(PLATFORM_BRACE_GEO, 0x263454, { outline: 0.01, castShadow: false });
+        post.scale.set(1.25, 0.66, 1.25);
+        post.position.set(wx, deckTopY + 0.32, supportZ);
+        const finial = part(PLATFORM_CAP_GEO, 0xffe69e, { outline: 0.008, castShadow: false });
+        finial.scale.set(0.32, 0.72, 0.32);
+        finial.position.set(wx, deckTopY + 0.7, supportZ);
+        platGroup.add(post, finial);
+      }
+    }
+
     if (style === 'basalt') {
       const deckTopY = cy + h * 0.5;
       const leftEdgeX = cx - w * 0.5;
@@ -1289,8 +1336,8 @@ function buildPowderAndScree(sim: Sim, group: THREE.Group, onDispose: OnDispose)
 }
 
 export interface TerrainBuildResult {
-  cliff: ReturnType<typeof cliffPrint>;
-  meadowMesh: THREE.Mesh;
+  cliff: ReturnType<typeof cliffPrint> | null;
+  meadowMesh: THREE.Mesh | null;
 }
 
 /** Build the static diorama's terrain, front lip, ice sheen, cliff cutaway and animated meadow. */
@@ -1312,6 +1359,13 @@ export function buildTerrain(
     ],
     iceZones,
   );
+  if (sim.level.audacity) {
+    const studio = new Studio(group, onDispose);
+    buildCloudCity(studio);
+    buildDecks(studio, pts);
+    buildPlatforms(sim, sim.level.platforms ?? [], group, onDispose);
+    return { cliff: null, meadowMesh: null };
+  }
   const ponds = [...sim.level.ponds, ...(sim.level.lavaPits ?? []), ...(sim.level.quicksands ?? [])];
   const chasms = sim.level.chasms;
 
@@ -1332,7 +1386,7 @@ export function buildTerrain(
   }
   buildPowderAndScree(sim, group, onDispose);
 
-  const cliffStyle = getTheme(sim.level.visualTheme).terrain.cliffStyle;
+  const cliffStyle = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).terrain.cliffStyle;
   // Keep chasms out of cliffExclusions so cliffPrint paints seamless strata below the pit floor (vertical walls are skipped automatically).
   const cliffExclusions = [
     ...sim.level.ponds.map((p) => ({ x1: p.x1, x2: p.x2 })),

@@ -36,7 +36,11 @@ export type AudacityBeatKind =
   | 'sunPin'
   | 'bridgeLock'
   | 'bridgeRetract'
-  | 'voidReturn';
+  | 'voidReturn'
+  | 'finaleStarShower'
+  | 'finaleCaseClosed'
+  | 'finaleMoonRise'
+  | 'finaleMoonSweat';
 
 export type AudacityDebrisKind = 'paper' | 'pearl' | 'brass' | 'ink' | 'sunspark' | 'cloud' | 'spark';
 
@@ -86,6 +90,10 @@ export interface AuditorState {
   dazedUntil: number;
   frozen: boolean;
   inspectTarget: ConstructRef | null;
+  /** World target of the active inspection (construct position or ground Violation Stamp spot). */
+  inspectPos: { readonly x: number; readonly y: number } | null;
+  /** True when the active inspection is a direct ground Violation Stamp rather than a construct VOID. */
+  inspectIsViolation: boolean;
   inspectProgress: number;
   stampHeight: number;
   form27B: { readonly kind: SpotPowerKind; readonly until: number } | null;
@@ -132,6 +140,7 @@ export interface OfficeFurnitureState {
 
 export type SunBossMode = 'perched' | 'flinch' | 'flee' | 'hiding' | 'pinned' | 'porch';
 export type SunPinKind = 'none' | 'gust' | 'tether' | 'chrono' | 'boulder' | 'cornered';
+export type PorchFinalePhase = 'none' | 'brace' | 'blush' | 'beaming' | 'caseClosed' | 'moonSpot';
 
 export interface LightBridgeState {
   readonly def: LightBridgeDef;
@@ -157,6 +166,16 @@ export interface NervousSunState {
   pinnedUntil: number;
   frozen: boolean;
   porchOpen: boolean;
+  /** Front Porch finale phase starring the actual Nervous Sun (brace -> blush -> beaming -> caseClosed -> moonSpot). */
+  porchPhase: PorchFinalePhase;
+  porchPhaseAt: number;
+  boopCount: number;
+  /** 0..1 pop-in progress of the Auditor's golden CASE CLOSED stamp on the Front Porch. */
+  caseClosedProgress: number;
+  /** 0..1 rising progress of the finale Crescent Moon above the cottage roof. */
+  moonProgress: number;
+  /** True once Gary hops & yells for the next mountain, making the Crescent Moon break into a nervous sweat. */
+  moonSweating: boolean;
 }
 
 export interface VoidLureState {
@@ -197,7 +216,11 @@ export class AudacityRun {
   private emittingSelf = false;
   private lastWalkwayBarkAt = -1e9;
   private lastGateBarkAt = -1e9;
+  private gateKnockSaid = false;
+  private gateEscapedUntil = -1e9;
   private lastSunBarkAt = -1e9;
+  private lastFinaleStarAt = -1e9;
+  private finaleNextHopped = false;
   private lastPedalPressAt: number[];
   private lastBumperHitAt: number[];
   private readonly spotCasts = new Map<SpotPowerKind, number[]>();
@@ -242,6 +265,8 @@ export class AudacityRun {
       dazedUntil: -1e9,
       frozen: false,
       inspectTarget: null,
+      inspectPos: null,
+      inspectIsViolation: false,
       inspectProgress: 0,
       stampHeight: 0,
       form27B: null,
@@ -326,6 +351,12 @@ export class AudacityRun {
       pinnedUntil: -1e9,
       frozen: false,
       porchOpen: false,
+      porchPhase: 'none',
+      porchPhaseAt: 0,
+      boopCount: 0,
+      caseClosedProgress: 0,
+      moonProgress: 0,
+      moonSweating: false,
     };
 
     this.voidLure = { voidDef: audacity.voids[0], noticed: false, jumped: false };
@@ -384,7 +415,7 @@ export class AudacityRun {
     return null;
   }
 
-  /** Live, compact loadout-aware contextual hint for HUD banner (<= 34 chars so top HUD stays uncrowded). */
+  /** Live, compact loadout-aware contextual hint for HUD banner (<= 24 chars so top HUD stays uncrowded). */
   get guidance(): string | null {
     const g = this.sim.gary;
     if (!g.alive || this.sim.won) return null;
@@ -392,11 +423,11 @@ export class AudacityRun {
 
     if (this.auditor.form27B && this.sim.now < this.auditor.form27B.until) {
       const rem = Math.ceil((this.auditor.form27B.until - this.sim.now) / 1000);
-      return `FORM 27B: ${this.auditor.form27B.kind.toUpperCase()} (${rem}s)`;
+      return `VOIDED: ${this.auditor.form27B.kind.toUpperCase()} (${rem}s)`;
     }
 
     if (gx >= 2240 && gx <= 2720 && this.gates.state !== 'jammed') {
-      return 'Jam Gates or Gust through!';
+      return 'Jam Gates / Gust thru';
     }
 
     if (this.deskInRange) {
@@ -404,17 +435,17 @@ export class AudacityRun {
     }
 
     if (this.spire && gx < 5820) {
-      return 'Flip Diverters → EXPRESS UP!';
+      return 'Flip Diverters → UP!';
     }
 
     if (this.inOffice) {
-      if (this.office.phase === 'warnOn') return 'KLAXON: GRAVITY RESUMING!';
-      if (this.office.phase === 'warnOff') return 'GRAVITY SUSPENDED SOON!';
-      if (this.office.phase === 'off') return 'ZERO-G — stay over floor!';
+      if (this.office.phase === 'warnOn') return 'GRAVITY RETURNING!';
+      if (this.office.phase === 'warnOff') return 'GRAVITY OFF SOON!';
+      if (this.office.phase === 'off') return 'ZERO-G: stay on floor';
     }
 
     if (this.climax && this.sun.mode === 'hiding') {
-      return 'Pin Sun → extend Bridge!';
+      return 'Pin Sun → Light Bridge';
     }
 
     return null;
@@ -454,7 +485,7 @@ export class AudacityRun {
     while (list.length > 0 && now - list[0] > windowMs) list.shift();
     this.spotCasts.set(kind, list);
 
-    if (list.length >= AUDACITY.auditorSpamThreshold && this.safeToIssueForm27B(now)) {
+    if (list.length >= AUDACITY.auditorSpamThreshold && this.safeToIssueForm27B()) {
       const until = now + AUDACITY.auditorSuspendMs;
       this.sim.powers.suspend(kind, until);
       list.length = 0;
@@ -467,20 +498,17 @@ export class AudacityRun {
   }
 
   /** Medium Auditor fairness guard: never suspend a power when Gary is in imminent danger or over a void. */
-  private safeToIssueForm27B(now: number): boolean {
+  private safeToIssueForm27B(): boolean {
     const g = this.sim.gary;
     if (!g.alive || this.sim.won) return false;
     if (this.sim.inPeril) return false;
-    if (this.sim.hazards.some((h) => !h.removed && (h.threatens?.(g) ?? false))) return false;
-    // Never suspend while Gary is airborne over any Return-to-Sender Void.
+    // Never suspend while Gary is over/near any Return-to-Sender Void.
     for (const v of audacity.voids) {
       if (g.x >= v.x1 - 70 && g.x <= v.x2 + 70) return false;
     }
     // Never suspend during an active Pearly Gates telegraph or Gravity Office resume warning.
     if (this.gates.state === 'telegraph' && Math.abs(g.x - audacity.pearlyGates.x) < 240) return false;
-    if (this.inOffice && (this.office.phase === 'warnOn' || this.office.phase === 'off')) return false;
-    // Never suspend if Auditor is about to VOID stamp within 1.6 s.
-    if (this.auditor.mode === 'inspect' && AUDACITY.auditorTelegraphMs - (now - this.auditor.stateAt) < 1600) return false;
+    if (this.inOffice && this.office.phase === 'warnOn') return false;
     return true;
   }
 
@@ -510,18 +538,23 @@ export class AudacityRun {
       this.emitBeat('gateJam', gd.x, gd.groundY - 110);
     }
 
-    // 3) Auditor counterplay: Gust blows paperwork away, delaying next inspection
+    // 3) Auditor counterplay: Gust blows paperwork away, interrupting any active VOID or Violation Stamp!
     if (
       (this.auditor.mode === 'hover' || this.auditor.mode === 'inspect') &&
       !this.auditor.frozen &&
-      Math.hypot(x - this.auditor.x, y - this.auditor.y) < 175 &&
-      strength >= 2.6
+      Math.hypot(x - this.auditor.x, y - this.auditor.y) < 195 &&
+      strength >= 2.4
     ) {
+      const wasInspect = this.auditor.mode === 'inspect';
       this.auditor.nextInspectAt = Math.max(this.auditor.nextInspectAt, now + AUDACITY.auditorPaperworkDelayMs);
-      if (this.auditor.mode === 'inspect' && this.auditor.inspectProgress < 0.85) {
+      if (wasInspect) {
         this.auditor.mode = 'hover';
         this.auditor.inspectTarget = null;
+        this.auditor.inspectPos = null;
+        this.auditor.inspectIsViolation = false;
         this.auditor.inspectProgress = 0;
+        this.auditor.stampHeight = 0;
+        this.sim.powers.refund(AUDACITY.actionFaithRefund);
       }
       this.spawnDebris('paper', this.auditor.x, this.auditor.y, 12, 5.2);
       this.emitBeat('auditorDaze', this.auditor.x, this.auditor.y);
@@ -769,6 +802,7 @@ export class AudacityRun {
     if (gate.state === 'jammed') {
       gate.doorOpen = Math.min(1, gate.doorOpen + 0.14);
       gate.telegraphProgress = 0;
+      this.gateKnockSaid = false;
       if (now >= gate.jammedUntil) {
         gate.state = 'open';
         gate.jamKind = 'none';
@@ -777,33 +811,58 @@ export class AudacityRun {
     } else if (gate.state === 'open') {
       gate.doorOpen = Math.min(1, gate.doorOpen + 0.1);
       gate.telegraphProgress = 0;
+      this.gateKnockSaid = false;
       const openDur = Math.max(1200, AUDACITY.gatePeriodMs - AUDACITY.gateTelegraphMs - AUDACITY.gateClosedMs);
       const reactiveTrigger = !gate.triggered && g.alive && g.x >= gd.triggerX && g.x <= gd.x + 40 && g.feetY > gd.lintelY + 12;
       if (reactiveTrigger || (gate.triggered && now - gate.stateAt >= openDur)) {
         gate.triggered = true;
         gate.state = 'telegraph';
         gate.stateAt = now;
+        this.gateKnockSaid = false;
         this.emitBeat('gateTelegraph', gd.x, gd.groundY - 120);
       }
     } else if (gate.state === 'telegraph') {
       const elapsed = now - gate.stateAt;
-      gate.telegraphProgress = Math.min(1, elapsed / Math.max(1200, AUDACITY.gateTelegraphMs));
+      const teleMs = Math.max(1400, AUDACITY.gateTelegraphMs);
+      gate.telegraphProgress = Math.min(1, elapsed / teleMs);
       gate.doorOpen = 1 - gate.telegraphProgress * 0.2;
-      // Gary marvels at the gleaming pearly doors while inside the doorway unless boosted by a god power
+      // Release doorway stop if a god power actively intervened on Gary (Gust, Nimbus, Tether, etc.).
+      const godIntervened =
+        now <= g.gustYieldUntil ||
+        now - g.lastNimbusBounceAt <= 750 ||
+        now - g.lastTetherAt <= 750 ||
+        (now - g.lastGodTouchAt <= 360 && (Math.abs(g.body.velocity.x) > 3.0 || !g.grounded(now)));
+      if (godIntervened) {
+        this.gateEscapedUntil = Math.max(this.gateEscapedUntil, now + 1100);
+      }
+      // Gary stops dead-center inside the Pearly Gates doorway to gawk & knock unless the player intervenes!
       if (
         g.alive &&
-        g.x >= gd.x - 42 &&
-        g.x <= gd.x + 28 &&
-        g.feetY > gd.lintelY + 20 &&
-        now > g.gustYieldUntil
+        !this.sim.won &&
+        now >= this.gateEscapedUntil &&
+        g.grounded(now) &&
+        g.x >= gd.x - 18 &&
+        g.x <= gd.x + 24 &&
+        g.feetY > gd.lintelY + 20
       ) {
-        Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * 0.72, y: g.body.velocity.y });
+        const dxCenter = gd.x - g.x;
+        const stopVx = Math.abs(dxCenter) > 2 ? Math.max(-1.4, Math.min(1.4, dxCenter * 0.22)) : 0;
+        Matter.Body.setVelocity(g.body, { x: stopVx, y: g.body.velocity.y });
+        g.drive = 0;
+        g.facing = 1;
+        g.act = 'monitorWave';
+        if (!this.gateKnockSaid) {
+          this.gateKnockSaid = true;
+          this.lastGateBarkAt = now;
+          g.say(g.line(LINES.pearlyGatesKnock), 1400, 'lure');
+        }
       }
-      if (elapsed >= Math.max(1200, AUDACITY.gateTelegraphMs)) {
+      if (elapsed >= teleMs) {
         gate.state = 'closed';
         gate.stateAt = now;
         gate.doorOpen = 0;
         gate.telegraphProgress = 0;
+        this.gateKnockSaid = false;
         this.spawnDebris('pearl', gd.x, gd.groundY - 105, 10, 4.4);
         this.emitBeat('gateSlam', gd.x, gd.groundY - 105);
         // Crush check inside the slamming doorway
@@ -813,11 +872,13 @@ export class AudacityRun {
           Math.abs(g.x - gd.x) <= gd.halfWidth - 6 &&
           g.feetY > gd.lintelY + 14
         ) {
+          this.sim.message('APPLICATION DENIED', 2200);
           this.sim.killGary(g.line(CAUSES.gateSlam), 'stamped');
         }
       }
     } else if (gate.state === 'closed') {
       gate.doorOpen = 0;
+      this.gateKnockSaid = false;
       if (now - gate.stateAt >= AUDACITY.gateClosedMs) {
         gate.state = 'open';
         gate.stateAt = now;
@@ -876,6 +937,8 @@ export class AudacityRun {
       a.mode = 'onBreak';
       a.stateAt = now;
       a.inspectTarget = null;
+      a.inspectPos = null;
+      a.inspectIsViolation = false;
       a.inspectProgress = 0;
       a.form27B = null;
       this.sim.powers.clearSuspensions();
@@ -885,15 +948,33 @@ export class AudacityRun {
     }
 
     if (a.mode === 'onBreak') {
+      // During the Front Porch grand finale, updateNervousSun glides the Auditor onto the porch edge.
+      if (this.sim.won && this.sun.boopCount >= 1) return;
       // Float lazily upward and off to the coffee break perch
       a.x += (audacity.auditorClockOutX - 40 - a.x) * 0.03;
       a.y += (3520 - a.y) * 0.03;
       return;
     }
 
-    // Chrono Bubble freezes the Auditor!
+    // Chrono Bubble freezes the Auditor and interrupts any active VOID or Violation Stamp with a Faith refund!
+    const wasFrozen = a.frozen;
     a.frozen = this.sim.powers.isPointInChrono(a.x, a.y) !== null;
-    if (a.frozen) return;
+    if (a.frozen) {
+      if (a.mode === 'inspect') {
+        a.mode = 'hover';
+        a.inspectTarget = null;
+        a.inspectPos = null;
+        a.inspectIsViolation = false;
+        a.inspectProgress = 0;
+        a.stampHeight = 0;
+        a.nextInspectAt = Math.max(a.nextInspectAt, now + AUDACITY.auditorPaperworkDelayMs);
+        this.sim.powers.refund(AUDACITY.actionFaithRefund);
+        this.emitBeat('auditorDaze', a.x, a.y);
+      } else if (!wasFrozen) {
+        a.nextInspectAt = Math.max(a.nextInspectAt, now + 2600);
+      }
+      return;
+    }
 
     if (a.mode === 'dazed') {
       if (now >= a.dazedUntil) {
@@ -905,8 +986,15 @@ export class AudacityRun {
     }
 
     if (a.mode === 'hover') {
-      a.targetX = g.x + 150;
-      a.targetY = g.y - 255 + Math.sin(now * 0.0032) * 14;
+      let wantX = g.x + 150;
+      for (const stamp of this.sim.level.rubberStamps ?? []) {
+        const dx = wantX - stamp.x;
+        if (Math.abs(dx) < 125) {
+          wantX = stamp.x + (dx >= 0 ? 125 : -125);
+        }
+      }
+      a.targetX = wantX;
+      a.targetY = g.y - 262 + Math.sin(now * 0.0032) * 12;
       a.x += (a.targetX - a.x) * 0.055;
       a.y += (a.targetY - a.y) * 0.055;
       a.stampHeight = 0;
@@ -917,43 +1005,81 @@ export class AudacityRun {
           a.mode = 'inspect';
           a.stateAt = now;
           a.inspectTarget = target;
+          a.inspectPos = { x: target.x, y: target.y };
+          a.inspectIsViolation = false;
           a.inspectProgress = 0;
+        } else {
+          // Proactively launch a direct Violation Stamp ahead of Gary's path on solid floor!
+          const spot = this.findViolationSpot();
+          if (spot) {
+            a.mode = 'inspect';
+            a.stateAt = now;
+            a.inspectTarget = null;
+            a.inspectPos = spot;
+            a.inspectIsViolation = true;
+            a.inspectProgress = 0;
+          } else {
+            a.nextInspectAt = now + 450;
+          }
         }
       }
     } else if (a.mode === 'inspect') {
-      const target = a.inspectTarget;
-      if (!target) {
+      const pos = a.inspectPos;
+      if (!pos) {
         a.mode = 'hover';
+        a.inspectTarget = null;
+        a.inspectIsViolation = false;
+        a.inspectProgress = 0;
         return;
       }
       const elapsed = now - a.stateAt;
-      const teleMs = Math.max(1200, AUDACITY.auditorTelegraphMs);
+      const teleMs = Math.max(1450, AUDACITY.auditorTelegraphMs);
       a.inspectProgress = Math.min(1, elapsed / teleMs);
-      a.targetX = target.x;
-      a.targetY = target.y - 155 - a.inspectProgress * 34;
-      a.x += (a.targetX - a.x) * 0.12;
-      a.y += (a.targetY - a.y) * 0.12;
+      a.targetX = pos.x;
+      a.targetY = pos.y - 155 - a.inspectProgress * 34;
+      a.x += (a.targetX - a.x) * 0.14;
+      a.y += (a.targetY - a.y) * 0.14;
       a.stampHeight = a.inspectProgress;
+
+      // Gary slows curiously over an active Violation Stamp floor reticle unless nudged by a god power.
+      if (
+        a.inspectIsViolation &&
+        g.alive &&
+        !this.sim.won &&
+        g.grounded(now) &&
+        now > g.gustYieldUntil &&
+        now - g.lastGodTouchAt > 360 &&
+        Math.abs(g.x - pos.x) <= 34 &&
+        Math.abs(g.feetY - pos.y) <= 36
+      ) {
+        Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * 0.52, y: g.body.velocity.y });
+        g.act = 'stampGawk';
+      }
 
       if (elapsed >= teleMs) {
         a.mode = 'stamp';
         a.stateAt = now;
-        a.x = target.x;
-        a.y = target.y - 45;
+        a.x = pos.x;
+        a.y = pos.y - 45;
         a.stampHeight = 0;
-        const voided = this.sim.powers.voidConstruct(target);
-        if (voided) {
-          this.spawnDebris('paper', target.x, target.y, 10, 4.6);
-          this.spawnDebris('ink', target.x, target.y, 8, 4.0);
-          this.emitBeat('auditorVoid', target.x, target.y);
+        if (a.inspectTarget) {
+          const voided = this.sim.powers.voidConstruct(a.inspectTarget);
+          if (voided) {
+            this.spawnDebris('paper', pos.x, pos.y, 10, 4.6);
+            this.spawnDebris('ink', pos.x, pos.y, 8, 4.0);
+            this.emitBeat('auditorVoid', pos.x, pos.y);
+          }
+        } else {
+          this.spawnDebris('paper', pos.x, pos.y, 12, 5.0);
+          this.spawnDebris('ink', pos.x, pos.y, 10, 4.4);
+          this.emitBeat('auditorVoid', pos.x, pos.y);
         }
-        // Only crushes Gary if he is standing directly under the targeted construct
-        if (
-          g.alive &&
-          !this.sim.won &&
-          Math.abs(g.x - target.x) < 28 &&
-          Math.abs(g.y - target.y) < 30
-        ) {
+        const hitX = a.inspectIsViolation ? 44 : 32;
+        const hitY = a.inspectIsViolation ? 48 : 34;
+        const vertHit = a.inspectIsViolation
+          ? Math.abs(g.feetY - pos.y) <= hitY || Math.abs(g.y - pos.y) <= hitY
+          : Math.abs(g.y - pos.y) <= hitY || Math.abs(g.feetY - pos.y) <= hitY;
+        if (g.alive && !this.sim.won && !g.inRespawnProtection(now) && Math.abs(g.x - pos.x) <= hitX && vertHit) {
           this.sim.killGary(g.line(CAUSES.auditorStamp), 'stamped');
         }
       }
@@ -962,10 +1088,30 @@ export class AudacityRun {
         a.mode = 'hover';
         a.stateAt = now;
         a.inspectTarget = null;
+        a.inspectPos = null;
+        a.inspectIsViolation = false;
         a.inspectProgress = 0;
         a.nextInspectAt = now + AUDACITY.auditorInspectMs;
       }
     }
+  }
+
+  /** Pick a fair solid-floor spot ~85px ahead of Gary (never inside a void or across a cliff) for a direct Violation Stamp. */
+  private findViolationSpot(): { readonly x: number; readonly y: number } | null {
+    const g = this.sim.gary;
+    if (!g.alive || g.trap !== null) return null;
+    const minX = audacity.auditorIntroX - 80;
+    const maxX = audacity.auditorClockOutX - 40;
+    const dir = g.facing >= 0 ? 1 : -1;
+    const offsets = [85 * dir, 50 * dir, 120 * dir, 20 * dir, 0];
+    for (const dx of offsets) {
+      const cx = Math.max(minX, Math.min(maxX, g.x + dx));
+      if (audacity.voids.some((v) => cx >= v.x1 - 24 && cx <= v.x2 + 24)) continue;
+      const cy = this.sim.terrain.heightAt(cx);
+      if (Math.abs(cy - g.feetY) > 130) continue;
+      return { x: cx, y: cy };
+    }
+    return null;
   }
 
   private dazeAuditor(durationMs: number, now: number): void {
@@ -975,7 +1121,10 @@ export class AudacityRun {
     a.stateAt = now;
     a.dazedUntil = Math.max(a.dazedUntil, now + durationMs);
     a.inspectTarget = null;
+    a.inspectPos = null;
+    a.inspectIsViolation = false;
     a.inspectProgress = 0;
+    a.stampHeight = 0;
     this.spawnDebris('paper', a.x, a.y, 14, 5.4);
     this.spawnDebris('spark', a.x, a.y, 6, 4.2);
     this.emitBeat('auditorDaze', a.x, a.y);
@@ -1265,11 +1414,104 @@ export class AudacityRun {
       b.body.collisionFilter.mask = b.state === 'retracted' ? 0 : 0xffffffff;
     }
 
-    if (s.mode === 'porch') {
-      const last = perches[perches.length - 1];
-      s.x += (last.x - s.x) * 0.08;
-      s.y += (last.y + Math.sin(now * 0.003) * 14 - s.y) * 0.08;
+    if (this.sim.won || s.mode === 'porch') {
+      s.mode = 'porch';
       s.porchOpen = true;
+      s.cloudIntegrity = Math.max(0, s.cloudIntegrity - 0.08);
+      if (this.sim.won) {
+        if (s.porchPhase === 'none') {
+          s.porchPhase = 'brace';
+          s.porchPhaseAt = now;
+          this.lastFinaleStarAt = -1e9;
+          this.finaleNextHopped = false;
+        }
+        if (this.sim.summitBoopCount > s.boopCount) {
+          s.boopCount = this.sim.summitBoopCount;
+          if (s.porchPhase === 'brace') {
+            s.porchPhase = 'blush';
+            s.porchPhaseAt = now;
+          }
+          this.spawnDebris('sunspark', s.x, s.y, 20, 6.8);
+          this.spawnDebris('brass', s.x, s.y, 12, 5.4);
+        }
+        if (s.porchPhase === 'blush' && now - s.porchPhaseAt >= 900) {
+          s.porchPhase = 'beaming';
+          s.porchPhaseAt = now;
+          this.lastFinaleStarAt = now;
+          this.emitBeat('finaleStarShower', s.x, s.y);
+          this.spawnDebris('brass', s.x, s.y - 20, 14, 6.2);
+          this.spawnDebris('sunspark', s.x, s.y - 20, 14, 5.8);
+          if (g.alive) g.say(g.line(LINES.finaleStars), 1800, 'win');
+        } else if (s.porchPhase === 'beaming' && now - s.porchPhaseAt >= 1500) {
+          s.porchPhase = 'caseClosed';
+          s.porchPhaseAt = now;
+          this.emitBeat('finaleCaseClosed', this.auditor.x, this.auditor.y);
+          this.spawnDebris('brass', this.auditor.x, this.auditor.y, 14, 5.6);
+          this.spawnDebris('sunspark', this.auditor.x, this.auditor.y, 10, 5.0);
+        } else if (s.porchPhase === 'caseClosed' && now - s.porchPhaseAt >= 1500) {
+          s.porchPhase = 'moonSpot';
+          s.porchPhaseAt = now;
+          this.emitBeat('finaleMoonRise', 14960, 2940);
+          if (g.alive) {
+            g.facing = 1;
+            g.say(g.line(LINES.finaleMoon), 1800, 'win');
+          }
+        }
+
+        // Ramp golden CASE CLOSED seal progress cleanly from 0 -> 1 once stamped on the porch.
+        if (s.porchPhase === 'caseClosed' || s.porchPhase === 'moonSpot') {
+          s.caseClosedProgress = Math.min(1, s.caseClosedProgress + TICK_MS / 650);
+        }
+
+        // Continuous celebratory lifetime-supply Gold Star fountain once the Sun beams!
+        if (
+          (s.porchPhase === 'beaming' || s.porchPhase === 'caseClosed' || s.porchPhase === 'moonSpot') &&
+          now - this.lastFinaleStarAt >= 260
+        ) {
+          this.lastFinaleStarAt = now;
+          this.spawnDebris('brass', s.x + (this.sim.random() - 0.5) * 90, s.y - 18, 4, 5.6);
+          this.spawnDebris('sunspark', s.x + (this.sim.random() - 0.5) * 120, s.y - 24, 3, 5.0);
+        }
+
+        // Giant 3D Crescent Moon rises majestically during moonSpot, followed by Gary's eager parting hop & Moon sweat!
+        if (s.porchPhase === 'moonSpot') {
+          s.moonProgress = Math.min(1, s.moonProgress + TICK_MS / 1800);
+          if (!this.finaleNextHopped && now - s.porchPhaseAt >= 1350) {
+            this.finaleNextHopped = true;
+            s.moonSweating = true;
+            this.emitBeat('finaleMoonSweat', 14960, 2940);
+            if (g.alive) {
+              g.facing = 1;
+              g.say(g.line(LINES.finaleNext), 2600, 'win');
+              if (g.grounded(now)) {
+                Matter.Body.setVelocity(g.body, { x: 2.2, y: -8.6 });
+                this.emitSelf({ type: 'garyCue', kind: 'hop', x: g.x, y: g.y });
+              }
+            }
+          }
+        }
+
+        // Fly the off-duty Auditor smoothly onto the left porch edge with his coffee cup to applaud the finale!
+        if (s.boopCount >= 1) {
+          this.auditor.mode = 'onBreak';
+          if (this.auditor.x < 14100) {
+            this.auditor.x = 14140;
+            this.auditor.y = 3050;
+          }
+          this.auditor.x += (14405 - this.auditor.x) * 0.06;
+          this.auditor.y += (3160 + Math.sin(now * 0.004) * 10 - this.auditor.y) * 0.06;
+        }
+
+        // Hover right at the Front Porch boop target so Gary literally high-fives the Nervous Sun itself!
+        const targetX = this.sim.level.summitX + 36;
+        const targetY = this.sim.terrain.heightAt(this.sim.level.summitX) - 208 + Math.sin(now * 0.0035) * 10;
+        s.x += (targetX - s.x) * 0.08;
+        s.y += (targetY - s.y) * 0.08;
+      } else {
+        const last = perches[perches.length - 1];
+        s.x += (last.x - s.x) * 0.08;
+        s.y += (last.y + Math.sin(now * 0.003) * 14 - s.y) * 0.08;
+      }
       return;
     }
 
@@ -1347,7 +1589,10 @@ export class AudacityRun {
       }
     } else if (s.mode === 'hiding') {
       const p = perches[s.perchIndex];
-      s.x = p.x + Math.sin(now * 0.004) * 10;
+      // Peek nervously leftward toward the bridge lip so the Boss stays visibly on-screen while remaining safe for Tether/Boulder!
+      const peekMinX = p.x - 320;
+      const wantX = Math.min(p.x, Math.max(g.x + 340, peekMinX));
+      s.x += (wantX - s.x) * 0.08 + Math.sin(now * 0.004) * 0.6;
       s.y = p.y + Math.sin(now * 0.005) * 8;
       s.cloudIntegrity = Math.min(1, s.cloudIntegrity + 0.02);
       // If a speedrunner vaults the retracted bridge onto this perch deck without pinning first, the Sun panics and flees ahead!
@@ -1465,7 +1710,7 @@ export class AudacityRun {
       // 2) Auditor bonk!
       if (
         (this.auditor.mode === 'hover' || this.auditor.mode === 'inspect') &&
-        Math.hypot(bx - this.auditor.x, by - this.auditor.y) <= 74
+        Math.hypot(bx - this.auditor.x, by - this.auditor.y) <= 82
       ) {
         this.dazeAuditor(AUDACITY.auditorDazeMs, now);
         this.consumeSkyBoulder(h);
@@ -1598,6 +1843,8 @@ export class AudacityRun {
     this.gates.frozen = false;
     this.gates.triggered = false;
     this.gates.blockerBody.collisionFilter.mask = 0;
+    this.gateKnockSaid = false;
+    this.gateEscapedUntil = -1e9;
 
     if (startX >= audacity.auditorClockOutX) {
       this.auditor.mode = 'onBreak';
@@ -1606,7 +1853,7 @@ export class AudacityRun {
       this.auditor.mode = 'hover';
       this.auditor.introShown = true;
       this.auditor.x = startX + 150;
-      this.auditor.y = this.sim.terrain.heightAt(startX) - 210;
+      this.auditor.y = this.sim.terrain.heightAt(startX) - 250;
     } else {
       this.auditor.mode = 'hidden';
       this.auditor.introShown = false;
@@ -1618,6 +1865,8 @@ export class AudacityRun {
     this.auditor.dazedUntil = -1e9;
     this.auditor.frozen = false;
     this.auditor.inspectTarget = null;
+    this.auditor.inspectPos = null;
+    this.auditor.inspectIsViolation = false;
     this.auditor.inspectProgress = 0;
     this.auditor.stampHeight = 0;
     this.auditor.form27B = null;
@@ -1674,11 +1923,16 @@ export class AudacityRun {
       mode = 'hiding';
     }
     const p = perches[perchIdx];
+    let initSunX = p.x;
+    if (mode === 'hiding' && perchIdx > 0) {
+      const peekMinX = p.x - 320;
+      initSunX = Math.min(p.x, Math.max(startX + 340, peekMinX));
+    }
     this.sun.mode = mode;
     this.sun.perchIndex = perchIdx;
-    this.sun.x = p.x;
+    this.sun.x = initSunX;
     this.sun.y = p.y;
-    this.sun.fromX = p.x;
+    this.sun.fromX = initSunX;
     this.sun.fromY = p.y;
     this.sun.stateAt = now;
     this.sun.flinchProgress = 0;
@@ -1687,6 +1941,14 @@ export class AudacityRun {
     this.sun.pinnedUntil = -1e9;
     this.sun.frozen = false;
     this.sun.porchOpen = porchOpen;
+    this.sun.porchPhase = 'none';
+    this.sun.porchPhaseAt = now;
+    this.sun.boopCount = 0;
+    this.sun.caseClosedProgress = 0;
+    this.sun.moonProgress = 0;
+    this.sun.moonSweating = false;
+    this.lastFinaleStarAt = -1e9;
+    this.finaleNextHopped = false;
 
     for (const b of this.bridges) {
       const locked = porchOpen || b.def.index === 0 || startX >= b.def.x2 - 14;

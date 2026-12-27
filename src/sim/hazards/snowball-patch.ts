@@ -28,7 +28,7 @@ export type SnowballPatchState = 'ready' | 'riding' | 'resolved';
 export class SnowballPatch implements Hazard {
   readonly kind = 'snowballPatch';
   readonly id = nextHazardId();
-  readonly lureText = 'SNOWBALL SURF!!';
+  readonly lureText: string;
   readonly lureRadius = 300;
   ignoredUntil = 0;
   passed = false;
@@ -50,6 +50,7 @@ export class SnowballPatch implements Hazard {
     private ctx: Ctx,
     readonly def: SnowballPatchDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'SNOWBALL SURF!!';
     this.ballX = def.x;
     this.ballY = ctx.terrain.heightAt(def.x) - SNOWBALL.minRadius;
     this.lastX = def.x;

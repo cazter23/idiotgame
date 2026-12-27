@@ -478,6 +478,9 @@
 .pause-official-cta {
   background: linear-gradient(180deg, #ffe799 0%, #ffb84d 100%);
 }
+.summary-replay-ending-btn {
+  background: linear-gradient(180deg, #fff4cc 0%, #ffd87a 100%);
+}
 .mod-pill {
   display: inline-block;
   padding: 2px 7px;

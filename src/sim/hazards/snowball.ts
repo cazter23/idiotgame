@@ -21,7 +21,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteeri
 export class GrowingSnowball implements Hazard {
   readonly kind = 'snowball';
   readonly id = nextHazardId();
-  readonly lureText = 'GIANT SNOWMAN!!';
+  readonly lureText: string;
   get lureRadius() {
     return SNOWBALL.lureRadius;
   }
@@ -51,7 +51,10 @@ export class GrowingSnowball implements Hazard {
     x: number,
     y: number,
     initialRadius = SNOWBALL.minRadius,
+    lureText?: string,
+    private readonly launchDir: 1 | -1 = -1,
   ) {
+    this.lureText = lureText?.trim() || 'GIANT SNOWMAN!!';
     this.radius = initialRadius;
     this.bodyRadius = initialRadius;
     this.born = ctx.now;
@@ -102,13 +105,14 @@ export class GrowingSnowball implements Hazard {
   }
 
   alluring(): boolean {
+    const approaching = this.launchDir === 1 ? this.x < this.ctx.gary.x + 40 : this.x > this.ctx.gary.x - 40;
     return (
       !this.removed &&
       !this.capturedGary &&
       !this.fascinationSpent &&
       !this.ctx.powers.isBodyChronoFrozen(this.body) &&
       this.speed > SNOWBALL.chaseMinSpeed &&
-      this.x > this.ctx.gary.x - 40
+      approaching
     );
   }
 
@@ -129,7 +133,12 @@ export class GrowingSnowball implements Hazard {
   }
 
   checkPassed(g: Gary) {
-    if (!this.capturedGary && this.x < g.x - 80) this.passed = true;
+    if (this.capturedGary) return;
+    if (this.launchDir === 1) {
+      if (this.x > g.x + 80) this.passed = true;
+    } else {
+      if (this.x < g.x - 80) this.passed = true;
+    }
   }
 
   obsessSteering(): ObsessSteering {
@@ -442,8 +451,11 @@ export class SnowballZone implements Spawner {
 
   update(now: number) {
     const g = this.ctx.gary;
-    const top = Math.min(this.def.toX, this.def.spawn.x - SNOWBALL.spawnClearance);
-    const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
+    const midX = (this.def.fromX + this.def.toX) * 0.5;
+    const spawnOnLeft = this.def.spawn.x < midX;
+    const low = spawnOnLeft ? Math.max(this.def.fromX, this.def.spawn.x + SNOWBALL.spawnClearance) : this.def.fromX;
+    const top = spawnOnLeft ? this.def.toX : Math.min(this.def.toX, this.def.spawn.x - SNOWBALL.spawnClearance);
+    const inside = g.state !== 'dead' && g.x > low && g.x < top;
     const cap = this.def.maxSpawns ?? 5;
     if (inside && !this.wasInside) {
       this.nextAt = now + SNOWBALL.firstDelayMs;
@@ -454,8 +466,9 @@ export class SnowballZone implements Spawner {
     const r = SNOWBALL.minRadius;
     const sx = this.def.spawn.x + (this.ctx.random() - 0.5) * 30;
     const sy = this.def.spawn.y - r;
-    const sb = new GrowingSnowball(this.ctx, sx, sy, r);
-    Matter.Body.setVelocity(sb.body, { x: -SNOWBALL.rollSpeed, y: 0 });
+    const launchDir: 1 | -1 = spawnOnLeft ? 1 : -1;
+    const sb = new GrowingSnowball(this.ctx, sx, sy, r, this.def.lureText, launchDir);
+    Matter.Body.setVelocity(sb.body, { x: launchDir * SNOWBALL.rollSpeed, y: 0 });
     this.ctx.addHazard(sb);
     this.spawned++;
     this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);

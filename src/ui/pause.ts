@@ -91,6 +91,7 @@ interface SummaryViewUi {
   summary: RunSummary;
   nextLevelBtn: HTMLButtonElement;
   officialBtn: HTMLButtonElement;
+  replayEndingBtn: HTMLButtonElement;
   againBtn: HTMLButtonElement;
 }
 
@@ -111,7 +112,9 @@ interface PauseHooks {
   onRestart: () => void;
   onSwitchOfficial?: () => void;
   onNextLevel: (levelId: string) => void;
+  onReplayEnding?: () => void;
   onTitle: () => void;
+  onOpenEditor?: () => void;
   onOutfit?: (poor: boolean) => void;
   onShowcase?: (yaw: number, tint: string) => void;
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
@@ -179,6 +182,7 @@ export class Pause {
   private fitSummaryLayout: () => void = () => {};
   private readonly nextLevelBtn: HTMLButtonElement;
   private readonly summaryOfficialBtn: HTMLButtonElement;
+  private readonly replayEndingBtn: HTMLButtonElement;
   private readonly againBtn: HTMLButtonElement;
   private readonly levels: LevelsView;
   private readonly challengesView: ChallengesView;
@@ -202,6 +206,8 @@ export class Pause {
   private wardrobeOpenSeq = 0;
   private titleIntroDone = false;
   private titleVisible = false;
+  private editorActive = false;
+  private cutsceneActive = false;
 
   constructor(
     private container: HTMLElement,
@@ -244,6 +250,7 @@ export class Pause {
     this.summary = summary.summary;
     this.nextLevelBtn = summary.nextLevelBtn;
     this.summaryOfficialBtn = summary.officialBtn;
+    this.replayEndingBtn = summary.replayEndingBtn;
     this.againBtn = summary.againBtn;
 
     this.levels = new LevelsView(this.panel, {
@@ -522,6 +529,9 @@ export class Pause {
     switchOfficial.hidden = true;
     const mountains = action(actions, 'Mountains', () => this.openLevels('menu'));
     mountains.hidden = LEVELS.length <= 1;
+    if (this.hooks.onOpenEditor) {
+      action(actions, 'Field Architect', () => this.hooks.onOpenEditor?.());
+    }
     action(actions, 'Settings', () => this.openSettings());
     action(actions, 'Title screen', () => this.toTitle());
 
@@ -552,6 +562,12 @@ export class Pause {
     wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
     const settings = action(actions, 'Settings', () => this.openSettings());
     settings.innerHTML = gear + 'Settings';
+    if (this.hooks.onOpenEditor) {
+      const architect = action(actions, 'Field Architect', () => this.hooks.onOpenEditor?.());
+      architect.classList.add('title-architect-btn');
+      architect.style.gridColumn = '1 / -1';
+      architect.innerHTML = ARCHITECT_ICON + 'Field Architect';
+    }
     const rankBadge = action(actions, 'Career', () => this.openWardrobe('title', 'citations'));
     rankBadge.classList.add('title-rank-badge');
     rankBadge.dataset.titleRankBadge = '';
@@ -623,9 +639,12 @@ export class Pause {
       });
     });
     nextLevelBtn.hidden = true;
+    const replayEndingBtn = action(actions, 'Replay Ending', () => this.hooks.onReplayEnding?.());
+    replayEndingBtn.classList.add('summary-replay-ending-btn');
+    replayEndingBtn.hidden = true;
     const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart(), true);
     action(actions, 'Title screen', () => this.toTitle());
-    return { view, summary, nextLevelBtn, officialBtn, againBtn };
+    return { view, summary, nextLevelBtn, officialBtn, replayEndingBtn, againBtn };
   }
 
   private buildSettingsView(isTouch: boolean) {
@@ -660,15 +679,15 @@ export class Pause {
     window.addEventListener('keydown', (e) => this.onKey(e));
     // Pause automatically when switching away, so Gary doesn't walk into a bear unseen.
     document.addEventListener('visibilitychange', () => {
-      if (document.hidden && this.state === 'running' && this.settings.value.autoPause) this.set('menu');
+      if (!this.editorActive && !this.cutsceneActive && document.hidden && this.state === 'running' && this.settings.value.autoPause) this.set('menu');
     });
     window.addEventListener('blur', () => {
-      if (this.state === 'running' && this.settings.value.autoPause) this.set('menu');
+      if (!this.editorActive && !this.cutsceneActive && this.state === 'running' && this.settings.value.autoPause) this.set('menu');
     });
     // Don't leave the pause pill focused: Space would toggle it back on.
     if (isTouch) {
       matchMedia('(orientation: portrait)').addEventListener('change', (e) => {
-        if (e.matches && this.state === 'running') this.set('menu');
+        if (!this.editorActive && !this.cutsceneActive && e.matches && this.state === 'running') this.set('menu');
       });
     }
     this.pill.addEventListener('click', () => this.pill.blur());
@@ -977,19 +996,51 @@ export class Pause {
   }
 
   get audioMode(): AudioMode {
-    if (this.onTitleScreen || this.state === 'summary' || this.state === 'wardrobe' || this.state === 'loading') return 'menu';
+    if (this.state === 'summary') return 'summary';
+    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'loading') return 'menu';
     if (this.state === 'running' || (this.starting && this.state === 'paused')) return 'climb';
     return 'paused';
   }
 
   get canRestart() {
-    return !this.starting &&
+    return !this.editorActive &&
+      !this.cutsceneActive &&
+      !this.starting &&
       this.state !== 'title' &&
       this.state !== 'levels' &&
       this.state !== 'loading' &&
       this.state !== 'settings' &&
       this.state !== 'challenges' &&
       this.state !== 'wardrobe';
+  }
+
+  /** Suspend pause hotkeys and chrome while the full-screen Ending Cutscene is playing. */
+  setCutsceneActive(active: boolean) {
+    this.cutsceneActive = active;
+    this.button.hidden = active || this.editorActive;
+    if (!active && this.state === 'summary') {
+      const target = !this.replayEndingBtn.hidden ? this.replayEndingBtn : this.firstButton.summary;
+      target.focus({ preventScroll: true });
+    }
+  }
+
+  /** Toggle Field Architect edit mode: hides pause chrome and suspends menu hotkeys while editing. */
+  setEditorActive(active: boolean) {
+    if (active) {
+      this.set('running', true);
+      this.editorActive = true;
+      this.button.hidden = true;
+    } else {
+      this.editorActive = false;
+      this.button.hidden = false;
+    }
+  }
+
+  /** Cleanly exit back to the Title screen (used when closing the Field Architect). */
+  returnToTitle() {
+    this.editorActive = false;
+    this.button.hidden = false;
+    this.toTitle();
   }
 
   private isReducedMotion() {
@@ -1116,11 +1167,13 @@ export class Pause {
     const nextUnlocked = Boolean(next && this.career.isLevelUnlocked(next.id));
     const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
     const canTryOfficial = sim.mode === 'sprint' && !sim.officialSprint && Boolean(this.hooks.onSwitchOfficial);
+    const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
     this.nextLevelBtn.hidden = !nextUnlocked;
     if (next && nextUnlocked) {
       this.nextLevelBtn.textContent = justUnlockedNext ? `Next Case: ${next.name}` : `Next: ${next.name}`;
     }
     this.summaryOfficialBtn.hidden = !canTryOfficial;
+    this.replayEndingBtn.hidden = !canReplayEnding;
     this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
     // Only one summary CTA carries the wing ornament so the buttons never collide.
     const primaryTarget = canTryOfficial
@@ -1153,6 +1206,16 @@ export class Pause {
     this.syncSummaryActions(sim, []);
   }
 
+  /** Snapshot the summit WebGL frame before a full-screen cutscene covers the canvas. */
+  captureSummaryPhoto(canvas: HTMLCanvasElement, head: { x: number; y: number }) {
+    this.summary.capture(canvas, head);
+  }
+
+  /** Open the summary view using a previously captured Polaroid photo. */
+  openSummary() {
+    this.set('summary');
+  }
+
   showSummary(canvas: HTMLCanvasElement, head: { x: number; y: number }) {
     this.summary.capture(canvas, head);
     this.set('summary');
@@ -1180,7 +1243,7 @@ export class Pause {
 
   /** WASD/arrow focus navigation for the visible menu overlay. */
   private onNavKey(event: KeyboardEvent) {
-    if (this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (this.editorActive || this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.settingsPanel.isCapturingKey) return;
     const view = this.menuView();
     if (!view) return;
@@ -1286,7 +1349,7 @@ export class Pause {
   }
 
   private onKey(event: KeyboardEvent) {
-    if (this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (this.editorActive || this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.settingsPanel.isCapturingKey) return;
     const target = event.target;
     const key = event.key === ' ' ? ' ' : event.key.toLowerCase();
@@ -1470,6 +1533,15 @@ const SUN_ICON =
   `<svg viewBox="0 0 24 24" fill="none" stroke="#151930" stroke-width="2" stroke-linecap="round">` +
   `<circle cx="12" cy="12" r="4.5" fill="#ffc532"/>` +
   `<path d="M12 2.5v2.4M12 19.1v2.4M4.2 4.2l1.7 1.7M18.1 18.1l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7"/>` +
+  `</svg>`;
+
+const ARCHITECT_ICON =
+  `<svg viewBox="0 0 48 48" aria-hidden="true" stroke="currentColor" stroke-width="2.8" ` +
+  `stroke-linejoin="round" stroke-linecap="round" fill="none">` +
+  `<rect x="6" y="10" width="36" height="28" rx="5" fill="#56c5b6"/>` +
+  `<path d="M12 31 20 21l7 5 9-10" stroke="#fff6df" stroke-width="3"/>` +
+  `<circle cx="20" cy="21" r="2.6" fill="#ffdb67"/><circle cx="36" cy="16" r="2.6" fill="#ffdb67"/>` +
+  `<path d="M13 15h8M13 35h22" stroke="#b3f5d9" stroke-width="2"/>` +
   `</svg>`;
 
 function clamp01(value: number) {

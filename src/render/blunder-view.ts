@@ -3,6 +3,7 @@ import { BLUNDER } from '../sim/config';
 import { bridgeDeckY, flumeTroughY, type BlunderRun } from '../sim/blunder';
 import { blunder } from '../sim/levels/mt-blunder';
 import type { Sim } from '../sim/sim';
+import { bakeStatic } from './bake';
 import { toX, toY } from './coords';
 import type { GaryRig } from './gary-model';
 import { makeContactShadow, part } from './materials';
@@ -189,7 +190,58 @@ const waterfallShaderMat = new THREE.ShaderMaterial({
   `,
 });
 
-/** Vertically shaded dark gorge back wall with soft top fade so pits blend seamlessly into the canyon sky. */
+// Recessed basalt shelves and a pair of silver cascades. The fall is deliberately
+// off centre so the marker on the playable spire always has dark rock behind it.
+const fallsTime = { value: 0 };
+function makeFallsMaterial(span: number) {
+  return new THREE.ShaderMaterial({
+    transparent: true,
+    depthWrite: false,
+    uniforms: { clock: fallsTime, span: { value: span } },
+    vertexShader: /* glsl */ `
+      varying vec2 p;
+      void main() {
+        p = uv;
+        gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
+      }
+    `,
+    fragmentShader: /* glsl */ `
+      varying vec2 p;
+      uniform float clock;
+      uniform float span;
+      float hash(float x) { return fract(sin(x*13.67)*1234.56); }
+      void main() {
+        float x = p.x;
+        float y = p.y;
+        vec3 rock = mix(vec3(.037,.063,.115),vec3(.21,.32,.38),y);
+        for (int i=0;i<3;i++) {
+          float k = float(i);
+          float u = x*span/(38.+k*9.)+k*11.+y*(x-.5)*2.;
+          float block = hash(floor(u));
+          float ledge = .77 - .21*k + .14*block + abs(x-.5)*.28 + .035*sin(u*3.) + .05*sin(x*16.+k);
+          vec3 facet = vec3(.042,.091,.135)*(.72+block*.7-.22*k);
+          facet += vec3(.045,.047,.048)*step(.72,fract(u));
+          if(y<ledge) rock = mix(facet,vec3(.22,.34,.39),min(.56,(ledge-y)*1.7));
+        }
+        float spread = .036 + .024*(1.-y) + .004*sin(24.*y + clock*3.);
+        float d = min(abs(x-.275)/spread,abs(x-.355)/.012);
+        float streak = hash(floor(x*span*.32));
+        float foam = smoothstep(.55,.98,sin(y*28.+clock*5.+streak*9.));
+        float water = 1.-smoothstep(.86,1.04,d+.14*streak);
+        vec3 falls = mix(vec3(.085,.37,.45),vec3(.65,.89,.88),streak*.46+foam*.26);
+        vec3 color = mix(rock,falls,water);
+        float mist = .42*exp(-pow(abs(y-.61-.05*sin(x*11.+clock*.3))*9.,2.));
+        color = mix(color,vec3(.23,.35,.39),mist);
+        color = mix(color,vec3(.29,.46,.53),.45*(1.-smoothstep(.12,.63,y)));
+        gl_FragColor = vec4(color,1.-smoothstep(.78,.99,y));
+        #include <colorspace_fragment>
+      }
+    `,
+  });
+}
+const bridgeFalls = makeFallsMaterial(blunder.bridge.x2 - blunder.bridge.x1);
+const lookoutFalls = makeFallsMaterial(blunder.lookout.gorgeX2 - blunder.lookout.gorgeX1);
+
 const chasmBackMat = new THREE.ShaderMaterial({
   transparent: true,
   depthWrite: false,
@@ -364,6 +416,28 @@ function beam(
   return detail(parent, color, (x1 + x2) * 0.5, (y1 + y2) * 0.5, z, len, thickness, thickness, ang);
 }
 
+// All paddles rotate as one. Reuse the baked geometry across checkpoints.
+let wheelTemplate: THREE.Group | undefined;
+function millWheel() {
+  if (!wheelTemplate) {
+    const wheel = new THREE.Group();
+    detail(wheel, OAK_MID, 0, 0, 0, 86, 86, 1, 0, ringGeo);
+    detail(wheel, COPPER, 0, 0, 4, 80, 80, 1, 0, ringGeo);
+    for (let i = 0; i < 12; i++) {
+      const a = i * Math.PI / 6;
+      const arm = group(wheel);
+      arm.rotation.z = a;
+      detail(arm, OAK_LIGHT, 0, 39, 6, 8, 78, 8);
+      detail(arm, CEDAR, 0, 85, 0, 31, 11, 32);
+      detail(arm, TEAL_IRON, 0, 75, 11, 6, 6, 5, 0, sphere);
+    }
+    detail(wheel, TEAL_IRON, 0, 0, 11, 36, 14, 36, 0, cyl).rotation.x = Math.PI / 2;
+    detail(wheel, COPPER, 0, 0, 20, 20, 6, 20, 0, cyl).rotation.x = Math.PI / 2;
+    wheelTemplate = bakeStatic(wheel, Infinity);
+  }
+  return wheelTemplate.clone();
+}
+
 /** Weathered ochre/ink hazard stripe plank so strike targets read physically in the world. */
 function stripedPad(parent: THREE.Object3D, x: number, y: number, z: number, w: number, h: number, d: number, stripes = 5) {
   const g = group(parent, x, y, z);
@@ -534,7 +608,8 @@ function fillCanyonDepth(
   const top3D = -topY;
 
   // 1. Dark vertically shaded gorge backdrop tucked inside BACK_Z (-280 px).
-  const backWall = new THREE.Mesh(planeGeo, chasmBackMat);
+  const wallMat = kind === 'bridge' ? bridgeFalls : kind === 'lookout' ? lookoutFalls : chasmBackMat;
+  const backWall = new THREE.Mesh(planeGeo, wallMat);
   backWall.position.set(midX, floor3D + pitH * 0.5, -210);
   backWall.scale.set(span + 12, pitH, 1);
   parent.add(backWall);
@@ -619,6 +694,7 @@ function fillCanyonDepth(
  * All geometries & special shaders are module-shared for zero GPU leaks across restarts.
  */
 export class BlunderView {
+  private reducedMotion = false;
   private root = new THREE.Group();
   private run?: BlunderRun;
   private generation = -1;
@@ -706,7 +782,18 @@ export class BlunderView {
     addBaseDressing(shed, 54, -2, 2);
     solid(shed, CREAM, 0, 40, 0, 96, 78, 54, 0, cube, 0.018);
     for (const sx of [-48, 48]) detail(shed, OAK_MID, sx, 40, 27, 6, 78, 5);
-    addGableRoof(shed, SIGNAL_RED, DEEP_RED, 78, 102, 56, 36);
+    addGableRoof(shed, 0x246565, 0x173846, 78, 102, 56, 36);
+    // A striped market awning and a bee-shaped gilded trade sign.
+    for (let i = 0; i < 7; i++) {
+      const color = i % 2 ? CREAM : HAZARD_YEL;
+      detail(shed, color, (i - 3) * 14, 73, 39, 14, 5, 28).rotation.x = 0.29;
+      detail(shed, color, (i - 3) * 14, 68, 51, 14, 12, 5, 0, sphere);
+    }
+    const bee = group(shed, 0, 94, 37);
+    for (const side of [-1, 1]) detail(bee, WHITE, side * 8, 8, 0, 14, 21, 6, -side * 0.6, sphere);
+    detail(bee, INK, 0, 0, 2, 38, 23, 10, 0, sphere);
+    for (const x of [-7, 5]) detail(bee, HAZARD_YEL, x, 0, 5, 8, 21, 7, 0, sphere);
+    detail(bee, WHITE, 13, 2, 7, 4, 4, 4, 0, sphere);
     detail(shed, OAK_DARK, -24, 3, 30, 32, 6, 12);
     detail(shed, TEAL_IRON, -24, 28, 28, 24, 48, 4);
     detail(shed, OAK_LIGHT, -17, 26, 31, 4, 4, 3, 0, sphere);
@@ -937,9 +1024,15 @@ export class BlunderView {
 
     // Stone cairn & fluttering ochre trail pennant marking the mid-canyon Earth spire anchor (replaces sci-fi ring!)
     const spireMarker = group(root, br.spireX, -br.spireTopY, -16);
+    // A bright shelf outlines the actual landing width against the gorge.
+    detail(spireMarker, STONE_LIGHT, 0, -5, -66, br.spireHalfW * 2, 13, 374);
+    for (const side of [-1, 1]) {
+      detail(spireMarker, STONE_MID, side * 39, -43, 109, 40, 85, 43, side * 0.14, rockGeo);
+      detail(spireMarker, MOSS, side * 39, 0, 106, 25, 9, 31, 0, sphere);
+    }
     solid(spireMarker, STONE_LIGHT, 0, 8, 0, 24, 16, 20, 0.1, rockGeo, 0.015, false);
     detail(spireMarker, OAK_DARK, 0, 32, 0, 5, 48, 5);
-    const spireFlag = detail(spireMarker, HAZARD_YEL, 14, 48, 0, 24, 12, 3, -Math.PI / 2, cone);
+    const spireFlag = detail(spireMarker, HAZARD_YEL, 19, 48, 0, 24, 37, 5, -Math.PI / 2, cone);
 
     for (const [tx, ty, side] of [
       [br.leftTowerX, -br.leftY, -1],
@@ -962,6 +1055,14 @@ export class BlunderView {
       solid(tw, TEAL_IRON, 0, 156, -24, 20, 8, 14, 0, cube, 0.014);
       solid(tw, TEAL_IRON, 0, 156, 24, 20, 8, 14, 0, cube, 0.014);
       solid(tw, SIGNAL_RED, 0, 166, 0, 34, 20, 84, 0, pyramid, 0.016);
+      // Brass-capped lantern hanging toward the span.
+      detail(tw, TEAL_IRON, -side * 15, 136, 34, 39, 5, 6);
+      detail(tw, INK, -side * 32, 127, 34, 3, 18, 3);
+      const lamp = new THREE.Mesh(cyl, windowGlowMat);
+      lamp.position.set(-side * 32, 112, 34);
+      lamp.scale.set(14, 19, 14);
+      tw.add(lamp);
+      for (const y of [102, 122]) detail(tw, COPPER, -side * 32, y, 34, 18, 4, 18, 0, cyl);
       // Angled rear tie-back cables staked into a mossy deadman boulder
       const anchorX = side * 124;
       const anchorY = -sim.heightAt(tx + anchorX) - ty;
@@ -1169,13 +1270,23 @@ export class BlunderView {
     solid(cookhouse, STONE_MID, 0, -14, 0, 118, 32, 66, ckSlope, cube, 0.015);
     addShadow(cookhouse, 0, 0, 18, 138, 56, ckSlope);
     addBaseDressing(cookhouse, 60, -4, 6);
-    solid(cookhouse, CREAM, 0, 44, 0, 104, 86, 56, 0, cube, 0.018);
+    solid(cookhouse, CEDAR, 0, 44, 0, 104, 86, 56, 0, cube, 0.018);
     for (const sx of [-52, 52]) detail(cookhouse, OAK_MID, sx, 44, 28, 6, 86, 5);
-    addGableRoof(cookhouse, SIGNAL_RED, DEEP_RED, 86, 112, 58, 38);
+    for (let y = 7; y < 86; y += 11) {
+      detail(cookhouse, OAK_DARK, 0, y, 28, 106, 2, 1);
+      for (const side of [-1, 1]) {
+        detail(cookhouse, WOOD_GRAIN, side * 52, y, 32, 9, 4, 9, 0, cyl).rotation.x = Math.PI / 2;
+      }
+    }
+    addGableRoof(cookhouse, SIGNAL_RED, DEEP_RED, 86, 112, 58, 48);
+    detail(cookhouse, DEEP_RED, 0, 88, 33, 110, 9, 8);
+    detail(cookhouse, INK, 0, 104, 33, 21, 4, 21, 0, cyl).rotation.x = Math.PI / 2;
+    detail(cookhouse, HAZARD_YEL, 0, 104, 36, 15, 3, 15, 0, cyl).rotation.x = Math.PI / 2;
+    for (const x of [-4, 40]) detail(cookhouse, TEAL_IRON, x, 48, 31, 8, 30, 5);
     solid(cookhouse, STONE_MID, 36, 116, -12, 20, 48, 20, 0, cube, 0.016);
     detail(cookhouse, STONE_LIGHT, 36, 141, -12, 24, 6, 24);
     detail(cookhouse, OAK_DARK, -26, 3, 32, 30, 6, 12);
-    detail(cookhouse, OAK_MID, -26, 28, 29, 24, 52, 4);
+    detail(cookhouse, TEAL_IRON, -26, 28, 29, 24, 52, 4);
     detail(cookhouse, HAZARD_YEL, -19, 26, 32, 4, 4, 3, 0, sphere);
     detail(cookhouse, HAZARD_YEL, -44, 68, 30, 12, 14, 12, 0, cone);
     addWindow(cookhouse, 18, 48, 28, 34, 24, TEAL_IRON);
@@ -1207,6 +1318,19 @@ export class BlunderView {
     // ACT 3B: RIBBED CEDAR LOG FLUME (stave trough, battered bents, GLSL rapids, curved waterfall, millpond)
     // =========================================================================
     const fl = blunder.flume;
+    // Mill race behind the loading platform. Keep all paddles behind the ride.
+    const millX = fl.startX + 82;
+    const mill = group(root, millX, -flumeTroughY(millX), -218);
+    detail(mill, OAK_DARK, -115, 68, -40, 174, 180, 66);
+    for (const x of [-195, -118, -35]) detail(mill, CEDAR, x, 68, -4, 11, 182, 8);
+    for (const x of [-158, -77]) addWindow(mill, x, 114, -5, 44, 46, OAK_MID);
+    detail(mill, TEAL_IRON, -115, 163, -37, 202, 14, 98, -0.08);
+    detail(mill, CEDAR, -110, 181, 2, 248, 12, 21, -0.06);
+    for (const side of [-1, 1]) beam(mill, OAK_DARK, side * 53, -23, 0, 80, -28, 14);
+    const wheel = millWheel();
+    wheel.position.y = 77;
+    mill.add(wheel);
+    moves.push((_run, t) => { wheel.rotation.z = this.reducedMotion ? 0 : -t * 0.46; });
     fillCanyonDepth(root, fl.gapX1, fl.gapX2, 4155, fl.gapFloorY, 'flume');
 
     const buildFlumeSpan = (ax: number, bx2: number, splinterLeft: boolean, splinterRight: boolean) => {
@@ -1459,6 +1583,16 @@ export class BlunderView {
     addWindow(cabinIntact, 0, 320, 30, 62, 28, TEAL_IRON);
     solid(cabinIntact, SIGNAL_RED, 0, 368, 0, 110, 42, 82, 0, pyramid, 0.018);
     solid(cabinIntact, COPPER, 0, 404, 0, 9, 44, 9, 0, cyl, 0.016);
+    detail(cabinIntact, DEEP_RED, 0, 348, 0, 111, 7, 87);
+    detail(cabinIntact, SIGNAL_RED, 0, 310, 33, 87, 5, 6);
+    for (const x of [-39, 39]) detail(cabinIntact, CEDAR, x, 315, 31, 6, 65, 5);
+    // Striped wind sock stays attached to the cabin as it tips.
+    const sock = group(cabinIntact, 0, 409, 0);
+    for (let i = 0; i < 5; i++) {
+      const d = 19 - i * 2;
+      detail(sock, i % 2 ? WHITE : SIGNAL_RED, -8 - i * 13, 0, 0, d, 14, d, Math.PI / 2, cyl);
+    }
+    moves.push((_run, t) => { sock.rotation.z = this.reducedMotion ? 0.15 : 0.15 + Math.sin(t * 4) * 0.08; });
     const towerTipGlow = new THREE.Mesh(sphere, sparkMat);
     towerTipGlow.position.set(0, 426, 0);
     towerTipGlow.scale.setScalar(13);
@@ -1600,10 +1734,21 @@ export class BlunderView {
     for (const iy of [46, 62, 78]) detail(vaneGrp, INSULATOR, 0, iy, 0, 20, 6, 20, 0, cyl);
     detail(vaneGrp, TEAL_IRON, 0, 96, 0, 56, 5, 5);
     detail(vaneGrp, TEAL_IRON, 0, 96, 0, 5, 5, 56);
+    // Copper lightning collector with a porcelain collar and a gilded rooster.
+    for (const side of [-1, 1]) {
+      beam(vaneGrp, COPPER, side * 25, 12, 0, 46, -6, 6);
+      detail(vaneGrp, HAZARD_YEL, side * 29, 96, 0, 9, 9, 9, 0, sphere);
+    }
     const vaneSpin = group(vaneGrp, 0, 114, 0);
     detail(vaneSpin, HAZARD_YEL, 0, 0, 0, 72, 7, 5);
     detail(vaneSpin, SIGNAL_RED, 34, 0, 0, 18, 22, 5, -Math.PI / 2, cone);
     detail(vaneSpin, CREAM, -32, 0, 0, 22, 18, 4);
+    detail(vaneSpin, COPPER, -13, 17, 0, 29, 20, 11, 0.22, sphere);
+    detail(vaneSpin, HAZARD_YEL, -3, 27, 0, 15, 16, 11, 0, sphere);
+    detail(vaneSpin, INK, 0, 29, 0, 3, 3, 12, 0, sphere);
+    detail(vaneSpin, SIGNAL_RED, -6, 35, 0, 13, 8, 7, 0.3, sphere);
+    detail(vaneSpin, COPPER, 8, 26, 0, 8, 11, 7, -Math.PI / 2, cone);
+    detail(vaneSpin, SIGNAL_RED, -26, 22, 0, 11, 25, 8, 0.78, sphere);
     stripedPad(vaneGrp, -26, 8, 6, 48, 12, 32, 4);
     const vaneSpark = new THREE.Mesh(sphere, sparkMat);
     vaneSpark.position.set(0, 124, 0);
@@ -1838,7 +1983,8 @@ export class BlunderView {
   }
 
   /** Update BlunderView meshes and lock Gary's rig cleanly during Honey Barrel / Log Flume rides. */
-  update(sim: Sim, rig: GaryRig, title: boolean, alpha = 1) {
+  update(sim: Sim, rig: GaryRig, title: boolean, alpha = 1, reducedMotion = false) {
+    this.reducedMotion = reducedMotion;
     const b = sim.blunder;
     if (!b) {
       if (this.run) {
@@ -1858,6 +2004,7 @@ export class BlunderView {
     this.root.visible = !title;
     const t = sim.now / 1000;
     shaderTime.value = t;
+    fallsTime.value = reducedMotion ? 0 : t;
     for (const move of this.moves) move(b, t, alpha);
 
     const g = sim.gary;

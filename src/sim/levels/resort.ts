@@ -152,14 +152,14 @@ export function buildResort(entry: LevelEntry): LevelDef {
     [4040, 'LOOSE SNOW', 'BAIL BEFORE THE LAKE'],
     [5580, 'LAKE HYPOTHERMIA', 'DON’T LINGER ON ICE'],
     [6460, 'POWDER VILLAGE', 'BLOW DRIFTS & SCARE BEAR'],
-    [7240, 'LAST CHAIR', 'SWING & GUST UP'],
+    [7060, 'LAST CHAIR', 'SWING & GUST UP'],
     [9260, 'BLACK DIAMOND', 'LEVEL YOUR BOARD'],
     [10820, 'BACKFLIP BOWL', 'REVERSE YOUR TRIM'],
     [12360, 'AVALANCHE ALLEY', 'DON’T STOP MOVING'],
     [14260, 'FROZEN RIVER', 'SKIM FAST OR SINK'],
     [15200, 'LAST VILLAGE', 'SMASH THEN BAIL UP'],
     [16960, 'THERMAL CLIFF', 'RIDE THE PLUMES UP'],
-    [18480, 'SUMMIT KICKER', 'SEND IT TO THE SUN'],
+    [18170, 'SUMMIT KICKER', 'SEND IT TO THE SUN'],
   ];
 
   const hints: [number, string, string][] = [
@@ -233,11 +233,11 @@ export function buildResort(entry: LevelEntry): LevelDef {
       text,
       subtitle,
       snowy: true,
-      width: 2.9,
+      width: 3.3,
       rotZ: -0.04,
     })),
     props: [
-      { kind: 'incidentBoard', x: 90 },
+      { kind: 'incidentBoard', x: 180 },
       { kind: 'slalomGate', x: 560, color: 0xe63946 },
       { kind: 'slalomGate', x: 940, color: 0x38c6e8 },
       { kind: 'hikerSnowman', x: 2380 },

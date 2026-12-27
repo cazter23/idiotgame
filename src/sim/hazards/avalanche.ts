@@ -33,7 +33,7 @@ export interface AvalancheMass {
 export class Avalanche implements Hazard {
   readonly kind = 'avalanche';
   readonly id = nextHazardId();
-  readonly lureText = 'WHOA BIG SNOW!!';
+  readonly lureText: string;
   readonly lureRadius = 420;
   ignoredUntil = 0;
   passed = false;
@@ -62,6 +62,7 @@ export class Avalanche implements Hazard {
     private ctx: Ctx,
     readonly def: AvalancheDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'WHOA BIG SNOW!!';
     this.frontX = def.ridgeX;
   }
 

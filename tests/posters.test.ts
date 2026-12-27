@@ -89,9 +89,13 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   for (const token of ['lp-sundial', 'lp-stepped-pyramid', 'lp-chrono-dome', 'lp-sun-pendulum', 'lp-solar-prism', 'lp-sphinx-marmot', 'lp-desert-column']) {
     assert.ok(desert.includes(token), `Mt. Mirage poster should include ${token}`);
   }
-  for (const token of ['lp-golden-stair', 'lp-rubber-stamp', 'lp-pneumatic-tube', 'lp-hall-monitor', 'lp-zerog-dome', 'lp-celestial-column']) {
+  for (const token of ['lp-pearly-gates', 'lp-sky-campus', 'lp-auditor', 'lp-rubber-stamp', 'lp-pneumatic-tube', 'lp-nervous-sun']) {
     assert.ok(celestial.includes(token), `Mt. Audacity poster should include ${token}`);
   }
+  assert.equal(celestial.includes('lp-desert-column'), false, 'Mt. Audacity must not copy Mirage desert columns');
+  assert.equal(celestial.includes('lp-celestial-column'), false, 'Mt. Audacity uses its own Art-Deco Pearly Gates framing');
+  const celVariants = [0, 1, 2].map((variant) => renderLevelPoster(entryFor('celestial'), { variant }));
+  assert.equal(new Set(celVariants).size, 3, 'Mt. Audacity should have 3 distinct celestial poster cameos');
   assert.ok(hasClass(sunny, 'lp-gary-pointing'), 'sunny should use the pointing pose');
   assert.ok(hasClass(storm, 'lp-gary-windy'), 'storm should use the windy pose');
   assert.ok(hasClass(glacier, 'lp-sled') && hasClass(glacier, 'lp-gary-sledding'), 'glacier should use the sledding pose');
@@ -187,13 +191,18 @@ test('postcard variants 0, 1 and 2 cycle distinct sky cameos and stamp data-vari
       assertBalancedSvg(svg, `${theme}/variant-${variant}`);
       assert.match(svg, new RegExp(`data-variant="${variant}"`));
     }
-    assert.ok(hasClass(outputs[0], 'lp-variant-birds'));
-    if (theme === 'sunny') {
+    if (theme === 'celestial') {
+      assert.ok(hasClass(outputs[0], 'lp-celestial-blimp'));
+      assert.ok(hasClass(outputs[1], 'lp-celestial-marmot'));
+      assert.ok(hasClass(outputs[2], 'lp-celestial-forms'));
+    } else if (theme === 'sunny') {
+      assert.ok(hasClass(outputs[0], 'lp-variant-birds'));
       assert.ok(hasClass(outputs[1], 'lp-variant-motes'));
       assert.ok(outputs[1].includes('lp-variant-hawk'));
       assert.ok(hasClass(outputs[2], 'lp-variant-scorecard'));
       assert.ok(outputs[2].includes('10!'));
     } else {
+      assert.ok(hasClass(outputs[0], 'lp-variant-birds'));
       assert.ok(hasClass(outputs[1], 'lp-variant-shooting-star'));
       assert.ok(hasClass(outputs[2], 'lp-variant-parachute'));
       assert.ok(outputs[2].includes('HEAVEN HR'));

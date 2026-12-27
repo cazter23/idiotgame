@@ -1,9 +1,12 @@
+import { islandShader, paintIslands } from './sizzle-islands';
+import { paintWinterRange } from './wipeout-range';
+import { paintTimberValley } from './blunder-valley';
 import * as THREE from 'three';
-import type { LevelVisualTheme } from '../sim/level';
+import type { CustomLookDef, LevelVisualTheme } from '../sim/level';
 import type { WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { seededRng } from './rng';
-import { getTheme, type PanoramaStyle } from './themes';
+import { resolveTheme, type PanoramaStyle } from './themes';
 
 const STYLE_SEEDS: Record<PanoramaStyle, number> = {
   sunny: 32,
@@ -12,6 +15,10 @@ const STYLE_SEEDS: Record<PanoramaStyle, number> = {
   volcanic: 336,
   desert: 448,
   celestial: 560,
+  minimal: 672,
+  none: 784,
+  city: 896,
+  monoliths: 1008,
 };
 
 const panoramaTexCache = new Map<PanoramaStyle, readonly [THREE.CanvasTexture, THREE.CanvasTexture, THREE.CanvasTexture]>();
@@ -86,385 +93,9 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
       ctx.fillRect(0, near ? 445 : 375, 2048, 240);
     }
   } else if (style === 'autumn') {
-    if (layer === 0) {
-      // Towering Pacific Northwest supercell cumulonimbus anvil clouds looming behind granite monoliths.
-      const anvilBody = wash(24, 'rgba(54, 42, 86, 0.56)', 'rgba(104, 72, 108, 0.04)', 210);
-      const anvilRim = wash(28, 'rgba(244, 182, 146, 0.34)', 'rgba(218, 152, 142, 0.0)', 95);
-      const rainVeil = wash(160, 'rgba(72, 66, 104, 0.28)', 'rgba(72, 66, 104, 0.0)', 195);
-      for (const [cx, cy, rx, ry] of [
-        [430, 118, 280, 68],
-        [1410, 106, 320, 74],
-      ] as const) {
-        for (const offset of [-2048, 0, 2048]) {
-          // Subtle slanted virga / rain curtain descending beneath the storm base.
-          ctx.fillStyle = rainVeil;
-          ctx.beginPath();
-          ctx.moveTo(cx + offset - rx * 0.62, cy + ry * 0.42);
-          ctx.lineTo(cx + offset + rx * 0.52, cy + ry * 0.42);
-          ctx.lineTo(cx + offset + rx * 0.28, cy + ry * 0.42 + 195);
-          ctx.lineTo(cx + offset - rx * 0.86, cy + ry * 0.42 + 195);
-          ctx.closePath();
-          ctx.fill();
-
-          // Paint one smooth continuous supercell anvil silhouette (zero overlapping translucent circle seams!).
-          const drawUnifiedAnvil = (fill: string | CanvasGradient, yOff: number, scale: number) => {
-            const sx = rx * scale;
-            const sy = ry * scale;
-            const bx = cx + offset;
-            const by = cy + yOff;
-            ctx.fillStyle = fill;
-            ctx.beginPath();
-            ctx.moveTo(bx - sx * 0.92, by + sy * 0.45);
-            ctx.quadraticCurveTo(bx - sx * 0.98, by - sy * 0.12, bx - sx * 0.78, by - sy * 0.44);
-            ctx.bezierCurveTo(bx - sx * 0.45, by - sy * 0.66, bx + sx * 0.38, by - sy * 0.66, bx + sx * 0.82, by - sy * 0.42);
-            ctx.quadraticCurveTo(bx + sx * 1.02, by - sy * 0.16, bx + sx * 0.86, by + sy * 0.45);
-            ctx.closePath();
-            ctx.fill();
-          };
-          drawUnifiedAnvil(anvilRim, -10, 0.96);
-          drawUnifiedAnvil(anvilBody, 0, 1);
-        }
-      }
-
-      // Dramatic blocky Pacific Northwest granite monoliths & sheer cathedral escarpments (zero Sunny triangles!).
-      const monoLit = wash(95, '#686482', '#d1b5ad', 300);
-      const monoMid = wash(95, '#524e6e', '#b3959c', 300);
-      const monoDark = wash(95, '#35314f', '#826e84', 300);
-      const monolithSpecs: readonly [x: number, y: number, w: number, h: number, kind: 0 | 1 | 2][] = [
-        [150, 138, 250, 255, 0],
-        [490, 96, 330, 310, 1],
-        [845, 146, 260, 245, 2],
-        [1180, 112, 290, 285, 0],
-        [1540, 88, 360, 320, 1],
-        [1895, 134, 270, 260, 2],
-      ];
-      for (const [mx, my, w, h, kind] of monolithSpecs) {
-        for (const offset of [-2048, 0, 2048]) {
-          ctx.save();
-          ctx.translate(mx + offset, my);
-          ctx.scale(w / 240, h / 260);
-          if (kind === 0) {
-            // Half-Dome style sheared granite monolith: rounded shoulder left, cliff drop right
-            shape(monoLit, -210,270,-152,132,-102,42,-58,6,-12,0,18,12,24,118,152,265,210,600,-210,600);
-            shape(monoDark, 14,10,36,42,58,128,152,265,210,600,-30,600,-6,154,18,74);
-            // Warm copper rim light along granite brow
-            shape('rgba(255, 198, 142, 0.34)', -102,42,-58,6,-12,0,14,10,4,22,-48,20,-86,52);
-            // Crisp granite fracture striation lines
-            shape('rgba(28, 24, 46, 0.28)', -44,44,-28,152,-18,152,-32,44);
-          } else if (kind === 1) {
-            // Twin-towered cathedral granite massif with flat table notch & misty waterfall chute
-            shape(monoLit, -245,275,-176,145,-128,36,-86,4,-44,8,-14,52,26,48,66,0,118,14,158,132,235,275,235,600,-245,600);
-            shape(monoMid, -44,8,-14,52,26,48,66,0,58,135,14,220,-52,210);
-            shape(monoDark, 66,0,118,14,158,132,235,275,235,600,14,600,42,148,74,64);
-            shape('rgba(255, 204, 152, 0.32)', -128,36,-86,4,-44,8,-54,22,-88,20,-116,46);
-            shape('rgba(255, 196, 142, 0.28)', 26,48,66,0,118,14,102,26,64,16,32,58);
-            // Distant silver highland waterfall spilling out of the saddle notch
-            shape('rgba(222, 238, 252, 0.48)', -4,52,8,52,13,225,-7,225);
-          } else {
-            // Stepped basalt mesa crag with terraced horizontal cliff benches
-            shape(monoLit, -225,270,-168,150,-118,140,-96,52,-42,24,48,20,92,68,142,126,215,270,215,600,-225,600);
-            shape(monoDark, 38,20,48,20,92,68,142,126,215,270,215,600,-10,600,20,146,42,84);
-            shape('rgba(255, 194, 138, 0.3)', -96,52,-42,24,48,20,40,34,-38,38,-86,62);
-          }
-          ctx.restore();
-        }
-      }
-    } else if (layer === 1) {
-      // Mid-far notched timber gorge with rounded autumn maple/larch canopy domes & wooden logging trestle bridges!
-      const gorgeColor = wash(240, '#6e4a5d', '#b88b86', 280);
-      const canopyColors = ['#b85834', '#d48232', '#943c3c', '#c76c2e', '#465874'];
-      function ridge(x: number) {
-        const p = (x * Math.PI) / 1024;
-        // Deep river canyon notches at x≈520 and x≈1560 for the timber viaduct trestles!
-        const notchA = 56 * Math.exp(-(((x - 520) / 135) ** 2));
-        const notchB = 48 * Math.exp(-(((x - 1560) / 125) ** 2));
-        return 304 + Math.sin(2 * p + 0.5) * 26 + Math.cos(5 * p) * 14 + notchA + notchB;
-      }
-      // Draw wooden timber logging trestle viaducts spanning the two river canyon notches behind the tree line.
-      for (const [tx, tw, deckY] of [
-        [520, 220, 316],
-        [1560, 200, 314],
-      ] as const) {
-        for (const offset of [-2048, 0, 2048]) {
-          const x0 = tx + offset - tw * 0.5;
-          ctx.fillStyle = '#47303c';
-          ctx.fillRect(x0, deckY, tw, 7);
-          ctx.fillStyle = '#5c3c44';
-          ctx.fillRect(x0, deckY - 3, tw, 3);
-          // Trestle bent legs + X-bracing struts
-          for (let bx = x0 + 18; bx < x0 + tw - 12; bx += 28) {
-            ctx.fillStyle = '#432d39';
-            ctx.fillRect(bx - 2, deckY + 6, 4, 86);
-            ctx.fillRect(bx + 10, deckY + 6, 4, 86);
-            ctx.strokeStyle = 'rgba(72, 48, 60, 0.85)';
-            ctx.lineWidth = 2;
-            ctx.beginPath();
-            ctx.moveTo(bx, deckY + 14);
-            ctx.lineTo(bx + 12, deckY + 46);
-            ctx.moveTo(bx + 12, deckY + 14);
-            ctx.lineTo(bx, deckY + 46);
-            ctx.stroke();
-          }
-        }
-      }
-      for (let x = 0; x < 2048; x += 8) {
-        const y0 = ridge(x);
-        const y1 = ridge(x + 8);
-        shape(gorgeColor, x, y0, x + 9, y1, x + 9, 640, x, 640);
-      }
-      // Rounded deciduous autumn maple canopy puffs + occasional slender redwood spires
-      for (let x = 0; x < 2048; x += 14) {
-        const y = ridge(x);
-        const col = canopyColors[Math.floor(random() * canopyColors.length)];
-        const isRedwood = random() < 0.24;
-        for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-          if (isRedwood) {
-            const h = 28 + random() * 22;
-            const w = 5 + random() * 4;
-            shape('#3c4d68', cx, y - h, cx + w, y + 6, cx - w, y + 6);
-          } else {
-            const rad = 11 + random() * 14;
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.ellipse(cx, y - rad * 0.45, rad * 1.15, rad * 0.82, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-      // Cool lavender-silver valley mist band hugging the gorge floor
-      const gorgeMist = wash(358, 'rgba(218, 198, 214, 0)', 'rgba(218, 198, 214, 0.42)', 185);
-      ctx.fillStyle = gorgeMist;
-      ctx.fillRect(0, 358, 2048, 250);
-    } else {
-      // Near-far Pacific Northwest timber reserve ridge: bold crimson/gold maple crowns, towering firs,
-      // distant ranger lookout silhouettes & warm glowing cabin windows!
-      const baseColor = wash(318, '#6e4d54', '#a87d76', 270);
-      const canopyColors = ['#bf6342', '#d48d46', '#9e4747', '#c77742', '#445874'];
-      function ridge(x: number) {
-        const p = (x * Math.PI) / 1024;
-        return 378 + Math.sin(3 * p + 2.5) * 34 + Math.cos(7 * p) * 14 + Math.sin(11 * p) * 6;
-      }
-      for (let x = 0; x < 2048; x += 8) {
-        const y0 = ridge(x);
-        const y1 = ridge(x + 8);
-        shape(baseColor, x, y0, x + 9, y1, x + 9, 640, x, 640);
-      }
-      for (let x = 0; x < 2048; x += 12) {
-        const y = ridge(x);
-        const col = canopyColors[Math.floor(random() * canopyColors.length)];
-        const isFir = col === '#445874' || random() < 0.34;
-        for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-          if (isFir) {
-            const h = 38 + random() * 34;
-            const w = h * 0.2;
-            shape('#445670', cx, y - h, cx + w * 0.65, y - h * 0.42, cx + w * 0.35, y - h * 0.46, cx + w, y + 8, cx - w, y + 8, cx - w * 0.35, y - h * 0.46, cx - w * 0.65, y - h * 0.42);
-          } else {
-            const rad = 16 + random() * 18;
-            ctx.fillStyle = col;
-            ctx.beginPath();
-            ctx.ellipse(cx, y - rad * 0.55, rad * 1.18, rad * 0.88, 0, 0, Math.PI * 2);
-            ctx.fill();
-            // Warm sunlit copper highlight on upper-left crown
-            ctx.fillStyle = 'rgba(255, 206, 128, 0.16)';
-            ctx.beginPath();
-            ctx.ellipse(cx - rad * 0.28, y - rad * 0.82, rad * 0.58, rad * 0.4, 0, 0, Math.PI * 2);
-            ctx.fill();
-          }
-        }
-      }
-      // Silhouetted distant fire-lookout tower & timber water tower + glowing amber ranger windows!
-      for (const [lx, isTower] of [
-        [340, true],
-        [980, false],
-        [1690, true],
-      ] as const) {
-        const ly = ridge(lx);
-        for (const offset of [-2048, 0, 2048]) {
-          const cx = lx + offset;
-          if (isTower) {
-            // Tall timber fire-lookout tower silhouette with glowing watch cabin window
-            ctx.strokeStyle = '#4e3946';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.moveTo(cx - 14, ly + 8);
-            ctx.lineTo(cx - 7, ly - 44);
-            ctx.moveTo(cx + 14, ly + 8);
-            ctx.lineTo(cx + 7, ly - 44);
-            ctx.moveTo(cx - 11, ly - 10);
-            ctx.lineTo(cx + 10, ly - 28);
-            ctx.moveTo(cx + 11, ly - 10);
-            ctx.lineTo(cx - 10, ly - 28);
-            ctx.stroke();
-            shape('#573c48', cx - 15, ly - 44, cx + 15, ly - 44, cx + 15, ly - 58, cx - 15, ly - 58);
-            shape('#47303e', cx - 20, ly - 58, cx, ly - 70, cx + 20, ly - 58);
-            shape('#ffcf78', cx - 9, ly - 48, cx + 9, ly - 48, cx + 9, ly - 54, cx - 9, ly - 54);
-          } else {
-            // Cozy distant timber ranger bunkhouse with warm lit windows & chimney
-            shape('#573d47', cx - 22, ly + 8, cx - 22, ly - 18, cx + 22, ly - 18, cx + 22, ly + 8);
-            shape('#47303c', cx - 28, ly - 16, cx, ly - 36, cx + 28, ly - 16);
-            shape('#ffd47e', cx - 12, ly - 6, cx - 4, ly - 6, cx - 4, ly - 13, cx - 12, ly - 13);
-            shape('#ffd47e', cx + 4, ly - 6, cx + 12, ly - 6, cx + 12, ly - 13, cx + 4, ly - 13);
-          }
-        }
-      }
-      const nearMist = wash(448, 'rgba(202, 164, 178, 0)', 'rgba(202, 164, 178, 0.34)', 180);
-      ctx.fillStyle = nearMist;
-      ctx.fillRect(0, 448, 2048, 220);
-    }
+    paintTimberValley(ctx, layer, random);
   } else if (style === 'glacier') {
-    if (layer === 0) {
-      // Iconic curved Matterhorn-style cathedral glacier horns & hanging turquoise ice-falls (zero Sunny triangles!).
-      const hornLit = wash(70, '#dff8ff', '#a8e4f5', 340);
-      const hornIce = wash(80, '#6bc8e4', '#397ea8', 340);
-      const hornDark = wash(80, '#366894', '#1f456e', 340);
-      const hornSpecs: readonly [x: number, y: number, w: number, h: number, hookDir: 1 | -1][] = [
-        [185, 92, 290, 295, 1],
-        [560, 56, 375, 345, -1],
-        [940, 108, 285, 280, 1],
-        [1340, 62, 395, 340, 1],
-        [1760, 96, 320, 305, -1],
-      ];
-      for (const [hx, hy, w, h, dir] of hornSpecs) {
-        for (const offset of [-2048, 0, 2048]) {
-          ctx.save();
-          ctx.translate(hx + offset, hy);
-          ctx.scale((w / 240) * dir, h / 260);
-          // Concave hooked alpine horn profile + flanking glacial arête shoulders
-          shape(
-            hornLit,
-            -250,280,-176,178,-124,132,-78,86,-42,36,-10,4,12,0,
-            28,46,68,94,136,162,235,280,235,600,-250,600,
-          );
-          // Deep faceted shadow face curving down from the hooked horn crest
-          shape(
-            hornDark,
-            12,0,28,46,68,94,136,162,235,280,235,600,-62,600,
-            -28,176,-4,116,-14,68,4,34,
-          );
-          // Hanging turquoise glacier ice-fall cascading out of the concave cirque bowl
-          shape(
-            hornIce,
-            -114,134,-66,92,-24,108,-42,164,-108,198,-154,188,
-          );
-          // Glowing white/alpenglow windward snow cornice & serac highlight bands
-          shape('#fffffffa', -78,86,-42,36,-10,4,12,0,2,36,-22,56,-46,84);
-          shape('rgba(205, 248, 255, 0.72)', -108,142,-58,108,-36,124,-84,162);
-          // Crisp cyan crevasse fracture ticks across the hanging glacier
-          shape('rgba(28, 84, 128, 0.42)', -94,150,-54,132,-50,140,-90,158);
-          shape('rgba(28, 84, 128, 0.36)', -118,174,-72,158,-68,165,-114,182);
-          ctx.restore();
-        }
-      }
-    } else if (layer === 1) {
-      // Carved glacier cirques, stepped turquoise serac cliffs, and sunlit ski-piste switchback trails!
-      const shelfTop = wash(225, '#a6e4f7', '#e6faff', 260);
-      const shelfShade = wash(240, '#4f92ba', '#98d6ec', 260);
-      function shelf(x: number) {
-        const p = (x * Math.PI) / 1024;
-        return 304 + Math.sin(2 * p + 0.6) * 34 + Math.cos(6 * p) * 16 + Math.sin(11 * p) * 7;
-      }
-      for (let x = 0; x < 2048; x += 14) {
-        const y0 = shelf(x);
-        const y1 = shelf(x + 14);
-        shape(shelfTop, x, y0, x + 15, y1, x + 15, 640, x, 640);
-        if (random() < 0.44) {
-          const sh = 20 + random() * 36;
-          const sw = 20 + random() * 28;
-          for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-            shape('#eefcffd8', cx, y0 - sh, cx + sw * 0.45, y0 - sh * 0.72, cx + sw * 0.45, y0 + 20, cx, y0 + 16);
-            shape(shelfShade, cx + sw * 0.45, y0 - sh * 0.72, cx + sw, y0 + 12, cx + sw * 0.45, y0 + 20);
-          }
-        }
-      }
-      // Winding groomed ski-piste ribbons carved diagonally across the distant sunlit snowfields
-      ctx.strokeStyle = 'rgba(255, 255, 255, 0.52)';
-      ctx.lineWidth = 7;
-      ctx.lineCap = 'round';
-      ctx.lineJoin = 'round';
-      for (const startX of [310, 1280]) {
-        for (const offset of [-2048, 0, 2048]) {
-          const bx = startX + offset;
-          const by = shelf(startX) + 18;
-          ctx.beginPath();
-          ctx.moveTo(bx, by);
-          ctx.lineTo(bx + 110, by + 34);
-          ctx.lineTo(bx + 36, by + 76);
-          ctx.lineTo(bx + 168, by + 124);
-          ctx.stroke();
-        }
-      }
-      // Subtle translucent cyan glacial mist in the deep cirque basin
-      const iceMist = wash(385, 'rgba(182, 236, 252, 0)', 'rgba(182, 236, 252, 0.36)', 190);
-      ctx.fillStyle = iceMist;
-      ctx.fillRect(0, 385, 2048, 220);
-    } else {
-      // Near-far ski-resort alpine ridge: snow-draped spruces, cyan ice walls, glowing A-frame ski chalets & lift pylons!
-      const baseColor = wash(305, '#3b778e', '#94d0e4', 260);
-      function ridge(x: number) {
-        const p = (x * Math.PI) / 1024;
-        return 374 + Math.sin(3 * p + 2.1) * 36 + Math.cos(7 * p) * 14 + Math.sin(13 * p) * 6;
-      }
-      for (let x = 0; x < 2048; x += 6) {
-        const y = ridge(x);
-        shape(baseColor, x, y, x + 7, ridge(x + 7), x + 7, 640, x, 640);
-        if (random() < 0.28) {
-          const sh = 26 + random() * 34;
-          const sw = 12 + random() * 14;
-          for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-            shape('#b5f0ffcc', cx, y - sh, cx + sw * 0.65, y + 6, cx - sw * 0.5, y + 6);
-            shape('#448babdd', cx, y - sh, cx + sw * 0.65, y + 6, cx + sw * 0.1, y + 6);
-          }
-        } else {
-          const h = 44 * (0.28 + random() * 0.85);
-          const w = h * 0.24;
-          for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-            shape(baseColor, cx, y - h, cx + w * 0.7, y - h * 0.44, cx + w * 0.4, y - h * 0.48, cx + w, y + 6, cx - w, y + 6, cx - w * 0.4, y - h * 0.48, cx - w * 0.7, y - h * 0.44);
-            shape('#f2fbffcc', cx, y - h, cx + w * 0.42, y - h * 0.68, cx - w * 0.42, y - h * 0.68);
-          }
-        }
-      }
-      // Three cozy distant A-frame alpine ski chalets & summit lift pylons dotting the ski-resort horizon!
-      for (const [cx0, isLift] of [
-        [270, false],
-        [760, true],
-        [1140, false],
-        [1680, false],
-      ] as const) {
-        const cy = ridge(cx0);
-        for (const offset of [-2048, 0, 2048]) {
-          const cx = cx0 + offset;
-          if (isLift) {
-            // Distant summit gondola station + twin lift towers & cable span
-            shape('#3a6d84', cx - 18, cy + 6, cx - 18, cy - 22, cx + 18, cy - 22, cx + 18, cy + 6);
-            shape('#e8f8ff', cx - 22, cy - 20, cx, cy - 34, cx + 22, cy - 20);
-            shape('#ffe498', cx - 10, cy - 9, cx + 10, cy - 9, cx + 10, cy - 16, cx - 10, cy - 16);
-            // Adjacent lift pylon & cable
-            const px = cx + 74;
-            const py = ridge((cx0 + 74) % 2048);
-            ctx.strokeStyle = '#3d6f86';
-            ctx.lineWidth = 3;
-            ctx.beginPath();
-            ctx.moveTo(px, py + 6);
-            ctx.lineTo(px, py - 34);
-            ctx.moveTo(px - 10, py - 32);
-            ctx.lineTo(px + 10, py - 32);
-            ctx.stroke();
-            ctx.strokeStyle = 'rgba(61, 111, 134, 0.6)';
-            ctx.lineWidth = 1.6;
-            ctx.beginPath();
-            ctx.moveTo(cx + 12, cy - 18);
-            ctx.lineTo(px, py - 32);
-            ctx.stroke();
-          } else {
-            // Steep snow-roofed A-frame ski chalet with warm golden lodge glow
-            shape('#40728a', cx - 22, cy + 8, cx, cy - 38, cx + 22, cy + 8);
-            shape('#eefaff', cx - 26, cy - 2, cx, cy - 42, cx + 26, cy - 2, cx + 20, cy + 4, cx, cy - 32, cx - 20, cy + 4);
-            shape('#ffdf88', cx - 7, cy - 6, cx + 7, cy - 6, cx + 7, cy - 15, cx - 7, cy - 15);
-            shape('#ffeaa8', cx - 4, cy - 19, cx + 4, cy - 19, cx, cy - 27);
-          }
-        }
-      }
-    }
+    paintWinterRange(ctx, layer, random);
   } else if (style === 'desert') {
     // 'desert': distant stepped sun-pyramids + obelisk skyline, layered terracotta canyon mesas, and sandstone spires/dunes.
     if (layer === 0) {
@@ -572,258 +203,31 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
       }
     }
   } else if (style === 'volcanic') {
-    // 'volcanic': unmistakable volcanic archipelago & active caldera amphitheater (zero alpine triangles!).
-    if (layer === 0) {
-      // Serrated dark obsidian caldera walls & collapsed volcanic teeth framing the horizon.
-      const backLit = wash(95, '#462a3d', '#8c4444', 280);
-      const backDark = wash(95, '#251526', '#572834', 280);
-      for (let i = 0; i < 10; i++) {
-        const summit = i * (2048 / 10) + random() * 68;
-        const y = 132 + random() * 92;
-        const w = 165 + random() * 95;
-        const h = 175 + random() * 88;
-        for (const offset of [-2048, 0, 2048]) {
-          ctx.save();
-          ctx.translate(summit + offset, y);
-          ctx.scale(w / 200, h / 240);
-          // Stepped flat-notched caldera crags rather than alpine pyramid triangles
-          shape(backLit, -240,260,-145,148,-92,86,-64,26,-26,8,14,22,52,82,118,162,225,255,225,600,-240,600);
-          shape(backDark, -10,10,14,22,52,82,118,162,225,255,225,600,-75,600,-24,148,8,92);
-          // Warm backlit caldera rim highlight along the jagged upper shoulder
-          shape('rgba(255, 134, 52, 0.34)', -64,26,-26,8,14,22,6,34,-26,20,-58,36);
-          ctx.restore();
-        }
-      }
-      // TWO iconic hero smoking stratovolcanoes spaced across the 2048px horizon so an active volcano
-      // always dominates the skyline wherever Gary climbs!
-      for (const [volcanoX, coneY, vScale, plumeDir] of [
-        [660, 114, 1.06, 1],
-        [1675, 136, 0.88, -1],
-      ] as const) {
-        for (const offset of [-2048, 0, 2048]) {
-          ctx.save();
-          ctx.translate(volcanoX + offset, coneY);
-          ctx.scale(vScale, vScale);
-
-          // Towering dark volcanic ash plume backlit orange-gold from the crater below!
-          for (const [px, py, rx, ry] of [
-            [0, -26, 62, 30],
-            [plumeDir * 44, -64, 92, 38],
-            [plumeDir * 116, -94, 128, 44],
-            [plumeDir * 206, -112, 152, 40],
-            [-plumeDir * 30, -46, 56, 26],
-          ] as const) {
-            ctx.fillStyle = 'rgba(34, 22, 36, 0.62)';
-            ctx.beginPath();
-            ctx.ellipse(px, py, rx, ry, -plumeDir * 0.08, 0, Math.PI * 2);
-            ctx.fill();
-            // Molten underside glow on the ash plume directly above the crater
-            ctx.fillStyle = 'rgba(255, 112, 36, 0.24)';
-            ctx.beginPath();
-            ctx.ellipse(px, py + ry * 0.42, rx * 0.8, ry * 0.45, -plumeDir * 0.08, 0, Math.PI * 2);
-            ctx.fill();
-          }
-
-          // Blazing molten caldera halo radiating behind the crater notch
-          const rimGlow = ctx.createRadialGradient(0, -8, 10, 0, -8, 148);
-          rimGlow.addColorStop(0, 'rgba(255, 206, 86, 0.92)');
-          rimGlow.addColorStop(0.38, 'rgba(255, 102, 28, 0.56)');
-          rimGlow.addColorStop(0.75, 'rgba(214, 46, 24, 0.2)');
-          rimGlow.addColorStop(1, 'rgba(180, 32, 20, 0)');
-          ctx.fillStyle = rimGlow;
-          ctx.beginPath();
-          ctx.ellipse(0, -8, 148, 84, 0, 0, Math.PI * 2);
-          ctx.fill();
-
-          const coneLit = wash(0, '#44283a', '#7c3c40', 360);
-          const coneDark = wash(0, '#221426', '#4c2230', 360);
-          shape(coneLit, -360,350,-178,172,-84,48,-58,0,58,0,98,72,272,268,360,560,-360,560);
-          shape(coneDark, 8,0,58,0,98,72,272,268,360,560,-76,560,-12,168,26,86);
-
-          // Bright sinuous lava rivers spilling down the volcano flanks from the caldera rim
-          for (const [pts, wGlow, wCore] of [
-            [[[-20, 6], [-52, 66], [-98, 126], [-134, 206], [-186, 288]], 9.0, 3.2],
-            [[[24, 6], [66, 78], [102, 148], [156, 224], [192, 304]], 8.0, 2.8],
-            [[[4, 8], [-14, 84], [18, 158], [-10, 236]], 6.0, 2.1],
-          ] as const) {
-            ctx.lineCap = 'round';
-            ctx.lineJoin = 'round';
-            ctx.beginPath();
-            ctx.moveTo(pts[0][0], pts[0][1]);
-            for (let k = 1; k < pts.length; k++) ctx.lineTo(pts[k][0], pts[k][1]);
-            ctx.strokeStyle = 'rgba(255, 92, 22, 0.85)';
-            ctx.lineWidth = wGlow;
-            ctx.stroke();
-            ctx.strokeStyle = 'rgba(255, 234, 122, 0.95)';
-            ctx.lineWidth = wCore;
-            ctx.stroke();
-          }
-          // Incandescent crater rim notch
-          shape('#ff7b24', -56,3,-24,-9,0,-2,26,-10,56,3,30,14,-28,14);
-          shape('#ffe06e', -34,1,0,-6,34,1,14,8,-14,8);
-          ctx.restore();
-        }
-      }
-    } else if (layer === 1) {
-      // Stepped obsidian caldera cliffs, organ-pipe basalt clusters, distant glowing lava falls & tropical lagoon/caldera shimmer!
-      const mesaColor = wash(232, '#3d2836', '#723a3e', 280);
-      const mesaShade = wash(240, '#241624', '#4e2530', 280);
-      const rimAmber = 'rgba(255, 134, 52, 0.36)';
-      function ridge(x: number) {
-        const p = x * Math.PI / 1024;
-        // Stepped angular caldera profile rather than smooth rolling hills
-        const base = 308 + Math.sin(3 * p + 0.9) * 32 + Math.cos(6 * p) * 20 + Math.sin(11 * p) * 9;
-        return Math.round(base / 14) * 14;
-      }
-      for (let x = 0; x < 2048; x += 12) {
-        const y0 = ridge(x);
-        const y1 = ridge(x + 12);
-        shape(mesaColor, x, y0, x + 13, y1, x + 13, 640, x, 640);
-        shape(rimAmber, x, y0 - 3, x + 13, y1 - 3, x + 13, y1 + 4, x, y0 + 4);
-        const roll = random();
-        if (roll < 0.24) {
-          const mw = 36 + random() * 54;
-          const mh = 20 + random() * 38;
-          for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-            shape(mesaColor, cx - mw * 0.5, y0 + 10, cx - mw * 0.36, y0 - mh, cx + mw * 0.36, y0 - mh, cx + mw * 0.5, y0 + 10);
-            shape(mesaShade, cx, y0 - mh, cx + mw * 0.36, y0 - mh, cx + mw * 0.5, y0 + 10, cx, y0 + 10);
-          }
-        } else if (roll < 0.44) {
-          // Clustered vertical basalt organ-pipe spires jutting along the caldera rim
-          const colH = 30 + random() * 44;
-          for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-            shape(mesaColor, cx - 13, y0 + 10, cx - 13, y0 - colH * 0.72, cx - 4, y0 - colH * 0.72, cx - 4, y0 + 10);
-            shape(mesaShade, cx - 4, y0 + 10, cx - 4, y0 - colH, cx + 6, y0 - colH, cx + 6, y0 + 10);
-            shape(mesaColor, cx + 6, y0 + 10, cx + 6, y0 - colH * 0.58, cx + 15, y0 - colH * 0.58, cx + 15, y0 + 10);
-          }
-        }
-      }
-      // Distant glowing magma spillways & waterfalls pouring down the caldera cliffs
-      for (const lx of [240, 790, 1280, 1820]) {
-        const yTop = ridge(lx) + 4;
-        for (const offset of [-2048, 0, 2048]) {
-          const cx = lx + offset;
-          ctx.fillStyle = 'rgba(255, 92, 22, 0.72)';
-          ctx.fillRect(cx - 5, yTop, 10, 210);
-          ctx.fillStyle = 'rgba(255, 224, 102, 0.88)';
-          ctx.fillRect(cx - 2, yTop, 4, 195);
-          const pool = ctx.createRadialGradient(cx, yTop + 175, 4, cx, yTop + 175, 46);
-          pool.addColorStop(0, 'rgba(255, 168, 56, 0.65)');
-          pool.addColorStop(1, 'rgba(255, 82, 20, 0)');
-          ctx.fillStyle = pool;
-          ctx.beginPath();
-          ctx.ellipse(cx, yTop + 175, 46, 20, 0, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // Warm magma-glow mist band rising from the caldera valley floor below the cliffs
-      const magmaMist = wash(430, 'rgba(255, 92, 28, 0)', 'rgba(255, 104, 34, 0.34)', 180);
-      ctx.fillStyle = magmaMist;
-      ctx.fillRect(0, 430, 2048, 210);
-    } else {
-      // Deep tropical volcanic jungle canopy + overarching palms + distant warm tiki spa lanterns & geothermal steam wisps!
-      const canopyColor = wash(300, '#145444', '#2c7e62', 260);
-      const palmColor = '#0f3f34';
-      function ridge(x: number) {
-        const p = x * Math.PI / 1024;
-        return 378 + Math.sin(3 * p + 2.2) * 32 + Math.cos(7 * p) * 14 + Math.sin(13 * p) * 6;
-      }
-      // Solid rolling jungle canopy base.
-      for (let x = 0; x < 2048; x += 8) {
-        const y0 = ridge(x);
-        const y1 = ridge(x + 8);
-        shape(canopyColor, x, y0, x + 9, y1, x + 9, 640, x, 640);
-      }
-      // Rounded jungle canopy domes + occasional warm distant spa-resort lantern pinpoints.
-      for (let x = 0; x < 2048; x += 18 + random() * 20) {
-        const y = ridge(x);
-        const rx = 18 + random() * 24;
-        const ry = 14 + random() * 18;
-        ctx.fillStyle = canopyColor;
-        for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-          ctx.beginPath();
-          ctx.ellipse(cx, y + 2, rx, ry, 0, Math.PI, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // Soft backlit geothermal steam columns curling up above the volcanic valley floor
-      for (let i = 0; i < 8; i++) {
-        const sx = i * 256 + 60 + random() * 120;
-        const sy = ridge(sx);
-        for (const offset of [-2048, 0, 2048]) {
-          const sg = ctx.createRadialGradient(sx + offset, sy - 24, 6, sx + offset, sy - 24, 68);
-          sg.addColorStop(0, 'rgba(255, 216, 178, 0.28)');
-          sg.addColorStop(1, 'rgba(255, 160, 112, 0)');
-          ctx.fillStyle = sg;
-          ctx.beginPath();
-          ctx.ellipse(sx + offset, sy - 24, 52, 68, 0.12, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-      // Arching tropical palm silhouettes popping above the jungle canopy.
-      for (let x = 16; x < 2048; x += 34 + random() * 42) {
-        const y = ridge(x);
-        const trunkH = 38 + random() * 36;
-        const lean = (random() - 0.5) * 20;
-        for (const cx of [x, x + (x < 1024 ? 2048 : -2048)]) {
-          const topX = cx + lean;
-          const topY = y - trunkH;
-          ctx.strokeStyle = palmColor;
-          ctx.lineWidth = 4.5;
-          ctx.beginPath();
-          ctx.moveTo(cx, y + 8);
-          ctx.quadraticCurveTo(cx + lean * 0.4, y - trunkH * 0.55, topX, topY);
-          ctx.stroke();
-          // 5 arching fronds radiating from the crown.
-          ctx.fillStyle = palmColor;
-          for (const [ang, len] of [
-            [-2.55, 22],
-            [-1.95, 25],
-            [-1.15, 24],
-            [-0.45, 22],
-            [0.15, 18],
-          ] as const) {
-            const ex = topX + Math.cos(ang) * len;
-            const ey = topY + Math.sin(ang) * len + 7;
-            const mx = topX + Math.cos(ang) * len * 0.55;
-            const my = topY + Math.sin(ang) * len * 0.55 - 5;
-            ctx.beginPath();
-            ctx.moveTo(topX, topY);
-            ctx.quadraticCurveTo(mx, my, ex, ey);
-            ctx.quadraticCurveTo(mx, my + 6, topX, topY + 2);
-            ctx.closePath();
-            ctx.fill();
-          }
-        }
-      }
-      // Warm golden tiki-resort lantern pinpoints nestled among the far volcanic jungle canopy
-      for (let i = 0; i < 14; i++) {
-        const lx = i * 146 + 32 + random() * 80;
-        const ly = ridge(lx) + 12 + random() * 28;
-        for (const offset of [-2048, 0, 2048]) {
-          const glow = ctx.createRadialGradient(lx + offset, ly, 1, lx + offset, ly, 14);
-          glow.addColorStop(0, 'rgba(255, 214, 102, 0.85)');
-          glow.addColorStop(0.5, 'rgba(255, 126, 36, 0.35)');
-          glow.addColorStop(1, 'rgba(255, 92, 24, 0)');
-          ctx.fillStyle = glow;
-          ctx.beginPath();
-          ctx.arc(lx + offset, ly, 14, 0, Math.PI * 2);
-          ctx.fill();
-        }
-      }
-    }
+    paintIslands(ctx, layer, random);
   } else if (style === 'celestial') {
     if (layer === 0) {
-      // Distant floating marble sky-cathedrals & golden spires rising above a cloud sea.
-      for (let i = 0; i < 8; i++) {
-        const cx = i * 256 + random() * 90;
-        const baseY = 230 + random() * 90;
-        const spireH = 120 + random() * 95;
-        const fill = wash(baseY - spireH, '#fffdf5', '#cbd8f5', spireH + 140);
-        const gold = '#f2c952';
+      // Distant stepped towers disappear into the cloud sea below the campus.
+      for (let i = 0; i < 14; i++) {
+        const cx = i * 2048 / 14 + random() * 70;
+        const y = 106 + random() * 195;
+        const w = 26 + random() * 38;
         for (const offset of [-2048, 0, 2048]) {
-          shape(fill, cx + offset - 58, 640, cx + offset - 46, baseY, cx + offset - 18, baseY - spireH * 0.55, cx + offset, baseY - spireH, cx + offset + 18, baseY - spireH * 0.55, cx + offset + 46, baseY, cx + offset + 58, 640);
-          shape(gold, cx + offset - 8, baseY - spireH * 0.65, cx + offset, baseY - spireH - 18, cx + offset + 8, baseY - spireH * 0.65);
+          const x = cx + offset;
+          for (let tier = 0; tier < 4; tier++) {
+            const width = w * (0.4 + tier * 0.55);
+            ctx.fillStyle = wash(y, '#abb6e7', '#ede4ff', 290);
+            ctx.fillRect(x-width/2, y+tier*37, width, 540);
+            ctx.fillStyle = '#fff7df99';
+            ctx.fillRect(x-width/2, y+tier*37, width, 4);
+            ctx.fillRect(x-width/2, y+tier*37, width*0.25, 36);
+          }
+          ctx.fillStyle = '#ffdd9e';
+          ctx.fillRect(x-1.5,y-54,3,54);
+          ctx.beginPath();
+          ctx.arc(x,y-44,9,0,Math.PI*2);
+          ctx.strokeStyle = '#ffedbc';
+          ctx.lineWidth = 2;
+          ctx.stroke();
         }
       }
     } else {
@@ -840,6 +244,70 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
           ctx.ellipse(cx, y, rx, ry, 0, 0, Math.PI * 2);
           ctx.fill();
           ctx.fillRect(cx - rx, y, rx * 2, 640 - y);
+        }
+      }
+    }
+  } else if (style === 'minimal') {
+    // Neutral grayscale layered mountain ridges (tinted live by custom palette + fog).
+    const topC = layer === 0 ? '#d8dce6' : layer === 1 ? '#b2bac8' : '#8590a2';
+    const botC = layer === 0 ? '#f0f2f7' : layer === 1 ? '#d4dae4' : '#aeb7c6';
+    const base = layer === 0 ? 255 : layer === 1 ? 330 : 405;
+    const amp = layer === 0 ? 78 : layer === 1 ? 52 : 34;
+    const fill = wash(base - amp, topC, botC, 280);
+    ctx.beginPath();
+    ctx.moveTo(0, 640);
+    for (let x = 0; x <= 2048; x += 16) {
+      const p = (x * Math.PI) / 1024;
+      const y = base - Math.abs(Math.sin(p * (2 + layer) + layer * 1.1)) * amp - Math.cos(p * (5 + layer)) * (amp * 0.28);
+      ctx.lineTo(x, y);
+    }
+    ctx.lineTo(2048, 640);
+    ctx.closePath();
+    ctx.fillStyle = fill;
+    ctx.fill();
+  } else if (style === 'city') {
+    // Neutral silhouetted urban skyline with subtle lit window flecks (tinted live by custom palette).
+    const body = layer === 0 ? '#aeb6c4' : layer === 1 ? '#8791a3' : '#657082';
+    const lit = layer === 0 ? 'rgba(255,250,235,0.45)' : 'rgba(255,244,210,0.78)';
+    const base = layer === 0 ? 370 : layer === 1 ? 425 : 475;
+    ctx.fillStyle = body;
+    ctx.fillRect(0, base, 2048, 640 - base);
+    let x = 0;
+    while (x < 2048) {
+      const w = 28 + Math.floor(random() * (layer === 0 ? 52 : 68));
+      const h = 45 + Math.floor(random() * (layer === 0 ? 195 : layer === 1 ? 150 : 105));
+      const top = base - h;
+      ctx.fillStyle = body;
+      ctx.fillRect(x, top, w - 3, h + 12);
+      if (random() > 0.65) {
+        ctx.fillRect(x + w * 0.45, top - 24, 3, 24);
+      }
+      ctx.fillStyle = lit;
+      for (let wy = top + 10; wy < base - 8; wy += 12) {
+        for (let wx = x + 6; wx < x + w - 10; wx += 10) {
+          if (random() > 0.58) ctx.fillRect(wx, wy, 4, 5);
+        }
+      }
+      x += w + Math.floor(random() * 14);
+    }
+  } else if (style === 'monoliths') {
+    // Surreal floating megaliths & tall ancient obelisks (neutral grayscale, tinted live).
+    const colLit = layer === 0 ? '#d2d8e4' : layer === 1 ? '#a8b1c4' : '#7e889c';
+    const colDark = layer === 0 ? '#adb6c8' : layer === 1 ? '#808aa0' : '#5c667a';
+    const count = layer === 0 ? 8 : layer === 1 ? 10 : 7;
+    for (let i = 0; i < count; i++) {
+      const cx = (i + 0.35 + random() * 0.45) * (2048 / count);
+      const w = 36 + random() * (layer === 0 ? 64 : 48);
+      const h = 110 + random() * (layer === 0 ? 170 : 130);
+      const top = (layer === 0 ? 130 : layer === 1 ? 210 : 285) + random() * 80;
+      const floating = i % 3 === 1;
+      for (const offset of [-2048, 0, 2048]) {
+        const mx = cx + offset;
+        const bot = floating ? top + h : 640;
+        shape(colLit, mx - w * 0.5, bot, mx - w * 0.38, top, mx, top - 16, mx, bot);
+        shape(colDark, mx, top - 16, mx + w * 0.38, top, mx + w * 0.5, bot, mx, bot);
+        if (floating) {
+          shape(colDark, mx - w * 0.32, bot, mx + w * 0.32, bot, mx, bot + 28);
         }
       }
     }
@@ -932,12 +400,13 @@ function createStarfield() {
 export class Panorama {
   private currentStyle: PanoramaStyle = 'sunny';
   private layers: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
-  private layerUniforms: { uFogColor: { value: THREE.Color }; uHaze: { value: number } }[] = [];
+  private layerUniforms: { uIsland: { value: THREE.Vector3 }; uFogColor: { value: THREE.Color }; uHaze: { value: number } }[] = [];
   private baseCamY: number | null = null;
   private auroraUniforms = {
     uTime: { value: 0 },
     uOpacity: { value: 0 },
     uFlare: { value: 0 },
+    uPolar: { value: 0 },
     uCamX: { value: 0 },
   };
   private aurora: THREE.Mesh;
@@ -966,7 +435,7 @@ export class Panorama {
     const initialMaps = getPanoramaTextures('sunny');
     this.layers = ([0, 1, 2] as const).map((i) => {
       // Soft translucent layers with true atmospheric perspective haze mix (preserving glowing volcano/snow peaks!).
-      const uniforms = { uFogColor: { value: new THREE.Color(0xc4e5fb) }, uHaze: { value: 0.25 } };
+      const uniforms = { uIsland: { value: new THREE.Vector3(-1, 0, 0) }, uFogColor: { value: new THREE.Color(0xc4e5fb) }, uHaze: { value: 0.25 } };
       this.layerUniforms.push(uniforms);
       const material = new THREE.MeshBasicMaterial({
         map: initialMaps[i],
@@ -976,13 +445,15 @@ export class Panorama {
         alphaTest: 0.01,
       });
       material.onBeforeCompile = (shader) => {
+        shader.uniforms.uIsland = uniforms.uIsland;
         shader.uniforms.uFogColor = uniforms.uFogColor;
         shader.uniforms.uHaze = uniforms.uHaze;
         shader.fragmentShader =
-          'uniform vec3 uFogColor; uniform float uHaze;\n' +
+          'uniform vec3 uIsland; uniform vec3 uFogColor; uniform float uHaze;\n' +
           shader.fragmentShader.replace(
             '#include <map_fragment>',
             `#include <map_fragment>
+            ${islandShader}
             // Preserve soft distant volcanic glow while letting atmospheric perspective push the panorama far back!
             float glowKeep = smoothstep(0.35, 0.85, diffuseColor.r - diffuseColor.b * 0.85);
             diffuseColor.rgb = mix(diffuseColor.rgb, uFogColor, uHaze * (1.0 - glowKeep * 0.48));`,
@@ -1013,6 +484,7 @@ export class Panorama {
         uniform float uTime;
         uniform float uOpacity;
         uniform float uFlare;
+        uniform float uPolar;
         uniform float uCamX;
         varying vec2 vUv;
 
@@ -1087,6 +559,8 @@ export class Panorama {
           vec4 cA = curtainLayer(vUv, uCamX * 0.008, 0.20, 0.54, 3.2, 0.18, t, 1.7);
           vec4 cB = curtainLayer(vUv, uCamX * 0.0045, 0.36, 0.48, 2.5, -0.15, t, 9.4);
           vec3 col = cA.rgb * cA.a + cB.rgb * cB.a * 0.82;
+          // A saturated green hem and lavender tips survive the additive blend at dusk.
+          col *= mix(vec3(1.0), vec3(0.48, 1.36, 0.75), uPolar);
           col *= 1.0 + uFlare * 0.58;
           float sideEdge = smoothstep(0.0, 0.12, vUv.x) * smoothstep(1.0, 0.88, vUv.x);
           float topEdge = smoothstep(1.0, 0.84, vUv.y);
@@ -1249,10 +723,17 @@ export class Panorama {
     this.lastAuroraT = null;
   }
 
-  update(camera: THREE.PerspectiveCamera, a: Atmosphere, t = 0, theme: LevelVisualTheme = 'sunny') {
-    const profile = getTheme(theme);
+  update(
+    camera: THREE.PerspectiveCamera,
+    a: Atmosphere,
+    t = 0,
+    theme: LevelVisualTheme = 'sunny',
+    themeOverrides?: CustomLookDef,
+  ) {
+    const profile = resolveTheme(theme, themeOverrides);
     const style = profile.panorama.style;
-    if (style !== this.currentStyle) {
+    const hideAll = style === 'none';
+    if (!hideAll && style !== this.currentStyle) {
       this.currentStyle = style;
       this.baseCamY = null;
       const maps = getPanoramaTextures(style);
@@ -1263,8 +744,12 @@ export class Panorama {
     }
     if (this.baseCamY === null) this.baseCamY = camera.position.y;
     const altDelta = THREE.MathUtils.clamp((camera.position.y - this.baseCamY) * 0.0022, -0.09, 0.12);
+    const fogMul = profile.fogDensity ?? 1;
+    const isNeutralCustom = style === 'minimal' || style === 'city' || style === 'monoliths';
 
     this.layers.forEach((plane, i) => {
+      plane.visible = !hideAll;
+      if (hideAll) return;
       const depth = 340 - i * 33;
       const height = 2 * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
       plane.position.copy(camera.position);
@@ -1277,19 +762,40 @@ export class Panorama {
       // Couple vertical horizon shift to both climb progress AND live camera altitude (so diving into bowls lifts distant peaks!).
       const climbShift = a.climb * (i === 0 ? 0.055 : i * 0.14);
       const altShift = altDelta * (i === 0 ? 0.45 : i === 1 ? 0.85 : 1.15);
-      map.offset.y = THREE.MathUtils.clamp(climbShift + altShift, -0.06, 0.36);
+      map.offset.y = THREE.MathUtils.clamp((style === 'glacier' ? a.climb * 0.14 : style === 'autumn' ? a.climb * 0.095 : climbShift) + altShift, -0.06, 0.36);
+      // Tint neutral procedural skylines (and subtly harmonize standard ones) when custom colors are active.
+      if (profile.panoramaTint !== undefined) {
+        plane.material.color.setHex(profile.panoramaTint);
+        if (!isNeutralCustom) plane.material.color.lerp(new THREE.Color(0xffffff), 0.55);
+      } else if (isNeutralCustom) {
+        plane.material.color.copy(a.fog).lerp(a.skyTop, 0.35);
+      } else {
+        plane.material.color.setHex(0xffffff);
+      }
       // Sunny-grade aerial perspective across every mountain so distant panoramas stay unmistakably behind the playable foreground!
       const u = this.layerUniforms[i];
       u.uFogColor.value.copy(a.fog);
       const isVolc = style === 'volcanic';
-      const distFactor = isVolc
-        ? i === 0 ? 0.36 : i === 1 ? 0.24 : 0.14
-        : i === 0 ? 0.42 : i === 1 ? 0.28 : 0.16;
-      u.uHaze.value = THREE.MathUtils.clamp(
-        distFactor + a.climb * (isVolc ? 0.12 : 0.15) + a.dusk * (isVolc ? 0.08 : 0.11),
-        0.12,
-        isVolc ? 0.56 : 0.68,
-      );
+      u.uIsland.value.set(isVolc ? i : -1, a.climb, this.reducedMotion || !this.auroraAllowed ? 0 : t);
+      plane.material.opacity = 1;
+      if (isVolc) {
+        // Keep the vent in frame. Sink the lagoon behind the jungle, then expose the crater lake.
+        map.offset.y = i === 2 ? 0.14 - 0.27 * THREE.MathUtils.smoothstep(a.climb, 0.04, 0.23) : 0;
+        if (i === 0) map.offset.x = (883 + a.climb * 513) / 2048 - map.repeat.x / 2;
+        if (i === 1) plane.material.opacity = 1 - THREE.MathUtils.smoothstep(a.climb, 0.09, 0.28)
+          + 0.66 * THREE.MathUtils.smoothstep(a.climb, 0.65, 0.82);
+        if (i === 2) map.offset.y += 0.19 * THREE.MathUtils.smoothstep(a.climb, 0.67, 0.85);
+        u.uHaze.value = THREE.MathUtils.clamp((0.13 + a.climb * 0.13 - i * 0.038) * fogMul, 0, 0.88);
+        return;
+      }
+      const distFactor = i === 0 ? 0.42 : i === 1 ? 0.28 : 0.16;
+      const baseHaze =
+        style === 'autumn'
+          ? 0.34 - 0.07 * i + a.dusk * 0.2
+          : style === 'glacier'
+            ? 0.24 - 0.055 * i + a.climb * 0.21
+            : distFactor + a.climb * 0.15 + a.dusk * 0.11;
+      u.uHaze.value = THREE.MathUtils.clamp(baseHaze * fogMul, 0, 0.88);
     });
 
     const dt = this.lastAuroraT === null ? 1 / 60 : THREE.MathUtils.clamp(t - this.lastAuroraT, 0, 0.1);
@@ -1298,9 +804,14 @@ export class Panorama {
       this.auroraFlare = Math.max(0, this.auroraFlare - dt / 2.4);
     }
 
+    const skyFx = profile.skyFx ?? 'auto';
+    const skyLight = style === 'glacier'
+      ? 0.98 * THREE.MathUtils.smoothstep(a.climb, 0.36, 0.68) * (1 - 0.78 * THREE.MathUtils.smoothstep(a.climb, 0.89, 1))
+      : 0.22 + 0.62 * THREE.MathUtils.smoothstep(a.climb, 0.35, 0.72);
+    const wantAurora = skyFx === 'aurora' || skyFx === 'nebula' || (skyFx === 'auto' && profile.auroraSky);
     const auroraStrength =
-      profile.auroraSky && this.auroraAllowed
-        ? Math.min(1, 0.22 + 0.62 * THREE.MathUtils.smoothstep(a.climb, 0.35, 0.72) + this.auroraFlare * 0.32)
+      wantAurora && this.auroraAllowed
+        ? Math.min(1, (skyFx === 'aurora' || skyFx === 'nebula' ? 0.78 : skyLight) + this.auroraFlare * 0.32)
         : 0;
     this.aurora.visible = auroraStrength > 0.01;
     if (this.aurora.visible) {
@@ -1314,12 +825,16 @@ export class Panorama {
       this.auroraUniforms.uTime.value = this.reducedMotion ? 0 : t;
       this.auroraUniforms.uOpacity.value = auroraStrength;
       this.auroraUniforms.uFlare.value = this.auroraFlare;
+      this.auroraUniforms.uPolar.value = skyFx === 'nebula' ? 0 : style === 'glacier' || skyFx === 'aurora' ? 1 : 0;
       this.auroraUniforms.uCamX.value = camera.position.x;
     }
 
     // Dusk & high-altitude starfield (1 draw call, hidden on low quality or daytime).
     const duskStar = THREE.MathUtils.smoothstep(a.dusk, 0.22, 0.78) * 0.85;
-    const starAlpha = THREE.MathUtils.clamp(duskStar + profile.panorama.starBoost(a.climb), 0, 0.9);
+    const starAlpha =
+      skyFx === 'none'
+        ? 0
+        : THREE.MathUtils.clamp(duskStar + profile.panorama.starBoost(a.climb), 0, 0.92);
     this.starField.visible = this.auroraAllowed && starAlpha >= 0.02;
     if (this.starField.visible) {
       const depth = 360;
@@ -1332,11 +847,13 @@ export class Panorama {
       this.starUniforms.uOpacity.value = starAlpha;
     }
 
-    // Volcanic caldera sky underglow & rising backlit heat-haze veil on Mt. Sizzle.
+    // Volcanic caldera sky underglow & rising backlit heat-haze veil.
     const volcStrength =
-      style === 'volcanic' && this.auroraAllowed
-        ? THREE.MathUtils.clamp(0.28 + 0.68 * THREE.MathUtils.smoothstep(a.climb, 0.18, 0.72), 0, 0.95)
-        : 0;
+      skyFx === 'emberGlow' && this.auroraAllowed
+        ? 0.82
+        : skyFx === 'auto' && style === 'volcanic' && this.auroraAllowed
+          ? THREE.MathUtils.clamp(0.91 * THREE.MathUtils.smoothstep(a.climb, 0.34, 0.72), 0, 0.95)
+          : 0;
     this.volcanoGlow.visible = volcStrength > 0.01;
     if (this.volcanoGlow.visible) {
       const depth = 352;
@@ -1349,11 +866,13 @@ export class Panorama {
       this.volcanoGlowUniforms.uIntensity.value = volcStrength;
       this.volcanoGlowUniforms.uCamX.value = camera.position.x;
     }
-    // Gathering supercell storm front & distant sheet-lightning veil on Mt. Blunder.
+    // Gathering supercell storm front & distant sheet-lightning veil.
     const stormStrength =
-      style === 'autumn' && this.auroraAllowed
-        ? THREE.MathUtils.clamp(0.32 + 0.68 * THREE.MathUtils.smoothstep(a.climb, 0.18, 0.72), 0, 0.95)
-        : 0;
+      skyFx === 'stormFront' && this.auroraAllowed
+        ? 0.78
+        : skyFx === 'auto' && style === 'autumn' && this.auroraAllowed
+          ? THREE.MathUtils.smoothstep(a.climb, 0.23, 0.73) * (1 - THREE.MathUtils.smoothstep(a.climb, 0.94, 1))
+          : 0;
     this.stormFront.visible = stormStrength > 0.01;
     if (this.stormFront.visible) {
       const depth = 352;
@@ -1438,12 +957,13 @@ export class Flurries {
     theme: LevelVisualTheme = 'sunny',
     wind?: WindState,
     reducedMotion = false,
+    themeOverrides?: CustomLookDef,
   ) {
     if (!this.enabled) {
       this.flakes.visible = false;
       return;
     }
-    const opacity = getTheme(theme).panorama.flurryOpacity(climb);
+    const opacity = resolveTheme(theme, themeOverrides).panorama.flurryOpacity(climb);
     this.flakes.visible = opacity > 0;
     if (!this.flakes.visible) return;
     this.flakes.material.opacity = opacity * 0.85;

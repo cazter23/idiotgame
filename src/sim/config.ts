@@ -793,21 +793,21 @@ export const SOUL_TUBE = {
 
 export const HALL_MONITOR = {
   /** Default patrol hover speed of a Winged Hall Monitor, in px/tick. [0.4, 3.5] */
-  patrolSpeed: 1.15,
+  patrolSpeed: 1.3,
   /** Whistle + velvet-rope windup telegraph before evicting Gary, in ms (>= 1200). [1200, 3000] */
   whistleMs: 1360,
   /** How long a Boulder-bonked or pillar-stunned Hall Monitor spins its halo dizzy, in ms. [1200, 7000] */
-  dazeMs: 3200,
+  dazeMs: 3600,
   /** Horizontal eviction punt speed applied to Gary (backwards), in px/tick. [4, 16] */
-  puntVx: 8.6,
+  puntVx: 11.8,
   /** Upward eviction punt speed applied to Gary, in px/tick. [4, 15] */
-  puntVy: 8.2,
+  puntVy: 7.4,
   /** Hover collision radius of the cherub-bouncer, in px. [20, 48] */
   radius: 28,
   /** How close Gary has to be to trot toward the winged bouncer for a high-five. [100, 600] */
-  lureRadius: 320,
+  lureRadius: 340,
   /** Distance from the Hall Monitor where Gary counts as in danger. [40, 240] */
-  dangerDistance: 130,
+  dangerDistance: 155,
 };
 
 export const STARLIGHT_DOME = {
@@ -1588,17 +1588,17 @@ export const AUDACITY = {
   /** How long (ms) an Earth pillar or Tether latch holds the Pearly Gates jammed open. [1800, 6500] */
   gateJamMs: 3400,
   /** How long (ms) a strong Gust stalls the Pearly Gates before slamming. [300, 2000] */
-  gateGustHoldMs: 900,
+  gateGustHoldMs: 1100,
   /** How long (ms) a Sky Boulder wedged in the Pearly Gates hinge jams them open. [3000, 12000] */
   gateBoulderJamMs: 6500,
-  /** Interval (ms) between Auditor construct inspections in Acts 1–3. [4000, 16000] */
-  auditorInspectMs: 9000,
-  /** Shadow + wind-up telegraph (ms) before the Auditor slams VOID on a construct (>= 1200). [1200, 2600] */
-  auditorTelegraphMs: 1400,
+  /** Interval (ms) between Auditor construct or violation inspections in Acts 1–3. [2000, 14000] */
+  auditorInspectMs: 4200,
+  /** Shadow + wind-up telegraph (ms) before the Auditor slams VOID or a Violation Stamp (>= 1450). [1450, 2600] */
+  auditorTelegraphMs: 1480,
   /** Sliding window (ms) in which repeated spot-power casts count toward FORM 27B suspension. [8000, 35000] */
-  auditorSpamWindowMs: 20000,
+  auditorSpamWindowMs: 18000,
   /** Cast count of the same spot power within the spam window that triggers a FORM 27B suspension. [2, 8] */
-  auditorSpamThreshold: 4,
+  auditorSpamThreshold: 3,
   /** Duration (ms) a FORM 27B suspension blocks an overused spot power. [2000, 10000] */
   auditorSuspendMs: 5000,
   /** How long (ms) a Boulder bonk or Tether yank dazes the Auditor and pauses inspections. [3000, 14000] */
@@ -1639,6 +1639,12 @@ export const AUDACITY = {
   voidKillDepth: 195,
   /** Bonus Faith refunded when triggering a major Mt. Audacity mechanism or Sun pin. [0, 35] */
   actionFaithRefund: 10,
+  /** Base duration (ms) of Mt. Audacity's Front Porch grand finale before the summary opens. [4000, 14000] */
+  finaleClimaxMs: 9500,
+  /** Extended celebration hold (ms) after Gary high-fives the Nervous Sun so Gold Stars, Case Closed & Moon rise play out. [2000, 12000] */
+  finalePostBoopMs: 7200,
+  /** Hard cap (ms) on Mt. Audacity's grand finale celebration even after chained boops. [6000, 18000] */
+  finaleMaxClimaxMs: 13500,
 };
 
 /** Everything the tuning panel shows, by group name. */

@@ -29,7 +29,7 @@ export type SunFlarePhase = 'dormant' | 'telegraph' | 'active';
 export class NervousSunFlare implements Hazard {
   readonly kind = 'sunFlare';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh warm spot!!';
+  readonly lureText: string;
   readonly noticeStyle = 'skyward' as const;
   readonly lureRadius = SUN_FLARE.lureRadius;
   ignoredUntil = 0;
@@ -63,6 +63,7 @@ export class NervousSunFlare implements Hazard {
     private ctx: Ctx,
     readonly def: SunFlareDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh warm spot!!';
     this.x = def.x;
     this.groundY = def.groundY ?? ctx.terrain.heightAt(def.x);
     this.topY = this.groundY - (def.height ?? 520);

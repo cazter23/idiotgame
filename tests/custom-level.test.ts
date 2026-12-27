@@ -1,0 +1,745 @@
+// Unit & integration tests for the pure-sim Level Creator ("Heaven HR Field Architect"):
+// data model, validation, terrain cutout carving, Sim integration, templates, and URL codec.
+
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import Matter from 'matter-js';
+import {
+  CUSTOM_CODE_PREFIX,
+  CUSTOM_CODE_PREFIX_V2,
+  buildCustomShareUrl,
+  decodeCustomLevel,
+  encodeCustomLevel,
+  extractCustomParam,
+} from '../src/sim/custom-codec';
+import {
+  CUSTOM_ITEM_BOUNDS,
+  CUSTOM_LEVEL_V2,
+  CUSTOM_LEVEL_VERSION,
+  CUSTOM_LIMITS,
+  applyTerrainStamp,
+  cloneCustomLevel,
+  compileCustomLevel,
+  createBlankCustomLevel,
+  generateProceduralTerrain,
+  normalizeCustomLevel,
+  sampleSurfaceY,
+  validateCustomLevel,
+  type CustomItem,
+  type CustomItemKind,
+  type CustomLevelDoc,
+} from '../src/sim/custom-level';
+import { CUSTOM_TEMPLATES } from '../src/sim/custom-templates';
+import { Bear, BoulderZone, HotSpringGeyser, PneumaticSoulTube, RollingBoulder, VolcanicBlowhole } from '../src/sim/hazards';
+import { ENERGY } from '../src/sim/config';
+import { Sim } from '../src/sim/sim';
+import { getRegisteredItemSpan } from '../src/sim/custom-registry';
+import { resolveTheme, THEMES } from '../src/render/themes';
+import { trackForLevel } from '../src/audio/samples';
+import { Terrain } from '../src/sim/terrain';
+
+function makeAll25ItemsDoc(): CustomLevelDoc {
+  const items: CustomItem[] = [
+    { id: 'i-pond', kind: 'pond', x: 520, width: 220, depth: 100 },
+    { id: 'i-chasm', kind: 'chasm', x: 1020, width: 240, depth: 250 },
+    { id: 'i-lava', kind: 'lavaPit', x: 1560, width: 240, depth: 140 },
+    { id: 'i-sand', kind: 'quicksand', x: 2100, width: 220, depth: 110 },
+    { id: 'i-bear', kind: 'bear', x: 2580, patrolHalfWidth: 120, facing: -1 },
+    { id: 'i-goat', kind: 'goat', x: 2980, patrolHalfWidth: 60, facing: 1 },
+    { id: 'i-hive', kind: 'beehive', x: 3260, height: 155 },
+    { id: 'i-chomper', kind: 'chomper', x: 3540, facing: -1 },
+    { id: 'i-tree', kind: 'fallingTree', x: 3860, height: 240, leanDir: -1 },
+    { id: 'i-geyser', kind: 'geyser', x: 4160, gentle: true, angleDeg: 12, periodMs: 4200, phaseOffsetMs: 600 },
+    { id: 'i-blowhole', kind: 'blowhole', x: 4460, height: 340, periodMs: 5200, phaseOffsetMs: 800 },
+    {
+      id: 'i-boulder',
+      kind: 'boulderZone',
+      x: 4920,
+      triggerWidth: 360,
+      spawnOffsetX: 260,
+      spawnOffsetY: -10,
+      minGapMs: 2600,
+      maxSpawns: 4,
+    },
+    {
+      id: 'i-snowball',
+      kind: 'snowballZone',
+      x: 5620,
+      triggerWidth: 400,
+      spawnOffsetX: 300,
+      spawnOffsetY: -6,
+      minGapMs: 3100,
+      maxSpawns: 3,
+    },
+    { id: 'i-vent', kind: 'lavaVent', x: 6320, triggerWidth: 520, targetOffsetX: -340, periodMs: 3900, maxSpawns: 5 },
+    { id: 'i-bridge', kind: 'crumbleBridge', x: 1560, width: 240, yOffset: -4, style: 'alpine' },
+    { id: 'i-platform', kind: 'platform', x: 2600, width: 280, yOffset: -155, solid: true, style: 'bamboo' },
+    {
+      id: 'i-mplat',
+      kind: 'movingPlatform',
+      x: 6720,
+      yOffset: -110,
+      dx: 260,
+      dy: -70,
+      width: 150,
+      periodMs: 4500,
+      trigger: 'weight',
+      style: 'cloudLift',
+    },
+    { id: 'i-slab', kind: 'rotatingSlab', x: 7260, yOffset: -85, length: 240, mode: 'continuous', periodMs: 5000, dir: -1 },
+    { id: 'i-updraft', kind: 'updraft', x: 7620, width: 105, height: 330, lift: 0.95 },
+    { id: 'i-mushroom', kind: 'mushroom', x: 7920, radius: 42, bounceVy: 16.5 },
+    { id: 'i-storm', kind: 'storm', x: 8260 },
+    { id: 'i-ice', kind: 'iceZone', x: 8640, width: 320 },
+    { id: 'i-wind', kind: 'windZone', x: 9120, width: 380, dir: 1 },
+    { id: 'i-sign', kind: 'sign', x: 300, text: 'ALL 25 ITEMS!', subtitle: 'UTF-8 OK ★' },
+    { id: 'i-split', kind: 'split', x: 4600, label: 'Halfway Gate' },
+  ];
+
+  // Ensure our test fixture genuinely covers every single CustomItemKind.
+  const distinctKinds = new Set<CustomItemKind>(items.map((it) => it.kind));
+  assert.equal(distinctKinds.size, 25);
+
+  return {
+    version: CUSTOM_LEVEL_VERSION,
+    id: 'custom-all-25-items',
+    name: 'All Twenty-Five Hazards ★',
+    author: 'Architect QA',
+    theme: 'desert-mirage',
+    loadout: ['gust', 'chrono', 'nimbus'],
+    lockedLoadout: true,
+    summitX: 9800,
+    verified: true,
+    clearTimeMs: 42_500,
+    seed: 777123,
+    surface: [
+      { x: 0, y: 3600 },
+      { x: 1600, y: 3420 },
+      { x: 3400, y: 3180 },
+      { x: 5400, y: 2920 },
+      { x: 7600, y: 2660 },
+      { x: 9800, y: 2400 },
+    ],
+    items,
+  };
+}
+
+test('all 4 CUSTOM_TEMPLATES validate cleanly, compile to valid LevelDefs, and simulate cleanly', () => {
+  assert.equal(CUSTOM_TEMPLATES.length, 4);
+  const expectedIds = ['blank-foothills', 'bears-and-boulders', 'nimbus-sky-run', 'volcano-gauntlet'];
+  assert.deepEqual(
+    CUSTOM_TEMPLATES.map((t) => t.id),
+    expectedIds,
+  );
+
+  for (const tpl of CUSTOM_TEMPLATES) {
+    const doc = tpl.build();
+    const doc2 = tpl.build();
+    assert.notEqual(doc, doc2, `${tpl.id} build() should return a fresh doc each call`);
+    assert.equal(doc.theme, tpl.theme);
+
+    const issues = validateCustomLevel(doc);
+    assert.deepEqual(issues, [], `${tpl.id} should have zero validation issues, got: ${JSON.stringify(issues)}`);
+
+    const level = compileCustomLevel(doc);
+    assert.equal(level.id, doc.id);
+    assert.equal(level.visualTheme, doc.theme);
+    assert.ok(level.surface.length >= 6, `${tpl.id} compiled surface should include runoff + walls`);
+    assert.ok(level.summitX === doc.summitX);
+    assert.ok(level.biomes.alpineX < level.biomes.ridgeX, `${tpl.id} biomes must be ordered`);
+    assert.ok(level.sun.x > level.summitX, `${tpl.id} sun should sit beyond summit`);
+
+    // Monotonic non-decreasing surface x across entire compiled polyline.
+    for (let i = 1; i < level.surface.length; i++) {
+      assert.ok(
+        level.surface[i].x >= level.surface[i - 1].x,
+        `${tpl.id} backward x at vertex ${i}: ${level.surface[i - 1].x} -> ${level.surface[i].x}`,
+      );
+    }
+    // Outer runoff buffers extend before 0 and past summitX.
+    const minPlayX = level.surface[1].x;
+    const maxPlayX = level.surface[level.surface.length - 2].x;
+    assert.ok(minPlayX <= -200, `${tpl.id} should have flat left runoff buffer`);
+    assert.ok(maxPlayX >= level.summitX + 350, `${tpl.id} should have flat right runoff buffer`);
+
+    // Build Terrain directly and verify every carved pit floor is strictly below its bank rims & surfaceY/topY.
+    const engine = Matter.Engine.create();
+    const terrain = new Terrain(engine.world, level.surface, level.iceZones, level.platforms);
+    assert.ok(terrain.bodies.length > 0);
+
+    for (const p of level.ponds) {
+      const midX = (p.x1 + p.x2) / 2;
+      const bankMaxY = Math.max(sampleSurfaceY(doc.surface, p.x1), sampleSurfaceY(doc.surface, p.x2));
+      const carvedY = terrain.heightAt(midX);
+      assert.ok(carvedY > bankMaxY + 40, `${tpl.id} pond floor (${carvedY}) must be carved below banks (${bankMaxY})`);
+      assert.ok(carvedY > p.surfaceY + 40, `${tpl.id} pond floor (${carvedY}) must be below surfaceY (${p.surfaceY})`);
+    }
+    for (const c of level.chasms) {
+      const midX = (c.x1 + c.x2) / 2;
+      const bankMaxY = Math.max(sampleSurfaceY(doc.surface, c.x1), sampleSurfaceY(doc.surface, c.x2));
+      const carvedY = terrain.heightAt(midX);
+      assert.ok(carvedY > bankMaxY + 100, `${tpl.id} chasm floor (${carvedY}) must be carved below banks (${bankMaxY})`);
+      assert.ok(carvedY > c.topY + 100, `${tpl.id} chasm floor (${carvedY}) must be below topY (${c.topY})`);
+    }
+    for (const lp of level.lavaPits ?? []) {
+      const midX = (lp.x1 + lp.x2) / 2;
+      const bankMaxY = Math.max(sampleSurfaceY(doc.surface, lp.x1), sampleSurfaceY(doc.surface, lp.x2));
+      const carvedY = terrain.heightAt(midX);
+      assert.ok(carvedY > bankMaxY + 50, `${tpl.id} lavaPit floor (${carvedY}) must be carved below banks (${bankMaxY})`);
+      assert.ok(carvedY > lp.surfaceY + 40, `${tpl.id} lavaPit floor (${carvedY}) must be below surfaceY (${lp.surfaceY})`);
+    }
+
+    // Run Sim for 3 seconds to confirm zero crashes, valid spawn footing, and finite positions.
+    const sim = new Sim({ level, seed: 42 });
+    if (tpl.id !== 'blank-foothills') {
+      assert.ok(sim.hazards.length > 0, `${tpl.id} should spawn non-empty hazards`);
+    }
+    for (let i = 0; i < 180; i++) sim.tick();
+    assert.ok(Number.isFinite(sim.gary.x) && Number.isFinite(sim.gary.y), `${tpl.id} Gary position must stay finite`);
+    assert.ok(sim.gary.alive, `${tpl.id} Gary should survive the opening 3 seconds cleanly`);
+  }
+});
+
+test('Blank Foothills can be walked cleanly to summit in Sim', () => {
+  const doc = CUSTOM_TEMPLATES[0].build();
+  const level = compileCustomLevel(doc);
+  const sim = new Sim({ level, seed: 99 });
+  for (let i = 0; i < 60 * 50 && !sim.won; i++) sim.tick();
+  assert.equal(sim.won, true, 'Gary should walk cleanly to the summit on Blank Foothills');
+  assert.ok(sim.gary.x >= level.summitX);
+});
+
+test('carved pits (pond, chasm, lavaPit, quicksand) actually drop Gary below rim elevation', () => {
+  for (const kind of ['pond', 'chasm', 'lavaPit', 'quicksand'] as const) {
+    const doc = createBlankCustomLevel(`Pit Test ${kind}`, 'sunny');
+    doc.surface = [
+      { x: 0, y: 3000 },
+      { x: 600, y: 3000 },
+      { x: 1200, y: 3000 },
+      { x: 1800, y: 3000 },
+    ];
+    doc.summitX = 1800;
+    doc.items = [{ id: `pit-${kind}`, kind, x: 520, width: 220, depth: 180 }];
+    const level = compileCustomLevel(doc);
+    const sim = new Sim({ level, seed: 7 });
+    const rimY = 3000;
+    let droppedBelowRim = false;
+    let died = false;
+    for (let i = 0; i < 60 * 16; i++) {
+      sim.tick();
+      if (sim.gary.y > rimY + 12) droppedBelowRim = true;
+      if (!sim.gary.alive) {
+        died = true;
+        break;
+      }
+    }
+    assert.ok(droppedBelowRim || died, `Gary should fall into or die in carved ${kind} pit`);
+  }
+});
+
+test('compileCustomLevel derives sprint targets from clearTimeMs and splits from split items', () => {
+  const doc = makeAll25ItemsDoc();
+  const level = compileCustomLevel(doc);
+  assert.ok(level.sprint);
+  assert.equal(level.sprint.seed, doc.seed);
+  assert.ok(level.sprint.deitySeconds < level.sprint.goldSeconds);
+  assert.ok(level.sprint.goldSeconds < level.sprint.silverSeconds);
+  assert.ok(level.sprint.silverSeconds < level.sprint.bronzeSeconds);
+  assert.equal(level.sprint.goldSeconds, 43);
+  assert.deepEqual(level.sprint.splits, [{ label: 'Halfway Gate', x: 4600 }]);
+  assert.deepEqual(level.defaultLoadout, ['gust', 'chrono', 'nimbus']);
+});
+
+test('validateCustomLevel catches bad lengths, too few nodes, start/summit clearance, overlaps, and item cap', () => {
+  // 1) Too short
+  const shortDoc = createBlankCustomLevel('Shorty');
+  shortDoc.summitX = CUSTOM_LIMITS.minLength - 100;
+  assert.ok(
+    validateCustomLevel(shortDoc).some((i) => i.severity === 'error' && /short/i.test(i.message)),
+    'should flag course shorter than minLength',
+  );
+
+  // 2) Too long
+  const longDoc = createBlankCustomLevel('Too Long');
+  longDoc.summitX = CUSTOM_LIMITS.maxLength + 500;
+  assert.ok(
+    validateCustomLevel(longDoc).some((i) => i.severity === 'error' && /long/i.test(i.message)),
+    'should flag course longer than maxLength',
+  );
+
+  // 3) Too few surface nodes
+  const fewNodes = createBlankCustomLevel('Few Nodes');
+  fewNodes.surface = [
+    { x: 0, y: 3000 },
+    { x: 1800, y: 2800 },
+  ];
+  assert.ok(
+    validateCustomLevel(fewNodes).some((i) => i.severity === 'error' && /at least/i.test(i.message)),
+    'should flag fewer than minNodes',
+  );
+
+  // 4) Hazards overlapping start & summit clearance
+  const clearanceDoc = createBlankCustomLevel('Unsafe Ends');
+  clearanceDoc.items = [
+    { id: 'start-bear', kind: 'bear', x: 120, patrolHalfWidth: 60 },
+    { id: 'summit-storm', kind: 'storm', x: clearanceDoc.summitX - 50 },
+  ];
+  const clearanceIssues = validateCustomLevel(clearanceDoc);
+  assert.ok(
+    clearanceIssues.some((i) => i.severity === 'error' && i.itemId === 'start-bear'),
+    'should flag hazard overlapping start clearance',
+  );
+  assert.ok(
+    clearanceIssues.some((i) => i.severity === 'error' && i.itemId === 'summit-storm'),
+    'should flag hazard overlapping summit clearance',
+  );
+
+  // 5) Overlapping cutouts
+  const overlapDoc = createBlankCustomLevel('Overlapping Pits');
+  overlapDoc.items = [
+    { id: 'p1', kind: 'pond', x: 800, width: 240, depth: 100 },
+    { id: 'p2', kind: 'chasm', x: 950, width: 240, depth: 200 },
+  ];
+  assert.ok(
+    validateCustomLevel(overlapDoc).some((i) => i.severity === 'error' && /overlap/i.test(i.message)),
+    'should flag overlapping cutouts',
+  );
+
+  // 6) Too many items
+  const crowdedDoc = createBlankCustomLevel('Crowded Peak');
+  crowdedDoc.summitX = 12000;
+  crowdedDoc.surface = [
+    { x: 0, y: 3000 },
+    { x: 4000, y: 2800 },
+    { x: 8000, y: 2600 },
+    { x: 12000, y: 2400 },
+  ];
+  crowdedDoc.items = Array.from({ length: CUSTOM_LIMITS.maxItems + 1 }, (_, i) => ({
+    id: `sign-${i}`,
+    kind: 'sign' as const,
+    x: 400 + i * 100,
+    text: `S${i}`,
+  }));
+  assert.ok(
+    validateCustomLevel(crowdedDoc).some((i) => i.severity === 'error' && /too many/i.test(i.message)),
+    'should flag more than maxItems',
+  );
+});
+
+test('sampleSurfaceY, cloneCustomLevel, and normalizeCustomLevel behave deterministically and immutably', () => {
+  const pts = [
+    { x: 1000, y: 2800 },
+    { x: 0, y: 3000 },
+    { x: 500, y: 2900 },
+  ];
+  assert.equal(sampleSurfaceY(pts, -100), 3000);
+  assert.equal(sampleSurfaceY(pts, 250), 2950);
+  assert.equal(sampleSurfaceY(pts, 750), 2850);
+  assert.equal(sampleSurfaceY(pts, 2000), 2800);
+
+  const messy = createBlankCustomLevel('  Messy   Peak  ');
+  messy.summitX = 500; // below minLength
+  messy.loadout = ['tether', 'tether']; // missing gust + only 1 spot
+  messy.surface = [
+    { x: 2000, y: 2600 },
+    { x: 0, y: 3000 },
+    { x: 1000, y: 2800 },
+    { x: 500, y: 2900 },
+  ];
+  const snapshot = cloneCustomLevel(messy);
+  const norm = normalizeCustomLevel(messy);
+
+  // Input untouched.
+  assert.deepEqual(messy, snapshot);
+  // Normalized bounds & loadout.
+  assert.equal(norm.summitX, CUSTOM_LIMITS.minLength);
+  assert.deepEqual(norm.loadout, ['gust', 'tether', 'earth']);
+  for (let i = 1; i < norm.surface.length; i++) {
+    assert.ok(norm.surface[i].x > norm.surface[i - 1].x);
+  }
+});
+
+test('encodeCustomLevel and decodeCustomLevel round-trip all 25 CustomItemKinds with exact fidelity', () => {
+  const doc = makeAll25ItemsDoc();
+  const code = encodeCustomLevel(doc);
+  assert.ok(code.startsWith(CUSTOM_CODE_PREFIX), 'code should start with KGA1_ prefix');
+  assert.match(code, /^KGA1_[A-Za-z0-9_-]+$/, 'code must be strictly URL-safe');
+
+  const decoded = decodeCustomLevel(code);
+  assert.equal(decoded.ok, true, `expected valid decode, got: ${!decoded.ok ? decoded.error : ''}`);
+  if (decoded.ok) {
+    assert.deepEqual(decoded.doc, doc);
+  }
+
+  // Also test minimal optional fields (all optional fields omitted) across all templates + minimal items.
+  for (const tpl of CUSTOM_TEMPLATES) {
+    const tDoc = tpl.build();
+    const tCode = encodeCustomLevel(tDoc);
+    const tRes = decodeCustomLevel(tCode);
+    assert.equal(tRes.ok, true, `template ${tpl.id} should decode cleanly`);
+    if (tRes.ok) {
+      assert.deepEqual(tRes.doc, tDoc);
+    }
+  }
+});
+
+test('decodeCustomLevel safely rejects corrupted, truncated, malformed, and oversized inputs without throwing', () => {
+  const valid = encodeCustomLevel(CUSTOM_TEMPLATES[1].build());
+  const badInputs = [
+    '',
+    '   ',
+    'NOT_A_CODE',
+    'KGA2_' + valid.slice(5),
+    'KGA1_',
+    'KGA1_!',
+    'KGA1_a', // invalid base64url length mod 4 === 1
+    valid.slice(0, valid.length - 5), // truncated
+    valid.slice(0, 14) + 'ZZZZZZ' + valid.slice(20), // corrupted middle bytes
+    'KGA1_' + 'A'.repeat(40_000), // oversized
+    'KGA1_AA', // raw mode with empty JSON
+    'KGA1_AQ', // LZ mode with empty payload
+    'KGA1_Af__fw', // crafted LZ backref with out-of-range distance
+  ];
+
+  for (const bad of badInputs) {
+    const res = decodeCustomLevel(bad);
+    assert.equal(res.ok, false, `expected failure for bad input (${bad.slice(0, 24)}...)`);
+    if (!res.ok) {
+      assert.ok(typeof res.error === 'string' && res.error.length > 0);
+    }
+  }
+});
+
+test('extractCustomParam and buildCustomShareUrl handle URLs, query params, hashes, and raw codes', () => {
+  const doc = CUSTOM_TEMPLATES[2].build();
+  const code = encodeCustomLevel(doc);
+
+  assert.equal(extractCustomParam(`  ${code}  `), code);
+  assert.equal(extractCustomParam(`?custom=${code}`), code);
+  assert.equal(extractCustomParam(`https://cazter23.github.io/idiotgame/?custom=${code}`), code);
+  assert.equal(extractCustomParam(`https://example.com/game/?mode=sprint&custom=${code}&fps=1#top`), code);
+  assert.equal(extractCustomParam(`custom=${code}`), code);
+
+  const shareUrl = buildCustomShareUrl(doc, 'https://cazter23.github.io/idiotgame/');
+  assert.ok(shareUrl.startsWith('https://cazter23.github.io/idiotgame/?custom=KGA1_'));
+  assert.equal(extractCustomParam(shareUrl), code);
+
+  const replaced = buildCustomShareUrl(doc, 'https://example.com/?mode=sprint&custom=OLD_CODE#hash');
+  assert.ok(replaced.includes('mode=sprint'));
+  assert.ok(!replaced.includes('OLD_CODE'));
+  assert.ok(replaced.endsWith('#hash'));
+  assert.equal(extractCustomParam(replaced), code);
+
+  const decoded = decodeCustomLevel(extractCustomParam(shareUrl));
+  assert.equal(decoded.ok, true);
+  if (decoded.ok) assert.deepEqual(decoded.doc, doc);
+});
+
+function makeAll41ItemsV2Doc(): CustomLevelDoc {
+  const base = makeAll25ItemsDoc();
+  const v2Items: CustomItem[] = [
+    ...base.items.map((it) =>
+      it.kind === 'bear'
+        ? { ...it, lureText: 'fuzzy friend!!' }
+        : it.kind === 'lavaVent'
+          ? { ...it, triggerOffsetX: -120, lureText: 'spicy meatballs' }
+          : it,
+    ),
+    { id: 'v2-dust', kind: 'dustDevil', x: 1200, patrolHalfWidth: 90, speed: 1.8, radius: 44, lureText: 'spinny boy' },
+    { id: 'v2-pend', kind: 'sunPendulum', x: 1820, yOffset: -290, armLength: 195, bobRadius: 34, maxAngle: 0.72, periodMs: 3600, phaseOffsetMs: 400, lureText: 'big clock' },
+    { id: 'v2-prism', kind: 'solarPrism', x: 2340, yOffset: -210, minAngle: 0.9, maxAngle: 2.2, range: 440, periodMs: 4000, phaseOffsetMs: 200, lureText: 'tan beam' },
+    { id: 'v2-aval', kind: 'avalanche', x: 2800, triggerOffsetX: 220, runoutOffsetX: 900, speed: 5.5, massCount: 4, lureText: 'snow wall' },
+    { id: 'v2-cornice', kind: 'cornice', x: 3400, width: 170, yOffset: -40, anchorSide: 'right', crackMs: 1300, rebuildMs: 3600 },
+    { id: 'v2-patch', kind: 'snowballPatch', x: 3980, runoutOffsetX: 480, growthPerPx: 0.06, lureText: 'roll time' },
+    { id: 'v2-dome', kind: 'starlightDome', x: 4520, yOffset: -150, radius: 145, gravityScale: 0.2, driftVx: 0.05, driftVy: -0.02, lureText: 'float orb' },
+    { id: 'v2-flare', kind: 'sunFlare', x: 5100, height: 500, halfWidth: 34, periodMs: 5400, telegraphMs: 1500, activeMs: 1200, phaseOffsetMs: 300, lureText: 'warm beam' },
+    { id: 'v2-stamp', kind: 'rubberStamp', x: 5480, width: 120, hoverHeight: 175, periodMs: 4400, telegraphMs: 1300, phaseOffsetMs: 100, label: 'NOPE', lureText: 'ink pad' },
+    { id: 'v2-tube', kind: 'soulTube', x: 5860, rejectOffsetX: -200, rejectOffsetY: -110, expressOffsetX: 260, expressOffsetY: -180, lureText: 'sky straw' },
+    { id: 'v2-mon', kind: 'hallMonitor', x: 6200, patrolHalfWidth: 110, yOffset: -45, speed: 2.1, facing: 1, lureText: 'winged pal' },
+    { id: 'v2-powder', kind: 'powderZone', x: 6560, width: 280 },
+    { id: 'v2-scree', kind: 'screeZone', x: 6960, width: 260 },
+    { id: 'v2-prop', kind: 'prop', x: 7440, propKind: 'marmot', facing: -1, beanie: true, gag: 'auroraCheer' },
+    { id: 'v2-cp', kind: 'checkpoint', x: 7800, label: 'Midway Flag' },
+    { id: 'v2-pad', kind: 'triggerPad', x: 5760, width: 64, targetId: 'v2-tube' },
+  ];
+
+  const distinct = new Set<CustomItemKind>(v2Items.map((it) => it.kind));
+  assert.equal(distinct.size, 41);
+
+  return {
+    ...base,
+    version: CUSTOM_LEVEL_V2,
+    id: 'custom-v2-all-41',
+    name: 'All Forty-One Architect Peak',
+    author: 'HR Lead',
+    look: {
+      sky: 'celestial',
+      fixedTimeOfDay: 0.72,
+      palette: 'volcanic-jungle',
+      weather: 'snow-motes',
+      snowy: true,
+      backdrop: 'glacier',
+      waterfallKind: 'lava',
+      camp: 'oasis',
+      summitCrown: 'celestial',
+      summitSpectacle: 'aurora',
+    },
+    biomes: { alpineX: 2800, ridgeX: 6900, blend: 260 },
+    midground: { waterfallX: 2200, waterfallStyle: 'cliff', towerX: 4600, cabinX: 1400, cableCar: { x1: 3100, x2: 4300 } },
+    rules: {
+      gravityScale: 0.85,
+      walkSpeedScale: 1.2,
+      faithMaxScale: 1.5,
+      faithRegenScale: 1.4,
+      windBias: 0.5,
+      ironGary: false,
+      allowedPowers: ['gust', 'earth', 'nimbus'],
+    },
+    story: {
+      brief: 'Keep Gary alive across every hazard Heaven HR owns.',
+      epilogue: 'Remarkably, he survived.',
+      garyQuote: 'what a neat mountain!!',
+    },
+    items: v2Items,
+  };
+}
+
+test('KGA2_ encodes and decodes all 41 item kinds, look, biomes, midground, rules, story, lureText, and triggerOffsetX', () => {
+  const doc = makeAll41ItemsV2Doc();
+  const code = encodeCustomLevel(doc);
+  assert.ok(code.startsWith(CUSTOM_CODE_PREFIX_V2), 'v2 doc should encode with KGA2_ prefix');
+
+  const decoded = decodeCustomLevel(code);
+  assert.equal(decoded.ok, true, `expected valid v2 decode, got: ${!decoded.ok ? decoded.error : ''}`);
+  if (decoded.ok) {
+    assert.deepEqual(decoded.doc, doc);
+  }
+
+  const level = compileCustomLevel(doc);
+  assert.deepEqual(level.baseCampSign, { title: 'ALL FORTY-ONE ARCHITECT PEAK', subtitle: 'BY HR LEAD' });
+  assert.deepEqual(level.themeOverrides, doc.look);
+  assert.deepEqual(level.biomes, doc.biomes);
+  assert.deepEqual(level.midground, doc.midground);
+  assert.deepEqual(level.rules, doc.rules);
+  assert.equal(level.caseFile?.brief, doc.story?.brief);
+  assert.equal(level.caseFile?.epilogue, doc.story?.epilogue);
+  assert.equal(level.caseFile?.garyQuote, doc.story?.garyQuote);
+  assert.ok((level.dustDevils?.length ?? 0) === 1);
+  assert.ok((level.sunPendulums?.length ?? 0) === 1);
+  assert.ok((level.solarPrisms?.length ?? 0) === 1);
+  assert.ok((level.avalanches?.length ?? 0) === 1);
+  assert.ok((level.cornices?.length ?? 0) === 1);
+  assert.ok((level.snowballPatches?.length ?? 0) === 1);
+  assert.ok((level.starlightDomes?.length ?? 0) === 1);
+  assert.ok((level.sunFlares?.length ?? 0) === 1);
+  assert.ok((level.rubberStamps?.length ?? 0) === 1);
+  assert.ok((level.soulTubes?.length ?? 0) === 1);
+  assert.ok((level.hallMonitors?.length ?? 0) === 1);
+  assert.ok((level.powderZones?.length ?? 0) === 1);
+  assert.ok((level.screeZones?.length ?? 0) === 1);
+  assert.ok((level.marmots?.length ?? 0) === 1);
+  assert.ok((level.checkpoints?.length ?? 0) === 1);
+  assert.ok((level.triggerPads?.length ?? 0) === 1);
+
+  const sim = new Sim({ level, seed: 123 });
+  const bear = sim.hazardsOf(Bear)[0];
+  assert.equal(bear?.lureText, 'fuzzy friend!!');
+  for (let i = 0; i < 60; i++) sim.tick();
+  assert.ok(Number.isFinite(sim.gary.x) && Number.isFinite(sim.gary.y));
+});
+
+test('bear facing, blowhole min height, negative boulder spawn, and lavaVent triggerOffsetX compile cleanly', () => {
+  const doc = createBlankCustomLevel('Direction Checks');
+  doc.summitX = 4000;
+  doc.surface = [
+    { x: 0, y: 3000 },
+    { x: 1500, y: 2950 },
+    { x: 3000, y: 2900 },
+    { x: 4000, y: 2850 },
+  ];
+  doc.items = [
+    { id: 'bear-l', kind: 'bear', x: 700, patrolHalfWidth: 80, facing: -1, lureText: 'big puppy' },
+    { id: 'bh-low', kind: 'blowhole', x: 1200, height: 100 },
+    { id: 'bz-left', kind: 'boulderZone', x: 2000, triggerWidth: 400, spawnOffsetX: -320, minGapMs: 1400 },
+    { id: 'lv-right', kind: 'lavaVent', x: 3000, triggerWidth: 300, triggerOffsetX: 180, targetOffsetX: 200 },
+  ];
+  const norm = normalizeCustomLevel(doc);
+  const bh = norm.items.find((it) => it.id === 'bh-low');
+  assert.equal(bh?.kind === 'blowhole' ? bh.height : 0, CUSTOM_ITEM_BOUNDS.blowholeHeight.min);
+
+  const level = compileCustomLevel(norm);
+  assert.equal(level.bears[0].facing, -1);
+  assert.equal(level.lavaVents?.[0].fromX, 3030);
+  assert.equal(level.lavaVents?.[0].toX, 3330);
+
+  const sim = new Sim({ level, seed: 5 });
+  const bear = sim.hazardsOf(Bear)[0];
+  assert.equal(bear.dir, -1);
+  assert.equal(bear.lureText, 'big puppy');
+  bear.dir = 1;
+  bear.reset();
+  assert.equal(bear.dir, -1);
+
+  // Verify left-side boulderZone spawns rolling right (vx > 0) when Gary enters zone.
+  const bz = sim.spawners.find((s): s is BoulderZone => s instanceof BoulderZone)!;
+  sim.teleportGary(2050);
+  for (let i = 0; i < 200; i++) {
+    sim.tick();
+    const rocks = sim.hazardsOf(RollingBoulder);
+    if (rocks.length > 0) {
+      assert.ok(rocks[0].body.velocity.x > 0, `expected left-spawned boulder to roll right, got vx=${rocks[0].body.velocity.x}`);
+      return;
+    }
+  }
+  assert.ok(bz, 'BoulderZone should exist');
+  assert.fail('Left-side BoulderZone never spawned a boulder');
+});
+
+test('generateProceduralTerrain and applyTerrainStamp stay deterministic and within node bounds', () => {
+  const a = generateProceduralTerrain({ length: 4800, steepness: 0.5, roughness: 0.4, peaks: 3, seed: 4242 });
+  const b = generateProceduralTerrain({ length: 4800, steepness: 0.5, roughness: 0.4, peaks: 3, seed: 4242 });
+  assert.deepEqual(a, b);
+  assert.equal(a[0].x, 0);
+  assert.equal(a[a.length - 1].x, 4800);
+  for (let i = 1; i < a.length; i++) assert.ok(a[i].x > a[i - 1].x);
+
+  for (const stamp of ['mesa', 'switchback', 'bowl', 'staircase', 'cliffDrop'] as const) {
+    const stamped = applyTerrainStamp(a, 2400, stamp);
+    assert.ok(stamped.length >= 4 && stamped.length <= CUSTOM_LIMITS.maxNodes);
+    for (let i = 1; i < stamped.length; i++) {
+      assert.ok(stamped[i].x > stamped[i - 1].x, `stamp ${stamp} must stay strictly monotonic`);
+    }
+  }
+});
+
+test('Sim honors custom rules, checkpoints, and triggerPad links', () => {
+  const doc = createBlankCustomLevel('Rules & Pads');
+  doc.summitX = 3200;
+  doc.surface = [
+    { x: 0, y: 3000 },
+    { x: 1000, y: 3000 },
+    { x: 2000, y: 3000 },
+    { x: 3200, y: 3000 },
+  ];
+  doc.rules = {
+    gravityScale: 0.7,
+    walkSpeedScale: 1.3,
+    faithMaxScale: 0.6,
+    faithRegenScale: 1.5,
+    ironGary: true,
+  };
+  doc.items = [
+    { id: 'tube-1', kind: 'soulTube', x: 900, rejectOffsetX: -200, expressOffsetX: 250 },
+    { id: 'geyser-1', kind: 'geyser', x: 1200 },
+    { id: 'bh-1', kind: 'blowhole', x: 1450 },
+    { id: 'pad-tube', kind: 'triggerPad', x: 300, width: 80, targetId: 'tube-1' },
+    { id: 'pad-geyser', kind: 'triggerPad', x: 460, width: 80, targetId: 'geyser-1' },
+    { id: 'pad-bh', kind: 'triggerPad', x: 620, width: 80, targetId: 'bh-1' },
+  ];
+
+  const level = compileCustomLevel(doc);
+  const sim = new Sim({ level, seed: 11 });
+  assert.equal(sim.engine.gravity.y, 0.7);
+  assert.equal(sim.modifiers.ironGary, true);
+  assert.ok(sim.powers.energy <= ENERGY.max * 0.6 + 1e-6);
+
+  const tube = sim.hazardsOf(PneumaticSoulTube)[0];
+  const geyser = sim.hazardsOf(HotSpringGeyser)[0];
+  const bh = sim.hazardsOf(VolcanicBlowhole)[0];
+  assert.equal(tube.route, 'reject');
+
+  sim.teleportGary(300);
+  sim.tick();
+  assert.equal(tube.route, 'express', 'triggerPad should flip linked soulTube');
+
+  sim.teleportGary(460);
+  sim.tick();
+  assert.ok(geyser.externalCapUntil > sim.now, 'triggerPad should cap linked geyser');
+
+  sim.teleportGary(620);
+  sim.tick();
+  assert.ok(bh.externalCapUntil > sim.now, 'triggerPad should cap linked blowhole');
+
+  // Verify custom checkpoint advances in non-ironGary run.
+  const cpDoc = cloneCustomLevel(doc);
+  cpDoc.rules = undefined;
+  cpDoc.items.push({ id: 'cp-1', kind: 'checkpoint', x: 500, label: 'Flag One' });
+  const cpSim = new Sim({ level: compileCustomLevel(cpDoc), seed: 12 });
+  cpSim.teleportGary(520);
+  cpSim.tick();
+  assert.equal(cpSim.checkpoint.x, 500);
+  assert.ok(cpSim.reachedCheckpoints.has(0));
+});
+
+test('decoupled look extensions (colors, terrainStyle, skyFx, fog, foliage, music, minimal structures) round-trip in KGA2_ and synthesize cleanly', () => {
+  const doc = createBlankCustomLevel('Neon Skyline Peak', 'sunny');
+  doc.look = {
+    colors: {
+      skyTop: '#140c36',
+      skyHorizon: '#b83280',
+      sun: '#22d3ee',
+      grass: '#2d1e5c',
+      rock: '#181838',
+      foliage: '#ff4d94',
+    },
+    terrainStyle: 'grid',
+    backdrop: 'city',
+    skyFx: 'eclipse',
+    weather: 'rain',
+    fogDensity: 1.25,
+    foliageStyle: 'crystal',
+    foliageDensity: 0.65,
+    camp: 'none',
+    summitCrown: 'none',
+    music: 'none',
+    fixedTimeOfDay: 0.55,
+  };
+
+  const code = encodeCustomLevel(doc);
+  assert.ok(code.startsWith(CUSTOM_CODE_PREFIX_V2), 'decoupled look should encode as KGA2_');
+  const decoded = decodeCustomLevel(code);
+  assert.equal(decoded.ok, true, !decoded.ok ? decoded.error : '');
+  if (decoded.ok) {
+    assert.deepEqual(decoded.doc.look, doc.look);
+  }
+
+  // Malformed colors and out-of-range densities are sanitized cleanly.
+  const messy = cloneCustomLevel(doc);
+  messy.look = {
+    ...messy.look,
+    colors: { skyTop: 'not-a-color', grass: '12AB34' },
+    fogDensity: 99,
+    foliageDensity: -5,
+  };
+  const norm = normalizeCustomLevel(messy);
+  assert.equal(norm.look?.colors?.skyTop, undefined);
+  assert.equal(norm.look?.colors?.grass, '#12ab34');
+  assert.equal(norm.look?.fogDensity, 1.5);
+  assert.equal(norm.look?.foliageDensity, 0);
+
+  // Compiled level propagates musicTrack and themeOverrides.
+  const compiled = compileCustomLevel(doc);
+  assert.equal(compiled.musicTrack, 'none');
+  assert.equal(trackForLevel(compiled), null);
+  assert.equal(trackForLevel({ id: 'custom-1', musicTrack: 'wipeout' }), 'wipeout');
+  assert.equal(trackForLevel('mt-blunder'), 'blunder');
+
+  // Theme synthesizer produces custom profile without mutating campaign THEMES.
+  const sunnyBefore = THEMES.sunny.terrain.cliffStyle;
+  const resolved = resolveTheme('sunny', doc.look);
+  assert.equal(THEMES.sunny.terrain.cliffStyle, sunnyBefore);
+  assert.equal(resolved.terrain.cliffStyle, 'grid');
+  assert.equal(resolved.panorama.style, 'city');
+  assert.equal(resolved.baseCamp.style, 'none');
+  assert.equal(resolved.summitCrownStyle, 'none');
+  assert.equal(resolved.ambient.particleKind, 'rain');
+  assert.equal(resolved.skyFx, 'eclipse');
+  assert.equal(resolved.foliageStyle, 'crystal');
+  assert.equal(resolved.foliageDensity, 0.65);
+  assert.equal(resolved.fogDensity, 1.25);
+  assert.notEqual(resolved.atmosphereStops, THEMES.sunny.atmosphereStops);
+
+  // Registry span helper covers items cleanly.
+  const span = getRegisteredItemSpan({ id: 'p1', kind: 'pond', x: 500, width: 200, depth: 100 });
+  assert.deepEqual(span, { x1: 400, x2: 600 });
+});

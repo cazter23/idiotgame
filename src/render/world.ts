@@ -72,6 +72,13 @@ const WINDSOCK_POLE_GEO = new THREE.CylinderGeometry(0.036, 0.048, 2.25, 6);
 const WINDSOCK_BAND_A_GEO = new THREE.CylinderGeometry(0.075, 0.125, 0.34, 8, 1, true);
 const WINDSOCK_BAND_B_GEO = new THREE.CylinderGeometry(0.055, 0.075, 0.28, 8, 1, true);
 const WINDSOCK_BAND_C_GEO = new THREE.CylinderGeometry(0.035, 0.055, 0.24, 8, 1, true);
+const CHECKPOINT_POLE_GEO = new THREE.CylinderGeometry(0.04, 0.055, 2.05, 6);
+const CHECKPOINT_CAP_GEO = new THREE.SphereGeometry(0.075, 7, 5);
+const CHECKPOINT_FLAG_GEO = new THREE.ConeGeometry(0.28, 0.72, 3);
+const CHECKPOINT_STONE_GEO = new THREE.DodecahedronGeometry(0.22, 0);
+const PAD_BASE_GEO = new THREE.BoxGeometry(1, 0.14, 1.38);
+const PAD_PLATE_GEO = new THREE.BoxGeometry(1, 0.1, 1.12);
+const PAD_STRIPE_GEO = new THREE.BoxGeometry(0.16, 0.11, 1.14);
 
 /**
  * Builds the static diorama and keeps the dynamic props (bears, boulders,
@@ -133,6 +140,8 @@ export class WorldView {
   private shrineGlowPool: THREE.InstancedMesh | null = null;
   private shrineGlowDefs: { x: number; y: number; z: number; slope: number; tier: number }[] = [];
   private windsocks: { pivot: THREE.Group; x1: number; x2: number; dir: -1 | 1; phase: number }[] = [];
+  private customCheckpoints: { x: number; pivot: THREE.Group; mat: THREE.MeshToonMaterial; lit: boolean; phase: number }[] = [];
+  private triggerPads: { x: number; halfWidth: number; plate: THREE.Mesh; mat: THREE.MeshToonMaterial; pressed: boolean }[] = [];
   private readonly shrineGlowGeo = new THREE.SphereGeometry(0.19, 8, 6);
   private readonly shrineGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffc46a,
@@ -351,6 +360,8 @@ export class WorldView {
     this.shrineGlowDefs = [];
     this.ribbonAnchors = [];
     this.windsocks = [];
+    this.customCheckpoints = [];
+    this.triggerPads = [];
     this.campGlow = null;
     this.tent = null;
     this.cloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
@@ -360,7 +371,7 @@ export class WorldView {
 
   private buildStatic() {
     this.levelId = this.sim.level.id;
-    this.biomes = new BiomeMap(this.sim.level.biomes, this.sim.level.visualTheme);
+    this.biomes = new BiomeMap(this.sim.level.biomes, this.sim.level.visualTheme, this.sim.level.themeOverrides);
     this.decor = new THREE.Group();
     this.clutterDecor = new THREE.Group();
     const onDispose = (...fns: (() => void)[]) => this.staticDisposables.push(...fns);
@@ -429,6 +440,125 @@ export class WorldView {
           this.group.add(pivot);
           this.windsocks.push({ pivot, x1: z.x1, x2: z.x2, dir, phase: zi * 2.3 + mi * 1.4 });
         }
+      }
+    }
+
+    // Custom checkpoint flags placed by Field Architect courses.
+    const checkpoints = this.sim.level.checkpoints ?? [];
+    if (checkpoints.length > 0) {
+      const poleMat = toon(0x6b4726);
+      const stoneMat = toon(0x7c7972);
+      const capMat = toon(0xffd166, { emissive: 0x5c3e08 });
+      for (let i = 0; i < checkpoints.length; i++) {
+        const cp = checkpoints[i];
+        const wx = toX(cp.x);
+        const wy = toY(this.sim.terrain.heightAt(cp.x)) - 0.04;
+        const cz = -1.45;
+        const base = new THREE.Mesh(CHECKPOINT_STONE_GEO, stoneMat);
+        base.scale.set(1.25, 0.55, 1.05);
+        base.position.set(wx, wy + 0.08, cz);
+        base.castShadow = false;
+        const pole = new THREE.Mesh(CHECKPOINT_POLE_GEO, poleMat);
+        pole.position.set(wx, wy + 1.02, cz);
+        pole.castShadow = true;
+        const cap = new THREE.Mesh(CHECKPOINT_CAP_GEO, capMat);
+        cap.position.set(wx, wy + 2.08, cz);
+        this.decor.add(base, pole, cap);
+
+        const pivot = new THREE.Group();
+        pivot.name = 'customCheckpointFlag';
+        pivot.position.set(wx, wy + 1.72, cz);
+        const flagMat = new THREE.MeshToonMaterial({
+          color: 0xffc857,
+          emissive: 0x593a00,
+          gradientMap: toonRamp,
+          side: THREE.DoubleSide,
+        });
+        const flagMesh = new THREE.Mesh(CHECKPOINT_FLAG_GEO, flagMat);
+        flagMesh.rotation.z = -Math.PI / 2;
+        flagMesh.position.set(0.36, 0, 0);
+        flagMesh.castShadow = false;
+        pivot.add(flagMesh);
+        this.group.add(pivot);
+        onDispose(() => flagMat.dispose());
+        this.customCheckpoints.push({ x: cp.x, pivot, mat: flagMat, lit: false, phase: i * 1.7 });
+
+        if (cp.label && typeof document !== 'undefined') {
+          const cv = document.createElement('canvas');
+          cv.width = 256;
+          cv.height = 56;
+          const ctx = cv.getContext('2d');
+          if (ctx) {
+            ctx.fillStyle = '#1f2438';
+            ctx.fillRect(0, 0, 256, 56);
+            ctx.strokeStyle = '#ffd166';
+            ctx.lineWidth = 4;
+            ctx.strokeRect(3, 3, 250, 50);
+            ctx.fillStyle = '#fff6df';
+            ctx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(cp.label.toUpperCase(), 128, 29, 232);
+          }
+          const tex = new THREE.CanvasTexture(cv);
+          tex.colorSpace = THREE.SRGBColorSpace;
+          const lMat = new THREE.MeshBasicMaterial({ map: tex, side: THREE.DoubleSide });
+          const lGeo = new THREE.PlaneGeometry(1.18, 0.26);
+          const badge = new THREE.Mesh(lGeo, lMat);
+          badge.position.set(wx, wy + 2.38, cz);
+          this.group.add(badge);
+          onDispose(
+            () => tex.dispose(),
+            () => lMat.dispose(),
+            () => lGeo.dispose(),
+          );
+        }
+      }
+    }
+
+    // Interactive pressure-plate trigger pads placed by Field Architect courses.
+    const triggerPads = this.sim.level.triggerPads ?? [];
+    if (triggerPads.length > 0) {
+      const frameMat = toon(0x2d3242);
+      const stripeMat = toon(0xffd166, { emissive: 0x3b2a00 });
+      for (let i = 0; i < triggerPads.length; i++) {
+        const pad = triggerPads[i];
+        const widthPx = pad.width ?? 64;
+        const w = Math.max(0.6, widthPx / 40);
+        const wx = toX(pad.x);
+        const wy = toY(this.sim.terrain.heightAt(pad.x)) + 0.02;
+        const slope = -this.sim.slopeAt(pad.x);
+
+        const padGroup = new THREE.Group();
+        padGroup.name = 'customTriggerPad';
+        padGroup.position.set(wx, wy, 0);
+        padGroup.rotation.z = slope;
+
+        const base = new THREE.Mesh(PAD_BASE_GEO, frameMat);
+        base.scale.set(w, 1, 1);
+        base.position.y = 0.04;
+        base.receiveShadow = true;
+
+        const plateMat = new THREE.MeshToonMaterial({
+          color: 0x38d8c8,
+          emissive: 0x0f5d66,
+          gradientMap: toonRamp,
+        });
+        const plate = new THREE.Mesh(PAD_PLATE_GEO, plateMat);
+        plate.scale.set(Math.max(0.45, w - 0.14), 1, 1);
+        plate.position.y = 0.13;
+        plate.receiveShadow = true;
+
+        const stripeOffset = Math.max(0.18, (w - 0.36) * 0.35);
+        const sL = new THREE.Mesh(PAD_STRIPE_GEO, stripeMat);
+        sL.position.set(-stripeOffset, 0.06, 0);
+        const sR = new THREE.Mesh(PAD_STRIPE_GEO, stripeMat);
+        sR.position.set(stripeOffset, 0.06, 0);
+
+        padGroup.add(base, plate, sL, sR);
+        this.group.add(padGroup);
+        onDispose(() => plateMat.dispose());
+        this.triggerPads.push({ x: pad.x, halfWidth: widthPx * 0.5, plate, mat: plateMat, pressed: false });
       }
     }
 
@@ -951,6 +1081,26 @@ export class WorldView {
       const flutter = this.reducedMotion ? 0 : Math.sin(t * (5 + lift * 16) + ws.phase) * (0.06 + 0.14 * lift);
       ws.pivot.rotation.z = -ws.dir * droop + flutter;
       ws.pivot.rotation.y = this.reducedMotion ? 0 : Math.cos(t * (4 + lift * 12) + ws.phase) * 0.18 * lift;
+    }
+    for (let i = 0; i < this.customCheckpoints.length; i++) {
+      const cp = this.customCheckpoints[i];
+      const lit = sim.checkpoint.x >= cp.x - 10;
+      if (lit !== cp.lit) {
+        cp.lit = lit;
+        cp.mat.color.setHex(lit ? 0x44f08c : 0xffc857);
+        cp.mat.emissive.setHex(lit ? 0x168f48 : 0x593a00);
+      }
+      cp.pivot.rotation.y = this.reducedMotion ? 0 : Math.sin(t * 3.4 + cp.phase) * (lit ? 0.24 : 0.12);
+    }
+    for (let i = 0; i < this.triggerPads.length; i++) {
+      const tp = this.triggerPads[i];
+      const pressed = Math.abs(sim.gary.x - tp.x) <= tp.halfWidth + 16 && sim.gary.grounded(sim.now);
+      if (pressed !== tp.pressed) {
+        tp.pressed = pressed;
+        tp.plate.position.y = pressed ? 0.07 : 0.13;
+        tp.mat.color.setHex(pressed ? 0x44f08c : 0x38d8c8);
+        tp.mat.emissive.setHex(pressed ? 0x19994a : 0x0f5d66);
+      }
     }
     if (this.tent) {
       if (this.reducedMotion) {

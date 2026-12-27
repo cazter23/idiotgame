@@ -168,9 +168,10 @@
 .route { position: absolute; top: 19px; right: 73px; display: flex; align-items: center; gap: 14px; }
 .ascent {
   width: clamp(96px, 11vw, 175px);
-  height: 5px;
+  height: 6px;
   border: 2px solid var(--paper);
   background: var(--ink);
+  box-shadow: 0 0 0 2px var(--ink);
   border-radius: 8px;
   position: relative;
 }
@@ -804,21 +805,152 @@
   position: relative;
   background: #ffd4d0;
   box-shadow: inset 0 0 0 2px #c8221e;
+  overflow: visible;
 }
-.controls span.is-suspended svg { filter: grayscale(1); opacity: .45; }
+.controls span.is-suspended svg { filter: grayscale(1); opacity: .35; }
+.controls span.is-suspended.is-form27b::before {
+  content: 'VOIDED';
+  position: absolute;
+  top: 44%;
+  left: 50%;
+  z-index: 3;
+  padding: 2px 8px;
+  border: 2.5px solid #b51418;
+  border-radius: 4px;
+  background: rgba(255, 240, 238, 0.92);
+  color: #b51418;
+  font: 900 13px/1 var(--display);
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 0 0 1.5px rgba(181, 20, 24, 0.32), 0 2px 6px rgba(21, 25, 48, 0.35);
+  transform: translate(-50%, -50%) rotate(-14deg);
+  pointer-events: none;
+  animation: voided-stamp-slam 240ms cubic-bezier(0.2, 1.45, 0.38, 1) both;
+}
+@keyframes voided-stamp-slam {
+  0% { opacity: 0; transform: translate(-50%, -50%) rotate(-24deg) scale(1.85); }
+  70% { opacity: 1; transform: translate(-50%, -50%) rotate(-12deg) scale(0.94); }
+  100% { opacity: 1; transform: translate(-50%, -50%) rotate(-14deg) scale(1); }
+}
+#game.reduced-motion .controls span.is-suspended.is-form27b::before {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .controls span.is-suspended.is-form27b::before { animation: none; }
+}
 .controls span.is-suspended::after {
   content: attr(data-suspend-label);
   position: absolute;
-  inset: auto 4px 4px 4px;
-  background: #c8221e;
-  color: #fff;
-  font-size: 10px;
-  font-weight: 900;
+  inset: auto 4px 3px 4px;
+  z-index: 2;
+  background: #b51418;
+  color: #fff6f2;
+  font: 900 10px/1.2 var(--body);
   text-align: center;
   border-radius: 5px;
   padding: 1px 4px;
   letter-spacing: 0.04em;
   pointer-events: none;
+}
+
+/* Mt. Audacity 3D Cinemascope Porch Finale letterbox bars & HUD chrome fade. */
+.cinemascope-bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  height: 9%;
+  background: #080a12;
+  z-index: 6;
+  pointer-events: none;
+  transition: transform 540ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+.cinemascope-bar.is-top {
+  top: 0;
+  transform: translateY(-104%);
+  border-bottom: 1.5px solid rgba(255, 224, 130, 0.18);
+}
+.cinemascope-bar.is-bottom {
+  bottom: 0;
+  transform: translateY(104%);
+  border-top: 1.5px solid rgba(255, 224, 130, 0.18);
+}
+.hud.is-cinemascope .cinemascope-bar {
+  transform: translateY(0);
+}
+.hud-top,
+.route,
+.controls,
+.requisition-pill,
+.tutorial-memo {
+  transition: opacity 420ms ease;
+}
+.hud.is-cinemascope .hud-top,
+.hud.is-cinemascope .route,
+.hud.is-cinemascope .controls,
+.hud.is-cinemascope .requisition-pill,
+.hud.is-cinemascope .tutorial-memo,
+.hud.is-cinemascope .callout-layer,
+#game.is-cinemascope > .pause-btn,
+#game.is-cinemascope .touch-controls {
+  opacity: 0;
+  pointer-events: none;
+}
+#game > .pause-btn {
+  transition: opacity 380ms ease, transform .16s ease, box-shadow .22s ease, background .18s ease;
+}
+.cinemascope-skip {
+  position: absolute;
+  right: max(18px, env(safe-area-inset-right));
+  bottom: max(10px, calc(4.5% - 14px));
+  z-index: 7;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border: 1.5px solid rgba(255, 228, 150, 0.42);
+  border-radius: 999px;
+  background: rgba(14, 18, 34, 0.72);
+  color: #fff3cf;
+  font: 800 12px/1.2 var(--body);
+  letter-spacing: 0.04em;
+  cursor: pointer;
+  pointer-events: auto;
+  opacity: 0;
+  transition: opacity 420ms 280ms ease, background 160ms ease, border-color 160ms ease;
+}
+.cinemascope-skip[hidden] { display: none; }
+.hud.is-cinemascope .cinemascope-skip { opacity: 0.88; }
+.cinemascope-skip:hover,
+.cinemascope-skip:focus-visible {
+  opacity: 1;
+  background: rgba(255, 197, 50, 0.22);
+  border-color: #ffd561;
+  outline: none;
+}
+.cinemascope-skip kbd {
+  padding: 1px 5px;
+  border: 1px solid rgba(255, 228, 150, 0.48);
+  border-radius: 4px;
+  background: rgba(255, 246, 223, 0.12);
+  font: 800 11px/1.1 var(--body);
+  color: #ffe28a;
+}
+#game.reduced-motion .cinemascope-bar,
+#game.reduced-motion .cinemascope-skip,
+#game.reduced-motion .hud-top,
+#game.reduced-motion .route,
+#game.reduced-motion .controls {
+  transition: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .cinemascope-bar,
+  .cinemascope-skip,
+  .hud-top,
+  .route,
+  .controls {
+    transition: none;
+  }
 }
 .requisition-pill {
   position: fixed;
@@ -877,4 +1009,19 @@
 }
 @media (max-height: 350px) {
   .touch-game .tutorial-memo { top: 76px; bottom: auto; width: 50vw; }
+}
+
+/* Keep long office and chase notes out of Gary's lane on smaller desktop screens. */
+@media (min-width: 880px) and (min-height: 451px) {
+  #game:not(.touch-game) .tutorial-memo.is-audacity {
+    left: 12px;
+    bottom: 12px;
+    width: min(365px, 50vw - 222px);
+  }
+  #game:not(.touch-game):has(.perf-hud:not([hidden])) .tutorial-memo.is-audacity {
+    bottom: 92px;
+  }
+  .tutorial-memo.is-audacity .tutorial-stamp { display: none; }
+  .tutorial-memo.is-audacity .tutorial-body { padding: 5px 8px; font-size: 12px; line-height: 1.22; }
+  .tutorial-memo.is-audacity .tutorial-title { font-size: 14px; }
 }

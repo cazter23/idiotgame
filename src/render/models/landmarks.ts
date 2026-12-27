@@ -1,3 +1,4 @@
+import { resortSign } from '../sizzle-brand';
 import * as THREE from 'three';
 import type { ShrineMonumentId } from '../../sim/citations';
 import type { DeathKind } from '../../sim/gary';
@@ -466,6 +467,8 @@ export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap 
 // ------------------------------------------------------------------ Signs & Summit Flag
 
 export interface SignOpts {
+  piste?: boolean;
+  resort?: number;
   subtitle?: string;
   clawed?: boolean;
   snowy?: boolean;
@@ -528,7 +531,24 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   ctx.fillStyle = '#fff3d6';
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
-  if (opts.subtitle) {
+  const enamel = opts.piste || opts.resort !== undefined;
+  if (opts.resort !== undefined) {
+    resortSign(ctx, text, opts.subtitle ?? '', opts.resort);
+  } else if (opts.piste) {
+    ctx.fillStyle = '#192e4c';
+    ctx.fillRect(0, 0, 512, 160);
+    ctx.fillStyle = '#fff4d6';
+    ctx.fillRect(8, 78, 496, 74);
+    ctx.fillStyle = '#dc3746';
+    ctx.fillRect(8, 8, 64, 70);
+    ctx.fillStyle = '#fff4d6';
+    ctx.font = '900 51px Arial, sans-serif';
+    ctx.fillText('»', 40, 41);
+    ctx.fillText(text, 288, 44, 406);
+    ctx.fillStyle = '#162843';
+    ctx.font = '900 47px Arial, sans-serif';
+    ctx.fillText(opts.subtitle ?? '', 256, 117, 477);
+  } else if (opts.subtitle) {
     const size1 = Math.min(54, Math.floor(420 / Math.max(4, text.length * 0.56)));
     const size2 = Math.min(50, Math.floor(440 / Math.max(4, opts.subtitle.length * 0.55)));
     ctx.font = `bold ${size1}px Trebuchet MS, Arial, sans-serif`;
@@ -559,8 +579,8 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
   const boardW = opts.width ?? 2.2;
-  const boardGeo = new THREE.BoxGeometry(boardW, 0.7, 0.1);
-  const faceMat = new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp });
+  const boardGeo = new THREE.BoxGeometry(boardW, enamel ? 1 : 0.7, 0.1);
+  const faceMat = enamel ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp });
   const board = new THREE.Mesh(boardGeo, [
     toon(0x9c6b3c),
     toon(0x9c6b3c),
@@ -577,7 +597,7 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   if (opts.snowy) {
     const cap = snowPart(SNOW_LUMP, 0.018);
     cap.scale.set(boardW * 0.48, 0.11, 0.16);
-    cap.position.set(0.06, 1.94, 0.095);
+    cap.position.set(0.06, opts.piste ? 2.09 : 1.94, 0.095);
     g.add(cap);
   }
   const boardOutline = board.getObjectByName('outline') as THREE.Mesh | undefined;

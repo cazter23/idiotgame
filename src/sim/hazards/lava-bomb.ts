@@ -19,7 +19,7 @@ export class LavaBomb implements Hazard {
   readonly kind = 'lavaBomb';
   readonly isVent = false;
   readonly id = nextHazardId();
-  readonly lureText = 'POP FLY!!';
+  readonly lureText: string;
   readonly noticeStyle = 'skyward' as const;
   get lureRadius() {
     return LAVA.bombLureRadius;
@@ -58,7 +58,9 @@ export class LavaBomb implements Hazard {
     vx: number,
     vy: number,
     landingX?: number,
+    lureText?: string,
   ) {
+    this.lureText = lureText?.trim() || 'POP FLY!!';
     this.born = ctx.now;
     this.radius = LAVA.bombRadius;
     this.landingX = landingX ?? x + vx * (LAVA.bombFlightMs / TICK_MS) * 0.92;
@@ -363,7 +365,7 @@ export class LavaVent implements Hazard {
   readonly kind = 'lavaBomb';
   readonly isVent = true;
   readonly id = nextHazardId();
-  readonly lureText = 'HOT BALL!!';
+  readonly lureText: string;
   get lureRadius() {
     return LAVA.bombLureRadius;
   }
@@ -382,7 +384,9 @@ export class LavaVent implements Hazard {
   constructor(
     private ctx: Ctx,
     readonly def: LavaVentDef,
-  ) {}
+  ) {
+    this.lureText = def.lureText?.trim() || 'HOT BALL!!';
+  }
 
   get x() {
     return this.def.x;
@@ -482,7 +486,7 @@ export class LavaVent implements Hazard {
       this.telegraphProgress = 0;
       const start = this.launchPos;
       const { vx, vy } = this.launchVelocity();
-      this.ctx.addHazard(new LavaBomb(this.ctx, start.x, start.y, vx, vy, this.targetPos.x));
+      this.ctx.addHazard(new LavaBomb(this.ctx, start.x, start.y, vx, vy, this.targetPos.x, this.def.lureText));
       this.ctx.emit({ type: 'lavaSplash', x: start.x, y: start.y });
       this.spawned++;
       this.nextFireAt = now + period;

@@ -16,7 +16,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType, type ObsessSteeri
 export class SunPendulum implements Hazard {
   readonly kind = 'sunPendulum';
   readonly id = nextHazardId();
-  readonly lureText = 'GIANT SWING!!';
+  readonly lureText: string;
   readonly noticeStyle = 'skyward' as const;
   readonly lureRadius = 290;
   ignoredUntil = 0;
@@ -58,6 +58,7 @@ export class SunPendulum implements Hazard {
     private ctx: Ctx,
     readonly def: SunPendulumDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'GIANT SWING!!';
     this.armLength = Math.max(80, def.armLength);
     this.bobRadius = Math.max(22, def.bobRadius ?? SUN_PENDULUM.bobRadius);
     this.maxAngle = Math.max(0.25, def.maxAngle ?? SUN_PENDULUM.maxAngle);

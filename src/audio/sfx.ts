@@ -6,13 +6,17 @@ import { EFFECTS, GARY_VOICE, MIX } from './config';
 import type { AudioLoader } from './loader';
 import type { Clip } from './samples';
 import {
+  GARY_DAZED,
   GARY_HOP,
   GARY_HUH,
+  GARY_MIRACLE,
   GARY_OOF,
+  GARY_OOH,
   GARY_OW,
   GARY_RESPAWN,
   GARY_THANKS,
   GARY_WHOA,
+  GARY_WIN,
   PRI_GRUNT,
   PRI_LINE,
   PRI_MAJOR,
@@ -335,7 +339,7 @@ export class SfxController {
           this.cue('shrineChime', EFFECTS.shrineGain, { jitter: 0.02, pan, critical: true });
           this.cue('shrineShimmer', EFFECTS.shrineShimmerGain, { delay: 0.06, pan });
         }
-        voice.speak(sim, 'garyMiracle', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+        voice.speak(sim, this.picker.pick('gary-miracle', GARY_MIRACLE), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
         break;
       }
       case 'featherLanding': {
@@ -363,6 +367,7 @@ export class SfxController {
           delay: 0.035,
           pan,
         });
+        voice.speak(sim, 'garyClutch1', GARY_VOICE.lineGain * 0.9, PRI_LINE, { delay: 0.04, pan });
         break;
       }
       case 'devotion': {
@@ -427,9 +432,10 @@ export class SfxController {
         break;
       case 'win':
         this.cue('winFanfare', EFFECTS.winFanfareGain, { critical: true });
+        this.cue('obsessCoin', 0.24, { rate: 1.05, delay: 0.04 });
         this.cue('winPopper', EFFECTS.winPopperGain, { delay: 0.14 });
         this.cue('winApplause', EFFECTS.winApplauseGain, { delay: 0.35 });
-        voice.speak(sim, 'garyWin', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.08 });
+        voice.speak(sim, this.picker.pick('gary-win', GARY_WIN), GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.08 });
         break;
       case 'goatHit': {
         const pan = stereoPan(sim, event.x);
@@ -447,7 +453,7 @@ export class SfxController {
         if (event.kind === 'burst') {
           this.cue('swishHard', EFFECTS.beeBurstGain, { rate: 1.22, jitter: 0.06, pan, critical: true });
           this.cue('obsessAlert', EFFECTS.beeBurstGain * 0.75, { rate: 1.18, delay: 0.03, pan });
-          voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05, pan });
+          voice.speak(sim, 'garyBeePanic', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05, pan });
         } else {
           this.cue('cloudScatter', EFFECTS.beeScatterGain, { rate: 1.12, jitter: 0.05, pan, critical: true });
           voice.speak(sim, this.picker.pick('gary-thanks', GARY_THANKS), GARY_VOICE.lineGain * 0.9, PRI_LINE, { delay: 0.06, pan });
@@ -510,6 +516,9 @@ export class SfxController {
         this.cue(this.picker.pick('boing', BOINGS), EFFECTS.nimbusBounceGain * 0.65, { rate: rate * 1.08, delay: 0.025, pan });
         if (event.electrified) {
           this.cue('zap', EFFECTS.lightningRodZapGain, { rate: 1.22, delay: 0.02, pan });
+        }
+        if (event.kind === 'gary') {
+          voice.speak(sim, 'garyPowerNimbus', GARY_VOICE.lineGain * 0.9, PRI_LINE, { delay: 0.03, pan });
         }
         break;
       }
@@ -618,6 +627,7 @@ export class SfxController {
         const pan = stereoPan(sim, event.x);
         this.cue('swishHard', EFFECTS.gustGain[1] * 0.95, { rate: event.route === 'express' ? 1.42 : 1.02, pan, critical: true });
         this.cue('hopPlup', EFFECTS.hopGain * 1.1, { rate: event.route === 'express' ? 1.38 : 0.88, delay: 0.04, pan });
+        voice.speak(sim, 'garyTubeWhee', GARY_VOICE.lineGain * 0.92, PRI_LINE, { delay: 0.04, pan });
         break;
       }
       case 'monitorWhistle': {
@@ -678,14 +688,19 @@ export class SfxController {
           case 'auditorIntro':
           case 'auditorBreak':
             this.cue('noticePop', EFFECTS.noticeGain * 0.9, { rate: 0.88, pan });
+            if (event.kind === 'auditorIntro') {
+              voice.speak(sim, 'garyAuditorUhOh', GARY_VOICE.lineGain * 0.92, PRI_LINE, { delay: 0.05, pan });
+            }
             break;
           case 'auditorVoid':
-            this.cue('impactHeavy1', EFFECTS.impactRockGain * 1.0, { rate: 0.82, pan, critical: true });
-            this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 0.85, { rate: 0.92, delay: 0.04, pan });
+            this.cue('impactHeavy1', EFFECTS.impactRockGain * 1.25, { rate: 0.78, pan, critical: true });
+            this.cue('splat', EFFECTS.splatGain * 0.62, { rate: 1.16, delay: 0.015, pan });
+            this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 1.05, { rate: 0.94, delay: 0.045, pan });
             break;
           case 'auditorForm27B':
-            this.cue('obsessAlert', EFFECTS.obsessGain * 0.95, { rate: 0.85, pan, critical: true });
-            this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 0.9, { rate: 1.1, delay: 0.05, pan });
+            this.cue('woodHeavy', EFFECTS.impactRockGain * 0.95, { rate: 0.88, pan, critical: true });
+            this.cue('obsessAlert', EFFECTS.obsessGain * 0.98, { rate: 0.84, delay: 0.02, pan, critical: true });
+            this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 1.05, { rate: 1.12, delay: 0.05, pan });
             break;
           case 'auditorDaze':
             this.cue('dazedSpin', EFFECTS.dazedGain * 1.0, { rate: 1.08, pan, critical: true });
@@ -721,6 +736,29 @@ export class SfxController {
           case 'voidReturn':
             this.cue('bloop', EFFECTS.hopGain * 1.1, { rate: 1.3, pan, critical: true });
             break;
+          case 'finaleStarShower':
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.05, { rate: 1.38, pan, critical: true });
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.9, { rate: 1.62, delay: 0.12, pan });
+            voice.speak(sim, 'garyFinaleStars', GARY_VOICE.deathGain * 0.9, PRI_MAJOR, { delay: 0.08, pan });
+            break;
+          case 'finaleCaseClosed':
+            this.cue('impactHeavy1', EFFECTS.impactRockGain * 1.05, { rate: 0.86, pan, critical: true });
+            this.cue('woodHeavy', EFFECTS.impactRockGain * 0.75, { rate: 1.08, delay: 0.02, pan });
+            this.cue('shrineChime', EFFECTS.shrineGain * 1.05, { rate: 1.24, delay: 0.07, pan, critical: true });
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.95, { rate: 1.44, delay: 0.13, pan });
+            break;
+          case 'finaleMoonSweat':
+            this.cue('springBoing', EFFECTS.nimbusBounceGain * 0.85, { rate: 1.28, pan, critical: true });
+            this.cue('bloop', EFFECTS.hopGain * 1.25, { rate: 1.38, delay: 0.06, pan });
+            this.cue('bubbleMed', EFFECTS.bubbleGain * 1.45, { rate: 1.24, delay: 0.12, pan });
+            voice.speak(sim, 'garyFinaleMoon', GARY_VOICE.deathGain * 0.9, PRI_MAJOR, { delay: 0.08, pan });
+            break;
+          case 'finaleMoonRise':
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.1, { rate: 1.12, pan, critical: true });
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.95, { rate: 1.48, delay: 0.16, pan });
+            this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.9, { rate: 1.76, delay: 0.34, pan });
+            voice.speak(sim, 'garyFinaleNext', GARY_VOICE.deathGain * 0.92, PRI_MAJOR, { delay: 0.12, pan });
+            break;
         }
         break;
       }
@@ -753,6 +791,9 @@ export class SfxController {
           critical: true,
         });
         this.cue('hopPlup', EFFECTS.hopGain * 0.85, { rate: 1.22, delay: 0.02, pan });
+        if (event.kind === 'gary') {
+          voice.speak(sim, 'garyPowerTether', GARY_VOICE.lineGain * 0.9, PRI_LINE, { delay: 0.03, pan });
+        }
         break;
       }
       case 'tetherRelease': {
@@ -808,6 +849,7 @@ export class SfxController {
         const pan = stereoPan(sim, event.x);
         this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 0.95, { rate: 1.52, jitter: 0.03, pan, critical: true });
         this.cue('noticePop', EFFECTS.noticeGain * 0.78, { rate: 0.82, delay: 0.02, pan });
+        voice.speak(sim, 'garyPowerChrono', GARY_VOICE.lineGain * 0.88, PRI_LINE, { delay: 0.04, pan });
         break;
       }
       case 'chronoPop': {
@@ -1092,7 +1134,7 @@ export class SfxController {
         if (event.fast) {
           voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain, PRI_LINE);
         } else {
-          voice.speak(sim, 'garyDazed', GARY_VOICE.gruntGain, PRI_GRUNT);
+          voice.speak(sim, this.picker.pick('gary-dazed', GARY_DAZED), GARY_VOICE.gruntGain, PRI_GRUNT);
         }
         break;
       case 'hop':
@@ -1120,36 +1162,70 @@ export class SfxController {
       voice.speak(sim, 'garyObsessBear', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'goat') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.06, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+      voice.speak(sim, 'garyObsessGoat', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'beehive') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.12, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
-    } else if (kind === 'boulder' || kind === 'snowball') {
-      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: kind === 'snowball' ? 1.14 : 1.05, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessBeehive', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'boulder') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.05, jitter: 0.04 });
       voice.speak(sim, 'garyObsessBoulder', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
-    } else if (kind === 'geyser' || kind === 'lava') {
-      this.cue('obsessBubble', EFFECTS.obsessGain * 0.9, { rate: kind === 'lava' ? 0.92 : 1.12, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'snowball') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.14, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessSnowball', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'snowballPatch') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.18, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessSnowpatch', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'avalanche') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 0.94, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessAvalanche', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'fallingTree') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.02, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessTree', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'geyser') {
+      this.cue('obsessBubble', EFFECTS.obsessGain * 0.9, { rate: 1.12, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessGeyser', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'lava') {
+      this.cue('obsessBubble', EFFECTS.obsessGain * 0.9, { rate: 0.92, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessLava', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'chomper') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.16, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
-    } else if (kind === 'lavaBomb' || kind === 'sunPendulum') {
+      voice.speak(sim, 'garyObsessChomper', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'lavaBomb') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.12, jitter: 0.04 });
-      voice.speak(sim, 'garyObsessBoulder', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+      voice.speak(sim, 'garyObsessLavaBomb', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'sunPendulum') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.1, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessPendulum', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'solarPrism') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.24, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+      voice.speak(sim, 'garyObsessPrism', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'quicksand') {
       this.cue('obsessBubble', EFFECTS.obsessGain * 0.88, { rate: 0.86, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+      voice.speak(sim, 'garyObsessQuicksand', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'dustDevil') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.14, jitter: 0.04 });
-      voice.speak(sim, 'garyOoh', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+      voice.speak(sim, 'garyObsessDustDevil', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else if (kind === 'storm') {
       this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.1, jitter: 0.04 });
       voice.speak(sim, 'garyObsessStorm', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'rubberStamp') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 0.96, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessStamp', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'soulTube') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.22, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessTube', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'hallMonitor') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.18, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessMonitor', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'starlightDome') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.32, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessDome', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
+    } else if (kind === 'sunFlare') {
+      this.cue('obsessAlert', EFFECTS.obsessGain * 0.85, { rate: 1.26, jitter: 0.04 });
+      voice.speak(sim, 'garyObsessFlare', GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     } else {
       this.cue('obsessAlert', EFFECTS.obsessGain, { rate: 1.0, jitter: 0.04 });
+      voice.speak(sim, this.picker.pick('gary-ooh', GARY_OOH), GARY_VOICE.lineGain, PRI_LINE, { delay: 0.05 });
     }
   }
 
@@ -1175,7 +1251,7 @@ export class SfxController {
       case 'snowballed':
         this.cue('impactSoft', EFFECTS.flattenImpactGain * 0.92, { rate: 0.88, pan, critical: true });
         this.cue('poof', EFFECTS.poofGain * 1.1, { rate: 0.86, delay: 0.04, pan });
-        voice.speak(sim, 'garyDeathFlat', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
+        voice.speak(sim, 'garyDeathSnowballed', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
         break;
       case 'flattened':
       case 'smitten':
@@ -1192,7 +1268,7 @@ export class SfxController {
       case 'stung':
         this.cue(this.picker.pick('boing', BOINGS), EFFECTS.stungDeathGain, { rate: 1.24, jitter: 0.06, pan, critical: true });
         this.cue('poof', EFFECTS.poofGain * 0.7, { rate: 1.12, delay: 0.06, pan });
-        voice.speak(sim, this.picker.pick('gary-ow', GARY_OW), GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        voice.speak(sim, 'garyDeathStung', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'toasted':
         this.cue('splash', EFFECTS.splashGain * 1.05, {
@@ -1202,45 +1278,45 @@ export class SfxController {
           filter: { type: 'highpass', frequency: 1000 },
         });
         this.cue('poof', EFFECTS.poofGain * 0.95, { rate: 0.9, delay: 0.05, pan });
-        voice.speak(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        voice.speak(sim, 'garyDeathToasted', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'chomped':
         this.cue(this.picker.pick('punch', PUNCH_HEAVY), EFFECTS.maulWhackGain, { rate: 1.08, pan, critical: true });
         this.cue(this.picker.pick('boing', BOINGS), EFFECTS.spikeBoingGain, { rate: 1.15, delay: 0.05, pan });
-        voice.speak(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.04, pan });
+        voice.speak(sim, 'garyDeathChomped', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.04, pan });
         break;
       case 'quicksunk':
         this.cue('drownGurgle', EFFECTS.drownDeathGain * 0.92, { rate: 0.78, pan, critical: true });
         this.cue('bubbleLarge', EFFECTS.bubbleGain * 1.25, { rate: 0.68, delay: 0.08, pan });
-        voice.speak(sim, 'garyDeathDrown', GARY_VOICE.deathGain * 0.9, PRI_MAJOR, { pan });
+        voice.speak(sim, 'garyDeathQuicksunk', GARY_VOICE.deathGain * 0.9, PRI_MAJOR, { pan });
         break;
       case 'scorched':
         this.cue('zap', EFFECTS.zapDeathGain * 0.95, { rate: 1.18, pan, critical: true });
         this.cue('poof', EFFECTS.poofGain * 0.9, { rate: 1.05, delay: 0.06, pan });
-        voice.speak(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        voice.speak(sim, 'garyDeathScorched', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'gonged':
         this.cue(this.picker.pick('spike', SPIKE_HITS), EFFECTS.spikeHitGain * 1.15, { rate: 0.62, pan, critical: true });
         this.cue('impactHeavy1', EFFECTS.flattenImpactGain * 0.95, { rate: 0.85, pan });
         this.cue(this.picker.pick('boing', BOINGS), EFFECTS.spikeBoingGain * 0.9, { rate: 0.78, delay: 0.06, pan });
-        voice.speak(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.05, pan });
+        voice.speak(sim, 'garyDeathGonged', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.05, pan });
         break;
       case 'stamped':
         this.cue('impactHeavy1', EFFECTS.flattenImpactGain * 1.1, { rate: 0.8, pan, critical: true });
         this.cue('deflate', EFFECTS.flattenDeflateGain, { rate: 0.96, delay: 0.04, pan });
-        voice.speak(sim, 'garyDeathFlat', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
+        voice.speak(sim, 'garyDeathStamped', GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.03, pan });
         this.pancakePopAt = sim.now + RAGDOLL.pancakeMs;
         break;
       case 'flared':
         this.cue('zap', EFFECTS.zapDeathGain * 0.98, { rate: 1.24, pan, critical: true });
         this.cue('poof', EFFECTS.poofGain * 0.9, { rate: 1.12, delay: 0.05, pan });
-        voice.speak(sim, 'garyDeathZapped', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        voice.speak(sim, 'garyDeathScorched', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'returned':
         this.cue('bloop', EFFECTS.hopGain * 1.15, { rate: 1.35, pan, critical: true });
         this.cue('deflate', EFFECTS.flattenDeflateGain * 0.95, { rate: 0.72, delay: 0.08, pan });
         this.cue('poof', EFFECTS.poofGain * 0.75, { rate: 0.65, delay: 0.34, pan });
-        voice.speak(sim, 'garyDeathFlung', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
+        voice.speak(sim, 'garyDeathReturned', GARY_VOICE.deathGain, PRI_MAJOR, { pan });
         break;
       case 'flung':
         this.cue('splat', EFFECTS.splatGain, { jitter: 0.06, pan, critical: true });

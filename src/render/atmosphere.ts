@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { LevelVisualTheme } from '../sim/level';
-import { getTheme, THEMES, type AtmoStop } from './themes';
+import type { CustomLookDef, LevelVisualTheme } from '../sim/level';
+import { resolveTheme, THEMES, type AtmoStop } from './themes';
 
 // The climb is also a day: crisp morning at base camp, bright afternoon around the chasm, golden hour on the
 // last boulder slope and a blazing sunset on the summit ridge. Everything here is keyed on the camera's sim x
@@ -34,6 +34,20 @@ function buildStopColors(stops: readonly AtmoStop[]) {
 const STOP_COLORS_BY_THEME = Object.fromEntries(
   (Object.keys(THEMES) as LevelVisualTheme[]).map((id) => [id, buildStopColors(THEMES[id].atmosphereStops)]),
 ) as Record<LevelVisualTheme, Record<ColorKey, THREE.Color>[]>;
+
+const STOP_COLORS_BY_REF = new WeakMap<readonly AtmoStop[], Record<ColorKey, THREE.Color>[]>();
+for (const id of Object.keys(THEMES) as LevelVisualTheme[]) {
+  STOP_COLORS_BY_REF.set(THEMES[id].atmosphereStops, STOP_COLORS_BY_THEME[id]);
+}
+
+function stopColorsFor(stops: readonly AtmoStop[]): Record<ColorKey, THREE.Color>[] {
+  let colors = STOP_COLORS_BY_REF.get(stops);
+  if (!colors) {
+    colors = buildStopColors(stops);
+    STOP_COLORS_BY_REF.set(stops, colors);
+  }
+  return colors;
+}
 
 function buildPalette(hexes: Record<ColorKey, number>) {
   const out = {} as Record<ColorKey, THREE.Color>;
@@ -107,32 +121,42 @@ export class Atmosphere {
   private tmp = new THREE.Vector3();
   private stops: readonly AtmoStop[];
   private stopColors: Record<ColorKey, THREE.Color>[];
+  private fixedTimeOfDay: number | undefined;
 
   constructor(
     private summitX: number,
     private startX = 0,
     theme: LevelVisualTheme = 'sunny',
+    themeOverrides?: CustomLookDef,
   ) {
-    const profile = getTheme(theme);
+    const profile = resolveTheme(theme, themeOverrides);
     this.stops = profile.atmosphereStops;
-    this.stopColors = STOP_COLORS_BY_THEME[profile.id];
+    this.stopColors = stopColorsFor(profile.atmosphereStops);
+    this.fixedTimeOfDay =
+      typeof themeOverrides?.fixedTimeOfDay === 'number' && Number.isFinite(themeOverrides.fixedTimeOfDay)
+        ? THREE.MathUtils.clamp(themeOverrides.fixedTimeOfDay, 0, 1)
+        : undefined;
     this.sample(startX);
   }
 
   /** Update the horizontal climb span and visual theme when switching mountains. */
-  setRange(startX: number, summitX: number, theme: LevelVisualTheme = 'sunny') {
+  setRange(startX: number, summitX: number, theme: LevelVisualTheme = 'sunny', themeOverrides?: CustomLookDef) {
     this.startX = startX;
     this.summitX = summitX;
-    const profile = getTheme(theme);
+    const profile = resolveTheme(theme, themeOverrides);
     this.stops = profile.atmosphereStops;
-    this.stopColors = STOP_COLORS_BY_THEME[profile.id];
+    this.stopColors = stopColorsFor(profile.atmosphereStops);
+    this.fixedTimeOfDay =
+      typeof themeOverrides?.fixedTimeOfDay === 'number' && Number.isFinite(themeOverrides.fixedTimeOfDay)
+        ? THREE.MathUtils.clamp(themeOverrides.fixedTimeOfDay, 0, 1)
+        : undefined;
     this.sample(startX);
   }
 
   /** Set everything for a camera at sim x. `sprintSunset` is undefined in Casual Stroll, 0..1 in Sunset Sprint. */
   sample(x: number, sprintSunset?: number): this {
     const span = Math.max(1, this.summitX - this.startX);
-    const p = (x - this.startX) / span;
+    const p = this.fixedTimeOfDay !== undefined ? this.fixedTimeOfDay : (x - this.startX) / span;
     const stops = this.stops;
     let i = 0;
     while (i < stops.length - 2 && p > stops[i + 1].p) i++;

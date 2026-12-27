@@ -1,5 +1,8 @@
 import { GameAudio } from './audio/game-audio';
-import { LEVELS, resolveLevelId, type GameMode } from './sim/level';
+import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from './sim/level';
+import type { CustomLevelDoc } from './sim/custom-level';
+import type { LevelEditorController } from './editor/editor';
+import type { CustomCourseBanner } from './editor/custom-banner';
 import { ALL_POWERS, normalizeLoadout, type PowerKind } from './sim/powers';
 import {
   CITATIONS,
@@ -24,6 +27,7 @@ import { setScreenShake } from './render/fx';
 import { TitleScene } from './render/title-scene';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
+import { EndingCutscene, type EndingCutsceneData } from './ui/ending-cutscene';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
 import { RequisitionModal } from './ui/requisition';
@@ -65,7 +69,17 @@ const requestedSeed =
   requestedSeedRaw !== null && requestedSeedRaw.trim() !== '' && Number.isFinite(Number(requestedSeedRaw))
     ? Number(requestedSeedRaw)
     : undefined;
-const skipTitle = params.has('at') || params.has('level') || params.has('mode') || tuning || (debugRequested && !params.has('title'));
+const editorRequested = params.has('editor');
+const endingRequested = params.has('ending');
+const customParam = params.get('custom');
+const skipTitleBase =
+  params.has('at') ||
+  params.has('level') ||
+  params.has('mode') ||
+  tuning ||
+  editorRequested ||
+  endingRequested ||
+  (debugRequested && !params.has('title'));
 
 const container = document.getElementById('game')!;
 const BOOT_LINES = [
@@ -172,9 +186,16 @@ async function boot() {
     setBootBar(BOOT_BAR_START + ((100 - BOOT_BAR_START) * (assetLoaded + fontLoaded)) / total);
   };
 
-  // Tune/debug code (and their CSS) is only downloaded when requested.
+  // Tune/debug/custom-level code (and their CSS) is only downloaded when requested.
   const tunePromise = tuning ? import('./ui/tune') : Promise.resolve(undefined);
   const debugPromise = debugRequested ? import('./ui/debug-tools') : Promise.resolve(undefined);
+  const customModsPromise = customParam
+    ? Promise.all([
+        import('./sim/custom-codec'),
+        import('./sim/custom-level'),
+        import('./editor/custom-banner'),
+      ])
+    : Promise.resolve(undefined);
   await Promise.all([
     preloadAssets((loaded, total) => {
       assetLoaded = loaded;
@@ -187,8 +208,24 @@ async function boot() {
       syncBootProgress();
     }),
   ]);
-  const [tune, debugModule] = await Promise.all([tunePromise, debugPromise]);
+  const [tune, debugModule, customMods] = await Promise.all([tunePromise, debugPromise, customModsPromise]);
   tune?.applySavedTuning(); // before the first Sim, so saved sizes apply too
+
+  let activeCustomDoc: CustomLevelDoc | null = null;
+  let customLevelDef: LevelDef | null = null;
+  let customBanner: CustomCourseBanner | null = null;
+  let customDecodeError: string | null = null;
+  if (customParam && customMods) {
+    const [codecMod, customLevelMod] = customMods;
+    const decoded = codecMod.decodeCustomLevel(codecMod.extractCustomParam(customParam));
+    if (decoded.ok) {
+      activeCustomDoc = decoded.doc;
+      customLevelDef = customLevelMod.compileCustomLevel(decoded.doc);
+    } else {
+      customDecodeError = decoded.error;
+    }
+  }
+  const skipTitle = skipTitleBase || Boolean(customLevelDef);
   setBootBar(100);
 
   const reduce = matchMedia('(prefers-reduced-motion: reduce)');
@@ -225,30 +262,52 @@ async function boot() {
     : undefined;
   const canRecordClean =
     !startX && !tuning && !debugRequested && !invincibleParam && !infFaithParam && requestedSeed === undefined;
-  let recordEligible = canRecordClean;
-  // Waivers and Practice Sprint still earn non-medal Citations; only dev/cheat runs are excluded.
+  let recordEligible = canRecordClean && !customLevelDef && !editorRequested;
+  // Waivers and Practice Sprint still earn non-medal Citations; only dev/cheat/custom runs are excluded.
   let careerEligible = recordEligible;
   let debugTimeScale: TimeScale = 1;
   let debugFrozen = false;
   let debugTools: DebugTools | undefined;
   let debugLoading = false;
   let tunePanel: TunePanel | undefined;
+  let editor: LevelEditorController | null = null;
+  let editorLoading = false;
+
+  function clearCustomCourse() {
+    activeCustomDoc = null;
+    customLevelDef = null;
+    customBanner?.destroy();
+    customBanner = null;
+  }
+
+  function closeEditorIfOpen() {
+    if (!editor) return;
+    editor.destroy();
+    editor = null;
+    if (import.meta.env.DEV) {
+      (window as unknown as { __editor?: unknown }).__editor = null;
+    }
+  }
 
   function requisitionPoolForCareer(): readonly PowerKind[] {
     // Mt. Audacity is the all-powers finale (unlocked after Case #005); also keep all 6 powers available on direct ?level=mt-audacity playtests.
-    if (levelId === 'mt-audacity') return [...ALL_POWERS];
+    if (customLevelDef || levelId === 'mt-audacity') return [...ALL_POWERS];
     return ALL_POWERS.filter((p) => p === 'gust' || career.isPowerUnlocked(p));
   }
 
   function makeSim() {
+    const allowedPool = customLevelDef?.rules?.allowedPowers;
+    const customModifiers: Modifiers = customLevelDef?.rules?.ironGary ? { ironGary: true } : {};
     const next = new Sim({
-      levelId,
+      ...(customLevelDef ? { level: customLevelDef } : { levelId }),
       startX: climbStart,
-      seed: requestedSeed,
-      modifiers,
-      mode,
-      loadout,
-      requisitionPool: requisitionPoolForCareer(),
+      seed: customLevelDef ? (activeCustomDoc?.seed ?? requestedSeed) : requestedSeed,
+      modifiers: customLevelDef ? customModifiers : modifiers,
+      mode: customLevelDef ? 'casual' : mode,
+      loadout: customLevelDef
+        ? (activeCustomDoc?.lockedLoadout ? customLevelDef.defaultLoadout : (loadout ?? customLevelDef.defaultLoadout))
+        : loadout,
+      requisitionPool: allowedPool && allowedPool.length > 0 ? [...allowedPool] : requisitionPoolForCareer(),
     });
     if (invincibleParam) next.debug.invincible = true;
     if (infFaithParam) next.debug.infiniteFaith = true;
@@ -257,12 +316,12 @@ async function boot() {
   }
 
   function freshEligible() {
-    return canRecordClean && !debugTools?.tainted;
+    return canRecordClean && !debugTools?.tainted && !customLevelDef && !editor;
   }
 
   let sim = makeSim();
   const renderer = new Renderer(container, sim, {
-    deferWorld: !skipTitle,
+    deferWorld: !skipTitle || editorRequested,
     onBirdFlush: (x) => audio.birdFlutter(x),
   });
   renderer.setGarySkin(activeClimbSkin, activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined);
@@ -290,7 +349,21 @@ async function boot() {
     input.reset(sim);
     requisition?.show(desk.label, sim.loadout, sim.requisitionPool);
   }
-  const hud = new Hud(container, () => audio.menu.play('stamp'), openRequisitionDesk);
+  function skipAudacityFinale() {
+    if (summitAt === null || pause.paused || pause.onTitleScreen || pause.isLoading || restartWipe.covering || endingCutscene.isOpen) {
+      return;
+    }
+    summitAt = null;
+    skipSummitSummary = true;
+    skipped3DFinale = true;
+  }
+  const hud = new Hud(container, () => audio.menu.play('stamp'), openRequisitionDesk, skipAudacityFinale);
+  const endingCutscene = new EndingCutscene(container, {
+    isReducedMotion: reducedMotion,
+    onStartMusic: () => audio.playEndingCutsceneMusic(),
+    onStopMusic: () => audio.stopEndingCutsceneMusic(),
+    onCue: (cue) => audio.playCutsceneCue(cue),
+  });
   requisition = new RequisitionModal(container, {
     onApply: (nextLoadout) => {
       sim.requisition(nextLoadout);
@@ -324,6 +397,8 @@ async function boot() {
   let summitAt: number | null = null;
   /** Set when the player skips the summit victory lap with Space/Enter so the next rAF paints before Polaroid capture. */
   let skipSummitSummary = false;
+  /** Tracks whether the player explicitly skipped the 3D finale (used for fast-skip in Sprint mode). */
+  let skipped3DFinale = false;
   /** Brief apex hitstop freeze-frame (ms) on Cosmic Dunk / 3x Super-Boop (never affects frozen Sprint time). */
   let summitHitstopMs = 0;
   /** Brief Casual-only theatrical hitstop & eased slow-mo triggered by Mt. Wipeout resortBeat cues. */
@@ -410,9 +485,59 @@ async function boot() {
     }, 1400);
   }
 
+  function buildEndingCutsceneData(isPreview = false): EndingCutsceneData {
+    const careerState = career.value;
+    const sprintBests = pause.getAllSprintBests();
+    const rank = career.getRank(sprintBests);
+    const runShrines = sim.shrines.length;
+    const totalShrines = Math.max(careerState.totalShrines, runShrines);
+    const totalSaves = Math.max(
+      careerState.totalClutchSaves + careerState.totalSynergies + careerState.totalAlleyOops,
+      clutchSavesThisClimb + synergiesThisClimb,
+    );
+    const clearedSet = new Set(careerState.mountainsCleared);
+    if (sim.won && !isPreview) clearedSet.add(sim.level.id);
+    return {
+      skinId: activeClimbSkin,
+      mountainsCleared: isPreview ? Math.max(clearedSet.size, LEVELS.length) : clearedSet.size,
+      totalMountains: LEVELS.length,
+      runShrines,
+      totalShrines,
+      runDeaths: sim.deaths,
+      totalDeaths: Math.max(careerState.totalDeaths, sim.deaths),
+      totalSaves,
+      climbTimeMs: Math.round(sim.wonAt ?? sim.runTimeMs ?? (isPreview ? 0 : sim.now)),
+      loadout: sim.loadout,
+      rankTitle: rank.title,
+      rankNumber: rank.rank,
+      mode: sim.mode,
+      isPreview,
+    };
+  }
+
+  function playEndingCutscene(opts?: { onDone?: () => void; scene?: number; isPreview?: boolean }) {
+    hud.setCinemascope(false);
+    pause.setCutsceneActive(true);
+    input.paused = true;
+    input.reset(sim);
+    endingCutscene.play(
+      buildEndingCutsceneData(Boolean(opts?.isPreview)),
+      () => {
+        pause.setCutsceneActive(false);
+        last = performance.now();
+        opts?.onDone?.();
+        input.paused = pause.paused || restartWipe.covering || Boolean(requisition?.open);
+      },
+      opts?.scene ?? 0,
+    );
+  }
+
   function resetClimb(keepTutorialDismissed = false) {
+    endingCutscene.destroy();
+    pause.setCutsceneActive(false);
     summitAt = null;
     skipSummitSummary = false;
+    skipped3DFinale = false;
     summitHitstopMs = 0;
     climbUnlocked = [];
     synergiesThisClimb = 0;
@@ -428,6 +553,8 @@ async function boot() {
   }
 
   function setLevel(nextId: string) {
+    closeEditorIfOpen();
+    clearCustomCourse();
     restartWipe.cancel();
     input.paused = pause.paused;
     levelId = resolveLevelId(nextId);
@@ -473,6 +600,8 @@ async function boot() {
   }
 
   function setDebugRun(nextLevelId: string, nextMode: GameMode, official: boolean) {
+    closeEditorIfOpen();
+    clearCustomCourse();
     restartWipe.cancel();
     input.paused = pause.paused;
     clearTitleQuip();
@@ -494,20 +623,149 @@ async function boot() {
   }
 
   const input = new Input(renderer, () => sim, () => {
+    if (editor?.isEditing) return;
+    if (editor?.isPlaytesting) {
+      editor.restartPlaytest();
+      return;
+    }
     if (pause.canRestart) triggerRestart({ cue: 'paper' });
   });
   input.reset(sim);
   if (tune) tunePanel = new tune.TunePanel(container, restart);
 
+  async function openEditor(initialDoc?: CustomLevelDoc) {
+    if (editor) {
+      if (initialDoc) editor.loadDoc(initialDoc);
+      return;
+    }
+    if (editorLoading) return;
+    editorLoading = true;
+    try {
+      const { LevelEditorController } = await import('./editor/editor');
+      endingCutscene.destroy();
+      pause.setCutsceneActive(false);
+      hud.setCinemascope(false);
+      restartWipe.cancel();
+      clearTitleQuip();
+      disposeTitle();
+      clearCustomCourse();
+      summitAt = null;
+      skipSummitSummary = false;
+      summitHitstopMs = 0;
+      beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
+      recordEligible = false;
+      careerEligible = false;
+      pause.setEditorActive(true);
+      input.reset();
+      input.paused = true;
+      audio.setMode('menu');
+      editor = new LevelEditorController(
+        {
+          container,
+          renderer,
+          setPreviewSim: (previewSim) => {
+            sim = previewSim;
+            renderer.setSim(previewSim);
+            debugTools?.bindSim(previewSim);
+          },
+          startPlaytest: ({ level, startX: testStartX, verify }) => {
+            summitAt = null;
+            skipSummitSummary = false;
+            summitHitstopMs = 0;
+            beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
+            acc = 0;
+            last = performance.now();
+            recordEligible = false;
+            careerEligible = false;
+            if (verify) {
+              debugTimeScale = 1;
+              debugFrozen = false;
+            }
+            const testSim = new Sim({
+              level,
+              startX: testStartX,
+              seed: level.sprint?.seed ?? 1337,
+              modifiers: level.rules?.ironGary ? { ironGary: true } : {},
+              mode: 'casual',
+              loadout: level.defaultLoadout,
+              requisitionPool: level.rules?.allowedPowers && level.rules.allowedPowers.length > 0
+                ? [...level.rules.allowedPowers]
+                : [...ALL_POWERS],
+            });
+            if (!verify) {
+              if (invincibleParam) testSim.debug.invincible = true;
+              if (infFaithParam) testSim.debug.infiniteFaith = true;
+            } else {
+              testSim.debug.invincible = false;
+              testSim.debug.infiniteFaith = false;
+              testSim.debug.ignoreLures = false;
+            }
+            sim = testSim;
+            renderer.setSim(sim);
+            debugTools?.bindSim(sim);
+            resetHud(true);
+            input.reset(sim);
+            pause.setEditorActive(false);
+            pause.resume(true);
+            input.paused = false;
+            audio.setMode('climb');
+          },
+          stopPlaytest: (previewSim) => {
+            summitAt = null;
+            skipSummitSummary = false;
+            summitHitstopMs = 0;
+            beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
+            acc = 0;
+            sim = previewSim;
+            renderer.setSim(previewSim);
+            debugTools?.bindSim(previewSim);
+            pause.setEditorActive(true);
+            input.reset();
+            input.paused = true;
+            audio.setMode('menu');
+          },
+          onExit: () => {
+            editor = null;
+            if (import.meta.env.DEV) {
+              (window as unknown as { __editor?: unknown }).__editor = null;
+            }
+            pause.returnToTitle();
+          },
+          onCue: (cue) => audio.menu.play(cue),
+        },
+        initialDoc,
+      );
+      if (import.meta.env.DEV) {
+        (window as unknown as { __editor?: unknown }).__editor = editor;
+      }
+    } catch (err) {
+      console.error('Failed to open Field Architect:', err);
+      pause.setEditorActive(false);
+    } finally {
+      editorLoading = false;
+    }
+  }
+
   const pause = new Pause(container, () => sim, settings, {
     onCue: cue => audio.menu.play(cue),
     onChange: (paused, audioMode) => {
+      if (editor?.isEditing) {
+        input.paused = true;
+        return;
+      }
       input.paused = paused || restartWipe.covering;
       if (paused) input.reset(); // drop a half-finished gust drag
       audio.setMode(audioMode);
     },
     tuning,
-    onRestart: () => triggerRestart({ cue: 'start' }),
+    onRestart: () => {
+      if (editor?.isPlaytesting) {
+        pause.resume(true);
+        editor.restartPlaytest();
+        return;
+      }
+      triggerRestart({ cue: 'start' });
+    },
     onSwitchOfficial: () => {
       mode = 'sprint';
       modifiers = { ironGary: true };
@@ -516,7 +774,16 @@ async function boot() {
       triggerRestart({ cue: 'start' });
     },
     onNextLevel: setLevel,
+    onReplayEnding: () => {
+      playEndingCutscene();
+    },
+    onOpenEditor: () => {
+      const remixDoc = activeCustomDoc ?? undefined;
+      void openEditor(remixDoc);
+    },
     onPrepareLevel: async (selected, chosenLevelId, onProgress, selectedMode, selectedLoadout, isCancelled) => {
+      closeEditorIfOpen();
+      clearCustomCourse();
       restartWipe.cancel();
       input.paused = pause.paused;
       clearTitleQuip();
@@ -574,6 +841,10 @@ async function boot() {
       last = performance.now();
     },
     onTitle: () => {
+      endingCutscene.destroy();
+      pause.setCutsceneActive(false);
+      closeEditorIfOpen();
+      clearCustomCourse();
       restartWipe.cancel();
       input.paused = pause.paused;
       clearTitleQuip();
@@ -719,6 +990,7 @@ async function boot() {
       }
       if (
         summitAt !== null &&
+        !endingCutscene.isOpen &&
         !pause.paused &&
         !pause.onTitleScreen &&
         !pause.isLoading &&
@@ -726,12 +998,33 @@ async function boot() {
         (event.code === 'Space' || event.code === 'Enter')
       ) {
         event.preventDefault();
-        summitAt = null;
-        skipSummitSummary = true;
+        event.stopImmediatePropagation();
+        skipAudacityFinale();
       }
     },
     true,
   );
+
+  // Clicking during Mt. Audacity's 3D Porch Finale skips smoothly to the illustrated Ending Cutscene (after a brief grace beat).
+  container.addEventListener('click', (event) => {
+    if (
+      summitAt === null ||
+      !sim.won ||
+      !sim.audacity ||
+      endingCutscene.isOpen ||
+      pause.paused ||
+      pause.onTitleScreen ||
+      pause.isLoading ||
+      restartWipe.covering
+    ) {
+      return;
+    }
+    const target = event.target as HTMLElement | null;
+    if (target?.closest('button, a, input, select, textarea, .debug-drawer, .tune-panel')) return;
+    if (sim.now - summitAt >= 450) {
+      skipAudacityFinale();
+    }
+  });
 
   /** Load the saved PB ghost (if enabled) and HUD split reference for the active climb. */
   function syncSprintAssist() {
@@ -758,6 +1051,7 @@ async function boot() {
       taint: () => {
         recordEligible = false;
         careerEligible = false;
+        editor?.markVerifyTainted();
       },
       isKeybindCapturing: () => pause.capturingKeybind,
       canDrawOverlay: () => !pause.onTitleScreen && !pause.isLoading,
@@ -1007,7 +1301,13 @@ async function boot() {
     }
     // Keep the death animation, then give Iron Gary a clean clock, world and review. Reset before replaying
     // events so setSim's fx.clear() doesn't immediately wipe the corpse-poof and resurrection-beam VFX.
-    if (modifiers.ironGary && events.some((event) => event.type === 'respawn')) resetClimb();
+    if ((modifiers.ironGary || sim.modifiers.ironGary) && events.some((event) => event.type === 'respawn')) {
+      if (editor?.isPlaytesting) {
+        editor.restartPlaytest();
+        return;
+      }
+      resetClimb();
+    }
     renderer.onEvents(events);
     hud.onEvents(events, sim.now, sim);
     audio.update(sim, events);
@@ -1034,6 +1334,10 @@ async function boot() {
       }
     }
     if (events.some((event) => event.type === 'win')) {
+      if (editor?.isPlaytesting) {
+        editor.onSimEvents(events, sim);
+        return;
+      }
       // Official Sprint medals must be persisted before Sprint prestige Citations read the records.
       pause.recordClimb(recordEligible);
       let winUnlocked: CitationId[] = [];
@@ -1137,6 +1441,20 @@ async function boot() {
   function frame(t: number) {
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
+    if (editor?.isEditing) {
+      if (title) disposeTitle();
+      titleFrame = -Infinity;
+      renderer.render(dt, input, true, 1);
+      editor.frame();
+      debugTools?.frame();
+      requestAnimationFrame(frame);
+      return;
+    }
+    if (endingCutscene.isOpen) {
+      debugTools?.frame();
+      requestAnimationFrame(frame);
+      return;
+    }
     let review = false;
     const blocked = pause.paused || restartWipe.covering || Boolean(requisition?.open);
     if (!blocked) {
@@ -1170,11 +1488,39 @@ async function boot() {
       titleFrame = -Infinity;
       renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
       hud.update(sim, renderer, input);
-      if (review) pause.showSummary(renderer.canvas, renderer.garyHeadScreen());
+      if (review) {
+        const isAudacityFinale = sim.level.id === 'mt-audacity' && !editor?.isPlaytesting;
+        const fastSprintSkip = skipped3DFinale && sim.mode === 'sprint';
+        skipped3DFinale = false;
+        if (isAudacityFinale && !fastSprintSkip) {
+          pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen());
+          playEndingCutscene({ onDone: () => pause.openSummary() });
+        } else {
+          hud.setCinemascope(false);
+          pause.showSummary(renderer.canvas, renderer.garyHeadScreen());
+        }
+      }
     }
     debugTools?.frame();
     requestAnimationFrame(frame);
   }
+  if (editorRequested) {
+    await openEditor(activeCustomDoc ?? undefined);
+  } else if (activeCustomDoc && customMods) {
+    const [, , bannerMod] = customMods;
+    const docForBanner = activeCustomDoc;
+    customBanner = new bannerMod.CustomCourseBanner({
+      container,
+      doc: docForBanner,
+      onOpenInArchitect: () => {
+        void openEditor(docForBanner);
+      },
+    });
+  } else if (customDecodeError && customMods) {
+    const [, , bannerMod] = customMods;
+    bannerMod.showCustomDecodeError(container, customDecodeError);
+  }
+
   last = performance.now();
   requestAnimationFrame(frame);
 
@@ -1184,6 +1530,10 @@ async function boot() {
   });
   dismissBootScreen(bootScreen, reducedMotion());
 
+  if (endingRequested && !editorRequested) {
+    playEndingCutscene({ isPreview: true });
+  }
+
   // Handle for automated playtests and debugging from the console.
   (window as unknown as { __game: unknown }).__game = {
     get sim() {
@@ -1192,6 +1542,12 @@ async function boot() {
     get debug() {
       return debugTools;
     },
+    get editor() {
+      return editor;
+    },
+    endingCutscene,
+    playEndingCutscene,
+    openEditor,
     renderer,
     pause,
     settings,

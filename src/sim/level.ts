@@ -6,6 +6,37 @@ import { MT_SIZZLE_LEVEL } from './levels/mt-sizzle';
 import { MT_WIPEOUT_LEVEL } from './levels/resort';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
 import type { PowerKind } from './powers';
+import type {
+  CustomBackdropKind,
+  CustomCampKind,
+  CustomColorKey,
+  CustomColorPalette,
+  CustomFoliageStyle,
+  CustomLookDef,
+  CustomMusicTrack,
+  CustomSkyFx,
+  CustomSummitCrownKind,
+  CustomSummitSpectacleKind,
+  CustomTerrainStyle,
+  CustomWeatherKind,
+  LevelVisualTheme,
+} from './custom-theme-contract';
+
+export type {
+  CustomBackdropKind,
+  CustomCampKind,
+  CustomColorKey,
+  CustomColorPalette,
+  CustomFoliageStyle,
+  CustomLookDef,
+  CustomMusicTrack,
+  CustomSkyFx,
+  CustomSummitCrownKind,
+  CustomSummitSpectacleKind,
+  CustomTerrainStyle,
+  CustomWeatherKind,
+  LevelVisualTheme,
+};
 
 export interface Pt {
   x: number;
@@ -17,12 +48,16 @@ export interface PondDef {
   x2: number;
   surfaceY: number;
   bottomY: number;
+  lureText?: string;
 }
 
 export interface BearDef {
   minX: number;
   maxX: number;
   y: number;
+  /** Optional initial patrol facing (1 = right, -1 = left). Defaults to 1. */
+  facing?: 1 | -1;
+  lureText?: string;
 }
 
 export interface ChasmDef {
@@ -32,6 +67,7 @@ export interface ChasmDef {
   floorY: number;
   /** Optional width (px) of a localized center drop-board panel that opens when Gary commits to the coin dive. */
   dropPanelWidth?: number;
+  lureText?: string;
 }
 
 export interface BoulderZoneDef {
@@ -47,6 +83,7 @@ export interface BoulderZoneDef {
   firstDelayMs?: number;
   /** Optional initial downhill launch speed (defaults to BOULDERS.rollSpeed). */
   rollSpeed?: number;
+  lureText?: string;
 }
 
 /** Loose-gravel runout pocket that visibly slows and settles rolling boulders so they crumble instead of rolling back across earlier encounters. */
@@ -63,6 +100,7 @@ export interface SnowballZoneDef {
   minGapMs: number;
   maxGapMs: number;
   maxSpawns?: number;
+  lureText?: string;
 }
 
 export interface SnowballPatchDef {
@@ -72,6 +110,7 @@ export interface SnowballPatchDef {
   runoutX?: number;
   /** Optional radius growth per px rolled (defaults to SNOWBALL.patchGrowthPerPx). */
   growthPerPx?: number;
+  lureText?: string;
 }
 
 export interface AvalancheDef {
@@ -85,6 +124,7 @@ export interface AvalancheDef {
   speed?: number;
   /** Optional number of readable divertible snow masses along the front (defaults to 3). */
   massCount?: number;
+  lureText?: string;
 }
 
 export interface CorniceDef {
@@ -101,6 +141,8 @@ export interface CorniceDef {
 }
 
 export interface GeyserDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   /** Practice vents launch safely even when Gary walks into the center. */
   gentle?: boolean;
   /** Start the first rumble on approach instead of using the global clock. */
@@ -119,6 +161,7 @@ export interface GeyserDef {
   angleDeg?: number;
   /** Optional half-width of the useful outer lifting steam envelope (defaults to GEYSER.outerHalfWidth). */
   outerHalfWidth?: number;
+  lureText?: string;
 }
 
 export interface ChomperDef {
@@ -126,6 +169,7 @@ export interface ChomperDef {
   x: number;
   /** Direction the snapping jaws face (-1 faces downhill toward Gary by default). */
   facing?: 1 | -1;
+  lureText?: string;
 }
 
 export interface LavaPitDef {
@@ -141,9 +185,12 @@ export interface LavaPitDef {
   surgePhaseMs?: number;
   /** Optional flag for secondary bays of a single connected caldera so Gary doesn't repeat toe-dip at every seam. */
   quietLure?: boolean;
+  lureText?: string;
 }
 
 export interface BlowholeDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   /** Horizontal world coordinate of the volcanic magma fissure. */
   x: number;
   /** Sustained vertical plume height in px (defaults to BLOWHOLE.height). */
@@ -172,6 +219,7 @@ export interface LavaVentDef {
   targetOffsetX: number;
   /** Optional finite bomb count per pass before pausing (defaults to LAVA.defaultMaxSpawns). */
   maxSpawns?: number;
+  lureText?: string;
 }
 
 export interface CrumbleBridgeDef {
@@ -184,6 +232,7 @@ export interface CrumbleBridgeDef {
   rebuildMs?: number;
   /** Visual material theme (defaults to 'basalt'). */
   style?: 'basalt' | 'alpine';
+  lureText?: string;
 }
 
 export type PlatformStyle = 'sandstone' | 'wood' | 'ice' | 'basalt' | 'celestial' | 'bamboo';
@@ -206,6 +255,8 @@ export type MovingPlatformStyle = 'counterweight' | 'gondola' | 'basalt' | 'clou
 
 /** Oscillating or weight-triggered solid platform slab (Counterweight Stone Elevator, Ski-Lift Gondola, Basalt Ferry). */
 export interface MovingPlatformDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   /** Endpoint A center coordinates (sim coords). */
   x1: number;
   y1: number;
@@ -227,6 +278,8 @@ export interface MovingPlatformDef {
 
 /** Ancient massive stone slab rotating on a visible temple axle (bridge, ramp, launcher, and dynamic prism shade). */
 export interface RotatingSlabDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   pivotX: number;
   pivotY: number;
   /** Full length of the stone slab across its axle, in px. */
@@ -254,6 +307,7 @@ export interface SunPendulumDef {
   maxAngle?: number;
   periodMs?: number;
   phaseOffsetMs?: number;
+  lureText?: string;
 }
 
 /** Ancient rotating Solar Prism emitting a physically occludable sweeping sun-laser beam. */
@@ -267,6 +321,7 @@ export interface SolarPrismDef {
   range?: number;
   periodMs?: number;
   phaseOffsetMs?: number;
+  lureText?: string;
 }
 
 export interface UpdraftDef {
@@ -303,6 +358,7 @@ export interface DustDevilDef {
   y: number;
   speed?: number;
   radius?: number;
+  lureText?: string;
 }
 
 export interface QuicksandDef {
@@ -310,6 +366,7 @@ export interface QuicksandDef {
   x2: number;
   surfaceY: number;
   bottomY: number;
+  lureText?: string;
 }
 
 export interface FallingTreeDef {
@@ -321,6 +378,7 @@ export interface FallingTreeDef {
   leanDir?: 1 | -1;
   /** Whether Gary approaching starts the creaking groan telegraph automatically (defaults to true). */
   triggerOnApproach?: boolean;
+  lureText?: string;
 }
 
 export interface StormDef {
@@ -328,6 +386,7 @@ export interface StormDef {
   x: number;
   /** Optional teaching lightning-rod placement patch x (within strikeRange) for a subtle height guide. */
   rodHintX?: number;
+  lureText?: string;
 }
 
 export interface RubberStampDef {
@@ -339,9 +398,12 @@ export interface RubberStampDef {
   telegraphMs?: number;
   phaseOffsetMs?: number;
   label?: string;
+  lureText?: string;
 }
 
 export interface SoulTubeDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   x: number;
   intakeY?: number;
   diverter?: Pt;
@@ -351,6 +413,7 @@ export interface SoulTubeDef {
   expressExit: Pt;
   expressVel?: Pt;
   expressCtrl?: Pt;
+  lureText?: string;
 }
 
 export interface HallMonitorDef {
@@ -359,6 +422,7 @@ export interface HallMonitorDef {
   y?: number;
   speed?: number;
   facing?: 1 | -1;
+  lureText?: string;
 }
 
 export interface StarlightDomeDef {
@@ -368,6 +432,7 @@ export interface StarlightDomeDef {
   gravityScale?: number;
   driftVx?: number;
   driftVy?: number;
+  lureText?: string;
 }
 
 export interface SunFlareDef {
@@ -379,6 +444,7 @@ export interface SunFlareDef {
   telegraphMs?: number;
   activeMs?: number;
   phaseOffsetMs?: number;
+  lureText?: string;
 }
 
 export interface IceZoneDef {
@@ -393,7 +459,36 @@ export interface WindZoneDef {
   dir?: -1 | 1;
 }
 
-export type LevelVisualTheme = 'sunny' | 'autumn-storm' | 'glacier-aurora' | 'volcanic-jungle' | 'desert-mirage' | 'celestial';
+/** Custom Base Camp trailhead sign text (prevents campaign branding on custom levels). */
+export interface BaseCampSignDef {
+  title: string;
+  subtitle?: string;
+}
+
+/** Pure-data gameplay physics/power modifiers authored on a custom mountain. */
+export interface CustomRulesDef {
+  gravityScale?: number;
+  walkSpeedScale?: number;
+  faithMaxScale?: number;
+  faithRegenScale?: number;
+  windBias?: number;
+  ironGary?: boolean;
+  allowedPowers?: PowerKind[];
+}
+
+/** Custom respawn flag placed along a course. */
+export interface CustomCheckpointDef {
+  x: number;
+  label?: string;
+}
+
+/** Generic pressure pedal that toggles/activates a linked platform, slab, geyser, blowhole, or soulTube. */
+export interface TriggerPadDef {
+  id?: string;
+  x: number;
+  width?: number;
+  targetId?: string;
+}
 
 export type GameMode = 'casual' | 'sprint';
 
@@ -441,6 +536,7 @@ export interface GoatDef {
   maxX?: number;
   /** Optional initial facing (-1 faces downhill toward Gary by default). */
   facing?: 1 | -1;
+  lureText?: string;
 }
 
 export interface BeehiveDef {
@@ -448,6 +544,7 @@ export interface BeehiveDef {
   x: number;
   /** Optional height above ground in px (defaults to BEEHIVE.hangHeight). */
   height?: number;
+  lureText?: string;
 }
 
 /** Where each visual biome begins along the climb (sim x). */
@@ -674,6 +771,13 @@ export interface LevelDef {
   screeZones?: ScreeZoneDef[];
   windZones?: WindZoneDef[];
   visualTheme?: LevelVisualTheme;
+  themeOverrides?: CustomLookDef;
+  /** Optional explicit climb soundtrack override ('none' = ambient beds only). */
+  musicTrack?: CustomMusicTrack;
+  baseCampSign?: BaseCampSignDef;
+  rules?: CustomRulesDef;
+  checkpoints?: CustomCheckpointDef[];
+  triggerPads?: TriggerPadDef[];
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];
   midground?: MidgroundDef;

@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { BiomeRanges, LevelVisualTheme } from '../sim/level';
-import { getTheme } from './themes';
+import type { BiomeRanges, CustomLookDef, LevelVisualTheme } from '../sim/level';
+import { resolveTheme } from './themes';
 
 // A mountain's three visual looks, by sim x:
 //   meadow   x < alpineX    lush grass, flowers, broadleaf trees and pines
@@ -42,12 +42,18 @@ export class BiomeMap {
   readonly ridgeX: number;
   readonly blend: number;
   readonly theme: LevelVisualTheme;
+  readonly themeOverrides?: CustomLookDef;
 
-  constructor(ranges: BiomeRanges = DEFAULT_BIOME_RANGES, theme: LevelVisualTheme = 'sunny') {
+  constructor(
+    ranges: BiomeRanges = DEFAULT_BIOME_RANGES,
+    theme: LevelVisualTheme = 'sunny',
+    themeOverrides?: CustomLookDef,
+  ) {
     this.alpineX = ranges.alpineX;
     this.ridgeX = ranges.ridgeX;
     this.blend = ranges.blend ?? BIOME_BLEND;
     this.theme = theme;
+    this.themeOverrides = themeOverrides;
   }
 
   at(x: number): Biome {
@@ -72,13 +78,13 @@ export class BiomeMap {
   }
 
   isSnowy(x: number) {
-    const profile = getTheme(this.theme);
+    const profile = resolveTheme(this.theme, this.themeOverrides);
     if (!profile.ridgeSnow && !profile.snowEverywhere) return false;
     return profile.snowEverywhere || x >= this.ridgeX - this.blend;
   }
 
   isCold(x: number) {
-    const profile = getTheme(this.theme);
+    const profile = resolveTheme(this.theme, this.themeOverrides);
     if (!profile.ridgeSnow && !profile.coldEverywhere) return false;
     return profile.coldEverywhere || x >= this.ridgeX - 150;
   }

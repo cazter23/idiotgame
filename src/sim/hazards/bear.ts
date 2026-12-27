@@ -10,7 +10,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteeri
 export class Bear implements Hazard {
   readonly kind = 'bear';
   readonly id = nextHazardId();
-  readonly lureText = 'BEAR!! HUG!!';
+  readonly lureText: string;
   get lureRadius() {
     return BEAR.lureRadius;
   }
@@ -18,7 +18,7 @@ export class Bear implements Hazard {
   passed = false;
   removed = false;
   readonly body: Matter.Body;
-  dir = 1;
+  dir: 1 | -1 = 1;
   scaredUntil = 0;
   fleeDir = 1;
   /** Set when the bear gets Gary. The renderer plays the toss. */
@@ -30,6 +30,8 @@ export class Bear implements Hazard {
     private ctx: Ctx,
     readonly def: BearDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'BEAR!! HUG!!';
+    this.dir = def.facing ?? 1;
     this.body = Matter.Bodies.rectangle((def.minX + def.maxX) / 2, def.y, 74, 44, {
       chamfer: { radius: 16 },
       density: 0.004,
@@ -198,7 +200,7 @@ export class Bear implements Hazard {
   reset() {
     Matter.Body.setPosition(this.body, { x: (this.def.minX + this.def.maxX) / 2, y: this.def.y });
     Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
-    this.dir = 1;
+    this.dir = this.def.facing ?? 1;
     this.fleeDir = 1;
     this.driveVx = 0;
     this.chronoFrozen = false;

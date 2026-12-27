@@ -124,7 +124,7 @@ export function rayCircle(
 export class SolarPrism implements Hazard {
   readonly kind = 'solarPrism';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh free tan!!';
+  readonly lureText: string;
   readonly lureRadius = 260;
   ignoredUntil = 0;
   passed = false;
@@ -157,6 +157,7 @@ export class SolarPrism implements Hazard {
     private ctx: Ctx,
     readonly def: SolarPrismDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh free tan!!';
     this.range = Math.max(120, def.range ?? SOLAR_PRISM.range);
     this.periodMs = Math.max(1800, def.periodMs ?? SOLAR_PRISM.periodMs);
     this.phaseOffsetMs = def.phaseOffsetMs ?? 0;

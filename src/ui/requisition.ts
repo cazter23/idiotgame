@@ -2,6 +2,14 @@ import { ALL_SPOT_POWERS, type PowerKind, type SpotPowerKind } from '../sim/powe
 import { POWER_META_BY_KIND } from './power-meta';
 import './requisition.css';
 
+const POWER_BLURB: Record<SpotPowerKind, string> = {
+  earth: 'Raise stone pillar',
+  boulder: 'Drop sky rock',
+  nimbus: 'Bouncy cloud pad',
+  tether: 'Swing or yank',
+  chrono: 'Freeze time dome',
+};
+
 export interface RequisitionCallbacks {
   onApply(loadout: readonly PowerKind[]): void;
   onClose(): void;
@@ -61,7 +69,7 @@ export class RequisitionModal {
       btn.type = 'button';
       btn.className = 'req-power-btn';
       btn.dataset.power = kind;
-      btn.innerHTML = `<span class="req-icon">${meta.icon()}</span><span class="req-name">${meta.label}</span><span class="req-cost">${meta.costLabel()}</span>`;
+      btn.innerHTML = `<span class="req-icon">${meta.icon()}</span><span class="req-name">${meta.label}</span><span class="req-cost">${meta.costLabel()} Faith</span><span class="req-blurb">${POWER_BLURB[kind]}</span>`;
       btn.addEventListener('click', () => this.toggle(kind));
       this.buttons.set(kind, btn);
       this.gridEl.appendChild(btn);

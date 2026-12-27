@@ -21,7 +21,7 @@ const GOAT_H = 38;
 export class Goat implements Hazard {
   readonly kind = 'goat';
   readonly id = nextHazardId();
-  readonly lureText = 'GOAT!! PET!!';
+  readonly lureText: string;
   get lureRadius() {
     return GOAT.lureRadius;
   }
@@ -52,6 +52,7 @@ export class Goat implements Hazard {
     private ctx: Ctx,
     readonly def: GoatDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'GOAT!! PET!!';
     this.minX = def.minX ?? def.x - 45;
     this.maxX = def.maxX ?? def.x + 45;
     this.facing = def.facing ?? -1;

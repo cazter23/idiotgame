@@ -43,6 +43,8 @@ export class RotatingSlab implements Hazard {
 
   private pausedMs = 0;
   private lastLaunchAt = -1e9;
+  /** External pause state flipped by linked custom triggerPads. */
+  private triggerPaused = false;
 
   constructor(
     private ctx: Ctx,
@@ -110,6 +112,11 @@ export class RotatingSlab implements Hazard {
     return { u: dx * c + dy * s, v: -dx * s + dy * c };
   }
 
+  /** Toggle pause state from a linked custom triggerPad. */
+  triggerToggle(): void {
+    this.triggerPaused = !this.triggerPaused;
+  }
+
   update(now: number): void {
     if (this.removed) return;
 
@@ -123,7 +130,7 @@ export class RotatingSlab implements Hazard {
       return dist <= bubble.radius + this.thickness * 0.5;
     });
 
-    if (frozenByChrono) {
+    if (frozenByChrono || this.triggerPaused) {
       this.frozen = true;
       this.pausedMs += TICK_MS;
       this.omega = 0;
@@ -209,6 +216,7 @@ export class RotatingSlab implements Hazard {
   reset(): void {
     this.pausedMs = 0;
     this.frozen = false;
+    this.triggerPaused = false;
     this.omega = 0;
     this.lastLaunchAt = -1e9;
     this.passed = false;

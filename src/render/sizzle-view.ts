@@ -1,3 +1,4 @@
+import { buildSprings } from './sizzle-springs';
 import * as THREE from 'three';
 import { SIZZLE as S } from '../sim/config';
 import { sizzle } from '../sim/levels/mt-sizzle';
@@ -222,7 +223,11 @@ export class SizzleView {
     this.scene.add(this.root);
   }
 
+  private springs?: ReturnType<typeof buildSprings>;
+
   private clearBuilt() {
+    this.springs?.dispose();
+    this.springs = undefined;
     this.root.clear();
     for (const m of this.ownedMats) m.dispose();
     for (const tex of this.ownedTexs) tex.dispose();
@@ -256,6 +261,7 @@ export class SizzleView {
   private build(sim: Sim, run: SizzleRun) {
     this.clearBuilt();
     this.builtFor = run;
+    this.springs = buildSprings(this.root, sim);
     this.lastGen = run.generation;
 
     // 1) Overhead Sculpted Bamboo & Brass Tether Arches (anchored into lava-surface basalt caissons!)
@@ -979,7 +985,7 @@ export class SizzleView {
     }
   }
 
-  update(sim: Sim, title: boolean, alpha = 1) {
+  update(sim: Sim, title: boolean, alpha = 1, animate = true) {
     const run = sim.sizzle;
     if (!run || title) {
       this.root.visible = false;
@@ -994,6 +1000,8 @@ export class SizzleView {
     if (this.lastGen !== run.generation) {
       this.lastGen = run.generation;
     }
+
+    this.springs?.update(t, animate, toX(sim.gary.x));
 
     // Spin overhead Brass Tether Rings gently
     for (let i = 0; i < this.tetherRings.length; i++) {

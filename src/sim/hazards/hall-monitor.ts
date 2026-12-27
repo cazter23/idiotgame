@@ -2,6 +2,7 @@ import Matter from 'matter-js';
 import { CAT, GARY, HALL_MONITOR, POWERS, SYNERGY, TICK_MS } from '../config';
 import type { Gary } from '../gary';
 import type { HallMonitorDef, Pt } from '../level';
+import { audacity, type ReturnVoidDef } from '../levels/mt-audacity';
 import { LINES } from '../lines';
 import { awardSynergy } from '../synergies';
 import {
@@ -31,7 +32,7 @@ export type HallMonitorState = 'patrol' | 'whistle' | 'punt' | 'recover' | 'daze
 export class WingedHallMonitor implements Hazard {
   readonly kind = 'hallMonitor';
   readonly id = nextHazardId();
-  readonly lureText = 'FRIEND WITH WINGS!!';
+  readonly lureText: string;
   readonly lureRadius = HALL_MONITOR.lureRadius;
   ignoredUntil = 0;
   passed = false;
@@ -61,11 +62,12 @@ export class WingedHallMonitor implements Hazard {
     private ctx: Ctx,
     readonly def: HallMonitorDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'FRIEND WITH WINGS!!';
     this.minX = def.minX;
     this.maxX = def.maxX;
     this.x = (def.minX + def.maxX) * 0.5;
     const groundY = ctx.terrain.heightAt(this.x);
-    this.baseY = def.y ?? groundY - 62;
+    this.baseY = def.y ?? groundY - 42;
     this.y = this.baseY;
     this.facing = def.facing ?? -1;
 
@@ -96,16 +98,18 @@ export class WingedHallMonitor implements Hazard {
   }
 
   noticeSteering(): NoticeSteering {
-    return { mode: 'keepMoving', speedFactor: 0.9, act: 'monitorWave' };
+    return { mode: 'slow', speedFactor: 0.65, act: 'monitorWave' };
   }
 
   obsessSteering(): ObsessSteering {
-    return { mode: 'walkTo', x: this.x, speed: GARY.obsessSpeed * 0.9, act: 'monitorWave' };
+    // Gary trots eagerly right up in front of the bouncer waving for a high-five instead of walking past it.
+    const standX = this.x - (this.radius + GARY.radius + 8);
+    return { mode: 'walkTo', x: standX, speed: GARY.obsessSpeed * 0.92, facing: 1, act: 'monitorWave' };
   }
 
   obsess(g: Gary): boolean {
     if (this.state === 'dazed' || this.frozen) return false;
-    return Math.abs(g.x - this.x) <= 125 && Math.abs(g.y - this.y) <= 120;
+    return Math.abs(g.x - this.x) <= 155 && Math.abs(g.y - this.y) <= 130;
   }
 
   threatens(g: Gary): boolean {
@@ -250,13 +254,14 @@ export class WingedHallMonitor implements Hazard {
       }
       this.y = this.baseY + hoverBob;
 
-      // Spot Gary approaching -> blow whistle and wind up!
+      // Spot Gary approaching -> drop to eye level, blow whistle, and set up the velvet-rope blockade!
       if (
         g.alive &&
         !this.ctx.won &&
         now >= this.puntCooldownUntil &&
-        Math.abs(g.x - this.x) <= 135 &&
-        Math.abs(g.y - this.y) <= 115
+        g.x <= this.maxX + 20 &&
+        Math.abs(g.x - this.x) <= 165 &&
+        Math.abs(g.y - this.y) <= 130
       ) {
         this.state = 'whistle';
         this.stateElapsedMs = 0;
@@ -267,58 +272,118 @@ export class WingedHallMonitor implements Hazard {
       this.stateElapsedMs += TICK_MS;
       this.whistleProgress = Math.min(1, this.stateElapsedMs / HALL_MONITOR.whistleMs);
       this.facing = g.x <= this.x ? -1 : 1;
-      // Puff up and flutter nervously while blowing whistle.
-      this.y = this.baseY - 6 + Math.sin(this.stateElapsedMs * 0.04) * 3;
+      // Swoop down to Gary's chest height and shadow him inside the patrol lane so he cannot casually stroll underneath!
+      const groundY = this.ctx.terrain.heightAt(this.x);
+      const blockY = Math.min(groundY - 28, this.baseY + 24);
+      this.y += (blockY - this.y) * 0.18 + Math.sin(this.stateElapsedMs * 0.045) * 2.2;
+      const godBoosted =
+        now <= g.gustYieldUntil ||
+        now - g.lastNimbusBounceAt <= 900 ||
+        now - g.lastTetherAt <= 900;
+      if (g.alive && !this.ctx.won && (g.y >= this.y - this.radius - 12 || !godBoosted)) {
+        const wantX = Math.max(this.minX - 24, Math.min(this.maxX + 24, g.x + 48));
+        const stepX = this.x + Math.max(-2.4, Math.min(2.4, wantX - this.x));
+        if (!this.blockedByPillar(stepX)) this.x = stepX;
+        // Velvet-rope chest-bump: keep unassisted Gary firmly behind the velvet rope so he cannot slip or hop past!
+        const minGap = this.radius + GARY.radius + 4;
+        const blockVert = godBoosted ? this.radius + GARY.radius + 10 : this.radius + GARY.radius + 42;
+        if (g.x > this.x - minGap && g.x < this.x + 22 && Math.abs(g.y - this.y) <= blockVert) {
+          Matter.Body.setPosition(g.body, { x: this.x - minGap, y: g.y });
+          if (g.body.velocity.x > 0) {
+            Matter.Body.setVelocity(g.body, {
+              x: -1.6,
+              y: !godBoosted && g.body.velocity.y < -2 ? -1.5 : g.body.velocity.y,
+            });
+          }
+          if (!godBoosted) g.drive = 0;
+        }
+      }
       if (this.stateElapsedMs >= HALL_MONITOR.whistleMs) {
         this.state = 'punt';
         this.stateElapsedMs = 0;
       }
     } else if (this.state === 'punt') {
       this.stateElapsedMs += TICK_MS;
-      const lungeSpeed = 4.4;
-      const nextX = Math.max(this.minX - 45, Math.min(this.maxX + 45, this.x + this.facing * lungeSpeed));
+      const lungeSpeed = 6.6;
+      const nextX = Math.max(this.minX - 75, Math.min(this.maxX + 65, this.x + this.facing * lungeSpeed));
       if (this.blockedByPillar(nextX)) {
         // Bonked face-first into an Earth Pillar -> dizzy halo!
         this.daze(now);
       } else {
         this.x = nextX;
-        this.y = this.baseY + 4;
+        const groundY = this.ctx.terrain.heightAt(this.x);
+        const swoopY = Math.min(groundY - 24, this.baseY + 26);
+        this.y += (swoopY - this.y) * 0.25;
         if (
           g.alive &&
           !this.ctx.won &&
           !g.inRespawnProtection(now) &&
-          Math.hypot(g.x - this.x, g.y - this.y) <= this.radius + GARY.radius + 16
+          Math.hypot(g.x - this.x, g.y - this.y) <= this.radius + GARY.radius + 36
         ) {
-          // Eviction punt! Always throws Gary downhill (left) unless monitor is facing uphill to clear him.
-          const puntDir = -1;
-          Matter.Body.setVelocity(g.body, {
-            x: puntDir * HALL_MONITOR.puntVx,
-            y: -HALL_MONITOR.puntVy,
-          });
+          // Forceful eviction punt aimed straight into the nearest void within 320px (or downhill -1 if none).
+          const { vx: puntVx, vy: puntVy } = this.computePuntVelocity(g);
+          Matter.Body.setVelocity(g.body, { x: puntVx, y: puntVy });
           g.lastGroundAt = -1e9;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 380);
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
           g.daze(now, true);
-          this.puntCooldownUntil = now + 1400;
+          this.puntCooldownUntil = now + 850;
           this.state = 'recover';
           this.stateElapsedMs = 0;
           this.ctx.emit({ type: 'monitorPunt', x: this.x, y: this.y });
         }
       }
-      if (this.state === 'punt' && this.stateElapsedMs >= 320) {
+      if (this.state === 'punt' && this.stateElapsedMs >= 460) {
         this.state = 'recover';
         this.stateElapsedMs = 0;
       }
     } else if (this.state === 'recover') {
       this.stateElapsedMs += TICK_MS;
       this.whistleProgress = 0;
-      this.y = this.baseY + hoverBob;
-      if (this.stateElapsedMs >= 700) {
+      this.y += (this.baseY + hoverBob - this.y) * 0.16;
+      if (this.stateElapsedMs >= 450) {
         this.state = 'patrol';
         this.stateElapsedMs = 0;
       }
     }
 
     Matter.Body.setPosition(this.body, { x: this.x, y: this.y });
+  }
+
+  /** Find the nearest Return-to-Sender Void within 320px on the same deck level, if any. */
+  private nearestVoid(): ReturnVoidDef | null {
+    if (!this.ctx.level.audacity) return null;
+    let best: ReturnVoidDef | null = null;
+    let bestDist = Infinity;
+    for (const v of audacity.voids) {
+      if (Math.abs(v.deckY - this.baseY) > 180) continue;
+      const edgeDist = this.x < v.x1 ? v.x1 - this.x : this.x > v.x2 ? this.x - v.x2 : 0;
+      if (edgeDist <= 320 && edgeDist < bestDist) {
+        bestDist = edgeDist;
+        best = v;
+      }
+    }
+    return best;
+  }
+
+  /** Compute a punchy, flat eviction arc aimed squarely into the nearest void (or downhill -1 if none). */
+  private computePuntVelocity(g: Gary): { vx: number; vy: number } {
+    const v = this.nearestVoid();
+    if (!v) {
+      return { vx: -HALL_MONITOR.puntVx, vy: -HALL_MONITOR.puntVy };
+    }
+    const targetX = (v.x1 + v.x2) * 0.5;
+    const dx = targetX - g.x;
+    const dir = dx <= 0 ? -1 : 1;
+    const distX = Math.abs(dx);
+    // Flat, punchy eviction pop scaled so Gary drops squarely into the void center instead of overshooting the far rim.
+    const vyMag = Math.min(HALL_MONITOR.puntVy, Math.max(4.4, HALL_MONITOR.puntVy * 0.65));
+    const gPerTick = 0.001 * TICK_MS * TICK_MS;
+    const deltaY = Math.max(0, v.deckY + 12 - g.y);
+    const flightTicks = (vyMag + Math.sqrt(vyMag * vyMag + 2 * gPerTick * deltaY)) / gPerTick;
+    const drag = 1 - g.body.frictionAir;
+    const effTicks = (1 - Math.pow(drag, flightTicks)) / Math.max(1e-4, 1 - drag);
+    const vxMag = Math.min(HALL_MONITOR.puntVx, Math.max(4.2, distX / Math.max(1, effTicks)));
+    return { vx: dir * vxMag, vy: -vyMag };
   }
 
   private checkHaloHop(g: Gary, now: number, viaChrono: boolean): void {

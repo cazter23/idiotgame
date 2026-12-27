@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Atmosphere } from './atmosphere';
+import type { CustomSkyFx } from '../sim/custom-theme-contract';
 import type { SunBoopStyle } from '../sim/sim';
 
 /** How far back the sun hangs: behind the clouds (so they can drift across it), in front of the far mountains. */
@@ -412,7 +413,7 @@ export class SunView {
   }
 
   /** Call after the camera has moved this frame. */
-  update(camera: THREE.PerspectiveCamera, atmo: Atmosphere, t: number) {
+  update(camera: THREE.PerspectiveCamera, atmo: Atmosphere, t: number, skyFx?: CustomSkyFx) {
     camera.updateMatrixWorld();
     this.ndc.set(atmo.sun.x, atmo.sun.y);
     this.raycaster.setFromCamera(this.ndc, camera);
@@ -433,18 +434,36 @@ export class SunView {
     const boopAge = this.boopActive && this.boopStartT !== null ? Math.max(0, t - this.boopStartT) : Infinity;
     const activeBoopStyle = this.boopStyle;
 
-    this.core.material.color.copy(atmo.sunCore);
+    const isEclipse = skyFx === 'eclipse';
+    const isBloodMoon = skyFx === 'bloodMoon';
+    if (isEclipse) {
+      this.core.material.color.setHex(0x101322);
+    } else if (isBloodMoon) {
+      this.core.material.color.setHex(0xd64848);
+    } else {
+      this.core.material.color.copy(atmo.sunCore);
+    }
     if (boopAge < 0.55) {
       const flash = Math.max(0, 1 - boopAge / 0.55);
       this.core.material.color.lerp(this.boopFlash, Math.min(1, flash) * 0.85);
     }
-    this.highlight.material.color.copy(atmo.sunGlow).lerp(this.white, 0.45);
-    this.highlight.material.opacity = THREE.MathUtils.lerp(0.45, 0.2, climb);
+    if (isEclipse) {
+      this.highlight.material.color.setHex(0xffb84d);
+      this.highlight.material.opacity = 0.08;
+    } else if (isBloodMoon) {
+      this.highlight.material.color.setHex(0x7c1f29);
+      this.highlight.material.opacity = 0.48;
+    } else {
+      this.highlight.material.color.copy(atmo.sunGlow).lerp(this.white, 0.45);
+      this.highlight.material.opacity = THREE.MathUtils.lerp(0.45, 0.2, climb);
+    }
     RINGS.forEach((spec, i) => {
       const m = this.rings[i].material;
-      m.color.copy(atmo.sunGlow);
-      const fade = spec.fullAt === 0 ? 1 : THREE.MathUtils.smoothstep(climb, spec.fullAt - 0.35, spec.fullAt);
-      m.opacity = spec.opacity * fade;
+      m.color.copy(isBloodMoon ? new THREE.Color(0xc83838) : atmo.sunGlow);
+      const fade = isEclipse
+        ? i === 0 ? 1 : 0.65
+        : spec.fullAt === 0 ? 1 : THREE.MathUtils.smoothstep(climb, spec.fullAt - 0.35, spec.fullAt);
+      m.opacity = spec.opacity * fade * (isEclipse && i === 0 ? 2.1 : 1);
       this.rings[i].visible = m.opacity > 0.005;
     });
     const invitation = this.summitMode && !this.boopDone;

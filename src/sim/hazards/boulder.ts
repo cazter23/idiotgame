@@ -16,7 +16,7 @@ const isRock = (o: Matter.Body) => o.label === 'boulder' || o.label === 'godBoul
 export class RollingBoulder implements Hazard {
   readonly kind = 'boulder';
   readonly id = nextHazardId();
-  readonly lureText = 'BALL!!';
+  readonly lureText: string;
   get lureRadius() {
     return BOULDERS.lureRadius;
   }
@@ -43,7 +43,10 @@ export class RollingBoulder implements Hazard {
     readonly radius: number,
     readonly godMade: boolean,
     density = BOULDERS.density,
+    lureText?: string,
+    private readonly launchDir: 1 | -1 = -1,
   ) {
+    this.lureText = lureText?.trim() || 'BALL!!';
     this.born = ctx.now;
     const surface = ctx.terrain.surface;
     const maxSurfaceY = surface.reduce((max, p) => Math.max(max, p.y), surface[0]?.y ?? 3000);
@@ -89,12 +92,13 @@ export class RollingBoulder implements Hazard {
 
   alluring() {
     // Once it's rolled past him or been deflected by a god power, he won't restart the fascination joke.
+    const approaching = this.launchDir === 1 ? this.x < this.ctx.gary.x + 40 : this.x > this.ctx.gary.x - 40;
     return (
       !this.removed &&
       !this.fascinationSpent &&
       !this.ctx.powers.isBodyChronoFrozen(this.body) &&
       this.speed > BOULDERS.chaseMinSpeed &&
-      this.x > this.ctx.gary.x - 40
+      approaching
     );
   }
 
@@ -115,7 +119,11 @@ export class RollingBoulder implements Hazard {
   }
 
   checkPassed(g: Gary) {
-    if (this.x < g.x - 80) this.passed = true;
+    if (this.launchDir === 1) {
+      if (this.x > g.x + 80) this.passed = true;
+    } else {
+      if (this.x < g.x - 80) this.passed = true;
+    }
   }
 
   obsess(g: Gary): boolean {
@@ -408,9 +416,12 @@ export class BoulderZone implements Spawner {
 
   update(now: number) {
     const g = this.ctx.gary;
-    // Only while he's well below where the boulders come from: never on top of him or behind him.
-    const top = Math.min(this.def.toX, this.def.spawn.x - BOULDERS.spawnClearance);
-    const inside = g.state !== 'dead' && g.x > this.def.fromX && g.x < top;
+    const midX = (this.def.fromX + this.def.toX) * 0.5;
+    const spawnOnLeft = this.def.spawn.x < midX;
+    // Keep spawnClearance away from Gary so boulders never drop right on top of him.
+    const low = spawnOnLeft ? Math.max(this.def.fromX, this.def.spawn.x + BOULDERS.spawnClearance) : this.def.fromX;
+    const top = spawnOnLeft ? this.def.toX : Math.min(this.def.toX, this.def.spawn.x - BOULDERS.spawnClearance);
+    const inside = g.state !== 'dead' && g.x > low && g.x < top;
     const cap = this.def.maxSpawns ?? BOULDERS.defaultMaxSpawns;
     if (inside && !this.wasInside) {
       this.nextAt = now + (this.def.firstDelayMs ?? BOULDERS.firstDelayMs);
@@ -421,9 +432,10 @@ export class BoulderZone implements Spawner {
     const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
     const spawnX = this.def.spawn.x + (this.ctx.random() - 0.5) * 40;
     const spawnY = this.def.spawn.y - r;
-    const b = new RollingBoulder(this.ctx, spawnX, spawnY, r, false);
+    const launchDir: 1 | -1 = spawnOnLeft ? 1 : -1;
+    const b = new RollingBoulder(this.ctx, spawnX, spawnY, r, false, BOULDERS.density, this.def.lureText, launchDir);
     const launchSpeed = this.def.rollSpeed ?? BOULDERS.rollSpeed;
-    Matter.Body.setVelocity(b.body, { x: -launchSpeed, y: 0 });
+    Matter.Body.setVelocity(b.body, { x: launchDir * launchSpeed, y: 0 });
     this.ctx.addHazard(b);
     this.ctx.emit({ type: 'boulderSpawn', x: spawnX, y: spawnY, r });
     this.spawned++;

@@ -42,7 +42,7 @@ export function evalQuadBezier(p0: Pt, p1: Pt, p2: Pt, t: number): Pt {
 export class PneumaticSoulTube implements Hazard {
   readonly kind = 'soulTube';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh big straw!!';
+  readonly lureText: string;
   readonly noticeStyle = 'crouch' as const;
   readonly lureRadius = SOUL_TUBE.lureRadius;
   ignoredUntil = 0;
@@ -82,6 +82,7 @@ export class PneumaticSoulTube implements Hazard {
     private ctx: Ctx,
     readonly def: SoulTubeDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh big straw!!';
     const groundY = ctx.terrain.heightAt(def.x);
     this.intake = { x: def.x, y: def.intakeY ?? groundY - 24 };
     this.diverter = def.diverter ?? { x: def.x + 18, y: this.intake.y - 105 };
@@ -146,6 +147,11 @@ export class PneumaticSoulTube implements Hazard {
 
   /** Flip the Brass Diverter Switch to EXPRESS UP! */
   flipDiverter(now: number, to: SoulTubeRoute = 'express'): boolean {
+    if (to === 'express') {
+      // Never lock Gary out of a freshly flipped GREEN express tube after a Red cling rescue.
+      this.cooldownUntil = 0;
+      this.ignoredUntil = 0;
+    }
     if (this.route === to && to === 'express') {
       this.diverterRemainingMs = SOUL_TUBE.diverterHoldMs;
       return false;
@@ -218,13 +224,21 @@ export class PneumaticSoulTube implements Hazard {
     if (this.removed) return;
     const g = this.ctx.gary;
 
-    // Check diverter timer.
+    // Check diverter timer (hold green steady while Gary is actively approaching so it never flips red at the mouth).
     if (this.route === 'express' && !this.frozen) {
-      this.diverterRemainingMs -= TICK_MS;
-      if (this.diverterRemainingMs <= 0 && this.state !== 'zipping') {
-        this.route = 'reject';
-        this.diverterRemainingMs = 0;
-        this.ctx.emit({ type: 'tubeFlip', x: this.diverter.x, y: this.diverter.y, route: 'reject' });
+      const approaching =
+        g.alive &&
+        !this.ctx.won &&
+        Math.hypot(g.x - this.intake.x, g.y - this.intake.y) <= 260;
+      if (approaching) {
+        this.diverterRemainingMs = Math.max(this.diverterRemainingMs, 1200);
+      } else {
+        this.diverterRemainingMs -= TICK_MS;
+        if (this.diverterRemainingMs <= 0 && this.state !== 'zipping') {
+          this.route = 'reject';
+          this.diverterRemainingMs = 0;
+          this.ctx.emit({ type: 'tubeFlip', x: this.diverter.x, y: this.diverter.y, route: 'reject' });
+        }
       }
     }
 
@@ -278,21 +292,31 @@ export class PneumaticSoulTube implements Hazard {
 
     if (this.state === 'idle') {
       this.progress = 0;
-      if (this.plugged || this.frozen || !g.alive || this.ctx.won || now < this.cooldownUntil || g.trap) return;
-      const dist = Math.hypot(g.x - this.intake.x, g.y - this.intake.y);
-      if (dist <= SOUL_TUBE.intakeRadius) {
-        if (this.route === 'express') {
-          // Express route skips the struggle and slurps Gary straight into the fast-track glass coaster!
+      if (this.plugged || this.frozen || !g.alive || this.ctx.won || g.trap) return;
+      if (this.route === 'reject' && now < this.cooldownUntil) return;
+      if (this.route === 'express' && now < this.cooldownUntil) return;
+      const dx = g.x - this.intake.x;
+      const dy = g.y - this.intake.y;
+      const dist = Math.hypot(dx, dy);
+      if (this.route === 'express') {
+        // Generous Express capture funnel so high-Zeal or slightly airborne Gary never gets pinned behind the mouth.
+        const inExpressFunnel = dx >= -52 && dx <= 58 && dy >= -56 && dy <= 36;
+        if (inExpressFunnel || dist <= SOUL_TUBE.intakeRadius) {
           this.startZip(now);
-        } else {
-          // Reject route gives a >= 1.4 s rim-cling rescue window before slurping Gary in.
-          this.state = 'clinging';
-          this.stateElapsedMs = 0;
-          this.progress = 0;
-          g.setTrap({ kind: 'tubeSuction', hazardId: this.id, startedAt: now, progress: 0 });
-          g.say(g.line(LINES.chase.soulTube!), 1300, 'lure');
-          this.ctx.emit({ type: 'tubeCling', x: this.intake.x, y: this.intake.y });
+          return;
         }
+        // Subtle suction pull when Gary walks right in front of a GREEN Express intake.
+        if (dx >= -115 && dx < -52 && Math.abs(dy) <= 52 && !g.body.isStatic) {
+          Matter.Body.setVelocity(g.body, { x: g.body.velocity.x + 0.24, y: g.body.velocity.y });
+        }
+      } else if (dist <= SOUL_TUBE.intakeRadius) {
+        // Reject route gives a >= 1.4 s rim-cling rescue window before slurping Gary in.
+        this.state = 'clinging';
+        this.stateElapsedMs = 0;
+        this.progress = 0;
+        g.setTrap({ kind: 'tubeSuction', hazardId: this.id, startedAt: now, progress: 0 });
+        g.say(g.line(LINES.chase.soulTube!), 1300, 'lure');
+        this.ctx.emit({ type: 'tubeCling', x: this.intake.x, y: this.intake.y });
       }
       return;
     }

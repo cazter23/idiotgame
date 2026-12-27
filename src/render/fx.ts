@@ -6,7 +6,7 @@ import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import { toX, toY } from './coords';
 import { toon, toonRamp } from './materials';
 import { getPowerFxRecipe } from './power-fx-themes';
-import { getTheme } from './themes';
+import { resolveTheme } from './themes';
 import {
   BOULDER_SKIN_FX,
   EARTH_SKIN_FX,
@@ -628,8 +628,9 @@ export class Fx {
             this.puff(gx, toY(e.y) + 0.4, 0.45, 12, 0xffda58, 3.2);
             this.splat(gx, ground, -sim.slopeAt(e.x), 'big');
           } else if (e.kind === 'returned') {
-            this.puff(gx, toY(e.y) + 0.25, 0.55, 14, 0xe8f4ff, 2.8);
-            this.puff(gx, toY(e.y) - 0.6, 0.35, 8, 0xffe4a0, 2.2);
+            this.spark(gx, toY(e.y) + 0.3, impactGeo, 0xd8f0ff, 0, 0, 0, 0.55, 0, 1.8, 1.8, 0.65);
+            this.puff(gx, toY(e.y) + 0.25, 0.55, 16, 0xe8f4ff, 3.0);
+            this.puff(gx, toY(e.y) - 0.5, 0.35, 9, 0xffe4a0, 2.2);
           } else {
             const big = e.kind === 'flattened' || e.kind === 'smitten' || e.kind === 'splat';
             this.splat(gx, ground, -sim.slopeAt(e.x), big ? 'big' : 'medium');
@@ -798,7 +799,7 @@ export class Fx {
 
           // Mountain-specific summit finale spectacles (driven declaratively by ThemeProfile.summitSpectacle).
           if (!bonk) {
-            const spectacle = getTheme(sim.level.visualTheme).summitSpectacle;
+            const spectacle = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).summitSpectacle;
             const flagSimX = sim.level.summitX - 125;
             const flagWorldX = toX(flagSimX);
             const flagGroundY = toY(sim.terrain.heightAt(flagSimX));
@@ -1277,6 +1278,119 @@ export class Fx {
           this.spark(mx, my, impactGeo, 0xff7052, 0, 0, 0, 0.35, 0, 1.15, 1.15, 0.58);
           break;
         }
+        case 'audacityBeat': {
+          const ax = toX(e.x);
+          const ay = toY(e.y);
+          if (e.kind === 'auditorVoid') {
+            // Juicy crimson ink splatter + expanding VOID shock ring + fluttering paperwork burst!
+            this.spark(ax, ay + 0.1, impactGeo, 0xe6293b, 0, 0, 0, 0.52, 0, 2.2, 2.2, 0.72);
+            this.puff(ax, ay + 0.2, 0.45, reducedMotionEnabled ? 5 : 10, 0xd92e3e, 2.6);
+            const inkDrops = reducedMotionEnabled ? 6 : 14;
+            for (let i = 0; i < inkDrops; i++) {
+              const col = i % 3 === 0 ? 0x1a1c28 : i % 3 === 1 ? 0xc81d32 : 0xf03a4f;
+              this.spark(
+                ax + (Math.random() - 0.5) * 0.9,
+                ay + 0.15 + Math.random() * 0.35,
+                chipGeo,
+                col,
+                (Math.random() - 0.5) * 8.2,
+                2.6 + Math.random() * 5.0,
+                19,
+                0.55 + Math.random() * 0.22,
+                Math.random() * Math.PI,
+                0.54,
+                0.42,
+                0.78,
+              );
+            }
+            const sheets = reducedMotionEnabled ? 4 : 9;
+            for (let i = 0; i < sheets; i++) {
+              this.spark(
+                ax + (Math.random() - 0.5) * 1.1,
+                ay + 0.25 + Math.random() * 0.45,
+                chipGeo,
+                i % 2 === 0 ? 0xfffaf0 : 0xffe8b8,
+                (Math.random() - 0.5) * 5.6,
+                2.4 + Math.random() * 3.8,
+                5.8,
+                0.85 + Math.random() * 0.35,
+                Math.random() * Math.PI,
+                0.82,
+                0.46,
+                0.82,
+              );
+            }
+            this.shakeAmount = Math.max(this.shakeAmount, 0.34);
+          } else if (e.kind === 'auditorForm27B') {
+            this.spark(ax, ay, impactGeo, 0xff3b30, 0, 0, 0, 0.48, 0, 2.0, 2.0, 0.74);
+            this.puff(ax, ay + 0.1, 0.4, reducedMotionEnabled ? 4 : 8, 0xe63244, 2.2);
+            const sheets = reducedMotionEnabled ? 5 : 10;
+            for (let i = 0; i < sheets; i++) {
+              this.spark(
+                ax + (Math.random() - 0.5) * 1.0,
+                ay + (Math.random() - 0.5) * 0.5,
+                chipGeo,
+                i % 3 === 0 ? 0xd92e3e : i % 3 === 1 ? 0xfffaf0 : 0xffbe3d,
+                (Math.random() - 0.5) * 6.4,
+                1.8 + Math.random() * 3.8,
+                6.2,
+                0.75 + Math.random() * 0.3,
+                Math.random() * Math.PI,
+                0.76,
+                0.44,
+                0.8,
+              );
+            }
+            this.shakeAmount = Math.max(this.shakeAmount, 0.22);
+          } else if (e.kind === 'finaleCaseClosed') {
+            // Gleaming golden CASE CLOSED wax-seal sparkle burst beside the off-duty Auditor!
+            this.spark(ax, ay + 1.4, impactGeo, 0xffe46b, 0, 0, 0, 0.62, 0, 2.6, 2.6, 0.85);
+            this.goldenRise(ax, ay + 1.1, reducedMotionEnabled ? 5 : 14, 3.8);
+            this.fireworkBurst(ax, ay + 1.5, [0xffe46b, 0xfff6c2, 0xffbe3d, 0xffffff, 0xe8485c], 20, 6.4);
+            this.shakeAmount = Math.max(this.shakeAmount, 0.18);
+          } else if (e.kind === 'finaleMoonSweat') {
+            // Comic glossy cyan sweat-drop pop right beside the startled Crescent Moon!
+            this.spark(ax, ay, impactGeo, 0x72e4ff, 0, 0, 0, 0.48, 0, 1.8, 1.8, 0.72);
+            const drops = reducedMotionEnabled ? 4 : 9;
+            for (let i = 0; i < drops; i++) {
+              this.spark(
+                ax + (Math.random() - 0.5) * 0.9,
+                ay + (Math.random() - 0.5) * 0.5,
+                chipGeo,
+                i % 3 === 0 ? 0xffffff : i % 3 === 1 ? 0x6ce0ff : 0xbcf2ff,
+                (Math.random() - 0.5) * 5.2,
+                2.2 + Math.random() * 3.2,
+                11,
+                0.55 + Math.random() * 0.22,
+                Math.random() * Math.PI,
+                0.52,
+                0.68,
+                0.76,
+              );
+            }
+          } else if (e.kind === 'finaleStarShower') {
+            this.spark(ax, ay, impactGeo, 0xffe46b, 0, 0, 0, 0.65, 0, 2.5, 2.5, 0.78);
+            this.goldenRise(ax, ay - 0.5, reducedMotionEnabled ? 5 : 16, 4.2);
+            this.fireworkBurst(ax, ay + 0.8, [0xffe066, 0xfff8cc, 0xff9f40, 0x7eff96, 0xffffff], 24, 8.2);
+            if (!reducedMotionEnabled && this.quality !== 'low') {
+              this.fireworkQueue.push(
+                { delay: 0.32, x: ax - 3.2, y: ay + 1.5, palette: [0xffe066, 0xff8fb8, 0x72f0ff, 0xffffff], count: 20 },
+                { delay: 0.68, x: ax + 3.4, y: ay + 1.8, palette: [0x5ef2a8, 0xffe46b, 0xffa6c9, 0xffffff], count: 20 },
+              );
+            }
+          } else if (e.kind === 'finaleMoonRise') {
+            this.spark(ax, ay, impactGeo, 0xbfd8ff, 0, 0, 0, 0.85, 0, 3.2, 3.2, 0.75);
+            this.fireworkBurst(ax, ay, [0xdbeaff, 0xffe46b, 0x72f0ff, 0xffffff], 26, 8.6);
+            if (!reducedMotionEnabled && this.quality !== 'low') {
+              this.fireworkQueue.push(
+                { delay: 0.45, x: ax - 5.4, y: ay - 0.6, palette: [0xffe066, 0xff6b9d, 0xffffff, 0x72f0ff], count: 22 },
+                { delay: 0.95, x: ax + 2.2, y: ay + 1.2, palette: [0x7eff96, 0xffe46b, 0xdbeaff, 0xffffff], count: 24 },
+                { delay: 1.55, x: ax - 2.4, y: ay + 1.6, palette: [0xffe066, 0xfff8cc, 0xff8fb8, 0x72f0ff, 0xffffff], count: 28 },
+              );
+            }
+          }
+          break;
+        }
         case 'powderLand': {
           const px = toX(e.x);
           const py = toY(e.y);
@@ -1434,7 +1548,7 @@ export class Fx {
   private foliageBurst(sim: Sim, xSim: number) {
     const x = toX(xSim);
     const ground = toY(sim.terrain.heightAt(xSim));
-    const profile = getTheme(sim.level.visualTheme);
+    const profile = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides);
     const ridge = xSim >= sim.level.biomes.ridgeX || profile.snowEverywhere;
     if (ridge) {
       this.puff(x, ground + 0.25, 0.2, reducedMotionEnabled ? 3 : 6, 0xf2f8ff, 1.7);
@@ -1475,7 +1589,7 @@ export class Fx {
   }
 
   private coldAt(sim: Sim, sx: number): boolean {
-    if (getTheme(sim.level.visualTheme).coldEverywhere) return true;
+    if (resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).coldEverywhere) return true;
     if (sx >= sim.level.biomes.ridgeX - 150) return true;
     const zones = sim.level.iceZones;
     if (!zones) return false;
@@ -1702,7 +1816,7 @@ export class Fx {
         for (const s of this.streaks) if (s.windRibbon) activeRibbons++;
         if (activeRibbons < 18) {
           const baseOpacity = w.phase === 'blow' ? 0.24 + 0.28 * w.strength : 0.18 + 0.2 * w.strength;
-          const tint = w.dir > 0 ? 0xffe9a8 : getTheme(sim.level.visualTheme).ambient.windStreakTint;
+          const tint = w.dir > 0 ? 0xffe9a8 : resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).ambient.windStreakTint;
           const mat = this.acquireBasicMaterial(tint, 0);
           const mesh = new THREE.Mesh(streakGeo, mat);
           const fx = toX(sim.focus.x);
@@ -1800,7 +1914,7 @@ export class Fx {
       if (Math.abs(g.x - this.lastFootX) >= 26 && this.footCooldown <= 0) {
         this.lastFootX = g.x;
         this.footCooldown = 0.18;
-        const profile = getTheme(sim.level.visualTheme ?? 'sunny');
+        const profile = resolveTheme(sim.level.visualTheme ?? 'sunny', sim.level.themeOverrides);
         const panoStyle = profile.panorama.style;
         const onIce = sim.terrain.isIceAt(g.x);
         const inRidge = g.x >= sim.level.biomes.ridgeX;

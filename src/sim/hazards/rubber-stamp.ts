@@ -31,7 +31,7 @@ const HEAD_HEIGHT = 44;
 export class CosmicRubberStamp implements Hazard {
   readonly kind = 'rubberStamp';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh red rug!!';
+  readonly lureText: string;
   readonly noticeStyle = 'crouch' as const;
   readonly lureRadius = RUBBER_STAMP.lureRadius;
   ignoredUntil = 0;
@@ -73,6 +73,7 @@ export class CosmicRubberStamp implements Hazard {
     private ctx: Ctx,
     readonly def: RubberStampDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh red rug!!';
     this.x = def.x;
     this.groundY = def.groundY ?? ctx.terrain.heightAt(def.x);
     this.headWidth = Math.max(64, def.width ?? RUBBER_STAMP.headWidth);

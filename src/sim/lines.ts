@@ -155,6 +155,7 @@ export const LINES = {
   /** Mt. Audacity barks: queue cutting, Pearly Gates, Archive Spire, Gravity Office, Nervous Sun, Requisition. */
   queueFriends: ['hi new friends!!', 'nice waiting line!!', 'excuse me!! coming thru!!'],
   pearlyGates: ['PEARLY!! SHINY!!', 'BIG FANCY DOOR!!', 'KNOCK KNOCK!!'],
+  pearlyGatesKnock: ['HELLO?? OPEN UP!!', 'KNOCK KNOCK!!', 'ANYBODY HOME??'],
   tubeWhee: ['WHEEE TUBE!!', 'UP UP UP!!', 'FAST ELEVATOR!!'],
   flyingDesk: ['a FLYING desk!!', 'FLOATY STAPLER!!', 'WHOA NO FLOOR!!'],
   freeWater: ['FREE WATER!!', 'ooh office snacks!!', 'NICE COOLER!!'],
@@ -223,8 +224,12 @@ export const LINES = {
   ],
   /** Booped the giant sun: a normal, glorious High-Five. */
   sunBoop: ['I BOOPED THE SUN!!!', 'HIGH FIVE!! HOT HOT HOT!!', 'WORTH IT!!! :D', 'TOASTY HIGH FIVE!!'],
-  /** Series-finale Mt. Audacity summit punchline after booping the giant sun. */
+  /** Series-finale Mt. Audacity Gold Star shower cheer after high-fiving the Nervous Sun. */
+  finaleStars: ['SO MANY GOLD STARS!!', 'gold stars!! for me!!'],
+  /** Series-finale Mt. Audacity summit punchline as the Crescent Moon rises. */
   finaleMoon: ['ooh shiny moon!!'],
+  /** Series-finale Mt. Audacity parting line as Gary excitedly eyes the Moon. */
+  finaleNext: ['NEXT MOUNTAIN??', 'next mountain?! yay!!'],
   /** Second consecutive Sun Boop juggle. */
   sunBoop2: ['AGAIN!! AGAIN!!', 'DOUBLE BOOP!!', 'SO BOUNCY!!', 'ONE MORE!!'],
   /** Third consecutive Sun Boop juggle: Super Nova Boop. */
@@ -379,6 +384,7 @@ export const CAUSES = {
     'Stepped off the cloud floor and saw all five mountains on the way down.',
   ],
   gateSlam: [
+    'APPLICATION DENIED — pinched flat by the Pearly Gates.',
     'Cut the queue and got pinched flat by the Pearly Gates.',
     'Tried to slip through a closing heavenly crusher.',
     'Denied entry at the front door with extreme prejudice.',

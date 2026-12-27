@@ -98,6 +98,14 @@
   color: #6b6254;
 }
 
+.req-blurb {
+  font-size: 10px;
+  line-height: 1.2;
+  font-weight: 600;
+  color: #4f483e;
+  text-align: center;
+}
+
 .requisition-actions {
   display: flex;
   justify-content: flex-end;

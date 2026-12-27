@@ -35,7 +35,7 @@ export const TREE_PIVOT_OFFSET_PX = 16;
 export class FallingTree implements Hazard {
   readonly kind = 'fallingTree';
   readonly id = nextHazardId();
-  readonly lureText = 'FREE BRIDGE!!';
+  readonly lureText: string;
   readonly lureRadius = 280;
   ignoredUntil = 0;
   passed = false;
@@ -68,6 +68,7 @@ export class FallingTree implements Hazard {
     private ctx: Ctx,
     readonly def: FallingTreeDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'FREE BRIDGE!!';
     this.height = def.height ?? TREE.height;
     this.fallDir = def.leanDir ?? 1;
     this.angle = this.fallDir * 0.08;

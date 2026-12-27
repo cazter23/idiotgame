@@ -23,7 +23,7 @@ export interface BasaltCrust {
 export class LavaPit implements Hazard {
   readonly kind = 'lava';
   readonly id = nextHazardId();
-  readonly lureText = 'SPICY SOUP!!';
+  readonly lureText: string;
   readonly noticeStyle = 'tiptoe' as const;
   get lureRadius() {
     return LAVA.lureRadius;
@@ -46,6 +46,7 @@ export class LavaPit implements Hazard {
     private ctx: Ctx,
     readonly def: LavaPitDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'SPICY SOUP!!';
     this.currentSurfaceY = def.surfaceY;
     const bottom: Pt[] = [];
     for (let x = def.x1; x <= def.x2; x += 4) {

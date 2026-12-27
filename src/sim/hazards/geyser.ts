@@ -32,7 +32,7 @@ export function geyserEruptEnvelope(p: number): number {
 export class HotSpringGeyser implements Hazard {
   readonly kind = 'geyser';
   readonly id = nextHazardId();
-  readonly lureText = 'HAND WARMER!!';
+  readonly lureText: string;
   readonly noticeStyle = 'crouch' as const;
   get lureRadius() {
     return GEYSER.lureRadius;
@@ -46,6 +46,8 @@ export class HotSpringGeyser implements Hazard {
   phaseProgress = 0;
   /** True while an Earth pillar stands over the vent suppressing the jet. */
   capped = false;
+  /** External cap timestamp (ms) toggled by linked custom triggerPads. */
+  externalCapUntil = 0;
   /** True while a Sky Boulder is plugging the vent just before Cork Pop. */
   plugged = false;
   /** True while Gary is balancing wildly atop the erupting steam-water plume. */
@@ -66,7 +68,9 @@ export class HotSpringGeyser implements Hazard {
   constructor(
     private ctx: Ctx,
     readonly def: GeyserDef,
-  ) {}
+  ) {
+    this.lureText = def.lureText?.trim() || 'HAND WARMER!!';
+  }
 
   get x() {
     return this.def.x;
@@ -196,7 +200,7 @@ export class HotSpringGeyser implements Hazard {
         Math.abs(p.x - this.def.x) <= GEYSER.ventHalfWidth + POWERS.earth.width * 0.45,
     );
 
-    this.capped = !!cap;
+    this.capped = now < this.externalCapUntil || !!cap;
     // Let steam pressure settle for one cycle after the cap sinks so stepping over
     // our own pillar cannot immediately send Gary back to the same vent.
     const trialCap = this.def.onApproach || this.ctx.gary.trialPhysics;
@@ -411,6 +415,7 @@ export class HotSpringGeyser implements Hazard {
     this.phase = 'idle';
     this.phaseProgress = 0;
     this.capped = false;
+    this.externalCapUntil = 0;
     this.plugged = false;
     this.ridingGary = false;
     this.rideStartedAt = 0;

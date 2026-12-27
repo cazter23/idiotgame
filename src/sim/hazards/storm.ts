@@ -18,7 +18,7 @@ const RODS = new Set(['pillar', 'boulder', 'godBoulder']);
 export class StormCloud implements Hazard {
   readonly kind = 'storm';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh... sparkly!';
+  readonly lureText: string;
   get lureRadius() {
     return STORM.lureRadius;
   }
@@ -37,7 +37,8 @@ export class StormCloud implements Hazard {
   constructor(
     private ctx: Ctx,
     readonly def: StormDef,
-  ) {}
+  ) {
+    this.lureText = def.lureText?.trim() || 'ooh... sparkly!';}
 
   get x() {
     return this.def.x;

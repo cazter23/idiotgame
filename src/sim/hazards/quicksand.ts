@@ -20,7 +20,7 @@ const CRUST_THICKNESS = 14;
 export class QuicksandPit implements Hazard {
   readonly kind = 'quicksand';
   readonly id = nextHazardId();
-  readonly lureText = 'BURIED TREASURE!!';
+  readonly lureText: string;
   get lureRadius() {
     return QUICKSAND.lureRadius;
   }
@@ -50,6 +50,7 @@ export class QuicksandPit implements Hazard {
     private ctx: Ctx,
     readonly def: QuicksandDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'BURIED TREASURE!!';
     const bottom: Pt[] = [];
     for (let x = def.x1; x <= def.x2; x += 4) {
       bottom.push({ x, y: Math.max(def.surfaceY, ctx.terrain.heightAt(x)) });

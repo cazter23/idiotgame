@@ -82,57 +82,34 @@ function makeLavaShaderMaterial(surfaceY: number) {
 
       void main() {
         float depth = max(0.0, surface - p.y);
-        vec3 crustDeep = vec3(0.095, 0.055, 0.075);
-        vec3 crustMid = vec3(0.19, 0.09, 0.095);
-        vec3 crimson = vec3(0.76, 0.12, 0.03);
-        vec3 orangeMagma = vec3(0.99, 0.38, 0.06);
-        vec3 brightCore = vec3(1.0, 0.89, 0.40);
-
-        if (vNorm.y > 0.45) {
-          // Top caldera surface: ~62% dark cooled charcoal-basalt crust plates separated by
-          // sharp branching incandescent magma fissures (toon-stepped for diorama clarity).
-          vec2 warp = vec2(
-            sin(p.z * 0.9 + time * 0.34) * 0.26,
-            cos(p.x * 0.72 - time * 0.28) * 0.24
-          );
-          vec2 uv = vec2(p.x * 0.56 + time * 0.13, p.z * 0.78) + warp;
-          vec2 vc = voronoiCrust(uv, time * 0.42);
-          vec2 vcFine = voronoiCrust(uv * 2.05 + vec2(3.7, 1.9), time * 0.52);
-
-          float crack = 1.0 - smoothstep(0.055, 0.22, vc.x);
-          float hotCore = 1.0 - smoothstep(0.015, 0.088, vc.x);
-          float rimHeat = (1.0 - smoothstep(0.16, 0.34, vc.x)) * 0.55;
-          float microCrack = (1.0 - smoothstep(0.02, 0.095, vcFine.x)) * 0.48;
-
-          // Subtle faceted per-plate tone variation + crisp crimson -> orange -> gold crack bands
-          vec3 col = mix(crustDeep, crustMid, vc.y);
-          col = mix(col, crimson, clamp(rimHeat + microCrack, 0.0, 1.0));
-          col = mix(col, orangeMagma, smoothstep(0.18, 0.62, crack));
-          col = mix(col, brightCore, smoothstep(0.25, 0.82, hotCore));
-          gl_FragColor = vec4(col, 1.0);
+        vec3 crust = vec3(.048,.018,.046);
+        vec3 red = vec3(.68,.025,.008);
+        vec3 amber = vec3(1.,.26,.008);
+        vec3 gold = vec3(1.,.90,.36);
+        // Shear the currents across the width. Only the darkest cores of the
+        // circulating cells solidify, leaving broad uninterrupted molten channels.
+        float x = p.x + time*.28;
+        float swell = sin(x*1.7+time*.42) + .48*sin(x*3.2-time);
+        if (vNorm.y > .45) {
+          vec2 uv = vec2(x*.45,p.z*.67);
+          uv += vec2(.32*sin(uv.y*2.+time*.4),.16*swell);
+          vec2 cell = voronoiCrust(uv,time*.44);
+          float heat = 1.-smoothstep(.02,.38+cell.y*.29,cell.x);
+          vec3 melt = mix(red,amber,smoothstep(.04,.72,heat));
+          melt = mix(melt,gold,smoothstep(.8,1.,heat));
+          vec3 rock = mix(crust,vec3(.25,.035,.023),cell.y);
+          gl_FragColor = vec4(mix(rock,melt,smoothstep(.005,.13,heat)),1.);
         } else {
-          // Front/side cutaway: organic undulating molten surface meniscus transitioning into
-          // dark volcanic bedrock strata veined with sharp glowing angular magma fractures.
-          float meniscusWave = sin(p.x * 1.85 + time * 0.9) * 0.055 + cos(p.x * 3.6 - time * 1.15) * 0.03;
-          float meniscus = 1.0 - smoothstep(0.14, 0.42 + meniscusWave, depth);
-          float meniscusHot = 1.0 - smoothstep(0.02, 0.19 + meniscusWave * 0.5, depth);
-
-          vec2 wallWarp = vec2(sin(p.y * 1.35 + time * 0.22) * 0.22, cos(p.x * 0.85) * 0.16);
-          vec2 wallVc = voronoiCrust(vec2(p.x * 0.54, p.y * 0.78) + wallWarp, time * 0.18);
-          float depthAtten = 1.0 - smoothstep(0.35, 3.8, depth) * 0.68;
-          float fracture = (1.0 - smoothstep(0.022, 0.095, wallVc.x)) * depthAtten;
-          float fractureCore = (1.0 - smoothstep(0.008, 0.038, wallVc.x)) * (1.0 - smoothstep(0.25, 2.1, depth));
-
-          float strata = smoothstep(0.28, 0.72, sin(p.y * 5.0 + sin(p.x * 0.95) * 0.55) * 0.5 + 0.5);
-          vec3 rockDeep = vec3(0.05, 0.028, 0.04);
-          vec3 rockBand = vec3(0.105, 0.052, 0.062);
-          float subGlow = exp(-depth * 2.1) * 0.34;
-
-          vec3 wall = mix(rockDeep, rockBand, strata * 0.75 + wallVc.y * 0.25);
-          wall = mix(wall, crimson, clamp(subGlow + fracture * 0.85 + meniscus * 0.75, 0.0, 1.0));
-          wall = mix(wall, orangeMagma, clamp(meniscus * 0.92 + fracture * 0.72, 0.0, 1.0));
-          wall = mix(wall, brightCore, clamp(meniscusHot * 0.78 + fractureCore * 0.75, 0.0, 1.0));
-          gl_FragColor = vec4(wall, 1.0);
+          // The section exposes liquid, cooling to solid obsidian with depth.
+          float d = depth + .09*swell + .08*sin(x*2.1+depth*3.4);
+          float flow = .5+.5*sin(d*8. + sin(x*1.4-time)+time*.8);
+          vec3 melt = mix(gold,amber,smoothstep(.02,.53,d));
+          melt = mix(melt,red,smoothstep(.33,1.6,d+.14*flow));
+          vec2 slab = voronoiCrust(vec2(p.x*.56,p.y*1.13),0.);
+          float cooling = smoothstep(.93,2.5,d+.47*slab.y+.35*slab.x);
+          vec3 rock = crust + vec3(.06,.017,.022)*slab.y;
+          float seam = (1.-smoothstep(.01,.095,slab.x))*(1.-smoothstep(1.4,3.1,d));
+          gl_FragColor = vec4(mix(melt,rock,cooling*(1.-seam)),1.);
         }
         #include <colorspace_fragment>
       }`,
@@ -242,6 +219,18 @@ export const LAVA_PIT_VIEW: HazardView<LavaPit> = {
 
     // Soft additive orange-gold heat halo facing the side-on camera above the magma surface (hidden on low quality).
     const glowBand = makeGlowMesh(1, 0xff6a1a, 0.34);
+    // Bend only the transparent heat veil. Gary and the raft edges stay sharp.
+    glowBand.material.onBeforeCompile = (shader) => {
+      shader.uniforms.tHeat = lavaClock;
+      shader.fragmentShader = 'uniform float tHeat;\n' + shader.fragmentShader.replace(
+        '#include <map_fragment>',
+        `#ifdef USE_MAP
+          vec2 haze = vMapUv;
+          haze.y += .062 * sin(haze.x * 59. + sin(haze.y * 9. - tHeat * 3.));
+          diffuseColor *= texture2D(map, haze);
+        #endif`,
+      );
+    };
     glowBand.name = 'lavaGlowBand';
     glowBand.visible = glowsEnabled();
     glowBand.position.set((toX(pit.def.x1) + toX(pit.def.x2)) * 0.5, baseSy + 0.42, 0.22);
@@ -274,11 +263,12 @@ export const LAVA_PIT_VIEW: HazardView<LavaPit> = {
 
     return {
       object: root,
-      update(sim, dt, t) {
+      update(sim, dt, t, _alpha, reducedMotion) {
+        if (reducedMotion) t = 0;
         lavaClock.value = t;
         churnState.churn = Math.max(0, churnState.churn - dt / 1.1);
         const churn = churnState.churn;
-        bubbleClock += dt * (0.65 + churn * 1.15);
+        if (!reducedMotion) bubbleClock += dt * (0.65 + churn * 1.15);
         const sy = toY(pit.currentSurfaceY);
         if (surgeMesh && surgeMat) {
           surgeMesh.position.y = sy - baseSy;
@@ -306,7 +296,9 @@ export const LAVA_PIT_VIEW: HazardView<LavaPit> = {
           _mat.compose(_pos, _quat, _scale);
           blisters.setMatrixAt(i, _mat);
 
-          _pos.set(bx, sy + s * 0.13 * riseBoost - 0.02, bz);
+          const pop = Math.max(0, (u - 0.68) / 0.32);
+          const arc = 4 * pop * (1 - pop);
+          _pos.set(bx + (i % 2 ? 1 : -1) * pop * 0.22, sy + (s * 0.13 + arc * 0.32) * riseBoost - 0.02, bz);
           _scale.set(s * 0.96, s * (0.74 + churn * 0.24), s * 0.96);
           _mat.compose(_pos, _quat, _scale);
           bubbles.setMatrixAt(i, _mat);

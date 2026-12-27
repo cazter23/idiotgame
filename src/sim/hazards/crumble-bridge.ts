@@ -14,7 +14,7 @@ export type BridgeState = 'intact' | 'shaking' | 'collapsed';
 export class CrumbleBridge implements Hazard {
   readonly kind = 'crumbleBridge';
   readonly id = nextHazardId();
-  readonly lureText = 'NEAT BRIDGE!!';
+  readonly lureText: string;
   readonly lureRadius = 0;
   ignoredUntil = 0;
   passed = false;
@@ -31,6 +31,7 @@ export class CrumbleBridge implements Hazard {
     private ctx: Ctx,
     readonly def: CrumbleBridgeDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'NEAT BRIDGE!!';
     const w = def.x2 - def.x1;
     const h = BRIDGE.deckThickness;
     this.body = Matter.Bodies.rectangle(def.x1 + w / 2, def.y + h / 2, w + 8, h, {

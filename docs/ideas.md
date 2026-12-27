@@ -33,3 +33,23 @@ Saved notes for upcoming progression, powers, mountains, and modes.
 - **Sharing & "Clear Check":**
   - **Mario Maker-style verification:** Require the creator to beat their own mountain once (non-tainted) before stamping it `"HR CERTIFIED"` and generating a share code (plus their winning time can auto-seed the Gold/Deity target!).
   - **Zero-backend sharing first:** Compress the custom `LevelDef` JSON into a compact copy-paste code or shareable URL (`?custom=...`) so players can immediately send chaotic Gary gauntlets to friends — then optionally plug into a lightweight community browser / custom leaderboards alongside Idea #1.
+
+---
+
+## 3. Sequel Expansion Pack ("The Night Shift" — Way Later)
+- **Hook:** Picks up straight after **Mt. Audacity**'s ending — the Nervous Sun is on mandatory stress leave, the Crescent Moon rises sweating bullets, and Gary spots it (`"ooh shiny moon!!"` / `"NEXT MOUNTAIN??"`). Heaven HR reassigns you to the graveyard shift.
+- **New gameplay mechanics:**
+  - **Variable gravity zones:** Earth-normal (launchpad) → floaty low-G (`0.3×` g lunar arcs) → zero-G orbital pockets → heavy pull.
+  - **Comic oxygen meter:** In vacuum sections Gary keeps lifting his colander space-helmet to sniff shiny things; Gust air bubbles/tanks or bounce him into breathable domes before he turns blue.
+  - **Orbital pull & slingshots:** Big rocks, satellites, and mini-moons exert radial gravity for pinball-style Gust/Tether slingshots.
+  - **Shadow & eclipse play:** Lit ground is safe/warm; shadows are icy, dark, and hide sleepy nocturnal hazards.
+- **Potential new god powers:**
+  - **Tractor Beam / Magnet:** Crisp arc tug on loose junk, satellites, O₂ tanks, or Gary (safer control in zero-G).
+  - **Mini-Sun Lamp (Flare):** Warm decoy star that distracts Gary, melts shadow ice, lights dark craters, and spooks nocturnal critters.
+- **Rough 5-stage lineup:**
+  1. **Cape Blunder** (twilight cardboard-and-duct-tape launchpad)
+  2. **Mare of Mistakes** (dusty low-G crater flats & runaway rovers)
+  3. **Junkyard Orbit** (zero-G satellite graveyard & slingshots)
+  4. **The Dark Side** (eclipse canyon, frost cracks & shadow-yaks)
+  5. **Cheese-Core Summit** (giant nervous Crescent Moon boss finale; booping it flips up a tiny sweating **Mars** → `"ooh red ball!!"`)
+- **Tone & audio:** Indigo/silver/chalk palette, retro 1960s space-lounge Lyria soundtrack (theremin, surf-synth, celesta, upright bass), new shrines (*Lord Crater*, *Saint Rover*, *Mr. Orbital Whoosh*), and subtle helmet-radio echo on Gary's Rabbid voice in vacuum sections.

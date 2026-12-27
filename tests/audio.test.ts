@@ -12,6 +12,7 @@ import {
   CORE_GAMEPLAY_CLIPS,
   HAZARD_CLIPS,
   MENU_CLIPS,
+  MUSIC_TRACKS,
   SUMMIT_CLIPS,
   TIER1_CLIPS,
   type Clip,
@@ -203,7 +204,7 @@ test('every SFX clip in CLIP_FILES exists on disk and is non-empty', () => {
 });
 
 test('no unused orphan SFX files are left in public/assets/audio/', () => {
-  const expected = new Set<string>([...Object.values(CLIP_FILES), 'music-menu.mp3', 'music-climb.mp3']);
+  const expected = new Set<string>([...Object.values(CLIP_FILES), ...MUSIC_TRACKS.map((t) => `music-${t}.mp3`)]);
   const actual = listFiles(AUDIO_DIR);
   const orphans = actual.filter((file) => !expected.has(file));
   assert.deepEqual(orphans, [], `unused audio files on disk: ${orphans.join(', ')}`);
@@ -397,6 +398,41 @@ test('MenuAudio and AudioMixer share one AudioContext, decode MENU_CLIPS once, a
   await flushMicrotasks(20);
   assert.deepEqual(fetchedTracks, ['menu', 'climb'], 'climb mode lazily fetches music-climb.mp3');
 
+  // Switching to Mt. Blunder lazily fetches music-blunder.mp3, and Mt. Wipeout fetches music-wipeout.mp3.
+  const blunderSim = new Sim({ levelId: 'mt-blunder', seed: SEED });
+  mixer!.setMode('climb');
+  mixer!.update(blunderSim, []);
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder'], 'mt-blunder lazily fetches music-blunder.mp3');
+
+  const wipeoutSim = new Sim({ levelId: 'mt-wipeout', seed: SEED });
+  mixer!.update(wipeoutSim, []);
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout'], 'mt-wipeout lazily fetches music-wipeout.mp3');
+
+  const sizzleSim = new Sim({ levelId: 'mt-sizzle', seed: SEED });
+  mixer!.update(sizzleSim, []);
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle'], 'mt-sizzle lazily fetches music-sizzle.mp3');
+
+  const mirageSim = new Sim({ levelId: 'mt-mirage', seed: SEED });
+  mixer!.update(mirageSim, []);
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage'], 'mt-mirage lazily fetches music-mirage.mp3');
+
+  const audacitySim = new Sim({ levelId: 'mt-audacity', seed: SEED });
+  mixer!.update(audacitySim, []);
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity'], 'mt-audacity lazily fetches music-audacity.mp3');
+
+  mixer!.setMode('summary');
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'summary'], 'summary mode lazily fetches music-summary.mp3');
+
+  mixer!.playEndingCutsceneMusic();
+  await flushMicrotasks(20);
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'summary', 'ending'], 'ending cutscene lazily fetches music-ending.mp3');
+
   const playedBeforePause = fake.played.length;
   mixer!.setMode('paused');
   mixer!.setMix({ master: 0.85, music: 1, sfx: 1, voice: 1 });
@@ -499,7 +535,7 @@ test('Sim emits explicit hazardCue, powerCue, garyCue, and garySpeak events and 
   assert.ok(speakEvent);
   assert.equal(speakEvent.cue, 'startled');
   mixer.update(sim, speakEvents);
-  assert.ok(fake.played.some((p) => p.tag === 'garyStartled'), 'garySpeak cue=startled must trigger garyStartled without text matching');
+  assert.ok(fake.played.some((p) => p.tag.startsWith('garyStartled')), 'garySpeak cue=startled must trigger garyStartled variant without text matching');
 
   // 4. Unowned hazards calling g.say(g.line(LINES.dive / LINES.jump)) still emit semantic cues.
   sim.gary.say(sim.gary.line(LINES.dive), 900);

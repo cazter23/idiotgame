@@ -160,6 +160,20 @@ test('WingedHallMonitor telegraphs whistle >= 1.2 s before eviction punt and sup
     if (simChr.drainEvents().some((e) => e.type === 'synergy' && e.kind === 'haloHop')) haloHop = true;
   }
   assert.equal(haloHop, true);
+
+  // Hands-off at Mt. Audacity Hall Monitor #1 (east rim of Void #1) punts Gary squarely into Void #1!
+  const simVoidPunt = new Sim({ levelId: 'mt-audacity', startX: 2225, seed: 5 });
+  let punted = false;
+  let diedKind: string | null = null;
+  for (let i = 0; i < 60 * 8 && !diedKind; i++) {
+    simVoidPunt.tick();
+    for (const e of simVoidPunt.drainEvents()) {
+      if (e.type === 'monitorPunt') punted = true;
+      if (e.type === 'death') diedKind = e.kind;
+    }
+  }
+  assert.equal(punted, true, 'Hall Monitor #1 should punt unhelped Gary on east rim of Void #1');
+  assert.equal(diedKind, 'returned', 'Hall Monitor #1 punt should reliably send Gary into Void #1');
 });
 
 test('StarlightDome reduces gravity cleanly for Gary and slow-motion boulders', () => {
@@ -218,18 +232,37 @@ test('NervousSunFlare telegraphs >= 1.2 s, scorches unshielded Gary with flared,
   assert.equal(simShield.gary.alive, true);
 });
 
-test('Mt. Audacity summit Sun Boop delivers the series-finale moon punchline', () => {
+test('Mt. Audacity summit Sun Boop delivers the multi-beat series-finale moon punchline', () => {
   const def = buildLevel('mt-audacity');
   const sim = new Sim({ levelId: 'mt-audacity', startX: def.summitX - 60, seed: 7 });
   for (let i = 0; i < 60 * 5 && !sim.won; i++) sim.tick();
   assert.equal(sim.won, true);
-  // Launch Gary up into the massive Sun to trigger the boop.
+  // Launch Gary up into the Nervous Sun to trigger the high-five boop.
   sim.powers.gust(sim.gary.x, sim.gary.y + 40, sim.gary.x, sim.gary.y - 320);
   let booped = false;
-  for (let i = 0; i < 60 * 3 && !booped; i++) {
+  let sawMoonLine = false;
+  let sawStarShower = false;
+  let sawCaseClosed = false;
+  let sawMoonRise = false;
+  let sawMoonSweat = false;
+  for (let i = 0; i < 60 * 8; i++) {
     sim.tick();
-    if (sim.drainEvents().some((e) => e.type === 'sunBoop')) booped = true;
+    for (const e of sim.drainEvents()) {
+      if (e.type === 'sunBoop') booped = true;
+      if (e.type === 'audacityBeat' && e.kind === 'finaleStarShower') sawStarShower = true;
+      if (e.type === 'audacityBeat' && e.kind === 'finaleCaseClosed') sawCaseClosed = true;
+      if (e.type === 'audacityBeat' && e.kind === 'finaleMoonRise') sawMoonRise = true;
+      if (e.type === 'audacityBeat' && e.kind === 'finaleMoonSweat') sawMoonSweat = true;
+    }
+    if (sim.gary.speech.text === 'ooh shiny moon!!') sawMoonLine = true;
   }
   assert.equal(booped, true);
-  assert.equal(sim.gary.speech.text, 'ooh shiny moon!!');
+  assert.equal(sawStarShower, true, 'finale should emit Gold Star shower beat');
+  assert.equal(sawCaseClosed, true, 'finale should emit golden CASE CLOSED beat');
+  assert.equal(sawMoonRise, true, 'finale should emit Giant Crescent Moon rise beat');
+  assert.equal(sawMoonSweat, true, 'finale should emit Moon sweat beat');
+  assert.equal(sawMoonLine, true, 'Gary should deliver the series-finale moon punchline when the Moon rises');
+  assert.ok(sim.audacity!.sun.caseClosedProgress >= 0.99, 'CASE CLOSED stamp should finish popping in');
+  assert.ok(sim.audacity!.sun.moonProgress > 0.9, 'Giant Crescent Moon should rise high over the cottage');
+  assert.equal(sim.audacity!.sun.moonSweating, true, 'Crescent Moon should be sweating nervously');
 });

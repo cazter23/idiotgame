@@ -203,6 +203,34 @@ const POSTER_THEMES: Record<MountainPosterTheme, PosterTheme> = {
 export function mountainPoster(entry: Pick<LevelEntry, 'id' | 'posterTheme'>) {
   const id = entry.id;
   const theme = POSTER_THEMES[entry.posterTheme];
+  if (entry.posterTheme === 'celestial') {
+    // Bespoke floating Art-Deco Sky-Campus card (no pine trees, distinct from Mirage's pyramid).
+    return `<svg class="mountain-poster" aria-hidden="true" viewBox="0 0 360 168"
+      stroke="#151930" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+      <defs><linearGradient id="sky-${id}" x2="0" y2="1">
+        <stop stop-color="#1a2456"/>
+        <stop offset=".55" stop-color="#5c6aa8"/>
+        <stop offset="1" stop-color="#ffe8b0"/>
+      </linearGradient></defs>
+      <path stroke="none" fill="#1a2456" d="M-400-200H760V1H-400Z"/>
+      <path stroke="none" fill="url(#sky-${id})" d="M-400 0H760V168H-400Z"/>
+      <path class="poster-clouds" fill="#fff" opacity=".68" stroke="none" d="M-5 92V68Q14 54 32 74Q54 64 66 86L120 92ZM244 72Q258 54 282 60Q296 36 320 52Q348 28 370 52V72Z"/>
+      <g transform="translate(79 49)">
+        <g class="poster-emblem">${theme.emblem}</g>
+      </g>
+      <path fill="#9ca8d6" stroke="none" opacity=".78" d="M22 146V84H42V68H60V84H78V146ZM278 146V74H296V56H316V74H336V146Z"/>
+      <path class="poster-pennant" fill="#ff5042" d="M197 46V9Q211 16 233 9L226 20L234 28Q215 35 197 28"/>
+      <!-- Stepped floating Sky-Campus Citadel & Vaulted Marble Archways -->
+      <path fill="#263454" d="M116 140H268L244 166H140Z"/>
+      <rect x="108" y="114" width="168" height="28" rx="4" fill="#fff4db"/>
+      <rect x="108" y="128" width="168" height="14" fill="#263454"/>
+      <rect x="136" y="76" width="112" height="38" rx="3" fill="#fff4db"/>
+      <path fill="#f2c952" d="M158 76L192 42L226 76Z"/>
+      <circle cx="192" cy="95" r="14" fill="#34747a"/>
+      <!-- Billowing celestial cloud sea foreground -->
+      <path fill="#fffaf0" d="M-400 140L-10 138Q46 112 104 142Q178 118 252 144Q312 114 374 142L760 130V370H-400Z"/>
+    </svg>`;
+  }
   const pines = [[9,174,1.35],[44,166,.85],[67,171,.6],[299,170,.8],[330,172,1.3],[355,166,.9]];
   return `<svg class="mountain-poster" aria-hidden="true" viewBox="0 0 360 168"
     stroke="#151930" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">

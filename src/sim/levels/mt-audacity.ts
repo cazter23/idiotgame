@@ -98,7 +98,7 @@ export const audacity = {
     halfWidth: 56,
     height: 230,
     lintelY: 5050,
-    triggerX: 2430,
+    triggerX: 2485,
   },
   auditorIntroX: 2860,
   auditorClockOutX: 10020,
@@ -141,12 +141,12 @@ export const audacity = {
     { kind: 'cabinet', x: 7180, deckY: 3960, floorMinX: 6760, floorMaxX: 7230, width: 36, height: 56 },
     { kind: 'desk', x: 7620, deckY: 3960, floorMinX: 7530, floorMaxX: 8030, width: 64, height: 34 },
     { kind: 'cooler', x: 7980, deckY: 3960, floorMinX: 7530, floorMaxX: 8030, width: 32, height: 52 },
-    // Floor 2 (y = 3840)
+    // Floor 2 (y = 3840) — spaced cleanly clear of Breaker Box (8965) & Hall Monitor #2 (8765..8855)
     { kind: 'desk', x: 8460, deckY: 3840, floorMinX: 8410, floorMaxX: 8520, width: 58, height: 34 },
-    { kind: 'cabinet', x: 8820, deckY: 3840, floorMinX: 8770, floorMaxX: 9020, width: 36, height: 56 },
-    { kind: 'cooler', x: 8975, deckY: 3840, floorMinX: 8770, floorMaxX: 9020, width: 32, height: 52 },
-    { kind: 'copier', x: 9360, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 56, height: 48 },
-    { kind: 'desk', x: 9470, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 58, height: 34 },
+    { kind: 'cabinet', x: 8905, deckY: 3840, floorMinX: 8770, floorMaxX: 9020, width: 36, height: 56 },
+    { kind: 'copier', x: 9345, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 56, height: 48 },
+    { kind: 'cooler', x: 9415, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 32, height: 52 },
+    { kind: 'desk', x: 9485, deckY: 3840, floorMinX: 9290, floorMaxX: 9520, width: 58, height: 34 },
     { kind: 'cooler', x: 9820, deckY: 3840, floorMinX: 9770, floorMaxX: 9930, width: 32, height: 52 },
     { kind: 'cabinet', x: 9895, deckY: 3840, floorMinX: 9770, floorMaxX: 9930, width: 36, height: 56 },
   ] as readonly OfficeFurnitureDef[],
@@ -203,7 +203,7 @@ export const audacity = {
 
   // Requisition Desks (mid-climb opt-in loadout swap kiosks)
   requisitionDesks: [
-    { index: 0, x: 3260, y: 5180, label: 'ARCHIVE REQUISITION' },
+    { index: 0, x: 3260, y: 5160, label: 'ARCHIVE REQUISITION' },
     { index: 1, x: 6400, y: 4040, label: 'GRAVITY ANNEX REQUISITION' },
     { index: 2, x: 10080, y: 3794, label: 'SOLAR THRESHOLD REQUISITION' },
   ] as readonly RequisitionDeskDef[],
@@ -325,9 +325,10 @@ export function buildMtAudacityLevel(): LevelDef {
     surface.push({ x, y });
   };
   const cutVoid = (x1: number, x2: number, deckY: number, rightY = deckY) => {
+    // Drop the safety catch floor far below the sky so neither Gary nor his falling ragdoll ever touches a floor.
     at(x1, deckY);
-    at(x1 + 10, deckY + 260);
-    at(x2 - 10, deckY + 260);
+    at(x1 + 10, deckY + 3200);
+    at(x2 - 10, deckY + 3200);
     at(x2, rightY);
   };
 
@@ -352,20 +353,23 @@ export function buildMtAudacityLevel(): LevelDef {
   // ═══════════════════════════════════════════════════════════════════════════
   at(820, 5360);
   at(1860, 5360); // Moving queue walkway
-  hallMonitors.push({ minX: 1180, maxX: 1620, y: 5298, speed: 1.15, facing: -1 });
   // VIP velvet catwalk above the conveyor queue
   platforms.push({ x1: 1040, x2: 1760, y: 5195, thickness: 18, style: 'celestial' });
 
   at(1960, 5320);
   cutVoid(1990, 2210, 5320); // Void #1 — Lost & Found cloud hole
 
+  // Hall Monitor #1 guards the east rim of Void #1 right before the Pearly Gates
+  hallMonitors.push({ minX: 2235, maxX: 2375, y: 5238, speed: 1.35, facing: -1 });
   at(2320, 5280);
   at(2880, 5280); // Pearly Gates plaza (gate at x=2560)
   // Optional Nimbus/Tether vault gallery above the Pearly Gates lintel
   platforms.push({ x1: 2480, x2: 2640, y: 5050, thickness: 18, style: 'celestial' });
 
   at(3080, 5220);
-  at(3420, 5160); // Auditor arrival + Requisition Desk #1 (x=3260)
+  at(3180, 5160);
+  at(3340, 5160);
+  at(3420, 5160); // Auditor arrival + flat terrace for Requisition Desk #1 (x=3260)
   signs.push({ x: 3000, text: 'ARCHIVE SPIRE', subtitle: 'VERTICAL FILING · EXPRESS TUBES' });
 
   // ═══════════════════════════════════════════════════════════════════════════
@@ -394,7 +398,7 @@ export function buildMtAudacityLevel(): LevelDef {
     x: 4720,
     intakeY: 4776,
     diverter: { x: 4742, y: 4665 },
-    rejectExit: { x: 4860, y: 4720 },
+    rejectExit: { x: 4920, y: 4720 },
     rejectVel: { x: 3.6, y: -2.0 },
     expressExit: { x: 5180, y: 4340 },
     expressVel: { x: 7.2, y: -5.6 },
@@ -408,7 +412,7 @@ export function buildMtAudacityLevel(): LevelDef {
     x: 5710,
     intakeY: 4396,
     diverter: { x: 5660, y: 4285 },
-    rejectExit: { x: 5160, y: 4300 },
+    rejectExit: { x: 5260, y: 4300 },
     rejectVel: { x: -7.5, y: -5.2 },
     expressExit: { x: 5880, y: 3960 },
     expressVel: { x: 7.6, y: -5.8 },
@@ -428,13 +432,15 @@ export function buildMtAudacityLevel(): LevelDef {
   // ═══════════════════════════════════════════════════════════════════════════
   at(6740, 3960);
   cutVoid(7260, 7500, 3960); // Void #4 — Office Hole #1
+  // Hall Monitor #2 guards the east rim of Void #4 right before Rubber Stamp #2 (7840)
+  hallMonitors.push({ minX: 7530, maxX: 7740, y: 3918, speed: 1.3, facing: -1 });
   at(8040, 3960); // Floor 1 east deck: Stamp #2 (7840)
   rubberStamps.push({ x: 7840, groundY: 3960, width: 114, hoverHeight: 196, periodMs: 5000, phaseOffsetMs: 1200, label: 'OVERDUE' });
 
   at(8400, 3840); // Floor 2 west
   cutVoid(8540, 8750, 3840); // Void #5 — Office Hole #2
-  // Breaker Box Island (8750..9040): Hall Monitor #2 patrols west side, Breaker Box stands clear at 8965
-  hallMonitors.push({ minX: 8765, maxX: 8865, y: 3778, speed: 1.05, facing: -1 });
+  // Breaker Box Island (8750..9040): Hall Monitor #3 patrols west side beside Void #5, Breaker Box stands clear at 8965
+  hallMonitors.push({ minX: 8770, maxX: 8880, y: 3798, speed: 1.2, facing: -1 });
   cutVoid(9040, 9270, 3840); // Void #6 — Office Hole #3
   // Copier Island (9270..9540)
   cutVoid(9540, 9750, 3840); // Void #7 — Office Hole #4
@@ -451,6 +457,7 @@ export function buildMtAudacityLevel(): LevelDef {
   at(11820, 3660); // Perch Deck #1
   sunFlares.push({ x: 11360, groundY: 3660, halfWidth: 32, periodMs: 5400, telegraphMs: 1480, activeMs: 1500, phaseOffsetMs: 400 });
   platforms.push({ x1: 11620, x2: 11800, y: 3510, thickness: 18, style: 'celestial' });
+  props.push({ kind: 'goldenArch', x: 11520 });
 
   cutVoid(11820, 12160, 3660, 3560); // Void #9 / Light-Bridge #2
   at(13040, 3560); // Perch Deck #2
@@ -459,16 +466,18 @@ export function buildMtAudacityLevel(): LevelDef {
     { x: 12760, groundY: 3560, halfWidth: 32, periodMs: 5400, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 2500 },
   );
   platforms.push({ x1: 12840, x2: 13020, y: 3410, thickness: 18, style: 'celestial' });
+  props.push({ kind: 'velvetPost', x: 12600 });
 
   cutVoid(13040, 13420, 3560, 3440); // Void #10 / Light-Bridge #3
   at(14140, 3440); // Perch Deck #3
   rubberStamps.push({ x: 13640, groundY: 3440, width: 116, hoverHeight: 196, periodMs: 5000, phaseOffsetMs: 900, label: 'FINAL WARN' });
   sunFlares.push({ x: 13900, groundY: 3440, halfWidth: 32, periodMs: 5200, telegraphMs: 1450, activeMs: 1500, phaseOffsetMs: 1600 });
   platforms.push({ x1: 13940, x2: 14120, y: 3290, thickness: 18, style: 'celestial' });
+  props.push({ kind: 'floatingDesk', x: 13800 });
 
   cutVoid(14140, 14440, 3440, 3340); // Void #11 / Front Porch Bridge #4
   at(15100, 3340); // The Sun's Front Porch!
-  signs.push({ x: 14490, text: 'PERMANENT TENURE', subtitle: 'THE SUN’S FRONT PORCH' });
+  signs.push({ x: 14485, text: 'PERMANENT TENURE', subtitle: 'THE SUN’S FRONT PORCH' });
   props.push({ kind: 'sunPorch', x: 14740 });
 
   // Right boundary wall

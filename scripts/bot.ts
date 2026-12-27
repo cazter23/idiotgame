@@ -618,11 +618,11 @@ function play(seed: number): Result {
       if (now - lastActAt >= Math.min(reactionMs, 280)) {
         let audActed = false;
 
-        // 0) Auditor counterplay: if Auditor is about to stamp right next to Gary, Gust its paperwork away!
+        // 0) Auditor counterplay: if Auditor is about to stamp (construct VOID or Violation Stamp) near Gary, Gust its paperwork away!
         if (
           audRun.auditor.mode === 'inspect' &&
-          audRun.auditor.inspectTarget &&
-          Math.abs(audRun.auditor.inspectTarget.x - g.x) < 95 &&
+          audRun.auditor.inspectPos &&
+          Math.abs(audRun.auditor.inspectPos.x - g.x) < 130 &&
           sim.powers.energy >= 20
         ) {
           sim.powers.gust(audRun.auditor.x - 45, audRun.auditor.y, audRun.auditor.x + 115, audRun.auditor.y - 30);

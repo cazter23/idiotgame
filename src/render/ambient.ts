@@ -1,11 +1,11 @@
 import * as THREE from 'three';
-import type { LevelVisualTheme } from '../sim/level';
+import type { CustomLookDef, CustomWeatherKind, LevelVisualTheme } from '../sim/level';
 import type { Sim, WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { BiomeMap } from './biomes';
 import { fromX, toX, toY } from './coords';
 import { toonRamp } from './materials';
-import { getTheme } from './themes';
+import { resolveTheme } from './themes';
 import { vignetteClearZones } from './vignettes';
 
 type QualityLevel = 'low' | 'medium' | 'high';
@@ -40,7 +40,7 @@ export function setAmbientReducedMotionForScene(scene: THREE.Scene, rm: boolean)
 }
 
 function particleTextureFor(
-  kind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes',
+  kind: Exclude<CustomWeatherKind, 'none'>,
 ): THREE.CanvasTexture | null {
   if (typeof document === 'undefined') return null;
   const size = 32;
@@ -80,6 +80,34 @@ function particleTextureFor(
     ctx.beginPath();
     ctx.ellipse(16, 16, 13, 5, -0.15, 0, Math.PI * 2);
     ctx.fill();
+  } else if (kind === 'rain') {
+    // Slanted crisp raindrop streak.
+    ctx.strokeStyle = 'rgba(255,255,255,0.95)';
+    ctx.lineWidth = 3.2;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    ctx.moveTo(21, 3);
+    ctx.lineTo(11, 29);
+    ctx.stroke();
+  } else if (kind === 'confetti') {
+    // Tilted festive confetti rectangle.
+    ctx.save();
+    ctx.translate(16, 16);
+    ctx.rotate(0.45);
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(-9, -5, 18, 10);
+    ctx.restore();
+  } else if (kind === 'ash') {
+    // Irregular drifting ash flake.
+    ctx.fillStyle = 'rgba(255,255,255,0.85)';
+    ctx.beginPath();
+    ctx.moveTo(16, 6);
+    ctx.lineTo(25, 13);
+    ctx.lineTo(21, 25);
+    ctx.lineTo(9, 23);
+    ctx.lineTo(7, 12);
+    ctx.closePath();
+    ctx.fill();
   } else {
     const g = ctx.createRadialGradient?.(size / 2, size / 2, 1, size / 2, size / 2, size / 2) as
       | CanvasGradient
@@ -97,7 +125,8 @@ function particleTextureFor(
 }
 
 const cachedParticleTex = new Map<string, THREE.CanvasTexture | null>();
-function getParticleTexture(kind: 'petals' | 'autumn-leaves' | 'snow-motes' | 'embers' | 'sand-motes') {
+function getParticleTexture(kind: CustomWeatherKind) {
+  if (kind === 'none') return null;
   if (!cachedParticleTex.has(kind)) cachedParticleTex.set(kind, particleTextureFor(kind));
   return cachedParticleTex.get(kind) ?? null;
 }
@@ -217,14 +246,18 @@ export class AmbientLife {
   private quality: QualityLevel = 'high';
   private reducedMotion = false;
   private levelId = '';
+  private lookKey = '';
   private biomes: BiomeMap;
   private theme: LevelVisualTheme = 'sunny';
+  private themeOverrides?: CustomLookDef;
   private windDrift = 0;
 
   constructor(scene: THREE.Scene, sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes), build = true) {
     this.biomes = biomes;
     this.theme = sim.level.visualTheme ?? 'sunny';
-    this.driftTex = getParticleTexture(getTheme(this.theme).ambient.particleKind);
+    this.themeOverrides = sim.level.themeOverrides;
+    const initTheme = resolveTheme(this.theme, this.themeOverrides);
+    this.driftTex = getParticleTexture(initTheme.ambient.particleKind);
 
     // 1) Single-draw-call biome-adaptive ambient particles wrapped in camera space.
     this.driftMat = new THREE.PointsMaterial({
@@ -234,11 +267,12 @@ export class AmbientLife {
       transparent: true,
       opacity: 0.72,
       depthWrite: false,
-      color: getTheme(this.theme).ambient.driftMeadowColor,
+      color: initTheme.ambient.driftMeadowColor,
     });
     this.driftGeo = new THREE.BufferGeometry();
     this.driftGeo.setAttribute('position', this.driftPos);
     this.driftPoints = new THREE.Points(this.driftGeo, this.driftMat);
+    this.driftPoints.visible = initTheme.ambient.particleKind !== 'none';
     this.driftPoints.frustumCulled = false;
     this.group.add(this.driftPoints);
 
@@ -378,19 +412,30 @@ export class AmbientLife {
     this.reducedMotion = reducedMotion;
   }
 
-  /** Reposition butterflies and base-camp smoke only when switching to a different mountain. */
-  setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes)) {
-    if (sim.level.id === this.levelId) return;
+  private levelLookKey(sim: Sim): string {
+    const o = sim.level.themeOverrides;
+    const iceLen = sim.level.iceZones?.length ?? 0;
+    return `${sim.level.visualTheme ?? 'sunny'}|${o?.sky ?? ''}|${o?.palette ?? ''}|${o?.weather ?? ''}|${o?.snowy ?? ''}|${o?.backdrop ?? ''}|${o?.waterfallKind ?? ''}|${iceLen}`;
+  }
+
+  /** Reposition butterflies and base-camp smoke only when switching to a different mountain or look. */
+  setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides)) {
+    const nextLook = this.levelLookKey(sim);
+    if (sim.level.id === this.levelId && nextLook === this.lookKey) return;
     this.placeForLevel(sim, biomes);
   }
 
   private placeForLevel(sim: Sim, biomes: BiomeMap) {
     this.levelId = sim.level.id;
+    this.lookKey = this.levelLookKey(sim);
     this.biomes = biomes;
     this.theme = sim.level.visualTheme ?? 'sunny';
-    this.driftTex = getParticleTexture(getTheme(this.theme).ambient.particleKind);
+    this.themeOverrides = sim.level.themeOverrides;
+    const resolved = resolveTheme(this.theme, this.themeOverrides);
+    this.driftTex = getParticleTexture(resolved.ambient.particleKind);
     this.driftMat.map = this.driftTex;
     this.driftMat.needsUpdate = true;
+    this.driftPoints.visible = resolved.ambient.particleKind !== 'none';
     this.windDrift = 0;
     this.butterflies = [];
     this.fireflies = [];
@@ -403,7 +448,7 @@ export class AmbientLife {
     const meadowStart = sim.level.start.x + 240;
     const meadowEnd = Math.min(sim.level.summitX - 150, biomes.alpineX - 240);
     const span = meadowEnd - meadowStart;
-    const wildlifeKind = getTheme(this.theme).ambient.wildlifeKind;
+    const wildlifeKind = resolved.ambient.wildlifeKind;
     if (wildlifeKind === 'butterflies' && span > 200) {
       const count = Math.max(2, Math.min(MAX_BUTTERFLIES, Math.round(span / 320)));
       let idx = 0;
@@ -474,7 +519,7 @@ export class AmbientLife {
     this.iceSparkleMesh.count = 0;
 
     // Deterministic volcanic fumarole steam vents tucked in rocky Acts 2–3 background.
-    if (getTheme(this.theme).midground.waterfallKind === 'lava') {
+    if (resolved.midground.waterfallKind === 'lava') {
       const clearZones = vignetteClearZones(sim.level);
       const startX = biomes.alpineX + 140;
       const endX = Math.max(startX + 400, sim.level.summitX - 240);
@@ -504,7 +549,7 @@ export class AmbientLife {
   }
 
   applyAtmosphere(a: Atmosphere) {
-    const baseHex = getTheme(this.theme).ambient.birdBaseColor;
+    const baseHex = resolveTheme(this.theme, this.themeOverrides).ambient.birdBaseColor;
     this.birdMat.color.setHex(baseHex).lerp(a.fog, 0.42 + 0.25 * a.climb);
   }
 
@@ -513,67 +558,87 @@ export class AmbientLife {
 
     const sx = fromX(center.x);
     const { alpine, ridge } = this.biomes.blendAt(sx);
-    const amb = getTheme(this.theme).ambient;
-    const flutterLeaf = amb.particleKind === 'autumn-leaves';
-    const risingEmbers = amb.particleKind === 'embers';
+    const amb = resolveTheme(this.theme, this.themeOverrides).ambient;
+    const showDrift = amb.particleKind !== 'none';
+    this.driftPoints.visible = showDrift;
+    const flutterLeaf = amb.particleKind === 'autumn-leaves' || amb.particleKind === 'confetti';
+    const risingEmbers = amb.particleKind === 'embers' || amb.particleKind === 'fireflies';
     const blowingSand = amb.particleKind === 'sand-motes';
+    const fallingRain = amb.particleKind === 'rain';
+    const driftingAsh = amb.particleKind === 'ash';
 
-    // Biome-adaptive particle drift colour, size, and velocity.
-    if (amb.particleKind === 'snow-motes') {
-      this.driftMat.color.setHex(amb.driftRidgeColor);
-    } else {
-      _driftMeadow.setHex(amb.driftMeadowColor);
-      _driftAlpine.setHex(amb.driftAlpineColor);
-      _driftRidge.setHex(amb.driftRidgeColor);
-      this.driftMat.color.copy(_driftMeadow).lerp(_driftAlpine, alpine).lerp(_driftRidge, ridge);
-    }
-    this.driftMat.size = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.19, 0.16, alpine), 0.22, ridge);
-    this.driftMat.opacity = THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.68, 0.58, alpine), 0.78, ridge);
-    const windStrength = wind && wind.strength > 0.1 ? wind.strength : 0;
-    const windDir = wind?.dir ?? -1;
-    if (windStrength > 0) this.windDrift += dt * windStrength * windDir * 12;
-    // Stretch the particle field horizontally during crosswind gusts so ridge spindrift reads as racing streaks.
-    this.driftPoints.scale.set(1 + windStrength * 0.5, 1 - windStrength * 0.12, 1);
-    const windSpeedX = risingEmbers
-      ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, -1.2, alpine), -2.4, ridge)
-      : blowingSand
-        ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(-2.2, -4.6, alpine), -6.4, ridge)
-        : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.55, -3.2, alpine), -7.6, ridge);
-    const windSpeedY = risingEmbers
-      ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.32, 1.35, alpine), 2.1, ridge)
-      : blowingSand
-        ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.15, 0.35, alpine), 0.52, ridge)
-        : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.28, -0.35, alpine), -1.1, ridge);
-    this.driftPhase += dt;
-
-    this.driftPoints.position.copy(center);
     const wrap = THREE.MathUtils.euclideanModulo;
-    const activeParticles = this.quality === 'medium' ? Math.floor(PARTICLE_COUNT / 2) : PARTICLE_COUNT;
-    for (let i = 0; i < activeParticles; i++) {
-      const speedMul = 0.7 + (i % 7) * 0.12;
-      const flutterX = flutterLeaf ? Math.sin(t * 3.1 + i * 1.7) * 0.55 : Math.sin(t + i) * 0.35;
-      const flutterY = flutterLeaf ? Math.cos(t * 4.3 + i * 2.1) * 0.42 : Math.cos(t * 1.1 + i) * 0.3;
-      const x =
-        wrap(
-          i * 4.71 -
-            center.x +
-            this.driftPhase * windSpeedX * speedMul +
-            this.windDrift * (0.22 + ridge * 0.95) * speedMul +
-            flutterX,
-          38,
-        ) - 19;
-      const y =
-        wrap(i * 3.13 - center.y + this.driftPhase * windSpeedY * speedMul + flutterY, 14) - 6.5;
-      // ~20% of drift motes float on a soft foreground parallax plane (z in [1.6, 3.2]); 80% behind/around lane.
-      const z =
-        i % 5 === 0
-          ? 1.6 + ((i * 7) % 17) * 0.1
-          : ridge > 0.4
-            ? -5.5 + ((i * 19) % 67) * 0.1
-            : -9.8 + ((i * 13) % 110) * 0.1;
-      this.driftPos.setXYZ(i, x, y, z);
+    if (showDrift) {
+      // Biome-adaptive particle drift colour, size, and velocity.
+      if (amb.particleKind === 'snow-motes') {
+        this.driftMat.color.setHex(amb.driftRidgeColor);
+      } else {
+        _driftMeadow.setHex(amb.driftMeadowColor);
+        _driftAlpine.setHex(amb.driftAlpineColor);
+        _driftRidge.setHex(amb.driftRidgeColor);
+        this.driftMat.color.copy(_driftMeadow).lerp(_driftAlpine, alpine).lerp(_driftRidge, ridge);
+      }
+      this.driftMat.size = fallingRain
+        ? 0.34
+        : amb.particleKind === 'fireflies'
+          ? 0.28
+          : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.19, 0.16, alpine), 0.22, ridge);
+      this.driftMat.opacity = fallingRain
+        ? 0.72
+        : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.68, 0.58, alpine), 0.78, ridge);
+      const windStrength = wind && wind.strength > 0.1 ? wind.strength : 0;
+      const windDir = wind?.dir ?? -1;
+      if (windStrength > 0) this.windDrift += dt * windStrength * windDir * 12;
+      // Stretch the particle field horizontally during crosswind gusts so ridge spindrift reads as racing streaks.
+      this.driftPoints.scale.set(1 + windStrength * 0.5, 1 - windStrength * 0.12, 1);
+      const windSpeedX = fallingRain
+        ? -3.4
+        : driftingAsh
+          ? -0.85
+          : risingEmbers
+            ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.45, -1.2, alpine), -2.4, ridge)
+            : blowingSand
+              ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(-2.2, -4.6, alpine), -6.4, ridge)
+              : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.55, -3.2, alpine), -7.6, ridge);
+      const windSpeedY = fallingRain
+        ? -13.5
+        : driftingAsh
+          ? -0.45
+          : risingEmbers
+            ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.32, 1.35, alpine), 2.1, ridge)
+            : blowingSand
+              ? THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.15, 0.35, alpine), 0.52, ridge)
+              : THREE.MathUtils.lerp(THREE.MathUtils.lerp(0.28, -0.35, alpine), -1.1, ridge);
+      this.driftPhase += dt;
+
+      this.driftPoints.position.copy(center);
+      const activeParticles = this.quality === 'medium' ? Math.floor(PARTICLE_COUNT / 2) : PARTICLE_COUNT;
+      for (let i = 0; i < activeParticles; i++) {
+        const speedMul = 0.7 + (i % 7) * 0.12;
+        const flutterX = flutterLeaf ? Math.sin(t * 3.1 + i * 1.7) * 0.55 : Math.sin(t + i) * 0.35;
+        const flutterY = flutterLeaf ? Math.cos(t * 4.3 + i * 2.1) * 0.42 : Math.cos(t * 1.1 + i) * 0.3;
+        const x =
+          wrap(
+            i * 4.71 -
+              center.x +
+              this.driftPhase * windSpeedX * speedMul +
+              this.windDrift * (0.22 + ridge * 0.95) * speedMul +
+              flutterX,
+            38,
+          ) - 19;
+        const y =
+          wrap(i * 3.13 - center.y + this.driftPhase * windSpeedY * speedMul + flutterY, 14) - 6.5;
+        // ~20% of drift motes float on a soft foreground parallax plane (z in [1.6, 3.2]); 80% behind/around lane.
+        const z =
+          i % 5 === 0
+            ? 1.6 + ((i * 7) % 17) * 0.1
+            : ridge > 0.4
+              ? -5.5 + ((i * 19) % 67) * 0.1
+              : -9.8 + ((i * 13) % 110) * 0.1;
+        this.driftPos.setXYZ(i, x, y, z);
+      }
+      this.driftPos.needsUpdate = true;
     }
-    this.driftPos.needsUpdate = true;
 
     // Meadow butterflies fluttering in figure-8s (packed into 1 InstancedMesh draw call).
     let wingSlot = 0;

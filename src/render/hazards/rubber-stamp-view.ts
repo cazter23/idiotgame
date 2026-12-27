@@ -1,8 +1,31 @@
 import * as THREE from 'three';
 import type { CosmicRubberStamp } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
-import { part, toon } from '../materials';
+import { part } from '../materials';
 import type { HazardView } from './view';
+
+function makeStampPlaque(label: string): { mat: THREE.MeshBasicMaterial; tex: THREE.CanvasTexture | null } {
+  const canvas = typeof document !== 'undefined' ? document.createElement('canvas') : null;
+  const c2d = canvas?.getContext('2d') ?? null;
+  if (!canvas || !c2d) {
+    return { mat: new THREE.MeshBasicMaterial({ color: 0xfff4d6 }), tex: null };
+  }
+  canvas.width = 512;
+  canvas.height = 160;
+  c2d.fillStyle = '#fff5dc';
+  c2d.fillRect(0, 0, 512, 160);
+  c2d.strokeStyle = '#c81d34';
+  c2d.lineWidth = 14;
+  c2d.strokeRect(12, 12, 488, 136);
+  c2d.fillStyle = '#c81d34';
+  c2d.font = '900 58px system-ui, sans-serif';
+  c2d.textAlign = 'center';
+  c2d.textBaseline = 'middle';
+  c2d.fillText(label.toUpperCase(), 256, 84);
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  return { mat: new THREE.MeshBasicMaterial({ map: tex }), tex };
+}
 
 const HEAD_GEO = new THREE.BoxGeometry(1, 1, 2.0);
 const PAD_GEO = new THREE.BoxGeometry(1.04, 0.22, 2.06);
@@ -81,13 +104,22 @@ export const RUBBER_STAMP_VIEW: HazardView<CosmicRubberStamp> = {
     knob.position.set(0, headH * 0.5 + 1.48, -0.32);
     headGroup.add(knob);
 
-    // Twin vertical brass pistons connecting the stamp upward into the clouds.
+    // Fixed overhead press gantry crossbar so pistons always connect to a real ceiling housing even when slammed.
+    const gantryY = toY(stamp.groundY - (stamp.def.hoverHeight ?? 196) - 86);
+    const gantryBar = part(HEAD_GEO, 0x263454, { outline: 0.02, castShadow: false });
+    gantryBar.scale.set(w * 1.18, 0.56, 0.52);
+    gantryBar.position.set(wx, gantryY, -0.58);
+    const gantryTrim = part(PAD_GEO, 0xe9a854, { outline: 0.012, castShadow: false });
+    gantryTrim.scale.set(w * 1.2, 0.8, 0.56);
+    gantryTrim.position.set(wx, gantryY - 0.24, -0.58);
+    root.add(gantryBar, gantryTrim);
+
+    // Twin vertical brass pistons spanning dynamically between the moving stamp head and fixed overhead gantry.
     const pistons: THREE.Mesh[] = [];
     for (const px of [-w * 0.36, w * 0.36]) {
       const p = part(PISTON_GEO, 0xd8a846, { outline: 0.012, castShadow: false });
-      p.position.set(px, headH * 0.5 + 3.2, -0.58);
-      p.scale.set(1, 6.4, 1);
-      headGroup.add(p);
+      p.position.set(wx + px, gantryY - 1, -0.58);
+      root.add(p);
       pistons.push(p);
     }
 
@@ -105,10 +137,11 @@ export const RUBBER_STAMP_VIEW: HazardView<CosmicRubberStamp> = {
 
     root.add(headGroup);
 
-    // Subtle brass plaque accent on the front face.
-    const plaqueMat = toon(0xfff4d6, { emissive: 0x3b2b10 });
-    const plaque = new THREE.Mesh(new THREE.BoxGeometry(w * 0.72, headH * 0.42, 0.08), plaqueMat);
-    plaque.position.set(0, 0, 1.02);
+    // High-contrast brass-framed stamped label plate ("CONFIDENTIAL" / "OVERDUE" / "FINAL WARN").
+    const { mat: plaqueMat, tex: plaqueTex } = makeStampPlaque(stamp.labelText);
+    const plaqueGeo = new THREE.PlaneGeometry(w * 0.8, headH * 0.56);
+    const plaque = new THREE.Mesh(plaqueGeo, plaqueMat);
+    plaque.position.set(0, 0, 1.03);
     headGroup.add(plaque);
 
     return {
@@ -127,6 +160,14 @@ export const RUBBER_STAMP_VIEW: HazardView<CosmicRubberStamp> = {
         headGroup.position.set(wx + shakeX, hy, 0);
         headGroup.scale.set(1 / Math.sqrt(squash), squash, 1);
 
+        const headTopY = hy + headH * 0.45 * squash;
+        const pistonH = Math.max(0.4, gantryY - headTopY);
+        for (let i = 0; i < pistons.length; i++) {
+          const px = i === 0 ? -w * 0.36 : w * 0.36;
+          pistons[i].position.set(wx + shakeX + px, headTopY + pistonH * 0.5, -0.58);
+          pistons[i].scale.set(1, pistonH, 1);
+        }
+
         // Floor target telegraph pulse.
         const pulse = stamp.state === 'telegraph' ? 0.5 + 0.5 * Math.sin(t * 20) : 0.25;
         targetMat.opacity =
@@ -143,14 +184,14 @@ export const RUBBER_STAMP_VIEW: HazardView<CosmicRubberStamp> = {
 
         stasisBox.visible = stamp.frozen;
         stasisMat.opacity = stamp.frozen ? 0.55 + 0.18 * Math.sin(t * 6) : 0;
-        void pistons;
       },
       dispose() {
         targetMat.dispose();
         inkMat.dispose();
         stasisMat.dispose();
-        plaque.geometry.dispose();
+        plaqueGeo.dispose();
         plaqueMat.dispose();
+        plaqueTex?.dispose();
       },
     };
   },

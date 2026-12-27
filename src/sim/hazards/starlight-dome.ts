@@ -15,7 +15,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteeri
 export class StarlightDome implements Hazard {
   readonly kind = 'starlightDome';
   readonly id = nextHazardId();
-  readonly lureText = 'ooh floaty!!';
+  readonly lureText: string;
   readonly noticeStyle = 'skyward' as const;
   readonly lureRadius = STARLIGHT_DOME.lureRadius;
   ignoredUntil = 0;
@@ -40,6 +40,7 @@ export class StarlightDome implements Hazard {
     private ctx: Ctx,
     readonly def: StarlightDomeDef,
   ) {
+    this.lureText = def.lureText?.trim() || 'ooh floaty!!';
     this.x = def.x;
     this.y = def.y;
     this.radius = Math.max(110, def.radius ?? STARLIGHT_DOME.radius);
