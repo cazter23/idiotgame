@@ -13,6 +13,7 @@ import { Atmosphere } from '../src/render/atmosphere';
 import { BiomeMap } from '../src/render/biomes';
 import { cliffPrint } from '../src/render/cliff';
 import { toX, toY } from '../src/render/coords';
+import { GaryAnimation } from '../src/render/gary-animation';
 import { Fx, setReducedMotion } from '../src/render/fx';
 import { CHOMPER_VIEW } from '../src/render/hazards/chomper-view';
 import { LAVA_PIT_VIEW, applyLavaPitGust } from '../src/render/hazards/lava-pit-view';
@@ -534,10 +535,12 @@ test('Fx spawns biome footstep puffs, panic sweat, Zeal speed streaks, toasted s
     setGlowQuality('high');
 
     const settle = (sim: Sim, fx: Fx) => {
+      const animation = new GaryAnimation();
       for (let i = 0; i < 80; i++) {
         sim.tick();
         sim.drainEvents();
-        fx.update(1 / 60, sim);
+        animation.sample(sim);
+        fx.update(1 / 60, sim, animation.locomotion.contact);
       }
     };
 
@@ -553,11 +556,7 @@ test('Fx spawns biome footstep puffs, panic sweat, Zeal speed streaks, toasted s
     const lowSim = new Sim({ level: makeTestLevel(), loadout: ['gust', 'tether', 'boulder'], seed: SEED, startX: 200 });
     const lowFx = new Fx(lowScene);
     lowFx.setQuality('low');
-    for (let i = 0; i < 80; i++) {
-      lowSim.tick();
-      lowSim.drainEvents();
-      lowFx.update(1 / 60, lowSim);
-    }
+    settle(lowSim, lowFx);
     // On low, only the pooled breath mesh exists and no footstep puffs were spawned.
     const lowGroup = lowScene.getObjectByName('fx')!;
     assert.equal(lowGroup.children.length, 1, 'low quality should stay free of decorative micro-FX');
@@ -828,12 +827,14 @@ test('review-diff regressions: panorama translucency/ordering, footstep puff bas
     fx.setQuality('high');
     setReducedMotion(false);
     const fxGroup = fxScene.getObjectByName('fx')!;
+    const animation = new GaryAnimation();
     runTicks(sim, 35);
     fx.update(0.05, sim);
     const before = fxGroup.children.length;
     for (let i = 0; i < 60 && fxGroup.children.length === before; i++) {
       sim.tick();
-      fx.update(0.05, sim);
+      animation.sample(sim);
+      fx.update(0.05, sim, animation.locomotion.contact);
     }
     const puff = fxGroup.children[fxGroup.children.length - 1] as THREE.Mesh;
     assert.ok(fxGroup.children.length > before, 'expected a footstep puff while walking');

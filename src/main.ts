@@ -30,6 +30,7 @@ import { setScreenShake } from './render/fx';
 import { TitleScene } from './render/title-scene';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
+import { makeEndingFilm } from './render/ending-film';
 import { EndingCutscene, type EndingCutsceneData } from './ui/ending-cutscene';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
@@ -269,6 +270,7 @@ async function boot() {
     activeClimbSkin = pickShuffleSkin(career.value, Math.random);
   }
   const audio = new GameAudio();
+  const previewScore = endingRequested && !editorRequested ? audio.prepareEnding() : undefined;
   let levelId = initialLevelId;
   let climbStart = startX;
   let savedModeRaw: string | null = null;
@@ -449,7 +451,9 @@ async function boot() {
   const hud = new Hud(container, () => audio.menu.play('stamp'), openRequisitionDesk, skipAudacityFinale);
   const endingCutscene = new EndingCutscene(container, {
     isReducedMotion: reducedMotion,
-    onStartMusic: () => audio.playEndingCutsceneMusic(),
+    canvas: renderer.canvas,
+    createFilm: (data, reduced) => makeEndingFilm(renderer.renderer, data.skinId, data.pennant, reduced),
+    onMusic: offset => audio.playEndingCutsceneMusic(offset),
     onStopMusic: () => audio.stopEndingCutsceneMusic(),
     onCue: (cue) => audio.playCutsceneCue(cue),
   });
@@ -576,31 +580,16 @@ async function boot() {
 
   function buildEndingCutsceneData(isPreview = false): EndingCutsceneData {
     const careerState = career.value;
-    const sprintBests = pause.getAllSprintBests();
-    const rank = career.getRank(sprintBests);
-    const runShrines = sim.shrines.length;
-    const totalShrines = Math.max(careerState.totalShrines, runShrines);
-    const totalSaves = Math.max(
-      careerState.totalClutchSaves + careerState.totalSynergies + careerState.totalAlleyOops,
-      clutchSavesThisClimb + synergiesThisClimb,
-    );
     const clearedSet = new Set(careerState.mountainsCleared);
     if (sim.won && !isPreview) clearedSet.add(sim.level.id);
     return {
       skinId: activeClimbSkin,
+      pennant: activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined,
       mountainsCleared: isPreview ? Math.max(clearedSet.size, LEVELS.length) : clearedSet.size,
       totalMountains: LEVELS.length,
-      runShrines,
-      totalShrines,
-      runDeaths: sim.deaths,
+      totalShrines: Math.max(careerState.totalShrines, sim.shrines.length),
       totalDeaths: Math.max(careerState.totalDeaths, sim.deaths),
-      totalSaves,
-      climbTimeMs: Math.round(sim.wonAt ?? sim.runTimeMs ?? (isPreview ? 0 : sim.now)),
-      loadout: sim.loadout,
-      rankTitle: rank.title,
-      rankNumber: rank.rank,
-      mode: sim.mode,
-      isPreview,
+      totalSaves: Math.max(careerState.totalClutchSaves, clutchSavesThisClimb),
     };
   }
 
@@ -1496,6 +1485,7 @@ async function boot() {
       const allClimbUnlocks = [...new Set([...climbUnlocked, ...winUnlocked])];
       pause.setLatestUnlocks(allClimbUnlocks, winPayout, winPromotions);
       showCitationUnlocks(winUnlocked);
+      if (sim.level.id === 'mt-audacity') void audio.prepareEnding();
       summitAt = sim.now;
     }
   }
@@ -1587,7 +1577,9 @@ async function boot() {
         summitHitstopMs = 0;
         beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
         review = true;
-      } else if (summitAt !== null && sim.summitReadyForSummary) {
+      } else if (summitAt !== null && (sim.summitReadyForSummary ||
+          // Hand off during the Sun's applause. The film owns the Moon reveal.
+          (sim.audacity?.sun.porchPhase === 'beaming' && sim.now - sim.audacity.sun.porchPhaseAt >= 1200))) {
         summitAt = null;
         summitHitstopMs = 0;
         beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
@@ -1603,6 +1595,7 @@ async function boot() {
       if (title) disposeTitle();
       titleFrame = -Infinity;
       renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
+      if (!blocked && renderer.footContact) audio.footstep(sim, renderer.footContact.x);
       hud.update(sim, renderer, input);
       if (review) {
         const isAudacityFinale = sim.level.id === 'mt-audacity' && !editor?.isPlaytesting;
@@ -1641,6 +1634,7 @@ async function boot() {
     bannerMod.showCustomDecodeError(container, customDecodeError);
   }
 
+  if (previewScore) await previewScore;
   last = performance.now();
   requestAnimationFrame(frame);
 

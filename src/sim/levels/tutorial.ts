@@ -17,8 +17,8 @@ const SPRINT_TARGETS: SprintTargets = {
   seed: 1001,
   bronzeSeconds: 45,
   silverSeconds: 36,
-  goldSeconds: 28,
-  deitySeconds: 22,
+  goldSeconds: 24,
+  deitySeconds: 18,
   splits: [
     { label: 'Pond Crossing', x: 1280 },
     { label: 'Bear Ridge', x: 2300 },

@@ -531,9 +531,13 @@ export async function fetchClipBuffer(name: Clip): Promise<ArrayBuffer | null> {
   }
 }
 
+export function musicFile(name: MusicTrack): string {
+  return name === 'ending' ? 'music-ending-v2.wav' : `music-${name}.mp3`;
+}
+
 export async function fetchTrackBuffer(name: MusicTrack): Promise<ArrayBuffer | null> {
   try {
-    const response = await fetch(`${audioBaseUrl()}assets/audio/music-${name}.mp3`);
+    const response = await fetch(`${audioBaseUrl()}assets/audio/${musicFile(name)}`);
     if (!response.ok) throw new Error(`HTTP ${response.status}`);
     return await response.arrayBuffer();
   } catch (error) {

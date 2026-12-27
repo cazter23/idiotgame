@@ -475,7 +475,7 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     assert.equal(allByClass(levels, 'mode-btn-sub').length, 0);
     assert.equal(allByClass(levels, 'official-btn-tag').length, 0);
     assert.equal(byText(levels, 'button', 'Sprint Sunny Foothills') !== null, true);
-    assert.match(allByClass(levels, 'level-best')[0].textContent, /Gold target 0:28\.00/);
+    assert.match(allByClass(levels, 'level-best')[0].textContent, /Gold target 0:24\.00/);
     const ladder = allByClass(levels, 'level-medal-ladder')[0];
     assert.equal(ladder.hidden, false);
     for (const tier of ['Bronze', 'Silver', 'Gold', 'Deity']) {
@@ -517,7 +517,7 @@ test('Pick a Mountain mode toggle switches casual/sprint, hides Iron Gary in Spr
     assert.equal(byClass(overlay, 'll-sprint-tips'), null);
     const medalText = allByClass(overlay, 'll-medal-chip').map((chip) => chip.textContent).join(' ');
     assert.match(medalText, /Bronze 0:45\.00/);
-    assert.match(medalText, /Deity 0:22\.00/);
+    assert.match(medalText, /Deity 0:18\.00/);
     resolvePrepare();
     await Promise.resolve();
     byClass(overlay, 'll-deploy-btn')!.trigger('click');

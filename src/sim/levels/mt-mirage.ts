@@ -25,8 +25,8 @@ const SPRINT_TARGETS: SprintTargets = {
   seed: 5005,
   bronzeSeconds: 106,
   silverSeconds: 82,
-  goldSeconds: 64,
-  deitySeconds: 48,
+  goldSeconds: 48,
+  deitySeconds: 36,
   splits: [
     { label: 'Mirage Dunes', x: 3600 },
     { label: 'Sun-Clock Temple', x: 7700 },

@@ -13,6 +13,7 @@ import {
   HAZARD_CLIPS,
   MENU_CLIPS,
   MUSIC_TRACKS,
+  musicFile,
   SUMMIT_CLIPS,
   TIER1_CLIPS,
   type Clip,
@@ -203,8 +204,14 @@ test('every SFX clip in CLIP_FILES exists on disk and is non-empty', () => {
   }
 });
 
-test('no unused orphan SFX files are left in public/assets/audio/', () => {
-  const expected = new Set<string>([...Object.values(CLIP_FILES), ...MUSIC_TRACKS.map((t) => `music-${t}.mp3`)]);
+test('every registered soundtrack exists and is non-empty', () => {
+  for (const track of MUSIC_TRACKS) {
+    assert.ok(statSync(join(AUDIO_DIR, musicFile(track))).size > 0, track);
+  }
+});
+
+test('no unused audio files are left in public/assets/audio/', () => {
+  const expected = new Set<string>([...Object.values(CLIP_FILES), ...MUSIC_TRACKS.map(musicFile)]);
   const actual = listFiles(AUDIO_DIR);
   const orphans = actual.filter((file) => !expected.has(file));
   assert.deepEqual(orphans, [], `unused audio files on disk: ${orphans.join(', ')}`);
@@ -431,7 +438,7 @@ test('MenuAudio and AudioMixer share one AudioContext, decode MENU_CLIPS once, a
 
   mixer!.playEndingCutsceneMusic();
   await flushMicrotasks(20);
-  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'summary', 'ending'], 'ending cutscene lazily fetches music-ending.mp3');
+  assert.deepEqual(fetchedTracks, ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'summary', 'ending'], 'ending cutscene lazily fetches its score');
 
   const playedBeforePause = fake.played.length;
   mixer!.setMode('paused');

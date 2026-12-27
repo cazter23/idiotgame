@@ -65,6 +65,14 @@ export class VoiceController {
     }
   }
 
+  /** The film can also play from the menu without a live simulation. */
+  filmLine(clip: Clip) {
+    const buffer = this.loader.get(clip);
+    if (!buffer) return;
+    this.stop();
+    playBuffer(this.context, this.bus, buffer, GARY_VOICE.lineGain, 1, this.context.currentTime, 0, this.active);
+  }
+
   /** Handles a `garySpeak` SimEvent using its explicit semantic cue. */
   onSpeak(sim: Sim, event: Extract<SimEvent, { type: 'garySpeak' }>) {
     const clip = this.clipForCue(event.cue);

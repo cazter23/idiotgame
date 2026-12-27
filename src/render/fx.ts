@@ -1,3 +1,4 @@
+import type { FootContact } from './gary-locomotion';
 import * as THREE from 'three';
 import { chronoSkinById, type ChronoSkinId } from '../sim/citations';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, TetherSkinId } from '../sim/citations';
@@ -92,7 +93,6 @@ export class Fx {
   private heelT = 0;
   private surfT = 0;
   private hypeT = 0;
-  private lastFootX = NaN;
   private footCooldown = 0;
   private sweatT = 0;
   private sweatGap = 0.3;
@@ -224,7 +224,6 @@ export class Fx {
     this.heelT = 0;
     this.surfT = 0;
     this.hypeT = 0;
-    this.lastFootX = NaN;
     this.footCooldown = 0;
     this.sweatT = 0;
     this.sweatGap = 0.3;
@@ -1661,7 +1660,7 @@ export class Fx {
     if (write > 0) this.breathMesh.instanceMatrix.needsUpdate = true;
   }
 
-  update(dt: number, sim: Sim) {
+  update(dt: number, sim: Sim, contact?: FootContact) {
     const skin = this.boulderSkinId;
     if (skin !== 'classic' && !reducedMotionEnabled && this.quality !== 'low') {
       this.trailClock += dt;
@@ -1895,7 +1894,6 @@ export class Fx {
       this.prevGaryX = g.x;
       this.prevGaryY = g.y;
       this.garySpeed = 0;
-      this.lastFootX = NaN;
     } else if (sim.now > this.lastMotionNow) {
       const dtSec = (sim.now - this.lastMotionNow) / 1000;
       const dist = Math.hypot(g.x - this.prevGaryX, g.y - this.prevGaryY);
@@ -1905,42 +1903,33 @@ export class Fx {
       this.lastMotionNow = sim.now;
     }
 
-    // Biome-matched footstep puffs every ~26 px of ground stride (throttled to <= 1 per 0.18 s, off on low).
     this.footCooldown = Math.max(0, this.footCooldown - dt);
-    const onGround = g.alive && !rd && g.grounded(sim.now) && !g.inWater;
-    const strideMoving = Math.abs(g.drive ?? g.body.velocity.x) > 0.55 || Math.abs(g.body.velocity.x) > 0.55;
-    if (this.quality !== 'low' && onGround && strideMoving) {
-      if (!Number.isFinite(this.lastFootX)) this.lastFootX = g.x;
-      if (Math.abs(g.x - this.lastFootX) >= 26 && this.footCooldown <= 0) {
-        this.lastFootX = g.x;
-        this.footCooldown = 0.18;
-        const profile = resolveTheme(sim.level.visualTheme ?? 'sunny', sim.level.themeOverrides);
-        const panoStyle = profile.panorama.style;
-        const onIce = sim.terrain.isIceAt(g.x);
-        const inRidge = g.x >= sim.level.biomes.ridgeX;
-        const inAlpine = g.x >= sim.level.biomes.alpineX;
-        let color = 0xd8ccb4;
-        if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic' && panoStyle !== 'desert')) color = 0xedf7ff;
-        else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
-        else if (panoStyle === 'desert') color = 0xe6be78;
-        else if (panoStyle === 'autumn') color = 0xd1a266;
-        const mat = this.acquirePuffMaterial(color);
-        const mesh = new THREE.Mesh(puffGeo, mat);
-        const groundY = toY(sim.terrain.heightAt(g.x));
-        mesh.position.set(toX(g.x) - g.facing * 0.24, groundY + 0.06, 0.08);
-        mesh.scale.setScalar(0.45);
-        this.puffs.push({
-          mesh,
-          vel: new THREE.Vector3(-g.facing * 0.75 + (Math.random() - 0.5) * 0.3, 0.55 + Math.random() * 0.25, 0),
-          life: 0,
-          max: 0.32,
-          grow: 0.9,
-          baseScale: 0.45,
-        });
-        this.group.add(mesh);
-      }
-    } else if (!onGround) {
-      this.lastFootX = NaN;
+    if (contact && this.quality !== 'low' && this.footCooldown <= 0) {
+      this.footCooldown = 0.18;
+      const profile = resolveTheme(sim.level.visualTheme ?? 'sunny', sim.level.themeOverrides);
+      const panoStyle = profile.panorama.style;
+      const onIce = sim.terrain.isIceAt(contact.x);
+      const inRidge = g.x >= sim.level.biomes.ridgeX;
+      const inAlpine = g.x >= sim.level.biomes.alpineX;
+      let color = 0xd8ccb4;
+      if (onIce || panoStyle === 'glacier' || (inRidge && panoStyle !== 'volcanic' && panoStyle !== 'desert')) color = 0xedf7ff;
+      else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
+      else if (panoStyle === 'desert') color = 0xe6be78;
+      else if (panoStyle === 'autumn') color = 0xd1a266;
+      const mat = this.acquirePuffMaterial(color);
+      const mesh = new THREE.Mesh(puffGeo, mat);
+      const groundY = toY(contact.y);
+      mesh.position.set(toX(contact.x), groundY + 0.06, 0.08);
+      mesh.scale.setScalar(0.45);
+      this.puffs.push({
+        mesh,
+        vel: new THREE.Vector3(-g.facing * 0.75 + (Math.random() - 0.5) * 0.3, 0.55 + Math.random() * 0.25, 0),
+        life: 0,
+        max: 0.32,
+        grow: 0.9,
+        baseScale: 0.45,
+      });
+      this.group.add(mesh);
     }
 
     // Comic panic sweat drops arcing off Gary's brow while noticing or chasing a lethal lure.

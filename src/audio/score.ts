@@ -21,12 +21,21 @@ export class Score {
   private active?: PlayingTrack;
   private nextNote = 0;
   private step = 0;
+  private endingOrigin = 0;
 
   constructor(
     private readonly context: AudioContext,
     private readonly output: AudioNode,
     private readonly loader: AudioLoader,
   ) {}
+
+  /** Preserve the edit when jumping chapters or waiting for the MP3 to decode. */
+  seekEnding(offset: number | null) {
+    this.setTrack(null, 0.18);
+    if (offset === null) return;
+    this.endingOrigin = this.context.currentTime - offset;
+    this.setTrack('ending');
+  }
 
   setTrack(track: MusicTrack | null, fadeOutSeconds?: number) {
     if (track === this.desired) return;
@@ -93,10 +102,14 @@ export class Score {
   }
 
   private startTrack(track: MusicTrack, buffer: AudioBuffer, fadeSeconds: number) {
-    const { start, end } = trimLoopBounds(buffer, SOUNDTRACK.silenceThreshold);
+    const film = track === 'ending';
+    const { start, end } = film
+      ? { start: Math.max(0, this.context.currentTime - this.endingOrigin), end: buffer.duration }
+      : trimLoopBounds(buffer, SOUNDTRACK.silenceThreshold);
+    if (film && start >= end) return;
     const source = this.context.createBufferSource();
     source.buffer = buffer;
-    source.loop = true;
+    source.loop = !film;
     source.loopStart = start;
     source.loopEnd = end;
 

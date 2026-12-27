@@ -7,8 +7,8 @@ export const RESORT_SPRINT: SprintTargets = {
   seed: 3003,
   bronzeSeconds: 135,
   silverSeconds: 102,
-  goldSeconds: 78,
-  deitySeconds: 58,
+  goldSeconds: 58,
+  deitySeconds: 46,
   splits: [
     { label: 'Thin Ice', x: 5700 },
     { label: 'Last Chair', x: 9100 },

@@ -122,8 +122,8 @@ const SPRINT_TARGETS: SprintTargets = {
   seed: 4004,
   bronzeSeconds: 112,
   silverSeconds: 88,
-  goldSeconds: 68,
-  deitySeconds: 52,
+  goldSeconds: 50,
+  deitySeconds: 38,
   splits: [
     { label: 'Stacked Canopy', x: 3520 },
     { label: 'Caldera Spa', x: 7800 },

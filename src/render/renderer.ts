@@ -710,6 +710,10 @@ export class Renderer {
     }
   }
 
+  get footContact() {
+    return this.gary.footContact;
+  }
+
   render(dt: number, preview: AimPreview, title = false, alpha = 1) {
     this.t += dt;
     const sim = this.sim;
@@ -724,7 +728,7 @@ export class Renderer {
     this.audacityView.update(sim, title, this.reducedMotion);
     this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
-    this.fx.update(dt, sim);
+    this.fx.update(dt, sim, this.footContact);
     this.souvenirs.update(sim);
 
     if (this.editorCamera) {

@@ -143,7 +143,7 @@ export function auditor(studio: Studio, stamp: THREE.Group) {
   );
   hand.flush();
   studio.flush();
-  return (a: AudacityRun['auditor'], t: number) => {
+  return (a: Pick<AudacityRun['auditor'], 'frozen' | 'mode'>, t: number) => {
     const time = a.frozen ? 0 : t;
     wings.forEach((w, i) => (w.rotation.z = (i ? 1 : -1) * Math.sin(time * (a.mode === 'dazed' ? 26 : 13)) * 0.35));
     head.rotation.z = a.mode === 'inspect' ? 0.25 : Math.sin(time * 2) * 0.08;
@@ -222,7 +222,7 @@ function inked(geo: THREE.BufferGeometry, mat: THREE.Material, sx: number, sy: n
 
 export interface NervousSunRig {
   update: (
-    sun: AudacityRun['sun'],
+    sun: Pick<AudacityRun['sun'], 'mode' | 'porchPhase' | 'x' | 'y' | 'pinKind' | 'cloudIntegrity' | 'boopCount' | 'frozen'>,
     garyX: number,
     garyY: number,
     t: number,
@@ -699,7 +699,7 @@ const MOON_GEOS = buildCrescentGeometries();
 const STAR_4PT_GEO = buildFourPointStarGeo();
 
 export interface FinaleMoonRig {
-  update: (sun: AudacityRun['sun'], t: number, reducedMotion: boolean) => void;
+  update: (sun: Pick<AudacityRun['sun'], 'moonSweating'>, t: number, reducedMotion: boolean) => void;
 }
 
 /**

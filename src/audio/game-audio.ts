@@ -1,8 +1,9 @@
+import type { CutsceneCue } from '../ending-timeline';
 import type { Sim, SimEvent, SummitGagKind, SunBoopStyle } from '../sim/sim';
 import { AmbientBeds } from './ambient-beds';
 import { MIX, SOUNDTRACK } from './config';
 import { SharedAudioContext, shouldUnlockAudio } from './context';
-import { footstepSurface, FootstepTracker, type FootstepSurface } from './footsteps';
+import { footstepSurface, playFootstep, type FootstepSurface } from './footsteps';
 import { AudioLoader } from './loader';
 import { MenuAudio } from './menu-audio';
 import { Score } from './score';
@@ -14,7 +15,6 @@ export { footstepSurface, shouldUnlockAudio };
 export type { FootstepSurface };
 
 export type AudioMode = 'menu' | 'climb' | 'summary' | 'paused';
-export type CutsceneCue = 'shutter' | 'stamp' | 'chime' | 'sweat';
 
 export interface AudioMix {
   master: number;
@@ -34,7 +34,7 @@ export class GameAudio {
   private mixer?: AudioMixer;
   private mode: AudioMode = 'menu';
   private mix: AudioMix = { master: MIX.defaultVolume, music: 1, sfx: 1, voice: 1 };
-  private endingMusicActive = false;
+  private endingOffset: number | null | undefined;
 
   constructor() {
     this.sharedContext = new SharedAudioContext();
@@ -45,7 +45,7 @@ export class GameAudio {
     this.sharedContext.onReady((ctx) => {
       const dest = this.sharedContext.output ?? ctx.destination;
       this.mixer = new AudioMixer(ctx, dest, this.mix, this.loader, this.mode);
-      if (this.endingMusicActive) this.mixer.playEndingCutsceneMusic();
+      if (this.endingOffset !== undefined) this.mixer.playEndingCutsceneMusic(this.endingOffset);
     });
     const unlock = (event: Event) => {
       if (typeof AudioContext === 'undefined') return;
@@ -70,6 +70,10 @@ export class GameAudio {
     this.mixer?.update(sim, events);
   }
 
+  footstep(sim: Sim, x: number) {
+    this.mixer?.footstep(sim, x);
+  }
+
   /** Routes event-driven audio extras (summit Sun Boop & power finale gags) through the mixer. */
   onEvents(events: readonly SimEvent[], sim: Sim) {
     for (const event of events) {
@@ -92,15 +96,22 @@ export class GameAudio {
     if (!document.hidden) void this.sharedContext.resume();
   }
 
-  /** Start the warm brass/bell finale fanfare and twilight epilogue loop. */
-  playEndingCutsceneMusic() {
-    this.endingMusicActive = true;
+  /** Decode the WAV during the playable porch sequence so its opening lands on the cut. */
+  prepareEnding() {
+    this.sharedContext.ensure();
+    return this.loader.loadTrack('ending');
+  }
+
+  /** Seek the film score, or leave only dialogue and effects for the stinger. */
+  playEndingCutsceneMusic(offset: number | null = 0) {
+    this.loader.prioritize(['garyOoh', 'garyHuh1', 'garyThanks1', 'noticePop']);
+    this.endingOffset = offset;
     this.sharedContext.ensure();
     if (!document.hidden) void this.sharedContext.resume();
-    this.mixer?.playEndingCutsceneMusic();
+    this.mixer?.playEndingCutsceneMusic(offset);
   }
   /** Fade out the Ending Cutscene music and return to the active soundtrack. */
-  stopEndingCutsceneMusic() { this.endingMusicActive = false; this.mixer?.stopEndingCutsceneMusic(); }
+  stopEndingCutsceneMusic() { this.endingOffset = undefined; this.mixer?.stopEndingCutsceneMusic(); }
   /** Trigger a synthesized Ending Cutscene scene foley cue on the SFX bus. */
   playCutsceneCue(cue: CutsceneCue) {
     this.sharedContext.ensure();
@@ -122,7 +133,6 @@ export class AudioMixer {
   private readonly score: Score;
   private readonly sfx: SfxController;
   private readonly voice: VoiceController;
-  private readonly footsteps = new FootstepTracker();
   private mix: AudioMix;
   private mode: AudioMode;
   private sim?: Sim;
@@ -180,6 +190,10 @@ export class AudioMixer {
     this.sfx.sunBoop(style, x, count);
   }
 
+  footstep(sim: Sim, x: number) {
+    if (this.mode === 'climb' && this.context.state === 'running') playFootstep(sim, this.sfx, x);
+  }
+
   /** Play a power-specific summit finale gag cue on the SFX bus. */
   summitGag(sim: Sim, kind: SummitGagKind, x?: number) {
     if (this.mode === 'paused' || this.context.state !== 'running') return;
@@ -199,7 +213,6 @@ export class AudioMixer {
       if (event.type === 'win') this.score.setTrack(null, SOUNDTRACK.summitFadeOut);
     }
     this.sfx.update(sim, this.voice);
-    this.footsteps.update(sim, this.sfx);
     this.voice.update(sim);
     this.beds.update(sim);
     this.score.update(sim.gary.alive && (sim.gary.state === 'obsess' || sim.gary.panicking));
@@ -223,19 +236,20 @@ export class AudioMixer {
     }
   }
 
-  /** Crossfade to the Ending Cutscene Lyria soundtrack (Sun-Porch Credits Waltz). */
-  playEndingCutsceneMusic() {
-    if (this.endingPlaying) return;
+  /** Silence the climb and align the score with the current shot. */
+  playEndingCutsceneMusic(offset: number | null = 0) {
     this.endingPlaying = true;
     this.beds.silence();
     this.sfx.stop();
-    this.score.setTrack('ending', 0.45);
+    this.voice.stop();
+    this.score.seekEnding(offset);
   }
 
   /** Fade out Ending Cutscene music cleanly and restore the active soundtrack. */
   stopEndingCutsceneMusic() {
     if (!this.endingPlaying) return;
     this.endingPlaying = false;
+    this.voice.stop();
     if (this.mode !== 'paused') this.score.setTrack(this.mode === 'climb' ? trackForLevel(this.sim?.level ?? this.levelId) : this.mode);
   }
 
@@ -243,7 +257,19 @@ export class AudioMixer {
   playCutsceneCue(cue: CutsceneCue) {
     if (this.mode === 'paused' || this.context.state !== 'running') return;
     const t = this.context.currentTime;
-    if (cue === 'shutter') {
+    if (cue === 'notice') {
+      this.sfx.cue('noticePop', 0.32, { critical: true });
+      this.voice.filmLine('garyHuh1');
+    } else if (cue === 'wow' || cue === 'huh' || cue === 'thanks') {
+      this.voice.filmLine(cue === 'wow' ? 'garyOoh' : cue === 'thanks' ? 'garyThanks1' : 'garyHuh1');
+    } else if (cue === 'breeze') {
+      for (let i = 0; i < 7; i++) this.noise(this.sfxBus, t + i * 0.13, 0.7, 490 + i * 124, 0.024);
+    } else if (cue === 'thud') {
+      this.tone(this.sfxBus, 146, 44, t, 0.16, 'sine', 0.3);
+      this.noise(this.sfxBus, t, 0.12, 670, 0.11);
+    } else if (cue === 'paper') {
+      for (let i = 0; i < 5; i++) this.noise(this.sfxBus, t + i * 0.074, 0.13, 2100 + i * 280, 0.048);
+    } else if (cue === 'shutter') {
       this.noise(this.sfxBus, t, 0.045, 2100, 0.14);
       this.tone(this.sfxBus, 920, 380, t, 0.055, 'triangle', 0.12);
       this.tone(this.sfxBus, 640, 260, t + 0.045, 0.05, 'sine', 0.09);
@@ -298,7 +324,7 @@ export class AudioMixer {
   }
 
   private resetSimState(sim: Sim) {
-    this.sim = sim; this.levelId = sim.level.id; this.beds.silence(); this.sfx.reset(sim); this.voice.reset(sim); this.footsteps.reset(sim.gary.x);
+    this.sim = sim; this.levelId = sim.level.id; this.beds.silence(); this.sfx.reset(sim); this.voice.reset(sim);
     if (this.mode === 'climb' && !this.endingPlaying) this.score.setTrack(trackForLevel(sim.level));
   }
 }

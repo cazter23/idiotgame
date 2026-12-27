@@ -127,6 +127,10 @@ export class GaryView {
     this.victoryHalo.visible = false;
   }
 
+  get footContact() {
+    return this.ragdolling ? undefined : this.animation.locomotion.contact;
+  }
+
   update(sim: Sim, dt: number, title = false, alpha = 1) {
     const t = sim.now / 1000;
     const g = sim.gary;
@@ -179,13 +183,14 @@ export class GaryView {
     }
 
     this.titleTime = title ? this.titleTime + Math.max(0, dt) : 0;
-    const pose = this.animation.sample(sim, title ? this.titleTime : undefined, x);
+    const pose = this.animation.sample(sim, title ? this.titleTime : undefined, x, y, blend);
     r.pack.position.y = 0.2 + pose.packBob + (pose.stretch - 1) * 0.25;
     r.pack.rotation.x = pose.packTilt;
     r.mug.rotation.z = pose.packTilt * 2.2;
     // Feet follow contact quickly. The hands, head and hat settle a little later.
     const k = 1 - Math.exp(-Math.max(0, dt) * 16);
-    const feet = 1 - Math.exp(-Math.max(0, dt) * 42);
+    // Filtering solved joints independently makes planted soles slide.
+    const feet = this.animation.locomotion.active && dt > 0 ? 1 : 1 - Math.exp(-Math.max(0, dt) * 42);
     const lag = 1 - Math.exp(-Math.max(0, dt) * 11);
     this.yaw = lerp(this.yaw, pose.yaw, k);
     r.body.rotation.y = this.yaw;

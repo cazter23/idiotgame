@@ -130,9 +130,8 @@ export const EFFECTS = {
   /** Gain of Gary's woozy spin when gust-dazed. */
   dazedGain: 0.28,
   dazedYelpGain: 0.24,
-  /** Soft footsteps paced to Gary's stride (distance in px between steps). */
+  /** Gain of boot contacts. */
   footstepGain: 0.11,
-  footstepStridePx: 44,
   /** Gain of the summit victory fanfare, party popper and warm applause. */
   winFanfareGain: 0.52,
   winPopperGain: 0.42,
@@ -238,7 +237,7 @@ export const SOUNDTRACK = {
   menuGain: 0.44,
   /** Mix gain for the post-level performance review bossa lounge track. */
   summaryGain: 0.40,
-  /** Mix gain for the Ending Cutscene & Credits waltz. */
+  /** Mix gain for the One Last Miracle ending score. */
   endingGain: 0.50,
   /** Mix gain during the climb so the soundtrack sits warmly alongside Gary's voice and SFX. */
   climbGain: 0.36,

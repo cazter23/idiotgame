@@ -237,8 +237,8 @@ const SPRINT_TARGETS: SprintTargets = {
   seed: 6006,
   bronzeSeconds: 152,
   silverSeconds: 120,
-  goldSeconds: 94,
-  deitySeconds: 74,
+  goldSeconds: 70,
+  deitySeconds: 56,
   splits: [
     { label: 'Pearly Gates', x: 3300 },
     { label: 'Archive Spire', x: 6300 },

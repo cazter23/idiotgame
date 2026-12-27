@@ -3,13 +3,10 @@ import { GARY } from '../sim/config';
 import type { LuringHazardKind } from '../sim/hazards/hazard';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Gary } from '../sim/gary';
-import { UNIT } from './coords';
+import { GaryLocomotion, SIDE_YAW } from './gary-locomotion';
+export { SIDE_YAW } from './gary-locomotion';
 
 const { clamp, smoothstep } = MathUtils;
-export const SIDE_YAW = Math.PI / 2 - 0.8;
-const tau = Math.PI * 2;
-const stance = 0.35; // fraction of a cycle the boot stays planted within leg reach
-
 function neutral(g: Gary) {
   return {
     bodyY: 0, bodyRotZ: 0, stretch: 1, lean: 0, yaw: SIDE_YAW * g.facing,
@@ -21,55 +18,26 @@ function neutral(g: Gary) {
 }
 type Pose = ReturnType<typeof neutral>;
 
-// Solve the two leg segments to a boot position. During stance the foot travels
-// backwards by the distance Gary moves, including the foreshortening from yaw.
-function stepLeg(phase: number, stride: number, slope: number, side: number, lift: number) {
-  const swing = phase >= stance;
-  const u = swing ? (phase - stance) / (1 - stance) : phase / stance;
-  const z = stride * (swing ? 2 * smoothstep(u, 0, 1) - 1 : 1 - 2 * u);
-  // Fuller arc than sin^2 so the swinging boot clears rising uphill terrain from toe-off to heel-strike.
-  const up = swing ? Math.sin(Math.PI * u) ** 0.82 : 0;
-  const slopeY = slope * (z * Math.sin(SIDE_YAW) + side * 0.1 * Math.cos(SIDE_YAW));
-  const down = clamp(0.397 - up * lift - slopeY, 0.13, 0.446);
-  const d = Math.min(0.45, Math.hypot(z, down));
-  const knee = Math.acos(clamp((d * d - 0.24 ** 2 - 0.21 ** 2) / (2 * 0.24 * 0.21), -1, 1));
-  const hip = Math.atan2(z, down) + Math.atan2(0.21 * Math.sin(knee), 0.24 + 0.21 * Math.cos(knee));
-  return { hip, knee, boot: hip - knee - Math.atan(slope) * Math.sin(SIDE_YAW) - up * 0.34 };
-}
-
-function walk(p: Pose, g: Gary, slope: number, x: number, sprintZeal = 0) {
-  // Contact friction changes the reported velocity even on a steady walk.
-  // Use the faster of intent and actual horizontal speed so momentum glides keep striding naturally.
-  const speed = Math.max(Math.abs(g.drive ?? 0), Math.abs(g.body.velocity.x));
-  const amount = smoothstep(speed, 0, 1.1);
-  const run = Math.max(smoothstep(speed, 1.6, 2.6), sprintZeal * 0.65);
-  const cycle = 40 - 7 * sprintZeal; // px travelled per full stride (gentle shrink so boots stay planted at high Zeal)
-  const phase = ((x * g.facing / cycle) % 1 + 1) % 1;
-  const stride = Math.min(0.24, amount * cycle * stance / (2 * UNIT * 1.2 * Math.sin(SIDE_YAW)));
-  const uphill = Math.max(0, slope);
-  const lift = amount * (0.12 + run * 0.055 + uphill * 0.11);
-  const left = stepLeg(phase, stride, slope, -1, lift);
-  const right = stepLeg((phase + 0.5) % 1, stride, slope, 1, lift);
+function walk(p: Pose, stride: ReturnType<GaryLocomotion['sample']>, zeal: number) {
+  const { left, right, pump, amount, walk, jog, run, climb, descent, bounce } = stride;
   p.hipL = left.hip;
   p.hipR = right.hip;
   p.knL = left.knee;
   p.knR = right.knee;
   p.bootL = left.boot;
   p.bootR = right.boot;
-  const pump = Math.cos(phase * tau) * amount;
-  p.shL = pump * (0.6 + run * 0.36 + sprintZeal * 0.1);
+  p.bodyY = stride.bodyY;
+  p.shL = pump * (0.25 + 0.4 * walk + 0.28 * jog + 0.24 * run + 0.18 * climb);
   p.shR = -p.shL;
-  p.elL = p.elR = -0.25 - run * 0.65;
-  const bob = Math.sin(phase * tau) ** 2;
-  // Exact circle-on-slope compensation (without over-sinking the boots into the terrain on steep climbs).
-  const secMinus1 = 1 / Math.cos(Math.atan(slope)) - 1;
-  const slopeSink = secMinus1 * 0.28;
-  p.bodyY = -0.05 - slopeSink + amount * (0.012 + Math.min(0.016, run * 0.012)) * bob;
-  p.packBob = amount * 0.012 * (bob - 0.5);
-  p.packTilt = 0.045 * pump;
-  p.lean = amount * (0.12 + run * 0.14 + sprintZeal * 0.11 + uphill * 0.16);
-  p.headTilt = -0.6 * p.lean + 0.016 * pump;
-  p.hatTilt = 0.025 * pump;
+  p.shLz += amount * descent * 0.85;
+  p.shRz = -p.shLz;
+  p.elL = p.elR = -0.2 - jog * 0.65 - run * 0.2 - zeal * 0.18;
+  p.packBob = bounce * 0.8;
+  p.packTilt = 0.055 * pump - 0.14 * run;
+  p.lean = amount * (0.09 + jog * 0.12 + run * 0.1 + zeal * 0.08 + climb * 0.24 - descent * 0.3);
+  p.headTilt = -0.6 * p.lean + 0.025 * pump;
+  p.hatTilt = 0.035 * pump - zeal * 0.12 - bounce;
+  p.mouthOpen += zeal * 0.45;
 }
 
 function notice(p: Pose, g: Gary, age: number, moving: boolean) {
@@ -707,6 +675,7 @@ function surfPose(p: Pose, g: Gary, t: number) {
 
 /** Only visual history lives here. Time comes from the sim so pausing freezes every beat. */
 export class GaryAnimation {
+  readonly locomotion = new GaryLocomotion();
   private fallSpeed = 0;
   private landedAt = -Infinity;
   private impact = 0;
@@ -731,11 +700,12 @@ export class GaryAnimation {
     }
   }
 
-  sample(sim: Sim, titleTime?: number, x = sim.gary.x): Pose {
+  sample(sim: Sim, titleTime?: number, x = sim.gary.x, y = sim.gary.y, alpha = 1): Pose {
     const { gary: g, now } = sim;
     const p = neutral(g);
     // The title diorama animates before the simulation clock starts.
     if (titleTime !== undefined) {
+      this.locomotion.reset();
       const t = titleTime;
       p.yaw = 0.32 + 0.26 * Math.sin(t * 1.4);
       p.shRz = -2.45 + 0.3 * Math.sin(t * 7);
@@ -749,13 +719,18 @@ export class GaryAnimation {
     const vy = g.body.velocity.y;
     // Grounding includes a grace period for gameplay. Show the launch immediately.
     const ground = g.grounded(now) && vy > -3 && !g.inWater;
-    if (ground) {
-      if (this.fallSpeed > 2) {
-        this.landedAt = now;
-        this.impact = Math.min(1, this.fallSpeed / 9);
-      }
-      walk(p, g, clamp(-Math.tan(sim.slopeAt(x)) * g.facing, -0.62, 0.62), x, sim.mode === 'sprint' ? g.zeal : 0);
-    } else if (!g.inWater) airborne(p, g, t, now);
+    if (ground && this.fallSpeed > 2) {
+      this.landedAt = now;
+      this.impact = Math.min(1, this.fallSpeed / 9);
+    }
+    const skiing = g.tucking && g.state === 'wander';
+    if (ground && !g.trap && !g.isSurfing(now) && !skiing && !g.inQuicksand &&
+        (g.state === 'wander' || g.state === 'notice' || g.state === 'obsess')) {
+      walk(p, this.locomotion.sample(sim, x, y, alpha, this.reducedMotion), sim.mode === 'sprint' ? g.zeal : 0);
+    } else {
+      this.locomotion.reset();
+      if (!ground && !g.inWater) airborne(p, g, t, now);
+    }
     this.fallSpeed = ground || g.inWater ? 0 : Math.max(this.fallSpeed, vy);
 
     // Irregular spacing without consuming gameplay randomness.
@@ -930,7 +905,7 @@ export class GaryAnimation {
       p.mouthOpen = Math.max(p.mouthOpen, 0.55 + sink * 0.45);
     }
     if (surfing) surfPose(p, g, t);
-    else if (ground && g.tucking && g.state === 'wander') skiTuckPose(p, g, t);
+    else if (ground && skiing) skiTuckPose(p, g, t);
     else if (ground && !g.inWater && !g.panicking && g.state === 'wander' && sim.wind.strength > 0.2 && !sim.wind.sheltered) {
       // Alpine crosswind response: clutch red beanie into headwinds, lean joyfully into tailwinds!
       const w = clamp((sim.wind.strength - 0.2) / 0.8, 0, 1);
