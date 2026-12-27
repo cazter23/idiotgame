@@ -122,6 +122,8 @@ const POSTER_HAT_FIT: Record<HatIconKind, { dy: number; scale: number }> = {
   wizard: { dy: -20.5, scale: 1.42 },
   tinfoil: { dy: -20, scale: 1.38 },
   cloud: { dy: -20.5, scale: 1.3 },
+  desertHood: { dy: -20.5, scale: 1.46 },
+  execCap: { dy: -20.5, scale: 1.46 },
   veil: { dy: 0, scale: 1 },
 };
 
@@ -2170,4 +2172,11 @@ export function dispatchWatermark(): string {
     <path d="M111 78Q130 95 149 78" stroke-width="5"/>
     <path d="M118 55V64M142 55V64"/>
   </svg>`;
+}
+
+/** A cutout from the expedition artwork for the field kit and awards ceremony. */
+export function fieldGary(skinId: GarySkinId, falling = false) {
+  const look = { skinId, swatch: getSkinSwatch(skinId), hatIcon: GARY_SKIN_META[skinId].hatIcon };
+  return `<svg class="field-gary" viewBox="-60 -76 125 140" aria-hidden="true" stroke="#151930" stroke-width="3" stroke-linejoin="round" stroke-linecap="round">
+    ${(falling ? garyWindy : garyPointing)(0, 0, 1, look)}</svg>`;
 }

@@ -8,7 +8,7 @@ import { BiomeMap, biomeInk } from './biomes';
 import { fromX, fromY, toX, toY } from './coords';
 import { slopeSinkY } from './grounding';
 import { part, toon, toonRamp } from './materials';
-import { resolveTheme } from './themes';
+import { resolveTheme, type BaseCampStyle } from './themes';
 import {
   MARMOT_GAG_BUILDERS,
   makeBasaltColumn,
@@ -35,6 +35,7 @@ export interface PropBuildArgs {
   readonly style: DecorStyle;
   readonly ctx: PropBuildCtx;
   readonly incidentBoards: IncidentBoardState[];
+  readonly camp?: BaseCampStyle;
 }
 
 export interface PropRegistryEntry<P extends SceneryPropDef = SceneryPropDef> {
@@ -1095,21 +1096,67 @@ function addIncidentBoard(
   wz: number,
   style: DecorStyle,
   ctx: PropBuildCtx,
+  camp: BaseCampStyle = 'meadow',
 ): IncidentBoardState {
   const opts = { outline: style.outline ?? 0.015, ink: style.ink, castShadow: true };
   const body = new THREE.Group();
   body.name = 'incidentBoard';
-  for (const x of [-1.02, 1.02]) {
-    const post = ctx.part(new THREE.BoxGeometry(0.15, 2.18, 0.15), 0x7a5539, opts);
-    post.position.set(x, 1.09, 0);
-    body.add(post);
+  // Keep the hinge at the same height so the incident flip survives every casing.
+  const block = (
+    color: number,
+    x: number,
+    y: number,
+    width: number,
+    height: number,
+    depth: number,
+    rotation = 0,
+    z = -0.14,
+  ) => {
+    const piece = ctx.part(new THREE.BoxGeometry(width, height, depth), color, opts);
+    piece.position.set(x, y, z);
+    piece.rotation.z = rotation;
+    body.add(piece);
+  };
+  let panel = '#4a2812';
+  let lettering = '#fff4d2';
+  if (camp === 'ranger') {
+    panel = '#153f33';
+    block(0x69351f, 0, 0.91, 2.6, 1.9, 0.18);
+    for (const side of [-1, 1]) {
+      block(0x26513e, side * 0.7, 2.32, 1.57, 0.21, 0.57, -side * 0.28);
+      block(0xf6cc81, side * 0.85, 1, 0.59, 0.66, 0.08, side * 0.14, 0);
+      block(0xb74724, side * 0.85, 1.17, 0.12, 0.12, 0.08, 0, 0.05);
+    }
+  } else if (camp === 'lodge') {
+    panel = '#112441';
+    lettering = '#a9f7ff';
+    block(0x284b69, 0, 0.65, 0.32, 1.5, 0.36);
+    block(0xdc3731, 0, 0.23, 1.46, 0.38, 0.52);
+    block(0x102a45, 0, 1.4, 2.64, 1.59, 0.32);
+    block(0xf5fbff, 0, 2.2, 2.85, 0.16, 0.5);
+    for (const side of [-1, 1])
+      for (let j = 0; j < 3; j++) block(0xff4d38, side * (0.67 + 0.21 * j), 1.06, 0.12, 0.63, 0.14, -0.28, 0.04);
+  } else if (camp === 'cabana') {
+    panel = '#086364';
+    block(0x9a502b, 0, 0.57, 2.77, 1.18, 0.56, 0, -0.5);
+    for (const side of [-1, 1])
+      for (let j = 0; j < 3; j++) block(0xe39850, side * (0.61 + 0.25 * j), 0.57, 0.19, 1.13, 0.12, 0, -0.19);
+    block(0x13867e, 0, 1.41, 2.98, 0.16, 0.74, 0, -0.43);
+    for (const side of [-1, 1]) block(0xc58136, side * 1.15, 1.21, 0.14, 2.49, 0.15);
+    for (let i = -3; i <= 3; i++) block(i % 2 ? 0xfff3cd : 0xf65936, i * 0.4, 2.38, 0.41, 0.45, 1.1);
+  } else if (camp === 'oasis') {
+    panel = '#342568';
+    lettering = '#ffe89b';
+    block(0xdd9f53, 0, 0.91, 1.75, 1.96, 0.53, 0, -0.3);
+    for (const y of [0.21, 1.54, 2.1]) block(0xffc144, 0, y, 2.19, 0.2, 0.74, 0, -0.37);
+    block(0x0b9899, 0, 2.38, 0.54, 0.54, 0.18, Math.PI / 4);
+  } else {
+    for (const x of [-1.02, 1.02]) block(0x7a5539, x, 1.09, 0.15, 2.18, 0.15);
   }
-  const header = ctx.part(new THREE.BoxGeometry(2.48, 0.54, 0.12), 0x9c6b3c, opts);
-  header.position.set(0, 1.82, 0);
-  body.add(header);
+  block(0x9c6b3c, 0, 1.82, 2.48, 0.54, 0.12, 0, 0);
   const headerMat = ctx.textMaterial('DAYS SINCE LAST INCIDENT', 768, 128, {
-    bg: '#4a2812',
-    fg: '#fff4d2',
+    bg: panel,
+    fg: lettering,
     border: '#d6a04e',
     font: 'bold 46px Trebuchet MS, Arial, sans-serif',
   });
@@ -1600,8 +1647,8 @@ export const PROP_REGISTRY: PropRegistry = {
   },
   incidentBoard: {
     clearRadius: 115,
-    build(p, { decor, group, terrainY, style, ctx, incidentBoards }) {
-      incidentBoards.push(addIncidentBoard(decor, group, toX(p.x), terrainY(p.x), -3.92, style, ctx));
+    build(p, { decor, group, terrainY, style, ctx, incidentBoards, camp }) {
+      incidentBoards.push(addIncidentBoard(decor, group, toX(p.x), terrainY(p.x), -3.92, style, ctx, camp));
     },
   },
   clawedPost: {
@@ -1864,7 +1911,7 @@ export const PROP_REGISTRY: PropRegistry = {
         c2d.fillText('NOW SERVING', 256, 114);
         c2d.fillStyle = '#c92334';
         c2d.font = '900 76px system-ui, sans-serif';
-        c2d.fillText('#9,999', 256, 184);
+        c2d.fillText('#0003', 256, 184);
         c2d.fillStyle = '#25355c';
         c2d.font = '800 24px system-ui, sans-serif';
         c2d.fillText('NO CUTTING · NO MIRACLES', 256, 250);
@@ -1915,6 +1962,8 @@ export function buildVignettes(
   const ctx = createPropCtx(disposables);
   const level = sim.level;
   const incidentBoards: IncidentBoardState[] = [];
+  const themeProfile = resolveTheme(level.visualTheme, level.themeOverrides);
+  const camp = level.baseCampSign ? undefined : themeProfile.baseCamp.style;
 
   // Mount ski signs on the rear rail of an ice shelf when one crosses the slope.
   // Share the same anchor with the fluttering ribbon so it follows the board.
@@ -1947,7 +1996,7 @@ export function buildVignettes(
     const entry = PROP_REGISTRY[p.kind] as PropRegistryEntry<typeof p>;
     const slope = sim.slopeAt(p.x);
     const before = decor.children.length;
-    entry.build(p, { decor, group, terrainY, slope, style: styleAt(p.x, biomes, true), ctx, incidentBoards });
+    entry.build(p, { decor, group, terrainY, slope, style: styleAt(p.x, biomes, true), ctx, incidentBoards, camp });
     if (p.kind !== 'clawedPost') {
       const tanAbs = Math.min(1.0, Math.abs(Math.tan(slope)));
       if (tanAbs > 0.04) {
@@ -1972,7 +2021,7 @@ export function buildVignettes(
   // Trail cairns marking biome borders when they fall within the climb (theme-matched rock tones).
   const minX = level.surface[1].x;
   const themeId = level.visualTheme ?? 'sunny';
-  const themeProfile = resolveTheme(themeId, level.themeOverrides);
+
   const [cairnA, cairnB] = themeProfile.borderCairnTones;
   const borderCairns: [number, number][] = [
     [biomes.alpineX - 40, cairnA],

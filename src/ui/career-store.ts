@@ -396,16 +396,22 @@ export class CareerStore {
       return;
     }
     if (section === 'locker') {
-      if (!this.current.unseenSkins.length && !this.current.unseenShrines.length) return;
-      this.commit({ ...this.current, unseenSkins: [], unseenShrines: [] });
+      if (!this.current.unseenSkins.length && !this.current.unseenChronoSkins.length && !this.current.unseenShrines.length) return;
+      this.commit({ ...this.current, unseenSkins: [], unseenChronoSkins: [], unseenShrines: [] });
       return;
     }
-    if (!this.current.unseenSkins.length && !this.current.unseenShrines.length && !this.current.unseenCitations.length) {
+    if (
+      !this.current.unseenSkins.length &&
+      !this.current.unseenChronoSkins.length &&
+      !this.current.unseenShrines.length &&
+      !this.current.unseenCitations.length
+    ) {
       return;
     }
     this.commit({
       ...this.current,
       unseenSkins: [],
+      unseenChronoSkins: [],
       unseenShrines: [],
       unseenCitations: [],
     });
@@ -441,6 +447,7 @@ export class CareerStore {
       progressionMigrated: true,
       mirageRankMigrated: true,
       audacityRankMigrated: true,
+      chronoTrophyMigrated: true,
       goldStars: Math.max(this.current.goldStars, 999),
       lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
     });
@@ -474,6 +481,8 @@ export class CareerStore {
           !raw.includes('"progressionMigrated":true') ||
           !raw.includes('"mirageRankMigrated":true') ||
           !raw.includes('"audacityRankMigrated":true') ||
+          !raw.includes('"chronoTrophyMigrated":true') ||
+          !raw.includes('"unseenChronoSkins"') ||
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||
           !raw.includes('"equippedNimbusSkin"') ||

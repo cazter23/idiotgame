@@ -1,3 +1,4 @@
+import { buildMonuments } from './mirage-monuments';
 import * as THREE from 'three';
 import { mirage } from '../sim/levels/mt-mirage';
 import type { MirageDebrisKind, MirageRun } from '../sim/mirage';
@@ -12,6 +13,11 @@ const BOX_GEO = new THREE.BoxGeometry(1, 1, 1);
 const CYL_GEO = new THREE.CylinderGeometry(0.5, 0.5, 1, 10);
 const TAPER_GEO = new THREE.CylinderGeometry(0.32, 0.54, 1, 4);
 const CONE_GEO = new THREE.ConeGeometry(0.5, 1, 8);
+const BULB_GEO = new THREE.LatheGeometry(
+  [[0.055, -0.5], [0.09, -0.36], [0.22, -0.23], [0.4, -0.05], [0.49, 0.16], [0.5, 0.31], [0.44, 0.5]]
+    .map(([r, y]) => new THREE.Vector2(r, y)), 24,
+);
+const SMILE_GEO = new THREE.TorusGeometry(0.27, 0.039, 6, 16, Math.PI);
 const UMBRELLA_GEO = new THREE.ConeGeometry(0.5, 1, 8, 1, true);
 const PYRAMID_GEO = new THREE.ConeGeometry(0.54, 1, 4);
 const SPHERE_GEO = new THREE.SphereGeometry(0.5, 10, 8);
@@ -53,9 +59,6 @@ const GOLD_MAT = toon(0xf2c64c, { emissive: 0x5c3e08, emissiveIntensity: 0.25 })
 const GOLD_BRIGHT = basic(0xffe680);
 const LIMESTONE_LIGHT = toon(0xe9d8b4);
 const LIMESTONE_MID = toon(0xcda976);
-const COLONNADE_STONE = toon(0xd8bf98);
-const COLONNADE_DADO = toon(0xc7a77d);
-const COLONNADE_CAP = toon(0x526e96);
 const GEAR_CAVITY_MAT = basic(0x30201a);
 const MIRROR_SILVER = toon(0xeef7ff, { emissive: 0x5282b8, emissiveIntensity: 0.35 });
 const INK_MAT = basic(0x1b1d2b);
@@ -203,7 +206,9 @@ function makeMirageHoloMat(hex: number, stripeHex?: number): {
         float shimmer = 0.85 + 0.15 * sin(vWorldPos.x * 5.0 + uTime * 5.0);
         float stripe = uStriped > 0.5 ? step(0.5, fract(vUv.x * 4.0)) : 0.0;
         vec3 col = mix(uColA, uColB, stripe) * (0.95 + 0.18 * scan);
-        gl_FragColor = vec4(col, 0.72 * scan * shimmer);
+        float fringe = 0.5 + 0.5 * sin(vWorldPos.y * 8.0 + uTime * 2.0);
+        col += 0.24 * vec3(fringe, 1.0 - fringe, 1.0) * pow(scan, 4.0);
+        gl_FragColor = vec4(col, 0.88 * scan * shimmer);
         #include <colorspace_fragment>
       }`,
   });
@@ -360,6 +365,7 @@ interface MirrorRefs {
  */
 export class MirageView {
   private readonly root = new THREE.Group();
+  private monuments?: ReturnType<typeof buildMonuments>;
   private builtFor: MirageRun | null = null;
   private disposables: THREE.Material[] = [];
   private textures: THREE.Texture[] = [];
@@ -393,6 +399,8 @@ export class MirageView {
   }
 
   private clear() {
+    this.monuments?.dispose();
+    this.monuments = undefined;
     this.root.clear();
     for (const m of this.disposables) m.dispose();
     this.disposables.length = 0;
@@ -499,11 +507,32 @@ export class MirageView {
         finial.scale.setScalar(0.22);
         finial.position.set(1.92, 2.0, -0.24);
         g.add(finial);
+        for (const [mat, x, y, w, h] of [
+          [GOLD_BRIGHT, 0, 0.46, 0.83, 0.42],
+          [GOLD_BRIGHT, 0.26, 0.74, 0.46, 0.45],
+          [BRONZE_MID, 0.5, 0.7, 0.23, 0.13],
+          [INK_MAT, 0.33, 0.8, 0.084, 0.084],
+        ] as const) {
+          const duck = new THREE.Mesh(SPHERE_GEO, mat);
+          duck.position.set(x, y, mat === INK_MAT ? 0.58 : 0.36);
+          duck.scale.set(w, h, h);
+          g.add(duck);
+        }
       } else {
         // Fake Shortcut Sun mirage on Pyramid Tier 2 (floating mini-sun with concentric shimmer rings)
         const sunDisc = new THREE.Mesh(SPHERE_GEO, holoGold.mat);
         sunDisc.scale.setScalar(1.32);
         g.add(sunDisc);
+        for (const side of [-1, 1]) {
+          const eye = new THREE.Mesh(SPHERE_GEO, INK_MAT);
+          eye.scale.set(0.12, 0.22, 0.08);
+          eye.position.set(0.22 * side, 0.14, 0.64);
+          g.add(eye);
+        }
+        const grin = new THREE.Mesh(SMILE_GEO, INK_MAT);
+        grin.rotation.z = Math.PI;
+        grin.position.set(0, -0.044, 0.63);
+        g.add(grin);
         const halo = new THREE.Mesh(RING_GEO, holoWater.mat);
         halo.scale.setScalar(2.05);
         g.add(halo);
@@ -634,70 +663,14 @@ export class MirageView {
       void surfY;
     }
 
-    // Sunlit Open-Air Sun-Clock Temple Colonnade (zero dark brick backwall — desert sky & pyramids shine cleanly through!)
-    const colStart = ts.x1 + 180;
-    const colEnd = ts.x2 - 160;
-    const colStep = 460;
-    const colXs: number[] = [];
-    for (let px = colStart; px <= colEnd; px += colStep) colXs.push(px);
-    const colSurfYs = colXs.map((px) => toY(sim.terrain.heightAt(px)));
-    const colFloorYs = colXs.map((px) => toY(sim.terrain.heightAt(px) + 120));
-    const colH = 8.4;
-    // Match both columns of every lintel-capped bay to the higher column's top so lotus capitals sit flush with zero air gaps!
-    const colTopYs = colFloorYs.map((fy) => fy + colH);
-    for (let i = 0; i < colXs.length - 1; i += 2) {
-      const bayTopY = Math.max(colFloorYs[i], colFloorYs[i + 1]) + colH;
-      colTopYs[i] = bayTopY;
-      colTopYs[i + 1] = bayTopY;
-    }
-
-    for (let i = 0; i < colXs.length; i++) {
-      const cx = toX(colXs[i]);
-      const surfY = colSurfYs[i];
-      const floorY = colFloorYs[i];
-      const topY = colTopYs[i];
-      const shaftH = Math.max(colH, topY - floorY);
-
-      // Low carved pale-sandstone parapet wall along the column bases (keeps horizon & sky 100% open!)
-      if (i + 1 < colXs.length) {
-        const midSurfY = Math.min(surfY, colSurfYs[i + 1]);
-        const parapet = new THREE.Mesh(BOX_GEO, COLONNADE_DADO);
-        parapet.scale.set(toLen(colStep + 14), 1.35, 0.55);
-        parapet.position.set(cx + toLen(colStep * 0.5), midSurfY + 0.12, -5.0);
-        this.root.add(parapet);
-      }
-
-      // Slender sunlit limestone colonnade column with stepped footing & muted lapis lotus capital
-      const col = new THREE.Mesh(CYL_GEO, COLONNADE_STONE);
-      col.scale.set(0.76, shaftH, 0.76);
-      col.position.set(cx, floorY + shaftH * 0.5, -4.65);
-      col.receiveShadow = true;
-      this.root.add(col);
-      this.root.add(makeSlopePlinth(cx, surfY, -4.65, 1.25));
-      const cap = new THREE.Mesh(BOX_GEO, COLONNADE_CAP);
-      cap.scale.set(1.26, 0.46, 1.15);
-      cap.position.set(cx, topY + 0.14, -4.62);
-      this.root.add(cap);
-
-      // Alternating weathered overhead sandstone architrave lintels seated directly on both flush capitals
-      if (i % 2 === 0 && i + 1 < colXs.length) {
-        const lintelY = topY + 0.62;
-        const lintel = new THREE.Mesh(BOX_GEO, COLONNADE_STONE);
-        lintel.scale.set(toLen(colStep + 48), 0.72, 0.85);
-        lintel.position.set(cx + toLen(colStep * 0.5), lintelY, -4.65);
-        this.root.add(lintel);
-        const trim = new THREE.Mesh(BOX_GEO, COLONNADE_CAP);
-        trim.scale.set(toLen(colStep + 56), 0.22, 0.94);
-        trim.position.set(cx + toLen(colStep * 0.5), lintelY + 0.44, -4.62);
-        this.root.add(trim);
-
-        const shaftMesh = new THREE.Mesh(PLANE_GEO, SUN_SHAFT_MAT);
-        shaftMesh.scale.set(2.6, 8.2, 1);
-        shaftMesh.position.set(cx + 2.4, floorY + 4.8, -3.5);
-        shaftMesh.rotation.z = -0.32;
-        shaftMesh.renderOrder = 2;
-        this.root.add(shaftMesh);
-      }
+    this.monuments = buildMonuments(this.root, sim);
+    for (let x = ts.x1 + 230; x < ts.x2; x += 515) {
+      const shaft = new THREE.Mesh(PLANE_GEO, SUN_SHAFT_MAT);
+      shaft.scale.set(2.6, 13, 1);
+      shaft.position.set(toX(x), toY(sim.terrain.heightAt(x)) + 5, -3.5);
+      shaft.rotation.z = -0.32;
+      shaft.renderOrder = 2;
+      this.root.add(shaft);
     }
 
     // -----------------------------------------------------------------------
@@ -706,10 +679,11 @@ export class MirageView {
     const hg = mirage.hourglass;
     const hgx = toX(hg.spoutX);
     const hgSpoutY = toY(hg.spoutY);
-    const hgCenterY = hgSpoutY + 1.85;
+    const hgCenterY = hgSpoutY + 2.34;
 
     const hgGroup = new THREE.Group();
     hgGroup.position.set(hgx, hgCenterY, -1.75);
+    hgGroup.scale.set(1.23, 1.26, 1);
 
     for (const cy of [1.72, -1.72]) {
       const capBox = framedBox(3.4, 0.4, 1.85, BRONZE_DARK, 0.04, false);
@@ -724,14 +698,21 @@ export class MirageView {
       rod.scale.set(0.18, 3.45, 0.18);
       rod.position.set(rx, 0, 0.52);
       hgGroup.add(rod);
+      for (const y of [-1.38, 1.38]) {
+        const mount = new THREE.Mesh(OCT_GEO, VERDIGRIS_MAT);
+        mount.position.set(rx, y, 0.55);
+        mount.scale.set(0.45, 0.66, 0.45);
+        hgGroup.add(mount);
+      }
     }
-    const topGlass = new THREE.Mesh(CONE_GEO, GLASS_MAT);
+    const topGlass = new THREE.Mesh(BULB_GEO, GLASS_MAT);
     topGlass.scale.set(2.45, 1.62, 1.72);
-    topGlass.rotation.x = Math.PI;
+
     topGlass.position.y = 0.82;
     hgGroup.add(topGlass);
 
-    const botGlass = new THREE.Mesh(CONE_GEO, GLASS_MAT);
+    const botGlass = new THREE.Mesh(BULB_GEO, GLASS_MAT);
+    botGlass.rotation.x = Math.PI;
     botGlass.scale.set(2.45, 1.62, 1.72);
     botGlass.position.y = -0.82;
     hgGroup.add(botGlass);
@@ -825,6 +806,10 @@ export class MirageView {
       const lenU = toLen(def.halfLen * 2);
       const backing = framedBox(lenU, 0.3, 1.12, BRONZE_DARK, 0.04, true);
       pivot.add(backing);
+      const rail = new THREE.Mesh(BOX_GEO, GOLD_MAT);
+      rail.position.set(0, -0.076, 0.57);
+      rail.scale.set(lenU, 0.087, 0.05);
+      pivot.add(rail);
       const silverFace = new THREE.Mesh(BOX_GEO, MIRROR_SILVER);
       silverFace.scale.set(lenU * 0.92, 0.14, 0.98);
       silverFace.position.y = 0.18;
@@ -1092,7 +1077,7 @@ export class MirageView {
     }
   }
 
-  update(sim: Sim, title = false) {
+  update(sim: Sim, title = false, motion = true) {
     const run = sim.mirage;
     if (!run || title) {
       this.root.visible = false;
@@ -1102,7 +1087,8 @@ export class MirageView {
     if (this.builtFor !== run) this.build(sim, run);
     this.root.visible = true;
     this.time = sim.now * 0.001;
-    const t = this.time;
+    const t = motion ? this.time : 0;
+    this.monuments?.update(run, t, sim.now);
 
     for (const hu of this.holoUniforms) hu.uTime.value = t;
 
@@ -1164,7 +1150,7 @@ export class MirageView {
         const hU = toLen(totalH);
         this.sandRibbon.position.set(toX(spoutX), toY((spoutY + botY) * 0.5), -0.22);
         this.sandRibbon.scale.set(wU, hU, 1);
-        this.sandUniforms.uTime.value = t;
+        if (!hgState.frozen) this.sandUniforms.uTime.value = t;
         this.sandUniforms.uBend.value = toLen(hgState.streamBendX) / Math.max(0.1, wU);
         this.sandUniforms.uFlow.value = hgState.flow;
         this.sandUniforms.uFrozen.value = hgState.frozen ? 1 : 0;

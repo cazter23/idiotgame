@@ -25,6 +25,7 @@ export const BOULDER_SKIN_FX: Record<BoulderSkinId, SkinFxPalette> = {
   bowling: { ring: 0xff42c8, chips: [0x2b1a6e, 0xffffff, 0x5ef2ff], dust: 0x6d5ac4, puff: 0x6d5ac4 },
   disco: { ring: 0xffffff, chips: [0x5ef2ff, 0xff5fb0, 0xffe052, 0xffffff], dust: 0xeef4ff, puff: 0xeef4ff },
   meteor: { ring: 0xff5a14, chips: [0x2d2628, 0xffd24a], dust: 0x443b3d, puff: 0x443b3d },
+  fullMoon: { ring: 0xa9d8ff, chips: [0x2e3a6a, 0xe8edf7, 0x8fe7ff], dust: 0xd8e2f3, puff: 0xd8e2f3 },
 };
 
 export const NIMBUS_SKIN_FX: Record<NimbusSkinId, SkinFxPalette> = {
@@ -41,6 +42,7 @@ export const BOULDER_SKIN_HALO: Record<BoulderSkinId, { color: number; emissive:
   bowling: { color: 0xffe14d, emissive: 0xd99b1a },
   disco: { color: 0xf4f9ff, emissive: 0xa9cfff },
   meteor: { color: 0xff7a22, emissive: 0xff3a08 },
+  fullMoon: { color: 0xcfe6ff, emissive: 0x4a8dc4 },
 };
 
 export const EARTH_SKIN_SPARKLES: Record<EarthSkinId, readonly number[]> = {
@@ -57,6 +59,7 @@ export const BOULDER_SKIN_SPARKLES: Record<BoulderSkinId, readonly number[]> = {
   bowling: [0xff42c8, 0x5ef2ff, 0xffffff, 0x2b1a6e],
   disco: [0xffffff, 0x5ef2ff, 0xff5fb0, 0xffe052],
   meteor: [0xff5a14, 0xffd24a, 0x443b3d],
+  fullMoon: [0xe8edf7, 0x8fe7ff, 0x2e3a6a],
 };
 
 export const NIMBUS_SKIN_SPARKLES: Record<NimbusSkinId, readonly number[]> = {
@@ -73,6 +76,7 @@ export const TETHER_SKIN_FX: Record<TetherSkinId, SkinFxPalette> = {
   lasso: { ring: 0xd8a45c, chips: [0xd8a45c, 0x8f5c2a, 0xffd44a], dust: 0xf3e2c0, puff: 0xf3e2c0 },
   plasma: { ring: 0x38f2ff, chips: [0x38f2ff, 0xff3ec8, 0x23263d], dust: 0xc8f6ff, puff: 0xc8f6ff },
   candy: { ring: 0xff6ba8, chips: [0xff6ba8, 0xffe052, 0x6ee8ff, 0xfffbf4], dust: 0xffe6f0, puff: 0xffe6f0 },
+  velvetRope: { ring: 0xb01f3d, chips: [0xb01f3d, 0xffd45c, 0xfff1d6], dust: 0xffe8d8, puff: 0xffe8d8 },
 };
 
 export const TETHER_SKIN_SPARKLES: Record<TetherSkinId, readonly number[]> = {
@@ -81,6 +85,7 @@ export const TETHER_SKIN_SPARKLES: Record<TetherSkinId, readonly number[]> = {
   lasso: [0xd8a45c, 0x8f5c2a, 0xffd44a],
   plasma: [0x38f2ff, 0xff3ec8, 0x23263d],
   candy: [0xff6ba8, 0xffe052, 0x6ee8ff, 0xfffbf4],
+  velvetRope: [0xb01f3d, 0xffd45c, 0xfff1d6],
 };
 
 export interface TetherSkinBeamPalette {
@@ -98,6 +103,7 @@ export const TETHER_SKIN_BEAM: Record<TetherSkinId, TetherSkinBeamPalette> = {
   lasso: { beam: 0xd8a45c, core: 0xfff0c8, hot: 0xffd88a, ripple: 0xd8a45c, knot: 0xffd44a, spark: 0xffd44a },
   plasma: { beam: 0x38f2ff, core: 0xffffff, hot: 0xff3ec8, ripple: 0x38f2ff, knot: 0xff3ec8, spark: 0x38f2ff },
   candy: { beam: 0xff6ba8, core: 0xfffbf4, hot: 0xffe052, ripple: 0xff6ba8, knot: 0x6ee8ff, spark: 0xffe052 },
+  velvetRope: { beam: 0xb01f3d, core: 0xfff1d6, hot: 0xffd45c, ripple: 0xb01f3d, knot: 0xffd45c, spark: 0xffd45c },
 };
 
 // ------------------------------------------------------------------ Shared cached geometries
@@ -182,6 +188,7 @@ const TETHER_TAIL_GEO = new THREE.CapsuleGeometry(0.035, 0.24, 3, 6);
 const TETHER_EMITTER_GEO = new THREE.BoxGeometry(0.11, 0.16, 0.1);
 const TETHER_CANDY_SEGMENT_GEO = new THREE.TorusGeometry(0.42, 0.085, 8, 4, Math.PI / 4);
 const TETHER_SPRINKLE_GEO = new THREE.OctahedronGeometry(0.045, 0);
+const MOON_DUST_GEO = new THREE.OctahedronGeometry(0.075, 0);
 
 const CRYSTAL_SHARD_MAT = toon(0xb388ff, { emissive: 0x3d1e8a, transparent: true, opacity: 0.78 });
 
@@ -709,6 +716,48 @@ export function buildBoulderSkinModel(id: Exclude<BoulderSkinId, 'classic'>): TH
     return group;
   }
 
+  if (id === 'fullMoon') {
+    const moon = makePart(UNIT_SPHERE_SMOOTH, 0xe8edf7, { outline: 0.036, emissive: 0x283142 });
+    group.add(moon);
+    const craters: [number, number, number][] = [
+      [-0.34, 0.28, 0.20],
+      [0.26, 0.42, 0.14],
+      [0.42, -0.16, 0.22],
+      [-0.18, -0.40, 0.18],
+      [0.05, 0.08, 0.12],
+      [-0.54, -0.08, 0.11],
+      [0.58, 0.34, 0.09],
+      [0.12, -0.62, 0.10],
+    ];
+    for (const [x, y, r] of craters) {
+      const z = Math.sqrt(Math.max(0.05, 1 - x * x - y * y));
+      const rim = makePart(FACE_HOLE_GEO, 0xf7faff, { outline: false, castShadow: false });
+      rim.scale.set(r * 1.16, r * 1.16, 0.018);
+      rim.position.set(x * 0.968, y * 0.968, z * 0.968);
+      rim.lookAt(x * 2, y * 2, z * 2);
+      const crater = makePart(FACE_HOLE_GEO, 0x2e3a6a, { outline: false, emissive: 0x101833 });
+      crater.scale.set(r, r, 0.045);
+      crater.position.set(x * 0.985, y * 0.985, z * 0.985);
+      crater.lookAt(x * 2, y * 2, z * 2);
+      group.add(rim, crater);
+    }
+    const dust = [0xe8edf7, 0x8fe7ff, 0x2e3a6a].map((color, i) => {
+      const chip = makePart(MOON_DUST_GEO, color, { outline: false, castShadow: false });
+      chip.scale.setScalar(0.8 - i * 0.12);
+      group.add(chip);
+      return chip;
+    });
+    motion.set(group, t => {
+      dust.forEach((chip, i) => {
+        const a = t * 1.3 + i * Math.PI * 2 / dust.length;
+        chip.position.set(Math.cos(a) * 1.18, Math.sin(a * 1.4) * 0.85, Math.sin(a) * 0.45);
+        chip.rotation.set(t * 2 + i, a, t);
+        chip.scale.setScalar((0.8 - i * 0.12) * (0.8 + 0.25 * Math.sin(t * 5 + i * 2)));
+      });
+    });
+    return group;
+  }
+
   // meteor
   const rock = makePart(METEOR_BASE_GEO, 0x2d2628, { outline: 0.038, emissive: 0x120d0d });
   group.add(rock);
@@ -1207,6 +1256,41 @@ export function makeTetherAnchorModel(
       });
     }
     addAura(freshTetherBasic(0x38f2ff, { opacity: 0.3, depthWrite: false, side: THREE.DoubleSide }));
+    return { root, spinParts, auraMesh };
+  }
+
+  if (skinId === 'velvetRope') {
+    const brassMat = freshTetherToon(0xd9a441, { emissive: 0x5c3a00 });
+    const goldMat = freshTetherToon(0xffd45c, { emissive: 0x6b4100 });
+    const crimsonMat = freshTetherToon(0xb01f3d, { emissive: 0x4a0a1a });
+    add(spinner, TETHER_HALO_GEO, brassMat, { name: 'tetherVelvetRopeRing' });
+    for (let i = 0; i < 3; i++) {
+      add(spinner, TETHER_TWIST_GEO, crimsonMat, {
+        rotation: [0, 0, (i * Math.PI) / 3],
+        position: [0, 0, -0.04 + i * 0.04],
+        scale: [0.97, 0.97, 0.95],
+      });
+    }
+    add(spinner, TETHER_ROPE_WRAP_GEO, goldMat, {
+      rotation: [0, 0, 0.3],
+      scale: [0.98, 0.98, 0.72],
+      name: 'tetherVelvetGoldClasp',
+    });
+    for (const [x, y] of [[-0.42, 0], [0.42, 0]] as const) {
+      add(spinner, TETHER_KNOT_GEO, goldMat, {
+        position: [x, y, 0.1],
+        rotation: [0.4, 0.3, 0.2],
+        scale: [0.58, 0.58, 0.58],
+        name: 'tetherVelvetGoldFinial',
+      });
+    }
+    add(spinner, TETHER_KNOT_GEO, brassMat, {
+      position: [0, 0.42, 0.12],
+      rotation: [0.2, 0.4, 0.1],
+      scale: [0.72, 0.72, 0.72],
+      name: 'tetherVelvetStanchionCap',
+    });
+    addAura(freshTetherBasic(0xb01f3d, { opacity: 0.2, depthWrite: false, side: THREE.DoubleSide }));
     return { root, spinParts, auraMesh };
   }
 

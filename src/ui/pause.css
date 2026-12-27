@@ -122,6 +122,23 @@
   border-bottom: 2px solid;
   width: fit-content;
 }
+.title-view .title-community-btn {
+  background: linear-gradient(180deg, #e3f7f4 0%, #b9eae3 100%);
+}
+.title-view .title-architect-btn {
+  background: linear-gradient(180deg, #f3f7ff 0%, #d8e5f9 100%);
+}
+.pause-menu[data-view="community"] .pause-panel {
+  width: min(980px, 95vw);
+  height: min(86vh, 760px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+.pause-menu[data-view="community"] .community-view {
+  flex: 1 1 auto;
+  min-height: 0;
+}
 .pause-buttons { display: grid; gap: 13px; margin: 20px 0 8px; }
 .pause-action {
   position: relative;
@@ -243,8 +260,11 @@
   animation: title-action-in 820ms cubic-bezier(0.16, 1, 0.3, 1) backwards;
 }
 [data-view=title] .title-view .pause-action:nth-child(1) { animation-delay: 960ms; }
-[data-view=title] .title-view .pause-action:nth-child(2) { animation-delay: 1160ms; }
-[data-view=title] .title-view .pause-action:nth-child(3) { animation-delay: 1320ms; }
+[data-view=title] .title-view .pause-action:nth-child(2) { animation-delay: 1080ms; }
+[data-view=title] .title-view .pause-action:nth-child(3) { animation-delay: 1160ms; }
+[data-view=title] .title-view .pause-action:nth-child(4) { animation-delay: 1240ms; }
+[data-view=title] .title-view .pause-action:nth-child(5) { animation-delay: 1320ms; }
+[data-view=title] .title-view .pause-action:nth-child(6) { animation-delay: 1400ms; }
 @keyframes title-board-in {
   0% { opacity: 0; translate: 0 34px; scale: .94; }
   50% { opacity: 1; }
@@ -310,6 +330,9 @@
 .pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(1) { animation-delay: 40ms; }
 .pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(2) { animation-delay: 70ms; }
 .pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(3) { animation-delay: 100ms; }
+.pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(4) { animation-delay: 120ms; }
+.pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(5) { animation-delay: 140ms; }
+.pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(6) { animation-delay: 160ms; }
 .pause-menu.title-reentry[data-view=title] .title-mute-btn {
   animation: title-quick-in 170ms 40ms ease-out both;
 }
@@ -1714,8 +1737,6 @@
   transform: rotate(45deg);
   margin-left: auto;
 }
-[data-view=title] .title-view .pause-action:nth-child(4) { animation-delay: 1420ms; }
-.pause-menu.title-reentry[data-view=title] .title-view .pause-action:nth-child(4) { animation-delay: 120ms; }
 @media (max-aspect-ratio: 3/2) {
   [data-view=title] .pause-panel { width: 48vw; }
   .title-view .pause-buttons { width: 38vw; }

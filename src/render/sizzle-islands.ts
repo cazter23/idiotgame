@@ -240,10 +240,16 @@ if (uIsland.x >= 0.0) {
       diffuseColor.a=max(diffuseColor.a,spark*heat);
     }
   } else if (uIsland.x < 1.5) {
-    float ripple=sin(q.y*.32+sin(q.x*.027+t)*2.+t*.8+sin(q.x*.125+q.y*.16));
-    if (heat>.99 && q.y>-139.) diffuseColor.a=0.;
-    diffuseColor.rgb=mix(diffuseColor.rgb,vec3(.64,.061,.033)+vec3(.23,.042,.014)*ripple,heat);
-    diffuseColor.rgb+=vec3(.12)*smoothstep(.93,1.,ripple)*(1.-heat);
+    // Short reflections break up the surface without drawing continuous stripes
+    // across the screen. The lake has a darker shelf at its distant shore.
+    float ripple=sin(q.y*.57+t*.82+sin(q.x*.074+q.y*.19));
+    float glint=smoothstep(.82,1.,ripple)*smoothstep(.4,.96,cos(q.x*.046+q.y*.59-t*.51));
+    float channel=sin(q.y*.09+sin(q.x*.016+t*.2)+sin(q.x*.028-q.y*.05));
+    float bank=-151.+7.*sin(q.x*.012)+3.*sin(q.x*.043);
+    vec3 lake=mix(vec3(.32,.024,.039),vec3(.75,.096,.024),smoothstep(-.84,.7,channel));
+    lake=mix(lake,vec3(.095,.035,.09),smoothstep(bank-18.,bank,q.y));
+    diffuseColor.a*=1.-heat*smoothstep(bank-1.,bank+2.,q.y);
+    diffuseColor.rgb=mix(diffuseColor.rgb,lake,heat)+vec3(.29,.17,.08)*glint;
   } else {
     // Replace the treeline with an uneven rim of basalt and distant lava falls.
     float ridgeX=fract(vMapUv.x)*6.283185;

@@ -96,6 +96,7 @@ export class ChronoView {
       case 'universe': return { dome: 0x5412ab, ring: 0x8ceaff, hand: 0xffed8c, mote: 0xf9aaff, shatter: 0xb576ff };
       case 'bubblegum': return { dome: 0xff52bc, ring: 0xff7dc5, hand: 0xffffff, mote: 0x96ffee, shatter: 0xff88d6 };
       case 'heaven-hr': return { dome: 0xffedc0, ring: 0xf94c36, hand: 0xdb2415, mote: 0xfbe7bc, shatter: 0xff6841 };
+      case 'hourglass': return { dome: 0xffdf9a, ring: 0xd9a441, hand: 0x45d6cc, mote: 0xffca5a, shatter: 0xffe39a };
     }
     const recipe = getPowerFxRecipe(this.powerFxId);
     if (this.powerFxId === 'classic') {
@@ -306,7 +307,7 @@ export class ChronoView {
 
       const pop = b.phase === 'dissolve' ? 1 - alpha : 0;
       v.decor?.update(t, alpha, pop, this.reducedMotion);
-      v.clockPivot.visible = this.skin !== 'bubblegum' && this.skin !== 'universe';
+      v.clockPivot.visible = this.skin !== 'bubblegum' && this.skin !== 'universe' && this.skin !== 'hourglass';
       v.innerRing.visible = this.skin === 'classic' || this.skin === 'universe';
       if (this.skin === 'bubblegum') {
         const wobble = this.reducedMotion ? 0 : Math.sin(t * 5) * 0.035;

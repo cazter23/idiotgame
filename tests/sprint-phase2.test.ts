@@ -669,3 +669,24 @@ test('Sprint clock freezes immediately on win and on Official death, while Pract
   assert.equal(practice.runTimeMs, practice.now);
   assert.ok(practice.runTimeMs > practiceDiedAt + 400);
 });
+
+test('RunSummary marks teleport-skipped splits and shows unranked medals as unfiled pace', () => {
+  withFakeDom(() => {
+    const root = new FakeElement('div');
+    const summary = new RunSummary(root as unknown as HTMLElement);
+    // Splits 2 and 3 crossed in the same tick as split 1 (e.g. a Sky Console teleport).
+    summary.show(sprintSummarySim({
+      now: 20_000,
+      modifiers: {},
+      splits: [4_000, 4_000, 4_000],
+      segments: [4_000, 0, 0],
+      finalSegment: 16_000,
+      ghostSamples: [],
+    }), false);
+    const html = root.innerHTML;
+    assert.equal((html.match(/class="is-skipped"/g) ?? []).length, 2);
+    assert.doesNotMatch(html, /0\.00 s/, 'a skipped split must not read as an instant segment');
+    assert.match(html, /class="medal-stamp is-\w+ is-ghost"/);
+    assert.doesNotMatch(html, /Top tier achieved!/, 'an unranked run never claims a medal tier');
+  });
+});

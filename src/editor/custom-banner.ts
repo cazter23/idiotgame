@@ -1,9 +1,18 @@
+import { computeCourseDifficulty, DIFFICULTY_META } from '../community/difficulty';
+import type { CommunityCourseSummary } from '../community/types';
 import type { CustomLevelDoc } from '../sim/custom-level';
+
+export interface CustomBannerCommunityOptions {
+  course: CommunityCourseSummary;
+  onToggleLike: () => Promise<{ liked: boolean; likes: number }>;
+  onOpenBoard: () => void;
+}
 
 export interface CustomBannerOptions {
   container: HTMLElement;
   doc: CustomLevelDoc;
-  onOpenInArchitect: () => void;
+  onOpenInArchitect?: () => void;
+  community?: CustomBannerCommunityOptions;
 }
 
 const STYLE_ID = 'kga-custom-banner-style';
@@ -15,7 +24,7 @@ function ensureBannerStyles(): void {
   style.textContent = `
 .custom-course-banner {
   position: absolute;
-  top: 64px;
+  top: 78px;
   right: 16px;
   z-index: 6;
   display: flex;
@@ -95,6 +104,35 @@ function ensureBannerStyles(): void {
   transform: translateY(1px);
   box-shadow: 0 1px 0 #151930;
 }
+.custom-course-like {
+  flex: none;
+  cursor: pointer;
+  padding: 4px 9px;
+  background: #fffaf0;
+  color: #151930;
+  border: 2px solid #151930;
+  border-radius: 999px;
+  box-shadow: 0 2px 0 #151930;
+  font: 800 12px/1.15 Nunito, system-ui, sans-serif;
+  white-space: nowrap;
+}
+.custom-course-like.is-liked {
+  background: #ffe4e6;
+  color: #be123c;
+  border-color: #be123c;
+}
+.custom-course-board {
+  flex: none;
+  cursor: pointer;
+  padding: 4px 9px;
+  background: #fffaf0;
+  color: #151930;
+  border: 2px solid #151930;
+  border-radius: 999px;
+  box-shadow: 0 2px 0 #151930;
+  font: 800 12px/1.15 Nunito, system-ui, sans-serif;
+  white-space: nowrap;
+}
 .custom-course-error {
   position: absolute;
   top: 14px;
@@ -134,13 +172,16 @@ export class CustomCourseBanner {
   private readonly badge: HTMLElement;
   private readonly titleEl: HTMLElement;
   private readonly authorEl: HTMLElement;
-  private readonly remixBtn: HTMLButtonElement;
+  private readonly remixBtn: HTMLButtonElement | null;
+  private readonly likeBtn: HTMLButtonElement | null = null;
+  private readonly community?: CustomBannerCommunityOptions;
 
   constructor(opts: CustomBannerOptions) {
     ensureBannerStyles();
+    this.community = opts.community;
     this.root = document.createElement('aside');
     this.root.className = 'custom-course-banner';
-    this.root.setAttribute('aria-label', 'Field Blueprint');
+    this.root.setAttribute('aria-label', opts.community ? 'Community Course' : 'Field Blueprint');
 
     this.badge = document.createElement('span');
     this.badge.className = 'custom-course-badge';
@@ -153,19 +194,73 @@ export class CustomCourseBanner {
     this.authorEl.className = 'custom-course-author';
     meta.append(this.titleEl, this.authorEl);
 
-    this.remixBtn = document.createElement('button');
-    this.remixBtn.type = 'button';
-    this.remixBtn.className = 'custom-course-remix';
-    this.remixBtn.textContent = 'Open in Architect';
-    this.remixBtn.title = 'Remix this blueprint in Heaven HR Field Architect';
-    this.remixBtn.addEventListener('click', () => opts.onOpenInArchitect());
+    this.root.append(this.badge, meta);
 
-    this.root.append(this.badge, meta, this.remixBtn);
+    if (opts.community) {
+      const comm = opts.community;
+      const likeBtn = document.createElement('button');
+      likeBtn.type = 'button';
+      likeBtn.className = `custom-course-like${comm.course.likedByMe ? ' is-liked' : ''}`;
+      likeBtn.textContent = `${comm.course.likedByMe ? '♥' : '♡'} ${comm.course.likes}`;
+      likeBtn.title = 'Like this course';
+      likeBtn.addEventListener('click', () => {
+        likeBtn.disabled = true;
+        void comm.onToggleLike()
+          .then((res) => {
+            comm.course.likedByMe = res.liked;
+            comm.course.likes = res.likes;
+            likeBtn.classList.toggle('is-liked', res.liked);
+            likeBtn.textContent = `${res.liked ? '♥' : '♡'} ${res.likes}`;
+          })
+          .finally(() => { likeBtn.disabled = false; });
+      });
+      this.likeBtn = likeBtn;
+      this.root.appendChild(likeBtn);
+
+      const boardBtn = document.createElement('button');
+      boardBtn.type = 'button';
+      boardBtn.className = 'custom-course-board';
+      boardBtn.textContent = 'Board';
+      boardBtn.title = 'Back to Community Board';
+      boardBtn.addEventListener('click', () => comm.onOpenBoard());
+      this.root.appendChild(boardBtn);
+    }
+
+    const canRemix = Boolean(opts.onOpenInArchitect) && (!opts.community || opts.community.course.allowRemix);
+    if (canRemix && opts.onOpenInArchitect) {
+      const remixCb = opts.onOpenInArchitect;
+      this.remixBtn = document.createElement('button');
+      this.remixBtn.type = 'button';
+      this.remixBtn.className = 'custom-course-remix';
+      this.remixBtn.textContent = opts.community ? 'Remix' : 'Open in Architect';
+      this.remixBtn.title = 'Remix this blueprint in Heaven HR Field Architect';
+      this.remixBtn.addEventListener('click', () => remixCb());
+      this.root.appendChild(this.remixBtn);
+    } else {
+      this.remixBtn = null;
+    }
+
     opts.container.appendChild(this.root);
     this.update(opts.doc);
   }
 
   update(doc: CustomLevelDoc): void {
+    if (this.community) {
+      const c = this.community.course;
+      const diff = DIFFICULTY_META[computeCourseDifficulty(c.plays, c.clears, c.creatorClearMs)];
+      this.badge.className = 'custom-course-badge';
+      this.badge.style.background = diff.bg;
+      this.badge.style.color = diff.ink;
+      this.badge.style.borderColor = diff.color;
+      this.badge.textContent = `#${c.shortCode} · ${diff.shortLabel}`;
+      this.titleEl.textContent = c.title || doc.name || 'Untitled Course';
+      this.authorEl.textContent = `by ${c.author}`;
+      if (this.likeBtn) {
+        this.likeBtn.classList.toggle('is-liked', Boolean(c.likedByMe));
+        this.likeBtn.textContent = `${c.likedByMe ? '♥' : '♡'} ${c.likes}`;
+      }
+      return;
+    }
     const certified = Boolean(doc.verified);
     this.badge.className = `custom-course-badge ${certified ? 'is-certified' : 'is-draft'}`;
     if (certified && typeof doc.clearTimeMs === 'number' && doc.clearTimeMs > 0) {

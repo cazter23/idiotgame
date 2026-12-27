@@ -1,4 +1,7 @@
 import './pause.css';
+import './field-kit.css';
+import './summary-folder.css';
+import { fieldGary } from './level-posters';
 import { backpack, gear, rankBadge, sunTrail } from './title-art';
 import './levels.css';
 import type { AudioMode } from '../audio/game-audio';
@@ -24,6 +27,11 @@ import { getUnlockedLevelIds } from '../sim/progression';
 import { CareerStore } from './career-store';
 import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
+import type { CommunityView } from '../community/community-view';
+import type { CommunityCourseDetail } from '../community/types';
+import { buildCourseShareUrl } from '../community/types';
+import { getCommunityService } from '../community/api';
+import { resolveShareBaseUrl } from '../community/host-bridge';
 import type { WardrobeView, PowerSkinSubtab } from './wardrobe-view';
 import type { LevelLoadingOverlay } from './level-loading';
 import {
@@ -49,8 +57,8 @@ import { formatSprintTime, nextSprintMedal, type SprintMedal, type SprintRecord 
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
 
-export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'levels' | 'challenges' | 'loading' | 'settings' | 'summary' | 'wardrobe';
-type MenuView = 'menu' | 'title' | 'levels' | 'challenges' | 'settings' | 'summary' | 'wardrobe';
+export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'levels' | 'challenges' | 'loading' | 'settings' | 'summary' | 'wardrobe' | 'community';
+type MenuView = 'menu' | 'title' | 'levels' | 'challenges' | 'settings' | 'summary' | 'wardrobe' | 'community';
 
 const touch = () => matchMedia('(pointer: coarse)').matches;
 
@@ -62,6 +70,7 @@ const HEADINGS: Record<MenuView, string> = {
   challenges: 'Challenges',
   summary: 'Gary survived!',
   wardrobe: 'LOCKER',
+  community: 'Community Board',
 };
 
 interface PauseChrome {
@@ -93,6 +102,8 @@ interface SummaryViewUi {
   officialBtn: HTMLButtonElement;
   replayEndingBtn: HTMLButtonElement;
   againBtn: HTMLButtonElement;
+  moreCommunityBtn: HTMLButtonElement;
+  communityBar: HTMLElement;
 }
 
 interface PauseHooks {
@@ -115,6 +126,8 @@ interface PauseHooks {
   onReplayEnding?: () => void;
   onTitle: () => void;
   onOpenEditor?: () => void;
+  onPlayCommunityCourse?: (course: CommunityCourseDetail) => Promise<void>;
+  onRemixCommunityCourse?: (course: CommunityCourseDetail) => void;
   onOutfit?: (poor: boolean) => void;
   onShowcase?: (yaw: number, tint: string) => void;
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
@@ -184,6 +197,9 @@ export class Pause {
   private readonly summaryOfficialBtn: HTMLButtonElement;
   private readonly replayEndingBtn: HTMLButtonElement;
   private readonly againBtn: HTMLButtonElement;
+  private readonly moreCommunityBtn: HTMLButtonElement;
+  private readonly summaryCommunityBar: HTMLElement;
+  private activeCommunityCourse: CommunityCourseDetail | null = null;
   private readonly levels: LevelsView;
   private readonly challengesView: ChallengesView;
   private loadingOverlay: LevelLoadingOverlay | null = null;
@@ -204,6 +220,12 @@ export class Pause {
   private wardrobeModPromise: Promise<typeof import('./wardrobe-view')> | null = null;
   private wardrobeInitPromise: Promise<WardrobeView> | null = null;
   private wardrobeOpenSeq = 0;
+  private readonly communityHost: HTMLElement;
+  private community: CommunityView | null = null;
+  private communityModPromise: Promise<typeof import('../community/community-view')> | null = null;
+  private communityInitPromise: Promise<CommunityView> | null = null;
+  private communityOpenSeq = 0;
+  private returnFromCommunity: 'title' | 'summary' = 'title';
   private titleIntroDone = false;
   private titleVisible = false;
   private editorActive = false;
@@ -252,6 +274,8 @@ export class Pause {
     this.summaryOfficialBtn = summary.officialBtn;
     this.replayEndingBtn = summary.replayEndingBtn;
     this.againBtn = summary.againBtn;
+    this.moreCommunityBtn = summary.moreCommunityBtn;
+    this.summaryCommunityBar = summary.communityBar;
 
     this.levels = new LevelsView(this.panel, {
       isTouch,
@@ -293,6 +317,9 @@ export class Pause {
     const wardrobeView = el('div', 'wardrobe-view', this.panel);
     this.wardrobeHost = wardrobeView;
     const wardrobePlaceholderBack = this.renderWardrobePlaceholder();
+    const communityView = el('div', 'community-view', this.panel);
+    this.communityHost = communityView;
+    const communityPlaceholderBack = this.renderCommunityPlaceholder();
 
     this.views = {
       menu: pause.view,
@@ -302,6 +329,7 @@ export class Pause {
       settings: settingsView.view,
       summary: summary.view,
       wardrobe: wardrobeView,
+      community: communityView,
     };
     this.firstButton = {
       menu: pause.resume,
@@ -311,6 +339,7 @@ export class Pause {
       settings: this.settingsPanel.backButton,
       summary: this.againBtn,
       wardrobe: wardrobePlaceholderBack,
+      community: communityPlaceholderBack,
     };
 
     const savedMode = parseSavedMode(readStored(LAST_MODE_STORAGE_KEY));
@@ -417,6 +446,138 @@ export class Pause {
       });
     }
     return this.levelLoadingModPromise;
+  }
+
+  private renderCommunityPlaceholder(failed = false): HTMLButtonElement {
+    this.communityHost.replaceChildren();
+    const head = el('div', 'comm-head', this.communityHost);
+    const back = action(head, 'Back', () => this.set(this.returnFromCommunity));
+    const status = el('p', 'pause-note', this.communityHost);
+    status.textContent = failed ? 'Couldn’t load Community Board.' : 'Loading Community Board…';
+    if (failed) {
+      action(this.communityHost, 'Retry', () => this.openLazyCommunity());
+    }
+    return back;
+  }
+
+  private loadCommunityModule(): Promise<typeof import('../community/community-view')> {
+    if (!this.communityModPromise) {
+      this.communityModPromise = import('../community/community-view').catch((err) => {
+        this.communityModPromise = null;
+        throw err;
+      });
+    }
+    return this.communityModPromise;
+  }
+
+  private ensureCommunity(): Promise<CommunityView> {
+    if (this.community) return Promise.resolve(this.community);
+    if (!this.communityInitPromise) {
+      this.communityInitPromise = this.loadCommunityModule().then(({ CommunityView }) => {
+        this.communityHost.replaceChildren();
+        const view = new CommunityView(this.communityHost, {
+          onBack: () => this.set(this.returnFromCommunity),
+          onPlayCourse: async (course) => {
+            if (this.hooks.onPlayCommunityCourse) {
+              await this.hooks.onPlayCommunityCourse(course);
+            }
+          },
+          onRemixCourse: (course) => {
+            this.hooks.onRemixCommunityCourse?.(course);
+          },
+          onCreateCourse: () => {
+            this.hooks.onOpenEditor?.();
+          },
+          onCue: (cue) => this.hooks.onCue(cue),
+        });
+        this.community = view;
+        this.firstButton.community = view.backButton;
+        return view;
+      }).catch((err) => {
+        this.communityInitPromise = null;
+        throw err;
+      });
+    }
+    return this.communityInitPromise;
+  }
+
+  private openLazyCommunity() {
+    const seq = ++this.communityOpenSeq;
+    this.firstButton.community = this.renderCommunityPlaceholder(false);
+    void this.ensureCommunity().then(
+      (view) => {
+        if (this.state === 'community' && seq === this.communityOpenSeq && !view.isOpen) {
+          view.show();
+          view.backButton.focus({ preventScroll: true });
+        }
+      },
+      () => {
+        if (this.state === 'community' && seq === this.communityOpenSeq && !this.community) {
+          const back = this.renderCommunityPlaceholder(true);
+          this.firstButton.community = back;
+          back.focus({ preventScroll: true });
+        }
+      },
+    );
+  }
+
+  openCommunity(from: 'title' | 'summary' = 'title') {
+    this.returnFromCommunity = from;
+    this.set('community');
+  }
+
+  setActiveCommunityCourse(course: CommunityCourseDetail | null) {
+    this.activeCommunityCourse = course;
+    this.renderSummaryCommunityBar();
+  }
+
+  private renderSummaryCommunityBar() {
+    const course = this.activeCommunityCourse;
+    this.summaryCommunityBar.replaceChildren();
+    this.summaryCommunityBar.hidden = !course;
+    this.moreCommunityBtn.hidden = !course;
+    if (!course) return;
+
+    const info = el('span', 'summary-comm-info', this.summaryCommunityBar);
+    info.textContent = `#${course.shortCode} · ${course.title} by ${course.author}`;
+
+    const btns = el('div', 'summary-comm-btns', this.summaryCommunityBar);
+    const likeBtn = el('button', `comm-btn comm-btn-like${course.likedByMe ? ' is-liked' : ''}`, btns);
+    likeBtn.type = 'button';
+    likeBtn.textContent = `${course.likedByMe ? '♥' : '♡'} ${course.likes}`;
+    likeBtn.addEventListener('click', () => {
+      likeBtn.disabled = true;
+      void getCommunityService()
+        .toggleLike(course.id)
+        .then((res) => {
+          course.likedByMe = res.liked;
+          course.likes = res.likes;
+          likeBtn.classList.toggle('is-liked', res.liked);
+          likeBtn.textContent = `${res.liked ? '♥' : '♡'} ${res.likes}`;
+          this.hooks.onCue('paper');
+        })
+        .finally(() => { likeBtn.disabled = false; });
+    });
+
+    const copyBtn = el('button', 'comm-btn comm-btn-secondary', btns);
+    copyBtn.type = 'button';
+    copyBtn.textContent = 'Copy Link';
+    copyBtn.addEventListener('click', () => {
+      const url = buildCourseShareUrl(course.shortCode, resolveShareBaseUrl());
+      if (navigator.clipboard && typeof navigator.clipboard.writeText === 'function') {
+        void navigator.clipboard.writeText(url).then(() => {
+          copyBtn.textContent = 'Copied!';
+          window.setTimeout(() => { copyBtn.textContent = 'Copy Link'; }, 1500);
+        });
+      }
+    });
+
+    if (course.allowRemix && this.hooks.onRemixCommunityCourse) {
+      const remixBtn = el('button', 'comm-btn comm-btn-secondary', btns);
+      remixBtn.type = 'button';
+      remixBtn.textContent = 'Remix';
+      remixBtn.addEventListener('click', () => this.hooks.onRemixCommunityCourse?.(course));
+    }
   }
 
   private ensureWardrobe(): Promise<WardrobeView> {
@@ -529,10 +690,10 @@ export class Pause {
     switchOfficial.hidden = true;
     const mountains = action(actions, 'Mountains', () => this.openLevels('menu'));
     mountains.hidden = LEVELS.length <= 1;
-    if (this.hooks.onOpenEditor) {
-      action(actions, 'Field Architect', () => this.hooks.onOpenEditor?.());
-    }
     action(actions, 'Settings', () => this.openSettings());
+    if (this.hooks.onOpenEditor) {
+      action(actions, 'Field Architect', () => this.hooks.onOpenEditor?.()).classList.add('kit-editor');
+    }
     action(actions, 'Title screen', () => this.toTitle());
 
     const dossier = el('div', 'pause-dossier', layout);
@@ -553,6 +714,21 @@ export class Pause {
     el('div', 'title-trail', view).innerHTML = sunTrail;
     const actions = el('div', 'pause-buttons', view);
     const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
+    if (this.hooks.onPlayCommunityCourse || this.hooks.onOpenEditor) {
+      const community = action(actions, 'Community', () => this.openCommunity('title'));
+      community.classList.add('title-community-btn');
+      community.innerHTML = COMMUNITY_ICON + 'Community';
+      const prefetchCommunity = () => {
+        void this.loadCommunityModule().catch(() => {});
+      };
+      community.addEventListener('pointerenter', prefetchCommunity, { once: true });
+      community.addEventListener('focus', prefetchCommunity, { once: true });
+    }
+    if (this.hooks.onOpenEditor) {
+      const architect = action(actions, 'Field Architect', () => this.hooks.onOpenEditor?.());
+      architect.classList.add('title-architect-btn');
+      architect.innerHTML = ARCHITECT_ICON + 'Field Architect';
+    }
     const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title'));
     wardrobe.classList.add('title-wardrobe-btn');
     const prefetchWardrobe = () => {
@@ -562,12 +738,6 @@ export class Pause {
     wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
     const settings = action(actions, 'Settings', () => this.openSettings());
     settings.innerHTML = gear + 'Settings';
-    if (this.hooks.onOpenEditor) {
-      const architect = action(actions, 'Field Architect', () => this.hooks.onOpenEditor?.());
-      architect.classList.add('title-architect-btn');
-      architect.style.gridColumn = '1 / -1';
-      architect.innerHTML = ARCHITECT_ICON + 'Field Architect';
-    }
     const rankBadge = action(actions, 'Career', () => this.openWardrobe('title', 'citations'));
     rankBadge.classList.add('title-rank-badge');
     rankBadge.dataset.titleRankBadge = '';
@@ -577,7 +747,7 @@ export class Pause {
   }
 
   private buildSummaryView(): SummaryViewUi {
-    const view = el('div', 'summary-view', this.panel);
+    const view = el('div', 'summary-view case-folder', this.panel);
     const nav = el('div', 'review-pages', view);
     const paper = el('div', 'review-paper', view);
     const report = el('div', 'run-summary', paper);
@@ -625,9 +795,13 @@ export class Pause {
       const fit = new ResizeObserver(fitSummary);
       fit.observe(paper);
     }
+    const communityBar = el('div', 'summary-community-bar', view);
+    communityBar.hidden = true;
     const actions = el('div', 'pause-buttons menu-actions', view);
     const officialBtn = action(actions, 'Try Official', () => this.switchToOfficial());
     officialBtn.hidden = true;
+    const moreCommunityBtn = action(actions, 'More Community', () => this.openCommunity('summary'));
+    moreCommunityBtn.hidden = true;
     const nextLevelBtn = action(actions, 'Next mountain', () => {
       const next = nextLevel(this.getSim().level.id);
       if (!next || !this.career.isLevelUnlocked(next.id)) return;
@@ -638,13 +812,15 @@ export class Pause {
         console.error('Failed to open mountain loading screen:', err);
       });
     });
+    nextLevelBtn.classList.add('travel-ticket');
     nextLevelBtn.hidden = true;
     const replayEndingBtn = action(actions, 'Replay Ending', () => this.hooks.onReplayEnding?.());
     replayEndingBtn.classList.add('summary-replay-ending-btn');
     replayEndingBtn.hidden = true;
     const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart(), true);
-    action(actions, 'Title screen', () => this.toTitle());
-    return { view, summary, nextLevelBtn, officialBtn, replayEndingBtn, againBtn };
+    againBtn.classList.add('summary-again');
+    action(actions, 'Title screen', () => this.toTitle()).classList.add('summary-title-btn');
+    return { view, summary, nextLevelBtn, officialBtn, replayEndingBtn, againBtn, moreCommunityBtn, communityBar };
   }
 
   private buildSettingsView(isTouch: boolean) {
@@ -776,7 +952,7 @@ export class Pause {
         <span class="title-rank-sub">${promotion}</span>
       </span>`;
     this.titleRankBadge.title = next?.requirement ?? promotion;
-    const unseenCount = state.unseenSkins.length + state.unseenShrines.length;
+    const unseenCount = state.unseenSkins.length + state.unseenChronoSkins.length + state.unseenShrines.length;
     const starBadge = `<small class="wardrobe-entry-progress">★ ${state.goldStars}</small>`;
     this.titleWardrobeBtn.innerHTML = `${backpack}Locker${starBadge}${unseenCount ? dot : ''}`;
     this.titleWardrobeBtn.setAttribute(
@@ -861,9 +1037,14 @@ export class Pause {
       ? `Sunset Sprint (${sim.officialSprint ? 'Official' : 'Practice'})`
       : 'Casual Stroll';
     const mountain = getLevel(sim.level.id);
+    const falling = sim.gary.body.velocity.y > 6;
+    const note = falling ? 'am i flying' : sim.gary.target?.kind === 'bear' ? 'i can still see the bear' :
+      sim.gary.x > sim.level.sun.x - 500 ? 'i can taste the sun' :
+      sim.deaths ? 'pretty easy so far' : 'are we there yet';
+    this.menu.dataset.stationery = mountain?.posterTheme ?? 'sunny';
     this.pauseMeta.innerHTML =
-      (mountain ? `<div class="pause-postcard" aria-hidden="true">${mountainPoster({ ...mountain, id: 'pause-' + mountain.id })}</div>` : '') +
-      `<span class="pause-mountain-pill">${sim.level.name}</span> ` +
+      (mountain ? `<div class="pause-postcard" aria-hidden="true">${mountainPoster({ ...mountain, id: 'pause-' + mountain.id })}<div class="kit-note">${note}</div>${fieldGary(this.career.equippedSkin, falling)}</div>` : '') +
+      `<span class="pause-mountain-pill">${sim.level.name.replaceAll('&', '&amp;').replaceAll('<', '&lt;')}</span> ` +
       `<span class="pause-meta-sep" aria-hidden="true">·</span> ` +
       `<span class="pause-mode-pill ${sprint ? 'is-sprint' : 'is-casual'}">${modeIcon(sim.mode)}` +
       `<span>${modeLabel}</span></span>` +
@@ -984,7 +1165,8 @@ export class Pause {
       ((this.state === 'levels' || this.state === 'challenges') &&
         this.returnFromLevels === 'title') ||
       (this.state === 'settings' && this.returnFromSettings === 'title') ||
-      (this.state === 'wardrobe' && this.returnFromWardrobe === 'title');
+      (this.state === 'wardrobe' && this.returnFromWardrobe === 'title') ||
+      (this.state === 'community' && this.returnFromCommunity === 'title');
   }
 
   get isLoading() {
@@ -997,7 +1179,7 @@ export class Pause {
 
   get audioMode(): AudioMode {
     if (this.state === 'summary') return 'summary';
-    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'loading') return 'menu';
+    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'community' || this.state === 'loading') return 'menu';
     if (this.state === 'running' || (this.starting && this.state === 'paused')) return 'climb';
     return 'paused';
   }
@@ -1011,7 +1193,8 @@ export class Pause {
       this.state !== 'loading' &&
       this.state !== 'settings' &&
       this.state !== 'challenges' &&
-      this.state !== 'wardrobe';
+      this.state !== 'wardrobe' &&
+      this.state !== 'community';
   }
 
   /** Suspend pause hotkeys and chrome while the full-screen Ending Cutscene is playing. */
@@ -1170,7 +1353,20 @@ export class Pause {
     const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
     this.nextLevelBtn.hidden = !nextUnlocked;
     if (next && nextUnlocked) {
-      this.nextLevelBtn.textContent = justUnlockedNext ? `Next Case: ${next.name}` : `Next: ${next.name}`;
+      // Build real child nodes so textContent matches in both real DOM and FakeElement while keeping the ticket layout.
+      this.nextLevelBtn.textContent = '';
+      const art = document.createElement('span');
+      art.className = 'ticket-art';
+      art.setAttribute('aria-hidden', 'true');
+      art.innerHTML = mountainPoster({ ...next, id: 'ticket-' + next.id });
+      const copy = document.createElement('span');
+      copy.className = 'ticket-copy';
+      const eyebrow = document.createElement('small');
+      eyebrow.textContent = justUnlockedNext ? 'Next Case: ' : 'Next: ';
+      const name = document.createElement('span');
+      name.textContent = next.name;
+      copy.append(eyebrow, name);
+      this.nextLevelBtn.append(art, copy);
     }
     this.summaryOfficialBtn.hidden = !canTryOfficial;
     this.replayEndingBtn.hidden = !canReplayEnding;
@@ -1235,6 +1431,7 @@ export class Pause {
       case 'settings':
       case 'summary':
       case 'wardrobe':
+      case 'community':
         return this.state;
       default:
         return null;
@@ -1249,7 +1446,7 @@ export class Pause {
     if (!view) return;
     const target = event.target;
     if (target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea'))) {
+        (target.isContentEditable || target.matches('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select'))) {
       return;
     }
     const key = event.key === ' ' ? ' ' : event.key.toLowerCase();
@@ -1385,6 +1582,13 @@ export class Pause {
         }
         return;
       }
+      if (view === 'community') {
+        if (!event.repeat && event.key === 'Escape') {
+          event.preventDefault();
+          this.set(this.returnFromCommunity);
+        }
+        return;
+      }
       if (view === 'settings') {
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
@@ -1437,6 +1641,10 @@ export class Pause {
       ++this.wardrobeOpenSeq;
       this.wardrobe?.close();
     }
+    if (this.state === 'community') {
+      ++this.communityOpenSeq;
+      this.community?.close();
+    }
     if (!this.starting && !silent) {
       if (state === 'summary') this.hooks.onCue('stamp');
       else if (state === 'running' && this.state === 'summary') this.hooks.onCue('start');
@@ -1457,6 +1665,13 @@ export class Pause {
         this.openLazyWardrobe();
       }
     }
+    if (state === 'community') {
+      if (this.community) {
+        this.community.show();
+      } else {
+        this.openLazyCommunity();
+      }
+    }
     if (state === 'levels' || state === 'title' || state === 'challenges') this.syncLevelPicker();
     this.render();
     if (this.paused !== wasPaused || this.audioMode !== wasMode) {
@@ -1475,6 +1690,7 @@ export class Pause {
     this.container.classList.toggle('menu-open', view !== null || this.state === 'loading');
     this.container.classList.toggle('menu-title', this.onTitleScreen);
     this.menu.dataset.view = view ?? '';
+    if (view === 'summary') this.menu.dataset.stationery = getLevel(this.getSim().level.id)?.posterTheme ?? 'sunny';
     this.menu.classList.toggle('is-career', view === 'wardrobe' && this.lockerEntry === 'citations');
     this.menu.classList.toggle('is-title-wardrobe', view === 'wardrobe' && this.wardrobeOnTitle);
     if (showingTitle) {
@@ -1533,6 +1749,14 @@ const SUN_ICON =
   `<svg viewBox="0 0 24 24" fill="none" stroke="#151930" stroke-width="2" stroke-linecap="round">` +
   `<circle cx="12" cy="12" r="4.5" fill="#ffc532"/>` +
   `<path d="M12 2.5v2.4M12 19.1v2.4M4.2 4.2l1.7 1.7M18.1 18.1l1.7 1.7M2.5 12h2.4M19.1 12h2.4M4.2 19.8l1.7-1.7M18.1 5.9l1.7-1.7"/>` +
+  `</svg>`;
+
+const COMMUNITY_ICON =
+  `<svg viewBox="0 0 48 48" aria-hidden="true" stroke="currentColor" stroke-width="2.8" ` +
+  `stroke-linejoin="round" stroke-linecap="round" fill="none">` +
+  `<circle cx="24" cy="24" r="16" fill="#ffdf75"/>` +
+  `<ellipse cx="24" cy="24" rx="7" ry="16" stroke="#151930" stroke-width="2.4"/>` +
+  `<path d="M9 19h30M9 29h30" stroke="#151930" stroke-width="2.4"/>` +
   `</svg>`;
 
 const ARCHITECT_ICON =

@@ -3,6 +3,9 @@ import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from './sim/leve
 import type { CustomLevelDoc } from './sim/custom-level';
 import type { LevelEditorController } from './editor/editor';
 import type { CustomCourseBanner } from './editor/custom-banner';
+import { getCommunityService } from './community/api';
+import { initHostMessageBridge } from './community/host-bridge';
+import type { CommunityCourseDetail } from './community/types';
 import { ALL_POWERS, normalizeLoadout, type PowerKind } from './sim/powers';
 import {
   CITATIONS,
@@ -72,6 +75,7 @@ const requestedSeed =
 const editorRequested = params.has('editor');
 const endingRequested = params.has('ending');
 const customParam = params.get('custom');
+const courseParam = params.get('course');
 const skipTitleBase =
   params.has('at') ||
   params.has('level') ||
@@ -186,15 +190,22 @@ async function boot() {
     setBootBar(BOOT_BAR_START + ((100 - BOOT_BAR_START) * (assetLoaded + fontLoaded)) / total);
   };
 
+  initHostMessageBridge();
   // Tune/debug/custom-level code (and their CSS) is only downloaded when requested.
   const tunePromise = tuning ? import('./ui/tune') : Promise.resolve(undefined);
   const debugPromise = debugRequested ? import('./ui/debug-tools') : Promise.resolve(undefined);
-  const customModsPromise = customParam
+  const customModsPromise = (customParam || courseParam)
     ? Promise.all([
         import('./sim/custom-codec'),
         import('./sim/custom-level'),
         import('./editor/custom-banner'),
       ])
+    : Promise.resolve(undefined);
+  const bootCoursePromise = courseParam
+    ? getCommunityService().getCourse(courseParam).then(
+        (course) => ({ ok: true as const, course }),
+        (err) => ({ ok: false as const, error: err instanceof Error ? err.message : 'Could not load course.' }),
+      )
     : Promise.resolve(undefined);
   await Promise.all([
     preloadAssets((loaded, total) => {
@@ -208,14 +219,34 @@ async function boot() {
       syncBootProgress();
     }),
   ]);
-  const [tune, debugModule, customMods] = await Promise.all([tunePromise, debugPromise, customModsPromise]);
+  const [tune, debugModule, customMods, bootCourseResult] = await Promise.all([
+    tunePromise,
+    debugPromise,
+    customModsPromise,
+    bootCoursePromise,
+  ]);
   tune?.applySavedTuning(); // before the first Sim, so saved sizes apply too
 
   let activeCustomDoc: CustomLevelDoc | null = null;
+  let activeCommunityCourse: CommunityCourseDetail | null = null;
   let customLevelDef: LevelDef | null = null;
   let customBanner: CustomCourseBanner | null = null;
   let customDecodeError: string | null = null;
-  if (customParam && customMods) {
+  if (courseParam && bootCourseResult && customMods) {
+    const [codecMod, customLevelMod] = customMods;
+    if (bootCourseResult.ok) {
+      const decoded = codecMod.decodeCustomLevel(bootCourseResult.course.code);
+      if (decoded.ok) {
+        activeCustomDoc = decoded.doc;
+        activeCommunityCourse = bootCourseResult.course;
+        customLevelDef = customLevelMod.compileCustomLevel(decoded.doc);
+      } else {
+        customDecodeError = decoded.error;
+      }
+    } else {
+      customDecodeError = bootCourseResult.error;
+    }
+  } else if (customParam && customMods) {
     const [codecMod, customLevelMod] = customMods;
     const decoded = codecMod.decodeCustomLevel(codecMod.extractCustomParam(customParam));
     if (decoded.ok) {
@@ -275,9 +306,67 @@ async function boot() {
 
   function clearCustomCourse() {
     activeCustomDoc = null;
+    activeCommunityCourse = null;
     customLevelDef = null;
     customBanner?.destroy();
     customBanner = null;
+    pause.setActiveCommunityCourse(null);
+  }
+
+  async function mountCommunityBanner(doc: CustomLevelDoc, course: CommunityCourseDetail) {
+    const bannerMod = await import('./editor/custom-banner');
+    customBanner?.destroy();
+    customBanner = new bannerMod.CustomCourseBanner({
+      container,
+      doc,
+      community: {
+        course,
+        onToggleLike: () => getCommunityService().toggleLike(course.id),
+        onOpenBoard: () => pause.openCommunity('title'),
+      },
+      onOpenInArchitect: course.allowRemix ? () => { void openEditor(doc); } : undefined,
+    });
+  }
+
+  async function startCommunityCourse(course: CommunityCourseDetail) {
+    const [codecMod, customLevelMod] = await Promise.all([
+      import('./sim/custom-codec'),
+      import('./sim/custom-level'),
+    ]);
+    const decoded = codecMod.decodeCustomLevel(course.code);
+    if (!decoded.ok) {
+      throw new Error(decoded.error || 'Could not decode community course.');
+    }
+    closeEditorIfOpen();
+    restartWipe.cancel();
+    clearTitleQuip();
+    disposeTitle();
+    activeCustomDoc = decoded.doc;
+    activeCommunityCourse = course;
+    customLevelDef = customLevelMod.compileCustomLevel(decoded.doc);
+    climbStart = undefined;
+    mode = 'casual';
+    modifiers = decoded.doc.rules?.ironGary ? { ironGary: true } : {};
+    loadout = customLevelDef.defaultLoadout ? [...customLevelDef.defaultLoadout] : [...decoded.doc.loadout];
+    recordEligible = false;
+    careerEligible = false;
+    summitAt = null;
+    skipSummitSummary = false;
+    summitHitstopMs = 0;
+    acc = 0;
+    pause.setActiveCommunityCourse(course);
+    resetClimb();
+    await mountCommunityBanner(decoded.doc, course);
+    void getCommunityService().recordAttempt(course.id).catch(() => {});
+    pause.resume();
+  }
+
+  async function remixCommunityCourse(course: CommunityCourseDetail) {
+    if (!course.allowRemix) return;
+    const codecMod = await import('./sim/custom-codec');
+    const decoded = codecMod.decodeCustomLevel(course.code);
+    if (!decoded.ok) return;
+    await openEditor(decoded.doc);
   }
 
   function closeEditorIfOpen() {
@@ -590,6 +679,9 @@ async function boot() {
         return;
       }
       opts?.beforeReset?.();
+      if (activeCommunityCourse) {
+        void getCommunityService().recordAttempt(activeCommunityCourse.id).catch(() => {});
+      }
       syncClimbSkin();
       resetClimb(opts?.keepTutorialDismissed ?? true);
       renderer.playRestartArrival();
@@ -778,8 +870,16 @@ async function boot() {
       playEndingCutscene();
     },
     onOpenEditor: () => {
+      if (activeCommunityCourse && !activeCommunityCourse.allowRemix) {
+        void openEditor(undefined);
+        return;
+      }
       const remixDoc = activeCustomDoc ?? undefined;
       void openEditor(remixDoc);
+    },
+    onPlayCommunityCourse: (course) => startCommunityCourse(course),
+    onRemixCommunityCourse: (course) => {
+      void remixCommunityCourse(course);
     },
     onPrepareLevel: async (selected, chosenLevelId, onProgress, selectedMode, selectedLoadout, isCancelled) => {
       closeEditorIfOpen();
@@ -1213,7 +1313,7 @@ async function boot() {
 
   const titleCoveredByOpaqueMenu = () => {
     const view = pauseMenu?.dataset.view;
-    return view === 'levels' || view === 'challenges' || view === 'settings';
+    return view === 'levels' || view === 'challenges' || view === 'settings' || view === 'community';
   };
 
   settings.subscribe((s) => {
@@ -1337,6 +1437,22 @@ async function boot() {
       if (editor?.isPlaytesting) {
         editor.onSimEvents(events, sim);
         return;
+      }
+      if (activeCommunityCourse && !debugTools?.tainted) {
+        const courseRef = activeCommunityCourse;
+        const timeMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
+        void getCommunityService()
+          .recordClear(courseRef.id, { timeMs, deaths: sim.deaths, loadout: sim.loadout })
+          .then((res) => {
+            if (activeCommunityCourse?.id === courseRef.id) {
+              activeCommunityCourse.plays = res.plays;
+              activeCommunityCourse.clears = res.clears;
+              activeCommunityCourse.clearedByMe = true;
+              activeCommunityCourse.myBestTimeMs = res.bestTimeMs;
+              pause.setActiveCommunityCourse(activeCommunityCourse);
+            }
+          })
+          .catch(() => {});
       }
       // Official Sprint medals must be persisted before Sprint prestige Citations read the records.
       pause.recordClimb(recordEligible);
@@ -1506,6 +1622,10 @@ async function boot() {
   }
   if (editorRequested) {
     await openEditor(activeCustomDoc ?? undefined);
+  } else if (activeCustomDoc && activeCommunityCourse && customMods) {
+    pause.setActiveCommunityCourse(activeCommunityCourse);
+    await mountCommunityBanner(activeCustomDoc, activeCommunityCourse);
+    void getCommunityService().recordAttempt(activeCommunityCourse.id).catch(() => {});
   } else if (activeCustomDoc && customMods) {
     const [, , bannerMod] = customMods;
     const docForBanner = activeCustomDoc;

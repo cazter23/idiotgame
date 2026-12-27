@@ -1,4 +1,4 @@
-import { resortSign } from './sizzle-brand';
+import { buildTrailhead } from './trailheads';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { audacity } from '../sim/levels/mt-audacity';
@@ -1574,7 +1574,8 @@ export interface LandmarksResult {
   flagX: number;
   tent: THREE.Object3D;
   tentX: number;
-  campGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+  updateCamp?: (time: number) => void;
+  campGlow: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial> | null;
   vignettes: ReturnType<typeof buildVignettes>;
   staticFlames: THREE.Object3D[];
   marmots: MarmotActor[];
@@ -2325,10 +2326,9 @@ export function buildLandmarks(
   const profile = resolveTheme(sim.level.visualTheme, sim.level.themeOverrides);
   const cfg = profile.baseCamp;
   const customSign = sim.level.baseCampSign;
-  if (customSign || (cfg.style !== 'lodge' && cfg.style !== 'cabana')) {
-    const signTitle = customSign ? customSign.title : cfg.signTitle;
-    const signSub = customSign ? customSign.subtitle : cfg.signSub;
-    const sign = makeSign(signTitle, { subtitle: signSub, snowy: cfg.snowySign });
+  const camp = customSign || cfg.style === 'none' ? undefined : buildTrailhead(cfg.style, onDispose);
+  if (customSign) {
+    const sign = makeSign(customSign.title, { subtitle: customSign.subtitle, snowy: cfg.snowySign });
     const signX = cfg.style === 'meadow' ? start.x - 122 : start.x - 140;
     sign.position.set(toX(signX), toY(sim.terrain.heightAt(signX)), -1.2);
     group.add(sign);
@@ -2343,37 +2343,40 @@ export function buildLandmarks(
   const packY = toY(sim.terrain.heightAt(packX)) - 0.02;
 
   let tent: THREE.Object3D;
-  let campGlow: ReturnType<typeof makeGlowMesh>;
+  let campGlow: ReturnType<typeof makeGlowMesh> | null = null;
   const staticFlames: THREE.Object3D[] = [];
   if (cfg.style === 'none') {
     // Minimal Base Camp: custom trailhead sign only, no campaign shelter or hearth.
     tent = new THREE.Group();
     tent.name = 'campTent';
-    campGlow = makeGlowMesh(0.01, cfg.glowColor, 0);
-    campGlow.name = 'campGlow';
-    campGlow.visible = false;
-    onDispose(() => campGlow.material.dispose());
   } else {
-    tent = buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose, customSign?.title);
+    tent = camp?.root ?? buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose, customSign?.title);
     tent.name = 'campTent';
-    tent.position.set(toX(tentX), tentY, -2.5);
-    tent.rotation.y = cfg.style === 'meadow' ? 0.38 : 0.14;
+    if (camp) tent.position.set(toX(start.x), toY(sim.terrain.heightAt(start.x)) - 0.04, 0);
+    else {
+      tent.position.set(toX(tentX), tentY, -2.5);
+      tent.rotation.y = cfg.style === 'meadow' ? 0.38 : 0.14;
+    }
     group.add(tent);
 
-    const campfire = buildThemedCampHearth(cfg.style, onDispose);
-    campfire.position.set(toX(fireX), fireY, -2.1);
-    group.add(campfire);
-    campGlow = makeGlowMesh(1.45, cfg.glowColor, 0.34);
-    campGlow.name = 'campGlow';
-    campGlow.visible = glowsEnabled();
-    campGlow.position.set(toX(fireX), fireY + 0.52, -2.02);
-    group.add(campGlow);
-    onDispose(() => campGlow.material.dispose());
-    const campFlame = campfire.getObjectByName('flame');
-    if (campFlame) staticFlames.push(campFlame);
+    if (!camp || cfg.style === 'meadow') {
+      const campfire = buildThemedCampHearth(cfg.style, onDispose);
+      campfire.position.set(toX(fireX), fireY, -2.1);
+      group.add(campfire);
+      const glow = makeGlowMesh(1.45, cfg.glowColor, 0.34);
+      glow.name = 'campGlow';
+      glow.visible = glowsEnabled();
+      glow.position.set(toX(fireX), fireY + 0.52, -2.02);
+      group.add(glow);
+      campGlow = glow;
+      onDispose(() => glow.material.dispose());
+      const campFlame = campfire.getObjectByName('flame');
+      if (campFlame) staticFlames.push(campFlame);
+    }
   }
+  // Custom maps keep the author's configurable shelter and gate.
   // Sunny Foothills wooden trailhead entry arch + festive pennant bunting framing Gary's start.
-  if (cfg.style === 'meadow') {
+  if (customSign && cfg.style === 'meadow') {
     const archX = start.x + 16;
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
     const archZ = -2.25;
@@ -2448,7 +2451,7 @@ export function buildLandmarks(
         ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
-        ag.fillText(customSign ? customSign.title.toUpperCase() : 'SUNNY FOOTHILLS · TRAILHEAD', 256, 34, 464);
+        ag.fillText(customSign.title.toUpperCase(), 256, 34, 464);
       }
       const aTex = new THREE.CanvasTexture(acv);
       aTex.colorSpace = THREE.SRGBColorSpace;
@@ -2482,7 +2485,7 @@ export function buildLandmarks(
     onDispose(() => {
       for (const geo of meadowArchGeos) geo.dispose();
     });
-  } else if (cfg.style === 'lodge') {
+  } else if (customSign && cfg.style === 'lodge') {
     const archX = start.x + 18;
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
     const archZ = -2.25;
@@ -2511,7 +2514,7 @@ export function buildLandmarks(
         ag.font = 'italic 900 53px Trebuchet MS, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
-        ag.fillText(customSign ? customSign.title.toUpperCase() : 'MT. WIPEOUT', 256, 52, 351);
+        ag.fillText(customSign.title.toUpperCase(), 256, 52, 351);
         for (const x of [12, 446]) {
           for (let i = 0; i < 3; i++) for (let j = 0; j < 4; j++) {
             ag.fillStyle = (i + j) % 2 ? '#fff6df' : '#1c2947';
@@ -2554,7 +2557,7 @@ export function buildLandmarks(
       bulbGeo.dispose();
     });
     disposeSubtreeGeos(onDispose, beam, beamSnow);
-  } else if (cfg.style === 'ranger') {
+  } else if (customSign && cfg.style === 'ranger') {
     // National-Park Carved-Log Entry Arch ("MT. BLUNDER · RESERVE") + hanging autumn lanterns & flagpole!
     const archX = start.x + 22;
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
@@ -2598,7 +2601,7 @@ export function buildLandmarks(
         ag.font = 'bold 31px Trebuchet MS, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
-        ag.fillText(customSign ? customSign.title.toUpperCase() : 'MT. BLUNDER · RESERVE', 256, 34, 464);
+        ag.fillText(customSign.title.toUpperCase(), 256, 34, 464);
       }
       const aTex = new THREE.CanvasTexture(acv);
       aTex.colorSpace = THREE.SRGBColorSpace;
@@ -2647,7 +2650,7 @@ export function buildLandmarks(
       fPoleGeo.dispose();
     });
     disposeSubtreeGeos(onDispose, lintel, capL, capR, fBanner, fStripe);
-  } else if (cfg.style === 'cabana') {
+  } else if (customSign && cfg.style === 'cabana') {
     // Resort reception with tropical bunting and hanging lanterns.
     const archX = start.x + 18;
     const archY = toY(sim.terrain.heightAt(archX)) - 0.04;
@@ -2712,24 +2715,20 @@ export function buildLandmarks(
       acv.height = 160;
       const ag = acv.getContext('2d');
       if (ag) {
-        if (customSign) {
-          ag.fillStyle = '#3b251c';
-          ag.fillRect(0, 0, 512, 160);
-          ag.strokeStyle = '#ffd372';
-          ag.lineWidth = 8;
-          ag.strokeRect(6, 6, 500, 148);
-          ag.textAlign = 'center';
-          ag.textBaseline = 'middle';
-          ag.fillStyle = '#fff5dc';
-          ag.font = 'bold 46px Trebuchet MS, Arial, sans-serif';
-          ag.fillText(customSign.title.toUpperCase(), 256, customSign.subtitle ? 60 : 80, 456);
-          if (customSign.subtitle) {
-            ag.fillStyle = '#ffd576';
-            ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
-            ag.fillText(customSign.subtitle.toUpperCase(), 256, 114, 444);
-          }
-        } else {
-          resortSign(ag, 'SIZZLE SPRINGS', 'THE HOTTEST GETAWAY', 0);
+        ag.fillStyle = '#3b251c';
+        ag.fillRect(0, 0, 512, 160);
+        ag.strokeStyle = '#ffd372';
+        ag.lineWidth = 8;
+        ag.strokeRect(6, 6, 500, 148);
+        ag.textAlign = 'center';
+        ag.textBaseline = 'middle';
+        ag.fillStyle = '#fff5dc';
+        ag.font = 'bold 46px Trebuchet MS, Arial, sans-serif';
+        ag.fillText(customSign.title.toUpperCase(), 256, customSign.subtitle ? 60 : 80, 456);
+        if (customSign.subtitle) {
+          ag.fillStyle = '#ffd576';
+          ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
+          ag.fillText(customSign.subtitle.toUpperCase(), 256, 114, 444);
         }
       }
       const aTex = new THREE.CanvasTexture(acv);
@@ -2922,5 +2921,5 @@ export function buildLandmarks(
       partyPop: 0,
     });
   }
-  return { flag, flagX, tent, tentX, campGlow, vignettes, staticFlames, marmots, scorecardGeos };
+  return { flag, flagX, tent, tentX, updateCamp: camp?.update, campGlow, vignettes, staticFlames, marmots, scorecardGeos };
 }

@@ -325,6 +325,44 @@ function makeTikiEmblem(): THREE.Group {
   return badge;
 }
 
+function makeNomadEmblem(): THREE.Group {
+  const badge = new THREE.Group();
+  // Sand-gold compass sun over a teal dune wave — a tiny desert wayfinder for the chest.
+  badge.add(flatCircle(0.074, 0xe8c56d, 14));
+  badge.add(positioned(flatCircle(0.055, 0xfff1cd, 14), 0, 0, 0.004));
+  const duneGeo = geo('nomad-emblem-dune', () => new THREE.TorusGeometry(0.05, 0.015, 5, 10, Math.PI));
+  const dune = thin(new THREE.Mesh(duneGeo, toon(0x2b9c98, { emissive: 0x0b3b39 })));
+  dune.position.set(0, 0.004, 0.012);
+  dune.rotation.z = Math.PI;
+  badge.add(dune);
+  badge.add(positioned(flatCircle(0.014, 0xfff8e3, 8), 0, 0.036, 0.016));
+  return badge;
+}
+
+function makeExecutiveEmblem(): THREE.Group {
+  const badge = new THREE.Group();
+  // Offset brass name-badge plate on the blazer chest with an embossed row of EMPLOYEE lettering.
+  const plate = mesh(geo('exec-badge-plate', () => new THREE.BoxGeometry(0.142, 0.078, 0.016)), 0xd9a33a, 0.01);
+  plate.position.set(0.105, 0.0, 0);
+  badge.add(plate);
+  const inset = thin(new THREE.Mesh(
+    geo('exec-badge-inset', () => new THREE.BoxGeometry(0.122, 0.052, 0.008)),
+    toon(0x223456),
+  ));
+  inset.position.set(0.105, 0.0, 0.012);
+  badge.add(inset);
+  const barGeo = geo('exec-badge-letter', () => new THREE.BoxGeometry(0.012, 0.022, 0.006));
+  for (let i = 0; i < 7; i++) {
+    const bar = thin(new THREE.Mesh(barGeo, toon(0xffdf7a, { emissive: 0x6b4100 })));
+    bar.position.set(0.058 + i * 0.0155, -0.002, 0.018);
+    badge.add(bar);
+  }
+  const clip = thin(new THREE.Mesh(geo('exec-badge-clip', () => new THREE.BoxGeometry(0.042, 0.014, 0.022)), toon(0xffe7a0)));
+  clip.position.set(0.105, 0.045, 0.006);
+  badge.add(clip);
+  return badge;
+}
+
 /** Chest artwork is real geometry so it stays crisp in both the game camera and summit photos. */
 export function makeChestEmblem(skinId: GarySkinId): THREE.Group {
   const badge = SKIN_RECIPES[skinId].makeEmblem();
@@ -796,6 +834,102 @@ function makeTikiHat(): THREE.Group {
   return hat;
 }
 
+function makeNomadHat(): THREE.Group {
+  const hat = new THREE.Group();
+  const crown = new THREE.Group();
+  crown.position.set(0, 0.10, -0.02);
+  crown.rotation.x = -0.1;
+  hat.add(crown);
+  const hood = cloth(
+    geo('nomad-hood-dome', () => new THREE.SphereGeometry(0.285, 18, 10, 0, Math.PI * 2, 0, Math.PI * 0.52)),
+    0xe8d3a4,
+    { side: THREE.DoubleSide },
+  );
+  thin(hood);
+  crown.add(hood);
+  const band = thin(new THREE.Mesh(
+    geo('nomad-hood-band', () => new THREE.CylinderGeometry(0.272, 0.289, 0.052, 18, 1, true)),
+    toonCraft(0x2b9c98, 'cloth', { side: THREE.DoubleSide }),
+  ));
+  band.position.y = 0.018;
+  crown.add(band);
+  // Sand-gold agal cord cinching the keffiyeh crown, with a tiny teal tassel.
+  const cord = mesh(geo('nomad-agal-ring', () => new THREE.TorusGeometry(0.25, 0.022, 6, 18)), 0xe8c56d, 0.012);
+  cord.rotation.x = Math.PI / 2;
+  cord.position.y = 0.12;
+  crown.add(cord);
+  const tassel = thin(new THREE.Mesh(
+    geo('nomad-hood-tassel', () => new THREE.SphereGeometry(0.028, 8, 6)),
+    toon(0x2b9c98, { emissive: 0x0b3b39 }),
+  ));
+  tassel.position.set(0.24, 0.09, 0.085);
+  crown.add(tassel);
+  // Draped side curtains frame Gary's face without hiding his eyes or brows.
+  for (const side of [-1, 1] as const) {
+    const drape = cloth(geo('nomad-hood-drape', () => new THREE.BoxGeometry(0.075, 0.34, 0.3)), 0xe8d3a4, { outline: 0.016 });
+    drape.position.set(side * 0.255, -0.085, -0.035);
+    drape.rotation.set(0.05, side * -0.18, side * 0.12);
+    const trim = thin(new THREE.Mesh(
+      geo('nomad-drape-trim', () => new THREE.BoxGeometry(0.079, 0.052, 0.305)),
+      toon(0x2b9c98),
+    ));
+    trim.position.y = -0.16;
+    trim.position.z = 0.006;
+    drape.add(trim);
+    crown.add(drape);
+  }
+  const back = cloth(geo('nomad-hood-back', () => new THREE.BoxGeometry(0.42, 0.36, 0.065)), 0xe8d3a4, { outline: 0.014 });
+  back.position.set(0, -0.07, -0.255);
+  back.rotation.x = 0.12;
+  const backTrim = thin(new THREE.Mesh(
+    geo('nomad-hood-back-trim', () => new THREE.BoxGeometry(0.42, 0.05, 0.069)),
+    toon(0x2b9c98),
+  ));
+  backTrim.position.y = -0.16;
+  back.add(backTrim);
+  crown.add(back);
+  return hat;
+}
+
+function makeExecutiveHat(): THREE.Group {
+  const hat = new THREE.Group();
+  const crown = new THREE.Group();
+  crown.position.set(0, 0.098, -0.018);
+  crown.rotation.x = -0.1;
+  hat.add(crown);
+  const cap = mesh(
+    geo('exec-cap-shell', () => new THREE.SphereGeometry(0.276, 18, 9, 0, Math.PI * 2, 0, Math.PI * 0.48)),
+    0x223456,
+    0.014,
+  );
+  thin(cap);
+  crown.add(cap);
+  const band = thin(new THREE.Mesh(
+    geo('exec-cap-band', () => new THREE.CylinderGeometry(0.27, 0.282, 0.06, 18, 1, true)),
+    toon(0xcfd9e6, { emissive: 0x233246 }),
+  ));
+  band.position.y = 0.024;
+  crown.add(band);
+  const visor = mesh(geo('exec-cap-visor', () => new THREE.BoxGeometry(0.33, 0.03, 0.17)), 0x151b2a, 0.012);
+  visor.position.set(0, 0.012, 0.235);
+  visor.rotation.x = 0.08;
+  thin(visor);
+  crown.add(visor);
+  const badge = new THREE.Mesh(geo('exec-cap-badge', () => new THREE.BoxGeometry(0.06, 0.042, 0.016)), toon(0xd9a33a, { emissive: 0x5c3a00 }));
+  badge.position.set(0, 0.108, 0.242);
+  crown.add(badge);
+  // Tiny silver halo-band gleaming above the peaked executive cap.
+  const halo = thin(new THREE.Mesh(
+    geo('exec-halo-ring', () => new THREE.TorusGeometry(0.165, 0.017, 6, 22)),
+    toon(0xdfe9f7, { emissive: 0x4c6488 }),
+  ));
+  halo.name = 'exec-halo-ring';
+  halo.rotation.x = Math.PI / 2;
+  halo.position.y = 0.385;
+  crown.add(halo);
+  return hat;
+}
+
 function makeSilverHat(): { hat: THREE.Group; halo: THREE.Group } {
   const hat = makeBeanieShell(0xd6e1ee, 0x99adc4, 0xf7fbff, 0xf7fbff, 0x162230);
   const halo = new THREE.Group();
@@ -831,6 +965,8 @@ interface BootOptions {
   buckle?: number;
   steelToe?: number;
   cuff?: boolean;
+  leatherWraps?: number;
+  moonCuff?: number;
 }
 
 function makeBootWith(p: GaryPalette, options: BootOptions = {}): THREE.Group {
@@ -872,6 +1008,32 @@ function makeBootWith(p: GaryPalette, options: BootOptions = {}): THREE.Group {
     const cuff = new THREE.Mesh(geo('ski-boot-cuff', () => new THREE.CylinderGeometry(0.078, 0.078, 0.07, 12)), toon(p.sole));
     cuff.position.y = 0.065;
     boot.add(cuff);
+  }
+  if (options.leatherWraps !== undefined) {
+    for (const [z, tilt] of [[-0.015, -0.18], [0.045, 0.18]] as const) {
+      const wrap = thin(new THREE.Mesh(
+        geo('nomad-boot-wrap', () => new THREE.TorusGeometry(0.064, 0.011, 5, 10)),
+        toon(options.leatherWraps),
+      ));
+      wrap.rotation.set(Math.PI / 2, 0, tilt);
+      wrap.position.set(0, 0.035, z);
+      boot.add(wrap);
+    }
+  }
+  if (options.moonCuff !== undefined) {
+    const cuff = thin(new THREE.Mesh(
+      geo('exec-moon-boot-cuff', () => new THREE.TorusGeometry(0.074, 0.017, 6, 12)),
+      toon(options.moonCuff, { emissive: 0x22334f }),
+    ));
+    cuff.rotation.x = Math.PI / 2;
+    cuff.position.y = 0.068;
+    boot.add(cuff);
+    const glint = thin(new THREE.Mesh(
+      geo('exec-moon-boot-glint', () => new THREE.OctahedronGeometry(0.017, 0)),
+      basicGlow(0xdcecff, 0.9),
+    ));
+    glint.position.set(-0.07, 0.064, 0.025);
+    boot.add(glint);
   }
   return boot;
 }
@@ -916,6 +1078,38 @@ function makeCloudPackRoll(): THREE.Group {
     puff.position.set((i - 2) * 0.09, 0.155 + (i % 2) * 0.018, 0);
     puff.scale.set(1, 0.78, 0.8);
     roll.add(puff);
+  }
+  return roll;
+}
+
+function makeNomadPackRoll(p: GaryPalette): THREE.Group {
+  const roll = makePackRollWith(p, { stripeColor: 0x2b9c98, segments: 8 });
+  // Brass-capped desert canteen strapped to the bedroll's sun-facing end.
+  const canteen = mesh(geo('nomad-roll-canteen', () => new THREE.CylinderGeometry(0.054, 0.06, 0.12, 8)), 0xa87844, 0.012);
+  canteen.position.set(0.285, 0.155, 0.015);
+  const cap = thin(new THREE.Mesh(geo('nomad-roll-canteen-cap', () => new THREE.CylinderGeometry(0.022, 0.024, 0.034, 8)), toon(0xe8c56d, { emissive: 0x5a3f00 })));
+  cap.position.set(0.285, 0.23, 0.015);
+  const strap = thin(new THREE.Mesh(geo('nomad-roll-canteen-strap', () => new THREE.TorusGeometry(0.06, 0.01, 5, 10)), toon(0x5d3f26)));
+  strap.rotation.x = Math.PI / 2;
+  strap.position.set(0.285, 0.155, 0.015);
+  roll.add(canteen, cap, strap);
+  return roll;
+}
+
+function makeExecutivePackRoll(): THREE.Group {
+  const roll = new THREE.Group();
+  // Structured leather briefcase instead of a bedroll, complete with twin brass latches and a handle.
+  const body = cloth(geo('exec-briefcase-body', () => new THREE.BoxGeometry(0.42, 0.14, 0.14)), 0x4d3426, { outline: 0.016 });
+  body.position.y = 0.155;
+  const panel = thin(new THREE.Mesh(geo('exec-briefcase-panel', () => new THREE.BoxGeometry(0.34, 0.074, 0.012)), toon(0x6b4a34)));
+  panel.position.set(0, 0.155, 0.073);
+  const handle = thin(new THREE.Mesh(geo('exec-briefcase-handle', () => new THREE.TorusGeometry(0.072, 0.014, 5, 12, Math.PI)), toon(0x8a5a32)));
+  handle.position.set(0, 0.225, 0.02);
+  roll.add(body, panel, handle);
+  for (const x of [-0.115, 0.115]) {
+    const latch = thin(new THREE.Mesh(geo('exec-briefcase-latch', () => new THREE.BoxGeometry(0.034, 0.03, 0.018)), toon(0xd9a33a, { emissive: 0x5c3a00 })));
+    latch.position.set(x, 0.198, 0.074);
+    roll.add(latch);
   }
   return roll;
 }
@@ -984,6 +1178,19 @@ function fillDeityMug(mug: THREE.Group): void {
   const foot = new THREE.Mesh(geo('deity-chalice-foot', () => new THREE.CylinderGeometry(0.045, 0.05, 0.015, 12)), GOLD_GLOW_MAT);
   foot.position.y = -0.1;
   mug.add(cup, stem, foot);
+}
+
+function fillNomadMug(mug: THREE.Group): void {
+  const pivot = fillDefaultMug(mug, GARY_PALETTES.nomad, [0x3a9e99, 0xe8c56d, 0x8a5a32]);
+  pivot.rotation.z = 0.07;
+}
+
+function fillExecutiveMug(mug: THREE.Group): void {
+  const pivot = fillDefaultMug(mug, GARY_PALETTES.executive, [0x2b2f3d, 0xd9a33a, 0x2a1810]);
+  const band = thin(new THREE.Mesh(geo('exec-mug-band', () => new THREE.TorusGeometry(0.044, 0.007, 5, 10)), toon(0xd9a33a, { emissive: 0x4a2f00 })));
+  band.rotation.x = Math.PI / 2;
+  band.position.y = -0.032;
+  pivot.add(band);
 }
 
 function fillTouristMug(mug: THREE.Group): void {
@@ -1282,6 +1489,123 @@ function addTikiAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
     update(t, _speed, reducedMotion) {
       lei.rotation.y = reducedMotion ? 0 : Math.sin(t * 2.4) * 0.08;
       lei.rotation.z = reducedMotion ? 0 : Math.sin(t * 3.1) * 0.03;
+    },
+  };
+}
+
+function addNomadAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
+  const face = new THREE.Group();
+  face.name = 'nomad-face-accessories';
+  const zinc = thin(new THREE.Mesh(geo('nomad-zinc-strip', () => new THREE.BoxGeometry(0.145, 0.034, 0.024)), toon(0xfff8e8)));
+  zinc.position.set(0.004, 0.164, 0.286);
+  zinc.rotation.z = 0.05;
+  face.add(zinc);
+  const zincDot = thin(new THREE.Mesh(geo('nomad-zinc-dot', () => new THREE.SphereGeometry(0.018, 7, 5)), toon(0xfff8e8)));
+  zincDot.position.set(-0.074, 0.182, 0.274);
+  zincDot.scale.set(1.1, 0.6, 0.25);
+  face.add(zincDot);
+  rig.head.add(face);
+
+  // Sun-wrapped linen scarf with a trailing teal-tipped tail that streams in the wind.
+  const neckWrap = cloth(geo('nomad-scarf-ring', () => {
+    const g = new THREE.TorusGeometry(0.12, 0.028, 7, 14);
+    g.rotateX(Math.PI / 2);
+    return g;
+  }), 0xf3e2ba, { outline: 0.01 });
+  neckWrap.position.y = 0.42;
+  rig.torso.add(neckWrap);
+  const scarf = new THREE.Group();
+  const tail = cloth(geo('nomad-scarf-tail', () => new THREE.BoxGeometry(0.09, 0.34, 0.022)), 0xf3e2ba, { outline: 0.01 });
+  tail.position.y = -0.17;
+  const tailTrim = thin(new THREE.Mesh(geo('nomad-scarf-tail-trim', () => new THREE.BoxGeometry(0.094, 0.05, 0.026)), toon(0x2b9c98)));
+  tailTrim.position.y = -0.315;
+  scarf.add(tail, tailTrim);
+  scarf.position.set(-0.11, 0.405, -0.12);
+  scarf.rotation.set(0.32, 0, -0.16);
+  rig.torso.add(scarf);
+
+  // Leather satchel with a teal flap, brass buckle and a canteen tucked alongside.
+  const satchel = new THREE.Group();
+  const bag = cloth(geo('nomad-satchel-bag', () => new THREE.BoxGeometry(0.16, 0.15, 0.09)), 0x8a623e, { outline: 0.014 });
+  const flap = cloth(geo('nomad-satchel-flap', () => new THREE.BoxGeometry(0.165, 0.07, 0.015)), 0x2b9c98, { outline: 0.01 });
+  flap.position.set(0, 0.045, 0.052);
+  const buckle = new THREE.Mesh(geo('nomad-satchel-buckle', () => new THREE.BoxGeometry(0.036, 0.028, 0.012)), toon(0xe8c56d, { emissive: 0x5a3f00 }));
+  buckle.position.set(0, -0.002, 0.061);
+  const canteen = mesh(geo('nomad-hip-canteen', () => new THREE.CylinderGeometry(0.042, 0.048, 0.105, 8)), 0xa87844, 0.012);
+  canteen.position.set(0.12, -0.015, 0.03);
+  const canteenCap = thin(new THREE.Mesh(geo('nomad-hip-canteen-cap', () => new THREE.CylinderGeometry(0.018, 0.02, 0.028, 8)), toon(0xe8c56d, { emissive: 0x5a3f00 })));
+  canteenCap.position.set(0.12, 0.05, 0.03);
+  satchel.add(bag, flap, buckle, canteen, canteenCap);
+  satchel.position.set(-0.18, 0.04, 0.12);
+  satchel.rotation.z = 0.14;
+  rig.torso.add(satchel);
+
+  return {
+    update(t, speed, reducedMotion) {
+      scarf.rotation.x = reducedMotion ? 0.32 : 0.32 + Math.min(0.42, speed * 0.027) + Math.sin(t * 5.4) * 0.08;
+      satchel.rotation.z = reducedMotion ? 0.14 : 0.14 + Math.sin(t * 6.1) * 0.045;
+      satchel.rotation.x = reducedMotion ? 0 : Math.sin(t * 4.7) * Math.min(0.14, speed * 0.01);
+    },
+  };
+}
+
+function addExecutiveAccessories(rig: AccessoryRig): GarySkinExtras | undefined {
+  // Crisp white shirt collar flaps peeking from the navy blazer.
+  for (const side of [-1, 1] as const) {
+    const collar = cloth(
+      geo('exec-white-collar', () => new THREE.BoxGeometry(0.1, 0.07, 0.024)),
+      0xf7f4ec,
+      { outline: 0.01 },
+    );
+    collar.position.set(side * 0.068, 0.418, 0.155);
+    collar.rotation.z = side * -0.42;
+    rig.torso.add(collar);
+  }
+  // Crooked bright red power tie, deliberately not quite HR-approved.
+  const tie = new THREE.Group();
+  tie.position.set(0.004, 0.39, 0.18);
+  const knot = mesh(geo('exec-tie-knot', () => new THREE.BoxGeometry(0.066, 0.052, 0.03)), 0xe04438, 0.01);
+  const tieShape = new THREE.Shape();
+  tieShape.moveTo(-0.04, 0);
+  tieShape.lineTo(0.04, 0);
+  tieShape.lineTo(0.05, -0.25);
+  tieShape.lineTo(0, -0.325);
+  tieShape.lineTo(-0.05, -0.25);
+  tieShape.closePath();
+  const body = cloth(
+    geo('exec-tie-body', () => new THREE.ShapeGeometry(tieShape)),
+    0xe04438,
+    { outline: 0.01, side: THREE.DoubleSide },
+  );
+  body.position.set(0, -0.02, 0.012);
+  tie.add(knot, body);
+  tie.rotation.z = -0.13;
+  rig.torso.add(tie);
+  // Blazer lapel lines + brass buttons.
+  for (const [x, rot] of [[-0.068, -0.25], [0.068, 0.25]] as const) {
+    const lapel = thin(new THREE.Mesh(geo('exec-blazer-lapel', () => new THREE.BoxGeometry(0.056, 0.22, 0.014)), toon(0x1a2944)));
+    lapel.position.set(x, 0.31, 0.165);
+    lapel.rotation.z = rot;
+    rig.torso.add(lapel);
+  }
+  for (const y of [0.13, 0.07]) {
+    const button = thin(new THREE.Mesh(geo('exec-blazer-button', () => new THREE.SphereGeometry(0.017, 8, 6)), toon(0xd9a33a, { emissive: 0x5c3a00 })));
+    button.position.set(0.055, y, 0.174);
+    button.scale.z = 0.5;
+    rig.torso.add(button);
+  }
+  const board = addClipboard(rig.pack);
+  board.scale.setScalar(1.02);
+  board.rotation.set(0.1, -0.62, -0.12);
+  const halo = rig.hat.getObjectByName('exec-halo-ring');
+  return {
+    update(t, speed, reducedMotion) {
+      tie.rotation.z = reducedMotion ? -0.13 : -0.13 + Math.sin(t * 4.4) * (0.025 + Math.min(0.08, speed * 0.004));
+      if (halo) {
+        halo.position.y = reducedMotion ? 0.385 : 0.385 + Math.sin(t * 2.1) * 0.016;
+        halo.rotation.z = reducedMotion ? 0 : t * 0.4;
+      }
+      board.rotation.x = reducedMotion ? 0.1 : 0.1 + Math.sin(t * 5) * (0.2 + Math.min(0.35, speed * 0.03));
     },
   };
 }
@@ -1631,6 +1955,32 @@ export const SKIN_RECIPES: Record<GarySkinId, SkinRecipe> = {
     makePackRoll: (p) => makePackRollWith(p, { stripeColor: 0x45d6c2 }),
     mugColors: [0xe8524a, 0xffd94a, 0x3f2414],
     addAccessories: addTikiAccessories,
+  },
+  nomad: {
+    palette: {
+      shirt: 0xe3c07a, shirtDark: 0x2b9c98, sleeve: 0xe3c07a, shorts: 0xb88952,
+      pack: 0x8a623e, strap: 0x5d3f26, roll: 0x3a9e99, boot: 0x7b5534, sole: 0x4a2f1b,
+      sock: 0xf0dfbd, sockStripe: 0x2b9c98, lace: 0xd9b06a,
+    },
+    makeHat: makeNomadHat,
+    makeEmblem: makeNomadEmblem,
+    makeBoot: (p) => makeBootWith(p, { leatherWraps: p.strap }),
+    makePackRoll: makeNomadPackRoll,
+    fillMug: (mug) => fillNomadMug(mug),
+    addAccessories: addNomadAccessories,
+  },
+  executive: {
+    palette: {
+      shirt: 0x223456, shirtDark: 0xd9a33a, sleeve: 0x1c2a46, shorts: 0x2b2f3d,
+      pack: 0x4d3426, strap: 0xd9a33a, roll: 0x4d3426, boot: 0x23283a, sole: 0x11141f,
+      sock: 0xf2f2f5, sockStripe: 0xd9a33a, lace: 0xf2f2f5,
+    },
+    makeHat: makeExecutiveHat,
+    makeEmblem: makeExecutiveEmblem,
+    makeBoot: (p) => makeBootWith(p, { moonCuff: 0xcfd9e6 }),
+    makePackRoll: () => makeExecutivePackRoll(),
+    fillMug: (mug) => fillExecutiveMug(mug),
+    addAccessories: addExecutiveAccessories,
   },
   silver: {
     palette: {

@@ -61,12 +61,21 @@ export const QUICKSAND_VIEW: HazardView<QuicksandPit> = {
           float r = length(vec2((p.x - midX) * 0.85, p.z * 0.9));
           float ring = 0.5 + 0.5 * sin(r * 4.8 + time * 2.2);
           float grain = 0.5 + 0.5 * sin(p.x * 9.0 - time * 1.1) * cos(p.z * 7.5 + time * 0.9);
-          vec3 deepSand = vec3(0.56, 0.34, 0.17);
-          vec3 warmOchre = vec3(0.84, 0.60, 0.31);
-          vec3 highlight = vec3(0.96, 0.78, 0.45);
-          float topMask = 1.0 - smoothstep(0.0, 0.65, depth);
-          vec3 col = mix(deepSand, warmOchre, clamp(0.35 + topMask * 0.55 + grain * 0.12, 0.0, 1.0));
-          col = mix(col, highlight, topMask * ring * 0.42);
+          // A darker cross section makes the liquid line readable even through a decoy.
+          float x = p.x - midX;
+          float seam = depth + 0.12 * sin(3.1*x + time) + 0.23 * sin(x + time*0.8);
+          float layers = 0.5 + 0.5 * sin(seam*8.0 + 0.6*sin(5.0*x));
+          vec3 col = mix(vec3(0.28,0.083,0.046),vec3(0.58,0.22,0.068),layers*0.43+0.49*exp(-depth));
+          float surfaceMask = 1.0 - smoothstep(0.02,0.26,depth);
+          float current = smoothstep(0.64,0.99,ring + 0.15*grain);
+          vec3 mud = mix(vec3(0.55,0.21,0.062),vec3(1.0,0.66,0.14),current);
+          col = mix(col,mud,surfaceMask);
+          // Bubbles rise in separate columns beneath the crust.
+          vec2 cell = vec2(x * 1.6, depth * 1.4 + time * 0.94 + 12.7*sin(floor(x*1.6)*79.0));
+          float size = 0.045 + 0.11 * fract(sin(dot(floor(cell),vec2(25.1,17.2)))*833.0);
+          vec2 jitter = vec2(sin(floor(cell.y)*11.7),cos(floor(cell.x)*24.2));
+          float bubble = length(fract(cell)-0.5-0.24*jitter);
+          col += vec3(0.32,0.18,0.048) * step(0.105,size) * (1.0-surfaceMask) * (1.0-smoothstep(0.0,0.026,abs(bubble-size)));
           gl_FragColor = vec4(col, 1.0);
           #include <colorspace_fragment>
         }`,

@@ -1,3 +1,11 @@
+import { getCommunityService } from '../community/api';
+import { setLocalHandle } from '../community/host-bridge';
+import {
+  COMMUNITY_CODEC_VERSION,
+  COMMUNITY_PHYSICS_VERSION,
+  type CommunityCourseDetail,
+} from '../community/types';
+import { decodeCustomLevel, encodeCustomLevel } from '../sim/custom-codec';
 import {
   CUSTOM_LIMITS,
   applyTerrainStamp,
@@ -184,6 +192,8 @@ export class LevelEditorController {
       onRandomizeLook: () => this.randomizeLook(),
       onResetLevel: (kind) => this.resetLevel(kind),
       onExit: () => this.exit(),
+      onPublishCourse: (opts) => this.publishCurrentCourse(opts),
+      onImportCourseById: (idOrCode) => this.importCourseById(idOrCode),
     });
 
     this.onKeyDownBound = (e) => this.onKeyDown(e);
@@ -929,6 +939,66 @@ export class LevelEditorController {
     if (!preview) return;
     this.host.setPreviewSim(preview);
     this.host.renderer.setEditorCamera(this.cam);
+  }
+
+  private async publishCurrentCourse(opts: {
+    title: string;
+    author: string;
+    description: string;
+    allowRemix: boolean;
+  }): Promise<CommunityCourseDetail> {
+    const creatorClearMs = this.currentDoc.clearTimeMs;
+    if (!this.currentDoc.verified || typeof creatorClearMs !== 'number' || creatorClearMs <= 0) {
+      throw new Error('Pass HR Clear Check before publishing to the Community Board.');
+    }
+    const errors = this.issues.filter((i) => i.severity === 'error');
+    if (errors.length > 0) {
+      throw new Error(`Fix ${errors.length} validation error${errors.length === 1 ? '' : 's'} first.`);
+    }
+    const handle = setLocalHandle(opts.author);
+    this.currentDoc = {
+      ...this.currentDoc,
+      name: opts.title.trim() || this.currentDoc.name,
+      author: handle,
+    };
+    const code = encodeCustomLevel(this.currentDoc);
+    const savedBp = this.store.save(this.currentDoc);
+    this.store.saveAutosave(this.currentDoc);
+    const published = await getCommunityService().publishCourse({
+      existingId: savedBp.publishedCourseId,
+      title: this.currentDoc.name,
+      author: handle,
+      description: opts.description,
+      code,
+      theme: this.currentDoc.theme,
+      loadout: [...this.currentDoc.loadout],
+      lockedLoadout: Boolean(this.currentDoc.lockedLoadout),
+      lengthPx: Math.round(this.currentDoc.summitX),
+      itemCount: this.currentDoc.items.length,
+      allowRemix: opts.allowRemix,
+      creatorClearMs,
+      physicsVersion: COMMUNITY_PHYSICS_VERSION,
+      codecVersion: COMMUNITY_CODEC_VERSION,
+    });
+    this.store.markPublished(this.currentDoc.id, published.id, published.shortCode);
+    this.blueprints = this.store.list();
+    this.lastSavedJson = JSON.stringify(this.currentDoc);
+    this.host.onCue?.('stamp');
+    this.syncAll();
+    this.ui.showToast(`Published as #${published.shortCode}!`);
+    return published;
+  }
+
+  private async importCourseById(idOrCode: string): Promise<void> {
+    const course = await getCommunityService().getCourse(idOrCode);
+    if (!course.allowRemix) {
+      throw new Error(`Course #${course.shortCode} has remixing disabled by its creator.`);
+    }
+    const decoded = decodeCustomLevel(course.code);
+    if (!decoded.ok) {
+      throw new Error(decoded.error || 'Could not decode community course.');
+    }
+    this.loadDoc(decoded.doc);
   }
 
   private syncAll(): void {

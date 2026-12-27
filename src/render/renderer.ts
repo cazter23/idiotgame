@@ -10,6 +10,7 @@ import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, S
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { StormCloud } from '../sim/hazards';
 import { POWERS } from '../sim/config';
+import { mirage } from '../sim/levels/mt-mirage';
 import { audacity } from '../sim/levels/mt-audacity';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
@@ -113,6 +114,8 @@ export class Renderer {
   private lookAhead = LOOK_UPHILL;
   private lookAheadY = 0;
   private camDistOffset = 0;
+  private readonly visitedCamps = new Set<string>();
+  private arrivalSim?: Sim;
   private camPunch = 0;
   private camYOffset = 4;
   private gatePullback = 0;
@@ -279,6 +282,7 @@ export class Renderer {
   }
 
   setSim(sim: Sim) {
+    this.arrivalSim = undefined;
     this.sim = sim;
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme, sim.level.themeOverrides);
@@ -391,6 +395,7 @@ export class Renderer {
     shouldAbort?: () => boolean,
   ): Promise<void> {
     // Stage 1: bind sim, biomes, and sky/lighting range.
+    this.arrivalSim = undefined;
     this.sim = sim;
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme, sim.level.themeOverrides);
@@ -424,7 +429,7 @@ export class Renderer {
     this.sunny.update(sim, false);
     this.blunder.update(sim, this.gary.rig, false, 1, this.reducedMotion);
     this.sizzle.update(sim, false, 1, !this.reducedMotion && this.quality !== 'low');
-    this.mirage.update(sim, false);
+    this.mirage.update(sim, false, !this.reducedMotion && this.quality !== 'low');
     this.audacityView.update(sim, false);
     this.winter.update(sim, this.gary.rig, false);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
@@ -615,6 +620,10 @@ export class Renderer {
     const nearStorm = this.sim.level.storms.some((s) => Math.abs(g.x - s.x) < 260);
     if (nearStorm) {
       bias = 1.2;
+    } else if (this.sim.mirage) {
+      // Frame the upper bulb before Gary reaches the chute.
+      const distance = Math.abs(g.x - mirage.hourglass.spoutX + 125);
+      bias = 2.15 * (1 - THREE.MathUtils.smoothstep(distance, 260, 610));
     } else if (this.sim.audacity?.spire) {
       // Vertical Archive Spire framing: look up toward the next filing-cabinet tier & tube exits!
       bias = 2.4;
@@ -711,7 +720,7 @@ export class Renderer {
     this.sunny.update(sim, title, title ? 1 : alpha);
     this.blunder.update(sim, this.gary.rig, title, title ? 1 : alpha, this.reducedMotion);
     this.sizzle.update(sim, title, title ? 1 : alpha, !this.reducedMotion && this.quality !== 'low');
-    this.mirage.update(sim, title);
+    this.mirage.update(sim, title, !this.reducedMotion && this.quality !== 'low');
     this.audacityView.update(sim, title, this.reducedMotion);
     this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
@@ -836,6 +845,25 @@ export class Renderer {
     if (nearLookout) {
       want.y += 1.65;
       want.x += 0.9;
+    }
+    // Leave enough space behind Gary to see the station. Controls are live
+    // throughout, and later attempts use the standard camera follow.
+    if (!title && !sim.level.baseCampSign && sim.mode !== 'sprint' && !sim.won && !sim.ragdoll) {
+      const atCamp = 1 - THREE.MathUtils.smoothstep(gary.x - sim.level.start.x, 15, 215);
+      want.x -= 1.85 * atCamp;
+      if (!this.visitedCamps.has(sim.level.id)) {
+        this.visitedCamps.add(sim.level.id);
+        if (sim.now < 400 && atCamp && !this.reducedMotion) this.arrivalSim = sim;
+      }
+      if (this.arrivalSim === sim) {
+        if (this.reducedMotion || preview.dragStart || sim.now >= 1650 || !atCamp) this.arrivalSim = undefined;
+        else {
+          const ease = 1 - THREE.MathUtils.smoothstep(sim.now, 100, 1650);
+          want.x -= ease * 1.35;
+          want.y += ease * (sim.blunder ? 1.9 : sim.winter ? 1.45 : 1.1);
+          if (sim.now < 100) this.camTarget.copy(want);
+        }
+      }
     }
     const followRate = speed > 4.5 ? 5.2 : 3.6;
     const k = 1 - Math.exp(-dt * followRate);
@@ -966,7 +994,10 @@ export class Renderer {
     this.world.applyAtmosphere(a);
     this.midground.applyAtmosphere(a);
     this.ambient.applyAtmosphere(a);
-    this.sunView.update(this.camera, a, this.t, this.sim.level.themeOverrides?.skyFx);
+    const capstone = this.sim.mirage?.mirrors[1];
+    const eclipse = capstone && a.climb >= 0.85 && !capstone.crystalCharged &&
+      this.sim.now >= capstone.updraftActiveUntil && !this.sim.won;
+    this.sunView.update(this.camera, a, this.t, eclipse ? 'eclipse' : this.sim.level.themeOverrides?.skyFx);
   }
 
   private updateAim(p: AimPreview) {

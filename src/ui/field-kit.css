@@ -1,0 +1,562 @@
+/* The left leaf is cloth-bound. Mountain colors carry through to the expedition seal. */
+.pause-menu {
+  --binding: #204c47;
+  --thread: #8bd5ae;
+}
+[data-stationery='storm'] {
+  --binding: #59302b;
+  --thread: #ffac5b;
+}
+[data-stationery='glacier'] {
+  --binding: #193e68;
+  --thread: #8ee8ff;
+}
+[data-stationery='volcano'] {
+  --binding: #12505b;
+  --thread: #ff9677;
+}
+[data-stationery='desert'] {
+  --binding: #43295e;
+  --thread: #ffd967;
+}
+[data-stationery='celestial'] {
+  --binding: #252653;
+  --thread: #ffde88;
+}
+.pause-menu[data-view='menu'] {
+  backdrop-filter: blur(2px);
+  background: radial-gradient(#22244422, #14172eb0);
+}
+[data-view='menu'] .pause-panel {
+  width: min(890px, 92vw);
+  padding: 0;
+  border-radius: 20px;
+  border: 4px solid var(--ink);
+  box-shadow:
+    0 6px var(--ink),
+    0 18px 36px #13112277;
+}
+[data-view='menu'] .pause-title {
+  position: absolute;
+  width: 40%;
+  left: 0;
+  top: 6%;
+  z-index: 1;
+  color: #fff7dc;
+  transform: rotate(-2deg);
+  font-size: clamp(28px, 6dvh, 54px);
+  text-shadow: 0 3px var(--ink);
+}
+[data-view='menu'] .pause-title::before {
+  content: 'HEAVEN HR   ✦   FIELD KIT';
+  font-size: 11px;
+  letter-spacing: 0.17em;
+  border: 0;
+  color: var(--thread);
+  margin-bottom: 4px;
+}
+[data-view='menu'] .pause-layout {
+  grid-template-columns: 40% 60%;
+  gap: 0;
+}
+[data-view='menu'] .panel-clip {
+  left: 70%;
+  z-index: 2;
+}
+[data-view='menu'] .pause-menu-actions {
+  box-sizing: border-box;
+  height: auto;
+  background: linear-gradient(110deg, #ffffff0f, transparent 55%, #0003), var(--binding);
+  padding: clamp(90px, 15dvh, 134px) 10% 28px;
+  outline: 2px dashed var(--thread);
+  outline-offset: -10px;
+  border-right: 4px solid var(--ink);
+  box-shadow: 4px 0 0 #b49568;
+}
+.pause-menu-actions .pause-action:not(.primary) {
+  border-radius: 10px;
+  background: #fff6df;
+}
+.pause-menu-actions .pause-action.kit-editor {
+  background: #ffffff10;
+  color: #fff6df;
+  border-color: #ffffff60;
+  font-size: 16px;
+  order: 2;
+}
+.pause-menu-actions .pause-action:last-child {
+  order: 3;
+  color: #ffdec5;
+  background: none;
+  box-shadow: none;
+  border-color: transparent;
+  margin-top: 0;
+  font-size: 16px;
+}
+.pause-menu-actions .pause-action:not(.primary):is(:hover, :focus-visible) {
+  color: var(--ink);
+  background: var(--thread);
+}
+[data-view='menu'] .pause-dossier {
+  padding: clamp(22px, 4dvh, 40px) 6% 5%;
+  min-width: 0;
+  justify-content: center;
+}
+[data-view='menu'] .pause-postcard {
+  display: block;
+  position: relative;
+  height: clamp(88px, 21dvh, 200px);
+  border: 6px solid white;
+  box-shadow: 0 2px 6px #43291069;
+  transform: rotate(1deg);
+  border-radius: 3px;
+  background: #a0d8f4;
+}
+.pause-postcard .mountain-poster {
+  position: absolute;
+  width: 100%;
+  height: auto;
+  top: 50%;
+  transform: translateY(-50%);
+}
+.pause-postcard .field-gary {
+  position: absolute;
+  height: 93%;
+  left: 3%;
+  bottom: 0;
+  width: auto;
+  filter: drop-shadow(2px 3px 0 white);
+  animation: kit-bob 3s ease-in-out infinite;
+}
+@keyframes kit-bob {
+  50% {
+    translate: 0 -5%;
+    rotate: -4deg;
+  }
+}
+.kit-note {
+  position: absolute;
+  top: 9%;
+  right: 4%;
+  padding: 5px 10px;
+  border: 2px solid;
+  border-radius: 14px 14px 14px 1px;
+  background: white;
+  font: clamp(13px, 1.6vw, 18px) / 1 var(--display);
+  rotate: -2deg;
+}
+[data-view='menu'] .pause-mountain-pill {
+  color: var(--binding);
+  font: clamp(19px, 2.5vw, 30px) / 1 var(--display);
+}
+.pause-dossier .pause-trail {
+  margin: 4px 10px;
+}
+.pause-dossier .pause-trail-gary {
+  background: #ffe4c4;
+  width: 20px;
+  height: 20px;
+}
+.pause-dossier .pause-trail-gary::before {
+  width: 19px;
+  height: 8px;
+  top: -6px;
+  background: #f0493f;
+  border: 2px solid;
+  border-radius: 12px 12px 4px 4px;
+}
+.pause-trail-gary::after {
+  content: '';
+  position: absolute;
+  width: 3px;
+  height: 4px;
+  border-radius: 50%;
+  left: 5px;
+  top: 7px;
+  background: var(--ink);
+  box-shadow: 6px 0 var(--ink);
+}
+.pause-dossier .pause-power-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 6px;
+}
+.pause-dossier .pause-power-chip {
+  flex-direction: column;
+  background: #fffdf5;
+  padding: 6px 2px;
+  border-radius: 8px;
+  box-shadow: 0 2px 0 #bfaa7c;
+  border: 1px solid #c4b595;
+}
+.pause-dossier .pause-power-copy {
+  flex-direction: column;
+  gap: 3px;
+}
+.pause-dossier .pause-power-keys {
+  justify-content: center;
+}
+.pause-dossier .pause-power-icon svg {
+  width: 34px;
+  height: 24px;
+}
+.pause-dossier .pause-power-copy b {
+  font: 16px/1 var(--display);
+  color: var(--ink);
+}
+/* The summit desk */
+[data-view='summary'] .pause-panel {
+  background:
+    repeating-linear-gradient(176deg, #793e29 0 2px, transparent 3px 78px, #522b23 79px 83px),
+    repeating-linear-gradient(3deg, #fff1 0 1px, transparent 2px 13px), linear-gradient(130deg, #cb8150, #945036);
+  box-shadow:
+    inset 0 0 32px #4a221d80,
+    0 6px var(--ink),
+    0 18px 40px #13112299;
+  padding: clamp(9px, 2.5dvh, 22px) 3%;
+  border-radius: 20px;
+}
+[data-view='summary'] .panel-clip {
+  display: none;
+}
+[data-view='summary'] .pause-title {
+  color: white;
+  text-shadow: 0 3px var(--ink);
+  font-size: clamp(27px, 6dvh, 48px);
+  transform: rotate(-1deg);
+}
+[data-view='summary'] .pause-title::before {
+  font-size: 11px;
+  border: none;
+  color: #ffe28c;
+  margin-bottom: 3px;
+}
+.summary-view .review-pages {
+  border: none;
+  justify-content: center;
+  margin: 6px 0;
+}
+.summary-view .review-pages button {
+  flex: 0 1 160px;
+  border: 2px solid;
+  border-radius: 20px;
+  box-shadow: 0 2px var(--ink);
+  padding: 7px 10px;
+}
+.summary-view .review-pages button[aria-pressed='true'] {
+  background: var(--binding);
+  color: white;
+  border-color: var(--ink);
+}
+.review-paper .run-summary:not([data-page='summit']),
+.review-paper .report > div:first-child {
+  padding: clamp(12px, 2dvh, 22px);
+  background: repeating-linear-gradient(transparent 0 26px, #94693a17 26px 27px), #fff7df;
+  border-radius: 4px;
+  box-shadow:
+    0 4px 6px #35180e70,
+    inset 0 0 0 5px #fff7df,
+    inset 0 0 0 7px #d7b577;
+}
+.review-paper .report {
+  align-items: center;
+  grid-template-columns: 0.92fr 1.08fr;
+  gap: 3%;
+}
+.review-paper .snapshot {
+  order: -1;
+  rotate: -2deg;
+  max-width: 380px;
+}
+.review-paper .summit-name {
+  color: var(--binding);
+}
+.review-paper .report[data-grade='exemplary'] .verdict:not(.practice) {
+  color: #126845;
+}
+.review-paper .report[data-grade='workshop'] .verdict:not(.practice) {
+  color: #b6382d;
+}
+.photo-sticker {
+  position: absolute;
+  right: -8px;
+  top: -6px;
+  background: var(--binding);
+  color: var(--thread);
+  border-radius: 50%;
+  border: 3px solid white;
+  box-shadow:
+    0 2px 3px #0006,
+    inset 0 0 0 2px var(--thread);
+  font-size: 28px;
+  line-height: 42px;
+  width: 42px;
+}
+.summary-view .travel-ticket:not([hidden]) {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  border-radius: 10px;
+}
+.ticket-art {
+  width: 64px;
+  border-right: 2px dashed currentColor;
+  padding-right: 8px;
+  line-height: 0;
+}
+.travel-ticket small {
+  display: block;
+  text-transform: uppercase;
+  font: 900 10px/1.2 var(--body);
+  letter-spacing: 0.12em;
+}
+.ticket-copy > span::after {
+  content: ' →';
+}
+.shift-stars i {
+  display: inline-block;
+  color: #ffc438;
+  text-shadow: 1px 2px #74420e;
+  animation: deposit-star 0.8s 0.4s backwards;
+}
+@keyframes deposit-star {
+  from {
+    transform: translateY(-80px) rotate(-160deg);
+    opacity: 0;
+  }
+  75% {
+    transform: translateY(6px);
+  }
+}
+.review-paper .sprint-report .sprint-time {
+  color: #15496a;
+  font-size: clamp(28px, 5vh, 48px);
+}
+.review-paper .sprint-report > div:first-child {
+  border-top: 9px solid var(--binding);
+}
+@media (max-height: 550px) {
+  [data-view='menu'] .pause-title {
+    top: 4%;
+    font-size: 24px;
+  }
+  [data-view='menu'] .pause-menu-actions {
+    padding: 54px 9% 13px;
+    gap: 5px;
+  }
+  [data-view='menu'] .pause-menu-actions .pause-action {
+    min-height: 30px;
+    font-size: 15px;
+    padding-block: 3px;
+  }
+  [data-view='menu'] .pause-dossier {
+    gap: 4px;
+    padding: 12px 5%;
+  }
+  [data-view='menu'] .pause-postcard {
+    height: 14dvh;
+    margin-bottom: 1px;
+    border-width: 3px;
+  }
+  .pause-dossier .pause-power-chip {
+    flex-direction: row;
+    padding: 3px;
+    gap: 1px;
+  }
+  .pause-dossier .pause-power-icon svg {
+    width: 22px;
+  }
+  .pause-dossier .pause-power-copy b {
+    font-size: 13px;
+  }
+  .pause-dossier .kbd-cap {
+    font-size: 10px;
+  }
+  .summary-view .review-pages button {
+    padding: 4px;
+  }
+  .ticket-art,
+  .photo-sticker {
+    display: none;
+  }
+  .review-paper .report > div:first-child {
+    padding: 9px;
+  }
+}
+@media (max-width: 580px) {
+  [data-view='menu'] .pause-layout,
+  .review-paper .report {
+    grid-template-columns: 1fr;
+  }
+  [data-view='menu'] .pause-title {
+    top: 14px;
+    width: 100%;
+    font-size: 28px;
+  }
+  [data-view='menu'] .pause-menu-actions {
+    padding: 65px 10% 20px;
+    border: 0;
+    gap: 6px;
+  }
+  [data-view='menu'] .panel-clip,
+  .ticket-art {
+    display: none;
+  }
+  [data-view='menu'] .pause-dossier {
+    padding: 14px;
+  }
+}
+.reduced-motion .field-gary,
+.reduced-motion .shift-stars i {
+  animation: none;
+}
+@media (prefers-reduced-motion: reduce) {
+  .field-gary,
+  .shift-stars i {
+    animation: none;
+  }
+}
+.award-art {
+  display: grid;
+  place-items: center;
+  border: 2px solid var(--ink);
+  width: 52px;
+  aspect-ratio: 1;
+  flex: none;
+  background: linear-gradient(145deg, #fff6ba, #ffb532);
+  border-radius: 50%;
+  font-size: 26px;
+  box-shadow:
+    inset 0 0 0 3px #fff3b0,
+    0 2px var(--ink);
+}
+.award-art svg {
+  width: 90%;
+  height: 90%;
+}
+.summary-unlock-card .summary-unlock-copy {
+  flex: 1;
+}
+.race-comparison {
+  font: 900 13px var(--body);
+  margin-top: 6px;
+}
+.segment-strip {
+  display: flex;
+  gap: 3px;
+  margin: 12px 0;
+  overflow: hidden;
+  border-radius: 6px;
+}
+.segment-strip span {
+  background: #196263;
+  color: white;
+  font: 16px var(--display);
+  padding-block: 4px;
+  flex-basis: 0;
+  text-align: center;
+}
+.segment-strip span:nth-child(even) {
+  background: #223959;
+}
+.segment-strip span:last-child {
+  background: var(--gold);
+  color: var(--ink);
+}
+@media (max-height: 450px) {
+  .award-art {
+    width: 34px;
+  }
+}
+/* Keep wide SVG art inside the perforated edge of the ticket. */
+.summary-view .travel-ticket .ticket-art {
+  position: relative;
+  overflow: hidden;
+  flex: 0 0 68px;
+  height: 30px;
+}
+.summary-view .ticket-art .mountain-poster {
+  position: absolute;
+  inset: 0 auto auto 0;
+  width: 62px;
+  height: 29px;
+  overflow: hidden;
+}
+.ticket-copy {
+  line-height: 1;
+}
+@media (min-height: 451px) and (max-height: 550px) {
+  [data-view='menu'] .pause-menu-actions {
+    padding-top: 70px;
+  }
+}
+@media (max-width: 580px) and (orientation: portrait) {
+  [data-view='menu'] .pause-menu-actions {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 9px;
+    padding: 72px 6% 18px;
+  }
+  [data-view='menu'] .pause-menu-actions .pause-action {
+    font-size: 15px;
+    padding: 5px 2px;
+  }
+  [data-view='menu'] .pause-menu-actions .pause-resume {
+    grid-column: 1/-1;
+    font-size: 22px;
+  }
+  [data-view='menu'] .pause-menu-actions .pause-action:last-child {
+    grid-column: 1/-1;
+  }
+  [data-view='menu'] .pause-menu-actions .pause-action[data-key]::after {
+    display: none;
+  }
+  [data-view='menu'] .pause-postcard {
+    height: 15dvh;
+  }
+}
+@media (max-height: 450px) and (orientation: landscape) {
+  [data-view='summary'] .pause-panel {
+    padding: 4px 2% 8px;
+  }
+  [data-view='summary'] .pause-title {
+    font-size: 21px;
+    margin-bottom: 0;
+  }
+  .summary-view .review-pages {
+    margin-block: 4px;
+  }
+  .summary-view .review-pages button {
+    font-size: 13px;
+    padding: 3px 6px;
+  }
+  .review-paper .run-summary {
+    padding: 3px 7px;
+  }
+  .review-paper .report > div:first-child {
+    padding: 7px 9px;
+  }
+  .review-paper .report .run-values:not(.sprint-stats) div {
+    padding: 1px;
+  }
+  .review-paper .report .run-values:not(.sprint-stats) dd {
+    font-size: 17px;
+  }
+  .review-paper .verdict {
+    font-size: 14px;
+  }
+  .review-paper .run-summary[data-page='summit'] .shift-recap {
+    margin-top: 5px;
+    padding: 3px 6px;
+  }
+  .review-paper .shift-recap .rank-meter {
+    margin: 2px 0;
+  }
+  .review-paper .shift-recap .rank-meter span {
+    height: 5px;
+  }
+  .review-paper .shift-recap small {
+    font-size: 10px;
+  }
+}

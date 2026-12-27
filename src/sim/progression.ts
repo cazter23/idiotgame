@@ -84,7 +84,7 @@ export const POWER_UNLOCK_BY_LEVEL: Partial<Record<SpotPowerKind, PowerUnlockDef
   chrono: { requiredClearLevelId: 'mt-sizzle', debutLevelId: 'mt-mirage' },
 };
 
-/** Strictly sequential 9-rank Heaven HR Career Ladder (R0 → R8). */
+/** Strictly sequential 10-rank Heaven HR Career Ladder (R0 → R9). */
 export const HR_RANKS: readonly HrRankDef[] = [
   {
     rank: 0,
@@ -101,7 +101,7 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 1,
     id: 'junior-watchman',
     title: 'Junior Watchman',
-    payGradeMultiplier: 1.1,
+    payGradeMultiplier: 1.05,
     promoBonusStars: 25,
     requirementSummary: 'Clear Case #001 (Sunny Foothills)',
     requiredClearLevelId: 'tutorial',
@@ -113,8 +113,8 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 2,
     id: 'field-guardian',
     title: 'Field Guardian',
-    payGradeMultiplier: 1.2,
-    promoBonusStars: 40,
+    payGradeMultiplier: 1.1,
+    promoBonusStars: 35,
     requirementSummary: 'Clear Case #002 (Mt. Blunder)',
     requiredClearLevelId: 'mt-blunder',
     unlocksLevelId: 'mt-wipeout',
@@ -125,8 +125,8 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 3,
     id: 'senior-guardian',
     title: 'Senior Guardian',
-    payGradeMultiplier: 1.3,
-    promoBonusStars: 55,
+    payGradeMultiplier: 1.15,
+    promoBonusStars: 50,
     requirementSummary: 'Clear Case #003 (Mt. Wipeout)',
     requiredClearLevelId: 'mt-wipeout',
     unlocksLevelId: 'mt-sizzle',
@@ -137,8 +137,8 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 4,
     id: 'field-director',
     title: 'Field Director',
-    payGradeMultiplier: 1.4,
-    promoBonusStars: 75,
+    payGradeMultiplier: 1.2,
+    promoBonusStars: 65,
     requirementSummary: 'Clear Case #004 (Mt. Sizzle)',
     requiredClearLevelId: 'mt-sizzle',
     unlocksLevelId: 'mt-mirage',
@@ -149,8 +149,8 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 5,
     id: 'temporal-auditor',
     title: 'Temporal Auditor',
-    payGradeMultiplier: 1.5,
-    promoBonusStars: 90,
+    payGradeMultiplier: 1.25,
+    promoBonusStars: 80,
     requirementSummary: 'Clear Case #005 (Mt. Mirage)',
     requiredClearLevelId: 'mt-mirage',
     unlocksLevelId: 'mt-audacity',
@@ -161,8 +161,8 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 6,
     id: 'celestial-executive',
     title: 'Celestial Executive',
-    payGradeMultiplier: 1.6,
-    promoBonusStars: 110,
+    payGradeMultiplier: 1.3,
+    promoBonusStars: 100,
     requirementSummary: 'Clear Case #006 (Mt. Audacity)',
     requiredClearLevelId: 'mt-audacity',
     unlocksLevelId: null,
@@ -173,11 +173,11 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 7,
     id: 'regional-overseer',
     title: 'Regional Overseer',
-    payGradeMultiplier: 1.7,
-    promoBonusStars: 125,
-    requirementSummary: 'Bronze+ Sprint on all 6 peaks or 12 Citations',
+    payGradeMultiplier: 1.35,
+    promoBonusStars: 110,
+    requirementSummary: 'Bronze+ Sprint on all 6 peaks or 15 Citations',
     requiredSprintMedal: 'bronze',
-    requiredCitations: 12,
+    requiredCitations: 15,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,
@@ -186,11 +186,11 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 8,
     id: 'archangel-of-logistics',
     title: 'Archangel of Logistics',
-    payGradeMultiplier: 1.8,
-    promoBonusStars: 150,
-    requirementSummary: 'Gold+ Sprint on all 6 peaks or 18 Citations',
+    payGradeMultiplier: 1.4,
+    promoBonusStars: 130,
+    requirementSummary: 'Gold+ Sprint on all 6 peaks or 20 Citations',
     requiredSprintMedal: 'gold',
-    requiredCitations: 18,
+    requiredCitations: 20,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,
@@ -199,9 +199,9 @@ export const HR_RANKS: readonly HrRankDef[] = [
     rank: 9,
     id: 'chief-miracle-officer',
     title: 'Chief Miracle Officer',
-    payGradeMultiplier: 1.95,
-    promoBonusStars: 220,
-    requirementSummary: 'Deity Sprint on all 6 peaks or 25 Citations',
+    payGradeMultiplier: 1.5,
+    promoBonusStars: 180,
+    requirementSummary: 'Deity Sprint on all 6 peaks or 25 Citations (incl. 2+ Sprint)',
     requiredSprintMedal: 'deity',
     requiredCitations: 25,
     unlocksLevelId: null,
@@ -317,8 +317,8 @@ function isRankRequirementMet(
 }
 
 /**
- * Evaluate the Heaven HR Career Ladder strictly sequentially (R0 → R7), stopping at the first unmet rank.
- * Ensures migrated saves with preserved Citations/Sprint medals still progress through Cases #001–#004 first.
+ * Evaluate the Heaven HR Career Ladder strictly sequentially (R0 → R9), stopping at the first unmet rank.
+ * Ensures migrated saves with preserved Citations/Sprint medals still progress through Cases #001–#006 first.
  */
 export function computeCareerRank(
   state: Readonly<ProgressionState>,

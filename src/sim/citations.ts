@@ -20,19 +20,21 @@ export type GarySkinId =
   | 'stunt'
   | 'explorer'
   | 'tiki'
+  | 'nomad'
+  | 'executive'
   | 'silver'
   | 'deity';
 
-export type PowerFxId = 'classic' | 'sakura' | 'aurora' | 'volcanic' | 'inkpop';
+export type PowerFxId = 'classic' | 'sakura' | 'aurora' | 'volcanic' | 'inkpop' | 'bureaucracy';
 
 export type EarthSkinId = 'classic' | 'cabinet' | 'pancakes' | 'totem' | 'crystal';
 
-export type BoulderSkinId = 'classic' | 'cheese' | 'bowling' | 'disco' | 'meteor';
+export type BoulderSkinId = 'classic' | 'cheese' | 'bowling' | 'disco' | 'meteor' | 'fullMoon';
 
 export type NimbusSkinId = 'classic' | 'trampoline' | 'donut' | 'jello' | 'ufo';
 
-export type ChronoSkinId = 'classic' | 'grandfather' | 'universe' | 'bubblegum' | 'heaven-hr';
-export type TetherSkinId = 'classic' | 'vine' | 'lasso' | 'plasma' | 'candy';
+export type ChronoSkinId = 'classic' | 'grandfather' | 'universe' | 'bubblegum' | 'heaven-hr' | 'hourglass';
+export type TetherSkinId = 'classic' | 'vine' | 'lasso' | 'plasma' | 'candy' | 'velvetRope';
 
 export type ShrineMonumentId =
   | 'classic'
@@ -42,7 +44,9 @@ export type ShrineMonumentId =
   | 'neonhalo'
   | 'goldengary'
   | 'tikiAltar'
-  | 'magmaLamp';
+  | 'magmaLamp'
+  | 'oasis'
+  | 'approvedStamp';
 
 export type CitationId =
   | 'foothills-graduate'
@@ -188,6 +192,8 @@ export const GARY_SKINS: readonly GarySkinDef[] = [
   { id: 'stunt', name: 'Stunt Gary', tagline: 'Signed the waiver without reading past “danger”.', price: 120, citationId: null, unlockSource: 'stars' },
   { id: 'explorer', name: 'Volcano Explorer', tagline: 'Pith helmet rated for mild lava and severe overconfidence.', price: 95, citationId: null, unlockSource: 'stars' },
   { id: 'tiki', name: 'Lava Luau Gary', tagline: 'Tiki headband, hibiscus shirt, zero fear of active calderas.', price: 115, citationId: null, unlockSource: 'stars' },
+  { id: 'nomad', name: 'Mirage Nomad', tagline: 'Cardboard sun-hood, linen scarf, zero hydration strategy.', price: 95, citationId: null, unlockSource: 'stars' },
+  { id: 'executive', name: 'Executive Gary', tagline: 'Crooked power tie, moon-boot cuffs, pending HR approval.', price: 125, citationId: null, unlockSource: 'stars' },
   { id: 'silver', name: 'Silver Deity Gary', tagline: 'One mountain perfected. Chrome-plated humility.', price: null, citationId: 'silver-ascension', unlockSource: 'citation' },
   { id: 'deity', name: 'Golden Deity Gary', tagline: 'Every peak perfected. Officially too shiny for HR.', price: null, citationId: 'sunset-legend', unlockSource: 'citation' },
   { id: 'marmot', name: 'Marmot Gary', tagline: 'The promotion went to his head. And his tail.', price: null, citationId: null, unlockSource: 'secret' },
@@ -240,6 +246,13 @@ export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
     tagline: 'Bold comic halftone cyan, gold, and magenta power bursts.',
     price: 150,
     swatch: { primary: '#26d6f5', secondary: '#ff42a1', accent: '#ffe135' },
+  },
+  {
+    id: 'bureaucracy',
+    name: 'Celestial Bureaucracy',
+    tagline: 'Sticky-note gusts, gold-stamp bursts, crisp parchment pillars.',
+    price: 135,
+    swatch: { primary: '#f5e6b3', secondary: '#2f4570', accent: '#e84438' },
   },
 ];
 
@@ -317,6 +330,13 @@ export const BOULDER_SKINS: readonly BoulderSkinDef[] = [
     price: 140,
     swatch: { primary: '#2d2628', secondary: '#ff5a14', accent: '#ffd24a' },
   },
+  {
+    id: 'fullMoon',
+    name: 'Full Moon',
+    tagline: 'Pulled straight out of overtime orbit. Mildly grumpy.',
+    price: 135,
+    swatch: { primary: '#e8edf7', secondary: '#2e3a6a', accent: '#8fe7ff' },
+  },
 ];
 
 export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
@@ -379,9 +399,14 @@ export const CHRONO_SKINS: readonly ChronoSkinDef[] = [
     swatch: { primary: '#fa68af', secondary: '#fff1fb', accent: '#77ffea' },
   },
   {
-    id: 'heaven-hr', name: 'Heaven HR', price: null, citationId: 'mirage-survivor',
+    id: 'heaven-hr', name: 'Heaven HR', price: null, citationId: 'audacity-survivor',
     tagline: 'All overtime requests must be filed in triplicate.',
     swatch: { primary: '#293a59', secondary: '#ffefc0', accent: '#ed4034' },
+  },
+  {
+    id: 'hourglass', name: 'Hourglass Relic', price: null, citationId: 'mirage-survivor',
+    tagline: 'Desert sand drifts upward until the overtime clears.',
+    swatch: { primary: '#c9953f', secondary: '#f3dfb0', accent: '#45d6cc' },
   },
 ];
 
@@ -420,6 +445,13 @@ export const TETHER_SKINS: readonly TetherSkinDef[] = [
     tagline: 'Glossy peppermint candy halo streaming a pastel carnival ribbon and sprinkles.',
     price: 140,
     swatch: { primary: '#ff6ba8', secondary: '#ffe052', accent: '#6ee8ff' },
+  },
+  {
+    id: 'velvetRope',
+    name: 'Velvet Rope',
+    tagline: 'Pearly Gates intake queue stanchion. No cutting in line.',
+    price: 110,
+    swatch: { primary: '#b01f3d', secondary: '#ffd45c', accent: '#8a1730' },
   },
 ];
 
@@ -481,6 +513,20 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     citationId: 'gold-standard',
     swatch: { primary: '#ffd24a', secondary: '#fff2a0', accent: '#c98818' },
   },
+  {
+    id: 'oasis',
+    name: 'Desert Oasis',
+    tagline: 'Inflatable palm and a suspiciously shimmering mirage puddle.',
+    price: 90,
+    swatch: { primary: '#d9b37a', secondary: '#45d6cc', accent: '#2f9e72' },
+  },
+  {
+    id: 'approvedStamp',
+    name: 'Approved Stamp',
+    tagline: 'A towering rubber stamp enshrining Form 27B in gold.',
+    price: 115,
+    swatch: { primary: '#e6dfd1', secondary: '#ffd24a', accent: '#d9382e' },
+  },
 ];
 
 const DEATH_KINDS: readonly DeathKind[] = [
@@ -505,40 +551,40 @@ const DEATH_KINDS: readonly DeathKind[] = [
 ];
 
 export const CITATIONS: readonly CitationDef[] = [
-  // Expedition (7)
-  { id: 'foothills-graduate', title: 'Foothills Graduate', pillar: 'expedition', description: 'Summit Sunny Foothills in any non-tainted mode.', rewardStars: 50, targetCount: 1, levelId: 'tutorial' },
-  { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'expedition', description: 'Summit Mt. Blunder in any non-tainted mode.', rewardStars: 60, targetCount: 1, levelId: 'mt-blunder' },
-  { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-wipeout' },
-  { id: 'sizzle-survivor', title: 'Sizzle Survivor', pillar: 'expedition', description: 'Summit Mt. Sizzle in any non-tainted mode.', rewardStars: 55, targetCount: 1, levelId: 'mt-sizzle' },
-  { id: 'mirage-survivor', title: 'Mirage Survivor', pillar: 'expedition', description: 'Summit Mt. Mirage in any non-tainted mode.', rewardStars: 65, targetCount: 1, levelId: 'mt-mirage', trophyReward: { kind: 'chrono', id: 'heaven-hr' } },
-  { id: 'audacity-survivor', title: 'Executive Ascension', pillar: 'expedition', description: 'Summit Mt. Audacity in any non-tainted mode.', rewardStars: 90, targetCount: 1, levelId: 'mt-audacity' },
-  { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 80, targetCount: 1 },
-  { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 85, targetCount: 3 },
-  // Combo & Skill Mastery (9)
-  { id: 'field-scientist', title: 'Field Scientist', pillar: 'combo', description: 'Trigger 4 distinct power or hazard synergies.', rewardStars: 60, targetCount: 4 },
-  { id: 'mad-scientist', title: 'Mad Scientist', pillar: 'combo', description: `Trigger all ${ALL_SYNERGY_KINDS.length} distinct power and hazard synergies.`, rewardStars: 120, targetCount: ALL_SYNERGY_KINDS.length },
-  { id: 'in-the-zone', title: 'In The Zone', pillar: 'combo', description: 'Reach Divine Flow (Devotion Tier ×3) 5 times across your career.', rewardStars: 80, targetCount: 5 },
-  { id: 'air-mail', title: 'Air Mail', pillar: 'combo', description: 'Summit 2 different mountains with Gust + Nimbus + Boulder, without Earth.', rewardStars: 95, targetCount: 2 },
-  { id: 'close-call', title: 'Close Call', pillar: 'combo', description: 'Pull off 15 Clutch Saves across your career.', rewardStars: 90, targetCount: 15 },
-  { id: 'smooth-operator', title: 'Smooth Operator', pillar: 'combo', description: 'Land 15 Feather Landings across your career.', rewardStars: 85, targetCount: 15 },
-  { id: 'alley-oop-ace', title: 'Alley-Oop Ace', pillar: 'combo', description: 'Chain 20 Nimbus Alley-Oops across your career.', rewardStars: 90, targetCount: 20 },
-  { id: 'shrine-architect', title: 'Shrine Architect', pillar: 'combo', description: 'Build 60 Shrines across your career.', rewardStars: 95, targetCount: 60 },
-  { id: 'combo-artist', title: 'Combo Artist', pillar: 'combo', description: 'Trigger 30 total synergies across your career.', rewardStars: 85, targetCount: 30 },
-  { id: 'slingshot-ace', title: 'Airborne HR Policy', pillar: 'combo', description: 'Land 10 Slingshot or Trapeze synergies with Halo Tether.', rewardStars: 55, targetCount: 10 },
-  { id: 'thermal-specialist', title: 'Thermal Hazard Specialist', pillar: 'combo', description: 'Trigger 6 Meteor Catch or Jawbreaker synergies on volcanic climbs.', rewardStars: 65, targetCount: 6 },
-  { id: 'executive-clearance', title: 'Executive Clearance', pillar: 'combo', description: 'Trigger all 4 celestial synergies (Paper Jam, Express Mail, Halo Hop, Sunscreen).', rewardStars: 100, targetCount: 4 },
+  // Expedition (8)
+  { id: 'foothills-graduate', title: 'Foothills Graduate', pillar: 'expedition', description: 'Summit Sunny Foothills in any non-tainted mode.', rewardStars: 45, targetCount: 1, levelId: 'tutorial' },
+  { id: 'blunder-survivor', title: 'Blunder Survivor', pillar: 'expedition', description: 'Summit Mt. Blunder in any non-tainted mode.', rewardStars: 55, targetCount: 1, levelId: 'mt-blunder' },
+  { id: 'wipeout-legend', title: 'Wipeout Legend', pillar: 'expedition', description: 'Summit Mt. Wipeout in any non-tainted mode.', rewardStars: 65, targetCount: 1, levelId: 'mt-wipeout' },
+  { id: 'sizzle-survivor', title: 'Sizzle Survivor', pillar: 'expedition', description: 'Summit Mt. Sizzle in any non-tainted mode.', rewardStars: 75, targetCount: 1, levelId: 'mt-sizzle' },
+  { id: 'mirage-survivor', title: 'Mirage Survivor', pillar: 'expedition', description: 'Summit Mt. Mirage in any non-tainted mode.', rewardStars: 85, targetCount: 1, levelId: 'mt-mirage', trophyReward: { kind: 'chrono', id: 'hourglass' } },
+  { id: 'audacity-survivor', title: 'Executive Ascension', pillar: 'expedition', description: 'Summit Mt. Audacity in any non-tainted mode.', rewardStars: 100, targetCount: 1, levelId: 'mt-audacity', trophyReward: { kind: 'chrono', id: 'heaven-hr' } },
+  { id: 'osha-compliant', title: 'OSHA Compliant', pillar: 'expedition', description: 'Summit any mountain with zero deaths.', rewardStars: 75, targetCount: 1 },
+  { id: 'waiver-signed', title: 'Waiver Signed', pillar: 'expedition', description: 'Complete 3 climbs with a Challenge Waiver or Official Sprint active.', rewardStars: 75, targetCount: 3 },
+  // Combo & Skill Mastery (12)
+  { id: 'field-scientist', title: 'Field Scientist', pillar: 'combo', description: 'Trigger 4 distinct power or hazard synergies.', rewardStars: 50, targetCount: 4 },
+  { id: 'mad-scientist', title: 'Mad Scientist', pillar: 'combo', description: `Trigger all ${ALL_SYNERGY_KINDS.length} distinct power and hazard synergies.`, rewardStars: 110, targetCount: ALL_SYNERGY_KINDS.length },
+  { id: 'in-the-zone', title: 'In The Zone', pillar: 'combo', description: 'Reach Divine Flow (Devotion Tier ×3) 5 times across your career.', rewardStars: 70, targetCount: 5 },
+  { id: 'air-mail', title: 'Air Mail', pillar: 'combo', description: 'Summit 2 different mountains with Gust + Nimbus + Boulder, without Earth.', rewardStars: 85, targetCount: 2 },
+  { id: 'close-call', title: 'Close Call', pillar: 'combo', description: 'Pull off 15 Clutch Saves across your career.', rewardStars: 75, targetCount: 15 },
+  { id: 'smooth-operator', title: 'Smooth Operator', pillar: 'combo', description: 'Land 15 Feather Landings across your career.', rewardStars: 70, targetCount: 15 },
+  { id: 'alley-oop-ace', title: 'Alley-Oop Ace', pillar: 'combo', description: 'Chain 20 Nimbus Alley-Oops across your career.', rewardStars: 75, targetCount: 20 },
+  { id: 'shrine-architect', title: 'Shrine Architect', pillar: 'combo', description: 'Build 60 Shrines across your career.', rewardStars: 80, targetCount: 60 },
+  { id: 'combo-artist', title: 'Combo Artist', pillar: 'combo', description: 'Trigger 30 total synergies across your career.', rewardStars: 75, targetCount: 30 },
+  { id: 'slingshot-ace', title: 'Airborne HR Policy', pillar: 'combo', description: 'Land 10 Slingshot or Trapeze synergies with Halo Tether.', rewardStars: 70, targetCount: 10 },
+  { id: 'thermal-specialist', title: 'Thermal Hazard Specialist', pillar: 'combo', description: 'Trigger 6 Meteor Catch or Jawbreaker synergies on volcanic climbs.', rewardStars: 75, targetCount: 6 },
+  { id: 'executive-clearance', title: 'Executive Clearance', pillar: 'combo', description: 'Trigger all 4 celestial synergies (Paper Jam, Express Mail, Halo Hop, Sunscreen).', rewardStars: 95, targetCount: 4 },
   // Comedy & Chaos (3)
-  { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary deaths.', rewardStars: 70, targetCount: 7 },
-  { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: `Witness all ${DEATH_KINDS.length} unique kinds of Gary deaths.`, rewardStars: 115, targetCount: DEATH_KINDS.length },
-  { id: 'frequent-flyer', title: 'Frequent Flyer', pillar: 'comedy', description: 'Witness 50 total Gary deaths across your career.', rewardStars: 75, targetCount: 50 },
+  { id: 'hr-incident-report', title: 'HR Incident Report', pillar: 'comedy', description: 'Witness 7 unique kinds of Gary deaths.', rewardStars: 60, targetCount: 7 },
+  { id: 'full-medical-chart', title: 'Full Medical Chart', pillar: 'comedy', description: `Witness all ${DEATH_KINDS.length} unique kinds of Gary deaths.`, rewardStars: 105, targetCount: DEATH_KINDS.length },
+  { id: 'frequent-flyer', title: 'Frequent Flyer', pillar: 'comedy', description: 'Witness 50 total Gary deaths across your career.', rewardStars: 65, targetCount: 50 },
   // Sunset Sprint Prestige (4)
-  { id: 'bronze-sprinter', title: 'Bronze Sprinter', pillar: 'sprint', description: 'Earn Official Sprint medals (Bronze or better) on every mountain.', rewardStars: 90, targetCount: LEVELS.length },
+  { id: 'bronze-sprinter', title: 'Bronze Sprinter', pillar: 'sprint', description: 'Earn Official Sprint medals (Bronze or better) on every mountain.', rewardStars: 80, targetCount: LEVELS.length },
   {
     id: 'gold-standard',
     title: 'Gold Standard',
     pillar: 'sprint',
     description: 'Earn Gold or Deity on every mountain in Official Sprint.',
-    rewardStars: 140,
+    rewardStars: 125,
     targetCount: LEVELS.length,
     trophyReward: { kind: 'shrine', id: 'goldengary' },
   },
@@ -547,7 +593,7 @@ export const CITATIONS: readonly CitationDef[] = [
     title: 'Silver Ascension',
     pillar: 'sprint',
     description: 'Earn a Deity medal on any 1 mountain in Official Sprint.',
-    rewardStars: 120,
+    rewardStars: 105,
     targetCount: 1,
     trophyReward: { kind: 'skin', id: 'silver' },
   },
@@ -556,7 +602,7 @@ export const CITATIONS: readonly CitationDef[] = [
     title: 'Sunset Legend',
     pillar: 'sprint',
     description: 'Earn a Deity medal on every mountain in Official Sprint.',
-    rewardStars: 250,
+    rewardStars: 220,
     targetCount: LEVELS.length,
     trophyReward: { kind: 'skin', id: 'deity' },
   },
@@ -590,6 +636,8 @@ export interface CareerState {
   unlockedCitations: CitationId[];
   /** Skins unlocked since the player last opened Locker (for notification dot). */
   unseenSkins: GarySkinId[];
+  /** Chrono skins unlocked since the player last opened Locker. */
+  unseenChronoSkins: ChronoSkinId[];
   /** Shrines unlocked since the player last opened Locker. */
   unseenShrines: ShrineMonumentId[];
   /** Citations completed since the player last opened Locker. */
@@ -614,6 +662,8 @@ export interface CareerState {
   mirageRankMigrated: boolean;
   /** One-time gate marking legacy 9-rank claimedRanks [6, 7, 8] -> [7, 8, 9] remap for Mt. Audacity. */
   audacityRankMigrated: boolean;
+  /** One-time gate grandfathering heaven-hr Chrono trophy when it moved from mirage-survivor to audacity-survivor. */
+  chronoTrophyMigrated: boolean;
   /** Mountains whose one-time First Clear star bonus has been paid. */
   firstClearsPaid: string[];
   /** Per-mountain Official Sprint medal tiers whose one-time star bonus has been paid. */
@@ -699,10 +749,10 @@ export type PurchaseResult = { state: CareerState; purchased: boolean };
 
 const MEDAL_ORDER: readonly SprintMedalTier[] = ['bronze', 'silver', 'gold', 'deity'];
 const MEDAL_STARS: Record<SprintMedalTier, number> = {
-  bronze: 20,
-  silver: 30,
-  gold: 45,
-  deity: 75,
+  bronze: 15,
+  silver: 25,
+  gold: 40,
+  deity: 65,
 };
 const MEDAL_LABELS: Record<SprintMedalTier, string> = {
   bronze: 'Bronze',
@@ -713,14 +763,14 @@ const MEDAL_LABELS: Record<SprintMedalTier, string> = {
 
 const SUMMIT_BASE_STARS: Record<string, number> = {
   tutorial: 25,
-  'mt-blunder': 50,
-  'mt-wipeout': 60,
-  'mt-sizzle': 65,
+  'mt-blunder': 40,
+  'mt-wipeout': 50,
+  'mt-sizzle': 60,
   'mt-mirage': 70,
   'mt-audacity': 85,
 };
 const FALLBACK_SUMMIT_STARS = 35;
-const FIRST_CLEAR_BONUS = 30;
+const FIRST_CLEAR_BONUS = 25;
 const DEATHLESS_BONUS = 20;
 const WAIVER_BONUS = 15;
 const REPEAT_SPRINT_BONUS = 10;
@@ -842,6 +892,7 @@ export function emptyCareerState(): CareerState {
     shuffleUnlocked: false,
     unlockedCitations: [],
     unseenSkins: [],
+    unseenChronoSkins: [],
     unseenShrines: [],
     unseenCitations: [],
     deathKindsSeen: [],
@@ -854,6 +905,7 @@ export function emptyCareerState(): CareerState {
     progressionMigrated: true,
     mirageRankMigrated: true,
     audacityRankMigrated: true,
+    chronoTrophyMigrated: true,
     firstClearsPaid: [],
     claimedMedalTiers: {},
     v2Migrated: true,
@@ -924,8 +976,9 @@ export function isTetherSkinUnlocked(state: CareerState, skinId: TetherSkinId): 
 export function isChronoSkinUnlocked(state: CareerState, skinId: ChronoSkinId): boolean {
   const skin = CHRONO_SKIN_BY_ID.get(skinId);
   if (!skin) return false;
-  if (skin.citationId) return state.unlockedCitations.includes(skin.citationId);
-  return skin.price === 0 || state.ownedChronoSkins.includes(skinId);
+  if (skin.price === 0) return true;
+  if (state.ownedChronoSkins.includes(skinId)) return true;
+  return Boolean(skin.citationId && state.unlockedCitations.includes(skin.citationId));
 }
 
 export function isShrineUnlocked(state: CareerState, shrineId: ShrineMonumentId): boolean {
@@ -1063,6 +1116,7 @@ export function buyChronoSkin(state: CareerState, skinId: ChronoSkinId): Purchas
       goldStars: state.goldStars - skin.price,
       ownedChronoSkins: unique([...state.ownedChronoSkins, skinId]),
       equippedChronoSkin: skinId,
+      unseenChronoSkins: state.unseenChronoSkins.filter((id) => id !== skinId),
     },
     purchased: true,
   };
@@ -1271,6 +1325,7 @@ function unlock(state: CareerState, ids: readonly CitationId[]): CareerUpdate {
 
   let addedStars = 0;
   const newSkins: GarySkinId[] = [];
+  const newChronoSkins: ChronoSkinId[] = [];
   const newShrines: ShrineMonumentId[] = [];
   for (const id of newlyUnlocked) {
     const citation = CITATION_BY_ID.get(id);
@@ -1278,6 +1333,8 @@ function unlock(state: CareerState, ids: readonly CitationId[]): CareerUpdate {
     addedStars += citation.rewardStars;
     if (citation.trophyReward?.kind === 'skin') {
       newSkins.push(citation.trophyReward.id);
+    } else if (citation.trophyReward?.kind === 'chrono') {
+      newChronoSkins.push(citation.trophyReward.id);
     } else if (citation.trophyReward?.kind === 'shrine') {
       newShrines.push(citation.trophyReward.id);
     }
@@ -1292,6 +1349,8 @@ function unlock(state: CareerState, ids: readonly CitationId[]): CareerUpdate {
       unseenCitations: unique([...state.unseenCitations, ...newlyUnlocked]),
       ownedSkins: newSkins.length ? unique([...state.ownedSkins, ...newSkins]) : state.ownedSkins,
       unseenSkins: newSkins.length ? unique([...state.unseenSkins, ...newSkins]) : state.unseenSkins,
+      ownedChronoSkins: newChronoSkins.length ? unique([...state.ownedChronoSkins, ...newChronoSkins]) : state.ownedChronoSkins,
+      unseenChronoSkins: newChronoSkins.length ? unique([...state.unseenChronoSkins, ...newChronoSkins]) : state.unseenChronoSkins,
       ownedShrines: newShrines.length ? unique([...state.ownedShrines, ...newShrines]) : state.ownedShrines,
       unseenShrines: newShrines.length ? unique([...state.unseenShrines, ...newShrines]) : state.unseenShrines,
     },
@@ -1712,6 +1771,7 @@ export function parseCareerState(raw: string | null): CareerState {
     const isProgressionMigrated = saved.progressionMigrated === true;
     const isMirageRankMigrated = saved.mirageRankMigrated === true;
     const isAudacityRankMigrated = saved.audacityRankMigrated === true;
+    const isChronoTrophyMigrated = saved.chronoTrophyMigrated === true;
     // Existing saves start cleanly at R0 so players experience the full unlock arc & promotion bonuses fresh.
     // Already-migrated saves keep campaignClears intact and remap legacy prestige ranks cleanly across Case #005 & #006.
     const campaignClears = isProgressionMigrated ? validIds(saved.campaignClears, mountainIds) : [];
@@ -1730,16 +1790,22 @@ export function parseCareerState(raw: string | null): CareerState {
     // Collect owned items: always start with defaults + trophy rewards for unlocked Citations.
     const ownedSkinsList: GarySkinId[] = ['classic', ...validIds(saved.ownedSkins, ALL_SKIN_IDS)];
     const ownedPowerFxList: PowerFxId[] = ['classic', ...validIds(saved.ownedPowerFx, ALL_POWER_FX_IDS)];
+    const ownedChronoSkinsList: ChronoSkinId[] = ['classic', ...validIds(saved.ownedChronoSkins, ALL_CHRONO_SKIN_IDS)];
     const ownedShrinesList: ShrineMonumentId[] = ['classic', ...validIds(saved.ownedShrines, ALL_SHRINE_IDS)];
 
     for (const id of unlockedCitations) {
       const citation = CITATION_BY_ID.get(id);
       if (citation?.trophyReward?.kind === 'skin') ownedSkinsList.push(citation.trophyReward.id);
+      if (citation?.trophyReward?.kind === 'chrono') ownedChronoSkinsList.push(citation.trophyReward.id);
       if (citation?.trophyReward?.kind === 'shrine') ownedShrinesList.push(citation.trophyReward.id);
       if (!isV2) {
         const legacySkin = LEGACY_V1_CITATION_SKIN[id];
         if (legacySkin) ownedSkinsList.push(legacySkin);
       }
+    }
+    // Grandfather heaven-hr Chrono trophy for saves that earned mirage-survivor before it moved to audacity-survivor.
+    if (!isChronoTrophyMigrated && unlockedCitations.includes('mirage-survivor')) {
+      ownedChronoSkinsList.push('heaven-hr');
     }
 
     const incidents = validIds(saved.incidents, INCIDENT_IDS);
@@ -1750,7 +1816,7 @@ export function parseCareerState(raw: string | null): CareerState {
     const ownedBoulderSkins = unique(['classic' as const, ...validIds(saved.ownedBoulderSkins, ALL_BOULDER_SKIN_IDS)]);
     const ownedNimbusSkins = unique(['classic' as const, ...validIds(saved.ownedNimbusSkins, ALL_NIMBUS_SKIN_IDS)]);
     const ownedTetherSkins = unique(['classic' as const, ...validIds(saved.ownedTetherSkins, ALL_TETHER_SKIN_IDS)]);
-    const ownedChronoSkins = unique(['classic' as const, ...validIds(saved.ownedChronoSkins, ALL_CHRONO_SKIN_IDS).filter(id => !chronoSkinById(id)?.citationId)]);
+    const ownedChronoSkins = unique(ownedChronoSkinsList);
     const ownedShrines = unique(ownedShrinesList);
 
     let goldStars = nonNegInt(saved.goldStars, 0);
@@ -1790,6 +1856,7 @@ export function parseCareerState(raw: string | null): CareerState {
       progressionMigrated: true,
       mirageRankMigrated: true,
       audacityRankMigrated: true,
+      chronoTrophyMigrated: true,
       firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
       claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
       friendlyFire: nonNegInt(saved.friendlyFire),
@@ -1810,6 +1877,7 @@ export function parseCareerState(raw: string | null): CareerState {
       waiverClears: nonNegInt(saved.waiverClears, 0),
       airMailLevels: validIds(saved.airMailLevels, mountainIds),
       unseenSkins: validIds(saved.unseenSkins, ALL_SKIN_IDS).filter((id) => ownedSkins.includes(id)),
+      unseenChronoSkins: validIds(saved.unseenChronoSkins, ALL_CHRONO_SKIN_IDS).filter((id) => ownedChronoSkins.includes(id)),
       unseenShrines: validIds(saved.unseenShrines, ALL_SHRINE_IDS).filter((id) => ownedShrines.includes(id)),
       unseenCitations: validIds(saved.unseenCitations, ALL_CITATION_IDS).filter((id) => unlockedCitations.includes(id)),
     };

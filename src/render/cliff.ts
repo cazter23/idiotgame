@@ -885,6 +885,23 @@ function paintDesert(random: () => number, deep: boolean, masonry = false): THRE
   }
   // Carved sandstone block courses (and gilded pyramid masonry joints in Acts 2-3).
   if (masonry) {
+    c.fillStyle = deep ? '#24244f9c' : '#ffd89577';
+    c.fillRect(0, 0, TEX_W, TEX_H);
+    for (const y of [21, 227]) {
+      c.fillStyle = '#2a2755';
+      c.fillRect(0, y, TEX_W, 27);
+      c.fillStyle = '#edb259';
+      c.fillRect(0, y, TEX_W, 4);
+      c.fillRect(0, y + 24, TEX_W, 3);
+      for (let x = 0; x < TEX_W; x += 32) {
+        c.fillStyle = x % 128 ? '#429591' : '#ffe4a0';
+        c.beginPath();
+        c.moveTo(x, y + 6);
+        c.lineTo(x + 15, y + 21);
+        c.lineTo(x + 30, y + 6);
+        c.fill();
+      }
+    }
     const rowH = 68;
     for (let row = 0; row < 7; row++) {
       const y = 36 + row * rowH;

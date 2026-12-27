@@ -220,7 +220,7 @@ test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gol
 
     // Switch to Powers tab and buy Sakura Breeze (90 ★)
     byData(container, 'tab', 'powers').click();
-    assert.equal(cardsIn(byClass(container, 'wardrobe-grid')).length, 5);
+    assert.equal(cardsIn(byClass(container, 'wardrobe-grid')).length, 6);
     byData(container, 'powerFxId', 'sakura').click();
     assert.equal(cta.textContent, 'Unlock · ★ 90');
     assert.equal(cta.disabled, false);
@@ -231,7 +231,7 @@ test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gol
 
     // Switch to Shrines tab: Campfire (60 ★) unaffordable with 15 ★, Golden Gary is Trophy
     byData(container, 'tab', 'shrines').click();
-    assert.equal(cardsIn(byClass(container, 'wardrobe-grid')).length, 8);
+    assert.equal(cardsIn(byClass(container, 'wardrobe-grid')).length, 10);
     byData(container, 'shrineId', 'campfire').click();
     assert.equal(cta.textContent, 'Need ★ 60');
     assert.equal(cta.disabled, true);
@@ -746,7 +746,7 @@ test('Citations tab pins Next Payout spotlight for closest unfinished bounty whi
   });
 });
 
-test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter counts, and contextual stage labels', () => {
+test('Powers tab displays 6 sub-pills with per-catalog custom-SVG cards, live filter counts, and contextual stage labels', () => {
   withFakeDom(() => {
     localStorage.setItem(
       'keep-gary-alive:career-v1',
@@ -800,15 +800,24 @@ test('Powers tab displays 5 sub-pills with 5 custom-SVG cards each, live filter 
       tether: 'Test Tether',
       chrono: 'Test Chrono',
     };
+    const expectedCounts: Record<(typeof subtabs)[number], number> = {
+      gust: 6,
+      earth: 5,
+      boulder: 6,
+      nimbus: 5,
+      tether: 6,
+      chrono: 6,
+    };
     const stageBtn = byClass(root, 'wardrobe-stage-btn');
     for (const subtab of subtabs) {
       byData(root, 'powerSubtab', subtab).click();
       assert.equal(byData(root, 'powerSubtab', subtab).getAttribute('aria-selected'), 'true');
-      assert.equal(byData(root, 'filter', 'all').textContent, 'All (5)');
+      const count = expectedCounts[subtab];
+      assert.equal(byData(root, 'filter', 'all').textContent, `All (${count})`);
       assert.equal(byData(root, 'filter', 'owned').textContent, 'Owned (1)');
-      assert.equal(byData(root, 'filter', 'locked').textContent, 'Locked (4)');
+      assert.equal(byData(root, 'filter', 'locked').textContent, `Locked (${count - 1})`);
       const cards = cardsIn(byClass(root, 'wardrobe-grid'));
-      assert.equal(cards.length, 5, `${subtab} should show 5 cosmetic cards`);
+      assert.equal(cards.length, count, `${subtab} should show ${count} cosmetic cards`);
       for (const card of cards) {
         const icon = byClass(card, 'wardrobe-tile-icon');
         assert.match(icon.innerHTML, /<svg[^>]*viewBox="0 0 44 44"/);
@@ -845,29 +854,34 @@ test('Locker hides filter tabs on small catalogs and resets filters so switching
       (node) => node.getAttribute('aria-label') === 'Filter locker items',
     );
     assert.ok(itemFilterWrap);
-    assert.equal(itemFilterWrap.hidden, false, 'Gary (14 skins) keeps filter tabs visible');
+    assert.equal(itemFilterWrap.hidden, false, 'Gary (16 skins) keeps filter tabs visible');
     assert.equal(byClass(root, 'wardrobe-controls').hidden, false);
 
     // Put Gary in the Locked filter, then switch to small catalogs that hide the filter bar.
     byData(root, 'filter', 'locked').click();
-    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 13);
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 15);
 
     byData(root, 'lockerTab', 'powers').click();
-    assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item sub-tabs hide filter tabs');
+    assert.equal(itemFilterWrap.hidden, true, 'Powers 5-6 item sub-tabs hide filter tabs');
     assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the power sub-switcher');
+    const subCounts = { gust: 6, earth: 5, boulder: 6, nimbus: 5, tether: 6, chrono: 6 } as const;
     for (const subtab of ['gust', 'earth', 'boulder', 'nimbus', 'tether', 'chrono'] as const) {
       byData(root, 'powerSubtab', subtab).click();
       assert.equal(itemFilterWrap.hidden, true, `${subtab} should keep filter tabs hidden`);
-      assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 5, `${subtab} should show all 5 items`);
+      assert.equal(
+        cardsIn(byClass(root, 'wardrobe-grid')).length,
+        subCounts[subtab],
+        `${subtab} should show all ${subCounts[subtab]} items`,
+      );
     }
 
     byData(root, 'lockerTab', 'shrines').click();
-    assert.equal(itemFilterWrap.hidden, false, 'Shrines 8-item catalog keeps filter tabs visible');
+    assert.equal(itemFilterWrap.hidden, false, 'Shrines 10-item catalog keeps filter tabs visible');
     assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Shrines keeps the filter controls row');
-    assert.equal(byData(root, 'filter', 'all').textContent, 'All (8)');
+    assert.equal(byData(root, 'filter', 'all').textContent, 'All (10)');
     assert.equal(byData(root, 'filter', 'owned').textContent, 'Owned (1)');
-    assert.equal(byData(root, 'filter', 'locked').textContent, 'Locked (7)');
-    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 8, 'Shrines should show all 8 items');
+    assert.equal(byData(root, 'filter', 'locked').textContent, 'Locked (9)');
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 10, 'Shrines should show all 10 items');
     assert.equal(root.classList.contains('no-controls'), false, 'Shrines tab keeps filter controls visible');
 
     // Returning to Gary still shows All (the stale Locked filter was reset, not trapped).
@@ -875,7 +889,7 @@ test('Locker hides filter tabs on small catalogs and resets filters so switching
     assert.equal(root.classList.contains('no-controls'), false);
     assert.equal(itemFilterWrap.hidden, false);
     assert.equal(byData(root, 'filter', 'all').getAttribute('aria-selected'), 'true');
-    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 14);
+    assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 16);
     view.close();
   });
 });
@@ -1106,11 +1120,13 @@ test('Climb review tabs and citation pager emit paper cues and layout callbacks 
   });
 });
 
-test('Chrono previews stay separate from purchases, and the Mirage reward equips from Results', () => {
+test('Chrono previews stay separate from purchases, unseen dots propagate, and the Audacity reward equips from Results', () => {
   withFakeDom(() => {
     localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify({
       ...emptyCareerState(), goldStars: 500, campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'],
-      unlockedCitations: ['mirage-survivor'],
+      unlockedCitations: ['audacity-survivor'],
+      ownedChronoSkins: ['classic', 'heaven-hr'],
+      unseenChronoSkins: ['heaven-hr'],
     }));
     const career = new CareerStore();
     const root = new FakeElement('div');
@@ -1120,7 +1136,9 @@ test('Chrono previews stay separate from purchases, and the Mirage reward equips
       onPreviewChronoSkin: id => { preview = id; },
     });
     view.show();
+    assert.ok(byData(root, 'lockerTab', 'powers').classList.contains('has-unseen'));
     byData(root, 'lockerTab', 'powers').click();
+    assert.ok(byData(root, 'powerSubtab', 'chrono').classList.contains('has-unseen'));
     byData(root, 'powerSubtab', 'chrono').click();
     byData(root, 'chronoSkinId', 'universe').click();
     assert.equal(preview, 'universe');
@@ -1129,15 +1147,37 @@ test('Chrono previews stay separate from purchases, and the Mirage reward equips
     assert.equal(career.equippedChronoSkin, 'universe');
     view.close();
     assert.equal(preview, null);
+    assert.equal(career.value.unseenChronoSkins.length, 0);
     const report = new FakeElement('div');
     const summary = new RunSummary(report as unknown as HTMLElement, {
       onEquipSkin: () => false, onOpenWardrobe: () => {},
       getEquippedChrono: () => career.equippedChronoSkin,
       onEquipChrono: id => career.equipChronoSkin(id),
     });
-    summary.setLatestUnlocks(['mirage-survivor']);
+    summary.setLatestUnlocks(['audacity-survivor']);
     byData(report, 'equipChronoSkin', 'heaven-hr').click();
     assert.equal(new CareerStore().equippedChronoSkin, 'heaven-hr');
+  });
+});
+
+test('Citations tab surfaces Chrono trophy labels on completed Mirage and Audacity bounties', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    career.unlockAll();
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {}, onBack: () => {}, getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+    });
+    view.show();
+    byData(root, 'lockerTab', 'citations').click();
+    byData(root, 'citationFilter', 'all').click();
+    const mirage = byData(root, 'citationId', 'mirage-survivor');
+    const audacity = byData(root, 'citationId', 'audacity-survivor');
+    assert.match(byClass(mirage, 'bounty-seal').textContent, /Hourglass Relic · Chrono/);
+    assert.match(byClass(audacity, 'bounty-seal').textContent, /Heaven HR · Chrono/);
+    view.close();
   });
 });
 
@@ -1149,10 +1189,33 @@ test('Collections require every piece, persist together and lose the pennant whe
     assert.deepEqual(career.value, initial);
     career.unlockAll();
     const balance = career.goldStars;
+    const expectedNewSets: Record<string, Record<string, string>> = {
+      'Sun & Sand': {
+        equippedSkin: 'nomad', equippedChronoSkin: 'hourglass',
+        equippedShrine: 'oasis', equippedTetherSkin: 'lasso',
+      },
+      'Overtime Approved': {
+        equippedSkin: 'executive', equippedTetherSkin: 'velvetRope',
+        equippedShrine: 'approvedStamp', equippedChronoSkin: 'heaven-hr',
+      },
+      'Lava Luau': {
+        equippedSkin: 'tiki', equippedPowerFx: 'volcanic',
+        equippedShrine: 'tikiAltar', equippedTetherSkin: 'vine',
+      },
+    };
+    for (const name of Object.keys(expectedNewSets)) {
+      assert.ok(COLLECTIONS.some((set) => set.name === name), `missing collection ${name}`);
+    }
     for (const set of COLLECTIONS) {
       assert.ok(career.equipCollection(set));
       assert.equal(new CareerStore().collection, set);
       assert.equal(career.goldStars, balance);
+      const expected = expectedNewSets[set.name];
+      if (expected) {
+        for (const [key, value] of Object.entries(expected)) {
+          assert.equal((career.value as unknown as Record<string, unknown>)[key], value, `${set.name}.${key}`);
+        }
+      }
       career.equipSkin('classic');
       assert.equal(career.collection, undefined);
     }

@@ -611,11 +611,11 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   assert.equal(HR_RANKS[4].unlocksLevelId, 'mt-mirage');
   assert.equal(HR_RANKS[4].unlocksPower, 'chrono');
   assert.equal(HR_RANKS[5].title, 'Temporal Auditor');
-  assert.equal(HR_RANKS[5].payGradeMultiplier, 1.5);
-  assert.equal(HR_RANKS[5].promoBonusStars, 90);
+  assert.equal(HR_RANKS[5].payGradeMultiplier, 1.25);
+  assert.equal(HR_RANKS[5].promoBonusStars, 80);
   assert.deepEqual(
     HR_RANKS.slice(6).map((r) => r.payGradeMultiplier),
-    [1.6, 1.7, 1.8, 1.95],
+    [1.3, 1.35, 1.4, 1.5],
   );
 
   // Legacy 8-rank save preserves campaignClears and remaps claimedRanks [5, 6, 7] -> [7, 8, 9]!
@@ -639,7 +639,7 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   assert.equal(isSprintUnlockedForLevel(migrated, 'mt-mirage'), false);
   assert.equal(computeCareerRank(migrated).rank, 4);
 
-  // Clearing Mt. Mirage on migrated save awards R5 (+90★) and unlocks mt-mirage Sprint + mirage-survivor Citation (+65★)!
+  // Clearing Mt. Mirage on migrated save awards R5 (+80★) and unlocks mt-mirage Sprint + mirage-survivor Citation (+85★)!
   const winSnap: ClimbWinSnapshot = {
     levelId: 'mt-mirage',
     deaths: 1,
@@ -654,7 +654,7 @@ test('Mt. Mirage features rolling dunes, rotating temple slabs, pendulums, prism
   assert.ok(cleared.newlyUnlocked.includes('mirage-survivor'));
   assert.equal(cleared.promotions.length, 1);
   assert.equal(cleared.promotions[0].rank.rank, 5);
-  assert.equal(cleared.promotions[0].bonusStars, 90);
+  assert.equal(cleared.promotions[0].bonusStars, 80);
   assert.equal(isSprintUnlockedForLevel(cleared.state, 'mt-mirage'), true);
   assert.deepEqual(cleared.state.claimedRanks, [1, 2, 3, 4, 5, 7, 8, 9]);
 
@@ -859,7 +859,7 @@ test('review-diff regressions: single Sky Boulder bank on frozen projectiles, Qu
     maxLabel = null;
     walk(lockerRoot);
     assert.ok(maxLabel);
-    assert.match((maxLabel as FakeElement).textContent, /1\.95× Stipend/);
+    assert.match((maxLabel as FakeElement).textContent, /1\.50× Stipend/);
     wardrobe.close();
   } finally {
     dom.restore();

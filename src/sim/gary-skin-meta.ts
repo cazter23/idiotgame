@@ -14,6 +14,8 @@ export type HatIconKind =
   | 'stuntHelmet'
   | 'pithHelmet'
   | 'tikiHeadband'
+  | 'desertHood'
+  | 'execCap'
   | 'halo';
 
 export interface SkinSwatch {
@@ -81,6 +83,14 @@ export const GARY_SKIN_META: Record<GarySkinId, GarySkinMeta> = {
   tiki: {
     hatIcon: 'tikiHeadband',
     swatch: { hat: '#8c5630', shirt: '#e8524a', shorts: '#d4b483', accent: '#45d6c2' },
+  },
+  nomad: {
+    hatIcon: 'desertHood',
+    swatch: { hat: '#e8d3a4', shirt: '#e3c07a', shorts: '#b88952', accent: '#2b9c98' },
+  },
+  executive: {
+    hatIcon: 'execCap',
+    swatch: { hat: '#2b3450', shirt: '#223456', shorts: '#2b2f3d', accent: '#d9a33a' },
   },
   silver: {
     hatIcon: 'halo',

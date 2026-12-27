@@ -113,6 +113,35 @@ const MONUMENT_GEO = {
   statueHand: new THREE.SphereGeometry(0.056, 8, 7),
   statueHead: new THREE.SphereGeometry(0.165, 12, 10),
   statueHalo: new THREE.TorusGeometry(0.22, 0.032, 8, 22),
+
+  // Desert Oasis
+  oasisBasin: new THREE.CylinderGeometry(0.52, 0.64, 0.22, 20),
+  oasisRim: new THREE.TorusGeometry(0.52, 0.055, 6, 20),
+  oasisWater: new THREE.CylinderGeometry(0.43, 0.43, 0.045, 20),
+  oasisRipple: new THREE.TorusGeometry(0.28, 0.016, 5, 18),
+  oasisPalmTrunk: new THREE.CylinderGeometry(0.055, 0.085, 0.92, 8),
+  oasisPalmFrond: new THREE.ConeGeometry(0.09, 0.46, 5),
+  oasisCoconut: new THREE.SphereGeometry(0.052, 8, 6),
+  oasisTowel: new THREE.BoxGeometry(0.34, 0.035, 0.22),
+  oasisTowelStripe: new THREE.BoxGeometry(0.34, 0.008, 0.045),
+  oasisRock: facet(new THREE.DodecahedronGeometry(0.095, 0)),
+  oasisRing: new THREE.TorusGeometry(0.11, 0.028, 6, 14),
+
+  // Approved Stamp
+  stampBase: new THREE.BoxGeometry(0.94, 0.15, 0.6),
+  stampBaseTrim: new THREE.BoxGeometry(0.8, 0.08, 0.52),
+  stampPedestal: new THREE.BoxGeometry(0.68, 0.34, 0.46),
+  stampNavyBand: new THREE.BoxGeometry(0.72, 0.12, 0.5),
+  stampTopCap: new THREE.BoxGeometry(0.78, 0.1, 0.54),
+  parchmentFrame: new THREE.BoxGeometry(0.62, 0.72, 0.05),
+  parchmentSlab: new THREE.BoxGeometry(0.54, 0.64, 0.075),
+  parchmentLabel: new THREE.PlaneGeometry(0.46, 0.56),
+  stampBody: new THREE.BoxGeometry(0.62, 0.25, 0.34),
+  stampRubber: new THREE.BoxGeometry(0.68, 0.08, 0.4),
+  stampCollar: new THREE.CylinderGeometry(0.11, 0.13, 0.14, 12),
+  stampHandle: new THREE.CylinderGeometry(0.085, 0.11, 0.34, 10),
+  stampKnob: new THREE.SphereGeometry(0.16, 12, 10),
+  sealRing: new THREE.TorusGeometry(0.17, 0.032, 6, 20),
 };
 
 const LAVA_GLASS_MAT = new THREE.MeshToonMaterial({
@@ -123,6 +152,46 @@ const LAVA_GLASS_MAT = new THREE.MeshToonMaterial({
   opacity: 0.42,
   depthWrite: false,
 });
+
+let parchmentLabelMat: THREE.MeshBasicMaterial | undefined;
+
+function getParchmentLabelMat(): THREE.MeshBasicMaterial {
+  if (parchmentLabelMat !== undefined) return parchmentLabelMat;
+  if (typeof document === 'undefined') {
+    return (parchmentLabelMat = new THREE.MeshBasicMaterial({ color: 0xffefc2 }));
+  }
+  const canvas = document.createElement('canvas');
+  canvas.width = 320;
+  canvas.height = 400;
+  const c = canvas.getContext?.('2d');
+  if (!c) return (parchmentLabelMat = new THREE.MeshBasicMaterial({ color: 0xffefc2 }));
+  c.fillStyle = '#fff0bf';
+  c.fillRect(0, 0, 320, 400);
+  c.strokeStyle = '#a56b1a';
+  c.lineWidth = 12;
+  c.strokeRect(12, 12, 296, 376);
+  c.strokeStyle = '#d9a33a';
+  c.lineWidth = 4;
+  c.strokeRect(28, 28, 264, 344);
+  c.textAlign = 'center';
+  c.textBaseline = 'middle';
+  c.fillStyle = '#2f4570';
+  c.font = '900 46px sans-serif';
+  c.fillText('FORM', 160, 86);
+  c.fillStyle = '#7a2f1b';
+  c.font = '900 116px sans-serif';
+  c.fillText('27B', 160, 188);
+  c.fillStyle = '#8a6a2a';
+  c.fillRect(54, 286, 212, 9);
+  c.fillRect(54, 314, 170, 9);
+  c.fillStyle = '#d9382e';
+  c.font = '900 27px sans-serif';
+  c.fillText('HEAVEN HR', 160, 356);
+  const texture = new THREE.CanvasTexture(canvas);
+  texture.colorSpace = THREE.SRGBColorSpace;
+  parchmentLabelMat = new THREE.MeshBasicMaterial({ map: texture });
+  return parchmentLabelMat;
+}
 
 function addMountsAndDevotion(
   g: THREE.Group,
@@ -731,7 +800,168 @@ function buildGoldenGaryMonument(tier: ShrineTier): THREE.Group {
   return g;
 }
 
-/** Build one of the 5 unlockable 3D Shrine Monuments (classic cairn lives in landmarks.ts). */
+function buildOasisMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.6, 0.44);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Sandstone basin rim with a bright flickering turquoise mirage puddle inside.
+  const basin = part(MONUMENT_GEO.oasisBasin, gilded ? 0xf2d288 : 0xd9b37a, { outline: 0.022 });
+  basin.position.y = 0.14;
+  const rim = part(MONUMENT_GEO.oasisRim, gilded ? 0xffd76a : 0xcba36a, { outline: 0.014 });
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = 0.255;
+  g.add(basin, rim);
+  for (const [x, z, scale, tone] of [
+    [-0.55, -0.18, 0.9, 0xc9a36d],
+    [0.56, -0.22, 0.78, 0xe0bf88],
+    [0.1, -0.34, 0.68, 0xc39a63],
+  ] as const) {
+    const rock = part(MONUMENT_GEO.oasisRock, tone, { outline: 0.016 });
+    rock.position.set(x, 0.07, z);
+    rock.scale.set(scale, scale * 0.7, scale);
+    rock.rotation.set(0.2, x * 2.1, z);
+    g.add(rock);
+  }
+
+  const water = new THREE.Group();
+  water.name = 'flame';
+  water.position.set(0, 0.285, 0.02);
+  const pool = new THREE.Mesh(
+    MONUMENT_GEO.oasisWater,
+    toon(0x16d9d6, { emissive: 0x0b9ea8 }),
+  );
+  const shimmer = new THREE.Mesh(
+    MONUMENT_GEO.oasisWater,
+    toon(0x8ff8f2, { emissive: 0x34c7cc, transparent: true, opacity: 0.55 }),
+  );
+  shimmer.scale.set(0.68, 1.15, 0.68);
+  shimmer.position.y = 0.035;
+  const rippleA = new THREE.Mesh(MONUMENT_GEO.oasisRipple, toon(0xd6fffb, { emissive: 0x68e4e2 }));
+  rippleA.rotation.x = Math.PI / 2;
+  rippleA.position.y = 0.05;
+  const rippleB = rippleA.clone();
+  rippleB.scale.setScalar(0.58);
+  rippleB.position.y = 0.053;
+  water.add(pool, shimmer, rippleA, rippleB);
+  g.add(water);
+
+  // Tiny inflatable swim ring bobbing on the mirage puddle.
+  const ring = part(MONUMENT_GEO.oasisRing, gilded ? 0xffd76a : 0xffe066, { outline: 0.012, castShadow: false });
+  ring.rotation.set(Math.PI / 2, 0.2, 0.1);
+  ring.position.set(-0.18, 0.305, 0.12);
+  ring.scale.set(1.18, 1.18, 1.18);
+  g.add(ring);
+
+  // Leaning toy palm tree in the back corner, complete with crown fronds & coconuts.
+  const palm = new THREE.Group();
+  palm.position.set(0.36, 0.2, -0.02);
+  palm.rotation.z = -0.16;
+  const trunk = part(MONUMENT_GEO.oasisPalmTrunk, gilded ? 0xd9a441 : 0x9a6a3c, { outline: 0.016 });
+  trunk.position.y = 0.46;
+  palm.add(trunk);
+  const crown = new THREE.Group();
+  crown.position.set(0, 0.94, 0.04);
+  const frondAngles = [-1.15, -0.58, 0, 0.58, 1.15] as const;
+  frondAngles.forEach((angle, i) => {
+    const frond = part(MONUMENT_GEO.oasisPalmFrond, i % 2 === 0 ? 0x2ea85e : 0x1f7f44, {
+      outline: 0.012,
+      emissive: 0x0b3f24,
+      castShadow: false,
+    });
+    frond.position.set(Math.sin(angle) * 0.2, Math.cos(angle) * 0.2, (i - 2) * 0.025);
+    frond.rotation.z = -angle;
+    frond.scale.set(0.9, 0.95, 0.55);
+    crown.add(frond);
+  });
+  for (const [x, z] of [[-0.055, 0.08], [0.055, 0.06]] as const) {
+    const coconut = part(MONUMENT_GEO.oasisCoconut, 0x7a4726, { outline: 0.01, castShadow: false });
+    coconut.position.set(x, 0.01, z);
+    crown.add(coconut);
+  }
+  palm.add(crown);
+  g.add(palm);
+
+  // Tiny striped beach towel spread beside the basin.
+  const towel = new THREE.Group();
+  towel.position.set(-0.46, 0.035, 0.34);
+  towel.rotation.y = 0.32;
+  const clothBase = new THREE.Mesh(MONUMENT_GEO.oasisTowel, toon(0xfff3d6));
+  towel.add(clothBase);
+  for (let i = 0; i < 4; i++) {
+    const stripe = new THREE.Mesh(MONUMENT_GEO.oasisTowelStripe, toon(i % 2 === 0 ? 0x45d6cc : 0xff8f6b));
+    stripe.position.set(0, 0.021, -0.075 + i * 0.05);
+    towel.add(stripe);
+  }
+  g.add(towel);
+
+  addMountsAndDevotion(g, [0.52, 1.06, 0.04], [0, 0.62, 0.22], tier, 1.66, 1.78);
+  return g;
+}
+
+function buildApprovedStampMonument(tier: ShrineTier): THREE.Group {
+  const g = new THREE.Group();
+  const gilded = tier >= 3;
+
+  const shadow = makeContactShadow(0.62, 0.44);
+  shadow.position.y = 0.025;
+  g.add(shadow);
+
+  // Marble & Heaven HR navy tiers.
+  const base = part(MONUMENT_GEO.stampBase, gilded ? 0xffe7a0 : 0xe6dfd1, { outline: 0.022 });
+  base.position.y = 0.075;
+  const baseTrim = part(MONUMENT_GEO.stampBaseTrim, gilded ? 0xffc532 : 0x2f4570, { outline: 0.014, emissive: 0x0c1730 });
+  baseTrim.position.y = 0.17;
+  const pedestal = part(MONUMENT_GEO.stampPedestal, 0xf0eadf, { outline: 0.02 });
+  pedestal.position.y = 0.39;
+  const navyBand = part(MONUMENT_GEO.stampNavyBand, gilded ? 0xffc532 : 0x2f4570, { outline: 0.014, emissive: 0x0c1730 });
+  navyBand.position.y = 0.61;
+  const topCap = part(MONUMENT_GEO.stampTopCap, 0xf7f3ea, { outline: 0.018 });
+  topCap.position.y = 0.73;
+  g.add(base, baseTrim, pedestal, navyBand, topCap);
+
+  // Glowing golden FORM 27B parchment slab with red ink seal ring.
+  const parchment = new THREE.Group();
+  parchment.position.set(0, 1.14, 0.03);
+  parchment.rotation.z = -0.07;
+  const frame = part(MONUMENT_GEO.parchmentFrame, 0xffc532, { outline: 0.018, emissive: 0x6b4100 });
+  const slab = part(MONUMENT_GEO.parchmentSlab, 0xffe7a0, { outline: 0.016, emissive: 0x7a5200 });
+  slab.position.z = 0.03;
+  const label = new THREE.Mesh(MONUMENT_GEO.parchmentLabel, getParchmentLabelMat());
+  label.position.set(0, 0, 0.072);
+  label.castShadow = false;
+  label.receiveShadow = false;
+  const seal = new THREE.Mesh(MONUMENT_GEO.sealRing, toon(0xd9382e, { emissive: 0x7a110d }));
+  seal.position.set(0.13, -0.19, 0.078);
+  seal.scale.setScalar(0.68);
+  parchment.add(frame, slab, label, seal);
+  g.add(parchment);
+
+  // Oversized tilted mahogany-and-red rubber stamp crowning the form, with brass collar + handle.
+  const stamp = new THREE.Group();
+  stamp.position.set(-0.03, 1.71, 0.09);
+  stamp.rotation.set(0.12, -0.1, -0.3);
+  const body = part(MONUMENT_GEO.stampBody, 0x7a2f24, { outline: 0.022, emissive: 0x240907 });
+  const rubber = part(MONUMENT_GEO.stampRubber, 0xd9382e, { outline: 0.018, emissive: 0x4a0b09 });
+  rubber.position.y = -0.165;
+  const collar = part(MONUMENT_GEO.stampCollar, 0xd9a441, { outline: 0.014, emissive: 0x4a2f00 });
+  collar.position.y = 0.19;
+  const handle = part(MONUMENT_GEO.stampHandle, 0x8a3a2b, { outline: 0.016, emissive: 0x240907 });
+  handle.position.y = 0.4;
+  const knob = part(MONUMENT_GEO.stampKnob, 0x7a2f24, { outline: 0.02, emissive: 0x240907 });
+  knob.position.y = 0.59;
+  knob.scale.set(1.1, 0.85, 1.1);
+  stamp.add(body, rubber, collar, handle, knob);
+  g.add(stamp);
+
+  addMountsAndDevotion(g, [0.5, 1.14, 0.06], [0, 1.08, 0.22], tier, 2.5, 2.62);
+  return g;
+}
+
+/** Build one of the 9 unlockable 3D Shrine Monuments (classic cairn lives in landmarks.ts). */
 export function buildShrineMonument(
   monument: Exclude<ShrineMonumentId, 'classic'>,
   pal: ShrineBiomePalette,
@@ -752,5 +982,9 @@ export function buildShrineMonument(
       return buildMagmaLampMonument(tier);
     case 'goldengary':
       return buildGoldenGaryMonument(tier);
+    case 'oasis':
+      return buildOasisMonument(tier);
+    case 'approvedStamp':
+      return buildApprovedStampMonument(tier);
   }
 }

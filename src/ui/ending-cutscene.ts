@@ -1,6 +1,7 @@
 import type { GarySkinId } from '../sim/citations';
 import { GARY_SKIN_META, type HatIconKind, type SkinSwatch } from '../sim/gary-skin-meta';
-import type { GameMode } from '../sim/level';
+import { fieldGary, renderLevelPoster } from './level-posters';
+import { LEVELS, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
 import { loadoutMeta } from './power-meta';
 import { formatSprintTime } from './run-records';
@@ -260,8 +261,8 @@ export class EndingCutscene {
     const data = this.activeData;
     const meta = GARY_SKIN_META[data.skinId] ?? GARY_SKIN_META.classic;
     if (spec.id === 'archive') {
-      this.stage.innerHTML = buildArchiveSceneHtml(meta.hatIcon, meta.swatch);
-      const shutterTimes = reduced ? [60] : [260, 1020, 1780, 2540];
+      this.stage.innerHTML = buildArchiveSceneHtml(data.skinId);
+      const shutterTimes = reduced ? [60] : LEVELS.map((_, i) => 260 + i * 510);
       for (const delay of shutterTimes) {
         this.schedule(delay, () => this.hooks.onCue?.('shutter'));
       }
@@ -363,6 +364,20 @@ function garyHatSvg(hatIcon: HatIconKind, s: SkinSwatch, cx: number, cy: number,
         <rect x="-12" y="-8" width="24" height="6" rx="2" fill="${s.accent}" stroke="#151930" stroke-width="2.2"/>
         <path d="M-5 -8 L-9 -19 L-1 -12 L2 -22 L6 -12 L11 -18 L7 -8 Z" fill="#ff6d4d" stroke="#151930" stroke-width="2" stroke-linejoin="round"/>
       </g>`;
+    case 'desertHood':
+      return `<g transform="${tf}">
+        <path d="M-14 -3 C-15 -16 -8 -23 0 -23 C8 -23 15 -16 14 -3 L9 3 L-9 3 Z" fill="${s.hat}" stroke="#151930" stroke-width="2.4" stroke-linejoin="round"/>
+        <path d="M-12 -13 C-6 -16 6 -16 12 -13 L11 -8 C5 -11 -5 -11 -11 -8 Z" fill="${s.accent}" stroke="#151930" stroke-width="1.4"/>
+        <path d="M-11 -9 C-5 -10 5 -10 11 -9" fill="none" stroke="#e8c56d" stroke-width="2"/>
+      </g>`;
+    case 'execCap':
+      return `<g transform="${tf}">
+        <path d="M-13 -2 C-13 -15 13 -15 13 -2 Z" fill="${s.hat}" stroke="#151930" stroke-width="2.4"/>
+        <rect x="-13" y="-4" width="26" height="4" rx="2" fill="#cfd9e6" stroke="#151930" stroke-width="1.8"/>
+        <path d="M-11 0 H9 C14 0 17 1.5 18 4 C13 2.4 8 2.2 2 2.2 H-11 Z" fill="#151b2a" stroke="#151930" stroke-width="1.8"/>
+        <rect x="-3.5" y="-11" width="7" height="4.5" rx="1" fill="${s.accent}" stroke="#151930" stroke-width="1.4"/>
+        <ellipse cx="0" cy="-16.5" rx="8.5" ry="2.5" fill="none" stroke="#dfe9f7" stroke-width="2.2"/>
+      </g>`;
     case 'veil':
       return `<g transform="${tf}">
         <ellipse cx="0" cy="-3" rx="16" ry="4" fill="${s.hat}" stroke="#151930" stroke-width="2.4"/>
@@ -378,151 +393,13 @@ function garyHatSvg(hatIcon: HatIconKind, s: SkinSwatch, cx: number, cy: number,
   }
 }
 
-function buildArchiveSceneHtml(hatIcon: HatIconKind, swatch: SkinSwatch): string {
-  const polaroid1 = `<svg viewBox="0 0 220 155" aria-hidden="true">
-    <defs>
-      <linearGradient id="ec-p1-sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#69c6ff"/><stop offset="100%" stop-color="#e3f7ff"/>
-      </linearGradient>
-    </defs>
-    <rect width="220" height="155" fill="url(#ec-p1-sky)"/>
-    <circle cx="182" cy="34" r="19" fill="#ffd24a" stroke="#151930" stroke-width="3"/>
-    <circle cx="176" cy="32" r="2.2" fill="#151930"/><circle cx="188" cy="32" r="2.2" fill="#151930"/>
-    <path d="M177 39 Q182 43 187 39" fill="none" stroke="#151930" stroke-width="2.2" stroke-linecap="round"/>
-    <path d="M-10 120 Q55 82 125 112 T230 105 L230 160 L-10 160 Z" fill="#6cc45b" stroke="#151930" stroke-width="3"/>
-    <!-- Happy Grizzly Bear wearing Gary's hat! -->
-    <g transform="translate(84 96)">
-      <ellipse cx="0" cy="24" rx="34" ry="26" fill="#7c4b2b" stroke="#151930" stroke-width="3.2"/>
-      <ellipse cx="0" cy="28" rx="19" ry="15" fill="#b47e52"/>
-      <circle cx="-20" cy="-16" r="9" fill="#7c4b2b" stroke="#151930" stroke-width="3"/>
-      <circle cx="20" cy="-16" r="9" fill="#7c4b2b" stroke="#151930" stroke-width="3"/>
-      <circle cx="0" cy="-4" r="22" fill="#7c4b2b" stroke="#151930" stroke-width="3.2"/>
-      <ellipse cx="0" cy="2" rx="11" ry="8" fill="#d9b28a" stroke="#151930" stroke-width="2"/>
-      <ellipse cx="0" cy="-1" rx="4.5" ry="3.2" fill="#151930"/>
-      <circle cx="-8" cy="-8" r="2.6" fill="#151930"/><circle cx="8" cy="-8" r="2.6" fill="#151930"/>
-      <path d="M-5 5 Q0 10 5 5" fill="none" stroke="#151930" stroke-width="2.2" stroke-linecap="round"/>
-      ${garyHatSvg(hatIcon, swatch, 0, -21, 1.15)}
-    </g>
-    <!-- Tiny excited Gary waving -->
-    <g transform="translate(166 112)">
-      <rect x="-8" y="2" width="16" height="17" rx="5" fill="${swatch.shirt}" stroke="#151930" stroke-width="2.5"/>
-      <rect x="-7" y="16" width="14" height="9" rx="3" fill="${swatch.shorts}" stroke="#151930" stroke-width="2.2"/>
-      <path d="M-8 6 L-18 -4 M8 6 L18 -5" stroke="#151930" stroke-width="3.5" stroke-linecap="round"/>
-      <circle cx="0" cy="-9" r="10" fill="#ffd9b3" stroke="#151930" stroke-width="2.5"/>
-      <circle cx="-3.5" cy="-10" r="1.7" fill="#151930"/><circle cx="3.5" cy="-10" r="1.7" fill="#151930"/>
-      <path d="M-3 -5 Q0 -2 3 -5" fill="none" stroke="#151930" stroke-width="1.8" stroke-linecap="round"/>
-    </g>
-    <text x="152" y="84" font-family="Lilita, sans-serif" font-size="13" fill="#fff6df" stroke="#151930" stroke-width="3" paint-order="stroke">HUG!!</text>
-  </svg>`;
-
-  const polaroid2 = `<svg viewBox="0 0 220 155" aria-hidden="true">
-    <defs>
-      <linearGradient id="ec-p2-sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#ffd57a"/><stop offset="100%" stop-color="#fff1c7"/>
-      </linearGradient>
-    </defs>
-    <rect width="220" height="155" fill="url(#ec-p2-sky)"/>
-    <polygon points="15,122 65,44 118,122" fill="#5e8762" stroke="#151930" stroke-width="3"/>
-    <polygon points="118,122 164,56 212,122" fill="#4f7556" stroke="#151930" stroke-width="3"/>
-    <rect x="0" y="114" width="220" height="45" fill="#82a85a" stroke="#151930" stroke-width="3"/>
-    <!-- Tipped Honey Barrel -->
-    <g transform="translate(64 106) rotate(-18)">
-      <ellipse cx="26" cy="24" rx="28" ry="8" fill="#ffb81c" stroke="#151930" stroke-width="2.4"/>
-      <rect x="-24" y="-18" width="48" height="36" rx="10" fill="#b96d34" stroke="#151930" stroke-width="3"/>
-      <line x1="-12" y1="-18" x2="-12" y2="18" stroke="#443942" stroke-width="4"/>
-      <line x1="12" y1="-18" x2="12" y2="18" stroke="#443942" stroke-width="4"/>
-      <path d="M22 -11 Q34 -2 28 16 Q21 20 17 12 Z" fill="#ffc933" stroke="#151930" stroke-width="2.4"/>
-    </g>
-    <!-- Buzzing Bees -->
-    <g transform="translate(96 58)">
-      <ellipse cx="0" cy="0" rx="8" ry="6" fill="#ffd236" stroke="#151930" stroke-width="2.2"/>
-      <line x1="-2" y1="-5" x2="-2" y2="5" stroke="#151930" stroke-width="2.4"/>
-      <line x1="3" y1="-5" x2="3" y2="5" stroke="#151930" stroke-width="2.4"/>
-      <ellipse cx="-2" cy="-7" rx="5" ry="3" fill="#ffffffcc" stroke="#151930" stroke-width="1.5"/>
-    </g>
-    <g transform="translate(124 44) scale(0.85)">
-      <ellipse cx="0" cy="0" rx="8" ry="6" fill="#ffd236" stroke="#151930" stroke-width="2.2"/>
-      <line x1="0" y1="-5" x2="0" y2="5" stroke="#151930" stroke-width="2.4"/>
-      <ellipse cx="-2" cy="-7" rx="5" ry="3" fill="#ffffffcc" stroke="#151930" stroke-width="1.5"/>
-    </g>
-    <!-- Cheeky Mountain Goat -->
-    <g transform="translate(160 98)">
-      <rect x="-22" y="-8" width="38" height="24" rx="10" fill="#f5efe2" stroke="#151930" stroke-width="3"/>
-      <line x1="-14" y1="15" x2="-16" y2="30" stroke="#151930" stroke-width="4" stroke-linecap="round"/>
-      <line x1="8" y1="15" x2="11" y2="30" stroke="#151930" stroke-width="4" stroke-linecap="round"/>
-      <circle cx="-24" cy="-14" r="12" fill="#f5efe2" stroke="#151930" stroke-width="3"/>
-      <path d="M-28 -25 Q-34 -38 -19 -33" fill="none" stroke="#857463" stroke-width="4" stroke-linecap="round"/>
-      <path d="M-20 -25 Q-22 -37 -10 -31" fill="none" stroke="#857463" stroke-width="4" stroke-linecap="round"/>
-      <circle cx="-28" cy="-16" r="2.2" fill="#151930"/>
-      <path d="M-32 -8 L-28 -3 L-24 -8" fill="#d9cfb8" stroke="#151930" stroke-width="2"/>
-    </g>
-  </svg>`;
-
-  const polaroid3 = `<svg viewBox="0 0 220 155" aria-hidden="true">
-    <defs>
-      <linearGradient id="ec-p3-sky" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#87c5f7"/><stop offset="100%" stop-color="#eef9ff"/>
-      </linearGradient>
-    </defs>
-    <rect width="220" height="155" fill="url(#ec-p3-sky)"/>
-    <!-- Ski-lift cable & dangling chair -->
-    <line x1="-10" y1="36" x2="230" y2="14" stroke="#151930" stroke-width="2.5"/>
-    <g transform="translate(72 28) rotate(11)">
-      <line x1="0" y1="0" x2="0" y2="24" stroke="#151930" stroke-width="3"/>
-      <path d="M-16 24 L16 24 L16 38 L-16 38 Z" fill="#d93f3b" stroke="#151930" stroke-width="2.6"/>
-      <rect x="-12" y="29" width="24" height="5" fill="#ffd24a"/>
-    </g>
-    <!-- Snowy slope -->
-    <path d="M-10 92 Q90 88 230 132 L230 160 L-10 160 Z" fill="#ffffff" stroke="#151930" stroke-width="3"/>
-    <!-- Giant rolling Snowman Avalanche -->
-    <g transform="translate(148 96)">
-      <circle cx="0" cy="8" r="34" fill="#f2f9ff" stroke="#151930" stroke-width="3.2"/>
-      <circle cx="-18" cy="-20" r="18" fill="#ffffff" stroke="#151930" stroke-width="3"/>
-      <polygon points="-24,-22 -40,-18 -24,-15" fill="#ff7b29" stroke="#151930" stroke-width="2"/>
-      <circle cx="-22" cy="-26" r="2.2" fill="#151930"/><circle cx="-13" cy="-24" r="2.2" fill="#151930"/>
-      <path d="M-24 -12 Q-17 -7 -10 -12" fill="none" stroke="#151930" stroke-width="2.2" stroke-linecap="round"/>
-      <circle cx="6" cy="4" r="3" fill="#151930"/><circle cx="14" cy="14" r="3" fill="#151930"/>
-      <!-- Flying ski stuck in snowball -->
-      <line x1="16" y1="-22" x2="46" y2="-36" stroke="#ff5c4d" stroke-width="5" stroke-linecap="round"/>
-      <line x1="16" y1="-22" x2="46" y2="-36" stroke="#151930" stroke-width="2" stroke-linecap="round"/>
-    </g>
-    <!-- Snow puffs -->
-    <circle cx="96" cy="116" r="10" fill="#ffffff" stroke="#151930" stroke-width="2.4"/>
-    <circle cx="80" cy="122" r="7" fill="#ffffff" stroke="#151930" stroke-width="2.2"/>
-    <circle cx="44" cy="64" r="3" fill="#ffffff"/><circle cx="182" cy="44" r="3" fill="#ffffff"/>
-  </svg>`;
-
-  const polaroid4 = `<svg viewBox="0 0 220 155" aria-hidden="true">
-    <!-- Split Volcano & Mirage Postcard -->
-    <rect x="0" y="0" width="110" height="155" fill="#3a2138"/>
-    <rect x="110" y="0" width="110" height="155" fill="#f6c477"/>
-    <!-- Left: Mt. Sizzle Volcano + Lava Geyser -->
-    <polygon points="8,155 54,68 106,155" fill="#523747" stroke="#151930" stroke-width="3"/>
-    <path d="M44 74 Q54 34 65 74 Z" fill="#ff6b2b" stroke="#151930" stroke-width="2.4"/>
-    <circle cx="42" cy="42" r="6" fill="#ffbe3b" stroke="#151930" stroke-width="2"/>
-    <circle cx="68" cy="36" r="5" fill="#ff5e2b" stroke="#151930" stroke-width="2"/>
-    <rect x="0" y="132" width="110" height="23" fill="#ff5a1f" stroke="#151930" stroke-width="2.5"/>
-    <!-- Right: Mt. Mirage Pyramid + Sunbeam Mirror -->
-    <polygon points="122,138 172,54 220,138" fill="#e09c44" stroke="#151930" stroke-width="3"/>
-    <polygon points="172,54 220,138 192,138" fill="#bf7a2d"/>
-    <line x1="126" y1="22" x2="172" y2="54" stroke="#fff29a" stroke-width="7" stroke-linecap="round" opacity="0.88"/>
-    <line x1="172" y1="54" x2="132" y2="122" stroke="#ffe169" stroke-width="6" stroke-linecap="round" opacity="0.92"/>
-    <circle cx="126" cy="22" r="11" fill="#ffd94a" stroke="#151930" stroke-width="2.4"/>
-    <rect x="110" y="132" width="110" height="23" fill="#e8b25d" stroke="#151930" stroke-width="2.5"/>
-    <!-- Center divider -->
-    <line x1="110" y1="0" x2="110" y2="155" stroke="#151930" stroke-width="3.5" stroke-dasharray="6 4"/>
-    <!-- Tiny marshmallow stick crossing the divider -->
-    <line x1="68" y1="114" x2="130" y2="100" stroke="#151930" stroke-width="3" stroke-linecap="round"/>
-    <rect x="125" y="92" width="12" height="12" rx="3" fill="#fffdf7" stroke="#151930" stroke-width="2.2"/>
-  </svg>`;
-
-  const cards = [
-    { svg: polaroid1, label: 'CASE #001 · SUNNY FOOTHILLS', tilt: '-3.4deg', pin: '#e0473c' },
-    { svg: polaroid2, label: 'CASE #002 · MT. BLUNDER', tilt: '2.8deg', pin: '#ffc532' },
-    { svg: polaroid3, label: 'CASE #003 · MT. WIPEOUT', tilt: '-2.2deg', pin: '#4ec9f5' },
-    { svg: polaroid4, label: 'CASE #004–005 · SIZZLE & MIRAGE', tilt: '3.2deg', pin: '#ff7b3b' },
-  ];
-
+function buildArchiveSceneHtml(skinId: GarySkinId) {
+  const cards = LEVELS.map((level, index) => ({
+    svg: renderLevelPoster({ ...level, id: 'archive-' + level.id }, { skinId }),
+    label: `0${index+1} · ${escapeHtml(level.name)}`,
+    tilt: index % 2 ? '2deg' : '-3deg',
+    pin: ['#e0473c','#ffd164','#4ec9f5'][index % 3],
+  }));
   return `
     <div class="ec-scene ec-archive-scene">
       <div class="ec-banner">
@@ -533,7 +410,7 @@ function buildArchiveSceneHtml(hatIcon: HatIconKind, swatch: SkinSwatch): string
         ${cards
           .map(
             (card, i) => `
-          <figure class="ec-polaroid ec-p-${i}" style="--ec-tilt:${card.tilt}; --ec-delay:${220 + i * 760}ms">
+          <figure class="ec-polaroid ec-p-${i}" style="--ec-tilt:${card.tilt}; --ec-delay:${220 + i * 510}ms">
             <span class="ec-pin" style="background:${card.pin}" aria-hidden="true"></span>
             <div class="ec-polaroid-frame">
               ${card.svg}
@@ -545,7 +422,7 @@ function buildArchiveSceneHtml(hatIcon: HatIconKind, swatch: SkinSwatch): string
           )
           .join('')}
       </div>
-      <p class="ec-caption ec-archive-caption">“6 mountains climbed. 0 lessons learned.”</p>
+      <p class="ec-caption ec-archive-caption">“${cards.length} mountains climbed. 0 lessons learned.”</p>
     </div>
   `;
 }
@@ -564,6 +441,7 @@ function buildDiplomaSceneHtml(data: EndingCutsceneData): string {
     <div class="ec-scene ec-diploma-scene">
       <div class="ec-sunburst" aria-hidden="true"></div>
       <article class="ec-diploma-card">
+        <div class="ec-graduate" aria-hidden="true">${fieldGary(data.skinId)}<i></i></div>
         <div class="ec-diploma-inner">
           <div class="ec-diploma-crest" aria-hidden="true">
             <svg viewBox="0 0 120 42">
@@ -644,6 +522,20 @@ function buildCreditsSceneHtml(hatIcon: HatIconKind, swatch: SkinSwatch): string
 
   return `
     <div class="ec-scene ec-credits-scene">
+      <svg class="ec-landscape" viewBox="0 0 1800 220" preserveAspectRatio="none" aria-hidden="true">
+        <path fill="#945978" d="M0 140Q130 12 268 153L437 43 498 96 593 29 713 133 811 51 938 140 1072 33 1190 157 1330 88 1393 127 1510 79 1635 148 1800 74V220H0Z"/>
+        <path fill="#f9b788" d="M546 82L593 29 653 81 611 61 600 76 582 58Z M787 73L811 51 844 75 810 64Z"/>
+        <path fill="#4b365e" d="M0 112Q82 65 220 154L313 77 386 133 465 99 601 185 701 91 778 155 908 144 1047 55H1094L1220 166 1380 44 1490 150 1654 83 1800 121V220H0Z"/>
+        <path fill="#ff9864" d="M1047 55H1094L1112 74 1079 64 1056 99 1062 66 1020 73Z M1380 44L1490 150 1417 139Z"/>
+        <path fill="#28254c" d="M0 148Q158 114 325 163T663 171Q805 130 995 166T1290 175Q1534 113 1800 146V220H0Z"/>
+        <g fill="#28254c">${[45,86,172,284,319,363,576,604,716,772,896].map((x,i) =>
+          `<path transform="translate(${x} 170) scale(${.6+i%3*.28})" d="M-23 0L-9 -29H-16L0 -77 16 -29H9L23 0Z"/>`).join('')}</g>
+        <g transform="translate(1650 92)" fill="#ffe3a9">
+          <path d="M-92 0H92V8H-92ZM-78 -42H78L0 -79Z"/>
+          ${[-61,-31,0,31,61].map(x=>`<rect x="${x-5}" y="-44" width="10" height="46"/>`).join('')}
+          <ellipse rx="117" ry="13" cy="11"/>
+        </g>
+      </svg>
       <div class="ec-starfield">${starsHtml}</div>
       <header class="ec-credits-head">
         <span class="ec-credits-kicker">HEAVEN HR PRESENTS</span>
@@ -778,6 +670,10 @@ function buildStingerSceneHtml(swatch: SkinSwatch): string {
             <line x1="0" y1="-9" x2="0" y2="11" stroke="#151930" stroke-width="5"/>
             <line x1="28" y1="-9" x2="28" y2="11" stroke="#151930" stroke-width="5"/>
             <line x1="56" y1="-9" x2="56" y2="11" stroke="#151930" stroke-width="5"/>
+          </g>
+          <g class="ec-another">
+            <path d="M-52 -150h105q15 0 15 15v14q0 14-14 14H8L-8 -91v-16h-44q-14 0-14-14v-14q0-15 14-15" fill="white" stroke="#151930" stroke-width="3"/>
+            <text y="-122" font-family="Lilita,sans-serif" font-size="21" text-anchor="middle" fill="#151930">another one</text>
           </g>
           <!-- Arm holding ladder -->
           <path d="M16 -2 L28 -18" stroke="#151930" stroke-width="8" stroke-linecap="round"/>

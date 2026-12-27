@@ -141,6 +141,22 @@ export function renderSkinHatParts(hatIcon: HatIconKind, swatch: SkinSwatch): st
         `<circle cx="10" cy="18.5" r="3.4" fill="${shirt}"/>` +
         `<circle cx="10" cy="18.5" r="1.5" fill="#ffd24a" stroke="none"/>`
       );
+    case 'desertHood':
+      return (
+        `<path d="M8 30C7 20 9 12 16 9c4-2 8-2 12 0 7 3 9 11 8 21l-5 4H13Z" fill="${hat}"/>` +
+        `<path d="M13.5 13.2c5.4-2.2 11.6-2.2 17 0l-1.2 4.4c-4.7-1.8-9.9-1.8-14.6 0Z" fill="${accent}"/>` +
+        `<path d="M11 15.5c4.6-1 9.2-1 13.8 0s8.4 1 11.4-.8" fill="none" stroke="#e8c56d" stroke-width="2.4"/>` +
+        `<path d="M14 29c-1.5 3.2-1 5.6 1.5 6.8M30 29c1.5 3.2 1 5.6-1.5 6.8" fill="none" stroke="${accent}" stroke-width="2.2"/>` +
+        `<rect x="17.2" y="24.2" width="9.6" height="2.8" rx="1.4" fill="#fff8ea" stroke-width="1.5"/>`
+      );
+    case 'execCap':
+      return (
+        `<path d="M9.5 24.5C9.5 14 15 9 22 9s12.5 5 12.5 15.5Z" fill="${hat}"/>` +
+        `<rect x="9" y="23.2" width="26" height="4.4" rx="2.2" fill="#cfd9e6"/>` +
+        `<path d="M13 27.5h18c4.6 0 7.2 1.2 8.4 3.6-3-1.5-7.8-1.8-13-1.8h-13.4Z" fill="#151b2a"/>` +
+        `<rect x="19.5" y="15" width="5" height="4.2" rx="1" fill="${accent}"/>` +
+        `<ellipse cx="22" cy="6.2" rx="8.4" ry="2.3" fill="none" stroke="#dfe9f7" stroke-width="2.2"/>`
+      );
     case 'halo':
       return (
         `<ellipse cx="22" cy="8" rx="11.5" ry="3.4" fill="none" stroke="${hat}" stroke-width="3"/>` +
@@ -203,6 +219,16 @@ export function renderPowerFxIcon(id: PowerFxId, swatch: CosmeticSwatch): string
         `<circle cx="22" cy="22" r="4.2" fill="${primary}"/>` +
         `<circle cx="9" cy="11" r="2.2" fill="${primary}"/>` +
         `<circle cx="35" cy="33" r="2.2" fill="${secondary}"/>`,
+      );
+    case 'bureaucracy':
+      return wrap(
+        `<path d="M6 16c5-5 11-5 16-1s10 4 16-2" fill="none" stroke="${primary}" stroke-width="3.8"/>` +
+        `<rect x="12" y="13" width="19" height="23" rx="2" transform="rotate(-8 21 24)" fill="${primary}"/>` +
+        `<path d="M16 20h11M16 25h9M16 30h7" fill="none" stroke="${secondary}" stroke-width="2"/>` +
+        `<g transform="rotate(-18 31 31)"><rect x="23" y="26" width="15" height="5.2" rx="1.6" fill="${accent}"/>` +
+        `<rect x="27.5" y="20.5" width="6" height="6" rx="1.4" fill="${secondary}"/>` +
+        `<rect x="28.5" y="31.2" width="4" height="6" rx="1.4" fill="${accent}"/></g>` +
+        star(32, 11, 4.6, 2.1, accent),
       );
   }
 }
@@ -302,6 +328,17 @@ export function renderBoulderSkinIcon(id: BoulderSkinId, swatch: CosmeticSwatch)
         `<circle cx="19" cy="22.5" r="2.2" fill="${accent}" stroke="none"/>` +
         `<circle cx="27.2" cy="27.8" r="1.7" fill="${accent}" stroke="none"/>`,
       );
+    case 'fullMoon':
+      return wrap(
+        `<ellipse cx="22" cy="22" rx="17.5" ry="6.2" transform="rotate(-24 22 22)" fill="none" stroke="${accent}" stroke-width="2"/>` +
+        `<circle cx="22" cy="22" r="14" fill="${primary}"/>` +
+        `<circle cx="16.5" cy="15.5" r="3.6" fill="${secondary}"/>` +
+        `<circle cx="27.5" cy="17.5" r="2.4" fill="${secondary}"/>` +
+        `<circle cx="20" cy="27.5" r="3" fill="${secondary}"/>` +
+        `<circle cx="29.5" cy="26.4" r="1.8" fill="${secondary}"/>` +
+        `<circle cx="14" cy="24.2" r="1.5" fill="${secondary}"/>` +
+        `<circle cx="35.5" cy="39" r="1.7" fill="${accent}" stroke="none"/>`,
+      );
   }
 }
 
@@ -396,6 +433,17 @@ export function renderTetherSkinIcon(id: TetherSkinId, swatch: CosmeticSwatch): 
         star(9.5, 31.5, 3, 1.3, secondary) +
         `<circle cx="22" cy="22" r="2" fill="${secondary}" stroke="none"/>`,
       );
+    case 'velvetRope':
+      return wrap(
+        `<rect x="9" y="24" width="26" height="5" rx="2.5" fill="${secondary}"/>` +
+        `<rect x="20.2" y="9" width="3.6" height="18" rx="1.8" fill="${secondary}"/>` +
+        `<circle cx="22" cy="8.2" r="3.8" fill="${secondary}"/>` +
+        `<path d="M12 20c5-6.5 15-6.5 20 0" fill="none" stroke="${primary}" stroke-width="5"/>` +
+        `<path d="M12 20c5-3 15-3 20 0" fill="none" stroke="${accent}" stroke-width="1.6"/>` +
+        `<circle cx="12" cy="20" r="2.3" fill="${secondary}"/>` +
+        `<circle cx="32" cy="20" r="2.3" fill="${secondary}"/>` +
+        `<path d="M19.5 14.2v11.6M24.5 14.2v11.6" fill="none" stroke="${secondary}" stroke-width="2"/>`,
+      );
   }
 }
 
@@ -471,6 +519,25 @@ export function renderShrineIcon(id: ShrineMonumentId, swatch: CosmeticSwatch): 
         `<path d="M26 21 33 13" stroke="${secondary}" stroke-width="3.2"/>` +
         star(34, 11, 3.6, 1.6, secondary),
       );
+    case 'oasis':
+      return wrap(
+        `<ellipse cx="20" cy="34" rx="14" ry="5" fill="${primary}"/>` +
+        `<ellipse cx="20" cy="32.5" rx="10.6" ry="3.4" fill="${secondary}"/>` +
+        `<path d="M21 32.5c2-2.6 4-3.8 6-4.2" fill="none" stroke="${secondary}" stroke-width="1.8" opacity=".7"/>` +
+        `<path d="M31 12c-2.4 6.5-1.8 14 0 21" fill="none" stroke="#9a6a3c" stroke-width="4.2"/>` +
+        `<path d="M31 12c-6-4.4-11-2.8-14 1.2 4.2-1.6 8-1.4 11.2.6M31 12c6.2-3.4 10.8-1 13.4 3-4-1.6-7.8-1-10.6 1M31 12c-2-4.6-5.4-7-9.4-7 2.8 2.6 4.2 5.4 4.6 8.4M31 12c3-4.8 6.8-6.4 10.8-5.4-3.2 2-5.2 4.4-6.4 7.4" fill="${accent}"/>` +
+        `<path d="M11 37.5h13l-1.4 3H12.4Z" fill="${secondary}" opacity=".55"/>`,
+      );
+    case 'approvedStamp':
+      return wrap(
+        `<rect x="9" y="31" width="26" height="6.5" rx="2" fill="${primary}"/>` +
+        `<rect x="12.5" y="17" width="19" height="15" rx="1.8" fill="${secondary}"/>` +
+        `<rect x="14.6" y="19" width="14.8" height="11" rx="1" fill="#fff0bf"/>` +
+        `<path d="M17 22h6M17 25h9" fill="none" stroke="#2f4570" stroke-width="1.8"/>` +
+        `<g transform="rotate(-18 28 10)"><rect x="18" y="6" width="20" height="5.2" rx="1.4" fill="${accent}"/>` +
+        `<rect x="24" y="1.8" width="7" height="4.8" rx="1.2" fill="#8a3a2b"/></g>` +
+        `<circle cx="25" cy="26.6" r="2.8" fill="none" stroke="${accent}" stroke-width="1.6"/>`,
+      );
   }
 }
 
@@ -495,5 +562,17 @@ export function renderChronoSkinIcon(id: ChronoSkinId, swatch: CosmeticSwatch): 
       return wrap(face + `<circle cx="22" cy="21" r="14" fill="${secondary}"/>` + hands +
         `<g transform="rotate(-12 23 31)"><rect x="9" y="26" width="29" height="11" rx="2" fill="${accent}"/>
         <path d="M15 31h17" stroke="white"/></g>`);
+    case 'hourglass':
+      return wrap(
+        `<circle cx="22" cy="22" r="18.5" fill="${primary}" fill-opacity=".26"/>` +
+        `<path d="M12 7h20M12 37h20" fill="none" stroke="${primary}" stroke-width="4"/>` +
+        `<path d="M14 9v26M30 9v26" fill="none" stroke="${primary}" stroke-width="3.4"/>` +
+        `<path d="M14 11c0 6.2 5.2 8.2 8 11-2.8 2.8-8 4.8-8 11h16c0-6.2-5.2-8.2-8-11 2.8-2.8 8-4.8 8-11Z" fill="${secondary}" fill-opacity=".72"/>` +
+        `<path d="M16.5 33.5h11c-1.2-2.8-3.6-4.2-5.5-5.5-1.9 1.3-4.3 2.7-5.5 5.5Z" fill="${secondary}"/>` +
+        `<path d="M12 7h20" fill="none" stroke="${accent}" stroke-width="2"/>` +
+        `<circle cx="22" cy="22" r="2" fill="${accent}"/>` +
+        `<circle cx="22" cy="12" r="1.4" fill="${secondary}" stroke="none"/>` +
+        `<circle cx="18.5" cy="28" r="1.2" fill="${secondary}" stroke="none"/>`,
+      );
   }
 }

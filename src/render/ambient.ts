@@ -232,6 +232,7 @@ export class AmbientLife {
   private smokeGeo: THREE.SphereGeometry;
   private smokeMat: THREE.MeshToonMaterial;
   private smokeMesh: THREE.InstancedMesh;
+  private hasCampfire = false;
   private smokeOrigin = new THREE.Vector3();
 
   private iceSparkleGeo: THREE.ShapeGeometry;
@@ -415,7 +416,7 @@ export class AmbientLife {
   private levelLookKey(sim: Sim): string {
     const o = sim.level.themeOverrides;
     const iceLen = sim.level.iceZones?.length ?? 0;
-    return `${sim.level.visualTheme ?? 'sunny'}|${o?.sky ?? ''}|${o?.palette ?? ''}|${o?.weather ?? ''}|${o?.snowy ?? ''}|${o?.backdrop ?? ''}|${o?.waterfallKind ?? ''}|${iceLen}`;
+    return `${sim.level.visualTheme ?? 'sunny'}|${o?.sky ?? ''}|${o?.palette ?? ''}|${o?.weather ?? ''}|${o?.snowy ?? ''}|${o?.backdrop ?? ''}|${o?.waterfallKind ?? ''}|${iceLen}|${o?.camp ?? ''}`;
   }
 
   /** Reposition butterflies and base-camp smoke only when switching to a different mountain or look. */
@@ -544,6 +545,8 @@ export class AmbientLife {
     this.fumaroleMesh.visible = this.fumaroles.length > 0;
     this.fumaroleMesh.count = 0;
 
+    const camp = resolved.baseCamp;
+    this.hasCampfire = camp.style === 'meadow' || (Boolean(sim.level.baseCampSign) && camp.style !== 'none');
     const fireX = sim.level.start.x - 85;
     this.smokeOrigin.set(toX(fireX), toY(sim.terrain.heightAt(fireX)) + 0.72, -2.1);
   }
@@ -780,7 +783,7 @@ export class AmbientLife {
     }
 
     // Campfire smoke rising gently from base camp (1 InstancedMesh draw call).
-    const nearCamp = Math.abs(center.x - this.smokeOrigin.x) < 26;
+    const nearCamp = this.hasCampfire && Math.abs(center.x - this.smokeOrigin.x) < 26;
     this.smokeMesh.visible = nearCamp;
     if (nearCamp) {
       for (let i = 0; i < SMOKE_COUNT; i++) {

@@ -12,6 +12,9 @@ export interface SavedBlueprint {
   updatedAt: number;
   verified: boolean;
   clearTimeMs?: number;
+  publishedCourseId?: string;
+  publishedShortCode?: string;
+  publishedAt?: number;
   doc: CustomLevelDoc;
 }
 
@@ -81,6 +84,15 @@ function cloneBlueprint(bp: SavedBlueprint): SavedBlueprint {
   if (typeof bp.clearTimeMs === 'number' && Number.isFinite(bp.clearTimeMs)) {
     out.clearTimeMs = bp.clearTimeMs;
   }
+  if (typeof bp.publishedCourseId === 'string' && bp.publishedCourseId.length > 0) {
+    out.publishedCourseId = bp.publishedCourseId;
+  }
+  if (typeof bp.publishedShortCode === 'string' && bp.publishedShortCode.length > 0) {
+    out.publishedShortCode = bp.publishedShortCode;
+  }
+  if (typeof bp.publishedAt === 'number' && Number.isFinite(bp.publishedAt)) {
+    out.publishedAt = bp.publishedAt;
+  }
   return out;
 }
 
@@ -123,6 +135,8 @@ export class BlueprintStore {
   save(doc: CustomLevelDoc): SavedBlueprint {
     const cloned = cloneCustomLevel(doc);
     const trimmedName = cloned.name.trim() || 'Untitled Mountain';
+    const existingList = this.readRawList();
+    const prev = existingList.find((b) => b.id === cloned.id);
     const record: SavedBlueprint = {
       id: cloned.id,
       name: trimmedName,
@@ -134,14 +148,28 @@ export class BlueprintStore {
     if (cloned.verified && typeof cloned.clearTimeMs === 'number' && Number.isFinite(cloned.clearTimeMs)) {
       record.clearTimeMs = cloned.clearTimeMs;
     }
+    if (prev?.publishedCourseId) record.publishedCourseId = prev.publishedCourseId;
+    if (prev?.publishedShortCode) record.publishedShortCode = prev.publishedShortCode;
+    if (prev?.publishedAt) record.publishedAt = prev.publishedAt;
 
-    const next = this.readRawList().filter((b) => b.id !== record.id);
+    const next = existingList.filter((b) => b.id !== record.id);
     next.unshift(record);
     if (next.length > MAX_BLUEPRINTS) {
       next.length = MAX_BLUEPRINTS;
     }
     this.writeRawList(next);
     return cloneBlueprint(record);
+  }
+
+  markPublished(id: string, courseId: string, shortCode: string): SavedBlueprint | null {
+    const list = this.readRawList();
+    const target = list.find((b) => b.id === id);
+    if (!target) return null;
+    target.publishedCourseId = courseId;
+    target.publishedShortCode = shortCode;
+    target.publishedAt = Date.now();
+    this.writeRawList(list);
+    return cloneBlueprint(target);
   }
 
   remove(id: string): void {

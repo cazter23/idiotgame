@@ -1,3 +1,11 @@
+import { getCommunityService } from '../community/api';
+import { getCommunityIdentity, resolveShareBaseUrl } from '../community/host-bridge';
+import {
+  buildCourseShareUrl,
+  COMMUNITY_LIMITS,
+  looksLikeCourseRef,
+  type CommunityCourseDetail,
+} from '../community/types';
 import {
   buildCustomShareUrl,
   decodeCustomLevel,
@@ -67,6 +75,13 @@ export interface EditorUiCallbacks {
   onRandomizeLook: () => void;
   onResetLevel: (kind: 'items' | 'blank') => void;
   onExit: () => void;
+  onPublishCourse?: (opts: {
+    title: string;
+    author: string;
+    description: string;
+    allowRemix: boolean;
+  }) => Promise<CommunityCourseDetail>;
+  onImportCourseById?: (idOrCode: string) => Promise<void>;
 }
 
 export interface EditorUiState {
@@ -346,7 +361,7 @@ export class EditorUi {
     this.shareBtn.className = 'ed-btn ed-btn-gold';
     this.shareBtn.title = 'Certify & get shareable link';
     const shareLabel = document.createElement('span');
-    shareLabel.textContent = 'Verify & Share';
+    shareLabel.textContent = 'Verify & Publish';
     this.shareErrDot = document.createElement('span');
     this.shareErrDot.className = 'ed-err-badge';
     this.shareErrDot.hidden = true;
@@ -1270,7 +1285,7 @@ export class EditorUi {
     stamp.textContent = 'HEAVEN HR · DISPATCH & CLEARANCE';
     const title = document.createElement('h2');
     title.className = 'ed-modal-title';
-    title.textContent = 'Verify & Share Blueprint';
+    title.textContent = 'Verify & Publish Course';
     titleWrap.append(stamp, title);
 
     const closeBtn = document.createElement('button');
@@ -1290,7 +1305,7 @@ export class EditorUi {
     const shareTabBtn = document.createElement('button');
     shareTabBtn.type = 'button';
     shareTabBtn.className = `ed-modal-tab${tab === 'share' ? ' is-active' : ''}`;
-    shareTabBtn.textContent = 'Certify & Share';
+    shareTabBtn.textContent = 'Certify & Publish';
     shareTabBtn.addEventListener('click', () => this.renderShareModalContent(doc, 'share'));
 
     const importTabBtn = document.createElement('button');
@@ -1308,7 +1323,7 @@ export class EditorUi {
     if (tab === 'import') {
       const impTitle = document.createElement('p');
       impTitle.className = 'ed-modal-desc';
-      impTitle.textContent = 'Paste a Keep Gary Alive share link (?custom=...) or a raw blueprint code to open and remix it.';
+      impTitle.textContent = 'Paste a Community Course ID (#1001), a ?course= link, a ?custom= link, or a KGA2_ code to open and remix it.';
       body.append(impTitle, this.buildImportBox());
       this.modalCard.appendChild(body);
       return;
@@ -1383,9 +1398,18 @@ export class EditorUi {
     }
     body.appendChild(certBox);
 
-    // Share URL & Code
-    const shareSec = document.createElement('div');
-    shareSec.className = 'ed-share-sec';
+    // Community Board Publish section
+    if (this.cb.onPublishCourse) {
+      body.appendChild(this.buildPublishSection(doc, isCertified, errorIssues.length));
+    }
+
+    // Offline Share URL & Code (always available as fallback / backup)
+    const shareSec = document.createElement('details');
+    shareSec.className = 'ed-share-sec ed-offline-share';
+    const offlineSum = document.createElement('summary');
+    offlineSum.className = 'ed-offline-summary';
+    offlineSum.textContent = 'Offline Blueprint Link & Raw Code (?custom=...)';
+    shareSec.appendChild(offlineSum);
 
     const shareHead = document.createElement('div');
     shareHead.className = 'ed-insp-row-head';
@@ -1464,6 +1488,164 @@ export class EditorUi {
     this.modalCard.appendChild(body);
   }
 
+  private buildPublishSection(doc: CustomLevelDoc, isCertified: boolean, errorCount: number): HTMLElement {
+    const sec = document.createElement('div');
+    sec.className = `ed-publish-sec ${isCertified && errorCount === 0 ? 'is-ready' : 'is-locked'}`;
+
+    const serviceMode = getCommunityService().mode;
+    const savedBp = this.lastState?.blueprints.find((b) => b.id === doc.id);
+    const identity = getCommunityIdentity();
+
+    const head = document.createElement('div');
+    head.className = 'ed-insp-row-head';
+    const label = document.createElement('span');
+    label.className = 'ed-modal-sec-title';
+    label.textContent = 'Publish to Community Board';
+    const modePill = document.createElement('span');
+    modePill.className = `ed-cert-pill ${serviceMode === 'remote' ? 'is-certified' : 'is-draft'}`;
+    modePill.textContent = serviceMode === 'remote' ? 'ONLINE BOARD' : 'LOCAL BOARD';
+    head.append(label, modePill);
+    sec.appendChild(head);
+
+    if (!isCertified || errorCount > 0) {
+      const lockNote = document.createElement('p');
+      lockNote.className = 'ed-publish-lock-note';
+      lockNote.textContent = errorCount > 0
+        ? `Fix ${errorCount} validation error${errorCount === 1 ? '' : 's'} and pass HR Clear Check above to unlock Community Publishing.`
+        : savedBp?.publishedShortCode
+          ? `Course #${savedBp.publishedShortCode} was edited — re-run HR Clear Check above to publish an updated version.`
+          : 'Pass HR Clear Check above to unlock publishing and get a short shareable Course ID (e.g. #1042).';
+      sec.appendChild(lockNote);
+      return sec;
+    }
+
+    const grid = document.createElement('div');
+    grid.className = 'ed-publish-grid';
+
+    const titleInput = document.createElement('input');
+    titleInput.type = 'text';
+    titleInput.className = 'ed-input';
+    titleInput.maxLength = COMMUNITY_LIMITS.maxTitleLength;
+    titleInput.value = doc.name || '';
+    titleInput.placeholder = 'Course title';
+
+    const authorInput = document.createElement('input');
+    authorInput.type = 'text';
+    authorInput.className = 'ed-input';
+    authorInput.maxLength = COMMUNITY_LIMITS.maxHandleLength;
+    authorInput.value = identity.isHostedAccount ? identity.handle : (doc.author?.trim() || identity.handle);
+    authorInput.readOnly = identity.isHostedAccount;
+    authorInput.placeholder = 'Your creator handle';
+
+    const titleWrap = document.createElement('label');
+    titleWrap.className = 'ed-publish-field';
+    titleWrap.append('Title', titleInput);
+
+    const authorWrap = document.createElement('label');
+    authorWrap.className = 'ed-publish-field';
+    authorWrap.append(identity.isHostedAccount ? 'Creator (Site Account)' : 'Creator Handle', authorInput);
+
+    grid.append(titleWrap, authorWrap);
+
+    const descInput = document.createElement('input');
+    descInput.type = 'text';
+    descInput.className = 'ed-input';
+    descInput.maxLength = COMMUNITY_LIMITS.maxDescriptionLength;
+    descInput.placeholder = 'Short blurb (optional) — e.g. "Timed Nimbus bounce run!"';
+    const descWrap = document.createElement('label');
+    descWrap.className = 'ed-publish-field is-full';
+    descWrap.append('Description', descInput);
+    grid.appendChild(descWrap);
+
+    const remixRow = document.createElement('label');
+    remixRow.className = 'ed-publish-check';
+    const remixCheck = document.createElement('input');
+    remixCheck.type = 'checkbox';
+    remixCheck.checked = true;
+    remixRow.append(remixCheck, 'Allow other players to Remix in Field Architect');
+
+    const statusEl = document.createElement('div');
+    statusEl.className = 'ed-publish-status';
+    if (savedBp?.publishedShortCode) {
+      statusEl.textContent = `Previously published as #${savedBp.publishedShortCode}. Publishing now updates that listing.`;
+    } else {
+      statusEl.hidden = true;
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'ed-share-actions';
+
+    const publishBtn = document.createElement('button');
+    publishBtn.type = 'button';
+    publishBtn.className = 'ed-btn ed-btn-gold';
+    publishBtn.textContent = savedBp?.publishedShortCode ? `Update #${savedBp.publishedShortCode}` : 'Publish Course';
+
+    const resultRow = document.createElement('div');
+    resultRow.className = 'ed-publish-result';
+    resultRow.hidden = true;
+
+    const showPublishedLink = (shortCode: string) => {
+      resultRow.textContent = '';
+      resultRow.hidden = false;
+      const badge = document.createElement('span');
+      badge.className = 'ed-hr-stamp';
+      badge.textContent = `#${shortCode}`;
+      const shareUrl = buildCourseShareUrl(shortCode, resolveShareBaseUrl());
+      const copyBtn = document.createElement('button');
+      copyBtn.type = 'button';
+      copyBtn.className = 'ed-btn ed-btn-teal';
+      copyBtn.textContent = 'Copy Course Link';
+      copyBtn.addEventListener('click', () => {
+        void copyText(shareUrl).then((ok) => {
+          copyBtn.textContent = ok ? 'Copied!' : 'Copy failed';
+          if (ok) this.showToast(`Copied ?course=${shortCode} link!`);
+          window.setTimeout(() => { copyBtn.textContent = 'Copy Course Link'; }, 1600);
+        });
+      });
+      resultRow.append(badge, copyBtn);
+    };
+
+    if (savedBp?.publishedShortCode) {
+      showPublishedLink(savedBp.publishedShortCode);
+    }
+
+    publishBtn.addEventListener('click', () => {
+      if (!this.cb.onPublishCourse) return;
+      publishBtn.disabled = true;
+      const prevText = publishBtn.textContent;
+      publishBtn.textContent = 'Publishing…';
+      statusEl.hidden = true;
+      statusEl.classList.remove('is-error');
+      void this.cb.onPublishCourse({
+        title: titleInput.value.trim(),
+        author: authorInput.value.trim(),
+        description: descInput.value.trim(),
+        allowRemix: remixCheck.checked,
+      })
+        .then((course) => {
+          statusEl.hidden = false;
+          statusEl.textContent = serviceMode === 'remote'
+            ? `Published live as #${course.shortCode}!`
+            : `Published to your Local Board as #${course.shortCode} (ready to go online once connected to Cloudflare Pages).`;
+          publishBtn.textContent = `Update #${course.shortCode}`;
+          showPublishedLink(course.shortCode);
+        })
+        .catch((err) => {
+          statusEl.hidden = false;
+          statusEl.classList.add('is-error');
+          statusEl.textContent = err instanceof Error ? err.message : 'Failed to publish course.';
+          publishBtn.textContent = prevText;
+        })
+        .finally(() => {
+          publishBtn.disabled = false;
+        });
+    });
+
+    actions.append(publishBtn);
+    sec.append(grid, remixRow, actions, statusEl, resultRow);
+    return sec;
+  }
+
   private buildImportBox(): HTMLElement {
     const box = document.createElement('div');
     box.className = 'ed-import-box';
@@ -1471,7 +1653,7 @@ export class EditorUi {
     const textarea = document.createElement('textarea');
     textarea.className = 'ed-textarea';
     textarea.rows = 3;
-    textarea.placeholder = 'Paste ?custom=... link or KGA1_/KGA2_ blueprint code here';
+    textarea.placeholder = 'Paste #1001, ?course=1001, ?custom=... link, or KGA1_/KGA2_ blueprint code';
 
     const errEl = document.createElement('div');
     errEl.className = 'ed-import-error';
@@ -1487,8 +1669,26 @@ export class EditorUi {
     importBtn.addEventListener('click', () => {
       const raw = textarea.value.trim();
       if (!raw) {
-        errEl.textContent = 'Paste a blueprint link or code first.';
+        errEl.textContent = 'Paste a Course ID, share link, or code first.';
         errEl.hidden = false;
+        return;
+      }
+      if (this.cb.onImportCourseById && looksLikeCourseRef(raw)) {
+        errEl.hidden = true;
+        importBtn.disabled = true;
+        importBtn.textContent = 'Loading…';
+        void this.cb.onImportCourseById(raw)
+          .then(() => {
+            this.closeModal();
+          })
+          .catch((err) => {
+            errEl.textContent = err instanceof Error ? err.message : 'Could not load community course.';
+            errEl.hidden = false;
+          })
+          .finally(() => {
+            importBtn.disabled = false;
+            importBtn.textContent = 'Load Blueprint';
+          });
         return;
       }
       const extracted = extractCustomParam(raw);

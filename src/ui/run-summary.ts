@@ -1,6 +1,8 @@
 import { getLevel, type SprintSplitDef } from '../sim/level';
 import {
   CITATIONS,
+  CHRONO_SKINS,
+  SHRINE_MONUMENTS,
   citationTrophyLabel,
   type CitationId,
   type ChronoSkinId,
@@ -10,6 +12,8 @@ import {
   type ShrineMonumentId,
 } from '../sim/citations';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
+import { GARY_SKIN_META } from '../sim/gary-skin-meta';
+import { renderChronoSkinIcon, renderShrineIcon, renderSkinTileIcon } from './wardrobe-icons';
 import { rankBadge, rankMeter } from './title-art';
 import { type HrRankDef, type NextRankProgress, HR_RANKS, caseNumberForLevel } from '../sim/progression';
 import type { Sim } from '../sim/sim';
@@ -107,6 +111,9 @@ export class RunSummary {
     add('summit', 'Results');
     if (this.promotionBanner || this.stipendStrip || this.unlockStrip) add('pay', 'Rewards');
     add('log', 'Report');
+    // Tabs live on the edge of the right-hand form, so they re-attach each time the form is rebuilt.
+    const form = this.root.querySelector?.('.folder-form');
+    if (form && nav.parentElement !== form) form.prepend(nav);
     select('summit');
   }
 
@@ -196,7 +203,10 @@ export class RunSummary {
       this.root.classList.remove('skip-reveal');
       const save = document.createElement('button');
       save.className = 'save-photo';
-      save.textContent = '↓ Save photo';
+      save.type = 'button';
+      save.title = 'Save photo';
+      save.setAttribute('aria-label', 'Save photo');
+      save.innerHTML = CAMERA_ICON;
       save.onclick = () => {
         const link = document.createElement('a');
         link.download = 'gary-summit.png';
@@ -228,7 +238,7 @@ export class RunSummary {
     strip.className = 'shift-recap';
     const count = this.latestUnlocks.length;
     strip.innerHTML = `
-      <div class="shift-stars">+<span>${stars}</span> ★<small>${count ? `${count} new citation${count === 1 ? '' : 's'}` : 'Shift earnings'}</small></div>
+      <div class="shift-stars${stars ? '' : ' is-unpaid'}">+<span>${stars}</span> <i aria-hidden="true">★</i><small>${count ? `${count} new citation${count === 1 ? '' : 's'}` : stars ? 'Shift pay' : 'Unpaid shift'}</small></div>
       ${rankBadge(rank.rank)}
       <div class="shift-rank">
         <b>${this.latestPromotions.length ? 'Promoted! · ' : ''}${rank.title}</b>
@@ -288,48 +298,64 @@ export class RunSummary {
     const grade = { exemplary: 'A+', cleared: 'A', incident: 'B', workshop: 'C' }[reviewed.shiftTier];
     const badges = reviewed.badges;
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
+    const topCause = Math.max(1, ...causes.map((c) => c.count));
+    const note = isPractice ? 'practice'
+      : sim.friendlyFireDeaths > 0 ? 'friendly'
+        : sim.deaths === 0 ? 'flawless'
+          : sim.deaths >= 5 ? 'rough' : 'official';
+    const stamp = isPractice
+      ? `<div class="case-stamp is-ghost"><small>Ungraded</small><span class="case-stamp-big">—</span><small>Practice</small></div>`
+      : `<div class="case-stamp"><small>Performance</small><span class="case-stamp-big">${grade}</span><b class="verdict">${verdict}</b></div>`;
     this.root.innerHTML = `
-      <div class="report">
-        <div>
-          <div class="summit-name">${sim.level.name}</div>
-          <dl class="run-values">
-            ${value('Climb time', formatClimbTime(elapsedMs))}
-            ${value('Deaths', sim.deaths)}
-            ${value('Friendly fire', sim.friendlyFireDeaths)}
-            ${value('Shrines built', sim.shrines.length)}
-          </dl>
-          ${recordEligible ? '' : `<small>${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
-          <b class="verdict${isPractice ? ' practice' : ''}">${isPractice ? '' : grade + ' · '}${verdict}</b>
-        </div>
-        <div class="snapshot">
-          <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
-          <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
-        </div>
-      </div>
-      ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
-      <section class="review-log">
-        <div class="badges">
-          ${badges.map((badge) => `<span>★ ${badge}</span>`).join('') || 'No badges issued. You may appeal in 400 years.'}
-        </div>
-        <div class="run-details">
-          <div>
-            <h2>Personal bests</h2>
-            ${bests ? `<dl class="run-values">
-              ${value('Fastest climb', formatClimbTime(bests.fastestMs), newTime)}
-              ${value('Fewest deaths', bests.fewestDeaths, newDeaths)}
-            </dl>` : '<p>Finish a standard climb to set a best.</p>'}
-            ${skillRecap(sim)}
-          </div>
-          <div class="run-causes">
-            <h2>Gary’s Pantheon</h2>
-            <p>${pantheon.join(' · ') || 'No gods on file. Gary credits his legs.'}</p>
-            <h2>Deaths by cause</h2>
-            ${causes.length ? `<dl class="run-values">
-              ${causes.map(({ label, count }) => value(label, count)).join('')}
-            </dl>` : '<p>Gary made it in one piece!</p>'}
+      ${folderChrome(sim)}
+      <div class="folder-form">
+        <div class="folder-pane" data-pane="summit">
+          <div class="report" data-grade="${reviewed.shiftTier}">
+            <span class="form-no">Form 7-B · Summit clearance</span>
+            ${isPractice ? `<div class="folder-tape"><b class="verdict practice">${verdict}</b></div>` : ''}
+            <div class="summit-name">${escapeHtml(sim.level.name ?? getLevel(sim.level.id)?.name ?? 'Summit')}</div>
+            <span class="form-label">Climb time</span>
+            <div class="big-time">${formatClimbTime(elapsedMs)}</div>
+            ${newTime ? '<span class="time-pill is-best">New best!</span>' : ''}
+            <dl class="run-values case-tally">
+              ${value('Deaths', sim.deaths, newDeaths)}
+              ${value('Friendly fire', sim.friendlyFireDeaths)}
+              ${value('Shrines built', sim.shrines.length)}
+            </dl>
+            ${recordEligible ? '' : `<small class="form-aside">${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
+            ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
+            ${stamp}
+            ${hrNote(note)}
           </div>
         </div>
-      </section>`;
+        <div class="folder-pane" data-pane="log">
+          <span class="form-no">Form 7-C · Incident appendix</span>
+          <section class="review-log">
+            <div class="badges">
+              ${badges.map((badge) => `<span>★ ${badge}</span>`).join('') || 'No badges issued. You may appeal in 400 years.'}
+            </div>
+            <div class="run-details">
+              <div>
+                <h2>Personal bests</h2>
+                ${bests ? `<dl class="run-values">
+                  ${value('Fastest climb', formatClimbTime(bests.fastestMs), newTime)}
+                  ${value('Fewest deaths', bests.fewestDeaths, newDeaths)}
+                </dl>` : '<p>Finish a standard climb to set a best.</p>'}
+                ${skillRecap(sim)}
+                <h2>Gary’s Pantheon</h2>
+                ${pantheonStamps(pantheon)}
+              </div>
+              <div class="run-causes">
+                <h2>Deaths by cause</h2>
+                ${causes.length ? `<dl class="run-values cause-bars">
+                  ${causes.slice(0, 5).map(({ label, count }) => `<div style="--share:${count / topCause}"><dt>${label}</dt><dd>${count}</dd></div>`).join('')}
+                </dl>${causes.length > 5 ? `<p>…and ${causes.length - 5} more ways.</p>` : ''}` : '<p>Gary made it in one piece!</p>'}
+              </div>
+            </div>
+          </section>
+        </div>
+        <div class="folder-pane" data-pane="pay"><span class="form-no">Form 9 · Payroll &amp; citations</span></div>
+      </div>`;
     this.renderLatestUnlocks();
   }
 
@@ -399,7 +425,6 @@ export class RunSummary {
       : 'Top tier achieved!';
     const unrankedTags: string[] = [];
     if (!modifiers.ironGary) unrankedTags.push('Practice');
-    if (!recordEligible) unrankedTags.push('Unranked run');
     for (const tag of bonusTags) unrankedTags.push(tag);
     const wouldMedal = medal ? `${medalLabel(medal)} pace` : 'No medal pace';
     const unrankedHtml = official
@@ -407,7 +432,6 @@ export class RunSummary {
       : `<div class="sprint-unranked">
           <b>Unranked</b>
           ${unrankedTags.map((tag) => `<span class="tag-pill">${tag}</span>`).join('')}
-          <small>${wouldMedal} · No Official Sprint PBs or Medals</small>
         </div>`;
     const verdictLabel = official
       ? 'Official Sprint'
@@ -416,54 +440,53 @@ export class RunSummary {
         : bonusTags.length
           ? 'Unranked · Modifiers'
           : 'Unranked Sprint';
+    const comparison = previous && isCurrentCourseRevision(previous, courseRevision(sim.level.id))
+      ? `<div class="race-comparison">${splitDeltaCell(elapsedMs - previous.fastestMs, false)} vs previous best</div>`
+      : '';
     const pbHtml = newPB && official ? '<div class="new-pb">New Sprint PB!</div>' : '';
     const kitHtml = Array.isArray(sim.loadout) && sim.loadout.length > 0 ? sprintKitHtml(sim.loadout) : '';
     const medalEmblem = sprintMedalIcon(medal);
     const tierBar = sprintMedalBar(medal, next?.medal ?? null);
+    // Unranked runs show the medal as a faded "pace" stamp so it never reads as an awarded medal.
+    const stampNote = official ? 'Medal issued' : medal ? 'Pace · not filed' : 'Not filed';
+    const medalText = official ? nextText : `${wouldMedal} · No Official Sprint PBs or Medals`;
+    const note = !official ? 'unranked' : newPB ? 'pb' : 'official';
+    const chips = [
+      statChip('Peak Zeal', `${Math.round(peakZeal * 100)}%`, peakZeal <= 0),
+      statChip('Feather Landings', featherLandings, featherLandings <= 0),
+      statChip('Miracles', miracles, miracles <= 0),
+      ...(!modifiers.ironGary ? [statChip('Deaths', deaths, deaths <= 0)] : []),
+    ];
 
     this.root.innerHTML = `
-      <div class="report sprint-report">
-        <div>
-          <div class="summit-name">${sim.level.name}</div>
-          <div class="sprint-headline">
-            <span class="sprint-time-label">Final time</span>
-            <div class="sprint-time">${formatSprintTime(elapsedMs)}</div>
-            <div class="medal-stamp is-${medal ?? 'none'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span></div>
+      ${folderChrome(sim)}
+      <div class="folder-form">
+        <div class="folder-pane" data-pane="summit">
+          <div class="report sprint-report">
+            <span class="form-no">Form 7-B · Sunset Sprint clearance</span>
+            ${official ? '' : `<div class="folder-tape"><b class="verdict practice">${verdictLabel}</b></div>`}
+            <div class="summit-name">${escapeHtml(sim.level.name ?? getLevel(sim.level.id)?.name ?? 'Summit')}</div>
+            <span class="form-label">Final time</span>
+            <div class="big-time sprint-time">${formatSprintTime(elapsedMs)}</div>
+            ${comparison}${pbHtml}
+            <div class="medal-stamp is-${medal ?? 'none'}${official ? '' : ' is-ghost'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span><small>${stampNote}</small></div>
+            ${official ? `<b class="verdict">${verdictLabel}</b>` : ''}
+            <div class="next-medal${official ? '' : ' is-unranked'}">${tierBar}<span class="next-medal-text">${medalText}</span></div>
+            ${hrNote(note)}
           </div>
-          ${pbHtml}
-          <b class="verdict${official ? '' : ' practice'}">${verdictLabel}</b>
-          <div class="next-medal">${tierBar}<span class="next-medal-text">${nextText}</span></div>
-
         </div>
-        <div class="snapshot">
-          <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
-          <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
-        </div>
-      </div>
-      ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
-      ${splitsHtml}
-      <section class="review-log">
-        <div class="run-details">
-          <div>
-            <h2>Sprint summary</h2>
-            ${kitHtml}
-            ${unrankedHtml}
-            <p>${official ? 'Official One Life run on the canonical seed.' : 'Practice or modifier run — bonus tags only, no Official Sprint PB.'}</p>
+        <div class="folder-pane" data-pane="log">
+          <span class="form-no">Form 7-C · Climb log</span>
+          <div class="log-head">${kitHtml}${unrankedHtml}</div>
+          ${splitsHtml}
+          <section class="review-log">
+            <dl class="run-values sprint-stats">${chips.join('')}</dl>
             ${skillRecap(sim)}
-          </div>
-          <div class="run-causes">
-            <h2>Run stats</h2>
-            <dl class="run-values sprint-stats">
-            ${value('Peak Zeal', `${Math.round(peakZeal * 100)}%`)}
-            ${value('Feather Landings', featherLandings)}
-            ${value('Miracles', miracles)}
-            ${!modifiers.ironGary ? value('Deaths', deaths) : ''}
-            </dl>
-            <h2>Gary’s Pantheon</h2>
-            <p>${[...new Set((sim.shrines ?? []).map((s) => s.to))].join(' · ') || 'No gods on file. Gary credits his legs.'}</p>
-          </div>
+            <div class="log-pantheon"><h2>Gary’s Pantheon</h2>${pantheonStamps([...new Set((sim.shrines ?? []).map((s) => s.to))])}</div>
+          </section>
         </div>
-      </section>`;
+        <div class="folder-pane" data-pane="pay"><span class="form-no">Form 9 · Payroll &amp; citations</span></div>
+      </div>`;
   }
 
   private renderLatestUnlocks() {
@@ -545,8 +568,9 @@ export class RunSummary {
         banner.appendChild(chips);
       }
 
-      if (typeof this.root.prepend === 'function') this.root.prepend(banner);
-      else this.root.appendChild(banner);
+      const host = this.rewardsHost();
+      if (typeof host.prepend === 'function') host.prepend(banner);
+      else host.appendChild(banner);
     }
 
     if (this.latestStipend && this.latestStipend.total > 0) {
@@ -589,7 +613,7 @@ export class RunSummary {
         stipend.appendChild(footer);
       }
 
-      this.root.appendChild(stipend);
+      this.rewardsHost().appendChild(stipend);
     }
 
     if (!this.latestUnlocks.length) return;
@@ -612,6 +636,23 @@ export class RunSummary {
       const card = document.createElement('div');
       card.className = 'summary-unlock-card';
       card.dataset.citationId = id;
+      const trophy = citation.trophyReward;
+      const badge = document.createElement('span');
+      badge.className = 'award-art';
+      badge.setAttribute('aria-hidden', 'true');
+      if (trophy?.kind === 'skin') {
+        const skin = GARY_SKIN_META[trophy.id];
+        badge.innerHTML = renderSkinTileIcon(skin.hatIcon, skin.swatch);
+      } else if (trophy?.kind === 'chrono') {
+        const skin = CHRONO_SKINS.find(item => item.id === trophy.id);
+        if (skin) badge.innerHTML = renderChronoSkinIcon(skin.id, skin.swatch);
+      } else if (trophy?.kind === 'shrine') {
+        const skin = SHRINE_MONUMENTS.find(item => item.id === trophy.id);
+        if (skin) badge.innerHTML = renderShrineIcon(skin.id, skin.swatch);
+      } else {
+        badge.textContent = '★';
+      }
+      card.appendChild(badge);
 
       const copy = document.createElement('span');
       copy.className = 'summary-unlock-copy';
@@ -709,7 +750,13 @@ export class RunSummary {
     locker.textContent = 'Open Locker';
     locker.addEventListener('click', () => this.hooks.onOpenWardrobe());
     strip.appendChild(locker);
-    this.root.appendChild(strip);
+    this.rewardsHost().appendChild(strip);
+  }
+
+  /** Rewards fill the payroll pane of the folder when it exists (plain roots in tests have none). */
+  private rewardsHost(): HTMLElement {
+    const pane = this.root.querySelector?.<HTMLElement>('[data-pane="pay"]');
+    return pane ?? this.root;
   }
 
   private readAllBests(): RecordsByLevel {
@@ -729,6 +776,10 @@ export class RunSummary {
     }
   }
 }
+
+const CAMERA_ICON =
+  `<svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round">` +
+  `<path d="M4 8h3l1.6-2.4h6.8L17 8h3v11H4z" fill="#fff3d6"/><circle cx="12" cy="13.2" r="3.6" fill="#9fd4ee"/></svg>`;
 
 const PROMO_POWER_LABELS: Record<SpotPowerKind, string> = {
   earth: 'Raise Earth',
@@ -787,6 +838,7 @@ function sprintMedalIcon(medal: SprintMedal | null) {
     `</svg>`;
 }
 
+/** Splits render as flags climbing a slope: one row of checkpoints instead of a scrolling table. */
 function sprintSplitBreakdown(
   splitDefs: readonly SprintSplitDef[],
   splitTimes: readonly number[],
@@ -795,49 +847,79 @@ function sprintSplitBreakdown(
   previous: SprintRecord | null,
   revision: number,
 ): string {
-  const rows: string[] = [];
+  const flags: string[] = [];
+  const flag = (cls: string, label: string, time: string, seg: string, delta: string, step: number) =>
+    `<li class="${cls}" style="--step:${step}">` +
+    `<span class="split-vs-pb">${delta}</span>` +
+    `<span class="split-flag" aria-hidden="true"></span>` +
+    `<b>${escapeHtml(label)}</b>` +
+    `<span class="split-time">${time}</span>` +
+    `<span class="split-seg">${seg}</span>` +
+    `</li>`;
   for (let i = 0; i < splitDefs.length; i++) {
     const time = splitTimes[i];
     const segment = currentSegments[i] ?? 0;
-    const split = splitDefs[i];
+    const label = splitDefs[i].label;
     if (time === undefined) {
-      rows.push(
-        `<tr><th scope="row">${escapeHtml(split.label)}</th><td>—</td><td>—</td><td>—</td></tr>`,
-      );
+      flags.push(flag('is-missed', label, '—', '', '<span class="split-delta is-empty">—</span>', i));
+      continue;
+    }
+    // A teleport can cross several checkpoints in one tick; a zero-length split is skipped, not fast.
+    if (i > 0 && segment <= 0) {
+      flags.push(flag('is-skipped', label, formatSprintTime(time), 'skipped', '<span class="split-delta is-empty">—</span>', i));
       continue;
     }
     const { deltaMs, gold } = evaluateSplitDelta(i, time, segment, previous, revision);
-    rows.push(
-      `<tr${gold ? ' class="is-gold-split"' : ''}>` +
-      `<th scope="row">${escapeHtml(split.label)}</th>` +
-      `<td class="split-time">${formatSprintTime(time)}</td>` +
-      `<td class="split-seg">${formatSegmentTime(segment)}</td>` +
-      `<td class="split-vs-pb">${splitDeltaCell(deltaMs, gold)}</td>` +
-      `</tr>`,
-    );
+    flags.push(flag(gold ? 'is-gold-split' : '', label, formatSprintTime(time), formatSegmentTime(segment), splitDeltaCell(deltaMs, gold), i));
   }
   const finalSegment = currentSegments[splitDefs.length] ?? elapsedMs;
   const comparablePrev = previous && isCurrentCourseRevision(previous, revision) ? previous : null;
   const prevBest = comparablePrev?.bestSegments?.[splitDefs.length];
   const finalGold = prevBest !== undefined && finalSegment < prevBest;
   const finalDelta = comparablePrev ? elapsedMs - comparablePrev.fastestMs : null;
-  rows.push(
-    `<tr class="is-summit${finalGold ? ' is-gold-split' : ''}">` +
-    `<th scope="row">Summit</th>` +
-    `<td class="split-time">${formatSprintTime(elapsedMs)}</td>` +
-    `<td class="split-seg">${formatSegmentTime(finalSegment)}</td>` +
-    `<td class="split-vs-pb">${splitDeltaCell(finalDelta, finalGold)}</td>` +
-    `</tr>`,
-  );
+  flags.push(flag(`is-summit${finalGold ? ' is-gold-split' : ''}`, 'Summit', formatSprintTime(elapsedMs),
+    formatSegmentTime(finalSegment), splitDeltaCell(finalDelta, finalGold), splitDefs.length));
   return (
-    `<div class="sprint-splits-block">` +
-    `<h2>Split breakdown</h2>` +
-    `<table class="sprint-splits-table">` +
-    `<thead><tr><th scope="col">Split</th><th scope="col">Time</th><th scope="col">Seg</th><th scope="col">vs PB</th></tr></thead>` +
-    `<tbody>${rows.join('')}</tbody>` +
-    `</table>` +
+    `<div class="sprint-splits-block split-trail" style="--flags:${flags.length}">` +
+    `<h2>Climb log · vs PB</h2>` +
+    `<ol class="sprint-splits-table">${flags.join('')}</ol>` +
     `</div>`
   );
+}
+
+/** Folder label and evidence photo stay outside the tab panes so switching tabs never moves them. */
+function folderChrome(sim: Sim): string {
+  const code = sim.level.caseFile?.code ?? caseNumberForLevel(sim.level.id) ?? 'Field report';
+  return `<span class="folder-label">${escapeHtml(code)} · G. (surname unknown)</span>
+    <div class="snapshot">
+      <span class="photo-sticker" aria-hidden="true"></span>
+      <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>
+      <p class="run-quip">${pickLine(SUMMIT, Math.random)}</p>
+    </div>`;
+}
+
+const HR_NOTES: Record<string, readonly string[]> = {
+  pb: ['Fastest idiot on file. Framing this.', 'New record. HR is suspicious.', 'Personal best. Gary thinks it was the wind.'],
+  official: ['Clean paperwork. Rare.', 'Filed under: somehow fine.', 'Approved. Do not ask how.'],
+  unranked: ['Nice pace. Shame nobody was watching.', 'Off the record. Like most of Gary.', 'Great run. Wrong form.'],
+  practice: ['Practice shift. Unpaid, unfiled, unbothered.', 'Rehearsal noted. Bandages were real.'],
+  flawless: ['Zero deaths. HR assumes a typo.', 'Not a scratch. Gary credits his legs.'],
+  friendly: ['Some of those deaths were you. Noted.', 'Friendly fire logged. Smile for the file.'],
+  rough: ['Bandage budget exceeded. Again.', 'Gary is fine. Gary is always fine.'],
+};
+
+function hrNote(kind: keyof typeof HR_NOTES): string {
+  const pool = HR_NOTES[kind] ?? HR_NOTES.official;
+  return `<p class="hr-note">${pool[Math.floor(Math.random() * pool.length)]} <i>—HR</i></p>`;
+}
+
+function statChip(label: string, result: string | number, quiet = false): string {
+  return `<div${quiet ? ' class="is-quiet"' : ''}><dt>${label}</dt><dd>${result}</dd></div>`;
+}
+
+function pantheonStamps(gods: readonly string[]): string {
+  if (!gods.length) return '<p class="pantheon-empty">No gods on file. Gary credits his legs.</p>';
+  return `<p class="pantheon-stamps">${gods.map((god) => `<span>${escapeHtml(god)}</span>`).join('')}</p>`;
 }
 
 function splitDeltaCell(deltaMs: number | null, gold: boolean): string {

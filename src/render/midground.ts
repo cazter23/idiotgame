@@ -303,6 +303,7 @@ export class MidgroundView {
     // Frame ridges above the camera's BACK_Z=-7 occlusion ray while tapering gracefully below the summit sun.
     // Volcanic, timber, and glacier themes each get bespoke ridge silhouettes instead of reusing Sunny's smooth hills!
     const nearHeight = (sx: number) => {
+      if (mg.landmarkStyle === 'desert') return -12;
       const ridgeDrop = THREE.MathUtils.smoothstep(sx, dropStart, dropEnd);
       let bluff = waterfallX !== undefined ? 2.1 * Math.exp(-(((sx - waterfallX) / 150) ** 2)) : 0;
       for (const fx of extraLavaFalls) {
@@ -330,6 +331,7 @@ export class MidgroundView {
       return -0.65 + Math.sin(sx * 0.0029 + 0.5) * 0.72 + Math.cos(sx * 0.0067) * 0.35 + bluff - ridgeDrop * 1.65;
     };
     const farHeight = (sx: number) => {
+      if (mg.landmarkStyle === 'desert') return -12;
       const ridgeDrop = THREE.MathUtils.smoothstep(sx, dropStart, dropEnd);
       if (isVolcanic) {
         const raw = Math.sin(sx * 0.0024 + 1.6) * 1.45 + Math.cos(sx * 0.0061 + 0.3) * 0.85;

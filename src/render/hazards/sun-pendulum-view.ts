@@ -77,6 +77,18 @@ export const SUN_PENDULUM_VIEW: HazardView<SunPendulum> = {
     innerFace.rotation.x = Math.PI / 2;
     innerFace.scale.set(bobR, 1, bobR);
     bobGroup.add(innerFace);
+    // A sleepy sun face swings with the weight, independently of the spinning rays.
+    for (const side of [-1, 1]) {
+      const eye = part(HUB_CAP_GEO, 0x301a32, { castShadow: false });
+      eye.scale.set(0.8 * bobR, 0.28 * bobR, 0.32);
+      eye.position.set(side * bobR * 0.3, 0.12 * bobR, 0.35);
+      eye.rotation.z = side * 0.22;
+      bobGroup.add(eye);
+    }
+    const mouth = part(HUB_CAP_GEO, 0x351f39, { castShadow: false });
+    mouth.position.set(0, -0.22 * bobR, 0.35);
+    mouth.scale.set(0.49 * bobR, 0.68 * bobR, 0.31);
+    bobGroup.add(mouth);
 
     const sunRays = new THREE.Group();
     for (let i = 0; i < RAY_COUNT; i++) {

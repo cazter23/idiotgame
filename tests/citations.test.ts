@@ -117,15 +117,15 @@ function has(ids: readonly CitationId[], id: CitationId) {
 
 test('cosmetic registries distinguish free, purchasable and trophy rewards', () => {
   assert.equal(new Set(GARY_SKINS.map(s => s.id)).size, GARY_SKINS.length);
-  assert.equal(DIVINE_FX_THEMES.length, 5);
-  assert.equal(SHRINE_MONUMENTS.length, 8);
+  assert.equal(DIVINE_FX_THEMES.length, 6);
+  assert.equal(SHRINE_MONUMENTS.length, 10);
   assert.equal(CITATIONS.length, 27);
 
   assert.equal(GARY_SKINS[0].id, 'classic');
   assert.equal(GARY_SKINS[0].price, 0);
   const currencySkins = GARY_SKINS.filter((s) => typeof s.price === 'number' && s.price > 0);
   const trophySkins = GARY_SKINS.filter((s) => s.citationId !== null);
-  assert.equal(currencySkins.length, 11);
+  assert.equal(currencySkins.length, 13);
   assert.deepEqual(trophySkins.map((s) => s.id), ['silver', 'deity']);
 
   assert.equal(DIVINE_FX_THEMES[0].id, 'classic');
@@ -325,12 +325,12 @@ test('computeClimbStarPayout caps shrines/flair and pays first-clear and sprint 
       bestDevotionStreak: 3,
     }),
   );
-  // 50 (summit) + 30 (first clear) + 20 (deathless) + 30 (2 waivers) + 15 (shrines cap) + 24 (flair cap) + 10 (flow) = 179
-  assert.equal(firstCasual.total, 179);
+  // 40 (summit) + 25 (first clear) + 20 (deathless) + 30 (2 waivers) + 15 (shrines cap) + 24 (flair cap) + 10 (flow) = 164
+  assert.equal(firstCasual.total, 164);
   assert.equal(firstCasual.items.find((i) => i.label === 'Shrines')?.stars, 15);
   assert.equal(firstCasual.items.find((i) => i.label === 'Flair')?.stars, 24);
 
-  // Official Sprint earning Gold pays Bronze (+20) + Silver (+30) + Gold (+45) immediately
+  // Official Sprint earning Gold pays Bronze (+15) + Silver (+25) + Gold (+40) immediately
   const sprintGoldState: CareerState = { ...emptyCareerState(), firstClearsPaid: ['tutorial'] };
   const goldRun = computeClimbStarPayout(
     sprintGoldState,
@@ -342,8 +342,8 @@ test('computeClimbStarPayout caps shrines/flair and pays first-clear and sprint 
       sprintRecords: { tutorial: { medal: 'gold' } },
     }),
   );
-  // 25 (summit) + 20 (deathless) + 20 (bronze) + 30 (silver) + 45 (gold) = 140
-  assert.equal(goldRun.total, 140);
+  // 25 (summit) + 20 (deathless) + 15 (bronze) + 25 (silver) + 40 (gold) = 125
+  assert.equal(goldRun.total, 125);
   assert.deepEqual(goldRun.nextClaimedMedals.tutorial, ['bronze', 'silver', 'gold']);
 
   // Repeat Official Sprint finish at Gold pays +10 repeat finish, never re-pays medals
@@ -361,7 +361,7 @@ test('computeClimbStarPayout caps shrines/flair and pays first-clear and sprint 
   // 25 (summit) + 20 (deathless) + 10 (repeat sprint finish) = 55
   assert.equal(repeatGold.total, 55);
 
-  // Upgrading to Deity only pays the newly unlocked Deity tier (+75)
+  // Upgrading to Deity only pays the newly unlocked Deity tier (+65)
   const deityRun = computeClimbStarPayout(
     afterGold,
     win({
@@ -372,8 +372,8 @@ test('computeClimbStarPayout caps shrines/flair and pays first-clear and sprint 
       sprintRecords: { tutorial: { medal: 'deity' } },
     }),
   );
-  // 25 + 20 + 75 = 120
-  assert.equal(deityRun.total, 120);
+  // 25 + 20 + 65 = 110
+  assert.equal(deityRun.total, 110);
   assert.deepEqual(deityRun.nextClaimedMedals.tutorial, ['bronze', 'silver', 'gold', 'deity']);
 });
 
@@ -395,12 +395,12 @@ test('v1 → v2 migration preserves unlocked skins and credits retroactive stars
   assert.equal(migrated.shuffleUnlocked, true);
   assert.ok(migrated.ownedSkins.includes('tourist'));
   assert.ok(migrated.ownedSkins.includes('safety'));
-  // foothills-graduate (50) + osha-compliant (80) = 130
-  assert.equal(migrated.goldStars, 130);
+  // foothills-graduate (45) + osha-compliant (75) = 120
+  assert.equal(migrated.goldStars, 120);
 
   // Re-parsing the saved v2 JSON never grants migration stars a second time.
   const reparsed = parseCareerState(JSON.stringify(migrated));
-  assert.equal(reparsed.goldStars, 130);
+  assert.equal(reparsed.goldStars, 120);
 
   // Reconciling records credits unclaimed first clears, sprint medals, and new Citations once.
   const reconciled = reconcileCareerFromRecords(
@@ -409,8 +409,8 @@ test('v1 → v2 migration preserves unlocked skins and credits retroactive stars
     { tutorial: { medal: 'gold' } },
     LEVEL_IDS,
   );
-  // First clear tutorial (+30) + mt-blunder (+30) + tutorial Bronze/Silver/Gold (+20+30+45=95) + blunder-survivor (+60) = +215
-  assert.equal(reconciled.state.goldStars, 130 + 215);
+  // First clear tutorial (+25) + mt-blunder (+25) + tutorial Bronze/Silver/Gold (+15+25+40=80) + blunder-survivor (+55) = +185
+  assert.equal(reconciled.state.goldStars, 120 + 185);
   assert.ok(has(reconciled.newlyUnlocked, 'blunder-survivor'));
 
   // Re-reconciling identical records pays 0 additional stars.
@@ -537,16 +537,20 @@ test('CareerStore buys, equips, grants stars, persists, and resets cleanly', () 
   });
 });
 
-test('Earth, Boulder, and Nimbus skin catalogs each have 5 entries (1 free classic + 4 priced)', () => {
+test('Earth, Boulder, and Nimbus skin catalogs each have 1 free classic plus priced entries', () => {
   assert.equal(EARTH_SKINS.length, 5);
-  assert.equal(BOULDER_SKINS.length, 5);
+  assert.equal(BOULDER_SKINS.length, 6);
   assert.equal(NIMBUS_SKINS.length, 5);
-  for (const catalog of [EARTH_SKINS, BOULDER_SKINS, NIMBUS_SKINS]) {
+  for (const [catalog, expectedPriced] of [
+    [EARTH_SKINS, 4],
+    [BOULDER_SKINS, 5],
+    [NIMBUS_SKINS, 4],
+  ] as const) {
     assert.equal(catalog[0].id, 'classic');
     assert.equal(catalog[0].price, 0);
     const priced = catalog.filter((entry) => entry.price > 0);
-    assert.equal(priced.length, 4);
-    assert.equal(new Set(catalog.map((entry) => entry.id)).size, 5);
+    assert.equal(priced.length, expectedPriced);
+    assert.equal(new Set(catalog.map((entry) => entry.id)).size, catalog.length);
     for (const entry of catalog) {
       assert.ok(entry.name.length > 0);
       assert.ok(entry.tagline.length > 0);
@@ -571,6 +575,7 @@ test('Earth, Boulder, and Nimbus skin catalogs each have 5 entries (1 free class
       ['bowling', 'Cosmic Bowling Ball', 100],
       ['disco', 'Mirror Disco Ball', 125],
       ['meteor', 'Molten Meteor', 140],
+      ['fullMoon', 'Full Moon', 135],
     ],
   );
   assert.deepEqual(
@@ -726,7 +731,7 @@ test('older careers retain totals while new incidents and the last shift survive
   assert.deepEqual(saved.lastShift, { levelId: shift.levelId, deaths: shift.deaths, stars: result.payout.total });
 });
 
-test('Chrono purchases persist and the Mirage trophy is granted to existing and new winners', () => {
+test('Chrono purchases persist and Mirage/Audacity trophies are granted to existing and new winners', () => {
   const base = { ...emptyCareerState(), goldStars: 1000 };
   for (const skin of CHRONO_SKINS) {
     if (!skin.price) continue;
@@ -737,11 +742,44 @@ test('Chrono purchases persist and the Mirage trophy is granted to existing and 
     assert.equal(parseCareerState(JSON.stringify(result.state)).equippedChronoSkin, skin.id);
   }
   assert.equal(buyChronoSkin(base, 'heaven-hr').purchased, false);
+  assert.equal(buyChronoSkin(base, 'hourglass').purchased, false);
   assert.equal(parseCareerState(JSON.stringify({ ...base, equippedChronoSkin: 'heaven-hr' })).equippedChronoSkin, 'classic');
+  assert.equal(parseCareerState(JSON.stringify({ ...base, equippedChronoSkin: 'hourglass' })).equippedChronoSkin, 'classic');
+  // Legacy saves that earned mirage-survivor before the trophy moved keep heaven-hr grandfathered.
   const legacy = parseCareerState(JSON.stringify({ version: 2, unlockedCitations: ['mirage-survivor'] }));
   assert.ok(isChronoSkinUnlocked(legacy, 'heaven-hr'));
-  const winState = applyClimbWin(base, win({ levelId: 'mt-mirage' })).state;
+  assert.ok(legacy.ownedChronoSkins.includes('heaven-hr'));
+  assert.ok(isChronoSkinUnlocked(legacy, 'hourglass'));
+  assert.ok(legacy.ownedChronoSkins.includes('hourglass'));
+  // New saves earn hourglass from mirage-survivor and heaven-hr from audacity-survivor, lighting unseenChronoSkins.
+  const mirageWin = applyClimbWin(base, win({ levelId: 'mt-mirage' })).state;
+  assert.ok(isChronoSkinUnlocked(mirageWin, 'hourglass'));
+  assert.ok(mirageWin.ownedChronoSkins.includes('hourglass'));
+  assert.ok(mirageWin.unseenChronoSkins.includes('hourglass'));
+  assert.equal(isChronoSkinUnlocked(mirageWin, 'heaven-hr'), false);
+  assert.equal(mirageWin.unseenChronoSkins.includes('heaven-hr'), false);
+  const winState = applyClimbWin(base, win({ levelId: 'mt-audacity' })).state;
   assert.ok(isChronoSkinUnlocked(winState, 'heaven-hr'));
+  assert.ok(winState.ownedChronoSkins.includes('heaven-hr'));
+  assert.ok(winState.unseenChronoSkins.includes('heaven-hr'));
+  assert.equal(isChronoSkinUnlocked(winState, 'hourglass'), false);
+});
+
+test('mountain citations ramp monotonically and economy surplus stays bounded', () => {
+  const mountainIds = [
+    'foothills-graduate',
+    'blunder-survivor',
+    'wipeout-legend',
+    'sizzle-survivor',
+    'mirage-survivor',
+    'audacity-survivor',
+  ] as const;
+  const rewards = mountainIds.map((id) => CITATIONS.find((c) => c.id === id)?.rewardStars ?? 0);
+  for (let i = 1; i < rewards.length; i++) {
+    assert.ok(rewards[i] > rewards[i - 1], `expected ${mountainIds[i]} (${rewards[i]}) > ${mountainIds[i - 1]} (${rewards[i - 1]})`);
+  }
+  const citationTotal = CITATIONS.reduce((sum, c) => sum + c.rewardStars, 0);
+  assert.equal(citationTotal, 2265);
 });
 
 test('incident discoveries persist once and award the secret outfit only on completion', () => {

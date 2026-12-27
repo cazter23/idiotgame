@@ -1,3 +1,4 @@
+import { paintKingdom } from './mirage-kingdom';
 import { islandShader, paintIslands } from './sizzle-islands';
 import { paintWinterRange } from './wipeout-range';
 import { paintTimberValley } from './blunder-valley';
@@ -97,111 +98,7 @@ function paint(layer: 0 | 1 | 2, style: PanoramaStyle) {
   } else if (style === 'glacier') {
     paintWinterRange(ctx, layer, random);
   } else if (style === 'desert') {
-    // 'desert': distant stepped sun-pyramids + obelisk skyline, layered terracotta canyon mesas, and sandstone spires/dunes.
-    if (layer === 0) {
-      // Distant stepped sun-pyramids, temple obelisk silhouettes, and shimmering mirage haze horizon wash.
-      const pyrLit = wash(95, '#ebb478', '#f8dfa8', 300);
-      const pyrDark = wash(95, '#be7446', '#e3b07a', 300);
-      for (const [px, py, w, h] of [
-        [280, 126, 330, 265],
-        [980, 88, 450, 325],
-        [1640, 138, 310, 250],
-      ] as const) {
-        for (const offset of [-2048, 0, 2048]) {
-          ctx.save();
-          ctx.translate(px + offset, py);
-          shape(pyrLit, -w * 0.55, h, 0, 0, w * 0.14, h, -w * 0.55, 640);
-          shape(pyrDark, 0, 0, w * 0.55, h, w * 0.55, 640, -w * 0.08, 640);
-          // Stepped masonry terraces across the pyramid faces.
-          for (let step = 1; step <= 4; step++) {
-            const sy = h * (0.24 * step);
-            const sw = w * 0.52 * (sy / h);
-            shape('rgba(130, 66, 34, 0.22)', -sw, sy, sw, sy, sw * 1.02, sy + 7, -sw * 1.02, sy + 7);
-          }
-          // Golden pyramid capstone catching the sun.
-          shape('#ffe484', -w * 0.085, h * 0.16, 0, 0, w * 0.085, h * 0.16, 0, h * 0.2);
-          ctx.restore();
-        }
-      }
-      // Distant sunlit obelisk spires & temple pylons along the horizon between pyramids.
-      for (const [ox, oy, oh] of [
-        [630, 238, 125],
-        [690, 268, 92],
-        [1365, 224, 140],
-        [1920, 252, 110],
-      ] as const) {
-        for (const offset of [-2048, 0, 2048]) {
-          const x = ox + offset;
-          shape(pyrLit, x - 11, oy + oh, x - 6, oy + 18, x, oy, x + 6, oy + 18, x + 11, oy + oh);
-          shape(pyrDark, x, oy, x + 6, oy + 18, x + 11, oy + oh, x + 1, oy + oh);
-          shape('#ffe894', x - 6, oy + 18, x, oy, x + 6, oy + 18);
-        }
-      }
-      // Subtle translucent mirage heat-haze bands across the lower horizon.
-      const haze = wash(275, 'rgba(255, 240, 196, 0)', 'rgba(255, 232, 178, 0.36)', 185);
-      ctx.fillStyle = haze;
-      ctx.fillRect(0, 275, 2048, 230);
-    } else if (layer === 1) {
-      // Layered terracotta mesas & eroded sandstone canyon walls.
-      const mesaLit = wash(215, '#c97648', '#ebbc82', 260);
-      const mesaDark = wash(220, '#9e5334', '#d49966', 260);
-      function ridge(x: number) {
-        const p = (x * Math.PI) / 1024;
-        return 320 + Math.sin(2 * p + 0.5) * 28 + Math.cos(5 * p) * 14;
-      }
-      for (let x = 0; x < 2048; x += 12) {
-        const y0 = ridge(x);
-        const y1 = ridge(x + 12);
-        shape(mesaLit, x, y0, x + 13, y1, x + 13, 640, x, 640);
-      }
-      for (let i = 0; i < 8; i++) {
-        const cx = i * 256 + 48 + random() * 110;
-        const base = ridge(cx);
-        const mw = 95 + random() * 110;
-        const mh = 48 + random() * 68;
-        for (const offset of [-2048, 0, 2048]) {
-          const mx = cx + offset;
-          shape(mesaLit, mx - mw * 0.52, base + 20, mx - mw * 0.36, base - mh, mx + mw * 0.34, base - mh, mx + mw * 0.52, base + 20);
-          shape(mesaDark, mx + mw * 0.04, base - mh, mx + mw * 0.34, base - mh, mx + mw * 0.52, base + 20, mx + mw * 0.14, base + 20);
-          // Horizontal ochre strata across each mesa face.
-          shape('rgba(255, 224, 162, 0.25)', mx - mw * 0.38, base - mh * 0.55, mx + mw * 0.36, base - mh * 0.55, mx + mw * 0.4, base - mh * 0.44, mx - mw * 0.4, base - mh * 0.44);
-        }
-      }
-    } else {
-      // Sweeping golden desert dunes + sculpted sandstone spires, ruined temple arches & arid desert scrub!
-      const duneLit = wash(310, '#b56338', '#e0a262', 250);
-      const duneShade = wash(330, '#8d4728', '#c4814a', 250);
-      function dune(x: number) {
-        const p = (x * Math.PI) / 1024;
-        return 384 + Math.sin(3 * p + 1.1) * 34 + Math.cos(6 * p) * 12;
-      }
-      for (let x = 0; x < 2048; x += 8) {
-        const y0 = dune(x);
-        const y1 = dune(x + 8);
-        shape(duneLit, x, y0, x + 9, y1, x + 9, 640, x, 640);
-        if (y1 > y0) shape(duneShade, x, y0 + 8, x + 9, y1 + 8, x + 9, 640, x, 640);
-      }
-      // Silhouetted sandstone hoodoo spires, weathered temple columns & sparse arid scrub.
-      for (let i = 0; i < 16; i++) {
-        const sx = i * 128 + 20 + random() * 75;
-        const base = dune(sx);
-        const sh = 26 + random() * 44;
-        const sw = 12 + random() * 18;
-        for (const offset of [-2048, 0, 2048]) {
-          const cx = sx + offset;
-          if (i % 4 === 0) {
-            // Broken sandstone arch lintel silhouette.
-            shape('#9a4e2c', cx - 22, base + 12, cx - 22, base - sh, cx - 10, base - sh, cx - 10, base + 12);
-            shape('#864124', cx + 10, base + 12, cx + 10, base - sh, cx + 22, base - sh, cx + 22, base + 12);
-            shape('#b56034', cx - 26, base - sh + 2, cx - 26, base - sh - 10, cx + 26, base - sh - 10, cx + 26, base - sh + 2);
-          } else {
-            // Wind-eroded sandstone spire.
-            shape('#a85832', cx - sw * 0.55, base + 10, cx - sw * 0.25, base - sh, cx + sw * 0.18, base - sh * 0.92, cx + sw * 0.5, base + 10);
-            shape('#7d3d22', cx + sw * 0.04, base - sh * 0.96, cx + sw * 0.18, base - sh * 0.92, cx + sw * 0.5, base + 10, cx + sw * 0.08, base + 10);
-          }
-        }
-      }
-    }
+    paintKingdom(ctx, layer);
   } else if (style === 'volcanic') {
     paintIslands(ctx, layer, random);
   } else if (style === 'celestial') {
@@ -400,7 +297,7 @@ function createStarfield() {
 export class Panorama {
   private currentStyle: PanoramaStyle = 'sunny';
   private layers: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>[];
-  private layerUniforms: { uIsland: { value: THREE.Vector3 }; uFogColor: { value: THREE.Color }; uHaze: { value: number } }[] = [];
+  private layerUniforms: { uHeat: { value: number }; uIsland: { value: THREE.Vector3 }; uFogColor: { value: THREE.Color }; uHaze: { value: number } }[] = [];
   private baseCamY: number | null = null;
   private auroraUniforms = {
     uTime: { value: 0 },
@@ -435,7 +332,7 @@ export class Panorama {
     const initialMaps = getPanoramaTextures('sunny');
     this.layers = ([0, 1, 2] as const).map((i) => {
       // Soft translucent layers with true atmospheric perspective haze mix (preserving glowing volcano/snow peaks!).
-      const uniforms = { uIsland: { value: new THREE.Vector3(-1, 0, 0) }, uFogColor: { value: new THREE.Color(0xc4e5fb) }, uHaze: { value: 0.25 } };
+      const uniforms = { uHeat: { value: -1 }, uIsland: { value: new THREE.Vector3(-1, 0, 0) }, uFogColor: { value: new THREE.Color(0xc4e5fb) }, uHaze: { value: 0.25 } };
       this.layerUniforms.push(uniforms);
       const material = new THREE.MeshBasicMaterial({
         map: initialMaps[i],
@@ -445,14 +342,19 @@ export class Panorama {
         alphaTest: 0.01,
       });
       material.onBeforeCompile = (shader) => {
+        shader.uniforms.uHeat = uniforms.uHeat;
         shader.uniforms.uIsland = uniforms.uIsland;
         shader.uniforms.uFogColor = uniforms.uFogColor;
         shader.uniforms.uHaze = uniforms.uHaze;
         shader.fragmentShader =
-          'uniform vec3 uIsland; uniform vec3 uFogColor; uniform float uHaze;\n' +
+          'uniform float uHeat; uniform vec3 uIsland; uniform vec3 uFogColor; uniform float uHaze;\n' +
           shader.fragmentShader.replace(
             '#include <map_fragment>',
             `#include <map_fragment>
+            if (uHeat >= 0.0) {
+              float shimmer = sin(vMapUv.y * 340.0 + uHeat * 3.0 + sin(vMapUv.x * 120.0));
+              diffuseColor = vec4(diffuse, opacity) * texture2D(map, vMapUv + vec2(0.00026 * shimmer, 0.0));
+            }
             ${islandShader}
             // Preserve soft distant volcanic glow while letting atmospheric perspective push the panorama far back!
             float glowKeep = smoothstep(0.35, 0.85, diffuseColor.r - diffuseColor.b * 0.85);
@@ -778,6 +680,15 @@ export class Panorama {
       const isVolc = style === 'volcanic';
       u.uIsland.value.set(isVolc ? i : -1, a.climb, this.reducedMotion || !this.auroraAllowed ? 0 : t);
       plane.material.opacity = 1;
+      u.uHeat.value = style === 'desert' && i < 2 && !this.reducedMotion && this.auroraAllowed ? t : -1;
+      if (style === 'desert') {
+        const ascent = THREE.MathUtils.smoothstep(a.climb, 0.62, 0.92);
+        if (i === 0) map.offset.x = (1170 + 880 * a.climb) / 2048 - map.repeat.x / 2;
+        map.offset.y = [0.015, -0.052, -0.045][i] + ascent * [0.025, 0.055, 0.245][i];
+        plane.material.opacity = 1 - THREE.MathUtils.smoothstep(a.climb, 0.81, 0.94);
+        u.uHaze.value = (0.12 - i * 0.04 + ascent * 0.19) * fogMul;
+        return;
+      }
       if (isVolc) {
         // Keep the vent in frame. Sink the lagoon behind the jungle, then expose the crater lake.
         map.offset.y = i === 2 ? 0.14 - 0.27 * THREE.MathUtils.smoothstep(a.climb, 0.04, 0.23) : 0;

@@ -863,3 +863,239 @@
   }
   .ec-stamp-ring strong { font-size: 15px; }
 }
+
+/* Six souvenir prints, arranged in two rows on the archive wall. */
+.ec-archive-scene {
+  background:
+    radial-gradient(ellipse, #fff0be 5%, transparent 90%),
+    repeating-linear-gradient(90deg, #683722 0 3px, #995532 4px 72px, #824223 73px 76px);
+  gap: 2.4dvh;
+}
+.ec-archive-scene .ec-polaroid-grid {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  width: min(86vw, 124dvh, 1150px);
+  gap: 2dvh;
+}
+.ec-archive-scene .ec-polaroid {
+  padding: 1dvh;
+  border-width: 2px;
+}
+.ec-archive-scene .ec-polaroid-frame {
+  aspect-ratio: 16/9;
+  border-width: 1px;
+}
+.ec-archive-scene .ec-polaroid-cap {
+  margin-top: 0.8dvh;
+  font-size: clamp(9px, 1.9dvh, 16px);
+  text-transform: uppercase;
+}
+.ec-archive-scene .ec-banner {
+  background: #182749;
+  color: #fff5d8;
+  border-color: #ffc950;
+  box-shadow: 0 4px #261c28;
+}
+.ec-archive-scene .ec-banner-eyebrow {
+  color: #ffc950;
+}
+.ec-archive-scene .ec-banner-title {
+  color: inherit;
+}
+.ec-archive-scene .ec-caption {
+  font-size: clamp(12px, 3dvh, 24px);
+}
+.ec-graduate {
+  position: absolute;
+  right: 1%;
+  bottom: calc(100% - 16px);
+  width: min(13dvh, 14vw);
+  rotate: 8deg;
+}
+.ec-graduate svg {
+  display: block;
+  filter: drop-shadow(0 3px white);
+}
+.ec-graduate i {
+  position: absolute;
+  top: 0;
+  left: 26%;
+  width: 52%;
+  height: 8%;
+  border: 5px solid #ffde49;
+  border-radius: 50%;
+  box-shadow:
+    0 0 12px gold,
+    inset 0 0 6px gold;
+  rotate: -12deg;
+}
+.is-stamped .ec-graduate i {
+  animation: ec-halo 1.4s 0.4s both;
+}
+@keyframes ec-halo {
+  60%,
+  100% {
+    top: 46%;
+    left: 41%;
+    rotate: 12deg;
+    scale: 0.65;
+  }
+}
+.ec-diploma-scene .ec-diploma-inner {
+  box-shadow:
+    inset 0 0 0 4px #fffae8,
+    inset 0 0 0 6px #c69b46;
+  background: radial-gradient(#fffdf6, #fff0c4);
+}
+.ec-landscape {
+  position: absolute;
+  bottom: 0;
+  width: 240%;
+  height: 37%;
+  left: 0;
+  animation: ec-travel 5.5s ease-in-out both;
+}
+.ec-credits-scene .ec-credits-stage {
+  position: absolute;
+  bottom: 6%;
+  width: 100%;
+  height: 20%;
+  margin: 0;
+}
+.ec-credits-scene .ec-credits-roll {
+  margin: auto 0 12dvh;
+}
+@keyframes ec-travel {
+  to {
+    translate: -58%;
+  }
+}
+.ec-another {
+  animation: ec-caption-rise 0.35s 1s backwards;
+}
+@media (prefers-reduced-motion: reduce) {
+  .ec-landscape,
+  .ec-another,
+  .is-stamped .ec-graduate i {
+    animation: none;
+  }
+}
+#game.reduced-motion .ec-landscape,
+#game.reduced-motion .ec-another,
+#game.reduced-motion .is-stamped .ec-graduate i {
+  animation: none;
+}
+@media (max-height: 520px) {
+  .ec-archive-scene {
+    padding-block: 10px 40px;
+  }
+  .ec-archive-scene .ec-polaroid-grid {
+    width: min(82vw, 104dvh);
+  }
+  .ec-archive-scene .ec-banner-eyebrow,
+  .ec-graduate {
+    display: none;
+  }
+  .ec-archive-scene .ec-banner,
+  .ec-archive-scene .ec-caption {
+    padding: 3px 12px;
+  }
+  .ec-archive-scene .ec-banner-title {
+    font-size: 18px;
+  }
+  .ec-archive-scene .ec-polaroid-cap {
+    font-size: 8px;
+  }
+  .ec-diploma-scene .ec-diploma-card {
+    zoom: 0.75;
+  }
+}
+@media (max-height: 520px) and (orientation: landscape) {
+  .ec-diploma-scene {
+    padding-block: 18px 45px;
+  }
+  .ec-diploma-scene .ec-diploma-card {
+    width: min(780px, 100vw);
+    padding: 8px;
+    zoom: 0.8;
+  }
+  .ec-diploma-inner {
+    padding: 10px 16px;
+  }
+  .ec-diploma-crest {
+    width: 65px;
+  }
+  .ec-diploma-recipient {
+    margin: 4px auto 8px;
+  }
+  .ec-diploma-stats {
+    grid-template-columns: repeat(4, minmax(0, 1fr));
+    gap: 6px;
+    margin: 6px 0;
+  }
+  .ec-stat {
+    padding: 5px;
+  }
+  .ec-diploma-lower {
+    grid-template-columns: minmax(0, 1fr) auto;
+    padding-top: 6px;
+    margin-top: 8px;
+  }
+  .ec-stamp-slot {
+    zoom: 0.8;
+  }
+  .ec-credits-scene {
+    padding-block: 10px 35px;
+  }
+  .ec-credits-kicker {
+    display: none;
+  }
+  .ec-credits-scene .ec-credits-roll {
+    width: min(480px, 78vw);
+    padding: 8px 15px;
+    gap: 4px;
+    margin: auto 0 15dvh;
+  }
+  .ec-credits-scene .ec-credit-row {
+    padding-bottom: 3px;
+  }
+  .ec-credit-row b,
+  .ec-credits-thanks {
+    font-size: 15px;
+  }
+}
+@media (max-width: 570px) and (orientation: portrait) {
+  .ec-archive-scene .ec-polaroid-grid {
+    grid-template-columns: 1fr 1fr;
+  }
+  .ec-diploma-scene .ec-diploma-card {
+    zoom: 0.78;
+    width: 102vw;
+  }
+  .ec-credits-head { margin-top: 42px; }
+  .ec-stinger-caption { width: max-content; max-width: 78vw; font-size: 18px; }
+  .ec-stinger-scene .ec-stinger-svg {
+    inset: 50% 0 auto;
+    translate: 0 -50%;
+    height: min(100%, 72vw);
+  }
+  .ec-graduate {
+    bottom: calc(100% - 6px);
+    right: 12%;
+  }
+  .ec-credits-roll {
+    width: 80vw;
+    padding: 14px;
+  }
+  .ec-credit-row b {
+    font-size: 16px;
+  }
+}
+
+@media (min-height: 521px) and (max-height: 640px) and (orientation: landscape) {
+  .ec-graduate {
+    width: 9dvh;
+    right: 8%;
+    bottom: calc(100% - 10px);
+  }
+  .ec-diploma-scene .ec-diploma-card { zoom: 0.93; }
+}

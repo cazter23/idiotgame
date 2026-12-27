@@ -177,7 +177,8 @@
 .wardrobe-cat-tab.is-powers.is-active { background: linear-gradient(180deg, #c7eeff, #74cbf8); }
 .wardrobe-cat-tab.is-shrines.is-active { background: linear-gradient(180deg, #d7f6c4, #88d46c); }
 .wardrobe-cat-tab.is-citations.is-active { background: linear-gradient(180deg, #ffd4b8, #ff9962); }
-.wardrobe-cat-tab.has-unseen::after {
+.wardrobe-cat-tab.has-unseen::after,
+.wardrobe-power-subtab.has-unseen::after {
   content: '';
   position: absolute;
   top: -3px;
@@ -247,6 +248,7 @@
 }
 .wardrobe-power-subtabs[hidden] { display: none; }
 .wardrobe-power-subtab {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -873,6 +875,17 @@
 }
 .bounty-seal.is-trophy {
   background: linear-gradient(180deg, #ffe799 0%, #f59b42 100%);
+}
+.bounty-slip.has-trophy .bounty-seal {
+  min-width: 116px;
+  max-width: 140px;
+}
+.bounty-slip.has-trophy .bounty-seal-sub {
+  max-width: 124px;
+  white-space: normal;
+  line-height: 1.15;
+  overflow: visible;
+  text-overflow: clip;
 }
 .bounty-seal.is-paid {
   background: #3f9e3e;

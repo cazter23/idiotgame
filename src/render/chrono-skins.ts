@@ -20,6 +20,8 @@ const hub = new THREE.Path();
 hub.absarc(0, 0, 0.49, 0, Math.PI * 2, true);
 gearShape.holes.push(hub);
 const gear = new THREE.ExtrudeGeometry(gearShape, { depth: 0.1, bevelEnabled: false });
+const sandCone = new THREE.ConeGeometry(1, 1, 12);
+const capCylinder = new THREE.CylinderGeometry(1, 1, 1, 16);
 
 // A bounded set of printed faces, shared across casts and the Locker.
 const prints = new Map<string, THREE.CanvasTexture>();
@@ -82,10 +84,18 @@ function print(kind: 'roman' | 'office' | 'stamp' | 'nebula') {
 
 export function decorateChrono(root: THREE.Group, id: ChronoSkinId) {
   if (id === 'classic') return;
-  const materials = new Set<THREE.MeshBasicMaterial>();
-  function part(geo: THREE.BufferGeometry, color: number, x: number, y: number, size: number, parent: THREE.Object3D = root) {
+  const materials = new Map<THREE.MeshBasicMaterial, number>();
+  function part(
+    geo: THREE.BufferGeometry,
+    color: number,
+    x: number,
+    y: number,
+    size: number,
+    parent: THREE.Object3D = root,
+    opacityScale = 1,
+  ) {
     const mat = new THREE.MeshBasicMaterial({ color, transparent: true, depthWrite: false });
-    materials.add(mat);
+    materials.set(mat, opacityScale);
     const mesh = new THREE.Mesh(geo, mat);
     mesh.scale.setScalar(size);
     mesh.position.set(x, y, 0.04);
@@ -163,6 +173,52 @@ export function decorateChrono(root: THREE.Group, id: ChronoSkinId) {
         bubble.scale.setScalar(0.06 + 0.035 * (i % 3) + pop * 0.08);
       });
     };
+  } else if (id === 'hourglass') {
+    const brass = 0xc08a3e;
+    const brassDark = 0x7c5222;
+    const sandstone = 0xe8d2a2;
+    const turquoise = 0x45d6cc;
+    const sand = 0xffc857;
+    for (const y of [-0.6, 0.6]) {
+      const cap = part(capCylinder, sandstone, 0, y, 1);
+      cap.scale.set(0.27, 0.07, 0.22);
+      const rim = part(hoop, brass, 0, y, 0.55);
+      rim.scale.y = 0.3;
+      const inlay = part(box, turquoise, 0, y, 1);
+      inlay.scale.set(0.36, 0.05, 0.07);
+      inlay.position.z = 0.075;
+    }
+    for (const x of [-0.32, 0.32]) {
+      const rail = part(box, brass, x, 0, 1);
+      rail.scale.set(0.045, 1.08, 0.06);
+      for (const y of [-0.52, 0.52]) {
+        part(sphere, brassDark, x, y, 0.07);
+      }
+    }
+    const waist = part(hoop, turquoise, 0, 0, 0.17);
+    const upperGlass = part(hoop, 0x8fe7e0, 0, 0.27, 0.24, root, 0.38);
+    upperGlass.scale.y = 1.45;
+    const lowerGlass = part(hoop, 0x8fe7e0, 0, -0.27, 0.24, root, 0.38);
+    lowerGlass.scale.y = 1.45;
+    const upperSand = part(sandCone, sand, 0, 0.27, 1, root, 0.68);
+    upperSand.scale.set(0.23, 0.46, 0.16);
+    upperSand.rotation.z = Math.PI;
+    const lowerSand = part(sandCone, sand, 0, -0.27, 1, root, 0.68);
+    lowerSand.scale.set(0.23, 0.46, 0.16);
+    const particles = Array.from({ length: 7 }, (_, i) =>
+      part(sphere, i % 2 ? 0xffe39a : 0xffc857, 0, 0, 0.05, root, 0.92));
+    animate = (t, pop, reduced) => {
+      const pulse = 1 + (reduced ? 0 : pop * 0.35);
+      particles.forEach((particle, i) => {
+        const u = ((i / particles.length) + t * 0.42) % 1;
+        const angle = u * Math.PI * 2 + i * 1.7 + t * 1.4;
+        const radius = 0.06 + 0.11 * Math.sin(u * Math.PI);
+        particle.position.set(Math.cos(angle) * radius, -0.48 + u * 1.02, 0.07 + Math.sin(angle) * 0.03);
+        particle.scale.setScalar((0.035 + (i % 3) * 0.012) * pulse);
+      });
+      lowerSand.scale.y = 0.46 * (0.85 + 0.15 * Math.sin(t * 3));
+      waist.rotation.z = t * 0.8;
+    };
   } else {
     part(hoop, 0x233855, 0, 0, 0.96);
     face('office');
@@ -188,11 +244,11 @@ export function decorateChrono(root: THREE.Group, id: ChronoSkinId) {
   }
   return {
     update(t: number, alpha: number, pop: number, reduced: boolean) {
-      for (const mat of materials) mat.opacity = alpha;
+      for (const [mat, opacityScale] of materials) mat.opacity = alpha * opacityScale;
       animate(reduced ? 0 : t, pop, reduced);
     },
     dispose() {
-      for (const mat of materials) mat.dispose();
+      for (const mat of materials.keys()) mat.dispose();
     },
   };
 }

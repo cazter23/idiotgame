@@ -252,6 +252,7 @@ export class WardrobeView {
   private open = false;
   private renderedGridKey = '';
   private sessionUnseenSkins = new Set<GarySkinId>();
+  private sessionUnseenChronoSkins = new Set<ChronoSkinId>();
   private sessionUnseenShrines = new Set<ShrineMonumentId>();
   private sessionUnseenCitations = new Set<CitationId>();
   private bankPopTimer: number | undefined;
@@ -508,6 +509,7 @@ export class WardrobeView {
     this.yaw = 0;
     this.selectEquippedItems();
     this.sessionUnseenSkins = new Set(this.career.value.unseenSkins);
+    this.sessionUnseenChronoSkins = new Set(this.career.value.unseenChronoSkins);
     this.sessionUnseenShrines = new Set(this.career.value.unseenShrines);
     this.sessionUnseenCitations = new Set(this.career.value.unseenCitations);
     if (tab === 'citations') this.citationFilter = this.sessionUnseenCitations.size ? 'all' : 'active';
@@ -528,6 +530,7 @@ export class WardrobeView {
     this.stageTools.hidden = true;
     this.comparing = false;
     this.sessionUnseenSkins.clear();
+    this.sessionUnseenChronoSkins.clear();
     this.sessionUnseenShrines.clear();
     this.sessionUnseenCitations.clear();
     this.clearEffects();
@@ -826,6 +829,7 @@ export class WardrobeView {
     const skin = this.chronoSkins.find((entry) => entry.id === skinId);
     if (!skin) return;
     this.selectedChronoSkinId = skinId;
+    this.sessionUnseenChronoSkins.delete(skinId);
     const powerUnlocked = this.isPowerSubtabUnlocked('chrono');
     const owned = this.isChronoSkinOwned(skin);
     const wasEquipped = this.career.equippedChronoSkin === skinId;
@@ -1485,6 +1489,7 @@ export class WardrobeView {
       button.tabIndex = active ? 0 : -1;
       const hasUnseen =
         (tabId === 'gary' && (state.unseenSkins.length > 0 || this.sessionUnseenSkins.size > 0)) ||
+        (tabId === 'powers' && (state.unseenChronoSkins.length > 0 || this.sessionUnseenChronoSkins.size > 0)) ||
         (tabId === 'shrines' && (state.unseenShrines.length > 0 || this.sessionUnseenShrines.size > 0)) ||
         (tabId === 'citations' && (state.unseenCitations.length > 0 || this.sessionUnseenCitations.size > 0));
       button.classList.toggle('has-unseen', hasUnseen);
@@ -1511,6 +1516,9 @@ export class WardrobeView {
       button.textContent = unlocked ? POWER_SUBTAB_LABELS[subtab] : `${POWER_SUBTAB_LABELS[subtab]} 🔒`;
       const lockReq = unlocked ? null : powerUnlockRequirement(subtab);
       button.title = lockReq ?? POWER_SUBTAB_LABELS[subtab];
+      const subtabUnseen =
+        subtab === 'chrono' && (state.unseenChronoSkins.length > 0 || this.sessionUnseenChronoSkins.size > 0);
+      button.classList.toggle('has-unseen', subtabUnseen);
     }
 
     this.syncStageButton();
@@ -1808,7 +1816,7 @@ export class WardrobeView {
             owned,
             equipped,
             isSelected,
-            unseen: false,
+            unseen: owned && !equipped && (state.unseenChronoSkins.includes(skin.id) || this.sessionUnseenChronoSkins.has(skin.id)),
             issued: this.issuedKey === `chrono:${skin.id}`,
             price: skin.price,
             isTrophy: skin.price === null,
@@ -2360,11 +2368,12 @@ export class WardrobeView {
       el('span', 'wardrobe-progress-label', progRow).textContent = progress.label;
 
       const seal = el('div', `bounty-seal${done ? ' is-paid' : citation.trophyReward ? ' is-trophy' : ''}`, slip);
+      const trophyName = citationTrophyLabel(citation);
       if (done) {
         el('b', 'bounty-seal-main', seal).textContent = '✓ PAID';
-        el('small', 'bounty-seal-sub', seal).textContent = `+${citation.rewardStars} ★`;
+        el('small', 'bounty-seal-sub', seal).textContent = trophyName ?? `+${citation.rewardStars} ★`;
+        seal.title = trophyName ? `+${citation.rewardStars} ★ · ${trophyName}` : `+${citation.rewardStars} ★`;
       } else {
-        const trophyName = citationTrophyLabel(citation);
         if (trophyName) {
           el('b', 'bounty-seal-main', seal).textContent = `🏆 +${citation.rewardStars} ★`;
           el('small', 'bounty-seal-sub', seal).textContent = trophyName;

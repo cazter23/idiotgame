@@ -14,6 +14,9 @@ const BEAM_GEO = new THREE.CylinderGeometry(0.065, 0.065, 1, 8, 1, true);
 const BEAM_CORE_GEO = new THREE.CylinderGeometry(0.028, 0.028, 1, 6, 1, true);
 const END_KNOT_GEO = new THREE.SphereGeometry(0.12, 8, 6);
 const RING_GEO = new THREE.RingGeometry(0.32, 0.44, 24);
+const CLASP_GEO = new THREE.TorusGeometry(0.105, 0.032, 6, 16);
+CLASP_GEO.rotateX(Math.PI / 2);
+const CLASP_COUNT = 2;
 const RIPPLE_DURATION = 0.28;
 
 interface HeadMaterialEntry {
@@ -34,6 +37,7 @@ interface TetherParts {
   beamOuter: THREE.Mesh;
   beamCore: THREE.Mesh;
   endKnot: THREE.Mesh;
+  clasps: THREE.Mesh[];
   haloRipple: THREE.Mesh;
   targetRipple: THREE.Mesh;
   sparkMat: THREE.MeshBasicMaterial;
@@ -227,6 +231,14 @@ export class TetherView {
     beamCore.name = 'tetherBeamCore';
     const endKnot = new THREE.Mesh(END_KNOT_GEO, knotMat);
     endKnot.name = 'tetherEndKnot';
+    const clasps: THREE.Mesh[] = [];
+    for (let i = 0; i < CLASP_COUNT; i++) {
+      const clasp = new THREE.Mesh(CLASP_GEO, knotMat);
+      clasp.name = `tetherClaspRing:${i}`;
+      clasp.visible = false;
+      beamGroup.add(clasp);
+      clasps.push(clasp);
+    }
     beamGroup.add(beamOuter, beamCore, endKnot);
     beamGroup.visible = false;
     root.add(beamGroup);
@@ -252,6 +264,7 @@ export class TetherView {
       beamOuter,
       beamCore,
       endKnot,
+      clasps,
       haloRipple,
       targetRipple,
       sparkMat,
@@ -367,6 +380,16 @@ export class TetherView {
         v.endKnot.position.set(tx, ty, 0.26);
         const knotPulse = this.reducedMotion ? 0 : 0.25 * Math.sin(t * 18);
         v.endKnot.scale.setScalar(0.85 + tension * 0.45 + knotPulse);
+        const showClasps = this.tetherSkinId === 'velvetRope';
+        for (let i = 0; i < v.clasps.length; i++) {
+          const clasp = v.clasps[i];
+          clasp.visible = showClasps;
+          if (!showClasps) continue;
+          const frac = (i + 1) / (v.clasps.length + 1);
+          clasp.position.set(ax + dx * frac, ay + dy * frac, 0.23);
+          clasp.rotation.set(0, 0, angle);
+          clasp.scale.setScalar(0.92 + tension * 0.22);
+        }
 
         // Shift beam/core/knot smoothly toward the skin's incandescent hot colour as tension peaks.
         v.beamMat.color.setHex(v.baseBeamHex).lerp(v.hotColor, tension * 0.85);

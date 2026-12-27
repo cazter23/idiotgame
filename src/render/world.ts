@@ -108,6 +108,7 @@ export class WorldView {
   private flagGustDir = 1;
   private tent: THREE.Object3D | null = null;
   private tentSimX = 0;
+  private updateCamp?: (time: number) => void;
   private tentBaseRotY = 0.38;
   private tentGust = 0;
   private tentGustDir = 1;
@@ -364,6 +365,7 @@ export class WorldView {
     this.triggerPads = [];
     this.campGlow = null;
     this.tent = null;
+    this.updateCamp = undefined;
     this.cloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
     this.cloudDrift = 0;
     this.levelId = '';
@@ -398,6 +400,8 @@ export class WorldView {
     this.flag = landmarks.flag;
     this.flagSimX = landmarks.flagX;
     this.tent = landmarks.tent;
+    this.tentBaseRotY = this.tent.rotation.y;
+    this.updateCamp = landmarks.updateCamp;
     this.tentSimX = landmarks.tentX;
     this.campGlow = landmarks.campGlow;
     this.vignettes = landmarks.vignettes;
@@ -1102,7 +1106,11 @@ export class WorldView {
         tp.mat.emissive.setHex(pressed ? 0x19994a : 0x0f5d66);
       }
     }
-    if (this.tent) {
+    if (this.tent && this.updateCamp) {
+      this.tent.visible = this.sim.focus.x - this.sim.level.start.x < 1900;
+      if (this.tent.visible) this.updateCamp(this.reducedMotion ? 0 : t);
+    }
+    if (this.tent && (!this.updateCamp || this.sim.level.sunny)) {
       if (this.reducedMotion) {
         this.tent.rotation.set(0, this.tentBaseRotY, 0);
         this.tent.scale.set(1, 1, 1);

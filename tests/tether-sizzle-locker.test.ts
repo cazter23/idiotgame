@@ -152,6 +152,7 @@ test('ECONOMY: Tether skins, Mt. Sizzle Gary skins, and Mt. Sizzle shrines buy, 
         ['lasso', 'Rodeo Rope Lasso', 100],
         ['plasma', 'Cyber Laser Chain', 125],
         ['candy', 'Rainbow Candy Ribbon', 140],
+        ['velvetRope', 'Velvet Rope', 110],
       ],
     );
     assert.deepEqual(
@@ -273,13 +274,13 @@ test('CITATIONS: Slingshot Ace and Thermal Hazard Specialist track exact synergy
   // Catalog definitions stay wired.
   const slingshot = CITATIONS.find((c) => c.id === 'slingshot-ace');
   const thermal = CITATIONS.find((c) => c.id === 'thermal-specialist');
-  assert.equal(slingshot?.rewardStars, 55);
+  assert.equal(slingshot?.rewardStars, 70);
   assert.equal(slingshot?.targetCount, 10);
-  assert.equal(thermal?.rewardStars, 65);
+  assert.equal(thermal?.rewardStars, 75);
   assert.equal(thermal?.targetCount, 6);
 });
 
-test('MODELS: all 5 Tether anchor skins build with shared geometries, distinct palettes, and live swap/dispose', () => {
+test('MODELS: all 6 Tether anchor skins build with shared geometries, distinct palettes, and live swap/dispose', () => {
   const firstGeos = collectGeometries(makeTetherAnchorModel('classic', 'classic').root);
   assert.ok(firstGeos.size >= 2);
   const expectedColors: Record<string, number[]> = {
@@ -288,6 +289,7 @@ test('MODELS: all 5 Tether anchor skins build with shared geometries, distinct p
     lasso: [0xd8a45c, 0x8f5c2a, 0xffd44a],
     plasma: [0x23263d, 0x38f2ff, 0xff3ec8],
     candy: [0xff6ba8, 0xfffbf4, 0x6ee8ff, 0xffe052],
+    velvetRope: [0xb01f3d, 0xffd45c, 0xd9a441],
   };
 
   for (const skin of TETHER_SKINS) {
@@ -553,7 +555,7 @@ test('TITLE 3D: TitleScene previews Tether skins live, supports new skins/shrine
   }
 });
 
-test('WARDROBE UI: Tether sub-tab renders 5 cards, buys/equips with ISSUED stamp, previews/reverts cleanly on tab switch and close', () => {
+test('WARDROBE UI: Tether sub-tab renders 6 cards, buys/equips with ISSUED stamp, previews/reverts cleanly on tab switch and close', () => {
   withFakeDom(() => {
     localStorage.setItem(
       'keep-gary-alive:career-v1',
@@ -600,7 +602,7 @@ test('WARDROBE UI: Tether sub-tab renders 5 cards, buys/equips with ISSUED stamp
     assert.equal(stageBtn.textContent, 'Test Tether');
     assert.equal(tetherPreviews.at(-1)?.id, 'classic');
     const cards = allByClass(byClass(root, 'wardrobe-grid'), 'wardrobe-skin-card');
-    assert.equal(cards.length, 5);
+    assert.equal(cards.length, 6);
     for (const card of cards) {
       assert.match(byClass(card, 'wardrobe-tile-icon').innerHTML, /<svg[^>]*viewBox="0 0 44 44"/);
     }

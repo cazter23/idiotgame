@@ -6,7 +6,7 @@ import { makeContactShadow, toonRamp } from '../materials';
 import type { HazardView } from './view';
 
 // Shared module-level geometries (zero per-instance GPU leaks).
-const RING_GEO = new THREE.TorusGeometry(1, 0.14, 7, 20);
+const RING_GEO = new THREE.TorusGeometry(1, 0.065, 7, 26, Math.PI * 1.48);
 const FUNNEL_CORE_GEO = new THREE.CylinderGeometry(1.32, 0.42, 1, 14, 1, true);
 const SKIRT_PUFF_GEO = new THREE.SphereGeometry(0.32, 8, 6);
 const PEBBLE_GEO = new THREE.DodecahedronGeometry(0.11, 0);
@@ -26,13 +26,13 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
     const height = toLen(DUST_DEVIL.height);
 
     const ringMat = new THREE.MeshToonMaterial({
-      color: 0xd99658,
+      color: 0xd87937,
       transparent: true,
       opacity: 0.78,
       gradientMap: toonRamp,
     });
     const pebbleMat = new THREE.MeshToonMaterial({
-      color: 0xb0683c,
+      color: 0x74412c,
       gradientMap: toonRamp,
     });
     const moteMat = new THREE.MeshBasicMaterial({
@@ -43,7 +43,7 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
     });
 
     const funnel = new THREE.Group();
-    const coreUniforms = { uTime: { value: 0 }, uColor: { value: new THREE.Color(0xd99658) }, uOpacity: { value: 0.42 } };
+    const coreUniforms = { uTime: { value: 0 }, uColor: { value: new THREE.Color(0xd87937) }, uOpacity: { value: 0.42 } };
     const coreMat = new THREE.ShaderMaterial({
       uniforms: coreUniforms,
       transparent: true,
@@ -60,9 +60,9 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
         uniform vec3 uColor;
         varying vec2 vUv;
         void main() {
-          float swirl = sin(vUv.x * 16.0 + vUv.y * 10.0 - uTime * 7.5) * 0.5 + 0.5;
+          float swirl = sin(vUv.x * 12.566 + vUv.y * 24.0 - uTime * 7.5) * 0.5 + 0.5;
           float vFade = smoothstep(0.0, 0.15, vUv.y) * (1.0 - smoothstep(0.82, 1.0, vUv.y));
-          vec3 col = mix(uColor * 0.78, uColor * 1.18, swirl);
+          vec3 col = mix(uColor * 0.55, vec3(1.0, 0.82, 0.54), pow(swirl, 3.0));
           gl_FragColor = vec4(col, vFade * uOpacity * (0.55 + 0.45 * swirl));
           #include <colorspace_fragment>
         }`,
@@ -76,7 +76,7 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
     const skirtPuffs: THREE.Mesh[] = [];
     for (let i = 0; i < 4; i++) {
       const puff = new THREE.Mesh(SKIRT_PUFF_GEO, ringMat);
-      puff.scale.set(baseR * 0.65, 0.42, baseR * 0.5);
+      puff.scale.set(baseR * 1.12, 0.64, baseR * 0.67);
       funnel.add(puff);
       skirtPuffs.push(puff);
     }
@@ -85,7 +85,7 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
     for (let i = 0; i < RING_COUNT; i++) {
       const u = i / (RING_COUNT - 1);
       const mesh = new THREE.Mesh(RING_GEO, ringMat);
-      mesh.rotation.x = Math.PI / 2;
+      mesh.rotation.x = Math.PI / 2 + 0.24;
       mesh.position.y = 0.25 + u * (height - 0.35);
       const rad = baseR * (0.42 + u * 0.92);
       mesh.scale.set(rad, rad, 1.15 - u * 0.25);
@@ -113,7 +113,7 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
     root.add(shadow, funnel);
 
     let spinClock = 0;
-    const _normalCol = new THREE.Color(0xd99658);
+    const _normalCol = new THREE.Color(0xd87937);
     const _frozenCol = new THREE.Color(0x9ceeff);
 
     return {
@@ -133,7 +133,7 @@ export const DUST_DEVIL_VIEW: HazardView<DustDevil> = {
         ringMat.opacity = devil.frozen ? 0.62 : devil.capturedGary ? 0.9 : 0.78;
         coreUniforms.uTime.value = spinClock;
         coreUniforms.uColor.value.copy(devil.frozen ? _frozenCol : _normalCol);
-        coreUniforms.uOpacity.value = devil.frozen ? 0.32 : devil.capturedGary ? 0.54 : 0.4;
+        coreUniforms.uOpacity.value = devil.frozen ? 0.32 : devil.capturedGary ? 0.82 : 0.68;
         for (let i = 0; i < skirtPuffs.length; i++) {
           const ang = spinClock * 4.5 + (i * Math.PI) / 2;
           skirtPuffs[i].position.set(Math.cos(ang) * baseR * 0.48, 0.12, Math.sin(ang) * baseR * 0.34);

@@ -41,6 +41,18 @@ export const COLLECTIONS: readonly CosmeticSet[] = [
     { slot: 'gary', id: 'deity' }, { slot: 'earth', id: 'crystal' },
     { slot: 'gust', id: 'aurora' }, { slot: 'shrines', id: 'goldengary' },
   ] },
+  { name: 'Sun & Sand', color: 0xf0b24a, pieces: [
+    { slot: 'gary', id: 'nomad' }, { slot: 'chrono', id: 'hourglass' },
+    { slot: 'shrines', id: 'oasis' }, { slot: 'tether', id: 'lasso' },
+  ] },
+  { name: 'Overtime Approved', color: 0x2f4570, pieces: [
+    { slot: 'gary', id: 'executive' }, { slot: 'tether', id: 'velvetRope' },
+    { slot: 'shrines', id: 'approvedStamp' }, { slot: 'chrono', id: 'heaven-hr' },
+  ] },
+  { name: 'Lava Luau', color: 0xff6a2b, pieces: [
+    { slot: 'gary', id: 'tiki' }, { slot: 'gust', id: 'volcanic' },
+    { slot: 'shrines', id: 'tikiAltar' }, { slot: 'tether', id: 'vine' },
+  ] },
 ];
 
 export function pieceOwned(state: CareerState, piece: Piece) {
