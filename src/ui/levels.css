@@ -1130,3 +1130,59 @@
   .level-modifiers { font-size: 12px; }
   .level-modifiers.is-official-sprint { padding: 0; }
 }
+
+/* Persistent Heaven HR NEW badges on newly unlocked mountains & powers */
+.hr-new-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 7px;
+  border-radius: 999px;
+  border: 2px solid #151930;
+  background: linear-gradient(180deg, #ff6a52 0%, #d6362b 100%);
+  color: #fff9ec;
+  font: 900 9.5px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.1em;
+  box-shadow: 0 2px 0 #151930;
+  pointer-events: none;
+}
+.hr-new-badge[hidden] { display: none; }
+.hr-new-badge.is-level-ribbon {
+  position: absolute;
+  top: 8px;
+  right: 8px;
+  z-index: 4;
+  transform: rotate(6deg);
+  padding: 4px 9px;
+  font-size: 10.5px;
+}
+.hr-new-badge.is-power-chip {
+  position: absolute;
+  top: -7px;
+  right: -6px;
+  z-index: 3;
+  font-size: 8.5px;
+  padding: 2px 6px;
+}
+.hr-new-badge.is-kit-dot {
+  margin-left: 4px;
+  font-size: 8.5px;
+  padding: 2px 6px;
+}
+.loadout-chip.is-spot { position: relative; }
+.level-dot.is-new-unlock::after {
+  content: 'NEW';
+  position: absolute;
+  top: -11px;
+  right: -12px;
+  padding: 2px 5px;
+  border-radius: 999px;
+  border: 1.8px solid #151930;
+  background: #d6362b;
+  color: #fff9ec;
+  font: 900 8px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.08em;
+}
+.level-card.is-new-unlock .poster-frame {
+  box-shadow: 0 0 0 3px #ffd84d, 0 0 18px rgba(255, 216, 77, 0.5);
+}

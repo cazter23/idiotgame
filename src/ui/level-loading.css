@@ -227,6 +227,16 @@
 .level-loading .lp-sled {
   animation: ll-sled-bob 2.6s ease-in-out infinite alternate;
 }
+.level-loading .lp-saw-wheel {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ll-spin 6s linear infinite;
+}
+.level-loading .lp-clock-ring {
+  transform-box: fill-box;
+  transform-origin: center;
+  animation: ll-spin 28s linear infinite;
+}
 @keyframes ll-sled-bob {
   from { translate: 0 0; rotate: 0deg; }
   to { translate: 0 -6px; rotate: -2deg; }

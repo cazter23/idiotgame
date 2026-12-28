@@ -53,15 +53,6 @@ function pineTree(x: number, y: number, scale: number, fill: string, cap: string
   </g>`;
 }
 
-/** Gnarled alpine pine bent hard to the left by the Mt. Blunder gale. */
-function windBentPine(x: number, y: number, scale: number, fill: string, cap: string, trunk = '#33283d'): string {
-  return `<g class="lp-tree lp-wind-pine" transform="translate(${x} ${y}) scale(${scale})">
-    <path fill="${trunk}" d="M-4 2C-2 -28 -8 -58 -24 -88L-15 -92C2 -60 7 -30 6 2Z"/>
-    <path fill="${fill}" d="M-20 -90L-48 -98L-27 -75L-60 -71L-24 -57L-69 -43L-17 -41L-43 -24L-5 -28L15 -18L12 -41L36 -49L14 -59L31 -76L3 -71Z"/>
-    <path stroke="none" fill="${cap}" d="M-20 -90L-48 -98L-27 -79L-8 -83ZM-24 -59L-60 -71L-24 -61L-5 -67ZM-17 -43L-63 -43L-17 -38L-2 -45Z"/>
-  </g>`;
-}
-
 /** Layered snow-crusted spruce silhouette for the retro Glacier poster. */
 function snowSpruce(x: number, y: number, scale: number, fill: string, cap: string, trunk = '#24304a'): string {
   return `<g class="lp-tree lp-spruce" transform="translate(${x} ${y}) scale(${scale})">
@@ -219,40 +210,154 @@ function garyWindy(x: number, y: number, scale: number, look: GaryLook): string 
   </g>`;
 }
 
-/** Mid-air sledding Gary: arms wide, wooden toboggan underfoot, skin-matched outfit & headwear. */
+/** Brand-new Mt. Blunder pose: ecstatic Gary surfing a runaway ribbed honey barrel down the timber flume. */
+function garyBarrelSurfing(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-gary lp-gary-barrel" transform="translate(${x} ${y}) scale(${scale})">
+    <!-- Speed lines & splashing golden honey droplets trailing uphill -->
+    <g fill="none" stroke="#fff0c4" stroke-width="3.6" stroke-linecap="round" opacity=".82">
+      <path d="M-98 -30L-58 -20M-108 -10L-66 -2M-90 12L-58 18"/>
+    </g>
+    <g fill="#ffbc2e" stroke="#151930" stroke-width="2.2">
+      <path d="M-54 14Q-68 10 -66 22Q-58 26 -54 14Z"/>
+      <circle cx="-78" cy="6" r="4.5"/>
+      <circle cx="-46" cy="40" r="3.8"/>
+      <path d="M36 44Q48 36 52 46Q42 54 36 44Z"/>
+    </g>
+    <g transform="rotate(14 0 18)">
+      <!-- Rolling wooden honey barrel with iron hoops & oozing golden honey crest -->
+      <g class="lp-honey-barrel" transform="translate(0 38)">
+        <ellipse cx="0" cy="24" rx="44" ry="10" fill="#151930" opacity=".24" stroke="none"/>
+        <path fill="#8c5028" d="M-40 -14Q-50 4 -38 24H38Q50 4 40 -14Z"/>
+        <ellipse cx="0" cy="-14" rx="40" ry="11" fill="#a86434"/>
+        <!-- Stave lines -->
+        <path fill="none" stroke="#4f2912" stroke-width="2.4" d="M-24 -6Q-30 8 -22 24M0 -3V24M24 -6Q30 8 22 24"/>
+        <!-- Highlight & cel shadow across barrel belly -->
+        <path stroke="none" fill="#c77e45" opacity=".48" d="M-32 -6Q-40 8 -30 22H-12Q-20 8 -14 -5Z"/>
+        <path stroke="none" fill="#4f2912" opacity=".42" d="M16 -5Q24 8 18 23H36Q46 6 38 -10Z"/>
+        <!-- Riveted dark-iron barrel hoops -->
+        <path fill="none" stroke="#2c3142" stroke-width="6.5" d="M-42 -4Q0 4 42 -4M-42 15Q0 23 42 15"/>
+        <path fill="none" stroke="#5d6885" stroke-width="1.8" d="M-36 -5Q0 2 36 -5"/>
+        <!-- Oozing golden honey overflowing the cracked lid -->
+        <path fill="#ffc532" d="M-30 -15Q-18 -24 -6 -16Q8 -24 22 -14Q30 -10 26 -2Q20 4 16 -6Q10 12 4 8Q-2 4 -4 -7Q-12 6 -18 2Q-22 -2 -20 -9Q-30 -6 -30 -15Z"/>
+        <path fill="#fff3a8" stroke="none" opacity=".82" d="M-18 -16Q-8 -20 -2 -14Q-10 -12 -18 -16ZM10 -15Q18 -19 22 -13Q14 -12 10 -15Z"/>
+        <!-- Hand-painted HONEY label badge on the front stave -->
+        <rect x="-19" y="1" width="38" height="14" rx="3" fill="#fff0bd" stroke="#151930" stroke-width="2.2"/>
+        <text x="0" y="11" text-anchor="middle" stroke="none" fill="#8a3d10" style="font: 900 8px/1 Nunito, system-ui, sans-serif; letter-spacing: .5px;">HONEY</text>
+      </g>
+      <!-- Gary balancing precariously atop the spinning barrel: wide bent knees, surfer arms, huge grin -->
+      <!-- Backpack & flapping scarf -->
+      <rect x="-28" y="-34" width="21" height="27" rx="7" fill="${swatch.hat}" transform="rotate(-14 -17 -20)"/>
+      <rect x="-26" y="-41" width="17" height="10" rx="4.5" fill="${swatch.accent}" transform="rotate(-14 -17 -20)"/>
+      <path fill="${swatch.accent}" d="M-6 -26Q-34 -42 -60 -32L-52 -21Q-28 -28 -4 -17Z"/>
+      <!-- Wide bent surfer legs braced on the barrel rim -->
+      <path fill="${swatch.shorts}" d="M-12 -1L-30 14L-24 27L-10 20L-4 8L8 18L26 24L30 12L14 -2Z"/>
+      <path fill="#5a3928" d="M-32 21L-18 19Q-14 23 -18 28L-36 28Q-39 24 -32 21Z"/>
+      <path fill="#5a3928" d="M22 18L36 16Q40 20 36 26L18 27Q16 22 22 18Z"/>
+      <!-- Forward-leaning torso -->
+      <path fill="${swatch.shirt}" d="M-12 -28Q4 -35 16 -27L18 1H-12Z"/>
+      <path stroke="none" fill="#151930" opacity=".14" d="M6 -28L16 -27L18 1H8Z"/>
+      <!-- Back arm thrown high for wild balance -->
+      <path fill="${swatch.shirt}" d="M-10 -24L-38 -42L-32 -50L-4 -32Z"/>
+      <circle cx="-39" cy="-46" r="6" fill="#ffe4c4"/>
+      <!-- Lead arm flung forward-up holding a sticky finger of honey -->
+      <path fill="${swatch.shirt}" d="M14 -26L44 -48L50 -39L18 -16Z"/>
+      <circle cx="48" cy="-44" r="6.5" fill="#ffe4c4"/>
+      <circle cx="52" cy="-50" r="3.4" fill="#ffc532" stroke="#151930" stroke-width="1.8"/>
+      <!-- Ecstatic wide-eyed head -->
+      <circle cx="6" cy="-48" r="20" fill="#ffe4c4"/>
+      <path stroke="none" fill="#f3cfa7" d="M-12 -44Q-10 -30 8 -30Q20 -30 23 -41Q13 -34 2 -35Q-7 -36 -12 -44Z"/>
+      <circle cx="11" cy="-49" r="3" fill="#151930" stroke="none"/>
+      <circle cx="20" cy="-50" r="2.8" fill="#151930" stroke="none"/>
+      <circle cx="10" cy="-50.5" r="1.1" fill="#fff" stroke="none"/>
+      <circle cx="19" cy="-51.5" r="1.1" fill="#fff" stroke="none"/>
+      <path fill="none" stroke="#151930" stroke-width="2.4" d="M6 -55Q11 -59 15 -55M17 -56Q21 -59 25 -56"/>
+      <circle cx="4" cy="-42" r="3.4" fill="#ff8f80" opacity=".58" stroke="none"/>
+      <path fill="#c43a32" d="M8 -40Q17 -35 24 -40Q21 -27 8 -33Q7 -37 8 -40Z"/>
+      <path fill="#fff" stroke="none" d="M10 -39Q16 -37 22 -39L21 -36Q16 -35 11 -36Z"/>
+      ${hatOnHead(look, 6, -48, 1, -7)}
+    </g>
+  </g>`;
+}
+
+/** Brand-new Mt. Mirage pose: Gary dangling gleefully sideways off a colossal golden clock hand. */
+function garyClockHanging(x: number, y: number, scale: number, look: GaryLook): string {
+  const { swatch } = look;
+  return `<g class="lp-gary lp-gary-clock" transform="translate(${x} ${y}) scale(${scale})">
+    <!-- Tiny cyan Chrono sparkle trails beside kicking boots -->
+    <g fill="none" stroke="#88fff2" stroke-width="3" stroke-linecap="round" opacity=".8">
+      <path d="M-26 36Q-16 48 -4 50M-10 48Q4 56 16 54"/>
+    </g>
+    <g transform="rotate(26)">
+      <!-- Hiking pack hanging down awkwardly off his back -->
+      <rect x="-32" y="-12" width="23" height="29" rx="7" fill="${swatch.hat}" transform="rotate(-24 -20 2)"/>
+      <rect x="-29" y="-19" width="17" height="10" rx="5" fill="${swatch.accent}" transform="rotate(-24 -20 2)"/>
+      <!-- Scarf floating upwards in time-dilation drift -->
+      <path fill="${swatch.accent}" d="M-6 -12Q-28 -30 -52 -24L-46 -13Q-24 -16 -2 -3Z"/>
+      <!-- Both hands gripping tight right around (0, -56) on the clock hand bar! -->
+      <path fill="${swatch.shirt}" d="M-10 -12L-14 -50L-5 -52L2 -10Z"/>
+      <path fill="${swatch.shirt}" d="M10 -12L18 -48L26 -45L18 -6Z"/>
+      <circle cx="-10" cy="-54" r="6" fill="#ffe4c4"/>
+      <circle cx="21" cy="-50" r="6" fill="#ffe4c4"/>
+      <!-- Dangling kicking shorts & chunky hiking boots -->
+      <path fill="${swatch.shorts}" d="M-12 16L-26 38L-14 44L2 26L14 44L26 38L14 15Z"/>
+      <path fill="#5a3928" d="M-32 36L-16 44Q-12 49 -18 52L-34 45Q-37 40 -32 36Z"/>
+      <path fill="#5a3928" d="M12 40L28 34Q34 36 32 42L18 49Q11 48 12 40Z"/>
+      <!-- Torso stretched vertically from hanging -->
+      <path fill="${swatch.shirt}" d="M-12 -14Q4 -20 18 -12L16 18H-12Z"/>
+      <path stroke="none" fill="#151930" opacity=".14" d="M6 -14L18 -12L16 18H6Z"/>
+      <!-- Head tipped back grinning ear-to-ear straight at his own reflection! -->
+      <circle cx="8" cy="-26" r="19.5" fill="#ffe4c4"/>
+      <path stroke="none" fill="#f3cfa7" d="M-10 -22Q-7 -8 10 -8Q22 -8 25 -19Q15 -12 4 -13Q-5 -14 -10 -22Z"/>
+      <circle cx="14" cy="-27" r="2.8" fill="#151930" stroke="none"/>
+      <circle cx="22" cy="-28" r="2.6" fill="#151930" stroke="none"/>
+      <circle cx="13" cy="-28.5" r="1" fill="#fff" stroke="none"/>
+      <circle cx="21" cy="-29.5" r="1" fill="#fff" stroke="none"/>
+      <circle cx="8" cy="-21" r="3.2" fill="#ff8f80" opacity=".58" stroke="none"/>
+      <path fill="#c43a32" d="M11 -18Q19 -14 25 -18Q21 -7 11 -18Z"/>
+      ${hatOnHead(look, 8, -26, 0.96, -12)}
+    </g>
+  </g>`;
+}
+
+/** Mid-air sledding Gary: wild wheelie angle, flying scarf, toboggan spraying alpine powder. */
 function garySledding(x: number, y: number, scale: number, look: GaryLook): string {
   const { swatch } = look;
   return `<g class="lp-sled lp-gary-sledding" transform="translate(${x} ${y}) scale(${scale})">
-    <path fill="none" stroke="#fff6df" stroke-width="3.4" stroke-linecap="round" opacity=".78" d="M-68 2L-42 2M-76 -10L-48 -10M-62 16L-44 16"/>
-    <g transform="rotate(-8 0 8)">
+    <path fill="none" stroke="#fff6df" stroke-width="4" stroke-linecap="round" opacity=".84"
+      d="M-86 24L-44 6M-98 10L-56 -8M-74 36L-42 22"/>
+    <g fill="#ffffff" stroke="none" opacity=".9">
+      <circle cx="-62" cy="30" r="8"/><circle cx="-80" cy="40" r="5.5"/><circle cx="-48" cy="38" r="6"/>
+    </g>
+    <g transform="rotate(-24 0 8)">
       <rect x="-29" y="-23" width="22" height="30" rx="7" fill="${swatch.hat}"/>
       <rect x="-27" y="-30" width="18" height="10" rx="5" fill="${swatch.accent}"/>
       <line x1="-25" y1="-10" x2="-10" y2="-10" stroke="#151930" stroke-width="2.5"/>
-      <path fill="${swatch.accent}" d="M-4 -14Q-24 -26 -48 -20L-42 -11Q-22 -15 -2 -7Z"/>
-      <path fill="#9b5f34" d="M-46 24Q-56 24 -54 32Q-50 28 -42 28H40Q58 28 66 12Q69 6 62 8Q54 20 38 20H-42Q-52 20 -54 26Z"/>
-      <path fill="#c9854b" d="M-48 18H42Q56 18 64 4L70 8Q60 26 40 26H-46Q-52 26 -48 18Z"/>
+      <path fill="${swatch.accent}" d="M-4 -14Q-28 -30 -60 -20L-52 -10Q-24 -16 -2 -7Z"/>
+      <path fill="#9b5f34" d="M-46 24Q-56 24 -54 32Q-50 28 -42 28H42Q60 28 70 10Q73 4 65 7Q56 20 38 20H-42Q-52 20 -54 26Z"/>
+      <path fill="#c9854b" d="M-48 18H44Q58 18 68 2L74 7Q62 26 42 26H-46Q-52 26 -48 18Z"/>
       <path fill="none" stroke="#151930" stroke-width="2.4" d="M-39 15V24M-18 15V24M6 15V24M30 15V24"/>
-      <path fill="none" stroke="#f1dca6" stroke-width="2" d="M-46 22Q0 19 44 15Q56 12 64 2"/>
-      <path fill="${swatch.shorts}" d="M-4 6Q8 2 22 8L38 2Q44 8 38 15L18 22Q2 24 -8 16Z"/>
-      <path fill="#5a3928" d="M34 4Q46 -2 54 4Q58 10 48 14L34 16Q28 10 34 4Z"/>
-      <path fill="#4a2f22" stroke="none" d="M40 12H56Q59 12 58 17H40Z"/>
+      <path fill="none" stroke="#f1dca6" stroke-width="2" d="M-46 22Q0 19 46 15Q58 12 66 2"/>
+      <path fill="${swatch.shorts}" d="M-4 6Q8 2 22 8L40 0Q46 6 40 14L18 22Q2 24 -8 16Z"/>
+      <path fill="#5a3928" d="M34 3Q46 -3 55 3Q59 9 49 14L35 16Q28 10 34 3Z"/>
+      <path fill="#4a2f22" stroke="none" d="M40 11H57Q60 11 59 16H40Z"/>
       <path fill="${swatch.shirt}" d="M-16 -18Q-2 -28 14 -22L18 8Q4 14 -12 10Z"/>
       <path stroke="none" fill="#151930" opacity=".14" d="M4 -23Q10 -21 14 -18L18 8Q10 11 6 10Z"/>
-      <path fill="${swatch.shirt}" d="M-10 -14L-38 -32L-33 -40L-4 -22Z"/>
-      <circle cx="-40" cy="-35" r="6" fill="#ffe4c4"/>
-      <path fill="${swatch.shirt}" d="M10 -16L40 -34L45 -26L16 -8Z"/>
-      <circle cx="43" cy="-31" r="6" fill="#ffe4c4"/>
-      <circle cx="8" cy="-42" r="19" fill="#ffe4c4"/>
+      <path fill="${swatch.shirt}" d="M-10 -14L-40 -34L-34 -42L-4 -22Z"/>
+      <circle cx="-41" cy="-37" r="6" fill="#ffe4c4"/>
+      <path fill="${swatch.shirt}" d="M10 -16L42 -38L47 -30L16 -8Z"/>
+      <circle cx="45" cy="-35" r="6" fill="#ffe4c4"/>
+      <circle cx="8" cy="-42" r="19.5" fill="#ffe4c4"/>
       <path stroke="none" fill="#f3cfa7" d="M-10 -39Q-8 -25 10 -25Q22 -25 25 -36Q15 -29 4 -30Q-5 -31 -10 -39Z"/>
-      <circle cx="13" cy="-40" r="3" fill="#151930" stroke="none"/>
-      <circle cx="22" cy="-41" r="2.8" fill="#151930" stroke="none"/>
-      <circle cx="12" cy="-41.5" r="1" fill="#fff" stroke="none"/>
-      <circle cx="21" cy="-42.5" r="1" fill="#fff" stroke="none"/>
-      <path fill="none" stroke="#151930" stroke-width="2.4" d="M8 -46Q12 -49 16 -46M19 -47Q23 -49 26 -46"/>
-      <ellipse cx="18" cy="-32" rx="8" ry="6" fill="#a8322a"/>
+      <circle cx="13" cy="-41" r="3.4" fill="#151930" stroke="none"/>
+      <circle cx="22" cy="-42" r="3.2" fill="#151930" stroke="none"/>
+      <circle cx="12" cy="-42.5" r="1.2" fill="#fff" stroke="none"/>
+      <circle cx="21" cy="-43.5" r="1.2" fill="#fff" stroke="none"/>
+      <path fill="none" stroke="#151930" stroke-width="2.6" d="M7 -48Q12 -52 17 -48M18 -49Q23 -52 27 -48"/>
+      <ellipse cx="18" cy="-31" rx="8.5" ry="6.5" fill="#a8322a"/>
       <path fill="#ffe4c4" stroke="none" d="M14 -35Q18 -33 22 -35L21 -32Q18 -31 15 -32Z"/>
-      <circle cx="6" cy="-35" r="3" fill="#ff8f80" opacity=".55" stroke="none"/>
-      ${hatOnHead(look, 8, -42, 0.95, -10)}
+      <circle cx="6" cy="-35" r="3.2" fill="#ff8f80" opacity=".55" stroke="none"/>
+      ${hatOnHead(look, 8, -42, 0.96, -12)}
     </g>
   </g>`;
 }
@@ -317,24 +422,6 @@ function friendlyBear(x: number, y: number, scale: number): string {
     <circle cx="-7" cy="-18" r="2.2" fill="#151930" stroke="none"/>
     <circle cx="6" cy="-18" r="2.2" fill="#151930" stroke="none"/>
     <path fill="#6d4732" d="M18 -4L31 12L22 19L12 4Z"/>
-  </g>`;
-}
-
-function alpineGoat(x: number, y: number, scale: number): string {
-  return `<g transform="translate(${x} ${y}) scale(${scale})">
-    <ellipse cx="0" cy="36" rx="28" ry="5" fill="#151930" opacity=".28" stroke="none"/>
-    <path fill="#e8eef7" d="M-19 10L-21 34H-13L-10 12M-4 12L-3 34H5L5 12M11 11L15 34H23L20 10M22 11L29 33H36L28 9Z"/>
-    <path stroke="none" fill="#2b2f45" d="M-21 29H-13V35H-21ZM-3 29H5V35H-3ZM15 29H23V35H15ZM29 28H36V34H29Z"/>
-    <path fill="#f4f7fc" d="M-24 2Q-26 -14 -8 -14H22Q34 -12 32 4Q30 16 14 15H-14Q-25 14 -24 2Z"/>
-    <path stroke="none" fill="#cdd9eb" d="M-22 6Q-10 14 14 14Q28 14 31 4Q28 17 12 16H-14Q-23 15 -22 6Z"/>
-    <path fill="#f4f7fc" d="M31 -6L42 -12L36 1Z"/>
-    <path fill="#f4f7fc" d="M-22 -4L-30 -28L-12 -32L-4 -8Z"/>
-    <path fill="#f4f7fc" d="M-29 -28L-46 -18L-43 -10L-24 -12L-14 -24Z"/>
-    <path fill="#d5e0f0" d="M-36 -11L-38 2L-29 -9Z"/>
-    <path fill="#5d526b" d="M-23 -31Q-14 -52 6 -48Q-6 -41 -14 -27Z"/>
-    <path fill="#756885" d="M-27 -30Q-22 -56 -2 -55Q-13 -45 -18 -27Z"/>
-    <path fill="none" stroke="#151930" stroke-width="2.6" d="M-33 -23L-26 -20"/>
-    <circle cx="-29" cy="-19" r="2.2" fill="#151930" stroke="none"/>
   </g>`;
 }
 
@@ -453,51 +540,6 @@ function rollingRidgeBoulder(x: number, y: number): string {
   </g>`;
 }
 
-function ropeBridge(x1: number, y1: number, x2: number, y2: number, sag: number): string {
-  const cx = (x1 + x2) / 2;
-  const cy = (y1 + y2) / 2 + sag * 2;
-  const pointAt = (t: number) => {
-    const u = 1 - t;
-    return {
-      x: u * u * x1 + 2 * u * t * cx + t * t * x2,
-      y: u * u * y1 + 2 * u * t * cy + t * t * y2,
-      dx: 2 * u * (cx - x1) + 2 * t * (x2 - cx),
-      dy: 2 * u * (cy - y1) + 2 * t * (y2 - cy),
-    };
-  };
-  const planks: string[] = [];
-  const ties: string[] = [];
-  for (let i = 1; i < 16; i++) {
-    const p = pointAt(i / 16);
-    const angle = (Math.atan2(p.dy, p.dx) * 180) / Math.PI;
-    planks.push(
-      `<rect x="${px(p.x - 5)}" y="${px(p.y - 2.5)}" width="10" height="5.5" rx="1.4" fill="${i % 2 ? '#c98b55' : '#b57643'}" transform="rotate(${px(angle)} ${px(p.x)} ${px(p.y)})"/>`,
-    );
-    if (i % 4 === 0) {
-      ties.push(`<line x1="${px(p.x)}" y1="${px(p.y)}" x2="${px(p.x)}" y2="${px(p.y - 27)}" stroke="#2a2035" stroke-width="2.2"/>`);
-    }
-  }
-  return `<g class="lp-rope-bridge">
-    <line x1="${x1}" y1="${y1 + 2}" x2="${x1}" y2="${y1 - 36}" stroke="#5b3d2e" stroke-width="7"/>
-    <line x1="${x2}" y1="${y2 + 2}" x2="${x2}" y2="${y2 - 36}" stroke="#5b3d2e" stroke-width="7"/>
-    <path fill="none" stroke="#2a2035" stroke-width="4" d="M${x1} ${y1 - 28}Q${cx} ${cy - 28} ${x2} ${y2 - 28}"/>
-    ${ties.join('')}
-    <path fill="none" stroke="#8a5b3d" stroke-width="5" d="M${x1} ${y1}Q${cx} ${cy} ${x2} ${y2}"/>
-    ${planks.join('')}
-  </g>`;
-}
-
-function shinyCoin(x: number, y: number): string {
-  return `<g class="lp-coin" transform="translate(${x} ${y})">
-    <circle r="18" fill="#ffe45a" opacity=".25" stroke="none"/>
-    <circle r="9.5" fill="#ffd23f"/>
-    <circle r="6" fill="#fff2a0" stroke="none" opacity=".85"/>
-    <path fill="none" stroke="#b8871c" stroke-width="2" d="M0 -4V4M-3 0H3"/>
-    <path fill="#fffdf0" stroke="none" d="M14 -13L16 -18L18 -13L23 -11L18 -9L16 -4L14 -9L9 -11Z"/>
-    <path fill="none" stroke="#fff6c7" stroke-width="2.4" d="M-14 -12L-20 -16M14 12L20 16"/>
-  </g>`;
-}
-
 function slalomGate(x: number, y: number, rotate: number, color: string): string {
   return `<g class="lp-slalom" transform="translate(${x} ${y}) rotate(${rotate})">
     <rect x="-3" y="-58" width="6" height="60" rx="2" fill="${color}"/>
@@ -575,26 +617,6 @@ function sunnyMotesDetail(): string {
   </g>`;
 }
 
-function shootingStarDetail(x: number, y: number): string {
-  return `<g class="lp-variant-shooting-star" transform="translate(${x} ${y})">
-    <path fill="none" stroke="#fff6c7" stroke-width="4" stroke-linecap="round" opacity=".75" d="M-8 2L-38 12"/>
-    <path fill="none" stroke="#fff6c7" stroke-width="2" stroke-linecap="round" opacity=".45" d="M-46 15L-76 24"/>
-    <path fill="#fffbe6" d="M0 0L3 -9L6 0L15 3L6 6L3 15L0 6L-9 3Z"/>
-    <circle cx="3" cy="3" r="2.2" fill="#fff" stroke="none"/>
-  </g>`;
-}
-
-function parachuteDetail(x: number, y: number, scale: number): string {
-  return `<g class="lp-variant-parachute" transform="translate(${x} ${y}) scale(${scale})">
-    <path fill="#fff2d4" d="M-34 -10Q-30 -42 0 -42Q30 -42 34 -10Q20 -18 0 -10Q-20 -18 -34 -10Z"/>
-    <path fill="none" stroke="#ff8f45" stroke-width="4" d="M-14 -40Q-10 -24 -12 -12M14 -40Q10 -24 12 -12M0 -42V-10"/>
-    <path fill="none" stroke="#151930" stroke-width="2.2" d="M-28 -14L-12 14M28 -14L12 14"/>
-    <rect x="-15" y="12" width="30" height="24" rx="3" fill="#d7a05b"/>
-    <rect x="-15" y="12" width="30" height="7" rx="2" fill="#b82920"/>
-    <text x="0" y="30" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 7px/1 Nunito, system-ui, sans-serif;">HEAVEN HR</text>
-  </g>`;
-}
-
 function scorecardMarmotDetail(x: number, y: number): string {
   return `<g class="lp-variant-scorecard" transform="translate(${x} ${y})">
     <path fill="#3f7d50" stroke="none" opacity=".55" d="M-30 16Q-8 6 18 10Q34 12 44 18Z"/>
@@ -652,29 +674,321 @@ function celestialForm27BDetail(): string {
   </g>`;
 }
 
+/* ── Autumn trees for Mt. Blunder ──────────────────────────────────────────── */
+
+function autumnMaple(x: number, y: number, scale: number, crown: string, shade: string, trunk = '#59331e'): string {
+  return `<g class="lp-tree lp-autumn-maple" transform="translate(${x} ${y}) scale(${scale})">
+    <path fill="${trunk}" d="M-8 6L-5 -52L5 -52L8 6ZM-3 -34L-18 -54M3 -38L16 -56"/>
+    <path fill="${crown}" d="M-38 -48Q-50 -74 -26 -88Q-22 -118 4 -116Q30 -122 36 -94Q56 -80 42 -54Q28 -36 0 -42Q-24 -32 -38 -48Z"/>
+    <path stroke="none" fill="${shade}" opacity=".58" d="M8 -114Q28 -118 35 -93Q53 -79 41 -54Q26 -38 0 -44Q18 -56 14 -82Z"/>
+    <circle cx="-14" cy="-84" r="9" fill="#ffe074" opacity=".4" stroke="none"/>
+  </g>`;
+}
+
+function autumnEvergreen(x: number, y: number, scale: number, fill: string, rim: string, trunk = '#3b2419'): string {
+  return `<g class="lp-tree lp-autumn-pine" transform="translate(${x} ${y}) scale(${scale})">
+    <rect x="-5" y="-12" width="10" height="16" rx="2" fill="${trunk}"/>
+    <path fill="${fill}" d="M-30 -6L-12 -36H-22L-8 -66H-17L0 -102L17 -66H8L22 -36H12L30 -6Z"/>
+    <path stroke="none" fill="${rim}" opacity=".55" d="M0 -102L-14 -68L-2 -74L14 -68ZM-16 -40L0 -62L-2 -44Z"/>
+  </g>`;
+}
+
+/* ── Mountain-specific rotating cameo Easter eggs ──────────────────────────── */
+
+/** Mt. Blunder v0: marmot in an oversized hard hat standing on a mossy timber ledge inspecting the chaos. */
+function blunderHardHatMarmot(): string {
+  return `<g class="lp-blunder-marmot-inspector" transform="translate(766 406)">
+    <!-- Grounded wooden crate / inspection barrel supporting the marmot -->
+    <ellipse cx="0" cy="36" rx="28" ry="6" fill="#2b1810" opacity=".42" stroke="none"/>
+    <rect x="-22" y="10" width="44" height="26" rx="4" fill="#7c4727"/>
+    <path fill="none" stroke="#472411" stroke-width="2.5" d="M-22 18H22M-22 28H22"/>
+    <g class="lp-marmot" transform="translate(0 12)">
+      <ellipse cx="0" cy="-14" rx="14" ry="17" fill="#a86f3f"/>
+      <ellipse cx="2" cy="-10" rx="8" ry="11" fill="#d8b07a" stroke="none"/>
+      <circle cx="2" cy="-32" r="11" fill="#b87e4b"/>
+      <circle cx="6" cy="-33" r="1.8" fill="#151930" stroke="none"/>
+      <circle cx="-3" cy="-33" r="1.8" fill="#151930" stroke="none"/>
+      <ellipse cx="3" cy="-28" rx="3" ry="2" fill="#151930" stroke="none"/>
+      <!-- Oversized bright-yellow safety hard hat -->
+      <path fill="#ffd633" d="M-16 -36Q-16 -56 2 -56Q20 -56 20 -36Z"/>
+      <rect x="-20" y="-38" width="44" height="6" rx="3" fill="#ffb81c"/>
+      <path fill="none" stroke="#fff3a8" stroke-width="2.4" d="M-6 -51Q2 -53 9 -49"/>
+      <!-- Clipboard held sideways -->
+      <g transform="translate(-20 -18) rotate(-14)">
+        <rect x="-8" y="-11" width="16" height="22" rx="2" fill="#7d4f2d"/>
+        <rect x="-5.5" y="-8" width="11" height="16" fill="#fff6df" stroke="none"/>
+        <line x1="-3.5" y1="-3" x2="3.5" y2="-3" stroke="#b82920" stroke-width="1.6"/>
+        <line x1="-3.5" y1="2" x2="3.5" y2="2" stroke="#6c5b4c" stroke-width="1.4"/>
+      </g>
+    </g>
+  </g>`;
+}
+
+/** Mt. Blunder v1: bees airlifting a dripping honey-covered boot across the sky. */
+function blunderBeeHeist(): string {
+  const bee = (dx: number, dy: number) => `<g transform="translate(${dx} ${dy})">
+    <ellipse cx="-2" cy="-6" rx="5" ry="3" fill="#fff" opacity=".88" stroke-width="1.6"/>
+    <ellipse rx="8.5" ry="5.5" fill="#ffd93d"/>
+    <path fill="none" stroke="#151930" stroke-width="2.4" d="M-3 -4.5V4.5M2 -5V5"/>
+  </g>`;
+  return `<g class="lp-blunder-bee-heist lp-bees" transform="translate(686 118)">
+    <!-- Tow ropes stretching down to the honey-soaked boot -->
+    <path fill="none" stroke="#151930" stroke-width="1.8" d="M-24 2L-8 30M26 0L10 30M2 -10L2 28"/>
+    ${bee(-26, 0)}
+    ${bee(26, -2)}
+    ${bee(2, -12)}
+    <!-- Dangling honey-covered hiking boot -->
+    <g transform="translate(0 38) rotate(12)">
+      <path fill="#6b3e24" d="M-14 -12H4V4L20 6Q24 14 14 18H-14Z"/>
+      <path fill="#ffbe26" d="M-12 -12Q-2 -6 4 -10Q8 0 18 6Q12 10 4 4Q-4 12 -12 4Z"/>
+      <circle cx="-6" cy="24" r="3" fill="#ffbe26" stroke="#151930" stroke-width="1.5"/>
+    </g>
+  </g>`;
+}
+
+/** Mt. Blunder v2: confused bear perched on the timber mill roof tugging a big red emergency lever. */
+function blunderMillBear(): string {
+  return `<g class="lp-blunder-mill-bear" transform="translate(342 178) scale(.76)">
+    <!-- Big iron lever mounted on the mill roof ridge -->
+    <rect x="-44" y="8" width="24" height="30" rx="4" fill="#524657"/>
+    <path fill="none" stroke="#2c3142" stroke-width="5.5" d="M-32 10L-46 -18"/>
+    <circle cx="-46" cy="-18" r="8" fill="#d63f32"/>
+    <!-- Bear tugging wildly on the lever -->
+    <path fill="#6d4329" d="M-12 -4L-38 -14L-34 -24L-6 -14Z"/>
+    <ellipse cx="4" cy="14" rx="22" ry="25" fill="#7d4f32"/>
+    <ellipse cx="2" cy="18" rx="13" ry="16" fill="#b38258" stroke="none"/>
+    <circle cx="-10" cy="-26" r="7" fill="#6d4329"/>
+    <circle cx="14" cy="-26" r="7" fill="#6d4329"/>
+    <circle cx="2" cy="-13" r="18" fill="#7d4f32"/>
+    <ellipse cx="-2" cy="-8" rx="9" ry="7" fill="#d9b48c" stroke="none"/>
+    <ellipse cx="-4" cy="-11" rx="3.5" ry="2.5" fill="#151930" stroke="none"/>
+    <circle cx="-6" cy="-18" r="2.5" fill="#151930" stroke="none"/>
+    <circle cx="7" cy="-18" r="2.5" fill="#151930" stroke="none"/>
+    <!-- Tiny paper ranger cap tilted crookedly -->
+    <path fill="#d63f32" d="M-10 -28Q2 -42 14 -28Z"/>
+  </g>`;
+}
+
+/** Mt. Wipeout v0: marmot ski judge on a snow post holding up an unimpressed "2/10" card. */
+function wipeoutJudgeMarmot(): string {
+  return `<g class="lp-wipeout-judge-marmot" transform="translate(652 214)">
+    <rect x="-6" y="18" width="12" height="58" rx="3" fill="#5e3c28"/>
+    <ellipse cx="0" cy="18" rx="22" ry="6" fill="#e8f9ff"/>
+    <g class="lp-marmot" transform="translate(0 16)">
+      <ellipse cx="0" cy="-14" rx="14" ry="16" fill="#a86f3f"/>
+      <path fill="#e0453b" d="M-13 -24Q0 -18 13 -24L12 -17Q0 -12 -12 -17Z"/>
+      <circle cx="0" cy="-32" r="11.5" fill="#b87e4b"/>
+      <circle cx="-4" cy="-33" r="2" fill="#151930" stroke="none"/>
+      <circle cx="4" cy="-33" r="2" fill="#151930" stroke="none"/>
+      <path fill="none" stroke="#151930" stroke-width="2" d="M-8 -38L-2 -36M8 -38L2 -36"/>
+      <path fill="none" stroke="#151930" stroke-width="2" d="M-4 -27H4"/>
+      <!-- Big fluffy cyan earmuffs -->
+      <path fill="none" stroke="#151930" stroke-width="3" d="M-12 -34Q0 -48 12 -34"/>
+      <circle cx="-12" cy="-32" r="5" fill="#46dce6"/>
+      <circle cx="12" cy="-32" r="5" fill="#46dce6"/>
+      <!-- Scorecard held high on a stick -->
+      <line x1="20" y1="-8" x2="20" y2="-40" stroke="#5e3c28" stroke-width="4"/>
+      <rect x="0" y="-66" width="42" height="28" rx="4" fill="#fffaf0"/>
+      <rect x="3" y="-63" width="36" height="22" rx="2" fill="#fff" stroke="none"/>
+      <text x="21" y="-47" text-anchor="middle" stroke="none" fill="#d6382b" style="font: 900 15px/1 Nunito, system-ui, sans-serif;">2/10</text>
+    </g>
+  </g>`;
+}
+
+/** Mt. Wipeout v1: a terrified snowman zooming away on skis across the cracked glacier lake. */
+function wipeoutFleeingSnowman(): string {
+  return `<g class="lp-wipeout-fleeing-snowman" transform="translate(812 468) rotate(8) scale(.72)">
+    <path fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".82"
+      d="M-56 -10H-28M-64 8H-34"/>
+    <!-- Skis tucked hard right -->
+    <path fill="#ff5a36" d="M-38 22H36Q48 22 52 10L46 8Q42 16 32 16H-38Z"/>
+    <path fill="#e03c2c" d="M-28 29H46Q58 29 62 17L56 15Q52 23 42 23H-28Z"/>
+    <!-- Stacked leaning snowman -->
+    <circle cx="-4" cy="0" r="22" fill="#f4fcff"/>
+    <circle cx="8" cy="-30" r="16" fill="#eefaff"/>
+    <circle cx="20" cy="-54" r="12" fill="#f8fdff"/>
+    <path fill="#f58b2c" d="M31 -54L46 -50L31 -48Z"/>
+    <circle cx="25" cy="-58" r="2.2" fill="#151930" stroke="none"/>
+    <path fill="none" stroke="#5b4030" stroke-width="4.5" d="M-6 -32L-30 -52M22 -28L46 -44"/>
+    <path fill="#ff5a36" d="M-2 -42Q-28 -52 -42 -40L-34 -32Q-20 -40 -2 -34Z"/>
+  </g>`;
+}
+
+/** Mt. Wipeout v2: tiny frozen skier encased inside a translucent faceted ice cube on the glacier lake. */
+function wipeoutIceCube(): string {
+  return `<g class="lp-wipeout-ice-cube" transform="translate(806 472) rotate(-7)">
+    <rect x="-26" y="-26" width="52" height="52" rx="8" fill="#8ef2ff" fill-opacity=".55" stroke="#151930" stroke-width="3"/>
+    <!-- Tiny stuck skier inside -->
+    <path fill="#ff5a36" d="M-16 14H16L20 9"/>
+    <path fill="#2d4c8c" d="M-6 2L-10 13H-4L0 4L6 13H12L6 2Z"/>
+    <path fill="#ffd23d" d="M-7 -10H7L8 4H-8Z"/>
+    <circle cx="0" cy="-16" r="7" fill="#ffe4c4"/>
+    <circle cx="-2" cy="-16" r="1.2" fill="#151930" stroke="none"/>
+    <circle cx="3" cy="-16" r="1.2" fill="#151930" stroke="none"/>
+    <path fill="#e03c2c" d="M-7 -19Q0 -28 7 -19Z"/>
+    <!-- Glossy cube front glare -->
+    <path fill="#ffffff" stroke="none" opacity=".52" d="M-20 -20H-6L-20 -2Z"/>
+    <path fill="#dffbff" stroke="none" opacity=".4" d="M12 -20H20L-6 20H-16Z"/>
+    <rect x="-26" y="-26" width="52" height="52" rx="8" fill="none" stroke="#151930" stroke-width="3"/>
+  </g>`;
+}
+
+/** Mt. Sizzle v0: marmot relaxing in a tiny bubbling lava spa cauldron on a distant ledge. */
+function sizzleSpaMarmot(): string {
+  return `<g class="lp-sizzle-spa-marmot" transform="translate(514 294) scale(.86)">
+    <!-- Bubbling lava steam curls -->
+    <path class="lp-steam" fill="none" stroke="#ffe5a3" stroke-width="3.2" opacity=".68"
+      d="M-18 -26Q-24 -42 -14 -54M14 -24Q22 -42 12 -56"/>
+    <!-- Stone hot-tub rim -->
+    <path fill="#4a384a" d="M-38 -2Q-34 24 0 24Q34 24 38 -2Z"/>
+    <ellipse cx="0" cy="-2" rx="38" ry="12" fill="#634b63"/>
+    <ellipse cx="0" cy="-2" rx="31" ry="8.5" fill="#ff741f"/>
+    <circle cx="-20" cy="-6" r="5" fill="#ffe066"/>
+    <circle cx="22" cy="-5" r="4" fill="#ffe066"/>
+    <!-- Blissful marmot wearing dark sunglasses -->
+    <circle cx="0" cy="-12" r="12" fill="#b98352"/>
+    <circle cx="-9" cy="-21" r="3.6" fill="#9e6d43"/>
+    <circle cx="9" cy="-21" r="3.6" fill="#9e6d43"/>
+    <rect x="-10" y="-16" width="9" height="5.5" rx="2" fill="#151930"/>
+    <rect x="1" y="-16" width="9" height="5.5" rx="2" fill="#151930"/>
+    <line x1="-1" y1="-13.5" x2="1" y2="-13.5" stroke="#151930" stroke-width="2"/>
+    <path fill="none" stroke="#151930" stroke-width="1.8" d="M-4 -7Q0 -4 4 -7"/>
+  </g>`;
+}
+
+/** Mt. Sizzle v1: panicked tropical bird flying fast while carrying a smoking singed towel. */
+function sizzleTowelBird(): string {
+  return `<g class="lp-sizzle-towel-bird" transform="translate(556 142)">
+    <!-- Trailing smoke curl from singed towel -->
+    <g class="lp-steam" fill="#ffe6d4" stroke="none" opacity=".68">
+      <circle cx="48" cy="28" r="8"/><circle cx="62" cy="18" r="10"/><circle cx="78" cy="8" r="7"/>
+    </g>
+    <!-- Flapping tropical toucan -->
+    <path fill="#18a878" d="M-6 2Q-28 -22 -46 -6Q-24 2 -8 10Z"/>
+    <ellipse cx="0" cy="4" rx="18" ry="12" fill="#20c997"/>
+    <path fill="#151930" d="M12 -4Q20 -16 32 -12Q26 -4 14 2Z"/>
+    <path fill="#ff8f26" d="M22 -11Q40 -14 44 -4Q30 0 22 -4Z"/>
+    <circle cx="14" cy="-3" r="4" fill="#fff"/>
+    <circle cx="15" cy="-3" r="1.8" fill="#151930" stroke="none"/>
+    <!-- Singed smoking striped beach towel hanging from claws -->
+    <path fill="#fff3d6" d="M-6 12L14 14L20 38L4 34L-2 42L-10 36Z"/>
+    <path fill="#ff5e5e" stroke="none" d="M-6 18L15 20L17 26L-7 24Z"/>
+    <path fill="#2d2026" stroke="none" d="M14 34L20 38L10 37Z"/>
+  </g>`;
+}
+
+/** Mt. Sizzle v2: miniature side eruption launching a rubber duck high into the sky. */
+function sizzleRubberDuck(): string {
+  return `<g class="lp-sizzle-rubber-duck" transform="translate(742 252)">
+    <!-- Mini magma spark jet -->
+    <path fill="none" stroke="#ffe066" stroke-width="3.2" stroke-dasharray="2 8" stroke-linecap="round"
+      d="M-6 8Q-4 -30 4 -78"/>
+    <path fill="#452b3c" d="M-24 28L-12 2H12L24 28Z"/>
+    <ellipse cx="0" cy="2" rx="12" ry="4" fill="#ff7a1f"/>
+    <!-- Flying bright-yellow rubber duck -->
+    <g transform="translate(6 -88) rotate(-22)">
+      <ellipse cx="0" cy="6" rx="15" ry="10" fill="#ffe135"/>
+      <circle cx="10" cy="-6" r="9" fill="#ffe135"/>
+      <path fill="#ff8a1f" d="M18 -6L28 -4L18 -1Z"/>
+      <circle cx="13" cy="-8" r="2" fill="#151930" stroke="none"/>
+      <path fill="none" stroke="#e0a914" stroke-width="2.4" d="M-6 4Q2 10 8 3"/>
+      <path fill="#ffe135" d="M-12 0L-20 -6L-16 8Z"/>
+    </g>
+    <g fill="#ff9e2b" stroke="none">
+      <circle cx="-16" cy="-26" r="4"/><circle cx="18" cy="-42" r="3.2"/><circle cx="-8" cy="-62" r="2.8"/>
+    </g>
+  </g>`;
+}
+
+/** Mt. Mirage v0: ornate turquoise-and-gold celestial scarab pushing a tiny glowing sun disc. */
+function mirageScarab(): string {
+  return `<g class="lp-mirage-scarab" transform="translate(888 122) rotate(14)">
+    <!-- Glowing mini sun disc -->
+    <circle cx="28" cy="-2" r="24" fill="#ffe57a" opacity=".28" stroke="none"/>
+    <circle cx="28" cy="-2" r="14" fill="#ffe054"/>
+    <circle cx="28" cy="-2" r="8" fill="#fff8c4" stroke="none"/>
+    <!-- Scarab legs pushing -->
+    <path fill="none" stroke="#151930" stroke-width="2.6" d="M2 -6L14 -12M2 4L14 10M-10 -8L-2 -18M-10 8L-2 18M-18 -4L-28 -10M-18 4L-28 10"/>
+    <!-- Winged turquoise carapace -->
+    <path fill="#2ee6d6" d="M-20 0Q-14 -14 0 -10Q10 -6 10 0Q10 6 0 10Q-14 14 -20 0Z"/>
+    <line x1="-18" y1="0" x2="2" y2="0" stroke="#ffd24a" stroke-width="2.2"/>
+    <circle cx="6" cy="0" r="5" fill="#ffd24a"/>
+    <path fill="#f2b938" opacity=".82" d="M-6 -10Q-18 -24 -28 -16Q-16 -8 -8 -6ZM-6 10Q-18 24 -28 16Q-16 8 -8 6Z"/>
+  </g>`;
+}
+
+/** Mt. Mirage v1: marmot peeking out of an ornate golden striped ancient sarcophagus. */
+function mirageSarcophagus(): string {
+  return `<g class="lp-mirage-sarcophagus" transform="translate(1062 246) rotate(-8)">
+    <!-- Hovering sandstone plinth fragment -->
+    <path fill="#c47e44" d="M-40 34H40L32 48H-30Z"/>
+    <path fill="none" stroke="#2ee6d6" stroke-width="2.4" stroke-dasharray="5 5" d="M-32 54H32"/>
+    <!-- Open golden sarcophagus box -->
+    <rect x="-26" y="-26" width="38" height="60" rx="8" fill="#1e2b5c"/>
+    <path fill="none" stroke="#ffd24a" stroke-width="3.2" d="M-20 -18H6M-20 -4H6M-20 10H6M-20 24H6"/>
+    <!-- Lid pushed aside at a crooked angle -->
+    <g transform="translate(22 2) rotate(24)">
+      <path fill="#ffd24a" d="M-12 -32Q0 -40 12 -32L14 28H-14Z"/>
+      <path fill="none" stroke="#1e2b5c" stroke-width="3" d="M-12 -18H12M-12 -4H12M-12 10H12"/>
+    </g>
+    <!-- Curious marmot popping out wearing an ancient collar -->
+    <g transform="translate(-7 -14)">
+      <ellipse cx="0" cy="4" rx="12" ry="12" fill="#a86f3f"/>
+      <circle cx="0" cy="-10" r="10.5" fill="#b87e4b"/>
+      <circle cx="-7" cy="-19" r="3" fill="#9e6d43"/>
+      <circle cx="7" cy="-19" r="3" fill="#9e6d43"/>
+      <circle cx="-3.5" cy="-11" r="1.9" fill="#151930" stroke="none"/>
+      <circle cx="3.5" cy="-11" r="1.9" fill="#151930" stroke="none"/>
+      <path fill="#2ee6d6" d="M-11 -2Q0 5 11 -2L9 4Q0 10 -9 4Z"/>
+    </g>
+  </g>`;
+}
+
+/** Mt. Mirage v2: malfunctioning miniature hourglass leaking glowing turquoise sand upwards. */
+function mirageMiniHourglass(): string {
+  return `<g class="lp-mirage-mini-hourglass" transform="translate(1078 214) rotate(14)">
+    <!-- Upward glowing sand stream escaping into the cosmos -->
+    <path fill="#88fff2" stroke="none" opacity=".82"
+      d="M-3 -34Q-14 -72 8 -108Q2 -70 7 -34Z"/>
+    <g fill="#88fff2" stroke="none">
+      <circle cx="-8" cy="-58" r="3"/><circle cx="10" cy="-84" r="3.6"/><circle cx="-2" cy="-98" r="2.2"/>
+    </g>
+    <!-- Tiny brass frame & cracked glass bulbs -->
+    <rect x="-20" y="-34" width="40" height="7" rx="2" fill="#e6a92e"/>
+    <rect x="-20" y="27" width="40" height="7" rx="2" fill="#e6a92e"/>
+    <path fill="#2b3164" fill-opacity=".55" d="M-15 -27L0 0L-15 27H15L0 0L15 -27Z"/>
+    <path fill="#2ee6d6" stroke="none" d="M-9 24L0 8L9 24Z"/>
+    <path fill="none" stroke="#88fff2" stroke-width="2" d="M0 10V-24"/>
+    <circle cx="0" cy="0" r="3" fill="#ffd24a"/>
+  </g>`;
+}
+
 function variantDetails(theme: MountainPosterTheme, variant: number): string {
   if (variant === 0) {
     if (theme === 'sunny') return birdFlock(612, 120, 0.95, '#1f5063');
-    if (theme === 'storm') return birdFlock(566, 92, 0.9, '#201d3c');
-    if (theme === 'volcano') return birdFlock(526, 134, 0.95, '#2b162e');
-    if (theme === 'desert') return birdFlock(584, 118, 0.95, '#5e2c1c');
+    if (theme === 'storm') return blunderHardHatMarmot();
+    if (theme === 'glacier') return wipeoutJudgeMarmot();
+    if (theme === 'volcano') return sizzleSpaMarmot();
+    if (theme === 'desert') return mirageScarab();
     if (theme === 'celestial') return celestialBlimpDetail();
     return birdFlock(612, 138, 0.95, '#102746');
   }
   if (variant === 1) {
     if (theme === 'sunny') return sunnyMotesDetail();
-    if (theme === 'storm') return shootingStarDetail(694, 84);
-    if (theme === 'volcano') return shootingStarDetail(612, 108);
-    if (theme === 'desert') return shootingStarDetail(648, 96);
+    if (theme === 'storm') return blunderBeeHeist();
+    if (theme === 'glacier') return wipeoutFleeingSnowman();
+    if (theme === 'volcano') return sizzleTowelBird();
+    if (theme === 'desert') return mirageSarcophagus();
     if (theme === 'celestial') return celestialMarmotDetail();
-    return shootingStarDetail(742, 92);
+    return sunnyMotesDetail();
   }
   if (theme === 'sunny') return scorecardMarmotDetail(566, 322);
-  if (theme === 'storm') return parachuteDetail(724, 105, 0.9);
-  if (theme === 'volcano') return parachuteDetail(544, 122, 0.92);
-  if (theme === 'desert') return parachuteDetail(612, 118, 0.92);
+  if (theme === 'storm') return blunderMillBear();
+  if (theme === 'glacier') return wipeoutIceCube();
+  if (theme === 'volcano') return sizzleRubberDuck();
+  if (theme === 'desert') return mirageMiniHourglass();
   if (theme === 'celestial') return celestialForm27BDetail();
-  return parachuteDetail(1132, 132, 0.95);
+  return scorecardMarmotDetail(566, 322);
 }
 
 /* ── Shared poster crest, borders & dynamic Sunset Sprint energy ───────────── */
@@ -841,161 +1155,360 @@ function sunnyPoster(entry: PosterEntry, ctx: PosterContext): string {
   </svg>`;
 }
 
-/* ── 2. Mt. Blunder: Dramatic Cliff Gorge & Cable Car ──────────────────────── */
+/* ── 2. Mt. Blunder: The Great Autumn Timber Disaster ─────────────────────── */
+
+/** Stylized abandoned wooden timber mill with pitched sawtooth roof, spinning saw wheel & snapped ropes. */
+function timberMillArt(x: number, y: number, scale: number): string {
+  const teeth = Array.from({ length: 14 }, (_, i) => {
+    const a1 = (i / 14) * Math.PI * 2;
+    const a2 = ((i + 0.5) / 14) * Math.PI * 2;
+    const a3 = ((i + 1) / 14) * Math.PI * 2;
+    const ro = 48;
+    const ri = 38;
+    return `${i === 0 ? 'M' : 'L'}${px(Math.cos(a1) * ri)} ${px(Math.sin(a1) * ri)} L${px(Math.cos(a2) * ro)} ${px(Math.sin(a2) * ro)} L${px(Math.cos(a3) * ri)} ${px(Math.sin(a3) * ri)}`;
+  }).join('') + 'Z';
+  return `<g class="lp-timber-mill" transform="translate(${x} ${y}) scale(${scale})">
+    <!-- Stone & timber foundation stilts -->
+    <rect x="-106" y="42" width="18" height="62" rx="3" fill="#4f2e1b"/>
+    <rect x="86" y="42" width="18" height="62" rx="3" fill="#4f2e1b"/>
+    <path fill="none" stroke="#3b2011" stroke-width="5" d="M-96 98L88 46M-96 46L88 98"/>
+    <!-- Tall brick/iron mill chimney puffing soot -->
+    <rect x="-78" y="-128" width="24" height="84" rx="2" fill="#5e3932"/>
+    <rect x="-84" y="-134" width="36" height="10" rx="2" fill="#3b2524"/>
+    <g class="lp-steam" fill="#4a3c5c" opacity=".52" stroke="none">
+      <circle cx="-66" cy="-148" r="14"/><circle cx="-50" cy="-168" r="18"/><circle cx="-26" cy="-178" r="13"/>
+    </g>
+    <!-- Main weathered timber mill barn -->
+    <rect x="-104" y="-42" width="208" height="90" rx="4" fill="#7c4727"/>
+    <rect stroke="none" x="28" y="-40" width="76" height="88" fill="#572f19" opacity=".55"/>
+    <!-- Vertical weathered plank lines -->
+    <path fill="none" stroke="#472411" stroke-width="2" opacity=".6"
+      d="M-80 -40V46M-54 -40V46M-28 -40V46M-2 -40V46M24 -40V46M50 -40V46M76 -40V46"/>
+    <!-- Pitched cedar-shingle roof with jagged skylight -->
+    <path fill="#a33c26" d="M-124 -38L-46 -98L18 -56L84 -92L126 -38Z"/>
+    <path stroke="none" fill="#d4632c" opacity=".65" d="M-112 -42L-46 -92L-14 -70L-86 -42Z"/>
+    <rect x="-46" y="-22" width="44" height="32" rx="3" fill="#ffcf6b"/>
+    <line x1="-24" y1="-22" x2="-24" y2="10" stroke="#151930" stroke-width="3"/>
+    <line x1="-46" y1="-6" x2="-2" y2="-6" stroke="#151930" stroke-width="3"/>
+    <!-- Giant buzzing steel circular saw wheel protruding from the mill side -->
+    <g class="lp-saw-wheel" transform="translate(88 -6)">
+      <path fill="#d2dce8" d="${teeth}"/>
+      <circle r="30" fill="#9fb0c7"/>
+      <circle r="11" fill="#4f2d1b"/>
+      <path fill="none" stroke="#ffffff" stroke-width="2.6" opacity=".7" d="M-20 -14A24 24 0 0 1 12 -22"/>
+    </g>
+    <!-- Snapped hanging winch rope & crooked CONDEMNED sign (clear of logs!) -->
+    <path fill="none" stroke="#e0b878" stroke-width="4" d="M18 -56Q24 -22 14 24M14 24L4 36M14 24L22 38"/>
+    <g transform="translate(-14 25) rotate(-5)">
+      <rect x="-46" y="-12" width="92" height="24" rx="3" fill="#f7d35e"/>
+      <text x="0" y="4" text-anchor="middle" stroke="none" fill="#9e201b" style="font: 900 10px/1 Nunito, system-ui, sans-serif; letter-spacing: .7px;">CONDEMNED</text>
+    </g>
+    <!-- Stacked cut logs beside base -->
+    <g transform="translate(-88 46)">
+      <circle cx="0" cy="0" r="10" fill="#c78b52"/><circle cx="0" cy="0" r="5" fill="#e6b87c" stroke="none"/>
+      <circle cx="19" cy="0" r="10" fill="#b87842"/><circle cx="19" cy="0" r="5" fill="#e6b87c" stroke="none"/>
+      <circle cx="10" cy="-16" r="10" fill="#d4965b"/><circle cx="10" cy="-16" r="5" fill="#f2ca8f" stroke="none"/>
+    </g>
+  </g>`;
+}
+
+/** Leaning collapsing wooden fire lookout tower struck by lightning. */
+function fireLookoutTowerArt(x: number, y: number, scale: number): string {
+  return `<g class="lp-lookout-tower" transform="translate(${x} ${y}) scale(${scale})">
+    <g transform="rotate(14 0 110)">
+      <!-- Tall splayed timber stilt legs with snapping cross-braces -->
+      <path fill="none" stroke="#4f2d19" stroke-width="10" d="M-36 122L-18 -56M36 122L18 -56"/>
+      <path fill="none" stroke="#854f2b" stroke-width="6" d="M-28 40L28 40M-23 -12L23 -12"/>
+      <path fill="none" stroke="#63371c" stroke-width="4.5" d="M-34 98L28 40M34 98L-28 40M-26 36L20 -12M26 36L-18 -12"/>
+      <!-- Snapped flying plank peeling off middle deck -->
+      <rect x="20" y="16" width="38" height="7" rx="2" fill="#b8743e" transform="rotate(34 20 16)"/>
+      <!-- Wooden balcony & glass observation cab -->
+      <rect x="-46" y="-66" width="92" height="12" rx="3" fill="#8f552e"/>
+      <path fill="none" stroke="#5e341a" stroke-width="4" d="M-42 -66V-86H42V-66M-20 -66V-86M20 -66V-86"/>
+      <rect x="-32" y="-114" width="64" height="48" rx="3" fill="#a86839"/>
+      <rect x="-25" y="-106" width="50" height="24" rx="2" fill="#ffe074"/>
+      <path fill="none" stroke="#151930" stroke-width="2.5" d="M-8 -106V-82M9 -106V-82M-20 -96L-10 -86"/>
+      <!-- Tilted pitched lookout roof & bent antenna -->
+      <path fill="#a33c26" d="M-46 -112L0 -142L46 -112Z"/>
+      <path fill="none" stroke="#2c3142" stroke-width="3.5" d="M0 -142L-4 -168"/>
+      <circle cx="-4" cy="-168" r="4" fill="#ffe84a"/>
+      <!-- Flying shingles & wood splinters from the lightning impact -->
+      <rect x="34" y="-140" width="16" height="6" rx="1" fill="#8a301e" transform="rotate(28 42 -137)"/>
+      <rect x="-56" y="-128" width="14" height="5" rx="1" fill="#c47e45" transform="rotate(-38 -49 -125)"/>
+    </g>
+  </g>`;
+}
+
+/** Big goofy grizzly lunging eagerly toward the speeding honey barrel. */
+function hungryHoneyBear(x: number, y: number, scale: number): string {
+  return `<g class="lp-honey-bear" transform="translate(${x} ${y}) scale(${scale})">
+    <ellipse cx="0" cy="48" rx="44" ry="9" fill="#2b170e" opacity=".32" stroke="none"/>
+    <!-- Grounded back hind leg -->
+    <path fill="#5c351e" d="M12 22L28 48H48Q50 38 40 32L24 12Z"/>
+    <!-- Round chunky body leaning forward-left toward Gary's barrel -->
+    <g transform="rotate(-14)">
+      <ellipse cx="0" cy="14" rx="34" ry="32" fill="#7c4b2c"/>
+      <ellipse cx="-8" cy="16" rx="20" ry="22" fill="#b88456" stroke="none"/>
+      <!-- Outstretched giant paw desperately reaching UP-LEFT for honey -->
+      <path fill="#6d4024" d="M-16 -2L-58 -36L-44 -48L-4 -14Z"/>
+      <circle cx="-54" cy="-42" r="11" fill="#6d4024"/>
+      <circle cx="-63" cy="-48" r="4" fill="#151930" stroke="none"/>
+      <circle cx="-59" cy="-54" r="4" fill="#151930" stroke="none"/>
+      <!-- Other paw reaching slightly lower -->
+      <path fill="#7c4b2c" d="M10 4L-32 -12L-26 -24L16 -8Z"/>
+      <circle cx="-32" cy="-18" r="9.5" fill="#7c4b2c"/>
+      <!-- Expressive hungry bear head with shiny eyes & tongue -->
+      <circle cx="-8" cy="-34" r="9" fill="#6d4024"/>
+      <circle cx="20" cy="-30" r="9" fill="#6d4024"/>
+      <circle cx="4" cy="-20" r="24" fill="#7c4b2c"/>
+      <ellipse cx="-12" cy="-15" rx="14" ry="11" fill="#e0b88a" stroke="none"/>
+      <ellipse cx="-20" cy="-19" rx="5.5" ry="3.6" fill="#151930" stroke="none"/>
+      <circle cx="-10" cy="-26" r="3.2" fill="#151930" stroke="none"/>
+      <circle cx="2" cy="-25" r="3" fill="#151930" stroke="none"/>
+      <circle cx="-11" cy="-27.5" r="1.2" fill="#fff" stroke="none"/>
+      <!-- Big happy drooling mouth -->
+      <path fill="#a82d2d" d="M-20 -10Q-12 -2 -4 -9Q-10 4 -20 -10Z"/>
+      <path fill="#ff8f8a" stroke="none" d="M-16 -6Q-11 -1 -7 -5Q-11 -1 -16 -6Z"/>
+      <circle cx="-18" cy="-1" r="3" fill="#7ef2ff" stroke="#151930" stroke-width="1.6"/>
+      <!-- Front foot planted on bank -->
+      <ellipse cx="-18" cy="40" rx="14" ry="9" fill="#6d4024"/>
+    </g>
+  </g>`;
+}
+
+function autumnLeaves(coords: Array<[number, number, number, string]>): string {
+  return coords.map(([x, y, rot, col]) =>
+    `<g transform="translate(${x} ${y}) rotate(${rot})">
+      <path fill="${col}" stroke="#151930" stroke-width="1.6" d="M0 -12L3 -5L11 -7L7 0L12 5L4 5L1 11L-1 11L-4 5L-12 5L-7 0L-11 -7L-3 -5Z"/>
+      <line x1="0" y1="6" x2="0" y2="14" stroke="#151930" stroke-width="1.4"/>
+    </g>`
+  ).join('');
+}
 
 function stormPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
-  const leftCliffTop = 'M-90 492L10 472L78 448L146 438L208 452L264 466L320 472L386 468L438 458L452 484L430 506L420 544L438 580L398 630L382 696L370 760H-90Z';
-  const rightCrag = 'M760 760V560L820 470L860 360L905 252L946 160L986 240L1030 315L1092 350L1160 380L1280 430L1400 452V760Z';
-  const rightLedge = 'M760 760L774 610L792 540L818 486L846 456L884 438L940 426L1004 422L1072 430L1150 444L1240 458L1400 466V760Z';
-  const bridge = ropeBridge(442, 462, 850, 446, 12.5);
+  const flumeBg = 'M-80 278C140 318 390 368 650 416C900 462 1110 492 1360 518V568C1100 536 870 502 620 456C360 408 130 358 -80 326Z';
+  const flumeWater = 'M-80 288C150 326 390 374 650 422C890 466 1100 494 1360 520V544C1090 514 875 484 630 440C370 392 140 344 -80 310Z';
 
   return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
     data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
-      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#211b4e"/>
-        <stop offset="28%" stop-color="#5d458f"/>
-        <stop offset="50%" stop-color="#cd6e91"/>
-        <stop offset="72%" stop-color="#ffb598"/>
-        <stop offset="100%" stop-color="#ffe7c2"/>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0.15" y2="1">
+        <stop offset="0%" stop-color="#221447"/>
+        <stop offset="28%" stop-color="#5a3173"/>
+        <stop offset="54%" stop-color="#ba4d40"/>
+        <stop offset="78%" stop-color="#ea8c2d"/>
+        <stop offset="100%" stop-color="#ffd56b"/>
       </linearGradient>
       <radialGradient id="lp-glow-${id}" cx="50%" cy="50%" r="55%">
-        <stop offset="0%" stop-color="#ffe76e" stop-opacity=".65"/>
-        <stop offset="100%" stop-color="#ffe76e" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#fff05e" stop-opacity=".75"/>
+        <stop offset="100%" stop-color="#fff05e" stop-opacity="0"/>
       </radialGradient>
-      <linearGradient id="lp-gorge-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#352c5c" stop-opacity=".25"/>
-        <stop offset="100%" stop-color="#14142c" stop-opacity=".82"/>
+      <linearGradient id="lp-flume-water-${id}" x1="0" y1="0" x2="1" y2="0.4">
+        <stop offset="0%" stop-color="#69d8e8"/>
+        <stop offset="52%" stop-color="#3fa8d4"/>
+        <stop offset="100%" stop-color="#f2b830"/>
       </linearGradient>
     </defs>
 
+    <!-- Stormy violet-to-burnt-amber autumn sky -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
 
-    <g fill="#fff8d6" stroke="none" opacity=".72">
-      <circle cx="152" cy="112" r="2.8"/>
-      <circle cx="290" cy="78" r="2.1"/>
-      <circle cx="430" cy="138" r="2.4"/>
-      <circle cx="545" cy="74" r="2"/>
-      <circle cx="775" cy="118" r="2.6"/>
-      <circle cx="1185" cy="96" r="2.8"/>
-      <circle cx="1220" cy="184" r="1.9"/>
+    <!-- Layered golden/crimson autumn mountain ridges receding into amber mist -->
+    <path fill="#6d3a59" stroke="none"
+      d="M-120 426L74 304L242 368L410 256L598 358L780 282L968 352L1154 274L1400 370V760H-120Z"/>
+    <path fill="#943929" stroke="none"
+      d="M-120 468L118 356L310 412L512 324L726 408L940 338L1140 402L1400 364V760H-120Z"/>
+
+    <!-- Dense distant autumn canopy band (varied golden, orange & deep evergreen silhouettes) -->
+    ${autumnEvergreen(72, 344, 0.9, '#19453b', '#336b56')}
+    ${autumnMaple(208, 360, 0.94, '#e67622', '#b3421b')}
+    ${autumnEvergreen(332, 368, 0.86, '#173d36', '#2c614d')}
+    ${autumnMaple(458, 382, 0.78, '#f0ae22', '#c97814')}
+    ${autumnEvergreen(932, 412, 0.96, '#1a423a', '#316954')}
+    ${autumnMaple(1248, 398, 1.12, '#e36f1e', '#a83c17')}
+
+    <!-- Blowing storm wind streaks -->
+    <g class="lp-gale-streak" fill="#ffe2b0" stroke="none" opacity=".28">
+      <path d="M980 220C820 242 680 264 520 278C692 276 846 258 996 238Z"/>
+    </g>
+    <g class="lp-gale-streak" fill="#ffd999" stroke="none" opacity=".22" style="animation-delay:-.9s">
+      <path d="M1220 318C1060 338 900 356 740 366C912 370 1072 356 1236 336Z"/>
     </g>
 
+    <!-- Collapsing wooden Fire Lookout Tower struck by the supercell -->
+    ${fireLookoutTowerArt(1118, 336, 0.96)}
+
+    <!-- Threatening anthropomorphic supercell firing a dramatic forked lightning bolt -->
+    <g transform="translate(1038 118)">
+      <ellipse class="lp-cloud-glow" cx="-10" cy="48" rx="165" ry="96" fill="url(#lp-glow-${id})" stroke="none"/>
+      <g class="lp-lightning">
+        <path fill="#fff35a" d="M-26 24L-54 78H-20L-34 128L38 66H6L24 24Z"/>
+        <path fill="#ffd22b" d="M22 46L62 96H42L72 138L18 82H38Z"/>
+      </g>
+      <path fill="#3a2c59"
+        d="M-98 34C-152 28 -122 -42 -78 -28C-64 -96 28 -96 52 -44Q104 -54 102 -10C156 -4 130 46 80 38Z"/>
+      <path stroke="none" fill="#5e4687" opacity=".68"
+        d="M-76 -22C-60 -74 20 -78 44 -34Q86 -44 90 -10C46 -26 -24 -24 -76 -22Z"/>
+      <path fill="none" stroke="#151930" stroke-width="5" d="M-38 -24L-10 -11M38 -24L10 -11"/>
+      <path fill="none" stroke="#fff7b8" stroke-width="5.5" d="M-22 -8v5M22 -8v5"/>
+      <path fill="none" stroke="#151930" stroke-width="4.5" d="M-18 14Q0 -2 18 14"/>
+    </g>
+
+    <!-- Stylized abandoned Timber Mill on the upper-left-center slope (clear of Gary!) -->
+    ${timberMillArt(408, 286, 0.92)}
+
+    <!-- Golden beehives dangling cleanly off the grounded autumn pine bough -->
+    <g transform="translate(888 296)">
+      <path fill="#3b2419" d="M84 -102V162H68V-102Z"/>
+      <path fill="#1a423a" d="M76 -152L34 -72H56L22 -24H128L96 -72H118Z"/>
+      ${hangingHive(18, 12)}
+    </g>
+
+    <!-- Rotating Mt. Blunder Easter egg cameo -->
     ${variantDetails('storm', ctx.variant)}
 
-    <path fill="#4d447d" stroke="none"
-      d="M-100 438L88 328L230 390L392 298L530 402L682 342L822 418L962 326L1120 408L1242 340L1420 420V760H-100Z"/>
-    <path fill="#fff3fa" opacity=".42" stroke="none"
-      d="M392 298L436 346L406 336L392 352L376 332L356 340ZM962 326L1006 370L978 360L962 376L946 356L924 364Z"/>
+    <!-- Warm autumn hillside behind the flume trestles -->
+    <path fill="#b8491d" stroke="none"
+      d="M-120 508Q160 442 460 472Q780 500 1080 438Q1230 408 1400 426V760H-120Z"/>
 
-    <g class="lp-gale-streak" fill="#f5e7ff" stroke="none" opacity=".34">
-      <path d="M934 262C790 278 660 294 500 304C668 302 808 290 944 274Z"/>
-    </g>
-    <g class="lp-gale-streak" fill="#ffe9f4" stroke="none" opacity=".3" style="animation-delay:-.8s">
-      <path d="M1180 336C1010 350 850 362 676 368C858 376 1028 366 1192 350Z"/>
-    </g>
-    <g class="lp-gale-streak" fill="#efe4ff" stroke="none" opacity=".26" style="animation-delay:-1.6s">
-      <path d="M1080 214C948 226 824 238 690 246C832 252 960 244 1092 230Z"/>
-    </g>
-    <g class="lp-gale-streak" fill="#fff0dc" stroke="none" opacity=".24" style="animation-delay:-.4s">
-      <path d="M900 402C790 412 690 420 580 424C700 430 806 424 912 412Z"/>
+    <!-- Towering wooden trestle stilts supporting the diagonal timber flume -->
+    <g class="lp-flume-trestles">
+      <path fill="#5c341b" d="M126 322H144V580H126ZM268 352H286V580H268ZM420 384H438V600H420ZM574 416H592V620H574ZM738 450H756V640H738ZM910 478H928V640H910ZM1088 504H1106V640H1088Z"/>
+      <path fill="none" stroke="#3b2011" stroke-width="4.5"
+        d="M144 388L268 468M268 388L144 468M286 418L420 492M420 418L286 492M438 446L574 516M574 446L438 516M592 472L738 542M738 472L592 542M756 494L910 564M910 494L756 564"/>
     </g>
 
-    <!-- Distant spire anchoring the diagonal cable car -->
-    <path fill="#8e84b7" d="M1072 432L1138 272L1210 92L1256 228L1372 398V620H1060Z"/>
-    <path stroke="none" fill="#c8c0e4" opacity=".7" d="M1210 92L1256 228L1224 208L1206 244L1188 202L1158 218Z"/>
-
-    <!-- Diagonal cable car tower, cable and swinging vintage gondola -->
-    <g class="lp-cable-tower">
-      <path fill="#2b2745" d="M70 446L94 184H110L136 446ZM92 220L114 220M86 286L120 286M80 352L126 352M76 414L130 414"/>
-      <path fill="none" stroke="#2b2745" stroke-width="4" d="M92 220L120 286M114 220L86 286M86 286L126 352M120 286L80 352"/>
-      <circle cx="102" cy="184" r="9" fill="#4a446b"/>
-    </g>
-    <path fill="none" stroke="#151930" stroke-width="4.5" d="M102 186Q650 172 1210 92"/>
-    <path fill="none" stroke="#e4def7" stroke-width="1.6" opacity=".55" d="M108 181Q650 166 1206 87"/>
-    <g class="lp-cable-car" transform="translate(566 162)">
-      <line x1="0" y1="-8" x2="0" y2="36" stroke="#151930" stroke-width="4"/>
-      <rect x="-10" y="-9" width="20" height="10" rx="4" fill="#37314f"/>
-      <path fill="#d64535" d="M-38 42Q0 20 38 42L34 52H-34Z"/>
-      <rect x="-32" y="50" width="64" height="44" rx="7" fill="#fff2d4"/>
-      <rect x="-32" y="66" width="64" height="9" fill="#d64535" stroke="none"/>
-      <rect x="-21" y="56" width="17" height="7" rx="2" fill="#7fb4c9"/>
-      <rect x="4" y="56" width="17" height="7" rx="2" fill="#7fb4c9"/>
-      <path fill="none" stroke="#151930" stroke-width="2.5" d="M-34 94H34M-24 94Q-18 102 -12 94M12 94Q18 102 24 94"/>
+    <!-- Sweeping Diagonal Timber Flume rushing water & foaming honey down-right -->
+    <g class="lp-timber-flume">
+      <path fill="#7c4727" d="${flumeBg}"/>
+      <path fill="url(#lp-flume-water-${id})" stroke="none" d="${flumeWater}"/>
+      <!-- Whitewater foam & honey-gold streaks rushing down the flume -->
+      <path fill="none" stroke="#fff6df" stroke-width="4" stroke-dasharray="28 18" opacity=".82"
+        d="M-60 298C160 338 396 384 654 432C892 476 1100 502 1350 526"/>
+      <path fill="none" stroke="#ffd24a" stroke-width="3" stroke-dasharray="14 26" opacity=".88"
+        d="M160 348C340 384 520 418 720 454"/>
+      <!-- Snapped timber outer wall planks & splintered brackets -->
+      <path fill="none" stroke="#472411" stroke-width="3"
+        d="M68 296L62 342M198 320L192 368M344 352L338 398M502 384L496 432M664 418L658 466M826 446L820 492M996 474L990 520"/>
+      <!-- Flying broken wooden board spinning off the flume side -->
+      <rect x="698" y="384" width="38" height="9" rx="2" fill="#a86434" transform="rotate(-24 717 388)"/>
     </g>
 
-    <!-- Misty chasm between the two cliffs -->
-    <path fill="#191734" opacity=".62" stroke="none" d="M418 460L824 444L856 760H384Z"/>
-    <path fill="url(#lp-gorge-${id})" stroke="none" d="M430 470Q620 448 806 458V760H420Z"/>
-    <g fill="#f8e6f4" stroke="none">
-      <ellipse cx="620" cy="470" rx="118" ry="10" opacity=".22"/>
-      <ellipse cx="548" cy="518" rx="78" ry="8" opacity=".18"/>
-      <ellipse cx="700" cy="546" rx="92" ry="9" opacity=".15"/>
+    <!-- Right autumn timber bank with big hungry grizzly reaching for Gary's honey barrel -->
+    <path fill="#7c3118" d="M842 464Q980 426 1138 452Q1250 470 1400 456V760H824Z"/>
+    ${hungryHoneyBear(978, 396, 1.05)}
+
+    <!-- Spilled golden honey puddle & abandoned ranger mug/hat on left timber bank -->
+    <path class="lp-foreground" fill="#4f2d1b"
+      d="M-120 474Q40 448 214 482Q390 518 620 502Q840 486 1050 516Q1220 540 1400 506V760H-120Z"/>
+    <path stroke="none" fill="#8f3f1b" opacity=".82"
+      d="M-120 474Q40 448 214 482Q390 518 620 502Q400 532 190 506Q20 482 -120 498Z"/>
+    <g transform="translate(226 488)">
+      <!-- Abandoned ranger hat & tipped coffee mug -->
+      <ellipse cx="0" cy="0" rx="24" ry="7" fill="#5e3e26"/>
+      <path fill="#805734" d="M-12 -1L-8 -16Q0 -20 8 -16L12 -1Z"/>
+      <rect x="28" y="-10" width="14" height="12" rx="2" fill="#d94538" transform="rotate(68 35 -4)"/>
     </g>
 
-    <!-- Left steep dark-slate cliff -->
-    <path fill="#333a5e" d="${leftCliffTop}"/>
-    <path fill="#4b5580" stroke="none" d="M-90 492L10 472L78 448L146 438L208 452L264 466L320 472L386 468L438 458L452 484L428 506L376 490L300 486L224 470L150 466L74 482L0 506Z"/>
-    <path fill="#252a45" stroke="none" d="M370 760L382 696L398 630L438 580L420 544L430 506L452 484L438 458L438 520L418 558L432 592L402 642L390 702L382 760Z"/>
-    <path fill="none" stroke="#6f7ba8" stroke-width="2.5" opacity=".55" d="M74 476L128 512L104 556M210 472L254 512L226 566M300 486L340 532"/>
+    <!-- Hero Gary surfing the runaway ribbed HONEY barrel down the diagonal flume! -->
+    ${garyBarrelSurfing(636, 365, 1.14, ctx.look)}
 
-    <!-- Right jagged snow-capped crag and goat ledge -->
-    <path fill="#6e6b99" d="${rightCrag}"/>
-    <path stroke="none" fill="#403d68" d="M946 160L986 240L1030 315L1092 350L1160 380L1280 430L1400 452V760H962L904 560L860 400L895 292L918 230Z"/>
-    <path fill="#edf7ff" d="M858 300L905 252L946 160L986 240L1018 300L986 274L964 300L942 248L918 284L896 260Z"/>
-    <path stroke="none" fill="#b4e0ff" d="M946 160L986 240L1018 300L992 278L970 292L946 214Z"/>
-    <path class="lp-foreground" fill="#3f466b" d="${rightLedge}"/>
-    <path fill="#d6f0ff" d="M808 474Q858 438 940 430Q1014 422 1090 432Q1180 446 1260 456L1400 464L1400 476Q1230 468 1088 452Q990 442 900 454Q850 462 812 484Z"/>
-    <path stroke="none" fill="#9bc9e4" opacity=".7" d="M910 444L992 438L1002 446L918 452ZM1068 442L1150 452L1146 460L1064 450Z"/>
+    <!-- Foreground framing autumn maples & evergreens -->
+    ${autumnMaple(52, 526, 1.25, '#e85d1a', '#a82a1a')}
+    ${autumnEvergreen(134, 540, 0.92, '#173d36', '#2e6650')}
+    ${autumnMaple(1248, 520, 1.32, '#f0a61c', '#bd5a14')}
+    ${autumnEvergreen(1184, 544, 0.98, '#1b473d', '#33705a')}
 
-    ${shinyCoin(642, 524)}
-    ${bridge}
+    <!-- Crisp swirling autumn leaves & golden honey splashes trailing diagonally -->
+    ${autumnLeaves([
+      [196, 232, -24, '#ff7b24'],
+      [348, 208, 40, '#ffd038'],
+      [518, 224, -48, '#d93829'],
+      [742, 266, 22, '#ff8e2b'],
+      [818, 198, -32, '#ffd038'],
+      [924, 286, 54, '#e34824'],
+      [1184, 222, -18, '#ffbe2b'],
+      [388, 392, 16, '#ffd038'],
+      [738, 356, -62, '#d93829'],
+      [1044, 344, 38, '#ff7b24'],
+    ])}
 
-    <path fill="none" stroke="#1e1c38" stroke-width="5" stroke-dasharray="10 14"
-      d="M326 474C368 468 408 462 440 462M854 446C892 430 924 388 938 320C946 276 948 232 946 196"/>
-
-    ${alpineGoat(1038, 389, 0.92)}
-
-    <g transform="translate(1224 316)">
-      ${hangingHive(0, 0)}
-    </g>
-
-    <g transform="translate(918 118)">
-      <ellipse class="lp-cloud-glow" cx="-8" cy="36" rx="145" ry="90" fill="url(#lp-glow-${id})" stroke="none"/>
-      <g class="lp-lightning">
-        <path fill="#ffe84a" d="M-24 22L-58 84H-28L-48 142L24 68H-8L14 22Z"/>
-      </g>
-      <path fill="#3e3966"
-        d="M-92 34C-145 30 -116 -38 -76 -26C-64 -92 22 -94 46 -44Q96 -52 94 -12C146 -6 122 44 74 36Z"/>
-      <path stroke="none" fill="#635c94" opacity=".65"
-        d="M-74 -20C-58 -72 16 -76 38 -34Q78 -42 82 -10C40 -26 -24 -24 -74 -20Z"/>
-      <path fill="none" stroke="#151930" stroke-width="5" d="M-36 -24L-10 -12M36 -24L10 -12"/>
-      <path fill="none" stroke="#fff7b8" stroke-width="5" d="M-22 -9v4M22 -9v4"/>
-      <path fill="none" stroke="#151930" stroke-width="4.5" d="M-16 14Q0 -2 16 14"/>
-    </g>
-
-    ${garyWindy(290, 405, 1.12, ctx.look)}
-
-    <g transform="translate(168 456) rotate(7)">
-      <path fill="#323756" d="M-26 0L-14 -22L16 -20L28 2Z"/>
-      <path fill="#d6f0ff" stroke="none" d="M-14 -21L-6 -12L8 -16L16 -20Z"/>
-    </g>
-    <g transform="translate(870 430) rotate(-8)">
-      <path fill="#323756" d="M-22 0L-10 -20L16 -18L24 2Z"/>
-      <path fill="#d6f0ff" stroke="none" d="M-10 -19L-2 -10L10 -14L16 -18Z"/>
-    </g>
-
-    ${windBentPine(62, 482, 1.12, '#244a63', '#eef7ff', '#2f273b')}
-    ${windBentPine(1256, 472, 1.44, '#1f4059', '#e6f4ff', '#2a2336')}
-    ${windBentPine(1148, 464, 0.82, '#2c5572', '#f0f9ff', '#342b42')}
-
-    ${posterFrameAndStamp(entry, '#151930', '#ffc532', '#fff6df', ctx.mode)}
+    ${posterFrameAndStamp(entry, '#151930', '#ffb82e', '#fff6df', ctx.mode)}
   </svg>`;
 }
 
-/* ── 3. Mt. Wipeout: 1970s Retro Alpine Ski-Resort Action Poster ───────────── */
+/* ── 3. Mt. Wipeout: The World's Worst Ski Holiday ────────────────────────── */
+
+/** Abandoned A-frame alpine ski lodge perched on the far right snowy ridge. */
+function skiLodgeArt(x: number, y: number, scale: number): string {
+  return `<g class="lp-ski-lodge" transform="translate(${x} ${y}) scale(${scale})">
+    <!-- Chimney puffing lazy woodsmoke -->
+    <rect x="26" y="-86" width="16" height="44" rx="2" fill="#5e3d3a"/>
+    <g class="lp-steam" fill="#eaf8ff" stroke="none" opacity=".7">
+      <circle cx="34" cy="-98" r="9"/><circle cx="46" cy="-114" r="12"/><circle cx="62" cy="-126" r="8"/>
+    </g>
+    <!-- Steep snow-buried A-frame wooden chalet -->
+    <path fill="#7a4628" d="M-54 12L0 -74L54 12Z"/>
+    <path stroke="none" fill="#522c18" opacity=".45" d="M0 -74L54 12H0Z"/>
+    <path fill="#ff5a36" d="M-68 18L0 -84L68 18L56 22L0 -66L-56 22Z"/>
+    <!-- Thick pillowy roof snowdrift -->
+    <path fill="#f4fcff" d="M-62 6Q-38 -36 0 -86Q38 -36 62 6Q46 14 34 0Q16 -24 0 -58Q-16 -24 -34 0Q-46 14 -62 6Z"/>
+    <!-- Warm cozy glowing windows & tiny doorway -->
+    <rect x="-16" y="-36" width="32" height="20" rx="3" fill="#ffe270"/>
+    <line x1="0" y1="-36" x2="0" y2="-16" stroke="#151930" stroke-width="2.5"/>
+    <rect x="-12" y="-8" width="24" height="22" rx="2" fill="#ffcf54"/>
+    <!-- Crooked resort banner flapping from eave -->
+    <g transform="translate(-52 24) rotate(-6)">
+      <rect x="-32" y="-11" width="64" height="22" rx="3" fill="#ff5a36"/>
+      <text x="0" y="3.5" text-anchor="middle" stroke="none" fill="#fffaf0" style="font: 900 8.5px/1 Nunito, system-ui, sans-serif; letter-spacing: .6px;">SKI LODGE</text>
+    </g>
+  </g>`;
+}
+
+/** Monstrous curling Hokusai-style avalanche wave devouring the mountainside. */
+function avalancheWaveArt(id: string): string {
+  return `<g class="lp-avalanche">
+    <!-- Explosive bright-white powder spray billowing behind the wave crest -->
+    <g fill="#f2fbff" stroke="none" opacity=".9">
+      <circle cx="386" cy="146" r="32"/><circle cx="448" cy="162" r="42"/><circle cx="516" cy="186" r="36"/>
+      <circle cx="576" cy="218" r="28"/><circle cx="622" cy="252" r="20"/><circle cx="322" cy="158" r="28"/>
+    </g>
+    <!-- Giant sweeping wave body rushing down-right -->
+    <path fill="url(#lp-avalanche-${id})"
+      d="M-100 182Q40 162 190 156Q358 148 488 188Q612 226 654 316Q674 362 630 398Q574 440 502 406Q466 388 492 346Q522 296 474 268Q412 232 316 266Q230 296 154 352Q46 430 -100 470Z"/>
+    <!-- Deep icy-lavender & alpine-blue inner barrel shadow -->
+    <path stroke="none" fill="#7c9ed4" opacity=".62"
+      d="M-100 326Q40 278 190 250Q340 222 454 252Q524 270 506 324Q494 356 462 346Q492 296 420 274Q322 246 190 292Q60 338 -100 416Z"/>
+    <path stroke="none" fill="#467cb5" opacity=".48"
+      d="M-100 388Q70 336 226 300Q360 270 432 294Q320 292 190 338Q48 390 -100 456Z"/>
+    <!-- Swirling foam crests & speed arcs inside the wave -->
+    <path fill="none" stroke="#ffffff" stroke-width="5.5" stroke-linecap="round" opacity=".9"
+      d="M-60 218Q120 188 308 186Q458 184 564 238M-30 258Q142 226 312 222Q442 218 524 264"/>
+    <!-- Tumbling helpless pine trees & broken resort fence swept up in the snow wave -->
+    <g transform="translate(268 232) rotate(-52) scale(.78)">
+      ${snowSpruce(0, 0, 1, '#1d5669', '#eafaff', '#2a344c')}
+    </g>
+    <g transform="translate(426 218) rotate(36) scale(.62)">
+      ${snowSpruce(0, 0, 1, '#1a4a5e', '#f2fcff', '#2a344c')}
+    </g>
+    <!-- Flying red resort fence post & stray ski pole -->
+    <g transform="translate(534 256) rotate(-32)">
+      <rect x="-18" y="-4" width="36" height="8" rx="2" fill="#ff5a36"/>
+      <rect x="-10" y="-12" width="5" height="24" rx="1" fill="#f7d58a"/>
+    </g>
+    <g transform="translate(364 196) rotate(48)">
+      <line x1="-24" y1="0" x2="24" y2="0" stroke="#e03c2c" stroke-width="4"/>
+      <circle cx="18" cy="0" r="5" fill="#46dce6"/>
+    </g>
+    <!-- Trailing foamy finger tendrils curling past the crest -->
+    <g fill="#f4fcff" stroke="#151930" stroke-width="2.4">
+      <circle cx="654" cy="284" r="11"/><circle cx="680" cy="308" r="8"/><circle cx="662" cy="342" r="9"/>
+      <circle cx="590" cy="364" r="10"/><circle cx="556" cy="396" r="7.5"/>
+    </g>
+  </g>`;
+}
 
 function glacierPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
@@ -1004,160 +1517,127 @@ function glacierPoster(entry: PosterEntry, ctx: PosterContext): string {
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
       <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#0e1738"/>
-        <stop offset="34%" stop-color="#1b3d6a"/>
-        <stop offset="70%" stop-color="#4aa3c6"/>
-        <stop offset="100%" stop-color="#c9f3f8"/>
+        <stop offset="0%" stop-color="#0b1638"/>
+        <stop offset="36%" stop-color="#194278"/>
+        <stop offset="72%" stop-color="#48b2d4"/>
+        <stop offset="100%" stop-color="#d4f6fc"/>
       </linearGradient>
       <linearGradient id="lp-aurora-${id}" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#4cf5b5" stop-opacity=".85"/>
-        <stop offset="52%" stop-color="#6ee8ff" stop-opacity=".68"/>
-        <stop offset="100%" stop-color="#9a6bff" stop-opacity=".75"/>
+        <stop offset="0%" stop-color="#4cf5b5" stop-opacity=".75"/>
+        <stop offset="52%" stop-color="#72ecff" stop-opacity=".55"/>
+        <stop offset="100%" stop-color="#9e7bff" stop-opacity=".62"/>
       </linearGradient>
-      <linearGradient id="lp-snowchute-${id}" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0%" stop-color="#f4fcff"/>
-        <stop offset="60%" stop-color="#d7f2ff"/>
-        <stop offset="100%" stop-color="#b4e4fa"/>
+      <linearGradient id="lp-avalanche-${id}" x1="0" y1="0" x2="1" y2="1">
+        <stop offset="0%" stop-color="#ffffff"/>
+        <stop offset="58%" stop-color="#dcf4ff"/>
+        <stop offset="100%" stop-color="#9cc6eb"/>
+      </linearGradient>
+      <linearGradient id="lp-ice-lake-${id}" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0%" stop-color="#3cd8df"/>
+        <stop offset="65%" stop-color="#1893b0"/>
+        <stop offset="100%" stop-color="#0e5a7c"/>
       </linearGradient>
     </defs>
 
+    <!-- Crisp alpine twilight sky & shimmering northern aurora ribbons -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
-
     <g fill="#fff8d6" stroke="none" opacity=".78">
-      <circle cx="140" cy="92" r="2.8"/>
-      <circle cx="318" cy="68" r="2.2"/>
-      <circle cx="508" cy="112" r="2.5"/>
-      <circle cx="712" cy="70" r="2.6"/>
-      <circle cx="942" cy="84" r="3"/>
-      <circle cx="1166" cy="106" r="2.6"/>
-      <circle cx="1238" cy="188" r="2"/>
+      <circle cx="486" cy="72" r="2.6"/><circle cx="678" cy="54" r="2.2"/><circle cx="888" cy="82" r="3"/>
+      <circle cx="1096" cy="64" r="2.4"/><circle cx="1222" cy="126" r="2.1"/>
     </g>
-
     <g class="lp-aurora">
-      <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".62"
-        d="M-60 238Q190 92 452 176T1004 122Q1176 86 1340 156L1340 244Q1154 178 962 218T436 272Q176 204 -60 308Z"/>
-    </g>
-    <g class="lp-aurora" style="animation-delay:-3.5s">
-      <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".42"
-        d="M64 176Q314 66 592 148T1160 82L1190 146Q922 196 620 212T96 238Z"/>
-    </g>
-    <g class="lp-aurora" style="animation-delay:-6s">
-      <path fill="#7ff5cf" opacity=".22" stroke="none"
-        d="M180 132Q430 42 720 106T1280 64L1280 118Q980 150 690 160T204 184Z"/>
+      <path stroke="none" fill="url(#lp-aurora-${id})" opacity=".58"
+        d="M320 122Q560 44 820 112T1340 88L1340 164Q1090 132 820 168T320 184Z"/>
     </g>
 
+    <!-- Distant lavender-blue alpine skyline -->
+    <path fill="#47669e" stroke="none"
+      d="M-120 426L110 264L300 356L540 218L760 330L980 202L1170 296L1400 220V760H-120Z"/>
+    <path fill="#d4edff" stroke="none" opacity=".52"
+      d="M980 202L1032 252L998 242L978 264L954 240L930 250ZM540 218L590 274L554 264L538 282L516 260Z"/>
+
+    <!-- Abandoned Ski Lodge perched on the far right ridge + broken chairlift -->
+    <path fill="#dceeff" d="M890 456Q1040 318 1190 336Q1300 348 1400 398V560H860Z"/>
+    <path stroke="none" fill="#9fb9e0" opacity=".68" d="M1110 340Q1230 352 1400 398V560H1080Z"/>
+    ${skiLodgeArt(1122, 342, 0.96)}
+
+    <!-- Broken sagging chairlift cable snapping from tower with dangling tilted orange chair -->
+    <g class="lp-ski-lift">
+      <path fill="#203152" d="M976 410L988 264H1002L1014 410ZM985 292H1005M982 332H1008M979 372H1011"/>
+      <path fill="none" stroke="#151930" stroke-width="3.6" d="M994 264Q1120 224 1288 188M994 264Q944 282 908 308"/>
+      <!-- Frayed snapped cable curl -->
+      <path fill="none" stroke="#151930" stroke-width="2.6" d="M908 308Q894 316 898 326M908 308Q898 302 888 306"/>
+      <!-- Dangling broken orange chair swinging awkwardly -->
+      <g class="lp-cable-car" transform="translate(944 286) rotate(24)">
+        <line x1="0" y1="-2" x2="0" y2="28" stroke="#151930" stroke-width="3.5"/>
+        <path fill="#ff5a36" d="M-18 28H18L14 46H-14Z"/>
+        <path fill="none" stroke="#151930" stroke-width="3" d="M-13 46V58H13V46"/>
+      </g>
+    </g>
+
+    <!-- Monstrous Hokusai-style curling Avalanche Wave roaring down from the left! -->
+    ${avalancheWaveArt(id)}
+
+    <!-- Cracked glowing turquoise Frozen Glacier Lake at the landing zone -->
+    <g class="lp-glacier-lake" transform="translate(888 476)">
+      <ellipse cx="0" cy="0" rx="224" ry="42" fill="url(#lp-ice-lake-${id})"/>
+      <path stroke="none" fill="#b8fcff" opacity=".52" d="M-158 -16Q-62 -32 64 -20Q12 -6 -98 -6Z"/>
+      <!-- Jagged cartoon ice cracks radiating across the frozen lake -->
+      <path fill="none" stroke="#eaffff" stroke-width="3.4"
+        d="M-64 -20L-22 2L-42 22M-22 2L28 -8L68 18M28 -8L42 -28M-112 6L-64 -2"/>
+      <!-- Small erupting steam geyser bursting through the cracked glacier! -->
+      <g transform="translate(114 -6)">
+        <ellipse cx="0" cy="2" rx="34" ry="10" fill="#c7693a"/>
+        <ellipse cx="0" cy="0" rx="22" ry="6" fill="#52e3f7"/>
+        <g class="lp-steam">
+          <path stroke="none" fill="#ecfcff" opacity=".76" d="M-10 0Q-18 -46 -26 -96Q-4 -116 14 -106Q32 -112 34 -84Q22 -42 12 0Z"/>
+          <circle cx="-10" cy="-104" r="16" fill="#f2fdff" opacity=".82" stroke="none"/>
+          <circle cx="14" cy="-114" r="20" fill="#ffffff" opacity=".85" stroke="none"/>
+        </g>
+      </g>
+    </g>
+
+    <!-- Steep curved wooden-framed ski jump ramp blasting skyward from lower-left! -->
+    <g class="lp-ski-chute">
+      <path fill="#1b3a66" d="M-10 580Q260 562 496 472Q618 424 720 356L748 394Q622 482 478 540Q260 618 -10 620Z"/>
+      <path fill="#f2fcff" d="M-20 554Q250 538 486 446Q608 398 712 332L734 360Q620 434 494 484Q258 574 -20 584Z"/>
+      <!-- Punchy red-orange resort edge stripes along the kicker ramp -->
+      <path fill="none" stroke="#ff5a36" stroke-width="7" stroke-linecap="round"
+        d="M128 538Q320 510 502 440Q618 396 710 336"/>
+      <path fill="none" stroke="#85d5f2" stroke-width="3.5"
+        d="M84 564Q290 542 492 464Q612 418 718 348"/>
+      <!-- Colorful slalom piste flags curving up the ski jump -->
+      ${slalomGate(334, 496, 12, '#ff5a36')}
+      ${slalomGate(494, 444, -8, '#1fc6d4')}
+      ${slalomGate(642, 376, -24, '#ff5a36')}
+    </g>
+
+    <!-- Springy golden-rimmed Nimbus Cloud cushion positioned right under Gary's jump arc! -->
+    ${nimbusCushion(742, 404)}
+    <path fill="none" stroke="#fff6df" stroke-width="3" stroke-linecap="round" stroke-dasharray="2 12" opacity=".88"
+      d="M750 364Q776 322 818 292"/>
+
+    <!-- Foreground crisp snowbank sweeping cleanly underneath the jump and lake -->
+    <path class="lp-foreground" fill="#e8f9ff"
+      d="M-120 542Q140 504 388 532Q660 562 930 510Q1140 470 1400 492V760H-120Z"/>
+    <path stroke="none" fill="#a8c9e8" opacity=".68"
+      d="M-120 606Q210 568 540 598Q920 628 1400 566V760H-120Z"/>
+
+    <!-- Unaware snowman peacefully waving right next to total alpine annihilation -->
+    ${hikerSnowman(1176, 488, 0.96)}
+
+    <!-- Rotating Mt. Wipeout Easter egg cameo -->
     ${variantDetails('glacier', ctx.variant)}
 
-    <path fill="#315880" stroke="none"
-      d="M-120 444L104 278L272 360L476 228L656 356L838 236L1044 366L1216 258L1420 370V760H-120Z"/>
-    <path fill="#e3f7ff" opacity=".55" stroke="none"
-      d="M476 228L522 284L492 274L474 292L454 272ZM838 236L886 288L856 278L838 294L820 274ZM1044 366L1084 410L1058 402L1044 416L1028 398Z"/>
+    <!-- Dynamic sky-high sledding Gary launching violently off the jump lip! -->
+    ${garySledding(834, 276, 1.18, ctx.look)}
 
-    <!-- Distant crystalline cyan peak behind the ski chute -->
-    <path fill="#66b3d6" d="M700 620L858 392L936 240L1004 166L1084 286L1146 394L1270 520V740H660Z"/>
-    <path stroke="none" fill="#32739c" d="M1004 166L1084 286L1146 394L1270 520V740H1052L964 520L920 360Z"/>
-    <path fill="#f2fcff" d="M922 286L1004 166L1058 258L1024 238L1000 276L976 226L950 262Z"/>
-    <g transform="translate(1004 166)">
-      <line x1="0" y1="0" x2="0" y2="-52" stroke="#151930" stroke-width="6"/>
-      <g class="lp-pennant-wind">
-        <path fill="#ff5042" d="M0 -50Q-28 -42 -62 -52L-48 -30L-64 -14Q-30 -6 0 -16Z"/>
-      </g>
-    </g>
-
-    <!-- Derelict vintage ski-lift tower and hanging chairs stretching toward the distant spire -->
-    <g class="lp-ski-lift">
-      <path fill="none" stroke="#151930" stroke-width="3.6" d="M-20 236L116 208L1004 166"/>
-      <path fill="#1c2f52" d="M98 326L108 208H122L134 326ZM106 232H124M103 266H128M100 300H131"/>
-      <path fill="none" stroke="#1c2f52" stroke-width="3.8" d="M108 232L122 266M122 232L103 266M103 266L128 300M122 266L100 300"/>
-      <circle cx="115" cy="206" r="8" fill="#2e4e78"/>
-      <g transform="translate(268 201)">
-        <line x1="0" y1="0" x2="0" y2="24" stroke="#1c2f52" stroke-width="3.5"/>
-        <path fill="#1c2f52" d="M-15 24H15L11 40H-11Z"/>
-        <path fill="none" stroke="#1c2f52" stroke-width="3" d="M-11 40V50H11V40"/>
-      </g>
-      <g transform="translate(566 187)">
-        <line x1="0" y1="0" x2="0" y2="22" stroke="#1c2f52" stroke-width="3.5"/>
-        <path fill="#1c2f52" d="M-13 22H13L9 37H-9Z"/>
-        <path fill="none" stroke="#1c2f52" stroke-width="3" d="M-9 37V46H9V37"/>
-      </g>
-      <g transform="translate(174 252) rotate(-3)">
-        <rect x="-38" y="-13" width="76" height="26" rx="4" fill="#f6d58a"/>
-        <text x="0" y="4" text-anchor="middle" stroke="none" fill="#151930" style="font: 800 9px/1 Nunito, system-ui, sans-serif; letter-spacing: .8px;">OUT OF ORDER</text>
-      </g>
-    </g>
-
-    <!-- Sweeping S-curve ski chute plunging from upper-left to the ramp -->
-    <path class="lp-ski-chute" fill="url(#lp-snowchute-${id})"
-      d="M-100 220C20 270 130 330 230 390C310 438 370 460 430 452C470 446 500 424 526 400L590 436C552 482 494 512 424 514C346 516 264 478 180 426C98 374 4 316 -100 274Z"/>
-    <path fill="none" stroke="#9cd6ee" stroke-width="4" opacity=".75"
-      d="M-92 266C26 314 114 364 196 416C272 464 350 502 424 498C486 494 536 460 572 430"/>
-    <path stroke="none" fill="#ffffff" opacity=".68"
-      d="M-80 240C34 288 138 344 230 398C300 438 356 458 414 454C386 472 330 462 260 422C170 370 66 314 -60 262Z"/>
-
-    <!-- Giant growing snowball barreling down the upper-left slope -->
-    <g class="lp-snowball" transform="translate(194 354)">
-      <path fill="none" stroke="#fff8ec" stroke-width="4" stroke-linecap="round" opacity=".8"
-        d="M-104 -90C-70 -62 -38 -38 -8 -24M-126 -62C-94 -42 -66 -24 -42 -12M-92 -112C-66 -86 -42 -62 -22 -42"/>
-      <g fill="#fff7e2" stroke="none">
-        <circle cx="-96" cy="-80" r="7"/><circle cx="-118" cy="-92" r="4.5"/><circle cx="-74" cy="-112" r="5"/>
-        <circle cx="38" cy="18" r="5"/><circle cx="48" cy="2" r="3.5"/>
-      </g>
-      <circle r="34" fill="#f5fbff"/>
-      <path stroke="none" fill="#c7e5f7" d="M-18 17A34 34 0 0 0 31 -10A34 34 0 0 1 -23 24Z"/>
-      <path fill="none" stroke="#8cb9d6" stroke-width="3.2" d="M-14 -11Q2 -18 15 -5M-10 9Q7 14 18 3M-4 -24Q5 -27 12 -22"/>
-    </g>
-
-    <!-- Diagonal red & cyan slalom gates lining the chute (clear of the snowball and Nimbus cushion) -->
-    ${slalomGate(88, 318, 26, '#e0453b')}
-    ${slalomGate(268, 434, 22, '#1fc6d4')}
-    ${slalomGate(348, 466, 8, '#e0453b')}
-
-    <!-- Glossy icy launch ramp lip -->
-    <path fill="#8fd8f2" d="M352 494Q430 462 526 404L586 438Q500 506 410 520Z"/>
-    <path fill="#eafcff" d="M366 488Q438 456 520 410L550 424Q474 474 400 498Z"/>
-    <path fill="none" stroke="#ffffff" stroke-width="4" stroke-linecap="round" opacity=".9"
-      d="M378 480Q438 452 504 414M396 490Q446 468 492 440"/>
-
-    <!-- Foreground glacier bank spanning edge-to-edge cleanly under the chute -->
-    <path class="lp-foreground" fill="#e3f7ff"
-      d="M-120 554C40 536 160 556 290 540C350 532 376 528 400 520C460 492 520 506 590 520C680 538 760 500 840 486C920 472 990 452 1060 456C1150 462 1240 472 1400 462V760H-120Z"/>
-    <path stroke="none" fill="#b4ddf0"
-      d="M-120 626C140 606 380 628 806 584C1000 562 1180 540 1400 552V760H-120Z"/>
-    <path stroke="none" fill="#ffffff" opacity=".65"
-      d="M430 512C520 492 640 516 760 502C860 490 960 460 1060 458C950 474 858 498 760 512C630 528 520 512 430 528Z"/>
-
-    <!-- Erupting hot-spring geyser on the right snowbank -->
-    <g transform="translate(1068 454)">
-      <ellipse cx="0" cy="4" rx="43" ry="13" fill="#c86b3f"/>
-      <ellipse cx="0" cy="2" rx="30" ry="8.5" fill="#f0a06c"/>
-      <ellipse cx="0" cy="1" rx="21" ry="6" fill="#45c9e8"/>
-      <g class="lp-steam">
-        <path stroke="none" fill="#eafbff" opacity=".78"
-          d="M-14 0Q-24 -66 -36 -136Q-10 -164 14 -152Q40 -160 43 -122Q28 -58 15 0Z"/>
-        <circle cx="-17" cy="-150" r="22" fill="#f2fdff" opacity=".85" stroke="none"/>
-        <circle cx="14" cy="-164" r="28" fill="#ffffff" opacity=".86" stroke="none"/>
-        <circle cx="38" cy="-138" r="18" fill="#dff8ff" opacity=".8" stroke="none"/>
-        <circle cx="-4" cy="-196" r="13" fill="#ffffff" opacity=".65" stroke="none"/>
-      </g>
-    </g>
-
-    ${hikerSnowman(1190, 466, 0.9)}
-
-    <!-- Springy golden-rimmed Nimbus Cloud cushion + dotted launch arc -->
-    ${nimbusCushion(465, 425)}
-    <path fill="none" stroke="#151930" stroke-width="4" stroke-linecap="round" stroke-dasharray="1 13" opacity=".72"
-      d="M466 392C478 364 494 344 518 332"/>
-    <path fill="none" stroke="#fff6df" stroke-width="2.5" stroke-linecap="round" stroke-dasharray="2 12" opacity=".85"
-      d="M468 390C480 362 496 342 520 330"/>
-
-    ${garySledding(520, 340, 1.12, ctx.look)}
-
-    <!-- Sharp faceted framing ice spires & snow-crusted spruces -->
-    ${iceSpireCluster(58, 560, 1.04)}
-    ${iceSpireCluster(1292, 548, 1.0)}
-    ${snowSpruce(24, 528, 1.18, '#1f5e6e', '#f2fcff', '#2d394f')}
-    ${snowSpruce(1352, 516, 1.32, '#184a5c', '#e6f8ff', '#242e42')}
-    ${snowSpruce(1276, 494, 0.86, '#286d7d', '#f2fcff', '#2d394f')}
+    <!-- Sharp crystalline ice spires & snow-crusted spruces framing edges -->
+    ${iceSpireCluster(44, 578, 1.05)}
+    ${iceSpireCluster(1292, 540, 1.02)}
+    ${snowSpruce(108, 536, 0.96, '#1c5669', '#f2fcff', '#2a344c')}
+    ${snowSpruce(1262, 496, 1.24, '#164558', '#e6f8ff', '#222b40')}
+    ${snowSpruce(1328, 522, 0.92, '#226575', '#f2fcff', '#2a344c')}
 
     ${posterFrameAndStamp(entry, '#151930', '#4cf5b5', '#fff6df', ctx.mode)}
   </svg>`;
@@ -1477,56 +1957,17 @@ function volcanoPoster(entry: PosterEntry, ctx: PosterContext): string {
   </svg>`;
 }
 
-/** Brand-new dynamic mid-air leaping Gary pose for Mt. Mirage (vaulting off a Chrono-frozen Sun-Pendulum). */
-function garyVaulting(x: number, y: number, scale: number, look: GaryLook): string {
-  const { swatch } = look;
-  return `<g class="lp-gary lp-gary-vaulting" transform="translate(${x} ${y}) scale(${scale})">
-    <path fill="none" stroke="#8ef7ff" stroke-width="3.6" stroke-linecap="round" opacity=".82"
-      d="M-66 16Q-48 8 -32 10M-74 2Q-52 -4 -36 -2M-56 30Q-40 24 -26 24"/>
-    <g transform="rotate(14)">
-      <!-- Hiking pack angled dynamically behind torso -->
-      <rect x="-28" y="-12" width="22" height="28" rx="7" fill="${swatch.hat}" transform="rotate(-18 -16 2)"/>
-      <rect x="-25" y="-19" width="18" height="10" rx="5" fill="${swatch.accent}" transform="rotate(-18 -16 2)"/>
-      <!-- Trailing scarf / collar accent -->
-      <path fill="${swatch.accent}" d="M-8 -8Q-28 -18 -46 -10L-41 -2Q-24 -7 -6 0Z"/>
-      <!-- Mid-air striding legs & hiking boots -->
-      <path fill="${swatch.shorts}" d="M-6 20L-26 36L-18 44L4 28L18 40L28 32L14 18Z"/>
-      <path fill="#5a3928" d="M-34 34L-18 44Q-14 48 -18 52L-34 44Q-38 40 -34 34Z"/>
-      <path fill="#5a3928" d="M18 36L34 26Q40 28 38 35L24 44Q17 44 18 36Z"/>
-      <!-- Forward-leaning torso -->
-      <path fill="${swatch.shirt}" d="M-12 -6Q4 -12 18 -4L16 24H-10Z"/>
-      <path stroke="none" fill="#151930" opacity=".15" d="M6 -6L18 -4L16 24H6Z"/>
-      <!-- Back arm thrown wide for balance -->
-      <path fill="${swatch.shirt}" d="M-10 -2L-34 -18L-29 -26L-4 -10Z"/>
-      <circle cx="-34" cy="-22" r="5.5" fill="#ffe4c4"/>
-      <!-- Lead arm reaching joyfully up toward the Stepped Pyramid & Eclipse Sun -->
-      <path fill="${swatch.shirt}" d="M14 -2L44 -26L49 -18L19 7Z"/>
-      <circle cx="48" cy="-24" r="6" fill="#ffe4c4"/>
-      <!-- Grinning upturned head with equipped skin headwear -->
-      <circle cx="10" cy="-24" r="20" fill="#ffe4c4"/>
-      <path stroke="none" fill="#f3cfa7" d="M-8 -20Q-6 -6 12 -6Q24 -6 27 -17Q17 -10 6 -11Q-3 -12 -8 -20Z"/>
-      <circle cx="16" cy="-24" r="2.8" fill="#151930" stroke="none"/>
-      <circle cx="24" cy="-25" r="2.6" fill="#151930" stroke="none"/>
-      <circle cx="11" cy="-18" r="3" fill="#ff8f80" opacity=".6" stroke="none"/>
-      <path fill="#d64a42" d="M14 -15Q22 -11 27 -16Q23 -5 14 -15Z"/>
-      ${hatOnHead(look, 10, -24, 1, 8)}
-    </g>
-  </g>`;
-}
+/* ── 5. Mt. Mirage: The Impossible Sun-Clock Temple ────────────────────────── */
 
-/** Carved temple Sphinx-Marmot keeping solemn watch on a sandstone ledge. */
+/** Carved temple Sphinx-Marmot keeping solemn watch on a sandstone plinth. */
 function sphinxMarmotArt(x: number, y: number, scale: number): string {
   return `<g class="lp-sphinx-marmot" transform="translate(${x} ${y}) scale(${scale})">
-    <!-- Stepped stone plinth -->
     <rect x="-56" y="4" width="112" height="16" rx="3" fill="#b87642"/>
     <rect x="-48" y="-4" width="96" height="10" rx="2" fill="#d49858"/>
-    <!-- Sphinx body & outstretched paws -->
     <path fill="#dfa866" d="M-38 -4Q-42 -36 -18 -40H14Q30 -40 32 -14L48 -14Q54 -14 54 -4Z"/>
     <path stroke="none" fill="#b87840" opacity=".55" d="M-36 -4H52V-10H-36Z"/>
-    <!-- Striped gold-and-lapis nemes royal headdress -->
     <path fill="#274b8a" d="M-4 -42L-24 -12H-6L2 -34L12 -12H30L14 -42Z"/>
     <path fill="none" stroke="#ffd24a" stroke-width="3" d="M-14 -32H18M-18 -24H22M-20 -16H24"/>
-    <!-- Chubby stone marmot head & buck teeth -->
     <circle cx="4" cy="-46" r="19" fill="#e6b676"/>
     <circle cx="-12" cy="-58" r="5" fill="#d49858"/>
     <circle cx="20" cy="-58" r="5" fill="#d49858"/>
@@ -1535,185 +1976,246 @@ function sphinxMarmotArt(x: number, y: number, scale: number): string {
     <ellipse cx="6" cy="-42" rx="4.2" ry="2.6" fill="#6b3e24"/>
     <rect x="2" y="-39" width="4" height="5" rx="1" fill="#fff6e0"/>
     <rect x="6" y="-39" width="4" height="5" rx="1" fill="#fff6e0"/>
-    <!-- Tiny golden sun-disc crown -->
     <circle cx="4" cy="-68" r="7" fill="#ffd24a"/>
   </g>`;
 }
 
-/** Weathered fluted desert sandstone column framing the worm's-eye temple vista. */
-function desertTempleColumn(x: number, y: number, scale: number, broken = false): string {
-  const topY = broken ? -268 : -360;
-  const crown = broken
-    ? `<path fill="#c47e46" d="M-24 ${topY}L-10 ${topY - 22}L8 ${topY - 8}L24 ${topY - 26}L26 ${topY + 14}H-26Z"/>`
-    : `<rect x="-34" y="${topY - 22}" width="68" height="24" rx="4" fill="#b8703c"/>
-       <rect x="-42" y="${topY - 38}" width="84" height="18" rx="3" fill="#d89b5c"/>`;
-  return `<g class="lp-desert-column" transform="translate(${x} ${y}) scale(${scale})">
-    <rect x="-36" y="-18" width="72" height="26" rx="4" fill="#a86234"/>
-    <rect x="-26" y="${topY}" width="52" height="${-topY - 14}" fill="#d89b5c"/>
-    <rect stroke="none" x="6" y="${topY}" width="20" height="${-topY - 14}" fill="#b36e3b" opacity=".68"/>
-    <path fill="none" stroke="#8f5129" stroke-width="2.6" opacity=".65"
-      d="M-12 ${topY + 12}V-24M0 ${topY + 12}V-24M12 ${topY + 12}V-24"/>
-    <rect x="-28" y="${topY + 56}" width="56" height="10" rx="2" fill="#ffd24a" opacity=".75"/>
-    ${crown}
+/** Toothed interlocking antique-gold gear wheel for the colossal sun-clock mechanism. */
+function clockGear(cx: number, cy: number, rOuter: number, rInner: number, teethCount: number, fill: string): string {
+  const segs: string[] = [];
+  for (let i = 0; i < teethCount; i++) {
+    const a0 = (i / teethCount) * Math.PI * 2;
+    const a1 = ((i + 0.3) / teethCount) * Math.PI * 2;
+    const a2 = ((i + 0.5) / teethCount) * Math.PI * 2;
+    const a3 = ((i + 0.8) / teethCount) * Math.PI * 2;
+    segs.push(
+      `${i === 0 ? 'M' : 'L'}${px(Math.cos(a0) * rInner)} ${px(Math.sin(a0) * rInner)}`,
+      `L${px(Math.cos(a1) * rOuter)} ${px(Math.sin(a1) * rOuter)}`,
+      `L${px(Math.cos(a2) * rOuter)} ${px(Math.sin(a2) * rOuter)}`,
+      `L${px(Math.cos(a3) * rInner)} ${px(Math.sin(a3) * rInner)}`,
+    );
+  }
+  const holeR = rInner * 0.42;
+  return `<g transform="translate(${cx} ${cy})">
+    <path fill="${fill}" d="${segs.join('')}Z"/>
+    <circle r="${px(holeR)}" fill="#252354"/>
+    <circle r="${px(holeR * 0.5)}" fill="none" stroke="#ffe074" stroke-width="2.4"/>
   </g>`;
 }
 
-/* ── 5. Mt. Mirage: Worm's-Eye Stepped Pyramid & Eclipse Sun-Dial Poster ──── */
+/** Tall angled bronze mirror redirecting solar rays — plus a comical reflected mini-Gary! */
+function sunClockMirror(x: number, y: number, rot: number, showReflectedGary: boolean, look: GaryLook): string {
+  const reflection = showReflectedGary ? `
+    <!-- Reflected mini-Gary waving cheerfully inside the right bronze mirror! -->
+    <g transform="translate(0 -2) scale(-0.42 0.42)">
+      <circle cx="0" cy="-22" r="18" fill="#ffe4c4"/>
+      <path fill="${look.swatch.hat}" d="M-18 -24Q0 -46 18 -24Z"/>
+      <circle cx="-5" cy="-22" r="2.6" fill="#151930" stroke="none"/>
+      <circle cx="6" cy="-22" r="2.6" fill="#151930" stroke="none"/>
+      <path fill="#c43a32" d="M-6 -14Q2 -9 9 -14Q2 -5 -6 -14Z"/>
+      <path fill="${look.swatch.shirt}" d="M-12 -2H12L14 26H-14Z"/>
+      <path fill="${look.swatch.shirt}" d="M12 0L32 -22L38 -15L16 10Z"/>
+    </g>` : '';
+  return `<g class="lp-sun-mirror" transform="translate(${x} ${y}) rotate(${rot})">
+    <path fill="#9e5d2a" d="M-10 42L-6 58H6L10 42Z"/>
+    <ellipse cx="0" cy="0" rx="26" ry="44" fill="#c9881d"/>
+    <ellipse cx="0" cy="0" rx="19" ry="36" fill="#2ee6d6"/>
+    <ellipse cx="-6" cy="-12" rx="5" ry="18" fill="#d9fffb" opacity=".55" stroke="none" transform="rotate(8 -6 -12)"/>
+    ${reflection}
+    <ellipse cx="0" cy="0" rx="19" ry="36" fill="none" stroke="#151930" stroke-width="2.5"/>
+  </g>`;
+}
+
+/** Colossal tilted temple hourglass pouring glowing turquoise sand UPWARDS in defiance of time. */
+function upwardHourglass(x: number, y: number, id: string): string {
+  return `<g class="lp-hourglass" transform="translate(${x} ${y}) rotate(-8)">
+    <!-- Soft Chrono stasis halo behind the hourglass -->
+    <ellipse cx="0" cy="0" rx="116" ry="132" fill="url(#lp-chrono-glow-${id})" stroke="none"/>
+    <ellipse cx="0" cy="0" rx="98" ry="118" fill="none" stroke="#88fff2" stroke-width="2.4" stroke-dasharray="10 8" opacity=".68"/>
+    <!-- Twin carved brass pillars -->
+    <rect x="-54" y="-82" width="10" height="164" rx="3" fill="#c9881d"/>
+    <rect x="44" y="-82" width="10" height="164" rx="3" fill="#c9881d"/>
+    <!-- Ornate glass upper & lower bulbs -->
+    <path fill="#1d2452" fill-opacity=".68"
+      d="M-42 -78Q-44 -16 0 0Q44 -16 42 -78Z M-42 78Q-44 16 0 0Q44 16 42 78Z"/>
+    <!-- Bottom reservoir sand lifting into the neck -->
+    <path fill="#2ee6d6" stroke="none" d="M-36 74Q-22 36 0 18Q22 36 36 74Z"/>
+    <path fill="#88fff2" stroke="none" opacity=".82" d="M-24 72Q-12 44 0 28Q12 44 24 72Z"/>
+    <!-- Glowing UPWARD sand stream rising past the waist into the top bulb! -->
+    <path fill="none" stroke="#88fff2" stroke-width="5.5" stroke-linecap="round" d="M0 32V-52"/>
+    <path fill="none" stroke="#fff9c4" stroke-width="2.2" stroke-dasharray="6 9" d="M0 30V-58"/>
+    <!-- Floating turquoise sand cloud pooling at the top! -->
+    <path fill="#2ee6d6" stroke="none" opacity=".9" d="M-26 -72Q-12 -52 0 -64Q12 -52 26 -72Z"/>
+    <g fill="#88fff2" stroke="none">
+      <circle cx="-14" cy="-34" r="3.4"/><circle cx="12" cy="-22" r="2.8"/><circle cx="-6" cy="-50" r="2.5"/>
+      <circle cx="18" cy="-42" r="3.2"/><circle cx="6" cy="4" r="3"/>
+    </g>
+    <!-- Glass specular highlight arcs -->
+    <path fill="none" stroke="#d9fffb" stroke-width="3.2" opacity=".62"
+      d="M-30 -64Q-30 -32 -12 -14M-30 62Q-30 32 -12 14"/>
+    <!-- Heavy antique gold top & bottom caps -->
+    <rect x="-64" y="-94" width="128" height="18" rx="5" fill="#e6aa2e"/>
+    <rect x="-64" y="76" width="128" height="18" rx="5" fill="#e6aa2e"/>
+    <rect x="-52" y="-104" width="104" height="10" rx="3" fill="#ffd862"/>
+    <rect x="-52" y="94" width="104" height="10" rx="3" fill="#ffd862"/>
+  </g>`;
+}
 
 function desertPoster(entry: PosterEntry, ctx: PosterContext): string {
   const id = escapeXml(entry.id);
+  // Astronomical degree ticks radiating cleanly around the colossal sun-clock ring.
+  const tickMarks = Array.from({ length: 24 }, (_, i) => {
+    const a = (i / 24) * Math.PI * 2;
+    const r1 = i % 3 === 0 ? 196 : 210;
+    const r2 = 228;
+    return `<line x1="${px(Math.cos(a) * r1)}" y1="${px(Math.sin(a) * r1)}" x2="${px(Math.cos(a) * r2)}" y2="${px(Math.sin(a) * r2)}" stroke-width="${i % 3 === 0 ? '4' : '2.2'}"/>`;
+  }).join('');
+
   return `<svg class="lp-poster-svg" viewBox="0 0 1280 720" preserveAspectRatio="xMidYMid slice"
     data-variant="${ctx.variant}" data-skin="${ctx.skinId}" data-mode="${ctx.mode}"
     aria-hidden="true" stroke="#151930" stroke-width="3.5" stroke-linejoin="round" stroke-linecap="round">
     <defs>
-      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0%" stop-color="#172b5c"/>
-        <stop offset="34%" stop-color="#4e4b82"/>
-        <stop offset="68%" stop-color="#e88d4f"/>
-        <stop offset="100%" stop-color="#ffd97d"/>
+      <linearGradient id="lp-sky-${id}" x1="0" y1="0" x2="0.2" y2="1">
+        <stop offset="0%" stop-color="#0f1738"/>
+        <stop offset="32%" stop-color="#2e2b6b"/>
+        <stop offset="64%" stop-color="#6b4482"/>
+        <stop offset="86%" stop-color="#d67f3a"/>
+        <stop offset="100%" stop-color="#ffd978"/>
       </linearGradient>
       <radialGradient id="lp-eclipse-${id}" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#fffbe0" stop-opacity=".95"/>
-        <stop offset="38%" stop-color="#ffd24a" stop-opacity=".62"/>
-        <stop offset="72%" stop-color="#ff8c2b" stop-opacity=".22"/>
-        <stop offset="100%" stop-color="#ff8c2b" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#fffce0" stop-opacity=".95"/>
+        <stop offset="40%" stop-color="#ffd24a" stop-opacity=".6"/>
+        <stop offset="76%" stop-color="#2ee6d6" stop-opacity=".2"/>
+        <stop offset="100%" stop-color="#2ee6d6" stop-opacity="0"/>
       </radialGradient>
       <radialGradient id="lp-chrono-glow-${id}" cx="50%" cy="50%" r="50%">
-        <stop offset="0%" stop-color="#8ef7ff" stop-opacity=".56"/>
-        <stop offset="74%" stop-color="#4be4ff" stop-opacity=".2"/>
-        <stop offset="100%" stop-color="#4be4ff" stop-opacity="0"/>
+        <stop offset="0%" stop-color="#88fff2" stop-opacity=".48"/>
+        <stop offset="72%" stop-color="#2ee6d6" stop-opacity=".16"/>
+        <stop offset="100%" stop-color="#2ee6d6" stop-opacity="0"/>
       </radialGradient>
-      <linearGradient id="lp-laser-${id}" x1="0" y1="0" x2="1" y2="0">
-        <stop offset="0%" stop-color="#fffbe6"/>
-        <stop offset="55%" stop-color="#ffd24a"/>
-        <stop offset="100%" stop-color="#ff8824"/>
-      </linearGradient>
     </defs>
 
-    <!-- Deep lapis-to-amber twilight sky looking steeply up at the Sun-Dial Pyramid -->
+    <!-- Deep midnight-indigo-to-violet-to-amber cosmic desert sky -->
     <rect x="-120" y="-60" width="1520" height="840" fill="url(#lp-sky-${id})" stroke="none"/>
 
-    <!-- Subtle twilight desert stars near zenith -->
-    <g fill="#fff6cf" stroke="none" opacity=".72">
-      <circle cx="242" cy="76" r="2.4"/><circle cx="430" cy="54" r="2"/>
-      <circle cx="576" cy="94" r="2.6"/><circle cx="1156" cy="82" r="2.8"/>
-      <circle cx="1210" cy="146" r="2.1"/>
+    <!-- Subtle twinkling stars & faint constellation lines (fill="none" so paths stay crisp lines!) -->
+    <g fill="none" stroke="#fff2c2" stroke-width="1.4" opacity=".32">
+      <path d="M980 96L1048 128L1118 88M1120 198L1196 164L1230 226"/>
+    </g>
+    <g fill="#fff8d6" stroke="none" opacity=".78">
+      <circle cx="486" cy="54" r="2.2"/><circle cx="622" cy="40" r="2.6"/><circle cx="980" cy="96" r="2.6"/>
+      <circle cx="1048" cy="128" r="2"/><circle cx="1118" cy="88" r="2.8"/><circle cx="1196" cy="164" r="2.4"/>
+      <circle cx="1230" cy="226" r="2"/><circle cx="242" cy="216" r="1.8"/>
     </g>
 
-    <!-- Colossal Eclipse Sun-Dial halo crowning the pyramid apex -->
-    <g class="lp-sundial lp-eclipse-sun" transform="translate(876 164)">
-      <circle r="230" fill="url(#lp-eclipse-${id})" stroke="none"/>
-      <circle r="118" fill="none" stroke="#ffe270" stroke-width="4" stroke-dasharray="14 10" opacity=".85"/>
-      <circle r="86" fill="#ffe86e" stroke="#151930" stroke-width="4"/>
-      <!-- Dark golden-indigo eclipse core with glowing corona ring -->
-      <circle r="60" fill="#2c2448" stroke="#ffd24a" stroke-width="4"/>
-      <path d="M0 -86V-114M86 0H114M0 86V114M-86 0H-114M61 -61L82 -82M61 61L82 82M-61 61L-82 82M-61 -61L-82 -82"
-        stroke="#ffe270" stroke-width="4.5" opacity=".9"/>
+    <!-- Distant faint pyramid silhouette & subtle celestial gateway glow on left horizon -->
+    <path fill="#4a3363" stroke="none" opacity=".68"
+      d="M-60 518L116 376L294 518Z M214 522L316 438L418 522Z"/>
+    <path fill="#2d1e47" stroke="none" opacity=".52" d="M116 376L294 518H116Z"/>
+
+    <!-- Floating distant celestial gateway arch behind the sun-clock -->
+    <path fill="none" stroke="#ffe478" stroke-width="6" opacity=".28"
+      d="M448 532V298A248 248 0 0 1 944 298V532"/>
+
+    <!-- Interlocking background antique-gold gear wheels flanking the central astrolabe -->
+    ${clockGear(934, 278, 112, 92, 14, '#c9881d')}
+    ${clockGear(468, 404, 88, 70, 12, '#a86724')}
+    ${clockGear(918, 442, 70, 56, 10, '#e0a230')}
+
+    <!-- COLOSSAL INTERLOCKING SUN-CLOCK ASTROLABE (circular centerpiece!) -->
+    <g class="lp-sundial lp-sun-clock" transform="translate(696 312)">
+      <!-- Radiant golden/turquoise celestial halo behind the rings -->
+      <circle r="312" fill="url(#lp-eclipse-${id})" stroke="none"/>
+      <!-- Outer carved sandstone & antique-gold bezel -->
+      <circle r="244" fill="none" stroke="#c9881d" stroke-width="26"/>
+      <circle r="244" fill="none" stroke="#151930" stroke-width="4"/>
+      <circle r="231" fill="none" stroke="#ffe074" stroke-width="3.5"/>
+      <!-- Degree tick marks & astronomical ring notches -->
+      <g stroke="#151930" stroke-linecap="round">${tickMarks}</g>
+      <!-- Secondary rotating bronze astrolabe ring (tilted eccentric orbit) -->
+      <g class="lp-clock-ring">
+        <ellipse cx="0" cy="0" rx="194" ry="86" fill="none" stroke="#2ee6d6" stroke-width="5" opacity=".78" transform="rotate(-18)"/>
+        <ellipse cx="0" cy="0" rx="174" ry="118" fill="none" stroke="#ffd24a" stroke-width="4" stroke-dasharray="22 14" opacity=".88" transform="rotate(22)"/>
+      </g>
+      <!-- Recessed engraved indigo clock face -->
+      <circle r="168" fill="#1d2252" fill-opacity=".86" stroke="#f2b938" stroke-width="6"/>
+      <!-- Concentric engraved zodiac/celestial arcs inside the dial -->
+      <circle r="132" fill="none" stroke="#2ee6d6" stroke-width="2" stroke-dasharray="6 10" opacity=".6"/>
+      <circle r="96" fill="none" stroke="#ffd24a" stroke-width="2.5" opacity=".72"/>
+      <!-- Celestial Eclipse Core -->
+      <circle r="68" fill="#ffe66b" stroke="#151930" stroke-width="4"/>
+      <circle r="50" fill="#14183a" stroke="#f2b938" stroke-width="3.5"/>
+      <path fill="#88fff2" stroke="none" d="M-6 0L0 -42L6 0L0 42Z M-42 0L0 -6L42 0L0 6Z" opacity=".78"/>
+      <!-- Ornate Giant Hour & Minute Hands (Gary hangs off the upper-right minute hand, clear of the slip!) -->
+      <g transform="rotate(-52)">
+        <path fill="#e6aa2e" d="M-9 18L-6 -108L0 -132L6 -108L9 18Z"/>
+        <circle cx="0" cy="-94" r="5" fill="#2ee6d6"/>
+      </g>
+      <g transform="rotate(74)">
+        <path fill="#ffd862" d="M-11 22L-8 -164L0 -198L8 -164L11 22Z"/>
+        <circle cx="0" cy="-136" r="6" fill="#2ee6d6"/>
+      </g>
+      <circle r="16" fill="#f2b938"/>
+      <circle r="7" fill="#fff8c4" stroke="none"/>
     </g>
 
+    <!-- Redirected golden-and-turquoise solar beams bouncing between ancient mirrors into the floating receptor crystal! -->
+    <g class="lp-mirror-beams" fill="none" stroke-linecap="round">
+      <path stroke="#2ee6d6" stroke-width="18" opacity=".28" d="M696 312L496 206L942 184L1068 332"/>
+      <path stroke="#ffd24a" stroke-width="7.5" d="M696 312L496 206L942 184L1068 332"/>
+      <path stroke="#ffffff" stroke-width="2.6" d="M696 312L496 206L942 184L1068 332"/>
+    </g>
+
+    <!-- Pivoted ancient bronze mirrors (right mirror reflects a comical mini-Gary waving back!) -->
+    ${sunClockMirror(496, 206, 28, false, ctx.look)}
+    ${sunClockMirror(942, 184, -22, true, ctx.look)}
+
+    <!-- Colossal tilted Hourglass pouring glowing turquoise sand UPWARDS! -->
+    ${upwardHourglass(262, 316, id)}
+
+    <!-- Broken sandstone platforms hovering mysteriously in Chrono stasis -->
+    <g class="lp-chrono-slabs">
+      <g transform="translate(1068 364) rotate(-5)">
+        <path fill="none" stroke="#88fff2" stroke-width="2.4" stroke-dasharray="6 6" d="M-54 22H54"/>
+        <path fill="#d48d4e" d="M-64 -10H64L50 14H-52Z"/>
+        <path fill="#f0b66c" stroke="none" d="M-60 -8H60L54 -2H-56Z"/>
+        <!-- Glowing turquoise receiver crystal catching the redirected solar beam -->
+        <circle cx="0" cy="-28" r="24" fill="#88fff2" opacity=".36" stroke="none"/>
+        <path fill="#2ee6d6" d="M0 -48L14 -28L0 -10L-14 -28Z"/>
+        <path fill="#d9fffb" stroke="none" opacity=".7" d="M0 -44L8 -28L0 -22Z"/>
+      </g>
+      <g transform="translate(454 468) rotate(6)">
+        <path fill="none" stroke="#88fff2" stroke-width="2.2" stroke-dasharray="5 5" d="M-38 18H38"/>
+        <path fill="#c47e44" d="M-46 -8H46L34 12H-36Z"/>
+      </g>
+      <!-- Tiny pebbles frozen mid-air -->
+      <path fill="#d99454" d="M404 398L416 392L420 404L406 408ZM996 318L1010 312L1012 326L998 326Z"/>
+    </g>
+
+    <!-- Rotating Mt. Mirage Easter egg cameo -->
     ${variantDetails('desert', ctx.variant)}
 
-    <!-- Distant desert ridge & warm haze mesas -->
-    <path fill="#9c553c" stroke="none"
-      d="M-120 492L92 386H244L340 452L488 398H612L688 460L1380 448V760H-120Z"/>
-
-    <!-- Monumental Stepped Pyramid of the First Gary (worm's-eye monumental tiers!) -->
-    <g class="lp-pyramid lp-stepped-pyramid">
-      <!-- Tier 1 (lowest wide tier) -->
-      <path fill="#d89652" d="M518 610H1264L1236 520H556Z"/>
-      <path fill="#ad6636" stroke="none" d="M904 520H1236L1264 610H904Z"/>
-      <!-- Tier 2 -->
-      <path fill="#dfa05a" d="M578 520H1208L1182 436H612Z"/>
-      <path fill="#b36c3b" stroke="none" d="M900 436H1182L1208 520H900Z"/>
-      <!-- Tier 3 -->
-      <path fill="#e5ab64" d="M640 436H1150L1126 356H670Z"/>
-      <path fill="#ba7340" stroke="none" d="M896 356H1126L1150 436H896Z"/>
-      <!-- Tier 4 -->
-      <path fill="#ecb66e" d="M702 356H1092L1070 282H730Z"/>
-      <path fill="#c27c46" stroke="none" d="M892 282H1070L1092 356H892Z"/>
-      <!-- Crown Sun-Temple Cap -->
-      <path fill="#ffd862" d="M768 282H1024L996 220H796Z"/>
-      <path fill="#e0a434" stroke="none" d="M888 220H996L1024 282H888Z"/>
-      <!-- Central grand ascending stone staircase -->
-      <path fill="#f2ca82" d="M788 610L852 220H920L984 610Z"/>
-      <path fill="none" stroke="#8a4e26" stroke-width="3" opacity=".68"
-        d="M848 258H924M842 296H930M835 336H937M828 378H944M820 422H952M812 468H960M802 518H970M792 566H980"/>
-      <!-- Counterweight Stone Elevator riding up the left stepped face -->
-      <g class="lp-poster-elevator" transform="translate(656 392)">
-        <line x1="0" y1="-116" x2="0" y2="112" stroke="#5c3824" stroke-width="5"/>
-        <rect x="-42" y="-12" width="84" height="22" rx="4" fill="#e6b066"/>
-        <rect x="-36" y="-4" width="72" height="6" rx="2" fill="#ffd24a" stroke="none"/>
-      </g>
+    <!-- Soft drifting desert sand dunes lapping softly around the half-buried sun-clock base -->
+    <path class="lp-foreground" fill="#c2743b"
+      d="M-120 538Q120 492 360 546Q680 606 960 536Q1180 486 1400 508V760H-120Z"/>
+    <path stroke="none" fill="#e6a760" opacity=".68"
+      d="M-120 538Q120 492 360 546Q200 526 10 548Q-60 558 -120 568ZM960 536Q1180 486 1400 508V538Q1200 518 960 562Z"/>
+    <!-- Engraved sandstone ruin glyph block on left dune -->
+    <g fill="none" stroke="#7d411c" stroke-width="2.4" opacity=".62">
+      <circle cx="98" cy="544" r="7"/><path d="M58 544H78M118 544H138"/>
     </g>
 
-    <!-- Overhead Temple Arch holding the Giant Sun-Dial Pendulum -->
-    <g class="lp-temple-arch">
-      <path fill="#b86f3d" d="M250 132H654L638 176H268Z"/>
-      <path fill="#d89658" d="M236 112H668V138H236Z"/>
-      <circle cx="468" cy="166" r="18" fill="#ffd24a"/>
+    <!-- Solemn carved Sphinx-Marmot keeping eternal watch on the right sandstone plinth -->
+    ${sphinxMarmotArt(1134, 512, 1.04)}
+
+    <!-- Brand-new Gary pose: dangling gleefully off the giant angled golden clock hand! -->
+    ${garyClockHanging(788, 332, 1.12, ctx.look)}
+
+    <!-- Warm drifting golden sand motes across the eclipse glow -->
+    <g fill="#ffe88a" stroke="none" opacity=".78">
+      <circle cx="384" cy="248" r="3"/><circle cx="564" cy="148" r="2.6"/><circle cx="818" cy="176" r="3.2"/>
+      <circle cx="972" cy="414" r="2.8"/><circle cx="598" cy="492" r="3.4"/><circle cx="394" cy="442" r="2.4"/>
     </g>
-
-    <!-- Giant Sun-Dial Pendulum frozen mid-swing inside a Chrono Bubble stasis dome -->
-    <g class="lp-sun-pendulum">
-      <line x1="468" y1="166" x2="544" y2="342" stroke="#7d5030" stroke-width="14"/>
-      <line x1="468" y1="166" x2="544" y2="342" stroke="#e2a840" stroke-width="5"/>
-      <!-- Chrono Bubble Dome wrapping the golden sun-disc bob -->
-      <g class="lp-chrono-dome" transform="translate(544 342)">
-        <circle r="92" fill="url(#lp-chrono-glow-${id})" stroke="#ffe066" stroke-width="4.5"/>
-        <circle r="78" fill="none" stroke="#7ef2ff" stroke-width="2.8" stroke-dasharray="10 7"/>
-        <!-- Golden Sun-Dial Disc Bob -->
-        <circle r="44" fill="#f5be3e"/>
-        <circle r="30" fill="#c27a2c"/>
-        <path fill="#ffe478" d="M0 -56L8 -42H-8ZM56 0L42 8V-8ZM0 56L-8 42H8ZM-56 0L-42 -8V8Z"/>
-        <path fill="none" stroke="#fff6cf" stroke-width="3.6" d="M0 -22V0L16 10"/>
-        <!-- Glowing cyan Kinetic Bank arrow -->
-        <path fill="none" stroke="#72f0ff" stroke-width="5" d="M44 -12L86 -34"/>
-        <path fill="#72f0ff" stroke="none" d="M96 -39L76 -40L85 -22Z"/>
-      </g>
-    </g>
-
-    <!-- Sweeping Solar Prism firing a golden laser beam across the lower courtyard (clipped on a stone block!) -->
-    <g class="lp-solar-prism">
-      <!-- Prism pedestal on left temple ledge -->
-      <g transform="translate(216 472)">
-        <path fill="#a86234" d="M-24 58L-16 0H16L24 58Z"/>
-        <circle cx="0" cy="-6" r="24" fill="#d89638"/>
-        <path fill="#fff3a8" d="M0 -26L18 -6L0 14L-18 -6Z"/>
-      </g>
-      <!-- Physically clipped laser beam + Eclipse flare against a raised sandstone monolith -->
-      <path fill="none" stroke="#ff9824" stroke-width="22" opacity=".35" d="M234 470L656 544"/>
-      <path fill="none" stroke="url(#lp-laser-${id})" stroke-width="10" d="M234 470L656 544"/>
-      <path fill="none" stroke="#ffffff" stroke-width="3.6" d="M234 470L656 544"/>
-      <!-- Raised sandstone Earth Pillar blocking the beam & casting a safe shadow pocket! -->
-      <path fill="#c27c44" d="M648 646V482Q678 468 708 482V646Z"/>
-      <path fill="#e4ab66" stroke="none" d="M654 484Q678 474 696 484V640H654Z"/>
-      <!-- Impact Eclipse Flare -->
-      <circle cx="654" cy="544" r="26" fill="#72f0ff" opacity=".45" stroke="none"/>
-      <circle cx="654" cy="544" r="14" fill="#fffbe6" stroke="#ffd24a" stroke-width="3"/>
-    </g>
-
-    <!-- Swirling Quicksand Sea & sunken obelisk tips along the foreground floor -->
-    <path class="lp-foreground" fill="#e5b262"
-      d="M-120 558Q160 518 420 568Q680 618 960 554Q1150 512 1380 552V760H-120Z"/>
-    <path fill="#cf9146" stroke="none"
-      d="M280 578Q520 622 760 590Q960 564 1140 590V760H260Z"/>
-    <g fill="none" stroke="#f7d694" stroke-width="3.4" opacity=".68">
-      <ellipse cx="460" cy="612" rx="76" ry="14"/>
-      <ellipse cx="460" cy="612" rx="42" ry="7"/>
-      <ellipse cx="834" cy="628" rx="64" ry="11"/>
-    </g>
-
-    <!-- Mid-air Leaping Gary vaulting off the Chrono-frozen Sun-Dial Pendulum toward the Pyramid! -->
-    ${garyVaulting(598, 250, 1.12, ctx.look)}
-
-    <!-- Carved sandstone temple ledge on the right with the solemn Sphinx-Marmot keeping watch -->
-    <path fill="#c88248" d="M978 594H1320V760H954Z"/>
-    <path fill="#e3ab68" d="M966 572H1328V598H966Z"/>
-    ${sphinxMarmotArt(1086, 568, 1.05)}
-
-    <!-- Weathered fluted desert temple columns framing both sides (zero coconut palms!) -->
-    ${desertTempleColumn(78, 634, 1.18, false)}
-    ${desertTempleColumn(1214, 646, 1.24, true)}
 
     ${posterFrameAndStamp(entry, '#151930', '#ffd24a', '#fff6df', ctx.mode)}
   </svg>`;

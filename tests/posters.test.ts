@@ -77,16 +77,16 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   for (const token of ['lp-marmot', 'lp-basecamp-sign', 'SUNNY', 'HEAVEN HR', 'lp-sun-rays', 'lp-pond-glint', 'lp-shrine', 'lp-rolling-boulder']) {
     assert.ok(sunny.includes(token), `Sunny Foothills poster should include ${token}`);
   }
-  for (const token of ['lp-cable-car', 'lp-gale-streak', 'lp-lightning', 'lp-beehive', 'lp-coin', 'lp-rope-bridge']) {
+  for (const token of ['lp-timber-mill', 'lp-saw-wheel', 'lp-timber-flume', 'lp-lookout-tower', 'lp-honey-bear', 'lp-lightning', 'lp-beehive', 'CONDEMNED']) {
     assert.ok(storm.includes(token), `Mt. Blunder poster should include ${token}`);
   }
-  for (const token of ['lp-aurora', 'lp-slalom', 'lp-steam', 'lp-snowman', 'lp-nimbus-cushion', 'lp-ski-chute', 'lp-ski-lift']) {
+  for (const token of ['lp-avalanche', 'lp-aurora', 'lp-slalom', 'lp-steam', 'lp-snowman', 'lp-nimbus-cushion', 'lp-ski-chute', 'lp-ski-lift', 'lp-ski-lodge', 'lp-glacier-lake']) {
     assert.ok(glacier.includes(token), `Mt. Wipeout poster should include ${token}`);
   }
   for (const token of ['lp-tether-halo', 'lp-chomper', 'lp-crumble-bridge', 'lp-steam', 'lp-lava-vent', 'lp-tiki-totem', 'lp-palm', 'HOT SOUP']) {
     assert.ok(volcano.includes(token), `Mt. Sizzle poster should include ${token}`);
   }
-  for (const token of ['lp-sundial', 'lp-stepped-pyramid', 'lp-chrono-dome', 'lp-sun-pendulum', 'lp-solar-prism', 'lp-sphinx-marmot', 'lp-desert-column']) {
+  for (const token of ['lp-sun-clock', 'lp-sundial', 'lp-hourglass', 'lp-mirror-beams', 'lp-sun-mirror', 'lp-chrono-slabs', 'lp-sphinx-marmot']) {
     assert.ok(desert.includes(token), `Mt. Mirage poster should include ${token}`);
   }
   for (const token of ['lp-pearly-gates', 'lp-sky-campus', 'lp-auditor', 'lp-rubber-stamp', 'lp-pneumatic-tube', 'lp-nervous-sun']) {
@@ -97,11 +97,13 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   const celVariants = [0, 1, 2].map((variant) => renderLevelPoster(entryFor('celestial'), { variant }));
   assert.equal(new Set(celVariants).size, 3, 'Mt. Audacity should have 3 distinct celestial poster cameos');
   assert.ok(hasClass(sunny, 'lp-gary-pointing'), 'sunny should use the pointing pose');
-  assert.ok(hasClass(storm, 'lp-gary-windy'), 'storm should use the windy pose');
+  assert.ok(hasClass(storm, 'lp-gary-barrel'), 'storm should use the barrel-surfing pose');
   assert.ok(hasClass(glacier, 'lp-sled') && hasClass(glacier, 'lp-gary-sledding'), 'glacier should use the sledding pose');
   assert.ok(hasClass(volcano, 'lp-gary-swinging'), 'volcano should use its own swinging pose');
-  assert.ok(hasClass(desert, 'lp-gary-vaulting'), 'desert should use its own mid-air vaulting pose');
+  assert.ok(hasClass(desert, 'lp-gary-clock'), 'desert should use its own clock-hanging pose');
   assert.ok(hasClass(celestial, 'lp-gary-floating'), 'celestial should use its own zero-G floating pose');
+  assert.equal(hasClass(storm, 'lp-gary-windy'), false, 'Mt. Blunder should use its own barrel pose, not recycled windy pose');
+  assert.equal(hasClass(desert, 'lp-gary-vaulting'), false, 'Mt. Mirage should use its own clock-hanging pose, not old vaulting pose');
   assert.equal(hasClass(celestial, 'lp-gary-pointing'), false);
   assert.equal(hasClass(celestial, 'lp-pine'), false);
   assert.equal(hasClass(celestial, 'lp-palm'), false);
@@ -127,8 +129,8 @@ test('every mountain has a distinct hand-built composition, terrain, trees and G
   for (const [index, trees] of treeSets.entries()) {
     assert.ok(trees.length >= 3, `${THEMES[index]} should include framing trees`);
   }
-  const desertColumns = [...desert.matchAll(/<g class="lp-desert-column" transform="([^"]+)"/g)].map((m) => m[1]);
-  assert.ok(desertColumns.length >= 2, 'desert should frame the scene with carved sandstone temple columns');
+  const desertMirrors = [...desert.matchAll(/<g class="lp-sun-mirror" transform="([^"]+)"/g)].map((m) => m[1]);
+  assert.ok(desertMirrors.length >= 2, 'desert should feature pivoted bronze mirrors redirecting solar beams');
   for (let i = 0; i < treeSets.length; i++) {
     for (let j = i + 1; j < treeSets.length; j++) {
       const shared = treeSets[i].filter((placement) => treeSets[j].includes(placement));
@@ -201,11 +203,23 @@ test('postcard variants 0, 1 and 2 cycle distinct sky cameos and stamp data-vari
       assert.ok(outputs[1].includes('lp-variant-hawk'));
       assert.ok(hasClass(outputs[2], 'lp-variant-scorecard'));
       assert.ok(outputs[2].includes('10!'));
+    } else if (theme === 'storm') {
+      assert.ok(hasClass(outputs[0], 'lp-blunder-marmot-inspector'));
+      assert.ok(hasClass(outputs[1], 'lp-blunder-bee-heist'));
+      assert.ok(hasClass(outputs[2], 'lp-blunder-mill-bear'));
+    } else if (theme === 'glacier') {
+      assert.ok(hasClass(outputs[0], 'lp-wipeout-judge-marmot'));
+      assert.ok(outputs[0].includes('2/10'));
+      assert.ok(hasClass(outputs[1], 'lp-wipeout-fleeing-snowman'));
+      assert.ok(hasClass(outputs[2], 'lp-wipeout-ice-cube'));
+    } else if (theme === 'volcano') {
+      assert.ok(hasClass(outputs[0], 'lp-sizzle-spa-marmot'));
+      assert.ok(hasClass(outputs[1], 'lp-sizzle-towel-bird'));
+      assert.ok(hasClass(outputs[2], 'lp-sizzle-rubber-duck'));
     } else {
-      assert.ok(hasClass(outputs[0], 'lp-variant-birds'));
-      assert.ok(hasClass(outputs[1], 'lp-variant-shooting-star'));
-      assert.ok(hasClass(outputs[2], 'lp-variant-parachute'));
-      assert.ok(outputs[2].includes('HEAVEN HR'));
+      assert.ok(hasClass(outputs[0], 'lp-mirage-scarab'));
+      assert.ok(hasClass(outputs[1], 'lp-mirage-sarcophagus'));
+      assert.ok(hasClass(outputs[2], 'lp-mirage-mini-hourglass'));
     }
   }
 });

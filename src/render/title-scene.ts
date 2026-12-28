@@ -1,3 +1,4 @@
+import { guardianDesk, type DeskCue } from './story/guardian-desk';
 import { TitleProps } from './title-props';
 import { TitleAntics } from './title-antics';
 import * as THREE from 'three';
@@ -416,6 +417,7 @@ function cliff(ownedMaterials: Set<THREE.Material>, ownedTextures: Set<THREE.Tex
 }
 
 export class TitleScene {
+  readonly desk?: ReturnType<typeof guardianDesk>;
   private scene = new THREE.Scene();
   private camera = new THREE.OrthographicCamera(-5, 5, 2.5, -2.5, 0.1, 80);
   private stage = new THREE.Group();
@@ -524,7 +526,8 @@ export class TitleScene {
   private sparkleStar: THREE.Mesh;
   private sparkleHalo: THREE.Mesh;
 
-  constructor() {
+  constructor(clears?: readonly string[], cue: (sound: DeskCue) => void = () => {}) {
+    if (clears) this.desk = guardianDesk(this.camera, this.stage, this.sky, clears, cue);
     const { scene, camera, sky, stage, sun, gary, friend } = this;
     this.props = new TitleProps(stage, sky, this.ownedMaterials, this.retainedGeometries);
     this.ownedMaterials.add(this.backdrop.material as THREE.Material);
@@ -1364,6 +1367,7 @@ export class TitleScene {
   dispose() {
     if (this.disposed) return;
     this.disposed = true;
+    this.desk?.dispose();
     this.tetherTrim.dispose();
     this.chronoPreview.dispose();
     this.disposeTetherPreviewModel();
@@ -1629,6 +1633,7 @@ export class TitleScene {
     const eclipse = trick === 'eclipse' ? env : 0;
     this.time += dt;
     const t = this.time;
+    const arrival = this.desk?.draw(w,h,t,idleDt,this.reducedMotion,this.wardrobePreviewActive) ?? 3;
 
     if (dt > 0) {
       // Gary follows the cursor; the marmot copies his gaze half a beat later.
@@ -1727,7 +1732,7 @@ export class TitleScene {
         1.29 + h * (stacked ? 0.357 : 0.055) - 1.19 * scale, 0);
     } else {
       stage.scale.setScalar(1);
-      stage.position.set(w * 0.155 + 0.022 * Math.sin(t * 0.65), -(h - 5) * 0.2, 0);
+      stage.position.set(w * 0.155 + 0.022 * Math.sin(t * 0.65), (this.desk ? .245 : 0) - (h - 5) * 0.2, 0);
     }
 
     // Update Locker stage preview props (Earth mini-pillar, Sky Boulder, Nimbus pad, Prestige glow).
@@ -2301,6 +2306,16 @@ export class TitleScene {
       hatScale += parachute * 1.25;
     }
 
+    if (arrival > 2.2 && arrival < 3) {
+      const u = (arrival - 2.2) / .8;
+      const hop = Math.sin(Math.PI * ease(u, .16, .86));
+      rootY += .25 * hop - .077 * Math.sin(Math.PI * ease(u, 0, .19));
+      bodyY -= hop;
+      headX += .69 * hop;
+      shoulderRZ += 1.18 * hop;
+      shoulderLZ -= .86 * hop;
+      hatY += .15 * Math.sin(Math.PI * ease(u,.38,1));
+    }
     const magnification = dressing ? (shelfInUse || this.chronoDemo ? 1.12 : 1.28) : 1;
     g.root.scale.setScalar(magnification);
     g.root.position.set(rootX + (dressing && !shelfInUse && !this.chronoDemo ? -0.18 : 0), rootY * magnification, 0);
@@ -2410,6 +2425,9 @@ export class TitleScene {
       this.borrowedHat.rotation.set(fHeadX, f.root.rotation.y + fHeadY, fRootZ - 0.1 - Math.PI * 2 * a.flight);
       this.borrowedHat.scale.setScalar(1 - a.flight * 0.32);
     }
+    const canAct = !dressing && !this.reducedMotion && !trick && !a.stolen && !a.reading && !gustActive &&
+      !garyPokeActive && !marmotPokeActive && !this.sunPoke && !a.sunTaps && a.idle < 60 && arrival >= 3;
+    this.desk?.play?.draw(g, f, sun, this.sunFace, this.brows, canAct ? a.idle : 0, aspect);
     this.props.update(a, g, t, eclipse);
     renderer.render(this.scene, camera);
   }

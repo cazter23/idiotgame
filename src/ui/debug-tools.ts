@@ -12,6 +12,9 @@ import type { Sim } from '../sim/sim';
 import type { CareerStore } from './career-store';
 import type { Renderer } from '../render/renderer';
 import { buildLevelBookmarks, stepBookmark, type DebugBookmark } from './debug-bookmarks';
+import type { CeremonyPreviewPreset } from './promotion-ceremony';
+import type { StoryDirector } from '../cinematics/director';
+import type { CinematicFrameState } from '../cinematics/types';
 import './debug-tools.css';
 
 export type TimeScale = 0.25 | 0.5 | 1 | 2 | 4;
@@ -129,6 +132,14 @@ export interface DebugToolsOptions {
   openTune: () => void;
   clearRecords: () => void;
   career?: CareerStore;
+  previewPromotion?: (preset: CeremonyPreviewPreset, reducedMotion: boolean) => void;
+  storyDirector?: StoryDirector;
+  previewStory?: (opts: {
+    filmId: string;
+    skinOverride: GarySkinId | null;
+    reducedMotion: boolean;
+    startScene?: number;
+  }) => Promise<boolean> | boolean;
 }
 
 /** The debug drawer, telemetry bar and 2D physics/radii overlay. */
@@ -185,6 +196,7 @@ export class DebugTools {
 
   private readonly onKeyDown: (event: KeyboardEvent) => void;
   private readonly onCanvasPointerDown: (event: PointerEvent) => void;
+  private unsubscribeStory?: () => void;
 
   constructor(opts: DebugToolsOptions) {
     this.opts = opts;
@@ -473,6 +485,36 @@ export class DebugTools {
       });
     }
 
+    if (opts.previewPromotion) {
+      const promoSec = section(this.drawer, 'Promotion Ceremony', 'trophy', 'promotion', false);
+      const reducedLabel = el('label', 'debug-row', promoSec);
+      const reducedToggle = document.createElement('input');
+      reducedToggle.type = 'checkbox';
+      reducedToggle.dataset.promoReduced = 'true';
+      reducedLabel.append(reducedToggle, document.createTextNode(' Preview with reduced motion'));
+      const promoBtns = el('div', 'debug-pills debug-util-row', promoSec);
+      const presets: ReadonlyArray<[CeremonyPreviewPreset, string]> = [
+        ['blunder', 'Blunder (only)'],
+        ['wipeout', 'Wipeout + Nimbus'],
+        ['sizzle', 'Sizzle + Tether'],
+        ['mirage', 'Mirage + Chrono'],
+        ['audacity', 'Mt. Audacity Finale'],
+        ['multi', 'Multi-Promotion'],
+      ];
+      for (const [preset, label] of presets) {
+        const btn = iconButton(promoBtns, 'debug-btn', 'sparkles', label);
+        btn.dataset.previewPromotion = preset;
+        btn.addEventListener('click', () => {
+          opts.previewPromotion?.(preset, reducedToggle.checked);
+          this.status(`Previewing promotion: ${label}`);
+        });
+      }
+    }
+
+    if (opts.storyDirector && opts.previewStory) {
+      this.unsubscribeStory = this.buildStorySection(opts.storyDirector, opts.previewStory);
+    }
+
     // 5) Hotkeys Reference
     const hotkeys = section(this.drawer, 'Hotkeys Reference', 'keys', 'hotkeys', false);
     const grid = el('div', 'debug-hotkeys', hotkeys);
@@ -525,6 +567,8 @@ export class DebugTools {
   }
 
   dispose() {
+    this.unsubscribeStory?.();
+    this.unsubscribeStory = undefined;
     window.removeEventListener('keydown', this.onKeyDown);
     this.opts.getRenderer().canvas.removeEventListener('pointerdown', this.onCanvasPointerDown, true);
     this.drawer.remove();
@@ -533,6 +577,192 @@ export class DebugTools {
     this.legend.remove();
     this.overlayCanvas.remove();
     this.opts.container.classList.remove('debug-drawer-open');
+  }
+
+  private buildStorySection(
+    director: StoryDirector,
+    previewStory: NonNullable<DebugToolsOptions['previewStory']>,
+  ): () => void {
+    const films = director.registry.list();
+    const storySec = section(this.drawer, 'Story Preview', 'camera', 'story', false);
+    const filmRow = el('div', 'debug-row', storySec);
+    el('span', 'debug-label', filmRow).textContent = 'Cinematic';
+    const filmSelect = el('select', 'debug-select', filmRow);
+    filmSelect.dataset.storySelect = 'true';
+    filmSelect.setAttribute('aria-label', 'Select cinematic to preview');
+    for (const def of films) {
+      const opt = el('option', '', filmSelect);
+      opt.value = def.id;
+      opt.textContent = `${def.id} · ${def.title}`;
+    }
+
+    const skinRow = el('div', 'debug-row', storySec);
+    el('span', 'debug-label', skinRow).textContent = 'Outfit';
+    const skinSelect = el('select', 'debug-select', skinRow);
+    skinSelect.dataset.storySkin = 'true';
+    skinSelect.setAttribute('aria-label', 'Override Gary skin for preview');
+    const defaultOpt = el('option', '', skinSelect);
+    defaultOpt.value = '';
+    defaultOpt.textContent = 'Default (Equipped)';
+    for (const skin of GARY_SKINS) {
+      const opt = el('option', '', skinSelect);
+      opt.value = skin.id;
+      opt.textContent = skin.name;
+    }
+
+    const reducedLabel = el('label', 'debug-row debug-story-check', storySec);
+    const reducedToggle = document.createElement('input');
+    reducedToggle.type = 'checkbox';
+    reducedToggle.dataset.storyReduced = 'true';
+    reducedLabel.append(reducedToggle, document.createTextNode(' Preview with reduced motion'));
+
+    const actionRow = el('div', 'debug-pills debug-util-row', storySec);
+    const launchBtn = iconButton(actionRow, 'debug-btn', 'camera', 'Preview');
+    launchBtn.dataset.storyLaunch = 'true';
+    const exitBtn = iconButton(actionRow, 'debug-btn debug-btn-danger', 'trash', 'Exit');
+    exitBtn.dataset.storyExit = 'true';
+    exitBtn.disabled = true;
+
+    const readout = el('div', 'debug-status debug-story-readout', storySec);
+    readout.textContent = 'Idle · Select a cinematic';
+
+    const scrubber = el('input', 'debug-story-scrubber', storySec);
+    scrubber.type = 'range';
+    scrubber.min = '0';
+    scrubber.max = String(films[0]?.duration ?? 1);
+    scrubber.step = '0.05';
+    scrubber.value = '0';
+    scrubber.disabled = true;
+    scrubber.setAttribute('aria-label', 'Cinematic timeline scrubber');
+
+    const transportRow = el('div', 'debug-pills debug-util-row', storySec);
+    const pauseBtn = button(transportRow, 'debug-mini', 'Pause', 'Pause / resume cinematic');
+    pauseBtn.dataset.storyPause = 'true';
+    pauseBtn.disabled = true;
+    const restartBtn = button(transportRow, 'debug-mini', 'Restart', 'Restart from 0.0s');
+    restartBtn.dataset.storyRestart = 'true';
+    restartBtn.disabled = true;
+    const stepBackBtn = button(transportRow, 'debug-mini', '-1f', 'Step back 1 frame (60 Hz)');
+    stepBackBtn.dataset.storyStepBack = 'true';
+    stepBackBtn.disabled = true;
+    const stepFwdBtn = button(transportRow, 'debug-mini', '+1f', 'Step forward 1 frame (60 Hz)');
+    stepFwdBtn.dataset.storyStepFwd = 'true';
+    stepFwdBtn.disabled = true;
+
+    const speedRow = el('div', 'debug-seg debug-story-speeds', storySec);
+    const speedBtns: HTMLButtonElement[] = [];
+    for (const rate of [0.25, 0.5, 1, 2] as const) {
+      const btn = button(speedRow, 'debug-seg-btn', `${rate}×`);
+      btn.dataset.storySpeed = String(rate);
+      if (rate === 1) syncActive(btn, true);
+      btn.addEventListener('click', () => {
+        director.player.setSpeed(rate);
+        for (const other of speedBtns) syncActive(other, Number(other.dataset.storySpeed) === rate);
+      });
+      speedBtns.push(btn);
+    }
+
+    const chapterList = el('div', 'debug-bookmarks debug-story-chapters', storySec);
+    let chapterBtns: HTMLButtonElement[] = [];
+    let builtChaptersFor = '';
+
+    const rebuildChapterBtns = (filmId: string) => {
+      if (builtChaptersFor === filmId) return;
+      builtChaptersFor = filmId;
+      chapterList.replaceChildren();
+      chapterBtns = [];
+      const def = director.registry.get(filmId);
+      if (!def) return;
+      scrubber.max = String(def.duration);
+      def.chapters.forEach((ch, idx) => {
+        const b = button(chapterList, 'debug-bookmark', `${idx + 1}. ${ch.name}`, `Jump to ${ch.start}s`);
+        b.dataset.storyChapter = String(idx);
+        b.addEventListener('click', () => {
+          if (director.isFilmOpen && director.currentFilmId === def.id) {
+            director.player.goToScene(idx);
+          } else {
+            void launch(idx);
+          }
+        });
+        chapterBtns.push(b);
+      });
+    };
+
+    const launch = (startScene = 0) => {
+      const filmId = filmSelect.value;
+      if (!filmId) return;
+      const skinOverride = (skinSelect.value || null) as GarySkinId | null;
+      this.status(`Previewing cinematic: ${filmId}`);
+      return previewStory({
+        filmId,
+        skinOverride,
+        reducedMotion: reducedToggle.checked,
+        startScene,
+      });
+    };
+
+    launchBtn.addEventListener('click', () => {
+      void launch(0);
+    });
+    exitBtn.addEventListener('click', () => {
+      director.cancelAll();
+      this.status('Exited story preview');
+    });
+    pauseBtn.addEventListener('click', () => {
+      director.player.togglePause();
+    });
+    restartBtn.addEventListener('click', () => {
+      director.player.seekTime(0);
+    });
+    stepBackBtn.addEventListener('click', () => {
+      director.player.pause();
+      director.player.stepFrames(-1);
+    });
+    stepFwdBtn.addEventListener('click', () => {
+      director.player.pause();
+      director.player.stepFrames(1);
+    });
+    scrubber.addEventListener('input', () => {
+      if (!director.isFilmOpen) return;
+      director.player.seekTime(Number(scrubber.value));
+    });
+    filmSelect.addEventListener('change', () => rebuildChapterBtns(filmSelect.value));
+
+    const syncStory = (state: CinematicFrameState | null) => {
+      const active = Boolean(state && director.isFilmOpen);
+      this.drawer.classList.toggle('is-story-preview', active);
+      exitBtn.disabled = !active;
+      scrubber.disabled = !active;
+      pauseBtn.disabled = !active;
+      restartBtn.disabled = !active;
+      stepBackBtn.disabled = !active;
+      stepFwdBtn.disabled = !active;
+      if (!active || !state) {
+        readout.textContent = 'Idle · Select a cinematic';
+        pauseBtn.textContent = 'Pause';
+        chapterBtns.forEach((b) => b.classList.remove('is-here'));
+        return;
+      }
+      if (director.currentFilmId && filmSelect.value !== director.currentFilmId) {
+        filmSelect.value = director.currentFilmId;
+        rebuildChapterBtns(director.currentFilmId);
+      }
+      scrubber.max = String(state.duration);
+      scrubber.value = state.time.toFixed(2);
+      pauseBtn.textContent = state.paused ? 'Resume' : 'Pause';
+      readout.textContent =
+        `${state.time.toFixed(1)}s / ${state.duration.toFixed(1)}s · Ch ${state.chapter + 1}/${chapterBtns.length || 1} (${state.chapterDef.name})` +
+        (state.paused ? ' · PAUSED' : '');
+      chapterBtns.forEach((b, i) => b.classList.toggle('is-here', i === state.chapter));
+    };
+
+    if (films[0]) rebuildChapterBtns(films[0].id);
+    const unsub = director.subscribeState(syncStory);
+    syncStory(director.player.frameState);
+    return () => {
+      unsub();
+      this.drawer.classList.remove('is-story-preview');
+    };
   }
 
   /** Called every animation frame by main.ts: updates telemetry/overlay without DOM churn. */

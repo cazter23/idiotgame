@@ -1605,7 +1605,40 @@
   font: 900 .6em/1 var(--body);
   white-space: nowrap;
 }
+.title-wardrobe-btn { position: relative; }
 .title-wardrobe-btn .wardrobe-new-dot { position: absolute; top: 0; right: 0; }
+.title-count-pill {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  z-index: 2;
+  padding: 2px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  font: 900 9.5px/1.1 var(--body);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 1.5px 0 var(--ink);
+  pointer-events: none;
+}
+.title-career-label .title-count-pill {
+  position: static;
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-width: 1.5px;
+  box-shadow: none;
+  vertical-align: middle;
+}
+.title-count-pill.is-new {
+  background: #ff6b4a;
+  color: #fff;
+}
+.title-count-pill.is-shop {
+  background: #d8f5d0;
+  color: #1f5f2e;
+}
 .wardrobe-new-dot {
   display: inline-block;
   width: 10px;
@@ -1752,7 +1785,7 @@
   .title-view .primary { font-size: clamp(21px, 6dvh, 30px); }
   .title-view .title-wardrobe-btn { gap: 3px; }
   .title-view .title-wardrobe-btn svg { flex-shrink: 1; min-width: 0; }
-  .pause-title .title-logo { width: min(42vw, calc((94dvh - 169px) * 1.41)); }
+  .pause-title .title-logo { width: min(40vw, calc((94dvh - 209px) * 1.39)); }
   .wardrobe-entry-progress { font-size: 10px; border-width: 1px; }
 }
 @media (max-width: 610px) {
@@ -2165,4 +2198,53 @@
   .sprint-report .next-medal { padding: 2px; margin: 4px 0 0; }
   .sprint-report .new-pb { display: inline-block; margin: 2px 6px; }
   .sprint-report .verdict { font-size: 14px; margin: 2px; }
+}
+
+.title-view .case-ticket {
+  position:fixed; top:3dvh; left:59%; transform:translateX(-50%) rotate(-2deg);
+  pointer-events:auto; cursor:pointer; padding:.49em .85em;
+  font:clamp(13px,min(1.49vw,2.6dvh),24px)/1.1 var(--display);
+  background:linear-gradient(#fff7ca,#ffd477); color:var(--ink); border:2px solid; border-radius:.52em;
+  box-shadow:0 3px var(--ink),inset 0 0 0 2px #ffefb3;
+}
+.title-view .case-ticket:hover { background:#fff6d8 }
+.desk-tray {
+  position:fixed; bottom:5dvh; height:max(44px,17dvh);
+  left:47.6vw; width:51.6vw; display:grid; grid-template-columns:repeat(6,1fr);
+  pointer-events:none;
+}
+.desk-toy {
+  pointer-events:auto; touch-action:manipulation; background:none; border:none;
+  cursor:pointer; border-radius:22%; min-width:0; grid-row:1;
+}
+.desk-toy:is(:hover,:focus-visible) {
+  background:radial-gradient(ellipse at 50% 95%,#fff9b360,transparent 70%);
+  box-shadow:0 3px #ffae17;
+}
+.desk-toy:focus-visible {outline:3px solid var(--ink);outline-offset:-2px}
+.desk-caption:not(:empty) {
+  position:fixed; top:14dvh; left:70%; transform:translateX(-50%) rotate(1deg);
+  color:var(--ink); background:#fff7d8; border:2px solid; border-radius:.7em;
+  box-shadow:0 3px var(--ink); padding:.48em .96em; white-space:nowrap;
+  font:clamp(14px,3dvh,28px)/1.12 var(--display);
+}
+@media(max-aspect-ratio: 3/2){
+  .title-view .case-ticket {left:61%;font-size:max(12px,2.1vw)}
+}
+.is-arriving .title-trail { animation: desk-clearance 3s step-end }
+@keyframes desk-clearance { from {opacity:0} to {opacity:1} }
+.pause-menu.is-arriving[data-view=title] .title-view .pause-action { animation:none }
+.title-wardrobe-btn .is-new { background:#9c2d20; border-radius:.38em; rotate:-3deg }
+@media(max-height:540px),(max-width:900px) {
+  .earned-name {display:none}
+  .title-view .title-architect-btn svg {display:none}
+  .title-view .title-career-label {font-size:14px}
+}
+@media(max-height:380px) {
+  .title-view .pause-buttons {gap:8px 5px}
+  .title-view .pause-action {font-size:14px}
+  .title-view .primary {font-size:21px}
+  .title-view .title-rank-badge {padding-block:3px}
+  .title-view .title-rank-badge svg {width:1.65em}
+  .title-view .title-career-label {font-size:13px}
 }

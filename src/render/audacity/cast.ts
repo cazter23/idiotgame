@@ -3,7 +3,8 @@ import { Studio, rect, ellipse, line, ivory, navy, light, brass, label, glow } f
 import type { AudacityRun } from '../../sim/audacity';
 import { toonRamp } from '../materials';
 
-export function auditor(studio: Studio, stamp: THREE.Group) {
+/** The close-up rig supplies articulated eyes and props over the same sculpt. */
+export function buildAuditorBody(studio: Studio, paintedFace = true) {
   const coat = 0x22365b,
     ink = 0x171933;
   const wings = [-1, 1].map((s) => {
@@ -55,7 +56,7 @@ export function auditor(studio: Studio, stamp: THREE.Group) {
   face.solid(-2, -19, 0.32, 63, 24, 1.07, ink, 0.11, 'orb');
   face.solid(-6, -23, 0.65, 44, 12, 0.43, 0x454569, 0.18, 'orb');
   face.solid(2, -39, 0, 52, 16, 0.72, 0xffc046, 0.19, 'ring');
-  face.panel(
+  if (paintedFace) face.panel(
     'spectacles',
     0,
     5,
@@ -78,6 +79,11 @@ export function auditor(studio: Studio, stamp: THREE.Group) {
     4,
   );
   face.flush();
+  return { head, wings };
+}
+
+export function auditor(studio: Studio, stamp: THREE.Group) {
+  const { head, wings } = buildAuditorBody(studio);
   const board = studio.panel(
     'board',
     -43,
@@ -221,6 +227,14 @@ function inked(geo: THREE.BufferGeometry, mat: THREE.Material, sx: number, sy: n
 }
 
 export interface NervousSunRig {
+  joints: {
+    outerRays: THREE.Group; innerRays: THREE.Group; body: THREE.Group;
+    happyEyes: THREE.Group; openEyes: THREE.Group; nervousMouth: THREE.Group;
+    panicMouth: THREE.Group; happyMouth: THREE.Group; sweat: THREE.Group;
+    brows: THREE.Mesh[]; blushMat: THREE.MeshBasicMaterial;
+    pupils: { group: THREE.Group; white: THREE.Group; baseX: number }[];
+    handL: THREE.Group; handR: THREE.Group;
+  };
   update: (
     sun: Pick<AudacityRun['sun'], 'mode' | 'porchPhase' | 'x' | 'y' | 'pinKind' | 'cloudIntegrity' | 'boopCount' | 'frozen'>,
     garyX: number,
@@ -430,6 +444,8 @@ export function buildNervousSunHero(studio: Studio, root: THREE.Group, cloud: TH
   void cloud;
 
   return {
+    joints: { outerRays, innerRays, body, happyEyes, openEyes, nervousMouth, panicMouth,
+      happyMouth, sweat, brows, blushMat, pupils, handL, handR },
     update(s, garyX, garyY, t, reducedMotion) {
       const mT = reducedMotion ? 0 : t;
       const isPorch = s.mode === 'porch';

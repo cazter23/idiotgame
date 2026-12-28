@@ -16,7 +16,7 @@ export const cues = [
   [34.4, 'paper'], [35.1, 'thud'], [35.4, 'paper'], [39, 'stamp'], [41.2, 'thud'],
   [43, 'chime'], [53.7, 'notice'], [56, 'sweat'], [57, 'breeze'], [59, 'paper'], [59.5, 'thud'], [61, 'thud'],
 ] as const;
-export type CutsceneCue = typeof cues[number][1];
+export type CutsceneCue = typeof cues[number][1] | import('./audio/story-audio').StorySound;
 
 export class EndingTimeline {
   time = 0;

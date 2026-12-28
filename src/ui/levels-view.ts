@@ -14,6 +14,7 @@ import {
 } from '../sim/progression';
 import type { Modifiers } from '../sim/sim';
 import { modeIcon, mountainPoster, sprintRuleIcon } from './art';
+import { createNewBadge } from './unlock-indicators';
 import { challenges } from './challenges';
 import { challengeTierSummary } from './challenges-view';
 import {
@@ -38,6 +39,7 @@ interface LevelCardUi {
   best: HTMLElement;
   sprintMedals: HTMLElement;
   lockStamp: HTMLElement;
+  newBadge: HTMLElement;
 }
 
 export interface LevelsViewHooks {
@@ -52,6 +54,8 @@ export interface LevelsViewHooks {
   isLevelUnlocked?: (levelId: string) => boolean;
   isPowerUnlocked?: (power: PowerKind) => boolean;
   isSprintUnlocked?: (levelId: string) => boolean;
+  isLevelNew?: (levelId: string) => boolean;
+  isPowerNew?: (power: PowerKind) => boolean;
   sanitizeLoadout?: (loadout?: readonly PowerKind[] | null, fallbackLevelId?: string) => readonly PowerKind[];
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onOpenChallenges: () => void;
@@ -129,7 +133,7 @@ export class LevelsView {
   private readonly sprintHint: HTMLElement;
   private readonly rankStrip: HTMLElement;
   private readonly officialButtons = new Map<boolean, HTMLButtonElement>();
-  private readonly loadoutButtons = new Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement }>();
+  private readonly loadoutButtons = new Map<SpotPowerKind, { button: HTMLButtonElement; badge: HTMLElement; newBadge: HTMLElement }>();
   private readonly sprintOpts: HTMLElement;
   private readonly map: HTMLElement;
   private readonly kit: HTMLButtonElement;
@@ -242,8 +246,11 @@ export class LevelsView {
       const text = el('span', 'loadout-chip-text', button);
       el('b', '', text).textContent = meta.label;
       const badge = el('small', 'loadout-slot-badge', text);
+      const newBadge = createNewBadge('NEW', 'hr-new-badge is-power-chip');
+      newBadge.hidden = true;
+      button.appendChild(newBadge);
       button.addEventListener('click', () => this.toggleLoadoutSpot(kind));
-      this.loadoutButtons.set(kind, { button, badge });
+      this.loadoutButtons.set(kind, { button, badge, newBadge });
     }
 
     this.map = el('div', 'expedition-map', view);
@@ -270,6 +277,9 @@ export class LevelsView {
       posterFrame.innerHTML = mountainPoster(entry);
       const lockStamp = el('span', 'level-lock-stamp', posterFrame);
       lockStamp.hidden = true;
+      const newBadge = createNewBadge('NEW', 'hr-new-badge is-level-ribbon');
+      newBadge.hidden = true;
+      posterFrame.appendChild(newBadge);
 
       const head = el('div', 'level-card-head', card);
       el('span', 'trail-number', head).textContent = String(index + 1).padStart(2, '0');
@@ -307,7 +317,7 @@ export class LevelsView {
       const sprintMedals = el('div', 'level-medal-ladder', foot);
       sprintMedals.hidden = true;
 
-      this.levelCards.set(entry.id, { card, best, sprintMedals, lockStamp });
+      this.levelCards.set(entry.id, { card, best, sprintMedals, lockStamp, newBadge });
     });
 
     const levelModBar = el('div', 'level-modifiers', details);
@@ -401,6 +411,14 @@ export class LevelsView {
     return this.hooks.isSprintUnlocked ? this.hooks.isSprintUnlocked(levelId) : true;
   }
 
+  private isLevelNew(levelId: string): boolean {
+    return this.hooks.isLevelNew ? this.hooks.isLevelNew(levelId) : false;
+  }
+
+  private isPowerNew(power: PowerKind): boolean {
+    return this.hooks.isPowerNew ? this.hooks.isPowerNew(power) : false;
+  }
+
   /** Re-clamp selected mountain & mode to current progression unlocks (e.g. after Career reset). */
   clampSelectionToProgression() {
     if (!this.isLevelUnlocked(this.selectedLevelId)) {
@@ -479,10 +497,16 @@ export class LevelsView {
     if (this.loadoutButtons.size === 0) return;
     const kit = this.getLoadout();
     const spots = loadoutSpotPowers(kit).map((m) => m.kind);
+    const hasNewPower = ALL_SPOT_POWERS.some((kind) => this.isPowerUnlocked(kind) && this.isPowerNew(kind));
     this.kit.innerHTML = this.loadout.hidden
-      ? `Powers ${kit.map(kind => getPowerMeta(kind).icon()).join('')}`
+      ? `Powers ${kit.map(kind => getPowerMeta(kind).icon()).join('')}${hasNewPower ? '<span class="hr-new-badge is-kit-dot" aria-label="New power unlocked">NEW</span>' : ''}`
       : 'Back to map';
-    this.kit.setAttribute('aria-label', this.loadout.hidden ? `Change powers: ${kit.map(k => getPowerMeta(k).label).join(', ')}` : 'Back to map');
+    this.kit.setAttribute(
+      'aria-label',
+      this.loadout.hidden
+        ? `Change powers: ${kit.map(k => getPowerMeta(k).label).join(', ')}${hasNewPower ? ', new power available' : ''}`
+        : 'Back to map',
+    );
     this.hint.textContent = this.pendingSwapSlot === null
       ? 'Select a slot to swap powers.'
       : `Pick a replacement for ${getPowerMeta(spots[this.pendingSwapSlot]).label}.`;
@@ -491,9 +515,12 @@ export class LevelsView {
       if (this.hooks.isTouch) return `Slot ${slot + 1}`;
       return `${slotMousePrefix(slot, s.swapMousePowers)}${slotKeyHint(slot, s.keybinds)}`;
     };
-    for (const [kind, { button, badge }] of this.loadoutButtons) {
+    for (const [kind, { button, badge, newBadge }] of this.loadoutButtons) {
       const meta = getPowerMeta(kind);
       const unlocked = this.isPowerUnlocked(kind);
+      const isNew = unlocked && this.isPowerNew(kind);
+      newBadge.hidden = !isNew;
+      button.classList.toggle('is-new-unlock', isNew);
       const gate = POWER_UNLOCK_BY_LEVEL[kind];
       button.dataset.note = unlocked
         ? `${meta.actionLabel} · ${meta.costLabel()} Faith`
@@ -668,6 +695,9 @@ export class LevelsView {
       if (!ui) continue;
       const isSelected = entry.id === this.selectedLevelId;
       const unlocked = this.isLevelUnlocked(entry.id);
+      const isNew = unlocked && this.isLevelNew(entry.id);
+      ui.newBadge.hidden = !isNew;
+      ui.card.classList.toggle('is-new-unlock', isNew);
       let completed = false;
       ui.card.classList.toggle('is-locked', !unlocked);
       if (!unlocked) {
@@ -700,6 +730,7 @@ export class LevelsView {
       ui.card.hidden = !isSelected;
       const dot = this.markers.get(entry.id)!;
       dot.classList.toggle('is-locked', !unlocked);
+      dot.classList.toggle('is-new-unlock', isNew);
       dot.classList.toggle('is-completed', completed);
       dot.classList.toggle('is-selected', isSelected);
       dot.setAttribute('aria-checked', String(isSelected));

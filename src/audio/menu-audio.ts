@@ -25,7 +25,9 @@ export class MenuAudio {
     if (this.output) this.output.gain.value = volume;
   }
 
-  play(cue: 'paper' | 'start' | 'stamp') {
+  private lastToy = -Infinity;
+
+  play(cue: 'paper' | 'start' | 'stamp' | 'bee' | 'snow' | 'land' | 'lava' | 'chime') {
     if (!this.volume) return;
     const ctx = this.sharedContext.ensure();
     const dest = this.sharedContext.output;
@@ -46,7 +48,34 @@ export class MenuAudio {
         return;
       }
 
-      if (cue === 'start') {
+      if (cue !== 'start' && cue !== 'stamp' && cue !== 'paper') {
+        if (at - this.lastToy < 240) return;
+        this.lastToy = at;
+        const tone = (delay: number, freq: number, end: number, duration: number, volume: number, type: OscillatorType = 'sine') => {
+          const osc = ctx.createOscillator(), gain = ctx.createGain(), start = ctx.currentTime + delay;
+          osc.type = type;
+          osc.frequency.setValueAtTime(freq,start);
+          osc.frequency.exponentialRampToValueAtTime(end,start+duration);
+          gain.gain.setValueAtTime(0,start);
+          gain.gain.linearRampToValueAtTime(volume,start+.012);
+          gain.gain.exponentialRampToValueAtTime(.0001,start+duration);
+          osc.connect(gain).connect(this.output!);
+          osc.start(start);
+          osc.stop(start+duration);
+        };
+        if (cue === 'bee') {
+          tone(0,1670,1340,.13,.066);
+          tone(.087,1690,1510,.112,.054);
+          tone(.23,191,354,.73,.036,'sawtooth');
+          tone(.78,348,157,.64,.024,'sawtooth');
+        } else if (cue === 'snow') {
+          for(let i=0;i<15;i++) tone(i*.03,2300+800*Math.sin(i),1600,.087,.024,'triangle');
+        } else if (cue === 'lava') {
+          for(let i=0;i<5;i++) tone(i*.187,156+34*i,536+i*62,.172,.078);
+        } else if (cue === 'chime') {
+          for (const f of [938,1877,2809]) tone(0,f,f+.8,1.29,.043);
+        } else tone(0,385,108,.23,.114,'triangle');
+      } else if (cue === 'start') {
         const buf = this.loader.get('menuStart') ?? (await this.loader.load('menuStart'));
         if (!this.canPlay(ctx, at)) return;
         this.trigger(ctx, buf, MENU.startGain, 1, ctx.currentTime);

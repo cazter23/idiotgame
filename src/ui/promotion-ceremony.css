@@ -1,0 +1,1058 @@
+/* Heaven HR — Divine Promotion & Mountain Unlock Ceremony */
+
+.promo-ceremony {
+  --promo-ink: #151930;
+  --promo-manila: #f2d599;
+  --promo-manila-dark: #dfb365;
+  --promo-paper: #fff8e8;
+  --promo-red: #d6362b;
+  --promo-gold: #ffd84d;
+  --promo-accent: #ffd84d;
+  --promo-glow: rgba(255, 216, 77, 0.55);
+  --promo-bg-tint: rgba(24, 30, 56, 0.42);
+  position: fixed;
+  inset: 0;
+  z-index: 90;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  padding: max(14px, env(safe-area-inset-top)) max(14px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(14px, env(safe-area-inset-left));
+  font-family: var(--body, 'Nunito', system-ui, sans-serif);
+  color: var(--promo-ink);
+  user-select: none;
+  outline: none;
+}
+
+/* Backdrop, heavenly light shafts & cloud curtains */
+.promo-backdrop {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 24%, rgba(255, 232, 150, 0.2), rgba(10, 14, 34, 0.93) 72%);
+  background-color: rgba(10, 14, 34, 0.9);
+  opacity: 0;
+  transition: opacity 320ms ease, background-color 600ms ease;
+  pointer-events: none;
+}
+.promo-ceremony.did-intro .promo-backdrop {
+  opacity: 1;
+}
+.promo-ceremony.is-variant-audacity .promo-backdrop {
+  background:
+    radial-gradient(circle at 50% 34%, rgba(255, 216, 77, 0.24), rgba(12, 14, 42, 0.96) 68%);
+  background-color: rgba(12, 14, 42, 0.96);
+}
+
+.promo-god-rays {
+  position: absolute;
+  left: 50%;
+  top: -32%;
+  width: min(1400px, 180vw);
+  height: min(1400px, 180vw);
+  transform: translateX(-50%) scale(0.85);
+  background: repeating-conic-gradient(
+    from -6deg at 50% 30%,
+    rgba(255, 230, 128, 0.24) 0deg 10deg,
+    transparent 10deg 26deg
+  );
+  filter: blur(2px);
+  opacity: 0;
+  transition: opacity 650ms ease, transform 900ms cubic-bezier(0.22, 1, 0.36, 1);
+  animation: promo-rays-spin 34s linear infinite;
+}
+.promo-ceremony.did-intro .promo-god-rays {
+  opacity: 1;
+  transform: translateX(-50%) scale(1);
+}
+
+@keyframes promo-rays-spin {
+  from { transform: translateX(-50%) rotate(0deg); }
+  to { transform: translateX(-50%) rotate(360deg); }
+}
+
+.promo-cloud {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 58vw;
+  background:
+    radial-gradient(circle at 28% 22%, #ffffff 0%, #f4f8ff 34%, transparent 35%),
+    radial-gradient(circle at 65% 44%, #ffffff 0%, #eaf2ff 38%, transparent 39%),
+    radial-gradient(circle at 35% 74%, #fffdf5 0%, #eef4ff 40%, transparent 41%),
+    radial-gradient(circle at 75% 88%, #ffffff 0%, #eaf1fc 36%, transparent 37%),
+    linear-gradient(90deg, rgba(255, 253, 245, 0.94), rgba(235, 244, 255, 0.6));
+  opacity: 0.95;
+  transition: transform 900ms cubic-bezier(0.22, 1, 0.36, 1), opacity 800ms ease;
+}
+.promo-cloud-left { left: -6vw; transform: translateX(0); }
+.promo-cloud-right { right: -6vw; transform: translateX(0) scaleX(-1); }
+.promo-ceremony.did-intro .promo-cloud-left { transform: translateX(-92%); opacity: 0.25; }
+.promo-ceremony.did-intro .promo-cloud-right { transform: translateX(92%) scaleX(-1); opacity: 0.25; }
+
+.promo-impact-flash {
+  position: absolute;
+  inset: 0;
+  background: radial-gradient(circle at 50% 48%, rgba(255, 250, 214, 0.85), rgba(255, 216, 77, 0.2) 55%, transparent 80%);
+  opacity: 0;
+  pointer-events: none;
+}
+.promo-ceremony.is-impact-flash .promo-impact-flash {
+  animation: promo-flash 150ms ease-out forwards;
+}
+@keyframes promo-flash {
+  0% { opacity: 0.78; }
+  100% { opacity: 0; }
+}
+
+.promo-ceremony.is-shake .promo-stage-shell {
+  animation: promo-shake 240ms cubic-bezier(0.36, 0.07, 0.19, 0.97);
+}
+@keyframes promo-shake {
+  0%, 100% { transform: translate3d(0, 0, 0); }
+  18% { transform: translate3d(-7px, 5px, 0) rotate(-0.6deg); }
+  38% { transform: translate3d(8px, -4px, 0) rotate(0.6deg); }
+  62% { transform: translate3d(-4px, -3px, 0); }
+  82% { transform: translate3d(3px, 2px, 0); }
+}
+
+/* Top bar */
+.promo-topbar {
+  position: fixed;
+  top: max(12px, env(safe-area-inset-top));
+  left: max(14px, env(safe-area-inset-left));
+  right: max(14px, env(safe-area-inset-right));
+  z-index: 95;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  pointer-events: none;
+}
+.promo-preview-badge {
+  pointer-events: auto;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 2.5px solid var(--promo-ink);
+  background: #ffd84d;
+  color: var(--promo-ink);
+  font: 900 10px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.1em;
+  box-shadow: 0 3px 0 var(--promo-ink);
+}
+.promo-skip-btn {
+  pointer-events: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 14px;
+  border: 2.5px solid var(--promo-ink);
+  border-radius: 999px;
+  background: rgba(255, 248, 232, 0.94);
+  color: var(--promo-ink);
+  font: 800 12px/1 var(--body, 'Nunito', sans-serif);
+  cursor: pointer;
+  box-shadow: 0 3px 0 var(--promo-ink);
+  transition: transform 120ms ease, background 120ms ease;
+}
+.promo-skip-btn:hover { background: #fffdf6; transform: translateY(-1px); }
+.promo-skip-btn:active { transform: translateY(2px); box-shadow: 0 1px 0 var(--promo-ink); }
+.promo-skip-btn[hidden] { display: none !important; }
+.promo-skip-btn kbd {
+  padding: 2px 5px;
+  border-radius: 4px;
+  background: #e6d5b2;
+  border: 1px solid #b59867;
+  font: 800 10px/1 var(--body, 'Nunito', sans-serif);
+}
+
+/* Main centered shell */
+.promo-stage-shell {
+  position: relative;
+  z-index: 2;
+  width: min(1120px, 100%);
+  max-height: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 14px;
+  overflow: hidden;
+  padding: 36px 12px 14px;
+  box-sizing: border-box;
+}
+.promo-ceremony.is-reward-ready .promo-stage-shell {
+  overflow-y: auto;
+  overflow-x: hidden;
+}
+
+.promo-stage-grid {
+  position: relative;
+  width: 100%;
+  min-height: min(490px, 68dvh);
+  display: grid;
+  place-items: center;
+}
+
+/* All acts sit layered during animation, then fan out neatly in rewardReady */
+.promo-act {
+  grid-area: 1 / 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 380ms ease, transform 520ms cubic-bezier(0.22, 1.24, 0.36, 1);
+}
+
+/* Shared typography */
+.promo-eyebrow {
+  padding: 5px 14px;
+  border-radius: 999px;
+  border: 2.5px solid var(--promo-ink);
+  background: var(--promo-gold);
+  color: var(--promo-ink);
+  font: 900 11px/1.1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.14em;
+  box-shadow: 0 3px 0 var(--promo-ink);
+  margin-bottom: 6px;
+}
+.promo-eyebrow.is-cyan { background: #7ce8ff; }
+.promo-eyebrow.is-gold { background: linear-gradient(180deg, #fff099, #ffc532); }
+
+.promo-case-pill {
+  font: 900 12px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.16em;
+  color: #fff3c4;
+  text-shadow: 0 2px 0 var(--promo-ink);
+  margin-bottom: 8px;
+}
+
+/* ===== ACT I — Personnel Folder + Stamp ===== */
+.promo-act-folder {
+  z-index: 4;
+  position: relative;
+}
+.promo-ceremony.did-promo .promo-act-folder {
+  opacity: 1;
+}
+.promo-ceremony[data-stage='mountainReveal'] .promo-act-folder,
+.promo-ceremony[data-stage='equipmentArrival'] .promo-act-folder,
+.promo-ceremony[data-stage='equipmentReveal'] .promo-act-folder {
+  opacity: 0;
+  transform: translateY(-28px) scale(0.86) rotate(-4deg);
+}
+
+.promo-folder-card {
+  position: relative;
+  width: min(370px, 88vw);
+  padding: 20px 22px 22px;
+  border-radius: 14px;
+  border: 4px solid var(--promo-ink);
+  background: linear-gradient(180deg, #f6dfa8 0%, #e6be72 100%);
+  box-shadow: 0 10px 0 #8a5c24, 0 22px 44px rgba(0, 0, 0, 0.55);
+  transform: translateY(-120vh) rotate(-11deg) scale(0.88);
+  transition: transform 560ms cubic-bezier(0.22, 1.32, 0.36, 1);
+}
+.promo-ceremony.did-promo .promo-folder-card {
+  transform: translateY(0) rotate(-1.5deg) scale(1);
+}
+
+.promo-folder-tab {
+  position: absolute;
+  left: 16px;
+  top: -22px;
+  padding: 5px 14px 6px;
+  border-radius: 10px 10px 0 0;
+  border: 3.5px solid var(--promo-ink);
+  border-bottom: none;
+  background: #f6dfa8;
+  color: #6b3f16;
+  font: 900 10px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.12em;
+}
+.promo-paper-clip {
+  position: absolute;
+  right: 22px;
+  top: -16px;
+  width: 16px;
+  height: 44px;
+  border: 4px solid #7f8a98;
+  border-radius: 10px;
+  transform: rotate(9deg);
+  pointer-events: none;
+}
+.promo-crest-svg { width: 150px; height: 36px; margin: 0 auto 2px; display: block; }
+.promo-dept {
+  font: 900 28px/1 var(--display, 'Lilita', system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  color: var(--promo-ink);
+}
+.promo-subdept {
+  font: 800 11px/1.2 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #6e451e;
+  margin-bottom: 12px;
+}
+.promo-file-rows {
+  display: grid;
+  gap: 5px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  background: var(--promo-paper);
+  border: 2.5px solid #c9a870;
+  text-align: left;
+  font-size: 13px;
+}
+.promo-file-rows > div {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  border-bottom: 1px dashed #dfc99b;
+  padding-bottom: 3px;
+}
+.promo-file-rows > div:last-child { border-bottom: none; padding-bottom: 0; }
+.promo-file-rows span { color: #7a5832; font-weight: 700; }
+.promo-file-rows b { color: var(--promo-ink); font-weight: 900; }
+.promo-bonus-val { color: #b85d00 !important; }
+
+.promo-stamp-wrap {
+  position: relative;
+  margin: 14px auto 10px;
+  min-height: 54px;
+  display: grid;
+  place-items: center;
+}
+.promo-stamp-mark {
+  display: inline-block;
+  padding: 6px 20px;
+  border: 5px solid var(--promo-red);
+  border-radius: 8px;
+  color: var(--promo-red);
+  background: rgba(255, 248, 232, 0.72);
+  font: 900 32px/1 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.1em;
+  transform: rotate(-7deg) scale(2.4);
+  opacity: 0;
+  transition: transform 150ms cubic-bezier(0.2, 1.5, 0.4, 1), opacity 80ms ease;
+  box-shadow: inset 0 0 0 2px rgba(214, 54, 43, 0.25);
+}
+.promo-ceremony.did-stamp .promo-stamp-mark {
+  transform: rotate(-7deg) scale(1);
+  opacity: 1;
+}
+
+.promo-stamp-tool {
+  position: absolute;
+  left: 50%;
+  top: 40%;
+  width: 128px;
+  transform: translate(-50%, -180%) rotate(-12deg) scale(1.1);
+  opacity: 0;
+  pointer-events: none;
+  z-index: 6;
+}
+.promo-ceremony.did-promo .promo-stamp-tool {
+  animation: promo-stamp-slam 740ms cubic-bezier(0.28, 0.05, 0.25, 1) 180ms forwards;
+}
+@keyframes promo-stamp-slam {
+  0% { opacity: 0; transform: translate(-50%, -160%) rotate(-18deg) scale(1.15); }
+  36% { opacity: 1; transform: translate(-50%, -195%) rotate(-24deg) scale(1.25); }
+  54% { opacity: 1; transform: translate(-50%, -26%) rotate(-6deg) scale(0.95); }
+  68% { opacity: 1; transform: translate(-50%, -32%) rotate(-7deg) scale(1.02); }
+  100% { opacity: 0; transform: translate(-50%, -170%) rotate(12deg) scale(0.9); }
+}
+
+.promo-rank-title {
+  font: 900 22px/1.1 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.04em;
+  color: var(--promo-ink);
+  opacity: 0;
+  transform: translateY(10px) scale(0.92);
+  transition: opacity 280ms ease 180ms, transform 340ms cubic-bezier(0.2, 1.4, 0.4, 1) 180ms;
+}
+.promo-ceremony.did-stamp .promo-rank-title { opacity: 1; transform: translateY(0) scale(1); }
+.promo-rank-remark {
+  margin: 6px 0 0;
+  font: 700 13px/1.3 var(--body, 'Nunito', sans-serif);
+  color: #5b3818;
+  opacity: 0;
+  transition: opacity 320ms ease 240ms;
+}
+.promo-ceremony.did-stamp .promo-rank-remark { opacity: 1; }
+.promo-sprint-note {
+  display: inline-block;
+  margin-top: 8px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--promo-ink);
+  background: #ff9c5a;
+  color: var(--promo-ink);
+  font: 800 11px/1 var(--body, 'Nunito', sans-serif);
+}
+
+/* ===== Particles ===== */
+.promo-particles,
+.promo-stamp-burst {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 0;
+  height: 0;
+  pointer-events: none;
+  z-index: 8;
+}
+.promo-particle {
+  position: absolute;
+  left: -13px;
+  top: -13px;
+  width: 26px;
+  height: 26px;
+  opacity: 0;
+  transform: translate(0, 0) rotate(0deg) scale(0.2);
+}
+.promo-particle svg { width: 100%; height: 100%; display: block; }
+.promo-ceremony.did-stamp .promo-stamp-burst .promo-particle {
+  animation: promo-burst 760ms cubic-bezier(0.16, 1, 0.3, 1) var(--pd) forwards;
+}
+.promo-ceremony.did-mountain-color .promo-particles .promo-particle {
+  animation: promo-burst 960ms cubic-bezier(0.16, 1, 0.3, 1) var(--pd) forwards;
+}
+@keyframes promo-burst {
+  0% { opacity: 1; transform: translate(0, 0) rotate(0deg) scale(0.25); }
+  55% { opacity: 1; }
+  100% { opacity: 0; transform: translate(var(--px), var(--py)) rotate(var(--pr)) scale(var(--ps)); }
+}
+
+/* ===== ACT II — Mountain Unlock Poster ===== */
+.promo-act-mountain {
+  z-index: 3;
+}
+.promo-ceremony.did-folder-open .promo-act-mountain {
+  opacity: 1;
+}
+.promo-ceremony.is-variant-standard[data-stage='equipmentArrival'] .promo-act-mountain,
+.promo-ceremony.is-variant-standard[data-stage='equipmentReveal'] .promo-act-mountain {
+  opacity: 0.16;
+  transform: translateX(-28%) scale(0.76) rotate(-5deg);
+}
+
+.promo-poster-stage {
+  position: relative;
+  display: grid;
+  place-items: center;
+  margin: 4px 0 10px;
+}
+.promo-poster-card {
+  position: relative;
+  width: min(500px, 88vw);
+  aspect-ratio: 16 / 9;
+  border-radius: 16px;
+  border: 5px solid var(--promo-ink);
+  background: #232a42;
+  overflow: hidden;
+  box-shadow: 0 10px 0 var(--promo-ink), 0 0 42px var(--promo-glow);
+  transform: translateY(80px) scale(0.66) rotate(-4deg);
+  transition: transform 600ms cubic-bezier(0.2, 1.32, 0.36, 1), box-shadow 500ms ease;
+}
+.promo-ceremony.did-folder-open .promo-poster-card {
+  transform: translateY(0) scale(1) rotate(0deg);
+}
+.promo-ceremony.is-variant-mountain-only .promo-poster-card {
+  width: min(540px, 90vw);
+}
+.promo-poster-art {
+  width: 100%;
+  height: 100%;
+  filter: grayscale(1) brightness(0.72) contrast(1.06);
+  transform: scale(1.06);
+  transition: filter 620ms ease, transform 700ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.promo-poster-art svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: cover;
+}
+.promo-ceremony.did-mountain-color .promo-poster-art {
+  filter: grayscale(0) brightness(1) contrast(1);
+  transform: scale(1);
+}
+.promo-poster-frost {
+  position: absolute;
+  inset: 0;
+  background: rgba(16, 22, 42, 0.36);
+  transition: opacity 420ms ease;
+}
+.promo-ceremony.did-mountain-color .promo-poster-frost { opacity: 0; }
+
+/* Golden Padlock(s) */
+.promo-lock-row {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+}
+.promo-lock-unit {
+  width: 104px;
+  transition: transform 420ms cubic-bezier(0.2, 1.4, 0.4, 1), opacity 320ms ease;
+}
+.promo-lock-row.is-triple .promo-lock-unit {
+  width: 78px;
+}
+.promo-lock-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 6px 8px rgba(0, 0, 0, 0.5)); }
+.promo-lock-shackle {
+  transform-box: fill-box;
+  transform-origin: 78% 100%;
+  transition: transform 240ms cubic-bezier(0.2, 1.6, 0.4, 1);
+}
+.promo-ceremony.did-lock-shake .promo-lock-unit:not(.is-unlocked) {
+  animation: promo-lock-rattle 180ms ease-in-out infinite;
+}
+@keyframes promo-lock-rattle {
+  0%, 100% { transform: rotate(-6deg) scale(1.04); }
+  50% { transform: rotate(6deg) scale(1.08); }
+}
+.promo-lock-unit.is-unlocked .promo-lock-shackle {
+  transform: translateY(-22px) rotate(32deg);
+}
+.promo-lock-unit.is-unlocked {
+  transform: translateY(34px) scale(0.35) rotate(22deg);
+  opacity: 0;
+}
+
+.promo-mountain-name {
+  margin: 0;
+  font: 900 clamp(26px, 4.4vw, 40px) / 1 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.04em;
+  color: #fff8de;
+  text-shadow: 0 4px 0 var(--promo-ink), 0 0 22px var(--promo-glow);
+  transform: scale(0.75);
+  opacity: 0;
+  transition: transform 420ms cubic-bezier(0.2, 1.48, 0.4, 1), opacity 260ms ease;
+}
+.promo-ceremony.did-mountain-color .promo-mountain-name {
+  transform: scale(1);
+  opacity: 1;
+}
+.promo-mountain-tagline {
+  margin: 5px 0 0;
+  font: 800 15px/1.25 var(--body, 'Nunito', sans-serif);
+  color: #ffe9a8;
+  text-shadow: 0 2px 0 var(--promo-ink);
+  opacity: 0;
+  transition: opacity 320ms ease 140ms;
+}
+.promo-ceremony.did-mountain-color .promo-mountain-tagline { opacity: 1; }
+
+/* ===== ACT III — Celestial Equipment Crate + Gary Demo ===== */
+.promo-act-equipment {
+  z-index: 5;
+  width: min(500px, 94vw);
+  position: relative;
+}
+.promo-ceremony.did-crate-drop .promo-act-equipment { opacity: 1; }
+
+.promo-delivery-beam {
+  position: fixed;
+  left: 50%;
+  top: 0;
+  width: min(520px, 92vw);
+  height: 100vh;
+  transform: translateX(-50%) scaleX(0);
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    rgba(255, 224, 102, 0.16) 24%,
+    rgba(255, 236, 148, 0.44) 50%,
+    rgba(255, 224, 102, 0.16) 76%,
+    transparent 100%
+  );
+  -webkit-mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 92%);
+  mask-image: linear-gradient(180deg, #000 0%, #000 45%, transparent 92%);
+  pointer-events: none;
+  z-index: -1;
+  transition: transform 320ms cubic-bezier(0.22, 1, 0.36, 1), opacity 380ms ease;
+}
+.promo-ceremony.did-crate-drop .promo-delivery-beam { transform: translateX(-50%) scaleX(1); }
+.promo-ceremony.is-reward-ready .promo-delivery-beam { opacity: 0; }
+
+.promo-crate-stage {
+  position: relative;
+  width: 240px;
+  height: 205px;
+  display: grid;
+  place-items: center;
+  margin-bottom: 6px;
+}
+.promo-crate {
+  position: relative;
+  width: 215px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  transform: translateY(-110vh);
+  transition: transform 360ms cubic-bezier(0.55, 0.04, 0.9, 0.55), opacity 320ms ease;
+}
+.promo-ceremony.did-crate-drop .promo-crate {
+  transform: translateY(0);
+}
+.promo-ceremony.did-crate-land .promo-crate {
+  animation: promo-crate-bounce 420ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+@keyframes promo-crate-bounce {
+  0% { transform: scale(1.2, 0.72) translateY(18px); }
+  45% { transform: scale(0.92, 1.12) translateY(-14px); }
+  75% { transform: scale(1.04, 0.96) translateY(3px); }
+  100% { transform: scale(1, 1) translateY(0); }
+}
+.promo-ceremony.did-crate-charge .promo-crate:not(.did-crate-open) {
+  animation: promo-crate-rattle 120ms ease-in-out infinite;
+}
+@keyframes promo-crate-rattle {
+  0%, 100% { transform: translate(-3px, 0) rotate(-1.5deg); }
+  50% { transform: translate(3px, -2px) rotate(1.5deg); }
+}
+.promo-crate-seam-glow {
+  position: absolute;
+  left: 10%;
+  right: 10%;
+  top: 34px;
+  height: 16px;
+  border-radius: 50%;
+  background: radial-gradient(circle, #fff8b8 0%, #ffd84d 45%, transparent 78%);
+  opacity: 0;
+  filter: blur(5px);
+  transition: opacity 260ms ease;
+  z-index: 2;
+}
+.promo-ceremony.did-crate-charge .promo-crate-seam-glow { opacity: 1; }
+.promo-crate-lid {
+  width: 100%;
+  margin-bottom: -10px;
+  position: relative;
+  z-index: 3;
+  transition: transform 420ms cubic-bezier(0.2, 1.4, 0.4, 1), opacity 340ms ease 140ms;
+}
+.promo-crate-body { width: 100%; position: relative; z-index: 1; }
+.promo-ceremony.did-crate-open .promo-crate-lid {
+  transform: translate(62px, -180px) rotate(36deg) scale(0.7);
+  opacity: 0;
+}
+.promo-ceremony.did-crate-open .promo-crate {
+  animation: none;
+  opacity: 0.2;
+  transform: scale(0.84) translateY(24px);
+}
+
+.promo-power-burst {
+  position: absolute;
+  width: 210px;
+  height: 210px;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.85), var(--promo-glow) 45%, transparent 72%);
+  transform: scale(0);
+  opacity: 0;
+  pointer-events: none;
+}
+.promo-ceremony.did-crate-open .promo-power-burst {
+  animation: promo-burst-pop 650ms ease-out forwards;
+}
+@keyframes promo-burst-pop {
+  0% { transform: scale(0.2); opacity: 1; }
+  65% { transform: scale(1.3); opacity: 0.8; }
+  100% { transform: scale(1.65); opacity: 0; }
+}
+
+.promo-power-emblem {
+  position: absolute;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  opacity: 0;
+  transform: translateY(42px) scale(0.35);
+  transition: transform 520ms cubic-bezier(0.2, 1.45, 0.35, 1), opacity 260ms ease;
+}
+.promo-ceremony.did-crate-open .promo-power-emblem {
+  opacity: 1;
+  transform: translateY(-6px) scale(1);
+}
+.promo-power-badge {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--promo-ink);
+  background: var(--p-accent, #7ce8ff);
+  color: var(--promo-ink);
+  font: 900 9.5px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.12em;
+}
+.promo-power-icon {
+  width: 118px;
+  height: 92px;
+  padding: 12px;
+  border-radius: 22px;
+  border: 4.5px solid var(--promo-ink);
+  background: radial-gradient(circle at 50% 35%, #fffef5, var(--p-accent, #7ce8ff) 115%);
+  box-shadow: 0 8px 0 var(--promo-ink), 0 0 38px var(--p-glow, rgba(124, 232, 255, 0.7));
+  display: grid;
+  place-items: center;
+}
+.promo-power-icon svg { width: 100%; height: 100%; display: block; }
+
+.promo-equipment-card {
+  width: min(460px, 92vw);
+  padding: 16px 18px;
+  border-radius: 16px;
+  border: 4px solid var(--promo-ink);
+  background: linear-gradient(180deg, #fffaf0 0%, #f6e7c4 100%);
+  box-shadow: 0 8px 0 var(--promo-ink), 0 18px 36px rgba(0, 0, 0, 0.48);
+  opacity: 0;
+  transform: translateY(24px) scale(0.94);
+  transition: opacity 320ms ease, transform 420ms cubic-bezier(0.2, 1.32, 0.36, 1);
+}
+.promo-ceremony.did-power-reveal .promo-equipment-card {
+  opacity: 1;
+  transform: translateY(0) scale(1);
+}
+.promo-power-name {
+  margin: 4px 0 10px;
+  font: 900 clamp(22px, 3.8vw, 32px) / 1 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.04em;
+  color: var(--promo-ink);
+}
+.promo-demo-slot {
+  width: 100%;
+  margin: 0 auto 10px;
+}
+.promo-demo {
+  width: 100%;
+  border-radius: 12px;
+  border: 3px solid var(--promo-ink);
+  overflow: hidden;
+  background: #232a42;
+  box-shadow: inset 0 2px 0 rgba(255, 255, 255, 0.25);
+}
+.promo-demo-svg { width: 100%; height: auto; display: block; }
+.promo-power-desc {
+  margin: 0 0 10px;
+  font: 800 13.5px/1.35 var(--body, 'Nunito', sans-serif);
+  color: #362519;
+}
+.promo-power-meta-row {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 8px;
+}
+.promo-meta-pill {
+  padding: 5px 11px;
+  border-radius: 999px;
+  border: 2px solid var(--promo-ink);
+  background: #ffd84d;
+  color: var(--promo-ink);
+  font: 800 11.5px/1 var(--body, 'Nunito', sans-serif);
+}
+.promo-meta-pill.is-quiet {
+  background: #fffdf6;
+  color: #4f3a26;
+}
+
+/* ===== MT. AUDACITY — 6-Power Finale Ring ===== */
+.promo-act-audacity {
+  z-index: 6;
+  padding: 16px 20px 18px;
+  border-radius: 20px;
+  border: 3.5px solid rgba(255, 224, 102, 0.55);
+  background: rgba(14, 18, 44, 0.82);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.52), inset 0 0 24px rgba(255, 216, 77, 0.08);
+  box-sizing: border-box;
+}
+.promo-ceremony.is-variant-audacity[data-stage='equipmentReveal'] .promo-act-audacity,
+.promo-ceremony.is-variant-audacity.is-reward-ready .promo-act-audacity {
+  opacity: 1;
+}
+.promo-ceremony.is-variant-audacity[data-stage='equipmentReveal'] .promo-act-mountain {
+  opacity: 0.22;
+  transform: scale(0.84);
+}
+.promo-audacity-sub {
+  margin: 4px 0 18px;
+  font: 800 13.5px/1.25 var(--body, 'Nunito', sans-serif);
+  color: #ffe9a8;
+  text-shadow: 0 2px 0 var(--promo-ink);
+}
+.promo-audacity-ring {
+  position: relative;
+  width: min(350px, 84vw);
+  height: min(336px, 82vw);
+  display: grid;
+  place-items: center;
+}
+.promo-ring-pulse {
+  position: absolute;
+  width: 78%;
+  height: 78%;
+  border-radius: 50%;
+  border: 4px dashed rgba(255, 224, 102, 0.72);
+  box-shadow: 0 0 36px rgba(255, 216, 77, 0.45), inset 0 0 36px rgba(255, 216, 77, 0.22);
+  opacity: 0.35;
+  transform: scale(0.82);
+  transition: opacity 420ms ease, transform 520ms cubic-bezier(0.2, 1.35, 0.4, 1);
+}
+.promo-ceremony.did-audacity-seal .promo-ring-pulse {
+  opacity: 1;
+  transform: scale(1);
+}
+.promo-ring-core {
+  width: 120px;
+  opacity: 0;
+  transform: scale(2.1) rotate(-18deg);
+  transition: transform 280ms cubic-bezier(0.2, 1.5, 0.4, 1), opacity 180ms ease;
+}
+.promo-ceremony.did-audacity-seal .promo-ring-core {
+  opacity: 1;
+  transform: scale(1) rotate(0deg);
+}
+.promo-seal-svg { width: 100%; height: auto; display: block; filter: drop-shadow(0 8px 14px rgba(0, 0, 0, 0.5)); }
+
+.promo-ring-item {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 68px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 3px;
+  transform: translate(-50%, -50%) rotate(var(--ang)) translateX(126px) rotate(calc(var(--ang) * -1)) scale(0.55);
+  opacity: 0.2;
+  transition: opacity 280ms ease, transform 380ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.promo-ring-item.is-lit {
+  opacity: 1;
+  transform: translate(-50%, -50%) rotate(var(--ang)) translateX(126px) rotate(calc(var(--ang) * -1)) scale(1);
+}
+.promo-ring-icon {
+  width: 58px;
+  height: 46px;
+  padding: 6px;
+  border-radius: 14px;
+  border: 3.5px solid var(--promo-ink);
+  background: radial-gradient(circle at 50% 35%, #fffef5, var(--pcol, #ffd84d) 130%);
+  box-shadow: 0 4px 0 var(--promo-ink), 0 0 18px var(--pcol, #ffd84d);
+  display: grid;
+  place-items: center;
+}
+.promo-ring-icon svg { width: 100%; height: 100%; display: block; }
+.promo-ring-label {
+  padding: 2px 6px;
+  border-radius: 999px;
+  background: var(--promo-ink);
+  color: #fff8e2;
+  font: 800 9.5px/1 var(--body, 'Nunito', sans-serif);
+}
+
+/* ===== MULTI-PROMOTION CHIPS ===== */
+.promo-multi-chips {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 6px;
+  margin-top: 8px;
+}
+.promo-multi-chip {
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 2px solid var(--promo-ink);
+  background: #fff3c4;
+  color: var(--promo-ink);
+  font: 800 11px/1 var(--body, 'Nunito', sans-serif);
+}
+
+/* ===== REWARD READY — Side-by-side readable showcase ===== */
+.promo-ceremony.is-reward-ready .promo-stage-grid {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 20px 28px;
+  min-height: 0;
+}
+.promo-ceremony.is-reward-ready .promo-act {
+  position: relative;
+  opacity: 1;
+  pointer-events: auto;
+  transform: none !important;
+}
+.promo-ceremony.is-reward-ready .promo-act-folder {
+  display: none;
+}
+.promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-act-folder {
+  display: flex;
+}
+.promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-folder-card {
+  width: min(300px, 84vw);
+  transform: rotate(-2deg);
+}
+.promo-ceremony.is-reward-ready .promo-stamp-tool,
+.promo-ceremony.is-reward-ready .promo-crate-stage {
+  display: none;
+}
+.promo-ceremony.is-reward-ready .promo-act-equipment {
+  width: min(460px, 92vw);
+}
+.promo-ceremony.is-reward-ready .promo-poster-card {
+  width: min(390px, 88vw);
+  transform: rotate(-1.5deg);
+}
+.promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-poster-card {
+  width: min(440px, 88vw);
+  transform: rotate(1deg);
+}
+.promo-ceremony.is-reward-ready .promo-equipment-card {
+  opacity: 1;
+  transform: none;
+}
+.promo-ceremony.is-reward-ready .promo-power-icon-inline {
+  width: 48px;
+  height: 36px;
+}
+
+/* Primary action button */
+.promo-footer {
+  display: flex;
+  justify-content: center;
+  width: 100%;
+  opacity: 0;
+  transform: translateY(14px);
+  pointer-events: none;
+  transition: opacity 260ms ease, transform 320ms cubic-bezier(0.2, 1.4, 0.4, 1);
+}
+.promo-ceremony.is-reward-ready .promo-footer {
+  opacity: 1;
+  transform: translateY(0);
+  pointer-events: auto;
+}
+.promo-accept-btn {
+  min-width: 240px;
+  min-height: 48px;
+  padding: 13px 28px;
+  border: 4px solid var(--promo-ink);
+  border-radius: 14px;
+  background: linear-gradient(180deg, #ffe875 0%, #ffb928 100%);
+  color: var(--promo-ink);
+  font: 900 17px/1 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 6px 0 var(--promo-ink), 0 12px 24px rgba(0, 0, 0, 0.45);
+  transition: transform 120ms ease, filter 120ms ease;
+}
+.promo-accept-btn:hover { filter: brightness(1.06); transform: translateY(-2px); }
+.promo-accept-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 var(--promo-ink); }
+.promo-accept-btn:focus-visible,
+.promo-skip-btn:focus-visible {
+  outline: 3px solid #ffffff;
+  outline-offset: 3px;
+}
+
+/* ===== Reduced motion ===== */
+.promo-ceremony.is-reduced,
+.promo-ceremony.is-reduced *,
+.reduced-motion .promo-ceremony,
+.reduced-motion .promo-ceremony * {
+  animation: none !important;
+  transition-duration: 120ms !important;
+}
+.promo-ceremony.is-reduced .promo-god-rays,
+.reduced-motion .promo-ceremony .promo-god-rays {
+  transform: translateX(-50%);
+  opacity: 0.35;
+}
+.promo-ceremony.is-reduced .promo-cloud,
+.reduced-motion .promo-ceremony .promo-cloud {
+  display: none;
+}
+
+/* ===== Responsive ===== */
+@media (max-width: 820px) {
+  .promo-stage-shell {
+    padding: 46px 10px 22px;
+    gap: 12px;
+    width: 100%;
+    justify-content: flex-start;
+  }
+  .promo-ceremony.is-reward-ready .promo-stage-grid {
+    flex-direction: column;
+    flex-wrap: nowrap;
+    align-items: center;
+    gap: 14px;
+    width: 100%;
+  }
+  .promo-ceremony.is-reward-ready .promo-act-mountain,
+  .promo-ceremony.is-reward-ready .promo-act-equipment,
+  .promo-ceremony.is-reward-ready .promo-act-audacity {
+    width: 100%;
+    max-width: 390px;
+    box-sizing: border-box;
+  }
+  .promo-ceremony.is-reward-ready .promo-equipment-card {
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    padding: 12px 12px;
+  }
+  .promo-ceremony.is-reward-ready .promo-poster-card {
+    width: min(320px, 88vw);
+    transform: none;
+  }
+  .promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-poster-card {
+    width: min(340px, 90vw);
+  }
+  .promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-act-folder {
+    display: none;
+  }
+  .promo-act-audacity { padding: 12px 12px 14px; }
+  .promo-audacity-sub { margin-bottom: 14px; font-size: 12.5px; }
+  .promo-audacity-ring { width: 270px; height: 270px; }
+  .promo-ring-item {
+    transform: translate(-50%, -50%) rotate(var(--ang)) translateX(104px) rotate(calc(var(--ang) * -1)) scale(0.55);
+  }
+  .promo-ring-item.is-lit {
+    transform: translate(-50%, -50%) rotate(var(--ang)) translateX(104px) rotate(calc(var(--ang) * -1)) scale(0.92);
+  }
+  .promo-footer { padding-bottom: max(10px, env(safe-area-inset-bottom)); }
+  .promo-accept-btn { width: min(100%, 340px); min-width: 0; font-size: 15px; }
+}
+
+@media (max-height: 560px) and (orientation: landscape) {
+  .promo-stage-shell { padding-top: 32px; gap: 8px; }
+  .promo-ceremony.is-reward-ready .promo-stage-grid {
+    flex-direction: row;
+    align-items: center;
+    gap: 16px;
+  }
+  .promo-ceremony.is-reward-ready .promo-poster-card { width: 140px; }
+  .promo-equipment-card { padding: 10px 14px; width: min(400px, 60vw); }
+  .promo-demo { max-height: 120px; }
+  .promo-demo-svg { max-height: 120px; width: 100%; }
+  .promo-accept-btn { min-height: 40px; padding: 10px 22px; font-size: 14px; }
+  .promo-audacity-ring { width: 230px; height: 230px; }
+  .promo-ring-item.is-lit {
+    transform: translate(-50%, -50%) rotate(var(--ang)) translateX(92px) rotate(calc(var(--ang) * -1)) scale(0.8);
+  }
+}
+
+/* Leave room for the acceptance button beneath the two first-promotion cards. */
+@media (orientation: landscape) and (max-height: 660px) {
+  .promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-stage-grid {
+    zoom: .78;
+  }
+}
+@media (orientation: landscape) and (max-height: 430px) {
+  .promo-ceremony.is-reward-ready.is-variant-mountain-only .promo-stage-grid {
+    zoom: .56;
+  }
+}

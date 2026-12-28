@@ -78,14 +78,6 @@ function allByClass(root: FakeElement, cls: string): FakeElement[] {
   return found;
 }
 
-function byText(root: FakeElement, tag: string, text: string): FakeElement | null {
-  let found: FakeElement | null = null;
-  walk(root, (node) => {
-    if (!found && node.tag === tag && node.textContent === text) found = node;
-  });
-  return found;
-}
-
 // ------------------------------------------------------------------ Phase 1: Nimbus Cloud
 
 test('Nimbus Cloud bounces Gary softly, respects one-way pass-through from below, and caps maxActive at 2', () => {
@@ -505,7 +497,7 @@ test('Pick a Mountain Loadout Picker swaps Spot powers, persists per mountain, a
   );
 
   // Open Pick a Mountain
-  const startTitle = byText(container, 'button', 'Start climb');
+  const startTitle = byClass(container, 'primary');
   assert.ok(startTitle);
   startTitle.trigger('click');
 

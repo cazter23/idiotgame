@@ -816,6 +816,10 @@
   background: #f2f9e8;
   border-color: #3f6d3d;
 }
+.bounty-slip.is-focused {
+  border-color: #151930;
+  box-shadow: 0 0 0 3px #ffd54a, 0 5px 0 #151930;
+}
 .bounty-slip.is-done::before { background: #47a846; }
 .bounty-slip.has-trophy:not(.is-done) {
   background: linear-gradient(180deg, #fffdf4 0%, #fff1cf 100%);

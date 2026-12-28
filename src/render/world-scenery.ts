@@ -2337,7 +2337,8 @@ export function buildLandmarks(
 
   const tentX = cfg.style === 'meadow' ? start.x - 195 : start.x - 235;
   const tentY = toY(sim.terrain.heightAt(tentX)) - 0.04;
-  const fireX = start.x - 85;
+  const garden = sim.level.id === 'tutorial' && sim.mode === 'casual';
+  const fireX = start.x - (garden ? 218 : 85);
   const fireY = toY(sim.terrain.heightAt(fireX)) - 0.02;
   const packX = cfg.style === 'meadow' ? start.x - 155 : start.x - 185;
   const packY = toY(sim.terrain.heightAt(packX)) - 0.02;
@@ -2352,7 +2353,7 @@ export function buildLandmarks(
   } else {
     tent = camp?.root ?? buildThemedBaseCampShelter(cfg.style, decor, packX, packY, fireX, fireY, onDispose, customSign?.title);
     tent.name = 'campTent';
-    if (camp) tent.position.set(toX(start.x), toY(sim.terrain.heightAt(start.x)) - 0.04, 0);
+    if (camp) tent.position.set(toX(start.x) - (garden ? 1.8 : 0), toY(sim.terrain.heightAt(start.x)) - 0.04, 0);
     else {
       tent.position.set(toX(tentX), tentY, -2.5);
       tent.rotation.y = cfg.style === 'meadow' ? 0.38 : 0.14;

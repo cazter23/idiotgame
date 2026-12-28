@@ -4,7 +4,16 @@ import { LEVELS, type GameMode } from './level';
 import { ALL_SPOT_POWERS, type PowerKind, type SpotPowerKind } from './powers';
 import { HR_RANKS, computeCareerRank, type HrRankDef } from './progression';
 import type { Modifiers, SimEvent } from './sim';
+import {
+  appendStoryId,
+  emptyStoryState,
+  isStoryCaseId,
+  parseStoryState,
+  type CareerStoryState,
+} from './story-state';
 import { ALL_SYNERGY_KINDS, type SynergyKind } from './synergies';
+
+export type { CareerStoryState } from './story-state';
 
 export type GarySkinId =
   | 'classic'
@@ -642,6 +651,10 @@ export interface CareerState {
   unseenShrines: ShrineMonumentId[];
   /** Citations completed since the player last opened Locker. */
   unseenCitations: CitationId[];
+  /** Campaign mountains newly unlocked via promotion and not yet started. */
+  unseenLevels: string[];
+  /** Spot powers newly issued via promotion and not yet successfully cast. */
+  unseenPowers: SpotPowerKind[];
   /** Unique DeathKinds witnessed across non-tainted runs. */
   deathKindsSeen: DeathKind[];
   /** Unique SynergyKinds triggered across non-tainted runs. */
@@ -664,6 +677,10 @@ export interface CareerState {
   audacityRankMigrated: boolean;
   /** One-time gate grandfathering heaven-hr Chrono trophy when it moved from mirage-survivor to audacity-survivor. */
   chronoTrophyMigrated: boolean;
+  /** One-time gate marking that this save has migrated into versioned campaign story state. */
+  storyMigrated: boolean;
+  /** Versioned campaign story progress (entered cases, handled films, discoveries, read docs, pending arrivals). */
+  story: CareerStoryState;
   /** Mountains whose one-time First Clear star bonus has been paid. */
   firstClearsPaid: string[];
   /** Per-mountain Official Sprint medal tiers whose one-time star bonus has been paid. */
@@ -744,6 +761,8 @@ export type ClimbWinUpdate = {
   newlyUnlocked: CitationId[];
   payout: ClimbStarPayout;
   promotions: PromotionEvent[];
+  /** True iff this eligible win added a brand-new casual campaign clear. */
+  isFirstCampaignClear: boolean;
 };
 export type PurchaseResult = { state: CareerState; purchased: boolean };
 
@@ -895,6 +914,8 @@ export function emptyCareerState(): CareerState {
     unseenChronoSkins: [],
     unseenShrines: [],
     unseenCitations: [],
+    unseenLevels: [],
+    unseenPowers: [],
     deathKindsSeen: [],
     synergiesSeen: [],
     mountainsCleared: [],
@@ -906,6 +927,8 @@ export function emptyCareerState(): CareerState {
     mirageRankMigrated: true,
     audacityRankMigrated: true,
     chronoTrophyMigrated: true,
+    storyMigrated: true,
+    story: emptyStoryState(),
     firstClearsPaid: [],
     claimedMedalTiers: {},
     v2Migrated: true,
@@ -1184,11 +1207,14 @@ function collectSequentialPromotions(
   state: CareerState,
   sprintRecords: SprintRecordsSnapshot,
   allLevelIds: readonly string[],
+  markUnseen = false,
 ): { state: CareerState; promotions: PromotionEvent[] } {
   const reached = computeCareerRank(state, sprintRecords, allLevelIds);
   const promotions: PromotionEvent[] = [];
   let addedStars = 0;
   const nextClaimedRanks = [...state.claimedRanks];
+  const nextUnseenLevels = [...state.unseenLevels];
+  const nextUnseenPowers = [...state.unseenPowers];
 
   for (let r = 1; r <= reached.rank; r++) {
     if (nextClaimedRanks.includes(r)) continue;
@@ -1196,6 +1222,12 @@ function collectSequentialPromotions(
     if (!rankDef) continue;
     nextClaimedRanks.push(r);
     addedStars += rankDef.promoBonusStars;
+    if (markUnseen && rankDef.unlocksLevelId && !nextUnseenLevels.includes(rankDef.unlocksLevelId)) {
+      nextUnseenLevels.push(rankDef.unlocksLevelId);
+    }
+    if (markUnseen && rankDef.unlocksPower && !nextUnseenPowers.includes(rankDef.unlocksPower)) {
+      nextUnseenPowers.push(rankDef.unlocksPower);
+    }
     promotions.push({
       rank: rankDef,
       bonusStars: rankDef.promoBonusStars,
@@ -1211,6 +1243,8 @@ function collectSequentialPromotions(
     state: {
       ...state,
       claimedRanks: nextClaimedRanks,
+      unseenLevels: nextUnseenLevels,
+      unseenPowers: nextUnseenPowers,
       goldStars: state.goldStars + addedStars,
       lifetimeStarsEarned: state.lifetimeStarsEarned + addedStars,
     },
@@ -1583,6 +1617,8 @@ export function applyMidRunEvent(state: CareerState, event: SimEvent, levelId?: 
 export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): ClimbWinUpdate {
   const payout = computeClimbStarPayout(state, summary);
   const isCasualClear = (summary.mode ?? (summary.officialSprint ? 'sprint' : 'casual')) === 'casual';
+  const isCampaignLevel = isStoryCaseId(summary.levelId);
+  const isFirstCampaignClear = isCasualClear && isCampaignLevel && !state.campaignClears.includes(summary.levelId);
 
   const mountainsCleared = state.mountainsCleared.includes(summary.levelId)
     ? state.mountainsCleared
@@ -1592,6 +1628,14 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
     isCasualClear && !state.campaignClears.includes(summary.levelId)
       ? [...state.campaignClears, summary.levelId]
       : state.campaignClears;
+
+  const nextStory: CareerStoryState = isFirstCampaignClear
+    ? {
+        ...state.story,
+        enteredCases: appendStoryId(state.story.enteredCases, summary.levelId),
+        pendingArrivals: appendStoryId(state.story.pendingArrivals, summary.levelId),
+      }
+    : state.story;
 
   const hasWaiverOrOfficial = Boolean(
     summary.officialSprint ||
@@ -1622,6 +1666,7 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
     lifetimeStarsEarned: state.lifetimeStarsEarned + payout.total,
     mountainsCleared,
     campaignClears,
+    story: nextStory,
     firstClearsPaid: payout.nextFirstClearsPaid,
     claimedMedalTiers: payout.nextClaimedMedals,
     waiverClears,
@@ -1639,12 +1684,13 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
   candidates.push(...sprintCitationCandidates(summary.sprintRecords, summary.allLevelIds));
 
   const updated = unlock(next, candidates);
-  const promoted = collectSequentialPromotions(updated.state, summary.sprintRecords, summary.allLevelIds);
+  const promoted = collectSequentialPromotions(updated.state, summary.sprintRecords, summary.allLevelIds, true);
   return {
     state: promoted.state,
     newlyUnlocked: updated.newlyUnlocked,
     payout,
     promotions: promoted.promotions,
+    isFirstCampaignClear,
   };
 }
 
@@ -1772,9 +1818,11 @@ export function parseCareerState(raw: string | null): CareerState {
     const isMirageRankMigrated = saved.mirageRankMigrated === true;
     const isAudacityRankMigrated = saved.audacityRankMigrated === true;
     const isChronoTrophyMigrated = saved.chronoTrophyMigrated === true;
+    const isStoryMigrated = saved.storyMigrated === true;
     // Existing saves start cleanly at R0 so players experience the full unlock arc & promotion bonuses fresh.
     // Already-migrated saves keep campaignClears intact and remap legacy prestige ranks cleanly across Case #005 & #006.
     const campaignClears = isProgressionMigrated ? validIds(saved.campaignClears, mountainIds) : [];
+    const story = parseStoryState(saved.story, campaignClears, isStoryMigrated);
     const rawClaimedRanks = isProgressionMigrated ? validRankNumbers(saved.claimedRanks) : [];
     const afterMirage =
       isProgressionMigrated && !isMirageRankMigrated
@@ -1857,6 +1905,8 @@ export function parseCareerState(raw: string | null): CareerState {
       mirageRankMigrated: true,
       audacityRankMigrated: true,
       chronoTrophyMigrated: true,
+      storyMigrated: true,
+      story,
       firstClearsPaid: validIds(saved.firstClearsPaid, mountainIds),
       claimedMedalTiers: parseClaimedMedals(saved.claimedMedalTiers, mountainIds),
       friendlyFire: nonNegInt(saved.friendlyFire),
@@ -1880,6 +1930,8 @@ export function parseCareerState(raw: string | null): CareerState {
       unseenChronoSkins: validIds(saved.unseenChronoSkins, ALL_CHRONO_SKIN_IDS).filter((id) => ownedChronoSkins.includes(id)),
       unseenShrines: validIds(saved.unseenShrines, ALL_SHRINE_IDS).filter((id) => ownedShrines.includes(id)),
       unseenCitations: validIds(saved.unseenCitations, ALL_CITATION_IDS).filter((id) => unlockedCitations.includes(id)),
+      unseenLevels: validIds(saved.unseenLevels, mountainIds),
+      unseenPowers: validIds(saved.unseenPowers, ALL_SPOT_POWERS),
     };
 
     const equippedSkin = validIds([saved.equippedSkin], ALL_SKIN_IDS)[0];

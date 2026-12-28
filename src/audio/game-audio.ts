@@ -1,3 +1,4 @@
+import { storySound, storySounds, type StorySound } from './story-audio';
 import type { CutsceneCue } from '../ending-timeline';
 import type { Sim, SimEvent, SummitGagKind, SunBoopStyle } from '../sim/sim';
 import { AmbientBeds } from './ambient-beds';
@@ -6,6 +7,7 @@ import { SharedAudioContext, shouldUnlockAudio } from './context';
 import { footstepSurface, playFootstep, type FootstepSurface } from './footsteps';
 import { AudioLoader } from './loader';
 import { MenuAudio } from './menu-audio';
+import { PromotionAudio, type PromotionAudioCue } from './promotion';
 import { Score } from './score';
 import { SfxController } from './sfx';
 import { VoiceController } from './voice';
@@ -118,6 +120,13 @@ export class GameAudio {
     if (!document.hidden) void this.sharedContext.resume();
     this.mixer?.playCutsceneCue(cue);
   }
+  playPromotionCue(cue: PromotionAudioCue) {
+    this.sharedContext.ensure();
+    if (!document.hidden) void this.sharedContext.resume();
+    this.mixer?.playPromotionCue(cue);
+  }
+  duckForPromotion(active: boolean) { this.mixer?.duckForPromotion(active); }
+  cancelPromotionAudio() { this.mixer?.cancelPromotionAudio(); }
 }
 
 /**
@@ -133,6 +142,7 @@ export class AudioMixer {
   private readonly score: Score;
   private readonly sfx: SfxController;
   private readonly voice: VoiceController;
+  private readonly promotion: PromotionAudio;
   private mix: AudioMix;
   private mode: AudioMode;
   private sim?: Sim;
@@ -159,6 +169,7 @@ export class AudioMixer {
     this.score = new Score(context, this.musicBus, loader);
     this.sfx = new SfxController(context, this.sfxBus, loader);
     this.voice = new VoiceController(context, this.voiceBus, loader);
+    this.promotion = new PromotionAudio(context, this.sfxBus, this.musicBus);
     this.applyMode(initialMode);
   }
 
@@ -174,6 +185,7 @@ export class AudioMixer {
     const masterGain = this.mode === 'paused' ? 0 : mix.master;
     this.master.gain.setTargetAtTime(masterGain, now, MIX.fade);
     this.musicBus.gain.setTargetAtTime(mix.music, now, MIX.fade);
+    this.promotion.syncMusicVolume(mix.music);
     this.sfxBus.gain.setTargetAtTime(mix.sfx, now, MIX.fade);
     this.voiceBus.gain.setTargetAtTime(mix.voice, now, MIX.fade);
   }
@@ -236,20 +248,12 @@ export class AudioMixer {
     }
   }
 
-  /** Silence the climb and align the score with the current shot. */
   playEndingCutsceneMusic(offset: number | null = 0) {
-    this.endingPlaying = true;
-    this.beds.silence();
-    this.sfx.stop();
-    this.voice.stop();
-    this.score.seekEnding(offset);
+    this.endingPlaying = true; this.beds.silence(); this.sfx.stop(); this.voice.stop(); this.score.seekEnding(offset);
   }
-
-  /** Fade out Ending Cutscene music cleanly and restore the active soundtrack. */
   stopEndingCutsceneMusic() {
     if (!this.endingPlaying) return;
-    this.endingPlaying = false;
-    this.voice.stop();
+    this.endingPlaying = false; this.voice.stop();
     if (this.mode !== 'paused') this.score.setTrack(this.mode === 'climb' ? trackForLevel(this.sim?.level ?? this.levelId) : this.mode);
   }
 
@@ -257,7 +261,9 @@ export class AudioMixer {
   playCutsceneCue(cue: CutsceneCue) {
     if (this.mode === 'paused' || this.context.state !== 'running') return;
     const t = this.context.currentTime;
-    if (cue === 'notice') {
+    if (cue === 'birds' || cue === 'printer' || cue === 'tube' || cue === 'scribble' || storySounds.some(s => s === cue)) {
+      storySound(cue as StorySound, (d,a,b,l,g) => this.tone(this.sfxBus,a,b,t+d,l,'triangle',g), (d,l,h,g) => this.noise(this.sfxBus,t+d,l,h,g));
+    } else if (cue === 'notice') {
       this.sfx.cue('noticePop', 0.32, { critical: true });
       this.voice.filmLine('garyHuh1');
     } else if (cue === 'wow' || cue === 'huh' || cue === 'thanks') {
@@ -285,6 +291,12 @@ export class AudioMixer {
       this.tone(this.sfxBus, 880, 1340, t + 0.21, 0.09, 'triangle', 0.085);
     }
   }
+
+  playPromotionCue(cue: PromotionAudioCue) {
+    if (this.context.state === 'running' && this.mix.master > 0 && this.mix.sfx > 0) this.promotion.play(cue);
+  }
+  duckForPromotion(active: boolean) { this.promotion.duckMusic(active, this.mix.music); }
+  cancelPromotionAudio() { this.promotion.cancelAll(); this.promotion.duckMusic(false, this.mix.music); }
 
   private routeFiltered(src: AudioScheduledSourceNode, dest: AudioNode, env: GainNode, t: number, fType?: BiquadFilterType, freq?: number) {
     if (fType && freq && typeof this.context.createBiquadFilter === 'function') {

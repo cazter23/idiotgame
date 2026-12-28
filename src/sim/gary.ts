@@ -198,6 +198,7 @@ export class Gary {
     this.say(this.line(LINES.trial[kind]), WIPEOUT.reactionMs, 'babble');
   }
 
+  awareness?: 0 | 1 | 2;
   private reactedAt = -1e9;
   private stuckMs = 0;
   private sprintStallMs = 0;
@@ -466,7 +467,10 @@ export class Gary {
     if (this.state !== 'wander' && this.state !== 'dazed') return;
     if (this.target || now < this.speech.until || now - this.reactedAt < GARY.reactGapMs) return;
     this.reactedAt = now;
-    this.say(this.line(LINES.thanks[power]), 1400, 'thanks');
+    const firstDay = this.clock.level?.id === 'tutorial' && this.clock.mode === 'casual';
+    const pool = this.awareness === 2 ? LINES.pattern : this.awareness === 1 ? LINES.luck
+      : firstDay ? LINES.firstDay : LINES.thanks;
+    this.say(this.line(pool[power]), 1400, 'thanks');
   }
 
   setState(s: GaryState, now: number) {

@@ -1083,9 +1083,9 @@ test('Opening Locker clears only skin/shrine unseen dots while keeping Career un
     assert.equal(career.value.unseenShrines.length, 0);
     assert.ok(career.value.unseenCitations.length > 0);
 
-    // Closing back to Title keeps the Career unseen dot visible until Career is actually opened.
+    // Closing back to Title keeps the Career unseen badge visible until Career is actually opened.
     locker.backButton.click();
-    assert.match(byClass(container, 'title-rank-badge').innerHTML, /wardrobe-new-dot/);
+    assert.match(byClass(container, 'title-rank-badge').innerHTML, /title-count-pill is-new/);
 
     byClass(container, 'title-rank-badge').click();
     assert.equal(career.value.unseenCitations.length, 0);

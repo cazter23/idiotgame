@@ -1040,6 +1040,35 @@
   }
 }
 
+/* ---------------------------------------------------------------- story preview */
+
+.debug-drawer.is-story-preview {
+  z-index: 40;
+}
+
+.debug-story-check {
+  justify-content: flex-start;
+  gap: 8px;
+}
+
+.debug-story-scrubber {
+  width: 100%;
+  margin: 4px 0;
+  accent-color: #ff9f1c;
+}
+
+.debug-story-readout {
+  font-variant-numeric: tabular-nums;
+}
+
+.debug-story-speeds {
+  margin: 4px 0;
+}
+
+.debug-story-chapters {
+  margin-top: 4px;
+}
+
 /* ---------------------------------------------------------------- misc */
 
 .debug-drawer button:focus-visible,

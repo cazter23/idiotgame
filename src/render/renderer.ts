@@ -518,6 +518,18 @@ export class Renderer {
     return { x: fromX(this.rayHit.x), y: fromY(this.rayHit.y) };
   }
 
+  visibleDiscoveries() {
+    return this.world.discoveries.filter(({ object }) => {
+      for (let node: THREE.Object3D | null = object; node; node = node.parent) {
+        if (!node.visible) return false;
+      }
+      const point = object.getWorldPosition(this.screenVec);
+      if (Math.abs(point.x - toX(this.sim.gary.x)) > 6) return false;
+      point.project(this.camera);
+      return Math.abs(point.x)<.87 && Math.abs(point.y)<.75 && Math.abs(point.z)<1;
+    });
+  }
+
   /** Simulation px -> client pixel coords. */
   worldToScreen(x: number, y: number, z = 0): { x: number; y: number } {
     if (this.canvasRect.width <= 1 || this.canvasRect.height <= 1) this.refreshCanvasRect();

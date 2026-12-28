@@ -1,3 +1,4 @@
+import { saveSummitPhoto } from './summit-photos';
 import { getLevel, type SprintSplitDef } from '../sim/level';
 import {
   CITATIONS,
@@ -12,9 +13,13 @@ import {
   type ShrineMonumentId,
 } from '../sim/citations';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
+import { selectJanetComment } from '../sim/story-state';
 import { GARY_SKIN_META } from '../sim/gary-skin-meta';
+import type { AffordableItemSummary, LockerFocusTarget } from './campaign-cta';
 import { renderChronoSkinIcon, renderShrineIcon, renderSkinTileIcon } from './wardrobe-icons';
 import { rankBadge, rankMeter } from './title-art';
+import { renderLevelPoster } from './level-posters';
+import { icon } from './art';
 import { type HrRankDef, type NextRankProgress, HR_RANKS, caseNumberForLevel } from '../sim/progression';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
@@ -46,13 +51,19 @@ import {
 
 export const BESTS_KEY = 'keep-gary-alive:run-records';
 
+export interface RunCompletionMeta {
+  isFirstCampaignClear?: boolean;
+  newlyAffordable?: readonly AffordableItemSummary[];
+}
+
 export interface RunSummaryHooks {
   onEquipSkin: (skinId: GarySkinId) => boolean;
   getEquippedChrono?: () => ChronoSkinId;
   onEquipChrono?: (id: ChronoSkinId) => boolean;
   onEquipShrine?: (shrineId: ShrineMonumentId) => boolean;
-  onOpenWardrobe: () => void;
-  onOpenCareer?: () => void;
+  onOpenWardrobe: (focus?: LockerFocusTarget) => void;
+  onOpenCareer?: (focus?: LockerFocusTarget) => void;
+  onTakeAssignment?: (levelId: string) => void;
   getProgress?: () => { rank: HrRankDef; next: NextRankProgress | null };
   onCue?: (cue: 'paper' | 'stamp') => void;
   onLayoutChange?: () => void;
@@ -68,9 +79,14 @@ export class RunSummary {
   private latestUnlocks: CitationId[] = [];
   private latestStipend: ClimbStarPayout | null = null;
   private latestPromotions: PromotionEvent[] = [];
+  private latestCompletion: RunCompletionMeta = {};
   private promotionBanner: HTMLElement | null = null;
+  private assignmentCard: HTMLElement | null = null;
+  private earnedStrip: HTMLElement | null = null;
+  private affordableStrip: HTMLElement | null = null;
   private stipendStrip: HTMLElement | null = null;
   private unlockStrip: HTMLElement | null = null;
+  private selectPage: ((page: string, userInitiated?: boolean) => void) | null = null;
   private equipButtons: Array<{ skinId: GarySkinId; button: HTMLButtonElement }> = [];
   private chronoEquipButtons = new Map<ChronoSkinId, HTMLButtonElement>();
   private shrineEquipButtons: Array<{ shrineId: ShrineMonumentId; button: HTMLButtonElement }> = [];
@@ -99,6 +115,7 @@ export class RunSummary {
       if (userInitiated && changed) this.hooks.onCue?.('paper');
       this.hooks.onLayoutChange?.();
     };
+    this.selectPage = select;
     const add = (page: string, label: string) => {
       const button = document.createElement('button');
       button.type = 'button';
@@ -109,7 +126,7 @@ export class RunSummary {
       nav.appendChild(button);
     };
     add('summit', 'Results');
-    if (this.promotionBanner || this.stipendStrip || this.unlockStrip) add('pay', 'Rewards');
+    if (this.promotionBanner || this.stipendStrip || this.unlockStrip || this.affordableStrip) add('pay', 'Rewards');
     add('log', 'Report');
     // Tabs live on the edge of the right-hand form, so they re-attach each time the form is rebuilt.
     const form = this.root.querySelector?.('.folder-form');
@@ -121,10 +138,12 @@ export class RunSummary {
     ids: readonly CitationId[],
     stipend?: ClimbStarPayout | null,
     promotions?: readonly PromotionEvent[],
+    meta?: RunCompletionMeta,
   ) {
     this.latestUnlocks = [...ids];
     if (stipend !== undefined) this.latestStipend = stipend;
     if (promotions !== undefined) this.latestPromotions = [...promotions];
+    if (meta !== undefined) this.latestCompletion = meta;
     this.renderLatestUnlocks();
   }
 
@@ -197,7 +216,7 @@ export class RunSummary {
   }
 
   // Copy the winning frame before WebGL clears its drawing buffer.
-  capture(source: HTMLCanvasElement, head: { x: number; y: number }) {
+  capture(source: HTMLCanvasElement, head: { x: number; y: number }, firstClearId?: string) {
     const photo = this.root.querySelector('canvas')!;
     if (photo.parentElement) {
       this.root.classList.remove('skip-reveal');
@@ -216,15 +235,18 @@ export class RunSummary {
       photo.parentElement.appendChild(save);
       this.renderShift();
     }
+    const ctx = photo.getContext('2d');
     const rect = source.getBoundingClientRect();
     const w = Math.min(source.width, source.height * 0.7);
     const h = w * photo.height / photo.width;
     const x = (head.x - rect.left) * source.width / rect.width;
     const y = (head.y - rect.top) * source.height / rect.height;
-    photo.getContext('2d')?.drawImage(source,
+    if (!ctx || !Number.isFinite(x) || !Number.isFinite(y) || w <= 0) return;
+    ctx.drawImage(source,
       Math.max(0, Math.min(source.width - w, x - w / 2)),
       Math.max(0, Math.min(source.height - h, y - h * 0.42)),
       w, h, 0, 0, photo.width, photo.height);
+    if (firstClearId) saveSummitPhoto(firstClearId, photo);
   }
 
   private renderShift() {
@@ -299,10 +321,12 @@ export class RunSummary {
     const badges = reviewed.badges;
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
     const topCause = Math.max(1, ...causes.map((c) => c.count));
-    const note = isPractice ? 'practice'
-      : sim.friendlyFireDeaths > 0 ? 'friendly'
-        : sim.deaths === 0 ? 'flawless'
-          : sim.deaths >= 5 ? 'rough' : 'official';
+    const janetLine = selectJanetComment({
+      deaths: sim.deaths,
+      friendlyFireDeaths: sim.friendlyFireDeaths,
+      shrines: sim.shrines.length,
+      clutchSaves: sim.clutchSaves ?? 0,
+    });
     const stamp = isPractice
       ? `<div class="case-stamp is-ghost"><small>Ungraded</small><span class="case-stamp-big">—</span><small>Practice</small></div>`
       : `<div class="case-stamp"><small>Performance</small><span class="case-stamp-big">${grade}</span><b class="verdict">${verdict}</b></div>`;
@@ -325,7 +349,7 @@ export class RunSummary {
             ${recordEligible ? '' : `<small class="form-aside">${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
             ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
             ${stamp}
-            ${hrNote(note)}
+            <p class="hr-note is-janet" data-janet-review>${escapeHtml(janetLine)} <i>— Janet</i></p>
           </div>
         </div>
         <div class="folder-pane" data-pane="log">
@@ -497,6 +521,12 @@ export class RunSummary {
   private renderRewards() {
     this.promotionBanner?.remove();
     this.promotionBanner = null;
+    this.assignmentCard?.remove();
+    this.assignmentCard = null;
+    this.earnedStrip?.remove();
+    this.earnedStrip = null;
+    this.affordableStrip?.remove();
+    this.affordableStrip = null;
     this.stipendStrip?.remove();
     this.stipendStrip = null;
     this.unlockStrip?.remove();
@@ -505,11 +535,136 @@ export class RunSummary {
     this.shrineEquipButtons = [];
     this.chronoEquipButtons.clear();
 
+    const newlyAffordable = this.latestCompletion.newlyAffordable ?? [];
+    const trophyCount = this.latestUnlocks.filter((id) => Boolean(CITATIONS.find((c) => c.id === id)?.trophyReward)).length;
+    const summitPane = this.root.querySelector?.<HTMLElement>('[data-pane="summit"]') ?? null;
+
+    if (summitPane && (this.latestUnlocks.length > 0 || trophyCount > 0 || newlyAffordable.length > 0)) {
+      const strip = document.createElement('div');
+      strip.className = 'summary-earned-strip';
+      strip.setAttribute('aria-label', 'Run rewards summary');
+      const addPill = (text: string, cls: string, onClick: () => void) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = `summary-earned-pill ${cls}`;
+        btn.textContent = text;
+        btn.addEventListener('click', onClick);
+        strip.appendChild(btn);
+      };
+      if (this.latestUnlocks.length > 0) {
+        const label = this.latestUnlocks.length === 1 ? '1 Citation earned' : `${this.latestUnlocks.length} Citations earned`;
+        const firstId = this.latestUnlocks[0];
+        addPill(label, 'is-citation', () => {
+          if (this.hooks.onOpenCareer) this.hooks.onOpenCareer({ tab: 'citations', citationId: firstId, citationFilter: 'all' });
+          else this.selectPage?.('pay', true);
+        });
+      }
+      if (trophyCount > 0) {
+        const firstTrophy = this.latestUnlocks
+          .map((id) => CITATIONS.find((c) => c.id === id)?.trophyReward)
+          .find(Boolean);
+        const focus: LockerFocusTarget | undefined = firstTrophy?.kind === 'skin'
+          ? { tab: 'gary', skinId: firstTrophy.id, filter: 'owned' }
+          : firstTrophy?.kind === 'chrono'
+            ? { tab: 'powers', powerSubtab: 'chrono', chronoSkinId: firstTrophy.id, filter: 'owned' }
+            : firstTrophy?.kind === 'shrine'
+              ? { tab: 'shrines', shrineId: firstTrophy.id, filter: 'owned' }
+              : undefined;
+        addPill(
+          trophyCount === 1 ? '1 Trophy owned' : `${trophyCount} Trophies owned`,
+          'is-trophy',
+          () => this.hooks.onOpenWardrobe(focus),
+        );
+      }
+      if (newlyAffordable.length > 0) {
+        addPill(
+          newlyAffordable.length === 1 ? '1 item now affordable' : `${newlyAffordable.length} items now affordable`,
+          'is-affordable',
+          () => this.hooks.onOpenWardrobe(newlyAffordable[0].focus),
+        );
+      }
+      if (this.selectPage) {
+        addPill('Rewards ›', 'is-more', () => this.selectPage?.('pay', true));
+      }
+      summitPane.appendChild(strip);
+      this.earnedStrip = strip;
+    }
+
     if (this.latestPromotions.length > 0 && typeof this.root.appendChild === 'function') {
       const first = this.latestPromotions[0];
       const last = this.latestPromotions[this.latestPromotions.length - 1];
       const prevRank = HR_RANKS[Math.max(0, first.rank.rank - 1)] ?? HR_RANKS[0];
       const totalBonus = this.latestPromotions.reduce((sum, item) => sum + item.bonusStars, 0);
+
+      // Feature newly unlocked campaign mountain directly on the main Results page.
+      const unlockedLevels = this.latestPromotions
+        .map((p) => p.unlockedLevelId)
+        .filter((id): id is string => Boolean(id));
+      const unlockedPowers = this.latestPromotions
+        .map((p) => p.unlockedPower)
+        .filter((p): p is SpotPowerKind => Boolean(p));
+      const featuredLevelId = unlockedLevels.includes('mt-audacity')
+        ? 'mt-audacity'
+        : unlockedLevels[unlockedLevels.length - 1];
+      const featuredLevel = featuredLevelId ? getLevel(featuredLevelId) : undefined;
+      if (featuredLevel && (summitPane ?? this.root)) {
+        const isFirst = Boolean(this.latestCompletion.isFirstCampaignClear);
+        const card = document.createElement('section');
+        card.className = `summary-assignment-card${isFirst ? ' is-secondary-cta' : ''}`;
+        card.dataset.assignmentLevel = featuredLevel.id;
+        card.setAttribute('aria-label', `New assignment available: ${featuredLevel.name}`);
+        const caseCode = caseNumberForLevel(featuredLevel.id) ?? 'NEW CASE';
+        const poster = document.createElement('div');
+        poster.className = 'summary-assignment-poster';
+        poster.setAttribute('aria-hidden', 'true');
+        poster.innerHTML = renderLevelPoster(
+          {
+            id: `summary-${featuredLevel.id}`,
+            name: featuredLevel.name,
+            posterTheme: featuredLevel.posterTheme,
+            altitudeM: featuredLevel.altitudeM,
+          },
+          { mode: 'casual', skinId: 'classic', variant: 0 },
+        );
+
+        const body = document.createElement('div');
+        body.className = 'summary-assignment-body';
+        const eyebrow = document.createElement('div');
+        eyebrow.className = 'summary-assignment-eyebrow';
+        eyebrow.textContent = featuredLevel.id === 'mt-audacity' ? 'FINALE AUTHORISED' : 'NEW ASSIGNMENT AVAILABLE';
+        const name = document.createElement('div');
+        name.className = 'summary-assignment-name';
+        name.textContent = featuredLevel.name.toUpperCase();
+        const code = document.createElement('div');
+        code.className = 'summary-assignment-code';
+        code.textContent = caseCode.toUpperCase();
+        body.append(eyebrow, name, code);
+
+        if (unlockedPowers.length > 0) {
+          const powerRow = document.createElement('div');
+          powerRow.className = 'summary-assignment-powers';
+          for (const p of [...new Set(unlockedPowers)]) {
+            const pill = document.createElement('span');
+            pill.className = 'summary-assignment-power';
+            pill.innerHTML = `${icon(p)}<span>+ ${escapeHtml(PROMO_POWER_LABELS[p])}</span>`;
+            powerRow.appendChild(pill);
+          }
+          body.appendChild(powerRow);
+        }
+
+        if (this.hooks.onTakeAssignment) {
+          const take = document.createElement('button');
+          take.type = 'button';
+          take.className = `summary-assignment-cta${isFirst ? ' is-secondary' : ''}`;
+          take.textContent = isFirst ? `Start ${featuredLevel.name} →` : 'TAKE ASSIGNMENT →';
+          take.addEventListener('click', () => this.hooks.onTakeAssignment?.(featuredLevel.id));
+          body.appendChild(take);
+        }
+
+        card.append(poster, body);
+        (summitPane ?? this.root).appendChild(card);
+        this.assignmentCard = card;
+      }
 
       const banner = document.createElement('section');
       banner.className = 'summary-promotion';
@@ -616,7 +771,37 @@ export class RunSummary {
       this.rewardsHost().appendChild(stipend);
     }
 
-    if (!this.latestUnlocks.length) return;
+    const renderAffordable = () => {
+      if (newlyAffordable.length <= 0 || typeof this.root.appendChild !== 'function') return;
+      const box = document.createElement('section');
+      box.className = 'summary-affordable-strip';
+      box.setAttribute('aria-label', 'Newly affordable Locker items');
+      const head = document.createElement('div');
+      head.className = 'summary-affordable-head';
+      const title = document.createElement('b');
+      title.textContent = newlyAffordable.length === 1
+        ? 'Now affordable in Locker'
+        : `${newlyAffordable.length} items now affordable in Locker`;
+      head.appendChild(title);
+      const list = document.createElement('div');
+      list.className = 'summary-affordable-list';
+      for (const item of newlyAffordable.slice(0, 3)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'summary-affordable-chip';
+        chip.textContent = `${item.label} · ★ ${item.price}`;
+        chip.addEventListener('click', () => this.hooks.onOpenWardrobe(item.focus));
+        list.appendChild(chip);
+      }
+      box.append(head, list);
+      this.rewardsHost().appendChild(box);
+      this.affordableStrip = box;
+    };
+
+    if (!this.latestUnlocks.length) {
+      renderAffordable();
+      return;
+    }
     const strip = document.createElement('section');
     strip.className = 'summary-unlocks';
     strip.setAttribute('aria-label', 'New Heaven HR Citations');
@@ -713,6 +898,35 @@ export class RunSummary {
       }
 
       cards.push(card);
+      if (this.hooks.onOpenCareer || trophy) {
+        const links = document.createElement('div');
+        links.className = 'summary-unlock-links';
+        if (this.hooks.onOpenCareer) {
+          const inspect = document.createElement('button');
+          inspect.type = 'button';
+          inspect.className = 'summary-inline-link';
+          inspect.dataset.inspectCitation = id;
+          inspect.textContent = 'Citation ›';
+          inspect.addEventListener('click', () =>
+            this.hooks.onOpenCareer?.({ tab: 'citations', citationId: id, citationFilter: 'all' }));
+          links.appendChild(inspect);
+        }
+        if (trophy) {
+          const focus: LockerFocusTarget = trophy.kind === 'skin'
+            ? { tab: 'gary', skinId: trophy.id, filter: 'owned' }
+            : trophy.kind === 'chrono'
+              ? { tab: 'powers', powerSubtab: 'chrono', chronoSkinId: trophy.id, filter: 'owned' }
+              : { tab: 'shrines', shrineId: trophy.id, filter: 'owned' };
+          const viewBtn = document.createElement('button');
+          viewBtn.type = 'button';
+          viewBtn.className = 'summary-inline-link';
+          viewBtn.dataset.viewLockerItem = trophy.id;
+          viewBtn.textContent = 'Locker ›';
+          viewBtn.addEventListener('click', () => this.hooks.onOpenWardrobe(focus));
+          links.appendChild(viewBtn);
+        }
+        copy.appendChild(links);
+      }
       strip.appendChild(card);
     }
 
@@ -751,6 +965,31 @@ export class RunSummary {
     locker.addEventListener('click', () => this.hooks.onOpenWardrobe());
     strip.appendChild(locker);
     this.rewardsHost().appendChild(strip);
+    if (newlyAffordable.length > 0 && typeof this.root.appendChild === 'function') {
+      const box = document.createElement('section');
+      box.className = 'summary-affordable-strip';
+      box.setAttribute('aria-label', 'Newly affordable Locker items');
+      const head = document.createElement('div');
+      head.className = 'summary-affordable-head';
+      const title = document.createElement('b');
+      title.textContent = newlyAffordable.length === 1
+        ? 'Now affordable in Locker'
+        : `${newlyAffordable.length} items now affordable in Locker`;
+      head.appendChild(title);
+      const list = document.createElement('div');
+      list.className = 'summary-affordable-list';
+      for (const item of newlyAffordable.slice(0, 3)) {
+        const chip = document.createElement('button');
+        chip.type = 'button';
+        chip.className = 'summary-affordable-chip';
+        chip.textContent = `${item.label} · ★ ${item.price}`;
+        chip.addEventListener('click', () => this.hooks.onOpenWardrobe(item.focus));
+        list.appendChild(chip);
+      }
+      box.append(head, list);
+      this.rewardsHost().appendChild(box);
+      this.affordableStrip = box;
+    }
   }
 
   /** Rewards fill the payroll pane of the folder when it exists (plain roots in tests have none). */

@@ -1,3 +1,5 @@
+import { registerLandmarks, type FieldLandmark } from './story/discoveries';
+import { field } from './story/field';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
@@ -108,6 +110,8 @@ export class WorldView {
   private flagGustDir = 1;
   private tent: THREE.Object3D | null = null;
   private tentSimX = 0;
+  field?: ReturnType<typeof field>;
+  discoveries: FieldLandmark[] = [];
   private updateCamp?: (time: number) => void;
   private tentBaseRotY = 0.38;
   private tentGust = 0;
@@ -287,6 +291,7 @@ export class WorldView {
    * switching to a different mountain disposes and rebuilds the static world cleanly.
    */
   setSim(sim: Sim) {
+    const changedCamp = ['tutorial','mt-blunder','mt-wipeout'].includes(sim.level.id) && sim.mode !== this.sim.mode;
     this.sim = sim;
     this.dynamic.clear();
     for (const f of this.followers.values()) f.dispose?.();
@@ -314,7 +319,7 @@ export class WorldView {
     this.birds?.reset();
     this.scars.clear();
 
-    if (sim.level.id !== this.levelId) {
+    if (changedCamp || sim.level.id !== this.levelId) {
       this.disposeStatic();
       this.buildStatic();
     } else {
@@ -365,6 +370,8 @@ export class WorldView {
     this.triggerPads = [];
     this.campGlow = null;
     this.tent = null;
+    this.field = undefined;
+    this.discoveries = [];
     this.updateCamp = undefined;
     this.cloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
     this.cloudDrift = 0;
@@ -397,6 +404,11 @@ export class WorldView {
     this.cloudBackdrop = buildCloudBackdrop(this.sim, this.group, this.cloudMat, onDispose);
     this.cloudDrift = 0;
     const landmarks = buildLandmarks(this.sim, this.group, this.decor, this.biomes, onDispose);
+    if (['tutorial','mt-blunder','mt-wipeout'].includes(this.sim.level.id) && this.sim.mode === 'casual') {
+      this.field = field(this.sim, this.group);
+      this.discoveries.push(...registerLandmarks(this.sim.level.id, this.field.landmarks));
+      onDispose(this.field.dispose);
+    }
     this.flag = landmarks.flag;
     this.flagSimX = landmarks.flagX;
     this.tent = landmarks.tent;
@@ -759,6 +771,7 @@ export class WorldView {
     if (!this.levelId) return;
     this.grassUniforms.breeze.value = t;
     decayGrassGust(this.grassUniforms, dt);
+    this.field?.update(this.sim.gary.x,t,this.reducedMotion);
     this.vignettes?.update(t, this.sim);
     const sim = this.sim;
     this.scars.update(dt, sim);
@@ -1003,6 +1016,14 @@ export class WorldView {
 
       let { hop, rotX, rotZ, headX, headY, leftX, rightX, leftZ, rightZ } = _marmotPose;
 
+      if (this.field && m.gag === 'sketch') {
+        const stare = THREE.MathUtils.smoothstep(sim.gary.x, 105, 155) - THREE.MathUtils.smoothstep(sim.gary.x, 235, 279);
+        headY = THREE.MathUtils.lerp(headY, -baseRotY, stare);
+        headX *= 1-stare;
+        leftX = THREE.MathUtils.lerp(leftX,-2.05,stare);
+        rightX = THREE.MathUtils.lerp(rightX,-2.35,stare);
+        hop *= 1-stare;
+      }
       // Startled wind lean + arm flail Easter egg when the player gusts nearby.
       if (gustEnv > 0) {
         hop += gustEnv * 0.16;

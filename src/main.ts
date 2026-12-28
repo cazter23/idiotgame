@@ -1,3 +1,6 @@
+import { reserve, episodes, type Episode } from './cinematics/reserve';
+import { isStoryCaseId } from './sim/story-state';
+import { foothills } from './cinematics/foothills';
 import { GameAudio } from './audio/game-audio';
 import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from './sim/level';
 import type { CustomLevelDoc } from './sim/custom-level';
@@ -30,8 +33,12 @@ import { setScreenShake } from './render/fx';
 import { TitleScene } from './render/title-scene';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
-import { makeEndingFilm } from './render/ending-film';
-import { EndingCutscene, type EndingCutsceneData } from './ui/ending-cutscene';
+import type { CutsceneCue } from './ending-timeline';
+import { StoryDirector } from './cinematics/director';
+import { ENDING_CINEMATIC_ID, createEndingDefinition } from './cinematics/ending-definition';
+import { productionShowcase } from './cinematics/showcase';
+import type { CinematicContext } from './cinematics/types';
+import './ui/ending-cutscene.css';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
 import { RequisitionModal } from './ui/requisition';
@@ -44,10 +51,18 @@ import {
   parseSavedSprintOfficial,
 } from './ui/level-select';
 import { RestartWipe } from './ui/restart-wipe';
+import { collectAffordableItems } from './ui/campaign-cta';
 import { CareerStore } from './ui/career-store';
 import { performanceReview } from './ui/run-records';
 import { formatKeyLabel, SettingsStore } from './ui/settings';
 import { pickUnseenEquipmentHint } from './ui/tutorial-state';
+import {
+  PromotionCeremony,
+  buildCeremonyPayload,
+  buildPreviewPromotions,
+  type CeremonyPreviewPreset,
+} from './ui/promotion-ceremony';
+import { castPowersFromEvents } from './ui/unlock-indicators';
 import { TitleQuipPicker } from './ui/title-quips';
 import { loadSprintGhost } from './ui/sprint-ghost';
 import type { DebugTools, TimeScale } from './ui/debug-tools';
@@ -75,6 +90,12 @@ const requestedSeed =
     : undefined;
 const editorRequested = params.has('editor');
 const endingRequested = params.has('ending');
+const promotionParam = debugRequested ? params.get('promotion') : null;
+const VALID_PROMOTION_PRESETS: readonly CeremonyPreviewPreset[] = ['blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'multi'];
+const promotionPreviewPreset: CeremonyPreviewPreset | null =
+  promotionParam && (VALID_PROMOTION_PRESETS as readonly string[]).includes(promotionParam)
+    ? (promotionParam as CeremonyPreviewPreset)
+    : null;
 const customParam = params.get('custom');
 const courseParam = params.get('course');
 const skipTitleBase =
@@ -340,6 +361,8 @@ async function boot() {
       throw new Error(decoded.error || 'Could not decode community course.');
     }
     closeEditorIfOpen();
+    promotionCeremony.destroy();
+    pendingPromotions = [];
     restartWipe.cancel();
     clearTitleQuip();
     disposeTitle();
@@ -400,6 +423,11 @@ async function boot() {
         : loadout,
       requisitionPool: allowedPool && allowedPool.length > 0 ? [...allowedPool] : requisitionPoolForCareer(),
     });
+    if (!customLevelDef && mode === 'casual' && ['tutorial', 'mt-blunder', 'mt-wipeout'].includes(next.level.id)) {
+      const cleared = career.value.campaignClears;
+      next.gary.awareness = next.level.id === 'mt-wipeout' || cleared.includes('mt-blunder') ? 2
+        : next.level.id === 'mt-blunder' || cleared.includes('tutorial') ? 1 : 0;
+    }
     if (invincibleParam) next.debug.invincible = true;
     if (infFaithParam) next.debug.infiniteFaith = true;
     debugTools?.bindSim(next);
@@ -449,14 +477,96 @@ async function boot() {
     skipped3DFinale = true;
   }
   const hud = new Hud(container, () => audio.menu.play('stamp'), openRequisitionDesk, skipAudacityFinale);
-  const endingCutscene = new EndingCutscene(container, {
-    isReducedMotion: reducedMotion,
-    canvas: renderer.canvas,
-    createFilm: (data, reduced) => makeEndingFilm(renderer.renderer, data.skinId, data.pennant, reduced),
-    onMusic: offset => audio.playEndingCutsceneMusic(offset),
-    onStopMusic: () => audio.stopEndingCutsceneMusic(),
-    onCue: (cue) => audio.playCutsceneCue(cue),
+  const storyDirector = new StoryDirector(container, {
+    player: {
+      canvas: renderer.canvas,
+      onMusic: (offset) => audio.playEndingCutsceneMusic(offset),
+      onStopMusic: () => audio.stopEndingCutsceneMusic(),
+      onCue: (event) => audio.playCutsceneCue(event.cue as CutsceneCue),
+    },
+    getFilmMode: () => settings.value.filmMode,
+    getHandledFilms: () => career.story.handledFilms,
+    onFilmHandled: (filmId) => {
+      if (freshEligible() && !editor?.isPlaytesting && !activeCustomDoc && !activeCommunityCourse) {
+        career.markFilmHandled(filmId);
+        if (filmId === '001A') career.markFilmHandled('001B');
+      }
+    },
+    setCutsceneActive: (active) => pause.setCutsceneActive(active),
+    suspendGameplay: () => {
+      hud.setCinemascope(false);
+      input.paused = true;
+      input.reset(sim);
+    },
+    resumeGameplay: () => {
+      last = performance.now();
+      input.paused = pause.paused || restartWipe.covering || Boolean(requisition?.open);
+    },
   });
+  for (const reel of ['001A','001B','001C'] as const) {
+    storyDirector.registry.register(foothills(renderer.renderer, reel));
+  }
+  function eligibleCampaignClimb() {
+    return isStoryCaseId(sim.level.id) && sim.mode === 'casual' && careerEligible &&
+      freshEligible() && !activeCommunityCourse && !activeCustomDoc && !editor;
+  }
+  for (const id of Object.keys(episodes) as Episode[]) storyDirector.registry.register(reserve(renderer.renderer, id));
+  function chapter() {
+    if (!eligibleCampaignClimb()) return;
+    switch (sim.level.id) {
+      case 'tutorial': return { intro: '001A', ending: '001C', handoff: 14.66 };
+      case 'mt-blunder': return { intro: '002A', ending: '002B', handoff: 18.72 };
+      case 'mt-wipeout': return { intro: '003A', ending: '003B', handoff: 24.36 };
+    }
+  }
+  storyDirector.registry.register(
+    createEndingDefinition(() => renderer.renderer, () => audio.prepareEnding()),
+  );
+
+  const endingCutscene = {
+    get isOpen() { return storyDirector.isFilmOpen; },
+    get currentScene() { return storyDirector.player.currentScene; },
+    get currentTime() { return storyDirector.player.currentTime; },
+    goToScene: (index: number) => storyDirector.player.goToScene(index),
+    seekTime: (seconds: number) => storyDirector.player.seekTime(seconds),
+    togglePause: () => storyDirector.player.togglePause(),
+    advance: () => storyDirector.player.advance(),
+    skip: () => storyDirector.player.skip(),
+    destroy: () => storyDirector.cancelAll(),
+  };
+
+  let releaseCeremonyOwner: (() => void) | null = null;
+  const promotionCeremony = new PromotionCeremony(container, {
+    isReducedMotion: reducedMotion,
+    isScreenShakeEnabled: () => settings.value.screenShake,
+    isTouch: () => matchMedia('(pointer: coarse)').matches,
+    getSettings: () => settings.value,
+    onAudioCue: (cue) => audio.playPromotionCue(cue),
+    onDuckMusic: (active) => audio.duckForPromotion(active),
+    onCancelAudio: () => audio.cancelPromotionAudio(),
+  });
+  function releaseCeremony() {
+    if (!releaseCeremonyOwner) return;
+    const release = releaseCeremonyOwner;
+    releaseCeremonyOwner = null;
+    release();
+  }
+  function playPromotionPreview(preset: CeremonyPreviewPreset, forceReducedMotion = false) {
+    releaseCeremony();
+    promotionCeremony.destroy();
+    const wasPaused = pause.paused;
+    const fakePromotions = buildPreviewPromotions(preset);
+    releaseCeremonyOwner = storyDirector.beginCeremony(() => promotionCeremony.destroy());
+    promotionCeremony.play(
+      fakePromotions,
+      () => {
+        releaseCeremony();
+        last = performance.now();
+        input.paused = wasPaused || pause.paused || restartWipe.covering || Boolean(requisition?.open);
+      },
+      { preview: true, forceReducedMotion },
+    );
+  }
   requisition = new RequisitionModal(container, {
     onApply: (nextLoadout) => {
       sim.requisition(nextLoadout);
@@ -514,14 +624,20 @@ async function boot() {
   let wardrobePrestigeActive = false;
   let wardrobePreviewActive = false;
   let climbUnlocked: CitationId[] = [];
+  let pendingPromotions: PromotionEvent[] = [];
   let synergiesThisClimb = 0;
   let clutchSavesThisClimb = 0;
   let divineFlowThisClimb = 0;
   const redraw = () => { titleFrame = -Infinity; };
 
+  let deskCareer = '';
+  let stillTimer = 0;
   function ensureTitle() {
+    const key = career.value.campaignClears.join(',');
+    if (title && key !== deskCareer) disposeTitle();
     if (!title) {
-      title = new TitleScene();
+      deskCareer = key;
+      title = new TitleScene(career.value.campaignClears, cue => audio.menu.play(cue));
       const outfit = wardrobePreviewSkin ?? career.equippedSkin;
       title.setSkin(outfit, false, outfit === career.equippedSkin ? career.collection?.color : undefined);
       title.previewPowerFx(wardrobePreviewPowerFx ?? career.equippedPowerFx, false);
@@ -539,6 +655,7 @@ async function boot() {
   }
 
   function disposeTitle() {
+    window.clearTimeout(stillTimer);
     title?.dispose();
     title = undefined;
     titleFrame = -Infinity;
@@ -578,40 +695,67 @@ async function boot() {
     }, 1400);
   }
 
-  function buildEndingCutsceneData(isPreview = false): EndingCutsceneData {
+  function buildCinematicContext(opts?: {
+    isPreview?: boolean;
+    isManualReplay?: boolean;
+    skinOverride?: GarySkinId | null;
+    forceReducedMotion?: boolean;
+  }): CinematicContext {
     const careerState = career.value;
     const clearedSet = new Set(careerState.mountainsCleared);
-    if (sim.won && !isPreview) clearedSet.add(sim.level.id);
+    const replay = Boolean(opts?.isManualReplay);
+    if (sim.won && !opts?.isPreview && !replay) clearedSet.add(sim.level.id);
+    const skinId = opts?.skinOverride ?? (replay ? careerState.equippedSkin : activeClimbSkin);
     return {
-      skinId: activeClimbSkin,
-      pennant: activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined,
-      mountainsCleared: isPreview ? Math.max(clearedSet.size, LEVELS.length) : clearedSet.size,
+      skinId,
+      pennant: !opts?.skinOverride && skinId === career.equippedSkin ? career.collection?.color : undefined,
+      mountainsCleared: opts?.isPreview ? Math.max(clearedSet.size, LEVELS.length) : clearedSet.size,
       totalMountains: LEVELS.length,
-      totalShrines: Math.max(careerState.totalShrines, sim.shrines.length),
-      totalDeaths: Math.max(careerState.totalDeaths, sim.deaths),
-      totalSaves: Math.max(careerState.totalClutchSaves, clutchSavesThisClimb),
+      totalShrines: replay ? careerState.totalShrines : Math.max(careerState.totalShrines, sim.shrines.length),
+      totalDeaths: replay ? careerState.totalDeaths : Math.max(careerState.totalDeaths, sim.deaths),
+      totalSaves: replay ? careerState.totalClutchSaves : Math.max(careerState.totalClutchSaves, clutchSavesThisClimb),
+      reducedMotion: opts?.forceReducedMotion || reducedMotion(),
+      isPreview: Boolean(opts?.isPreview),
+      isManualReplay: Boolean(opts?.isManualReplay),
     };
   }
 
-  function playEndingCutscene(opts?: { onDone?: () => void; scene?: number; isPreview?: boolean }) {
-    hud.setCinemascope(false);
-    pause.setCutsceneActive(true);
-    input.paused = true;
-    input.reset(sim);
-    endingCutscene.play(
-      buildEndingCutsceneData(Boolean(opts?.isPreview)),
-      () => {
-        pause.setCutsceneActive(false);
-        last = performance.now();
+  function playEndingCutscene(opts?: {
+    onDone?: () => void;
+    scene?: number;
+    isPreview?: boolean;
+    isReplay?: boolean;
+    skinOverride?: GarySkinId | null;
+    forceReducedMotion?: boolean;
+  }) {
+    const isCasualCampaign = sim.mode === 'casual' && !editor?.isPlaytesting && !activeCustomDoc && !activeCommunityCourse;
+    const kind = opts?.isPreview ? 'preview' : opts?.isReplay ? 'replay' : 'closing';
+    void storyDirector.playById(ENDING_CINEMATIC_ID, {
+      kind,
+      context: buildCinematicContext({
+        isPreview: opts?.isPreview,
+        isManualReplay: opts?.isReplay,
+        skinOverride: opts?.skinOverride,
+        forceReducedMotion: opts?.forceReducedMotion,
+      }),
+      startScene: opts?.scene ?? 0,
+      restoreFocus: kind !== 'closing',
+      isCasualCampaign,
+      isEligible: careerEligible,
+      onDone: () => {
         opts?.onDone?.();
-        input.paused = pause.paused || restartWipe.covering || Boolean(requisition?.open);
       },
-      opts?.scene ?? 0,
-    );
+    });
   }
 
+  let firstClearPhotoId: string | undefined;
+
   function resetClimb(keepTutorialDismissed = false) {
-    endingCutscene.destroy();
+    firstClearPhotoId = undefined;
+    releaseCeremony();
+    storyDirector.cancelAll();
+    promotionCeremony.destroy();
+    pendingPromotions = [];
     pause.setCutsceneActive(false);
     summitAt = null;
     skipSummitSummary = false;
@@ -711,6 +855,10 @@ async function boot() {
     }
     if (pause.canRestart) triggerRestart({ cue: 'paper' });
   });
+  input.shouldBlockInput = (event) =>
+    event instanceof PointerEvent
+      ? storyDirector.inputGuard.shouldBlockPointer(event)
+      : storyDirector.inputGuard.shouldBlockKey(event);
   input.reset(sim);
   if (tune) tunePanel = new tune.TunePanel(container, restart);
 
@@ -723,7 +871,10 @@ async function boot() {
     editorLoading = true;
     try {
       const { LevelEditorController } = await import('./editor/editor');
-      endingCutscene.destroy();
+      releaseCeremony();
+      storyDirector.cancelAll();
+      promotionCeremony.destroy();
+      pendingPromotions = [];
       pause.setCutsceneActive(false);
       hud.setCinemascope(false);
       restartWipe.cancel();
@@ -855,8 +1006,48 @@ async function boot() {
       triggerRestart({ cue: 'start' });
     },
     onNextLevel: setLevel,
+    onArrival: ids => {
+      if (!reducedMotion()) ensureTitle().desk?.welcome(ids);
+      redraw();
+    },
+    onSouvenir: (index, activate) => {
+      const scene = ensureTitle();
+      if (activate) {
+        scene.antics.wake();
+        window.clearTimeout(stillTimer);
+        if (reducedMotion()) stillTimer = window.setTimeout(() => {
+          scene.desk?.resetToy();
+          redraw();
+        }, 2850);
+      }
+      scene.desk?.inspect(index, activate);
+      redraw();
+    },
+    onArchives: async () => {
+      const [{ openArchives }, art] = await Promise.all([
+        import('./ui/first-case'),
+        import('./render/story/garden-set'),
+      ]);
+      if (!titleIsActive() || storyDirector.isBusy || document.querySelector('dialog.first-case')) return;
+      openArchives(career, storyDirector.registry, pause.getAllBests(), pause.getAllSprintBests(), (ids, done) => {
+        const context = buildCinematicContext({ isManualReplay: true });
+        const finish = (failed = false) => { redraw(); done(failed); };
+        function play(index: number) {
+          const id = ids[index];
+          if (!id) { finish(); return; }
+          void storyDirector.playById(id, {
+            kind: 'replay', context, restoreFocus: false,
+            hasNextFilm: index < ids.length - 1,
+            onDone: () => play(index + 1),
+            onSkip: () => finish(),
+            onError: () => finish(true),
+          });
+        }
+        play(0);
+      }, () => audio.menu.play('paper'), art);
+    },
     onReplayEnding: () => {
-      playEndingCutscene();
+      playEndingCutscene({ isReplay: true });
     },
     onOpenEditor: () => {
       if (activeCommunityCourse && !activeCommunityCourse.allowRemix) {
@@ -891,6 +1082,7 @@ async function boot() {
       skipSummitSummary = false;
       summitHitstopMs = 0;
       climbUnlocked = [];
+      pendingPromotions = [];
       synergiesThisClimb = 0;
       clutchSavesThisClimb = 0;
       divineFlowThisClimb = 0;
@@ -904,6 +1096,7 @@ async function boot() {
       syncSprintAssist();
     },
     onDeploy: (selected, deployedLevelId, deployedMode, deployedLoadout) => {
+      firstClearPhotoId = undefined;
       if (selected && deployedLevelId && deployedMode) {
         // Casual and Sprint share terrain + 3D world, so re-init only the lightweight Sim/HUD/atmosphere.
         modifiers = { ...selected };
@@ -928,9 +1121,27 @@ async function boot() {
         syncSprintAssist();
       }
       last = performance.now();
+      if (chapter()) {
+        // Let the loading overlay finish restoring input before borrowing the canvas.
+        queueMicrotask(() => {
+          const film = chapter();
+          if (!film) return;
+          if (film.intro !== '001A') {
+            void storyDirector.playById(film.intro, { kind: 'opening', context: buildCinematicContext() });
+            return;
+          }
+          const opening = foothills(renderer.renderer, '001A', () => renderer.render(0, input, false, 1));
+          void storyDirector.playDefinition(opening, { kind:'opening', context:buildCinematicContext() });
+        });
+      }
     },
+    canRecordStory: () => freshEligible() && !editor?.isPlaytesting && !activeCustomDoc && !activeCommunityCourse,
     onTitle: () => {
-      endingCutscene.destroy();
+      firstClearPhotoId = undefined;
+      releaseCeremony();
+      storyDirector.cancelAll();
+      promotionCeremony.destroy();
+      pendingPromotions = [];
       pause.setCutsceneActive(false);
       closeEditorIfOpen();
       clearCustomCourse();
@@ -1080,6 +1291,7 @@ async function boot() {
       if (
         summitAt !== null &&
         !endingCutscene.isOpen &&
+        !promotionCeremony.isOpen &&
         !pause.paused &&
         !pause.onTitleScreen &&
         !pause.isLoading &&
@@ -1133,6 +1345,7 @@ async function boot() {
   }
 
   function mountDebugTools(mod: typeof import('./ui/debug-tools')): DebugTools {
+    storyDirector.registry.register(productionShowcase(renderer.renderer));
     const tools = new mod.DebugTools({
       container,
       getSim: () => sim,
@@ -1161,6 +1374,26 @@ async function boot() {
       },
       clearRecords: () => pause.clearRecords(),
       career,
+      previewPromotion: (preset, forceReduced) => {
+        recordEligible = false;
+        careerEligible = false;
+        playPromotionPreview(preset, forceReduced);
+      },
+      storyDirector,
+      previewStory: ({ filmId, skinOverride, reducedMotion: forceReduced, startScene }) => {
+        recordEligible = false;
+        careerEligible = false;
+        return storyDirector.playById(filmId, {
+          kind: 'preview',
+          context: buildCinematicContext({
+            isPreview: true,
+            skinOverride,
+            forceReducedMotion: forceReduced,
+          }),
+          startScene: startScene ?? 0,
+          restoreFocus: true,
+        });
+      },
     });
     debugTools = tools;
     return tools;
@@ -1205,6 +1438,10 @@ async function boot() {
     let wasOnTitle = titleLikeMenu();
     const syncTitleMenu = () => {
       const onTitle = titleLikeMenu();
+      if (pauseMenu.dataset.view !== 'title') {
+        title?.desk?.settle();
+        title?.desk?.resetToy();
+      }
       const leftTitle = wasOnTitle && !onTitle;
       wasOnTitle = onTitle;
       // Let touch drags blow gusts across the title backdrop without scrolling or pull-to-refresh.
@@ -1227,6 +1464,7 @@ async function boot() {
     if (titleIsActive()) title?.antics.wake();
   };
   container.addEventListener('pointerdown', wakeTitle, true);
+  pauseMenu?.addEventListener('click', () => title?.desk?.settle(), true);
   container.addEventListener('pointermove', wakeTitle);
   window.addEventListener('keydown', wakeTitle);
 
@@ -1263,7 +1501,8 @@ async function boot() {
       title?.releaseCloud();
       return;
     }
-    if (!titleIsActive()) return;
+    if (!titleIsActive() || event.target !== pauseMenu ||
+        document.elementFromPoint(event.clientX,event.clientY) !== pauseMenu) return;
     const dx = event.clientX - drag.x;
     const dy = event.clientY - drag.y;
     const dist = Math.hypot(dx, dy);
@@ -1383,6 +1622,9 @@ async function boot() {
         climbUnlocked = [...new Set([...climbUnlocked, ...midUnlocked])];
         showCitationUnlocks(midUnlocked);
       }
+      for (const usedPower of castPowersFromEvents(events)) {
+        career.markPowerUsed(usedPower);
+      }
     }
     if (events.some((event) => event.type === 'sprintReset')) {
       triggerRestart({ cue: 'paper' });
@@ -1448,6 +1690,8 @@ async function boot() {
       let winUnlocked: CitationId[] = [];
       let winPayout: ClimbStarPayout | null = null;
       let winPromotions: PromotionEvent[] = [];
+      let isFirstCampaignClear = false;
+      const preWinGoldStars = career.goldStars;
       if (eligible) {
         const elapsedMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
         const shiftReview = sim.mode === 'casual'
@@ -1481,9 +1725,16 @@ async function boot() {
         winUnlocked = result.newlyUnlocked;
         winPayout = result.payout;
         winPromotions = result.promotions;
+        isFirstCampaignClear = result.isFirstCampaignClear;
+        firstClearPhotoId = isFirstCampaignClear ? sim.level.id : undefined;
       }
+      const newlyAffordable = eligible ? collectAffordableItems(career.value, preWinGoldStars) : [];
       const allClimbUnlocks = [...new Set([...climbUnlocked, ...winUnlocked])];
-      pause.setLatestUnlocks(allClimbUnlocks, winPayout, winPromotions);
+      pendingPromotions = winPromotions;
+      pause.setLatestUnlocks(allClimbUnlocks, winPayout, winPromotions, {
+        isFirstCampaignClear,
+        newlyAffordable,
+      });
       showCitationUnlocks(winUnlocked);
       if (sim.level.id === 'mt-audacity') void audio.prepareEnding();
       summitAt = sim.now;
@@ -1556,13 +1807,13 @@ async function boot() {
       requestAnimationFrame(frame);
       return;
     }
-    if (endingCutscene.isOpen) {
+    if (storyDirector.currentOwner === 'film') {
       debugTools?.frame();
       requestAnimationFrame(frame);
       return;
     }
     let review = false;
-    const blocked = pause.paused || restartWipe.covering || Boolean(requisition?.open);
+    const blocked = pause.paused || restartWipe.covering || Boolean(requisition?.open) || promotionCeremony.isOpen;
     if (!blocked) {
       if (summitHitstopMs > 0 || beatHitstopMs > 0) {
         summitHitstopMs = Math.max(0, summitHitstopMs - dt * 1000);
@@ -1595,18 +1846,60 @@ async function boot() {
       if (title) disposeTitle();
       titleFrame = -Infinity;
       renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
+      if (!blocked && eligibleCampaignClimb() && sim.gary.alive && !sim.won) {
+        let discovered = false;
+        for (const { id } of renderer.visibleDiscoveries()) {
+          if (career.recordDiscovery(id)) discovered = true;
+        }
+        if (discovered && !sim.inPeril) audio.playCutsceneCue('shutter');
+      }
       if (!blocked && renderer.footContact) audio.footstep(sim, renderer.footContact.x);
       hud.update(sim, renderer, input);
       if (review) {
         const isAudacityFinale = sim.level.id === 'mt-audacity' && !editor?.isPlaytesting;
         const fastSprintSkip = skipped3DFinale && sim.mode === 'sprint';
         skipped3DFinale = false;
+        const photoId = firstClearPhotoId === sim.level.id && career.value.campaignClears.includes(firstClearPhotoId)
+          ? firstClearPhotoId : undefined;
+        firstClearPhotoId = undefined;
+        const ceremonyPromotions = pendingPromotions;
+        pendingPromotions = [];
         if (isAudacityFinale && !fastSprintSkip) {
-          pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen());
+          pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen(), photoId);
           playEndingCutscene({ onDone: () => pause.openSummary() });
+        } else if (chapter() || buildCeremonyPayload(ceremonyPromotions)) {
+          hud.setCinemascope(false);
+          pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen(), photoId);
+          audio.setMode('summary');
+          function finishClimb(skipIntroAct = false) {
+            if (!buildCeremonyPayload(ceremonyPromotions)) {
+              pause.openSummary();
+              return;
+            }
+            releaseCeremonyOwner = storyDirector.beginCeremony(() => promotionCeremony.destroy());
+            const done = () => {
+              releaseCeremony();
+              last = performance.now();
+              pause.openSummary();
+            };
+            if (!promotionCeremony.play(ceremonyPromotions, done, { skipIntroAct })) done();
+          }
+          const film = chapter();
+          if (film) {
+            let stamped = false;
+            const unsubscribe = storyDirector.subscribeState(state => {
+              if (state) stamped = state.time >= film.handoff;
+              else unsubscribe();
+            });
+            void storyDirector.playById(film.ending, {
+              kind: 'closing', context: buildCinematicContext(),
+              onDone: () => { unsubscribe(); finishClimb(stamped); },
+              onError: () => { unsubscribe(); finishClimb(); },
+            });
+          } else finishClimb();
         } else {
           hud.setCinemascope(false);
-          pause.showSummary(renderer.canvas, renderer.garyHeadScreen());
+          pause.showSummary(renderer.canvas, renderer.garyHeadScreen(), photoId);
         }
       }
     }
@@ -1646,6 +1939,8 @@ async function boot() {
 
   if (endingRequested && !editorRequested) {
     playEndingCutscene({ isPreview: true });
+  } else if (promotionPreviewPreset && !editorRequested) {
+    playPromotionPreview(promotionPreviewPreset, params.has('reduced'));
   }
 
   // Handle for automated playtests and debugging from the console.
@@ -1659,8 +1954,11 @@ async function boot() {
     get editor() {
       return editor;
     },
+    storyDirector,
     endingCutscene,
     playEndingCutscene,
+    promotionCeremony,
+    playPromotionPreview,
     openEditor,
     renderer,
     pause,

@@ -175,6 +175,21 @@ export const LINES = {
   uphillBoost: ['WHEEE SHORTCUT!!', 'BOOST!!', 'EXPRESS LANE!!'],
 
   /** One of your powers moved him and he's fine: he's delighted. */
+  luck: {
+    gust: ['wind likes me', 'good wind today'], earth: ['nice floor', 'lucky me'],
+    boulder: ['helpful rock', 'lucky me'], nimbus: ['lucky cloud'], tether: ['nice string'], chrono: ['slow day'],
+  } as Record<PowerKind, Pool>,
+  pattern: {
+    gust: ['that wind again', 'i remember that breeze'], earth: ['how did that happen', 'weird'],
+    boulder: ['that rock again', 'weird'], nimbus: ['how did that happen', 'hi again cloud'],
+    tether: ['that string again'], chrono: ['weird'],
+  } as Record<PowerKind, Pool>,
+  firstDay: {
+    gust: ['wow windy', 'lucky me', 'the air likes me'],
+    earth: ['helpful floor', 'thanks dirt'],
+    boulder: ['thanks rock', 'good rock'],
+    nimbus: ['thanks cloud'], tether: ['nice string'], chrono: ['slow day'],
+  } as Record<PowerKind, Pool>,
   thanks: {
     gust: ['wow thanks wind', 'wheee!', 'who pushed me', 'the air likes me', 'whoosh!'],
     earth: ['the ground likes me!!', "i'm tall now", 'ooh. elevator', 'up we go!'],

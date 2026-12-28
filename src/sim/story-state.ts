@@ -1,0 +1,184 @@
+/**
+ * Pure campaign story persistence types, canonical ID allowlists, and Janet commentary selection.
+ * Kept strictly free of DOM, Three.js, storage, and cinematic playback state.
+ */
+
+export type StoryCaseId =
+  | 'tutorial'
+  | 'mt-blunder'
+  | 'mt-wipeout'
+  | 'mt-sizzle'
+  | 'mt-mirage'
+  | 'mt-audacity';
+
+export const STORY_CASE_IDS: readonly StoryCaseId[] = [
+  'tutorial',
+  'mt-blunder',
+  'mt-wipeout',
+  'mt-sizzle',
+  'mt-mirage',
+  'mt-audacity',
+];
+
+export const STORY_FILMS_BY_CASE: Readonly<Record<StoryCaseId, readonly string[]>> = {
+  tutorial: ['001A', '001B', '001C'],
+  'mt-blunder': ['002A', '002B'],
+  'mt-wipeout': ['003A', '003B'],
+  'mt-sizzle': ['004A', '004B'],
+  'mt-mirage': ['005A', '005B'],
+  'mt-audacity': ['006A', '006B', '006C'],
+};
+
+export const STORY_FILM_IDS: readonly string[] = STORY_CASE_IDS.flatMap(
+  (caseId) => STORY_FILMS_BY_CASE[caseId],
+);
+
+export const STORY_DISCOVERY_IDS: readonly string[] = [
+  '001-d1', '001-d2',
+  '002-d1', '002-d2',
+  '003-d1', '003-d2',
+  '004-d1', '004-d2',
+  '005-d1', '005-d2',
+  '006-d1', '006-d2',
+];
+
+export const STORY_DOCUMENT_IDS: readonly string[] = [
+  'doc-001-c1', 'doc-001-c2', 'doc-001-d1', 'doc-001-d2',
+  'doc-002-c1', 'doc-002-c2', 'doc-002-d1', 'doc-002-d2',
+  'doc-003-c1', 'doc-003-c2', 'doc-003-d1', 'doc-003-d2',
+  'doc-004-c1', 'doc-004-c2', 'doc-004-d1', 'doc-004-d2',
+  'doc-005-c1', 'doc-005-c2', 'doc-005-d1', 'doc-005-d2',
+  'doc-006-c1', 'doc-006-c2', 'doc-006-d1', 'doc-006-d2',
+];
+
+export interface CareerStoryState {
+  version: 1;
+  /** Orientation papers exposed by the original Case 001 viewer before its clear. */
+  legacyOrientationAccess: boolean;
+  /** Legitimate casual campaign entries (also grants opening film access in Archives). */
+  enteredCases: string[];
+  /** Stable film IDs completed, skipped, or suppressed by film preference. */
+  handledFilms: string[];
+  /** Registered landmark discovery IDs earned on casual climbs. */
+  discoveries: string[];
+  /** Opened incident document IDs (independent of unlocks and rewards). */
+  readDocuments: string[];
+  /** First-clear campaign case IDs awaiting one consolidated title return arrival. */
+  pendingArrivals: string[];
+}
+
+export function isStoryCaseId(levelId: string): levelId is StoryCaseId {
+  return (STORY_CASE_IDS as readonly string[]).includes(levelId);
+}
+
+export function emptyStoryState(): CareerStoryState {
+  return {
+    version: 1,
+    legacyOrientationAccess: false,
+    enteredCases: [],
+    handledFilms: [],
+    discoveries: [],
+    readDocuments: [],
+    pendingArrivals: [],
+  };
+}
+
+function uniqueAllowed(value: unknown, allowed: readonly string[]): string[] {
+  if (!Array.isArray(value)) return [];
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of value) {
+    if (typeof entry !== 'string' || !allowed.includes(entry) || seen.has(entry)) continue;
+    seen.add(entry);
+    out.push(entry);
+  }
+  return out;
+}
+
+/**
+ * Defensively parse and migrate persisted story state.
+ * For pre-story saves (`!storyMigrated`), already-cleared campaign cases are marked entered
+ * with their films handled so established players get no surprise cinematic queue or unread flood,
+ * and zero discoveries or pending arrivals are ever invented.
+ */
+export function parseStoryState(
+  rawStory: unknown,
+  campaignClears: readonly string[],
+  storyMigrated: boolean,
+): CareerStoryState {
+  const validClears = campaignClears.filter(isStoryCaseId);
+  const rawObj =
+    rawStory && typeof rawStory === 'object' && !Array.isArray(rawStory)
+      ? (rawStory as Record<string, unknown>)
+      : null;
+
+  if (!storyMigrated || !rawObj) {
+    const handledFilms = uniqueAllowed(
+      validClears.flatMap((caseId) => STORY_FILMS_BY_CASE[caseId]),
+      STORY_FILM_IDS,
+    );
+    return {
+      version: 1,
+      legacyOrientationAccess: false,
+      enteredCases: [...new Set(validClears)],
+      handledFilms,
+      discoveries: rawObj ? uniqueAllowed(rawObj.discoveries, STORY_DISCOVERY_IDS) : [],
+      readDocuments: rawObj ? uniqueAllowed(rawObj.readDocuments, STORY_DOCUMENT_IDS) : [],
+      pendingArrivals: [],
+    };
+  }
+
+  const enteredCases = uniqueAllowed(rawObj.enteredCases, STORY_CASE_IDS);
+  return {
+    version: 1,
+    legacyOrientationAccess: rawObj.legacyOrientationAccess === true ||
+      (rawObj.legacyOrientationAccess === undefined && enteredCases.includes('tutorial')),
+    enteredCases,
+    handledFilms: uniqueAllowed(rawObj.handledFilms, STORY_FILM_IDS),
+    discoveries: uniqueAllowed(rawObj.discoveries, STORY_DISCOVERY_IDS),
+    readDocuments: uniqueAllowed(rawObj.readDocuments, STORY_DOCUMENT_IDS),
+    pendingArrivals: uniqueAllowed(rawObj.pendingArrivals, STORY_CASE_IDS),
+  };
+}
+
+/** Add a unique validated ID to a story list without mutating the original state. */
+export function appendStoryId(list: readonly string[], id: string): string[] {
+  return list.includes(id) ? [...list] : [...list, id];
+}
+
+/** Sort pending arrival case IDs into canonical campaign order for consolidated presentation. */
+export function sortStoryCaseIds(ids: readonly string[]): string[] {
+  const unique = [...new Set(ids.filter(isStoryCaseId))];
+  unique.sort((a, b) => STORY_CASE_IDS.indexOf(a) - STORY_CASE_IDS.indexOf(b));
+  return unique;
+}
+
+export interface JanetReviewStats {
+  deaths: number;
+  friendlyFireDeaths: number;
+  shrines: number;
+  clutchSaves: number;
+}
+
+/**
+ * Priority-ordered Heaven HR performance review commentary from Janet (Mortal Protection).
+ * Matches docs/campaign-story-spec.md §3 and docs/campaign-production-bible.md §6.4.
+ */
+export function selectJanetComment(stats: JanetReviewStats): string {
+  if (stats.deaths === 0) {
+    return "I've checked twice. Apparently this is correct.";
+  }
+  if (stats.friendlyFireDeaths >= 3) {
+    return 'You have read the job description, yes?';
+  }
+  if (stats.deaths >= 10) {
+    return 'Afterlife Processing would like a word.';
+  }
+  if (stats.shrines >= 5) {
+    return "We've had to register another religion.";
+  }
+  if (stats.clutchSaves >= 3) {
+    return 'I have developed a nervous twitch.';
+  }
+  return 'One human returned in serviceable condition.';
+}

@@ -396,6 +396,7 @@ export class Hud {
       this.sprintOneLife = this.sprintMode && Boolean(sim.modifiers.ironGary);
       this.sprintHud.hidden = !this.sprintMode;
       this.setLoadout(sim.loadout);
+      this.syncNewPowerHighlights(tutorialOpts?.equipmentHint ?? null);
       this.tutorial.reset(sim, keepTutorialDismissed, tutorialOpts);
     }
   }
@@ -420,12 +421,14 @@ export class Hud {
           if (e.god) this.pulse('boulder');
           break;
         case 'nimbusSpawn':
+          this.clearNewPowerHighlight('nimbus');
           this.pulse('nimbus');
           break;
         case 'nimbusBounce':
           this.pulse('nimbus', getPowerMeta('nimbus').secondaryPulseTransform);
           break;
         case 'tetherSpawn':
+          this.clearNewPowerHighlight('tether');
           this.pulse('tether');
           break;
         case 'tetherLatch':
@@ -433,6 +436,7 @@ export class Hud {
           this.pulse('tether', getPowerMeta('tether').secondaryPulseTransform);
           break;
         case 'chronoSpawn':
+          this.clearNewPowerHighlight('chrono');
           this.pulse('chrono');
           break;
         case 'chronoPop':
@@ -559,6 +563,17 @@ export class Hud {
       const cost = this.slotCosts.get(meta.kind);
       if (cost) cost.textContent = meta.costLabel();
     }
+  }
+
+  /** Briefly spotlight a newly issued power slot on first climb until the player casts it. */
+  syncNewPowerHighlights(power: PowerKind | null) {
+    for (const [kind, slot] of this.powerSlots) {
+      slot.classList.toggle('is-new-arrival', kind === power);
+    }
+  }
+
+  clearNewPowerHighlight(power: PowerKind) {
+    this.powerSlots.get(power)?.classList.remove('is-new-arrival');
   }
 
   private pulse(power: PowerKind, transform = getPowerMeta(power).pulseTransform) {

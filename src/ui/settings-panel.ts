@@ -1,6 +1,7 @@
 import { POWER_META, touchShortcutHelp } from './power-meta';
 import {
   formatKeyLabel,
+  type FilmPlaybackMode,
   type GameSettings,
   type GraphicsQuality,
   type KeybindAction,
@@ -42,6 +43,12 @@ const OVERLAY_DESCRIPTIONS: Record<PerformanceOverlayMode, string> = {
   off: 'Hidden during play',
   compact: 'Corner FPS pill & frame graph',
   detailed: 'Adds 1% low, worst frame & GPU stats',
+};
+
+const FILM_MODE_DESCRIPTIONS: Record<FilmPlaybackMode, string> = {
+  once: 'Play campaign films on your first visit or clear',
+  always: 'Play on intentional visits and clears (never on retries)',
+  skip: 'Skip automatic films; keep rewards and replay access',
 };
 
 const POWER_KEYBINDS: readonly [KeybindAction, string][] = [
@@ -302,6 +309,35 @@ export class SettingsPanel {
     this.addToggle(panel, 'PB Ghost', 'Golden ghost of your fastest Official Sprint',
       (s) => s.sprintGhost, (v) => store.update({ sprintGhost: v }));
 
+    const filmRow = el('div', 'settings-row settings-row-stack', panel);
+    const filmCopy = el('span', 'settings-copy', filmRow);
+    el('b', '', filmCopy).textContent = 'Campaign films';
+    const filmDesc = el('small', '', filmCopy);
+    const filmSeg = el('div', 'settings-segmented', filmRow);
+    filmSeg.setAttribute('role', 'radiogroup');
+    filmSeg.setAttribute('aria-label', 'Campaign films');
+    const filmButtons = new Map<FilmPlaybackMode, HTMLButtonElement>();
+    for (const [mode, label] of [['once', 'Once'], ['always', 'Always'], ['skip', 'Skip']] as const) {
+      const btn = el('button', 'settings-seg-btn', filmSeg);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        this.opts.onCue();
+        store.update({ filmMode: mode });
+      });
+      filmButtons.set(mode, btn);
+    }
+    this.syncers.push((s) => {
+      filmDesc.textContent = FILM_MODE_DESCRIPTIONS[s.filmMode];
+      for (const [mode, btn] of filmButtons) {
+        const active = s.filmMode === mode;
+        btn.setAttribute('aria-checked', String(active));
+        btn.classList.toggle('active', active);
+        btn.tabIndex = active ? 0 : -1;
+      }
+    });
+
     const bestsRow = el('div', 'settings-row', panel);
     const bestsCopy = el('span', 'settings-copy', bestsRow);
     el('b', '', bestsCopy).textContent = 'Personal bests';
@@ -334,8 +370,8 @@ export class SettingsPanel {
 
     const careerRow = el('div', 'settings-row', panel);
     const careerCopy = el('span', 'settings-copy', careerRow);
-    el('b', '', careerCopy).textContent = 'Locker & Citations';
-    el('small', '', careerCopy).textContent = 'Reset Gold Stars, locker items and Citations only';
+    el('b', '', careerCopy).textContent = 'Career & Story';
+    el('small', '', careerCopy).textContent = 'Reset Gold Stars, locker items, Citations, story progress and summit photos';
     const careerBtn = el('button', 'settings-mini-btn danger', careerRow);
     careerBtn.type = 'button';
     careerBtn.textContent = 'Reset';

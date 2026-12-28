@@ -58,6 +58,7 @@ import {
   powerUnlockRequirement,
 } from '../sim/progression';
 import type { CareerStore } from './career-store';
+import type { LockerFocusTarget } from './campaign-cta';
 import {
   renderBoulderSkinIcon,
   renderEarthSkinIcon,
@@ -240,6 +241,7 @@ export class WardrobeView {
   private activePowerSubtab: PowerSkinSubtab = 'gust';
   private itemFilter: ItemFilter = 'all';
   private citationFilter: CitationFilter = 'active';
+  private focusedCitationId: string | null = null;
   private selectedSkinId: GarySkinId;
   private selectedPowerFxId: PowerFxId;
   private selectedEarthSkinId: EarthSkinId;
@@ -501,18 +503,48 @@ export class WardrobeView {
     this.selectedShrineId = this.resolveShrine(this.career.equippedShrine);
   }
 
-  show(tab: LockerTab = this.activeTab) {
-    this.careerPage = tab === 'citations' ? 'Overview' : null;
+  show(tab: LockerTab = this.activeTab, focus?: LockerFocusTarget) {
+    const targetTab = focus?.tab ?? tab;
+    this.focusedCitationId = focus?.tab === 'citations' ? (focus.citationId ?? null) : null;
+    this.careerPage =
+      targetTab === 'citations'
+        ? (focus?.tab === 'citations' && focus.citationId ? 'Citations' : 'Overview')
+        : null;
     this.scroll.scrollTop = 0;
-    this.activeTab = tab;
+    this.activeTab = targetTab;
     this.open = true;
     this.yaw = 0;
     this.selectEquippedItems();
+    if (focus) {
+      if (focus.tab === 'gary') {
+        if (focus.filter) this.itemFilter = focus.filter;
+        if (focus.skinId) this.selectedSkinId = this.resolveSkin(focus.skinId);
+      } else if (focus.tab === 'shrines') {
+        if (focus.filter) this.itemFilter = focus.filter;
+        if (focus.shrineId) this.selectedShrineId = this.resolveShrine(focus.shrineId);
+      } else if (focus.tab === 'powers') {
+        this.activePowerSubtab = focus.powerSubtab;
+        if (focus.filter) this.itemFilter = focus.filter;
+        if (focus.powerSubtab === 'gust' && focus.powerFxId) this.selectedPowerFxId = this.resolvePowerFx(focus.powerFxId);
+        if (focus.powerSubtab === 'earth' && focus.earthSkinId) this.selectedEarthSkinId = this.resolveEarthSkin(focus.earthSkinId);
+        if (focus.powerSubtab === 'boulder' && focus.boulderSkinId) this.selectedBoulderSkinId = this.resolveBoulderSkin(focus.boulderSkinId);
+        if (focus.powerSubtab === 'nimbus' && focus.nimbusSkinId) this.selectedNimbusSkinId = this.resolveNimbusSkin(focus.nimbusSkinId);
+        if (focus.powerSubtab === 'tether' && focus.tetherSkinId) this.selectedTetherSkinId = this.resolveTetherSkin(focus.tetherSkinId);
+        if (focus.powerSubtab === 'chrono' && focus.chronoSkinId) this.selectedChronoSkinId = this.resolveChronoSkin(focus.chronoSkinId);
+      }
+    }
     this.sessionUnseenSkins = new Set(this.career.value.unseenSkins);
     this.sessionUnseenChronoSkins = new Set(this.career.value.unseenChronoSkins);
     this.sessionUnseenShrines = new Set(this.career.value.unseenShrines);
     this.sessionUnseenCitations = new Set(this.career.value.unseenCitations);
-    if (tab === 'citations') this.citationFilter = this.sessionUnseenCitations.size ? 'all' : 'active';
+    if (targetTab === 'citations') {
+      this.citationFilter =
+        focus?.tab === 'citations' && focus.citationFilter
+          ? focus.citationFilter
+          : (focus?.tab === 'citations' && focus.citationId) || this.sessionUnseenCitations.size
+            ? 'all'
+            : 'active';
+    }
     // Keep Career's unseen Citations dot intact when opening the Locker on an item tab.
     this.career.markLockerSeen(this.activeTab === 'citations' ? 'career' : 'locker');
     this.syncStagePreviews(false);
@@ -527,6 +559,7 @@ export class WardrobeView {
   close() {
     if (!this.open) return;
     this.open = false;
+    this.focusedCitationId = null;
     this.stageTools.hidden = true;
     this.comparing = false;
     this.sessionUnseenSkins.clear();
@@ -2000,7 +2033,8 @@ export class WardrobeView {
     const heading = el('div', 'wardrobe-detail-heading', this.detail);
     const names = el('div', 'wardrobe-detail-names', heading);
     el('h2', '', names).textContent = skin.name;
-    el('p', 'wardrobe-tagline', names).textContent = skin.tagline;
+    el('p', 'wardrobe-tagline', names).textContent = skin.tagline +
+      (skin.id === 'beekeeper' ? ' HR note — Bees remain independent contractors.' : '');
 
     const badges = el('div', 'wardrobe-detail-badges', heading);
     this.appendIssuedStampIfActive(badges, `gary:${skin.id}`);
@@ -2340,9 +2374,17 @@ export class WardrobeView {
 
     this.citationsList.replaceChildren();
     for (const { citation, progress, done } of visible) {
-      const slip = el('article', `bounty-slip${done ? ' is-done' : ''}${citation.trophyReward ? ' has-trophy' : ''}`, this.citationsList);
+      const isFocused = this.focusedCitationId === citation.id;
+      const slip = el(
+        'article',
+        `bounty-slip${done ? ' is-done' : ''}${citation.trophyReward ? ' has-trophy' : ''}${isFocused ? ' is-focused' : ''}`,
+        this.citationsList,
+      );
       slip.setAttribute('role', 'listitem');
       slip.dataset.citationId = citation.id;
+      if (isFocused && typeof slip.scrollIntoView === 'function') {
+        slip.scrollIntoView({ block: 'nearest' });
+      }
 
       const body = el('div', 'bounty-slip-body', slip);
       const top = el('div', 'bounty-slip-top', body);
@@ -2354,7 +2396,8 @@ export class WardrobeView {
       pillar.textContent = PILLAR_LABELS[citation.pillar] ?? citation.pillar;
       el('b', 'bounty-slip-title', top).textContent = citation.title;
 
-      el('p', 'bounty-slip-desc', body).textContent = citation.description;
+      el('p', 'bounty-slip-desc', body).textContent = citation.description +
+        (citation.id === 'foothills-graduate' ? ' HR note — Your fifteen minutes have been extended indefinitely.' : '');
 
       const progRow = el('div', 'wardrobe-progress-row', body);
       const meter = el('div', 'wardrobe-progress', progRow);

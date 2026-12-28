@@ -1,3 +1,4 @@
+import { clearSummitPhotos } from './summit-photos';
 import { COLLECTIONS, EQUIPMENT, pieceOwned, wornSet, type CosmeticSet } from '../sim/cosmetic-sets';
 import {
   BOULDER_SKINS,
@@ -50,6 +51,15 @@ import {
   type TetherSkinId,
   type ChronoSkinId,
 } from '../sim/citations';
+import {
+  STORY_DISCOVERY_IDS,
+  STORY_DOCUMENT_IDS,
+  STORY_FILM_IDS,
+  appendStoryId,
+  isStoryCaseId,
+  sortStoryCaseIds,
+  type CareerStoryState,
+} from '../sim/story-state';
 import { LEVELS } from '../sim/level';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
 import {
@@ -184,6 +194,102 @@ export class CareerStore {
     });
   }
 
+  isLevelNew(levelId: string): boolean {
+    return this.isLevelUnlocked(levelId) && this.current.unseenLevels.includes(levelId);
+  }
+
+  markLevelSeen(levelId: string): void {
+    if (!this.current.unseenLevels.includes(levelId)) return;
+    this.commit({
+      ...this.current,
+      unseenLevels: this.current.unseenLevels.filter((id) => id !== levelId),
+    });
+  }
+
+  get pendingArrivals(): readonly string[] {
+    return sortStoryCaseIds(this.current.story.pendingArrivals);
+  }
+
+  get story(): Readonly<CareerStoryState> {
+    return this.current.story;
+  }
+
+  recordCaseEntry(levelId: string): void {
+    if (!isStoryCaseId(levelId)) return;
+    if (this.current.story.enteredCases.includes(levelId)) return;
+    this.commit({
+      ...this.current,
+      story: {
+        ...this.current.story,
+        enteredCases: appendStoryId(this.current.story.enteredCases, levelId),
+      },
+    });
+  }
+
+  markFilmHandled(filmId: string): void {
+    if (!STORY_FILM_IDS.includes(filmId)) return;
+    if (this.current.story.handledFilms.includes(filmId)) return;
+    this.commit({
+      ...this.current,
+      story: {
+        ...this.current.story,
+        handledFilms: appendStoryId(this.current.story.handledFilms, filmId),
+      },
+    });
+  }
+
+  recordDiscovery(discoveryId: string): boolean {
+    if (!STORY_DISCOVERY_IDS.includes(discoveryId)) return false;
+    if (this.current.story.discoveries.includes(discoveryId)) return false;
+    this.commit({
+      ...this.current,
+      story: {
+        ...this.current.story,
+        discoveries: appendStoryId(this.current.story.discoveries, discoveryId),
+      },
+    });
+    return true;
+  }
+
+  markDocumentRead(docId: string): void {
+    if (!STORY_DOCUMENT_IDS.includes(docId)) return;
+    if (this.current.story.readDocuments.includes(docId)) return;
+    this.commit({
+      ...this.current,
+      story: {
+        ...this.current.story,
+        readDocuments: appendStoryId(this.current.story.readDocuments, docId),
+      },
+    });
+  }
+
+  /** Atomically read and clear pending first-clear homecoming arrivals (sorted in campaign order). */
+  consumePendingArrivals(): string[] {
+    const arrivals = sortStoryCaseIds(this.current.story.pendingArrivals);
+    if (!arrivals.length && !this.current.story.pendingArrivals.length) return [];
+    this.commit({
+      ...this.current,
+      story: {
+        ...this.current.story,
+        pendingArrivals: [],
+      },
+    });
+    return arrivals;
+  }
+
+  isPowerNew(power: PowerKind): boolean {
+    if (power === 'gust') return false;
+    return this.isPowerUnlocked(power) && this.current.unseenPowers.includes(power);
+  }
+
+  markPowerUsed(power: SpotPowerKind): void {
+    if (!this.current.unseenPowers.includes(power)) return;
+    this.commit({
+      ...this.current,
+      unseenPowers: this.current.unseenPowers.filter((id) => id !== power),
+    });
+  }
+
   syncSprintRecords(sprintRecords: SprintRecordsSnapshot): void {
     this.sprintRecords = { ...sprintRecords };
   }
@@ -222,6 +328,7 @@ export class CareerStore {
     newlyUnlocked: CitationId[];
     payout: ClimbStarPayout;
     promotions: PromotionEvent[];
+    isFirstCampaignClear: boolean;
   } {
     this.sprintRecords = { ...snapshot.sprintRecords };
     const result = applyClimbWin(this.current, snapshot);
@@ -230,6 +337,7 @@ export class CareerStore {
       newlyUnlocked: result.newlyUnlocked,
       payout: result.payout,
       promotions: result.promotions,
+      isFirstCampaignClear: result.isFirstCampaignClear,
     };
   }
 
@@ -448,6 +556,7 @@ export class CareerStore {
       mirageRankMigrated: true,
       audacityRankMigrated: true,
       chronoTrophyMigrated: true,
+      storyMigrated: true,
       goldStars: Math.max(this.current.goldStars, 999),
       lifetimeStarsEarned: Math.max(this.current.lifetimeStarsEarned, 999),
     });
@@ -467,6 +576,7 @@ export class CareerStore {
   }
 
   reset() {
+    clearSummitPhotos();
     this.commit(emptyCareerState());
   }
 
@@ -482,6 +592,8 @@ export class CareerStore {
           !raw.includes('"mirageRankMigrated":true') ||
           !raw.includes('"audacityRankMigrated":true') ||
           !raw.includes('"chronoTrophyMigrated":true') ||
+          !raw.includes('"storyMigrated":true') ||
+          !raw.includes('"legacyOrientationAccess"') ||
           !raw.includes('"unseenChronoSkins"') ||
           !raw.includes('"equippedEarthSkin"') ||
           !raw.includes('"equippedBoulderSkin"') ||

@@ -36,6 +36,8 @@ export class Input implements AimPreview {
   private swapMousePowers = false;
   /** While the game is paused, powers don't fire (R still restarts). */
   paused = false;
+  /** Optional boundary guard preventing held inputs from closing films from bleeding into gameplay. */
+  shouldBlockInput?: (event: KeyboardEvent | PointerEvent) => boolean;
 
   constructor(
     private renderer: Renderer,
@@ -53,7 +55,7 @@ export class Input implements AimPreview {
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
-      if (this.paused) return;
+      if (this.paused || this.shouldBlockInput?.(e)) return;
       if (e.pointerType === 'touch') {
         this.touchDown(e);
         return;
@@ -120,6 +122,7 @@ export class Input implements AimPreview {
 
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
+      if (this.shouldBlockInput?.(e)) return;
       // Typing in a text box (the tuning panel) shouldn't drop boulders.
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
       const k = e.key === ' ' ? ' ' : e.key.toLowerCase();

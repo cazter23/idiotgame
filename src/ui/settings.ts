@@ -7,6 +7,7 @@ const LEGACY_SHAKE_KEY = 'keep-gary-alive:screen-shake';
 export type GraphicsQuality = 'low' | 'medium' | 'high';
 export type PerformanceOverlayMode = 'off' | 'compact' | 'detailed';
 export type TouchHandedness = 'right' | 'left';
+export type FilmPlaybackMode = 'once' | 'always' | 'skip';
 export type KeybindAction = 'earth' | 'boulder' | 'restart' | 'pause' | 'mute';
 export type Keybinds = Record<KeybindAction, string>;
 
@@ -25,6 +26,7 @@ export interface GameSettings {
   aimReticle: boolean;
   hudControls: boolean;
   autoPause: boolean;
+  filmMode: FilmPlaybackMode;
   swapMousePowers: boolean;
   sprintGhost: boolean;
   touchHandedness: TouchHandedness;
@@ -68,6 +70,7 @@ export function defaultSettings(prefersReducedMotion = false): GameSettings {
     aimReticle: true,
     hudControls: true,
     autoPause: true,
+    filmMode: 'once',
     swapMousePowers: false,
     sprintGhost: true,
     touchHandedness: 'right',
@@ -96,6 +99,10 @@ function readOverlayMode(value: unknown, legacyShowFps: unknown, fallback: Perfo
 
 function readHandedness(value: unknown, fallback: TouchHandedness): TouchHandedness {
   return value === 'left' || value === 'right' ? value : fallback;
+}
+
+function readFilmMode(value: unknown, fallback: FilmPlaybackMode): FilmPlaybackMode {
+  return value === 'once' || value === 'always' || value === 'skip' ? value : fallback;
 }
 
 /** Normalizes a KeyboardEvent.key into a storable keybind string, or null if reserved/unsupported. */
@@ -176,6 +183,7 @@ export function parseSettings(
       aimReticle: readBool(saved.aimReticle, base.aimReticle),
       hudControls: readBool(saved.hudControls, base.hudControls),
       autoPause: readBool(saved.autoPause, base.autoPause),
+      filmMode: readFilmMode(saved.filmMode, base.filmMode),
       swapMousePowers: readBool(saved.swapMousePowers, base.swapMousePowers),
       sprintGhost: readBool(saved.sprintGhost, base.sprintGhost),
       touchHandedness: readHandedness(saved.touchHandedness, base.touchHandedness),

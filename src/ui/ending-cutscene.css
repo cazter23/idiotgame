@@ -71,14 +71,30 @@
 .ec-close::after { left: 77%; }
 .ec-say.ec-alert { left: 23%; top: 13%; font-size: 3.7cqw; }
 .ec-say.ec-danger { background: #ffca42; }
-.ec-wind {
+.ending-cutscene .ec-wind {
   top: auto;
-  bottom: 8%;
+  bottom: 10%;
   left: 50%;
   transform: translateX(-50%);
   background: #ffda63;
-  font-size: 2.1cqw;
+  color: #271832;
+  border: .32cqw solid #261833;
+  border-radius: 1.9cqw;
+  box-shadow: 0 .42cqw #271832;
+  padding: .65cqw 1.45cqw;
+  font: 2.05cqw/1.08 var(--display, Lilita, sans-serif);
+  cursor: pointer;
+  pointer-events: auto;
+  z-index: 2;
+  min-height: 40px;
 }
+.ending-cutscene .ec-wind:hover,
+.ending-cutscene .ec-wind:focus-visible {
+  background: #ffe98a;
+  outline: 3px solid #fff8e6;
+  outline-offset: 2px;
+}
+.ec-wait-btn[hidden] { display: none; }
 .ending-cutscene kbd { font: 800 .75em var(--body); border: 1px solid; border-radius: .4em; padding: .05em .42em; }
 .ec-place, .ec-cast {
   position: absolute;
@@ -148,13 +164,52 @@
   font: 900 13px var(--body);
 }
 .ending-cutscene nav.ec-hide button { pointer-events: none; }
+.ending-cutscene nav button:focus-visible {
+  outline: 2px solid #ffcf53;
+  outline-offset: 2px;
+}
+.ending-cutscene button:disabled {
+  opacity: .4;
+  cursor: default;
+}
 .ec-skip-btn, .ec-next-btn { position: absolute; right: max(14px, env(safe-area-inset-right)); }
-.ec-skip-btn { top: max(12px, env(safe-area-inset-top)); }
-.ec-next-btn { bottom: max(12px, env(safe-area-inset-bottom)); }
-.ec-dots { position: absolute; bottom: 10px; left: 16px; display: flex; }
+.ec-skip-btn { top: max(12px, env(safe-area-inset-top)); min-height: 36px; }
+.ec-next-btn { bottom: max(12px, env(safe-area-inset-bottom)); min-height: 36px; }
+.ec-controls-left {
+  position: absolute;
+  bottom: max(10px, env(safe-area-inset-bottom));
+  left: max(14px, env(safe-area-inset-left));
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.ec-pause-btn, .ec-prev-btn { min-height: 36px; }
+.ec-dots { display: flex; align-items: center; }
 .ending-cutscene .ec-dot { background: none; border: 0; padding: 12px 3px; }
 .ec-dot::before { content: ''; display: block; width: 23px; height: 5px; border-radius: 4px; background: #fff7; box-shadow: 0 0 3px #241729; }
 .ec-dot.is-active::before, .ec-dot:hover::before { background: #ffcf53; }
+@media (max-width: 680px) {
+  .ec-controls-left { gap: 5px; left: max(8px, env(safe-area-inset-left)); }
+  .ec-skip-btn, .ec-next-btn { right: max(8px, env(safe-area-inset-right)); }
+  .ending-cutscene button { padding: 6px 10px; font-size: 12px; }
+  .ec-dot::before { width: 14px; }
+}
+@media (max-height: 440px) {
+  .ec-skip-btn { top: max(8px, env(safe-area-inset-top)); }
+  .ec-controls-left, .ec-next-btn { bottom: max(6px, env(safe-area-inset-bottom)); }
+  .ending-cutscene .ec-wind {
+    font-size: 14px;
+    bottom: 18%;
+    padding: 6px 14px;
+    border-width: 2.5px;
+    border-radius: 999px;
+    box-shadow: 0 3px #271832;
+    min-height: 36px;
+  }
+}
 @keyframes ec-pop { from { scale: 1.18; opacity: .2; } }
 .ending-cutscene.is-reduced * { animation: none; transition: none; }
-@media (pointer: coarse) { .ending-cutscene kbd { display: none; } }
+@media (pointer: coarse) {
+  .ending-cutscene kbd { display: none; }
+  .ec-skip-btn, .ec-next-btn, .ec-pause-btn, .ec-prev-btn, .ec-wind { min-height: 44px; }
+}

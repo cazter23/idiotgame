@@ -243,7 +243,11 @@
   inset: 14px 18px 14px 52px;
   overflow: hidden;
 }
-.case-folder .run-summary[data-page='summit'] .folder-pane[data-pane='summit'],
+.case-folder .run-summary[data-page='summit'] .folder-pane[data-pane='summit'] {
+  display: block;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
 .case-folder .run-summary[data-page='log'] .folder-pane[data-pane='log'] { display: block; }
 .case-folder .run-summary[data-page='pay'] .folder-pane[data-pane='pay'] {
   display: flex;
@@ -268,29 +272,30 @@
 .case-folder.summary-view .review-paper .report {
   display: block;
   position: relative;
-  height: calc(100% - 20px);
+  height: auto;
+  min-height: 0;
   margin: 0;
-  padding: 0;
+  padding: 0 0 4px;
   text-align: left;
 }
 .case-folder.summary-view .review-paper .report .summit-name {
   margin: 0;
-  padding-right: 150px;
+  padding-right: 138px;
   color: #5a2617;
-  font: clamp(22px, 3.6dvh, 30px)/1 var(--display);
+  font: clamp(22px, 3.4dvh, 28px)/1 var(--display);
 }
 .case-folder .form-label {
   display: block;
-  margin-top: 12px;
+  margin-top: 8px;
   color: #a07a50;
   font: 900 10px/1 var(--body);
   letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 .case-folder.summary-view .review-paper .report .big-time {
-  margin-top: 2px;
+  margin-top: 1px;
   color: #1f3b5a;
-  font: clamp(40px, 9dvh, 70px)/1 var(--display);
+  font: clamp(34px, 6.8dvh, 52px)/1 var(--display);
   font-variant-numeric: tabular-nums;
   letter-spacing: 0;
   text-shadow: 3px 3px 0 #ffd54a;
@@ -313,14 +318,14 @@
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 82px));
   gap: 6px;
-  max-width: calc(100% - 144px);
-  margin-top: 14px;
+  max-width: calc(100% - 134px);
+  margin-top: 6px;
   font: inherit;
 }
 .case-folder.summary-view .review-paper .report .case-tally div {
   display: flex;
   flex-direction: column-reverse;
-  padding: 6px 10px;
+  padding: 4px 8px;
   border: 2px solid #ead9b8;
   border-radius: 9px;
   background: #fff;
@@ -337,7 +342,7 @@
 
 .case-folder.summary-view .review-paper .report .run-epilogue {
   max-width: 58%;
-  margin: 12px 0 0;
+  margin: 8px 0 0;
   padding: 0 0 0 10px;
   border: 0;
   border-left: 3px solid #c8382d;
@@ -354,16 +359,16 @@
 .case-folder.summary-view .review-paper .report .medal-stamp {
   position: absolute;
   right: 4px;
-  top: 34px;
+  top: 24px;
   box-sizing: border-box;
-  width: 134px;
-  height: 134px;
+  width: 118px;
+  height: 118px;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 2px;
-  padding: 12px;
+  padding: 10px;
   border-radius: 50%;
   text-align: center;
   transform: rotate(-12deg);
@@ -699,7 +704,7 @@
 }
 .case-folder.summary-view .pause-buttons .pause-action.primary { flex: 1.5 1 0; font-size: 22px; order: -1; }
 .case-folder.summary-view .pause-buttons .travel-ticket:not([hidden]) {
-  flex: 1.7 1 0;
+  flex: 1.35 1 0;
   display: grid;
   grid-template-columns: 96px minmax(0, 1fr) 44px;
   align-items: stretch;
@@ -707,6 +712,13 @@
   padding: 0;
   overflow: hidden;
   text-align: left;
+}
+.case-folder.summary-view .pause-buttons .travel-ticket.primary:not([hidden]) {
+  flex: 1.7 1 0;
+}
+.case-folder.summary-view .pause-buttons .summary-title-btn.primary {
+  flex: 1.7 1 0;
+  order: -1;
 }
 .case-folder.summary-view .travel-ticket .ticket-art {
   position: relative;
@@ -811,7 +823,21 @@
   .case-folder .report .hr-note,
   .case-folder .report .run-epilogue { display: none; }
   .case-folder.summary-view .review-paper .snapshot .run-quip { display: none; }
+  .case-folder.summary-view .review-paper .snapshot canvas { max-height: 34dvh; }
   .case-folder.summary-view .review-paper .report .next-medal { width: 100%; }
+  .case-folder .report .case-stamp,
+  .case-folder.summary-view .review-paper .report .medal-stamp { width: 78px; height: 78px; top: 8px; right: 2px; padding: 6px; }
+  .case-folder .report .case-stamp-big { font-size: 32px; }
+  .case-folder .report .case-stamp small { font-size: 7px; max-width: 60px; }
+  .case-folder.summary-view .review-paper .report .summit-name { padding-right: 88px; font-size: 18px; }
+  .case-folder.summary-view .review-paper .report .big-time { font-size: 32px; }
+  .case-folder.summary-view .review-paper .report .case-tally { max-width: calc(100% - 88px); margin-top: 6px; }
+  .case-folder.summary-view .pause-buttons .travel-ticket:not([hidden]) {
+    grid-template-columns: minmax(0, 1fr) 36px;
+  }
+  .case-folder.summary-view .travel-ticket .ticket-art { display: none; }
+  .case-folder.summary-view .pause-buttons .pause-action { min-height: 44px; font-size: 14px; }
+  .case-folder.summary-view .pause-buttons .summary-title-btn.primary { font-size: 16px; }
 }
 
 /* Phones (portrait): photo and stub side by side on top, the form below, buttons in two rows. */
@@ -917,4 +943,206 @@
   .case-folder.summary-view .pause-buttons .travel-ticket:not([hidden]) { grid-template-columns: 72px minmax(0, 1fr) 36px; }
   .case-folder.summary-view .pause-buttons .summary-again:not(.primary),
   .case-folder.summary-view .pause-buttons .summary-title-btn { flex: 1 1 0; }
+}
+
+/* Enhanced Results screen: New Assignment Available hero card */
+.summary-assignment-card {
+  display: grid;
+  grid-template-columns: 104px minmax(0, 1fr);
+  gap: 10px;
+  align-items: center;
+  margin-top: 8px;
+  padding: 8px 10px;
+  border-radius: 11px;
+  border: 3px solid #151930;
+  background: linear-gradient(135deg, #fff5cc 0%, #ffe08a 100%);
+  box-shadow: 0 3px 0 #151930;
+}
+.summary-assignment-poster {
+  width: 104px;
+  aspect-ratio: 16 / 9;
+  border-radius: 8px;
+  border: 2.5px solid #151930;
+  overflow: hidden;
+  background: #232a42;
+  box-shadow: 0 2px 0 #151930;
+}
+.summary-assignment-poster svg {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+.summary-assignment-body {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  min-width: 0;
+}
+.summary-assignment-eyebrow {
+  font: 900 9.5px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.14em;
+  color: #b83224;
+}
+.summary-assignment-name {
+  font: 900 19px/1.05 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.03em;
+  color: #151930;
+}
+.summary-assignment-code {
+  font: 800 10.5px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.1em;
+  color: #6b4319;
+}
+.summary-assignment-powers {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+}
+.summary-assignment-power {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 2px solid #151930;
+  background: #fffdf5;
+  color: #151930;
+  font: 800 10.5px/1.2 var(--body, 'Nunito', sans-serif);
+}
+.summary-assignment-power svg {
+  width: 18px;
+  height: 14px;
+}
+.summary-assignment-cta {
+  margin-top: 5px;
+  padding: 7px 14px;
+  border: 2.5px solid #151930;
+  border-radius: 9px;
+  background: #151930;
+  color: #ffe270;
+  font: 900 12px/1 var(--display, 'Lilita', sans-serif);
+  letter-spacing: 0.06em;
+  cursor: pointer;
+  box-shadow: 0 3px 0 rgba(21, 25, 48, 0.35);
+  transition: transform 120ms ease, filter 120ms ease;
+}
+.summary-assignment-cta:hover { filter: brightness(1.12); transform: translateY(-1px); }
+.summary-assignment-cta:active { transform: translateY(1px); }
+.summary-assignment-card.is-secondary-cta {
+  background: linear-gradient(135deg, #fffdf4 0%, #f5e6c4 100%);
+  box-shadow: 0 3px 0 rgba(21, 25, 48, 0.25);
+}
+.summary-assignment-cta.is-secondary {
+  background: #fffdf5;
+  color: #151930;
+  box-shadow: 0 2px 0 #151930;
+}
+
+/* Compact earned-rewards pills on main Results pane */
+.summary-earned-strip {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 6px;
+}
+.summary-earned-pill {
+  padding: 4px 10px;
+  border: 2px solid #151930;
+  border-radius: 999px;
+  background: #fff8df;
+  color: #151930;
+  font: 800 11px/1.15 var(--body, 'Nunito', sans-serif);
+  cursor: pointer;
+  box-shadow: 0 2px 0 rgba(21, 25, 48, 0.2);
+}
+.summary-earned-pill.is-citation { background: #ffe4a3; }
+.summary-earned-pill.is-trophy { background: #d6f5f0; }
+.summary-earned-pill.is-affordable { background: #dff5d8; color: #1d5c2a; }
+.summary-earned-pill.is-more { background: #151930; color: #ffe270; }
+.summary-earned-pill:hover { filter: brightness(1.06); transform: translateY(-1px); }
+
+.case-folder .report .hr-note.is-janet {
+  position: absolute;
+  right: 4px;
+  bottom: 0;
+  max-width: 185px;
+  padding: 7px 10px;
+  font-size: 12.5px;
+}
+.case-folder .report .hr-note.is-janet i {
+  display: block;
+  margin-top: 3px;
+  font: 900 9.5px/1 var(--body, 'Nunito', sans-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7a4a1c;
+}
+
+/* Deep-links inside Rewards tab */
+.summary-unlock-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 4px;
+}
+.summary-inline-link {
+  padding: 0;
+  border: 0;
+  background: none;
+  box-shadow: none;
+  color: #1b6a6a;
+  font: 800 11.5px/1.1 var(--body, 'Nunito', sans-serif);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+.summary-inline-link:hover { color: #151930; }
+
+/* Newly affordable shop items strip on Rewards tab */
+.summary-affordable-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin-top: 4px;
+  padding: 10px 12px;
+  border: 2.5px solid #151930;
+  border-radius: 11px;
+  background: #effbe8;
+  box-shadow: 0 3px 0 #151930;
+  text-align: left;
+}
+.summary-affordable-head b {
+  font: 900 12px/1.2 var(--body, 'Nunito', sans-serif);
+  color: #1f5f2e;
+  text-transform: uppercase;
+  letter-spacing: 0.08em;
+}
+.summary-affordable-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.summary-affordable-chip {
+  padding: 4px 10px;
+  border: 2px solid #151930;
+  border-radius: 999px;
+  background: #fff;
+  color: #151930;
+  font: 800 11.5px/1.15 var(--body, 'Nunito', sans-serif);
+  cursor: pointer;
+}
+.summary-affordable-chip:hover { background: #dff5d8; }
+
+.reduced-motion .summary-assignment-cta,
+.reduced-motion .summary-earned-pill { transition: none; }
+@media (prefers-reduced-motion: reduce) {
+  .summary-assignment-cta,
+  .summary-earned-pill { transition: none; }
+}
+@media (max-width: 560px) {
+  .summary-assignment-card { grid-template-columns: 92px minmax(0, 1fr); gap: 9px; padding: 8px 9px; }
+  .summary-assignment-poster { width: 92px; }
+  .summary-assignment-name { font-size: 16px; }
 }

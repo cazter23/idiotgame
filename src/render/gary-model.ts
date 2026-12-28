@@ -231,6 +231,7 @@ function buildTorso(hips: THREE.Group, palette: GaryPalette, skinId: GarySkinId)
   const strapGeo = baseGeo('pack-shoulder-strap', () => new THREE.TorusGeometry(0.135, 0.024, 6, 12, Math.PI * 1.15));
   for (const side of [-1, 1]) {
     const strap = new THREE.Mesh(strapGeo, toon(palette.strap));
+    strap.name = 'packStrap';
     strap.rotation.set(0.1, Math.PI / 2, -0.15);
     strap.position.set(side * 0.12, 0.29, -0.02);
     torso.add(strap);

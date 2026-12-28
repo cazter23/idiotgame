@@ -23,7 +23,10 @@ import {
   type TetherSkinId,
   type ChronoSkinId,
 } from '../sim/citations';
-import { getUnlockedLevelIds } from '../sim/progression';
+import { CAMPAIGN_ORDER, caseNumberForLevel, getUnlockedLevelIds } from '../sim/progression';
+import { isStoryCaseId } from '../sim/story-state';
+import { CITATIONS, GARY_SKINS, CHRONO_SKINS, SHRINE_MONUMENTS } from '../sim/citations';
+import { collectAffordableItems, getRewardCounts, type LockerFocusTarget } from './campaign-cta';
 import { CareerStore } from './career-store';
 import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
@@ -52,7 +55,7 @@ import {
   touchShortcutHelp,
 } from './power-meta';
 import { directionForKey, focusInDirection, type NavDirection } from './menu-nav';
-import { RunSummary } from './run-summary';
+import { RunSummary, type RunCompletionMeta } from './run-summary';
 import { formatSprintTime, nextSprintMedal, type SprintMedal, type SprintRecord } from './run-records';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
@@ -102,6 +105,7 @@ interface SummaryViewUi {
   officialBtn: HTMLButtonElement;
   replayEndingBtn: HTMLButtonElement;
   againBtn: HTMLButtonElement;
+  titleBtn: HTMLButtonElement;
   moreCommunityBtn: HTMLButtonElement;
   communityBar: HTMLElement;
 }
@@ -123,8 +127,12 @@ interface PauseHooks {
   onRestart: () => void;
   onSwitchOfficial?: () => void;
   onNextLevel: (levelId: string) => void;
+  onArrival?: (ids: readonly string[]) => void;
+  onSouvenir?: (index: number, activate: boolean) => void;
+  onArchives?: () => void;
   onReplayEnding?: () => void;
   onTitle: () => void;
+  canRecordStory?: () => boolean;
   onOpenEditor?: () => void;
   onPlayCommunityCourse?: (course: CommunityCourseDetail) => Promise<void>;
   onRemixCommunityCourse?: (course: CommunityCourseDetail) => void;
@@ -197,8 +205,10 @@ export class Pause {
   private readonly summaryOfficialBtn: HTMLButtonElement;
   private readonly replayEndingBtn: HTMLButtonElement;
   private readonly againBtn: HTMLButtonElement;
+  private readonly summaryTitleBtn: HTMLButtonElement;
   private readonly moreCommunityBtn: HTMLButtonElement;
   private readonly summaryCommunityBar: HTMLElement;
+  private latestCompletion: RunCompletionMeta = {};
   private activeCommunityCourse: CommunityCourseDetail | null = null;
   private readonly levels: LevelsView;
   private readonly challengesView: ChallengesView;
@@ -212,10 +222,16 @@ export class Pause {
   private returnFromLevels: 'menu' | 'title' = 'title';
   private returnFromWardrobe: 'title' | 'summary' = 'title';
   private wardrobeOnTitle = false;
+  private readonly titleArrivalNote: HTMLElement;
+  private souvenirButtons: HTMLButtonElement[] = [];
+  private lockerTarget?: LockerFocusTarget;
+  private careerTarget?: LockerFocusTarget;
   private readonly titleWardrobeBtn: HTMLButtonElement;
   private readonly titleRankBadge: HTMLElement;
   private readonly wardrobeHost: HTMLElement;
   private lockerEntry: 'gary' | 'citations' = 'gary';
+  private wardrobeFocus: LockerFocusTarget | undefined;
+  private pendingArrivalIds: string[] = [];
   private wardrobe: WardrobeView | null = null;
   private wardrobeModPromise: Promise<typeof import('./wardrobe-view')> | null = null;
   private wardrobeInitPromise: Promise<WardrobeView> | null = null;
@@ -265,6 +281,7 @@ export class Pause {
     this.pauseHelp = pause.pauseHelp;
 
     const title = this.buildTitleView();
+    this.titleArrivalNote = title.arrivalNote;
     this.titleWardrobeBtn = title.wardrobe;
     this.titleRankBadge = title.rankBadge;
 
@@ -274,6 +291,7 @@ export class Pause {
     this.summaryOfficialBtn = summary.officialBtn;
     this.replayEndingBtn = summary.replayEndingBtn;
     this.againBtn = summary.againBtn;
+    this.summaryTitleBtn = summary.titleBtn;
     this.moreCommunityBtn = summary.moreCommunityBtn;
     this.summaryCommunityBar = summary.communityBar;
 
@@ -291,6 +309,8 @@ export class Pause {
       isLevelUnlocked: (id) => this.career.isLevelUnlocked(id),
       isPowerUnlocked: (power) => this.career.isPowerUnlocked(power),
       isSprintUnlocked: (id) => this.career.isSprintUnlocked(id),
+      isLevelNew: (id) => this.career.isLevelNew(id),
+      isPowerNew: (power) => this.career.isPowerNew(power),
       sanitizeLoadout: (loadout, id) => this.career.sanitizeLoadout(loadout, id),
       onCue: (cue) => this.hooks.onCue(cue),
       onOpenChallenges: () => this.set('challenges'),
@@ -414,7 +434,7 @@ export class Pause {
     void this.ensureWardrobe().then(
       (view) => {
         if (this.state === 'wardrobe' && seq === this.wardrobeOpenSeq && !view.isOpen) {
-          view.show(this.lockerEntry);
+          view.show(this.lockerEntry, this.wardrobeFocus);
           view.backButton.focus({ preventScroll: true });
         }
       },
@@ -712,6 +732,14 @@ export class Pause {
   private buildTitleView() {
     const view = el('div', 'title-view', this.panel);
     el('div', 'title-trail', view).innerHTML = sunTrail;
+    if (this.hooks.onArchives) {
+      const archiveButton = action(view, 'Case Archives', this.hooks.onArchives);
+      archiveButton.className = 'case-ticket';
+    }
+    const arrivalNote = el('div', 'title-arrival-note sr-only', view);
+    arrivalNote.hidden = true;
+    arrivalNote.setAttribute('role', 'status');
+    arrivalNote.setAttribute('aria-live', 'polite');
     const actions = el('div', 'pause-buttons', view);
     const start = action(actions, 'Start climb', () => this.openStartFlow(), true);
     if (this.hooks.onPlayCommunityCourse || this.hooks.onOpenEditor) {
@@ -729,7 +757,7 @@ export class Pause {
       architect.classList.add('title-architect-btn');
       architect.innerHTML = ARCHITECT_ICON + 'Field Architect';
     }
-    const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title'));
+    const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title', 'gary', this.lockerTarget));
     wardrobe.classList.add('title-wardrobe-btn');
     const prefetchWardrobe = () => {
       void this.loadWardrobeModule().catch(() => {});
@@ -738,12 +766,37 @@ export class Pause {
     wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
     const settings = action(actions, 'Settings', () => this.openSettings());
     settings.innerHTML = gear + 'Settings';
-    const rankBadge = action(actions, 'Career', () => this.openWardrobe('title', 'citations'));
+    const rankBadge = action(actions, 'Career', () => this.openWardrobe('title', 'citations', this.careerTarget));
     rankBadge.classList.add('title-rank-badge');
     rankBadge.dataset.titleRankBadge = '';
     rankBadge.addEventListener('pointerenter', prefetchWardrobe, { once: true });
     rankBadge.addEventListener('focus', prefetchWardrobe, { once: true });
-    return { view, start, wardrobe, rankBadge };
+    if (this.hooks.onSouvenir) {
+      const tray = el('div','desk-tray',view);
+      tray.setAttribute('role','group');
+      tray.setAttribute('aria-label','Assignment souvenirs');
+      const caption = el('div','desk-caption',tray);
+      caption.setAttribute('role','status');
+      const names = ['First day • Wave to Gary','Blunder honey • One live sample','Wipeout • Localised blizzard',
+        'Sizzle Spa • Gary takes a dip','Mirage • Borrow an afternoon','Permanent tenure • Turn over'];
+      let timer = 0;
+      this.souvenirButtons = CAMPAIGN_ORDER.map((id,index) => {
+        const show = (activate: boolean) => {
+          window.clearTimeout(timer);
+          this.hooks.onSouvenir?.(index,activate);
+          caption.textContent = activate && index === 5 ? 'RETIREMENT DENIED' : names[index];
+          timer = window.setTimeout(() => { caption.textContent = ''; }, 2900);
+        };
+        const button = action(tray,'',() => show(true));
+        button.className = 'desk-toy';
+        button.setAttribute('aria-label',getLevel(id)?.name + ' • ' + names[index]);
+        button.style.gridColumn = String(index+1);
+        for (const event of ['focus','pointerenter']) button.addEventListener(event,() => show(false));
+        for (const event of ['blur','pointerleave']) button.addEventListener(event,() => this.hooks.onSouvenir?.(-1,false));
+        return button;
+      });
+    }
+    return { view, start, arrivalNote, wardrobe, rankBadge };
   }
 
   private buildSummaryView(): SummaryViewUi {
@@ -780,8 +833,9 @@ export class Pause {
         if (equipped) this.hooks.onCue('stamp');
         return equipped;
       },
-      onOpenWardrobe: () => this.openWardrobe('summary'),
-      onOpenCareer: () => this.openWardrobe('summary', 'citations'),
+      onOpenWardrobe: (focus) => this.openWardrobe('summary', 'gary', focus),
+      onOpenCareer: (focus) => this.openWardrobe('summary', 'citations', focus),
+      onTakeAssignment: (targetLevelId) => this.takeAssignment(targetLevelId),
       getProgress: () => ({ rank: this.career.getRank(), next: this.career.nextRankProgress() }),
       onCue: (cue) => this.hooks.onCue(cue),
       onLayoutChange: fitSummary,
@@ -805,12 +859,7 @@ export class Pause {
     const nextLevelBtn = action(actions, 'Next mountain', () => {
       const next = nextLevel(this.getSim().level.id);
       if (!next || !this.career.isLevelUnlocked(next.id)) return;
-      this.levels.setSelectionState({ levelId: next.id, clearSwap: true });
-      saveLastLevel(next.id);
-      this.syncLevelPicker();
-      void this.openLoading(next.id, { ...this.selected }).catch((err) => {
-        console.error('Failed to open mountain loading screen:', err);
-      });
+      this.takeAssignment(next.id);
     });
     nextLevelBtn.classList.add('travel-ticket');
     nextLevelBtn.hidden = true;
@@ -819,8 +868,9 @@ export class Pause {
     replayEndingBtn.hidden = true;
     const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart(), true);
     againBtn.classList.add('summary-again');
-    action(actions, 'Title screen', () => this.toTitle()).classList.add('summary-title-btn');
-    return { view, summary, nextLevelBtn, officialBtn, replayEndingBtn, againBtn, moreCommunityBtn, communityBar };
+    const titleBtn = action(actions, 'Return to Heaven HR', () => this.toTitle());
+    titleBtn.classList.add('summary-title-btn');
+    return { view, summary, nextLevelBtn, officialBtn, replayEndingBtn, againBtn, titleBtn, moreCommunityBtn, communityBar };
   }
 
   private buildSettingsView(isTouch: boolean) {
@@ -919,20 +969,23 @@ export class Pause {
     ids: readonly CitationId[],
     stipend?: ClimbStarPayout | null,
     promotions?: readonly PromotionEvent[],
+    meta?: RunCompletionMeta,
   ) {
-    this.summary.setLatestUnlocks(ids, stipend, promotions);
-    if (promotions !== undefined) {
-      this.syncSummaryActions(this.getSim(), promotions);
-      if (promotions.length > 0 && this.state === 'summary') {
+    if (meta !== undefined) this.latestCompletion = meta;
+    this.summary.setLatestUnlocks(ids, stipend, promotions, meta);
+    if (promotions !== undefined || meta !== undefined) {
+      this.syncSummaryActions(this.getSim(), promotions ?? []);
+      if (promotions && promotions.length > 0 && this.state === 'summary') {
         this.hooks.onCue('stamp');
       }
     }
   }
 
-  private openWardrobe(from: 'title' | 'summary', entry: 'gary' | 'citations' = 'gary') {
-    this.lockerEntry = entry;
+  private openWardrobe(from: 'title' | 'summary', entry: 'gary' | 'citations' = 'gary', focus?: LockerFocusTarget) {
+    this.lockerEntry = focus?.tab === 'citations' ? 'citations' : entry;
+    this.wardrobeFocus = focus;
     this.returnFromWardrobe = from;
-    this.wardrobeOnTitle = from === 'title' && entry !== 'citations';
+    this.wardrobeOnTitle = from === 'title' && this.lockerEntry !== 'citations';
     this.set('wardrobe');
   }
 
@@ -941,24 +994,63 @@ export class Pause {
     const sprintRecords = this.getAllSprintBests();
     const rank = this.career.getRank(sprintRecords);
     const next = this.career.nextRankProgress(sprintRecords);
-    const goal = next?.nextRank.requiredClearLevelId;
-    const promotion = goal ? `Clear ${getLevel(goal)?.name} for promotion`
+    const cta = next?.nextRank.requiredClearLevelId;
+    const counts = getRewardCounts(state);
+    const promotion = cta ? `Clear ${getLevel(cta)?.name} for promotion`
       : next ? `Promotion progress · ${next.current} / ${next.target}` : 'Highest rank reached';
-    const dot = '<span class="wardrobe-new-dot" aria-label="New rewards available"></span>';
+
+    this.souvenirButtons.forEach((button,i) => { button.hidden = !state.campaignClears.includes(CAMPAIGN_ORDER[i]); });
+    const skin = GARY_SKINS.find(item => state.unseenSkins.includes(item.id));
+    const chrono = CHRONO_SKINS.find(item => state.unseenChronoSkins.includes(item.id));
+    const shrine = SHRINE_MONUMENTS.find(item => state.unseenShrines.includes(item.id));
+    const citation = CITATIONS.find(item => state.unseenCitations.includes(item.id));
+    const affordable = this.latestCompletion.newlyAffordable?.length ? collectAffordableItems(state) : [];
+    const newly = this.latestCompletion.newlyAffordable?.find(item =>
+      affordable.some(candidate => candidate.label === item.label));
+    this.careerTarget = citation ? {tab:'citations',citationId:citation.id,citationFilter:'done'} : undefined;
+    this.lockerTarget = skin ? {tab:'gary',skinId:skin.id,filter:'all'}
+      : chrono ? {tab:'powers',powerSubtab:'chrono',chronoSkinId:chrono.id,filter:'all'}
+      : shrine ? {tab:'shrines',shrineId:shrine.id,filter:'all'} : newly?.focus;
+    const item = skin ?? chrono ?? shrine;
+    this.titleWardrobeBtn.title = item ? 'Earned • ' + item.name : newly ? 'Now affordable • ' + newly.label : 'Locker';
+
+    if (this.pendingArrivalIds.length > 0) {
+      const codes = this.pendingArrivalIds
+        .map((id) => caseNumberForLevel(id) ?? getLevel(id)?.name ?? id);
+      const latestName = getLevel(this.pendingArrivalIds[this.pendingArrivalIds.length - 1])?.name;
+      this.titleArrivalNote.textContent =
+        codes.length === 1
+          ? `Filed: ${codes[0]}${latestName ? ` · ${latestName}` : ''}`
+          : `Filed: ${codes.join(', ')}`;
+      this.titleArrivalNote.hidden = false;
+    } else {
+      this.titleArrivalNote.hidden = true;
+      this.titleArrivalNote.textContent = '';
+    }
+
+    const citePill = counts.unseenCitations > 0
+      ? `<span class="title-count-pill is-new">${counts.unseenCitations} new</span>`
+      : '';
     this.titleRankBadge.innerHTML = `${rankBadge(rank.rank)}
       <span class="title-career-copy">
-        <span class="title-career-label">Career ${state.unseenCitations.length ? dot : ''}</span>
+        <span class="title-career-label">Career · Citations ${citePill}</span>
         <span class="title-rank-heading">RANK ${rank.rank} · ${rank.title.toUpperCase()}</span>
-        <span class="title-rank-sub">${promotion}</span>
+        <span class="title-rank-sub">${citation ? "★ " + citation.title : promotion}</span>
       </span>`;
-    this.titleRankBadge.title = next?.requirement ?? promotion;
-    const unseenCount = state.unseenSkins.length + state.unseenChronoSkins.length + state.unseenShrines.length;
+    this.titleRankBadge.title = citation ? 'New Citation • ' + citation.title : next?.requirement ?? promotion;
+
+    const lockerPill = counts.unseenOwnedCosmetics > 0
+      ? `<span class="title-count-pill is-new">${counts.unseenOwnedCosmetics} new<span class="earned-name"> · ${item?.name ?? ''}</span></span>`
+      : counts.affordableCount > 0
+        ? `<span class="title-count-pill is-shop">${newly ? "Now affordable" : counts.affordableCount + " shop"}</span>`
+        : '';
     const starBadge = `<small class="wardrobe-entry-progress">★ ${state.goldStars}</small>`;
-    this.titleWardrobeBtn.innerHTML = `${backpack}Locker${starBadge}${unseenCount ? dot : ''}`;
-    this.titleWardrobeBtn.setAttribute(
-      'aria-label',
-      `Locker, ${state.goldStars} Gold Stars${unseenCount > 0 ? ', new rewards available' : ''}`,
-    );
+    this.titleWardrobeBtn.innerHTML = `${backpack}Locker${starBadge}${lockerPill}`;
+    const lockerAriaParts = [`Locker`, `${state.goldStars} Gold Stars`];
+    if (counts.unseenOwnedCosmetics > 0) lockerAriaParts.push(`${counts.unseenOwnedCosmetics} new owned`);
+    if (counts.affordableCount > 0) lockerAriaParts.push(`${counts.affordableCount} affordable`);
+    if (item || newly) lockerAriaParts.push(this.titleWardrobeBtn.title);
+    this.titleWardrobeBtn.setAttribute('aria-label', lockerAriaParts.join(', '));
   }
 
   private switchToOfficial() {
@@ -1202,7 +1294,7 @@ export class Pause {
     this.cutsceneActive = active;
     this.button.hidden = active || this.editorActive;
     if (!active && this.state === 'summary') {
-      const target = !this.replayEndingBtn.hidden ? this.replayEndingBtn : this.firstButton.summary;
+      const target = this.firstButton.summary ?? (!this.replayEndingBtn.hidden ? this.replayEndingBtn : this.againBtn);
       target.focus({ preventScroll: true });
     }
   }
@@ -1277,6 +1369,14 @@ export class Pause {
         if (seq !== this.loadSeq) return;
         this.loadingOverlay = null;
         this.menu.inert = false;
+        this.career.markLevelSeen(resolvedId);
+        if (
+          this.levels.getMode() === 'casual' &&
+          isStoryCaseId(resolvedId) &&
+          (this.hooks.canRecordStory?.() ?? true)
+        ) {
+          this.career.recordCaseEntry(resolvedId);
+        }
         this.hooks.onCue('start');
         this.hooks.onDeploy?.({ ...this.selected }, resolvedId, this.levels.getMode(), activeLoadout);
         const portrait = touch() && matchMedia('(orientation: portrait)').matches;
@@ -1331,6 +1431,17 @@ export class Pause {
     this.hooks.onCue('stamp');
   }
 
+  private takeAssignment(levelId: string) {
+    const resolved = resolveLevelId(levelId);
+    if (!this.career.isLevelUnlocked(resolved)) return;
+    this.levels.setSelectionState({ levelId: resolved, clearSwap: true });
+    saveLastLevel(resolved);
+    this.syncLevelPicker();
+    void this.openLoading(resolved, { ...this.selected }).catch((err) => {
+      console.error('Failed to open mountain loading screen:', err);
+    });
+  }
+
   private start() {
     if (this.starting) return;
     const selectedLevelId = this.levels.getSelectedLevelId();
@@ -1351,6 +1462,10 @@ export class Pause {
     const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
     const canTryOfficial = sim.mode === 'sprint' && !sim.officialSprint && Boolean(this.hooks.onSwitchOfficial);
     const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
+    const isCasualCampaign = sim.mode === 'casual' && !this.activeCommunityCourse && isStoryCaseId(sim.level.id);
+    const isFirstCampaignClear = isCasualCampaign && Boolean(this.latestCompletion.isFirstCampaignClear);
+
+    this.summaryTitleBtn.textContent = isCasualCampaign ? 'Return to Heaven HR' : 'Title screen';
     this.nextLevelBtn.hidden = !nextUnlocked;
     if (next && nextUnlocked) {
       // Build real child nodes so textContent matches in both real DOM and FakeElement while keeping the ticket layout.
@@ -1372,11 +1487,15 @@ export class Pause {
     this.replayEndingBtn.hidden = !canReplayEnding;
     this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
     // Only one summary CTA carries the wing ornament so the buttons never collide.
-    const primaryTarget = canTryOfficial
-      ? this.summaryOfficialBtn
-      : nextUnlocked
-        ? this.nextLevelBtn
-        : this.againBtn;
+    const primaryTarget = isFirstCampaignClear
+      ? this.summaryTitleBtn
+      : canTryOfficial
+        ? this.summaryOfficialBtn
+        : nextUnlocked
+          ? this.nextLevelBtn
+          : this.againBtn;
+    this.summaryTitleBtn.classList.toggle('primary', primaryTarget === this.summaryTitleBtn);
+    this.summaryTitleBtn.classList.toggle('is-homecoming', isFirstCampaignClear);
     this.nextLevelBtn.classList.toggle('primary', primaryTarget === this.nextLevelBtn);
     this.summaryOfficialBtn.classList.toggle('primary', primaryTarget === this.summaryOfficialBtn);
     this.againBtn.classList.toggle('primary', primaryTarget === this.againBtn);
@@ -1395,7 +1514,7 @@ export class Pause {
         ? { sprintOfficial: Boolean(sim.modifiers.ironGary) }
         : { casualIronGary: Boolean(sim.modifiers.ironGary) }),
     });
-    this.setLatestUnlocks([], null, []);
+    this.setLatestUnlocks([], null, [], { isFirstCampaignClear: false, newlyAffordable: [] });
     this.summary.show(sim, recordEligible);
     this.career.syncSprintRecords(this.summary.getAllSprintBests());
     this.syncCareerButtons();
@@ -1403,8 +1522,8 @@ export class Pause {
   }
 
   /** Snapshot the summit WebGL frame before a full-screen cutscene covers the canvas. */
-  captureSummaryPhoto(canvas: HTMLCanvasElement, head: { x: number; y: number }) {
-    this.summary.capture(canvas, head);
+  captureSummaryPhoto(canvas: HTMLCanvasElement, head: { x: number; y: number }, firstClearId?: string) {
+    this.summary.capture(canvas, head, firstClearId);
   }
 
   /** Open the summary view using a previously captured Polaroid photo. */
@@ -1412,8 +1531,8 @@ export class Pause {
     this.set('summary');
   }
 
-  showSummary(canvas: HTMLCanvasElement, head: { x: number; y: number }) {
-    this.summary.capture(canvas, head);
+  showSummary(canvas: HTMLCanvasElement, head: { x: number; y: number }, firstClearId?: string) {
+    this.summary.capture(canvas, head, firstClearId);
     this.set('summary');
   }
 
@@ -1440,6 +1559,7 @@ export class Pause {
 
   /** WASD/arrow focus navigation for the visible menu overlay. */
   private onNavKey(event: KeyboardEvent) {
+    if (event.target instanceof Element && event.target.closest('.first-case')) return;
     if (this.editorActive || this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.settingsPanel.isCapturingKey) return;
     const view = this.menuView();
@@ -1639,6 +1759,7 @@ export class Pause {
     if (this.state === 'settings') this.settingsPanel.onClose();
     if (this.state === 'wardrobe') {
       ++this.wardrobeOpenSeq;
+      this.wardrobeFocus = undefined;
       this.wardrobe?.close();
     }
     if (this.state === 'community') {
@@ -1660,7 +1781,7 @@ export class Pause {
     if (state === 'settings') this.settingsPanel.onOpen();
     if (state === 'wardrobe') {
       if (this.wardrobe) {
-        this.wardrobe.show(this.lockerEntry);
+        this.wardrobe.show(this.lockerEntry, this.wardrobeFocus);
       } else {
         this.openLazyWardrobe();
       }
@@ -1694,11 +1815,26 @@ export class Pause {
     this.menu.classList.toggle('is-career', view === 'wardrobe' && this.lockerEntry === 'citations');
     this.menu.classList.toggle('is-title-wardrobe', view === 'wardrobe' && this.wardrobeOnTitle);
     if (showingTitle) {
+      if (!this.titleVisible) {
+        // Consume any deferred first-clear arrivals once when landing on the title view.
+        const consumed = this.career.consumePendingArrivals();
+        if (consumed.length > 0) {
+          this.menu.classList.add('is-arriving');
+          this.pendingArrivalIds = consumed;
+          this.hooks.onArrival?.(consumed);
+          this.syncCareerButtons();
+        }
+      }
       this.titleVisible = true;
     } else if (this.titleVisible) {
-      // Leaving the title ends its one-time startup intro.
+      // Leaving the title ends its one-time startup intro and clears the transient arrival note.
+      this.menu.classList.remove('is-arriving');
       this.titleVisible = false;
       this.titleIntroDone = true;
+      if (this.pendingArrivalIds.length > 0) {
+        this.pendingArrivalIds = [];
+        this.syncCareerButtons();
+      }
     }
 
     if (view === 'menu') {
