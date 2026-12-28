@@ -913,8 +913,8 @@ export class WorldView {
         this.followerKinds.delete(id);
       }
     }
-    this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes, this.reducedMotion);
-    this.nimbusView.update(sim.powers.nimbuses, sim.now, t, this.reducedMotion);
+    this.pillarView.update(sim.powers.pillars, sim.now, t, this.biomes, this.reducedMotion, Boolean(sim.coop));
+    this.nimbusView.update(sim.powers.nimbuses, sim.now, t, this.reducedMotion, Boolean(sim.coop));
     this.tetherView.update(sim.powers.tethers, sim, t, alpha, dt);
     this.chronoView.update(sim.powers.chronos, sim, t);
     this.markers.update(sim, t);

@@ -1203,3 +1203,141 @@
 #game.large-text .sound-caption { font-size: 16px; padding: 6px 12px; }
 #game.large-text .tech-callout { font-size: 18px; }
 #game.large-text .citation-toast-title { font-size: 27px; }
+
+
+/* Committee of Gods: per-player ownership badges on the shared power tray. */
+.controls span { position: relative; overflow: visible; }
+.coop-owner-badge {
+  position: absolute;
+  top: -0.62em;
+  right: -0.28em;
+  z-index: 4;
+  padding: 1px 5px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font: 900 10px/1.15 var(--body);
+  letter-spacing: 0.03em;
+  white-space: nowrap;
+  box-shadow: 0 1px var(--ink);
+  pointer-events: none;
+}
+.coop-owner-badge[hidden] { display: none; }
+.coop-owner-badge.is-p1 { background: #ffd447; color: #3b2400; }
+.coop-owner-badge.is-p2 { background: #5cc8ff; color: #0a2d44; }
+.coop-owner-badge.is-shared {
+  background: linear-gradient(90deg, #ffd447 0 50%, #5cc8ff 50% 100%);
+  color: #151930;
+}
+
+/* The Auditor's Shift: Round Banner, crimson Audit Budget meter, FORM 27B stamp, and Auditor chips. */
+.auditor-banner {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 14px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fff3c8 0%, #ffe0a3 50%, #ffd4d4 100%);
+  color: var(--ink);
+  font: 900 13px/1.15 var(--body);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+  box-shadow: 0 3px 0 var(--ink);
+  z-index: 4;
+}
+.hud.is-auditor-shift .msg { top: 48px; }
+
+.audit-budget {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 2px 6px 2px 11px;
+  border: var(--edge);
+  border-radius: 24px;
+  background: #ff5b5b;
+  color: #fffaf5;
+  box-shadow: 0 2px var(--ink);
+}
+.audit-budget.denied { background: #b51418; animation: shake .12s linear 4; }
+.audit-budget-label {
+  font: 900 13px/1 var(--display);
+  letter-spacing: 0.06em;
+  text-shadow: 0 1px 0 rgba(21, 25, 48, 0.55);
+}
+.audit-budget-bar {
+  position: relative;
+  width: clamp(82px, 11vw, 150px);
+  height: 14px;
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  background: #33141a;
+  overflow: hidden;
+}
+.audit-budget-fill {
+  height: 100%;
+  width: 60%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #e6293b 0%, #ff4d4d 65%, #ff8566 100%);
+  box-shadow: inset 0 2px rgba(255, 224, 210, 0.65);
+}
+.audit-pill {
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font: 900 11px/1.1 var(--body);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.audit-pill.is-grace { background: #ffe484; color: #3a1d06; }
+.audit-pill.is-cd { background: #1e2238; color: #ffd4d4; }
+
+.controls span.is-suspended.is-auditor-27b::before {
+  content: 'FORM 27B';
+}
+
+.auditor-tray {
+  position: absolute;
+  bottom: 12px;
+  right: max(18px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 8px;
+  border: var(--edge);
+  border-radius: 18px;
+  background: #fff0ee;
+  box-shadow: 0 4px var(--ink);
+  color: var(--ink);
+  font: 800 12px/1.1 var(--body);
+}
+.auditor-tray.is-grace { opacity: 0.72; }
+.auditor-tray-badge {
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #ff4d4d;
+  color: #fffaf5;
+  font: 900 10px/1.15 var(--body);
+  letter-spacing: 0.05em;
+}
+.auditor-chip {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 4px;
+  padding: 3px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 10px;
+  background: #ffd9d6;
+  color: #4d1216;
+}
+.auditor-chip b { font: 900 12px/1 var(--display); }
+.auditor-chip small { font: 900 11px/1 var(--body); color: #a81c22; }
+.auditor-chip.is-depleted { background: #e8ded8; color: #6d615c; opacity: 0.7; }
+.auditor-chip.is-cd { background: #26293d; color: #ffd6d6; opacity: 0.92; }
+.auditor-chip.is-cd small { color: #ff8080; }
+.auditor-banner[hidden], .audit-budget[hidden], .auditor-tray[hidden], .audit-pill[hidden] { display: none; }
+@media (max-width: 860px) {
+  .auditor-banner { font-size: 11px; padding: 3px 10px; }
+  .auditor-tray { bottom: 68px; right: 12px; }
+}

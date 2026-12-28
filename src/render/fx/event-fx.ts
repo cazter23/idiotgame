@@ -1,6 +1,7 @@
 import type { Sim, SimEvent, SynergyKind } from '../../sim/sim';
 import { summitContactOffset } from '../gary-animation';
 import { toX, toY } from '../coords';
+import { AUDITOR_CRIMSON, coopAccentHex } from '../coop-accent';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import { resolveTheme } from '../themes';
 import {
@@ -134,8 +135,16 @@ function synergyBurst(host: FxHost, x: number, y: number, kind: SynergyKind) {
   }
 }
 
+const COOP_ACCENT_EVENTS = new Set<SimEvent['type']>([
+  'gust', 'pillar', 'boulderLanded', 'nimbusSpawn', 'tetherSpawn', 'chronoSpawn',
+]);
+
 export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
   for (const e of events) {
+    if ((sim.coop || sim.auditorShift) && COOP_ACCENT_EVENTS.has(e.type) && 'actor' in e && e.actor !== undefined && 'x' in e && 'y' in e) {
+      const color = coopAccentHex(e.actor, sim.auditorShift?.auditorActor);
+      host.spark(toX(e.x), toY(e.y), impactGeo, color, 0, 0, 0, 0.34, 0, 1.45, 1.45, 0.46);
+    }
     switch (e.type) {
       case 'death': {
         const gx = toX(e.x);
@@ -195,7 +204,63 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
       }
       case 'gust': {
         // Gust direction in 3D: sim y points down.
-        gustFx(host, toX(e.x), toY(e.y), e.dx, -e.dy, e.strength);
+        gustFx(host, toX(e.x), toY(e.y), e.dx, -e.dy, e.strength, Boolean(e.auditor));
+        break;
+      }
+      case 'auditorLure': {
+        const lx = toX(e.x);
+        const ly = toY(e.y);
+        if (e.kind === 'place') {
+          host.spark(lx, ly + 0.4, impactGeo, AUDITOR_CRIMSON, 0, 0, 0, 0.38, 0, 1.5, 1.5, 0.55);
+          host.puff(lx, ly + 0.2, 0.3, isReducedMotionEnabled() ? 3 : 6, 0xe5be82, 1.8);
+        } else if (e.kind === 'smash') {
+          host.spark(lx, ly + 0.6, impactGeo, 0xffd447, 0, 0, 0, 0.38, 0, 1.4, 1.4, 0.55);
+          host.puff(lx, ly + 0.5, 0.35, isReducedMotionEnabled() ? 4 : 9, 0xd8a869, 2.4);
+          const splinters = isReducedMotionEnabled() ? 4 : 9;
+          for (let i = 0; i < splinters; i++) {
+            host.spark(
+              lx + (Math.random() - 0.5) * 0.7,
+              ly + 0.6 + Math.random() * 0.5,
+              chipGeo,
+              i % 3 === 0 ? AUDITOR_CRIMSON : i % 2 === 0 ? 0xd8a869 : 0x7a4e2a,
+              (Math.random() - 0.5) * 6.8,
+              2.2 + Math.random() * 4.2,
+              18,
+              0.5 + Math.random() * 0.2,
+              Math.random() * Math.PI,
+              0.55,
+              0.38,
+            );
+          }
+          host.shakeAmount = Math.max(host.shakeAmount, 0.2);
+        } else {
+          host.puff(lx, ly + 0.6, 0.3, 5, 0xe5be82, 1.4);
+        }
+        break;
+      }
+      case 'auditorForm27B': {
+        const fx = toX(e.x);
+        const fy = toY(e.y);
+        host.spark(fx, fy + 0.4, impactGeo, AUDITOR_CRIMSON, 0, 0, 0, 0.48, 0, 2.0, 2.0, 0.72);
+        host.puff(fx, fy + 0.3, 0.4, isReducedMotionEnabled() ? 4 : 8, 0xe63244, 2.2);
+        const sheets = isReducedMotionEnabled() ? 4 : 10;
+        for (let i = 0; i < sheets; i++) {
+          host.spark(
+            fx + (Math.random() - 0.5) * 1.0,
+            fy + 0.4 + (Math.random() - 0.5) * 0.5,
+            chipGeo,
+            i % 3 === 0 ? AUDITOR_CRIMSON : i % 3 === 1 ? 0xfffaf0 : 0xffbe3d,
+            (Math.random() - 0.5) * 6.4,
+            1.8 + Math.random() * 3.8,
+            6.2,
+            0.75 + Math.random() * 0.3,
+            Math.random() * Math.PI,
+            0.76,
+            0.44,
+            0.8,
+          );
+        }
+        host.shakeAmount = Math.max(host.shakeAmount, 0.22);
         break;
       }
       case 'boulderLanded':

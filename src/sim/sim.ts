@@ -8,7 +8,17 @@ import type { SunnyRun } from './sunny';
 import type { WinterRun } from './winter';
 import Matter from 'matter-js';
 import { campaignForLevel, getCampaign, type SummitTargetKind } from './campaigns';
-import { AUDACITY, CHALLENGE, ENERGY, GARY, POWDER, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, TICK_MS } from './config';
+import { AUDACITY, AUDITOR_SHIFT, CHALLENGE, COOP, ENERGY, GARY, POWDER, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, TICK_MS } from './config';
+import { createCoopStats, type CoopConfig, type CoopStats, type PlayerSlot } from './coop';
+import {
+  AuditorLureSign,
+  auditorCrosswindStrength,
+  createAuditorShiftRuntime,
+  type AuditorAbilityKind,
+  type AuditorRoundResult,
+  type AuditorShiftConfig,
+  type AuditorShiftRuntime,
+} from './auditor-shift';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import {
   instantiateWorldRules,
@@ -31,11 +41,12 @@ import {
   type Spawner,
 } from './hazards';
 import { hasBonusModifier } from './modifiers';
-import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, resolveAllowedLoadout, type PowerKind } from './powers';
+import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, resolveAllowedLoadout, type PowerGesture, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
 import {
   applyClutchBonus,
+  resolveAuditorCrosswind,
   resolveChronoRelease,
   resolveGaryPillarContact,
   resolveGust,
@@ -104,6 +115,28 @@ export type {
 export { countActiveModifiers } from './modifiers';
 
 export type { SpeechCue } from './gary';
+export type { CoopConfig, CoopPlayerStats, CoopRuleset, CoopStats, PlayerSlot } from './coop';
+export { createCoopStats, computeCoopHrSuperlatives, playerCanUsePower, powerOwner } from './coop';
+export type {
+  AuditStamp,
+  AuditorAbilityKind,
+  AuditorMatchVerdict,
+  AuditorRoundEndReason,
+  AuditorRoundResult,
+  AuditorShiftConfig,
+  AuditorShiftRuntime,
+  AuditorStats,
+  ShiftLength,
+} from './auditor-shift';
+export {
+  AuditorLureSign,
+  auditorActorRole,
+  auditorCrosswindStrength,
+  createAuditorStats,
+  evaluateAuditorMatch,
+  resolveAuditorGoalX,
+  swapAuditorShiftForRound2,
+} from './auditor-shift';
 export type { GameMode } from './level';
 export type { SynergyKind } from './synergies';
 
@@ -138,6 +171,14 @@ export class Sim implements Ctx {
   readonly powers: GodPowers;
   readonly requisitionPool: readonly PowerKind[];
   readonly mode: GameMode;
+  /** Active local two-player configuration, or undefined in solo. */
+  readonly coop?: CoopConfig;
+  /** Per-player Co-Op tallies (zeroed in solo; used by the Heaven HR Blame Report). */
+  readonly coopStats: CoopStats = createCoopStats();
+  /** Active 1v1 Local PvP (The Auditor's Shift) round configuration, or undefined outside PvP. */
+  readonly auditorShift?: AuditorShiftConfig;
+  /** Live per-round Auditor's Shift budget, grace, lure sign, and Form 27B state. */
+  readonly auditor?: AuditorShiftRuntime;
   readonly seed: number;
   /** Sunset Sprint split gates resolved from the mountain (empty in Casual). */
   readonly sprintSplits: readonly SprintSplitDef[];
@@ -219,8 +260,10 @@ export class Sim implements Ctx {
   private peril: PerilState = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
   /** Successful casts, including multiple powers in one simulation step. */
   readonly casts = new Map<PowerKind, number>();
-  private lastPower = { at: -1e9, kind: 'earth' as PowerKind };
-  private pendingShrine: { until: number; helper: PowerKind; clutch: boolean } | null = null;
+  private lastPower = { at: -1e9, kind: 'earth' as PowerKind, actor: 1 as PlayerSlot };
+  private pendingShrine: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null = null;
+  /** Last timestamp each Co-Op player's power physically contacted Gary (blame window). */
+  private coopPowerContacts: { 1: number; 2: number } = { 1: -1e9, 2: -1e9 };
   private synergyCooldowns: SynergyCooldowns = { lastSurfCalloutAt: -1e9, lastTailwindZealAt: -1e9, lastClutchAt: -1e9 };
   private readonly synCtx: SynergyContext;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
@@ -306,7 +349,12 @@ export class Sim implements Ctx {
           : optsOrLevel;
     this.modifiers = { ...opts.modifiers };
     this.mode = opts.mode ?? 'casual';
+    this.coop = opts.auditorShift ? undefined : opts.coop;
+    this.auditorShift = opts.auditorShift ? { ...opts.auditorShift } : undefined;
     this.level = opts.level ?? buildLevel(opts.levelId);
+    if (this.auditorShift) {
+      this.auditor = createAuditorShiftRuntime(this.auditorShift, this.level);
+    }
     this.summitTarget =
       this.level.summitTarget ??
       (this.level.campaignId ? getCampaign(this.level.campaignId)?.defaultSummitTarget : undefined) ??
@@ -350,24 +398,25 @@ export class Sim implements Ctx {
     for (const type of HAZARD_TYPES) this.spawners.push(...(type.spawnersFromLevel?.(this, this.level) ?? []));
 
     this.powers = new GodPowers(this.world, this, this.terrain, {
-      onUse: (kind) => this.onPowerUsed(kind),
+      onUse: (kind, actor) => this.onPowerUsed(kind, actor ?? 1),
+      onFaithSpent: (cost, actor) => this.onFaithSpent(cost, actor ?? 1),
       onReplayInput: (input) => this.recordSprintReplayInput(input),
-      onGust: (x, y, dx, dy, s) => {
-        resolveGust(this.synCtx, this.now, x, y, dx, dy, s);
+      onGust: (x, y, dx, dy, s, actor) => {
+        resolveGust(this.synCtx, this.now, x, y, dx, dy, s, actor);
         for (const director of this.directors) director.gust(x, y, dx, dy, s);
       },
-      onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
+      onBoulder: (x, y, actor) => this.addHazard(skyRock(this, x, y, actor)),
       onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
       denied: () => this.events.push({ type: 'denied' }),
-      onPillarRise: (x, y) => this.emit({ type: 'pillar', x, y }),
+      onPillarRise: (x, y, actor) => this.emit({ type: 'pillar', x, y, ...(actor ? { actor } : {}) }),
       onPillarSink: (x, y) => this.events.push({ type: 'powerCue', kind: 'pillarSink', x, y }),
-      onNimbusSpawn: (x, y) => this.emit({ type: 'nimbusSpawn', x, y }),
-      onTetherSpawn: (x, y) => this.emit({ type: 'tetherSpawn', x, y }),
+      onNimbusSpawn: (x, y, actor) => this.emit({ type: 'nimbusSpawn', x, y, ...(actor ? { actor } : {}) }),
+      onTetherSpawn: (x, y, actor) => this.emit({ type: 'tetherSpawn', x, y, ...(actor ? { actor } : {}) }),
       onTetherRelease: (x, y) => this.emit({ type: 'tetherRelease', x, y }),
-      onChronoSpawn: (x, y) => this.emit({ type: 'chronoSpawn', x, y }),
+      onChronoSpawn: (x, y, actor) => this.emit({ type: 'chronoSpawn', x, y, ...(actor ? { actor } : {}) }),
       onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
-    }, resolvedLoadout);
+    }, resolvedLoadout, this.coop, this.auditorShift?.guardianActor);
     this.powers.captureReplay = this.replayCapture;
     this.initialLoadout = [...this.powers.loadout];
     const initialFaithCap = ENERGY.max * this.effectiveFaithMaxScale();
@@ -417,7 +466,11 @@ export class Sim implements Ctx {
       message: (text, ms) => self.message(text, ms),
       boostZeal: (amount) => self.boostZeal(amount),
       onFeatherLanding: () => { self.featherLandings++; },
-      onClutchSave: () => { self.clutchSaves++; },
+      onClutchSave: (actor) => {
+        self.clutchSaves++;
+        if (self.coop) self.coopStats[actor ?? 1].saves++;
+      },
+      notePowerContact: (actor, now) => self.notePowerContact(actor, now),
       onSummitPowerTouch: (combo, power) => self.onSummitPowerTouch(combo, power),
       onSummitGag: (kind, x, y) => self.onSummitGag(kind, x, y),
     };
@@ -577,11 +630,131 @@ export class Sim implements Ctx {
     return this.officialSprint;
   }
 
-  /** Elapsed run clock in ms: freezes the instant Gary wins, or dies in a one-life (Iron Gary) run. */
+  /** True during any local 2-player session (Committee of Gods Co-Op or The Auditor's Shift). */
+  get isLocalMp(): boolean {
+    return Boolean(this.coop || this.auditorShift);
+  }
+
+  /** Most recently cast Guardian power in The Auditor's Shift (targeted by Form 27B). */
+  get lastGuardianPower(): PowerKind | null {
+    return this.auditor?.lastGuardianPower ?? null;
+  }
+
+  /** Elapsed run clock in ms: freezes the instant Gary wins, dies in Iron Gary, or finishes an Auditor's Shift round. */
   get runTimeMs(): number {
+    if (this.auditor?.roundEndedAt !== null && this.auditor?.roundEndedAt !== undefined) {
+      return this.auditor.roundEndedAt;
+    }
     if (this.wonAt !== null) return this.wonAt;
     if (this.deadAt !== null) return this.deadAt;
     return this.now;
+  }
+
+  /** Cast one of the Auditor's three sabotage abilities (Crosswind, FREE HUGS Lure Sign, Form 27B). */
+  castAuditor(ability: AuditorAbilityKind, gesture: PowerGesture, actor?: PlayerSlot): boolean {
+    const a = this.auditor;
+    if (!a || a.roundEnded || this.won) return false;
+    const caller: PlayerSlot = actor ?? a.config.auditorActor;
+    if (caller !== a.config.auditorActor) return false;
+    if (!this.gary.alive) return false;
+
+    const now = this.now;
+    if (now < a.spawnGraceUntil) {
+      this.events.push({ type: 'denied', auditor: true, actor: caller });
+      return false;
+    }
+
+    switch (ability) {
+      case 'crosswind': {
+        if (gesture.kind !== 'drag') return false;
+        const dx = gesture.x1 - gesture.x0;
+        const dy = gesture.y1 - gesture.y0;
+        const len = Math.hypot(dx, dy);
+        if (len < 12 || now - a.lastCrosswindAt < AUDITOR_SHIFT.crosswindCooldownMs) return false;
+        const cost = AUDITOR_SHIFT.crosswindCost;
+        if (a.budget < cost) {
+          this.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        a.budget -= cost;
+        a.lastCrosswindAt = now;
+        a.stats.crosswinds++;
+        a.stats.budgetSpent += cost;
+        const strength = auditorCrosswindStrength(len);
+        resolveAuditorCrosswind(this.synCtx, now, gesture.x0, gesture.y0, dx / len, dy / len, strength, caller);
+        for (const director of this.directors) director.gust(gesture.x0, gesture.y0, dx / len, dy / len, strength);
+        return true;
+      }
+      case 'lure': {
+        if (gesture.kind !== 'spot') return false;
+        const cost = AUDITOR_SHIFT.lureCost;
+        if (a.budget < cost) {
+          this.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        a.budget -= cost;
+        a.stats.lures++;
+        a.stats.budgetSpent += cost;
+        if (a.lureSign) {
+          a.lureSign.discard();
+          a.lureSign = null;
+        }
+        const y = this.terrain.heightAt(gesture.x);
+        const sign = new AuditorLureSign(this, gesture.x, y, now, now + AUDITOR_SHIFT.lureDurationMs, caller);
+        a.lureSign = sign;
+        this.addHazard(sign);
+        this.emit({ type: 'auditorLure', x: gesture.x, y, kind: 'place', actor: caller });
+        return true;
+      }
+      case 'form27b': {
+        if (now < a.form27BCooldownUntil) {
+          this.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        const cost = AUDITOR_SHIFT.form27BCost;
+        if (a.budget < cost) {
+          this.events.push({ type: 'denied', auditor: true, actor: caller });
+          return false;
+        }
+        const fallbackSpot = this.powers.loadout.find((k) => k !== 'gust') ?? 'gust';
+        const targetPower: PowerKind =
+          a.lastGuardianPower && this.powers.loadout.includes(a.lastGuardianPower)
+            ? a.lastGuardianPower
+            : fallbackSpot;
+        a.budget -= cost;
+        a.stats.form27bs++;
+        a.stats.budgetSpent += cost;
+        const until = now + AUDITOR_SHIFT.form27BDurationMs;
+        a.form27BCooldownUntil = now + AUDITOR_SHIFT.form27BCooldownMs;
+        a.form27BJammed = { kind: targetPower, until };
+        this.powers.jam(targetPower, until);
+        this.emit({ type: 'auditorForm27B', power: targetPower, until, x: this.gary.x, y: this.gary.y, actor: caller });
+        return true;
+      }
+    }
+  }
+
+  /** Snapshot the current Auditor's Shift round outcome for intermission and match scoring. */
+  auditorRoundResult(): AuditorRoundResult | null {
+    const a = this.auditor;
+    if (!a) return null;
+    const span = Math.max(1, a.goalX - this.level.start.x);
+    const progress = this.won
+      ? 1
+      : Math.max(0, Math.min(1, (a.bestX - this.level.start.x) / span));
+    return {
+      round: a.config.round,
+      guardianActor: a.config.guardianActor,
+      auditorActor: a.config.auditorActor,
+      deaths: this.deaths,
+      timeMs: Math.round(this.runTimeMs),
+      shrines: this.shrines.length,
+      progress,
+      reachedGoal: this.won,
+      mercyEnded: a.mercyEnded,
+      earlyCutoff: a.earlyCutoff,
+      auditorStats: { ...a.stats },
+    };
   }
 
   /**
@@ -662,10 +835,17 @@ export class Sim implements Ctx {
     return e;
   }
 
+  /** Record a Co-Op player's power physically touching Gary within the blame window. */
+  notePowerContact(actor: PlayerSlot | undefined, now: number): void {
+    if (!this.coop) return;
+    const slot: PlayerSlot = actor ?? 1;
+    this.coopPowerContacts[slot] = now;
+  }
+
   // ------------------------------------------------------------------ Ctx
 
   killGary(cause: string, kind: DeathKind, force = false) {
-    if (this.won) return;
+    if (this.won || this.auditor?.roundEnded) return;
     if (this.debug.invincible && !force) return;
     const g = this.gary;
     if (g.state === 'dead') return;
@@ -676,21 +856,57 @@ export class Sim implements Ctx {
       g.clearTrap();
     }
     this.killerAt = g.target ? g.target.lurePoint() : null;
-    g.kill(this.now, cause, kind);
+    let finalCause = cause;
+    if (cause.endsWith('(That was you.)')) {
+      this.friendlyFireDeaths++;
+      if (this.coop) {
+        const p1Recent = this.now - this.coopPowerContacts[1] < COOP.blameWindowMs;
+        const p2Recent = this.now - this.coopPowerContacts[2] < COOP.blameWindowMs;
+        if (p1Recent && p2Recent) {
+          finalCause = cause.replace(/\(That was you\.\)$/, '(Joint liability.)');
+          this.coopStats[1].jointKills++;
+          this.coopStats[2].jointKills++;
+        } else {
+          const slot: PlayerSlot = p1Recent ? 1 : p2Recent ? 2 : g.lastGodTouchActor ?? 1;
+          finalCause = cause.replace(/\(That was you\.\)$/, `(That was P${slot}.)`);
+          this.coopStats[slot].kills++;
+        }
+      }
+    }
+    g.kill(this.now, finalCause, kind);
     this.deaths++;
-    if (cause.endsWith('(That was you.)')) this.friendlyFireDeaths++;
     if (this.modifiers.ironGary) this.deadAt = this.now;
     this.respawnAt = this.now + (this.mode === 'sprint' && this.modifiers.ironGary ? SPRINT.officialDeathMs : GARY.respawnMs);
     this.pendingShrine = null;
     this.peril.since = null;
     this.peril.helped = false;
     this.peril.clutch = false;
-    this.events.push({ type: 'death', cause, kind, x: g.x, y: g.y });
+    this.events.push({ type: 'death', cause: finalCause, kind, x: g.x, y: g.y });
     if (this.devotionStreak > 0) {
       const previousStreak = this.devotionStreak;
       this.devotionStreak = 0;
       this.powers.costScale = 1;
       this.events.push({ type: 'devotionLost', previousStreak });
+    }
+    if (this.auditor && !this.auditor.roundEnded) {
+      const a = this.auditor;
+      const earlyCutoff =
+        a.config.round === 2 &&
+        Boolean(a.config.round1Clean) &&
+        a.config.targetDeaths !== undefined &&
+        this.deaths > a.config.targetDeaths;
+      const mercy = this.deaths >= AUDITOR_SHIFT.mercyDeathCap;
+      if (earlyCutoff || mercy) {
+        a.roundEnded = true;
+        a.mercyEnded = mercy;
+        a.earlyCutoff = earlyCutoff;
+        a.roundEndReason = earlyCutoff ? 'cutoff' : 'mercy';
+        a.roundEndedAt = this.now;
+        this.deadAt = this.now;
+        this.respawnAt = null;
+        this.powers.enabled = false;
+        this.events.push({ type: 'auditorRoundEnd', round: a.config.round, reason: a.roundEndReason });
+      }
     }
   }
 
@@ -703,7 +919,7 @@ export class Sim implements Ctx {
       get deadAt() { return self.deadAt; },
       set deadAt(value: number | null) { self.deadAt = value; },
       get pendingShrine() { return self.pendingShrine; },
-      set pendingShrine(value: { until: number; helper: PowerKind; clutch: boolean } | null) { self.pendingShrine = value; },
+      set pendingShrine(value: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null) { self.pendingShrine = value; },
       get peril() { return self.peril; },
       set peril(value: PerilState) { self.peril = value; },
       get lastPowerAt() { return self.lastPower.at; },
@@ -714,7 +930,7 @@ export class Sim implements Ctx {
       set synergyLastSurfCalloutAt(value: number) { self.synergyCooldowns.lastSurfCalloutAt = value; },
       get lastGhostSampleAt() { return self.lastGhostSampleAt; },
       set lastGhostSampleAt(value: number) { self.lastGhostSampleAt = value; },
-      buildShrine: (now, helper, clutch = false) => self.buildShrine(now, helper, clutch),
+      buildShrine: (now, helper, clutch = false) => self.buildShrine(now, helper, clutch, 1),
       win: (now) => self.win(now),
     };
   }
@@ -865,6 +1081,22 @@ export class Sim implements Ctx {
       }
     }
 
+    if (this.auditor && !this.auditor.roundEnded && !this.won) {
+      this.auditor.budget = Math.min(
+        AUDITOR_SHIFT.budgetMax,
+        this.auditor.budget + (AUDITOR_SHIFT.budgetRegenPerSec * TICK_MS) / 1000,
+      );
+      if (this.auditor.form27BJammed && now >= this.auditor.form27BJammed.until) {
+        this.auditor.form27BJammed = null;
+      }
+      if (this.auditor.lureSign?.removed) {
+        this.auditor.lureSign = null;
+      }
+      if (g.alive && g.x > this.auditor.bestX) {
+        this.auditor.bestX = g.x;
+      }
+    }
+
     if (g.alive && !this.won) {
       this.stepCustomCheckpoints();
       this.stepQuipTriggers(now);
@@ -884,7 +1116,8 @@ export class Sim implements Ctx {
       this.recordSprintSplits(now);
       this.recordGhostSample(now);
     }
-    if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
+    const goalX = this.auditor ? this.auditor.goalX : this.level.summitX;
+    if (!this.won && !this.auditor?.roundEnded && g.alive && g.x > goalX) this.win(now);
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
     let directorRiding = false;
@@ -951,7 +1184,7 @@ export class Sim implements Ctx {
 
     // Deaths can happen inside the physics step (collisions), so the ragdoll
     // takes over after it, before anything gets rendered.
-    if (!g.alive && !this.ragdoll && this.respawnAt !== null) this.spawnRagdoll(now);
+    if (!g.alive && !this.ragdoll && (this.respawnAt !== null || this.auditor?.roundEnded)) this.spawnRagdoll(now);
   }
 
   /**
@@ -1256,14 +1489,23 @@ export class Sim implements Ctx {
     this.events.push({ type: 'thud', x: part.position.x, y: part.position.y, speed, head: part === rd.parts.head });
   }
 
-  private onPowerUsed(kind: PowerKind) {
+  private onPowerUsed(kind: PowerKind, actor: PlayerSlot = 1) {
     this.casts.set(kind, (this.casts.get(kind) ?? 0) + 1);
-    this.lastPower = { at: this.now, kind };
+    this.lastPower = { at: this.now, kind, actor };
+    if (this.coop) this.coopStats[actor].casts++;
+    if (this.auditor && actor === this.auditor.config.guardianActor) {
+      this.auditor.lastGuardianPower = kind;
+    }
     this.audacity?.onPowerUsed(kind);
     if (this.peril.since !== null) {
       this.peril.helped = true;
       this.peril.helper = kind;
+      this.peril.helperActor = actor;
     }
+  }
+
+  private onFaithSpent(cost: number, actor: PlayerSlot = 1) {
+    if (this.coop) this.coopStats[actor].faithSpent += cost;
   }
 
   /**
@@ -1312,6 +1554,7 @@ export class Sim implements Ctx {
         this.peril.since = now;
         this.peril.helped = now - this.lastPower.at < SHRINES.powerLeadMs;
         this.peril.helper = this.lastPower.kind;
+        this.peril.helperActor = this.lastPower.actor;
         this.peril.clutch = false;
       }
       this.peril.last = now;
@@ -1322,6 +1565,7 @@ export class Sim implements Ctx {
           until: now + SHRINES.buildWindowMs,
           helper: this.peril.helper,
           clutch: this.peril.clutch,
+          actor: this.peril.helperActor,
         };
       }
       this.peril.since = null;
@@ -1334,7 +1578,7 @@ export class Sim implements Ctx {
       else if (this.onNaturalGround(now)) {
         const pending = this.pendingShrine;
         this.pendingShrine = null;
-        this.buildShrine(now, pending.helper, pending.clutch);
+        this.buildShrine(now, pending.helper, pending.clutch, pending.actor);
       }
     }
   }
@@ -1348,7 +1592,7 @@ export class Sim implements Ctx {
     return !this.hazards.some((h) => h.coversGround?.(g.x) || h.coversGround?.(plantX));
   }
 
-  private buildShrine(now: number, helper: PowerKind, clutch = false) {
+  private buildShrine(now: number, helper: PowerKind, clutch = false, actor: PlayerSlot = 1) {
     if (this.won) return;
     const g = this.gary;
     this.miracles++;
@@ -1357,7 +1601,7 @@ export class Sim implements Ctx {
     this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
     const tier = this.devotionTier as 1 | 2 | 3;
     this.events.push({ type: 'devotion', streak: this.devotionStreak, tier, x: g.x, y: g.y });
-    const clutchApplied = clutch && applyClutchBonus(this.synCtx, now);
+    const clutchApplied = clutch && applyClutchBonus(this.synCtx, now, actor);
     g.target = null;
     if (this.mode === 'sprint') {
       // In-stride miracle: keep moving, boost Zeal and grant a brief surge.
@@ -1385,6 +1629,7 @@ export class Sim implements Ctx {
     const sx = g.x + SHRINE_PLANT_OFFSET_X;
     const y = this.terrain.heightAt(sx);
     this.shrines.push({ x: sx, y, to, power: helper, tier: this.devotionTier });
+    if (this.coop) this.coopStats[actor].saves++;
     this.powers.bless();
     const save =
       !this.modifiers.ironGary &&
@@ -1451,6 +1696,13 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
+    if (this.auditor) {
+      this.auditor.spawnGraceUntil = now + AUDITOR_SHIFT.spawnGraceMs;
+      this.auditor.lureSign = null;
+      this.auditor.form27BJammed = null;
+    }
+    this.coopPowerContacts[1] = -1e9;
+    this.coopPowerContacts[2] = -1e9;
     this.pendingTriggerFires.length = 0;
     this.firedQuipAt.clear();
     for (const director of this.directors) director.reset(this.checkpoint.x);
@@ -1540,6 +1792,13 @@ export class Sim implements Ctx {
     this.powers.energy = this.powers.energyCap;
     this.powers.costScale = 0;
     this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
+    if (this.auditor && !this.auditor.roundEnded) {
+      this.auditor.roundEnded = true;
+      this.auditor.roundEndReason = 'goal';
+      this.auditor.roundEndedAt = now;
+      this.auditor.bestX = Math.max(this.auditor.bestX, this.auditor.goalX);
+      this.events.push({ type: 'auditorRoundEnd', round: this.auditor.config.round, reason: 'goal' });
+    }
   }
 
   /** True once the playable summit climax should hand off to the summary overlay. */

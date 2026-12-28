@@ -6,6 +6,7 @@ import type { ChronoBubble } from '../sim/powers';
 import type { Sim } from '../sim/sim';
 import { toLen, toX, toY } from './coords';
 import { getPowerFxRecipe } from './power-fx-themes';
+import { COOP_TORUS_GEO, coopAccentHex, makeCoopMaterial } from './coop-accent';
 
 // Shared module-level geometries (zero per-cast GPU geometry leaks).
 const DOME_GEO = new THREE.SphereGeometry(1, 24, 16);
@@ -39,6 +40,8 @@ interface ChronoParts {
   shortHand: THREE.Group;
   motes: THREE.Mesh[];
   shatterRing: THREE.Mesh;
+  coopRing: THREE.Mesh;
+  coopRingMat: THREE.MeshBasicMaterial;
   domeMat: THREE.MeshBasicMaterial;
   ringMat: THREE.MeshBasicMaterial;
   handMat: THREE.MeshBasicMaterial;
@@ -204,8 +207,13 @@ export class ChronoView {
     shatterRing.name = 'chronoShatterRing';
     shatterRing.visible = false;
     shatterRing.renderOrder = 7;
+    const coopRingMat = makeCoopMaterial();
+    const coopRing = new THREE.Mesh(COOP_TORUS_GEO, coopRingMat);
+    coopRing.name = 'coopChronoRing';
+    coopRing.renderOrder = 7;
+    coopRing.visible = false;
 
-    root.add(dome, outerRing, innerRing, clockPivot, shatterRing);
+    root.add(dome, outerRing, innerRing, clockPivot, shatterRing, coopRing);
 
     const arrows: BankArrowParts[] = [];
     for (let i = 0; i < MAX_BANK_ARROWS; i++) {
@@ -237,6 +245,8 @@ export class ChronoView {
       shortHand,
       motes,
       shatterRing,
+      coopRing,
+      coopRingMat,
       domeMat,
       ringMat,
       handMat,
@@ -254,13 +264,14 @@ export class ChronoView {
     v.handMat.dispose();
     v.moteMat.dispose();
     v.shatterMat.dispose();
+    v.coopRingMat.dispose();
     for (const a of v.arrows) {
       this.parent.remove(a.group);
       a.mat.dispose();
     }
   }
 
-  update(chronos: readonly ChronoBubble[], sim: Pick<Sim, 'now'>, t: number) {
+  update(chronos: readonly ChronoBubble[], sim: Pick<Sim, 'now'> & { coop?: unknown }, t: number) {
     const cfg = POWERS.chrono;
     const now = sim.now;
     this.live.clear();
@@ -304,6 +315,12 @@ export class ChronoView {
 
       v.root.position.set(toX(b.x), toY(b.y), 0.15);
       v.root.scale.setScalar(scale);
+      v.coopRing.visible = Boolean(sim.coop) && b.actor !== undefined;
+      if (v.coopRing.visible) {
+        v.coopRingMat.color.setHex(coopAccentHex(b.actor));
+        v.coopRingMat.opacity = 0.7 * alpha;
+        v.coopRing.rotation.z = t * 0.4;
+      }
 
       const pop = b.phase === 'dissolve' ? 1 - alpha : 0;
       v.decor?.update(t, alpha, pop, this.reducedMotion);

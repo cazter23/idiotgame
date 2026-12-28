@@ -2,6 +2,7 @@ import Matter from 'matter-js';
 import { BOULDERS, CAT, CHALLENGE, GARY, ICE, POWERS, RAGDOLL, SKILL, SYNERGY, TICK_MS } from '../config';
 import type { BoulderZoneDef, Pt } from '../level';
 import type { Gary } from '../gary';
+import type { PlayerSlot } from '../coop';
 import { CAUSES } from '../lines';
 import { awardSynergy, bankFrozenFromBoulder, resolvePillarBoulderHit } from '../synergies';
 import { nextHazardId, type Ctx, type Hazard, type HazardType, type NoticeSteering, type RagdollLaunch, type Spawner } from './hazard';
@@ -45,6 +46,7 @@ export class RollingBoulder implements Hazard {
     density = BOULDERS.density,
     lureText?: string,
     private readonly launchDir: 1 | -1 = -1,
+    readonly actor?: PlayerSlot,
   ) {
     this.lureText = lureText?.trim() || 'BALL!!';
     this.born = ctx.now;
@@ -221,9 +223,13 @@ export class RollingBoulder implements Hazard {
     // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
     const v = body.velocity;
     if (Math.hypot(v.x, v.y) <= BOULDERS.restSpeed) return;
-    if (this.godMade && started) {
-      g.lastGodTouchAt = now;
-      g.lastGodTouchKind = 'boulder';
+    if (this.godMade) {
+      g.lastGodTouchActor = this.actor ?? 1;
+      this.ctx.notePowerContact?.(this.actor, now);
+      if (started) {
+        g.lastGodTouchAt = now;
+        g.lastGodTouchKind = 'boulder';
+      }
     }
     // What kills him is how fast the boulder itself is coming at him, checked for as long as they touch.
     // So it's the same whether he's standing still or running at it, and a boulder that picks up speed
@@ -263,7 +269,7 @@ export class RollingBoulder implements Hazard {
     if (this.landedAt === this.ctx.now || (this.godMade && this.landedAt >= 0)) return;
     this.landedAt = this.ctx.now;
     const point = this.lurePoint();
-    this.ctx.emit({ type: 'boulderLanded', ...point, god: this.godMade });
+    this.ctx.emit({ type: 'boulderLanded', ...point, god: this.godMade, ...(this.actor ? { actor: this.actor } : {}) });
     if (!this.godMade) return;
     for (const h of this.ctx.hazards) {
       if (h === this || h.removed) continue;
@@ -395,10 +401,10 @@ export class RollingBoulder implements Hazard {
 }
 
 /** A rock from the sky: your boulder power, dropped at (x, y). */
-export function skyRock(ctx: Ctx, x: number, y: number) {
+export function skyRock(ctx: Ctx, x: number, y: number, actor?: PlayerSlot) {
   const { clumsyGod } = ctx.modifiers;
   const density = POWERS.boulder.density * (clumsyGod ? CHALLENGE.massFactor : 1);
-  const b = new RollingBoulder(ctx, x, y, POWERS.boulder.radius, true, density);
+  const b = new RollingBoulder(ctx, x, y, POWERS.boulder.radius, true, density, undefined, -1, actor);
   Matter.Body.setVelocity(b.body, { x: 0, y: POWERS.boulder.dropSpeed * (clumsyGod ? CHALLENGE.speedFactor : 1) });
   return b;
 }

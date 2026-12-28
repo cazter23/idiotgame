@@ -375,6 +375,11 @@ async function boot() {
     onRemixCommunityCourse: (course) => { void editorHost.remixCommunityCourse(course); },
     onPrepareLevel: (...args) => session.onPrepareLevel(...args),
     onDeploy: (...args) => session.onDeploy(...args),
+    onCoopInput: (config) => {
+      input.setCoopInput(config);
+      gamepad?.setCoopInput(config);
+    },
+    onStartAuditorRound2: () => session.startAuditorRound2(),
     canRecordStory: () => session.canRecordStory(),
     onTitle: () => session.onTitle(),
     onCaptureGamepad: (cb) => gamepad?.setCaptureCallback(cb),
@@ -542,6 +547,7 @@ async function boot() {
     onRequisition: () => session.openRequisitionDesk(),
     onActivity: () => focusMode.notifyActivity(),
     onActiveChange: () => syncDisplayAndHud(),
+    onAnyGamepadButton: (padIndex) => pause.notifyGamepadButton(padIndex),
   });
   input.onKeyboardOrMouse = () => gamepad?.notifyKeyboardOrMouse();
 
@@ -573,7 +579,9 @@ async function boot() {
     if (focusMode.isActive) return;
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
+    pause.tickCoopLobby();
     gamepad?.poll(dt);
+    input.update(dt);
     if (editorHost.isEditing) {
       titleController.disposeIfLoaded();
       if (!document.hidden) {

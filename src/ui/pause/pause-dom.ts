@@ -12,6 +12,7 @@ import type {
 import type { CosmeticPreviewPayload } from '../../sim/cosmetic-slots';
 import { LEVELS, getLevel, nextLevel, type GameMode } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
+import type { CoopLaunchSetup } from '../coop-input';
 import type { Modifiers, Sim } from '../../sim/sim';
 import { CAMPAIGN_ORDER } from '../../sim/progression';
 import { activeBonusChallenges, activeChallenges } from '../challenges';
@@ -33,8 +34,8 @@ import { gear, sunTrail } from '../title-art';
 import { modeIcon, mountainPoster } from '../art';
 import type { PowerSkinSubtab } from '../wardrobe-view';
 
-export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'levels' | 'challenges' | 'loading' | 'settings' | 'summary' | 'wardrobe' | 'community' | 'leaderboard';
-export type MenuView = 'menu' | 'title' | 'levels' | 'challenges' | 'settings' | 'summary' | 'wardrobe' | 'community' | 'leaderboard';
+export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'levels' | 'challenges' | 'loading' | 'settings' | 'summary' | 'wardrobe' | 'community' | 'leaderboard' | 'coop';
+export type MenuView = 'menu' | 'title' | 'levels' | 'challenges' | 'settings' | 'summary' | 'wardrobe' | 'community' | 'leaderboard' | 'coop';
 
 export interface PauseChrome {
   button: HTMLButtonElement;
@@ -66,6 +67,8 @@ export interface SummaryViewUi {
   againBtn: HTMLButtonElement;
   titleBtn: HTMLButtonElement;
   communityBar: HTMLElement;
+  coopLobbyBtn: HTMLButtonElement;
+  auditorNextRoundBtn: HTMLButtonElement;
   fitSummary: () => void;
 }
 
@@ -82,7 +85,13 @@ export interface PauseHooks {
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onChange: (paused: boolean, audioMode: AudioMode) => void;
   tuning: boolean;
-  onStart?: (selected: Modifiers, levelId: string, mode: GameMode, loadout?: readonly PowerKind[]) => void;
+  onStart?: (
+    selected: Modifiers,
+    levelId: string,
+    mode: GameMode,
+    loadout?: readonly PowerKind[],
+    coop?: CoopLaunchSetup,
+  ) => void;
   onPrepareLevel?: (
     selected: Modifiers,
     levelId: string,
@@ -90,8 +99,19 @@ export interface PauseHooks {
     mode: GameMode,
     loadout?: readonly PowerKind[],
     isCancelled?: () => boolean,
+    coop?: CoopLaunchSetup,
   ) => Promise<void>;
-  onDeploy?: (selected: Modifiers, levelId: string, mode: GameMode, loadout?: readonly PowerKind[]) => void;
+  onDeploy?: (
+    selected: Modifiers,
+    levelId: string,
+    mode: GameMode,
+    loadout?: readonly PowerKind[],
+    coop?: CoopLaunchSetup,
+  ) => void;
+  /** Configure multi-player input routing when a Local MP climb deploys (null restores solo). */
+  onCoopInput?: (input: CoopLaunchSetup['input'] | null) => void;
+  /** Advance from Round 1 Shift Change handoff into Round 2 (swapped roles) of The Auditor's Shift. */
+  onStartAuditorRound2?: () => void;
   onRestart: () => void;
   onSwitchOfficial?: () => void;
   onNextLevel: (levelId: string) => void;
@@ -292,6 +312,7 @@ export function buildPauseView(
 
 export interface TitleViewActions {
   openStartFlow: () => void;
+  openCoop: () => void;
   openCommunity: () => void;
   openLocker: () => void;
   openLeaderboard: () => void;
@@ -315,6 +336,8 @@ export function buildTitleView(panel: HTMLElement, hooks: PauseHooks, actions: T
   arrivalNote.setAttribute('aria-live', 'polite');
   const buttons = el('div', 'pause-buttons', view);
   const start = action(buttons, 'Start climb', () => actions.openStartFlow(), true);
+  const coop = action(buttons, 'Local MP', () => actions.openCoop());
+  coop.classList.add('title-coop-btn');
   if (hooks.onPlayCommunityCourse || hooks.onOpenEditor) {
     const community = action(buttons, 'Community', () => actions.openCommunity());
     community.classList.add('title-community-btn');
@@ -390,6 +413,8 @@ export interface SummaryViewActions {
   openLeaderboard: (levelId?: string) => void;
   restart: () => void;
   title: () => void;
+  openCoop: () => void;
+  startAuditorRound2: () => void;
 }
 
 export function buildSummaryView(
@@ -458,7 +483,13 @@ export function buildSummaryView(
   const replayEndingBtn = action(buttons, 'Replay Ending', () => hooks.onReplayEnding?.());
   replayEndingBtn.classList.add('summary-replay-ending-btn');
   replayEndingBtn.hidden = true;
-  return { view, summary, nextLevelBtn, replayEndingBtn, againBtn, titleBtn, communityBar, fitSummary };
+  const coopLobbyBtn = action(buttons, '2P Lobby', () => actions.openCoop());
+  coopLobbyBtn.classList.add('summary-coop-btn');
+  coopLobbyBtn.hidden = true;
+  const auditorNextRoundBtn = action(buttons, 'Start Round 2 (Swap Roles)', () => actions.startAuditorRound2(), true);
+  auditorNextRoundBtn.classList.add('summary-auditor-next-btn');
+  auditorNextRoundBtn.hidden = true;
+  return { view, summary, nextLevelBtn, replayEndingBtn, againBtn, titleBtn, communityBar, coopLobbyBtn, auditorNextRoundBtn, fitSummary };
 }
 
 export interface SettingsViewActions {

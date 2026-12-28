@@ -1,0 +1,115 @@
+/* Committee of Gods — 2P Assignment Lobby */
+.coop-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: min(760px, 94vw);
+  max-height: calc(100dvh - 120px);
+  margin: 0 auto;
+  color: var(--ink);
+}
+.coop-view[hidden] { display: none; }
+.coop-lobby-body {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  overflow-y: auto;
+  padding: 4px 4px 8px;
+  scrollbar-width: thin;
+}
+.coop-lobby-head { text-align: center; }
+.coop-kicker {
+  margin: 0;
+  font: 800 11px/1.2 var(--body);
+  letter-spacing: .16em;
+  color: #7a4b2a;
+}
+.coop-heading { margin: 4px 0 2px; font: clamp(26px, 4dvh, 36px)/1 var(--display); }
+.coop-sub { margin: 0; font: 800 13px/1.35 var(--body); color: #5b4638; }
+
+.coop-section {
+  padding: 12px 14px;
+  border: 3px solid var(--ink);
+  border-radius: 14px;
+  background: #fff8e8;
+  box-shadow: 0 4px 0 var(--ink);
+}
+.coop-section-head { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 6px; }
+.coop-section-title { margin: 0 0 8px; font: 900 17px/1.1 var(--display); letter-spacing: .02em; }
+.coop-casual-tag { font: 800 11px/1.2 var(--body); color: #6b4f34; }
+.coop-choice-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.coop-choice-btn, .coop-input-btn, .coop-mountain-btn,
+.coop-swap-roles, .coop-swap-devices, .coop-use-keyboard {
+  cursor: pointer;
+  padding: 8px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 10px;
+  background: #fffdf6;
+  color: var(--ink);
+  font: 900 14px/1.1 var(--display);
+  box-shadow: 0 2px var(--ink);
+}
+.coop-choice-btn:hover, .coop-input-btn:hover, .coop-mountain-btn:hover,
+.coop-swap-roles:hover, .coop-swap-devices:hover, .coop-use-keyboard:hover { background: #fff2c4; }
+.coop-choice-btn.is-selected, .coop-input-btn.is-selected, .coop-mountain-btn.is-selected {
+  background: #ffd447;
+  box-shadow: 0 2px var(--ink), inset 0 0 0 2px #fff3b0;
+}
+.coop-role-row { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 8px; }
+.coop-role-summary { margin: 0; flex: 1 1 240px; font: 800 13px/1.25 var(--body); color: #4a382a; }
+.coop-swap-roles { background: #ffe9c7; }
+
+.coop-device-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+.coop-device-card {
+  position: relative;
+  display: flex;
+  gap: 10px;
+  padding: 10px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 12px;
+  background: #fffdf6;
+}
+.coop-device-card.is-p1 { box-shadow: inset 0 0 0 3px #ffd44766, 0 2px var(--ink); }
+.coop-device-card.is-p2 { box-shadow: inset 0 0 0 3px #5cc8ff66, 0 2px var(--ink); }
+.coop-device-card.is-guardian { box-shadow: inset 0 0 0 3px #ffd44777, 0 2px var(--ink); }
+.coop-device-card.is-auditor { box-shadow: inset 0 0 0 3px #ff4d4d77, 0 2px var(--ink); }
+.coop-halo {
+  width: 26px;
+  height: 16px;
+  margin-top: 2px;
+  flex: none;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  rotate: -12deg;
+}
+.coop-halo.is-p1, .coop-halo.is-guardian { background: #ffd447; box-shadow: 0 0 0 3px #ffd44755; }
+.coop-halo.is-p2 { background: #5cc8ff; box-shadow: 0 0 0 3px #5cc8ff55; }
+.coop-halo.is-auditor { background: #ff4d4d; box-shadow: 0 0 0 3px #ff4d4d55; }
+.coop-device-copy { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.coop-device-name { font: 900 14px/1.15 var(--display); }
+.coop-device-card.is-p1 .coop-device-name,
+.coop-device-card.is-guardian .coop-device-name { color: #8a5a00; }
+.coop-device-card.is-p2 .coop-device-name { color: #0e5d86; }
+.coop-device-card.is-auditor .coop-device-name { color: #a81c22; }
+.coop-mode-btn.is-auditor-mode.is-selected {
+  background: #ff6b6b;
+  color: #fffaf2;
+  box-shadow: 0 2px var(--ink), inset 0 0 0 2px #ffd0d0;
+}
+.coop-device-label { font: 900 13px/1.15 var(--body); }
+.coop-device-legend, .coop-join-note { font: 800 11px/1.3 var(--body); color: #6b4f34; }
+.coop-device-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.coop-swap-devices { background: #e7f5ff; }
+.coop-use-keyboard { background: #f2eaff; }
+
+.coop-mountain-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.coop-mountain-note { margin: 8px 0 0; font: 800 12px/1.35 var(--body); color: #5b4638; }
+.coop-actions { margin-top: 4px; }
+@media (max-width: 620px) {
+  .coop-device-grid { grid-template-columns: 1fr; }
+}
+
+/* Title screen Co-Op button sits alongside the secondary menu actions without touching Start climb. */
+.title-view .title-coop-btn {
+  background: linear-gradient(180deg, #fff3c8 0%, #ffdf85 46%, #9cdcff 100%);
+}

@@ -42,6 +42,7 @@ export const LINES = {
     hallMonitor: ['FRIEND WITH WINGS!!', 'NICE HALO!!', 'HIGH FIVE!!', 'ooh tiny wings!!'],
     starlightDome: ['ooh floaty!!', 'I AM CLOUD!!', 'STAR BUBBLE!!', 'SPACE HOP!!'],
     sunFlare: ['ooh warm spot!!', 'SUN WAVING!!', 'GOLD SPOTLIGHT!!', 'TOASTY BEAM!!'],
+    lureSign: ['FREE HUGS!!', 'friend sign!!', 'ooh free hugs!!', 'HUG SIGN!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Over and over while he goes for it. */
@@ -71,6 +72,7 @@ export const LINES = {
     hallMonitor: ['high five friend!!', 'nice visor!!', 'pet the wings!!', 'i have a pass!!'],
     starlightDome: ['wheee floating!!', 'look no floor!!', 'space gary!!', 'so bouncy!!'],
     sunFlare: ['ooh warm glow!!', 'hi up there sun!!', 'standing in gold!!', 'cozy beam!!'],
+    lureSign: ['hug hug hug!!', 'free hugs!!', 'nice sign!!', 'i want a hug!!'],
   } as Partial<Record<HazardKind, Pool>>,
 
   /** Diving into the pond. */
@@ -107,6 +109,7 @@ export const LINES = {
     hallMonitor: ['dizzy halo!!', 'bye wing friend', 'nice velvet rope'],
     starlightDome: ['gravity is back!!', 'that was floaty!!'],
     sunFlare: ['ooh nice shade!!', 'sun calmed down', 'cool umbrella!!'],
+    lureSign: ['aww no hugs', 'where sign go', 'bye hug sign :('],
   } as Partial<Record<HazardKind, Pool>>,
   goneAny: ['huh?', 'aww.'],
   /** The lightning hit something next to him instead: the bang knocks the sparkles out of his head. */

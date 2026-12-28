@@ -151,8 +151,9 @@ export class SfxController {
       case 'gust': {
         const strength = unit(event.strength / POWERS.gust.maxStrength);
         const clip: Clip = strength < 0.36 ? 'gustLight' : strength < 0.72 ? 'gustMed' : 'gustStrong';
+        const baseRate = mixRange(EFFECTS.gustRate, strength) * (event.auditor ? 0.86 : 1);
         this.cue(clip, mixRange(EFFECTS.gustGain, strength), {
-          rate: mixRange(EFFECTS.gustRate, strength),
+          rate: baseRate,
           jitter: 0.05,
           pan: stereoPan(sim, event.x),
           critical: true,
@@ -348,9 +349,40 @@ export class SfxController {
       case 'denied':
         if (sim.now - this.lastDeniedAt >= EFFECTS.deniedGapMs) {
           this.lastDeniedAt = sim.now;
-          this.cue(this.picker.pick('denied', DENIED_CLIPS), EFFECTS.deniedGain, { jitter: 0.05, critical: true });
+          this.cue(this.picker.pick('denied', DENIED_CLIPS), EFFECTS.deniedGain, {
+            rate: event.auditor ? 0.85 : 1,
+            jitter: 0.05,
+            critical: true,
+          });
         }
         break;
+      case 'auditorLure': {
+        const pan = stereoPan(sim, event.x);
+        if (event.kind === 'place') {
+          this.cue('woodHeavy', EFFECTS.impactRockGain * 0.75, { rate: 1.12, jitter: 0.05, pan, critical: true });
+          this.cue('hopPlup', EFFECTS.hopGain * 0.9, { rate: 1.05, delay: 0.03, pan });
+        } else if (event.kind === 'smash') {
+          this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.8, { rate: 1.18, jitter: 0.06, pan, critical: true });
+          this.cue('debrisBurst', EFFECTS.burstGain[1] * 0.85, { rate: 1.15, delay: 0.02, pan });
+        } else {
+          this.cue('poof', EFFECTS.poofGain * 0.7, { rate: 1.05, pan });
+        }
+        break;
+      }
+      case 'auditorForm27B': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('woodHeavy', EFFECTS.impactRockGain * 0.95, { rate: 0.88, pan, critical: true });
+        this.cue('obsessAlert', EFFECTS.obsessGain * 0.98, { rate: 0.84, delay: 0.02, pan, critical: true });
+        this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 1.05, { rate: 1.12, delay: 0.05, pan });
+        break;
+      }
+      case 'auditorRoundEnd': {
+        if (event.reason !== 'goal') {
+          this.cue('woodHeavy', EFFECTS.impactRockGain * 0.9, { rate: 0.82, critical: true });
+          this.cue('obsessAlert', EFFECTS.obsessGain * 0.9, { rate: 0.78, delay: 0.04, critical: true });
+        }
+        break;
+      }
       case 'win':
         this.cue('winFanfare', EFFECTS.winFanfareGain, { critical: true });
         this.cue('obsessCoin', 0.24, { rate: 1.05, delay: 0.04 });

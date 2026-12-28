@@ -3,6 +3,7 @@ import type { GameMode, LevelDef, Pt } from '../level';
 import type { DeathKind, Gary } from '../gary';
 import type { Terrain } from '../terrain';
 import type { GodPowers } from '../powers';
+import type { PlayerSlot } from '../coop';
 import type { Pose, Ragdoll, RagdollSpawn } from '../ragdoll';
 import type { Modifiers, SimEvent } from '../sim';
 
@@ -29,6 +30,8 @@ export interface Ctx {
   message(text: string): void;
   /** Add Sunset Sprint Zeal (no-op in Casual). */
   boostZeal(amount: number): void;
+  /** Record a Co-Op player's power touching Gary (for friendly-fire blame attribution). */
+  notePowerContact?(actor: PlayerSlot | undefined, now: number): void;
   /** The sim's random numbers in [0, 1). Seedable, so tests are repeatable. Never use Math.random in the sim. */
   random(): number;
   /** Optional Mt. Mirage director hook exposing live optical occluders to SolarPrism. */
@@ -75,7 +78,8 @@ export type HazardKind =
   | 'soulTube'
   | 'hallMonitor'
   | 'starlightDome'
-  | 'sunFlare';
+  | 'sunFlare'
+  | 'lureSign';
 
 /** Hazards that can actively lure Gary into an obsession (excludes passive traversal props). */
 export type LuringHazardKind = Exclude<HazardKind, 'crumbleBridge' | 'cornice' | 'blowhole' | 'movingPlatform' | 'rotatingSlab' | 'updraft' | 'mushroom'>;

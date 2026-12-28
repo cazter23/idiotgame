@@ -1,5 +1,8 @@
 import type { Renderer } from '../render/renderer';
+import type { PlayerSlot } from '../sim/coop';
+import { playerCanUsePower } from '../sim/coop';
 import type { Sim } from '../sim/sim';
+import { resolveCoopInputMapping, type CoopInputConfig, type CoopInputMapping } from './coop-input';
 import type { HapticsController } from './haptics';
 import type { Input } from './input';
 import { loadoutDragPower, loadoutSpotPowers } from './power-meta';
@@ -30,6 +33,21 @@ export interface GamepadControllerDeps {
   onRequisition: () => void;
   onActivity: () => void;
   onActiveChange: (active: boolean) => void;
+  /** Called when any menu-time gamepad button is freshly pressed (used for P2 controller join). */
+  onAnyGamepadButton?: (padIndex: number) => boolean | void;
+}
+
+interface CoopPadState {
+  prevButtons: boolean[];
+  cursorX: number;
+  cursorY: number;
+  hasCursor: boolean;
+  stickGustActive: boolean;
+  stickGustDirX: number;
+  stickGustDirY: number;
+  stickGustMag: number;
+  triggerDragActive: boolean;
+  triggerDragStart: { x: number; y: number } | null;
 }
 
 /**
@@ -65,6 +83,9 @@ export class GamepadController {
   private triggerDragStart: { x: number; y: number } | null = null;
 
   private captureCallback: ((buttonIndex: number) => void) | null = null;
+  private coopInput: CoopInputConfig | null = null;
+  private readonly coopPadStates = new Map<number, CoopPadState>();
+  private readonly menuPadPrev = new Map<number, boolean[]>();
 
   private readonly onConnected = (event: GamepadEvent) => {
     this.connectedCount += 1;
@@ -107,6 +128,26 @@ export class GamepadController {
     if (opts.aimAssist !== undefined) this.aimAssist = opts.aimAssist;
   }
 
+  /** Configure 2P multi-gamepad routing (null restores solo single-controller mode). */
+  setCoopInput(config: CoopInputConfig | null) {
+    if (this.coopInput) this.cancelCoopGusts();
+    this.coopInput = config ? { ...config, swapDevices: Boolean(config.swapDevices) } : null;
+    this.coopPadStates.clear();
+    if (!this.coopInput) {
+      this.deps.haptics.setCoopGamepads(null);
+      this.setActive(false);
+      return;
+    }
+    const mapping = resolveCoopInputMapping(this.coopInput);
+    if (mapping.pads.length === 0) {
+      this.deps.haptics.setCoopGamepads(null);
+      return;
+    }
+    const pads: Partial<Record<PlayerSlot, number | null>> = {};
+    for (const entry of mapping.pads) pads[entry.actor] = entry.padIndex;
+    this.deps.haptics.setCoopGamepads(pads);
+  }
+
   /** Registers a one-shot button listener for Settings remapping (null to cancel). */
   setCaptureCallback(cb: ((buttonIndex: number) => void) | null) {
     this.captureCallback = cb;
@@ -114,6 +155,8 @@ export class GamepadController {
 
   /** Called when mouse or keyboard input occurs so HUD prompts switch back seamlessly. */
   notifyKeyboardOrMouse() {
+    const sim = this.deps.getSim() as { coop?: unknown; auditorShift?: unknown };
+    if (this.coopInput && (sim.coop || sim.auditorShift)) return;
     if (!this.active) return;
     this.cancelActiveGust();
     this.deps.haptics.setActiveGamepadIndex(null);
@@ -123,6 +166,8 @@ export class GamepadController {
   /** Resets in-progress drag previews (e.g., on restart or pause). */
   reset() {
     this.cancelActiveGust();
+    this.cancelCoopGusts();
+    this.coopPadStates.clear();
     this.navHeld = null;
     this.navTimer = 0;
     this.magnetTargetId = null;
@@ -134,6 +179,8 @@ export class GamepadController {
       window.removeEventListener('gamepaddisconnected', this.onDisconnected);
     }
     this.cancelActiveGust();
+    this.cancelCoopGusts();
+    this.deps.haptics.setCoopGamepads(null);
     this.deps.haptics.stop();
   }
 
@@ -141,6 +188,14 @@ export class GamepadController {
   poll(dt: number) {
     if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return;
     if (this.connectedCount === 0 && !this.refreshConnectedCount()) return;
+
+    if (this.deps.isMenuActive() && this.reportMenuPadPresses()) return;
+
+    const sim = this.deps.getSim() as Sim & { coop?: unknown; auditorShift?: unknown };
+    if ((sim.coop || sim.auditorShift) && this.coopInput && this.deps.isGameplayActive()) {
+      this.pollCoopGameplay(dt, resolveCoopInputMapping(this.coopInput), sim);
+      return;
+    }
 
     const pad = this.pickGamepad();
     if (!pad) return;
@@ -191,6 +246,298 @@ export class GamepadController {
     }
 
     this.prevButtons = buttons;
+  }
+
+  private connectedPadsByIndex(): Map<number, Gamepad> {
+    const out = new Map<number, Gamepad>();
+    if (typeof navigator === 'undefined' || typeof navigator.getGamepads !== 'function') return out;
+    try {
+      const list = navigator.getGamepads();
+      for (const pad of list) {
+        if (pad && pad.connected) out.set(pad.index, pad);
+      }
+    } catch {
+      // Ignore restricted gamepad access.
+    }
+    return out;
+  }
+
+  private reportMenuPadPresses(): boolean {
+    const pads = this.connectedPadsByIndex();
+    let consumed = false;
+    for (const pad of pads.values()) {
+      const buttons = pad.buttons.map((b) => Boolean(b && (b.pressed || b.value > 0.45)));
+      const prev = this.menuPadPrev.get(pad.index) ?? [];
+      if (buttons.some((pressed, i) => pressed && !prev[i])) {
+        if (this.deps.onAnyGamepadButton?.(pad.index) === true) consumed = true;
+      }
+      this.menuPadPrev.set(pad.index, buttons);
+    }
+    for (const index of [...this.menuPadPrev.keys()]) {
+      if (!pads.has(index)) this.menuPadPrev.delete(index);
+    }
+    return consumed;
+  }
+
+  private pollCoopGameplay(dt: number, mapping: CoopInputMapping, sim: Sim) {
+    const { renderer } = this.deps;
+    const rect = renderer.canvas.getBoundingClientRect();
+    if (!rect.width || !rect.height) return;
+    const pads = this.connectedPadsByIndex();
+    const orderedPads = [...pads.values()].sort((a, b) => a.index - b.index);
+    const usedPadIndices = new Set<number>();
+    const resolvedHapticPads: Partial<Record<PlayerSlot, number | null>> = {};
+
+    for (let slotPos = 0; slotPos < mapping.pads.length; slotPos++) {
+      const assignment = mapping.pads[slotPos];
+      let pad = pads.get(assignment.padIndex);
+      if (!pad || usedPadIndices.has(pad.index)) {
+        pad = orderedPads.find((candidate) => !usedPadIndices.has(candidate.index));
+      }
+      if (!pad) continue;
+      usedPadIndices.add(pad.index);
+      resolvedHapticPads[assignment.actor] = pad.index;
+      const actor = assignment.actor;
+      let state = this.coopPadStates.get(pad.index);
+      if (!state) {
+        state = {
+          prevButtons: [],
+          cursorX: 0,
+          cursorY: 0,
+          hasCursor: false,
+          stickGustActive: false,
+          stickGustDirX: 0,
+          stickGustDirY: 0,
+          stickGustMag: 0,
+          triggerDragActive: false,
+          triggerDragStart: null,
+        };
+        this.coopPadStates.set(pad.index, state);
+      }
+      const prev = state.prevButtons;
+      const buttons = pad.buttons.map((b) => Boolean(b && (b.pressed || b.value > 0.45)));
+      const pressed = (idx: number) => Boolean(buttons[idx]);
+      const justPressed = (idx: number) => Boolean(buttons[idx] && !prev[idx]);
+      const lx = applyDeadzone(pad.axes[0] ?? 0, STICK_DEADZONE);
+      const ly = applyDeadzone(pad.axes[1] ?? 0, STICK_DEADZONE);
+      const rx = applyDeadzone(pad.axes[2] ?? 0, STICK_DEADZONE);
+      const ry = applyDeadzone(pad.axes[3] ?? 0, STICK_DEADZONE);
+      const anyInput =
+        lx !== 0 || ly !== 0 || rx !== 0 || ry !== 0 ||
+        buttons.some((b, i) => b && !prev[i]);
+      if (anyInput) {
+        this.setActive(true);
+        this.deps.onActivity();
+      }
+
+      if (actor === 1) {
+        if (justPressed(this.bindings.pause)) {
+          this.cancelCoopGustState(pad.index, state, actor);
+          state.prevButtons = buttons;
+          this.deps.haptics.uiTick();
+          this.deps.onPause();
+          continue;
+        }
+        if (justPressed(this.bindings.restart)) {
+          this.cancelCoopGustState(pad.index, state, actor);
+          state.prevButtons = buttons;
+          this.deps.haptics.uiTick();
+          this.deps.onRestart();
+          continue;
+        }
+        if (justPressed(this.bindings.requisition)) {
+          this.cancelCoopGustState(pad.index, state, actor);
+          state.prevButtons = buttons;
+          this.deps.haptics.uiTick();
+          this.deps.onRequisition();
+          continue;
+        }
+      }
+
+      if (!state.hasCursor) {
+        this.snapCoopCursorToGary(state, rect);
+      }
+      const aimX = this.scheme === 'southpaw' ? rx : lx;
+      const aimY = this.scheme === 'southpaw' ? ry : ly;
+      const aimMag = Math.min(1, Math.hypot(aimX, aimY));
+      if (aimMag > 0) {
+        const curved = Math.pow(aimMag, 1.45);
+        const speed = BASE_CURSOR_PX_PER_SEC * this.cursorSpeed * curved;
+        const nx = aimX / aimMag;
+        const ny = aimY / aimMag;
+        state.cursorX = clamp(state.cursorX + nx * speed * dt, rect.left + 8, rect.right - 8);
+        state.cursorY = clamp(state.cursorY + ny * speed * dt, rect.top + 8, rect.bottom - 8);
+      }
+      if (justPressed(this.bindings.snap)) {
+        this.snapCoopCursorToGary(state, rect);
+        this.deps.haptics.pulseFor(actor, 0, 0.08, 16);
+      }
+      this.setActorCursor(actor, state.cursorX, state.cursorY);
+      const worldPos = renderer.screenToWorld(state.cursorX, state.cursorY);
+
+      const isAuditorActor = Boolean(sim.auditorShift && actor === sim.auditorShift.auditorActor);
+      const spots = loadoutSpotPowers(sim.loadout);
+      const boundButtons = new Set(Object.values(this.bindings));
+      const spot1Pressed = justPressed(this.bindings.spot1) || (!boundButtons.has(2) && justPressed(2));
+      const spot2Pressed = justPressed(this.bindings.spot2) || (!boundButtons.has(1) && justPressed(1));
+      if (isAuditorActor) {
+        if (spot1Pressed) sim.castAuditor('lure', { kind: 'spot', x: worldPos.x, y: worldPos.y }, actor);
+        if (spot2Pressed) sim.castAuditor('form27b', { kind: 'spot', x: worldPos.x, y: worldPos.y }, actor);
+      } else {
+        if (spot1Pressed && spots[0] && playerCanUsePower(sim.coop, actor, spots[0].kind)) {
+          sim.powers.cast(spots[0].kind, { kind: 'spot', x: worldPos.x, y: worldPos.y }, actor);
+        }
+        if (spot2Pressed && spots[1] && playerCanUsePower(sim.coop, actor, spots[1].kind)) {
+          sim.powers.cast(spots[1].kind, { kind: 'spot', x: worldPos.x, y: worldPos.y }, actor);
+        }
+      }
+
+      const dragPower = loadoutDragPower(sim.loadout);
+      const canDrag = isAuditorActor || Boolean(dragPower && playerCanUsePower(sim.coop, actor, dragPower.kind));
+      if (!canDrag) {
+        this.cancelCoopGustState(pad.index, state, actor);
+        state.prevButtons = buttons;
+        continue;
+      }
+
+      if (this.scheme === 'trigger') {
+        const rtHeld = pressed(7);
+        if (rtHeld && !state.triggerDragActive) {
+          state.triggerDragActive = true;
+          state.triggerDragStart = { x: worldPos.x, y: worldPos.y };
+          this.setActorDrag(actor, state.triggerDragStart, worldPos);
+        } else if (rtHeld && state.triggerDragActive && state.triggerDragStart) {
+          this.setActorDrag(actor, state.triggerDragStart, worldPos);
+        } else if (!rtHeld && state.triggerDragActive && state.triggerDragStart) {
+          const start = state.triggerDragStart;
+          state.triggerDragActive = false;
+          state.triggerDragStart = null;
+          this.clearActorDrag(actor);
+          if (Math.hypot(worldPos.x - start.x, worldPos.y - start.y) >= 18) {
+            if (isAuditorActor) {
+              sim.castAuditor('crosswind', { kind: 'drag', x0: start.x, y0: start.y, x1: worldPos.x, y1: worldPos.y }, actor);
+            } else if (dragPower) {
+              sim.powers.cast(dragPower.kind, {
+                kind: 'drag',
+                x0: start.x,
+                y0: start.y,
+                x1: worldPos.x,
+                y1: worldPos.y,
+              }, actor);
+            }
+          }
+        }
+      } else {
+        const gx = this.scheme === 'southpaw' ? lx : rx;
+        const gy = this.scheme === 'southpaw' ? ly : ry;
+        const gMag = Math.min(1, Math.hypot(gx, gy));
+        if (!state.stickGustActive) {
+          if (gMag >= GUST_ARM_DEADZONE) {
+            state.stickGustActive = true;
+            state.stickGustDirX = gx / gMag;
+            state.stickGustDirY = gy / gMag;
+            state.stickGustMag = gMag;
+            this.syncCoopStickGustPreview(actor, state, worldPos);
+          }
+        } else if (gMag >= GUST_RELEASE_DEADZONE) {
+          state.stickGustDirX = gx / gMag;
+          state.stickGustDirY = gy / gMag;
+          state.stickGustMag = Math.max(state.stickGustMag * 0.85, gMag);
+          this.syncCoopStickGustPreview(actor, state, worldPos);
+        } else {
+          const len = GUST_MAX_WORLD_PX * clamp((state.stickGustMag - GUST_RELEASE_DEADZONE) / (1 - GUST_RELEASE_DEADZONE), 0.25, 1);
+          const x1 = worldPos.x + state.stickGustDirX * len;
+          const y1 = worldPos.y + state.stickGustDirY * len;
+          state.stickGustActive = false;
+          state.stickGustMag = 0;
+          this.clearActorDrag(actor);
+          if (isAuditorActor) {
+            sim.castAuditor('crosswind', { kind: 'drag', x0: worldPos.x, y0: worldPos.y, x1, y1 }, actor);
+          } else if (dragPower) {
+            sim.powers.cast(dragPower.kind, {
+              kind: 'drag',
+              x0: worldPos.x,
+              y0: worldPos.y,
+              x1,
+              y1,
+            }, actor);
+          }
+        }
+      }
+      state.prevButtons = buttons;
+    }
+    if (usedPadIndices.size > 0) {
+      this.deps.haptics.setCoopGamepads(resolvedHapticPads);
+    }
+  }
+
+  private syncCoopStickGustPreview(actor: PlayerSlot, state: CoopPadState, worldPos: { x: number; y: number }) {
+    const len = GUST_MAX_WORLD_PX * clamp((state.stickGustMag - GUST_RELEASE_DEADZONE) / (1 - GUST_RELEASE_DEADZONE), 0.25, 1);
+    this.setActorDrag(actor, worldPos, {
+      x: worldPos.x + state.stickGustDirX * len,
+      y: worldPos.y + state.stickGustDirY * len,
+    });
+  }
+
+  private snapCoopCursorToGary(state: CoopPadState, rect: DOMRect) {
+    const g = this.deps.getSim().gary;
+    const screen = this.deps.renderer.worldToScreen(g.x, g.y - 36);
+    state.cursorX = clamp(screen.x, rect.left + 8, rect.right - 8);
+    state.cursorY = clamp(screen.y, rect.top + 8, rect.bottom - 8);
+    state.hasCursor = true;
+  }
+
+  private setActorCursor(actor: PlayerSlot, x: number, y: number) {
+    const input = this.deps.input as Input & { setActorCursor?: (actor: PlayerSlot, x: number, y: number) => void };
+    if (typeof input.setActorCursor === 'function') input.setActorCursor(actor, x, y);
+    else if (actor === 1) this.deps.input.setGamepadCursor(x, y);
+  }
+
+  private setActorDrag(actor: PlayerSlot, start: { x: number; y: number } | null, now: { x: number; y: number } | null = null) {
+    const input = this.deps.input as Input & { setActorDrag?: (actor: PlayerSlot, start: { x: number; y: number } | null, now?: { x: number; y: number } | null) => void };
+    if (typeof input.setActorDrag === 'function') {
+      input.setActorDrag(actor, start, now);
+      return;
+    }
+    const dragStart = this.deps.input.dragStart;
+    void dragStart;
+    if (actor === 1) {
+      this.deps.input.dragStart = start ? { ...start } : null;
+      if (now) this.deps.input.dragNow = { ...now };
+    }
+  }
+
+  private clearActorDrag(actor: PlayerSlot) {
+    const input = this.deps.input as Input & { clearActorDrag?: (actor: PlayerSlot) => void };
+    if (typeof input.clearActorDrag === 'function') input.clearActorDrag(actor);
+    else if (actor === 1) this.deps.input.dragStart = null;
+  }
+
+  private cancelCoopGustState(padIndex: number, state: CoopPadState, actor: PlayerSlot) {
+    if (state.stickGustActive || state.triggerDragActive) {
+      state.stickGustActive = false;
+      state.stickGustMag = 0;
+      state.triggerDragActive = false;
+      state.triggerDragStart = null;
+      this.clearActorDrag(actor);
+    }
+    void padIndex;
+  }
+
+  private cancelCoopGusts() {
+    if (!this.coopInput) return;
+    const mapping = resolveCoopInputMapping(this.coopInput);
+    const actors = new Set<PlayerSlot>();
+    for (const assignment of mapping.pads) actors.add(assignment.actor);
+    for (const actor of actors) {
+      for (const state of this.coopPadStates.values()) {
+        state.stickGustActive = false;
+        state.stickGustMag = 0;
+        state.triggerDragActive = false;
+        state.triggerDragStart = null;
+      }
+      this.clearActorDrag(actor);
+    }
   }
 
   private pollGameplay(

@@ -633,3 +633,146 @@
 .run-summary.skip-reveal * { animation: none !important; }
 .run-summary[data-page=pay] .summary-unlocks { flex-basis: 100%; }
 .run-summary[data-page=pay] .summary-stipend:has(~ .summary-unlocks) .summary-stipend-footer { display: none; }
+
+/* Committee of Gods: 2-column Heaven HR Blame Report */
+.coop-folder { gap: 4px; }
+.coop-blame-report {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  width: 100%;
+  color: #151930;
+}
+.coop-report-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+}
+.coop-report-head h2 {
+  margin: 2px 0 4px;
+  font: 900 clamp(23px, 3.6dvh, 32px)/1.02 var(--display);
+}
+.coop-report-meta {
+  margin: 0;
+  color: #6b4f34;
+  font: 800 11px/1.35 var(--body);
+}
+.coop-report-stamp {
+  flex: none;
+  padding: 3px 8px;
+  border: 3px double #b02820;
+  border-radius: 4px;
+  color: #b02820;
+  font: 900 13px/1 var(--display);
+  letter-spacing: .06em;
+  text-transform: uppercase;
+  transform: rotate(-4deg);
+}
+.coop-columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 12px;
+}
+.coop-player-col {
+  position: relative;
+  padding: 10px 12px;
+  border: 2px solid #151930;
+  border-radius: 12px;
+  background: #fffdf6;
+  box-shadow: 0 3px 0 #151930;
+}
+.coop-player-col.is-p1 { box-shadow: inset 0 0 0 3px #ffd44766, 0 3px 0 #151930; }
+.coop-player-col.is-p2 { box-shadow: inset 0 0 0 3px #5cc8ff66, 0 3px 0 #151930; }
+.coop-col-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding-bottom: 8px;
+  border-bottom: 2px dashed #bfa072;
+}
+.coop-col-head b { display: block; font: 900 22px/1 var(--display); }
+.coop-col-head small { font: 800 10px/1.2 var(--body); letter-spacing: .08em; color: #6b4f34; }
+.coop-col-halo {
+  width: 26px;
+  height: 16px;
+  flex: none;
+  border: 2px solid #151930;
+  border-radius: 50%;
+  rotate: -12deg;
+}
+.coop-col-halo.is-p1 { background: #ffd447; }
+.coop-col-halo.is-p2 { background: #5cc8ff; }
+.coop-col-stats { margin: 8px 0 0; }
+.coop-col-stat {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 0;
+  border-bottom: 1.5px solid #15193022;
+}
+.coop-col-stat dt { font: 800 12px/1.2 var(--body); color: #4a382a; }
+.coop-col-stat dd { margin: 0; font: 900 22px/1 var(--display); font-variant-numeric: tabular-nums; }
+.coop-col-stat dd small { display: block; font: 800 9.5px/1.2 var(--body); color: #7a4b2a; }
+.coop-col-footer { margin: 6px 0 0; color: #7a6a58; font: 800 10px/1.2 var(--body); text-align: right; }
+.coop-joint-note {
+  margin: 0;
+  padding: 7px 10px;
+  border: 2px dashed #b02820;
+  border-radius: 8px;
+  background: #fff3ee;
+  font: 800 11.5px/1.35 var(--body);
+  color: #7d2b20;
+}
+.coop-stamps { display: flex; flex-wrap: wrap; gap: 10px; justify-content: center; }
+.coop-stamp {
+  flex: 1 1 180px;
+  padding: 8px 10px;
+  border: 3px double #b02820;
+  border-radius: 6px;
+  background: #fff8ec;
+  color: #8e1f17;
+  text-align: center;
+  transform: rotate(-1.4deg);
+}
+.coop-stamp:nth-child(2n) { transform: rotate(1.2deg); }
+.coop-stamp small { display: block; font: 800 9px/1.2 var(--body); letter-spacing: .12em; text-transform: uppercase; color: #7a4b2a; }
+.coop-stamp b { display: block; margin: 3px 0; font: 900 clamp(15px, 2.2dvh, 20px)/1 var(--display); letter-spacing: .03em; }
+.coop-stamp span { display: block; font: 800 10.5px/1.3 var(--body); color: #4a382a; }
+.coop-stamp.is-mutual { border-color: #151930; color: #151930; background: #ffe9b8; }
+
+/* The Auditor's Shift: Shift Change handoff & Audit Verdict */
+.coop-player-col.is-guardian,
+.coop-player-col.is-promoted { box-shadow: inset 0 0 0 3px #ffd44777, 0 3px 0 #151930; }
+.coop-player-col.is-auditor,
+.coop-player-col.is-audited-out { box-shadow: inset 0 0 0 3px #ff4d4d77, 0 3px 0 #151930; }
+.coop-col-halo.is-guardian { background: #ffd447; }
+.coop-col-halo.is-auditor { background: #ff4d4d; }
+.coop-report-stamp.is-shift-change { border-color: #8a5a00; color: #8a5a00; background: #fff3c8; }
+.auditor-subhead {
+  margin: 8px 0 2px;
+  font: 900 10px/1.15 var(--body);
+  letter-spacing: .09em;
+  text-transform: uppercase;
+  color: #7a4b2a;
+}
+.coop-col-stats.is-compact .coop-col-stat { padding: 4px 0; }
+.coop-col-stats.is-compact .coop-col-stat dd { font-size: 18px; }
+.auditor-tag {
+  display: block;
+  margin-top: 2px;
+  font: 900 9.5px/1.15 var(--body);
+  text-transform: uppercase;
+  letter-spacing: .06em;
+  color: #b02820;
+}
+.coop-stamp.is-handoff { border-color: #8a5a00; background: #fff6d6; color: #5a3800; }
+.coop-stamp.is-promoted { border-color: #216b2f; background: #e8fad9; color: #1b5425; }
+.coop-stamp.is-audited-out { border-color: #b02820; background: #ffe9e6; color: #8e1f17; }
+.summary-auditor-next-btn {
+  background: linear-gradient(180deg, #ffe98a 0%, #ffb833 100%);
+}
+@media (max-width: 560px) {
+  .coop-columns { grid-template-columns: 1fr; }
+}

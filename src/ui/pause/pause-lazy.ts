@@ -9,7 +9,9 @@ import type {
 import type { CosmeticPreviewPayload } from '../../sim/cosmetic-slots';
 import { getLevel, resolveLevelId } from '../../sim/level';
 import { isIronGaryOnly } from '../../sim/modifiers';
+import type { GameMode } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
+import type { CoopLaunchSetup } from '../coop-input';
 import type { Modifiers } from '../../sim/sim';
 import { isStoryCaseId } from '../../sim/story-state';
 import type { LockerFocusTarget } from '../campaign-cta';
@@ -391,30 +393,40 @@ export class PauseLazy {
     return this.wardrobeInitPromise;
   }
 
-  async openLoading(levelId: string, selected: Modifiers) {
+  async openLoading(
+    levelId: string,
+    selected: Modifiers,
+    coopSetup?: CoopLaunchSetup,
+    coopLoadout?: readonly PowerKind[],
+  ) {
     if (this.host.getStarting()) return;
     const resolvedId = resolveLevelId(levelId);
     const entry = getLevel(resolvedId);
     if (!entry) return;
     if (!this.host.career.isLevelUnlocked(resolvedId)) return;
 
-    const initialMode = this.host.levels.getMode();
-    if (initialMode === 'sprint' && !this.host.career.isSprintUnlocked(resolvedId)) return;
+    const isCoop = Boolean(coopSetup);
+    const initialMode: GameMode = isCoop ? 'casual' : this.host.levels.getMode();
+    if (!isCoop && initialMode === 'sprint' && !this.host.career.isSprintUnlocked(resolvedId)) return;
 
     this.host.setStarting(true);
-    this.host.setSelected({ ...selected });
-    this.host.levels.setSelectionState({
-      levelId: resolvedId,
-      ...(initialMode === 'sprint'
-        ? { sprintOfficial: isIronGaryOnly(this.host.getSelected()) }
-        : { casualIronGary: Boolean(this.host.getSelected().ironGary) }),
-    });
-    this.host.saveLastLevel(resolvedId);
+    if (!isCoop) {
+      this.host.setSelected({ ...selected });
+      this.host.levels.setSelectionState({
+        levelId: resolvedId,
+        ...(initialMode === 'sprint'
+          ? { sprintOfficial: isIronGaryOnly(this.host.getSelected()) }
+          : { casualIronGary: Boolean(this.host.getSelected().ironGary) }),
+      });
+      this.host.saveLastLevel(resolvedId);
+    }
     this.host.menu.inert = true;
     this.loadingOverlay?.dispose();
     const seq = ++this.loadSeq;
 
-    const activeLoadout = this.host.getLoadout(resolvedId);
+    const activeLoadout = isCoop
+      ? [...(coopLoadout ?? this.host.getLoadout(resolvedId))]
+      : this.host.getLoadout(resolvedId);
     let LevelLoadingOverlay: (typeof import('../level-loading'))['LevelLoadingOverlay'];
     try {
       ({ LevelLoadingOverlay } = await this.loadLevelLoadingModule());
@@ -431,23 +443,31 @@ export class PauseLazy {
       entry,
       isReducedMotion: () => this.host.isReducedMotion(),
       mode: initialMode,
-      modifiers: { ...this.host.getSelected() },
+      modifiers: isCoop ? {} : { ...this.host.getSelected() },
       loadout: activeLoadout,
       skinId: this.host.career.equippedSkin,
       onDeploy: () => {
         if (seq !== this.loadSeq) return;
         this.loadingOverlay = null;
         this.host.menu.inert = false;
-        this.host.career.markLevelSeen(resolvedId);
-        if (
-          this.host.levels.getMode() === 'casual' &&
-          isStoryCaseId(resolvedId) &&
-          (this.host.hooks.canRecordStory?.() ?? true)
-        ) {
-          this.host.career.recordCaseEntry(resolvedId);
+        if (!isCoop) {
+          this.host.career.markLevelSeen(resolvedId);
+          if (
+            this.host.levels.getMode() === 'casual' &&
+            isStoryCaseId(resolvedId) &&
+            (this.host.hooks.canRecordStory?.() ?? true)
+          ) {
+            this.host.career.recordCaseEntry(resolvedId);
+          }
         }
         this.host.hooks.onCue('start');
-        this.host.hooks.onDeploy?.({ ...this.host.getSelected() }, resolvedId, this.host.levels.getMode(), activeLoadout);
+        if (isCoop) {
+          this.host.hooks.onCoopInput?.(coopSetup!.input);
+          this.host.hooks.onDeploy?.({}, resolvedId, 'casual', activeLoadout, coopSetup);
+        } else {
+          this.host.hooks.onCoopInput?.(null);
+          this.host.hooks.onDeploy?.({ ...this.host.getSelected() }, resolvedId, this.host.levels.getMode(), activeLoadout);
+        }
         const portrait = touch() && matchMedia('(orientation: portrait)').matches;
         const awayPaused = this.host.settings.value.autoPause && (document.hidden || !document.hasFocus());
         // Keep `starting` true through the state change so `set()` doesn't emit a spurious 'paper' cue.
@@ -460,6 +480,10 @@ export class PauseLazy {
         this.loadingOverlay = null;
         this.host.menu.inert = false;
         this.host.setStarting(false);
+        if (isCoop) {
+          this.host.setState('coop');
+          return;
+        }
         this.host.setReturnFromLevels('title');
         this.host.setState('levels');
       },
@@ -478,9 +502,10 @@ export class PauseLazy {
           initialMode,
           activeLoadout,
           () => seq !== this.loadSeq,
+          coopSetup,
         );
       } else {
-        this.host.hooks.onStart?.({ ...this.host.getSelected() }, resolvedId, initialMode, activeLoadout);
+        this.host.hooks.onStart?.({ ...this.host.getSelected() }, resolvedId, initialMode, activeLoadout, coopSetup);
         overlay.setProgress(100);
       }
     } catch (err) {
@@ -489,8 +514,12 @@ export class PauseLazy {
         this.loadingOverlay = null;
         this.host.menu.inert = false;
         this.host.setStarting(false);
-        this.host.setReturnFromLevels('title');
-        this.host.setState('levels');
+        if (isCoop) {
+          this.host.setState('coop');
+        } else {
+          this.host.setReturnFromLevels('title');
+          this.host.setState('levels');
+        }
       }
       throw err;
     }

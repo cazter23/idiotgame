@@ -9,7 +9,10 @@ import './levels.css';
 import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
+import type { CoopLaunchSetup } from './coop-input';
+import { CoopLobby, type CoopLobbyStartRequest } from './coop-lobby';
 import { art, titleLogo } from './art';
+import type { AuditorRoundResult } from '../sim/auditor-shift';
 import type { Modifiers, Sim } from '../sim/sim';
 import type {
   CitationId,
@@ -79,6 +82,7 @@ const HEADINGS: Record<MenuView, string> = {
   wardrobe: 'LOCKER',
   community: 'Community Board',
   leaderboard: 'Sunset Sprint Leaderboards',
+  coop: 'Local MP',
 };
 
 function readStored(key: string): string | null {
@@ -130,7 +134,12 @@ export class Pause {
   private readonly replayEndingBtn: HTMLButtonElement;
   private readonly againBtn: HTMLButtonElement;
   private readonly summaryTitleBtn: HTMLButtonElement;
+  private readonly summaryCoopBtn: HTMLButtonElement;
+  private readonly auditorNextRoundBtn: HTMLButtonElement;
+  private summaryHeadingOverride: string | null = null;
   private readonly summaryCommunityBar: HTMLElement;
+  private readonly coopLobby: CoopLobby;
+  private returnFromCoop: 'title' | 'summary' = 'title';
   private latestCompletion: RunCompletionMeta = {};
   private activeCommunityCourse: CommunityCourseDetail | null = null;
   private readonly levels: LevelsView;
@@ -205,6 +214,7 @@ export class Pause {
 
     const title = buildTitleView(this.panel, this.hooks, {
       openStartFlow: () => this.openStartFlow(),
+      openCoop: () => this.openCoop('title'),
       openCommunity: () => this.openCommunity('title'),
       openLocker: () => this.openWardrobe('title', 'gary', this.lockerTarget),
       openLeaderboard: () => this.openLeaderboard('title', this.levels.getSelectedLevelId()),
@@ -226,6 +236,8 @@ export class Pause {
       openLeaderboard: (levelId) => this.openLeaderboard('summary', levelId),
       restart: () => this.hooks.onRestart(),
       title: () => this.toTitle(),
+      openCoop: () => this.openCoop('summary'),
+      startAuditorRound2: () => this.hooks.onStartAuditorRound2?.(),
     }, () => this.getSim());
     this.summary = summary.summary;
     this.fitSummaryLayout = summary.fitSummary;
@@ -233,6 +245,8 @@ export class Pause {
     this.replayEndingBtn = summary.replayEndingBtn;
     this.againBtn = summary.againBtn;
     this.summaryTitleBtn = summary.titleBtn;
+    this.summaryCoopBtn = summary.coopLobbyBtn;
+    this.auditorNextRoundBtn = summary.auditorNextRoundBtn;
     this.summaryCommunityBar = summary.communityBar;
 
     this.levels = new LevelsView(this.panel, {
@@ -288,6 +302,14 @@ export class Pause {
     });
     this.settingsPanel = settingsView.panel;
 
+    this.coopLobby = new CoopLobby(this.panel, {
+      isLevelUnlocked: (id) => id === 'tutorial' || this.career.isLevelUnlocked(id),
+      getLoadout: (id) => this.getLoadout(id),
+      onStart: (req) => this.startCoop(req),
+      onBack: () => this.set(this.returnFromCoop),
+      onCue: (cue) => this.hooks.onCue(cue),
+    });
+
     this.lazy = new PauseLazy({
       container: this.container,
       menu: this.menu,
@@ -326,6 +348,7 @@ export class Pause {
       wardrobe: this.lazy.wardrobeHost,
       community: this.lazy.communityHost,
       leaderboard: this.lazy.leaderboardHost,
+      coop: this.coopLobby.root,
     };
     this.firstButton = {
       menu: pause.resume,
@@ -337,6 +360,7 @@ export class Pause {
       wardrobe: this.lazy.wardrobePlaceholderBack,
       community: this.lazy.communityPlaceholderBack,
       leaderboard: this.lazy.leaderboardPlaceholderBack,
+      coop: this.coopLobby.startButton,
     };
 
     const savedMode = parseSavedMode(readStored(LAST_MODE_STORAGE_KEY));
@@ -407,6 +431,36 @@ export class Pause {
     this.returnFromLeaderboard = from;
     this.lazy.setLeaderboardLevelId(resolveLevelId(levelId ?? this.levels.getSelectedLevelId()));
     this.set('leaderboard');
+  }
+
+  /** Open the dedicated Heaven HR 2P Assignment Lobby. */
+  openCoop(from: 'title' | 'summary' = 'title') {
+    this.returnFromCoop = from;
+    this.set('coop');
+  }
+
+  /** Let P2's controller join the lobby by pressing any button. Returns true when consumed. */
+  notifyGamepadButton(padIndex: number): boolean {
+    if (this.state !== 'coop') return false;
+    return this.coopLobby.notifyGamepadButton(padIndex);
+  }
+
+  /** Refresh live controller connection cards while the lobby is open. */
+  tickCoopLobby() {
+    if (this.state === 'coop') this.coopLobby.tick();
+  }
+
+  private startCoop(req: CoopLobbyStartRequest) {
+    if (this.starting) return;
+    if (!this.career.isLevelUnlocked(req.levelId) && req.levelId !== 'tutorial') return;
+    const setup: CoopLaunchSetup =
+      req.mode === 'auditor'
+        ? { auditorShift: req.auditorShift, input: req.input }
+        : { coop: req.coop, input: req.input };
+    const loadout = req.loadout ?? this.getLoadout(req.levelId);
+    void this.lazy.openLoading(req.levelId, {}, setup, loadout).catch((err) => {
+      console.error('Failed to open Local MP mountain loading screen:', err);
+    });
   }
 
   private startOfficialSprintFromLeaderboard(levelId: string) {
@@ -493,7 +547,8 @@ export class Pause {
       (this.state === 'settings' && this.returnFromSettings === 'title') ||
       (this.state === 'wardrobe' && this.returnFromWardrobe === 'title') ||
       (this.state === 'community' && this.returnFromCommunity === 'title') ||
-      (this.state === 'leaderboard' && this.returnFromLeaderboard === 'title');
+      (this.state === 'leaderboard' && this.returnFromLeaderboard === 'title') ||
+      (this.state === 'coop' && this.returnFromCoop === 'title');
   }
 
   get isLoading() {
@@ -506,7 +561,7 @@ export class Pause {
 
   get audioMode(): AudioMode {
     if (this.state === 'summary') return 'summary';
-    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'community' || this.state === 'leaderboard' || this.state === 'loading') return 'menu';
+    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'community' || this.state === 'leaderboard' || this.state === 'coop' || this.state === 'loading') return 'menu';
     if (this.state === 'running' || (this.starting && this.state === 'paused')) return 'climb';
     return 'paused';
   }
@@ -522,7 +577,8 @@ export class Pause {
       this.state !== 'challenges' &&
       this.state !== 'wardrobe' &&
       this.state !== 'community' &&
-      this.state !== 'leaderboard';
+      this.state !== 'leaderboard' &&
+      this.state !== 'coop';
   }
 
   /** Suspend pause hotkeys and chrome while the full-screen Ending Cutscene is playing. */
@@ -596,14 +652,19 @@ export class Pause {
     const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
     const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
     const isCasualCampaign = sim.mode === 'casual' && !this.activeCommunityCourse && isStoryCaseId(sim.level.id);
-    const isFirstCampaignClear = isCasualCampaign && Boolean(this.latestCompletion.isFirstCampaignClear);
+    const isCoop = Boolean(sim.coop || sim.auditorShift);
+    const isFirstCampaignClear = !isCoop && isCasualCampaign && Boolean(this.latestCompletion.isFirstCampaignClear);
 
+    this.auditorNextRoundBtn.hidden = true;
+    this.auditorNextRoundBtn.classList.remove('primary');
+    this.againBtn.hidden = false;
     this.summaryTitleBtn.textContent = 'Main menu';
-    this.nextLevelBtn.hidden = !nextUnlocked;
+    this.summaryCoopBtn.hidden = !isCoop;
+    this.nextLevelBtn.hidden = isCoop || !nextUnlocked;
     if (next && nextUnlocked) {
       this.nextLevelBtn.textContent = `${justUnlockedNext ? 'Next Case' : 'Next'}: ${next.name}`;
     }
-    this.replayEndingBtn.hidden = !canReplayEnding;
+    this.replayEndingBtn.hidden = isCoop || !canReplayEnding;
     this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
     this.summaryTitleBtn.classList.add('primary');
     this.summaryTitleBtn.classList.toggle('is-homecoming', isFirstCampaignClear);
@@ -612,10 +673,53 @@ export class Pause {
     this.firstButton.summary = this.summaryTitleBtn;
   }
 
+  /** Show the Round 1 -> Round 2 "SHIFT CHANGE" intermission overlay for The Auditor's Shift. */
+  showAuditorIntermission(sim: Sim, round1: AuditorRoundResult) {
+    this.summaryHeadingOverride = 'Shift Change';
+    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
+    this.summary.showAuditorIntermission(sim, round1);
+    this.auditorNextRoundBtn.hidden = false;
+    this.auditorNextRoundBtn.classList.add('primary');
+    this.againBtn.hidden = true;
+    this.againBtn.classList.remove('primary');
+    this.nextLevelBtn.hidden = true;
+    this.replayEndingBtn.hidden = true;
+    this.summaryCoopBtn.hidden = false;
+    this.summaryTitleBtn.textContent = 'Main menu';
+    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
+    this.firstButton.summary = this.auditorNextRoundBtn;
+  }
+
+  /** Show the final 2-column Heaven HR Audit Verdict after Round 2 of The Auditor's Shift. */
+  showAuditorVerdict(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult) {
+    this.summaryHeadingOverride = 'Audit Verdict';
+    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
+    this.summary.showAuditorVerdict(sim, round1, round2);
+    this.auditorNextRoundBtn.hidden = true;
+    this.auditorNextRoundBtn.classList.remove('primary');
+    this.againBtn.hidden = false;
+    this.againBtn.textContent = 'Rematch';
+    this.againBtn.classList.add('primary');
+    this.nextLevelBtn.hidden = true;
+    this.replayEndingBtn.hidden = true;
+    this.summaryCoopBtn.hidden = false;
+    this.summaryTitleBtn.textContent = 'Main menu';
+    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
+    this.firstButton.summary = this.againBtn;
+  }
+
   /** Gary just reached the sun: note the climb (and any personal bests) right away, so they count
    *  even if you restart during his celebration. The summary itself comes up with showSummary(). */
   recordClimb(recordEligible: boolean) {
+    this.summaryHeadingOverride = null;
     const sim = this.getSim();
+    if (sim.coop || sim.auditorShift) {
+      // Local MP climbs are isolated from solo progression, PBs, Sprint boards, and story state.
+      this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
+      this.summary.show(sim, false);
+      this.syncSummaryActions(sim, []);
+      return;
+    }
     const mode: GameMode = sim.mode === 'sprint' ? 'sprint' : 'casual';
     this.selected = { ...sim.modifiers };
     this.levels.setSelectionState({
@@ -662,6 +766,7 @@ export class Pause {
       case 'wardrobe':
       case 'community':
       case 'leaderboard':
+      case 'coop':
         return this.state;
       default:
         return null;
@@ -706,11 +811,13 @@ export class Pause {
   }
 
   private toTitle() {
+    this.summaryHeadingOverride = null;
     const keepOfficial = this.levels.getMode() === 'sprint' && this.levels.getSprintOfficial();
     this.selected = keepOfficial ? { ironGary: true } : {};
     this.levels.setSelectionState({ casualIronGary: false, clearSwap: true });
     this.challengesView.resetToggles();
     this.syncLevelPicker();
+    this.hooks.onCoopInput?.(null);
     this.hooks.onTitle();
     this.set('title');
   }
@@ -980,6 +1087,13 @@ export class Pause {
         }
         return;
       }
+      if (view === 'coop') {
+        if (!event.repeat && event.key === 'Escape') {
+          event.preventDefault();
+          this.set(this.returnFromCoop);
+        }
+        return;
+      }
       if (view === 'settings') {
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
@@ -1061,6 +1175,7 @@ export class Pause {
     if (state === 'wardrobe') this.lazy.showWardrobe();
     if (state === 'community') this.lazy.showCommunity();
     if (state === 'leaderboard') this.lazy.showLeaderboard();
+    if (state === 'coop') this.coopLobby.show();
     if (state === 'levels' || state === 'title' || state === 'challenges') this.syncLevelPicker();
     this.render();
     if (this.paused !== wasPaused || this.audioMode !== wasMode) {
@@ -1110,7 +1225,12 @@ export class Pause {
     }
     if (view) {
       this.panel.scrollTop = 0;
-      this.heading.textContent = view === 'wardrobe' && this.lockerEntry === 'citations' ? 'Career' : HEADINGS[view];
+      this.heading.textContent =
+        view === 'wardrobe' && this.lockerEntry === 'citations'
+          ? 'Career'
+          : view === 'summary' && this.summaryHeadingOverride
+            ? this.summaryHeadingOverride
+            : HEADINGS[view];
       if (view === 'title') this.heading.innerHTML = titleLogo();
       for (const [name, section] of Object.entries(this.views)) section.hidden = name !== view;
       if (view === 'summary') this.fitSummaryLayout();

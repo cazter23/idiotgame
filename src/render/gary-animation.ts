@@ -407,6 +407,14 @@ export const CHASE_POSES: Record<LuringHazardKind, ChasePoseFn> = {
     p.shRz = -0.95 - 0.12 * beat;
     if (ground) p.bodyY += 0.03 * Math.sin(age * 0.016);
   },
+  lureSign(p, _g, _age, beat, ground) {
+    // Wide open arms sprinting joyfully toward the cardboard FREE HUGS sign!
+    p.shL = p.shR = -1.5;
+    p.shLz = 1.12 + 0.14 * beat;
+    p.shRz = -p.shLz;
+    p.lean = 0.24;
+    if (ground) p.bodyY += 0.08 * Math.max(0, beat);
+  },
 };
 
 function chase(p: Pose, g: Gary, age: number, ground: boolean) {

@@ -2,6 +2,8 @@ import type { AudacityBeatKind } from './audacity';
 import type { DeathKind, SpeechCue } from './gary';
 import type { HazardKind } from './hazards';
 import type { GameMode, LevelDef } from './level';
+import type { CoopConfig, PlayerSlot } from './coop';
+import type { AuditorRoundEndReason, AuditorShiftConfig } from './auditor-shift';
 import type { PowerKind } from './powers';
 import type { SynergyKind } from './synergies';
 import type { WorldAction } from './world-rules';
@@ -87,11 +89,11 @@ export type SimEvent =
   | { type: 'respawn'; x: number; y: number }
   | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind; inStride?: boolean; tier?: 1 | 2 | 3 }
   | { type: 'trialLaunch'; kind: 'snow' | 'steam' | 'nimbus' | 'jump'; x: number; y: number }
-  | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number }
-  | { type: 'pillar'; x: number; y: number }
-  | { type: 'boulderLanded'; x: number; y: number; god: boolean }
+  | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number; actor?: PlayerSlot; auditor?: boolean }
+  | { type: 'pillar'; x: number; y: number; actor?: PlayerSlot }
+  | { type: 'boulderLanded'; x: number; y: number; god: boolean; actor?: PlayerSlot }
   | { type: 'message'; text: string; ms: number }
-  | { type: 'denied' }
+  | { type: 'denied'; auditor?: boolean; actor?: PlayerSlot }
   | { type: 'win'; seconds: number }
   /** Gary booped (or a flung rock bonked) the giant sun during the summit climax. */
   | { type: 'sunBoop'; style: SunBoopStyle; x: number; y: number; count?: number; power?: PowerKind }
@@ -162,7 +164,7 @@ export type SimEvent =
   /** A counter-gust or safe Earth pillar backstop cleanly ended an Ice Surf. */
   | { type: 'surfBrake'; x: number; y: number }
   /** A Nimbus Cloud cushion was conjured at (x, y). */
-  | { type: 'nimbusSpawn'; x: number; y: number }
+  | { type: 'nimbusSpawn'; x: number; y: number; actor?: PlayerSlot }
   /** Gary, a rock, a snowball, or a creature bounced on a Nimbus Cloud. */
   | { type: 'nimbusBounce'; x: number; y: number; kind: 'gary' | 'boulder' | 'snowball' | 'creature'; electrified?: boolean }
   /** A forward gust shortly after a Nimbus bounce triggered an Alley-Oop surge. */
@@ -176,7 +178,7 @@ export type SimEvent =
   /** A Hot-Spring Geyser erupted skyward. */
   | { type: 'geyserErupt'; x: number; y: number }
   /** A Halo Tether anchor was cast at (x, y). */
-  | { type: 'tetherSpawn'; x: number; y: number }
+  | { type: 'tetherSpawn'; x: number; y: number; actor?: PlayerSlot }
   /** A Halo Tether latched onto Gary or a moveable hazard. */
   | { type: 'tetherLatch'; x: number; y: number; kind: 'gary' | 'hazard' }
   /** A latched Halo Tether released cleanly. */
@@ -192,7 +194,7 @@ export type SimEvent =
   /** A Crumbling Basalt Bridge collapsed into the pit below. */
   | { type: 'bridgeCollapse'; x: number; y: number }
   /** A Chrono Bubble temporal stasis dome was conjured at (x, y). */
-  | { type: 'chronoSpawn'; x: number; y: number }
+  | { type: 'chronoSpawn'; x: number; y: number; actor?: PlayerSlot }
   /** A Chrono Bubble popped or shattered early, releasing frozen bodies. */
   | { type: 'chronoPop'; x: number; y: number; bankedCount: number }
   /** A Gust or Sky Boulder banked kinetic velocity into a Chrono-frozen projectile. */
@@ -253,6 +255,12 @@ export type SimEvent =
   | { type: 'audacityBeat'; kind: AudacityBeatKind; x: number; y: number }
   /** Mid-climb Requisition Desk swapped the active power loadout. */
   | { type: 'requisitioned'; loadout: readonly PowerKind[] }
+  /** Auditor's Shift: FREE HUGS Lure Sign placed, smashed by a Guardian Boulder, or expired. */
+  | { type: 'auditorLure'; x: number; y: number; kind: 'place' | 'smash' | 'expire'; actor: PlayerSlot }
+  /** Auditor's Shift: Form 27B jammed a Guardian power for 4 s. */
+  | { type: 'auditorForm27B'; power: PowerKind; until: number; x: number; y: number; actor: PlayerSlot }
+  /** Auditor's Shift: one round ended by reaching goal, mercy death cap, or Round 2 early cutoff. */
+  | { type: 'auditorRoundEnd'; round: 1 | 2; reason: AuditorRoundEndReason }
   /** A composable world rule changed state in response to a world action. */
   | {
       type: 'worldRuleChanged';
@@ -286,4 +294,8 @@ export interface SimOptions {
   modifiers?: Modifiers;
   /** Game mode (defaults to casual stroll). Sunset Sprint uses a fixed canonical seed per mountain. */
   mode?: GameMode;
+  /** Local two-player Committee of Gods rules. Omit for solo climbs. */
+  coop?: CoopConfig;
+  /** Local 1v1 PvP The Auditor's Shift round configuration. Omit for solo/Co-Op climbs. */
+  auditorShift?: AuditorShiftConfig;
 }

@@ -3,6 +3,7 @@ import type { StoryDirector } from '../cinematics/director';
 import type { CommunityCourseDetail } from '../community/types';
 import type { Renderer } from '../render/renderer';
 import type { RunCallback } from '../render/title-antics';
+import type { AuditorRoundResult } from '../sim/auditor-shift';
 import type { GarySkinId } from '../sim/citations';
 import type { CustomLevelDoc } from '../sim/custom-level';
 import type { GameMode, LevelDef } from '../sim/level';
@@ -94,6 +95,8 @@ export interface ClimbSessionPause {
   getAllBests: Pause['getAllBests'];
   getAllSprintBests: Pause['getAllSprintBests'];
   recordClimb(eligible: boolean): void;
+  showAuditorIntermission?(sim: Sim, round1: AuditorRoundResult): void;
+  showAuditorVerdict?(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult): void;
   setLatestUnlocks: Pause['setLatestUnlocks'];
   captureSummaryPhoto: Pause['captureSummaryPhoto'];
   openSummary(): void;

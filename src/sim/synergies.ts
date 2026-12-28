@@ -32,6 +32,7 @@ import type { SunPendulum } from './hazards/sun-pendulum';
 import type { GameMode, LevelDef, PondDef } from './level';
 import { LINES } from './lines';
 import type { ChronoBubble, FrozenBodyState, GodPowers, NimbusPad, PowerKind } from './powers';
+import type { PlayerSlot } from './coop';
 import type { Modifiers, SimEvent, SummitGagKind, WindState } from './sim';
 
 export type SynergyKind =
@@ -91,6 +92,7 @@ export interface PerilState {
   last: number;
   helped: boolean;
   helper: PowerKind;
+  helperActor?: PlayerSlot;
   clutch: boolean;
 }
 
@@ -119,7 +121,8 @@ export interface SynergyContext {
   message(text: string, ms?: number): void;
   boostZeal(amount: number): void;
   onFeatherLanding(): void;
-  onClutchSave(): void;
+  onClutchSave(actor?: PlayerSlot): void;
+  notePowerContact?(actor: PlayerSlot | undefined, now: number): void;
   onSummitPowerTouch(combo: boolean, power?: PowerKind): void;
   onSummitGag?(kind: SummitGagKind, x: number, y: number): void;
 }
@@ -142,6 +145,20 @@ const wreckingTrack = new WeakMap<Matter.Body, { until: number; paid: Set<number
 
 /** Recently Kinetic-Banked projectiles released from a Chrono Bubble, eligible for Time Bomb hits for 1800 ms. */
 const timeBombTrack = new WeakMap<Matter.Body, { until: number; paid: Set<number> }>();
+
+/** Stamp Gary's last god-power touch with its Co-Op owner and note the blame contact. */
+function touchGaryByPower(
+  ctx: Pick<SynergyContext, 'gary' | 'notePowerContact'>,
+  kind: PowerKind,
+  actor: PlayerSlot | undefined,
+  now: number,
+): void {
+  const g = ctx.gary;
+  g.lastGodTouchAt = now;
+  g.lastGodTouchKind = kind;
+  g.lastGodTouchActor = actor ?? 1;
+  ctx.notePowerContact?.(actor, now);
+}
 
 /** Release Gary cleanly from any active hazard trap when rescued by a god power. */
 export function releaseGaryTrap(
@@ -190,12 +207,12 @@ export function stepFeatherLanding(ctx: SynergyContext, now: number): void {
 }
 
 /** Award Clutch Save bonus Faith, Hyped speed, and (in Sprint) Zeal, respecting cooldown. */
-export function applyClutchBonus(ctx: SynergyContext, now: number): boolean {
+export function applyClutchBonus(ctx: SynergyContext, now: number, actor?: PlayerSlot): boolean {
   if (ctx.won) return false;
   const g = ctx.gary;
   if (now - ctx.synergyCooldowns.lastClutchAt < SKILL.clutchCooldownMs) return false;
   ctx.synergyCooldowns.lastClutchAt = now;
-  ctx.onClutchSave();
+  ctx.onClutchSave(actor);
   ctx.powers.energy = Math.min(ctx.powers.energyCap, ctx.powers.energy + SKILL.clutchFaithBonus);
   g.hypedUntil = now + SKILL.clutchHypedMs;
   if (ctx.mode === 'sprint') ctx.boostZeal(SKILL.clutchZealBonus);
@@ -352,8 +369,8 @@ export function resolveGaryPillarContact(
     if (now >= g.speech.until) g.say(g.line(LINES.startled), 1200, 'startled');
   } else if (ctx.powers.isRisingPillar(other)) {
     g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.earth.liftGraceMs);
-    g.lastGodTouchAt = now;
-    g.lastGodTouchKind = 'earth';
+    const pillarActor = ctx.powers.pillars.find((p) => p.body === other)?.actor;
+    touchGaryByPower(ctx, 'earth', pillarActor, now);
     g.react('earth', now);
     const liftingFromTop = g.y <= other.bounds.min.y + GARY.radius * 0.5;
     if (ctx.won && started) {
@@ -429,6 +446,7 @@ export function resolveGust(
   dx: number,
   dy: number,
   s: number,
+  actor: PlayerSlot = 1,
 ): void {
   if (ctx.modifiers.clumsyGod) s *= CHALLENGE.gustFactor;
   const radius = POWERS.gust.radius;
@@ -440,7 +458,7 @@ export function resolveGust(
   const wasOnIce = g.onIce || now - g.lastIceAt < 180;
   const wasSurfing = g.isSurfing(now);
   const featherCatch = wasAirborne && preVy >= FEATHER.minFallSpeed && -dy >= FEATHER.minUpDot;
-  ctx.emit({ type: 'gust', x, y, dx, dy, strength: s });
+  ctx.emit({ type: 'gust', x, y, dx, dy, strength: s, actor });
   const bodies = ctx.world.composites.length === 0 ? ctx.world.bodies : Matter.Composite.allBodies(ctx.world);
   for (const body of bodies) {
     const d = Math.hypot(x - body.position.x, y - body.position.y);
@@ -486,8 +504,7 @@ export function resolveGust(
       g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.gust.impactGraceMs);
       g.waterGraceUntil = now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs);
       if (dv >= 1.8) g.gustYieldUntil = Math.max(g.gustYieldUntil, now + GARY.gustYieldMs);
-      g.lastGodTouchAt = now;
-      g.lastGodTouchKind = 'gust';
+      touchGaryByPower(ctx, 'gust', actor, now);
       g.lastGroundAt = -1e9;
       g.lastIceAt = -1e9;
       g.onIce = false;
@@ -589,6 +606,61 @@ export function resolveGust(
       if (!h.removed && Math.hypot(x - h.bobX, y - h.bobY) <= radius + h.bobRadius * 0.65) {
         if (h.frozen) h.bankImpulse(dx >= 0 ? 1 : -1, 'gust');
         else if (s >= SUN_PENDULUM.gustStallStrength) h.stall(now);
+      }
+      continue;
+    }
+    h.gustAt?.(now, x, y, dx, dy, s);
+  }
+}
+
+/**
+ * Apply an Auditor Crosswind gust in The Auditor's Shift:
+ * nudges Gary and nearby dynamic hazards with the capped strength and emits a tagged crimson gust
+ * without granting Guardian perks (no Feather Landing, Zeal, Alley-Oop, or Guardian friendly-fire blame).
+ */
+export function resolveAuditorCrosswind(
+  ctx: SynergyContext,
+  now: number,
+  x: number,
+  y: number,
+  dx: number,
+  dy: number,
+  s: number,
+  actor: PlayerSlot,
+): void {
+  const radius = POWERS.gust.radius;
+  const g = ctx.gary;
+  const garyMass = g.body.mass;
+  ctx.emit({ type: 'gust', x, y, dx, dy, strength: s, actor, auditor: true });
+  const bodies = ctx.world.composites.length === 0 ? ctx.world.bodies : Matter.Composite.allBodies(ctx.world);
+  for (const body of bodies) {
+    const d = Math.hypot(x - body.position.x, y - body.position.y);
+    if (d > radius) continue;
+    if (body.isStatic) continue;
+    const falloff = 1 - (0.5 * d) / radius;
+    const hazard = ctx.hazardFor(body);
+    const massFactor = Math.min(1, Math.sqrt(garyMass / body.mass) * (hazard?.gustPush ?? 1));
+    const dv = s * falloff * massFactor;
+    const v = body.velocity;
+    Matter.Body.setVelocity(body, { x: v.x + dx * dv, y: v.y + dy * dv });
+    if (body === g.body) {
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + POWERS.gust.impactGraceMs);
+      if (dv >= 1.5) g.gustYieldUntil = Math.max(g.gustYieldUntil, now + GARY.gustYieldMs);
+      if (dy < -0.25 || dv >= 2.2) {
+        g.lastGroundAt = -1e9;
+        g.lastIceAt = -1e9;
+        g.onIce = false;
+      }
+      if (dv > GARY.gustDazeSpeed) {
+        g.daze(now, false);
+      }
+    }
+    hazard?.gusted?.(now, s * falloff, dx, dy);
+  }
+  for (const h of ctx.hazards) {
+    if (isSunPendulum(h)) {
+      if (!h.removed && Math.hypot(x - h.bobX, y - h.bobY) <= radius + h.bobRadius * 0.65 && !h.frozen && s >= SUN_PENDULUM.gustStallStrength) {
+        h.stall(now);
       }
       continue;
     }
@@ -713,8 +785,9 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
     ctx.peril.last = now;
     ctx.peril.helped = true;
     ctx.peril.helper = 'nimbus';
+    ctx.peril.helperActor = pad.actor;
     // Award Clutch Save immediately on the catch and clear peril.clutch so buildShrine never double-pays.
-    const paidNow = applyClutchBonus(ctx, now);
+    const paidNow = applyClutchBonus(ctx, now, pad.actor);
     ctx.peril.clutch = !paidNow;
     if (paidNow && g.alive && now >= g.speech.until) g.say(g.line(LINES.clutch), 1400, 'thanks');
   }
@@ -737,8 +810,7 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
   g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.bounceGraceMs);
   g.waterGraceUntil = Math.max(g.waterGraceUntil, now + Math.max(POND.gustGraceMs, QUICKSAND.rescueGraceMs));
   g.inQuicksand = false;
-  g.lastGodTouchAt = now;
-  g.lastGodTouchKind = 'nimbus';
+  touchGaryByPower(ctx, 'nimbus', pad.actor, now);
   if (ctx.won) {
     ctx.onSummitPowerTouch(true, 'nimbus');
     ctx.onSummitGag?.('moonBounce', pad.x, pad.y);
@@ -947,7 +1019,8 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
             ctx.peril.last = now;
             ctx.peril.helped = true;
             ctx.peril.helper = 'tether';
-            const paidNow = applyClutchBonus(ctx, now);
+            ctx.peril.helperActor = a.actor;
+            const paidNow = applyClutchBonus(ctx, now, a.actor);
             ctx.peril.clutch = !paidNow;
             if (paidNow && g.alive && now >= g.speech.until) g.say(g.line(LINES.clutch), 1400, 'thanks');
           }
@@ -981,8 +1054,7 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
           if (g.state === 'notice' || g.state === 'obsess') g.setState('wander', now);
           g.interruptPray(now);
 
-          g.lastGodTouchAt = now;
-          g.lastGodTouchKind = 'tether';
+          touchGaryByPower(ctx, 'tether', a.actor, now);
           if (g.trap && g.trap.kind !== 'snowballCore') {
             releaseGaryTrap(ctx, 'tether', now);
           }
@@ -1124,8 +1196,7 @@ export function stepTetherInteractions(ctx: SynergyContext, now: number): void {
     }
 
     if (a.targetKind === 'gary') {
-      g.lastGodTouchAt = now;
-      g.lastGodTouchKind = 'tether';
+      touchGaryByPower(ctx, 'tether', a.actor, now);
       g.lastTetherAt = now;
       // Auto-apex release: release cleanly uphill so the rope never yanks Gary backward.
       const vx = body.velocity.x;

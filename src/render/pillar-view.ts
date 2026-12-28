@@ -6,6 +6,7 @@ import { toLen, toX, toY } from './coords';
 import { DEFAULT_BIOME_MAP, type Biome, type BiomeMap, type BiomePalette } from './biomes';
 import { part, toon } from './materials';
 import { getPowerFxRecipe } from './power-fx-themes';
+import { COOP_RING_GEO, coopAccentHex, makeCoopMaterial } from './coop-accent';
 import { buildEarthSkinModel, type EarthSkinModel } from './models/power-cosmetics';
 
 /** The collapse warning (cracks, glow, timer bar, falling pebbles) starts this long before a pillar sinks. */
@@ -148,6 +149,8 @@ interface PillarParts {
   pebbles: THREE.Mesh[];
   bolts: THREE.Group;
   boltMat: THREE.MeshBasicMaterial;
+  coopRing: THREE.Mesh;
+  coopRingMat: THREE.MeshBasicMaterial;
 }
 
 /**
@@ -232,7 +235,7 @@ export class PillarView {
     v.grassMat.emissive.copy(v.baseCapEmissive);
   }
 
-  update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP, reduced = false) {
+  update(pillars: Pillar[], now: number, t: number, biomes: BiomeMap = DEFAULT_BIOME_MAP, reduced = false, coopActive = false) {
     this.lastBiomes = biomes;
     const live = this.live;
     live.clear();
@@ -321,7 +324,14 @@ export class PillarView {
           pebbles.push(pb);
         }
 
-        mesh.add(rock, grass, strataGroup, cracks, timerBar, bolts);
+        const coopRingMat = makeCoopMaterial();
+        const coopRing = new THREE.Mesh(COOP_RING_GEO, coopRingMat);
+        coopRing.name = 'coopPillarRing';
+        coopRing.rotation.x = -Math.PI / 2;
+        coopRing.position.y = 0.08;
+        coopRing.renderOrder = 17;
+        coopRing.visible = false;
+        mesh.add(rock, grass, strataGroup, cracks, timerBar, bolts, coopRing);
         const ghost = new THREE.LineSegments(shapes.ghost, GHOST_MAT);
         const baseRockEmissive = new THREE.Color(0x000000);
         const baseCapEmissive = new THREE.Color(0x000000);
@@ -344,6 +354,8 @@ export class PillarView {
           pebbles,
           bolts,
           boltMat,
+          coopRing,
+          coopRingMat,
         };
         this.applyThemeToPillar(v, biomes);
         this.pillars.set(p.id, v);
@@ -391,6 +403,11 @@ export class PillarView {
         v.custom?.animate?.(reduced ? 0 : t);
       }
       v.mesh.visible = p.h > 0.5;
+      v.coopRing.visible = coopActive && p.actor !== undefined && p.h > 0.15;
+      if (v.coopRing.visible) {
+        v.coopRingMat.color.setHex(coopAccentHex(p.actor));
+        v.coopRing.scale.setScalar(Math.max(0.35, w * 0.72));
+      }
       const th = toLen(p.targetH);
       v.ghost.visible = p.phase === 'windup';
       v.ghost.scale.y = th;
@@ -468,6 +485,7 @@ export class PillarView {
         v.grassMat.dispose();
         v.timerMat.dispose();
         v.boltMat.dispose();
+        v.coopRingMat.dispose();
         this.parent.remove(v.mesh, v.ghost);
         this.pillars.delete(id);
       }

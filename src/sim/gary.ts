@@ -5,6 +5,7 @@ import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
 import type { GameMode, LevelDef } from './level';
 import type { GaryAct, GaryTrap, Hazard } from './hazards';
 import type { PowerKind } from './powers';
+import type { PlayerSlot } from './coop';
 import { LINES, pickLine } from './lines';
 
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
@@ -220,6 +221,7 @@ export class Gary {
   ignoreImpactUntil = 0;
   lastGodTouchAt = -1e9;
   lastGodTouchKind: PowerKind | '' = '';
+  lastGodTouchActor: PlayerSlot = 1;
 
   /** Speech bubble. */
   speech = { text: '', until: 0 };
@@ -671,7 +673,7 @@ export class Gary {
         const lp = t.lurePoint();
         // If Gary already zoomed cleanly past or soared high above the hazard during notice, drop it without stalling.
         if (
-          (lp.x < this.x - 65 && !t.threatens?.(this)) ||
+          (t.kind !== 'lureSign' && lp.x < this.x - 65 && !t.threatens?.(this)) ||
           (!grounded && this.predictRelevance(false, t) === 'glance')
         ) {
           this.target = null;
@@ -713,7 +715,7 @@ export class Gary {
         const lp = t.lurePoint();
         const dx = lp.x - this.x;
         const dist = Math.hypot(dx, lp.y - this.y);
-        if (dist > t.lureRadius * 1.7 || (this.x - lp.x > GARY.obsessBehindDropPx && !t.threatens?.(this))) {
+        if (dist > t.lureRadius * 1.7 || (t.kind !== 'lureSign' && this.x - lp.x > GARY.obsessBehindDropPx && !t.threatens?.(this))) {
           this.loseInterest(now, this.line(LINES.far), 3000, 'far');
           break;
         }
@@ -982,7 +984,7 @@ export class Gary {
     for (const h of hazards) {
       if (h.passed || h.removed || now < h.ignoredUntil || !h.alluring(now)) continue;
       const p = h.lurePoint();
-      if (p.x < this.x - 40) continue; // he only looks forward
+      if (p.x < this.x - 40 && h.kind !== 'lureSign') continue; // he only looks forward (except Auditor lure signs)
       const d = Math.hypot(p.x - this.x, p.y - this.y);
       const radius = h.lureRadius * (this.clock.modifiers.extraDumb ? CHALLENGE.lureFactor : 1);
       if (d < radius) {
@@ -1110,6 +1112,7 @@ export class Gary {
     this.pausedUntil = 0;
     this.lastGodTouchAt = -1e9;
     this.lastGodTouchKind = '';
+    this.lastGodTouchActor = 1;
     this.prevVel = { x: 0, y: 0 };
     this.engaging = false;
     this.panicking = false;
@@ -1215,6 +1218,7 @@ export class Gary {
     this.pausedUntil = this.clock.mode === 'sprint' ? 0 : now + GARY.respawnPauseMs;
     this.lastGodTouchAt = -1e9;
     this.lastGodTouchKind = '';
+    this.lastGodTouchActor = 1;
     this.setState('wander', now);
     this.say(this.line(this.respawnPool()), 1400, this.injuries.length ? 'respawn' : 'babble');
   }

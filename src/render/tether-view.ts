@@ -7,6 +7,7 @@ import type { Sim } from '../sim/sim';
 import { toLen, toX, toY } from './coords';
 import { getPowerFxRecipe } from './power-fx-themes';
 import { TETHER_SKIN_BEAM, makeTetherAnchorModel } from './models/power-cosmetics';
+import { COOP_RING_GEO, coopAccentHex, makeCoopMaterial } from './coop-accent';
 
 // Shared module-level geometries (zero per-cast GPU geometry leaks).
 const SPARK_GEO = new THREE.OctahedronGeometry(0.08, 0);
@@ -40,6 +41,8 @@ interface TetherParts {
   clasps: THREE.Mesh[];
   haloRipple: THREE.Mesh;
   targetRipple: THREE.Mesh;
+  coopRing: THREE.Mesh;
+  coopRingMat: THREE.MeshBasicMaterial;
   sparkMat: THREE.MeshBasicMaterial;
   beamMat: THREE.MeshBasicMaterial;
   coreMat: THREE.MeshBasicMaterial;
@@ -249,7 +252,12 @@ export class TetherView {
     const targetRipple = new THREE.Mesh(RING_GEO, targetRippleMat);
     targetRipple.name = 'tetherTargetRipple';
     targetRipple.visible = false;
-    root.add(haloRipple, targetRipple);
+    const coopRingMat = makeCoopMaterial();
+    const coopRing = new THREE.Mesh(COOP_RING_GEO, coopRingMat);
+    coopRing.name = 'coopTetherRing';
+    coopRing.rotation.x = -Math.PI / 2;
+    coopRing.visible = false;
+    root.add(haloRipple, targetRipple, coopRing);
 
     const headMats = this.collectHeadMaterials(model.root);
     return {
@@ -267,6 +275,8 @@ export class TetherView {
       clasps,
       haloRipple,
       targetRipple,
+      coopRing,
+      coopRingMat,
       sparkMat,
       beamMat,
       coreMat,
@@ -407,6 +417,13 @@ export class TetherView {
 
       v.haloGroup.position.set(ax, ay, 0.25);
       v.haloGroup.scale.setScalar(scale);
+      v.coopRing.visible = Boolean(sim.coop) && a.actor !== undefined;
+      if (v.coopRing.visible) {
+        v.coopRingMat.color.setHex(coopAccentHex(a.actor));
+        v.coopRing.position.set(ax, ay, 0.22);
+        v.coopRing.scale.setScalar(0.95 * scale);
+        v.coopRingMat.opacity = 0.68 * opacity;
+      }
       for (const part of v.spinParts) {
         const dir = typeof part.userData.spinDir === 'number' ? part.userData.spinDir : 1;
         part.rotation.z = this.reducedMotion ? 0 : dir * (t * 3.4) + a.id * dir;

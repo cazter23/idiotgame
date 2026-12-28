@@ -424,6 +424,7 @@ export const HAZARD_CLIPS: Record<HazardKind, readonly Clip[]> = {
   hallMonitor: ['obsessAlert', 'boing1', 'boing2', 'bonk1', 'bonk2', 'garyObsessMonitor', 'garyWhoa1', 'garyWhoa2'],
   starlightDome: ['shrineShimmer', 'garyObsessDome'],
   sunFlare: ['shrineShimmer', 'gustStrong', 'zap', 'poof', 'garyObsessFlare', 'garyDeathScorched'],
+  lureSign: ['woodHeavy', 'hopPlup', 'debrisBurst', 'poof'],
 };
 
 /** Summit celebration stingers loaded in low-priority idle batches during the climb. */

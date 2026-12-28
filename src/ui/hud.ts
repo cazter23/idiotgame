@@ -2,8 +2,9 @@ import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import type { CitationDef } from '../sim/citations';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
-import { ENERGY, POWERS, SHRINES, WIPEOUT } from '../sim/config';
+import { AUDITOR_SHIFT, ENERGY, POWERS, SHRINES, WIPEOUT } from '../sim/config';
 import { DEFAULT_LOADOUT, gustStrength, type PowerKind } from '../sim/powers';
+import { powerOwner } from '../sim/coop';
 import {
   getPowerMeta,
   loadoutMeta,
@@ -38,6 +39,27 @@ export class Hud {
   private faith: HTMLElement;
   private faithBar: HTMLElement;
   private faithRefundPip: HTMLElement;
+  private auditorBanner: HTMLElement;
+  private auditBudget: HTMLElement;
+  private auditBudgetFill: HTMLElement;
+  private auditGracePill: HTMLElement;
+  private auditCdPill: HTMLElement;
+  private auditorTray: HTMLElement;
+  private auditorTrayBadge: HTMLElement;
+  private auditorChipCrosswind: HTMLElement;
+  private auditorChipLure: HTMLElement;
+  private auditorChip27B: HTMLElement;
+  private auditorDeniedUntil = 0;
+  private lastAuditorActive = false;
+  private lastAuditorBannerText = '';
+  private lastAuditBudgetNow = -1;
+  private lastAuditBudgetWidth = -1;
+  private lastAuditBudgetDenied = false;
+  private lastAuditGraceText = '';
+  private lastAuditCdText = '';
+  private lastAuditorTrayBadge = '';
+  private lastAuditorChipMask = -1;
+  private lastAuditor27BCdLabel = '';
   private faithFlashTimer: number | undefined;
   private faithRefundTimer: number | undefined;
   private devotionBadge: HTMLElement;
@@ -77,6 +99,8 @@ export class Hud {
   private readonly slotHints: Array<HTMLElement | undefined> = [];
   private readonly powerSlots = new Map<PowerKind, HTMLElement>();
   private readonly slotCosts = new Map<PowerKind, HTMLElement>();
+  private readonly coopBadges = new Map<PowerKind, HTMLElement>();
+  private coopBadgeKey = '';
   private readonly faithTicks: HTMLElement[] = [];
   private loadoutPowers: PowerMeta[] = [];
   private spotPowers: PowerMeta[] = [];
@@ -127,7 +151,7 @@ export class Hud {
   private lastDrownX = NaN;
   private lastDrownY = NaN;
   private lastDeskLabel: string | null = null;
-  private readonly slotState = new Map<PowerKind, { suspended: boolean; form27b: boolean; depleted: boolean; label: string | null }>();
+  private readonly slotState = new Map<PowerKind, { suspended: boolean; form27b: boolean; auditor27b: boolean; depleted: boolean; label: string | null }>();
   private readonly citationLayer: HTMLElement;
   private readonly requisitionBtn: HTMLButtonElement;
   private activeCitation: HTMLElement | null = null;
@@ -189,6 +213,22 @@ export class Hud {
     this.devotionBadge = el('div', 'devotion-badge', faithRow);
     this.devotionBadge.hidden = true;
     this.devotionBadge.setAttribute('role', 'status');
+    this.auditBudget = el('div', 'audit-budget', faithRow);
+    this.auditBudget.hidden = true;
+    this.auditBudget.setAttribute('role', 'meter');
+    this.auditBudget.setAttribute('aria-label', 'Audit Budget');
+    this.auditBudget.setAttribute('aria-valuemin', '0');
+    this.auditBudget.setAttribute('aria-valuemax', String(AUDITOR_SHIFT.budgetMax));
+    el('span', 'audit-budget-label', this.auditBudget).textContent = 'AUDIT';
+    const auditBar = el('div', 'audit-budget-bar', this.auditBudget);
+    this.auditBudgetFill = el('div', 'audit-budget-fill', auditBar);
+    this.auditGracePill = el('span', 'audit-pill is-grace', this.auditBudget);
+    this.auditGracePill.hidden = true;
+    this.auditCdPill = el('span', 'audit-pill is-cd', this.auditBudget);
+    this.auditCdPill.hidden = true;
+    this.auditorBanner = el('div', 'auditor-banner', this.root);
+    this.auditorBanner.hidden = true;
+    this.auditorBanner.setAttribute('role', 'status');
     this.stats = el('div', 'stats', top);
     this.sprintHud = el('div', 'sprint-hud', top);
     this.sprintHud.hidden = true;
@@ -235,6 +275,18 @@ export class Hud {
     this.cardHint.hidden = true;
     for (const notice of [this.bubble, this.card, this.msg]) notice.setAttribute('role', 'status');
     this.controls = el('div', 'controls', this.root);
+    this.auditorTray = el('div', 'auditor-tray', this.root);
+    this.auditorTray.hidden = true;
+    this.auditorTrayBadge = el('span', 'auditor-tray-badge', this.auditorTray);
+    this.auditorChipCrosswind = el('span', 'auditor-chip', this.auditorTray);
+    this.auditorChipCrosswind.dataset.auditorAbility = 'crosswind';
+    this.auditorChipCrosswind.innerHTML = `<b>Crosswind</b><small>${AUDITOR_SHIFT.crosswindCost}</small>`;
+    this.auditorChipLure = el('span', 'auditor-chip', this.auditorTray);
+    this.auditorChipLure.dataset.auditorAbility = 'lure';
+    this.auditorChipLure.innerHTML = `<b>Lure</b><small>${AUDITOR_SHIFT.lureCost}</small>`;
+    this.auditorChip27B = el('span', 'auditor-chip', this.auditorTray);
+    this.auditorChip27B.dataset.auditorAbility = 'form27b';
+    this.auditorChip27B.innerHTML = `<b>27B</b><small>${AUDITOR_SHIFT.form27BCost}</small>`;
     this.requisitionBtn = document.createElement('button');
     this.requisitionBtn.type = 'button';
     this.requisitionBtn.className = 'requisition-pill';
@@ -289,13 +341,15 @@ export class Hud {
     this.slotHints.length = 0;
     this.slotCosts.clear();
     this.powerSlots.clear();
+    this.coopBadges.clear();
+    this.coopBadgeKey = '';
     this.slotState.clear();
     let spotIndex = 0;
     for (const meta of metas) {
       const span = el('span', '', this.controls);
       span.dataset.powerSlot = meta.kind;
       this.powerSlots.set(meta.kind, span);
-      this.slotState.set(meta.kind, { suspended: false, form27b: false, depleted: false, label: null });
+      this.slotState.set(meta.kind, { suspended: false, form27b: false, auditor27b: false, depleted: false, label: null });
       span.innerHTML = meta.icon();
       span.append(meta.label);
       const b = el('b', '', span);
@@ -315,6 +369,10 @@ export class Hud {
       }
       const cost = el('small', '', b);
       this.slotCosts.set(meta.kind, cost);
+      const badge = el('span', 'coop-owner-badge', span);
+      badge.hidden = true;
+      badge.setAttribute('aria-hidden', 'true');
+      this.coopBadges.set(meta.kind, badge);
     }
     this.lastEnergyMax = -1;
     this.lastTuningCosts.length = 0;
@@ -440,7 +498,25 @@ export class Hud {
     this.cardHint.hidden = true;
     this.msg.classList.remove('show');
     this.deniedUntil = 0;
+    this.auditorDeniedUntil = 0;
     this.faith.classList.remove('denied', 'is-refund');
+    this.auditBudget.classList.remove('denied');
+    this.lastAuditBudgetDenied = false;
+    this.lastAuditorActive = false;
+    this.lastAuditorBannerText = '';
+    this.lastAuditBudgetNow = -1;
+    this.lastAuditBudgetWidth = -1;
+    this.lastAuditGraceText = '';
+    this.lastAuditCdText = '';
+    this.lastAuditorTrayBadge = '';
+    this.lastAuditorChipMask = -1;
+    this.lastAuditor27BCdLabel = '';
+    this.auditorBanner.hidden = true;
+    this.auditBudget.hidden = true;
+    this.auditGracePill.hidden = true;
+    this.auditCdPill.hidden = true;
+    this.auditorTray.hidden = true;
+    this.root.classList.remove('is-auditor-shift');
     if (this.faithFlashTimer !== undefined) {
       window.clearTimeout(this.faithFlashTimer);
       this.faithFlashTimer = undefined;
@@ -459,6 +535,7 @@ export class Hud {
     this.devotionBadge.className = 'devotion-badge';
     this.lastDevotionStreak = 0;
     this.lastDevotionTier = 0;
+    this.coopBadgeKey = '';
     this.bubble.classList.remove('show', 'shout');
     this.bubble.textContent = '';
     this.bubble.style.transform = '';
@@ -632,7 +709,16 @@ export class Hud {
           this.cardHint.hidden = true;
           break;
         case 'denied':
-          this.deniedUntil = performance.now() + 600;
+          if (e.auditor) this.auditorDeniedUntil = performance.now() + 600;
+          else this.deniedUntil = performance.now() + 600;
+          break;
+        case 'auditorForm27B':
+          this.pendingCallouts.push({ text: 'FORM 27B!', tone: 'ember', x: e.x, y: e.y });
+          break;
+        case 'auditorLure':
+          if (e.kind === 'smash') {
+            this.pendingCallouts.push({ text: 'SIGN SMASHED!', tone: 'gold', x: e.x, y: e.y });
+          }
           break;
         case 'sprintSplit':
           this.showSplitToast(e);
@@ -759,9 +845,138 @@ export class Hud {
     this.card.className = 'card show death';
   }
 
+  /** Dirty-flagged Co-Op & Auditor's Shift ownership badges on the HUD power slots. */
+  private syncCoopBadges(sim: Sim) {
+    const coop = sim.coop;
+    const auditorShift = sim.auditorShift;
+    const key = auditorShift
+      ? `auditor:g${auditorShift.guardianActor}`
+      : coop
+        ? `${coop.ruleset}:${coop.ruleset === 'split' && coop.swapRoles ? 'swap' : 'std'}`
+        : 'solo';
+    if (key === this.coopBadgeKey) return;
+    this.coopBadgeKey = key;
+    for (const [kind, badge] of this.coopBadges) {
+      if (auditorShift) {
+        badge.hidden = false;
+        badge.textContent = `P${auditorShift.guardianActor}`;
+        badge.className = 'coop-owner-badge is-p1';
+        continue;
+      }
+      if (!coop) {
+        badge.hidden = true;
+        badge.textContent = '';
+        badge.className = 'coop-owner-badge';
+        continue;
+      }
+      const owner = powerOwner(coop, kind);
+      badge.hidden = false;
+      if (owner === 'both') {
+        badge.textContent = 'P1 · P2';
+        badge.className = 'coop-owner-badge is-shared';
+      } else {
+        badge.textContent = `P${owner}`;
+        badge.className = `coop-owner-badge is-p${owner}`;
+      }
+    }
+  }
+
+  /** Dirty-flagged Auditor's Shift HUD banner, crimson Audit Budget meter, and compact ability chips. */
+  private syncAuditorHud(sim: Sim) {
+    const a = sim.auditor;
+    const active = Boolean(a);
+    if (active !== this.lastAuditorActive) {
+      this.lastAuditorActive = active;
+      this.auditorBanner.hidden = !active;
+      this.auditBudget.hidden = !active;
+      this.auditorTray.hidden = !active;
+      this.root.classList.toggle('is-auditor-shift', active);
+    }
+    if (!a) return;
+
+    const cfg = a.config;
+    const quickTag = cfg.shiftLength === 'quick' ? ' · QUICK SHIFT' : '';
+    const r2Target =
+      cfg.round === 2
+        ? cfg.round1Clean && cfg.targetDeaths !== undefined
+          ? ` · BEAT: ${cfg.targetDeaths} DEATH${cfg.targetDeaths === 1 ? '' : 'S'}`
+          : ' · MERCY TARGET'
+        : '';
+    const bannerText = `ROUND ${cfg.round}/2 · P${cfg.guardianActor} GUARDIAN vs P${cfg.auditorActor} AUDITOR${quickTag}${r2Target}`;
+    if (bannerText !== this.lastAuditorBannerText) {
+      this.lastAuditorBannerText = bannerText;
+      this.auditorBanner.textContent = bannerText;
+    }
+
+    const budgetMax = Math.max(1, AUDITOR_SHIFT.budgetMax);
+    const budgetNow = Math.round(a.budget);
+    if (budgetNow !== this.lastAuditBudgetNow) {
+      this.lastAuditBudgetNow = budgetNow;
+      this.auditBudget.setAttribute('aria-valuenow', String(budgetNow));
+    }
+    const widthPct = Math.round(Math.max(0, Math.min(100, (a.budget / budgetMax) * 100)) * 10) / 10;
+    if (widthPct !== this.lastAuditBudgetWidth) {
+      this.lastAuditBudgetWidth = widthPct;
+      this.auditBudgetFill.style.width = `${widthPct}%`;
+    }
+
+    const graceLeft = Math.max(0, a.spawnGraceUntil - sim.now);
+    const graceText = graceLeft > 0 ? `GRACE ${Math.ceil(graceLeft / 1000)}s` : '';
+    if (graceText !== this.lastAuditGraceText) {
+      this.lastAuditGraceText = graceText;
+      this.auditGracePill.hidden = !graceText;
+      if (graceText) this.auditGracePill.textContent = graceText;
+    }
+
+    const cdLeft = Math.max(0, a.form27BCooldownUntil - sim.now);
+    const cdText = cdLeft > 0 ? `27B CD ${Math.ceil(cdLeft / 1000)}s` : '';
+    if (cdText !== this.lastAuditCdText) {
+      this.lastAuditCdText = cdText;
+      this.auditCdPill.hidden = !cdText;
+      if (cdText) this.auditCdPill.textContent = cdText;
+    }
+
+    const denied = performance.now() < this.auditorDeniedUntil;
+    if (denied !== this.lastAuditBudgetDenied) {
+      this.lastAuditBudgetDenied = denied;
+      this.auditBudget.classList.toggle('denied', denied);
+    }
+
+    const trayBadge = `P${cfg.auditorActor} AUDITOR`;
+    if (trayBadge !== this.lastAuditorTrayBadge) {
+      this.lastAuditorTrayBadge = trayBadge;
+      this.auditorTrayBadge.textContent = trayBadge;
+    }
+
+    const inGrace = graceLeft > 0;
+    const onCd = cdLeft > 0;
+    const mask =
+      (inGrace ? 1 : 0) |
+      (a.budget < AUDITOR_SHIFT.crosswindCost ? 2 : 0) |
+      (a.budget < AUDITOR_SHIFT.lureCost ? 4 : 0) |
+      (a.budget < AUDITOR_SHIFT.form27BCost ? 8 : 0) |
+      (onCd ? 16 : 0);
+    if (mask !== this.lastAuditorChipMask) {
+      this.lastAuditorChipMask = mask;
+      this.auditorTray.classList.toggle('is-grace', inGrace);
+      this.auditorChipCrosswind.classList.toggle('is-depleted', inGrace || Boolean(mask & 2));
+      this.auditorChipLure.classList.toggle('is-depleted', inGrace || Boolean(mask & 4));
+      this.auditorChip27B.classList.toggle('is-depleted', inGrace || onCd || Boolean(mask & 8));
+      this.auditorChip27B.classList.toggle('is-cd', onCd);
+    }
+    const cdChipLabel = onCd ? `${Math.ceil(cdLeft / 1000)}s` : String(AUDITOR_SHIFT.form27BCost);
+    if (cdChipLabel !== this.lastAuditor27BCdLabel) {
+      this.lastAuditor27BCdLabel = cdChipLabel;
+      const small = this.auditorChip27B.querySelector('small');
+      if (small) small.textContent = cdChipLabel;
+    }
+  }
+
   update(sim: Sim, renderer: Renderer, preview?: Input) {
     this.syncTuning();
     this.syncSprintMode(sim);
+    this.syncCoopBadges(sim);
+    this.syncAuditorHud(sim);
     preview?.touch?.update(sim.powers);
     const now = sim.now;
     const clockMs = Math.round(sim.runTimeMs ?? now);
@@ -893,19 +1108,26 @@ export class Hud {
       if (Array.isArray(sim.loadout)) this.setLoadout(sim.loadout);
       const form27B = sim.audacity?.auditor.form27B;
       const form27BActive = Boolean(form27B && sim.now < form27B.until);
+      const pvpJam = sim.auditor?.form27BJammed;
+      const pvpJamActive = Boolean(pvpJam && sim.now < pvpJam.until);
       for (const power of this.loadoutPowers) {
         const slot = this.powerSlots.get(power.kind);
         if (!slot) continue;
         let state = this.slotState.get(power.kind);
         if (!state) {
-          state = { suspended: false, form27b: false, depleted: false, label: null };
+          state = { suspended: false, form27b: false, auditor27b: false, depleted: false, label: null };
           this.slotState.set(power.kind, state);
         }
         const isForm27B = form27BActive && form27B!.kind === power.kind;
+        const isAuditor27B = pvpJamActive && pvpJam!.kind === power.kind;
         const powerSuspUntil = typeof sim.powers.suspendedUntil === 'function' ? sim.powers.suspendedUntil(power.kind) : 0;
-        const suspUntil = isForm27B ? Math.max(form27B!.until, powerSuspUntil) : powerSuspUntil;
+        const suspUntil = isForm27B
+          ? Math.max(form27B!.until, powerSuspUntil)
+          : isAuditor27B
+            ? Math.max(pvpJam!.until, powerSuspUntil)
+            : powerSuspUntil;
         const suspended = suspUntil > sim.now;
-        const form27bFlag = isForm27B || suspended;
+        const form27bFlag = isForm27B || isAuditor27B || suspended;
         const depleted = !suspended && sim.powers.energy < effectiveCost(power.cost());
         if (suspended !== state.suspended) {
           state.suspended = suspended;
@@ -914,6 +1136,10 @@ export class Hud {
         if (form27bFlag !== state.form27b) {
           state.form27b = form27bFlag;
           slot.classList.toggle('is-form27b', form27bFlag);
+        }
+        if (isAuditor27B !== state.auditor27b) {
+          state.auditor27b = isAuditor27B;
+          slot.classList.toggle('is-auditor-27b', isAuditor27B);
         }
         if (depleted !== state.depleted) {
           state.depleted = depleted;
@@ -927,7 +1153,7 @@ export class Hud {
         }
       }
     }
-    this.setCinemascope(Boolean(sim.won && sim.audacity));
+    this.setCinemascope(Boolean(sim.won && sim.audacity && !sim.isLocalMp));
     const desk = sim.audacity?.deskInRange ?? null;
     const deskLabel = desk ? `⚡ ${desk.label} [E]` : null;
     if (deskLabel !== this.lastDeskLabel) {
@@ -1002,7 +1228,8 @@ export class Hud {
       this.faithCostPreview.style.display = 'none';
     }
 
-    const progress = (sim.gary.x - sim.level.start.x) / (sim.level.summitX - sim.level.start.x);
+    const goalX = sim.auditor ? sim.auditor.goalX : sim.level.summitX;
+    const progress = (sim.gary.x - sim.level.start.x) / Math.max(1, goalX - sim.level.start.x);
     const ascentPct = Math.round(Math.max(0, Math.min(1, progress)) * 1000) / 10;
     if (ascentPct !== this.lastAscentPct) {
       this.lastAscentPct = ascentPct;

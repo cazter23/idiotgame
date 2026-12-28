@@ -1,5 +1,6 @@
 import Matter from 'matter-js';
 import type { CampaignId } from './campaigns';
+import { playerCanUsePower, type CoopConfig, type PlayerSlot } from './coop';
 import { ENERGY, POWERS, SHRINES, SYNERGY, TICK_MS } from './config';
 import type { Clock } from './gary';
 import type { SprintReplayAction } from './sprint-replay';
@@ -23,11 +24,14 @@ export interface Pillar {
   lastGaryShockAt?: number;
   /** Hazards this electrified pillar has already zapped, so Faith cannot be farmed twice. */
   zappedIds?: Set<number>;
+  /** Co-Op player who raised this pillar. */
+  actor?: PlayerSlot;
 }
 
 export interface PendingBoulder {
   x: number;
   at: number;
+  actor?: PlayerSlot;
 }
 
 export interface NimbusPad {
@@ -49,6 +53,8 @@ export interface NimbusPad {
   synergyPaidIds?: Set<number>;
   /** Per-body bounce cooldown timestamps so a single touch doesn't double-bounce. */
   bouncedAt: WeakMap<Matter.Body, number>;
+  /** Co-Op player who conjured this cloud. */
+  actor?: PlayerSlot;
 }
 
 export interface TetherAnchor {
@@ -65,6 +71,8 @@ export interface TetherAnchor {
   latchedAt: number;
   /** Set when a swinging tethered hazard already paid Wrecking Ball / Meteor Catch. */
   synergyPaidIds?: Set<number>;
+  /** Co-Op player who cast this tether. */
+  actor?: PlayerSlot;
 }
 
 export interface FrozenBodyState {
@@ -93,6 +101,8 @@ export interface ChronoBubble {
   slipstreamPaid: boolean;
   /** Hazard IDs that already paid Chrono Step on this bubble. */
   readonly stepPaidIds: Set<number>;
+  /** Co-Op player who conjured this bubble. */
+  actor?: PlayerSlot;
 }
 
 export type PowerKind = 'earth' | 'gust' | 'boulder' | 'nimbus' | 'tether' | 'chrono';
@@ -235,29 +245,31 @@ export type PowerGesture =
 
 export interface PowerHooks {
   /** A power was used (for shrine/miracle bookkeeping). */
-  onUse(kind: PowerKind): void;
+  onUse(kind: PowerKind, actor?: PlayerSlot): void;
+  /** Faith actually deducted for a successful cast (for Co-Op per-player stats). */
+  onFaithSpent?(cost: number, actor?: PlayerSlot): void;
   /** Official Sprint replay capture: a successful action with its exact quantized parameters. */
   onReplayInput?(input: SprintReplayAction): void;
   /** Apply a gust to every dynamic body near (x, y). */
-  onGust(x: number, y: number, dirX: number, dirY: number, strength: number): void;
+  onGust(x: number, y: number, dirX: number, dirY: number, strength: number, actor?: PlayerSlot): void;
   /** Spawn a god-boulder. */
-  onBoulder(x: number, y: number): void;
+  onBoulder(x: number, y: number, actor?: PlayerSlot): void;
   /** A sky boulder was summoned and entered its windup. */
   onBoulderSummon?(x: number, y: number): void;
   /** Not enough Faith. */
   denied(): void;
   /** A pillar just started coming out of the ground. */
-  onPillarRise(x: number, y: number): void;
+  onPillarRise(x: number, y: number, actor?: PlayerSlot): void;
   /** A pillar started sinking (timed out, replaced, or shattered). */
-  onPillarSink?(x: number, y: number): void;
+  onPillarSink?(x: number, y: number, actor?: PlayerSlot): void;
   /** A Nimbus Cloud cushion was conjured at (x, y). */
-  onNimbusSpawn?(x: number, y: number): void;
+  onNimbusSpawn?(x: number, y: number, actor?: PlayerSlot): void;
   /** A Halo Tether anchor was cast at (x, y). */
-  onTetherSpawn?(x: number, y: number): void;
+  onTetherSpawn?(x: number, y: number, actor?: PlayerSlot): void;
   /** A latched Halo Tether anchor released its target cleanly. */
   onTetherRelease?(x: number, y: number): void;
   /** A Chrono Bubble temporal stasis dome was conjured at (x, y). */
-  onChronoSpawn?(x: number, y: number): void;
+  onChronoSpawn?(x: number, y: number, actor?: PlayerSlot): void;
   /** A Chrono Bubble popped/shattered (expired or recast early). */
   onChronoPop?(x: number, y: number, bankedCount: number): void;
   /** Released bodies from a popping Chrono Bubble (for Time Bomb tracking). */
@@ -295,6 +307,7 @@ export class GodPowers {
   private _loadout: readonly PowerKind[];
   private equipped: Set<PowerKind>;
   private readonly suspended = new Map<SpotPowerKind, number>();
+  private jammed: { kind: PowerKind; until: number } | null = null;
   private lastGustAt = -1e9;
   enabled = true;
   /** When true (Official Sprint), quantize accepted inputs to 0.1 px and report them for replay capture. */
@@ -306,6 +319,8 @@ export class GodPowers {
     private terrain: Terrain,
     private hooks: PowerHooks,
     loadout: readonly PowerKind[] = DEFAULT_LOADOUT,
+    readonly coop?: CoopConfig,
+    readonly guardianActor?: PlayerSlot,
   ) {
     this._loadout = [...new Set(loadout)];
     this.equipped = new Set(this._loadout);
@@ -379,18 +394,27 @@ export class GodPowers {
     this.equipped = nextSet;
   }
 
-  /** Auditor FORM 27B: temporarily suspend a spot power (Gust is never suspendable). */
+  /** Auditor FORM 27B: temporarily suspend a spot power (Gust is never suspendable in solo/Mt. Audacity). */
   suspend(kind: SpotPowerKind, untilMs: number): void {
     if (!this.equipped.has(kind)) return;
     const prev = this.suspended.get(kind) ?? 0;
     this.suspended.set(kind, Math.max(prev, untilMs));
   }
 
-  /** Timestamp until which `kind` is suspended, or 0 if active. */
+  /** Auditor's Shift Form 27B: jam any single equipped power (including Gust; max 1 jammed at a time). */
+  jam(kind: PowerKind, untilMs: number): void {
+    if (!this.equipped.has(kind)) return;
+    this.jammed = { kind, until: untilMs };
+  }
+
+  /** Timestamp until which `kind` is suspended or jammed, or 0 if active. */
   suspendedUntil(kind: PowerKind): number {
-    if (kind === 'gust') return 0;
-    const until = this.suspended.get(kind) ?? 0;
-    return until > this.clock.now ? until : 0;
+    const now = this.clock.now;
+    const jamUntil = this.jammed && this.jammed.kind === kind && this.jammed.until > now ? this.jammed.until : 0;
+    if (kind === 'gust') return jamUntil;
+    const spotUntil = this.suspended.get(kind) ?? 0;
+    const until = Math.max(jamUntil, spotUntil);
+    return until > now ? until : 0;
   }
 
   isSuspended(kind: PowerKind): boolean {
@@ -399,6 +423,7 @@ export class GodPowers {
 
   clearSuspensions(): void {
     this.suspended.clear();
+    this.jammed = null;
   }
 
   /** Oldest live player-placed construct (pillar, nimbus, tether, chrono), or null if none. */
@@ -471,7 +496,7 @@ export class GodPowers {
     return Math.round(baseCost * this.costScale);
   }
 
-  private spend(cost: number): boolean {
+  private spend(cost: number, actor: PlayerSlot = 1): boolean {
     if (!this.enabled) return false;
     if (this.clock.debug.infiniteFaith) {
       this.energy = this.energyCap;
@@ -482,30 +507,37 @@ export class GodPowers {
       return false;
     }
     this.energy -= cost;
+    this.hooks.onFaithSpent?.(cost, actor);
     return true;
   }
 
-  /** Route a gesture to the equipped power. Unequipped powers silently no-op. */
-  cast(kind: PowerKind, gesture: PowerGesture): void {
+  private canActorCast(actor: PlayerSlot, kind: PowerKind): boolean {
+    if (this.guardianActor !== undefined && actor !== this.guardianActor) return false;
+    return playerCanUsePower(this.coop, actor, kind);
+  }
+
+  /** Route a gesture to the equipped power. Unequipped or disallowed powers silently no-op. */
+  cast(kind: PowerKind, gesture: PowerGesture, actor: PlayerSlot = 1): void {
+    if (!this.canActorCast(actor, kind)) return;
     if (!this.checkCastable(kind)) return;
     switch (kind) {
       case 'gust':
-        if (gesture.kind === 'drag') this.gust(gesture.x0, gesture.y0, gesture.x1, gesture.y1);
+        if (gesture.kind === 'drag') this.gust(gesture.x0, gesture.y0, gesture.x1, gesture.y1, actor);
         break;
       case 'earth':
-        if (gesture.kind === 'spot') this.raiseEarth(gesture.x, gesture.y);
+        if (gesture.kind === 'spot') this.raiseEarth(gesture.x, gesture.y, actor);
         break;
       case 'boulder':
-        if (gesture.kind === 'spot') this.dropBoulder(gesture.x, gesture.y);
+        if (gesture.kind === 'spot') this.dropBoulder(gesture.x, gesture.y, actor);
         break;
       case 'nimbus':
-        if (gesture.kind === 'spot') this.summonNimbus(gesture.x, gesture.y);
+        if (gesture.kind === 'spot') this.summonNimbus(gesture.x, gesture.y, actor);
         break;
       case 'tether':
-        if (gesture.kind === 'spot') this.summonTether(gesture.x, gesture.y);
+        if (gesture.kind === 'spot') this.summonTether(gesture.x, gesture.y, actor);
         break;
       case 'chrono':
-        if (gesture.kind === 'spot') this.summonChrono(gesture.x, gesture.y);
+        if (gesture.kind === 'spot') this.summonChrono(gesture.x, gesture.y, actor);
         break;
     }
   }
@@ -517,7 +549,8 @@ export class GodPowers {
   }
 
   /** Raise a pillar at x whose top reaches up to y. */
-  raiseEarth(x: number, y: number) {
+  raiseEarth(x: number, y: number, actor: PlayerSlot = 1) {
+    if (!this.canActorCast(actor, 'earth')) return;
     if (!this.checkCastable('earth')) return;
     if (this.captureReplay) {
       x = this.snapCoord(x);
@@ -526,7 +559,7 @@ export class GodPowers {
     const cfg = POWERS.earth;
     const baseY = this.terrain.heightAt(x);
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
-    if (!this.spend(this.effectiveCost(cfg.cost))) return;
+    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return;
     const now = this.clock.now;
     // Too many pillars: the oldest starts sinking.
     const live = this.pillars.filter((p) => p.phase !== 'sink');
@@ -540,20 +573,21 @@ export class GodPowers {
       label: 'pillar',
     });
     Matter.Composite.add(this.world, body);
-    this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now, bornAt: now });
-    this.hooks.onUse('earth');
+    this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now, bornAt: now, actor });
+    this.hooks.onUse('earth', actor);
     if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'earth', x, y });
   }
 
   /** Conjure a springy Nimbus Cloud cushion at (x, y) — works on the ground, mid-air, or over chasms/ponds. */
-  summonNimbus(x: number, y: number): NimbusPad | null {
+  summonNimbus(x: number, y: number, actor: PlayerSlot = 1): NimbusPad | null {
+    if (!this.canActorCast(actor, 'nimbus')) return null;
     if (!this.checkCastable('nimbus')) return null;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
     }
     const cfg = POWERS.nimbus;
-    if (!this.spend(this.effectiveCost(cfg.cost))) return null;
+    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
     const now = this.clock.now;
     const live = this.nimbuses.filter((n) => n.phase !== 'dissolve');
     if (live.length >= cfg.maxActive) {
@@ -570,10 +604,11 @@ export class GodPowers {
       bornAt: now,
       lastBounceAt: -1e9,
       bouncedAt: new WeakMap(),
+      actor,
     };
     this.nimbuses.push(pad);
-    this.hooks.onNimbusSpawn?.(x, y);
-    this.hooks.onUse('nimbus');
+    this.hooks.onNimbusSpawn?.(x, y, actor);
+    this.hooks.onUse('nimbus', actor);
     if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'nimbus', x, y });
     return pad;
   }
@@ -600,14 +635,15 @@ export class GodPowers {
   }
 
   /** Cast a Halo Tether anchor at (x, y) to yoink and pendulum-swing Gary or a nearby moveable hazard. */
-  summonTether(x: number, y: number): TetherAnchor | null {
+  summonTether(x: number, y: number, actor: PlayerSlot = 1): TetherAnchor | null {
+    if (!this.canActorCast(actor, 'tether')) return null;
     if (!this.checkCastable('tether')) return null;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
     }
     const cfg = POWERS.tether;
-    if (!this.spend(this.effectiveCost(cfg.cost))) return null;
+    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
     const now = this.clock.now;
     const live = this.tethers.filter((t) => t.phase !== 'dissolve');
     while (live.length >= cfg.maxActive) {
@@ -626,10 +662,11 @@ export class GodPowers {
       targetHazardId: null,
       restLen: cfg.latchRadius * 0.65,
       latchedAt: -1e9,
+      actor,
     };
     this.tethers.push(anchor);
-    this.hooks.onTetherSpawn?.(x, y);
-    this.hooks.onUse('tether');
+    this.hooks.onTetherSpawn?.(x, y, actor);
+    this.hooks.onUse('tether', actor);
     if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'tether', x, y });
     return anchor;
   }
@@ -647,14 +684,15 @@ export class GodPowers {
   }
 
   /** Conjure a Chrono Bubble temporal stasis dome at (x, y); recasting shatters any active bubble immediately! */
-  summonChrono(x: number, y: number): ChronoBubble | null {
+  summonChrono(x: number, y: number, actor: PlayerSlot = 1): ChronoBubble | null {
+    if (!this.canActorCast(actor, 'chrono')) return null;
     if (!this.checkCastable('chrono')) return null;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
     }
     const cfg = POWERS.chrono;
-    if (!this.spend(this.effectiveCost(cfg.cost))) return null;
+    if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
     const now = this.clock.now;
     const live = this.chronos.filter((c) => c.phase !== 'dissolve');
     while (live.length >= cfg.maxActive) {
@@ -672,10 +710,11 @@ export class GodPowers {
       frozen: new Map(),
       slipstreamPaid: false,
       stepPaidIds: new Set(),
+      actor,
     };
     this.chronos.push(bubble);
-    this.hooks.onChronoSpawn?.(x, y);
-    this.hooks.onUse('chrono');
+    this.hooks.onChronoSpawn?.(x, y, actor);
+    this.hooks.onUse('chrono', actor);
     if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'chrono', x, y });
     return bubble;
   }
@@ -806,13 +845,14 @@ export class GodPowers {
   }
 
   /** Drop a boulder from the heavens at x. */
-  dropBoulder(x: number, y?: number) {
+  dropBoulder(x: number, y?: number, actor: PlayerSlot = 1) {
+    if (!this.canActorCast(actor, 'boulder')) return;
     if (!this.checkCastable('boulder')) return;
     if (this.captureReplay) x = this.snapCoord(x);
-    if (!this.spend(this.effectiveCost(POWERS.boulder.cost))) return;
-    this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs });
+    if (!this.spend(this.effectiveCost(POWERS.boulder.cost), actor)) return;
+    this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs, actor });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
-    this.hooks.onUse('boulder');
+    this.hooks.onUse('boulder', actor);
     if (this.captureReplay) {
       const replayY = this.snapCoord(y ?? this.terrain.heightAt(x));
       this.hooks.onReplayInput?.({ kind: 'boulder', x, y: replayY });
@@ -820,29 +860,31 @@ export class GodPowers {
   }
 
   /** A gust from a drag gesture: starts at (x0, y0), pushes toward (x1, y1). */
-  gust(x0: number, y0: number, x1: number, y1: number) {
-    if (!this.has('gust')) return;
+  gust(x0: number, y0: number, x1: number, y1: number, actor: PlayerSlot = 1) {
+    if (!this.canActorCast(actor, 'gust')) return;
+    if (!this.checkCastable('gust')) return;
     if (this.captureReplay) {
       const sx = this.snapCoord(x0);
       const sy = this.snapCoord(y0);
-      this.gustDelta(sx, sy, this.snapCoord(x1 - x0), this.snapCoord(y1 - y0));
+      this.gustDelta(sx, sy, this.snapCoord(x1 - x0), this.snapCoord(y1 - y0), actor);
       return;
     }
-    this.gustDelta(x0, y0, x1 - x0, y1 - y0);
+    this.gustDelta(x0, y0, x1 - x0, y1 - y0, actor);
   }
 
   /** Gust by an explicit displacement delta (used by exact Official Sprint replay playback). */
-  gustDelta(x0: number, y0: number, dx: number, dy: number) {
-    if (!this.has('gust')) return;
+  gustDelta(x0: number, y0: number, dx: number, dy: number, actor: PlayerSlot = 1) {
+    if (!this.canActorCast(actor, 'gust')) return;
+    if (!this.checkCastable('gust')) return;
     const cfg = POWERS.gust;
     const now = this.clock.now;
     const len = Math.hypot(dx, dy);
     if (len < 12 || now - this.lastGustAt < cfg.cooldownMs) return;
     const strength = gustStrength(len);
-    if (!this.spend(this.effectiveCost(cfg.baseCost + strength * cfg.costPerStrength))) return;
+    if (!this.spend(this.effectiveCost(cfg.baseCost + strength * cfg.costPerStrength), actor)) return;
     this.lastGustAt = now;
-    this.hooks.onGust(x0, y0, dx / len, dy / len, strength);
-    this.hooks.onUse('gust');
+    this.hooks.onGust(x0, y0, dx / len, dy / len, strength, actor);
+    this.hooks.onUse('gust', actor);
     if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'gust', x: x0, y: y0, dx, dy });
   }
 
@@ -892,7 +934,7 @@ export class GodPowers {
     p.electrifiedUntil = undefined;
     p.phase = 'sink';
     p.phaseAt = now;
-    this.hooks.onPillarSink?.(p.x, p.baseY);
+    this.hooks.onPillarSink?.(p.x, p.baseY, p.actor);
   }
 
   isRisingPillar(body: Matter.Body) {
@@ -917,7 +959,7 @@ export class GodPowers {
           if (t > cfg.windupMs) {
             p.phase = 'rise';
             p.phaseAt = now;
-            this.hooks.onPillarRise(p.x, p.baseY);
+            this.hooks.onPillarRise(p.x, p.baseY, p.actor);
           }
           break;
         case 'rise':
@@ -954,7 +996,7 @@ export class GodPowers {
     for (let i = this.pending.length - 1; i >= 0; i--) {
       const b = this.pending[i];
       if (now >= b.at) {
-        this.hooks.onBoulder(b.x, this.terrain.heightAt(b.x) - POWERS.boulder.dropHeight);
+        this.hooks.onBoulder(b.x, this.terrain.heightAt(b.x) - POWERS.boulder.dropHeight, b.actor);
         this.pending.splice(i, 1);
       }
     }
@@ -1028,12 +1070,14 @@ export class GodPowers {
     this.chronos.length = 0;
     this.pending.length = 0;
     this.suspended.clear();
+    this.jammed = null;
   }
 
   /** Reset cooldowns & active pillar timers cleanly after a debug clock jump. */
   resyncClock(now: number) {
     this.lastGustAt = -1e9;
     this.suspended.clear();
+    this.jammed = null;
     for (const p of this.pillars) {
       p.phaseAt = now;
       if (p.electrifiedUntil !== undefined) p.electrifiedUntil = now + SYNERGY.electrifiedMs;

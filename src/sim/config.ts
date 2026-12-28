@@ -1680,5 +1680,45 @@ export const WORLD_RULES = {
   },
 };
 
+/** Two-Player Local Co-Op (Committee of Gods) blame attribution window. */
+export const COOP = {
+  /** How long (ms) a player power contact stays on Gary's blame record for friendly-fire attribution. [800, 6000] */
+  blameWindowMs: 2500,
+};
+
+/** 1v1 Local PvP (The Auditor's Shift): Guardian vs. Saboteur budget, guardrails, and ability tuning. */
+export const AUDITOR_SHIFT = {
+  /** Maximum Audit Budget bar capacity in The Auditor's Shift. [40, 200] */
+  budgetMax: 100,
+  /** Starting Audit Budget at the beginning of each round. [0, 100] */
+  budgetStart: 60,
+  /** Passive Audit Budget regeneration per second. [2, 40] */
+  budgetRegenPerSec: 12,
+  /** Post-respawn spawn protection lockout (ms) during which all Auditor abilities are blocked. [1000, 6000] */
+  spawnGraceMs: 3000,
+  /** Maximum Gary deaths in a single round before the mercy cap ends the round immediately. [3, 20] */
+  mercyDeathCap: 10,
+  /** Audit Budget cost to cast an Auditor Crosswind gust. [5, 80] */
+  crosswindCost: 25,
+  /** Maximum Crosswind strength as a fraction of Guardian Gust max strength. [0.25, 0.85] */
+  crosswindMaxFraction: 0.55,
+  /** Minimum pause (ms) between consecutive Auditor Crosswind casts. [150, 2000] */
+  crosswindCooldownMs: 450,
+  /** Audit Budget cost to plant a FREE HUGS Lure Sign. [10, 80] */
+  lureCost: 35,
+  /** How long (ms) a FREE HUGS Lure Sign stays standing before expiring. [1500, 12000] */
+  lureDurationMs: 5000,
+  /** Distance (px) at which Gary spots and sprints toward a FREE HUGS Lure Sign. [120, 450] */
+  lureRadius: 260,
+  /** Distance (px) within which a Guardian Sky Boulder smashes a FREE HUGS Lure Sign early. [40, 180] */
+  lureSmashRadius: 85,
+  /** Audit Budget cost to slam a Form 27B Stamp on the Guardian's last used power. [15, 90] */
+  form27BCost: 45,
+  /** How long (ms) Form 27B jams the Guardian's most recently cast power. [1500, 8000] */
+  form27BDurationMs: 4000,
+  /** Cooldown (ms) before the Auditor can slam Form 27B again. [3000, 20000] */
+  form27BCooldownMs: 10000,
+};
+
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, WORLD_RULES, REVIEW };
+export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, WORLD_RULES, REVIEW, COOP, AUDITOR_SHIFT };

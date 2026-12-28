@@ -47,6 +47,8 @@ export function chronoColor(tint: number | null, fallback: number): number {
   return tint ?? fallback;
 }
 
+const AUDITOR_CROSSWIND_STREAKS = [0xff4d4d, 0xff7a3d, 0xffc15e] as const;
+
 export function gustFx(
   host: FxHost,
   x: number,
@@ -54,9 +56,10 @@ export function gustFx(
   dx: number,
   dy: number,
   strength: number,
+  auditor = false,
 ) {
   const recipe = getPowerFxRecipe(host.powerFxId);
-  const streaks = recipe.gustStreaks;
+  const streaks = auditor ? AUDITOR_CROSSWIND_STREAKS : recipe.gustStreaks;
   for (let i = 0; i < 7; i++) {
     const off = (i - 3) * 0.35;
     const speed = 6 + strength;
@@ -74,6 +77,10 @@ export function gustFx(
       opacity: 0.85,
       maxLife: 0.45,
     });
+  }
+  if (auditor) {
+    host.puff(x, y, 0.45, isReducedMotionEnabled() ? 2 : 4, 0xff6b52, 1.5);
+    return;
   }
   if (recipe.gustChipCount > 0 && recipe.gustChips.length > 0) {
     const count = isReducedMotionEnabled() ? Math.max(2, Math.ceil(recipe.gustChipCount / 2)) : recipe.gustChipCount;

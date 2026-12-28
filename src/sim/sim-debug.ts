@@ -8,13 +8,14 @@ import type { Pillar, PowerKind } from './powers';
 import type { Ragdoll } from './ragdoll';
 import type { SimDebugFlags } from './sim-events';
 import type { PerilState } from './synergies';
+import type { PlayerSlot } from './coop';
 import type { DeathKind } from './gary';
 
 /** Private Sim state mutated by debug helpers, exposed through a narrow adapter. */
 export interface DebugState {
   respawnAt: number | null;
   deadAt: number | null;
-  pendingShrine: { until: number; helper: PowerKind; clutch: boolean } | null;
+  pendingShrine: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null;
   peril: PerilState;
   lastPowerAt: number;
   synergyLastTailwindZealAt: number;

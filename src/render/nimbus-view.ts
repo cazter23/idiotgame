@@ -4,6 +4,7 @@ import { POWERS } from '../sim/config';
 import type { NimbusPad } from '../sim/powers';
 import { toLen, toX, toY } from './coords';
 import { animatePowerModel, buildNimbusSkinModel, type NimbusSkinMatEntry } from './models/power-cosmetics';
+import { COOP_RING_GEO, coopAccentHex, makeCoopMaterial } from './coop-accent';
 
 /** Fade/pulse warning starts this long before an active Nimbus Cloud dissolves. */
 const FADE_WARN_MS = 800;
@@ -23,6 +24,8 @@ interface NimbusParts {
   bolts: THREE.Group;
   mats: NimbusSkinMatEntry[];
   skinId: NimbusSkinId;
+  coopRing: THREE.Mesh;
+  coopRingMat: THREE.MeshBasicMaterial;
 }
 
 /**
@@ -73,7 +76,7 @@ export class NimbusView {
     v.body.add(bolts);
   }
 
-  update(nimbuses: readonly NimbusPad[], now: number, t: number, reduced = false) {
+  update(nimbuses: readonly NimbusPad[], now: number, t: number, reduced = false, coopActive = false) {
     const live = this.live;
     live.clear();
     const cfg = POWERS.nimbus;
@@ -84,7 +87,14 @@ export class NimbusView {
       if (!v) {
         const root = new THREE.Group();
         const body = new THREE.Group();
-        root.add(body);
+        const coopRingMat = makeCoopMaterial();
+        const coopRing = new THREE.Mesh(COOP_RING_GEO, coopRingMat);
+        coopRing.name = 'coopNimbusRing';
+        coopRing.rotation.x = -Math.PI / 2;
+        coopRing.position.y = -0.16;
+        coopRing.renderOrder = 17;
+        coopRing.visible = false;
+        root.add(body, coopRing);
         v = {
           root,
           body,
@@ -92,6 +102,8 @@ export class NimbusView {
           bolts: new THREE.Group(),
           mats: [],
           skinId: this.nimbusSkin,
+          coopRing,
+          coopRingMat,
         };
         this.populate(v, this.nimbusSkin);
         this.pads.set(pad.id, v);
@@ -103,6 +115,11 @@ export class NimbusView {
       const widthScale = toLen(pad.width) / 2.1;
       const bob = Math.sin(t * 3.8 + pad.id * 1.4) * 0.055;
       v.root.position.set(toX(pad.x), toY(pad.y) + bob, 0);
+      v.coopRing.visible = coopActive && pad.actor !== undefined;
+      if (v.coopRing.visible) {
+        v.coopRingMat.color.setHex(coopAccentHex(pad.actor));
+        v.coopRing.scale.setScalar(Math.max(0.4, toLen(pad.width) * 0.62));
+      }
 
       // Base scale & opacity across windup -> active -> dissolve.
       let sx = widthScale;
@@ -183,6 +200,7 @@ export class NimbusView {
 
   private disposePad(v: NimbusParts) {
     for (const entry of v.mats) entry.mat.dispose();
+    v.coopRingMat.dispose();
     this.parent.remove(v.root);
   }
 

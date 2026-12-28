@@ -95,8 +95,11 @@ export function freshEligible(host: StoryRunnerHost): boolean {
 
 export function canRecordStory(host: StoryRunnerHost): boolean {
   const ed = host.deps.editor;
+  const sim = host.getSim();
   return (
     freshEligible(host) &&
+    !sim.coop &&
+    !sim.auditorShift &&
     !ed.isPlaytesting &&
     !ed.activeCustomDoc &&
     !ed.activeCommunityCourse
@@ -109,6 +112,8 @@ export function eligibleCampaignClimb(host: StoryRunnerHost): boolean {
   return (
     isStoryCaseId(sim.level.id) &&
     sim.mode === 'casual' &&
+    !sim.coop &&
+    !sim.auditorShift &&
     host.getCareerEligible() &&
     freshEligible(host) &&
     !ed.activeCommunityCourse &&

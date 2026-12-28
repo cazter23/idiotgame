@@ -14,6 +14,7 @@ import { mirage } from '../sim/levels/mt-mirage';
 import { audacity } from '../sim/levels/mt-audacity';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
+import { AUDITOR_CRIMSON, COOP_GOLD, COOP_SKY } from './coop-accent';
 import { summitContactOffset } from './gary-animation';
 import { GaryView } from './gary-view';
 import { GhostView } from './ghost-view';
@@ -43,6 +44,17 @@ export interface AimPreview {
   dragStart: { x: number; y: number } | null;
   dragNow: { x: number; y: number };
   cursorClient: { x: number; y: number } | null;
+  /** Optional secondary P2 preview shown during local Co-Op. */
+  p2?: {
+    dragStart: { x: number; y: number } | null;
+    dragNow: { x: number; y: number };
+    cursorClient: { x: number; y: number } | null;
+  };
+  /** True while a local 2P session (Committee of Gods or The Auditor's Shift) is active. */
+  coopActive?: boolean;
+  /** Optional explicit per-player reticle/drag hex colors (e.g., Guardian Gold vs Auditor Crimson). */
+  p1Color?: number;
+  p2Color?: number;
 }
 
 /** Manual camera framing used by the Level Creator (x, y in sim px; zoom = 1 matches default game framing). */
@@ -148,12 +160,22 @@ export class Renderer {
   private aimRing: THREE.Mesh;
   private aimShaft: THREE.Mesh;
   private aimHead: THREE.Mesh;
+  private aim2: THREE.Group;
+  private aimRing2: THREE.Mesh;
+  private aimShaft2: THREE.Mesh;
+  private aimHead2: THREE.Mesh;
   private reticle: THREE.Group;
   private reticleCursor: THREE.Group;
   private reticleGuide: THREE.Mesh;
   private reticleBase: THREE.Mesh;
   private reticleMat: THREE.MeshBasicMaterial;
   private reticleSoftMat: THREE.MeshBasicMaterial;
+  private reticle2: THREE.Group;
+  private reticleCursor2: THREE.Group;
+  private reticleGuide2: THREE.Mesh;
+  private reticleBase2: THREE.Mesh;
+  private reticleMat2: THREE.MeshBasicMaterial;
+  private reticleSoftMat2: THREE.MeshBasicMaterial;
   private dangerLine = new THREE.Group();
   private dangerDashesOuter: THREE.InstancedMesh;
   private dangerDashesInner: THREE.InstancedMesh;
@@ -164,6 +186,9 @@ export class Renderer {
   private aimStartColor = new THREE.Color(0x9fe8ff);
   private aimEndColor = new THREE.Color(0xff4b4b);
   private aimMeshes: THREE.Mesh[] = [];
+  private aimMeshes2: THREE.Mesh[] = [];
+  private roleP1Color = new THREE.Color(COOP_GOLD);
+  private roleP2Color = new THREE.Color(COOP_SKY);
   private wantVec = new THREE.Vector3();
   private headVec = new THREE.Vector3();
   private screenVec = new THREE.Vector3();
@@ -260,6 +285,27 @@ export class Renderer {
     this.aim.visible = false;
     this.scene.add(this.aim);
 
+    // Secondary P2 (Sky-Blue) Gust drag widget for local Co-Op.
+    this.aim2 = new THREE.Group();
+    this.aimRing2 = new THREE.Mesh(
+      new THREE.RingGeometry(0.96, 1, 48),
+      new THREE.MeshBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.45, depthTest: false }),
+    );
+    this.aimShaft2 = new THREE.Mesh(
+      new THREE.BoxGeometry(1, 0.14, 0.01),
+      new THREE.MeshBasicMaterial({ color: 0x5cc8ff, depthTest: false }),
+    );
+    this.aimHead2 = new THREE.Mesh(
+      new THREE.ConeGeometry(0.28, 0.5, 3),
+      new THREE.MeshBasicMaterial({ color: 0x5cc8ff, depthTest: false }),
+    );
+    this.aimMeshes2 = [this.aimRing2, this.aimShaft2, this.aimHead2];
+    this.aim2.add(this.aimRing2, this.aimShaft2, this.aimHead2);
+    this.aim2.renderOrder = 20;
+    this.aim2.children.forEach((c) => (c.renderOrder = 20));
+    this.aim2.visible = false;
+    this.scene.add(this.aim2);
+
     // World-space aiming reticle for Q (raise earth) and F / Space (drop boulder).
     this.reticle = new THREE.Group();
     const retMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.7, depthTest: false });
@@ -278,6 +324,24 @@ export class Renderer {
     this.reticle.traverse((o) => (o.renderOrder = 18));
     this.reticle.visible = false;
     this.scene.add(this.reticle);
+
+    // Secondary P2 (Sky-Blue) world-space reticle for Co-Op.
+    this.reticle2 = new THREE.Group();
+    const retMat2 = new THREE.MeshBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.7, depthTest: false });
+    const retSoft2 = new THREE.MeshBasicMaterial({ color: 0x5cc8ff, transparent: true, opacity: 0.35, depthTest: false });
+    this.reticleMat2 = retMat2;
+    this.reticleSoftMat2 = retSoft2;
+    this.reticleCursor2 = new THREE.Group();
+    const rRing2 = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.28, 24), retMat2);
+    const rTickH2 = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.045), retMat2);
+    const rTickV2 = new THREE.Mesh(new THREE.PlaneGeometry(0.045, 0.68), retMat2);
+    this.reticleCursor2.add(rRing2, rTickH2, rTickV2);
+    this.reticleGuide2 = new THREE.Mesh(new THREE.PlaneGeometry(0.04, 1), retSoft2);
+    this.reticleBase2 = new THREE.Mesh(new THREE.PlaneGeometry(1, 0.12), retMat2);
+    this.reticle2.add(this.reticleCursor2, this.reticleGuide2, this.reticleBase2);
+    this.reticle2.traverse((o) => (o.renderOrder = 18));
+    this.reticle2.visible = false;
+    this.scene.add(this.reticle2);
 
     // Dashed ribbon from Gary to whatever he's about to die on: a dark-rimmed vermilion
     // strip so it stays readable over water, foliage and dirt instead of a 1 px WebGL line.
@@ -371,7 +435,9 @@ export class Renderer {
       mats.forEach((m) => m.dispose());
     };
     disposeGroup(this.aim);
+    disposeGroup(this.aim2);
     disposeGroup(this.reticle);
+    disposeGroup(this.reticle2);
     this.hideContextNotice();
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
@@ -763,6 +829,8 @@ export class Renderer {
     this.highContrast = Boolean(opts.highContrast);
     this.reticleMat.opacity = this.highContrast ? 0.98 : 0.7;
     this.reticleSoftMat.opacity = this.highContrast ? 0.65 : 0.35;
+    this.reticleMat2.opacity = this.highContrast ? 0.98 : 0.7;
+    this.reticleSoftMat2.opacity = this.highContrast ? 0.65 : 0.35;
     this.dangerInnerMat.color.setHex(opts.colorblindSafe ? 0xffb52e : 0xff4747);
     setReduceFlashes(Boolean(opts.reduceFlashes));
     this.panorama.setReduceFlashes(Boolean(opts.reduceFlashes));
@@ -1073,7 +1141,9 @@ export class Renderer {
       this.sunView.setHidden(false);
       this.applyAtmosphere(dt);
       this.aim.visible = false;
+      this.aim2.visible = false;
       this.reticle.visible = false;
+      this.reticle2.visible = false;
       this.dangerLine.visible = false;
       this.renderer.render(this.scene, this.camera);
       this.recordFrame();
@@ -1346,42 +1416,119 @@ export class Renderer {
     this.sunView.update(this.camera, a, this.t, eclipse ? 'eclipse' : this.sim.level.themeOverrides?.skyFx, summit);
   }
 
+  private resolveRoleColors(p: AimPreview): { p1Hex: number; p2Hex: number; p1: THREE.Color; p2: THREE.Color } {
+    const auditorActor = this.sim.auditorShift?.auditorActor ?? null;
+    const p1Hex =
+      p.p1Color ?? (auditorActor === 1 ? AUDITOR_CRIMSON : COOP_GOLD);
+    const p2Hex =
+      p.p2Color ?? (auditorActor === 2 ? AUDITOR_CRIMSON : auditorActor === 1 ? COOP_GOLD : COOP_SKY);
+    this.roleP1Color.setHex(p1Hex);
+    this.roleP2Color.setHex(p2Hex);
+    return { p1Hex, p2Hex, p1: this.roleP1Color, p2: this.roleP2Color };
+  }
+
   private updateAim(p: AimPreview) {
-    if (!p.dragStart) {
-      this.aim.visible = false;
+    const mp = Boolean(p.coopActive || this.sim.isLocalMp);
+    const colors = mp ? this.resolveRoleColors(p) : null;
+    this.updateAimWidget(
+      this.aim, this.aimRing, this.aimShaft, this.aimHead, this.aimMeshes,
+      p.dragStart, p.dragNow, colors ? colors.p1 : null,
+    );
+    if (mp && p.p2) {
+      this.updateAimWidget(
+        this.aim2, this.aimRing2, this.aimShaft2, this.aimHead2, this.aimMeshes2,
+        p.p2.dragStart, p.p2.dragNow, colors ? colors.p2 : this.roleP2Color,
+      );
+    } else {
+      this.aim2.visible = false;
+    }
+  }
+
+  private updateAimWidget(
+    group: THREE.Group,
+    ring: THREE.Mesh,
+    shaft: THREE.Mesh,
+    head: THREE.Mesh,
+    meshes: THREE.Mesh[],
+    dragStart: { x: number; y: number } | null,
+    dragNow: { x: number; y: number },
+    fixedColor: THREE.Color | null,
+  ) {
+    if (!dragStart) {
+      group.visible = false;
       return;
     }
-    this.aim.visible = true;
-    const sx = toX(p.dragStart.x);
-    const sy = toY(p.dragStart.y);
-    const ex = toX(p.dragNow.x);
-    const ey = toY(p.dragNow.y);
-    this.aim.position.set(sx, sy, 1);
+    group.visible = true;
+    const sx = toX(dragStart.x);
+    const sy = toY(dragStart.y);
+    const ex = toX(dragNow.x);
+    const ey = toY(dragNow.y);
+    group.position.set(sx, sy, 1);
     const ringRadius = toLen(POWERS.gust.radius);
-    this.aimRing.scale.set(ringRadius, ringRadius, 1);
-    const len = Math.hypot(p.dragNow.x - p.dragStart.x, p.dragNow.y - p.dragStart.y);
+    ring.scale.set(ringRadius, ringRadius, 1);
+    const len = Math.hypot(dragNow.x - dragStart.x, dragNow.y - dragStart.y);
     const frac = gustStrength(len) / POWERS.gust.maxStrength;
-    const color = this.aimColor.copy(this.aimStartColor).lerp(this.aimEndColor, frac);
-    for (const m of this.aimMeshes) (m.material as THREE.MeshBasicMaterial).color.copy(color);
+    const color = fixedColor
+      ? this.aimColor.copy(fixedColor)
+      : this.aimColor.copy(this.aimStartColor).lerp(this.aimEndColor, frac);
+    for (const m of meshes) (m.material as THREE.MeshBasicMaterial).color.copy(color);
     const dx = ex - sx;
     const dy = ey - sy;
     const l = Math.hypot(dx, dy);
     const ang = Math.atan2(dy, dx);
-    this.aimShaft.visible = this.aimHead.visible = l > 0.1;
-    this.aimShaft.scale.x = Math.max(0.01, l);
-    this.aimShaft.position.set(dx / 2, dy / 2, 0);
-    this.aimShaft.rotation.z = ang;
-    this.aimHead.position.set(dx, dy, 0);
-    this.aimHead.rotation.z = ang - Math.PI / 2;
+    shaft.visible = head.visible = l > 0.1;
+    shaft.scale.x = Math.max(0.01, l);
+    shaft.position.set(dx / 2, dy / 2, 0);
+    shaft.rotation.z = ang;
+    head.position.set(dx, dy, 0);
+    head.rotation.z = ang - Math.PI / 2;
   }
 
   private updateReticle(p: AimPreview) {
-    if (!this.showAimReticle || p.dragStart || !p.cursorClient || !this.sim.powers.enabled) {
+    const mp = Boolean(p.coopActive || this.sim.isLocalMp);
+    if (!this.showAimReticle || !this.sim.powers.enabled) {
       this.reticle.visible = false;
+      this.reticle2.visible = false;
+      return;
+    }
+    const auditorActor = this.sim.auditorShift?.auditorActor ?? null;
+    const colors = mp ? this.resolveRoleColors(p) : null;
+    const p1Color = colors ? colors.p1Hex : 0xfff3a0;
+    const p2Color = colors ? colors.p2Hex : 0x5cc8ff;
+    this.reticleMat.color.setHex(p1Color);
+    this.reticleSoftMat.color.setHex(p1Color);
+    this.reticleMat2.color.setHex(p2Color);
+    this.reticleSoftMat2.color.setHex(p2Color);
+    this.updateReticleWidget(
+      this.reticle, this.reticleCursor, this.reticleGuide, this.reticleBase,
+      mp ? p.cursorClient : p.dragStart ? null : p.cursorClient,
+      auditorActor !== 1,
+    );
+    if (mp && p.p2?.cursorClient) {
+      this.updateReticleWidget(
+        this.reticle2, this.reticleCursor2, this.reticleGuide2, this.reticleBase2,
+        p.p2.cursorClient,
+        auditorActor !== 2,
+      );
+    } else {
+      this.reticle2.visible = false;
+    }
+  }
+
+  private updateReticleWidget(
+    group: THREE.Group,
+    cursor: THREE.Group,
+    guide: THREE.Mesh,
+    base: THREE.Mesh,
+    cursorClient: { x: number; y: number } | null,
+    allowGroundColumn = true,
+  ) {
+    if (!cursorClient) {
+      group.visible = false;
       return;
     }
     this.camera.updateMatrixWorld();
-    const w = this.screenToWorld(p.cursorClient.x, p.cursorClient.y);
+    const w = this.screenToWorld(cursorClient.x, cursorClient.y);
     const groundY = this.sim.terrain.heightAt(w.x);
     const cfg = POWERS.earth;
     const pillarH = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, groundY - w.y));
@@ -1390,20 +1537,20 @@ export class Renderer {
     const gy = toY(groundY);
     const topY = gy + toLen(pillarH);
 
-    this.reticle.visible = true;
-    this.reticleCursor.scale.setScalar(this.highContrast ? 1.4 : 1);
-    this.reticleGuide.scale.x = this.highContrast ? 2.2 : 1;
-    this.reticleBase.scale.y = this.highContrast ? 1.8 : 1;
-    this.reticleCursor.position.set(wx, wy, 1.1);
-    const hasGroundColumn = hasGroundColumnPower(this.sim.loadout);
-    this.reticleBase.visible = hasGroundColumn;
-    this.reticleGuide.visible = hasGroundColumn;
+    group.visible = true;
+    cursor.scale.setScalar(this.highContrast ? 1.4 : 1);
+    guide.scale.x = this.highContrast ? 2.2 : 1;
+    base.scale.y = this.highContrast ? 1.8 : 1;
+    cursor.position.set(wx, wy, 1.1);
+    const hasGroundColumn = allowGroundColumn && hasGroundColumnPower(this.sim.loadout);
+    base.visible = hasGroundColumn;
+    guide.visible = hasGroundColumn;
     if (hasGroundColumn) {
-      this.reticleBase.position.set(wx, gy + 0.08, 1.1);
-      this.reticleBase.scale.x = toLen(cfg.width);
+      base.position.set(wx, gy + 0.08, 1.1);
+      base.scale.x = toLen(cfg.width);
       const span = Math.max(0.1, topY - gy);
-      this.reticleGuide.scale.y = span;
-      this.reticleGuide.position.set(wx, gy + span / 2, 1.05);
+      guide.scale.y = span;
+      guide.position.set(wx, gy + span / 2, 1.05);
     }
   }
 

@@ -74,6 +74,8 @@ export const SECTION_TITLES: Record<string, string> = {
   SYNERGY: 'Synergy rewards',
   WORLD_RULES: 'World rules',
   REVIEW: 'Performance review',
+  COOP: 'Committee of Gods (Co-Op)',
+  AUDITOR_SHIFT: "The Auditor's Shift (1v1 PvP)",
 };
 
 /** Parse stored tuning defensively: storage may hold null, primitives, arrays or malformed JSON. */

@@ -13,6 +13,7 @@ import { selectJanetComment } from '../sim/story-state';
 import type { AffordableItemSummary, LockerFocusTarget } from './campaign-cta';
 import { rankBadge, rankMeter } from './title-art';
 import { type HrRankDef, type NextRankProgress, caseNumberForLevel } from '../sim/progression';
+import type { AuditorRoundResult } from '../sim/auditor-shift';
 import type { Sim } from '../sim/sim';
 import { activeChallenges } from './challenges';
 import { clearSprintGhosts } from './sprint-ghost';
@@ -41,6 +42,7 @@ import {
   value,
 } from './run-summary/helpers';
 import { renderRewardsSummary } from './run-summary/rewards-summary';
+import { auditorShiftChangeHtml, auditorVerdictHtml, coopBlameReportHtml } from './run-summary/coop-report';
 import {
   renderSprintLeaderboardBar,
   showSprint as renderSprintView,
@@ -94,6 +96,7 @@ export class RunSummary {
   private sprintLeaderboardBar: HTMLElement | null = null;
   private currentSummaryLevelId: string | null = null;
   private currentSprintOfficial = false;
+  private currentCoop = false;
 
   constructor(private root: HTMLElement, private hooks: RunSummaryHooks = {
     onEquipSkin: () => false,
@@ -145,6 +148,7 @@ export class RunSummary {
     promotions?: readonly PromotionEvent[],
     meta?: RunCompletionMeta,
   ) {
+    if (this.currentCoop) return;
     this.latestUnlocks = [...ids];
     if (stipend !== undefined) this.latestStipend = stipend;
     if (promotions !== undefined) this.latestPromotions = [...promotions];
@@ -222,7 +226,8 @@ export class RunSummary {
 
   // Copy the winning frame before WebGL clears its drawing buffer.
   capture(source: HTMLCanvasElement, head: { x: number; y: number }, firstClearId?: string) {
-    const photo = this.root.querySelector('canvas')!;
+    const photo = this.root.querySelector('canvas');
+    if (!photo) return;
     if (photo.parentElement) {
       this.root.classList.remove('skip-reveal');
       const save = document.createElement('button');
@@ -238,7 +243,7 @@ export class RunSummary {
         link.click();
       };
       photo.parentElement.appendChild(save);
-      this.renderShift();
+      if (!this.currentCoop) this.renderShift();
     }
     const ctx = photo.getContext('2d');
     const rect = source.getBoundingClientRect();
@@ -288,10 +293,42 @@ export class RunSummary {
     }
   }
 
-  show(sim: Sim, recordEligible: boolean) {
+  /** Render the Round 1 -> Round 2 "SHIFT CHANGE" handoff without touching solo records. */
+  showAuditorIntermission(sim: Sim, round1: AuditorRoundResult) {
+    this.currentCoop = true;
     this.currentSummaryLevelId = sim.level.id;
     this.currentSprintOfficial = false;
     this.clearSprintLeaderboardBar();
+    this.sprintLeaderboardState = null;
+    this.pages?.replaceChildren();
+    this.root.innerHTML = auditorShiftChangeHtml(sim, round1);
+    this.root.dataset.page = 'summit';
+  }
+
+  /** Render the final 2-column Heaven HR Audit Verdict without touching solo records. */
+  showAuditorVerdict(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult) {
+    this.currentCoop = true;
+    this.currentSummaryLevelId = sim.level.id;
+    this.currentSprintOfficial = false;
+    this.clearSprintLeaderboardBar();
+    this.sprintLeaderboardState = null;
+    this.pages?.replaceChildren();
+    this.root.innerHTML = auditorVerdictHtml(sim, round1, round2);
+    this.root.dataset.page = 'summit';
+  }
+
+  show(sim: Sim, recordEligible: boolean) {
+    this.currentCoop = Boolean(sim.coop || sim.auditorShift);
+    this.currentSummaryLevelId = sim.level.id;
+    this.currentSprintOfficial = false;
+    this.clearSprintLeaderboardBar();
+    if (this.currentCoop) {
+      this.sprintLeaderboardState = null;
+      this.pages?.replaceChildren();
+      this.root.innerHTML = coopBlameReportHtml(sim);
+      this.root.dataset.page = 'summit';
+      return;
+    }
     if (sim.mode === 'sprint') {
       this.showSprint(sim, recordEligible);
       if (this.currentSprintOfficial && this.sprintLeaderboardState?.levelId === sim.level.id) {
@@ -443,6 +480,7 @@ export class RunSummary {
   }
 
   private renderLatestUnlocks() {
+    if (this.currentCoop) return;
     this.renderRewards();
     this.refreshPages();
   }
