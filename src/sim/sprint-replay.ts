@@ -5,6 +5,7 @@ import { SPRINT_REPLAY_MAX_INPUTS } from './config';
 import { buildLevel, getLevel, type LevelDef } from './level';
 import { normalizeLoadout, type PowerKind } from './powers';
 import { Sim } from './sim';
+import type { WorldAction } from './world-rules';
 
 export const SPRINT_REPLAY_VERSION = 1;
 
@@ -14,7 +15,8 @@ export type SprintReplayAction =
 
 export type SprintReplayInput =
   | { tick: number; kind: 'gust'; x: number; y: number; dx: number; dy: number }
-  | { tick: number; kind: 'earth' | 'boulder' | 'nimbus' | 'tether' | 'chrono'; x: number; y: number };
+  | { tick: number; kind: 'earth' | 'boulder' | 'nimbus' | 'tether' | 'chrono'; x: number; y: number }
+  | { tick: number; kind: 'worldAction'; action: WorldAction };
 
 export interface SprintReplayPayload {
   version: typeof SPRINT_REPLAY_VERSION;
@@ -56,11 +58,24 @@ function validateLoadout(raw: unknown): raw is PowerKind[] {
   return normalized.length === raw.length && normalized.every((kind, index) => kind === raw[index]);
 }
 
+function validateWorldAction(raw: unknown): raw is WorldAction {
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const action = raw as Record<string, unknown>;
+  if (action.type !== 'toggleTide') return false;
+  return Object.keys(action).every((key) => key === 'type');
+}
+
 function validateInput(raw: unknown, maxTick: number): raw is SprintReplayInput {
-  if (!raw || typeof raw !== 'object') return false;
-  const input = raw as Partial<SprintReplayInput> & Record<string, unknown>;
+  if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return false;
+  const input = raw as Record<string, unknown>;
   if (!Number.isInteger(input.tick) || (input.tick as number) < 0 || (input.tick as number) > maxTick) {
     return false;
+  }
+  if (input.kind === 'worldAction') {
+    if (!Object.keys(input).every((key) => key === 'tick' || key === 'kind' || key === 'action')) {
+      return false;
+    }
+    return validateWorldAction(input.action);
   }
   if (!validInputNumber(input.x) || !validInputNumber(input.y)) return false;
   if (input.kind === 'gust') {
@@ -109,6 +124,9 @@ function applyReplayInput(sim: Sim, input: SprintReplayInput): void {
       break;
     case 'chrono':
       sim.powers.summonChrono(input.x, input.y);
+      break;
+    case 'worldAction':
+      sim.dispatchWorldAction(input.action);
       break;
   }
 }

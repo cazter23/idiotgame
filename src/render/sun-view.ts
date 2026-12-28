@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Atmosphere } from './atmosphere';
+import type { SummitTargetKind } from '../sim/campaigns';
 import type { CustomSkyFx } from '../sim/custom-theme-contract';
 import type { SunBoopStyle } from '../sim/sim';
 
@@ -178,6 +179,7 @@ export class SunView {
   private discGeo: THREE.CircleGeometry;
   private quality: 'low' | 'medium' | 'high' = 'high';
   private reducedMotion = false;
+  private targetKind: SummitTargetKind = 'sun';
   private summitMode = false;
   private boopDone = false;
   private boopActive = false;
@@ -330,6 +332,12 @@ export class SunView {
 
   setReducedMotion(reducedMotion: boolean) {
     this.reducedMotion = reducedMotion;
+  }
+
+  /** Typed hook for campaign summit targets (e.g. the future Night Shift Moon). Sun art stays unchanged today. */
+  setTargetKind(kind: SummitTargetKind): void {
+    if (this.targetKind === kind) return;
+    this.targetKind = kind;
   }
 
   /** Toggle the playful summit invitation glow and expressive sun face while Gary is in the victory lap. */

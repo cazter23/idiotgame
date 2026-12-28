@@ -1,3 +1,10 @@
+import { DEFAULT_CAMPAIGN_ID, type CampaignId } from '../sim/campaigns';
+
+export interface ExpeditionMapDef {
+  readonly camps: Record<string, [number, number]>;
+  readonly svg: () => string;
+}
+
 // Coordinates are shared by the ink trail and the accessible HTML trail markers.
 export const camps: Record<string, [number, number]> = {
   tutorial: [149, 471], 'mt-blunder': [344, 333], 'mt-wipeout': [164, 170],
@@ -115,4 +122,12 @@ export function expeditionMap() {
     <g transform="translate(455 543) rotate(-7)"><path fill="#ad6234" d="M-34 0H34L18 16H-18Z"/>
       <path d="M0-43V0M-2-41-26-6H-2Z" fill="#fff6df"/><path d="M5-30 25-6H5Z" fill="#ff6040"/></g>
   </svg>`;
+}
+
+const EXPEDITION_MAPS: Readonly<Record<CampaignId, ExpeditionMapDef>> = {
+  [DEFAULT_CAMPAIGN_ID]: { camps, svg: expeditionMap },
+};
+
+export function getExpeditionMap(campaignId: CampaignId = DEFAULT_CAMPAIGN_ID): ExpeditionMapDef {
+  return EXPEDITION_MAPS[campaignId] ?? EXPEDITION_MAPS[DEFAULT_CAMPAIGN_ID];
 }

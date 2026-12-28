@@ -1,4 +1,5 @@
 import Matter from 'matter-js';
+import type { CampaignId } from './campaigns';
 import { ENERGY, POWERS, SHRINES, SYNERGY, TICK_MS } from './config';
 import type { Clock } from './gary';
 import type { SprintReplayAction } from './sprint-replay';
@@ -113,15 +114,64 @@ export const ALL_SPOT_POWERS: readonly SpotPowerKind[] = ['earth', 'boulder', 'n
 /** Single source of truth for every power in the game (Gust + all Spot powers). */
 export const ALL_POWERS: readonly PowerKind[] = ['gust', ...ALL_SPOT_POWERS];
 
-/** Exhaustive world-space reticle mode per power (consumed by both renderer and UI). */
-export const POWER_RETICLE_MODE: Record<PowerKind, PowerReticleMode> = {
-  gust: 'none',
-  earth: 'ground-column',
-  boulder: 'sky-drop',
-  nimbus: 'free-spot',
-  tether: 'free-spot',
-  chrono: 'free-spot',
+/** Everything shared by sim, renderer and UI about a single power. */
+export interface PowerDef {
+  readonly kind: PowerKind;
+  readonly displayName: string;
+  readonly gesture: 'drag' | 'spot';
+  readonly reticleMode: PowerReticleMode;
+  /** Expansion campaign gate; omit for base/universal powers. */
+  readonly campaignId?: CampaignId;
+  readonly unlock?: { readonly requiredClearLevelId: string; readonly debutLevelId: string };
+}
+
+/** Single source of truth for power display names, gestures, reticles, and progression unlocks. */
+export const POWER_DEFS: Readonly<Record<PowerKind, PowerDef>> = {
+  gust: {
+    kind: 'gust',
+    displayName: 'Gust of Wind',
+    gesture: 'drag',
+    reticleMode: 'none',
+  },
+  earth: {
+    kind: 'earth',
+    displayName: 'Raise Earth',
+    gesture: 'spot',
+    reticleMode: 'ground-column',
+  },
+  boulder: {
+    kind: 'boulder',
+    displayName: 'Sky Boulder',
+    gesture: 'spot',
+    reticleMode: 'sky-drop',
+  },
+  nimbus: {
+    kind: 'nimbus',
+    displayName: 'Nimbus Cloud',
+    gesture: 'spot',
+    reticleMode: 'free-spot',
+    unlock: { requiredClearLevelId: 'mt-blunder', debutLevelId: 'mt-wipeout' },
+  },
+  tether: {
+    kind: 'tether',
+    displayName: 'Halo Tether',
+    gesture: 'spot',
+    reticleMode: 'free-spot',
+    unlock: { requiredClearLevelId: 'mt-wipeout', debutLevelId: 'mt-sizzle' },
+  },
+  chrono: {
+    kind: 'chrono',
+    displayName: 'Chrono Bubble',
+    gesture: 'spot',
+    reticleMode: 'free-spot',
+    unlock: { requiredClearLevelId: 'mt-sizzle', debutLevelId: 'mt-mirage' },
+  },
 };
+
+/** Exhaustive world-space reticle mode per power (consumed by both renderer and UI). */
+export const POWER_RETICLE_MODE: Record<PowerKind, PowerReticleMode> = Object.fromEntries(
+  ALL_POWERS.map((kind) => [kind, POWER_DEFS[kind].reticleMode]),
+) as Record<PowerKind, PowerReticleMode>;
 
 /** True when any power in the loadout uses a ground-column footprint & height guide reticle. */
 export function hasGroundColumnPower(loadout: readonly PowerKind[]): boolean {

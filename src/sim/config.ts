@@ -1652,5 +1652,17 @@ export const AUDACITY = {
   finaleMaxClimaxMs: 13500,
 };
 
+/** Composable world-rule tuning for future shifts (e.g. the Night Shift gravity tide). */
+export const WORLD_RULES = {
+  gravityTide: {
+    /** Gravity multiplier while the heavy tide is active. [1, 2.5] */
+    heavyScale: 1.45,
+    /** Gravity multiplier while the floaty tide is active. [0.1, 1] */
+    floatyScale: 0.42,
+    /** Cooldown in milliseconds before the gravity tide can be toggled again. [0, 5000] */
+    cooldownMs: 900,
+  },
+};
+
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, REVIEW };
+export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, WORLD_RULES, REVIEW };

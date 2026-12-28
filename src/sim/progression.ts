@@ -1,9 +1,11 @@
+import { CAMPAIGNS, DAY_SHIFT_CAMPAIGN, type CampaignDef } from './campaigns';
 import type { SprintMedalTier, SprintRecordsSnapshot } from './citations';
 import { LEVELS, getLevel } from './level';
 import {
   ALL_POWERS,
   ALL_SPOT_POWERS,
   DEFAULT_LOADOUT,
+  POWER_DEFS,
   normalizeLoadout,
   type PowerKind,
   type SpotPowerKind,
@@ -69,22 +71,18 @@ export interface NextRankProgress {
   readonly citationTarget?: number;
 }
 
-/** Sequential campaign Case File order aligned with LEVELS. */
-export const CAMPAIGN_ORDER: readonly string[] = [
-  'tutorial',
-  'mt-blunder',
-  'mt-wipeout',
-  'mt-sizzle',
-  'mt-mirage',
-  'mt-audacity',
-];
+/** Sequential Day Shift campaign Case File order derived from the campaign registry. */
+export const CAMPAIGN_ORDER: readonly string[] = DAY_SHIFT_CAMPAIGN.levelIds;
 
-/** Spot powers locked behind campaign milestones (starter kit gust/earth/boulder are always unlocked). */
-export const POWER_UNLOCK_BY_LEVEL: Partial<Record<SpotPowerKind, PowerUnlockDef>> = {
-  nimbus: { requiredClearLevelId: 'mt-blunder', debutLevelId: 'mt-wipeout' },
-  tether: { requiredClearLevelId: 'mt-wipeout', debutLevelId: 'mt-sizzle' },
-  chrono: { requiredClearLevelId: 'mt-sizzle', debutLevelId: 'mt-mirage' },
-};
+/** Spot powers locked behind campaign milestones (derived from the sim power registry). */
+export const POWER_UNLOCK_BY_LEVEL: Partial<Record<SpotPowerKind, PowerUnlockDef>> = Object.fromEntries(
+  ALL_SPOT_POWERS.flatMap((kind) => {
+    const unlock = POWER_DEFS[kind].unlock;
+    return unlock
+      ? [[kind, { requiredClearLevelId: unlock.requiredClearLevelId, debutLevelId: unlock.debutLevelId }]]
+      : [];
+  }),
+) as Partial<Record<SpotPowerKind, PowerUnlockDef>>;
 
 /** Strictly sequential 10-rank Heaven HR Career Ladder (R0 → R9). */
 export const HR_RANKS: readonly HrRankDef[] = [
@@ -241,29 +239,60 @@ function levelDisplayName(levelId: string): string {
   return getLevel(levelId)?.name ?? levelId;
 }
 
-/** Human-readable Heaven HR case code number for a campaign mountain (e.g. "Case #002"). */
-export function caseNumberForLevel(levelId: string): string | null {
-  const idx = CAMPAIGN_ORDER.indexOf(levelId);
-  if (idx < 0) return null;
-  return `Case #${String(idx + 1).padStart(3, '0')}`;
+interface CampaignLevelPosition {
+  readonly campaign: CampaignDef;
+  readonly index: number;
 }
 
-export function isLevelUnlocked(state: Readonly<ProgressionState>, levelId: string): boolean {
+function campaignPositionForLevel(
+  levelId: string,
+  campaigns: readonly CampaignDef[],
+): CampaignLevelPosition | null {
+  for (const campaign of campaigns) {
+    const index = campaign.levelIds.indexOf(levelId);
+    if (index >= 0) return { campaign, index };
+  }
+  return null;
+}
+
+/** Human-readable Heaven HR case code number for a campaign mountain (e.g. "Case #002"). */
+export function caseNumberForLevel(levelId: string, campaigns: readonly CampaignDef[] = CAMPAIGNS): string | null {
+  const position = campaignPositionForLevel(levelId, campaigns);
+  if (!position) return null;
+  return `${position.campaign.casePrefix} #${String(position.index + 1).padStart(3, '0')}`;
+}
+
+export function isLevelUnlocked(
+  state: Readonly<ProgressionState>,
+  levelId: string,
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): boolean {
   if (state.progressionUnlockedAll) return true;
-  const idx = CAMPAIGN_ORDER.indexOf(levelId);
-  if (idx <= 0) return true;
-  const required = CAMPAIGN_ORDER[idx - 1];
+  const position = campaignPositionForLevel(levelId, campaigns);
+  if (!position) return true;
+  if (position.index === 0) {
+    const gate = position.campaign.unlockRequirement;
+    return gate ? state.campaignClears.includes(gate.requiredClearLevelId) : true;
+  }
+  const required = position.campaign.levelIds[position.index - 1];
   return state.campaignClears.includes(required);
 }
 
-export function getUnlockedLevelIds(state: Readonly<ProgressionState>): string[] {
-  const ids = LEVELS.map((level) => level.id);
-  return ids.filter((id) => isLevelUnlocked(state, id));
+export function getUnlockedLevelIds(
+  state: Readonly<ProgressionState>,
+  levelIds: readonly string[] = LEVELS.map((level) => level.id),
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): string[] {
+  return levelIds.filter((id) => isLevelUnlocked(state, id, campaigns));
 }
 
-export function getHighestUnlockedLevelId(state: Readonly<ProgressionState>): string {
-  const unlocked = getUnlockedLevelIds(state);
-  return unlocked[unlocked.length - 1] ?? CAMPAIGN_ORDER[0];
+export function getHighestUnlockedLevelId(
+  state: Readonly<ProgressionState>,
+  levelIds: readonly string[] = LEVELS.map((level) => level.id),
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): string {
+  const unlocked = getUnlockedLevelIds(state, levelIds, campaigns);
+  return unlocked[unlocked.length - 1] ?? levelIds[0] ?? CAMPAIGN_ORDER[0];
 }
 
 export function isPowerUnlocked(state: Readonly<ProgressionState>, power: PowerKind): boolean {
@@ -346,7 +375,7 @@ function isRankRequirementMet(
 export function computeCareerRank(
   state: Readonly<ProgressionState>,
   sprintRecords: SprintRecordsSnapshot = {},
-  allLevelIds: readonly string[] = LEVELS.map((level) => level.id),
+  allLevelIds: readonly string[] = DAY_SHIFT_CAMPAIGN.levelIds,
 ): HrRankDef {
   if (state.progressionUnlockedAll) {
     return HR_RANKS[HR_RANKS.length - 1];
@@ -365,7 +394,7 @@ export const getCareerRank = computeCareerRank;
 export function getNextRankProgress(
   state: Readonly<ProgressionState>,
   sprintRecords: SprintRecordsSnapshot = {},
-  allLevelIds: readonly string[] = LEVELS.map((level) => level.id),
+  allLevelIds: readonly string[] = DAY_SHIFT_CAMPAIGN.levelIds,
 ): NextRankProgress | null {
   const current = computeCareerRank(state, sprintRecords, allLevelIds);
   const nextRank = HR_RANKS[current.rank + 1];
@@ -415,37 +444,49 @@ export function getNextRankProgress(
   };
 }
 
-export function levelUnlockRequirement(levelId: string): string | null {
-  const idx = CAMPAIGN_ORDER.indexOf(levelId);
-  if (idx <= 0) return null;
-  const reqId = CAMPAIGN_ORDER[idx - 1];
-  const caseCode = caseNumberForLevel(reqId);
+function unlockRequirementLevelId(levelId: string, campaigns: readonly CampaignDef[]): string | null {
+  const position = campaignPositionForLevel(levelId, campaigns);
+  if (!position) return null;
+  if (position.index === 0) {
+    return position.campaign.unlockRequirement?.requiredClearLevelId ?? null;
+  }
+  return position.campaign.levelIds[position.index - 1];
+}
+
+export function levelUnlockRequirement(
+  levelId: string,
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): string | null {
+  const reqId = unlockRequirementLevelId(levelId, campaigns);
+  if (!reqId) return null;
+  const caseCode = caseNumberForLevel(reqId, campaigns);
   const name = levelDisplayName(reqId);
   return caseCode ? `Clear ${caseCode} (${name})` : `Clear ${name}`;
 }
 
-export function levelLockStampText(levelId: string): string | null {
-  const idx = CAMPAIGN_ORDER.indexOf(levelId);
-  if (idx <= 0) return null;
-  const reqId = CAMPAIGN_ORDER[idx - 1];
-  const caseCode = caseNumberForLevel(reqId);
+export function levelLockStampText(
+  levelId: string,
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): string | null {
+  const reqId = unlockRequirementLevelId(levelId, campaigns);
+  if (!reqId) return null;
+  const caseCode = caseNumberForLevel(reqId, campaigns);
   return caseCode ? `SEALED · CLEAR ${caseCode.toUpperCase()}` : 'SEALED';
 }
 
-export function levelLockButtonLabel(levelId: string): string | null {
-  const idx = CAMPAIGN_ORDER.indexOf(levelId);
-  if (idx <= 0) return null;
-  const reqId = CAMPAIGN_ORDER[idx - 1];
+export function levelLockButtonLabel(
+  levelId: string,
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): string | null {
+  const reqId = unlockRequirementLevelId(levelId, campaigns);
+  if (!reqId) return null;
   return `Locked · Clear ${levelDisplayName(reqId)}`;
 }
 
-const POWER_DISPLAY_NAMES: Record<SpotPowerKind, string> = {
-  earth: 'Raise Earth',
-  boulder: 'Sky Boulder',
-  nimbus: 'Nimbus Cloud',
-  tether: 'Halo Tether',
-  chrono: 'Chrono Bubble',
-};
+/** Display names derived from the single sim power registry. */
+export const POWER_DISPLAY_NAMES: Record<SpotPowerKind, string> = Object.fromEntries(
+  ALL_SPOT_POWERS.map((kind) => [kind, POWER_DEFS[kind].displayName]),
+) as Record<SpotPowerKind, string>;
 
 export function powerUnlockRequirement(power: PowerKind): string | null {
   if (power === 'gust') return null;

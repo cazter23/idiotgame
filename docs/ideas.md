@@ -15,41 +15,35 @@ Saved notes for upcoming progression, powers, mountains, and modes.
 
 ---
 
-## 1. Online Leaderboards & Verified Replays (Post-Site Launch)
-- Hold off until the personal site is live and mountain physics/tuning stabilize so boards aren't constantly invalidated by balance tweaks.
-- **Server-side replay verification:** Because `src/sim/**` is pure deterministic TypeScript with zero DOM/Three.js dependencies and Official Sunset Sprint uses fixed canonical seeds, clients can submit a tiny input log (`{ levelId, boardVersion, loadout, handle, inputs[] }`, `< 2 KB` JSON) to a lightweight serverless endpoint (e.g. Cloudflare Worker + D1 or Supabase).
-- The server re-simulates the run headless in ~20 ms to verify Gary reached the sun in the exact reported time — giving near-bulletproof anti-cheat *and* storing replay data that can later power downloadable top-run Ghosts.
-- **Keep UX frictionless:** No accounts/login — arcade handles (3–12 chars or auto-generated Heaven HR callsign like `JR-GOD #409`), rate limiting, profanity filter, and a `boardVersion` key so major physics/level patches start clean seasons.
+## 1. Online Leaderboards & Verified Replays (Host-Ready, Waiting on Site Launch)
+- **Wired in-game (`v1.0+`):** Pure deterministic `SprintReplayPayload` + headless `verifySprintReplay()`, dual-mode `LocalSprintLeaderboardService` / `HttpSprintLeaderboardService` sharing `src/community/host-bridge.ts`, `docs/community-api.md` + `docs/cloudflare-d1-schema.sql`, and the Heaven HR Timeclock Leaderboard UI.
+- **Next step once the Cloudflare Pages site is live:** Deploy the Worker + D1 endpoints (`GET /sprints/:levelId/leaderboard`, `POST /sprints/:levelId/submit`), run `verifySprintReplay()` server-side (~20 ms headless), and optionally serve downloadable top-run Ghosts.
 
 ---
 
-## 2. Level Creator ("Heaven HR Field Architect" — Post-v1.0)
-- **Why it fits the architecture so cleanly:** Every mountain in `src/sim/level.ts` is already a pure, serializable `LevelDef` (terrain control points, biome/visual theme, hazard placement lists, trail signs, default loadout, and Sunset Sprint seed/splits/medal targets), and the entire 3D world + terrain + hazards + audio builds procedurally from that definition.
-- **Core editor loop:**
-  - **Terrain sculpting:** Drag/add/delete control points along the mountain profile with live slope readability, automatic ground/pond/chasm/lava-pit cutouts, and visual theme picker (`Sunny`, `Autumn Storm`, `Glacier Aurora`, `Volcanic Jungle`, etc.).
-  - **Hazard & set-piece palette:** Drop in any of the game's hazards (Bears, Goats, Beehives, Ponds, Chasms, Boulder/Snowball zones, Storms, Ice/Wind zones, Geysers, Chompers, Lava Pits/Vents, Crumble Bridges) plus custom Trail Signs and Sprint Split gates.
-  - **Instant Playtest (`Ctrl+Enter` / Play button):** Zero-reload switch between editing and dropping Gary right at the cursor or Base Camp to test Gust/Nimbus/Tether chains on the spot.
-  - **Optional kit / rule rules:** Set recommended or locked power loadouts (e.g., Nimbus + Tether Kaizo courses!) and custom Sunset Sprint medal targets.
-- **Sharing & "Clear Check":**
-  - **Mario Maker-style verification:** Require the creator to beat their own mountain once (non-tainted) before stamping it `"HR CERTIFIED"` and generating a share code (plus their winning time can auto-seed the Gold/Deity target!).
-  - **Zero-backend sharing first:** Compress the custom `LevelDef` JSON into a compact copy-paste code or shareable URL (`?custom=...`) so players can immediately send chaotic Gary gauntlets to friends — then optionally plug into a lightweight community browser / custom leaderboards alongside Idea #1.
+## 2. Level Creator ("Heaven HR Field Architect" — Shipped, Ongoing Polish)
+- **Shipped:** Full 2.5D terrain sculptor, 41+ placeable hazards/structures/zones/props/checkpoints/trigger pads, freeform 6-color palette + non-campaign materials/sky FX/weathers/backdrops, 8 Mood Presets + Randomize Look, Built-in & Custom Prefabs, Course Rules (gravity, speed, Faith, wind, Iron Gary, allowed powers), custom story brief/epilogue/Gary quotes, instant playtest, clear-check verification, and compact `KGA2_` share codes + Community Browser.
+- **Next customization upgrades:** Multi-target Trigger Wiring (1 pad → many targets, delay/invert/toggle modes, trigger zones), more generous limits (`maxItems` / `maxNodes`), custom Sky/Surface/Gravity zones (including the Night Shift Gravity Tide toggle once wired), visual "Simple vs. Advanced" inspector modes so power-users can go wild without overwhelming newcomers.
 
 ---
 
-## 3. Sequel Expansion Pack ("The Night Shift" — Way Later)
-- **Hook:** Picks up straight after **Mt. Audacity**'s ending — the Nervous Sun is on mandatory stress leave, the Crescent Moon rises sweating bullets, and Gary spots it (`"ooh shiny moon!!"` / `"NEXT MOUNTAIN??"`). Heaven HR reassigns you to the graveyard shift.
-- **New gameplay mechanics:**
-  - **Variable gravity zones:** Earth-normal (launchpad) → floaty low-G (`0.3×` g lunar arcs) → zero-G orbital pockets → heavy pull.
-  - **Comic oxygen meter:** In vacuum sections Gary keeps lifting his colander space-helmet to sniff shiny things; Gust air bubbles/tanks or bounce him into breathable domes before he turns blue.
-  - **Orbital pull & slingshots:** Big rocks, satellites, and mini-moons exert radial gravity for pinball-style Gust/Tether slingshots.
-  - **Shadow & eclipse play:** Lit ground is safe/warm; shadows are icy, dark, and hide sleepy nocturnal hazards.
-- **Potential new god powers:**
-  - **Tractor Beam / Magnet:** Crisp arc tug on loose junk, satellites, O₂ tanks, or Gary (safer control in zero-G).
-  - **Mini-Sun Lamp (Flare):** Warm decoy star that distracts Gary, melts shadow ice, lights dark craters, and spooks nocturnal critters.
-- **Rough 5-stage lineup:**
-  1. **Cape Blunder** (twilight cardboard-and-duct-tape launchpad)
-  2. **Mare of Mistakes** (dusty low-G crater flats & runaway rovers)
-  3. **Junkyard Orbit** (zero-G satellite graveyard & slingshots)
-  4. **The Dark Side** (eclipse canyon, frost cracks & shadow-yaks)
-  5. **Cheese-Core Summit** (giant nervous Crescent Moon boss finale; booping it flips up a tiny sweating **Mars** → `"ooh red ball!!"`)
-- **Tone & audio:** Indigo/silver/chalk palette, retro 1960s space-lounge Lyria soundtrack (theremin, surf-synth, celesta, upright bass), new shrines (*Lord Crater*, *Saint Rover*, *Mr. Orbital Whoosh*), and subtle helmet-radio echo on Gary's Rabbid voice in vacuum sections.
+## 3. Expansion Pack ("Night Shift" — Groundwork In Progress)
+- **Core Premise:** Gary touched the sun, became a minor celebrity in Heaven, and promptly looked up at night and spotted *"the sun's cooler cousin."* Heaven HR reassigns you to the **Night Shift** under a sleepy crescent-moon middle manager. Keep Gary alive as he climbs from Earth all the way to the Moon (wearing a goldfish-bowl space helmet with an actual competent goldfish inside) to bite/plant a `"GARY"` flag on it.
+- **Defining Gameplay Shift — Player-Controlled Gravity Tide (`Heavy ↔ Floaty`):**
+  - One dedicated toggle (`Space` / HUD Moon lever, ~0.9 s cooldown) flips global gravity between **Heavy (~1.45×)** and **Floaty (~0.42×)** relative to the level's base gravity.
+  - Both poles are active plays: **Floaty** launches Gary over chasms, slows falls, and lifts debris/bears; **Heavy** slams Gary straight down out of danger, pins rolling/floating hazards, and supercharges boulders, seesaws, and crumbling bridges.
+  - Scales naturally from Earth (`1.45× / 0.42×`) to Moon surface (`lighter base × pole`), and individual boss/finale hazards can temporarily override the tide for setpieces.
+  - Recorded deterministically in Sunset Sprint replays so Night Shift Sprints are fully verifiable.
+- **New Expansion Powers:** Introduce brand-new god powers tuned around variable gravity & space (e.g., **Tractor/Magnet**, **Mini-Sun Decoy Flare**, or **Meteor**), plugging into the unified `POWER_DEFS` registry.
+- **Planned Earth-to-Space 6-Stage Arc (subject to tuning):**
+  1. **Moonlit Marsh** (Earth, night) — teaches the Gravity Tide toggle; Gary dives at the moon's reflection in a lake.
+  2. **Cape Blunderal** (Earth launchpad) — gantry climb, fuel spills, crawler treads; Gary straps himself to a giant firework at the summit.
+  3. **The Beanstalk** (space elevator ribbon) — still standard terrain walking so zero movement-system rewrite; gravity thins as you climb past drifting satellites.
+  4. **Orbital Junkyard** (debris belt on rails) — floating decks & dead satellites; Gary tries to hug a solar panel.
+  5. **Sea of Tranquility** (Moon surface) — low-G craters, runaway rovers, cheese geysers, giant moon-hops.
+  6. **The Dark Side** (Mt. Audacity-scale finale) — the Moon is asleep and you must not wake it; finale boop plants the `"GARY"` flag and the Moon files an HR complaint.
+- **Groundwork Wiring (Track 2 — In Progress, Zero Visible UI Changes Yet):**
+  - `src/sim/campaigns.ts` — multi-campaign registry (`day-shift`, future `night-shift`), campaign-scoped progression/unlocks/case numbers, and campaign-keyed expedition maps.
+  - `src/sim/world-rules.ts` — composable `WorldRule` system (`createGravityTideRule`, temporary overrides, `WorldAction` dispatch + `worldRuleChanged` event + Sprint replay recording) and `SummitTargetKind` (`'sun' | 'moon'`).
+  - Unified `POWER_DEFS` registry in `src/sim/powers.ts` feeding `progression.ts` and `ui/power-meta.ts`.
+  - Extensibility invariant tests in `tests/extensibility.test.ts`.

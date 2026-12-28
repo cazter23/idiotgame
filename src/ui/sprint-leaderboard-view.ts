@@ -10,7 +10,8 @@ import type {
   SprintLeaderboardBoard,
   SprintLeaderboardEntry,
 } from '../community/sprint-leaderboard-types';
-import { LEVELS, getLevel, type MountainPosterTheme } from '../sim/level';
+import { DEFAULT_CAMPAIGN_ID, type CampaignId } from '../sim/campaigns';
+import { getLevel, levelsForCampaign, type MountainPosterTheme } from '../sim/level';
 import { ALL_POWERS, type PowerKind } from '../sim/powers';
 import { caseNumberForLevel } from '../sim/progression';
 import { getPowerMeta } from './power-meta';
@@ -99,7 +100,8 @@ export class SprintLeaderboardView {
   private readonly sweepPips: HTMLElement;
   private readonly sweepTotal: HTMLElement;
 
-  private selectedLevelId: string = LEVELS[0]?.id ?? 'tutorial';
+  private activeCampaignId: CampaignId = DEFAULT_CAMPAIGN_ID;
+  private selectedLevelId: string = levelsForCampaign(DEFAULT_CAMPAIGN_ID)[0]?.id ?? 'tutorial';
   private loadSeq = 0;
   private disposed = false;
 
@@ -193,7 +195,8 @@ export class SprintLeaderboardView {
     const rail = makeEl('div', 'sl-rail');
     rail.setAttribute('role', 'tablist');
     rail.setAttribute('aria-label', 'Mountains');
-    for (const entry of LEVELS) {
+    const campaignLevels = levelsForCampaign(this.activeCampaignId);
+    for (const entry of campaignLevels) {
       const tab = makeEl('button', 'sl-tab');
       tab.type = 'button';
       tab.setAttribute('role', 'tab');
@@ -221,7 +224,7 @@ export class SprintLeaderboardView {
     const sweepCard = makeEl('div', 'sl-sweep-card');
     const sweepTop = makeEl('div', 'sl-sweep-top');
     sweepTop.appendChild(makeEl('span', 'sl-sweep-label', 'Official Sweep'));
-    this.sweepCount = makeEl('span', 'sl-sweep-count', `0/${LEVELS.length}`);
+    this.sweepCount = makeEl('span', 'sl-sweep-count', `0/${campaignLevels.length}`);
     sweepTop.appendChild(this.sweepCount);
     this.sweepPips = makeEl('div', 'sl-sweep-pips');
     this.sweepTotal = makeEl('div', 'sl-sweep-total', 'Set times on all peaks for Shift Total');
@@ -299,7 +302,8 @@ export class SprintLeaderboardView {
     let cleared = 0;
     let totalMs = 0;
     this.sweepPips.replaceChildren();
-    for (const entry of LEVELS) {
+    const campaignLevels = levelsForCampaign(this.activeCampaignId);
+    for (const entry of campaignLevels) {
       const ui = this.tabButtons.get(entry.id);
       if (!ui) continue;
       const raw = this.hooks.getSprintBest?.(entry.id) ?? null;
@@ -319,13 +323,13 @@ export class SprintLeaderboardView {
       pip.title = `${entry.name}: ${best ? formatSprintTime(best.fastestMs) : 'No time'}`;
       this.sweepPips.appendChild(pip);
     }
-    this.sweepCount.textContent = `${medaled}/${LEVELS.length} Medals`;
-    if (cleared === LEVELS.length && cleared > 0) {
+    this.sweepCount.textContent = `${medaled}/${campaignLevels.length} Medals`;
+    if (cleared === campaignLevels.length && cleared > 0) {
       this.sweepTotal.textContent = `Full-Shift Total · ${formatSprintTime(totalMs)}`;
     } else if (cleared > 0) {
-      this.sweepTotal.textContent = `${cleared}/${LEVELS.length} peaks filed · ${formatSprintTime(totalMs)}`;
+      this.sweepTotal.textContent = `${cleared}/${campaignLevels.length} peaks filed · ${formatSprintTime(totalMs)}`;
     } else {
-      this.sweepTotal.textContent = 'File all 6 peaks for Shift Total';
+      this.sweepTotal.textContent = `File all ${campaignLevels.length} peaks for Shift Total`;
     }
   }
 

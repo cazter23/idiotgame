@@ -5,7 +5,16 @@ import { MT_MIRAGE_LEVEL } from './levels/mt-mirage';
 import { MT_SIZZLE_LEVEL } from './levels/mt-sizzle';
 import { MT_WIPEOUT_LEVEL } from './levels/resort';
 import { TUTORIAL_LEVEL } from './levels/tutorial';
+import {
+  CAMPAIGNS,
+  filterLevelsForCampaign,
+  nextLevelIdInCampaign,
+  type CampaignDef,
+  type CampaignId,
+  type SummitTargetKind,
+} from './campaigns';
 import type { PowerKind } from './powers';
+import type { WorldRuleDef } from './world-rules';
 import type {
   CustomBackdropKind,
   CustomCampKind,
@@ -727,6 +736,12 @@ export interface LevelDef {
   readonly hasDynamicCamp?: boolean;
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
+  /** Campaign this mountain belongs to (defaults to the Day Shift campaign when omitted). */
+  readonly campaignId?: CampaignId;
+  /** Optional celestial summit target override (defaults to the campaign's default target). */
+  readonly summitTarget?: SummitTargetKind;
+  /** Optional composable world rules active on this mountain (e.g. gravity tide). */
+  readonly worldRules?: readonly WorldRuleDef[];
   /** Player-facing mountain name. */
   name: string;
   /** Short description shown on the mountain picker. */
@@ -801,6 +816,8 @@ export type MountainPosterTheme = (typeof MOUNTAIN_POSTER_THEMES)[number];
 
 export interface LevelEntry {
   readonly id: string;
+  /** Campaign this mountain belongs to (defaults to the Day Shift campaign when omitted). */
+  readonly campaignId?: CampaignId;
   readonly name: string;
   readonly subtitle: string;
   readonly badge?: string;
@@ -846,10 +863,26 @@ export function resolveLevelId(id: string | null | undefined): string {
   return id && getLevel(id) ? id : DEFAULT_LEVEL_ID;
 }
 
-/** The next registered level after `id`, or null when already on the last mountain. */
+export function levelsForCampaign(
+  campaignId: CampaignId,
+  allLevels: readonly LevelEntry[] = LEVELS,
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): LevelEntry[] {
+  return filterLevelsForCampaign(campaignId, allLevels, campaigns);
+}
+
+export function nextLevelInCampaign(
+  levelId: string,
+  allLevels: readonly LevelEntry[] = LEVELS,
+  campaigns: readonly CampaignDef[] = CAMPAIGNS,
+): LevelEntry | null {
+  const nextId = nextLevelIdInCampaign(levelId, campaigns);
+  return nextId ? allLevels.find((entry) => entry.id === nextId) ?? null : null;
+}
+
+/** The next registered level within `id`'s campaign, or null at the end of its campaign. */
 export function nextLevel(id: string): LevelEntry | null {
-  const idx = LEVELS.findIndex((l) => l.id === id);
-  return idx >= 0 && idx + 1 < LEVELS.length ? LEVELS[idx + 1] : null;
+  return nextLevelInCampaign(id);
 }
 
 export function buildLevel(id: string = DEFAULT_LEVEL_ID): LevelDef {

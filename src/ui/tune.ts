@@ -72,6 +72,7 @@ export const SECTION_TITLES: Record<string, string> = {
   SPRINT: 'Sunset Sprint',
   SKILL: 'Skill rewards',
   SYNERGY: 'Synergy rewards',
+  WORLD_RULES: 'World rules',
   REVIEW: 'Performance review',
 };
 

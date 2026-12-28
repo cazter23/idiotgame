@@ -1,5 +1,6 @@
-import { camps, expeditionMap } from './expedition-map';
-import { DEFAULT_LEVEL_ID, LEVELS, getLevel, resolveLevelId, type GameMode } from '../sim/level';
+import { getExpeditionMap } from './expedition-map';
+import { DEFAULT_CAMPAIGN_ID, type CampaignId } from '../sim/campaigns';
+import { DEFAULT_LEVEL_ID, getLevel, levelsForCampaign, resolveLevelId, type GameMode } from '../sim/level';
 import { ALL_SPOT_POWERS, normalizeLoadout, type PowerKind, type SpotPowerKind } from '../sim/powers';
 import {
   HR_RANKS,
@@ -123,6 +124,7 @@ function levelMedalLadderHtml(
 export class LevelsView {
   readonly root: HTMLElement;
   readonly primaryButton: HTMLButtonElement;
+  private activeCampaignId: CampaignId = DEFAULT_CAMPAIGN_ID;
   private selectedLevelId: string = DEFAULT_LEVEL_ID;
   private selectedMode: GameMode = 'casual';
   private sprintOfficial = true;
@@ -265,18 +267,19 @@ export class LevelsView {
     }
 
     this.map = el('div', 'expedition-map', view);
-    this.map.innerHTML = expeditionMap();
+    const mapDef = getExpeditionMap(this.activeCampaignId);
+    this.map.innerHTML = mapDef.svg();
     const dots = el('div', 'level-dots', this.map);
     dots.setAttribute('role', 'radiogroup');
     dots.setAttribute('aria-label', 'Mountain trail');
-    LEVELS.forEach((entry, index) => {
+    levelsForCampaign(this.activeCampaignId).forEach((entry, index) => {
       const dot = el('button', 'level-dot', dots);
       dot.type = 'button';
       dot.dataset.mountain = entry.id;
       dot.setAttribute('role', 'radio');
       dot.setAttribute('aria-label', `Select ${entry.name}`);
       dot.addEventListener('click', () => this.selectMountain(entry.id));
-      const [x, y] = camps[entry.id] ?? [400, 535];
+      const [x, y] = mapDef.camps[entry.id] ?? [400, 535];
       dot.style.left = `${x / 8}%`;
       dot.style.top = `${y / 6}%`;
       dot.dataset.stop = String(index + 1);
@@ -433,8 +436,9 @@ export class LevelsView {
   /** Re-clamp selected mountain & mode to current progression unlocks (e.g. after Career reset). */
   clampSelectionToProgression() {
     if (!this.isLevelUnlocked(this.selectedLevelId)) {
-      const unlocked = LEVELS.filter((entry) => this.isLevelUnlocked(entry.id));
-      const fallback = unlocked[unlocked.length - 1]?.id ?? DEFAULT_LEVEL_ID;
+      const campaignLevels = levelsForCampaign(this.activeCampaignId);
+      const unlocked = campaignLevels.filter((entry) => this.isLevelUnlocked(entry.id));
+      const fallback = unlocked[unlocked.length - 1]?.id ?? campaignLevels[0]?.id ?? DEFAULT_LEVEL_ID;
       this.selectedLevelId = fallback;
       this.pendingSwapSlot = null;
     }
@@ -598,8 +602,11 @@ export class LevelsView {
   }
 
   stepLevel(direction: number) {
-    const index = LEVELS.findIndex((entry) => entry.id === this.selectedLevelId);
-    this.selectMountain(LEVELS[(index + direction + LEVELS.length) % LEVELS.length].id);
+    const campaignLevels = levelsForCampaign(this.activeCampaignId);
+    if (campaignLevels.length === 0) return;
+    const index = campaignLevels.findIndex((entry) => entry.id === this.selectedLevelId);
+    const base = index < 0 ? 0 : index;
+    this.selectMountain(campaignLevels[(base + direction + campaignLevels.length) % campaignLevels.length].id);
   }
 
   selectMountain(id: string) {
@@ -701,7 +708,7 @@ export class LevelsView {
 
     this.syncLoadoutUi();
 
-    for (const entry of LEVELS) {
+    for (const entry of levelsForCampaign(this.activeCampaignId)) {
       const ui = this.levelCards.get(entry.id);
       if (!ui) continue;
       const isSelected = entry.id === this.selectedLevelId;

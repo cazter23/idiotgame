@@ -508,6 +508,7 @@ export class Renderer {
   setSim(sim: Sim) {
     this.arrivalSim = undefined;
     this.sim = sim;
+    this.sunView.setTargetKind(sim.summitTarget);
     void this.ensureMountainView(sim);
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme, sim.level.themeOverrides);
@@ -657,6 +658,7 @@ export class Renderer {
     // Stage 1: bind sim, biomes, and sky/lighting range, and kick off lazy set-piece view import in parallel.
     this.arrivalSim = undefined;
     this.sim = sim;
+    this.sunView.setTargetKind(sim.summitTarget);
     const viewPromise = this.ensureMountainView(sim);
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme, sim.level.themeOverrides);

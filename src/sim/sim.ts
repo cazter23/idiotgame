@@ -7,8 +7,15 @@ import type { SizzleRun } from './sizzle';
 import type { SunnyRun } from './sunny';
 import type { WinterRun } from './winter';
 import Matter from 'matter-js';
+import { campaignForLevel, getCampaign, type SummitTargetKind } from './campaigns';
 import { AUDACITY, BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
+import {
+  instantiateWorldRules,
+  type WorldAction,
+  type WorldRuleContext,
+  type WorldRuleInstance,
+} from './world-rules';
 import type { SprintReplayAction, SprintReplayInput, SprintReplayPayload } from './sprint-replay';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
@@ -280,7 +287,16 @@ export type SimEvent =
   /** Mt. Audacity set-piece beat cue (gates, auditor, spire, gravity office, nervous sun, voids). */
   | { type: 'audacityBeat'; kind: AudacityBeatKind; x: number; y: number }
   /** Mid-climb Requisition Desk swapped the active power loadout. */
-  | { type: 'requisitioned'; loadout: readonly PowerKind[] };
+  | { type: 'requisitioned'; loadout: readonly PowerKind[] }
+  /** A composable world rule changed state in response to a world action. */
+  | {
+      type: 'worldRuleChanged';
+      ruleId: string;
+      action: WorldAction;
+      state: Readonly<Record<string, unknown>>;
+      x: number;
+      y: number;
+    };
 
 export interface WindState {
   phase: 'calm' | 'telegraph' | 'blow';
@@ -321,6 +337,10 @@ export class Sim implements Ctx {
   readonly engine: Matter.Engine;
   readonly world: Matter.World;
   readonly level: LevelDef;
+  /** Resolved celestial summit target for this climb (campaign default unless overridden by the mountain). */
+  readonly summitTarget: SummitTargetKind;
+  /** Active composable world rules for this mountain. */
+  readonly worldRules: readonly WorldRuleInstance[];
   /** Active mountain set-piece directors in deterministic tick order. */
   readonly directors: readonly MountainDirector[];
   readonly sunny?: SunnyRun;
@@ -474,6 +494,12 @@ export class Sim implements Ctx {
     this.modifiers = { ...opts.modifiers };
     this.mode = opts.mode ?? 'casual';
     this.level = opts.level ?? buildLevel(opts.levelId);
+    this.summitTarget =
+      this.level.summitTarget ??
+      (this.level.campaignId ? getCampaign(this.level.campaignId)?.defaultSummitTarget : undefined) ??
+      campaignForLevel(this.level.id)?.defaultSummitTarget ??
+      'sun';
+    this.worldRules = instantiateWorldRules(this.level.worldRules);
     if (this.level.rules?.ironGary && !this.modifiers.ironGary) {
       this.modifiers = { ...this.modifiers, ironGary: true };
     }
@@ -500,6 +526,7 @@ export class Sim implements Ctx {
     );
     this.checkpoint = { ...this.level.start };
     this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);
+    this.applyWorldRuleGravity(this.now, false);
 
     for (const type of HAZARD_TYPES) this.hazards.push(...(type.fromLevel?.(this, this.level) ?? []));
     for (const type of HAZARD_TYPES) this.spawners.push(...(type.spawnersFromLevel?.(this, this.level) ?? []));
@@ -622,6 +649,71 @@ export class Sim implements Ctx {
   /** Completed Sunset Sprint segments, including the final summit leg once the run is won. */
   completedSprintSegments(): number[] {
     return [...this.sprintSegmentTimes];
+  }
+
+  /** Snapshot of a world rule's current state by id (or rule kind), or null when absent. */
+  getWorldRuleState(id: string): Readonly<Record<string, unknown>> | null {
+    const rule = this.worldRules.find(
+      (candidate) => candidate.id === id || (candidate as { readonly kind?: string }).kind === id,
+    );
+    return rule?.getStateSnapshot?.() ?? null;
+  }
+
+  /** Dispatch a player/world action to every active world rule; emits worldRuleChanged for each change. */
+  dispatchWorldAction(action: WorldAction): boolean {
+    const ctx = this.worldRuleContext(this.now);
+    let changed = false;
+    for (const rule of this.worldRules) {
+      if (!rule.onWorldAction?.(ctx, action)) continue;
+      changed = true;
+      this.emit({
+        type: 'worldRuleChanged',
+        ruleId: rule.id,
+        action,
+        state: rule.getStateSnapshot?.() ?? {},
+        x: this.gary.x,
+        y: this.gary.y,
+      });
+    }
+    if (!changed) return false;
+    this.applyWorldRuleGravity(this.now, false);
+    if (
+      this.replayCapture &&
+      this.powers.captureReplay &&
+      !this.won &&
+      this.sprintReplayInputs.length <= SPRINT_REPLAY_MAX_INPUTS
+    ) {
+      this.sprintReplayInputs.push({ tick: this.ticksRun, kind: 'worldAction', action: { ...action } });
+    }
+    return true;
+  }
+
+  private worldRuleContext(now: number): WorldRuleContext {
+    return {
+      now,
+      baseGravityScale: this.level.rules?.gravityScale ?? 1,
+      garyX: this.gary.x,
+      garyY: this.gary.y,
+    };
+  }
+
+  private applyWorldRuleGravity(now: number, runTickHooks: boolean): void {
+    const ctx = this.worldRuleContext(now);
+    if (runTickHooks) {
+      for (const rule of this.worldRules) rule.onTick?.(ctx);
+    }
+    let gravityScale = this.level.rules?.gravityScale ?? 1;
+    let hasRuleMultiplier = false;
+    for (const rule of this.worldRules) {
+      const multiplier = rule.getGravityMultiplier?.(ctx) ?? null;
+      if (multiplier !== null) {
+        gravityScale *= multiplier;
+        hasRuleMultiplier = true;
+      }
+    }
+    if (hasRuleMultiplier || this.level.rules?.gravityScale !== undefined) {
+      this.engine.gravity.y = gravityScale;
+    }
   }
 
   /** Practical Sunset Sprint mode with checkpoints (Iron Gary off). */
@@ -1024,9 +1116,7 @@ export class Sim implements Ctx {
     stepNimbusInteractions(this.synCtx, now);
     stepTetherInteractions(this.synCtx, now);
     stepChronoInteractions(this.synCtx, now);
-    if (!this.level.audacity && this.level.rules?.gravityScale !== undefined) {
-      this.engine.gravity.y = this.level.rules.gravityScale;
-    }
+    this.applyWorldRuleGravity(now, true);
     // Apply Zero-G Starlight Dome buoyancy counter-force cleanly to Gary & dynamic boulders before Matter steps.
     const domes = this.hazardsOf(StarlightDome);
     if (domes.length > 0) {
@@ -1540,6 +1630,8 @@ export class Sim implements Ctx {
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
     for (const director of this.directors) director.reset(this.checkpoint.x);
+    for (const rule of this.worldRules) rule.reset?.();
+    this.applyWorldRuleGravity(now, false);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });
   }
