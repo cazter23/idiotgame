@@ -14,7 +14,7 @@ import type { Renderer } from '../render/renderer';
 import { buildLevelBookmarks, stepBookmark, type DebugBookmark } from './debug-bookmarks';
 import type { CeremonyPreviewPreset } from './promotion-ceremony';
 import type { StoryDirector } from '../cinematics/director';
-import type { CinematicFrameState } from '../cinematics/types';
+import type { CinematicDefinition, CinematicFrameState } from '../cinematics/types';
 import './debug-tools.css';
 
 export type TimeScale = 0.25 | 0.5 | 1 | 2 | 4;
@@ -650,7 +650,7 @@ export class DebugTools {
     director: StoryDirector,
     previewStory: NonNullable<DebugToolsOptions['previewStory']>,
   ): () => void {
-    const films = director.registry.list();
+    const films = director.registry.listMeta();
     const storySec = el('div', 'debug-card', parent);
     el('div', 'debug-subhead', storySec).textContent = 'Story Preview';
     const filmRow = el('div', 'debug-row', storySec);
@@ -658,10 +658,10 @@ export class DebugTools {
     const filmSelect = el('select', 'debug-select', filmRow);
     filmSelect.dataset.storySelect = 'true';
     filmSelect.setAttribute('aria-label', 'Select cinematic to preview');
-    for (const def of films) {
+    for (const meta of films) {
       const opt = el('option', '', filmSelect);
-      opt.value = def.id;
-      opt.textContent = `${def.id} · ${def.title}`;
+      opt.value = meta.id;
+      opt.textContent = `${meta.id} · ${meta.title}`;
     }
 
     const skinRow = el('div', 'debug-row', storySec);
@@ -728,13 +728,9 @@ export class DebugTools {
     let chapterBtns: HTMLButtonElement[] = [];
     let builtChaptersFor = '';
 
-    const rebuildChapterBtns = (filmId: string) => {
-      if (builtChaptersFor === filmId) return;
-      builtChaptersFor = filmId;
+    const populateChapters = (def: CinematicDefinition) => {
       chapterList.replaceChildren();
       chapterBtns = [];
-      const def = director.registry.get(filmId);
-      if (!def) return;
       scrubber.max = String(def.duration);
       def.chapters.forEach((ch, idx) => {
         const b = button(chapterList, 'debug-bookmark', `${idx + 1}. ${ch.name}`, `Jump to ${ch.start}s`);
@@ -748,6 +744,28 @@ export class DebugTools {
         });
         chapterBtns.push(b);
       });
+    };
+
+    const rebuildChapterBtns = (filmId: string) => {
+      if (builtChaptersFor === filmId) return;
+      builtChaptersFor = filmId;
+      chapterList.replaceChildren();
+      chapterBtns = [];
+      const def = director.registry.get(filmId);
+      if (def) {
+        populateChapters(def);
+        return;
+      }
+      const meta = director.registry.getMeta(filmId);
+      if (meta) scrubber.max = String(meta.duration);
+      void director.registry
+        .resolve(filmId)
+        .then((loaded) => {
+          if (loaded && builtChaptersFor === filmId) populateChapters(loaded);
+        })
+        .catch(() => {
+          if (builtChaptersFor === filmId) builtChaptersFor = '';
+        });
     };
 
     const launch = (startScene = 0) => {

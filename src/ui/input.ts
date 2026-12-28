@@ -1,5 +1,6 @@
 import type { Renderer, AimPreview } from '../render/renderer';
 import type { Sim } from '../sim/sim';
+import { isTypingTarget } from './menu-nav';
 import { loadoutDragPower, loadoutSpotPowers } from './power-meta';
 import { DEFAULT_KEYBINDS, type Keybinds, type TouchHandedness } from './settings';
 import { TouchControls, type SpotPower } from './touch-controls';
@@ -30,14 +31,19 @@ export class Input implements AimPreview {
   cursorClient: { x: number; y: number } | null = null;
   private pointer = { clientX: 0, clientY: 0 };
   private hasPointer = false;
-  readonly touch?: TouchControls;
+  private _touch?: TouchControls;
   private touchGesture?: TouchGesture;
   private keybinds: Keybinds = { ...DEFAULT_KEYBINDS };
   private swapMousePowers = false;
+  private touchHandedness: TouchHandedness = 'right';
   /** While the game is paused, powers don't fire (R still restarts). */
   paused = false;
   /** Optional boundary guard preventing held inputs from closing films from bleeding into gameplay. */
   shouldBlockInput?: (event: KeyboardEvent | PointerEvent) => boolean;
+
+  get touch(): TouchControls | undefined {
+    return this._touch;
+  }
 
   constructor(
     private renderer: Renderer,
@@ -46,12 +52,7 @@ export class Input implements AimPreview {
   ) {
     const el = renderer.canvas;
     if (matchMedia('(pointer: coarse)').matches) {
-      const game = el.parentElement!;
-      this.touch = new TouchControls(game, this.onRestart);
-      game.addEventListener('pointerdown', (event) => {
-        if (event.pointerType === 'touch' && !event.isPrimary && this.touchGesture) this.clearTouchGesture();
-      }, true);
-      matchMedia('(orientation: portrait)').addEventListener('change', () => this.reset());
+      this.ensureTouch(false);
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
@@ -118,13 +119,17 @@ export class Input implements AimPreview {
       if (e.pointerType === 'touch') this.cancelTouch(e);
       else if (!this.touchGesture) this.dragStart = null;
     });
-    el.addEventListener('lostpointercapture', (e) => this.cancelTouch(e));
+    el.addEventListener('lostpointercapture', (e) => {
+      if (e.pointerId === this.touchGesture?.id) this.clearTouchGesture();
+      else if (!this.touchGesture) this.dragStart = null;
+    });
+    window.addEventListener('blur', () => this.clearTouchGesture());
 
     window.addEventListener('keydown', (e) => {
       if (e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (this.shouldBlockInput?.(e)) return;
-      // Typing in a text box (the tuning panel) shouldn't drop boulders.
-      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) return;
+      // Typing in a text box or select control shouldn't drop boulders.
+      if (isTypingTarget(e.target)) return;
       const k = e.key === ' ' ? ' ' : e.key.toLowerCase();
       const sim = this.getSim();
       if (
@@ -164,25 +169,51 @@ export class Input implements AimPreview {
   applySettings(opts: { keybinds: Keybinds; swapMousePowers: boolean; touchHandedness: TouchHandedness }) {
     this.keybinds = { ...opts.keybinds };
     this.swapMousePowers = opts.swapMousePowers;
-    this.touch?.setHandedness(opts.touchHandedness);
+    this.touchHandedness = opts.touchHandedness;
+    this._touch?.setHandedness(opts.touchHandedness);
   }
 
   /** Clear any in-progress aim when restarting or rotating the game, and sync the touch loadout. */
   reset(sim?: Sim) {
     this.clearTouchGesture();
-    if (sim) this.touch?.setLoadout(sim.loadout);
-    this.touch?.setPower(null);
+    if (sim) {
+      this._touch?.setLoadout(sim.loadout);
+      this._touch?.update(sim.powers);
+    }
+    this._touch?.setPower(null);
+  }
+
+  private ensureTouch(syncSim = true): TouchControls | undefined {
+    if (this._touch) return this._touch;
+    const game = this.renderer.canvas.parentElement;
+    if (!game) return undefined;
+    const touch = new TouchControls(game, this.onRestart);
+    touch.setHandedness(this.touchHandedness);
+    if (syncSim) {
+      const sim = this.getSim();
+      touch.setLoadout(sim.loadout);
+      touch.update(sim.powers);
+    }
+    this._touch = touch;
+    game.addEventListener('pointerdown', (event) => {
+      if (event.pointerType === 'touch' && !event.isPrimary && this.touchGesture) this.clearTouchGesture();
+    }, true);
+    matchMedia('(orientation: portrait)').addEventListener('change', () => this.reset());
+    return touch;
   }
 
   private touchDown(event: PointerEvent) {
-    if (!this.touch || !event.isPrimary || this.touchGesture || this.dragStart) return;
-    const power = this.touch.power;
+    if (!event.isPrimary || this.touchGesture || this.dragStart) return;
+    // Lazily mount touch controls on first touch so 2-in-1 laptops and hybrid tablets work seamlessly.
+    const touch = this.ensureTouch(true);
+    if (!touch) return;
+    const power = touch.power;
     const target = this.renderer.screenToWorld(event.clientX, event.clientY);
     this.touchGesture = { id: event.pointerId, x: event.clientX, y: event.clientY, power, target, moved: false };
     this.cursorClient = null;
     this.renderer.canvas.setPointerCapture(event.pointerId);
     if (power) {
-      this.touch.aimAt(event);
+      touch.aimAt(event);
     } else if (loadoutDragPower(this.getSim().loadout)) {
       this.dragStart = target;
       this.dragNow = this.dragStart;

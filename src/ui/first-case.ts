@@ -48,12 +48,12 @@ export function openArchives(
     return planned.map(key => ({
       id,
       key,
-      def: registry.get(key),
+      meta: registry.getMeta(key),
       unlocked: filmAvailable(snapshotState, id, key, registry.has(key)),
       isClosing: filmRequiresClear(id, key),
     }));
   });
-  const playable = films.filter(film => film.def && film.unlocked).map(film => film.key);
+  const playable = films.filter(film => film.meta && film.unlocked).map(film => film.key);
   const personnelAvailable = (person: typeof PERSONNEL[number]) => !person.after || cleared(person.after);
 
   let section: Section = 'Case Files';
@@ -221,10 +221,10 @@ export function openArchives(
   }
 
   function footage() {
-    const implementedTotal = films.filter(f => f.def).length;
+    const implementedTotal = films.filter(f => f.meta).length;
     const reelCards = films.map(f => {
       const mName = levelName(f.id);
-      if (!f.def || !f.unlocked) {
+      if (!f.meta || !f.unlocked) {
         return `<div class="archive-reel is-locked">
           <div class="archive-reel-frame">
             <span class="archive-reel-locked" aria-hidden="true">◇</span>
@@ -236,13 +236,13 @@ export function openArchives(
           </div>
         </div>`;
       }
-      const title = f.key === '006C' ? 'One Last Miracle' : f.def.title;
+      const title = f.key === '006C' ? 'One Last Miracle' : f.meta.title;
       return btn(
         f.key,
         `<div class="archive-reel-frame">
           ${reelIllustration(f.key)}
           <span class="archive-reel-code">${f.key}</span>
-          <span class="archive-reel-dur">~${Math.round(f.def.duration)}s</span>
+          <span class="archive-reel-dur">~${Math.round(f.meta.duration)}s</span>
           <span class="archive-reel-pip" aria-hidden="true"><span>▶</span></span>
         </div>
         <div class="archive-reel-meta">

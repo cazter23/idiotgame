@@ -310,6 +310,56 @@ test('title re-entry uses the quick fade class after leaving the title screen', 
   }
 });
 
+test('P only resumes a climb when levels/challenges were opened mid-climb, not from Title', async () => {
+  const { dom, menu, levelsView, challengeView } = await openMountains();
+  try {
+    // Opened from Title: the world is not built, so P must not switch to 'running'.
+    dom.dispatchWindow('keydown', { key: 'p' });
+    assert.equal(menu.dataset.view, 'levels');
+
+    byClass(levelsView, 'level-mod-btn')!.trigger('click');
+    assert.equal(menu.dataset.view, 'challenges');
+    dom.dispatchWindow('keydown', { key: 'p' });
+    assert.equal(menu.dataset.view, 'challenges');
+    assert.ok(challengeView);
+  } finally {
+    dom.restore();
+  }
+
+  const midClimbDom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const sim = new Sim({ levelId: 'tutorial', seed: 1234 });
+    const container = new FakeElement('div');
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => sim,
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      false,
+      null,
+      unlockedCareer(),
+    );
+    midClimbDom.dispatchWindow('keydown', { key: 'p' });
+    assert.equal(pause.paused, true);
+    byText(byClass(container, 'pause-view')!, 'button', 'Mountains')!.trigger('click');
+    assert.equal(byClass(container, 'pause-menu')!.dataset.view, 'levels');
+    midClimbDom.dispatchWindow('keydown', { key: 'p' });
+    assert.equal(pause.paused, false);
+    assert.equal(byClass(container, 'pause-menu')!.dataset.view, '');
+  } finally {
+    midClimbDom.restore();
+  }
+});
+
 test('renderLevelPoster generates unique full-bleed SVG posters for every mountain', () => {
   for (const entry of LEVELS) {
     const svg = renderLevelPoster(entry);

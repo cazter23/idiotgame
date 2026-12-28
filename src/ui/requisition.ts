@@ -1,4 +1,5 @@
 import { ALL_SPOT_POWERS, type PowerKind, type SpotPowerKind } from '../sim/powers';
+import { trapTabKey } from './menu-nav';
 import { POWER_META_BY_KIND } from './power-meta';
 import './requisition.css';
 
@@ -162,10 +163,13 @@ export class RequisitionModal {
 
   private readonly onKeyDown = (e: KeyboardEvent) => {
     if (!this._open) return;
+    if (trapTabKey(e, this.el)) return;
     if (e.code === 'Escape') {
       e.preventDefault();
       this.close();
     } else if (e.code === 'Enter' && this.selected.length === 2) {
+      const focused = e.target instanceof Element ? e.target : document.activeElement;
+      if (focused instanceof Element && focused.closest('button')) return;
       e.preventDefault();
       this.confirm();
     }

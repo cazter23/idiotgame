@@ -54,9 +54,9 @@ test('THEMES covers every LevelVisualTheme and no other render file branches on 
   }
 
   const renderDir = new URL('../src/render/', import.meta.url).pathname;
-  const themeFile = join(renderDir, 'themes.ts');
+  const themeFiles = new Set([join(renderDir, 'themes.ts'), join(renderDir, 'theme-presets.ts')]);
   for (const file of walkTsFiles(renderDir)) {
-    if (file === themeFile) continue;
+    if (themeFiles.has(file)) continue;
     const src = readFileSync(file, 'utf8');
     assert.doesNotMatch(
       src,

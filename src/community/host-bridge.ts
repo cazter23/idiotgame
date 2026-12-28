@@ -41,6 +41,7 @@ declare global {
 type HostListener = () => void;
 const listeners = new Set<HostListener>();
 let messageBridgeInstalled = false;
+let messageBridgeListener: ((event: MessageEvent) => void) | null = null;
 let dynamicHostConfig: KgaHostConfig | null = null;
 let memoryIdentity: StoredIdentity | null = null;
 
@@ -127,6 +128,43 @@ function envApiBaseUrl(): string {
   }
 }
 
+function normalizeOrigin(raw: string | undefined): string {
+  if (!raw) return '';
+  const trimmed = raw.trim();
+  if (!/^https?:\/\//i.test(trimmed)) return '';
+  try {
+    const parsed = new URL(trimmed);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return '';
+    return parsed.origin;
+  } catch {
+    return '';
+  }
+}
+
+function parseAllowedOrigins(raw: string | readonly string[] | undefined): string[] {
+  if (!raw) return [];
+  const entries = typeof raw === 'string' ? raw.split(/[\s,]+/) : raw;
+  const seen = new Set<string>();
+  const out: string[] = [];
+  for (const entry of entries) {
+    const origin = normalizeOrigin(entry);
+    if (origin && !seen.has(origin)) {
+      seen.add(origin);
+      out.push(origin);
+    }
+  }
+  return out;
+}
+
+function envAllowedHostOrigins(): string[] {
+  try {
+    const val = (import.meta as { env?: Record<string, string | undefined> }).env?.VITE_ALLOWED_HOST_ORIGINS;
+    return parseAllowedOrigins(val);
+  } catch {
+    return [];
+  }
+}
+
 function sanitizeApiBase(raw: string | undefined): string {
   if (!raw) return '';
   const trimmed = raw.trim().replace(/\/+$/, '');
@@ -204,18 +242,35 @@ function notifyListeners(): void {
   for (const listener of listeners) listener();
 }
 
+export interface HostBridgeOptions {
+  /** Explicit allowlist of trusted parent origins (defaults to `VITE_ALLOWED_HOST_ORIGINS`). */
+  allowedOrigins?: readonly string[];
+}
+
 /**
  * Install the optional iframe `postMessage` handshake so a parent Cloudflare Pages
  * portal can send `{ type: 'kga:host-init', payload: KgaHostConfig }` after load.
+ * Only accepts messages from `window.location.origin` or `VITE_ALLOWED_HOST_ORIGINS`.
  */
-export function initHostMessageBridge(): void {
+export function initHostMessageBridge(options?: HostBridgeOptions): void {
   if (messageBridgeInstalled || typeof window === 'undefined') return;
   messageBridgeInstalled = true;
   if (!window.parent || window.parent === window) return;
 
-  window.addEventListener('message', (event: MessageEvent) => {
-    // Only trust the immediate parent frame embedding the game.
+  const configuredOrigins =
+    options?.allowedOrigins !== undefined
+      ? parseAllowedOrigins(options.allowedOrigins)
+      : envAllowedHostOrigins();
+  const selfOrigin = normalizeOrigin(window.location?.origin);
+  const allowedOrigins = new Set<string>(configuredOrigins);
+  if (selfOrigin) allowedOrigins.add(selfOrigin);
+
+  const onMessage = (event: MessageEvent) => {
+    // Only trust the immediate parent frame from an allowlisted or same-origin host.
     if (event.source !== window.parent) return;
+    const eventOrigin = normalizeOrigin(event.origin);
+    if (!eventOrigin || !allowedOrigins.has(eventOrigin)) return;
+
     const data = event.data;
     if (!data || typeof data !== 'object' || (data as { type?: unknown }).type !== 'kga:host-init') return;
     const payload = (data as { payload?: unknown }).payload;
@@ -235,17 +290,36 @@ export function initHostMessageBridge(): void {
     }
     dynamicHostConfig = next;
     notifyListeners();
-  });
+  };
 
-  try {
-    window.parent.postMessage({ type: 'kga:host-hello' }, '*');
-  } catch {
-    // Ignore cross-origin frame restrictions.
+  messageBridgeListener = onMessage;
+  window.addEventListener('message', onMessage);
+
+  // Send kga:host-hello only to a matched or explicitly configured target origin — never '*'.
+  const referrerOrigin = typeof document !== 'undefined' ? normalizeOrigin(document.referrer) : '';
+  let helloTargets: string[] = [];
+  if (referrerOrigin) {
+    if (allowedOrigins.has(referrerOrigin)) helloTargets = [referrerOrigin];
+  } else if (configuredOrigins.length > 0) {
+    helloTargets = configuredOrigins;
+  }
+
+  for (const targetOrigin of helloTargets) {
+    try {
+      window.parent.postMessage({ type: 'kga:host-hello' }, targetOrigin);
+    } catch {
+      // Ignore cross-origin frame restrictions.
+    }
   }
 }
 
 /** Test helper to clear dynamic iframe bridge state between cases. */
 export function resetHostBridgeForTests(): void {
+  if (messageBridgeListener && typeof window !== 'undefined') {
+    window.removeEventListener('message', messageBridgeListener);
+  }
+  messageBridgeListener = null;
+  messageBridgeInstalled = false;
   dynamicHostConfig = null;
   memoryIdentity = null;
   listeners.clear();

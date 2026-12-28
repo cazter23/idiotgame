@@ -1,6 +1,7 @@
 import { POWER_META, touchShortcutHelp } from './power-meta';
 import {
   formatKeyLabel,
+  type FilmPlaybackMode,
   type GameSettings,
   type GraphicsQuality,
   type KeybindAction,
@@ -42,6 +43,12 @@ const OVERLAY_DESCRIPTIONS: Record<PerformanceOverlayMode, string> = {
   off: 'Hidden during play',
   compact: 'Corner FPS pill & frame graph',
   detailed: 'Adds 1% low, worst frame & GPU stats',
+};
+
+const FILM_MODE_DESCRIPTIONS: Record<FilmPlaybackMode, string> = {
+  once: 'Play each story film on first visit (replayable in Archives)',
+  always: 'Replay story films on fresh climbs (skipped on quick restarts)',
+  skip: 'Skip story films during climbs (always replayable in Archives)',
 };
 
 const POWER_KEYBINDS: readonly [KeybindAction, string][] = [
@@ -292,7 +299,7 @@ export class SettingsPanel {
     this.addToggle(panel, 'Danger lines', 'Dotted line toward Gary’s target',
       (s) => s.dangerLines, (v) => store.update({ dangerLines: v }));
     if (!isTouch) {
-      this.addToggle(panel, 'Aiming reticle', 'Ground guide for Earth & Boulder',
+      this.addToggle(panel, 'Aiming reticle', 'Cursor crosshair & ground guide for spot powers',
         (s) => s.aimReticle, (v) => store.update({ aimReticle: v }));
       this.addToggle(panel, 'HUD control hints', 'Show power bar at bottom',
         (s) => s.hudControls, (v) => store.update({ hudControls: v }));
@@ -302,8 +309,34 @@ export class SettingsPanel {
     this.addToggle(panel, 'PB Ghost', 'Golden ghost of your fastest Official Sprint',
       (s) => s.sprintGhost, (v) => store.update({ sprintGhost: v }));
 
-    this.addToggle(panel, 'Cutscenes', 'Play story cutscenes during climbs (always replayable in Archives)',
-      (s) => s.filmMode !== 'skip', (v) => store.update({ filmMode: v ? 'once' : 'skip' }));
+    const filmRow = el('div', 'settings-row settings-row-stack', panel);
+    const filmCopy = el('span', 'settings-copy', filmRow);
+    el('b', '', filmCopy).textContent = 'Cutscenes';
+    const filmDesc = el('small', '', filmCopy);
+    const filmSeg = el('div', 'settings-segmented', filmRow);
+    filmSeg.setAttribute('role', 'radiogroup');
+    filmSeg.setAttribute('aria-label', 'Cutscenes');
+    const filmButtons = new Map<FilmPlaybackMode, HTMLButtonElement>();
+    for (const [mode, label] of [['once', 'Once'], ['always', 'Always'], ['skip', 'Off']] as const) {
+      const btn = el('button', 'settings-seg-btn', filmSeg);
+      btn.type = 'button';
+      btn.setAttribute('role', 'radio');
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        this.opts.onCue();
+        store.update({ filmMode: mode });
+      });
+      filmButtons.set(mode, btn);
+    }
+    this.syncers.push((s) => {
+      filmDesc.textContent = FILM_MODE_DESCRIPTIONS[s.filmMode];
+      for (const [mode, btn] of filmButtons) {
+        const active = s.filmMode === mode;
+        btn.setAttribute('aria-checked', String(active));
+        btn.classList.toggle('active', active);
+        btn.tabIndex = active ? 0 : -1;
+      }
+    });
 
     const bestsRow = el('div', 'settings-row', panel);
     const bestsCopy = el('span', 'settings-copy', bestsRow);

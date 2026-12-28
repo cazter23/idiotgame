@@ -656,6 +656,8 @@ export const ROTATING_SLAB = {
 };
 
 export const SUN_PENDULUM = {
+  /** How close Gary has to be to spot a swinging Sun-Dial Pendulum and want a ride. [200, 650] */
+  lureRadius: 430,
   /** Default full swing period of a Giant Sun-Dial Pendulum, in ms. [1800, 9000] */
   periodMs: 4200,
   /** Default half-angle swing amplitude in radians (~52 deg). [0.3, 1.35] */
@@ -1510,7 +1512,7 @@ export const SIZZLE = {
   /** Radius (px) around the Tiki Counterweight Magma Ladle that triggers hoisting the submerged Stone Spa Bridge. [60, 160] */
   ladleHitRadius: 112,
   /** How long (ms) the hoisted Stone Spa Bridge stays dry above the caldera before slowly sinking back. [5000, 24000] */
-  bridgeHoldMs: 8500,
+  bridgeHoldMs: 11500,
   /** Depth (px) the Stone Spa Bridge rests below the caldera magma surface when submerged. [30, 90] */
   bridgeSubmergeDepth: 56,
   /** Rise speed (px/s) of the hoisted Stone Spa Bridge. [70, 320] */

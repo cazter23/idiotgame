@@ -428,6 +428,30 @@
 .touch-controls button span { display: block; font-size: 12px; }
 .touch-controls button[aria-pressed=true] { background: var(--gold); transform: translateY(-5px); }
 .touch-controls button:disabled { filter: grayscale(1); opacity: .7; }
+.touch-powers button.is-suspended,
+.touch-powers button.is-suspended:disabled {
+  position: relative;
+  background: #ffd4d0;
+  box-shadow: 0 3px var(--ink), inset 0 0 0 2px #c8221e;
+  filter: none;
+  opacity: 1;
+  overflow: visible;
+}
+.touch-powers button.is-suspended svg { filter: grayscale(1); opacity: .35; }
+.touch-powers button.is-suspended::after {
+  content: attr(data-suspend-label);
+  position: absolute;
+  inset: auto 4px 3px 4px;
+  z-index: 2;
+  background: #b51418;
+  color: #fff6f2;
+  font: 900 10px/1.2 var(--body);
+  text-align: center;
+  border-radius: 5px;
+  padding: 1px 4px;
+  letter-spacing: 0.04em;
+  pointer-events: none;
+}
 .touch-prompt { min-height: 0; pointer-events: none; }
 #game.touch-game {
   height: 100dvh;

@@ -14,8 +14,10 @@ import {
 import { computeCourseDifficulty } from '../src/community/difficulty';
 import {
   getCommunityIdentity,
+  initHostMessageBridge,
   resetHostBridgeForTests,
   resolveCommunityApiUrl,
+  resolveShareBaseUrl,
   setLocalHandle,
 } from '../src/community/host-bridge';
 import { LocalCommunityService } from '../src/community/local-service';
@@ -23,7 +25,7 @@ import { HttpCommunityService } from '../src/community/http-service';
 import { decodeCustomLevel, encodeCustomLevel } from '../src/sim/custom-codec';
 import { compileCustomLevel } from '../src/sim/custom-level';
 import { CUSTOM_TEMPLATES } from '../src/sim/custom-templates';
-import { withFakeDom } from './fake-dom';
+import { FakeElement, withFakeDom } from './fake-dom';
 
 const cssHooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -230,6 +232,255 @@ test('HttpCommunityService sends expected headers, query params, and error codes
     } finally {
       globalThis.fetch = prevFetch;
       if (g.window) g.window.__KGA_HOST__ = prevHost;
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+test('HttpCommunityService turns non-JSON 2xx responses into CommunityError(server)', async () => {
+  await withFakeDom(async () => {
+    resetHostBridgeForTests();
+    const prevFetch = globalThis.fetch;
+    try {
+      globalThis.fetch = (async (url: string | URL | Request) => {
+        if (String(url).includes('/empty')) {
+          return new Response('', { status: 200, headers: { 'Content-Type': 'text/plain' } });
+        }
+        return new Response('<!doctype html><html><body>Captive Portal</body></html>', {
+          status: 200,
+          headers: { 'Content-Type': 'text/html' },
+        });
+      }) as typeof fetch;
+
+      const http = new HttpCommunityService('https://portal.example.com/api/kga');
+
+      await assert.rejects(
+        () => http.listCourses({ tab: 'featured' }),
+        (err: unknown) =>
+          err instanceof CommunityError &&
+          err.code === 'server' &&
+          err.status === 200 &&
+          !(err instanceof SyntaxError),
+      );
+
+      await assert.rejects(
+        () => http.getCourse('empty'),
+        (err: unknown) => err instanceof CommunityError && err.code === 'server' && err.status === 200,
+      );
+    } finally {
+      globalThis.fetch = prevFetch;
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+test('host message bridge validates event.origin and never posts kga:host-hello to *', () => {
+  withFakeDom((dom) => {
+    const win = dom.window as unknown as {
+      parent?: { postMessage: (msg: unknown, targetOrigin: string) => void };
+      location?: { origin: string; pathname: string };
+    };
+    const doc = dom.document as unknown as { referrer?: string };
+    const posted: Array<{ msg: unknown; targetOrigin: string }> = [];
+    const fakeParent = {
+      postMessage(msg: unknown, targetOrigin: string) {
+        posted.push({ msg, targetOrigin });
+      },
+    };
+    win.parent = fakeParent;
+    win.location = { origin: 'https://game.example.com', pathname: '/idiotgame/' };
+
+    try {
+      // 1. No allowlist and no referrer: skips postMessage, rejects untrusted/null origins, accepts same-origin.
+      resetHostBridgeForTests();
+      doc.referrer = '';
+      initHostMessageBridge({ allowedOrigins: [] });
+      assert.equal(posted.length, 0, 'should skip kga:host-hello when no allowed host origins are configured');
+
+      dom.dispatchWindow('message', {
+        source: fakeParent,
+        origin: 'https://evil.example.net',
+        data: {
+          type: 'kga:host-init',
+          payload: {
+            apiBaseUrl: 'https://evil.example.net/api',
+            shareOrigin: 'https://evil.example.net',
+            user: { id: 'spoof', handle: 'Attacker', token: 'bad' },
+          },
+        },
+      });
+      dom.dispatchWindow('message', {
+        source: fakeParent,
+        origin: 'null',
+        data: {
+          type: 'kga:host-init',
+          payload: { apiBaseUrl: 'https://evil.example.net/api' },
+        },
+      });
+      assert.equal(resolveCommunityApiUrl(), '');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/idiotgame/');
+      assert.equal(getCommunityIdentity().isHostedAccount, false);
+
+      dom.dispatchWindow('message', {
+        source: fakeParent,
+        origin: 'https://game.example.com',
+        data: {
+          type: 'kga:host-init',
+          payload: {
+            apiBaseUrl: 'https://game.example.com/api/kga',
+            shareOrigin: 'https://game.example.com',
+            user: { id: 'same_1', handle: 'SameOriginHero', token: 'tok_same' },
+          },
+        },
+      });
+      assert.equal(resolveCommunityApiUrl(), 'https://game.example.com/api/kga');
+      assert.equal(resolveShareBaseUrl(), 'https://game.example.com/');
+      assert.equal(getCommunityIdentity().handle, 'SameOriginHero');
+
+      // 2. Untrusted referrer: skips postMessage and rejects messages from that referrer.
+      resetHostBridgeForTests();
+      posted.length = 0;
+      doc.referrer = 'https://evil.example.net/embed';
+      initHostMessageBridge({ allowedOrigins: ['https://portal.example.com/'] });
+      assert.equal(posted.length, 0, 'should not send kga:host-hello to an untrusted referrer');
+
+      // 3. Allowlisted referrer: sends kga:host-hello only to matched origin and accepts its init message.
+      resetHostBridgeForTests();
+      posted.length = 0;
+      doc.referrer = 'https://portal.example.com/play/gary';
+      initHostMessageBridge({ allowedOrigins: ['https://portal.example.com/', 'https://staging.example.com'] });
+      assert.deepEqual(posted, [{ msg: { type: 'kga:host-hello' }, targetOrigin: 'https://portal.example.com' }]);
+
+      dom.dispatchWindow('message', {
+        source: fakeParent,
+        origin: 'https://portal.example.com',
+        data: {
+          type: 'kga:host-init',
+          payload: {
+            apiBaseUrl: 'https://portal.example.com/api/kga',
+            shareOrigin: 'https://portal.example.com',
+            user: { id: 'portal_7', handle: 'PortalPlayer' },
+          },
+        },
+      });
+      assert.equal(resolveCommunityApiUrl(), 'https://portal.example.com/api/kga');
+      assert.equal(resolveShareBaseUrl(), 'https://portal.example.com/');
+      assert.equal(getCommunityIdentity().handle, 'PortalPlayer');
+
+      // 4. Allowlist configured without referrer: sends kga:host-hello only to explicit allowlisted origins.
+      resetHostBridgeForTests();
+      posted.length = 0;
+      doc.referrer = '';
+      initHostMessageBridge({ allowedOrigins: ['https://portal.example.com', '*'] });
+      assert.deepEqual(posted, [{ msg: { type: 'kga:host-hello' }, targetOrigin: 'https://portal.example.com' }]);
+      assert.ok(posted.every((p) => p.targetOrigin !== '*'));
+    } finally {
+      resetHostBridgeForTests();
+    }
+  });
+});
+
+function findElementsByClass(root: FakeElement, cls: string): FakeElement[] {
+  const found: FakeElement[] = [];
+  const visit = (node: FakeElement) => {
+    if (node.classList.contains(cls)) found.push(node);
+    for (const child of node.children) visit(child);
+  };
+  visit(root);
+  return found;
+}
+
+function requireElementByClass(root: FakeElement, cls: string): FakeElement {
+  const found = findElementsByClass(root, cls)[0];
+  assert.ok(found, `expected .${cls}`);
+  return found;
+}
+
+test('CommunityView inline handle editor saves on Enter, cancels on Escape, and never calls prompt', async () => {
+  const { CommunityView } = await import('../src/community/community-view');
+  withFakeDom((dom) => {
+    resetHostBridgeForTests();
+    try {
+      let promptCalls = 0;
+      (dom.window as unknown as { prompt: () => string | null }).prompt = () => {
+        promptCalls += 1;
+        return 'PromptedName';
+      };
+
+      const root = new FakeElement('div');
+      let backCalls = 0;
+      const view = new CommunityView(root as unknown as HTMLElement, {
+        onBack: () => { backCalls += 1; },
+        onPlayCourse: async () => {},
+        onRemixCourse: () => {},
+        onCreateCourse: () => {},
+      });
+      assert.equal(view.isOpen, false);
+
+      const handleBtn = requireElementByClass(root, 'comm-handle-btn');
+      const form = requireElementByClass(root, 'comm-handle-form');
+      const input = requireElementByClass(root, 'comm-handle-input');
+      const saveBtn = requireElementByClass(root, 'comm-handle-save');
+      const cancelBtn = requireElementByClass(root, 'comm-handle-cancel');
+
+      assert.equal(form.hidden, true);
+      handleBtn.trigger('click');
+      assert.equal(form.hidden, false);
+      assert.equal(handleBtn.hidden, true);
+      assert.equal(input.value, getCommunityIdentity().handle);
+      assert.equal(dom.document.activeElement, input);
+
+      input.value = 'InlineHero';
+      let prevented = false;
+      let stopped = false;
+      input.trigger('keydown', {
+        key: 'Enter',
+        preventDefault() { prevented = true; },
+        stopPropagation() { stopped = true; },
+      });
+      assert.equal(prevented, true);
+      assert.equal(stopped, true);
+      assert.equal(form.hidden, true);
+      assert.equal(handleBtn.hidden, false);
+      assert.equal(getCommunityIdentity().handle, 'InlineHero');
+      assert.match(handleBtn.textContent, /@InlineHero/);
+      assert.equal(dom.document.activeElement, handleBtn);
+
+      // Escape cancels and stops propagation so the board-level Escape handler stays out of it.
+      handleBtn.trigger('click');
+      assert.equal(form.hidden, false);
+      input.value = 'DiscardMe';
+      let cancelPrevented = false;
+      let cancelStopped = false;
+      input.trigger('keydown', {
+        key: 'Escape',
+        preventDefault() { cancelPrevented = true; },
+        stopPropagation() { cancelStopped = true; },
+      });
+      assert.equal(cancelPrevented, true);
+      assert.equal(cancelStopped, true);
+      assert.equal(form.hidden, true);
+      assert.equal(handleBtn.hidden, false);
+      assert.equal(getCommunityIdentity().handle, 'InlineHero');
+      assert.match(handleBtn.textContent, /@InlineHero/);
+      assert.equal(dom.document.activeElement, handleBtn);
+      assert.equal(backCalls, 0);
+
+      // Save/Cancel buttons are wired as well.
+      handleBtn.trigger('click');
+      input.value = 'ButtonHero';
+      saveBtn.trigger('click');
+      assert.equal(getCommunityIdentity().handle, 'ButtonHero');
+      assert.equal(dom.document.activeElement, handleBtn);
+
+      handleBtn.trigger('click');
+      input.value = 'CancelledHero';
+      cancelBtn.trigger('click');
+      assert.equal(getCommunityIdentity().handle, 'ButtonHero');
+      assert.equal(dom.document.activeElement, handleBtn);
+
+      assert.equal(promptCalls, 0);
+    } finally {
       resetHostBridgeForTests();
     }
   });

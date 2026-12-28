@@ -1,7 +1,4 @@
-import { reserve, episodes, type Episode } from './cinematics/reserve';
-import { escalation, escalationEpisodes, type EscalationEpisode } from './cinematics/escalation';
 import { isStoryCaseId } from './sim/story-state';
-import { foothills } from './cinematics/foothills';
 import { GameAudio } from './audio/game-audio';
 import { trackForLevel } from './audio/samples';
 import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from './sim/level';
@@ -39,15 +36,13 @@ import { TitleScene } from './render/title-scene';
 import type { RunCallback, TitleVisitMemory } from './render/title-antics';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
-import { finale } from './cinematics/finale';
 import type { CutsceneCue } from './ending-timeline';
 import { StoryDirector } from './cinematics/director';
-import { ENDING_CINEMATIC_ID, createEndingDefinition } from './cinematics/ending-definition';
-import { productionShowcase } from './cinematics/showcase';
 import type { CinematicContext, CinematicDefinition } from './cinematics/types';
 import './ui/ending-cutscene.css';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
+import { isTypingTarget } from './ui/menu-nav';
 import { RequisitionModal } from './ui/requisition';
 import {
   LAST_MODE_STORAGE_KEY,
@@ -115,19 +110,8 @@ const skipTitleBase =
   (debugRequested && !params.has('title'));
 
 const container = document.getElementById('game')!;
-const BOOT_LINES = [
-  'Locating Gary…',
-  'Briefing junior god…',
-  'Telling Gary not to hug bears…',
-  'Inflating clouds…',
-  'Polishing the sun…',
-  'Filing hazard paperwork…',
-  'Bribing the marmot…',
-  'Calibrating the halo…',
-  'Sorting the shrines…',
-  'Stretching the chasm…',
-  'Awaiting a miracle…',
-];
+const ENDING_CINEMATIC_ID = '006C';
+const BOOT_FALLBACK_LINE = 'Locating Gary…';
 const BOOT_BAR_START = 8;
 
 interface BootScreen {
@@ -200,9 +184,11 @@ async function loadFonts(onProgress?: (loaded: number, total: number) => void) {
 async function boot() {
   const bootScreen = adoptBootScreen();
   if (bootScreen.status) {
-    bootScreen.status.textContent = BOOT_LINES[Math.floor(Math.random() * BOOT_LINES.length)];
+    if (!bootScreen.status.textContent?.trim()) {
+      bootScreen.status.textContent = BOOT_FALLBACK_LINE;
+    }
   } else {
-    bootScreen.root.textContent = BOOT_LINES[0];
+    bootScreen.root.textContent = BOOT_FALLBACK_LINE;
   }
   const setBootBar = (pct: number) => {
     const clamped = Math.max(BOOT_BAR_START, Math.min(100, Math.round(pct)));
@@ -255,15 +241,23 @@ async function boot() {
   let activeCustomDoc: CustomLevelDoc | null = null;
   let activeCommunityCourse: CommunityCourseDetail | null = null;
   let customLevelDef: LevelDef | null = null;
+  let customCourseInstance = 0;
   let customBanner: CustomCourseBanner | null = null;
   let customDecodeError: string | null = null;
+  const tagCustomLevel = (compiled: LevelDef, suffix: string): LevelDef => ({
+    ...compiled,
+    id: `${compiled.id}#${suffix}:${++customCourseInstance}`,
+  });
   if (courseParam && bootCourseResult) {
     if (bootCourseResult.ok) {
       const decoded = decodeCustomLevel(bootCourseResult.course.code);
       if (decoded.ok) {
         activeCustomDoc = decoded.doc;
         activeCommunityCourse = bootCourseResult.course;
-        customLevelDef = compileCustomLevel(decoded.doc);
+        customLevelDef = tagCustomLevel(
+          compileCustomLevel(decoded.doc),
+          `c:${bootCourseResult.course.id}:${bootCourseResult.course.updatedAt}`,
+        );
       } else {
         customDecodeError = decoded.error;
       }
@@ -274,7 +268,7 @@ async function boot() {
     const decoded = decodeCustomLevel(extractCustomParam(customParam));
     if (decoded.ok) {
       activeCustomDoc = decoded.doc;
-      customLevelDef = compileCustomLevel(decoded.doc);
+      customLevelDef = tagCustomLevel(compileCustomLevel(decoded.doc), 'u');
     } else {
       customDecodeError = decoded.error;
     }
@@ -377,7 +371,7 @@ async function boot() {
     disposeTitle();
     activeCustomDoc = decoded.doc;
     activeCommunityCourse = course;
-    customLevelDef = compileCustomLevel(decoded.doc);
+    customLevelDef = tagCustomLevel(compileCustomLevel(decoded.doc), `c:${course.id}:${course.updatedAt}`);
     climbStart = undefined;
     mode = 'casual';
     modifiers = decoded.doc.rules?.ironGary ? { ironGary: true } : {};
@@ -464,6 +458,18 @@ async function boot() {
     careerFiles: () => ({ totalDeaths: career.value.totalDeaths, totalShrines: career.value.totalShrines }),
     deferWorld: !skipTitle || editorRequested,
     onBirdFlush: (x) => audio.birdFlutter(x),
+    onContextLost: () => {
+      input.reset();
+      cancelTitleDrag();
+    },
+    onContextRestored: () => {
+      last = performance.now();
+      pausedBackdropFresh = false;
+      if (pause.onTitleScreen) {
+        disposeTitle();
+        redraw();
+      }
+    },
   });
   renderer.setGarySkin(activeClimbSkin, activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined);
   renderer.setPowerFxTheme(career.equippedPowerFx);
@@ -527,22 +533,65 @@ async function boot() {
     },
   });
   const prepTrack = (track: Parameters<typeof audio.prepareTrack>[0]) => audio.prepareTrack(track);
-  for (const reel of ['001A', '001B', '001C'] as const) {
-    storyDirector.registry.register(foothills(renderer.renderer, reel, undefined, prepTrack));
-  }
   function eligibleCampaignClimb() {
     return isStoryCaseId(sim.level.id) && sim.mode === 'casual' && careerEligible &&
       freshEligible() && !activeCommunityCourse && !activeCustomDoc && !editor;
   }
-  for (const id of Object.keys(episodes) as Episode[]) {
-    storyDirector.registry.register(reserve(renderer.renderer, id, prepTrack));
-  }
-  for (const id of Object.keys(escalationEpisodes) as EscalationEpisode[]) {
-    storyDirector.registry.register(escalation(renderer.renderer, id, prepTrack));
-  }
-  for (const id of ['006A', '006B'] as const) {
-    storyDirector.registry.register(finale(renderer.renderer, id, prepTrack));
-  }
+  const registerLazyChapters = () => {
+    const foothillsReels = [
+      ['001A', 'First Day at Heaven HR', 15],
+      ['001B', 'Gary’s Big Idea', 20],
+      ['001C', 'Almost There', 15],
+    ] as const;
+    for (const [id, title, duration] of foothillsReels) {
+      storyDirector.registry.registerLazy({ id, title, duration }, async () => {
+        const { foothills } = await import('./cinematics/foothills');
+        return foothills(renderer.renderer, id, undefined, prepTrack);
+      });
+    }
+    const reserveReels = [
+      ['002A', 'Closed for a Reason', 12],
+      ['002B', 'Divine Intervention', 20],
+      ['003A', 'Proper Equipment', 15],
+      ['003B', 'Someone There?', 25],
+    ] as const;
+    for (const [id, title, duration] of reserveReels) {
+      storyDirector.registry.registerLazy({ id, title, duration }, async () => {
+        const { reserve } = await import('./cinematics/reserve');
+        return reserve(renderer.renderer, id, prepTrack);
+      });
+    }
+    const escalationReels = [
+      ['004A', 'Luxury Accommodation', 18],
+      ['004B', 'Performance Review', 25],
+      ['005A', 'The Way Upstairs', 20],
+      ['005B', 'The Door', 35],
+    ] as const;
+    for (const [id, title, duration] of escalationReels) {
+      storyDirector.registry.registerLazy({ id, title, duration }, async () => {
+        const { escalation } = await import('./cinematics/escalation');
+        return escalation(renderer.renderer, id, prepTrack);
+      });
+    }
+    const finaleReels = [
+      ['006A', 'Please Take a Number', 30],
+      ['006B', 'The Sun’s Front Porch', 18],
+    ] as const;
+    for (const [id, title, duration] of finaleReels) {
+      storyDirector.registry.registerLazy({ id, title, duration }, async () => {
+        const { finale } = await import('./cinematics/finale');
+        return finale(renderer.renderer, id, prepTrack);
+      });
+    }
+    storyDirector.registry.registerLazy(
+      { id: ENDING_CINEMATIC_ID, title: 'One last miracle (Mt. Audacity)', duration: 62 },
+      async () => {
+        const { createEndingDefinition } = await import('./cinematics/ending-definition');
+        return createEndingDefinition(() => renderer.renderer, () => audio.prepareEnding());
+      },
+    );
+  };
+  registerLazyChapters();
   function chapter() {
     if (!eligibleCampaignClimb()) return;
     switch (sim.level.id) {
@@ -554,9 +603,6 @@ async function boot() {
       case 'mt-mirage': return { intro: '005A', ending: '005B', handoff: 33.4 };
     }
   }
-  storyDirector.registry.register(
-    createEndingDefinition(() => renderer.renderer, () => audio.prepareEnding()),
-  );
 
   const endingCutscene = {
     get isOpen() { return storyDirector.isFilmOpen; },
@@ -650,6 +696,7 @@ async function boot() {
   let title: TitleScene | undefined;
   let titleFrame = -Infinity;
   let pausedBackdropFresh = false;
+  let pausedBackdropViewRev = -1;
   let wardrobePreviewSkin: GarySkinId | null = null;
   let wardrobePreviewPowerFx: PowerFxId | null = null;
   let wardrobePreviewEarth: EarthSkinId | null = null;
@@ -794,6 +841,7 @@ async function boot() {
     climbCallback = undefined;
     firstClearPhotoId = undefined;
     preparedOpening = null;
+    requisition?.close();
     releaseCeremony();
     storyDirector.cancelAll();
     promotionCeremony.destroy();
@@ -899,9 +947,11 @@ async function boot() {
     if (pause.canRestart) triggerRestart({ cue: 'paper' });
   });
   input.shouldBlockInput = (event) =>
-    event instanceof PointerEvent
+    (event instanceof PointerEvent
       ? storyDirector.inputGuard.shouldBlockPointer(event)
-      : storyDirector.inputGuard.shouldBlockKey(event);
+      : storyDirector.inputGuard.shouldBlockKey(event)) ||
+    Boolean(requisition?.open) ||
+    renderer.isContextLost;
   input.reset(sim);
   if (tune) tunePanel = new tune.TunePanel(container, restart);
 
@@ -1146,6 +1196,7 @@ async function boot() {
       clutchSavesThisClimb = 0;
       divineFlowThisClimb = 0;
       acc = 0;
+      syncClimbSkin();
       sim = makeSim();
       audio.prepareLevel(sim);
       onProgress(10, 0);
@@ -1156,19 +1207,25 @@ async function boot() {
         film && storyDirector.checkEligibility(film.intro, { isCasualCampaign: true, isEligible: true }).play,
       );
       if (willPlayOpening && film) {
-        const openingDef = film.intro === '001A'
-          ? foothills(renderer.renderer, '001A', () => renderer.render(0, input, false, 1), prepTrack)
-          : storyDirector.registry.get(film.intro);
-        if (openingDef) {
-          try {
+        try {
+          const openingDef = film.intro === '001A'
+            ? (await import('./cinematics/foothills')).foothills(
+                renderer.renderer,
+                '001A',
+                () => renderer.render(0, input, false, 1),
+                prepTrack,
+              )
+            : await storyDirector.registry.resolve(film.intro);
+          if (isCancelled?.()) return;
+          if (openingDef) {
             if (openingDef.prepare) {
               await openingDef.prepare(buildCinematicContext(), new AbortController().signal);
             }
             if (isCancelled?.()) return;
             preparedOpening = { levelId: sim.level.id, mode: sim.mode, def: openingDef };
-          } catch {
-            // Fall back to StoryDirector's normal async prepare + error recovery on Deploy.
           }
+        } catch {
+          // Fall back to StoryDirector's normal async prepare + error recovery on Deploy.
         }
       } else {
         const climbTrack = trackForLevel(sim.level);
@@ -1226,8 +1283,16 @@ async function boot() {
           if (film.intro !== '001A') {
             void storyDirector.playById(film.intro, { kind: 'opening', context: buildCinematicContext() });
           } else {
-            const opening = foothills(renderer.renderer, '001A', () => renderer.render(0, input, false, 1), prepTrack);
-            void storyDirector.playDefinition(opening, { kind: 'opening', context: buildCinematicContext() });
+            void storyDirector.playLazy(
+              '001A',
+              async () => (await import('./cinematics/foothills')).foothills(
+                renderer.renderer,
+                '001A',
+                () => renderer.render(0, input, false, 1),
+                prepTrack,
+              ),
+              { kind: 'opening', context: buildCinematicContext() },
+            );
           }
         }
       }
@@ -1238,6 +1303,7 @@ async function boot() {
       climbCallback = undefined;
       firstClearPhotoId = undefined;
       preparedOpening = null;
+      requisition?.close();
       releaseCeremony();
       storyDirector.cancelAll();
       promotionCeremony.destroy();
@@ -1446,7 +1512,10 @@ async function boot() {
   }
 
   function mountDebugTools(mod: typeof import('./ui/debug-tools')): DebugTools {
-    storyDirector.registry.register(productionShowcase(renderer.renderer));
+    storyDirector.registry.registerLazy(
+      { id: 'DEV', title: 'Production showcase', duration: 194 },
+      async () => (await import('./cinematics/showcase')).productionShowcase(renderer.renderer),
+    );
     const tools = new mod.DebugTools({
       container,
       getSim: () => sim,
@@ -1687,6 +1756,32 @@ async function boot() {
     return view === 'levels' || view === 'challenges' || view === 'settings' || view === 'community';
   };
 
+  function syncDisplayAndHud() {
+    const s = settings.value;
+    const rm = reducedMotion();
+    container.classList.toggle('reduced-motion', rm);
+    renderer.applyDisplaySettings({
+      graphicsQuality: s.graphicsQuality,
+      cartoonSplats: s.cartoonSplats,
+      dangerLines: s.dangerLines,
+      aimReticle: s.aimReticle,
+      performanceOverlay: s.performanceOverlay,
+      reducedMotion: rm,
+    });
+    const boulderLabel = s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
+      ? 'Space'
+      : formatKeyLabel(s.keybinds.boulder);
+    hud.applySettings({
+      hudControls: s.hudControls,
+      reducedMotion: rm,
+      earthLabel: formatKeyLabel(s.keybinds.earth),
+      boulderLabel,
+      swapMousePowers: s.swapMousePowers,
+    });
+    if (rm) title?.resetPointer(true);
+    title?.setReducedMotion(rm);
+  }
+
   settings.subscribe((s) => {
     audio.setMix({
       master: s.muted ? 0 : s.masterVolume,
@@ -1695,50 +1790,19 @@ async function boot() {
       voice: s.voiceVolume,
     });
     setScreenShake(s.screenShake);
-    container.classList.toggle('reduced-motion', reduce.matches || s.reducedMotion);
-    renderer.applyDisplaySettings({
-      graphicsQuality: s.graphicsQuality,
-      cartoonSplats: s.cartoonSplats,
-      dangerLines: s.dangerLines,
-      aimReticle: s.aimReticle,
-      performanceOverlay: s.performanceOverlay,
-      reducedMotion: reduce.matches || s.reducedMotion,
-    });
-    const boulderLabel = s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
-      ? 'Space'
-      : formatKeyLabel(s.keybinds.boulder);
-    hud.applySettings({
-      hudControls: s.hudControls,
-      reducedMotion: reducedMotion(),
-      earthLabel: formatKeyLabel(s.keybinds.earth),
-      boulderLabel,
-      swapMousePowers: s.swapMousePowers,
-    });
+    syncDisplayAndHud();
     input.applySettings({
       keybinds: s.keybinds,
       swapMousePowers: s.swapMousePowers,
       touchHandedness: s.touchHandedness,
     });
-    if (reducedMotion()) title?.resetPointer(true);
-    title?.setReducedMotion(reducedMotion());
     syncSprintAssist();
     redraw();
   });
   window.addEventListener('resize', redraw);
   document.addEventListener('visibilitychange', redraw);
   reduce.addEventListener('change', () => {
-    const rm = reducedMotion();
-    container.classList.toggle('reduced-motion', rm);
-    renderer.applyDisplaySettings({
-      graphicsQuality: settings.value.graphicsQuality,
-      cartoonSplats: settings.value.cartoonSplats,
-      dangerLines: settings.value.dangerLines,
-      aimReticle: settings.value.aimReticle,
-      performanceOverlay: settings.value.performanceOverlay,
-      reducedMotion: rm,
-    });
-    if (rm) title?.resetPointer(true);
-    title?.setReducedMotion(rm);
+    syncDisplayAndHud();
     redraw();
   });
 
@@ -1892,7 +1956,17 @@ async function boot() {
       liveTail = false;
       renderer.holdPorch = eligibleCampaignClimb() && !!sim.audacity &&
         storyDirector.checkEligibility('006B', { isCasualCampaign: true, isEligible: true }).play;
-      if (sim.audacity) void audio.prepareEnding();
+      // Pre-fetch the closing cinematic module during the summit victory lap so the transition is hitch-free.
+      const winFilm = chapter();
+      if (winFilm && storyDirector.checkEligibility(winFilm.ending, { isCasualCampaign: true, isEligible: true }).play) {
+        void storyDirector.registry.resolve(winFilm.ending).catch(() => {});
+      }
+      if (sim.audacity) {
+        void audio.prepareEnding();
+        if (storyDirector.checkEligibility(ENDING_CINEMATIC_ID, { isCasualCampaign: true, isEligible: true }).play) {
+          void storyDirector.registry.resolve(ENDING_CINEMATIC_ID).catch(() => {});
+        }
+      }
       summitAt = sim.now;
     }
   }
@@ -1929,6 +2003,7 @@ async function boot() {
   }
 
   function renderTitle(t: number) {
+    if (renderer.isContextLost) return;
     if (titleCoveredByOpaqueMenu() && Number.isFinite(titleFrame)) {
       // Keep the frozen title frame behind dimmed modals (redrawing once on resize) without burning 30 fps.
       return;
@@ -1977,7 +2052,12 @@ async function boot() {
       return;
     }
     let review = false;
-    const blocked = pause.paused || restartWipe.covering || Boolean(requisition?.open) || promotionCeremony.isOpen;
+    const blocked =
+      pause.paused ||
+      restartWipe.covering ||
+      Boolean(requisition?.open) ||
+      promotionCeremony.isOpen ||
+      renderer.isContextLost;
     if (!blocked) {
       if (summitHitstopMs > 0 || beatHitstopMs > 0) {
         summitHitstopMs = Math.max(0, summitHitstopMs - dt * 1000);
@@ -2013,10 +2093,12 @@ async function boot() {
       if (title) disposeTitle();
       titleFrame = -Infinity;
       const staticPause = blocked && !restartWipe.covering && !review && !debugTools;
-      if (!staticPause || !pausedBackdropFresh) {
+      const viewRev = renderer.viewRevision;
+      if (!staticPause || !pausedBackdropFresh || pausedBackdropViewRev !== viewRev) {
         renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
         hud.update(sim, renderer, input);
         pausedBackdropFresh = staticPause;
+        pausedBackdropViewRev = viewRev;
       }
       if (!blocked && eligibleCampaignClimb() && sim.gary.alive && !sim.won) {
         let discovered = false;
@@ -2135,6 +2217,7 @@ async function boot() {
     customBannerMod.showCustomDecodeError(container, customDecodeError);
   }
 
+  if (skipTitle && !editorRequested) await renderer.ensureMountainView(sim);
   if (previewScore) await previewScore;
   last = performance.now();
   requestAnimationFrame(frame);
@@ -2175,24 +2258,6 @@ async function boot() {
     setLevel,
     worldToScreen: (x: number, y: number) => renderer.worldToScreen(x, y),
   };
-}
-
-function isTypingTarget(target: EventTarget | null): boolean {
-  if (!target || typeof target !== 'object') return false;
-  const node = target as { tagName?: string; isContentEditable?: boolean; matches?: (selector: string) => boolean };
-  if (node.isContentEditable) return true;
-  const tag = node.tagName?.toUpperCase();
-  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
-  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return true;
-  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
-  if (typeof node.matches === 'function') {
-    try {
-      if (node.matches('input, textarea, select, [contenteditable="true"]')) return true;
-    } catch {
-      // Ignore selector errors from unusual fake/browser nodes.
-    }
-  }
-  return false;
 }
 
 void boot();

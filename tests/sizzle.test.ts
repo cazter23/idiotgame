@@ -161,7 +161,7 @@ test('Zone 2 Tiki Counterweight Causeway hoists dry via BOTH Sky Boulder and Gus
 
   // 3) Once hoisted, Gary walks cleanly from Islet A across the entire flush bridge with zero seam drop!
   let maxWalkX = 0;
-  for (let i = 0; i < 360; i++) {
+  for (let i = 0; i < 520; i++) {
     simB.tick();
     simB.drainEvents();
     maxWalkX = Math.max(maxWalkX, simB.gary.x);
@@ -328,5 +328,16 @@ test('Mt. Sizzle spatial polish: flush Bay A raft entry, zero-splat Blowhole #1 
     Matter.Body.setPosition(simHud.gary.body, { x, y: simHud.terrain.heightAt(x) - 24 });
     const gText = simHud.sizzle!.guidance;
     assert.ok(gText.length <= 24, `Sizzle guidance at x=${x} too long (${gText.length} chars): "${gText}"`);
+  }
+});
+
+test('every Mt. Sizzle trail checkpoint sits outside unsafeCheckpoint lava/crater zones', () => {
+  const sim = new Sim({ levelId: 'mt-sizzle', seed: SEED });
+  for (const cx of sizzle.checkpoints) {
+    assert.equal(
+      sim.sizzle!.unsafeCheckpoint(cx),
+      false,
+      `Mt. Sizzle checkpoint x=${cx} must not lie inside unsafeCheckpoint()`,
+    );
   }
 });

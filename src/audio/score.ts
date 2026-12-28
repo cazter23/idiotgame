@@ -9,6 +9,9 @@ interface PlayingTrack {
   gain: GainNode;
 }
 
+/** Every looping climb soundtrack (Sunny Foothills + Mountains 2-6) eligible for the synth fallback. */
+const CLIMB_TRACKS: ReadonlySet<MusicTrack> = new Set(['climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity']);
+
 /**
  * Plays the looping menu and climb soundtrack with smooth crossfades, loading each track lazily
  * when first requested and falling back to a synth loop if loading fails.
@@ -89,7 +92,7 @@ export class Score {
 
   /** Drives the fallback synth loop only when the climb MP3 could not be loaded or decoded. */
   update(obsessed: boolean) {
-    if (this.desired !== 'climb' || !this.failed.has('climb')) return;
+    if (!this.desired || !CLIMB_TRACKS.has(this.desired) || !this.failed.has(this.desired)) return;
     const { currentTime } = this.context;
     // A backgrounded tab can miss frames. Pick up the phrase without playing missed notes all at once.
     if (this.nextNote < currentTime) this.nextNote = currentTime + MUSIC.lead;
@@ -199,8 +202,12 @@ export class Score {
   }
 }
 
-/** Finds non-silent start/end points so MP3 encoder padding doesn't leave a gap on loop wrap. */
-function trimLoopBounds(buffer: AudioBuffer, threshold: number) {
+const loopBoundsCache = new WeakMap<AudioBuffer, { start: number; end: number }>();
+
+/** Finds non-silent start/end points so MP3 encoder padding doesn't leave a gap on loop wrap. Cached per buffer so menu/climb transitions don't rescan full MP3s. */
+export function trimLoopBounds(buffer: AudioBuffer, threshold: number) {
+  const cached = loopBoundsCache.get(buffer);
+  if (cached) return cached;
   const { length, sampleRate, numberOfChannels } = buffer;
   const channels: Float32Array[] = [];
   for (let c = 0; c < numberOfChannels; c++) channels.push(buffer.getChannelData(c));
@@ -213,6 +220,7 @@ function trimLoopBounds(buffer: AudioBuffer, threshold: number) {
   const pad = Math.round(sampleRate * 0.01);
   const start = Math.max(0, first - pad) / sampleRate;
   const end = Math.min(length, last + 1 + pad) / sampleRate;
-  if (end - start <= 5) return { start: 0, end: buffer.duration };
-  return { start, end };
+  const bounds = end - start <= 5 ? { start: 0, end: buffer.duration } : { start, end };
+  loopBoundsCache.set(buffer, bounds);
+  return bounds;
 }

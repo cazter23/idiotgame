@@ -382,6 +382,50 @@ test('endgame ranks (R7 → R9) enforce strict sequential advancement and cascad
   assert.deepEqual(legacy9.claimedRanks, [1, 2, 3, 4, 5, 7, 8, 9]);
 });
 
+test('Rank 9 requires at least 2 Sprint-pillar Citations when unlocking via the Citations path', () => {
+  const r9Def = HR_RANKS.find((r) => r.rank === 9);
+  assert.equal(r9Def?.requiredCitations, 25);
+  assert.equal(r9Def?.requiredSprintCitations, 2);
+
+  const nonSprintIds = CITATIONS.filter((c) => c.pillar !== 'sprint').map((c) => c.id);
+  const sprintIds = CITATIONS.filter((c) => c.pillar === 'sprint').map((c) => c.id);
+  assert.ok(sprintIds.length >= 2);
+
+  const baseR8State = {
+    ...emptyCareerState(),
+    campaignClears: [...CAMPAIGN_ORDER],
+    claimedRanks: [1, 2, 3, 4, 5, 6, 7, 8],
+  };
+
+  // 25 non-Sprint citations (all 23 real non-Sprint IDs + 2 synthetic non-Sprint IDs) must keep Rank 9 locked.
+  const onlyNonSprint25 = {
+    ...baseR8State,
+    unlockedCitations: [...nonSprintIds, 'synthetic-non-sprint-1', 'synthetic-non-sprint-2'].slice(0, 25),
+  };
+  assert.equal(onlyNonSprint25.unlockedCitations.length, 25);
+  assert.equal(computeCareerRank(onlyNonSprint25).rank, 8);
+
+  // 25 citations with only 1 Sprint citation must also keep Rank 9 locked.
+  const oneSprint25 = {
+    ...baseR8State,
+    unlockedCitations: [...nonSprintIds, 'synthetic-non-sprint-1', sprintIds[0]].slice(0, 25),
+  };
+  assert.equal(oneSprint25.unlockedCitations.length, 25);
+  assert.equal(computeCareerRank(oneSprint25).rank, 8);
+
+  // 25 citations including 2 Sprint citations unlocks Rank 9 — and EVERY sprint-pillar citation in CITATIONS must be recognized.
+  for (let i = 0; i < sprintIds.length; i++) {
+    const a = sprintIds[i];
+    const b = sprintIds[(i + 1) % sprintIds.length];
+    const twoSprint25 = {
+      ...baseR8State,
+      unlockedCitations: [...nonSprintIds, a, b].slice(0, 25),
+    };
+    assert.equal(twoSprint25.unlockedCitations.length, 25);
+    assert.equal(computeCareerRank(twoSprint25).rank, 9, `Sprint citations [${a}, ${b}] must count toward Rank 9`);
+  }
+});
+
 test('Shift Reviews and Pay-Grade multiplier scale repeat stipends only (never First Clear, Medals, Citations, or Promotion Bonuses)', () => {
   // Verify all 4 Shift Review tiers.
   const exemplary = performanceReview({ deaths: 0, friendlyFireDeaths: 0, shrines: 4, elapsedMs: 40_000 });

@@ -100,7 +100,7 @@ export const mirage = {
   /** Shimmering heat-haze Mirages that pop when Gary nears or any power disturbs them. */
   mirages: [
     { id: 'oasis', kind: 'oasis', x: 2160, y: 5075, radius: 185 },
-    { id: 'fakeSun', kind: 'fakeSun', x: 9380, y: 3545, radius: 145 },
+    { id: 'fakeSun', kind: 'fakeSun', x: 9380, y: 3570, radius: 145 },
   ] as readonly MirageDecoyDef[],
   /** Swiveling Bronze & Lapis Sun-Baffle guarding the Temple Gate beneath Solar Prism #1. */
   sunBaffle: {
@@ -191,7 +191,7 @@ export const mirage = {
     [4700, 5780],
     [5860, 7580],
     [8200, 8540],
-    [8820, 9760],
+    [8820, 9980],
     [10140, 11800],
   ] as readonly (readonly [number, number])[],
 } as const;
@@ -406,15 +406,15 @@ export function buildMtMirageLevel(): LevelDef {
   at(9700, 3600);
   at(10060, 3585);
   sunPendulums.push({
-    pivotX: 9540,
-    pivotY: 3290,
+    pivotX: 9690,
+    pivotY: 3240,
     armLength: 265,
     bobRadius: 44,
     maxAngle: 0.96,
     periodMs: 4200,
     phaseOffsetMs: 500,
   });
-  updrafts.push({ x: 9880, width: 96, height: 320, style: 'canyon' });
+  updrafts.push({ x: 10010, width: 96, height: 320, style: 'canyon' });
 
   // Climax Phase 1: Colossal Eclipse Wheel (RotatingSlab #4) + Sweeping Solar Prism #4.
   at(10800, 3155);

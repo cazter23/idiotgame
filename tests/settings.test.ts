@@ -683,5 +683,53 @@ test('HUD depleted slots and TouchControls respect discounted effectiveCost()', 
     const touchButtons = (touch as unknown as { buttons: Map<string, FakeElement> }).buttons;
     assert.equal(touchButtons.get('earth')!.disabled, false, 'touch Earth button must unlock under discount');
     assert.equal(touchButtons.get('boulder')!.disabled, true, 'touch Boulder stays disabled');
+
+    const touchCosts = (touch as unknown as { costNodes: Map<string, FakeElement> }).costNodes;
+    assert.equal(touchCosts.get('earth')!.textContent, `${discountedEarth} Faith`, 'touch Earth cost must show discounted Faith');
+    assert.equal(
+      touchCosts.get('boulder')!.textContent,
+      `${Math.round(POWERS.boulder.cost * 0.8)} Faith`,
+      'touch Boulder cost must show discounted Faith',
+    );
+  });
+});
+
+test('TouchControls disables suspended powers, clears armed reticle, and restores them', async () => {
+  const { TouchControls } = await import('../src/ui/touch-controls');
+  withFakeDom(() => {
+    const touchGame = new FakeElement('div');
+    const touch = new TouchControls(touchGame as unknown as HTMLElement, () => {});
+    touch.setLoadout(['gust', 'earth', 'boulder']);
+    touch.setPower('earth');
+    assert.equal(touch.power, 'earth');
+
+    let earthSuspended = true;
+    const mockPowers = {
+      energy: 100,
+      enabled: true,
+      costScale: 0,
+      effectiveCost: () => 0,
+      isSuspended: (kind: string) => earthSuspended && kind === 'earth',
+    };
+
+    touch.update(mockPowers as never);
+    const buttons = (touch as unknown as { buttons: Map<string, FakeElement> }).buttons;
+    const costNodes = (touch as unknown as { costNodes: Map<string, FakeElement> }).costNodes;
+    const earthBtn = buttons.get('earth')!;
+    const boulderBtn = buttons.get('boulder')!;
+
+    assert.equal(earthBtn.disabled, true, 'suspended power button must be disabled');
+    assert.equal(earthBtn.classList.contains('is-suspended'), true, 'suspended power button must have is-suspended class');
+    assert.equal(earthBtn.dataset.suspendLabel, 'Suspended', 'suspended power button must set suspendLabel');
+    assert.equal(touch.power, null, 'arming must clear when the armed power is suspended');
+    assert.equal(boulderBtn.disabled, false, 'non-suspended power stays enabled');
+    assert.equal(boulderBtn.classList.contains('is-suspended'), false);
+    assert.equal(costNodes.get('earth')!.textContent, '0 Faith', '0-cost summit sandbox displays 0 Faith');
+
+    earthSuspended = false;
+    touch.update(mockPowers as never);
+    assert.equal(earthBtn.disabled, false, 'button re-enables when suspension ends');
+    assert.equal(earthBtn.classList.contains('is-suspended'), false);
+    assert.equal(earthBtn.dataset.suspendLabel, undefined);
   });
 });

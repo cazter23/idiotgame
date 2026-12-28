@@ -54,7 +54,7 @@ import {
   powerMousePrefix,
   touchShortcutHelp,
 } from './power-meta';
-import { directionForKey, focusInDirection, type NavDirection } from './menu-nav';
+import { directionForKey, focusInDirection, isTypingTarget, trapTabKey, type NavDirection } from './menu-nav';
 import { RunSummary, type RunCompletionMeta } from './run-summary';
 import { formatSprintTime, nextSprintMedal, type SprintMedal, type SprintRecord } from './run-records';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
@@ -1515,6 +1515,25 @@ export class Pause {
     }
   }
 
+  private isTextEntryTarget(target: EventTarget | null): boolean {
+    if (!isTypingTarget(target)) return false;
+    const node = target as { tagName?: string; type?: string };
+    const isInput =
+      (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) ||
+      node.tagName?.toUpperCase() === 'INPUT';
+    if (isInput && (node.type === 'range' || node.type === 'checkbox' || node.type === 'radio')) {
+      return false;
+    }
+    return true;
+  }
+
+  private isInsideArchives(target: EventTarget | null): boolean {
+    if (target instanceof Element && target.closest('.first-case')) return true;
+    const active = document.activeElement;
+    if (active instanceof Element && active.closest('.first-case')) return true;
+    return Boolean(document.querySelector?.('dialog.first-case[open]'));
+  }
+
   /** WASD/arrow focus navigation for the visible menu overlay. */
   private onNavKey(event: KeyboardEvent) {
     if (event.target instanceof Element && event.target.closest('.first-case')) return;
@@ -1523,10 +1542,7 @@ export class Pause {
     const view = this.menuView();
     if (!view) return;
     const target = event.target;
-    if (target instanceof HTMLElement &&
-        (target.isContentEditable || target.matches('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea, select'))) {
-      return;
-    }
+    if (this.isTextEntryTarget(target)) return;
     const key = event.key === ' ' ? ' ' : event.key.toLowerCase();
     const direction = directionForKey(key);
     if (!direction) return;
@@ -1624,18 +1640,19 @@ export class Pause {
   }
 
   private onKey(event: KeyboardEvent) {
+    if (this.isInsideArchives(event.target)) return;
     if (this.editorActive || this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.settingsPanel.isCapturingKey) return;
     const target = event.target;
     const key = event.key === ' ' ? ' ' : event.key.toLowerCase();
-    const isTextInput = target instanceof HTMLElement &&
-      (target.isContentEditable || target.matches('input:not([type=range]):not([type=checkbox]):not([type=radio]), textarea'));
+    const isTextInput = this.isTextEntryTarget(target);
     if (!event.repeat && !isTextInput && key === this.settings.value.keybinds.mute) {
       this.settings.toggleMute();
       return;
     }
     const view = this.menuView();
     if (view) {
+      if (trapTabKey(event, this.menu)) return;
       // Buttons already activate on Enter; checkboxes only toggle on Space natively.
       if (!event.repeat && event.key === 'Enter' && target instanceof HTMLInputElement && target.type === 'checkbox') {
         event.preventDefault();
@@ -1675,20 +1692,28 @@ export class Pause {
         return;
       }
       if (view === 'challenges') {
+        const resumeByPause =
+          this.returnFromLevels === 'menu' &&
+          key === this.settings.value.keybinds.pause &&
+          !(target instanceof HTMLButtonElement && key === ' ');
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
           this.set('levels');
-        } else if (!event.repeat && key === this.settings.value.keybinds.pause) {
+        } else if (!event.repeat && resumeByPause) {
           if (key === ' ') event.preventDefault();
           this.set('running');
         }
         return;
       }
       if (view === 'levels') {
+        const resumeByPause =
+          this.returnFromLevels === 'menu' &&
+          key === this.settings.value.keybinds.pause &&
+          !(target instanceof HTMLButtonElement && key === ' ');
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
           this.levels.back();
-        } else if (!event.repeat && key === this.settings.value.keybinds.pause) {
+        } else if (!event.repeat && resumeByPause) {
           if (key === ' ') event.preventDefault();
           this.set('running');
         }
@@ -1702,7 +1727,7 @@ export class Pause {
       }
     }
     if (event.repeat) return;
-    if (target instanceof HTMLInputElement || target instanceof HTMLTextAreaElement) return;
+    if (isTypingTarget(target)) return;
     if (event.key === 'Escape') {
       event.preventDefault();
       this.set(this.state === 'menu' ? 'running' : 'menu');

@@ -18,7 +18,9 @@ export class SunPendulum implements Hazard {
   readonly id = nextHazardId();
   readonly lureText: string;
   readonly noticeStyle = 'skyward' as const;
-  readonly lureRadius = 290;
+  get lureRadius(): number {
+    return Math.max(SUN_PENDULUM.lureRadius, Math.sin(this.maxAngle) * this.armLength + this.bobRadius + 150);
+  }
   ignoredUntil = 0;
   passed = false;
   removed = false;

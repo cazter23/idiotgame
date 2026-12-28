@@ -39,6 +39,8 @@ export class LavaPit implements Hazard {
   readonly crusts: BasaltCrust[] = [];
   /** Set externally by set-piece directors (e.g. hoisted Spa Bridge or flush entry raft) to suppress rim toe-dip pauses. */
   bridgedAtRim = false;
+  /** Optional dry bridge span currently covering part of this lava pit (suppresses lure & threat while on/approaching it). */
+  bridgedSpan: { x1: number; x2: number } | null = null;
   private pausedMs = 0;
   private toeDipStartedAt = -1;
 
@@ -70,8 +72,14 @@ export class LavaPit implements Hazard {
   }
 
   alluring() {
-    // Ignore lava basins far underneath Gary (e.g., walking across an overhead Spa Gazebo or Obsidian Terrace).
-    return !this.removed && this.currentSurfaceY - this.ctx.gary.y <= 115;
+    const g = this.ctx.gary;
+    // Ignore lava basins far underneath Gary (e.g., walking across an overhead Spa Gazebo or Obsidian Terrace)
+    // or while Gary is approaching or crossing a hoisted dry bridge spanning this rim.
+    if (this.removed || this.currentSurfaceY - g.y > 115) return false;
+    if (this.bridgedSpan && g.x >= this.bridgedSpan.x1 - 240 && g.x <= this.bridgedSpan.x2 - 24) {
+      return false;
+    }
+    return true;
   }
 
   checkPassed(g: Gary) {
@@ -114,6 +122,14 @@ export class LavaPit implements Hazard {
 
   threatens(g: Gary): boolean {
     if (this.removed || !g.alive) return false;
+    if (
+      this.bridgedSpan &&
+      g.x >= this.bridgedSpan.x1 - 24 &&
+      g.x <= this.bridgedSpan.x2 - 16 &&
+      g.feetY <= this.currentSurfaceY - 12
+    ) {
+      return false;
+    }
     const distX = g.x < this.def.x1 ? this.def.x1 - g.x : g.x > this.def.x2 ? g.x - this.def.x2 : 0;
     return distX <= LAVA.dangerDistance && g.y >= this.currentSurfaceY - 140;
   }
@@ -226,6 +242,7 @@ export class LavaPit implements Hazard {
 
   reset() {
     this.bridgedAtRim = false;
+    this.bridgedSpan = null;
     this.pausedMs = 0;
     this.toeDipStartedAt = -1;
     this.currentSurfaceY = this.def.surfaceY;

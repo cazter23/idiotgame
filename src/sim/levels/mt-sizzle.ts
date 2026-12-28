@@ -99,7 +99,7 @@ export const sizzle = {
     blowholeX: 10860,
     rimX: 11410,
   },
-  checkpoints: [1900, 3480, 4640, 6220, 7540, 9220, 10680] as readonly number[],
+  checkpoints: [1920, 3480, 4640, 6220, 7540, 9220, 10680] as readonly number[],
   clearSpans: [
     [770, 845],
     [960, 1480],
@@ -267,7 +267,7 @@ export function buildMtSizzleLevel(): LevelDef {
   at(6080, 4270);
   at(6120, 4085);
   at(6220, 4025);
-  lavaPits.push({ x1: 5220, x2: 6120, surfaceY: 4110, bottomY: 4270, surgeAmp: 12, surgePeriodMs: 5200, surgePhaseMs: 1700 });
+  lavaPits.push({ x1: 5220, x2: 6120, surfaceY: 4110, bottomY: 4270, surgeAmp: 12, surgePeriodMs: 5200, surgePhaseMs: 1700, quietLure: true });
 
   // Islet B: Mortar Vent #1 (aims back over Causeway) + Blowhole #1 launching onto the Spa Gazebo.
   at(6640, 4020);

@@ -84,12 +84,20 @@ export class TouchControls {
   }
 
   update(powers: GodPowers) {
-    this.syncCosts();
+    this.syncCosts(powers);
     const effectiveCost = (baseCost: number) =>
       typeof powers.effectiveCost === 'function' ? powers.effectiveCost(baseCost) : baseCost;
     for (const meta of this.spotPowers) {
       const button = this.buttons.get(meta.kind);
-      if (button) button.disabled = !powers.enabled || powers.energy < effectiveCost(meta.cost());
+      if (!button) continue;
+      const suspended = typeof powers.isSuspended === 'function' && powers.isSuspended(meta.kind);
+      button.classList.toggle('is-suspended', suspended);
+      if (suspended) {
+        button.dataset.suspendLabel = 'Suspended';
+      } else {
+        delete button.dataset.suspendLabel;
+      }
+      button.disabled = !powers.enabled || suspended || powers.energy < effectiveCost(meta.cost());
     }
     if (this.armed && this.buttons.get(this.armed)?.disabled) this.setPower(null);
   }
@@ -137,13 +145,17 @@ export class TouchControls {
     return button;
   }
 
-  private syncCosts() {
-    const key = this.spotPowers.map((meta) => `${meta.kind}:${meta.cost()}`).join('|');
+  private syncCosts(powers?: GodPowers) {
+    const costOf = (meta: SpotPowerMeta) => {
+      const base = meta.cost();
+      return powers && typeof powers.effectiveCost === 'function' ? powers.effectiveCost(base) : base;
+    };
+    const key = this.spotPowers.map((meta) => `${meta.kind}:${costOf(meta)}`).join('|');
     if (key === this.costKey) return;
     this.costKey = key;
     for (const meta of this.spotPowers) {
       const node = this.costNodes.get(meta.kind);
-      if (node) node.textContent = `${meta.cost()} Faith`;
+      if (node) node.textContent = `${costOf(meta)} Faith`;
     }
   }
 }

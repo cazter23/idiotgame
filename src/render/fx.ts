@@ -46,6 +46,8 @@ const breathMat = new THREE.MeshBasicMaterial({
   depthWrite: false,
 });
 const BREATH_POOL = 18;
+/** Cap for pooled puff/basic materials so a peak-particle burst doesn't retain unbounded GPU materials. */
+const MAT_POOL_CAP = 128;
 // Taper the tail and curl the leading end of the wind like a brush stroke.
 const curl = new THREE.Shape();
 curl.moveTo(-1.3,0);
@@ -69,6 +71,10 @@ const _fxMat = new THREE.Matrix4();
 
 export function setScreenShake(enabled: boolean) {
   screenShakeEnabled = enabled;
+}
+
+export function isScreenShakeEnabled(): boolean {
+  return screenShakeEnabled;
 }
 
 export function setCartoonSplats(enabled: boolean) {
@@ -199,7 +205,8 @@ export class Fx {
   }
 
   private releasePuffMaterial(mat: THREE.Material) {
-    this.puffMatPool.push(mat as THREE.MeshToonMaterial);
+    if (this.puffMatPool.length >= MAT_POOL_CAP) mat.dispose();
+    else this.puffMatPool.push(mat as THREE.MeshToonMaterial);
   }
 
   private acquireBasicMaterial(color: number, opacity: number) {
@@ -215,7 +222,14 @@ export class Fx {
   }
 
   private releaseBasicMaterial(mat: THREE.Material) {
-    this.basicMatPool.push(mat as THREE.MeshBasicMaterial);
+    if (this.basicMatPool.length >= MAT_POOL_CAP) mat.dispose();
+    else this.basicMatPool.push(mat as THREE.MeshBasicMaterial);
+  }
+
+  /** Trim pooled materials back to the cap, disposing overflow (used by clear()). */
+  private trimMaterialPools() {
+    while (this.puffMatPool.length > MAT_POOL_CAP) this.puffMatPool.pop()!.dispose();
+    while (this.basicMatPool.length > MAT_POOL_CAP) this.basicMatPool.pop()!.dispose();
   }
 
   clear() {
@@ -247,6 +261,7 @@ export class Fx {
     // Particle materials are pooled and reused across restarts.
     for (const p of this.puffs) this.releasePuffMaterial(p.mesh.material as THREE.Material);
     for (const s of this.streaks) this.releaseBasicMaterial(s.mesh.material as THREE.Material);
+    this.trimMaterialPools();
     this.puffs = [];
     this.streaks = [];
     this.splats = [];

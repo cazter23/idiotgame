@@ -80,7 +80,11 @@ export class HttpCommunityService implements CommunityService {
     }
 
     if (res.status === 204) return undefined as T;
-    return (await res.json()) as T;
+    try {
+      return (await res.json()) as T;
+    } catch {
+      throw new CommunityError('server', 'Unexpected response from Community Board.', res.status);
+    }
   }
 
   listCourses(query: CourseListQuery): Promise<CourseListPage> {

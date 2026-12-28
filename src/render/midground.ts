@@ -1,6 +1,7 @@
 import { resort } from '../sim/levels/resort';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
+import { getLevel, type LevelDef } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { bakeStatic } from './bake';
@@ -153,6 +154,7 @@ export class MidgroundView {
   private quality: QualityLevel = 'high';
   private reducedMotion = false;
   private levelId = '';
+  private levelRef: LevelDef | null = null;
   private lookKey = '';
   private fogMaterials: { mat: THREE.MeshToonMaterial; baseColor: THREE.Color; baseEmissive: THREE.Color; pull: number }[] = [];
   private mgMatCache = new Map<string, THREE.MeshToonMaterial>();
@@ -231,7 +233,15 @@ export class MidgroundView {
   /** Rebuild midground ridges and landmarks when switching to a different mountain or look. */
   setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides)) {
     const nextLook = this.levelLookKey(sim);
-    if (sim.level.id === this.levelId && nextLook === this.lookKey) return;
+    const sameLevel = sim.level.id === this.levelId && (Boolean(getLevel(sim.level.id)) || sim.level === this.levelRef);
+    if (sameLevel && nextLook === this.lookKey) return;
+    this.clearStatic();
+    this.build(sim, biomes);
+  }
+
+  /** Force-rebuild midground static geometry (e.g. after WebGL context restoration). */
+  rebuildStatic(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides)) {
+    if (!this.levelId) return;
     this.clearStatic();
     this.build(sim, biomes);
   }
@@ -268,6 +278,7 @@ export class MidgroundView {
 
   private build(sim: Sim, biomes: BiomeMap) {
     this.levelId = sim.level.id;
+    this.levelRef = sim.level;
     this.lookKey = this.levelLookKey(sim);
     const minDomain = sim.level.surface[1].x;
     const maxDomain = sim.level.surface[sim.level.surface.length - 2].x;

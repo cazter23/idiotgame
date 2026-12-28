@@ -65,6 +65,46 @@
   background: #ffe9b5;
 }
 
+.comm-handle-btn[hidden],
+.comm-handle-form[hidden] {
+  display: none !important;
+}
+
+.comm-handle-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.comm-handle-input {
+  width: 148px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--ink, #151930);
+  font: 800 12px/1.2 Nunito, system-ui, sans-serif;
+}
+
+.comm-handle-input:focus {
+  outline: 2px solid #2f9e95;
+  outline-offset: 1px;
+}
+
+.comm-handle-input[aria-invalid="true"] {
+  border-color: #b4322b;
+  background: #fee9e7;
+}
+
+.comm-handle-form .comm-btn {
+  padding: 4px 9px;
+  border-radius: 999px;
+  font-size: 11.5px;
+  box-shadow: 0 1.5px 0 var(--ink, #151930);
+}
+
 .comm-tabs {
   display: flex;
   gap: 6px;
@@ -513,5 +553,18 @@
   }
   .comm-grid {
     grid-template-columns: 1fr;
+  }
+  .comm-handle-input {
+    width: 124px;
+  }
+}
+
+@media (max-height: 520px) and (orientation: landscape) {
+  .comm-handle-input {
+    width: 124px;
+    padding: 3px 8px;
+  }
+  .comm-handle-form .comm-btn {
+    padding: 3px 8px;
   }
 }

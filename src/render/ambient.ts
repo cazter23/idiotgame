@@ -1,5 +1,5 @@
 import * as THREE from 'three';
-import type { CustomLookDef, CustomWeatherKind, LevelVisualTheme } from '../sim/level';
+import { getLevel, type CustomLookDef, type CustomWeatherKind, type LevelDef, type LevelVisualTheme } from '../sim/level';
 import type { Sim, WindState } from '../sim/sim';
 import type { Atmosphere } from './atmosphere';
 import { BiomeMap } from './biomes';
@@ -247,6 +247,7 @@ export class AmbientLife {
   private quality: QualityLevel = 'high';
   private reducedMotion = false;
   private levelId = '';
+  private levelRef: LevelDef | null = null;
   private lookKey = '';
   private biomes: BiomeMap;
   private theme: LevelVisualTheme = 'sunny';
@@ -422,12 +423,14 @@ export class AmbientLife {
   /** Reposition butterflies and base-camp smoke only when switching to a different mountain or look. */
   setSim(sim: Sim, biomes: BiomeMap = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides)) {
     const nextLook = this.levelLookKey(sim);
-    if (sim.level.id === this.levelId && nextLook === this.lookKey) return;
+    const sameLevel = sim.level.id === this.levelId && (Boolean(getLevel(sim.level.id)) || sim.level === this.levelRef);
+    if (sameLevel && nextLook === this.lookKey) return;
     this.placeForLevel(sim, biomes);
   }
 
   private placeForLevel(sim: Sim, biomes: BiomeMap) {
     this.levelId = sim.level.id;
+    this.levelRef = sim.level;
     this.lookKey = this.levelLookKey(sim);
     this.biomes = biomes;
     this.theme = sim.level.visualTheme ?? 'sunny';

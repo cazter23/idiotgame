@@ -86,6 +86,8 @@ export class CommunityView {
 
   private readonly modePill: HTMLElement;
   private readonly handleBtn: HTMLButtonElement;
+  private readonly handleForm: HTMLFormElement;
+  private readonly handleInput: HTMLInputElement;
   private readonly searchInput: HTMLInputElement;
   private readonly themeSelect: HTMLSelectElement;
   private readonly diffSelect: HTMLSelectElement;
@@ -119,8 +121,48 @@ export class CommunityView {
     this.modePill = makeEl('span', 'comm-mode-pill', 'LOCAL BOARD');
     this.handleBtn = makeEl('button', 'comm-handle-btn');
     this.handleBtn.type = 'button';
-    this.handleBtn.addEventListener('click', () => this.editHandle());
-    titleWrap.append(this.modePill, this.handleBtn);
+    this.handleBtn.addEventListener('click', () => this.openHandleEditor());
+
+    this.handleForm = makeEl('form', 'comm-handle-form');
+    this.handleForm.hidden = true;
+    this.handleForm.setAttribute('aria-label', 'Edit creator handle');
+    this.handleForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      this.saveHandleEdit();
+    });
+    this.handleForm.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      this.cancelHandleEdit();
+    });
+
+    this.handleInput = makeEl('input', 'comm-handle-input');
+    this.handleInput.type = 'text';
+    this.handleInput.maxLength = COMMUNITY_LIMITS.maxHandleLength;
+    this.handleInput.placeholder = 'Handle (2–24 chars)';
+    this.handleInput.setAttribute('aria-label', 'Creator handle');
+    this.handleInput.addEventListener('keydown', (event) => {
+      if (event.key === 'Enter') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.saveHandleEdit();
+      } else if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        this.cancelHandleEdit();
+      }
+    });
+
+    const handleSave = makeEl('button', 'comm-btn comm-btn-gold comm-handle-save', 'Save');
+    handleSave.type = 'button';
+    handleSave.addEventListener('click', () => this.saveHandleEdit());
+    const handleCancel = makeEl('button', 'comm-btn comm-btn-secondary comm-handle-cancel', 'Cancel');
+    handleCancel.type = 'button';
+    handleCancel.addEventListener('click', () => this.cancelHandleEdit());
+    this.handleForm.append(this.handleInput, handleSave, handleCancel);
+
+    titleWrap.append(this.modePill, this.handleBtn, this.handleForm);
 
     const createBtn = makeEl('button', 'comm-btn comm-btn-gold', '+ Create');
     createBtn.type = 'button';
@@ -240,6 +282,9 @@ export class CommunityView {
       : 'Offline sandbox mode (ready to connect to Cloudflare Pages + D1)';
 
     const identity = getCommunityIdentity();
+    if (identity.isHostedAccount && !this.handleForm.hidden) {
+      this.closeHandleEditor(false);
+    }
     this.handleBtn.textContent = identity.isHostedAccount
       ? `@${identity.handle}`
       : `@${identity.handle} ✎`;
@@ -248,16 +293,44 @@ export class CommunityView {
       : 'Click to change your creator handle';
   }
 
-  private editHandle(): void {
+  private openHandleEditor(): void {
     const identity = getCommunityIdentity();
     if (identity.isHostedAccount) return;
-    const next = window.prompt('Set your Heaven HR creator handle (2–24 chars):', identity.handle);
-    if (next === null) return;
+    this.handleBtn.hidden = true;
+    this.handleForm.hidden = false;
+    this.handleInput.value = identity.handle;
+    this.handleInput.removeAttribute('aria-invalid');
+    this.handleInput.focus();
+    if (typeof this.handleInput.select === 'function') this.handleInput.select();
+  }
+
+  private cancelHandleEdit(): void {
+    this.closeHandleEditor(true);
+  }
+
+  private closeHandleEditor(returnFocus: boolean): void {
+    this.handleInput.value = '';
+    this.handleInput.removeAttribute('aria-invalid');
+    this.handleForm.hidden = true;
+    this.handleBtn.hidden = false;
+    if (returnFocus) this.handleBtn.focus();
+  }
+
+  private saveHandleEdit(): void {
+    const identity = getCommunityIdentity();
+    if (identity.isHostedAccount) {
+      this.closeHandleEditor(false);
+      return;
+    }
+    const next = this.handleInput.value;
     const saved = setLocalHandle(next);
     if (saved === identity.handle && next.trim() !== identity.handle) {
       this.flashStatus('Handle must be at least 2 characters.', true);
+      this.handleInput.setAttribute('aria-invalid', 'true');
+      this.handleInput.focus();
       return;
     }
+    this.closeHandleEditor(true);
     this.syncHeaderMeta();
     this.flashStatus(`Creator handle updated to @${saved}.`);
     if (this.tab === 'mine') void this.refresh(true);
@@ -272,6 +345,7 @@ export class CommunityView {
   show(): void {
     this.isOpen = true;
     this.closeDrawer();
+    this.closeHandleEditor(false);
     this.syncHeaderMeta();
     void this.refresh(true);
   }
@@ -279,6 +353,7 @@ export class CommunityView {
   close(): void {
     this.isOpen = false;
     this.closeDrawer();
+    this.closeHandleEditor(false);
     if (this.searchTimer !== null) {
       window.clearTimeout(this.searchTimer);
       this.searchTimer = null;

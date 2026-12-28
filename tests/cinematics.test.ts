@@ -172,10 +172,10 @@ test('filmMode setting defaults to skip, parses defensively, and persists indepe
   };
   try {
     const store = new SettingsStore(false);
-    store.update({ filmMode: 'once' });
-    assert.equal(JSON.parse(bag.get(SETTINGS_STORAGE_KEY)!).filmMode, 'once');
+    store.update({ filmMode: 'always' });
+    assert.equal(JSON.parse(bag.get(SETTINGS_STORAGE_KEY)!).filmMode, 'always');
     const reloaded = new SettingsStore(false);
-    assert.equal(reloaded.value.filmMode, 'once');
+    assert.equal(reloaded.value.filmMode, 'always');
   } finally {
     (globalThis as { localStorage?: unknown }).localStorage = prevStorage;
   }
@@ -677,6 +677,141 @@ test('StoryDirector covers the canvas during async prepare and stops music on fa
       }
       assert.equal(hasPrepVeil(), false);
       assert.equal(stops, stopsBeforeFail + 1);
+      director.dispose();
+    } finally {
+      restore();
+    }
+  } finally {
+    dom.restore();
+  }
+});
+
+test('CinematicRegistry.registerLazy and StoryDirector resolve lazily, skip without loading, cancel cleanly, and recover on error', async () => {
+  const dom = installFakeDom();
+  try {
+    const { document } = dom;
+    const parent = document.createElement('div');
+    const gameWrap = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    gameWrap.appendChild(canvas);
+    parent.appendChild(gameWrap);
+    document.body.appendChild(parent);
+    const restore = patchFakeDomForPlayer(document, canvas, gameWrap, parent);
+    try {
+      let filmMode: 'skip' | 'always' = 'skip';
+      const handled: string[] = [];
+      let stops = 0;
+      const director = new StoryDirector(parent as unknown as HTMLElement, {
+        player: {
+          canvas: canvas as unknown as HTMLCanvasElement,
+          onMusic: () => {},
+          onStopMusic: () => { stops++; },
+          onCue: () => {},
+        },
+        getFilmMode: () => filmMode,
+        getHandledFilms: () => handled,
+        onFilmHandled: (id) => handled.push(id),
+        setCutsceneActive: () => {},
+        suspendGameplay: () => {},
+        resumeGameplay: () => {},
+      });
+
+      const hasPrepVeil = () =>
+        (parent.children as unknown as Array<{ className?: string }>).some((c) => c.className === 'ec-prep-veil');
+
+      let loads = 0;
+      director.registry.registerLazy({ id: '002A', title: 'Closed for a Reason', duration: 12 }, async () => {
+        loads++;
+        return makeDummyDef({ id: '002A', title: 'Closed for a Reason', duration: 12 });
+      });
+
+      assert.equal(director.registry.has('002A'), true);
+      assert.equal(director.registry.get('002A'), undefined);
+      assert.deepEqual(director.registry.getMeta('002A'), { id: '002A', title: 'Closed for a Reason', duration: 12 });
+      assert.equal(director.registry.listMeta().length, 1);
+      assert.equal(loads, 0);
+
+      // When filmMode is 'skip', playById skips without invoking the lazy loader.
+      let skipDone = false;
+      const skipped = await director.playById('002A', {
+        kind: 'opening',
+        context: makeContext(),
+        onDone: () => { skipDone = true; },
+      });
+      assert.equal(skipped, false);
+      assert.equal(skipDone, true);
+      assert.deepEqual(handled, ['002A']);
+      assert.equal(loads, 0, 'skipping an ineligible film must not download its lazy chunk');
+
+      // When eligible, playById resolves the loader once, caches the definition, and opens the player.
+      filmMode = 'always';
+      const started = await director.playById('002A', { kind: 'opening', context: makeContext() });
+      assert.equal(started, true);
+      assert.equal(loads, 1);
+      assert.ok(director.registry.get('002A'));
+      assert.equal(director.isFilmOpen, true);
+      director.cancelAll();
+
+      // Replaying uses the cached definition without calling the loader again.
+      const replayed = await director.playById('002A', { kind: 'replay', context: makeContext() });
+      assert.equal(replayed, true);
+      assert.equal(loads, 1);
+      director.cancelAll();
+
+      // Cancelling while a lazy loader is in flight removes the veil and ignores the late resolution.
+      let resolveSlow!: (def: CinematicDefinition) => void;
+      director.registry.registerLazy({ id: '003A', title: 'Slow Lazy', duration: 15 }, () =>
+        new Promise<CinematicDefinition>((res) => { resolveSlow = res; }),
+      );
+      const pendingPlay = director.playById('003A', { kind: 'opening', context: makeContext() });
+      assert.equal(director.isBusy, true);
+      assert.equal(hasPrepVeil(), true);
+      director.cancelAll();
+      assert.equal(director.isBusy, false);
+      assert.equal(hasPrepVeil(), false);
+      resolveSlow(makeDummyDef({ id: '003A', title: 'Slow Lazy', duration: 15 }));
+      assert.equal(await pendingPlay, false);
+      assert.equal(director.isFilmOpen, false);
+
+      // Rejecting lazy loader recovers cleanly and calls onError + onStopMusic.
+      const stopsBeforeErr = stops;
+      let caughtErr: unknown = null;
+      director.registry.registerLazy({ id: '004A', title: 'Broken Lazy', duration: 18 }, () =>
+        Promise.reject(new Error('chunk fetch failed')),
+      );
+      const origError = console.error;
+      console.error = () => {};
+      try {
+        const ok = await director.playById('004A', {
+          kind: 'closing',
+          context: makeContext(),
+          onError: (err) => { caughtErr = err; },
+        });
+        assert.equal(ok, false);
+      } finally {
+        console.error = origError;
+      }
+      assert.ok(caughtErr instanceof Error);
+      assert.equal(director.isBusy, false);
+      assert.equal(hasPrepVeil(), false);
+      assert.equal(stops, stopsBeforeErr + 1);
+
+      // Direct playLazy (used by 001A opening fallback) claims ownership immediately and cancels safely mid-load.
+      let resolveOpening!: (def: CinematicDefinition) => void;
+      const pendingOpening = director.playLazy(
+        '001A',
+        () => new Promise<CinematicDefinition>((res) => { resolveOpening = res; }),
+        { kind: 'opening', context: makeContext() },
+      );
+      assert.equal(director.isBusy, true);
+      assert.equal(hasPrepVeil(), true);
+      director.cancelAll();
+      assert.equal(director.isBusy, false);
+      assert.equal(hasPrepVeil(), false);
+      resolveOpening(makeDummyDef({ id: '001A', title: 'First Day at Heaven HR', duration: 15 }));
+      assert.equal(await pendingOpening, false);
+      assert.equal(director.isFilmOpen, false);
+
       director.dispose();
     } finally {
       restore();

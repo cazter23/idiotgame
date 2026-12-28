@@ -6,7 +6,7 @@ import { SharedAudioContext } from '../src/audio/context';
 import { AudioMixer, footstepSurface, shouldUnlockAudio } from '../src/audio/game-audio';
 import { AudioLoader } from '../src/audio/loader';
 import { MenuAudio } from '../src/audio/menu-audio';
-import { Score } from '../src/audio/score';
+import { Score, trimLoopBounds } from '../src/audio/score';
 import { stepStyleChain, STYLE_CHAIN_MAX, STYLE_CHAIN_WINDOW_MS } from '../src/audio/sfx';
 import {
   CLIP_FILES,
@@ -705,6 +705,76 @@ test('Score.seekFilm supports looping cutscene beds, timed non-looping seeks, an
   score.seekFilm(null);
   await flushMicrotasks(10);
   assert.equal(fake.played.filter((p) => p.tag === 'track:ending').length, 2);
+});
+
+test('Score synth fallback runs for any failed climb track (not just climb) and trimLoopBounds is cached (audit 4.5)', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const failingLoader = {
+    loadTrack: async () => null,
+  } as unknown as AudioLoader;
+
+  // A failed Mt. Blunder track must fall back to the synth loop, like 'climb' always has.
+  const score = new Score(fake.context, shared.output ?? fake.context.destination, failingLoader);
+  score.setTrack('blunder');
+  await flushMicrotasks(10);
+  const gainsBefore = fake.gainNodes.length;
+  score.update(false);
+  assert.ok(fake.gainNodes.length > gainsBefore, 'failed blunder track should drive the fallback synth (notes create gain nodes)');
+
+  // Non-climb tracks (menu) must not trigger the synth fallback even when they fail.
+  const menuScore = new Score(fake.context, shared.output ?? fake.context.destination, failingLoader);
+  menuScore.setTrack('menu');
+  await flushMicrotasks(10);
+  const gainsBeforeMenu = fake.gainNodes.length;
+  menuScore.update(false);
+  assert.equal(fake.gainNodes.length, gainsBeforeMenu, 'failed menu track should stay silent, not synth');
+
+  // trimLoopBounds caches per buffer: the second call must not rescan channel data.
+  let channelReads = 0;
+  const data = new Float32Array(240_000);
+  data.fill(0.5, 1000, 239_000);
+  const buffer = {
+    length: data.length,
+    sampleRate: 24_000,
+    duration: data.length / 24_000,
+    numberOfChannels: 1,
+    getChannelData: () => {
+      channelReads++;
+      return data;
+    },
+  } as unknown as AudioBuffer;
+  const first = trimLoopBounds(buffer, 0.01);
+  const readsAfterFirst = channelReads;
+  assert.ok(readsAfterFirst > 0, 'first trimLoopBounds call should scan the buffer');
+  const second = trimLoopBounds(buffer, 0.01);
+  assert.equal(channelReads, readsAfterFirst, 'second trimLoopBounds call should hit the cache without rescanning');
+  assert.equal(second, first, 'cached bounds should be returned as-is');
+});
+
+test('AudioMixer.playCutsceneCue plays while paused when an ending film is playing (audit 4.7)', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async (clip) => encodeTag(clip),
+    fetchTrack: async (track) => encodeTag(`track:${track}`),
+  });
+  const mixer = new AudioMixer(fake.context, shared.output ?? fake.context.destination, { master: 1, music: 1, sfx: 1, voice: 1 }, loader, 'climb');
+  await flushMicrotasks(20);
+
+  mixer.setMode('paused');
+  const gainsAtPause = fake.gainNodes.length;
+  mixer.playCutsceneCue('thud');
+  assert.equal(fake.gainNodes.length, gainsAtPause, 'paused without an ending film should still mute cutscene cues');
+
+  mixer.playEndingCutsceneMusic(null);
+  await flushMicrotasks(10);
+  const gainsBeforeCue = fake.gainNodes.length;
+  mixer.playCutsceneCue('thud');
+  assert.ok(fake.gainNodes.length > gainsBeforeCue, 'endingPlaying should let cutscene foley play even while mode is paused');
 });
 
 test('AudioMixer.prepareLevel prevents the previous mountain track from playing on climb transition', async () => {

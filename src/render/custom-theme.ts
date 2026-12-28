@@ -20,7 +20,7 @@ import {
   type CliffStyle,
   type PanoramaStyle,
   type ThemeProfile,
-} from './themes';
+} from './theme-presets';
 
 let cachedAllProfiles: readonly ThemeProfile[] | null = null;
 function allProfiles(): readonly ThemeProfile[] {

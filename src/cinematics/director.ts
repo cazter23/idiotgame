@@ -132,13 +132,72 @@ export class StoryDirector {
    * - preview/replay failure -> safely restores prior state
    */
   async playById(filmId: CinematicId, opts: PlayFilmOptions): Promise<boolean> {
-    const def = this.registry.get(filmId);
+    const existing = this.registry.get(filmId);
+    if (existing) {
+      return this.playDefinition(existing, opts);
+    }
+    if (!this.registry.has(filmId)) {
+      const err = new Error(`Cinematic '${filmId}' is not registered.`);
+      this.handleFailure(filmId, opts.kind, err, opts.onDone, opts.onError);
+      return false;
+    }
+    return this.playLazy(filmId, () => this.registry.resolve(filmId), opts);
+  }
+
+  /**
+   * Claim director ownership immediately, display the prep veil, and dynamically resolve a cinematic
+   * definition before launching so mid-load cancellations (`cancelAll`) cannot race with playback.
+   */
+  async playLazy<TContext extends CinematicContext>(
+    filmId: CinematicId,
+    load: () => Promise<CinematicDefinition<TContext> | undefined>,
+    opts: PlayFilmOptions<TContext>,
+  ): Promise<boolean> {
+    const isReplay = opts.kind === 'replay';
+    const isPreview = opts.kind === 'preview';
+    if (!isReplay && !isPreview) {
+      const decision = evaluateFilmEligibility({
+        filmMode: this.hooks.getFilmMode(),
+        filmId,
+        implemented: true,
+        isCasualCampaign: opts.isCasualCampaign ?? true,
+        isEligible: opts.isEligible ?? true,
+        handledFilms: this.hooks.getHandledFilms(),
+        isQuickRestart: opts.isQuickRestart,
+        isReplay: false,
+        isPreview: false,
+      });
+      if (!decision.play) {
+        if (decision.markHandledOnSkip) this.hooks.onFilmHandled?.(filmId);
+        opts.onDone?.();
+        return false;
+      }
+    }
+
+    this.cancelAll();
+    const session = ++this.activeSession;
+    this.owner = 'film';
+    this.activeKind = opts.kind;
+    this.activeFilmId = filmId;
+    this.hooks.setCutsceneActive(true);
+    this.hooks.suspendGameplay();
+    this.showPrepVeil();
+
+    let def: CinematicDefinition<TContext> | undefined;
+    try {
+      def = await load();
+    } catch (err) {
+      if (session !== this.activeSession) return false;
+      this.handleFailure(filmId, opts.kind, err, opts.onDone, opts.onError);
+      return false;
+    }
+    if (session !== this.activeSession) return false;
     if (!def) {
       const err = new Error(`Cinematic '${filmId}' is not registered.`);
       this.handleFailure(filmId, opts.kind, err, opts.onDone, opts.onError);
       return false;
     }
-    return this.playDefinition(def, opts);
+    return this.launchDefinition(session, def, opts, isReplay, isPreview);
   }
 
   /** Play an explicit CinematicDefinition (used by reference ending & isolated tests). */
@@ -177,6 +236,16 @@ export class StoryDirector {
     this.hooks.setCutsceneActive(true);
     this.hooks.suspendGameplay();
 
+    return this.launchDefinition(session, def, opts, isReplay, isPreview);
+  }
+
+  private async launchDefinition<TContext extends CinematicContext>(
+    session: number,
+    def: CinematicDefinition<TContext>,
+    opts: PlayFilmOptions<TContext>,
+    isReplay: boolean,
+    isPreview: boolean,
+  ): Promise<boolean> {
     let abort: AbortController | null = null;
     if (def.prepare) {
       abort = new AbortController();
@@ -252,10 +321,13 @@ export class StoryDirector {
   /** Cancel any in-flight preparation, film, or ceremony immediately without firing completion callbacks. */
   cancelAll() {
     this.activeSession++;
+    const wasPreparing = this.preparingAbort !== null || (this.owner === 'film' && !this.player.isOpen);
     if (this.preparingAbort) {
       this.preparingAbort.abort();
       this.preparingAbort = null;
-      this.hidePrepVeil();
+    }
+    this.hidePrepVeil();
+    if (wasPreparing) {
       try {
         this.hooks.player.onStopMusic();
       } catch {

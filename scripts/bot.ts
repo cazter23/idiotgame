@@ -308,11 +308,32 @@ function play(seed: number): Result {
       }
       // Rope Suspension Bridge: hop Gary over cracking/broken slats and drop Bridge King or prop spire!
       if (g.x > blunder.bridge.x1 - 30 && g.x < blunder.bridge.x2 + 10) {
+        const bridgeGoat = sim.hazards.find(
+          (h): h is Goat =>
+            h.kind === 'goat' &&
+            (h as Goat).def.x > blunder.bridge.x1 &&
+            (h as Goat).def.x < blunder.bridge.x2,
+        );
+        if (
+          bridgeGoat &&
+          !bridgeGoat.dazed(now) &&
+          bridgeGoat.body.position.y < blunder.bridge.leftY + 60 &&
+          g.x > blunder.bridge.x1 + 40 &&
+          g.x < bridgeGoat.x - 140 &&
+          hasBoulder &&
+          !walled.has(bridgeGoat.id) &&
+          sim.powers.energy >= 28
+        ) {
+          sim.powers.dropBoulder(bridgeGoat.x);
+          walled.add(bridgeGoat.id);
+          lastActAt = now + 420;
+          continue;
+        }
         const aheadBroken = blunderRun.planks.some(
           (p) => (p.broken || p.cracks >= 0.72) && p.homeX >= g.x - 18 && p.homeX <= g.x + 110,
         );
         if (aheadBroken && sim.powers.energy >= 18) {
-          sim.powers.gust(g.x - 35, g.y + 10, g.x + 150, g.y - 125);
+          sim.powers.gust(g.x - 35, g.y + 10, g.x + 145, g.y - 155);
           lastActAt = now + 260;
           continue;
         }
@@ -388,7 +409,7 @@ function play(seed: number): Result {
       for (const drop of sizzleRun.drops) {
         const onHighDeck = g.feetY <= drop.def.deckY + 24;
         if (!onHighDeck && drop.state === 'hanging' && g.x > drop.def.x - 240 && g.x < drop.def.x - 40 && sim.powers.energy >= 22) {
-          if (hasBoulder && sim.powers.energy >= 28) {
+          if (hasBoulder && sim.powers.energy >= 35) {
             sim.powers.dropBoulder(drop.def.x);
           } else {
             sim.powers.gust(drop.def.x - 60, drop.def.y, drop.def.x + 120, drop.def.y + 40);
@@ -410,16 +431,16 @@ function play(seed: number): Result {
         }
       }
 
-      // 2) Tiki Counterweight Causeway: hoist the submerged Stone Spa Bridge early (Boulder on Ladle OR Gust loose rock!).
+      // 2) Tiki Counterweight Causeway: hoist the submerged Stone Spa Bridge early (Gust loose rock first to save Faith, else Boulder on Ladle).
       const cw = sizzleRun.counterweight;
       const cwDef = sizzle.counterweight;
       if (g.x > 4820 && g.x < cwDef.bridgeX1 + 40 && cw.bridgeRaise < 0.72 && sim.powers.energy >= 20) {
-        if (hasBoulder && sim.powers.energy >= 28) {
-          sim.powers.dropBoulder(cwDef.ladleX);
+        if (cw.rockState === 'perched') {
+          sim.powers.gust(cwDef.shelfX - 50, cwDef.shelfY, cwDef.ladleX + 90, cwDef.ladleY);
           lastActAt = now + 480;
           continue;
-        } else if (cw.rockState === 'perched') {
-          sim.powers.gust(cwDef.shelfX - 50, cwDef.shelfY, cwDef.ladleX + 90, cwDef.ladleY);
+        } else if (hasBoulder && sim.powers.energy >= 35) {
+          sim.powers.dropBoulder(cwDef.ladleX);
           lastActAt = now + 480;
           continue;
         }
@@ -482,7 +503,7 @@ function play(seed: number): Result {
           g.x < link.def.sourceBlowholeX - 30 &&
           sim.powers.energy >= 20
         ) {
-          if (hasBoulder && sim.powers.energy >= 28) {
+          if (hasBoulder && sim.powers.energy >= 35) {
             sim.powers.dropBoulder(link.def.sourceBlowholeX);
           } else if (hasEarth && sim.powers.energy >= 24) {
             sim.powers.raiseEarth(link.def.sourceBlowholeX, link.sourceGroundY - 90);
@@ -912,7 +933,7 @@ function play(seed: number): Result {
     // Emergency mid-air Nimbus catch if Gary is falling fast (e.g., launched off a geyser or luge).
     if (
       hasNimbus &&
-      !g.grounded &&
+      !g.grounded(now) &&
       !g.inWater &&
       g.body.velocity.y > 8.2 &&
       now - lastActAt >= 450 &&
@@ -936,9 +957,15 @@ function play(seed: number): Result {
       hasTether &&
       !activeGaryTether &&
       now - lastActAt >= 420 &&
+      sim.powers.energy >= 22 &&
       !sim.powers.tethers.some((t) => t.phase !== 'dissolve')
     ) {
-      const overLava = sim.hazardsOf(LavaPit).find((p) => g.x > p.def.x1 - 24 && g.x < p.def.x2 + 8 && g.y > p.def.surfaceY - 120);
+      const overLava = sim.hazardsOf(LavaPit).find((p) => {
+        if (g.x <= p.def.x1 - 24 || g.x >= p.def.x2 + 8 || g.y <= p.currentSurfaceY - 120) return false;
+        if (p.bridgedSpan && g.x >= p.bridgedSpan.x1 - 16 && g.x <= p.bridgedSpan.x2 - 18 && g.feetY <= p.currentSurfaceY - 12) return false;
+        if (sim.sizzle?.rafts.some((r) => r.garyOn && r.sinkFrac < 0.5)) return false;
+        return true;
+      });
       if (overLava) {
         sim.powers.summonTether(Math.min(overLava.def.x2 + 35, g.x + 110), overLava.def.surfaceY - 205);
         lastActAt = now;
@@ -1103,10 +1130,11 @@ function play(seed: number): Result {
         const goat = lock as Goat;
         if (!goat.dazed(now)) {
           const toward = Math.sign(goat.x - g.x) || 1;
-          if (hasEarth && !walled.has(goat.id)) {
-            const gap = Math.min(100, Math.max(48, Math.abs(goat.x - g.x) * 0.5));
-            const wx = g.x + toward * gap;
-            sim.powers.raiseEarth(wx, sim.terrain.heightAt(wx) - 120);
+          const gap = Math.min(100, Math.max(48, Math.abs(goat.x - g.x) * 0.5));
+          const wx = g.x + toward * gap;
+          const groundY = sim.terrain.heightAt(wx);
+          if (hasEarth && !walled.has(goat.id) && Math.abs(groundY - g.feetY) < 180) {
+            sim.powers.raiseEarth(wx, groundY - 120);
             walled.add(goat.id);
             act();
           } else {

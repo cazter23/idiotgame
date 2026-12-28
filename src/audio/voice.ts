@@ -3,7 +3,7 @@ import type { Sim, SimEvent } from '../sim/sim';
 import { GARY_VOICE, MIX, VOICE } from './config';
 import type { AudioLoader } from './loader';
 import type { Clip } from './samples';
-import { playBuffer, stopSources, VariantPicker, type CueOptions } from './sfx';
+import { playBuffer, stopSources, VariantPicker, type CueOptions } from './playback';
 
 /** Voice channel priority so Gary never speaks or grunts over himself. */
 export type VoicePriority = 0 | 1 | 2 | 3;

@@ -61,6 +61,21 @@ test('Mt. Blunder Act 2: Seesaw Sky Boulder catapults Goat #1; Suspension Bridge
     'Bridge King Goat #2 should start perched on the suspension bridge deck, not the canyon floor',
   );
 
+  // Idle patrolling while Gary is still back in Act 1 must not prematurely break bridge planks or drop Bridge King.
+  const simIdle = new Sim({ levelId: 'mt-blunder', startX: 0, seed: SEED });
+  const idleBridgeGoat = simIdle.hazardsOf(Goat)[1];
+  assert.ok(idleBridgeGoat && simIdle.blunder);
+  run(simIdle, 6);
+  assert.equal(
+    simIdle.blunder.planks.some((p) => p.broken),
+    false,
+    'idle Bridge King patrol should not collapse bridge planks before Gary approaches',
+  );
+  assert.ok(
+    idleBridgeGoat.body.position.y < blunder.bridge.leftY + 60,
+    'Bridge King Goat #2 should remain on the bridge deck while Gary is in Act 1',
+  );
+
   // Drop a Sky Boulder right under Bridge King to cut the planks beneath him!
   sim2.powers.energy = 100;
   sim2.powers.dropBoulder(bridgeGoat.x);

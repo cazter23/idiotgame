@@ -261,7 +261,7 @@ export class AudioMixer {
 
   /** Synthesize scene foley cues for the Ending Cutscene on the SFX bus. */
   playCutsceneCue(cue: CutsceneCue) {
-    if (this.mode === 'paused' || this.context.state !== 'running') return;
+    if ((this.mode === 'paused' && !this.endingPlaying) || this.context.state !== 'running') return;
     const t = this.context.currentTime;
     if (cue === 'birds' || cue === 'printer' || cue === 'tube' || cue === 'scribble' || storySounds.some(s => s === cue)) {
       storySound(cue as StorySound, (d,a,b,l,g) => this.tone(this.sfxBus,a,b,t+d,l,'triangle',g), (d,l,h,g) => this.noise(this.sfxBus,t+d,l,h,g));

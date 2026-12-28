@@ -321,9 +321,9 @@ export function buildMtBlunderLevel(): LevelDef {
     fromX: 8580,
     toX: 9440,
     spawn: { x: 9520, y: 3620 },
-    minGapMs: 4200,
-    maxGapMs: 5800,
-    maxSpawns: 4,
+    minGapMs: 4800,
+    maxGapMs: 6200,
+    maxSpawns: 3,
   });
 
   // 4B) Condemned Fire Lookout Tower (9900) tipping across Lookout Gorge (9920..10300).

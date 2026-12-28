@@ -74,7 +74,7 @@ export function pickNavTarget(
   return bestId;
 }
 
-const FOCUSABLE_SELECTOR = [
+export const FOCUSABLE_SELECTOR = [
   'button',
   'input:not([type="hidden"])',
   'select',
@@ -83,14 +83,82 @@ const FOCUSABLE_SELECTOR = [
   '[tabindex]',
 ].join(',');
 
-function isVisibleFocusable(el: HTMLElement): boolean {
-  if (el.matches('[data-nav-skip]')) return false;
+/** Returns true when a key event originates from a form control or editable region. */
+export function isTypingTarget(target: EventTarget | null): boolean {
+  if (!target || typeof target !== 'object') return false;
+  const node = target as {
+    tagName?: string;
+    isContentEditable?: boolean;
+    matches?: (selector: string) => boolean;
+  };
+  if (node.isContentEditable) return true;
+  const tag = node.tagName?.toUpperCase();
+  if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return true;
+  if (typeof HTMLInputElement !== 'undefined' && target instanceof HTMLInputElement) return true;
+  if (typeof HTMLTextAreaElement !== 'undefined' && target instanceof HTMLTextAreaElement) return true;
+  if (typeof HTMLSelectElement !== 'undefined' && target instanceof HTMLSelectElement) return true;
+  if (typeof node.matches === 'function') {
+    try {
+      if (node.matches('input, textarea, select, [contenteditable="true"]')) return true;
+    } catch {
+      // Ignore selector errors from unusual fake/browser nodes.
+    }
+  }
+  return false;
+}
+
+function isHiddenOrInert(el: HTMLElement): boolean {
+  if (el.closest?.('[hidden], [inert]')) return true;
+  // Walk .hidden / .inert properties as well so fake DOM elements without attribute matching behave identically.
+  for (let current: { hidden?: boolean; inert?: boolean; parentNode?: unknown } | null = el;
+    current;
+    current = (current.parentNode as { hidden?: boolean; inert?: boolean; parentNode?: unknown } | null) ?? null) {
+    if (current.hidden || current.inert) return true;
+  }
+  return false;
+}
+
+function isTabFocusable(el: HTMLElement): boolean {
   if ((el as HTMLButtonElement).disabled) return false;
   if (el.getAttribute('aria-disabled') === 'true') return false;
   if (el.tabIndex < 0) return false;
-  if (el.closest('[hidden], [inert]')) return false;
+  if (isHiddenOrInert(el)) return false;
   const rect = el.getBoundingClientRect();
   return rect.width > 0 && rect.height > 0;
+}
+
+function isVisibleFocusable(el: HTMLElement): boolean {
+  if (el.matches('[data-nav-skip]')) return false;
+  return isTabFocusable(el);
+}
+
+/**
+ * Traps Tab / Shift+Tab focus within `container` using FOCUSABLE_SELECTOR.
+ * Returns true if the event was handled.
+ */
+export function trapTabKey(event: KeyboardEvent, container: HTMLElement): boolean {
+  if (event.key !== 'Tab' || event.ctrlKey || event.metaKey || event.altKey) return false;
+  const focusable = [...container.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)]
+    .filter((el) => isTabFocusable(el));
+  if (!focusable.length) {
+    event.preventDefault();
+    return true;
+  }
+  const active = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+  const inside = active !== null && container.contains(active);
+  const idx = inside ? focusable.indexOf(active) : -1;
+  if (event.shiftKey) {
+    if (!inside || idx <= 0) {
+      event.preventDefault();
+      focusable[focusable.length - 1].focus();
+      return true;
+    }
+  } else if (!inside || idx < 0 || idx === focusable.length - 1) {
+    event.preventDefault();
+    focusable[0].focus();
+    return true;
+  }
+  return false;
 }
 
 /**

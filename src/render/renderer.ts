@@ -1,9 +1,9 @@
-import { AudacityView } from './audacity-view';
-import { BlunderView } from './blunder-view';
-import { MirageView } from './mirage-view';
-import { SizzleView } from './sizzle-view';
-import { SunnyView } from './sunny-view';
-import { WinterView } from './winter-view';
+import type { AudacityView } from './audacity-view';
+import type { BlunderView } from './blunder-view';
+import type { MirageView } from './mirage-view';
+import type { SizzleView } from './sizzle-view';
+import type { SunnyView } from './sunny-view';
+import type { WinterView } from './winter-view';
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
@@ -18,7 +18,8 @@ import { GaryView } from './gary-view';
 import { GhostView } from './ghost-view';
 import { WorldView } from './world';
 import { viewOf } from './hazards';
-import { Fx, setCartoonSplats, setReducedMotion } from './fx';
+import { Fx, isScreenShakeEnabled, setCartoonSplats, setReducedMotion } from './fx';
+import { toonRamp } from './materials';
 import { SouvenirView } from './souvenir-view';
 import { Atmosphere } from './atmosphere';
 import { SunView } from './sun-view';
@@ -52,6 +53,7 @@ const DANGER_DASH_GAP = 0.2;
 const DANGER_DASH_MAX = 64;
 
 export type QualityLevel = 'low' | 'medium' | 'high';
+type MountainViewKey = 'sunny' | 'blunder' | 'winter' | 'sizzle' | 'mirage' | 'audacity';
 
 export interface DisplaySettings {
   graphicsQuality: QualityLevel;
@@ -72,6 +74,10 @@ export interface RendererOptions {
   deferWorld?: boolean;
   /** Called when perched scatter birds flush from a nearby event (for soft positional audio). */
   onBirdFlush?: (x: number, y: number) => void;
+  /** Called when the WebGL context is lost (e.g. GPU reset or background tab eviction). */
+  onContextLost?: () => void;
+  /** Called after the WebGL context is restored and GPU resources are rebuilt. */
+  onContextRestored?: () => void;
 }
 
 /**
@@ -99,13 +105,15 @@ export class Renderer {
   private reducedMotion = false;
   private quality: QualityLevel = 'high';
   private world: WorldView;
-  private sunny = new SunnyView(this.scene);
-  private blunder = new BlunderView(this.scene);
-  private sizzle = new SizzleView(this.scene);
-  private mirage = new MirageView(this.scene);
+  private sunny?: SunnyView;
+  private blunder?: BlunderView;
+  private sizzle?: SizzleView;
+  private mirage?: MirageView;
   holdPorch = false;
-  private audacityView = new AudacityView(this.scene);
-  private winter = new WinterView(this.scene);
+  private audacityView?: AudacityView;
+  private winter?: WinterView;
+  private readonly mountainViewLoads = new Map<MountainViewKey, Promise<void>>();
+  private _viewRevision = 0;
   private gary: GaryView;
   private ghost: GhostView;
   private fx: Fx;
@@ -154,6 +162,10 @@ export class Renderer {
   private canvasRect = { left: 0, top: 0, width: 1, height: 1 };
   private editorCamera: EditorCamera | null = null;
   private onBirdFlush?: (x: number, y: number) => void;
+  private onContextLost?: () => void;
+  private onContextRestored?: () => void;
+  private contextLost = false;
+  private contextNotice: HTMLDivElement | null = null;
 
   constructor(
     private container: HTMLElement,
@@ -161,6 +173,8 @@ export class Renderer {
     opts?: RendererOptions,
   ) {
     this.onBirdFlush = opts?.onBirdFlush;
+    this.onContextLost = opts?.onContextLost;
+    this.onContextRestored = opts?.onContextRestored;
     this.renderer = new THREE.WebGLRenderer({ antialias: true });
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
     this.renderer.shadowMap.enabled = true;
@@ -168,6 +182,8 @@ export class Renderer {
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    this.renderer.domElement.addEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.handleContextRestored, false);
     container.appendChild(this.renderer.domElement);
 
     this.camera = new THREE.PerspectiveCamera(FOV, 16 / 9, 0.5, 400);
@@ -199,6 +215,7 @@ export class Renderer {
     this.midground = new MidgroundView(this.scene, sim, biomes, buildWorld);
     this.ambient = new AmbientLife(this.scene, sim, biomes, buildWorld);
     this.world = new WorldView(this.scene, sim, buildWorld, opts?.careerFiles);
+    if (buildWorld) void this.ensureMountainView(sim);
     this.gary = new GaryView(this.scene);
     this.ghost = new GhostView(this.scene);
     this.fx = new Fx(this.scene);
@@ -283,9 +300,207 @@ export class Renderer {
     return this.world.hasLevel;
   }
 
+  get isContextLost(): boolean {
+    return this.contextLost;
+  }
+
+  /** Monotonic counter bumped whenever a lazy mountain set-piece view finishes mounting. */
+  get viewRevision(): number {
+    return this._viewRevision;
+  }
+
+  private readonly handleContextLost = (event: Event) => {
+    event.preventDefault();
+    if (this.contextLost) return;
+    this.contextLost = true;
+    this.showContextNotice();
+    this.onContextLost?.();
+  };
+
+  private readonly handleContextRestored = () => {
+    this.contextLost = false;
+    this.hideContextNotice();
+    this.rebuildAfterContextRestore();
+    this.onContextRestored?.();
+  };
+
+  private showContextNotice() {
+    if (this.contextNotice || typeof document === 'undefined') return;
+    const el = document.createElement('div');
+    el.className = 'webgl-context-notice';
+    el.setAttribute('role', 'status');
+    el.setAttribute('aria-live', 'polite');
+    el.textContent = 'Graphics context interrupted — restoring…';
+    Object.assign(el.style, {
+      position: 'absolute',
+      inset: '0',
+      display: 'flex',
+      alignItems: 'center',
+      justifyContent: 'center',
+      background: 'rgba(18, 22, 34, 0.78)',
+      color: '#fff7e6',
+      fontFamily: 'system-ui, -apple-system, sans-serif',
+      fontSize: '15px',
+      fontWeight: '600',
+      letterSpacing: '0.02em',
+      zIndex: '40',
+      pointerEvents: 'none',
+    });
+    this.container.appendChild(el);
+    this.contextNotice = el;
+  }
+
+  private hideContextNotice() {
+    if (!this.contextNotice) return;
+    this.contextNotice.remove();
+    this.contextNotice = null;
+  }
+
+  private rebuildAfterContextRestore() {
+    const dprCap = this.quality === 'low' ? 1 : this.quality === 'medium' ? 1.5 : 2;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, dprCap));
+    this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
+    const shadows = this.quality !== 'low';
+    this.renderer.shadowMap.enabled = shadows;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sun.castShadow = shadows;
+    this.sun.shadow.map?.dispose();
+    this.sun.shadow.map = null;
+    this.renderer.shadowMap.needsUpdate = true;
+    this.renderer.resetState();
+    this.resize();
+
+    if (this.world.hasLevel) {
+      const biomes = new BiomeMap(this.sim.level.biomes, this.sim.level.visualTheme, this.sim.level.themeOverrides);
+      this.world.rebuildStatic();
+      this.midground.rebuildStatic(this.sim, biomes);
+    }
+
+    toonRamp.needsUpdate = true;
+    this.sky.invalidate();
+    if (this.scene.background instanceof THREE.Texture) {
+      this.scene.background.needsUpdate = true;
+    }
+    const texKeys = [
+      'map', 'gradientMap', 'emissiveMap', 'alphaMap', 'roughnessMap',
+      'metalnessMap', 'bumpMap', 'normalMap', 'aoMap', 'envMap',
+    ] as const;
+    this.scene.traverse((obj) => {
+      const mesh = obj as THREE.Mesh;
+      const mats = Array.isArray(mesh.material) ? mesh.material : mesh.material ? [mesh.material] : [];
+      for (const mat of mats) {
+        mat.needsUpdate = true;
+        const record = mat as unknown as Record<string, unknown>;
+        for (const key of texKeys) {
+          const tex = record[key];
+          if (tex instanceof THREE.Texture) tex.needsUpdate = true;
+        }
+        if (mat instanceof THREE.ShaderMaterial && mat.uniforms) {
+          for (const uniform of Object.values(mat.uniforms)) {
+            if (uniform && uniform.value instanceof THREE.Texture) {
+              uniform.value.needsUpdate = true;
+            }
+          }
+        }
+      }
+    });
+
+    if (this.world.hasLevel) {
+      this.applyAtmosphere(0);
+      this.renderer.render(this.scene, this.camera);
+    }
+  }
+
+  private mountainKeyFor(sim: Sim): MountainViewKey | null {
+    if (sim.sunny) return 'sunny';
+    if (sim.blunder) return 'blunder';
+    if (sim.winter) return 'winter';
+    if (sim.sizzle) return 'sizzle';
+    if (sim.mirage) return 'mirage';
+    if (sim.audacity) return 'audacity';
+    return null;
+  }
+
+  private hasMountainView(key: MountainViewKey): boolean {
+    switch (key) {
+      case 'sunny': return Boolean(this.sunny);
+      case 'blunder': return Boolean(this.blunder);
+      case 'winter': return Boolean(this.winter);
+      case 'sizzle': return Boolean(this.sizzle);
+      case 'mirage': return Boolean(this.mirage);
+      case 'audacity': return Boolean(this.audacityView);
+    }
+  }
+
+  /** Lazily load and instantiate the active mountain's set-piece 3D view on demand. */
+  ensureMountainView(sim: Sim = this.sim): Promise<void> {
+    const key = this.mountainKeyFor(sim);
+    if (!key || this.hasMountainView(key)) return Promise.resolve();
+    const pending = this.mountainViewLoads.get(key);
+    if (pending) return pending;
+    const promise = (async () => {
+      switch (key) {
+        case 'sunny': {
+          const { SunnyView } = await import('./sunny-view');
+          if (!this.sunny) this.sunny = new SunnyView(this.scene);
+          break;
+        }
+        case 'blunder': {
+          const { BlunderView } = await import('./blunder-view');
+          if (!this.blunder) this.blunder = new BlunderView(this.scene);
+          break;
+        }
+        case 'winter': {
+          const { WinterView } = await import('./winter-view');
+          if (!this.winter) this.winter = new WinterView(this.scene);
+          break;
+        }
+        case 'sizzle': {
+          const { SizzleView } = await import('./sizzle-view');
+          if (!this.sizzle) this.sizzle = new SizzleView(this.scene);
+          break;
+        }
+        case 'mirage': {
+          const { MirageView } = await import('./mirage-view');
+          if (!this.mirage) this.mirage = new MirageView(this.scene);
+          break;
+        }
+        case 'audacity': {
+          const { AudacityView } = await import('./audacity-view');
+          if (!this.audacityView) this.audacityView = new AudacityView(this.scene);
+          break;
+        }
+      }
+      this._viewRevision++;
+      if (this.world.hasLevel && !this.contextLost && this.mountainKeyFor(this.sim) === key) {
+        this.updateMountainViews(this.sim, false, 1);
+      }
+    })()
+      .catch((err) => {
+        console.error(`[Renderer] Failed to load mountain view '${key}':`, err);
+      })
+      .finally(() => {
+        this.mountainViewLoads.delete(key);
+      });
+    this.mountainViewLoads.set(key, promise);
+    return promise;
+  }
+
+  private updateMountainViews(sim: Sim, title: boolean, alpha: number): void {
+    this.sunny?.update(sim, title, title ? 1 : alpha);
+    this.blunder?.update(sim, this.gary.rig, title, title ? 1 : alpha, this.reducedMotion);
+    this.sizzle?.update(sim, title, title ? 1 : alpha, !this.reducedMotion && this.quality !== 'low');
+    this.mirage?.update(sim, title, !this.reducedMotion && this.quality !== 'low');
+    this.audacityView?.update(sim, title, this.reducedMotion, this.holdPorch);
+    this.winter?.update(sim, this.gary.rig, title, title ? 1 : alpha);
+  }
+
   setSim(sim: Sim) {
     this.arrivalSim = undefined;
     this.sim = sim;
+    void this.ensureMountainView(sim);
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme, sim.level.themeOverrides);
     this.world.setSim(sim);
@@ -396,9 +611,10 @@ export class Renderer {
     onProgress?: (pct: number, stage: number) => void,
     shouldAbort?: () => boolean,
   ): Promise<void> {
-    // Stage 1: bind sim, biomes, and sky/lighting range.
+    // Stage 1: bind sim, biomes, and sky/lighting range, and kick off lazy set-piece view import in parallel.
     this.arrivalSim = undefined;
     this.sim = sim;
+    const viewPromise = this.ensureMountainView(sim);
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.atmo.setRange(sim.level.start.x, sim.level.summitX, sim.level.visualTheme, sim.level.themeOverrides);
     onProgress?.(20, 0);
@@ -421,25 +637,22 @@ export class Renderer {
     this.panorama.resetFlare();
     this.snapCamera();
     onProgress?.(78, 2);
-    await nextFrame();
+    await Promise.all([nextFrame(), viewPromise]);
     if (shouldAbort?.()) return;
 
     // Stage 4: pose one warm-up frame to compile shaders and upload the shadow map.
     this.world.update(0, this.t, 1);
     this.midground.update(0, this.t);
     this.gary.update(sim, 0, false, 1);
-    this.sunny.update(sim, false);
-    this.blunder.update(sim, this.gary.rig, false, 1, this.reducedMotion);
-    this.sizzle.update(sim, false, 1, !this.reducedMotion && this.quality !== 'low');
-    this.mirage.update(sim, false, !this.reducedMotion && this.quality !== 'low');
-    this.audacityView.update(sim, false);
-    this.winter.update(sim, this.gary.rig, false);
+    this.updateMountainViews(sim, false, 1);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
     this.camera.lookAt(this.camTarget.x, this.camTarget.y, 0);
     this.applyAtmosphere(0);
-    this.renderer.compile(this.scene, this.camera);
-    this.renderer.render(this.scene, this.camera);
+    if (!this.contextLost) {
+      this.renderer.compile(this.scene, this.camera);
+      this.renderer.render(this.scene, this.camera);
+    }
     onProgress?.(100, 3);
   }
 
@@ -494,6 +707,7 @@ export class Renderer {
   resize() {
     const w = this.container.clientWidth;
     const h = this.container.clientHeight;
+    if (w <= 0 || h <= 0) return;
     this.renderer.setSize(w, h);
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -729,18 +943,14 @@ export class Renderer {
   }
 
   render(dt: number, preview: AimPreview, title = false, alpha = 1) {
+    if (this.contextLost) return;
     this.t += dt;
     const sim = this.sim;
 
     this.world.update(dt, this.t, title ? 1 : alpha);
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
-    this.sunny.update(sim, title, title ? 1 : alpha);
-    this.blunder.update(sim, this.gary.rig, title, title ? 1 : alpha, this.reducedMotion);
-    this.sizzle.update(sim, title, title ? 1 : alpha, !this.reducedMotion && this.quality !== 'low');
-    this.mirage.update(sim, title, !this.reducedMotion && this.quality !== 'low');
-    this.audacityView.update(sim, title, this.reducedMotion, this.holdPorch);
-    this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
+    this.updateMountainViews(sim, title, alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim, this.footContact);
     this.souvenirs.update(sim);
@@ -893,7 +1103,7 @@ export class Renderer {
     this.ambient.update(this.camTarget, dt, this.t, sim.wind);
     const shake = this.fx.shake;
     let rumble = 0;
-    if (!title && !this.reducedMotion && wave) {
+    if (!title && !this.reducedMotion && isScreenShakeEnabled() && wave) {
       if (wave.state === 'telegraph') {
         rumble = 0.025 + wave.telegraphProgress * 0.075;
       } else if (wave.state === 'flowing' && sim.winter?.chase) {
@@ -1146,6 +1356,11 @@ class SkyGradient {
     this.ctx = c.getContext('2d')!;
     this.texture = new THREE.CanvasTexture(c);
     this.texture.colorSpace = THREE.SRGBColorSpace;
+  }
+
+  invalidate() {
+    this.key = '';
+    this.texture.needsUpdate = true;
   }
 
   paint(top: THREE.Color, mid: THREE.Color, horizon: THREE.Color, sunGlow?: THREE.Color, sunNdcX = 0.4, sunNdcY = 0.5) {

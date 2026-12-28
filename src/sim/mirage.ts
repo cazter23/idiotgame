@@ -310,9 +310,10 @@ export class MirageRun {
     if (x >= ob.bridgeX1 - 30 && x <= ob.bridgeX2 + 30 && this.obelisk.state !== 'bridged') return true;
     const hg = mirage.hourglass;
     if (Math.abs(x - hg.spoutX) <= 85) return true;
-    // Never allow a checkpoint inside either giant Sun-Dial Pendulum's swing reach (prevents spawn-kill loops).
-    if (x >= 5860 && x <= 6380) return true;
-    if (x >= 9240 && x <= 9760) return true;
+    // Never allow a checkpoint inside Dust Devil #3 or either giant Sun-Dial Pendulum's swing reach (prevents spawn-kill loops).
+    if (x >= 5840 && x <= 6440) return true;
+    if (x >= 8940 && x <= 9240) return true;
+    if (x >= 9380 && x <= 9980) return true;
     if (x >= 11180 && x <= 11680) return true;
     return false;
   }

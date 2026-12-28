@@ -1095,8 +1095,11 @@ export class BlunderRun {
       }
       if (bridgeGoat && Math.abs(bridgeGoat.x - p.homeX) <= p.width * 0.62 && Math.abs(bridgeGoat.body.position.y - p.baseY) < 54) {
         load += 1.35;
-        const goatRate = bridgeGoat.state === 'charge' ? 3.2 : 1.1;
-        p.cracks = Math.min(1, p.cracks + (TICK_MS / B.bridgeCrackMs) * goatRate * (p.rotted ? 1.5 : 1));
+        // Bridge King only cracks planks when actively charging while Gary is at the bridge;
+        // idle patrolling shouldn't collapse the bridge under him while Gary is still in Act 1.
+        if (g.x >= blunder.bridge.x1 - 180 && bridgeGoat.state === 'charge') {
+          p.cracks = Math.min(1, p.cracks + (TICK_MS / B.bridgeCrackMs) * 3.2 * (p.rotted ? 1.5 : 1));
+        }
       }
       if (!p.splintered && p.cracks >= 0.58 && load > 0) {
         p.splintered = true;

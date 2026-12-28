@@ -149,6 +149,16 @@ function deriveProbes(def: LevelDef): Probe[] {
     });
   });
 
+  (def.sunPendulums ?? []).forEach((pend, i) => {
+    const reach =
+      Math.sin(pend.maxAngle ?? SUN_PENDULUM.maxAngle) * pend.armLength +
+      (pend.bobRadius ?? SUN_PENDULUM.bobRadius);
+    probes.push({
+      name: `sun pendulum ${i + 1}`,
+      startX: safeUpwindX(def, pend.pivotX - reach, 180),
+    });
+  });
+
   def.storms.forEach((storm, i) => {
     const nearGoat = goats.some((g) => Math.abs(g.x - storm.x) < 260);
     probes.push({
@@ -328,7 +338,7 @@ for (const entry of LEVELS) {
   }
 
   for (const [i, sp] of (def.sunPendulums ?? []).entries()) {
-    test(`[${entry.id}] sun pendulum ${i + 1} (x=${sp.pivotX}) swings deterministically with fair period`, () => {
+    test(`[${entry.id}] sun pendulum ${i + 1} (x=${sp.pivotX}) swings deterministically with fair period and safe high-road drop`, () => {
       const periodMs = sp.periodMs ?? SUN_PENDULUM.periodMs;
       assert.ok(periodMs >= 3000, `sun pendulum ${i + 1} periodMs=${periodMs} too frantic`);
       const sim = new Sim({ levelId: entry.id, startX: safeUpwindX(def, sp.pivotX, 180), seed: 1 });
@@ -337,6 +347,34 @@ for (const entry of LEVELS) {
       const a0 = pend.angle;
       for (let tick = 0; tick < 30; tick++) sim.tick();
       assert.notEqual(pend.angle, a0, 'sun pendulum should swing smoothly');
+
+      // If an elevated platform ends just upwind of the pendulum, dropping off it at any swing phase must still give >= 1.2 s notice.
+      const deck = (def.platforms ?? []).find((p) => p.x2 < sp.pivotX && sp.pivotX - p.x2 <= 450);
+      if (deck) {
+        const dropStartX = Math.max(deck.x1 + 40, deck.x2 - 220);
+        for (const phaseFrac of [0, 0.25, 0.5, 0.75]) {
+          const deckSim = new Sim({ levelId: entry.id, startX: dropStartX, seed: 1 });
+          Matter.Body.setPosition(deckSim.gary.body, { x: dropStartX, y: deck.y - 24 });
+          Matter.Body.setVelocity(deckSim.gary.body, { x: 4.5, y: 0 });
+          const targetPend = deckSim.hazardsOf(SunPendulum).find((h) => Math.abs(h.def.pivotX - sp.pivotX) < 1)!;
+          (targetPend as { phaseOffsetMs: number }).phaseOffsetMs = Math.round(periodMs * phaseFrac);
+          targetPend.reset();
+          let warnedAt = -1;
+          let died = false;
+          for (let tick = 0; tick < 60 * 15 && !died; tick++) {
+            deckSim.tick();
+            if (deckSim.gary.target && warnedAt < 0) warnedAt = deckSim.now;
+            died = deckSim.drainEvents().some((e) => e.type === 'death');
+          }
+          assert.ok(died, `high-road approach to sun pendulum ${i + 1} should still be lethal left alone (phase ${phaseFrac})`);
+          assert.ok(warnedAt >= 0, `high-road approach to sun pendulum ${i + 1} should warn before death (phase ${phaseFrac})`);
+          const window = deckSim.now - warnedAt;
+          assert.ok(
+            window >= MIN_WINDOW_MS,
+            `high-road approach to sun pendulum ${i + 1} gave only ${(window / 1000).toFixed(2)} s (phase ${phaseFrac})`,
+          );
+        }
+      }
     });
   }
 

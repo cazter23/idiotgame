@@ -2,6 +2,7 @@ import { registerLandmarks, type FieldLandmark } from './story/discoveries';
 import { field } from './story/field';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
+import { getLevel, type LevelDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
 import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toX, toY } from './coords';
 import {
@@ -135,6 +136,7 @@ export class WorldView {
   private cliff: ReturnType<typeof buildTerrain>['cliff'] | null = null;
   private vignettes: LandmarksResult['vignettes'] | null = null;
   private levelId = '';
+  private levelRef: LevelDef | null = null;
   private biomes!: BiomeMap;
   private marmots: LandmarksResult['marmots'] = [];
   private scorecardGeos: THREE.BufferGeometry[] = [];
@@ -320,7 +322,8 @@ export class WorldView {
     this.birds?.reset();
     this.scars.clear();
 
-    if (changedCamp || sim.level.id !== this.levelId) {
+    const sameLevel = sim.level.id === this.levelId && (Boolean(getLevel(sim.level.id)) || sim.level === this.levelRef);
+    if (changedCamp || !sameLevel) {
       this.disposeStatic();
       this.buildStatic();
     } else {
@@ -328,6 +331,13 @@ export class WorldView {
       this.cloudDrift = 0;
       this.updateClouds();
     }
+  }
+
+  /** Force-rebuild static terrain and scenery (e.g. after WebGL context restoration). */
+  rebuildStatic() {
+    if (!this.hasLevel) return;
+    this.disposeStatic();
+    this.buildStatic();
   }
 
   private resetMarmots() {
@@ -377,10 +387,12 @@ export class WorldView {
     this.cloudBackdrop = { batches: [], minX: 0, span: 1, profile: [] };
     this.cloudDrift = 0;
     this.levelId = '';
+    this.levelRef = null;
   }
 
   private buildStatic() {
     this.levelId = this.sim.level.id;
+    this.levelRef = this.sim.level;
     this.biomes = new BiomeMap(this.sim.level.biomes, this.sim.level.visualTheme, this.sim.level.themeOverrides);
     this.decor = new THREE.Group();
     this.clutterDecor = new THREE.Group();

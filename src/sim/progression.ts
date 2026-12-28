@@ -33,8 +33,10 @@ export interface HrRankDef {
   readonly requiredClearLevelId?: string;
   /** Endgame alternative A: Official Sprint medal required on every mountain (R5–R7). */
   readonly requiredSprintMedal?: SprintMedalTier;
-  /** Endgame alternative B: Total Citations unlocked (R5–R7). */
+  /** Endgame alternative B: Total Citations unlocked (R7–R9). */
   readonly requiredCitations?: number;
+  /** Minimum unlocked Citations belonging to the `sprint` pillar (R9). */
+  readonly requiredSprintCitations?: number;
   /** Next mountain Case File opened when reaching this rank, if any. */
   readonly unlocksLevelId: string | null;
   /** Spot power issued globally when reaching this rank, if any. */
@@ -204,6 +206,7 @@ export const HR_RANKS: readonly HrRankDef[] = [
     requirementSummary: 'Deity Sprint on all 6 peaks or 25 Citations (incl. 2+ Sprint)',
     requiredSprintMedal: 'deity',
     requiredCitations: 25,
+    requiredSprintCitations: 2,
     unlocksLevelId: null,
     unlocksPower: null,
     unlocksSprintLevelId: null,
@@ -211,6 +214,23 @@ export const HR_RANKS: readonly HrRankDef[] = [
 ];
 
 const MEDAL_ORDER: readonly SprintMedalTier[] = ['bronze', 'silver', 'gold', 'deity'];
+
+/** IDs of Citations in the `sprint` pillar (kept local to avoid a circular runtime import with citations.ts). */
+const SPRINT_CITATION_IDS: ReadonlySet<string> = new Set([
+  'bronze-sprinter',
+  'gold-standard',
+  'silver-ascension',
+  'sunset-legend',
+]);
+
+function countSprintCitations(unlockedCitations: readonly string[] | undefined): number {
+  if (!unlockedCitations || unlockedCitations.length === 0) return 0;
+  let count = 0;
+  for (const id of unlockedCitations) {
+    if (SPRINT_CITATION_IDS.has(id)) count++;
+  }
+  return count;
+}
 
 function medalAtLeast(medal: SprintMedalTier | null | undefined, min: SprintMedalTier): boolean {
   if (!medal) return false;
@@ -309,9 +329,12 @@ function isRankRequirementMet(
       allLevelIds.length > 0 &&
       allLevelIds.every((id) => medalAtLeast(sprintRecords[id]?.medal, rankDef.requiredSprintMedal!)),
   );
+  const unlockedCitations = state.unlockedCitations;
   const hasCitations = Boolean(
     rankDef.requiredCitations !== undefined &&
-      (state.unlockedCitations?.length ?? 0) >= rankDef.requiredCitations,
+      (unlockedCitations?.length ?? 0) >= rankDef.requiredCitations &&
+      (rankDef.requiredSprintCitations === undefined ||
+        countSprintCitations(unlockedCitations) >= rankDef.requiredSprintCitations),
   );
   return hasSprintAll || hasCitations;
 }

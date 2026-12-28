@@ -145,6 +145,7 @@ export class SizzleRun {
   private readonly pits: LavaPit[];
   private readonly blowholes: VolcanicBlowhole[];
   private emittingSelf = false;
+  private lastCheckpointIdx = -1;
 
   constructor(private sim: Sim) {
     this.pits = sim.hazardsOf(LavaPit);
@@ -369,7 +370,7 @@ export class SizzleRun {
     this.sim.emit({ type: 'boulderSmash', x: sizzle.counterweight.ladleX, y: sizzle.counterweight.ladleY, r: 22 });
     this.emittingSelf = false;
     if (!wasDry) {
-      this.sim.powers.refund(6);
+      this.sim.powers.refund(8);
       this.sim.message(label ?? 'Counterweight slammed! Stone Spa Bridge rising!');
       if (this.sim.gary.alive && Math.abs(this.sim.gary.x - sizzle.counterweight.craneX) < 420) {
         this.sim.gary.say('ooh fancy bridge!!', 1300, 'thanks');
@@ -558,6 +559,22 @@ export class SizzleRun {
     this.tickCounterweight(now, dt);
     this.tickPressureLinks(now, dt, g);
     this.tickCraterCork(now, dt, g);
+    this.advanceCheckpoints();
+  }
+
+  private advanceCheckpoints() {
+    const g = this.sim.gary;
+    if (!g.alive || this.sim.modifiers.ironGary) return;
+    for (let i = this.lastCheckpointIdx + 1; i < sizzle.checkpoints.length; i++) {
+      const cx = sizzle.checkpoints[i];
+      if (g.x >= cx) {
+        this.lastCheckpointIdx = i;
+        if (cx > this.sim.checkpoint.x) {
+          this.sim.checkpoint = { x: cx, y: this.sim.heightAt(cx) - GARY.radius - 4 };
+          this.sim.message('Trail checkpoint reached · Saved', 1800);
+        }
+      }
+    }
   }
 
   private tickDebris(now: number) {
@@ -786,7 +803,12 @@ export class SizzleRun {
     cw.bridgeY = subY + (def.bridgeDryY - subY) * cw.bridgeRaise;
     Body.setPosition(cw.bridgeBody, { x: bridgeCx, y: cw.bridgeY + 12 });
     if (pit) {
-      pit.bridgedAtRim = cw.bridgeRaise > 0.72;
+      const dry = cw.bridgeRaise > 0.72;
+      pit.bridgedAtRim = dry;
+      pit.bridgedSpan = dry ? { x1: def.bridgeX1, x2: def.bridgeX2 } : null;
+      if (dry && this.sim.gary.target === pit && this.sim.gary.x <= def.bridgeX2 - 24) {
+        this.sim.gary.loseInterest(now, 'ooh dry bridge!!', 1200, 'thanks');
+      }
     }
   }
 
@@ -971,6 +993,10 @@ export class SizzleRun {
     this.lastSpringAt = -1e9;
     this.lastRaftPopAt = -1e9;
     this.welcomeGateCrossedAt = startX > sizzle.welcomeGateX ? 0 : -Infinity;
+    this.lastCheckpointIdx = -1;
+    for (let i = 0; i < sizzle.checkpoints.length; i++) {
+      if (startX >= sizzle.checkpoints[i] - 20) this.lastCheckpointIdx = i;
+    }
 
     for (const drop of this.drops) {
       drop.state = startX > drop.def.x + 120 ? 'smashed' : 'hanging';
@@ -1019,6 +1045,11 @@ export class SizzleRun {
     cw.previousBridgeY = subY;
     cw.privateLastDripAt = -1e9;
     Body.setPosition(cw.bridgeBody, { x: bridgeCx, y: subY + 12 });
+    const cwPit = this.pits[cwDef.pitIndex];
+    if (cwPit) {
+      cwPit.bridgedAtRim = false;
+      cwPit.bridgedSpan = null;
+    }
 
     for (const link of this.pressureLinks) {
       link.totemState = 'leaning';
