@@ -719,6 +719,12 @@ export interface LevelDef {
   readonly sizzle?: boolean;
   readonly mirage?: boolean;
   readonly audacity?: boolean;
+  /** Story cinematic chapter handoff metadata for casual campaign climbs. */
+  readonly chapter?: { readonly intro: string; readonly ending: string; readonly handoff: number };
+  /** Whether casual campaign story-field set pieces render on this mountain. */
+  readonly hasStoryCamp?: boolean;
+  /** Whether switching game modes requires rebuilding the static camp set pieces. */
+  readonly hasDynamicCamp?: boolean;
   /** Stable slug used for URLs (?level=...), saved records, and lookups. */
   id: string;
   /** Player-facing mountain name. */
@@ -808,6 +814,12 @@ export interface LevelEntry {
   readonly danger?: 1 | 2 | 3;
   /** Optional Heaven HR case file briefing/epilogue for this mountain. */
   readonly caseFile?: CaseFileDef;
+  /** Optional story cinematic chapter handoff metadata for casual campaign climbs. */
+  readonly chapter?: { readonly intro: string; readonly ending: string; readonly handoff: number };
+  /** Whether casual campaign story-field set pieces render on this mountain. */
+  readonly hasStoryCamp?: boolean;
+  /** Whether switching game modes requires rebuilding the static camp set pieces. */
+  readonly hasDynamicCamp?: boolean;
   /** Sunset Sprint targets and canonical seed for this mountain. */
   readonly sprint?: SprintTargets;
   /** Default 3-power kit for this mountain (falls back to DEFAULT_LOADOUT). */

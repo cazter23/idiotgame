@@ -17,6 +17,8 @@ export const RESORT_SPRINT: SprintTargets = {
   ],
 };
 
+const CHAPTER = { intro: '003A', ending: '003B', handoff: 24.36 } as const;
+
 export const RESORT_CASE: CaseFileDef = {
   code: 'CASE #003 · LAST CHAIR',
   brief: 'Gary stole a sled with no brakes. Practise braking at the pine, bail off a runaway snowball before the thin ice, swing off a fraying chairlift, land big-air snowboard flips, and outrun a full-mountain avalanche into the summit kicker.',
@@ -179,6 +181,9 @@ export function buildResort(entry: LevelEntry): LevelDef {
     id: entry.id,
     name: entry.name,
     subtitle: entry.subtitle,
+    chapter: CHAPTER,
+    hasStoryCamp: true,
+    hasDynamicCamp: true,
     resort: true,
     visualTheme: 'glacier-aurora',
     defaultLoadout: entry.defaultLoadout,
@@ -288,6 +293,9 @@ export const MT_WIPEOUT_LEVEL: LevelEntry = {
   meta: 'Ski Resort · Black Diamond',
   danger: 3,
   caseFile: RESORT_CASE,
+  chapter: CHAPTER,
+  hasStoryCamp: true,
+  hasDynamicCamp: true,
   sprint: RESORT_SPRINT,
   defaultLoadout: DEFAULT_WIPEOUT_LOADOUT,
   build: () => buildResort(MT_WIPEOUT_LEVEL),

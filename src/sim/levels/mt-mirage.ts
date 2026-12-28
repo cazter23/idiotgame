@@ -35,6 +35,8 @@ const SPRINT_TARGETS: SprintTargets = {
   ],
 };
 
+const CHAPTER = { intro: '005A', ending: '005B', handoff: 33.4 } as const;
+
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #005 · SANDS OF OVERTIME',
   brief: 'Gary read a brochure claiming ancient desert builders reached the sun via a great clockwork pyramid. Bust shimmering oasis mirages, tilt bronze baffles and live reflecting mirrors to bend sun-beams into power crystals, tame a colossal pouring hourglass, and survive the Great Sun-Dial Alignment.',
@@ -463,6 +465,8 @@ export function buildMtMirageLevel(): LevelDef {
     subtitle: MT_MIRAGE_LEVEL.subtitle,
     visualTheme: 'desert-mirage',
     defaultLoadout: DEFAULT_MIRAGE_LOADOUT,
+    chapter: CHAPTER,
+    hasStoryCamp: true,
     mirage: true,
     surface,
     start: { x: 0, y: 5130 },
@@ -525,6 +529,8 @@ export const MT_MIRAGE_LEVEL: LevelEntry = {
   meta: 'Time, Light & Sand Clockwork',
   danger: 3,
   caseFile: CASE_FILE,
+  chapter: CHAPTER,
+  hasStoryCamp: true,
   sprint: SPRINT_TARGETS,
   defaultLoadout: DEFAULT_MIRAGE_LOADOUT,
   build: buildMtMirageLevel,

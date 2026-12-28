@@ -486,14 +486,7 @@ export class ClimbSession {
 
   chapter() {
     if (!this.eligibleCampaignClimb()) return;
-    switch (this.sim.level.id) {
-      case 'tutorial': return { intro: '001A', ending: '001C', handoff: 14.66 };
-      case 'mt-blunder': return { intro: '002A', ending: '002B', handoff: 18.72 };
-      case 'mt-wipeout': return { intro: '003A', ending: '003B', handoff: 24.36 };
-      case 'mt-sizzle': return { intro: '004A', ending: '004B', handoff: 22.8 };
-      case 'mt-audacity': return { intro: '006A', ending: '006B', handoff: 18 };
-      case 'mt-mirage': return { intro: '005A', ending: '005B', handoff: 33.4 };
-    }
+    return this.sim.level.chapter;
   }
 
   /** Prepares the outfit for a fresh climb, honouring Shuffle when it is enabled. */

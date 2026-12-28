@@ -132,6 +132,8 @@ const SPRINT_TARGETS: SprintTargets = {
   ],
 };
 
+const CHAPTER = { intro: '004A', ending: '004B', handoff: 22.8 } as const;
+
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #004 · THERMAL HAZARD',
   brief: 'Gary heard this active jungle volcano is a "luxury hot-tub spa." Chain stacked bamboo canopy drops, hoist the sunken Tiki Spa bridge over surging caldera rafts, plug linked pressure vents to fire towering super-plumes, and ride the Crater Cork straight into the sun.',
@@ -373,6 +375,8 @@ export function buildMtSizzleLevel(): LevelDef {
     id: MT_SIZZLE_LEVEL.id,
     name: MT_SIZZLE_LEVEL.name,
     subtitle: MT_SIZZLE_LEVEL.subtitle,
+    chapter: CHAPTER,
+    hasStoryCamp: true,
     sizzle: true,
     visualTheme: 'volcanic-jungle',
     defaultLoadout: DEFAULT_SIZZLE_LOADOUT,
@@ -440,6 +444,8 @@ export const MT_SIZZLE_LEVEL: LevelEntry = {
   meta: 'Volcanic Spa · Vertical & Pressure',
   danger: 3,
   caseFile: CASE_FILE,
+  chapter: CHAPTER,
+  hasStoryCamp: true,
   sprint: SPRINT_TARGETS,
   defaultLoadout: DEFAULT_SIZZLE_LOADOUT,
   build: buildMtSizzleLevel,

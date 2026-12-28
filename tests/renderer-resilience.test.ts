@@ -4,6 +4,8 @@ import * as THREE from 'three';
 import { AmbientLife } from '../src/render/ambient';
 import { Fx, isScreenShakeEnabled, setScreenShake } from '../src/render/fx';
 import { MidgroundView } from '../src/render/midground';
+import { MOUNTAIN_VIEW_KEYS, MOUNTAIN_VIEW_SPECS } from '../src/render/mountain-views';
+import { WinterView } from '../src/render/winter-view';
 import { WorldView } from '../src/render/world';
 import { BiomeMap } from '../src/render/biomes';
 import { Sim } from '../src/sim/sim';
@@ -151,5 +153,27 @@ test('WorldView, MidgroundView, and AmbientLife rebuild distinct custom levels s
     assert.equal(midGroup.children[0], campMidFirst, 'campaign restart should reuse static MidgroundView');
 
     world.dispose();
+  });
+});
+
+test('every MountainViewSpec loads lazily and disposes cleanly from the scene without leaking roots or lifted hats', async () => {
+  await withFakeDom(async () => {
+    const scene = new THREE.Scene();
+    for (const key of MOUNTAIN_VIEW_KEYS) {
+      const before = scene.children.length;
+      const view = await MOUNTAIN_VIEW_SPECS[key].load(scene);
+      assert.ok(scene.children.length > before, `expected ${key} view to mount onto scene`);
+      view.dispose?.();
+      assert.equal(scene.children.length, before, `expected ${key} view dispose() to detach its root from scene`);
+    }
+
+    // WinterView.dispose() must restore a lifted hat so Gary's beanie isn't stranded floating after teardown.
+    const winter = new WinterView(scene);
+    const hat = new THREE.Object3D();
+    hat.position.y = 0.5;
+    (winter as unknown as { liftedHat?: { hat: THREE.Object3D; y: number } }).liftedHat = { hat, y: 0.15 };
+    winter.dispose();
+    assert.equal(hat.position.y, 0.15);
+    assert.equal(scene.children.length, 0);
   });
 });

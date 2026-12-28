@@ -11,6 +11,10 @@ import {
   reconcileCareerFromRecords,
 } from '../src/sim/citations';
 import { LEVELS, MARMOT_GAGS, buildLevel, type LevelVisualTheme } from '../src/sim/level';
+import { MOUNTAIN_DIRECTORS } from '../src/sim/mountains';
+import { Sim } from '../src/sim/sim';
+import { isStoryCaseId } from '../src/sim/story-state';
+import { MOUNTAIN_VIEW_KEYS, MOUNTAIN_VIEW_SPECS } from '../src/render/mountain-views';
 import {
   ALL_POWERS,
   ALL_SPOT_POWERS,
@@ -187,4 +191,40 @@ test('CITATIONS resolves mountain completions declaratively via CitationDef.leve
     );
     assert.ok(reconciled.newlyUnlocked.includes(def.id), `reconciling ${entry.id} should unlock ${def.id}`);
   }
+});
+
+test('MOUNTAIN_DIRECTORS, MOUNTAIN_VIEW_SPECS, and LevelEntry chapter/camp metadata stay in sync', () => {
+  const directorKeys = MOUNTAIN_DIRECTORS.map((d) => d.key);
+  assert.equal(new Set(directorKeys).size, directorKeys.length, 'MOUNTAIN_DIRECTORS keys must be unique');
+  assert.equal(new Set(MOUNTAIN_VIEW_KEYS).size, MOUNTAIN_VIEW_KEYS.length, 'MOUNTAIN_VIEW_KEYS must be unique');
+  assert.deepEqual([...MOUNTAIN_VIEW_KEYS].sort(), [...directorKeys].sort(), 'view registry keys must match director keys');
+
+  for (const key of directorKeys) {
+    const spec = MOUNTAIN_VIEW_SPECS[key];
+    assert.ok(spec, `missing MOUNTAIN_VIEW_SPECS entry for ${key}`);
+    assert.equal(typeof spec.isActive, 'function');
+    assert.equal(typeof spec.load, 'function');
+  }
+
+  for (const entry of LEVELS) {
+    const def = buildLevel(entry.id);
+    assert.deepEqual(def.chapter, entry.chapter, `${entry.id} LevelDef.chapter must match LevelEntry.chapter`);
+    assert.equal(def.hasStoryCamp, entry.hasStoryCamp, `${entry.id} hasStoryCamp mismatch`);
+    assert.equal(def.hasDynamicCamp, entry.hasDynamicCamp, `${entry.id} hasDynamicCamp mismatch`);
+    if (isStoryCaseId(entry.id)) {
+      assert.ok(def.chapter, `story level ${entry.id} must declare chapter metadata`);
+      assert.equal(def.hasStoryCamp, true, `story level ${entry.id} must declare hasStoryCamp`);
+    }
+
+    const sim = new Sim({ levelId: entry.id, seed: 42 });
+    const activeViewKeys = MOUNTAIN_VIEW_KEYS.filter((k) => MOUNTAIN_VIEW_SPECS[k].isActive(sim));
+    assert.equal(sim.directors.length, activeViewKeys.length, `${entry.id} active directors must match active view specs`);
+    assert.ok(sim.directors.length >= 1, `campaign level ${entry.id} should register a mountain director`);
+  }
+
+  // Sim dispatches director hooks through sim.directors and WorldView reads declarative camp flags.
+  const simSrc = readFileSync(new URL('../src/sim/sim.ts', import.meta.url), 'utf8');
+  const worldSrc = readFileSync(new URL('../src/render/world.ts', import.meta.url), 'utf8');
+  assert.doesNotMatch(simSrc, /this\.sunny\?\.tick\(\)/, 'Sim should tick directors through this.directors');
+  assert.doesNotMatch(worldSrc, /\['tutorial',\s*'mt-blunder'/, 'WorldView should read declarative camp flags');
 });

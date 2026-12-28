@@ -193,7 +193,7 @@ export class WinterView {
   private run?: WinterRun;
   private generation = -1;
   private moves: ((w: WinterRun, t: number, x: number, alpha: number) => void)[] = [];
-  constructor(scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene) {
     this.root.scale.setScalar(1 / 40);
     scene.add(this.root);
     for (let i = -2; i <= 2; i++) {
@@ -1644,6 +1644,19 @@ export class WinterView {
       time.scale.x = 83 * Math.max(0, 1 - danger);
       time.position.x = (time.scale.x - 83) / 2;
     });
+  }
+
+  dispose() {
+    if (this.liftedHat) {
+      this.liftedHat.hat.position.y = this.liftedHat.y;
+      this.liftedHat = undefined;
+    }
+    this.root.clear();
+    this.moves.length = 0;
+    this.scarfRef = undefined;
+    this.beard.removeFromParent();
+    this.collar.removeFromParent();
+    this.scene.remove(this.root);
   }
 
   update(sim: Sim, rig: GaryRig, title: boolean, alpha = 1) {

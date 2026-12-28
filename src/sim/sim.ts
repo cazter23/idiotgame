@@ -1,10 +1,11 @@
-import { AudacityRun, type AudacityBeatKind } from './audacity';
+import type { AudacityRun, AudacityBeatKind } from './audacity';
 import { audacity } from './levels/mt-audacity';
-import { BlunderRun } from './blunder';
-import { MirageRun } from './mirage';
-import { SizzleRun } from './sizzle';
-import { SunnyRun } from './sunny';
-import { WinterRun } from './winter';
+import type { BlunderRun } from './blunder';
+import type { MirageRun } from './mirage';
+import { MOUNTAIN_DIRECTORS, type MountainDirector } from './mountains';
+import type { SizzleRun } from './sizzle';
+import type { SunnyRun } from './sunny';
+import type { WinterRun } from './winter';
 import Matter from 'matter-js';
 import { AUDACITY, BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
@@ -317,6 +318,8 @@ export class Sim implements Ctx {
   readonly engine: Matter.Engine;
   readonly world: Matter.World;
   readonly level: LevelDef;
+  /** Active mountain set-piece directors in deterministic tick order. */
+  readonly directors: readonly MountainDirector[];
   readonly sunny?: SunnyRun;
   readonly blunder?: BlunderRun;
   readonly sizzle?: SizzleRun;
@@ -487,12 +490,7 @@ export class Sim implements Ctx {
       onUse: (kind) => this.onPowerUsed(kind),
       onGust: (x, y, dx, dy, s) => {
         resolveGust(this.synCtx, this.now, x, y, dx, dy, s);
-        this.sunny?.gust(x, y, dx, dy, s);
-        this.blunder?.gust(x, y, dx, dy, s);
-        this.sizzle?.gust(x, y, dx, dy, s);
-        this.mirage?.gust(x, y, dx, dy, s);
-        this.audacity?.gust(x, y, dx, dy, s);
-        this.winter?.gust(x, y, dx, dy, s);
+        for (const director of this.directors) director.gust(x, y, dx, dy, s);
       },
       onBoulder: (x, y) => this.addHazard(skyRock(this, x, y)),
       onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
@@ -515,12 +513,21 @@ export class Sim implements Ctx {
       }
     }
     this.requisitionPool = opts.requisitionPool ? [...new Set(opts.requisitionPool)] : [...ALL_POWERS];
-    if (this.level.sunny) this.sunny = new SunnyRun(this);
-    if (this.level.blunder) this.blunder = new BlunderRun(this);
-    if (this.level.sizzle) this.sizzle = new SizzleRun(this);
-    if (this.level.mirage) this.mirage = new MirageRun(this);
-    if (this.level.audacity) this.audacity = new AudacityRun(this);
-    if (this.level.resort) this.winter = new WinterRun(this);
+    const directors: MountainDirector[] = [];
+    for (const type of MOUNTAIN_DIRECTORS) {
+      const director = type.fromLevel(this, this.level);
+      if (!director) continue;
+      directors.push(director);
+      switch (type.key) {
+        case 'sunny': this.sunny = director as SunnyRun; break;
+        case 'blunder': this.blunder = director as BlunderRun; break;
+        case 'sizzle': this.sizzle = director as SizzleRun; break;
+        case 'mirage': this.mirage = director as MirageRun; break;
+        case 'audacity': this.audacity = director as AudacityRun; break;
+        case 'winter': this.winter = director as WinterRun; break;
+      }
+    }
+    this.directors = directors;
     // Cached SynergyContext adapter: zero per-tick allocations while keeping synergy resolvers decoupled from Sim.
     const self = this;
     this.synCtx = {
@@ -554,12 +561,7 @@ export class Sim implements Ctx {
       const y = this.terrain.heightAt(x) - GARY.radius - 4;
       if (!this.modifiers.ironGary) this.checkpoint = { x, y };
       this.gary.respawn(x, y, this.now, false);
-      this.sunny?.reset(x);
-      this.blunder?.reset(x);
-      this.sizzle?.reset(x);
-      this.mirage?.reset(x);
-      this.audacity?.reset(x);
-      this.winter?.reset(x);
+      for (const director of this.directors) director.reset(x);
       for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
         this.nextSplitIndex++;
@@ -720,12 +722,7 @@ export class Sim implements Ctx {
       owner?.releaseTrap?.('respawn', this.now);
     }
     this.gary.teleportTo(tx, ty, this.now);
-    this.sunny?.reset(tx);
-    this.blunder?.reset(tx);
-    this.sizzle?.reset(tx);
-    this.mirage?.reset(tx);
-    this.audacity?.reset(tx);
-    this.winter?.reset(tx);
+    for (const director of this.directors) director.reset(tx);
     for (const h of this.hazards) {
       if (h.removed) continue;
       const ahead = h.lurePoint().x >= tx - 120;
@@ -839,11 +836,7 @@ export class Sim implements Ctx {
   emit(event: SimEvent) {
     if (!this.won && (event.type === 'synergy' || event.type === 'alleyOop')) this.synergies++;
     this.events.push(event);
-    this.sunny?.onEvent(event);
-    this.blunder?.onEvent(event);
-    this.sizzle?.onEvent(event);
-    this.mirage?.onEvent(event);
-    this.audacity?.onEvent(event);
+    for (const director of this.directors) director.onEvent?.(event);
   }
 
   afterStep(fn: () => void) {
@@ -866,7 +859,7 @@ export class Sim implements Ctx {
     // Impact check: velocity change caused by the last physics step (deep snow Powder Drifts cushion big ski-jump landings!).
     if (g.alive && !this.won && now > g.ignoreImpactUntil) {
       const impact = g.impactSinceLastTick();
-      if (impact > GARY.lethalImpact && !this.winter?.wreck() && !this.blunder?.wreck()) {
+      if (impact > GARY.lethalImpact && !this.directors.some((d) => d.wreck?.())) {
         if (this.terrain.isPowderAt(g.x) && impact <= GARY.lethalImpact * POWDER.cushionMult) {
           g.ignoreImpactUntil = now + 220;
           this.events.push({ type: 'powderLand', x: g.x, y: g.y });
@@ -938,13 +931,8 @@ export class Sim implements Ctx {
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
-    if (!this.winter?.ride && !this.blunder?.ride) g.applyDrive(now);
-    this.sunny?.tick();
-    this.blunder?.tick();
-    this.sizzle?.tick();
-    this.mirage?.tick();
-    this.audacity?.tick();
-    this.winter?.tick();
+    if (!this.directors.some((d) => d.ride)) g.applyDrive(now);
+    for (const director of this.directors) director.tick();
     if (g.alive && g.grounded(now)) {
       if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
         Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * POWDER.walkDrag, y: g.body.velocity.y });
@@ -1421,11 +1409,7 @@ export class Sim implements Ctx {
     const save =
       !this.modifiers.ironGary &&
       g.x > this.checkpoint.x &&
-      !this.winter?.unsafeCheckpoint(g.x) &&
-      !this.blunder?.unsafeCheckpoint(g.x) &&
-      !this.sizzle?.unsafeCheckpoint(g.x) &&
-      !this.mirage?.unsafeCheckpoint(g.x) &&
-      !this.audacity?.unsafeCheckpoint(g.x);
+      !this.directors.some((d) => d.unsafeCheckpoint?.(g.x));
     if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
     this.events.push({
       type: 'shrine',
@@ -1490,12 +1474,7 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
-    this.sunny?.reset(this.checkpoint.x);
-    this.blunder?.reset(this.checkpoint.x);
-    this.sizzle?.reset(this.checkpoint.x);
-    this.mirage?.reset(this.checkpoint.x);
-    this.audacity?.reset(this.checkpoint.x);
-    this.winter?.reset(this.checkpoint.x);
+    for (const director of this.directors) director.reset(this.checkpoint.x);
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.events.push({ type: 'respawn', x: this.checkpoint.x, y: this.checkpoint.y });
   }

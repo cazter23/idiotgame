@@ -1,9 +1,3 @@
-import type { AudacityView } from './audacity-view';
-import type { BlunderView } from './blunder-view';
-import type { MirageView } from './mirage-view';
-import type { SizzleView } from './sizzle-view';
-import type { SunnyView } from './sunny-view';
-import type { WinterView } from './winter-view';
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
@@ -29,6 +23,13 @@ import { MidgroundView } from './midground';
 import { BiomeMap } from './biomes';
 import { resolveTheme } from './themes';
 import { AmbientLife } from './ambient';
+import {
+  MOUNTAIN_VIEW_KEYS,
+  MOUNTAIN_VIEW_SPECS,
+  type MountainView,
+  type MountainViewContext,
+  type MountainViewKey,
+} from './mountain-views';
 
 /** What the input layer wants drawn as a preview (gust drag + live cursor reticle). */
 export interface AimPreview {
@@ -53,7 +54,6 @@ const DANGER_DASH_GAP = 0.2;
 const DANGER_DASH_MAX = 64;
 
 export type QualityLevel = 'low' | 'medium' | 'high';
-type MountainViewKey = 'sunny' | 'blunder' | 'winter' | 'sizzle' | 'mirage' | 'audacity';
 
 export interface DisplaySettings {
   graphicsQuality: QualityLevel;
@@ -105,14 +105,12 @@ export class Renderer {
   private reducedMotion = false;
   private quality: QualityLevel = 'high';
   private world: WorldView;
-  private sunny?: SunnyView;
-  private blunder?: BlunderView;
-  private sizzle?: SizzleView;
-  private mirage?: MirageView;
   holdPorch = false;
-  private audacityView?: AudacityView;
-  private winter?: WinterView;
+  private readonly mountainViews = new Map<MountainViewKey, MountainView>();
   private readonly mountainViewLoads = new Map<MountainViewKey, Promise<void>>();
+  private mountainViewGeneration = 0;
+  private disposed = false;
+  private resizeObserver?: ResizeObserver;
   private _viewRevision = 0;
   private gary: GaryView;
   private ghost: GhostView;
@@ -283,14 +281,16 @@ export class Renderer {
     this.scene.add(this.dangerLine);
 
     this.resize();
-    window.addEventListener('resize', () => this.resize());
+    window.addEventListener('resize', this.handleResize);
     if (typeof ResizeObserver !== 'undefined') {
-      const observer = new ResizeObserver(() => this.refreshCanvasRect());
-      observer.observe(this.canvas);
-      observer.observe(this.container);
+      this.resizeObserver = new ResizeObserver(() => this.refreshCanvasRect());
+      this.resizeObserver.observe(this.canvas);
+      this.resizeObserver.observe(this.container);
     }
     this.snapCamera();
   }
+
+  private readonly handleResize = () => this.resize();
 
   get canvas() {
     return this.renderer.domElement;
@@ -318,11 +318,42 @@ export class Renderer {
   };
 
   private readonly handleContextRestored = () => {
+    if (this.disposed) return;
     this.contextLost = false;
     this.hideContextNotice();
+    this.disposeMountainViews();
     this.rebuildAfterContextRestore();
+    if (this.world.hasLevel) void this.ensureMountainView(this.sim);
     this.onContextRestored?.();
   };
+
+  /** Release GPU resources and tear down lazily loaded mountain views; safe to call more than once. */
+  dispose(): void {
+    if (this.disposed) return;
+    this.disposed = true;
+    this.disposeMountainViews();
+    this.hideContextNotice();
+    this.resizeObserver?.disconnect();
+    this.resizeObserver = undefined;
+    window.removeEventListener('resize', this.handleResize);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.handleContextLost, false);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.handleContextRestored, false);
+    this.renderer.domElement.remove();
+    this.renderer.dispose();
+  }
+
+  private disposeMountainViews(): void {
+    this.mountainViewGeneration++;
+    this.mountainViewLoads.clear();
+    for (const [key, view] of this.mountainViews) {
+      try {
+        view.dispose?.();
+      } catch (err) {
+        console.error(`[Renderer] Failed to dispose mountain view '${key}':`, err);
+      }
+    }
+    this.mountainViews.clear();
+  }
 
   private showContextNotice() {
     if (this.contextNotice || typeof document === 'undefined') return;
@@ -414,65 +445,32 @@ export class Renderer {
   }
 
   private mountainKeyFor(sim: Sim): MountainViewKey | null {
-    if (sim.sunny) return 'sunny';
-    if (sim.blunder) return 'blunder';
-    if (sim.winter) return 'winter';
-    if (sim.sizzle) return 'sizzle';
-    if (sim.mirage) return 'mirage';
-    if (sim.audacity) return 'audacity';
-    return null;
-  }
-
-  private hasMountainView(key: MountainViewKey): boolean {
-    switch (key) {
-      case 'sunny': return Boolean(this.sunny);
-      case 'blunder': return Boolean(this.blunder);
-      case 'winter': return Boolean(this.winter);
-      case 'sizzle': return Boolean(this.sizzle);
-      case 'mirage': return Boolean(this.mirage);
-      case 'audacity': return Boolean(this.audacityView);
+    for (const key of MOUNTAIN_VIEW_KEYS) {
+      if (MOUNTAIN_VIEW_SPECS[key].isActive(sim)) return key;
     }
+    return null;
   }
 
   /** Lazily load and instantiate the active mountain's set-piece 3D view on demand. */
   ensureMountainView(sim: Sim = this.sim): Promise<void> {
+    if (this.disposed) return Promise.resolve();
     const key = this.mountainKeyFor(sim);
-    if (!key || this.hasMountainView(key)) return Promise.resolve();
+    if (!key || this.mountainViews.has(key)) return Promise.resolve();
     const pending = this.mountainViewLoads.get(key);
     if (pending) return pending;
-    const promise = (async () => {
-      switch (key) {
-        case 'sunny': {
-          const { SunnyView } = await import('./sunny-view');
-          if (!this.sunny) this.sunny = new SunnyView(this.scene);
-          break;
-        }
-        case 'blunder': {
-          const { BlunderView } = await import('./blunder-view');
-          if (!this.blunder) this.blunder = new BlunderView(this.scene);
-          break;
-        }
-        case 'winter': {
-          const { WinterView } = await import('./winter-view');
-          if (!this.winter) this.winter = new WinterView(this.scene);
-          break;
-        }
-        case 'sizzle': {
-          const { SizzleView } = await import('./sizzle-view');
-          if (!this.sizzle) this.sizzle = new SizzleView(this.scene);
-          break;
-        }
-        case 'mirage': {
-          const { MirageView } = await import('./mirage-view');
-          if (!this.mirage) this.mirage = new MirageView(this.scene);
-          break;
-        }
-        case 'audacity': {
-          const { AudacityView } = await import('./audacity-view');
-          if (!this.audacityView) this.audacityView = new AudacityView(this.scene);
-          break;
-        }
+    const generation = this.mountainViewGeneration;
+    let promise!: Promise<void>;
+    promise = (async () => {
+      const view = await MOUNTAIN_VIEW_SPECS[key].load(this.scene);
+      if (this.disposed || generation !== this.mountainViewGeneration) {
+        view.dispose?.();
+        return;
       }
+      if (this.mountainViews.has(key)) {
+        view.dispose?.();
+        return;
+      }
+      this.mountainViews.set(key, view);
       this._viewRevision++;
       if (this.world.hasLevel && !this.contextLost && this.mountainKeyFor(this.sim) === key) {
         this.updateMountainViews(this.sim, false, 1);
@@ -482,19 +480,23 @@ export class Renderer {
         console.error(`[Renderer] Failed to load mountain view '${key}':`, err);
       })
       .finally(() => {
-        this.mountainViewLoads.delete(key);
+        if (this.mountainViewLoads.get(key) === promise) this.mountainViewLoads.delete(key);
       });
     this.mountainViewLoads.set(key, promise);
     return promise;
   }
 
   private updateMountainViews(sim: Sim, title: boolean, alpha: number): void {
-    this.sunny?.update(sim, title, title ? 1 : alpha);
-    this.blunder?.update(sim, this.gary.rig, title, title ? 1 : alpha, this.reducedMotion);
-    this.sizzle?.update(sim, title, title ? 1 : alpha, !this.reducedMotion && this.quality !== 'low');
-    this.mirage?.update(sim, title, !this.reducedMotion && this.quality !== 'low');
-    this.audacityView?.update(sim, title, this.reducedMotion, this.holdPorch);
-    this.winter?.update(sim, this.gary.rig, title, title ? 1 : alpha);
+    if (this.mountainViews.size === 0) return;
+    const ctx: MountainViewContext = {
+      rig: this.gary.rig,
+      title,
+      alpha,
+      reducedMotion: this.reducedMotion,
+      animate: !this.reducedMotion && this.quality !== 'low',
+      holdPorch: this.holdPorch,
+    };
+    for (const view of this.mountainViews.values()) view.update(sim, ctx);
   }
 
   setSim(sim: Sim) {

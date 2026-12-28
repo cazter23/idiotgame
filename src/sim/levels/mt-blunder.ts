@@ -122,6 +122,8 @@ const SPRINT_TARGETS: SprintTargets = {
   ],
 };
 
+const CHAPTER = { intro: '002A', ending: '002B', handoff: 18.72 } as const;
+
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #002 · PROBATION EXTENDED',
   brief: 'Gary wandered into a condemned autumn timber reserve of apiary bears, barrel hills, a snapping rope bridge, a runaway log flume, a creaking fire lookout, and a stalking thunderhead. Turn timber, wildlife, and lightning against each other.',
@@ -368,6 +370,9 @@ export function buildMtBlunderLevel(): LevelDef {
     id: MT_BLUNDER_LEVEL.id,
     name: MT_BLUNDER_LEVEL.name,
     subtitle: MT_BLUNDER_LEVEL.subtitle,
+    chapter: CHAPTER,
+    hasStoryCamp: true,
+    hasDynamicCamp: true,
     blunder: true,
     visualTheme: 'autumn-storm',
     surface,
@@ -432,6 +437,9 @@ export const MT_BLUNDER_LEVEL: LevelEntry = {
   meta: 'Autumn Timber · Set-Piece Chaos',
   danger: 3,
   caseFile: CASE_FILE,
+  chapter: CHAPTER,
+  hasStoryCamp: true,
+  hasDynamicCamp: true,
   sprint: SPRINT_TARGETS,
   build: buildMtBlunderLevel,
 };

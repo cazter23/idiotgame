@@ -94,7 +94,7 @@ export class SunnyView {
   private generation = -1;
   private moves: ((s: SunnyRun, t: number, gx: number, alpha: number) => void)[] = [];
 
-  constructor(scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene) {
     this.root.scale.setScalar(1 / 40);
     scene.add(this.root);
   }
@@ -511,5 +511,11 @@ export class SunnyView {
     const gx = THREE.MathUtils.lerp(g.previousX, g.x, a);
     const t = sim.now / 1000;
     for (const move of this.moves) move(s, t, gx, a);
+  }
+
+  dispose() {
+    this.root.clear();
+    this.moves.length = 0;
+    this.scene.remove(this.root);
   }
 }

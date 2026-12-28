@@ -700,7 +700,7 @@ export class BlunderView {
   private generation = -1;
   private moves: ((b: BlunderRun, t: number, alpha: number) => void)[] = [];
 
-  constructor(scene: THREE.Scene) {
+  constructor(private readonly scene: THREE.Scene) {
     this.root.scale.setScalar(1 / 40);
     scene.add(this.root);
   }
@@ -1980,6 +1980,11 @@ export class BlunderView {
   private clear() {
     this.root.clear();
     this.moves = [];
+  }
+
+  dispose() {
+    this.clear();
+    this.scene.remove(this.root);
   }
 
   /** Update BlunderView meshes and lock Gary's rig cleanly during Honey Barrel / Log Flume rides. */

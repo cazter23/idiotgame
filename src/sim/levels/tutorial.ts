@@ -27,6 +27,8 @@ const SPRINT_TARGETS: SprintTargets = {
   ],
 };
 
+const CHAPTER = { intro: '001A', ending: '001C', handoff: 14.66 } as const;
+
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #001 · ORIENTATION',
   brief: 'Mortal Gary believes the sun is "just up that hill." Senior angels declined this file. Keep him alive to the ridge and you pass probation.',
@@ -237,6 +239,9 @@ export function buildTutorialLevel(): LevelDef {
     name: TUTORIAL_LEVEL.name,
     subtitle: TUTORIAL_LEVEL.subtitle,
     badge: TUTORIAL_LEVEL.badge,
+    chapter: CHAPTER,
+    hasStoryCamp: true,
+    hasDynamicCamp: true,
     sunny: true,
     surface,
     start: { x: 0, y: 2970 },
@@ -292,6 +297,9 @@ export const TUTORIAL_LEVEL: LevelEntry = {
   meta: 'Guided',
   danger: 1,
   caseFile: CASE_FILE,
+  chapter: CHAPTER,
+  hasStoryCamp: true,
+  hasDynamicCamp: true,
   sprint: SPRINT_TARGETS,
   build: buildTutorialLevel,
 };
