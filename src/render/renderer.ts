@@ -1,6 +1,12 @@
 import { Flurries, Panorama } from './panorama';
 import * as THREE from 'three';
-import type { BoulderSkinId, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
+import type { BoulderSkinId, CareerState, EarthSkinId, GarySkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
+import {
+  COSMETIC_SLOTS,
+  getEquippedCosmetic,
+  type CosmeticIdBySlot,
+  type PowerCosmeticSlot,
+} from '../sim/cosmetic-slots';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { StormCloud } from '../sim/hazards';
 import { POWERS } from '../sim/config';
@@ -559,38 +565,73 @@ export class Renderer {
     this.souvenirs.setSkin(skinId);
   }
 
+  private readonly cosmeticSetters: { [S in PowerCosmeticSlot]: (id: CosmeticIdBySlot[S]) => void } = {
+    gust: (id) => {
+      this.fx.setPowerFxTheme(id);
+      this.world.setPowerFxTheme(id);
+    },
+    earth: (id) => {
+      this.fx.setEarthSkin(id);
+      this.world.setEarthSkin(id);
+    },
+    boulder: (id) => {
+      this.fx.setBoulderSkin(id);
+      this.world.setBoulderSkin(id);
+    },
+    nimbus: (id) => {
+      this.fx.setNimbusSkin(id);
+      this.world.setNimbusSkin(id);
+    },
+    tether: (id) => {
+      this.fx.setTetherSkin(id);
+      this.world.setTetherSkin(id);
+    },
+    chrono: (id) => {
+      this.fx.setChronoSkin(id);
+      this.world.setChronoSkin(id);
+    },
+    shrines: (id) => {
+      this.world.setShrineMonument(id);
+    },
+  };
+
+  setCosmetic<S extends PowerCosmeticSlot>(slot: S, id: CosmeticIdBySlot[S]): void {
+    this.cosmeticSetters[slot](id);
+  }
+
+  applyPowerCosmetics(state: Readonly<CareerState>): void {
+    for (const slot of COSMETIC_SLOTS) {
+      if (slot === 'gary') continue;
+      this.setCosmetic(slot, getEquippedCosmetic(state, slot));
+    }
+  }
+
   setPowerFxTheme(id: PowerFxId) {
-    this.fx.setPowerFxTheme(id);
-    this.world.setPowerFxTheme(id);
+    this.setCosmetic('gust', id);
   }
 
   setEarthSkin(id: EarthSkinId) {
-    this.fx.setEarthSkin(id);
-    this.world.setEarthSkin(id);
+    this.setCosmetic('earth', id);
   }
 
   setBoulderSkin(id: BoulderSkinId) {
-    this.fx.setBoulderSkin(id);
-    this.world.setBoulderSkin(id);
+    this.setCosmetic('boulder', id);
   }
 
   setNimbusSkin(id: NimbusSkinId) {
-    this.fx.setNimbusSkin(id);
-    this.world.setNimbusSkin(id);
+    this.setCosmetic('nimbus', id);
   }
 
   setChronoSkin(id: ChronoSkinId) {
-    this.fx.setChronoSkin(id);
-    this.world.setChronoSkin(id);
+    this.setCosmetic('chrono', id);
   }
 
   setTetherSkin(id: TetherSkinId) {
-    this.fx.setTetherSkin(id);
-    this.world.setTetherSkin(id);
+    this.setCosmetic('tether', id);
   }
 
   setShrineMonument(id: ShrineMonumentId) {
-    this.world.setShrineMonument(id);
+    this.setCosmetic('shrines', id);
   }
 
   /** Arm or clear the transparent Sunset Sprint PB ghost (samples come from localStorage in main.ts). */

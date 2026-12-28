@@ -1,4 +1,10 @@
 import { CATALOG, COLLECTIONS, EQUIPMENT, pieceOwned, type Piece, type Slot } from '../sim/cosmetic-sets';
+import {
+  COSMETIC_SLOTS,
+  type CosmeticIdBySlot,
+  type CosmeticPreviewPayload,
+  type CosmeticSlot,
+} from '../sim/cosmetic-slots';
 import { mountainPoster } from './art';
 import { LEVELS } from '../sim/level';
 import { CAUSE_LABELS, formatClimbTime, formatSprintTime, type RecordsByLevel, type SprintRecordsByLevel } from './run-records';
@@ -76,7 +82,10 @@ export interface WardrobeHooks {
   stageHost?: HTMLElement;
   onOutfit?: (poor: boolean) => void;
   onShowcase?: (yaw: number, tint: string) => void;
-  onPreview: (skinId: GarySkinId) => void;
+  /** Unified live-stage preview callback; `active` tracks whether the Locker is open over a live stage. */
+  onPreviewCosmetic?: (preview: CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean }) => void;
+  /** @deprecated Use onPreviewCosmetic (kept as a compatibility adapter for older callers). */
+  onPreview?: (skinId: GarySkinId) => void;
   onBack: () => void;
   getSprintRecords: () => SprintRecordsSnapshot;
   getPersonalBests?: () => { casual: RecordsByLevel; sprint: SprintRecordsByLevel };
@@ -92,13 +101,19 @@ export interface WardrobeHooks {
   shrines?: readonly ShrineMonumentDef[];
   citations?: readonly CitationDef[];
   prefersReducedMotion?: () => boolean;
-  /** Live 3D stage hooks (optional so existing Locker callers/tests stay backward-compatible). */
+  /** @deprecated Legacy per-slot preview hooks; prefer onPreviewCosmetic. */
   onPreviewPowerFx?: (fxId: PowerFxId, fireDemo?: boolean) => void;
+  /** @deprecated Use onPreviewCosmetic. */
   onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim?: boolean) => void;
+  /** @deprecated Use onPreviewCosmetic. */
   onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim?: boolean) => void;
+  /** @deprecated Use onPreviewCosmetic. */
   onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim?: boolean) => void;
+  /** @deprecated Use onPreviewCosmetic. */
   onPreviewTetherSkin?: (skinId: TetherSkinId | null, triggerAnim?: boolean) => void;
+  /** @deprecated Use onPreviewCosmetic. */
   onPreviewChronoSkin?: (skinId: ChronoSkinId | null, triggerAnim?: boolean) => void;
+  /** @deprecated Use onPreviewCosmetic. */
   onPreviewShrine?: (shrineId: ShrineMonumentId | null) => void;
   onCelebrate?: (kind: 'equip' | 'buy') => void;
   onPoseGary?: () => void;
@@ -568,14 +583,18 @@ export class WardrobeView {
     this.sessionUnseenCitations.clear();
     this.clearEffects();
     // Locked previews never escape the Locker or leak into the Title scene / next run.
-    this.hooks.onPreview(this.career.equippedSkin);
-    this.hooks.onPreviewPowerFx?.(this.career.equippedPowerFx, false);
-    this.hooks.onPreviewEarthSkin?.(null, false);
-    this.hooks.onPreviewBoulderSkin?.(null, false);
-    this.hooks.onPreviewNimbusSkin?.(null, false);
-    this.hooks.onPreviewTetherSkin?.(null, false);
-    this.hooks.onPreviewChronoSkin?.(null, false);
-    this.hooks.onPreviewShrine?.(null);
+    const equipped = this.career.value;
+    const closed: Record<CosmeticSlot, CosmeticPreviewPayload & { triggerAnim?: boolean }> = {
+      gary: { slot: 'gary', id: equipped.equippedSkin },
+      gust: { slot: 'gust', id: equipped.equippedPowerFx, triggerAnim: false },
+      earth: { slot: 'earth', id: null, triggerAnim: false },
+      boulder: { slot: 'boulder', id: null, triggerAnim: false },
+      nimbus: { slot: 'nimbus', id: null, triggerAnim: false },
+      tether: { slot: 'tether', id: null, triggerAnim: false },
+      chrono: { slot: 'chrono', id: null, triggerAnim: false },
+      shrines: { slot: 'shrines', id: null },
+    };
+    for (const slot of COSMETIC_SLOTS) this.emitPreview(closed[slot]);
     this.hooks.onPrestigeHighlight?.(false);
   }
 
@@ -896,11 +915,11 @@ export class WardrobeView {
       else hook(subtab, skinId);
       return;
     }
-    if (subtab === 'earth') this.hooks.onPreviewEarthSkin?.(skinId as EarthSkinId, true);
-    else if (subtab === 'boulder') this.hooks.onPreviewBoulderSkin?.(skinId as BoulderSkinId, true);
-    else if (subtab === 'nimbus') this.hooks.onPreviewNimbusSkin?.(skinId as NimbusSkinId, true);
-    else if (subtab === 'chrono') this.hooks.onPreviewChronoSkin?.(skinId as ChronoSkinId, true);
-    else this.hooks.onPreviewTetherSkin?.(skinId as TetherSkinId, true);
+    if (subtab === 'earth') this.emitPreview({ slot: 'earth', id: skinId as EarthSkinId, triggerAnim: true });
+    else if (subtab === 'boulder') this.emitPreview({ slot: 'boulder', id: skinId as BoulderSkinId, triggerAnim: true });
+    else if (subtab === 'nimbus') this.emitPreview({ slot: 'nimbus', id: skinId as NimbusSkinId, triggerAnim: true });
+    else if (subtab === 'chrono') this.emitPreview({ slot: 'chrono', id: skinId as ChronoSkinId, triggerAnim: true });
+    else this.emitPreview({ slot: 'tether', id: skinId as TetherSkinId, triggerAnim: true });
   }
 
   private onStageAction() {
@@ -1146,7 +1165,7 @@ export class WardrobeView {
     return null;
   }
 
-  private selection() {
+  private selection(): CosmeticIdBySlot {
     return {
       gary: this.selectedSkinId, gust: this.selectedPowerFxId, earth: this.selectedEarthSkinId,
       boulder: this.selectedBoulderSkinId, nimbus: this.selectedNimbusSkinId, tether: this.selectedTetherSkinId,
@@ -1175,6 +1194,42 @@ export class WardrobeView {
     this.hooks.onShowcase?.(this.yaw, tint);
   }
 
+  private previewActive(): boolean {
+    return this.open && this.hasLiveStage();
+  }
+
+  private emitPreview(preview: CosmeticPreviewPayload & { triggerAnim?: boolean }): void {
+    const active = this.previewActive();
+    this.hooks.onPreviewCosmetic?.({ ...preview, active } as CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean });
+    // Compatibility fan-out for callers still using the old per-slot hooks.
+    switch (preview.slot) {
+      case 'gary':
+        this.hooks.onPreview?.(preview.id);
+        break;
+      case 'gust':
+        this.hooks.onPreviewPowerFx?.(preview.id, Boolean(preview.triggerAnim));
+        break;
+      case 'earth':
+        this.hooks.onPreviewEarthSkin?.(preview.id, Boolean(preview.triggerAnim));
+        break;
+      case 'boulder':
+        this.hooks.onPreviewBoulderSkin?.(preview.id, Boolean(preview.triggerAnim));
+        break;
+      case 'nimbus':
+        this.hooks.onPreviewNimbusSkin?.(preview.id, Boolean(preview.triggerAnim));
+        break;
+      case 'tether':
+        this.hooks.onPreviewTetherSkin?.(preview.id, Boolean(preview.triggerAnim));
+        break;
+      case 'chrono':
+        this.hooks.onPreviewChronoSkin?.(preview.id, Boolean(preview.triggerAnim));
+        break;
+      case 'shrines':
+        this.hooks.onPreviewShrine?.(preview.id);
+        break;
+    }
+  }
+
   private syncStagePreviews(firePowerDemo: boolean, triggerPowerAnim = firePowerDemo, keepComparison = false) {
     if (!this.open) return;
     if (!keepComparison) this.comparing = false;
@@ -1182,18 +1237,26 @@ export class WardrobeView {
     const state = this.career.value;
     const power = this.activeTab === 'powers' ? this.activePowerSubtab : null;
     const animate = Boolean(power && triggerPowerAnim && this.isPowerSubtabUnlocked(power));
-    const id = <K extends Slot>(slot: K) => this.comparing ? state[EQUIPMENT[slot]] : selected[slot];
+    const id = <K extends Slot>(slot: K): CosmeticIdBySlot[K] =>
+      (this.comparing ? state[EQUIPMENT[slot]] : selected[slot]) as CosmeticIdBySlot[K];
     const gary = this.activeTab === 'gary' ? id('gary') : state.equippedSkin;
-    this.hooks.onPreview(gary);
-    this.hooks.onPreviewPowerFx?.(power === 'gust' ? id('gust') : state.equippedPowerFx,
-      power === 'gust' && (firePowerDemo || keepComparison));
-    this.hooks.onPreviewEarthSkin?.(power === 'earth' ? id('earth') : null, power === 'earth' && animate);
-    this.hooks.onPreviewBoulderSkin?.(power === 'boulder' ? id('boulder') : null, power === 'boulder' && animate);
-    this.hooks.onPreviewNimbusSkin?.(power === 'nimbus' ? id('nimbus') : null, power === 'nimbus' && animate);
-    this.hooks.onPreviewTetherSkin?.(power === 'tether' ? id('tether') : null, power === 'tether' && animate);
-    this.hooks.onPreviewChronoSkin?.(power === 'chrono' ? id('chrono') : null, power === 'chrono' && animate);
+    const gust = power === 'gust' ? id('gust') : state.equippedPowerFx;
     const shrine = this.activeTab === 'shrines' ? id('shrines') : null;
-    this.hooks.onPreviewShrine?.(shrine);
+    const previews: Record<CosmeticSlot, CosmeticPreviewPayload & { triggerAnim?: boolean }> = {
+      gary: { slot: 'gary', id: gary },
+      gust: {
+        slot: 'gust',
+        id: gust,
+        triggerAnim: power === 'gust' && (firePowerDemo || keepComparison),
+      },
+      earth: { slot: 'earth', id: power === 'earth' ? id('earth') : null, triggerAnim: power === 'earth' && animate },
+      boulder: { slot: 'boulder', id: power === 'boulder' ? id('boulder') : null, triggerAnim: power === 'boulder' && animate },
+      nimbus: { slot: 'nimbus', id: power === 'nimbus' ? id('nimbus') : null, triggerAnim: power === 'nimbus' && animate },
+      tether: { slot: 'tether', id: power === 'tether' ? id('tether') : null, triggerAnim: power === 'tether' && animate },
+      chrono: { slot: 'chrono', id: power === 'chrono' ? id('chrono') : null, triggerAnim: power === 'chrono' && animate },
+      shrines: { slot: 'shrines', id: shrine },
+    };
+    for (const slot of COSMETIC_SLOTS) this.emitPreview(previews[slot]);
     this.hooks.onPrestigeHighlight?.((this.activeTab === 'gary' && (gary === 'silver' || gary === 'deity')) || shrine === 'goldengary');
     this.syncShowcase();
   }

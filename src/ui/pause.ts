@@ -19,10 +19,10 @@ import {
   type NimbusSkinId,
   type PowerFxId,
   type PromotionEvent,
-  type ShrineMonumentId,
   type TetherSkinId,
   type ChronoSkinId,
 } from '../sim/citations';
+import type { CosmeticPreviewPayload } from '../sim/cosmetic-slots';
 import { CAMPAIGN_ORDER, caseNumberForLevel, getUnlockedLevelIds } from '../sim/progression';
 import { isStoryCaseId } from '../sim/story-state';
 import { CITATIONS, GARY_SKINS, CHRONO_SKINS, SHRINE_MONUMENTS } from '../sim/citations';
@@ -136,14 +136,9 @@ interface PauseHooks {
   onRemixCommunityCourse?: (course: CommunityCourseDetail) => void;
   onOutfit?: (poor: boolean) => void;
   onShowcase?: (yaw: number, tint: string) => void;
+  onPreviewCosmetic?: (preview: CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean }) => void;
+  /** @deprecated Use onPreviewCosmetic (kept as a compatibility adapter for older callers/tests). */
   onPreviewSkin?: (skinId: GarySkinId, active: boolean) => void;
-  onPreviewPowerFx?: (fxId: PowerFxId, fireDemo: boolean, active: boolean) => void;
-  onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim: boolean, active: boolean) => void;
-  onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim: boolean, active: boolean) => void;
-  onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim: boolean, active: boolean) => void;
-  onPreviewTetherSkin?: (skinId: TetherSkinId | null, triggerAnim: boolean, active: boolean) => void;
-  onPreviewChronoSkin?: (skinId: ChronoSkinId | null, triggerAnim: boolean, active: boolean) => void;
-  onPreviewShrine?: (shrineId: ShrineMonumentId | null, active: boolean) => void;
   onCelebrateLocker?: (kind: 'equip' | 'buy') => void;
   onPoseGary?: () => void;
   onTestPowerFx?: (fxId: PowerFxId) => void;
@@ -593,6 +588,16 @@ export class Pause {
     }
   }
 
+  private forwardPreview(preview: CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean }) {
+    if (this.hooks.onPreviewCosmetic) {
+      this.hooks.onPreviewCosmetic(preview);
+      return;
+    }
+    if (preview.slot === 'gary') {
+      this.hooks.onPreviewSkin?.(preview.id, preview.active);
+    }
+  }
+
   private ensureWardrobe(): Promise<WardrobeView> {
     if (this.wardrobe) return Promise.resolve(this.wardrobe);
     if (!this.wardrobeInitPromise) {
@@ -602,28 +607,13 @@ export class Pause {
           stageHost: this.menu,
           onOutfit: this.hooks.onOutfit,
           onShowcase: this.hooks.onShowcase,
-          onPreview: (skinId) =>
-            this.hooks.onPreviewSkin?.(skinId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
+          onPreviewCosmetic: (preview) => this.forwardPreview(preview),
           onBack: () => this.set(this.returnFromWardrobe),
           getSprintRecords: () => this.getAllSprintBests(),
           getPersonalBests: () => ({ casual: this.getAllBests(), sprint: this.getAllSprintBests() }),
           onCue: (cue) => this.hooks.onCue(cue),
           prefersReducedMotion: () => this.isReducedMotion(),
           hasStage: () => this.wardrobeOnTitle,
-          onPreviewPowerFx: (fxId, fireDemo) =>
-            this.hooks.onPreviewPowerFx?.(fxId, Boolean(fireDemo), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
-          onPreviewEarthSkin: (skinId, triggerAnim) =>
-            this.hooks.onPreviewEarthSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
-          onPreviewBoulderSkin: (skinId, triggerAnim) =>
-            this.hooks.onPreviewBoulderSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
-          onPreviewNimbusSkin: (skinId, triggerAnim) =>
-            this.hooks.onPreviewNimbusSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
-          onPreviewTetherSkin: (skinId, triggerAnim) =>
-            this.hooks.onPreviewTetherSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
-          onPreviewChronoSkin: (skinId, triggerAnim) =>
-            this.hooks.onPreviewChronoSkin?.(skinId, Boolean(triggerAnim), Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
-          onPreviewShrine: (shrineId) =>
-            this.hooks.onPreviewShrine?.(shrineId, Boolean(this.wardrobe?.isOpen) && this.wardrobeOnTitle),
           onCelebrate: (kind) => {
             if (this.wardrobeOnTitle) this.hooks.onCelebrateLocker?.(kind);
           },

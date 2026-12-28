@@ -12,6 +12,7 @@ import type {
   TetherSkinId,
   ChronoSkinId,
 } from '../sim/citations';
+import type { CosmeticPreviewPayload } from '../sim/cosmetic-slots';
 import { TetherTrim } from './models/tether-trim';
 import { ChronoView } from './chrono-view';
 import { UNIT } from './coords';
@@ -1163,6 +1164,40 @@ export class TitleScene {
       this.ownedMaterials.delete(matEntry.mat);
     }
     this.nimbusPreviewCache.delete(id);
+  }
+
+  /** Unified Locker preview entry point for every cosmetic slot. */
+  previewCosmetic(
+    preview: CosmeticPreviewPayload & { active?: boolean; triggerAnim?: boolean; pennant?: number },
+  ): void {
+    const active = preview.active ?? true;
+    const triggerAnim = Boolean(preview.triggerAnim) && active;
+    switch (preview.slot) {
+      case 'gary':
+        this.setSkin(preview.id, false, preview.pennant);
+        break;
+      case 'gust':
+        this.previewPowerFx(preview.id, triggerAnim);
+        break;
+      case 'earth':
+        this.previewEarthSkin(active ? preview.id : null, triggerAnim);
+        break;
+      case 'boulder':
+        this.previewBoulderSkin(active ? preview.id : null, triggerAnim);
+        break;
+      case 'nimbus':
+        this.previewNimbusSkin(active ? preview.id : null, triggerAnim);
+        break;
+      case 'tether':
+        this.previewTetherSkin(active ? preview.id : null, triggerAnim);
+        break;
+      case 'chrono':
+        this.previewChronoSkin(active ? preview.id : null, triggerAnim);
+        break;
+      case 'shrines':
+        this.previewShrine(active ? preview.id : null);
+        break;
+    }
   }
 
   /** Applies a Divine FX theme to the Gust stage and optionally fires themed wind ribbons + sparkles. */

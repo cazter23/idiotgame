@@ -130,16 +130,6 @@ async function loadFonts(onProgress?: (loaded: number, total: number) => void) {
   await Promise.all([track(displayFont), track(bodyFont)]);
 }
 
-function applyEquippedPowerCosmetics(renderer: Renderer, state: CareerStore['value']) {
-  renderer.setPowerFxTheme(state.equippedPowerFx);
-  renderer.setEarthSkin(state.equippedEarthSkin);
-  renderer.setBoulderSkin(state.equippedBoulderSkin);
-  renderer.setNimbusSkin(state.equippedNimbusSkin);
-  renderer.setTetherSkin(state.equippedTetherSkin);
-  renderer.setChronoSkin(state.equippedChronoSkin);
-  renderer.setShrineMonument(state.equippedShrine);
-}
-
 async function boot() {
   const bootScreen = adoptBootScreen();
   if (bootScreen.status) {
@@ -243,7 +233,7 @@ async function boot() {
     session.activeClimbSkin,
     session.activeClimbSkin === career.equippedSkin ? career.collection?.color : undefined,
   );
-  applyEquippedPowerCosmetics(renderer, career.value);
+  renderer.applyPowerCosmetics(career.value);
 
   const hud = new Hud(
     container,
@@ -347,7 +337,7 @@ async function boot() {
 
   career.subscribe((state) => {
     session.syncCareerSkinChange(state);
-    applyEquippedPowerCosmetics(renderer, state);
+    renderer.applyPowerCosmetics(state);
     titleController.syncCareerCosmetics(state);
   });
   audio.setMode(pause.audioMode);

@@ -14,24 +14,8 @@ import {
   CHRONO_SKINS,
   applyClimbWin,
   applyMidRunEvent,
-  buyBoulderSkin,
-  buyEarthSkin,
-  buyNimbusSkin,
-  buyPowerFx,
-  buyShrine,
-  buySkin,
-  buyTetherSkin,
-  buyChronoSkin,
   citationProgress,
   emptyCareerState,
-  isBoulderSkinUnlocked,
-  isEarthSkinUnlocked,
-  isNimbusSkinUnlocked,
-  isPowerFxUnlocked,
-  isShrineUnlocked,
-  isSkinUnlocked,
-  isTetherSkinUnlocked,
-  isChronoSkinUnlocked,
   parseCareerState,
   reconcileCareerFromRecords,
   unlockedSkinIds,
@@ -60,6 +44,15 @@ import {
   sortStoryCaseIds,
   type CareerStoryState,
 } from '../sim/story-state';
+import {
+  canEquipCosmetic,
+  buyCosmetic as buyCosmeticState,
+  equipCosmetic as equipCosmeticState,
+  getEquippedCosmetic,
+  isCosmeticUnlocked,
+  type CosmeticIdBySlot,
+  type CosmeticSlot,
+} from '../sim/cosmetic-slots';
 import { LEVELS } from '../sim/level';
 import type { PowerKind, SpotPowerKind } from '../sim/powers';
 import {
@@ -110,36 +103,40 @@ export class CareerStore {
     return this.current.goldStars;
   }
 
+  getEquipped<S extends CosmeticSlot>(slot: S): CosmeticIdBySlot[S] {
+    return getEquippedCosmetic(this.current, slot);
+  }
+
   get equippedSkin(): GarySkinId {
-    return this.current.equippedSkin;
+    return this.getEquipped('gary');
   }
 
   get equippedPowerFx(): PowerFxId {
-    return this.current.equippedPowerFx;
+    return this.getEquipped('gust');
   }
 
   get equippedEarthSkin(): EarthSkinId {
-    return this.current.equippedEarthSkin;
+    return this.getEquipped('earth');
   }
 
   get equippedBoulderSkin(): BoulderSkinId {
-    return this.current.equippedBoulderSkin;
+    return this.getEquipped('boulder');
   }
 
   get equippedNimbusSkin(): NimbusSkinId {
-    return this.current.equippedNimbusSkin;
+    return this.getEquipped('nimbus');
   }
 
   get equippedTetherSkin(): TetherSkinId {
-    return this.current.equippedTetherSkin;
+    return this.getEquipped('tether');
   }
 
   get equippedChronoSkin(): ChronoSkinId {
-    return this.current.equippedChronoSkin;
+    return this.getEquipped('chrono');
   }
 
   get equippedShrine(): ShrineMonumentId {
-    return this.current.equippedShrine;
+    return this.getEquipped('shrines');
   }
 
   get rank(): HrRankDef {
@@ -345,133 +342,90 @@ export class CareerStore {
     return citationProgress(this.current, id, this.sprintRecords);
   }
 
-  equipSkin(skinId: GarySkinId): boolean {
-    if (!isSkinUnlocked(this.current, skinId)) return false;
-    if (this.current.equippedSkin !== skinId) {
-      this.commit({ ...this.current, equippedSkin: skinId });
-    }
+  equipCosmetic<S extends CosmeticSlot>(slot: S, id: CosmeticIdBySlot[S]): boolean {
+    if (!canEquipCosmetic(this.current, slot, id)) return false;
+    const next = equipCosmeticState(this.current, slot, id);
+    if (next !== this.current) this.commit(next);
     return true;
+  }
+
+  buyCosmetic<S extends CosmeticSlot>(slot: S, id: CosmeticIdBySlot[S]): boolean {
+    const result = buyCosmeticState(this.current, slot, id);
+    if (!result.purchased) return false;
+    this.commit(result.state);
+    return true;
+  }
+
+  equipSkin(skinId: GarySkinId): boolean {
+    return this.equipCosmetic('gary', skinId);
   }
 
   equipPowerFx(fxId: PowerFxId): boolean {
-    if (!isPowerFxUnlocked(this.current, fxId)) return false;
-    if (this.current.equippedPowerFx !== fxId) {
-      this.commit({ ...this.current, equippedPowerFx: fxId });
-    }
-    return true;
+    return this.equipCosmetic('gust', fxId);
   }
 
   equipEarthSkin(skinId: EarthSkinId): boolean {
-    if (!isEarthSkinUnlocked(this.current, skinId)) return false;
-    if (this.current.equippedEarthSkin !== skinId) {
-      this.commit({ ...this.current, equippedEarthSkin: skinId });
-    }
-    return true;
+    return this.equipCosmetic('earth', skinId);
   }
 
   equipBoulderSkin(skinId: BoulderSkinId): boolean {
-    if (!isBoulderSkinUnlocked(this.current, skinId)) return false;
-    if (this.current.equippedBoulderSkin !== skinId) {
-      this.commit({ ...this.current, equippedBoulderSkin: skinId });
-    }
-    return true;
+    return this.equipCosmetic('boulder', skinId);
   }
 
   equipNimbusSkin(skinId: NimbusSkinId): boolean {
-    if (!isNimbusSkinUnlocked(this.current, skinId)) return false;
-    if (this.current.equippedNimbusSkin !== skinId) {
-      this.commit({ ...this.current, equippedNimbusSkin: skinId });
-    }
-    return true;
+    return this.equipCosmetic('nimbus', skinId);
   }
 
   equipTetherSkin(skinId: TetherSkinId): boolean {
-    if (!isTetherSkinUnlocked(this.current, skinId)) return false;
-    if (this.current.equippedTetherSkin !== skinId) {
-      this.commit({ ...this.current, equippedTetherSkin: skinId });
-    }
-    return true;
+    return this.equipCosmetic('tether', skinId);
   }
 
   equipChronoSkin(skinId: ChronoSkinId): boolean {
-    if (!this.isPowerUnlocked('chrono') || !isChronoSkinUnlocked(this.current, skinId)) return false;
-    if (this.current.equippedChronoSkin !== skinId) {
-      this.commit({ ...this.current, equippedChronoSkin: skinId });
-    }
-    return true;
+    return this.equipCosmetic('chrono', skinId);
   }
 
   equipShrine(shrineId: ShrineMonumentId): boolean {
-    if (!isShrineUnlocked(this.current, shrineId)) return false;
-    if (this.current.equippedShrine !== shrineId) {
-      this.commit({ ...this.current, equippedShrine: shrineId });
-    }
-    return true;
+    return this.equipCosmetic('shrines', shrineId);
   }
 
   buySkin(skinId: GarySkinId): boolean {
-    const result = buySkin(this.current, skinId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('gary', skinId);
   }
 
   buyPowerFx(fxId: PowerFxId): boolean {
-    const result = buyPowerFx(this.current, fxId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('gust', fxId);
   }
 
   buyEarthSkin(skinId: EarthSkinId): boolean {
-    const result = buyEarthSkin(this.current, skinId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('earth', skinId);
   }
 
   buyBoulderSkin(skinId: BoulderSkinId): boolean {
-    const result = buyBoulderSkin(this.current, skinId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('boulder', skinId);
   }
 
   buyNimbusSkin(skinId: NimbusSkinId): boolean {
-    const result = buyNimbusSkin(this.current, skinId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('nimbus', skinId);
   }
 
   buyTetherSkin(skinId: TetherSkinId): boolean {
-    const result = buyTetherSkin(this.current, skinId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('tether', skinId);
   }
 
   isTetherSkinOwned(skinId: TetherSkinId): boolean {
-    return isTetherSkinUnlocked(this.current, skinId);
+    return isCosmeticUnlocked(this.current, 'tether', skinId);
   }
 
   buyChronoSkin(skinId: ChronoSkinId): boolean {
-    if (!this.isPowerUnlocked('chrono')) return false;
-    const result = buyChronoSkin(this.current, skinId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('chrono', skinId);
   }
 
   isChronoSkinOwned(skinId: ChronoSkinId): boolean {
-    return isChronoSkinUnlocked(this.current, skinId);
+    return isCosmeticUnlocked(this.current, 'chrono', skinId);
   }
 
   buyShrine(shrineId: ShrineMonumentId): boolean {
-    const result = buyShrine(this.current, shrineId);
-    if (!result.purchased) return false;
-    this.commit(result.state);
-    return true;
+    return this.buyCosmetic('shrines', shrineId);
   }
 
   grantStars(amount: number) {

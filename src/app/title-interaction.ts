@@ -9,9 +9,14 @@ import type {
   GarySkinId,
   NimbusSkinId,
   PowerFxId,
-  ShrineMonumentId,
   TetherSkinId,
 } from '../sim/citations';
+import {
+  COSMETIC_SLOTS,
+  type CosmeticIdBySlot,
+  type CosmeticPreviewPayload,
+  type CosmeticSlot,
+} from '../sim/cosmetic-slots';
 import type { CareerStore } from '../ui/career-store';
 import { TitleQuipPicker } from '../ui/title-quips';
 import type { PowerSkinSubtab } from '../ui/wardrobe-view';
@@ -33,19 +38,6 @@ interface TitleDragState {
   id: number;
   x: number;
   y: number;
-}
-
-interface WardrobePreviewState {
-  skin: GarySkinId | null;
-  fx: PowerFxId | null;
-  earth: EarthSkinId | null;
-  boulder: BoulderSkinId | null;
-  nimbus: NimbusSkinId | null;
-  tether: TetherSkinId | null;
-  chrono: ChronoSkinId | null;
-  shrine: ShrineMonumentId | null;
-  prestige: boolean;
-  active: boolean;
 }
 
 function ndcFromClient(container: HTMLElement, clientX: number, clientY: number) {
@@ -71,20 +63,37 @@ export class TitleController {
   private titleDrag: TitleDragState | null = null;
   private pauseMenu: HTMLElement | null = null;
 
-  private readonly preview: WardrobePreviewState = {
-    skin: null,
-    fx: null,
-    earth: null,
-    boulder: null,
-    nimbus: null,
-    tether: null,
-    chrono: null,
-    shrine: null,
-    prestige: false,
-    active: false,
-  };
+  private readonly preview: Partial<CosmeticIdBySlot> = {};
+  private previewActive = false;
+  private previewPrestige = false;
 
   constructor(private readonly deps: TitleControllerDeps) {}
+
+  private setPreviewState(preview: CosmeticPreviewPayload & { active: boolean }): void {
+    const slots = this.preview as Partial<Record<CosmeticSlot, string>>;
+    if (preview.active && preview.id !== null) slots[preview.slot] = preview.id;
+    else delete slots[preview.slot];
+  }
+
+  private restorePreview(scene: TitleScene): void {
+    const { career } = this.deps;
+    const outfit = this.preview.gary ?? career.equippedSkin;
+    scene.previewCosmetic({
+      slot: 'gary',
+      id: outfit,
+      active: true,
+      pennant: outfit === career.equippedSkin ? career.collection?.color : undefined,
+    });
+    scene.previewCosmetic({ slot: 'gust', id: this.preview.gust ?? career.equippedPowerFx, active: true });
+    for (const slot of COSMETIC_SLOTS) {
+      if (slot === 'gary' || slot === 'gust') continue;
+      scene.previewCosmetic({
+        slot,
+        id: this.preview[slot] ?? null,
+        active: true,
+      } as CosmeticPreviewPayload);
+    }
+  }
 
   ensureTitle(): TitleScene {
     const { career, audio, reducedMotion } = this.deps;
@@ -93,18 +102,9 @@ export class TitleController {
     if (!this.title) {
       this.deskCareer = key;
       const scene = new TitleScene(career.value.campaignClears, (cue) => audio.menu.play(cue), this.titleMemory);
-      const p = this.preview;
-      const outfit = p.skin ?? career.equippedSkin;
-      scene.setSkin(outfit, false, outfit === career.equippedSkin ? career.collection?.color : undefined);
-      scene.previewPowerFx(p.fx ?? career.equippedPowerFx, false);
-      scene.previewEarthSkin(p.earth, false);
-      scene.previewBoulderSkin(p.boulder, false);
-      scene.previewNimbusSkin(p.nimbus, false);
-      scene.previewTetherSkin(p.tether, false);
-      scene.previewChronoSkin(p.chrono, false);
-      scene.previewShrine(p.shrine);
-      scene.setPrestigeHighlight(p.prestige);
-      scene.setWardrobePreview(p.active);
+      this.restorePreview(scene);
+      scene.setPrestigeHighlight(this.previewPrestige);
+      scene.setWardrobePreview(this.previewActive);
       scene.setReducedMotion(reducedMotion());
       this.title = scene;
     }
@@ -195,16 +195,20 @@ export class TitleController {
   }
 
   syncCareerCosmetics(state: { equippedSkin: GarySkinId; equippedPowerFx: PowerFxId }): void {
-    if (!this.preview.active) {
-      this.title?.setSkin(state.equippedSkin, false, this.deps.career.collection?.color);
-      this.title?.previewPowerFx(state.equippedPowerFx, false);
+    if (!this.previewActive) {
+      this.title?.previewCosmetic({
+        slot: 'gary',
+        id: state.equippedSkin,
+        active: true,
+        pennant: this.deps.career.collection?.color,
+      });
+      this.title?.previewCosmetic({ slot: 'gust', id: state.equippedPowerFx, active: true });
     }
   }
 
   /** Pause menu hook callbacks owned by the title diorama and Locker 3D preview stage. */
   pauseHooks() {
     const { career, reducedMotion, onRequestRedraw: redraw } = this.deps;
-    const p = this.preview;
     return {
       onArrival: (ids: readonly string[]) => {
         if (!reducedMotion()) this.ensureTitle().desk?.welcome(ids);
@@ -226,52 +230,26 @@ export class TitleController {
         redraw();
       },
       onOutfit: (poor: boolean) => {
-        if (!reducedMotion() && p.active) this.ensureTitle().antics.outfit(poor);
+        if (!reducedMotion() && this.previewActive) this.ensureTitle().antics.outfit(poor);
       },
       onShowcase: (yaw: number, tint: string) => {
         this.ensureTitle().setShowcase(yaw, tint);
         redraw();
       },
-      onPreviewSkin: (skinId: GarySkinId, active: boolean) => {
-        p.active = active;
-        p.skin = active ? skinId : null;
-        this.title?.setWardrobePreview(active);
-        this.title?.setSkin(skinId, false, skinId === career.equippedSkin ? career.collection?.color : undefined);
-        redraw();
-      },
-      onPreviewPowerFx: (fxId: PowerFxId, fireDemo: boolean, active: boolean) => {
-        p.fx = active ? fxId : null;
-        this.title?.previewPowerFx(fxId, fireDemo && active);
-        redraw();
-      },
-      onPreviewEarthSkin: (skinId: EarthSkinId | null, triggerAnim: boolean, active: boolean) => {
-        p.earth = active ? skinId : null;
-        this.title?.previewEarthSkin(active ? skinId : null, triggerAnim && active);
-        redraw();
-      },
-      onPreviewBoulderSkin: (skinId: BoulderSkinId | null, triggerAnim: boolean, active: boolean) => {
-        p.boulder = active ? skinId : null;
-        this.title?.previewBoulderSkin(active ? skinId : null, triggerAnim && active);
-        redraw();
-      },
-      onPreviewNimbusSkin: (skinId: NimbusSkinId | null, triggerAnim: boolean, active: boolean) => {
-        p.nimbus = active ? skinId : null;
-        this.title?.previewNimbusSkin(active ? skinId : null, triggerAnim && active);
-        redraw();
-      },
-      onPreviewTetherSkin: (skinId: TetherSkinId | null, triggerAnim: boolean, active: boolean) => {
-        p.tether = active ? skinId : null;
-        this.title?.previewTetherSkin(active ? skinId : null, triggerAnim && active);
-        redraw();
-      },
-      onPreviewChronoSkin: (skinId: ChronoSkinId | null, triggerAnim: boolean, active: boolean) => {
-        p.chrono = active ? skinId : null;
-        this.title?.previewChronoSkin(active ? skinId : null, triggerAnim && active);
-        redraw();
-      },
-      onPreviewShrine: (shrineId: ShrineMonumentId | null, active: boolean) => {
-        p.shrine = active ? shrineId : null;
-        this.title?.previewShrine(active ? shrineId : null);
+      onPreviewCosmetic: (preview: CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean }) => {
+        if (preview.slot === 'gary') {
+          this.previewActive = preview.active;
+          this.title?.setWardrobePreview(preview.active);
+        }
+        this.setPreviewState(preview);
+        if (preview.slot === 'gary') {
+          this.title?.previewCosmetic({
+            ...preview,
+            pennant: preview.id === career.equippedSkin ? career.collection?.color : undefined,
+          });
+        } else {
+          this.title?.previewCosmetic(preview);
+        }
         redraw();
       },
       onCelebrateLocker: (kind: 'equip' | 'buy') => {
@@ -285,23 +263,23 @@ export class TitleController {
         redraw();
       },
       onTestPowerFx: (fxId: PowerFxId) => {
-        this.ensureTitle().previewPowerFx(fxId, true);
+        this.ensureTitle().previewCosmetic({ slot: 'gust', id: fxId, active: true, triggerAnim: true });
         redraw();
       },
       onTestPowerSkin: (
         subtab: Exclude<PowerSkinSubtab, 'gust'>,
         skinId: EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId | ChronoSkinId,
       ) => {
-        const t = this.ensureTitle();
-        if (subtab === 'earth') t.previewEarthSkin(skinId as EarthSkinId, true);
-        else if (subtab === 'boulder') t.previewBoulderSkin(skinId as BoulderSkinId, true);
-        else if (subtab === 'nimbus') t.previewNimbusSkin(skinId as NimbusSkinId, true);
-        else if (subtab === 'chrono') t.previewChronoSkin(skinId as ChronoSkinId, true);
-        else t.testTetherSkin(skinId as TetherSkinId);
+        this.ensureTitle().previewCosmetic({
+          slot: subtab,
+          id: skinId,
+          active: true,
+          triggerAnim: true,
+        } as CosmeticPreviewPayload & { active: boolean; triggerAnim: boolean });
         redraw();
       },
       onPrestigeHighlight: (active: boolean) => {
-        p.prestige = active;
+        this.previewPrestige = active;
         this.title?.setPrestigeHighlight(active);
         redraw();
       },

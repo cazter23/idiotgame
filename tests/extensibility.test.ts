@@ -10,6 +10,17 @@ import {
   emptyCareerState,
   reconcileCareerFromRecords,
 } from '../src/sim/citations';
+import { CATALOG } from '../src/sim/cosmetic-sets';
+import {
+  COSMETIC_SLOTS,
+  buyCosmetic,
+  canEquipCosmetic,
+  equipCosmetic,
+  getEquippedCosmetic,
+  isCosmeticUnlocked,
+  type CosmeticIdBySlot,
+  type CosmeticSlot,
+} from '../src/sim/cosmetic-slots';
 import { LEVELS, MARMOT_GAGS, buildLevel, type LevelVisualTheme } from '../src/sim/level';
 import { MOUNTAIN_DIRECTORS } from '../src/sim/mountains';
 import { Sim } from '../src/sim/sim';
@@ -227,4 +238,55 @@ test('MOUNTAIN_DIRECTORS, MOUNTAIN_VIEW_SPECS, and LevelEntry chapter/camp metad
   const worldSrc = readFileSync(new URL('../src/render/world.ts', import.meta.url), 'utf8');
   assert.doesNotMatch(simSrc, /this\.sunny\?\.tick\(\)/, 'Sim should tick directors through this.directors');
   assert.doesNotMatch(worldSrc, /\['tutorial',\s*'mt-blunder'/, 'WorldView should read declarative camp flags');
+});
+
+test('COSMETIC_SLOTS covers every CATALOG slot and buy/equip/getEquipped round-trip across all 8 slots', () => {
+  assert.deepEqual([...COSMETIC_SLOTS], Object.keys(CATALOG));
+
+  // Rich state with all campaign clears (unlocks chrono power gate) and ample stars.
+  let state = {
+    ...emptyCareerState(),
+    goldStars: 10000,
+    campaignClears: LEVELS.map((l) => l.id),
+  };
+
+  for (const slot of COSMETIC_SLOTS) {
+    const items = CATALOG[slot];
+    assert.ok(items.length >= 2, `slot ${slot} should have at least 2 cosmetics`);
+    const current = getEquippedCosmetic(state, slot);
+    assert.equal(isCosmeticUnlocked(state, slot, current as never), true, `default ${slot} cosmetic must be unlocked`);
+
+    // Pick a shop-purchasable item (price > 0) for each slot and verify buy + equip round-trip.
+    const buyable = items.find((item) => typeof item.price === 'number' && item.price > 0 && item.id !== current);
+    assert.ok(buyable, `slot ${slot} should have a purchasable cosmetic`);
+    const id = buyable.id as CosmeticIdBySlot[typeof slot];
+    assert.equal(isCosmeticUnlocked(state, slot, id as never), false);
+    assert.equal(equipCosmetic(state, slot, id as never), state, `unowned ${slot}:${id} must not equip`);
+
+    const bought = buyCosmetic(state, slot, id as never);
+    assert.equal(bought.purchased, true, `expected ${slot}:${id} purchase to succeed`);
+    state = bought.state;
+    assert.equal(isCosmeticUnlocked(state, slot, id as never), true);
+    assert.equal(canEquipCosmetic(state, slot, id as never), true);
+
+    const equipped = equipCosmetic(state, slot, id as never);
+    assert.equal(getEquippedCosmetic(equipped, slot), id, `equipCosmetic should update ${slot}`);
+    state = equipped;
+  }
+
+  // Chrono power gate: buying/equipping chrono skins is blocked before Mt. Sizzle is cleared.
+  const preChrono = { ...emptyCareerState(), goldStars: 10000 };
+  const chronoBuyable = CATALOG.chrono.find((c) => typeof c.price === 'number' && c.price > 0)!;
+  assert.equal(buyCosmetic(preChrono, 'chrono', chronoBuyable.id).purchased, false);
+  assert.equal(canEquipCosmetic(preChrono, 'chrono', 'classic'), false);
+
+  // TitleController and Pause use unified onPreviewCosmetic instead of 8 parallel per-slot preview hooks.
+  const titleInteractionSrc = readFileSync(new URL('../src/app/title-interaction.ts', import.meta.url), 'utf8');
+  const pauseSrc = readFileSync(new URL('../src/ui/pause.ts', import.meta.url), 'utf8');
+  for (const legacy of ['onPreviewEarthSkin', 'onPreviewBoulderSkin', 'onPreviewNimbusSkin', 'onPreviewTetherSkin', 'onPreviewChronoSkin', 'onPreviewShrine']) {
+    assert.doesNotMatch(titleInteractionSrc, new RegExp(`\\b${legacy}\\b`), `TitleController should not duplicate ${legacy}`);
+    assert.doesNotMatch(pauseSrc, new RegExp(`\\b${legacy}\\b`), `Pause should not duplicate ${legacy}`);
+  }
+  const slotCheck: readonly CosmeticSlot[] = COSMETIC_SLOTS;
+  assert.equal(slotCheck.length, 8);
 });
