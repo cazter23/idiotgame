@@ -1,6 +1,7 @@
 import Matter from 'matter-js';
 import { ENERGY, POWERS, SHRINES, SYNERGY, TICK_MS } from './config';
 import type { Clock } from './gary';
+import type { SprintReplayAction } from './sprint-replay';
 import type { Terrain } from './terrain';
 
 export interface Pillar {
@@ -156,6 +157,8 @@ export type PowerGesture =
 export interface PowerHooks {
   /** A power was used (for shrine/miracle bookkeeping). */
   onUse(kind: PowerKind): void;
+  /** Official Sprint replay capture: a successful action with its exact quantized parameters. */
+  onReplayInput?(input: SprintReplayAction): void;
   /** Apply a gust to every dynamic body near (x, y). */
   onGust(x: number, y: number, dirX: number, dirY: number, strength: number): void;
   /** Spawn a god-boulder. */
@@ -213,6 +216,8 @@ export class GodPowers {
   private readonly suspended = new Map<SpotPowerKind, number>();
   private lastGustAt = -1e9;
   enabled = true;
+  /** When true (Official Sprint), quantize accepted inputs to 0.1 px and report them for replay capture. */
+  captureReplay = false;
 
   constructor(
     private world: Matter.World,
@@ -373,7 +378,7 @@ export class GodPowers {
         if (gesture.kind === 'spot') this.raiseEarth(gesture.x, gesture.y);
         break;
       case 'boulder':
-        if (gesture.kind === 'spot') this.dropBoulder(gesture.x);
+        if (gesture.kind === 'spot') this.dropBoulder(gesture.x, gesture.y);
         break;
       case 'nimbus':
         if (gesture.kind === 'spot') this.summonNimbus(gesture.x, gesture.y);
@@ -387,9 +392,19 @@ export class GodPowers {
     }
   }
 
+  private snapCoord(value: number): number {
+    if (!this.captureReplay) return value;
+    const rounded = Math.round(value * 10) / 10;
+    return rounded === 0 ? 0 : rounded;
+  }
+
   /** Raise a pillar at x whose top reaches up to y. */
   raiseEarth(x: number, y: number) {
     if (!this.checkCastable('earth')) return;
+    if (this.captureReplay) {
+      x = this.snapCoord(x);
+      y = this.snapCoord(y);
+    }
     const cfg = POWERS.earth;
     const baseY = this.terrain.heightAt(x);
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
@@ -409,11 +424,16 @@ export class GodPowers {
     Matter.Composite.add(this.world, body);
     this.pillars.push({ id: nextPillarId++, body, x, baseY, fullH, targetH: h, h: 0, phase: 'windup', phaseAt: now, bornAt: now });
     this.hooks.onUse('earth');
+    if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'earth', x, y });
   }
 
   /** Conjure a springy Nimbus Cloud cushion at (x, y) — works on the ground, mid-air, or over chasms/ponds. */
   summonNimbus(x: number, y: number): NimbusPad | null {
     if (!this.checkCastable('nimbus')) return null;
+    if (this.captureReplay) {
+      x = this.snapCoord(x);
+      y = this.snapCoord(y);
+    }
     const cfg = POWERS.nimbus;
     if (!this.spend(this.effectiveCost(cfg.cost))) return null;
     const now = this.clock.now;
@@ -436,6 +456,7 @@ export class GodPowers {
     this.nimbuses.push(pad);
     this.hooks.onNimbusSpawn?.(x, y);
     this.hooks.onUse('nimbus');
+    if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'nimbus', x, y });
     return pad;
   }
 
@@ -463,6 +484,10 @@ export class GodPowers {
   /** Cast a Halo Tether anchor at (x, y) to yoink and pendulum-swing Gary or a nearby moveable hazard. */
   summonTether(x: number, y: number): TetherAnchor | null {
     if (!this.checkCastable('tether')) return null;
+    if (this.captureReplay) {
+      x = this.snapCoord(x);
+      y = this.snapCoord(y);
+    }
     const cfg = POWERS.tether;
     if (!this.spend(this.effectiveCost(cfg.cost))) return null;
     const now = this.clock.now;
@@ -487,6 +512,7 @@ export class GodPowers {
     this.tethers.push(anchor);
     this.hooks.onTetherSpawn?.(x, y);
     this.hooks.onUse('tether');
+    if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'tether', x, y });
     return anchor;
   }
 
@@ -505,6 +531,10 @@ export class GodPowers {
   /** Conjure a Chrono Bubble temporal stasis dome at (x, y); recasting shatters any active bubble immediately! */
   summonChrono(x: number, y: number): ChronoBubble | null {
     if (!this.checkCastable('chrono')) return null;
+    if (this.captureReplay) {
+      x = this.snapCoord(x);
+      y = this.snapCoord(y);
+    }
     const cfg = POWERS.chrono;
     if (!this.spend(this.effectiveCost(cfg.cost))) return null;
     const now = this.clock.now;
@@ -528,6 +558,7 @@ export class GodPowers {
     this.chronos.push(bubble);
     this.hooks.onChronoSpawn?.(x, y);
     this.hooks.onUse('chrono');
+    if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'chrono', x, y });
     return bubble;
   }
 
@@ -657,21 +688,36 @@ export class GodPowers {
   }
 
   /** Drop a boulder from the heavens at x. */
-  dropBoulder(x: number) {
+  dropBoulder(x: number, y?: number) {
     if (!this.checkCastable('boulder')) return;
+    if (this.captureReplay) x = this.snapCoord(x);
     if (!this.spend(this.effectiveCost(POWERS.boulder.cost))) return;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
     this.hooks.onUse('boulder');
+    if (this.captureReplay) {
+      const replayY = this.snapCoord(y ?? this.terrain.heightAt(x));
+      this.hooks.onReplayInput?.({ kind: 'boulder', x, y: replayY });
+    }
   }
 
   /** A gust from a drag gesture: starts at (x0, y0), pushes toward (x1, y1). */
   gust(x0: number, y0: number, x1: number, y1: number) {
     if (!this.has('gust')) return;
+    if (this.captureReplay) {
+      const sx = this.snapCoord(x0);
+      const sy = this.snapCoord(y0);
+      this.gustDelta(sx, sy, this.snapCoord(x1 - x0), this.snapCoord(y1 - y0));
+      return;
+    }
+    this.gustDelta(x0, y0, x1 - x0, y1 - y0);
+  }
+
+  /** Gust by an explicit displacement delta (used by exact Official Sprint replay playback). */
+  gustDelta(x0: number, y0: number, dx: number, dy: number) {
+    if (!this.has('gust')) return;
     const cfg = POWERS.gust;
     const now = this.clock.now;
-    const dx = x1 - x0;
-    const dy = y1 - y0;
     const len = Math.hypot(dx, dy);
     if (len < 12 || now - this.lastGustAt < cfg.cooldownMs) return;
     const strength = gustStrength(len);
@@ -679,6 +725,7 @@ export class GodPowers {
     this.lastGustAt = now;
     this.hooks.onGust(x0, y0, dx / len, dy / len, strength);
     this.hooks.onUse('gust');
+    if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'gust', x: x0, y: y0, dx, dy });
   }
 
   /** Start a pillar sinking now (it took a boulder for you). */

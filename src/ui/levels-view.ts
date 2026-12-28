@@ -59,6 +59,7 @@ export interface LevelsViewHooks {
   sanitizeLoadout?: (loadout?: readonly PowerKind[] | null, fallbackLevelId?: string) => readonly PowerKind[];
   onCue: (cue: 'paper' | 'start' | 'stamp') => void;
   onOpenChallenges: () => void;
+  onOpenLeaderboard?: (levelId: string) => void;
   onBack: () => void;
   onStart: () => void;
   onStateChange: () => void;
@@ -213,6 +214,16 @@ export class LevelsView {
       button.title = official ? 'Official: 1 Life · Medals · Fixed seed' : 'Practice: Checkpoints · Unranked';
       button.addEventListener('click', () => this.setSprintOfficial(official));
       this.officialButtons.set(official, button);
+    }
+    if (this.hooks.onOpenLeaderboard) {
+      const leaderboardBtn = el('button', 'levels-leaderboard-btn', sprintOpts);
+      leaderboardBtn.type = 'button';
+      leaderboardBtn.textContent = '🏆 Leaderboard';
+      leaderboardBtn.title = 'View Official Sunset Sprint Leaderboards';
+      leaderboardBtn.addEventListener('click', () => {
+        this.hooks.onCue('paper');
+        this.hooks.onOpenLeaderboard?.(this.selectedLevelId);
+      });
     }
 
     const loadoutBar = el('div', 'loadout-bar', view);

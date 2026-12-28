@@ -541,6 +541,19 @@
   color: #163b5c;
   box-shadow: 0 1px 0 var(--ink);
 }
+.levels-leaderboard-btn {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #fff7e6;
+  color: var(--ink);
+  box-shadow: 0 2px 0 rgba(21, 25, 48, .32);
+  font: 800 12px/1.1 var(--body);
+  cursor: pointer;
+}
+.levels-leaderboard-btn:hover { background: #ffe9b5; }
 .sprint-mode-options[hidden] { display: none; }
 
 

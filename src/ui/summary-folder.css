@@ -953,3 +953,104 @@
   .case-stamp,
   .medal-stamp { animation: none !important; }
 }
+
+/* Official Sprint leaderboard strip on the summit report. */
+.summary-sprint-lb {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+  margin: 8px 0 4px;
+  padding: 7px 10px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fffdf6, #f5ebd4);
+  text-align: left;
+}
+
+.summary-sprint-lb-badge {
+  font: 900 12.5px/1.25 var(--body, Nunito, system-ui, sans-serif);
+  color: var(--ink, #151930);
+}
+
+.summary-sprint-lb-note {
+  font: 700 11.5px/1.25 var(--body, Nunito, system-ui, sans-serif);
+  color: #64748b;
+}
+
+.summary-sprint-lb-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.summary-sprint-lb-view,
+.summary-sprint-lb-handle-btn {
+  padding: 3px 9px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fffaf0;
+  color: var(--ink, #151930);
+  font: 800 11px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.summary-sprint-lb-view:hover,
+.summary-sprint-lb-handle-btn:hover {
+  background: #ffe9b5;
+}
+
+.summary-sprint-lb-handle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.summary-sprint-lb-handle.is-readonly {
+  padding: 3px 8px;
+  border: 1.5px solid rgba(21, 25, 48, 0.3);
+  border-radius: 999px;
+  font: 800 11px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  color: #475569;
+}
+
+.summary-sprint-lb-handle-form {
+  display: flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.summary-sprint-lb-handle-form[hidden],
+.summary-sprint-lb-handle-btn[hidden] {
+  display: none !important;
+}
+
+.summary-sprint-lb-handle-input {
+  width: 112px;
+  min-width: 0;
+  padding: 3px 8px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--ink, #151930);
+  font: 800 11px/1.2 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.summary-sprint-lb-handle-input[aria-invalid="true"] {
+  border-color: #b4322b;
+  background: #fee9e7;
+}
+
+.summary-sprint-lb-save,
+.summary-sprint-lb-cancel {
+  padding: 3px 7px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fffaf0;
+  color: var(--ink, #151930);
+  font: 800 10.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  cursor: pointer;
+}

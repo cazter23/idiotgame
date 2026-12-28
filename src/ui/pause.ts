@@ -55,13 +55,14 @@ import {
   touchShortcutHelp,
 } from './power-meta';
 import { directionForKey, focusInDirection, isTypingTarget, trapTabKey, type NavDirection } from './menu-nav';
-import { RunSummary, type RunCompletionMeta } from './run-summary';
+import type { SprintLeaderboardView } from './sprint-leaderboard-view';
+import { RunSummary, type RunCompletionMeta, type SprintLeaderboardSummaryState } from './run-summary';
 import { formatSprintTime, nextSprintMedal, type SprintMedal, type SprintRecord } from './run-records';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
 
-export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'levels' | 'challenges' | 'loading' | 'settings' | 'summary' | 'wardrobe' | 'community';
-type MenuView = 'menu' | 'title' | 'levels' | 'challenges' | 'settings' | 'summary' | 'wardrobe' | 'community';
+export type PauseState = 'running' | 'paused' | 'menu' | 'title' | 'levels' | 'challenges' | 'loading' | 'settings' | 'summary' | 'wardrobe' | 'community' | 'leaderboard';
+type MenuView = 'menu' | 'title' | 'levels' | 'challenges' | 'settings' | 'summary' | 'wardrobe' | 'community' | 'leaderboard';
 
 const touch = () => matchMedia('(pointer: coarse)').matches;
 
@@ -74,6 +75,7 @@ const HEADINGS: Record<MenuView, string> = {
   summary: 'Gary survived!',
   wardrobe: 'LOCKER',
   community: 'Community Board',
+  leaderboard: 'Sunset Sprint Leaderboards',
 };
 
 interface PauseChrome {
@@ -233,6 +235,13 @@ export class Pause {
   private communityInitPromise: Promise<CommunityView> | null = null;
   private communityOpenSeq = 0;
   private returnFromCommunity: 'title' | 'summary' = 'title';
+  private readonly leaderboardHost: HTMLElement;
+  private leaderboard: SprintLeaderboardView | null = null;
+  private leaderboardModPromise: Promise<typeof import('./sprint-leaderboard-view')> | null = null;
+  private leaderboardInitPromise: Promise<SprintLeaderboardView> | null = null;
+  private leaderboardOpenSeq = 0;
+  private leaderboardLevelId: string;
+  private returnFromLeaderboard: 'title' | 'summary' | 'levels' = 'title';
   private titleIntroDone = false;
   private titleVisible = false;
   private editorActive = false;
@@ -303,6 +312,7 @@ export class Pause {
       sanitizeLoadout: (loadout, id) => this.career.sanitizeLoadout(loadout, id),
       onCue: (cue) => this.hooks.onCue(cue),
       onOpenChallenges: () => this.set('challenges'),
+      onOpenLeaderboard: (levelId) => this.openLeaderboard('levels', levelId),
       onBack: () => this.set(this.returnFromLevels),
       onStart: () => this.start(),
       onStateChange: () => this.syncLevelPicker(),
@@ -329,6 +339,10 @@ export class Pause {
     const communityView = el('div', 'community-view', this.panel);
     this.communityHost = communityView;
     const communityPlaceholderBack = this.renderCommunityPlaceholder();
+    const leaderboardView = el('div', 'sprint-leaderboard-view', this.panel);
+    this.leaderboardHost = leaderboardView;
+    this.leaderboardLevelId = this.levels.getSelectedLevelId();
+    const leaderboardPlaceholderBack = this.renderLeaderboardPlaceholder();
 
     this.views = {
       menu: pause.view,
@@ -339,6 +353,7 @@ export class Pause {
       summary: summary.view,
       wardrobe: wardrobeView,
       community: communityView,
+      leaderboard: leaderboardView,
     };
     this.firstButton = {
       menu: pause.resume,
@@ -349,6 +364,7 @@ export class Pause {
       summary: this.againBtn,
       wardrobe: wardrobePlaceholderBack,
       community: communityPlaceholderBack,
+      leaderboard: leaderboardPlaceholderBack,
     };
 
     const savedMode = parseSavedMode(readStored(LAST_MODE_STORAGE_KEY));
@@ -533,6 +549,103 @@ export class Pause {
   openCommunity(from: 'title' | 'summary' = 'title') {
     this.returnFromCommunity = from;
     this.set('community');
+  }
+
+  private renderLeaderboardPlaceholder(failed = false): HTMLButtonElement {
+    this.leaderboardHost.replaceChildren();
+    const head = el('div', 'sl-head', this.leaderboardHost);
+    const back = action(head, '← Back', () => this.set(this.returnFromLeaderboard));
+    const status = el('p', 'pause-note', this.leaderboardHost);
+    status.textContent = failed ? 'Couldn’t load Sprint Leaderboards.' : 'Loading Sprint Leaderboards…';
+    if (failed) {
+      action(this.leaderboardHost, 'Retry', () => this.openLazyLeaderboard(this.leaderboardLevelId));
+    }
+    return back;
+  }
+
+  private loadLeaderboardModule(): Promise<typeof import('./sprint-leaderboard-view')> {
+    if (!this.leaderboardModPromise) {
+      this.leaderboardModPromise = import('./sprint-leaderboard-view').catch((err) => {
+        this.leaderboardModPromise = null;
+        throw err;
+      });
+    }
+    return this.leaderboardModPromise;
+  }
+
+  private ensureLeaderboard(): Promise<SprintLeaderboardView> {
+    if (this.leaderboard) return Promise.resolve(this.leaderboard);
+    if (!this.leaderboardInitPromise) {
+      this.leaderboardInitPromise = this.loadLeaderboardModule().then(({ SprintLeaderboardView: View }) => {
+        this.leaderboardHost.replaceChildren();
+        const view = new View(this.leaderboardHost, {
+          onBack: () => this.set(this.returnFromLeaderboard),
+          onSprintMountain: (levelId) => this.startOfficialSprintFromLeaderboard(levelId),
+          getSprintBest: (levelId) => this.summary.getSprintBest(levelId),
+          isLevelUnlocked: (levelId) => this.career.isLevelUnlocked(levelId),
+          isSprintUnlocked: (levelId) => this.career.isSprintUnlocked(levelId),
+          onCue: (cue) => this.hooks.onCue(cue),
+        });
+        this.leaderboard = view;
+        this.firstButton.leaderboard = view.backButton;
+        return view;
+      }).catch((err) => {
+        this.leaderboardInitPromise = null;
+        throw err;
+      });
+    }
+    return this.leaderboardInitPromise;
+  }
+
+  private openLazyLeaderboard(levelId: string) {
+    this.leaderboardLevelId = levelId;
+    const seq = ++this.leaderboardOpenSeq;
+    this.firstButton.leaderboard = this.renderLeaderboardPlaceholder(false);
+    void this.ensureLeaderboard().then(
+      (view) => {
+        if (this.state === 'leaderboard' && seq === this.leaderboardOpenSeq && !view.isOpen) {
+          view.show(this.leaderboardLevelId);
+          view.backButton.focus({ preventScroll: true });
+        }
+      },
+      () => {
+        if (this.state === 'leaderboard' && seq === this.leaderboardOpenSeq && !this.leaderboard) {
+          const back = this.renderLeaderboardPlaceholder(true);
+          this.firstButton.leaderboard = back;
+          back.focus({ preventScroll: true });
+        }
+      },
+    );
+  }
+
+  openLeaderboard(from: 'title' | 'summary' | 'levels' = 'title', levelId?: string) {
+    this.returnFromLeaderboard = from;
+    this.leaderboardLevelId = resolveLevelId(levelId ?? this.levels.getSelectedLevelId());
+    this.set('leaderboard');
+  }
+
+  private startOfficialSprintFromLeaderboard(levelId: string) {
+    const resolved = resolveLevelId(levelId);
+    if (!this.career.isLevelUnlocked(resolved)) return;
+    if (!this.career.isSprintUnlocked(resolved)) return;
+    this.levels.setSelectionState({
+      levelId: resolved,
+      mode: 'sprint',
+      sprintOfficial: true,
+      clearSwap: true,
+    });
+    this.selected = { ironGary: true };
+    saveLastLevel(resolved);
+    writeStored(LAST_MODE_STORAGE_KEY, 'sprint');
+    writeStored(LAST_SPRINT_OFFICIAL_STORAGE_KEY, 'true');
+    this.syncLevelPicker();
+    void this.openLoading(resolved, { ...this.selected }).catch((err) => {
+      console.error('Failed to open official sprint loading screen:', err);
+    });
+  }
+
+  setSprintLeaderboardState(state: SprintLeaderboardSummaryState | null) {
+    this.summary.setSprintLeaderboardState(state);
   }
 
   setActiveCommunityCourse(course: CommunityCourseDetail | null) {
@@ -740,14 +853,25 @@ export class Pause {
       architect.classList.add('title-architect-btn');
       architect.innerHTML = ARCHITECT_ICON + 'Field Architect';
     }
-    const wardrobe = action(actions, 'Locker', () => this.openWardrobe('title', 'gary', this.lockerTarget));
+    const utilityRow = el('div', 'title-utility-row', actions);
+    const wardrobe = action(utilityRow, 'Locker', () => this.openWardrobe('title', 'gary', this.lockerTarget));
     wardrobe.classList.add('title-wardrobe-btn');
     const prefetchWardrobe = () => {
       void this.loadWardrobeModule().catch(() => {});
     };
     wardrobe.addEventListener('pointerenter', prefetchWardrobe, { once: true });
     wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
-    const settings = action(actions, 'Settings', () => this.openSettings());
+    const leaderboard = action(utilityRow, 'Sprints', () =>
+      this.openLeaderboard('title', this.levels.getSelectedLevelId()));
+    leaderboard.classList.add('title-leaderboard-btn');
+    leaderboard.innerHTML = LEADERBOARD_ICON + 'Sprints';
+    leaderboard.title = 'Official Sunset Sprint Leaderboards';
+    const prefetchLeaderboard = () => {
+      void this.loadLeaderboardModule().catch(() => {});
+    };
+    leaderboard.addEventListener('pointerenter', prefetchLeaderboard, { once: true });
+    leaderboard.addEventListener('focus', prefetchLeaderboard, { once: true });
+    const settings = action(utilityRow, 'Settings', () => this.openSettings());
     settings.innerHTML = gear + 'Settings';
     const rankBadge = action(actions, 'Career', () => this.openWardrobe('title', 'citations', this.careerTarget));
     rankBadge.classList.add('title-rank-badge');
@@ -812,6 +936,7 @@ export class Pause {
       onOpenWardrobe: (focus) => this.openWardrobe('summary', 'gary', focus),
       onOpenCareer: (focus) => this.openWardrobe('summary', 'citations', focus),
       onTakeAssignment: (targetLevelId) => this.takeAssignment(targetLevelId),
+      onViewSprintLeaderboard: (levelId) => this.openLeaderboard('summary', levelId),
       getProgress: () => ({ rank: this.career.getRank(), next: this.career.nextRankProgress() }),
       onCue: (cue) => this.hooks.onCue(cue),
       onLayoutChange: fitSummary,
@@ -1230,7 +1355,8 @@ export class Pause {
         this.returnFromLevels === 'title') ||
       (this.state === 'settings' && this.returnFromSettings === 'title') ||
       (this.state === 'wardrobe' && this.returnFromWardrobe === 'title') ||
-      (this.state === 'community' && this.returnFromCommunity === 'title');
+      (this.state === 'community' && this.returnFromCommunity === 'title') ||
+      (this.state === 'leaderboard' && this.returnFromLeaderboard === 'title');
   }
 
   get isLoading() {
@@ -1243,7 +1369,7 @@ export class Pause {
 
   get audioMode(): AudioMode {
     if (this.state === 'summary') return 'summary';
-    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'community' || this.state === 'loading') return 'menu';
+    if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'community' || this.state === 'leaderboard' || this.state === 'loading') return 'menu';
     if (this.state === 'running' || (this.starting && this.state === 'paused')) return 'climb';
     return 'paused';
   }
@@ -1258,7 +1384,8 @@ export class Pause {
       this.state !== 'settings' &&
       this.state !== 'challenges' &&
       this.state !== 'wardrobe' &&
-      this.state !== 'community';
+      this.state !== 'community' &&
+      this.state !== 'leaderboard';
   }
 
   /** Suspend pause hotkeys and chrome while the full-screen Ending Cutscene is playing. */
@@ -1499,6 +1626,7 @@ export class Pause {
       case 'summary':
       case 'wardrobe':
       case 'community':
+      case 'leaderboard':
         return this.state;
       default:
         return null;
@@ -1674,6 +1802,14 @@ export class Pause {
         }
         return;
       }
+      if (view === 'leaderboard') {
+        if (!event.repeat && event.key === 'Escape') {
+          event.preventDefault();
+          if (this.leaderboard?.cancelHandleEditIfOpen()) return;
+          this.set(this.returnFromLeaderboard);
+        }
+        return;
+      }
       if (view === 'settings') {
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
@@ -1739,6 +1875,10 @@ export class Pause {
       ++this.communityOpenSeq;
       this.community?.close();
     }
+    if (this.state === 'leaderboard') {
+      ++this.leaderboardOpenSeq;
+      this.leaderboard?.close();
+    }
     if (!this.starting && !silent) {
       if (state === 'summary') this.hooks.onCue('stamp');
       else if (state === 'running' && this.state === 'summary') this.hooks.onCue('start');
@@ -1764,6 +1904,13 @@ export class Pause {
         this.community.show();
       } else {
         this.openLazyCommunity();
+      }
+    }
+    if (state === 'leaderboard') {
+      if (this.leaderboard) {
+        this.leaderboard.show(this.leaderboardLevelId);
+      } else {
+        this.openLazyLeaderboard(this.leaderboardLevelId);
       }
     }
     if (state === 'levels' || state === 'title' || state === 'challenges') this.syncLevelPicker();
@@ -1866,6 +2013,15 @@ const COMMUNITY_ICON =
   `<circle cx="24" cy="24" r="16" fill="#ffdf75"/>` +
   `<ellipse cx="24" cy="24" rx="7" ry="16" stroke="#151930" stroke-width="2.4"/>` +
   `<path d="M9 19h30M9 29h30" stroke="#151930" stroke-width="2.4"/>` +
+  `</svg>`;
+
+const LEADERBOARD_ICON =
+  `<svg viewBox="0 0 48 48" aria-hidden="true" stroke="#151930" stroke-width="2.8" ` +
+  `stroke-linejoin="round" stroke-linecap="round" fill="none">` +
+  `<path d="M14 10h20v10a10 10 0 0 1-20 0V10Z" fill="#ffd859"/>` +
+  `<path d="M14 13H8v4a6 6 0 0 0 6 6M34 13h6v4a6 6 0 0 1-6 6"/>` +
+  `<path d="M24 30v7M16 37h16"/>` +
+  `<path d="M19 15v5" stroke="#fff9db" stroke-width="2.4"/>` +
   `</svg>`;
 
 const ARCHITECT_ICON =

@@ -1,4 +1,7 @@
 import { saveSummitPhoto } from './summit-photos';
+import { getCommunityIdentity, setLocalHandle } from '../community/host-bridge';
+import { COMMUNITY_LIMITS } from '../community/types';
+import type { SprintSubmitResult } from '../community/sprint-leaderboard-types';
 import { getLevel, type SprintSplitDef } from '../sim/level';
 import {
   CITATIONS,
@@ -56,6 +59,11 @@ export interface RunCompletionMeta {
   newlyAffordable?: readonly AffordableItemSummary[];
 }
 
+export type SprintLeaderboardSummaryState =
+  | { state: 'pending'; levelId: string }
+  | { state: 'success'; levelId: string; result: SprintSubmitResult }
+  | { state: 'error'; levelId: string; error: string };
+
 export interface RunSummaryHooks {
   onEquipSkin: (skinId: GarySkinId) => boolean;
   getEquippedChrono?: () => ChronoSkinId;
@@ -64,6 +72,7 @@ export interface RunSummaryHooks {
   onOpenWardrobe: (focus?: LockerFocusTarget) => void;
   onOpenCareer?: (focus?: LockerFocusTarget) => void;
   onTakeAssignment?: (levelId: string) => void;
+  onViewSprintLeaderboard?: (levelId: string) => void;
   getProgress?: () => { rank: HrRankDef; next: NextRankProgress | null };
   onCue?: (cue: 'paper' | 'stamp') => void;
   onLayoutChange?: () => void;
@@ -90,6 +99,10 @@ export class RunSummary {
   private equipButtons: Array<{ skinId: GarySkinId; button: HTMLButtonElement }> = [];
   private chronoEquipButtons = new Map<ChronoSkinId, HTMLButtonElement>();
   private shrineEquipButtons: Array<{ shrineId: ShrineMonumentId; button: HTMLButtonElement }> = [];
+  private sprintLeaderboardState: SprintLeaderboardSummaryState | null = null;
+  private sprintLeaderboardBar: HTMLElement | null = null;
+  private currentSummaryLevelId: string | null = null;
+  private currentSprintOfficial = false;
 
   constructor(private root: HTMLElement, private hooks: RunSummaryHooks = {
     onEquipSkin: () => false,
@@ -285,11 +298,20 @@ export class RunSummary {
   }
 
   show(sim: Sim, recordEligible: boolean) {
+    this.currentSummaryLevelId = sim.level.id;
+    this.currentSprintOfficial = false;
+    this.clearSprintLeaderboardBar();
     if (sim.mode === 'sprint') {
       this.showSprint(sim, recordEligible);
+      if (this.currentSprintOfficial && this.sprintLeaderboardState?.levelId === sim.level.id) {
+        this.renderSprintLeaderboardBar();
+      } else {
+        this.sprintLeaderboardState = null;
+      }
       this.renderLatestUnlocks();
       return;
     }
+    this.sprintLeaderboardState = null;
     const isPractice = !recordEligible;
     const modes = activeChallenges(sim.modifiers);
     recordEligible = recordEligible && modes.length === 0;
@@ -406,7 +428,9 @@ export class RunSummary {
       recordEligible &&
       Boolean(modifiers.ironGary) &&
       !modifiers.extraDumb &&
-      !modifiers.clumsyGod;
+      !modifiers.clumsyGod &&
+      !sim.tainted;
+    this.currentSprintOfficial = Boolean(official);
     const medal = targets ? sprintMedalForTime(elapsedMs, targets) : null;
     const peakZeal = Math.max(0, Math.min(1, sim.peakZeal ?? 0));
     const featherLandings = sim.featherLandings ?? 0;
@@ -515,6 +539,7 @@ export class RunSummary {
               <div class="medal-stamp is-${medal ?? 'none'}${official ? '' : ' is-ghost'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span><small>${stampNote}</small></div>
             </div>
             <div class="next-medal${official ? '' : ' is-unranked'}">${tierBar}<span class="next-medal-text">${medalText}</span></div>
+            ${official ? '<div class="summary-sprint-lb-slot" data-sprint-lb-slot></div>' : ''}
             ${hrNote(note)}
           </div>
         </div>
@@ -530,6 +555,160 @@ export class RunSummary {
         </div>
         <div class="folder-pane" data-pane="pay"><span class="form-no">Form 9 · Payroll &amp; citations</span></div>
       </div>`;
+  }
+
+  /** Update the Official Sprint leaderboard badge/handle strip on the live summary. */
+  setSprintLeaderboardState(state: SprintLeaderboardSummaryState | null): void {
+    this.sprintLeaderboardState = state;
+    this.renderSprintLeaderboardBar();
+  }
+
+  private clearSprintLeaderboardBar(): void {
+    this.sprintLeaderboardBar?.remove();
+    this.sprintLeaderboardBar = null;
+  }
+
+  private renderSprintLeaderboardBar(): void {
+    this.clearSprintLeaderboardBar();
+    const state = this.sprintLeaderboardState;
+    if (!state || !this.currentSprintOfficial || state.levelId !== this.currentSummaryLevelId) return;
+    const bar = document.createElement('div');
+    bar.className = 'summary-sprint-lb';
+    bar.dataset.state = state.state;
+    bar.setAttribute('aria-label', 'Official Sprint leaderboard');
+
+    const badge = document.createElement('span');
+    badge.className = 'summary-sprint-lb-badge';
+    if (state.state === 'pending') {
+      badge.textContent = 'Filing Official Sprint time…';
+    } else if (state.state === 'error') {
+      badge.className = 'summary-sprint-lb-note';
+      badge.textContent = 'Leaderboard not updated right now — run saved on this device.';
+      bar.title = state.error;
+    } else {
+      const result = state.result;
+      const modeLabel = result.mode === 'remote' ? 'Global' : 'Local';
+      if (!result.accepted) {
+        badge.className = 'summary-sprint-lb-note';
+        badge.textContent = 'Leaderboard did not accept this time.';
+      } else if (result.rank !== null) {
+        badge.textContent = `Rank #${result.rank} · ${modeLabel} Board${result.newPersonalBest ? ' · New PB!' : ''}`;
+      } else {
+        badge.textContent = `${modeLabel} Board${result.newPersonalBest ? ' · New PB!' : ''}`;
+      }
+    }
+    bar.appendChild(badge);
+
+    const actions = document.createElement('div');
+    actions.className = 'summary-sprint-lb-actions';
+    const viewBtn = document.createElement('button');
+    viewBtn.type = 'button';
+    viewBtn.className = 'summary-sprint-lb-view';
+    viewBtn.textContent = 'View Leaderboard';
+    viewBtn.addEventListener('click', () => {
+      this.hooks.onCue?.('paper');
+      this.hooks.onViewSprintLeaderboard?.(state.levelId);
+    });
+    actions.appendChild(viewBtn);
+    actions.appendChild(this.buildSprintHandleEditor());
+    bar.appendChild(actions);
+
+    const slot = this.root.querySelector?.<HTMLElement>('[data-sprint-lb-slot]');
+    const host = slot ?? this.root;
+    if (typeof host.appendChild === 'function') host.appendChild(bar);
+    this.sprintLeaderboardBar = bar;
+    this.hooks.onLayoutChange?.();
+  }
+
+  private buildSprintHandleEditor(): HTMLElement {
+    const identity = getCommunityIdentity();
+    if (identity.isHostedAccount) {
+      const readOnly = document.createElement('span');
+      readOnly.className = 'summary-sprint-lb-handle is-readonly';
+      readOnly.textContent = `@${identity.handle}`;
+      readOnly.title = 'Signed in with your portal account';
+      return readOnly;
+    }
+    const wrap = document.createElement('span');
+    wrap.className = 'summary-sprint-lb-handle';
+    const button = document.createElement('button');
+    button.type = 'button';
+    button.className = 'summary-sprint-lb-handle-btn';
+    const paint = () => {
+      button.textContent = `@${getCommunityIdentity().handle} ✎`;
+    };
+    paint();
+    button.title = 'Click to change your leaderboard handle';
+
+    const form = document.createElement('form');
+    form.className = 'summary-sprint-lb-handle-form';
+    form.hidden = true;
+    const input = document.createElement('input');
+    input.type = 'text';
+    input.className = 'summary-sprint-lb-handle-input';
+    input.maxLength = COMMUNITY_LIMITS.maxHandleLength;
+    input.placeholder = 'Handle (2–24 chars)';
+    input.setAttribute('aria-label', 'Leaderboard handle');
+    const save = document.createElement('button');
+    save.type = 'button';
+    save.className = 'summary-sprint-lb-save';
+    save.textContent = 'Save';
+    const cancel = document.createElement('button');
+    cancel.type = 'button';
+    cancel.className = 'summary-sprint-lb-cancel';
+    cancel.textContent = 'Cancel';
+
+    const close = (returnFocus: boolean) => {
+      input.value = '';
+      input.removeAttribute('aria-invalid');
+      form.hidden = true;
+      button.hidden = false;
+      if (returnFocus) button.focus();
+    };
+    const open = () => {
+      if (getCommunityIdentity().isHostedAccount) return;
+      button.hidden = true;
+      form.hidden = false;
+      input.value = getCommunityIdentity().handle;
+      input.removeAttribute('aria-invalid');
+      input.focus();
+      if (typeof input.select === 'function') input.select();
+    };
+    const commit = () => {
+      const current = getCommunityIdentity();
+      if (current.isHostedAccount) {
+        close(false);
+        return;
+      }
+      const next = input.value;
+      const saved = setLocalHandle(next);
+      if (saved === current.handle && next.trim() !== current.handle) {
+        input.setAttribute('aria-invalid', 'true');
+        input.focus();
+        return;
+      }
+      close(true);
+      paint();
+      this.hooks.onCue?.('paper');
+    };
+
+    button.addEventListener('click', open);
+    save.addEventListener('click', commit);
+    cancel.addEventListener('click', () => close(true));
+    form.addEventListener('submit', (event) => {
+      event.preventDefault();
+      commit();
+    });
+    input.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        event.stopPropagation();
+        close(true);
+      }
+    });
+    form.append(input, save, cancel);
+    wrap.append(button, form);
+    return wrap;
   }
 
   private renderLatestUnlocks() {

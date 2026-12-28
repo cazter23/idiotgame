@@ -1,0 +1,771 @@
+/* Heaven HR Official Sunset Sprint Standings — Timeclock Bulletin Board + Par-Line Dividers. */
+
+.sprint-leaderboard-view {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  height: 100%;
+  min-height: 0;
+  color: var(--ink, #151930);
+  text-align: left;
+}
+
+/* Single tight header row */
+.sl-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding-bottom: 8px;
+  border-bottom: 2px dashed rgba(21, 25, 48, 0.2);
+}
+
+.sl-head-left {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.sl-back {
+  flex: none;
+  min-height: 36px;
+  padding: 5px 13px;
+  font-size: 14px;
+}
+
+.sl-brand {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.sl-brand-icon {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+}
+
+.sl-clock-icon {
+  width: 32px;
+  height: 32px;
+  display: block;
+}
+
+.sl-title-group {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.sl-kicker {
+  font: 900 10px/1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.14em;
+  text-transform: uppercase;
+  color: #8a5a32;
+}
+
+.sl-title {
+  margin: 0;
+  font: clamp(19px, 2.4vw, 24px)/1.05 var(--display, Lilita, system-ui, sans-serif);
+  color: var(--ink, #151930);
+}
+
+/* Tilted Heaven HR rubber ink stamp */
+.sl-mode-pill {
+  padding: 2px 8px;
+  border: 2.5px solid #b4322b;
+  border-radius: 5px;
+  background: rgba(255, 245, 240, 0.9);
+  box-shadow: inset 0 0 0 1.5px rgba(180, 50, 43, 0.22);
+  color: #b4322b;
+  font: 900 10px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  transform: rotate(-3.5deg);
+}
+
+.sl-mode-pill.is-remote {
+  border-color: #15803d;
+  background: rgba(240, 253, 244, 0.94);
+  box-shadow: inset 0 0 0 1.5px rgba(21, 128, 61, 0.22);
+  color: #15803d;
+}
+
+.sl-handle-wrap {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.sl-handle-btn {
+  padding: 5px 11px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fff6dc;
+  color: var(--ink, #151930);
+  box-shadow: 0 2px 0 var(--ink, #151930);
+  font: 800 12px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  cursor: pointer;
+}
+
+.sl-handle-btn:hover {
+  background: #ffe9ad;
+  transform: translateY(-1px);
+}
+
+.sl-handle-btn[hidden],
+.sl-handle-form[hidden],
+.sl-handle-readonly[hidden] {
+  display: none !important;
+}
+
+.sl-handle-readonly {
+  padding: 5px 11px;
+  border: 2px solid rgba(21, 25, 48, 0.35);
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.65);
+  font: 800 12px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  color: #4f5d73;
+}
+
+.sl-handle-form {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.sl-handle-input {
+  width: 146px;
+  min-width: 0;
+  padding: 4px 9px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fffdf8;
+  color: var(--ink, #151930);
+  font: 800 12px/1.2 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sl-handle-input:focus {
+  outline: 2px solid #2f9e95;
+  outline-offset: 1px;
+}
+
+.sl-handle-input[aria-invalid="true"] {
+  border-color: #b4322b;
+  background: #fee9e7;
+}
+
+/* Two-column zero-scroll body */
+.sl-body {
+  flex: 0 1 auto;
+  min-height: 0;
+  display: grid;
+  grid-template-columns: minmax(215px, 248px) minmax(0, 1fr);
+  gap: 12px;
+  align-items: stretch;
+}
+
+.sl-rail-col {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-height: 0;
+}
+
+/* Left 6-Mountain Folder Rail — all 6 visible at once, zero horizontal scroll */
+.sl-rail {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 2px;
+}
+
+/* Compact Official Shift Sweep stamp card under the 6 peaks */
+.sl-sweep-card {
+  padding: 8px 10px;
+  border: 2px dashed rgba(21, 25, 48, 0.32);
+  border-radius: 12px;
+  background: rgba(255, 250, 236, 0.85);
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sl-sweep-top {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+}
+
+.sl-sweep-label {
+  font: 900 10px/1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: #7b4a22;
+}
+
+.sl-sweep-count {
+  font: 900 11px/1 var(--body, Nunito, system-ui, sans-serif);
+  color: var(--ink, #151930);
+}
+
+.sl-sweep-pips {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 4px;
+}
+
+.sl-sweep-pip {
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid rgba(21, 25, 48, 0.35);
+  background: rgba(21, 25, 48, 0.06);
+}
+
+.sl-sweep-pip.is-bronze { background: #e6b88a; border-color: var(--ink, #151930); }
+.sl-sweep-pip.is-silver { background: #cbd5e1; border-color: var(--ink, #151930); }
+.sl-sweep-pip.is-gold { background: #fde047; border-color: var(--ink, #151930); }
+.sl-sweep-pip.is-deity { background: linear-gradient(90deg, #fb923c, #fde047); border-color: var(--ink, #151930); }
+
+.sl-sweep-total {
+  font: 800 10.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: #475569;
+}
+
+.sl-tab {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 10px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 12px;
+  background: #fffaf0;
+  color: var(--ink, #151930);
+  box-shadow: 0 2px 0 rgba(21, 25, 48, 0.28);
+  text-align: left;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.1s ease, box-shadow 0.1s ease;
+}
+
+.sl-tab:hover {
+  background: #fff0d0;
+  transform: translateY(-1px);
+}
+
+.sl-tab.is-active {
+  background: linear-gradient(95deg, #ffcf67 0%, #ffe89e 100%);
+  box-shadow: 0 3px 0 var(--ink, #151930);
+  transform: translateY(-1px);
+}
+
+.sl-tab-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.sl-tab-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink, #151930);
+  flex: none;
+}
+
+.sl-tab-labels {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.sl-tab-case {
+  font: 900 9.5px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  color: #7b4a22;
+}
+
+.sl-tab-name {
+  font: 900 13px/1.15 var(--body, Nunito, system-ui, sans-serif);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sl-tab-right {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 1px;
+  flex: none;
+}
+
+.sl-tab-medal {
+  padding: 1px 6px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  font: 900 8.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+}
+
+.sl-tab-medal.is-bronze { background: #f2ddc9; color: #7c2d12; }
+.sl-tab-medal.is-silver { background: #e8edf4; color: #334155; }
+.sl-tab-medal.is-gold { background: #ffecb0; color: #78350f; }
+.sl-tab-medal.is-deity { background: linear-gradient(135deg, #ffd5b8 0%, #ffe9a8 100%); color: #7c2d12; }
+.sl-tab-medal.is-none {
+  border-color: transparent;
+  background: transparent;
+  color: #94a3b8;
+  padding: 0;
+}
+
+.sl-tab-time {
+  font: 800 10.5px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  color: #475569;
+}
+
+/* Right Peak Punch-Card */
+.sl-main {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  min-width: 0;
+  min-height: 0;
+}
+
+.sl-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 10px 14px;
+  border: 2.5px solid var(--ink, #151930);
+  border-radius: 14px;
+  box-shadow: 0 3px 0 var(--ink, #151930);
+}
+
+.sl-banner-info {
+  min-width: 0;
+}
+
+.sl-banner-top {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.sl-banner-case {
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--ink, #151930);
+  color: #ffe58f;
+  font: 900 10px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sl-banner-title {
+  margin: 0;
+  font: 20px/1.05 var(--display, Lilita, system-ui, sans-serif);
+  color: var(--ink, #151930);
+}
+
+.sl-banner-quick {
+  margin-top: 4px;
+  font: 800 12px/1.25 var(--body, Nunito, system-ui, sans-serif);
+  color: rgba(21, 25, 48, 0.82);
+}
+
+.sl-sprint-btn {
+  flex: none;
+  padding: 8px 16px;
+  border: 2.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffd54f 0%, #f6ad2b 100%);
+  color: var(--ink, #151930);
+  box-shadow: inset 0 2px #fff6b0, 0 3px 0 var(--ink, #151930);
+  font: 900 13.5px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+  transition: transform 0.08s ease;
+}
+
+.sl-sprint-btn:hover:not(:disabled) {
+  transform: translateY(-1.5px);
+}
+
+.sl-sprint-btn:active:not(:disabled) {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink, #151930);
+}
+
+.sl-sprint-btn:disabled {
+  opacity: 0.58;
+  cursor: not-allowed;
+  background: #e2e8f0;
+  box-shadow: 0 2px 0 rgba(21, 25, 48, 0.35);
+}
+
+.sl-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sl-status {
+  padding: 7px 11px;
+  border: 2px solid #2f9e95;
+  border-radius: 10px;
+  background: #e5f8f5;
+  color: #134e4a;
+  font: 800 12.5px/1.3 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sl-status.is-error {
+  border-color: #b4322b;
+  background: #fee9e7;
+  color: #7d1d17;
+}
+
+.sl-status[hidden] {
+  display: none !important;
+}
+
+/* Ledger container: runner plaques interleaved with speedrun Par-Line Dividers */
+.sl-ledger {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px;
+  border: 2px solid rgba(21, 25, 48, 0.22);
+  border-radius: 14px;
+  background: rgba(255, 253, 248, 0.88);
+}
+
+.sl-ledger-foot {
+  margin-top: auto;
+  padding-top: 8px;
+  border-top: 1.5px dashed rgba(21, 25, 48, 0.16);
+  font: 800 10.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.04em;
+  color: #64748b;
+  text-align: center;
+}
+
+.sl-empty-hint {
+  padding: 8px 10px;
+  border-radius: 9px;
+  background: rgba(255, 245, 214, 0.72);
+  border: 1.5px dashed rgba(138, 90, 50, 0.35);
+  font: 800 12px/1.3 var(--body, Nunito, system-ui, sans-serif);
+  color: #6b4423;
+  text-align: center;
+}
+
+.sl-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  padding: 24px 16px;
+  text-align: center;
+  font: 800 13.5px/1.4 var(--body, Nunito, system-ui, sans-serif);
+  color: #475569;
+}
+
+.sl-empty.is-error {
+  color: #7d1d17;
+}
+
+/* Speedrun Par-Line Dividers */
+.sl-par-line {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 4px 10px;
+  border: 1.5px dashed rgba(21, 25, 48, 0.25);
+  border-radius: 8px;
+  font: 900 10.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.sl-par-line.is-deity {
+  border-color: rgba(234, 88, 12, 0.5);
+  background: #fff7ed;
+  color: #9a3412;
+}
+
+.sl-par-line.is-gold {
+  border-color: rgba(202, 138, 4, 0.5);
+  background: #fefce8;
+  color: #854d0e;
+}
+
+.sl-par-line.is-silver {
+  border-color: rgba(100, 116, 139, 0.45);
+  background: #f8fafc;
+  color: #475569;
+}
+
+.sl-par-line.is-bronze {
+  border-color: rgba(180, 83, 9, 0.4);
+  background: #fffbeb;
+  color: #7c2d12;
+}
+
+.sl-par-rule {
+  flex: 1 1 auto;
+  border-bottom: 1.5px dashed currentColor;
+  opacity: 0.3;
+}
+
+.sl-par-time {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+}
+
+/* Runner Cards */
+.sl-runner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 7px 10px;
+  border: 2px solid rgba(21, 25, 48, 0.2);
+  border-radius: 11px;
+  background: linear-gradient(180deg, #fffdf9 0%, #fbf3e0 100%);
+  font: 800 12.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sl-runner.is-mine {
+  border-color: var(--ink, #151930);
+  background: linear-gradient(90deg, #fff8c5 0%, #ffeaa0 100%);
+  box-shadow: 0 2px 0 var(--ink, #151930);
+}
+
+.sl-runner-left,
+.sl-runner-right {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-width: 0;
+}
+
+.sl-runner-right {
+  flex: none;
+}
+
+.sl-rank-badge {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 30px;
+  height: 24px;
+  padding: 0 6px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 7px;
+  background: #f1f5f9;
+  color: var(--ink, #151930);
+  font: 900 11px/1 var(--body, Nunito, system-ui, sans-serif);
+  font-variant-numeric: tabular-nums;
+  flex: none;
+}
+
+.sl-rank-badge.is-r1 { background: #fde047; }
+.sl-rank-badge.is-r2 { background: #e2e8f0; }
+.sl-rank-badge.is-r3 { background: #fed7aa; }
+
+.sl-handle {
+  font-weight: 900;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sl-pill {
+  padding: 1px 6px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  font: 900 8.5px/1.25 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sl-pill.is-you {
+  background: #2f9e95;
+  color: #fffaf0;
+  border-color: #134e4a;
+}
+
+.sl-time {
+  font-weight: 900;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.sl-medal {
+  display: inline-block;
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  font: 900 9.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+}
+
+.sl-medal.is-bronze { background: #f2ddc9; }
+.sl-medal.is-silver { background: #e8edf4; }
+.sl-medal.is-gold { background: #ffecb0; }
+.sl-medal.is-deity { background: linear-gradient(135deg, #ffd5b8 0%, #ffe9a8 100%); }
+.sl-medal.is-none {
+  background: transparent;
+  color: #94a3b8;
+  border-color: rgba(21, 25, 48, 0.2);
+}
+
+.sl-kit {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+
+.sl-power {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  border: 1.5px solid rgba(21, 25, 48, 0.35);
+  border-radius: 7px;
+  background: rgba(255, 255, 255, 0.8);
+}
+
+.sl-power svg {
+  width: 17px;
+  height: 17px;
+  display: block;
+}
+
+.sl-kit-empty {
+  color: #94a3b8;
+}
+
+.sl-your-rank {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+  padding: 8px 11px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff8d8 0%, #ffecad 100%);
+  box-shadow: 0 3px 0 var(--ink, #151930);
+  font: 800 12.5px/1.25 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sl-your-rank[hidden] {
+  display: none !important;
+}
+
+.sl-your-rank-label {
+  font: 900 10px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: #7b4a22;
+}
+
+.sl-btn {
+  padding: 5px 10px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 999px;
+  box-shadow: 0 2px 0 var(--ink, #151930);
+  font: 800 12px/1.15 var(--body, Nunito, system-ui, sans-serif);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.sl-btn-gold {
+  background: linear-gradient(180deg, #ffe57a, #f2b84b);
+  color: #321b04;
+}
+
+.sl-btn-secondary {
+  background: #fffaf0;
+  color: var(--ink, #151930);
+}
+
+/* Narrow screens: stack rail into a compact 3×2 grid above the peak card */
+@media (max-width: 720px) {
+  .sl-body {
+    grid-template-columns: 1fr;
+    grid-template-rows: auto minmax(0, 1fr);
+    gap: 8px;
+  }
+  .sl-sweep-card {
+    display: none;
+  }
+  .sl-rail {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 5px;
+    overflow: visible;
+  }
+  .sl-tab {
+    padding: 5px 7px;
+  }
+  .sl-tab-right {
+    display: none;
+  }
+  .sl-kit {
+    display: none;
+  }
+  .sl-handle-input {
+    width: 120px;
+  }
+}
+
+@media (max-height: 460px) {
+  .sprint-leaderboard-view {
+    gap: 6px;
+  }
+  .sl-head {
+    padding-bottom: 5px;
+  }
+  .sl-clock-icon {
+    width: 26px;
+    height: 26px;
+  }
+  .sl-title {
+    font-size: 17px;
+  }
+  .sl-tab {
+    padding: 4px 8px;
+  }
+  .sl-banner {
+    padding: 7px 11px;
+  }
+  .sl-runner {
+    padding: 5px 8px;
+  }
+}

@@ -3,6 +3,7 @@ import { trackForLevel } from '../audio/samples';
 import type { StoryDirector } from '../cinematics/director';
 import type { CinematicContext, CinematicDefinition } from '../cinematics/types';
 import type { CommunityCourseDetail } from '../community/types';
+import { getSprintLeaderboardService } from '../community/sprint-leaderboard-api';
 import type { Renderer } from '../render/renderer';
 import { drawing as gardenDrawing, leaflet as gardenLeaflet, snapshot as gardenSnapshot } from '../render/story/garden-set';
 import type { RunCallback } from '../render/title-antics';
@@ -35,7 +36,8 @@ import {
   type PromotionCeremony,
 } from '../ui/promotion-ceremony';
 import { RequisitionModal } from '../ui/requisition';
-import { performanceReview } from '../ui/run-records';
+import type { SprintLeaderboardSummaryState } from '../ui/run-summary';
+import { courseRevision, performanceReview } from '../ui/run-records';
 import type { SettingsStore } from '../ui/settings';
 import { loadSprintGhost } from '../ui/sprint-ghost';
 import { pickUnseenEquipmentHint } from '../ui/tutorial-state';
@@ -123,6 +125,7 @@ export interface ClimbSessionPause {
   captureSummaryPhoto: Pause['captureSummaryPhoto'];
   openSummary(): void;
   showSummary: Pause['showSummary'];
+  setSprintLeaderboardState?: (state: SprintLeaderboardSummaryState | null) => void;
 }
 
 export interface ClimbSessionStoryDirector {
@@ -252,6 +255,7 @@ export class ClimbSession {
   private lastEquippedSkin: GarySkinId;
   private releaseCeremonyOwner: (() => void) | null = null;
   private runtime: ClimbSessionRuntime | null = null;
+  private sprintSubmitSeq = 0;
 
   constructor(private readonly deps: ClimbSessionDeps) {
     this.levelId = deps.initialLevelId;
@@ -283,6 +287,7 @@ export class ClimbSession {
       taint: () => {
         this.recordEligible = false;
         this.careerEligible = false;
+        this.sim.tainted = true;
         onTaintEditor();
       },
       getTimeScale: () => this.debugTimeScale,
@@ -652,6 +657,7 @@ export class ClimbSession {
     const customModifiers: Modifiers = customLevelDef?.rules?.ironGary ? { ironGary: true } : {};
     const next = new Sim({
       ...(customLevelDef ? { level: customLevelDef } : { levelId: this.levelId }),
+      customLevel: Boolean(customLevelDef),
       startX: this.climbStart,
       seed: customLevelDef ? (activeCustomDoc?.seed ?? requestedSeed) : requestedSeed,
       modifiers: customLevelDef ? customModifiers : this.modifiers,
@@ -695,6 +701,8 @@ export class ClimbSession {
   /** Clear all climb-scoped modals, ceremonies, timers, and per-climb counters without spawning a Sim. */
   private clearSessionState(keepPreparedOpening = false): void {
     const rt = this.runtime;
+    this.sprintSubmitSeq += 1;
+    rt?.pause.setSprintLeaderboardState?.(null);
     this.climbCallback = undefined;
     this.firstClearPhotoId = undefined;
     if (!keepPreparedOpening) this.preparedOpening = null;
@@ -1151,6 +1159,7 @@ export class ClimbSession {
       editor.recordCommunityClear(this.sim, Boolean(getDebugTools()?.tainted));
       // Official Sprint medals must be persisted before Sprint prestige Citations read the records.
       rt.pause.recordClimb(this.recordEligible);
+      this.submitOfficialSprintIfEligible();
       let winUnlocked: CitationId[] = [];
       let winPayout: ClimbStarPayout | null = null;
       let winPromotions: PromotionEvent[] = [];
@@ -1227,6 +1236,61 @@ export class ClimbSession {
       }
       this.summitAt = this.sim.now;
     }
+  }
+
+  private submitOfficialSprintIfEligible(): void {
+    const rt = this.runtime;
+    if (!rt) return;
+    const sim = this.sim;
+    const ed = this.deps.editor;
+    const modifiers = sim.modifiers ?? {};
+    const isCustom = Boolean(
+      ed.customLevelDef ||
+      ed.activeCustomDoc ||
+      ed.activeCommunityCourse ||
+      ed.isPlaytesting ||
+      ed.editor,
+    );
+    const official =
+      this.recordEligible &&
+      this.freshEligible() &&
+      sim.mode === 'sprint' &&
+      sim.officialSprint &&
+      Boolean(modifiers.ironGary) &&
+      !modifiers.extraDumb &&
+      !modifiers.clumsyGod &&
+      !sim.tainted &&
+      !isCustom;
+    if (!official) return;
+
+    const seq = ++this.sprintSubmitSeq;
+    const runSim = sim;
+    const levelId = sim.level.id;
+    const revision = courseRevision(levelId);
+    const timeMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
+    const replay = sim.exportSprintReplay(revision);
+    rt.pause.setSprintLeaderboardState?.({ state: 'pending', levelId });
+    const service = getSprintLeaderboardService();
+    void service.submitRun({
+      levelId,
+      courseRevision: revision,
+      timeMs,
+      loadout: [...sim.loadout],
+      replay,
+    }).then(
+      (result) => {
+        if (seq !== this.sprintSubmitSeq || this.sim !== runSim) return;
+        rt.pause.setSprintLeaderboardState?.({ state: 'success', levelId, result });
+      },
+      (err) => {
+        if (seq !== this.sprintSubmitSeq || this.sim !== runSim) return;
+        rt.pause.setSprintLeaderboardState?.({
+          state: 'error',
+          levelId,
+          error: err instanceof Error ? err.message : 'Could not file leaderboard time.',
+        });
+      },
+    );
   }
 
   stepOneTick(): void {

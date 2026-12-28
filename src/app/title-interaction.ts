@@ -464,7 +464,7 @@ export class TitleController {
     const renderer = getRenderer();
     if (renderer.isContextLost) return;
     const view = this.pauseMenu?.dataset.view;
-    const covered = view === 'levels' || view === 'challenges' || view === 'settings' || view === 'community';
+    const covered = view === 'levels' || view === 'challenges' || view === 'settings' || view === 'community' || view === 'leaderboard';
     if (covered && Number.isFinite(this.titleFrame)) {
       // Keep the frozen title frame behind dimmed modals (redrawing once on resize) without burning 30 fps.
       return;

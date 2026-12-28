@@ -68,3 +68,21 @@ CREATE TABLE IF NOT EXISTS course_reports (
 );
 
 CREATE INDEX IF NOT EXISTS idx_reports_course ON course_reports (course_id);
+
+-- Official Sunset Sprint leaderboards: one PB row per (mountain, course revision, actor).
+CREATE TABLE IF NOT EXISTS sprint_records (
+  level_id TEXT NOT NULL,
+  course_revision INTEGER NOT NULL,
+  actor_id TEXT NOT NULL,
+  handle TEXT NOT NULL,
+  best_time_ms INTEGER NOT NULL,
+  loadout_json TEXT NOT NULL,
+  medal TEXT,
+  verified INTEGER NOT NULL DEFAULT 0,
+  replay_json TEXT,
+  achieved_at INTEGER NOT NULL,
+  PRIMARY KEY (level_id, course_revision, actor_id)
+);
+
+CREATE INDEX IF NOT EXISTS idx_sprint_records_leaderboard
+  ON sprint_records (level_id, course_revision, best_time_ms ASC);

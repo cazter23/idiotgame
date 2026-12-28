@@ -909,6 +909,9 @@ export const STORM = {
   rodHypedMs: 2600,
 };
 
+/** Maximum player power inputs stored in an Official Sunset Sprint replay payload. */
+export const SPRINT_REPLAY_MAX_INPUTS = 4000;
+
 export const ENERGY = {
   /** Size of the Faith bar. [20, 300] */
   max: 100,

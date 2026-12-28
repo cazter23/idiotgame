@@ -7,8 +7,9 @@ import type { SizzleRun } from './sizzle';
 import type { SunnyRun } from './sunny';
 import type { WinterRun } from './winter';
 import Matter from 'matter-js';
-import { AUDACITY, BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SUMMIT, SYNERGY, TICK_MS } from './config';
+import { AUDACITY, BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, SYNERGY, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
+import type { SprintReplayAction, SprintReplayInput, SprintReplayPayload } from './sprint-replay';
 import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
 import {
@@ -299,6 +300,8 @@ export interface SimOptions {
   levelId?: string;
   /** Custom level definition (useful for tests or procedural climbs). */
   level?: LevelDef;
+  /** True when `level` is an editor/community custom course (never records Official Sprint replays). */
+  customLevel?: boolean;
   /** Power loadout for this climb (defaults to the level's defaultLoadout, then DEFAULT_LOADOUT). */
   loadout?: readonly PowerKind[];
   /** Pool of unlocked powers permitted at mid-climb Requisition Desks (defaults to ALL_POWERS). */
@@ -423,6 +426,20 @@ export class Sim implements Ctx {
   private summitLastBoopAt = -1e9;
   /** True once Gary has dropped below the boop band so a single apex cannot double-boop. */
   private summitReadyForReboop = true;
+  /** True once debug tools or cheats taint the run (blocks Official replay export). */
+  tainted = false;
+  /** Number of completed simulation ticks since this Sim started. */
+  private ticksRun = 0;
+  /** Tick index at which Gary reached the summit, or null until won. */
+  private sprintWinTick: number | null = null;
+  /** Player inputs captured during an Official Sprint run for deterministic replay submission. */
+  private readonly sprintReplayInputs: SprintReplayInput[] = [];
+  /** Initial power kit stored in replay payloads. */
+  private readonly initialLoadout: readonly PowerKind[];
+  /** True while this Sim qualifies to capture an Official Sprint replay. */
+  private readonly replayCapture: boolean;
+  /** Set when a mid-run Requisition Desk swap makes the input-only replay incomplete. */
+  private sprintReplayUnavailable = false;
   /** Hazards transformed into sparkling golden pinballs by a summit Sun Bonk. */
   private goldenPinballIds = new Set<number>();
   /** Cached terrain height at summitX on win, for boop height and guardrail ceiling checks. */
@@ -461,6 +478,7 @@ export class Sim implements Ctx {
       this.modifiers = { ...this.modifiers, ironGary: true };
     }
     this.sprintSplits = this.mode === 'sprint' ? resolveSprintSplits(this.level) : [];
+    this.replayCapture = this.officialSprint && !opts.customLevel;
     const seed = opts.seed ?? (this.mode === 'sprint' ? this.level.sprint?.seed ?? 1337 : Math.floor(Math.random() * 2 ** 32));
     this.seed = seed;
     this.random = mulberry32(seed);
@@ -488,6 +506,7 @@ export class Sim implements Ctx {
 
     this.powers = new GodPowers(this.world, this, this.terrain, {
       onUse: (kind) => this.onPowerUsed(kind),
+      onReplayInput: (input) => this.recordSprintReplayInput(input),
       onGust: (x, y, dx, dy, s) => {
         resolveGust(this.synCtx, this.now, x, y, dx, dy, s);
         for (const director of this.directors) director.gust(x, y, dx, dy, s);
@@ -504,6 +523,8 @@ export class Sim implements Ctx {
       onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
     }, requestedLoadout);
+    this.powers.captureReplay = this.replayCapture;
+    this.initialLoadout = [...this.powers.loadout];
     if (this.level.rules?.faithMaxScale !== undefined && this.level.rules.faithMaxScale !== 1) {
       const cap = ENERGY.max * this.level.rules.faithMaxScale;
       if (cap < ENERGY.max) {
@@ -588,7 +609,9 @@ export class Sim implements Ctx {
     for (const kind of normalized) {
       if (kind !== 'gust' && !allowed.has(kind)) return false;
     }
+    const changed = normalized.join('|') !== this.powers.loadout.join('|');
     this.powers.setLoadout(normalized);
+    if (changed && this.replayCapture) this.sprintReplayUnavailable = true;
     if (this.gary.alive) {
       this.gary.say(this.gary.line(LINES.requisition), 1400, 'thanks');
     }
@@ -616,6 +639,39 @@ export class Sim implements Ctx {
     if (this.wonAt !== null) return this.wonAt;
     if (this.deadAt !== null) return this.deadAt;
     return this.now;
+  }
+
+  /**
+   * Export this finished Official Sunset Sprint run as a compact deterministic replay payload.
+   * Returns null unless the run is an untainted Official Sprint win with <= 4000 inputs.
+   */
+  exportSprintReplay(courseRev: number): SprintReplayPayload | null {
+    if (!this.replayCapture || !this.officialSprint || this.tainted) return null;
+    if (this.debug.invincible || this.debug.infiniteFaith || this.debug.ignoreLures) return null;
+    if (this.sprintReplayUnavailable) return null;
+    if (this.sprintReplayInputs.length > SPRINT_REPLAY_MAX_INPUTS) return null;
+    if (!this.won || this.wonAt === null || this.deaths > 0) return null;
+    return {
+      version: 1,
+      levelId: this.level.id,
+      courseRevision: courseRev,
+      seed: this.seed,
+      loadout: [...this.initialLoadout],
+      totalTicks: this.sprintWinTick ?? this.ticksRun,
+      timeMs: Math.round(this.wonAt),
+      inputs: this.sprintReplayInputs.map((input) => ({ ...input })),
+    };
+  }
+
+  private recordSprintReplayInput(input: SprintReplayAction): void {
+    if (!this.replayCapture || this.won) return;
+    if (this.sprintReplayInputs.length > SPRINT_REPLAY_MAX_INPUTS) return;
+    this.sprintReplayInputs.push({ ...input, tick: this.ticksRun } as SprintReplayInput);
+  }
+
+  private resetSprintReplay(): void {
+    this.sprintReplayInputs.length = 0;
+    this.sprintWinTick = null;
   }
 
   /** Devotion Streak tier capped at Divine Flow (3). */
@@ -696,6 +752,7 @@ export class Sim implements Ctx {
 
   /** Move Gary cleanly onto the terrain (or a chosen y), reviving him if dead and resyncing hazard pass flags. */
   teleportGary(x: number, y?: number): void {
+    this.tainted = true;
     const surface = this.terrain.surface;
     let minX = Infinity;
     let maxX = -Infinity;
@@ -733,11 +790,13 @@ export class Sim implements Ctx {
 
   /** Build a miracle/shrine immediately (for testing checkpoint & shrine flows). */
   debugTriggerMiracle(helper?: PowerKind, clutch = false): void {
+    this.tainted = true;
     this.buildShrine(this.now, helper ?? this.loadout[0] ?? 'gust', clutch);
   }
 
   /** Spawn a rolling boulder uphill of Gary, grounded on the terrain at roll speed. */
   debugSpawnBoulder(offsetX = 240): RollingBoulder {
+    this.tainted = true;
     const x = this.gary.x + offsetX;
     const radius = Math.round((BOULDERS.minRadius + BOULDERS.maxRadius) / 2);
     const y = this.terrain.heightAt(x) - radius;
@@ -749,6 +808,7 @@ export class Sim implements Ctx {
 
   /** Electrify the nearest non-sinking pillar, or raise & electrify one 110 px ahead of Gary. */
   debugElectrifyNearestPillar(): boolean {
+    this.tainted = true;
     const g = this.gary;
     let nearest: Pillar | undefined;
     let best = Infinity;
@@ -780,6 +840,7 @@ export class Sim implements Ctx {
 
   /** Safely jump `sim.now` (for testing Sprint medals & sunset lighting) without leaving stale future timestamps. */
   debugSetClock(ms: number): void {
+    this.tainted = true;
     const next = Math.max(0, ms);
     this.now = next;
     this.gary.resyncClock(next);
@@ -796,12 +857,14 @@ export class Sim implements Ctx {
 
   /** Instantly reach the summit and trigger the win celebration/medals path. */
   debugForceWin(): void {
+    this.tainted = true;
     this.teleportGary(this.level.summitX + 20);
     if (!this.won) this.win(this.now);
   }
 
   /** Kill Gary with a chosen death kind even while Invincible is enabled (for ragdoll/grave/tip testing). */
   debugKill(kind: DeathKind): void {
+    this.tainted = true;
     const pools: Record<DeathKind, readonly string[]> = {
       drowned: CAUSES.drowned,
       mauled: CAUSES.mauled,
@@ -853,6 +916,7 @@ export class Sim implements Ctx {
   /** Advance the game by one fixed 60 Hz tick. */
   tick() {
     this.now += TICK_MS;
+    this.ticksRun += 1;
     const now = this.now;
     const g = this.gary;
 
@@ -919,6 +983,7 @@ export class Sim implements Ctx {
     if (this.respawnAt !== null && now >= this.respawnAt) {
       if (this.mode === 'sprint' && this.modifiers.ironGary) {
         this.respawnAt = null;
+        this.resetSprintReplay();
         this.events.push({ type: 'sprintReset' });
       } else {
         this.respawn(now);
@@ -1569,7 +1634,10 @@ export class Sim implements Ctx {
   private win(now: number) {
     this.won = true;
     this.wonAt = now;
-    if (this.mode === 'sprint') this.finishSprint(now);
+    if (this.mode === 'sprint') {
+      this.sprintWinTick = this.ticksRun;
+      this.finishSprint(now);
+    }
     this.summitGroundY = this.terrain.heightAt(this.level.summitX);
     // Clear any lingering pre-win hazard/peril state so danger lines and panic poses vanish cleanly on summit.
     this.gary.target = null;

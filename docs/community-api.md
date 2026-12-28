@@ -157,11 +157,112 @@ Returns `204 No Content`.
 
 ---
 
+## 2b. Official Sunset Sprint Leaderboard Endpoints
+
+These endpoints back `HttpSprintLeaderboardService` (`src/community/sprint-leaderboard-http.ts`).
+Requests use the same `X-KGA-Device` and optional `Authorization: Bearer <token>` headers described above.
+Until an API URL is configured, the game automatically uses `LocalSprintLeaderboardService` (`kga:sprint:leaderboard:v1` in `localStorage`) with Heaven HR medal benchmark rows derived from each mountain's Sprint targets.
+
+### `GET /sprints/:levelId/leaderboard`
+Query params:
+- `rev`: course revision (matches `courseRevision(levelId)` on the client)
+- `limit`: `1..100` (default `25`)
+
+Response `200`:
+```json
+{
+  "levelId": "tutorial",
+  "courseRevision": 2,
+  "mode": "remote",
+  "entries": [
+    {
+      "rank": 1,
+      "handle": "Heaven HR · Deity",
+      "actorId": "heaven-hr:deity",
+      "timeMs": 18000,
+      "loadout": [],
+      "medal": "deity",
+      "achievedAt": 0,
+      "isBenchmark": true,
+      "isMine": false,
+      "verified": true
+    },
+    {
+      "rank": 4,
+      "handle": "GustGuru",
+      "actorId": "usr_123",
+      "timeMs": 41250,
+      "loadout": ["gust", "earth", "boulder"],
+      "medal": "silver",
+      "achievedAt": 1798305000000,
+      "isMine": true,
+      "verified": true
+    }
+  ],
+  "myEntry": {
+    "rank": 4,
+    "handle": "GustGuru",
+    "actorId": "usr_123",
+    "timeMs": 41250,
+    "loadout": ["gust", "earth", "boulder"],
+    "medal": "silver",
+    "achievedAt": 1798305000000,
+    "isMine": true,
+    "verified": true
+  },
+  "totalEntries": 15
+}
+```
+`myEntry` is the caller's ranked Official Sprint PB (even if outside the requested `limit`), or `null` when they have not set a time.
+
+### `POST /sprints/:levelId/submit`
+Submits an Official Sprint finish. Body:
+```json
+{
+  "courseRevision": 2,
+  "timeMs": 41250,
+  "loadout": ["gust", "earth", "boulder"],
+  "handle": "GustGuru",
+  "replay": {
+    "version": 1,
+    "levelId": "tutorial",
+    "courseRevision": 2,
+    "seed": 1001,
+    "loadout": ["gust", "earth", "boulder"],
+    "totalTicks": 2475,
+    "timeMs": 41250,
+    "inputs": [
+      { "tick": 42, "kind": "gust", "x": 180.4, "y": 2900.2, "dx": 162.1, "dy": -48.3 },
+      { "tick": 1380, "kind": "earth", "x": 3520.1, "y": 2710.5 }
+    ]
+  }
+}
+```
+- `replay` is optional for backwards-compatible callers, but Official verified boards should require it. Input coordinates/deltas are rounded to 1 decimal place and capped at 4000 inputs; `version` is `1`.
+- Server-side verification uses the pure headless `verifySprintReplay(payload)` from `src/sim/sprint-replay.ts` (zero DOM/Three.js imports, safe inside a Cloudflare Worker): it validates `levelId`, canonical `seed`, `loadout`, replays the inputs on their exact 60 Hz ticks, and confirms Gary reaches `won` with zero deaths at a finish time within 50 ms of `timeMs`.
+- Reject replays that fail verification with HTTP `400` / `422` and store only verified best times (one row per `(level_id, course_revision, actor_id)` in `sprint_records`).
+
+Response `200`:
+```json
+{
+  "accepted": true,
+  "newPersonalBest": true,
+  "rank": 4,
+  "totalEntries": 15,
+  "previousBestMs": 43800,
+  "mode": "remote"
+}
+```
+
+---
+
 ## 3. Server Validation & Anti-Abuse Checklist
 
 - Reject `code` unless it starts with `KGA1_` or `KGA2_` and `code.length <= 32768`.
 - Enforce `title.length` in `2..42`, `author.length` in `2..24`, `description.length <= 140`, `itemCount <= 75`, `creatorClearMs > 0`.
-- Rate-limit `POST /levels` (e.g. 5/hour per user/IP) and `attempt`/`clear`/`like`/`report` using Cloudflare Rate Limiting or KV.
+- Validate Sprint submissions: positive integer `courseRevision`, positive `timeMs`, a valid 3-power `loadout`, `handle` length `2..24`, and optional replay fields (`version === 1`, `inputs.length <= 4000`, monotonic ticks, finite 1-decimal coordinates).
+- Rate-limit `POST /levels` (e.g. 5/hour per user/IP) and `attempt`/`clear`/`like`/`report`/Sprint `submit` using Cloudflare Rate Limiting or KV.
 - Auto-hide courses (`hidden = 1`) once distinct reporters reach a threshold (e.g. 3–5) until you review them.
 - Optional **Phase 2 anti-cheat**: send the creator's input log on `POST /levels` and re-simulate it headless in a Cloudflare Worker using `src/sim/` (zero DOM/Three.js dependencies!) to prove the course is legitimately clearable.
+- For Official Sunset Sprint, always run `verifySprintReplay(payload)` inside the Worker before writing `sprint_records`, and never trust client-supplied `rank`, `medal`, or `verified` fields.
 - See `docs/cloudflare-d1-schema.sql` for the ready-to-apply D1 migration schema.
