@@ -1,0 +1,125 @@
+.title-view .title-leaderboard-btn {
+  background: linear-gradient(180deg, #fff3c8 0%, #ffdf85 100%);
+}
+.title-view .title-community-btn {
+  background: linear-gradient(180deg, #e3f7f4 0%, #b9eae3 100%);
+}
+.title-view .title-architect-btn {
+  background: linear-gradient(180deg, #f3f7ff 0%, #d8e5f9 100%);
+}
+
+/* ---------------------------------------------------------------- Title Wardrobe CTA & Summary Unlocks */
+
+.wardrobe-entry-progress {
+  background: #ffda62;
+  border: 2px solid var(--ink);
+  border-radius: 1em;
+  padding: .2em .4em;
+  font: 900 .6em/1 var(--body);
+  white-space: nowrap;
+}
+.title-wardrobe-btn { position: relative; }
+.title-wardrobe-btn .wardrobe-new-dot { position: absolute; top: 0; right: 0; }
+.title-count-pill {
+  position: absolute;
+  top: -8px;
+  right: -6px;
+  z-index: 2;
+  padding: 2px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  font: 900 9.5px/1.1 var(--body);
+  letter-spacing: 0.03em;
+  text-transform: uppercase;
+  white-space: nowrap;
+  box-shadow: 0 1.5px 0 var(--ink);
+  pointer-events: none;
+}
+.title-career-label .title-count-pill {
+  position: static;
+  display: inline-block;
+  margin-left: 5px;
+  padding: 1px 6px;
+  border-width: 1.5px;
+  box-shadow: none;
+  vertical-align: middle;
+}
+.title-count-pill.is-new {
+  background: #ff6b4a;
+  color: #fff;
+}
+.title-count-pill.is-shop {
+  background: #d8f5d0;
+  color: #1f5f2e;
+}
+.wardrobe-new-dot {
+  display: inline-block;
+  width: 10px;
+  height: 10px;
+  flex: none;
+  border: 2px solid var(--ink);
+  border-radius: 50%;
+  background: var(--gold);
+  box-shadow: 0 0 0 2px #fff5c4;
+  animation: wardrobe-dot-pulse 1.2s ease-in-out infinite alternate;
+}
+@keyframes wardrobe-dot-pulse { to { scale: 1.3; box-shadow: 0 0 0 4px #ffc53255; } }
+
+/* ---------------------------------------------------------------- Title Career ID Badge & Summary Promotion */
+
+.title-view .title-rank-badge {
+  grid-column: 1 / -1;
+  justify-content: start;
+  text-align: left;
+  border-radius: .7em;
+  padding: .4em .6em;
+  gap: .55em;
+  background: linear-gradient(105deg, #d0f3f1, #effcf8);
+}
+.title-view .title-rank-badge svg { width: 2em; transform: rotate(-10deg); }
+.title-career-copy { display: grid; gap: .1em; }
+.title-career-label { line-height: 1; }
+.title-rank-heading { font: 900 .57em/1.2 var(--body); color: #175574; letter-spacing: .025em; }
+.title-rank-sub { font: 800 .55em/1.2 var(--body); }
+.title-rank-badge::after {
+  content: '';
+  width: .38em;
+  height: .38em;
+  border: solid currentColor;
+  border-width: .14em .14em 0 0;
+  transform: rotate(45deg);
+  margin-left: auto;
+}
+
+.title-view .case-ticket {
+  position:fixed; top:3dvh; left:59%; transform:translateX(-50%) rotate(-2deg);
+  pointer-events:auto; cursor:pointer; padding:.49em .85em;
+  font:clamp(13px,min(1.49vw,2.6dvh),24px)/1.1 var(--display);
+  background:linear-gradient(#fff7ca,#ffd477); color:var(--ink); border:2px solid; border-radius:.52em;
+  box-shadow:0 3px var(--ink),inset 0 0 0 2px #ffefb3;
+}
+.title-view .case-ticket:hover { background:#fff6d8 }
+.desk-tray {
+  position:fixed; bottom:5dvh; height:max(44px,17dvh);
+  left:47.6vw; width:51.6vw; display:grid; grid-template-columns:repeat(6,1fr);
+  pointer-events:none;
+}
+.desk-toy {
+  pointer-events:auto; touch-action:manipulation; background:none; border:none;
+  cursor:pointer; border-radius:22%; min-width:0; grid-row:1;
+}
+.desk-toy:is(:hover,:focus-visible) {
+  background:radial-gradient(ellipse at 50% 95%,#fff9b360,transparent 70%);
+  box-shadow:0 3px #ffae17;
+}
+.desk-toy:focus-visible {outline:3px solid var(--ink);outline-offset:-2px}
+.desk-caption:not(:empty) {
+  position:fixed; top:14dvh; left:70%; transform:translateX(-50%) rotate(1deg);
+  color:var(--ink); background:#fff7d8; border:2px solid; border-radius:.7em;
+  box-shadow:0 3px var(--ink); padding:.48em .96em; white-space:nowrap;
+  font:clamp(14px,3dvh,28px)/1.12 var(--display);
+}
+.is-arriving .title-trail { animation: desk-clearance 3s step-end }
+@keyframes desk-clearance { from {opacity:0} to {opacity:1} }
+.pause-menu.is-arriving[data-view=title] .title-view .pause-action { animation:none }
+.title-wardrobe-btn .is-new { background:#9c2d20; border-radius:.38em; rotate:-3deg }

@@ -1,5 +1,6 @@
 import { after, test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { registerHooks } from 'node:module';
 import { challengeIcon, mountainPoster } from '../src/ui/art';
 import { challenges } from '../src/ui/challenges';
@@ -1456,4 +1457,24 @@ test('LevelLoadingOverlay allows focused Back Enter/Space mid-load and still dep
   } finally {
     dom.restore();
   }
+});
+
+test('split pause stylesheets keep responsive summary breakpoints after taller breakpoints', () => {
+  const pauseTs = readFileSync(new URL('../src/ui/pause.ts', import.meta.url), 'utf8');
+  const cssImports = [...pauseTs.matchAll(/import\s+'(\.\/pause[^']*\.css)'/g)].map((m) => m[1]);
+  assert.deepEqual(cssImports, [
+    './pause.css',
+    './pause/title.css',
+    './pause/pause-menu.css',
+    './pause/summary.css',
+    './pause/responsive.css',
+  ]);
+  const combined = cssImports
+    .map((rel) => readFileSync(new URL(`../src/ui/${rel.slice(2)}`, import.meta.url), 'utf8'))
+    .join('\n');
+  const at650 = combined.indexOf('@media (max-height: 650px)');
+  const at560 = combined.indexOf('@media (max-height: 560px), (max-width: 760px)');
+  assert.ok(at650 >= 0 && at560 > at650, 'max-height: 560px summary rules must load after max-height: 650px');
+  const responsiveCss = readFileSync(new URL('../src/ui/pause/responsive.css', import.meta.url), 'utf8');
+  assert.match(responsiveCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*#game \*/);
 });

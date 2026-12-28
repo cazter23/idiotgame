@@ -1,4 +1,4 @@
-import type { AudacityRun, AudacityBeatKind } from './audacity';
+import type { AudacityRun } from './audacity';
 import { audacity } from './levels/mt-audacity';
 import type { BlunderRun } from './blunder';
 import type { MirageRun } from './mirage';
@@ -8,7 +8,7 @@ import type { SunnyRun } from './sunny';
 import type { WinterRun } from './winter';
 import Matter from 'matter-js';
 import { campaignForLevel, getCampaign, type SummitTargetKind } from './campaigns';
-import { AUDACITY, BOULDERS, CHALLENGE, ENERGY, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, SYNERGY, TICK_MS } from './config';
+import { AUDACITY, CHALLENGE, ENERGY, GARY, POWDER, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, TICK_MS } from './config';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import {
   instantiateWorldRules,
@@ -18,31 +18,20 @@ import {
 } from './world-rules';
 import type { SprintReplayAction, SprintReplayInput, SprintReplayPayload } from './sprint-replay';
 import { Terrain } from './terrain';
-import { Gary, type DeathKind, type SpeechCue } from './gary';
+import { Gary, type DeathKind } from './gary';
 import {
   HAZARD_TYPES,
-  BoulderZone,
-  CosmicRubberStamp,
-  CrumbleBridge,
-  HotSpringGeyser,
-  MovingPlatform,
-  NervousSunFlare,
-  PneumaticSoulTube,
   RollingBoulder,
-  RotatingSlab,
   StarlightDome,
-  VolcanicBlowhole,
   skyRock,
   type Ctx,
   type Hazard,
-  type HazardKind,
   type LostItem,
   type RagdollLaunch,
   type Spawner,
 } from './hazards';
-import { getTriggerPadTargets } from './custom-level';
 import { hasBonusModifier } from './modifiers';
-import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, resolveAllowedLoadout, type Pillar, type PowerKind } from './powers';
+import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, resolveAllowedLoadout, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
 import {
@@ -58,303 +47,71 @@ import {
   type PerilState,
   type SynergyContext,
   type SynergyCooldowns,
-  type SynergyKind,
 } from './synergies';
+import type {
+  GhostSample,
+  Grave,
+  Modifiers,
+  Shrine,
+  SimDebugFlags,
+  SimEvent,
+  SimOptions,
+  SunBoopStyle,
+  SummitGagKind,
+  SummitPerformance,
+  WindState,
+} from './sim-events';
+import {
+  debugElectrifyNearestPillar,
+  debugForceWin,
+  debugKill,
+  debugSetClock,
+  debugSpawnBoulder,
+  debugTeleportGary,
+  debugTriggerMiracle,
+  type DebugState,
+} from './sim-debug';
+import {
+  activateTriggerTarget,
+  stepCustomCheckpoints,
+  stepQuipTriggers,
+  stepTriggerPads,
+} from './sim-triggers';
+import {
+  observeSummitFlight,
+  onSummitGag,
+  onSummitPowerTouch,
+  stepSummitClimax,
+  type SummitState,
+} from './sim-summit';
 
-export interface Modifiers {
-  ironGary?: boolean;
-  extraDumb?: boolean;
-  clumsyGod?: boolean;
-  turboGary?: boolean;
-  tightFaith?: boolean;
-  lowGravity?: boolean;
-}
+export type {
+  Modifiers,
+  SimDebugFlags,
+  Shrine,
+  Grave,
+  GhostSample,
+  SunBoopStyle,
+  SummitGagKind,
+  SummitContactPower,
+  SummitPerformance,
+  ResortBeatKind,
+  SimEvent,
+  WindState,
+  SimOptions,
+} from './sim-events';
 
 export { countActiveModifiers } from './modifiers';
 
-export interface SimDebugFlags {
-  /** Gary cannot die (still bounces/reacts so hazards & terrain can be inspected). */
-  invincible: boolean;
-  /** Faith never decreases when casting powers (still clamps to ENERGY.max). */
-  infiniteFaith: boolean;
-  /** Gary ignores hazard lures and keeps walking uphill uninterrupted. */
-  ignoreLures: boolean;
-}
-
-export interface Shrine {
-  x: number;
-  y: number;
-  /** Who he built it to (his name for whatever saved him). */
-  to: string;
-  /** Which power actually saved him. */
-  power: PowerKind;
-  /** Devotion tier when this shrine was planted (2+ gilds the shrine). */
-  tier?: 0 | 1 | 2 | 3;
-}
-
-export interface Grave {
-  x: number;
-  y: number;
-  kind: DeathKind;
-}
-
 export type { SpeechCue } from './gary';
 export type { GameMode } from './level';
-
-/** Compact ghost breadcrumb: [elapsedMs, x, y] rounded to integers. */
-export type GhostSample = readonly [number, number, number];
-
 export type { SynergyKind } from './synergies';
-
-/** How Gary touched the sun during the summit climax. */
-export type SunBoopStyle = 'highFive' | 'cosmicDunk' | 'sunBonk' | 'superBoop';
-export type SummitGagKind = 'moonBounce' | 'sunLasso' | 'podiumLaunch' | 'goldenPinball';
-export type SummitContactPower = Extract<PowerKind, 'gust' | 'earth' | 'nimbus' | 'tether'>;
-export interface SummitPerformance {
-  autoJumpAt: number | null;
-  nearMissAt: number | null;
-  airAt: number | null;
-  landedAt: number | null;
-  landedFrom: number | null;
-  touchAt: number;
-  power: SummitContactPower | null;
-  powerAt: number;
-  direction: number;
-  boopPower: SummitContactPower | null;
-  bonkAt: number;
-  bonkX: number;
-}
-
-export type ResortBeatKind =
-  | 'sledMount'
-  | 'ravineLaunch'
-  | 'hutSmash'
-  | 'ballCrack'
-  | 'floeBreak'
-  | 'submerge'
-  | 'chairMount'
-  | 'chairSnap'
-  | 'chairSave'
-  | 'flipLaunch'
-  | 'flipStomp'
-  | 'flipFlub'
-  | 'avalancheStart'
-  | 'bridgeLaunch'
-  | 'riverBreak'
-  | 'finishGate';
-
-/** Things that happened this tick, for the renderer, HUD and audio. */
-export type SimEvent =
-  | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
-  | { type: 'respawn'; x: number; y: number }
-  | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind; inStride?: boolean; tier?: 1 | 2 | 3 }
-  | { type: 'trialLaunch'; kind: 'snow' | 'steam' | 'nimbus' | 'jump'; x: number; y: number }
-  | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number }
-  | { type: 'pillar'; x: number; y: number }
-  | { type: 'boulderLanded'; x: number; y: number; god: boolean }
-  | { type: 'message'; text: string; ms: number }
-  | { type: 'denied' }
-  | { type: 'win'; seconds: number }
-  /** Gary booped (or a flung rock bonked) the giant sun during the summit climax. */
-  | { type: 'sunBoop'; style: SunBoopStyle; x: number; y: number; count?: number; power?: PowerKind }
-  | { type: 'summitGag'; kind: SummitGagKind; x: number; y: number }
-  /** A ragdoll part hit something hard. `speed` is the closing speed in px/step. */
-  | { type: 'thud'; x: number; y: number; speed: number; head: boolean }
-  /** A lightning bolt from a storm cloud hit (x, y): Gary, or something taller next to him. */
-  | { type: 'lightning'; x: number; y: number; hitGary: boolean }
-  /** The corpse vanishes in a puff when Gary respawns. */
-  | { type: 'poof'; x: number; y: number }
-  /** A natural rolling boulder just dropped out of an uphill rock chute. */
-  | { type: 'boulderSpawn'; x: number; y: number; r: number }
-  /** A boulder broke up: smashed by one from the sky, or crumbled after lying around. */
-  | { type: 'boulderSmash'; x: number; y: number; r: number }
-  /** A mountain goat headbutted Gary or bonked itself dizzy on a pillar/boulder. */
-  | { type: 'goatHit'; x: number; y: number; kind: 'butt' | 'bonk' }
-  /** A beehive burst into an angry swarm or the swarm was scattered by wind. */
-  | { type: 'beeSwarm'; x: number; y: number; kind: 'burst' | 'scatter' }
-  /** A hanging beehive was knocked down early by a boulder. */
-  | { type: 'hiveKnock'; x: number; y: number }
-  /** A hazard changed state in a way that triggers a one-shot audio/visual cue. */
-  | { type: 'hazardCue'; kind: 'bearSpook' | 'goatWindup' | 'goatDaze' | 'stormScatter'; x: number; y: number }
-  /** A player power directly countered a hazard (used for truthful tutorial feedback & analytics). */
-  | {
-      type: 'hazardCounter';
-      hazard: HazardKind;
-      hazardId: number;
-      power: PowerKind;
-      outcome: 'block' | 'ricochet' | 'smash' | 'bullseye' | 'spook' | 'scatter' | 'rod';
-      x: number;
-      y: number;
-    }
-  /** A god power entered a lifecycle phase (sky rock summon windup, pillar sinking). */
-  | { type: 'powerCue'; kind: 'boulderSummon' | 'pillarSink'; x: number; y: number }
-  /** Gary transitioned state or triggered a physical cue (notice, obsess, dazed, hop, souvenir pop). */
-  | {
-      type: 'garyCue';
-      kind: 'notice' | 'obsess' | 'dazed' | 'hop' | 'souvenir';
-      x: number;
-      y: number;
-      hazard?: HazardKind;
-      fast?: boolean;
-    }
-  /** Gary spoke a speech-bubble line with a stable semantic cue so audio never parses text strings. */
-  | { type: 'garySpeak'; text: string; ms: number; cue: SpeechCue; x: number; y: number }
-  /** Periodic alpine crosswind transitioned into a full gust. */
-  | { type: 'windGust'; dir: -1 | 1 }
-  /** Gary caught a fast fall with an upward gust and landed softly (both modes). */
-  | { type: 'featherLanding'; x: number; y: number }
-  /** Sunset Sprint tailwind gust boosted Gary forward and added Zeal. */
-  | { type: 'tailwind'; x: number; y: number }
-  /** Sunset Sprint Zeal crossed upward past a milestone tier. */
-  | { type: 'zealTier'; tier: 1 | 2; x: number; y: number }
-  /** Official Sunset Sprint death beat finished: the run should restart cleanly at 0:00.00. */
-  | { type: 'sprintReset' }
-  /** Gary crossed a Sunset Sprint split gate for the first time this attempt. */
-  | { type: 'sprintSplit'; index: number; label: string; elapsedMs: number; segmentMs: number }
-  /** A creative cross-power or hazard-on-hazard combo paid out bonus Faith. */
-  | { type: 'synergy'; kind: SynergyKind; x: number; y: number; refund: number }
-  /** A last-second rescue paid bonus Faith, Hyped speed, and (in Sprint) Zeal. */
-  | { type: 'clutchSave'; x: number; y: number; refund: number }
-  /** A deathless miracle extended the Devotion Streak to a new tier. */
-  | { type: 'devotion'; streak: number; tier: 1 | 2 | 3; x: number; y: number }
-  /** A death reset the Devotion Streak. */
-  | { type: 'devotionLost'; previousStreak: number }
-  /** A shallow forward gust started or chained an Ice Surf glide. */
-  | { type: 'iceSurf'; x: number; y: number }
-  /** A counter-gust or safe Earth pillar backstop cleanly ended an Ice Surf. */
-  | { type: 'surfBrake'; x: number; y: number }
-  /** A Nimbus Cloud cushion was conjured at (x, y). */
-  | { type: 'nimbusSpawn'; x: number; y: number }
-  /** Gary, a rock, a snowball, or a creature bounced on a Nimbus Cloud. */
-  | { type: 'nimbusBounce'; x: number; y: number; kind: 'gary' | 'boulder' | 'snowball' | 'creature'; electrified?: boolean }
-  /** A forward gust shortly after a Nimbus bounce triggered an Alley-Oop surge. */
-  | { type: 'alleyOop'; x: number; y: number }
-  /** A Growing Snowball broke into snow dust. */
-  | { type: 'snowballSmash'; x: number; y: number; r: number }
-  /** A small non-lethal snowball playfully bonked Gary. */
-  | { type: 'snowballBonk'; x: number; y: number }
-  /** A Hot-Spring Geyser entered its bubbling rumble telegraph. */
-  | { type: 'geyserRumble'; x: number; y: number }
-  /** A Hot-Spring Geyser erupted skyward. */
-  | { type: 'geyserErupt'; x: number; y: number }
-  /** A Halo Tether anchor was cast at (x, y). */
-  | { type: 'tetherSpawn'; x: number; y: number }
-  /** A Halo Tether latched onto Gary or a moveable hazard. */
-  | { type: 'tetherLatch'; x: number; y: number; kind: 'gary' | 'hazard' }
-  /** A latched Halo Tether released cleanly. */
-  | { type: 'tetherRelease'; x: number; y: number }
-  /** A forward Gust slingshotted Gary out of a Halo Tether swing. */
-  | { type: 'tetherSlingshot'; x: number; y: number }
-  /** Lava splashed (from Gary, a rock, or a magma bomb). */
-  | { type: 'lavaSplash'; x: number; y: number }
-  /** A Chomper Plant snapped its jaws (or chomped down on a clogging boulder). */
-  | { type: 'chomperSnap'; x: number; y: number; clogged: boolean }
-  /** A Crumbling Basalt Bridge began cracking under Gary's boots. */
-  | { type: 'bridgeCrack'; x: number; y: number }
-  /** A Crumbling Basalt Bridge collapsed into the pit below. */
-  | { type: 'bridgeCollapse'; x: number; y: number }
-  /** A Chrono Bubble temporal stasis dome was conjured at (x, y). */
-  | { type: 'chronoSpawn'; x: number; y: number }
-  /** A Chrono Bubble popped or shattered early, releasing frozen bodies. */
-  | { type: 'chronoPop'; x: number; y: number; bankedCount: number }
-  /** A Gust or Sky Boulder banked kinetic velocity into a Chrono-frozen projectile. */
-  | { type: 'chronoBank'; x: number; y: number; dx: number; dy: number; power: 'gust' | 'boulder' }
-  /** A Giant Sun-Dial Pendulum struck Gary mid-swing. */
-  | { type: 'pendulumHit'; x: number; y: number }
-  /** A Sweeping Solar Prism beam scorched Gary. */
-  | { type: 'solarScorch'; x: number; y: number }
-  /** Gary surfed uphill out of a desert Dust Devil. */
-  | { type: 'dustSurf'; x: number; y: number }
-  /** Gary bounced off a rooted Giant Jungle Mushroom cap. */
-  | { type: 'mushroomBounce'; x: number; y: number }
-  /** Gary landed softly in a deep snow Powder Drift cushion. */
-  | { type: 'powderLand'; x: number; y: number }
-  /** Theatrical Mt. Wipeout beat cue for camera, FX, aurora, and layered audio. */
-  | { type: 'resortBeat'; kind: ResortBeatKind; x: number; y: number; intensity?: number }
-  /** Gary walked blindly into a Dust Devil and got flung backward. */
-  | { type: 'dustFling'; x: number; y: number }
-  /** A snowy ridge cracked to telegraph an incoming Avalanche. */
-  | { type: 'avalancheCrack'; x: number; y: number }
-  /** An overhanging snow Cornice started cracking under weight. */
-  | { type: 'corniceCrack'; x: number; y: number }
-  /** An overhanging snow Cornice sheared off locally. */
-  | { type: 'corniceFall'; x: number; y: number }
-  /** Gary mounted a loose-snow Growing Snowball roll. */
-  | { type: 'snowballMount'; x: number; y: number }
-  /** Gary bailed tangentially off a Growing Snowball with carried speed. */
-  | { type: 'snowballBailout'; x: number; y: number }
-  /** A weakened tree began groaning before tipping. */
-  | { type: 'treeGroan'; x: number; y: number }
-  /** A falling tree slammed into place (clearing actors or forming a bridge). */
-  | { type: 'treeFall'; x: number; y: number; cleared: number }
-  /** A Cosmic Rubber Stamp slammed onto the marble floor (or bounced off Nimbus). */
-  | { type: 'stampSlam'; x: number; y: number; bounced: boolean }
-  /** An Earth Pillar jammed a Cosmic Rubber Stamp open (Paper Jam). */
-  | { type: 'stampJam'; x: number; y: number }
-  /** Gary clung desperately to a Pneumatic Soul-Tube rim. */
-  | { type: 'tubeCling'; x: number; y: number }
-  /** Gary (or a loose boulder) zipped through a Pneumatic Soul-Tube pipe. */
-  | { type: 'tubeZip'; x: number; y: number; route: 'reject' | 'express' }
-  /** A Pneumatic Soul-Tube Brass Diverter flipped between REJECT and EXPRESS UP. */
-  | { type: 'tubeFlip'; x: number; y: number; route: 'reject' | 'express' }
-  /** A Winged Hall Monitor blew its whistle to evict Gary. */
-  | { type: 'monitorWhistle'; x: number; y: number }
-  /** A Winged Hall Monitor punted Gary backward with its velvet rope. */
-  | { type: 'monitorPunt'; x: number; y: number }
-  /** A Winged Hall Monitor got bonked dizzy with a spinning halo. */
-  | { type: 'monitorDaze'; x: number; y: number }
-  /** Gary drifted into a Zero-G Starlight Dome. */
-  | { type: 'zeroGEnter'; x: number; y: number }
-  /** A Nervous Sun Flare began glowing its floor sigil telegraph. */
-  | { type: 'flareTelegraph'; x: number; y: number }
-  /** A Nervous Sun Flare erupted downward from the sky. */
-  | { type: 'flareErupt'; x: number; y: number }
-  /** A Sky Boulder superheated inside an active Nervous Sun Flare. */
-  | { type: 'flareSuperheat'; x: number; y: number }
-  /** Mt. Audacity set-piece beat cue (gates, auditor, spire, gravity office, nervous sun, voids). */
-  | { type: 'audacityBeat'; kind: AudacityBeatKind; x: number; y: number }
-  /** Mid-climb Requisition Desk swapped the active power loadout. */
-  | { type: 'requisitioned'; loadout: readonly PowerKind[] }
-  /** A composable world rule changed state in response to a world action. */
-  | {
-      type: 'worldRuleChanged';
-      ruleId: string;
-      action: WorldAction;
-      state: Readonly<Record<string, unknown>>;
-      x: number;
-      y: number;
-    };
-
-export interface WindState {
-  phase: 'calm' | 'telegraph' | 'blow';
-  dir: -1 | 1;
-  strength: number;
-  sheltered: boolean;
-}
 
 /** Horizontal offset from Gary's standing spot to where his shrine is planted. */
 const SHRINE_PLANT_OFFSET_X = 30;
 
 /** How Gary's ragdoll flies for each way a hazard can kill him (falls are handled in spawnRagdoll). */
 const DEATHS: Partial<Record<DeathKind, RagdollLaunch>> = Object.assign({}, ...HAZARD_TYPES.map((t) => t.deaths ?? {}));
-
-export interface SimOptions {
-  /** Registered level id (defaults to DEFAULT_LEVEL_ID). Ignored if `level` is passed directly. */
-  levelId?: string;
-  /** Custom level definition (useful for tests or procedural climbs). */
-  level?: LevelDef;
-  /** True when `level` is an editor/community custom course (never records Official Sprint replays). */
-  customLevel?: boolean;
-  /** Power loadout for this climb (defaults to the level's defaultLoadout, then DEFAULT_LOADOUT). */
-  loadout?: readonly PowerKind[];
-  /** Pool of unlocked powers permitted at mid-climb Requisition Desks (defaults to ALL_POWERS). */
-  requisitionPool?: readonly PowerKind[];
-  startX?: number;
-  seed?: number;
-  modifiers?: Modifiers;
-  /** Game mode (defaults to casual stroll). Sunset Sprint uses a fixed canonical seed per mountain. */
-  mode?: GameMode;
-}
 
 /**
  * The whole game, minus how it looks. Fixed 60 Hz ticks, deterministic apart from
@@ -498,6 +255,26 @@ export class Sim implements Ctx {
   private goldenPinballIds = new Set<number>();
   /** Cached terrain height at summitX on win, for boop height and guardrail ceiling checks. */
   private summitGroundY = 0;
+  /** Cached adapter exposing private summit state to sim-summit helpers. */
+  private readonly summitState: SummitState = (() => {
+    const self = this;
+    return {
+      get summitAct() { return self.summitAct; },
+      get goldenPinballIds() { return self.goldenPinballIds; },
+      get summitGroundY() { return self.summitGroundY; },
+      set summitGroundY(value: number) { self.summitGroundY = value; },
+      get summitPowerTouches() { return self.summitPowerTouches; },
+      set summitPowerTouches(value: number) { self.summitPowerTouches = value; },
+      get summitUsedComboPower() { return self.summitUsedComboPower; },
+      set summitUsedComboPower(value: boolean) { self.summitUsedComboPower = value; },
+      get summitLastPowerKind() { return self.summitLastPowerKind; },
+      set summitLastPowerKind(value: PowerKind | null) { self.summitLastPowerKind = value; },
+      get summitLastBoopAt() { return self.summitLastBoopAt; },
+      set summitLastBoopAt(value: number) { self.summitLastBoopAt = value; },
+      get summitReadyForReboop() { return self.summitReadyForReboop; },
+      set summitReadyForReboop(value: boolean) { self.summitReadyForReboop = value; },
+    };
+  })();
   private nextSplitIndex = 0;
   private lastGhostSampleAt = 0;
   /** What to do once the current physics step is done (see Ctx.afterStep). */
@@ -912,142 +689,64 @@ export class Sim implements Ctx {
     }
   }
 
+  /** Private state adapter for sim-debug helpers. */
+  private debugState(): DebugState {
+    const self = this;
+    return {
+      get respawnAt() { return self.respawnAt; },
+      set respawnAt(value: number | null) { self.respawnAt = value; },
+      get deadAt() { return self.deadAt; },
+      set deadAt(value: number | null) { self.deadAt = value; },
+      get pendingShrine() { return self.pendingShrine; },
+      set pendingShrine(value: { until: number; helper: PowerKind; clutch: boolean } | null) { self.pendingShrine = value; },
+      get peril() { return self.peril; },
+      set peril(value: PerilState) { self.peril = value; },
+      get lastPowerAt() { return self.lastPower.at; },
+      set lastPowerAt(value: number) { self.lastPower.at = value; },
+      get synergyLastTailwindZealAt() { return self.synergyCooldowns.lastTailwindZealAt; },
+      set synergyLastTailwindZealAt(value: number) { self.synergyCooldowns.lastTailwindZealAt = value; },
+      get synergyLastSurfCalloutAt() { return self.synergyCooldowns.lastSurfCalloutAt; },
+      set synergyLastSurfCalloutAt(value: number) { self.synergyCooldowns.lastSurfCalloutAt = value; },
+      get lastGhostSampleAt() { return self.lastGhostSampleAt; },
+      set lastGhostSampleAt(value: number) { self.lastGhostSampleAt = value; },
+      buildShrine: (now, helper, clutch = false) => self.buildShrine(now, helper, clutch),
+      win: (now) => self.win(now),
+    };
+  }
+
   /** Move Gary cleanly onto the terrain (or a chosen y), reviving him if dead and resyncing hazard pass flags. */
   teleportGary(x: number, y?: number): void {
-    this.tainted = true;
-    const surface = this.terrain.surface;
-    let minX = Infinity;
-    let maxX = -Infinity;
-    for (const p of surface) {
-      minX = Math.min(minX, p.x);
-      maxX = Math.max(maxX, p.x);
-    }
-    const margin = GARY.radius;
-    const tx = Math.max(minX + margin, Math.min(maxX - margin, x));
-    const ty = y ?? this.terrain.heightAt(tx) - GARY.radius - 4;
-    if (this.ragdoll) {
-      this.ragdoll.destroy();
-      this.ragdoll = null;
-    }
-    if (!Matter.Composite.allBodies(this.world).includes(this.gary.body)) {
-      Matter.Composite.add(this.world, this.gary.body);
-    }
-    this.respawnAt = null;
-    this.deadAt = null;
-    this.pendingShrine = null;
-    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
-    if (this.gary.trap) {
-      const owner = this.hazards.find((h) => h.id === this.gary.trap?.hazardId);
-      owner?.releaseTrap?.('respawn', this.now);
-    }
-    this.gary.teleportTo(tx, ty, this.now);
-    for (const director of this.directors) director.reset(tx);
-    for (const h of this.hazards) {
-      if (h.removed) continue;
-      const ahead = h.lurePoint().x >= tx - 120;
-      h.passed = !ahead;
-      if (ahead) h.ignoredUntil = 0;
-    }
+    debugTeleportGary(this, this.debugState(), x, y);
   }
 
   /** Build a miracle/shrine immediately (for testing checkpoint & shrine flows). */
   debugTriggerMiracle(helper?: PowerKind, clutch = false): void {
-    this.tainted = true;
-    this.buildShrine(this.now, helper ?? this.loadout[0] ?? 'gust', clutch);
+    debugTriggerMiracle(this, this.debugState(), helper, clutch);
   }
 
   /** Spawn a rolling boulder uphill of Gary, grounded on the terrain at roll speed. */
   debugSpawnBoulder(offsetX = 240): RollingBoulder {
-    this.tainted = true;
-    const x = this.gary.x + offsetX;
-    const radius = Math.round((BOULDERS.minRadius + BOULDERS.maxRadius) / 2);
-    const y = this.terrain.heightAt(x) - radius;
-    const b = new RollingBoulder(this, x, y, radius, false);
-    Matter.Body.setVelocity(b.body, { x: -BOULDERS.rollSpeed, y: 0 });
-    this.addHazard(b);
-    return b;
+    return debugSpawnBoulder(this, offsetX);
   }
 
   /** Electrify the nearest non-sinking pillar, or raise & electrify one 110 px ahead of Gary. */
   debugElectrifyNearestPillar(): boolean {
-    this.tainted = true;
-    const g = this.gary;
-    let nearest: Pillar | undefined;
-    let best = Infinity;
-    for (const p of this.powers.pillars) {
-      if (p.phase === 'sink') continue;
-      const d = Math.abs(p.x - g.x);
-      if (d < best) {
-        best = d;
-        nearest = p;
-      }
-    }
-    if (!nearest) {
-      const x = Math.min(this.terrain.surface[this.terrain.surface.length - 1].x - 1, g.x + 110);
-      const baseY = this.terrain.heightAt(x);
-      const prevEnergy = this.powers.energy;
-      if (prevEnergy < POWERS.earth.cost) this.powers.energy = POWERS.earth.cost;
-      this.powers.raiseEarth(x, baseY - Math.min(POWERS.earth.maxHeight, 180));
-      if (prevEnergy < POWERS.earth.cost && !this.debug.infiniteFaith) this.powers.energy = prevEnergy;
-      nearest = this.powers.pillars[this.powers.pillars.length - 1];
-      if (!nearest) return false;
-    }
-    nearest.h = nearest.targetH;
-    Matter.Body.setPosition(nearest.body, {
-      x: nearest.x,
-      y: nearest.baseY - nearest.h + nearest.fullH / 2 + 2,
-    });
-    return this.powers.electrifyPillar(nearest.body, SYNERGY.electrifiedMs) !== undefined;
+    return debugElectrifyNearestPillar(this);
   }
 
   /** Safely jump `sim.now` (for testing Sprint medals & sunset lighting) without leaving stale future timestamps. */
   debugSetClock(ms: number): void {
-    this.tainted = true;
-    const next = Math.max(0, ms);
-    this.now = next;
-    this.gary.resyncClock(next);
-    this.powers.resyncClock(next);
-    this.lastPower.at = -1e9;
-    this.synergyCooldowns.lastTailwindZealAt = -1e9;
-    this.synergyCooldowns.lastSurfCalloutAt = -1e9;
-    this.lastGhostSampleAt = next;
-    if (this.gary.alive) this.deadAt = null;
-    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
-    this.pendingShrine = null;
-    if (this.message_.until > next) this.message_.until = 0;
+    debugSetClock(this, this.debugState(), ms);
   }
 
   /** Instantly reach the summit and trigger the win celebration/medals path. */
   debugForceWin(): void {
-    this.tainted = true;
-    this.teleportGary(this.level.summitX + 20);
-    if (!this.won) this.win(this.now);
+    debugForceWin(this, this.debugState());
   }
 
   /** Kill Gary with a chosen death kind even while Invincible is enabled (for ragdoll/grave/tip testing). */
   debugKill(kind: DeathKind): void {
-    this.tainted = true;
-    const pools: Record<DeathKind, readonly string[]> = {
-      drowned: CAUSES.drowned,
-      mauled: CAUSES.mauled,
-      spiked: CAUSES.spikes,
-      flattened: CAUSES.flattened,
-      snowballed: CAUSES.snowballed,
-      smitten: CAUSES.yours.smite,
-      splat: CAUSES.fell,
-      flung: CAUSES.yours.gust,
-      zapped: CAUSES.zapped,
-      stung: CAUSES.stung,
-      toasted: CAUSES.lavaPit,
-      chomped: CAUSES.chomped,
-      quicksunk: CAUSES.quicksunk,
-      scorched: CAUSES.solarPrism,
-      gonged: CAUSES.sunPendulum,
-      stamped: CAUSES.stamped,
-      flared: CAUSES.flared,
-      returned: CAUSES.returned,
-    };
-    this.killGary(this.gary.line(pools[kind]), kind, true);
+    debugKill(this, kind);
   }
 
   addHazard(h: Hazard) {
@@ -1717,104 +1416,20 @@ export class Sim implements Ctx {
   }
 
   private stepCustomCheckpoints() {
-    const cps = this.level.checkpoints;
-    if (!cps || cps.length === 0) return;
-    const g = this.gary;
-    for (let i = 0; i < cps.length; i++) {
-      if (this.reachedCheckpoints.has(i)) continue;
-      const cp = cps[i];
-      if (g.x < cp.x) continue;
-      const cpY = cp.y ?? this.terrain.heightAt(cp.x);
-      if (cp.y !== undefined && Math.abs(g.feetY - cpY) > 72) continue;
-      this.reachedCheckpoints.add(i);
-      const save = !this.modifiers.ironGary && cp.x > this.checkpoint.x;
-      if (save) {
-        this.checkpoint = { x: cp.x, y: cpY - GARY.radius - 4 };
-        this.message(`Checkpoint: ${cp.label ?? 'Flag'} · Saved`, 2600);
-      }
-    }
+    stepCustomCheckpoints(this);
   }
 
   private stepQuipTriggers(now: number) {
-    const quips = this.level.quipTriggers;
-    if (!quips || quips.length === 0) return;
-    const g = this.gary;
-    for (let i = 0; i < quips.length; i++) {
-      const qt = quips[i];
-      if (Math.abs(g.x - qt.x) > 32) continue;
-      if (qt.y !== undefined && Math.abs(g.feetY - qt.y) > 84) continue;
-      const last = this.firedQuipAt.get(i);
-      if (qt.once !== false) {
-        if (last !== undefined) continue;
-      } else if (last !== undefined && now - last < 4000) {
-        continue;
-      }
-      this.firedQuipAt.set(i, now);
-      g.say(qt.text, 2200, 'notice');
-    }
+    stepQuipTriggers(this, now);
   }
 
   /** Fire one trigger pad target (immediate or after queued delay). */
   activateTriggerTarget(targetId: string, now: number): void {
-    for (const h of this.hazards) {
-      if (h.removed) continue;
-      if (h instanceof MovingPlatform && h.def.id === targetId) {
-        h.triggerToggle();
-      } else if (h instanceof RotatingSlab && h.def.id === targetId) {
-        h.triggerToggle();
-      } else if (h instanceof HotSpringGeyser && h.def.id === targetId) {
-        h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
-      } else if (h instanceof VolcanicBlowhole && h.def.id === targetId) {
-        h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
-      } else if (h instanceof PneumaticSoulTube && h.def.id === targetId) {
-        h.flipDiverter(now, h.route === 'express' ? 'reject' : 'express');
-      } else if (h instanceof CrumbleBridge && h.def.id === targetId) {
-        h.triggerToggle(now);
-      } else if (h instanceof CosmicRubberStamp && h.def.id === targetId) {
-        h.triggerToggle();
-      } else if (h instanceof NervousSunFlare && h.def.id === targetId) {
-        h.triggerToggle();
-      }
-    }
-    for (const spawner of this.spawners) {
-      if (spawner instanceof BoulderZone && spawner.def.id === targetId) {
-        spawner.triggerSpawn(now);
-      }
-    }
+    activateTriggerTarget(this, targetId, now);
   }
 
   private stepTriggerPads(now: number) {
-    const pads = this.level.triggerPads;
-    const g = this.gary;
-    if (pads && pads.length > 0 && g.alive && !this.won) {
-      for (let i = 0; i < pads.length; i++) {
-        const pad = pads[i];
-        const hw = (pad.width ?? 64) / 2;
-        const padY = pad.y ?? this.terrain.heightAt(pad.x);
-        const on = Math.abs(g.x - pad.x) <= hw + GARY.radius * 0.5 && Math.abs(g.feetY - padY) <= 28;
-        const wasOn = this.triggerPadPressed[i] ?? false;
-        this.triggerPadPressed[i] = on;
-        if (!on || wasOn) continue;
-        const targets = getTriggerPadTargets(pad);
-        if (targets.length === 0) continue;
-        const delayMs = pad.delayMs ?? 0;
-        for (const targetId of targets) {
-          if (delayMs <= 0) this.activateTriggerTarget(targetId, now);
-          else this.pendingTriggerFires.push({ fireAt: now + delayMs, targetId });
-        }
-      }
-    }
-    if (this.pendingTriggerFires.length > 0) {
-      for (let i = 0; i < this.pendingTriggerFires.length; ) {
-        const pending = this.pendingTriggerFires[i];
-        if (pending.fireAt <= now) {
-          this.pendingTriggerFires.splice(i, 1);
-          this.activateTriggerTarget(pending.targetId, now);
-        } else {
-          i++;
-        }
-      }
-    }
+    stepTriggerPads(this, now);
   }
 
   private recordSprintSplits(now: number) {
@@ -1911,61 +1526,17 @@ export class Sim implements Ctx {
   }
 
   private observeSummitFlight(now: number) {
-    const act = this.summitAct;
-    const g = this.gary;
-    const rising = g.body.velocity.y < -SUMMIT.presentationTakeoffSpeed;
-    const supported = g.lastGroundAt === now && !rising;
-    if (rising || !g.grounded(now)) {
-      act.airAt ??= now;
-    } else if (supported) {
-      if (act.airAt !== null) {
-        if (now - act.airAt >= SUMMIT.landingMinAirMs) {
-          act.landedAt = now;
-          act.landedFrom = act.airAt;
-          if (act.nearMissAt !== null && act.nearMissAt >= act.airAt && act.touchAt < act.airAt) {
-            g.say(g.line(LINES.summitNearMiss), 1500, 'win');
-          }
-        }
-        act.airAt = null;
-      }
-      // A nudge along the ground can interrupt a pose but can't label a later flight.
-      act.power = null;
-    }
+    observeSummitFlight(this, this.summitState, now);
   }
 
   /** A god power physically touched Gary during the free post-win summit sandbox. */
   onSummitPowerTouch(combo: boolean, power?: PowerKind): void {
-    if (!this.won) return;
-    this.summitPowerTouches++;
-    if (combo) this.summitUsedComboPower = true;
-    if (power) this.summitLastPowerKind = power;
-    const act = this.summitAct;
-    act.touchAt = this.now;
-    // A boost during a moon-bounce or an active orbit extends that same trick.
-    if (power === 'gust' && act.airAt !== null &&
-        ((act.power === 'nimbus' && this.now < this.summitMoonUntil) ||
-         (act.power === 'tether' && this.powers.tethers.some((a) => a.targetBody === this.gary.body && a.phase === 'latched')))) return;
-    act.power = power === 'gust' || power === 'earth' || power === 'nimbus' || power === 'tether' ? power : null;
-    act.powerAt = this.now;
-    const vx = this.gary.body.velocity.x;
-    act.direction = Math.abs(vx) > 0.4 ? Math.sign(vx) : this.gary.facing;
+    onSummitPowerTouch(this, this.summitState, combo, power);
   }
 
   /** Trigger a power-specific summit finale gag (moon-bounce hangtime, sun lasso spin, podium launch, or golden pinball). */
   onSummitGag(kind: SummitGagKind, x: number, y: number): void {
-    if (!this.won) return;
-    const g = this.gary;
-    if (kind === 'moonBounce') {
-      this.summitMoonUntil = this.now + 1500;
-      this.summitSpinDir = g.facing >= 0 ? 1 : -1;
-      if (!this.level.audacity && !this.summitBooped) g.say(g.line(LINES.sunMoonBounce), 1200, 'win');
-    } else if (kind === 'sunLasso') {
-      this.summitSpinDir = g.body.velocity.x >= 0 ? 1 : -1;
-      if (!this.level.audacity && !this.summitBooped) g.say(g.line(LINES.sunLasso), 1200, 'win');
-    } else if (kind === 'podiumLaunch') {
-      if (!this.level.audacity && !this.summitBooped) g.say(g.line(LINES.sunPodium), 1200, 'win');
-    }
-    this.events.push({ type: 'summitGag', kind, x, y });
+    onSummitGag(this, kind, x, y);
   }
 
   /**
@@ -1974,171 +1545,7 @@ export class Sim implements Ctx {
    * All stat mutations stay frozen by other guards.
    */
   private stepSummitClimax(now: number): void {
-    const g = this.gary;
-    if (!g.alive) return;
-
-    // Low-gravity moon-bounce float while airborne after a summit Nimbus Cloud bounce.
-    if (now < this.summitMoonUntil && !g.grounded(now)) {
-      Matter.Body.setVelocity(g.body, {
-        x: g.body.velocity.x,
-        y: g.body.velocity.y - SUMMIT.moonBounceLift,
-      });
-    } else if (g.grounded(now)) {
-      this.summitSpinDir = 0;
-    }
-
-    // Invisible victory guardrails keep Gary framed beside the Summit Flag and Giant Sun.
-    const minX = this.level.summitX - SUMMIT.guardBackPx;
-    const maxX = this.level.summitX + SUMMIT.guardForwardPx;
-    if (g.x < minX) {
-      Matter.Body.setPosition(g.body, { x: minX, y: g.y });
-      Matter.Body.setVelocity(g.body, {
-        x: Math.max(2.2, Math.abs(g.body.velocity.x) * 0.55),
-        y: g.body.velocity.y,
-      });
-    } else if (g.x > maxX) {
-      Matter.Body.setPosition(g.body, { x: maxX, y: g.y });
-      Matter.Body.setVelocity(g.body, {
-        x: -Math.max(1.8, Math.abs(g.body.velocity.x) * 0.5),
-        y: g.body.velocity.y,
-      });
-    }
-    const ceilingY = this.summitGroundY - SUMMIT.boopHeightPx - 90;
-    if (g.y < ceilingY) {
-      const vy = g.body.velocity.y;
-      Matter.Body.setPosition(g.body, { x: g.x, y: ceilingY });
-      Matter.Body.setVelocity(g.body, {
-        x: g.body.velocity.x,
-        y: Math.max(2.5, Math.abs(vy) * 0.35),
-      });
-    }
-
-    const act = this.summitAct;
-    // Hands-off players still get an eager solo super-hop toward the sun after a beat.
-    if (
-      !this.summitBooped &&
-      act.autoJumpAt === null &&
-      this.wonAt !== null &&
-      now - this.wonAt >= SUMMIT.autoJumpMs &&
-      g.grounded(now)
-    ) {
-      act.autoJumpAt = now;
-      Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * 0.4, y: -11.5 });
-      this.events.push({ type: 'garyCue', kind: 'hop', x: g.x, y: g.y });
-    }
-
-    const boopY = this.summitContactY;
-
-    // A solo hop peaks just shy on regular mountains. Audacity's reaches the Nervous Sun.
-    if (
-      !this.level.audacity &&
-      act.autoJumpAt !== null &&
-      !this.summitBooped &&
-      this.summitPowerTouches === 0 &&
-      g.body.velocity.y < 0 &&
-      g.y <= boopY + 4
-    ) {
-      act.nearMissAt ??= now;
-      Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
-    }
-
-    // Re-arm sun juggle once Gary drops cleanly below the boop band.
-    if (!this.summitReadyForReboop && g.y >= boopY + 26) {
-      this.summitReadyForReboop = true;
-    }
-
-    // Multi-Boop Sun Juggle (1x -> 2x -> 3x Super-Boop).
-    if (
-      this.summitBoopCount < SUMMIT.maxBoops &&
-      this.summitReadyForReboop &&
-      now - this.summitLastBoopAt >= SUMMIT.boopCooldownMs &&
-      g.y <= boopY
-    ) {
-      const nextCount = this.summitBoopCount + 1;
-      const style: SunBoopStyle =
-        nextCount >= SUMMIT.maxBoops
-          ? 'superBoop'
-          : nextCount >= 2 || this.summitUsedComboPower || this.summitPowerTouches >= 2
-            ? 'cosmicDunk'
-            : 'highFive';
-      this.summitBooped = true;
-      this.summitBoopCount = nextCount;
-      this.summitBoopAt = now;
-      this.summitLastBoopAt = now;
-      this.summitBoopStyle = style;
-      act.boopPower = act.power;
-      this.summitReadyForReboop = false;
-      this.summitMoonUntil = 0;
-      if (style === 'cosmicDunk' || style === 'superBoop') this.summitHaloEarned = true;
-
-      // Dissolve any latched tether on Gary so he falls freely in a triumphant arc.
-      for (const a of this.powers.tethers) {
-        if (a.phase !== 'dissolve' && a.targetKind === 'gary' && a.targetBody === g.body) {
-          this.powers.dissolveTether(a, now);
-        }
-      }
-      const targetX = this.level.summitX - 40;
-      const pull = Math.max(-3.2, Math.min(3.2, (targetX - g.x) * 0.025));
-      Matter.Body.setVelocity(g.body, { x: pull, y: style === 'superBoop' ? 2.1 : 2.6 });
-
-      if (!this.level.audacity) {
-        const linePool = style === 'superBoop'
-          ? LINES.summitSuper
-          : nextCount === 2
-            ? LINES.summitDunk
-            : LINES.summitContact[act.boopPower ?? 'highFive'];
-        g.say(g.line(linePool), 3200, 'win');
-      } else if (nextCount === 1) {
-        g.say(g.line(LINES.sunBoop), 3200, 'win');
-      }
-      this.events.push({
-        type: 'sunBoop',
-        style,
-        x: g.x,
-        y: g.y,
-        count: nextCount,
-        power: this.summitLastPowerKind ?? undefined,
-      });
-    }
-
-    // Bonus Sun Bonk + Golden Pinball: a rock hitting the visible sun band bounces back down as a sparkling pinball.
-    const minBonkX = this.level.summitX - SUMMIT.guardBackPx - 80;
-    const minBonkY = boopY - 120;
-    for (const h of this.hazards) {
-      if (h.removed || (h.kind !== 'boulder' && h.kind !== 'lavaBomb')) continue;
-      if (h.kind === 'lavaBomb' && (h as { isVent?: boolean }).isVent) continue;
-      const body = (h as { body?: Matter.Body }).body;
-      if (!body) continue;
-      const p = body.position;
-
-      // Golden Pinball landing confetti fountain once a sun-bonked rock strikes the summit ground.
-      if (this.goldenPinballIds.has(h.id)) {
-        const groundY = this.terrain.heightAt(p.x);
-        if (p.y >= groundY - 36) {
-          this.goldenPinballIds.delete(h.id);
-          Matter.Body.setVelocity(body, { x: body.velocity.x * 0.6, y: -5.2 });
-          this.events.push({ type: 'summitGag', kind: 'goldenPinball', x: p.x, y: groundY - 12 });
-        }
-        continue;
-      }
-
-      if (!this.summitSunBonked && p.x >= minBonkX && p.y <= boopY && p.y >= minBonkY) {
-        this.summitSunBonked = true;
-        act.bonkAt = now;
-        act.bonkX = p.x;
-        this.goldenPinballIds.add(h.id);
-        Matter.Body.setVelocity(body, {
-          x: (p.x > this.level.summitX ? -1 : 1) * 3.4,
-          y: Math.max(4.5, Math.abs(body.velocity.y) * 0.55),
-        });
-        Matter.Body.setAngularVelocity(body, 0.32);
-        this.events.push({ type: 'sunBoop', style: 'sunBonk', x: p.x, y: p.y, count: 0, power: 'boulder' });
-        if (!this.level.audacity && !this.summitBooped && act.autoJumpAt === null &&
-            act.airAt === null && this.wonAt !== null && act.touchAt < this.wonAt) {
-          g.say(g.line(LINES.summitRock), 1000, 'win');
-        }
-      }
-    }
+    stepSummitClimax(this, this.summitState, now);
   }
 }
 

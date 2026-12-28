@@ -17,15 +17,6 @@ import {
   TETHER_SKINS,
   citationProgress,
   citationTrophyLabel,
-  isBoulderSkinUnlocked,
-  isChronoSkinUnlocked,
-  isEarthSkinUnlocked,
-  isNimbusSkinUnlocked,
-  isPowerFxUnlocked,
-  isShrineUnlocked,
-  isSkinUnlocked,
-  isTetherSkinUnlocked,
-  skinUnlockSource,
   type BoulderSkinDef,
   type BoulderSkinId,
   type CareerState,
@@ -52,17 +43,8 @@ import { powerUnlockRequirement } from '../sim/progression';
 import type { CareerStore } from './career-store';
 import type { LockerFocusTarget } from './campaign-cta';
 import { renderCitationsTab, renderPersonnelFile, type CareerDossierContext } from './wardrobe/career-dossier';
-import {
-  buildLockerCards,
-  renderPowerFxDetail,
-  renderPowerSkinDetail,
-  renderShrineDetail,
-  renderSkinDetail,
-  syncCardState as applyCardState,
-  syncEmptyState,
-  type CardStateInfo,
-  type ItemDetailContext,
-} from './wardrobe/locker-cards';
+import { catalogTotal, renderItemTab, type ItemTabContext } from './wardrobe/item-tab';
+import { buildLockerCards, type ItemDetailContext } from './wardrobe/locker-cards';
 import {
   inspectPiece as inspectSetPiece,
   pieceCard as findPieceCard,
@@ -70,10 +52,22 @@ import {
   type PieceCardLookup,
 } from './wardrobe/sets-panel';
 import {
-  BANK_TICK_MS,
+  BOULDER_SLOT,
+  CHRONO_SLOT,
+  EARTH_SLOT,
+  NIMBUS_SLOT,
+  POWER_FX_SLOT,
+  SHRINE_SLOT,
+  SKIN_SLOT,
+  TETHER_SLOT,
+  equipOrBuyCosmetic,
+  resolveEquippedSelection,
+  selectCosmetic,
+  type CosmeticCatalogs,
+  type PrimaryActionProgress,
+} from './wardrobe/slot-adapter';
+import {
   CITATION_FILTER_ORDER,
-  ISSUED_STAMP_MS,
-  ITEM_FILTER_LABELS,
   ITEM_FILTER_ORDER,
   POWER_STAGE_LABELS,
   POWER_SUBTAB_LABELS,
@@ -89,6 +83,7 @@ import {
   type PowerSkinSubtab,
   type WardrobeHooks,
 } from './wardrobe/types';
+import { WardrobeFx, prefersReducedMotion } from './wardrobe/wardrobe-fx';
 import './wardrobe.css';
 
 export type {
@@ -165,14 +160,7 @@ export class WardrobeView {
   private itemFilter: ItemFilter = 'all';
   private citationFilter: CitationFilter = 'active';
   private focusedCitationId: string | null = null;
-  private selectedSkinId: GarySkinId;
-  private selectedPowerFxId: PowerFxId;
-  private selectedEarthSkinId: EarthSkinId;
-  private selectedBoulderSkinId: BoulderSkinId;
-  private selectedNimbusSkinId: NimbusSkinId;
-  private selectedTetherSkinId: TetherSkinId;
-  private selectedChronoSkinId: ChronoSkinId;
-  private selectedShrineId: ShrineMonumentId;
+  private readonly selected: CosmeticIdBySlot;
 
   private open = false;
   private renderedGridKey = '';
@@ -180,13 +168,7 @@ export class WardrobeView {
   private sessionUnseenChronoSkins = new Set<ChronoSkinId>();
   private sessionUnseenShrines = new Set<ShrineMonumentId>();
   private sessionUnseenCitations = new Set<CitationId>();
-  private bankPopTimer: number | undefined;
-  private bankBurstTimer: number | undefined;
-  private bankRafId: number | undefined;
-  private issuedKey: string | null = null;
-  private issuedTimer: number | undefined;
-  private issuedStampEl: HTMLElement | null = null;
-  private issuedCardBtn: HTMLElement | null = null;
+  private readonly fx: WardrobeFx;
 
   constructor(root: HTMLElement, private readonly career: CareerStore, private readonly hooks: WardrobeHooks) {
     this.root = root;
@@ -200,14 +182,7 @@ export class WardrobeView {
     this.shrines = hooks.shrines ?? SHRINE_MONUMENTS;
     this.citations = hooks.citations ?? CITATIONS;
 
-    this.selectedSkinId = this.resolveSkin(career.equippedSkin);
-    this.selectedPowerFxId = this.resolvePowerFx(career.equippedPowerFx);
-    this.selectedEarthSkinId = this.resolveEarthSkin(career.equippedEarthSkin);
-    this.selectedBoulderSkinId = this.resolveBoulderSkin(career.equippedBoulderSkin);
-    this.selectedNimbusSkinId = this.resolveNimbusSkin(career.equippedNimbusSkin);
-    this.selectedTetherSkinId = this.resolveTetherSkin(career.equippedTetherSkin);
-    this.selectedChronoSkinId = this.resolveChronoSkin(career.equippedChronoSkin);
-    this.selectedShrineId = this.resolveShrine(career.equippedShrine);
+    this.selected = resolveEquippedSelection(this.catalogs(), career.value);
 
     // ── Zone 1: Pinned Header (Star Bank, 4 Attached Folder Tabs, Sub-Controls)
     const top = el('div', 'wardrobe-top', root);
@@ -219,6 +194,7 @@ export class WardrobeView {
     this.starBank.setAttribute('aria-live', 'polite');
     this.starBurst = el('span', 'wardrobe-star-burst', this.starBankWrap);
     this.starBurst.setAttribute('aria-hidden', 'true');
+    this.fx = new WardrobeFx(this.starBank, this.starBurst, this.hooks, () => this.open);
 
     this.careerNav = el('div', 'career-nav', top);
     this.careerNav.setAttribute('role', 'group');
@@ -408,7 +384,7 @@ export class WardrobeView {
   }
 
   get selectedSkin() {
-    return this.selectedSkinId;
+    return this.selected.gary;
   }
 
   get currentTab(): LockerTab {
@@ -416,14 +392,7 @@ export class WardrobeView {
   }
 
   private selectEquippedItems() {
-    this.selectedSkinId = this.resolveSkin(this.career.equippedSkin);
-    this.selectedPowerFxId = this.resolvePowerFx(this.career.equippedPowerFx);
-    this.selectedEarthSkinId = this.resolveEarthSkin(this.career.equippedEarthSkin);
-    this.selectedBoulderSkinId = this.resolveBoulderSkin(this.career.equippedBoulderSkin);
-    this.selectedNimbusSkinId = this.resolveNimbusSkin(this.career.equippedNimbusSkin);
-    this.selectedTetherSkinId = this.resolveTetherSkin(this.career.equippedTetherSkin);
-    this.selectedChronoSkinId = this.resolveChronoSkin(this.career.equippedChronoSkin);
-    this.selectedShrineId = this.resolveShrine(this.career.equippedShrine);
+    Object.assign(this.selected, resolveEquippedSelection(this.catalogs(), this.career.value));
   }
 
   show(tab: LockerTab = this.activeTab, focus?: LockerFocusTarget) {
@@ -441,19 +410,31 @@ export class WardrobeView {
     if (focus) {
       if (focus.tab === 'gary') {
         if (focus.filter) this.itemFilter = focus.filter;
-        if (focus.skinId) this.selectedSkinId = this.resolveSkin(focus.skinId);
+        if (focus.skinId) this.selected.gary = SKIN_SLOT.resolve(this.skins, focus.skinId);
       } else if (focus.tab === 'shrines') {
         if (focus.filter) this.itemFilter = focus.filter;
-        if (focus.shrineId) this.selectedShrineId = this.resolveShrine(focus.shrineId);
+        if (focus.shrineId) this.selected.shrines = SHRINE_SLOT.resolve(this.shrines, focus.shrineId);
       } else if (focus.tab === 'powers') {
         this.activePowerSubtab = focus.powerSubtab;
         if (focus.filter) this.itemFilter = focus.filter;
-        if (focus.powerSubtab === 'gust' && focus.powerFxId) this.selectedPowerFxId = this.resolvePowerFx(focus.powerFxId);
-        if (focus.powerSubtab === 'earth' && focus.earthSkinId) this.selectedEarthSkinId = this.resolveEarthSkin(focus.earthSkinId);
-        if (focus.powerSubtab === 'boulder' && focus.boulderSkinId) this.selectedBoulderSkinId = this.resolveBoulderSkin(focus.boulderSkinId);
-        if (focus.powerSubtab === 'nimbus' && focus.nimbusSkinId) this.selectedNimbusSkinId = this.resolveNimbusSkin(focus.nimbusSkinId);
-        if (focus.powerSubtab === 'tether' && focus.tetherSkinId) this.selectedTetherSkinId = this.resolveTetherSkin(focus.tetherSkinId);
-        if (focus.powerSubtab === 'chrono' && focus.chronoSkinId) this.selectedChronoSkinId = this.resolveChronoSkin(focus.chronoSkinId);
+        if (focus.powerSubtab === 'gust' && focus.powerFxId) {
+          this.selected.gust = POWER_FX_SLOT.resolve(this.powerFx, focus.powerFxId);
+        }
+        if (focus.powerSubtab === 'earth' && focus.earthSkinId) {
+          this.selected.earth = EARTH_SLOT.resolve(this.earthSkins, focus.earthSkinId);
+        }
+        if (focus.powerSubtab === 'boulder' && focus.boulderSkinId) {
+          this.selected.boulder = BOULDER_SLOT.resolve(this.boulderSkins, focus.boulderSkinId);
+        }
+        if (focus.powerSubtab === 'nimbus' && focus.nimbusSkinId) {
+          this.selected.nimbus = NIMBUS_SLOT.resolve(this.nimbusSkins, focus.nimbusSkinId);
+        }
+        if (focus.powerSubtab === 'tether' && focus.tetherSkinId) {
+          this.selected.tether = TETHER_SLOT.resolve(this.tetherSkins, focus.tetherSkinId);
+        }
+        if (focus.powerSubtab === 'chrono' && focus.chronoSkinId) {
+          this.selected.chrono = CHRONO_SLOT.resolve(this.chronoSkins, focus.chronoSkinId);
+        }
       }
     }
     this.sessionUnseenSkins = new Set(this.career.value.unseenSkins);
@@ -489,7 +470,7 @@ export class WardrobeView {
     this.sessionUnseenChronoSkins.clear();
     this.sessionUnseenShrines.clear();
     this.sessionUnseenCitations.clear();
-    this.clearEffects();
+    this.fx.clear();
     // Locked previews never escape the Locker or leak into the Title scene / next run.
     const equipped = this.career.value;
     const closed: Record<CosmeticSlot, CosmeticPreviewPayload & { triggerAnim?: boolean }> = {
@@ -504,32 +485,6 @@ export class WardrobeView {
     };
     for (const slot of COSMETIC_SLOTS) this.emitPreview(closed[slot]);
     this.hooks.onPrestigeHighlight?.(false);
-  }
-
-  private clearEffects() {
-    if (this.bankPopTimer !== undefined) {
-      window.clearTimeout(this.bankPopTimer);
-      this.bankPopTimer = undefined;
-    }
-    if (this.bankBurstTimer !== undefined) {
-      window.clearTimeout(this.bankBurstTimer);
-      this.bankBurstTimer = undefined;
-    }
-    if (this.bankRafId !== undefined && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.bankRafId);
-      this.bankRafId = undefined;
-    }
-    if (this.issuedTimer !== undefined) {
-      window.clearTimeout(this.issuedTimer);
-      this.issuedTimer = undefined;
-    }
-    this.issuedKey = null;
-    this.issuedStampEl?.remove();
-    this.issuedStampEl = null;
-    this.issuedCardBtn?.classList.remove('is-issued');
-    this.issuedCardBtn = null;
-    this.starBank.classList.remove('is-pop');
-    this.starBurst.replaceChildren();
   }
 
   // ------------------------------------------------------------------ card builders
@@ -627,123 +582,123 @@ export class WardrobeView {
   }
 
   private selectSkin(skinId: GarySkinId) {
-    const skin = this.skinById(skinId);
-    if (!skin) return;
-    const changed = this.selectedSkinId !== skinId;
-    this.selectedSkinId = skinId;
-    this.sessionUnseenSkins.delete(skinId);
-    const owned = this.isSkinOwned(skin);
-    const wasEquipped = this.career.equippedSkin === skinId;
-    const equipped = owned && this.career.equipSkin(skinId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(false);
-    if (changed) this.hooks.onOutfit?.(!owned && skin.price !== null && skin.price > this.career.goldStars);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(SKIN_SLOT, this.skins, skinId, {
+      state: this.career.value,
+      selectedId: this.selected.gary,
+      setSelectedId: (id) => { this.selected.gary = id; },
+      clearUnseen: (id) => { this.sessionUnseenSkins.delete(id); },
+      isEquipped: (id) => this.career.equippedSkin === id,
+      equip: (id) => this.career.equipSkin(id),
+      syncPreviews: () => this.syncStagePreviews(false),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onSelectionChanged: (owned, skin) =>
+        this.hooks.onOutfit?.(!owned && skin.price !== null && skin.price > this.career.goldStars),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectPowerFx(fxId: PowerFxId) {
-    const fx = this.powerFx.find((entry) => entry.id === fxId);
-    if (!fx) return;
-    this.selectedPowerFxId = fxId;
-    const owned = this.isPowerFxOwned(fx);
-    const wasEquipped = this.career.equippedPowerFx === fxId;
-    const equipped = owned && this.career.equipPowerFx(fxId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(true);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(POWER_FX_SLOT, this.powerFx, fxId, {
+      state: this.career.value,
+      selectedId: this.selected.gust,
+      setSelectedId: (id) => { this.selected.gust = id; },
+      isEquipped: (id) => this.career.equippedPowerFx === id,
+      equip: (id) => this.career.equipPowerFx(id),
+      syncPreviews: () => this.syncStagePreviews(true),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectEarthSkin(skinId: EarthSkinId) {
-    const skin = this.earthSkins.find((entry) => entry.id === skinId);
-    if (!skin) return;
-    this.selectedEarthSkinId = skinId;
-    const owned = this.isEarthSkinOwned(skin);
-    const wasEquipped = this.career.equippedEarthSkin === skinId;
-    const equipped = owned && this.career.equipEarthSkin(skinId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(true);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(EARTH_SLOT, this.earthSkins, skinId, {
+      state: this.career.value,
+      selectedId: this.selected.earth,
+      setSelectedId: (id) => { this.selected.earth = id; },
+      isEquipped: (id) => this.career.equippedEarthSkin === id,
+      equip: (id) => this.career.equipEarthSkin(id),
+      syncPreviews: () => this.syncStagePreviews(true),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectBoulderSkin(skinId: BoulderSkinId) {
-    const skin = this.boulderSkins.find((entry) => entry.id === skinId);
-    if (!skin) return;
-    this.selectedBoulderSkinId = skinId;
-    const owned = this.isBoulderSkinOwned(skin);
-    const wasEquipped = this.career.equippedBoulderSkin === skinId;
-    const equipped = owned && this.career.equipBoulderSkin(skinId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(true);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(BOULDER_SLOT, this.boulderSkins, skinId, {
+      state: this.career.value,
+      selectedId: this.selected.boulder,
+      setSelectedId: (id) => { this.selected.boulder = id; },
+      isEquipped: (id) => this.career.equippedBoulderSkin === id,
+      equip: (id) => this.career.equipBoulderSkin(id),
+      syncPreviews: () => this.syncStagePreviews(true),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectNimbusSkin(skinId: NimbusSkinId) {
-    const skin = this.nimbusSkins.find((entry) => entry.id === skinId);
-    if (!skin) return;
-    this.selectedNimbusSkinId = skinId;
-    const powerUnlocked = this.isPowerSubtabUnlocked('nimbus');
-    const owned = this.isNimbusSkinOwned(skin);
-    const wasEquipped = this.career.equippedNimbusSkin === skinId;
-    const equipped = powerUnlocked && owned && this.career.equipNimbusSkin(skinId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(powerUnlocked);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(NIMBUS_SLOT, this.nimbusSkins, skinId, {
+      state: this.career.value,
+      selectedId: this.selected.nimbus,
+      setSelectedId: (id) => { this.selected.nimbus = id; },
+      canEquip: () => this.isPowerSubtabUnlocked('nimbus'),
+      isEquipped: (id) => this.career.equippedNimbusSkin === id,
+      equip: (id) => this.career.equipNimbusSkin(id),
+      syncPreviews: (unlocked) => this.syncStagePreviews(unlocked),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectTetherSkin(skinId: TetherSkinId) {
-    const skin = this.tetherSkins.find((entry) => entry.id === skinId);
-    if (!skin) return;
-    this.selectedTetherSkinId = skinId;
-    const powerUnlocked = this.isPowerSubtabUnlocked('tether');
-    const owned = this.isTetherSkinOwned(skin);
-    const wasEquipped = this.career.equippedTetherSkin === skinId;
-    const equipped = powerUnlocked && owned && this.career.equipTetherSkin(skinId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(powerUnlocked);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(TETHER_SLOT, this.tetherSkins, skinId, {
+      state: this.career.value,
+      selectedId: this.selected.tether,
+      setSelectedId: (id) => { this.selected.tether = id; },
+      canEquip: () => this.isPowerSubtabUnlocked('tether'),
+      isEquipped: (id) => this.career.equippedTetherSkin === id,
+      equip: (id) => this.career.equipTetherSkin(id),
+      syncPreviews: (unlocked) => this.syncStagePreviews(unlocked),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectChronoSkin(skinId: ChronoSkinId) {
-    const skin = this.chronoSkins.find((entry) => entry.id === skinId);
-    if (!skin) return;
-    this.selectedChronoSkinId = skinId;
-    this.sessionUnseenChronoSkins.delete(skinId);
-    const powerUnlocked = this.isPowerSubtabUnlocked('chrono');
-    const owned = this.isChronoSkinOwned(skin);
-    const wasEquipped = this.career.equippedChronoSkin === skinId;
-    const equipped = powerUnlocked && owned && this.career.equipChronoSkin(skinId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(powerUnlocked);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(CHRONO_SLOT, this.chronoSkins, skinId, {
+      state: this.career.value,
+      selectedId: this.selected.chrono,
+      setSelectedId: (id) => { this.selected.chrono = id; },
+      clearUnseen: (id) => { this.sessionUnseenChronoSkins.delete(id); },
+      canEquip: () => this.isPowerSubtabUnlocked('chrono'),
+      isEquipped: (id) => this.career.equippedChronoSkin === id,
+      equip: (id) => this.career.equipChronoSkin(id),
+      syncPreviews: (unlocked) => this.syncStagePreviews(unlocked),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private selectShrine(shrineId: ShrineMonumentId) {
-    const shrine = this.shrines.find((entry) => entry.id === shrineId);
-    if (!shrine) return;
-    this.selectedShrineId = shrineId;
-    this.sessionUnseenShrines.delete(shrineId);
-    const owned = this.isShrineOwned(shrine);
-    const wasEquipped = this.career.equippedShrine === shrineId;
-    const equipped = owned && this.career.equipShrine(shrineId);
-    const newlyEquipped = equipped && !wasEquipped;
-    this.hooks.onCue?.(newlyEquipped ? 'stamp' : 'paper');
-    this.syncStagePreviews(false);
-    if (newlyEquipped) this.hooks.onCelebrate?.('equip');
-    this.render();
+    selectCosmetic(SHRINE_SLOT, this.shrines, shrineId, {
+      state: this.career.value,
+      selectedId: this.selected.shrines,
+      setSelectedId: (id) => { this.selected.shrines = id; },
+      clearUnseen: (id) => { this.sessionUnseenShrines.delete(id); },
+      isEquipped: (id) => this.career.equippedShrine === id,
+      equip: (id) => this.career.equipShrine(id),
+      syncPreviews: () => this.syncStagePreviews(false),
+      onCue: (cue) => this.hooks.onCue?.(cue),
+      onCelebrate: (kind) => this.hooks.onCelebrate?.(kind),
+      render: () => this.render(),
+    });
   }
 
   private callTestPowerSkin(subtab: Exclude<PowerSkinSubtab, 'gust'>, skinId: string) {
@@ -769,196 +724,128 @@ export class WardrobeView {
       if (!this.isPowerSubtabUnlocked(this.activePowerSubtab)) return;
       this.hooks.onCue?.('paper');
       if (this.activePowerSubtab === 'gust') {
-        this.hooks.onTestPowerFx?.(this.selectedPowerFxId);
+        this.hooks.onTestPowerFx?.(this.selected.gust);
       } else if (this.activePowerSubtab === 'earth') {
-        this.callTestPowerSkin('earth', this.selectedEarthSkinId);
+        this.callTestPowerSkin('earth', this.selected.earth);
       } else if (this.activePowerSubtab === 'boulder') {
-        this.callTestPowerSkin('boulder', this.selectedBoulderSkinId);
+        this.callTestPowerSkin('boulder', this.selected.boulder);
       } else if (this.activePowerSubtab === 'nimbus') {
-        this.callTestPowerSkin('nimbus', this.selectedNimbusSkinId);
+        this.callTestPowerSkin('nimbus', this.selected.nimbus);
       } else if (this.activePowerSubtab === 'tether') {
-        this.callTestPowerSkin('tether', this.selectedTetherSkinId);
+        this.callTestPowerSkin('tether', this.selected.tether);
       } else {
-        this.callTestPowerSkin('chrono', this.selectedChronoSkinId);
+        this.callTestPowerSkin('chrono', this.selected.chrono);
       }
     }
   }
 
   private onPrimaryCta() {
     if (this.equipButton.disabled) return;
-    let acted = false;
-    let bought = false;
-    let equippedNew = false;
-    let boughtKey: string | null = null;
+    const progress: PrimaryActionProgress = {
+      acted: false,
+      bought: false,
+      equippedNew: false,
+      boughtKey: null,
+    };
     const prevStars = this.career.goldStars;
+    const state = this.career.value;
+    const onCue = (cue: 'paper' | 'stamp') => this.hooks.onCue?.(cue);
 
     if (this.activeTab === 'gary') {
-      const skin = this.skinById(this.selectedSkinId);
-      if (!skin) return;
-      if (this.isSkinOwned(skin)) {
-        const wasEquipped = this.career.equippedSkin === skin.id;
-        if (this.career.equipSkin(skin.id)) {
-          this.hooks.onCue?.('stamp');
-          acted = true;
-          equippedNew = !wasEquipped;
-        }
-      } else if (skin.price !== null && skin.price > 0) {
-        if (this.career.buySkin(skin.id)) {
-          this.hooks.onCue?.('stamp');
-          acted = true;
-          bought = true;
-          boughtKey = `gary:${skin.id}`;
-        }
-      }
+      const applied = equipOrBuyCosmetic(SKIN_SLOT, this.skins, this.selected.gary, 'gary', progress, {
+        state,
+        isEquipped: (id) => this.career.equippedSkin === id,
+        equip: (id) => this.career.equipSkin(id),
+        buy: (id) => this.career.buySkin(id),
+        onCue,
+      });
+      if (!applied) return;
       this.syncStagePreviews(false);
     } else if (this.activeTab === 'powers') {
       if (this.activePowerSubtab === 'gust') {
-        const fx = this.powerFx.find((entry) => entry.id === this.selectedPowerFxId);
-        if (!fx) return;
-        if (this.isPowerFxOwned(fx)) {
-          const wasEquipped = this.career.equippedPowerFx === fx.id;
-          if (this.career.equipPowerFx(fx.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            equippedNew = !wasEquipped;
-          }
-        } else if (fx.price > 0) {
-          if (this.career.buyPowerFx(fx.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            bought = true;
-            boughtKey = `powers:${fx.id}`;
-          }
-        }
+        const applied = equipOrBuyCosmetic(POWER_FX_SLOT, this.powerFx, this.selected.gust, 'powers', progress, {
+          state,
+          isEquipped: (id) => this.career.equippedPowerFx === id,
+          equip: (id) => this.career.equipPowerFx(id),
+          buy: (id) => this.career.buyPowerFx(id),
+          onCue,
+        });
+        if (!applied) return;
       } else if (this.activePowerSubtab === 'earth') {
-        const skin = this.earthSkins.find((entry) => entry.id === this.selectedEarthSkinId);
-        if (!skin) return;
-        if (this.isEarthSkinOwned(skin)) {
-          const wasEquipped = this.career.equippedEarthSkin === skin.id;
-          if (this.career.equipEarthSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            equippedNew = !wasEquipped;
-          }
-        } else if (skin.price > 0) {
-          if (this.career.buyEarthSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            bought = true;
-            boughtKey = `earth:${skin.id}`;
-          }
-        }
+        const applied = equipOrBuyCosmetic(EARTH_SLOT, this.earthSkins, this.selected.earth, 'earth', progress, {
+          state,
+          isEquipped: (id) => this.career.equippedEarthSkin === id,
+          equip: (id) => this.career.equipEarthSkin(id),
+          buy: (id) => this.career.buyEarthSkin(id),
+          onCue,
+        });
+        if (!applied) return;
       } else if (this.activePowerSubtab === 'boulder') {
-        const skin = this.boulderSkins.find((entry) => entry.id === this.selectedBoulderSkinId);
-        if (!skin) return;
-        if (this.isBoulderSkinOwned(skin)) {
-          const wasEquipped = this.career.equippedBoulderSkin === skin.id;
-          if (this.career.equipBoulderSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            equippedNew = !wasEquipped;
-          }
-        } else if (skin.price > 0) {
-          if (this.career.buyBoulderSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            bought = true;
-            boughtKey = `boulder:${skin.id}`;
-          }
-        }
+        const applied = equipOrBuyCosmetic(BOULDER_SLOT, this.boulderSkins, this.selected.boulder, 'boulder', progress, {
+          state,
+          isEquipped: (id) => this.career.equippedBoulderSkin === id,
+          equip: (id) => this.career.equipBoulderSkin(id),
+          buy: (id) => this.career.buyBoulderSkin(id),
+          onCue,
+        });
+        if (!applied) return;
       } else if (this.activePowerSubtab === 'nimbus') {
-        if (!this.isPowerSubtabUnlocked('nimbus')) return;
-        const skin = this.nimbusSkins.find((entry) => entry.id === this.selectedNimbusSkinId);
-        if (!skin) return;
-        if (this.isNimbusSkinOwned(skin)) {
-          const wasEquipped = this.career.equippedNimbusSkin === skin.id;
-          if (this.career.equipNimbusSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            equippedNew = !wasEquipped;
-          }
-        } else if (skin.price > 0) {
-          if (this.career.buyNimbusSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            bought = true;
-            boughtKey = `nimbus:${skin.id}`;
-          }
-        }
+        const applied = equipOrBuyCosmetic(NIMBUS_SLOT, this.nimbusSkins, this.selected.nimbus, 'nimbus', progress, {
+          state,
+          canAct: () => this.isPowerSubtabUnlocked('nimbus'),
+          isEquipped: (id) => this.career.equippedNimbusSkin === id,
+          equip: (id) => this.career.equipNimbusSkin(id),
+          buy: (id) => this.career.buyNimbusSkin(id),
+          onCue,
+        });
+        if (!applied) return;
       } else if (this.activePowerSubtab === 'tether') {
-        if (!this.isPowerSubtabUnlocked('tether')) return;
-        const skin = this.tetherSkins.find((entry) => entry.id === this.selectedTetherSkinId);
-        if (!skin) return;
-        if (this.isTetherSkinOwned(skin)) {
-          const wasEquipped = this.career.equippedTetherSkin === skin.id;
-          if (this.career.equipTetherSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            equippedNew = !wasEquipped;
-          }
-        } else if (skin.price > 0) {
-          if (this.career.buyTetherSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            bought = true;
-            boughtKey = `tether:${skin.id}`;
-          }
-        }
+        const applied = equipOrBuyCosmetic(TETHER_SLOT, this.tetherSkins, this.selected.tether, 'tether', progress, {
+          state,
+          canAct: () => this.isPowerSubtabUnlocked('tether'),
+          isEquipped: (id) => this.career.equippedTetherSkin === id,
+          equip: (id) => this.career.equipTetherSkin(id),
+          buy: (id) => this.career.buyTetherSkin(id),
+          onCue,
+        });
+        if (!applied) return;
       } else {
-        if (!this.isPowerSubtabUnlocked('chrono')) return;
-        const skin = this.chronoSkins.find((entry) => entry.id === this.selectedChronoSkinId);
-        if (!skin) return;
-        if (this.isChronoSkinOwned(skin)) {
-          const wasEquipped = this.career.equippedChronoSkin === skin.id;
-          if (this.career.equipChronoSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            equippedNew = !wasEquipped;
-          }
-        } else if (skin.price !== null && skin.price > 0) {
-          if (this.career.buyChronoSkin(skin.id)) {
-            this.hooks.onCue?.('stamp');
-            acted = true;
-            bought = true;
-            boughtKey = `chrono:${skin.id}`;
-          }
-        }
+        const applied = equipOrBuyCosmetic(CHRONO_SLOT, this.chronoSkins, this.selected.chrono, 'chrono', progress, {
+          state,
+          canAct: () => this.isPowerSubtabUnlocked('chrono'),
+          isEquipped: (id) => this.career.equippedChronoSkin === id,
+          equip: (id) => this.career.equipChronoSkin(id),
+          buy: (id) => this.career.buyChronoSkin(id),
+          onCue,
+        });
+        if (!applied) return;
       }
-      this.syncStagePreviews(bought || equippedNew);
+      this.syncStagePreviews(progress.bought || progress.equippedNew);
     } else if (this.activeTab === 'shrines') {
-      const shrine = this.shrines.find((entry) => entry.id === this.selectedShrineId);
-      if (!shrine) return;
-      if (this.isShrineOwned(shrine)) {
-        const wasEquipped = this.career.equippedShrine === shrine.id;
-        if (this.career.equipShrine(shrine.id)) {
-          this.hooks.onCue?.('stamp');
-          acted = true;
-          equippedNew = !wasEquipped;
-        }
-      } else if (shrine.price !== null && shrine.price > 0) {
-        if (this.career.buyShrine(shrine.id)) {
-          this.hooks.onCue?.('stamp');
-          acted = true;
-          bought = true;
-          boughtKey = `shrines:${shrine.id}`;
-        }
-      }
+      const applied = equipOrBuyCosmetic(SHRINE_SLOT, this.shrines, this.selected.shrines, 'shrines', progress, {
+        state,
+        isEquipped: (id) => this.career.equippedShrine === id,
+        equip: (id) => this.career.equipShrine(id),
+        buy: (id) => this.career.buyShrine(id),
+        onCue,
+      });
+      if (!applied) return;
       this.syncStagePreviews(false);
     }
 
-    if (bought && boughtKey) {
-      this.triggerIssuedStamp(boughtKey);
-      this.animateStarPurchase(prevStars, this.career.goldStars);
+    if (progress.bought && progress.boughtKey) {
+      this.fx.triggerIssuedStamp(progress.boughtKey);
+      this.fx.animateStarPurchase(prevStars, this.career.goldStars);
       this.hooks.onCelebrate?.('buy');
       this.render();
-    } else if (equippedNew) {
+    } else if (progress.equippedNew) {
       this.hooks.onCelebrate?.('equip');
       this.render();
-    } else if (!acted) {
+    } else if (!progress.acted) {
       this.render();
     }
 
-    if (acted && this.equipButton.disabled) {
+    if (progress.acted && this.equipButton.disabled) {
       this.restoreFocusAfterCta();
     }
   }
@@ -966,11 +853,11 @@ export class WardrobeView {
   private restoreFocusAfterCta() {
     const activeCard =
       this.activeTab === 'gary'
-        ? this.skinCards.get(this.selectedSkinId)?.button
+        ? this.skinCards.get(this.selected.gary)?.button
         : this.activeTab === 'powers'
           ? this.activePowerCard()?.button
           : this.activeTab === 'shrines'
-            ? this.shrineCards.get(this.selectedShrineId)?.button
+            ? this.shrineCards.get(this.selected.shrines)?.button
             : undefined;
     if (activeCard && this.grid.contains(activeCard) && !this.grid.hidden) {
       activeCard.focus();
@@ -980,12 +867,12 @@ export class WardrobeView {
   }
 
   private activePowerCard(): LockerCardUi | undefined {
-    if (this.activePowerSubtab === 'gust') return this.powerCards.get(this.selectedPowerFxId);
-    if (this.activePowerSubtab === 'earth') return this.earthCards.get(this.selectedEarthSkinId);
-    if (this.activePowerSubtab === 'boulder') return this.boulderCards.get(this.selectedBoulderSkinId);
-    if (this.activePowerSubtab === 'nimbus') return this.nimbusCards.get(this.selectedNimbusSkinId);
-    if (this.activePowerSubtab === 'chrono') return this.chronoCards.get(this.selectedChronoSkinId);
-    return this.tetherCards.get(this.selectedTetherSkinId);
+    if (this.activePowerSubtab === 'gust') return this.powerCards.get(this.selected.gust);
+    if (this.activePowerSubtab === 'earth') return this.earthCards.get(this.selected.earth);
+    if (this.activePowerSubtab === 'boulder') return this.boulderCards.get(this.selected.boulder);
+    if (this.activePowerSubtab === 'nimbus') return this.nimbusCards.get(this.selected.nimbus);
+    if (this.activePowerSubtab === 'chrono') return this.chronoCards.get(this.selected.chrono);
+    return this.tetherCards.get(this.selected.tether);
   }
 
   private toggleShuffle() {
@@ -1004,11 +891,7 @@ export class WardrobeView {
   }
 
   private selection(): CosmeticIdBySlot {
-    return {
-      gary: this.selectedSkinId, gust: this.selectedPowerFxId, earth: this.selectedEarthSkinId,
-      boulder: this.selectedBoulderSkinId, nimbus: this.selectedNimbusSkinId, tether: this.selectedTetherSkinId,
-      chrono: this.selectedChronoSkinId, shrines: this.selectedShrineId,
-    };
+    return this.selected;
   }
 
   private syncShowcase() {
@@ -1024,7 +907,7 @@ export class WardrobeView {
     const equipped = this.career.value[EQUIPMENT[slot]];
     const id = this.comparing ? equipped : selected;
     const item = CATALOG[slot].find(entry => entry.id === id);
-    const tint = item && 'swatch' in item ? item.swatch.primary : GARY_SKIN_META[this.comparing ? this.career.equippedSkin : this.selectedSkinId]?.swatch.shirt ?? '#ffd363';
+    const tint = item && 'swatch' in item ? item.swatch.primary : GARY_SKIN_META[this.comparing ? this.career.equippedSkin : this.selected.gary]?.swatch.shirt ?? '#ffd363';
     this.stageLabel.textContent = (this.comparing ? 'Equipped · ' : '') + (item?.name ?? id);
     this.compare.disabled = selected === equipped;
     this.compare.textContent = this.comparing ? 'Show selection' : selected === equipped ? 'Equipped ✓' : 'Compare';
@@ -1137,42 +1020,42 @@ export class WardrobeView {
         this.yaw = 0;
       },
       selectGary: (id) => {
-        this.selectedSkinId = id;
+        this.selected.gary = id;
         this.activeTab = 'gary';
       },
       selectShrine: (id) => {
-        this.selectedShrineId = id;
+        this.selected.shrines = id;
         this.activeTab = 'shrines';
       },
       selectPowerFx: (id) => {
         this.activeTab = 'powers';
         this.activePowerSubtab = 'gust';
-        this.selectedPowerFxId = id;
+        this.selected.gust = id;
       },
       selectEarthSkin: (id) => {
         this.activeTab = 'powers';
         this.activePowerSubtab = 'earth';
-        this.selectedEarthSkinId = id;
+        this.selected.earth = id;
       },
       selectBoulderSkin: (id) => {
         this.activeTab = 'powers';
         this.activePowerSubtab = 'boulder';
-        this.selectedBoulderSkinId = id;
+        this.selected.boulder = id;
       },
       selectNimbusSkin: (id) => {
         this.activeTab = 'powers';
         this.activePowerSubtab = 'nimbus';
-        this.selectedNimbusSkinId = id;
+        this.selected.nimbus = id;
       },
       selectTetherSkin: (id) => {
         this.activeTab = 'powers';
         this.activePowerSubtab = 'tether';
-        this.selectedTetherSkinId = id;
+        this.selected.tether = id;
       },
       selectChronoSkin: (id) => {
         this.activeTab = 'powers';
         this.activePowerSubtab = 'chrono';
-        this.selectedChronoSkinId = id;
+        this.selected.chrono = id;
       },
       finish: () => {
         this.syncStagePreviews(true);
@@ -1182,190 +1065,51 @@ export class WardrobeView {
     });
   }
 
-  private triggerIssuedStamp(key: string) {
-    this.issuedKey = key;
-    if (this.issuedTimer !== undefined) window.clearTimeout(this.issuedTimer);
-    this.issuedTimer = window.setTimeout(() => {
-      this.issuedKey = null;
-      this.issuedTimer = undefined;
-      this.issuedStampEl?.remove();
-      this.issuedStampEl = null;
-      this.issuedCardBtn?.classList.remove('is-issued');
-      this.issuedCardBtn = null;
-    }, ISSUED_STAMP_MS);
-  }
-
-  private animateStarPurchase(fromStars: number, toStars: number) {
-    if (this.bankRafId !== undefined && typeof cancelAnimationFrame === 'function') {
-      cancelAnimationFrame(this.bankRafId);
-      this.bankRafId = undefined;
-    }
-    const reduced = this.isReducedMotion();
-    if (reduced || typeof requestAnimationFrame !== 'function' || fromStars === toStars) {
-      this.starBank.textContent = `★ ${toStars}`;
-      return;
-    }
-
-    this.starBank.textContent = `★ ${fromStars}`;
-    this.popStarBank();
-    this.spawnStarBurst();
-    const startAt = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    const step = (now: number) => {
-      const elapsed = Math.max(0, now - startAt);
-      const u = Math.min(1, elapsed / BANK_TICK_MS);
-      const eased = 1 - (1 - u) * (1 - u);
-      const value = Math.round(fromStars + (toStars - fromStars) * eased);
-      this.starBank.textContent = `★ ${value}`;
-      if (u < 1 && this.open) {
-        this.bankRafId = requestAnimationFrame(step);
-      } else {
-        this.starBank.textContent = `★ ${toStars}`;
-        this.bankRafId = undefined;
-      }
-    };
-    this.bankRafId = requestAnimationFrame(step);
-  }
-
-  private popStarBank() {
-    if (this.isReducedMotion()) return;
-    this.starBank.classList.remove('is-pop');
-    void this.starBank.offsetWidth;
-    this.starBank.classList.add('is-pop');
-    if (this.bankPopTimer !== undefined) window.clearTimeout(this.bankPopTimer);
-    this.bankPopTimer = window.setTimeout(() => {
-      this.starBank.classList.remove('is-pop');
-      this.bankPopTimer = undefined;
-    }, 340);
-  }
-
-  private spawnStarBurst() {
-    if (this.isReducedMotion()) return;
-    this.starBurst.replaceChildren();
-    const vectors: readonly [number, number][] = [
-      [-32, -16],
-      [-20, -28],
-      [0, -30],
-      [22, -26],
-      [34, -12],
-      [-24, 16],
-      [24, 16],
-    ];
-    for (let i = 0; i < vectors.length; i++) {
-      const [dx, dy] = vectors[i];
-      const spark = el('span', 'locker-star-spark', this.starBurst);
-      spark.textContent = '★';
-      spark.style.setProperty('--dx', `${dx}px`);
-      spark.style.setProperty('--dy', `${dy}px`);
-      spark.style.setProperty('--delay', `${i * 18}ms`);
-    }
-    if (this.bankBurstTimer !== undefined) window.clearTimeout(this.bankBurstTimer);
-    this.bankBurstTimer = window.setTimeout(() => {
-      this.starBurst.replaceChildren();
-      this.bankBurstTimer = undefined;
-    }, 480);
-  }
-
-  private isReducedMotion(): boolean {
-    return this.hooks.prefersReducedMotion?.() ??
-      (typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches);
-  }
-
   private hasLiveStage(): boolean {
     return this.hooks.hasStage?.() ?? false;
   }
 
   // ------------------------------------------------------------------ lookups & predicates
 
-  private resolveSkin(preferred: GarySkinId): GarySkinId {
-    return this.skins.some((skin) => skin.id === preferred) ? preferred : (this.skins[0]?.id ?? preferred);
-  }
-
-  private resolvePowerFx(preferred: PowerFxId): PowerFxId {
-    return this.powerFx.some((fx) => fx.id === preferred) ? preferred : (this.powerFx[0]?.id ?? preferred);
-  }
-
-  private resolveEarthSkin(preferred: EarthSkinId): EarthSkinId {
-    return this.earthSkins.some((skin) => skin.id === preferred) ? preferred : (this.earthSkins[0]?.id ?? preferred);
-  }
-
-  private resolveBoulderSkin(preferred: BoulderSkinId): BoulderSkinId {
-    return this.boulderSkins.some((skin) => skin.id === preferred) ? preferred : (this.boulderSkins[0]?.id ?? preferred);
-  }
-
-  private resolveNimbusSkin(preferred: NimbusSkinId): NimbusSkinId {
-    return this.nimbusSkins.some((skin) => skin.id === preferred) ? preferred : (this.nimbusSkins[0]?.id ?? preferred);
-  }
-
-  private resolveTetherSkin(preferred: TetherSkinId): TetherSkinId {
-    return this.tetherSkins.some((skin) => skin.id === preferred) ? preferred : (this.tetherSkins[0]?.id ?? preferred);
-  }
-
-  private resolveChronoSkin(preferred: ChronoSkinId): ChronoSkinId {
-    return this.chronoSkins.some((skin) => skin.id === preferred) ? preferred : (this.chronoSkins[0]?.id ?? preferred);
-  }
-
-  private resolveShrine(preferred: ShrineMonumentId): ShrineMonumentId {
-    return this.shrines.some((s) => s.id === preferred) ? preferred : (this.shrines[0]?.id ?? preferred);
-  }
-
-  private skinById(skinId: GarySkinId): GarySkinDef | undefined {
-    return this.skins.find((skin) => skin.id === skinId);
+  private catalogs(): CosmeticCatalogs {
+    return {
+      skins: this.skins,
+      powerFx: this.powerFx,
+      earthSkins: this.earthSkins,
+      boulderSkins: this.boulderSkins,
+      nimbusSkins: this.nimbusSkins,
+      tetherSkins: this.tetherSkins,
+      chronoSkins: this.chronoSkins,
+      shrines: this.shrines,
+    };
   }
 
   private isSkinOwned(skin: GarySkinDef | undefined): boolean {
-    if (!skin) return false;
-    const state = this.career.value;
-    if (skinUnlockSource(skin) === 'default') return true;
-    if (GARY_SKINS.some((entry) => entry.id === skin.id)) {
-      return isSkinUnlocked(state, skin.id);
-    }
-    return state.ownedSkins.includes(skin.id) ||
-      Boolean(skin.citationId && state.unlockedCitations.includes(skin.citationId));
+    return SKIN_SLOT.isOwned(this.career.value, skin);
   }
 
   private isPowerFxOwned(fx: PowerFxDef | undefined): boolean {
-    if (!fx) return false;
-    return isPowerFxUnlocked(this.career.value, fx.id);
+    return POWER_FX_SLOT.isOwned(this.career.value, fx);
   }
 
   private isEarthSkinOwned(skin: EarthSkinDef | undefined): boolean {
-    if (!skin) return false;
-    if (EARTH_SKINS.some((entry) => entry.id === skin.id)) {
-      return isEarthSkinUnlocked(this.career.value, skin.id);
-    }
-    return skin.price === 0 || this.career.value.ownedEarthSkins.includes(skin.id);
+    return EARTH_SLOT.isOwned(this.career.value, skin);
   }
 
   private isBoulderSkinOwned(skin: BoulderSkinDef | undefined): boolean {
-    if (!skin) return false;
-    if (BOULDER_SKINS.some((entry) => entry.id === skin.id)) {
-      return isBoulderSkinUnlocked(this.career.value, skin.id);
-    }
-    return skin.price === 0 || this.career.value.ownedBoulderSkins.includes(skin.id);
+    return BOULDER_SLOT.isOwned(this.career.value, skin);
   }
 
   private isNimbusSkinOwned(skin: NimbusSkinDef | undefined): boolean {
-    if (!skin) return false;
-    if (NIMBUS_SKINS.some((entry) => entry.id === skin.id)) {
-      return isNimbusSkinUnlocked(this.career.value, skin.id);
-    }
-    return skin.price === 0 || this.career.value.ownedNimbusSkins.includes(skin.id);
+    return NIMBUS_SLOT.isOwned(this.career.value, skin);
   }
 
   private isTetherSkinOwned(skin: TetherSkinDef | undefined): boolean {
-    if (!skin) return false;
-    if (TETHER_SKINS.some((entry) => entry.id === skin.id)) {
-      return isTetherSkinUnlocked(this.career.value, skin.id);
-    }
-    return skin.price === 0 || this.career.value.ownedTetherSkins.includes(skin.id);
+    return TETHER_SLOT.isOwned(this.career.value, skin);
   }
 
   private isChronoSkinOwned(skin: ChronoSkinDef | undefined): boolean {
-    if (!skin) return false;
-    if (CHRONO_SKINS.some((entry) => entry.id === skin.id)) {
-      return isChronoSkinUnlocked(this.career.value, skin.id);
-    }
-    return skin.price === 0 || this.career.value.ownedChronoSkins.includes(skin.id);
+    return CHRONO_SLOT.isOwned(this.career.value, skin);
   }
 
   private isPowerSubtabUnlocked(subtab: PowerSkinSubtab): boolean {
@@ -1373,8 +1117,7 @@ export class WardrobeView {
   }
 
   private isShrineOwned(shrine: ShrineMonumentDef | undefined): boolean {
-    if (!shrine) return false;
-    return isShrineUnlocked(this.career.value, shrine.id);
+    return SHRINE_SLOT.isOwned(this.career.value, shrine);
   }
 
   private progressForCitation(citation: CitationDef, state: CareerState = this.career.value): CitationProgress {
@@ -1389,7 +1132,7 @@ export class WardrobeView {
 
   private revealCard(card: HTMLElement) {
     if (typeof card.scrollIntoView !== 'function') return;
-    card.scrollIntoView({ block: 'nearest', behavior: this.isReducedMotion() ? 'auto' : 'smooth' });
+    card.scrollIntoView({ block: 'nearest', behavior: prefersReducedMotion(this.hooks) ? 'auto' : 'smooth' });
   }
 
   private updateScrollShadows() {
@@ -1414,7 +1157,7 @@ export class WardrobeView {
       button.setAttribute('aria-pressed', String(page === this.careerPage));
     }
 
-    if (this.bankRafId === undefined) {
+    if (!this.fx.isBankAnimating) {
       this.starBank.textContent = `★ ${state.goldStars}`;
     }
     this.starBank.setAttribute('aria-label', `Gold Star balance: ${state.goldStars} stars`);
@@ -1435,7 +1178,7 @@ export class WardrobeView {
     const isCitations = this.activeTab === 'citations';
     const showShuffle = this.activeTab === 'gary';
     const showPowerSubtabs = this.activeTab === 'powers';
-    const showItemFilters = !isCitations && this.currentCatalogTotal() > 6;
+    const showItemFilters = !isCitations && catalogTotal(this.itemTabContext()) > 6;
     this.itemFilterWrap.hidden = !showItemFilters;
     this.shuffleBtn.hidden = !showShuffle;
     this.powerSubtabStrip.hidden = !showPowerSubtabs;
@@ -1482,7 +1225,7 @@ export class WardrobeView {
       this.bountySpotlight.hidden = true;
       this.citationsList.hidden = true;
       this.equipButton.hidden = false;
-      this.renderItemTab(state);
+      renderItemTab(this.itemTabContext(), state);
     }
 
     this.updateScrollShadows();
@@ -1518,348 +1261,40 @@ export class WardrobeView {
     }
   }
 
-  private renderItemTab(state: Readonly<CareerState>) {
-    const showPowerLock = this.activeTab === 'powers' && !this.isPowerSubtabUnlocked(this.activePowerSubtab);
-    this.powerLockBanner.hidden = !showPowerLock;
-    if (showPowerLock) {
-      const req = powerUnlockRequirement(this.activePowerSubtab) ?? 'Unlock this power through Heaven HR progression.';
-      this.powerLockBanner.textContent = `🔒 Equipment Not Yet Issued — ${req}`;
-    } else {
-      this.powerLockBanner.textContent = '';
-    }
-
-    if (this.activeTab === 'gary') {
-      const ownedCount = this.skins.filter((skin) => this.isSkinOwned(skin)).length;
-      const listed = this.skins.filter(skin => skinUnlockSource(skin) !== 'secret' || this.isSkinOwned(skin));
-      this.syncItemFilters(listed.length, ownedCount);
-      this.syncShuffleButton(state, ownedCount);
-
-      const visible = listed.filter((skin) => this.matchesItemFilter(this.isSkinOwned(skin)));
-      if (visible.length && !visible.some((skin) => skin.id === this.selectedSkinId)) {
-        this.selectedSkinId = visible[0].id;
-        this.syncStagePreviews(false);
-      }
-      const selected = this.skinById(this.selectedSkinId) ?? this.skins[0];
-      if (selected) this.selectedSkinId = selected.id;
-
-      this.mountGridCards(
-        `gary:${visible.map((s) => s.id).join('|')}`,
-        visible.map((s) => this.skinCards.get(s.id)!),
-      );
-      for (const skin of visible) {
-        const ui = this.skinCards.get(skin.id)!;
-        const owned = this.isSkinOwned(skin);
-        const equipped = state.equippedSkin === skin.id;
-        const isSelected = this.selectedSkinId === skin.id;
-        const unseen = owned && !equipped && (state.unseenSkins.includes(skin.id) || this.sessionUnseenSkins.has(skin.id));
-        this.syncCardState(ui, {
-          owned,
-          equipped,
-          isSelected,
-          unseen,
-          issued: this.issuedKey === `gary:${skin.id}`,
-          price: skin.price,
-          isTrophy: skin.price === null && skin.citationId !== null,
-          goldStars: state.goldStars,
-        });
-      }
-      syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'All outfits owned — Heaven HR is officially out of hats.');
-      renderSkinDetail(this.itemDetailContext(), selected, state);
-      return;
-    }
-
-    if (this.activeTab === 'powers') {
-      if (this.activePowerSubtab === 'gust') {
-        const ownedCount = this.powerFx.filter((fx) => this.isPowerFxOwned(fx)).length;
-        this.syncItemFilters(this.powerFx.length, ownedCount);
-
-        const visible = this.powerFx.filter((fx) => this.matchesItemFilter(this.isPowerFxOwned(fx)));
-        if (visible.length && !visible.some((fx) => fx.id === this.selectedPowerFxId)) {
-          this.selectedPowerFxId = visible[0].id;
-          this.syncStagePreviews(false);
-        }
-        const selected = this.powerFx.find((fx) => fx.id === this.selectedPowerFxId) ?? this.powerFx[0];
-        if (selected) this.selectedPowerFxId = selected.id;
-
-        this.mountGridCards(
-          `powers:gust:${visible.map((fx) => fx.id).join('|')}`,
-          visible.map((fx) => this.powerCards.get(fx.id)!),
-        );
-        for (const fx of visible) {
-          const ui = this.powerCards.get(fx.id)!;
-          const owned = this.isPowerFxOwned(fx);
-          const equipped = state.equippedPowerFx === fx.id;
-          const isSelected = this.selectedPowerFxId === fx.id;
-          this.syncCardState(ui, {
-            owned,
-            equipped,
-            isSelected,
-            unseen: false,
-            issued: this.issuedKey === `powers:${fx.id}`,
-            price: fx.price,
-            isTrophy: false,
-            goldStars: state.goldStars,
-          });
-        }
-        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Divine FX theme unlocked — full celestial palette.');
-        renderPowerFxDetail(this.itemDetailContext(), selected, state);
-      } else if (this.activePowerSubtab === 'earth') {
-        const ownedCount = this.earthSkins.filter((skin) => this.isEarthSkinOwned(skin)).length;
-        this.syncItemFilters(this.earthSkins.length, ownedCount);
-        const visible = this.earthSkins.filter((skin) => this.matchesItemFilter(this.isEarthSkinOwned(skin)));
-        if (visible.length && !visible.some((skin) => skin.id === this.selectedEarthSkinId)) {
-          this.selectedEarthSkinId = visible[0].id;
-          this.syncStagePreviews(false);
-        }
-        const selected = this.earthSkins.find((skin) => skin.id === this.selectedEarthSkinId) ?? this.earthSkins[0];
-        if (selected) this.selectedEarthSkinId = selected.id;
-        this.mountGridCards(
-          `powers:earth:${visible.map((skin) => skin.id).join('|')}`,
-          visible.map((skin) => this.earthCards.get(skin.id)!),
-        );
-        for (const skin of visible) {
-          const ui = this.earthCards.get(skin.id)!;
-          const owned = this.isEarthSkinOwned(skin);
-          const equipped = state.equippedEarthSkin === skin.id;
-          const isSelected = this.selectedEarthSkinId === skin.id;
-          this.syncCardState(ui, {
-            owned,
-            equipped,
-            isSelected,
-            unseen: false,
-            issued: this.issuedKey === `earth:${skin.id}`,
-            price: skin.price,
-            isTrophy: false,
-            goldStars: state.goldStars,
-          });
-        }
-        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Earth skin unlocked — the mountain has never been more HR-compliant.');
-        renderPowerSkinDetail(this.itemDetailContext(), 'earth', selected, state);
-      } else if (this.activePowerSubtab === 'boulder') {
-        const ownedCount = this.boulderSkins.filter((skin) => this.isBoulderSkinOwned(skin)).length;
-        this.syncItemFilters(this.boulderSkins.length, ownedCount);
-        const visible = this.boulderSkins.filter((skin) => this.matchesItemFilter(this.isBoulderSkinOwned(skin)));
-        if (visible.length && !visible.some((skin) => skin.id === this.selectedBoulderSkinId)) {
-          this.selectedBoulderSkinId = visible[0].id;
-          this.syncStagePreviews(false);
-        }
-        const selected = this.boulderSkins.find((skin) => skin.id === this.selectedBoulderSkinId) ?? this.boulderSkins[0];
-        if (selected) this.selectedBoulderSkinId = selected.id;
-        this.mountGridCards(
-          `powers:boulder:${visible.map((skin) => skin.id).join('|')}`,
-          visible.map((skin) => this.boulderCards.get(skin.id)!),
-        );
-        for (const skin of visible) {
-          const ui = this.boulderCards.get(skin.id)!;
-          const owned = this.isBoulderSkinOwned(skin);
-          const equipped = state.equippedBoulderSkin === skin.id;
-          const isSelected = this.selectedBoulderSkinId === skin.id;
-          this.syncCardState(ui, {
-            owned,
-            equipped,
-            isSelected,
-            unseen: false,
-            issued: this.issuedKey === `boulder:${skin.id}`,
-            price: skin.price,
-            isTrophy: false,
-            goldStars: state.goldStars,
-          });
-        }
-        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Sky Boulder skin unlocked — plenty of rocks in the sky.');
-        renderPowerSkinDetail(this.itemDetailContext(), 'boulder', selected, state);
-      } else if (this.activePowerSubtab === 'nimbus') {
-        const ownedCount = this.nimbusSkins.filter((skin) => this.isNimbusSkinOwned(skin)).length;
-        this.syncItemFilters(this.nimbusSkins.length, ownedCount);
-        const visible = this.nimbusSkins.filter((skin) => this.matchesItemFilter(this.isNimbusSkinOwned(skin)));
-        if (visible.length && !visible.some((skin) => skin.id === this.selectedNimbusSkinId)) {
-          this.selectedNimbusSkinId = visible[0].id;
-          this.syncStagePreviews(false);
-        }
-        const selected = this.nimbusSkins.find((skin) => skin.id === this.selectedNimbusSkinId) ?? this.nimbusSkins[0];
-        if (selected) this.selectedNimbusSkinId = selected.id;
-        this.mountGridCards(
-          `powers:nimbus:${visible.map((skin) => skin.id).join('|')}`,
-          visible.map((skin) => this.nimbusCards.get(skin.id)!),
-        );
-        for (const skin of visible) {
-          const ui = this.nimbusCards.get(skin.id)!;
-          const owned = this.isNimbusSkinOwned(skin);
-          const equipped = state.equippedNimbusSkin === skin.id;
-          const isSelected = this.selectedNimbusSkinId === skin.id;
-          this.syncCardState(ui, {
-            owned,
-            equipped,
-            isSelected,
-            unseen: false,
-            issued: this.issuedKey === `nimbus:${skin.id}`,
-            price: skin.price,
-            isTrophy: false,
-            goldStars: state.goldStars,
-          });
-        }
-        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Nimbus Cloud skin unlocked — certified maximum fluff.');
-        renderPowerSkinDetail(this.itemDetailContext(), 'nimbus', selected, state);
-      } else if (this.activePowerSubtab === 'tether') {
-        const ownedCount = this.tetherSkins.filter((skin) => this.isTetherSkinOwned(skin)).length;
-        this.syncItemFilters(this.tetherSkins.length, ownedCount);
-        const visible = this.tetherSkins.filter((skin) => this.matchesItemFilter(this.isTetherSkinOwned(skin)));
-        if (visible.length && !visible.some((skin) => skin.id === this.selectedTetherSkinId)) {
-          this.selectedTetherSkinId = visible[0].id;
-          this.syncStagePreviews(false);
-        }
-        const selected = this.tetherSkins.find((skin) => skin.id === this.selectedTetherSkinId) ?? this.tetherSkins[0];
-        if (selected) this.selectedTetherSkinId = selected.id;
-        this.mountGridCards(
-          `powers:tether:${visible.map((skin) => skin.id).join('|')}`,
-          visible.map((skin) => this.tetherCards.get(skin.id)!),
-        );
-        for (const skin of visible) {
-          const ui = this.tetherCards.get(skin.id)!;
-          const owned = this.isTetherSkinOwned(skin);
-          const equipped = state.equippedTetherSkin === skin.id;
-          const isSelected = this.selectedTetherSkinId === skin.id;
-          this.syncCardState(ui, {
-            owned,
-            equipped,
-            isSelected,
-            unseen: false,
-            issued: this.issuedKey === `tether:${skin.id}`,
-            price: skin.price,
-            isTrophy: false,
-            goldStars: state.goldStars,
-          });
-        }
-        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Halo Tether skin unlocked — maximum celestial slack.');
-        renderPowerSkinDetail(this.itemDetailContext(), 'tether', selected, state);
-      } else {
-        const ownedCount = this.chronoSkins.filter((skin) => this.isChronoSkinOwned(skin)).length;
-        this.syncItemFilters(this.chronoSkins.length, ownedCount);
-        const visible = this.chronoSkins.filter((skin) => this.matchesItemFilter(this.isChronoSkinOwned(skin)));
-        if (visible.length && !visible.some((skin) => skin.id === this.selectedChronoSkinId)) {
-          this.selectedChronoSkinId = visible[0].id;
-          this.syncStagePreviews(false);
-        }
-        const selected = this.chronoSkins.find((skin) => skin.id === this.selectedChronoSkinId) ?? this.chronoSkins[0];
-        if (selected) this.selectedChronoSkinId = selected.id;
-        this.mountGridCards(
-          `powers:chrono:${visible.map((skin) => skin.id).join('|')}`,
-          visible.map((skin) => this.chronoCards.get(skin.id)!),
-        );
-        for (const skin of visible) {
-          const ui = this.chronoCards.get(skin.id)!;
-          const owned = this.isChronoSkinOwned(skin);
-          const equipped = state.equippedChronoSkin === skin.id;
-          const isSelected = this.selectedChronoSkinId === skin.id;
-          this.syncCardState(ui, {
-            owned,
-            equipped,
-            isSelected,
-            unseen: owned && !equipped && (state.unseenChronoSkins.includes(skin.id) || this.sessionUnseenChronoSkins.has(skin.id)),
-            issued: this.issuedKey === `chrono:${skin.id}`,
-            price: skin.price,
-            isTrophy: skin.price === null,
-            goldStars: state.goldStars,
-          });
-        }
-        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Chrono skin unlocked. Right on time.');
-        renderPowerSkinDetail(this.itemDetailContext(), 'chrono', selected, state);
-      }
-      return;
-    }
-
-    // shrines tab
-    const ownedCount = this.shrines.filter((s) => this.isShrineOwned(s)).length;
-    this.syncItemFilters(this.shrines.length, ownedCount);
-
-    const visible = this.shrines.filter((s) => this.matchesItemFilter(this.isShrineOwned(s)));
-    if (visible.length && !visible.some((s) => s.id === this.selectedShrineId)) {
-      this.selectedShrineId = visible[0].id;
-      this.syncStagePreviews(false);
-    }
-    const selected = this.shrines.find((s) => s.id === this.selectedShrineId) ?? this.shrines[0];
-    if (selected) this.selectedShrineId = selected.id;
-
-    this.mountGridCards(
-      `shrines:${visible.map((s) => s.id).join('|')}`,
-      visible.map((s) => this.shrineCards.get(s.id)!),
-    );
-    for (const shrine of visible) {
-      const ui = this.shrineCards.get(shrine.id)!;
-      const owned = this.isShrineOwned(shrine);
-      const equipped = state.equippedShrine === shrine.id;
-      const isSelected = this.selectedShrineId === shrine.id;
-      const unseen = owned && !equipped && (state.unseenShrines.includes(shrine.id) || this.sessionUnseenShrines.has(shrine.id));
-      this.syncCardState(ui, {
-        owned,
-        equipped,
-        isSelected,
-        unseen,
-        issued: this.issuedKey === `shrines:${shrine.id}`,
-        price: shrine.price,
-        isTrophy: shrine.price === null && Boolean(shrine.citationId),
-        goldStars: state.goldStars,
-      });
-    }
-    syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Shrine Monument unlocked — Gary’s pantheon is complete.');
-    renderShrineDetail(this.itemDetailContext(), selected, state);
-  }
-
-  private currentCatalogTotal(): number {
-    if (this.activeTab === 'gary') return this.skins.length;
-    if (this.activeTab === 'shrines') return this.shrines.length;
-    if (this.activeTab === 'powers') {
-      if (this.activePowerSubtab === 'gust') return this.powerFx.length;
-      if (this.activePowerSubtab === 'earth') return this.earthSkins.length;
-      if (this.activePowerSubtab === 'boulder') return this.boulderSkins.length;
-      if (this.activePowerSubtab === 'nimbus') return this.nimbusSkins.length;
-      if (this.activePowerSubtab === 'chrono') return this.chronoSkins.length;
-      return this.tetherSkins.length;
-    }
-    return 0;
-  }
-
-  private matchesItemFilter(owned: boolean): boolean {
-    if (this.itemFilter === 'all') return true;
-    return this.itemFilter === 'owned' ? owned : !owned;
-  }
-
-  private syncItemFilters(total: number, owned: number) {
-    // Small catalogs hide the filter tabs entirely, so never leave items hidden behind a stale filter.
-    if (total <= 6 && this.itemFilter !== 'all') this.itemFilter = 'all';
-    this.itemFilterWrap.hidden = total <= 6;
-    const counts: Record<ItemFilter, number> = {
-      all: total,
-      owned,
-      locked: Math.max(0, total - owned),
+  private itemTabContext(): ItemTabContext {
+    const view = this;
+    return {
+      career: this.career,
+      get activeTab() { return view.activeTab; },
+      get activePowerSubtab() { return view.activePowerSubtab; },
+      get itemFilter() { return view.itemFilter; },
+      set itemFilter(filter: ItemFilter) { view.itemFilter = filter; },
+      get issuedKey() { return view.fx.currentIssuedKey; },
+      selected: this.selected,
+      catalogs: this.catalogs(),
+      skinCards: this.skinCards,
+      powerCards: this.powerCards,
+      earthCards: this.earthCards,
+      boulderCards: this.boulderCards,
+      nimbusCards: this.nimbusCards,
+      tetherCards: this.tetherCards,
+      chronoCards: this.chronoCards,
+      shrineCards: this.shrineCards,
+      get sessionUnseenSkins() { return view.sessionUnseenSkins; },
+      get sessionUnseenChronoSkins() { return view.sessionUnseenChronoSkins; },
+      get sessionUnseenShrines() { return view.sessionUnseenShrines; },
+      powerLockBanner: this.powerLockBanner,
+      grid: this.grid,
+      empty: this.empty,
+      itemFilterWrap: this.itemFilterWrap,
+      itemFilterButtons: this.itemFilterButtons,
+      shuffleBtn: this.shuffleBtn,
+      get renderedGridKey() { return view.renderedGridKey; },
+      set renderedGridKey(key: string) { view.renderedGridKey = key; },
+      syncStagePreviews: (firePowerDemo: boolean) => this.syncStagePreviews(firePowerDemo),
+      itemDetailContext: () => this.itemDetailContext(),
+      markIssuedCard: (button: HTMLButtonElement) => this.fx.markIssuedCard(button),
     };
-    for (const [filter, tab] of this.itemFilterButtons) {
-      const active = filter === this.itemFilter;
-      tab.textContent = `${ITEM_FILTER_LABELS[filter]} (${counts[filter]})`;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-    }
-  }
-
-  private syncShuffleButton(state: Readonly<CareerState>, ownedCount: number) {
-    const canShuffle = ownedCount >= 2;
-    const shuffleOn = state.shuffleUnlocked && canShuffle;
-    this.shuffleBtn.disabled = !canShuffle;
-    this.shuffleBtn.textContent = '🎲 Shuffle';
-    this.shuffleBtn.classList.toggle('is-on', shuffleOn);
-    this.shuffleBtn.setAttribute('aria-pressed', String(shuffleOn));
-    this.shuffleBtn.title = canShuffle
-      ? 'Shuffle a random owned outfit each climb'
-      : 'Unlock 2+ skins to shuffle';
-  }
-
-  private mountGridCards(orderKey: string, cards: readonly LockerCardUi[]) {
-    if (orderKey === this.renderedGridKey) return;
-    this.renderedGridKey = orderKey;
-    this.grid.replaceChildren();
-    for (const card of cards) {
-      if (card) this.grid.appendChild(card.button);
-    }
   }
 
   // ------------------------------------------------------------------ detail & career contexts
@@ -1869,8 +1304,8 @@ export class WardrobeView {
       detail: this.detail,
       equipButton: this.equipButton,
       citations: this.citations,
-      issuedKey: this.issuedKey,
-      setIssuedStampEl: (stamp) => { this.issuedStampEl = stamp; },
+      issuedKey: this.fx.currentIssuedKey,
+      setIssuedStampEl: (stamp) => { this.fx.setIssuedStampEl(stamp); },
       progressForCitation: (citation, state) => this.progressForCitation(citation, state),
       isSkinOwned: (skin) => this.isSkinOwned(skin),
       isPowerFxOwned: (fx) => this.isPowerFxOwned(fx),
@@ -1882,10 +1317,6 @@ export class WardrobeView {
       isShrineOwned: (shrine) => this.isShrineOwned(shrine),
       isPowerSubtabUnlocked: (subtab) => this.isPowerSubtabUnlocked(subtab),
     };
-  }
-
-  private syncCardState(ui: LockerCardUi, info: CardStateInfo) {
-    applyCardState(ui, info, (button) => { this.issuedCardBtn = button; });
   }
 
   private careerDossierContext(): CareerDossierContext {

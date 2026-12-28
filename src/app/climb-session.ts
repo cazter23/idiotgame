@@ -1,11 +1,7 @@
 import type { GameAudio } from '../audio/game-audio';
 import { trackForLevel } from '../audio/samples';
-import type { StoryDirector } from '../cinematics/director';
 import type { CinematicContext, CinematicDefinition } from '../cinematics/types';
-import type { CommunityCourseDetail } from '../community/types';
 import { getSprintLeaderboardService } from '../community/sprint-leaderboard-api';
-import type { Renderer } from '../render/renderer';
-import { drawing as gardenDrawing, leaflet as gardenLeaflet, snapshot as gardenSnapshot } from '../render/story/garden-set';
 import type { RunCallback } from '../render/title-antics';
 import {
   CITATIONS,
@@ -24,201 +20,60 @@ import { countActiveModifiers } from '../sim/modifiers';
 import { Sim, type Modifiers, type SimEvent } from '../sim/sim';
 import { isStoryCaseId } from '../sim/story-state';
 import { collectAffordableItems } from '../ui/campaign-cta';
-import type { CareerStore } from '../ui/career-store';
-import type { DebugTools, TimeScale } from '../ui/debug-tools';
-import type { Hud } from '../ui/hud';
+import type { TimeScale } from '../ui/debug-tools';
 import type { Input } from '../ui/input';
 import { isTypingTarget } from '../ui/menu-nav';
-import type { Pause } from '../ui/pause';
-import {
-  buildCeremonyPayload,
-  buildPreviewPromotions,
-  type CeremonyPreviewPreset,
-  type PromotionCeremony,
-} from '../ui/promotion-ceremony';
+import { buildCeremonyPayload, type CeremonyPreviewPreset } from '../ui/promotion-ceremony';
 import { RequisitionModal } from '../ui/requisition';
-import type { SprintLeaderboardSummaryState } from '../ui/run-summary';
 import { courseRevision, performanceReview } from '../ui/run-records';
-import type { SettingsStore } from '../ui/settings';
 import { loadSprintGhost } from '../ui/sprint-ghost';
 import { pickUnseenEquipmentHint } from '../ui/tutorial-state';
 import { castPowersFromEvents } from '../ui/unlock-indicators';
+import type {
+  ClimbSessionDeps,
+  ClimbSessionRuntime,
+  RequisitionLike,
+  ResetClimbStateOptions,
+} from './climb-session-types';
+import {
+  debugHooks as debugHooksFor,
+  setDebugRun as setDebugRunFor,
+  skipAudacityFinale as skipAudacityFinaleFor,
+} from './session-debug';
+import {
+  ENDING_CINEMATIC_ID,
+  buildCinematicContext as buildCinematicContextFor,
+  canRecordStory as canRecordStoryFor,
+  chapter as chapterFor,
+  createEndingCutsceneHandle as createEndingCutsceneHandleFor,
+  eligibleCampaignClimb as eligibleCampaignClimbFor,
+  freshEligible as freshEligibleFor,
+  openArchives as openArchivesFor,
+  playEndingCutscene as playEndingCutsceneFor,
+  playPromotionPreview as playPromotionPreviewFor,
+  registerStoryChapters as registerStoryChaptersFor,
+  releaseCeremony as releaseCeremonyFor,
+  type StoryRunnerHost,
+} from './story-runner';
 
-export const ENDING_CINEMATIC_ID = '006C';
+export { ENDING_CINEMATIC_ID };
 
-export interface RequisitionLike {
-  readonly open: boolean;
-  show(deskLabel: string, currentLoadout: readonly PowerKind[], pool: readonly PowerKind[]): void;
-  close(): void;
-}
-
-export interface EditorStateBridge {
-  readonly isPlaytesting: boolean;
-  readonly editor: unknown | null;
-  readonly customLevelDef: LevelDef | null;
-  readonly activeCustomDoc: CustomLevelDoc | null;
-  readonly activeCommunityCourse: CommunityCourseDetail | null;
-  closeEditorIfOpen(): void;
-  clearCustomCourse(): void;
-  recordCommunityAttemptIfActive(): void;
-  recordCommunityClear(sim: Sim, tainted: boolean): void;
-  onPlaytestSimEvents(events: SimEvent[], sim: Sim): void;
-  restartPlaytest(): void;
-}
-
-export interface TitleStateBridge {
-  clearTitleQuip(): void;
-  disposeTitle(): void;
-  setRunCallback(cb: RunCallback | undefined): void;
-  clearRunCallback(): void;
-  titleIsActive(): boolean;
-}
-
-export interface ClimbSessionRenderer {
-  readonly canvas: HTMLCanvasElement;
-  readonly renderer: Renderer['renderer'];
-  readonly footContact: Renderer['footContact'];
-  holdPorch: boolean;
-  setSim(sim: Sim): void;
-  prepareSim(
-    sim: Sim,
-    onProgress?: (pct: number, stage: number) => void,
-    isCancelled?: () => boolean,
-  ): Promise<void>;
-  render(dt: number, input: Input, title: boolean, alpha: number): void;
-  setGarySkin(skinId: GarySkinId, pennant?: number): void;
-  setSprintGhost(ghost: ReturnType<typeof loadSprintGhost>, visible: boolean): void;
-  onEvents(events: SimEvent[]): void;
-  playRestartArrival(): void;
-  visibleDiscoveries(): Iterable<{ id: string }>;
-  garyHeadScreen(): { x: number; y: number };
-}
-
-export interface ClimbSessionHud {
-  reset: Hud['reset'];
-  setLoadout(loadout: readonly PowerKind[]): void;
-  setCinemascope(active: boolean): void;
-  setSprintReference(best: ReturnType<Pause['getSprintBest']>): void;
-  showCitationToast: Hud['showCitationToast'];
-  onEvents(events: SimEvent[], now: number, sim: Sim): void;
-}
-
-export interface ClimbSessionInput {
-  paused: boolean;
-  reset(sim?: Sim): void;
-}
-
-export interface ClimbSessionPause {
-  readonly paused: boolean;
-  readonly onTitleScreen: boolean;
-  readonly isLoading: boolean;
-  readonly canRestart: boolean;
-  setCutsceneActive(active: boolean): void;
-  setEditorActive(active: boolean): void;
-  selectLevel(levelId: string): void;
-  getLoadout(levelId: string): readonly PowerKind[];
-  resume(silent?: boolean): void;
-  getSprintBest: Pause['getSprintBest'];
-  getAllBests: Pause['getAllBests'];
-  getAllSprintBests: Pause['getAllSprintBests'];
-  recordClimb(eligible: boolean): void;
-  setLatestUnlocks: Pause['setLatestUnlocks'];
-  captureSummaryPhoto: Pause['captureSummaryPhoto'];
-  openSummary(): void;
-  showSummary: Pause['showSummary'];
-  setSprintLeaderboardState?: (state: SprintLeaderboardSummaryState | null) => void;
-}
-
-export interface ClimbSessionStoryDirector {
-  readonly isFilmOpen: boolean;
-  readonly isBusy: boolean;
-  readonly player: StoryDirector['player'];
-  readonly registry: StoryDirector['registry'];
-  cancelAll(): void;
-  beginCeremony(cleanup: () => void): () => void;
-  checkEligibility: StoryDirector['checkEligibility'];
-  playById: StoryDirector['playById'];
-  playDefinition: StoryDirector['playDefinition'];
-  playLazy: StoryDirector['playLazy'];
-  subscribeState: StoryDirector['subscribeState'];
-}
-
-export interface ClimbSessionCeremony {
-  readonly isOpen: boolean;
-  destroy(): void;
-  play: PromotionCeremony['play'];
-}
-
-export interface ClimbSessionAudio {
-  readonly menu: { play(cue: 'paper' | 'start' | 'stamp'): void };
-  prepareLevel(sim: Sim): void;
-  prepareTrack: GameAudio['prepareTrack'];
-  prepareEnding: GameAudio['prepareEnding'];
-  playEndingCutsceneMusic: GameAudio['playEndingCutsceneMusic'];
-  setMode: GameAudio['setMode'];
-  update(sim: Sim, events: SimEvent[]): void;
-  onEvents(events: SimEvent[], sim: Sim): void;
-  playCutsceneCue: GameAudio['playCutsceneCue'];
-  footstep(sim: Sim, x: number): void;
-}
-
-export interface ClimbSessionRestartWipe {
-  readonly covering: boolean;
-  cancel(): void;
-  run(onCovered: () => void): void;
-}
-
-export interface ClimbSessionDeps {
-  container: HTMLElement;
-  career: CareerStore;
-  audio: ClimbSessionAudio;
-  settings: Pick<SettingsStore, 'value'>;
-  restartWipe: ClimbSessionRestartWipe;
-  reducedMotion: () => boolean;
-  editor: EditorStateBridge;
-  resetClock: () => void;
-  getDebugTools: () => DebugTools | undefined;
-  canRecordClean: boolean;
-  initialLevelId: string;
-  startX?: number;
-  requestedSeed?: number;
-  invincibleParam: boolean;
-  infFaithParam: boolean;
-  initialMode: GameMode;
-  initialModifiers: Modifiers;
-  initialLoadout?: readonly PowerKind[];
-  skipTitle: boolean;
-  editorRequested: boolean;
-}
-
-export interface ClimbSessionRuntime {
-  renderer: ClimbSessionRenderer;
-  hud: ClimbSessionHud;
-  input: ClimbSessionInput;
-  pause: ClimbSessionPause;
-  storyDirector: ClimbSessionStoryDirector;
-  promotionCeremony: ClimbSessionCeremony;
-  title: TitleStateBridge;
-  /** Optional custom requisition modal (primarily for headless tests); defaults to `new RequisitionModal(...)`. */
-  requisition?: RequisitionLike;
-  /** Bind window/container hotkeys for requisition desk and Audacity finale skip. Default: true. */
-  bindListeners?: boolean;
-}
-
-export interface ResetClimbStateOptions {
-  /** Re-roll shuffle / sync equipped skin to renderer before creating the new Sim. Default: false. */
-  syncSkin?: boolean;
-  /** Preserve HUD tutorial dismissal state. Default: false. */
-  keepTutorialDismissed?: boolean;
-  /** Preserve a pre-loaded opening cinematic (true during onDeploy when re-initializing Sim). Default: false. */
-  keepPreparedOpening?: boolean;
-  /** Mount the new Sim into Renderer immediately (false during onPrepareLevel and onTitle). Default: true. */
-  mountRenderer?: boolean;
-  /** Prepare level audio immediately (false during onDeploy which calls prepareLevel after the branch). Default: true. */
-  prepareAudio?: boolean;
-  /** Reset HUD, Input, and sprint assist now (false during onPrepareLevel until prepareSim resolves). Default: true. */
-  syncUi?: boolean;
-}
+export type {
+  RequisitionLike,
+  EditorStateBridge,
+  TitleStateBridge,
+  ClimbSessionRenderer,
+  ClimbSessionHud,
+  ClimbSessionInput,
+  ClimbSessionPause,
+  ClimbSessionStoryDirector,
+  ClimbSessionCeremony,
+  ClimbSessionAudio,
+  ClimbSessionRestartWipe,
+  ClimbSessionDeps,
+  ClimbSessionRuntime,
+  ResetClimbStateOptions,
+} from './climb-session-types';
 
 /** Coordinates active-climb state, Sim lifecycle, event dispatch, summit/finale timing, and resets. */
 export class ClimbSession {
@@ -282,93 +137,16 @@ export class ClimbSession {
 
   /** Debug-tools callbacks wired to the active climb session (no static import of debug-tools). */
   debugHooks(onTaintEditor: () => void) {
-    const rt = this.requireRuntime();
-    return {
-      getSim: () => this.sim,
-      taint: () => {
-        this.recordEligible = false;
-        this.careerEligible = false;
-        this.sim.tainted = true;
-        onTaintEditor();
-      },
-      getTimeScale: () => this.debugTimeScale,
-      setTimeScale: (scale: TimeScale) => { this.debugTimeScale = scale; },
-      isFrozen: () => this.debugFrozen,
-      setFrozen: (frozen: boolean) => this.setFrozen(frozen),
-      stepOneTick: () => this.stepOneTick(),
-      selectLevel: (nextLevelId: string) =>
-        this.setDebugRun(nextLevelId, this.mode, Boolean(this.modifiers.ironGary)),
-      selectMode: (nextMode: GameMode, official: boolean) =>
-        this.setDebugRun(this.sim.level.id, nextMode, official),
-      previewPromotion: (preset: CeremonyPreviewPreset, forceReduced?: boolean) => {
-        this.recordEligible = false;
-        this.careerEligible = false;
-        this.playPromotionPreview(preset, forceReduced);
-      },
-      previewStory: ({ filmId, skinOverride, reducedMotion: forceReduced, startScene }: {
-        filmId: string;
-        skinOverride?: GarySkinId | null;
-        reducedMotion?: boolean;
-        startScene?: number;
-      }) => {
-        this.recordEligible = false;
-        this.careerEligible = false;
-        return rt.storyDirector.playById(filmId, {
-          kind: 'preview',
-          context: this.buildCinematicContext({ isPreview: true, skinOverride, forceReducedMotion: forceReduced }),
-          startScene: startScene ?? 0,
-          restoreFocus: true,
-        });
-      },
-    };
+    return debugHooksFor(this, this.requireRuntime(), onTaintEditor);
   }
 
   /** Console/debug facade for the ending cutscene player exposed on `window.__game`. */
   createEndingCutsceneHandle() {
-    const rt = this.requireRuntime();
-    return {
-      get isOpen() { return rt.storyDirector.isFilmOpen; },
-      get currentScene() { return rt.storyDirector.player.currentScene; },
-      get currentTime() { return rt.storyDirector.player.currentTime; },
-      goToScene: (index: number) => rt.storyDirector.player.goToScene(index),
-      seekTime: (seconds: number) => rt.storyDirector.player.seekTime(seconds),
-      togglePause: () => rt.storyDirector.player.togglePause(),
-      advance: () => rt.storyDirector.player.advance(),
-      skip: () => rt.storyDirector.player.skip(),
-      destroy: () => rt.storyDirector.cancelAll(),
-    };
+    return createEndingCutsceneHandleFor(this.storyHost());
   }
 
-  async openArchives(onRedraw: () => void): Promise<void> {
-    const rt = this.requireRuntime();
-    const { openArchives } = await import('../ui/first-case');
-    if (!rt.title.titleIsActive() || rt.storyDirector.isBusy || document.querySelector('dialog.first-case')) return;
-    openArchives(
-      this.deps.career,
-      rt.storyDirector.registry,
-      rt.pause.getAllBests(),
-      rt.pause.getAllSprintBests(),
-      (ids, done) => {
-        const context = this.buildCinematicContext({ isManualReplay: true });
-        const finish = (failed = false) => { onRedraw(); done(failed); };
-        const play = (index: number) => {
-          const id = ids[index];
-          if (!id) { finish(); return; }
-          void rt.storyDirector.playById(id, {
-            kind: 'replay',
-            context: { ...context, fromPorch: ids[index - 1] === '006B' },
-            restoreFocus: false,
-            hasNextFilm: index < ids.length - 1,
-            onDone: () => play(index + 1),
-            onSkip: () => finish(),
-            onError: () => finish(true),
-          });
-        };
-        play(0);
-      },
-      () => this.deps.audio.menu.play('paper'),
-      { drawing: gardenDrawing, leaflet: gardenLeaflet, snapshot: gardenSnapshot },
-    );
+  openArchives(onRedraw: () => void): Promise<void> {
+    return openArchivesFor(this.storyHost(), onRedraw);
   }
 
   attach(runtime: ClimbSessionRuntime): void {
@@ -398,101 +176,23 @@ export class ClimbSession {
 
   /** Register all lazy story chapter cinematics with the StoryDirector registry. */
   registerStoryChapters(): void {
-    const rt = this.requireRuntime();
-    const prepTrack = (track: Parameters<GameAudio['prepareTrack']>[0]) =>
-      this.deps.audio.prepareTrack(track);
-    const foothillsReels = [
-      ['001A', 'First Day at Heaven HR', 15],
-      ['001B', 'Gary’s Big Idea', 20],
-      ['001C', 'Almost There', 15],
-    ] as const;
-    for (const [id, title, duration] of foothillsReels) {
-      rt.storyDirector.registry.registerLazy({ id, title, duration }, async () => {
-        const { foothills } = await import('../cinematics/foothills');
-        return foothills(rt.renderer.renderer, id, undefined, prepTrack);
-      });
-    }
-    const reserveReels = [
-      ['002A', 'Closed for a Reason', 12],
-      ['002B', 'Divine Intervention', 20],
-      ['003A', 'Proper Equipment', 15],
-      ['003B', 'Someone There?', 25],
-    ] as const;
-    for (const [id, title, duration] of reserveReels) {
-      rt.storyDirector.registry.registerLazy({ id, title, duration }, async () => {
-        const { reserve } = await import('../cinematics/reserve');
-        return reserve(rt.renderer.renderer, id, prepTrack);
-      });
-    }
-    const escalationReels = [
-      ['004A', 'Luxury Accommodation', 18],
-      ['004B', 'Performance Review', 25],
-      ['005A', 'The Way Upstairs', 20],
-      ['005B', 'The Door', 35],
-    ] as const;
-    for (const [id, title, duration] of escalationReels) {
-      rt.storyDirector.registry.registerLazy({ id, title, duration }, async () => {
-        const { escalation } = await import('../cinematics/escalation');
-        return escalation(rt.renderer.renderer, id, prepTrack);
-      });
-    }
-    const finaleReels = [
-      ['006A', 'Please Take a Number', 30],
-      ['006B', 'The Sun’s Front Porch', 18],
-    ] as const;
-    for (const [id, title, duration] of finaleReels) {
-      rt.storyDirector.registry.registerLazy({ id, title, duration }, async () => {
-        const { finale } = await import('../cinematics/finale');
-        return finale(rt.renderer.renderer, id, prepTrack);
-      });
-    }
-    rt.storyDirector.registry.registerLazy(
-      { id: ENDING_CINEMATIC_ID, title: 'One last miracle (Mt. Audacity)', duration: 62 },
-      async () => {
-        const { createEndingDefinition } = await import('../cinematics/ending-definition');
-        return createEndingDefinition(
-          () => rt.renderer.renderer,
-          () => this.deps.audio.prepareEnding(),
-        );
-      },
-    );
+    registerStoryChaptersFor(this.storyHost());
   }
 
   freshEligible(): boolean {
-    return (
-      this.deps.canRecordClean &&
-      !this.deps.getDebugTools()?.tainted &&
-      !this.deps.editor.customLevelDef &&
-      !this.deps.editor.editor
-    );
+    return freshEligibleFor(this.storyHost());
   }
 
   canRecordStory(): boolean {
-    const ed = this.deps.editor;
-    return (
-      this.freshEligible() &&
-      !ed.isPlaytesting &&
-      !ed.activeCustomDoc &&
-      !ed.activeCommunityCourse
-    );
+    return canRecordStoryFor(this.storyHost());
   }
 
   eligibleCampaignClimb(): boolean {
-    const ed = this.deps.editor;
-    return (
-      isStoryCaseId(this.sim.level.id) &&
-      this.sim.mode === 'casual' &&
-      this.careerEligible &&
-      this.freshEligible() &&
-      !ed.activeCommunityCourse &&
-      !ed.activeCustomDoc &&
-      !ed.editor
-    );
+    return eligibleCampaignClimbFor(this.storyHost());
   }
 
   chapter() {
-    if (!this.eligibleCampaignClimb()) return;
-    return this.sim.level.chapter;
+    return chapterFor(this.storyHost());
   }
 
   /** Prepares the outfit for a fresh climb, honouring Shuffle when it is enabled. */
@@ -524,32 +224,11 @@ export class ClimbSession {
   }
 
   releaseCeremony(): void {
-    if (!this.releaseCeremonyOwner) return;
-    const release = this.releaseCeremonyOwner;
-    this.releaseCeremonyOwner = null;
-    release();
+    releaseCeremonyFor(this.storyHost());
   }
 
   playPromotionPreview(preset: CeremonyPreviewPreset, forceReducedMotion = false): void {
-    const rt = this.requireRuntime();
-    this.releaseCeremony();
-    rt.promotionCeremony.destroy();
-    const wasPaused = rt.pause.paused;
-    const fakePromotions = buildPreviewPromotions(preset);
-    this.releaseCeremonyOwner = rt.storyDirector.beginCeremony(() => rt.promotionCeremony.destroy());
-    rt.promotionCeremony.play(
-      fakePromotions,
-      () => {
-        this.releaseCeremony();
-        this.deps.resetClock();
-        rt.input.paused =
-          wasPaused ||
-          rt.pause.paused ||
-          this.deps.restartWipe.covering ||
-          Boolean(this.requisition?.open);
-      },
-      { preview: true, forceReducedMotion },
-    );
+    playPromotionPreviewFor(this.storyHost(), preset, forceReducedMotion);
   }
 
   buildCinematicContext(opts?: {
@@ -558,25 +237,7 @@ export class ClimbSession {
     skinOverride?: GarySkinId | null;
     forceReducedMotion?: boolean;
   }): CinematicContext {
-    const careerState = this.deps.career.value;
-    const replay = Boolean(opts?.isManualReplay);
-    const skinId = opts?.skinOverride ?? (replay ? careerState.equippedSkin : this.activeClimbSkin);
-    return {
-      skinId,
-      pennant:
-        !opts?.skinOverride && skinId === this.deps.career.equippedSkin
-          ? this.deps.career.collection?.color
-          : undefined,
-      mountainsCleared: careerState.campaignClears.length,
-      citations: careerState.unlockedCitations.slice(-4),
-      totalMountains: LEVELS.length,
-      totalShrines: careerState.totalShrines,
-      totalDeaths: careerState.totalDeaths,
-      totalSaves: careerState.totalClutchSaves,
-      reducedMotion: opts?.forceReducedMotion || this.deps.reducedMotion(),
-      isPreview: Boolean(opts?.isPreview),
-      isManualReplay: Boolean(opts?.isManualReplay),
-    };
+    return buildCinematicContextFor(this.storyHost(), opts);
   }
 
   playEndingCutscene(opts?: {
@@ -587,30 +248,7 @@ export class ClimbSession {
     skinOverride?: GarySkinId | null;
     forceReducedMotion?: boolean;
   }): void {
-    const rt = this.requireRuntime();
-    const ed = this.deps.editor;
-    const isCasualCampaign =
-      this.sim.mode === 'casual' &&
-      !ed.isPlaytesting &&
-      !ed.activeCustomDoc &&
-      !ed.activeCommunityCourse;
-    const kind = opts?.isPreview ? 'preview' : opts?.isReplay ? 'replay' : 'closing';
-    void rt.storyDirector.playById(ENDING_CINEMATIC_ID, {
-      kind,
-      context: this.buildCinematicContext({
-        isPreview: opts?.isPreview,
-        isManualReplay: opts?.isReplay,
-        skinOverride: opts?.skinOverride,
-        forceReducedMotion: opts?.forceReducedMotion,
-      }),
-      startScene: opts?.scene ?? 0,
-      restoreFocus: kind !== 'closing',
-      isCasualCampaign,
-      isEligible: this.careerEligible,
-      onDone: () => {
-        opts?.onDone?.();
-      },
-    });
+    playEndingCutsceneFor(this.storyHost(), opts);
   }
 
   openRequisitionDesk(): void {
@@ -633,21 +271,7 @@ export class ClimbSession {
   }
 
   skipAudacityFinale(): void {
-    const rt = this.runtime;
-    if (
-      !rt ||
-      this.summitAt === null ||
-      rt.pause.paused ||
-      rt.pause.onTitleScreen ||
-      rt.pause.isLoading ||
-      this.deps.restartWipe.covering ||
-      rt.storyDirector.isFilmOpen
-    ) {
-      return;
-    }
-    this.summitAt = null;
-    this.skipSummitSummary = true;
-    this.skipped3DFinale = true;
+    skipAudacityFinaleFor(this, this.runtime, this.deps);
   }
 
   makeSim(): Sim {
@@ -812,24 +436,7 @@ export class ClimbSession {
   }
 
   setDebugRun(nextLevelId: string, nextMode: GameMode, official: boolean): void {
-    const rt = this.requireRuntime();
-    this.deps.editor.closeEditorIfOpen();
-    this.deps.editor.clearCustomCourse();
-    this.deps.restartWipe.cancel();
-    rt.input.paused = rt.pause.paused;
-    rt.title.clearTitleQuip();
-    rt.title.disposeTitle();
-    const prevLevelId = this.levelId;
-    this.levelId = resolveLevelId(nextLevelId);
-    this.climbStart = undefined;
-    this.mode = nextMode;
-    this.modifiers = nextMode === 'sprint' && official ? { ironGary: true } : {};
-    if (this.levelId !== prevLevelId) this.loadout = rt.pause.getLoadout(this.levelId);
-    this.recordEligible = false;
-    this.careerEligible = false;
-    rt.pause.selectLevel(this.levelId);
-    this.resetClimbState();
-    rt.pause.resume();
+    setDebugRunFor(this, this.deps, this.requireRuntime(), nextLevelId, nextMode, official);
   }
 
   /** Start a decoded community course climb via the canonical climb reset path. */
@@ -1569,6 +1176,19 @@ export class ClimbSession {
         this.skipAudacityFinale();
       }
     });
+  }
+
+  private storyHost(): StoryRunnerHost {
+    return {
+      deps: this.deps,
+      requireRuntime: () => this.requireRuntime(),
+      getActiveClimbSkin: () => this.activeClimbSkin,
+      getCareerEligible: () => this.careerEligible,
+      getSim: () => this.sim,
+      isRequisitionOpen: () => Boolean(this.requisition?.open),
+      getCeremonyOwner: () => this.releaseCeremonyOwner,
+      setCeremonyOwner: (owner) => { this.releaseCeremonyOwner = owner; },
+    };
   }
 
   private requireRuntime(): ClimbSessionRuntime {
