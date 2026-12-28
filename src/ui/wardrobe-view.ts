@@ -1,44 +1,38 @@
-import { CATALOG, COLLECTIONS, EQUIPMENT, pieceOwned, type Piece, type Slot } from '../sim/cosmetic-sets';
+import { CATALOG, EQUIPMENT, type Piece, type Slot } from '../sim/cosmetic-sets';
 import {
   COSMETIC_SLOTS,
   type CosmeticIdBySlot,
   type CosmeticPreviewPayload,
   type CosmeticSlot,
 } from '../sim/cosmetic-slots';
-import { mountainPoster } from './art';
-import { LEVELS } from '../sim/level';
-import { CAUSE_LABELS, formatClimbTime, formatSprintTime, type RecordsByLevel, type SprintRecordsByLevel } from './run-records';
-import { medal, rankBadge, rankMeter } from './title-art';
-import './wardrobe.css';
 import {
   BOULDER_SKINS,
+  CHRONO_SKINS,
   CITATIONS,
   DIVINE_FX_THEMES,
   EARTH_SKINS,
   GARY_SKINS,
-  INCIDENTS,
-  INCIDENT_IDS,
   NIMBUS_SKINS,
   SHRINE_MONUMENTS,
   TETHER_SKINS,
-  CHRONO_SKINS,
   citationProgress,
   citationTrophyLabel,
   isBoulderSkinUnlocked,
+  isChronoSkinUnlocked,
   isEarthSkinUnlocked,
   isNimbusSkinUnlocked,
   isPowerFxUnlocked,
   isShrineUnlocked,
   isSkinUnlocked,
   isTetherSkinUnlocked,
-  isChronoSkinUnlocked,
   skinUnlockSource,
   type BoulderSkinDef,
   type BoulderSkinId,
   type CareerState,
+  type ChronoSkinDef,
+  type ChronoSkinId,
   type CitationDef,
   type CitationId,
-  type CitationPillar,
   type CitationProgress,
   type EarthSkinDef,
   type EarthSkinId,
@@ -50,149 +44,63 @@ import {
   type PowerFxId,
   type ShrineMonumentDef,
   type ShrineMonumentId,
-  type SprintRecordsSnapshot,
   type TetherSkinDef,
-  type ChronoSkinDef,
   type TetherSkinId,
-  type ChronoSkinId,
 } from '../sim/citations';
-import { GARY_SKIN_META, getSkinSwatch, type SkinSwatch } from '../sim/gary-skin-meta';
-import {
-  HR_RANKS,
-  computeCareerRank,
-  getNextRankProgress,
-  powerUnlockRequirement,
-} from '../sim/progression';
+import { GARY_SKIN_META } from '../sim/gary-skin-meta';
+import { powerUnlockRequirement } from '../sim/progression';
 import type { CareerStore } from './career-store';
 import type { LockerFocusTarget } from './campaign-cta';
+import { renderCitationsTab, renderPersonnelFile, type CareerDossierContext } from './wardrobe/career-dossier';
 import {
-  renderBoulderSkinIcon,
-  renderEarthSkinIcon,
-  renderNimbusSkinIcon,
-  renderPowerFxIcon,
-  renderShrineIcon,
-  renderSkinTileIcon,
-  renderTetherSkinIcon,
-  renderChronoSkinIcon,
-} from './wardrobe-icons';
+  buildLockerCards,
+  renderPowerFxDetail,
+  renderPowerSkinDetail,
+  renderShrineDetail,
+  renderSkinDetail,
+  syncCardState as applyCardState,
+  syncEmptyState,
+  type CardStateInfo,
+  type ItemDetailContext,
+} from './wardrobe/locker-cards';
+import {
+  inspectPiece as inspectSetPiece,
+  pieceCard as findPieceCard,
+  renderCollections as renderCollectionsTab,
+  type PieceCardLookup,
+} from './wardrobe/sets-panel';
+import {
+  BANK_TICK_MS,
+  CITATION_FILTER_ORDER,
+  ISSUED_STAMP_MS,
+  ITEM_FILTER_LABELS,
+  ITEM_FILTER_ORDER,
+  POWER_STAGE_LABELS,
+  POWER_SUBTAB_LABELS,
+  POWER_SUBTAB_ORDER,
+  TAB_LABELS,
+  TAB_ORDER,
+  el,
+  type CareerPage,
+  type CitationFilter,
+  type ItemFilter,
+  type LockerCardUi,
+  type LockerTab,
+  type PowerSkinSubtab,
+  type WardrobeHooks,
+} from './wardrobe/types';
+import './wardrobe.css';
 
-export type PowerSkinSubtab = 'gust' | 'earth' | 'boulder' | 'nimbus' | 'tether' | 'chrono';
-
-export interface WardrobeHooks {
-  stageHost?: HTMLElement;
-  onOutfit?: (poor: boolean) => void;
-  onShowcase?: (yaw: number, tint: string) => void;
-  /** Unified live-stage preview callback; `active` tracks whether the Locker is open over a live stage. */
-  onPreviewCosmetic?: (preview: CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean }) => void;
-  /** @deprecated Use onPreviewCosmetic (kept as a compatibility adapter for older callers). */
-  onPreview?: (skinId: GarySkinId) => void;
-  onBack: () => void;
-  getSprintRecords: () => SprintRecordsSnapshot;
-  getPersonalBests?: () => { casual: RecordsByLevel; sprint: SprintRecordsByLevel };
-  onCue?: (cue: 'paper' | 'stamp') => void;
-  /** Optional catalogs so future/extra cosmetics can scale-test the Locker without editing the registry. */
-  skins?: readonly GarySkinDef[];
-  powerFx?: readonly PowerFxDef[];
-  earthSkins?: readonly EarthSkinDef[];
-  boulderSkins?: readonly BoulderSkinDef[];
-  nimbusSkins?: readonly NimbusSkinDef[];
-  tetherSkins?: readonly TetherSkinDef[];
-  chronoSkins?: readonly ChronoSkinDef[];
-  shrines?: readonly ShrineMonumentDef[];
-  citations?: readonly CitationDef[];
-  prefersReducedMotion?: () => boolean;
-  /** @deprecated Legacy per-slot preview hooks; prefer onPreviewCosmetic. */
-  onPreviewPowerFx?: (fxId: PowerFxId, fireDemo?: boolean) => void;
-  /** @deprecated Use onPreviewCosmetic. */
-  onPreviewEarthSkin?: (skinId: EarthSkinId | null, triggerAnim?: boolean) => void;
-  /** @deprecated Use onPreviewCosmetic. */
-  onPreviewBoulderSkin?: (skinId: BoulderSkinId | null, triggerAnim?: boolean) => void;
-  /** @deprecated Use onPreviewCosmetic. */
-  onPreviewNimbusSkin?: (skinId: NimbusSkinId | null, triggerAnim?: boolean) => void;
-  /** @deprecated Use onPreviewCosmetic. */
-  onPreviewTetherSkin?: (skinId: TetherSkinId | null, triggerAnim?: boolean) => void;
-  /** @deprecated Use onPreviewCosmetic. */
-  onPreviewChronoSkin?: (skinId: ChronoSkinId | null, triggerAnim?: boolean) => void;
-  /** @deprecated Use onPreviewCosmetic. */
-  onPreviewShrine?: (shrineId: ShrineMonumentId | null) => void;
-  onCelebrate?: (kind: 'equip' | 'buy') => void;
-  onPoseGary?: () => void;
-  onTestPowerFx?: (fxId: PowerFxId) => void;
-  /** Fired by contextual Test Earth/Boulder/Nimbus CTAs; accepts (subtab, skinId) or just skinId. */
-  onTestPowerSkin?: (...args: any[]) => void;
-  onPrestigeHighlight?: (active: boolean) => void;
-  /** Returns true when docked on the Title screen with a live 3D stage behind the Locker. */
-  hasStage?: () => boolean;
-}
-
-export type LockerTab = 'gary' | 'powers' | 'shrines' | 'sets' | 'citations';
-type CareerPage = 'Overview' | 'Citations' | 'Records' | 'Promotions';
-type ItemFilter = 'all' | 'owned' | 'locked';
-type CitationFilter = 'active' | 'all' | 'done';
-
-const TAB_ORDER: readonly LockerTab[] = ['gary', 'powers', 'shrines', 'sets', 'citations'];
-const TAB_LABELS: Record<LockerTab, string> = {
-  gary: 'Gary',
-  powers: 'Powers',
-  shrines: 'Shrines',
-  sets: 'Sets',
-  citations: 'Citations',
-};
-
-const ITEM_FILTER_ORDER: readonly ItemFilter[] = ['all', 'owned', 'locked'];
-const ITEM_FILTER_LABELS: Record<ItemFilter, string> = {
-  all: 'All',
-  owned: 'Owned',
-  locked: 'Locked',
-};
-
-const CITATION_FILTER_ORDER: readonly CitationFilter[] = ['active', 'all', 'done'];
-const CITATION_FILTER_LABELS: Record<CitationFilter, string> = {
-  active: 'Active',
-  all: 'All',
-  done: 'Done',
-};
-
-const POWER_SUBTAB_ORDER: readonly PowerSkinSubtab[] = ['gust', 'earth', 'boulder', 'nimbus', 'tether', 'chrono'];
-const POWER_SUBTAB_LABELS: Record<PowerSkinSubtab, string> = {
-  gust: 'Gust',
-  earth: 'Earth',
-  boulder: 'Boulder',
-  nimbus: 'Nimbus',
-  tether: 'Tether',
-  chrono: 'Chrono',
-};
-const POWER_STAGE_LABELS: Record<PowerSkinSubtab, string> = {
-  gust: 'Test Gust',
-  earth: 'Test Earth',
-  boulder: 'Test Boulder',
-  nimbus: 'Test Nimbus',
-  tether: 'Test Tether',
-  chrono: 'Test Chrono',
-};
-
-const PILLAR_LABELS: Record<CitationPillar, string> = {
-  expedition: 'Expedition',
-  combo: 'Combo',
-  comedy: 'Comedy',
-  sprint: 'Sprint',
-};
-
-const FALLBACK_SWATCH: SkinSwatch = {
-  hat: '#f2b134',
-  shirt: '#f2b134',
-  shorts: '#3b6bb5',
-  accent: '#d9952a',
-};
-
-const ISSUED_STAMP_MS = 700;
-const BANK_TICK_MS = 260;
-
-interface LockerCardUi {
-  button: HTMLButtonElement;
-  pip: HTMLElement;
-  plate: HTMLElement;
-}
+export type {
+  PowerSkinSubtab,
+  WardrobeHooks,
+  LockerTab,
+  CareerPage,
+  ItemFilter,
+  CitationFilter,
+  LockerCardUi,
+  SprintRecordsSnapshot,
+} from './wardrobe/types';
 
 /** Heaven HR Locker, also used for the Career personnel file. */
 export class WardrobeView {
@@ -627,109 +535,39 @@ export class WardrobeView {
   // ------------------------------------------------------------------ card builders
 
   private buildItemCards() {
-    for (const skin of this.skins) {
-      const meta = GARY_SKIN_META[skin.id as GarySkinId];
-      const swatch = meta ? getSkinSwatch(skin.id) : FALLBACK_SWATCH;
-      const iconSvg = renderSkinTileIcon(meta?.hatIcon ?? 'beanie', swatch);
-      const card = this.makeLockerCard(skin.name, iconSvg, swatch.shirt, () => this.selectSkin(skin.id));
-      card.button.dataset.skinId = skin.id;
-      card.button.dataset.itemId = skin.id;
-      this.skinCards.set(skin.id, card);
-    }
-
-    for (const fx of this.powerFx) {
-      const iconSvg = renderPowerFxIcon(fx.id, fx.swatch);
-      const card = this.makeLockerCard(fx.name, iconSvg, fx.swatch.primary, () => this.selectPowerFx(fx.id));
-      card.button.dataset.powerFxId = fx.id;
-      card.button.dataset.itemId = fx.id;
-      this.powerCards.set(fx.id, card);
-    }
-
-    for (const skin of this.earthSkins) {
-      const iconSvg = renderEarthSkinIcon(skin.id, skin.swatch);
-      const card = this.makeLockerCard(skin.name, iconSvg, skin.swatch.primary, () => this.selectEarthSkin(skin.id));
-      card.button.dataset.earthSkinId = skin.id;
-      card.button.dataset.powerSkinId = skin.id;
-      card.button.dataset.itemId = skin.id;
-      this.earthCards.set(skin.id, card);
-    }
-
-    for (const skin of this.boulderSkins) {
-      const iconSvg = renderBoulderSkinIcon(skin.id, skin.swatch);
-      const card = this.makeLockerCard(skin.name, iconSvg, skin.swatch.primary, () => this.selectBoulderSkin(skin.id));
-      card.button.dataset.boulderSkinId = skin.id;
-      card.button.dataset.powerSkinId = skin.id;
-      card.button.dataset.itemId = skin.id;
-      this.boulderCards.set(skin.id, card);
-    }
-
-    for (const skin of this.nimbusSkins) {
-      const iconSvg = renderNimbusSkinIcon(skin.id, skin.swatch);
-      const card = this.makeLockerCard(skin.name, iconSvg, skin.swatch.primary, () => this.selectNimbusSkin(skin.id));
-      card.button.dataset.nimbusSkinId = skin.id;
-      card.button.dataset.powerSkinId = skin.id;
-      card.button.dataset.itemId = skin.id;
-      this.nimbusCards.set(skin.id, card);
-    }
-
-    for (const skin of this.tetherSkins) {
-      const iconSvg = renderTetherSkinIcon(skin.id, skin.swatch);
-      const card = this.makeLockerCard(skin.name, iconSvg, skin.swatch.primary, () => this.selectTetherSkin(skin.id));
-      card.button.dataset.tetherSkinId = skin.id;
-      card.button.dataset.powerSkinId = skin.id;
-      card.button.dataset.itemId = skin.id;
-      this.tetherCards.set(skin.id, card);
-    }
-
-    for (const skin of this.chronoSkins) {
-      const iconSvg = renderChronoSkinIcon(skin.id, skin.swatch);
-      const card = this.makeLockerCard(skin.name, iconSvg, skin.swatch.primary, () => this.selectChronoSkin(skin.id));
-      card.button.dataset.chronoSkinId = skin.id;
-      card.button.dataset.powerSkinId = skin.id;
-      card.button.dataset.itemId = skin.id;
-      this.chronoCards.set(skin.id, card);
-    }
-
-    for (const shrine of this.shrines) {
-      const iconSvg = renderShrineIcon(shrine.id, shrine.swatch);
-      const card = this.makeLockerCard(shrine.name, iconSvg, shrine.swatch.primary, () => this.selectShrine(shrine.id));
-      card.button.dataset.shrineId = shrine.id;
-      card.button.dataset.itemId = shrine.id;
-      this.shrineCards.set(shrine.id, card);
-    }
-  }
-
-  private makeLockerCard(nameText: string, iconSvg: string, tint: string, onClick: () => void): LockerCardUi {
-    const button = document.createElement('button');
-    button.className = 'wardrobe-skin-card locker-door';
-    button.type = 'button';
-    button.setAttribute('role', 'listitem');
-    button.setAttribute('aria-label', nameText);
-
-    const vents = el('span', 'locker-vents', button);
-    vents.setAttribute('aria-hidden', 'true');
-
-    const handle = el('span', 'locker-handle', button);
-    handle.setAttribute('aria-hidden', 'true');
-
-    const icon = el('span', 'wardrobe-tile-icon', button);
-    icon.setAttribute('aria-hidden', 'true');
-    icon.style.setProperty('--tile-color', tint);
-    icon.innerHTML = iconSvg;
-
-    const name = el('span', 'wardrobe-skin-name', button);
-    name.textContent = nameText;
-
-    const pip = el('span', 'wardrobe-tile-pip', button);
-    pip.setAttribute('aria-hidden', 'true');
-    pip.hidden = true;
-
-    const plate = el('span', 'locker-status-plate', button);
-
-    button.addEventListener('click', onClick);
-    // Keep keyboard focus comfortably visible while traversing large locker catalogs.
-    button.addEventListener('focus', () => this.revealCard(button));
-    return { button, pip, plate };
+    buildLockerCards(
+      {
+        skinCards: this.skinCards,
+        powerCards: this.powerCards,
+        earthCards: this.earthCards,
+        boulderCards: this.boulderCards,
+        nimbusCards: this.nimbusCards,
+        tetherCards: this.tetherCards,
+        chronoCards: this.chronoCards,
+        shrineCards: this.shrineCards,
+      },
+      {
+        skins: this.skins,
+        powerFx: this.powerFx,
+        earthSkins: this.earthSkins,
+        boulderSkins: this.boulderSkins,
+        nimbusSkins: this.nimbusSkins,
+        tetherSkins: this.tetherSkins,
+        chronoSkins: this.chronoSkins,
+        shrines: this.shrines,
+      },
+      {
+        selectSkin: (id) => this.selectSkin(id),
+        selectPowerFx: (id) => this.selectPowerFx(id),
+        selectEarthSkin: (id) => this.selectEarthSkin(id),
+        selectBoulderSkin: (id) => this.selectBoulderSkin(id),
+        selectNimbusSkin: (id) => this.selectNimbusSkin(id),
+        selectTetherSkin: (id) => this.selectTetherSkin(id),
+        selectChronoSkin: (id) => this.selectChronoSkin(id),
+        selectShrine: (id) => this.selectShrine(id),
+        revealCard: (card) => this.revealCard(card),
+      },
+    );
   }
 
   // ------------------------------------------------------------------ navigation & actions
@@ -1261,84 +1099,87 @@ export class WardrobeView {
     this.syncShowcase();
   }
 
-  private inspectPiece(piece: Piece) {
-    this.itemFilter = 'all';
-    this.yaw = 0;
-    if (piece.slot === 'gary') {
-      this.selectedSkinId = piece.id;
-      this.activeTab = 'gary';
-    } else if (piece.slot === 'shrines') {
-      this.selectedShrineId = piece.id;
-      this.activeTab = 'shrines';
-    } else {
-      this.activeTab = 'powers';
-      this.activePowerSubtab = piece.slot;
-      switch (piece.slot) {
-        case 'gust': this.selectedPowerFxId = piece.id; break;
-        case 'earth': this.selectedEarthSkinId = piece.id; break;
-        case 'boulder': this.selectedBoulderSkinId = piece.id; break;
-        case 'nimbus': this.selectedNimbusSkinId = piece.id; break;
-        case 'tether': this.selectedTetherSkinId = piece.id; break;
-        case 'chrono': this.selectedChronoSkinId = piece.id; break;
-      }
-    }
-    this.syncStagePreviews(true);
-    this.render();
-    this.restoreFocusAfterCta();
-  }
-
   private renderCollections(state: Readonly<CareerState>) {
-    this.sets.replaceChildren();
-    this.detail.replaceChildren();
-    el('b', '', this.detail).textContent = 'Wear a full set to fly its pennant on Gary’s pack.';
-    for (const set of COLLECTIONS) {
-      const owned = set.pieces.filter(piece => pieceOwned(state, piece)).length;
-      const card = el('section', 'collection', this.sets);
-      card.style.setProperty('--set-color', '#' + set.color.toString(16).padStart(6, '0'));
-      const head = el('div', 'collection-head', card);
-      el('strong', '', head).textContent = set.name;
-      el('span', '', head).textContent = `${owned} / ${set.pieces.length}`;
-      if (owned === set.pieces.length) {
-        const equip = el('button', 'collection-equip', head);
-        equip.type = 'button';
-        equip.disabled = this.career.collection === set;
-        equip.textContent = equip.disabled ? 'Wearing ✓' : 'Equip set';
-        equip.addEventListener('click', () => {
-          if (this.career.equipCollection(set)) {
-            this.selectEquippedItems();
-            this.syncStagePreviews(false);
-            this.hooks.onCue?.('stamp');
-            this.hooks.onCelebrate?.('equip');
-          }
-        });
-      }
-      const row = el('div', 'collection-pieces', card);
-      for (const piece of set.pieces) {
-        const item = CATALOG[piece.slot].find(entry => entry.id === piece.id)!;
-        const button = el('button', 'collection-piece', row);
-        button.type = 'button';
-        button.dataset.piece = piece.id;
-        button.classList.toggle('owned', pieceOwned(state, piece));
-        const icon = el('span', '', button);
-        const tile = this.pieceCard(piece)?.button.querySelector('.wardrobe-tile-icon');
-        icon.innerHTML = tile?.innerHTML ?? '';
-        el('span', '', button).textContent = item.name;
-        button.addEventListener('click', () => this.inspectPiece(piece));
-      }
-    }
+    renderCollectionsTab({
+      sets: this.sets,
+      detail: this.detail,
+      career: this.career,
+      pieceCard: (piece) => findPieceCard(piece, this.pieceCardLookup()),
+      inspectPiece: (piece) => this.inspectPiece(piece),
+      equipCollection: (set) => {
+        if (this.career.equipCollection(set)) {
+          this.selectEquippedItems();
+          this.syncStagePreviews(false);
+          this.hooks.onCue?.('stamp');
+          this.hooks.onCelebrate?.('equip');
+        }
+      },
+    }, state);
   }
 
-  private pieceCard(piece: Piece) {
-    switch (piece.slot) {
-      case 'gary': return this.skinCards.get(piece.id);
-      case 'shrines': return this.shrineCards.get(piece.id);
-      case 'gust': return this.powerCards.get(piece.id);
-      case 'earth': return this.earthCards.get(piece.id);
-      case 'boulder': return this.boulderCards.get(piece.id);
-      case 'nimbus': return this.nimbusCards.get(piece.id);
-      case 'tether': return this.tetherCards.get(piece.id);
-      case 'chrono': return this.chronoCards.get(piece.id);
-    }
+  private pieceCardLookup(): PieceCardLookup {
+    return {
+      skinCards: this.skinCards,
+      powerCards: this.powerCards,
+      earthCards: this.earthCards,
+      boulderCards: this.boulderCards,
+      nimbusCards: this.nimbusCards,
+      tetherCards: this.tetherCards,
+      chronoCards: this.chronoCards,
+      shrineCards: this.shrineCards,
+    };
+  }
+
+  private inspectPiece(piece: Piece) {
+    inspectSetPiece(piece, {
+      resetFilterAndYaw: () => {
+        this.itemFilter = 'all';
+        this.yaw = 0;
+      },
+      selectGary: (id) => {
+        this.selectedSkinId = id;
+        this.activeTab = 'gary';
+      },
+      selectShrine: (id) => {
+        this.selectedShrineId = id;
+        this.activeTab = 'shrines';
+      },
+      selectPowerFx: (id) => {
+        this.activeTab = 'powers';
+        this.activePowerSubtab = 'gust';
+        this.selectedPowerFxId = id;
+      },
+      selectEarthSkin: (id) => {
+        this.activeTab = 'powers';
+        this.activePowerSubtab = 'earth';
+        this.selectedEarthSkinId = id;
+      },
+      selectBoulderSkin: (id) => {
+        this.activeTab = 'powers';
+        this.activePowerSubtab = 'boulder';
+        this.selectedBoulderSkinId = id;
+      },
+      selectNimbusSkin: (id) => {
+        this.activeTab = 'powers';
+        this.activePowerSubtab = 'nimbus';
+        this.selectedNimbusSkinId = id;
+      },
+      selectTetherSkin: (id) => {
+        this.activeTab = 'powers';
+        this.activePowerSubtab = 'tether';
+        this.selectedTetherSkinId = id;
+      },
+      selectChronoSkin: (id) => {
+        this.activeTab = 'powers';
+        this.activePowerSubtab = 'chrono';
+        this.selectedChronoSkinId = id;
+      },
+      finish: () => {
+        this.syncStagePreviews(true);
+        this.render();
+        this.restoreFocusAfterCta();
+      },
+    });
   }
 
   private triggerIssuedStamp(key: string) {
@@ -1633,8 +1474,9 @@ export class WardrobeView {
       this.careerLadder.hidden = false;
       this.citationsList.hidden = false;
       this.equipButton.hidden = true;
-      this.renderCitationsTab(state);
-      if (this.careerPage) this.renderPersonnelFile(state);
+      const dossier = this.careerDossierContext();
+      renderCitationsTab(dossier, state);
+      if (this.careerPage) renderPersonnelFile(dossier, state);
     } else {
       this.careerLadder.hidden = true;
       this.bountySpotlight.hidden = true;
@@ -1721,8 +1563,8 @@ export class WardrobeView {
           goldStars: state.goldStars,
         });
       }
-      this.syncEmptyState(visible.length, 'All outfits owned — Heaven HR is officially out of hats.');
-      this.renderSkinDetail(selected, state);
+      syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'All outfits owned — Heaven HR is officially out of hats.');
+      renderSkinDetail(this.itemDetailContext(), selected, state);
       return;
     }
 
@@ -1759,8 +1601,8 @@ export class WardrobeView {
             goldStars: state.goldStars,
           });
         }
-        this.syncEmptyState(visible.length, 'Every Divine FX theme unlocked — full celestial palette.');
-        this.renderPowerFxDetail(selected, state);
+        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Divine FX theme unlocked — full celestial palette.');
+        renderPowerFxDetail(this.itemDetailContext(), selected, state);
       } else if (this.activePowerSubtab === 'earth') {
         const ownedCount = this.earthSkins.filter((skin) => this.isEarthSkinOwned(skin)).length;
         this.syncItemFilters(this.earthSkins.length, ownedCount);
@@ -1791,8 +1633,8 @@ export class WardrobeView {
             goldStars: state.goldStars,
           });
         }
-        this.syncEmptyState(visible.length, 'Every Earth skin unlocked — the mountain has never been more HR-compliant.');
-        this.renderPowerSkinDetail('earth', selected, state);
+        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Earth skin unlocked — the mountain has never been more HR-compliant.');
+        renderPowerSkinDetail(this.itemDetailContext(), 'earth', selected, state);
       } else if (this.activePowerSubtab === 'boulder') {
         const ownedCount = this.boulderSkins.filter((skin) => this.isBoulderSkinOwned(skin)).length;
         this.syncItemFilters(this.boulderSkins.length, ownedCount);
@@ -1823,8 +1665,8 @@ export class WardrobeView {
             goldStars: state.goldStars,
           });
         }
-        this.syncEmptyState(visible.length, 'Every Sky Boulder skin unlocked — plenty of rocks in the sky.');
-        this.renderPowerSkinDetail('boulder', selected, state);
+        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Sky Boulder skin unlocked — plenty of rocks in the sky.');
+        renderPowerSkinDetail(this.itemDetailContext(), 'boulder', selected, state);
       } else if (this.activePowerSubtab === 'nimbus') {
         const ownedCount = this.nimbusSkins.filter((skin) => this.isNimbusSkinOwned(skin)).length;
         this.syncItemFilters(this.nimbusSkins.length, ownedCount);
@@ -1855,8 +1697,8 @@ export class WardrobeView {
             goldStars: state.goldStars,
           });
         }
-        this.syncEmptyState(visible.length, 'Every Nimbus Cloud skin unlocked — certified maximum fluff.');
-        this.renderPowerSkinDetail('nimbus', selected, state);
+        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Nimbus Cloud skin unlocked — certified maximum fluff.');
+        renderPowerSkinDetail(this.itemDetailContext(), 'nimbus', selected, state);
       } else if (this.activePowerSubtab === 'tether') {
         const ownedCount = this.tetherSkins.filter((skin) => this.isTetherSkinOwned(skin)).length;
         this.syncItemFilters(this.tetherSkins.length, ownedCount);
@@ -1887,8 +1729,8 @@ export class WardrobeView {
             goldStars: state.goldStars,
           });
         }
-        this.syncEmptyState(visible.length, 'Every Halo Tether skin unlocked — maximum celestial slack.');
-        this.renderPowerSkinDetail('tether', selected, state);
+        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Halo Tether skin unlocked — maximum celestial slack.');
+        renderPowerSkinDetail(this.itemDetailContext(), 'tether', selected, state);
       } else {
         const ownedCount = this.chronoSkins.filter((skin) => this.isChronoSkinOwned(skin)).length;
         this.syncItemFilters(this.chronoSkins.length, ownedCount);
@@ -1919,8 +1761,8 @@ export class WardrobeView {
             goldStars: state.goldStars,
           });
         }
-        this.syncEmptyState(visible.length, 'Every Chrono skin unlocked. Right on time.');
-        this.renderPowerSkinDetail('chrono', selected, state);
+        syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Chrono skin unlocked. Right on time.');
+        renderPowerSkinDetail(this.itemDetailContext(), 'chrono', selected, state);
       }
       return;
     }
@@ -1958,8 +1800,8 @@ export class WardrobeView {
         goldStars: state.goldStars,
       });
     }
-    this.syncEmptyState(visible.length, 'Every Shrine Monument unlocked — Gary’s pantheon is complete.');
-    this.renderShrineDetail(selected, state);
+    syncEmptyState(this.grid, this.empty, this.itemFilter, visible.length, 'Every Shrine Monument unlocked — Gary’s pantheon is complete.');
+    renderShrineDetail(this.itemDetailContext(), selected, state);
   }
 
   private currentCatalogTotal(): number {
@@ -2020,654 +1862,51 @@ export class WardrobeView {
     }
   }
 
-  private syncCardState(
-    ui: LockerCardUi,
-    info: {
-      owned: boolean;
-      equipped: boolean;
-      isSelected: boolean;
-      unseen: boolean;
-      issued: boolean;
-      price: number | null;
-      isTrophy: boolean;
-      goldStars: number;
-    },
-  ) {
-    const { owned, equipped, isSelected, unseen, issued, price, isTrophy, goldStars } = info;
-    const affordable = !owned && !isTrophy && price !== null && price > 0 && goldStars >= price;
-    ui.button.classList.toggle('is-equipped', equipped);
-    ui.button.classList.toggle('is-owned', owned && !equipped);
-    ui.button.classList.toggle('is-selected', isSelected);
-    ui.button.classList.toggle('is-locked', !owned);
-    ui.button.classList.toggle('is-unseen', unseen);
-    ui.button.classList.toggle('is-trophy', isTrophy);
-    ui.button.classList.toggle('is-affordable', affordable);
-    ui.button.classList.toggle('is-issued', issued);
-    if (issued) this.issuedCardBtn = ui.button;
-    ui.button.setAttribute('aria-pressed', String(isSelected));
+  // ------------------------------------------------------------------ detail & career contexts
 
-    ui.pip.className = unseen ? 'wardrobe-tile-pip is-unseen' : 'wardrobe-tile-pip';
-    ui.pip.hidden = !unseen;
-
-    if (equipped) {
-      ui.plate.className = 'locker-status-plate is-equipped';
-      ui.plate.textContent = 'EQUIPPED';
-    } else if (owned) {
-      ui.plate.className = 'locker-status-plate is-owned';
-      ui.plate.textContent = '✓ OWNED';
-    } else if (isTrophy || price === null) {
-      ui.plate.className = 'locker-status-plate is-trophy';
-      ui.plate.textContent = '🏆 TROPHY';
-    } else {
-      ui.plate.className = `locker-status-plate is-price ${affordable ? 'is-affordable' : 'is-unaffordable'}`;
-      ui.plate.textContent = `★ ${price}`;
-    }
-  }
-
-  private syncEmptyState(visibleCount: number, lockedEmptyMessage: string) {
-    this.grid.hidden = visibleCount === 0;
-    this.empty.hidden = visibleCount > 0;
-    if (visibleCount === 0) {
-      this.empty.textContent = this.itemFilter === 'locked'
-        ? lockedEmptyMessage
-        : 'No items match this filter.';
-    }
-  }
-
-  // ------------------------------------------------------------------ footer detail inspectors
-
-  private appendIssuedStampIfActive(badges: HTMLElement, key: string) {
-    if (this.issuedKey !== key) {
-      this.issuedStampEl = null;
-      return;
-    }
-    const stamp = el('span', 'locker-issued-stamp', badges);
-    stamp.textContent = 'ISSUED!';
-    this.issuedStampEl = stamp;
-  }
-
-  private renderSkinDetail(skin: GarySkinDef | undefined, state: Readonly<CareerState>) {
-    if (!skin) return;
-    const owned = this.isSkinOwned(skin);
-    const equipped = state.equippedSkin === skin.id;
-    const citation = skin.citationId ? this.citations.find((c) => c.id === skin.citationId) : undefined;
-    this.detail.replaceChildren();
-
-    const heading = el('div', 'wardrobe-detail-heading', this.detail);
-    const names = el('div', 'wardrobe-detail-names', heading);
-    el('h2', '', names).textContent = skin.name;
-    el('p', 'wardrobe-tagline', names).textContent = skin.tagline +
-      (skin.id === 'beekeeper' ? ' HR note — Bees remain independent contractors.' : '');
-
-    const badges = el('div', 'wardrobe-detail-badges', heading);
-    this.appendIssuedStampIfActive(badges, `gary:${skin.id}`);
-    if (citation) {
-      const trophyBadge = el('span', 'wardrobe-pillar is-sprint', badges);
-      trophyBadge.textContent = '🏆 Trophy';
-    }
-    if (!owned) {
-      const preview = el('span', 'wardrobe-preview-banner', badges);
-      preview.textContent = 'Previewing locked skin';
-    }
-
-    if (owned) {
-      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent =
-        skin.id === 'classic' ? 'Standard-issue mountainwear. In your locker.' : 'In your locker.';
-    } else if (citation) {
-      const progress = this.progressForCitation(citation, state);
-      this.renderTrophyRequirement(citation, progress);
-    } else if (skin.price !== null && skin.price > 0) {
-      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
-        `Costs ★ ${skin.price} (You have ★ ${state.goldStars})`;
-    } else {
-      el('p', 'wardrobe-requirement', this.detail).textContent = skin.secretText ?? 'In your locker.';
-    }
-
-    this.equipButton.dataset.equipSkin = skin.id;
-    delete this.equipButton.dataset.equipPowerFx;
-    delete this.equipButton.dataset.equipEarthSkin;
-    delete this.equipButton.dataset.equipBoulderSkin;
-    delete this.equipButton.dataset.equipNimbusSkin;
-    delete this.equipButton.dataset.equipTetherSkin;
-    delete this.equipButton.dataset.equipChronoSkin;
-    delete this.equipButton.dataset.equipShrine;
-    this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
-  }
-
-  private renderPowerFxDetail(fx: PowerFxDef | undefined, state: Readonly<CareerState>) {
-    if (!fx) return;
-    const owned = this.isPowerFxOwned(fx);
-    const equipped = state.equippedPowerFx === fx.id;
-    this.detail.replaceChildren();
-
-    const heading = el('div', 'wardrobe-detail-heading', this.detail);
-    const names = el('div', 'wardrobe-detail-names', heading);
-    el('h2', '', names).textContent = fx.name;
-    el('p', 'wardrobe-tagline', names).textContent = fx.tagline;
-
-    const badges = el('div', 'wardrobe-detail-badges', heading);
-    this.appendIssuedStampIfActive(badges, `powers:${fx.id}`);
-    if (!owned) {
-      const preview = el('span', 'wardrobe-preview-banner', badges);
-      preview.textContent = 'Previewing locked FX';
-    }
-    this.appendSwatchPips(badges, fx.swatch);
-
-    if (owned) {
-      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent = 'In your locker.';
-    } else {
-      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
-        `Costs ★ ${fx.price} (You have ★ ${state.goldStars})`;
-    }
-
-    this.equipButton.dataset.equipPowerFx = fx.id;
-    delete this.equipButton.dataset.equipSkin;
-    delete this.equipButton.dataset.equipEarthSkin;
-    delete this.equipButton.dataset.equipBoulderSkin;
-    delete this.equipButton.dataset.equipNimbusSkin;
-    delete this.equipButton.dataset.equipTetherSkin;
-    delete this.equipButton.dataset.equipChronoSkin;
-    delete this.equipButton.dataset.equipShrine;
-    this.syncItemCta({ owned, equipped, price: fx.price, isTrophy: false, goldStars: state.goldStars });
-  }
-
-  private renderPowerSkinDetail(
-    subtab: Exclude<PowerSkinSubtab, 'gust'>,
-    skin: EarthSkinDef | BoulderSkinDef | NimbusSkinDef | TetherSkinDef | ChronoSkinDef | undefined,
-    state: Readonly<CareerState>,
-  ) {
-    if (!skin) return;
-    const owned =
-      subtab === 'earth'
-        ? this.isEarthSkinOwned(skin as EarthSkinDef)
-        : subtab === 'boulder'
-          ? this.isBoulderSkinOwned(skin as BoulderSkinDef)
-          : subtab === 'nimbus'
-            ? this.isNimbusSkinOwned(skin as NimbusSkinDef)
-            : subtab === 'chrono'
-              ? this.isChronoSkinOwned(skin as ChronoSkinDef)
-              : this.isTetherSkinOwned(skin as TetherSkinDef);
-    const equipped =
-      subtab === 'earth'
-        ? state.equippedEarthSkin === skin.id
-        : subtab === 'boulder'
-          ? state.equippedBoulderSkin === skin.id
-          : subtab === 'nimbus'
-            ? state.equippedNimbusSkin === skin.id
-            : subtab === 'chrono'
-              ? state.equippedChronoSkin === skin.id
-              : state.equippedTetherSkin === skin.id;
-    const key = `${subtab}:${skin.id}`;
-    this.detail.replaceChildren();
-
-    const heading = el('div', 'wardrobe-detail-heading', this.detail);
-    const names = el('div', 'wardrobe-detail-names', heading);
-    el('h2', '', names).textContent = skin.name;
-    el('p', 'wardrobe-tagline', names).textContent = skin.tagline;
-
-    const badges = el('div', 'wardrobe-detail-badges', heading);
-    this.appendIssuedStampIfActive(badges, key);
-    if (!owned) {
-      const preview = el('span', 'wardrobe-preview-banner', badges);
-      preview.textContent = `Previewing locked ${POWER_SUBTAB_LABELS[subtab]}`;
-    }
-    this.appendSwatchPips(badges, skin.swatch);
-
-    const powerUnlocked = this.isPowerSubtabUnlocked(subtab);
-    if (!powerUnlocked) {
-      const req = powerUnlockRequirement(subtab) ?? 'Unlock this power through Heaven HR progression.';
-      el('p', 'wardrobe-requirement is-locked-equipment', this.detail).textContent =
-        `Equipment Not Yet Issued — ${req}`;
-    } else if (owned) {
-      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent = 'In your locker.';
-    } else if (skin.price === null) {
-      const award = 'citationId' in skin ? this.citations.find(c => c.id === skin.citationId) : undefined;
-      el('p', 'wardrobe-requirement', this.detail).textContent = award
-        ? `${award.title} · ${award.description}` : 'Citation reward';
-    } else {
-      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
-        `Costs ★ ${skin.price} (You have ★ ${state.goldStars})`;
-    }
-
-    delete this.equipButton.dataset.equipSkin;
-    delete this.equipButton.dataset.equipPowerFx;
-    delete this.equipButton.dataset.equipEarthSkin;
-    delete this.equipButton.dataset.equipBoulderSkin;
-    delete this.equipButton.dataset.equipNimbusSkin;
-    delete this.equipButton.dataset.equipTetherSkin;
-    delete this.equipButton.dataset.equipChronoSkin;
-    delete this.equipButton.dataset.equipShrine;
-    if (subtab === 'earth') this.equipButton.dataset.equipEarthSkin = skin.id;
-    else if (subtab === 'boulder') this.equipButton.dataset.equipBoulderSkin = skin.id;
-    else if (subtab === 'nimbus') this.equipButton.dataset.equipNimbusSkin = skin.id;
-    else if (subtab === 'chrono') this.equipButton.dataset.equipChronoSkin = skin.id;
-    else this.equipButton.dataset.equipTetherSkin = skin.id;
-    if (!powerUnlocked) {
-      this.equipButton.classList.remove('is-buy', 'is-trophy-locked');
-      this.equipButton.textContent = 'Equipment Locked';
-      this.equipButton.disabled = true;
-      this.equipButton.title = powerUnlockRequirement(subtab) ?? 'Equipment not yet issued';
-    } else {
-      this.syncItemCta({ owned, equipped, price: skin.price, isTrophy: skin.price === null, goldStars: state.goldStars });
-    }
-  }
-
-  private renderShrineDetail(shrine: ShrineMonumentDef | undefined, state: Readonly<CareerState>) {
-    if (!shrine) return;
-    const owned = this.isShrineOwned(shrine);
-    const equipped = state.equippedShrine === shrine.id;
-    const citation = shrine.citationId ? this.citations.find((c) => c.id === shrine.citationId) : undefined;
-    this.detail.replaceChildren();
-
-    const heading = el('div', 'wardrobe-detail-heading', this.detail);
-    const names = el('div', 'wardrobe-detail-names', heading);
-    el('h2', '', names).textContent = shrine.name;
-    el('p', 'wardrobe-tagline', names).textContent = shrine.tagline;
-
-    const badges = el('div', 'wardrobe-detail-badges', heading);
-    this.appendIssuedStampIfActive(badges, `shrines:${shrine.id}`);
-    if (citation) {
-      const trophyBadge = el('span', 'wardrobe-pillar is-sprint', badges);
-      trophyBadge.textContent = '🏆 Trophy';
-    }
-    if (!owned) {
-      const preview = el('span', 'wardrobe-preview-banner', badges);
-      preview.textContent = 'Previewing locked shrine';
-    }
-    this.appendSwatchPips(badges, shrine.swatch);
-
-    if (owned) {
-      el('p', 'wardrobe-requirement is-owned-note', this.detail).textContent = 'In your locker.';
-    } else if (citation) {
-      const progress = this.progressForCitation(citation, state);
-      this.renderTrophyRequirement(citation, progress);
-    } else if (shrine.price !== null && shrine.price > 0) {
-      el('p', 'wardrobe-requirement is-price-note', this.detail).textContent =
-        `Costs ★ ${shrine.price} (You have ★ ${state.goldStars})`;
-    }
-
-    this.equipButton.dataset.equipShrine = shrine.id;
-    delete this.equipButton.dataset.equipSkin;
-    delete this.equipButton.dataset.equipPowerFx;
-    delete this.equipButton.dataset.equipEarthSkin;
-    delete this.equipButton.dataset.equipBoulderSkin;
-    delete this.equipButton.dataset.equipNimbusSkin;
-    delete this.equipButton.dataset.equipTetherSkin;
-    delete this.equipButton.dataset.equipChronoSkin;
-    this.syncItemCta({ owned, equipped, price: shrine.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
-  }
-
-  private renderTrophyRequirement(citation: CitationDef, progress: CitationProgress) {
-    const card = el('div', 'wardrobe-citation is-compact', this.detail);
-    card.dataset.citationId = citation.id;
-    const top = el('div', 'wardrobe-citation-top', card);
-    el('b', '', top).textContent = `Trophy: ${citation.title}`;
-    el('span', 'wardrobe-progress-label', top).textContent = progress.label;
-    el('p', 'wardrobe-requirement', card).textContent = citation.description;
-    const meter = el('div', 'wardrobe-progress', card);
-    meter.setAttribute('role', 'progressbar');
-    meter.setAttribute('aria-label', `${citation.title} progress`);
-    meter.setAttribute('aria-valuemin', '0');
-    meter.setAttribute('aria-valuemax', String(progress.target));
-    meter.setAttribute('aria-valuenow', String(progress.current));
-    const fill = el('span', 'wardrobe-progress-fill', meter);
-    fill.style.width = `${Math.min(100, (progress.current / Math.max(1, progress.target)) * 100)}%`;
-  }
-
-  private appendSwatchPips(parent: HTMLElement, swatch: { primary: string; secondary: string; accent: string }) {
-    const row = el('span', 'locker-swatch-row', parent);
-    row.setAttribute('aria-hidden', 'true');
-    for (const color of [swatch.primary, swatch.secondary, swatch.accent]) {
-      const dot = el('span', 'locker-swatch-dot', row);
-      dot.style.background = color;
-    }
-  }
-
-  private syncItemCta(opts: {
-    owned: boolean;
-    equipped: boolean;
-    price: number | null;
-    isTrophy: boolean;
-    goldStars: number;
-  }) {
-    const { owned, equipped, price, isTrophy, goldStars } = opts;
-    this.equipButton.classList.remove('is-buy', 'is-trophy-locked');
-    this.equipButton.title = '';
-
-    if (owned) {
-      if (equipped) {
-        this.equipButton.textContent = 'Equipped ✓';
-        this.equipButton.disabled = true;
-      } else {
-        this.equipButton.textContent = 'Equip';
-        this.equipButton.disabled = false;
-      }
-      return;
-    }
-
-    if (isTrophy || price === null) {
-      this.equipButton.textContent = 'Locked · Trophy';
-      this.equipButton.disabled = true;
-      this.equipButton.classList.add('is-trophy-locked');
-      return;
-    }
-
-    if (goldStars >= price) {
-      this.equipButton.textContent = `Unlock · ★ ${price}`;
-      this.equipButton.disabled = false;
-      this.equipButton.classList.add('is-buy');
-    } else {
-      const shortfall = price - goldStars;
-      this.equipButton.textContent = `Need ★ ${price}`;
-      this.equipButton.disabled = true;
-      this.equipButton.title = `Need ★ ${shortfall} more`;
-    }
-  }
-
-  // ------------------------------------------------------------------ citations tab
-
-  private renderCitationsTab(state: Readonly<CareerState>) {
-    this.renderCareerLadder(state);
-    const rows = this.citations.map((citation, index) => {
-      const progress = this.progressForCitation(citation, state);
-      const done = state.unlockedCitations.includes(citation.id) || progress.done;
-      const ratio = progress.target > 0 ? progress.current / progress.target : 0;
-      const remaining = Math.max(0, progress.target - progress.current);
-      return { citation, index, progress, done, ratio, remaining };
-    });
-
-    const total = rows.length;
-    const doneCount = rows.filter((r) => r.done).length;
-    const activeCount = total - doneCount;
-
-    const filterCounts: Record<CitationFilter, number> = {
-      active: activeCount,
-      all: total,
-      done: doneCount,
+  private itemDetailContext(): ItemDetailContext {
+    return {
+      detail: this.detail,
+      equipButton: this.equipButton,
+      citations: this.citations,
+      issuedKey: this.issuedKey,
+      setIssuedStampEl: (stamp) => { this.issuedStampEl = stamp; },
+      progressForCitation: (citation, state) => this.progressForCitation(citation, state),
+      isSkinOwned: (skin) => this.isSkinOwned(skin),
+      isPowerFxOwned: (fx) => this.isPowerFxOwned(fx),
+      isEarthSkinOwned: (skin) => this.isEarthSkinOwned(skin),
+      isBoulderSkinOwned: (skin) => this.isBoulderSkinOwned(skin),
+      isNimbusSkinOwned: (skin) => this.isNimbusSkinOwned(skin),
+      isTetherSkinOwned: (skin) => this.isTetherSkinOwned(skin),
+      isChronoSkinOwned: (skin) => this.isChronoSkinOwned(skin),
+      isShrineOwned: (shrine) => this.isShrineOwned(shrine),
+      isPowerSubtabUnlocked: (subtab) => this.isPowerSubtabUnlocked(subtab),
     };
-    for (const [filter, tab] of this.citationFilterButtons) {
-      const active = filter === this.citationFilter;
-      tab.textContent = `${CITATION_FILTER_LABELS[filter]} (${filterCounts[filter]})`;
-      tab.classList.toggle('is-active', active);
-      tab.setAttribute('aria-selected', String(active));
-      tab.tabIndex = active ? 0 : -1;
-    }
-    // Featured "Next Payout" spotlight card (closest unfinished Citation) in Active or All views.
-    const sprintOpen = LEVELS.some(entry => this.career.isSprintUnlocked(entry.id));
-    const unfinished = rows.filter(({ done, citation }) => !done &&
-      (!citation.levelId || this.career.isLevelUnlocked(citation.levelId)) &&
-      (citation.pillar !== 'sprint' || sprintOpen));
-    const showGoal = this.careerPage === 'Overview' || (!this.careerPage && this.citationFilter !== 'done');
-    if (showGoal && unfinished.length > 0) {
-      const nextBest = [...unfinished].sort((a, b) => {
-        if (Math.abs(b.ratio - a.ratio) > 1e-9) return b.ratio - a.ratio;
-        if (Boolean(a.citation.levelId) !== Boolean(b.citation.levelId)) return a.citation.levelId ? -1 : 1;
-        if (a.remaining !== b.remaining) return a.remaining - b.remaining;
-        if (b.citation.rewardStars !== a.citation.rewardStars) return b.citation.rewardStars - a.citation.rewardStars;
-        return a.index - b.index;
-      })[0];
-      this.renderBountySpotlight(nextBest.citation, nextBest.progress);
-      this.bountySpotlight.hidden = false;
-    } else {
-      this.bountySpotlight.replaceChildren();
-      delete this.bountySpotlight.dataset.spotlightCitation;
-      this.bountySpotlight.hidden = true;
-    }
-
-    this.detail.replaceChildren();
-    const summary = el('div', 'bounty-footer-summary', this.detail);
-    el('b', '', summary).textContent = `Total earned: ★ ${state.lifetimeStarsEarned}`;
-    el('small', '', summary).textContent =
-      `Completed ${doneCount} / ${total} Citations · Spend ★ in the Locker`;
-
-    if (this.careerPage && this.careerPage !== 'Citations') return;
-    const visible = rows.filter((row) => {
-      if (this.citationFilter === 'all') return true;
-      return this.citationFilter === 'done' ? row.done : !row.done;
-    });
-
-    // Keep new awards visible before sorting by proximity to the next payout.
-    visible.sort((a, b) => {
-      const recent = Number(this.sessionUnseenCitations.has(b.citation.id)) - Number(this.sessionUnseenCitations.has(a.citation.id));
-      if (recent) return recent;
-      if (a.done !== b.done) return a.done ? 1 : -1;
-      if (!a.done && Math.abs(b.ratio - a.ratio) > 1e-9) return b.ratio - a.ratio;
-      return a.index - b.index;
-    });
-
-    this.citationsList.replaceChildren();
-    for (const { citation, progress, done } of visible) {
-      const isFocused = this.focusedCitationId === citation.id;
-      const slip = el(
-        'article',
-        `bounty-slip${done ? ' is-done' : ''}${citation.trophyReward ? ' has-trophy' : ''}${isFocused ? ' is-focused' : ''}`,
-        this.citationsList,
-      );
-      slip.setAttribute('role', 'listitem');
-      slip.dataset.citationId = citation.id;
-      if (isFocused && typeof slip.scrollIntoView === 'function') {
-        slip.scrollIntoView({ block: 'nearest' });
-      }
-
-      const body = el('div', 'bounty-slip-body', slip);
-      const top = el('div', 'bounty-slip-top', body);
-      if (this.careerPage) {
-        el('span', 'citation-pin', top).innerHTML = medal;
-        if (this.sessionUnseenCitations.has(citation.id)) el('b', 'new-ribbon', top).textContent = 'New';
-      }
-      const pillar = el('span', `wardrobe-pillar is-${citation.pillar}`, top);
-      pillar.textContent = PILLAR_LABELS[citation.pillar] ?? citation.pillar;
-      el('b', 'bounty-slip-title', top).textContent = citation.title;
-
-      el('p', 'bounty-slip-desc', body).textContent = citation.description +
-        (citation.id === 'foothills-graduate' ? ' HR note — Your fifteen minutes have been extended indefinitely.' : '');
-
-      const progRow = el('div', 'wardrobe-progress-row', body);
-      const meter = el('div', 'wardrobe-progress', progRow);
-      meter.setAttribute('role', 'progressbar');
-      meter.setAttribute('aria-label', `${citation.title} progress`);
-      meter.setAttribute('aria-valuemin', '0');
-      meter.setAttribute('aria-valuemax', String(progress.target));
-      meter.setAttribute('aria-valuenow', String(progress.current));
-      const fill = el('span', 'wardrobe-progress-fill', meter);
-      fill.style.width = `${Math.min(100, (progress.current / Math.max(1, progress.target)) * 100)}%`;
-      el('span', 'wardrobe-progress-label', progRow).textContent = progress.label;
-
-      const seal = el('div', `bounty-seal${done ? ' is-paid' : citation.trophyReward ? ' is-trophy' : ''}`, slip);
-      const trophyName = citationTrophyLabel(citation);
-      if (done) {
-        el('b', 'bounty-seal-main', seal).textContent = '✓ PAID';
-        el('small', 'bounty-seal-sub', seal).textContent = trophyName ?? `+${citation.rewardStars} ★`;
-        seal.title = trophyName ? `+${citation.rewardStars} ★ · ${trophyName}` : `+${citation.rewardStars} ★`;
-      } else {
-        if (trophyName) {
-          el('b', 'bounty-seal-main', seal).textContent = `🏆 +${citation.rewardStars} ★`;
-          el('small', 'bounty-seal-sub', seal).textContent = trophyName;
-        } else {
-          el('b', 'bounty-seal-main', seal).textContent = `+${citation.rewardStars} ★`;
-          el('small', 'bounty-seal-sub', seal).textContent = 'Bounty';
-        }
-      }
-    }
-
-    this.citationsList.hidden = visible.length === 0;
-    this.empty.hidden = visible.length > 0;
-    if (visible.length === 0) {
-      this.empty.textContent = this.citationFilter === 'active'
-        ? `All ${total} Heaven HR Citations completed — you’ve maxed out the personnel file!`
-        : 'No completed Citations yet — finish climbs and pull off tricks to earn Gold Stars!';
-    }
-
-
   }
 
-  private renderPersonnelFile(state: Readonly<CareerState>) {
-    const overview = this.careerPage === 'Overview';
-    const promotions = this.careerPage === 'Promotions';
-    this.careerLadder.hidden = !overview && !promotions;
-    if (!overview) this.bountySpotlight.hidden = true;
-    if (this.careerPage === 'Citations') return;
-    this.citationsList.hidden = true;
-    this.empty.hidden = true;
-    this.careerStats.replaceChildren();
-    if (promotions) return;
-    if (overview) {
-      const note = this.shiftNote;
-      note.replaceChildren();
-      const shift = state.lastShift;
-      const peak = LEVELS.find(entry => entry.id === shift?.levelId);
-      el('b', '', note).textContent = shift && peak
-        ? `Last shift · ${peak.name} · ${shift.deaths} deaths · ${shift.stars} ★ stipend`
-        : 'A note from Heaven HR';
-      el('div', '', note).textContent = shift?.deaths === 0 ? '“A clean shift. Gary has requested a second sun.”'
-        : state.friendlyFire ? '“Please remember which side of the boulder Gary belongs on.”'
-        : state.totalDeaths ? '“We have approved your request for more bandages.”'
-        : '“Your first assignment is simple. Keep the human in one piece.”';
-      if (state.incidents.length) {
-        const log = el('details', 'incident-log', note);
-        el('summary', '', log).textContent = `Heaven HR Incident Log · ${state.incidents.length}/${INCIDENT_IDS.length}`;
-        const list = el('ol', '', log);
-        for (const id of state.incidents) el('li', '', list).textContent = INCIDENTS[id];
-        el('small', '', log).textContent = state.incidents.length === INCIDENT_IDS.length
-          ? 'Case closed. Marmot Gary issued to your Locker.'
-          : 'Complete the file for a classified outfit.';
-      }
-      const recent = state.unlockedCitations.slice(-3).reverse().map(id => CITATIONS.find(c => c.id === id)?.title);
-      if (recent.length) el('small', '', note).textContent = 'Latest citations · ' + recent.join('  ✦  ');
-
-      for (const [label, count] of [
-        ['Peaks cleared', state.mountainsCleared.length], ['Clutch saves', state.totalClutchSaves],
-        ['Deaths', state.totalDeaths], ['Shrines', state.totalShrines],
-      ] as const) {
-        const stat = el('div', 'career-stat', this.careerStats);
-        el('b', '', stat).textContent = String(count);
-        el('span', '', stat).textContent = label;
-      }
-      return;
-    }
-    const records = this.hooks.getPersonalBests?.();
-    const danger = LEVELS.filter(level => state.deathsByLevel[level.id])
-      .sort((a, b) => state.deathsByLevel[b.id] - state.deathsByLevel[a.id])[0];
-    const causes = state.deathsByKind;
-    const favourite = (Object.keys(causes) as Array<keyof typeof causes>)
-      .sort((a, b) => causes[b]! - causes[a]!)[0];
-    el('p', 'career-record-note', this.careerStats).textContent =
-      `Most dangerous peak · ${danger?.name ?? '—'}   /   Favourite accident · ${favourite ? CAUSE_LABELS[favourite] : '—'}   /   Friendly fire · ${state.friendlyFire}`;
-    const table = el('table', 'career-records', this.careerStats);
-    const head = el('tr', '', el('thead', '', table));
-    for (const label of ['Mountain', 'Fastest climb', 'Fewest deaths', 'Sprint', 'Medal']) {
-      el('th', '', head).textContent = label;
-    }
-    const body = el('tbody', '', table);
-    for (const entry of LEVELS) {
-      const run = records?.casual[entry.id];
-      const sprint = records?.sprint[entry.id];
-      const row = el('tr', '', body);
-      const name = el('th', '', row);
-      name.scope = 'row';
-      const scene = el('span', 'record-scene', name);
-      scene.innerHTML = mountainPoster({ ...entry, id: 'record-' + entry.id });
-      el('span', '', name).textContent = entry.name;
-      for (const value of [run ? formatClimbTime(run.fastestMs) : '—', run?.fewestDeaths ?? '—',
-        sprint ? formatSprintTime(sprint.fastestMs) : '—']) {
-        el('td', '', row).textContent = String(value);
-      }
-      const award = el('td', '', row);
-      if (sprint?.medal) el('span', 'record-seal is-' + sprint.medal, award).textContent = sprint.medal;
-      else award.textContent = '—';
-    }
-    el('p', 'career-record-note', this.careerStats).textContent =
-      'Standard climbs and Official Sprints count toward personal bests.';
+  private syncCardState(ui: LockerCardUi, info: CardStateInfo) {
+    applyCardState(ui, info, (button) => { this.issuedCardBtn = button; });
   }
 
-  private renderCareerLadder(state: Readonly<CareerState>) {
-    const sprintRecords = this.hooks.getSprintRecords();
-    const current = computeCareerRank(state, sprintRecords);
-    const next = getNextRankProgress(state, sprintRecords);
-
-    this.careerLadder.replaceChildren();
-    this.careerLadder.dataset.currentRank = String(current.rank);
-
-    const head = el('div', 'hr-ladder-head', this.careerLadder);
-    const titleWrap = el('div', 'hr-ladder-title-wrap', head);
-    if (this.careerPage) el('span', 'career-medal', titleWrap).innerHTML = rankBadge(current.rank);
-    const badge = el('span', 'hr-ladder-rank-badge', titleWrap);
-    badge.textContent = `RANK ${current.rank}`;
-    el('b', 'hr-ladder-title', titleWrap).textContent = current.title;
-    const rate = el('span', 'hr-ladder-rate', head);
-    rate.textContent = `${current.payGradeMultiplier.toFixed(2)}× Climb Stipend`;
-
-    const nextRow = el('div', 'hr-ladder-next', this.careerLadder);
-    if (next) {
-      el('span', 'hr-ladder-next-label', nextRow).textContent =
-        `Next: R${next.nextRank.rank} ${next.nextRank.title} (+${next.nextRank.promoBonusStars} ★) · ${next.requirement}`;
-    } else {
-      el('span', 'hr-ladder-next-label is-max', nextRow).textContent =
-        `Max Rank Reached · ${current.title} (${current.payGradeMultiplier.toFixed(2)}× Stipend)`;
-    }
-
-    el('div', 'hr-ladder-meter', nextRow).innerHTML = rankMeter(current.rank, next);
-    if (this.careerPage && this.careerPage !== 'Promotions') return;
-    const ladder = this.careerPage ? this.careerLadder : el('details', 'rank-history', this.careerLadder);
-    if (!this.careerPage) el('summary', '', ladder).textContent = 'All ranks & pay grades';
-    const steps = el('ol', 'hr-ladder-steps', ladder);
-    for (const rankDef of HR_RANKS) {
-      const done = rankDef.rank < current.rank;
-      const isCurrent = rankDef.rank === current.rank;
-      const li = el(
-        'li',
-        `hr-ladder-step${done ? ' is-done' : ''}${isCurrent ? ' is-current' : ''}`,
-        steps,
-      );
-      li.dataset.rankStep = String(rankDef.rank);
-      const mark = el('span', 'hr-ladder-step-mark', li);
-      if (this.careerPage) {
-        mark.innerHTML = rankBadge(rankDef.rank);
-        const label = el('div', 'rank-description', li);
-        el('b', '', label).textContent = `R${rankDef.rank} · ${rankDef.title}${isCurrent ? ' · You are here' : ''}`;
-        el('small', '', label).textContent = rankDef.requirementSummary;
-        el('span', '', li).textContent = `${rankDef.payGradeMultiplier.toFixed(2)}× · +${rankDef.promoBonusStars} ★`;
-        continue;
-      }
-      mark.textContent = done ? '✓' : `R${rankDef.rank}`;
-      el('span', 'hr-ladder-step-name', li).textContent = rankDef.title;
-      el('span', 'hr-ladder-step-rate', li).textContent = `${rankDef.payGradeMultiplier.toFixed(2)}×`;
-    }
-  }
-
-  private renderBountySpotlight(citation: CitationDef, progress: CitationProgress) {
-    this.bountySpotlight.replaceChildren();
-    this.bountySpotlight.dataset.spotlightCitation = citation.id;
-
-    const body = el('div', 'bounty-spotlight-body', this.bountySpotlight);
-    const eyebrowRow = el('div', 'bounty-spotlight-head', body);
-    el('span', 'bounty-spotlight-eyebrow', eyebrowRow).textContent = 'NEXT PAYOUT';
-    const pillar = el('span', `wardrobe-pillar is-${citation.pillar}`, eyebrowRow);
-    pillar.textContent = PILLAR_LABELS[citation.pillar] ?? citation.pillar;
-
-    el('b', 'bounty-spotlight-title', body).textContent = citation.title;
-    el('p', 'bounty-spotlight-desc', body).textContent = citation.description;
-
-    const progRow = el('div', 'wardrobe-progress-row is-spotlight', body);
-    const meter = el('div', 'wardrobe-progress is-spotlight', progRow);
-    meter.setAttribute('role', 'progressbar');
-    meter.setAttribute('aria-label', `Next payout ${citation.title} progress`);
-    meter.setAttribute('aria-valuemin', '0');
-    meter.setAttribute('aria-valuemax', String(progress.target));
-    meter.setAttribute('aria-valuenow', String(progress.current));
-    const fill = el('span', 'wardrobe-progress-fill', meter);
-    fill.style.width = `${Math.min(100, (progress.current / Math.max(1, progress.target)) * 100)}%`;
-    el('span', 'wardrobe-progress-label', progRow).textContent = progress.label;
-
-    const seal = el('div', `bounty-seal is-wax${citation.trophyReward ? ' is-trophy' : ''}`, this.bountySpotlight);
-    const trophyName = citationTrophyLabel(citation);
-    if (trophyName) {
-      el('b', 'bounty-seal-main', seal).textContent = `🏆 +${citation.rewardStars} ★`;
-      el('small', 'bounty-seal-sub', seal).textContent = trophyName;
-    } else {
-      el('b', 'bounty-seal-main', seal).textContent = `+${citation.rewardStars} ★`;
-      el('small', 'bounty-seal-sub', seal).textContent = 'Wax Seal';
-    }
+  private careerDossierContext(): CareerDossierContext {
+    return {
+      careerLadder: this.careerLadder,
+      shiftNote: this.shiftNote,
+      careerStats: this.careerStats,
+      bountySpotlight: this.bountySpotlight,
+      citationsList: this.citationsList,
+      empty: this.empty,
+      detail: this.detail,
+      citationFilterButtons: this.citationFilterButtons,
+      careerPage: this.careerPage,
+      citationFilter: this.citationFilter,
+      focusedCitationId: this.focusedCitationId,
+      sessionUnseenCitations: this.sessionUnseenCitations,
+      citations: this.citations,
+      career: this.career,
+      hooks: this.hooks,
+      progressForCitation: (citation, state) => this.progressForCitation(citation, state),
+    };
   }
 }
 
@@ -2676,9 +1915,3 @@ export function citationSkinName(id: CitationId): string {
   return citation ? (citationTrophyLabel(citation) ?? citation.title) : 'Locker reward';
 }
 
-function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {
-  const node = document.createElement(tag);
-  node.className = cls;
-  parent.appendChild(node);
-  return node;
-}

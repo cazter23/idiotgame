@@ -13,60 +13,29 @@ import type {
   ChronoSkinId,
 } from '../sim/citations';
 import type { CosmeticPreviewPayload } from '../sim/cosmetic-slots';
-import { TetherTrim } from './models/tether-trim';
-import { ChronoView } from './chrono-view';
-import { UNIT } from './coords';
-import type { ChronoBubble } from '../sim/powers';
-import { POWERS } from '../sim/config';
-import { bakeStatic } from './bake';
-import { DEFAULT_BIOME_MAP } from './biomes';
-import { toLen } from './coords';
 import { makeGary } from './gary-model';
-import { makeContactShadow, part, toon } from './materials';
-import { makeBoulder, makeCampTent, makeCloud, makeBush, makeMarmot, makeRock, makeShrine, makeTree } from './models';
-import {
-  BOULDER_SKIN_SPARKLES,
-  EARTH_SKIN_SPARKLES,
-  NIMBUS_SKIN_SPARKLES,
-  TETHER_SKIN_BEAM,
-  TETHER_SKIN_SPARKLES,
-  buildEarthSkinModel,
-  animatePowerModel,
-  buildNimbusSkinModel,
-  makeTetherAnchorModel,
-  type EarthSkinModel,
-  type NimbusSkinMatEntry,
-} from './models/power-cosmetics';
 import { getPowerFxRecipe } from './power-fx-themes';
+import { TitleDiorama, WIND_RIBBON_GEO } from './title/diorama';
+import { LockerStage } from './title/locker-stage';
+import {
+  GARY_HAT_REST_Y,
+  GARY_POKE_KINDS,
+  GARY_POKE_SECONDS,
+  POKE_SECONDS,
+  pickTitlePokeTarget,
+  type GaryPokeKind,
+  type TitlePokeAnchor,
+  type TitlePokeTarget,
+} from './title/poke';
 
-function place<T extends THREE.Object3D>(parent: THREE.Object3D, item: T, x: number, y: number, z: number) {
-  item.position.set(x, y, z);
-  parent.add(item);
-  return item;
-}
+export { GARY_POKE_SECONDS, pickTitlePokeTarget };
+export type { GaryPokeKind, TitlePokeAnchor, TitlePokeTarget };
 
-export type TitlePokeTarget = 'gary' | 'marmot' | 'sun';
-export type GaryPokeKind = 'beanie' | 'teeter' | 'spin';
-
-export interface TitlePokeAnchor {
-  target: TitlePokeTarget;
-  ndcX: number;
-  ndcY: number;
-}
-
-/** Generous normalized-device-coordinate hit radii for the three title landmarks. */
-const POKE_HIT_RADII: Record<TitlePokeTarget, number> = { gary: 0.18, marmot: 0.13, sun: 0.15 };
-/** How long the marmot and sun react after a poke before settling back to idle. */
-const POKE_SECONDS = 0.85;
-/** How long Gary's escalating poke reactions play. */
-export const GARY_POKE_SECONDS = 1.45;
-/** Resting local height of Gary's beanie above his head group (see makeHead in gary-model.ts). */
-const GARY_HAT_REST_Y = 0.23;
-const GARY_POKE_KINDS: readonly GaryPokeKind[] = ['beanie', 'teeter', 'spin'];
 const WIND_DECAY = 2.4;
 const WIND_LIMIT = 1.2;
 const WIND_ACTIVE = 0.03;
 const CLOUD_DRIFT_LIMIT = 3.4;
+const LOCKER_NOD_SECONDS = 0.45;
 
 interface TitleWindRibbon {
   mesh: THREE.Mesh;
@@ -77,380 +46,43 @@ interface TitleWindRibbon {
   spin: number;
 }
 
-interface StageSparkle {
-  mesh: THREE.Mesh;
-  mat: THREE.MeshBasicMaterial;
-  vx: number;
-  vy: number;
-  vz: number;
-  life: number;
-  maxLife: number;
-  active: boolean;
-}
-
-// Tapered brush-stroke curl, matching the in-game wind streaks in fx.ts.
-const windRibbon = new THREE.Shape();
-windRibbon.moveTo(-1.3, 0);
-windRibbon.bezierCurveTo(-0.4, 0.04, 0.75, -0.25, 0.72, 0.1);
-windRibbon.bezierCurveTo(0.7, 0.35, 0.35, 0.26, 0.51, 0.1);
-windRibbon.bezierCurveTo(0.24, 0.26, 0.7, 0.46, 0.78, 0.14);
-windRibbon.bezierCurveTo(0.88, -0.34, -0.1, -0.1, -1.3, 0);
-const WIND_RIBBON_GEO = new THREE.ShapeGeometry(windRibbon);
-
-// Shared module-level geometries for Locker 3D stage effects (never disposed on TitleScene teardown).
-const STAGE_SPARKLE_GEO = (() => {
-  const s = new THREE.Shape();
-  for (let i = 0; i < 8; i++) {
-    const r = i % 2 ? 0.028 : 0.095;
-    const a = (i / 8) * Math.PI * 2;
-    if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
-    else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
-  }
-  s.closePath();
-  return new THREE.ShapeGeometry(s);
-})();
-const STAGE_PRESTIGE_GEO = new THREE.CircleGeometry(1.12, 28);
-const TETHER_PREVIEW_CURVE = new THREE.QuadraticBezierCurve3(
-  new THREE.Vector3(0, 0, 0),
-  new THREE.Vector3(0.32, -0.5, 0.14),
-  new THREE.Vector3(0.78, -1.16, -0.1),
-);
-const TETHER_PREVIEW_BEAM_GEO = new THREE.TubeGeometry(TETHER_PREVIEW_CURVE, 14, 0.05, 6, false);
-const TETHER_PREVIEW_CORE_GEO = new THREE.TubeGeometry(TETHER_PREVIEW_CURVE, 14, 0.022, 5, false);
-const STAGE_SPARKLE_POOL = 10;
-const SHRINE_PREVIEW_SCALE = 0.68;
-const SHRINE_POP_SECONDS = 0.26;
-const LOCKER_NOD_SECONDS = 0.45;
-const SHELF_X = -0.82;
-const SHELF_Z = 0.28;
-const EARTH_PREVIEW_HEIGHT = 1.6;
-const EARTH_PREVIEW_SCALE = 0.78;
-const EARTH_RISE_SECONDS = 0.26;
-const BOULDER_PREVIEW_RADIUS = 0.46;
-const BOULDER_SHELF_Y = BOULDER_PREVIEW_RADIUS + 0.02;
-const BOULDER_DROP_SECONDS = 0.36;
-const BOULDER_BOUNCE_SECONDS = 0.46;
-const NIMBUS_PREVIEW_Y = 0.85;
-const NIMBUS_PREVIEW_SCALE = 0.72;
-const NIMBUS_BOUNCE_SECONDS = 0.52;
-const TETHER_PREVIEW_Y = 2.0;
-const TETHER_PREVIEW_SCALE = 0.82;
-const TETHER_PREVIEW_ANIM_SECONDS = 0.55;
-const TETHER_PREVIEW_SPARKLES = 4;
-
-interface EarthPreviewEntry {
-  holder: THREE.Group;
-  model: EarthSkinModel;
-}
-
-interface BoulderPreviewEntry {
-  holder: THREE.Group;
-  model: THREE.Group;
-}
-
-interface NimbusPreviewEntry {
-  group: THREE.Group;
-  mats: NimbusSkinMatEntry[];
-}
-
-function easeOutBack(u: number): number {
-  const c1 = 1.70158;
-  const c3 = c1 + 1;
-  return 1 + c3 * Math.pow(u - 1, 3) + c1 * Math.pow(u - 1, 2);
-}
-
-function makePrestigeGlowTexture(): THREE.CanvasTexture | null {
-  if (typeof document === 'undefined') return null;
-  const size = 128;
-  const canvas = document.createElement('canvas');
-  canvas.width = canvas.height = size;
-  const ctx = canvas.getContext('2d');
-  if (!ctx) return null;
-  const grad = ctx.createRadialGradient(size / 2, size / 2, 8, size / 2, size / 2, size / 2);
-  grad.addColorStop(0, 'rgba(255, 245, 178, 0.92)');
-  grad.addColorStop(0.45, 'rgba(255, 208, 74, 0.48)');
-  grad.addColorStop(0.8, 'rgba(255, 184, 48, 0.14)');
-  grad.addColorStop(1, 'rgba(255, 184, 48, 0)');
-  ctx.fillStyle = grad;
-  ctx.fillRect(0, 0, size, size);
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  return tex;
-}
-
 const scratchDirection = new THREE.Vector3();
 const scratchCursor = new THREE.Vector3();
 const scratchMarmotCursor = new THREE.Vector3();
 const scratchHand = new THREE.Vector3();
 
-/** Golden god-sparkle that hovers at the cursor while Gary and the marmot watch it. */
-function makeGodSparkle(ownedMaterials: Set<THREE.Material>) {
-  const group = new THREE.Group();
-  const haloMat = new THREE.MeshBasicMaterial({
-    color: 0xffc83d,
-    transparent: true,
-    opacity: 0.32,
-    depthWrite: false,
-    depthTest: false,
-  });
-  const starMat = new THREE.MeshBasicMaterial({
-    color: 0xffef9a,
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-  });
-  const coreMat = new THREE.MeshBasicMaterial({
-    color: 0xfffbe0,
-    transparent: true,
-    depthWrite: false,
-    depthTest: false,
-  });
-  ownedMaterials.add(haloMat);
-  ownedMaterials.add(starMat);
-  ownedMaterials.add(coreMat);
-
-  const ray = 0.115,
-    waist = 0.032;
-  const starShape = new THREE.Shape();
-  starShape.moveTo(0, ray);
-  starShape.lineTo(waist, waist);
-  starShape.lineTo(ray, 0);
-  starShape.lineTo(waist, -waist);
-  starShape.lineTo(0, -ray);
-  starShape.lineTo(-waist, -waist);
-  starShape.lineTo(-ray, 0);
-  starShape.lineTo(-waist, waist);
-  starShape.closePath();
-
-  const halo = new THREE.Mesh(new THREE.CircleGeometry(0.17, 20), haloMat);
-  halo.position.z = -0.01;
-  halo.renderOrder = 9;
-  const star = new THREE.Mesh(new THREE.ShapeGeometry(starShape), starMat);
-  star.position.z = 0.01;
-  star.renderOrder = 10;
-  const core = new THREE.Mesh(new THREE.CircleGeometry(0.03, 12), coreMat);
-  core.position.z = 0.02;
-  core.renderOrder = 11;
-  group.add(halo, star, core);
-  return { group, star, halo };
-}
-
-/** Picks the closest pokeable title landmark within its hit radius, or null when none was clicked. */
-export function pickTitlePokeTarget(
-  anchors: readonly TitlePokeAnchor[],
-  ndcX: number,
-  ndcY: number,
-): TitlePokeTarget | null {
-  let best: TitlePokeTarget | null = null;
-  let bestDistance = Infinity;
-  for (const anchor of anchors) {
-    const distance = Math.hypot(anchor.ndcX - ndcX, anchor.ndcY - ndcY);
-    if (distance <= POKE_HIT_RADII[anchor.target] && distance < bestDistance) {
-      best = anchor.target;
-      bestDistance = distance;
-    }
-  }
-  return best;
-}
-
-// Broken snow lines across the front ridges of a distant peak.
-function mountain(light: number, shade: number, ownedMaterials: Set<THREE.Material>) {
-  const vertices: number[] = [],
-    colors: number[] = [];
-  const apex = new THREE.Vector3(0, 0, 0);
-  function face(a: THREE.Vector3, b: THREE.Vector3, c: THREE.Vector3, color: number) {
-    vertices.push(...a.toArray(), ...b.toArray(), ...c.toArray());
-    const rgb = new THREE.Color(color).toArray();
-    colors.push(...rgb, ...rgb, ...rgb);
-  }
-  let foot = new THREE.Vector3(-1.25, -1, 0);
-  let snow = foot.clone().multiplyScalar(0.4);
-  const line = [0.23, 0.45, 0.29, 0.53, 0.32, 0.38, 0.22, 0.47, 0.3, 0.41];
-  line.forEach((height, i) => {
-    const end = new THREE.Vector3((i - 4) * 0.25, -1, i % 2 ? 0.4 : 0.1);
-    const cap = end.clone().multiplyScalar(height);
-    cap.x += 0.047 * Math.sin(i * 8);
-    cap.y *= 0.86;
-    const lit = i % 2 === 0;
-    face(apex, snow, cap, lit ? 0xfffdf1 : 0xc7e8fc);
-    face(snow, foot, end, lit ? light : shade);
-    face(snow, end, cap, lit ? light : shade);
-    foot = end;
-    snow = cap;
-  });
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(vertices, 3));
-  geo.setAttribute('color', new THREE.Float32BufferAttribute(colors, 3));
-  const mat = new THREE.MeshBasicMaterial({ vertexColors: true, side: THREE.DoubleSide });
-  ownedMaterials.add(mat);
-  return new THREE.Mesh(geo, mat);
-}
-
-/** Painterly clay-and-cobble face matching the in-game cliffPrint cutaway treatment. */
-function cliffPrintTexture() {
-  const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 256;
-  const c = canvas.getContext('2d')!;
-  const shade = c.createLinearGradient(0, 0, 0, 256);
-  shade.addColorStop(0, '#b9815d');
-  shade.addColorStop(0.28, '#9e7558');
-  shade.addColorStop(0.72, '#7e6352');
-  shade.addColorStop(1, '#4b3b35');
-  c.fillStyle = shade;
-  c.fillRect(0, 0, 512, 256);
-
-  let seed = 7331;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-
-  // Wavy sediment strata.
-  for (let i = 0; i < 6; i++) {
-    c.fillStyle = i % 2 ? 'rgba(255, 210, 160, 0.12)' : 'rgba(45, 26, 30, 0.16)';
-    c.beginPath();
-    c.moveTo(0, 18 + i * 38);
-    for (let x = 0; x <= 512; x += 32) {
-      c.lineTo(x, 18 + i * 38 + 9 * Math.sin(x * 0.018 + i * 1.7) + 4 * Math.sin(x * 0.06 + i));
-    }
-    c.lineTo(512, 256);
-    c.lineTo(0, 256);
-    c.closePath();
-    c.fill();
-  }
-
-  // Faceted painted cobbles and soil flecks.
-  for (let i = 0; i < 85; i++) {
-    const x = rand() * 512;
-    const y = 12 + rand() * 236;
-    const r = 2.5 + rand() * 11;
-    const sides = 5 + Math.floor(rand() * 3);
-    const light = rand() > 0.48;
-    c.beginPath();
-    for (let k = 0; k < sides; k++) {
-      const a = (k / sides) * Math.PI * 2 + rand() * 0.25;
-      const rr = r * (0.72 + rand() * 0.34);
-      const px = x + Math.cos(a) * rr;
-      const py = y + Math.sin(a) * rr * 0.62;
-      if (k === 0) c.moveTo(px, py);
-      else c.lineTo(px, py);
-    }
-    c.closePath();
-    c.fillStyle = light ? 'rgba(255, 214, 166, 0.2)' : 'rgba(48, 28, 30, 0.24)';
-    c.fill();
-  }
-
-  // Hanging soil roots under the top lip.
-  c.lineCap = 'round';
-  for (let x = 18; x < 512; x += 42 + rand() * 60) {
-    const h = 18 + rand() * 34;
-    c.strokeStyle = 'rgba(60, 30, 28, 0.48)';
-    c.lineWidth = 3;
-    c.beginPath();
-    c.moveTo(x, 0);
-    c.lineTo(x - 4, h * 0.55);
-    c.lineTo(x + 3, h);
-    c.stroke();
-  }
-
-  const tex = new THREE.CanvasTexture(canvas);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.ClampToEdgeWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function cliff(ownedMaterials: Set<THREE.Material>, ownedTextures: Set<THREE.Texture>) {
-  const group = new THREE.Group();
-  const rim = [
-    [-2.56, -3],
-    [-1, -3],
-    [0.98, -1.5],
-    [1.53, -0.35],
-    [1.32, 0.44],
-    [0.7, 0.78],
-    [-0.2, 0.92],
-    [-1, 1.22],
-    [-2.1, 1.28],
-    [-2.75, 1.75],
-    [-3.19, 1.42],
-    [-2.96, 0.32],
-  ];
-  const shape = new THREE.Shape(rim.map(([x, z]) => new THREE.Vector2(x, -z)));
-  function layer(depth: number, y: number, color: number) {
-    const slab = part(new THREE.ExtrudeGeometry(shape, { depth, bevelEnabled: false }), color, { outline: 0.014 });
-    slab.rotation.x = -Math.PI / 2;
-    slab.receiveShadow = true;
-    return place(group, slab, 0, y - depth, 0);
-  }
-  layer(0.12, 0, 0x97d63d);
-  // Split each face into uneven facets, sloping the bluff back below the lip.
-  const points: number[] = [],
-    uvs: number[] = [];
-  const push = (p: number[]) => {
-    points.push(p[0], p[1], p[2]);
-    uvs.push(((p[0] + 3.2) / 5) * 2.2, (p[1] + 2.4) / 2.4);
-  };
-  for (let i = 0; i < rim.length; i++) {
-    const [x, z] = rim[i],
-      [u, v] = rim[(i + 1) % rim.length];
-    const a = [x, -0.1, z],
-      b = [u, -0.1, v];
-    const c = [x * 0.72 - 0.88, -2.4, z * 0.7],
-      d = [u * 0.72 - 0.88, -2.4, v * 0.7];
-    const mid = [(x + u) / 2 - 0.18, -0.47 + 0.17 * Math.sin(i * 7), (z + v) / 2 + 0.22];
-    for (const p of [a, b, mid, a, mid, c, c, mid, d, mid, b, d]) push(p);
-  }
-  const geo = new THREE.BufferGeometry();
-  geo.setAttribute('position', new THREE.Float32BufferAttribute(points, 3));
-  geo.setAttribute('uv', new THREE.Float32BufferAttribute(uvs, 2));
-  geo.computeVertexNormals();
-  // Clone the cached 3-step toon material so the title cliff uses the same cel ramp as gameplay.
-  const cliffMat = toon(0xffffff).clone();
-  const cliffMap = cliffPrintTexture();
-  cliffMat.map = cliffMap;
-  cliffMat.side = THREE.DoubleSide;
-  ownedMaterials.add(cliffMat);
-  ownedTextures.add(cliffMap);
-  group.add(new THREE.Mesh(geo, cliffMat));
-  return group;
-}
-
 export class TitleScene {
   readonly desk?: ReturnType<typeof guardianDesk>;
-  private scene = new THREE.Scene();
-  private camera = new THREE.OrthographicCamera(-5, 5, 2.5, -2.5, 0.1, 80);
-  private stage = new THREE.Group();
-  private showroom = new THREE.Group();
-  private backdropTint = new THREE.MeshBasicMaterial({ color: 0xffe6a7 });
-  private lightRing = new THREE.MeshBasicMaterial({ color: 0xffd958 });
+  private diorama: TitleDiorama;
+  private locker: LockerStage;
+  private scene: THREE.Scene;
+  private camera: THREE.OrthographicCamera;
+  private stage: THREE.Group;
+  private showroom: THREE.Group;
+  private backdropTint: THREE.MeshBasicMaterial;
+  private lightRing: THREE.MeshBasicMaterial;
   private previewYaw = 0;
-  private camp!: THREE.Object3D;
+  private camp: THREE.Object3D;
   private pennant?: number;
-  private backdrop = new THREE.Mesh(
-    new THREE.PlaneGeometry(1, 1),
-    new THREE.MeshBasicMaterial({ vertexColors: true }),
-  );
+  private backdrop: THREE.Mesh;
   /** GPU resources owned exclusively by this diorama (shared material caches are left untouched). */
   private ownedMaterials = new Set<THREE.Material>();
   private ownedTextures = new Set<THREE.Texture>();
   private retainedGeometries = new Set<THREE.BufferGeometry>();
-  private sky = new THREE.Group();
+  private sky: THREE.Group;
   private props: TitleProps;
   private movingCloud: THREE.Group | null = null;
   private rewind = false;
   private lastPose: GaryPokeKind = 'spin';
   readonly antics: TitleAntics;
-  private sunFace = new THREE.Group();
-  private shades = new THREE.Group();
-  private brows = new THREE.Group();
-  private orbit = new THREE.Group();
-  private borrowedHat = new THREE.Group();
+  private sunFace: THREE.Group;
+  private shades: THREE.Group;
+  private brows: THREE.Group;
+  private orbit: THREE.Group;
+  private borrowedHat: THREE.Group;
   private sunCover = 0;
-  private sun = new THREE.Group();
-  private peak = mountain(0x85bce7, 0x5895d1, this.ownedMaterials);
+  private sun: THREE.Group;
+  private peak: THREE.Mesh;
   private clouds: THREE.Group[] = [];
   private gary = makeGary();
   private lockerSmile = new THREE.Mesh(
@@ -462,45 +94,10 @@ export class TitleScene {
     this.gary.mouth.material,
   );
   private skinId: GarySkinId = 'classic';
-  private powerFxId: PowerFxId = 'classic';
-  private previewShrineId: ShrineMonumentId | null = null;
-  private shrineCache = new Map<ShrineMonumentId, THREE.Group>();
-  private shrineHolder = new THREE.Group();
-  private shrinePop = 1;
-  private previewNimbus = new THREE.Group();
-  private chronoHolder = new THREE.Group();
-  private chronoPreview = new ChronoView(this.chronoHolder);
-  private chronoDemo: ChronoBubble | null = null;
-  private chronoElapsed = 0;
-  private previewTether = new THREE.Group();
-  private tetherTrim = new TetherTrim(this.previewTether);
-  private previewTetherId: TetherSkinId | null = null;
-  private previewTetherBuiltPowerFx: PowerFxId = 'classic';
-  private previewTetherModel: THREE.Group | null = null;
-  private previewTetherSpinParts: THREE.Object3D[] = [];
-  private previewTetherAnim = 0;
-  private previewTetherBeamMat!: THREE.MeshBasicMaterial;
-  private previewTetherCoreMat!: THREE.MeshBasicMaterial;
-  private previewTetherSparkMats: THREE.MeshBasicMaterial[] = [];
-  private previewTetherSparkles: THREE.Mesh[] = [];
-  private previewEarthId: EarthSkinId | null = null;
-  private previewBoulderId: BoulderSkinId | null = null;
-  private previewNimbusId: NimbusSkinId | null = null;
-  private earthPreviewCache = new Map<EarthSkinId, EarthPreviewEntry>();
-  private boulderPreviewCache = new Map<BoulderSkinId, BoulderPreviewEntry>();
-  private nimbusPreviewCache = new Map<NimbusSkinId, NimbusPreviewEntry>();
-  private earthRiseElapsed = EARTH_RISE_SECONDS;
-  private boulderAnimElapsed = BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS;
-  private nimbusBounceElapsed = NIMBUS_BOUNCE_SECONDS;
-  private prestigeGlow!: THREE.Mesh;
-  private prestigeGlowMat!: THREE.MeshBasicMaterial;
-  private prestigeActive = false;
-  private prestigeLevel = 0;
-  private stageSparkles: StageSparkle[] = [];
   private lockerNod = 0;
   private reducedMotion = false;
   private wardrobePreviewActive = false;
-  private friend = makeMarmot();
+  private friend: TitleDiorama['friend'];
   private time = 0;
   private disposed = false;
   private pointerActive = false;
@@ -531,311 +128,69 @@ export class TitleScene {
   private sparkleStar: THREE.Mesh;
   private sparkleHalo: THREE.Mesh;
 
+  // Preserve existing private-field names for tests that inspect stage internals.
+  protected get previewNimbus() { return this.locker.previewNimbus; }
+  protected get prestigeGlow() { return this.locker.prestigeGlow; }
+  protected get stageSparkles() { return this.locker.stageSparkles; }
+  protected get earthPreviewCache() { return this.locker.earthPreviewCache; }
+  protected get boulderPreviewCache() { return this.locker.boulderPreviewCache; }
+  protected get nimbusPreviewCache() { return this.locker.nimbusPreviewCache; }
+  protected get previewTether() { return this.locker.previewTether; }
+  protected get previewTetherModel() { return this.locker.previewTetherModel; }
+  protected get previewTetherSpinParts() { return this.locker.previewTetherSpinParts; }
+  protected get shrineHolder() { return this.locker.shrineHolder; }
+
   constructor(clears?: readonly string[], private readonly cue: (sound: DeskCue) => void = () => {}, visit?: TitleVisitMemory) {
     this.antics = new TitleAntics(visit);
-    if (clears) this.desk = guardianDesk(this.camera, this.stage, this.sky, clears, cue);
-    const { scene, camera, sky, stage, sun, gary, friend } = this;
-    this.props = new TitleProps(stage, sky, this.ownedMaterials, this.retainedGeometries);
-    this.ownedMaterials.add(this.backdrop.material as THREE.Material);
-    scene.add(camera, stage, new THREE.HemisphereLight(0xfff9f0, 0xc7d6ff, 1.68));
-    const key = place(scene, new THREE.DirectionalLight(0xffedcf, 2.12), 4, 7, 3);
-    key.castShadow = true;
-    key.shadow.mapSize.set(1024, 1024);
-    key.shadow.normalBias = 0.014;
-    key.shadow.bias = -0.0003;
-    camera.position.set(0, 3.1, 10);
-    camera.lookAt(0, 1.29, 0);
-    camera.add(sky);
-    const sparkle = makeGodSparkle(this.ownedMaterials);
-    this.sparkle = sparkle.group;
-    this.sparkleStar = sparkle.star;
-    this.sparkleHalo = sparkle.halo;
-    this.sparkle.visible = false;
-    scene.add(this.sparkle);
-    this.retainedGeometries.add(WIND_RIBBON_GEO);
-    this.retainedGeometries.add(STAGE_SPARKLE_GEO);
-    this.retainedGeometries.add(STAGE_PRESTIGE_GEO);
-    const gradient = this.backdrop.geometry;
-    const top = new THREE.Color(0x58bafa).toArray(),
-      bottom = new THREE.Color(0xfffce1).toArray();
-    gradient.setAttribute('color', new THREE.Float32BufferAttribute([...top, ...top, ...bottom, ...bottom], 3));
-    place(sky, this.backdrop, 0, 0, -60);
-    sky.add(this.peak, sun);
-    for (let i = 0; i < 8; i++) {
-      const m = mountain(0xb5ddf4, 0x95c5ed, this.ownedMaterials);
-      place(sky, m, (i - 3) * 2.6, 0.35 + 0.65 * Math.cos(i * 4), -44 - i * 0.9).scale.set(4, 4.8, 3);
-    }
-    // Low foothills break up the long slopes behind the ledge.
-    for (let i = 0; i < 7; i++) {
-      const mat = new THREE.MeshBasicMaterial({ color: i % 2 ? 0x78b5cd : 0x8bc6dd });
-      this.ownedMaterials.add(mat);
-      const hill = new THREE.Mesh(new THREE.DodecahedronGeometry(1), mat);
-      hill.rotation.z = 0.32 * Math.sin(i * 24);
-      place(sky, hill, (i - 3) * 2, -3.2 + 0.38 * Math.sin(i * 5), -30 + i).scale.set(2.4, 1.98, 1);
-    }
-    const gold = new THREE.MeshBasicMaterial({ color: 0xffdb57 });
-    this.ownedMaterials.add(gold);
-    for (let i = 1; i <= 12; i++) {
-      const glow = new THREE.MeshBasicMaterial({
-        color: 0xffef96,
-        transparent: true,
-        opacity: 0.066,
-        depthWrite: false,
-      });
-      this.ownedMaterials.add(glow);
-      place(sun, new THREE.Mesh(new THREE.CircleGeometry(0.26 + i * 0.03, 48), glow), 0, 0, -0.1);
-    }
-    const sunInk = new THREE.MeshBasicMaterial({ color: 0x302237 });
-    const shine = new THREE.MeshBasicMaterial({ color: 0xbdf6ff });
-    this.ownedMaterials.add(sunInk);
-    this.ownedMaterials.add(shine);
-    sun.add(this.sunFace);
-    this.sunFace.add(this.brows, this.shades);
-    for (const side of [-1, 1]) {
-      place(this.sunFace, new THREE.Mesh(new THREE.SphereGeometry(0.027), sunInk), side * 0.09, 0.02, 0.25);
-      place(this.brows, new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.024, 0.02), sunInk),
-        side * 0.09, 0.09, 0.26).rotation.z = side * 0.4;
-      place(this.shades, new THREE.Mesh(new THREE.CircleGeometry(0.097, 18), sunInk),
-        side * 0.108, 0.01, 0.29).scale.y = 0.81;
-      place(this.shades, new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.074, 0.01), shine),
-        side * 0.108 - 0.03, 0.023, 0.30).rotation.z = -0.55;
-    }
-    place(this.shades, new THREE.Mesh(new THREE.BoxGeometry(0.43, 0.032, 0.02), sunInk), 0, 0.056, 0.29);
-    place(this.sunFace, new THREE.Mesh(new THREE.TorusGeometry(0.062, 0.013, 6, 16, Math.PI), sunInk),
-      0, -0.065, 0.258).rotation.z = Math.PI;
-    const amber = new THREE.MeshBasicMaterial({ color: 0xffa000 });
-    this.ownedMaterials.add(amber);
-    stage.add(this.orbit, this.borrowedHat);
-    for (let i = 0; i < 4; i++) {
-      const angle = i * Math.PI / 2;
-      place(this.orbit, new THREE.Mesh(STAGE_SPARKLE_GEO, amber),
-        Math.cos(angle) * 0.57, 0.055 * (i % 2), Math.sin(angle) * 0.57);
-    }
-    sun.add(new THREE.Mesh(new THREE.SphereGeometry(0.26, 32, 24), gold));
-    for (let i = 0; i < 14; i++) {
-      const a = (i * Math.PI) / 7;
-      const ray = new THREE.Mesh(new THREE.CapsuleGeometry(0.014, i % 2 ? 0.12 : 0.22), gold);
-      place(sun, ray, -0.46 * Math.sin(a), 0.46 * Math.cos(a), 0).rotation.z = a;
-    }
-    for (let i = 0; i < 5; i++)
-      this.clouds.push(
-        place(sky, makeCloud(0.25 + 0.05 * (i % 3), i), 0, [1.84, 1.46, -0.55, -1.72, -0.9][i], -23 - i),
-      );
-    this.clouds.forEach((c) => {
-      c.scale.x *= 2.1;
-      // Cloud meshes reuse the preloaded asset cache's geometries/materials; keep them alive.
-      c.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh) this.retainedGeometries.add(m.geometry);
-      });
-    });
-    const decor = new THREE.Group();
-    decor.add(cliff(this.ownedMaterials, this.ownedTextures));
-    for (const [x, size, variant] of [
-      [-2.11, 0.69, 1],
-      [-1.65, 0.45, 2],
-      [-1.22, 0.58, 0],
-      [-2.52, 0.4, 2],
-    ]) {
-      place(decor, makeTree(size, 0.4, 'pine', variant, { outline: false }), x, 0, -2.28);
-    }
-    for (const [x, z, size] of [
-      [-2.31, -0.35, 0.62],
-      [-0.82, -1, 0.45],
-      [-2.54, 0.18, 0.42],
-    ]) {
-      place(decor, makeBush(size, true), x, 0, z);
-    }
-    for (const [x, z, size] of [
-      [-0.88, 0.77, 0.35],
-      [-0.58, 0.7, 0.18],
-      [0.6, 0.49, 0.13],
-      [-2.31, 0.98, 0.28],
-    ]) {
-      place(decor, makeRock(size, false, 2), x, 0, z).scale.y *= 0.65;
-    }
-    const blade = new THREE.ConeGeometry(0.026, 0.16, 4);
-    const petal = new THREE.SphereGeometry(0.024, 6, 4);
-    for (let i = 0; i < 17; i++) {
-      const x = 1.28 - i * 0.259,
-        z = 0.33 + i * 0.086 + 0.092 * Math.sin(i * 4);
-      for (let j = -1; j <= 1; j++) {
-        const grass = part(blade, j ? 0x418033 : 0x69a828, { outline: false, castShadow: false });
-        place(decor, grass, x + 0.04 * j, 0.047, z).rotation.z = -0.63 * j + 0.24 * Math.cos(i);
-        grass.scale.y = 0.68 + 0.3 * Math.sin(4 * i + j);
-      }
-      if (i % 5 === 4 || i === 10) {
-        const flower = place(decor, new THREE.Group(), x, 0.124, z);
-        for (let k = 0; k < 5; k++) {
-          const a = (k * 2 * Math.PI) / 5;
-          place(flower, part(petal, 0xfffcea, { outline: false }), 0.033 * Math.sin(a), 0.033 * Math.cos(a), 0);
-        }
-        place(flower, part(petal, 0xffb612, { outline: false }), 0, 0, 0.018);
-      }
-    }
-    const bakedDecor = bakeStatic(decor);
-    blade.dispose();
-    petal.dispose();
-    // The tent stays its own stage child so gusts can lean and squash it without re-baking the camp.
-    const tent = makeCampTent();
-    place(stage, tent, -1.53, 0, -0.95).scale.setScalar(0.5);
-    tent.rotation.y = 0.63;
-    tent.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.geometry) this.retainedGeometries.add(m.geometry);
-    });
-    this.tent = tent;
-    stage.add(bakedDecor, gary.root, friend.root);
-    this.camp = bakedDecor;
-    this.ownedMaterials.add(this.backdropTint);
-    this.ownedMaterials.add(this.lightRing);
-    const ink = new THREE.MeshBasicMaterial({ color: 0x23334b });
-    const ivory = new THREE.MeshBasicMaterial({ color: 0xfff6db });
-    this.ownedMaterials.add(ink);
-    this.ownedMaterials.add(ivory);
-    // Concentric enamel disks frame the silhouette without changing the title camera.
-    for (const [radius, z, mat] of [[1.67, -1.64, ink], [1.63, -1.63, ivory], [1.55, -1.62, this.backdropTint]] as const) {
-      const disk = new THREE.Mesh(new THREE.CircleGeometry(radius, 64), mat);
-      disk.position.set(-0.23, 1.03, z);
-      this.showroom.add(disk);
-    }
-    const glint = new THREE.OctahedronGeometry(1);
-    for (const [x,y] of [[-1.28,1.55],[-0.99,1.92],[0.75,1.72],[0.97,1.37],[0.82,0.54]]) {
-      const gem = new THREE.Mesh(glint, ivory);
-      gem.position.set(x, y, -1.54);
-      gem.scale.set(0.059, 0.126, 0.04);
-      this.showroom.add(gem);
-    }
-    for (const [radius, y, mat] of [[1.4,-0.24,ink], [1.38,-0.17,this.lightRing], [1.38,-0.09,ink], [1.34,-0.052,ivory]] as const) {
-      const base = new THREE.Mesh(new THREE.CylinderGeometry(radius, radius, 0.1, 48), mat);
-      base.position.set(-0.24, y, 0);
-      this.showroom.add(base);
-    }
-    this.showroom.visible = false;
-    stage.add(this.showroom);
-    // Gary shares module-level geometries and outlineGeoCache buffers with gameplay GaryView/SouvenirView.
-    gary.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.geometry) this.retainedGeometries.add(m.geometry);
-    });
-    const friendShadow = place(stage, makeContactShadow(0.72, 0.39), 0, 0.009, 0);
-    const garyShadow = place(stage, makeContactShadow(0.41, 0.29), 1, 0.009, -0.09);
-    // Contact-shadow geometry/material are shared with the gameplay scene.
-    this.retainedGeometries.add(friendShadow.geometry);
-    this.retainedGeometries.add(garyShadow.geometry);
-    friend.root.position.set(1, 0, -0.09);
-    friend.root.rotation.y = 1.23;
+    this.diorama = new TitleDiorama(this.ownedMaterials, this.ownedTextures, this.retainedGeometries);
+    const diorama = this.diorama;
+    if (clears) this.desk = guardianDesk(diorama.camera, diorama.stage, diorama.sky, clears, cue);
+    diorama.build(this.gary);
+    this.scene = diorama.scene;
+    this.camera = diorama.camera;
+    this.stage = diorama.stage;
+    this.showroom = diorama.showroom;
+    this.backdropTint = diorama.backdropTint;
+    this.lightRing = diorama.lightRing;
+    this.backdrop = diorama.backdrop;
+    this.sky = diorama.sky;
+    this.props = diorama.props;
+    this.sunFace = diorama.sunFace;
+    this.shades = diorama.shades;
+    this.brows = diorama.brows;
+    this.orbit = diorama.orbit;
+    this.borrowedHat = diorama.borrowedHat;
+    this.sun = diorama.sun;
+    this.peak = diorama.peak;
+    this.clouds = diorama.clouds;
+    this.friend = diorama.friend;
+    this.tent = diorama.tent;
+    this.camp = diorama.camp;
+    this.sparkle = diorama.sparkle;
+    this.sparkleStar = diorama.sparkleStar;
+    this.sparkleHalo = diorama.sparkleHalo;
     this.applyGaryRestPose();
-    this.buildLockerStageProps();
-  }
-
-  private buildLockerStageProps() {
-    // Module-level shared stage geometries must survive TitleScene.dispose() across climbs.
-    this.retainedGeometries.add(WIND_RIBBON_GEO);
-    this.retainedGeometries.add(STAGE_SPARKLE_GEO);
-    this.retainedGeometries.add(STAGE_PRESTIGE_GEO);
-
-    // 1. Live 3D Shrine Monument pedestal seated on the clear left cliff shelf beside Gary.
-    this.shrineHolder.name = 'lockerShrineHolder';
-    this.shrineHolder.position.set(SHELF_X, 0, SHELF_Z);
-    this.shrineHolder.scale.setScalar(SHRINE_PREVIEW_SCALE);
-    this.shrineHolder.visible = false;
-    this.chronoHolder.position.set(SHELF_X, 1.04, 0);
-    this.stage.add(this.chronoHolder);
-    this.stage.add(this.shrineHolder);
-
-    // 2. Pooled Nimbus preview container (each skin cached lazily; classic prebuilt hidden for GEO reuse).
-    this.previewNimbus.name = 'lockerPreviewNimbus';
-    this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
-    this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
-    this.previewNimbus.visible = false;
-    this.stage.add(this.previewNimbus);
-    this.getNimbusPreview('classic');
-
-    // 2b. Live 3D Halo Tether preview above the shelf with a shimmering beam arcing down toward Gary.
-    this.retainedGeometries.add(TETHER_PREVIEW_BEAM_GEO);
-    this.retainedGeometries.add(TETHER_PREVIEW_CORE_GEO);
-    this.previewTether.name = 'lockerPreviewTether';
-    this.previewTether.position.set(SHELF_X, TETHER_PREVIEW_Y, SHELF_Z);
-    this.previewTether.scale.setScalar(TETHER_PREVIEW_SCALE);
-    this.previewTether.visible = false;
-    this.stage.add(this.previewTether);
-    this.previewTetherBeamMat = new THREE.MeshBasicMaterial({
-      color: 0xffe066,
-      transparent: true,
-      opacity: 0.62,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.previewTetherCoreMat = new THREE.MeshBasicMaterial({
-      color: 0xfffdf0,
-      transparent: true,
-      opacity: 0.9,
-      blending: THREE.AdditiveBlending,
-      depthWrite: false,
-      side: THREE.DoubleSide,
-    });
-    this.ownedMaterials.add(this.previewTetherBeamMat);
-    this.ownedMaterials.add(this.previewTetherCoreMat);
-    const tetherBeam = new THREE.Mesh(TETHER_PREVIEW_BEAM_GEO, this.previewTetherBeamMat);
-    tetherBeam.name = 'tetherPreviewBeam';
-    tetherBeam.renderOrder = 3;
-    const tetherCore = new THREE.Mesh(TETHER_PREVIEW_CORE_GEO, this.previewTetherCoreMat);
-    tetherCore.name = 'tetherPreviewBeamCore';
-    tetherCore.renderOrder = 4;
-    this.previewTether.add(tetherBeam, tetherCore);
-    for (let i = 0; i < TETHER_PREVIEW_SPARKLES; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffe36a,
-        transparent: true,
-        opacity: 0.95,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      this.ownedMaterials.add(mat);
-      this.previewTetherSparkMats.push(mat);
-      const sparkle = new THREE.Mesh(STAGE_SPARKLE_GEO, mat);
-      sparkle.name = `tetherPreviewSparkle:${i}`;
-      sparkle.visible = false;
-      sparkle.renderOrder = 5;
-      this.previewTether.add(sparkle);
-      this.previewTetherSparkles.push(sparkle);
-    }
-
-    // 3. Soft golden Prestige Rim Glow behind Gary for Trophy unlocks (Silver/Golden Deity, Golden Gary).
-    const glowTex = makePrestigeGlowTexture();
-    if (glowTex) this.ownedTextures.add(glowTex);
-    this.prestigeGlowMat = new THREE.MeshBasicMaterial({
-      color: glowTex ? 0xffffff : 0xffe066,
-      map: glowTex,
-      transparent: true,
-      opacity: 0,
-      depthWrite: false,
-    });
-    this.ownedMaterials.add(this.prestigeGlowMat);
-    this.prestigeGlow = new THREE.Mesh(STAGE_PRESTIGE_GEO, this.prestigeGlowMat);
-    this.prestigeGlow.name = 'lockerPrestigeGlow';
-    this.prestigeGlow.position.set(0, 0.96, -0.46);
-    this.prestigeGlow.visible = false;
-    this.stage.add(this.prestigeGlow);
-
-    // 4. Pooled celebration / Power FX sparkles around Gary's head.
-    for (let i = 0; i < STAGE_SPARKLE_POOL; i++) {
-      const mat = new THREE.MeshBasicMaterial({
-        color: 0xffe36a,
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-        side: THREE.DoubleSide,
-      });
-      this.ownedMaterials.add(mat);
-      const mesh = new THREE.Mesh(STAGE_SPARKLE_GEO, mat);
-      mesh.visible = false;
-      mesh.renderOrder = 5;
-      this.stage.add(mesh);
-      this.stageSparkles.push({ mesh, mat, vx: 0, vy: 0, vz: 0, life: 0, maxLife: 0.7, active: false });
-    }
+    this.locker = new LockerStage(
+      this.stage,
+      this.ownedMaterials,
+      this.ownedTextures,
+      this.retainedGeometries,
+      {
+        antics: this.antics,
+        isReducedMotion: () => this.reducedMotion,
+        isWardrobePreviewActive: () => this.wardrobePreviewActive,
+        setSkin: (skinId, celebrate, pennant) => this.setSkin(skinId, celebrate, pennant),
+        garyBubbleAnchor: () => this.garyBubbleAnchor(),
+        gust: (ndcX, ndcY, dirX, dirY, strength) => this.gust(ndcX, ndcY, dirX, dirY, strength),
+        triggerChronoReaction: () => {
+          this.antics.trick = null;
+          this.garyPokeKind = this.lastPose;
+          this.rewind = true;
+          this.garyPoke = 1;
+          this.antics.line = 'yesterday again!!';
+        },
+      },
+    );
   }
 
   private applyGaryRestPose() {
@@ -906,37 +261,6 @@ export class TitleScene {
     this.wardrobePreviewActive = active;
     this.setGaryExpression();
   }
-
-  private emitStageSparkles(
-    count: number,
-    colors: readonly number[],
-    origin: { x?: number; y?: number; z?: number } = {},
-  ) {
-    if (this.reducedMotion) return;
-    const cx = origin.x ?? 0;
-    const cy = origin.y ?? 1.25;
-    const cz = origin.z ?? 0.25;
-    const n = Math.min(STAGE_SPARKLE_POOL, count);
-    const palette = colors.length > 0 ? colors : [0xffe36a];
-    for (let i = 0; i < n; i++) {
-      const sp = this.stageSparkles[i];
-      const angle = (i / n) * Math.PI * 2 + (i % 2) * 0.22;
-      const spread = 0.22 + (i % 3) * 0.14;
-      sp.active = true;
-      sp.life = 0;
-      sp.maxLife = 0.58 + (i % 4) * 0.09;
-      sp.vx = Math.cos(angle) * (0.9 + (i % 3) * 0.35);
-      sp.vy = 1.05 + Math.sin(angle) * 0.45 + (i % 2) * 0.35;
-      sp.vz = ((i % 3) - 1) * 0.18;
-      sp.mat.color.setHex(palette[i % palette.length]);
-      sp.mat.opacity = 0.96;
-      sp.mesh.position.set(cx + Math.cos(angle) * spread, cy + Math.sin(angle) * 0.18, cz);
-      sp.mesh.scale.setScalar(0.85 + (i % 3) * 0.22);
-      sp.mesh.rotation.z = angle;
-      sp.mesh.visible = true;
-    }
-  }
-
   /** Enthusiastic Locker celebration reaction + pooled sparkle burst around Gary's head. */
   celebrateLocker(kind: 'equip' | 'buy'): { screenX: number; screenY: number } {
     if (this.reducedMotion) {
@@ -944,11 +268,11 @@ export class TitleScene {
     } else {
       this.garyPokeKind = kind === 'buy' ? 'spin' : 'beanie';
       this.garyPoke = kind === 'buy' ? 1 : 0.85;
-      const palette = this.powerFxId === 'classic'
+      const palette = this.locker.powerFxId === 'classic'
         ? [0xffe36a, 0xffc532, 0xfff6c2]
-        : getPowerFxRecipe(this.powerFxId).sparkles;
+        : getPowerFxRecipe(this.locker.powerFxId).sparkles;
       const colors = this.wardrobePreviewActive ? [this.lightRing.color.getHex(), ...palette] : palette;
-      this.emitStageSparkles(kind === 'buy' ? 10 : 8, colors, {
+      this.locker.emitStageSparkles(kind === 'buy' ? 10 : 8, colors, {
         x: this.gary.root.position.x, y: 1.25 * this.gary.root.scale.y,
       });
     }
@@ -970,7 +294,7 @@ export class TitleScene {
       if (this.pennant !== undefined) {
         this.garyPoke = 0;
         this.antics.play('set', 'the whole outfit!!');
-        this.emitStageSparkles(12, [this.pennant, 0xffefae]);
+        this.locker.emitStageSparkles(12, [this.pennant, 0xffefae]);
         return this.garyBubbleAnchor();
       }
       const reaction = GARY_POKE_KINDS[this.garyPokeIndex];
@@ -980,427 +304,55 @@ export class TitleScene {
     }
     return this.garyBubbleAnchor();
   }
-
-  private hideEarthPreviews() {
-    this.previewEarthId = null;
-    for (const entry of this.earthPreviewCache.values()) {
-      entry.holder.visible = false;
-      entry.holder.position.y = 0;
-      entry.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
-    }
-  }
-
-  private hideBoulderPreviews() {
-    this.previewBoulderId = null;
-    for (const entry of this.boulderPreviewCache.values()) {
-      entry.holder.visible = false;
-      entry.holder.position.y = BOULDER_SHELF_Y;
-      entry.holder.rotation.z = 0;
-    }
-  }
-
-  private hideNimbusPreviews() {
-    this.previewNimbusId = null;
-    this.previewNimbus.visible = false;
-    for (const entry of this.nimbusPreviewCache.values()) {
-      entry.group.visible = false;
-      entry.group.scale.setScalar(1);
-    }
-  }
-
-  private hideShrinePreview() {
-    this.previewShrineId = null;
-    this.shrineHolder.visible = false;
-    this.shrineHolder.clear();
-  }
-
-  private hideTetherPreview() {
-    this.previewTetherId = null;
-    this.previewTether.visible = false;
-    this.previewTetherAnim = 0;
-    this.disposeTetherPreviewModel();
-    for (const sparkle of this.previewTetherSparkles) sparkle.visible = false;
-  }
-
-  private disposeTetherPreviewModel() {
-    if (!this.previewTetherModel) return;
-    const mats = new Set<THREE.Material>();
-    const root = this.previewTetherModel;
-    root.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const list = Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-      for (const mat of list) mats.add(mat);
-    });
-    for (const mat of mats) mat.dispose();
-    this.previewTether.remove(root);
-    this.previewTetherModel = null;
-    this.previewTetherSpinParts = [];
-  }
-
-  private applyTetherPreviewPalette(id: TetherSkinId) {
-    const beamPal =
-      id === 'classic'
-        ? (() => {
-            const recipe = getPowerFxRecipe(this.powerFxId);
-            return { beam: recipe.nimbus.halo, core: 0xfffdf0 };
-          })()
-        : { beam: TETHER_SKIN_BEAM[id].beam, core: TETHER_SKIN_BEAM[id].core };
-    const sparklePal =
-      id === 'classic'
-        ? this.powerFxId === 'classic'
-          ? [0xffe36a, 0xfff6c2, 0xffc532]
-          : getPowerFxRecipe(this.powerFxId).sparkles
-        : TETHER_SKIN_SPARKLES[id];
-    this.previewTetherBeamMat.color.setHex(beamPal.beam);
-    this.previewTetherCoreMat.color.setHex(beamPal.core);
-    for (let i = 0; i < this.previewTetherSparkMats.length; i++) {
-      this.previewTetherSparkMats[i].color.setHex(sparklePal[i % sparklePal.length] ?? 0xffe36a);
-    }
-  }
-
-  private buildTetherPreviewModel(id: TetherSkinId) {
-    this.disposeTetherPreviewModel();
-    const model = makeTetherAnchorModel(id, this.powerFxId);
-    model.root.traverse((object) => {
-      const mesh = object as THREE.Mesh;
-      if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
-    });
-    this.previewTetherModel = model.root;
-    this.previewTetherBuiltPowerFx = this.powerFxId;
-    this.previewTetherSpinParts = model.spinParts;
-    this.previewTether.add(model.root);
-    this.applyTetherPreviewPalette(id);
-  }
-
-  private hideShelfPreviews() {
-    this.previewChronoSkin(null);
-    this.hideEarthPreviews();
-    this.hideBoulderPreviews();
-    this.hideNimbusPreviews();
-    this.hideShrinePreview();
-    this.hideTetherPreview();
-  }
-
-  private getEarthPreview(id: EarthSkinId): EarthPreviewEntry {
-    let entry = this.earthPreviewCache.get(id);
-    if (!entry) {
-      const width = toLen(POWERS.earth.width);
-      const model = buildEarthSkinModel(id, width);
-      model.setHeight(EARTH_PREVIEW_HEIGHT);
-      model.group.position.y = EARTH_PREVIEW_HEIGHT;
-      const holder = new THREE.Group();
-      holder.name = `lockerPreviewEarth:${id}`;
-      holder.position.set(SHELF_X, 0, SHELF_Z);
-      holder.scale.setScalar(EARTH_PREVIEW_SCALE);
-      holder.visible = false;
-      holder.add(model.group);
-      holder.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
-      });
-      this.stage.add(holder);
-      entry = { holder, model };
-      this.earthPreviewCache.set(id, entry);
-    }
-    return entry;
-  }
-
-  private getBoulderPreview(id: BoulderSkinId): BoulderPreviewEntry {
-    let entry = this.boulderPreviewCache.get(id);
-    if (!entry) {
-      const model = makeBoulder(
-        BOULDER_PREVIEW_RADIUS,
-        true,
-        0,
-        400,
-        DEFAULT_BIOME_MAP,
-        'classic',
-        id,
-      );
-      const halo = model.getObjectByName('halo');
-      if (halo) halo.rotation.set(Math.PI / 2, 0, 0, 'ZYX');
-      const holder = new THREE.Group();
-      holder.name = `lockerPreviewBoulder:${id}`;
-      holder.position.set(SHELF_X, BOULDER_SHELF_Y, SHELF_Z);
-      holder.visible = false;
-      holder.add(model);
-      holder.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
-      });
-      this.stage.add(holder);
-      entry = { holder, model };
-      this.boulderPreviewCache.set(id, entry);
-    }
-    return entry;
-  }
-
-  private getNimbusPreview(id: NimbusSkinId): NimbusPreviewEntry {
-    let entry = this.nimbusPreviewCache.get(id);
-    if (!entry) {
-      const build = buildNimbusSkinModel(id, this.powerFxId);
-      const group = build.group;
-      group.name = `lockerPreviewNimbus:${id}`;
-      group.visible = false;
-      for (const matEntry of build.mats) this.ownedMaterials.add(matEntry.mat);
-      group.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
-      });
-      this.previewNimbus.add(group);
-      entry = { group, mats: build.mats };
-      this.nimbusPreviewCache.set(id, entry);
-    }
-    return entry;
-  }
-
-  private dropNimbusPreview(id: NimbusSkinId) {
-    const entry = this.nimbusPreviewCache.get(id);
-    if (!entry) return;
-    this.previewNimbus.remove(entry.group);
-    for (const matEntry of entry.mats) {
-      matEntry.mat.dispose();
-      this.ownedMaterials.delete(matEntry.mat);
-    }
-    this.nimbusPreviewCache.delete(id);
-  }
-
   /** Unified Locker preview entry point for every cosmetic slot. */
   previewCosmetic(
     preview: CosmeticPreviewPayload & { active?: boolean; triggerAnim?: boolean; pennant?: number },
   ): void {
-    const active = preview.active ?? true;
-    const triggerAnim = Boolean(preview.triggerAnim) && active;
-    switch (preview.slot) {
-      case 'gary':
-        this.setSkin(preview.id, false, preview.pennant);
-        break;
-      case 'gust':
-        this.previewPowerFx(preview.id, triggerAnim);
-        break;
-      case 'earth':
-        this.previewEarthSkin(active ? preview.id : null, triggerAnim);
-        break;
-      case 'boulder':
-        this.previewBoulderSkin(active ? preview.id : null, triggerAnim);
-        break;
-      case 'nimbus':
-        this.previewNimbusSkin(active ? preview.id : null, triggerAnim);
-        break;
-      case 'tether':
-        this.previewTetherSkin(active ? preview.id : null, triggerAnim);
-        break;
-      case 'chrono':
-        this.previewChronoSkin(active ? preview.id : null, triggerAnim);
-        break;
-      case 'shrines':
-        this.previewShrine(active ? preview.id : null);
-        break;
-    }
+    this.locker.previewCosmetic(preview);
   }
 
   /** Applies a Divine FX theme to the Gust stage and optionally fires themed wind ribbons + sparkles. */
   previewPowerFx(id: PowerFxId, fireDemo = false) {
-    const changed = this.powerFxId !== id;
-    this.powerFxId = id;
-    this.chronoPreview.setPowerFxTheme(id);
-    if (changed || !this.nimbusPreviewCache.has('classic')) {
-      const wasClassicActive = this.previewNimbusId === 'classic';
-      if (this.nimbusPreviewCache.has('classic')) this.dropNimbusPreview('classic');
-      const classic = this.getNimbusPreview('classic');
-      classic.group.visible = wasClassicActive;
-      if (wasClassicActive) this.previewNimbus.visible = true;
-    }
-    if (changed && this.previewTetherId) {
-      if (this.previewTetherId === 'classic') this.buildTetherPreviewModel('classic');
-      else this.applyTetherPreviewPalette(this.previewTetherId);
-    }
-    if (!fireDemo) return;
-    this.hideShelfPreviews();
-    if (this.reducedMotion) return;
-    if (this.wardrobePreviewActive) this.antics.play('wind', 'hold on hat!!');
-    const recipe = getPowerFxRecipe(id);
-    const anchor = this.garyBubbleAnchor();
-    const ndcX = Math.max(-0.9, Math.min(0.9, (anchor.screenX - 0.14) * 2 - 1));
-    const ndcY = Math.max(-0.8, Math.min(0.8, 1 - (anchor.screenY + 0.16) * 2));
-    this.gust(ndcX, ndcY, 1, 0.14, 0.55);
-    this.emitStageSparkles(10, recipe.sparkles);
+    this.locker.previewPowerFx(id, fireDemo);
   }
 
   /** Displays a cached 3D Earth mini-pillar on the left stage shelf, or hides it when null. */
   previewEarthSkin(id: EarthSkinId | null, triggerAnim = false) {
-    this.previewEarthId = id;
-    if (!id) {
-      for (const entry of this.earthPreviewCache.values()) entry.holder.visible = false;
-      return;
-    }
-    this.hideBoulderPreviews();
-    this.hideNimbusPreviews();
-    this.hideShrinePreview();
-    this.hideTetherPreview();
-    const entry = this.getEarthPreview(id);
-    for (const [skinId, cached] of this.earthPreviewCache) cached.holder.visible = skinId === id;
-    entry.holder.visible = true;
-    entry.holder.position.set(SHELF_X, 0, SHELF_Z);
-    entry.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
-    if (triggerAnim && !this.reducedMotion) this.antics.play('pillar', 'i got taller!!');
-    this.earthRiseElapsed = triggerAnim && !this.reducedMotion ? 0 : EARTH_RISE_SECONDS;
-    entry.holder.position.y = this.reducedMotion || this.earthRiseElapsed >= EARTH_RISE_SECONDS
-      ? 0
-      : -(EARTH_PREVIEW_HEIGHT * EARTH_PREVIEW_SCALE);
-    if (triggerAnim && !this.reducedMotion) {
-      this.emitStageSparkles(8, EARTH_SKIN_SPARKLES[id], { x: SHELF_X, y: 0.95, z: SHELF_Z });
-    }
+    this.locker.previewEarthSkin(id, triggerAnim);
   }
 
   /** Displays a cached 3D god Sky Boulder on the left stage shelf, or hides it when null. */
   previewBoulderSkin(id: BoulderSkinId | null, triggerAnim = false) {
-    this.previewBoulderId = id;
-    if (!id) {
-      for (const entry of this.boulderPreviewCache.values()) entry.holder.visible = false;
-      return;
-    }
-    this.hideEarthPreviews();
-    this.hideNimbusPreviews();
-    this.hideShrinePreview();
-    this.hideTetherPreview();
-    const entry = this.getBoulderPreview(id);
-    for (const [skinId, cached] of this.boulderPreviewCache) cached.holder.visible = skinId === id;
-    entry.holder.visible = true;
-    entry.holder.position.set(SHELF_X, BOULDER_SHELF_Y, SHELF_Z);
-    entry.holder.rotation.set(0, 0, 0);
-    if (triggerAnim && !this.reducedMotion) this.antics.play('pebble', 'tiny mountain!!');
-    this.boulderAnimElapsed = triggerAnim && !this.reducedMotion
-      ? 0
-      : BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS;
-    if (triggerAnim && !this.reducedMotion) {
-      entry.holder.position.y = BOULDER_SHELF_Y + 2.4;
-      this.emitStageSparkles(9, BOULDER_SKIN_SPARKLES[id], { x: SHELF_X, y: 0.55, z: SHELF_Z });
-    }
+    this.locker.previewBoulderSkin(id, triggerAnim);
   }
 
   /** Displays a cached 3D Nimbus pad hovering beside Gary, or hides it when null. */
   previewNimbusSkin(id: NimbusSkinId | null, triggerAnim = false) {
-    this.previewNimbusId = id;
-    if (!id) {
-      this.previewNimbus.visible = false;
-      for (const entry of this.nimbusPreviewCache.values()) entry.group.visible = false;
-      return;
-    }
-    this.hideEarthPreviews();
-    this.hideBoulderPreviews();
-    this.hideShrinePreview();
-    this.hideTetherPreview();
-    const entry = this.getNimbusPreview(id);
-    for (const [skinId, cached] of this.nimbusPreviewCache) cached.group.visible = skinId === id;
-    this.previewNimbus.visible = true;
-    this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
-    this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
-    entry.group.scale.setScalar(1);
-    this.nimbusBounceElapsed = triggerAnim && !this.reducedMotion ? 0 : NIMBUS_BOUNCE_SECONDS;
-    for (const matEntry of entry.mats) matEntry.mat.opacity = matEntry.baseOpacity;
-    if (triggerAnim && !this.reducedMotion) {
-      this.emitStageSparkles(8, NIMBUS_SKIN_SPARKLES[id], { x: SHELF_X, y: NIMBUS_PREVIEW_Y + 0.15, z: SHELF_Z });
-    }
+    this.locker.previewNimbusSkin(id, triggerAnim);
   }
 
   previewChronoSkin(id: ChronoSkinId | null, triggerAnim = false) {
-    if (!id) {
-      this.chronoDemo = null;
-      this.chronoPreview.clear();
-      return;
-    }
-    this.chronoPreview.setChronoSkin(id);
-    if (triggerAnim && !this.reducedMotion) {
-      this.antics.trick = null;
-      this.garyPokeKind = this.lastPose;
-      this.rewind = true;
-      this.garyPoke = 1;
-      this.antics.line = 'yesterday again!!';
-    }
-    this.chronoElapsed = triggerAnim && !this.reducedMotion ? 0 : Infinity;
-    this.chronoDemo = {
-      id: 0, x: 0, y: 0, radius: UNIT * 0.72,
-      phase: 'active', phaseAt: 0, bornAt: 0, frozen: new Map(), slipstreamPaid: false, stepPaidIds: new Set(),
-    };
+    this.locker.previewChronoSkin(id, triggerAnim);
   }
 
   /** Displays a live 3D Halo Tether anchor + shimmering beam arcing toward Gary, or hides it when null. */
   previewTetherSkin(id: TetherSkinId | null, triggerAnim = false) {
-    this.previewTetherId = id;
-    if (!id) {
-      this.hideTetherPreview();
-      return;
-    }
-    this.hideEarthPreviews();
-    this.hideBoulderPreviews();
-    this.hideNimbusPreviews();
-    this.hideShrinePreview();
-    const needsRebuild =
-      !this.previewTetherModel ||
-      this.previewTetherModel.name !== `tetherSkin:${id}` ||
-      (id === 'classic' && this.previewTetherBuiltPowerFx !== this.powerFxId);
-    if (needsRebuild) this.buildTetherPreviewModel(id);
-    else this.applyTetherPreviewPalette(id);
-    this.previewTether.visible = true;
-    this.previewTether.position.set(SHELF_X, TETHER_PREVIEW_Y, SHELF_Z);
-    this.previewTether.scale.setScalar(TETHER_PREVIEW_SCALE);
-    this.previewTetherAnim = triggerAnim && !this.reducedMotion ? 1 : 0;
-    for (const sparkle of this.previewTetherSparkles) sparkle.visible = true;
-    if (triggerAnim && !this.reducedMotion) {
-      const sparklePal =
-        id === 'classic'
-          ? this.powerFxId === 'classic'
-            ? [0xffe36a, 0xfff6c2, 0xffc532]
-            : getPowerFxRecipe(this.powerFxId).sparkles
-          : TETHER_SKIN_SPARKLES[id];
-      this.emitStageSparkles(9, sparklePal, { x: SHELF_X, y: TETHER_PREVIEW_Y + 0.12, z: SHELF_Z });
-    }
+    this.locker.previewTetherSkin(id, triggerAnim);
   }
 
   /** Re-triggers the live 3D Halo Tether preview animation, orbited sparkles and stage sparkle burst. */
   testTetherSkin(id: TetherSkinId) {
-    this.previewTetherSkin(id, true);
+    this.locker.testTetherSkin(id);
   }
 
   /** Displays a cached 3D Shrine Monument beside Gary on the Title stage, or hides it when null. */
   previewShrine(id: ShrineMonumentId | null) {
-    this.previewShrineId = id;
-    if (!id) {
-      this.shrineHolder.visible = false;
-      this.shrineHolder.clear();
-      return;
-    }
-    this.hideEarthPreviews();
-    this.hideBoulderPreviews();
-    this.hideNimbusPreviews();
-    this.hideTetherPreview();
-    let monument = this.shrineCache.get(id);
-    if (!monument) {
-      monument = makeShrine('earth', 0, DEFAULT_BIOME_MAP, 2, id);
-      monument.traverse((obj) => {
-        const mesh = obj as THREE.Mesh;
-        if (mesh.isMesh && mesh.geometry) this.retainedGeometries.add(mesh.geometry);
-      });
-      this.shrineCache.set(id, monument);
-    }
-    if (this.shrineHolder.children[0] !== monument) {
-      this.shrineHolder.clear();
-      this.shrineHolder.add(monument);
-      this.shrinePop = this.reducedMotion ? 1 : 0;
-    }
-    this.shrineHolder.visible = true;
+    this.locker.previewShrine(id);
   }
 
   /** Softly warms/boosts the celestial halo behind Gary when previewing prestige Trophy unlocks. */
   setPrestigeHighlight(active: boolean) {
-    this.prestigeActive = active;
-    if (this.reducedMotion) {
-      this.prestigeLevel = active ? 1 : 0;
-      this.prestigeGlow.visible = active;
-      this.prestigeGlowMat.opacity = active ? 0.58 : 0;
-    }
+    this.locker.setPrestigeHighlight(active);
   }
 
   /** Free every GPU resource owned by the title diorama (called when gameplay starts). */
@@ -1408,49 +360,11 @@ export class TitleScene {
     if (this.disposed) return;
     this.disposed = true;
     this.desk?.dispose();
-    this.tetherTrim.dispose();
-    this.chronoPreview.dispose();
-    this.disposeTetherPreviewModel();
-    this.shrineHolder.clear();
-    this.shrineCache.clear();
-    const geometries = new Set<THREE.BufferGeometry>();
-    this.scene.traverse((obj) => {
-      const mesh = obj as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      if (mesh instanceof THREE.InstancedMesh) mesh.dispose();
-      if (mesh.geometry && !this.retainedGeometries.has(mesh.geometry)) geometries.add(mesh.geometry);
-    });
-    for (const geometry of geometries) geometry.dispose();
-    for (const material of this.ownedMaterials) material.dispose();
-    for (const texture of this.ownedTextures) texture.dispose();
-    this.scene.traverse((obj) => {
-      const light = obj as THREE.Light;
-      if (light.isLight && 'shadow' in light) (light as THREE.DirectionalLight).shadow.dispose();
-    });
-    for (const entry of this.earthPreviewCache.values()) this.stage.remove(entry.holder);
-    for (const entry of this.boulderPreviewCache.values()) this.stage.remove(entry.holder);
-    this.previewNimbus.clear();
-    this.stage.remove(this.previewNimbus);
-    this.previewTether.clear();
-    this.stage.remove(this.previewTether);
-    this.earthPreviewCache.clear();
-    this.boulderPreviewCache.clear();
-    this.nimbusPreviewCache.clear();
-    this.previewEarthId = null;
-    this.previewBoulderId = null;
-    this.previewNimbusId = null;
-    this.previewShrineId = null;
-    this.previewTetherId = null;
-    this.previewTetherModel = null;
-    this.previewTetherSpinParts = [];
-    this.previewTetherSparkMats = [];
-    this.previewTetherSparkles = [];
-    this.previewTetherAnim = 0;
+    this.locker.dispose(() => this.diorama.disposeGpuResources());
     this.ownedMaterials.clear();
     this.ownedTextures.clear();
     this.retainedGeometries.clear();
     this.ribbons.length = 0;
-    this.stageSparkles.length = 0;
     this.scene.clear();
   }
 
@@ -1660,7 +574,7 @@ export class TitleScene {
     const baseAngle = Math.atan2(uy, ux);
     const perpX = -uy,
       perpY = ux;
-    const streakColors = this.powerFxId === 'classic' ? [0xffffff] : getPowerFxRecipe(this.powerFxId).gustStreaks;
+    const streakColors = this.locker.powerFxId === 'classic' ? [0xffffff] : getPowerFxRecipe(this.locker.powerFxId).gustStreaks;
     for (let i = 0; i < 4; i++) {
       const material = new THREE.MeshBasicMaterial({
         color: streakColors[i % streakColors.length],
@@ -1746,31 +660,6 @@ export class TitleScene {
       this.marmotPoke = Math.max(0, this.marmotPoke - pokeDecay);
       this.sunPoke = Math.max(0, this.sunPoke - pokeDecay);
 
-      if (this.shrinePop < 1) {
-        this.shrinePop = Math.min(1, this.shrinePop + dt / SHRINE_POP_SECONDS);
-      }
-      const prestigeTarget = this.prestigeActive ? 1 : 0;
-      this.prestigeLevel = this.reducedMotion
-        ? prestigeTarget
-        : this.prestigeLevel + (prestigeTarget - this.prestigeLevel) * (1 - Math.exp(-dt * 7));
-
-      for (const sp of this.stageSparkles) {
-        if (!sp.active) continue;
-        sp.life += dt;
-        if (sp.life >= sp.maxLife) {
-          sp.active = false;
-          sp.mesh.visible = false;
-          continue;
-        }
-        const u = sp.life / sp.maxLife;
-        sp.mesh.position.x += sp.vx * dt;
-        sp.mesh.position.y += sp.vy * dt;
-        sp.mesh.position.z += sp.vz * dt;
-        sp.vy -= dt * 1.4;
-        sp.mesh.rotation.z += dt * 5.2;
-        sp.mat.opacity = 0.96 * (1 - u);
-      }
-
       const windDecay = Math.exp(-dt * WIND_DECAY);
       this.windX *= windDecay;
       this.windY *= windDecay;
@@ -1809,12 +698,7 @@ export class TitleScene {
     camera.updateMatrixWorld();
     sky.scale.set(h / 5, h / 5, 1);
     this.backdrop.scale.set(5 * aspect, 5, 1);
-    const shelfInUse = this.previewShrineId || this.previewEarthId || this.previewBoulderId || this.previewNimbusId || this.previewTetherId;
     const turn = this.wardrobePreviewActive ? this.previewYaw : 0;
-    this.chronoHolder.rotation.y = turn;
-    this.shrineHolder.rotation.y = turn;
-    this.previewNimbus.rotation.y = turn;
-    if (this.previewTetherModel) this.previewTetherModel.rotation.y = turn;
     if (this.wardrobePreviewActive) {
       const stacked = aspect <= 1;
       const scale = stacked ? 0.077 * h : Math.min(1.12, w * 0.112);
@@ -1827,175 +711,7 @@ export class TitleScene {
     }
 
     // Update Locker stage preview props (Earth mini-pillar, Sky Boulder, Nimbus pad, Prestige glow).
-    if (this.previewEarthId) {
-      const activeEarth = this.earthPreviewCache.get(this.previewEarthId);
-      if (activeEarth) {
-        activeEarth.holder.rotation.y = turn;
-        activeEarth.model.animate?.(this.reducedMotion ? 0 : t);
-        if (this.reducedMotion) {
-          activeEarth.holder.position.y = 0;
-          activeEarth.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
-        } else {
-          this.earthRiseElapsed = Math.min(EARTH_RISE_SECONDS, this.earthRiseElapsed + dt);
-          const u = Math.min(1, this.earthRiseElapsed / EARTH_RISE_SECONDS);
-          const rise = easeOutBack(u);
-          activeEarth.holder.position.y = -(1 - rise) * EARTH_PREVIEW_HEIGHT * EARTH_PREVIEW_SCALE;
-          activeEarth.holder.scale.setScalar(EARTH_PREVIEW_SCALE);
-        }
-      }
-    }
-
-    if (this.previewBoulderId) {
-      const activeBoulder = this.boulderPreviewCache.get(this.previewBoulderId);
-      if (activeBoulder) {
-        activeBoulder.holder.rotation.y = turn;
-        const custom = activeBoulder.model.getObjectByName(`boulderSkin:${this.previewBoulderId}`);
-        if (custom) animatePowerModel(custom, this.reducedMotion ? 0 : t);
-        const halo = activeBoulder.model.getObjectByName('halo');
-        if (this.reducedMotion) {
-          activeBoulder.holder.position.y = BOULDER_SHELF_Y;
-          activeBoulder.holder.rotation.z = 0;
-          if (halo) halo.rotation.set(Math.PI / 2, 0, 0, 'ZYX');
-        } else {
-          this.boulderAnimElapsed = Math.min(
-            BOULDER_DROP_SECONDS + BOULDER_BOUNCE_SECONDS + 1,
-            this.boulderAnimElapsed + dt,
-          );
-          const elapsed = this.boulderAnimElapsed;
-          if (elapsed < BOULDER_DROP_SECONDS) {
-            const u = elapsed / BOULDER_DROP_SECONDS;
-            activeBoulder.holder.position.y = BOULDER_SHELF_Y + 2.4 * (1 - u * u);
-          } else {
-            const bounceT = elapsed - BOULDER_DROP_SECONDS;
-            let bounce = 0;
-            if (bounceT < BOULDER_BOUNCE_SECONDS) {
-              const u = bounceT / BOULDER_BOUNCE_SECONDS;
-              bounce = Math.sin(u * Math.PI) * 0.26 * (1 - u);
-            }
-            activeBoulder.holder.position.y = BOULDER_SHELF_Y + bounce;
-          }
-          const roll = t * 0.55;
-          activeBoulder.holder.rotation.z = roll;
-          if (halo) halo.rotation.set(Math.PI / 2, 0, -roll, 'ZYX');
-        }
-      }
-    }
-
-    if (this.previewNimbusId && this.previewNimbus.visible) {
-      const activeNimbus = this.nimbusPreviewCache.get(this.previewNimbusId);
-      if (activeNimbus) {
-        animatePowerModel(activeNimbus.group, this.reducedMotion ? 0 : t);
-        if (this.reducedMotion) {
-          this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y, SHELF_Z);
-          this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
-          activeNimbus.group.scale.setScalar(1);
-        } else {
-          this.nimbusBounceElapsed = Math.min(NIMBUS_BOUNCE_SECONDS, this.nimbusBounceElapsed + dt);
-          const u = Math.min(1, this.nimbusBounceElapsed / NIMBUS_BOUNCE_SECONDS);
-          const env = u < 1 ? Math.exp(-u * 3.5) * Math.cos(u * Math.PI * 2) : 0;
-          activeNimbus.group.scale.set(1 + 0.24 * env, 1 - 0.26 * env, 1 + 0.2 * env);
-          this.previewNimbus.position.set(SHELF_X, NIMBUS_PREVIEW_Y + Math.sin(t * 3.2) * 0.06, SHELF_Z);
-          this.previewNimbus.scale.setScalar(NIMBUS_PREVIEW_SCALE);
-        }
-        for (const matEntry of activeNimbus.mats) matEntry.mat.opacity = matEntry.baseOpacity;
-      }
-    }
-
-    if (this.chronoDemo) {
-      const bubble = this.chronoDemo;
-      const { windupMs, durationMs, dissolveMs } = POWERS.chrono;
-      this.chronoElapsed += dt * 1000;
-      const now = this.chronoElapsed;
-      const end = windupMs + durationMs;
-      const resting = now >= end + dissolveMs || this.reducedMotion;
-      bubble.phase = resting ? 'active' : now < windupMs ? 'windup' : now < end ? 'active' : 'dissolve';
-      bubble.phaseAt = resting || bubble.phase === 'windup' ? 0 : bubble.phase === 'active' ? windupMs : end;
-      this.chronoPreview.setReducedMotion(this.reducedMotion);
-      this.chronoPreview.update([bubble], { now: resting ? 0 : now }, t);
-    }
-    if (this.previewTetherId && this.previewTether.visible && this.previewTetherModel) {
-      this.tetherTrim.update(this.previewTetherId, this.reducedMotion ? 0 : t, 1.5, TETHER_PREVIEW_CURVE);
-      const anim = this.previewTetherAnim;
-      this.previewTetherAnim = Math.max(0, anim - dt / TETHER_PREVIEW_ANIM_SECONDS);
-      const bob = this.reducedMotion ? 0 : Math.sin(t * 2.6) * 0.055;
-      const pop = this.reducedMotion || anim <= 0 ? 1 : 1 + Math.sin((1 - anim) * Math.PI) * 0.14;
-      this.previewTether.position.set(SHELF_X, TETHER_PREVIEW_Y + bob, SHELF_Z);
-      this.previewTether.scale.setScalar(TETHER_PREVIEW_SCALE * pop);
-      for (const spinPart of this.previewTetherSpinParts) {
-        const dir = typeof spinPart.userData.spinDir === 'number' ? spinPart.userData.spinDir : 1;
-        spinPart.rotation.z = this.reducedMotion ? 0 : dir * t * 2.8;
-      }
-      this.previewTetherBeamMat.opacity = this.reducedMotion
-        ? 0.62
-        : 0.52 + 0.2 * Math.sin(t * 8.5) + anim * 0.22;
-      this.previewTetherCoreMat.opacity = this.reducedMotion
-        ? 0.9
-        : 0.82 + 0.14 * Math.sin(t * 11 + 0.6);
-      for (let i = 0; i < this.previewTetherSparkles.length; i++) {
-        const sparkle = this.previewTetherSparkles[i];
-        const ang = (i / this.previewTetherSparkles.length) * Math.PI * 2 + (this.reducedMotion ? 0 : t * 1.5);
-        const radius = 0.58 + (this.reducedMotion ? 0 : 0.04 * Math.sin(t * 4 + i));
-        sparkle.position.set(Math.cos(ang) * radius, Math.sin(ang) * radius * 0.72, 0.12);
-        sparkle.rotation.z = this.reducedMotion ? 0 : ang + t * 0.6;
-        const twinkle = this.reducedMotion ? 1 : 0.72 + 0.28 * Math.sin(t * 9 + i * 1.7);
-        sparkle.scale.setScalar(twinkle * (0.85 + anim * 0.25));
-      }
-    }
-
-    this.prestigeGlow.visible = this.prestigeLevel > 0.01;
-    if (this.prestigeGlow.visible) {
-      const pulse = this.reducedMotion ? 1 : 0.96 + 0.06 * Math.sin(t * 2.6);
-      this.prestigeGlow.scale.setScalar(pulse * (0.85 + 0.15 * this.prestigeLevel));
-      this.prestigeGlowMat.opacity = 0.62 * this.prestigeLevel;
-    }
-
-    if (this.shrineHolder.visible && this.shrineHolder.children.length > 0) {
-      const activeShrine = this.shrineHolder.children[0];
-      if (this.shrinePop < 1 && !this.reducedMotion) {
-        const u = this.shrinePop;
-        const bounce = Math.sin(u * Math.PI) * (1 - u) * 0.24;
-        const sx = SHRINE_PREVIEW_SCALE * (0.72 + 0.28 * u + bounce);
-        const sy = SHRINE_PREVIEW_SCALE * (1.22 - 0.22 * u - bounce * 0.8);
-        this.shrineHolder.scale.set(sx, sy, SHRINE_PREVIEW_SCALE);
-        this.shrineHolder.position.y = (1 - u) * (1 - u) * 0.42;
-      } else {
-        this.shrineHolder.scale.setScalar(SHRINE_PREVIEW_SCALE);
-        this.shrineHolder.position.y = 0;
-      }
-      if (!this.reducedMotion) {
-        const flame = activeShrine.getObjectByName('flame');
-        if (flame) {
-          flame.scale.set(1 + Math.sin(t * 16) * 0.12, 1 + Math.sin(t * 11) * 0.2, 1);
-        }
-        const halo = activeShrine.getObjectByName('devotionHalo');
-        if (halo) {
-          const baseY = typeof halo.userData.baseY === 'number' ? halo.userData.baseY : halo.position.y;
-          halo.position.y = baseY + Math.sin(t * 2.2) * 0.04;
-          halo.rotation.z += dt * 0.65;
-        }
-        const statueHalo = activeShrine.getObjectByName('statueHalo');
-        if (statueHalo) {
-          const baseY = typeof statueHalo.userData.baseY === 'number' ? statueHalo.userData.baseY : statueHalo.position.y;
-          statueHalo.position.y = baseY + Math.sin(t * 2.2 + 0.9) * 0.035;
-          statueHalo.rotation.z += dt * 0.65;
-        }
-        const lavaWax = activeShrine.getObjectByName('lavaWax');
-        if (lavaWax) {
-          for (let i = 0; i < lavaWax.children.length; i++) {
-            const blob = lavaWax.children[i];
-            const baseY = typeof blob.userData.baseY === 'number' ? blob.userData.baseY : blob.position.y;
-            blob.position.y = baseY + Math.sin(t * 1.6 + i * 2.1) * 0.055;
-          }
-        }
-      } else {
-        const lavaWax = activeShrine.getObjectByName('lavaWax');
-        if (lavaWax) {
-          for (const blob of lavaWax.children) {
-            if (typeof blob.userData.baseY === 'number') blob.position.y = blob.userData.baseY;
-          }
-        }
-      }
-    }
+    const shelfInUse = this.locker.update(dt, t, turn);
     sun.position.set(5 * aspect * 0.37, 1.84, -31);
     const sunP = this.sunPoke > 0 ? 1 - this.sunPoke : 0;
     sun.scale.setScalar(1 + Math.sin(sunP * Math.PI) * 0.16);
@@ -2390,7 +1106,7 @@ export class TitleScene {
       shoulderRZ += 0.67 * env;
       headY += 0.98 * env;
       headX -= 0.28 * env;
-      if (p > 0.6 && p - idleDt / 3 <= 0.6) this.emitStageSparkles(6, [0xffffff], { x: 0.62, y: 1.8 });
+      if (p > 0.6 && p - idleDt / 3 <= 0.6) this.locker.emitStageSparkles(6, [0xffffff], { x: 0.62, y: 1.8 });
     } else if (trick === 'pockets') {
       headX += 0.75 * env;
       headY -= 0.43 * env;
@@ -2526,9 +1242,9 @@ export class TitleScene {
       shoulderLZ -= .86 * hop;
       hatY += .15 * Math.sin(Math.PI * ease(u,.38,1));
     }
-    const magnification = dressing ? (shelfInUse || this.chronoDemo ? 1.12 : 1.28) : 1;
+    const magnification = dressing ? (shelfInUse || this.locker.hasChronoDemo ? 1.12 : 1.28) : 1;
     g.root.scale.setScalar(magnification);
-    g.root.position.set(rootX + (dressing && !shelfInUse && !this.chronoDemo ? -0.18 : 0), rootY * magnification, 0);
+    g.root.position.set(rootX + (dressing && !shelfInUse && !this.locker.hasChronoDemo ? -0.18 : 0), rootY * magnification, 0);
     g.body.rotation.set(bodyX, bodyY, 0);
     g.torso.rotation.set(torsoX, 0, torsoZ);
     g.head.rotation.set(headX, headY, headZ);
