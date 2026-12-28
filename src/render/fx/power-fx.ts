@@ -12,11 +12,9 @@ import {
 } from '../models/power-cosmetics';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import {
-  acquireBasicMaterial,
   chipGeo,
   impactGeo,
   puffGeo,
-  streakGeo,
   type FxHost,
   type StonePalette,
 } from './pools';
@@ -60,34 +58,40 @@ export function gustFx(
   const recipe = getPowerFxRecipe(host.powerFxId);
   const streaks = recipe.gustStreaks;
   for (let i = 0; i < 7; i++) {
-    const mat = acquireBasicMaterial(host.basicMatPool, streaks[i % streaks.length], 0.85);
-    const mesh = new THREE.Mesh(streakGeo, mat);
     const off = (i - 3) * 0.35;
-    mesh.position.set(x - dy * off - dx * 1.2, y + dx * off - dy * 1.2, 0.8 + (Math.random() - 0.5));
-    mesh.rotation.z = Math.atan2(dy, dx);
-    mesh.scale.set(.6 + strength * .1 + .2 * (i % 3), i % 2 ? 1 : -1, 1);
-    host.streaks.push({ mesh, vel: new THREE.Vector3(dx, dy, 0).multiplyScalar(6 + strength), life: 0 });
-    host.group.add(mesh);
+    const speed = 6 + strength;
+    host.spawnStreak('streak', {
+      x: x - dy * off - dx * 1.2,
+      y: y + dx * off - dy * 1.2,
+      z: 0.8 + (Math.random() - 0.5),
+      vx: dx * speed,
+      vy: dy * speed,
+      rz: Math.atan2(dy, dx),
+      sx: 0.6 + strength * 0.1 + 0.2 * (i % 3),
+      sy: i % 2 ? 1 : -1,
+      sz: 1,
+      color: streaks[i % streaks.length],
+      opacity: 0.85,
+      maxLife: 0.45,
+    });
   }
   if (recipe.gustChipCount > 0 && recipe.gustChips.length > 0) {
     const count = isReducedMotionEnabled() ? Math.max(2, Math.ceil(recipe.gustChipCount / 2)) : recipe.gustChipCount;
     for (let i = 0; i < count; i++) {
       const col = recipe.gustChips[i % recipe.gustChips.length];
-      const mat = acquireBasicMaterial(host.basicMatPool, col, 0.92);
-      const mesh = new THREE.Mesh(chipGeo, mat);
       const off = (Math.random() - 0.5) * 1.8;
-      mesh.position.set(x - dy * off - dx * 0.6, y + dx * off - dy * 0.6, 0.85 + (Math.random() - 0.5) * 0.6);
-      mesh.scale.set(0.55, 0.32, 0.55);
-      mesh.rotation.z = Math.random() * Math.PI * 2;
-      host.group.add(mesh);
-      host.streaks.push({
-        mesh,
-        vel: new THREE.Vector3(
-          dx * (4.5 + strength * 0.7) + (Math.random() - 0.5) * 1.4,
-          dy * (4.5 + strength * 0.7) + (Math.random() - 0.3) * 1.6,
-          0,
-        ),
-        life: 0,
+      host.spawnStreak('chip', {
+        x: x - dy * off - dx * 0.6,
+        y: y + dx * off - dy * 0.6,
+        z: 0.85 + (Math.random() - 0.5) * 0.6,
+        vx: dx * (4.5 + strength * 0.7) + (Math.random() - 0.5) * 1.4,
+        vy: dy * (4.5 + strength * 0.7) + (Math.random() - 0.3) * 1.6,
+        rz: Math.random() * Math.PI * 2,
+        sx: 0.55,
+        sy: 0.32,
+        sz: 0.55,
+        color: col,
+        opacity: 0.92,
         maxLife: 0.55 + Math.random() * 0.25,
         gravity: host.powerFxId === 'sakura' ? 1.8 : 0.8,
       });

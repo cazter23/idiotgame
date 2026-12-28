@@ -5,7 +5,7 @@ import type { GarySkinId } from '../sim/citations';
 import { LEVELS } from '../sim/level';
 import type { Sim } from '../sim/sim';
 import { isStoryCaseId } from '../sim/story-state';
-import { buildPreviewPromotions, type CeremonyPreviewPreset } from '../ui/promotion-ceremony';
+import { buildPreviewPromotions, type CeremonyPreviewPreset } from '../ui/promotion-payload';
 import type { ClimbSessionDeps, ClimbSessionRuntime } from './climb-session-types';
 
 export const ENDING_CINEMATIC_ID = '006C';

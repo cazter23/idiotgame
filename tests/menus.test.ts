@@ -1478,3 +1478,23 @@ test('split pause stylesheets keep responsive summary breakpoints after taller b
   const responsiveCss = readFileSync(new URL('../src/ui/pause/responsive.css', import.meta.url), 'utf8');
   assert.match(responsiveCss, /@media\s*\(prefers-reduced-motion:\s*reduce\)\s*\{\s*#game \*/);
 });
+
+test('Hud.reset clears resortRim and hides requisitionBtn when dirty caches reset', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Hud } = await import('../src/ui/hud');
+    const host = new FakeElement('div');
+    const hud = new Hud(host as unknown as HTMLElement);
+    const rim = byClass(host, 'resort-rim')!;
+    const req = byClass(host, 'requisition-pill')!;
+    rim.style.opacity = '0.85';
+    rim.classList.add('is-storm');
+    req.hidden = false;
+    hud.reset();
+    assert.equal(rim.style.opacity, '0', 'Hud.reset() should clear frost/storm rim opacity');
+    assert.equal(rim.classList.contains('is-storm'), false, 'Hud.reset() should clear is-storm class');
+    assert.equal(req.hidden, true, 'Hud.reset() should hide the requisition desk button');
+  } finally {
+    dom.restore();
+  }
+});

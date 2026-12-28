@@ -9,6 +9,8 @@ import type { Atmosphere } from './atmosphere';
 import { seededRng } from './rng';
 import { resolveTheme, type PanoramaStyle } from './themes';
 
+const WHITE_COLOR = new THREE.Color(0xffffff);
+
 const STYLE_SEEDS: Record<PanoramaStyle, number> = {
   sunny: 32,
   autumn: 112,
@@ -323,6 +325,7 @@ export class Panorama {
     uTime: { value: 0 },
     uIntensity: { value: 0 },
     uCamX: { value: 0 },
+    uFlashScale: { value: 1 },
   };
   private stormFront: THREE.Mesh;
   private auroraAllowed = true;
@@ -562,6 +565,7 @@ export class Panorama {
         uniform float uTime;
         uniform float uIntensity;
         uniform float uCamX;
+        uniform float uFlashScale;
         varying vec2 vUv;
 
         void main() {
@@ -578,7 +582,7 @@ export class Panorama {
           float fx = 0.22 + 0.56 * fract(sin(flashCell * 91.7) * 43758.5453);
           float fy = 0.72 + 0.12 * fract(sin(flashCell * 43.3) * 19421.312);
           vec2 d = (vUv - vec2(fx, fy)) * vec2(1.15, 2.1);
-          float sheetGlow = exp(-dot(d, d) * 8.5) * flashA * smoothstep(0.15, 0.65, uIntensity) * 0.68;
+          float sheetGlow = exp(-dot(d, d) * 8.5) * flashA * smoothstep(0.15, 0.65, uIntensity) * 0.68 * uFlashScale;
 
           // Subtle copper-violet sunlit storm-anvil horizon sheen
           float horizonBand = exp(-pow((vUv.y - 0.44) / 0.16, 2.0)) * 0.12;
@@ -612,6 +616,10 @@ export class Panorama {
 
   setReducedMotion(reducedMotion: boolean) {
     this.reducedMotion = reducedMotion;
+  }
+
+  setReduceFlashes(enabled: boolean) {
+    this.stormFrontUniforms.uFlashScale.value = enabled ? 0.12 : 1;
   }
 
   /** Trigger a dramatic celebratory Aurora Borealis flare on Mt. Wipeout summit boops. */
@@ -668,7 +676,7 @@ export class Panorama {
       // Tint neutral procedural skylines (and subtly harmonize standard ones) when custom colors are active.
       if (profile.panoramaTint !== undefined) {
         plane.material.color.setHex(profile.panoramaTint);
-        if (!isNeutralCustom) plane.material.color.lerp(new THREE.Color(0xffffff), 0.55);
+        if (!isNeutralCustom) plane.material.color.lerp(WHITE_COLOR, 0.55);
       } else if (isNeutralCustom) {
         plane.material.color.copy(a.fog).lerp(a.skyTop, 0.35);
       } else {

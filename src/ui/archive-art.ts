@@ -1,4 +1,4 @@
-import { fieldGary } from './level-posters';
+import { fieldGary } from './posters/field-gary';
 
 const faces: Record<string, string> = {
   guardian: '<path fill="#477b89" d="M17 117q3-48 43-48t43 48Z"/><path fill="#f9efd4" d="M44 66q-21 1-21-15 0-11 11-12-2-20 19-23 18-3 25 14 17-2 20 14 4 19-17 22Z"/><path fill="none" stroke="#479baf" d="M40 51h28q13 0 11-9-2-6-9-2M46 58h12q9 0 9 6"/><ellipse fill="none" stroke="#bf813d" cx="60" cy="12" rx="19" ry="5"/><rect fill="#e8ba58" x="67" y="86" width="19" height="13" rx="2"/>',

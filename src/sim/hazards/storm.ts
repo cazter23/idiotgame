@@ -117,7 +117,8 @@ export class StormCloud implements Hazard {
     let top = g.y - GARY.radius - STORM.handReach;
     let rod: Matter.Body | null = null;
     let nimbusPad = null as (typeof ctx.powers.nimbuses)[number] | null;
-    for (const b of Matter.Composite.allBodies(ctx.world)) {
+    const bodies = ctx.world.composites.length === 0 ? ctx.world.bodies : Matter.Composite.allBodies(ctx.world);
+    for (const b of bodies) {
       if (!RODS.has(b.label)) continue;
       if (b.bounds.max.x < this.def.x - STORM.strikeRange || b.bounds.min.x > this.def.x + STORM.strikeRange) continue;
       if (b.bounds.min.y < top) {

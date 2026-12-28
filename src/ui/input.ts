@@ -40,6 +40,8 @@ export class Input implements AimPreview {
   paused = false;
   /** Optional boundary guard preventing held inputs from closing films from bleeding into gameplay. */
   shouldBlockInput?: (event: KeyboardEvent | PointerEvent) => boolean;
+  /** Optional callback fired on pointer/keyboard input so gamepad prompts switch back cleanly. */
+  onKeyboardOrMouse?: () => void;
 
   get touch(): TouchControls | undefined {
     return this._touch;
@@ -56,6 +58,7 @@ export class Input implements AimPreview {
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault());
     el.addEventListener('pointerdown', (e) => {
+      if (e.pointerType !== 'touch') this.onKeyboardOrMouse?.();
       if (this.paused || this.shouldBlockInput?.(e)) return;
       if (e.pointerType === 'touch') {
         this.touchDown(e);
@@ -81,6 +84,7 @@ export class Input implements AimPreview {
       }
     });
     el.addEventListener('pointermove', (e) => {
+      if (e.pointerType !== 'touch') this.onKeyboardOrMouse?.();
       if (e.pointerType === 'touch') {
         this.touchMove(e);
         return;
@@ -126,6 +130,7 @@ export class Input implements AimPreview {
     window.addEventListener('blur', () => this.clearTouchGesture());
 
     window.addEventListener('keydown', (e) => {
+      if (e.isTrusted) this.onKeyboardOrMouse?.();
       if (e.repeat || e.defaultPrevented || e.ctrlKey || e.metaKey || e.altKey) return;
       if (this.shouldBlockInput?.(e)) return;
       // Typing in a text box or select control shouldn't drop boulders.
@@ -267,6 +272,13 @@ export class Input implements AimPreview {
     this.touchGesture = undefined;
     this.dragStart = null;
     this.touch?.aimAt();
+  }
+
+  /** Updates the virtual cursor from a connected gamepad so the 3D reticle tracks smoothly. */
+  setGamepadCursor(clientX: number, clientY: number) {
+    this.pointer = { clientX, clientY };
+    this.cursorClient = { x: clientX, y: clientY };
+    this.hasPointer = true;
   }
 
   private trackPointer(e: PointerEvent) {

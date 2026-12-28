@@ -23,11 +23,12 @@ import { collectAffordableItems } from '../ui/campaign-cta';
 import type { TimeScale } from '../ui/debug-tools';
 import type { Input } from '../ui/input';
 import { isTypingTarget } from '../ui/menu-nav';
-import { buildCeremonyPayload, type CeremonyPreviewPreset } from '../ui/promotion-ceremony';
+import { buildCeremonyPayload, type CeremonyPreviewPreset } from '../ui/promotion-payload';
 import { RequisitionModal } from '../ui/requisition';
 import { courseRevision, performanceReview } from '../ui/run-records';
 import { loadSprintGhost } from '../ui/sprint-ghost';
 import { pickUnseenEquipmentHint } from '../ui/tutorial-state';
+import { effectiveClimbSpeed } from '../ui/settings';
 import { castPowersFromEvents } from '../ui/unlock-indicators';
 import type {
   ClimbSessionDeps,
@@ -742,6 +743,7 @@ export class ClimbSession {
     rt.hud.onEvents(events, this.sim.now, this.sim);
     audio.update(this.sim, events);
     audio.onEvents(events, this.sim);
+    rt.onSimEvents?.(events);
     if (!reducedMotion()) {
       for (const event of events) {
         if (event.type === 'sunBoop' && (event.style === 'superBoop' || event.style === 'cosmicDunk')) {
@@ -903,6 +905,18 @@ export class ClimbSession {
     );
   }
 
+  /** Effective accessibility climb-speed scale for the current sim/settings (1 in Sprint/cinematics/editor). */
+  climbSpeedScale(): number {
+    return effectiveClimbSpeed(this.deps.settings.value, {
+      mode: this.sim.mode,
+      blocked: Boolean(
+        this.deps.editor.isPlaytesting ||
+        this.runtime?.storyDirector.isBusy ||
+        this.runtime?.storyDirector.isFilmOpen,
+      ),
+    });
+  }
+
   stepOneTick(): void {
     this.sim.tick();
     this.handleSimEvents(this.sim.drainEvents());
@@ -915,6 +929,9 @@ export class ClimbSession {
       return;
     }
     let simScale = this.debugTimeScale;
+    // Accessibility climb speed scales only the frame dt fed to fixed 60 Hz ticks;
+    // Sprint, cinematics and the editor are forced to 1 for fairness (see effectiveClimbSpeed).
+    simScale *= this.climbSpeedScale();
     if (this.beatSlowMoMs > 0 && this.beatSlowMoTotalMs > 0) {
       const progress = 1 - this.beatSlowMoMs / this.beatSlowMoTotalMs;
       simScale *= 0.42 + 0.58 * progress;

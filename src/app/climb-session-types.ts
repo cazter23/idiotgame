@@ -175,6 +175,8 @@ export interface ClimbSessionRuntime {
   requisition?: RequisitionLike;
   /** Bind window/container hotkeys for requisition desk and Audacity finale skip. Default: true. */
   bindListeners?: boolean;
+  /** Optional post-tick SimEvent listener (e.g., gamepad/mobile haptics). */
+  onSimEvents?: (events: readonly SimEvent[]) => void;
 }
 
 export interface ResetClimbStateOptions {

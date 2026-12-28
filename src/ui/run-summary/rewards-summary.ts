@@ -15,10 +15,11 @@ import { GARY_SKIN_META } from '../../sim/gary-skin-meta';
 import type { SpotPowerKind } from '../../sim/powers';
 import type { AffordableItemSummary, LockerFocusTarget } from '../campaign-cta';
 import { renderChronoSkinIcon, renderShrineIcon, renderSkinTileIcon } from '../wardrobe-icons';
-import { renderLevelPoster } from '../level-posters';
 import { icon } from '../art';
 import { HR_RANKS, caseNumberForLevel } from '../../sim/progression';
 import { escapeHtml, PROMO_POWER_LABELS } from './helpers';
+
+let posterRenderSeq = 0;
 
 export interface RewardsCompletion {
   isFirstCampaignClear?: boolean;
@@ -75,6 +76,7 @@ export interface RewardsSummaryResult {
 }
 
 export function renderRewardsSummary(ctx: RewardsSummaryContext): RewardsSummaryResult {
+  const renderToken = ++posterRenderSeq;
   const { root, latestUnlocks, latestStipend, latestPromotions, completion, hooks } = ctx;
   const { equipButtons, chronoEquipButtons, shrineEquipButtons } = ctx;
   let {
@@ -162,15 +164,18 @@ export function renderRewardsSummary(ctx: RewardsSummaryContext): RewardsSummary
       const poster = document.createElement('div');
       poster.className = 'summary-assignment-poster';
       poster.setAttribute('aria-hidden', 'true');
-      poster.innerHTML = renderLevelPoster(
-        {
-          id: `summary-${featuredLevel.id}`,
-          name: featuredLevel.name,
-          posterTheme: featuredLevel.posterTheme,
-          altitudeM: featuredLevel.altitudeM,
-        },
-        { mode: 'casual', skinId: 'classic', variant: 0 },
-      );
+      const posterEntry = {
+        id: `summary-${featuredLevel.id}`,
+        name: featuredLevel.name,
+        posterTheme: featuredLevel.posterTheme,
+        altitudeM: featuredLevel.altitudeM,
+      };
+      void import('../level-posters')
+        .then(({ renderLevelPoster }) => {
+          if (renderToken !== posterRenderSeq || poster.isConnected === false) return;
+          poster.innerHTML = renderLevelPoster(posterEntry, { mode: 'casual', skinId: 'classic', variant: 0 });
+        })
+        .catch(() => {});
 
       const body = document.createElement('div');
       body.className = 'summary-assignment-body';

@@ -358,6 +358,12 @@ export class SunView {
     this.reducedMotion = reducedMotion;
   }
 
+  private reduceFlashes = false;
+
+  setReduceFlashes(enabled: boolean) {
+    this.reduceFlashes = enabled;
+  }
+
   /** Typed hook for campaign summit targets (e.g. the future Night Shift Moon). Sun art stays unchanged today. */
   setTargetKind(kind: SummitTargetKind): void {
     if (this.targetKind === kind) return;
@@ -522,7 +528,7 @@ export class SunView {
     }
     if (boopAge < 0.35) {
       const flash = Math.max(0, 1 - boopAge / 0.35);
-      this.core.material.color.lerp(this.boopFlash, Math.min(1, flash) * (this.reducedMotion ? 0.12 : 0.34));
+      this.core.material.color.lerp(this.boopFlash, Math.min(1, flash) * (this.reduceFlashes ? 0.06 : this.reducedMotion ? 0.12 : 0.34));
     }
     if (isEclipse) {
       this.highlight.material.color.setHex(0xffb84d);

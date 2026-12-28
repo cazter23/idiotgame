@@ -3,7 +3,7 @@ import { registerHooks } from 'node:module';
 import { after, test } from 'node:test';
 import { CareerStore } from '../src/ui/career-store';
 import { createBlankCustomLevel, compileCustomLevel } from '../src/sim/custom-level';
-import { withFakeDom } from './fake-dom';
+import { FakeElement, withFakeDom } from './fake-dom';
 
 const cssHooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -72,6 +72,12 @@ function makeHarness(
     restartPlaytest() {},
   };
 
+  const settingsValue = {
+    sprintGhost: false,
+    autoPause: false,
+    climbSpeed: 1,
+  } as { sprintGhost: boolean; autoPause: boolean; climbSpeed: number };
+
   const session = new ClimbSessionCtor({
     container,
     career,
@@ -88,10 +94,7 @@ function makeHarness(
       footstep() {},
     },
     settings: {
-      value: {
-        sprintGhost: false,
-        autoPause: false,
-      } as never,
+      value: settingsValue as never,
     },
     restartWipe: {
       covering: false,
@@ -262,7 +265,7 @@ function makeHarness(
     }
   }
 
-  return { session, calls, renderer, editor, requisition, dirtyClimbState, assertCleanClimbState };
+  return { session, calls, renderer, editor, requisition, settingsValue, dirtyClimbState, assertCleanClimbState };
 }
 
 test('ClimbSession.resetClimbState clears all climb-scoped state, modals, timers, and counters', async () => {
@@ -437,5 +440,33 @@ test('EditorHost guards async startCommunityCourse and openEditor against mid-lo
     assert.equal(beforeOpenCalls, 0, 'cancelled editor load must not run onBeforeOpenEditor');
     assert.equal(editorActiveCalls, 0, 'cancelled editor load must not activate editor mode');
     assert.equal(host.editor, null, 'cancelled editor load must not instantiate editor');
+  });
+});
+
+test('ClimbSession climbSpeed scales Casual ticks but is forced to 1 in Sprint', async () => {
+  const { ClimbSession } = await loadClimbSession();
+  withFakeDom(() => {
+    const container = new FakeElement('div');
+    const { session, settingsValue } = makeHarness(ClimbSession, container as unknown as HTMLElement);
+
+    // Casual at 70%: 100 ms of frame time advances the sim by ~70 ms (4 ticks), not 100 ms.
+    settingsValue.climbSpeed = 0.7;
+    assert.equal(session.sim.mode, 'casual');
+    assert.equal(session.climbSpeedScale(), 0.7);
+    const casualBefore = session.sim.now;
+    session.tickSimulation(0.1);
+    const casualElapsed = session.sim.now - casualBefore;
+    assert.ok(casualElapsed > 0 && casualElapsed < 100, `casual 70% should advance <100ms, got ${casualElapsed}`);
+    assert.ok(casualElapsed >= 50, `casual 70% should still progress, got ${casualElapsed}`);
+
+    // Sprint (same stored setting) is forced to 100% for leaderboard/Ghost fairness.
+    (session.sim as unknown as { mode: string }).mode = 'sprint';
+    assert.equal(session.climbSpeedScale(), 1);
+    session.acc = 0;
+    const sprintBefore = session.sim.now;
+    session.tickSimulation(0.1);
+    const sprintElapsed = session.sim.now - sprintBefore;
+    assert.ok(sprintElapsed >= casualElapsed, `sprint 100% (${sprintElapsed}) should advance at least casual 70% (${casualElapsed})`);
+    assert.ok(sprintElapsed > 80 && sprintElapsed <= 100, `sprint should advance ~100ms, got ${sprintElapsed}`);
   });
 });

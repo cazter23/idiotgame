@@ -248,6 +248,13 @@
     min-height: 36px;
   }
 }
+/* Accessibility: larger cutscene captions & steadier warning pulses. */
+#game.large-text .ec-caption { font-size: clamp(17px, 3.18cqw, 43px); }
+#game.large-text .ec-caption small { font-size: clamp(12px, 1.46cqw, 19px); }
+#game.high-contrast .ec-say,
+#game.high-contrast .ec-wind { border-width: max(3px, .45cqw); box-shadow: 0 0 0 2px #fff8e8, 0 .42cqw #271832; }
+#game.reduce-flashes .ec-say,
+#game.reduce-flashes .ec-file { animation: none !important; }
 @keyframes ec-pop { from { scale: 1.18; opacity: .2; } }
 .ending-cutscene.is-reduced * { animation: none; transition: none; }
 @media (pointer: coarse) {

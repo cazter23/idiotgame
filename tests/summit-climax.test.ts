@@ -52,9 +52,30 @@ function tickCollect(sim: Sim, ticks: number, sink?: SimEvent[]): SimEvent[] {
   return events;
 }
 
+function activeParticleCount(root: THREE.Object3D): number {
+  let total = 0;
+  root.traverse((o) => {
+    const m = o as THREE.InstancedMesh;
+    if (m.isInstancedMesh) total += m.count;
+  });
+  return total;
+}
+
 function hasMaterialColor(root: THREE.Object3D, colors: readonly number[]): boolean {
   let found = false;
+  const tmp = new THREE.Color();
   root.traverse((o) => {
+    const inst = o as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && inst.instanceColor && inst.count > 0) {
+      for (let i = 0; i < inst.count; i++) {
+        inst.getColorAt(i, tmp);
+        if (colors.includes(tmp.getHex())) {
+          found = true;
+          return;
+        }
+      }
+      return;
+    }
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
@@ -596,9 +617,9 @@ test('Fx renders sunBoop fireworks and harmless beanie singe smoke with quality/
     fx.setQuality('high');
     setReducedMotion(false);
     const group = scene.getObjectByName('fx')!;
-    const before = group.children.length;
+    const before = activeParticleCount(group);
     fx.onEvents([{ type: 'sunBoop', style: 'cosmicDunk', x: sim.gary.x, y: sim.gary.y }], sim);
-    const normalAdded = group.children.length - before;
+    const normalAdded = activeParticleCount(group) - before;
     assert.ok(normalAdded > 1, 'the contact accent is accompanied by a burst');
     assert.equal(hasMaterialColor(group, [0xffe46b, 0xfff6c2, 0xff6b6b, 0x66e0ff]), true);
 
@@ -609,9 +630,9 @@ test('Fx renders sunBoop fireworks and harmless beanie singe smoke with quality/
       f.setQuality('high');
       setReducedMotion(reduced);
       const g = s.getObjectByName('fx')!;
-      const n0 = g.children.length;
+      const n0 = activeParticleCount(g);
       f.onEvents([{ type: 'sunBoop', style, x: sim.gary.x, y: sim.gary.y }], sim);
-      return g.children.length - n0;
+      return activeParticleCount(g) - n0;
     };
     setReducedMotion(false);
     const highFiveAdded = countFor('highFive');
@@ -630,12 +651,18 @@ test('Fx renders sunBoop fireworks and harmless beanie singe smoke with quality/
       fx.update(0.05, sim);
     }
     let smokeFound = false;
-    group.traverse((o) => {
-      const mesh = o as THREE.Mesh;
-      if (!mesh.isMesh) return;
-      const mat = mesh.material as THREE.MeshBasicMaterial;
-      if (mat.color && mat.color.getHex() === 0xcfc2a4 && mesh.scale.x < 0.8) smokeFound = true;
-    });
+    const puffMesh = group.getObjectByName('puffParticles') as THREE.InstancedMesh;
+    const tmpCol = new THREE.Color();
+    const tmpMat = new THREE.Matrix4();
+    const tmpPos = new THREE.Vector3();
+    const tmpQuat = new THREE.Quaternion();
+    const tmpScl = new THREE.Vector3();
+    for (let i = 0; i < puffMesh.count; i++) {
+      puffMesh.getColorAt(i, tmpCol);
+      puffMesh.getMatrixAt(i, tmpMat);
+      tmpMat.decompose(tmpPos, tmpQuat, tmpScl);
+      if (tmpCol.getHex() === 0xcfc2a4 && tmpScl.x < 0.8) smokeFound = true;
+    }
     assert.equal(smokeFound, true, 'post-boop singe smoke wisps off Gary beanie');
     fx.clear();
     fx.setQuality('low');
@@ -646,7 +673,7 @@ test('Fx renders sunBoop fireworks and harmless beanie singe smoke with quality/
       sim.drainEvents();
       fx.update(0.05, sim);
     }
-    assert.equal(scene.getObjectByName('fx')!.children.length, 1, 'low quality emits no singe smoke');
+    assert.equal(activeParticleCount(scene.getObjectByName('fx')!), 0, 'low quality emits no singe smoke');
     fx.setQuality('high');
   });
 });
@@ -984,12 +1011,16 @@ test('review-diff regressions: compact gust/tether summit rays, sunBonk framing/
       const fx = new Fx(fxScene);
       setReducedMotion(false);
       fx.onEvents([boop!], sim);
-      fxScene.traverse((o) => {
-        const m = o as THREE.Mesh;
-        if (m.isMesh && m.geometry === (m.geometry as THREE.PlaneGeometry) && m.geometry.type === 'PlaneGeometry') {
-          assert.ok(m.scale.y <= 0.15, `${power} rayGeo scaleY (${m.scale.y}) should stay compact`);
-        }
-      });
+      const rayMesh = fxScene.getObjectByName('rayParticles') as THREE.InstancedMesh;
+      const mat = new THREE.Matrix4();
+      const pos = new THREE.Vector3();
+      const quat = new THREE.Quaternion();
+      const scl = new THREE.Vector3();
+      for (let i = 0; i < rayMesh.count; i++) {
+        rayMesh.getMatrixAt(i, mat);
+        mat.decompose(pos, quat, scl);
+        assert.ok(scl.y <= 0.15, `${power} rayGeo scaleY (${scl.y}) should stay compact`);
+      }
       fx.clear();
     }
 

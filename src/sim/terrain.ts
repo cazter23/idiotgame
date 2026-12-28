@@ -3,6 +3,7 @@ import { CAT, ICE } from './config';
 import type { IceZoneDef, PlatformDef, PowderZoneDef, Pt, ScreeZoneDef } from './level';
 
 const THICKNESS = 60;
+const HEIGHT_BIN_SIZE = 128;
 
 /** Insert vertices into a polyline wherever it crosses an ice-zone boundary (for crisp physics & visual edges). */
 export function splitPolylineAtIce(surface: readonly Pt[], iceZones: readonly IceZoneDef[]): Pt[] {
@@ -42,6 +43,9 @@ export class Terrain {
   readonly iceZones: readonly IceZoneDef[];
   readonly powderZones: readonly PowderZoneDef[];
   readonly screeZones: readonly ScreeZoneDef[];
+  private readonly heightMinX: number;
+  private readonly heightMaxX: number;
+  private readonly heightBins: number[][];
 
   constructor(
     world: Matter.World,
@@ -55,6 +59,40 @@ export class Terrain {
     this.platforms = platforms;
     this.powderZones = powderZones;
     this.screeZones = screeZones;
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (let i = 0; i < surface.length - 1; i++) {
+      const a = surface[i];
+      const b = surface[i + 1];
+      if (a.x === b.x) continue;
+      const lo = Math.min(a.x, b.x);
+      const hi = Math.max(a.x, b.x);
+      if (lo < minX) minX = lo;
+      if (hi > maxX) maxX = hi;
+    }
+    if (minX <= maxX) {
+      this.heightMinX = minX;
+      this.heightMaxX = maxX;
+      const binCount = Math.floor((maxX - minX) / HEIGHT_BIN_SIZE) + 1;
+      const bins: number[][] = Array.from({ length: binCount }, () => []);
+      for (let i = 0; i < surface.length - 1; i++) {
+        const a = surface[i];
+        const b = surface[i + 1];
+        if (a.x === b.x) continue;
+        const lo = Math.min(a.x, b.x);
+        const hi = Math.max(a.x, b.x);
+        const startBin = Math.floor((lo - minX) / HEIGHT_BIN_SIZE);
+        const endBin = Math.floor((hi - minX) / HEIGHT_BIN_SIZE);
+        for (let bIdx = startBin; bIdx <= endBin; bIdx++) {
+          bins[bIdx].push(i);
+        }
+      }
+      this.heightBins = bins;
+    } else {
+      this.heightMinX = 0;
+      this.heightMaxX = -1;
+      this.heightBins = [];
+    }
     const pts = splitPolylineAtIce(surface, iceZones);
     for (let i = 0; i < pts.length - 1; i++) {
       const a = pts[i];
@@ -164,11 +202,17 @@ export class Terrain {
 
   /** Surface height at x (the deepest surface if there are vertical walls, e.g. a chasm floor). */
   heightAt(x: number): number {
+    if (this.heightBins.length === 0 || !Number.isFinite(x) || x < this.heightMinX || x > this.heightMaxX) {
+      const first = this.surface[0];
+      const last = this.surface[this.surface.length - 1];
+      return x < first.x ? first.y : last.y;
+    }
+    const bin = this.heightBins[Math.floor((x - this.heightMinX) / HEIGHT_BIN_SIZE)];
     let best = -Infinity;
-    for (let i = 0; i < this.surface.length - 1; i++) {
+    for (let k = 0; k < bin.length; k++) {
+      const i = bin[k];
       const a = this.surface[i];
       const b = this.surface[i + 1];
-      if (a.x === b.x) continue;
       const lo = Math.min(a.x, b.x);
       const hi = Math.max(a.x, b.x);
       if (x < lo || x > hi) continue;

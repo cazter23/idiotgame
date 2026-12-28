@@ -10,7 +10,7 @@ import { WorldView } from '../src/render/world';
 import { BiomeMap } from '../src/render/biomes';
 import { Sim } from '../src/sim/sim';
 import { makeTestLevel } from './helpers';
-import { withFakeDom } from './fake-dom';
+import { installFakeDom, withFakeDom } from './fake-dom';
 
 test('isScreenShakeEnabled tracks setScreenShake and gates Fx.shake', () => {
   const scene = new THREE.Scene();
@@ -34,48 +34,35 @@ test('isScreenShakeEnabled tracks setScreenShake and gates Fx.shake', () => {
   }
 });
 
-test('Fx material pools are capped at 128 and overflow materials are disposed on clear (audit 4.7)', () => {
+test('Fx instanced particle pools stay bounded, add zero child meshes, and batch splats (A1)', () => {
   const scene = new THREE.Scene();
   const fx = new Fx(scene);
-  const pools = fx as unknown as {
-    puffMatPool: THREE.Material[];
-    basicMatPool: THREE.Material[];
-    puffs: { mesh: THREE.Mesh }[];
-    streaks: { mesh: THREE.Mesh }[];
-  };
+  const fxGroup = scene.getObjectByName('fx')!;
+  const baseChildren = fxGroup.children.length;
+  const puffMesh = fxGroup.getObjectByName('puffParticles') as THREE.InstancedMesh;
+  const streakMesh = fxGroup.getObjectByName('streakParticles') as THREE.InstancedMesh;
+  assert.ok(puffMesh?.isInstancedMesh, 'puffParticles should be an InstancedMesh');
+  assert.ok(streakMesh?.isInstancedMesh, 'streakParticles should be an InstancedMesh');
 
-  // Puff pool: 200 live puffs released by clear() must retain at most 128 materials.
-  fx.puff(0, 0, 0, 200);
-  assert.equal(pools.puffs.length, 200);
-  let puffDisposed = 0;
-  for (const p of pools.puffs) {
-    const mat = p.mesh.material as THREE.Material;
-    const originalDispose = mat.dispose.bind(mat);
-    mat.dispose = () => {
-      puffDisposed++;
-      originalDispose();
-    };
-  }
-  fx.clear();
-  assert.equal(pools.puffMatPool.length, 128, 'puffMatPool should be capped at 128 after clear');
-  assert.equal(puffDisposed, 72, 'overflow puff materials should be disposed, not pooled');
+  // Puff pool: spawning past capacity must clamp count at pool capacity with zero extra meshes.
+  fx.puff(0, 0, 0, 600);
+  assert.equal(puffMesh.count, 512, 'puffParticles should clamp at PUFF_POOL (512)');
+  assert.equal(fxGroup.children.length, baseChildren, 'puffs should not allocate scene children');
 
-  // Basic pool: gust streaks released by clear() must follow the same cap.
-  for (let i = 0; i < 40; i++) fx.gust(0, 0, 1, 0, 1);
-  const streakCount = pools.streaks.length;
-  assert.ok(streakCount > 128, `expected >128 live streaks, got ${streakCount}`);
-  let basicDisposed = 0;
-  for (const s of pools.streaks) {
-    const mat = s.mesh.material as THREE.Material;
-    const originalDispose = mat.dispose.bind(mat);
-    mat.dispose = () => {
-      basicDisposed++;
-      originalDispose();
-    };
-  }
+  // Streak pool: spawning past capacity must clamp count at pool capacity with zero extra meshes.
+  for (let i = 0; i < 50; i++) fx.gust(0, 0, 1, 0, 1);
+  assert.equal(streakMesh.count, 256, 'streakParticles should clamp at STREAK_POOL (256)');
+  assert.equal(fxGroup.children.length, baseChildren, 'gusts should not allocate scene children');
+
+  // Splat batching: each splat (blob + droplets) is merged into 1 draw call (1 mesh).
+  fx.splat(0, 0, 0, 'big');
+  assert.equal(fxGroup.children.length, baseChildren + 1, 'merged splat should add exactly 1 mesh');
+
+  // clear() resets active counts and frees splat geometries while keeping persistent instanced pools.
   fx.clear();
-  assert.equal(pools.basicMatPool.length, 128, 'basicMatPool should be capped at 128 after clear');
-  assert.equal(basicDisposed, streakCount - 128, 'overflow basic materials should be disposed, not pooled');
+  assert.equal(puffMesh.count, 0, 'puffParticles count should reset to 0 on clear');
+  assert.equal(streakMesh.count, 0, 'streakParticles count should reset to 0 on clear');
+  assert.equal(fxGroup.children.length, baseChildren, 'clear should remove splats and keep instanced pools');
 });
 
 test('WorldView.rebuildStatic and MidgroundView.rebuildStatic respect deferred build and rebuild cleanly', () => {
@@ -176,4 +163,38 @@ test('every MountainViewSpec loads lazily and disposes cleanly from the scene wi
     assert.equal(hat.position.y, 0.15);
     assert.equal(scene.children.length, 0);
   });
+});
+
+test('review-diff regressions: Fx.dispose isolation and Casual->Sprint story field teardown', async () => {
+  const dom = installFakeDom();
+  try {
+    // 1) Fx.dispose() detaches cleanly and does not corrupt shared base geometries for a later Fx instance.
+    const scene = new THREE.Scene();
+    const fx1 = new Fx(scene);
+    fx1.puff(0, 0, 0, 4);
+    fx1.splat(0, 0, 0, 'small');
+    fx1.dispose();
+    assert.equal(scene.getObjectByName('fx'), undefined, 'Fx.dispose() should remove its group from the scene');
+    const fx2 = new Fx(scene);
+    fx2.puff(1, 2, 0, 3);
+    const puffMesh = scene.getObjectByName('fx')!.getObjectByName('puffParticles') as THREE.InstancedMesh;
+    assert.equal(puffMesh.count, 3);
+    assert.ok(puffMesh.geometry.getAttribute('position'), 'subsequent Fx instance keeps valid geometry attributes');
+    fx2.dispose();
+
+    // 2) Casual -> Sprint on mt-sizzle (hasStoryCamp without hasDynamicCamp) must tear down story field & discoveries.
+    const worldScene = new THREE.Scene();
+    const casualSizzle = new Sim({ levelId: 'mt-sizzle', mode: 'casual', seed: 11 });
+    const world = new WorldView(worldScene, casualSizzle);
+    await world.ensureStoryField();
+    assert.ok(world.field, 'casual mt-sizzle should mount its story field');
+    assert.ok(world.discoveries.length > 0, 'casual mt-sizzle should register discoveries');
+    world.setSim(new Sim({ levelId: 'mt-sizzle', mode: 'sprint', seed: 11 }));
+    await world.ensureStoryField();
+    assert.equal(world.field, undefined, 'switching mt-sizzle from Casual to Sprint must dispose story field');
+    assert.equal(world.discoveries.length, 0, 'switching mt-sizzle from Casual to Sprint must clear discoveries');
+    world.dispose();
+  } finally {
+    dom.restore();
+  }
 });

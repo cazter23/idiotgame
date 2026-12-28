@@ -1,11 +1,9 @@
-import * as THREE from 'three';
 import type { Sim, SimEvent, SynergyKind } from '../../sim/sim';
 import { summitContactOffset } from '../gary-animation';
 import { toX, toY } from '../coords';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import { resolveTheme } from '../themes';
 import {
-  acquireBasicMaterial,
   chipGeo,
   impactGeo,
   rayGeo,
@@ -25,7 +23,7 @@ import {
   tetherSlingshotFx,
   tetherSpawnFx,
 } from './power-fx';
-import { isReducedMotionEnabled } from './settings';
+import { isReduceFlashesEnabled, isReducedMotionEnabled } from './settings';
 
 function synergyBurst(host: FxHost, x: number, y: number, kind: SynergyKind) {
   const rnd = (n: number) => (Math.random() - 0.5) * n;
@@ -206,10 +204,12 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
       case 'pillar':
         pillarFx(host, e);
         break;
-      case 'lightning':
-        host.puff(toX(e.x), toY(e.y), 0.4, 6, 0xfff3a0, 2.4);
-        host.shakeAmount = Math.max(host.shakeAmount, 0.35);
+      case 'lightning': {
+        const dampened = isReduceFlashesEnabled();
+        host.puff(toX(e.x), toY(e.y), 0.4, dampened ? 2 : 6, dampened ? 0xe8d9a0 : 0xfff3a0, dampened ? 1.2 : 2.4);
+        host.shakeAmount = Math.max(host.shakeAmount, dampened ? 0.1 : 0.35);
         break;
+      }
       case 'shrine': {
         const sx = toX(e.x);
         const sy = toY(e.y);
@@ -235,23 +235,19 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
         const colors = [0xffe36a, 0xfff6c2, 0xffc532, 0xfffbf0];
         const count = isReducedMotionEnabled() ? 8 : 22;
         for (let i = 0; i < count; i++) {
-          const mat = acquireBasicMaterial(host.basicMatPool, colors[i % colors.length], 0.95);
-          const mesh = new THREE.Mesh(chipGeo, mat);
-          mesh.position.set(
-            gx + (Math.random() - 0.5) * 1.4,
-            gy + 0.2 + Math.random() * 0.5,
-            0.75 + (Math.random() - 0.5) * 0.6,
-          );
-          mesh.scale.setScalar(0.34 + Math.random() * 0.3);
-          host.group.add(mesh);
-          host.streaks.push({
-            mesh,
-            vel: new THREE.Vector3(
-              (Math.random() - 0.5) * 5,
-              3.2 + Math.random() * 4.5,
-              (Math.random() - 0.5) * 1.4,
-            ),
-            life: 0,
+          const s = 0.34 + Math.random() * 0.3;
+          host.spawnStreak('chip', {
+            x: gx + (Math.random() - 0.5) * 1.4,
+            y: gy + 0.2 + Math.random() * 0.5,
+            z: 0.75 + (Math.random() - 0.5) * 0.6,
+            vx: (Math.random() - 0.5) * 5,
+            vy: 3.2 + Math.random() * 4.5,
+            vz: (Math.random() - 0.5) * 1.4,
+            sx: s,
+            sy: s,
+            sz: s,
+            color: colors[i % colors.length],
+            opacity: 0.95,
             maxLife: 0.8 + Math.random() * 0.4,
             gravity: 8.5,
           });

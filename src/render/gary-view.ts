@@ -67,6 +67,15 @@ export class GaryView {
     this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
   }
 
+  dispose() {
+    this.shadow.removeFromParent();
+    this.shadow.geometry.dispose();
+    if (Array.isArray(this.shadow.material)) this.shadow.material.forEach((m) => m.dispose());
+    else this.shadow.material.dispose();
+    this.squash.removeFromParent();
+    this.unsquash.remove(this.rig.root);
+  }
+
   private pennant?: number;
 
   setSkin(skinId: GarySkinId, pennant?: number) {

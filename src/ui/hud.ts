@@ -72,6 +72,8 @@ export class Hud {
   private sprintMode = false;
   private sprintOneLife = false;
   private controls: HTMLElement;
+  private gustHint?: HTMLElement;
+  private gustLabel = 'Drag';
   private readonly slotHints: Array<HTMLElement | undefined> = [];
   private readonly powerSlots = new Map<PowerKind, HTMLElement>();
   private readonly slotCosts = new Map<PowerKind, HTMLElement>();
@@ -79,12 +81,53 @@ export class Hud {
   private loadoutPowers: PowerMeta[] = [];
   private spotPowers: PowerMeta[] = [];
   private loadoutKey: string | null = null;
+  private lastEnergyMax = -1;
+  private lastTuningCosts: number[] = [];
   private spotLabels: string[] = [
     slotHudKeyHint(0, DEFAULT_KEYBINDS),
     slotHudKeyHint(1, DEFAULT_KEYBINDS),
   ];
   private lastSwapMousePowers = false;
-  private tuningKey = '';
+  // Dirty-flag caches to avoid redundant per-frame DOM writes and allocations.
+  private lastFaithNow = -1;
+  private lastFaithMax = -1;
+  private lastFaithWidth = -1;
+  private lastFaithCapped = false;
+  private lastFaithCapPct = -1;
+  private lastFaithLow = false;
+  private lastFaithDenied = false;
+  private lastDivineFlow = false;
+  private lastZealPct = -1;
+  private lastZealNow = -1;
+  private lastZealMax = false;
+  private lastZealHot = false;
+  private lastSprintModMask = -1;
+  private lastSprintWon = false;
+  private lastSprintStopped = false;
+  private lastSprintPaceHidden = true;
+  private lastDevotionStreak = 0;
+  private lastDevotionTier = 0;
+  private lastPreviewVisible = false;
+  private lastPreviewLeft = -1;
+  private lastPreviewWidth = -1;
+  private lastPreviewOver = false;
+  private lastAscentPct = -1;
+  private lastGhostVisible = false;
+  private lastGhostPct = -1;
+  private lastMsgShow = false;
+  private lastSpeaking = false;
+  private lastBubbleShout = false;
+  private lastBubbleX = NaN;
+  private lastBubbleY = NaN;
+  private lastRimOpacity = '0';
+  private lastRimStorm = false;
+  private lastSinking = false;
+  private lastQuicksand = false;
+  private lastDrownPct = -1;
+  private lastDrownX = NaN;
+  private lastDrownY = NaN;
+  private lastDeskLabel: string | null = null;
+  private readonly slotState = new Map<PowerKind, { suspended: boolean; form27b: boolean; depleted: boolean; label: string | null }>();
   private readonly citationLayer: HTMLElement;
   private readonly requisitionBtn: HTMLButtonElement;
   private activeCitation: HTMLElement | null = null;
@@ -97,6 +140,10 @@ export class Hud {
   private tutorial: TutorialOverlay;
   private reducedMotion = false;
   private deniedUntil = 0;
+  private readonly captionLayer: HTMLElement;
+  private soundCaptions = false;
+  private readonly captionLastShown = new Map<string, number>();
+  private readonly captionTimers = new Set<number>();
 
   constructor(
     parent: HTMLElement,
@@ -197,12 +244,30 @@ export class Hud {
       this.onOpenRequisition();
     });
     this.root.appendChild(this.requisitionBtn);
+    this.captionLayer = el('div', 'sound-captions', this.root);
+    this.captionLayer.hidden = true;
+    this.captionLayer.setAttribute('aria-live', 'polite');
+    this.captionLayer.setAttribute('aria-label', 'Sound captions');
     this.tutorial = new TutorialOverlay(this.root);
     this.setLoadout(DEFAULT_LOADOUT);
   }
 
   /** Rebuild the HUD power badges and Faith cost ticks for the active loadout. */
   setLoadout(loadout: readonly PowerKind[]) {
+    // Fast-path: identical elements avoids allocating metas/strings while staying immune to in-place mutations.
+    if (this.loadoutPowers.length === loadout.length) {
+      let same = true;
+      for (let i = 0; i < loadout.length; i++) {
+        if (this.loadoutPowers[i].kind !== loadout[i]) {
+          same = false;
+          break;
+        }
+      }
+      if (same) {
+        this.syncTuning();
+        return;
+      }
+    }
     const metas = loadoutMeta(loadout);
     const key = metas.map((meta) => meta.kind).join('|');
     if (key === this.loadoutKey) {
@@ -220,19 +285,25 @@ export class Hud {
     for (let i = 0; i < spots.length; i++) this.faithTicks.push(el('div', 'faith-tick', this.faithBar));
 
     this.controls.replaceChildren();
+    this.gustHint = undefined;
     this.slotHints.length = 0;
     this.slotCosts.clear();
     this.powerSlots.clear();
+    this.slotState.clear();
     let spotIndex = 0;
     for (const meta of metas) {
       const span = el('span', '', this.controls);
       span.dataset.powerSlot = meta.kind;
       this.powerSlots.set(meta.kind, span);
+      this.slotState.set(meta.kind, { suspended: false, form27b: false, depleted: false, label: null });
       span.innerHTML = meta.icon();
       span.append(meta.label);
       const b = el('b', '', span);
       if (meta.gesture === 'drag') {
-        b.append('Drag ');
+        const hint = el('em', 'key-hint', b);
+        hint.textContent = this.gustLabel;
+        this.gustHint = hint;
+        b.append(' ');
       } else {
         const idx = spotIndex++;
         if (idx === 0 || idx === 1) {
@@ -245,7 +316,8 @@ export class Hud {
       const cost = el('small', '', b);
       this.slotCosts.set(meta.kind, cost);
     }
-    this.tuningKey = '';
+    this.lastEnergyMax = -1;
+    this.lastTuningCosts.length = 0;
     this.syncTuning();
     this.syncTutorialKeyCopy();
   }
@@ -253,13 +325,30 @@ export class Hud {
   applySettings(opts: {
     hudControls: boolean;
     reducedMotion: boolean;
+    gustLabel?: string;
     earthLabel: string;
     boulderLabel: string;
     swapMousePowers: boolean;
+    soundCaptions?: boolean;
+    reduceFlashes?: boolean;
+    highContrast?: boolean;
+    colorblindSafe?: boolean;
+    largeText?: boolean;
   }) {
     this.controls.hidden = !opts.hudControls;
     this.reducedMotion = opts.reducedMotion;
+    if (opts.reduceFlashes !== undefined) this.host.classList.toggle('reduce-flashes', opts.reduceFlashes);
+    if (opts.highContrast !== undefined) this.host.classList.toggle('high-contrast', opts.highContrast);
+    if (opts.colorblindSafe !== undefined) this.host.classList.toggle('colorblind-safe', opts.colorblindSafe);
+    if (opts.largeText !== undefined) this.host.classList.toggle('large-text', opts.largeText);
+    if (opts.soundCaptions !== undefined) {
+      this.soundCaptions = opts.soundCaptions;
+      this.captionLayer.hidden = !opts.soundCaptions;
+      if (!opts.soundCaptions) this.clearSoundCaptions();
+    }
     this.citationLayer.classList.toggle('reduced-motion', opts.reducedMotion);
+    this.gustLabel = opts.gustLabel ?? 'Drag';
+    if (this.gustHint) this.gustHint.textContent = this.gustLabel;
     this.spotLabels = [opts.earthLabel, opts.boulderLabel];
     this.lastSwapMousePowers = opts.swapMousePowers;
     for (let i = 0; i < this.slotHints.length; i++) {
@@ -345,6 +434,7 @@ export class Hud {
   }
 
   reset(sim?: Sim, keepTutorialDismissed = false, tutorialOpts?: TutorialResetOptions) {
+    this.clearSoundCaptions();
     this.setCinemascope(false);
     this.card.classList.remove('show');
     this.cardHint.hidden = true;
@@ -362,18 +452,44 @@ export class Hud {
     this.faithRefundPip.classList.remove('show', 'is-reduced');
     this.faithRefundPip.textContent = '';
     this.faithBar.classList.remove('is-divine-flow');
+    this.lastDivineFlow = false;
+    this.lastFaithDenied = false;
     this.devotionBadge.hidden = true;
     this.devotionBadge.textContent = '';
     this.devotionBadge.className = 'devotion-badge';
+    this.lastDevotionStreak = 0;
+    this.lastDevotionTier = 0;
     this.bubble.classList.remove('show', 'shout');
     this.bubble.textContent = '';
     this.bubble.style.transform = '';
-    this.drown.classList.remove('show');
+    this.lastSpeaking = false;
+    this.lastBubbleShout = false;
+    this.lastBubbleX = NaN;
+    this.lastBubbleY = NaN;
+    this.drown.classList.remove('show', 'is-quicksand');
     this.drown.style.transform = '';
     this.drownFill.style.width = '';
+    this.lastSinking = false;
+    this.lastQuicksand = false;
+    this.lastDrownPct = -1;
+    this.lastDrownX = NaN;
+    this.lastDrownY = NaN;
+    this.lastMsgShow = false;
+    this.resortRim.style.opacity = '0';
+    this.resortRim.classList.remove('is-storm');
+    this.lastRimOpacity = '0';
+    this.lastRimStorm = false;
+    this.faithCap.hidden = true;
+    this.lastFaithCapped = false;
+    this.lastFaithCapPct = -1;
+    this.faithCostPreview.style.display = 'none';
+    this.lastPreviewVisible = false;
     this.sprintTimer.textContent = '0:00.00';
     this.sprintClock.classList.remove('is-finished', 'is-stopped');
+    this.lastSprintWon = false;
+    this.lastSprintStopped = false;
     this.sprintPace.hidden = true;
+    this.lastSprintPaceHidden = true;
     this.sprintPace.textContent = '';
     this.sprintPace.className = 'sprint-pace';
     this.lastPaceMedal = undefined;
@@ -384,8 +500,13 @@ export class Hud {
     this.sprintZeal.classList.remove('is-max', 'is-hot');
     this.sprintZealTrack.setAttribute('aria-valuenow', '0');
     this.sprintZealMult.textContent = '1.2×';
+    this.lastZealPct = 0;
+    this.lastZealNow = 0;
+    this.lastZealMax = false;
+    this.lastZealHot = false;
     this.sprintBadge.hidden = true;
     this.sprintBadge.textContent = '';
+    this.lastSprintModMask = -1;
     if (this.splitToastTimer !== undefined) {
       window.clearTimeout(this.splitToastTimer);
       this.splitToastTimer = undefined;
@@ -395,6 +516,10 @@ export class Hud {
     this.splitToast.textContent = '';
     this.sprintRef = null;
     this.ascentGhost.hidden = true;
+    this.lastGhostVisible = false;
+    this.lastGhostPct = -1;
+    this.requisitionBtn.hidden = true;
+    this.lastDeskLabel = null;
     if (sim) {
       this.sprintMode = sim.mode === 'sprint';
       this.sprintOneLife = this.sprintMode && Boolean(sim.modifiers.ironGary);
@@ -414,6 +539,7 @@ export class Hud {
     if (sim) this.syncSprintMode(sim);
     this.tutorial.onEvents(events, now);
     for (const e of events) {
+      this.maybeShowSoundCaption(e);
       switch (e.type) {
         case 'gust':
           this.pulse('gust');
@@ -515,6 +641,33 @@ export class Hud {
     }
   }
 
+  private maybeShowSoundCaption(e: SimEvent) {
+    if (!this.soundCaptions) return;
+    const caption = soundCaptionForEvent(e);
+    if (!caption) return;
+    const nowMs = typeof performance !== 'undefined' && typeof performance.now === 'function' ? performance.now() : Date.now();
+    const last = this.captionLastShown.get(caption) ?? -Infinity;
+    if (nowMs - last < 1200) return;
+    this.captionLastShown.set(caption, nowMs);
+    while (this.captionLayer.children.length >= 3) {
+      this.captionLayer.children[0]?.remove();
+    }
+    const node = el('div', 'sound-caption', this.captionLayer);
+    node.textContent = caption;
+    const tid = window.setTimeout(() => {
+      this.captionTimers.delete(tid);
+      node.remove();
+    }, 1800);
+    this.captionTimers.add(tid);
+  }
+
+  private clearSoundCaptions() {
+    for (const tid of this.captionTimers) window.clearTimeout(tid);
+    this.captionTimers.clear();
+    this.captionLayer.replaceChildren();
+    this.captionLastShown.clear();
+  }
+
   private showSplitToast(e: Extract<SimEvent, { type: 'sprintSplit' }>) {
     const { deltaMs, gold } = evaluateSplitDelta(e.index, e.elapsedMs, e.segmentMs, this.sprintRef);
     let tone: 'is-gold' | 'is-ahead' | 'is-behind' | 'is-neutral';
@@ -552,10 +705,19 @@ export class Hud {
   }
 
   private syncTuning() {
-    const key = `${ENERGY.max}|${this.loadoutPowers.map((meta) => `${meta.kind}:${meta.costLabel()}`).join('|')}`;
-    if (key === this.tuningKey) return;
-    this.tuningKey = key;
-    this.faith.setAttribute('aria-valuemax', String(ENERGY.max));
+    const maxChanged = ENERGY.max !== this.lastEnergyMax;
+    let costsChanged = maxChanged || this.lastTuningCosts.length !== this.loadoutPowers.length;
+    if (!costsChanged) {
+      for (let i = 0; i < this.loadoutPowers.length; i++) {
+        if (this.loadoutPowers[i].cost() !== this.lastTuningCosts[i]) {
+          costsChanged = true;
+          break;
+        }
+      }
+    }
+    if (!costsChanged) return;
+    this.lastEnergyMax = ENERGY.max;
+    this.lastTuningCosts.length = this.loadoutPowers.length;
     const maxEnergy = Math.max(1, ENERGY.max);
     this.spotPowers.forEach((meta, i) => {
       const tick = this.faithTicks[i];
@@ -563,7 +725,9 @@ export class Hud {
       const pct = Math.max(0, Math.min(100, (meta.cost() / maxEnergy) * 100));
       tick.style.left = `${pct}%`;
     });
-    for (const meta of this.loadoutPowers) {
+    for (let i = 0; i < this.loadoutPowers.length; i++) {
+      const meta = this.loadoutPowers[i];
+      this.lastTuningCosts[i] = meta.cost();
       const cost = this.slotCosts.get(meta.kind);
       if (cost) cost.textContent = meta.costLabel();
     }
@@ -604,41 +768,81 @@ export class Hud {
     if (this.sprintMode) {
       const time = formatSprintTime(clockMs);
       if (this.sprintTimer.textContent !== time) this.sprintTimer.textContent = time;
-      this.sprintClock.classList.toggle('is-finished', sim.won);
-      this.sprintClock.classList.toggle('is-stopped', !sim.won && !sim.gary.alive && this.sprintOneLife);
+      const sprintWon = sim.won;
+      if (sprintWon !== this.lastSprintWon) {
+        this.lastSprintWon = sprintWon;
+        this.sprintClock.classList.toggle('is-finished', sprintWon);
+      }
+      const sprintStopped = !sim.won && !sim.gary.alive && this.sprintOneLife;
+      if (sprintStopped !== this.lastSprintStopped) {
+        this.lastSprintStopped = sprintStopped;
+        this.sprintClock.classList.toggle('is-stopped', sprintStopped);
+      }
       const targets = sim.level.sprint;
       if (targets) {
         const pace = sprintMedalForTime(clockMs, targets);
         if (pace !== this.lastPaceMedal) {
           this.lastPaceMedal = pace;
-          this.sprintPace.hidden = false;
+          if (this.lastSprintPaceHidden) {
+            this.lastSprintPaceHidden = false;
+            this.sprintPace.hidden = false;
+          }
           this.sprintPace.textContent = pace ? pace.toUpperCase() : 'NO MEDAL';
           this.sprintPace.className = `sprint-pace is-${pace ?? 'none'}`;
         }
-      } else {
+      } else if (!this.lastSprintPaceHidden) {
+        this.lastSprintPaceHidden = true;
         this.sprintPace.hidden = true;
       }
       const zeal = Math.max(0, Math.min(1, sim.mode === 'sprint' ? sim.zeal : 0));
       const pct = Math.round(zeal * 1000) / 10;
-      this.sprintZealFill.style.width = `${pct}%`;
-      this.sprintZealTrack.setAttribute('aria-valuenow', String(Math.round(zeal * 100)));
+      if (pct !== this.lastZealPct) {
+        this.lastZealPct = pct;
+        this.sprintZealFill.style.width = `${pct}%`;
+      }
+      const zealNow = Math.round(zeal * 100);
+      if (zealNow !== this.lastZealNow) {
+        this.lastZealNow = zealNow;
+        this.sprintZealTrack.setAttribute('aria-valuenow', String(zealNow));
+      }
       const isMax = zeal >= 0.999;
+      if (isMax !== this.lastZealMax) {
+        this.lastZealMax = isMax;
+        this.sprintZealFill.classList.toggle('is-max', isMax);
+        this.sprintZeal.classList.toggle('is-max', isMax);
+      }
       const isHot = zeal >= 0.5;
-      this.sprintZealFill.classList.toggle('is-max', isMax);
-      this.sprintZealFill.classList.toggle('is-hot', isHot);
-      this.sprintZeal.classList.toggle('is-max', isMax);
-      this.sprintZeal.classList.toggle('is-hot', isHot);
+      if (isHot !== this.lastZealHot) {
+        this.lastZealHot = isHot;
+        this.sprintZealFill.classList.toggle('is-hot', isHot);
+        this.sprintZeal.classList.toggle('is-hot', isHot);
+      }
       const multText = isMax ? 'MAX' : `${sim.gary.zealSpeedFactor(now).toFixed(1)}×`;
       if (this.sprintZealMult.textContent !== multText) this.sprintZealMult.textContent = multText;
-      const badges: string[] = [];
-      if (!sim.modifiers.ironGary) badges.push('PRACTICE');
-      if (sim.modifiers.extraDumb) badges.push('EXTRA DUMB');
-      if (sim.modifiers.clumsyGod) badges.push('CLUMSY GOD');
-      if (sim.modifiers.turboGary) badges.push('TURBO GARY');
-      if (sim.modifiers.tightFaith) badges.push('TIGHT FAITH');
-      if (sim.modifiers.lowGravity) badges.push('LOW GRAVITY');
-      this.sprintBadge.hidden = badges.length === 0;
-      this.sprintBadge.textContent = badges.join(' · ');
+      const modMask =
+        (!sim.modifiers.ironGary ? 1 : 0) |
+        (sim.modifiers.extraDumb ? 2 : 0) |
+        (sim.modifiers.clumsyGod ? 4 : 0) |
+        (sim.modifiers.turboGary ? 8 : 0) |
+        (sim.modifiers.tightFaith ? 16 : 0) |
+        (sim.modifiers.lowGravity ? 32 : 0);
+      if (modMask !== this.lastSprintModMask) {
+        this.lastSprintModMask = modMask;
+        if (modMask === 0) {
+          this.sprintBadge.hidden = true;
+          this.sprintBadge.textContent = '';
+        } else {
+          let badge = '';
+          if (modMask & 1) badge += 'PRACTICE';
+          if (modMask & 2) badge += (badge ? ' · ' : '') + 'EXTRA DUMB';
+          if (modMask & 4) badge += (badge ? ' · ' : '') + 'CLUMSY GOD';
+          if (modMask & 8) badge += (badge ? ' · ' : '') + 'TURBO GARY';
+          if (modMask & 16) badge += (badge ? ' · ' : '') + 'TIGHT FAITH';
+          if (modMask & 32) badge += (badge ? ' · ' : '') + 'LOW GRAVITY';
+          this.sprintBadge.hidden = false;
+          this.sprintBadge.textContent = badge;
+        }
+      }
     }
     const energyMax = Math.max(1, ENERGY.max);
     const energyCap = typeof sim.powers.energyCap === 'number'
@@ -647,19 +851,44 @@ export class Hud {
     const energyPct = (sim.powers.energy / energyMax) * 100;
     const effectiveCost = (baseCost: number) =>
       typeof sim.powers.effectiveCost === 'function' ? sim.powers.effectiveCost(baseCost) : baseCost;
-    this.faith.setAttribute('aria-valuenow', String(Math.round(sim.powers.energy)));
-    this.faith.setAttribute('aria-valuemax', String(Math.round(energyCap)));
-    const isCapped = energyCap < energyMax - 0.5;
-    this.faithCap.hidden = !isCapped;
-    if (isCapped) {
-      const capPct = (energyCap / energyMax) * 100;
-      this.faithCap.style.left = `${capPct}%`;
-      this.faithCap.style.width = `${100 - capPct}%`;
+    const faithNow = Math.round(sim.powers.energy);
+    if (faithNow !== this.lastFaithNow) {
+      this.lastFaithNow = faithNow;
+      this.faith.setAttribute('aria-valuenow', String(faithNow));
     }
-    const minCost = this.loadoutPowers.length
-      ? Math.min(...this.loadoutPowers.map((meta) => effectiveCost(meta.cost())))
-      : effectiveCost(POWERS.gust.baseCost);
-    this.faith.classList.toggle('low', sim.powers.energy < minCost);
+    const faithMax = Math.round(energyCap);
+    if (faithMax !== this.lastFaithMax) {
+      this.lastFaithMax = faithMax;
+      this.faith.setAttribute('aria-valuemax', String(faithMax));
+    }
+    const isCapped = energyCap < energyMax - 0.5;
+    if (isCapped !== this.lastFaithCapped) {
+      this.lastFaithCapped = isCapped;
+      this.faithCap.hidden = !isCapped;
+    }
+    if (isCapped) {
+      const capPct = Math.round((energyCap / energyMax) * 1000) / 10;
+      if (capPct !== this.lastFaithCapPct) {
+        this.lastFaithCapPct = capPct;
+        this.faithCap.style.left = `${capPct}%`;
+        this.faithCap.style.width = `${100 - capPct}%`;
+      }
+    }
+    let minCost: number;
+    if (this.loadoutPowers.length) {
+      minCost = effectiveCost(this.loadoutPowers[0].cost());
+      for (let i = 1; i < this.loadoutPowers.length; i++) {
+        const c = effectiveCost(this.loadoutPowers[i].cost());
+        if (c < minCost) minCost = c;
+      }
+    } else {
+      minCost = effectiveCost(POWERS.gust.baseCost);
+    }
+    const isLow = sim.powers.energy < minCost;
+    if (isLow !== this.lastFaithLow) {
+      this.lastFaithLow = isLow;
+      this.faith.classList.toggle('low', isLow);
+    }
     if (!this.controls.hidden) {
       if (Array.isArray(sim.loadout)) this.setLoadout(sim.loadout);
       const form27B = sim.audacity?.auditor.form27B;
@@ -667,44 +896,80 @@ export class Hud {
       for (const power of this.loadoutPowers) {
         const slot = this.powerSlots.get(power.kind);
         if (!slot) continue;
+        let state = this.slotState.get(power.kind);
+        if (!state) {
+          state = { suspended: false, form27b: false, depleted: false, label: null };
+          this.slotState.set(power.kind, state);
+        }
         const isForm27B = form27BActive && form27B!.kind === power.kind;
         const powerSuspUntil = typeof sim.powers.suspendedUntil === 'function' ? sim.powers.suspendedUntil(power.kind) : 0;
         const suspUntil = isForm27B ? Math.max(form27B!.until, powerSuspUntil) : powerSuspUntil;
         const suspended = suspUntil > sim.now;
-        slot.classList.toggle('is-suspended', suspended);
-        slot.classList.toggle('is-form27b', isForm27B || suspended);
-        slot.classList.toggle('is-depleted', !suspended && sim.powers.energy < effectiveCost(power.cost()));
-        if (suspended) {
-          slot.dataset.suspendLabel = `27B · ${Math.ceil((suspUntil - sim.now) / 1000)}s`;
-        } else {
-          delete slot.dataset.suspendLabel;
+        const form27bFlag = isForm27B || suspended;
+        const depleted = !suspended && sim.powers.energy < effectiveCost(power.cost());
+        if (suspended !== state.suspended) {
+          state.suspended = suspended;
+          slot.classList.toggle('is-suspended', suspended);
+        }
+        if (form27bFlag !== state.form27b) {
+          state.form27b = form27bFlag;
+          slot.classList.toggle('is-form27b', form27bFlag);
+        }
+        if (depleted !== state.depleted) {
+          state.depleted = depleted;
+          slot.classList.toggle('is-depleted', depleted);
+        }
+        const label = suspended ? `27B · ${Math.ceil((suspUntil - sim.now) / 1000)}s` : null;
+        if (label !== state.label) {
+          state.label = label;
+          if (label !== null) slot.dataset.suspendLabel = label;
+          else delete slot.dataset.suspendLabel;
         }
       }
     }
     this.setCinemascope(Boolean(sim.won && sim.audacity));
     const desk = sim.audacity?.deskInRange ?? null;
-    if (desk) {
-      const label = `⚡ ${desk.label} [E]`;
-      if (this.requisitionBtn.textContent !== label) this.requisitionBtn.textContent = label;
-      this.requisitionBtn.hidden = false;
-    } else {
-      this.requisitionBtn.hidden = true;
+    const deskLabel = desk ? `⚡ ${desk.label} [E]` : null;
+    if (deskLabel !== this.lastDeskLabel) {
+      this.lastDeskLabel = deskLabel;
+      if (deskLabel !== null) {
+        if (this.requisitionBtn.textContent !== deskLabel) this.requisitionBtn.textContent = deskLabel;
+        this.requisitionBtn.hidden = false;
+      } else {
+        this.requisitionBtn.hidden = true;
+      }
     }
-    this.faithFill.style.width = `${energyPct}%`;
-    this.faith.classList.toggle('denied', performance.now() < this.deniedUntil);
+    const faithWidth = Math.round(energyPct * 10) / 10;
+    if (faithWidth !== this.lastFaithWidth) {
+      this.lastFaithWidth = faithWidth;
+      this.faithFill.style.width = `${faithWidth}%`;
+    }
+    const isDenied = performance.now() < this.deniedUntil;
+    if (isDenied !== this.lastFaithDenied) {
+      this.lastFaithDenied = isDenied;
+      this.faith.classList.toggle('denied', isDenied);
+    }
     const devotionStreak = sim.devotionStreak ?? 0;
     const devotionTier = sim.devotionTier ?? 0;
-    if (devotionStreak > 0) {
-      const badgeText = devotionTier >= 3 ? `★ DIVINE FLOW ×${devotionStreak}` : `DEVOTION ×${devotionTier}`;
-      this.devotionBadge.hidden = false;
-      this.devotionBadge.className = `devotion-badge is-tier-${devotionTier}`;
-      if (this.devotionBadge.textContent !== badgeText) this.devotionBadge.textContent = badgeText;
-    } else {
-      this.devotionBadge.hidden = true;
-      this.devotionBadge.textContent = '';
-      this.devotionBadge.className = 'devotion-badge';
+    if (devotionStreak !== this.lastDevotionStreak || devotionTier !== this.lastDevotionTier) {
+      this.lastDevotionStreak = devotionStreak;
+      this.lastDevotionTier = devotionTier;
+      if (devotionStreak > 0) {
+        const badgeText = devotionTier >= 3 ? `★ DIVINE FLOW ×${devotionStreak}` : `DEVOTION ×${devotionTier}`;
+        this.devotionBadge.hidden = false;
+        this.devotionBadge.className = `devotion-badge is-tier-${devotionTier}`;
+        if (this.devotionBadge.textContent !== badgeText) this.devotionBadge.textContent = badgeText;
+      } else {
+        this.devotionBadge.hidden = true;
+        this.devotionBadge.textContent = '';
+        this.devotionBadge.className = 'devotion-badge';
+      }
+      const divineFlow = devotionStreak > 0 && devotionTier >= 3;
+      if (divineFlow !== this.lastDivineFlow) {
+        this.lastDivineFlow = divineFlow;
+        this.faithBar.classList.toggle('is-divine-flow', divineFlow);
+      }
     }
-    this.faithBar.classList.toggle('is-divine-flow', devotionStreak > 0 && devotionTier >= 3);
 
     // Show how much Faith the current gust drag will consume.
     let gustCost = 0;
@@ -713,24 +978,51 @@ export class Hud {
       if (len >= 12) gustCost = effectiveCost(POWERS.gust.baseCost + gustStrength(len) * POWERS.gust.costPerStrength);
     }
     if (gustCost > 0) {
-      const costPct = Math.min(energyPct, (gustCost / ENERGY.max) * 100);
-      this.faithCostPreview.style.display = 'block';
-      this.faithCostPreview.style.left = `${Math.max(0, energyPct - costPct)}%`;
-      this.faithCostPreview.style.width = `${costPct}%`;
-      this.faithCostPreview.classList.toggle('over', gustCost > sim.powers.energy);
-    } else {
+      const costPct = Math.round(Math.min(energyPct, (gustCost / ENERGY.max) * 100) * 10) / 10;
+      const leftPct = Math.round(Math.max(0, energyPct - costPct) * 10) / 10;
+      const over = gustCost > sim.powers.energy;
+      if (!this.lastPreviewVisible) {
+        this.lastPreviewVisible = true;
+        this.faithCostPreview.style.display = 'block';
+      }
+      if (leftPct !== this.lastPreviewLeft) {
+        this.lastPreviewLeft = leftPct;
+        this.faithCostPreview.style.left = `${leftPct}%`;
+      }
+      if (costPct !== this.lastPreviewWidth) {
+        this.lastPreviewWidth = costPct;
+        this.faithCostPreview.style.width = `${costPct}%`;
+      }
+      if (over !== this.lastPreviewOver) {
+        this.lastPreviewOver = over;
+        this.faithCostPreview.classList.toggle('over', over);
+      }
+    } else if (this.lastPreviewVisible) {
+      this.lastPreviewVisible = false;
       this.faithCostPreview.style.display = 'none';
     }
 
     const progress = (sim.gary.x - sim.level.start.x) / (sim.level.summitX - sim.level.start.x);
-    this.ascent.style.width = Math.max(0, Math.min(1, progress)) * 100 + '%';
+    const ascentPct = Math.round(Math.max(0, Math.min(1, progress)) * 1000) / 10;
+    if (ascentPct !== this.lastAscentPct) {
+      this.lastAscentPct = ascentPct;
+      this.ascent.style.width = `${ascentPct}%`;
+    }
     const ghostProgress = this.sprintMode && typeof renderer.ghostProgress === 'function'
       ? renderer.ghostProgress()
       : null;
     if (ghostProgress !== null && Number.isFinite(ghostProgress)) {
-      this.ascentGhost.hidden = false;
-      this.ascentGhost.style.left = `${Math.max(0, Math.min(1, ghostProgress)) * 100}%`;
-    } else {
+      if (!this.lastGhostVisible) {
+        this.lastGhostVisible = true;
+        this.ascentGhost.hidden = false;
+      }
+      const ghostPct = Math.round(Math.max(0, Math.min(1, ghostProgress)) * 1000) / 10;
+      if (ghostPct !== this.lastGhostPct) {
+        this.lastGhostPct = ghostPct;
+        this.ascentGhost.style.left = `${ghostPct}%`;
+      }
+    } else if (this.lastGhostVisible) {
+      this.lastGhostVisible = false;
       this.ascentGhost.hidden = true;
     }
     const wave = sim.winter?.wave;
@@ -742,21 +1034,40 @@ export class Hud {
     if (this.stats.textContent !== stats) this.stats.textContent = stats;
 
     const m = sim.message_;
-    if (now < m.until) {
+    const showMsg = now < m.until;
+    if (showMsg) {
       if (this.msg.textContent !== m.text) this.msg.textContent = m.text;
-      this.msg.classList.add('show');
-    } else this.msg.classList.remove('show');
+    }
+    if (showMsg !== this.lastMsgShow) {
+      this.lastMsgShow = showMsg;
+      this.msg.classList.toggle('show', showMsg);
+    }
 
     const g = sim.gary;
-    const head = renderer.garyHeadScreen();
-    const speaking = now < g.speech.until && g.speech.text;
-    this.bubble.classList.toggle('show', !!speaking);
+    const speaking = Boolean(now < g.speech.until && g.speech.text);
+    const sinkLevel = Math.max(g.drown, g.quicksandSink);
+    const sinking = sinkLevel > 0.05 && g.alive;
+    const head = speaking || sinking ? renderer.garyHeadScreen() : null;
+    const headX = head ? Math.round(head.x * 2) / 2 : 0;
+    const headY = head ? Math.round(head.y * 2) / 2 : 0;
+
+    if (speaking !== this.lastSpeaking) {
+      this.lastSpeaking = speaking;
+      this.bubble.classList.toggle('show', speaking);
+    }
     if (speaking) {
       const shout = g.speech.text.startsWith('!');
-      this.bubble.classList.toggle('shout', shout);
+      if (shout !== this.lastBubbleShout) {
+        this.lastBubbleShout = shout;
+        this.bubble.classList.toggle('shout', shout);
+      }
       const line = shout ? g.speech.text.slice(1).trim() : g.speech.text;
       if (this.bubble.textContent !== line) this.bubble.textContent = line;
-      this.bubble.style.transform = `translate(${head.x}px, ${head.y}px) translate(-50%, -100%)`;
+      if (headX !== this.lastBubbleX || headY !== this.lastBubbleY) {
+        this.lastBubbleX = headX;
+        this.lastBubbleY = headY;
+        this.bubble.style.transform = `translate(${headX}px, ${headY}px) translate(-50%, -100%)`;
+      }
     }
     const w = sim.winter;
     if (w && g.alive && !this.reducedMotion) {
@@ -764,18 +1075,40 @@ export class Hud {
       const burial = w.wave?.burial ?? 0;
       const rimIntensity = Math.min(1, Math.max(frost, burial));
       const isStorm = burial > frost && burial > 0.05;
-      this.resortRim.classList.toggle('is-storm', isStorm);
-      this.resortRim.style.opacity = rimIntensity > 0.04 ? rimIntensity.toFixed(2) : '0';
-    } else if (this.resortRim.style.opacity !== '0') {
+      if (isStorm !== this.lastRimStorm) {
+        this.lastRimStorm = isStorm;
+        this.resortRim.classList.toggle('is-storm', isStorm);
+      }
+      const opacity = rimIntensity > 0.04 ? rimIntensity.toFixed(2) : '0';
+      if (opacity !== this.lastRimOpacity) {
+        this.lastRimOpacity = opacity;
+        this.resortRim.style.opacity = opacity;
+      }
+    } else if (this.lastRimOpacity !== '0') {
+      this.lastRimOpacity = '0';
       this.resortRim.style.opacity = '0';
     }
-    const sinkLevel = Math.max(g.drown, g.quicksandSink);
-    const sinking = sinkLevel > 0.05 && g.alive;
-    this.drown.classList.toggle('show', sinking);
-    this.drown.classList.toggle('is-quicksand', g.quicksandSink > g.drown);
+    if (sinking !== this.lastSinking) {
+      this.lastSinking = sinking;
+      this.drown.classList.toggle('show', sinking);
+    }
+    const isQuicksand = g.quicksandSink > g.drown;
+    if (isQuicksand !== this.lastQuicksand) {
+      this.lastQuicksand = isQuicksand;
+      this.drown.classList.toggle('is-quicksand', isQuicksand);
+    }
     if (sinking) {
-      this.drownFill.style.width = `${(1 - sinkLevel) * 100}%`;
-      this.drown.style.transform = `translate(${head.x}px, ${head.y - (speaking ? 44 : 6)}px) translate(-50%, -100%)`;
+      const drownPct = Math.round((1 - sinkLevel) * 1000) / 10;
+      if (drownPct !== this.lastDrownPct) {
+        this.lastDrownPct = drownPct;
+        this.drownFill.style.width = `${drownPct}%`;
+      }
+      const drownY = headY - (speaking ? 44 : 6);
+      if (headX !== this.lastDrownX || drownY !== this.lastDrownY) {
+        this.lastDrownX = headX;
+        this.lastDrownY = drownY;
+        this.drown.style.transform = `translate(${headX}px, ${drownY}px) translate(-50%, -100%)`;
+      }
     }
 
     if (this.pendingCallouts.length) {
@@ -835,6 +1168,27 @@ export class Hud {
     tag.style.top = `${Math.round(y)}px`;
     const duration = this.reducedMotion ? 850 : 1050;
     window.setTimeout(() => tag.remove(), duration);
+  }
+}
+
+/** Map a SimEvent to a short visual sound caption, or null when it needs no caption. */
+export function soundCaptionForEvent(e: SimEvent): string | null {
+  switch (e.type) {
+    case 'lightning': return '⚡ Lightning';
+    case 'boulderSpawn': return '🪨 Boulder';
+    case 'boulderLanded': return e.god ? '🪨 Boulder' : null;
+    case 'powerCue': return e.kind === 'boulderSummon' ? '🪨 Boulder' : null;
+    case 'hazardCue':
+      if (e.kind === 'bearSpook') return '🐻 Bear startled';
+      if (e.kind === 'goatWindup' || e.kind === 'goatDaze') return '🐐 Goat';
+      return null;
+    case 'goatHit': return '🐐 Goat';
+    case 'beeSwarm':
+    case 'hiveKnock': return '🐝 Bees';
+    case 'shrine': return '🔔 Shrine built';
+    case 'clutchSave': return '✨ Clutch save';
+    case 'win': return '☀️ Summit reached';
+    default: return null;
   }
 }
 

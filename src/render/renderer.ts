@@ -19,7 +19,7 @@ import { GaryView } from './gary-view';
 import { GhostView } from './ghost-view';
 import { WorldView } from './world';
 import { viewOf } from './hazards';
-import { Fx, isScreenShakeEnabled, setCartoonSplats, setReducedMotion } from './fx';
+import { Fx, isScreenShakeEnabled, setCartoonSplats, setReduceFlashes, setReducedMotion } from './fx';
 import { toonRamp } from './materials';
 import { SouvenirView } from './souvenir-view';
 import { Atmosphere } from './atmosphere';
@@ -69,6 +69,9 @@ export interface DisplaySettings {
   aimReticle: boolean;
   performanceOverlay: OverlayMode;
   reducedMotion?: boolean;
+  reduceFlashes?: boolean;
+  highContrast?: boolean;
+  colorblindSafe?: boolean;
 }
 
 function nextFrame(): Promise<void> {
@@ -110,6 +113,7 @@ export class Renderer {
   private showDangerLines = true;
   private showAimReticle = true;
   private reducedMotion = false;
+  private highContrast = false;
   private quality: QualityLevel = 'high';
   private world: WorldView;
   holdPorch = false;
@@ -148,6 +152,8 @@ export class Renderer {
   private reticleCursor: THREE.Group;
   private reticleGuide: THREE.Mesh;
   private reticleBase: THREE.Mesh;
+  private reticleMat: THREE.MeshBasicMaterial;
+  private reticleSoftMat: THREE.MeshBasicMaterial;
   private dangerLine = new THREE.Group();
   private dangerDashesOuter: THREE.InstancedMesh;
   private dangerDashesInner: THREE.InstancedMesh;
@@ -258,6 +264,8 @@ export class Renderer {
     this.reticle = new THREE.Group();
     const retMat = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.7, depthTest: false });
     const retSoft = new THREE.MeshBasicMaterial({ color: 0xfff3a0, transparent: true, opacity: 0.35, depthTest: false });
+    this.reticleMat = retMat;
+    this.reticleSoftMat = retSoft;
     this.reticleCursor = new THREE.Group();
     const rRing = new THREE.Mesh(new THREE.RingGeometry(0.22, 0.28, 24), retMat);
     const rTickH = new THREE.Mesh(new THREE.PlaneGeometry(0.68, 0.045), retMat);
@@ -339,6 +347,31 @@ export class Renderer {
     if (this.disposed) return;
     this.disposed = true;
     this.disposeMountainViews();
+    this.fx.dispose();
+    this.world.dispose?.();
+    this.gary.dispose();
+    this.sky.texture.dispose();
+    this.dangerDashesOuter.geometry.dispose();
+    this.dangerDashesOuter.dispose();
+    this.dangerDashesInner.dispose();
+    this.dangerOuterMat.dispose();
+    this.dangerInnerMat.dispose();
+    const disposeGroup = (group: THREE.Group) => {
+      const mats = new Set<THREE.Material>();
+      const geos = new Set<THREE.BufferGeometry>();
+      group.traverse((obj) => {
+        if (obj instanceof THREE.Mesh) {
+          geos.add(obj.geometry);
+          const m = obj.material;
+          if (Array.isArray(m)) m.forEach((mat) => mats.add(mat));
+          else if (m) mats.add(m);
+        }
+      });
+      geos.forEach((g) => g.dispose());
+      mats.forEach((m) => m.dispose());
+    };
+    disposeGroup(this.aim);
+    disposeGroup(this.reticle);
     this.hideContextNotice();
     this.resizeObserver?.disconnect();
     this.resizeObserver = undefined;
@@ -349,8 +382,11 @@ export class Renderer {
     this.renderer.dispose();
   }
 
+  private activeMountainKey: MountainViewKey | null = null;
+
   private disposeMountainViews(): void {
     this.mountainViewGeneration++;
+    this.activeMountainKey = null;
     this.mountainViewLoads.clear();
     for (const [key, view] of this.mountainViews) {
       try {
@@ -462,6 +498,17 @@ export class Renderer {
   ensureMountainView(sim: Sim = this.sim): Promise<void> {
     if (this.disposed) return Promise.resolve();
     const key = this.mountainKeyFor(sim);
+    this.activeMountainKey = key;
+    // Evict inactive mountain views when switching to a different mountain.
+    for (const [mountedKey, mountedView] of this.mountainViews) {
+      if (mountedKey === key) continue;
+      try {
+        mountedView.dispose?.();
+      } catch (err) {
+        console.error(`[Renderer] Failed to dispose mountain view '${mountedKey}':`, err);
+      }
+      this.mountainViews.delete(mountedKey);
+    }
     if (!key || this.mountainViews.has(key)) return Promise.resolve();
     const pending = this.mountainViewLoads.get(key);
     if (pending) return pending;
@@ -469,7 +516,7 @@ export class Renderer {
     let promise!: Promise<void>;
     promise = (async () => {
       const view = await MOUNTAIN_VIEW_SPECS[key].load(this.scene);
-      if (this.disposed || generation !== this.mountainViewGeneration) {
+      if (this.disposed || generation !== this.mountainViewGeneration || this.activeMountainKey !== key) {
         view.dispose?.();
         return;
       }
@@ -683,11 +730,12 @@ export class Renderer {
     this.panorama.resetFlare();
     this.snapCamera();
     onProgress?.(78, 2);
-    await Promise.all([nextFrame(), viewPromise]);
+    const storyPromise = this.world.ensureStoryField();
+    await Promise.all([nextFrame(), viewPromise, storyPromise]);
     if (shouldAbort?.()) return;
 
     // Stage 4: pose one warm-up frame to compile shaders and upload the shadow map.
-    this.world.update(0, this.t, 1);
+    this.world.update(0, this.t, 1, fromX(this.camTarget.x), 1350);
     this.midground.update(0, this.t);
     this.gary.update(sim, 0, false, 1);
     this.updateMountainViews(sim, false, 1);
@@ -712,6 +760,13 @@ export class Renderer {
     }
     this.gary.setReducedMotion(this.reducedMotion);
     setReducedMotion(this.reducedMotion);
+    this.highContrast = Boolean(opts.highContrast);
+    this.reticleMat.opacity = this.highContrast ? 0.98 : 0.7;
+    this.reticleSoftMat.opacity = this.highContrast ? 0.65 : 0.35;
+    this.dangerInnerMat.color.setHex(opts.colorblindSafe ? 0xffb52e : 0xff4747);
+    setReduceFlashes(Boolean(opts.reduceFlashes));
+    this.panorama.setReduceFlashes(Boolean(opts.reduceFlashes));
+    this.sunView.setReduceFlashes(Boolean(opts.reduceFlashes));
     this.panorama.setReducedMotion(this.reducedMotion);
     this.sunView.setReducedMotion(this.reducedMotion);
     this.world.setReducedMotion(this.reducedMotion);
@@ -1003,7 +1058,7 @@ export class Renderer {
     this.t += dt;
     const sim = this.sim;
 
-    this.world.update(dt, this.t, title ? 1 : alpha);
+    this.world.update(dt, this.t, title ? 1 : alpha, fromX(this.camTarget.x), 1350 / Math.min(1, this.editorCamera?.zoom ?? 1));
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
     this.updateMountainViews(sim, title, alpha);
@@ -1336,6 +1391,9 @@ export class Renderer {
     const topY = gy + toLen(pillarH);
 
     this.reticle.visible = true;
+    this.reticleCursor.scale.setScalar(this.highContrast ? 1.4 : 1);
+    this.reticleGuide.scale.x = this.highContrast ? 2.2 : 1;
+    this.reticleBase.scale.y = this.highContrast ? 1.8 : 1;
     this.reticleCursor.position.set(wx, wy, 1.1);
     const hasGroundColumn = hasGroundColumnPower(this.sim.loadout);
     this.reticleBase.visible = hasGroundColumn;
@@ -1392,10 +1450,10 @@ export class Renderer {
       const mid = d + len / 2;
       dummy.position.set(sx + ux * mid, sy + uy * mid, sz + uz * mid);
       dummy.rotation.set(0, 0, angle);
-      dummy.scale.set(len, 0.2, 1);
+      dummy.scale.set(len, this.highContrast ? 0.34 : 0.2, 1);
       dummy.updateMatrix();
       this.dangerDashesOuter.setMatrixAt(n, dummy.matrix);
-      dummy.scale.set(Math.max(0.02, len - 0.07), 0.1, 1);
+      dummy.scale.set(Math.max(0.02, len - 0.07), this.highContrast ? 0.18 : 0.1, 1);
       dummy.updateMatrix();
       this.dangerDashesInner.setMatrixAt(n, dummy.matrix);
       n++;

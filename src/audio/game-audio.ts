@@ -150,6 +150,7 @@ export class AudioMixer {
   private sim?: Sim;
   private levelId?: string;
   private endingPlaying = false;
+  private noiseBuffer?: AudioBuffer;
 
   constructor(
     private readonly context: AudioContext,
@@ -328,13 +329,14 @@ export class AudioMixer {
 
   private noise(dest: AudioNode, t: number, dur: number, freqHz: number, peak: number) {
     if (typeof this.context.createBuffer !== 'function') return;
-    const rate = this.context.sampleRate || 44100, frames = Math.max(128, Math.floor(rate * dur));
-    const buf = this.context.createBuffer(1, frames, rate), ch = buf.getChannelData(0);
-    for (let i = 0; i < frames; i++) ch[i] = (Math.random() * 2 - 1) * (1 - i / frames);
-    const src = this.context.createBufferSource(), env = this.context.createGain();
-    src.buffer = buf; env.gain.setValueAtTime(peak, t); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
-    this.routeFiltered(src, dest, env, t, 'bandpass', freqHz);
-    src.start(t); src.stop(t + dur + 0.02);
+    if (!this.noiseBuffer) {
+      const rate = this.context.sampleRate || 44100, frames = Math.max(128, Math.floor(rate * 2)), buf = this.context.createBuffer(1, frames, rate), ch = buf.getChannelData(0);
+      for (let i = 0; i < frames; i++) ch[i] = Math.random() * 2 - 1;
+      this.noiseBuffer = buf;
+    }
+    const buf = this.noiseBuffer, src = this.context.createBufferSource(), env = this.context.createGain();
+    src.buffer = buf; src.loop = true; env.gain.setValueAtTime(peak, t); env.gain.exponentialRampToValueAtTime(0.0001, t + dur);
+    this.routeFiltered(src, dest, env, t, 'bandpass', freqHz); src.start(t, Math.random() * (buf.duration || 2)); src.stop(t + dur + 0.02);
   }
 
   prepareLevel(sim: Sim) {

@@ -25,7 +25,6 @@ import { ChallengesView } from './challenges-view';
 import { LevelsView } from './levels-view';
 import type { CommunityCourseDetail } from '../community/types';
 import { buildCourseShareUrl } from '../community/types';
-import { getCommunityService } from '../community/api';
 import { resolveShareBaseUrl } from '../community/host-bridge';
 import type { WardrobeView } from './wardrobe-view';
 import {
@@ -454,8 +453,8 @@ export class Pause {
     likeBtn.textContent = `${course.likedByMe ? '♥' : '♡'} ${course.likes}`;
     likeBtn.addEventListener('click', () => {
       likeBtn.disabled = true;
-      void getCommunityService()
-        .toggleLike(course.id)
+      void import('../community/api')
+        .then(({ getCommunityService }) => getCommunityService().toggleLike(course.id))
         .then((res) => {
           course.likedByMe = res.liked;
           course.likes = res.likes;
@@ -582,6 +581,13 @@ export class Pause {
 
   resume(silent = false) {
     this.set('running', silent);
+  }
+
+  /** Silently pauses an active climb when Focus Mode puts the game to sleep. */
+  pauseForFocus(): boolean {
+    if (this.editorActive || this.cutsceneActive || this.state !== 'running') return false;
+    this.set('menu', true);
+    return true;
   }
 
   private syncSummaryActions(sim: Sim, promotions: readonly PromotionEvent[]) {

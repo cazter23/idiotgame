@@ -189,6 +189,8 @@ export class WinterView {
   private beaconMat = new THREE.MeshBasicMaterial({ color: cherry });
   private paddleMat10?: THREE.MeshBasicMaterial;
   private paddleMat2?: THREE.MeshBasicMaterial;
+  private ownedMats: THREE.Material[] = [];
+  private ownedTexs: THREE.Texture[] = [];
   private liftedHat?: { hat: THREE.Object3D; y: number };
   private run?: WinterRun;
   private generation = -1;
@@ -1273,10 +1275,12 @@ export class WinterView {
         }
         const tex = new THREE.CanvasTexture(c);
         tex.colorSpace = THREE.SRGBColorSpace;
+        this.ownedTexs.push(tex);
         return tex;
       };
       this.paddleMat10 = new THREE.MeshBasicMaterial({ map: makeScoreTex('10', '#168dba') });
       this.paddleMat2 = new THREE.MeshBasicMaterial({ map: makeScoreTex('2', '#e63344') });
+      this.ownedMats.push(this.paddleMat10, this.paddleMat2);
     }
     const paddleMat10 = this.paddleMat10;
     const paddleMat2 = this.paddleMat2;
@@ -1654,6 +1658,16 @@ export class WinterView {
     this.root.clear();
     this.moves.length = 0;
     this.scarfRef = undefined;
+    for (const m of this.ownedMats) m.dispose();
+    for (const tex of this.ownedTexs) tex.dispose();
+    this.ownedMats.length = 0;
+    this.ownedTexs.length = 0;
+    this.paddleMat10 = undefined;
+    this.paddleMat2 = undefined;
+    this.beaconMat.dispose();
+    this.drift.mesh.geometry.dispose();
+    (this.drift.mesh.material as THREE.Material).dispose();
+    this.drift.mesh.dispose();
     this.beard.removeFromParent();
     this.collar.removeFromParent();
     this.scene.remove(this.root);

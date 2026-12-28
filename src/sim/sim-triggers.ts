@@ -1,5 +1,4 @@
 import { GARY } from './config';
-import { getTriggerPadTargets } from './custom-level';
 import type { Gary } from './gary';
 import {
   BoulderZone,
@@ -100,6 +99,27 @@ export function activateTriggerTarget(host: TriggerHost, targetId: string, now: 
       spawner.triggerSpawn(now);
     }
   }
+}
+
+/** Return deduplicated trigger-target item IDs in order from `targetIds` then legacy `targetId`. */
+function getTriggerPadTargets(pad: {
+  targetId?: string;
+  targetIds?: readonly string[];
+}): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: unknown): void => {
+    if (typeof raw !== 'string') return;
+    const id = raw.trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  if (Array.isArray(pad.targetIds)) {
+    for (const id of pad.targetIds) add(id);
+  }
+  add(pad.targetId);
+  return out;
 }
 
 export function stepTriggerPads(host: TriggerHost, now: number): void {

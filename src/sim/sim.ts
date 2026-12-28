@@ -281,6 +281,8 @@ export class Sim implements Ctx {
   private afterStepQueue: (() => void)[] = [];
   /** Where each moving body was just before the latest physics step (see poseBetweenTicks). */
   private previousPose = new WeakMap<Matter.Body, { x: number; y: number; angle: number }>();
+  /** Cached active StarlightDomes so tick() avoids scanning all hazards when none exist. */
+  private starlightDomes: StarlightDome[] = [];
 
   /** Random numbers for everything in the sim, from a seed (pass one to get the exact same run every time). */
   readonly random: () => number;
@@ -342,6 +344,9 @@ export class Sim implements Ctx {
     this.applyWorldRuleGravity(this.now, false);
 
     for (const type of HAZARD_TYPES) this.hazards.push(...(type.fromLevel?.(this, this.level) ?? []));
+    for (const h of this.hazards) {
+      if (h instanceof StarlightDome) this.starlightDomes.push(h);
+    }
     for (const type of HAZARD_TYPES) this.spawners.push(...(type.spawnersFromLevel?.(this, this.level) ?? []));
 
     this.powers = new GodPowers(this.world, this, this.terrain, {
@@ -751,6 +756,22 @@ export class Sim implements Ctx {
 
   addHazard(h: Hazard) {
     this.hazards.push(h);
+    if (h instanceof StarlightDome) this.starlightDomes.push(h);
+  }
+
+  private compactHazards() {
+    let removedAny = false;
+    for (let i = 0; i < this.hazards.length; i++) {
+      if (this.hazards[i].removed) {
+        removedAny = true;
+        break;
+      }
+    }
+    if (!removedAny) return;
+    this.hazards = this.hazards.filter((h) => !h.removed);
+    if (this.starlightDomes.length > 0) {
+      this.starlightDomes = this.starlightDomes.filter((d) => !d.removed);
+    }
   }
 
   hazardFor(body: Matter.Body): Hazard | undefined {
@@ -811,7 +832,7 @@ export class Sim implements Ctx {
       this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
     }
     if (this.mode === 'sprint' && !this.won) this.peakZeal = Math.max(this.peakZeal, g.zeal);
-    this.hazards = this.hazards.filter((h) => !h.removed);
+    this.compactHazards();
 
     this.updatePeril(now);
     this.powers.costScale = this.won ? 0 : this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
@@ -866,7 +887,14 @@ export class Sim implements Ctx {
     if (!this.won && g.alive && g.x > this.level.summitX) this.win(now);
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
-    if (!this.directors.some((d) => d.ride)) g.applyDrive(now);
+    let directorRiding = false;
+    for (let i = 0; i < this.directors.length; i++) {
+      if (this.directors[i].ride) {
+        directorRiding = true;
+        break;
+      }
+    }
+    if (!directorRiding) g.applyDrive(now);
     for (const director of this.directors) director.tick();
     if (g.alive && g.grounded(now)) {
       if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
@@ -896,7 +924,7 @@ export class Sim implements Ctx {
     stepChronoInteractions(this.synCtx, now);
     this.applyWorldRuleGravity(now, true);
     // Apply Zero-G Starlight Dome buoyancy counter-force cleanly to Gary & dynamic boulders before Matter steps.
-    const domes = this.hazardsOf(StarlightDome);
+    const domes = this.starlightDomes;
     if (domes.length > 0) {
       const gy = this.engine.gravity.y;
       const gs = this.engine.gravity.scale;
@@ -1112,7 +1140,8 @@ export class Sim implements Ctx {
   }
 
   private rememberPoses() {
-    for (const b of Matter.Composite.allBodies(this.world)) {
+    const bodies = this.world.composites.length === 0 ? this.world.bodies : Matter.Composite.allBodies(this.world);
+    for (const b of bodies) {
       if (b.isStatic) continue;
       const p = this.previousPose.get(b);
       if (p) {
@@ -1128,11 +1157,19 @@ export class Sim implements Ctx {
    * usually refreshes between ticks; drawn only at tick positions, a bear or a boulder stepped along in jerks
    * against the smoothly gliding camera. Bodies that appeared during the step are simply where they are.
    */
-  poseBetweenTicks(body: Matter.Body, alpha: number) {
+  poseBetweenTicks(body: Matter.Body, alpha: number, out?: { x: number; y: number; angle: number }) {
     const p = this.previousPose.get(body);
     const { x, y } = body.position;
-    if (!p || alpha >= 1) return { x, y, angle: body.angle };
-    return { x: p.x + (x - p.x) * alpha, y: p.y + (y - p.y) * alpha, angle: p.angle + (body.angle - p.angle) * alpha };
+    const rx = !p || alpha >= 1 ? x : p.x + (x - p.x) * alpha;
+    const ry = !p || alpha >= 1 ? y : p.y + (y - p.y) * alpha;
+    const rAngle = !p || alpha >= 1 ? body.angle : p.angle + (body.angle - p.angle) * alpha;
+    if (out) {
+      out.x = rx;
+      out.y = ry;
+      out.angle = rAngle;
+      return out;
+    }
+    return { x: rx, y: ry, angle: rAngle };
   }
 
   private impactCause(now: number): [string, DeathKind] {
@@ -1242,6 +1279,14 @@ export class Sim implements Ctx {
     // the boulder often arrives before he's done noticing it), not just once it's nearly got him. That
     // way a clean, early save (spooking the bear, gusting him over the chasm, walling off a boulder)
     // earns a shrine as well as a last-second one.
+    let hazardThreatens = false;
+    let hazardClutch = false;
+    for (let i = 0; i < this.hazards.length; i++) {
+      const h = this.hazards[i];
+      if (!hazardThreatens && h.threatens?.(g)) hazardThreatens = true;
+      if (!hazardClutch && h.clutch?.(g)) hazardClutch = true;
+      if (hazardThreatens && hazardClutch) break;
+    }
     const inPeril =
       g.target !== null ||
       g.engaging ||
@@ -1250,9 +1295,9 @@ export class Sim implements Ctx {
       g.quicksandSink > 0.2 ||
       g.solarHeat > 0.15 ||
       (!g.grounded(now) && !g.inWater && v.y > SHRINES.fallSpeed) ||
-      this.hazards.some((h) => h.threatens?.(g) ?? false);
+      hazardThreatens;
     const inClutch =
-      this.hazards.some((h) => h.clutch?.(g) ?? false) ||
+      hazardClutch ||
       (g.trap !== null && g.trap.progress >= 0.65) ||
       g.drown >= SKILL.clutchDrownLevel ||
       g.quicksandSink >= QUICKSAND.clutchSinkLevel ||
@@ -1373,7 +1418,7 @@ export class Sim implements Ctx {
     this.powers.energy = faithCap < ENERGY.max ? faithCap : ENERGY.max;
     this.faithReserve = faithCap > ENERGY.max ? faithCap - ENERGY.max : 0;
     for (const h of this.hazards) h.reset();
-    this.hazards = this.hazards.filter((h) => !h.removed);
+    this.compactHazards();
     for (const s of this.spawners) s.reset();
     for (const h of this.hazards) {
       if (h.lurePoint().x > this.checkpoint.x - 100) {

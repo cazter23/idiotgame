@@ -19,6 +19,7 @@ export class SharedAudioContext {
   private context?: AudioContext;
   private outputNode?: AudioNode;
   private readonly readyListeners = new Set<(ctx: AudioContext) => void>();
+  private sleepHold = false;
 
   constructor(private readonly createContext: AudioContextFactory = defaultContextFactory) {}
 
@@ -59,6 +60,7 @@ export class SharedAudioContext {
 
   /** Resumes a suspended/interrupted context, swallowing autoplay rejections cleanly. */
   async resume(): Promise<boolean> {
+    if (this.sleepHold) return false;
     const ctx = this.context;
     if (!ctx) return false;
     const state: string = ctx.state;
@@ -72,6 +74,17 @@ export class SharedAudioContext {
       }
     }
     return ctx.state === 'running';
+  }
+
+  /** Holds the AudioContext suspended while Focus Mode is sleeping. */
+  setSleepHold(hold: boolean) {
+    if (this.sleepHold === hold) return;
+    this.sleepHold = hold;
+    if (hold) {
+      this.suspend();
+    } else if (typeof document === 'undefined' || !document.hidden) {
+      void this.resume();
+    }
   }
 
   suspend() {

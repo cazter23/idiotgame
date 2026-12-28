@@ -1,5 +1,6 @@
 import type { FootContact } from './gary-locomotion';
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { chronoSkinById, type ChronoSkinId } from '../sim/citations';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, TetherSkinId } from '../sim/citations';
 import type { Sim, SimEvent } from '../sim/sim';
@@ -9,42 +10,103 @@ import { resolveTheme } from './themes';
 import { onEvents as dispatchFxEvents } from './fx/event-fx';
 import { gustFx, updateBoulderTrailFx, updateTetherCrackleFx } from './fx/power-fx';
 import {
-  acquireBasicMaterial as acquireBasicMaterialFromPool,
-  acquirePuffMaterial as acquirePuffMaterialFromPool,
+  basicInstancedMat,
+  batchForGeo,
   BREATH_POOL,
   breathGeo,
   breathMat,
+  CHIP_POOL,
   chipGeo,
+  copyPuffSlot,
+  copyStreakSlot,
+  createInstancedGeo,
+  createPuffSlot,
+  createStreakSlot,
+  IMPACT_POOL,
   impactGeo,
+  PUFF_POOL,
   puffGeo,
+  puffInstancedMat,
+  RAY_POOL,
   rayGeo,
-  releaseBasicMaterial as releaseBasicMaterialToPool,
-  releasePuffMaterial as releasePuffMaterialToPool,
+  STREAK_POOL,
   streakGeo,
-  trimMaterialPools as trimMaterialPoolsFromPool,
   type BurstKind,
   type FireworkWave,
   type FxHost,
-  type Puff,
+  type PuffSlot,
+  type SpawnStreakOptions,
   type Splat,
   type StonePalette,
-  type Streak,
+  type StreakBatch,
+  type StreakSlot,
 } from './fx/pools';
 import { isCartoonSplatsEnabled, isReducedMotionEnabled, isScreenShakeEnabled } from './fx/settings';
 
-export { setScreenShake, isScreenShakeEnabled, setCartoonSplats, setReducedMotion } from './fx/settings';
+export { setScreenShake, isScreenShakeEnabled, setCartoonSplats, setReducedMotion, setReduceFlashes, isReduceFlashesEnabled } from './fx/settings';
 
 const _fxPos = new THREE.Vector3();
 const _fxScale = new THREE.Vector3();
 const _fxQuat = new THREE.Quaternion();
+const _fxEuler = new THREE.Euler();
 const _fxMat = new THREE.Matrix4();
+const _fxColor = new THREE.Color();
+
+interface StreakPool {
+  readonly kind: StreakBatch;
+  readonly mesh: THREE.InstancedMesh;
+  readonly geo: THREE.BufferGeometry;
+  readonly opacities: Float32Array;
+  readonly opacityAttr: THREE.InstancedBufferAttribute;
+  readonly slots: StreakSlot[];
+  readonly capacity: number;
+  count: number;
+}
+
+function initInstancedMesh(
+  name: string,
+  geo: THREE.BufferGeometry,
+  mat: THREE.Material,
+  capacity: number,
+): THREE.InstancedMesh {
+  const mesh = new THREE.InstancedMesh(geo, mat, capacity);
+  mesh.name = name;
+  mesh.count = 0;
+  mesh.frustumCulled = false;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  // Pre-prime instanceColor so USE_INSTANCING_COLOR compiles once upfront, never mid-climb.
+  _fxColor.setHex(0xffffff);
+  mesh.setColorAt(0, _fxColor);
+  if (mesh.instanceColor) {
+    mesh.instanceColor.setUsage(THREE.DynamicDrawUsage);
+    mesh.instanceColor.needsUpdate = true;
+  }
+  return mesh;
+}
+
+function createStreakPool(
+  kind: StreakBatch,
+  name: string,
+  sourceGeo: THREE.BufferGeometry,
+  capacity: number,
+): StreakPool {
+  const { geo, opacities, opacityAttr } = createInstancedGeo(sourceGeo, capacity);
+  const mesh = initInstancedMesh(name, geo, basicInstancedMat, capacity);
+  const slots = Array.from({ length: capacity }, createStreakSlot);
+  return { kind, mesh, geo, opacities, opacityAttr, slots, capacity, count: 0 };
+}
 
 /** Short-lived cartoon effects: dust, gust streaks, splats, bubbles, camera shake. */
 export class Fx {
   private group = new THREE.Group();
-  private puffs: Puff[] = [];
-  private streaks: Streak[] = [];
-  /** Each splat with its droplets: its own shapes, so they're freed when it goes. */
+  private puffMesh: THREE.InstancedMesh;
+  private puffOpacities: Float32Array;
+  private puffOpacityAttr: THREE.InstancedBufferAttribute;
+  private puffSlots: PuffSlot[];
+  private puffCount = 0;
+  private streakPools: Record<StreakBatch, StreakPool>;
+  /** Each splat is one merged mesh (blob + droplets), owning its geometry so clear() frees it. */
   private splats: Splat[] = [];
   /** Small splats from ragdoll bounces this death. Capped: a little splat, not a lot. */
   private thudSplats = 0;
@@ -69,8 +131,6 @@ export class Fx {
   private prevGaryY = 0;
   private garySpeed = 0;
   private shakeAmount = 0;
-  private puffMatPool: THREE.MeshToonMaterial[] = [];
-  private basicMatPool: THREE.MeshBasicMaterial[] = [];
   private quality: 'low' | 'medium' | 'high' = 'high';
   private powerFxId: PowerFxId = 'classic';
   private earthSkinId: EarthSkinId = 'classic';
@@ -105,6 +165,7 @@ export class Fx {
   constructor(scene: THREE.Scene) {
     scene.add(this.group);
     this.group.name = 'fx';
+
     this.breathMesh = new THREE.InstancedMesh(breathGeo, breathMat, BREATH_POOL);
     this.breathMesh.name = 'breathPuffs';
     this.breathMesh.count = 0;
@@ -112,13 +173,27 @@ export class Fx {
     this.breathMesh.castShadow = false;
     this.breathMesh.receiveShadow = false;
     this.group.add(this.breathMesh);
+
+    const puffInst = createInstancedGeo(puffGeo, PUFF_POOL);
+    this.puffOpacities = puffInst.opacities;
+    this.puffOpacityAttr = puffInst.opacityAttr;
+    this.puffMesh = initInstancedMesh('puffParticles', puffInst.geo, puffInstancedMat, PUFF_POOL);
+    this.puffSlots = Array.from({ length: PUFF_POOL }, createPuffSlot);
+    this.group.add(this.puffMesh);
+
+    this.streakPools = {
+      chip: createStreakPool('chip', 'chipParticles', chipGeo, CHIP_POOL),
+      streak: createStreakPool('streak', 'streakParticles', streakGeo, STREAK_POOL),
+      impact: createStreakPool('impact', 'impactParticles', impactGeo, IMPACT_POOL),
+      ray: createStreakPool('ray', 'rayParticles', rayGeo, RAY_POOL),
+    };
+    this.group.add(this.streakPools.chip.mesh);
+    this.group.add(this.streakPools.streak.mesh);
+    this.group.add(this.streakPools.impact.mesh);
+    this.group.add(this.streakPools.ray.mesh);
+
     const self = this;
     this.host = {
-      get group() { return self.group; },
-      get puffs() { return self.puffs; },
-      get streaks() { return self.streaks; },
-      get puffMatPool() { return self.puffMatPool; },
-      get basicMatPool() { return self.basicMatPool; },
       get quality() { return self.quality; },
       get powerFxId() { return self.powerFxId; },
       get earthSkinId() { return self.earthSkinId; },
@@ -144,6 +219,7 @@ export class Fx {
       splat: (x, y, slope, size) => self.splat(x, y, slope, size),
       spark: (x, y, geo, color, vx, vy, gravity, life, rot, scaleX, scaleY, z) =>
         self.spark(x, y, geo, color, vx, vy, gravity, life, rot, scaleX, scaleY, z),
+      spawnStreak: (batch, opts) => self.spawnStreak(batch, opts),
       goldenRise: (x, y, count, speed) => self.goldenRise(x, y, count, speed),
       featherBurst: (x, y) => self.featherBurst(x, y),
       burst: (x, y, kind, stonePalette) => self.burst(x, y, kind, stonePalette),
@@ -187,25 +263,104 @@ export class Fx {
     this.tetherSkinId = id;
   }
 
-  private acquirePuffMaterial(color: number) {
-    return acquirePuffMaterialFromPool(this.puffMatPool, color);
+  private writePuffInstance(i: number, p: PuffSlot, opacity: number, scale: number) {
+    _fxPos.set(p.x, p.y, p.z);
+    _fxQuat.identity();
+    _fxScale.setScalar(scale);
+    _fxMat.compose(_fxPos, _fxQuat, _fxScale);
+    this.puffMesh.setMatrixAt(i, _fxMat);
+    _fxColor.setHex(p.color);
+    this.puffMesh.setColorAt(i, _fxColor);
+    this.puffOpacities[i] = opacity;
   }
 
-  private releasePuffMaterial(mat: THREE.Material) {
-    releasePuffMaterialToPool(this.puffMatPool, mat);
+  private markPuffDirty() {
+    this.puffMesh.count = this.puffCount;
+    this.puffMesh.instanceMatrix.needsUpdate = true;
+    if (this.puffMesh.instanceColor) this.puffMesh.instanceColor.needsUpdate = true;
+    this.puffOpacityAttr.needsUpdate = true;
   }
 
-  private acquireBasicMaterial(color: number, opacity: number) {
-    return acquireBasicMaterialFromPool(this.basicMatPool, color, opacity);
+  private spawnPuff(
+    x: number,
+    y: number,
+    z: number,
+    vx: number,
+    vy: number,
+    vz: number,
+    color: number,
+    max: number,
+    grow: number,
+    baseScale = 1,
+    hasCeil = false,
+    ceilY = 0,
+  ) {
+    const idx = this.puffCount < PUFF_POOL ? this.puffCount++ : Math.floor(Math.random() * PUFF_POOL);
+    const p = this.puffSlots[idx];
+    p.x = x;
+    p.y = y;
+    p.z = z;
+    p.vx = vx;
+    p.vy = vy;
+    p.vz = vz;
+    p.life = 0;
+    p.max = max;
+    p.grow = grow;
+    p.baseScale = baseScale;
+    p.hasCeil = hasCeil;
+    p.ceilY = ceilY;
+    p.color = color;
+    this.writePuffInstance(idx, p, hasCeil ? 0.58 : 0.9, baseScale);
+    this.markPuffDirty();
   }
 
-  private releaseBasicMaterial(mat: THREE.Material) {
-    releaseBasicMaterialToPool(this.basicMatPool, mat);
+  private writeStreakInstance(pool: StreakPool, i: number, s: StreakSlot, opacity: number) {
+    _fxPos.set(s.x, s.y, s.z);
+    if (s.rx !== 0 || s.ry !== 0) {
+      _fxEuler.set(s.rx, s.ry, s.rz, 'XYZ');
+      _fxQuat.setFromEuler(_fxEuler);
+    } else {
+      _fxQuat.setFromAxisAngle(_zAxis, s.rz);
+    }
+    _fxScale.set(s.sx, s.sy, s.sz);
+    _fxMat.compose(_fxPos, _fxQuat, _fxScale);
+    pool.mesh.setMatrixAt(i, _fxMat);
+    _fxColor.setHex(s.color);
+    pool.mesh.setColorAt(i, _fxColor);
+    pool.opacities[i] = opacity;
   }
 
-  /** Trim pooled materials back to the cap, disposing overflow (used by clear()). */
-  private trimMaterialPools() {
-    trimMaterialPoolsFromPool(this.puffMatPool, this.basicMatPool);
+  private markStreakDirty(pool: StreakPool) {
+    pool.mesh.count = pool.count;
+    pool.mesh.instanceMatrix.needsUpdate = true;
+    if (pool.mesh.instanceColor) pool.mesh.instanceColor.needsUpdate = true;
+    pool.opacityAttr.needsUpdate = true;
+  }
+
+  private spawnStreak(batch: StreakBatch, opts: SpawnStreakOptions) {
+    const pool = this.streakPools[batch];
+    const idx = pool.count < pool.capacity ? pool.count++ : Math.floor(Math.random() * pool.capacity);
+    const s = pool.slots[idx];
+    s.x = opts.x;
+    s.y = opts.y;
+    s.z = opts.z ?? 0.8;
+    s.vx = opts.vx ?? 0;
+    s.vy = opts.vy ?? 0;
+    s.vz = opts.vz ?? 0;
+    s.rx = opts.rx ?? 0;
+    s.ry = opts.ry ?? 0;
+    s.rz = opts.rz ?? 0;
+    s.sx = opts.sx ?? 1;
+    s.sy = opts.sy ?? 1;
+    s.sz = opts.sz ?? 1;
+    s.life = 0;
+    s.maxLife = opts.maxLife ?? 0.45;
+    s.gravity = opts.gravity ?? 0;
+    s.baseOpacity = opts.opacity ?? (batch === 'ray' ? 0.48 : 0.85);
+    s.windRibbon = opts.windRibbon ?? false;
+    s.color = opts.color;
+    this.writeStreakInstance(pool, idx, s, s.windRibbon ? 0 : s.baseOpacity);
+    this.markStreakDirty(pool);
   }
 
   clear() {
@@ -230,61 +385,76 @@ export class Fx {
     this.hazardBreath.clear();
     for (const s of this.breathSlots) s.active = false;
     this.breathMesh.count = 0;
-    this.group.clear();
-    this.group.add(this.breathMesh);
-    // Splats' shapes are their own: free them, or every restart leaves them on the GPU.
-    for (const splat of this.splats) for (const m of splat) m.geometry.dispose();
-    // Particle materials are pooled and reused across restarts.
-    for (const p of this.puffs) this.releasePuffMaterial(p.mesh.material as THREE.Material);
-    for (const s of this.streaks) this.releaseBasicMaterial(s.mesh.material as THREE.Material);
-    this.trimMaterialPools();
-    this.puffs = [];
-    this.streaks = [];
+    this.puffCount = 0;
+    this.puffMesh.count = 0;
+    for (const pool of Object.values(this.streakPools)) {
+      pool.count = 0;
+      pool.mesh.count = 0;
+    }
+    // Splats' merged shapes are their own: free them, or every restart leaves them on the GPU.
+    for (const splat of this.splats) {
+      this.group.remove(splat);
+      splat.geometry.dispose();
+    }
     this.splats = [];
+  }
+
+  /** Free Fx-owned instanced geometries/buffers and remove the FX group from the scene. */
+  dispose() {
+    this.clear();
+    this.breathMesh.dispose();
+    this.puffMesh.geometry.dispose();
+    this.puffMesh.dispose();
+    for (const pool of Object.values(this.streakPools)) {
+      pool.geo.dispose();
+      pool.mesh.dispose();
+    }
+    this.group.removeFromParent();
   }
 
   puff(x: number, y: number, z: number, n: number, color = 0xd9c8aa, speed = 2) {
     for (let i = 0; i < n; i++) {
-      const mat = this.acquirePuffMaterial(color);
-      const mesh = new THREE.Mesh(puffGeo, mat);
-      mesh.position.set(x + (Math.random() - 0.5) * 0.6, y + Math.random() * 0.2, z + (Math.random() - 0.5) * 1.2);
       const a = Math.random() * Math.PI;
-      this.puffs.push({
-        mesh,
-        vel: new THREE.Vector3(Math.cos(a) * speed, Math.sin(a) * speed * 0.6 + 0.5, (Math.random() - 0.5) * speed),
-        life: 0,
-        max: 0.5 + Math.random() * 0.4,
-        grow: 1.5 + Math.random(),
-      });
-      this.group.add(mesh);
+      this.spawnPuff(
+        x + (Math.random() - 0.5) * 0.6,
+        y + Math.random() * 0.2,
+        z + (Math.random() - 0.5) * 1.2,
+        Math.cos(a) * speed,
+        Math.sin(a) * speed * 0.6 + 0.5,
+        (Math.random() - 0.5) * speed,
+        color,
+        0.5 + Math.random() * 0.4,
+        1.5 + Math.random(),
+        1,
+      );
     }
   }
 
   private bubble(x: number, y: number, ceilY: number, n: number) {
     for (let i = 0; i < n; i++) {
-      const mat = this.acquirePuffMaterial(0xdcf6ff);
-      const mesh = new THREE.Mesh(puffGeo, mat);
-      mesh.position.set(x + (Math.random() - 0.5) * 0.45, Math.min(y, ceilY - 0.08), 0.35 + (Math.random() - 0.5) * 0.35);
       const bs = 0.26 + Math.random() * 0.18;
-      mesh.scale.setScalar(bs);
-      this.puffs.push({
-        mesh,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 0.35, 1.1 + Math.random() * 0.55, 0),
-        life: 0,
-        max: 0.48 + Math.random() * 0.25,
-        grow: 0.45,
-        baseScale: bs,
+      this.spawnPuff(
+        x + (Math.random() - 0.5) * 0.45,
+        Math.min(y, ceilY - 0.08),
+        0.35 + (Math.random() - 0.5) * 0.35,
+        (Math.random() - 0.5) * 0.35,
+        1.1 + Math.random() * 0.55,
+        0,
+        0xdcf6ff,
+        0.48 + Math.random() * 0.25,
+        0.45,
+        bs,
+        true,
         ceilY,
-      });
-      this.group.add(mesh);
+      );
     }
   }
 
   setSplatsVisible(visible: boolean) {
-    for (const splat of this.splats) for (const m of splat) m.visible = visible;
+    for (const splat of this.splats) splat.visible = visible;
   }
 
-  /** A cartoon splat decal: a flat blobby stain, mostly comedic, a little red. */
+  /** A cartoon splat decal: blob + droplets merged into 1 draw call, mostly comedic, a little red. */
   splat(x: number, y: number, slope: number, size: 'big' | 'medium' | 'small') {
     if (!isCartoonSplatsEnabled()) return;
     const s = new THREE.Shape();
@@ -296,31 +466,53 @@ export class Fx {
       if (i === 0) s.moveTo(Math.cos(a) * r, Math.sin(a) * r);
       else s.lineTo(Math.cos(a) * r, Math.sin(a) * r);
     }
-    const mesh = new THREE.Mesh(new THREE.ShapeGeometry(s), toon(0xc8283c));
-    // Lie flat, then tilt to match the slope.
-    mesh.rotation.order = 'ZYX';
-    mesh.rotation.set(-Math.PI / 2, 0, slope);
-    mesh.position.set(x, y + 0.03, 0);
-    mesh.scale.set(1, 0.6, 1);
-    this.group.add(mesh);
-    const splat: THREE.Mesh[] = [mesh];
-    this.splats.push(splat);
-    // Droplets.
-    for (let i = 0; i < (size === 'small' ? 2 : 4); i++) {
-      const d = new THREE.Mesh(new THREE.CircleGeometry(0.08 + Math.random() * 0.08, 8), toon(0xc8283c));
-      d.rotation.order = 'ZYX';
-      d.rotation.set(-Math.PI / 2, 0, slope);
-      const ox = (Math.random() - 0.5) * (size === 'small' ? 1.2 : 2.4);
-      d.position.set(x + ox, y + Math.tan(slope) * ox + 0.03, (Math.random() - 0.5) * 1.2);
-      this.group.add(d);
-      splat.push(d);
+
+    _fxEuler.set(-Math.PI / 2, 0, slope, 'ZYX');
+    _fxQuat.setFromEuler(_fxEuler);
+
+    const tempGeos: THREE.BufferGeometry[] = [];
+    let merged: THREE.BufferGeometry | null = null;
+    try {
+      const rawBlob = new THREE.ShapeGeometry(s);
+      const blobGeo = rawBlob.index ? rawBlob.toNonIndexed() : rawBlob;
+      if (blobGeo !== rawBlob) rawBlob.dispose();
+      _fxPos.set(0, 0, 0);
+      _fxScale.set(1, 0.6, 1);
+      _fxMat.compose(_fxPos, _fxQuat, _fxScale);
+      blobGeo.applyMatrix4(_fxMat);
+      tempGeos.push(blobGeo);
+
+      // Droplets transformed into the same local frame as the blob.
+      const dropCount = size === 'small' ? 2 : 4;
+      const slopeTan = Math.tan(slope);
+      _fxScale.set(1, 1, 1);
+      for (let i = 0; i < dropCount; i++) {
+        const raw = new THREE.CircleGeometry(0.08 + Math.random() * 0.08, 8);
+        const dropGeo = raw.index ? raw.toNonIndexed() : raw;
+        if (dropGeo !== raw) raw.dispose();
+        const ox = (Math.random() - 0.5) * (size === 'small' ? 1.2 : 2.4);
+        _fxPos.set(ox, slopeTan * ox, (Math.random() - 0.5) * 1.2);
+        _fxMat.compose(_fxPos, _fxQuat, _fxScale);
+        dropGeo.applyMatrix4(_fxMat);
+        tempGeos.push(dropGeo);
+      }
+
+      merged = mergeGeometries(tempGeos, false);
+    } finally {
+      for (const g of tempGeos) g.dispose();
+    }
+
+    if (merged) {
+      const mesh = new THREE.Mesh(merged, toon(0xc8283c));
+      mesh.position.set(x, y + 0.03, 0);
+      this.group.add(mesh);
+      this.splats.push(mesh);
     }
     this.puff(x, y, 0, size === 'small' ? 3 : 6, 0xd94a5a, size === 'small' ? 2 : 3);
     if (this.splats.length > 40) {
-      for (const m of this.splats.shift()!) {
-        this.group.remove(m);
-        m.geometry.dispose();
-      }
+      const old = this.splats.shift()!;
+      this.group.remove(old);
+      old.geometry.dispose();
     }
   }
 
@@ -332,15 +524,18 @@ export class Fx {
   private goldenRise(x: number, y: number, count: number, speed = 2.6) {
     const n = isReducedMotionEnabled() ? Math.max(1, Math.ceil(count / 2)) : count;
     for (let i = 0; i < n; i++) {
-      const mat = this.acquireBasicMaterial(i % 2 ? 0xffe36a : 0xfff6c2, 0.95);
-      const mesh = new THREE.Mesh(chipGeo, mat);
-      mesh.position.set(x + (Math.random() - 0.5) * 0.75, y + (Math.random() - 0.5) * 0.25, 0.75);
-      mesh.scale.setScalar(0.38 + Math.random() * 0.35);
-      this.group.add(mesh);
-      this.streaks.push({
-        mesh,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 1.1, speed * (0.7 + Math.random() * 0.5), 0),
-        life: 0,
+      const s = 0.38 + Math.random() * 0.35;
+      this.spawnStreak('chip', {
+        x: x + (Math.random() - 0.5) * 0.75,
+        y: y + (Math.random() - 0.5) * 0.25,
+        z: 0.75,
+        vx: (Math.random() - 0.5) * 1.1,
+        vy: speed * (0.7 + Math.random() * 0.5),
+        sx: s,
+        sy: s,
+        sz: s,
+        color: i % 2 ? 0xffe36a : 0xfff6c2,
+        opacity: 0.95,
         maxLife: 0.45 + Math.random() * 0.25,
       });
     }
@@ -348,11 +543,15 @@ export class Fx {
 
   private featherBurst(x: number, y: number) {
     this.puff(x, y, 0.4, isReducedMotionEnabled() ? 4 : 7, 0xffe59a, 1.5);
-    const ringMat = this.acquireBasicMaterial(0xfff0a8, 0.9);
-    const ring = new THREE.Mesh(impactGeo, ringMat);
-    ring.position.set(x, y, 0.85);
-    this.group.add(ring);
-    this.streaks.push({ mesh: ring, vel: new THREE.Vector3(0, -0.25, 0), life: 0, maxLife: 0.4 });
+    this.spawnStreak('impact', {
+      x,
+      y,
+      z: 0.85,
+      vy: -0.25,
+      color: 0xfff0a8,
+      opacity: 0.9,
+      maxLife: 0.4,
+    });
     this.goldenRise(x, y - 0.1, 5, 2.2);
   }
 
@@ -375,21 +574,44 @@ export class Fx {
         : i % 2
           ? 0xffe356
           : 0xffffdf;
-      const mat = this.acquireBasicMaterial(color, 1);
-      const mesh = new THREE.Mesh(i ? chipGeo : stone ? impactGeo : rayGeo, mat);
-      const vel = new THREE.Vector3();
-      mesh.position.set(x,y,.8);
+      const batch: StreakBatch = i ? 'chip' : stone ? 'impact' : 'ray';
+      let px = x;
+      let pz = 0.8;
+      let vx = 0;
+      let vy = 0;
+      let rz = 0;
+      let sx = 1;
+      let sy = 1;
+      let sz = 1;
       if (i) {
-        mesh.position.x += (Math.random()-.5) * 1.8;
-        mesh.rotation.z = i * 1.8;
-        vel.set((Math.random()-.5) * (stone ? 10 : 3), 3+Math.random()*5, 0);
-        if (!stone) mesh.scale.set(.4,1.2,.4);
+        px += (Math.random() - 0.5) * 1.8;
+        rz = i * 1.8;
+        vx = (Math.random() - 0.5) * (stone ? 10 : 3);
+        vy = 3 + Math.random() * 5;
+        if (!stone) {
+          sx = 0.4;
+          sy = 1.2;
+          sz = 0.4;
+        }
       } else if (!stone) {
-        mesh.position.z = -.6;
-        mesh.scale.x = 2.3;
+        pz = -0.6;
+        sx = 2.3;
       }
-      this.group.add(mesh);
-      this.streaks.push({mesh, vel, life: 0, gravity: stone ? 28 : 0});
+      this.spawnStreak(batch, {
+        x: px,
+        y,
+        z: pz,
+        vx,
+        vy,
+        rz,
+        sx,
+        sy,
+        sz,
+        color,
+        opacity: 1,
+        maxLife: 0.45,
+        gravity: stone ? 28 : 0,
+      });
     }
   }
 
@@ -415,13 +637,26 @@ export class Fx {
     scaleY = 1,
     z = 0.8,
   ) {
-    const mat = this.acquireBasicMaterial(color, geo === rayGeo ? 0.48 : 0.85);
-    const mesh = new THREE.Mesh(geo, mat);
-    mesh.position.set(x, y, z);
-    mesh.rotation.z = rot;
-    if (scaleX !== 1 || scaleY !== 1) mesh.scale.set(scaleX, scaleY, 1);
-    this.group.add(mesh);
-    this.streaks.push({ mesh, vel: new THREE.Vector3(vx, vy, 0), life: 0, gravity, maxLife: life });
+    if (geo === puffGeo) {
+      this.spawnPuff(x, y, z, vx, vy, 0, color, life, 0.9, scaleX);
+      return;
+    }
+    const batch = batchForGeo(geo);
+    this.spawnStreak(batch, {
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      rz: rot,
+      sx: scaleX,
+      sy: scaleY,
+      sz: 1,
+      color,
+      opacity: batch === 'ray' ? 0.48 : 0.85,
+      maxLife: life,
+      gravity,
+    });
   }
 
   onEvents(events: SimEvent[], sim: Sim) {
@@ -433,20 +668,21 @@ export class Fx {
     const count = isReducedMotionEnabled() ? Math.max(1, Math.ceil(fullCount / 2)) : fullCount;
     for (let i = 0; i < count; i++) {
       const col = palette[i % palette.length];
-      this.spark(
-        x + (Math.random() - 0.5) * 0.9,
-        y + (Math.random() - 0.5) * 0.4,
-        chipGeo,
-        col,
-        (Math.random() - 0.5) * spreadX,
-        2.4 + Math.random() * 4.5,
-        9,
-        0.55 + Math.random() * 0.35,
-        Math.random() * Math.PI,
-        0.56,
-        0.56,
-        0.86,
-      );
+      this.spawnStreak('chip', {
+        x: x + (Math.random() - 0.5) * 0.9,
+        y: y + (Math.random() - 0.5) * 0.4,
+        z: 0.86,
+        vx: (Math.random() - 0.5) * spreadX,
+        vy: 2.4 + Math.random() * 4.5,
+        rz: Math.random() * Math.PI,
+        sx: 0.56,
+        sy: 0.56,
+        sz: 1,
+        color: col,
+        opacity: 0.85,
+        maxLife: 0.55 + Math.random() * 0.35,
+        gravity: 9,
+      });
     }
   }
 
@@ -463,16 +699,21 @@ export class Fx {
     const colors = profile.ambient.foliageBurstColors;
     const n = isReducedMotionEnabled() ? 4 : 9;
     for (let i = 0; i < n; i++) {
-      const mat = this.acquireBasicMaterial(colors[i % colors.length], 0.9);
-      const mesh = new THREE.Mesh(chipGeo, mat);
-      mesh.position.set(x + (Math.random() - 0.5) * 1.4, ground + 0.25 + Math.random() * 0.5, 0.25 + (Math.random() - 0.5) * 0.8);
-      mesh.scale.set(0.55, 0.32, 0.55);
-      mesh.rotation.set(Math.random() * 3, Math.random() * 3, Math.random() * 3);
-      this.group.add(mesh);
-      this.streaks.push({
-        mesh,
-        vel: new THREE.Vector3((Math.random() - 0.5) * 3.2, 1.4 + Math.random() * 2.2, (Math.random() - 0.5) * 1.2),
-        life: 0,
+      this.spawnStreak('chip', {
+        x: x + (Math.random() - 0.5) * 1.4,
+        y: ground + 0.25 + Math.random() * 0.5,
+        z: 0.25 + (Math.random() - 0.5) * 0.8,
+        vx: (Math.random() - 0.5) * 3.2,
+        vy: 1.4 + Math.random() * 2.2,
+        vz: (Math.random() - 0.5) * 1.2,
+        rx: Math.random() * 3,
+        ry: Math.random() * 3,
+        rz: Math.random() * 3,
+        sx: 0.55,
+        sy: 0.32,
+        sz: 0.55,
+        color: colors[i % colors.length],
+        opacity: 0.9,
         maxLife: 0.65 + Math.random() * 0.35,
         gravity: 7.5,
       });
@@ -545,6 +786,7 @@ export class Fx {
     }
 
     let write = 0;
+    _fxQuat.identity();
     for (let i = 0; i < BREATH_POOL; i++) {
       const s = this.breathSlots[i];
       if (!s.active) continue;
@@ -565,6 +807,41 @@ export class Fx {
     }
     this.breathMesh.count = write;
     if (write > 0) this.breathMesh.instanceMatrix.needsUpdate = true;
+  }
+
+  private updateStreakPool(pool: StreakPool, dt: number) {
+    if (pool.count === 0) return;
+    let i = 0;
+    const isChip = pool.kind === 'chip';
+    const isImpact = pool.kind === 'impact';
+    const isRay = pool.kind === 'ray';
+    while (i < pool.count) {
+      const s = pool.slots[i];
+      s.life += dt;
+      if (s.life > s.maxLife) {
+        const last = --pool.count;
+        if (i < last) copyStreakSlot(s, pool.slots[last]);
+        continue;
+      }
+      if (isChip) {
+        s.rz += dt * 9;
+        s.vy -= dt * s.gravity;
+      } else if (isImpact) {
+        const size = 0.5 + s.life * 6;
+        s.sx = size;
+        s.sy = size * 0.28;
+        s.sz = 1;
+      }
+      s.x += s.vx * dt;
+      s.y += s.vy * dt;
+      s.z += s.vz * dt;
+      const opacity = s.windRibbon
+        ? s.baseOpacity * Math.sin(Math.min(1, s.life / s.maxLife) * Math.PI)
+        : (isRay ? 0.48 : 0.85) * (1 - s.life / s.maxLife);
+      this.writeStreakInstance(pool, i, s, opacity);
+      i++;
+    }
+    this.markStreakDirty(pool);
   }
 
   update(dt: number, sim: Sim, contact?: FootContact) {
@@ -593,34 +870,33 @@ export class Fx {
         const p = rd.pelvis;
         const px = toX(p.x);
         const py = toY(p.y);
-        const mat = this.acquirePuffMaterial(0x3d363b);
-        const mesh = new THREE.Mesh(puffGeo, mat);
-        mesh.position.set(px + (Math.random() - 0.5) * 0.35, py + 0.15, 0.35);
-        mesh.scale.setScalar(0.65);
-        this.puffs.push({
-          mesh,
-          vel: new THREE.Vector3((Math.random() - 0.5) * 0.5, 1.35 + Math.random() * 0.6, 0),
-          life: 0,
-          max: 0.72 + Math.random() * 0.28,
-          grow: 1.5,
-          baseScale: 0.65,
-        });
-        this.group.add(mesh);
+        this.spawnPuff(
+          px + (Math.random() - 0.5) * 0.35,
+          py + 0.15,
+          0.35,
+          (Math.random() - 0.5) * 0.5,
+          1.35 + Math.random() * 0.6,
+          0,
+          0x3d363b,
+          0.72 + Math.random() * 0.28,
+          1.5,
+          0.65,
+        );
         if (rd.kind === 'toasted' && !isReducedMotionEnabled() && Math.random() < 0.55) {
-          this.spark(
-            px + (Math.random() - 0.5) * 0.3,
-            py + 0.12,
-            chipGeo,
-            0xff9d3b,
-            (Math.random() - 0.5) * 2.2,
-            1.6 + Math.random() * 1.8,
-            6,
-            0.34,
-            0,
-            0.35,
-            0.35,
-            0.45,
-          );
+          this.spawnStreak('chip', {
+            x: px + (Math.random() - 0.5) * 0.3,
+            y: py + 0.12,
+            z: 0.45,
+            vx: (Math.random() - 0.5) * 2.2,
+            vy: 1.6 + Math.random() * 1.8,
+            sx: 0.35,
+            sy: 0.35,
+            sz: 1,
+            color: 0xff9d3b,
+            opacity: 0.85,
+            maxLife: 0.34,
+            gravity: 6,
+          });
         }
       }
     } else {
@@ -637,19 +913,18 @@ export class Fx {
       this.singeSmokeT += dt;
       if (this.singeSmokeT >= 0.22) {
         this.singeSmokeT = 0;
-        const mat = this.acquirePuffMaterial(0xcfc2a4);
-        const mesh = new THREE.Mesh(puffGeo, mat);
-        mesh.position.set(toX(sim.gary.x) + (Math.random() - 0.5) * 0.22, toY(sim.gary.y) + 1.25, 0.4);
-        mesh.scale.setScalar(0.42);
-        this.puffs.push({
-          mesh,
-          vel: new THREE.Vector3((Math.random() - 0.5) * 0.35, 0.85 + Math.random() * 0.4, 0),
-          life: 0,
-          max: 0.62 + Math.random() * 0.22,
-          grow: 1.65,
-          baseScale: 0.42,
-        });
-        this.group.add(mesh);
+        this.spawnPuff(
+          toX(sim.gary.x) + (Math.random() - 0.5) * 0.22,
+          toY(sim.gary.y) + 1.25,
+          0.4,
+          (Math.random() - 0.5) * 0.35,
+          0.85 + Math.random() * 0.4,
+          0,
+          0xcfc2a4,
+          0.62 + Math.random() * 0.22,
+          1.65,
+          0.42,
+        );
       }
     } else {
       this.singeSmokeT = 0;
@@ -660,7 +935,16 @@ export class Fx {
       fw.delay -= dt;
       if (fw.delay <= 0) {
         this.fireworkQueue.splice(i, 1);
-        this.spark(fw.x, fw.y, impactGeo, fw.palette[0] ?? 0xffe46b, 0, 0, 0, 0.46, 0, 1.8, 1.8, 0.76);
+        this.spawnStreak('impact', {
+          x: fw.x,
+          y: fw.y,
+          z: 0.76,
+          sx: 1.8,
+          sy: 1.8,
+          color: fw.palette[0] ?? 0xffe46b,
+          opacity: 0.85,
+          maxLife: 0.46,
+        });
         this.fireworkBurst(fw.x, fw.y, fw.palette, fw.count, 8.2);
         this.puff(fw.x, fw.y, 0.3, 4, fw.palette[0] ?? 0xffe46b, 2.0);
       }
@@ -672,20 +956,21 @@ export class Fx {
         this.flagSparklerT = 0;
         const { x, y } = this.flagSparklerPos;
         for (let i = 0; i < 2; i++) {
-          this.spark(
-            x + (Math.random() - 0.5) * 0.25,
-            y + (Math.random() - 0.5) * 0.2,
-            chipGeo,
-            i === 0 ? 0xffe46b : 0xffffff,
-            (Math.random() - 0.5) * 4.2,
-            1.2 + Math.random() * 2.6,
-            10,
-            0.35,
-            Math.random() * Math.PI,
-            0.38,
-            0.38,
-            0.68,
-          );
+          this.spawnStreak('chip', {
+            x: x + (Math.random() - 0.5) * 0.25,
+            y: y + (Math.random() - 0.5) * 0.2,
+            z: 0.68,
+            vx: (Math.random() - 0.5) * 4.2,
+            vy: 1.2 + Math.random() * 2.6,
+            rz: Math.random() * Math.PI,
+            sx: 0.38,
+            sy: 0.38,
+            sz: 1,
+            color: i === 0 ? 0xffe46b : 0xffffff,
+            opacity: 0.85,
+            maxLife: 0.35,
+            gravity: 10,
+          });
         }
       }
     } else {
@@ -699,33 +984,31 @@ export class Fx {
       const gap = w.phase === 'blow' ? 0.085 : 0.22;
       if (this.windRibbonT >= gap) {
         this.windRibbonT = 0;
+        const sp = this.streakPools.streak;
         let activeRibbons = 0;
-        for (const s of this.streaks) if (s.windRibbon) activeRibbons++;
+        for (let i = 0; i < sp.count; i++) if (sp.slots[i].windRibbon) activeRibbons++;
         if (activeRibbons < 18) {
           const baseOpacity = w.phase === 'blow' ? 0.24 + 0.28 * w.strength : 0.18 + 0.2 * w.strength;
           const tint = w.dir > 0 ? 0xffe9a8 : resolveTheme(sim.level.visualTheme, sim.level.themeOverrides).ambient.windStreakTint;
-          const mat = this.acquireBasicMaterial(tint, 0);
-          const mesh = new THREE.Mesh(streakGeo, mat);
           const fx = toX(sim.focus.x);
           const fy = toY(sim.focus.y);
-          mesh.position.set(
-            fx - w.dir * (14 + Math.random() * 5),
-            fy + (Math.random() - 0.32) * 13,
-            -1.4 + Math.random() * 3.0,
-          );
-          mesh.rotation.z = w.dir > 0 ? 0 : Math.PI;
           const sy = (Math.random() < 0.5 ? 1 : -1) * (0.42 + Math.random() * 0.26);
-          mesh.scale.set(1.75 + Math.random() * 1.5, sy, 1);
           const speed = 15 + 17 * w.strength + Math.random() * 4;
-          this.streaks.push({
-            mesh,
-            vel: new THREE.Vector3(w.dir * speed, -0.35 - Math.random() * 0.6, 0),
-            life: 0,
+          this.spawnStreak('streak', {
+            x: fx - w.dir * (14 + Math.random() * 5),
+            y: fy + (Math.random() - 0.32) * 13,
+            z: -1.4 + Math.random() * 3.0,
+            vx: w.dir * speed,
+            vy: -0.35 - Math.random() * 0.6,
+            rz: w.dir > 0 ? 0 : Math.PI,
+            sx: 1.75 + Math.random() * 1.5,
+            sy,
+            sz: 1,
+            color: tint,
+            opacity: baseOpacity,
             maxLife: 1.05 + Math.random() * 0.35,
-            baseOpacity,
             windRibbon: true,
           });
-          this.group.add(mesh);
         }
       }
     } else {
@@ -804,20 +1087,19 @@ export class Fx {
       else if (panoStyle === 'volcanic' && (inAlpine || inRidge)) color = 0x6b5c58;
       else if (panoStyle === 'desert') color = 0xe6be78;
       else if (panoStyle === 'autumn') color = 0xd1a266;
-      const mat = this.acquirePuffMaterial(color);
-      const mesh = new THREE.Mesh(puffGeo, mat);
       const groundY = toY(contact.y);
-      mesh.position.set(toX(contact.x), groundY + 0.06, 0.08);
-      mesh.scale.setScalar(0.45);
-      this.puffs.push({
-        mesh,
-        vel: new THREE.Vector3(-g.facing * 0.75 + (Math.random() - 0.5) * 0.3, 0.55 + Math.random() * 0.25, 0),
-        life: 0,
-        max: 0.32,
-        grow: 0.9,
-        baseScale: 0.45,
-      });
-      this.group.add(mesh);
+      this.spawnPuff(
+        toX(contact.x),
+        groundY + 0.06,
+        0.08,
+        -g.facing * 0.75 + (Math.random() - 0.5) * 0.3,
+        0.55 + Math.random() * 0.25,
+        0,
+        color,
+        0.32,
+        0.9,
+        0.45,
+      );
     }
 
     // Comic panic sweat drops arcing off Gary's brow while noticing or chasing a lethal lure.
@@ -836,20 +1118,20 @@ export class Fx {
         const hx = toX(g.x) - g.facing * 0.2;
         const hy = toY(g.y) + 1.05;
         for (let i = 0; i < count; i++) {
-          this.spark(
-            hx + (Math.random() - 0.5) * 0.14,
-            hy + i * 0.1,
-            chipGeo,
-            0xa8ecff,
-            -g.facing * (1.8 + Math.random() * 1.4),
-            2.1 + Math.random() * 1.2,
-            14,
-            0.38,
-            0,
-            0.3,
-            0.52,
-            0.3,
-          );
+          this.spawnStreak('chip', {
+            x: hx + (Math.random() - 0.5) * 0.14,
+            y: hy + i * 0.1,
+            z: 0.3,
+            vx: -g.facing * (1.8 + Math.random() * 1.4),
+            vy: 2.1 + Math.random() * 1.2,
+            sx: 0.3,
+            sy: 0.52,
+            sz: 1,
+            color: 0xa8ecff,
+            opacity: 0.85,
+            maxLife: 0.38,
+            gravity: 14,
+          });
         }
       }
     } else {
@@ -876,20 +1158,18 @@ export class Fx {
         this.zealStreakT = 0;
         const ux = vx / vLen;
         const uy = vy / vLen;
-        const mat = this.acquireBasicMaterial(Math.random() < 0.5 ? 0xffe47a : 0xfff6c2, 0.72);
-        const mesh = new THREE.Mesh(streakGeo, mat);
-        mesh.position.set(
-          toX(g.x) - ux * 0.55 + (Math.random() - 0.5) * 0.35,
-          toY(g.y) + 0.35 - uy * 0.35 + (Math.random() - 0.5) * 0.4,
-          0.2 + (Math.random() - 0.5) * 0.25,
-        );
-        mesh.rotation.z = Math.atan2(uy, ux);
-        mesh.scale.set(0.45 + intensity * 0.35, (Math.random() < 0.5 ? 1 : -1) * 0.34, 1);
-        this.group.add(mesh);
-        this.streaks.push({
-          mesh,
-          vel: new THREE.Vector3(-ux * 3.5, -uy * 3.5, 0),
-          life: 0,
+        this.spawnStreak('streak', {
+          x: toX(g.x) - ux * 0.55 + (Math.random() - 0.5) * 0.35,
+          y: toY(g.y) + 0.35 - uy * 0.35 + (Math.random() - 0.5) * 0.4,
+          z: 0.2 + (Math.random() - 0.5) * 0.25,
+          vx: -ux * 3.5,
+          vy: -uy * 3.5,
+          rz: Math.atan2(uy, ux),
+          sx: 0.45 + intensity * 0.35,
+          sy: (Math.random() < 0.5 ? 1 : -1) * 0.34,
+          sz: 1,
+          color: Math.random() < 0.5 ? 0xffe47a : 0xfff6c2,
+          opacity: 0.72,
           maxLife: 0.22,
         });
       }
@@ -899,47 +1179,40 @@ export class Fx {
 
     updateTetherCrackleFx(this.host, dt, sim);
     this.updateBreath(dt, sim);
-    for (let i = this.puffs.length - 1; i >= 0; i--) {
-      const p = this.puffs[i];
-      p.life += dt;
-      const k = p.life / p.max;
-      p.mesh.position.addScaledVector(p.vel, dt);
-      p.vel.multiplyScalar(0.92);
-      p.mesh.scale.setScalar((p.baseScale ?? 1) * (1 + k * p.grow));
-      (p.mesh.material as THREE.MeshToonMaterial).opacity = (p.ceilY !== undefined ? 0.58 : 0.9) * (1 - k);
-      if (k >= 1 || (p.ceilY !== undefined && p.mesh.position.y >= p.ceilY)) {
-        this.group.remove(p.mesh);
-        this.releasePuffMaterial(p.mesh.material as THREE.Material);
-        this.puffs.splice(i, 1);
+
+    // Update instanced puffs (compact swap-remove).
+    if (this.puffCount > 0) {
+      let i = 0;
+      while (i < this.puffCount) {
+        const p = this.puffSlots[i];
+        p.life += dt;
+        const k = p.life / p.max;
+        p.x += p.vx * dt;
+        p.y += p.vy * dt;
+        p.z += p.vz * dt;
+        if (k >= 1 || (p.hasCeil && p.y >= p.ceilY)) {
+          const last = --this.puffCount;
+          if (i < last) copyPuffSlot(p, this.puffSlots[last]);
+          continue;
+        }
+        p.vx *= 0.92;
+        p.vy *= 0.92;
+        p.vz *= 0.92;
+        const scale = p.baseScale * (1 + k * p.grow);
+        const opacity = (p.hasCeil ? 0.58 : 0.9) * (1 - k);
+        this.writePuffInstance(i, p, opacity, scale);
+        i++;
       }
+      this.markPuffDirty();
     }
-    for (let i = this.streaks.length - 1; i >= 0; i--) {
-      const s = this.streaks[i];
-      s.life += dt;
-      const maxLife = s.maxLife ?? 0.45;
-      const geo = s.mesh.geometry;
-      if (geo === chipGeo) {
-        s.mesh.rotation.z += dt * 9;
-        s.vel.y -= dt * (s.gravity ?? 0);
-      } else if (geo === impactGeo) {
-        const size = .5 + s.life * 6;
-        s.mesh.scale.set(size, size*.28, 1);
-      }
-      s.mesh.position.addScaledVector(s.vel, dt);
-      const mat = s.mesh.material as THREE.MeshBasicMaterial;
-      if (s.windRibbon) {
-        const u = Math.min(1, s.life / maxLife);
-        const env = Math.sin(u * Math.PI);
-        mat.opacity = (s.baseOpacity ?? 0.25) * env;
-      } else {
-        mat.opacity = (geo === rayGeo ? .48 : .85) * (1 - s.life / maxLife);
-      }
-      if (s.life > maxLife) {
-        this.group.remove(s.mesh);
-        this.releaseBasicMaterial(s.mesh.material as THREE.Material);
-        this.streaks.splice(i, 1);
-      }
-    }
+
+    this.updateStreakPool(this.streakPools.chip, dt);
+    this.updateStreakPool(this.streakPools.streak, dt);
+    this.updateStreakPool(this.streakPools.impact, dt);
+    this.updateStreakPool(this.streakPools.ray, dt);
+
     this.shakeAmount = Math.max(0, this.shakeAmount - dt * 1.6);
   }
 }
+
+const _zAxis = new THREE.Vector3(0, 0, 1);

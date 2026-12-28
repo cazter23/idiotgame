@@ -1,17 +1,41 @@
-import { campus } from './campus';
-import { ladder as buildLadder } from './ridge';
-import { reserveField } from './reserve-field';
-import { escalationField } from './escalation-field';
 import type { Sim } from '../../sim/sim';
 import { toX, toY } from '../coords';
-import { Kit, group, cream, gold, teal, red, ease } from './kit';
-import { gardenSet, fence, leaflet } from './garden-set';
-import * as T from 'three';
+import type * as T from 'three';
 
-export function field(sim: Sim, parent: T.Group, files?: {totalDeaths:number;totalShrines:number}) {
-  if (sim.level.id === 'mt-audacity') return campus(sim,parent,files);
-  if (sim.level.id === 'mt-sizzle' || sim.level.id === 'mt-mirage') return escalationField(sim, parent);
-  if (sim.level.id !== 'tutorial') return reserveField(sim,parent);
+export interface StoryField {
+  landmarks: Record<string, T.Object3D>;
+  dispose: () => void;
+  update: (x: number, t: number, reduced: boolean) => void;
+}
+
+/**
+ * Lazily load and mount the active mountain's story field props.
+ * Each mountain's module is fetched via dynamic import() so index bundles stay lean.
+ */
+export async function loadField(
+  sim: Sim,
+  parent: T.Group,
+  files?: { totalDeaths: number; totalShrines: number },
+  shouldCancel?: () => boolean,
+): Promise<StoryField | null> {
+  if (sim.level.id === 'mt-audacity') {
+    const { campus } = await import('./campus');
+    if (shouldCancel?.()) return null;
+    return campus(sim, parent, files);
+  }
+  if (sim.level.id === 'mt-sizzle' || sim.level.id === 'mt-mirage') {
+    const { escalationField } = await import('./escalation-field');
+    if (shouldCancel?.()) return null;
+    return escalationField(sim, parent);
+  }
+  if (sim.level.id !== 'tutorial') {
+    const { reserveField } = await import('./reserve-field');
+    if (shouldCancel?.()) return null;
+    return reserveField(sim, parent);
+  }
+  const [{ Kit, group, cream, gold, teal, red, ease }, { gardenSet, fence, leaflet }, { ladder: buildLadder }] =
+    await Promise.all([import('./kit'), import('./garden-set'), import('./ridge')]);
+  if (shouldCancel?.()) return null;
   const k = new Kit();
   const ground = (x: number) => toY(sim.terrain.heightAt(x));
   const garden = gardenSet(k, true);

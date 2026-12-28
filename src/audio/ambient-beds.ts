@@ -34,6 +34,7 @@ export class AmbientBeds {
   private readonly woodLevel: GainNode;
 
   private lastSparkAt = 0;
+  private readonly lastTargets = new Map<AudioParam, number>();
 
   constructor(private context: AudioContext, output: AudioNode) {
     const noise = createNoiseBuffer(context, 2.5);
@@ -163,6 +164,26 @@ export class AmbientBeds {
     this.woodLevel = context.createGain();
     this.woodLevel.gain.value = 0;
     creakNoise.connect(this.woodFilter).connect(this.woodLevel).connect(output);
+
+    for (const gain of [
+      this.whistleLevel.gain,
+      this.rumbleLevel.gain,
+      this.stormLevel.gain,
+      this.windLevel.gain,
+      this.beeLevel.gain,
+      this.waterLevel.gain,
+      this.clothLevel.gain,
+      this.woodLevel.gain,
+    ]) {
+      this.lastTargets.set(gain, 0);
+    }
+  }
+
+  private setTarget(param: AudioParam, target: number, now: number, timeConstant: number, eps: number) {
+    const prev = this.lastTargets.get(param);
+    if (prev !== undefined && (target !== 0 || prev === 0) && Math.abs(target - prev) < eps) return;
+    this.lastTargets.set(param, target);
+    param.setTargetAtTime(target, now, timeConstant);
   }
 
   silence() {
@@ -175,6 +196,14 @@ export class AmbientBeds {
     this.waterLevel.gain.setTargetAtTime(0, now, 0.05);
     this.clothLevel.gain.setTargetAtTime(0, now, 0.05);
     this.woodLevel.gain.setTargetAtTime(0, now, 0.05);
+    this.lastTargets.set(this.whistleLevel.gain, 0);
+    this.lastTargets.set(this.rumbleLevel.gain, 0);
+    this.lastTargets.set(this.stormLevel.gain, 0);
+    this.lastTargets.set(this.windLevel.gain, 0);
+    this.lastTargets.set(this.beeLevel.gain, 0);
+    this.lastTargets.set(this.waterLevel.gain, 0);
+    this.lastTargets.set(this.clothLevel.gain, 0);
+    this.lastTargets.set(this.woodLevel.gain, 0);
   }
 
   update(sim: Sim) {
@@ -240,12 +269,14 @@ export class AmbientBeds {
       }
     }
 
-    this.whistleLevel.gain.setTargetAtTime(whistleGain, now, WHISTLE.glide);
-    this.whistleOsc.frequency.setTargetAtTime(whistlePitch, now, WHISTLE.glide);
-    this.whistleHarm.frequency.setTargetAtTime(whistlePitch * 2, now, WHISTLE.glide);
-    this.whistleBreathFilter.frequency.setTargetAtTime(whistlePitch * 1.5, now, WHISTLE.glide);
+    this.setTarget(this.whistleLevel.gain, whistleGain, now, WHISTLE.glide, GAIN_EPS);
+    if (whistleGain > 0) {
+      this.setTarget(this.whistleOsc.frequency, whistlePitch, now, WHISTLE.glide, HZ_EPS);
+      this.setTarget(this.whistleHarm.frequency, whistlePitch * 2, now, WHISTLE.glide, HZ_EPS);
+      this.setTarget(this.whistleBreathFilter.frequency, whistlePitch * 1.5, now, WHISTLE.glide, HZ_EPS);
+    }
 
-    this.rumbleLevel.gain.setTargetAtTime(rumbleIntensity * AMBIENCE.rumbleMaxGain, now, AMBIENCE.glide);
+    this.setTarget(this.rumbleLevel.gain, rumbleIntensity * AMBIENCE.rumbleMaxGain, now, AMBIENCE.glide, GAIN_EPS);
 
     // Storm cloud electric static + micro-spark pops while charging.
     if (maxStormCharge > 0) {
@@ -256,10 +287,10 @@ export class AmbientBeds {
         this.stormCrackleFilter.frequency.setValueAtTime(1900 + Math.random() * 2400, now);
       }
       const level = maxStormCharge * AMBIENCE.stormMaxGain * flutter;
-      this.stormLevel.gain.setTargetAtTime(level, now, 0.025);
-      this.stormHum.frequency.setTargetAtTime(105 + maxStormCharge * 165, now, 0.04);
+      this.setTarget(this.stormLevel.gain, level, now, 0.025, GAIN_EPS);
+      this.setTarget(this.stormHum.frequency, 105 + maxStormCharge * 165, now, 0.04, HZ_EPS);
     } else {
-      this.stormLevel.gain.setTargetAtTime(0, now, 0.03);
+      this.setTarget(this.stormLevel.gain, 0, now, 0.03, GAIN_EPS);
     }
 
     // Subtle mountain breeze rising with altitude, swelling during active alpine crosswinds.
@@ -267,22 +298,26 @@ export class AmbientBeds {
     const sway = 0.85 + 0.15 * Math.sin(now * 0.7);
     const crosswind = sim.wind.strength * (sim.wind.sheltered ? 0.55 : 1);
     const windGain = altFrac * AMBIENCE.windMaxGain * sway + crosswind * AMBIENCE.crosswindMaxGain;
-    this.windLevel.gain.setTargetAtTime(windGain, now, 0.2);
-    this.windFilter.frequency.setTargetAtTime(
-      480 + altFrac * 420 + crosswind * 380 + Math.sin(now * 0.45) * 90,
-      now,
-      0.2,
-    );
+    this.setTarget(this.windLevel.gain, windGain, now, 0.2, GAIN_EPS);
+    if (windGain > GAIN_EPS) {
+      this.setTarget(
+        this.windFilter.frequency,
+        480 + altFrac * 420 + crosswind * 380 + Math.sin(now * 0.45) * 90,
+        now,
+        0.2,
+        HZ_EPS,
+      );
+    }
 
     // Buzzing bee swarm bed.
     if (beeIntensity > 0.005) {
       const buzzWobble = Math.sin(now * 26) * 12 * (0.4 + beeAgitation);
       const baseHz = 178 + beeAgitation * 48 + buzzWobble;
-      this.beeOscA.frequency.setTargetAtTime(baseHz, now, 0.03);
-      this.beeOscB.frequency.setTargetAtTime(baseHz * 1.09, now, 0.03);
-      this.beeLevel.gain.setTargetAtTime(beeIntensity * AMBIENCE.beeMaxGain, now, 0.04);
+      this.setTarget(this.beeOscA.frequency, baseHz, now, 0.03, HZ_EPS);
+      this.setTarget(this.beeOscB.frequency, baseHz * 1.09, now, 0.03, HZ_EPS);
+      this.setTarget(this.beeLevel.gain, beeIntensity * AMBIENCE.beeMaxGain, now, 0.04, GAIN_EPS);
     } else {
-      this.beeLevel.gain.setTargetAtTime(0, now, 0.04);
+      this.setTarget(this.beeLevel.gain, 0, now, 0.04, GAIN_EPS);
     }
 
     // Positional creek/waterfall pocket driven by Gary's proximity to existing level landmarks.
@@ -300,8 +335,10 @@ export class AmbientBeds {
       }
     }
     const waterSway = 0.82 + 0.18 * Math.sin(now * 1.9 + gx * 0.002);
-    this.waterLevel.gain.setTargetAtTime(waterProximity * AMBIENCE.waterMaxGain * waterSway, now, 0.12);
-    this.waterFilter.frequency.setTargetAtTime(700 + waterProximity * 260 + Math.sin(now * 0.8) * 70, now, 0.15);
+    this.setTarget(this.waterLevel.gain, waterProximity * AMBIENCE.waterMaxGain * waterSway, now, 0.12, GAIN_EPS);
+    if (waterProximity > 0) {
+      this.setTarget(this.waterFilter.frequency, 700 + waterProximity * 260 + Math.sin(now * 0.8) * 70, now, 0.15, HZ_EPS);
+    }
 
     // Prayer-flag cloth flutter and low wooden creak near the summit and across windy ridges.
     const summitDist = Math.abs(gx - sim.level.summitX);
@@ -310,17 +347,22 @@ export class AmbientBeds {
     const windBase = Math.min(1, sim.wind.strength * (sim.wind.sheltered ? 0.45 : 1));
     const clothBase = Math.max(summitProx, ridgeProx) * (0.35 + windBase * 0.9);
     const flap = 0.55 + 0.45 * Math.sin(now * 5.2) * Math.sin(now * 2.1);
-    this.clothLevel.gain.setTargetAtTime(clothBase * flap * AMBIENCE.summitClothMaxGain, now, 0.07);
-    this.clothFilter.frequency.setTargetAtTime(980 + 360 * windBase + Math.sin(now * 3.1) * 180, now, 0.08);
+    const clothGain = clothBase * flap * AMBIENCE.summitClothMaxGain;
+    this.setTarget(this.clothLevel.gain, clothGain, now, 0.07, GAIN_EPS);
+    if (clothGain > GAIN_EPS) {
+      this.setTarget(this.clothFilter.frequency, 980 + 360 * windBase + Math.sin(now * 3.1) * 180, now, 0.08, HZ_EPS);
+    }
     const creakPulse = 0.5 + 0.5 * Math.sin(now * 0.62 + 0.4);
-    this.woodLevel.gain.setTargetAtTime(
-      summitProx * (0.3 + windBase * 0.7) * creakPulse * AMBIENCE.summitCreakMaxGain,
-      now,
-      0.25,
-    );
-    this.woodFilter.frequency.setTargetAtTime(175 + creakPulse * 45, now, 0.2);
+    const woodGain = summitProx * (0.3 + windBase * 0.7) * creakPulse * AMBIENCE.summitCreakMaxGain;
+    this.setTarget(this.woodLevel.gain, woodGain, now, 0.25, GAIN_EPS);
+    if (woodGain > GAIN_EPS) {
+      this.setTarget(this.woodFilter.frequency, 175 + creakPulse * 45, now, 0.2, HZ_EPS);
+    }
   }
 }
+
+const GAIN_EPS = 1e-4;
+const HZ_EPS = 0.5;
 
 function createNoiseBuffer(context: AudioContext, seconds: number): AudioBuffer {
   const length = Math.max(1, Math.round(context.sampleRate * seconds));

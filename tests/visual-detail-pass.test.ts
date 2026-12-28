@@ -47,9 +47,30 @@ function modelOutlineCount(root: THREE.Object3D): number {
   return count;
 }
 
+function activeParticleCount(root: THREE.Object3D): number {
+  let total = 0;
+  root.traverse((o) => {
+    const m = o as THREE.InstancedMesh;
+    if (m.isInstancedMesh) total += m.count;
+  });
+  return total;
+}
+
 function hasMaterialColor(root: THREE.Object3D, colors: readonly number[]): boolean {
   let found = false;
+  const tmp = new THREE.Color();
   root.traverse((o) => {
+    const inst = o as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && inst.instanceColor && inst.count > 0) {
+      for (let i = 0; i < inst.count; i++) {
+        inst.getColorAt(i, tmp);
+        if (colors.includes(tmp.getHex())) {
+          found = true;
+          return;
+        }
+      }
+      return;
+    }
     const m = o as THREE.Mesh;
     if (!m.isMesh) return;
     const mats = Array.isArray(m.material) ? m.material : [m.material];
@@ -557,9 +578,9 @@ test('Fx spawns biome footstep puffs, panic sweat, Zeal speed streaks, toasted s
     const lowFx = new Fx(lowScene);
     lowFx.setQuality('low');
     settle(lowSim, lowFx);
-    // On low, only the pooled breath mesh exists and no footstep puffs were spawned.
+    // On low, all instanced particle pools stay empty (no decorative micro-FX spawned).
     const lowGroup = lowScene.getObjectByName('fx')!;
-    assert.equal(lowGroup.children.length, 1, 'low quality should stay free of decorative micro-FX');
+    assert.equal(activeParticleCount(lowGroup), 0, 'low quality should stay free of decorative micro-FX');
 
     // Panic sweat drops while noticing an obsession.
     const sweatScene = new THREE.Scene();
@@ -601,19 +622,21 @@ test('Fx spawns biome footstep puffs, panic sweat, Zeal speed streaks, toasted s
     const chompScene = new THREE.Scene();
     const chompFx = new Fx(chompScene);
     const chompSim = new Sim({ level: makeTestLevel(), loadout: ['gust', 'tether', 'boulder'], seed: SEED, startX: 200 });
-    const before = chompScene.getObjectByName('fx')!.children.length;
+    const beforeChildren = chompScene.getObjectByName('fx')!.children.length;
+    const beforeCount = activeParticleCount(chompScene.getObjectByName('fx')!);
     chompFx.onEvents([{ type: 'death', cause: 'test', kind: 'chomped', x: 320, y: 1780 }], chompSim);
     const chompGroup = chompScene.getObjectByName('fx')!;
-    assert.ok(chompGroup.children.length > before + 8, 'chomped death should burst leaf + berry confetti');
+    assert.ok(activeParticleCount(chompGroup) > beforeCount + 8, 'chomped death should burst leaf + berry confetti');
     assert.equal(hasMaterialColor(chompGroup, [0x2fa85a, 0x1e8048]), true, 'chomped burst should include jungle leaf chips');
     assert.equal(hasMaterialColor(chompGroup, [0xff5a7a]), true, 'chomped burst should include crimson berry puffs');
     for (let i = 0; i < 80; i++) chompFx.update(0.05, chompSim);
     assert.equal(
       hasMaterialColor(chompGroup, [0x2fa85a, 0x1e8048, 0xff5a7a]),
       false,
-      'chomped confetti should recycle into pooled materials after expiring',
+      'chomped confetti should recycle cleanly after expiring',
     );
-    assert.ok(chompGroup.children.length <= before + 6, 'only the persistent cartoon splat decal should remain');
+    assert.equal(activeParticleCount(chompGroup), 0, 'all expired particles should recycle to count 0');
+    assert.ok(chompGroup.children.length <= beforeChildren + 1, 'only the single merged cartoon splat decal should remain');
   });
 });
 
@@ -830,15 +853,21 @@ test('review-diff regressions: panorama translucency/ordering, footstep puff bas
     const animation = new GaryAnimation();
     runTicks(sim, 35);
     fx.update(0.05, sim);
-    const before = fxGroup.children.length;
-    for (let i = 0; i < 60 && fxGroup.children.length === before; i++) {
+    const puffMesh = fxGroup.getObjectByName('puffParticles') as THREE.InstancedMesh;
+    const before = puffMesh.count;
+    for (let i = 0; i < 60 && puffMesh.count === before; i++) {
       sim.tick();
       animation.sample(sim);
       fx.update(0.05, sim, animation.locomotion.contact);
     }
-    const puff = fxGroup.children[fxGroup.children.length - 1] as THREE.Mesh;
-    assert.ok(fxGroup.children.length > before, 'expected a footstep puff while walking');
-    assert.ok(puff.scale.x < 0.75, `footstep puff should stay compact (< 0.75), got ${puff.scale.x}`);
+    assert.ok(puffMesh.count > before, 'expected a footstep puff while walking');
+    const mat = new THREE.Matrix4();
+    const pos = new THREE.Vector3();
+    const quat = new THREE.Quaternion();
+    const scl = new THREE.Vector3();
+    puffMesh.getMatrixAt(puffMesh.count - 1, mat);
+    mat.decompose(pos, quat, scl);
+    assert.ok(scl.x < 0.75, `footstep puff should stay compact (< 0.75), got ${scl.x}`);
 
     // 3) TetherView advances rippleAge even on low quality so switching low -> high mid-latch does not fire a stale ripple.
     const tParent = new THREE.Group();

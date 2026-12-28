@@ -1,9 +1,10 @@
 import { ClimbSession } from './app/climb-session';
+import type { ClimbSessionCeremony } from './app/climb-session-types';
 import { EditorHost } from './app/editor-host';
+import { FocusModeController } from './app/focus-mode';
 import { TitleController } from './app/title-interaction';
 import { GameAudio } from './audio/game-audio';
 import { StoryDirector } from './cinematics/director';
-import { getCommunityService } from './community/api';
 import { initHostMessageBridge } from './community/host-bridge';
 import type { DocumentLoadRequest } from './editor/ui';
 import type { CutsceneCue } from './ending-timeline';
@@ -19,6 +20,8 @@ import { CareerStore } from './ui/career-store';
 import type { DebugTools } from './ui/debug-tools';
 import './ui/ending-cutscene.css';
 import { Hud } from './ui/hud';
+import { GamepadController } from './ui/gamepad';
+import { HapticsController } from './ui/haptics';
 import { Input } from './ui/input';
 import {
   LAST_MODE_STORAGE_KEY,
@@ -30,9 +33,10 @@ import {
 } from './ui/level-select';
 import { isTypingTarget } from './ui/menu-nav';
 import { Pause } from './ui/pause';
-import { PromotionCeremony, type CeremonyPreviewPreset } from './ui/promotion-ceremony';
+import type { CeremonyPreviewPreset, PromotionCeremony } from './ui/promotion-ceremony';
+import { buildCeremonyPayload } from './ui/promotion-payload';
 import { RestartWipe } from './ui/restart-wipe';
-import { formatKeyLabel, SettingsStore } from './ui/settings';
+import { formatGamepadButton, formatKeyLabel, SettingsStore } from './ui/settings';
 import type { TunePanel } from './ui/tune';
 
 // Dev shortcuts: ?level=<id> picks a mountain; ?at=2400 starts Gary further up; ?tune opens the tuning panel;
@@ -154,10 +158,12 @@ async function boot() {
   const debugPromise = debugRequested ? import('./ui/debug-tools') : Promise.resolve(undefined);
   const customBannerPromise = (customParam || courseParam) ? import('./editor/custom-banner') : Promise.resolve(undefined);
   const bootCoursePromise = courseParam
-    ? getCommunityService().getCourse(courseParam).then(
-        (course) => ({ ok: true as const, course }),
-        (err) => ({ ok: false as const, error: err instanceof Error ? err.message : 'Could not load course.' }),
-      )
+    ? import('./community/api')
+        .then(({ getCommunityService }) => getCommunityService().getCourse(courseParam))
+        .then(
+          (course) => ({ ok: true as const, course }),
+          (err) => ({ ok: false as const, error: err instanceof Error ? err.message : 'Could not load course.' }),
+        )
     : Promise.resolve(undefined);
   await Promise.all([
     preloadAssets((loaded, total) => { assetLoaded = loaded; assetTotal = total; syncBootProgress(); }),
@@ -169,7 +175,7 @@ async function boot() {
   tune?.applySavedTuning(); // before the first Sim, so saved sizes apply too
 
   const editorHost = new EditorHost(container);
-  editorHost.resolveBootCourse({ customParam, courseParam, bootCourseResult });
+  await editorHost.resolveBootCourse({ customParam, courseParam, bootCourseResult });
   const skipTitle = skipTitleBase || Boolean(editorHost.customLevelDef);
   setBootBar(100);
 
@@ -265,15 +271,60 @@ async function boot() {
     },
   });
 
-  const promotionCeremony = new PromotionCeremony(container, {
-    isReducedMotion: reducedMotion,
-    isScreenShakeEnabled: () => settings.value.screenShake,
-    isTouch: () => matchMedia('(pointer: coarse)').matches,
-    getSettings: () => settings.value,
-    onAudioCue: (cue) => audio.playPromotionCue(cue),
-    onDuckMusic: (active) => audio.duckForPromotion(active),
-    onCancelAudio: () => audio.cancelPromotionAudio(),
-  });
+  let ceremonyInstance: PromotionCeremony | null = null;
+  let ceremonyLoading: Promise<PromotionCeremony> | null = null;
+  let ceremonyPending = false;
+  let ceremonyEpoch = 0;
+  const loadPromotionCeremony = (): Promise<PromotionCeremony> => {
+    if (ceremonyInstance) return Promise.resolve(ceremonyInstance);
+    if (!ceremonyLoading) {
+      ceremonyLoading = import('./ui/promotion-ceremony')
+        .then(({ PromotionCeremony: Ctor }) => {
+          ceremonyInstance = new Ctor(container, {
+            isReducedMotion: reducedMotion,
+            isScreenShakeEnabled: () => settings.value.screenShake,
+            isTouch: () => matchMedia('(pointer: coarse)').matches,
+            getSettings: () => settings.value,
+            onAudioCue: (cue) => audio.playPromotionCue(cue),
+            onDuckMusic: (active) => audio.duckForPromotion(active),
+            onCancelAudio: () => audio.cancelPromotionAudio(),
+          });
+          return ceremonyInstance;
+        })
+        .catch((err) => {
+          ceremonyLoading = null;
+          throw err;
+        });
+    }
+    return ceremonyLoading;
+  };
+  const promotionCeremony: ClimbSessionCeremony = {
+    get isOpen() { return ceremonyInstance?.isOpen ?? ceremonyPending; },
+    destroy() {
+      ceremonyEpoch++;
+      ceremonyPending = false;
+      ceremonyInstance?.destroy();
+    },
+    play(promotions, onComplete, opts) {
+      if (ceremonyInstance) return ceremonyInstance.play(promotions, onComplete, opts);
+      if (ceremonyPending || !buildCeremonyPayload(promotions, opts)) return false;
+      ceremonyPending = true;
+      const epoch = ceremonyEpoch;
+      void loadPromotionCeremony().then(
+        (instance) => {
+          if (epoch !== ceremonyEpoch) return;
+          ceremonyPending = false;
+          if (!instance.play(promotions, onComplete, opts)) onComplete();
+        },
+        () => {
+          if (epoch !== ceremonyEpoch) return;
+          ceremonyPending = false;
+          onComplete();
+        },
+      );
+      return true;
+    },
+  };
 
   const input = new Input(renderer, () => session.sim, () => {
     if (editorHost.isEditing) return;
@@ -289,6 +340,10 @@ async function boot() {
   input.reset(session.sim);
   if (tune) tunePanel = new tune.TunePanel(container, () => session.restart());
 
+  const haptics = new HapticsController();
+  haptics.setMobileAllowed(matchMedia('(pointer: coarse)').matches);
+  let gamepad: GamepadController | undefined;
+
   const pause: Pause = new Pause(container, () => session.sim, settings, {
     onCue: (cue) => audio.menu.play(cue),
     onChange: (paused, audioMode) => {
@@ -299,7 +354,11 @@ async function boot() {
         storyDirector.isBusy ||
         session.isRequisitionOpen ||
         promotionCeremony.isOpen;
-      if (paused) input.reset(); // drop a half-finished gust drag
+      if (paused) {
+        input.reset(); // drop a half-finished gust drag
+        gamepad?.reset();
+        haptics.stop();
+      }
       audio.setMode(audioMode);
     },
     tuning,
@@ -318,11 +377,15 @@ async function boot() {
     onDeploy: (...args) => session.onDeploy(...args),
     canRecordStory: () => session.canRecordStory(),
     onTitle: () => session.onTitle(),
+    onCaptureGamepad: (cb) => gamepad?.setCaptureCallback(cb),
     ...titleController.pauseHooks(),
   }, !skipTitle, explicitLevelId, career, explicitMode, explicitSprintOfficial);
 
   career.reconcile(pause.getAllBests(), pause.getAllSprintBests());
-  session.attach({ renderer, hud, input, pause, storyDirector, promotionCeremony, title: titleController });
+  session.attach({
+    renderer, hud, input, pause, storyDirector, promotionCeremony, title: titleController,
+    onSimEvents: (events) => haptics.onSimEvents(events),
+  });
   session.registerStoryChapters();
   editorHost.attach({
     renderer, audio, pause, input, hud, restartWipe,
@@ -385,45 +448,145 @@ async function boot() {
     const s = settings.value;
     const rm = reducedMotion();
     container.classList.toggle('reduced-motion', rm);
+    container.classList.toggle('reduce-flashes', s.reduceFlashes);
+    container.classList.toggle('high-contrast', s.highContrast);
+    container.classList.toggle('colorblind-safe', s.colorblindSafe);
+    container.classList.toggle('large-text', s.largeText);
     renderer.applyDisplaySettings({
       graphicsQuality: s.graphicsQuality, cartoonSplats: s.cartoonSplats, dangerLines: s.dangerLines,
       aimReticle: s.aimReticle, performanceOverlay: s.performanceOverlay, reducedMotion: rm,
+      reduceFlashes: s.reduceFlashes, highContrast: s.highContrast, colorblindSafe: s.colorblindSafe,
     });
-    const boulderLabel = s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
-      ? 'Space' : formatKeyLabel(s.keybinds.boulder);
+    const usingPad = Boolean(gamepad?.isActive);
+    const gustLabel = usingPad
+      ? (s.gamepadScheme === 'trigger' ? 'RT' : s.gamepadScheme === 'southpaw' ? 'LS' : 'RS')
+      : 'Drag';
+    const earthLabel = usingPad
+      ? formatGamepadButton(s.gamepadBindings.spot1)
+      : formatKeyLabel(s.keybinds.earth);
+    const boulderLabel = usingPad
+      ? formatGamepadButton(s.gamepadBindings.spot2)
+      : (s.keybinds.boulder === 'f' && !Object.values(s.keybinds).includes(' ')
+        ? 'Space'
+        : formatKeyLabel(s.keybinds.boulder));
     hud.applySettings({
       hudControls: s.hudControls, reducedMotion: rm,
-      earthLabel: formatKeyLabel(s.keybinds.earth), boulderLabel, swapMousePowers: s.swapMousePowers,
+      gustLabel, earthLabel, boulderLabel, swapMousePowers: s.swapMousePowers,
+      soundCaptions: s.soundCaptions, reduceFlashes: s.reduceFlashes,
+      highContrast: s.highContrast, colorblindSafe: s.colorblindSafe, largeText: s.largeText,
     });
     titleController.syncReducedMotion(rm);
   }
 
+  let rafId: number | null = null;
+  let sleepPadTimer: number | undefined;
+  function scheduleFrame() {
+    if (rafId !== null || focusMode.isActive) return;
+    rafId = requestAnimationFrame(frame);
+  }
+
+  const focusMode = new FocusModeController({
+    container,
+    canEnter: () =>
+      storyDirector.currentOwner !== 'film' &&
+      !pause.isLoading &&
+      !promotionCeremony.isOpen &&
+      !restartWipe.covering,
+    onEnter: () => {
+      pause.pauseForFocus();
+      audio.sharedContext.setSleepHold(true);
+      haptics.stop();
+      gamepad?.reset();
+      if (rafId !== null) {
+        cancelAnimationFrame(rafId);
+        rafId = null;
+      }
+      // Low-frequency wake check so a gamepad press wakes Focus Mode too.
+      window.clearInterval(sleepPadTimer);
+      sleepPadTimer = window.setInterval(() => gamepad?.poll(0.25), 250);
+    },
+    onWake: () => {
+      window.clearInterval(sleepPadTimer);
+      sleepPadTimer = undefined;
+      audio.sharedContext.setSleepHold(false);
+      pausedBackdropFresh = false;
+      last = performance.now();
+      scheduleFrame();
+    },
+  });
+
+  gamepad = new GamepadController({
+    renderer,
+    input,
+    haptics,
+    getSim: () => session.sim,
+    isGameplayActive: () =>
+      !editorHost.isEditing &&
+      storyDirector.currentOwner !== 'film' &&
+      !pause.paused &&
+      !restartWipe.covering &&
+      !session.isRequisitionOpen &&
+      !promotionCeremony.isOpen &&
+      !renderer.isContextLost &&
+      !focusMode.isActive,
+    isMenuActive: () =>
+      !editorHost.isEditing &&
+      storyDirector.currentOwner !== 'film' &&
+      !focusMode.isActive &&
+      (pause.paused || session.isRequisitionOpen),
+    onPause: () => pause.pauseForFocus(),
+    onRestart: () => {
+      if (editorHost.isPlaytesting) { pause.resume(true); editorHost.restartPlaytest(); return; }
+      session.triggerRestart({ cue: 'start' });
+    },
+    onRequisition: () => session.openRequisitionDesk(),
+    onActivity: () => focusMode.notifyActivity(),
+    onActiveChange: () => syncDisplayAndHud(),
+  });
+  input.onKeyboardOrMouse = () => gamepad?.notifyKeyboardOrMouse();
+
   settings.subscribe((s) => {
     audio.setMix({ master: s.muted ? 0 : s.masterVolume, music: s.musicVolume, sfx: s.sfxVolume, voice: s.voiceVolume });
     setScreenShake(s.screenShake);
+    haptics.setLevel(s.haptics);
+    gamepad?.applySettings({
+      scheme: s.gamepadScheme,
+      bindings: s.gamepadBindings,
+      cursorSpeed: s.gamepadCursorSpeed,
+      aimAssist: s.gamepadAimAssist,
+    });
     syncDisplayAndHud();
     input.applySettings({ keybinds: s.keybinds, swapMousePowers: s.swapMousePowers, touchHandedness: s.touchHandedness });
+    focusMode.configure(s.focusMode, s.focusModeSeconds);
     session.syncSprintAssist();
     redraw();
   });
   window.addEventListener('resize', redraw);
-  document.addEventListener('visibilitychange', redraw);
+  document.addEventListener('visibilitychange', () => {
+    if (document.hidden) haptics.stop();
+    redraw();
+  });
   reduce.addEventListener('change', () => { syncDisplayAndHud(); redraw(); });
 
   function frame(t: number) {
+    rafId = null;
+    if (focusMode.isActive) return;
     const dt = Math.max(0, Math.min(0.1, (t - last) / 1000));
     last = t;
+    gamepad?.poll(dt);
     if (editorHost.isEditing) {
       titleController.disposeIfLoaded();
-      renderer.render(dt, input, true, 1);
-      editorHost.frame();
+      if (!document.hidden) {
+        renderer.render(dt, input, true, 1);
+        editorHost.frame();
+      }
       debugTools?.frame();
-      requestAnimationFrame(frame);
+      scheduleFrame();
       return;
     }
     if (storyDirector.currentOwner === 'film') {
       debugTools?.frame();
-      requestAnimationFrame(frame);
+      scheduleFrame();
       return;
     }
     const blocked =
@@ -450,14 +613,14 @@ async function boot() {
       if (review) session.finishSummitReview();
     }
     debugTools?.frame();
-    requestAnimationFrame(frame);
+    scheduleFrame();
   }
 
   await editorHost.initBootView({ editorRequested, customBannerMod });
   if (skipTitle && !editorRequested) await renderer.ensureMountainView(session.sim);
   if (previewScore) await previewScore;
   last = performance.now();
-  requestAnimationFrame(frame);
+  scheduleFrame();
 
   // Paint the first title/gameplay WebGL frame underneath before crossing over from the boot card.
   await new Promise<void>((resolve) => {

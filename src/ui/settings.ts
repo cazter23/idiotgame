@@ -10,6 +10,18 @@ export type TouchHandedness = 'right' | 'left';
 export type FilmPlaybackMode = 'once' | 'always' | 'skip';
 export type KeybindAction = 'earth' | 'boulder' | 'restart' | 'pause' | 'mute';
 export type Keybinds = Record<KeybindAction, string>;
+export type GamepadScheme = 'twinstick' | 'trigger' | 'southpaw' | 'custom';
+export type GamepadAction = 'spot1' | 'spot2' | 'snap' | 'restart' | 'pause' | 'requisition';
+export type GamepadBindings = Record<GamepadAction, number>;
+export type HapticsLevel = 'off' | 'low' | 'normal';
+export type AimAssistLevel = 'off' | 'light' | 'strong';
+export type ClimbSpeed = 1 | 0.85 | 0.7;
+
+export const FOCUS_MODE_MIN_SECONDS = 10;
+export const FOCUS_MODE_MAX_SECONDS = 3600;
+export const FOCUS_MODE_DEFAULT_SECONDS = 60;
+export const GAMEPAD_CURSOR_SPEED_MIN = 0.4;
+export const GAMEPAD_CURSOR_SPEED_MAX = 2.0;
 
 export interface GameSettings {
   masterVolume: number;
@@ -26,11 +38,24 @@ export interface GameSettings {
   aimReticle: boolean;
   hudControls: boolean;
   autoPause: boolean;
+  focusMode: boolean;
+  focusModeSeconds: number;
   filmMode: FilmPlaybackMode;
   swapMousePowers: boolean;
   sprintGhost: boolean;
   touchHandedness: TouchHandedness;
   keybinds: Keybinds;
+  gamepadScheme: GamepadScheme;
+  gamepadBindings: GamepadBindings;
+  gamepadCursorSpeed: number;
+  gamepadAimAssist: AimAssistLevel;
+  haptics: HapticsLevel;
+  reduceFlashes: boolean;
+  highContrast: boolean;
+  colorblindSafe: boolean;
+  largeText: boolean;
+  soundCaptions: boolean;
+  climbSpeed: ClimbSpeed;
 }
 
 export const DEFAULT_KEYBINDS: Readonly<Keybinds> = {
@@ -40,6 +65,46 @@ export const DEFAULT_KEYBINDS: Readonly<Keybinds> = {
   pause: 'p',
   mute: 'm',
 };
+
+/** Standard Web Gamepad button indices (Xbox/PS/Switch standard mapping). */
+export const DEFAULT_GAMEPAD_BINDINGS: Readonly<GamepadBindings> = {
+  spot1: 4,       // LB / L1
+  spot2: 5,       // RB / R1
+  snap: 6,        // LT / L2
+  restart: 3,     // Y / Triangle
+  pause: 9,       // Start / Options
+  requisition: 8, // View / Share
+};
+
+const GAMEPAD_BUTTON_LABELS: Record<number, string> = {
+  0: 'A',
+  1: 'B',
+  2: 'X',
+  3: 'Y',
+  4: 'LB',
+  5: 'RB',
+  6: 'LT',
+  7: 'RT',
+  8: 'View',
+  9: 'Start',
+  10: 'L3',
+  11: 'R3',
+  12: '↑',
+  13: '↓',
+  14: '←',
+  15: '→',
+};
+
+export function formatGamepadButton(index: number): string {
+  return GAMEPAD_BUTTON_LABELS[index] ?? `B${index}`;
+}
+
+export function gamepadPresetBindings(scheme: Exclude<GamepadScheme, 'custom'>): GamepadBindings {
+  if (scheme === 'trigger') {
+    return { ...DEFAULT_GAMEPAD_BINDINGS };
+  }
+  return { ...DEFAULT_GAMEPAD_BINDINGS };
+}
 
 const RESERVED_KEYS = new Set([
   'escape',
@@ -70,16 +135,34 @@ export function defaultSettings(prefersReducedMotion = false): GameSettings {
     aimReticle: true,
     hudControls: true,
     autoPause: true,
+    focusMode: false,
+    focusModeSeconds: FOCUS_MODE_DEFAULT_SECONDS,
     filmMode: 'skip',
     swapMousePowers: false,
     sprintGhost: true,
     touchHandedness: 'right',
     keybinds: { ...DEFAULT_KEYBINDS },
+    gamepadScheme: 'twinstick',
+    gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS },
+    gamepadCursorSpeed: 1,
+    gamepadAimAssist: 'light',
+    haptics: prefersReducedMotion ? 'off' : 'normal',
+    reduceFlashes: prefersReducedMotion,
+    highContrast: false,
+    colorblindSafe: false,
+    largeText: false,
+    soundCaptions: false,
+    climbSpeed: 1,
   };
 }
 
 function clampUnit(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? Math.min(1, Math.max(0, value)) : fallback;
+}
+
+export function clampFocusModeSeconds(value: unknown, fallback = FOCUS_MODE_DEFAULT_SECONDS): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(FOCUS_MODE_MAX_SECONDS, Math.max(FOCUS_MODE_MIN_SECONDS, Math.round(value)));
 }
 
 function readBool(value: unknown, fallback: boolean): boolean {
@@ -103,6 +186,39 @@ function readHandedness(value: unknown, fallback: TouchHandedness): TouchHandedn
 
 function readFilmMode(value: unknown, fallback: FilmPlaybackMode): FilmPlaybackMode {
   return value === 'once' || value === 'always' || value === 'skip' ? value : fallback;
+}
+
+function readGamepadScheme(value: unknown, fallback: GamepadScheme): GamepadScheme {
+  return value === 'twinstick' || value === 'trigger' || value === 'southpaw' || value === 'custom' ? value : fallback;
+}
+
+function readHapticsLevel(value: unknown, fallback: HapticsLevel): HapticsLevel {
+  return value === 'off' || value === 'low' || value === 'normal' ? value : fallback;
+}
+
+function readAimAssistLevel(value: unknown, fallback: AimAssistLevel): AimAssistLevel {
+  return value === 'off' || value === 'light' || value === 'strong' ? value : fallback;
+}
+
+export function readClimbSpeed(value: unknown, fallback: ClimbSpeed = 1): ClimbSpeed {
+  return value === 1 || value === 0.85 || value === 0.7 ? value : fallback;
+}
+
+/**
+ * Effective Casual-climb speed scale. Sprint, cinematics and the editor always run at 1
+ * so leaderboards, PB ghosts and authored timing stay fair and deterministic.
+ */
+export function effectiveClimbSpeed(
+  settings: { climbSpeed?: unknown } | null | undefined,
+  opts: { mode?: string | null; blocked?: boolean } = {},
+): ClimbSpeed {
+  if (opts.mode === 'sprint' || opts.blocked) return 1;
+  return readClimbSpeed(settings?.climbSpeed, 1);
+}
+
+export function clampGamepadCursorSpeed(value: unknown, fallback = 1): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.round(Math.min(GAMEPAD_CURSOR_SPEED_MAX, Math.max(GAMEPAD_CURSOR_SPEED_MIN, value)) * 20) / 20;
 }
 
 /** Normalizes a KeyboardEvent.key into a storable keybind string, or null if reserved/unsupported. */
@@ -168,6 +284,14 @@ export function parseSettings(
         if (normalized) keybinds[action] = normalized;
       }
     }
+    const savedGp = saved.gamepadBindings && typeof saved.gamepadBindings === 'object' ? saved.gamepadBindings : {};
+    const gamepadBindings: GamepadBindings = { ...base.gamepadBindings };
+    for (const action of Object.keys(DEFAULT_GAMEPAD_BINDINGS) as GamepadAction[]) {
+      const candidate = (savedGp as Record<string, unknown>)[action];
+      if (typeof candidate === 'number' && Number.isInteger(candidate) && candidate >= 0 && candidate <= 16) {
+        gamepadBindings[action] = candidate;
+      }
+    }
     return {
       masterVolume: clampUnit(saved.masterVolume, base.masterVolume),
       musicVolume: clampUnit(saved.musicVolume, base.musicVolume),
@@ -183,11 +307,24 @@ export function parseSettings(
       aimReticle: readBool(saved.aimReticle, base.aimReticle),
       hudControls: readBool(saved.hudControls, base.hudControls),
       autoPause: readBool(saved.autoPause, base.autoPause),
+      focusMode: readBool(saved.focusMode, base.focusMode),
+      focusModeSeconds: clampFocusModeSeconds(saved.focusModeSeconds, base.focusModeSeconds),
       filmMode: readFilmMode(saved.filmMode, base.filmMode),
       swapMousePowers: readBool(saved.swapMousePowers, base.swapMousePowers),
       sprintGhost: readBool(saved.sprintGhost, base.sprintGhost),
       touchHandedness: readHandedness(saved.touchHandedness, base.touchHandedness),
       keybinds,
+      gamepadScheme: readGamepadScheme(saved.gamepadScheme, base.gamepadScheme),
+      gamepadBindings,
+      gamepadCursorSpeed: clampGamepadCursorSpeed(saved.gamepadCursorSpeed, base.gamepadCursorSpeed),
+      gamepadAimAssist: readAimAssistLevel(saved.gamepadAimAssist, base.gamepadAimAssist),
+      haptics: readHapticsLevel(saved.haptics, base.haptics),
+      reduceFlashes: readBool(saved.reduceFlashes, base.reduceFlashes),
+      highContrast: readBool(saved.highContrast, base.highContrast),
+      colorblindSafe: readBool(saved.colorblindSafe, base.colorblindSafe),
+      largeText: readBool(saved.largeText, base.largeText),
+      soundCaptions: readBool(saved.soundCaptions, base.soundCaptions),
+      climbSpeed: readClimbSpeed(saved.climbSpeed, base.climbSpeed),
     };
   } catch {
     return base;
@@ -215,8 +352,45 @@ export class SettingsStore {
     return () => this.listeners.delete(listener);
   }
 
-  update(patch: Partial<Omit<GameSettings, 'keybinds'>>) {
+  update(patch: Partial<Omit<GameSettings, 'keybinds' | 'gamepadBindings'>>) {
     this.current = { ...this.current, ...patch };
+    this.saveAndNotify();
+  }
+
+  setGamepadScheme(scheme: GamepadScheme) {
+    if (scheme === 'custom') {
+      this.current = { ...this.current, gamepadScheme: 'custom' };
+    } else {
+      this.current = {
+        ...this.current,
+        gamepadScheme: scheme,
+        gamepadBindings: gamepadPresetBindings(scheme),
+      };
+    }
+    this.saveAndNotify();
+  }
+
+  setGamepadBinding(action: GamepadAction, buttonIndex: number): boolean {
+    if (!Number.isInteger(buttonIndex) || buttonIndex < 0 || buttonIndex > 16) return false;
+    const next: GamepadBindings = { ...this.current.gamepadBindings };
+    const prev = next[action];
+    for (const other of Object.keys(next) as GamepadAction[]) {
+      if (other !== action && next[other] === buttonIndex) {
+        next[other] = prev;
+      }
+    }
+    next[action] = buttonIndex;
+    this.current = { ...this.current, gamepadScheme: 'custom', gamepadBindings: next };
+    this.saveAndNotify();
+    return true;
+  }
+
+  setKeybinds(keybinds: Keybinds, swapMousePowers?: boolean) {
+    this.current = {
+      ...this.current,
+      keybinds: { ...keybinds },
+      ...(swapMousePowers !== undefined ? { swapMousePowers } : {}),
+    };
     this.saveAndNotify();
   }
 

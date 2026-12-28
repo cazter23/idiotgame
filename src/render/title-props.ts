@@ -5,6 +5,7 @@ import { part } from './materials';
 import type { TitleAntics } from './title-antics';
 
 const ease = THREE.MathUtils.smoothstep;
+const scratchHand = new THREE.Vector3();
 
 /** Reusable props for the title and Locker. None of these objects enter the gameplay rig. */
 export class TitleProps {
@@ -65,7 +66,7 @@ export class TitleProps {
     this.twilight.scale.y = 0.96 + 0.04 * Math.sin(t * 2);
     this.phone.visible = trick === 'selfie' && env > 0.3;
     if (this.phone.visible) {
-      this.phone.position.copy(this.stage.worldToLocal(g.elbowR.localToWorld(new THREE.Vector3(0, -0.34, 0.04))));
+      this.phone.position.copy(this.stage.worldToLocal(g.elbowR.localToWorld(scratchHand.set(0, -0.34, 0.04))));
       this.phone.rotation.set(0, g.body.rotation.y - 0.84, -0.13);
     }
     this.pillar.visible = trick === 'pillar';
@@ -80,13 +81,13 @@ export class TitleProps {
       this.pebble.scale.setScalar(env);
       this.pebble.rotation.z = t * 8;
     } else if (trick === 'pockets') {
-      this.pebble.position.copy(this.stage.worldToLocal(g.elbowL.localToWorld(new THREE.Vector3(0, -0.32, 0))));
+      this.pebble.position.copy(this.stage.worldToLocal(g.elbowL.localToWorld(scratchHand.set(0, -0.32, 0))));
       this.pebble.scale.setScalar(ease(p, 0.4, 0.52) * env);
     } else if (rockStory) {
       const s = a.storyTime;
       const pickup = ease(s, 0.84, 1.35);
       const drop = ease(s, 3.58, 4.12);
-      const hand = this.stage.worldToLocal(g.elbowL.localToWorld(new THREE.Vector3(0, -0.31, 0)));
+      const hand = this.stage.worldToLocal(g.elbowL.localToWorld(scratchHand.set(0, -0.31, 0)));
       this.pebble.position.set(-0.49, 0.08, 0.3).lerp(hand, pickup);
       this.pebble.position.lerp(hand.set(0.69, 0.08, 0.28), drop);
       this.pebble.rotation.set(0, 1.9 * pickup, 3.8 * drop);

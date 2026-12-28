@@ -441,7 +441,8 @@ export function resolveGust(
   const wasSurfing = g.isSurfing(now);
   const featherCatch = wasAirborne && preVy >= FEATHER.minFallSpeed && -dy >= FEATHER.minUpDot;
   ctx.emit({ type: 'gust', x, y, dx, dy, strength: s });
-  for (const body of Matter.Composite.allBodies(ctx.world)) {
+  const bodies = ctx.world.composites.length === 0 ? ctx.world.bodies : Matter.Composite.allBodies(ctx.world);
+  for (const body of bodies) {
     const d = Math.hypot(x - body.position.x, y - body.position.y);
     if (d > radius) continue;
     const falloff = 1 - (0.5 * d) / radius;

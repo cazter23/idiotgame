@@ -12,9 +12,11 @@ import { SettingsPanel } from '../src/ui/settings-panel';
 import {
   DEFAULT_KEYBINDS,
   defaultSettings,
+  effectiveClimbSpeed,
   formatKeyLabel,
   normalizeKeybind,
   parseSettings,
+  readClimbSpeed,
   SettingsStore,
 } from '../src/ui/settings';
 
@@ -57,6 +59,66 @@ test('defaultSettings respects prefersReducedMotion for reducedMotion and screen
   const reduced = defaultSettings(true);
   assert.equal(reduced.reducedMotion, true);
   assert.equal(reduced.screenShake, false);
+});
+
+test('accessibility settings default from prefersReducedMotion and persist through parseSettings', () => {
+  const normal = defaultSettings(false);
+  assert.equal(normal.reduceFlashes, false);
+  assert.equal(normal.highContrast, false);
+  assert.equal(normal.colorblindSafe, false);
+  assert.equal(normal.largeText, false);
+  assert.equal(normal.soundCaptions, false);
+  assert.equal(normal.climbSpeed, 1);
+
+  assert.equal(defaultSettings(true).reduceFlashes, true);
+
+  const parsed = parseSettings(JSON.stringify({
+    reduceFlashes: true,
+    highContrast: true,
+    colorblindSafe: true,
+    largeText: true,
+    soundCaptions: true,
+    climbSpeed: 0.85,
+  }), false);
+  assert.equal(parsed.reduceFlashes, true);
+  assert.equal(parsed.highContrast, true);
+  assert.equal(parsed.colorblindSafe, true);
+  assert.equal(parsed.largeText, true);
+  assert.equal(parsed.soundCaptions, true);
+  assert.equal(parsed.climbSpeed, 0.85);
+
+  // Non-boolean / invalid values fall back to defaults rather than persisting junk.
+  const invalid = parseSettings(JSON.stringify({
+    reduceFlashes: 'yes',
+    highContrast: 1,
+    colorblindSafe: null,
+    largeText: 'true',
+    soundCaptions: 0,
+    climbSpeed: 0.5,
+  }), true);
+  assert.equal(invalid.reduceFlashes, true); // prefersReducedMotion default
+  assert.equal(invalid.highContrast, false);
+  assert.equal(invalid.colorblindSafe, false);
+  assert.equal(invalid.largeText, false);
+  assert.equal(invalid.soundCaptions, false);
+  assert.equal(invalid.climbSpeed, 1);
+
+  for (const bad of [0, 0.7, 0.85, 1, 2, '0.85', null, undefined]) {
+    assert.equal(readClimbSpeed(bad, 0.7), bad === 0.7 || bad === 0.85 || bad === 1 ? bad : 0.7);
+  }
+  assert.equal(parseSettings(JSON.stringify({ climbSpeed: 2 }), false).climbSpeed, 1);
+  assert.equal(parseSettings(JSON.stringify({ climbSpeed: 'fast' }), false).climbSpeed, 1);
+});
+
+test('effectiveClimbSpeed scales Casual only and forces 1 in Sprint/cinematics/editor', () => {
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 0.7 }, { mode: 'casual' }), 0.7);
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 0.85 }, { mode: 'casual' }), 0.85);
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 1 }, { mode: 'casual' }), 1);
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 0.7 }, { mode: 'sprint' }), 1);
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 0.7 }, { mode: 'casual', blocked: true }), 1);
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 0.7 }, { mode: 'sprint', blocked: true }), 1);
+  assert.equal(effectiveClimbSpeed(undefined, { mode: 'casual' }), 1);
+  assert.equal(effectiveClimbSpeed({ climbSpeed: 9 }, { mode: 'casual' }), 1);
 });
 
 test('parseSettings migrates legacy audio and screen-shake storage keys', () => {
@@ -207,11 +269,20 @@ test('Settings sliders drive --pct fill and keybind rows show power badges while
     panel.onOpen();
 
     const tabs = findByClass(parent, 'settings-tab');
-    assert.equal(tabs.length, 4);
+    assert.equal(tabs.length, 6);
+    assert.match(tabs.map((t) => t.innerHTML).join(' '), /Accessibility/);
+    // Accessibility tab carries the moved + new toggles and the climb-speed segmented control.
+    const panelText = parent.textContent;
+    for (const label of [
+      'Reduced motion', 'Screen shake', 'Reduce bright flashes',
+      'High-contrast HUD & reticle', 'Colorblind-safe indicators', 'Larger text & captions',
+      'Visual sound cues', 'Climb speed',
+    ]) assert.ok(panelText.includes(label), `accessibility control present: ${label}`);
+    assert.ok(panelText.includes('Official Sunset Sprint always runs at 100%'));
     for (const tab of tabs) assert.match(tab.innerHTML, /settings-tab-icon[\s\S]*<svg/);
 
-    const sliders = findByClass(parent, 'settings-slider-row')
-      .map((row) => findByClass(row, 'settings-range')[0]);
+    const sliderRows = findByClass(parent, 'settings-slider-row');
+    const sliders = sliderRows.map((row) => findByClass(row, 'settings-range')[0]);
     assert.equal(sliders.length, 4);
     const master = sliders[0];
     assert.equal(master.style['--pct'], `${Math.round(store.value.masterVolume * 100)}%`);
@@ -219,7 +290,7 @@ test('Settings sliders drive --pct fill and keybind rows show power badges while
     master.trigger('input');
     assert.equal(master.style['--pct'], '35%');
     assert.ok(Math.abs(store.value.masterVolume - 0.35) < 1e-9);
-    assert.equal(findByClass(parent, 'settings-pct')[0].textContent, '35%');
+    assert.equal(findByClass(sliderRows[0], 'settings-pct')[0].textContent, '35%');
 
     const badges = findByClass(parent, 'settings-key-icon');
     assert.equal(badges.length, 2);
@@ -731,5 +802,79 @@ test('TouchControls disables suspended powers, clears armed reticle, and restore
     assert.equal(earthBtn.disabled, false, 'button re-enables when suspension ends');
     assert.equal(earthBtn.classList.contains('is-suspended'), false);
     assert.equal(earthBtn.dataset.suspendLabel, undefined);
+  });
+});
+
+test('Hud visual sound cues render from SimEvents only when soundCaptions is on, throttled and capped', async () => {
+  const { Hud, soundCaptionForEvent } = await import('../src/ui/hud');
+  assert.equal(soundCaptionForEvent({ type: 'lightning', x: 0, y: 0, hitGary: true }), '⚡ Lightning');
+  assert.equal(soundCaptionForEvent({ type: 'boulderSpawn', x: 0, y: 0, r: 10 }), '🪨 Boulder');
+  assert.equal(soundCaptionForEvent({ type: 'hazardCue', kind: 'bearSpook', x: 0, y: 0 }), '🐻 Bear startled');
+  assert.equal(soundCaptionForEvent({ type: 'goatHit', x: 0, y: 0, kind: 'butt' }), '🐐 Goat');
+  assert.equal(soundCaptionForEvent({ type: 'beeSwarm', x: 0, y: 0, kind: 'burst' }), '🐝 Bees');
+  assert.equal(soundCaptionForEvent({ type: 'shrine', x: 0, y: 0, to: 'wind', power: 'gust' }), '🔔 Shrine built');
+  assert.equal(soundCaptionForEvent({ type: 'clutchSave', x: 0, y: 0, refund: 10 }), '✨ Clutch save');
+  assert.equal(soundCaptionForEvent({ type: 'win', seconds: 1 }), '☀️ Summit reached');
+  assert.equal(soundCaptionForEvent({ type: 'gust', x: 0, y: 0, dx: 1, dy: 0, strength: 1 }), null);
+
+  withFakeDom(() => {
+    const parent = new FakeElement('div');
+    const hud = new Hud(parent as unknown as HTMLElement);
+    const internals = hud as unknown as {
+      captionLayer: FakeElement;
+    };
+    const apply = (soundCaptions: boolean) => hud.applySettings({
+      hudControls: true,
+      reducedMotion: false,
+      earthLabel: 'Q',
+      boulderLabel: 'Space',
+      swapMousePowers: false,
+      soundCaptions,
+      reduceFlashes: true,
+      highContrast: true,
+      colorblindSafe: true,
+      largeText: true,
+    });
+    const lightning = { type: 'lightning', x: 0, y: 0, hitGary: true } as const;
+
+    // Off by default / when disabled: no captions, layer hidden.
+    hud.onEvents([lightning], 0);
+    assert.equal(internals.captionLayer.hidden, true);
+    assert.equal(internals.captionLayer.children.length, 0);
+    apply(false);
+    hud.onEvents([lightning], 0);
+    assert.equal(internals.captionLayer.children.length, 0);
+
+    // On: captions toggle accessibility classes on the host container too.
+    apply(true);
+    assert.equal(internals.captionLayer.hidden, false);
+    assert.equal(parent.classList.contains('reduce-flashes'), true);
+    assert.equal(parent.classList.contains('high-contrast'), true);
+    assert.equal(parent.classList.contains('colorblind-safe'), true);
+    assert.equal(parent.classList.contains('large-text'), true);
+
+    hud.onEvents([lightning], 0);
+    assert.equal(internals.captionLayer.children.length, 1);
+    assert.equal(internals.captionLayer.children[0].textContent, '⚡ Lightning');
+    // Rapid repeat of the same cue is deduped/throttled.
+    hud.onEvents([lightning], 0);
+    assert.equal(internals.captionLayer.children.length, 1);
+
+    // Distinct cues stack, capped at 3 visible.
+    hud.onEvents([
+      { type: 'boulderSpawn', x: 0, y: 0, r: 10 },
+      { type: 'hazardCue', kind: 'bearSpook', x: 0, y: 0 },
+      { type: 'goatHit', x: 0, y: 0, kind: 'bonk' },
+      { type: 'beeSwarm', x: 0, y: 0, kind: 'burst' },
+      { type: 'shrine', x: 0, y: 0, to: 'wind', power: 'gust' },
+    ], 0);
+    assert.equal(internals.captionLayer.children.length, 3);
+
+    // Turning off clears the stack.
+    apply(false);
+    assert.equal(internals.captionLayer.hidden, true);
+    assert.equal(internals.captionLayer.children.length, 0);
+    hud.onEvents([{ type: 'clutchSave', x: 0, y: 0, refund: 5 }], 0);
+    assert.equal(internals.captionLayer.children.length, 0);
   });
 });

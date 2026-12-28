@@ -1,12 +1,10 @@
 import type { GameAudio } from '../audio/game-audio';
-import { getCommunityService } from '../community/api';
 import type { CommunityCourseDetail } from '../community/types';
 import type { CustomCourseBanner } from '../editor/custom-banner';
 import type { LevelEditorController } from '../editor/editor';
 import type { DocumentLoadRequest } from '../editor/ui';
 import type { Renderer } from '../render/renderer';
-import { decodeCustomLevel, extractCustomParam } from '../sim/custom-codec';
-import { compileCustomLevel, type CustomLevelDoc } from '../sim/custom-level';
+import type { CustomLevelDoc } from '../sim/custom-level';
 import type { LevelDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
 import type { Hud } from '../ui/hud';
@@ -74,14 +72,18 @@ export class EditorHost {
   }
 
   /** Resolve initial `?course=` or `?custom=` query parameters during boot. */
-  resolveBootCourse(opts: {
+  async resolveBootCourse(opts: {
     customParam: string | null;
     courseParam: string | null;
     bootCourseResult?: BootCourseResult;
-  }): void {
+  }): Promise<void> {
     const { customParam, courseParam, bootCourseResult } = opts;
     if (courseParam && bootCourseResult) {
       if (bootCourseResult.ok) {
+        const [{ decodeCustomLevel }, { compileCustomLevel }] = await Promise.all([
+          import('../sim/custom-codec'),
+          import('../sim/custom-level'),
+        ]);
         const decoded = decodeCustomLevel(bootCourseResult.course.code);
         if (decoded.ok) {
           this.activeCustomDoc = decoded.doc;
@@ -97,6 +99,10 @@ export class EditorHost {
         this.customDecodeError = bootCourseResult.error;
       }
     } else if (customParam) {
+      const [{ decodeCustomLevel, extractCustomParam }, { compileCustomLevel }] = await Promise.all([
+        import('../sim/custom-codec'),
+        import('../sim/custom-level'),
+      ]);
       const decoded = decodeCustomLevel(extractCustomParam(customParam));
       if (decoded.ok) {
         this.activeCustomDoc = decoded.doc;
@@ -128,7 +134,10 @@ export class EditorHost {
       doc,
       community: {
         course,
-        onToggleLike: () => getCommunityService().toggleLike(course.id),
+        onToggleLike: () =>
+          import('../community/api').then(({ getCommunityService }) =>
+            getCommunityService().toggleLike(course.id),
+          ),
         onOpenBoard: () => rt.pause.openCommunity('title'),
       },
       onOpenInArchitect: course.allowRemix
@@ -150,6 +159,12 @@ export class EditorHost {
 
   async startCommunityCourse(course: CommunityCourseDetail): Promise<void> {
     const rt = this.requireRuntime();
+    const seq = ++this.courseSeq;
+    const [{ decodeCustomLevel }, { compileCustomLevel }] = await Promise.all([
+      import('../sim/custom-codec'),
+      import('../sim/custom-level'),
+    ]);
+    if (seq !== this.courseSeq) return;
     const decoded = decodeCustomLevel(course.code);
     if (!decoded.ok) {
       throw new Error(decoded.error || 'Could not decode community course.');
@@ -157,7 +172,6 @@ export class EditorHost {
     this.closeEditorIfOpen();
     rt.restartWipe.cancel();
     rt.clearTitle();
-    const seq = ++this.courseSeq;
     this.activeCustomDoc = decoded.doc;
     this.activeCommunityCourse = course;
     this.customLevelDef = this.tagCustomLevel(
@@ -172,12 +186,15 @@ export class EditorHost {
     });
     const mounted = await this.mountCommunityBanner(decoded.doc, course, seq);
     if (!mounted || seq !== this.courseSeq) return;
-    void getCommunityService().recordAttempt(course.id).catch(() => {});
+    void import('../community/api')
+      .then(({ getCommunityService }) => getCommunityService().recordAttempt(course.id))
+      .catch(() => {});
     rt.pause.resume();
   }
 
   async remixCommunityCourse(course: CommunityCourseDetail): Promise<void> {
     if (!course.allowRemix) return;
+    const { decodeCustomLevel } = await import('../sim/custom-codec');
     const decoded = decodeCustomLevel(course.code);
     if (!decoded.ok) return;
     await this.openEditor(decoded.doc, {
@@ -299,9 +316,12 @@ export class EditorHost {
         : undefined;
       await this.openEditor(this.activeCustomDoc ?? undefined, editorRequest);
     } else if (this.activeCustomDoc && this.activeCommunityCourse && customBannerMod) {
+      const courseId = this.activeCommunityCourse.id;
       rt.pause.setActiveCommunityCourse(this.activeCommunityCourse);
       await this.mountCommunityBanner(this.activeCustomDoc, this.activeCommunityCourse);
-      void getCommunityService().recordAttempt(this.activeCommunityCourse.id).catch(() => {});
+      void import('../community/api')
+        .then(({ getCommunityService }) => getCommunityService().recordAttempt(courseId))
+        .catch(() => {});
     } else if (this.activeCustomDoc && customBannerMod) {
       const docForBanner = this.activeCustomDoc;
       this.customBanner = new customBannerMod.CustomCourseBanner({
@@ -318,7 +338,10 @@ export class EditorHost {
 
   recordCommunityAttemptIfActive(): void {
     if (!this.activeCommunityCourse) return;
-    void getCommunityService().recordAttempt(this.activeCommunityCourse.id).catch(() => {});
+    const courseId = this.activeCommunityCourse.id;
+    void import('../community/api')
+      .then(({ getCommunityService }) => getCommunityService().recordAttempt(courseId))
+      .catch(() => {});
   }
 
   recordCommunityClear(sim: Sim, tainted: boolean): void {
@@ -326,8 +349,14 @@ export class EditorHost {
     const rt = this.runtime;
     const courseRef = this.activeCommunityCourse;
     const timeMs = Math.round(sim.wonAt ?? sim.runTimeMs ?? sim.now);
-    void getCommunityService()
-      .recordClear(courseRef.id, { timeMs, deaths: sim.deaths, loadout: sim.loadout })
+    void import('../community/api')
+      .then(({ getCommunityService }) =>
+        getCommunityService().recordClear(courseRef.id, {
+          timeMs,
+          deaths: sim.deaths,
+          loadout: sim.loadout,
+        }),
+      )
       .then((res) => {
         if (this.activeCommunityCourse?.id === courseRef.id) {
           this.activeCommunityCourse.plays = res.plays;

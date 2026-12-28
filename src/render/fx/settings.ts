@@ -1,6 +1,7 @@
 let screenShakeEnabled = true;
 let cartoonSplatsEnabled = true;
 let reducedMotionEnabled = false;
+let reduceFlashesEnabled = false;
 
 export function setScreenShake(enabled: boolean) {
   screenShakeEnabled = enabled;
@@ -24,4 +25,12 @@ export function setReducedMotion(enabled: boolean) {
 
 export function isReducedMotionEnabled(): boolean {
   return reducedMotionEnabled;
+}
+
+export function setReduceFlashes(enabled: boolean) {
+  reduceFlashesEnabled = enabled;
+}
+
+export function isReduceFlashesEnabled(): boolean {
+  return reduceFlashesEnabled;
 }

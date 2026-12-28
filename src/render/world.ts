@@ -1,5 +1,5 @@
 import { registerLandmarks, type FieldLandmark } from './story/discoveries';
-import { field } from './story/field';
+import type { StoryField } from './story/field';
 import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
 import { getLevel, type LevelDef } from '../sim/level';
@@ -58,7 +58,37 @@ const _glowPos = new THREE.Vector3();
 const _glowScale = new THREE.Vector3();
 const _glowMat = new THREE.Matrix4();
 const _glowColor = new THREE.Color();
+const _staticFlamePos = new THREE.Vector3();
 const MAX_SHRINE_RIBBONS = 32;
+const DEFAULT_CULL_HALF_SPAN = 1350;
+/** Wide, global, or continuously moving hazards that should always update even when far from the camera center. */
+const ALWAYS_UPDATE_HAZARDS = new Set<string>([
+  'avalanche',
+  'boulder',
+  'snowball',
+  'storm',
+  'lavaBomb',
+  'dustDevil',
+  'sunFlare',
+  'soulTube',
+]);
+
+interface AnimatedObj {
+  obj: THREE.Object3D;
+  simX: number;
+}
+
+function isHazardInSpan(h: Sim['hazards'][number], cx: number, span: number): boolean {
+  const def = (h as { def?: { x1?: number; x2?: number } }).def;
+  if (def && typeof def.x1 === 'number' && typeof def.x2 === 'number') {
+    const lo = Math.min(def.x1, def.x2);
+    const hi = Math.max(def.x1, def.x2);
+    return hi >= cx - span && lo <= cx + span;
+  }
+  const swarmX = (h as { swarmX?: number }).swarmX;
+  if (typeof swarmX === 'number' && Math.abs(swarmX - cx) <= span) return true;
+  return Math.abs(h.lurePoint().x - cx) <= span;
+}
 const WINDSOCK_POLE_GEO = new THREE.CylinderGeometry(0.036, 0.048, 2.25, 6);
 const WINDSOCK_BAND_A_GEO = new THREE.CylinderGeometry(0.075, 0.125, 0.34, 8, 1, true);
 const WINDSOCK_BAND_B_GEO = new THREE.CylinderGeometry(0.055, 0.075, 0.28, 8, 1, true);
@@ -88,19 +118,22 @@ export class WorldView {
   private markers = new SkyRockMarkers(this.dynamic);
   private shrineCount = 0;
   private graveCount = 0;
-  private flames: THREE.Object3D[] = [];
-  private spinners: THREE.Object3D[] = [];
-  private lavaWaxes: THREE.Object3D[] = [];
-  private shrineAccents: THREE.Object3D[] = [];
-  private staticFlames: THREE.Object3D[] = [];
+  private flames: AnimatedObj[] = [];
+  private spinners: AnimatedObj[] = [];
+  private lavaWaxes: AnimatedObj[] = [];
+  private shrineAccents: AnimatedObj[] = [];
+  private staticFlames: AnimatedObj[] = [];
   private flag!: THREE.Object3D;
   private flagSimX = 0;
   private flagGustWhip = 0;
   private flagGustDir = 1;
   private tent: THREE.Object3D | null = null;
   private tentSimX = 0;
-  field?: ReturnType<typeof field>;
+  field?: StoryField;
   discoveries: FieldLandmark[] = [];
+  private storyFieldGen = 0;
+  private storyFieldPromise: Promise<void> | null = null;
+  private storyFieldLoaded = false;
   private updateCamp?: (time: number) => void;
   private tentBaseRotY = 0.38;
   private tentGust = 0;
@@ -134,10 +167,10 @@ export class WorldView {
   private ribbonAnchors: { x: number; y: number; z: number; phase: number; scale: number; gustWhip: number; gustDir: number }[] = [];
   private shrineGlowPool: THREE.InstancedMesh | null = null;
   private shrineGlowDefs: { x: number; y: number; z: number; slope: number; tier: number }[] = [];
-  private windsocks: { pivot: THREE.Group; x1: number; x2: number; dir: -1 | 1; phase: number }[] = [];
+  private windsocks: { pivot: THREE.Group; simX: number; x1: number; x2: number; dir: -1 | 1; phase: number }[] = [];
   private customCheckpoints: { x: number; pivot: THREE.Group; mat: THREE.MeshToonMaterial; lit: boolean; phase: number }[] = [];
   private triggerPads: { x: number; y: number; halfWidth: number; plate: THREE.Mesh; mat: THREE.MeshToonMaterial; pressed: boolean }[] = [];
-  private gravityZoneVisuals: { mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }[] = [];
+  private gravityZoneVisuals: { mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number; x1: number; x2: number }[] = [];
   private readonly shrineGlowGeo = new THREE.SphereGeometry(0.19, 8, 6);
   private readonly shrineGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffc46a,
@@ -156,10 +189,10 @@ export class WorldView {
   private readonly cullMarmots: THREE.Scene['onBeforeRender'] = (renderer, scene, camera, geometry, material, group) => {
     this.previousSceneRender.call(scene, renderer, scene, camera, geometry, material, group);
     if (this.marmots.length === 0) return;
+    // Skip orthographic sun shadow-map passes so only the main perspective camera computes marmot frustum culling.
+    if (!(camera instanceof THREE.PerspectiveCamera)) return;
     // On a narrow screen the camera leads Gary far enough that the payoff needs an earlier cue.
-    if (camera instanceof THREE.PerspectiveCamera) {
-      this.marmotApproachLead = 150 * (1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.05));
-    }
+    this.marmotApproachLead = 150 * (1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.05));
     // scene.onBeforeRender runs before WebGLRenderer updates world matrices, so sync camera and marmot roots first.
     if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
     this.marmotFrustum.setFromProjectionMatrix(
@@ -315,7 +348,7 @@ export class WorldView {
    * switching to a different mountain disposes and rebuilds the static world cleanly.
    */
   setSim(sim: Sim) {
-    const changedCamp = Boolean(sim.level.hasDynamicCamp) && sim.mode !== this.sim.mode;
+    const changedCamp = Boolean(sim.level.hasDynamicCamp || sim.level.hasStoryCamp) && sim.mode !== this.sim.mode;
     this.sim = sim;
     this.dynamic.clear();
     for (const f of this.followers.values()) f.dispose?.();
@@ -362,6 +395,9 @@ export class WorldView {
   }
 
   private disposeStatic() {
+    this.storyFieldGen++;
+    this.storyFieldPromise = null;
+    this.storyFieldLoaded = false;
     for (const fn of this.staticDisposables) fn();
     this.staticDisposables.length = 0;
     this.group.clear();
@@ -396,7 +432,48 @@ export class WorldView {
     this.levelRef = null;
   }
 
+  /**
+   * Lazily load and mount the active mountain's story field when applicable.
+   * Guarded by a generation counter so level switches or disposals never leak stale props.
+   */
+  ensureStoryField(): Promise<void> {
+    if (!this.levelId || !this.sim.level.hasStoryCamp || this.sim.mode !== 'casual') {
+      return Promise.resolve();
+    }
+    if (this.field || this.storyFieldLoaded) return Promise.resolve();
+    if (this.storyFieldPromise) return this.storyFieldPromise;
+    const gen = this.storyFieldGen;
+    const sim = this.sim;
+    const levelId = sim.level.id;
+    const parent = this.group;
+    const files = this.careerFiles?.();
+    const isCancelled = () => gen !== this.storyFieldGen || this.levelId !== levelId;
+    const promise = import('./story/field')
+      .then((m) => m.loadField(sim, parent, files, isCancelled))
+      .then((loaded) => {
+        if (!loaded) return;
+        if (isCancelled()) {
+          loaded.dispose();
+          return;
+        }
+        this.field = loaded;
+        this.storyFieldLoaded = true;
+        this.discoveries.push(...registerLandmarks(levelId, loaded.landmarks));
+        this.staticDisposables.push(loaded.dispose);
+        loaded.update(sim.gary.x, 0, this.reducedMotion);
+      })
+      .catch((err) => {
+        if (gen === this.storyFieldGen) this.storyFieldPromise = null;
+        console.error('[WorldView] Failed to load story field:', err);
+      });
+    this.storyFieldPromise = promise;
+    return promise;
+  }
+
   private buildStatic() {
+    this.storyFieldGen++;
+    this.storyFieldPromise = null;
+    this.storyFieldLoaded = false;
     this.levelId = this.sim.level.id;
     this.levelRef = this.sim.level;
     this.biomes = new BiomeMap(this.sim.level.biomes, this.sim.level.visualTheme, this.sim.level.themeOverrides);
@@ -424,9 +501,7 @@ export class WorldView {
     this.cloudDrift = 0;
     const landmarks = buildLandmarks(this.sim, this.group, this.decor, this.biomes, onDispose);
     if (this.sim.level.hasStoryCamp && this.sim.mode === 'casual') {
-      this.field = field(this.sim, this.group, this.careerFiles?.());
-      this.discoveries.push(...registerLandmarks(this.sim.level.id, this.field.landmarks));
-      onDispose(this.field.dispose);
+      void this.ensureStoryField();
     }
     this.flag = landmarks.flag;
     this.flagSimX = landmarks.flagX;
@@ -436,7 +511,15 @@ export class WorldView {
     this.tentSimX = landmarks.tentX;
     this.campGlow = landmarks.campGlow;
     this.vignettes = landmarks.vignettes;
-    this.staticFlames = landmarks.staticFlames;
+    if (landmarks.staticFlames.length > 0) {
+      this.group.updateMatrixWorld(true);
+      this.staticFlames = landmarks.staticFlames.map((obj) => {
+        obj.getWorldPosition(_staticFlamePos);
+        return { obj, simX: fromX(_staticFlamePos.x) };
+      });
+    } else {
+      this.staticFlames = [];
+    }
     this.marmots = landmarks.marmots;
     this.scorecardGeos = landmarks.scorecardGeos;
 
@@ -473,7 +556,7 @@ export class WorldView {
           b3.position.y = 0.76;
           pivot.add(b1, b2, b3);
           this.group.add(pivot);
-          this.windsocks.push({ pivot, x1: z.x1, x2: z.x2, dir, phase: zi * 2.3 + mi * 1.4 });
+          this.windsocks.push({ pivot, simX: sx, x1: z.x1, x2: z.x2, dir, phase: zi * 2.3 + mi * 1.4 });
         }
       }
     }
@@ -637,7 +720,7 @@ export class WorldView {
           () => edgeGeo.dispose(),
           () => edgeMat.dispose(),
         );
-        this.gravityZoneVisuals.push({ mat: fillMat, baseOpacity: fillMat.opacity, phase: i * 1.9 });
+        this.gravityZoneVisuals.push({ mat: fillMat, baseOpacity: fillMat.opacity, phase: i * 1.9, x1: z.x1, x2: z.x2 });
       }
     }
 
@@ -792,13 +875,15 @@ export class WorldView {
     this.cliff?.applyAtmosphere(a);
   }
 
-  update(dt: number, t: number, alpha = 1) {
+  update(dt: number, t: number, alpha = 1, camX?: number, camHalfSpan?: number) {
     if (!this.levelId) return;
+    const sim = this.sim;
+    const cx = camX ?? sim.focus.x;
+    const span = camHalfSpan ?? DEFAULT_CULL_HALF_SPAN;
     this.grassUniforms.breeze.value = t;
     decayGrassGust(this.grassUniforms, dt);
-    this.field?.update(this.sim.gary.x,t,this.reducedMotion);
-    this.vignettes?.update(t, this.sim);
-    const sim = this.sim;
+    this.field?.update(sim.gary.x, t, this.reducedMotion);
+    this.vignettes?.update(t, sim);
     this.scars.update(dt, sim);
     this.birds?.update(dt, t);
     // Each hazard's moving part: made when the hazard appears, dropped when it's gone.
@@ -807,6 +892,7 @@ export class WorldView {
     for (const h of sim.hazards) {
       seen.add(h.id);
       let f = this.followers.get(h.id);
+      const isFresh = !f;
       if (!f) {
         const follow = viewOf(h).follow;
         if (!follow) continue;
@@ -815,7 +901,9 @@ export class WorldView {
         this.followerKinds.set(h.id, h.kind);
         this.dynamic.add(f.object);
       }
-      f.update(sim, dt, t, alpha, this.reducedMotion);
+      if (isFresh || dt === 0 || ALWAYS_UPDATE_HAZARDS.has(h.kind) || isHazardInSpan(h, cx, span)) {
+        f.update(sim, dt, t, alpha, this.reducedMotion);
+      }
     }
     for (const [id, f] of this.followers) {
       if (!seen.has(id)) {
@@ -831,6 +919,8 @@ export class WorldView {
     this.chronoView.update(sim.powers.chronos, sim, t);
     this.markers.update(sim, t);
 
+    const prevGlowCount = this.shrineGlowDefs.length;
+    const prevRibbonCount = this.ribbonAnchors.length;
     while (this.shrineCount < sim.shrines.length) {
       const s = sim.shrines[this.shrineCount++];
       const m = makeShrine(s.power, s.x, this.biomes, s.tier ?? 0, this.shrineMonument);
@@ -895,17 +985,17 @@ export class WorldView {
       }
       this.dynamic.add(m);
       const flame = m.getObjectByName('flame');
-      if (flame) this.flames.push(flame);
+      if (flame) this.flames.push({ obj: flame, simX: s.x });
       const spinner = m.getObjectByName('spinner');
-      if (spinner) this.spinners.push(spinner);
+      if (spinner) this.spinners.push({ obj: spinner, simX: s.x });
       const lavaWax = m.getObjectByName('lavaWax');
-      if (lavaWax) this.lavaWaxes.push(lavaWax);
+      if (lavaWax) this.lavaWaxes.push({ obj: lavaWax, simX: s.x });
       const halo = m.getObjectByName('devotionHalo');
-      if (halo) this.shrineAccents.push(halo);
+      if (halo) this.shrineAccents.push({ obj: halo, simX: s.x });
       const statueHalo = m.getObjectByName('statueHalo');
-      if (statueHalo) this.shrineAccents.push(statueHalo);
+      if (statueHalo) this.shrineAccents.push({ obj: statueHalo, simX: s.x });
       for (const child of m.children) {
-        if (child.name === 'devotionSpark') this.shrineAccents.push(child);
+        if (child.name === 'devotionSpark') this.shrineAccents.push({ obj: child, simX: s.x });
       }
     }
     while (this.graveCount < sim.graves.length) {
@@ -916,8 +1006,10 @@ export class WorldView {
     }
     const dusk = this.dusk;
     const flameScale = 1 + dusk * 0.42;
-    for (const f of this.flames) {
-      f.scale.set(
+    for (let i = 0; i < this.flames.length; i++) {
+      const f = this.flames[i];
+      if (Math.abs(f.simX - cx) > span) continue;
+      f.obj.scale.set(
         (1 + Math.sin(t * 17) * 0.15) * flameScale,
         (1 + Math.sin(t * 11) * 0.25) * flameScale,
         flameScale,
@@ -932,9 +1024,15 @@ export class WorldView {
         this.campGlow.scale.setScalar((1.32 + dusk * 0.42) * (0.94 + 0.06 * flicker));
       }
     }
-    for (const sp of this.spinners) sp.rotation.z -= dt * 4.5;
+    for (let i = 0; i < this.spinners.length; i++) {
+      const sp = this.spinners[i];
+      if (Math.abs(sp.simX - cx) > span) continue;
+      sp.obj.rotation.z -= dt * 4.5;
+    }
     for (let w = 0; w < this.lavaWaxes.length; w++) {
-      const group = this.lavaWaxes[w];
+      const entry = this.lavaWaxes[w];
+      if (Math.abs(entry.simX - cx) > span) continue;
+      const group = entry.obj;
       for (let i = 0; i < group.children.length; i++) {
         const blob = group.children[i];
         const baseY = typeof blob.userData.baseY === 'number' ? blob.userData.baseY : blob.position.y;
@@ -947,8 +1045,11 @@ export class WorldView {
       this.shrineGlowPool.visible = visible;
       if (visible) {
         (this.shrineGlowPool.material as THREE.MeshBasicMaterial).opacity = 0.06 + dusk * 0.34;
+        let updated = false;
         for (let i = 0; i < this.shrineGlowDefs.length; i++) {
           const d = this.shrineGlowDefs[i];
+          if (i < prevGlowCount && Math.abs(fromX(d.x) - cx) > span) continue;
+          updated = true;
           const breathe = 0.88 + 0.12 * Math.sin(t * 6.2 + d.x * 0.6);
           const radius = (1.1 + d.tier * 0.24) * (1 + dusk * 0.18) * (0.95 + 0.05 * breathe);
           _glowPos.set(d.x, d.y, d.z);
@@ -959,7 +1060,7 @@ export class WorldView {
           this.shrineGlowPool.setMatrixAt(i, _glowMat);
         }
         this.shrineGlowPool.count = this.shrineGlowDefs.length;
-        this.shrineGlowPool.instanceMatrix.needsUpdate = true;
+        if (updated) this.shrineGlowPool.instanceMatrix.needsUpdate = true;
       }
     }
     this.flagGustWhip *= Math.exp(-dt * 2.8);
@@ -967,9 +1068,12 @@ export class WorldView {
     if (this.shrineRibbons && this.ribbonAnchors.length > 0) {
       const wind = sim.wind.phase === 'blow' ? sim.wind.strength : 0;
       const windDir = sim.wind.dir;
+      let updated = false;
       for (let i = 0; i < this.ribbonAnchors.length; i++) {
         const a = this.ribbonAnchors[i];
-        a.gustWhip *= Math.exp(-dt * 2.8);
+        if (a.gustWhip > 0) a.gustWhip *= Math.exp(-dt * 2.8);
+        if (i < prevRibbonCount && Math.abs(fromX(a.x) - cx) > span) continue;
+        updated = true;
         const whip = this.reducedMotion ? 0 : a.gustWhip;
         const boost = 0.22 + wind * 0.9 + whip * 0.95;
         _ribbonEuler.set(
@@ -986,24 +1090,29 @@ export class WorldView {
         _ribbonMat.compose(_ribbonPos, _ribbonQuat, _ribbonScale);
         this.shrineRibbons.setMatrixAt(i, _ribbonMat);
       }
-      this.shrineRibbons.instanceMatrix.needsUpdate = true;
+      if (updated) this.shrineRibbons.instanceMatrix.needsUpdate = true;
     }
     for (let i = 0; i < this.shrineAccents.length; i++) {
-      const accent = this.shrineAccents[i];
+      const entry = this.shrineAccents[i];
+      if (Math.abs(entry.simX - cx) > span) continue;
+      const accent = entry.obj;
       const baseY = typeof accent.userData.baseY === 'number' ? accent.userData.baseY : accent.position.y;
       const phase = typeof accent.userData.phase === 'number' ? accent.userData.phase : i * 1.3;
       accent.position.y = baseY + Math.sin(t * 2.1 + phase) * (accent.name === 'devotionSpark' ? 0.06 : 0.045);
       if (accent.name === 'devotionHalo' || accent.name === 'statueHalo') accent.rotation.z += dt * 0.55;
       else accent.rotation.y += dt * 1.4;
     }
-    for (const f of this.staticFlames) {
-      f.scale.set(
+    for (let i = 0; i < this.staticFlames.length; i++) {
+      const f = this.staticFlames[i];
+      if (Math.abs(f.simX - cx) > span) continue;
+      f.obj.scale.set(
         (1 + Math.sin(t * 15) * 0.12) * (1 + dusk * 0.18),
         (1 + Math.sin(t * 10) * 0.2) * (1 + dusk * 0.18),
         (1 + Math.cos(t * 13) * 0.12) * (1 + dusk * 0.18),
       );
     }
     for (const marmot of this.marmots) {
+      if (Math.abs(marmot.x - cx) > span) continue;
       updateMarmotPerformance(marmot, sim.gary.x, dt, t, this.reducedMotion, sim.won, this.marmotApproachLead);
     }
     this.cloudDrift += dt * 0.25;
@@ -1014,6 +1123,7 @@ export class WorldView {
     this.flag.rotation.z = this.reducedMotion ? 0 : -this.flagGustWhip * 0.16 * this.flagGustDir;
     for (let i = 0; i < this.windsocks.length; i++) {
       const ws = this.windsocks[i];
+      if (Math.abs(ws.simX - cx) > span) continue;
       const activeZone = sim.gary.x >= ws.x1 && sim.gary.x <= ws.x2;
       const strength = activeZone ? sim.wind.strength : 0.18 + 0.08 * Math.sin(t * 1.4 + ws.phase);
       const lift = THREE.MathUtils.clamp(strength, 0.1, 1);
@@ -1025,6 +1135,7 @@ export class WorldView {
     }
     for (let i = 0; i < this.customCheckpoints.length; i++) {
       const cp = this.customCheckpoints[i];
+      if (Math.abs(cp.x - cx) > span) continue;
       const lit = sim.checkpoint.x >= cp.x - 10;
       if (lit !== cp.lit) {
         cp.lit = lit;
@@ -1035,6 +1146,7 @@ export class WorldView {
     }
     for (let i = 0; i < this.triggerPads.length; i++) {
       const tp = this.triggerPads[i];
+      if (Math.abs(tp.x - cx) > span) continue;
       const pressed =
         Math.abs(sim.gary.x - tp.x) <= tp.halfWidth + 16 &&
         Math.abs(sim.gary.feetY - tp.y) <= 28 &&
@@ -1048,6 +1160,7 @@ export class WorldView {
     }
     for (let i = 0; i < this.gravityZoneVisuals.length; i++) {
       const gz = this.gravityZoneVisuals[i];
+      if (gz.x2 < cx - span || gz.x1 > cx + span) continue;
       const shimmer = this.reducedMotion ? 0 : Math.sin(t * 1.8 + gz.phase) * 0.022;
       gz.mat.opacity = Math.max(0.02, gz.baseOpacity + shimmer);
     }

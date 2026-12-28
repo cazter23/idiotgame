@@ -67,7 +67,16 @@ function collectGeometries(root: THREE.Object3D): Set<THREE.BufferGeometry> {
 
 function collectMaterialHexColors(root: THREE.Object3D): Set<number> {
   const colors = new Set<number>();
+  const tmp = new THREE.Color();
   root.traverse((obj) => {
+    const inst = obj as THREE.InstancedMesh;
+    if (inst.isInstancedMesh && inst.instanceColor && inst.count > 0) {
+      for (let i = 0; i < inst.count; i++) {
+        inst.getColorAt(i, tmp);
+        colors.add(tmp.getHex());
+      }
+      return;
+    }
     const mesh = obj as THREE.Mesh;
     if (!mesh.isMesh) return;
     const mats = Array.isArray(mesh.material) ? mesh.material : [mesh.material];

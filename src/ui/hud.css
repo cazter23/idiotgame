@@ -1098,3 +1098,108 @@
 @media (prefers-reduced-motion: reduce) {
   .controls span.is-new-arrival { animation: none; }
 }
+
+/* Accessibility: visual sound captions (driven by SimEvents in Hud.onEvents). */
+.sound-captions {
+  position: absolute;
+  right: max(16px, env(safe-area-inset-right));
+  bottom: max(92px, calc(env(safe-area-inset-bottom) + 84px));
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  z-index: 8;
+  pointer-events: none;
+}
+.sound-captions[hidden] { display: none; }
+.sound-caption {
+  padding: 4px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: rgba(27, 29, 43, 0.82);
+  color: #fff8e8;
+  font: 800 13px/1.2 var(--body);
+  letter-spacing: .02em;
+  box-shadow: 0 2px 0 var(--ink);
+  animation: sound-caption-in 180ms ease-out;
+}
+@keyframes sound-caption-in {
+  from { opacity: 0; transform: translateY(6px); }
+  to { opacity: 1; transform: none; }
+}
+#game.reduced-motion .sound-caption { animation: none; }
+@media (prefers-reduced-motion: reduce) { .sound-caption { animation: none; } }
+
+/* Accessibility: reduce bright flashes — steady (non-pulsing) warning/HUD states. */
+#game.reduce-flashes .devotion-badge.is-tier-3,
+#game.reduce-flashes .faith-bar.is-divine-flow,
+#game.reduce-flashes .controls span.is-new-arrival,
+#game.reduce-flashes .sprint-split-toast {
+  animation: none !important;
+}
+#game.reduce-flashes .faith.is-refund,
+#game.reduce-flashes .faith.is-refund .faith-fill { animation: none !important; }
+#game.reduce-flashes .tech-callout { animation-duration: 400ms; }
+
+/* Accessibility: high-contrast HUD — heavier outlines/backing so text pops on snow/sand/lava. */
+#game.high-contrast .msg,
+#game.high-contrast .bubble,
+#game.high-contrast .card,
+#game.high-contrast .stats,
+#game.high-contrast .altitude,
+#game.high-contrast .tutorial-memo,
+#game.high-contrast .sound-caption {
+  border-width: 3px;
+  box-shadow: 0 0 0 2px var(--paper), 0 4px var(--ink);
+}
+#game.high-contrast .bubble { background: #fffdf4; }
+#game.high-contrast .faith { border-width: 3px; box-shadow: 0 0 0 2px var(--paper), 0 3px var(--ink); }
+#game.high-contrast .faith-bar { border-width: 3px; }
+#game.high-contrast .controls { border-width: 3px; box-shadow: 0 0 0 2px var(--ink), 0 4px var(--ink); }
+#game.high-contrast .controls span { box-shadow: inset 0 0 0 2px var(--ink); }
+#game.high-contrast .sprint-clock,
+#game.high-contrast .sprint-zeal,
+#game.high-contrast .sprint-split-toast { border-width: 3px; box-shadow: 0 0 0 2px var(--paper), 0 3px var(--ink); }
+#game.high-contrast .sound-caption { background: #101322; color: #ffffff; border-color: #ffffff; }
+
+/* Accessibility: colorblind-safe indicators — blue/amber + ▲/▼ shape markers so nothing is red-vs-green alone. */
+#game.colorblind-safe .sprint-split-toast.is-ahead {
+  background: linear-gradient(180deg, #d6ecff 0%, #6cb6ff 100%);
+  color: #0b2d57;
+}
+#game.colorblind-safe .sprint-split-toast.is-ahead::before { content: '▲ '; font-weight: 900; }
+#game.colorblind-safe .sprint-split-toast.is-behind {
+  background: linear-gradient(180deg, #ffe9b8 0%, #ffb52e 100%);
+  color: #4a2b00;
+}
+#game.colorblind-safe .sprint-split-toast.is-behind::before { content: '▼ '; font-weight: 900; }
+#game.colorblind-safe .sprint-pace.is-none { background: #6cb6ff; color: #0b2d57; }
+#game.colorblind-safe .faith.low { background: #ffb52e; }
+#game.colorblind-safe .faith-cap { border-left: 3px dashed #1450a0; }
+#game.colorblind-safe .faith.denied,
+#game.colorblind-safe .faith-preview.over { background: #ffb52e; }
+#game.colorblind-safe .controls .is-depleted small { color: #1450a0; text-decoration: underline line-through; }
+#game.colorblind-safe .card-title { color: #1450a0; }
+#game.colorblind-safe .tutorial-memo.is-done .tutorial-head { background: #6cb6ff; }
+
+/* Accessibility: larger text & captions (~1.2x), widened so nothing clips. */
+#game.large-text .bubble { font-size: clamp(18px, 3.5vh, 29px); max-width: 44vw; }
+#game.large-text .msg { font-size: 1.2em; max-width: 42vw; }
+#game.large-text .card-sub { font-size: clamp(17px, 2.9vh, 26px); }
+#game.large-text .card-hint { font-size: 17px; }
+#game.large-text .stats,
+#game.large-text .altitude { font-size: 1.15em; }
+#game.large-text .faith-label { font-size: 1.15em; }
+#game.large-text .devotion-badge { font-size: 15px; }
+#game.large-text .controls { font-size: clamp(18px, 2.7dvh, 27px); }
+#game.large-text .controls b { font-size: 16px; }
+#game.large-text .tutorial-title { font-size: 20px; }
+#game.large-text .tutorial-body { font-size: clamp(15px, 2.3vh, 18px); }
+#game.large-text .tutorial-memo { width: min(408px, 88vw); }
+#game.large-text .sprint-timer { font-size: clamp(20px, 3vh, 27px); }
+#game.large-text .sprint-pace,
+#game.large-text .sprint-zeal-label { font-size: 15px; }
+#game.large-text .sprint-split-toast { font-size: 16px; max-width: min(84vw, 500px); }
+#game.large-text .sound-caption { font-size: 16px; padding: 6px 12px; }
+#game.large-text .tech-callout { font-size: 18px; }
+#game.large-text .citation-toast-title { font-size: 27px; }

@@ -17,7 +17,7 @@ import { CAMPAIGN_ORDER } from '../../sim/progression';
 import { activeBonusChallenges, activeChallenges } from '../challenges';
 import type { LockerFocusTarget } from '../campaign-cta';
 import type { CareerStore } from '../career-store';
-import { fieldGary } from '../level-posters';
+import { fieldGary } from '../posters/field-gary';
 import {
   loadoutMeta,
   POWER_META,
@@ -117,6 +117,7 @@ export interface PauseHooks {
     skinId: EarthSkinId | BoulderSkinId | NimbusSkinId | TetherSkinId | ChronoSkinId,
   ) => void;
   onPrestigeHighlight?: (active: boolean) => void;
+  onCaptureGamepad?: (cb: ((buttonIndex: number) => void) | null) => void;
 }
 
 export function el<K extends keyof HTMLElementTagNameMap>(tag: K, cls: string, parent: HTMLElement) {
@@ -481,6 +482,7 @@ export function buildSettingsView(
     onBack: () => actions.back(),
     onClearBests: () => actions.clearBests(),
     onResetCareer: () => actions.resetCareer(),
+    onCaptureGamepad: hooks.onCaptureGamepad,
     onCue: () => hooks.onCue('paper'),
   });
   return { view, panel: settingsPanel };
