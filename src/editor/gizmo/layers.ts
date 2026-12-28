@@ -1,11 +1,12 @@
 import {
   CUSTOM_LIMITS,
+  getTriggerPadTargets,
   sampleSurfaceY,
   type CustomItem,
   type CustomLevelDoc,
 } from '../../sim/custom-level';
 import type { Pt } from '../../sim/level';
-import { getCatalogEntry } from '../catalog';
+import { createCatalogItem, getCatalogEntry, getPropKindOption } from '../catalog';
 import {
   computeHandles,
   type HandleSpec,
@@ -131,6 +132,7 @@ export class GizmoLayers {
   private readonly nodePool: NodeVisual[] = [];
   private readonly handlePool: HandleVisual[] = [];
   private readonly linkPool: SVGLineElement[] = [];
+  private readonly liveLinkLine: SVGLineElement;
   private readonly itemVisuals = new Map<string, ItemVisual>();
   private readonly midgroundPool: MidgroundMarkerVisual[] = [];
 
@@ -195,6 +197,15 @@ export class GizmoLayers {
     this.layerTerrain = svgEl('g', { class: 'kga-gizmo-terrain' });
     this.layerMarkers = svgEl('g', { class: 'kga-gizmo-markers' });
     this.layerLinks = svgEl('g', { class: 'kga-gizmo-links', 'pointer-events': 'none' });
+    this.liveLinkLine = svgEl('line', {
+      stroke: GOLD,
+      'stroke-width': '2.6',
+      'stroke-dasharray': '7 5',
+      'stroke-linecap': 'round',
+      'stroke-opacity': '0.96',
+      visibility: 'hidden',
+    });
+    this.layerLinks.appendChild(this.liveLinkLine);
     this.layerItems = svgEl('g', { class: 'kga-gizmo-items' });
     this.layerSelection = svgEl('g', { class: 'kga-gizmo-selection', 'pointer-events': 'none' });
     this.layerHandles = svgEl('g', { class: 'kga-gizmo-handles' });
@@ -836,21 +847,26 @@ export class GizmoLayers {
   }
 
   private renderLinks(state: GizmoRenderState): void {
-    const { doc, selection } = state;
+    const { doc, selection, linkingPadId, pointerClient } = state;
     const byId = new Map(doc.items.map((it) => [it.id, it]));
     const pairs: { a: ScreenPt; b: ScreenPt; selected: boolean }[] = [];
     for (const item of doc.items) {
-      if (item.kind !== 'triggerPad' || !item.targetId) continue;
-      const target = byId.get(item.targetId);
-      if (!target) continue;
-      const aW = getEditorItemAnchor(item, doc.surface);
-      const bW = getEditorItemAnchor(target, doc.surface);
-      const a = this.project(aW.x, aW.y);
-      const b = this.project(bW.x, bW.y);
-      if (!a || !b) continue;
-      const selected =
-        isItemSelected(selection, item.id) || isItemSelected(selection, target.id);
-      pairs.push({ a, b, selected });
+      if (item.kind !== 'triggerPad') continue;
+      const targets = getTriggerPadTargets(item);
+      for (const targetId of targets) {
+        const target = byId.get(targetId);
+        if (!target) continue;
+        const aW = getEditorItemAnchor(item, doc.surface);
+        const bW = getEditorItemAnchor(target, doc.surface);
+        const a = this.project(aW.x, aW.y);
+        const b = this.project(bW.x, bW.y);
+        if (!a || !b) continue;
+        const selected =
+          isItemSelected(selection, item.id) ||
+          isItemSelected(selection, target.id) ||
+          linkingPadId === item.id;
+        pairs.push({ a, b, selected });
+      }
     }
     this.ensureLinks(pairs.length);
     for (let i = 0; i < this.linkPool.length; i++) {
@@ -868,6 +884,25 @@ export class GizmoLayers {
       line.setAttribute('stroke', p.selected ? GOLD : LINK_PINK);
       line.setAttribute('stroke-width', p.selected ? '3' : '2');
     }
+
+    let liveVisible = false;
+    if (linkingPadId && pointerClient) {
+      const pad = byId.get(linkingPadId);
+      if (pad && pad.kind === 'triggerPad') {
+        const anchorW = getEditorItemAnchor(pad, doc.surface);
+        const anchor = this.project(anchorW.x, anchorW.y);
+        if (anchor) {
+          const cursor = this.clientToLocal(pointerClient.x, pointerClient.y);
+          this.liveLinkLine.setAttribute('visibility', 'visible');
+          this.liveLinkLine.setAttribute('x1', fmt(anchor.x));
+          this.liveLinkLine.setAttribute('y1', fmt(anchor.y));
+          this.liveLinkLine.setAttribute('x2', fmt(cursor.x));
+          this.liveLinkLine.setAttribute('y2', fmt(cursor.y));
+          liveVisible = true;
+        }
+      }
+    }
+    if (!liveVisible) this.liveLinkLine.setAttribute('visibility', 'hidden');
   }
 
   private getOrCreateItemVisual(id: string): ItemVisual {
@@ -1305,7 +1340,7 @@ export class GizmoLayers {
   }
 
   private renderRepeatPreview(state: GizmoRenderState): void {
-    const { doc, tool, placeKind, drag, pointerClient, options } = state;
+    const { doc, tool, placeKind, placePropKind, drag, pointerClient, options } = state;
     this.repeatLine.setAttribute('visibility', 'hidden');
     this.repeatLabel.setAttribute('visibility', 'hidden');
     if (tool !== 'repeat') {
@@ -1328,11 +1363,14 @@ export class GizmoLayers {
       return;
     }
     const entry = getCatalogEntry(placeKind);
+    const variant = placeKind === 'prop' && placePropKind ? getPropKindOption(placePropKind) : undefined;
+    const create = (id: string, x: number, yOff?: number) =>
+      createCatalogItem(placeKind, id, x, yOff, placeKind === 'prop' ? placePropKind : undefined);
     let seq = 0;
     const built = buildRepeatItems(
       doc,
       placeKind,
-      entry.create,
+      create,
       start.x,
       start.y,
       end.x,
@@ -1356,7 +1394,7 @@ export class GizmoLayers {
       this.repeatLabel.setAttribute('visibility', 'visible');
       this.repeatLabel.setAttribute('x', fmt(mid.x));
       this.repeatLabel.setAttribute('y', fmt(Math.min(a.y, b?.y ?? a.y) - 24));
-      this.repeatLabel.textContent = `${built.items.length} × ${entry.shortLabel} · ${Math.round(options.repeat.spacing)}px${built.skipped > 0 ? ` · ${built.skipped} skipped` : ''}`;
+      this.repeatLabel.textContent = `${built.items.length} × ${variant?.shortLabel ?? entry.shortLabel} · ${Math.round(options.repeat.spacing)}px${built.skipped > 0 ? ` · ${built.skipped} skipped` : ''}`;
     }
   }
 
@@ -1525,7 +1563,7 @@ export class GizmoLayers {
   }
 
   private renderGhost(state: GizmoRenderState): void {
-    const { doc, tool, placeKind, options, pointerClient, drag } = state;
+    const { doc, tool, placeKind, placePropKind, options, pointerClient, drag } = state;
     this.hidePreviews();
     if ((tool !== 'place' && !options.clipboardPreview) || !pointerClient || drag) {
       this.ghostGroup.setAttribute('visibility', 'hidden');
@@ -1578,9 +1616,18 @@ export class GizmoLayers {
 
     const clampedX = this.snapWorldX(options, world.x, 40, Math.max(40, doc.summitX - 40));
     const entry = getCatalogEntry(placeKind);
+    const variant = placeKind === 'prop' && placePropKind ? getPropKindOption(placePropKind) : undefined;
+    const shortLabel = variant?.shortLabel ?? entry.shortLabel;
+    const itemLabel = variant?.label ?? entry.label;
     const groundY = sampleSurfaceY(doc.surface, clampedX);
     const yOffset = Math.round(clamp(world.y - groundY, -360, 120));
-    const previewItem = entry.create('__ghost__', clampedX, yOffset);
+    const previewItem = createCatalogItem(
+      placeKind,
+      '__ghost__',
+      clampedX,
+      yOffset,
+      placeKind === 'prop' ? placePropKind : undefined,
+    );
     const warning = getGhostWarning(previewItem, doc);
     const displayColor = warning ? DANGER : entry.color;
 
@@ -1614,7 +1661,7 @@ export class GizmoLayers {
     this.ghostShape.setAttribute('fill', displayColor);
     this.ghostShape.setAttribute('stroke', warning ? DANGER : CREAM);
 
-    const pillW = Math.max(42, entry.shortLabel.length * 6.8 + 18);
+    const pillW = Math.max(42, shortLabel.length * 6.8 + 18);
     const pillH = 22;
     this.ghostPill.setAttribute('x', fmt(anchorSp.x - pillW * 0.5));
     this.ghostPill.setAttribute('y', fmt(anchorSp.y - pillH * 0.5));
@@ -1624,13 +1671,13 @@ export class GizmoLayers {
 
     this.ghostLabel.setAttribute('x', fmt(anchorSp.x));
     this.ghostLabel.setAttribute('y', fmt(anchorSp.y + 0.5));
-    this.ghostLabel.textContent = entry.shortLabel;
+    this.ghostLabel.textContent = shortLabel;
 
     this.ghostCoord.setAttribute('x', fmt(anchorSp.x));
     this.ghostCoord.setAttribute('y', fmt(anchorSp.y - 18));
     this.ghostCoord.setAttribute('fill', warning ? '#fecaca' : CREAM);
     this.ghostCoord.textContent = warning
       ? `⚠ ${warning}`
-      : `${entry.label} · x ${Math.round(previewItem.x)} px`;
+      : `${itemLabel} · x ${Math.round(previewItem.x)} px`;
   }
 }

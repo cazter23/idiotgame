@@ -4,7 +4,7 @@ import * as THREE from 'three';
 import type { BoulderSkinId, EarthSkinId, NimbusSkinId, PowerFxId, ShrineMonumentId, ChronoSkinId, TetherSkinId } from '../sim/citations';
 import { getLevel, type LevelDef } from '../sim/level';
 import type { Sim, SimEvent } from '../sim/sim';
-import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toX, toY } from './coords';
+import { GRAVE_Z, GRAVE_Z_SPREAD, SHRINE_Z, fromX, toLen, toX, toY } from './coords';
 import {
   GLOW_PLANE_GEO,
   getGlowTexture,
@@ -148,7 +148,8 @@ export class WorldView {
   private shrineGlowDefs: { x: number; y: number; z: number; slope: number; tier: number }[] = [];
   private windsocks: { pivot: THREE.Group; x1: number; x2: number; dir: -1 | 1; phase: number }[] = [];
   private customCheckpoints: { x: number; pivot: THREE.Group; mat: THREE.MeshToonMaterial; lit: boolean; phase: number }[] = [];
-  private triggerPads: { x: number; halfWidth: number; plate: THREE.Mesh; mat: THREE.MeshToonMaterial; pressed: boolean }[] = [];
+  private triggerPads: { x: number; y: number; halfWidth: number; plate: THREE.Mesh; mat: THREE.MeshToonMaterial; pressed: boolean }[] = [];
+  private gravityZoneVisuals: { mat: THREE.MeshBasicMaterial; baseOpacity: number; phase: number }[] = [];
   private readonly shrineGlowGeo = new THREE.SphereGeometry(0.19, 8, 6);
   private readonly shrineGlowMat = new THREE.MeshBasicMaterial({
     color: 0xffc46a,
@@ -379,6 +380,7 @@ export class WorldView {
     this.windsocks = [];
     this.customCheckpoints = [];
     this.triggerPads = [];
+    this.gravityZoneVisuals = [];
     this.campGlow = null;
     this.tent = null;
     this.field = undefined;
@@ -481,7 +483,7 @@ export class WorldView {
       for (let i = 0; i < checkpoints.length; i++) {
         const cp = checkpoints[i];
         const wx = toX(cp.x);
-        const wy = toY(this.sim.terrain.heightAt(cp.x)) - 0.04;
+        const wy = toY(cp.y ?? this.sim.terrain.heightAt(cp.x)) - 0.04;
         const cz = -1.45;
         const base = new THREE.Mesh(CHECKPOINT_STONE_GEO, stoneMat);
         base.scale.set(1.25, 0.55, 1.05);
@@ -555,8 +557,9 @@ export class WorldView {
         const widthPx = pad.width ?? 64;
         const w = Math.max(0.6, widthPx / 40);
         const wx = toX(pad.x);
-        const wy = toY(this.sim.terrain.heightAt(pad.x)) + 0.02;
-        const slope = -this.sim.slopeAt(pad.x);
+        const padY = pad.y ?? this.sim.terrain.heightAt(pad.x);
+        const wy = toY(padY) + 0.02;
+        const slope = pad.y !== undefined ? 0 : -this.sim.slopeAt(pad.x);
 
         const padGroup = new THREE.Group();
         padGroup.name = 'customTriggerPad';
@@ -587,7 +590,50 @@ export class WorldView {
         padGroup.add(base, plate, sL, sR);
         this.group.add(padGroup);
         onDispose(() => plateMat.dispose());
-        this.triggerPads.push({ x: pad.x, halfWidth: widthPx * 0.5, plate, mat: plateMat, pressed: false });
+        this.triggerPads.push({ x: pad.x, y: padY, halfWidth: widthPx * 0.5, plate, mat: plateMat, pressed: false });
+      }
+    }
+
+    // Localized gravity pockets: a lightweight translucent shimmer box + subtle edge frame per zone.
+    const gravityZones = this.sim.level.gravityZones ?? [];
+    if (gravityZones.length > 0) {
+      for (let i = 0; i < gravityZones.length; i++) {
+        const z = gravityZones[i];
+        const width = Math.max(0.2, toLen(z.x2 - z.x1));
+        const height = Math.max(0.2, toLen(z.yBottom - z.yTop));
+        const warm = z.gravityScale > 1;
+        const fillColor = warm ? 0xfbbf24 : 0x7dd3fc;
+        const edgeColor = warm ? 0xfde68a : 0xc4b5fd;
+        const boxGeo = new THREE.BoxGeometry(width, height, 1.8);
+        const fillMat = new THREE.MeshBasicMaterial({
+          color: fillColor,
+          transparent: true,
+          opacity: warm ? 0.07 : 0.09,
+          depthWrite: false,
+          side: THREE.DoubleSide,
+        });
+        const mesh = new THREE.Mesh(boxGeo, fillMat);
+        mesh.name = 'gravityZoneShimmer';
+        mesh.position.set(toX((z.x1 + z.x2) * 0.5), toY((z.yTop + z.yBottom) * 0.5), 0);
+        mesh.renderOrder = 1;
+        const edgeGeo = new THREE.EdgesGeometry(boxGeo);
+        const edgeMat = new THREE.LineBasicMaterial({
+          color: edgeColor,
+          transparent: true,
+          opacity: 0.34,
+          depthWrite: false,
+        });
+        const frame = new THREE.LineSegments(edgeGeo, edgeMat);
+        frame.name = 'gravityZoneFrame';
+        mesh.add(frame);
+        this.group.add(mesh);
+        onDispose(
+          () => boxGeo.dispose(),
+          () => fillMat.dispose(),
+          () => edgeGeo.dispose(),
+          () => edgeMat.dispose(),
+        );
+        this.gravityZoneVisuals.push({ mat: fillMat, baseOpacity: fillMat.opacity, phase: i * 1.9 });
       }
     }
 
@@ -1132,13 +1178,21 @@ export class WorldView {
     }
     for (let i = 0; i < this.triggerPads.length; i++) {
       const tp = this.triggerPads[i];
-      const pressed = Math.abs(sim.gary.x - tp.x) <= tp.halfWidth + 16 && sim.gary.grounded(sim.now);
+      const pressed =
+        Math.abs(sim.gary.x - tp.x) <= tp.halfWidth + 16 &&
+        Math.abs(sim.gary.feetY - tp.y) <= 28 &&
+        sim.gary.grounded(sim.now);
       if (pressed !== tp.pressed) {
         tp.pressed = pressed;
         tp.plate.position.y = pressed ? 0.07 : 0.13;
         tp.mat.color.setHex(pressed ? 0x44f08c : 0x38d8c8);
         tp.mat.emissive.setHex(pressed ? 0x19994a : 0x0f5d66);
       }
+    }
+    for (let i = 0; i < this.gravityZoneVisuals.length; i++) {
+      const gz = this.gravityZoneVisuals[i];
+      const shimmer = this.reducedMotion ? 0 : Math.sin(t * 1.8 + gz.phase) * 0.022;
+      gz.mat.opacity = Math.max(0.02, gz.baseOpacity + shimmer);
     }
     if (this.tent && this.updateCamp) {
       this.tent.visible = this.sim.focus.x - this.sim.level.start.x < 1900;

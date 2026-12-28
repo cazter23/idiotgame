@@ -777,7 +777,7 @@ test('Powers tab displays 6 sub-pills with per-catalog custom-SVG cards, live fi
       (node) => node.getAttribute('aria-label') === 'Filter locker items',
     );
     assert.ok(itemFilterWrap);
-    assert.equal(itemFilterWrap.hidden, true, 'Powers 5-item catalogs hide All/Owned/Locked');
+    assert.equal(itemFilterWrap.hidden, true, 'Powers 6-item catalogs hide All/Owned/Locked');
     assert.equal(strip.getAttribute('role'), 'tablist');
     assert.equal(strip.getAttribute('aria-label'), 'Power cosmetics');
     const subtabs = ['gust', 'earth', 'boulder', 'nimbus', 'tether', 'chrono'] as const;
@@ -802,9 +802,9 @@ test('Powers tab displays 6 sub-pills with per-catalog custom-SVG cards, live fi
     };
     const expectedCounts: Record<(typeof subtabs)[number], number> = {
       gust: 6,
-      earth: 5,
+      earth: 6,
       boulder: 6,
-      nimbus: 5,
+      nimbus: 6,
       tether: 6,
       chrono: 6,
     };
@@ -862,9 +862,9 @@ test('Locker hides filter tabs on small catalogs and resets filters so switching
     assert.equal(cardsIn(byClass(root, 'wardrobe-grid')).length, 15);
 
     byData(root, 'lockerTab', 'powers').click();
-    assert.equal(itemFilterWrap.hidden, true, 'Powers 5-6 item sub-tabs hide filter tabs');
+    assert.equal(itemFilterWrap.hidden, true, 'Powers 6-item sub-tabs hide filter tabs');
     assert.equal(byClass(root, 'wardrobe-controls').hidden, false, 'Powers keeps the power sub-switcher');
-    const subCounts = { gust: 6, earth: 5, boulder: 6, nimbus: 5, tether: 6, chrono: 6 } as const;
+    const subCounts = { gust: 6, earth: 6, boulder: 6, nimbus: 6, tether: 6, chrono: 6 } as const;
     for (const subtab of ['gust', 'earth', 'boulder', 'nimbus', 'tether', 'chrono'] as const) {
       byData(root, 'powerSubtab', subtab).click();
       assert.equal(itemFilterWrap.hidden, true, `${subtab} should keep filter tabs hidden`);

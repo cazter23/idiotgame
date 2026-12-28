@@ -14,6 +14,7 @@ import { mirage } from '../sim/levels/mt-mirage';
 import { audacity } from '../sim/levels/mt-audacity';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
+import { summitContactOffset } from './gary-animation';
 import { GaryView } from './gary-view';
 import { GhostView } from './ghost-view';
 import { WorldView } from './world';
@@ -821,14 +822,24 @@ export class Renderer {
     if (events.some(event => event.type === 'respawn')) this.snapCamera();
     for (const event of events) {
       if (event.type === 'sunBoop') {
-        this.sunView.triggerBoop(event.style, event.count ?? 1);
+        if (!this.sim.audacity) {
+          if (event.style === 'sunBonk') {
+            this.sunView.triggerBoop(event.style, 0, toX(event.x), toY(event.y));
+          } else {
+            const act = this.sim.summitPerformance;
+            const offset = summitContactOffset(act.boopPower, event.count ?? 1, false);
+            const direction = act.boopPower ? act.direction : this.sim.gary.facing;
+            this.sunView.triggerBoop(event.style, event.count ?? 1,
+              toX(event.x) + direction * offset.x, toY(event.y) + offset.y);
+          }
+        }
         if (event.style !== 'sunBonk' && resolveTheme(this.sim.level.visualTheme, this.sim.level.themeOverrides).auroraSky) {
           this.panorama.triggerAuroraFlare();
         }
-        if (!this.reducedMotion) {
+        if (!this.reducedMotion && !this.sim.audacity && event.style !== 'sunBonk') {
           this.camPunch = Math.max(
             this.camPunch,
-            event.style === 'superBoop' ? 1.85 : event.style === 'cosmicDunk' ? 1.5 : 1.0,
+            event.style === 'superBoop' ? 0.36 : event.style === 'cosmicDunk' ? 0.47 : 0.32,
           );
         }
       }
@@ -1025,6 +1036,11 @@ export class Renderer {
     const speed = gary.alive && (gary.body.velocity.x > 0 || airborne)
       ? Math.hypot(gary.body.velocity.x, gary.body.velocity.y)
       : 0;
+    const prep = !title && !sim.audacity && !this.reducedMotion ? sim.summitPreparation ?? 0 : 0;
+    const portraitRoom = !title && sim.won && !sim.audacity
+      ? 3.1 * (1 - THREE.MathUtils.smoothstep(this.camera.aspect, 0.55, 1.05)) : 0;
+    const superRoom = !title && !sim.audacity && !this.reducedMotion && sim.summitBoopStyle === 'superBoop'
+      ? 1.15 * (1 - THREE.MathUtils.smoothstep(sim.now - (sim.summitBoopAt ?? 0), 380, 1430)) : 0;
     const wantDist = !title && sim.won
       ? this.reducedMotion
         ? 0.6
@@ -1082,7 +1098,8 @@ export class Renderer {
           ? (sim.audacity.climax ? 6.4 : sim.audacity.spire ? 6.8 : sim.audacity.crossing ? 4.5 : sim.gary.x < 3100 ? 3.6 : 0)
           : 0
       : 0;
-    this.camDistOffset += (wantDist + winterPullback + blunderPullback + sizzlePullback + miragePullback + audacityPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    const summitFraming = portraitRoom + superRoom - 0.48 * THREE.MathUtils.smoothstep(prep, 0.63, 0.97);
+    this.camDistOffset += (wantDist + summitFraming + winterPullback + blunderPullback + sizzlePullback + miragePullback + audacityPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
     const wantCamYOffset = !title && sim.won && sim.audacity && audacityFinalePhase === 'moonSpot'
       ? 4 - audacityMoonEase * 2.1
@@ -1164,10 +1181,11 @@ export class Renderer {
       CAM_DIST + this.camDistOffset - this.camPunch,
     );
     this.camera.lookAt(this.camTarget.x + sx, this.camTarget.y + sy, 0);
-    this.sunView.setSummitMode(sim.won);
     // Keep the generic far-sky sun hidden through Mt. Audacity's Act 4 & Summit so the actual 3D Nervous Sun stars in the finale.
-    this.sunView.setHidden(!title && Boolean(sim.audacity?.climax));
-    this.applyAtmosphere(dt);
+    const showSummitSun = !title && sim.won && !sim.audacity;
+    this.sunView.setHidden(!title && Boolean(sim.audacity && (sim.audacity.climax || sim.won)));
+    this.sunView.setSummitMode(showSummitSun);
+    this.applyAtmosphere(dt, showSummitSun ? sim : undefined);
 
     this.updateAim(preview);
     this.updateReticle(preview);
@@ -1204,7 +1222,7 @@ export class Renderer {
   }
 
   /** Time of day for wherever the camera is on the climb: sky, fog, light, clouds and the sun. */
-  private applyAtmosphere(dt: number) {
+  private applyAtmosphere(dt: number, summit?: Sim) {
     const a = this.atmo.sample(fromX(this.camTarget.x), this.sprintSunset());
     const sunnyStorm =
       !!this.sim.level.sunny &&
@@ -1270,7 +1288,7 @@ export class Renderer {
     const capstone = this.sim.mirage?.mirrors[1];
     const eclipse = capstone && a.climb >= 0.85 && !capstone.crystalCharged &&
       this.sim.now >= capstone.updraftActiveUntil && !this.sim.won;
-    this.sunView.update(this.camera, a, this.t, eclipse ? 'eclipse' : this.sim.level.themeOverrides?.skyFx);
+    this.sunView.update(this.camera, a, this.t, eclipse ? 'eclipse' : this.sim.level.themeOverrides?.skyFx, summit);
   }
 
   private updateAim(p: AimPreview) {

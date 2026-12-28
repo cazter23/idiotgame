@@ -8,6 +8,7 @@ export {
   CUSTOM_THEMES, CUSTOM_WEATHERS, hexColorToInt, intToHexColor, normalizeHexColor,
   sanitizeCustomColors, CUSTOM_LEVEL_VERSION, CUSTOM_LEVEL_V2, CUSTOM_LIMITS, CUSTOM_PROP_KINDS,
   CUSTOM_ITEM_BOUNDS, CUSTOM_V2_ITEM_KINDS, TRIGGERABLE_ITEM_KINDS, hasV2Features,
+  GROUND_Y_OFFSET_KINDS, GROUND_Y_OFFSET_KIND_SET, getTriggerPadTargets,
 } from './custom-level/schema';
 export type {
   CustomBackdropKind, CustomCampKind, CustomColorKey, CustomColorPalette, CustomFoliageStyle,

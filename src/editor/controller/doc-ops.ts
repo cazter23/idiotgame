@@ -1,17 +1,22 @@
 import {
+  CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
+  GROUND_Y_OFFSET_KIND_SET,
   applyTerrainStamp,
   createBlankCustomLevel,
   generateProceduralTerrain,
+  getTriggerPadTargets,
   sampleSurfaceY,
   type CustomItem,
   type CustomItemKind,
   type CustomLevelDoc,
+  type CustomPropKind,
   type TerrainStampKind,
 } from '../../sim/custom-level';
 import type { Pt } from '../../sim/level';
 import { buildRandomHarmonizedLook } from '../mood-presets';
-import { getCatalogEntry } from '../catalog';
+import { writeTriggerPadTargets } from '../trigger-links';
+import { createCatalogItem, getCatalogEntry, getPropKindOption } from '../catalog';
 import { getMinSafeSummitX } from '../item-geometry';
 import {
   getSelectedItemIds,
@@ -105,7 +110,7 @@ export class DocOps {
     return raw;
   }
 
-  placeItemAt(kind: CustomItemKind, worldX: number, worldY: number): void {
+  placeItemAt(kind: CustomItemKind, worldX: number, worldY: number, propKind?: CustomPropKind): void {
     if (this.activePrefabId) {
       this.placePrefabAt(this.activePrefabId, worldX, worldY);
       return;
@@ -115,11 +120,32 @@ export class DocOps {
       return;
     }
     const clampedX = Math.max(40, Math.min(this.ctx.doc.summitX - 40, this.snapXValue(worldX)));
-    const groundY = sampleSurfaceY(this.ctx.doc.surface, clampedX);
-    const yOffset = Math.round(Math.max(-360, Math.min(120, worldY - groundY)));
+    const surface = this.ctx.doc.surface;
+    const groundY = sampleSurfaceY(surface, clampedX);
+    let yOffset: number | undefined;
+    if (GROUND_Y_OFFSET_KIND_SET.has(kind)) {
+      let bestTopY: number | null = null;
+      let bestDiff = 70;
+      for (const other of this.ctx.doc.items) {
+        if (other.kind !== 'platform') continue;
+        if (Math.abs(clampedX - other.x) > other.width / 2) continue;
+        const platformTopY = sampleSurfaceY(surface, other.x) + other.yOffset;
+        const diff = Math.abs(worldY - platformTopY);
+        if (diff <= 70 && diff <= bestDiff) {
+          bestDiff = diff;
+          bestTopY = platformTopY;
+        }
+      }
+      if (bestTopY !== null) {
+        const bounds = CUSTOM_ITEM_BOUNDS.groundItemYOffset;
+        const snapped = Math.round(Math.max(bounds.min, Math.min(bounds.max, bestTopY - groundY)));
+        if (snapped !== 0) yOffset = snapped;
+      }
+    } else {
+      yOffset = Math.round(Math.max(-360, Math.min(120, worldY - groundY)));
+    }
     const id = this.nextItemId(kind);
-    const entry = getCatalogEntry(kind);
-    const item = entry.create(id, clampedX, yOffset);
+    const item = createCatalogItem(kind, id, clampedX, yOffset, kind === 'prop' ? propKind : undefined);
     this.ctx.noteRecentKind(kind);
     this.ctx.mutate((doc) => {
       doc.items.push(item);
@@ -181,6 +207,12 @@ export class DocOps {
     const removeIds = new Set(unlocked.map((it) => it.id));
     this.ctx.mutate((doc) => {
       doc.items = doc.items.filter((item) => !removeIds.has(item.id));
+      for (const item of doc.items) {
+        if (item.kind !== 'triggerPad') continue;
+        const current = getTriggerPadTargets(item);
+        const kept = current.filter((id) => !removeIds.has(id));
+        if (kept.length !== current.length) writeTriggerPadTargets(item, kept);
+      }
     }, true);
     this.ctx.clampSelection();
     this.ctx.syncAll();
@@ -392,14 +424,17 @@ export class DocOps {
     end: Pt,
     spacing: number,
     maxCount: number,
+    propKind?: CustomPropKind,
   ): void {
     if (this.ctx.mode !== 'edit') return;
     const entry = getCatalogEntry(kind);
     const nextId = makeIdGenerator(this.ctx.doc);
+    const create = (id: string, x: number, yOffset?: number) =>
+      createCatalogItem(kind, id, x, yOffset, kind === 'prop' ? propKind : undefined);
     const built = buildRepeatItems(
       this.ctx.doc,
       kind,
-      entry.create,
+      create,
       start.x,
       start.y,
       end.x,
@@ -419,8 +454,9 @@ export class DocOps {
     this.ctx.selection = makeItemSelection(ids);
     this.ctx.noteRecentKind(kind);
     this.ctx.syncAll();
+    const shortLabel = (kind === 'prop' && propKind ? getPropKindOption(propKind)?.shortLabel : undefined) ?? entry.shortLabel;
     this.ctx.toast(
-      `Placed ${built.items.length} × ${entry.shortLabel}${built.skipped > 0 ? ` (${built.skipped} skipped)` : ''}.`,
+      `Placed ${built.items.length} × ${shortLabel}${built.skipped > 0 ? ` (${built.skipped} skipped)` : ''}.`,
     );
     this.ctx.notifyOrientation({ type: 'place', kind });
     this.ctx.cue('paper');

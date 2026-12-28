@@ -6,6 +6,7 @@ import {
   validateCustomLevel,
   type CustomItemKind,
   type CustomLevelDoc,
+  type CustomPropKind,
   type ValidationIssue,
 } from '../sim/custom-level';
 import type { LevelDef } from '../sim/level';
@@ -112,7 +113,10 @@ export class LevelEditorController {
   private currentMode: EditorMode = 'edit';
   private tool: EditorTool = 'select';
   private placeKind: CustomItemKind = 'bear';
+  private placePropKind: CustomPropKind = 'cairn';
   private selection: EditorSelection = { kind: 'none' };
+  /** Active triggerPad being wired to triggerable items on the canvas, or null when idle. */
+  private linkingPadId: string | null = null;
   private issues: ValidationIssue[] = [];
   private homeActive = false;
 
@@ -299,21 +303,29 @@ export class LevelEditorController {
         onMutate: (mutator, commitHistory) => this.mutate(mutator, commitHistory),
         onPanDelta: (dx, dy) => this.panByScreenDelta(dx, dy),
         onZoomWheel: (deltaY, clientX, clientY) => this.zoomAtScreenPoint(deltaY, clientX, clientY),
-        onPlaceAt: (kind, worldX, worldY) => this.docOps.placeItemAt(kind, worldX, worldY),
+        onPlaceAt: (kind, worldX, worldY, propKind) =>
+          this.docOps.placeItemAt(kind, worldX, worldY, propKind),
         onDeleteItem: (id) => this.docOps.deleteItem(id),
         onDeleteNode: (index) => this.docOps.deleteNode(index),
         onInsertNode: (afterIndex, pt) => this.docOps.insertNode(afterIndex, pt),
-        onRepeatPlace: (kind, start, end, spacing, maxCount) =>
-          this.docOps.repeatPlace(kind, start, end, spacing, maxCount),
+        onRepeatPlace: (kind, start, end, spacing, maxCount, propKind) =>
+          this.docOps.repeatPlace(kind, start, end, spacing, maxCount, propKind),
         onPasteAt: (worldX, worldY) => this.docOps.pasteFromPreview(worldX, worldY),
         onToast: (msg) => this.ui.showToast(msg),
+        onLinkingPadChange: (padId) => {
+          this.linkingPadId = padId;
+          this.gizmos.setLinkingPadId(padId);
+          this.syncAll();
+        },
       },
     );
 
     this.ui = new EditorUi(host.container, {
       onToolChange: (next) => this.setTool(next),
-      onPlaceKindChange: (kind) => {
+      onPlaceKindChange: (kind, propKind) => {
+        this.cancelLinkPick();
         this.placeKind = kind;
+        if (propKind) this.placePropKind = propKind;
         this.docOps.activePrefabId = null;
         this.docOps.pastePreview = null;
         this.tool = 'place';
@@ -347,7 +359,7 @@ export class LevelEditorController {
       onContinueEditing: () => this.continueEditingFromWelcome(),
       onStartOrientation: () => this.startOrientation(),
       onClearSelection: () => this.clearSelectionAndTool(),
-      onDropPlace: (kind, clientX, clientY) => this.dropPlaceAt(kind, clientX, clientY),
+      onDropPlace: (kind, clientX, clientY, propKind) => this.dropPlaceAt(kind, clientX, clientY, propKind),
       onCue: (cue) => this.host.onCue?.(cue),
       onPrefabPlace: (id) => this.docOps.selectPrefabForPlacement(id),
       onSavePrefab: (name, includeTerrain) => this.docOps.saveSelectionAsPrefab(name, includeTerrain),
@@ -365,6 +377,8 @@ export class LevelEditorController {
       onCopySelection: () => this.docOps.copySelection(),
       onCutSelection: () => this.docOps.cutSelection(),
       onToggleItemLock: (id, locked) => this.docOps.setItemLocked(id, locked),
+      onToggleLinkPick: (padId) => this.toggleLinkPick(padId),
+      getLinkingPadId: () => this.linkingPadId,
     });
 
     this.onKeyDownBound = (e) => this.onKeyDown(e);
@@ -487,11 +501,19 @@ export class LevelEditorController {
   }
 
   loadDoc(nextDoc: CustomLevelDoc, request: DocumentLoadRequest = {}): void {
+    this.cancelLinkPick();
     this.storageFlow.requestLoadDoc(nextDoc, request);
+  }
+
+  private cancelLinkPick(): void {
+    if (!this.linkingPadId) return;
+    this.linkingPadId = null;
+    this.gizmos.setLinkingPadId(null);
   }
 
   private setTool(next: EditorTool): void {
     if (this.tool === next) return;
+    this.cancelLinkPick();
     this.tool = next;
     if (next !== 'place') {
       this.docOps.activePrefabId = null;
@@ -506,6 +528,18 @@ export class LevelEditorController {
   private setSelection(sel: EditorSelection): void {
     this.selection = sel;
     this.syncAll();
+  }
+
+  private toggleLinkPick(padId: string): void {
+    if (this.destroyed || this.currentMode !== 'edit') return;
+    const pad = this.currentDoc.items.find((it) => it.id === padId);
+    if (!pad || pad.kind !== 'triggerPad') return;
+    const next = this.linkingPadId === padId ? null : padId;
+    this.linkingPadId = next;
+    this.gizmos.setLinkingPadId(next);
+    this.syncAll();
+    if (next) this.ui.showToast('Pick a triggerable item on the canvas — Esc cancels.');
+    else this.ui.showToast('Done picking targets.');
   }
 
   private clampSelection(): void {
@@ -717,6 +751,7 @@ export class LevelEditorController {
       return;
     }
 
+    this.cancelLinkPick();
     this.playtestFromCamera = fromCamera && !verify;
     this.publishFlow.resetVerifyTainted();
     this.currentMode = verify ? 'verify' : 'playtest';
@@ -848,21 +883,24 @@ export class LevelEditorController {
 
   private clearSelectionAndTool(): void {
     if (this.destroyed || this.currentMode !== 'edit') return;
+    this.cancelLinkPick();
     this.selection = { kind: 'none' };
     if (this.tool !== 'select') this.tool = 'select';
     this.syncAll();
   }
 
-  private dropPlaceAt(kind: CustomItemKind, clientX: number, clientY: number): void {
+  private dropPlaceAt(kind: CustomItemKind, clientX: number, clientY: number, propKind?: CustomPropKind): void {
     if (this.destroyed || this.currentMode !== 'edit' || this.homeActive) return;
+    this.cancelLinkPick();
     const world = this.host.renderer.screenToWorld(clientX, clientY);
     if (!world || !Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
     this.placeKind = kind;
+    if (propKind) this.placePropKind = propKind;
     this.docOps.activePrefabId = null;
     this.docOps.pastePreview = null;
     this.tool = 'place';
     this.syncAll();
-    this.docOps.placeItemAt(kind, world.x, world.y);
+    this.docOps.placeItemAt(kind, world.x, world.y, kind === 'prop' ? propKind ?? this.placePropKind : undefined);
   }
 
   private notifyOrientation(signal: OrientationSignal): void {
@@ -873,22 +911,38 @@ export class LevelEditorController {
 
   private syncAll(): void {
     if (this.destroyed) return;
+    if (this.linkingPadId) {
+      const pad = this.currentDoc.items.find((it) => it.id === this.linkingPadId);
+      if (!pad || pad.kind !== 'triggerPad') {
+        this.linkingPadId = null;
+        this.gizmos.setLinkingPadId(null);
+      }
+    }
     const activePrefab = this.docOps.activePrefabId
       ? this.docOps.prefabs.find((p) => p.id === this.docOps.activePrefabId) ?? null
       : null;
-    this.gizmos.setState(this.currentDoc, this.tool, this.placeKind, this.selection, {
-      snap: this.docOps.snap,
-      brush: this.docOps.brush,
-      repeat: this.docOps.repeat,
-      prefab: activePrefab,
-      clipboardPreview: this.docOps.pastePreview,
-    });
+    this.gizmos.setLinkingPadId(this.linkingPadId);
+    this.gizmos.setState(
+      this.currentDoc,
+      this.tool,
+      this.placeKind,
+      this.selection,
+      {
+        snap: this.docOps.snap,
+        brush: this.docOps.brush,
+        repeat: this.docOps.repeat,
+        prefab: activePrefab,
+        clipboardPreview: this.docOps.pastePreview,
+      },
+      this.placePropKind,
+    );
     const orientationStatus = this.homeActive ? readOrientationStatus() : 'new';
     this.ui.update({
       doc: this.currentDoc,
       mode: this.currentMode,
       tool: this.tool,
       placeKind: this.placeKind,
+      placePropKind: this.placePropKind,
       selection: this.selection,
       issues: this.issues,
       canUndo: this.history.canUndo,
@@ -927,17 +981,25 @@ export class LevelEditorController {
 
     const mod = event.ctrlKey || event.metaKey;
 
-    // Ctrl/Cmd+Enter toggles playtest without stealing Tab from keyboard focus navigation.
+    // Ctrl/Cmd+Enter toggles playtest; Ctrl/Cmd+Shift+Enter starts from the current camera.
     if (mod && event.key === 'Enter') {
       if (isFocusedControl(event.target) || isFocusedControl(active)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
-      if (this.currentMode === 'edit') this.startPlaytest(false, false);
+      if (this.currentMode === 'edit') this.startPlaytest(event.shiftKey, false);
       else this.stopPlaytest();
       return;
     }
 
     if (this.currentMode !== 'edit') {
+      return;
+    }
+
+    if (event.key === 'Escape' && this.linkingPadId) {
+      event.preventDefault();
+      this.linkingPadId = null;
+      this.gizmos.setLinkingPadId(null);
+      this.syncAll();
       return;
     }
 

@@ -35,11 +35,11 @@ export const BEAR_VIEW: HazardView<Bear> = {
         rig.root.rotation.y = face > 0 ? -turn : Math.PI + turn;
         // Stand along the ground rather than level, so it doesn't look perched on a slope. The model faces +x,
         // so tilting about its own z axis pitches the nose up or down; flip it when it faces left.
-        const ground = -sim.slopeAt(at.x);
+        const ground = b.elevated ? 0 : -sim.slopeAt(at.x);
         const pitch = face > 0 ? ground : -ground;
         rig.root.rotation.z += (pitch - rig.root.rotation.z) * Math.min(1, dt * 8);
         // Ground contact shadow sloped to terrain under the bear (relative to object).
-        const groundY = toY(sim.terrain.heightAt(at.x));
+        const groundY = toY(b.elevated ? b.def.y + 22 : sim.terrain.heightAt(at.x));
         shadow.position.set(0, groundY - object.position.y + 0.025, 0);
         shadow.rotation.set(-Math.PI / 2, 0, ground, 'ZYX');
         const lift = Math.max(0, object.position.y - 0.55 - groundY);

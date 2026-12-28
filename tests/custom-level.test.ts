@@ -17,6 +17,7 @@ import {
   CUSTOM_LEVEL_V2,
   CUSTOM_LEVEL_VERSION,
   CUSTOM_LIMITS,
+  CUSTOM_PROP_KINDS,
   applyTerrainStamp,
   cloneCustomLevel,
   compileCustomLevel,
@@ -35,6 +36,8 @@ import { ENERGY } from '../src/sim/config';
 import { Sim } from '../src/sim/sim';
 import { getRegisteredItemSpan } from '../src/sim/custom-registry';
 import { resolveTheme, THEMES } from '../src/render/themes';
+import { PROP_REGISTRY } from '../src/render/vignettes';
+import { PROP_KIND_OPTIONS } from '../src/editor/catalog';
 import { trackForLevel } from '../src/audio/samples';
 import { Terrain } from '../src/sim/terrain';
 
@@ -124,9 +127,16 @@ function makeAll25ItemsDoc(): CustomLevelDoc {
   };
 }
 
-test('all 4 CUSTOM_TEMPLATES validate cleanly, compile to valid LevelDefs, and simulate cleanly', () => {
-  assert.equal(CUSTOM_TEMPLATES.length, 4);
-  const expectedIds = ['blank-foothills', 'bears-and-boulders', 'nimbus-sky-run', 'volcano-gauntlet'];
+test('all 6 CUSTOM_TEMPLATES validate cleanly, compile to valid LevelDefs, and simulate cleanly', () => {
+  assert.equal(CUSTOM_TEMPLATES.length, 6);
+  const expectedIds = [
+    'blank-foothills',
+    'bears-and-boulders',
+    'nimbus-sky-run',
+    'volcano-gauntlet',
+    'neon-void-contraption',
+    'cosmic-lowg-observatory',
+  ];
   assert.deepEqual(
     CUSTOM_TEMPLATES.map((t) => t.id),
     expectedIds,
@@ -198,6 +208,65 @@ test('all 4 CUSTOM_TEMPLATES validate cleanly, compile to valid LevelDefs, and s
     assert.ok(Number.isFinite(sim.gary.x) && Number.isFinite(sim.gary.y), `${tpl.id} Gary position must stay finite`);
     assert.ok(sim.gary.alive, `${tpl.id} Gary should survive the opening 3 seconds cleanly`);
   }
+});
+
+test('non-campaign templates showcase their signature features and round-trip through KGA2_', () => {
+  const byId = new Map(CUSTOM_TEMPLATES.map((t) => [t.id, t]));
+  for (const id of ['neon-void-contraption', 'cosmic-lowg-observatory']) {
+    const tpl = byId.get(id);
+    assert.ok(tpl, `missing template ${id}`);
+    const doc = tpl.build();
+    assert.deepEqual(validateCustomLevel(doc), [], `${id} should have zero issues`);
+    const code = encodeCustomLevel(doc);
+    assert.ok(code.startsWith(CUSTOM_CODE_PREFIX_V2), `${id} should encode with KGA2_`);
+    const decoded = decodeCustomLevel(code);
+    assert.equal(decoded.ok, true);
+    if (decoded.ok) assert.deepEqual(decoded.doc, doc);
+  }
+
+  const neon = byId.get('neon-void-contraption')!.build();
+  assert.equal(neon.look?.terrainStyle, 'grid');
+  assert.equal(neon.look?.backdrop, 'city');
+  assert.equal(neon.look?.skyFx, 'stars');
+  assert.equal(neon.look?.weather, 'rain');
+  assert.equal(neon.look?.camp, 'none');
+  assert.equal(neon.look?.summitCrown, 'none');
+  assert.equal(neon.look?.music, 'audacity');
+  assert.ok(neon.look?.colors?.skyTop && neon.look.colors.foliage);
+  assert.ok(neon.story?.brief && neon.story?.garyQuote);
+  const neonKinds = new Set<CustomItemKind>(neon.items.map((it) => it.kind));
+  for (const kind of ['triggerPad', 'movingPlatform', 'soulTube', 'rotatingSlab', 'starlightDome', 'sunFlare'] as const) {
+    assert.ok(neonKinds.has(kind), `neon template missing ${kind}`);
+  }
+  const neonIds = new Set(neon.items.map((it) => it.id));
+  for (const pad of neon.items.filter((it) => it.kind === 'triggerPad')) {
+    assert.ok(pad.kind === 'triggerPad' && pad.targetId && neonIds.has(pad.targetId), 'trigger pad links to a real item');
+  }
+
+  const cosmic = byId.get('cosmic-lowg-observatory')!.build();
+  assert.equal(cosmic.look?.terrainStyle, 'crystal');
+  assert.equal(cosmic.look?.backdrop, 'monoliths');
+  assert.equal(cosmic.look?.skyFx, 'nebula');
+  assert.equal(cosmic.look?.foliageStyle, 'crystal');
+  assert.equal(cosmic.look?.camp, 'none');
+  assert.equal(cosmic.rules?.gravityScale, 0.55);
+  assert.deepEqual(cosmic.loadout, ['gust', 'nimbus', 'tether']);
+  const cosmicKinds = new Set<CustomItemKind>(cosmic.items.map((it) => it.kind));
+  for (const kind of ['starlightDome', 'sunPendulum', 'solarPrism', 'mushroom', 'platform'] as const) {
+    assert.ok(cosmicKinds.has(kind), `cosmic template missing ${kind}`);
+  }
+
+  // Deterministic simulation check for the low-gravity page.
+  const level = compileCustomLevel(cosmic);
+  const simA = new Sim({ level, seed: 77 });
+  const simB = new Sim({ level, seed: 77 });
+  for (let i = 0; i < 180; i++) {
+    simA.tick();
+    simB.tick();
+  }
+  assert.equal(simA.gary.x, simB.gary.x);
+  assert.equal(simA.gary.y, simB.gary.y);
+  assert.ok(simA.gary.alive);
 });
 
 test('Blank Foothills can be walked cleanly to summit in Sim', () => {
@@ -742,4 +811,139 @@ test('decoupled look extensions (colors, terrainStyle, skyFx, fog, foliage, musi
   // Registry span helper covers items cleanly.
   const span = getRegisteredItemSpan({ id: 'p1', kind: 'pond', x: 500, width: 200, depth: 100 });
   assert.deepEqual(span, { x1: 400, x2: 600 });
+});
+
+const LEGACY_PROP_KINDS = [
+  'picnic',
+  'crate',
+  'snappedTrunk',
+  'cairn',
+  'incidentBoard',
+  'clawedPost',
+  'singedGear',
+  'flattenedCamp',
+  'bentSign',
+  'oldShrine',
+  'closedBarrier',
+  'brokenSled',
+  'slalomGate',
+  'hikerSnowman',
+  'tikiTotem',
+  'marmot',
+] as const;
+
+const NEW_CUSTOM_PROP_KINDS = [
+  'campfireRing',
+  'trailLantern',
+  'waypost',
+  'iceStatue',
+  'skiPylon',
+  'tikiTorch',
+  'glowShrooms',
+  'saguaro',
+  'sundial',
+  'neonGate',
+  'crystalCluster',
+  'radarDish',
+  'streetLamp',
+  'trophyPlinth',
+  'goldenArch',
+  'sphinxMarmot',
+  'crackedHourglass',
+  'velvetPost',
+] as const;
+
+test('CUSTOM_PROP_KINDS appends new props without shifting legacy 0..15 share-code indices', () => {
+  assert.equal(CUSTOM_PROP_KINDS.length, 34);
+  assert.deepEqual(CUSTOM_PROP_KINDS.slice(0, LEGACY_PROP_KINDS.length), LEGACY_PROP_KINDS);
+  for (let i = 0; i < LEGACY_PROP_KINDS.length; i++) {
+    assert.equal(CUSTOM_PROP_KINDS[i], LEGACY_PROP_KINDS[i], `legacy prop index ${i} must stay stable`);
+  }
+  assert.deepEqual(CUSTOM_PROP_KINDS.slice(LEGACY_PROP_KINDS.length), NEW_CUSTOM_PROP_KINDS);
+});
+
+test('all new Field Architect prop kinds round-trip in KGA2_, compile into LevelDef.props, and preserve yOffset -> y', () => {
+  const doc = createBlankCustomLevel('Prop Showcase', 'sunny');
+  doc.version = CUSTOM_LEVEL_V2;
+  doc.summitX = 6000;
+  doc.surface = [
+    { x: 0, y: 3000 },
+    { x: 2000, y: 3000 },
+    { x: 4000, y: 3000 },
+    { x: 6000, y: 3000 },
+  ];
+  const items: CustomItem[] = NEW_CUSTOM_PROP_KINDS.map((propKind, i) => ({
+    id: `prop-${propKind}`,
+    kind: 'prop',
+    x: 420 + i * 220,
+    propKind,
+    yOffset: -60 - (i % 4) * 20,
+  }));
+  doc.items = items;
+
+  const code = encodeCustomLevel(doc);
+  assert.ok(code.startsWith(CUSTOM_CODE_PREFIX_V2), 'prop items with yOffset should encode as KGA2_');
+  const decoded = decodeCustomLevel(code);
+  assert.equal(decoded.ok, true, `expected valid decode, got: ${!decoded.ok ? decoded.error : ''}`);
+  if (decoded.ok) {
+    assert.deepEqual(decoded.doc, doc);
+  }
+
+  const level = compileCustomLevel(doc);
+  const compiledProps = level.props ?? [];
+  assert.equal(compiledProps.length, NEW_CUSTOM_PROP_KINDS.length);
+  for (const item of items) {
+    assert.equal(item.kind, 'prop');
+    const compiled = compiledProps.find((p) => p.kind === item.propKind);
+    assert.ok(compiled, `compiled LevelDef.props missing ${item.propKind}`);
+    assert.equal(compiled.x, item.x);
+    assert.equal(compiled.y, 3000 + (item.yOffset ?? 0), `${item.propKind} should preserve platform-top elevation`);
+  }
+});
+
+test('every custom prop kind except marmot has a matching PROP_REGISTRY builder and editor catalog labels', () => {
+  assert.equal(PROP_KIND_OPTIONS.length, CUSTOM_PROP_KINDS.length);
+  const registry = PROP_REGISTRY as Record<string, { clearRadius: number; build: unknown } | undefined>;
+  for (const propKind of CUSTOM_PROP_KINDS) {
+    const option = PROP_KIND_OPTIONS.find((opt) => opt.propKind === propKind);
+    assert.ok(option && option.label.trim().length > 0 && option.shortLabel.trim().length > 0, `catalog missing labels for ${propKind}`);
+    if (propKind === 'marmot') continue;
+    const entry = registry[propKind];
+    assert.ok(entry, `PROP_REGISTRY missing ${propKind}`);
+    assert.ok(entry.clearRadius > 0, `${propKind} should reserve a positive clear radius`);
+    assert.equal(typeof entry.build, 'function', `${propKind} should have a builder`);
+  }
+});
+
+test('all new Field Architect prop builders render meshes cleanly and dispose every tracked geometry', async () => {
+  const THREE = await import('three');
+  const { buildVignettes } = await import('../src/render/vignettes');
+  const doc = createBlankCustomLevel('Prop Render Test', 'sunny');
+  doc.version = CUSTOM_LEVEL_V2;
+  doc.summitX = 6000;
+  doc.surface = [
+    { x: 0, y: 3000 },
+    { x: 3000, y: 3000 },
+    { x: 6000, y: 3000 },
+  ];
+  doc.items = NEW_CUSTOM_PROP_KINDS.map((propKind, i) => ({
+    id: `render-${propKind}`,
+    kind: 'prop',
+    x: 420 + i * 240,
+    propKind,
+  }));
+  const sim = new Sim({ level: compileCustomLevel(doc), seed: 11 });
+  const group = new THREE.Group();
+  const decor = new THREE.Group();
+  const view = buildVignettes(sim, group, decor);
+  let meshCount = 0;
+  decor.traverse((o) => {
+    const m = o as InstanceType<typeof THREE.Mesh>;
+    if (m.isMesh) {
+      meshCount++;
+      assert.ok(Number.isFinite(m.position.x) && Number.isFinite(m.position.y) && Number.isFinite(m.position.z));
+    }
+  });
+  assert.ok(meshCount >= NEW_CUSTOM_PROP_KINDS.length * 4, `expected rich meshes for all new props, got ${meshCount}`);
+  view.dispose();
 });

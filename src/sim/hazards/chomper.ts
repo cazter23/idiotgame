@@ -56,7 +56,7 @@ export class ChomperPlant implements Hazard {
   }
 
   get groundY() {
-    return this.ctx.terrain.heightAt(this.def.x);
+    return this.def.y ?? this.ctx.terrain.heightAt(this.def.x);
   }
 
   get mouthPos(): Pt {

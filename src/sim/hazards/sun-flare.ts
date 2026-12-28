@@ -54,6 +54,8 @@ export class NervousSunFlare implements Hazard {
   shieldedByEarth = false;
   /** True while crystallized harmlessly by a Chrono Bubble. */
   frozen = false;
+  /** Extra triggerPad hold: keeps the flare dormant and off. */
+  externalPaused = false;
 
   private elapsedMs = 0;
   private lastSynergyAt = -1e9;
@@ -145,9 +147,30 @@ export class NervousSunFlare implements Hazard {
     return { y: bestY, byEarth };
   }
 
+  /** Toggle external triggerPad pause; while paused the flare stays dormant and off. */
+  triggerToggle(): void {
+    this.externalPaused = !this.externalPaused;
+    if (this.externalPaused) {
+      this.phase = 'dormant';
+      this.intensity = 0;
+      this.frozen = false;
+      this.shieldedByEarth = false;
+      this.occludedY = this.groundY;
+    }
+  }
+
   update(now: number): void {
     if (this.removed) return;
     const g = this.ctx.gary;
+
+    if (this.externalPaused) {
+      this.phase = 'dormant';
+      this.intensity = 0;
+      this.frozen = false;
+      this.shieldedByEarth = false;
+      this.occludedY = this.groundY;
+      return;
+    }
 
     // Chrono Bubble crystallizes the flare column harmlessly.
     this.frozen = Boolean(
@@ -253,6 +276,7 @@ export class NervousSunFlare implements Hazard {
     this.occludedY = this.groundY;
     this.shieldedByEarth = false;
     this.frozen = false;
+    this.externalPaused = false;
     this.elapsedMs = 0;
     this.lastSynergyAt = -1e9;
     this.superheatedIds.clear();

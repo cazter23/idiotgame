@@ -199,6 +199,35 @@ export function normalizeLoadout(loadout?: readonly PowerKind[]): readonly Power
   return ['gust', ...spots];
 }
 
+/**
+ * Resolve a playable loadout against an optional `allowedPowers` whitelist.
+ * Gust always stays in slot 0. Spot slots are filled from `loadout` first, then remaining allowed
+ * spots (up to 2), and are never backfilled with banned powers — so `['gust']` stays Gust-only.
+ */
+export function resolveAllowedLoadout(
+  loadout?: readonly PowerKind[],
+  allowedPowers?: readonly PowerKind[],
+): readonly PowerKind[] {
+  const allowedSpots: SpotPowerKind[] = allowedPowers
+    ? ALL_SPOT_POWERS.filter((kind) => allowedPowers.includes(kind))
+    : [...ALL_SPOT_POWERS];
+  const maxSlots = Math.min(2, allowedSpots.length);
+  const spots: SpotPowerKind[] = [];
+  if (loadout) {
+    for (const kind of loadout) {
+      if (kind === 'gust' || spots.length >= maxSlots) continue;
+      if (!(ALL_SPOT_POWERS as readonly string[]).includes(kind)) continue;
+      if (!allowedSpots.includes(kind) || spots.includes(kind)) continue;
+      spots.push(kind);
+    }
+  }
+  for (const kind of allowedSpots) {
+    if (spots.length >= maxSlots) break;
+    if (!spots.includes(kind)) spots.push(kind);
+  }
+  return ['gust', ...spots];
+}
+
 /** A power cast gesture: a directional drag or a spot target. */
 export type PowerGesture =
   | { kind: 'drag'; x0: number; y0: number; x1: number; y1: number }
@@ -285,8 +314,45 @@ export class GodPowers {
   }
 
   /** Re-equip mid-climb (Requisition Desks). Retires constructs belonging to unequipped powers. */
-  setLoadout(next: readonly PowerKind[]): void {
-    const normalized = [...new Set(next)];
+  setLoadout(
+    next: readonly PowerKind[],
+    options?: boolean | readonly PowerKind[] | { allowedPowers?: readonly PowerKind[]; allowShort?: boolean },
+  ): void {
+    let normalized: readonly PowerKind[];
+    const arrayConstraint = Array.isArray(options) ? (options as readonly PowerKind[]) : null;
+    const objConstraint =
+      options && typeof options === 'object' && !Array.isArray(options)
+        ? (options as { allowedPowers?: readonly PowerKind[]; allowShort?: boolean })
+        : null;
+    if (arrayConstraint) {
+      normalized = resolveAllowedLoadout(next, arrayConstraint);
+    } else if (objConstraint) {
+      if (objConstraint.allowedPowers) {
+        normalized = resolveAllowedLoadout(next, objConstraint.allowedPowers);
+      } else if (objConstraint.allowShort) {
+        const spots: PowerKind[] = [];
+        for (const kind of next) {
+          if (kind === 'gust' || spots.includes(kind)) continue;
+          if (!(ALL_SPOT_POWERS as readonly string[]).includes(kind)) continue;
+          spots.push(kind);
+          if (spots.length === 2) break;
+        }
+        normalized = ['gust', ...spots];
+      } else {
+        normalized = [...new Set(next)];
+      }
+    } else if (options === true) {
+      const spots: PowerKind[] = [];
+      for (const kind of next) {
+        if (kind === 'gust' || spots.includes(kind)) continue;
+        if (!(ALL_SPOT_POWERS as readonly string[]).includes(kind)) continue;
+        spots.push(kind);
+        if (spots.length === 2) break;
+      }
+      normalized = ['gust', ...spots];
+    } else {
+      normalized = [...new Set(next)];
+    }
     const nextSet = new Set<PowerKind>(normalized);
     const now = this.clock.now;
     if (!nextSet.has('earth')) {

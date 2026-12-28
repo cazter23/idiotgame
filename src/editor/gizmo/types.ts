@@ -1,4 +1,4 @@
-import type { CustomItem, CustomItemKind, CustomLevelDoc } from '../../sim/custom-level';
+import type { CustomItem, CustomItemKind, CustomLevelDoc, CustomPropKind } from '../../sim/custom-level';
 import type { Pt } from '../../sim/level';
 import type { HandleKind, HandleSpec, ScreenPt } from '../gizmo-handles';
 import type { PrefabDef } from '../prefabs';
@@ -107,12 +107,14 @@ export interface GizmoRenderState {
   doc: CustomLevelDoc;
   tool: EditorTool;
   placeKind: CustomItemKind;
+  placePropKind?: CustomPropKind;
   selection: EditorSelection;
   options: GizmoOptions;
   hover: HoverTarget;
   drag: ActiveDrag | null;
   pointerClient: ScreenPt | null;
   spaceHeld: boolean;
+  linkingPadId?: string | null;
 }
 
 export function svgEl<K extends keyof SVGElementTagNameMap>(

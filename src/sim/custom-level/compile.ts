@@ -19,6 +19,7 @@ import type {
   FallingTreeDef,
   GeyserDef,
   GoatDef,
+  GravityZoneDef,
   HallMonitorDef,
   IceZoneDef,
   LavaPitDef,
@@ -32,6 +33,7 @@ import type {
   PowderZoneDef,
   Pt,
   QuicksandDef,
+  QuipTriggerDef,
   RotatingSlabDef,
   RubberStampDef,
   SceneryPropDef,
@@ -51,7 +53,7 @@ import type {
   UpdraftDef,
   WindZoneDef,
 } from '../level';
-import { normalizeLoadout } from '../powers';
+import { resolveAllowedLoadout } from '../powers';
 import {
   CUSTOM_ITEM_BOUNDS,
   DEFAULT_BASE_Y,
@@ -206,6 +208,8 @@ function summarizeHazardChips(items: readonly CustomItem[]): readonly string[] {
     prop: null,
     checkpoint: null,
     triggerPad: null,
+    quipTrigger: null,
+    gravityZone: 'Gravity',
     sign: null,
     split: null,
   };
@@ -378,6 +382,8 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
   const marmots: MarmotCameoDef[] = [];
   const checkpoints: CustomCheckpointDef[] = [];
   const triggerPads: TriggerPadDef[] = [];
+  const quipTriggers: QuipTriggerDef[] = [];
+  const gravityZones: GravityZoneDef[] = [];
   const signs: TrailSignDef[] = [];
   const splits: SprintSplitDef[] = [];
 
@@ -395,7 +401,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
         const def: BearDef = {
           minX: Math.min(minX, maxX - 20),
           maxX: Math.max(maxX, minX + 20),
-          y: Math.round(baseY(item.x) - 26),
+          y: Math.round(baseY(item.x) + (item.yOffset ?? 0) - 26),
         };
         if (item.facing !== undefined) def.facing = item.facing;
         if (item.lureText) def.lureText = item.lureText;
@@ -410,6 +416,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
           maxX: Math.min(summitX - 40, Math.round(item.x + hw)),
           facing: item.facing ?? -1,
         };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
         if (item.lureText) def.lureText = item.lureText;
         goats.push(def);
         break;
@@ -423,6 +430,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
       }
       case 'chomper': {
         const def: ChomperDef = { x: item.x, facing: item.facing ?? -1 };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
         if (item.lureText) def.lureText = item.lureText;
         chompers.push(def);
         break;
@@ -436,6 +444,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
       }
       case 'geyser': {
         const def: GeyserDef = { id: item.id, x: item.x };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
         if (item.gentle !== undefined) def.gentle = item.gentle;
         if (item.angleDeg !== undefined) def.angleDeg = item.angleDeg;
         if (item.periodMs !== undefined) def.periodMs = item.periodMs;
@@ -461,6 +470,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
         const spawnY = Math.round(baseY(spawnX) + (item.spawnOffsetY ?? 0));
         const minGapMs = item.minGapMs ?? CUSTOM_ITEM_BOUNDS.boulderMinGapMs.default;
         const def: BoulderZoneDef = {
+          id: item.id,
           fromX,
           toX: Math.max(fromX + 80, toX),
           spawn: { x: spawnX, y: spawnY },
@@ -512,6 +522,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
       case 'crumbleBridge': {
         const half = Math.round(item.width / 2);
         const def: CrumbleBridgeDef = {
+          id: item.id,
           x1: Math.round(item.x - half),
           x2: Math.round(item.x + half),
           y: Math.round(baseY(item.x) + (item.yOffset ?? 0)),
@@ -573,6 +584,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
       }
       case 'mushroom': {
         const def: MushroomDef = { x: item.x };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
         if (item.radius !== undefined) def.radius = item.radius;
         if (item.bounceVy !== undefined) def.bounceVy = item.bounceVy;
         mushrooms.push(def);
@@ -699,6 +711,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
       }
       case 'sunFlare': {
         const def: SunFlareDef = {
+          id: item.id,
           x: item.x,
           groundY: Math.round(baseY(item.x)),
         };
@@ -714,6 +727,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
       }
       case 'rubberStamp': {
         const def: RubberStampDef = {
+          id: item.id,
           x: item.x,
           groundY: Math.round(baseY(item.x)),
         };
@@ -758,35 +772,142 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
         break;
       }
       case 'prop': {
+        const propY =
+          item.yOffset !== undefined && item.yOffset !== 0 ? Math.round(baseY(item.x) + item.yOffset) : undefined;
+        const yProp = propY !== undefined ? { y: propY } : {};
         if (item.propKind === 'marmot') {
           marmots.push({
             x: item.x,
             facing: item.facing ?? -1,
             ...(item.beanie !== undefined ? { beanie: item.beanie } : {}),
             ...(item.gag !== undefined ? { gag: item.gag } : {}),
+            ...yProp,
           });
         } else if (item.propKind === 'picnic' || item.propKind === 'crate') {
-          props.push({ kind: item.propKind, x: item.x });
+          props.push({ kind: item.propKind, x: item.x, ...yProp });
         } else if (item.propKind === 'snappedTrunk' || item.propKind === 'cairn' || item.propKind === 'singedGear' || item.propKind === 'oldShrine') {
-          props.push({ kind: item.propKind, x: item.x, ...(item.tone !== undefined ? { tone: item.tone } : {}) });
+          props.push({ kind: item.propKind, x: item.x, ...(item.tone !== undefined ? { tone: item.tone } : {}), ...yProp });
         } else if (item.propKind === 'slalomGate') {
-          props.push({ kind: 'slalomGate', x: item.x, ...(item.color !== undefined ? { color: item.color } : {}) });
+          props.push({ kind: 'slalomGate', x: item.x, ...(item.color !== undefined ? { color: item.color } : {}), ...yProp });
         } else {
-          props.push({ kind: item.propKind, x: item.x });
+          switch (item.propKind) {
+            case 'incidentBoard':
+              props.push({ kind: 'incidentBoard', x: item.x, ...yProp });
+              break;
+            case 'clawedPost':
+              props.push({ kind: 'clawedPost', x: item.x, ...yProp });
+              break;
+            case 'flattenedCamp':
+              props.push({ kind: 'flattenedCamp', x: item.x, ...yProp });
+              break;
+            case 'bentSign':
+              props.push({ kind: 'bentSign', x: item.x, ...yProp });
+              break;
+            case 'closedBarrier':
+              props.push({ kind: 'closedBarrier', x: item.x, ...yProp });
+              break;
+            case 'brokenSled':
+              props.push({ kind: 'brokenSled', x: item.x, ...yProp });
+              break;
+            case 'hikerSnowman':
+              props.push({ kind: 'hikerSnowman', x: item.x, ...yProp });
+              break;
+            case 'tikiTotem':
+              props.push({ kind: 'tikiTotem', x: item.x, ...yProp });
+              break;
+            case 'campfireRing':
+              props.push({ kind: 'campfireRing', x: item.x, ...yProp });
+              break;
+            case 'trailLantern':
+              props.push({ kind: 'trailLantern', x: item.x, ...yProp });
+              break;
+            case 'waypost':
+              props.push({ kind: 'waypost', x: item.x, ...yProp });
+              break;
+            case 'iceStatue':
+              props.push({ kind: 'iceStatue', x: item.x, ...yProp });
+              break;
+            case 'skiPylon':
+              props.push({ kind: 'skiPylon', x: item.x, ...yProp });
+              break;
+            case 'tikiTorch':
+              props.push({ kind: 'tikiTorch', x: item.x, ...yProp });
+              break;
+            case 'glowShrooms':
+              props.push({ kind: 'glowShrooms', x: item.x, ...yProp });
+              break;
+            case 'saguaro':
+              props.push({ kind: 'saguaro', x: item.x, ...yProp });
+              break;
+            case 'sundial':
+              props.push({ kind: 'sundial', x: item.x, ...yProp });
+              break;
+            case 'neonGate':
+              props.push({ kind: 'neonGate', x: item.x, ...yProp });
+              break;
+            case 'crystalCluster':
+              props.push({ kind: 'crystalCluster', x: item.x, ...yProp });
+              break;
+            case 'radarDish':
+              props.push({ kind: 'radarDish', x: item.x, ...yProp });
+              break;
+            case 'streetLamp':
+              props.push({ kind: 'streetLamp', x: item.x, ...yProp });
+              break;
+            case 'trophyPlinth':
+              props.push({ kind: 'trophyPlinth', x: item.x, ...yProp });
+              break;
+            case 'goldenArch':
+              props.push({ kind: 'goldenArch', x: item.x, ...yProp });
+              break;
+            case 'sphinxMarmot':
+              props.push({ kind: 'sphinxMarmot', x: item.x, ...yProp });
+              break;
+            case 'crackedHourglass':
+              props.push({ kind: 'crackedHourglass', x: item.x, ...yProp });
+              break;
+            case 'velvetPost':
+              props.push({ kind: 'velvetPost', x: item.x, ...yProp });
+              break;
+          }
         }
         break;
       }
       case 'checkpoint': {
         const def: CustomCheckpointDef = { x: item.x };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
         if (item.label) def.label = item.label;
         checkpoints.push(def);
         break;
       }
       case 'triggerPad': {
         const def: TriggerPadDef = { id: item.id, x: item.x };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
         if (item.width !== undefined) def.width = item.width;
         if (item.targetId) def.targetId = item.targetId;
+        if (item.targetIds && item.targetIds.length > 0) def.targetIds = [...item.targetIds];
+        if (item.delayMs !== undefined && item.delayMs > 0) def.delayMs = item.delayMs;
         triggerPads.push(def);
+        break;
+      }
+      case 'quipTrigger': {
+        const def: QuipTriggerDef = { x: item.x, text: item.text };
+        if (item.yOffset !== undefined && item.yOffset !== 0) def.y = Math.round(baseY(item.x) + item.yOffset);
+        if (item.once !== undefined) def.once = item.once;
+        quipTriggers.push(def);
+        break;
+      }
+      case 'gravityZone': {
+        const half = Math.round(item.width / 2);
+        const height = item.height ?? CUSTOM_ITEM_BOUNDS.gravityZoneHeight.default;
+        const yBottom = Math.round(baseY(item.x) + (item.yOffset ?? 0));
+        gravityZones.push({
+          x1: Math.round(item.x - half),
+          x2: Math.round(item.x + half),
+          yTop: yBottom - height,
+          yBottom,
+          gravityScale: item.gravityScale ?? CUSTOM_ITEM_BOUNDS.gravityZoneScale.default,
+        });
         break;
       }
       case 'sign': {
@@ -874,7 +995,7 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
     chasms,
     boulderZones,
     storms,
-    defaultLoadout: normalizeLoadout(norm.loadout),
+    defaultLoadout: resolveAllowedLoadout(norm.loadout, norm.rules?.allowedPowers),
     sprint,
     caseFile: {
       code: 'CASE #900 · FIELD ARCHITECT',
@@ -935,6 +1056,8 @@ export function compileCustomLevel(doc: CustomLevelDoc): LevelDef {
   if (marmots.length > 0) level.marmots = marmots;
   if (checkpoints.length > 0) level.checkpoints = checkpoints;
   if (triggerPads.length > 0) level.triggerPads = triggerPads;
+  if (quipTriggers.length > 0) level.quipTriggers = quipTriggers;
+  if (gravityZones.length > 0) level.gravityZones = gravityZones;
   if (signs.length > 0) level.signs = signs;
 
   return level;

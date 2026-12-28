@@ -1396,6 +1396,7 @@ export function buildLandmarks(
     : rawSummitPartyDefs;
   const marmotDefs: readonly {
     x: number;
+    y?: number;
     facing?: 1 | -1;
     z?: number;
     beanie?: boolean;
@@ -1417,7 +1418,7 @@ export function buildLandmarks(
     const rig = makeMarmot({ beanie: cameo.beanie, gag: cameo.gag });
     const facing = cameo.facing ?? 1;
     rig.root.scale.setScalar(0.95);
-    const groundY = toY(topSurfaceY(sim, cameo.x));
+    const groundY = cameo.y !== undefined ? toY(cameo.y) : toY(topSurfaceY(sim, cameo.x));
     rig.root.position.set(toX(cameo.x), groundY, cameo.z ?? -2.1);
     rig.root.userData.baseY = groundY;
     rig.root.userData.baseRotY = facing * 1.23;

@@ -268,6 +268,18 @@ export const LINES = {
   ],
   /** Booped the giant sun: a normal, glorious High-Five. */
   sunBoop: ['I BOOPED THE SUN!!!', 'HIGH FIVE!! HOT HOT HOT!!', 'WORTH IT!!! :D', 'TOASTY HIGH FIVE!!'],
+  summitArrival: ['there you are', 'i have a plan', 'i practiced for this'],
+  summitContact: {
+    highFive: ['it tastes yellow', 'my hand is sunny', 'HOT HOT HOT!!', 'worth it'],
+    gust: ['my nose got there first', 'THAT WAS FAST!!', 'my face is warm'],
+    earth: ['the floor helped', 'i am very tall now', 'thank you floor'],
+    nimbus: ['sorry i was napping', 'my foot did it', 'comfy sky'],
+    tether: ['i did a circle', 'which way is up', 'i meant to do that'],
+  },
+  summitNearMiss: ['i need taller shoes', 'my arms are too short', 'can you come lower'],
+  summitDunk: ['i put it back', 'DOUBLE BOOP!!', 'it bounced', 'one more please'],
+  summitSuper: ['my hat did it', 'GOOD JOB HAT!!', 'i am a professional', 'THREE WHOLE SUNS!!'],
+  summitRock: ['GOOD JOB ROCK!!', 'he got there first', 'very talented rock'],
   /** Series-finale Mt. Audacity Gold Star shower cheer after high-fiving the Nervous Sun. */
   finaleStars: ['SO MANY GOLD STARS!!', 'gold stars!! for me!!'],
   /** Series-finale Mt. Audacity summit punchline as the Crescent Moon rises. */

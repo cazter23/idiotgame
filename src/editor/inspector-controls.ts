@@ -41,6 +41,8 @@ export interface InspectorCallbacks {
   onToggleItemLock?: (id: string, locked: boolean) => void;
   onAlignSelection?: (mode: AlignMode) => void;
   onDistributeSelection?: (axis: 'x' | 'y') => void;
+  onToggleLinkPick?: (padId: string) => void;
+  getLinkingPadId?: () => string | null;
 }
 
 export type DocStory = {
@@ -316,7 +318,7 @@ export function describeFieldHint(key: string): string {
     case 'rebuildMs':
     case 'telegraphMs':
     case 'activeMs':
-      return 'Timing is measured in milliseconds (1000 ms = 1 s).';
+      return 'Timing is measured in seconds.';
     case 'phaseOffsetMs':
       return 'Delays the start of its timing cycle.';
     case 'spawnOffsetX':
@@ -329,7 +331,7 @@ export function describeFieldHint(key: string): string {
     case 'maxAngle':
     case 'minAngle':
     case 'angleDeg':
-      return 'Angle uses degrees or radians as shown.';
+      return 'Angle is measured in degrees.';
     case 'dir':
       return 'Choose which way it pushes or spins.';
     default:

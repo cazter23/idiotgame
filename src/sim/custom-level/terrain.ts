@@ -230,7 +230,11 @@ export function cloneCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
     loadout: [...doc.loadout],
     surface: doc.surface.map((p) => ({ x: p.x, y: p.y })),
     summitX: doc.summitX,
-    items: doc.items.map((item) => ({ ...item })),
+    items: doc.items.map((item) =>
+      item.kind === 'triggerPad' && item.targetIds
+        ? { ...item, targetIds: [...item.targetIds] }
+        : { ...item },
+    ),
   };
   if (doc.author !== undefined) out.author = doc.author;
   if (doc.remixOf !== undefined) out.remixOf = { ...doc.remixOf };

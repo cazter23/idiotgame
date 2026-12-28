@@ -192,9 +192,10 @@ export function buildVignettes(
   const propSize = new THREE.Vector3();
   for (const p of level.props ?? []) {
     const entry = PROP_REGISTRY[p.kind] as PropRegistryEntry<typeof p>;
-    const slope = sim.slopeAt(p.x);
+    const slope = p.y !== undefined ? 0 : sim.slopeAt(p.x);
+    const propTerrainY = p.y !== undefined ? () => toY(p.y as number) : terrainY;
     const before = decor.children.length;
-    entry.build(p, { decor, group, terrainY, slope, style: styleAt(p.x, biomes, true), ctx, incidentBoards, camp });
+    entry.build(p, { decor, group, terrainY: propTerrainY, slope, style: styleAt(p.x, biomes, true), ctx, incidentBoards, camp });
     if (p.kind !== 'clawedPost') {
       const tanAbs = Math.min(1.0, Math.abs(Math.tan(slope)));
       if (tanAbs > 0.04) {

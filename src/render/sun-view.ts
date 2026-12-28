@@ -3,7 +3,9 @@ import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { Atmosphere } from './atmosphere';
 import type { SummitTargetKind } from '../sim/campaigns';
 import type { CustomSkyFx } from '../sim/custom-theme-contract';
-import type { SunBoopStyle } from '../sim/sim';
+import { toX, toY } from './coords';
+import { summitContactOffset } from './gary-animation';
+import type { Sim, SunBoopStyle } from '../sim/sim';
 
 /** How far back the sun hangs: behind the clouds (so they can drift across it), in front of the far mountains. */
 const SUN_Z = -200;
@@ -171,6 +173,12 @@ export class SunView {
   private sunFace = new THREE.Group();
   private happyFace = new THREE.Group();
   private winceFace = new THREE.Group();
+  private watchFace = new THREE.Group();
+  private eyes: THREE.Mesh[];
+  private pupils: THREE.Mesh[];
+  private watchMouth: THREE.Mesh;
+  private eyeWhiteMat: THREE.MeshBasicMaterial;
+  private bloodMoonRing = new THREE.Color(0xc83838);
   private shades = new THREE.Group();
   private faceInkMat: THREE.MeshBasicMaterial;
   private cheekMat: THREE.MeshBasicMaterial;
@@ -188,7 +196,7 @@ export class SunView {
   private shadesOn = false;
   private shadesDrop = 0;
   private faceFade = 0;
-  private winceUntilT = -1;
+  private winceRemaining = 0;
   private raySpinAngle = 0;
   private raySpinBoost = 0;
   private lastUpdateT: number | null = null;
@@ -200,6 +208,14 @@ export class SunView {
   private forward = new THREE.Vector3();
   private offset = new THREE.Vector3();
   private white = new THREE.Color(0xffffff);
+  private projectedGary = new THREE.Vector3();
+  private projectedContact = new THREE.Vector3();
+  private screenX = 0;
+  private screenY = 0;
+  private framingReady = false;
+  private contactWorldX = 0;
+  private contactWorldY = 0;
+  private hasContactPoint = false;
 
   constructor(scene: THREE.Scene) {
     const disc = new THREE.CircleGeometry(1, 48);
@@ -292,6 +308,14 @@ export class SunView {
       makePart(CHEEK_GEO, this.cheekMat, 0.52, -0.1),
     );
 
+    this.watchFace.name = 'sunWatchFace';
+    this.watchFace.visible = false;
+    this.eyeWhiteMat = basic(0xffefc4, 0);
+    this.eyes = [-0.31, 0.31].map((x) => makePart(CHEEK_GEO, this.eyeWhiteMat, x, 0.10));
+    this.pupils = [-0.31, 0.31].map((x) => makePart(CHEEK_GEO, this.faceInkMat, x, 0.10, 0.014));
+    this.watchMouth = makePart(SMILE_ARC_GEO, this.faceInkMat, 0, -0.10);
+    this.watchFace.add(...this.eyes, ...this.pupils, this.watchMouth);
+
     // Wince face: comical > < squints + tiny surprised 'o' mouth when bonked by a boulder.
     this.winceFace.name = 'sunWinceFace';
     this.winceFace.visible = false;
@@ -317,7 +341,7 @@ export class SunView {
     this.sunFace.name = 'sunFace';
     this.sunFace.position.z = 0.08;
     this.sunFace.visible = false;
-    this.sunFace.add(this.happyFace, this.winceFace, this.shades);
+    this.sunFace.add(this.happyFace, this.watchFace, this.winceFace, this.shades);
     this.group.add(this.sunFace);
     scene.add(this.group);
   }
@@ -338,40 +362,58 @@ export class SunView {
   setTargetKind(kind: SummitTargetKind): void {
     if (this.targetKind === kind) return;
     this.targetKind = kind;
+    this.clearReaction();
   }
 
   /** Toggle the playful summit invitation glow and expressive sun face while Gary is in the victory lap. */
   setSummitMode(active: boolean) {
-    this.summitMode = active;
-    if (!active) {
-      this.boopDone = false;
-      this.boopActive = false;
-      this.boopStartT = null;
-      this.boopStyle = null;
-      this.shadesOn = false;
-      this.shadesDrop = 0;
-      this.faceFade = 0;
-      this.winceUntilT = -1;
-      this.raySpinBoost = 0;
-      this.sunFace.visible = false;
-      this.shades.visible = false;
-      this.winceFace.visible = false;
-      this.sunBoopRing.visible = false;
-      this.boopRingMat.opacity = 0;
-    }
+    const wasActive = this.summitMode;
+    this.summitMode = active && this.targetKind === 'sun' && this.group.visible;
+    if (!this.summitMode && (wasActive || this.boopActive)) this.clearReaction();
+  }
+
+  private clearReaction() {
+    this.boopDone = false;
+    this.boopActive = false;
+    this.boopStartT = null;
+    this.boopStyle = null;
+    this.shadesOn = false;
+    this.shadesDrop = 0;
+    this.faceFade = 0;
+    this.winceRemaining = 0;
+    this.raySpinBoost = 0;
+    this.framingReady = false;
+    this.hasContactPoint = false;
+    this.sunFace.visible = false;
+    this.shades.visible = false;
+    this.watchFace.visible = false;
+    this.winceFace.visible = false;
+    this.sunBoopRing.visible = false;
+    this.boopRingMat.opacity = 0;
   }
 
   /** Trigger the Giant Sun's elastic squash-stretch flinch, expression change, color flash, and expanding shockwave ring. */
-  triggerBoop(style: SunBoopStyle, count = 1) {
+  triggerBoop(style: SunBoopStyle, count = 1, contactX?: number, contactY?: number) {
+    if (this.targetKind !== 'sun' || !this.group.visible) return;
+    // If two contacts share a frame, keep the personal finisher as the sun's main reaction.
+    if (style === 'sunBonk' && this.boopActive && this.boopStyle !== 'sunBonk' &&
+        (this.boopStartT === null || (this.lastUpdateT ?? 0) - this.boopStartT < 0.24)) return;
     this.boopActive = true;
     this.boopStartT = null;
     this.boopStyle = style;
+    // Only pin sun framing to Gary's own contacts; stray boulder bonks recoil via joltX without pulling the sun away.
+    const isPersonalContact = style !== 'sunBonk' && contactX !== undefined && contactY !== undefined;
+    this.hasContactPoint = isPersonalContact;
+    if (isPersonalContact) {
+      this.contactWorldX = contactX;
+      this.contactWorldY = contactY;
+    }
     if (style !== 'sunBonk') this.boopDone = true;
     if (style === 'cosmicDunk' || style === 'superBoop') {
       this.shadesOn = true;
     }
     if (style === 'sunBonk') {
-      this.winceUntilT = (this.lastUpdateT ?? 0) + 0.85;
+      this.winceRemaining = 0.85;
       this.raySpinBoost = -4.5;
     } else if (style === 'superBoop') {
       this.raySpinBoost = 4.2;
@@ -394,6 +436,7 @@ export class SunView {
 
   /** Hide the far-sky sun disc (used during Mt. Audacity Act 4 so only the near-plane Nervous Sun is on screen). */
   setHidden(hidden: boolean) {
+    if (hidden && this.group.visible) this.setSummitMode(false);
     this.group.visible = !hidden;
   }
 
@@ -401,29 +444,59 @@ export class SunView {
   reset() {
     this.group.visible = true;
     this.summitMode = false;
-    this.boopDone = false;
-    this.boopActive = false;
-    this.boopStartT = null;
-    this.boopStyle = null;
-    this.shadesOn = false;
-    this.shadesDrop = 0;
-    this.faceFade = 0;
-    this.winceUntilT = -1;
-    this.raySpinBoost = 0;
+    this.clearReaction();
+    this.raySpinAngle = 0;
     this.lastUpdateT = null;
-    this.sunFace.visible = false;
-    this.shades.visible = false;
-    this.winceFace.visible = false;
-    this.sunBoopRing.visible = false;
-    this.boopRingMat.opacity = 0;
     this.group.scale.setScalar(1);
     this.group.position.set(0, 0, 0);
   }
 
   /** Call after the camera has moved this frame. */
-  update(camera: THREE.PerspectiveCamera, atmo: Atmosphere, t: number, skyFx?: CustomSkyFx) {
+  update(camera: THREE.PerspectiveCamera, atmo: Atmosphere, t: number, skyFx?: CustomSkyFx, summit?: Sim) {
+    const { clamp, smoothstep, lerp } = THREE.MathUtils;
+    const dt = this.lastUpdateT === null ? 1 / 60 : clamp(t - this.lastUpdateT, 0, 0.1);
+    this.lastUpdateT = t;
     camera.updateMatrixWorld();
     this.ndc.set(atmo.sun.x, atmo.sun.y);
+    const fresh = this.boopActive && this.boopStartT === null;
+    if (fresh) this.boopStartT = t;
+    const boopAge = this.boopActive && this.boopStartT !== null ? Math.max(0, t - this.boopStartT) : Infinity;
+    let radius = atmo.sun.radius;
+    if (this.summitMode && summit) {
+      const g = summit.gary;
+      const act = summit.summitPerformance;
+      const settling = smoothstep(summit.now - (summit.wonAt ?? summit.now), 0, 450);
+      const launched = act.airAt !== null && (summit.summitBoopAt === null || act.airAt > summit.summitBoopAt ||
+        act.touchAt > summit.summitBoopAt);
+      const power = launched ? act.power : act.boopPower;
+      const count = launched ? summit.summitBoopCount + 1 : summit.summitBoopCount;
+      const offset = summitContactOffset(power, count, false);
+      const prep = summit.summitPreparation ?? 0;
+      const hand = Math.sin(Math.PI * smoothstep(prep, 0.36, 0.77));
+      this.projectedGary.set(toX(g.x) + hand * 0.35, toY(g.y) + 0.8 + hand * 0.48, 0).project(camera);
+      const pinned = this.hasContactPoint && boopAge < 0.19 && !launched;
+      this.projectedContact.set(
+        pinned ? this.contactWorldX : toX(g.x) + offset.x * (power ? act.direction : g.facing),
+        pinned ? this.contactWorldY : toY(summit.summitContactY) + offset.y,
+        0,
+      ).project(camera);
+      // Place the lower rim near the contact height, leaving room on small screens for the face.
+      radius = Math.min(radius, camera.aspect * 0.38);
+      const inset = 1 - radius / camera.aspect * 1.18;
+      const targetX = clamp(this.projectedContact.x, -inset, inset);
+      const gap = act.nearMissAt !== null && !summit.summitBooped ? 0.036 : 0;
+      const rimHeight = pinned ? 0.85 : this.boopDone ? 0.99 : 1.08;
+      const targetY = clamp(this.projectedContact.y + radius * rimHeight + gap, 0.04, 0.91 - radius);
+      if (!this.framingReady) {
+        this.screenX = clamp(atmo.sun.x, -inset, inset);
+        this.screenY = atmo.sun.y;
+        this.framingReady = true;
+      }
+      const blend = fresh && pinned && !this.reducedMotion ? 0.57 : 1 - Math.exp(-dt * (launched ? 9 : 5));
+      this.screenX = lerp(this.screenX, targetX, blend);
+      this.screenY = lerp(this.screenY, targetY, blend);
+      this.ndc.set(this.screenX, lerp(atmo.sun.y, this.screenY, settling));
+    }
     this.raycaster.setFromCamera(this.ndc, camera);
     if (!this.raycaster.ray.intersectPlane(this.plane, this.hit)) return;
     this.group.position.copy(this.hit);
@@ -432,14 +505,10 @@ export class SunView {
     // Radius in world units for a radius of atmo.sun.radius screen half-heights at this depth.
     camera.getWorldDirection(this.forward);
     const depth = this.offset.copy(this.hit).sub(camera.position).dot(this.forward);
-    const r = atmo.sun.radius * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+    const r = radius * depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
 
     const climb = atmo.climb;
-    const dt = this.lastUpdateT === null ? 1 / 60 : THREE.MathUtils.clamp(t - this.lastUpdateT, 0, 0.1);
-    this.lastUpdateT = t;
     const motionT = this.reducedMotion ? 0 : t;
-    if (this.boopActive && this.boopStartT === null) this.boopStartT = t;
-    const boopAge = this.boopActive && this.boopStartT !== null ? Math.max(0, t - this.boopStartT) : Infinity;
     const activeBoopStyle = this.boopStyle;
 
     const isEclipse = skyFx === 'eclipse';
@@ -451,9 +520,9 @@ export class SunView {
     } else {
       this.core.material.color.copy(atmo.sunCore);
     }
-    if (boopAge < 0.55) {
-      const flash = Math.max(0, 1 - boopAge / 0.55);
-      this.core.material.color.lerp(this.boopFlash, Math.min(1, flash) * 0.85);
+    if (boopAge < 0.35) {
+      const flash = Math.max(0, 1 - boopAge / 0.35);
+      this.core.material.color.lerp(this.boopFlash, Math.min(1, flash) * (this.reducedMotion ? 0.12 : 0.34));
     }
     if (isEclipse) {
       this.highlight.material.color.setHex(0xffb84d);
@@ -467,7 +536,7 @@ export class SunView {
     }
     RINGS.forEach((spec, i) => {
       const m = this.rings[i].material;
-      m.color.copy(isBloodMoon ? new THREE.Color(0xc83838) : atmo.sunGlow);
+      m.color.copy(isBloodMoon ? this.bloodMoonRing : atmo.sunGlow);
       const fade = isEclipse
         ? i === 0 ? 1 : 0.65
         : spec.fullAt === 0 ? 1 : THREE.MathUtils.smoothstep(climb, spec.fullAt - 0.35, spec.fullAt);
@@ -515,48 +584,71 @@ export class SunView {
     const pulse = 1 + Math.sin(motionT * 1.7) * 0.025 * climb;
     this.rings.forEach((ring, i) => ring.scale.setScalar(RINGS[i].size * pulse));
 
-    // Summit invitation grows the sun 12%, while a boop adds an elastic squash-stretch wobble and side-jolt.
-    let sx = 1;
-    let sy = 1;
+    const act = summit?.summitPerformance;
+    const prep = summit?.summitPreparation ?? 0;
+    const nearAge = summit && act?.nearMissAt != null && act.touchAt <= act.nearMissAt
+      ? summit.now - act.nearMissAt : Infinity;
+    const approaching = !!(this.summitMode && summit && act?.airAt != null &&
+      summit.gary.body.velocity.y < -1 && nearAge === Infinity);
+    const brace = approaching && summit
+      ? 1 - smoothstep(summit.gary.y - summit.summitContactY, 4, 95)
+      : 0.55 * smoothstep(prep, 0.64, 0.98);
+    const bonk = activeBoopStyle === 'sunBonk';
+    const stunned = boopAge < (bonk ? 0.17 : 0.24);
+    let squash = this.summitMode ? brace * 0.054 : 0;
     let joltX = 0;
     if (boopAge < 0.75 && !this.reducedMotion) {
-      const strength =
-        activeBoopStyle === 'superBoop'
-          ? 1.6
-          : activeBoopStyle === 'cosmicDunk'
-            ? 1.35
-            : activeBoopStyle === 'sunBonk'
-              ? 0.9
-              : 1;
-      const wobble = Math.exp(-5.5 * boopAge) * Math.sin(boopAge * 24) * 0.24 * strength;
-      sx += wobble;
-      sy -= wobble;
-      if (activeBoopStyle === 'sunBonk') {
-        joltX = Math.exp(-7 * boopAge) * Math.sin(boopAge * 30) * 0.22 * r;
-      }
+      const strength = activeBoopStyle === 'superBoop' ? 1.42 : activeBoopStyle === 'cosmicDunk' ? 1.18 : 0.92;
+      squash += Math.exp(-6.8 * boopAge) * Math.cos(boopAge * 19) * 0.17 * strength;
+      if (bonk) joltX = Math.exp(-7 * boopAge) * Math.cos(boopAge * 24) * 0.18 * r;
     }
+    if (this.reducedMotion) squash = 0;
     this.group.position.x += joltX;
     const baseR = r * (invitation ? 1.12 * invitePulse : 1);
-    this.group.scale.set(baseR * sx, baseR * sy, baseR);
+    this.group.scale.set(baseR * (1 + squash), baseR * (1 - squash), baseR);
 
-    // Expressive cartoon summit face: fades in cleanly on summit, winces on boulder bonk, drops shades on Cosmic Dunk / 3x!
+    if (this.winceRemaining > 0) this.winceRemaining = Math.max(0, this.winceRemaining - dt);
     if (this.summitMode) {
       this.faceFade = Math.min(1, this.faceFade + dt * 3.2);
+      const count = summit?.summitBoopCount ?? 0;
+      const wincing = stunned || (brace > 0.60 && !this.shadesOn);
+      const accusing = !stunned && this.winceRemaining > 0;
+      const watching = !wincing && (count > 0 || accusing || prep > 0.29 || approaching || nearAge < 1550);
       this.sunFace.visible = true;
-      const wincing = t < this.winceUntilT && !this.shadesOn;
       this.winceFace.visible = wincing;
-      this.happyFace.visible = !wincing;
+      this.watchFace.visible = watching;
+      this.happyFace.visible = !wincing && !watching;
       this.faceInkMat.opacity = 0.88 * this.faceFade;
       this.cheekMat.opacity = 0.45 * this.faceFade;
+      this.eyeWhiteMat.opacity = 0.97 * this.faceFade;
+      if (watching) {
+        const resigned = count >= 3;
+        const relief = nearAge < 310;
+        const concern = !resigned && (count > 0 || approaching || prep > 0.46);
+        const safeR = Math.max(0.05, radius);
+        const gazeX = accusing ? 0 : clamp((this.projectedGary.x - this.ndc.x) * camera.aspect / safeR, -1, 1);
+        const gazeY = accusing ? 0 : clamp((this.projectedGary.y - this.ndc.y) / safeR, -1, 1);
+        for (let i = 0; i < 2; i++) {
+          const eye = this.eyes[i];
+          const pupil = this.pupils[i];
+          const open = relief && i === 1 ? 0.11 : resigned ? 0.64 : accusing ? 0.83 : 1.38 - brace * 0.53;
+          eye.scale.set(1.23, open, 1);
+          pupil.scale.set(0.52, 0.68 * open, 1);
+          pupil.position.x = eye.position.x + 0.067 * gazeX;
+          pupil.position.y = eye.position.y + 0.042 * gazeY * open;
+          pupil.visible = open > 0.15;
+        }
+        this.watchMouth.rotation.z = accusing ? 3.33 : concern && nearAge === Infinity ? 2.87 : 0;
+        this.watchMouth.scale.set(resigned ? 0.86 : 1.06, resigned ? 0.28 : concern ? 0.51 : 0.86, 1);
+        this.watchMouth.position.y = accusing || (concern && nearAge === Infinity) ? -0.25 : -0.11;
+      }
+      this.shades.visible = this.shadesOn;
       if (this.shadesOn) {
         this.shadesDrop = this.reducedMotion ? 1 : Math.min(1, this.shadesDrop + dt * 4.5);
-        const eased = 1 - (1 - this.shadesDrop) * (1 - this.shadesDrop);
-        this.shades.visible = true;
-        this.shades.position.y = THREE.MathUtils.lerp(0.56, 0.1, eased);
+        const eased = 1 - (1 - this.shadesDrop) ** 2;
+        this.shades.position.y = lerp(0.56, 0.1, eased);
         this.shadesMat.opacity = 0.94 * this.faceFade;
         this.shadesShineMat.opacity = 0.72 * this.faceFade;
-      } else {
-        this.shades.visible = false;
       }
     } else {
       this.sunFace.visible = false;
@@ -566,8 +658,8 @@ export class SunView {
     if (boopAge <= 0.65 && this.quality !== 'low') {
       const u = Math.max(0, Math.min(1, boopAge / 0.65));
       this.sunBoopRing.visible = true;
-      this.sunBoopRing.scale.setScalar(this.reducedMotion ? 2.0 : 1.0 + 2.4 * u);
-      this.boopRingMat.opacity = 0.95 * (1 - u);
+      this.sunBoopRing.scale.setScalar(this.reducedMotion ? 1.26 : 1.0 + 1.60 * u);
+      this.boopRingMat.opacity = (this.reducedMotion ? 0.30 : 0.66) * (1 - u);
       if (this.boopRingMat.opacity <= 0.004) this.sunBoopRing.visible = false;
     } else {
       this.sunBoopRing.visible = false;
@@ -593,6 +685,7 @@ export class SunView {
     this.boopRingMat.dispose();
     this.faceInkMat.dispose();
     this.cheekMat.dispose();
+    this.eyeWhiteMat.dispose();
     this.shadesMat.dispose();
     this.shadesShineMat.dispose();
     for (const ring of this.rings) {

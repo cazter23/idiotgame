@@ -1,11 +1,13 @@
-import './editor-palette.css';
-import type { CustomItemKind } from '../sim/custom-level';
+import type { CustomItemKind, CustomPropKind } from '../sim/custom-level';
 import {
   CATALOG,
   getCatalogEntry,
+  getPropKindOption,
   PALETTE_CATEGORIES,
+  PROP_KIND_OPTIONS,
   type CatalogEntry,
   type PaletteCategory,
+  type PropKindOption,
 } from './catalog';
 import { uiIcon, type EditorIconName } from './editor-icons';
 import { objectArtSvg } from './object-art';
@@ -32,6 +34,7 @@ export type PaletteFilter = 'all' | 'favorites' | 'recent' | PaletteCategory;
 export interface PaletteSyncSnapshot {
   tool: EditorTool;
   placeKind: CustomItemKind;
+  placePropKind?: CustomPropKind;
   activePrefabId?: string | null;
   prefabs?: readonly PrefabDef[];
   selection: EditorSelection;
@@ -44,9 +47,9 @@ export interface PalettePanelHost {
   isDrawerOpen: () => boolean;
   setDrawerOpen: (open: boolean) => void;
   isEditVisible: () => boolean;
-  onPlaceKindChange: (kind: CustomItemKind) => void;
+  onPlaceKindChange: (kind: CustomItemKind, propKind?: CustomPropKind) => void;
   onToolChange: (tool: EditorTool) => void;
-  onDropPlace: (kind: CustomItemKind, clientX: number, clientY: number) => void;
+  onDropPlace: (kind: CustomItemKind, clientX: number, clientY: number, propKind?: CustomPropKind) => void;
   onPrefabPlace?: (id: string) => void;
   onDeletePrefab?: (id: string) => void;
   onOpenSavePrefab: () => void;
@@ -56,6 +59,7 @@ export interface PalettePanelHost {
 
 interface DragState {
   kind: CustomItemKind;
+  propKind?: CustomPropKind;
   pointerId: number;
   startX: number;
   startY: number;
@@ -81,6 +85,8 @@ export class EditorPalettePanel {
   private readonly searchClearBtn: HTMLButtonElement;
   private readonly quickFavoritesBtn: HTMLButtonElement;
   private readonly quickRecentBtn: HTMLButtonElement;
+  private readonly favoriteCountEl: HTMLSpanElement;
+  private readonly recentCountEl: HTMLSpanElement;
   private readonly tabsEl: HTMLDivElement;
   private readonly emptyEl: HTMLDivElement;
   private readonly infoEl: HTMLElement;
@@ -92,6 +98,7 @@ export class EditorPalettePanel {
   private filter: PaletteFilter = 'all';
   private query = '';
   private infoKind: CustomItemKind | null = null;
+  private infoPropKind: CustomPropKind | null = null;
   private lastKey = '';
   private lastSnapshot: PaletteSyncSnapshot | null = null;
   private dragState: DragState | null = null;
@@ -218,14 +225,26 @@ export class EditorPalettePanel {
     this.quickFavoritesBtn = document.createElement('button');
     this.quickFavoritesBtn.type = 'button';
     this.quickFavoritesBtn.className = 'ed-filter-chip';
-    this.quickFavoritesBtn.innerHTML = `${uiIcon('star')}<span>Favorites</span><span class="ed-filter-count"></span>`;
+    const favIcon = document.createElement('span');
+    favIcon.innerHTML = uiIcon('star');
+    const favText = document.createElement('span');
+    favText.textContent = 'Favorites';
+    this.favoriteCountEl = document.createElement('span');
+    this.favoriteCountEl.className = 'ed-filter-count';
+    this.quickFavoritesBtn.append(favIcon, favText, this.favoriteCountEl);
     this.quickFavoritesBtn.title = 'Show pinned favorite objects';
     this.quickFavoritesBtn.addEventListener('click', () => this.toggleQuickFilter('favorites'));
 
     this.quickRecentBtn = document.createElement('button');
     this.quickRecentBtn.type = 'button';
     this.quickRecentBtn.className = 'ed-filter-chip';
-    this.quickRecentBtn.innerHTML = `${uiIcon('clock')}<span>Recent</span><span class="ed-filter-count"></span>`;
+    const recentIcon = document.createElement('span');
+    recentIcon.innerHTML = uiIcon('clock');
+    const recentText = document.createElement('span');
+    recentText.textContent = 'Recent';
+    this.recentCountEl = document.createElement('span');
+    this.recentCountEl.className = 'ed-filter-count';
+    this.quickRecentBtn.append(recentIcon, recentText, this.recentCountEl);
     this.quickRecentBtn.title = 'Show recently placed objects';
     this.quickRecentBtn.addEventListener('click', () => this.toggleQuickFilter('recent'));
     quickFilters.append(this.quickFavoritesBtn, this.quickRecentBtn);
@@ -339,11 +358,20 @@ export class EditorPalettePanel {
     this.updateQuickFilters();
   }
 
-  showInfo(kind: CustomItemKind): void {
-    if (this.infoKind === kind && this.infoEl.dataset.kind === kind) return;
+  showInfo(kind: CustomItemKind, propKind?: CustomPropKind): void {
+    const nextProp = kind === 'prop' ? propKind ?? null : null;
+    if (
+      this.infoKind === kind &&
+      this.infoPropKind === nextProp &&
+      this.infoEl.dataset.kind === kind &&
+      (this.infoEl.dataset.propKind ?? '') === (nextProp ?? '')
+    ) {
+      return;
+    }
     this.infoKind = kind;
+    this.infoPropKind = nextProp;
     this.infoEl.dataset.prefabId = '';
-    this.renderInfo(kind);
+    this.renderInfo(kind, nextProp);
   }
 
   focusSearch(): void {
@@ -384,7 +412,10 @@ export class EditorPalettePanel {
   }
 
   private buildKey(state: PaletteSyncSnapshot | null): string {
-    const active = state && state.tool === 'place' ? state.activePrefabId ?? state.placeKind : '';
+    const active =
+      state && state.tool === 'place'
+        ? state.activePrefabId ?? `${state.placeKind}:${state.placePropKind ?? ''}`
+        : '';
     const activePrefab = state?.activePrefabId ?? '';
     const prefabSig = (state?.prefabs ?? [])
       .map((p) => `${p.id}:${p.name}:${p.items.length}:${p.terrain ? 't' : ''}:${p.updatedAt ?? ''}`)
@@ -437,11 +468,12 @@ export class EditorPalettePanel {
     this.render();
   }
 
-  private visibleEntries(): CatalogEntry[] {
+  private visibleEntries(hideGenericProp = false): CatalogEntry[] {
     const q = this.query.trim().toLowerCase();
     if (q) {
       const tokens = q.split(/\s+/).filter(Boolean);
       return CATALOG.filter((entry) => {
+        if (entry.kind === 'prop' && (this.filter === 'scenery' || hideGenericProp)) return false;
         const info = PALETTE_OBJECT_INFO[entry.kind];
         const categoryLabel = PALETTE_CATEGORIES.find((c) => c.id === entry.category)?.label ?? '';
         const haystack =
@@ -453,7 +485,20 @@ export class EditorPalettePanel {
     if (this.filter === 'favorites') return this.prefs.favorites.map((kind) => getCatalogEntry(kind));
     if (this.filter === 'recent') return this.prefs.recent.map((kind) => getCatalogEntry(kind));
     if (this.filter === 'prefabs') return [];
+    if (this.filter === 'scenery') return [];
     return CATALOG.filter((entry) => entry.category === this.filter);
+  }
+
+  private matchingPropVariants(): readonly PropKindOption[] {
+    const q = this.query.trim().toLowerCase();
+    if (!q) {
+      return this.filter === 'scenery' ? PROP_KIND_OPTIONS : [];
+    }
+    const tokens = q.split(/\s+/).filter(Boolean);
+    return PROP_KIND_OPTIONS.filter((option) => {
+      const haystack = `prop scenery ${option.propKind} ${option.label} ${option.shortLabel}`.toLowerCase();
+      return tokens.every((token) => haystack.includes(token));
+    });
   }
 
   private matchingPrefabs(): PrefabDef[] {
@@ -474,10 +519,13 @@ export class EditorPalettePanel {
     this.lastKey = this.buildKey(this.lastSnapshot);
     const hasQuery = this.query.trim().length > 0;
     const showingPrefabs = !hasQuery && this.filter === 'prefabs';
-    const entries = this.visibleEntries();
+    const propVariants = this.matchingPropVariants();
+    const entries = this.visibleEntries(propVariants.length > 0);
     const prefabs = this.matchingPrefabs();
-    const total = entries.length + prefabs.length;
+    const total = entries.length + prefabs.length + propVariants.length;
     const activeKind = this.lastSnapshot?.tool === 'place' ? this.lastSnapshot.placeKind : null;
+    const activePropKind =
+      this.lastSnapshot?.tool === 'place' ? this.lastSnapshot.placePropKind ?? null : null;
     const activePrefabId =
       this.lastSnapshot?.tool === 'place' ? this.lastSnapshot.activePrefabId ?? null : null;
 
@@ -496,7 +544,7 @@ export class EditorPalettePanel {
       this.countEl.textContent = `${entries.length} recently used`;
     } else {
       const cat = PALETTE_CATEGORIES.find((c) => c.id === this.filter);
-      this.countEl.textContent = `${cat?.label ?? ''} · ${entries.length}`;
+      this.countEl.textContent = `${cat?.label ?? ''} · ${entries.length + propVariants.length}`;
     }
 
     this.grid.textContent = '';
@@ -522,6 +570,14 @@ export class EditorPalettePanel {
       for (const entry of entries) {
         this.grid.appendChild(this.buildPaletteCard(entry, activeKind === entry.kind));
       }
+      for (const option of propVariants) {
+        this.grid.appendChild(
+          this.buildPropVariantCard(
+            option,
+            activeKind === 'prop' && activePropKind === option.propKind,
+          ),
+        );
+      }
     }
 
     if (showingPrefabs && prefabs.length > 0 && this.infoEl.dataset.prefabId !== prefabs[0].id) {
@@ -529,10 +585,16 @@ export class EditorPalettePanel {
       return;
     }
     const preferredKind = this.infoKind && CATALOG.some((e) => e.kind === this.infoKind) ? this.infoKind : null;
-    const infoTarget = preferredKind ?? activeKind ?? entries[0]?.kind ?? 'pond';
-    if (entries.length > 0 || !showingPrefabs) {
+    const infoTarget =
+      preferredKind ?? activeKind ?? entries[0]?.kind ?? (propVariants.length > 0 ? 'prop' : 'pond');
+    if (entries.length > 0 || propVariants.length > 0 || !showingPrefabs) {
       this.infoKind = infoTarget;
-      this.renderInfo(infoTarget);
+      const infoProp =
+        infoTarget === 'prop'
+          ? this.infoPropKind ?? (activeKind === 'prop' ? activePropKind : propVariants[0]?.propKind) ?? null
+          : null;
+      this.infoPropKind = infoProp;
+      this.renderInfo(infoTarget, infoProp);
     }
   }
 
@@ -542,14 +604,10 @@ export class EditorPalettePanel {
     const recentActive = this.filter === 'recent' && !q;
     this.quickFavoritesBtn.classList.toggle('is-active', favActive);
     this.quickFavoritesBtn.setAttribute('aria-pressed', String(favActive));
-    this.quickFavoritesBtn.querySelector('.ed-filter-count')!.textContent = String(
-      this.prefs.favorites.length,
-    );
+    this.favoriteCountEl.textContent = String(this.prefs.favorites.length);
     this.quickRecentBtn.classList.toggle('is-active', recentActive);
     this.quickRecentBtn.setAttribute('aria-pressed', String(recentActive));
-    this.quickRecentBtn.querySelector('.ed-filter-count')!.textContent = String(
-      this.prefs.recent.length,
-    );
+    this.recentCountEl.textContent = String(this.prefs.recent.length);
   }
 
   private renderEmpty(): void {
@@ -639,7 +697,9 @@ export class EditorPalettePanel {
       const count =
         cat.id === 'prefabs'
           ? (this.lastSnapshot?.prefabs?.length ?? 0)
-          : CATALOG.filter((entry) => entry.category === cat.id).length;
+          : cat.id === 'scenery'
+            ? PROP_KIND_OPTIONS.length
+            : CATALOG.filter((entry) => entry.category === cat.id).length;
       addTab(cat.id, cat.label, undefined, cat.color, count);
     }
   }
@@ -715,6 +775,90 @@ export class EditorPalettePanel {
       if (e.target instanceof HTMLElement && e.target.closest('.ed-card-fav')) return;
       this.dragState = {
         kind: entry.kind,
+        pointerId: e.pointerId,
+        startX: e.clientX,
+        startY: e.clientY,
+        started: false,
+      };
+    });
+    card.addEventListener('dragstart', (e) => e.preventDefault());
+    return card;
+  }
+
+  private buildPropVariantCard(option: PropKindOption, active: boolean): HTMLElement {
+    const entry = getCatalogEntry('prop');
+    const isFav = this.prefs.favorites.includes('prop');
+    const category = PALETTE_CATEGORIES.find((c) => c.id === entry.category);
+    const card = document.createElement('div');
+    card.className = 'ed-object-card ed-prop-variant-card';
+    card.classList.toggle('is-active', active);
+    card.classList.toggle('is-favorite', isFav);
+    card.dataset.kind = 'prop';
+    card.dataset.propKind = option.propKind;
+    card.setAttribute('role', 'button');
+    card.tabIndex = 0;
+    card.setAttribute('aria-pressed', String(active));
+    card.setAttribute('aria-label', `${option.label} — ${entry.blurb}`);
+    card.style.setProperty('--ed-object-accent', entry.color);
+
+    const favBtn = document.createElement('button');
+    favBtn.type = 'button';
+    favBtn.className = `ed-card-fav${isFav ? ' is-fav' : ''}`;
+    favBtn.innerHTML = uiIcon(isFav ? 'starFill' : 'star');
+    favBtn.title = isFav ? `Remove ${entry.label} from favorites` : `Add ${entry.label} to favorites`;
+    favBtn.setAttribute('aria-label', favBtn.title);
+    favBtn.setAttribute('aria-pressed', String(isFav));
+    favBtn.addEventListener('click', (e) => {
+      e.stopPropagation();
+      this.toggleFavorite('prop');
+    });
+
+    const art = document.createElement('span');
+    art.className = 'ed-card-art';
+    art.innerHTML = objectArtSvg('prop');
+
+    const label = document.createElement('span');
+    label.className = 'ed-card-label';
+    label.textContent = option.label;
+
+    const metaRow = document.createElement('span');
+    metaRow.className = 'ed-card-meta';
+    const catDot = document.createElement('span');
+    catDot.className = 'ed-card-dot';
+    catDot.style.background = entry.color;
+    const catLabel = document.createElement('span');
+    catLabel.className = 'ed-card-cat';
+    catLabel.textContent = category?.label ?? entry.category;
+    metaRow.append(catDot, catLabel);
+
+    card.append(favBtn, art, label, metaRow);
+    if (active) {
+      const stateBadge = document.createElement('span');
+      stateBadge.className = 'ed-card-state';
+      stateBadge.innerHTML = `${uiIcon('pin')}<span>Placing</span>`;
+      card.appendChild(stateBadge);
+    }
+
+    card.addEventListener('mouseenter', () => this.showInfo('prop', option.propKind));
+    card.addEventListener('focus', () => this.showInfo('prop', option.propKind));
+    card.addEventListener('click', (e) => {
+      if (e.target instanceof HTMLElement && e.target.closest('.ed-card-fav')) return;
+      if (performance.now() < this.suppressClickUntil) return;
+      this.chooseObject('prop', option.propKind);
+    });
+    card.addEventListener('keydown', (e) => {
+      if (e.target !== card) return;
+      if (e.key === 'Enter' || e.key === ' ') {
+        e.preventDefault();
+        this.chooseObject('prop', option.propKind);
+      }
+    });
+    card.addEventListener('pointerdown', (e) => {
+      if (e.button !== 0 || e.pointerType === 'touch') return;
+      if (e.target instanceof HTMLElement && e.target.closest('.ed-card-fav')) return;
+      this.dragState = {
+        kind: 'prop',
+        propKind: option.propKind,
         pointerId: e.pointerId,
         startX: e.clientX,
         startY: e.clientY,
@@ -835,19 +979,22 @@ export class EditorPalettePanel {
       <p class="ed-info-hint">${uiIcon('pin')} Click to place · trigger links stay wired inside the group</p>`;
   }
 
-  private renderInfo(kind: CustomItemKind): void {
+  private renderInfo(kind: CustomItemKind, propKind: CustomPropKind | null = null): void {
     const entry = getCatalogEntry(kind);
     const info = PALETTE_OBJECT_INFO[kind];
     const category = PALETTE_CATEGORIES.find((c) => c.id === entry.category);
+    const variant = kind === 'prop' && propKind ? getPropKindOption(propKind) : undefined;
+    const displayLabel = variant?.label ?? entry.label;
     const isFav = this.prefs.favorites.includes(kind);
     this.infoEl.dataset.kind = kind;
+    this.infoEl.dataset.propKind = variant ? variant.propKind : '';
     this.infoEl.innerHTML = `
       <div class="ed-info-head">
         <span class="ed-info-art" style="--ed-info-accent:${entry.color}">${objectArtSvg(kind)}</span>
         <div class="ed-info-heading">
           <span class="ed-info-role is-${info.danger}">${escapeHtml(info.role)} · ${escapeHtml(DANGER_COPY[info.danger])}</span>
-          <strong class="ed-info-name">${escapeHtml(entry.label)}</strong>
-          <span class="ed-info-cat">${escapeHtml(category?.label ?? entry.category)}</span>
+          <strong class="ed-info-name">${escapeHtml(displayLabel)}</strong>
+          <span class="ed-info-cat">${escapeHtml(category?.label ?? entry.category)}${variant ? ' · Prop Variant' : ''}</span>
         </div>
         <button type="button" class="ed-info-fav${isFav ? ' is-fav' : ''}" aria-pressed="${isFav}" title="${isFav ? 'Remove from favorites' : 'Add to favorites'}">
           ${uiIcon(isFav ? 'starFill' : 'star')}<span>${isFav ? 'Pinned' : 'Pin'}</span>
@@ -868,17 +1015,18 @@ export class EditorPalettePanel {
     });
   }
 
-  private chooseObject(kind: CustomItemKind): void {
+  private chooseObject(kind: CustomItemKind, propKind?: CustomPropKind): void {
     if (performance.now() < this.suppressClickUntil) return;
     this.infoKind = kind;
+    this.infoPropKind = kind === 'prop' ? propKind ?? null : null;
     this.host.onCue?.('paper');
     this.noteRecentKind(kind);
-    this.host.onPlaceKindChange(kind);
+    this.host.onPlaceKindChange(kind, kind === 'prop' ? propKind : undefined);
     this.host.onToolChange('place');
     if (this.host.isCompact()) {
       this.host.setDrawerOpen(false);
     }
-    this.showInfo(kind);
+    this.showInfo(kind, propKind);
   }
 
   private toggleFavorite(kind: CustomItemKind): void {
@@ -925,14 +1073,16 @@ export class EditorPalettePanel {
       if (Math.hypot(e.clientX - drag.startX, e.clientY - drag.startY) < 8) return;
       drag.started = true;
       const entry = getCatalogEntry(drag.kind);
+      const variant = drag.kind === 'prop' && drag.propKind ? getPropKindOption(drag.propKind) : undefined;
       this.infoKind = drag.kind;
-      this.renderInfo(drag.kind);
+      this.infoPropKind = variant ? variant.propKind : null;
+      this.renderInfo(drag.kind, this.infoPropKind);
       this.dragGhostArt.innerHTML = objectArtSvg(drag.kind);
-      this.dragGhostLabel.textContent = entry.label;
+      this.dragGhostLabel.textContent = variant?.label ?? entry.label;
       this.dragGhost.hidden = false;
       this.dragGhost.classList.add('is-visible');
       this.host.root.classList.add('is-dragging-object');
-      document.getSelection()?.removeAllRanges();
+      document.getSelection?.()?.removeAllRanges();
     }
     e.preventDefault();
     this.positionDragGhost(e.clientX, e.clientY);
@@ -940,8 +1090,8 @@ export class EditorPalettePanel {
   }
 
   private positionDragGhost(clientX: number, clientY: number): void {
-    const vw = window.innerWidth;
-    const vh = window.innerHeight;
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
     const width = this.dragGhost.offsetWidth || 190;
     const height = this.dragGhost.offsetHeight || 58;
     const left = Math.max(8, Math.min(vw - width - 8, clientX + 16));
@@ -962,13 +1112,14 @@ export class EditorPalettePanel {
     if (!this.isOverWorld(e.clientX, e.clientY)) return;
     const kind = drag.kind;
     this.infoKind = kind;
+    this.infoPropKind = kind === 'prop' && drag.propKind ? drag.propKind : null;
     this.noteRecentKind(kind);
-    this.showInfo(kind);
+    this.showInfo(kind, kind === 'prop' ? drag.propKind : undefined);
     this.host.onCue?.('paper');
     if (this.host.isCompact()) {
       this.host.setDrawerOpen(false);
     }
-    this.host.onDropPlace(kind, e.clientX, e.clientY);
+    this.host.onDropPlace(kind, e.clientX, e.clientY, kind === 'prop' ? drag.propKind : undefined);
   }
 
   private cancelDrag(): void {
@@ -979,10 +1130,13 @@ export class EditorPalettePanel {
   }
 
   private isOverWorld(clientX: number, clientY: number): boolean {
-    if (clientX < 0 || clientY < 0 || clientX > window.innerWidth || clientY > window.innerHeight) {
+    const vw = window.innerWidth || 1280;
+    const vh = window.innerHeight || 720;
+    if (clientX < 0 || clientY < 0 || clientX > vw || clientY > vh) {
       return false;
     }
-    const target = document.elementFromPoint(clientX, clientY);
+    const target =
+      typeof document.elementFromPoint === 'function' ? document.elementFromPoint(clientX, clientY) : null;
     if (!target) return false;
     if (target.closest('.ed-root')) return false;
     if (target.closest('.ed-modal-overlay')) return false;

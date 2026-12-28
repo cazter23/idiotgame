@@ -64,7 +64,12 @@ export function buildItemPaths(
               ? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.dustDevilDefault
               : CUSTOM_ITEM_BOUNDS.patrolHalfWidth.monitorDefault;
       const hw = item.patrolHalfWidth ?? fallback;
-      const yOff = item.kind === 'hallMonitor' ? (item.yOffset ?? CUSTOM_ITEM_BOUNDS.hallMonitorYOffset.default) : 0;
+      const yOff =
+        item.kind === 'hallMonitor'
+          ? (item.yOffset ?? CUSTOM_ITEM_BOUNDS.hallMonitorYOffset.default)
+          : item.kind === 'bear' || item.kind === 'goat'
+            ? (item.yOffset ?? 0)
+            : 0;
       const pL = project(item.x - hw, sampleSurfaceY(surface, item.x - hw) + yOff);
       const pM = project(item.x, gy + yOff);
       const pR = project(item.x + hw, sampleSurfaceY(surface, item.x + hw) + yOff);
@@ -94,9 +99,10 @@ export function buildItemPaths(
 
     case 'chomper': {
       const facing = item.facing ?? -1;
-      const base = project(item.x, gy);
-      const head = project(item.x, gy - 26);
-      const tip = project(item.x + facing * 34, gy - 26);
+      const baseGy = gy + (item.yOffset ?? 0);
+      const base = project(item.x, baseGy);
+      const head = project(item.x, baseGy - 26);
+      const tip = project(item.x + facing * 34, baseGy - 26);
       if (!base || !head || !tip) return { shapeD: '', fillOpacity: 0, accentD: '' };
       const dir = tip.x >= head.x ? 1 : -1;
       const shapeD = `M ${fmt(base.x)} ${fmt(base.y)} L ${fmt(head.x)} ${fmt(head.y)}`;
@@ -143,13 +149,14 @@ export function buildItemPaths(
     case 'geyser': {
       const rad = ((item.angleDeg ?? 0) * Math.PI) / 180;
       const h = GEYSER.jetHeight;
-      const baseL = project(item.x - 22, gy);
-      const baseR = project(item.x + 22, gy);
+      const baseGy = gy + (item.yOffset ?? 0);
+      const baseL = project(item.x - 22, baseGy);
+      const baseR = project(item.x + 22, baseGy);
       const tipX = item.x + Math.sin(rad) * h;
-      const tipY = gy - Math.cos(rad) * h;
+      const tipY = baseGy - Math.cos(rad) * h;
       const topL = project(tipX - 38, tipY);
       const topR = project(tipX + 38, tipY);
-      const midBase = project(item.x, gy);
+      const midBase = project(item.x, baseGy);
       const midTop = project(tipX, tipY);
       if (!baseL || !baseR || !topL || !topR) return { shapeD: '', fillOpacity: 0, accentD: '' };
       const shapeD = `M ${fmt(baseL.x)} ${fmt(baseL.y)} L ${fmt(topL.x)} ${fmt(topL.y)} L ${fmt(topR.x)} ${fmt(topR.y)} L ${fmt(baseR.x)} ${fmt(baseR.y)} Z`;
@@ -269,10 +276,11 @@ export function buildItemPaths(
 
     case 'mushroom': {
       const rad = item.radius ?? MUSHROOM.radius;
-      const left = project(item.x - rad, gy - 14);
-      const right = project(item.x + rad, gy - 14);
-      const base = project(item.x, gy);
-      const top = project(item.x, gy - rad - 16);
+      const baseGy = gy + (item.yOffset ?? 0);
+      const left = project(item.x - rad, baseGy - 14);
+      const right = project(item.x + rad, baseGy - 14);
+      const base = project(item.x, baseGy);
+      const top = project(item.x, baseGy - rad - 16);
       if (!left || !right || !base || !top) return { shapeD: '', fillOpacity: 0, accentD: '' };
       const rx = Math.max(10, Math.abs(right.x - left.x) * 0.5);
       const shapeD = `M ${fmt(left.x)} ${fmt(left.y)} A ${fmt(rx)} ${fmt(rx * 0.7)} 0 0 1 ${fmt(right.x)} ${fmt(right.y)} Z`;
@@ -417,18 +425,56 @@ export function buildItemPaths(
     case 'sign':
     case 'checkpoint':
     case 'prop': {
-      const base = project(item.x, gy);
-      const top = project(item.x, gy - (item.kind === 'prop' ? 32 : 54));
+      const yOff = item.kind === 'checkpoint' || item.kind === 'prop' ? (item.yOffset ?? 0) : 0;
+      const base = project(item.x, gy + yOff);
+      const top = project(item.x, gy + yOff - (item.kind === 'prop' ? 32 : 54));
       if (!base || !top) return { shapeD: '', fillOpacity: 0, accentD: '' };
       return { shapeD: `M ${fmt(base.x)} ${fmt(base.y)} L ${fmt(top.x)} ${fmt(top.y)}`, fillOpacity: 0, accentD: '' };
     }
 
     case 'triggerPad': {
       const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.triggerPadWidth.default) * 0.5;
-      const l = project(item.x - hw, gy - 4);
-      const r = project(item.x + hw, gy - 4);
+      const baseGy = gy + (item.yOffset ?? 0);
+      const l = project(item.x - hw, baseGy - 4);
+      const r = project(item.x + hw, baseGy - 4);
       if (!l || !r) return { shapeD: '', fillOpacity: 0, accentD: '' };
       return { shapeD: `M ${fmt(l.x)} ${fmt(l.y)} L ${fmt(r.x)} ${fmt(r.y)}`, fillOpacity: 0.4, accentD: '', accentStroke: LINK_PINK };
+    }
+
+    case 'gravityZone': {
+      const hw = Math.max(0, item.width) * 0.5;
+      const height = item.height ?? CUSTOM_ITEM_BOUNDS.gravityZoneHeight.default;
+      const yBottom = gy + (item.yOffset ?? 0);
+      const yTop = yBottom - height;
+      const tl = project(item.x - hw, yTop);
+      const tr = project(item.x + hw, yTop);
+      const br = project(item.x + hw, yBottom);
+      const bl = project(item.x - hw, yBottom);
+      if (!tl || !tr || !br || !bl) return { shapeD: '', fillOpacity: 0, accentD: '' };
+      const shapeD = `M ${fmt(tl.x)} ${fmt(tl.y)} L ${fmt(tr.x)} ${fmt(tr.y)} L ${fmt(br.x)} ${fmt(br.y)} L ${fmt(bl.x)} ${fmt(bl.y)} Z`;
+      const warm = (item.gravityScale ?? CUSTOM_ITEM_BOUNDS.gravityZoneScale.default) > 1;
+      const accentD = `M ${fmt(bl.x + 8)} ${fmt((bl.y + tl.y) * 0.5)} L ${fmt(bl.x + 8)} ${fmt((bl.y + tl.y) * 0.5 + (warm ? -8 : 8))}`;
+      return {
+        shapeD,
+        fillOpacity: 0.14,
+        accentD,
+        accentDash: '5 4',
+        accentStroke: warm ? '#fde68a' : '#c4b5fd',
+      };
+    }
+
+    case 'quipTrigger': {
+      const baseGy = gy + (item.yOffset ?? 0);
+      const anchor = project(item.x, baseGy - 26);
+      const left = project(item.x - 24, baseGy - 40);
+      const right = project(item.x + 24, baseGy - 40);
+      if (!anchor || !left || !right) return { shapeD: '', fillOpacity: 0, accentD: '' };
+      const shapeD = `M ${fmt(left.x)} ${fmt(left.y)} L ${fmt(right.x)} ${fmt(right.y)} L ${fmt(right.x)} ${fmt(left.y + 20)} L ${fmt(left.x)} ${fmt(left.y + 20)} Z`;
+      const tail = project(item.x - 6, baseGy - 14);
+      const accentD = tail
+        ? `M ${fmt(anchor.x)} ${fmt(left.y + 20)} L ${fmt(tail.x)} ${fmt(tail.y)} M ${fmt(left.x + 6)} ${fmt(left.y + 7)} L ${fmt(right.x - 6)} ${fmt(left.y + 7)}`
+        : '';
+      return { shapeD, fillOpacity: 0.28, accentD, accentDash: '3 3', accentStroke: GOLD };
     }
 
     case 'split': {
@@ -455,6 +501,7 @@ export function getItemBadgeText(
   if (item.kind === 'sign') badgeText = truncateText(item.text || 'Sign', 12);
   else if (item.kind === 'split') badgeText = truncateText(item.label || 'Split', 12);
   else if (item.kind === 'checkpoint') badgeText = truncateText(item.label || 'Flag', 10);
+  else if (item.kind === 'quipTrigger') badgeText = truncateText(item.text || 'Quip', 12);
   else if (item.kind === 'prop') {
     const readableProp = item.propKind.replace(/([a-z])([A-Z])/g, '$1 $2');
     badgeText = truncateText(readableProp, 12);

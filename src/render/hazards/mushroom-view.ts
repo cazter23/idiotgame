@@ -77,7 +77,7 @@ export const MUSHROOM_VIEW: HazardView<BounceMushroom> = {
     return {
       object: root,
       update(sim, _dt, t) {
-        root.rotation.z = -sim.slopeAt(mush.x) * 0.32;
+        root.rotation.z = (mush.def.y !== undefined ? 0 : -sim.slopeAt(mush.x)) * 0.32;
         if (mush.squash > 0.001) {
           // Bouncy damped overshoot wobble after Gary springs off the cap.
           const s = mush.squash;

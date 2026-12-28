@@ -2,7 +2,7 @@
 // Strictly pure & deterministic: no renderer, no DOM, no Math.random().
 
 import type { BiomeRanges, CustomRulesDef, MidgroundDef, Pt } from '../level';
-import { normalizeLoadout } from '../powers';
+import { resolveAllowedLoadout } from '../powers';
 import {
   CUSTOM_BACKDROPS,
   CUSTOM_CAMPS,
@@ -187,7 +187,7 @@ function sanitizeStory(raw: CustomStoryDef | undefined): CustomStoryDef | undefi
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
-/** Sort surface nodes by x, clamp bounds, normalize loadout via normalizeLoadout, and return a clean copy. */
+/** Sort surface nodes by x, clamp bounds, resolve loadout against allowedPowers, and return a clean copy. */
 export function normalizeCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
   const copy = cloneCustomLevel(doc);
   const summitX = Math.round(
@@ -196,7 +196,8 @@ export function normalizeCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
   const name = (typeof copy.name === 'string' ? copy.name : '').trim().slice(0, CUSTOM_LIMITS.maxNameLength) || 'Untitled Peak';
   const id = (typeof copy.id === 'string' ? copy.id.trim() : '') || slugifyId(name);
   const theme: LevelVisualTheme = isValidTheme(copy.theme) ? copy.theme : 'sunny';
-  const loadout = [...normalizeLoadout(copy.loadout)];
+  const rules = sanitizeRules(copy.rules);
+  const loadout = [...resolveAllowedLoadout(copy.loadout, rules?.allowedPowers)];
 
   const rawSurface = copy.surface
     .filter((p) => Number.isFinite(p.x) && Number.isFinite(p.y))
@@ -246,7 +247,6 @@ export function normalizeCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
   if (biomes) out.biomes = biomes;
   const midground = sanitizeMidground(copy.midground, summitX);
   if (midground) out.midground = midground;
-  const rules = sanitizeRules(copy.rules);
   if (rules) out.rules = rules;
   const story = sanitizeStory(copy.story);
   if (story) out.story = story;
@@ -261,6 +261,13 @@ export function normalizeCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
 
   out.version = hasV2Features(out) ? CUSTOM_LEVEL_V2 : CUSTOM_LEVEL_VERSION;
   return out;
+}
+
+function sanitizeGroundYOffset(raw: number | undefined): number | undefined {
+  if (raw === undefined || !Number.isFinite(raw)) return undefined;
+  const B = CUSTOM_ITEM_BOUNDS.groundItemYOffset;
+  const rounded = Math.round(clamp(raw, B.min, B.max));
+  return rounded === 0 ? undefined : rounded;
 }
 
 function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomItem {
@@ -290,6 +297,8 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
         out.patrolHalfWidth = Math.round(clamp(item.patrolHalfWidth, B.patrolHalfWidth.min, B.patrolHalfWidth.max));
       }
       if (item.facing === 1 || item.facing === -1) out.facing = item.facing;
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
       const lure = sanitizeLureText(item.lureText);
       if (lure) out.lureText = lure;
       return out;
@@ -306,6 +315,8 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
     case 'chomper': {
       const out: Extract<CustomItem, { kind: 'chomper' }> = { id, kind: 'chomper', x };
       if (item.facing === 1 || item.facing === -1) out.facing = item.facing;
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
       const lure = sanitizeLureText(item.lureText);
       if (lure) out.lureText = lure;
       return out;
@@ -332,6 +343,8 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
       if (item.phaseOffsetMs !== undefined && Number.isFinite(item.phaseOffsetMs)) {
         out.phaseOffsetMs = Math.round(clamp(item.phaseOffsetMs, B.phaseOffsetMs.min, B.phaseOffsetMs.max));
       }
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
       const lure = sanitizeLureText(item.lureText);
       if (lure) out.lureText = lure;
       return out;
@@ -517,6 +530,8 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
       if (item.bounceVy !== undefined && Number.isFinite(item.bounceVy)) {
         out.bounceVy = Number(clamp(item.bounceVy, B.mushroomBounceVy.min, B.mushroomBounceVy.max).toFixed(2));
       }
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'storm': {
@@ -816,6 +831,8 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
       if (item.facing === 1 || item.facing === -1) out.facing = item.facing;
       if (item.beanie !== undefined) out.beanie = Boolean(item.beanie);
       if (item.gag !== undefined) out.gag = item.gag;
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'checkpoint': {
@@ -824,6 +841,8 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
         const lbl = item.label.trim().slice(0, 28);
         if (lbl) out.label = lbl;
       }
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'triggerPad': {
@@ -833,6 +852,60 @@ function sanitizeItem(item: CustomItem, index: number, summitX: number): CustomI
       }
       if (typeof item.targetId === 'string' && item.targetId.trim()) {
         out.targetId = item.targetId.trim().slice(0, 64);
+      }
+      if (Array.isArray(item.targetIds)) {
+        const unique: string[] = [];
+        const seen = new Set<string>();
+        for (const raw of item.targetIds) {
+          if (typeof raw !== 'string') continue;
+          const clean = raw.trim().slice(0, 64);
+          if (!clean || seen.has(clean)) continue;
+          seen.add(clean);
+          unique.push(clean);
+          if (unique.length >= 12) break;
+        }
+        if (unique.length > 0) out.targetIds = unique;
+      }
+      if (item.delayMs !== undefined && Number.isFinite(item.delayMs)) {
+        const delay = Math.round(clamp(item.delayMs, B.triggerPadDelayMs.min, B.triggerPadDelayMs.max));
+        if (delay > 0) out.delayMs = delay;
+      }
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
+      return out;
+    }
+    case 'quipTrigger': {
+      const rawText = typeof item.text === 'string' ? item.text.trim().slice(0, CUSTOM_LIMITS.maxQuoteLength) : '';
+      const out: Extract<CustomItem, { kind: 'quipTrigger' }> = {
+        id,
+        kind: 'quipTrigger',
+        x,
+        text: rawText || 'ooh neat!!',
+        once: item.once !== false,
+      };
+      const yOffset = sanitizeGroundYOffset(item.yOffset);
+      if (yOffset !== undefined) out.yOffset = yOffset;
+      return out;
+    }
+    case 'gravityZone': {
+      const out: Extract<CustomItem, { kind: 'gravityZone' }> = {
+        id,
+        kind: 'gravityZone',
+        x,
+        width: Math.round(
+          clamp(Number.isFinite(item.width) ? item.width : B.gravityZoneWidth.default, B.gravityZoneWidth.min, B.gravityZoneWidth.max),
+        ),
+      };
+      if (item.height !== undefined && Number.isFinite(item.height)) {
+        out.height = Math.round(clamp(item.height, B.gravityZoneHeight.min, B.gravityZoneHeight.max));
+      }
+      if (item.yOffset !== undefined && Number.isFinite(item.yOffset)) {
+        out.yOffset = Math.round(clamp(item.yOffset, B.gravityZoneYOffset.min, B.gravityZoneYOffset.max));
+      }
+      if (item.gravityScale !== undefined && Number.isFinite(item.gravityScale)) {
+        out.gravityScale = Number(
+          clamp(item.gravityScale, B.gravityZoneScale.min, B.gravityZoneScale.max).toFixed(2),
+        );
       }
       return out;
     }

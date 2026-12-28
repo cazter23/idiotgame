@@ -7,6 +7,7 @@ import {
   CUSTOM_CAMPS,
   CUSTOM_COLOR_KEYS,
   CUSTOM_FOLIAGE_STYLES,
+  CUSTOM_ITEM_BOUNDS,
   CUSTOM_LEVEL_V2,
   CUSTOM_LEVEL_VERSION,
   CUSTOM_LIMITS,
@@ -82,7 +83,7 @@ const ITEM_KINDS: readonly CustomItemKind[] = [
   'windZone',
   'sign',
   'split',
-  // v2 additions (indices 25..40)
+  // v2 additions (indices 25..42)
   'dustDevil',
   'sunPendulum',
   'solarPrism',
@@ -99,6 +100,8 @@ const ITEM_KINDS: readonly CustomItemKind[] = [
   'prop',
   'checkpoint',
   'triggerPad',
+  'quipTrigger',
+  'gravityZone',
 ];
 
 const BRIDGE_STYLES: readonly ('basalt' | 'alpine')[] = ['basalt', 'alpine'];
@@ -586,7 +589,7 @@ function decodeRules(raw: unknown): CustomRulesDef | undefined | 'invalid' {
   const gravityScale = decodeNumOpt(raw[0], 0.1, 4);
   const walkSpeedScale = decodeNumOpt(raw[1], 0.1, 4);
   const faithMaxScale = decodeNumOpt(raw[2], 0.1, 5);
-  const faithRegenScale = decodeNumOpt(raw[3], 0.1, 5);
+  const faithRegenScale = decodeNumOpt(raw[3], 0, 5);
   const windBias = decodeNumOpt(raw[4], -4, 4);
   const ironGary = decodeBoolOpt(raw[5]);
   if (
@@ -688,7 +691,7 @@ function encodeItem(item: CustomItem, isV2: boolean): unknown[] {
         item.x,
         item.patrolHalfWidth ?? null,
         item.facing ?? null,
-        ...(isV2 ? [item.lureText ?? null] : []),
+        ...(isV2 ? [item.lureText ?? null, item.yOffset ?? null] : []),
       ]);
     case 'beehive':
       return trimTrailingNulls([
@@ -704,7 +707,7 @@ function encodeItem(item: CustomItem, isV2: boolean): unknown[] {
         item.id,
         item.x,
         item.facing ?? null,
-        ...(isV2 ? [item.lureText ?? null] : []),
+        ...(isV2 ? [item.lureText ?? null, item.yOffset ?? null] : []),
       ]);
     case 'fallingTree':
       return trimTrailingNulls([
@@ -724,7 +727,7 @@ function encodeItem(item: CustomItem, isV2: boolean): unknown[] {
         item.angleDeg ?? null,
         item.periodMs ?? null,
         item.phaseOffsetMs ?? null,
-        ...(isV2 ? [item.lureText ?? null] : []),
+        ...(isV2 ? [item.lureText ?? null, item.yOffset ?? null] : []),
       ]);
     case 'blowhole':
       return trimTrailingNulls([
@@ -806,7 +809,14 @@ function encodeItem(item: CustomItem, isV2: boolean): unknown[] {
     case 'updraft':
       return trimTrailingNulls([kindIdx, item.id, item.x, item.width ?? null, item.height ?? null, item.lift ?? null]);
     case 'mushroom':
-      return trimTrailingNulls([kindIdx, item.id, item.x, item.radius ?? null, item.bounceVy ?? null]);
+      return trimTrailingNulls([
+        kindIdx,
+        item.id,
+        item.x,
+        item.radius ?? null,
+        item.bounceVy ?? null,
+        ...(isV2 ? [item.yOffset ?? null] : []),
+      ]);
     case 'storm':
       return isV2 ? trimTrailingNulls([kindIdx, item.id, item.x, item.lureText ?? null]) : [kindIdx, item.id, item.x];
     case 'iceZone':
@@ -957,11 +967,50 @@ function encodeItem(item: CustomItem, isV2: boolean): unknown[] {
         item.facing ?? null,
         encodeBoolOpt(item.beanie),
         encodeEnumOpt(item.gag, MARMOT_GAGS),
+        ...(isV2 ? [item.yOffset ?? null] : []),
       ]);
     case 'checkpoint':
-      return trimTrailingNulls([kindIdx, item.id, item.x, item.label ?? null]);
+      return trimTrailingNulls([
+        kindIdx,
+        item.id,
+        item.x,
+        item.label ?? null,
+        ...(isV2 ? [item.yOffset ?? null] : []),
+      ]);
     case 'triggerPad':
-      return trimTrailingNulls([kindIdx, item.id, item.x, item.width ?? null, item.targetId ?? null]);
+      return trimTrailingNulls([
+        kindIdx,
+        item.id,
+        item.x,
+        item.width ?? null,
+        item.targetId ?? null,
+        ...(isV2
+          ? [
+              item.yOffset ?? null,
+              item.targetIds && item.targetIds.length > 0 ? [...item.targetIds] : null,
+              item.delayMs !== undefined && item.delayMs > 0 ? item.delayMs : null,
+            ]
+          : []),
+      ]);
+    case 'quipTrigger':
+      return trimTrailingNulls([
+        kindIdx,
+        item.id,
+        item.x,
+        item.text,
+        encodeBoolOpt(item.once),
+        item.yOffset ?? null,
+      ]);
+    case 'gravityZone':
+      return trimTrailingNulls([
+        kindIdx,
+        item.id,
+        item.x,
+        item.width,
+        item.height ?? null,
+        item.yOffset ?? null,
+        item.gravityScale ?? null,
+      ]);
   }
 }
 
@@ -994,11 +1043,13 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
       const patrolHalfWidth = decodeNumOpt(raw[3], 1, 2000);
       const facing = decodeDirOpt(raw[4]);
       const lureText = allowV2 ? decodeStrOpt(raw[5], 64) : undefined;
-      if (patrolHalfWidth === 'invalid' || facing === 'invalid' || lureText === 'invalid') return null;
+      const yOffset = allowV2 ? decodeNumOpt(raw[6], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max) : undefined;
+      if (patrolHalfWidth === 'invalid' || facing === 'invalid' || lureText === 'invalid' || yOffset === 'invalid') return null;
       const out: Extract<CustomItem, { kind: 'bear' | 'goat' }> = { id, kind, x };
       if (patrolHalfWidth !== undefined) out.patrolHalfWidth = patrolHalfWidth;
       if (facing !== undefined) out.facing = facing;
       if (lureText !== undefined) out.lureText = lureText;
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'beehive': {
@@ -1013,10 +1064,12 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
     case 'chomper': {
       const facing = decodeDirOpt(raw[3]);
       const lureText = allowV2 ? decodeStrOpt(raw[4], 64) : undefined;
-      if (facing === 'invalid' || lureText === 'invalid') return null;
+      const yOffset = allowV2 ? decodeNumOpt(raw[5], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max) : undefined;
+      if (facing === 'invalid' || lureText === 'invalid' || yOffset === 'invalid') return null;
       const out: Extract<CustomItem, { kind: 'chomper' }> = { id, kind, x };
       if (facing !== undefined) out.facing = facing;
       if (lureText !== undefined) out.lureText = lureText;
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'fallingTree': {
@@ -1036,12 +1089,14 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
       const periodMs = decodeNumOpt(raw[5], 500, 60000);
       const phaseOffsetMs = decodeNumOpt(raw[6], 0, 60000);
       const lureText = allowV2 ? decodeStrOpt(raw[7], 64) : undefined;
+      const yOffset = allowV2 ? decodeNumOpt(raw[8], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max) : undefined;
       if (
         gentle === 'invalid' ||
         angleDeg === 'invalid' ||
         periodMs === 'invalid' ||
         phaseOffsetMs === 'invalid' ||
-        lureText === 'invalid'
+        lureText === 'invalid' ||
+        yOffset === 'invalid'
       ) {
         return null;
       }
@@ -1051,6 +1106,7 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
       if (periodMs !== undefined) out.periodMs = periodMs;
       if (phaseOffsetMs !== undefined) out.phaseOffsetMs = phaseOffsetMs;
       if (lureText !== undefined) out.lureText = lureText;
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'blowhole': {
@@ -1191,10 +1247,12 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
     case 'mushroom': {
       const radius = decodeNumOpt(raw[3], 1, 500);
       const bounceVy = decodeNumOpt(raw[4], 1, 60);
-      if (radius === 'invalid' || bounceVy === 'invalid') return null;
+      const yOffset = allowV2 ? decodeNumOpt(raw[5], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max) : undefined;
+      if (radius === 'invalid' || bounceVy === 'invalid' || yOffset === 'invalid') return null;
       const out: Extract<CustomItem, { kind: 'mushroom' }> = { id, kind, x };
       if (radius !== undefined) out.radius = radius;
       if (bounceVy !== undefined) out.bounceVy = bounceVy;
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'storm': {
@@ -1493,6 +1551,7 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
       const facing = decodeDirOpt(raw[6]);
       const beanie = decodeBoolOpt(raw[7]);
       const gag = decodeEnumOpt(raw[8], MARMOT_GAGS);
+      const yOffset = allowV2 ? decodeNumOpt(raw[9], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max) : undefined;
       if (
         propKind === 'invalid' ||
         propKind === undefined ||
@@ -1500,7 +1559,8 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
         color === 'invalid' ||
         facing === 'invalid' ||
         beanie === 'invalid' ||
-        gag === 'invalid'
+        gag === 'invalid' ||
+        yOffset === 'invalid'
       ) {
         return null;
       }
@@ -1510,22 +1570,82 @@ function decodeItem(raw: unknown, allowV2: boolean): CustomItem | null {
       if (facing !== undefined) out.facing = facing;
       if (beanie !== undefined) out.beanie = beanie;
       if (gag !== undefined) out.gag = gag;
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'checkpoint': {
       const label = decodeStrOpt(raw[3], 64);
-      if (label === 'invalid') return null;
+      const yOffset = allowV2 ? decodeNumOpt(raw[4], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max) : undefined;
+      if (label === 'invalid' || yOffset === 'invalid') return null;
       const out: Extract<CustomItem, { kind: 'checkpoint' }> = { id, kind, x };
       if (label !== undefined) out.label = label;
+      if (yOffset !== undefined) out.yOffset = yOffset;
       return out;
     }
     case 'triggerPad': {
       const width = decodeNumOpt(raw[3], 1, 1000);
       const targetId = decodeStrOpt(raw[4], 64);
-      if (width === 'invalid' || targetId === 'invalid') return null;
+      const yOffset = allowV2
+        ? decodeNumOpt(raw[5], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max)
+        : undefined;
+      let targetIds: string[] | undefined | 'invalid' = undefined;
+      if (allowV2 && raw[6] !== undefined && raw[6] !== null) {
+        if (!Array.isArray(raw[6]) || raw[6].length > 12) {
+          targetIds = 'invalid';
+        } else {
+          const ids: string[] = [];
+          for (const value of raw[6]) {
+            if (typeof value !== 'string' || value.length === 0 || value.length > 64) {
+              targetIds = 'invalid';
+              break;
+            }
+            ids.push(value);
+          }
+          if (targetIds !== 'invalid' && ids.length > 0) targetIds = ids;
+        }
+      }
+      const delayMs = allowV2 ? decodeNumOpt(raw[7], 0, 5000) : undefined;
+      if (
+        width === 'invalid' ||
+        targetId === 'invalid' ||
+        yOffset === 'invalid' ||
+        targetIds === 'invalid' ||
+        delayMs === 'invalid'
+      ) {
+        return null;
+      }
       const out: Extract<CustomItem, { kind: 'triggerPad' }> = { id, kind, x };
       if (width !== undefined) out.width = width;
       if (targetId !== undefined) out.targetId = targetId;
+      if (yOffset !== undefined) out.yOffset = yOffset;
+      if (targetIds !== undefined) out.targetIds = targetIds;
+      if (delayMs !== undefined) out.delayMs = delayMs;
+      return out;
+    }
+    case 'quipTrigger': {
+      const text = raw[3];
+      if (typeof text !== 'string' || text.length > 120) return null;
+      const once = decodeBoolOpt(raw[4]);
+      const yOffset = allowV2
+        ? decodeNumOpt(raw[5], CUSTOM_ITEM_BOUNDS.groundItemYOffset.min, CUSTOM_ITEM_BOUNDS.groundItemYOffset.max)
+        : undefined;
+      if (once === 'invalid' || yOffset === 'invalid') return null;
+      const out: Extract<CustomItem, { kind: 'quipTrigger' }> = { id, kind, x, text };
+      if (once !== undefined) out.once = once;
+      if (yOffset !== undefined) out.yOffset = yOffset;
+      return out;
+    }
+    case 'gravityZone': {
+      const width = raw[3];
+      if (!isFiniteNum(width) || width <= 0 || width > 4000) return null;
+      const height = decodeNumOpt(raw[4], 1, 3000);
+      const yOffset = decodeNumOpt(raw[5], -2000, 2000);
+      const gravityScale = decodeNumOpt(raw[6], 0, 4);
+      if (height === 'invalid' || yOffset === 'invalid' || gravityScale === 'invalid') return null;
+      const out: Extract<CustomItem, { kind: 'gravityZone' }> = { id, kind, x, width };
+      if (height !== undefined) out.height = height;
+      if (yOffset !== undefined) out.yOffset = yOffset;
+      if (gravityScale !== undefined) out.gravityScale = gravityScale;
       return out;
     }
   }

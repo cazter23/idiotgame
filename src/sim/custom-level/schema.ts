@@ -54,8 +54,9 @@ export const CUSTOM_LIMITS = {
   minLength: 1400,
   maxLength: 14000,
   minNodes: 4,
-  maxNodes: 80,
-  maxItems: 75,
+  maxNodes: 140,
+  maxItems: 140,
+  softMaxItems: 90,
   minClearanceFromStart: 220,
   minClearanceFromSummit: 180,
   maxNameLength: 42,
@@ -83,6 +84,25 @@ export const CUSTOM_PROP_KINDS = [
   'hikerSnowman',
   'tikiTotem',
   'marmot',
+  // Appended Field Architect-exclusive decorative props (never reorder: KGA2_ encodes by index).
+  'campfireRing',
+  'trailLantern',
+  'waypost',
+  'iceStatue',
+  'skiPylon',
+  'tikiTorch',
+  'glowShrooms',
+  'saguaro',
+  'sundial',
+  'neonGate',
+  'crystalCluster',
+  'radarDish',
+  'streetLamp',
+  'trophyPlinth',
+  'goldenArch',
+  'sphinxMarmot',
+  'crackedHourglass',
+  'velvetPost',
 ] as const;
 
 export type CustomPropKind = (typeof CUSTOM_PROP_KINDS)[number];
@@ -168,11 +188,17 @@ export const CUSTOM_ITEM_BOUNDS = {
   hallMonitorYOffset: { min: -240, max: -20, default: -42 },
   hallMonitorSpeed: { min: 0.4, max: 5, default: 1.9 },
   triggerPadWidth: { min: 36, max: 160, default: 64 },
-  rulesGravityScale: { min: 0.5, max: 1.6, default: 1 },
-  rulesWalkSpeedScale: { min: 0.6, max: 1.6, default: 1 },
-  rulesFaithMaxScale: { min: 0.5, max: 2.0, default: 1 },
-  rulesFaithRegenScale: { min: 0.4, max: 2.0, default: 1 },
-  rulesWindBias: { min: -1.5, max: 1.5, default: 0 },
+  triggerPadDelayMs: { min: 0, max: 5000, default: 0 },
+  gravityZoneWidth: { min: 80, max: 1600, default: 320 },
+  gravityZoneHeight: { min: 100, max: 700, default: 280 },
+  gravityZoneYOffset: { min: -500, max: 80, default: 0 },
+  gravityZoneScale: { min: 0.15, max: 2.0, default: 0.35 },
+  groundItemYOffset: { min: -560, max: 120, default: 0 },
+  rulesGravityScale: { min: 0.2, max: 2.0, default: 1 },
+  rulesWalkSpeedScale: { min: 0.4, max: 2.2, default: 1 },
+  rulesFaithMaxScale: { min: 0.5, max: 3.0, default: 1 },
+  rulesFaithRegenScale: { min: 0, max: 3.0, default: 1 },
+  rulesWindBias: { min: -2.0, max: 2.0, default: 0 },
 } as const;
 
 export const CUSTOM_V2_ITEM_KINDS = [
@@ -192,6 +218,8 @@ export const CUSTOM_V2_ITEM_KINDS = [
   'prop',
   'checkpoint',
   'triggerPad',
+  'quipTrigger',
+  'gravityZone',
 ] as const;
 
 export type CustomItemKind =
@@ -224,11 +252,11 @@ export type CustomItemKind =
 
 export type CustomItem = (
   | { id: string; kind: 'pond' | 'chasm' | 'lavaPit' | 'quicksand'; x: number; width: number; depth: number; lureText?: string }
-  | { id: string; kind: 'bear' | 'goat'; x: number; patrolHalfWidth?: number; facing?: 1 | -1; lureText?: string }
+  | { id: string; kind: 'bear' | 'goat'; x: number; patrolHalfWidth?: number; facing?: 1 | -1; yOffset?: number; lureText?: string }
   | { id: string; kind: 'beehive'; x: number; height?: number; lureText?: string }
-  | { id: string; kind: 'chomper'; x: number; facing?: 1 | -1; lureText?: string }
+  | { id: string; kind: 'chomper'; x: number; facing?: 1 | -1; yOffset?: number; lureText?: string }
   | { id: string; kind: 'fallingTree'; x: number; height?: number; leanDir?: 1 | -1; lureText?: string }
-  | { id: string; kind: 'geyser'; x: number; gentle?: boolean; angleDeg?: number; periodMs?: number; phaseOffsetMs?: number; lureText?: string }
+  | { id: string; kind: 'geyser'; x: number; gentle?: boolean; angleDeg?: number; periodMs?: number; phaseOffsetMs?: number; yOffset?: number; lureText?: string }
   | { id: string; kind: 'blowhole'; x: number; height?: number; periodMs?: number; phaseOffsetMs?: number }
   | {
       id: string;
@@ -268,7 +296,7 @@ export type CustomItem = (
     }
   | { id: string; kind: 'rotatingSlab'; x: number; yOffset: number; length: number; mode?: 'seesaw' | 'continuous'; periodMs?: number; dir?: 1 | -1 }
   | { id: string; kind: 'updraft'; x: number; width?: number; height?: number; lift?: number }
-  | { id: string; kind: 'mushroom'; x: number; radius?: number; bounceVy?: number }
+  | { id: string; kind: 'mushroom'; x: number; radius?: number; bounceVy?: number; yOffset?: number }
   | { id: string; kind: 'storm'; x: number; lureText?: string }
   | { id: string; kind: 'iceZone' | 'powderZone' | 'screeZone'; x: number; width: number }
   | { id: string; kind: 'windZone'; x: number; width: number; dir?: -1 | 1 }
@@ -385,10 +413,44 @@ export type CustomItem = (
       facing?: 1 | -1;
       beanie?: boolean;
       gag?: MarmotGag;
+      yOffset?: number;
     }
-  | { id: string; kind: 'checkpoint'; x: number; label?: string }
-  | { id: string; kind: 'triggerPad'; x: number; width?: number; targetId?: string }
+  | { id: string; kind: 'checkpoint'; x: number; label?: string; yOffset?: number }
+  | {
+      id: string;
+      kind: 'triggerPad';
+      x: number;
+      width?: number;
+      targetId?: string;
+      targetIds?: string[];
+      delayMs?: number;
+      yOffset?: number;
+    }
+  | { id: string; kind: 'quipTrigger'; x: number; text: string; once?: boolean; yOffset?: number }
+  | {
+      id: string;
+      kind: 'gravityZone';
+      x: number;
+      width: number;
+      height?: number;
+      yOffset?: number;
+      gravityScale?: number;
+    }
 ) & { /** Editor-only lock; ignored by simulation and share codes. */ locked?: boolean };
+
+/** Ground-anchored item kinds that may be raised onto platforms via `yOffset`. */
+export const GROUND_Y_OFFSET_KINDS = [
+  'mushroom',
+  'checkpoint',
+  'triggerPad',
+  'quipTrigger',
+  'geyser',
+  'bear',
+  'goat',
+  'chomper',
+  'prop',
+] as const;
+export const GROUND_Y_OFFSET_KIND_SET = new Set<CustomItemKind>(GROUND_Y_OFFSET_KINDS);
 
 export interface CustomStoryDef {
   brief?: string;
@@ -445,7 +507,32 @@ export const TRIGGERABLE_ITEM_KINDS = new Set<CustomItemKind>([
   'geyser',
   'blowhole',
   'soulTube',
+  'crumbleBridge',
+  'rubberStamp',
+  'sunFlare',
+  'boulderZone',
 ]);
+
+/** Return deduplicated trigger-target item IDs in order from `targetIds` then legacy `targetId`. */
+export function getTriggerPadTargets(pad: {
+  targetId?: string;
+  targetIds?: readonly string[];
+}): string[] {
+  const out: string[] = [];
+  const seen = new Set<string>();
+  const add = (raw: unknown): void => {
+    if (typeof raw !== 'string') return;
+    const id = raw.trim();
+    if (!id || seen.has(id)) return;
+    seen.add(id);
+    out.push(id);
+  };
+  if (Array.isArray(pad.targetIds)) {
+    for (const id of pad.targetIds) add(id);
+  }
+  add(pad.targetId);
+  return out;
+}
 
 export const MIN_SURFACE_Y = 400;
 export const MAX_SURFACE_Y = 6500;
@@ -517,6 +604,7 @@ export function hasV2Features(doc: CustomLevelDoc): boolean {
   if (doc.story && Object.keys(doc.story).length > 0) return true;
   for (const item of doc.items) {
     if (V2_KIND_SET.has(item.kind)) return true;
+    if (GROUND_Y_OFFSET_KIND_SET.has(item.kind) && 'yOffset' in item && item.yOffset !== undefined) return true;
     if ('lureText' in item && item.lureText !== undefined && item.lureText.trim().length > 0) return true;
     if (item.kind === 'lavaVent' && item.triggerOffsetX !== undefined) return true;
   }
@@ -620,6 +708,12 @@ export function itemSpan(item: CustomItem): { x1: number; x2: number } {
       const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.triggerPadWidth.default) / 2;
       return { x1: item.x - hw, x2: item.x + hw };
     }
+    case 'gravityZone': {
+      const hw = Math.max(0, item.width) / 2;
+      return { x1: item.x - hw, x2: item.x + hw };
+    }
+    case 'quipTrigger':
+      return { x1: item.x - 32, x2: item.x + 32 };
     default:
       return { x1: item.x, x2: item.x };
   }

@@ -57,6 +57,8 @@ export class CosmicRubberStamp implements Hazard {
   telegraphProgress = 0;
   /** True while frozen by an overlapping Chrono Bubble. */
   frozen = false;
+  /** Extra triggerPad hold: keeps the stamp safely parked at hover height without stamping. */
+  externalPaused = false;
   /** Remaining red DENIED ink intensity on the floor (0..1, decays softly). */
   inkAlpha = 0;
   /** Timestamp of latest Nimbus bounce for cartoon wobble in view. */
@@ -107,7 +109,7 @@ export class CosmicRubberStamp implements Hazard {
   }
 
   alluring(): boolean {
-    if (this.removed || this.frozen) return false;
+    if (this.removed || this.frozen || this.externalPaused) return false;
     return this.state !== 'jammed';
   }
 
@@ -124,12 +126,12 @@ export class CosmicRubberStamp implements Hazard {
   }
 
   obsess(g: Gary): boolean {
-    if (this.frozen || this.state === 'jammed') return false;
+    if (this.frozen || this.externalPaused || this.state === 'jammed') return false;
     return Math.abs(g.x - this.x) <= this.headWidth * 0.5 + 24;
   }
 
   threatens(g: Gary): boolean {
-    if (this.removed || this.frozen || this.state === 'jammed') return false;
+    if (this.removed || this.frozen || this.externalPaused || this.state === 'jammed') return false;
     return (
       (this.state === 'telegraph' || this.state === 'slam') &&
       Math.abs(g.x - this.x) <= RUBBER_STAMP.dangerDistance &&
@@ -138,7 +140,7 @@ export class CosmicRubberStamp implements Hazard {
   }
 
   clutch(g: Gary): boolean {
-    if (this.removed || this.frozen) return false;
+    if (this.removed || this.frozen || this.externalPaused) return false;
     return (
       ((this.state === 'telegraph' && this.telegraphProgress >= 0.72) || this.state === 'slam') &&
       Math.abs(g.x - this.x) <= this.headWidth * 0.65 + 16 &&
@@ -152,6 +154,20 @@ export class CosmicRubberStamp implements Hazard {
 
   coversGround(px: number): boolean {
     return Math.abs(px - this.x) <= this.headWidth * 0.58;
+  }
+
+  /** Toggle external triggerPad pause; while paused it hovers harmlessly and never stamps. */
+  triggerToggle(): void {
+    this.externalPaused = !this.externalPaused;
+    if (this.externalPaused) {
+      this.state = 'hover';
+      this.bottomY = this.hoverBottomY;
+      this.prevBottomY = this.hoverBottomY;
+      this.telegraphProgress = 0;
+      this.stateElapsedMs = 0;
+      this.cycleElapsedMs = 0;
+      this.syncBody();
+    }
   }
 
   /** Trigger an early slam when a Sky Boulder smacks the hovering stamp from above. */
@@ -203,6 +219,15 @@ export class CosmicRubberStamp implements Hazard {
     if (this.removed) return;
     this.prevBottomY = this.bottomY;
     this.inkAlpha = Math.max(0, this.inkAlpha - TICK_MS / 7500);
+
+    if (this.externalPaused) {
+      this.frozen = false;
+      this.state = 'hover';
+      this.bottomY = this.hoverBottomY;
+      this.telegraphProgress = 0;
+      this.syncBody();
+      return;
+    }
 
     // Chrono Bubble freezes the stamp head dead in place (either suspended above or down as a bridge).
     const headCenterY = this.bottomY - HEAD_HEIGHT / 2;
@@ -390,6 +415,7 @@ export class CosmicRubberStamp implements Hazard {
     this.stateElapsedMs = 0;
     this.cycleElapsedMs = this.phaseOffsetMs % this.periodMs;
     this.frozen = false;
+    this.externalPaused = false;
     this.inkAlpha = 0;
     this.lastSynergyAt = -1e9;
     this.passed = false;

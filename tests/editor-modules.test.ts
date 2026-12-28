@@ -7,7 +7,12 @@ import {
   type CustomItemKind,
   type CustomLevelDoc,
 } from '../src/sim/custom-level';
-import { CATALOG, getCatalogEntry } from '../src/editor/catalog';
+import { CATALOG, getCatalogEntry, PROP_KIND_OPTIONS } from '../src/editor/catalog';
+import { EditorInspector } from '../src/editor/inspector';
+import { EditorPalettePanel } from '../src/editor/ui-palette';
+import type { EditorMinimap } from '../src/editor/ui-minimap';
+import type { EditorSelection } from '../src/editor/selection';
+import { withFakeDom, type FakeElement } from './fake-dom';
 import {
   clampCamera,
   defaultCameraFor,
@@ -37,6 +42,52 @@ import {
 import { objectArtSvg } from '../src/editor/object-art';
 import { isItemYAdjustable } from '../src/editor/operations';
 import { PALETTE_OBJECT_INFO } from '../src/editor/palette-info';
+
+function walkFake(root: FakeElement, visit: (el: FakeElement) => void): void {
+  visit(root);
+  for (const child of root.children) walkFake(child, visit);
+}
+
+function findAllFake(root: FakeElement, pred: (el: FakeElement) => boolean): FakeElement[] {
+  const out: FakeElement[] = [];
+  walkFake(root, (el) => {
+    if (pred(el)) out.push(el);
+  });
+  return out;
+}
+
+function inspectorCallbacks(
+  apply: (mutator: (doc: CustomLevelDoc) => void, commit: boolean) => void,
+) {
+  return {
+    onMutate: apply,
+    onDuplicateItem: () => {},
+    onDeleteItem: () => {},
+    onDeleteNode: () => {},
+    onFocusX: () => {},
+    onGenerateTerrain: () => {},
+    onApplyTerrainStamp: () => {},
+    onRandomizeLook: () => {},
+  };
+}
+
+function findNumberControl(host: FakeElement, labelText: string) {
+  const labels = findAllFake(host, (el) => el.tag === 'label' && el.textContent === labelText);
+  assert.equal(labels.length, 1, `expected one field labeled "${labelText}"`);
+  const head = labels[0].parentNode;
+  assert.ok(head);
+  const input = head.children.find((child) => child.tag === 'input');
+  assert.ok(input, `expected numeric input for "${labelText}"`);
+  const field = head.parentNode;
+  assert.ok(field);
+  const range = field.children.find((child) => child.tag === 'input' && child !== input);
+  assert.ok(range, `expected range slider for "${labelText}"`);
+  const meta = field.children.find((child) => child.classList.contains('ed-field-meta'));
+  assert.ok(meta);
+  const hint = findAllFake(meta, (el) => el.classList.contains('ed-field-range'))[0];
+  assert.ok(hint);
+  return { label: labels[0], input, range, hint };
+}
 
 function makeDoc(): CustomLevelDoc {
   const doc = createBlankCustomLevel('Refactor Test Course');
@@ -198,6 +249,206 @@ describe('gizmo-handles', () => {
       false,
     );
     assert.equal(plat.yOffset, -20);
+  });
+});
+
+describe('Field Architect inspector disclosure, units, and prop palette tiles', () => {
+  it('keeps Look open while nested story and fine-tune drawers start collapsed', () => {
+    withFakeDom(() => {
+      const host = document.createElement('div') as unknown as FakeElement;
+      const inspector = new EditorInspector(host as unknown as HTMLElement, inspectorCallbacks(() => {}));
+      const doc = createBlankCustomLevel('Disclosure Test');
+      inspector.render(doc, { kind: 'none' }, []);
+      const details = findAllFake(host, (el) => el.tag === 'details' && Boolean(el.dataset.section));
+      const bySection = new Map(details.map((el) => [el.dataset.section, el]));
+      const isOpen = (el: FakeElement) => Boolean((el as unknown as { open?: boolean }).open);
+
+      assert.ok(bySection.has('look'));
+      assert.equal(isOpen(bySection.get('look')!), true, 'Look & Atmosphere starts open');
+      assert.equal(isOpen(bySection.get('identity')!), true, 'Identity starts open');
+      assert.ok(bySection.has('look-fine-tune'));
+      assert.equal(isOpen(bySection.get('look-fine-tune')!), false, 'fine-tune drawer starts collapsed');
+      assert.ok(bySection.has('identity-story'));
+      assert.equal(isOpen(bySection.get('identity-story')!), false, 'story drawer starts collapsed');
+      assert.ok(bySection.get('look-fine-tune')!.classList.contains('ed-insp-subdetails'));
+      assert.ok(bySection.get('identity-story')!.classList.contains('ed-insp-subdetails'));
+    });
+  });
+
+  it('humanizes ms fields as seconds and writes clamped milliseconds back to the doc', () => {
+    withFakeDom(() => {
+      const host = document.createElement('div') as unknown as FakeElement;
+      const commits: boolean[] = [];
+      const inspector = new EditorInspector(
+        host as unknown as HTMLElement,
+        inspectorCallbacks((mutator, commit) => {
+          mutator(doc);
+          commits.push(commit);
+        }),
+      );
+      const doc = createBlankCustomLevel('Timing Units');
+      doc.items = [
+        {
+          id: 'mover',
+          kind: 'movingPlatform',
+          x: 1200,
+          yOffset: -100,
+          dx: 220,
+          dy: -80,
+          width: 150,
+          periodMs: 4600,
+          trigger: 'cycle',
+          style: 'counterweight',
+        },
+      ];
+      inspector.render(doc, { kind: 'item', id: 'mover' }, []);
+      const control = findNumberControl(host, 'Cycle Time (s)');
+      assert.equal(control.input.value, '4.6');
+      assert.equal(control.range.value, '4.6');
+      assert.equal(control.hint.textContent, 'Range 1.6–14 s');
+      assert.equal(control.input.step, '0.2');
+
+      control.input.value = '2.4';
+      control.input.trigger('change');
+      const mover = doc.items[0];
+      assert.equal(mover.kind === 'movingPlatform' ? mover.periodMs : null, 2400);
+      assert.equal(commits.at(-1), true);
+
+      control.input.value = '99';
+      control.input.trigger('change');
+      assert.equal(mover.kind === 'movingPlatform' ? mover.periodMs : null, 14000);
+      assert.equal(control.input.value, '14');
+    });
+  });
+
+  it('humanizes rad fields as degrees and writes clamped radians back to the doc', () => {
+    withFakeDom(() => {
+      const host = document.createElement('div') as unknown as FakeElement;
+      const inspector = new EditorInspector(
+        host as unknown as HTMLElement,
+        inspectorCallbacks((mutator, commit) => {
+          mutator(doc);
+          void commit;
+        }),
+      );
+      const doc = createBlankCustomLevel('Angle Units');
+      doc.items = [
+        {
+          id: 'prism',
+          kind: 'solarPrism',
+          x: 2400,
+          yOffset: -220,
+          minAngle: 0.9,
+          maxAngle: 2.24,
+          range: 460,
+          periodMs: 4200,
+          phaseOffsetMs: 0,
+        },
+      ];
+      inspector.render(doc, { kind: 'item', id: 'prism' }, []);
+      const minCtl = findNumberControl(host, 'Min Angle (°)');
+      const maxCtl = findNumberControl(host, 'Max Angle (°)');
+      assert.equal(minCtl.input.value, '52');
+      assert.equal(maxCtl.input.value, '128');
+      assert.equal(maxCtl.hint.textContent, 'Range -180–180°');
+      assert.equal(maxCtl.input.step, '1');
+
+      maxCtl.input.value = '90';
+      maxCtl.input.trigger('change');
+      const prism = doc.items[0];
+      assert.equal(prism.kind === 'solarPrism' ? prism.maxAngle : null, 1.571);
+
+      maxCtl.input.value = '999';
+      maxCtl.input.trigger('change');
+      assert.equal(prism.kind === 'solarPrism' ? prism.maxAngle : null, 3.14);
+      assert.equal(maxCtl.input.value, '180');
+    });
+  });
+
+  it('renders all 34 prop variant tiles in Scenery and searches variants by name', () => {
+    withFakeDom(() => {
+      const root = document.createElement('div') as unknown as HTMLDivElement;
+      const minimap = {
+        track: document.createElement('div'),
+        readout: document.createElement('span'),
+      } as unknown as EditorMinimap;
+      const placeCalls: Array<{ kind: CustomItemKind; propKind?: string }> = [];
+      const palette = new EditorPalettePanel({
+        root,
+        minimap,
+        isCompact: () => false,
+        isDrawerOpen: () => false,
+        setDrawerOpen: () => {},
+        isEditVisible: () => true,
+        onPlaceKindChange: (kind, propKind) => placeCalls.push({ kind, propKind }),
+        onToolChange: () => {},
+        onDropPlace: () => {},
+        onOpenSavePrefab: () => {},
+        onOpenRenamePrefab: () => {},
+      });
+      const snapshot = (placePropKind?: (typeof PROP_KIND_OPTIONS)[number]['propKind']) => ({
+        tool: 'place' as const,
+        placeKind: 'prop' as const,
+        placePropKind,
+        selection: { kind: 'none' } as EditorSelection,
+      });
+      const grid = palette.grid as unknown as FakeElement;
+      const paletteEl = palette.element as unknown as FakeElement;
+      palette.sync(snapshot('cairn'));
+      palette.selectCategoryFilter('scenery');
+      const variantCards = grid.children.filter((card) => Boolean(card.dataset.propKind));
+      assert.equal(variantCards.length, PROP_KIND_OPTIONS.length);
+      assert.equal(variantCards.length, 34);
+      const marmot = variantCards.find((card) => card.dataset.propKind === 'marmot');
+      assert.ok(marmot);
+      assert.match(marmot!.textContent, /Marmot/);
+      assert.equal(marmot!.classList.contains('is-active'), false);
+      const cairn = variantCards.find((card) => card.dataset.propKind === 'cairn');
+      assert.ok(cairn?.classList.contains('is-active'));
+
+      marmot!.click();
+      assert.deepEqual(placeCalls.at(-1), { kind: 'prop', propKind: 'marmot' });
+
+      palette.sync(snapshot('marmot'));
+      const activeAfter = grid.children.find((card) => card.dataset.propKind === 'marmot');
+      assert.ok(activeAfter?.classList.contains('is-active'));
+
+      palette.selectCategoryFilter('all');
+      const noQueryVariants = grid.children.filter((card) => Boolean(card.dataset.propKind));
+      assert.equal(noQueryVariants.length, 0, 'All tab stays compact without a search');
+      assert.equal(
+        grid.children.filter((card) => card.dataset.kind === 'prop' && !card.dataset.propKind).length,
+        1,
+      );
+
+      const search = findAllFake(
+        paletteEl,
+        (el) => el.tag === 'input' && el.classList.contains('ed-search-input'),
+      )[0];
+      assert.ok(search);
+      search.value = 'marmot cameo';
+      search.trigger('input');
+      const matches = grid.children.filter((card) => Boolean(card.dataset.propKind));
+      assert.equal(matches.length, 1);
+      assert.equal(matches[0].dataset.propKind, 'marmot');
+
+      search.value = 'snowman';
+      search.trigger('input');
+      const snowmanMatches = grid.children.filter((card) => Boolean(card.dataset.propKind));
+      assert.ok(snowmanMatches.some((card) => card.dataset.propKind === 'hikerSnowman'));
+
+      search.value = 'campfire';
+      search.trigger('input');
+      const campfireMatches = grid.children.filter((card) => Boolean(card.dataset.propKind));
+      assert.ok(campfireMatches.some((card) => card.dataset.propKind === 'campfireRing'));
+
+      // Searching "prop" or "scenery" surfaces individual variants without a duplicate generic Prop card.
+      search.value = 'prop';
+      search.trigger('input');
+      assert.equal(grid.children.filter((card) => Boolean(card.dataset.propKind)).length, 34);
+      assert.equal(grid.children.filter((card) => card.dataset.kind === 'prop' && !card.dataset.propKind).length, 0);
+      palette.destroy();
+    });
   });
 });
 

@@ -33,10 +33,27 @@ import {
   addSphinxMarmot,
   addTikiTotem,
 } from './props-monuments';
+import {
+  addCampfireRing,
+  addCrystalCluster,
+  addGlowShrooms,
+  addIceStatue,
+  addNeonGate,
+  addRadarDish,
+  addSaguaro,
+  addSkiPylon,
+  addStreetLamp,
+  addSundial,
+  addTikiTorch,
+  addTrailLantern,
+  addTrophyPlinth,
+  addWaypost,
+} from './props-custom';
 
 export { createPropCtx } from './prop-ctx';
 export * from './props-nature';
 export * from './props-monuments';
+export * from './props-custom';
 
 export interface PropBuildArgs {
   readonly decor: THREE.Group;
@@ -163,6 +180,90 @@ export const PROP_REGISTRY: PropRegistry = {
     clearRadius: 88,
     build(p, { decor, terrainY, style, ctx }) {
       addTikiTotem(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  campfireRing: {
+    clearRadius: 85,
+    build(p, { decor, terrainY, style, ctx }) {
+      addCampfireRing(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  trailLantern: {
+    clearRadius: 70,
+    build(p, { decor, terrainY, style, ctx }) {
+      addTrailLantern(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  waypost: {
+    clearRadius: 80,
+    build(p, { decor, terrainY, style, ctx }) {
+      addWaypost(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  iceStatue: {
+    clearRadius: 90,
+    build(p, { decor, terrainY, style, ctx }) {
+      addIceStatue(decor, toX(p.x), terrainY(p.x), -4.0, style, ctx);
+    },
+  },
+  skiPylon: {
+    clearRadius: 105,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSkiPylon(decor, toX(p.x), terrainY(p.x), -4.15, style, ctx);
+    },
+  },
+  tikiTorch: {
+    clearRadius: 80,
+    build(p, { decor, terrainY, style, ctx }) {
+      addTikiTorch(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  glowShrooms: {
+    clearRadius: 75,
+    build(p, { decor, terrainY, style, ctx }) {
+      addGlowShrooms(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  saguaro: {
+    clearRadius: 90,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSaguaro(decor, toX(p.x), terrainY(p.x), -4.0, style, ctx);
+    },
+  },
+  sundial: {
+    clearRadius: 85,
+    build(p, { decor, terrainY, style, ctx }) {
+      addSundial(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  neonGate: {
+    clearRadius: 115,
+    build(p, { decor, terrainY, style, ctx }) {
+      addNeonGate(decor, toX(p.x), terrainY(p.x), -4.1, style, ctx);
+    },
+  },
+  crystalCluster: {
+    clearRadius: 95,
+    build(p, { decor, terrainY, style, ctx }) {
+      addCrystalCluster(decor, toX(p.x), terrainY(p.x), -4.05, style, ctx);
+    },
+  },
+  radarDish: {
+    clearRadius: 95,
+    build(p, { decor, terrainY, style, ctx }) {
+      addRadarDish(decor, toX(p.x), terrainY(p.x), -4.05, style, ctx);
+    },
+  },
+  streetLamp: {
+    clearRadius: 80,
+    build(p, { decor, terrainY, style, ctx }) {
+      addStreetLamp(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
+    },
+  },
+  trophyPlinth: {
+    clearRadius: 85,
+    build(p, { decor, terrainY, style, ctx }) {
+      addTrophyPlinth(decor, toX(p.x), terrainY(p.x), -3.95, style, ctx);
     },
   },
   seismograph: {

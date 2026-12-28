@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import type { Sim, SimEvent, SynergyKind } from '../../sim/sim';
+import { summitContactOffset } from '../gary-animation';
 import { toX, toY } from '../coords';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import { resolveTheme } from '../themes';
@@ -258,58 +259,59 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
         break;
       }
       case 'sunBoop': {
-        const sx = toX(e.x);
-        const sy = toY(e.y);
         const superB = e.style === 'superBoop';
         const cosmic = e.style === 'cosmicDunk';
         const bonk = e.style === 'sunBonk';
-        host.spark(
-          sx,
-          sy,
-          impactGeo,
-          superB ? 0xffffff : 0xffe46b,
-          0,
-          0,
-          0,
-          superB ? 0.75 : 0.62,
-          0,
-          superB ? 3.0 : cosmic ? 2.4 : bonk ? 1.4 : 1.9,
-          superB ? 3.0 : cosmic ? 2.4 : bonk ? 1.4 : 1.9,
-          0.78,
-        );
-        const rayCount = bonk ? 2 : superB ? 5 : 3;
-        for (let i = 0; i < rayCount; i++) {
-          const a = -Math.PI / 2 + (i - (rayCount - 1) / 2) * (superB ? 0.52 : 0.72);
-          host.spark(
-            sx,
-            sy,
-            rayGeo,
-            superB && i % 2 === 1 ? 0xffe46b : 0xfff6c2,
-            Math.cos(a) * 0.9,
-            Math.sin(a) * 0.9,
-            0,
-            superB ? 0.62 : 0.5,
-            a + Math.PI / 2,
-            superB ? 1.35 : 1.15,
-            superB ? 1.35 : 1.15,
-            0.82,
-          );
+        const calm = isReducedMotionEnabled();
+        const porch = !!sim.audacity && e.count === 1;
+        const power = sim.summitPerformance.boopPower;
+        const direction = power ? sim.summitPerformance.direction : sim.gary.facing;
+        const offset = summitContactOffset(power, e.count ?? (superB ? 3 : 1), porch);
+        const sx = toX(e.x) + (bonk ? 0 : direction * offset.x);
+        const sy = toY(e.y) + (bonk ? 0 : offset.y);
+        const color = superB || bonk ? 0xffe46b : porch ? 0xfff6c2
+          : power === 'nimbus' ? 0xbcf0ff : power === 'gust' ? 0xfffbf0
+            : power === 'earth' ? 0xffbc68 : 0xffe46b;
+        const accent = superB ? 1.08 : bonk || cosmic ? 0.84 : 0.68;
+        host.spark(sx, sy, impactGeo, color, 0, 0, 0, calm ? 0.27 : 0.4, 0, accent, accent, 0.86);
+
+        if (superB) {
+          for (let i = 0; i < (calm ? 2 : 4); i++) {
+            const a = i * Math.PI / (calm ? 1 : 2) + 0.11;
+            host.spark(sx, sy, rayGeo, 0xffe46b, 0, 0, 0, 0.22, a, 0.10, i % 2 ? 0.038 : 0.061, 0.84);
+          }
         }
+        if (!calm && !bonk && !porch && !superB && (e.count ?? 1) === 1) {
+          if (power === 'gust') {
+            for (let i = 0; i < 3; i++) {
+              // rayGeo is 16 units tall, so scaleY = 0.075 produces a crisp ~1.2-unit motion streak.
+              host.spark(sx - direction * (0.15 + 0.15 * i), sy - 0.13 * i, rayGeo, color,
+                direction * (1.4 + i * 0.3), 0.36, 0, 0.24, direction * 1.31, 0.075, 0.075, 0.72);
+            }
+          } else if (power === 'earth') {
+            host.puff(sx, sy - 0.14, 0.31, 4, 0xe9b072, 1.36);
+            host.spark(sx + 0.14, sy - 0.08, chipGeo, color, 0.78, 1.2, 4, 0.35, 0.3, 0.49, 0.49);
+          } else if (power === 'nimbus') {
+            host.puff(sx, sy - 0.12, 0.40, 5, color, 1.2);
+            host.spark(sx - 0.27, sy + 0.23, impactGeo, 0xfff6c2, -0.36, 0.68, 0, 0.45, 0, 0.38, 0.38);
+          } else if (power === 'tether') {
+            for (let i = 0; i < 3; i++) {
+              const a = -0.65 + i * 0.66;
+              host.spark(sx + direction * Math.sin(a) * 0.38, sy + Math.cos(a) * 0.34, rayGeo, color,
+                direction * Math.cos(a), -Math.sin(a), 0, 0.3, direction * (a + Math.PI / 2), 0.085, 0.045);
+            }
+          }
+        }
+
         const palette = superB
           ? [0xffffff, 0xffe36a, 0xff5ca8, 0x5ef2ff, 0x7eff96, 0xff9b42]
-          : cosmic
-            ? [0xffe36a, 0xff6b6b, 0x66e0ff, 0xffffff, 0xffc532]
-            : bonk
-              ? [0xff9d3b, 0xffd24a, 0xffe36a]
-              : [0xffe46b, 0xfff6c2, 0xffc532, 0xfffbf0];
-        const fullCount = superB ? 32 : cosmic ? 24 : bonk ? 10 : 16;
-        host.fireworkBurst(sx, sy, palette, fullCount, superB || cosmic ? 9.4 : 6.5);
-        host.puff(sx, sy, 0.35, isReducedMotionEnabled() ? 3 : 8, 0xffe46b, 2.4);
-        host.goldenRise(sx, sy + 0.1, isReducedMotionEnabled() ? 2 : 6, 3.0);
-        host.shakeAmount = Math.max(host.shakeAmount, superB ? 0.46 : cosmic ? 0.38 : bonk ? 0.22 : 0.28);
+          : cosmic ? [0xffe36a, 0xff6b6b, 0x66e0ff, 0xffffff]
+            : bonk ? [0xff9d3b, 0xffd24a] : [color, 0xfff6c2, 0xfffbf0];
+        const fullCount = superB ? 32 : cosmic && (e.count ?? 2) > 1 ? 20 : bonk ? 5 : 8;
+        host.fireworkBurst(sx, sy, palette, calm ? Math.min(7, fullCount) : fullCount, superB ? 8.6 : 4.2);
 
         // 3x Super-Boop queues a 3-wave celebratory firework barrage across the summit sky!
-        if (superB && !isReducedMotionEnabled() && host.quality !== 'low') {
+        if (superB && !calm && host.quality !== 'low') {
           host.fireworkQueue.push(
             { delay: 0.24, x: sx - 2.6, y: sy + 1.1, palette: [0xffe36a, 0xff6b9d, 0x66e0ff, 0xffffff], count: 22 },
             { delay: 0.5, x: sx + 2.5, y: sy + 0.9, palette: [0x7eff96, 0xffe36a, 0xff9b42, 0xffffff], count: 22 },
@@ -357,7 +359,7 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
             }
           } else if (spectacle === 'solar') {
             // Mt. Mirage: Sun-Dial high-noon solar halo rings + golden sand-spark vortex!
-            host.spark(sx, sy, impactGeo, 0xffe478, 0, 0, 0, 0.65, 0, 2.4, 2.4, 0.75);
+            host.spark(sx, sy + 0.4, impactGeo, 0xffe478, 0, 0, 0, 0.48, 0, 1.38, 1.38, 0.66);
             host.spark(flagWorldX, flagGroundY + 2.6, impactGeo, 0x62f0ff, 0, 0, 0, 0.58, 0, 2.0, 2.0, 0.65);
             host.fireworkBurst(
               flagWorldX + 0.8,
@@ -373,7 +375,7 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
             }
           } else if (spectacle === 'grandFinale') {
             // Mt. Audacity Series Finale: petals + aurora + golden fireworks + double ring burst!
-            host.spark(sx, sy, impactGeo, 0xffe478, 0, 0, 0, 0.72, 0, 2.8, 2.8, 0.8);
+            host.spark(sx, sy, impactGeo, 0xffe478, 0, 0, 0, 0.45, 0, 1.15, 1.15, 0.66);
             host.spark(flagWorldX, flagGroundY + 2.6, rayGeo, 0xfff8cc, 0, 0, 0, 0.5, Math.PI, 1.0, 1.5, 0.75);
             host.fireworkBurst(
               sx,
@@ -397,14 +399,14 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
         const gx = toX(e.x);
         const gy = toY(e.y);
         if (e.kind === 'moonBounce') {
-          host.spark(gx, gy, impactGeo, 0x8ef4ff, 0, 0.4, 0, 0.52, 0, 1.8, 1.8, 0.6);
-          host.fireworkBurst(gx, gy + 0.3, [0x8ef4ff, 0xffe46b, 0xffffff], 12, 5.2);
+          host.spark(gx, gy, impactGeo, 0x8ef4ff, 0, 0.4, 0, 0.42, 0, 1.05, 1.05, 0.6);
+          host.fireworkBurst(gx, gy + 0.3, [0x8ef4ff, 0xffe46b, 0xffffff], 7, 3.2);
         } else if (e.kind === 'sunLasso') {
           host.spark(gx, gy, impactGeo, 0xffe066, 0, 0, 0, 0.45, 0, 1.6, 1.6, 0.62);
           host.goldenRise(gx, gy, isReducedMotionEnabled() ? 3 : 7, 3.4);
         } else if (e.kind === 'podiumLaunch') {
-          host.spark(gx, gy, impactGeo, 0xffd24a, 0, 0.2, 0, 0.5, 0, 1.9, 1.9, 0.6);
-          host.fireworkBurst(gx, gy + 0.4, [0xffd24a, 0xfff6c2, 0xff9f40], 14, 6.0);
+          host.spark(gx, gy, impactGeo, 0xffd24a, 0, 0.2, 0, 0.42, 0, 1.15, 1.15, 0.6);
+          host.fireworkBurst(gx, gy + 0.4, [0xffd24a, 0xfff6c2, 0xff9f40], 7, 3.8);
         } else if (e.kind === 'goldenPinball') {
           host.spark(gx, gy, impactGeo, 0xffe066, 0, 0, 0, 0.48, 0, 2.0, 2.0, 0.65);
           host.fireworkBurst(gx, gy + 0.2, [0xffe066, 0xff9d3b, 0xffffff, 0xffd24a], 18, 7.2);

@@ -80,6 +80,8 @@ export interface ChasmDef {
 }
 
 export interface BoulderZoneDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   /** Gary inside [fromX, toX] triggers boulders. */
   fromX: number;
   toX: number;
@@ -158,6 +160,8 @@ export interface GeyserDef {
   onApproach?: boolean;
   /** Horizontal world coordinate of the hot-spring vent. */
   x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
   /** Optional total cycle period in ms (defaults to GEYSER.periodMs). */
   periodMs?: number;
   /** Optional rumble telegraph duration in ms (defaults to GEYSER.telegraphMs). */
@@ -176,6 +180,8 @@ export interface GeyserDef {
 export interface ChomperDef {
   /** Horizontal world coordinate of the Chomper Plant. */
   x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
   /** Direction the snapping jaws face (-1 faces downhill toward Gary by default). */
   facing?: 1 | -1;
   lureText?: string;
@@ -232,6 +238,8 @@ export interface LavaVentDef {
 }
 
 export interface CrumbleBridgeDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   x1: number;
   x2: number;
   y: number;
@@ -346,6 +354,8 @@ export interface UpdraftDef {
 export interface MushroomDef {
   /** Horizontal world coordinate of the rooted Giant Jungle Mushroom. */
   x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
   radius?: number;
   bounceVy?: number;
   bounceVx?: number;
@@ -399,6 +409,8 @@ export interface StormDef {
 }
 
 export interface RubberStampDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   x: number;
   groundY?: number;
   width?: number;
@@ -445,6 +457,8 @@ export interface StarlightDomeDef {
 }
 
 export interface SunFlareDef {
+  /** Optional stable creator id for triggerPad linking. */
+  id?: string;
   x: number;
   groundY?: number;
   height?: number;
@@ -488,15 +502,42 @@ export interface CustomRulesDef {
 /** Custom respawn flag placed along a course. */
 export interface CustomCheckpointDef {
   x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
   label?: string;
 }
 
-/** Generic pressure pedal that toggles/activates a linked platform, slab, geyser, blowhole, or soulTube. */
+/** Generic pressure pedal that toggles/activates linked platforms, slabs, geysers, blowholes, tubes, hazards, or boulder zones. */
 export interface TriggerPadDef {
   id?: string;
   x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
   width?: number;
+  /** Legacy single linked target id (kept for KGA1_/KGA2_ backwards compatibility). */
   targetId?: string;
+  /** Multiple linked triggerable item ids (up to 12 unique ids). */
+  targetIds?: string[];
+  /** Optional delay in ms before linked targets activate (clamped [0, 5000], default 0). */
+  delayMs?: number;
+}
+
+/** Invisible story-beat marker that makes Gary speak a custom line when he walks past. */
+export interface QuipTriggerDef {
+  x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
+  text: string;
+  once?: boolean;
+}
+
+/** Localized rectangular gravity multiplier zone for custom mountains. */
+export interface GravityZoneDef {
+  x1: number;
+  x2: number;
+  yTop: number;
+  yBottom: number;
+  gravityScale: number;
 }
 
 export type GameMode = 'casual' | 'sprint';
@@ -538,8 +579,10 @@ export function resolveSprintSplits(level: Pick<LevelDef, 'sprint' | 'signs'>): 
 }
 
 export interface GoatDef {
-  /** Where the mountain goat stands guard (y is sampled from terrain). */
+  /** Where the mountain goat stands guard (y is sampled from terrain unless provided). */
   x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
   /** Optional left/right patrol bounds (defaults to x ± 45). */
   minX?: number;
   maxX?: number;
@@ -583,7 +626,7 @@ export interface TrailSignDef {
 }
 
 /** Handcrafted environmental storytelling props tucked behind the gameplay lane. */
-export type SceneryPropDef =
+export type SceneryPropDef = (
   | { kind: 'picnic'; x: number; stumpX?: number }
   | { kind: 'crate'; x: number; stumpX?: number }
   | { kind: 'snappedTrunk'; x: number; tone?: number }
@@ -610,7 +653,25 @@ export type SceneryPropDef =
   | { kind: 'floatingDesk'; x: number }
   | { kind: 'velvetPost'; x: number }
   | { kind: 'hrCloudBoard'; x: number }
-  | { kind: 'sunPorch'; x: number };
+  | { kind: 'sunPorch'; x: number }
+  | { kind: 'campfireRing'; x: number }
+  | { kind: 'trailLantern'; x: number }
+  | { kind: 'waypost'; x: number }
+  | { kind: 'iceStatue'; x: number }
+  | { kind: 'skiPylon'; x: number }
+  | { kind: 'tikiTorch'; x: number }
+  | { kind: 'glowShrooms'; x: number }
+  | { kind: 'saguaro'; x: number }
+  | { kind: 'sundial'; x: number }
+  | { kind: 'neonGate'; x: number }
+  | { kind: 'crystalCluster'; x: number }
+  | { kind: 'radarDish'; x: number }
+  | { kind: 'streetLamp'; x: number }
+  | { kind: 'trophyPlinth'; x: number }
+) & {
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  y?: number;
+};
 
 /** Heaven HR filing note and travel-poster dispatch metadata for a mountain. */
 export interface CaseFileDef {
@@ -655,6 +716,8 @@ export type MarmotGag = (typeof MARMOT_GAGS)[number];
 export interface MarmotCameoDef {
   /** World x position (sim px) along the climb. */
   readonly x: number;
+  /** Optional surface elevation override (defaults to terrain height at x). */
+  readonly y?: number;
   /** Optional depth lane behind gameplay (Three.js z, defaults to -2.1). */
   readonly z?: number;
   /** Facing direction (1 = uphill toward sun, -1 = downhill toward Gary). */
@@ -799,6 +862,8 @@ export interface LevelDef {
   rules?: CustomRulesDef;
   checkpoints?: CustomCheckpointDef[];
   triggerPads?: TriggerPadDef[];
+  quipTriggers?: QuipTriggerDef[];
+  gravityZones?: GravityZoneDef[];
   signs?: TrailSignDef[];
   props?: SceneryPropDef[];
   midground?: MidgroundDef;

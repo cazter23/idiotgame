@@ -1,11 +1,12 @@
-import './editor-inspector.css';
 import {
   CUSTOM_LIMITS,
+  getTriggerPadTargets,
   type CustomItem,
   type CustomLevelDoc,
   type ValidationIssue,
 } from '../sim/custom-level';
 import { getCatalogEntry, type FieldDef } from './catalog';
+import { writeTriggerPadTargets } from './trigger-links';
 import {
   DEFAULT_TRIGGER_TARGET_KINDS,
   GOLD_INK,
@@ -33,7 +34,9 @@ export class EditorInspector {
   private mounted: MountedUpdater | null = null;
   private readonly sectionOpen = new Map<string, boolean>([
     ['identity', true],
-    ['look', false],
+    ['identity-story', false],
+    ['look', true],
+    ['look-fine-tune', false],
     ['biomes', false],
     ['terrain', false],
     ['loadout', true],
@@ -115,11 +118,19 @@ export class EditorInspector {
     this.mounted = this.mountCourseSettings(sig, doc, issues);
   }
 
-  /** Open a collapsible section by id (used by Orientation and quick navigation). */
+  /** Open a collapsible section by id (including any enclosing parent drawer). */
   openSection(id: string): void {
     this.sectionOpen.set(id, true);
     const details = this.host.querySelector<HTMLDetailsElement>(`details[data-section="${id}"]`);
-    if (details) details.open = true;
+    if (details) {
+      details.open = true;
+      let parent = details.parentElement?.closest('details') as HTMLDetailsElement | null;
+      while (parent) {
+        parent.open = true;
+        if (parent.dataset.section) this.sectionOpen.set(parent.dataset.section, true);
+        parent = parent.parentElement?.closest('details') as HTMLDetailsElement | null;
+      }
+    }
   }
 
   destroy(): void {
@@ -258,7 +269,6 @@ export class EditorInspector {
     // Dynamic catalog fields
     const fieldUpdaters: Array<(cur: CustomItem, nextDoc: CustomLevelDoc) => void> = [];
     const fields = entry.fields as readonly ConditionalFieldDef[];
-    const hasTargetField = fields.some((f) => (f as { type: string }).type === 'targetItem');
     if (fields.length > 0 || (item.kind as string) === 'triggerPad') {
       const propsSec = makeDetails('item-properties', 'Properties & Tuning', true, this.sectionOpen);
       const fieldsSection = document.createElement('div');
@@ -273,16 +283,8 @@ export class EditorInspector {
         });
       }
 
-      // Fallback triggerPad target selector in case catalog entry omits explicit targetItem field
-      if ((item.kind as string) === 'triggerPad' && !hasTargetField) {
-        const targetField: ConditionalFieldDef = {
-          key: 'targetId',
-          label: 'Linked Target',
-          type: 'targetItem',
-          defaultValue: '',
-          targetKinds: DEFAULT_TRIGGER_TARGET_KINDS,
-        } as unknown as ConditionalFieldDef;
-        const { el, sync } = this.buildFieldControl(itemId, targetField, item, doc);
+      if (item.kind === 'triggerPad') {
+        const { el, sync } = this.buildTriggerPadTargetsControl(itemId, item, doc);
         fieldsSection.appendChild(el);
         fieldUpdaters.push(sync);
       }
@@ -373,6 +375,121 @@ export class EditorInspector {
     return { signature, update };
   }
 
+  private buildTriggerPadTargetsControl(
+    itemId: string,
+    initialItem: CustomItem,
+    initialDoc: CustomLevelDoc,
+  ): { el: HTMLElement; sync: (cur: CustomItem, nextDoc: CustomLevelDoc) => void } {
+    const wrap = document.createElement('div');
+    wrap.className = 'ed-field ed-trigger-targets';
+
+    const label = document.createElement('label');
+    label.className = 'ed-insp-label';
+    label.textContent = 'Linked Targets';
+
+    const chips = document.createElement('div');
+    chips.className = 'ed-trigger-chips';
+
+    const addRow = document.createElement('div');
+    addRow.className = 'ed-trigger-add-row';
+
+    const select = document.createElement('select');
+    select.className = 'ed-select ed-add-target-select';
+    select.dataset.addTarget = itemId;
+    select.setAttribute('aria-label', 'Add Target');
+
+    const pickBtn = document.createElement('button');
+    pickBtn.type = 'button';
+    pickBtn.className = 'ed-btn ed-btn-secondary ed-pick-target-btn';
+    pickBtn.dataset.pickTargets = itemId;
+    pickBtn.title = 'Pick linked targets directly on the canvas (Esc cancels)';
+
+    addRow.append(select, pickBtn);
+    const hint = document.createElement('p');
+    hint.className = 'ed-insp-hint';
+    hint.textContent = 'Wire multiple triggerable items, set a delay, or pick targets right on the canvas.';
+    wrap.append(label, chips, addRow, hint);
+
+    select.addEventListener('change', () => {
+      const targetId = select.value;
+      if (!targetId) return;
+      this.cb.onMutate((d) => {
+        const pad = d.items.find((it) => it.id === itemId);
+        if (!pad || pad.kind !== 'triggerPad') return;
+        const current = getTriggerPadTargets(pad);
+        if (current.includes(targetId) || current.length >= 12) return;
+        writeTriggerPadTargets(pad, [...current, targetId]);
+      }, true);
+      select.value = '';
+    });
+
+    pickBtn.addEventListener('click', () => {
+      this.cb.onToggleLinkPick?.(itemId);
+    });
+
+    const sync = (cur: CustomItem, nextDoc: CustomLevelDoc) => {
+      if (cur.kind !== 'triggerPad') return;
+      const targets = getTriggerPadTargets(cur);
+      const byId = new Map(nextDoc.items.map((it) => [it.id, it]));
+      chips.textContent = '';
+      if (targets.length === 0) {
+        const empty = document.createElement('span');
+        empty.className = 'ed-insp-hint';
+        empty.textContent = 'No targets linked yet.';
+        chips.appendChild(empty);
+      } else {
+        for (const tid of targets) {
+          const target = byId.get(tid);
+          const targetEntry = target ? getCatalogEntry(target.kind) : null;
+          const chip = document.createElement('button');
+          chip.type = 'button';
+          chip.className = 'ed-trigger-chip';
+          chip.dataset.targetId = tid;
+          const text = target && targetEntry ? `${targetEntry.shortLabel} @ ${Math.round(target.x)} px` : `${tid} (missing)`;
+          chip.textContent = `× ${text}`;
+          chip.title = `Unlink ${tid}`;
+          chip.addEventListener('click', () => {
+            this.cb.onMutate((d) => {
+              const pad = d.items.find((it) => it.id === itemId);
+              if (!pad || pad.kind !== 'triggerPad') return;
+              const remaining = getTriggerPadTargets(pad).filter((id) => id !== tid);
+              writeTriggerPadTargets(pad, remaining);
+            }, true);
+          });
+          chips.appendChild(chip);
+        }
+      }
+
+      const allowedKinds = new Set<string>(DEFAULT_TRIGGER_TARGET_KINDS);
+      const candidates = nextDoc.items
+        .filter((it) => it.id !== itemId && allowedKinds.has(it.kind) && !targets.includes(it.id))
+        .sort((a, b) => a.x - b.x);
+      select.textContent = '';
+      const placeholder = document.createElement('option');
+      placeholder.value = '';
+      placeholder.textContent = '+ Add Target';
+      select.appendChild(placeholder);
+      for (const cand of candidates) {
+        const opt = document.createElement('option');
+        opt.value = cand.id;
+        const candEntry = getCatalogEntry(cand.kind);
+        opt.textContent = `${candEntry.shortLabel} @ ${Math.round(cand.x)} px`;
+        select.appendChild(opt);
+      }
+      select.value = '';
+      select.disabled = candidates.length === 0 || targets.length >= 12;
+
+      const active = this.cb.getLinkingPadId?.() === itemId;
+      pickBtn.textContent = active ? 'Done Picking' : 'Pick on Canvas';
+      pickBtn.setAttribute('aria-pressed', String(active));
+      pickBtn.classList.toggle('is-active', active);
+      pickBtn.disabled = Boolean(cur.locked);
+    };
+
+    sync(initialItem, initialDoc);
+    return { el: wrap, sync };
+  }
+
   private buildFieldControl(
     itemId: string,
     field: ConditionalFieldDef,
@@ -386,39 +503,63 @@ export class EditorInspector {
       const head = document.createElement('div');
       head.className = 'ed-insp-row-head';
 
+      const rawUnit = field.unit;
+      const isMs = rawUnit === 'ms';
+      const isRad = rawUnit === 'rad';
+      const displayUnit = isMs ? 's' : isRad ? '°' : rawUnit;
+
       const label = document.createElement('label');
       label.className = 'ed-insp-label';
-      const unit = (field as { unit?: string }).unit;
-          label.textContent = unit ? `${field.label} (${unit})` : field.label;
+      label.textContent = displayUnit ? `${field.label} (${displayUnit})` : field.label;
+
+      // Human-friendly units are shown to creators while the document keeps exact ms/rad values.
+      const toDisplay = (raw: number): number =>
+        isMs ? Number((raw / 1000).toFixed(2)) : isRad ? Math.round((raw * 180) / Math.PI) : raw;
+      const fromDisplay = (display: number): number => {
+        const raw = isMs
+          ? Math.round(display * 1000)
+          : isRad
+            ? Number(((display * Math.PI) / 180).toFixed(3))
+            : display;
+        return clamp(raw, field.min, field.max);
+      };
+      const displayMin = isMs ? field.min / 1000 : isRad ? Math.round((field.min * 180) / Math.PI) : field.min;
+      const displayMax = isMs ? field.max / 1000 : isRad ? Math.round((field.max * 180) / Math.PI) : field.max;
+      const displayStep = isMs
+        ? Math.max(0.05, Number(((field.step ?? 100) / 1000).toFixed(2)))
+        : isRad
+          ? 1
+          : field.step ?? 1;
+      const formatDisplayNumber = (n: number): string => String(Number(n.toFixed(2)));
 
       const numInput = document.createElement('input');
       numInput.type = 'number';
       numInput.className = 'ed-input ed-input-compact';
-      numInput.min = String(field.min);
-      numInput.max = String(field.max);
-      numInput.step = String(field.step ?? 1);
+      numInput.min = String(displayMin);
+      numInput.max = String(displayMax);
+      numInput.step = String(displayStep);
 
       head.append(label, numInput);
 
       const range = document.createElement('input');
       range.type = 'range';
       range.className = 'ed-range';
-      range.min = String(field.min);
-      range.max = String(field.max);
-      range.step = String(field.step ?? 1);
+      range.min = String(displayMin);
+      range.max = String(displayMax);
+      range.step = String(displayStep);
 
       const readVal = (cur: CustomItem): number => {
         const v = readItemProp(cur, field.key);
         return typeof v === 'number' && Number.isFinite(v) ? v : field.defaultValue;
       };
 
-      const applyVal = (raw: number, commit: boolean) => {
-        if (!Number.isFinite(raw)) return;
-        const clamped = clamp(raw, field.min, field.max);
+      const applyVal = (displayVal: number, commit: boolean) => {
+        if (!Number.isFinite(displayVal)) return;
+        const stored = fromDisplay(displayVal);
         this.cb.onMutate((d) => {
           const target = d.items.find((it) => it.id === itemId);
           if (!target) return;
-          writeItemProp(target, field.key, clamped);
+          writeItemProp(target, field.key, stored);
         }, commit);
       };
 
@@ -435,13 +576,13 @@ export class EditorInspector {
       numInput.addEventListener('change', () => {
         const v = Number(numInput.value);
         if (!Number.isFinite(v)) return;
-        const clamped = clamp(v, field.min, field.max);
-        numInput.value = String(clamped);
-        range.value = String(clamped);
-        applyVal(clamped, true);
+        const clampedDisplay = clamp(v, displayMin, displayMax);
+        numInput.value = String(clampedDisplay);
+        range.value = String(clampedDisplay);
+        applyVal(clampedDisplay, true);
       });
 
-      const initial = readVal(initialItem);
+      const initial = toDisplay(readVal(initialItem));
       numInput.value = String(initial);
       range.value = String(initial);
 
@@ -449,8 +590,13 @@ export class EditorInspector {
       meta.className = 'ed-field-meta';
       const rangeHint = document.createElement('span');
       rangeHint.className = 'ed-field-range';
-      const unitSuffix = field.unit ? ` ${field.unit}` : '';
-      rangeHint.textContent = `Range ${field.min}–${field.max}${unitSuffix}`;
+      if (isMs) {
+        rangeHint.textContent = `Range ${formatDisplayNumber(displayMin)}–${formatDisplayNumber(displayMax)} s`;
+      } else if (isRad) {
+        rangeHint.textContent = `Range ${formatDisplayNumber(displayMin)}–${formatDisplayNumber(displayMax)}°`;
+      } else {
+        rangeHint.textContent = `Range ${field.min}–${field.max}${rawUnit ? ` ${rawUnit}` : ''}`;
+      }
       meta.appendChild(rangeHint);
       const helpText = describeFieldHint(field.key);
       if (helpText) {
@@ -464,9 +610,9 @@ export class EditorInspector {
       return {
         el: row,
         sync: (cur) => {
-          const v = readVal(cur);
-          if (document.activeElement !== numInput) numInput.value = String(v);
-          if (document.activeElement !== range) range.value = String(v);
+          const displayVal = toDisplay(readVal(cur));
+          if (document.activeElement !== numInput) numInput.value = String(displayVal);
+          if (document.activeElement !== range) range.value = String(displayVal);
         },
       };
     }

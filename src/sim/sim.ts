@@ -21,8 +21,12 @@ import { Terrain } from './terrain';
 import { Gary, type DeathKind, type SpeechCue } from './gary';
 import {
   HAZARD_TYPES,
+  BoulderZone,
+  CosmicRubberStamp,
+  CrumbleBridge,
   HotSpringGeyser,
   MovingPlatform,
+  NervousSunFlare,
   PneumaticSoulTube,
   RollingBoulder,
   RotatingSlab,
@@ -36,7 +40,8 @@ import {
   type RagdollLaunch,
   type Spawner,
 } from './hazards';
-import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, type Pillar, type PowerKind } from './powers';
+import { getTriggerPadTargets } from './custom-level';
+import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, resolveAllowedLoadout, type Pillar, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
 import {
@@ -98,6 +103,22 @@ export type { SynergyKind } from './synergies';
 /** How Gary touched the sun during the summit climax. */
 export type SunBoopStyle = 'highFive' | 'cosmicDunk' | 'sunBonk' | 'superBoop';
 export type SummitGagKind = 'moonBounce' | 'sunLasso' | 'podiumLaunch' | 'goldenPinball';
+export type SummitContactPower = Extract<PowerKind, 'gust' | 'earth' | 'nimbus' | 'tether'>;
+export interface SummitPerformance {
+  autoJumpAt: number | null;
+  nearMissAt: number | null;
+  airAt: number | null;
+  landedAt: number | null;
+  landedFrom: number | null;
+  touchAt: number;
+  power: SummitContactPower | null;
+  powerAt: number;
+  direction: number;
+  boopPower: SummitContactPower | null;
+  bonkAt: number;
+  bonkX: number;
+}
+
 export type ResortBeatKind =
   | 'sledMount'
   | 'ravineLaunch'
@@ -369,6 +390,10 @@ export class Sim implements Ctx {
   readonly reachedCheckpoints = new Set<number>();
   /** Active press state for each custom triggerPad (exposed for rendering). */
   readonly triggerPadPressed: boolean[] = [];
+  /** Deterministic queue of delayed triggerPad target activations. */
+  pendingTriggerFires: Array<{ fireAt: number; targetId: string }> = [];
+  /** Index of each quipTrigger mapped to the last timestamp it fired. */
+  readonly firedQuipAt = new Map<number, number>();
   /** Extra Faith reserve when `level.rules.faithMaxScale > 1` (powers.energy stays capped at ENERGY.max). */
   private faithReserve = 0;
   hazards: Hazard[] = [];
@@ -415,7 +440,7 @@ export class Sim implements Ctx {
   summitHaloEarned = false;
   /** Sim timestamp until which summit Nimbus low-gravity moon-bounce hangtime applies. */
   summitMoonUntil = 0;
-  /** Direction (+1/-1) for airborne backflip / orbital loop-de-loop spins during the summit climax. */
+  /** Direction (+1/-1) supplied by the summit moon-bounce or orbital swing. */
   summitSpinDir = 0;
   /** Tracks whether a boulder/rock already bonked the sun this climax. */
   summitSunBonked = false;
@@ -437,7 +462,10 @@ export class Sim implements Ctx {
   private readonly synCtx: SynergyContext;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
-  private summitAutoJumped = false;
+  private readonly summitAct: SummitPerformance = {
+    autoJumpAt: null, nearMissAt: null, airAt: null, landedAt: null, landedFrom: null,
+    touchAt: -Infinity, power: null, powerAt: -Infinity, direction: 1, boopPower: null, bonkAt: -Infinity, bonkX: 0,
+  };
   /** Counts Nimbus/Tether/Gust/Earth touches on Gary after `wonAt` to pick High-Five vs Cosmic Dunk. */
   private summitPowerTouches = 0;
   /** Set if a Nimbus bounce or Halo Tether latch touched Gary during the summit climax. */
@@ -516,6 +544,8 @@ export class Sim implements Ctx {
     this.triggerPadPressed = (this.level.triggerPads ?? []).map(() => false);
 
     const requestedLoadout = opts.loadout ?? this.level.defaultLoadout ?? DEFAULT_LOADOUT;
+    const allowedPowers = this.level.rules?.allowedPowers;
+    const resolvedLoadout = allowedPowers ? resolveAllowedLoadout(requestedLoadout, allowedPowers) : requestedLoadout;
     this.terrain = new Terrain(
       this.world,
       this.level.surface,
@@ -549,7 +579,7 @@ export class Sim implements Ctx {
       onChronoSpawn: (x, y) => this.emit({ type: 'chronoSpawn', x, y }),
       onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
-    }, requestedLoadout);
+    }, resolvedLoadout);
     this.powers.captureReplay = this.replayCapture;
     this.initialLoadout = [...this.powers.loadout];
     if (this.level.rules?.faithMaxScale !== undefined && this.level.rules.faithMaxScale !== 1) {
@@ -560,7 +590,11 @@ export class Sim implements Ctx {
         this.faithReserve = cap - ENERGY.max;
       }
     }
-    this.requisitionPool = opts.requisitionPool ? [...new Set(opts.requisitionPool)] : [...ALL_POWERS];
+    this.requisitionPool = opts.requisitionPool
+      ? [...new Set(opts.requisitionPool)]
+      : allowedPowers && allowedPowers.length > 0
+        ? [...new Set(allowedPowers)]
+        : [...ALL_POWERS];
     const directors: MountainDirector[] = [];
     for (const type of MOUNTAIN_DIRECTORS) {
       const director = type.fromLevel(this, this.level);
@@ -632,12 +666,13 @@ export class Sim implements Ctx {
     for (const kind of next) {
       if (kind !== 'gust' && !allowed.has(kind)) return false;
     }
-    const normalized = normalizeLoadout(next);
+    const rulesAllowed = this.level.rules?.allowedPowers;
+    const normalized = rulesAllowed ? resolveAllowedLoadout(next, rulesAllowed) : normalizeLoadout(next);
     for (const kind of normalized) {
       if (kind !== 'gust' && !allowed.has(kind)) return false;
     }
     const changed = normalized.join('|') !== this.powers.loadout.join('|');
-    this.powers.setLoadout(normalized);
+    this.powers.setLoadout(normalized, rulesAllowed ? { allowedPowers: rulesAllowed } : undefined);
     if (changed && this.replayCapture) this.sprintReplayUnavailable = true;
     if (this.gary.alive) {
       this.gary.say(this.gary.line(LINES.requisition), 1400, 'thanks');
@@ -711,7 +746,16 @@ export class Sim implements Ctx {
         hasRuleMultiplier = true;
       }
     }
-    if (hasRuleMultiplier || this.level.rules?.gravityScale !== undefined) {
+    const zones = this.level.gravityZones;
+    if (zones && zones.length > 0) {
+      const g = this.gary;
+      for (const zone of zones) {
+        if (g.x >= zone.x1 && g.x <= zone.x2 && g.y >= zone.yTop && g.y <= zone.yBottom) {
+          gravityScale *= zone.gravityScale;
+        }
+      }
+    }
+    if (hasRuleMultiplier || this.level.rules?.gravityScale !== undefined || (zones && zones.length > 0)) {
       this.engine.gravity.y = gravityScale;
     }
   }
@@ -818,6 +862,7 @@ export class Sim implements Ctx {
     if (this.debug.invincible && !force) return;
     const g = this.gary;
     if (g.state === 'dead') return;
+    this.pendingTriggerFires.length = 0;
     if (g.trap) {
       const owner = this.hazards.find((h) => h.id === g.trap?.hazardId);
       owner?.releaseTrap?.('respawn', this.now);
@@ -1044,11 +1089,16 @@ export class Sim implements Ctx {
 
     this.updatePeril(now);
     this.powers.costScale = this.won ? 0 : this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+    const faithRegenScale = this.level.rules?.faithRegenScale ?? 1;
     const faithRegenMult =
-      (1 + (this.mode === 'sprint' ? this.gary.zeal * SPRINT.zealFaithBonus : 0)) *
-      (this.level.rules?.faithRegenScale ?? 1);
+      (1 + (this.mode === 'sprint' ? this.gary.zeal * SPRINT.zealFaithBonus : 0)) * faithRegenScale;
     const preEnergy = this.powers.energy;
-    this.powers.update(now, this.shrines.length, faithRegenMult, this.devotionTier * SKILL.devotionRegenPerTier);
+    this.powers.update(
+      now,
+      this.shrines.length,
+      faithRegenMult,
+      faithRegenScale === 0 ? 0 : this.devotionTier * SKILL.devotionRegenPerTier,
+    );
     const faithMaxScale = this.level.rules?.faithMaxScale;
     if (faithMaxScale !== undefined && faithMaxScale !== 1) {
       const effMax = ENERGY.max * faithMaxScale;
@@ -1061,7 +1111,7 @@ export class Sim implements Ctx {
           this.powers.energy += transfer;
           this.faithReserve -= transfer;
         } else if (this.powers.energy >= ENERGY.max && preEnergy >= ENERGY.max && this.faithReserve < maxReserve) {
-          const regen = (ENERGY.regenPerSec + Math.min(this.shrines.length * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus))) * faithRegenMult + Math.max(0, this.devotionTier * SKILL.devotionRegenPerTier);
+          const regen = (ENERGY.regenPerSec + Math.min(this.shrines.length * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus))) * faithRegenMult + Math.max(0, (faithRegenScale === 0 ? 0 : this.devotionTier * SKILL.devotionRegenPerTier));
           this.faithReserve = Math.min(maxReserve, this.faithReserve + (regen * TICK_MS) / 1000);
         }
       }
@@ -1069,6 +1119,7 @@ export class Sim implements Ctx {
 
     if (g.alive && !this.won) {
       this.stepCustomCheckpoints();
+      this.stepQuipTriggers(now);
       this.stepTriggerPads(now);
     }
 
@@ -1140,6 +1191,8 @@ export class Sim implements Ctx {
     const after = this.afterStepQueue;
     this.afterStepQueue = [];
     for (const fn of after) fn();
+
+    if (this.won) this.observeSummitFlight(now);
 
     // Deaths can happen inside the physics step (collisions), so the ragdoll
     // takes over after it, before anything gets rendered.
@@ -1629,6 +1682,8 @@ export class Sim implements Ctx {
       Matter.Composite.add(this.world, this.gary.body);
     }
     this.gary.respawn(this.checkpoint.x, this.checkpoint.y, now);
+    this.pendingTriggerFires.length = 0;
+    this.firedQuipAt.clear();
     for (const director of this.directors) director.reset(this.checkpoint.x);
     for (const rule of this.worldRules) rule.reset?.();
     this.applyWorldRuleGravity(now, false);
@@ -1644,39 +1699,94 @@ export class Sim implements Ctx {
       if (this.reachedCheckpoints.has(i)) continue;
       const cp = cps[i];
       if (g.x < cp.x) continue;
+      const cpY = cp.y ?? this.terrain.heightAt(cp.x);
+      if (cp.y !== undefined && Math.abs(g.feetY - cpY) > 72) continue;
       this.reachedCheckpoints.add(i);
       const save = !this.modifiers.ironGary && cp.x > this.checkpoint.x;
       if (save) {
-        this.checkpoint = { x: cp.x, y: this.terrain.heightAt(cp.x) - GARY.radius - 4 };
+        this.checkpoint = { x: cp.x, y: cpY - GARY.radius - 4 };
         this.message(`Checkpoint: ${cp.label ?? 'Flag'} · Saved`, 2600);
+      }
+    }
+  }
+
+  private stepQuipTriggers(now: number) {
+    const quips = this.level.quipTriggers;
+    if (!quips || quips.length === 0) return;
+    const g = this.gary;
+    for (let i = 0; i < quips.length; i++) {
+      const qt = quips[i];
+      if (Math.abs(g.x - qt.x) > 32) continue;
+      if (qt.y !== undefined && Math.abs(g.feetY - qt.y) > 84) continue;
+      const last = this.firedQuipAt.get(i);
+      if (qt.once !== false) {
+        if (last !== undefined) continue;
+      } else if (last !== undefined && now - last < 4000) {
+        continue;
+      }
+      this.firedQuipAt.set(i, now);
+      g.say(qt.text, 2200, 'notice');
+    }
+  }
+
+  /** Fire one trigger pad target (immediate or after queued delay). */
+  activateTriggerTarget(targetId: string, now: number): void {
+    for (const h of this.hazards) {
+      if (h.removed) continue;
+      if (h instanceof MovingPlatform && h.def.id === targetId) {
+        h.triggerToggle();
+      } else if (h instanceof RotatingSlab && h.def.id === targetId) {
+        h.triggerToggle();
+      } else if (h instanceof HotSpringGeyser && h.def.id === targetId) {
+        h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
+      } else if (h instanceof VolcanicBlowhole && h.def.id === targetId) {
+        h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
+      } else if (h instanceof PneumaticSoulTube && h.def.id === targetId) {
+        h.flipDiverter(now, h.route === 'express' ? 'reject' : 'express');
+      } else if (h instanceof CrumbleBridge && h.def.id === targetId) {
+        h.triggerToggle(now);
+      } else if (h instanceof CosmicRubberStamp && h.def.id === targetId) {
+        h.triggerToggle();
+      } else if (h instanceof NervousSunFlare && h.def.id === targetId) {
+        h.triggerToggle();
+      }
+    }
+    for (const spawner of this.spawners) {
+      if (spawner instanceof BoulderZone && spawner.def.id === targetId) {
+        spawner.triggerSpawn(now);
       }
     }
   }
 
   private stepTriggerPads(now: number) {
     const pads = this.level.triggerPads;
-    if (!pads || pads.length === 0) return;
     const g = this.gary;
-    for (let i = 0; i < pads.length; i++) {
-      const pad = pads[i];
-      const hw = (pad.width ?? 64) / 2;
-      const groundY = this.terrain.heightAt(pad.x);
-      const on = Math.abs(g.x - pad.x) <= hw + GARY.radius * 0.5 && Math.abs(g.feetY - groundY) <= 28;
-      const wasOn = this.triggerPadPressed[i] ?? false;
-      this.triggerPadPressed[i] = on;
-      if (!on || wasOn || !pad.targetId) continue;
-      for (const h of this.hazards) {
-        if (h.removed) continue;
-        if (h instanceof MovingPlatform && h.def.id === pad.targetId) {
-          h.triggerToggle();
-        } else if (h instanceof RotatingSlab && h.def.id === pad.targetId) {
-          h.triggerToggle();
-        } else if (h instanceof HotSpringGeyser && h.def.id === pad.targetId) {
-          h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
-        } else if (h instanceof VolcanicBlowhole && h.def.id === pad.targetId) {
-          h.externalCapUntil = now < h.externalCapUntil ? 0 : now + 60_000;
-        } else if (h instanceof PneumaticSoulTube && h.def.id === pad.targetId) {
-          h.flipDiverter(now, h.route === 'express' ? 'reject' : 'express');
+    if (pads && pads.length > 0 && g.alive && !this.won) {
+      for (let i = 0; i < pads.length; i++) {
+        const pad = pads[i];
+        const hw = (pad.width ?? 64) / 2;
+        const padY = pad.y ?? this.terrain.heightAt(pad.x);
+        const on = Math.abs(g.x - pad.x) <= hw + GARY.radius * 0.5 && Math.abs(g.feetY - padY) <= 28;
+        const wasOn = this.triggerPadPressed[i] ?? false;
+        this.triggerPadPressed[i] = on;
+        if (!on || wasOn) continue;
+        const targets = getTriggerPadTargets(pad);
+        if (targets.length === 0) continue;
+        const delayMs = pad.delayMs ?? 0;
+        for (const targetId of targets) {
+          if (delayMs <= 0) this.activateTriggerTarget(targetId, now);
+          else this.pendingTriggerFires.push({ fireAt: now + delayMs, targetId });
+        }
+      }
+    }
+    if (this.pendingTriggerFires.length > 0) {
+      for (let i = 0; i < this.pendingTriggerFires.length; ) {
+        const pending = this.pendingTriggerFires[i];
+        if (pending.fireAt <= now) {
+          this.pendingTriggerFires.splice(i, 1);
+          this.activateTriggerTarget(pending.targetId, now);
+        } else {
+          i++;
         }
       }
     }
@@ -1738,7 +1848,8 @@ export class Sim implements Ctx {
     this.pendingShrine = null;
     this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
     this.gary.setState('won', now);
-    this.gary.say(this.gary.line(LINES.win), 1e9, 'win');
+    if (this.level.audacity) this.gary.say(this.gary.line(LINES.win), 1e9, 'win');
+    else this.gary.say(this.gary.line(LINES.summitArrival), SUMMIT.autoJumpMs * 0.7, 'win');
     // Free, zero-risk victory sandbox: all powers stay available at zero Faith cost during the climax.
     this.powers.enabled = true;
     this.powers.energy = ENERGY.max;
@@ -1758,12 +1869,61 @@ export class Sim implements Ctx {
     return elapsed >= climaxMs;
   }
 
+  /** Presentation follows physical touches, independent of the running combo score. */
+  get summitPerformance(): Readonly<SummitPerformance> {
+    return this.summitAct;
+  }
+
+  get summitContactY(): number {
+    return this.summitGroundY - SUMMIT.boopHeightPx;
+  }
+
+  get summitPreparation(): number | null {
+    const act = this.summitAct;
+    if (this.wonAt === null || this.summitBooped || act.autoJumpAt !== null || act.airAt !== null ||
+        act.touchAt >= this.wonAt || !this.gary.grounded(this.now)) return null;
+    return Math.min(1, (this.now - this.wonAt) / Math.max(TICK_MS, SUMMIT.autoJumpMs));
+  }
+
+  private observeSummitFlight(now: number) {
+    const act = this.summitAct;
+    const g = this.gary;
+    const rising = g.body.velocity.y < -SUMMIT.presentationTakeoffSpeed;
+    const supported = g.lastGroundAt === now && !rising;
+    if (rising || !g.grounded(now)) {
+      act.airAt ??= now;
+    } else if (supported) {
+      if (act.airAt !== null) {
+        if (now - act.airAt >= SUMMIT.landingMinAirMs) {
+          act.landedAt = now;
+          act.landedFrom = act.airAt;
+          if (act.nearMissAt !== null && act.nearMissAt >= act.airAt && act.touchAt < act.airAt) {
+            g.say(g.line(LINES.summitNearMiss), 1500, 'win');
+          }
+        }
+        act.airAt = null;
+      }
+      // A nudge along the ground can interrupt a pose but can't label a later flight.
+      act.power = null;
+    }
+  }
+
   /** A god power physically touched Gary during the free post-win summit sandbox. */
   onSummitPowerTouch(combo: boolean, power?: PowerKind): void {
     if (!this.won) return;
     this.summitPowerTouches++;
     if (combo) this.summitUsedComboPower = true;
     if (power) this.summitLastPowerKind = power;
+    const act = this.summitAct;
+    act.touchAt = this.now;
+    // A boost during a moon-bounce or an active orbit extends that same trick.
+    if (power === 'gust' && act.airAt !== null &&
+        ((act.power === 'nimbus' && this.now < this.summitMoonUntil) ||
+         (act.power === 'tether' && this.powers.tethers.some((a) => a.targetBody === this.gary.body && a.phase === 'latched')))) return;
+    act.power = power === 'gust' || power === 'earth' || power === 'nimbus' || power === 'tether' ? power : null;
+    act.powerAt = this.now;
+    const vx = this.gary.body.velocity.x;
+    act.direction = Math.abs(vx) > 0.4 ? Math.sign(vx) : this.gary.facing;
   }
 
   /** Trigger a power-specific summit finale gag (moon-bounce hangtime, sun lasso spin, podium launch, or golden pinball). */
@@ -1773,12 +1933,12 @@ export class Sim implements Ctx {
     if (kind === 'moonBounce') {
       this.summitMoonUntil = this.now + 1500;
       this.summitSpinDir = g.facing >= 0 ? 1 : -1;
-      if (!this.summitBooped) g.say(g.line(LINES.sunMoonBounce), 1200, 'win');
+      if (!this.level.audacity && !this.summitBooped) g.say(g.line(LINES.sunMoonBounce), 1200, 'win');
     } else if (kind === 'sunLasso') {
       this.summitSpinDir = g.body.velocity.x >= 0 ? 1 : -1;
-      if (!this.summitBooped) g.say(g.line(LINES.sunLasso), 1200, 'win');
+      if (!this.level.audacity && !this.summitBooped) g.say(g.line(LINES.sunLasso), 1200, 'win');
     } else if (kind === 'podiumLaunch') {
-      if (!this.summitBooped) g.say(g.line(LINES.sunPodium), 1200, 'win');
+      if (!this.level.audacity && !this.summitBooped) g.say(g.line(LINES.sunPodium), 1200, 'win');
     }
     this.events.push({ type: 'summitGag', kind, x, y });
   }
@@ -1828,32 +1988,34 @@ export class Sim implements Ctx {
       });
     }
 
+    const act = this.summitAct;
     // Hands-off players still get an eager solo super-hop toward the sun after a beat.
     if (
       !this.summitBooped &&
-      !this.summitAutoJumped &&
+      act.autoJumpAt === null &&
       this.wonAt !== null &&
       now - this.wonAt >= SUMMIT.autoJumpMs &&
       g.grounded(now)
     ) {
-      this.summitAutoJumped = true;
+      act.autoJumpAt = now;
       Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * 0.4, y: -11.5 });
       this.events.push({ type: 'garyCue', kind: 'hop', x: g.x, y: g.y });
     }
 
-    const boopY = this.summitGroundY - SUMMIT.boopHeightPx;
+    const boopY = this.summitContactY;
 
-      // A solo hands-off hop peaks just shy of the sun on regular mountains; on Mt. Audacity's finale it reaches the beaming high-five!
-      if (
-        !this.level.audacity &&
-        this.summitAutoJumped &&
-        !this.summitBooped &&
-        this.summitPowerTouches === 0 &&
-        g.body.velocity.y < 0 &&
-        g.y <= boopY + 4
-      ) {
-        Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
-      }
+    // A solo hop peaks just shy on regular mountains. Audacity's reaches the Nervous Sun.
+    if (
+      !this.level.audacity &&
+      act.autoJumpAt !== null &&
+      !this.summitBooped &&
+      this.summitPowerTouches === 0 &&
+      g.body.velocity.y < 0 &&
+      g.y <= boopY + 4
+    ) {
+      act.nearMissAt ??= now;
+      Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
+    }
 
     // Re-arm sun juggle once Gary drops cleanly below the boop band.
     if (!this.summitReadyForReboop && g.y >= boopY + 26) {
@@ -1879,6 +2041,7 @@ export class Sim implements Ctx {
       this.summitBoopAt = now;
       this.summitLastBoopAt = now;
       this.summitBoopStyle = style;
+      act.boopPower = act.power;
       this.summitReadyForReboop = false;
       this.summitMoonUntil = 0;
       if (style === 'cosmicDunk' || style === 'superBoop') this.summitHaloEarned = true;
@@ -1893,15 +2056,16 @@ export class Sim implements Ctx {
       const pull = Math.max(-3.2, Math.min(3.2, (targetX - g.x) * 0.025));
       Matter.Body.setVelocity(g.body, { x: pull, y: style === 'superBoop' ? 2.1 : 2.6 });
 
-      const linePool =
-        style === 'superBoop'
-          ? LINES.sunSuperBoop
+      if (!this.level.audacity) {
+        const linePool = style === 'superBoop'
+          ? LINES.summitSuper
           : nextCount === 2
-            ? LINES.sunBoop2
-            : style === 'cosmicDunk'
-              ? LINES.sunCosmicDunk
-              : LINES.sunBoop;
-      g.say(g.line(linePool), 3200, 'win');
+            ? LINES.summitDunk
+            : LINES.summitContact[act.boopPower ?? 'highFive'];
+        g.say(g.line(linePool), 3200, 'win');
+      } else if (nextCount === 1) {
+        g.say(g.line(LINES.sunBoop), 3200, 'win');
+      }
       this.events.push({
         type: 'sunBoop',
         style,
@@ -1935,6 +2099,8 @@ export class Sim implements Ctx {
 
       if (!this.summitSunBonked && p.x >= minBonkX && p.y <= boopY && p.y >= minBonkY) {
         this.summitSunBonked = true;
+        act.bonkAt = now;
+        act.bonkX = p.x;
         this.goldenPinballIds.add(h.id);
         Matter.Body.setVelocity(body, {
           x: (p.x > this.level.summitX ? -1 : 1) * 3.4,
@@ -1942,8 +2108,9 @@ export class Sim implements Ctx {
         });
         Matter.Body.setAngularVelocity(body, 0.32);
         this.events.push({ type: 'sunBoop', style: 'sunBonk', x: p.x, y: p.y, count: 0, power: 'boulder' });
-        if (!this.summitBooped && this.wonAt !== null) {
-          g.say(g.line(LINES.sunBonk), 1800, 'win');
+        if (!this.level.audacity && !this.summitBooped && act.autoJumpAt === null &&
+            act.airAt === null && this.wonAt !== null && act.touchAt < this.wonAt) {
+          g.say(g.line(LINES.summitRock), 1000, 'win');
         }
       }
     }

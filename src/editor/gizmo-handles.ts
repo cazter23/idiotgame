@@ -104,9 +104,36 @@ export function computeHandles(
               ? CUSTOM_ITEM_BOUNDS.patrolHalfWidth.dustDevilDefault
               : CUSTOM_ITEM_BOUNDS.patrolHalfWidth.monitorDefault;
       const hw = item.patrolHalfWidth ?? fallback;
-      const yOff = item.kind === 'hallMonitor' ? (item.yOffset ?? CUSTOM_ITEM_BOUNDS.hallMonitorYOffset.default) : 0;
+      const yOff =
+        item.kind === 'hallMonitor'
+          ? (item.yOffset ?? CUSTOM_ITEM_BOUNDS.hallMonitorYOffset.default)
+          : item.kind === 'bear' || item.kind === 'goat'
+            ? (item.yOffset ?? 0)
+            : 0;
       push('patrol-left', item.x - hw, sampleSurfaceY(surface, item.x - hw) + yOff, 'ew-resize', 'square', '');
       push('patrol-right', item.x + hw, sampleSurfaceY(surface, item.x + hw) + yOff, 'ew-resize', 'square', '');
+      if (item.kind === 'bear' || item.kind === 'goat') {
+        push('yOffset', item.x, gy + yOff - 38, 'ns-resize', 'diamond', 'Y');
+      }
+      break;
+    }
+
+    case 'chomper':
+    case 'geyser': {
+      const yOff = item.yOffset ?? 0;
+      push('yOffset', item.x, gy + yOff - 34, 'ns-resize', 'diamond', 'Y');
+      break;
+    }
+
+    case 'checkpoint': {
+      const yOff = item.yOffset ?? 0;
+      push('yOffset', item.x, gy + yOff - 54, 'ns-resize', 'diamond', 'Y');
+      break;
+    }
+
+    case 'prop': {
+      const yOff = item.yOffset ?? 0;
+      push('yOffset', item.x, gy + yOff - 32, 'ns-resize', 'diamond', 'Y');
       break;
     }
 
@@ -190,7 +217,9 @@ export function computeHandles(
 
     case 'mushroom': {
       const rad = item.radius ?? MUSHROOM.radius;
-      push('radius', item.x + rad, gy - 14, 'ew-resize', 'square', 'R');
+      const yOff = item.yOffset ?? 0;
+      push('radius', item.x + rad, gy + yOff - 14, 'ew-resize', 'square', 'R');
+      push('yOffset', item.x, gy + yOff - 46, 'ns-resize', 'diamond', 'Y');
       break;
     }
 
@@ -204,10 +233,30 @@ export function computeHandles(
       break;
     }
 
+    case 'quipTrigger': {
+      const yOff = item.yOffset ?? 0;
+      push('yOffset', item.x, gy + yOff - 34, 'ns-resize', 'diamond', 'Y');
+      break;
+    }
+
+    case 'gravityZone': {
+      const hw = Math.max(0, item.width) * 0.5;
+      const height = item.height ?? CUSTOM_ITEM_BOUNDS.gravityZoneHeight.default;
+      const yBottom = gy + (item.yOffset ?? 0);
+      const yTop = yBottom - height;
+      push('width-left', item.x - hw, yTop, 'ew-resize', 'square', '');
+      push('width-right', item.x + hw, yTop, 'ew-resize', 'square', '');
+      push('height', item.x, yTop, 'ns-resize', 'diamond', 'H');
+      push('yOffset', item.x, yBottom, 'ns-resize', 'diamond', 'Y');
+      break;
+    }
+
     case 'triggerPad': {
       const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.triggerPadWidth.default) * 0.5;
-      push('width-left', item.x - hw, gy - 4, 'ew-resize', 'square', '');
-      push('width-right', item.x + hw, gy - 4, 'ew-resize', 'square', '');
+      const yOff = item.yOffset ?? 0;
+      push('width-left', item.x - hw, gy + yOff - 4, 'ew-resize', 'square', '');
+      push('width-right', item.x + hw, gy + yOff - 4, 'ew-resize', 'square', '');
+      push('yOffset', item.x, gy + yOff - 28, 'ns-resize', 'diamond', 'Y');
       break;
     }
 
@@ -327,6 +376,8 @@ export function mutateHandle(
         minW = B.rubberStampWidth.min; maxW = B.rubberStampWidth.max; step = 8;
       } else if (item.kind === 'triggerPad') {
         minW = B.triggerPadWidth.min; maxW = B.triggerPadWidth.max; step = 4;
+      } else if (item.kind === 'gravityZone') {
+        minW = B.gravityZoneWidth.min; maxW = B.gravityZoneWidth.max; step = 20;
       } else {
         return;
       }
@@ -367,13 +418,32 @@ export function mutateHandle(
         item.height = clamp(snap(rawH, 20), B.sunFlareHeight.min, B.sunFlareHeight.max);
       } else if (item.kind === 'rubberStamp') {
         item.hoverHeight = clamp(snap(rawH, 10), B.rubberStampHoverHeight.min, B.rubberStampHoverHeight.max);
+      } else if (item.kind === 'gravityZone') {
+        const bottomY = gy + (item.yOffset ?? 0);
+        item.height = clamp(snap(bottomY - world.y, 10), B.gravityZoneHeight.min, B.gravityZoneHeight.max);
       }
       break;
     }
 
     case 'yOffset': {
       const raw = snap(world.y - gy, 5);
-      if (item.kind === 'platform' || item.kind === 'movingPlatform') {
+      if (
+        item.kind === 'bear' ||
+        item.kind === 'goat' ||
+        item.kind === 'chomper' ||
+        item.kind === 'geyser' ||
+        item.kind === 'mushroom' ||
+        item.kind === 'prop' ||
+        item.kind === 'checkpoint' ||
+        item.kind === 'triggerPad' ||
+        item.kind === 'quipTrigger'
+      ) {
+        const clamped = clamp(raw, B.groundItemYOffset.min, B.groundItemYOffset.max);
+        if (clamped === 0) delete item.yOffset;
+        else item.yOffset = clamped;
+      } else if (item.kind === 'gravityZone') {
+        item.yOffset = clamp(raw, B.gravityZoneYOffset.min, B.gravityZoneYOffset.max);
+      } else if (item.kind === 'platform' || item.kind === 'movingPlatform') {
         item.yOffset = clamp(raw, B.platformYOffset.min, -20);
       } else if (item.kind === 'rotatingSlab') {
         item.yOffset = clamp(raw, B.rotatingSlabYOffset.min, -30);

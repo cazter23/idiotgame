@@ -1,7 +1,7 @@
 // Curated starter templates for the Heaven HR Field Architect (Level Creator).
 // Every template is pure data, validates cleanly with zero issues, and compiles into a playable LevelDef.
 
-import { CUSTOM_LEVEL_VERSION, type CustomLevelDoc } from './custom-level';
+import { CUSTOM_LEVEL_V2, CUSTOM_LEVEL_VERSION, type CustomLevelDoc } from './custom-level';
 import type { LevelVisualTheme } from './level';
 
 export interface CustomTemplate {
@@ -193,6 +193,198 @@ function buildVolcanoGauntlet(): CustomLevelDoc {
   };
 }
 
+function buildNeonVoidContraption(): CustomLevelDoc {
+  return {
+    version: CUSTOM_LEVEL_V2,
+    id: 'custom-neon-void-contraption',
+    name: 'Neon Void Contraption',
+    author: 'Heaven HR',
+    theme: 'celestial',
+    look: {
+      colors: {
+        skyTop: '#140c36',
+        skyHorizon: '#b83280',
+        sun: '#22d3ee',
+        grass: '#2d1e5c',
+        rock: '#181838',
+        foliage: '#ff4d94',
+      },
+      terrainStyle: 'grid',
+      backdrop: 'city',
+      skyFx: 'stars',
+      weather: 'rain',
+      foliageStyle: 'crystal',
+      foliageDensity: 0.7,
+      fogDensity: 0.75,
+      camp: 'none',
+      summitCrown: 'none',
+      summitSpectacle: 'aurora',
+      fixedTimeOfDay: 0.55,
+      music: 'audacity',
+    },
+    story: {
+      brief: 'Survive the glowing contraption of linked pads, tubes, and solar beams.',
+      epilogue: 'Gary called the neon void "a very shiny arcade."',
+      garyQuote: 'whoa neon lights!!',
+    },
+    loadout: ['gust', 'earth', 'boulder'],
+    summitX: 5400,
+    seed: 50505,
+    surface: [
+      { x: 0, y: 3100 },
+      { x: 540, y: 3050 },
+      { x: 1140, y: 2960 },
+      { x: 1780, y: 2840 },
+      { x: 2440, y: 2710 },
+      { x: 3100, y: 2600 },
+      { x: 3760, y: 2490 },
+      { x: 4380, y: 2380 },
+      { x: 4900, y: 2300 },
+      { x: 5400, y: 2240 },
+    ],
+    items: [
+      { id: 'neon-sign', kind: 'sign', x: 260, text: 'NEON VOID', subtitle: 'STEP ON THE PADS' },
+      { id: 'neon-pad-lift', kind: 'triggerPad', x: 640, width: 72, targetId: 'neon-lift' },
+      {
+        id: 'neon-lift',
+        kind: 'movingPlatform',
+        x: 1320,
+        yOffset: -110,
+        dx: 260,
+        dy: -70,
+        width: 150,
+        periodMs: 4200,
+        trigger: 'weight',
+        style: 'cloudLift',
+      },
+      { id: 'neon-slab', kind: 'rotatingSlab', x: 2020, yOffset: -85, length: 220, mode: 'seesaw', periodMs: 4400, dir: 1 },
+      { id: 'neon-pad-tube', kind: 'triggerPad', x: 2460, width: 72, targetId: 'neon-tube' },
+      {
+        id: 'neon-tube',
+        kind: 'soulTube',
+        x: 2920,
+        rejectOffsetX: -240,
+        rejectOffsetY: -110,
+        expressOffsetX: 300,
+        expressOffsetY: -180,
+      },
+      {
+        id: 'neon-dome',
+        kind: 'starlightDome',
+        x: 3720,
+        yOffset: -150,
+        radius: 150,
+        gravityScale: 0.2,
+        driftVx: 0.03,
+        driftVy: -0.02,
+      },
+      {
+        id: 'neon-flare',
+        kind: 'sunFlare',
+        x: 4440,
+        height: 480,
+        halfWidth: 32,
+        periodMs: 5200,
+        telegraphMs: 1600,
+        activeMs: 1200,
+        phaseOffsetMs: 300,
+      },
+    ],
+  };
+}
+
+function buildCosmicLowgObservatory(): CustomLevelDoc {
+  return {
+    version: CUSTOM_LEVEL_V2,
+    id: 'custom-cosmic-lowg-observatory',
+    name: 'Cosmic Low-G Lab',
+    author: 'Heaven HR',
+    theme: 'celestial',
+    look: {
+      colors: {
+        skyTop: '#0f0826',
+        skyHorizon: '#5b21b6',
+        sun: '#a5f3fc',
+        grass: '#4c1d95',
+        rock: '#2e1065',
+        foliage: '#38bdf8',
+      },
+      terrainStyle: 'crystal',
+      backdrop: 'monoliths',
+      skyFx: 'nebula',
+      foliageStyle: 'crystal',
+      foliageDensity: 0.85,
+      fogDensity: 0.65,
+      camp: 'none',
+      summitCrown: 'celestial',
+      summitSpectacle: 'aurora',
+      fixedTimeOfDay: 0.65,
+      music: 'audacity',
+    },
+    rules: { gravityScale: 0.55 },
+    story: {
+      brief: 'Test the low-gravity observatory dome, swinging suns, and crystal jumps.',
+      epilogue: 'Gravity barely noticed. Gary floated through anyway.',
+      garyQuote: 'i have moon legs!!',
+    },
+    loadout: ['gust', 'nimbus', 'tether'],
+    summitX: 5000,
+    seed: 60606,
+    surface: [
+      { x: 0, y: 3200 },
+      { x: 520, y: 3160 },
+      { x: 1100, y: 3080 },
+      { x: 1720, y: 2980 },
+      { x: 2360, y: 2870 },
+      { x: 3000, y: 2760 },
+      { x: 3620, y: 2650 },
+      { x: 4200, y: 2550 },
+      { x: 4650, y: 2480 },
+      { x: 5000, y: 2420 },
+    ],
+    items: [
+      { id: 'cosmic-sign', kind: 'sign', x: 260, text: 'COSMIC LAB', subtitle: 'LOW-G JUMP TEST' },
+      { id: 'cosmic-mushroom', kind: 'mushroom', x: 720, radius: 38, bounceVy: 15 },
+      { id: 'cosmic-platform-1', kind: 'platform', x: 1080, width: 240, yOffset: -150, solid: false, style: 'celestial' },
+      {
+        id: 'cosmic-dome',
+        kind: 'starlightDome',
+        x: 1540,
+        yOffset: -150,
+        radius: 140,
+        gravityScale: 0.25,
+        driftVx: 0.03,
+        driftVy: -0.02,
+      },
+      { id: 'cosmic-platform-2', kind: 'platform', x: 1900, width: 240, yOffset: -180, solid: false, style: 'celestial' },
+      {
+        id: 'cosmic-pendulum',
+        kind: 'sunPendulum',
+        x: 2500,
+        yOffset: -280,
+        armLength: 190,
+        bobRadius: 32,
+        maxAngle: 0.78,
+        periodMs: 3600,
+        phaseOffsetMs: 400,
+      },
+      { id: 'cosmic-platform-3', kind: 'platform', x: 2940, width: 250, yOffset: -190, solid: false, style: 'celestial' },
+      {
+        id: 'cosmic-prism',
+        kind: 'solarPrism',
+        x: 3360,
+        yOffset: -220,
+        minAngle: 0.9,
+        maxAngle: 2.24,
+        range: 460,
+        periodMs: 4200,
+        phaseOffsetMs: 200,
+      },
+      { id: 'cosmic-platform-4', kind: 'platform', x: 3860, width: 260, yOffset: -170, solid: false, style: 'celestial' },
+    ],
+  };
+}
+
 export const CUSTOM_TEMPLATES: readonly CustomTemplate[] = [
   {
     id: 'blank-foothills',
@@ -221,5 +413,19 @@ export const CUSTOM_TEMPLATES: readonly CustomTemplate[] = [
     subtitle: 'Volcanic obstacle course packed with lava pits, chompers, mortar vents, mushrooms, updrafts, and a rotating slab.',
     theme: 'volcanic-jungle',
     build: buildVolcanoGauntlet,
+  },
+  {
+    id: 'neon-void-contraption',
+    name: 'Neon Void Contraption',
+    subtitle: 'Non-campaign neon machine with linked trigger pads, a moving lift, a soul tube, a spinning slab, zero-G dome, and sun flare.',
+    theme: 'celestial',
+    build: buildNeonVoidContraption,
+  },
+  {
+    id: 'cosmic-lowg-observatory',
+    name: 'Cosmic Low-G Lab',
+    subtitle: 'Low-gravity cosmic playground with crystal platforms, a starlight dome, sun pendulum, solar prism, and bouncy mushroom.',
+    theme: 'celestial',
+    build: buildCosmicLowgObservatory,
   },
 ];

@@ -538,13 +538,13 @@ test('CareerStore buys, equips, grants stars, persists, and resets cleanly', () 
 });
 
 test('Earth, Boulder, and Nimbus skin catalogs each have 1 free classic plus priced entries', () => {
-  assert.equal(EARTH_SKINS.length, 5);
+  assert.equal(EARTH_SKINS.length, 6);
   assert.equal(BOULDER_SKINS.length, 6);
-  assert.equal(NIMBUS_SKINS.length, 5);
+  assert.equal(NIMBUS_SKINS.length, 6);
   for (const [catalog, expectedPriced] of [
-    [EARTH_SKINS, 4],
+    [EARTH_SKINS, 5],
     [BOULDER_SKINS, 5],
-    [NIMBUS_SKINS, 4],
+    [NIMBUS_SKINS, 5],
   ] as const) {
     assert.equal(catalog[0].id, 'classic');
     assert.equal(catalog[0].price, 0);
@@ -565,6 +565,7 @@ test('Earth, Boulder, and Nimbus skin catalogs each have 1 free classic plus pri
       ['pancakes', 'Stack of Pancakes', 100],
       ['totem', 'Mountain Totem', 115],
       ['crystal', 'Crystal Geode Spire', 135],
+      ['obelisk', 'Sun Obelisk', 125],
     ],
   );
   assert.deepEqual(
@@ -586,6 +587,7 @@ test('Earth, Boulder, and Nimbus skin catalogs each have 1 free classic plus pri
       ['donut', 'Frosted Sprinkle Donut', 95],
       ['jello', 'Wobbly Jello Mold', 115],
       ['ufo', 'Retro UFO Saucer', 135],
+      ['cushion', 'Royal Velvet Cushion', 125],
     ],
   );
 });

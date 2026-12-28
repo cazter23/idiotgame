@@ -31,7 +31,7 @@ import {
 } from '../src/editor/selection';
 import { PrefabStore } from '../src/editor/storage';
 import { getCatalogEntry } from '../src/editor/catalog';
-import { cloneCustomLevel, createBlankCustomLevel, normalizeCustomLevel, validateCustomLevel } from '../src/sim/custom-level';
+import { CUSTOM_LIMITS, cloneCustomLevel, createBlankCustomLevel, normalizeCustomLevel, validateCustomLevel } from '../src/sim/custom-level';
 import { decodeCustomLevel, encodeCustomLevel } from '../src/sim/custom-codec';
 
 class MemoryStorage implements Storage {
@@ -318,7 +318,7 @@ test('PrefabStore persists local prefabs, supports rename/remove and enforces er
     const tooMany = store.save({
       ...base,
       id: 'too-many',
-      items: Array.from({ length: 76 }, (_, i) => makeItem('prop', `p${i}`, 1000 + i * 10)),
+      items: Array.from({ length: 141 }, (_, i) => makeItem('prop', `p${i}`, 1000 + i * 10)),
     });
     assert.equal(tooMany.ok, false);
   });
@@ -348,7 +348,11 @@ test('review regressions: vertical align preserves X, pit self-check, duplicate 
 
 test('applyPrefabTerrain preserves start and summit anchor nodes at maxNodes', () => {
   const doc = flatDoc();
-  doc.surface = Array.from({ length: 80 }, (_, i) => ({ x: Math.round((i / 79) * doc.summitX), y: 2800 }));
+  const maxNodes = CUSTOM_LIMITS.maxNodes;
+  doc.surface = Array.from({ length: maxNodes }, (_, i) => ({
+    x: Math.round((i / (maxNodes - 1)) * doc.summitX),
+    y: 2800,
+  }));
   const prefab = {
     id: 'prefab-anchors',
     name: 'Anchors',
@@ -356,7 +360,7 @@ test('applyPrefabTerrain preserves start and summit anchor nodes at maxNodes', (
     terrain: { nodes: [{ dx: -150, dy: 0 }, { dx: 0, dy: -80 }, { dx: 150, dy: 0 }] },
   };
   applyPrefabTerrain(doc, prefab, 3000);
-  assert.equal(doc.surface.length, 80);
+  assert.equal(doc.surface.length, maxNodes);
   assert.equal(doc.surface[0].x, 0);
   assert.equal(doc.surface[doc.surface.length - 1].x, doc.summitX);
 });

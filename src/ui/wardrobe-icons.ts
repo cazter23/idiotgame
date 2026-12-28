@@ -280,6 +280,17 @@ export function renderEarthSkinIcon(id: EarthSkinId, swatch: CosmeticSwatch): st
         `<path d="M11.6 16.2 7.5 11.4l3.2 10.4M32.4 16.2l4.1-4.8-3.2 10.4" fill="${accent}"/>` +
         star(22, 9.2, 3.6, 1.6, accent),
       );
+    case 'obelisk':
+      return wrap(
+        `<rect x="11.2" y="32.4" width="21.6" height="4.4" rx="1.2" fill="${primary}"/>` +
+        `<rect x="13.2" y="30.2" width="17.6" height="3.4" rx="1" fill="${primary}"/>` +
+        `<path d="M14.6 33 17.7 14.6h8.6L29.4 33Z" fill="${primary}"/>` +
+        `<path d="M17.1 20.4h9.8l.5 3.5h-10.8Z" fill="${secondary}"/>` +
+        `<path d="M16.1 27.9h11.8l.5 3.5h-12.8Z" fill="${secondary}"/>` +
+        `<path d="M19.1 21.3v1.8M21.4 21.1v2.2M23.7 21.3v1.8M18.4 28.8v1.7M20.8 28.7v2M23.2 28.8v1.7M25.4 28.9v1.5" stroke="${accent}" stroke-width="1.6"/>` +
+        `<path d="M22 4.2 28.2 11.9 22 13.5 15.8 11.9Z" fill="${accent}"/>` +
+        `<path d="M22 4.2v9.3M15.8 11.9l6.2 1.6 6.2-1.6" fill="none" stroke-width="1.8"/>`,
+      );
   }
 }
 
@@ -384,6 +395,25 @@ export function renderNimbusSkinIcon(id: NimbusSkinId, swatch: CosmeticSwatch): 
         `<path d="M15.8 18.5c1-5.2 11.4-5.2 12.4 0Z" fill="${secondary}" fill-opacity=".7"/>` +
         `<circle cx="12.5" cy="21.4" r="1.5" fill="${accent}"/><circle cx="22" cy="23" r="1.5" fill="${accent}"/><circle cx="31.5" cy="21.4" r="1.5" fill="${accent}"/>` +
         `<path d="M16 25.5 11.5 38h21L28 25.5" fill="${secondary}" fill-opacity=".34" stroke-width="2"/>`,
+      );
+    case 'cushion':
+      return wrap(
+        `<rect x="11" y="11.5" width="22" height="21" rx="8" fill="${primary}"/>` +
+        `<rect x="12.8" y="13.3" width="18.4" height="17.4" rx="6.2" fill="none" stroke="${secondary}" stroke-width="2.2"/>` +
+        `<circle cx="22" cy="22" r="4" fill="${accent}" fill-opacity=".55" stroke="none"/>` +
+        `<circle cx="22" cy="22" r="2.2" fill="#c9952e" stroke-width="1.5"/>` +
+        `<circle cx="9.4" cy="13.4" r="1.6" fill="${secondary}"/>` +
+        `<path d="M9.4 15v2.2" fill="none" stroke="${secondary}" stroke-width="1.6"/>` +
+        `<path d="M7.9 17.2h3l-.7 4.2h-1.6Z" fill="${secondary}"/>` +
+        `<circle cx="34.6" cy="13.4" r="1.6" fill="${secondary}"/>` +
+        `<path d="M34.6 15v2.2" fill="none" stroke="${secondary}" stroke-width="1.6"/>` +
+        `<path d="M33.1 17.2h3l-.7 4.2h-1.6Z" fill="${secondary}"/>` +
+        `<circle cx="9.4" cy="30.6" r="1.6" fill="${secondary}"/>` +
+        `<path d="M9.4 32.2v2.2" fill="none" stroke="${secondary}" stroke-width="1.6"/>` +
+        `<path d="M7.9 34.4h3l-.7 4.2h-1.6Z" fill="${secondary}"/>` +
+        `<circle cx="34.6" cy="30.6" r="1.6" fill="${secondary}"/>` +
+        `<path d="M34.6 32.2v2.2" fill="none" stroke="${secondary}" stroke-width="1.6"/>` +
+        `<path d="M33.1 34.4h3l-.7 4.2h-1.6Z" fill="${secondary}"/>`,
       );
   }
 }

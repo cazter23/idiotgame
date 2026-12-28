@@ -25,14 +25,14 @@ export const ITEM_EDITOR_CAPABILITIES: Record<CustomItemKind, ItemEditorCapabili
   chasm: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
   lavaPit: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
   quicksand: { cutout: true, nonHazard: false, groundAnchored: false, yAdjustable: false },
-  bear: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  goat: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
+  bear: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
+  goat: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
   beehive: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
-  chomper: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
+  chomper: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
   boulderZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
   snowballZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
   fallingTree: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
-  geyser: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
+  geyser: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: true },
   blowhole: { cutout: false, nonHazard: false, groundAnchored: true, yAdjustable: false },
   lavaVent: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
   crumbleBridge: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
@@ -40,7 +40,7 @@ export const ITEM_EDITOR_CAPABILITIES: Record<CustomItemKind, ItemEditorCapabili
   movingPlatform: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
   rotatingSlab: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
   updraft: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  mushroom: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: false },
+  mushroom: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
   storm: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
   iceZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
   windZone: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: false },
@@ -59,9 +59,11 @@ export const ITEM_EDITOR_CAPABILITIES: Record<CustomItemKind, ItemEditorCapabili
   hallMonitor: { cutout: false, nonHazard: false, groundAnchored: false, yAdjustable: true },
   powderZone: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
   screeZone: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: false },
-  prop: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: false },
-  checkpoint: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: false },
-  triggerPad: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: false },
+  prop: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
+  checkpoint: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
+  triggerPad: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
+  quipTrigger: { cutout: false, nonHazard: true, groundAnchored: true, yAdjustable: true },
+  gravityZone: { cutout: false, nonHazard: true, groundAnchored: false, yAdjustable: true },
 };
 
 const ALL_ITEM_KINDS = Object.keys(ITEM_EDITOR_CAPABILITIES) as CustomItemKind[];
@@ -89,6 +91,7 @@ export function getLavaVentTriggerBounds(item: Extract<CustomItem, { kind: 'lava
 
 export function getEditorItemAnchor(item: CustomItem, surface: readonly Pt[]): Pt {
   const gy = sampleSurfaceY(surface, item.x);
+  const groundYOffset = (item as { yOffset?: number }).yOffset ?? 0;
   switch (item.kind) {
     case 'platform':
     case 'movingPlatform':
@@ -122,14 +125,21 @@ export function getEditorItemAnchor(item: CustomItem, surface: readonly Pt[]): P
       return { x: item.x, y: gy - 50 };
     case 'sign':
     case 'split':
-    case 'checkpoint':
       return { x: item.x, y: gy - 54 };
+    case 'checkpoint':
+      return { x: item.x, y: gy + groundYOffset - 54 };
     case 'triggerPad':
-      return { x: item.x, y: gy - 14 };
+      return { x: item.x, y: gy + groundYOffset - 14 };
+    case 'quipTrigger':
+      return { x: item.x, y: gy + groundYOffset - 26 };
+    case 'gravityZone': {
+      const h = item.height ?? CUSTOM_ITEM_BOUNDS.gravityZoneHeight.default;
+      return { x: item.x, y: gy + groundYOffset - h * 0.5 };
+    }
     case 'prop':
-      return { x: item.x, y: gy - 32 };
+      return { x: item.x, y: gy + groundYOffset - 32 };
     default:
-      return { x: item.x, y: gy - 26 };
+      return { x: item.x, y: gy + groundYOffset - 26 };
   }
 }
 
@@ -226,6 +236,12 @@ export function getEditorItemSpan(item: CustomItem): { x1: number; x2: number } 
       const hw = (item.width ?? CUSTOM_ITEM_BOUNDS.triggerPadWidth.default) * 0.5;
       return { x1: item.x - hw, x2: item.x + hw };
     }
+    case 'gravityZone': {
+      const hw = Math.max(0, item.width) * 0.5;
+      return { x1: item.x - hw, x2: item.x + hw };
+    }
+    case 'quipTrigger':
+      return { x1: item.x - 32, x2: item.x + 32 };
     default:
       return { x1: item.x, x2: item.x };
   }
@@ -260,10 +276,13 @@ export function getGhostWarning(item: CustomItem, doc: CustomLevelDoc): string |
       if (span.x1 < os.x2 + 40 && span.x2 > os.x1 - 40) return 'OVERLAPS PIT';
     }
   } else if (GROUND_ANCHORED_SET.has(item.kind)) {
-    for (const other of doc.items) {
-      if (!CUTOUT_SET.has(other.kind)) continue;
-      const os = getEditorItemSpan(other);
-      if (item.x > os.x1 - 12 && item.x < os.x2 + 12) return 'INSIDE PIT';
+    const yOff = (item as { yOffset?: number }).yOffset ?? 0;
+    if (yOff > -20) {
+      for (const other of doc.items) {
+        if (!CUTOUT_SET.has(other.kind)) continue;
+        const os = getEditorItemSpan(other);
+        if (item.x > os.x1 - 12 && item.x < os.x2 + 12) return 'INSIDE PIT';
+      }
     }
   }
   return null;

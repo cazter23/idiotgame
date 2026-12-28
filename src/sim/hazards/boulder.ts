@@ -408,11 +408,35 @@ export class BoulderZone implements Spawner {
   private nextAt = 0;
   private wasInside = false;
   private spawned = 0;
+  private lastTriggerSpawnAt = -1e9;
 
   constructor(
     private ctx: Ctx,
     readonly def: BoulderZoneDef,
   ) {}
+
+  /** Immediately launch a rolling boulder on external triggerPad activation (with anti-spam cooldown). */
+  triggerSpawn(now: number) {
+    if (now - this.lastTriggerSpawnAt < 400) return;
+    this.lastTriggerSpawnAt = now;
+    this.spawnBoulder(now);
+  }
+
+  private spawnBoulder(now: number) {
+    const midX = (this.def.fromX + this.def.toX) * 0.5;
+    const spawnOnLeft = this.def.spawn.x < midX;
+    const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
+    const spawnX = this.def.spawn.x + (this.ctx.random() - 0.5) * 40;
+    const spawnY = this.def.spawn.y - r;
+    const launchDir: 1 | -1 = spawnOnLeft ? 1 : -1;
+    const b = new RollingBoulder(this.ctx, spawnX, spawnY, r, false, BOULDERS.density, this.def.lureText, launchDir);
+    const launchSpeed = this.def.rollSpeed ?? BOULDERS.rollSpeed;
+    Matter.Body.setVelocity(b.body, { x: launchDir * launchSpeed, y: 0 });
+    this.ctx.addHazard(b);
+    this.ctx.emit({ type: 'boulderSpawn', x: spawnX, y: spawnY, r });
+    this.spawned++;
+    this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
+  }
 
   update(now: number) {
     const g = this.ctx.gary;
@@ -429,17 +453,7 @@ export class BoulderZone implements Spawner {
     }
     this.wasInside = inside;
     if (!inside || now < this.nextAt || this.spawned >= cap) return;
-    const r = BOULDERS.minRadius + Math.floor(this.ctx.random() * (Math.max(BOULDERS.minRadius, BOULDERS.maxRadius) - BOULDERS.minRadius + 1));
-    const spawnX = this.def.spawn.x + (this.ctx.random() - 0.5) * 40;
-    const spawnY = this.def.spawn.y - r;
-    const launchDir: 1 | -1 = spawnOnLeft ? 1 : -1;
-    const b = new RollingBoulder(this.ctx, spawnX, spawnY, r, false, BOULDERS.density, this.def.lureText, launchDir);
-    const launchSpeed = this.def.rollSpeed ?? BOULDERS.rollSpeed;
-    Matter.Body.setVelocity(b.body, { x: launchDir * launchSpeed, y: 0 });
-    this.ctx.addHazard(b);
-    this.ctx.emit({ type: 'boulderSpawn', x: spawnX, y: spawnY, r });
-    this.spawned++;
-    this.nextAt = now + this.def.minGapMs + this.ctx.random() * (this.def.maxGapMs - this.def.minGapMs);
+    this.spawnBoulder(now);
   }
 
   /** Exhaust remaining spawns for the current pass (e.g. when a quarry boulder stack is shattered early). */
@@ -450,6 +464,7 @@ export class BoulderZone implements Spawner {
   reset() {
     this.wasInside = false;
     this.spawned = 0;
+    this.lastTriggerSpawnAt = -1e9;
   }
 }
 

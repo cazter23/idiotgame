@@ -1,12 +1,15 @@
 import './editor-shell.css';
+import './editor-inspector.css';
+import './editor-palette.css';
 import type { CommunityCourseDetail } from '../community/types';
 import {
   CUSTOM_LIMITS,
   type CustomItemKind,
   type CustomLevelDoc,
+  type CustomPropKind,
   type ValidationIssue,
 } from '../sim/custom-level';
-import { getCatalogEntry } from './catalog';
+import { getCatalogEntry, getPropKindOption } from './catalog';
 import { uiIcon, type EditorIconName } from './editor-icons';
 import { EditorInspector, formatClearTime } from './inspector';
 import { objectArtSvg } from './object-art';
@@ -59,7 +62,7 @@ export type {
 
 export interface EditorUiCallbacks {
   onToolChange: (tool: EditorTool) => void;
-  onPlaceKindChange: (kind: CustomItemKind) => void;
+  onPlaceKindChange: (kind: CustomItemKind, propKind?: CustomPropKind) => void;
   onMutate: (mutator: (doc: CustomLevelDoc) => void, commitHistory: boolean) => void;
   onUndo: () => void;
   onRedo: () => void;
@@ -86,7 +89,7 @@ export interface EditorUiCallbacks {
   onContinueEditing: () => void;
   onStartOrientation: () => void;
   onClearSelection: () => void;
-  onDropPlace: (kind: CustomItemKind, clientX: number, clientY: number) => void;
+  onDropPlace: (kind: CustomItemKind, clientX: number, clientY: number, propKind?: CustomPropKind) => void;
   onCue?: (cue: 'paper' | 'start' | 'stamp' | 'chime') => void;
   onPrefabPlace?: (id: string) => void;
   onSavePrefab?: (name: string, includeTerrain: boolean) => void;
@@ -104,6 +107,8 @@ export interface EditorUiCallbacks {
   onCopySelection?: () => void;
   onCutSelection?: () => void;
   onToggleItemLock?: (id: string, locked: boolean) => void;
+  onToggleLinkPick?: (padId: string) => void;
+  getLinkingPadId?: () => string | null;
   onPublishCourse?: (opts: {
     title: string;
     author: string;
@@ -118,6 +123,7 @@ export interface EditorUiState {
   mode: EditorMode;
   tool: EditorTool;
   placeKind: CustomItemKind;
+  placePropKind?: CustomPropKind;
   selection: EditorSelection;
   issues: readonly ValidationIssue[];
   canUndo: boolean;
@@ -438,7 +444,7 @@ export class EditorUi {
     );
     const testHereBtn = this.makeTopBtn(
       'Test Here',
-      'Playtest from current camera position (Ctrl+Enter)',
+      'Playtest from current camera position (Ctrl+Shift+Enter)',
       () => this.cb.onPlaytest(true),
       { icon: 'playHere' },
     );
@@ -537,6 +543,8 @@ export class EditorUi {
       onToggleItemLock: (id, locked) => this.cb.onToggleItemLock?.(id, locked),
       onAlignSelection: (mode) => this.cb.onAlignSelection?.(mode),
       onDistributeSelection: (axis) => this.cb.onDistributeSelection?.(axis),
+      onToggleLinkPick: (padId) => this.cb.onToggleLinkPick?.(padId),
+      getLinkingPadId: () => this.cb.getLinkingPadId?.() ?? null,
     });
 
     this.inspectorShell.append(this.inspectorToggleBtn, inspBody);
@@ -612,9 +620,9 @@ export class EditorUi {
       isDrawerOpen: () => this.paletteDrawerOpen,
       setDrawerOpen: (open) => this.setPaletteDrawerOpen(open),
       isEditVisible: () => !this.welcomeVisible && this.lastState?.mode === 'edit',
-      onPlaceKindChange: (kind) => this.cb.onPlaceKindChange(kind),
+      onPlaceKindChange: (kind, propKind) => this.cb.onPlaceKindChange(kind, propKind),
       onToolChange: (tool) => this.cb.onToolChange(tool),
-      onDropPlace: (kind, cx, cy) => this.cb.onDropPlace(kind, cx, cy),
+      onDropPlace: (kind, cx, cy, propKind) => this.cb.onDropPlace(kind, cx, cy, propKind),
       onPrefabPlace: (id) => this.cb.onPrefabPlace?.(id),
       onDeletePrefab: (id) => this.cb.onDeletePrefab?.(id),
       onOpenSavePrefab: () => this.openSavePrefabModal(),
@@ -1089,6 +1097,7 @@ export class EditorUi {
       this.palette.sync({
         tool: state.tool,
         placeKind: state.placeKind,
+        placePropKind: state.placePropKind,
         activePrefabId: state.activePrefabId,
         prefabs: state.prefabs,
         selection: state.selection,
@@ -1158,11 +1167,13 @@ export class EditorUi {
       return;
     }
     const entry = getCatalogEntry(state.placeKind);
-    const key = `kind:${state.placeKind}`;
+    const propVariant =
+      state.placeKind === 'prop' && state.placePropKind ? getPropKindOption(state.placePropKind) : undefined;
+    const key = `kind:${state.placeKind}:${propVariant?.propKind ?? ''}`;
     if (this.placeChipKey !== key) {
       this.placeChipKey = key;
       this.placeChipArt.innerHTML = objectArtSvg(state.placeKind);
-      this.placeChipLabel.textContent = `Placing: ${entry.label}`;
+      this.placeChipLabel.textContent = `Placing: ${propVariant?.label ?? entry.label}`;
       this.placeChipHint.textContent = 'Click or drag onto the mountain · Esc to cancel';
     }
   }

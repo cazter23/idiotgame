@@ -242,6 +242,23 @@
   box-shadow: 0 2px 0 var(--ed-ink);
 }
 
+.ed-allowed-powers {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ed-power-chip {
+  padding: 5px 2px;
+  border-radius: 999px;
+  font-size: 9.5px;
+}
+
+.ed-power-btn:disabled {
+  opacity: 0.42;
+  cursor: not-allowed;
+  box-shadow: none;
+}
+
 .ed-power-slot-badge {
   position: absolute;
   top: 2px;
@@ -639,6 +656,37 @@
   min-width: 0;
 }
 
+/* Compact nested sub-drawers inside Identity and Look & Atmosphere. */
+.ed-insp-subdetails {
+  background: rgba(243, 230, 203, 0.35);
+  border: 1.5px dashed rgba(30, 36, 51, 0.28);
+  border-radius: 9px;
+}
+
+.ed-insp-subdetails[open] {
+  background: rgba(255, 253, 248, 0.72);
+  border-color: rgba(30, 36, 51, 0.42);
+}
+
+.ed-insp-subdetails > .ed-summary {
+  padding: 6px 8px;
+  font: 800 10.5px/1.15 var(--ed-body);
+  letter-spacing: 0.02em;
+  text-transform: none;
+  color: var(--ed-ink-soft);
+  background: transparent;
+}
+
+.ed-insp-subdetails > .ed-summary:hover {
+  background: rgba(255, 230, 169, 0.4);
+}
+
+.ed-insp-subdetails > .ed-details-body {
+  padding: 8px;
+  gap: 7px;
+  border-top: 1px dashed rgba(30, 36, 51, 0.16);
+}
+
 .ed-insp-label {
   font-size: 12px;
   font-weight: 800;
@@ -820,4 +868,62 @@
 .ed-root.is-compact .ed-align-grid .ed-mini-btn {
   min-height: 36px;
   font-size: 10.5px;
+}
+
+.ed-trigger-targets {
+  gap: 6px;
+}
+
+.ed-trigger-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  min-height: 18px;
+}
+
+.ed-trigger-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  border: 2px solid var(--ed-ink);
+  border-radius: 999px;
+  background: #fce7f3;
+  color: var(--ed-ink);
+  font: inherit;
+  font-size: 10.5px;
+  font-weight: 800;
+  line-height: 1.1;
+  padding: 4px 8px;
+  cursor: pointer;
+}
+
+.ed-trigger-chip:hover,
+.ed-trigger-chip:focus-visible {
+  background: #fbcfe8;
+  outline: none;
+  box-shadow: 0 0 0 2px rgba(236, 72, 153, 0.25);
+}
+
+.ed-trigger-add-row {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 6px;
+}
+
+.ed-trigger-add-row .ed-select {
+  width: 100%;
+  min-width: 0;
+}
+
+.ed-pick-target-btn {
+  width: 100%;
+  justify-content: center;
+  white-space: nowrap;
+}
+
+.ed-pick-target-btn.is-active {
+  background: #f2b84b;
+  color: var(--ed-ink);
+  box-shadow: 0 0 0 2px rgba(242, 184, 75, 0.35);
 }

@@ -1,16 +1,16 @@
 import { MathUtils } from 'three';
-import { GARY } from '../sim/config';
+import { GARY, SUMMIT } from '../sim/config';
 import type { LuringHazardKind } from '../sim/hazards/hazard';
-import type { Sim, SimEvent } from '../sim/sim';
+import type { Sim, SimEvent, SummitContactPower } from '../sim/sim';
 import type { Gary } from '../sim/gary';
 import { GaryLocomotion, SIDE_YAW } from './gary-locomotion';
 export { SIDE_YAW } from './gary-locomotion';
 
 const { clamp, smoothstep } = MathUtils;
-function neutral(g: Gary) {
+function neutral(facing: number) {
   return {
-    bodyY: 0, bodyRotZ: 0, stretch: 1, lean: 0, yaw: SIDE_YAW * g.facing,
-    headTilt: 0, headTurn: 0, hatTilt: 0, gazeX: 0, gazeY: 0, blink: 0,
+    bodyY: 0, bodyRotZ: 0, stretch: 1, lean: 0, yaw: SIDE_YAW * facing,
+    headTilt: 0, headTurn: 0, hatTilt: 0, gazeX: 0, gazeY: 0, eyeCross: 0, blink: 0,
     packBob: 0, packTilt: 0, pupil: 1, mouthOpen: 0.3, mouthWidth: 1, thumb: 0,
     shL: 0.1, shR: -0.1, shLz: 0.12, shRz: -0.12, elL: -0.2, elR: -0.2,
     hipL: 0, hipR: 0, knL: 0, knR: 0, bootL: 0, bootR: 0,
@@ -674,6 +674,387 @@ function surfPose(p: Pose, g: Gary, t: number) {
 }
 
 /** Only visual history lives here. Time comes from the sim so pausing freezes every beat. */
+const SUMMIT_IDLE: Partial<Pose> = {
+  yaw: 0.36, gazeY: 0.7, headTilt: -0.28, mouthOpen: 0.48, mouthWidth: 1.25,
+  shL: -0.08, shR: 0.16, shLz: 0.31, shRz: -0.28, hipL: 0.1, hipR: 0.06,
+};
+const REACH: Partial<Pose> = {
+  shL: -2.88, shLz: 0.42, elL: -0.08, shR: 0.62, shRz: -0.55, elR: -0.68,
+  hipL: 0.56, hipR: -0.27, knL: 0.95, knR: 0.47, headTilt: -0.57,
+  gazeY: 1, mouthOpen: 0.78, pupil: 1.28, hatTilt: 0.19,
+};
+const WINDSOCK: Partial<Pose> = {
+  shL: 0.91, shR: 0.57, shLz: 0.34, shRz: -0.68, elL: -0.08, elR: -0.21,
+  hipL: -0.47, hipR: 0.22, knL: 0.25, knR: 1.06, headTilt: -0.4,
+  gazeY: 0.6, mouthWidth: 0.62, mouthOpen: 0.32, pupil: 1.48, packTilt: 0.24,
+};
+const CLOUD_CURL: Partial<Pose> = {
+  shL: -0.87, shR: -0.42, elL: -1.41, elR: -1.13,
+  hipL: 1.38, hipR: 1.08, knL: 1.97, knR: 1.66, lean: 0.27, headTilt: 0.31,
+  gazeY: -0.6, blink: 0.92, mouthOpen: 0.22, mouthWidth: 0.73,
+};
+const TUCK: Partial<Pose> = {
+  shL: -0.71, shR: -0.62, shLz: 0.18, shRz: -0.18, elL: -1.17, elR: -1.34,
+  hipL: 1.34, hipR: 1.27, knL: 1.93, knR: 1.81, lean: 0.35, headTilt: 0.2,
+  mouthOpen: 0.57, mouthWidth: 1.3,
+};
+const GLIDE: Partial<Pose> = {
+  shL: -0.41, shR: 0.16, shLz: 1.94, shRz: -1.28, elL: -0.36, elR: -0.51,
+  hipL: 0.64, hipR: -0.18, knL: 1.36, knR: 0.46, headTilt: -0.31,
+  mouthOpen: 0.86, mouthWidth: 0.87, pupil: 1.33,
+};
+const GENTLE: Partial<Pose> = {
+  shL: -2.62, shR: -2.62, shLz: 0.52, shRz: -0.52, elL: -0.42, elR: -0.42,
+  headTilt: -0.47, gazeY: 1, mouthOpen: 0.46, mouthWidth: 1.28, pupil: 1.14,
+  hipL: 0.33, hipR: -0.12, knL: 0.48, knR: 0.36,
+};
+const DUNK: Partial<Pose> = {
+  shL: -2.91, shR: -2.94, shLz: 0.31, shRz: -0.31, elL: -0.25, elR: -0.23,
+  hipL: 1.1, hipR: 0.54, knL: 1.63, knR: 1.15, lean: 0.27, mouthOpen: 1, pupil: 1.38,
+};
+const MAJESTIC: Partial<Pose> = {
+  shL: -2.91, shR: 0.44, shLz: 0.44, shRz: -1.22, elL: -0.15, elR: -0.24,
+  hipL: 0.08, hipR: -0.39, knL: 0.08, knR: 0.21, headTilt: -0.28,
+  mouthOpen: 0.53, mouthWidth: 1.48, gazeY: 1, hatTilt: -0.22,
+};
+
+const SUMMIT_CONTACT = {
+  highFive: { x: 0.26, y: 1.04 },
+  gust: { x: 0.81, y: 0.46 },
+  earth: { x: 0.12, y: 1.03 },
+  nimbus: { x: -0.41, y: 0.62 },
+  tether: { x: -0.32, y: 0.72 },
+  dunk: { x: 0.18, y: 1.12 },
+  crown: { x: 0.06, y: 1.34 },
+  gentle: { x: 0.43, y: 1.03 },
+} as const;
+
+/** Approximate contact points in world units for the far-sky rim and the pooled impact effects. */
+export function summitContactOffset(power: SummitContactPower | null, count: number, porch: boolean) {
+  return SUMMIT_CONTACT[porch ? 'gentle' : count >= SUMMIT.maxBoops ? 'crown' : count === 2 ? 'dunk' : power ?? 'highFive'];
+}
+
+function blendPose(p: Pose, target: Partial<Pose>, amount: number) {
+  for (const channel in target) {
+    const key = channel as keyof Pose;
+    p[key] += (target[key]! - p[key]) * amount;
+  }
+}
+
+function crouch(p: Pose, depth: number) {
+  p.hipL = p.hipR = depth;
+  p.knL = p.knR = 2 * depth;
+  p.bootL = p.bootR = -depth;
+  p.bodyY = -0.44 * (1 - Math.cos(depth));
+}
+
+function royalWave(p: Pose, age: number, calm: boolean, weight = 1) {
+  const wave = calm ? 0 : Math.sin(age * 0.012);
+  p.shL += (-2.13 - p.shL) * weight;
+  p.shLz += (0.74 - p.shLz) * weight;
+  p.elL += (-0.8 + 0.42 * wave - p.elL) * weight;
+  p.headTilt += (-0.36 - p.headTilt) * weight;
+  p.mouthWidth += (1.4 - p.mouthWidth) * weight;
+}
+
+function prepareSummit(p: Pose, progress: number, calm: boolean, porch: boolean) {
+  const awe = smoothstep(progress, 0.03, 0.27);
+  const armL = Math.sin(Math.PI * smoothstep(progress, 0.25, 0.48));
+  const armR = Math.sin(Math.PI * smoothstep(progress, 0.42, 0.60));
+  const nod = Math.sin(Math.PI * smoothstep(progress, 0.49, 0.66));
+  const deliberateReach = Math.sin(Math.PI * smoothstep(progress, 0.56, 0.78));
+  const squat = smoothstep(progress, 0.66, 0.99);
+  p.yaw = 0.49;
+  crouch(p, 0.26 * (1 - awe) + squat * (calm ? 0.48 : 1.04));
+  p.headTilt = -0.09 - 0.49 * awe + 0.21 * nod - squat * 0.19;
+  p.gazeY = 0.2 + 0.8 * awe;
+  p.mouthOpen = 0.24 + awe * 0.65 - 0.56 * smoothstep(progress, 0.27, 0.61);
+  p.mouthWidth = 0.83 + 0.32 * nod;
+  p.shL = -0.14 - 1.95 * armL - 2.02 * deliberateReach + 1.12 * squat;
+  p.shR = 0.06 - 1.93 * armR + 1.24 * squat;
+  p.shLz = 0.28 + armL * 1.02 + deliberateReach * 0.35;
+  p.shRz = -0.28 - armR * 0.83;
+  p.elL = -0.28 - 0.80 * armL + 0.22 * deliberateReach;
+  p.elR = -0.32 - 0.79 * armR;
+  p.lean = 0.09 - 0.13 * awe + 0.43 * squat;
+  p.packBob = calm ? 0 : 0.14 * smoothstep(progress, 0.76, 1) - 0.06 * (1 - awe);
+  p.packTilt = calm ? 0 : -0.22 * squat;
+  if (porch) {
+    const empathy = smoothstep(progress, 0.45, 0.87);
+    p.mouthOpen += (0.39 - p.mouthOpen) * empathy;
+    p.mouthWidth += (1.28 - p.mouthWidth) * empathy;
+    p.shL -= empathy * 1.25;
+    p.shR -= empathy * 1.43;
+    p.lean *= 1 - empathy * 0.74;
+  }
+}
+
+function summitApproach(p: Pose, sim: Sim, calm: boolean, porch: boolean) {
+  const { power, powerAt, airAt, direction: launchDirection } = sim.summitPerformance;
+  const g = sim.gary;
+  const { x, y } = g.body.velocity;
+  const direction = power ? launchDirection : Math.abs(x) > 0.4 ? Math.sign(x) : g.facing;
+  const age = sim.now - (power ? powerAt : airAt ?? sim.now);
+  const boopY = sim.summitContactY;
+  const close = 1 - smoothstep(g.y - boopY, 4, 48);
+  p.yaw = 0.68 * direction;
+  if (porch) {
+    blendPose(p, GENTLE, 1);
+    return;
+  }
+  blendPose(p, REACH, 1);
+  p.stretch = calm ? 1 : 1 + 0.11 * smoothstep(-y, 2, 12);
+  switch (power) {
+    case 'gust':
+      blendPose(p, WINDSOCK, 1);
+      p.bodyRotZ = -direction * (calm ? 0.74 : 1.24);
+      p.packBob = calm ? 0 : 0.08;
+      break;
+    case 'earth':
+      royalWave(p, age, calm);
+      p.shR = 0.48;
+      p.elR = -1.04;
+      p.lean = -0.23;
+      p.hipL = 0.06;
+      p.hipR = -0.07;
+      p.knL = p.knR = 0.09;
+      break;
+    case 'nimbus':
+      blendPose(p, CLOUD_CURL, 1);
+      p.bodyRotZ = -direction * 0.56;
+      // He uncurls feet-first only when the sun is within kicking distance.
+      p.bodyRotZ -= direction * close * (calm ? 0.70 : 2.03);
+      p.hipL -= 1.26 * close;
+      p.knL -= 1.87 * close;
+      p.shL -= close * 1.52;
+      p.blink *= 1 - close * 0.78;
+      break;
+    case 'tether': {
+      const spin = sim.summitSpinDir || direction;
+      blendPose(p, TUCK, 1);
+      p.bodyRotZ = -spin * (calm ? 0.78 : 2.36) * smoothstep(age, 0, 280);
+      p.hipL *= 1 - 0.82 * close;
+      p.knL *= 1 - 0.77 * close;
+      p.shRz -= 1.1 * close;
+      break;
+    }
+  }
+  if (sim.summitBoopCount === SUMMIT.maxBoops - 1) {
+    blendPose(p, MAJESTIC, close);
+    p.bodyRotZ *= 1 - close;
+  } else if (sim.summitBoopCount === 1) {
+    blendPose(p, DUNK, close);
+    p.bodyRotZ *= 1 - close * 0.8;
+  }
+  if (y > 0) {
+    const settle = smoothstep(y, 3, 12);
+    p.bodyRotZ *= 1 - settle;
+    blendPose(p, GLIDE, settle * 0.7);
+  }
+}
+
+function summitImpact(p: Pose, sim: Sim, age: number, calm: boolean, porch: boolean) {
+  const g = sim.gary;
+  const { boopPower } = sim.summitPerformance;
+  const direction = boopPower ? sim.summitPerformance.direction : g.facing;
+  const release = smoothstep(age, 70, porch ? 520 : 350);
+  const squash = 1 - smoothstep(age, 34, 145);
+  const superBoop = !porch && sim.summitBoopStyle === 'superBoop';
+  const dunk = !porch && !superBoop && sim.summitBoopCount > 1;
+  const kick = calm ? 0 : Math.sin(age * 0.025) * release * (1 - smoothstep(age, 530, 790));
+  p.yaw = direction * 0.55;
+  blendPose(p, porch ? GENTLE : superBoop ? MAJESTIC : dunk ? DUNK : REACH, 1);
+  if (!porch && !superBoop && !dunk) {
+    switch (boopPower) {
+      case 'gust':
+        blendPose(p, WINDSOCK, 1);
+        p.bodyRotZ = -direction * 1.27;
+        p.hipL = 1.12;
+        p.hipR = 0.79;
+        p.knL = 1.42;
+        p.blink = 0.79;
+        break;
+      case 'earth':
+        royalWave(p, age, calm);
+        crouch(p, 0.65);
+        p.headTilt = 0.24;
+        p.elL = -1.6;
+        break;
+      case 'nimbus':
+        blendPose(p, CLOUD_CURL, 1);
+        p.bodyRotZ = -direction * (calm ? 1.24 : 2.56);
+        p.hipL = 0.03;
+        p.knL = 0.13;
+        p.shR = -2.25;
+        p.blink = 0;
+        break;
+      case 'tether':
+        p.bodyRotZ = -(sim.summitSpinDir || direction) * (calm ? 0.82 : 2.20);
+        p.shLz = 1.91;
+        p.shRz = -2.04;
+        p.hipL = 0.14;
+        p.hipR = 0.8;
+        break;
+    }
+  }
+  p.stretch = 1 - squash * (calm ? 0.045 : boopPower === 'earth' ? 0.25 : 0.14);
+  p.hatTilt = -0.31 * squash;
+  blendPose(p, GLIDE, release * (porch ? 0.68 : 1));
+  p.bodyRotZ *= 1 - release;
+  const aboveGround = smoothstep(sim.terrain.heightAt(g.x) - g.feetY, 10, 68);
+  if (superBoop) {
+    const plank = smoothstep(age, 85, 235) * (1 - smoothstep(age, 390, 720));
+    p.bodyRotZ -= direction * (calm ? 0.52 : 1.46) * plank * aboveGround;
+    p.hipL *= 1 - plank;
+    p.hipR *= 1 - plank;
+    p.knL *= 1 - plank;
+    p.knR *= 1 - plank;
+  }
+  if (dunk) {
+    p.shL += 0.65 * release;
+    p.shR += 0.65 * release;
+    p.hipL += 0.73 * kick;
+    p.hipR -= 0.73 * kick;
+    p.knL += 0.32 * kick;
+    p.knR -= 0.32 * kick;
+  }
+  if (g.body.velocity.y > 0) p.bodyRotZ *= aboveGround;
+  if (porch) p.mouthWidth = 1.45;
+}
+
+function summitRecovery(p: Pose, sim: Sim, age: number, missed: boolean, rebound: boolean, calm: boolean, porch: boolean) {
+  const compression = 1 - smoothstep(age, 36, 155);
+  const gag = smoothstep(age, 130, 270) * (1 - smoothstep(age, 765, 1020));
+  const { boopPower } = sim.summitPerformance;
+  crouch(p, 0.10 + compression * (calm ? 0.42 : rebound && boopPower === 'earth' ? 1.06 : 0.78));
+  p.lean = compression * 0.36;
+  p.packBob = calm ? 0 : -0.09 * Math.sin(Math.PI * smoothstep(age, 0, 180));
+  p.packTilt = compression * 0.2;
+  p.stretch = 1 - compression * (calm ? 0.025 : 0.08);
+  p.yaw = 0.32;
+  if (!missed && !rebound) return;
+  if (porch) {
+    blendPose(p, GENTLE, gag * 0.63);
+    p.mouthWidth = 1.48;
+    return;
+  }
+  if (sim.summitBoopStyle === 'superBoop' && !missed) {
+    const bow = gag * (1 - smoothstep(age, 370, 560));
+    p.lean += bow * (calm ? 0.35 : 0.94);
+    p.headTilt = bow * 0.45 - smoothstep(age, 490, 630) * gag * 0.69;
+    p.shL = -0.58 * gag;
+    p.shR = 0.48 * gag;
+    p.gazeY = 1;
+    p.eyeCross = smoothstep(age, 490, 630) * (1 - smoothstep(age, 780, 1020));
+    return;
+  }
+  if (missed) {
+    const tiptoe = smoothstep(age, 420, 620) * gag;
+    p.shL = -1.15 * gag - 1.88 * tiptoe;
+    p.elL = -1.15 * (gag - tiptoe);
+    p.headTilt += 0.45 * gag - 0.91 * tiptoe;
+    p.gazeY += -1.42 * gag + 1.73 * tiptoe;
+    p.bodyY += 0.07 * tiptoe;
+    p.bootL += 0.43 * tiptoe;
+    p.bootR += 0.43 * tiptoe;
+  } else if (boopPower === 'earth') {
+    royalWave(p, age, calm, gag);
+    p.elR -= 1.16 * gag;
+    p.lean -= 0.18 * gag;
+  } else if (boopPower === 'nimbus') {
+    const nap = gag * (1 - smoothstep(age, 570, 730));
+    crouch(p, 0.1 + 0.76 * Math.max(nap, compression));
+    p.headTilt += nap * 0.82;
+    p.blink = nap * 0.91;
+    p.shL = -0.83 * nap;
+    p.elL -= 0.98 * nap;
+  } else if (boopPower === 'tether') {
+    const wrongWay = gag * (1 - smoothstep(age, 480, 720));
+    p.yaw -= 1.14 * wrongWay;
+    p.headTurn -= 0.77 * wrongWay;
+    p.gazeX = -wrongWay;
+    p.shRz -= 1.46 * wrongWay;
+    p.shR -= 0.74 * wrongWay;
+  } else {
+    // Use the same near hand for the nose check and the slightly extended hand he blows on.
+    p.shL = -(boopPower === 'gust' ? 1.31 : 1.53) * gag;
+    p.elL -= (boopPower === 'gust' ? 1.55 : 1.09) * gag;
+    p.headTilt += 0.48 * gag;
+    p.yaw -= 0.46 * gag;
+    p.gazeY -= 1.58 * gag;
+    p.mouthWidth -= 0.58 * gag;
+    p.mouthOpen += (boopPower !== 'gust' ? 0.34 : 0.1) * gag * smoothstep(age, 310, 430);
+  }
+}
+
+function summitPose(p: Pose, sim: Sim, calm: boolean) {
+  const { now, gary: g, summitBoopAt } = sim;
+  const act = sim.summitPerformance;
+  const phase = sim.audacity?.sun.porchPhase;
+  const airborne = act.airAt !== null || g.body.velocity.y < -SUMMIT.presentationTakeoffSpeed;
+  const newTouch = act.touchAt > (summitBoopAt ?? -Infinity);
+  const contactAge = now - (summitBoopAt ?? -Infinity);
+  const landingAge = now - (act.landedAt ?? -Infinity);
+  const flightAt = (airborne ? act.airAt : act.landedFrom) ?? now;
+  const missed = act.nearMissAt !== null && act.nearMissAt >= flightAt && act.touchAt <= act.nearMissAt && summitBoopAt === null;
+  const rebound = !newTouch && summitBoopAt !== null && flightAt <= summitBoopAt;
+  const porch = !!sim.audacity && (phase === 'brace' || phase === 'blush' || phase === 'none');
+  blendPose(p, SUMMIT_IDLE, 1);
+
+  // Physical departures and fresh touches take precedence over the previous performance.
+  if (airborne) {
+    if (rebound) {
+      summitImpact(p, sim, contactAge, calm, porch && sim.summitBoopCount === 1);
+    } else {
+      summitApproach(p, sim, calm, porch && !act.power);
+      if (missed) {
+        const age = now - act.nearMissAt!;
+        const reach = 1 - smoothstep(age, 160, 410);
+        const bicycle = calm ? 0 : Math.sin(age * 0.027) * (0.46 + reach * 0.28);
+        blendPose(p, REACH, reach);
+        p.hipL = 0.52 + bicycle;
+        p.hipR = -0.14 - bicycle;
+        p.knL = 1.08 - bicycle * 0.47;
+        p.knR = 0.68 + bicycle * 0.47;
+        p.bodyRotZ = -g.facing * 0.15 * (1 - reach);
+        p.pupil = 1.58;
+        p.mouthOpen = 1;
+        p.mouthWidth = 0.71;
+      }
+    }
+  } else if (newTouch && now - act.touchAt < 190) {
+    // Horizontal nudges can move Gary without taking him off his feet.
+    p.lean = clamp(g.body.velocity.x * 0.14 * g.facing, -0.52, 0.52);
+    p.shLz = 1.07;
+    p.shRz = -0.83;
+    crouch(p, 0.36);
+  } else if (landingAge < 1020 && (missed || rebound || landingAge < 155)) {
+    summitRecovery(p, sim, landingAge, missed, rebound, calm, porch && rebound);
+  } else if (!sim.audacity && now - act.bonkAt < 590 && act.bonkAt > act.touchAt && !sim.summitBooped) {
+    const point = Math.sin(Math.PI * smoothstep(now - act.bonkAt, 0, 590));
+    const direction = Math.sign(act.bonkX - g.x) || g.facing;
+    p.yaw = direction * 0.66;
+    p.headTurn = direction * 0.33 * point;
+    p.gazeX = direction * point;
+    p.shL = -2.18 * point;
+    p.shLz += 0.55 * point;
+    p.mouthOpen += point * 0.43;
+  } else {
+    const progress = sim.summitPreparation;
+    if (progress !== null) prepareSummit(p, progress, calm, porch);
+    else p.bodyY = calm ? 0 : 0.012 * Math.sin(now * 0.004);
+  }
+
+  if (phase === 'moonSpot' && !act.power && (airborne || landingAge >= 155)) {
+    p.headTilt = -0.63;
+    p.headTurn = 0.48;
+    p.gazeX = 0.85;
+    p.gazeY = 1;
+    p.mouthOpen = 0.82;
+    p.yaw = 0.73;
+  }
+}
+
 export class GaryAnimation {
   readonly locomotion = new GaryLocomotion();
   private fallSpeed = 0;
@@ -684,6 +1065,8 @@ export class GaryAnimation {
   private stridePumpAt = -Infinity;
   private chasing = false;
   private reducedMotion = false;
+  private readonly summitNeutral = neutral(1);
+  private readonly summitSample = { ...this.summitNeutral };
 
   setReducedMotion(reducedMotion: boolean) {
     this.reducedMotion = reducedMotion;
@@ -702,7 +1085,13 @@ export class GaryAnimation {
 
   sample(sim: Sim, titleTime?: number, x = sim.gary.x, y = sim.gary.y, alpha = 1): Pose {
     const { gary: g, now } = sim;
-    const p = neutral(g);
+    if (titleTime === undefined && g.state === 'won') {
+      this.locomotion.reset();
+      const p = Object.assign(this.summitSample, this.summitNeutral);
+      summitPose(p, sim, this.reducedMotion);
+      return p;
+    }
+    const p = neutral(g.facing);
     // The title diorama animates before the simulation clock starts.
     if (titleTime !== undefined) {
       this.locomotion.reset();
@@ -772,100 +1161,7 @@ export class GaryAnimation {
           bodyY: -0.22, lean: 0.25, shL: -2.6, shR: -2.6, elL: -0.4, elR: -0.4,
           shLz: -0.2, shRz: 0.2, headTilt: -0.25, mouthOpen: 0.6 });
         return p;
-      case 'won': {
-        const calm = this.reducedMotion;
-        if (!sim.summitBooped && ground) {
-          // Pre-boop on ground: excited hopping and beckoning skyward at the giant sun.
-          const hop = calm ? 0.08 : Math.abs(Math.sin(t * 7.5)) * 0.26;
-          const wave = calm ? 0 : Math.sin(t * 7.5);
-          Object.assign(p, {
-            yaw: 0,
-            shL: -2.65,
-            shR: -2.65,
-            shLz: 2.45 + 0.28 * wave,
-            shRz: -2.45 + 0.28 * wave,
-            elL: -0.25,
-            elR: -0.25,
-            headTilt: -0.45,
-            gazeY: 1,
-            bodyY: -0.04 + hop,
-            packBob: hop * 0.25,
-            mouthOpen: 0.95,
-            mouthWidth: 1.25,
-            pupil: 1.15,
-          });
-        } else if (!ground) {
-          const vy = g.body.velocity.y;
-          if (!sim.summitBooped) {
-            // Rising toward the sun: Moon-Bounce / Sun-Lasso backflip spin or Superman High-Five Reach!
-            const rising = clamp(-vy / 9, 0, 1);
-            const spinning = !calm && (sim.summitMoonUntil > now || sim.summitSpinDir !== 0);
-            const spinDir = sim.summitSpinDir || g.facing;
-            Object.assign(p, {
-              yaw: SIDE_YAW * g.facing,
-              shR: -3.05,
-              shRz: -0.15,
-              shL: spinning ? -2.6 : 0.85,
-              shLz: spinning ? 0.9 : 0.55,
-              elR: -0.1,
-              elL: -0.35,
-              lean: 0.22 + 0.08 * rising,
-              headTilt: -0.4,
-              gazeY: 1,
-              mouthOpen: 1,
-              mouthWidth: 1.35,
-              pupil: 1.35,
-              stretch: 1 + 0.07 * rising,
-              bodyRotZ: spinning ? -spinDir * ((t * 9.5) % (Math.PI * 2)) : clamp(-g.body.velocity.x * 0.02, -0.18, 0.18),
-              hipL: spinning ? 1.05 : 0.6,
-              hipR: spinning ? 0.95 : -0.25,
-              knL: spinning ? 1.5 : 0.6,
-              knR: spinning ? 1.5 : 1.1,
-            });
-          } else {
-            // Just after boop: triumphant Starfish Victory Glide / Spin.
-            const kick = calm ? 0 : Math.sin(t * 8);
-            Object.assign(p, {
-              yaw: calm ? 0 : Math.sin(t * 5) * 0.35,
-              shLz: 2.6,
-              shRz: -2.6,
-              shL: -0.1,
-              shR: 0.1,
-              elL: -0.15,
-              elR: -0.15,
-              hipL: 0.6 + kick * 0.25,
-              hipR: -0.5 - kick * 0.25,
-              knL: 1.1,
-              knR: 0.5,
-              bodyRotZ: calm ? 0 : Math.sin(t * 4.5) * 0.25,
-              headTilt: -0.3,
-              gazeY: clamp(-vy / 8, -0.4, 1),
-              mouthOpen: 1,
-              mouthWidth: 1.45,
-              pupil: 1.25,
-            });
-          }
-        } else {
-          // Post-boop Champion Pose beside the summit flag: proud, chest puffed, double victory fists.
-          const pump = calm ? 0 : Math.sin(t * 5.5) * 0.12;
-          Object.assign(p, {
-            yaw: 0,
-            shLz: 2.85 + pump,
-            shRz: -2.85 - pump,
-            shL: -0.05,
-            shR: 0.05,
-            elL: -0.12,
-            elR: -0.12,
-            stretch: 1.04,
-            bodyY: -0.05 + (calm ? 0 : Math.abs(Math.sin(t * 4.5)) * 0.08),
-            headTilt: -0.12,
-            mouthOpen: 0.85,
-            mouthWidth: 1.35,
-            pupil: 1.15,
-          });
-        }
-        return p;
-      }
+
     }
     if (g.panicking && g.state !== 'dazed') {
       const flail = Math.sin(t * 28);

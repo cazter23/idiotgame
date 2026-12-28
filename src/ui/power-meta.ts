@@ -228,5 +228,6 @@ export function touchShortcutHelp(loadout?: readonly PowerKind[]): string {
   const gust = getPowerMeta('gust');
   const spots = loadout ? loadoutSpotPowers(loadout) : SPOT_POWER_META;
   const targets = spots.map((meta) => `<b>${meta.actionLabel}</b>`);
+  if (targets.length === 0) return `<b>Drag</b> for a ${gust.actionLabel.toLowerCase()}`;
   return `<b>Drag</b> for a ${gust.actionLabel.toLowerCase()}<br>${joinWithOr(targets)}, then tap a spot`;
 }

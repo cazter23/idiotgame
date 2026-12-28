@@ -41,7 +41,7 @@ export class BounceMushroom implements Hazard {
     readonly def: MushroomDef,
   ) {
     this.x = def.x;
-    this.groundY = ctx.terrain.heightAt(def.x);
+    this.groundY = def.y ?? ctx.terrain.heightAt(def.x);
     this.radius = Math.max(24, def.radius ?? MUSHROOM.radius);
     this.bounceVy = def.bounceVy ?? MUSHROOM.bounceVy;
     this.bounceVx = def.bounceVx ?? MUSHROOM.bounceVx;
@@ -49,7 +49,7 @@ export class BounceMushroom implements Hazard {
     // One-way elastic cap collider at the dome crown so descending Gary & objects physically land on the cap
     // while uphill hops clear cleanly over the dome without bonking backward off the underside.
     const capY = this.groundY - 25 - this.radius * 0.42;
-    const slope = ctx.terrain.slopeAt(def.x);
+    const slope = def.y !== undefined ? 0 : ctx.terrain.slopeAt(def.x);
     this.capBody = Matter.Bodies.rectangle(this.x, capY, this.radius * 1.5, 14, {
       isStatic: true,
       chamfer: { radius: 5 },
@@ -112,7 +112,8 @@ export class BounceMushroom implements Hazard {
     // Parabolic cap dome height at Gary's horizontal offset; compare against local terrain so steep downhill approaches never miss.
     const u = Math.min(1, dx / reachX);
     const domeY = this.groundY - 25 - this.radius * 0.72 * Math.sqrt(Math.max(0, 1 - u * u));
-    const localGroundY = Math.max(this.groundY, this.ctx.terrain.heightAt(g.x));
+    const localGroundY =
+      this.def.y !== undefined ? this.groundY : Math.max(this.groundY, this.ctx.terrain.heightAt(g.x));
     const inCapBand = g.feetY >= domeY - 16 && g.feetY <= localGroundY + 12;
     if (!inCapBand) return;
 

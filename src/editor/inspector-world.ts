@@ -1,4 +1,5 @@
 import {
+  CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
   type CustomLevelDoc,
   type ValidationIssue,
@@ -20,7 +21,7 @@ import type {
   LevelVisualTheme,
   MidgroundDef,
 } from '../sim/level';
-import { normalizeLoadout, type PowerKind, type SpotPowerKind } from '../sim/powers';
+import { resolveAllowedLoadout, type SpotPowerKind } from '../sim/powers';
 import { POWER_META_BY_KIND } from '../ui/power-meta';
 import { THEME_OPTIONS } from './catalog';
 import {
@@ -185,7 +186,11 @@ export function mountCourseSettingsPanel(
   quoteInput.addEventListener('change', () => applyStory('garyQuote', quoteInput.value, true));
   quoteField.append(quoteLabel, quoteInput);
 
-  idSec.body.append(nameField, authorField, briefField, epiField, quoteField);
+  const storySec = makeDetails('identity-story', 'Author & Story Notes', false, host.sectionOpen);
+  storySec.details.classList.add('ed-insp-subdetails');
+  storySec.body.append(authorField, briefField, epiField, quoteField);
+
+  idSec.body.append(nameField, storySec.details);
   wrap.appendChild(idSec.details);
 
   // ── 2. LOOK & ATMOSPHERE STUDIO ─────────────────────────────────────────
@@ -393,19 +398,25 @@ export function mountCourseSettingsPanel(
     (v, commit) => mutateLook((l) => { l.foliageDensity = Math.abs(v - 1) < 0.01 ? undefined : v; }, commit),
   );
 
-  const mixerGrid = document.createElement('div');
-  mixerGrid.className = 'ed-mini-grid';
-  mixerGrid.append(
+  const primaryMixerGrid = document.createElement('div');
+  primaryMixerGrid.className = 'ed-mini-grid';
+  primaryMixerGrid.append(
     terrainStyleCtl.row,
     skyFxCtl.row,
     weatherCtl.row,
     backdropCtl.row,
-    foliageStyleCtl.row,
     musicCtl.row,
+  );
+
+  const fineMixerGrid = document.createElement('div');
+  fineMixerGrid.className = 'ed-mini-grid';
+  fineMixerGrid.append(
+    foliageStyleCtl.row,
     campCtl.row,
     crownCtl.row,
     snowyCtl.row,
     wfKindCtl.row,
+    specCtl.row,
   );
 
   const themeSelectOpts: { value: string; label: string }[] = [
@@ -431,19 +442,29 @@ export function mountCourseSettingsPanel(
   classicGrid.className = 'ed-mini-grid';
   classicGrid.append(skyCtl.row, palCtl.row);
 
-  lookSec.body.append(
-    moodTopRow,
-    moodGrid,
+  const classicHeading = document.createElement('div');
+  classicHeading.className = 'ed-insp-sec-title';
+  classicHeading.textContent = 'Classic Fallback Presets';
+  const classicHint = document.createElement('div');
+  classicHint.className = 'ed-insp-sub';
+  classicHint.textContent = 'Optional base presets underneath your custom colors and details.';
+
+  const fineTuneSec = makeDetails('look-fine-tune', 'Fine-Tune Palette & Details', false, host.sectionOpen);
+  fineTuneSec.details.classList.add('ed-insp-subdetails');
+  fineTuneSec.body.append(
     palHeading,
     colorGrid,
-    mixerGrid,
     fogSlider.row,
     foliageDensSlider.row,
+    fineMixerGrid,
     todRow,
-    specCtl.row,
+    classicHeading,
+    classicHint,
     baseThemeCtl.row,
     classicGrid,
   );
+
+  lookSec.body.append(moodTopRow, moodGrid, primaryMixerGrid, fineTuneSec.details);
   wrap.appendChild(lookSec.details);
 
   // ── 3. BIOMES & MIDGROUND ───────────────────────────────────────────────
@@ -772,6 +793,12 @@ export function mountCourseSettingsPanel(
   wrap.appendChild(terrSec.details);
 
   // ── 5. LOADOUT & COURSE RULES ───────────────────────────────────────────
+  const allowedSpotsOf = (d: CustomLevelDoc): SpotPowerKind[] => {
+    const allowed = d.rules?.allowedPowers;
+    if (!allowed) return [...SPOT_POWERS];
+    return SPOT_POWERS.filter((kind) => allowed.includes(kind));
+  };
+
   const loadSec = makeDetails('loadout', 'Loadout & Rules', true, host.sectionOpen);
   loadSec.details.dataset.tour = 'powers';
 
@@ -825,25 +852,35 @@ export function mountCourseSettingsPanel(
 
     btn.append(badge, ic, lbl);
     btn.addEventListener('click', () => {
-      const curSpots = normalizeLoadout((host.getLastDoc() ?? doc).loadout).filter(
+      const curDoc = host.getLastDoc() ?? doc;
+      const allowedSpots = allowedSpotsOf(curDoc);
+      if (!allowedSpots.includes(kind)) return;
+      const curSpots = resolveAllowedLoadout(curDoc.loadout, curDoc.rules?.allowedPowers).filter(
         (p): p is SpotPowerKind => p !== 'gust',
       );
       const idx = curSpots.indexOf(kind);
       if (idx !== -1) {
         const clickedSlot: 0 | 1 = idx === 0 ? 0 : 1;
         host.setOpenSpotSlot(host.getOpenSpotSlot() === clickedSlot ? null : clickedSlot);
-        update(host.getLastDoc() ?? doc, host.getLastIssues());
+        update(curDoc, host.getLastIssues());
         return;
       }
-      const replaceIdx = host.getOpenSpotSlot() ?? 1;
+      const slotCount = Math.min(2, allowedSpots.length);
+      if (slotCount === 0) return;
+      const requestedSlot = host.getOpenSpotSlot() ?? (slotCount >= 2 ? 1 : 0);
+      const replaceIdx = Math.min(requestedSlot, slotCount - 1);
       host.setOpenSpotSlot(null);
       host.cb.onMutate((d) => {
-        const norm = normalizeLoadout(d.loadout);
-        const spots = norm.filter((p): p is SpotPowerKind => p !== 'gust');
-        const nextPair: [SpotPowerKind, SpotPowerKind] = [spots[0] ?? 'earth', spots[1] ?? 'boulder'];
-        nextPair[replaceIdx] = kind;
-        const nextSpots: PowerKind[] = ['gust', nextPair[0], nextPair[1]];
-        d.loadout = [...normalizeLoadout(nextSpots)];
+        const allowedNow = allowedSpotsOf(d);
+        const limit = Math.min(2, allowedNow.length);
+        if (limit === 0 || !allowedNow.includes(kind)) return;
+        const spotsNow = resolveAllowedLoadout(d.loadout, d.rules?.allowedPowers).filter(
+          (p): p is SpotPowerKind => p !== 'gust',
+        );
+        const nextSpots = spotsNow.slice(0, limit);
+        if (replaceIdx < nextSpots.length) nextSpots[replaceIdx] = kind;
+        else nextSpots.push(kind);
+        d.loadout = ['gust', ...new Set(nextSpots)];
       }, true);
     });
     powerBtns.set(kind, { btn, badge });
@@ -865,6 +902,48 @@ export function mountCourseSettingsPanel(
   lockSpan.textContent = 'Lock Kit for Players';
   lockRow.append(lockCb, lockSpan);
 
+  const allowedHeading = document.createElement('div');
+  allowedHeading.className = 'ed-insp-sec-title';
+  allowedHeading.textContent = 'Allowed Powers';
+  const allowedHint = document.createElement('div');
+  allowedHint.className = 'ed-insp-sub';
+  allowedHint.textContent = 'Gust is always allowed. Toggle which Spot powers players may use this course.';
+  const allowedRow = document.createElement('div');
+  allowedRow.className = 'ed-power-grid ed-allowed-powers';
+  const allowedChips = new Map<SpotPowerKind, HTMLButtonElement>();
+  for (const kind of SPOT_POWERS) {
+    const meta = POWER_META_BY_KIND[kind];
+    const chip = document.createElement('button');
+    chip.type = 'button';
+    chip.className = 'ed-power-btn ed-power-chip';
+    chip.dataset.allowedPower = kind;
+    chip.textContent = meta.label;
+    chip.title = `Allow or ban ${meta.label} for this course`;
+    chip.setAttribute('aria-pressed', 'true');
+    chip.addEventListener('click', () => {
+      const curDoc = host.getLastDoc() ?? doc;
+      const turningOff = allowedSpotsOf(curDoc).includes(kind);
+      host.cb.onMutate((d) => {
+        const before = allowedSpotsOf(d);
+        const nextAllowed = SPOT_POWERS.filter((p) => (p === kind ? !turningOff : before.includes(p)));
+        const ext = d as ExtendedCustomDoc;
+        const nextRules: CustomRulesDef = { ...(ext.rules ?? {}) };
+        if (nextAllowed.length === SPOT_POWERS.length) {
+          delete nextRules.allowedPowers;
+        } else {
+          nextRules.allowedPowers = ['gust', ...nextAllowed];
+        }
+        if (nextAllowed.length < SPOT_POWERS.length) {
+          d.loadout = [...resolveAllowedLoadout(d.loadout, nextRules.allowedPowers)];
+        }
+        ext.rules = Object.keys(nextRules).length > 0 ? nextRules : undefined;
+      }, true);
+      update(host.getLastDoc() ?? doc, host.getLastIssues());
+    });
+    allowedChips.set(kind, chip);
+    allowedRow.appendChild(chip);
+  }
+
   const rulesHeading = document.createElement('div');
   rulesHeading.className = 'ed-insp-sec-title';
   rulesHeading.textContent = 'Course Rules';
@@ -880,26 +959,28 @@ export function mountCourseSettingsPanel(
       if (next.faithRegenScale === 1) delete next.faithRegenScale;
       if (next.windBias === 0) delete next.windBias;
       if (!next.ironGary) delete next.ironGary;
+      if (next.allowedPowers && next.allowedPowers.length === 0) delete next.allowedPowers;
       ext.rules = Object.keys(next).length > 0 ? next : undefined;
     }, commit);
   };
 
-  const gravCtl = makeSliderField('Gravity', 0.5, 1.6, 0.05, (v) => `${v.toFixed(2)}×`, (v, c) =>
+  const RB = CUSTOM_ITEM_BOUNDS;
+  const gravCtl = makeSliderField('Gravity', RB.rulesGravityScale.min, RB.rulesGravityScale.max, 0.05, (v) => `${v.toFixed(2)}×`, (v, c) =>
     mutateRules((r) => { r.gravityScale = v; }, c),
   );
-  const speedCtl = makeSliderField('Gary Walk Speed', 0.6, 1.6, 0.05, (v) => `${v.toFixed(2)}×`, (v, c) =>
+  const speedCtl = makeSliderField('Gary Walk Speed', RB.rulesWalkSpeedScale.min, RB.rulesWalkSpeedScale.max, 0.05, (v) => `${v.toFixed(2)}×`, (v, c) =>
     mutateRules((r) => { r.walkSpeedScale = v; }, c),
   );
-  const fMaxCtl = makeSliderField('Faith Capacity', 0.5, 2.0, 0.1, (v) => `${v.toFixed(1)}×`, (v, c) =>
+  const fMaxCtl = makeSliderField('Faith Capacity', RB.rulesFaithMaxScale.min, RB.rulesFaithMaxScale.max, 0.1, (v) => `${v.toFixed(1)}×`, (v, c) =>
     mutateRules((r) => { r.faithMaxScale = v; }, c),
   );
-  const fRegCtl = makeSliderField('Faith Regen', 0.4, 2.0, 0.1, (v) => `${v.toFixed(1)}×`, (v, c) =>
+  const fRegCtl = makeSliderField('Faith Regen', RB.rulesFaithRegenScale.min, RB.rulesFaithRegenScale.max, 0.1, (v) => `${v.toFixed(1)}×`, (v, c) =>
     mutateRules((r) => { r.faithRegenScale = v; }, c),
   );
   const windCtl = makeSliderField(
     'Wind Bias',
-    -1.5,
-    1.5,
+    RB.rulesWindBias.min,
+    RB.rulesWindBias.max,
     0.1,
     (v) => (v > 0 ? `+${v.toFixed(1)}` : v.toFixed(1)),
     (v, c) => mutateRules((r) => { r.windBias = v; }, c),
@@ -923,6 +1004,9 @@ export function mountCourseSettingsPanel(
     powerHint,
     powerGrid,
     lockRow,
+    allowedHeading,
+    allowedHint,
+    allowedRow,
     rulesHeading,
     gravCtl.row,
     speedCtl.row,
@@ -1062,26 +1146,41 @@ export function mountCourseSettingsPanel(
     }
 
     const openSpotSlot = host.getOpenSpotSlot();
-    const activeLoadout = normalizeLoadout(nextDoc.loadout);
+    const rules = ext.rules ?? {};
+    const activeLoadout = resolveAllowedLoadout(nextDoc.loadout, rules.allowedPowers);
     const spots = activeLoadout.filter((p): p is SpotPowerKind => p !== 'gust');
+    const allowedSpots = allowedSpotsOf(nextDoc);
+    const allowedSet = new Set<SpotPowerKind>(allowedSpots);
+    const slotCount = Math.min(2, allowedSpots.length);
     const s1Label = spots[0] ? POWER_META_BY_KIND[spots[0]].label : '—';
     const s2Label = spots[1] ? POWER_META_BY_KIND[spots[1]].label : '—';
-    slot1Chip.classList.toggle('is-empty', openSpotSlot === 0);
-    slot1Chip.innerHTML = `<span class="ed-power-slot-tag">Slot 1</span><span>${openSpotSlot === 0 ? 'Pick…' : s1Label}</span>`;
-    slot2Chip.classList.toggle('is-empty', openSpotSlot === 1);
-    slot2Chip.innerHTML = `<span class="ed-power-slot-tag">Slot 2</span><span>${openSpotSlot === 1 ? 'Pick…' : s2Label}</span>`;
+    const openSlot0 = openSpotSlot === 0 && slotCount >= 1;
+    const openSlot1 = openSpotSlot === 1 && slotCount >= 2;
+    slot1Chip.classList.toggle('is-empty', openSlot0 || slotCount < 1);
+    slot1Chip.innerHTML = `<span class="ed-power-slot-tag">Slot 1</span><span>${slotCount < 1 ? '—' : openSlot0 ? 'Pick…' : s1Label}</span>`;
+    slot2Chip.classList.toggle('is-empty', openSlot1 || slotCount < 2);
+    slot2Chip.innerHTML = `<span class="ed-power-slot-tag">Slot 2</span><span>${slotCount < 2 ? '—' : openSlot1 ? 'Pick…' : s2Label}</span>`;
 
     for (const [kind, { btn, badge }] of powerBtns) {
+      const banned = !allowedSet.has(kind);
+      btn.disabled = banned;
+      btn.title = banned
+        ? 'Disabled in Allowed Powers'
+        : `Equip or unequip ${POWER_META_BY_KIND[kind].label}`;
       const sIdx = spots.indexOf(kind);
-      const active = sIdx !== -1 && openSpotSlot !== sIdx;
+      const active = !banned && sIdx !== -1 && openSpotSlot !== sIdx;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-pressed', String(active));
       badge.hidden = !active;
       if (active) badge.textContent = `S${sIdx + 1}`;
     }
+    for (const [kind, chip] of allowedChips) {
+      const on = allowedSet.has(kind);
+      chip.classList.toggle('is-active', on);
+      chip.setAttribute('aria-pressed', String(on));
+    }
     lockCb.checked = Boolean(nextDoc.lockedLoadout);
 
-    const rules = ext.rules ?? {};
     const grav = rules.gravityScale ?? 1;
     const spd = rules.walkSpeedScale ?? 1;
     const fMax = rules.faithMaxScale ?? 1;

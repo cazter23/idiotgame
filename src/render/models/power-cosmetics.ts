@@ -17,6 +17,7 @@ export const EARTH_SKIN_FX: Record<EarthSkinId, SkinFxPalette> = {
   pancakes: { ring: 0x8b4a1a, chips: [0xd99a4e, 0xffd95a], dust: 0xf0d49a, puff: 0xf0d49a },
   totem: { ring: 0x5d7f3a, chips: [0xa66a3e, 0x5d7f3a], dust: 0xc79a6a, puff: 0xc79a6a },
   crystal: { ring: 0xc9a8ff, chips: [0x9d6bff, 0x5ff0ff], dust: 0xd9c4ff, puff: 0xd9c4ff },
+  obelisk: { ring: 0xffd65c, chips: [0xd9a45b, 0x2c9fb8, 0xffd65c], dust: 0xf1dfbf, puff: 0xf1dfbf },
 };
 
 export const BOULDER_SKIN_FX: Record<BoulderSkinId, SkinFxPalette> = {
@@ -34,6 +35,7 @@ export const NIMBUS_SKIN_FX: Record<NimbusSkinId, SkinFxPalette> = {
   donut: { ring: 0xff8fb8, chips: [0xff8fb8, 0x5ef2ff, 0xffe052, 0xffffff], dust: 0xffd6e6, puff: 0xffd6e6 },
   jello: { ring: 0x8ce63a, chips: [0x8ce63a, 0xd9ff9e], dust: 0xd9ff9e, puff: 0xc8ff8a },
   ufo: { ring: 0x5ef2ff, chips: [0x5ef2ff, 0xcfd8e4, 0xff42a1], dust: 0xbdf6ff, puff: 0xbdf6ff },
+  cushion: { ring: 0xffd55a, chips: [0xb5223e, 0x7a1228, 0xffd55a], dust: 0xf7e3c8, puff: 0xf7e3c8 },
 };
 
 export const BOULDER_SKIN_HALO: Record<BoulderSkinId, { color: number; emissive: number }> = {
@@ -51,6 +53,7 @@ export const EARTH_SKIN_SPARKLES: Record<EarthSkinId, readonly number[]> = {
   pancakes: [0xffd95a, 0xd99a4e, 0x8b4a1a],
   totem: [0xa66a3e, 0x5d7f3a, 0xf2c48a],
   crystal: [0xc9a8ff, 0x9d6bff, 0x5ff0ff],
+  obelisk: [0xffd65c, 0x2c9fb8, 0xd9a45b],
 };
 
 export const BOULDER_SKIN_SPARKLES: Record<BoulderSkinId, readonly number[]> = {
@@ -68,6 +71,7 @@ export const NIMBUS_SKIN_SPARKLES: Record<NimbusSkinId, readonly number[]> = {
   donut: [0xff8fb8, 0x5ef2ff, 0xffe052, 0xffffff],
   jello: [0x8ce63a, 0xd9ff9e, 0xffffff],
   ufo: [0x5ef2ff, 0xcfd8e4, 0xff42a1],
+  cushion: [0xffd55a, 0xb5223e, 0xfff1c8],
 };
 
 export const TETHER_SKIN_FX: Record<TetherSkinId, SkinFxPalette> = {
@@ -173,6 +177,44 @@ const NIMBUS_LOBE_SIDE_GEO = new THREE.SphereGeometry(0.34, 12, 9);
 const NIMBUS_HALO_GEO = new THREE.TorusGeometry(0.86, 0.055, 8, 28);
 const DONUT_DOUGH_GEO = new THREE.TorusGeometry(0.64, 0.34, 12, 24);
 const DONUT_ICING_GEO = new THREE.TorusGeometry(0.64, 0.352, 10, 20, Math.PI);
+// Tapered 4-sided obelisk shaft, face-aligned so the inlay bands sit flush on its flats.
+const OBELISK_SHAFT_GEO = (() => {
+  const g = new THREE.CylinderGeometry(0.6, 1, 1, 4, 1);
+  g.rotateY(Math.PI / 4);
+  return g;
+})();
+// Elliptical gold rope piping for the cushion, with a twisted cross-section for a braided read.
+const CUSHION_PIPING_GEO = (() => {
+  const source = new THREE.TorusGeometry(1, 0.055, 8, 40);
+  const pos = source.attributes.position;
+  const rx = 0.93;
+  const ry = 0.37;
+  const tube = 0.055;
+  for (let i = 0; i < pos.count; i++) {
+    const x = pos.getX(i);
+    const y = pos.getY(i);
+    const z = pos.getZ(i);
+    const u = Math.atan2(y, x);
+    const ring = Math.hypot(x, y);
+    const cosV = Math.max(-1, Math.min(1, (ring - 1) / 0.055));
+    const sinV = z / 0.055;
+    const cu = Math.cos(u);
+    const su = Math.sin(u);
+    let nx = ry * cu;
+    let ny = rx * su;
+    const nl = Math.hypot(nx, ny) || 1;
+    nx /= nl;
+    ny /= nl;
+    const twist = u * 12;
+    const v = Math.atan2(sinV, cosV) + twist;
+    const tubeR = tube * (1 + 0.16 * Math.cos(2 * v));
+    const c = tubeR * Math.cos(v);
+    const s = tubeR * Math.sin(v);
+    pos.setXYZ(i, rx * cu + c * nx, ry * su + c * ny, s);
+  }
+  source.computeVertexNormals();
+  return source;
+})();
 
 // Halo Tether skin geometries: interned once and shared across every anchor and Locker preview.
 const TETHER_HALO_GEO = new THREE.TorusGeometry(0.42, 0.085, 8, 22);
@@ -453,6 +495,97 @@ export function buildEarthSkinModel(id: EarthSkinId, w: number): EarthSkinModel 
         }
         moss.visible = showGary;
         moss.position.y = 0.03;
+      },
+    };
+  }
+
+  if (id === 'obelisk') {
+    const shaftSx = w * 0.66;
+    const shaftSz = 0.9;
+    const shaft = makePart(OBELISK_SHAFT_GEO, 0xd9a45b, { outline: 0.03 });
+    const plinthLower = makePart(UNIT_BOX, 0xc48a45, { outline: 0.022 });
+    const plinthUpper = makePart(UNIT_BOX, 0xd9a45b, { outline: 0.018 });
+    const capstone = new THREE.Group();
+    const capCone = makePart(UNIT_CONE_4, 0xffd65c, { outline: 0.024, emissive: 0x4a3200 });
+    capstone.add(capCone);
+    capstone.rotation.y = Math.PI / 4;
+    group.add(shaft, plinthLower, plinthUpper, capstone);
+
+    const bandDefs = [
+      { frac: 0.14, minH: 0.35, color: 0x2c9fb8 },
+      { frac: 0.5, minH: 1.1, color: 0x2a66c4 },
+      { frac: 0.84, minH: 2.6, color: 0x2c9fb8 },
+    ] as const;
+    const bandGlyphSpecs: [number, number, number][] = [
+      [-0.43, 0.1, 0.075],
+      [-0.15, 0.13, 0.1],
+      [0.15, 0.09, 0.08],
+      [0.42, 0.12, 0.07],
+    ];
+    const bands = bandDefs.map((def) => {
+      const bandGroup = new THREE.Group();
+      // Uniform box prism matching the inscribed square of OBELISK_SHAFT_GEO (side = sqrt(2) * r)
+      // so the turquoise inlay and gold trims wrap cleanly outside the tapered sandstone shaft.
+      const ring = makePart(UNIT_BOX, def.color, { outline: 0.014 });
+      const trimTop = makePart(UNIT_BOX, 0xffd65c, {
+        outline: false,
+        emissive: 0x4a3200,
+      });
+      const trimBottom = makePart(UNIT_BOX, 0xffd65c, {
+        outline: false,
+        emissive: 0x4a3200,
+      });
+      bandGroup.add(ring, trimTop, trimBottom);
+      for (const [x, sx, sy] of bandGlyphSpecs) {
+        const glyph = makePart(UNIT_BOX, 0xffd65c, { outline: 0.008, emissive: 0x4a3200 });
+        glyph.scale.set(sx, sy, 0.045);
+        glyph.position.set(x, 0, Math.SQRT1_2 * 1.045 + 0.02);
+        bandGroup.add(glyph);
+      }
+      group.add(bandGroup);
+      return { def, bandGroup, ring, trimTop, trimBottom };
+    });
+
+    return {
+      group,
+      skinId: id,
+      animate(t) {
+        capstone.position.y = 0.4 + 0.045 * Math.sin(t * 2.6);
+        capstone.rotation.y = Math.PI / 4 + t * 0.55;
+      },
+      setHeight(rawH) {
+        const h = clampH(rawH);
+        shaft.scale.set(shaftSx, h, shaftSz);
+        shaft.position.y = -h / 2;
+
+        const lowerH = Math.min(0.2, h * 0.4);
+        plinthLower.scale.set(w * 1.12, lowerH, 1.62);
+        plinthLower.position.y = -h + lowerH / 2;
+        const upperH = Math.min(0.14, h * 0.28);
+        plinthUpper.scale.set(w * 0.98, upperH, 1.42);
+        plinthUpper.position.y = -h + lowerH + upperH / 2;
+
+        capCone.scale.set(shaftSx * 0.7, 0.56, shaftSz * 0.7);
+        capstone.visible = h > 0.12;
+        capstone.position.y = 0.4;
+
+        const bandH = Math.min(0.17, h * 0.28);
+        for (const { def, bandGroup, ring, trimTop, trimBottom } of bands) {
+          const visible = h >= def.minH;
+          bandGroup.visible = visible;
+          if (!visible) continue;
+          const r = 0.6 + 0.4 * def.frac;
+          bandGroup.position.y = -h * def.frac;
+          bandGroup.scale.set(shaftSx * r, 1, shaftSz * r);
+          const ringW = Math.SQRT2 * 1.045;
+          const trimW = Math.SQRT2 * 1.07;
+          ring.scale.set(ringW, bandH, ringW);
+          const trimH = Math.min(0.035, bandH * 0.22);
+          trimTop.scale.set(trimW, trimH, trimW);
+          trimBottom.scale.set(trimW, trimH, trimW);
+          trimTop.position.y = bandH * 0.5 - trimH * 0.5;
+          trimBottom.position.y = -bandH * 0.5 + trimH * 0.5;
+        }
       },
     };
   }
@@ -836,6 +969,7 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
       position?: [number, number, number];
       rotation?: [number, number, number];
     } = {},
+    parent: THREE.Object3D = group,
   ) => {
     const m = new THREE.Mesh(geo, mat);
     m.castShadow = opts.castShadow ?? true;
@@ -844,7 +978,7 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
     if (opts.scale) m.scale.set(...opts.scale);
     if (opts.position) m.position.set(...opts.position);
     if (opts.rotation) m.rotation.set(...opts.rotation);
-    group.add(m);
+    parent.add(m);
     return m;
   };
 
@@ -1011,6 +1145,97 @@ export function buildNimbusSkinModel(id: NimbusSkinId, powerFxId: PowerFxId = 'c
       rotation: [0.2, 0, -0.35],
       outline: 0.01,
       castShadow: false,
+    });
+    return { group, mats, halo: null };
+  }
+
+  if (id === 'cushion') {
+    const velvet = track(freshNimbusMat(0xb5223e, { emissive: 0x3a0814 }), 1);
+    const velvetDeep = track(freshNimbusMat(0x7a1228, { emissive: 0x24040a }), 1);
+    const gold = track(freshNimbusMat(0xffd55a, { emissive: 0x5c3a00 }), 1);
+    const brass = track(freshNimbusMat(0xc9952e, { emissive: 0x3a2606 }), 1);
+
+    const pillow = new THREE.Group();
+    group.add(pillow);
+    add(
+      NIMBUS_LOBE_MAIN_GEO,
+      velvet,
+      { scale: [2.0, 0.78, 1.04], outline: 0.026 },
+      pillow,
+    );
+    add(
+      CUSHION_PIPING_GEO,
+      gold,
+      { outline: false, castShadow: false },
+      pillow,
+    );
+
+    for (const side of [-1, 1] as const) {
+      const dimple = add(
+        UNIT_SPHERE,
+        velvetDeep,
+        {
+          scale: [0.19, 0.17, 0.06],
+          position: [0, 0.04, side * 0.445],
+          outline: false,
+          castShadow: false,
+        },
+        pillow,
+      );
+      dimple.receiveShadow = false;
+      const button = add(
+        UNIT_SPHERE,
+        brass,
+        {
+          scale: [0.075, 0.075, 0.04],
+          position: [0, 0.04, side * 0.505],
+          outline: 0.01,
+          castShadow: false,
+        },
+        pillow,
+      );
+      button.receiveShadow = false;
+    }
+
+    const tassels: THREE.Group[] = [];
+    const corners: [number, number][] = [
+      [-0.78, -0.2],
+      [0.78, -0.2],
+      [-0.78, 0.2],
+      [0.78, 0.2],
+    ];
+    for (const [x, z] of corners) {
+      const tassel = new THREE.Group();
+      tassel.position.set(x, -0.11, z);
+      add(UNIT_SPHERE, gold, {
+        scale: [0.06, 0.06, 0.06],
+        outline: 0.01,
+        castShadow: false,
+      }, tassel);
+      add(UNIT_CYL_12, brass, {
+        scale: [0.022, 0.16, 0.022],
+        position: [0, -0.09, 0],
+        outline: 0.008,
+        castShadow: false,
+      }, tassel);
+      add(UNIT_CONE_6, gold, {
+        scale: [0.075, 0.2, 0.075],
+        position: [0, -0.25, 0],
+        outline: 0.012,
+        castShadow: false,
+      }, tassel);
+      group.add(tassel);
+      tassels.push(tassel);
+    }
+
+    motion.set(group, t => {
+      const breath = Math.sin(t * 2.4);
+      pillow.scale.set(1 - 0.01 * breath, 1 + 0.025 * breath, 1);
+      tassels.forEach((tassel, i) => {
+        const phase = i * 1.7;
+        tassel.rotation.z = 0.16 * Math.sin(t * 2.9 + phase);
+        tassel.rotation.x = 0.1 * Math.sin(t * 2.4 + phase * 0.7);
+      });
     });
     return { group, mats, halo: null };
   }

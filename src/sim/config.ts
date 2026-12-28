@@ -1086,12 +1086,16 @@ export const SUMMIT = {
   boopCooldownMs: 420,
   /** Extra upward counter-gravity lift per tick while Gary floats off a summit Nimbus moon-bounce. */
   moonBounceLift: 0.22,
-  /** Brief apex hitstop freeze-frame duration on Cosmic Dunk and 3x Super-Boop, in milliseconds. */
-  superBoopHitstopMs: 180,
+  /** Session hitstop after summit combos. Contact poses supply the impact beat while physics keeps running. */
+  superBoopHitstopMs: 0,
   /** Height above summit terrain (px) that triggers a Sun Boop or High-Five. */
   boopHeightPx: 185,
   /** Time before Gary performs a solo eager super-hop if not yet flung skyward, in milliseconds. */
   autoJumpMs: 1650,
+  /** Minimum flight duration (ms) before a summit ground contact gets a landing performance. [50, 180] */
+  landingMinAirMs: 100,
+  /** Upward speed (px/tick) that counts as a summit takeoff despite recent ground contact. [1, 4] */
+  presentationTakeoffSpeed: 2,
   /** Horizontal distance behind summitX (px) where the invisible victory guardrail sits. */
   guardBackPx: 160,
   /** Horizontal distance past summitX (px) where the rightward victory guardrail sits. */

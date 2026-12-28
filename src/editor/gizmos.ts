@@ -1,11 +1,16 @@
 import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
+  TRIGGERABLE_ITEM_KINDS,
+  getTriggerPadTargets,
   sampleSurfaceY,
   type CustomItemKind,
   type CustomLevelDoc,
+  type CustomPropKind,
 } from '../sim/custom-level';
 import type { Pt } from '../sim/level';
+import { getCatalogEntry } from './catalog';
+import { toggleTriggerPadTarget } from './trigger-links';
 import {
   mutateHandle,
   type HandleSpec,
@@ -47,13 +52,21 @@ export interface GizmoCallbacks {
   onMutate: (mutator: (doc: CustomLevelDoc) => void, commitHistory: boolean) => void;
   onPanDelta: (dxScreen: number, dyScreen: number) => void;
   onZoomWheel: (deltaY: number, clientX: number, clientY: number) => void;
-  onPlaceAt: (kind: CustomItemKind, worldX: number, worldY: number) => void;
+  onPlaceAt: (kind: CustomItemKind, worldX: number, worldY: number, propKind?: CustomPropKind) => void;
   onDeleteItem: (id: string) => void;
   onDeleteNode: (index: number) => void;
   onInsertNode: (afterIndex: number, pt: Pt) => void;
-  onRepeatPlace?: (kind: CustomItemKind, start: Pt, end: Pt, spacing: number, maxCount: number) => void;
+  onRepeatPlace?: (
+    kind: CustomItemKind,
+    start: Pt,
+    end: Pt,
+    spacing: number,
+    maxCount: number,
+    propKind?: CustomPropKind,
+  ) => void;
   onPasteAt?: (worldX: number, worldY: number) => void;
   onToast?: (message: string) => void;
+  onLinkingPadChange?: (padId: string | null) => void;
 }
 
 function distSq(ax: number, ay: number, bx: number, by: number): number {
@@ -81,8 +94,11 @@ export class EditorGizmos {
   private doc: CustomLevelDoc | null = null;
   private tool: EditorTool = 'select';
   private placeKind: CustomItemKind = 'pond';
+  private placePropKind: CustomPropKind = 'cairn';
   private selection: EditorSelection = { kind: 'none' };
   private visible = true;
+  /** Active triggerPad id while click-to-wire pick mode is engaged. */
+  linkingPadId: string | null = null;
   private options: GizmoOptions = {
     snap: { ...DEFAULT_SNAP },
     brush: { ...DEFAULT_BRUSH },
@@ -125,12 +141,18 @@ export class EditorGizmos {
     placeKind: CustomItemKind,
     selection: EditorSelection,
     options?: Partial<GizmoOptions>,
+    placePropKind?: CustomPropKind,
   ): void {
     this.doc = doc;
     this.tool = tool;
     this.placeKind = placeKind;
+    if (placePropKind) this.placePropKind = placePropKind;
     this.selection = selection;
     if (options) this.setOptions(options);
+  }
+
+  setLinkingPadId(padId: string | null): void {
+    this.linkingPadId = padId;
   }
 
   setOptions(options: Partial<GizmoOptions>): void {
@@ -180,12 +202,14 @@ export class EditorGizmos {
       doc: this.doc,
       tool: this.tool,
       placeKind: this.placeKind,
+      placePropKind: this.placePropKind,
       selection: this.selection,
       options: this.options,
       hover: this.hover,
       drag: this.drag,
       pointerClient: this.pointerClient,
       spaceHeld: this.spaceHeld,
+      linkingPadId: this.linkingPadId,
     });
     this.updateHover();
     this.updateCursor();
@@ -358,6 +382,10 @@ export class EditorGizmos {
       this.overlay.svg.style.cursor = 'grab';
       return;
     }
+    if (this.linkingPadId) {
+      this.overlay.svg.style.cursor = 'crosshair';
+      return;
+    }
     if (this.tool === 'place' || this.tool === 'repeat') {
       this.overlay.svg.style.cursor = 'crosshair';
       return;
@@ -470,6 +498,39 @@ export class EditorGizmos {
     const world = this.viewport.screenToWorld(e.clientX, e.clientY);
     if (!world || !Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
 
+    if (this.linkingPadId) {
+      e.preventDefault();
+      const padId = this.linkingPadId;
+      const pad = this.doc.items.find((it) => it.id === padId && it.kind === 'triggerPad');
+      if (!pad || pad.kind !== 'triggerPad') {
+        this.cancelLinking();
+        return;
+      }
+      const hitId = this.hitTestItem(local.x, local.y);
+      const target = hitId ? this.doc.items.find((it) => it.id === hitId) : null;
+      if (target && TRIGGERABLE_ITEM_KINDS.has(target.kind)) {
+        const targetId = target.id;
+        const currentTargets = getTriggerPadTargets(pad);
+        const wasLinked = currentTargets.includes(targetId);
+        const atLimit = !wasLinked && currentTargets.length >= 12;
+        this.callbacks.onMutate((doc) => {
+          const livePad = doc.items.find((it) => it.id === padId && it.kind === 'triggerPad');
+          if (livePad && livePad.kind === 'triggerPad') toggleTriggerPadTarget(livePad, targetId);
+        }, true);
+        const label = getCatalogEntry(target.kind).shortLabel;
+        if (atLimit) this.callbacks.onToast?.('Trigger pad limit reached (12 targets).');
+        else if (wasLinked) this.callbacks.onToast?.(`Unlinked from ${label}`);
+        else this.callbacks.onToast?.(`Linked to ${label}`);
+        return;
+      }
+      if (!target) {
+        this.cancelLinking();
+        return;
+      }
+      this.callbacks.onToast?.('Only triggerable items can be linked.');
+      return;
+    }
+
     // Pending paste placement (Ctrl+Shift+V) commits at the click position.
     if (this.options.clipboardPreview && this.tool !== 'repeat') {
       e.preventDefault();
@@ -479,7 +540,12 @@ export class EditorGizmos {
 
     if (this.tool === 'place') {
       e.preventDefault();
-      this.callbacks.onPlaceAt(this.placeKind, Math.round(world.x), Math.round(world.y));
+      this.callbacks.onPlaceAt(
+        this.placeKind,
+        Math.round(world.x),
+        Math.round(world.y),
+        this.placeKind === 'prop' ? this.placePropKind : undefined,
+      );
       return;
     }
 
@@ -885,6 +951,7 @@ export class EditorGizmos {
       const end = world && Number.isFinite(world.x) && Number.isFinite(world.y)
         ? { x: world.x, y: world.y }
         : finished.current;
+      const propKind = this.placeKind === 'prop' ? this.placePropKind : undefined;
       if (this.callbacks.onRepeatPlace) {
         this.callbacks.onRepeatPlace(
           this.placeKind,
@@ -892,9 +959,15 @@ export class EditorGizmos {
           end,
           this.options.repeat.spacing,
           this.options.repeat.maxCount,
+          propKind,
         );
       } else {
-        this.callbacks.onPlaceAt(this.placeKind, Math.round(finished.start.x), Math.round(finished.start.y));
+        this.callbacks.onPlaceAt(
+          this.placeKind,
+          Math.round(finished.start.x),
+          Math.round(finished.start.y),
+          propKind,
+        );
       }
       this.updateCursor();
       return;
@@ -938,12 +1011,24 @@ export class EditorGizmos {
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {
     if (!this.visible) return;
+    if (e.key === 'Escape' && this.linkingPadId) {
+      e.preventDefault();
+      this.cancelLinking();
+      return;
+    }
     if (e.code === 'Space' && !isEditableElement(e.target) && !isEditableElement(document.activeElement)) {
       e.preventDefault();
       this.spaceHeld = true;
       this.updateCursor();
     }
   };
+
+  private cancelLinking(): void {
+    if (!this.linkingPadId) return;
+    this.linkingPadId = null;
+    this.callbacks.onLinkingPadChange?.(null);
+    this.updateCursor();
+  }
 
   private readonly onKeyUp = (e: KeyboardEvent): void => {
     if (e.code === 'Space') {

@@ -7,7 +7,6 @@ import * as THREE from 'three';
 import { ENERGY, SUMMIT, TICK_MS } from '../src/sim/config';
 import type { PowerKind } from '../src/sim/powers';
 import { Sim, type SimEvent, type SunBoopStyle } from '../src/sim/sim';
-import { LINES } from '../src/sim/lines';
 import { GaryAnimation } from '../src/render/gary-animation';
 import { GaryView } from '../src/render/gary-view';
 import { Fx, setReducedMotion } from '../src/render/fx';
@@ -223,6 +222,9 @@ test('hands-off auto-jump peaks shy of the sun and climax opens the summary afte
   assert.ok(hopAt! - wonAt >= SUMMIT.autoJumpMs - 1e-6, 'auto-jump waits autoJumpMs');
   assert.equal(sim.summitBooped, false, 'solo auto-hop peaks shy of the sun boop height');
   assert.equal(sim.summitBoopStyle, null);
+  assert.equal(sim.summitHaloEarned, false);
+  assert.ok(sim.summitPerformance.nearMissAt !== null);
+  assert.equal(sim.summitPreparation, null);
   assert.equal(sim.summitReadyForSummary, true);
   assert.ok(sim.now - wonAt >= SUMMIT.climaxMs);
 });
@@ -246,7 +248,7 @@ test('Gust launch above boop height emits one highFive sunBoop and finishes afte
   assert.equal(sim.summitBoopStyle, 'highFive');
   assert.ok(sim.summitBoopAt !== null);
   assert.equal(events.filter((e) => e.type === 'sunBoop').length, 1, 'sunBoop emits exactly once');
-  assert.ok(LINES.sunBoop.includes(sim.gary.speech.text), `boop line should come from sunBoop pool, got "${sim.gary.speech.text}"`);
+  assert.equal(sim.summitPerformance.boopPower, 'gust');
 
   const boopAt = sim.summitBoopAt!;
   assert.equal(sim.summitReadyForSummary, false, 'summary waits postBoopMs after the boop');
@@ -290,7 +292,7 @@ test('cosmicDunk triggers from Nimbus bounce, Tether latch, or two power touches
     assert.ok(boop);
     assert.equal(boop!.style, 'cosmicDunk');
     assert.equal(sim.summitBoopStyle, 'cosmicDunk');
-    assert.ok(LINES.sunCosmicDunk.includes(sim.gary.speech.text));
+    assert.equal(sim.summitPerformance.boopPower, 'nimbus');
   }
 
   // 2) Tether latch + upward Gust.
@@ -315,6 +317,8 @@ test('cosmicDunk triggers from Nimbus bounce, Tether latch, or two power touches
     assert.equal(boop!.style, 'cosmicDunk');
     assert.equal(sim.summitBoopStyle, 'cosmicDunk');
     assert.equal(sim.summitBooped, true);
+    assert.equal(sim.summitPerformance.boopPower, 'tether');
+    assert.equal(anchor.phase, 'dissolve');
   }
 
   // 3) Two separate Gust touches (respecting the 250 ms gust cooldown).
@@ -352,7 +356,8 @@ test('dropping a boulder into the sun emits one sunBonk without blocking Gary hi
   assert.equal(sim.summitSunBonked, true);
   assert.equal(sim.summitBooped, false, 'a rock bonk does not count as Gary booping the sun');
   assert.equal(sim.summitBoopStyle, null);
-  assert.ok(LINES.sunBonk.includes(sim.gary.speech.text));
+  assert.equal(sim.summitPerformance.boopPower, null);
+  assert.equal(sim.summitBoopCount, 0);
 
   // Never spams while the boulder hangs around.
   const repeat: SimEvent[] = tickCollect(sim, 45);
@@ -403,7 +408,8 @@ test('SunView summit invitation glow, boop flinch/shockwave, quality, reducedMot
     sun.triggerBoop('cosmicDunk');
     sun.update(camera, sample, 0);
     assert.equal(ring.visible, true);
-    assert.ok(ring.material.opacity > 0.9, 'ring starts bright');
+    const peakRingOpacity = ring.material.opacity;
+    assert.ok(peakRingOpacity > 0);
     assert.equal(ring.material.blending, THREE.AdditiveBlending);
     assert.equal(ring.material.depthWrite, false);
     assert.equal(ring.material.fog, false);
@@ -411,7 +417,7 @@ test('SunView summit invitation glow, boop flinch/shockwave, quality, reducedMot
     assert.notEqual(core.material.color.getHex(), baseCore, 'boop flashes the sun core');
     sun.update(camera, sample, 0.3);
     assert.ok(ring.scale.x > 1.5, 'ring expands outward');
-    assert.ok(ring.material.opacity < 0.9, 'ring fades as it expands');
+    assert.ok(ring.material.opacity < peakRingOpacity, 'ring fades as it expands');
     assert.notEqual(sun.group.scale.x, sun.group.scale.y, 'sun squash-stretches elastically');
     sun.update(camera, sample, 0.8);
     assert.equal(ring.visible, false, 'ring hides after 0.65 s and boop settles by 0.75 s');
@@ -433,7 +439,10 @@ test('SunView summit invitation glow, boop flinch/shockwave, quality, reducedMot
     sun.update(camera, sample, 2.0);
     assert.ok(Math.abs(sun.group.scale.x - sun.group.scale.y) < 1e-9, 'reducedMotion skips squash-stretch wobble');
     assert.equal(ring.visible, true);
-    assert.ok(Math.abs(ring.scale.x - 2.0) < 1e-9, 'reducedMotion ring does not expand');
+    const calmRingRadius = ring.scale.x;
+    sun.update(camera, sample, 2.2);
+    assert.equal(ring.scale.x, calmRingRadius, 'reducedMotion ring does not expand');
+    assert.ok(ring.material.opacity < peakRingOpacity);
     sun.reset();
     assert.equal(ring.visible, false);
     sun.update(camera, sample, 3.0);
@@ -443,51 +452,140 @@ test('SunView summit invitation glow, boop flinch/shockwave, quality, reducedMot
   });
 });
 
-test('GaryAnimation plays 3-phase won poses and stays calm under reducedMotion', () => {
-  const { sim } = summitSim(['gust', 'nimbus', 'tether']);
+test('the far sun watches a summit approach and clears its reactions when hidden or switched', () => {
+  withFakeDom(() => {
+    const { sim, level } = summitSim();
+    const sun = new SunView(new THREE.Scene());
+    const camera = new THREE.PerspectiveCamera(45, 0.56, 0.1, 1000);
+    camera.position.set(level.summitX / 40, -sim.summitContactY / 40, 26);
+    camera.lookAt(camera.position.x, camera.position.y, 0);
+    const atmo = new Atmosphere(level.summitX, level.start.x, 'sunny').sample(level.summitX);
+    const watch = sun.group.getObjectByName('sunWatchFace')!;
+    const face = sun.group.getObjectByName('sunFace')!;
+    const ring = sun.group.getObjectByName('sunBoopRing')!;
+    const shades = sun.group.getObjectByName('sunShades')!;
+    tickCollect(sim, 44);
+    sun.setSummitMode(true);
+    sun.update(camera, atmo, 1, undefined, sim);
+    assert.equal(watch.visible, true);
+    assert.ok(sun.group.position.z < -100, 'the summit face stays in the far sky');
+
+    sun.triggerBoop('cosmicDunk', 2);
+    sun.triggerBoop('sunBonk', 0);
+    sun.update(camera, atmo, 1.1, undefined, sim);
+    assert.equal(ring.visible, true);
+    assert.equal(shades.visible, true);
+    sun.setHidden(true);
+    sun.triggerBoop('superBoop', 3);
+    sun.update(camera, atmo, 1.2, undefined, sim);
+    assert.equal(sun.group.visible, false);
+    assert.equal(face.visible, false);
+    sun.setHidden(false);
+    sun.setTargetKind('moon');
+    sun.setSummitMode(true);
+    sun.update(camera, atmo, 1.3, undefined, sim);
+    assert.equal(face.visible, false);
+    sun.reset();
+    sun.setTargetKind('sun');
+    sun.setSummitMode(true);
+    sun.update(camera, atmo, 1.4, undefined, sim);
+    assert.equal(face.visible, true);
+    assert.equal(ring.visible, false);
+    assert.equal(shades.visible, false);
+    sun.dispose();
+  });
+});
+
+test('Gary prepares, lands his one-finger-short hop once, and can be relaunched during recovery', () => {
+  const { sim } = summitSim();
   const animation = new GaryAnimation();
   const g = sim.gary;
+  tickCollect(sim, 20);
+  const arrival = { ...animation.sample(sim) };
+  assert.ok(arrival.gazeY > 0 && arrival.bodyY <= 0);
+  while (sim.now - sim.wonAt! < SUMMIT.autoJumpMs * 0.94) tickCollect(sim, 1);
+  const squat = { ...animation.sample(sim) };
+  assert.ok(squat.knL > arrival.knL && squat.bodyY < arrival.bodyY);
+  while (sim.summitPerformance.nearMissAt === null && !sim.summitReadyForSummary) tickCollect(sim, 1);
+  assert.ok(sim.summitPerformance.nearMissAt !== null);
+  const short = { ...animation.sample(sim) };
+  assert.ok(short.pupil > arrival.pupil);
+  assert.equal(sim.summitPerformance.landedAt, null, 'apex cannot trigger compression');
+  while (sim.summitPerformance.landedAt === null && !sim.summitReadyForSummary) tickCollect(sim, 1);
+  const landedAt = sim.summitPerformance.landedAt;
+  assert.ok(landedAt !== null);
+  const compression = { ...animation.sample(sim) };
+  tickCollect(sim, 13);
+  const checking = { ...animation.sample(sim) };
+  assert.ok(compression.knL > checking.knL);
+  assert.equal(sim.summitPerformance.landedAt, landedAt, 'standing contact is a single landing');
+  assert.equal(sim.summitPreparation, null);
 
-  // Phase 1: pre-boop on ground, excited hop and skyward beckon.
-  g.lastGroundAt = sim.now;
-  Matter.Body.setVelocity(g.body, { x: 0, y: 0 });
-  const pre = animation.sample(sim);
-  assert.equal(pre.yaw, 0);
-  assert.ok(pre.headTilt < -0.3);
-  assert.ok(pre.shLz > 2.0 && pre.shRz < -2.0);
-  assert.ok(pre.bodyY > -0.1);
+  sim.powers.gust(g.x, g.y, g.x, g.y - 300);
+  const launched = { ...animation.sample(sim) };
+  assert.ok(Math.abs(launched.bodyRotZ) > Math.abs(checking.bodyRotZ));
+  const boop = tickCollect(sim, 45).find((e): e is BoopEvent => e.type === 'sunBoop');
+  assert.equal(boop?.count, 1);
+  assert.equal(sim.summitPerformance.boopPower, 'gust');
+});
 
-  // Phase 2a: rising toward the sun, Superman High-Five Reach.
-  g.lastGroundAt = -1e9;
-  Matter.Body.setVelocity(g.body, { x: 0, y: -8 });
-  const reach = animation.sample(sim);
-  assert.ok(reach.shR < -2.8, `rising arm reaches skyward, got ${reach.shR}`);
-  assert.ok(reach.pupil > 1.2 && reach.mouthOpen > 0.8);
+test('actual summit launches read as a windsock, royal wave, cloud curl, or gymnast tuck', () => {
+  const silhouettes = new Map<PowerKind, ReturnType<GaryAnimation['sample']>>();
+  for (const power of ['gust', 'earth', 'nimbus', 'tether'] as const) {
+    const { sim } = summitSim(power === 'gust' ? ['gust', 'earth'] : ['gust', power]);
+    const animation = new GaryAnimation();
+    const calm = new GaryAnimation();
+    calm.setReducedMotion(true);
+    const g = sim.gary;
+    tickCollect(sim, 14);
+    assert.equal(sim.summitPerformance.power, null, 'equipping a power is not a touch');
+    if (power === 'gust') sim.powers.gust(g.x, g.y, g.x + 30, g.y - 300);
+    if (power === 'earth') sim.powers.raiseEarth(g.x, g.y - 100);
+    if (power === 'nimbus') sim.powers.summonNimbus(g.x, sim.terrain.heightAt(g.x) - 13);
+    if (power === 'tether') sim.powers.summonTether(g.x + 22, g.y - 115);
+    let sawFrame = false;
+    let lastRoll: number | undefined;
+    for (let i = 0; i < 120; i++) {
+      tickCollect(sim, 1);
+      const pose = animation.sample(sim);
+      const still = calm.sample(sim);
+      assert.ok(Object.values(pose).every(Number.isFinite) && Object.values(still).every(Number.isFinite));
+      if (sim.summitPerformance.power !== power || sim.summitPerformance.airAt === null || sim.summitBooped) continue;
+      if (power === 'tether' && lastRoll !== undefined) {
+        assert.ok(Math.abs(pose.bodyRotZ - lastRoll) < Math.PI, 'orbit has no full-turn wrap');
+      }
+      lastRoll = pose.bodyRotZ;
+      if (sawFrame) continue;
+      sawFrame = true;
+      silhouettes.set(power, { ...pose });
+      assert.equal(sim.summitPreparation, null);
+      if (power === 'gust') assert.ok(Math.abs(still.bodyRotZ) < Math.abs(pose.bodyRotZ));
+    }
+    assert.equal(sawFrame, true, power);
+    if (power === 'earth') assert.equal(sim.summitPerformance.boopPower, 'earth');
+  }
+  const gust = silhouettes.get('gust')!;
+  const earth = silhouettes.get('earth')!;
+  const cloud = silhouettes.get('nimbus')!;
+  const tether = silhouettes.get('tether')!;
+  assert.ok(Math.abs(gust.bodyRotZ) > Math.abs(earth.bodyRotZ) && earth.shL < gust.shL);
+  assert.ok(cloud.blink > tether.blink && cloud.knL > earth.knL);
+  assert.ok(tether.knR > gust.knR && tether.lean > earth.lean);
+});
 
-  // Phase 2b: post-boop airborne Starfish Victory Glide.
-  sim.summitBooped = true;
-  sim.summitBoopAt = sim.now;
-  Matter.Body.setVelocity(g.body, { x: 0, y: 1.5 });
-  const glide = animation.sample(sim);
-  assert.ok(glide.shLz > 2.3 && glide.shRz < -2.3);
-  assert.ok(glide.mouthWidth > 1.2);
-
-  // Phase 3: post-boop grounded Champion Pose beside the flag.
-  Matter.Body.setPosition(g.body, { x: g.x, y: sim.terrain.heightAt(g.x) - 16 });
-  g.lastGroundAt = sim.now;
-  Matter.Body.setVelocity(g.body, { x: 0, y: 0 });
-  const hero = animation.sample(sim);
-  assert.equal(hero.yaw, 0);
-  assert.ok(hero.shLz > 2.6 && hero.shRz < -2.6);
-  assert.ok(hero.mouthOpen > 0.6 && hero.mouthWidth > 1.1);
-
-  animation.setReducedMotion(true);
-  sim.now += 500;
-  const calmA = animation.sample(sim);
-  sim.now += 300;
-  const calmB = animation.sample(sim);
-  assert.equal(calmB.bodyY, calmA.bodyY, 'reducedMotion holds a calm steady champion stance');
-  assert.equal(calmA.shLz, calmB.shLz);
+test('a launch after a settled touch gets a fresh presentation and leaves combo history intact', () => {
+  const { sim } = summitSim(['gust', 'nimbus', 'tether']);
+  const g = sim.gary;
+  tickCollect(sim, 14);
+  sim.powers.gust(g.x, g.y, g.x + 30, g.y);
+  tickCollect(sim, 20);
+  assert.equal(sim.summitPerformance.power, null);
+  assert.equal(sim.summitPerformance.landedAt, null, 'a horizontal nudge is not a landing');
+  Matter.Body.setPosition(g.body, { x: g.x, y: sim.summitContactY - 5 });
+  Matter.Body.setVelocity(g.body, { x: 0, y: -3 });
+  const boop = tickCollect(sim, 2).find((e): e is BoopEvent => e.type === 'sunBoop');
+  assert.ok(boop);
+  assert.equal(sim.summitPerformance.boopPower, null, 'an unrelated contact safely falls back to high-five');
 });
 
 test('Fx renders sunBoop fireworks and harmless beanie singe smoke with quality/reducedMotion gates', () => {
@@ -501,7 +599,7 @@ test('Fx renders sunBoop fireworks and harmless beanie singe smoke with quality/
     const before = group.children.length;
     fx.onEvents([{ type: 'sunBoop', style: 'cosmicDunk', x: sim.gary.x, y: sim.gary.y }], sim);
     const normalAdded = group.children.length - before;
-    assert.ok(normalAdded >= 24, `cosmicDunk sunburst should spawn plenty of particles, got ${normalAdded}`);
+    assert.ok(normalAdded > 1, 'the contact accent is accompanied by a burst');
     assert.equal(hasMaterialColor(group, [0xffe46b, 0xfff6c2, 0xff6b6b, 0x66e0ff]), true);
 
     // sunBonk is smaller and orange/gold; highFive sits between.
@@ -684,6 +782,25 @@ test('review-diff regressions: win clears panic/target state and Sky Boulder sun
   assert.ok(bonk!.y <= boopY && bonk!.y >= boopY - 120, `sunBonk should occur inside visible sun band [${boopY - 120}, ${boopY}], got y=${bonk!.y}`);
 });
 
+test('a summit juggle requires both dropping out of the contact band and cooldown', () => {
+  const { sim } = summitSim();
+  const place = (height: number) => {
+    Matter.Body.setPosition(sim.gary.body, { x: sim.level.summitX, y: sim.summitContactY + height });
+    Matter.Body.setVelocity(sim.gary.body, { x: 0, y: 0 });
+    tickCollect(sim, 1);
+  };
+  place(-10);
+  assert.equal(sim.summitBoopCount, 1);
+  place(50);
+  place(-10);
+  assert.equal(sim.summitBoopCount, 1, 'dropping out of the band does not bypass cooldown');
+  tickCollect(sim, Math.ceil(SUMMIT.boopCooldownMs / TICK_MS));
+  place(-10);
+  assert.equal(sim.summitBoopCount, 2);
+  for (let i = 0; i <= SUMMIT.boopCooldownMs / TICK_MS; i++) place(-10);
+  assert.equal(sim.summitBoopCount, 2, 'time alone does not rearm Gary inside the contact band');
+});
+
 test('multi-boop sun juggle (1x -> 2x -> 3x superBoop), power finale gags, expressive sun face, aurora flare, marmot party, and Gary victory halo', () => {
   withFakeDom(() => {
     // 1) Multi-boop escalation: 1x highFive -> 2x cosmicDunk -> 3x superBoop + Victory Halo earned.
@@ -843,5 +960,80 @@ test('multi-boop sun juggle (1x -> 2x -> 3x superBoop), power finale gags, expre
     );
     for (let i = 0; i < 40; i++) fx.update(0.03, sim);
     fx.clear();
+  });
+});
+
+test('review-diff regressions: compact gust/tether summit rays, sunBonk framing/wince clock, and GaryView superBoop eyeCross', () => {
+  withFakeDom(() => {
+    // 1) Gust and Tether summit contact rays stay compact (rayGeo is 16 units tall).
+    for (const power of ['gust', 'tether'] as const) {
+      const { sim } = summitSim(['gust', 'nimbus', 'tether']);
+      const g = sim.gary;
+      if (power === 'gust') sim.powers.gust(g.x, g.y, g.x + 25, g.y - 300);
+      else {
+        sim.powers.summonTether(g.x + 22, g.y - 115);
+        for (let i = 0; i < 20; i++) tickCollect(sim, 1);
+        sim.powers.gust(g.x, g.y, g.x, g.y - 260);
+      }
+      let boop: BoopEvent | undefined;
+      for (let i = 0; i < 120 && !boop; i++) {
+        boop = tickCollect(sim, 1).find((e): e is BoopEvent => e.type === 'sunBoop');
+      }
+      assert.ok(boop, `${power} should produce a sunBoop`);
+      const fxScene = new THREE.Scene();
+      const fx = new Fx(fxScene);
+      setReducedMotion(false);
+      fx.onEvents([boop!], sim);
+      fxScene.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.isMesh && m.geometry === (m.geometry as THREE.PlaneGeometry) && m.geometry.type === 'PlaneGeometry') {
+          assert.ok(m.scale.y <= 0.15, `${power} rayGeo scaleY (${m.scale.y}) should stay compact`);
+        }
+      });
+      fx.clear();
+    }
+
+    // 2) sunBonk triggers accusing watch face after reset even at large t, without snapping sun framing to the rock.
+    const { sim, level } = summitSim();
+    const scene = new THREE.Scene();
+    const camera = new THREE.PerspectiveCamera(42, 16 / 9, 0.1, 600);
+    camera.position.set(level.summitX / 40, -sim.summitContactY / 40, 26);
+    camera.lookAt(level.summitX / 40, -sim.summitContactY / 40, 0);
+    camera.updateMatrixWorld();
+    const sun = new SunView(scene);
+    const sample = new Atmosphere(level.summitX, 0, 'sunny').sample(level.summitX);
+    sun.reset();
+    sun.setSummitMode(true);
+    sun.triggerBoop('sunBonk', 0, level.summitX / 40 - 6, -sim.summitContactY / 40);
+    sun.update(camera, sample, 50.0, undefined, sim);
+    const watchFace = sun.group.getObjectByName('sunWatchFace')!;
+    sun.update(camera, sample, 50.3, undefined, sim);
+    assert.equal(watchFace.visible, true, 'sunBonk accusing watch face should show even after reset at large t');
+    sun.dispose();
+
+    // 3) GaryView applies Pose.eyeCross during superBoop recovery without needing Renderer, and skips stale gag on later hops.
+    const { sim: sSim } = summitSim();
+    const place = (h: number) => {
+      Matter.Body.setPosition(sSim.gary.body, { x: sSim.level.summitX, y: sSim.summitContactY + h });
+      Matter.Body.setVelocity(sSim.gary.body, { x: 0, y: 0 });
+      tickCollect(sSim, 1);
+    };
+    for (let boop = 0; boop < SUMMIT.maxBoops; boop++) {
+      place(-10);
+      place(60);
+      tickCollect(sSim, Math.ceil(SUMMIT.boopCooldownMs / TICK_MS));
+    }
+    assert.equal(sSim.summitBoopStyle, 'superBoop');
+    // Drop Gary cleanly to ground and advance into the cross-eyed hat-admiring beat (age ~600ms).
+    while (sSim.summitPerformance.landedAt === null) tickCollect(sSim, 1);
+    tickCollect(sSim, Math.round(600 / TICK_MS));
+    const gScene = new THREE.Scene();
+    const gView = new GaryView(gScene);
+    gView.update(sSim, 1 / 60, false, 1);
+    assert.ok(
+      gView.rig.pupilL.position.x > gView.rig.eyeL.position.x + 0.01 &&
+        gView.rig.pupilR.position.x < gView.rig.eyeR.position.x - 0.01,
+      'GaryView should cross Gary eyes inward during superBoop hat-admiring recovery',
+    );
   });
 });

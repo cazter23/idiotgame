@@ -18,6 +18,7 @@ export class Bear implements Hazard {
   passed = false;
   removed = false;
   readonly body: Matter.Body;
+  readonly elevated: boolean;
   dir: 1 | -1 = 1;
   scaredUntil = 0;
   fleeDir = 1;
@@ -32,6 +33,8 @@ export class Bear implements Hazard {
   ) {
     this.lureText = def.lureText?.trim() || 'BEAR!! HUG!!';
     this.dir = def.facing ?? 1;
+    const terrainY = ctx.terrain.heightAt((def.minX + def.maxX) / 2);
+    this.elevated = def.y < terrainY - 36;
     this.body = Matter.Bodies.rectangle((def.minX + def.maxX) / 2, def.y, 74, 44, {
       chamfer: { radius: 16 },
       density: 0.004,
@@ -128,6 +131,10 @@ export class Bear implements Hazard {
       return;
     }
     this.chronoFrozen = false;
+    if (this.elevated) {
+      Matter.Body.setPosition(this.body, { x: this.body.position.x, y: this.def.y });
+      Matter.Body.setVelocity(this.body, { x: this.body.velocity.x, y: 0 });
+    }
     // An electrified pillar beside it discharges into the bear once per pillar.
     if (!this.scared(now)) {
       for (const p of this.ctx.powers.pillars) {
@@ -171,7 +178,11 @@ export class Bear implements Hazard {
       Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
       return;
     }
-    Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.body.velocity.y });
+    if (this.elevated) {
+      Matter.Body.setPosition(this.body, { x: this.body.position.x, y: this.def.y });
+      Matter.Body.setVelocity(this.body, { x: this.body.velocity.x, y: 0 });
+    }
+    Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.elevated ? 0 : this.body.velocity.y });
   }
 
   owns(body: Matter.Body) {

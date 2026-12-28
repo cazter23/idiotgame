@@ -349,6 +349,26 @@ test('every EarthSkinId renders in PillarView across heights and clears without 
   }
 });
 
+test('Sun Obelisk bands wrap strictly outside the sandstone shaft and hide capstone during windup', async () => {
+  const { buildEarthSkinModel } = await import('../src/render/models/power-cosmetics');
+  const obelisk = buildEarthSkinModel('obelisk', 1.6);
+  obelisk.setHeight(0.08);
+  const capstone = obelisk.group.children.find((child) => child.type === 'Group' && child.children.length === 1);
+  assert.ok(capstone, 'obelisk should contain a capstone group');
+  assert.equal(capstone.visible, false, 'capstone should stay hidden at tiny windup height');
+
+  obelisk.setHeight(3.2);
+  obelisk.group.updateMatrixWorld(true);
+  assert.equal(capstone.visible, true, 'capstone should be visible once raised');
+  // Shaft front face at middle (frac = 0.5) sits at z = 0.7071 * 0.8 * shaftSz (0.9) ≈ 0.509.
+  const midBand = obelisk.group.children.find(
+    (child) => child.type === 'Group' && child.visible && Math.abs(child.position.y + 1.6) < 0.05,
+  );
+  assert.ok(midBand, 'middle hieroglyph band should be visible at h=3.2');
+  const bandBox = new THREE.Box3().setFromObject(midBand);
+  assert.ok(bandBox.max.z > 0.52, `middle band max.z (${bandBox.max.z.toFixed(3)}) should extend proud of sandstone shaft`);
+});
+
 test('every BoulderSkinId builds god boulders cleanly while natural boulders stay identical', () => {
   const naturalSignature = (skin: (typeof BOULDER_SKINS)[number]['id']) => {
     const group = makeBoulder(0.8, false, 2, 500, DEFAULT_BIOME_MAP, 'classic', skin);

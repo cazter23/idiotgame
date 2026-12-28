@@ -2,9 +2,9 @@ import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
   CUSTOM_PROP_KINDS,
-  TRIGGERABLE_ITEM_KINDS,
   type CustomItem,
   type CustomItemKind,
+  type CustomPropKind,
 } from '../sim/custom-level';
 import type { LevelVisualTheme } from '../sim/level';
 import { clamp, snap } from './utils';
@@ -97,6 +97,23 @@ const LURE_FIELD: FieldDef = {
   defaultValue: '',
 };
 
+const GROUND_Y_OFFSET_FIELD: FieldDef = {
+  key: 'yOffset',
+  label: 'Height Offset',
+  type: 'number',
+  min: B.groundItemYOffset.min,
+  max: B.groundItemYOffset.max,
+  step: 10,
+  defaultValue: B.groundItemYOffset.default,
+  unit: 'px',
+};
+
+function groundItemYOffset(yOffset?: number): number | undefined {
+  if (yOffset === undefined || !Number.isFinite(yOffset)) return undefined;
+  const clamped = Math.round(clamp(yOffset, B.groundItemYOffset.min, B.groundItemYOffset.max));
+  return clamped === 0 ? undefined : clamped;
+}
+
 const FACING_OPTIONS = [
   { value: -1, label: 'Left (Downhill)' },
   { value: 1, label: 'Right (Uphill)' },
@@ -118,7 +135,7 @@ const MOVING_STYLE_OPTIONS = [
   { value: 'cloudLift', label: 'Cloud Lift' },
 ] as const;
 
-const PROP_LABEL_MAP: Record<(typeof CUSTOM_PROP_KINDS)[number], string> = {
+const PROP_LABEL_MAP: Record<CustomPropKind, string> = {
   picnic: 'Picnic Blanket',
   crate: 'Supply Crate',
   snappedTrunk: 'Snapped Trunk',
@@ -135,11 +152,78 @@ const PROP_LABEL_MAP: Record<(typeof CUSTOM_PROP_KINDS)[number], string> = {
   hikerSnowman: 'Hiker Snowman',
   tikiTotem: 'Tiki Totem',
   marmot: 'Marmot Cameo',
+  campfireRing: 'Campfire Ring',
+  trailLantern: 'Trail Lantern',
+  waypost: 'Waypost Sign',
+  iceStatue: 'Ice Gary Statue',
+  skiPylon: 'Ski Lift Pylon',
+  tikiTorch: 'Tiki Torch',
+  glowShrooms: 'Glow Shrooms',
+  saguaro: 'Saguaro Cactus',
+  sundial: 'Ancient Sundial',
+  neonGate: 'Neon Portal Arch',
+  crystalCluster: 'Crystal Cluster',
+  radarDish: 'Observatory Dish',
+  streetLamp: 'City Streetlamp',
+  trophyPlinth: 'Golden Trophy',
+  goldenArch: 'Celestial Arch',
+  sphinxMarmot: 'Marmot Sphinx',
+  crackedHourglass: 'Cracked Hourglass',
+  velvetPost: 'Velvet Stanchion',
 };
 
-const PROP_KIND_OPTIONS = CUSTOM_PROP_KINDS.map((value) => ({
-  value,
-  label: PROP_LABEL_MAP[value],
+const PROP_SHORT_LABEL_MAP: Record<CustomPropKind, string> = {
+  picnic: 'Picnic',
+  crate: 'Crate',
+  snappedTrunk: 'Trunk',
+  cairn: 'Cairn',
+  incidentBoard: 'Board',
+  clawedPost: 'Clawed',
+  singedGear: 'Gear',
+  flattenedCamp: 'Camp',
+  bentSign: 'Bent Sign',
+  oldShrine: 'Shrine',
+  closedBarrier: 'Barrier',
+  brokenSled: 'Sled',
+  slalomGate: 'Slalom',
+  hikerSnowman: 'Snowman',
+  tikiTotem: 'Tiki',
+  marmot: 'Marmot',
+  campfireRing: 'Campfire',
+  trailLantern: 'Lantern',
+  waypost: 'Waypost',
+  iceStatue: 'Ice Gary',
+  skiPylon: 'Ski Pylon',
+  tikiTorch: 'Torch',
+  glowShrooms: 'Shrooms',
+  saguaro: 'Cactus',
+  sundial: 'Sundial',
+  neonGate: 'Neon Gate',
+  crystalCluster: 'Crystals',
+  radarDish: 'Radar',
+  streetLamp: 'Lamp',
+  trophyPlinth: 'Trophy',
+  goldenArch: 'Gold Arch',
+  sphinxMarmot: 'Sphinx',
+  crackedHourglass: 'Hourglass',
+  velvetPost: 'Velvet Post',
+};
+
+export interface PropKindOption {
+  propKind: CustomPropKind;
+  label: string;
+  shortLabel: string;
+}
+
+export const PROP_KIND_OPTIONS: readonly PropKindOption[] = CUSTOM_PROP_KINDS.map((propKind) => ({
+  propKind,
+  label: PROP_LABEL_MAP[propKind],
+  shortLabel: PROP_SHORT_LABEL_MAP[propKind],
+}));
+
+const PROP_SELECT_OPTIONS = PROP_KIND_OPTIONS.map((option) => ({
+  value: option.propKind,
+  label: option.label,
 }));
 
 const MARMOT_GAG_OPTIONS = [
@@ -151,8 +235,6 @@ const MARMOT_GAG_OPTIONS = [
   { value: 'scarf', label: 'Scarf' },
   { value: 'wave', label: 'Friendly Wave' },
 ] as const;
-
-const TRIGGERABLE_KINDS_LIST: readonly CustomItemKind[] = [...TRIGGERABLE_ITEM_KINDS];
 
 export const CATALOG: readonly CatalogEntry[] = [
   // ── PITS ────────────────────────────────────────────────────────────────────
@@ -232,13 +314,17 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Patrolling friend-shaped apex predator. Gary insists on a hug.',
     color: '#8c5328',
     badge: 'BR',
-    create: (id, x) => ({
-      id,
-      kind: 'bear',
-      x: Math.round(x),
-      patrolHalfWidth: B.patrolHalfWidth.bearDefault,
-      facing: -1,
-    }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'bear',
+        x: Math.round(x),
+        patrolHalfWidth: B.patrolHalfWidth.bearDefault,
+        facing: -1,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       {
         key: 'patrolHalfWidth',
@@ -251,6 +337,7 @@ export const CATALOG: readonly CatalogEntry[] = [
         unit: 'px',
       },
       { key: 'facing', label: 'Initial Facing', type: 'select', options: FACING_OPTIONS, defaultValue: -1 },
+      GROUND_Y_OFFSET_FIELD,
       LURE_FIELD,
     ],
   },
@@ -262,13 +349,17 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Paws the ground and headbutts Gary downhill. Gust it uphill for a boost!',
     color: '#b5946d',
     badge: 'GT',
-    create: (id, x) => ({
-      id,
-      kind: 'goat',
-      x: Math.round(x),
-      patrolHalfWidth: B.patrolHalfWidth.goatDefault,
-      facing: -1,
-    }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'goat',
+        x: Math.round(x),
+        patrolHalfWidth: B.patrolHalfWidth.goatDefault,
+        facing: -1,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       {
         key: 'patrolHalfWidth',
@@ -281,6 +372,7 @@ export const CATALOG: readonly CatalogEntry[] = [
         unit: 'px',
       },
       { key: 'facing', label: 'Initial Facing', type: 'select', options: FACING_OPTIONS, defaultValue: -1 },
+      GROUND_Y_OFFSET_FIELD,
       LURE_FIELD,
     ],
   },
@@ -323,9 +415,19 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Dangles a glowing jungle berry. Clog its jaws with a boulder or snap free with Gust.',
     color: '#349949',
     badge: 'CP',
-    create: (id, x) => ({ id, kind: 'chomper', x: Math.round(x), facing: -1 }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'chomper',
+        x: Math.round(x),
+        facing: -1,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       { key: 'facing', label: 'Facing', type: 'select', options: FACING_OPTIONS, defaultValue: -1 },
+      GROUND_Y_OFFSET_FIELD,
       LURE_FIELD,
     ],
   },
@@ -623,16 +725,21 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Giant springy jungle cap that launches Gary skyward onto upper routes.',
     color: '#d94862',
     badge: 'MS',
-    create: (id, x) => ({
-      id,
-      kind: 'mushroom',
-      x: Math.round(x),
-      radius: B.mushroomRadius.default,
-      bounceVy: B.mushroomBounceVy.default,
-    }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'mushroom',
+        x: Math.round(x),
+        radius: B.mushroomRadius.default,
+        bounceVy: B.mushroomBounceVy.default,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       { key: 'radius', label: 'Cap Radius', type: 'number', min: B.mushroomRadius.min, max: B.mushroomRadius.max, step: 2, defaultValue: B.mushroomRadius.default, unit: 'px' },
       { key: 'bounceVy', label: 'Bounce Power', type: 'number', min: B.mushroomBounceVy.min, max: B.mushroomBounceVy.max, step: 0.5, defaultValue: B.mushroomBounceVy.default },
+      GROUND_Y_OFFSET_FIELD,
     ],
   },
   {
@@ -708,20 +815,25 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Rumbles then blasts a steam jet. Catch the outer plume for a safe aerial lift!',
     color: '#22a6b3',
     badge: 'GY',
-    create: (id, x) => ({
-      id,
-      kind: 'geyser',
-      x: Math.round(x),
-      gentle: false,
-      angleDeg: B.geyserAngleDeg.default,
-      periodMs: B.geyserPeriodMs.default,
-      phaseOffsetMs: B.phaseOffsetMs.default,
-    }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'geyser',
+        x: Math.round(x),
+        gentle: false,
+        angleDeg: B.geyserAngleDeg.default,
+        periodMs: B.geyserPeriodMs.default,
+        phaseOffsetMs: B.phaseOffsetMs.default,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       { key: 'gentle', label: 'Gentle Practice Vent', type: 'boolean', defaultValue: false },
       { key: 'angleDeg', label: 'Plume Tilt', type: 'number', min: B.geyserAngleDeg.min, max: B.geyserAngleDeg.max, step: 5, defaultValue: B.geyserAngleDeg.default, unit: '°' },
       { key: 'periodMs', label: 'Cycle Time', type: 'number', min: B.geyserPeriodMs.min, max: B.geyserPeriodMs.max, step: 200, defaultValue: B.geyserPeriodMs.default, unit: 'ms' },
       { key: 'phaseOffsetMs', label: 'Phase Offset', type: 'number', min: B.phaseOffsetMs.min, max: B.phaseOffsetMs.max, step: 200, defaultValue: B.phaseOffsetMs.default, unit: 'ms' },
+      GROUND_Y_OFFSET_FIELD,
       LURE_FIELD,
     ],
   },
@@ -987,6 +1099,33 @@ export const CATALOG: readonly CatalogEntry[] = [
     ],
   },
   {
+    kind: 'gravityZone',
+    category: 'elements',
+    label: 'Gravity Pocket',
+    shortLabel: 'Gravity',
+    blurb: 'Resizable trail box with its own gravity multiplier — floaty hops or heavy slam shafts!',
+    color: '#7dd3fc',
+    badge: 'GZ',
+    create: (id, x, yOffset) => ({
+      id,
+      kind: 'gravityZone',
+      x: Math.round(x),
+      width: B.gravityZoneWidth.default,
+      height: B.gravityZoneHeight.default,
+      yOffset:
+        yOffset !== undefined
+          ? clamp(snap(yOffset, 10), B.gravityZoneYOffset.min, B.gravityZoneYOffset.max)
+          : B.gravityZoneYOffset.default,
+      gravityScale: B.gravityZoneScale.default,
+    }),
+    fields: [
+      { key: 'width', label: 'Width', type: 'number', min: B.gravityZoneWidth.min, max: B.gravityZoneWidth.max, step: 20, defaultValue: B.gravityZoneWidth.default, unit: 'px' },
+      { key: 'height', label: 'Height', type: 'number', min: B.gravityZoneHeight.min, max: B.gravityZoneHeight.max, step: 10, defaultValue: B.gravityZoneHeight.default, unit: 'px' },
+      { key: 'yOffset', label: 'Height Offset', type: 'number', min: B.gravityZoneYOffset.min, max: B.gravityZoneYOffset.max, step: 10, defaultValue: B.gravityZoneYOffset.default, unit: 'px' },
+      { key: 'gravityScale', label: 'Gravity (×)', type: 'number', min: B.gravityZoneScale.min, max: B.gravityZoneScale.max, step: 0.05, defaultValue: B.gravityZoneScale.default },
+    ],
+  },
+  {
     kind: 'sunFlare',
     category: 'elements',
     label: 'Sun Flare Pillar',
@@ -1109,9 +1248,44 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Custom respawn checkpoint where Gary revives after a disaster.',
     color: '#10b981',
     badge: 'CK',
-    create: (id, x) => ({ id, kind: 'checkpoint', x: Math.round(x), label: 'Camp' }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'checkpoint',
+        x: Math.round(x),
+        label: 'Camp',
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       { key: 'label', label: 'Flag Label', type: 'text', maxLength: 20, placeholder: 'Camp', defaultValue: 'Camp' },
+      GROUND_Y_OFFSET_FIELD,
+    ],
+  },
+  {
+    kind: 'quipTrigger',
+    category: 'markers',
+    label: 'Gary Quip',
+    shortLabel: 'Quip',
+    blurb: 'Invisible story beat that makes Gary say a custom line when he walks past.',
+    color: '#f59e0b',
+    badge: 'QP',
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'quipTrigger',
+        x: Math.round(x),
+        text: 'ooh neat!!',
+        once: true,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
+    fields: [
+      { key: 'text', label: 'Quip Line', type: 'text', maxLength: CUSTOM_LIMITS.maxQuoteLength, placeholder: 'ooh neat!!', defaultValue: 'ooh neat!!' },
+      { key: 'once', label: 'Say Once', type: 'boolean', defaultValue: true },
+      GROUND_Y_OFFSET_FIELD,
     ],
   },
   {
@@ -1119,18 +1293,23 @@ export const CATALOG: readonly CatalogEntry[] = [
     category: 'markers',
     label: 'Trigger Pedal',
     shortLabel: 'Trigger',
-    blurb: 'Pressure pad that activates a linked mover, slab, geyser, blowhole, or tube!',
+    blurb: 'Pressure pad that activates linked targets — wire several or add a delay!',
     color: '#ec4899',
     badge: 'TP',
-    create: (id, x) => ({
-      id,
-      kind: 'triggerPad',
-      x: Math.round(x),
-      width: B.triggerPadWidth.default,
-    }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'triggerPad',
+        x: Math.round(x),
+        width: B.triggerPadWidth.default,
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
       { key: 'width', label: 'Pad Width', type: 'number', min: B.triggerPadWidth.min, max: B.triggerPadWidth.max, step: 4, defaultValue: B.triggerPadWidth.default, unit: 'px' },
-      { key: 'targetId', label: 'Linked Item', type: 'targetItem', targetKinds: TRIGGERABLE_KINDS_LIST, defaultValue: '' },
+      { key: 'delayMs', label: 'Delay', type: 'number', min: B.triggerPadDelayMs.min, max: B.triggerPadDelayMs.max, step: 100, defaultValue: B.triggerPadDelayMs.default, unit: 'ms' },
+      GROUND_Y_OFFSET_FIELD,
     ],
   },
 
@@ -1143,9 +1322,19 @@ export const CATALOG: readonly CatalogEntry[] = [
     blurb: 'Environmental storytelling prop placed behind the trail (zero gameplay collision).',
     color: '#5c946e',
     badge: 'PR',
-    create: (id, x) => ({ id, kind: 'prop', x: Math.round(x), propKind: 'cairn' }),
+    create: (id, x, yOffset) => {
+      const yo = groundItemYOffset(yOffset);
+      return {
+        id,
+        kind: 'prop',
+        x: Math.round(x),
+        propKind: 'cairn',
+        ...(yo !== undefined ? { yOffset: yo } : {}),
+      };
+    },
     fields: [
-      { key: 'propKind', label: 'Prop Type', type: 'select', options: PROP_KIND_OPTIONS, defaultValue: 'cairn' },
+      { key: 'propKind', label: 'Prop Type', type: 'select', options: PROP_SELECT_OPTIONS, defaultValue: 'cairn' },
+      GROUND_Y_OFFSET_FIELD,
       {
         key: 'facing',
         label: 'Facing',
@@ -1184,6 +1373,27 @@ export function getCatalogEntry(kind: CustomItemKind): CatalogEntry {
   const entry = CATALOG_BY_KIND.get(kind);
   if (!entry) throw new Error(`Unknown custom item kind: "${kind}"`);
   return entry;
+}
+
+const PROP_OPTIONS_BY_KIND = new Map<CustomPropKind, PropKindOption>(
+  PROP_KIND_OPTIONS.map((option) => [option.propKind, option]),
+);
+
+export function getPropKindOption(propKind: CustomPropKind): PropKindOption | undefined {
+  return PROP_OPTIONS_BY_KIND.get(propKind);
+}
+
+/** Create a catalog item, applying the chosen prop variant when placing a scenery prop. */
+export function createCatalogItem(
+  kind: CustomItemKind,
+  id: string,
+  x: number,
+  yOffset?: number,
+  propKind?: CustomPropKind,
+): CustomItem {
+  const item = getCatalogEntry(kind).create(id, x, yOffset);
+  if (item.kind === 'prop' && propKind) item.propKind = propKind;
+  return item;
 }
 
 export const THEME_OPTIONS: readonly { value: LevelVisualTheme; label: string; swatch: string }[] = [

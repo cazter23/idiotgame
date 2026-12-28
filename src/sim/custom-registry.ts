@@ -147,6 +147,8 @@ const SPAN_BY_KIND: Record<CustomItemKind, (item: CustomItem) => { x1: number; x
   split: (it) => pointSpan(it, 20),
   prop: (it) => pointSpan(it, 24),
   checkpoint: (it) => pointSpan(it, 20),
+  quipTrigger: (it) => pointSpan(it, 32),
+  gravityZone: (it) => widthSpan(it, B.gravityZoneWidth.default),
 };
 
 export const CUSTOM_ITEM_REGISTRY: Readonly<Record<CustomItemKind, CustomItemDescriptor>> = Object.fromEntries(

@@ -47,11 +47,11 @@ export const GOAT_VIEW: HazardView<Goat> = {
         turn += ((dazed ? 0.05 : 0.3) - turn) * Math.min(1, dt * 6);
         rig.root.rotation.y = face > 0 ? -turn : Math.PI + turn;
 
-        const ground = -sim.slopeAt(at.x);
+        const ground = goat.elevated ? 0 : -sim.slopeAt(at.x);
         const pitch = face > 0 ? ground : -ground;
         rig.root.rotation.z += (pitch - rig.root.rotation.z) * Math.min(1, dt * 8);
 
-        const groundY = toY(sim.terrain.heightAt(at.x));
+        const groundY = toY(goat.elevated ? goat.surfaceY : sim.terrain.heightAt(at.x));
         shadow.position.set(0, groundY - object.position.y + 0.025, 0);
         shadow.rotation.set(-Math.PI / 2, 0, ground, 'ZYX');
         const lift = Math.max(0, object.position.y - 0.5 - groundY);

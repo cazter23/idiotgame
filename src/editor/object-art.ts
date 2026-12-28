@@ -392,6 +392,19 @@ const OBJECT_ART: Record<CustomItemKind, string> = {
     <circle cx="20" cy="8" r="3.5" fill="#f2b84b"/>
     <path d="M43 44c4-2 7-1 9 2M42 51c4-1 8 0 11 3" fill="none" stroke="#5cb86a" stroke-width="2.2"/>
   `,
+  quipTrigger: `
+    <path d="M10 16c0-5 5-9 22-9s22 4 22 9v13c0 5-6 9-15 9l-8 9v-9c-11-1-21-5-21-9Z" fill="#fff7e6"/>
+    <path d="M19 24h26M19 30h17" fill="none" stroke="#f59e0b" stroke-width="2.4"/>
+    <path d="M28 37c0-2 2-3 4-3s4 1 4 3-2 3-4 3-4-1-4-3Z" fill="#f59e0b"/>
+    <path d="M8 50c4-2 8-2 11 1M53 50c-4-2-8-2-11 1" fill="none" stroke="#d99b1e" stroke-width="2.2"/>
+  `,
+  gravityZone: `
+    <rect x="8" y="12" width="48" height="40" rx="8" fill="#7dd3fc" fill-opacity="0.35" stroke-dasharray="5 4"/>
+    <path d="M20 42c0-9 3-14 12-14s12 5 12 14" fill="none" stroke="#8b5cf6" stroke-width="3"/>
+    <circle cx="32" cy="28" r="5" fill="#fff7e6"/>
+    <path d="M32 38v8M26 41l6-3 6 3" fill="none" stroke="#8b5cf6" stroke-width="2.8"/>
+    <path d="M13 18v4M11 20h4M48 46v4M46 48h4" fill="none" stroke="#fbbf24" stroke-width="2"/>
+  `,
   triggerPad: `
     <path d="M8 45h48l4 9H4Z" fill="#8f6e54"/>
     <path d="M13 36h38l5 9H8Z" fill="#ec4899"/>

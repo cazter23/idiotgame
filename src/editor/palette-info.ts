@@ -253,7 +253,19 @@ export const PALETTE_OBJECT_INFO: Record<CustomItemKind, PaletteObjectInfo> = {
     role: 'Marker',
     danger: 'helpful',
     garyReacts: 'Steps on the pedal and activates whatever it is linked to.',
-    tip: 'Link it to a mover, slab, geyser, blowhole or tube in the Inspector.',
+    tip: 'Wire multiple targets, add a delay, or use Pick on Canvas in the Inspector.',
+  },
+  quipTrigger: {
+    role: 'Marker',
+    danger: 'neutral',
+    garyReacts: 'Walks past the invisible marker and blurts out your custom line.',
+    tip: 'Invisible during play — use it for custom comedy beats on platforms or the trail.',
+  },
+  gravityZone: {
+    role: 'Element',
+    danger: 'tricky',
+    garyReacts: 'Feels the room go floaty or extra heavy while inside the pocket.',
+    tip: 'Use cool low gravity for moon-hops or warm heavy gravity for slam shafts.',
   },
   prop: {
     role: 'Scenery',

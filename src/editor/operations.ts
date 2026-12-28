@@ -1,6 +1,7 @@
 import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
+  getTriggerPadTargets,
   sampleSurfaceY,
   type CustomItem,
   type CustomItemKind,
@@ -13,6 +14,7 @@ import {
   getEditorItemSpan,
 } from './item-geometry';
 import { SURFACE_Y_MAX, SURFACE_Y_MIN, clamp } from './utils';
+import { writeTriggerPadTargets } from './trigger-links';
 
 export { clamp };
 
@@ -62,10 +64,14 @@ export function cloneItemGroup(
     if (opts.summitX !== undefined) x = Math.max(0, Math.min(opts.summitX, x));
     copy.x = x;
 
-    if (copy.kind === 'triggerPad' && copy.targetId) {
-      const mapped = idMap.get(copy.targetId);
-      if (mapped) copy.targetId = mapped;
-      else if (!opts.keepExternalTargets) delete copy.targetId;
+    if (copy.kind === 'triggerPad') {
+      const mapped: string[] = [];
+      for (const targetId of getTriggerPadTargets(copy)) {
+        const remapped = idMap.get(targetId);
+        if (remapped) mapped.push(remapped);
+        else if (opts.keepExternalTargets) mapped.push(targetId);
+      }
+      writeTriggerPadTargets(copy, mapped);
     }
 
     if (dy !== 0 && opts.surface) {
@@ -119,12 +125,32 @@ export function applyItemAnchorY(
     case 'starlightDome':
       item.yOffset = clamp(snapVal(targetAnchorY - gy), B.starlightDomeYOffset.min, B.starlightDomeYOffset.max);
       break;
+    case 'gravityZone': {
+      const h = item.height ?? B.gravityZoneHeight.default;
+      item.yOffset = clamp(snapVal(targetAnchorY - gy + h * 0.5), B.gravityZoneYOffset.min, B.gravityZoneYOffset.max);
+      break;
+    }
     case 'hallMonitor':
       item.yOffset = clamp(snapVal(targetAnchorY - gy), B.hallMonitorYOffset.min, B.hallMonitorYOffset.max);
       break;
     case 'rubberStamp':
       item.hoverHeight = clamp(snapVal(gy - targetAnchorY), B.rubberStampHoverHeight.min, B.rubberStampHoverHeight.max);
       break;
+    case 'bear':
+    case 'goat':
+    case 'chomper':
+    case 'geyser':
+    case 'mushroom':
+    case 'prop':
+    case 'checkpoint':
+    case 'triggerPad':
+    case 'quipTrigger': {
+      const lift = getEditorItemAnchor(item, surface).y - gy - (item.yOffset ?? 0);
+      const nextOffset = clamp(snapVal(targetAnchorY - gy - lift), B.groundItemYOffset.min, B.groundItemYOffset.max);
+      if (nextOffset === 0) delete item.yOffset;
+      else item.yOffset = nextOffset;
+      break;
+    }
     default:
       break;
   }

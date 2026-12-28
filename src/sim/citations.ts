@@ -36,11 +36,11 @@ export type GarySkinId =
 
 export type PowerFxId = 'classic' | 'sakura' | 'aurora' | 'volcanic' | 'inkpop' | 'bureaucracy';
 
-export type EarthSkinId = 'classic' | 'cabinet' | 'pancakes' | 'totem' | 'crystal';
+export type EarthSkinId = 'classic' | 'cabinet' | 'pancakes' | 'totem' | 'crystal' | 'obelisk';
 
 export type BoulderSkinId = 'classic' | 'cheese' | 'bowling' | 'disco' | 'meteor' | 'fullMoon';
 
-export type NimbusSkinId = 'classic' | 'trampoline' | 'donut' | 'jello' | 'ufo';
+export type NimbusSkinId = 'classic' | 'trampoline' | 'donut' | 'jello' | 'ufo' | 'cushion';
 
 export type ChronoSkinId = 'classic' | 'grandfather' | 'universe' | 'bubblegum' | 'heaven-hr' | 'hourglass';
 export type TetherSkinId = 'classic' | 'vine' | 'lasso' | 'plasma' | 'candy' | 'velvetRope';
@@ -301,6 +301,13 @@ export const EARTH_SKINS: readonly EarthSkinDef[] = [
     price: 135,
     swatch: { primary: '#7d4ce0', secondary: '#c9a8ff', accent: '#5ff0ff' },
   },
+  {
+    id: 'obelisk',
+    name: 'Sun Obelisk',
+    tagline: 'Carved sandstone monolith with a mildly floating golden cap.',
+    price: 125,
+    swatch: { primary: '#d9a45b', secondary: '#2c9fb8', accent: '#ffd65c' },
+  },
 ];
 
 export const BOULDER_SKINS: readonly BoulderSkinDef[] = [
@@ -383,6 +390,13 @@ export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
     tagline: 'Chrome flying saucer with a gentle tractor-beam lift.',
     price: 135,
     swatch: { primary: '#cfd8e4', secondary: '#5ef2ff', accent: '#ff42a1' },
+  },
+  {
+    id: 'cushion',
+    name: 'Royal Velvet Cushion',
+    tagline: 'Plush tufted VIP pillow. Certified soft landings for questionable decisions.',
+    price: 125,
+    swatch: { primary: '#b5223e', secondary: '#ffd55a', accent: '#7a1228' },
   },
 ];
 

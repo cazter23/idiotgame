@@ -19,7 +19,7 @@ import {
 import { SKILL, SUMMIT, TICK_MS } from '../sim/config';
 import type { CustomLevelDoc } from '../sim/custom-level';
 import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from '../sim/level';
-import { ALL_POWERS, type PowerKind } from '../sim/powers';
+import { ALL_POWERS, resolveAllowedLoadout, type PowerKind } from '../sim/powers';
 import { Sim, type Modifiers, type SimEvent } from '../sim/sim';
 import { isStoryCaseId } from '../sim/story-state';
 import { collectAffordableItems } from '../ui/campaign-cta';
@@ -655,6 +655,11 @@ export class ClimbSession {
     const activeCustomDoc = editor.activeCustomDoc;
     const allowedPool = customLevelDef?.rules?.allowedPowers;
     const customModifiers: Modifiers = customLevelDef?.rules?.ironGary ? { ironGary: true } : {};
+    const requestedCustomLoadout = customLevelDef
+      ? activeCustomDoc?.lockedLoadout
+        ? customLevelDef.defaultLoadout
+        : (this.loadout ?? customLevelDef.defaultLoadout)
+      : this.loadout;
     const next = new Sim({
       ...(customLevelDef ? { level: customLevelDef } : { levelId: this.levelId }),
       customLevel: Boolean(customLevelDef),
@@ -662,11 +667,7 @@ export class ClimbSession {
       seed: customLevelDef ? (activeCustomDoc?.seed ?? requestedSeed) : requestedSeed,
       modifiers: customLevelDef ? customModifiers : this.modifiers,
       mode: customLevelDef ? 'casual' : this.mode,
-      loadout: customLevelDef
-        ? activeCustomDoc?.lockedLoadout
-          ? customLevelDef.defaultLoadout
-          : (this.loadout ?? customLevelDef.defaultLoadout)
-        : this.loadout,
+      loadout: customLevelDef ? resolveAllowedLoadout(requestedCustomLoadout, allowedPool) : this.loadout,
       requisitionPool:
         allowedPool && allowedPool.length > 0 ? [...allowedPool] : this.requisitionPoolForCareer(),
     });
@@ -835,9 +836,12 @@ export class ClimbSession {
     this.climbStart = undefined;
     this.mode = 'casual';
     this.modifiers = opts.doc.rules?.ironGary ? { ironGary: true } : {};
-    this.loadout = opts.levelDef.defaultLoadout
-      ? [...opts.levelDef.defaultLoadout]
-      : [...opts.doc.loadout];
+    this.loadout = [
+      ...resolveAllowedLoadout(
+        opts.levelDef.defaultLoadout ?? opts.doc.loadout,
+        opts.doc.rules?.allowedPowers,
+      ),
+    ];
     this.recordEligible = false;
     this.careerEligible = false;
     this.resetClimbState();
@@ -1025,7 +1029,7 @@ export class ClimbSession {
       seed: opts.level.sprint?.seed ?? 1337,
       modifiers: opts.level.rules?.ironGary ? { ironGary: true } : {},
       mode: 'casual',
-      loadout: opts.level.defaultLoadout,
+      loadout: resolveAllowedLoadout(opts.level.defaultLoadout, opts.level.rules?.allowedPowers),
       requisitionPool:
         opts.level.rules?.allowedPowers && opts.level.rules.allowedPowers.length > 0
           ? [...opts.level.rules.allowedPowers]

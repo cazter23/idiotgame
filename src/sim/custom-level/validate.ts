@@ -6,6 +6,7 @@ import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
   TRIGGERABLE_ITEM_KINDS,
+  getTriggerPadTargets,
   isCutout,
   itemSpan,
   type CustomItem,
@@ -28,6 +29,8 @@ const NON_HAZARD_KINDS = new Set<CustomItemKind>([
   'prop',
   'checkpoint',
   'triggerPad',
+  'quipTrigger',
+  'gravityZone',
 ]);
 const GROUND_ANCHORED_KINDS = new Set<CustomItemKind>([
   'bear',
@@ -45,6 +48,7 @@ const GROUND_ANCHORED_KINDS = new Set<CustomItemKind>([
   'prop',
   'checkpoint',
   'triggerPad',
+  'quipTrigger',
 ]);
 
 /** Validate a CustomLevelDoc and return actionable errors and warnings (never mutates `doc`). */
@@ -125,6 +129,11 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
       severity: 'error',
       message: `Too many placed items (${doc.items.length}; maximum is ${CUSTOM_LIMITS.maxItems}).`,
     });
+  } else if (doc.items.length > CUSTOM_LIMITS.softMaxItems) {
+    issues.push({
+      severity: 'warning',
+      message: `Dense course (${doc.items.length} items) — may dip FPS on mobile devices.`,
+    });
   }
 
   const seenIds = new Set<string>();
@@ -189,7 +198,8 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
       item.kind === 'windZone' ||
       item.kind === 'powderZone' ||
       item.kind === 'screeZone' ||
-      item.kind === 'cornice'
+      item.kind === 'cornice' ||
+      item.kind === 'gravityZone'
     ) {
       if (!Number.isFinite(item.width) || item.width <= 0) {
         issues.push({ severity: 'error', message: `"${item.kind}" must have positive width.`, itemId: item.id, x: item.x });
@@ -229,23 +239,27 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
           x: tx,
         });
       }
-    } else if (item.kind === 'triggerPad' && item.targetId) {
-      const target = itemsById.get(item.targetId);
-      if (!target) {
-        issues.push({
-          severity: 'warning',
-          message: `Trigger pad target "${item.targetId}" does not exist.`,
-          itemId: item.id,
-          x: item.x,
-        });
-      } else if (!TRIGGERABLE_ITEM_KINDS.has(target.kind)) {
-        issues.push({
-          severity: 'warning',
-          message: `Trigger pad target "${target.kind}" is not triggerable.`,
-          itemId: item.id,
-          x: item.x,
-        });
+    } else if (item.kind === 'triggerPad') {
+      for (const targetId of getTriggerPadTargets(item)) {
+        const target = itemsById.get(targetId);
+        if (!target) {
+          issues.push({
+            severity: 'warning',
+            message: `Trigger pad target "${targetId}" does not exist.`,
+            itemId: item.id,
+            x: item.x,
+          });
+        } else if (!TRIGGERABLE_ITEM_KINDS.has(target.kind)) {
+          issues.push({
+            severity: 'warning',
+            message: `Trigger pad target "${target.kind}" is not triggerable.`,
+            itemId: item.id,
+            x: item.x,
+          });
+        }
       }
+    } else if (item.kind === 'quipTrigger' && !item.text.trim()) {
+      issues.push({ severity: 'warning', message: 'Quip trigger has empty text.', itemId: item.id, x: item.x });
     } else if (item.kind === 'sign' && !item.text.trim()) {
       issues.push({ severity: 'warning', message: 'Trail sign has empty text.', itemId: item.id, x: item.x });
     } else if (item.kind === 'split' && !item.label.trim()) {
@@ -269,6 +283,8 @@ export function validateCustomLevel(doc: CustomLevelDoc): ValidationIssue[] {
 
   for (const item of doc.items) {
     if (!GROUND_ANCHORED_KINDS.has(item.kind)) continue;
+    const yOffset = 'yOffset' in item && typeof item.yOffset === 'number' && Number.isFinite(item.yOffset) ? item.yOffset : 0;
+    if (yOffset <= -20) continue;
     for (const cut of cutouts) {
       if (item.x > cut.x1 - 12 && item.x < cut.x2 + 12) {
         issues.push({

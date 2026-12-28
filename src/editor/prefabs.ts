@@ -198,7 +198,10 @@ export function capturePrefab(
   const centerX = Math.round((minSpan + maxSpan) * 0.5);
 
   const items = selected.map((src) => {
-    const copy = { ...src } as CustomItem;
+    const copy =
+      src.kind === 'triggerPad' && src.targetIds
+        ? ({ ...src, targetIds: [...src.targetIds] } as CustomItem)
+        : ({ ...src } as CustomItem);
     copy.x = Math.round(src.x - centerX);
     delete copy.locked;
     // Store trigger links as local ids (source ids are already unique inside the group).
@@ -323,7 +326,9 @@ export function clonePrefab(prefab: PrefabDef): PrefabDef {
   const copy: PrefabDef = {
     id: prefab.id,
     name: prefab.name,
-    items: prefab.items.map((it) => ({ ...it })),
+    items: prefab.items.map((it) =>
+      it.kind === 'triggerPad' && it.targetIds ? { ...it, targetIds: [...it.targetIds] } : { ...it },
+    ),
   };
   if (prefab.description) copy.description = prefab.description;
   if (prefab.builtin) copy.builtin = true;

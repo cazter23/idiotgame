@@ -100,6 +100,18 @@ export class CrumbleBridge implements Hazard {
     this.ctx.emit({ type: 'bridgeCrack', x: this.midX, y: this.def.y });
   }
 
+  /** External trigger toggle: collapse an intact bridge immediately or rebuild a collapsed one. */
+  triggerToggle(now: number) {
+    if (this.state === 'intact') {
+      this.startShaking(now);
+    } else if (this.state === 'collapsed') {
+      this.state = 'intact';
+      this.stateAt = now;
+      this.shakeProgress = 0;
+      this.attachBody();
+    }
+  }
+
   touchGary(_body: Matter.Body, started: boolean) {
     if (!started && this.state !== 'intact') return;
     const g = this.ctx.gary;

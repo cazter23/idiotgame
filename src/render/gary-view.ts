@@ -220,8 +220,8 @@ export class GaryView {
     const size = lerp(r.pupilL.scale.x, pose.pupil, k);
     r.pupilL.scale.set(size, size * open, size);
     r.pupilR.scale.copy(r.pupilL.scale).multiplyScalar(1.1);
-    r.pupilL.position.x = r.eyeL.position.x + pose.gazeX * 0.022;
-    r.pupilR.position.x = r.eyeR.position.x + pose.gazeX * 0.022;
+    r.pupilL.position.x = r.eyeL.position.x + pose.gazeX * 0.022 + pose.eyeCross * 0.021;
+    r.pupilR.position.x = r.eyeR.position.x + pose.gazeX * 0.022 - pose.eyeCross * 0.021;
     r.pupilL.position.y = r.eyeL.position.y + pose.gazeY * open * 0.02;
     r.pupilR.position.y = r.eyeR.position.y + pose.gazeY * open * 0.02;
     r.thumbL.scale.z = lerp(r.thumbL.scale.z, 1 + pose.thumb * 1.6, k);

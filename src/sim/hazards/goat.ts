@@ -32,6 +32,8 @@ export class Goat implements Hazard {
   readonly minX: number;
   readonly maxX: number;
   readonly startY: number;
+  readonly surfaceY: number;
+  readonly elevated: boolean;
 
   state: GoatState = 'idle';
   stateAt = 0;
@@ -57,7 +59,10 @@ export class Goat implements Hazard {
     this.maxX = def.maxX ?? def.x + 45;
     this.facing = def.facing ?? -1;
     this.dir = this.facing;
-    this.startY = ctx.terrain.heightAt(def.x) - GOAT_H / 2 - 2;
+    const terrainY = ctx.terrain.heightAt(def.x);
+    this.surfaceY = def.y ?? terrainY;
+    this.elevated = def.y !== undefined && def.y < terrainY - 12;
+    this.startY = this.surfaceY - GOAT_H / 2 - 2;
     this.body = Matter.Bodies.rectangle(def.x, this.startY, GOAT_W, GOAT_H, {
       chamfer: { radius: 12 },
       density: 0.003,
@@ -218,6 +223,10 @@ export class Goat implements Hazard {
       return;
     }
     this.chronoFrozen = false;
+    if (this.elevated) {
+      Matter.Body.setPosition(this.body, { x: this.body.position.x, y: this.startY });
+      Matter.Body.setVelocity(this.body, { x: this.body.velocity.x, y: 0 });
+    }
     if (this.dazed(now)) {
       // Stay dizzy while Gary is nearby so he can walk safely past.
       if (g.alive && Math.abs(g.x - this.x) < GOAT.lureRadius) {
@@ -390,9 +399,13 @@ export class Goat implements Hazard {
       Matter.Body.setVelocity(this.body, { x: 0, y: 0 });
       return;
     }
+    if (this.elevated) {
+      Matter.Body.setPosition(this.body, { x: this.body.position.x, y: this.startY });
+      Matter.Body.setVelocity(this.body, { x: this.body.velocity.x, y: 0 });
+    }
     // Let gust pushes and dazed tumbles carry out physically instead of snapping vx immediately.
     if (this.state === 'dazed' || this.ctx.now < this.gustedUntil) return;
-    Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.body.velocity.y });
+    Matter.Body.setVelocity(this.body, { x: this.driveVx, y: this.elevated ? 0 : this.body.velocity.y });
   }
 
   owns(body: Matter.Body) {
