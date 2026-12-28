@@ -1,5 +1,6 @@
 import { storySound, storySounds, type StorySound } from './story-audio';
 import type { CutsceneCue } from '../ending-timeline';
+import type { FilmMusicSpec } from '../cinematics/types';
 import type { Sim, SimEvent, SummitGagKind, SunBoopStyle } from '../sim/sim';
 import { AmbientBeds } from './ambient-beds';
 import { MIX, SOUNDTRACK } from './config';
@@ -11,7 +12,7 @@ import { PromotionAudio, type PromotionAudioCue } from './promotion';
 import { Score } from './score';
 import { SfxController } from './sfx';
 import { VoiceController } from './voice';
-import { trackForLevel } from './samples';
+import { trackForLevel, type MusicTrack } from './samples';
 
 export { footstepSurface, shouldUnlockAudio };
 export type { FootstepSurface };
@@ -36,7 +37,8 @@ export class GameAudio {
   private mixer?: AudioMixer;
   private mode: AudioMode = 'menu';
   private mix: AudioMix = { master: MIX.defaultVolume, music: 1, sfx: 1, voice: 1 };
-  private endingOffset: number | null | undefined;
+  private endingOffset: FilmMusicSpec | number | null | undefined;
+  private pendingSim?: Sim;
 
   constructor() {
     this.sharedContext = new SharedAudioContext();
@@ -46,7 +48,7 @@ export class GameAudio {
     this.menu.setVolume(this.mix.master * this.mix.sfx);
     this.sharedContext.onReady((ctx) => {
       const dest = this.sharedContext.output ?? ctx.destination;
-      this.mixer = new AudioMixer(ctx, dest, this.mix, this.loader, this.mode);
+      this.mixer = new AudioMixer(ctx, dest, this.mix, this.loader, this.mode, this.pendingSim);
       if (this.endingOffset !== undefined) this.mixer.playEndingCutsceneMusic(this.endingOffset);
     });
     const unlock = (event: Event) => {
@@ -98,19 +100,19 @@ export class GameAudio {
     if (!document.hidden) void this.sharedContext.resume();
   }
 
-  /** Decode the WAV during the playable porch sequence so its opening lands on the cut. */
-  prepareEnding() {
-    this.sharedContext.ensure();
-    return this.loader.loadTrack('ending');
-  }
+  /** Sync active level before switching to 'climb' so stale mountain tracks never play. */
+  prepareLevel(sim: Sim) { this.pendingSim = sim; this.mixer?.prepareLevel(sim); }
+  /** Decode a soundtrack during scene prep so its opening lands cleanly on the cut. */
+  prepareTrack(track: MusicTrack) { this.sharedContext.ensure(); return this.loader.loadTrack(track); }
+  prepareEnding() { return this.prepareTrack('ending'); }
 
-  /** Seek the film score, or leave only dialogue and effects for the stinger. */
-  playEndingCutsceneMusic(offset: number | null = 0) {
+  /** Seek a film score, switch cutscene beds, or leave only dialogue and effects for silence beats. */
+  playEndingCutsceneMusic(spec: FilmMusicSpec | number | null = 0) {
     this.loader.prioritize(['garyOoh', 'garyHuh1', 'garyThanks1', 'noticePop']);
-    this.endingOffset = offset;
+    this.endingOffset = spec;
     this.sharedContext.ensure();
     if (!document.hidden) void this.sharedContext.resume();
-    this.mixer?.playEndingCutsceneMusic(offset);
+    this.mixer?.playEndingCutsceneMusic(spec);
   }
   /** Fade out the Ending Cutscene music and return to the active soundtrack. */
   stopEndingCutsceneMusic() { this.endingOffset = undefined; this.mixer?.stopEndingCutsceneMusic(); }
@@ -155,6 +157,7 @@ export class AudioMixer {
     mix: AudioMix,
     loader: AudioLoader,
     initialMode: AudioMode,
+    initialSim?: Sim,
   ) {
     this.mix = { ...mix };
     this.mode = initialMode;
@@ -170,6 +173,7 @@ export class AudioMixer {
     this.sfx = new SfxController(context, this.sfxBus, loader);
     this.voice = new VoiceController(context, this.voiceBus, loader);
     this.promotion = new PromotionAudio(context, this.sfxBus, this.musicBus);
+    if (initialSim) { this.sim = initialSim; this.levelId = initialSim.level.id; }
     this.applyMode(initialMode);
   }
 
@@ -198,7 +202,7 @@ export class AudioMixer {
   /** Play a summit Sun Boop celebration layer on the SFX bus. */
   sunBoop(sim: Sim, style: SunBoopStyle, x?: number, count?: number) {
     if (this.mode === 'paused' || this.context.state !== 'running') return;
-    if (sim !== this.sim) this.resetSimState(sim);
+    if (sim !== this.sim) this.prepareLevel(sim);
     this.sfx.sunBoop(style, x, count);
   }
 
@@ -209,14 +213,12 @@ export class AudioMixer {
   /** Play a power-specific summit finale gag cue on the SFX bus. */
   summitGag(sim: Sim, kind: SummitGagKind, x?: number) {
     if (this.mode === 'paused' || this.context.state !== 'running') return;
-    if (sim !== this.sim) this.resetSimState(sim);
+    if (sim !== this.sim) this.prepareLevel(sim);
     this.sfx.summitGag(kind, x);
   }
 
   update(sim: Sim, events: readonly SimEvent[]) {
-    if (sim !== this.sim) {
-      this.resetSimState(sim);
-    }
+    if (sim !== this.sim) this.prepareLevel(sim);
     // Events from a paused modal or suspended tab shouldn't all play at once when resuming.
     if (this.mode === 'paused' || this.context.state !== 'running') return;
 
@@ -248,8 +250,8 @@ export class AudioMixer {
     }
   }
 
-  playEndingCutsceneMusic(offset: number | null = 0) {
-    this.endingPlaying = true; this.beds.silence(); this.sfx.stop(); this.voice.stop(); this.score.seekEnding(offset);
+  playEndingCutsceneMusic(spec: FilmMusicSpec | number | null = 0) {
+    this.endingPlaying = true; this.beds.silence(); this.sfx.stop(); this.voice.stop(); this.score.seekFilm(spec);
   }
   stopEndingCutsceneMusic() {
     if (!this.endingPlaying) return;
@@ -335,7 +337,8 @@ export class AudioMixer {
     src.start(t); src.stop(t + dur + 0.02);
   }
 
-  private resetSimState(sim: Sim) {
+  prepareLevel(sim: Sim) {
+    if (sim === this.sim) return;
     this.sim = sim; this.levelId = sim.level.id; this.beds.silence(); this.sfx.reset(sim); this.voice.reset(sim);
     if (this.mode === 'climb' && !this.endingPlaying) this.score.setTrack(trackForLevel(sim.level));
   }

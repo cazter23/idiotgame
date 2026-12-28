@@ -149,7 +149,7 @@ export function ticketRoll(k: Kit) {
   }
   return g;
 }
-export function blanket(k: Kit, style: 'folded' | 'draped' | 'offered') {
+export function blanket(k: Kit, style: 'folded' | 'draped' | 'offered', singed = false) {
   const g = new T.Group(),
     folded = style === 'folded',
     height = folded ? 0.34 : style === 'offered' ? 0.47 : 0.85;
@@ -172,6 +172,18 @@ export function blanket(k: Kit, style: 'folded' | 'draped' | 'offered') {
     k.wire(g, 0x9ddcff, v ? 0.012 : 0.024, ...Array.from({ length: 21 }, (_, i) => sample(i / 10 - 1, v)));
   for (const u of [-1, 1]) k.wire(g, 0x4381c6, 0.01, ...Array.from({ length: 15 }, (_, i) => sample(u, i / 14)));
   if (folded) for (let i = 1; i <= 2; i++) k.box(g, 0x438bd6, 0, 0, -0.068 * i, 0.61, 0.35, 0.073);
+  if (singed) {
+    // Subtle toasted/charred lower-right corner for 004B continuity — blanket stays wholly intact.
+    for (const [u, v, r, c] of [
+      [0.82, 0.86, 0.075, 0x4a312c],
+      [0.92, 0.78, 0.062, 0x2d1e24],
+      [0.72, 0.92, 0.055, 0x6b4333],
+      [0.88, 0.9, 0.044, 0x24171f],
+    ] as const) {
+      const [sx, sy, sz] = sample(u, v, 0.012);
+      k.oval(g, c, sx, sy, sz, r * 1.4, r * 1.2, 0.032);
+    }
+  }
   const sun = 0xffd84d;
   function stitch(a: number, r: number) {
     return sample((Math.cos(a) * r) / 0.3, 0.44 + (Math.sin(a) * r) / height, 0.013);

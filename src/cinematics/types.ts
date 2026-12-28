@@ -1,4 +1,16 @@
 import type { GarySkinId } from '../sim/citations';
+import type { MusicTrack } from '../audio/samples';
+
+/** Music directive returned by a cinematic timeline for looping beds, timed scores, or silence. */
+export interface FilmMusicSpec {
+  readonly track: MusicTrack;
+  /** Seek offset in seconds for exact-timed non-looping film cues. */
+  readonly offset?: number;
+  /** True for reusable seamless loop beds; false (default) for exact-timed film cues. */
+  readonly loop?: boolean;
+  /** Optional fade duration (seconds) when transitioning into this track. */
+  readonly fade?: number;
+}
 
 /** Stable identifier for a registered cinematic (e.g. '001A', '006C', or custom dev fixtures). */
 export type CinematicId = string;
@@ -55,6 +67,8 @@ export interface CinematicContext {
   totalMountains: number;
   totalShrines: number;
   totalDeaths: number;
+  fromPorch?: boolean;
+  citations?: readonly string[];
   totalSaves: number;
   reducedMotion: boolean;
   isPreview?: boolean;
@@ -95,6 +109,8 @@ export interface CinematicDefinition<TContext extends CinematicContext = Cinemat
   readonly rootClass?: string;
   /** Return music seek offset (seconds) for a given timeline time, or null when music should be silent. */
   audioOffset?: (time: number) => number | null;
+  /** Return a multi-track film music directive for the current timeline time, or null for intentional silence. */
+  music?: (time: number) => FilmMusicSpec | null;
   /** Optional async lazy-loading/preparation hook run before the canvas is borrowed. */
   prepare?: (ctx: TContext, signal: AbortSignal) => Promise<void> | void;
   /** Create the isolated scene renderer/animator attached to the borrowed stage. */

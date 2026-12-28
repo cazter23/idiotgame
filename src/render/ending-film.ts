@@ -2,9 +2,15 @@ import * as T from 'three';
 import { makeContactShadow } from './materials';
 import { makeGary, type GaryRig } from './gary-model';
 import { buildFinaleMoonHero, buildNervousSunHero } from './audacity/cast';
-import { group, lastShrine, office, porch, Sets, sky, vista } from './ending-sets';
+import { group, lastShrine, office, porch, sky, vista } from './ending-sets';
 import { memories } from './ending-memories';
-import type { GarySkinId } from '../sim/citations';
+import type { CinematicContext } from '../cinematics/types';
+import { Kit } from './story/kit';
+import { snapshots } from './story/snapshots';
+import { stitch } from './story/front-porch';
+import { cabinet, registry } from './story/records';
+import { coffee } from './story/props-story';
+import { makeJanet } from './story/staff';
 import type { EndingTimeline } from '../ending-timeline';
 
 const { smoothstep, lerp } = T.MathUtils;
@@ -36,10 +42,13 @@ function sit(r: GaryRig, t: number, amount: number) {
   r.kneeR.rotation.x = (1.3 - Math.sin(4 * t) * 0.38) * amount;
 }
 
-export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: number | undefined, reduced: boolean) {
-  const set = new Sets();
+export function makeEndingFilm(gl: T.WebGLRenderer, ctx: CinematicContext, loadPhoto: (id: string) => Promise<Blob | undefined>) {
+  const {skinId:skin, pennant, reducedMotion:reduced} = ctx;
+  const set = new Kit();
   const scene = new T.Scene();
   const camera = new T.PerspectiveCamera(31, 16 / 9, 0.05, 60);
+  scene.add(camera);
+  const snapshot = snapshots(set, camera, loadPhoto);
   const dusk = sky(false), night = sky(true);
   const ambient = new T.HemisphereLight(0xfff4ec, 0xffb1aa, 1.76);
   const sunLight = new T.DirectionalLight(0xffedc3, 2.05);
@@ -51,8 +60,29 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
   vista(set, hills);
   porch(set, deck);
   const shrine = lastShrine(set, garden);
+  const spark = stitch(set,garden);
+  const curl = group(garden);
+  set.wire(curl,0x65e4f7,.022,[-1.48,-.16,0],[-.31,.08,0],[.17,.39,0],[.43,.23,0],[.24,.04,0],[.1,.17,0]);
+  set.wire(curl,0xaffffc,.012,[-.92,-.17,0],[.07,-.06,0],[.57,.12,0]);
   const hr = group(scene);
-  const { clerk, stamp, animate, desk, file, papers, mug } = office(set, hr);
+  const { clerk, stamp, animate, desk, file, papers } = office(set, hr);
+  const cup=coffee(set);
+  const mug=cup.root;
+  cup.steam.visible=false;
+  desk.add(mug);
+  const files=cabinet(set,hr,ctx.totalDeaths);
+  files.scale.setScalar(.72);
+  files.position.set(2.99,0,-1.32);
+  const board=registry(set,hr,ctx.totalShrines,ctx.citations??[]);
+  board.position.set(.41,2.59,-1.92);
+  // Campaign continuity cameo: Janet watching warmly behind the desk in Ch. 3 & sipping calmly during the Mt. Lunacy stinger
+  const janet = makeJanet(set);
+  hr.add(janet.root);
+  janet.root.position.set(0.28, 0.56, -1.24);
+  janet.root.rotation.y = 0.16;
+  janet.root.scale.setScalar(0.5);
+  janet.headset.visible = false;
+  set.text(file,'001   /   GARY',-.18,.14,.541,.91,.156,'#713934');
   const r = makeGary(skin, pennant);
   scene.add(r.root);
   const past = group(scene);
@@ -102,7 +132,7 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
     garden.visible = i === 2;
     sandwich.visible = i === 4;
     r.root.visible = !isOffice;
-    sun.visible = i === 0 || i === 4 || (i === 1 && t >= 17);
+    sun.visible = i === 4 || (i === 1 && t >= 17);
     moon.visible = i === 5 && !isOffice;
     pose(r, m);
     smile.visible = (i === 2 && t >= line.windAt + 0.78) || i === 4;
@@ -113,11 +143,11 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
     if (sun.visible) {
       const scared = i === 1;
       solar.update({
-        mode: scared ? 'flinch' : 'porch', porchPhase: t < 1.6 ? 'blush' : 'beaming',
+        mode: scared ? 'flinch' : 'porch', porchPhase: 'beaming',
         x: 200, y: 0, pinKind: 'none', cloudIntegrity: 0, boopCount: 0, frozen: reduced,
       }, 0, 90, t, reduced);
       sun.position.set(i === 4 ? 2.25 : 1.42, (i === 4 ? 1.04 : 1.39) + 0.054 * Math.sin(m * 2), -0.51);
-      sun.scale.setScalar(i === 4 ? 0.395 : i === 0 ? 0.42 : 0.47);
+      sun.scale.setScalar(i === 4 ? 0.395 : 0.47);
       sun.rotation.y = -0.26;
     }
     motes.forEach((dot, j) => {
@@ -127,18 +157,8 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
       dot.scale.setScalar(0.018 + 0.011 * Math.sin(j + m * 3));
     });
     dots.forEach(dot => dot.visible = false);
-    if (i === 0) {
-      const land = reduced ? 1 : smoothstep(t, 0, 0.52);
-      const seated = smoothstep(t, 3.3, 4.15);
-      r.root.position.y += (1 - land) * 1.7;
-      r.hat.position.y -= 0.29 * (land - smoothstep(t, 0.94, 1.38));
-      r.shoulderR.rotation.z += smoothstep(t, 0.53, 0.91) * (1 - smoothstep(t, 2.75, 3.25)) * (2.56 + 0.35 * Math.sin(m * 12));
-      r.head.rotation.x = -0.26 + seated * 0.35;
-      r.body.rotation.y = 0.82 - seated * 0.73;
-      sit(r, m, seated);
-      const wide = reduced ? 0.48 : smoothstep(t, 1, 6.9);
-      cameraAt(-0.32 + wide * 0.42, 1 - wide * 0.24, 5.18 + wide * 2.47, -0.6 + wide * 1.62);
-    } else if (i === 1) {
+    snapshot(i===1 ? Math.floor((t-7)/2) : -1,reduced?1:(t-7)%2);
+    if (i === 1) {
       const shot = Math.floor((t - 7) / 2);
       const u = reduced ? 0.78 : Math.min(1, (t - 7) % 2 / 1.58);
       memory(shot, u, reduced);
@@ -148,6 +168,12 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
       const answer = Math.max(0, t - line.windAt);
       const wave = smoothstep(answer, 0.35, 0.96);
       const gust = reduced ? 0 : Math.sin(Math.min(1, answer / 1.7) * Math.PI);
+      spark.visible=t>21.9;
+      spark.position.set(1.36-1.96*smoothstep(answer,0,1.12),1.49+.041*Math.sin(m*4)+gust*.37,.24);
+      spark.rotation.z=m*1.26;
+      curl.visible=answer>0 && answer<1.61;
+      curl.position.set(reduced?-.1:-3.21+5.88*smoothstep(answer,0,1.61),1.18+gust*.12,.67);
+      curl.scale.setScalar(Math.sin(Math.PI*Math.min(1,answer/1.61)));
       const turn = smoothstep(t, 23.4, 24.7);
       r.root.position.x = -0.77 + build * 0.53;
       r.body.rotation.y = (1 - turn) * 1.03;
@@ -161,7 +187,8 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
       r.hat.position.y += gust * 0.13;
       r.hat.rotation.z = -gust * 0.36;
       // The reverse close-up looks back across the porch, away from the altar.
-      shrine.base.visible = shrine.sign.visible = t < 29 || reduced;
+      const wide = t < Math.max(29, line.windAt + .79) || reduced;
+      shrine.base.visible = shrine.sign.visible = wide;
       shrine.base.scale.setScalar(Math.max(0.001, 0.56 * smoothstep(t, 20, 20.62)));
       shrine.sign.scale.setScalar(Math.max(0.001, smoothstep(t, 21.2, 22.13)));
       shrine.sign.rotation.z = -0.07 + gust * 0.1 * Math.sin(m * 12);
@@ -173,7 +200,7 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
       });
       const push = reduced ? 0 : smoothstep(t, 29, 33.6);
       // Cut from the readable sign to his face, keeping room for the reply.
-      if (t < 29 || reduced) cameraAt(0, 1.03, 5.18, -0.23);
+      if (wide) cameraAt(0, 1.03, 5.18, -0.23);
       else cameraAt(-1.14, 1.29, 3.65 - 0.46 * push);
     } else if (isOffice) {
       const overtime = i === 5;
@@ -181,6 +208,14 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
       const hit = t - 39;
       const slam = overtime ? smoothstep(t, 60.44, 61) : 0;
       animate({mode: !overtime && hit < 0 ? 'inspect' : 'onBreak', frozen: reduced}, m);
+      if (overtime) {
+        janet.act('sip', Math.max(0, t - 58.6), 5, reduced, { look: 0.45, raise: 0.65 });
+      } else if (hit < 0) {
+        janet.act('brow', Math.max(0, t - 34), 5, reduced, { look: 0.42 });
+      } else {
+        janet.act('sympathy', Math.max(0, t - 39), 5, reduced, { look: -0.08 });
+      }
+      janet.doc.visible = janet.stamp.visible = false;
       clerk.position.y = 0.82 - slam * 0.33;
       clerk.rotation.x = slam * 1.57;
       file.position.y = reduced ? 0 : Math.max(0, -drop) ** 2 * 9;
@@ -189,7 +224,7 @@ export function makeEndingFilm(gl: T.WebGLRenderer, skin: GarySkinId, pennant: n
       stamp.visible = !overtime && hit > -0.7 && hit < 0.76;
       stamp.position.y = 0.41 + (reduced ? 0 : Math.min(4, 12 * hit * hit));
       const sip = overtime ? 0 : smoothstep(t, 39.6, 40.4) - smoothstep(t, 41, 41.6);
-      mug.position.set(1.95 - sip * 0.49, 0.19 + sip * 1.08, 0.63);
+      mug.position.set(1.95 - sip * 0.49, 0.01 + sip * 1.08, 0.63);
       mug.rotation.z = sip * 0.65;
       papers.forEach((paper, j) => {
         const u = (drop - j % 8 * 0.043) / (1.35 + j % 5 * 0.27);

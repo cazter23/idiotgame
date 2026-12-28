@@ -7,6 +7,7 @@ import {
   type CustomItemKind,
 } from '../sim/custom-level';
 import type { LevelVisualTheme } from '../sim/level';
+import { clamp, snap } from './utils';
 
 export type PaletteCategory =
   | 'pits'
@@ -15,7 +16,8 @@ export type PaletteCategory =
   | 'structures'
   | 'elements'
   | 'markers'
-  | 'scenery';
+  | 'scenery'
+  | 'prefabs';
 
 export interface PaletteCategoryInfo {
   id: PaletteCategory;
@@ -31,6 +33,7 @@ export const PALETTE_CATEGORIES: readonly PaletteCategoryInfo[] = [
   { id: 'elements', label: 'Elements', color: '#0d9488' },
   { id: 'markers', label: 'Markers', color: '#d99b1e' },
   { id: 'scenery', label: 'Scenery', color: '#5c946e' },
+  { id: 'prefabs', label: 'Prefabs', color: '#8b5cf6' },
 ];
 
 type FieldCondition = {
@@ -82,14 +85,6 @@ export interface CatalogEntry {
   badge: string;
   create: (id: string, x: number, yOffset?: number) => CustomItem;
   fields: readonly FieldDef[];
-}
-
-function clamp(v: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, v));
-}
-
-function snap(v: number, step = 10): number {
-  return Math.round(v / step) * step;
 }
 
 const B = CUSTOM_ITEM_BOUNDS;

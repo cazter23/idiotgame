@@ -158,27 +158,130 @@ export interface JanetReviewStats {
   friendlyFireDeaths: number;
   shrines: number;
   clutchSaves: number;
+  levelId?: string;
+  isFirstCampaignClear?: boolean;
+  isRepeatClimb?: boolean;
+  shiftTier?: 'exemplary' | 'cleared' | 'incident' | 'workshop';
+  elapsedMs?: number;
+  fastClear?: boolean;
+  rank?: number;
+}
+
+const MOUNTAIN_JANET_REMARKS: Readonly<Record<StoryCaseId, string>> = {
+  tutorial: 'Fifteen minutes, the form said. I am framing this.',
+  'mt-blunder': 'Geological Affairs has filed another complaint.',
+  'mt-wipeout': 'Please stop submitting wet paperwork.',
+  'mt-sizzle': 'Your spa expenses have been rejected.',
+  'mt-mirage': 'You have been promoted into the department investigating you.',
+  'mt-audacity': "You're somebody else's problem now. Unfortunately, so am I.",
+};
+
+const DRY_HR_POOL: readonly string[] = [
+  "I've forwarded this to the miracles department.",
+  'Please take your legally mandated break.',
+  "You're making the senior gods uncomfortable.",
+  'One human returned in serviceable condition.',
+];
+
+function pickDeterministic(pool: readonly string[], seed: number): string {
+  return pool[Math.abs(seed) % pool.length];
 }
 
 /**
  * Priority-ordered Heaven HR performance review commentary from Janet (Mortal Protection).
- * Matches docs/campaign-story-spec.md §3 and docs/campaign-production-bible.md §6.4.
+ * Preserves the six canonical base cases when called with core run counts alone, and enriches
+ * campaign climbs with mountain-specific and career-aware dry HR remarks.
  */
 export function selectJanetComment(stats: JanetReviewStats): string {
+  const hasContext =
+    stats.levelId !== undefined ||
+    stats.isFirstCampaignClear !== undefined ||
+    stats.isRepeatClimb !== undefined ||
+    stats.fastClear !== undefined;
+  const seed =
+    Math.floor((stats.elapsedMs ?? 0) / 1000) +
+    stats.deaths * 3 +
+    stats.shrines * 5 +
+    (stats.rank ?? 0) * 7;
+
   if (stats.deaths === 0) {
-    return "I've checked twice. Apparently this is correct.";
+    if (!hasContext || stats.isFirstCampaignClear) {
+      return "I've checked twice. Apparently this is correct.";
+    }
+    return pickDeterministic(
+      [
+        "I've checked twice. Apparently this is correct.",
+        "I've forwarded this to the miracles department.",
+        "You're making the senior gods uncomfortable.",
+      ],
+      seed,
+    );
   }
   if (stats.friendlyFireDeaths >= 3) {
-    return 'You have read the job description, yes?';
+    if (!hasContext || !stats.isRepeatClimb) {
+      return 'You have read the job description, yes?';
+    }
+    return pickDeterministic(
+      [
+        'You have read the job description, yes?',
+        'Your job title is under review.',
+      ],
+      seed,
+    );
   }
   if (stats.deaths >= 10) {
-    return 'Afterlife Processing would like a word.';
+    if (!hasContext || !stats.isRepeatClimb) {
+      return 'Afterlife Processing would like a word.';
+    }
+    return pickDeterministic(
+      [
+        'Afterlife Processing would like a word.',
+        'Gary now has a preferred waiting-room chair.',
+      ],
+      seed,
+    );
   }
   if (stats.shrines >= 5) {
-    return "We've had to register another religion.";
+    if (!hasContext || !stats.isRepeatClimb) {
+      return "We've had to register another religion.";
+    }
+    return pickDeterministic(
+      [
+        "We've had to register another religion.",
+        'Theology has requested additional staff.',
+      ],
+      seed,
+    );
   }
   if (stats.clutchSaves >= 3) {
-    return 'I have developed a nervous twitch.';
+    if (!hasContext || !stats.isRepeatClimb) {
+      return 'I have developed a nervous twitch.';
+    }
+    return pickDeterministic(
+      [
+        'I have developed a nervous twitch.',
+        'Please take your legally mandated break.',
+      ],
+      seed,
+    );
+  }
+
+  if (stats.levelId && isStoryCaseId(stats.levelId)) {
+    const mountainLine = MOUNTAIN_JANET_REMARKS[stats.levelId];
+    if (stats.isFirstCampaignClear || !stats.isRepeatClimb) {
+      return mountainLine;
+    }
+    const repeatPool = [
+      mountainLine,
+      ...(stats.fastClear ? ["At this pace you'll finish before the paperwork dries."] : []),
+      ...(stats.shiftTier === 'exemplary' ? ["I've forwarded this to the miracles department."] : []),
+      ...DRY_HR_POOL,
+    ];
+    return pickDeterministic(repeatPool, seed);
+  }
+
+  if (stats.fastClear) {
+    return "At this pace you'll finish before the paperwork dries.";
   }
   return 'One human returned in serviceable condition.';
 }

@@ -15,7 +15,7 @@ export function reviewRoom(k: Kit, p: Group, id: Episode, shot: Camera) {
   office.keys.visible = office.name.visible = office.assignment.visible = office.phone.visible = false;
   office.stationery.visible = false;
   office.printer.feed(0, false);
-  const start = id === '002A' ? 8 : id === '002B' ? 11 : 20;
+  const start = id === '002A' ? 8 : id === '002B' ? 10.2 : 20;
   const stage = id === '003B' ? 2 : 1;
   const cabinet = id === '002A' ? locker(k, p) : null;
   const auditor = cabinet ? null : makeAuditor(k);
@@ -33,27 +33,31 @@ export function reviewRoom(k: Kit, p: Group, id: Episode, shot: Camera) {
         janet.mug.root.visible = false;
         const open = ease(t, 8.28, 9.27);
         janet.act(t < 11 ? 'brow' : 'blink', t - 8, stage, r, { look: -0.43 });
-        cabinet.rotation.x = -1.88 * open;
+        cabinet.door.rotation.x = -1.88 * open;
+        cabinet.icons.forEach((cell, idx) => {
+          const gleam = r ? 0 : pulse(t, 9.25 + idx * 0.14, 9.5 + idx * 0.14, 9.65 + idx * 0.14, 10.2 + idx * 0.14);
+          cell.scale.setScalar(1 + 0.11 * gleam);
+        });
         janet.left(-0.71, 0.18 + 1.04 * open, 0.98 + 0.46 * Math.sin(open * Math.PI));
         shot(-0.35, 1.03, 0.73, 5.31 - (r ? 0 : 0.66 * ease(t, 9.2, 12)), 0.086, 0.084);
       } else if (auditor && papers) {
-        const reach = ease(t, 16.03, 16.69),
-          pull = ease(t, 16.75, 17.64);
-        const feed = ease(t, 11.02, 11.96),
-          take = ease(t, 12.48, 13.41);
+        const reach = ease(t, 15.05, 16.25),
+          pull = ease(t, 16.3, 17.15);
+        const feed = ease(t, 10.22, 11.15),
+          take = ease(t, 11.65, 12.55);
         papers.report.position.set(-2.11 + 1.87 * take, 0.37 + feed - 0.67 * take, 1.08 + 0.11 * take);
         papers.report.rotation.set(-0.19 * take, 0.22 * (1 - take), 0.06 * take);
-        papers.report.visible = t < 14.24;
-        janet.act(t < 13.36 ? 'read' : t < 15 ? 'sigh' : 'nervous', t - (t < 13.36 ? 11 : 13.36), stage, r, {
+        papers.report.visible = t < 13.4;
+        janet.act(t < 12.55 ? 'read' : t < 14.3 ? 'sigh' : 'nervous', t - (t < 12.55 ? 10.2 : 12.55), stage, r, {
           look: -0.86 + take * 0.59 - pull * 0.67,
         });
         janet.doc.visible = false;
-        if (t < 14.24) janet.left(-0.52 - 0.81 * Math.sin(take * Math.PI), 0.24 + 0.43 * take, 1.16);
-        const sign = ease(t, 14.48, 15.45);
-        papers.pen.visible = t >= 14.24 && t < 16.52;
+        if (t < 13.4) janet.left(-0.52 - 0.81 * Math.sin(take * Math.PI), 0.24 + 0.43 * take, 1.16);
+        const sign = ease(t, 13.6, 14.55);
+        papers.pen.visible = t >= 13.4 && t < 15.6;
         papers.pen.position.set(
           0.22 + 0.36 * sign,
-          0.19 + 0.37 * (1 - sign) - 0.063 * pulse(t, 14.4, 14.57, 15.32, 15.63),
+          0.19 + 0.37 * (1 - sign) - 0.063 * pulse(t, 13.52, 13.7, 14.45, 14.75),
           1.43 + 0.054 * Math.sin(sign * 23),
         );
         if (papers.pen.visible)
@@ -62,16 +66,16 @@ export function reviewRoom(k: Kit, p: Group, id: Episode, shot: Camera) {
         papers.signature.position.x = 0.22 + 0.18 * sign;
         papers.order.position.z = 1.22 + 1.77 * ease(t, 19.21, 20);
         papers.folder.position.x = -0.47 - 1.67 * pull;
-        auditor.root.visible = t >= 16;
+        auditor.root.visible = t >= 15;
         auditor.root.position.set(-3.75 + 2.48 * reach, 0, 0.01);
         auditor.root.scale.setScalar(0.93);
-        auditor.act(t < 17.76 ? 'deliver' : 'stamp', t < 17.76 ? t - 15.67 : t - 17.98, r);
+        auditor.act(t < 17.95 ? 'deliver' : 'stamp', t < 17.95 ? t - 15.0 : t - 17.98, r);
         auditor.folder.visible = false;
-        office.printer.base.visible = t < 16;
+        office.printer.base.visible = t < 15;
         papers.mark.visible = t >= 18.72;
         auditor.stamp.position.y += 0.138;
         papers.mark.scale.setScalar(1 + (r ? 0 : 0.09 * pulse(t, 18.72, 18.76, 18.77, 18.91)));
-        if (t < 17.76)
+        if (t < 17.95)
           auditor.glove.position.set(
             (papers.folder.position.x - 0.21 - auditor.root.position.x) / 0.93,
             0.29,
@@ -83,9 +87,9 @@ export function reviewRoom(k: Kit, p: Group, id: Episode, shot: Camera) {
         auditor.glove.position.z -= 1.06 * recoil;
         auditor.glove.position.y += 0.58 * recoil;
         auditor.stamp.position.y += 0.58 * recoil;
-        if (t < 12.56) shot(-2.12, 1.24, 1.09, 2.51, 0.21, 0.01);
-        else if (t < 14.27) shot(-0.56, 0.9, 0.67, 4.35, 0.1, 0.12);
-        else if (t < 16) shot(0.08, 0.12, 1.24, 2.28, 0.04, 1.28);
+        if (t < 11.7) shot(-2.12, 1.24, 1.09, 2.51, 0.21, 0.01);
+        else if (t < 13.4) shot(-0.56, 0.9, 0.67, 4.35, 0.1, 0.12);
+        else if (t < 15) shot(0.08, 0.12, 1.24, 2.28, 0.04, 1.28);
         else {
           const zoom = r ? Number(t >= 18.91) : ease(t, 18.56, 19.37);
           shot(
@@ -113,7 +117,7 @@ export function reviewRoom(k: Kit, p: Group, id: Episode, shot: Camera) {
         slide.order.position.set(2.92 - 2.43 * clip, 0.34 + 0.17 * clip, 0.86 + 0.72 * clip);
         slide.order.rotation.z = -0.36 + 0.23 * clip;
         slide.clip.visible = t >= 24.34;
-        const push = r ? 0 : ease(t, 24.39, 25);
+        const push = r ? 0 : ease(t, 23.95, 25);
         shot(
           -0.33 + 0.22 * pan + 0.58 * push,
           0.61 + 0.31 * pan - 0.42 * push,
@@ -130,8 +134,10 @@ function locker(k: Kit, p: Group) {
   const g = group(p, -1.17, 0, 1);
   k.box(g, 0x8997a2, 0, 0.67, 0, 2.29, 1.35, 0.73, 0.1);
   k.box(g, ink, 0, 0.62, 0.36, 2.16, 1.13, 0.12);
+  const icons: Group[] = [];
   for (let i = -1; i <= 1; i++) {
     const cell = group(g, i * 0.69, 0.69, 0.475);
+    icons.push(cell);
     k.box(cell, teal, 0, 0, 0, 0.644, 0.91, 0.08);
     k.text(cell, ['GUST', 'EARTH', 'BOULDER'][i + 1], 0, -0.31, 0.059, 0.55, 0.139);
     if (i < 0)
@@ -163,7 +169,7 @@ function locker(k: Kit, p: Group) {
     if (s < 0) name.rotation.x = Math.PI;
   }
   k.box(door, gold, 0, -1.05, 0.12, 0.46, 0.08, 0.12);
-  return door;
+  return { door, icons };
 }
 function dispute(k: Kit, p: Group) {
   const report = group(p);

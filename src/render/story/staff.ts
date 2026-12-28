@@ -205,7 +205,7 @@ function clerk(k: Kit, janet: boolean) {
       flash.visible = janet && raise > 0.84;
     }
   }
-  return { root, head, swivel, face, left: sides[0].hand, right: sides[1].hand };
+  return { root, head, headset, swivel, face, left: sides[0].hand, right: sides[1].hand };
 }
 
 export const janetActs = [
@@ -227,7 +227,7 @@ export const janetActs = [
 ] as const;
 export type JanetAct = (typeof janetActs)[number];
 export function makeJanet(k: Kit) {
-  const { root, face, left, right, head } = clerk(k, true);
+  const { root, face, left, right, head, headset } = clerk(k, true);
   const mug = coffee(k),
     doc = file(k),
     stamp = rubberStamp(k, 'APPROVED');
@@ -309,7 +309,7 @@ export function makeJanet(k: Kit) {
     left(...l);
     right(...r);
   }
-  return { root, act, head, mug, doc, stamp, left, right };
+  return { root, act, head, headset, mug, doc, stamp, left, right };
 }
 
 export const receptionActs = ['read', 'overGlasses', 'bell', 'turn', 'ticket', 'recognise', 'resume'] as const;
@@ -363,5 +363,5 @@ export function makeReceptionist(k: Kit) {
     if (action === 'bell') right(0.823, 0.561 - 0.179 * tap, 1);
     else right(0.295 - 1.02 * turn, 0.124 + 0.363 * read, 1.05 + 0.283 * read - 0.59 * turn);
   }
-  return { root, act, swivel, bell, ticket };
+  return { root, act, swivel, bell, ticket, roll };
 }

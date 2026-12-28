@@ -1393,7 +1393,7 @@ export class AudacityView {
     }
   }
 
-  update(sim: Sim, title = false, reducedMotion = false): void {
+  update(sim: Sim, title = false, reducedMotion = false, holdPorch = false): void {
     const run = sim.audacity;
     if (!run || title) {
       if (this.built && !run) this.clear();
@@ -1618,7 +1618,7 @@ export class AudacityView {
       // Keep the actual 3D Nervous Sun live on its Front Porch through the entire finale (never swap to generic SunView!).
       this.sunGroup.visible = true;
       this.sunGroup.position.set(toX(s.x), toY(s.y), -1.4);
-      this.sunHero?.update(s, sim.gary.x, sim.gary.y, s.frozen ? 0 : ambient, reducedMotion);
+      this.sunHero?.update(holdPorch && sim.won ? { ...s, porchPhase: 'brace' } : s, sim.gary.x, sim.gary.y, s.frozen ? 0 : ambient, reducedMotion);
 
       if (this.sunFrost) this.sunFrost.visible = s.frozen || (s.mode === 'pinned' && s.pinKind === 'chrono');
       if (this.sunLasso) {

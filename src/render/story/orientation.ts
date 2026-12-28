@@ -76,8 +76,8 @@ export function orientation(k: Kit, p: T.Group) {
   k.oval(pen, 0xffc699, 0, 0.01, 0.35, 0.254, 0.221, 0.21);
   for (let i = 0; i < 3; i++) k.oval(pen, 0xffca9a, -0.053, 0.069 - i * 0.061, 0.275, 0.123, 0.076, 0.092);
   return (t: number, r: boolean) => {
-    card.visible = t >= 3 && t < 8;
-    folder.visible = t >= 8.58;
+    card.visible = t >= 3 && t < 7.55;
+    folder.visible = t >= 8.7;
     card.rotation.z = r ? 0 : 0.04 + 0.46 * (1 - ease(t, 3, 3.38));
     card.position.x = r ? 0 : -2.77 * (1 - ease(t, 3, 3.36));
     const tip = pulse(t, 4.48, 5.61, 5.68, 6.46);
@@ -87,10 +87,10 @@ export function orientation(k: Kit, p: T.Group) {
     gust.visible = t > 5.4 && t < 6.65;
     gust.position.x = 0.288 + 0.224 * ease(t, 5.4, 6.6);
     check.visible = t >= 6.55;
-    const arrive = ease(t, 8.58, 9.15);
+    const arrive = ease(t, 8.7, 9.25);
     folder.position.set(r ? 0 : -1.65 * (1 - arrive), 0.064 + (r ? 0 : 0.39 * (1 - arrive)), 1.2);
     folder.rotation.z = r ? 0 : -0.26 * (1 - arrive);
-    cover.rotation.y = -3.12 * ease(t, 9.16, 9.91);
+    cover.rotation.y = -3.12 * ease(t, 9.26, 9.96);
     photo.position.z = 0.067 + (r ? 0 : 0.263 * pulse(t, 9.54, 9.88, 9.9, 10.32));
     const a = ease(t, 12.58, 13.59);
     mark.setDrawRange(0, 54 * Math.round(48 * (r ? Math.round(a) : a)));

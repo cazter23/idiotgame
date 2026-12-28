@@ -1,6 +1,6 @@
 import { guardianDesk, type DeskCue } from './story/guardian-desk';
 import { TitleProps } from './title-props';
-import { TitleAntics } from './title-antics';
+import { TitleAntics, type TitleVisitMemory } from './title-antics';
 import * as THREE from 'three';
 import type {
   BoulderSkinId,
@@ -180,6 +180,7 @@ function makePrestigeGlowTexture(): THREE.CanvasTexture | null {
 const scratchDirection = new THREE.Vector3();
 const scratchCursor = new THREE.Vector3();
 const scratchMarmotCursor = new THREE.Vector3();
+const scratchHand = new THREE.Vector3();
 
 /** Golden god-sparkle that hovers at the cursor while Gary and the marmot watch it. */
 function makeGodSparkle(ownedMaterials: Set<THREE.Material>) {
@@ -440,7 +441,7 @@ export class TitleScene {
   private movingCloud: THREE.Group | null = null;
   private rewind = false;
   private lastPose: GaryPokeKind = 'spin';
-  readonly antics = new TitleAntics();
+  readonly antics: TitleAntics;
   private sunFace = new THREE.Group();
   private shades = new THREE.Group();
   private brows = new THREE.Group();
@@ -502,6 +503,9 @@ export class TitleScene {
   private time = 0;
   private disposed = false;
   private pointerActive = false;
+  private dragTarget: THREE.Vector2 | null = null;
+  private dragOffset = new THREE.Vector2();
+  private headAim = new THREE.Vector2();
   private pointerX = 0;
   private pointerY = 0;
   private targetPointerX = 0;
@@ -526,7 +530,8 @@ export class TitleScene {
   private sparkleStar: THREE.Mesh;
   private sparkleHalo: THREE.Mesh;
 
-  constructor(clears?: readonly string[], cue: (sound: DeskCue) => void = () => {}) {
+  constructor(clears?: readonly string[], private readonly cue: (sound: DeskCue) => void = () => {}, visit?: TitleVisitMemory) {
+    this.antics = new TitleAntics(visit);
     if (clears) this.desk = guardianDesk(this.camera, this.stage, this.sky, clears, cue);
     const { scene, camera, sky, stage, sun, gary, friend } = this;
     this.props = new TitleProps(stage, sky, this.ownedMaterials, this.retainedGeometries);
@@ -1431,6 +1436,7 @@ export class TitleScene {
     this.targetPointerX = 0;
     this.targetPointerY = 0;
     if (immediate) {
+      this.headAim.set(0, 0);
       this.pointerX = 0;
       this.pointerY = 0;
       this.gazeX = 0;
@@ -1495,11 +1501,35 @@ export class TitleScene {
     this.movingCloud = null;
   }
 
-  /** Hit-tests Gary, the marmot and the sun; Gary cycles through beanie, teeter and spin reactions. */
+  private nearPart(part: THREE.Object3D, x: number, y: number, radius: number, localY = 0, localZ = 0) {
+    const point = part.localToWorld(scratchHand.set(0, localY, localZ)).project(this.camera);
+    return Math.hypot((x - point.x) * this.camera.right, (y - point.y) * this.camera.top) < radius;
+  }
+
+  canGrabPack(x: number, y: number) {
+    return !this.wardrobePreviewActive && !this.reducedMotion && !this.antics.trick &&
+      this.nearPart(this.gary.pack, x, y, 0.26, 0.12);
+  }
+
+  pullPack(dx: number, dy: number) {
+    if (!this.dragTarget) this.dragTarget = new THREE.Vector2();
+    this.garyPoke = 0;
+    this.antics.wake();
+    this.antics.trick = null;
+    this.dragTarget.set(THREE.MathUtils.clamp(dx * this.camera.right, -0.32, 0.32),
+      THREE.MathUtils.clamp(dy * this.camera.top, -0.05, 0.43));
+  }
+
+  releasePack(immediate = false) {
+    this.dragTarget = null;
+    if (immediate) this.dragOffset.set(0, 0);
+  }
+
+  /** Precise taps get a local reaction. Tapping Gary's centre still cycles the classic reactions. */
   poke(
     ndcX: number,
     ndcY: number,
-  ): { target: TitlePokeTarget; screenX: number; screenY: number; garyReaction?: GaryPokeKind } | null {
+  ): { target: TitlePokeTarget; screenX: number; screenY: number; garyReaction?: GaryPokeKind; quiet?: boolean } | null {
     const camera = this.camera;
     camera.updateMatrixWorld();
     camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
@@ -1525,8 +1555,23 @@ export class TitleScene {
         return { target: 'gary', ...this.garyBubbleAnchor() };
       }
     }
+    const centre = anchor(this.gary.root, 0.7);
+    const centreTap = Math.hypot((centre.x - ndcX) * camera.right, (centre.y - ndcY) * camera.top) < 0.09;
+    if (!this.wardrobePreviewActive && !this.reducedMotion && !centreTap) {
+      const g = this.gary;
+      const zone = !this.antics.stolen && this.nearPart(g.hat, ndcX, ndcY, 0.23, 0.17) ? 'hat'
+        : this.nearPart(g.head, ndcX, ndcY, 0.15, 0.12, 0.24) ? 'nose'
+          : this.nearPart(g.bootL, ndcX, ndcY, 0.19) || this.nearPart(g.bootR, ndcX, ndcY, 0.19) ? 'boot'
+            : this.canGrabPack(ndcX, ndcY) ? 'pack' : null;
+      if (zone) {
+        this.garyPoke = 0;
+        this.antics.landmark('G');
+        this.antics.tapGary(zone);
+        return { target: 'gary', ...this.garyBubbleAnchor(), quiet: true };
+      }
+    }
     const anchors = [
-      { target: 'gary' as const, point: anchor(this.gary.root, 0.7) },
+      { target: 'gary' as const, point: centre },
       { target: 'marmot' as const, point: anchor(this.friend.root, 0.45) },
       ...(this.antics.stolen ? [{ target: 'marmot' as const, point: anchor(this.borrowedHat, 0.06) }] : []),
       { target: 'sun' as const, point: anchor(this.sun, 0) },
@@ -1617,7 +1662,7 @@ export class TitleScene {
     return this.garyBubbleAnchor();
   }
 
-  render(renderer: THREE.WebGLRenderer, dt: number, idleDt = dt) {
+  render(renderer: THREE.WebGLRenderer, dt: number, idleDt = dt, active = true) {
     if (this.disposed) return;
     const { camera, sky, stage, sun, gary: g, friend: f, tent } = this;
     const canvas = renderer.domElement;
@@ -1627,13 +1672,24 @@ export class TitleScene {
     const a = this.antics;
     if (!this.reducedMotion) a.tick(idleDt, this.wardrobePreviewActive, this.previewYaw, this.skinId === 'tourist');
     const ease = THREE.MathUtils.smoothstep;
+    this.time += dt;
+    const t = this.time;
+    const arrival = this.desk?.draw(w,h,t,idleDt,this.reducedMotion,this.wardrobePreviewActive) ?? 3;
+    const inCamp = active && !this.reducedMotion && !this.wardrobePreviewActive && arrival >= 3;
+    const dragEase = 1 - Math.exp(-dt * (this.dragTarget ? 15 : 8));
+    this.dragOffset.x += ((this.dragTarget?.x ?? 0) - this.dragOffset.x) * dragEase;
+    this.dragOffset.y += ((this.dragTarget?.y ?? 0) - this.dragOffset.y) * dragEase;
+    const dragging = Boolean(this.dragTarget) || this.dragOffset.lengthSq() > 0.0001;
+    const stageFree = inCamp && !dragging && !this.movingCloud && !this.garyPoke && !this.marmotPoke &&
+      !this.sunPoke && !a.sunTaps && !a.recruits && !a.reading && !a.stolen && !this.windX && !this.windY;
+    const nearSpark = inCamp && this.pointerActive &&
+      this.nearPart(g.torso, this.targetPointerX, this.targetPointerY, 0.56, 0.29, 0.24);
+    if (inCamp) a.watchSpark(idleDt, nearSpark, stageFree);
+    a.updateIdleStory(dt, stageFree && !a.trick && !nearSpark, Boolean(this.desk?.play));
     const trick = a.trick;
     const p = a.progress;
     const env = ease(p, 0, 0.2) * (1 - ease(p, 0.8, 1));
     const eclipse = trick === 'eclipse' ? env : 0;
-    this.time += dt;
-    const t = this.time;
-    const arrival = this.desk?.draw(w,h,t,idleDt,this.reducedMotion,this.wardrobePreviewActive) ?? 3;
 
     if (dt > 0) {
       // Gary follows the cursor; the marmot copies his gaze half a beat later.
@@ -1909,8 +1965,10 @@ export class TitleScene {
     const sunP = this.sunPoke > 0 ? 1 - this.sunPoke : 0;
     sun.scale.setScalar(1 + Math.sin(sunP * Math.PI) * 0.16);
     sun.rotation.z = t * 0.05 + sunP * sunP * (3 - 2 * sunP) * Math.PI * 2;
-    this.sunFace.visible = a.sunTaps > 0;
+    const sunCuriosity = trick === 'catchSpark' ? env : 0;
+    this.sunFace.visible = a.sunTaps > 0 || sunCuriosity > 0.18;
     this.sunFace.rotation.z = -sun.rotation.z;
+    this.sunFace.position.x = -0.035 * sunCuriosity;
     this.brows.visible = a.sunTaps >= 3 && a.sunTaps < 5;
     this.shades.visible = a.sunTaps >= 5;
     this.sunCover = THREE.MathUtils.damp(this.sunCover, a.sunTaps >= 10 ? 1 : 0, 4, dt);
@@ -1946,21 +2004,23 @@ export class TitleScene {
       tent.scale.y = 0.5;
     }
 
-    // Gary strains a little too hard, wobbles, then checks who was watching.
-    const beat = t % 12;
+    // Leave long gaps between the larger movements. Small breaths and blinks carry the rest.
+    const beat = t % 23;
     const pulse = (center: number, width: number) => Math.exp(-(((beat - center) / width) ** 2));
-    const stretch = pulse(4, 1.1);
-    const wobble = pulse(6, 0.6) * Math.sin(beat * 9);
-    const glance = pulse(8, 1);
-    const copy = pulse(8.5, 1);
-    const blink = 1 - 0.96 * (pulse(2.2, 0.076) + pulse(6.7, 0.08) + pulse(9.2, 0.09));
+    const ambient = stageFree && !trick && !a.story && !a.callback ? 1 - ease(a.idle, 61, 115) : 0;
+    const stretch = 0.48 * ambient * pulse(11, 1.1);
+    const wobble = 0.42 * ambient * pulse(12.5, 0.6) * Math.sin(beat * 9);
+    const glance = 0.38 * ambient * pulse(14, 1);
+    const copy = 0.45 * ambient * pulse(14.5, 1);
+    const blink = 1 - 0.96 * (pulse(2.2, 0.076) + pulse(6.7, 0.08) + pulse(9.2, 0.08) +
+      pulse(9.45, 0.075) + pulse(16.1, 0.089) + pulse(21.2, 0.08));
 
     const garyPokeActive = this.garyPoke > 0 && !trick;
     const marmotPokeActive = this.marmotPoke > 0;
     const marmotP = marmotPokeActive ? 1 - this.marmotPoke : 0;
     const marmotEnvelope = marmotPokeActive ? Math.sin(marmotP * Math.PI) : 0;
     const dressing = this.wardrobePreviewActive;
-    const garyTracking = dressing || garyPokeActive || gustActive ? 0 : this.gazeWeight;
+    const garyTracking = dressing || garyPokeActive || gustActive || trick || a.story || a.callback || dragging ? 0 : this.gazeWeight;
     const marmotTracking = marmotPokeActive || garyPokeActive || gustActive ? 0 : this.marmotGazeWeight;
 
     // Cursor angle relative to Gary's head, plus the marmot's delayed copy of it.
@@ -1998,7 +2058,7 @@ export class TitleScene {
     }
 
     let rootX = 0;
-    let rootY = 0.363 + 0.035 * stretch;
+    let rootY = 0.363 + 0.035 * stretch + 0.006 * ambient * Math.sin(t * 2.7);
     let bodyX = 0;
     let bodyY = 1.22;
     let torsoX = 0.37 + 0.1 * stretch + 0.14 * wobble - 0.24 * glance;
@@ -2007,7 +2067,7 @@ export class TitleScene {
     let headY = -0.36 + 0.26 * glance;
     let headZ = 0;
     let hatY = GARY_HAT_REST_Y;
-    let hatX = wobble * 0.25;
+    let hatX = wobble * 0.25 + 0.021 * ambient * Math.sin(t * 2.7 - 0.55);
     let hatZ = 0;
     let shoulderLX = -2.33 - 0.2 * stretch + 1.56 * glance;
     let shoulderRX = -2.69 - 0.16 * stretch + 1.7 * glance;
@@ -2042,10 +2102,13 @@ export class TitleScene {
       hipRX = -0.08;
     }
 
+    const headEase = 1 - Math.exp(-dt * 9);
+    this.headAim.x += (garyAimX * garyTracking - this.headAim.x) * headEase;
+    this.headAim.y += (garyAimY * garyTracking - this.headAim.y) * headEase;
     if (garyTracking > 0) {
       const weight = garyTracking;
-      headX += -0.62 * garyAimY * weight;
-      headY += garyAimX * (garyAimX < 0 ? 1.35 : 0.55) * weight;
+      headX += -0.62 * this.headAim.y;
+      headY += this.headAim.x * (this.headAim.x < 0 ? 1.35 : 0.55);
       torsoX += (0.1 * garyAimY + 0.1 * garyAimX + 0.08 * Math.max(0, garyAimX)) * weight;
       shoulderLX += (-0.34 * garyAimY + 0.12 * garyAimX) * weight;
       shoulderRX += (-0.34 * garyAimY + 0.12 * garyAimX) * weight;
@@ -2175,13 +2238,12 @@ export class TitleScene {
       shoulderLZ -= dizzy;
       shoulderRZ += dizzy;
     } else {
-      const scratch = ease(a.idle, 15, 15.4) - ease(a.idle, 17, 17.4);
-      const wave = ease(a.idle, 30, 30.4) - ease(a.idle, 33, 33.4);
+      const scratch = ambient * (ease(a.idle, 15, 15.4) - ease(a.idle, 17, 17.4));
       const read = ease(a.reading, 0, 0.45);
       const lookUp = ease(a.reading, 1.9, 2.35);
-      const lower = Math.max(sit, read, this.sunCover, a.stolen ? 1 : 0, wave, scratch);
+      const lower = Math.max(sit, read, this.sunCover, a.stolen ? 1 : 0, scratch);
       const relax = (angle: number, target = 0) => THREE.MathUtils.lerp(angle, target, lower);
-      const stare = a.stolen ? 1 - Math.max(read, sit, wave, scratch, this.sunCover) : 0;
+      const stare = a.stolen ? 1 - Math.max(read, sit, scratch, this.sunCover) : 0;
       bodyY = relax(bodyY, 0.18 + 0.86 * stare);
       torsoX = relax(torsoX, 0.04);
       headX = relax(headX, 0.1 - lookUp * 0.7 + asleep * 0.41 + 0.5 * stare);
@@ -2189,7 +2251,7 @@ export class TitleScene {
       shoulderLX = relax(shoulderLX, -0.3 - scratch * 2.2);
       shoulderRX = relax(shoulderRX, -0.3);
       shoulderLZ = relax(shoulderLZ, -0.19 + scratch * 0.16 * Math.sin(t * 13));
-      shoulderRZ = relax(shoulderRZ, 0.19 + wave * (2.25 + 0.42 * Math.sin(t * 9)));
+      shoulderRZ = relax(shoulderRZ, 0.19);
       elbowLX -= scratch * 1.15;
       rootX += sit * 0.36;
       rootY -= sit * 0.27;
@@ -2203,8 +2265,56 @@ export class TitleScene {
     let hatScale = 1;
     let hatOffset = 0;
     let knee = 0;
+    let crossEyes = 0;
+    let curious = 0;
+    const mix = THREE.MathUtils.lerp;
+    const beatBetween = (time: number, start: number, rise: number, fall: number, end: number) =>
+      ease(time, start, rise) * (1 - ease(time, fall, end));
+    const stare = a.story === 'stare' ? beatBetween(a.storyTime, 0, 1.05, 4.1, 5.1) * a.storyWeight : 0;
+    const rock = a.story === 'rock' ? beatBetween(a.storyTime, 0, 0.75, 5.1, 5.9) * a.storyWeight : 0;
+    const heft = rock * beatBetween(a.storyTime, 2, 3.1, 3.6, 4.15);
+    const callback = a.callback ? beatBetween(a.callbackTime, 0, 0.48, 1.85, 2.8) : 0;
     const clasp = trick === 'handshake' ? env : 0;
-    if (trick === 'tickle') {
+    if (trick === 'hatSlip' || trick === 'hatGuard') {
+      const slip = trick === 'hatSlip' ? beatBetween(p, 0, 0.25, 0.46, 0.87) : 0;
+      const grab = beatBetween(p, 0.11, 0.45, 0.7, 1);
+      hatY -= 0.105 * slip;
+      hatOffset += 0.074 * slip;
+      hatX += 0.54 * slip;
+      hatZ += 0.13 * slip;
+      hatScale += 0.1 * slip;
+      headX += 0.48 * slip;
+      eyeY *= 1 - 0.78 * slip;
+      shoulderLX = mix(shoulderLX, -2.8, grab);
+      shoulderRX = mix(shoulderRX, -2.8, grab);
+      elbowLX -= grab;
+      elbowRX -= grab;
+    } else if (trick === 'nose') {
+      crossEyes = env;
+      headX = mix(headX, 0.08, env);
+      headZ += 0.15 * env;
+      eyeY = mix(eyeY, 1.12, env);
+      curious = env;
+    } else if (trick === 'lookBack') {
+      bodyY += 0.65 * env;
+      headY -= 1.1 * env;
+      headZ += 0.22 * env;
+      curious = env;
+    } else if (trick === 'catchSpark' || trick === 'missSpark') {
+      const cup = beatBetween(p, 0.17, 0.4, 0.67, 0.92);
+      const open = beatBetween(p, 0.58, 0.72, 0.82, 0.96);
+      bodyY = mix(bodyY, 0.11, env);
+      torsoX = mix(torsoX, 0.25, env);
+      headX = mix(headX, 0.45 + 0.22 * open, env);
+      headZ += 0.17 * open;
+      shoulderLX = mix(shoulderLX, -0.96, env);
+      shoulderRX = mix(shoulderRX, -0.96, env);
+      shoulderLZ = mix(shoulderLZ, 0.21 * cup - 0.37 * open, env);
+      shoulderRZ = mix(shoulderRZ, -0.21 * cup + 0.37 * open, env);
+      elbowLX = mix(elbowLX, -0.95, env);
+      elbowRX = mix(elbowRX, -0.95, env);
+      curious = 0.85 * open;
+    } else if (trick === 'tickle') {
       torsoX += 0.66 * env;
       headX -= 0.5 * env;
       torsoZ += 0.15 * Math.sin(t * 20) * env;
@@ -2306,6 +2416,71 @@ export class TitleScene {
       hatScale += parachute * 1.25;
     }
 
+    if (!trick && !dragging) {
+      if (stare > 0) {
+        bodyY = mix(bodyY, 1.47, stare);
+        headX = mix(headX, 0.44, stare);
+        shoulderLX = mix(shoulderLX, -0.25, stare);
+        shoulderRX = mix(shoulderRX, -0.25, stare);
+        const blinkFirst = beatBetween(a.storyTime, 3.03, 3.13, 3.18, 3.3);
+        eyeY = mix(eyeY, 1.08 - 1.04 * blinkFirst, stare);
+        curious = stare * ease(a.storyTime, 3.23, 3.9);
+      }
+      if (rock > 0) {
+        const bend = rock * beatBetween(a.storyTime, 0.42, 1.08, 1.33, 1.93);
+        bodyY = mix(bodyY, 0.26, rock);
+        torsoX = mix(torsoX, 0.04 + 0.64 * bend - 0.72 * heft, rock);
+        headX = mix(headX, 0.53 + 0.46 * bend, rock);
+        shoulderLX = mix(shoulderLX, -1.25 + 0.7 * bend, rock);
+        elbowLX -= 0.9 * rock;
+        knee += 0.6 * bend;
+        rootY -= 0.15 * bend;
+        shoulderRZ += 0.72 * heft;
+        hatZ += 0.16 * heft;
+      }
+      if (callback > 0) {
+        if (a.callback === 'heat') {
+          hipRX -= 1.35 * callback;
+          headX += 1.3 * callback;
+          torsoZ += 0.22 * callback;
+          shoulderRZ += 0.6 * callback;
+        } else if (a.callback === 'bear') {
+          bodyY = mix(bodyY, 0.22, callback);
+          headX = mix(headX, -0.14, callback);
+          shoulderLX = mix(shoulderLX, -1.35, callback);
+          shoulderRX = mix(shoulderRX, -1.35, callback);
+          shoulderLZ -= 0.6 * callback;
+          shoulderRZ += 0.6 * callback;
+        } else if (a.callback === 'sky') {
+          headX -= 0.29 * callback;
+          headY += 0.63 * callback * Math.sin(a.callbackTime * 1.9);
+          curious = callback;
+        } else {
+          torsoZ += 0.1 * callback * Math.sin(t * 26);
+          shoulderLX = mix(shoulderLX, -0.91, callback);
+          shoulderRX = mix(shoulderRX, -0.91, callback);
+          elbowLX -= 1.27 * callback;
+          elbowRX -= 1.27 * callback;
+        }
+      }
+    }
+
+    if (dragging) {
+      const { x, y } = this.dragOffset;
+      const lift = Math.max(0, y) * 2.3;
+      rootX += x;
+      rootY += y;
+      bodyY = mix(bodyY, 0.24, Math.min(1, Math.abs(x) * 2 + lift));
+      torsoZ -= 0.84 * x;
+      headZ += 0.46 * x;
+      hipLX += 0.25 * lift * Math.sin(t * 16);
+      hipRX -= 0.25 * lift * Math.sin(t * 16);
+      knee += 0.26 * lift;
+      shoulderLZ -= 0.55 * lift;
+      shoulderRZ += 0.55 * lift;
+      hatZ += 0.36 * x;
+    }
+
     if (arrival > 2.2 && arrival < 3) {
       const u = (arrival - 2.2) / .8;
       const hop = Math.sin(Math.PI * ease(u, .16, .86));
@@ -2335,14 +2510,38 @@ export class TitleScene {
     g.eyeL.scale.x = g.eyeR.scale.x = eyeX;
     g.eyeL.scale.y = g.eyeR.scale.y = g.pupilL.scale.y = g.pupilR.scale.y = eyeY;
     g.pupilL.scale.x = g.pupilR.scale.x = 1;
+    const pupilX = 0.029 * garyAimX * garyTracking;
+    const pupilY = 0.021 * garyAimY * garyTracking;
+    g.pupilL.position.set(-0.088 + pupilX + 0.036 * crossEyes, 0.231 + pupilY - 0.016 * crossEyes, 0.246);
+    g.pupilR.position.set(0.095 + pupilX - 0.039 * crossEyes, 0.246 + pupilY - 0.019 * crossEyes, 0.248);
+    g.browL.rotation.z = 0.14 * curious;
+    g.browR.rotation.z = -0.22 * curious;
+    g.browL.position.y = 0.305 + 0.022 * curious;
+    g.browR.position.y = 0.322 + 0.035 * curious;
     g.skinExtras?.update(t, 0, this.reducedMotion);
+
+    if (trick === 'catchSpark' || trick === 'missSpark') {
+      const inHands = beatBetween(p, 0.31, 0.52, 0.79, 0.96);
+      const hand = g.elbowL.localToWorld(scratchHand.set(0, -0.27, 0));
+      const other = g.elbowR.localToWorld(scratchMarmotCursor.set(0, -0.27, 0));
+      if (trick === 'catchSpark' && inHands > 0) {
+        this.sparkle.position.lerp(hand.lerp(other, 0.5), inHands);
+        this.sparkle.position.z += 0.08 * inHands;
+        this.sparkle.visible = true;
+        this.sparkle.scale.setScalar(0.6 + 0.4 * inHands);
+        if (p >= 0.52 && p - idleDt / 3.4 < 0.52) this.cue('chime');
+      } else if (trick === 'missSpark') {
+        this.sparkle.scale.multiplyScalar(1 - 0.98 * inHands);
+      }
+      if (p >= 0.71 && p - idleDt / 3.4 < 0.71 && trick === 'missSpark') a.line = 'where did little sun go';
+    }
 
     // Marmot idle copying, cursor tracking, teeter alarm and gust lean.
     let fRootY = Math.abs(Math.sin(marmotP * Math.PI * 2)) * 0.12;
     let fRootZ = 0;
     let fHeadX = -0.49 + 0.5 * copy + 0.06 * Math.sin(t * 3) - marmotEnvelope * 0.2;
     let fHeadY = -0.39 - 1.6 * copy;
-    const fHeadZ = 0;
+    let fHeadZ = 0;
     const fArmBase = [-2.08, -2.36].map(
       (base, i) =>
         base -
@@ -2396,8 +2595,28 @@ export class TitleScene {
       fArmX[1] = -0.5 - 2 * ease(p, 0.78, 0.94);
       fRootY = clasp * 0.21;
     }
+    const nap = dressing || trick || garyPokeActive || marmotPokeActive || gustActive || a.stolen ? 0 : asleep;
+    const judge = trick === 'hatGuard' ? env : dragging ? Math.min(1, this.dragOffset.length() * 3.5) : 0;
+    if (stare > 0 || rock > 0 || judge > 0) {
+      const watch = Math.max(stare, rock, judge);
+      f.root.rotation.y = mix(f.root.rotation.y, -1.27, Math.max(stare, rock));
+      fHeadX = mix(fHeadX, -0.29, watch);
+      fHeadY = mix(fHeadY, -0.22 - 0.7 * judge, watch);
+      fHeadZ = 0.2 * (judge + curious * stare);
+      fArmX[0] = mix(fArmX[0], -0.29, watch);
+      fArmX[1] = mix(fArmX[1], -0.29, watch);
+    }
+    if (nap > 0) {
+      f.root.rotation.y = mix(f.root.rotation.y, -0.35, nap);
+      fRootZ += 0.7 * nap;
+      fHeadX = mix(fHeadX, 0.52 + 0.03 * Math.sin(t * 2), nap);
+      fHeadY = mix(fHeadY, -0.3, nap);
+      fArmX[0] = mix(fArmX[0], -0.6, nap);
+      fArmX[1] = mix(fArmX[1], -0.6, nap);
+    }
     f.root.position.set(guest ? 0.76 + (a.stolen ? 0 : 1 - a.photobomb) * 2 : 1,
       fRootY + (guest ? 0.1 : 0), guest ? 0.42 : -0.09);
+    f.root.position.x -= 0.21 * nap;
     f.root.rotation.z = fRootZ;
     f.head.rotation.set(fHeadX, fHeadY, fHeadZ);
     f.arms.forEach((arm, i) => arm.rotation.set(fArmX[i], 0, fArmZ[i]));
@@ -2425,9 +2644,8 @@ export class TitleScene {
       this.borrowedHat.rotation.set(fHeadX, f.root.rotation.y + fHeadY, fRootZ - 0.1 - Math.PI * 2 * a.flight);
       this.borrowedHat.scale.setScalar(1 - a.flight * 0.32);
     }
-    const canAct = !dressing && !this.reducedMotion && !trick && !a.stolen && !a.reading && !gustActive &&
-      !garyPokeActive && !marmotPokeActive && !this.sunPoke && !a.sunTaps && a.idle < 60 && arrival >= 3;
-    this.desk?.play?.draw(g, f, sun, this.sunFace, this.brows, canAct ? a.idle : 0, aspect);
+    this.desk?.play?.draw(g, f, sun, this.sunFace, this.brows, a.storyTime, aspect,
+      stageFree && !trick && a.story === 'chapter' ? a.storyWeight : 0);
     this.props.update(a, g, t, eclipse);
     renderer.render(this.scene, camera);
   }

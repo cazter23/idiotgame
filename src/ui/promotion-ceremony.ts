@@ -270,10 +270,14 @@ export class PromotionCeremony {
       // Jump straight to an accessible, dignified reward state with a short fade.
       this.enterRewardReady(false);
     } else {
-      if (opts.skipIntroAct && !opts.preview && (payload.variant === 'mountain-only' || payload.variant === 'standard')) {
+      if (
+        opts.skipIntroAct &&
+        !opts.preview &&
+        (payload.variant === 'mountain-only' || payload.variant === 'standard' || payload.variant === 'audacity')
+      ) {
         this.root?.classList.add('did-intro');
-        this.elapsedMs = 1580;
-        this.cues.forEach((cue,i) => { if (cue.atMs < this.elapsedMs) this.firedCues.add(i); });
+        this.elapsedMs = payload.variant === 'audacity' ? 1620 : 1580;
+        this.cues.forEach((cue, i) => { if (cue.atMs < this.elapsedMs) this.firedCues.add(i); });
       }
       this.setStage(this.stageAt(this.elapsedMs));
       this.fireDueCues(this.elapsedMs);
@@ -759,10 +763,16 @@ export class PromotionCeremony {
           .join('')}</div>`
       : '';
 
-    // Backdrop + heavenly light rays + parting clouds
+    // Backdrop: Heaven HR Blueprint Mat + parting opening clouds
+    const blueprintRef = payload.heroLevel
+      ? `${(caseNumberForLevel(payload.heroLevel.id) ?? 'CASE FILE').toUpperCase()} · FORM 9-B`
+      : `RANK ${payload.toRank.rank} · FORM 9-B`;
     const backdropHtml = `
       <div class="promo-backdrop" aria-hidden="true">
-        <div class="promo-god-rays"></div>
+        <div class="promo-blueprint-grid"></div>
+        <div class="promo-blueprint-ring"></div>
+        <div class="promo-blueprint-frame"></div>
+        <div class="promo-blueprint-stamp">HEAVEN HR · DEPT OF SURVIVAL<br>${escapeHtml(blueprintRef)}</div>
         <div class="promo-cloud promo-cloud-left"></div>
         <div class="promo-cloud promo-cloud-right"></div>
         <div class="promo-impact-flash"></div>

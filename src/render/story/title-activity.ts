@@ -80,11 +80,11 @@ export function activity(k: Kit, stage: T.Group, sky: T.Group, chapter: number) 
       sun: T.Group,
       face: T.Group,
       brows: T.Group,
-      idle: number,
+      t: number,
       aspect: number,
+      opacity: number,
     ) {
-      const t = (idle % 19) - 3,
-        weight = pulse(t, 0, 0.68, 7.4, 8.2);
+      const weight = opacity * pulse(t, 0, 0.68, 7.4, 8.2);
       moon.visible = false;
       root.visible = weight > 0;
       if (!weight) return;
@@ -207,6 +207,10 @@ export function activity(k: Kit, stage: T.Group, sky: T.Group, chapter: number) 
         moon.visible = t > 3.18;
         moon.position.set(0.183 * aspect, 1.28 + 0.32 * ease(t, 3.18, 4.71), -29);
         moon.scale.setScalar(weight * ease(t, 3.18, 4.56));
+        // Marmot watches companionably beside Gary, then eyes the Moon too
+        f.root.rotation.y = blend(f.root.rotation.y, -0.45 + 0.55 * seeMoon);
+        f.head.rotation.x = blend(f.head.rotation.x, -0.22 * seeMoon - 0.08 * wave);
+        for (const arm of f.arms) arm.rotation.x = blend(arm.rotation.x, -0.35 - 0.5 * wave);
       }
     },
   };

@@ -102,11 +102,9 @@ interface SummaryViewUi {
   view: HTMLElement;
   summary: RunSummary;
   nextLevelBtn: HTMLButtonElement;
-  officialBtn: HTMLButtonElement;
   replayEndingBtn: HTMLButtonElement;
   againBtn: HTMLButtonElement;
   titleBtn: HTMLButtonElement;
-  moreCommunityBtn: HTMLButtonElement;
   communityBar: HTMLElement;
 }
 
@@ -202,11 +200,9 @@ export class Pause {
   private readonly summary: RunSummary;
   private fitSummaryLayout: () => void = () => {};
   private readonly nextLevelBtn: HTMLButtonElement;
-  private readonly summaryOfficialBtn: HTMLButtonElement;
   private readonly replayEndingBtn: HTMLButtonElement;
   private readonly againBtn: HTMLButtonElement;
   private readonly summaryTitleBtn: HTMLButtonElement;
-  private readonly moreCommunityBtn: HTMLButtonElement;
   private readonly summaryCommunityBar: HTMLElement;
   private latestCompletion: RunCompletionMeta = {};
   private activeCommunityCourse: CommunityCourseDetail | null = null;
@@ -288,11 +284,9 @@ export class Pause {
     const summary = this.buildSummaryView();
     this.summary = summary.summary;
     this.nextLevelBtn = summary.nextLevelBtn;
-    this.summaryOfficialBtn = summary.officialBtn;
     this.replayEndingBtn = summary.replayEndingBtn;
     this.againBtn = summary.againBtn;
     this.summaryTitleBtn = summary.titleBtn;
-    this.moreCommunityBtn = summary.moreCommunityBtn;
     this.summaryCommunityBar = summary.communityBar;
 
     this.levels = new LevelsView(this.panel, {
@@ -555,7 +549,6 @@ export class Pause {
     const course = this.activeCommunityCourse;
     this.summaryCommunityBar.replaceChildren();
     this.summaryCommunityBar.hidden = !course;
-    this.moreCommunityBtn.hidden = !course;
     if (!course) return;
 
     const info = el('span', 'summary-comm-info', this.summaryCommunityBar);
@@ -806,14 +799,7 @@ export class Pause {
     const report = el('div', 'run-summary', paper);
     // Keep results readable on small screens. Longer reward and report pages scroll.
     const fitSummary = () => {
-      if (!paper.clientHeight || !paper.clientWidth) return;
       report.style.zoom = '1';
-      if (report.dataset.page !== 'summit') return;
-      if (!report.offsetHeight || !report.scrollWidth) return;
-      const scale = Math.min(1, paper.clientHeight / report.offsetHeight, paper.clientWidth / report.scrollWidth);
-      if (Number.isFinite(scale) && scale > 0) {
-        report.style.zoom = String(Math.max(0.8, scale));
-      }
     };
     this.fitSummaryLayout = fitSummary;
     const summary = new RunSummary(report, {
@@ -852,10 +838,10 @@ export class Pause {
     const communityBar = el('div', 'summary-community-bar', view);
     communityBar.hidden = true;
     const actions = el('div', 'pause-buttons menu-actions', view);
-    const officialBtn = action(actions, 'Try Official', () => this.switchToOfficial());
-    officialBtn.hidden = true;
-    const moreCommunityBtn = action(actions, 'More Community', () => this.openCommunity('summary'));
-    moreCommunityBtn.hidden = true;
+    const titleBtn = action(actions, 'Main menu', () => this.toTitle(), true);
+    titleBtn.classList.add('summary-title-btn');
+    const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart());
+    againBtn.classList.add('summary-again');
     const nextLevelBtn = action(actions, 'Next mountain', () => {
       const next = nextLevel(this.getSim().level.id);
       if (!next || !this.career.isLevelUnlocked(next.id)) return;
@@ -866,11 +852,7 @@ export class Pause {
     const replayEndingBtn = action(actions, 'Replay Ending', () => this.hooks.onReplayEnding?.());
     replayEndingBtn.classList.add('summary-replay-ending-btn');
     replayEndingBtn.hidden = true;
-    const againBtn = action(actions, 'Climb again', () => this.hooks.onRestart(), true);
-    againBtn.classList.add('summary-again');
-    const titleBtn = action(actions, 'Return to Heaven HR', () => this.toTitle());
-    titleBtn.classList.add('summary-title-btn');
-    return { view, summary, nextLevelBtn, officialBtn, replayEndingBtn, againBtn, titleBtn, moreCommunityBtn, communityBar };
+    return { view, summary, nextLevelBtn, replayEndingBtn, againBtn, titleBtn, communityBar };
   }
 
   private buildSettingsView(isTouch: boolean) {
@@ -1460,46 +1442,22 @@ export class Pause {
     const next = nextLevel(sim.level.id);
     const nextUnlocked = Boolean(next && this.career.isLevelUnlocked(next.id));
     const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
-    const canTryOfficial = sim.mode === 'sprint' && !sim.officialSprint && Boolean(this.hooks.onSwitchOfficial);
     const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
     const isCasualCampaign = sim.mode === 'casual' && !this.activeCommunityCourse && isStoryCaseId(sim.level.id);
     const isFirstCampaignClear = isCasualCampaign && Boolean(this.latestCompletion.isFirstCampaignClear);
 
-    this.summaryTitleBtn.textContent = isCasualCampaign ? 'Return to Heaven HR' : 'Title screen';
+    this.summaryTitleBtn.textContent = 'Main menu';
     this.nextLevelBtn.hidden = !nextUnlocked;
     if (next && nextUnlocked) {
-      // Build real child nodes so textContent matches in both real DOM and FakeElement while keeping the ticket layout.
-      this.nextLevelBtn.textContent = '';
-      const art = document.createElement('span');
-      art.className = 'ticket-art';
-      art.setAttribute('aria-hidden', 'true');
-      art.innerHTML = mountainPoster({ ...next, id: 'ticket-' + next.id });
-      const copy = document.createElement('span');
-      copy.className = 'ticket-copy';
-      const eyebrow = document.createElement('small');
-      eyebrow.textContent = justUnlockedNext ? 'Next Case: ' : 'Next: ';
-      const name = document.createElement('span');
-      name.textContent = next.name;
-      copy.append(eyebrow, name);
-      this.nextLevelBtn.append(art, copy);
+      this.nextLevelBtn.textContent = `${justUnlockedNext ? 'Next Case' : 'Next'}: ${next.name}`;
     }
-    this.summaryOfficialBtn.hidden = !canTryOfficial;
     this.replayEndingBtn.hidden = !canReplayEnding;
     this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
-    // Only one summary CTA carries the wing ornament so the buttons never collide.
-    const primaryTarget = isFirstCampaignClear
-      ? this.summaryTitleBtn
-      : canTryOfficial
-        ? this.summaryOfficialBtn
-        : nextUnlocked
-          ? this.nextLevelBtn
-          : this.againBtn;
-    this.summaryTitleBtn.classList.toggle('primary', primaryTarget === this.summaryTitleBtn);
+    this.summaryTitleBtn.classList.add('primary');
     this.summaryTitleBtn.classList.toggle('is-homecoming', isFirstCampaignClear);
-    this.nextLevelBtn.classList.toggle('primary', primaryTarget === this.nextLevelBtn);
-    this.summaryOfficialBtn.classList.toggle('primary', primaryTarget === this.summaryOfficialBtn);
-    this.againBtn.classList.toggle('primary', primaryTarget === this.againBtn);
-    this.firstButton.summary = primaryTarget;
+    this.nextLevelBtn.classList.remove('primary');
+    this.againBtn.classList.remove('primary');
+    this.firstButton.summary = this.summaryTitleBtn;
   }
 
   /** Gary just reached the sun: note the climb (and any personal bests) right away, so they count

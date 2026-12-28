@@ -194,7 +194,7 @@ export function makeSun(k: Kit) {
     ray.scale.setScalar(o.extendHugRay ?? 0);
     ray.visible = ray.scale.x > 0;
   }
-  return { root, act, tip };
+  return { root, act, tip, ray };
 }
 
 export const marmotActs = ['watch', 'camera', 'check', 'carry', 'hide', 'upright', 'employee'] as const;

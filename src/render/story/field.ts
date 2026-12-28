@@ -1,12 +1,16 @@
+import { campus } from './campus';
 import { ladder as buildLadder } from './ridge';
 import { reserveField } from './reserve-field';
+import { escalationField } from './escalation-field';
 import type { Sim } from '../../sim/sim';
 import { toX, toY } from '../coords';
 import { Kit, group, cream, gold, teal, red, ease } from './kit';
 import { gardenSet, fence, leaflet } from './garden-set';
 import * as T from 'three';
 
-export function field(sim: Sim, parent: T.Group) {
+export function field(sim: Sim, parent: T.Group, files?: {totalDeaths:number;totalShrines:number}) {
+  if (sim.level.id === 'mt-audacity') return campus(sim,parent,files);
+  if (sim.level.id === 'mt-sizzle' || sim.level.id === 'mt-mirage') return escalationField(sim, parent);
   if (sim.level.id !== 'tutorial') return reserveField(sim,parent);
   const k = new Kit();
   const ground = (x: number) => toY(sim.terrain.heightAt(x));

@@ -351,7 +351,7 @@ test('first clear defaults focus to Return to Heaven HR, preserves unseen badges
     const summaryView = byClass(container, 'summary-view')!;
     const returnBtn = byClass(summaryView, 'summary-title-btn')!;
     const nextBtn = byClass(summaryView, 'travel-ticket')!;
-    assert.equal(returnBtn.textContent, 'Return to Heaven HR');
+    assert.equal(returnBtn.textContent, 'Main menu');
     assert.equal(returnBtn.classList.contains('primary'), true);
     assert.equal(document.activeElement, returnBtn);
     assert.equal(nextBtn.hidden, false);
@@ -380,15 +380,15 @@ test('first clear defaults focus to Return to Heaven HR, preserves unseen badges
     const titleStart = byClass(byClass(container, 'title-view')!, 'primary')!;
     assert.equal(titleStart.textContent, 'Start climb');
 
-    // Repeat clear puts continuation back as primary rather than forcing Return to Heaven HR.
+    // Repeat clear keeps Main menu as the largest primary CTA alongside smaller Next mountain.
     pause.recordClimb(true);
     const repeatRes = career.recordWin(winSnap({ levelId: 'tutorial', deaths: 2 }));
     pause.setLatestUnlocks(repeatRes.newlyUnlocked, repeatRes.payout, repeatRes.promotions, {
       isFirstCampaignClear: repeatRes.isFirstCampaignClear,
       newlyAffordable: [],
     });
-    assert.equal(returnBtn.classList.contains('primary'), false);
-    assert.equal(nextBtn.classList.contains('primary'), true);
+    assert.equal(returnBtn.classList.contains('primary'), true);
+    assert.equal(nextBtn.classList.contains('primary'), false);
   } finally {
     dom.restore();
   }

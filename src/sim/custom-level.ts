@@ -298,7 +298,7 @@ export type CustomItemKind =
   | 'split'
   | (typeof CUSTOM_V2_ITEM_KINDS)[number];
 
-export type CustomItem =
+export type CustomItem = (
   | { id: string; kind: 'pond' | 'chasm' | 'lavaPit' | 'quicksand'; x: number; width: number; depth: number; lureText?: string }
   | { id: string; kind: 'bear' | 'goat'; x: number; patrolHalfWidth?: number; facing?: 1 | -1; lureText?: string }
   | { id: string; kind: 'beehive'; x: number; height?: number; lureText?: string }
@@ -463,7 +463,8 @@ export type CustomItem =
       gag?: MarmotGag;
     }
   | { id: string; kind: 'checkpoint'; x: number; label?: string }
-  | { id: string; kind: 'triggerPad'; x: number; width?: number; targetId?: string };
+  | { id: string; kind: 'triggerPad'; x: number; width?: number; targetId?: string }
+) & { /** Editor-only lock; ignored by simulation and share codes. */ locked?: boolean };
 
 export interface CustomStoryDef {
   brief?: string;
@@ -471,11 +472,20 @@ export interface CustomStoryDef {
   garyQuote?: string;
 }
 
+/** Attribution for a course imported or remixed from someone else's blueprint. */
+export interface CustomRemixSource {
+  title?: string;
+  author?: string;
+  shortCode?: string;
+  courseId?: string;
+}
+
 export interface CustomLevelDoc {
   version: 1 | 2;
   id: string;
   name: string;
   author?: string;
+  remixOf?: CustomRemixSource;
   theme: LevelVisualTheme;
   look?: CustomLookDef;
   biomes?: BiomeRanges;
@@ -610,6 +620,7 @@ function isCutout(item: CustomItem): item is CutoutItem {
 /** Return true if a CustomLevelDoc uses any v2-only fields or item kinds. */
 export function hasV2Features(doc: CustomLevelDoc): boolean {
   if (doc.version === CUSTOM_LEVEL_V2) return true;
+  if (doc.remixOf) return true;
   if (doc.look && Object.keys(doc.look).length > 0) return true;
   if (doc.biomes) return true;
   if (doc.midground && Object.keys(doc.midground).length > 0) return true;
@@ -940,6 +951,7 @@ export function cloneCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
     items: doc.items.map((item) => ({ ...item })),
   };
   if (doc.author !== undefined) out.author = doc.author;
+  if (doc.remixOf !== undefined) out.remixOf = { ...doc.remixOf };
   if (doc.look !== undefined) out.look = { ...doc.look };
   if (doc.biomes !== undefined) out.biomes = { ...doc.biomes };
   if (doc.midground !== undefined) {
@@ -1063,6 +1075,28 @@ function sanitizeRules(raw: CustomRulesDef | undefined): CustomRulesDef | undefi
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
+function sanitizeRemixSource(raw: CustomRemixSource | undefined): CustomRemixSource | undefined {
+  if (!raw || typeof raw !== 'object') return undefined;
+  const out: CustomRemixSource = {};
+  if (typeof raw.title === 'string') {
+    const title = raw.title.trim().slice(0, CUSTOM_LIMITS.maxNameLength);
+    if (title) out.title = title;
+  }
+  if (typeof raw.author === 'string') {
+    const author = raw.author.trim().slice(0, CUSTOM_LIMITS.maxAuthorLength);
+    if (author) out.author = author;
+  }
+  if (typeof raw.shortCode === 'string') {
+    const shortCode = raw.shortCode.trim().slice(0, 24);
+    if (shortCode) out.shortCode = shortCode;
+  }
+  if (typeof raw.courseId === 'string') {
+    const courseId = raw.courseId.trim().slice(0, 64);
+    if (courseId) out.courseId = courseId;
+  }
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
 function sanitizeStory(raw: CustomStoryDef | undefined): CustomStoryDef | undefined {
   if (!raw) return undefined;
   const out: CustomStoryDef = {};
@@ -1110,7 +1144,12 @@ export function normalizeCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
     }
   }
 
-  const items = copy.items.slice(0, CUSTOM_LIMITS.maxItems).map((raw, idx) => sanitizeItem(raw, idx, summitX));
+  const items = copy.items.slice(0, CUSTOM_LIMITS.maxItems).map((raw, idx) => {
+    const clean = sanitizeItem(raw, idx, summitX);
+    const locked = (raw as { locked?: unknown }).locked;
+    if (locked === true) (clean as { locked?: boolean }).locked = true;
+    return clean;
+  });
 
   const out: CustomLevelDoc = {
     version: CUSTOM_LEVEL_VERSION,
@@ -1127,6 +1166,8 @@ export function normalizeCustomLevel(doc: CustomLevelDoc): CustomLevelDoc {
     const trimmed = copy.author.trim().slice(0, CUSTOM_LIMITS.maxAuthorLength);
     if (trimmed) out.author = trimmed;
   }
+  const remixOf = sanitizeRemixSource(copy.remixOf);
+  if (remixOf) out.remixOf = remixOf;
   const look = sanitizeLook(copy.look);
   if (look) out.look = look;
   const biomes = sanitizeBiomes(copy.biomes, summitX);

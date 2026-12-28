@@ -100,6 +100,54 @@
         </div>
       </div>
     </div>
+    <script>
+      (function () {
+        var el = document.querySelector('#boot-loading .boot-status');
+        if (!el) return;
+        var lines = [
+          'Locating Gary…',
+          'Filing Gary’s liability waiver…',
+          'Counting spare halos…',
+          'Untangling the wind machine…',
+          'Politely discouraging bears…',
+          'Inflating emergency clouds…',
+          'Checking the Sun’s temperature…',
+          'Locating Gary’s other boot…',
+          'Re-signing probation paperwork…',
+          'Dusting off the red stamp…',
+          'Marmots clocking in…',
+          'Hiding scissors from Gary…',
+          'Briefing the boulders…',
+          'Refilling Faith tanks…',
+          'Re-reading Gary’s medical chart…',
+          'Polishing the golden gates…',
+          'Alerting Geological Affairs…',
+          'Labeling the emergency exits…',
+          'Stretching the Halo Tether…',
+          'Convincing Gary not to touch that…',
+          'Brewing Janet’s fourth coffee…',
+          'Removing loose pebbles…',
+          'Double-checking gravity…',
+          'Warming up the shrine chisels…',
+          'Locating Gary again…',
+          'Confirming the Sun is still friendly…',
+          'Stamping form 9-B…',
+          'Sweeping up stray bandages…'
+        ];
+        var idx = Math.floor(Math.random() * lines.length);
+        el.textContent = lines[idx];
+        if (window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+        var timer = setInterval(function () {
+          var root = document.getElementById('boot-loading');
+          if (!root || root.classList.contains('is-leaving')) {
+            clearInterval(timer);
+            return;
+          }
+          idx = (idx + 1) % lines.length;
+          el.textContent = lines[idx];
+        }, 1450);
+      })();
+    </script>
     <script type="module" src="/src/main.ts"></script>
   </body>
 </html>

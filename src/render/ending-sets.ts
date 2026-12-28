@@ -158,7 +158,20 @@ export function lastShrine(set: Sets, root: T.Group) {
     lettering(c, 'TO WHOEVER', 9, 9.1);
     lettering(c, 'KEEPS SAVING ME', 20, 10.7);
     line(c, '#be6145', 0.65, 21, 28, 76, 27);
-    lettering(c, '♥  gary', 33.5, 7.4);
+    c.save();
+    c.translate(18,33);
+    c.rotate(-.13);
+    c.strokeStyle='#226a86';
+    c.lineWidth=1.53;
+    c.beginPath();
+    c.moveTo(-8,1); c.bezierCurveTo(7,5,16,-5,8,-5);
+    c.bezierCurveTo(2,-5,2,1,7,-1);
+    c.stroke();
+    c.restore();
+    c.save();
+    c.translate(57,33); c.rotate(-.063);
+    c.font='italic bold 8px cursive'; c.fillText('♥  gary',0,0);
+    c.restore();
   }, 8);
   panel.scale.multiplyScalar(0.73);
   const leaves = Array.from({length: 28}, (_, i) =>
@@ -179,10 +192,6 @@ export function office(set: Sets, root: T.Group) {
   for (const side of [-1, 1]) {
     room.solid(side * 138, -51, -2, 22, 195, 0.62, 0xf6c297);
     for (const y of [-120,-115,0]) room.solid(side * 138, y, -2, 32, 4, 0.8, 0xffb546);
-    for (let i = 0; i < 23; i++) {
-      room.solid(side * (113 + Math.sin(i * 0.6) * 5), -3 - 3 * i, -0.24, 39, 2.6, 0.81,
-        [0xffedbd,0xefa94b,0xdf7b47,0xfff6df][i % 4], 0.04 * Math.sin(i));
-    }
   }
   room.flush();
   const file = group(desk, -0.49, 0, 0.25);
@@ -190,9 +199,5 @@ export function office(set: Sets, root: T.Group) {
   set.prop(file, 0xffedc6, 0, 0.14, 0.02, 1.65, 0.22, 1.02);
   set.prop(file, 0xb93344, 0.45, 0.14, 0, 0.15, 0.36, 1.06);
   const papers = Array.from({length: 32}, (_, i) => set.prop(root, i % 3 ? 0xfff1d3 : 0xf5b360, 0, 0, 0, 0.4, 0.54, 0.01));
-  const mug = group(desk, 1.95, 0.19, 0.55);
-  set.prop(mug, 0xe06543, 0, 0, 0, 0.32, 0.37, 0.32);
-  set.prop(mug, 0x48203a, 0, 0.19, 0, 0.28, 0.01, 0.28);
-  set.prop(mug, 0xe06543, 0.19, 0, 0, 0.13, 0.16, 0.06, 'orb');
-  return { clerk, stamp, animate, desk, file, papers, mug };
+  return { clerk, stamp, animate, desk, file, papers };
 }

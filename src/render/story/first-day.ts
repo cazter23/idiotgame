@@ -148,6 +148,11 @@ export function firstDay(
   bite.position.y = 0.103;
   const sketch = k.print(chair, 'frends', 0.31, 0.726, 0.49, 0.7, 0.7, drawing);
   sketch.rotation.set(-0.22, -0.22, 0.067);
+  const packBoot = group(outside);
+  k.box(packBoot, 0x87442d, 0, 0.08, 0, 0.24, 0.24, 0.34, 0.04);
+  k.box(packBoot, cream, 0, 0.2, -0.02, 0.25, 0.07, 0.24, 0.02);
+  packBoot.visible = false;
+  const tmpV = new T.Vector3();
   k.oval(outside, 0x9ace52, 0, -0.48, 0, summit ? 9 : 26, 1, 10);
   k.oval(outside, 0xa97050, 0, -2.13, 0, 10, 3.79, 10);
   const horizon = group(outside, 0, -1.08, -9);
@@ -187,10 +192,10 @@ export function firstDay(
       }
       const intro = reel === '001A',
         end = reel === '001C';
-      hr.visible = intro || (end ? t >= 12 : t >= 14 && t < 18);
+      hr.visible = intro || (end ? t >= 11.3 : t >= 14 && t < 18);
       outside.visible = !hr.visible;
       if (hr.visible) {
-        office.setStage(0, Math.max(0, t - 8), r);
+        office.setStage(0, Math.max(0, t - 7.55), r);
         office.keys.visible = intro && t < 3;
         const overhead = intro && t >= 3;
         office.tray.visible = !overhead && !end;
@@ -213,8 +218,8 @@ export function firstDay(
             office.printer.feed(0.36 * ease(t, 0.93, 1.42) + 0.64 * ease(t, 2.18, 2.49), r);
             if (hit)
               janet.left(-0.32 - 1.26 * hit, 0.31 + 0.62 * hit + 0.68 * pulse(t, 1.61, 1.99, 2, 2.14), 0.89);
-          } else if (t < 8) shot(0, 0.06, 1.23, 2.35, 0, 1.569);
-          else if (t < 8.58) shot(-2.54, 0.98, -1.72, 3.69, 0.33, 0.02);
+          } else if (t < 7.55) shot(0, 0.06, 1.23, 2.35, 0, 1.569);
+          else if (t < 8.7) shot(-2.54, 0.98, -1.72, 3.69, 0.33, 0.02);
           else {
             const zoom = r ? 0 : ease(t, 13.66, 15);
             shot(0.534 * zoom, 0.112 + 0.018 * zoom, 1.2 + 0.351 * zoom, 2.21 - 1.16 * zoom, 0, 1.569);
@@ -241,8 +246,8 @@ export function firstDay(
           if (u < 2.89) shot(-0.85, 0.29, 1, 7.66, -0.22, 0.19);
           else shot(0, 1.1, 0.2, 3.79, 0, 0.035);
         } else {
-          const lift = ease(t, 12, 12.71),
-            drop = ease(t, 12.71, 12.94),
+          const lift = ease(t, 11.3, 12.02),
+            drop = ease(t, 12.02, 12.26),
             slam = ease(t, 14.16, 14.69);
           janet.act('work', t, 0, r, { raise: 0.63 });
           files.position.set(-1.02 + 0.71 * lift, -0.44 + 1.14 * lift - 0.51 * drop, 0.1 + 0.997 * lift);
@@ -273,7 +278,7 @@ export function firstDay(
           coldShiver: 0,
           wave: 0,
         });
-        walk.position.set(10 * ease(t, 7.57, 9.16), 0, 0);
+        walk.position.set(7.2 * ease(t, 7.45, 9.25), 0, 0);
         walk.rotation.y = 0.72 + 0.74 * ease(t, 5, 7.59);
         const jump = Math.max(0, (t - 1.46) * 0.43);
         if (t > 7.56) march(t - 7.56, r);
@@ -292,6 +297,11 @@ export function firstDay(
         else shot(0.08, 3.19, -0.5, 4.76 - 0.42 * (r ? 0 : look), 0, 0);
       } else if (garden) {
         garden.animate(m);
+        garden.root.rotation.z = r ? 0 : 0.024 * Math.sin(t * 48) * pulse(t, 12.58, 12.72, 13.2, 13.38);
+        const bootT = ease(t, 12.76, 13.34);
+        packBoot.visible = !r && bootT > 0 && bootT < 1;
+        packBoot.position.set(-1.7 + bootT * 1.1, 0.95 + Math.sin(bootT * Math.PI) * 0.72, -2.55 + bootT * 1.35);
+        packBoot.rotation.set(bootT * 5, bootT * 3, bootT * 8);
         const dash = ease(t, 11.78, 12.66),
           out = ease(t, 13.32, 13.98);
         garden.door.rotation.y =
@@ -341,8 +351,13 @@ export function firstDay(
           b.shoulderL.rotation.x = b.shoulderR.rotation.x = -1.29;
           b.elbowL.rotation.x = b.elbowR.rotation.x = -0.82;
         }
-        sketch.position.set(0.04, 0.79, 0.52);
         sketch.visible = t >= 7.48 && t < 9.89;
+        if (sketch.visible) {
+          chair.updateMatrixWorld(true);
+          breakfast.grip.getWorldPosition(tmpV);
+          chair.worldToLocal(tmpV);
+          sketch.position.set(tmpV.x + 0.02, tmpV.y + 0.07, tmpV.z + 0.12);
+        }
         march(t, r);
         actor.rig.pack.rotation.x = r ? 0 : 0.14 * Math.sin(18 * t);
         walk.rotation.y = 1.27 * out;

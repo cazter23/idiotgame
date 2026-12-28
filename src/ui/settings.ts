@@ -70,7 +70,7 @@ export function defaultSettings(prefersReducedMotion = false): GameSettings {
     aimReticle: true,
     hudControls: true,
     autoPause: true,
-    filmMode: 'once',
+    filmMode: 'skip',
     swapMousePowers: false,
     sprintGhost: true,
     touchHandedness: 'right',

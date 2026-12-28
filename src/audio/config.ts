@@ -239,6 +239,8 @@ export const SOUNDTRACK = {
   summaryGain: 0.40,
   /** Mix gain for the One Last Miracle ending score. */
   endingGain: 0.50,
+  /** Mix gain for campaign cutscene scores and thematic beds. */
+  cutsceneGain: 0.44,
   /** Mix gain during the climb so the soundtrack sits warmly alongside Gary's voice and SFX. */
   climbGain: 0.36,
   /** Fade-in duration when a track starts from silence, in seconds. */

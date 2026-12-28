@@ -116,7 +116,7 @@ export const DOCUMENTS: Readonly<Record<string, IncidentDocument>> = {
   ], mark: 'PARTIALLY APPROVED' },
   'doc-006-d1': { title: 'Employee Directory', form: 'Sky Campus  /  Brass lobby board', style: 'form', lines: [
     'Weather Affairs — Collect a wrench. Afterlife Processing — Collect a number. Gravity — Please collect anything that falls.',
-    'Marmot. Employment start date — Before time. Reports to — Nobody.',
+    'Marmot. Employment start date — Before time. Reports to — Nobody. Security clearance — Yes.',
   ], mark: 'CURRENT DIRECTORY' },
   'doc-006-d2': { title: 'Pending Appeal Ticket', form: 'Transit Appeals  /  Customer stub', style: 'receipt', lines: [
     'Ticket 0001. Estimated wait — 4,000 years. Please remain near the door.',
@@ -153,7 +153,7 @@ export const PERSONNEL = [
     role: 'Walks uphill to touch the Sun. Assesses danger by whether it looks lonely.',
     observation: 'Initial risk rating: Negligible. This word is now prohibited in assessments of Gary.',
     relationship: 'Assigned to your protection. Considers the Sun a friend.',
-    notes: [['tutorial', 'Has begun drawing little curls of wind alongside his friends.'], ['mt-blunder', 'Attributes a successful rescue to a small patch of moss.'], ['mt-wipeout', 'Now checks for a breeze when he gets scared.'], ['mt-audacity', 'The subject is to be consulted on matters concerning himself. Janet underlined this twice.']] },
+    notes: [['tutorial', 'Has begun drawing little curls of wind alongside his friends.'], ['mt-blunder', 'Attributes a successful rescue to a small patch of moss.'], ['mt-wipeout', 'Now checks for a breeze when he gets scared.'], ['mt-sizzle', 'Offered a slightly singed blanket to the Sun from an active crater rim.'], ['mt-mirage', 'Found a staff entrance in the clouds and knocked politely before entering.'], ['mt-audacity', 'The subject is to be consulted on matters concerning himself. Janet underlined this twice.']] },
   { id: 'guardian', name: 'You, the Guardian', dept: 'Mortal Protection  /  Celestial employee', after: null,
     role: 'Keep one human alive. Exercise judgement over wind, earth and anything the office signs out to you.',
     observation: 'The original application has a blank signature line and a coffee ring that doesn’t match Janet’s mug.',
@@ -163,12 +163,12 @@ export const PERSONNEL = [
     role: 'Assigns field guardians, tidies incident reports and reheats the same coffee.',
     observation: 'Can recognise the sound of an unfiled form from two rooms away.',
     relationship: 'Your supervisor and Compliance’s preferred email recipient.',
-    notes: [['mt-wipeout', 'Has started keeping a blanket in the bottom drawer. It is Gary’s size.'], ['mt-mirage', 'Has asked to see Gary’s next report before Compliance sees it.']] },
+    notes: [['mt-wipeout', 'Has started keeping a blanket in the bottom drawer. It is Gary’s size.'], ['mt-sizzle', 'Kept two folders on her desk: one marked INVESTIGATION, one marked PROMOTION. Used the heavier one as a paperweight.'], ['mt-mirage', 'Has asked to see Gary’s next report before Compliance sees it.'], ['mt-audacity', 'Held the exit open. Filed the incident as routine ventilation.']] },
   { id: 'sun', name: 'The Nervous Sun', dept: 'Solar Relations  /  Daylight officer', after: 'tutorial',
     role: 'Provides warmth, photosynthesis and a safe distance between itself and enthusiastic mortals.',
     observation: 'Has requested a smaller operating radius for hugs.',
     relationship: 'Gary’s intended destination. Coordinates sunrise with Weather Affairs.',
-    notes: [['mt-audacity', 'Has asked whether Gary is warm enough. This came in on the emergency line.']] },
+    notes: [['mt-sizzle', 'Started to wave from above the caldera, spotted the magma, and filed a formal distance advisory.'], ['mt-audacity', 'Has asked whether Gary is warm enough. This came in on the emergency line.']] },
   { id: 'auditor', name: 'The Auditor', dept: 'Internal Compliance  /  Investigating officer', after: 'mt-blunder',
     role: 'Investigates improbable miracles. Takes notes in ruler-straight columns.',
     observation: 'Redaction requests may be sent to ███████, attention ████.',
@@ -178,12 +178,12 @@ export const PERSONNEL = [
     role: 'Calls the next number. Has infinite patience except when the ticket roll jams.',
     observation: 'Keeps a mortal-sized chair clear of the queue.',
     relationship: 'Coordinates returns with Janet.',
-    notes: [['mt-wipeout', 'Asked Supplies to stock warm blankets as well as spare forms.']] },
+    notes: [['mt-wipeout', 'Asked Supplies to stock warm blankets as well as spare forms.'], ['mt-audacity', 'Kept Gary’s chair clear even after he bypassed the queue. Left a spare ticket on it just in case.']] },
   { id: 'marmot', name: 'The Marmot', dept: 'Staff classification  /  See reverse', after: 'tutorial',
     role: 'Has been observed holding a clipboard correctly.',
     observation: 'Facilities has issued the marmot a smaller badge. The old one still works.',
     relationship: 'Appears in Gary’s vicinity. No reporting line on file.',
-    notes: [['mt-audacity', 'Employment start date — Before time. Reports to — Nobody.']] },
+    notes: [['mt-sizzle', 'Signed for a pneumatic delivery on volcanic bedrock. No sender listed.'], ['mt-mirage', 'Resembles a royal temple relief dated roughly four thousand years ago.'], ['mt-audacity', 'Employment start date — Before time. Reports to — Nobody.']] },
 ] as const satisfies readonly {
   id: string; name: string; dept: string; after: StoryCaseId | null;
   role: string; observation: string; relationship: string;

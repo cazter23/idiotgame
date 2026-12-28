@@ -165,6 +165,7 @@ export class WorldView {
     private scene: THREE.Scene,
     private sim: Sim,
     build = true,
+    private careerFiles?: () => { totalDeaths: number; totalShrines: number },
   ) {
     scene.add(this.group);
     scene.add(this.dynamic);
@@ -291,7 +292,7 @@ export class WorldView {
    * switching to a different mountain disposes and rebuilds the static world cleanly.
    */
   setSim(sim: Sim) {
-    const changedCamp = ['tutorial','mt-blunder','mt-wipeout'].includes(sim.level.id) && sim.mode !== this.sim.mode;
+    const changedCamp = ['tutorial','mt-blunder','mt-wipeout','mt-audacity'].includes(sim.level.id) && sim.mode !== this.sim.mode;
     this.sim = sim;
     this.dynamic.clear();
     for (const f of this.followers.values()) f.dispose?.();
@@ -404,8 +405,8 @@ export class WorldView {
     this.cloudBackdrop = buildCloudBackdrop(this.sim, this.group, this.cloudMat, onDispose);
     this.cloudDrift = 0;
     const landmarks = buildLandmarks(this.sim, this.group, this.decor, this.biomes, onDispose);
-    if (['tutorial','mt-blunder','mt-wipeout'].includes(this.sim.level.id) && this.sim.mode === 'casual') {
-      this.field = field(this.sim, this.group);
+    if (['tutorial','mt-blunder','mt-wipeout','mt-sizzle','mt-mirage','mt-audacity'].includes(this.sim.level.id) && this.sim.mode === 'casual') {
+      this.field = field(this.sim, this.group, this.careerFiles?.());
       this.discoveries.push(...registerLandmarks(this.sim.level.id, this.field.landmarks));
       onDispose(this.field.dispose);
     }

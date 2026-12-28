@@ -27,6 +27,7 @@ import {
   type CustomItemKind,
   type CustomLevelDoc,
   type CustomPropKind,
+  type CustomRemixSource,
   type CustomStoryDef,
 } from './custom-level';
 import {
@@ -633,6 +634,35 @@ function decodeStory(raw: unknown): CustomStoryDef | undefined | 'invalid' {
   if (brief !== undefined) out.brief = brief;
   if (epilogue !== undefined) out.epilogue = epilogue;
   if (garyQuote !== undefined) out.garyQuote = garyQuote;
+  return Object.keys(out).length > 0 ? out : undefined;
+}
+
+function encodeRemixSource(source: CustomRemixSource | undefined): unknown[] | null {
+  if (!source) return null;
+  const out = trimTrailingNulls([
+    source.title ?? null,
+    source.author ?? null,
+    source.shortCode ?? null,
+    source.courseId ?? null,
+  ]);
+  return out.length > 0 ? out : null;
+}
+
+function decodeRemixSource(raw: unknown): CustomRemixSource | undefined | 'invalid' {
+  if (raw === undefined || raw === null) return undefined;
+  if (!Array.isArray(raw) || raw.length > 4) return 'invalid';
+  const title = decodeStrOpt(raw[0], 120);
+  const author = decodeStrOpt(raw[1], 120);
+  const shortCode = decodeStrOpt(raw[2], 40);
+  const courseId = decodeStrOpt(raw[3], 120);
+  if (title === 'invalid' || author === 'invalid' || shortCode === 'invalid' || courseId === 'invalid') {
+    return 'invalid';
+  }
+  const out: CustomRemixSource = {};
+  if (title !== undefined) out.title = title;
+  if (author !== undefined) out.author = author;
+  if (shortCode !== undefined) out.shortCode = shortCode;
+  if (courseId !== undefined) out.courseId = courseId;
   return Object.keys(out).length > 0 ? out : undefined;
 }
 
@@ -1537,6 +1567,7 @@ export function encodeCustomLevel(doc: CustomLevelDoc): string {
           encodeMidground(doc.midground),
           encodeRules(doc.rules),
           encodeStory(doc.story),
+          encodeRemixSource(doc.remixOf),
         ]
       : []),
   ]);
@@ -1599,6 +1630,7 @@ export function decodeCustomLevel(raw: string): DecodeResult {
       midgroundRaw,
       rulesRaw,
       storyRaw,
+      remixOfRaw,
     ] = parsed;
 
     const expectedVersion = isV2 ? CUSTOM_LEVEL_V2 : CUSTOM_LEVEL_VERSION;
@@ -1692,7 +1724,15 @@ export function decodeCustomLevel(raw: string): DecodeResult {
       const midground = decodeMidground(midgroundRaw);
       const rules = decodeRules(rulesRaw);
       const story = decodeStory(storyRaw);
-      if (look === 'invalid' || biomes === 'invalid' || midground === 'invalid' || rules === 'invalid' || story === 'invalid') {
+      const remixOf = decodeRemixSource(remixOfRaw);
+      if (
+        look === 'invalid' ||
+        biomes === 'invalid' ||
+        midground === 'invalid' ||
+        rules === 'invalid' ||
+        story === 'invalid' ||
+        remixOf === 'invalid'
+      ) {
         return { ok: false, error: 'Invalid v2 metadata field.' };
       }
       if (look) doc.look = look;
@@ -1700,6 +1740,7 @@ export function decodeCustomLevel(raw: string): DecodeResult {
       if (midground) doc.midground = midground;
       if (rules) doc.rules = rules;
       if (story) doc.story = story;
+      if (remixOf) doc.remixOf = remixOf;
     }
 
     return { ok: true, doc };

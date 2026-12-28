@@ -496,7 +496,27 @@ export function clipsForLevel(level?: LevelDef): { priority: Clip[]; idle: Clip[
   return { priority, idle };
 }
 
-export const MUSIC_TRACKS = ['menu', 'climb', 'blunder', 'wipeout', 'sizzle', 'mirage', 'audacity', 'summary', 'ending'] as const;
+export const MUSIC_TRACKS = [
+  'menu',
+  'climb',
+  'blunder',
+  'wipeout',
+  'sizzle',
+  'mirage',
+  'audacity',
+  'summary',
+  'ending',
+  'cutscene-hr-bossa',
+  'cutscene-gary-whimsy',
+  'cutscene-auditor-loop',
+  'cutscene-003b-someone-there',
+  'cutscene-004a-tiki-contrast',
+  'cutscene-004b-review',
+  'cutscene-005a-mirage-mural',
+  'cutscene-005b-the-door',
+  'cutscene-006a-intake-lobby',
+  'cutscene-006b-front-porch',
+] as const;
 export type MusicTrack = (typeof MUSIC_TRACKS)[number];
 
 /** Picks the looping climb soundtrack for a mountain (or null for ambient-only 'none'), falling back to Sunny Foothills. */
@@ -532,7 +552,8 @@ export async function fetchClipBuffer(name: Clip): Promise<ArrayBuffer | null> {
 }
 
 export function musicFile(name: MusicTrack): string {
-  return name === 'ending' ? 'music-ending-v2.wav' : `music-${name}.mp3`;
+  if (name === 'ending') return 'music-ending-v2.mp3';
+  return name.startsWith('cutscene-') ? `${name}.mp3` : `music-${name}.mp3`;
 }
 
 export async function fetchTrackBuffer(name: MusicTrack): Promise<ArrayBuffer | null> {

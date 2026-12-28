@@ -1,6 +1,7 @@
 import type { WebGLRenderer } from 'three';
-import type { CinematicDefinition } from './types';
+import type { CinematicDefinition, FilmMusicSpec } from './types';
 import type { CutsceneCue } from '../ending-timeline';
+import type { MusicTrack } from '../audio/samples';
 
 export const episodes = {
   '002A': [
@@ -29,9 +30,9 @@ export const episodes = {
     20,
     [
       [0, 'Crosswind'],
-      [6, 'Local deity'],
-      [11, 'Attribution dispute'],
-      [16, 'Under review'],
+      [5.6, 'Local deity'],
+      [10.2, 'Attribution dispute'],
+      [15, 'Under review'],
     ],
     [
       [0.1, 'leaves'],
@@ -41,19 +42,19 @@ export const episodes = {
       [3.1, 'gentle'],
       [5.43, 'paper'],
       [5.57, 'thud'],
-      [7.74, 'notice'],
-      [8.27, 'thanks'],
-      [9.23, 'tock'],
-      [9.6, 'tock'],
-      [9.97, 'tock'],
-      [10.28, 'chime'],
-      [11.08, 'printer'],
-      [11.5, 'printer'],
-      [12.93, 'paper'],
-      [14.63, 'scribble'],
-      [15.57, 'clip'],
-      [16.51, 'paper'],
-      [17.51, 'creak'],
+      [7.15, 'notice'],
+      [7.7, 'thanks'],
+      [8.65, 'tock'],
+      [9.0, 'tock'],
+      [9.35, 'tock'],
+      [9.7, 'chime'],
+      [10.28, 'printer'],
+      [10.7, 'printer'],
+      [12.1, 'paper'],
+      [13.8, 'scribble'],
+      [14.65, 'clip'],
+      [15.45, 'paper'],
+      [16.55, 'creak'],
       [18.72, 'review'],
       [18.73, 'stamp'],
       [19.56, 'paper'],
@@ -118,25 +119,46 @@ export const episodes = {
   readonly [string, number, readonly [number, string][], readonly [number, CutsceneCue][]]
 >;
 export type Episode = keyof typeof episodes;
-const lines: Record<Episode, [number, number, string, number, number][]> = {
+const lines: Record<Episode, [number, number, string, number, number, string?][]> = {
   '002A': [
-    [5.24, 6.74, 'bears live here?!', 72, 12],
-    [9.34, 11.88, 'Try to be sensible with this.', 50, 9],
+    [5.0, 6.5, 'bears live here?!', 72, 12],
+    [9.34, 11.88, 'Try to be sensible with this.', 64, 9, 'ec-janet'],
   ],
   '002B': [
     [1.69, 2.8, 'hey!!', 28, 20],
-    [8.15, 9.57, 'thank u rock', 28, 15],
+    [7.6, 9.1, 'thank u rock', 28, 15],
   ],
   '003A': [
     [6.02, 7.54, 'sun looks cold', 32, 16],
     [8.73, 10.34, "i'll bring this", 79, 19],
+    [13.55, 14.8, 'wheee!!', 72, 24],
   ],
   '003B': [
-    [18.79, 19.98, 'hello?', 74, 36],
-    [21.07, 24.48, 'Potential breach of mortal awareness regulations.', 50, 9],
+    [21.07, 24.48, 'Potential breach of mortal awareness regulations.', 50, 9, 'ec-official'],
   ],
 };
-export function reserve(gl: WebGLRenderer, id: Episode): CinematicDefinition {
+function musicForEpisode(id: Episode, t: number): FilmMusicSpec {
+  if (id === '002A') return { track: t >= 8 ? 'cutscene-hr-bossa' : 'cutscene-gary-whimsy', loop: true };
+  if (id === '002B') {
+    if (t >= 15) return { track: 'cutscene-auditor-loop', loop: true };
+    return { track: t >= 10.2 ? 'cutscene-hr-bossa' : 'cutscene-gary-whimsy', loop: true };
+  }
+  if (id === '003A') return { track: 'cutscene-gary-whimsy', loop: true };
+  return { track: 'cutscene-003b-someone-there', offset: t, loop: false };
+}
+
+const PRELOAD_BY_EPISODE: Record<Episode, readonly MusicTrack[]> = {
+  '002A': ['cutscene-gary-whimsy', 'cutscene-hr-bossa'],
+  '002B': ['cutscene-gary-whimsy', 'cutscene-hr-bossa', 'cutscene-auditor-loop'],
+  '003A': ['cutscene-gary-whimsy'],
+  '003B': ['cutscene-003b-someone-there'],
+};
+
+export function reserve(
+  gl: WebGLRenderer,
+  id: Episode,
+  prepareTrack?: (track: MusicTrack) => Promise<unknown> | void,
+): CinematicDefinition {
   const [title, duration, shots, sounds] = episodes[id];
   let build: typeof import('../render/story/reserve-film').reserveFilm;
   return {
@@ -150,7 +172,7 @@ export function reserve(gl: WebGLRenderer, id: Episode): CinematicDefinition {
       end: shots[i + 1]?.[0] ?? duration,
     })),
     cues: sounds.map(([at, cue]) => ({ at, cue })),
-    audioOffset: () => null,
+    music: (time) => musicForEpisode(id, time),
     waits:
       id === '003B'
         ? [
@@ -166,12 +188,25 @@ export function reserve(gl: WebGLRenderer, id: Episode): CinematicDefinition {
           ]
         : [],
     async prepare() {
-      build = (await import('../render/story/reserve-film')).reserveFilm;
+      const [mod] = await Promise.all([
+        import('../render/story/reserve-film'),
+        ...PRELOAD_BY_EPISODE[id].map((tr) => Promise.resolve().then(() => prepareTrack?.(tr)).catch(() => {})),
+      ]);
+      build = mod.reserveFilm;
     },
     createScene: (ctx) => build(gl, ctx, id),
-    caption: ({ time }) => {
+    caption: ({ time, waitResponses }) => {
+      if (id === '003B' && time < 20) {
+        const resp = waitResponses.breeze ?? 16;
+        const reactAt = Math.min(16.1, resp + 0.55);
+        if (time >= reactAt + 2.15 && time < Math.min(19.95, reactAt + 3.85)) {
+          return '<div class="ec-say ec-soft" style="left:74%;top:36%">hello?</div>';
+        }
+      }
       const line = lines[id].find(([a, b]) => time >= a && time < b);
-      return line ? `<div class="ec-say" style="left:${line[3]}%;top:${line[4]}%">${line[2]}</div>` : '';
+      return line
+        ? `<div class="ec-say ${line[5] ?? ''}" style="left:${line[3]}%;top:${line[4]}%">${line[2]}</div>`
+        : '';
     },
     veilOpacity: ({ time }) => (id.endsWith('A') ? Math.max(0, 1 - (duration - time) * 4) : 0),
   };

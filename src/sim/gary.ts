@@ -198,7 +198,8 @@ export class Gary {
     this.say(this.line(LINES.trial[kind]), WIPEOUT.reactionMs, 'babble');
   }
 
-  awareness?: 0 | 1 | 2;
+  awareness?: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  private awarenessBarks = 0;
   private reactedAt = -1e9;
   private stuckMs = 0;
   private sprintStallMs = 0;
@@ -468,8 +469,26 @@ export class Gary {
     if (this.target || now < this.speech.until || now - this.reactedAt < GARY.reactGapMs) return;
     this.reactedAt = now;
     const firstDay = this.clock.level?.id === 'tutorial' && this.clock.mode === 'casual';
-    const pool = this.awareness === 2 ? LINES.pattern : this.awareness === 1 ? LINES.luck
-      : firstDay ? LINES.firstDay : LINES.thanks;
+    let pool: Record<PowerKind, readonly string[]>;
+    if (this.awareness !== undefined && this.awareness >= 3) {
+      // Keep higher-awareness contextual reactions infrequent (max 2 per climb) so they stay special.
+      if (this.awarenessBarks < 2 && this.clock.chatter() < 0.42) {
+        this.awarenessBarks++;
+        if (this.awareness >= 5) {
+          const levelLines = this.awareness === 6 && this.clock.level?.id
+            ? LINES.postgameByLevel[this.clock.level.id]
+            : undefined;
+          this.say(this.line(levelLines ?? (this.awareness === 6 ? LINES.friends : LINES.companion)), 1400, 'thanks');
+          return;
+        }
+        pool = this.awareness === 4 ? LINES.trust : LINES.suspect;
+      } else {
+        pool = LINES.thanks;
+      }
+    } else {
+      pool = this.awareness === 2 ? LINES.pattern : this.awareness === 1 ? LINES.luck
+        : firstDay ? LINES.firstDay : LINES.thanks;
+    }
     this.say(this.line(pool[power]), 1400, 'thanks');
   }
 

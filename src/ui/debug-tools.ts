@@ -146,6 +146,13 @@ export interface DebugToolsOptions {
 export class DebugTools {
   private readonly opts: DebugToolsOptions;
   private readonly drawer: HTMLElement;
+  private readonly shelf: HTMLElement;
+  private readonly shelfTitle: HTMLElement;
+  private readonly shelfPanes = new Map<'warp' | 'test' | 'story' | 'tools', HTMLElement>();
+  private readonly railShelfBtns = new Map<'warp' | 'test' | 'story' | 'tools', HTMLButtonElement>();
+  private readonly railFreezeBtn: HTMLButtonElement;
+  private readonly railInvBtn: HTMLButtonElement;
+  private readonly railOverlayBtn: HTMLButtonElement;
   private readonly tab: HTMLButtonElement;
   private readonly telemetry: HTMLElement;
   private readonly telemetryData: HTMLElement;
@@ -184,7 +191,9 @@ export class DebugTools {
   private timeScale: TimeScale;
   private frozen: boolean;
   private drawerOpen = true;
+  private activeShelf: 'warp' | 'test' | 'story' | 'tools' | null = 'warp';
   private taintedFlag = false;
+  private reducedPreviewToggle?: HTMLInputElement;
 
   private bookmarks: DebugBookmark[] = [];
   private bookmarkButtons: HTMLButtonElement[] = [];
@@ -252,31 +261,43 @@ export class DebugTools {
     }
     this.legend.style.display = 'none';
 
-    // --- Drawer ---
+    // --- Option C: Slim Vertical Icon Rail + Focused Popover Shelf ---
     this.drawer = el('aside', 'debug-drawer', container);
     this.drawer.setAttribute('aria-label', 'Sky console debug tools');
-    const head = el('div', 'debug-head', this.drawer);
-    const brand = el('div', 'debug-brand', head);
-    const logo = el('span', 'debug-logo', brand);
-    addIcon(logo, 'sun');
-    const titles = el('div', 'debug-titles', brand);
-    el('div', 'debug-title', titles).textContent = 'SKY CONSOLE';
-    el('div', 'debug-subtitle', titles).textContent = 'Junior God debug controls';
-    const close = button(head, 'debug-x', '×', 'Collapse (` or F2)');
-    close.addEventListener('click', () => this.setDrawerOpen(false));
-    const banner = el('div', 'debug-banner', this.drawer);
-    addIcon(banner, 'cloud');
-    el('span', 'debug-hint', banner).textContent =
-      'Dev runs are unranked — debug actions never set PBs or Medals.';
-    this.taintBadge = el('span', 'debug-taint', banner);
+
+    // Popover shelf (sits left of the rail; hidden when collapsed to rail-only)
+    this.shelf = el('div', 'debug-shelf', this.drawer);
+    const shelfHead = el('div', 'debug-shelf-head', this.shelf);
+    this.shelfTitle = el('span', 'debug-shelf-title', shelfHead);
+    this.shelfTitle.textContent = 'Warp & Map';
+    this.taintBadge = el('span', 'debug-taint', shelfHead);
     this.taintBadge.textContent = 'TAINTED';
     if (this.invincible || this.infiniteFaith || this.ignoreLures) {
       this.taintBadge.classList.add('is-on');
     }
+    const closeShelfBtn = button(shelfHead, 'debug-shelf-x', '×', 'Collapse shelf to rail');
+    closeShelfBtn.addEventListener('click', () => this.setActiveShelf(null));
 
-    // 1) Warps & Map
-    const warps = section(this.drawer, 'Warps & Map', 'mountain', 'warps', true);
-    const levelRow = el('div', 'debug-row', warps);
+    const shelfBody = el('div', 'debug-shelf-body', this.shelf);
+    const warpPane = el('div', 'debug-shelf-pane', shelfBody);
+    warpPane.dataset.pane = 'warp';
+    this.shelfPanes.set('warp', warpPane);
+
+    const testPane = el('div', 'debug-shelf-pane', shelfBody);
+    testPane.dataset.pane = 'test';
+    this.shelfPanes.set('test', testPane);
+
+    const storyPane = el('div', 'debug-shelf-pane', shelfBody);
+    storyPane.dataset.pane = 'story';
+    this.shelfPanes.set('story', storyPane);
+
+    const toolsPane = el('div', 'debug-shelf-pane', shelfBody);
+    toolsPane.dataset.pane = 'tools';
+    this.shelfPanes.set('tools', toolsPane);
+
+    // 1) WARP shelf
+    const warpCard = el('div', 'debug-card', warpPane);
+    const levelRow = el('div', 'debug-row', warpCard);
     el('span', 'debug-label', levelRow).textContent = 'Mountain';
     this.levelSelect = el('select', 'debug-select', levelRow);
     for (const entry of LEVELS) {
@@ -292,13 +313,11 @@ export class DebugTools {
       opts.selectLevel(next);
     });
 
-    const modeRow = el('div', 'debug-row debug-row-col', warps);
-    el('span', 'debug-label', modeRow).textContent = 'Mode';
-    const modePills = el('div', 'debug-pills', modeRow);
+    const modePills = el('div', 'debug-pills debug-mode-grid', warpCard);
     for (const [key, icon, label] of [
       ['casual', 'cloud', 'Casual'],
-      ['sprint-official', 'trophy', 'Sprint Official'],
-      ['sprint-practice', 'clock', 'Sprint Practice'],
+      ['sprint-official', 'trophy', 'Sprint Off.'],
+      ['sprint-practice', 'clock', 'Practice'],
     ] as const) {
       const btn = iconButton(modePills, 'debug-pill debug-mode-pill', icon, label);
       btn.dataset.mode = key;
@@ -314,22 +333,23 @@ export class DebugTools {
       this.modeButtons.set(key, btn);
     }
 
-    const bookmarkHead = el('div', 'debug-row debug-row-split', warps);
+    const trailCard = el('div', 'debug-card', warpPane);
+    const bookmarkHead = el('div', 'debug-row debug-row-split', trailCard);
     el('span', 'debug-label', bookmarkHead).textContent = 'Trail Bookmarks';
     const stepBtns = el('div', 'debug-mini-btns', bookmarkHead);
     const prevBookmark = button(stepBtns, 'debug-mini debug-step-btn', '[', 'Previous bookmark ([)');
     prevBookmark.addEventListener('click', () => this.warpBookmark(-1));
     const nextBookmark = button(stepBtns, 'debug-mini debug-step-btn', ']', 'Next bookmark (])');
     nextBookmark.addEventListener('click', () => this.warpBookmark(1));
-    const trailMap = el('div', 'debug-trail-map', warps);
+    const trailMap = el('div', 'debug-trail-map', trailCard);
     trailMap.setAttribute('aria-label', 'Mountain bookmark overview');
     this.trailFill = el('div', 'debug-trail-fill', trailMap);
     this.trailTicks = el('div', 'debug-trail-ticks', trailMap);
     this.trailGary = el('span', 'debug-trail-gary', this.trailTicks);
     this.trailGary.setAttribute('aria-hidden', 'true');
-    this.bookmarkList = el('div', 'debug-bookmarks', warps);
+    this.bookmarkList = el('div', 'debug-bookmarks', trailCard);
 
-    const customRow = el('div', 'debug-row', warps);
+    const customRow = el('div', 'debug-row', trailCard);
     el('span', 'debug-label', customRow).textContent = 'Custom X';
     this.customXInput = el('input', 'debug-input', customRow);
     this.customXInput.type = 'number';
@@ -342,42 +362,11 @@ export class DebugTools {
       event.preventDefault();
       this.teleportToCustomX();
     });
-    const teleportNote = el('div', 'debug-note', warps);
+    const teleportNote = el('div', 'debug-note', trailCard);
     addIcon(teleportNote, 'target');
-    el('span', '', teleportNote).textContent = 'Alt+Click the game canvas to teleport to that spot.';
+    el('span', '', teleportNote).textContent = 'Alt+Click canvas to teleport there.';
 
-    // 2) Cheats & Time
-    const cheats = section(this.drawer, 'Cheats & Time', 'sparkles', 'cheats', true);
-    const cheatPills = el('div', 'debug-pills debug-pill-grid', cheats);
-    this.invBtn = iconButton(cheatPills, 'debug-pill', 'shield', 'Invincible (G)');
-    this.invBtn.dataset.cheat = 'inv';
-    this.invBtn.addEventListener('click', () => this.toggleInvincible());
-    this.infBtn = iconButton(cheatPills, 'debug-pill', 'infinity', 'Infinite Faith (I)');
-    this.infBtn.dataset.cheat = 'inf';
-    this.infBtn.addEventListener('click', () => this.toggleInfiniteFaith());
-    this.lureBtn = iconButton(cheatPills, 'debug-pill', 'eye-off', 'Ignore Lures (H)');
-    this.lureBtn.dataset.cheat = 'ghost';
-    this.lureBtn.addEventListener('click', () => this.toggleIgnoreLures());
-    this.overlayBtn = iconButton(cheatPills, 'debug-pill', 'layers', 'Overlay (V)');
-    this.overlayBtn.dataset.cheat = 'overlay';
-    this.overlayBtn.addEventListener('click', () => this.toggleOverlay());
-
-    el('div', 'debug-subhead', cheats).textContent = 'Time Scale';
-    const scaleRow = el('div', 'debug-seg', cheats);
-    for (const scale of TIME_SCALES) {
-      const btn = button(scaleRow, 'debug-seg-btn', `${scale}×`);
-      btn.dataset.scale = String(scale);
-      btn.addEventListener('click', () => this.setTimeScale(scale));
-      this.scaleButtons.set(scale, btn);
-    }
-    const freezeRow = el('div', 'debug-pills debug-time-row', cheats);
-    this.freezeBtn = iconButton(freezeRow, 'debug-pill', 'snowflake', 'Freeze (\\)');
-    this.freezeBtn.dataset.cheat = 'frozen';
-    this.freezeBtn.addEventListener('click', () => this.toggleFreeze());
-    const stepBtn = iconButton(freezeRow, 'debug-pill', 'step', 'Step +1 Tick');
-    stepBtn.addEventListener('click', () => this.stepTick());
-
-    this.sprintBlock = el('div', 'debug-sprint', cheats);
+    this.sprintBlock = el('div', 'debug-card debug-sprint', warpPane);
     const sprintHead = el('div', 'debug-sprint-head', this.sprintBlock);
     addIcon(sprintHead, 'sunset');
     el('div', 'debug-subhead', sprintHead).textContent = 'Sunset Sprint';
@@ -404,21 +393,54 @@ export class DebugTools {
       this.clockButtons.push(btn);
     }
 
-    // 3) Actions & Spawners
-    const actions = section(this.drawer, 'Actions & Spawners', 'bolt', 'actions', false);
-    const actionPills = el('div', 'debug-pills debug-action-grid', actions);
+    // 2) TEST shelf (Time + Cheats + Actions + Career, single Unlock All)
+    const timeCard = el('div', 'debug-card', testPane);
+    el('div', 'debug-subhead', timeCard).textContent = 'Time Scale';
+    const scaleRow = el('div', 'debug-seg', timeCard);
+    for (const scale of TIME_SCALES) {
+      const btn = button(scaleRow, 'debug-seg-btn', `${scale}×`);
+      btn.dataset.scale = String(scale);
+      btn.addEventListener('click', () => this.setTimeScale(scale));
+      this.scaleButtons.set(scale, btn);
+    }
+    const freezeRow = el('div', 'debug-pills debug-time-row', timeCard);
+    this.freezeBtn = iconButton(freezeRow, 'debug-pill', 'snowflake', 'Freeze (\\)');
+    this.freezeBtn.dataset.cheat = 'frozen';
+    this.freezeBtn.addEventListener('click', () => this.toggleFreeze());
+    const stepBtn = iconButton(freezeRow, 'debug-pill', 'step', 'Step +1 Tick');
+    stepBtn.addEventListener('click', () => this.stepTick());
+
+    const cheatCard = el('div', 'debug-card', testPane);
+    el('div', 'debug-subhead', cheatCard).textContent = 'Toggles';
+    const cheatPills = el('div', 'debug-pills debug-pill-grid', cheatCard);
+    this.invBtn = iconButton(cheatPills, 'debug-pill', 'shield', 'Invincible (G)');
+    this.invBtn.dataset.cheat = 'inv';
+    this.invBtn.addEventListener('click', () => this.toggleInvincible());
+    this.infBtn = iconButton(cheatPills, 'debug-pill', 'infinity', 'Infinite Faith (I)');
+    this.infBtn.dataset.cheat = 'inf';
+    this.infBtn.addEventListener('click', () => this.toggleInfiniteFaith());
+    this.lureBtn = iconButton(cheatPills, 'debug-pill', 'eye-off', 'Ignore Lures (H)');
+    this.lureBtn.dataset.cheat = 'ghost';
+    this.lureBtn.addEventListener('click', () => this.toggleIgnoreLures());
+    this.overlayBtn = iconButton(cheatPills, 'debug-pill', 'layers', 'Overlay (V)');
+    this.overlayBtn.dataset.cheat = 'overlay';
+    this.overlayBtn.addEventListener('click', () => this.toggleOverlay());
+
+    const actionCard = el('div', 'debug-card', testPane);
+    el('div', 'debug-subhead', actionCard).textContent = 'Actions & Spawners';
+    const actionPills = el('div', 'debug-pills debug-action-grid', actionCard);
     const action = (parent: HTMLElement, icon: string, text: string, fn: () => void) => {
       const b = iconButton(parent, 'debug-btn', icon, text);
       b.addEventListener('click', fn);
       return b;
     };
-    action(actionPills, 'feather', 'Drop for Feather (L)', () => this.dropFeather());
-    action(actionPills, 'rock', 'Spawn Boulder (B)', () => this.spawnBoulder());
-    action(actionPills, 'bolt', 'Electrify Pillar (E)', () => this.electrifyPillar());
-    action(actionPills, 'sparkles', 'Trigger Miracle (T)', () => this.triggerMiracle());
+    action(actionPills, 'feather', 'Drop (L)', () => this.dropFeather());
+    action(actionPills, 'rock', 'Boulder (B)', () => this.spawnBoulder());
+    action(actionPills, 'bolt', 'Electrify (E)', () => this.electrifyPillar());
+    action(actionPills, 'sparkles', 'Miracle (T)', () => this.triggerMiracle());
     action(actionPills, 'trophy', 'Instant Win (0)', () => this.instantWin());
 
-    const killRow = el('div', 'debug-row', actions);
+    const killRow = el('div', 'debug-row', actionCard);
     el('span', 'debug-label', killRow).textContent = 'Kill as';
     this.killSelect = el('select', 'debug-select', killRow);
     for (const kind of DEATH_KINDS) {
@@ -430,27 +452,15 @@ export class DebugTools {
     const killBtn = iconButton(killRow, 'debug-btn debug-btn-danger', 'skull', 'Kill (K)');
     killBtn.addEventListener('click', () => this.killSelected());
 
-    const utilRow = el('div', 'debug-pills debug-util-row', actions);
-    action(utilRow, 'sliders', 'Open Tuning', () => this.openTune());
+    let careerSkinSelect: HTMLSelectElement | undefined;
     if (opts.career) {
       const career = opts.career;
-      action(utilRow, 'trophy', 'Unlock All', () => {
-        career.unlockAll();
-        this.status('All mountains, powers, Sprint, R8 & Locker unlocked');
-      });
-    }
-    action(utilRow, 'trash', 'Clear Records', () => this.clearRecords());
-    action(utilRow, 'camera', 'Copy Snapshot', () => this.copySnapshot());
-    this.statusEl = el('div', 'debug-status', actions);
-    this.statusEl.textContent = 'Sky console ready';
-
-    // 4) Career & Locker (cosmetic previews do not change physics; Unlock All / +250 ★ are already debug-tainted).
-    if (opts.career) {
-      const career = opts.career;
-      const wardrobe = section(this.drawer, 'Career & Locker', 'sparkles', 'wardrobe', false);
-      const skinRow = el('div', 'debug-row', wardrobe);
+      const careerCard = el('div', 'debug-card', testPane);
+      el('div', 'debug-subhead', careerCard).textContent = 'Career & Locker';
+      const skinRow = el('div', 'debug-row', careerCard);
       el('span', 'debug-label', skinRow).textContent = 'Gary skin';
       const skinSelect = el('select', 'debug-select', skinRow);
+      careerSkinSelect = skinSelect;
       skinSelect.setAttribute('aria-label', 'Preview Gary skin');
       for (const skin of GARY_SKINS) {
         const option = el('option', '', skinSelect);
@@ -466,33 +476,39 @@ export class DebugTools {
         opts.getRenderer().setGarySkin(skinId);
         this.status(`Previewing ${GARY_SKINS.find((skin) => skin.id === skinId)?.name ?? skinId}`);
       });
-      const careerButtons = el('div', 'debug-pills debug-util-row', wardrobe);
+      const careerButtons = el('div', 'debug-pills debug-util-row', careerCard);
       const grant = iconButton(careerButtons, 'debug-btn', 'sparkles', '+250 ★');
       grant.addEventListener('click', () => {
         career.grantStars(250);
         this.status(`Granted +250 ★ (Total: ★ ${career.goldStars})`);
       });
-      const unlock = iconButton(careerButtons, 'debug-btn', 'trophy', 'Unlock all');
+      const unlock = iconButton(careerButtons, 'debug-btn', 'trophy', 'Unlock All');
       unlock.addEventListener('click', () => {
         career.unlockAll();
         this.status('All mountains, powers, Sprint, R8 & Locker unlocked');
       });
-      const reset = iconButton(careerButtons, 'debug-btn debug-btn-danger', 'trash', 'Reset career');
-      reset.addEventListener('click', () => {
-        career.reset();
-        skinSelect.value = 'classic';
-        this.status('Career, progression & Locker reset');
-      });
+    }
+
+    // 3) STORY shelf (shared reduced-motion toggle for Story + Promotion previews)
+    if (opts.previewPromotion || (opts.storyDirector && opts.previewStory)) {
+      const sharedCard = el('div', 'debug-card', storyPane);
+      const reducedLabel = el('label', 'debug-row debug-story-check', sharedCard);
+      const reducedToggle = document.createElement('input');
+      reducedToggle.type = 'checkbox';
+      reducedToggle.dataset.storyReduced = 'true';
+      reducedToggle.dataset.promoReduced = 'true';
+      reducedLabel.append(reducedToggle, document.createTextNode(' Reduced motion (Story & Promo)'));
+      this.reducedPreviewToggle = reducedToggle;
+    }
+
+    if (opts.storyDirector && opts.previewStory) {
+      this.unsubscribeStory = this.buildStorySection(storyPane, opts.storyDirector, opts.previewStory);
     }
 
     if (opts.previewPromotion) {
-      const promoSec = section(this.drawer, 'Promotion Ceremony', 'trophy', 'promotion', false);
-      const reducedLabel = el('label', 'debug-row', promoSec);
-      const reducedToggle = document.createElement('input');
-      reducedToggle.type = 'checkbox';
-      reducedToggle.dataset.promoReduced = 'true';
-      reducedLabel.append(reducedToggle, document.createTextNode(' Preview with reduced motion'));
-      const promoBtns = el('div', 'debug-pills debug-util-row', promoSec);
+      const promoCard = el('div', 'debug-card', storyPane);
+      el('div', 'debug-subhead', promoCard).textContent = 'Promotion Ceremony';
+      const promoBtns = el('div', 'debug-pills debug-util-row', promoCard);
       const presets: ReadonlyArray<[CeremonyPreviewPreset, string]> = [
         ['blunder', 'Blunder (only)'],
         ['wipeout', 'Wipeout + Nimbus'],
@@ -505,26 +521,75 @@ export class DebugTools {
         const btn = iconButton(promoBtns, 'debug-btn', 'sparkles', label);
         btn.dataset.previewPromotion = preset;
         btn.addEventListener('click', () => {
-          opts.previewPromotion?.(preset, reducedToggle.checked);
+          opts.previewPromotion?.(preset, Boolean(this.reducedPreviewToggle?.checked));
           this.status(`Previewing promotion: ${label}`);
         });
       }
     }
 
-    if (opts.storyDirector && opts.previewStory) {
-      this.unsubscribeStory = this.buildStorySection(opts.storyDirector, opts.previewStory);
-    }
+    // 4) TOOLS shelf (Utilities, Hotkeys, Danger Zone)
+    const utilCard = el('div', 'debug-card', toolsPane);
+    el('div', 'debug-subhead', utilCard).textContent = 'Utilities';
+    const utilRow = el('div', 'debug-pills debug-util-row', utilCard);
+    action(utilRow, 'sliders', 'Open Tuning', () => this.openTune());
+    action(utilRow, 'camera', 'Copy Snapshot', () => this.copySnapshot());
 
-    // 5) Hotkeys Reference
-    const hotkeys = section(this.drawer, 'Hotkeys Reference', 'keys', 'hotkeys', false);
-    const grid = el('div', 'debug-hotkeys', hotkeys);
+    const hotkeyCard = el('div', 'debug-card', toolsPane);
+    el('div', 'debug-subhead', hotkeyCard).textContent = 'Hotkeys Reference';
+    const grid = el('div', 'debug-hotkeys', hotkeyCard);
     for (const [keys, desc] of HOTKEYS) {
       const row = el('div', 'debug-hotkey', grid);
       el('kbd', 'debug-key', row).textContent = keys;
       el('span', 'debug-desc', row).textContent = desc;
     }
 
-    // Collapsed tab to reopen the drawer.
+    const dangerCard = el('div', 'debug-card debug-danger-zone', toolsPane);
+    el('div', 'debug-subhead', dangerCard).textContent = 'Danger Zone';
+    const dangerRow = el('div', 'debug-pills debug-util-row', dangerCard);
+    action(dangerRow, 'trash', 'Clear Records', () => this.clearRecords());
+    if (opts.career) {
+      const career = opts.career;
+      const reset = iconButton(dangerRow, 'debug-btn debug-btn-danger', 'trash', 'Reset Career');
+      reset.addEventListener('click', () => {
+        career.reset();
+        if (careerSkinSelect) careerSkinSelect.value = 'classic';
+        this.status('Career, progression & Locker reset');
+      });
+    }
+
+    // Pinned status strip at bottom of shelf (always visible regardless of active shelf)
+    this.statusEl = el('div', 'debug-status debug-shelf-status', this.shelf);
+    this.statusEl.textContent = 'Sky console ready';
+
+    // Slim 54px vertical icon rail
+    const rail = el('nav', 'debug-rail', this.drawer);
+    rail.setAttribute('aria-label', 'Sky console rail');
+    this.railFreezeBtn = railButton(rail, 'snowflake', 'Frz', 'Freeze / unfreeze (\\)');
+    this.railFreezeBtn.addEventListener('click', () => this.toggleFreeze());
+    this.railInvBtn = railButton(rail, 'shield', 'Inv', 'Toggle Invincible (G)');
+    this.railInvBtn.addEventListener('click', () => this.toggleInvincible());
+    this.railOverlayBtn = railButton(rail, 'layers', 'Box', 'Toggle Physics Overlay (V)');
+    this.railOverlayBtn.addEventListener('click', () => this.toggleOverlay());
+
+    el('div', 'debug-rail-sep', rail);
+
+    for (const [key, icon, label, title] of [
+      ['warp', 'mountain', 'Warp', 'Warp & Map'],
+      ['test', 'bolt', 'Test', 'Test & Career'],
+      ['story', 'camera', 'Story', 'Story & Promo'],
+      ['tools', 'sliders', 'Tools', 'Tools & Keys'],
+    ] as const) {
+      const b = railButton(rail, icon, label, title);
+      b.dataset.railShelf = key;
+      b.addEventListener('click', () => this.setActiveShelf(this.activeShelf === key ? null : key));
+      this.railShelfBtns.set(key, b);
+    }
+
+    const collapseRail = railButton(rail, 'chevron', 'Hide', 'Hide Sky Console (` or F2)');
+    collapseRail.classList.add('debug-rail-hide');
+    collapseRail.addEventListener('click', () => this.setDrawerOpen(false));
+
+    // Collapsed tab to reopen the rail.
     this.tab = iconButton(container, 'debug-tab', 'sun', 'SKY', 'Open Sky Console (` or F2)');
     this.tab.addEventListener('click', () => this.setDrawerOpen(true));
 
@@ -540,6 +605,7 @@ export class DebugTools {
     this.syncModeButtons(initialSim);
     this.syncSprintControls(initialSim);
     this.syncOverlayButton();
+    this.setActiveShelf('warp');
     this.setDrawerOpen(true);
   }
 
@@ -576,15 +642,17 @@ export class DebugTools {
     this.telemetry.remove();
     this.legend.remove();
     this.overlayCanvas.remove();
-    this.opts.container.classList.remove('debug-drawer-open');
+    this.opts.container.classList.remove('debug-drawer-open', 'debug-shelf-open');
   }
 
   private buildStorySection(
+    parent: HTMLElement,
     director: StoryDirector,
     previewStory: NonNullable<DebugToolsOptions['previewStory']>,
   ): () => void {
     const films = director.registry.list();
-    const storySec = section(this.drawer, 'Story Preview', 'camera', 'story', false);
+    const storySec = el('div', 'debug-card', parent);
+    el('div', 'debug-subhead', storySec).textContent = 'Story Preview';
     const filmRow = el('div', 'debug-row', storySec);
     el('span', 'debug-label', filmRow).textContent = 'Cinematic';
     const filmSelect = el('select', 'debug-select', filmRow);
@@ -609,12 +677,6 @@ export class DebugTools {
       opt.value = skin.id;
       opt.textContent = skin.name;
     }
-
-    const reducedLabel = el('label', 'debug-row debug-story-check', storySec);
-    const reducedToggle = document.createElement('input');
-    reducedToggle.type = 'checkbox';
-    reducedToggle.dataset.storyReduced = 'true';
-    reducedLabel.append(reducedToggle, document.createTextNode(' Preview with reduced motion'));
 
     const actionRow = el('div', 'debug-pills debug-util-row', storySec);
     const launchBtn = iconButton(actionRow, 'debug-btn', 'camera', 'Preview');
@@ -696,7 +758,7 @@ export class DebugTools {
       return previewStory({
         filmId,
         skinOverride,
-        reducedMotion: reducedToggle.checked,
+        reducedMotion: Boolean(this.reducedPreviewToggle?.checked),
         startScene,
       });
     };
@@ -802,11 +864,27 @@ export class DebugTools {
     this.statusEl.textContent = text;
   }
 
+  private setActiveShelf(shelf: 'warp' | 'test' | 'story' | 'tools' | null) {
+    this.activeShelf = shelf;
+    const titles: Record<'warp' | 'test' | 'story' | 'tools', string> = {
+      warp: 'Warp & Map',
+      test: 'Test & Career',
+      story: 'Story & Promo',
+      tools: 'Tools & Keys',
+    };
+    this.shelf.hidden = shelf === null;
+    if (shelf) this.shelfTitle.textContent = titles[shelf];
+    for (const [key, pane] of this.shelfPanes) pane.hidden = key !== shelf;
+    for (const [key, b] of this.railShelfBtns) syncActive(b, key === shelf);
+    this.opts.container.classList.toggle('debug-shelf-open', this.drawerOpen && shelf !== null);
+  }
+
   private setDrawerOpen(open: boolean) {
     this.drawerOpen = open;
     this.drawer.classList.toggle('is-collapsed', !open);
     this.tab.classList.toggle('is-showing', !open);
     this.opts.container.classList.toggle('debug-drawer-open', open);
+    this.opts.container.classList.toggle('debug-shelf-open', open && this.activeShelf !== null);
   }
 
   private rebuildBookmarks() {
@@ -874,16 +952,21 @@ export class DebugTools {
     syncActive(this.infBtn, this.infiniteFaith);
     syncActive(this.lureBtn, this.ignoreLures);
     syncActive(this.overlayBtn, this.overlayEnabled);
+    syncActive(this.railInvBtn, this.invincible);
+    syncActive(this.railOverlayBtn, this.overlayEnabled);
   }
 
   private syncTimeControls() {
     for (const [scale, btn] of this.scaleButtons) syncActive(btn, scale === this.timeScale);
     syncActive(this.freezeBtn, this.frozen);
+    syncActive(this.railFreezeBtn, this.frozen);
     setButtonLabel(this.freezeBtn, this.frozen ? 'Frozen (unfreeze \\)' : 'Freeze (\\)');
+    setButtonLabel(this.railFreezeBtn, this.frozen ? 'Run' : 'Frz');
   }
 
   private syncOverlayButton() {
     syncActive(this.overlayBtn, this.overlayEnabled);
+    syncActive(this.railOverlayBtn, this.overlayEnabled);
     if (this.overlayEnabled) {
       this.overlayCanvas.style.display = '';
       this.legend.style.display = '';
@@ -1532,16 +1615,11 @@ function setButtonLabel(btn: HTMLElement, text: string) {
   btn.textContent = text;
 }
 
-function section(parent: HTMLElement, title: string, icon: string, accent: string, open: boolean): HTMLElement {
-  const details = el('details', 'debug-section', parent);
-  details.dataset.accent = accent;
-  details.open = open;
-  const summary = el('summary', '', details);
-  const badge = el('span', 'debug-summary-icon', summary);
-  addIcon(badge, icon);
-  el('span', 'debug-summary-title', summary).textContent = title;
-  el('span', 'debug-chevron', summary);
-  return el('div', 'debug-section-body', details);
+function railButton(parent: HTMLElement, icon: string, label: string, title: string): HTMLButtonElement {
+  const b = button(parent, 'debug-rail-btn', '', title);
+  addIcon(b, icon);
+  el('span', 'debug-btn-label', b).textContent = label;
+  return b;
 }
 
 function chip(parent: HTMLElement): HTMLElement {

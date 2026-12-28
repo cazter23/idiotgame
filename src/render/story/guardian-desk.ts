@@ -69,20 +69,36 @@ export function guardianDesk(
   k.box(slab, gold, 0, -0.137, 0, 2.01, 0.103, 1.92, 0.047);
   k.box(slab, cream, 0, -0.066, 0, 2.015, 0.132, 1.929, 0.058);
   for (const z of [-0.84, 0.828]) k.box(slab, 0xe6b05a, 0, 0.002, z, 2, 0.012, 0.027);
+  const chapter = clears.reduce((max, id) => {
+    const idx = CAMPAIGN_ORDER.indexOf(id);
+    return idx >= 0 ? Math.max(max, idx + 1) : max;
+  }, 0);
   const papers = group(surface);
   papers.rotation.y = -0.16;
-  for (let i = 0; i < 4; i++) {
+  const folderCount = Math.min(6, Math.max(1, chapter + 1));
+  for (let i = 0; i < folderCount; i++) {
     const file = group(papers, 0, i * 0.082, 0);
-    file.rotation.y = 0.05 * i;
+    file.rotation.y = 0.05 * i + (i >= 4 ? (i % 2 ? 0.09 : -0.07) : 0);
     k.box(file, 0xffb74a, 0, 0, 0, 1.64, 0.072, 1.13);
     k.box(file, cream, 0, 0.038, 0, 1.57, 0.032, 1.08);
-    k.box(file, [red, teal, gold, jade][i], 0.828, 0, i * 0.22 - 0.34, 0.159, 0.061, 0.189);
+    k.box(file, [red, teal, gold, jade, 0xd47b2b, red][i], 0.828, 0, (i % 4) * 0.22 - 0.34, 0.159, 0.061, 0.189);
   }
-  k.text(papers, 'HEAVEN HR', 0, 0.309, 0, 1.26, 0.32, '#a16b44').rotation.x = -Math.PI / 2;
-  const stamp = group(papers, -0.63, 0.307, -0.11);
+  const topY = (folderCount - 1) * 0.082 + 0.063;
+  k.text(papers, 'HEAVEN HR', 0, topY, 0, 1.26, 0.32, '#a16b44').rotation.x = -Math.PI / 2;
+  const stamp = group(papers, -0.63, topY - 0.002, -0.11);
   k.box(stamp, walnut, 0, 0.09, 0, 0.541, 0.18, 0.327);
   k.drum(stamp, gold, 0, 0.196, 0, 0.265, 0.05);
   k.oval(stamp, red, 0, 0.363, 0, 0.271, 0.417, 0.268);
+  // Personal mug earned once the guardian has survived two+ mountains
+  if (chapter >= 2) {
+    const mug = group(papers, 1.18, 0, 0.24);
+    mug.rotation.y = -0.25;
+    k.drum(mug, cream, 0, 0.24, 0, 0.44, 0.48);
+    k.drum(mug, 0x4b2a1c, 0, 0.46, 0, 0.36, 0.05);
+    k.ring(mug, cream, 0.25, 0.24, 0, 0.14, 0.045);
+    k.text(mug, 'MOST PATIENT', 0, 0.24, 0.235, 0.42, 0.14, '#7e3a2d');
+    contact(mug, 0, 0, 0, 0.48, 0.48);
+  }
   const pen = group(surface);
   pen.rotation.y = -0.21;
   k.drum(pen, teal, 0, 0.071, 0, 0.127, 1.65).rotation.z = Math.PI / 2;
@@ -109,7 +125,6 @@ export function guardianDesk(
     const star = k.text(anchor, '✦', 0.423, 1, 0.1, 0.386, 0.49, '#fffbc4');
     return [{ i, id, anchor, object, animate, star }];
   });
-  const chapter = items.length ? items[items.length - 1].i + 1 : 0;
   const play = activity(k, stage, sky, chapter);
   const inbox = group(root, 0, 0, 1.2);
   let arrive: ReturnType<typeof delivery> | undefined;

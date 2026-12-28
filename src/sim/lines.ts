@@ -184,6 +184,35 @@ export const LINES = {
     boulder: ['that rock again', 'weird'], nimbus: ['how did that happen', 'hi again cloud'],
     tether: ['that string again'], chrono: ['weird'],
   } as Record<PowerKind, Pool>,
+  /** Mt. Sizzle awareness (stage 3): quiet suspicion someone might actually be helping. */
+  suspect: {
+    gust: ['was that you', 'hello again', 'helpful wind', 'someone there'],
+    earth: ['was that you', 'someone there', 'helpful floor'],
+    boulder: ['was that you', 'someone there', 'thanks rock?'],
+    nimbus: ['hello again', 'was that you', 'someone there'],
+    tether: ['someone there', 'was that you', 'hello again'],
+    chrono: ['was that you', 'someone there'],
+  } as Record<PowerKind, Pool>,
+  companion: ['ready?', 'nearly there', 'stay close'],
+  friends: ["we're back!!", 'hi again', 'missed u', 'ready?'],
+  /** Postgame mountain-specific callbacks when revisiting climbs after completing the campaign. */
+  postgameByLevel: {
+    tutorial: ["we're back!!", 'remember this place?', 'still there?', 'same hill!!'],
+    'mt-blunder': ['same rock!!', 'bear friend!!', 'missed u', 'hi again'],
+    'mt-wipeout': ['still snowy!!', 'remember this place?', 'still there?', 'hi again'],
+    'mt-sizzle': ['still spicy!!', 'nice spa!!', 'still there?', 'missed u'],
+    'mt-mirage': ['remember the stairs?', 'shiny sand!!', 'still there?', 'hi again'],
+    'mt-audacity': ['nice office!!', 'hi again', 'missed u', "we're back!!"],
+  } as Record<string, Pool>,
+  /** Mt. Mirage awareness (stage 4): quiet trust in an unseen companion (no explicit finale thank-you yet). */
+  trust: {
+    gust: ["knew you'd catch me", 'hi again', 'good wind', "we're nearly there"],
+    earth: ["knew you'd catch me", 'hi again', 'good floor'],
+    boulder: ['good timing', 'hi again', "we're nearly there"],
+    nimbus: ["knew you'd catch me", 'hi again', 'good catch'],
+    tether: ["knew you'd catch me", 'hi again', 'good save'],
+    chrono: ['good timing', 'hi again', "we're nearly there"],
+  } as Record<PowerKind, Pool>,
   firstDay: {
     gust: ['wow windy', 'lucky me', 'the air likes me'],
     earth: ['helpful floor', 'thanks dirt'],

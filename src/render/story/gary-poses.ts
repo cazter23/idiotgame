@@ -37,13 +37,13 @@ export interface Performance {
 
 // Blend channels before applying them to the skeleton. Joint angles are local
 // radians and both clips can run their own clocks during a dissolve.
-export function makeActor(k: Kit, skin: GarySkinId, pennant?: number) {
+export function makeActor(k: Kit, skin: GarySkinId, pennant?: number, singed = false) {
   const rig = makeGary(skin, pennant),
     r = rig;
   const smile = k.ring(r.head, ink, 0.01, 0.127, 0.246, 0.062, 0.011, Math.PI);
   smile.rotation.set(0.42, 0, Math.PI);
   const grip = group(r.torso),
-    fleece = blanket(k, 'offered');
+    fleece = blanket(k, 'offered', singed);
   grip.add(fleece);
   fleece.position.set(0, -0.147, 0.046);
   fleece.scale.setScalar(0.817);

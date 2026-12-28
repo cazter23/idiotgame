@@ -17,7 +17,7 @@ export interface StoryDirectorHooks {
   player: Omit<CinematicPlayerHooks, 'onDismissInput'>;
   getFilmMode: () => FilmPlaybackMode;
   getHandledFilms: () => readonly string[];
-  onFilmHandled?: (filmId: string) => void;
+  onFilmHandled?: (filmId: string, skipped?: boolean) => void;
   setCutsceneActive: (active: boolean) => void;
   suspendGameplay: () => void;
   resumeGameplay: () => void;
@@ -59,10 +59,11 @@ export class StoryDirector {
   private activeFilmId: CinematicId | null = null;
   private activeSession = 0;
   private preparingAbort: AbortController | null = null;
+  private prepVeil: HTMLElement | null = null;
   private activeCeremonyCleanup: (() => void) | null = null;
   private listeners = new Set<(state: CinematicFrameState | null) => void>();
 
-  constructor(parent: HTMLElement, private readonly hooks: StoryDirectorHooks) {
+  constructor(private readonly parent: HTMLElement, private readonly hooks: StoryDirectorHooks) {
     this.inputGuard.attach();
     this.player = new CinematicPlayer(parent, {
       ...hooks.player,
@@ -180,11 +181,13 @@ export class StoryDirector {
     if (def.prepare) {
       abort = new AbortController();
       this.preparingAbort = abort;
+      this.showPrepVeil();
       try {
         await def.prepare(opts.context, abort.signal);
       } catch (err) {
         if (session !== this.activeSession || abort.signal.aborted) return false;
         this.preparingAbort = null;
+        this.hidePrepVeil();
         this.handleFailure(def.id, opts.kind, err, opts.onDone, opts.onError);
         return false;
       }
@@ -196,7 +199,7 @@ export class StoryDirector {
       if (session !== this.activeSession) return;
       this.releaseOwnership();
       if (!isPreview && !isReplay) {
-        this.hooks.onFilmHandled?.(def.id);
+        this.hooks.onFilmHandled?.(def.id, skipped);
       }
       this.notifyState(null);
       (skipped ? opts.onSkip ?? opts.onDone : opts.onDone)?.();
@@ -213,6 +216,7 @@ export class StoryDirector {
         this.handleFailure(def.id, opts.kind, err, opts.onDone, opts.onError);
       },
     });
+    this.hidePrepVeil();
 
     if (!started && session === this.activeSession && this.owner === 'film') {
       // onError already invoked synchronously by player.play when createScene throws.
@@ -251,6 +255,12 @@ export class StoryDirector {
     if (this.preparingAbort) {
       this.preparingAbort.abort();
       this.preparingAbort = null;
+      this.hidePrepVeil();
+      try {
+        this.hooks.player.onStopMusic();
+      } catch {
+        // Best-effort cleanup if preparation was aborted before the player mounted.
+      }
     }
     if (this.player.isOpen) {
       this.player.destroy();
@@ -285,6 +295,27 @@ export class StoryDirector {
     for (const fn of this.listeners) fn(state);
   }
 
+  private showPrepVeil() {
+    if (this.prepVeil || typeof document === 'undefined' || typeof document.createElement !== 'function') return;
+    const veil = document.createElement('div');
+    veil.className = 'ec-prep-veil';
+    veil.setAttribute('aria-hidden', 'true');
+    Object.assign(veil.style, {
+      position: 'absolute',
+      inset: '0',
+      zIndex: '29',
+      background: '#100e20',
+      pointerEvents: 'auto',
+    });
+    this.parent.appendChild(veil);
+    this.prepVeil = veil;
+  }
+
+  private hidePrepVeil() {
+    this.prepVeil?.remove();
+    this.prepVeil = null;
+  }
+
   private handleFailure(
     filmId: CinematicId,
     kind: CinematicKind,
@@ -293,6 +324,12 @@ export class StoryDirector {
     onError?: (err: unknown) => void,
   ) {
     console.error(`[StoryDirector] Cinematic '${filmId}' (${kind}) failed:`, err);
+    this.hidePrepVeil();
+    try {
+      this.hooks.player.onStopMusic();
+    } catch {
+      // Ensure failed async preparation never leaves endingPlaying stuck on.
+    }
     this.releaseOwnership();
     this.notifyState(null);
     this.hooks.onFilmError?.(filmId, kind, err);

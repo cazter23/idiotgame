@@ -1,6 +1,8 @@
+import { getSummitPhoto } from '../ui/summit-photos';
 import type * as T from 'three';
 import { chapters as endingChapters, cues as endingCues, endTime, musicEnd, EndingTimeline } from '../ending-timeline';
-import { makeEndingFilm } from '../render/ending-film';
+import type { makeEndingFilm } from '../render/ending-film';
+import type { porchFilm } from '../render/story/front-porch';
 import type {
   CinematicChapter,
   CinematicContext,
@@ -37,7 +39,7 @@ const BUILT_CUES: readonly CinematicCueDef[] = endingCues.map(([at, cue]) => ({
 function buildEndingCaption(state: CinematicFrameState, data: CinematicContext): string {
   const t = state.time;
   const reduced = state.reducedMotion;
-  const windAt = state.waitResponses['breeze'] ?? Infinity;
+  const windAt = state.waitResponses['breeze'] ?? (state.time >= 29 ? 29 : Infinity);
   const say = (text: string, style = '') => '<div class="ec-say ' + style + '">' + text + '</div>';
   if (t < 7) return t > 4.35 && t < 6.74 ? say('wow.') : '';
   if (t < 19) {
@@ -101,6 +103,7 @@ export function createEndingDefinition(
   prepareMusic?: () => Promise<unknown> | void,
 ): CinematicDefinition<CinematicContext> {
   const adapter = new EndingTimeline();
+  let build: typeof makeEndingFilm, porch: typeof porchFilm;
   return {
     id: ENDING_CINEMATIC_ID,
     title: 'One last miracle (Mt. Audacity)',
@@ -116,32 +119,33 @@ export function createEndingDefinition(
         timeoutAt: 29,
         prompt: 'Send a gentle breeze',
         keyLabel: 'Space',
-        actionCue: 'breeze',
+        actionCue: 'gentle',
         emitOnRespond: true,
       },
     ],
     audioOffset: (time) => (time >= musicEnd ? null : time),
-    prepare: prepareMusic
-      ? async () => {
-          try {
-            await prepareMusic();
-          } catch {
-            // Audio unavailability must never block the ending film.
-          }
-        }
-      : undefined,
+    async prepare() {
+      const [ending, front] = await Promise.all([
+        import('../render/ending-film'), import('../render/story/front-porch'),
+        Promise.resolve().then(prepareMusic).catch(() => {}),
+      ]);
+      build = ending.makeEndingFilm;
+      porch = front.porchFilm;
+    },
     createScene: (ctx) => {
-      const film = makeEndingFilm(getRenderer(), ctx.skinId, ctx.pennant, ctx.reducedMotion);
+      const film = build(getRenderer(), ctx, getSummitPhoto);
+      const opening = porch(getRenderer(), ctx, true);
       return {
         draw: (state) => {
+          if (state.time < 7) return opening.draw(state);
           adapter.time = state.time;
-          adapter.windAt = state.waitResponses['breeze'] ?? Infinity;
+          adapter.windAt = state.waitResponses['breeze'] ?? (state.time >= 29 ? 29 : Infinity);
           film.draw(adapter);
         },
-        dispose: () => film.dispose(),
+        dispose() { opening.dispose(); film.dispose(); },
       };
     },
     caption: buildEndingCaption,
-    veilOpacity: ({ time: t }) => Math.max(0, 1 - t * 3, 1 - Math.abs(53 - t) * 2.3, (t - 61.5) * 2),
+    veilOpacity: ({ time: t }) => Math.max(0, 1 - Math.abs(53 - t) * 2.3, (t - 61.5) * 2),
   };
 }

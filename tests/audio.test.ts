@@ -6,6 +6,7 @@ import { SharedAudioContext } from '../src/audio/context';
 import { AudioMixer, footstepSurface, shouldUnlockAudio } from '../src/audio/game-audio';
 import { AudioLoader } from '../src/audio/loader';
 import { MenuAudio } from '../src/audio/menu-audio';
+import { Score } from '../src/audio/score';
 import { stepStyleChain, STYLE_CHAIN_MAX, STYLE_CHAIN_WINDOW_MS } from '../src/audio/sfx';
 import {
   CLIP_FILES,
@@ -669,4 +670,68 @@ test('audio modules stay decoupled from hazard polling, LINES text matching, and
     assert.doesNotMatch(src, /instanceof\s+(Bear|Goat|StormCloud)/, `${name} must not poll hazard classes`);
     assert.doesNotMatch(src, /from\s+['"]\.\.\/sim\/lines['"]/, `${name} must not reverse-match LINES text`);
   }
+});
+
+test('Score.seekFilm supports looping cutscene beds, timed non-looping seeks, and silence windows', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async (track) => encodeTag(`track:${track}`),
+  });
+  const score = new Score(fake.context, shared.output ?? fake.context.destination, loader);
+
+  // Looping cutscene bed starts once and does not restart on repeat seekFilm for the same bed.
+  score.seekFilm({ track: 'menu', loop: true });
+  await flushMicrotasks(20);
+  const startsAfterLoop = fake.played.filter((p) => p.tag === 'track:menu').length;
+  assert.equal(startsAfterLoop, 1);
+
+  score.seekFilm({ track: 'menu', loop: true });
+  await flushMicrotasks(10);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:menu').length, 1);
+
+  // Timed non-looping film track seeks cleanly on each call, and null silences cleanly.
+  score.seekFilm({ track: 'ending', offset: 2, loop: false });
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:ending').length, 1);
+
+  score.seekFilm({ track: 'ending', offset: 5, loop: false });
+  await flushMicrotasks(10);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:ending').length, 2);
+
+  score.seekFilm(null);
+  await flushMicrotasks(10);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:ending').length, 2);
+});
+
+test('AudioMixer.prepareLevel prevents the previous mountain track from playing on climb transition', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async (track) => encodeTag(`track:${track}`),
+  });
+  const mixer = new AudioMixer(fake.context, shared.output ?? fake.context.destination, { master: 1, music: 1, sfx: 1, voice: 1 }, loader, 'climb');
+  const firstSim = new Sim({ levelId: 'tutorial', seed: SEED });
+  mixer.update(firstSim, []);
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:climb').length, 1);
+
+  mixer.setMode('menu');
+  const nextSim = new Sim({ levelId: 'mt-blunder', seed: SEED });
+  mixer.prepareLevel(nextSim);
+  await flushMicrotasks(10);
+  // Still in menu mode — must not start climb track early.
+  assert.equal(fake.played.filter((p) => p.tag === 'track:blunder').length, 0);
+
+  mixer.setMode('climb');
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:blunder').length, 1);
+  // The old mountain track must NOT have been restarted on the transition.
+  assert.equal(fake.played.filter((p) => p.tag === 'track:climb').length, 1);
 });

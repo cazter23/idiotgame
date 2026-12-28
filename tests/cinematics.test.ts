@@ -6,7 +6,12 @@ import { evaluateFilmEligibility } from '../src/cinematics/eligibility';
 import { InputReleaseGuard } from '../src/cinematics/input-guard';
 import { CinematicPlayer } from '../src/cinematics/player';
 import { StoryDirector } from '../src/cinematics/director';
-import type { CinematicContext, CinematicDefinition } from '../src/cinematics/types';
+import type { CinematicContext, CinematicDefinition, FilmMusicSpec } from '../src/cinematics/types';
+import { MUSIC_TRACKS } from '../src/audio/samples';
+import { foothills } from '../src/cinematics/foothills';
+import { reserve } from '../src/cinematics/reserve';
+import { escalation } from '../src/cinematics/escalation';
+import { finale } from '../src/cinematics/finale';
 import { defaultSettings, parseSettings, SettingsStore, SETTINGS_STORAGE_KEY } from '../src/ui/settings';
 import { installFakeDom, withFakeDom } from './fake-dom';
 
@@ -151,11 +156,12 @@ test('evaluateFilmEligibility enforces Once, Always, Skip, replay, preview, quic
   }
 });
 
-test('filmMode setting defaults to once, parses defensively, and persists independently', () => {
-  assert.equal(defaultSettings().filmMode, 'once');
+test('filmMode setting defaults to skip, parses defensively, and persists independently', () => {
+  assert.equal(defaultSettings().filmMode, 'skip');
+  assert.equal(parseSettings(JSON.stringify({ filmMode: 'once' })).filmMode, 'once');
   assert.equal(parseSettings(JSON.stringify({ filmMode: 'always' })).filmMode, 'always');
   assert.equal(parseSettings(JSON.stringify({ filmMode: 'skip' })).filmMode, 'skip');
-  assert.equal(parseSettings(JSON.stringify({ filmMode: 'invalid' })).filmMode, 'once');
+  assert.equal(parseSettings(JSON.stringify({ filmMode: 'invalid' })).filmMode, 'skip');
 
   const bag = new Map<string, string>();
   const prevStorage = (globalThis as { localStorage?: unknown }).localStorage;
@@ -166,10 +172,10 @@ test('filmMode setting defaults to once, parses defensively, and persists indepe
   };
   try {
     const store = new SettingsStore(false);
-    store.update({ filmMode: 'skip' });
-    assert.equal(JSON.parse(bag.get(SETTINGS_STORAGE_KEY)!).filmMode, 'skip');
+    store.update({ filmMode: 'once' });
+    assert.equal(JSON.parse(bag.get(SETTINGS_STORAGE_KEY)!).filmMode, 'once');
     const reloaded = new SettingsStore(false);
-    assert.equal(reloaded.value.filmMode, 'skip');
+    assert.equal(reloaded.value.filmMode, 'once');
   } finally {
     (globalThis as { localStorage?: unknown }).localStorage = prevStorage;
   }
@@ -478,6 +484,200 @@ test('StoryDirector coordinates exclusivity, async prep cancellation, handledFil
     assert.equal(director.currentOwner, 'none');
     assert.equal(ceremonyCleaned, false);
     director.dispose();
+    } finally {
+      restore();
+    }
+  } finally {
+    dom.restore();
+  }
+});
+
+test('CinematicPlayer dispatches FilmMusicSpec beds, track switches, silence windows, and timed seeks', () => {
+  withFakeDom(({ document }) => {
+    const parent = document.createElement('div');
+    const gameWrap = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    gameWrap.appendChild(canvas);
+    parent.appendChild(gameWrap);
+    document.body.appendChild(parent);
+    const restore = patchFakeDomForPlayer(document, canvas, gameWrap, parent);
+    try {
+      const musicCalls: Array<number | FilmMusicSpec | null> = [];
+      const player = new CinematicPlayer(parent as unknown as HTMLElement, {
+        canvas: canvas as unknown as HTMLCanvasElement,
+        onMusic: (spec) => musicCalls.push(spec),
+        onStopMusic: () => {},
+        onCue: () => {},
+      });
+      player.play(
+        makeDummyDef({
+          duration: 30,
+          chapters: [
+            { id: 'c0', name: 'Bed A', start: 0, end: 10 },
+            { id: 'c1', name: 'Silence', start: 10, end: 15 },
+            { id: 'c2', name: 'Timed', start: 15, end: 30 },
+          ],
+          music: (t) => {
+            if (t < 10) return { track: 'menu', loop: true };
+            if (t < 15) return null;
+            return { track: 'ending', offset: t - 15, loop: false };
+          },
+        }),
+        makeContext(),
+        { onDone: () => {} },
+      );
+
+      assert.deepEqual(musicCalls, [{ track: 'menu', loop: true }]);
+
+      // Seeking within the same looping bed does not restart it.
+      player.seekTime(4);
+      assert.equal(musicCalls.length, 1);
+
+      // Entering a silence window stops music cleanly once.
+      player.seekTime(11);
+      player.seekTime(13);
+      assert.deepEqual(musicCalls.slice(1), [null]);
+
+      // Entering and seeking inside a timed non-looping cue re-seeks to exact offsets.
+      player.seekTime(17);
+      player.seekTime(22);
+      assert.deepEqual(musicCalls.slice(2), [
+        { track: 'ending', offset: 2, loop: false },
+        { track: 'ending', offset: 7, loop: false },
+      ]);
+
+      // Pausing silences; resuming re-syncs timed playback.
+      player.pause();
+      assert.equal(musicCalls[musicCalls.length - 1], null);
+      player.resume();
+      assert.deepEqual(musicCalls[musicCalls.length - 1], { track: 'ending', offset: 7, loop: false });
+
+      player.destroy();
+    } finally {
+      restore();
+    }
+  });
+});
+
+test('003B dynamically shifts Gary hello? caption when the player answers the breeze early', () => {
+  const def = reserve({} as never, '003B');
+  const ctx = makeContext();
+  const baseState = {
+    duration: def.duration,
+    chapter: 3,
+    chapterDef: def.chapters[3],
+    shotIndex: 0,
+    paused: false,
+    speed: 1,
+    reducedMotion: false,
+    activeWait: null,
+  };
+
+  // Early breeze at t=12.2 triggers hello? around t=15.2 instead of leaving a 6.5s dead gap.
+  const early = def.caption({ ...baseState, time: 15.2, waitResponses: { breeze: 12.2 } }, ctx);
+  assert.ok(typeof early === 'string' && early.includes('hello?'));
+
+  // Without an early response (timeout at 16), t=15.2 stays quiet and hello? appears after 18.25.
+  const quiet = def.caption({ ...baseState, time: 15.2, waitResponses: {} }, ctx);
+  assert.equal(quiet, '');
+  const late = def.caption({ ...baseState, time: 18.8, waitResponses: {} }, ctx);
+  assert.ok(typeof late === 'string' && late.includes('hello?'));
+});
+
+test('all 13 campaign story cutscenes (001A–006B) resolve valid registered music specs across their timelines', () => {
+  const registered = new Set<string>(MUSIC_TRACKS);
+  const gl = {} as never;
+  const defs = [
+    foothills(gl, '001A'),
+    foothills(gl, '001B'),
+    foothills(gl, '001C'),
+    reserve(gl, '002A'),
+    reserve(gl, '002B'),
+    reserve(gl, '003A'),
+    reserve(gl, '003B'),
+    escalation(gl, '004A'),
+    escalation(gl, '004B'),
+    escalation(gl, '005A'),
+    escalation(gl, '005B'),
+    finale(gl, '006A'),
+    finale(gl, '006B'),
+  ];
+  for (const def of defs) {
+    assert.ok(def.music, `${def.id} should define a music schedule`);
+    for (const t of [0, def.duration * 0.5, def.duration - 0.5]) {
+      const spec = def.music(t);
+      assert.ok(spec && registered.has(spec.track), `${def.id} @ ${t}s should resolve a registered track`);
+    }
+  }
+  // Verify multi-bed transitions in 002B and exact-timed non-looping score in 005B.
+  const b2 = defs.find((d) => d.id === '002B')!;
+  assert.equal(b2.music!(2)?.track, 'cutscene-gary-whimsy');
+  assert.equal(b2.music!(12)?.track, 'cutscene-hr-bossa');
+  assert.equal(b2.music!(17)?.track, 'cutscene-auditor-loop');
+  const door = defs.find((d) => d.id === '005B')!;
+  assert.deepEqual(door.music!(22), { track: 'cutscene-005b-the-door', offset: 22, loop: false });
+});
+
+test('StoryDirector covers the canvas during async prepare and stops music on failure or cancel', async () => {
+  const dom = installFakeDom();
+  try {
+    const { document } = dom;
+    const parent = document.createElement('div');
+    const gameWrap = document.createElement('div');
+    const canvas = document.createElement('canvas');
+    gameWrap.appendChild(canvas);
+    parent.appendChild(gameWrap);
+    document.body.appendChild(parent);
+    const restore = patchFakeDomForPlayer(document, canvas, gameWrap, parent);
+    try {
+      let stops = 0;
+      const director = new StoryDirector(parent as unknown as HTMLElement, {
+        player: {
+          canvas: canvas as unknown as HTMLCanvasElement,
+          onMusic: () => {},
+          onStopMusic: () => { stops++; },
+          onCue: () => {},
+        },
+        getFilmMode: () => 'always',
+        getHandledFilms: () => [],
+        setCutsceneActive: () => {},
+        suspendGameplay: () => {},
+        resumeGameplay: () => {},
+      });
+
+      const hasPrepVeil = () =>
+        (parent.children as unknown as Array<{ className?: string }>).some((c) => c.className === 'ec-prep-veil');
+
+      let resolvePrep!: () => void;
+      director.registry.register(makeDummyDef({
+        id: 'slow-open',
+        prepare: () => new Promise<void>((res) => { resolvePrep = res; }),
+      }));
+      const playPromise = director.playById('slow-open', { kind: 'opening', context: makeContext() });
+      assert.equal(hasPrepVeil(), true, 'opaque prep veil should cover canvas while prepare() is pending');
+      resolvePrep();
+      await playPromise;
+      assert.equal(hasPrepVeil(), false, 'prep veil should be removed once player mounts');
+      assert.equal(director.isFilmOpen, true);
+      director.cancelAll();
+      assert.equal(stops >= 1, true);
+
+      // Failed prepare() removes the veil and invokes onStopMusic() so endingPlaying cannot stick.
+      const stopsBeforeFail = stops;
+      director.registry.register(makeDummyDef({
+        id: 'fail-open',
+        prepare: () => Promise.reject(new Error('network fail')),
+      }));
+      const origError = console.error;
+      console.error = () => {};
+      try {
+        await director.playById('fail-open', { kind: 'opening', context: makeContext() });
+      } finally {
+        console.error = origError;
+      }
+      assert.equal(hasPrepVeil(), false);
+      assert.equal(stops, stopsBeforeFail + 1);
+      director.dispose();
     } finally {
       restore();
     }

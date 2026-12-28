@@ -28,7 +28,7 @@ Saved notes for upcoming progression, powers, mountains, and modes.
 - **Core editor loop:**
   - **Terrain sculpting:** Drag/add/delete control points along the mountain profile with live slope readability, automatic ground/pond/chasm/lava-pit cutouts, and visual theme picker (`Sunny`, `Autumn Storm`, `Glacier Aurora`, `Volcanic Jungle`, etc.).
   - **Hazard & set-piece palette:** Drop in any of the game's hazards (Bears, Goats, Beehives, Ponds, Chasms, Boulder/Snowball zones, Storms, Ice/Wind zones, Geysers, Chompers, Lava Pits/Vents, Crumble Bridges) plus custom Trail Signs and Sprint Split gates.
-  - **Instant Playtest (`Tab` / Play button):** Zero-reload switch between editing and dropping Gary right at the cursor or Base Camp to test Gust/Nimbus/Tether chains on the spot.
+  - **Instant Playtest (`Ctrl+Enter` / Play button):** Zero-reload switch between editing and dropping Gary right at the cursor or Base Camp to test Gust/Nimbus/Tether chains on the spot.
   - **Optional kit / rule rules:** Set recommended or locked power loadouts (e.g., Nimbus + Tether Kaizo courses!) and custom Sunset Sprint medal targets.
 - **Sharing & "Clear Check":**
   - **Mario Maker-style verification:** Require the creator to beat their own mountain once (non-tainted) before stamping it `"HR CERTIFIED"` and generating a share code (plus their winning time can auto-seed the Gold/Deity target!).

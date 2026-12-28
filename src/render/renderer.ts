@@ -67,6 +67,7 @@ function nextFrame(): Promise<void> {
 }
 
 export interface RendererOptions {
+  careerFiles?: () => { totalDeaths: number; totalShrines: number };
   /** Skip building static world meshes until the first `setSim` / `prepareSim` (faster Title boot). */
   deferWorld?: boolean;
   /** Called when perched scatter birds flush from a nearby event (for soft positional audio). */
@@ -102,6 +103,7 @@ export class Renderer {
   private blunder = new BlunderView(this.scene);
   private sizzle = new SizzleView(this.scene);
   private mirage = new MirageView(this.scene);
+  holdPorch = false;
   private audacityView = new AudacityView(this.scene);
   private winter = new WinterView(this.scene);
   private gary: GaryView;
@@ -196,7 +198,7 @@ export class Renderer {
     const biomes = new BiomeMap(sim.level.biomes, sim.level.visualTheme, sim.level.themeOverrides);
     this.midground = new MidgroundView(this.scene, sim, biomes, buildWorld);
     this.ambient = new AmbientLife(this.scene, sim, biomes, buildWorld);
-    this.world = new WorldView(this.scene, sim, buildWorld);
+    this.world = new WorldView(this.scene, sim, buildWorld, opts?.careerFiles);
     this.gary = new GaryView(this.scene);
     this.ghost = new GhostView(this.scene);
     this.fx = new Fx(this.scene);
@@ -737,7 +739,7 @@ export class Renderer {
     this.blunder.update(sim, this.gary.rig, title, title ? 1 : alpha, this.reducedMotion);
     this.sizzle.update(sim, title, title ? 1 : alpha, !this.reducedMotion && this.quality !== 'low');
     this.mirage.update(sim, title, !this.reducedMotion && this.quality !== 'low');
-    this.audacityView.update(sim, title, this.reducedMotion);
+    this.audacityView.update(sim, title, this.reducedMotion, this.holdPorch);
     this.winter.update(sim, this.gary.rig, title, title ? 1 : alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim, this.footContact);

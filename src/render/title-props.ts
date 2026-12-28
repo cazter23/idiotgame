@@ -71,7 +71,8 @@ export class TitleProps {
     this.pillar.visible = trick === 'pillar';
     this.pillar.scale.y = 0.01 + 0.33 * env;
     this.pillar.position.set(g.root.position.x, this.pillar.scale.y / 2, 0);
-    this.pebble.visible = trick === 'pebble' || trick === 'pockets';
+    const rockStory = !trick && a.story === 'rock';
+    this.pebble.visible = trick === 'pebble' || trick === 'pockets' || rockStory;
     if (trick === 'pebble') {
       const bounce = ease(p, 0.37, 0.91);
       this.pebble.position.set(g.root.position.x + 0.7 * bounce,
@@ -81,6 +82,15 @@ export class TitleProps {
     } else if (trick === 'pockets') {
       this.pebble.position.copy(this.stage.worldToLocal(g.elbowL.localToWorld(new THREE.Vector3(0, -0.32, 0))));
       this.pebble.scale.setScalar(ease(p, 0.4, 0.52) * env);
+    } else if (rockStory) {
+      const s = a.storyTime;
+      const pickup = ease(s, 0.84, 1.35);
+      const drop = ease(s, 3.58, 4.12);
+      const hand = this.stage.worldToLocal(g.elbowL.localToWorld(new THREE.Vector3(0, -0.31, 0)));
+      this.pebble.position.set(-0.49, 0.08, 0.3).lerp(hand, pickup);
+      this.pebble.position.lerp(hand.set(0.69, 0.08, 0.28), drop);
+      this.pebble.rotation.set(0, 1.9 * pickup, 3.8 * drop);
+      this.pebble.scale.setScalar(a.storyWeight * ease(s, 0, 0.6) * (1 - ease(s, 5.05, 5.9)));
     }
     this.ropes.visible = trick === 'fly' && p > 0.34 && p < 0.94;
     this.ropes.position.copy(g.root.position);

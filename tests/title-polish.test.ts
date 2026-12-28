@@ -670,3 +670,39 @@ test('title gesture sequences expire, and a full marmot crowd disperses after fi
   a.switchMenu();
   assert.ok(!a.hatBackwards);
 });
+
+test('idle vignettes wait for quiet, yield to input and vary between title visits', () => {
+  const memory = {};
+  const first = new TitleAntics(memory);
+  first.tick(29, false, 0);
+  first.updateIdleStory(0.1, false, true);
+  assert.equal(first.story, null);
+  first.updateIdleStory(0.1, true, true);
+  assert.equal(first.story, 'chapter');
+  first.wake();
+  first.updateIdleStory(0.2, true, true);
+  assert.equal(first.story, null);
+
+  const next = new TitleAntics(memory);
+  next.tick(29, false, 0);
+  next.updateIdleStory(0.1, true, true);
+  assert.equal(next.story, 'stare');
+});
+
+test('sparkle attempts require deliberate proximity and can be interrupted', () => {
+  const a = new TitleAntics();
+  a.watchSpark(2, false, true);
+  assert.equal(a.trick, null);
+  a.watchSpark(1, true, true);
+  assert.equal(a.trick, 'missSpark');
+  a.tick(3.4, false, 0);
+  a.watchSpark(1, true, true);
+  assert.equal(a.trick, null);
+  a.tick(3, false, 0);
+  a.watchSpark(1, true, true);
+  a.tick(6, false, 0);
+  a.watchSpark(1, true, true);
+  assert.equal(a.trick, 'catchSpark');
+  a.watchSpark(0.1, false, true);
+  assert.equal(a.trick, 'missSpark');
+});

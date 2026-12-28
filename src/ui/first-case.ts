@@ -10,11 +10,24 @@ import { formatClimbTime, formatSprintTime, courseRevision, isCurrentCourseRevis
 import { getSummitPhoto } from './summit-photos';
 import './first-case.css';
 
-const SECTIONS = ['Field Footage', 'Case Files', 'Personnel', 'Incident Documents'] as const;
+const SECTIONS = ['Case Files', 'Field Footage', 'Personnel', 'Incident Documents'] as const;
 type Section = typeof SECTIONS[number];
+
 const levels = STORY_CASE_IDS.map(id => LEVELS.find(level => level.id === id)!);
 const numberOf = (id: StoryCaseId) => String(STORY_CASE_IDS.indexOf(id) + 1).padStart(3, '0');
+const levelName = (id: StoryCaseId) => levels[STORY_CASE_IDS.indexOf(id)].name;
 const documentIds = (id: StoryCaseId) => Object.keys(DOCUMENTS).filter(key => key.startsWith('doc-' + numberOf(id)));
+const shortCaseLabel = (name: string) => name.replace(/^Sunny\s+/, '');
+const shortPersonLabel = (id: string, name: string) => {
+  switch (id) {
+    case 'guardian': return 'You';
+    case 'sun': return 'Sun';
+    case 'auditor': return 'Auditor';
+    case 'reception': return 'Intake';
+    case 'marmot': return 'Marmot';
+    default: return name;
+  }
+};
 
 export function openArchives(
   career: CareerStore,
@@ -29,16 +42,20 @@ export function openArchives(
   const cleared = (id: StoryCaseId) => snapshotState.campaignClears.includes(id);
   const entered = (id: StoryCaseId) => caseEntered(snapshotState, id);
   const available = (id: StoryCaseId, key: string) => documentAvailable(snapshotState, id, key);
+  const allAvailableDocs = () => STORY_CASE_IDS.flatMap(id => documentIds(id).filter(key => available(id, key)));
   const films = STORY_CASE_IDS.flatMap(id => {
     const planned = STORY_FILMS_BY_CASE[id];
     return planned.map(key => ({
-      id, key, def: registry.get(key),
+      id,
+      key,
+      def: registry.get(key),
       unlocked: filmAvailable(snapshotState, id, key, registry.has(key)),
       isClosing: filmRequiresClear(id, key),
     }));
   });
   const playable = films.filter(film => film.def && film.unlocked).map(film => film.key);
   const personnelAvailable = (person: typeof PERSONNEL[number]) => !person.after || cleared(person.after);
+
   let section: Section = 'Case Files';
   let selectedCase: StoryCaseId = [...STORY_CASE_IDS].reverse().find(entered) ?? 'tutorial';
   let personId = 'gary';
@@ -51,41 +68,49 @@ export function openArchives(
   file.className = 'first-case';
   file.setAttribute('aria-labelledby', 'archive-title');
   file.innerHTML = `
-    <header class="archive-mast"><div class="archive-seal" aria-hidden="true">✦</div>
-      <div><small>HEAVEN HR <span>·</span> INTERNAL RECORDS</small><h2 id="archive-title">Case Archives</h2></div>
-      <button class="archive-close" type="button">Return to desk <b aria-hidden="true">×</b></button></header>
-    <nav class="archive-tabs" aria-label="Archive sections"></nav>
-    <div class="archive-drawer"><nav class="archive-index" aria-label="File index"></nav>
-      <div class="archive-scroll" tabindex="0" role="region" aria-label="Archive contents"><article class="archive-paper"></article></div></div>`;
+    <header class="archive-mast">
+      <div class="archive-mast-row">
+        <span class="archive-stamp-mark" aria-hidden="true">✦ Heaven HR</span>
+        <h2 id="archive-title" class="archive-mast-title">Case Archives</h2>
+        <span class="archive-mast-sub">Internal Records · Box 04</span>
+        <button class="archive-close" type="button" aria-label="Return to desk">Close ×</button>
+      </div>
+      <nav class="archive-tabs" aria-label="Archive sections"></nav>
+    </header>
+    <div class="archive-body" role="region" aria-label="Archive contents"></div>`;
   document.body.append(file);
+
   const select = <T extends HTMLElement = HTMLElement>(q: string) => file.querySelector<T>(q)!;
   const tabs = select('.archive-tabs');
-  const index = select('.archive-index');
-  const scroll = select('.archive-scroll');
-  const paper = select('.archive-paper');
+  const body = select('.archive-body');
   const close = select<HTMLButtonElement>('.archive-close');
-  const heading = (kicker: string, title: string, description = '') =>
-    `<div class="archive-heading"><small>${kicker}</small><h3>${title}</h3>${description ? `<p>${description}</p>` : ''}</div>`;
-  const button = (key: string, label: string, extra = '') =>
+
+  const btn = (key: string, label: string, extra = '') =>
     `<button type="button" data-key="${key}" ${extra}>${label}</button>`;
   const focus = (key: string) => file.querySelector<HTMLElement>(`[data-key="${key}"]`)?.focus({ preventScroll: true });
   const caseInfo = () => levels[STORY_CASE_IDS.indexOf(selectedCase)];
-  const counts = (cases: readonly StoryCaseId[]) => cases.flatMap(id => documentIds(id)
-    .filter(key => available(id, key))).length;
-  const unread = (keys: readonly string[]) => keys.filter(key => !career.story.readDocuments.includes(key)).length;
+  const countAvailable = (cases: readonly StoryCaseId[]) =>
+    cases.flatMap(id => documentIds(id).filter(key => available(id, key))).length;
+  const unreadCount = (keys: readonly string[]) =>
+    keys.filter(key => !career.story.readDocuments.includes(key)).length;
   const forgetPhoto = () => {
     if (photoUrl) URL.revokeObjectURL(photoUrl);
     photoUrl = undefined;
   };
-  const documentRows = (id: StoryCaseId) => documentIds(id).map(key => {
-    const discovery = Object.values(DISCOVERIES).find(entry => entry.documentId === key);
-    if (available(id, key)) {
-      return `<li>${button(key, `<span><strong>${DOCUMENTS[key].title}</strong><small>${discovery?.acknowledgement ?? 'Case paperwork'}</small></span>${unread([key]) ? '<em>Unread</em>' : '<span aria-hidden="true">›</span>'}`)}</li>`;
-    }
-    const note = !discovery ? 'Complete the casual assignment to release this file.'
-      : discovery.hint ? (entered(id) ? discovery.hint : 'Available on a casual climb.') : 'Field evidence awaiting deployment.';
-    return `<li class="archive-locked"><span><strong>${discovery ? 'Undiscovered field document' : 'Sealed case document'}</strong><small>${note}</small></span><span aria-hidden="true">◇</span></li>`;
-  }).join('');
+
+  function caseStripHtml() {
+    return `<nav class="archive-case-strip" aria-label="Case index">${levels.map((level, i) => {
+      const id = STORY_CASE_IDS[i];
+      const mark = cleared(id) ? '✓' : entered(id) ? '•' : '◇';
+      const label = cleared(id) ? 'Case closed' : entered(id) ? 'Active' : 'Sealed';
+      const stateCls = cleared(id) ? ' is-closed' : entered(id) ? ' is-active' : '';
+      return btn(
+        id,
+        `<span class="archive-case-num">${numberOf(id)}</span><span class="archive-case-lbl">${shortCaseLabel(level.name)}</span><span class="archive-case-mark" aria-label="${label}">${mark}</span>`,
+        `class="archive-case-pill${stateCls}" aria-pressed="${id === selectedCase}"`,
+      );
+    }).join('')}</nav>`;
+  }
 
   function dossier() {
     const id = selectedCase;
@@ -93,24 +118,90 @@ export function openArchives(
     const [history, assessment] = CASE_NOTES[id];
     const best = records[id];
     const race = sprint[id];
-    const landmarkRows = Object.entries(DISCOVERIES).filter(([, entry]) => entry.caseId === id).map(([key, entry]) => {
-      if (snapshotState.story.discoveries.includes(key)) return `<li>✓ ${entry.landmark}</li>`;
-      return `<li>◇ ${entry.hint ? (entered(id) ? entry.hint : 'Unsurveyed landmark') : 'Survey awaiting deployment'}</li>`;
+    const isCleared = cleared(id);
+    const isEntered = entered(id);
+    const briefingVisible = id === 'tutorial' || isEntered;
+    const entries = Object.entries(DISCOVERIES).filter(([, entry]) => entry.caseId === id);
+    const foundCount = entries.filter(([key]) => snapshotState.story.discoveries.includes(key)).length;
+
+    const landmarkRows = entries.map(([key, entry]) => {
+      const found = snapshotState.story.discoveries.includes(key);
+      const label = found ? entry.landmark : (entry.hint && isEntered ? entry.hint : 'Unsurveyed field landmark');
+      return `<li class="archive-lm-row"><span class="archive-lm-dot${found ? '' : ' is-off'}" aria-hidden="true">${found ? '✓' : '◇'}</span><span>${label}</span></li>`;
     }).join('');
-    const briefingVisible = id === 'tutorial' || entered(id);
-    paper.innerHTML = heading(`CASE ${numberOf(id)}  /  ${cleared(id) ? 'CLOSED' : entered(id) ? 'ACTIVE ASSIGNMENT' : 'AWAITING ASSIGNMENT'}`, level.name) + `
-      <div class="archive-case-hero"><figure class="archive-polaroid">${briefingVisible ? renderLevelPoster(level) : '<div class="archive-sealed-cover" aria-hidden="true">✦</div>'}<figcaption>${cleared(id) ? 'Illustrated route survey' : briefingVisible ? 'Assignment survey' : 'Sealed assignment'}</figcaption></figure>
-        <div><h4>Assignment brief</h4><p>${briefingVisible ? level.caseFile?.brief ?? level.subtitle : 'Briefing held until assignment entry.'}</p>
-        ${briefingVisible ? `<h4>Hazard forecast</h4><ul class="archive-hazards">${(level.caseFile?.hazards ?? []).map(h => `<li>${h}</li>`).join('')}</ul>` : ''}
-        ${cleared(id) ? `<aside class="archive-sticky"><small>GARY’S ASSESSMENT</small><br>${assessment}</aside>` : ''}</div></div>
-      <h4>Route history</h4><p>${entered(id) ? history : 'The route history is issued when this assignment begins.'}</p>
-      ${best || race ? `<h4>Recorded bests</h4><div class="archive-records">
-        ${best ? `<span>Casual${isCurrentCourseRevision(best, courseRevision(id)) ? '' : ' · archived route'} <strong>${formatClimbTime(best.fastestMs)}</strong></span><span>Fewest deaths <strong>${best.fewestDeaths}</strong></span>` : ''}
-        ${race ? `<span>Sprint${isCurrentCourseRevision(race, courseRevision(id)) ? '' : ' · archived route'} <strong>${formatSprintTime(race.fastestMs)}</strong></span>` : ''}</div>` : ''}
-      <h4>Landmark survey</h4><ul class="archive-landmarks">${landmarkRows}</ul>
-      <h4>Attached papers <small>${counts([id])}/4</small></h4><ul class="archive-doc-list">${documentRows(id)}</ul>`;
-    if (!cleared(id)) return;
-    const figure = paper.querySelector('figure')!;
+
+    const docCards = documentIds(id).map(key => {
+      const discovery = Object.values(DISCOVERIES).find(entry => entry.documentId === key);
+      if (available(id, key)) {
+        const doc = DOCUMENTS[key];
+        const isUnread = unreadCount([key]) > 0;
+        return btn(
+          key,
+          `<div class="archive-doc-mini-copy"><strong>${doc.title}</strong><small>${doc.style.toUpperCase()} · ${doc.mark}</small></div>${isUnread ? '<span class="archive-badge-new">New</span>' : '<span class="archive-doc-arrow" aria-hidden="true">›</span>'}`,
+          `class="archive-doc-mini" data-style="${doc.style}"`,
+        );
+      }
+      const note = !discovery ? 'Clear case to release'
+        : discovery.hint ? (isEntered ? discovery.hint : 'Find on casual climb') : 'Not yet surveyed';
+      return `<div class="archive-doc-mini is-locked" title="${note}"><div class="archive-doc-mini-copy"><strong>${discovery ? 'Undiscovered document' : 'Sealed case document'}</strong><small>${note}</small></div><span aria-hidden="true">◇</span></div>`;
+    }).join('');
+
+    const bestsHtml = best || race
+      ? `<div class="archive-bests">
+          ${best ? `<div class="archive-best-cell"><small>${isCurrentCourseRevision(best, courseRevision(id)) ? 'Best Time' : 'Archived'}</small><strong>${formatClimbTime(best.fastestMs)}</strong></div>
+            <div class="archive-best-cell"><small>Deaths</small><strong>${best.fewestDeaths}</strong></div>` : ''}
+          ${race ? `<div class="archive-best-cell"><small>${isCurrentCourseRevision(race, courseRevision(id)) ? 'Sprint' : 'Sprint Arc.'}</small><strong>${formatSprintTime(race.fastestMs)}</strong></div>` : ''}
+        </div>`
+      : `<div class="archive-best-cell archive-status-cell"><small>Assignment Status</small><strong>${isEntered ? 'In progress' : 'Awaiting entry'}</strong></div>`;
+
+    const briefText = isEntered
+      ? history
+      : briefingVisible
+        ? (level.caseFile?.brief ?? level.subtitle)
+        : 'Briefing and route history remain sealed until this casual assignment is entered.';
+
+    body.innerHTML = `${caseStripHtml()}
+      <div class="archive-cf-spread">
+        <aside class="archive-cf-left">
+          <figure class="archive-polaroid">
+            ${briefingVisible ? renderLevelPoster(level) : '<div class="archive-sealed-cover" aria-hidden="true">✦</div>'}
+            <figcaption><span>${isCleared ? 'Route survey' : briefingVisible ? 'Active survey' : 'Sealed'}</span><span>CASE ${numberOf(id)}</span></figcaption>
+          </figure>
+          ${bestsHtml}
+          <div class="archive-landmarks-wrap">
+            <div class="archive-section-lbl">Landmark survey (${foundCount}/${entries.length})</div>
+            <ul class="archive-landmarks">${landmarkRows}</ul>
+          </div>
+        </aside>
+        <section class="archive-cf-right">
+          <div class="archive-cf-head">
+            <div>
+              <div class="archive-kicker">CASE #${numberOf(id)} · ${isCleared ? 'CLOSED FILE' : isEntered ? 'ACTIVE ASSIGNMENT' : 'AWAITING ASSIGNMENT'}</div>
+              <h3 class="archive-title-lg">${level.name}</h3>
+            </div>
+            <div class="archive-case-stamp${isCleared ? '' : ' is-active'}">${isCleared ? 'CASE CLOSED' : isEntered ? 'ACTIVE' : 'SEALED'}</div>
+          </div>
+          <div class="archive-cf-copy-grid">
+            <div>
+              <div class="archive-section-lbl">${isEntered ? 'Route history & brief' : 'Assignment brief'}</div>
+              <p class="archive-copy">${briefText}</p>
+            </div>
+            ${isCleared
+              ? `<aside class="archive-sticky"><small>GARY’S ASSESSMENT</small><span>“${assessment}”</span></aside>`
+              : `<aside class="archive-sticky is-pending"><small>GARY’S ASSESSMENT</small><span>Pending summit…</span></aside>`}
+          </div>
+          ${briefingVisible && (level.caseFile?.hazards?.length ?? 0) > 0
+            ? `<div><div class="archive-section-lbl">Hazard forecast</div><ul class="archive-hazards">${level.caseFile!.hazards.map(h => `<li>${h}</li>`).join('')}</ul></div>`
+            : ''}
+          <div class="archive-docs-block">
+            <div class="archive-section-lbl">Attached papers (${countAvailable([id])}/4)</div>
+            <div class="archive-doc-grid">${docCards}</div>
+          </div>
+        </section>
+      </div>`;
+
+    if (!isCleared) return;
+    const figure = body.querySelector('figure')!;
     void getSummitPhoto(id).then(blob => {
       if (!blob || !file.isConnected || !figure.isConnected) return;
       const url = URL.createObjectURL(blob);
@@ -120,8 +211,9 @@ export function openArchives(
         if (!figure.isConnected) { URL.revokeObjectURL(url); return; }
         forgetPhoto();
         photoUrl = url;
-        figure.replaceChildren(img, figure.querySelector('figcaption')!);
-        figure.querySelector('figcaption')!.textContent = 'First-clear photograph';
+        const cap = figure.querySelector('figcaption')!;
+        cap.innerHTML = `<span>First-clear photo</span><span>CASE ${numberOf(id)}</span>`;
+        figure.replaceChildren(img, cap);
       };
       img.onerror = () => URL.revokeObjectURL(url);
       img.src = url;
@@ -129,83 +221,224 @@ export function openArchives(
   }
 
   function footage() {
-    paper.classList.add('archive-footage');
-    paper.innerHTML = heading('PROJECTION ROOM', 'Field Footage', `${playable.length} of ${films.filter(f => f.def).length} reels available`) +
-      (playable.length ? button('playlist', '▶&nbsp; Play all available', 'class="archive-play-all"') : '<p>Enter your first casual assignment to release its opening footage.</p>') +
-      STORY_CASE_IDS.map((id, i) => {
-        const caseFilms = films.filter(f => f.id === id);
-        const label = `<h4><span>${numberOf(id)}</span> ${levels[i].name}</h4>`;
-        if (!caseFilms.some(f => f.def)) {
-          return `<section class="archive-reels archive-pending">${label}<small>Footage awaiting production</small></section>`;
-        }
-        return `<section class="archive-reels">${label}<div>${caseFilms.map(f => {
-          if (!f.def || !f.unlocked) return `<div class="archive-reel archive-locked"><div class="archive-blank" aria-hidden="true">◇</div><strong>${f.def ? 'Sealed reel' : 'Reel pending'}</strong><small>${!f.def ? 'Footage awaiting production' : f.isClosing ? 'Release on case clear' : 'Release on assignment entry'}</small></div>`;
-          const title = f.key === '006C' ? 'One Last Miracle' : f.def.title;
-          return `<div class="archive-reel">${reelIllustration(f.key)}<strong>${title}</strong><small>${f.key} · ~${Math.round(f.def.duration)} sec</small>${button(f.key, '▶ Replay', `aria-label="Replay ${title}"`)}</div>`;
-        }).join('')}</div></section>`;
-      }).join('');
+    const implementedTotal = films.filter(f => f.def).length;
+    const reelCards = films.map(f => {
+      const mName = levelName(f.id);
+      if (!f.def || !f.unlocked) {
+        return `<div class="archive-reel is-locked">
+          <div class="archive-reel-frame">
+            <span class="archive-reel-locked" aria-hidden="true">◇</span>
+            <span class="archive-reel-code">${f.key}</span>
+          </div>
+          <div class="archive-reel-meta">
+            <strong>Sealed reel</strong>
+            <small>${f.isClosing ? 'Release on clear' : 'Release on entry'}</small>
+          </div>
+        </div>`;
+      }
+      const title = f.key === '006C' ? 'One Last Miracle' : f.def.title;
+      return btn(
+        f.key,
+        `<div class="archive-reel-frame">
+          ${reelIllustration(f.key)}
+          <span class="archive-reel-code">${f.key}</span>
+          <span class="archive-reel-dur">~${Math.round(f.def.duration)}s</span>
+          <span class="archive-reel-pip" aria-hidden="true"><span>▶</span></span>
+        </div>
+        <div class="archive-reel-meta">
+          <strong>${title}</strong>
+          <small>${mName}</small>
+        </div>`,
+        `class="archive-reel" aria-label="Replay ${title}"`,
+      );
+    }).join('');
+
+    body.innerHTML = `<div class="archive-ff-wrap">
+      <div class="archive-ff-toolbar">
+        <div>
+          <h3>Field Footage</h3>
+          <span class="archive-ff-meta">Projection Room · ${playable.length} of ${implementedTotal} reels available</span>
+        </div>
+        ${playable.length ? btn('playlist', `<span class="archive-ticket-stub" aria-hidden="true">▶</span><span class="archive-ticket-label">Play all · ${playable.length} reels</span>`, 'class="archive-play-all" aria-label="Play all available reels"') : ''}
+      </div>
+      <div class="archive-ff-grid">
+        ${reelCards}
+        <div class="archive-reel-summary">
+          <strong>${playable.length}/${implementedTotal}</strong>
+          <small>Reels<br/>Available</small>
+        </div>
+      </div>
+    </div>`;
   }
 
   function personnel() {
     const person = PERSONNEL.find(entry => entry.id === personId)!;
-    if (!personnelAvailable(person)) {
-      paper.innerHTML = heading('CLEARANCE REQUIRED', 'Sealed personnel record', 'Additional personnel records open as you close campaign cases.') +
-        '<p class="archive-redacted" aria-hidden="true">████████ █████<br>████ █████████████<br>████████████</p>';
-      return;
-    }
+    const isOpen = personnelAvailable(person);
     const s = snapshotState;
     const guardian = person.id === 'guardian';
-    paper.innerHTML = heading(person.dept, person.name) + `
-      <div class="archive-person"><figure class="archive-polaroid">${archivePortrait(person.id)}<figcaption>${guardian ? 'Identity protected' : 'Identification copy'}</figcaption></figure>
-      <div><h4>Assignment</h4><p>${person.role}</p><h4>Known contacts</h4><p>${person.relationship}</p></div></div>
-      <aside class="archive-observation"><small>ADMINISTRATIVE OBSERVATION</small><p>${person.observation}</p></aside>
-      ${person.notes.filter(([id]) => cleared(id)).map(([, note]) => `<p class="archive-addendum">${note}</p>`).join('')}
-      ${guardian ? `<dl class="archive-stats"><div><dt>Current rank</dt><dd>${career.getRank().title}</dd></div>
-          <div><dt>Employment</dt><dd>${cleared('mt-audacity') ? 'Permanent' : 'Active'}</dd></div>
-          <div><dt>Mountains reached</dt><dd>${STORY_CASE_IDS.filter(id => s.mountainsCleared.includes(id)).length}</dd></div>
-          <div><dt>Cases closed</dt><dd>${s.campaignClears.length} / ${STORY_CASE_IDS.length}</dd></div>
-          <div><dt>Citations earned</dt><dd>${s.unlockedCitations.length}</dd></div>
-          <div><dt>Gold Stars on hand</dt><dd>${s.goldStars}</dd></div>
-          <div><dt>Lifetime Stars</dt><dd>${s.lifetimeStarsEarned}</dd></div>
-          <div><dt>Recorded deaths</dt><dd>${s.totalDeaths}</dd></div>
-          <div><dt>Clutch saves</dt><dd>${s.totalClutchSaves}</dd></div>
-          <div><dt>Shrines built</dt><dd>${s.totalShrines}</dd></div></dl>` : ''}
-      ${person.id === 'reception' ? `<p><strong>${s.totalDeaths} recorded deaths.</strong> “${s.totalDeaths >= 100 ? 'I’ve kept your chair.' : s.totalDeaths > 1 ? 'Afternoon, Gary.' : 'Please take a number.'}”</p>` : ''}`;
+
+    const strip = `<nav class="archive-person-strip" aria-label="Personnel index">${PERSONNEL.map((entry, i) => {
+      const ok = personnelAvailable(entry);
+      return btn(
+        entry.id,
+        `<span class="archive-person-avatar">${ok ? archivePortrait(entry.id) : '<span aria-hidden="true">◇</span>'}</span><span>${ok ? shortPersonLabel(entry.id, entry.name) : `Sealed ${i + 1}`}</span>`,
+        `class="archive-person-chip" aria-pressed="${entry.id === personId}"`,
+      );
+    }).join('')}</nav>`;
+
+    const badgeId = String(PERSONNEL.findIndex(entry => entry.id === person.id) + 101);
+    const badgeHtml = `<aside class="archive-per-left">
+      <div class="archive-id-badge">
+        <div class="archive-id-slot" aria-hidden="true"></div>
+        <div class="archive-id-top"><span>HEAVEN HR</span><span>${isOpen ? `ID #${badgeId}` : 'SEALED'}</span></div>
+        <div class="archive-id-art">${isOpen ? archivePortrait(person.id) : '<span aria-hidden="true">?</span>'}</div>
+        <div class="archive-id-name">${isOpen ? person.name : 'Redacted'}</div>
+        <div class="archive-id-sub">${isOpen ? (guardian ? 'Identity protected' : person.dept) : 'Clearance required'}</div>
+      </div>
+    </aside>`;
+
+    let infoHtml: string;
+    if (!isOpen) {
+      infoHtml = `<div class="archive-kicker">CLEARANCE REQUIRED</div>
+        <h3 class="archive-title-lg">Sealed personnel record</h3>
+        <p class="archive-copy">Additional personnel records open as you close campaign cases.</p>
+        <p class="archive-redacted" aria-hidden="true">████████ █████<br/>████ █████████████<br/>████████████</p>`;
+    } else {
+      const notes = person.notes.filter(([id]) => cleared(id));
+      const receptionNote = person.id === 'reception'
+        ? `<div class="archive-note-card"><b>Intake Desk · ${s.totalDeaths} Deaths</b>“${s.totalDeaths >= 100 ? 'I’ve kept your chair.' : s.totalDeaths >= 1 ? 'Afternoon, Gary.' : 'Please take a number.'}”</div>`
+        : '';
+      const guardianStats = guardian
+        ? `<div class="archive-punch-wrap">
+            <div class="archive-section-lbl">${cleared('mt-audacity') ? 'Permanent employee · Career punch card' : 'Career punch card'}</div>
+            <dl class="archive-punch-grid">
+              <div><dt>Rank</dt><dd>${career.getRank().title}</dd></div>
+              <div><dt>Status</dt><dd>${cleared('mt-audacity') ? 'Permanent' : 'Active'}</dd></div>
+              <div><dt>Cases</dt><dd>${s.campaignClears.length} / ${STORY_CASE_IDS.length}</dd></div>
+              <div><dt>Citations</dt><dd>${s.unlockedCitations.length}</dd></div>
+              <div><dt>Gold Stars</dt><dd>${s.goldStars}</dd></div>
+              <div><dt>Deaths</dt><dd>${s.totalDeaths}</dd></div>
+              <div><dt>Clutch Saves</dt><dd>${s.totalClutchSaves}</dd></div>
+              <div><dt>Shrines</dt><dd>${s.totalShrines}</dd></div>
+            </dl>
+          </div>`
+        : '';
+      const addendaHtml = notes.length || receptionNote
+        ? `<div class="archive-notes-grid">${notes.map(([cid, note]) => `<div class="archive-note-card"><b>Case ${numberOf(cid)} Addendum</b>${note}</div>`).join('')}${receptionNote}</div>`
+        : '';
+      infoHtml = `<div>
+          <div class="archive-kicker">${person.dept}</div>
+          <h3 class="archive-title-lg">${person.name}</h3>
+        </div>
+        <aside class="archive-observation"><small>ADMINISTRATIVE OBSERVATION</small><p>${person.observation}</p></aside>
+        <div class="archive-per-two">
+          <div><div class="archive-section-lbl">Assignment</div><p class="archive-copy">${person.role}</p></div>
+          <div><div class="archive-section-lbl">Known contacts</div><p class="archive-copy">${person.relationship}</p></div>
+        </div>
+        ${guardianStats}
+        ${addendaHtml}`;
+    }
+
+    body.innerHTML = `<div class="archive-per-wrap">${strip}<div class="archive-per-spread">${badgeHtml}<section class="archive-per-right">${infoHtml}</section></div></div>`;
+  }
+
+  function documentsOverview() {
+    const openKeys = allAvailableDocs();
+    const total = Object.keys(DOCUMENTS).length;
+    const pct = Math.round((openKeys.length / total) * 100);
+    const folders = STORY_CASE_IDS.map((id, i) => {
+      const list = documentIds(id);
+      const found = list.filter(key => available(id, key)).length;
+      const rows = list.map(key => {
+        const discovery = Object.values(DISCOVERIES).find(entry => entry.documentId === key);
+        if (available(id, key)) {
+          const doc = DOCUMENTS[key];
+          const isUnread = unreadCount([key]) > 0;
+          return btn(
+            key,
+            `<strong>${doc.title}</strong>${isUnread ? '<span class="archive-badge-new">New</span>' : `<span class="archive-slot-kind">${doc.style}</span>`}`,
+            `class="archive-slot-btn" data-style="${doc.style}"`,
+          );
+        }
+        const tip = !discovery ? 'Complete the casual assignment to release this file.'
+          : discovery.hint ? (entered(id) ? discovery.hint : 'Available on a casual climb.') : 'Field evidence not yet surveyed.';
+        return `<div class="archive-slot-btn is-locked" title="${tip}"><strong>${discovery ? 'Undiscovered' : 'Sealed case file'}</strong><span class="archive-slot-kind" aria-hidden="true">◇</span></div>`;
+      }).join('');
+
+      return `<section class="archive-folder-box">
+        <div class="archive-folder-head"><strong>${numberOf(id)} · ${levels[i].name}</strong><span>${found}/4</span></div>
+        <div class="archive-folder-slots">${rows}</div>
+      </section>`;
+    }).join('');
+
+    body.innerHTML = `<div class="archive-docs-wrap">
+      <div class="archive-docs-head">
+        <h3>Incident Documents</h3>
+        <div class="archive-docs-progress">
+          <span>${openKeys.length} / ${total} Filed</span>
+          <div class="archive-docs-meter" aria-hidden="true"><i style="width:${pct}%"></i></div>
+        </div>
+      </div>
+      <div class="archive-docs-grid6">${folders}</div>
+    </div>`;
+  }
+
+  function renderDocumentViewer(key: string) {
+    const doc = DOCUMENTS[key];
+    const openKeys = allAvailableDocs();
+    const idx = openKeys.indexOf(key);
+    const hasCycle = openKeys.length > 1 && idx >= 0;
+    const prevKey = hasCycle ? openKeys[(idx - 1 + openKeys.length) % openKeys.length] : '';
+    const nextKey = hasCycle ? openKeys[(idx + 1) % openKeys.length] : '';
+    const illustrated = key.startsWith('doc-001');
+
+    body.innerHTML = `<div class="archive-doc-viewer">
+      <div class="archive-doc-nav">
+        ${btn('back-document', '‹ Index', 'class="archive-pill-btn"')}
+        ${hasCycle ? `<div class="archive-doc-pager">
+          <span class="archive-doc-pos">${idx + 1} / ${openKeys.length}</span>
+          ${btn(prevKey, '‹ Prev', 'class="archive-pill-btn" data-cycle="1"')}
+          ${btn(nextKey, 'Next ›', 'class="archive-pill-btn" data-cycle="1"')}
+        </div>` : ''}
+      </div>
+      <div class="archive-doc-scroll">
+        <article class="archive-doc-sheet archive-${doc.style}">
+          <div class="archive-doc-kicker">${doc.form}</div>
+          <h3>${doc.title}</h3>
+          <div class="archive-doc-body">
+            ${illustrated ? '<canvas width="280" height="280" aria-hidden="true"></canvas>' : ''}
+            ${doc.lines.map(line => `<p>${line}</p>`).join('')}
+          </div>
+          <div class="archive-doc-stamp">${doc.mark}</div>
+        </article>
+      </div>
+    </div>`;
+
+    const canvas = body.querySelector('canvas');
+    const ctx = canvas?.getContext('2d');
+    if (ctx) {
+      ctx.scale(2.8, 2.8);
+      (key.endsWith('d1') ? drawing : key.endsWith('d2') ? leaflet : snapshot)(ctx);
+    }
   }
 
   function render() {
     forgetPhoto();
     file.dataset.section = String(SECTIONS.indexOf(section));
-    const allUnread = unread(STORY_CASE_IDS.flatMap(id => documentIds(id).filter(key => available(id, key))));
-    tabs.innerHTML = SECTIONS.map(s => button(s, s + (s === 'Incident Documents' && allUnread ? ` <span class="archive-count" aria-label="${allUnread} unread">${allUnread}</span>` : ''), `aria-pressed="${s === section}"`)).join('');
-    index.hidden = section === 'Field Footage';
-    index.innerHTML = section === 'Personnel' ? PERSONNEL.map((person, i) => button(person.id,
-      personnelAvailable(person) ? person.name : `◇ Sealed file ${i + 1}`, `aria-pressed="${person.id === personId}"`)).join('')
-      : section === 'Field Footage' ? '' : levels.map((level, i) => {
-        const id = STORY_CASE_IDS[i];
-        return button(id, `<small>${numberOf(id)}</small><span>${level.name}</span>${section === 'Incident Documents' ? `<em>${counts([id])}/4</em>` : cleared(id) ? '<em aria-label="Case closed">✓</em>' : ''}`,
-          `aria-pressed="${id === selectedCase}"`);
-      }).join('');
-    paper.className = 'archive-paper';
-    if (documentView) {
-      const { key } = documentView;
-      const doc = DOCUMENTS[key];
-      paper.classList.add('archive-document', 'archive-' + doc.style);
-      const illustrated = key.startsWith('doc-001');
-      paper.innerHTML = button('back-document', '‹ Back to file index', 'class="archive-back"') +
-        heading(doc.form, doc.title) + `<div class="archive-doc-body">${illustrated ? '<canvas width="280" height="280" aria-hidden="true"></canvas>' : ''}
-        ${doc.lines.map(line => `<p>${line}</p>`).join('')}</div><div class="archive-stamp">${doc.mark}</div>`;
-      const canvas = paper.querySelector('canvas');
-      const ctx = canvas?.getContext('2d');
-      if (ctx) {
-        ctx.scale(2.8, 2.8);
-        (key.endsWith('d1') ? drawing : key.endsWith('d2') ? leaflet : snapshot)(ctx);
-      }
-    } else if (section === 'Case Files') dossier();
+    const allUnread = unreadCount(allAvailableDocs());
+    tabs.innerHTML = SECTIONS.map(s =>
+      btn(
+        s,
+        s + (s === 'Incident Documents' && allUnread ? ` <span class="archive-badge-new" aria-label="${allUnread} unread">${allUnread}</span>` : ''),
+        `aria-pressed="${s === section}"`,
+      ),
+    ).join('');
+
+    if (documentView) renderDocumentViewer(documentView.key);
+    else if (section === 'Case Files') dossier();
     else if (section === 'Field Footage') footage();
     else if (section === 'Personnel') personnel();
-    else paper.innerHTML = heading(`COLLECTION · ${counts(STORY_CASE_IDS)} / ${Object.keys(DOCUMENTS).length} FILED`, caseInfo().name) +
-      `<ul class="archive-doc-list">${documentRows(selectedCase)}</ul>`;
+    else documentsOverview();
   }
 
   function backToIndex() {
@@ -213,7 +446,7 @@ export function openArchives(
     const previous = documentView;
     documentView = undefined;
     render();
-    scroll.scrollTop = previous.scroll;
+    body.scrollTop = previous.scroll;
     focus(previous.returnFocus);
   }
 
@@ -232,30 +465,37 @@ export function openArchives(
   file.onkeydown = event => event.stopPropagation();
   file.onclick = event => {
     const target = (event.target as Element).closest<HTMLButtonElement>('button[data-key]');
-    if (!target) return;
+    if (!target || target.disabled) return;
     const key = target.dataset.key!;
     paperCue();
     if (key === 'back-document') { backToIndex(); return; }
     if (key === 'playlist' || playable.includes(key)) {
-      const position = scroll.scrollTop;
+      const position = body.scrollTop;
       replaying = true;
       file.close();
       replay(key === 'playlist' ? playable : [key], failed => {
         if (!file.isConnected) return;
         replaying = false;
         file.showModal();
-        if (failed) select('.archive-heading').insertAdjacentHTML('beforeend', '<p role="status">The projector jammed. Try replaying the reel again.</p>');
-        scroll.scrollTop = position;
+        if (failed) {
+          body.querySelector('.archive-ff-toolbar')?.insertAdjacentHTML(
+            'afterend',
+            '<p class="archive-error" role="status">The projector jammed. Try replaying the reel again.</p>',
+          );
+        }
+        body.scrollTop = position;
         focus(key);
       });
       return;
     }
     if (DOCUMENTS[key]) {
-      documentView = { key, returnFocus: key, scroll: scroll.scrollTop };
+      const returnFocus = documentView ? documentView.returnFocus : key;
+      const prevScroll = documentView ? documentView.scroll : body.scrollTop;
+      documentView = { key, returnFocus, scroll: prevScroll };
       career.markDocumentRead(key);
       render();
-      scroll.scrollTop = 0;
-      focus('back-document');
+      body.scrollTop = 0;
+      focus(target.dataset.cycle ? key : 'back-document');
       return;
     }
     documentView = undefined;
@@ -263,9 +503,10 @@ export function openArchives(
     else if (section === 'Personnel') personId = key;
     else selectedCase = key as StoryCaseId;
     render();
-    scroll.scrollTop = 0;
+    body.scrollTop = 0;
     focus(key);
   };
+
   render();
   file.showModal();
   focus(section);

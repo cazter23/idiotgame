@@ -126,7 +126,8 @@ export class RunSummary {
       nav.appendChild(button);
     };
     add('summit', 'Results');
-    if (this.promotionBanner || this.stipendStrip || this.unlockStrip || this.affordableStrip) add('pay', 'Rewards');
+    const label = this.latestUnlocks.length ? `Rewards (${this.latestUnlocks.length})` : 'Rewards';
+    if (this.promotionBanner || this.stipendStrip || this.unlockStrip || this.affordableStrip) add('pay', label);
     add('log', 'Report');
     // Tabs live on the edge of the right-hand form, so they re-attach each time the form is rebuilt.
     const form = this.root.querySelector?.('.folder-form');
@@ -321,40 +322,54 @@ export class RunSummary {
     const badges = reviewed.badges;
     const pantheon = [...new Set(sim.shrines.map((s) => s.to))];
     const topCause = Math.max(1, ...causes.map((c) => c.count));
+    const hadPriorBest = Boolean(this.bestsByLevel[levelId]) && !newTime;
+    const progress = this.hooks.getProgress?.();
     const janetLine = selectJanetComment({
       deaths: sim.deaths,
       friendlyFireDeaths: sim.friendlyFireDeaths,
       shrines: sim.shrines.length,
       clutchSaves: sim.clutchSaves ?? 0,
+      levelId,
+      isFirstCampaignClear: this.latestCompletion.isFirstCampaignClear,
+      isRepeatClimb: !this.latestCompletion.isFirstCampaignClear && hadPriorBest,
+      shiftTier: reviewed.shiftTier,
+      elapsedMs,
+      fastClear: Boolean(sim.level.review?.speedSeconds && elapsedMs <= sim.level.review.speedSeconds * 1000),
+      rank: progress?.rank.rank,
     });
     const stamp = isPractice
       ? `<div class="case-stamp is-ghost"><small>Ungraded</small><span class="case-stamp-big">—</span><small>Practice</small></div>`
       : `<div class="case-stamp"><small>Performance</small><span class="case-stamp-big">${grade}</span><b class="verdict">${verdict}</b></div>`;
     this.root.innerHTML = `
       ${folderChrome(sim)}
-      <div class="folder-form">
+      <div class="folder-form" data-code="${escapeHtml(caseNumberForLevel(sim.level.id) ?? 'FIELD REPORT')}">
         <div class="folder-pane" data-pane="summit">
           <div class="report" data-grade="${reviewed.shiftTier}">
-            <span class="form-no">Form 7-B · Summit clearance</span>
-            ${isPractice ? `<div class="folder-tape"><b class="verdict practice">${verdict}</b></div>` : ''}
-            <div class="summit-name">${escapeHtml(sim.level.name ?? getLevel(sim.level.id)?.name ?? 'Summit')}</div>
-            <span class="form-label">Climb time</span>
-            <div class="big-time">${formatClimbTime(elapsedMs)}</div>
-            ${newTime ? '<span class="time-pill is-best">New best!</span>' : ''}
+            <div class="report-head">
+              <div class="report-head-copy">
+                ${isPractice ? `<div class="folder-tape"><b class="verdict practice">${verdict}</b></div>` : ''}
+                <div class="summit-name">${escapeHtml(sim.level.name ?? getLevel(sim.level.id)?.name ?? 'Summit')}</div>
+                <span class="form-label">Climb time</span>
+                <div class="time-row">
+                  <div class="big-time">${formatClimbTime(elapsedMs)}</div>
+                  ${newTime ? '<span class="time-pill is-best">New best</span>' : ''}
+                </div>
+                ${recordEligible ? '' : `<small class="form-aside">${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
+              </div>
+              ${stamp}
+            </div>
             <dl class="run-values case-tally">
               ${value('Deaths', sim.deaths, newDeaths)}
-              ${value('Friendly fire', sim.friendlyFireDeaths)}
-              ${value('Shrines built', sim.shrines.length)}
+              ${value('By you', sim.friendlyFireDeaths)}
+              ${value('Shrines', sim.shrines.length)}
             </dl>
-            ${recordEligible ? '' : `<small class="form-aside">${modes.join(' + ') || 'Practice'} · Personal bests paused</small>`}
-            ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
-            ${stamp}
             <p class="hr-note is-janet" data-janet-review>${escapeHtml(janetLine)} <i>— Janet</i></p>
           </div>
         </div>
         <div class="folder-pane" data-pane="log">
           <span class="form-no">Form 7-C · Incident appendix</span>
           <section class="review-log">
+            ${sim.level.caseFile ? `<div class="run-epilogue"><b>Case closed · ${sim.level.caseFile.code}</b><p>${sim.level.caseFile.epilogue}</p></div>` : ''}
             <div class="badges">
               ${badges.map((badge) => `<span>★ ${badge}</span>`).join('') || 'No badges issued. You may appeal in 400 years.'}
             </div>
@@ -484,17 +499,21 @@ export class RunSummary {
 
     this.root.innerHTML = `
       ${folderChrome(sim)}
-      <div class="folder-form">
+      <div class="folder-form" data-code="${official ? 'SPRINT · OFFICIAL' : 'SPRINT · UNRANKED'}">
         <div class="folder-pane" data-pane="summit">
           <div class="report sprint-report">
-            <span class="form-no">Form 7-B · Sunset Sprint clearance</span>
-            ${official ? '' : `<div class="folder-tape"><b class="verdict practice">${verdictLabel}</b></div>`}
-            <div class="summit-name">${escapeHtml(sim.level.name ?? getLevel(sim.level.id)?.name ?? 'Summit')}</div>
-            <span class="form-label">Final time</span>
-            <div class="big-time sprint-time">${formatSprintTime(elapsedMs)}</div>
-            ${comparison}${pbHtml}
-            <div class="medal-stamp is-${medal ?? 'none'}${official ? '' : ' is-ghost'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span><small>${stampNote}</small></div>
-            ${official ? `<b class="verdict">${verdictLabel}</b>` : ''}
+            <div class="report-head">
+              <div class="report-head-copy">
+                ${official ? '' : `<div class="folder-tape"><b class="verdict practice">${verdictLabel}</b></div>`}
+                <div class="summit-name">${escapeHtml(sim.level.name ?? getLevel(sim.level.id)?.name ?? 'Summit')}</div>
+                <span class="form-label">Final time</span>
+                <div class="time-row">
+                  <div class="big-time sprint-time">${formatSprintTime(elapsedMs)}</div>
+                  ${comparison}${pbHtml}
+                </div>
+              </div>
+              <div class="medal-stamp is-${medal ?? 'none'}${official ? '' : ' is-ghost'}">${medalEmblem}<span class="medal-stamp-label">${medalLabel(medal)}</span><small>${stampNote}</small></div>
+            </div>
             <div class="next-medal${official ? '' : ' is-unranked'}">${tierBar}<span class="next-medal-text">${medalText}</span></div>
             ${hrNote(note)}
           </div>
@@ -543,49 +562,22 @@ export class RunSummary {
       const strip = document.createElement('div');
       strip.className = 'summary-earned-strip';
       strip.setAttribute('aria-label', 'Run rewards summary');
-      const addPill = (text: string, cls: string, onClick: () => void) => {
-        const btn = document.createElement('button');
-        btn.type = 'button';
-        btn.className = `summary-earned-pill ${cls}`;
-        btn.textContent = text;
-        btn.addEventListener('click', onClick);
-        strip.appendChild(btn);
-      };
+      const parts: string[] = [];
       if (this.latestUnlocks.length > 0) {
-        const label = this.latestUnlocks.length === 1 ? '1 Citation earned' : `${this.latestUnlocks.length} Citations earned`;
-        const firstId = this.latestUnlocks[0];
-        addPill(label, 'is-citation', () => {
-          if (this.hooks.onOpenCareer) this.hooks.onOpenCareer({ tab: 'citations', citationId: firstId, citationFilter: 'all' });
-          else this.selectPage?.('pay', true);
-        });
+        parts.push(this.latestUnlocks.length === 1 ? '1 new citation' : `${this.latestUnlocks.length} new citations`);
       }
       if (trophyCount > 0) {
-        const firstTrophy = this.latestUnlocks
-          .map((id) => CITATIONS.find((c) => c.id === id)?.trophyReward)
-          .find(Boolean);
-        const focus: LockerFocusTarget | undefined = firstTrophy?.kind === 'skin'
-          ? { tab: 'gary', skinId: firstTrophy.id, filter: 'owned' }
-          : firstTrophy?.kind === 'chrono'
-            ? { tab: 'powers', powerSubtab: 'chrono', chronoSkinId: firstTrophy.id, filter: 'owned' }
-            : firstTrophy?.kind === 'shrine'
-              ? { tab: 'shrines', shrineId: firstTrophy.id, filter: 'owned' }
-              : undefined;
-        addPill(
-          trophyCount === 1 ? '1 Trophy owned' : `${trophyCount} Trophies owned`,
-          'is-trophy',
-          () => this.hooks.onOpenWardrobe(focus),
-        );
+        parts.push(trophyCount === 1 ? '1 trophy unlocked' : `${trophyCount} trophies unlocked`);
       }
       if (newlyAffordable.length > 0) {
-        addPill(
-          newlyAffordable.length === 1 ? '1 item now affordable' : `${newlyAffordable.length} items now affordable`,
-          'is-affordable',
-          () => this.hooks.onOpenWardrobe(newlyAffordable[0].focus),
-        );
+        parts.push(newlyAffordable.length === 1 ? '1 item now affordable' : `${newlyAffordable.length} items now affordable`);
       }
-      if (this.selectPage) {
-        addPill('Rewards ›', 'is-more', () => this.selectPage?.('pay', true));
-      }
+      const summaryBtn = document.createElement('button');
+      summaryBtn.type = 'button';
+      summaryBtn.className = 'summary-earned-link';
+      summaryBtn.innerHTML = `<span>★ ${escapeHtml(parts.join(' · '))}</span><b>View Rewards ›</b>`;
+      summaryBtn.addEventListener('click', () => this.selectPage?.('pay', true));
+      strip.appendChild(summaryBtn);
       summitPane.appendChild(strip);
       this.earnedStrip = strip;
     }
@@ -662,7 +654,7 @@ export class RunSummary {
         }
 
         card.append(poster, body);
-        (summitPane ?? this.root).appendChild(card);
+        this.rewardsHost().appendChild(card);
         this.assignmentCard = card;
       }
 
@@ -688,11 +680,17 @@ export class RunSummary {
 
       const payLine = document.createElement('div');
       payLine.className = 'summary-promotion-rate';
+      const rankIrony =
+        last.rank.id === 'temporal-auditor'
+          ? ' · Promoted into the department investigating you'
+          : last.rank.id === 'field-director'
+            ? ' · Formal investigation remains open concurrently'
+            : '';
       payLine.textContent =
         `Stipend ${prevRank.payGradeMultiplier.toFixed(2)}× → ${last.rank.payGradeMultiplier.toFixed(2)}×` +
         (this.latestPromotions.length > 1
           ? ` · ${this.latestPromotions.length} ranks promoted`
-          : '');
+          : rankIrony);
 
       banner.append(head, title, payLine);
 
@@ -1128,8 +1126,9 @@ function sprintSplitBreakdown(
 
 /** Folder label and evidence photo stay outside the tab panes so switching tabs never moves them. */
 function folderChrome(sim: Sim): string {
-  const code = sim.level.caseFile?.code ?? caseNumberForLevel(sim.level.id) ?? 'Field report';
-  return `<span class="folder-label">${escapeHtml(code)} · G. (surname unknown)</span>
+  const num = caseNumberForLevel(sim.level.id);
+  const tag = num ? `<span>${escapeHtml(num)}</span>` : '';
+  return `<span class="folder-label"><span>Heaven HR · Form 7-B</span>${tag}</span>
     <div class="snapshot">
       <span class="photo-sticker" aria-hidden="true"></span>
       <canvas width="480" height="320" role="img" aria-label="Gary at the summit"></canvas>

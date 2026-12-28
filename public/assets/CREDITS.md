@@ -96,11 +96,15 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - `music-mirage.mp3`: Sunlit oasis caravan theme (santoor/dulcimer, nylon guitar, frame drum, flute, warm French horn) for Mt. Mirage.
   - `music-audacity.mp3`: Jaunty baroque cloud-bureaucracy march (harpsichord, concert harp, pizzicato, bassoon/oboe, typewriter-click percussion) for Mt. Audacity.
   - `music-summary.mp3`: Cozy bossa-nova / retro lounge theme (vibraphone, nylon guitar, brushed snare, upright bass, flute) for the post-level Performance Review screen.
+  - `cutscene-hr-bossa.mp3`, `cutscene-gary-whimsy.mp3`, `cutscene-auditor-loop.mp3`: Reusable campaign cutscene thematic loops (Heaven HR office, Gary's whimsy, Auditor tension).
+  - `cutscene-003b-someone-there.mp3`, `cutscene-004a-tiki-contrast.mp3`, `cutscene-004b-review.mp3`, `cutscene-005a-mirage-mural.mp3`, `cutscene-005b-the-door.mp3`, `cutscene-006a-intake-lobby.mp3`, `cutscene-006b-front-porch.mp3`: Exact-timed bespoke campaign cutscene scores.
+  - `cutscene-hr-bossa.mp3`, `cutscene-gary-whimsy.mp3`, `cutscene-auditor-loop.mp3`: Reusable seamless cutscene loops for Heaven HR, Gary's trail whimsy, and the Auditor.
+  - `cutscene-003b-someone-there.mp3`, `cutscene-004a-tiki-contrast.mp3`, `cutscene-004b-review.mp3`, `cutscene-005a-mirage-mural.mp3`, `cutscene-005b-the-door.mp3`, `cutscene-006a-intake-lobby.mp3`, `cutscene-006b-front-porch.mp3`: Exact-timed instrumental cutscene cues (`003B–006B`), mastered with silence gates and loudness normalization (`~-15 LUFS`, stereo 48 kHz 192 kbps MP3).
 - **Notes:** Outputs include embedded SynthID and C2PA provenance metadata.
 
 ### One Last Miracle
 
-The game creator supplied `public/assets/audio/music-ending-v2.wav`, the original 53-second score for the Mt. Audacity ending.
+The game creator supplied `public/assets/audio/music-ending-v2.mp3`, the original 53-second score for the Mt. Audacity ending.
 
 ### Lilita One
 [Juan Montoreano, via Google Fonts](https://github.com/google/fonts/tree/main/ofl/lilitaone).

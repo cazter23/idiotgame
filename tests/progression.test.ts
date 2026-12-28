@@ -614,7 +614,7 @@ test('UI gating: Title badge, locked mountains/powers/Sprint, Run Summary Promot
     const nextCaseBtn = byText(byClass(container, 'summary-view')!, 'button', `Next Case: ${getLevel('mt-blunder')!.name}`);
     assert.ok(nextCaseBtn, 'Next Case button should be visible and labeled on unlock');
     assert.equal(nextCaseBtn.hidden, false);
-    assert.equal(nextCaseBtn.classList.contains('primary'), true);
+    assert.equal(nextCaseBtn.classList.contains('primary'), false);
 
     // 4. Supply Locker: locked Nimbus/Tether sub-tabs disable Buy/Equip/Test while showing owned migrated skins,
     //    and Citations tab shows the 8-rank HR Career Ladder card.

@@ -167,14 +167,15 @@ function quietSummit(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, sh
     const m = r ? 0 : t,
       storm = 1 - ease(t, 0.3, 5.53),
       warm = ease(t, 8.4, 9.75),
-      hand = ease(t, 10.27, 11.91) - ease(t, 17.5, 18.6);
+      reactAt = Math.min(16.1, response + 0.55),
+      hand = ease(t, 10.27, 11.91) - ease(t, reactAt + 1.25, reactAt + 2.3);
     palm.visible = hand > 0.5;
     const dt = t - response,
       brush = pulse(dt, 0.14, 0.54, 0.67, 1.45);
-    const look = pulse(t, 16.23, 16.91, 17.14, 17.84),
-      tree = pulse(t, 17.14, 17.83, 18.07, 18.86);
-    const meet = ease(t, 18.05, 18.9),
-      smile = ease(t, 19.04, 19.61);
+    const look = pulse(t, reactAt, reactAt + 0.68, reactAt + 0.9, reactAt + 1.6),
+      tree = pulse(t, reactAt + 0.9, reactAt + 1.58, reactAt + 1.82, reactAt + 2.6);
+    const meet = ease(t, reactAt + 1.8, reactAt + 2.65),
+      smile = ease(t, reactAt + 2.75, reactAt + 3.35);
     const lift = ease(t, 5.9, 7.16),
       tug = pulse(t, 7.14, 7.98, 8.09, 9.26);
     actor.act({ pose: 'sitDangle', time: m * 0.48 }, r);
@@ -195,7 +196,7 @@ function quietSummit(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, sh
     b.mouth.visible = smile < 0.12;
     actor.smile.visible = !b.mouth.visible;
     actor.smile.scale.set(0.58 + 0.28 * smile, 0.22 + 0.41 * smile, 1);
-    b.mouth.scale.y = 0.31 + 0.29 * brush + 0.35 * pulse(t, 18.81, 18.97, 19.02, 19.24);
+    b.mouth.scale.y = 0.31 + 0.29 * brush + 0.35 * pulse(t, reactAt + 2.55, reactAt + 2.7, reactAt + 2.78, reactAt + 3.0);
     const hug = lift - warm;
     b.shoulderL.rotation.x = -1.16 - 0.31 * hug + 0.87 * warm;
     b.shoulderL.rotation.z = -0.22 - 0.39 * warm;
@@ -231,7 +232,7 @@ function quietSummit(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, sh
       0.71,
     );
     const push = r ? 1 : ease(t, 0.14, 6.65),
-      close = r ? Number(t > 17.95) : ease(t, 16.34, 19.13);
+      close = r ? Number(t > reactAt + 1.7) : ease(t, reactAt + 0.15, Math.min(19.6, reactAt + 2.85));
     shot(
       0.23 * hand,
       0.82 + 0.27 * close,
@@ -262,19 +263,19 @@ function condemned(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, shot
   walk.add(actor.root);
   const shade = contact(walk, 0, 0.002, 0, 1, 0.72);
   return (t: number, r: boolean) => {
-    const inFrame = ease(t, 0.62, 3.56),
-      trace = pulse(t, 3.69, 4.56, 5.92, 6.47),
-      hop = ease(t, 6.36, 7.61),
+    const inFrame = ease(t, 0.25, 3.15),
+      trace = pulse(t, 3.35, 4.2, 5.55, 6.1),
+      hop = ease(t, 6.05, 7.25),
       jump = Math.sin(Math.PI * hop);
-    const stride = r ? 0 : Math.sin(t * 12) * (1 - ease(t, 2.93, 3.62));
+    const stride = r ? 0 : Math.sin(t * 12) * (1 - ease(t, 2.55, 3.22));
     walk.position.set(-3.28 + 2.99 * inFrame - 0.31 * hop, 0, 0.81 - 1.83 * hop);
-    walk.rotation.y = 1.39 + 0.61 * inFrame - 0.55 * ease(t, 4.86, 5.66) + 1.53 * ease(t, 6.07, 6.69);
-    actor.act({ pose: 'headTiltCurious', time: t }, r, { pose: 'realise', time: t - 4.83 }, ease(t, 4.65, 5.27));
+    walk.rotation.y = 1.39 + 0.61 * inFrame - 0.55 * ease(t, 4.55, 5.35) + 1.53 * ease(t, 5.75, 6.35);
+    actor.act({ pose: 'headTiltCurious', time: t }, r, { pose: 'realise', time: t - 4.5 }, ease(t, 4.35, 4.95));
     b.root.position.y +=
       0.064 * Math.abs(stride) +
       1.31 * jump -
-      0.15 * pulse(t, 6.08, 6.34, 6.38, 6.74) -
-      0.13 * pulse(t, 7.3, 7.57, 7.64, 7.9);
+      0.15 * pulse(t, 5.75, 6.0, 6.04, 6.4) -
+      0.13 * pulse(t, 6.95, 7.22, 7.29, 7.62);
     b.head.rotation.x += 0.41 * trace - 0.17 * jump;
     b.head.rotation.y = -0.37 * inFrame - 0.52 * ease(t, 5.14, 5.58);
     b.torso.rotation.x += 0.17 * trace + 0.36 * jump;
@@ -335,25 +336,25 @@ function attribution(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, sh
       home = ease(t, 3.86, 5.55),
       aloft = flight - home,
       spin = ease(t, 2.49, 4.56);
-    const listen = pulse(t, 5.72, 6.53, 7, 7.8),
-      notice = ease(t, 7.18, 7.93),
-      build = pulse(t, 8.55, 9.06, 10.01, 10.55);
-    const reach = pulse(t, 1.15, 1.97, 4.86, 5.84);
+    const listen = pulse(t, 5.55, 6.2, 6.55, 7.2),
+      notice = ease(t, 6.8, 7.5),
+      build = pulse(t, 8.0, 8.5, 9.45, 9.95);
+    const reach = pulse(t, 1.15, 1.97, 4.86, 5.7);
     walk.rotation.y = 0.33 + 0.58 * reach + 0.81 * notice;
-    actor.act({ pose: 'idleBreath', time: t }, r, { pose: 'listenWind', time: t - 5.72 }, listen);
-    b.head.rotation.x += -0.61 * reach + 0.63 * notice - 0.19 * ease(t, 10.1, 10.7);
+    actor.act({ pose: 'idleBreath', time: t }, r, { pose: 'listenWind', time: t - 5.55 }, listen);
+    b.head.rotation.x += -0.61 * reach + 0.63 * notice - 0.19 * ease(t, 9.5, 10.1);
     b.head.rotation.z += 0.16 * notice;
     b.mouth.scale.y += 0.78 * reach;
     actor.smile.visible = notice > 0.67 || t < 1;
     b.mouth.visible = !actor.smile.visible;
-    b.torso.rotation.x += 0.17 * reach + build * (0.56 + (r ? 0 : 0.14 * Math.cos((t - 9.2) * 17)));
+    b.torso.rotation.x += 0.17 * reach + build * (0.56 + (r ? 0 : 0.14 * Math.cos((t - 8.6) * 17)));
     b.shoulderL.rotation.x = -reach * 2.19 - 0.82 * build;
     b.shoulderR.rotation.x -= reach * 1.84 + (0.88 + (r ? 0 : 0.39 * Math.cos(17 * t))) * build;
     b.shoulderR.rotation.z += reach * 0.58;
     b.kneeL.rotation.x = b.kneeR.rotation.x = build * 0.75;
     b.root.position.y -= 0.16 * build;
     gifts.forEach((g, i) => {
-      const u = ease(t - i * 0.37, 9.02, 9.23);
+      const u = ease(t - i * 0.32, 8.45, 8.66);
       g.visible = u > 0;
       g.position.y = 0.62 + 0.29 * (1 - u);
       g.scale.setScalar(u);
@@ -428,6 +429,11 @@ function resort(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, shot: S
     k.box(lift, ink, 0, -0.61, 0, 0.062, 1.32, 0.06);
     k.box(lift, red, 0, -1.22, 0, 1.06, 0.42, 0.52);
   }
+  // Lost-and-found lodge bin behind Gary so the gag scarves arc out of a real prop
+  const bin = group(p, -1.25, 0, -0.96);
+  k.box(bin, wood, 0, 0.32, 0, 0.78, 0.64, 0.56, 0.04);
+  k.box(bin, cream, 0, 0.4, 0.29, 0.62, 0.22, 0.02);
+  k.text(bin, 'LOST', 0, 0.4, 0.31, 0.46, 0.13, '#983833');
   const scarves = [0xef661a, 0x18a689].map((c, i) => {
     const g = group(p);
     k.ring(g, c, 0, 0, 0, 0.306, 0.091).rotation.x = Math.PI / 2;
@@ -504,13 +510,13 @@ function resort(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, shot: S
       const wear = i ? ease(t, 2.59, 3.03) : ease(t, 0.34, 1.03),
         off = i ? ease(t, 4.02, 4.85) : ease(t, 2.22, 2.76);
       g.position.set(
-        (i ? 1 : -1) * (1 - wear + off * 1.56),
-        0.43 + 0.72 * wear - 0.97 * off + 0.59 * Math.sin(Math.PI * (wear + off)),
-        0.13 - 0.98 * (1 - wear + off),
+        -1.25 * (1 - wear) - 1.25 * off,
+        0.58 + 0.57 * wear - 0.57 * off + 0.52 * Math.sin(Math.PI * (wear + off)),
+        -0.96 + 1.09 * wear - 1.09 * off,
       );
       g.rotation.z = (i ? 1 : -1) * (off * 3.1416 + 1 - wear);
       tail.rotation.z = 0.43 + trip * 1.21 + 0.32 * Math.sin(m * 4) + 1.32 * (1 - wear + off);
-      g.visible = off < 1;
+      g.visible = wear > 0.02 && off < 0.98;
     });
     sun.root.position.set(1.81, 2.43 + 0.79 * ease(t, 5, 6.29), -2.3);
     sun.root.scale.setScalar(0.348 * ease(t, 4.78, 5.47));
@@ -532,7 +538,7 @@ function resort(k: Kit, p: T.Group, actor: ReturnType<typeof makeActor>, shot: S
       const crane = r ? Number(t >= 5) : ease(t, 4.48, 6.08);
       shot(-0.36 + 1.25 * crane, 1.13 + 0.85 * crane, -0.13, 5.42 + 0.91 * crane, -0.07, 0.065);
     } else if (t < 11) shot(-0.29 + 0.23 * take, 1.18, 0.24, 4.06 - (r ? 0 : 0.44 * (take - pack)), 0.14, 0.12);
-    else shot(1.43 + run * 4.62, 1.11, 0, 5.74, 0.054, 0.121);
+    else shot(1.62 + ease(t, 13.78, 15.2) * 4.4, 1.14, -0.1, 5.95, 0.054, 0.115);
   };
 }
 
@@ -586,7 +592,7 @@ export function reserveFilm(gl: T.WebGLRenderer, ctx: CinematicContext, id: Epis
     performance(t, r, response);
     gl.render(scene, camera);
   }
-  let captured: boolean | undefined,
+  let capturedKey = '',
     held = '';
   return {
     draw({ time: t, reducedMotion: r, waitResponses, paused }) {
@@ -598,10 +604,11 @@ export function reserveFilm(gl: T.WebGLRenderer, ctx: CinematicContext, id: Epis
         mountain(t, r, response);
         return;
       }
-      if (id === '003B' && captured !== r) {
-        mountain(19.96, r, 16);
+      const nextCaptureKey = `${r}:${response}`;
+      if (id === '003B' && capturedKey !== nextCaptureKey) {
+        mountain(19.96, r, response);
         office.freeze(gl.domElement);
-        captured = r;
+        capturedKey = nextCaptureKey;
       }
       outside.visible = false;
       hr.visible = true;

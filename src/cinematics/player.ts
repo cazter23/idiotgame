@@ -4,11 +4,12 @@ import type {
   CinematicDefinition,
   CinematicFrameState,
   CinematicSceneHandle,
+  FilmMusicSpec,
 } from './types';
 
 export interface CinematicPlayerHooks {
   canvas: HTMLCanvasElement;
-  onMusic: (offset: number | null) => void;
+  onMusic: (music: number | FilmMusicSpec | null) => void;
   onStopMusic: () => void;
   onCue: (event: TimelineCueEvent) => void;
   onStateChange?: (state: CinematicFrameState) => void;
@@ -64,7 +65,7 @@ export class CinematicPlayer {
   private previousChapter = -1;
   private previousPaused = false;
   private previousPromptId = '';
-  private musicState: 'init' | 'playing' | 'stopped' = 'init';
+  private musicKey = 'init';
   private closed = true;
   private activeSession = 0;
 
@@ -122,7 +123,7 @@ export class CinematicPlayer {
     this.previousChapter = -1;
     this.previousPaused = false;
     this.previousPromptId = '';
-    this.musicState = 'init';
+    this.musicKey = 'init';
 
     const active = typeof document !== 'undefined' ? document.activeElement : null;
     this.previouslyFocused =
@@ -465,21 +466,29 @@ export class CinematicPlayer {
   private syncMusic(forceSeek = false) {
     if (!this.timeline || !this.def) return;
     const hidden = typeof document !== 'undefined' && document.hidden;
-    let offset: number | null;
+    let payload: number | FilmMusicSpec | null;
     if (hidden || this.timeline.paused) {
-      offset = null;
+      payload = null;
+    } else if (this.def.music) {
+      payload = this.def.music(this.timeline.time);
     } else if (this.def.audioOffset) {
-      offset = this.def.audioOffset(this.timeline.time);
+      payload = this.def.audioOffset(this.timeline.time);
     } else if (this.def.musicEnd !== undefined && this.timeline.time >= this.def.musicEnd) {
-      offset = null;
+      payload = null;
     } else {
-      offset = this.timeline.time;
+      payload = this.timeline.time;
     }
-    const nextState: 'playing' | 'stopped' = offset === null ? 'stopped' : 'playing';
-    if (!forceSeek && this.musicState === nextState) return;
-    if (this.musicState === 'stopped' && nextState === 'stopped') return;
-    this.musicState = nextState;
-    this.hooks.onMusic(offset);
+    const nextKey =
+      payload === null
+        ? 'stopped'
+        : typeof payload === 'number'
+          ? 'ending:timed'
+          : `${payload.track}:${payload.loop ? 'loop' : 'timed'}`;
+    if (!forceSeek && this.musicKey === nextKey) return;
+    if (this.musicKey === 'stopped' && nextKey === 'stopped') return;
+    if (forceSeek && this.musicKey === nextKey && typeof payload === 'object' && payload?.loop) return;
+    this.musicKey = nextKey;
+    this.hooks.onMusic(payload);
   }
 
   private update = (now: number) => {
@@ -648,7 +657,7 @@ export class CinematicPlayer {
     this.nextBtn = undefined;
     this.skipBtn = undefined;
     this.dots = [];
-    this.musicState = 'init';
+    this.musicKey = 'init';
 
     try {
       this.hooks.onStopMusic();

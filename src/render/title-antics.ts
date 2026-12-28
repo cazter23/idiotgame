@@ -1,7 +1,17 @@
 import type { Incident } from '../sim/citations';
 
 export type Trick = 'tickle' | 'inspect' | 'boot' | 'mismatch' | 'pockets' | 'practice' | 'selfie'
-  | 'wind' | 'pebble' | 'pillar' | 'set' | 'prayer' | 'fly' | 'handshake' | 'fall' | 'eclipse';
+  | 'wind' | 'pebble' | 'pillar' | 'set' | 'prayer' | 'fly' | 'handshake' | 'fall' | 'eclipse'
+  | 'hatSlip' | 'hatGuard' | 'nose' | 'lookBack' | 'catchSpark' | 'missSpark';
+
+export type IdleStory = 'chapter' | 'stare' | 'rock';
+export type RunCallback = 'bear' | 'heat' | 'sky' | 'snow';
+export interface TitleVisitMemory {
+  lastStory?: IdleStory;
+  runCallback?: RunCallback;
+}
+
+const STORY_LENGTH: Record<IdleStory, number> = { chapter: 8.2, stare: 5.1, rock: 5.9 };
 
 /** Ephemeral reactions shared by the title diorama and its Locker preview. */
 export class TitleAntics {
@@ -17,6 +27,21 @@ export class TitleAntics {
   private circle = 0;
   private angle?: number;
   private circleTime = 0;
+  story: IdleStory | null = null;
+  storyTime = 0;
+  storyWeight = 0;
+  callback: RunCallback | null = null;
+  callbackTime = 0;
+  private nextStory = 28;
+  private storiesPlayed = 0;
+  private callbackPlayed = false;
+  private hatTaps = 0;
+  private hatTapGap = 0;
+  private sparkDwell = 0;
+  private sparkCooldown = 0;
+  private sparkAttempts = 0;
+
+  constructor(private readonly visit: TitleVisitMemory = {}) {}
 
   play(trick: Trick, line: string, seconds = 2.2) {
     this.trick = trick;
@@ -52,6 +77,58 @@ export class TitleAntics {
       else this.play('tickle', 'HEHE STOP!!');
       this.combo = '';
     }
+  }
+
+  tapGary(zone: 'hat' | 'nose' | 'boot' | 'pack') {
+    if (this.trick === 'handshake') return;
+    if (zone === 'hat') {
+      this.hatTaps = this.hatTapGap > 0 ? this.hatTaps + 1 : 1;
+      this.hatTapGap = 2.8;
+      this.play(this.hatTaps === 1 ? 'hatSlip' : 'hatGuard', this.hatTaps === 2 ? 'i need that' : '', 1.5);
+    } else if (zone === 'nose') this.play('nose', '', 1.45);
+    else if (zone === 'boot') this.play('boot', '', 1.95);
+    else this.play('lookBack', '', 1.8);
+  }
+
+  watchSpark(dt: number, nearby: boolean, canReach: boolean) {
+    if (this.trick === 'catchSpark' && !nearby && this.progress < 0.53) {
+      this.trick = 'missSpark';
+    }
+    this.sparkDwell = nearby && canReach && !this.trick && !this.sparkCooldown ? this.sparkDwell + dt : 0;
+    if (this.sparkDwell < 0.95) return;
+    this.sparkDwell = 0;
+    this.sparkCooldown = 6;
+    this.sparkAttempts++;
+    // Most attempts end with Gary searching empty hands. Every third one can succeed.
+    this.play(this.sparkAttempts % 3 === 0 ? 'catchSpark' : 'missSpark', '', 3.4);
+  }
+
+  updateIdleStory(dt: number, canPlay: boolean, hasChapter: boolean) {
+    if (this.callback) {
+      this.callbackTime += dt;
+      if (!canPlay || this.idle < 7 || this.callbackTime >= 2.8) this.callback = null;
+    }
+    if (!this.callbackPlayed && this.visit.runCallback && canPlay && this.idle >= 7 && this.idle < 14) {
+      this.callbackPlayed = true;
+      this.callback = this.visit.runCallback;
+      delete this.visit.runCallback;
+      this.callbackTime = 0;
+    }
+    if (this.story) {
+      this.storyTime += dt;
+      this.storyWeight = Math.max(0, Math.min(1, this.storyWeight + (canPlay && this.idle >= 18 ? dt * 4 : -dt * 5)));
+      if (!this.storyWeight || this.storyTime >= STORY_LENGTH[this.story]) this.story = null;
+    }
+    if (this.story || this.callback || !canPlay || this.storiesPlayed >= 2 || this.idle < this.nextStory || this.idle >= 107) return;
+    const order: readonly IdleStory[] = hasChapter ? ['chapter', 'stare', 'rock'] : ['stare', 'rock'];
+    const previous = this.visit.lastStory;
+    this.story = order[(order.indexOf(previous ?? 'chapter') + 1) % order.length];
+    if (!previous) this.story = order[0];
+    this.visit.lastStory = this.story;
+    this.storyTime = 0;
+    this.storyWeight = 1;
+    this.storiesPlayed++;
+    this.nextStory = this.idle + 43;
   }
 
   outfit(poor: boolean) {
@@ -106,6 +183,7 @@ export class TitleAntics {
   private turnGap = 0;
 
   wake() {
+    if (this.idle >= 18) this.nextStory = 28;
     this.idle = 0;
     if (this.trick === 'practice' || this.trick === 'selfie') this.trick = null;
   }
@@ -118,6 +196,8 @@ export class TitleAntics {
     this.backwards = this.photobomb = this.dizzy = this.flex = this.reading = 0;
     this.poses = this.turns = this.logoTaps = this.sunTaps = 0;
     this.line = '';
+    this.story = this.callback = null;
+    this.hatTaps = this.hatTapGap = this.sparkDwell = 0;
   }
 
   turn(delta: number) {
@@ -182,6 +262,8 @@ export class TitleAntics {
   tick(dt: number, locker: boolean, yaw: number, tourist = false) {
     const before = this.idle;
     this.idle += dt;
+    this.hatTapGap = Math.max(0, this.hatTapGap - dt);
+    this.sparkCooldown = Math.max(0, this.sparkCooldown - dt);
     this.comboWindow = Math.max(0, this.comboWindow - dt);
     this.circleTime = Math.max(0, this.circleTime - dt);
     this.armySeconds = Math.max(0, this.armySeconds - dt);

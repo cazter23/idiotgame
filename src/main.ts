@@ -1,10 +1,15 @@
 import { reserve, episodes, type Episode } from './cinematics/reserve';
+import { escalation, escalationEpisodes, type EscalationEpisode } from './cinematics/escalation';
 import { isStoryCaseId } from './sim/story-state';
 import { foothills } from './cinematics/foothills';
 import { GameAudio } from './audio/game-audio';
+import { trackForLevel } from './audio/samples';
 import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from './sim/level';
-import type { CustomLevelDoc } from './sim/custom-level';
+import { compileCustomLevel, type CustomLevelDoc } from './sim/custom-level';
+import { decodeCustomLevel, extractCustomParam } from './sim/custom-codec';
+import { drawing as gardenDrawing, leaflet as gardenLeaflet, snapshot as gardenSnapshot } from './render/story/garden-set';
 import type { LevelEditorController } from './editor/editor';
+import type { DocumentLoadRequest } from './editor/ui';
 import type { CustomCourseBanner } from './editor/custom-banner';
 import { getCommunityService } from './community/api';
 import { initHostMessageBridge } from './community/host-bridge';
@@ -31,13 +36,15 @@ import { SKILL, SUMMIT, TICK_MS } from './sim/config';
 import { preloadAssets } from './render/assets';
 import { setScreenShake } from './render/fx';
 import { TitleScene } from './render/title-scene';
+import type { RunCallback, TitleVisitMemory } from './render/title-antics';
 import { Renderer } from './render/renderer';
 import { Hud } from './ui/hud';
+import { finale } from './cinematics/finale';
 import type { CutsceneCue } from './ending-timeline';
 import { StoryDirector } from './cinematics/director';
 import { ENDING_CINEMATIC_ID, createEndingDefinition } from './cinematics/ending-definition';
 import { productionShowcase } from './cinematics/showcase';
-import type { CinematicContext } from './cinematics/types';
+import type { CinematicContext, CinematicDefinition } from './cinematics/types';
 import './ui/ending-cutscene.css';
 import { Input } from './ui/input';
 import { Pause } from './ui/pause';
@@ -216,12 +223,8 @@ async function boot() {
   // Tune/debug/custom-level code (and their CSS) is only downloaded when requested.
   const tunePromise = tuning ? import('./ui/tune') : Promise.resolve(undefined);
   const debugPromise = debugRequested ? import('./ui/debug-tools') : Promise.resolve(undefined);
-  const customModsPromise = (customParam || courseParam)
-    ? Promise.all([
-        import('./sim/custom-codec'),
-        import('./sim/custom-level'),
-        import('./editor/custom-banner'),
-      ])
+  const customBannerPromise = (customParam || courseParam)
+    ? import('./editor/custom-banner')
     : Promise.resolve(undefined);
   const bootCoursePromise = courseParam
     ? getCommunityService().getCourse(courseParam).then(
@@ -241,10 +244,10 @@ async function boot() {
       syncBootProgress();
     }),
   ]);
-  const [tune, debugModule, customMods, bootCourseResult] = await Promise.all([
+  const [tune, debugModule, customBannerMod, bootCourseResult] = await Promise.all([
     tunePromise,
     debugPromise,
-    customModsPromise,
+    customBannerPromise,
     bootCoursePromise,
   ]);
   tune?.applySavedTuning(); // before the first Sim, so saved sizes apply too
@@ -254,26 +257,24 @@ async function boot() {
   let customLevelDef: LevelDef | null = null;
   let customBanner: CustomCourseBanner | null = null;
   let customDecodeError: string | null = null;
-  if (courseParam && bootCourseResult && customMods) {
-    const [codecMod, customLevelMod] = customMods;
+  if (courseParam && bootCourseResult) {
     if (bootCourseResult.ok) {
-      const decoded = codecMod.decodeCustomLevel(bootCourseResult.course.code);
+      const decoded = decodeCustomLevel(bootCourseResult.course.code);
       if (decoded.ok) {
         activeCustomDoc = decoded.doc;
         activeCommunityCourse = bootCourseResult.course;
-        customLevelDef = customLevelMod.compileCustomLevel(decoded.doc);
+        customLevelDef = compileCustomLevel(decoded.doc);
       } else {
         customDecodeError = decoded.error;
       }
     } else {
       customDecodeError = bootCourseResult.error;
     }
-  } else if (customParam && customMods) {
-    const [codecMod, customLevelMod] = customMods;
-    const decoded = codecMod.decodeCustomLevel(codecMod.extractCustomParam(customParam));
+  } else if (customParam) {
+    const decoded = decodeCustomLevel(extractCustomParam(customParam));
     if (decoded.ok) {
       activeCustomDoc = decoded.doc;
-      customLevelDef = customLevelMod.compileCustomLevel(decoded.doc);
+      customLevelDef = compileCustomLevel(decoded.doc);
     } else {
       customDecodeError = decoded.error;
     }
@@ -347,16 +348,24 @@ async function boot() {
         onToggleLike: () => getCommunityService().toggleLike(course.id),
         onOpenBoard: () => pause.openCommunity('title'),
       },
-      onOpenInArchitect: course.allowRemix ? () => { void openEditor(doc); } : undefined,
+      onOpenInArchitect: course.allowRemix
+        ? () => {
+            void openEditor(doc, {
+              source: 'remix',
+              origin: {
+                courseId: course.id,
+                shortCode: course.shortCode,
+                title: course.title,
+                author: course.author,
+              },
+            });
+          }
+        : undefined,
     });
   }
 
   async function startCommunityCourse(course: CommunityCourseDetail) {
-    const [codecMod, customLevelMod] = await Promise.all([
-      import('./sim/custom-codec'),
-      import('./sim/custom-level'),
-    ]);
-    const decoded = codecMod.decodeCustomLevel(course.code);
+    const decoded = decodeCustomLevel(course.code);
     if (!decoded.ok) {
       throw new Error(decoded.error || 'Could not decode community course.');
     }
@@ -368,7 +377,7 @@ async function boot() {
     disposeTitle();
     activeCustomDoc = decoded.doc;
     activeCommunityCourse = course;
-    customLevelDef = customLevelMod.compileCustomLevel(decoded.doc);
+    customLevelDef = compileCustomLevel(decoded.doc);
     climbStart = undefined;
     mode = 'casual';
     modifiers = decoded.doc.rules?.ironGary ? { ironGary: true } : {};
@@ -388,10 +397,17 @@ async function boot() {
 
   async function remixCommunityCourse(course: CommunityCourseDetail) {
     if (!course.allowRemix) return;
-    const codecMod = await import('./sim/custom-codec');
-    const decoded = codecMod.decodeCustomLevel(course.code);
+    const decoded = decodeCustomLevel(course.code);
     if (!decoded.ok) return;
-    await openEditor(decoded.doc);
+    await openEditor(decoded.doc, {
+      source: 'remix',
+      origin: {
+        courseId: course.id,
+        shortCode: course.shortCode,
+        title: course.title,
+        author: course.author,
+      },
+    });
   }
 
   function closeEditorIfOpen() {
@@ -423,9 +439,14 @@ async function boot() {
         : loadout,
       requisitionPool: allowedPool && allowedPool.length > 0 ? [...allowedPool] : requisitionPoolForCareer(),
     });
-    if (!customLevelDef && mode === 'casual' && ['tutorial', 'mt-blunder', 'mt-wipeout'].includes(next.level.id)) {
+    if (!customLevelDef && mode === 'casual' && isStoryCaseId(next.level.id)) {
       const cleared = career.value.campaignClears;
-      next.gary.awareness = next.level.id === 'mt-wipeout' || cleared.includes('mt-blunder') ? 2
+      next.gary.awareness =
+        cleared.includes('mt-audacity') ? 6
+        : next.level.id === 'mt-audacity' || cleared.includes('mt-mirage') ? 5
+        : next.level.id === 'mt-mirage' || cleared.includes('mt-sizzle') ? 4
+        : next.level.id === 'mt-sizzle' || cleared.includes('mt-wipeout') ? 3
+        : next.level.id === 'mt-wipeout' || cleared.includes('mt-blunder') ? 2
         : next.level.id === 'mt-blunder' || cleared.includes('tutorial') ? 1 : 0;
     }
     if (invincibleParam) next.debug.invincible = true;
@@ -440,6 +461,7 @@ async function boot() {
 
   let sim = makeSim();
   const renderer = new Renderer(container, sim, {
+    careerFiles: () => ({ totalDeaths: career.value.totalDeaths, totalShrines: career.value.totalShrines }),
     deferWorld: !skipTitle || editorRequested,
     onBirdFlush: (x) => audio.birdFlutter(x),
   });
@@ -486,9 +508,10 @@ async function boot() {
     },
     getFilmMode: () => settings.value.filmMode,
     getHandledFilms: () => career.story.handledFilms,
-    onFilmHandled: (filmId) => {
+    onFilmHandled: (filmId, skipped) => {
       if (freshEligible() && !editor?.isPlaytesting && !activeCustomDoc && !activeCommunityCourse) {
         career.markFilmHandled(filmId);
+        if (filmId === '006B' && skipped) career.markFilmHandled('006C');
         if (filmId === '001A') career.markFilmHandled('001B');
       }
     },
@@ -503,20 +526,32 @@ async function boot() {
       input.paused = pause.paused || restartWipe.covering || Boolean(requisition?.open);
     },
   });
-  for (const reel of ['001A','001B','001C'] as const) {
-    storyDirector.registry.register(foothills(renderer.renderer, reel));
+  const prepTrack = (track: Parameters<typeof audio.prepareTrack>[0]) => audio.prepareTrack(track);
+  for (const reel of ['001A', '001B', '001C'] as const) {
+    storyDirector.registry.register(foothills(renderer.renderer, reel, undefined, prepTrack));
   }
   function eligibleCampaignClimb() {
     return isStoryCaseId(sim.level.id) && sim.mode === 'casual' && careerEligible &&
       freshEligible() && !activeCommunityCourse && !activeCustomDoc && !editor;
   }
-  for (const id of Object.keys(episodes) as Episode[]) storyDirector.registry.register(reserve(renderer.renderer, id));
+  for (const id of Object.keys(episodes) as Episode[]) {
+    storyDirector.registry.register(reserve(renderer.renderer, id, prepTrack));
+  }
+  for (const id of Object.keys(escalationEpisodes) as EscalationEpisode[]) {
+    storyDirector.registry.register(escalation(renderer.renderer, id, prepTrack));
+  }
+  for (const id of ['006A', '006B'] as const) {
+    storyDirector.registry.register(finale(renderer.renderer, id, prepTrack));
+  }
   function chapter() {
     if (!eligibleCampaignClimb()) return;
     switch (sim.level.id) {
       case 'tutorial': return { intro: '001A', ending: '001C', handoff: 14.66 };
       case 'mt-blunder': return { intro: '002A', ending: '002B', handoff: 18.72 };
       case 'mt-wipeout': return { intro: '003A', ending: '003B', handoff: 24.36 };
+      case 'mt-sizzle': return { intro: '004A', ending: '004B', handoff: 22.8 };
+      case 'mt-audacity': return { intro: '006A', ending: '006B', handoff: 18 };
+      case 'mt-mirage': return { intro: '005A', ending: '005B', handoff: 33.4 };
     }
   }
   storyDirector.registry.register(
@@ -602,6 +637,7 @@ async function boot() {
   let skipSummitSummary = false;
   /** Tracks whether the player explicitly skipped the 3D finale (used for fast-skip in Sprint mode). */
   let skipped3DFinale = false;
+  let liveTail = false;
   /** Brief apex hitstop freeze-frame (ms) on Cosmic Dunk / 3x Super-Boop (never affects frozen Sprint time). */
   let summitHitstopMs = 0;
   /** Brief Casual-only theatrical hitstop & eased slow-mo triggered by Mt. Wipeout resortBeat cues. */
@@ -613,6 +649,7 @@ async function boot() {
   let acc = 0;
   let title: TitleScene | undefined;
   let titleFrame = -Infinity;
+  let pausedBackdropFresh = false;
   let wardrobePreviewSkin: GarySkinId | null = null;
   let wardrobePreviewPowerFx: PowerFxId | null = null;
   let wardrobePreviewEarth: EarthSkinId | null = null;
@@ -628,16 +665,18 @@ async function boot() {
   let synergiesThisClimb = 0;
   let clutchSavesThisClimb = 0;
   let divineFlowThisClimb = 0;
-  const redraw = () => { titleFrame = -Infinity; };
+  const redraw = () => { titleFrame = -Infinity; pausedBackdropFresh = false; };
 
   let deskCareer = '';
   let stillTimer = 0;
+  let climbCallback: RunCallback | undefined;
+  const titleMemory: TitleVisitMemory = {};
   function ensureTitle() {
     const key = career.value.campaignClears.join(',');
     if (title && key !== deskCareer) disposeTitle();
     if (!title) {
       deskCareer = key;
-      title = new TitleScene(career.value.campaignClears, cue => audio.menu.play(cue));
+      title = new TitleScene(career.value.campaignClears, cue => audio.menu.play(cue), titleMemory);
       const outfit = wardrobePreviewSkin ?? career.equippedSkin;
       title.setSkin(outfit, false, outfit === career.equippedSkin ? career.collection?.color : undefined);
       title.previewPowerFx(wardrobePreviewPowerFx ?? career.equippedPowerFx, false);
@@ -702,18 +741,18 @@ async function boot() {
     forceReducedMotion?: boolean;
   }): CinematicContext {
     const careerState = career.value;
-    const clearedSet = new Set(careerState.mountainsCleared);
     const replay = Boolean(opts?.isManualReplay);
-    if (sim.won && !opts?.isPreview && !replay) clearedSet.add(sim.level.id);
+
     const skinId = opts?.skinOverride ?? (replay ? careerState.equippedSkin : activeClimbSkin);
     return {
       skinId,
       pennant: !opts?.skinOverride && skinId === career.equippedSkin ? career.collection?.color : undefined,
-      mountainsCleared: opts?.isPreview ? Math.max(clearedSet.size, LEVELS.length) : clearedSet.size,
+      mountainsCleared: careerState.campaignClears.length,
+      citations: careerState.unlockedCitations.slice(-4),
       totalMountains: LEVELS.length,
-      totalShrines: replay ? careerState.totalShrines : Math.max(careerState.totalShrines, sim.shrines.length),
-      totalDeaths: replay ? careerState.totalDeaths : Math.max(careerState.totalDeaths, sim.deaths),
-      totalSaves: replay ? careerState.totalClutchSaves : Math.max(careerState.totalClutchSaves, clutchSavesThisClimb),
+      totalShrines: careerState.totalShrines,
+      totalDeaths: careerState.totalDeaths,
+      totalSaves: careerState.totalClutchSaves,
       reducedMotion: opts?.forceReducedMotion || reducedMotion(),
       isPreview: Boolean(opts?.isPreview),
       isManualReplay: Boolean(opts?.isManualReplay),
@@ -749,9 +788,12 @@ async function boot() {
   }
 
   let firstClearPhotoId: string | undefined;
+  let preparedOpening: { levelId: string; mode: GameMode; def: CinematicDefinition } | null = null;
 
   function resetClimb(keepTutorialDismissed = false) {
+    climbCallback = undefined;
     firstClearPhotoId = undefined;
+    preparedOpening = null;
     releaseCeremony();
     storyDirector.cancelAll();
     promotionCeremony.destroy();
@@ -768,6 +810,7 @@ async function boot() {
     acc = 0;
     last = performance.now();
     sim = makeSim();
+    audio.prepareLevel(sim);
     renderer.setSim(sim);
     resetHud(keepTutorialDismissed);
     input.reset(sim);
@@ -862,9 +905,9 @@ async function boot() {
   input.reset(sim);
   if (tune) tunePanel = new tune.TunePanel(container, restart);
 
-  async function openEditor(initialDoc?: CustomLevelDoc) {
+  async function openEditor(initialDoc?: CustomLevelDoc, initialRequest?: DocumentLoadRequest) {
     if (editor) {
-      if (initialDoc) editor.loadDoc(initialDoc);
+      if (initialDoc) editor.loadDoc(initialDoc, initialRequest);
       return;
     }
     if (editorLoading) return;
@@ -966,6 +1009,7 @@ async function boot() {
           onCue: (cue) => audio.menu.play(cue),
         },
         initialDoc,
+        initialRequest,
       );
       if (import.meta.env.DEV) {
         (window as unknown as { __editor?: unknown }).__editor = editor;
@@ -985,7 +1029,7 @@ async function boot() {
         input.paused = true;
         return;
       }
-      input.paused = paused || restartWipe.covering;
+      input.paused = paused || restartWipe.covering || storyDirector.isBusy;
       if (paused) input.reset(); // drop a half-finished gust drag
       audio.setMode(audioMode);
     },
@@ -1024,10 +1068,7 @@ async function boot() {
       redraw();
     },
     onArchives: async () => {
-      const [{ openArchives }, art] = await Promise.all([
-        import('./ui/first-case'),
-        import('./render/story/garden-set'),
-      ]);
+      const { openArchives } = await import('./ui/first-case');
       if (!titleIsActive() || storyDirector.isBusy || document.querySelector('dialog.first-case')) return;
       openArchives(career, storyDirector.registry, pause.getAllBests(), pause.getAllSprintBests(), (ids, done) => {
         const context = buildCinematicContext({ isManualReplay: true });
@@ -1036,7 +1077,7 @@ async function boot() {
           const id = ids[index];
           if (!id) { finish(); return; }
           void storyDirector.playById(id, {
-            kind: 'replay', context, restoreFocus: false,
+            kind: 'replay', context: { ...context, fromPorch: ids[index - 1] === '006B' }, restoreFocus: false,
             hasNextFilm: index < ids.length - 1,
             onDone: () => play(index + 1),
             onSkip: () => finish(),
@@ -1044,7 +1085,7 @@ async function boot() {
           });
         }
         play(0);
-      }, () => audio.menu.play('paper'), art);
+      }, () => audio.menu.play('paper'), { drawing: gardenDrawing, leaflet: gardenLeaflet, snapshot: gardenSnapshot });
     },
     onReplayEnding: () => {
       playEndingCutscene({ isReplay: true });
@@ -1054,14 +1095,32 @@ async function boot() {
         void openEditor(undefined);
         return;
       }
-      const remixDoc = activeCustomDoc ?? undefined;
-      void openEditor(remixDoc);
+      if (activeCustomDoc && activeCommunityCourse) {
+        void openEditor(activeCustomDoc, {
+          source: 'remix',
+          origin: {
+            courseId: activeCommunityCourse.id,
+            shortCode: activeCommunityCourse.shortCode,
+            title: activeCommunityCourse.title,
+            author: activeCommunityCourse.author,
+          },
+        });
+        return;
+      }
+      if (activeCustomDoc) {
+        void openEditor(activeCustomDoc, { source: 'import' });
+        return;
+      }
+      void openEditor(undefined);
     },
     onPlayCommunityCourse: (course) => startCommunityCourse(course),
     onRemixCommunityCourse: (course) => {
       void remixCommunityCourse(course);
     },
     onPrepareLevel: async (selected, chosenLevelId, onProgress, selectedMode, selectedLoadout, isCancelled) => {
+      climbCallback = undefined;
+      delete titleMemory.runCallback;
+      preparedOpening = null;
       closeEditorIfOpen();
       clearCustomCourse();
       restartWipe.cancel();
@@ -1088,9 +1147,33 @@ async function boot() {
       divineFlowThisClimb = 0;
       acc = 0;
       sim = makeSim();
+      audio.prepareLevel(sim);
       onProgress(10, 0);
       await renderer.prepareSim(sim, onProgress, isCancelled);
       if (isCancelled?.()) return;
+      const film = chapter();
+      const willPlayOpening = Boolean(
+        film && storyDirector.checkEligibility(film.intro, { isCasualCampaign: true, isEligible: true }).play,
+      );
+      if (willPlayOpening && film) {
+        const openingDef = film.intro === '001A'
+          ? foothills(renderer.renderer, '001A', () => renderer.render(0, input, false, 1), prepTrack)
+          : storyDirector.registry.get(film.intro);
+        if (openingDef) {
+          try {
+            if (openingDef.prepare) {
+              await openingDef.prepare(buildCinematicContext(), new AbortController().signal);
+            }
+            if (isCancelled?.()) return;
+            preparedOpening = { levelId: sim.level.id, mode: sim.mode, def: openingDef };
+          } catch {
+            // Fall back to StoryDirector's normal async prepare + error recovery on Deploy.
+          }
+        }
+      } else {
+        const climbTrack = trackForLevel(sim.level);
+        if (climbTrack) void audio.prepareTrack(climbTrack);
+      }
       resetHud();
       input.reset(sim);
       syncSprintAssist();
@@ -1120,24 +1203,41 @@ async function boot() {
         input.reset(sim);
         syncSprintAssist();
       }
+      audio.prepareLevel(sim);
       last = performance.now();
-      if (chapter()) {
-        // Let the loading overlay finish restoring input before borrowing the canvas.
-        queueMicrotask(() => {
-          const film = chapter();
-          if (!film) return;
+      const film = chapter();
+      const ready = film && preparedOpening &&
+        preparedOpening.levelId === sim.level.id &&
+        preparedOpening.mode === sim.mode &&
+        preparedOpening.def.id === film.intro
+        ? preparedOpening.def
+        : null;
+      preparedOpening = null;
+      if (film) {
+        const willPlay = storyDirector.checkEligibility(film.intro, { isCasualCampaign: true, isEligible: true }).play;
+        if (willPlay && ready) {
+          // Mount frame 0 synchronously under the fading loading overlay and lock endingPlaying before running.
+          void storyDirector.playDefinition(
+            { ...ready, prepare: undefined },
+            { kind: 'opening', context: buildCinematicContext() },
+          );
+        } else if (willPlay) {
+          audio.playEndingCutsceneMusic(null);
           if (film.intro !== '001A') {
             void storyDirector.playById(film.intro, { kind: 'opening', context: buildCinematicContext() });
-            return;
+          } else {
+            const opening = foothills(renderer.renderer, '001A', () => renderer.render(0, input, false, 1), prepTrack);
+            void storyDirector.playDefinition(opening, { kind: 'opening', context: buildCinematicContext() });
           }
-          const opening = foothills(renderer.renderer, '001A', () => renderer.render(0, input, false, 1));
-          void storyDirector.playDefinition(opening, { kind:'opening', context:buildCinematicContext() });
-        });
+        }
       }
     },
     canRecordStory: () => freshEligible() && !editor?.isPlaytesting && !activeCustomDoc && !activeCommunityCourse,
     onTitle: () => {
+      if (climbCallback) titleMemory.runCallback = climbCallback;
+      climbCallback = undefined;
       firstClearPhotoId = undefined;
+      preparedOpening = null;
       releaseCeremony();
       storyDirector.cancelAll();
       promotionCeremony.destroy();
@@ -1164,6 +1264,7 @@ async function boot() {
       divineFlowThisClimb = 0;
       acc = 0;
       sim = makeSim();
+      audio.prepareLevel(sim);
       resetHud();
       input.reset(sim);
       syncSprintAssist();
@@ -1306,7 +1407,7 @@ async function boot() {
     true,
   );
 
-  // Clicking during Mt. Audacity's 3D Porch Finale skips smoothly to the illustrated Ending Cutscene (after a brief grace beat).
+  // A deliberate live skip dismisses the whole finale, including both closing reels.
   container.addEventListener('click', (event) => {
     if (
       summitAt === null ||
@@ -1423,7 +1524,8 @@ async function boot() {
   const pauseMenu = container.querySelector<HTMLElement>('.pause-menu');
   const titleLikeMenu = () =>
     pauseMenu?.dataset.view === 'title' || Boolean(pauseMenu?.classList.contains('is-title-wardrobe'));
-  const titleIsActive = () => pause.onTitleScreen && titleLikeMenu();
+  const titleIsActive = () => pause.onTitleScreen && titleLikeMenu() && !storyDirector.isBusy &&
+    !document.querySelector('dialog[open]');
   const ndcFromClient = (clientX: number, clientY: number) => {
     const rect = container.getBoundingClientRect();
     if (!rect.width || !rect.height) return null;
@@ -1432,7 +1534,14 @@ async function boot() {
       y: 1 - ((clientY - rect.top) / rect.height) * 2,
     };
   };
-  let titleDrag: { cloud: boolean; id: number; x: number; y: number } | null = null;
+  let titleDrag: { kind: 'cloud' | 'pack' | 'gust'; pulling: boolean; id: number; x: number; y: number } | null = null;
+  function cancelTitleDrag() {
+    const drag = titleDrag;
+    titleDrag = null;
+    title?.releaseCloud();
+    title?.releasePack(true);
+    if (drag && pauseMenu?.hasPointerCapture(drag.id)) pauseMenu.releasePointerCapture(drag.id);
+  }
 
   if (pauseMenu) {
     let wasOnTitle = titleLikeMenu();
@@ -1447,7 +1556,8 @@ async function boot() {
       // Let touch drags blow gusts across the title backdrop without scrolling or pull-to-refresh.
       pauseMenu.style.touchAction = onTitle ? 'none' : '';
       if (!onTitle) {
-        titleDrag = null;
+        cancelTitleDrag();
+        title?.antics.switchMenu();
         clearTitleQuip();
       }
       if (leftTitle) {
@@ -1466,16 +1576,37 @@ async function boot() {
   container.addEventListener('pointerdown', wakeTitle, true);
   pauseMenu?.addEventListener('click', () => title?.desk?.settle(), true);
   container.addEventListener('pointermove', wakeTitle);
+  container.addEventListener('focusin', wakeTitle);
   window.addEventListener('keydown', wakeTitle);
 
   container.addEventListener('pointermove', (event) => {
-    if (titleDrag?.cloud && titleDrag.id === event.pointerId) {
+    if (titleDrag?.kind === 'cloud' && titleDrag.id === event.pointerId) {
       const point = ndcFromClient(event.clientX, event.clientY);
       if (point) title?.moveCloud(point.x, point.y);
       return;
     }
+    if (titleDrag?.kind === 'pack' && titleDrag.id === event.pointerId) {
+      if (!titleIsActive() || reducedMotion()) {
+        cancelTitleDrag();
+        return;
+      }
+      const dx = event.clientX - titleDrag.x;
+      const dy = event.clientY - titleDrag.y;
+      if (titleDrag.pulling || Math.hypot(dx, dy) >= 14) {
+        if (!titleDrag.pulling) {
+          titleDrag.pulling = true;
+          pauseMenu?.setPointerCapture(event.pointerId);
+          clearTitleQuip();
+          title?.resetPointer();
+        }
+        const from = ndcFromClient(titleDrag.x, titleDrag.y);
+        const to = ndcFromClient(event.clientX, event.clientY);
+        if (from && to) title?.pullPack(to.x - from.x, to.y - from.y);
+        return;
+      }
+    }
     if (event.pointerType !== 'mouse' || !titleIsActive() || reducedMotion()) return;
-    if (pauseMenu?.classList.contains('is-title-wardrobe') && event.target !== pauseMenu) {
+    if (event.target !== pauseMenu) {
       title?.resetPointer();
       return;
     }
@@ -1485,20 +1616,27 @@ async function boot() {
   container.addEventListener('pointerleave', () => title?.resetPointer());
 
   pauseMenu?.addEventListener('pointerdown', (event) => {
-    if (event.target !== pauseMenu || !titleIsActive()) return;
+    if (event.target !== pauseMenu || !titleIsActive() || !event.isPrimary || event.button !== 0 || titleDrag) return;
     const point = ndcFromClient(event.clientX, event.clientY);
-    const cloud = !!point && ensureTitle().beginCloudDrag(point.x, point.y);
-    if (cloud) pauseMenu.setPointerCapture(event.pointerId);
-    titleDrag = { cloud, id: event.pointerId, x: event.clientX, y: event.clientY };
+    if (!point) return;
+    const scene = ensureTitle();
+    const kind = scene.canGrabPack(point.x, point.y) ? 'pack' :
+      scene.beginCloudDrag(point.x, point.y) ? 'cloud' : 'gust';
+    if (kind === 'cloud') pauseMenu.setPointerCapture(event.pointerId);
+    titleDrag = { kind, pulling: false, id: event.pointerId, x: event.clientX, y: event.clientY };
   });
   pauseMenu?.addEventListener('pointerup', (event) => {
     const drag = titleDrag;
     if (!drag || drag.id !== event.pointerId) return;
     titleDrag = null;
-    if (drag.cloud) {
+    if (drag.kind === 'cloud') {
       const point = ndcFromClient(event.clientX, event.clientY);
       if (point) title?.moveCloud(point.x, point.y);
       title?.releaseCloud();
+      return;
+    }
+    if (drag.pulling) {
+      title?.releasePack();
       return;
     }
     if (!titleIsActive() || event.target !== pauseMenu ||
@@ -1520,8 +1658,10 @@ async function boot() {
       }
       const hit = ensureTitle().poke(endNdc.x, endNdc.y);
       if (!hit) return;
-      audio.menu.play('paper');
-      showTitleQuip(quipPicker.next(hit.target, hit.garyReaction), hit.screenX, hit.screenY);
+      if (!hit.quiet && !activeQuip) {
+        audio.menu.play('paper');
+        showTitleQuip(quipPicker.next(hit.target, hit.garyReaction), hit.screenX, hit.screenY);
+      }
       return;
     }
     if (reducedMotion()) return;
@@ -1529,15 +1669,18 @@ async function boot() {
     const dirY = -dy / dist;
     const strength = Math.min(1, dist / 220);
     const anchor = ensureTitle().gust(startNdc.x, startNdc.y, dirX, dirY, strength);
-    audio.menu.play('paper');
-    if (strength > 0.6) {
+    if (strength > 0.6 && !activeQuip) {
+      audio.menu.play('paper');
       showTitleQuip(quipPicker.nextGust(), anchor.screenX, anchor.screenY);
     }
   });
-  pauseMenu?.addEventListener('pointercancel', () => {
-    title?.releaseCloud();
-    titleDrag = null;
-  });
+  const cancelCapturedDrag = (event: PointerEvent) => {
+    if (event.pointerId === titleDrag?.id) cancelTitleDrag();
+  };
+  pauseMenu?.addEventListener('pointercancel', cancelCapturedDrag);
+  pauseMenu?.addEventListener('lostpointercapture', cancelCapturedDrag);
+  window.addEventListener('pointerup', cancelCapturedDrag);
+  window.addEventListener('blur', cancelTitleDrag);
 
   const titleCoveredByOpaqueMenu = () => {
     const view = pauseMenu?.dataset.view;
@@ -1617,6 +1760,16 @@ async function boot() {
     }
     const eligible = careerEligible;
     if (eligible) {
+      for (const event of events) {
+        if (event.type === 'win') climbCallback = undefined;
+        else if (event.type === 'death') {
+          if (event.kind === 'mauled') climbCallback = 'bear';
+          else if (event.kind === 'scorched' || event.kind === 'toasted') climbCallback = 'heat';
+          else if (event.kind === 'smitten' || event.kind === 'flattened' || event.kind === 'stamped') climbCallback = 'sky';
+          else if (event.kind === 'snowballed') climbCallback = 'snow';
+          else climbCallback = undefined;
+        }
+      }
       const midUnlocked = career.recordSimEvents(events, sim.level.id);
       if (midUnlocked.length) {
         climbUnlocked = [...new Set([...climbUnlocked, ...midUnlocked])];
@@ -1736,7 +1889,10 @@ async function boot() {
         newlyAffordable,
       });
       showCitationUnlocks(winUnlocked);
-      if (sim.level.id === 'mt-audacity') void audio.prepareEnding();
+      liveTail = false;
+      renderer.holdPorch = eligibleCampaignClimb() && !!sim.audacity &&
+        storyDirector.checkEligibility('006B', { isCasualCampaign: true, isEligible: true }).play;
+      if (sim.audacity) void audio.prepareEnding();
       summitAt = sim.now;
     }
   }
@@ -1784,13 +1940,21 @@ async function boot() {
     }
     const scene = ensureTitle();
     const seconds = Number.isFinite(titleFrame) ? elapsed / 1000 : 0;
-    scene.render(renderer.renderer, Math.min(0.1, seconds), titleIsActive() ? Math.min(1, seconds) : 0);
+    const active = titleIsActive();
+    if (!active && (titleDrag || scene.antics.trick || scene.antics.story || scene.antics.callback)) {
+      cancelTitleDrag();
+      scene.antics.switchMenu();
+      scene.resetPointer(true);
+      clearTitleQuip();
+    }
+    const dt = Math.min(0.1, seconds);
+    scene.render(renderer.renderer, dt, active ? dt : 0, active);
     for (const id of scene.antics.discoveries) {
       if (career.recordIncident(id)) scene.antics.line = 'marmot suit unlocked!!';
     }
     scene.antics.discoveries.clear();
     const quip = scene.takeQuip();
-    if (quip && titleIsActive()) showTitleQuip(quip.line, quip.screenX, quip.screenY);
+    if (quip && active) showTitleQuip(quip.line, quip.screenX, quip.screenY);
     renderer.recordFrame();
     titleFrame = t;
   }
@@ -1829,8 +1993,9 @@ async function boot() {
         beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
         review = true;
       } else if (summitAt !== null && (sim.summitReadyForSummary ||
-          // Hand off during the Sun's applause. The film owns the Moon reveal.
-          (sim.audacity?.sun.porchPhase === 'beaming' && sim.now - sim.audacity.sun.porchPhaseAt >= 1200))) {
+          // Keep the photo at the star shower. Only the short live fallback continues to the Moon.
+          (!liveTail && sim.audacity?.sun.porchPhase === 'beaming' && sim.now - sim.audacity.sun.porchPhaseAt >= 1200) ||
+          (liveTail && sim.audacity?.sun.porchPhase === 'moonSpot' && sim.now - sim.audacity.sun.porchPhaseAt >= 1450))) {
         summitAt = null;
         summitHitstopMs = 0;
         beatHitstopMs = beatSlowMoMs = beatSlowMoTotalMs = 0;
@@ -1838,14 +2003,21 @@ async function boot() {
       }
     }
     if (pause.onTitleScreen) {
+      pausedBackdropFresh = false;
       renderTitle(t);
     } else if (pause.isLoading) {
+      pausedBackdropFresh = false;
       if (title) disposeTitle();
       titleFrame = -Infinity;
     } else {
       if (title) disposeTitle();
       titleFrame = -Infinity;
-      renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
+      const staticPause = blocked && !restartWipe.covering && !review && !debugTools;
+      if (!staticPause || !pausedBackdropFresh) {
+        renderer.render(blocked ? 0 : dt, input, false, acc / TICK_MS);
+        hud.update(sim, renderer, input);
+        pausedBackdropFresh = staticPause;
+      }
       if (!blocked && eligibleCampaignClimb() && sim.gary.alive && !sim.won) {
         let discovered = false;
         for (const { id } of renderer.visibleDiscoveries()) {
@@ -1854,19 +2026,44 @@ async function boot() {
         if (discovered && !sim.inPeril) audio.playCutsceneCue('shutter');
       }
       if (!blocked && renderer.footContact) audio.footstep(sim, renderer.footContact.x);
-      hud.update(sim, renderer, input);
       if (review) {
         const isAudacityFinale = sim.level.id === 'mt-audacity' && !editor?.isPlaytesting;
-        const fastSprintSkip = skipped3DFinale && sim.mode === 'sprint';
+        const skipFinale = skipped3DFinale;
         skipped3DFinale = false;
         const photoId = firstClearPhotoId === sim.level.id && career.value.campaignClears.includes(firstClearPhotoId)
           ? firstClearPhotoId : undefined;
         firstClearPhotoId = undefined;
         const ceremonyPromotions = pendingPromotions;
         pendingPromotions = [];
-        if (isAudacityFinale && !fastSprintSkip) {
-          pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen(), photoId);
-          playEndingCutscene({ onDone: () => pause.openSummary() });
+        if (isAudacityFinale) {
+          if (!liveTail) pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen(), photoId);
+          const fromPorch = renderer.holdPorch;
+          renderer.holdPorch = false;
+          const finish = () => {
+            audio.setMode('summary');
+            pause.openSummary();
+          };
+          const fallback = () => {
+            if (!sim.audacity || sim.summitReadyForSummary) return finish();
+            liveTail = true;
+            summitAt = sim.now;
+          };
+          if (liveTail || skipFinale || !eligibleCampaignClimb()) {
+            finish();
+          } else {
+            const context = buildCinematicContext();
+            void storyDirector.playById('006B', {
+              kind: 'closing', context, onSkip: fallback, onError: fallback,
+              onDone: () => {
+                const showEnding = storyDirector.checkEligibility('006C', { isCasualCampaign: true, isEligible: true }).play;
+                void storyDirector.playById('006C', {
+                  kind: 'closing', context: { ...context, fromPorch },
+                  onDone: showEnding || fromPorch ? finish : fallback,
+                  onError: fallback,
+                });
+              },
+            });
+          }
         } else if (chapter() || buildCeremonyPayload(ceremonyPromotions)) {
           hud.setCinemascope(false);
           pause.captureSummaryPhoto(renderer.canvas, renderer.garyHeadScreen(), photoId);
@@ -1907,24 +2104,35 @@ async function boot() {
     requestAnimationFrame(frame);
   }
   if (editorRequested) {
-    await openEditor(activeCustomDoc ?? undefined);
-  } else if (activeCustomDoc && activeCommunityCourse && customMods) {
+    const editorRequest: DocumentLoadRequest | undefined = activeCustomDoc
+      ? activeCommunityCourse
+        ? {
+            source: 'remix',
+            origin: {
+              courseId: activeCommunityCourse.id,
+              shortCode: activeCommunityCourse.shortCode,
+              title: activeCommunityCourse.title,
+              author: activeCommunityCourse.author,
+            },
+          }
+        : { source: 'import' }
+      : undefined;
+    await openEditor(activeCustomDoc ?? undefined, editorRequest);
+  } else if (activeCustomDoc && activeCommunityCourse && customBannerMod) {
     pause.setActiveCommunityCourse(activeCommunityCourse);
     await mountCommunityBanner(activeCustomDoc, activeCommunityCourse);
     void getCommunityService().recordAttempt(activeCommunityCourse.id).catch(() => {});
-  } else if (activeCustomDoc && customMods) {
-    const [, , bannerMod] = customMods;
+  } else if (activeCustomDoc && customBannerMod) {
     const docForBanner = activeCustomDoc;
-    customBanner = new bannerMod.CustomCourseBanner({
+    customBanner = new customBannerMod.CustomCourseBanner({
       container,
       doc: docForBanner,
       onOpenInArchitect: () => {
-        void openEditor(docForBanner);
+        void openEditor(docForBanner, { source: 'import' });
       },
     });
-  } else if (customDecodeError && customMods) {
-    const [, , bannerMod] = customMods;
-    bannerMod.showCustomDecodeError(container, customDecodeError);
+  } else if (customDecodeError && customBannerMod) {
+    customBannerMod.showCustomDecodeError(container, customDecodeError);
   }
 
   if (previewScore) await previewScore;

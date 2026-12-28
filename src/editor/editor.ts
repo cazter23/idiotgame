@@ -19,6 +19,7 @@ import {
   type CustomItem,
   type CustomItemKind,
   type CustomLevelDoc,
+  type CustomRemixSource,
   type TerrainStampKind,
   type ValidationIssue,
 } from '../sim/custom-level';
@@ -28,16 +29,66 @@ import type { LevelDef, Pt } from '../sim/level';
 import { Sim, type SimEvent } from '../sim/sim';
 import type { EditorCamera, Renderer } from '../render/renderer';
 import { getCatalogEntry } from './catalog';
-import { EditorGizmos, getEditorItemSpan, getMinSafeSummitX, type EditorSelection, type EditorTool } from './gizmos';
-import { BlueprintStore, makeUniqueCustomId, type SavedBlueprint } from './storage';
-import { EditorUi, type EditorMode } from './ui';
+import { EditorGizmos } from './gizmos';
+import {
+  clampCamera as clampEditorCamera,
+  computeViewportWorldBounds,
+  defaultCameraFor as computeDefaultCamera,
+  focusCameraOnX,
+  panCameraToX,
+  resetCameraForSelection,
+  zoomFactorToWheelDelta,
+} from './editor-camera';
+import {
+  EditorHistory,
+  gameplaySignature,
+  visualSignature,
+} from './editor-history';
+import {
+  CUTOUT_SET,
+  getEditorItemAnchor,
+  getEditorItemSpan,
+  getMinSafeSummitX,
+} from './item-geometry';
+import {
+  getSelectedItemIds,
+  getSelectedNodeIndices,
+  makeItemSelection,
+  makeNodeSelection,
+  type EditorSelection,
+} from './selection';
+import {
+  alignItems,
+  buildRepeatItems,
+  cloneItemGroup,
+  deleteInteriorNodes,
+  distributeItems,
+  makeIdGenerator,
+  nudgeItems,
+  nudgeNodes,
+  type AlignMode,
+} from './operations';
+import { applyPrefabTerrain, BUILTIN_PREFABS, capturePrefab, instantiatePrefab, type PrefabDef } from './prefabs';
+import { DEFAULT_BRUSH, DEFAULT_REPEAT, DEFAULT_SNAP, type RepeatSettings, type SnapSettings } from './settings';
+import type { TerrainBrushSettings } from './terrain-brush';
+import {
+  BlueprintStore,
+  PrefabStore,
+  makeUniqueCustomId,
+  type AutosaveSnapshot,
+  type SavedBlueprint,
+  type StorageError,
+  type StorageErrorCode,
+  type StorageResult,
+} from './storage';
+import { EditorUi } from './ui';
+import { readOrientationStatus, type OrientationSignal } from './orientation';
+import type { DocumentLoadRequest, DocumentLoadSource, EditorMode, EditorTool } from './types';
+import { INSPECTOR_WIDTH_PX } from './utils';
 
-const MAX_HISTORY = 40;
 const DRAG_REBUILD_DEBOUNCE_MS = 120;
 const HOST_STYLE_ID = 'kga-editor-host-style';
-const INSPECTOR_WIDTH_PX = 268;
 const TEMPLATE_IDS = new Set<string>(CUSTOM_TEMPLATES.map((t) => t.build().id));
-const CUTOUT_KINDS = new Set<CustomItemKind>(['pond', 'chasm', 'lavaPit', 'quicksand']);
 
 function ensureHostStyles(): void {
   if (document.getElementById(HOST_STYLE_ID)) return;
@@ -47,6 +98,10 @@ function ensureHostStyles(): void {
 #game.editor-mode-edit > .hud,
 #game.editor-mode-edit > .touch-controls {
   display: none !important;
+}
+#game.editor-mode-edit,
+#game.editor-mode-edit canvas {
+  touch-action: none;
 }
 `;
   document.head.appendChild(style);
@@ -59,32 +114,32 @@ function isTypingTarget(target: EventTarget | null): boolean {
   return tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT';
 }
 
-function gameplaySignature(doc: CustomLevelDoc): string {
-  return JSON.stringify({
-    surface: doc.surface,
-    summitX: doc.summitX,
-    items: doc.items,
-    loadout: doc.loadout,
-    lockedLoadout: Boolean(doc.lockedLoadout),
-    rules: doc.rules,
-    seed: doc.seed ?? 1337,
-  });
+function isFocusedControl(target: EventTarget | null): boolean {
+  if (!(target instanceof HTMLElement)) return false;
+  if (isTypingTarget(target)) return true;
+  const tag = target.tagName;
+  return tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY' || target.getAttribute('role') === 'button';
 }
 
-function visualSignature(doc: CustomLevelDoc): string {
-  return JSON.stringify({
-    theme: doc.theme,
-    look: doc.look,
-    biomes: doc.biomes,
-    midground: doc.midground,
-    rules: doc.rules,
-    loadout: doc.loadout,
-    lockedLoadout: Boolean(doc.lockedLoadout),
-    surface: doc.surface,
-    summitX: doc.summitX,
-    items: doc.items,
-    seed: doc.seed ?? 1337,
-  });
+function describeLoadAction(
+  source: DocumentLoadSource,
+  nextDoc: CustomLevelDoc,
+  request: DocumentLoadRequest,
+): string {
+  const name = nextDoc.name?.trim() || 'Untitled Mountain';
+  const target = request.targetLabel?.trim() || `"${name}"`;
+  switch (source) {
+    case 'template':
+      return `starting template ${target}`;
+    case 'recovery':
+      return `restoring earlier draft ${target}`;
+    case 'import':
+      return `importing ${target}`;
+    case 'remix':
+      return `importing remix ${target}`;
+    default:
+      return `loading ${target}`;
+  }
 }
 
 export interface LevelEditorHost {
@@ -103,14 +158,24 @@ export interface LevelEditorHost {
   /** Close the editor and return cleanly to Title/game. */
   onExit: () => void;
   /** Optional menu sound cue. */
-  onCue?: (cue: 'paper' | 'start' | 'stamp') => void;
+  onCue?: (cue: 'paper' | 'start' | 'stamp' | 'chime') => void;
 }
 
 export class LevelEditorController {
   private readonly store = new BlueprintStore();
+  private readonly prefabStore = new PrefabStore();
   private readonly gizmos: EditorGizmos;
   private readonly ui: EditorUi;
   private readonly onKeyDownBound: (e: KeyboardEvent) => void;
+
+  private prefabs: PrefabDef[] = [...BUILTIN_PREFABS];
+  private activePrefabId: string | null = null;
+  private clipboard: { items: CustomItem[]; centerX: number } | null = null;
+  private pastePreview: { items: CustomItem[]; label?: string } | null = null;
+  private pasteCount = 0;
+  private snap: SnapSettings = { ...DEFAULT_SNAP };
+  private brush: TerrainBrushSettings = { ...DEFAULT_BRUSH };
+  private repeat: RepeatSettings = { ...DEFAULT_REPEAT };
 
   private currentDoc: CustomLevelDoc;
   private currentMode: EditorMode = 'edit';
@@ -119,14 +184,16 @@ export class LevelEditorController {
   private selection: EditorSelection = { kind: 'none' };
   private issues: ValidationIssue[] = [];
   private blueprints: SavedBlueprint[] = [];
+  private autosaveSnapshots: AutosaveSnapshot[] = [];
+  private storageAvailable = true;
+  private lastAutosaveErrorCode: StorageErrorCode | null = null;
+  private lastAutosaveWarning: string | null = null;
   private clearCheckResult: { passed: boolean; clearTimeMs?: number } | null = null;
+  private homeActive = false;
+  private canResume = false;
+  private resumeUpdatedAt: number | undefined;
 
-  private undoStack: CustomLevelDoc[] = [];
-  private redoStack: CustomLevelDoc[] = [];
-  private dragSnapshot: CustomLevelDoc | null = null;
-  private dragGameplaySig: string | null = null;
-  private dragVisualSig: string | null = null;
-  private lastSavedJson = '';
+  private readonly history = new EditorHistory();
   private lastViewportKey = '';
 
   private cam: EditorCamera = { x: 420, y: 300, zoom: 0.72 };
@@ -137,11 +204,26 @@ export class LevelEditorController {
   private docRevision = 0;
   private destroyed = false;
 
-  constructor(private readonly host: LevelEditorHost, initialDoc?: CustomLevelDoc) {
+  constructor(
+    private readonly host: LevelEditorHost,
+    initialDoc?: CustomLevelDoc,
+    initialRequest?: DocumentLoadRequest,
+  ) {
     ensureHostStyles();
-    this.currentDoc = this.resolveInitialDoc(initialDoc);
     this.blueprints = this.store.list();
-    this.lastSavedJson = this.savedJsonForDoc(this.currentDoc.id);
+    this.prefabs = [...BUILTIN_PREFABS, ...this.prefabStore.list()];
+    this.autosaveSnapshots = this.store.listAutosaveSnapshots();
+    this.storageAvailable = this.store.isStorageAvailable();
+    this.homeActive = !initialDoc;
+    if (initialDoc) {
+      this.currentDoc = this.resolveInitialDoc(initialDoc, initialRequest);
+    } else {
+      const welcomeDoc = this.resolveWelcomeDoc();
+      this.currentDoc = welcomeDoc.doc;
+      this.canResume = welcomeDoc.canResume;
+      this.resumeUpdatedAt = welcomeDoc.updatedAt;
+    }
+    this.history.markSaved(this.currentDoc);
     this.issues = validateCustomLevel(this.currentDoc);
     this.cam = this.defaultCameraFor(this.currentDoc);
 
@@ -160,6 +242,9 @@ export class LevelEditorController {
         onDeleteItem: (id) => this.deleteItem(id),
         onDeleteNode: (index) => this.deleteNode(index),
         onInsertNode: (afterIndex, pt) => this.insertNode(afterIndex, pt),
+        onRepeatPlace: (kind, start, end, spacing, maxCount) =>
+          this.repeatPlace(kind, start, end, spacing, maxCount),
+        onPasteAt: (worldX, worldY) => this.pasteFromPreview(worldX, worldY),
         onToast: (msg) => this.ui.showToast(msg),
       },
     );
@@ -168,6 +253,8 @@ export class LevelEditorController {
       onToolChange: (next) => this.setTool(next),
       onPlaceKindChange: (kind) => {
         this.placeKind = kind;
+        this.activePrefabId = null;
+        this.pastePreview = null;
         this.tool = 'place';
         this.syncAll();
       },
@@ -177,13 +264,14 @@ export class LevelEditorController {
       onPlaytest: (fromCamera) => this.startPlaytest(fromCamera, false),
       onStopPlaytest: () => this.stopPlaytest(),
       onStartVerify: () => this.startPlaytest(false, true),
-      onLoadDoc: (doc) => this.loadDoc(doc),
+      onLoadDoc: (doc, request) => this.requestLoadDoc(doc, request ?? {}),
       onSaveBlueprint: () => this.saveCurrentBlueprint(),
       onSaveAsNewBlueprint: () => this.saveAsNewBlueprint(),
       onDeleteBlueprint: (id) => this.deleteBlueprint(id),
       onDuplicateItem: (id) => this.duplicateItem(id),
       onDeleteItem: (id) => this.deleteItem(id),
       onDeleteNode: (index) => this.deleteNode(index),
+      onDeleteNodes: (indices) => this.deleteNodes(indices),
       onFocusX: (x) => this.focusX(x),
       onPanToX: (x) => this.panToX(x),
       onZoomReset: () => this.resetCameraView(),
@@ -194,6 +282,28 @@ export class LevelEditorController {
       onExit: () => this.exit(),
       onPublishCourse: (opts) => this.publishCurrentCourse(opts),
       onImportCourseById: (idOrCode) => this.importCourseById(idOrCode),
+      onNewMountain: () => this.startNewMountainFromWelcome(),
+      onContinueEditing: () => this.continueEditingFromWelcome(),
+      onStartOrientation: () => this.startOrientation(),
+      onClearSelection: () => this.clearSelectionAndTool(),
+      onDropPlace: (kind, clientX, clientY) => this.dropPlaceAt(kind, clientX, clientY),
+      onCue: (cue) => this.host.onCue?.(cue),
+      onPrefabPlace: (id) => this.selectPrefabForPlacement(id),
+      onSavePrefab: (name, includeTerrain) => this.saveSelectionAsPrefab(name, includeTerrain),
+      onRenamePrefab: (id, name) => this.renamePrefab(id, name),
+      onDeletePrefab: (id) => this.deletePrefab(id),
+      onSnapChange: (settings) => this.updateSnap(settings),
+      onBrushChange: (settings) => this.updateBrush(settings),
+      onRepeatChange: (settings) => this.updateRepeat(settings),
+      onAlignSelection: (mode) => this.alignSelection(mode),
+      onDistributeSelection: (axis) => this.distributeSelection(axis),
+      onSetSelectionLocked: (locked) => this.setSelectionLocked(locked),
+      onDuplicateSelection: () => this.duplicateSelection(),
+      onDeleteSelection: () => this.deleteSelection(),
+      onPasteFromClipboard: () => this.pasteClipboard(),
+      onCopySelection: () => this.copySelection(),
+      onCutSelection: () => this.cutSelection(),
+      onToggleItemLock: (id, locked) => this.setItemLocked(id, locked),
     });
 
     this.onKeyDownBound = (e) => this.onKeyDown(e);
@@ -203,7 +313,7 @@ export class LevelEditorController {
     host.renderer.setEditorCamera(this.cam);
     this.rebuildPreviewNow();
     this.syncAll();
-    this.gizmos.setVisible(true);
+    this.gizmos.setVisible(!this.homeActive);
   }
 
   get mode(): EditorMode {
@@ -226,54 +336,112 @@ export class LevelEditorController {
     return { ...this.cam };
   }
 
-  private savedJsonForDoc(id: string): string {
-    const match = this.blueprints.find((bp) => bp.id === id);
-    return match ? JSON.stringify(normalizeCustomLevel(match.doc)) : '';
-  }
-
   private isDirty(): boolean {
-    return !this.lastSavedJson || JSON.stringify(this.currentDoc) !== this.lastSavedJson;
+    return this.history.isDirty(this.currentDoc);
   }
 
-  private resolveInitialDoc(initialDoc?: CustomLevelDoc): CustomLevelDoc {
+  private resolveLoadSource(doc: CustomLevelDoc): DocumentLoadSource {
+    if (TEMPLATE_IDS.has(doc.id)) return 'template';
+    return 'import';
+  }
+
+  private uniqueLocalId(name: string): string {
+    let id = makeUniqueCustomId(name);
+    for (let i = 0; i < 8 && this.blueprints.some((bp) => bp.id === id); i++) {
+      id = makeUniqueCustomId(name);
+    }
+    return id;
+  }
+
+  private prepareDocumentForLoad(
+    nextDoc: CustomLevelDoc,
+    request: DocumentLoadRequest,
+  ): { doc: CustomLevelDoc; source: DocumentLoadSource } {
+    const source = request.source ?? this.resolveLoadSource(nextDoc);
+    const cloned = cloneCustomLevel(nextDoc);
+
+    if (source === 'blueprint' || source === 'recovery') {
+      return { doc: normalizeCustomLevel(cloned), source };
+    }
+
+    // Templates, imports and remixes always get an independent local identity so
+    // saving them can never overwrite another blueprint or published course.
+    if (source === 'import' || source === 'remix') {
+      const originAuthor = request.origin?.author?.trim() || cloned.author?.trim() || '';
+      const originTitle = request.origin?.title?.trim() || cloned.name?.trim() || '';
+      if (!cloned.remixOf) {
+        const remix: CustomRemixSource = {};
+        if (originTitle) remix.title = originTitle;
+        if (originAuthor) remix.author = originAuthor;
+        if (request.origin?.shortCode) remix.shortCode = request.origin.shortCode;
+        if (request.origin?.courseId) remix.courseId = request.origin.courseId;
+        if (Object.keys(remix).length > 0) cloned.remixOf = remix;
+      }
+      if (!cloned.author && request.origin?.author) cloned.author = request.origin.author;
+    }
+
+    cloned.id = this.uniqueLocalId(cloned.name || 'Untitled Mountain');
+    // New identities must pass their own Clear Check before publishing.
+    cloned.verified = false;
+    delete cloned.clearTimeMs;
+    return { doc: normalizeCustomLevel(cloned), source };
+  }
+
+  private resolveInitialDoc(
+    initialDoc?: CustomLevelDoc,
+    initialRequest?: DocumentLoadRequest,
+  ): CustomLevelDoc {
     if (initialDoc) {
-      const cloned = cloneCustomLevel(initialDoc);
-      if (TEMPLATE_IDS.has(cloned.id)) cloned.id = makeUniqueCustomId(cloned.name);
-      return normalizeCustomLevel(cloned);
+      const request: DocumentLoadRequest = initialRequest ?? {
+        source: this.resolveLoadSource(initialDoc),
+      };
+      return this.prepareDocumentForLoad(initialDoc, request).doc;
     }
     const autosaved = this.store.loadAutosave();
     if (autosaved) return normalizeCustomLevel(cloneCustomLevel(autosaved));
     const starter = CUSTOM_TEMPLATES[0]?.build() ?? createBlankCustomLevel();
     const cloned = cloneCustomLevel(starter);
-    cloned.id = makeUniqueCustomId(cloned.name);
+    cloned.id = this.uniqueLocalId(cloned.name);
+    cloned.verified = false;
+    delete cloned.clearTimeMs;
     return normalizeCustomLevel(cloned);
+  }
+
+  private resolveWelcomeDoc(): { doc: CustomLevelDoc; canResume: boolean; updatedAt?: number } {
+    const autosaved = this.store.loadAutosave();
+    if (autosaved) {
+      const doc = normalizeCustomLevel(cloneCustomLevel(autosaved));
+      const matching = this.blueprints.find((bp) => bp.id === doc.id);
+      return {
+        doc,
+        canResume: true,
+        updatedAt: matching?.updatedAt ?? this.autosaveSnapshots[0]?.savedAt,
+      };
+    }
+    if (this.blueprints.length > 0) {
+      const latest = [...this.blueprints].sort((a, b) => b.updatedAt - a.updatedAt)[0];
+      return {
+        doc: normalizeCustomLevel(cloneCustomLevel(latest.doc)),
+        canResume: true,
+        updatedAt: latest.updatedAt,
+      };
+    }
+    const starter = CUSTOM_TEMPLATES[0]?.build() ?? createBlankCustomLevel();
+    const cloned = cloneCustomLevel(starter);
+    cloned.id = this.uniqueLocalId(cloned.name);
+    cloned.verified = false;
+    delete cloned.clearTimeMs;
+    return { doc: normalizeCustomLevel(cloned), canResume: false };
   }
 
   private defaultCameraFor(doc: CustomLevelDoc): EditorCamera {
     const rect = this.host.renderer.canvas.getBoundingClientRect();
-    const zoom = 0.72;
-    // Shift camera slightly right of center so START (x=0) sits well inside the left side
-    // while leaving room for the 268 px right inspector on desktop screens.
-    const visibleW = Math.max(480, (rect.width || 1280) - (rect.width > 900 ? INSPECTOR_WIDTH_PX : 0));
-    const inspectorBiasPx = rect.width > 900 ? INSPECTOR_WIDTH_PX * 0.5 : 0;
-    const focusX = Math.max(240, Math.min(580, visibleW * 0.5 + inspectorBiasPx * 0.65) * 0.85);
-    const groundY = sampleSurfaceY(doc.surface, Math.max(0, Math.min(doc.summitX, focusX)));
-    return { x: Math.min(focusX, doc.summitX * 0.35), y: groundY - 75, zoom };
+    return computeDefaultCamera(doc, rect.width);
   }
 
   private getViewportWorldBounds(): { xMin: number; xMax: number; camX: number } | null {
     const rect = this.host.renderer.canvas.getBoundingClientRect();
-    if (!rect.width || !rect.height) return null;
-    const midY = rect.top + rect.height * 0.5;
-    const rightPx = rect.right - (rect.width > 900 ? INSPECTOR_WIDTH_PX : 0);
-    const leftW = this.host.renderer.screenToWorld(rect.left, midY);
-    const rightW = this.host.renderer.screenToWorld(Math.max(rect.left + 80, rightPx), midY);
-    if (!leftW || !rightW || !Number.isFinite(leftW.x) || !Number.isFinite(rightW.x)) return null;
-    return {
-      xMin: Math.min(leftW.x, rightW.x),
-      xMax: Math.max(leftW.x, rightW.x),
-      camX: this.cam.x,
-    };
+    return computeViewportWorldBounds(this.cam, rect, (cx, cy) => this.host.renderer.screenToWorld(cx, cy));
   }
 
   private syncViewportBounds(): void {
@@ -289,6 +457,49 @@ export class LevelEditorController {
     if (this.destroyed || this.currentMode !== 'edit') return;
     this.gizmos.render();
     this.syncViewportBounds();
+    this.ui.setContextAnchor(this.selectionAnchor());
+    this.ui.frame();
+  }
+
+  private selectionAnchor(): { x: number; y: number } | null {
+    if (this.homeActive) return null;
+    const sel = this.selection;
+    const itemIds = getSelectedItemIds(sel);
+    if (itemIds.length > 0) {
+      let sx = 0;
+      let sy = 0;
+      let count = 0;
+      for (const id of itemIds) {
+        const item = this.currentDoc.items.find((it) => it.id === id);
+        if (!item) continue;
+        const anchor = getEditorItemAnchor(item, this.currentDoc.surface);
+        sx += anchor.x;
+        sy += anchor.y;
+        count++;
+      }
+      if (count === 0) return null;
+      return this.host.renderer.worldToScreen(sx / count, sy / count);
+    }
+    const nodeIndices = getSelectedNodeIndices(sel);
+    if (nodeIndices.length > 0) {
+      let sx = 0;
+      let sy = 0;
+      let count = 0;
+      for (const idx of nodeIndices) {
+        const pt = this.currentDoc.surface[idx];
+        if (!pt) continue;
+        sx += pt.x;
+        sy += pt.y;
+        count++;
+      }
+      if (count === 0) return null;
+      return this.host.renderer.worldToScreen(sx / count, sy / count);
+    }
+    if (sel.kind === 'summit') {
+      const y = sampleSurfaceY(this.currentDoc.surface, this.currentDoc.summitX) - 42;
+      return this.host.renderer.worldToScreen(this.currentDoc.summitX, y);
+    }
+    return null;
   }
 
   /** Called by main.ts whenever debug tools taint a running playtest/verify session. */
@@ -330,51 +541,140 @@ export class LevelEditorController {
         verified: true,
         clearTimeMs,
       };
-      this.store.save(this.currentDoc);
-      this.store.saveAutosave(this.currentDoc);
-      this.blueprints = this.store.list();
-      this.lastSavedJson = JSON.stringify(this.currentDoc);
+      const saveRes = this.store.save(this.currentDoc);
+      this.storageAvailable = saveRes.ok ? this.store.isStorageAvailable() : saveRes.error.storageAvailable;
+      if (saveRes.ok) {
+        this.blueprints = this.store.list();
+        this.history.markSaved(this.currentDoc);
+      }
+      this.autosaveCurrent();
       this.clearCheckResult = { passed: true, clearTimeMs };
       this.host.onCue?.('stamp');
       this.stopPlaytest();
-      this.ui.showToast(`HR CERTIFIED! Cleared in ${(clearTimeMs / 1000).toFixed(1)}s`);
-      this.ui.openShareModal(this.currentDoc);
+      const certifiedLine = `HR CERTIFIED! Cleared in ${(clearTimeMs / 1000).toFixed(1)}s`;
+      if (saveRes.ok) {
+        this.ui.showToast(certifiedLine);
+        this.ui.openShareModal(this.currentDoc);
+      } else {
+        this.ui.showToast(`${certifiedLine} — saving failed, export a copy.`);
+        this.openStorageError(saveRes.error, () => this.persistCurrentBlueprint());
+      }
     } else {
-      this.ui.showToast('Summit reached! Press Tab to return to Field Architect.');
+      this.ui.showToast('Summit reached! Press Ctrl+Enter to return to Field Architect.');
     }
   }
 
-  loadDoc(nextDoc: CustomLevelDoc): void {
+  private autosaveCurrent(): StorageResult<CustomLevelDoc> {
+    const res = this.store.saveAutosave(this.currentDoc);
+    this.storageAvailable = res.ok ? this.store.isStorageAvailable() : res.error.storageAvailable;
+    this.autosaveSnapshots = this.store.listAutosaveSnapshots();
+    if (!res.ok) {
+      if (this.lastAutosaveErrorCode !== res.error.code) {
+        this.lastAutosaveErrorCode = res.error.code;
+        this.ui.showToast(`Autosave unavailable — use Save and keep an exported copy.`);
+      }
+    } else {
+      this.lastAutosaveErrorCode = null;
+      if (res.warning && this.lastAutosaveWarning !== res.warning) {
+        this.lastAutosaveWarning = res.warning;
+        this.ui.showToast('Draft saved, but autosave recovery history could not be updated.');
+      } else if (!res.warning) {
+        this.lastAutosaveWarning = null;
+      }
+    }
+    return res;
+  }
+
+  loadDoc(nextDoc: CustomLevelDoc, request: DocumentLoadRequest = {}): void {
+    this.requestLoadDoc(nextDoc, request);
+  }
+
+  private requestLoadDoc(nextDoc: CustomLevelDoc, request: DocumentLoadRequest): void {
     if (this.destroyed) return;
-    if (this.currentMode !== 'edit') this.stopPlaytest();
+    const source = request.source ?? this.resolveLoadSource(nextDoc);
+    const action = describeLoadAction(source, nextDoc, { ...request, source });
+    const proceed = () => this.applyLoadDoc(nextDoc, { ...request, source });
+    if (!this.isDirty()) {
+      proceed();
+      return;
+    }
+    this.ui.openUnsavedDialog({
+      docName: this.currentDoc.name,
+      actionLabel: action,
+      onSave: () => {
+        const res = this.persistCurrentBlueprint();
+        if (res.ok) {
+          this.host.onCue?.('stamp');
+          this.ui.showToast(`Saved "${res.value.name}"`);
+          proceed();
+        }
+        return res;
+      },
+      onDiscard: () => {
+        proceed();
+      },
+      onCancel: () => {
+        if (request.returnToBlueprints) this.ui.openBlueprintsModal();
+        else this.ui.closeModal();
+      },
+    });
+  }
+
+  private applyLoadDoc(nextDoc: CustomLevelDoc, request: DocumentLoadRequest, silent = false): void {
+    if (this.destroyed) return;
+    const wasPlaytesting = this.currentMode !== 'edit';
+    this.homeActive = false;
+    this.gizmos.setVisible(true);
     this.clearPendingRebuild();
-    this.dragSnapshot = null;
-    this.dragGameplaySig = null;
-    this.dragVisualSig = null;
-    this.undoStack.length = 0;
-    this.redoStack.length = 0;
-    const cloned = cloneCustomLevel(nextDoc);
-    // Assign a fresh ID when starting from a built-in template so saving never overwrites another course.
-    const isTemplate = TEMPLATE_IDS.has(cloned.id);
-    if (isTemplate) cloned.id = makeUniqueCustomId(cloned.name);
-    this.currentDoc = normalizeCustomLevel(cloned);
-    this.lastSavedJson = isTemplate ? '' : this.savedJsonForDoc(this.currentDoc.id);
+    const prepared = this.prepareDocumentForLoad(nextDoc, request);
+    this.currentDoc = prepared.doc;
+    this.history.reset(this.currentDoc);
     this.docRevision++;
     this.selection = { kind: 'none' };
+    this.activePrefabId = null;
+    this.pastePreview = null;
     this.clearCheckResult = null;
     this.cam = this.defaultCameraFor(this.currentDoc);
-    this.host.renderer.setEditorCamera(this.cam);
-    this.store.saveAutosave(this.currentDoc);
     this.issues = validateCustomLevel(this.currentDoc);
-    this.rebuildPreviewNow();
+    if (wasPlaytesting) {
+      this.currentMode = 'edit';
+      this.verifyTainted = false;
+      this.host.container.classList.add('editor-mode-edit');
+      const preview = this.buildPreviewSim();
+      if (preview) {
+        this.host.stopPlaytest(preview);
+      }
+      this.host.renderer.setEditorCamera(this.cam);
+    } else {
+      this.host.renderer.setEditorCamera(this.cam);
+      this.rebuildPreviewNow();
+    }
+    this.autosaveCurrent();
+    this.ui.closeModal();
     this.syncAll();
+    if (silent) return;
     this.host.onCue?.('paper');
-    this.ui.showToast(`Loaded "${this.currentDoc.name}"`);
+    if (prepared.source === 'recovery') {
+      this.ui.showToast(`Restored earlier draft "${this.currentDoc.name}".`);
+    } else if (prepared.source === 'import' || prepared.source === 'remix') {
+      this.ui.showToast(`Imported "${this.currentDoc.name}" as a new local blueprint.`);
+    } else if (prepared.source === 'template') {
+      this.ui.showToast(`Started template "${this.currentDoc.name}".`);
+    } else {
+      this.ui.showToast(`Loaded "${this.currentDoc.name}".`);
+    }
   }
 
   private setTool(next: EditorTool): void {
     if (this.tool === next) return;
     this.tool = next;
+    if (next !== 'place') {
+      this.activePrefabId = null;
+      this.pastePreview = null;
+    }
+    if (next !== 'select') {
+      this.pastePreview = null;
+    }
     this.syncAll();
   }
 
@@ -384,35 +684,25 @@ export class LevelEditorController {
   }
 
   private clampSelection(): void {
-    if (this.selection.kind === 'node') {
-      if (this.selection.index < 0 || this.selection.index >= this.currentDoc.surface.length) {
-        this.selection = { kind: 'none' };
-      }
-    } else if (this.selection.kind === 'item') {
-      const selectedId = this.selection.id;
-      if (!this.currentDoc.items.some((item) => item.id === selectedId)) {
-        this.selection = { kind: 'none' };
-      }
+    if (this.selection.kind === 'node' || this.selection.kind === 'nodes') {
+      const valid = getSelectedNodeIndices(this.selection).filter(
+        (idx) => idx >= 0 && idx < this.currentDoc.surface.length,
+      );
+      this.selection = makeNodeSelection(valid);
+    } else if (this.selection.kind === 'item' || this.selection.kind === 'items') {
+      const existing = new Set(this.currentDoc.items.map((item) => item.id));
+      const valid = getSelectedItemIds(this.selection).filter((id) => existing.has(id));
+      this.selection = makeItemSelection(valid);
     }
-  }
-
-  private pushUndo(snapshot: CustomLevelDoc): void {
-    this.undoStack.push(snapshot);
-    if (this.undoStack.length > MAX_HISTORY) {
-      this.undoStack.splice(0, this.undoStack.length - MAX_HISTORY);
-    }
-    this.redoStack.length = 0;
   }
 
   private mutate(mutator: (doc: CustomLevelDoc) => void, commitHistory: boolean): void {
     if (this.destroyed || this.currentMode !== 'edit') return;
 
     if (!commitHistory) {
-      if (!this.dragSnapshot) {
-        this.dragSnapshot = cloneCustomLevel(this.currentDoc);
-        this.dragGameplaySig = gameplaySignature(this.dragSnapshot);
-        this.dragVisualSig = visualSignature(this.dragSnapshot);
-      }
+      const dragBaseline = this.history.ensureDragSnapshot(this.currentDoc);
+      const beforeSurface = this.docSurfaceKey(this.currentDoc);
+      const beforeLoadout = this.docLoadoutKey(this.currentDoc);
       const prevSummitX = this.currentDoc.summitX;
       mutator(this.currentDoc);
       if (this.currentDoc.summitX < prevSummitX) {
@@ -421,10 +711,10 @@ export class LevelEditorController {
           this.currentDoc.summitX = minSafe;
         }
       }
-      if (this.dragGameplaySig !== null && gameplaySignature(this.currentDoc) !== this.dragGameplaySig) {
+      if (gameplaySignature(this.currentDoc) !== dragBaseline.gameplaySig) {
         this.invalidateCertification();
       }
-      const visualChanged = this.dragVisualSig !== null && visualSignature(this.currentDoc) !== this.dragVisualSig;
+      const visualChanged = visualSignature(this.currentDoc) !== dragBaseline.visualSig;
       this.clampSelection();
       this.issues = validateCustomLevel(this.currentDoc);
       this.syncAll();
@@ -432,18 +722,14 @@ export class LevelEditorController {
         this.docRevision++;
         this.scheduleDebouncedRebuild();
       }
+      this.notifyDocChangeSenses(beforeSurface, beforeLoadout);
       return;
     }
 
-    const beforeSnapshot = this.dragSnapshot ?? cloneCustomLevel(this.currentDoc);
-    const beforeGameplaySig = this.dragGameplaySig ?? gameplaySignature(beforeSnapshot);
-    const beforeVisualSig = this.dragVisualSig ?? visualSignature(beforeSnapshot);
-    const beforeFull = JSON.stringify(beforeSnapshot);
-    const beforeSign = `${beforeSnapshot.name}\0${beforeSnapshot.author ?? ''}`;
-    this.dragSnapshot = null;
-    this.dragGameplaySig = null;
-    this.dragVisualSig = null;
+    const baseline = this.history.consumeCommitBaseline(this.currentDoc);
 
+    const beforeSurface = this.docSurfaceKey(this.currentDoc);
+    const beforeLoadout = this.docLoadoutKey(this.currentDoc);
     const prevSummitX = this.currentDoc.summitX;
     mutator(this.currentDoc);
     if (this.currentDoc.summitX < prevSummitX) {
@@ -453,17 +739,17 @@ export class LevelEditorController {
         this.ui.showToast(`Summit kept at x=${minSafe} so placed items stay safe.`);
       }
     }
-    if (gameplaySignature(this.currentDoc) !== beforeGameplaySig) {
+    if (gameplaySignature(this.currentDoc) !== baseline.gameplaySig) {
       this.invalidateCertification();
     }
     this.currentDoc = normalizeCustomLevel(this.currentDoc);
     const afterFull = JSON.stringify(this.currentDoc);
     const afterSign = `${this.currentDoc.name}\0${this.currentDoc.author ?? ''}`;
-    const visualChanged = visualSignature(this.currentDoc) !== beforeVisualSig || afterSign !== beforeSign;
+    const visualChanged = visualSignature(this.currentDoc) !== baseline.visualSig || afterSign !== baseline.signKey;
 
-    if (afterFull !== beforeFull) {
-      this.pushUndo(beforeSnapshot);
-      this.store.saveAutosave(this.currentDoc);
+    if (afterFull !== baseline.fullJson) {
+      this.history.pushUndo(baseline.snapshot);
+      this.autosaveCurrent();
     }
 
     this.clampSelection();
@@ -474,6 +760,25 @@ export class LevelEditorController {
       this.rebuildPreviewNow();
     }
     this.syncAll();
+    this.notifyDocChangeSenses(beforeSurface, beforeLoadout);
+  }
+
+  private docSurfaceKey(doc: CustomLevelDoc): string {
+    return doc.surface.map((p) => `${p.x},${p.y}`).join('|');
+  }
+
+  private docLoadoutKey(doc: CustomLevelDoc): string {
+    return doc.loadout.join(',');
+  }
+
+  private notifyDocChangeSenses(beforeSurface: string, beforeLoadout: string): void {
+    if (this.homeActive) return;
+    if (this.docSurfaceKey(this.currentDoc) !== beforeSurface) {
+      this.notifyOrientation({ type: 'terrain' });
+    }
+    if (this.docLoadoutKey(this.currentDoc) !== beforeLoadout) {
+      this.notifyOrientation({ type: 'powers' });
+    }
   }
 
   private invalidateCertification(): void {
@@ -485,17 +790,14 @@ export class LevelEditorController {
   }
 
   private undo(): void {
-    if (this.destroyed || this.currentMode !== 'edit' || this.undoStack.length === 0) return;
+    if (this.destroyed || this.currentMode !== 'edit' || !this.history.canUndo) return;
     this.clearPendingRebuild();
-    this.dragSnapshot = null;
-    this.dragGameplaySig = null;
-    this.dragVisualSig = null;
-    const prev = this.undoStack.pop()!;
-    this.redoStack.push(cloneCustomLevel(this.currentDoc));
-    this.currentDoc = normalizeCustomLevel(prev);
+    const prev = this.history.undo(this.currentDoc);
+    if (!prev) return;
+    this.currentDoc = prev;
     this.docRevision++;
     this.clampSelection();
-    this.store.saveAutosave(this.currentDoc);
+    this.autosaveCurrent();
     this.issues = validateCustomLevel(this.currentDoc);
     this.rebuildPreviewNow();
     this.syncAll();
@@ -503,17 +805,14 @@ export class LevelEditorController {
   }
 
   private redo(): void {
-    if (this.destroyed || this.currentMode !== 'edit' || this.redoStack.length === 0) return;
+    if (this.destroyed || this.currentMode !== 'edit' || !this.history.canRedo) return;
     this.clearPendingRebuild();
-    this.dragSnapshot = null;
-    this.dragGameplaySig = null;
-    this.dragVisualSig = null;
-    const next = this.redoStack.pop()!;
-    this.undoStack.push(cloneCustomLevel(this.currentDoc));
-    this.currentDoc = normalizeCustomLevel(next);
+    const next = this.history.redo(this.currentDoc);
+    if (!next) return;
+    this.currentDoc = next;
     this.docRevision++;
     this.clampSelection();
-    this.store.saveAutosave(this.currentDoc);
+    this.autosaveCurrent();
     this.issues = validateCustomLevel(this.currentDoc);
     this.rebuildPreviewNow();
     this.syncAll();
@@ -528,57 +827,441 @@ export class LevelEditorController {
     return candidate;
   }
 
+  private snapXValue(x: number): number {
+    const raw = this.snap.enabled && this.snap.step > 0 ? Math.round(x / this.snap.step) * this.snap.step : Math.round(x);
+    return raw;
+  }
+
   private placeItemAt(kind: CustomItemKind, worldX: number, worldY: number): void {
+    if (this.activePrefabId) {
+      this.placePrefabAt(this.activePrefabId, worldX, worldY);
+      return;
+    }
     if (this.currentDoc.items.length >= CUSTOM_LIMITS.maxItems) {
       this.ui.showToast(`Item limit reached (${CUSTOM_LIMITS.maxItems} max).`);
       return;
     }
-    const clampedX = Math.round(Math.max(40, Math.min(this.currentDoc.summitX - 40, worldX)));
+    const clampedX = Math.max(40, Math.min(this.currentDoc.summitX - 40, this.snapXValue(worldX)));
     const groundY = sampleSurfaceY(this.currentDoc.surface, clampedX);
     const yOffset = Math.round(Math.max(-360, Math.min(120, worldY - groundY)));
     const id = this.nextItemId(kind);
     const entry = getCatalogEntry(kind);
     const item = entry.create(id, clampedX, yOffset);
+    this.ui.noteRecentKind(kind);
     this.mutate((doc) => {
       doc.items.push(item);
     }, true);
     this.selection = { kind: 'item', id };
     this.syncAll();
+    this.notifyOrientation({ type: 'place', kind });
     this.host.onCue?.('paper');
   }
 
   private duplicateItem(id: string): void {
-    const src = this.currentDoc.items.find((item) => item.id === id);
-    if (!src) return;
-    if (this.currentDoc.items.length >= CUSTOM_LIMITS.maxItems) {
+    this.duplicateSelection([id]);
+  }
+
+  private duplicateSelection(explicitIds?: readonly string[]): void {
+    const ids = explicitIds ?? getSelectedItemIds(this.selection);
+    const source = this.currentDoc.items.filter((it) => ids.includes(it.id) && !it.locked);
+    if (source.length === 0) {
+      if (ids.length > 0) this.ui.showToast('Locked objects cannot be duplicated — unlock them first.');
+      return;
+    }
+    const room = CUSTOM_LIMITS.maxItems - this.currentDoc.items.length;
+    if (room <= 0) {
       this.ui.showToast(`Item limit reached (${CUSTOM_LIMITS.maxItems} max).`);
       return;
     }
-    const nextId = this.nextItemId(src.kind);
-    const copy: CustomItem = {
-      ...src,
-      id: nextId,
-      x: Math.round(Math.min(this.currentDoc.summitX - 60, src.x + 120)),
-    };
+    const trimmed = source.slice(0, room);
+    const nextId = makeIdGenerator(this.currentDoc);
+    const stride = this.snap.enabled ? Math.max(120, this.snap.step * 4) : 120;
+    const copies = cloneItemGroup(trimmed, nextId, {
+      dx: stride,
+      summitX: this.currentDoc.summitX,
+      keepExternalTargets: true,
+    });
     this.mutate((doc) => {
-      doc.items.push(copy);
+      doc.items.push(...copies);
     }, true);
-    this.selection = { kind: 'item', id: nextId };
+    this.selection = makeItemSelection(copies.map((c) => c.id));
     this.syncAll();
     this.host.onCue?.('paper');
   }
 
   private deleteItem(id: string): void {
-    const exists = this.currentDoc.items.some((item) => item.id === id);
-    if (!exists) return;
+    this.deleteSelection([id]);
+  }
+
+  private deleteSelection(explicitIds?: readonly string[]): void {
+    const ids = explicitIds ?? getSelectedItemIds(this.selection);
+    const targets = this.currentDoc.items.filter((it) => ids.includes(it.id));
+    if (targets.length === 0) return;
+    const unlocked = targets.filter((it) => !it.locked);
+    const lockedCount = targets.length - unlocked.length;
+    if (unlocked.length === 0) {
+      this.ui.showToast('Locked objects are protected — unlock them to delete.');
+      return;
+    }
+    const removeIds = new Set(unlocked.map((it) => it.id));
     this.mutate((doc) => {
-      doc.items = doc.items.filter((item) => item.id !== id);
+      doc.items = doc.items.filter((item) => !removeIds.has(item.id));
     }, true);
-    if (this.selection.kind === 'item' && this.selection.id === id) {
-      this.selection = { kind: 'none' };
-      this.syncAll();
+    this.clampSelection();
+    this.syncAll();
+    if (lockedCount > 0) {
+      this.ui.showToast(`Deleted ${unlocked.length}; ${lockedCount} locked object${lockedCount === 1 ? '' : 's'} kept.`);
     }
     this.host.onCue?.('paper');
+  }
+
+  private setSelectionLocked(locked: boolean, explicitIds?: readonly string[]): void {
+    const ids = explicitIds ?? getSelectedItemIds(this.selection);
+    if (ids.length === 0) return;
+    const idSet = new Set(ids);
+    let changed = 0;
+    this.mutate((doc) => {
+      for (const item of doc.items) {
+        if (!idSet.has(item.id)) continue;
+        const currently = Boolean(item.locked);
+        if (locked && !currently) {
+          item.locked = true;
+          changed++;
+        } else if (!locked && currently) {
+          delete item.locked;
+          changed++;
+        }
+      }
+    }, true);
+    if (changed > 0) {
+      this.syncAll();
+      this.ui.showToast(
+        locked
+          ? `Locked ${changed} object${changed === 1 ? '' : 's'}.`
+          : `Unlocked ${changed} object${changed === 1 ? '' : 's'}.`,
+      );
+    }
+  }
+
+  private setItemLocked(id: string, locked: boolean): void {
+    this.setSelectionLocked(locked, [id]);
+  }
+
+  private alignSelection(mode: AlignMode): void {
+    const ids = getSelectedItemIds(this.selection);
+    if (ids.length < 2) return;
+    const step = this.snap.enabled ? this.snap.step : null;
+    this.mutate((doc) => {
+      alignItems(doc, ids, mode, step);
+    }, true);
+    this.syncAll();
+    this.host.onCue?.('paper');
+  }
+
+  private distributeSelection(axis: 'x' | 'y'): void {
+    const ids = getSelectedItemIds(this.selection);
+    if (ids.length < 3) {
+      this.ui.showToast('Select at least three objects to distribute evenly.');
+      return;
+    }
+    this.mutate((doc) => {
+      distributeItems(doc, ids, axis);
+    }, true);
+    this.syncAll();
+    this.host.onCue?.('paper');
+  }
+
+  // ── CLIPBOARD ──────────────────────────────────────────────────────────────
+
+  private captureSelectionToClipboard(explicitIds?: readonly string[]): boolean {
+    const ids = explicitIds ?? getSelectedItemIds(this.selection);
+    const items = this.currentDoc.items.filter((it) => ids.includes(it.id));
+    if (items.length === 0) return false;
+    const clones = items.map((it) => ({ ...it }));
+    let minX = Infinity;
+    let maxX = -Infinity;
+    for (const it of clones) {
+      minX = Math.min(minX, it.x);
+      maxX = Math.max(maxX, it.x);
+    }
+    const centerX = (minX + maxX) * 0.5;
+    this.clipboard = { items: clones, centerX };
+    this.pasteCount = 0;
+    this.pastePreview = null;
+    return true;
+  }
+
+  private copySelection(): void {
+    if (this.currentMode !== 'edit') return;
+    if (!this.captureSelectionToClipboard()) return;
+    const count = this.clipboard?.items.length ?? 0;
+    this.syncAll();
+    this.ui.showToast(`Copied ${count} object${count === 1 ? '' : 's'}.`);
+  }
+
+  private cutSelection(): void {
+    if (this.currentMode !== 'edit') return;
+    const ids = getSelectedItemIds(this.selection);
+    const unlockedIds = this.currentDoc.items.filter((it) => ids.includes(it.id) && !it.locked).map((it) => it.id);
+    if (unlockedIds.length === 0) {
+      if (ids.length > 0) this.ui.showToast('Locked objects are protected — unlock them to cut.');
+      return;
+    }
+    this.captureSelectionToClipboard(unlockedIds);
+    const count = unlockedIds.length;
+    const idSet = new Set(unlockedIds);
+    this.mutate((doc) => {
+      doc.items = doc.items.filter((it) => !idSet.has(it.id));
+    }, true);
+    this.selection = makeItemSelection(ids.filter((id) => !idSet.has(id)));
+    this.syncAll();
+    this.ui.showToast(`Cut ${count} object${count === 1 ? '' : 's'}.`);
+    this.host.onCue?.('paper');
+  }
+
+  private pasteClipboardAt(worldX?: number): void {
+    if (this.currentMode !== 'edit') return;
+    const clip = this.clipboard;
+    if (!clip) {
+      this.ui.showToast('Clipboard is empty — copy a selection first.');
+      return;
+    }
+    const room = CUSTOM_LIMITS.maxItems - this.currentDoc.items.length;
+    if (room <= 0) {
+      this.ui.showToast(`Item limit reached (${CUSTOM_LIMITS.maxItems} max).`);
+      return;
+    }
+    if (clip.items.length > room) {
+      this.ui.showToast(`Only ${room} item slot${room === 1 ? '' : 's'} left — cannot paste ${clip.items.length}.`);
+      return;
+    }
+    const stride = this.snap.enabled ? Math.max(120, this.snap.step * 4) : 120;
+    this.pasteCount++;
+    const dx = worldX !== undefined ? Math.round(worldX) - clip.centerX : this.pasteCount * stride;
+    const nextId = makeIdGenerator(this.currentDoc);
+    const copies = cloneItemGroup(clip.items, nextId, {
+      dx,
+      summitX: this.currentDoc.summitX,
+      keepExternalTargets: true,
+    });
+    this.mutate((doc) => {
+      doc.items.push(...copies);
+    }, true);
+    this.selection = makeItemSelection(copies.map((c) => c.id));
+    this.pastePreview = null;
+    this.syncAll();
+    this.ui.showToast(`Pasted ${copies.length} object${copies.length === 1 ? '' : 's'}.`);
+    this.host.onCue?.('paper');
+  }
+
+  private pasteClipboard(): void {
+    this.pasteClipboardAt();
+  }
+
+  private startPastePreview(): void {
+    if (this.currentMode !== 'edit') return;
+    if (!this.clipboard) {
+      this.ui.showToast('Clipboard is empty — copy a selection first.');
+      return;
+    }
+    const clip = this.clipboard;
+    const relative = clip.items.map((it) => ({ ...it, x: Math.round(it.x - clip.centerX) }));
+    this.pastePreview = { items: relative, label: `Paste ${relative.length} object${relative.length === 1 ? '' : 's'}` };
+    this.activePrefabId = null;
+    this.tool = 'select';
+    this.syncAll();
+  }
+
+  private pasteFromPreview(worldX: number, _worldY: number): void {
+    if (!this.clipboard) {
+      this.pastePreview = null;
+      this.syncAll();
+      return;
+    }
+    this.pasteClipboardAt(worldX);
+  }
+
+  // ── REPEAT PLACEMENT ───────────────────────────────────────────────────────
+
+  private repeatPlace(
+    kind: CustomItemKind,
+    start: Pt,
+    end: Pt,
+    spacing: number,
+    maxCount: number,
+  ): void {
+    if (this.currentMode !== 'edit') return;
+    const entry = getCatalogEntry(kind);
+    const nextId = makeIdGenerator(this.currentDoc);
+    const built = buildRepeatItems(
+      this.currentDoc,
+      kind,
+      entry.create,
+      start.x,
+      start.y,
+      end.x,
+      end.y,
+      spacing,
+      maxCount,
+      nextId,
+    );
+    if (built.items.length === 0) {
+      this.ui.showToast('No valid placement spots — check bounds and item limit.');
+      return;
+    }
+    const ids = built.items.map((it) => it.id);
+    this.mutate((doc) => {
+      doc.items.push(...built.items);
+    }, true);
+    this.selection = makeItemSelection(ids);
+    this.ui.noteRecentKind(kind);
+    this.syncAll();
+    this.ui.showToast(
+      `Placed ${built.items.length} × ${entry.shortLabel}${built.skipped > 0 ? ` (${built.skipped} skipped)` : ''}.`,
+    );
+    this.notifyOrientation({ type: 'place', kind });
+    this.host.onCue?.('paper');
+  }
+
+  // ── PREFABS ────────────────────────────────────────────────────────────────
+
+  private refreshPrefabs(): void {
+    this.prefabs = [...BUILTIN_PREFABS, ...this.prefabStore.list()];
+  }
+
+  private selectPrefabForPlacement(id: string): void {
+    const prefab = this.prefabs.find((p) => p.id === id);
+    if (!prefab) return;
+    this.activePrefabId = id;
+    this.pastePreview = null;
+    this.tool = 'place';
+    this.syncAll();
+    this.ui.showToast(`Placing prefab "${prefab.name}" — click the mountain. Esc cancels.`);
+  }
+
+  private placePrefabAt(prefabId: string, worldX: number, _worldY: number): void {
+    const prefab = this.prefabs.find((p) => p.id === prefabId);
+    if (!prefab) return;
+    if (this.currentDoc.items.length >= CUSTOM_LIMITS.maxItems) {
+      this.ui.showToast(`Item limit reached (${CUSTOM_LIMITS.maxItems} max).`);
+      return;
+    }
+    const targetX = Math.max(40, Math.min(this.currentDoc.summitX - 40, this.snapXValue(worldX)));
+    const nextId = makeIdGenerator(this.currentDoc);
+    const placement = instantiatePrefab(prefab, this.currentDoc, targetX, nextId);
+    if (placement.items.length === 0) {
+      this.ui.showToast('No room to place that prefab.');
+      return;
+    }
+    const ids = placement.items.map((it) => it.id);
+    const hasTerrain = Boolean(prefab.terrain && prefab.terrain.nodes.length >= 2);
+    this.mutate((doc) => {
+      doc.items.push(...placement.items);
+      if (hasTerrain) applyPrefabTerrain(doc, prefab, targetX);
+    }, true);
+    this.selection = makeItemSelection(ids);
+    this.syncAll();
+    const firstKind = placement.items[0]?.kind;
+    if (firstKind) this.notifyOrientation({ type: 'place', kind: firstKind });
+    this.ui.showToast(
+      `Placed prefab "${prefab.name}" (${placement.items.length} object${placement.items.length === 1 ? '' : 's'}${placement.skippedItems > 0 ? `, ${placement.skippedItems} skipped` : ''}).`,
+    );
+    this.host.onCue?.('paper');
+  }
+
+  private uniquePrefabId(name: string): string {
+    let id = makeUniqueCustomId(name).replace(/^custom-/, 'prefab-');
+    for (let i = 0; i < 8 && this.prefabs.some((p) => p.id === id); i++) {
+      id = makeUniqueCustomId(name).replace(/^custom-/, 'prefab-');
+    }
+    return id;
+  }
+
+  private saveSelectionAsPrefab(name: string, includeTerrain: boolean): void {
+    const ids = getSelectedItemIds(this.selection);
+    if (ids.length === 0) {
+      this.ui.showToast('Select one or more objects to save as a prefab.');
+      return;
+    }
+    const prefab = capturePrefab(this.currentDoc, ids, name, includeTerrain, this.uniquePrefabId(name || 'prefab'));
+    if (!prefab) {
+      this.ui.showToast('Nothing to save in that selection.');
+      return;
+    }
+    const res = this.prefabStore.save(prefab);
+    if (!res.ok) {
+      if (res.error.code === 'limit' || res.error.code === 'quota') {
+        this.openStorageError(res.error, () => {
+          const retry = this.prefabStore.save(prefab);
+          if (retry.ok) {
+            this.refreshPrefabs();
+            this.syncAll();
+            this.ui.showToast(`Saved prefab "${retry.value.name}".`);
+          }
+          return retry;
+        });
+      } else {
+        this.ui.showToast(res.error.message);
+      }
+      return;
+    }
+    this.refreshPrefabs();
+    this.syncAll();
+    this.ui.showToast(`Saved prefab "${res.value.name}".`);
+    this.host.onCue?.('stamp');
+  }
+
+  private renamePrefab(id: string, name: string): void {
+    if (BUILTIN_PREFABS.some((p) => p.id === id)) return;
+    const trimmed = name.trim();
+    if (!trimmed) return;
+    const res = this.prefabStore.rename(id, trimmed);
+    if (!res.ok) {
+      this.ui.showToast(res.error.message);
+      return;
+    }
+    this.refreshPrefabs();
+    this.syncAll();
+    this.ui.showToast(`Renamed prefab to "${res.value.name}".`);
+  }
+
+  private deletePrefab(id: string): void {
+    if (BUILTIN_PREFABS.some((p) => p.id === id)) {
+      this.ui.showToast('Built-in prefabs cannot be deleted.');
+      return;
+    }
+    const res = this.prefabStore.remove(id);
+    if (!res.ok) {
+      this.ui.showToast(res.error.message);
+      return;
+    }
+    if (this.activePrefabId === id) this.activePrefabId = null;
+    this.refreshPrefabs();
+    this.syncAll();
+    this.ui.showToast(`Deleted prefab "${res.value.name}".`);
+    this.host.onCue?.('paper');
+  }
+
+  // ── PRECISION SETTINGS ─────────────────────────────────────────────────────
+
+  private updateSnap(settings: Partial<SnapSettings>): void {
+    this.snap = { ...this.snap, ...settings };
+    if (this.snap.step <= 0) this.snap.step = 5;
+    this.syncAll();
+  }
+
+  private updateBrush(settings: Partial<TerrainBrushSettings>): void {
+    this.brush = { ...this.brush, ...settings };
+    this.brush.radius = Math.max(16, Math.min(600, this.brush.radius));
+    this.brush.strength = Math.max(0.05, Math.min(1, this.brush.strength));
+    this.syncAll();
+  }
+
+  private updateRepeat(settings: Partial<RepeatSettings>): void {
+    this.repeat = { ...this.repeat, ...settings };
+    this.repeat.spacing = Math.max(20, Math.min(1200, this.repeat.spacing));
+    this.repeat.maxCount = Math.max(1, Math.min(CUSTOM_LIMITS.maxItems, Math.round(this.repeat.maxCount)));
+    this.syncAll();
   }
 
   private insertNode(afterIndex: number, pt: Pt): void {
@@ -591,7 +1274,6 @@ export class LevelEditorController {
       const idx = Math.max(0, Math.min(doc.surface.length, afterIndex + 1));
       doc.surface.splice(idx, 0, newPt);
     }, true);
-    // Find the inserted node index after normalization.
     let bestIdx = 0;
     let bestDist = Infinity;
     for (let i = 0; i < this.currentDoc.surface.length; i++) {
@@ -608,52 +1290,143 @@ export class LevelEditorController {
   }
 
   private deleteNode(index: number): void {
+    this.deleteNodes([index]);
+  }
+
+  private deleteNodes(indices: readonly number[]): void {
     if (this.currentDoc.surface.length <= CUSTOM_LIMITS.minNodes) {
       this.ui.showToast(`At least ${CUSTOM_LIMITS.minNodes} terrain nodes are required.`);
       return;
     }
-    if (index <= 0 || index >= this.currentDoc.surface.length - 1) {
+    const validInterior = indices.filter(
+      (idx) => idx > 0 && idx < this.currentDoc.surface.length - 1,
+    );
+    if (validInterior.length === 0) {
       this.ui.showToast('Start and end terrain anchor nodes cannot be deleted.');
       return;
     }
+    let deleted = 0;
+    let skipped = 0;
     this.mutate((doc) => {
-      doc.surface.splice(index, 1);
+      const res = deleteInteriorNodes(doc, indices);
+      deleted = res.deleted;
+      skipped = res.skipped;
     }, true);
+    if (deleted === 0) {
+      this.ui.showToast('Start and end terrain anchor nodes cannot be deleted.');
+      return;
+    }
     this.selection = { kind: 'none' };
     this.syncAll();
+    if (skipped > 0) this.ui.showToast(`Deleted ${deleted} node${deleted === 1 ? '' : 's'}; ${skipped} kept.`);
     this.host.onCue?.('paper');
   }
 
-  private saveCurrentBlueprint(): void {
-    const saved = this.store.save(this.currentDoc);
-    this.store.saveAutosave(this.currentDoc);
+  private persistCurrentBlueprint(): StorageResult<SavedBlueprint> {
+    const res = this.store.save(this.currentDoc);
+    this.storageAvailable = res.ok ? this.store.isStorageAvailable() : res.error.storageAvailable;
+    if (!res.ok) {
+      this.syncAll();
+      return res;
+    }
+    const autoRes = this.store.saveAutosave(this.currentDoc);
+    this.autosaveSnapshots = this.store.listAutosaveSnapshots();
+    this.lastAutosaveErrorCode = autoRes.ok ? null : autoRes.error.code;
     this.blueprints = this.store.list();
-    this.lastSavedJson = JSON.stringify(this.currentDoc);
+    this.history.markSaved(this.currentDoc);
     this.syncAll();
+    this.notifyOrientation({ type: 'save' });
+    return res;
+  }
+
+  private openStorageError(error: StorageError, retry?: () => StorageResult<unknown>): void {
+    this.ui.openStorageErrorDialog(error, { onRetry: retry });
+  }
+
+  private saveCurrentBlueprint(): void {
+    const res = this.persistCurrentBlueprint();
+    if (!res.ok) {
+      this.openStorageError(res.error, () => {
+        const retryRes = this.persistCurrentBlueprint();
+        if (retryRes.ok) {
+          this.host.onCue?.('stamp');
+          this.ui.showToast(`Saved "${retryRes.value.name}"`);
+        }
+        return retryRes;
+      });
+      return;
+    }
     this.host.onCue?.('stamp');
-    this.ui.showToast(`Saved "${saved.name}"`);
+    this.ui.showToast(`Saved "${res.value.name}"`);
+  }
+
+  private trySaveAsNewBlueprint(): StorageResult<SavedBlueprint> {
+    const base = cloneCustomLevel(this.currentDoc);
+    const newId = this.uniqueLocalId(base.name);
+    base.id = newId;
+    base.verified = false;
+    delete base.clearTimeMs;
+    const nextDoc = normalizeCustomLevel(base);
+    const res = this.store.save(nextDoc);
+    this.storageAvailable = res.ok ? this.store.isStorageAvailable() : res.error.storageAvailable;
+    if (!res.ok) {
+      this.syncAll();
+      return res;
+    }
+    this.currentDoc = nextDoc;
+    this.clearCheckResult = null;
+    this.history.rebaseForIdentity(newId);
+    this.history.markSaved(this.currentDoc);
+    const autoRes = this.store.saveAutosave(this.currentDoc);
+    this.autosaveSnapshots = this.store.listAutosaveSnapshots();
+    this.lastAutosaveErrorCode = autoRes.ok ? null : autoRes.error.code;
+    this.blueprints = this.store.list();
+    this.docRevision++;
+    this.issues = validateCustomLevel(this.currentDoc);
+    this.rebuildPreviewNow();
+    this.syncAll();
+    return res;
   }
 
   private saveAsNewBlueprint(): void {
-    this.currentDoc = {
-      ...this.currentDoc,
-      id: makeUniqueCustomId(this.currentDoc.name),
-    };
-    const saved = this.store.save(this.currentDoc);
-    this.store.saveAutosave(this.currentDoc);
-    this.blueprints = this.store.list();
-    this.lastSavedJson = JSON.stringify(this.currentDoc);
-    this.syncAll();
+    const res = this.trySaveAsNewBlueprint();
+    if (!res.ok) {
+      this.openStorageError(res.error, () => {
+        const retryRes = this.trySaveAsNewBlueprint();
+        if (retryRes.ok) {
+          this.host.onCue?.('stamp');
+          this.ui.showToast(`Saved new copy "${retryRes.value.name}" — run Clear Check before publishing.`);
+        }
+        return retryRes;
+      });
+      return;
+    }
     this.host.onCue?.('stamp');
-    this.ui.showToast(`Saved new copy "${saved.name}"`);
+    this.ui.showToast(`Saved new copy "${res.value.name}" — run Clear Check before publishing.`);
   }
 
-  private deleteBlueprint(id: string): void {
-    this.store.remove(id);
+  private deleteBlueprint(id: string): boolean {
+    const res = this.store.remove(id);
+    this.storageAvailable = res.ok ? this.store.isStorageAvailable() : res.error.storageAvailable;
+    if (!res.ok) {
+      this.openStorageError(res.error, () => {
+        const retryRes = this.store.remove(id);
+        if (retryRes.ok) {
+          this.blueprints = this.store.list();
+          if (this.currentDoc.id === id) this.history.clearSaved();
+          this.storageAvailable = this.store.isStorageAvailable();
+          this.syncAll();
+          this.ui.showToast(`Deleted "${retryRes.value.name}".`);
+        }
+        return retryRes;
+      });
+      return false;
+    }
     this.blueprints = this.store.list();
-    if (this.currentDoc.id === id) this.lastSavedJson = '';
+    if (this.currentDoc.id === id) this.history.clearSaved();
     this.syncAll();
-    this.ui.showToast('Blueprint removed.');
+    this.ui.showToast(`Deleted "${res.value.name}".`);
+    return true;
   }
 
   private generateTerrain(opts: { length: number; steepness: number; roughness: number; peaks: number; seed: number }): void {
@@ -698,7 +1471,7 @@ export class LevelEditorController {
       this.mutate((doc) => {
         doc.items = [];
       }, true);
-      if (this.selection.kind === 'item') {
+      if (getSelectedItemIds(this.selection).length > 0) {
         this.selection = { kind: 'none' };
         this.syncAll();
       }
@@ -713,6 +1486,7 @@ export class LevelEditorController {
       doc.id = keepId;
       doc.name = blank.name;
       delete doc.author;
+      delete doc.remixOf;
       doc.theme = blank.theme;
       delete doc.look;
       delete doc.biomes;
@@ -728,6 +1502,9 @@ export class LevelEditorController {
       delete doc.clearTimeMs;
     }, true);
     this.selection = { kind: 'none' };
+    this.activePrefabId = null;
+    this.pastePreview = null;
+    this.clearCheckResult = null;
     this.cam = this.defaultCameraFor(this.currentDoc);
     this.applyCamera();
     this.syncAll();
@@ -736,16 +1513,7 @@ export class LevelEditorController {
   }
 
   private clampCamera(): void {
-    const maxX = Math.max(this.currentDoc.summitX + 800, 2000);
-    let minSurfY = 400;
-    let maxSurfY = 6500;
-    for (const p of this.currentDoc.surface) {
-      if (p.y < minSurfY) minSurfY = p.y;
-      if (p.y > maxSurfY) maxSurfY = p.y;
-    }
-    this.cam.x = Math.max(-500, Math.min(maxX, this.cam.x));
-    this.cam.y = Math.max(minSurfY - 1200, Math.min(maxSurfY + 900, this.cam.y));
-    this.cam.zoom = Math.max(0.2, Math.min(2.5, this.cam.zoom));
+    clampEditorCamera(this.cam, this.currentDoc);
   }
 
   private applyCamera(): void {
@@ -753,13 +1521,12 @@ export class LevelEditorController {
     if (this.currentMode === 'edit') {
       this.host.renderer.setEditorCamera(this.cam);
       this.syncViewportBounds();
+      this.notifyOrientation({ type: 'camera' });
     }
   }
 
   private panToX(x: number): void {
-    const clampedX = Math.max(0, Math.min(this.currentDoc.summitX, x));
-    this.cam.x = clampedX;
-    this.cam.y = sampleSurfaceY(this.currentDoc.surface, clampedX) - 70;
+    panCameraToX(this.cam, this.currentDoc, x);
     this.applyCamera();
   }
 
@@ -767,8 +1534,7 @@ export class LevelEditorController {
     const rect = this.host.renderer.canvas.getBoundingClientRect();
     const cx = rect.left + (rect.width > 900 ? (rect.width - INSPECTOR_WIDTH_PX) * 0.5 : rect.width * 0.5);
     const cy = rect.top + rect.height * 0.5;
-    const deltaY = -Math.log(factor) / 0.0012;
-    this.zoomAtScreenPoint(deltaY, cx, cy);
+    this.zoomAtScreenPoint(zoomFactorToWheelDelta(factor), cx, cy);
   }
 
   private panByScreenDelta(dxScreen: number, dyScreen: number): void {
@@ -794,46 +1560,20 @@ export class LevelEditorController {
   }
 
   private focusX(x: number): void {
-    this.cam.x = x;
-    this.cam.y = sampleSurfaceY(this.currentDoc.surface, x) - 70;
-    if (this.cam.zoom < 0.65) this.cam.zoom = 0.72;
+    focusCameraOnX(this.cam, this.currentDoc, x);
     this.applyCamera();
   }
 
   private resetCameraView(): void {
-    if (this.selection.kind === 'item') {
-      const selectedId = this.selection.id;
-      const item = this.currentDoc.items.find((entry) => entry.id === selectedId);
-      if (item) {
-        this.cam = { x: item.x, y: sampleSurfaceY(this.currentDoc.surface, item.x) - 70, zoom: 0.85 };
-        this.applyCamera();
-        return;
-      }
-    } else if (this.selection.kind === 'node') {
-      const pt = this.currentDoc.surface[this.selection.index];
-      if (pt) {
-        this.cam = { x: pt.x, y: pt.y - 70, zoom: 0.85 };
-        this.applyCamera();
-        return;
-      }
-    } else if (this.selection.kind === 'summit') {
-      this.cam = {
-        x: this.currentDoc.summitX,
-        y: sampleSurfaceY(this.currentDoc.surface, this.currentDoc.summitX) - 90,
-        zoom: 0.8,
-      };
-      this.applyCamera();
-      return;
-    }
-    this.cam = this.defaultCameraFor(this.currentDoc);
+    const rect = this.host.renderer.canvas.getBoundingClientRect();
+    this.cam = resetCameraForSelection(this.currentDoc, this.selection, rect.width);
     this.applyCamera();
   }
 
   private startPlaytest(fromCamera: boolean, verify: boolean): void {
     if (this.destroyed) return;
     this.clearPendingRebuild();
-    this.dragSnapshot = null;
-    this.dragGameplaySig = null;
+    this.history.clearDrag();
 
     this.issues = validateCustomLevel(this.currentDoc);
     const firstError = this.issues.find((issue) => issue.severity === 'error');
@@ -866,7 +1606,7 @@ export class LevelEditorController {
       let candidate = Math.max(0, Math.min(this.currentDoc.summitX - 180, Math.round(center)));
       // Nudge spawn onto the left bank rim if the camera sits over a carved pit.
       for (const item of this.currentDoc.items) {
-        if (!CUTOUT_KINDS.has(item.kind)) continue;
+        if (!CUTOUT_SET.has(item.kind)) continue;
         const span = getEditorItemSpan(item);
         if (candidate >= span.x1 - 16 && candidate <= span.x2 + 16) {
           candidate = Math.max(0, Math.round(span.x1 - 50));
@@ -879,6 +1619,7 @@ export class LevelEditorController {
 
     this.host.startPlaytest({ level: compiled, startX, verify });
     this.syncAll();
+    this.notifyOrientation({ type: 'playtest' });
     this.host.onCue?.('start');
   }
 
@@ -900,7 +1641,7 @@ export class LevelEditorController {
   private compileCurrentLevel(): LevelDef {
     const compiled = compileCustomLevel(this.currentDoc);
     // Tag compiled level id with docRevision so WorldView/Midground/Ambient rebuild static meshes on edits
-    // while keeping Tab playtest & restartPlaytest on the same revision flat on GPU geometries.
+    // while keeping Ctrl+Enter playtest & restartPlaytest on the same revision flat on GPU geometries.
     return { ...compiled, id: `${compiled.id}#r${this.docRevision}` };
   }
 
@@ -956,16 +1697,27 @@ export class LevelEditorController {
       throw new Error(`Fix ${errors.length} validation error${errors.length === 1 ? '' : 's'} first.`);
     }
     const handle = setLocalHandle(opts.author);
-    this.currentDoc = {
-      ...this.currentDoc,
-      name: opts.title.trim() || this.currentDoc.name,
-      author: handle,
-    };
+    const previousVisibleAuthor = this.currentDoc.author?.trim();
+    const nextDoc = cloneCustomLevel(this.currentDoc);
+    nextDoc.name = opts.title.trim() || nextDoc.name;
+    nextDoc.author = handle;
+    if (!nextDoc.remixOf && previousVisibleAuthor && previousVisibleAuthor !== handle) {
+      const remix: CustomRemixSource = { author: previousVisibleAuthor };
+      const originalTitle = this.currentDoc.name?.trim();
+      if (originalTitle) remix.title = originalTitle;
+      nextDoc.remixOf = remix;
+    }
+    const normalizedDoc = normalizeCustomLevel(nextDoc);
+    const saveRes = this.store.save(normalizedDoc);
+    this.storageAvailable = saveRes.ok ? this.store.isStorageAvailable() : saveRes.error.storageAvailable;
+    if (!saveRes.ok) throw new Error(saveRes.error.message);
+    this.currentDoc = normalizedDoc;
+    this.blueprints = this.store.list();
+    this.history.markSaved(this.currentDoc);
+    this.autosaveCurrent();
     const code = encodeCustomLevel(this.currentDoc);
-    const savedBp = this.store.save(this.currentDoc);
-    this.store.saveAutosave(this.currentDoc);
     const published = await getCommunityService().publishCourse({
-      existingId: savedBp.publishedCourseId,
+      existingId: saveRes.value.publishedCourseId,
       title: this.currentDoc.name,
       author: handle,
       description: opts.description,
@@ -980,12 +1732,16 @@ export class LevelEditorController {
       physicsVersion: COMMUNITY_PHYSICS_VERSION,
       codecVersion: COMMUNITY_CODEC_VERSION,
     });
-    this.store.markPublished(this.currentDoc.id, published.id, published.shortCode);
+    const markRes = this.store.markPublished(this.currentDoc.id, published.id, published.shortCode);
+    if (!markRes.ok) {
+      this.storageAvailable = markRes.error.storageAvailable;
+      this.ui.showToast(`Published as #${published.shortCode}, but local publish link could not be saved.`);
+    }
     this.blueprints = this.store.list();
-    this.lastSavedJson = JSON.stringify(this.currentDoc);
+    this.history.markSaved(this.currentDoc);
     this.host.onCue?.('stamp');
     this.syncAll();
-    this.ui.showToast(`Published as #${published.shortCode}!`);
+    if (markRes.ok) this.ui.showToast(`Published as #${published.shortCode}!`);
     return published;
   }
 
@@ -998,12 +1754,97 @@ export class LevelEditorController {
     if (!decoded.ok) {
       throw new Error(decoded.error || 'Could not decode community course.');
     }
-    this.loadDoc(decoded.doc);
+    this.requestLoadDoc(decoded.doc, {
+      source: 'remix',
+      origin: {
+        courseId: course.id,
+        shortCode: course.shortCode,
+        title: course.title,
+        author: course.author,
+      },
+      targetLabel: `#${course.shortCode}`,
+      returnToBlueprints: true,
+    });
+  }
+
+  private startNewMountainFromWelcome(): void {
+    if (!this.homeActive) return;
+    const firstTime = readOrientationStatus() === 'new';
+    const fresh = createBlankCustomLevel('Fresh Mountain');
+    fresh.id = this.uniqueLocalId(fresh.name);
+    fresh.verified = false;
+    delete fresh.clearTimeMs;
+    this.canResume = false;
+    this.applyLoadDoc(normalizeCustomLevel(fresh), {
+      source: 'blueprint',
+      targetLabel: `"${fresh.name}"`,
+    }, true);
+    if (firstTime) this.startOrientation();
+  }
+
+  private continueEditingFromWelcome(): void {
+    if (!this.homeActive || !this.canResume) return;
+    const firstTime = readOrientationStatus() === 'new';
+    this.homeActive = false;
+    this.gizmos.setVisible(true);
+    this.issues = validateCustomLevel(this.currentDoc);
+    this.rebuildPreviewNow();
+    this.syncAll();
+    this.host.onCue?.('paper');
+    if (firstTime) this.startOrientation();
+  }
+
+  private startOrientation(): void {
+    if (this.destroyed) return;
+    if (this.homeActive) {
+      this.homeActive = false;
+      this.gizmos.setVisible(true);
+      this.issues = validateCustomLevel(this.currentDoc);
+      this.rebuildPreviewNow();
+      this.syncAll();
+    }
+    if (this.currentMode !== 'edit') return;
+    this.ui.startOrientation();
+  }
+
+  private clearSelectionAndTool(): void {
+    if (this.destroyed || this.currentMode !== 'edit') return;
+    this.selection = { kind: 'none' };
+    if (this.tool !== 'select') this.tool = 'select';
+    this.syncAll();
+  }
+
+  private dropPlaceAt(kind: CustomItemKind, clientX: number, clientY: number): void {
+    if (this.destroyed || this.currentMode !== 'edit' || this.homeActive) return;
+    const world = this.host.renderer.screenToWorld(clientX, clientY);
+    if (!world || !Number.isFinite(world.x) || !Number.isFinite(world.y)) return;
+    this.placeKind = kind;
+    this.activePrefabId = null;
+    this.pastePreview = null;
+    this.tool = 'place';
+    this.syncAll();
+    this.placeItemAt(kind, world.x, world.y);
+  }
+
+  private notifyOrientation(signal: OrientationSignal): void {
+    if (this.destroyed || this.homeActive) return;
+    if (this.currentMode !== 'edit' && signal.type !== 'playtest') return;
+    this.ui.notifyOrientation(signal);
   }
 
   private syncAll(): void {
     if (this.destroyed) return;
-    this.gizmos.setState(this.currentDoc, this.tool, this.placeKind, this.selection);
+    const activePrefab = this.activePrefabId
+      ? this.prefabs.find((p) => p.id === this.activePrefabId) ?? null
+      : null;
+    this.gizmos.setState(this.currentDoc, this.tool, this.placeKind, this.selection, {
+      snap: this.snap,
+      brush: this.brush,
+      repeat: this.repeat,
+      prefab: activePrefab,
+      clipboardPreview: this.pastePreview,
+    });
+    const orientationStatus = this.homeActive ? readOrientationStatus() : 'new';
     this.ui.update({
       doc: this.currentDoc,
       mode: this.currentMode,
@@ -1011,20 +1852,56 @@ export class LevelEditorController {
       placeKind: this.placeKind,
       selection: this.selection,
       issues: this.issues,
-      canUndo: this.undoStack.length > 0,
-      canRedo: this.redoStack.length > 0,
+      canUndo: this.history.canUndo,
+      canRedo: this.history.canRedo,
       blueprints: this.blueprints,
+      autosaveSnapshots: this.autosaveSnapshots,
+      storageAvailable: this.storageAvailable,
       dirty: this.isDirty(),
       viewportBounds: this.getViewportWorldBounds(),
       clearCheckResult: this.clearCheckResult,
+      prefabs: this.prefabs,
+      activePrefabId: this.activePrefabId,
+      snap: this.snap,
+      brush: this.brush,
+      repeat: this.repeat,
+      hasClipboard: Boolean(this.clipboard),
+      welcome: this.homeActive
+        ? {
+            visible: true,
+            resumeName: this.canResume ? this.currentDoc.name : undefined,
+            resumeUpdatedAt: this.resumeUpdatedAt,
+            firstTime: orientationStatus === 'new',
+            orientationStatus,
+            blueprintCount: this.blueprints.length,
+            storageAvailable: this.storageAvailable,
+          }
+        : undefined,
     });
+  }
+
+  private selectAll(): void {
+    if (this.currentMode !== 'edit') return;
+    if (this.tool === 'terrain') {
+      const indices = this.currentDoc.surface.map((_, idx) => idx);
+      this.selection = makeNodeSelection(indices);
+    } else {
+      this.selection = makeItemSelection(this.currentDoc.items.map((it) => it.id));
+    }
+    this.syncAll();
   }
 
   private onKeyDown(event: KeyboardEvent): void {
     if (this.destroyed) return;
-    if (isTypingTarget(event.target)) return;
+    const active = document.activeElement;
+    if (isTypingTarget(event.target) || isTypingTarget(active)) return;
+    if (this.homeActive) return;
 
-    if (event.key === 'Tab') {
+    const mod = event.ctrlKey || event.metaKey;
+
+    // Ctrl/Cmd+Enter toggles playtest without stealing Tab from keyboard focus navigation.
+    if (mod && event.key === 'Enter') {
+      if (isFocusedControl(event.target) || isFocusedControl(active)) return;
       event.preventDefault();
       event.stopImmediatePropagation();
       if (this.currentMode === 'edit') this.startPlaytest(false, false);
@@ -1036,7 +1913,9 @@ export class LevelEditorController {
       return;
     }
 
-    const mod = event.ctrlKey || event.metaKey;
+    // Let focused buttons, links and summaries keep their native keyboard behavior.
+    if (!mod && (isFocusedControl(event.target) || isFocusedControl(active))) return;
+
     const lower = event.key.toLowerCase();
 
     if (mod && lower === 'z') {
@@ -1055,16 +1934,50 @@ export class LevelEditorController {
       this.saveCurrentBlueprint();
       return;
     }
+    if (mod && lower === 'c') {
+      event.preventDefault();
+      this.copySelection();
+      return;
+    }
+    if (mod && lower === 'x') {
+      event.preventDefault();
+      this.cutSelection();
+      return;
+    }
+    if (mod && lower === 'v') {
+      event.preventDefault();
+      if (event.shiftKey) this.startPastePreview();
+      else this.pasteClipboard();
+      return;
+    }
     if (mod && lower === 'd') {
-      if (this.selection.kind === 'item') {
-        event.preventDefault();
-        this.duplicateItem(this.selection.id);
-      }
+      event.preventDefault();
+      this.duplicateSelection();
+      return;
+    }
+    if (mod && lower === 'a') {
+      event.preventDefault();
+      this.selectAll();
       return;
     }
 
-    if (mod || event.altKey) return;
+    const isArrow =
+      event.key === 'ArrowLeft' ||
+      event.key === 'ArrowRight' ||
+      event.key === 'ArrowUp' ||
+      event.key === 'ArrowDown';
+    if (mod || (event.altKey && !isArrow)) return;
 
+    if (event.key === '?') {
+      event.preventDefault();
+      this.ui.openHelpModal();
+      return;
+    }
+    if (event.key === '/') {
+      event.preventDefault();
+      this.ui.focusPaletteSearch();
+      return;
+    }
     if (lower === 'v') {
       event.preventDefault();
       this.setTool('select');
@@ -1074,9 +1987,15 @@ export class LevelEditorController {
     } else if (lower === 'p') {
       event.preventDefault();
       this.setTool('place');
+    } else if (lower === 'r') {
+      event.preventDefault();
+      this.setTool('repeat');
     } else if (lower === 'x') {
       event.preventDefault();
       this.setTool('erase');
+    } else if (lower === 'h') {
+      event.preventDefault();
+      this.ui.toggleFocusMode();
     } else if (lower === 'f') {
       event.preventDefault();
       this.resetCameraView();
@@ -1087,38 +2006,65 @@ export class LevelEditorController {
       event.preventDefault();
       this.zoomByFactor(1 / 1.22);
     } else if (event.key === 'Delete' || event.key === 'Backspace') {
-      if (this.selection.kind === 'item') {
+      const itemIds = getSelectedItemIds(this.selection);
+      const nodeIndices = getSelectedNodeIndices(this.selection);
+      if (itemIds.length > 0) {
         event.preventDefault();
-        this.deleteItem(this.selection.id);
-      } else if (this.selection.kind === 'node') {
+        this.deleteSelection(itemIds);
+      } else if (nodeIndices.length > 0) {
         event.preventDefault();
-        this.deleteNode(this.selection.index);
+        this.deleteNodes(nodeIndices);
       }
     } else if (event.key === 'Escape') {
+      if (this.activePrefabId || this.pastePreview) {
+        event.preventDefault();
+        this.activePrefabId = null;
+        this.pastePreview = null;
+        this.syncAll();
+        return;
+      }
       if (this.selection.kind !== 'none' || this.tool !== 'select') {
         event.preventDefault();
         this.selection = { kind: 'none' };
         this.tool = 'select';
         this.syncAll();
       }
-    } else if (
-      event.key === 'ArrowLeft' ||
-      event.key === 'ArrowRight' ||
-      event.key === 'ArrowUp' ||
-      event.key === 'ArrowDown'
-    ) {
+    } else if (isArrow) {
       event.preventDefault();
+      const itemIds = getSelectedItemIds(this.selection);
+      const nodeIndices = getSelectedNodeIndices(this.selection);
+      if (itemIds.length > 0 || nodeIndices.length > 0) {
+        const baseStep = event.altKey ? 1 : this.snap.enabled ? this.snap.step : 10;
+        const step = event.shiftKey ? baseStep * 5 : baseStep;
+        const dx = event.key === 'ArrowLeft' ? -step : event.key === 'ArrowRight' ? step : 0;
+        const dy = event.key === 'ArrowUp' ? -step : event.key === 'ArrowDown' ? step : 0;
+        if (itemIds.length > 0) {
+          this.mutate((doc) => nudgeItems(doc, itemIds, dx, dy, null), true);
+        } else {
+          this.mutate((doc) => nudgeNodes(doc, nodeIndices, dx, dy), true);
+        }
+        this.syncAll();
+        return;
+      }
       const step = (event.shiftKey ? 420 : 180) / Math.max(0.25, this.cam.zoom);
       if (event.key === 'ArrowLeft') this.cam.x -= step;
       else if (event.key === 'ArrowRight') this.cam.x += step;
       else if (event.key === 'ArrowUp') this.cam.y -= step * 0.6;
       else if (event.key === 'ArrowDown') this.cam.y += step * 0.6;
       this.applyCamera();
+    } else if (lower === 'w' || lower === 'a' || lower === 's' || lower === 'd') {
+      event.preventDefault();
+      const step = (event.shiftKey ? 420 : 180) / Math.max(0.25, this.cam.zoom);
+      if (lower === 'a') this.cam.x -= step;
+      else if (lower === 'd') this.cam.x += step;
+      else if (lower === 'w') this.cam.y -= step * 0.6;
+      else if (lower === 's') this.cam.y += step * 0.6;
+      this.applyCamera();
     }
   }
 
   private exit(): void {
-    this.store.saveAutosave(this.currentDoc);
+    if (!this.homeActive) this.autosaveCurrent();
     this.destroy();
     this.host.onExit();
   }
