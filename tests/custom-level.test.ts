@@ -37,7 +37,8 @@ import { Sim } from '../src/sim/sim';
 import { getRegisteredItemSpan } from '../src/sim/custom-registry';
 import { resolveTheme, THEMES } from '../src/render/themes';
 import { PROP_REGISTRY } from '../src/render/vignettes';
-import { PROP_KIND_OPTIONS } from '../src/editor/catalog';
+import { createCatalogItem, getCatalogEntry, PROP_KIND_OPTIONS } from '../src/editor/catalog';
+import { MARMOT_GAGS } from '../src/sim/level';
 import { trackForLevel } from '../src/audio/samples';
 import { Terrain } from '../src/sim/terrain';
 
@@ -946,4 +947,45 @@ test('all new Field Architect prop builders render meshes cleanly and dispose ev
   });
   assert.ok(meshCount >= NEW_CUSTOM_PROP_KINDS.length * 4, `expected rich meshes for all new props, got ${meshCount}`);
   view.dispose();
+});
+
+test('a pre-Wave 2B KGA2_ code preserves the original marmot indices and the omitted gag', () => {
+  const legacy = 'KGA2_AQBbMiwiY3VzdABvbS11bnRpdABsZWQtcGVha5AiLCJVAQQgUAECADAsWzAsMSwyIF0sMzQwANIzMAEAgDUyMCwyOTYlAbAxAKE4OQCgNzSVAKExAFAzAZAyNwChWjkB4TYDEAPiMgNwXQAsW1szOCwibQQwIgSxLDE1LG7IdWxsAFMtMQbAAjElAiIxAiA0NQIvLDF9AiUyAiAHsQIuCwACIzMQIiw0MwRPMSwzFQIlNAIgOARPMSw0GQIlNSIPAARPMSw1FQIlNgIgNwRPMSw2YQIlNyIsNgHwAi83XQIlOAIgFRECLjgCJTkQIiw3MARPMSw58xMmFVA3NQRfACAVZxVwXDc5BH8AIBWGMRWQOCsc8AJPMRWmMRWwODiXBI8AIBXGMRXQOTMEj8sAIBXmMRXwOTcEjwAgZRYGMRYQMTAkwAJfMcUWNjEWQDEwNgSvACBlFmYxFnAxMSmwAl5dAF1d';
+  const decoded = decodeCustomLevel(legacy);
+  assert.ok(decoded.ok);
+  const cameos = compileCustomLevel(decoded.doc).marmots;
+  assert.deepEqual(cameos?.map(({ gag }) => gag), [
+    'sketch', 'practiceHop', 'miniShrine', 'honeyHeist', 'sled', 'staticSummit', 'snowboard',
+    'marshmallow', 'auroraCheer', 'sunbathe', 'lavaSmore', 'palmFan', 'sunHat', 'sandCastle',
+    'obeliskCheer', 'cloudClipboard', 'zeroGFloat', 'finalePanel', undefined,
+  ]);
+  assert.ok(cameos?.every(({ beanie, facing }) => beanie && facing === -1));
+});
+
+test('Field Architect exposes the canonical marmot gags and compiles the appended KGA2_ values', () => {
+  const newGags = ['safetyDemo', 'burrowRelay', 'fieldCamera', 'impactLab', 'emergencyCrew', 'stampOffice'] as const;
+  assert.deepEqual(MARMOT_GAGS.slice(18), newGags);
+  const item = createCatalogItem('prop', 'demo', 430, undefined, 'marmot');
+  const fields = getCatalogEntry('prop').fields.filter((field) => field.when?.(item));
+  const gagField = fields.find((field) => field.key === 'gag');
+  assert.ok(gagField?.type === 'select');
+  assert.deepEqual(gagField.options.map(({ value }) => value), [...MARMOT_GAGS]);
+  assert.ok(gagField.options.some(({ value }) => value === gagField.defaultValue));
+  assert.ok(fields.some((field) => field.key === 'beanie'));
+  const doc = createBlankCustomLevel();
+  doc.version = CUSTOM_LEVEL_V2;
+  const items = newGags.map((gag, i) => ({
+    id: gag, kind: 'prop', propKind: 'marmot', x: 430 + i * 75, gag, beanie: i % 2 === 0, facing: -1,
+  } as const));
+  const code = encodeCustomLevel({ ...doc, items });
+  assert.ok(code.startsWith(CUSTOM_CODE_PREFIX_V2));
+  const roundTrip = decodeCustomLevel(code);
+  assert.ok(roundTrip.ok);
+  assert.deepEqual(
+    compileCustomLevel(roundTrip.doc).marmots?.map(({ x, gag, beanie, facing }) => ({ x, gag, beanie, facing })),
+    items.map(({ x, gag, beanie, facing }) => ({ x, gag, beanie, facing })),
+  );
+  assert.ok(item.kind === 'prop' && item.gag === gagField.defaultValue);
+  const fallback = compileCustomLevel({ ...doc, items: [{ ...item, gag: undefined }] }).marmots?.[0];
+  assert.ok(fallback && fallback.gag === undefined);
 });

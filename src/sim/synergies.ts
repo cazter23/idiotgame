@@ -2,7 +2,6 @@ import Matter from 'matter-js';
 import {
   BOULDERS,
   CHALLENGE,
-  ENERGY,
   FEATHER,
   GARY,
   POND,
@@ -197,7 +196,7 @@ export function applyClutchBonus(ctx: SynergyContext, now: number): boolean {
   if (now - ctx.synergyCooldowns.lastClutchAt < SKILL.clutchCooldownMs) return false;
   ctx.synergyCooldowns.lastClutchAt = now;
   ctx.onClutchSave();
-  ctx.powers.energy = Math.min(ENERGY.max, ctx.powers.energy + SKILL.clutchFaithBonus);
+  ctx.powers.energy = Math.min(ctx.powers.energyCap, ctx.powers.energy + SKILL.clutchFaithBonus);
   g.hypedUntil = now + SKILL.clutchHypedMs;
   if (ctx.mode === 'sprint') ctx.boostZeal(SKILL.clutchZealBonus);
   ctx.emit({ type: 'clutchSave', x: g.x, y: g.y, refund: SKILL.clutchFaithBonus });
@@ -378,10 +377,12 @@ export function resolveGaryPillarContact(
     // Grounded springboard vault once on initial top-lift contact (never every 60 Hz collisionActive tick).
     if (!ctx.won && started && liftingFromTop && g.alive && !safePillarStop) {
       g.interruptPray(now);
+      const liftUpVel =
+        POWERS.earth.liftUpVel * (ctx.modifiers.clumsyGod ? CHALLENGE.clumsyEarthFactor : 1);
       const vx = g.facing > 0 && !g.engaging
         ? Math.max(g.body.velocity.x, Math.min(SKILL.surfMaxSpeed, g.body.velocity.x + POWERS.earth.liftForwardBoost))
         : g.body.velocity.x;
-      const vy = Math.min(g.body.velocity.y, -POWERS.earth.liftUpVel);
+      const vy = Math.min(g.body.velocity.y, -liftUpVel);
       Matter.Body.setVelocity(g.body, { x: vx, y: vy });
       g.lastGroundAt = -1e9;
       g.lastIceAt = -1e9;
@@ -396,8 +397,10 @@ export function resolveGaryPillarContact(
     } else if (!ctx.won && !started && liftingFromTop && g.alive && !safePillarStop) {
       // While the pillar rises faster than liftUpVel under Gary's boots, prevent its 0.9 static friction
       // and grounded applyDrive from erasing his vault's forward arc (without compounding velocity).
+      const liftUpVel =
+        POWERS.earth.liftUpVel * (ctx.modifiers.clumsyGod ? CHALLENGE.clumsyEarthFactor : 1);
       const keepVx = g.facing > 0 && g.prevVel.x > GARY.walkSpeed ? g.prevVel.x : null;
-      const keepVy = g.prevVel.y < -3 ? -POWERS.earth.liftUpVel * 0.85 : null;
+      const keepVy = g.prevVel.y < -3 ? -liftUpVel * 0.85 : null;
       if (keepVx !== null || keepVy !== null) {
         g.lastGroundAt = -1e9;
         g.lastIceAt = -1e9;
@@ -725,7 +728,9 @@ function bounceGaryOnNimbus(ctx: SynergyContext, pad: NimbusPad, now: number, el
     nextVx = Math.max(nextVx, preVx);
     g.trialLaunch('nimbus');
   }
-  const upVel = ctx.won ? cfg.upVel * 1.16 : cfg.upVel;
+  const bounceScale = ctx.modifiers.clumsyGod ? CHALLENGE.clumsyNimbusFactor : 1;
+  nextVx *= bounceScale;
+  const upVel = (ctx.won ? cfg.upVel * 1.16 : cfg.upVel) * bounceScale;
   Matter.Body.setVelocity(g.body, { x: nextVx, y: -upVel });
 
   g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + cfg.bounceGraceMs);
@@ -884,7 +889,8 @@ export function stepNimbusInteractions(ctx: SynergyContext, now: number): void {
       if (withinX && onBand && b.velocity.y > 1.5) {
         pad.bouncedAt.set(b, now);
         pad.lastBounceAt = now;
-        Matter.Body.setVelocity(b, { x: b.velocity.x, y: -cfg.upVel * 0.8 });
+        const bounceScale = ctx.modifiers.clumsyGod ? CHALLENGE.clumsyNimbusFactor : 1;
+        Matter.Body.setVelocity(b, { x: b.velocity.x, y: -cfg.upVel * 0.8 * bounceScale });
         ctx.emit({ type: 'nimbusBounce', x: pad.x, y: pad.y, kind: 'creature', electrified });
       }
     }

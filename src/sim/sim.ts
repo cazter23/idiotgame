@@ -41,6 +41,7 @@ import {
   type Spawner,
 } from './hazards';
 import { getTriggerPadTargets } from './custom-level';
+import { hasBonusModifier } from './modifiers';
 import { ALL_POWERS, DEFAULT_LOADOUT, GodPowers, normalizeLoadout, resolveAllowedLoadout, type Pillar, type PowerKind } from './powers';
 import { Ragdoll, Souvenir, type Pose, type RagdollSpawn } from './ragdoll';
 import { CAUSES, LINES, SHRINE_NAMES, pickLine } from './lines';
@@ -64,7 +65,12 @@ export interface Modifiers {
   ironGary?: boolean;
   extraDumb?: boolean;
   clumsyGod?: boolean;
+  turboGary?: boolean;
+  tightFaith?: boolean;
+  lowGravity?: boolean;
 }
+
+export { countActiveModifiers } from './modifiers';
 
 export interface SimDebugFlags {
   /** Gary cannot die (still bounces/reacts so hazards & terrain can be inspected). */
@@ -539,7 +545,7 @@ export class Sim implements Ctx {
     this.chatter = mulberry32(seed ^ 0x2c1b3c6d);
     // Extra constraint iterations keep the ragdoll's joints from stretching.
     this.engine = Matter.Engine.create({ positionIterations: 8, velocityIterations: 6, constraintIterations: 4 });
-    this.engine.gravity.y = this.level.rules?.gravityScale ?? 1;
+    this.engine.gravity.y = this.baseGravityScale();
     this.world = this.engine.world;
     this.triggerPadPressed = (this.level.triggerPads ?? []).map(() => false);
 
@@ -582,13 +588,12 @@ export class Sim implements Ctx {
     }, resolvedLoadout);
     this.powers.captureReplay = this.replayCapture;
     this.initialLoadout = [...this.powers.loadout];
-    if (this.level.rules?.faithMaxScale !== undefined && this.level.rules.faithMaxScale !== 1) {
-      const cap = ENERGY.max * this.level.rules.faithMaxScale;
-      if (cap < ENERGY.max) {
-        this.powers.energy = Math.min(cap, this.powers.energy);
-      } else {
-        this.faithReserve = cap - ENERGY.max;
-      }
+    const initialFaithCap = ENERGY.max * this.effectiveFaithMaxScale();
+    this.powers.energyCap = Math.min(ENERGY.max, initialFaithCap);
+    if (initialFaithCap < ENERGY.max) {
+      this.powers.energy = Math.min(initialFaithCap, this.powers.energy);
+    } else {
+      this.faithReserve = Math.max(0, initialFaithCap - ENERGY.max);
     }
     this.requisitionPool = opts.requisitionPool
       ? [...new Set(opts.requisitionPool)]
@@ -723,10 +728,20 @@ export class Sim implements Ctx {
     return true;
   }
 
+  private baseGravityScale(): number {
+    const levelScale = this.level.rules?.gravityScale ?? 1;
+    return levelScale * (this.modifiers.lowGravity ? CHALLENGE.lowGravityScale : 1);
+  }
+
+  private effectiveFaithMaxScale(): number {
+    const levelScale = this.level.rules?.faithMaxScale ?? 1;
+    return levelScale * (this.modifiers.tightFaith ? CHALLENGE.tightFaithMaxScale : 1);
+  }
+
   private worldRuleContext(now: number): WorldRuleContext {
     return {
       now,
-      baseGravityScale: this.level.rules?.gravityScale ?? 1,
+      baseGravityScale: this.baseGravityScale(),
       garyX: this.gary.x,
       garyY: this.gary.y,
     };
@@ -737,7 +752,7 @@ export class Sim implements Ctx {
     if (runTickHooks) {
       for (const rule of this.worldRules) rule.onTick?.(ctx);
     }
-    let gravityScale = this.level.rules?.gravityScale ?? 1;
+    let gravityScale = this.baseGravityScale();
     let hasRuleMultiplier = false;
     for (const rule of this.worldRules) {
       const multiplier = rule.getGravityMultiplier?.(ctx) ?? null;
@@ -755,7 +770,12 @@ export class Sim implements Ctx {
         }
       }
     }
-    if (hasRuleMultiplier || this.level.rules?.gravityScale !== undefined || (zones && zones.length > 0)) {
+    if (
+      hasRuleMultiplier ||
+      this.level.rules?.gravityScale !== undefined ||
+      this.modifiers.lowGravity ||
+      (zones && zones.length > 0)
+    ) {
       this.engine.gravity.y = gravityScale;
     }
   }
@@ -767,7 +787,12 @@ export class Sim implements Ctx {
 
   /** Un-modified Official (One Life) Sunset Sprint run eligible for Medals and Official Sprint PBs. */
   get officialSprint(): boolean {
-    return this.mode === 'sprint' && !this.sprintPractice && !this.modifiers.extraDumb && !this.modifiers.clumsyGod;
+    return this.mode === 'sprint' && Boolean(this.modifiers.ironGary) && !hasBonusModifier(this.modifiers);
+  }
+
+  /** Alias matching the guard terminology used in Sprint records and leaderboard checks. */
+  get isOfficialSprint(): boolean {
+    return this.officialSprint;
   }
 
   /** Elapsed run clock in ms: freezes the instant Gary wins, or dies in a one-life (Iron Gary) run. */
@@ -1074,8 +1099,10 @@ export class Sim implements Ctx {
     g.beginTick();
     for (const h of this.hazards) h.update(now);
     for (const s of this.spawners) s.update(now);
-    const walkScale = this.level.rules?.walkSpeedScale;
-    if (walkScale !== undefined && walkScale !== 1) {
+    const walkScale =
+      (this.level.rules?.walkSpeedScale ?? 1) *
+      (this.modifiers.turboGary ? CHALLENGE.turboWalkFactor : 1);
+    if (walkScale !== 1) {
       g.windStrideFactor *= walkScale;
     }
     const phaseOneWay = this.shouldPhaseOneWay(g);
@@ -1093,19 +1120,20 @@ export class Sim implements Ctx {
     const faithRegenMult =
       (1 + (this.mode === 'sprint' ? this.gary.zeal * SPRINT.zealFaithBonus : 0)) * faithRegenScale;
     const preEnergy = this.powers.energy;
+    const faithMaxScale = this.effectiveFaithMaxScale();
+    const effectiveFaithCap = ENERGY.max * faithMaxScale;
+    this.powers.energyCap = Math.min(ENERGY.max, effectiveFaithCap);
     this.powers.update(
       now,
       this.shrines.length,
       faithRegenMult,
       faithRegenScale === 0 ? 0 : this.devotionTier * SKILL.devotionRegenPerTier,
     );
-    const faithMaxScale = this.level.rules?.faithMaxScale;
-    if (faithMaxScale !== undefined && faithMaxScale !== 1) {
-      const effMax = ENERGY.max * faithMaxScale;
-      if (effMax < ENERGY.max) {
-        this.powers.energy = Math.min(effMax, this.powers.energy);
+    if (faithMaxScale !== 1) {
+      if (effectiveFaithCap < ENERGY.max) {
+        this.powers.energy = Math.min(effectiveFaithCap, this.powers.energy);
       } else {
-        const maxReserve = effMax - ENERGY.max;
+        const maxReserve = effectiveFaithCap - ENERGY.max;
         if (this.powers.energy < ENERGY.max && this.faithReserve > 0) {
           const transfer = Math.min(this.faithReserve, ENERGY.max - this.powers.energy);
           this.powers.energy += transfer;
@@ -1640,14 +1668,11 @@ export class Sim implements Ctx {
       this.miracles = 0;
     }
     this.powers.clear();
-    this.powers.energy =
-      this.level.rules?.faithMaxScale !== undefined && this.level.rules.faithMaxScale < 1
-        ? ENERGY.max * this.level.rules.faithMaxScale
-        : ENERGY.max;
-    this.faithReserve =
-      this.level.rules?.faithMaxScale !== undefined && this.level.rules.faithMaxScale > 1
-        ? ENERGY.max * (this.level.rules.faithMaxScale - 1)
-        : 0;
+    const faithMaxScale = this.effectiveFaithMaxScale();
+    const faithCap = ENERGY.max * faithMaxScale;
+    this.powers.energyCap = Math.min(ENERGY.max, faithCap);
+    this.powers.energy = faithCap < ENERGY.max ? faithCap : ENERGY.max;
+    this.faithReserve = faithCap > ENERGY.max ? faithCap - ENERGY.max : 0;
     for (const h of this.hazards) h.reset();
     this.hazards = this.hazards.filter((h) => !h.removed);
     for (const s of this.spawners) s.reset();
@@ -1852,7 +1877,7 @@ export class Sim implements Ctx {
     else this.gary.say(this.gary.line(LINES.summitArrival), SUMMIT.autoJumpMs * 0.7, 'win');
     // Free, zero-risk victory sandbox: all powers stay available at zero Faith cost during the climax.
     this.powers.enabled = true;
-    this.powers.energy = ENERGY.max;
+    this.powers.energy = this.powers.energyCap;
     this.powers.costScale = 0;
     this.events.push({ type: 'win', seconds: Math.round(now / 1000) });
   }

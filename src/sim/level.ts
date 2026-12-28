@@ -689,6 +689,7 @@ export interface CaseFileDef {
   readonly loadLines: readonly string[];
 }
 
+/** KGA2_ encodes this registry by index. Append new gags at the end. */
 export const MARMOT_GAGS = [
   'sketch',
   'practiceHop',
@@ -708,6 +709,12 @@ export const MARMOT_GAGS = [
   'cloudClipboard',
   'zeroGFloat',
   'finalePanel',
+  'safetyDemo',
+  'burrowRelay',
+  'fieldCamera',
+  'impactLab',
+  'emergencyCrew',
+  'stampOffice',
 ] as const;
 
 export type MarmotGag = (typeof MARMOT_GAGS)[number];

@@ -717,7 +717,10 @@ export class Gary {
           this.loseInterest(now, this.line(LINES.far), 3000, 'far');
           break;
         }
-        const speed = GARY.obsessSpeed * (this.clock.modifiers.extraDumb ? CHALLENGE.chargeFactor : 1);
+        const speed =
+          GARY.obsessSpeed *
+          (this.clock.modifiers.extraDumb ? CHALLENGE.chargeFactor : 1) *
+          (this.clock.modifiers.turboGary ? CHALLENGE.turboWalkFactor : 1);
         const steer = t.obsessSteering?.(this, now) ?? { mode: 'default' as const };
         this.act = steer.act ?? 'none';
         let customManaged = false;

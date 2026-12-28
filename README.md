@@ -68,9 +68,9 @@ Every power costs **Faith** (the golden bar, which regenerates). Different mount
 
 ## More Ways to Play
 
-- **Sunset Sprint** — Race a setting sun on canonical seeds with **Zeal** momentum, live split deltas, Gold Splits, Bronze / Silver / Gold / Deity medals, and your own golden **PB Ghost**. Practice with checkpoints or go Official (one life, instant reset).
-- **Heaven HR Waivers** — Stack optional challenge modifiers (**Iron Gary**, **Extra Dumb**, **Clumsy God**) before any climb for extra bragging rights and stars.
-- **Field Architect & Community Board** — Build your own disaster courses in the modular level editor, playtest them live, and share or browse community mountains.
+- **Sunset Sprint & Standings** — Race a setting sun on canonical seeds with **Zeal** momentum, live split deltas, Gold Splits, Bronze / Silver / Gold / Deity medals, your own golden **PB Ghost**, and **Official Sunset Sprint Standings** with verified replays. Practice with checkpoints or go Official (one life, instant reset).
+- **Heaven HR Waivers** — Stack up to six optional challenge modifiers (**Iron Gary**, **Extra Dumb**, **Clumsy God**, **Turbo Gary**, **Tight Faith**, **Low Gravity**) before any climb for escalating Gold Star multipliers (up to **+150%**) and bragging rights.
+- **Field Architect & Community Board** — Build your own disaster courses with custom triggers, quip zones, gravity fields, marmot gags, and Architect-only props, playtest from any spot live, and share or browse community mountains.
 - **The Locker & Case Archives** — Earn **Gold Stars** and climb **Heaven HR Career Ranks** to unlock Gary outfits, hats, custom shrine monuments, power skins, and the full campaign story archive.
 
 ---

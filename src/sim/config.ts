@@ -1126,6 +1126,18 @@ export const CHALLENGE = {
   massFactor: 1.8,
   /** Extra kick when Clumsy God sends a body flying. [1, 2] */
   knockbackFactor: 1.4,
+  /** Extra upward launch when a Clumsy God Nimbus Cloud bounces Gary. [1, 2] */
+  clumsyNimbusFactor: 1.3,
+  /** Extra upward launch when a Clumsy God Earth pillar vaults Gary. [1, 2] */
+  clumsyEarthFactor: 1.25,
+  /** How much faster Turbo Gary walks, climbs and charges. [1, 2.5] */
+  turboWalkFactor: 1.42,
+  /** Maximum Faith as a fraction of the normal bar under Budget Cuts. [0.3, 1] */
+  tightFaithMaxScale: 0.65,
+  /** How strongly Moon Boots scales world gravity. [0.2, 1] */
+  lowGravityScale: 0.55,
+  /** Extra Gold Star multiplier bonus per active Casual waiver (+25% each). [0.05, 1] */
+  waiverStarBonus: 0.25,
 };
 
 export const FEATHER = {

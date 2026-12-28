@@ -39,13 +39,13 @@ const CHAPTER = { intro: '005A', ending: '005B', handoff: 33.4 } as const;
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #005 · SANDS OF OVERTIME',
-  brief: 'Gary read a brochure claiming ancient desert builders reached the sun via a great clockwork pyramid. Bust shimmering oasis mirages, tilt bronze baffles and live reflecting mirrors to bend sun-beams into power crystals, tame a colossal pouring hourglass, and survive the Great Sun-Dial Alignment.',
+  brief: 'Gary read a brochure claiming ancient builders climbed a clockwork pyramid straight to the sun. Watch for convincing mirages, runaway sand, and solar traps still running four thousand years behind schedule.',
   epilogue: 'Case closed. Gary scaled the clockwork faces of the Pyramid of the First Gary, called the hieroglyphs of earlier mortals hugging bears "inspirational," and spotted a golden staircase in the clouds above. Escalated to Executive Management.',
   garyQuote: 'ooh giant sun clock!!',
   hazards: ['Mirrors', 'Hourglass', 'Solar Prisms', 'Pendulums'],
   loadLines: [
     'Rewinding ancient HR paperwork…',
-    'Polishing the live reflecting mirrors…',
+    'Polishing the ancient bronze mirrors…',
     'Filling the colossal temple hourglass…',
     'Aligning the Great Sun-Dial Crown…',
   ],
@@ -199,7 +199,7 @@ export const mirage = {
 } as const;
 
 const MARMOTS: MarmotCameoDef[] = [
-  { x: 560, z: -2.15, facing: 1, beanie: true, gag: 'sunHat' },
+  { x: 478, z: -2.15, facing: 1, beanie: true, gag: 'sunHat' },
   { x: 6460, z: -2.2, facing: 1, beanie: false, gag: 'sandCastle' },
   { x: 11855, z: -1.85, facing: 1, beanie: true, gag: 'obeliskCheer' },
 ];
@@ -523,10 +523,10 @@ export function buildMtMirageLevel(): LevelDef {
 export const MT_MIRAGE_LEVEL: LevelEntry = {
   id: 'mt-mirage',
   name: 'Mt. Mirage',
-  subtitle: 'A living desert sun-clock of shimmering mirages, pouring hourglasses, live reflecting mirrors, and the Great Sun-Dial Pyramid.',
+  subtitle: 'An ancient desert sun-clock of shimmering decoys, pouring sand, and mirrors aimed at Heaven.',
   posterTheme: 'desert',
   altitudeM: 250,
-  meta: 'Time, Light & Sand Clockwork',
+  meta: 'Desert Ruins · Clockwork',
   danger: 3,
   caseFile: CASE_FILE,
   chapter: CHAPTER,

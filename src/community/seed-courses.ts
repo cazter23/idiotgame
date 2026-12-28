@@ -156,7 +156,7 @@ function buildShowcaseDocs(): Array<{
     {
       shortCode: '1002',
       doc: bears,
-      description: 'Autumn ridge classic with a pond bank, bear ambush, chasm jump, and rolling rock chute.',
+      description: 'A rowdy autumn ridge with an impatient bear, a sketchy chasm, and downhill rocks that refuse to yield.',
       featured: true,
       allowRemix: true,
       plays: 118,
@@ -172,7 +172,7 @@ function buildShowcaseDocs(): Array<{
     {
       shortCode: '1003',
       doc: skyway,
-      description: 'Glacier lifts, geysers, and alpine bridges built around Nimbus + Halo Tether chains.',
+      description: 'Breezy glacier gaps, steam geysers, and sky lifts made for chaining Nimbus bounces into Halo Tether swings.',
       featured: true,
       allowRemix: true,
       plays: 94,

@@ -26,6 +26,7 @@ import { icon } from './art';
 import { type HrRankDef, type NextRankProgress, HR_RANKS, caseNumberForLevel } from '../sim/progression';
 import type { Sim } from '../sim/sim';
 import { pickLine, SUMMIT } from '../sim/lines';
+import { countActiveModifiers } from '../sim/modifiers';
 import { activeBonusChallenges, activeChallenges } from './challenges';
 import { loadoutMeta } from './power-meta';
 import { saveSprintGhost, clearSprintGhosts } from './sprint-ghost';
@@ -427,8 +428,7 @@ export class RunSummary {
     const official =
       recordEligible &&
       Boolean(modifiers.ironGary) &&
-      !modifiers.extraDumb &&
-      !modifiers.clumsyGod &&
+      countActiveModifiers(modifiers, true) === 0 &&
       !sim.tainted;
     this.currentSprintOfficial = Boolean(official);
     const medal = targets ? sprintMedalForTime(elapsedMs, targets) : null;

@@ -2,6 +2,7 @@ import type { GarySkinId } from '../sim/citations';
 import type { GameMode, LevelEntry } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
 import type { Modifiers } from '../sim/sim';
+import { isIronGaryOnly } from '../sim/modifiers';
 import { modeIcon, sprintRuleIcon } from './art';
 import { activeBonusChallenges, activeChallenges } from './challenges';
 import { loadoutMeta } from './power-meta';
@@ -104,7 +105,7 @@ export class LevelLoadingOverlay {
     this.loadLines = caseFile?.loadLines.length ? caseFile.loadLines : ['Preparing mountain…'];
     this.mode = opts.mode ?? 'casual';
     this.modifiers = { ...opts.modifiers };
-    this.sprintOfficial = this.mode === 'sprint' ? Boolean(this.modifiers.ironGary) : false;
+    this.sprintOfficial = this.mode === 'sprint' ? isIronGaryOnly(this.modifiers) : false;
 
     const root = makeEl('div', 'level-loading', container);
     root.setAttribute('role', 'dialog');

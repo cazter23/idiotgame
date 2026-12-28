@@ -21,7 +21,7 @@ const CHAPTER = { intro: '003A', ending: '003B', handoff: 24.36 } as const;
 
 export const RESORT_CASE: CaseFileDef = {
   code: 'CASE #003 · LAST CHAIR',
-  brief: 'Gary stole a sled with no brakes. Practise braking at the pine, bail off a runaway snowball before the thin ice, swing off a fraying chairlift, land big-air snowboard flips, and outrun a full-mountain avalanche into the summit kicker.',
+  brief: 'Gary borrowed a rental sled with no brakes and pointed it straight down a closed black-diamond run. Keep him in one piece across cracking ice, a questionable chairlift, and the entire mountain trying to follow him downhill.',
   epilogue: 'The resort recovered six fence posts, one boot and two cabins from inside a snowball. Gary wants a season pass.',
   garyQuote: 'can we go back down?',
   hazards: ['Thin ice', 'Chairlift', 'Avalanche', 'Geysers'],
@@ -259,8 +259,8 @@ export function buildResort(entry: LevelEntry): LevelDef {
       waterfallX: 17620,
     },
     marmots: [
-      { x: 520, z: -2, facing: 1, beanie: true, gag: 'snowboard' },
-      { x: 9140, z: -2, facing: 1, beanie: false, gag: 'marshmallow' },
+      { x: 390, z: -2, facing: 1, beanie: true, gag: 'snowboard' },
+      { x: 9320, z: -2, facing: 1, beanie: false, gag: 'marshmallow' },
       { x: 19100, z: -2, facing: 1, beanie: true, gag: 'auroraCheer' },
     ],
     tutorialSteps: [{

@@ -13,6 +13,7 @@ import {
   sprintUnlockRequirement,
   type HrRankDef,
 } from '../sim/progression';
+import { isIronGaryOnly } from '../sim/modifiers';
 import type { Modifiers } from '../sim/sim';
 import { modeIcon, mountainPoster, sprintRuleIcon } from './art';
 import { createNewBadge } from './unlock-indicators';
@@ -449,7 +450,7 @@ export class LevelsView {
     if (this.selectedMode !== 'sprint') return;
     if (this.isSprintUnlocked(this.selectedLevelId)) return;
     const selected = this.hooks.getModifiers();
-    this.sprintOfficial = Boolean(selected.ironGary);
+    this.sprintOfficial = isIronGaryOnly(selected);
     selected.ironGary = this.casualIronGary;
     this.selectedMode = 'casual';
   }
@@ -582,7 +583,7 @@ export class LevelsView {
         selected.ironGary = false;
       }
     } else {
-      this.sprintOfficial = Boolean(selected.ironGary);
+      this.sprintOfficial = isIronGaryOnly(selected);
       selected.ironGary = this.casualIronGary;
     }
     this.selectedMode = mode;
@@ -658,7 +659,7 @@ export class LevelsView {
       this.sprintOfficial,
       this.hooks.tuning,
     );
-    const officialSprint = sprint && this.sprintOfficial;
+    const officialSprint = sprint && this.sprintOfficial && isIronGaryOnly(selected);
     this.levelModBar.dataset.tier = officialSprint ? '0' : String(tier);
     this.levelModBar.classList.toggle('is-official-sprint', officialSprint);
     this.levelModLabel.textContent = officialSprint ? 'Official Sprint' : tierTitle;

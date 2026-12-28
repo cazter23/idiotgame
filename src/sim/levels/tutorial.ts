@@ -290,11 +290,11 @@ export function buildTutorialLevel(): LevelDef {
 export const TUTORIAL_LEVEL: LevelEntry = {
   id: 'tutorial',
   name: 'Sunny Foothills',
-  subtitle: 'A guided climb teaching wind, earth, sky boulders, shrines, and the core hazards.',
+  subtitle: 'A gentle meadow walk with one very deep pond, a huggable bear, and a suspiciously reachable sun.',
   badge: 'Tutorial',
   posterTheme: 'sunny',
   altitudeM: 100,
-  meta: 'Guided',
+  meta: 'Meadow Trail · Orientation',
   danger: 1,
   caseFile: CASE_FILE,
   chapter: CHAPTER,

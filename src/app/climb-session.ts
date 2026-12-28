@@ -20,6 +20,7 @@ import { SKILL, SUMMIT, TICK_MS } from '../sim/config';
 import type { CustomLevelDoc } from '../sim/custom-level';
 import { LEVELS, resolveLevelId, type GameMode, type LevelDef } from '../sim/level';
 import { ALL_POWERS, resolveAllowedLoadout, type PowerKind } from '../sim/powers';
+import { countActiveModifiers } from '../sim/modifiers';
 import { Sim, type Modifiers, type SimEvent } from '../sim/sim';
 import { isStoryCaseId } from '../sim/story-state';
 import { collectAffordableItems } from '../ui/campaign-cta';
@@ -1260,9 +1261,7 @@ export class ClimbSession {
       this.freshEligible() &&
       sim.mode === 'sprint' &&
       sim.officialSprint &&
-      Boolean(modifiers.ironGary) &&
-      !modifiers.extraDumb &&
-      !modifiers.clumsyGod &&
+      countActiveModifiers(modifiers, true) === 0 &&
       !sim.tainted &&
       !isCustom;
     if (!official) return;

@@ -31,7 +31,6 @@ import {
   buildCloudBackdrop,
   buildLandmarks,
   scatterScenery,
-  scorecardIndex,
   updateCloudBatches,
   type CloudBackdrop,
   type LandmarksResult,
@@ -39,21 +38,10 @@ import {
 import { PerchedBirds, buildPerchPoints, type BirdFlushInfo, type PerchPoint } from './wildlife';
 import { RunScars } from './scars';
 import { makeGrave, makeShrine } from './models';
-import { MARMOT_GAG_ANIMATORS, animateDefaultMarmot, type MarmotGagPose } from './vignettes';
+import { onMarmotEvent } from './scenery/landmarks';
+import { resetMarmotPerformance, updateMarmotPerformance } from './vignettes/marmot-anim';
 
 type WorldQuality = 'low' | 'medium' | 'high';
-
-const _marmotPose: MarmotGagPose = {
-  hop: 0,
-  rotX: 0,
-  rotZ: 0,
-  headX: -0.1,
-  headY: 0,
-  leftX: -2.08,
-  rightX: -2.36,
-  leftZ: -0.12,
-  rightZ: 0.12,
-};
 
 const _plantBox = new THREE.Box3();
 const _plantSize = new THREE.Vector3();
@@ -164,6 +152,34 @@ export class WorldView {
   private shrineMonument: ShrineMonumentId = 'classic';
   private staticDisposables: (() => void)[] = [];
 
+  private readonly previousSceneRender: THREE.Scene['onBeforeRender'];
+  private readonly cullMarmots: THREE.Scene['onBeforeRender'] = (renderer, scene, camera, geometry, material, group) => {
+    this.previousSceneRender.call(scene, renderer, scene, camera, geometry, material, group);
+    if (this.marmots.length === 0) return;
+    // On a narrow screen the camera leads Gary far enough that the payoff needs an earlier cue.
+    if (camera instanceof THREE.PerspectiveCamera) {
+      this.marmotApproachLead = 150 * (1 - THREE.MathUtils.smoothstep(camera.aspect, 0.6, 1.05));
+    }
+    // scene.onBeforeRender runs before WebGLRenderer updates world matrices, so sync camera and marmot roots first.
+    if (camera.parent === null && camera.matrixWorldAutoUpdate) camera.updateMatrixWorld();
+    this.marmotFrustum.setFromProjectionMatrix(
+      this.marmotCameraMatrix.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse),
+      THREE.WebGLCoordinateSystem,
+      camera.reversedDepth,
+    );
+    for (const marmot of this.marmots) {
+      const root = marmot.rig.root;
+      root.updateWorldMatrix(true, false);
+      this.marmotBounds.center.setFromMatrixPosition(root.matrixWorld);
+      root.visible = (!marmot.summitParty || this.sim.won) && this.marmotFrustum.intersectsSphere(this.marmotBounds);
+    }
+  };
+  private marmotApproachLead = 0;
+  private readonly marmotFrustum = new THREE.Frustum();
+  private readonly marmotCameraMatrix = new THREE.Matrix4();
+  // Encloses the whole cameo through its largest prop throw or jump.
+  private readonly marmotBounds = new THREE.Sphere(new THREE.Vector3(), 3.2);
+
   constructor(
     private scene: THREE.Scene,
     private sim: Sim,
@@ -174,6 +190,9 @@ export class WorldView {
     scene.add(this.dynamic);
     scene.add(this.scars.group);
     setGlowQuality(this.quality);
+    this.previousSceneRender = scene.onBeforeRender;
+    // Use the actual camera so Field Architect can pan away from Gary and still see its cameos.
+    scene.onBeforeRender = this.cullMarmots;
     this.group.name = 'worldStatic';
     this.dynamic.name = 'worldDynamic';
     if (build) this.buildStatic();
@@ -181,6 +200,7 @@ export class WorldView {
 
   /** Release static, dynamic and pooled GPU resources owned by this world view. */
   dispose() {
+    if (this.scene.onBeforeRender === this.cullMarmots) this.scene.onBeforeRender = this.previousSceneRender;
     this.disposeStatic();
     for (const f of this.followers.values()) f.dispose?.();
     this.followers.clear();
@@ -319,7 +339,7 @@ export class WorldView {
     this.flagGustWhip = 0;
     this.tentGust = 0;
     this.vignettes?.reset();
-    this.resetMarmots();
+    for (const marmot of this.marmots) resetMarmotPerformance(marmot);
     this.birds?.reset();
     this.scars.clear();
 
@@ -339,22 +359,6 @@ export class WorldView {
     if (!this.hasLevel) return;
     this.disposeStatic();
     this.buildStatic();
-  }
-
-  private resetMarmots() {
-    for (const m of this.marmots) {
-      m.paddleTimer = 0;
-      m.eyeCoverTimer = 0;
-      m.cheerTimer = 0;
-      m.cheerTier = 0;
-      m.duckTimer = 0;
-      m.gustReact = 0;
-      if (m.paddle) m.paddle.visible = false;
-      if (m.summitParty) {
-        m.partyPop = 0;
-        m.rig.root.visible = false;
-      }
-    }
   }
 
   private disposeStatic() {
@@ -759,60 +763,22 @@ export class WorldView {
             a.gustDir = gustDir;
           }
         }
-        for (const m of this.marmots) {
-          if (Math.abs(e.x - m.x) <= 320) {
-            m.gustReact = 1;
-            m.gustDir = e.dx < 0 ? -1 : 1;
+      }
+      switch (e.type) {
+        case 'gust':
+        case 'death':
+        case 'shrine':
+        case 'win':
+        case 'sunBoop':
+        case 'boulderLanded':
+        case 'boulderSmash':
+        case 'lightning':
+        case 'beeSwarm':
+        case 'hiveKnock':
+          for (const marmot of this.marmots) {
+            onMarmotEvent(marmot, e, this.sim.level.summitX, this.sim.deaths, this.scorecardGeos);
           }
-        }
-      } else if (e.type === 'death') {
-        for (const m of this.marmots) {
-          if (Math.abs(e.x - m.x) > 420) continue;
-          if (e.kind === 'splat' || e.kind === 'flattened') {
-            m.eyeCoverTimer = 2.2;
-            m.paddleTimer = 0;
-            if (m.paddle) m.paddle.visible = false;
-          } else {
-            m.eyeCoverTimer = 0;
-            const idx = scorecardIndex(this.sim.deaths, e.kind);
-            if (m.paddle && this.scorecardGeos[idx]) {
-              m.paddle.geometry = this.scorecardGeos[idx];
-              m.paddle.visible = true;
-            }
-            m.paddleTimer = 2.5;
-          }
-        }
-      } else if (e.type === 'shrine') {
-        for (const m of this.marmots) {
-          if (Math.abs(e.x - m.x) > 420) continue;
-          m.cheerTier = e.tier ?? 1;
-          m.cheerTimer = m.cheerTier >= 3 ? 2.2 : 1.5;
-        }
-      } else if (e.type === 'win' || e.type === 'sunBoop') {
-        const summitX = this.sim.level.summitX;
-        const showCard = e.type === 'sunBoop';
-        // Escalating summit scorecards: 9.4 on Boop 1, 10! on Boop 2 / Cosmic Dunk / 3x Super-Boop (8.7 on boulder bonk).
-        const cardIdx =
-          e.type === 'sunBoop'
-            ? e.style === 'sunBonk'
-              ? 2
-              : e.style === 'highFive' && (e.count ?? 1) <= 1
-                ? 1
-                : 0
-            : 0;
-        for (const m of this.marmots) {
-          if (!m.summitParty && Math.abs(m.x - summitX) > 900) continue;
-          m.cheerTier = 3;
-          m.cheerTimer = 3.8;
-          if (showCard && m.paddle && this.scorecardGeos.length > cardIdx) {
-            m.paddle.geometry = this.scorecardGeos[cardIdx];
-            m.paddleTimer = 3.2;
-          }
-        }
-      } else if (e.type === 'boulderLanded' || e.type === 'lightning') {
-        for (const m of this.marmots) {
-          if (Math.abs(e.x - m.x) <= 420) m.duckTimer = 1.0;
-        }
+          break;
       }
     }
     return this.birds?.onEvents(events, this.sim) ?? null;
@@ -1037,117 +1003,8 @@ export class WorldView {
         (1 + Math.cos(t * 13) * 0.12) * (1 + dusk * 0.18),
       );
     }
-    for (const m of this.marmots) {
-      if (m.summitParty) {
-        if (!sim.won) {
-          m.rig.root.visible = false;
-          m.partyPop = 0;
-          continue;
-        }
-        m.rig.root.visible = true;
-        m.partyPop = this.reducedMotion ? 1 : Math.min(1, (m.partyPop ?? 0) + dt * 4.5);
-      }
-      m.gustReact = m.gustReact > 0 ? Math.max(0, m.gustReact - dt / 0.85) : 0;
-      m.paddleTimer = Math.max(0, m.paddleTimer - dt);
-      m.eyeCoverTimer = Math.max(0, m.eyeCoverTimer - dt);
-      m.cheerTimer = Math.max(0, m.cheerTimer - dt);
-      m.duckTimer = Math.max(0, m.duckTimer - dt);
-      const near = Math.abs(sim.gary.x - m.x) <= 380;
-      const baseY = m.rig.root.userData.baseY as number;
-      const baseRotY = (m.rig.root.userData.baseRotY as number) ?? m.facing * 1.23;
-      const [left, right] = m.rig.arms;
-
-      const gustEnv = m.gustReact > 0 ? Math.sin(m.gustReact * Math.PI) : 0;
-
-      _marmotPose.hop = 0;
-      _marmotPose.rotX = 0;
-      _marmotPose.rotZ = 0;
-      _marmotPose.headX = -0.1;
-      _marmotPose.headY = 0;
-      _marmotPose.leftX = -2.08;
-      _marmotPose.rightX = -2.36;
-      _marmotPose.leftZ = -0.12;
-      _marmotPose.rightZ = 0.12;
-
-      const animInput = { t, x: m.x, facing: m.facing, near, beanie: m.beanie, prop: m.rig.prop };
-      if (m.gag) MARMOT_GAG_ANIMATORS[m.gag](animInput, _marmotPose);
-      else animateDefaultMarmot(animInput, _marmotPose);
-
-      let { hop, rotX, rotZ, headX, headY, leftX, rightX, leftZ, rightZ } = _marmotPose;
-
-      if (this.field && m.gag === 'sketch') {
-        const stare = THREE.MathUtils.smoothstep(sim.gary.x, 105, 155) - THREE.MathUtils.smoothstep(sim.gary.x, 235, 279);
-        headY = THREE.MathUtils.lerp(headY, -baseRotY, stare);
-        headX *= 1-stare;
-        leftX = THREE.MathUtils.lerp(leftX,-2.05,stare);
-        rightX = THREE.MathUtils.lerp(rightX,-2.35,stare);
-        hop *= 1-stare;
-      }
-      // Startled wind lean + arm flail Easter egg when the player gusts nearby.
-      if (gustEnv > 0) {
-        hop += gustEnv * 0.16;
-        rotZ += -m.gustDir * gustEnv * 0.36;
-        leftX = THREE.MathUtils.lerp(leftX, -2.75, gustEnv);
-        rightX = THREE.MathUtils.lerp(rightX, -2.75, gustEnv);
-        leftZ -= gustEnv * 0.3;
-        rightZ += gustEnv * 0.3;
-        headX -= gustEnv * 0.25;
-      }
-
-      // Greek-chorus reactions to nearby deaths, shrines, boulder impacts and lightning.
-      if (m.eyeCoverTimer > 0) {
-        const cover = Math.min(1, m.eyeCoverTimer / 0.22);
-        leftX = THREE.MathUtils.lerp(leftX, -2.72, cover);
-        rightX = THREE.MathUtils.lerp(rightX, -2.72, cover);
-        leftZ = THREE.MathUtils.lerp(leftZ, 0.62, cover);
-        rightZ = THREE.MathUtils.lerp(rightZ, -0.62, cover);
-        headX = THREE.MathUtils.lerp(headX, 0.22, cover);
-        hop *= 1 - cover;
-        rotX *= 1 - cover;
-      }
-      if (m.cheerTimer > 0) {
-        const gilded = m.cheerTier >= 3;
-        const env = Math.min(1, m.cheerTimer * 2.4);
-        const boost = gilded ? 1 : 0.55;
-        const p = t * (gilded ? 8.5 : 5.8) + m.x * 0.02;
-        leftX = THREE.MathUtils.lerp(leftX, -2.62 + Math.sin(p) * 0.18, env * boost);
-        rightX = THREE.MathUtils.lerp(rightX, -2.62 + Math.sin(p + 0.25) * 0.18, env * boost);
-        leftZ = THREE.MathUtils.lerp(leftZ, -0.38, env * boost);
-        rightZ = THREE.MathUtils.lerp(rightZ, 0.38, env * boost);
-        headX = THREE.MathUtils.lerp(headX, -0.34 + Math.sin(p * 0.5) * 0.08, env * boost);
-        headY = THREE.MathUtils.lerp(headY, Math.sin(p * 0.5) * 0.26 * m.facing, env * boost);
-        hop += Math.abs(Math.sin(p)) * (gilded ? 0.15 : 0.075) * env;
-        if (gilded) rotZ += Math.sin(p * 0.5) * 0.12 * env;
-      }
-      let duck = 0;
-      if (m.duckTimer > 0) {
-        duck = Math.min(1, (1 - m.duckTimer) / 0.1, m.duckTimer / 0.3);
-        headX = THREE.MathUtils.lerp(headX, 0.28, duck);
-        leftX = THREE.MathUtils.lerp(leftX, -0.7, duck);
-        rightX = THREE.MathUtils.lerp(rightX, -0.7, duck);
-        hop *= 1 - duck;
-      }
-      if (m.paddle) {
-        const show = m.paddleTimer > 0;
-        m.paddle.visible = show;
-        if (show) {
-          const pop = Math.min(1, (2.5 - m.paddleTimer) / 0.16);
-          const bob = Math.sin(t * 14 + m.x) * 0.025;
-          m.paddle.scale.setScalar(0.92 * (0.5 + 0.5 * pop));
-          m.paddle.position.set(0.06 + m.facing * 0.08, 0.98 + bob, 0.12);
-          m.paddle.rotation.set(0, -baseRotY, Math.sin(t * 9 + m.x) * 0.09 * pop);
-        }
-      }
-
-      left.rotation.x = leftX;
-      right.rotation.x = rightX;
-      left.rotation.z = leftZ;
-      right.rotation.z = rightZ;
-      m.rig.head.rotation.x = headX;
-      m.rig.head.rotation.y = headY;
-      const popDrop = m.summitParty ? (1 - (m.partyPop ?? 1)) * 0.9 : 0;
-      m.rig.root.position.y = baseY + hop - duck * 0.25 - popDrop;
-      m.rig.root.rotation.set(rotX, baseRotY, rotZ);
+    for (const marmot of this.marmots) {
+      updateMarmotPerformance(marmot, sim.gary.x, dt, t, this.reducedMotion, sim.won, this.marmotApproachLead);
     }
     this.cloudDrift += dt * 0.25;
     this.updateClouds();

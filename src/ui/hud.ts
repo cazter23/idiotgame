@@ -33,6 +33,7 @@ export class Hud {
   private readonly cinemascopeSkip: HTMLButtonElement;
   private cinemascopeActive = false;
   private faithFill: HTMLElement;
+  private faithCap: HTMLElement;
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
   private faithBar: HTMLElement;
@@ -132,6 +133,9 @@ export class Hud {
     this.faith.setAttribute('role', 'meter');
     this.faith.setAttribute('aria-label', 'Faith');
     this.faithFill = el('div', 'faith-fill', bar);
+    this.faithCap = el('div', 'faith-cap', bar);
+    this.faithCap.hidden = true;
+    this.faithCap.setAttribute('aria-hidden', 'true');
     this.faithCostPreview = el('div', 'faith-preview', bar);
     this.faithRefundPip = el('span', 'faith-refund-pip', this.faith);
     this.faithRefundPip.setAttribute('aria-hidden', 'true');
@@ -630,13 +634,28 @@ export class Hud {
       if (!sim.modifiers.ironGary) badges.push('PRACTICE');
       if (sim.modifiers.extraDumb) badges.push('EXTRA DUMB');
       if (sim.modifiers.clumsyGod) badges.push('CLUMSY GOD');
+      if (sim.modifiers.turboGary) badges.push('TURBO GARY');
+      if (sim.modifiers.tightFaith) badges.push('TIGHT FAITH');
+      if (sim.modifiers.lowGravity) badges.push('LOW GRAVITY');
       this.sprintBadge.hidden = badges.length === 0;
       this.sprintBadge.textContent = badges.join(' · ');
     }
-    const energyPct = (sim.powers.energy / ENERGY.max) * 100;
+    const energyMax = Math.max(1, ENERGY.max);
+    const energyCap = typeof sim.powers.energyCap === 'number'
+      ? Math.max(0, Math.min(energyMax, sim.powers.energyCap))
+      : energyMax;
+    const energyPct = (sim.powers.energy / energyMax) * 100;
     const effectiveCost = (baseCost: number) =>
       typeof sim.powers.effectiveCost === 'function' ? sim.powers.effectiveCost(baseCost) : baseCost;
     this.faith.setAttribute('aria-valuenow', String(Math.round(sim.powers.energy)));
+    this.faith.setAttribute('aria-valuemax', String(Math.round(energyCap)));
+    const isCapped = energyCap < energyMax - 0.5;
+    this.faithCap.hidden = !isCapped;
+    if (isCapped) {
+      const capPct = (energyCap / energyMax) * 100;
+      this.faithCap.style.left = `${capPct}%`;
+      this.faithCap.style.width = `${100 - capPct}%`;
+    }
     const minCost = this.loadoutPowers.length
       ? Math.min(...this.loadoutPowers.map((meta) => effectiveCost(meta.cost())))
       : effectiveCost(POWERS.gust.baseCost);

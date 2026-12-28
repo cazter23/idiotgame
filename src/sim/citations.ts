@@ -2,6 +2,7 @@ import { SKILL } from './config';
 import type { DeathKind } from './gary';
 import { LEVELS, type GameMode } from './level';
 import { ALL_SPOT_POWERS, type PowerKind, type SpotPowerKind } from './powers';
+import { countActiveModifiers, waiverStarMultiplier } from './modifiers';
 import { HR_RANKS, computeCareerRank, type HrRankDef } from './progression';
 import type { Modifiers, SimEvent } from './sim';
 import {
@@ -805,7 +806,6 @@ const SUMMIT_BASE_STARS: Record<string, number> = {
 const FALLBACK_SUMMIT_STARS = 35;
 const FIRST_CLEAR_BONUS = 25;
 const DEATHLESS_BONUS = 20;
-const WAIVER_BONUS = 15;
 const REPEAT_SPRINT_BONUS = 10;
 const SHRINE_STARS_EACH = 3;
 const SHRINE_STARS_CAP = 15;
@@ -1321,16 +1321,6 @@ export function computeClimbStarPayout(
     if (shiftStars > 0) {
       addScalable('Shift Review', shiftStars);
     }
-    const waiverCount =
-      (snapshot.modifiers.ironGary ? 1 : 0) +
-      (snapshot.modifiers.extraDumb ? 1 : 0) +
-      (snapshot.modifiers.clumsyGod ? 1 : 0);
-    if (waiverCount > 0) {
-      addScalable(
-        waiverCount === 1 ? 'Waiver' : `${waiverCount} Waivers`,
-        waiverCount * WAIVER_BONUS,
-      );
-    }
   }
 
   const shrinesStars = Math.min(
@@ -1351,6 +1341,18 @@ export function computeClimbStarPayout(
 
   if (snapshot.bestDevotionStreak >= SKILL.devotionTier3) {
     addScalable('Divine Flow', DIVINE_FLOW_CLIMB_BONUS);
+  }
+
+  if (isCasual && !snapshot.officialSprint) {
+    const waiverCount = countActiveModifiers(snapshot.modifiers);
+    if (waiverCount > 0) {
+      const multiplier = waiverStarMultiplier(snapshot.modifiers);
+      const waiverBonus = Math.round(scalableSubtotal * (multiplier - 1));
+      if (waiverBonus > 0) {
+        items.push({ label: `Waiver Multiplier ×${multiplier.toFixed(2)}`, stars: waiverBonus });
+        scalableSubtotal += waiverBonus;
+      }
+    }
   }
 
   const preRank = effectivePreClimbRank(state, snapshot.sprintRecords, snapshot.allLevelIds);
@@ -1652,10 +1654,7 @@ export function applyClimbWin(state: CareerState, summary: ClimbWinSnapshot): Cl
     : state.story;
 
   const hasWaiverOrOfficial = Boolean(
-    summary.officialSprint ||
-    summary.modifiers.ironGary ||
-    summary.modifiers.extraDumb ||
-    summary.modifiers.clumsyGod,
+    summary.officialSprint || countActiveModifiers(summary.modifiers) > 0,
   );
   const waiverClears = hasWaiverOrOfficial ? state.waiverClears + 1 : state.waiverClears;
 

@@ -865,8 +865,9 @@ test('Challenges cards, reactive liability banner, clear all and stamped level p
     toggle(2, true);
     assert.deepEqual(cues, ['stamp']);
     assert.equal(banner.dataset.tier, '3');
-    assert.equal(tierLabel.textContent, 'MAXIMUM LIABILITY');
+    assert.equal(tierLabel.textContent, 'Triple liability');
     assert.equal(meterBars.filter((bar) => bar.classList.contains('is-lit')).length, 3);
+    assert.match(allByClass(challengeView, 'challenge-mult-badge')[0]?.textContent ?? '', /\+75% Gold Stars/);
     assert.equal(cards[2].classList.contains('is-active'), true);
     assert.equal(stateOf(2), 'ACTIVE');
     assert.equal(status.textContent, 'Personal bests paused · Good luck, Gary');

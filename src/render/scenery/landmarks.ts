@@ -1,10 +1,10 @@
 import * as THREE from 'three';
 import type { MarmotGag } from '../../sim/level';
-import type { Sim } from '../../sim/sim';
+import type { Sim, SimEvent } from '../../sim/sim';
 import { SUMMIT_FLAG_Z, toX, toY } from '../coords';
 import type { BiomeMap } from '../biomes';
 import { slopeSinkY } from '../grounding';
-import { glowsEnabled, makeGlowMesh, part, toon } from '../materials';
+import { glowsEnabled, makeGlowMesh, part, toon, toonVertexColors } from '../materials';
 import { resolveTheme, type BaseCampStyle } from '../themes';
 import { buildTrailhead } from '../trailheads';
 import { buildVignettes } from '../vignettes';
@@ -15,8 +15,11 @@ import {
   makeMarmot,
   makeSign,
   makeSummitFlag,
-  type MarmotRig,
 } from '../models';
+import {
+  makeMarmotPerformance, showMarmotScore, triggerMarmotReaction, type MarmotPerformance,
+} from '../vignettes/marmot-anim';
+import { makeMarmotShapes, type MarmotBatches } from '../models/creatures';
 import { disposeSubtreeGeos, topSurfaceY, type OnDispose } from './backdrop-props';
 
 /** How far before the finish line (px) the summit flag's origin is (its pole stands ~40 px uphill of that, aligning with summitX). */
@@ -88,26 +91,51 @@ function scorecardGeo(index: number, cols = 4, rows = 2): THREE.BufferGeometry {
   uv.needsUpdate = true;
   return geo;
 }
-export interface MarmotActor {
-  rig: MarmotRig;
-  x: number;
-  facing: 1 | -1;
-  beanie: boolean;
-  gag?: MarmotGag;
-  /** Gust reaction intensity (0..1) decayed over time when the player gusts near this marmot. */
-  gustReact: number;
-  gustDir: number;
-  /** Optional wooden scorecard paddle popped up for a nearby death. */
-  paddle?: THREE.Mesh;
-  paddleTimer: number;
-  eyeCoverTimer: number;
-  cheerTimer: number;
-  cheerTier: number;
-  duckTimer: number;
-  /** True for summit flash-mob marmots that pop up beside the flag once Gary wins. */
-  summitParty?: boolean;
-  /** Pop-up progress (0..1) for summit party marmots. */
-  partyPop?: number;
+export type MarmotActor = MarmotPerformance;
+
+export function onMarmotEvent(
+  actor: MarmotActor, event: SimEvent, summitX: number, deaths: number, scorecardGeos: readonly THREE.BufferGeometry[],
+) {
+  if (event.type === 'win' || event.type === 'sunBoop') {
+    if (!actor.summitParty && Math.abs(actor.x - summitX) > 900) return;
+    triggerMarmotReaction(actor, 'summit', { tier: 3 });
+    if (event.type === 'win') return;
+    const index = event.style === 'sunBonk' ? 2 : event.style === 'highFive' && (event.count ?? 1) <= 1 ? 1 : 0;
+    if (scorecardGeos[index]) showMarmotScore(actor, scorecardGeos[index], index, true, event.style === 'superBoop');
+    return;
+  }
+
+  if (actor.summitParty && actor.partyPop === 0) return;
+  if (!('x' in event) || !('y' in event)) return;
+  if (Math.abs(event.x - actor.x) > (event.type === 'gust' ? 320 : 420)) return;
+  switch (event.type) {
+    case 'gust':
+      triggerMarmotReaction(actor, 'gust', { dir: event.dx < 0 ? -1 : 1 });
+      break;
+    case 'boulderLanded':
+    case 'boulderSmash':
+      triggerMarmotReaction(actor, 'impact');
+      break;
+    case 'lightning':
+      triggerMarmotReaction(actor, 'lightning');
+      break;
+    case 'shrine':
+      triggerMarmotReaction(actor, 'shrine', { tier: event.tier });
+      break;
+    case 'hiveKnock':
+    case 'beeSwarm':
+      if (actor.gag === 'honeyHeist') triggerMarmotReaction(actor, 'bees');
+      break;
+    case 'death': {
+      const eyesCovered = event.kind === 'splat' || event.kind === 'flattened';
+      triggerMarmotReaction(actor, 'death', { eyesCovered });
+      actor.card.duration = 0;
+      if (actor.paddle) actor.paddle.visible = false;
+      const index = scorecardIndex(deaths, event.kind);
+      if (!eyesCovered && scorecardGeos[index]) showMarmotScore(actor, scorecardGeos[index], index, false);
+      break;
+    }
+  }
 }
 
 export interface LandmarksResult {
@@ -1414,15 +1442,30 @@ export function buildLandmarks(
       onDispose(() => geo.dispose());
     }
   }
+  const shapes = marmotDefs.length > 0 ? makeMarmotShapes() : undefined;
+  if (shapes) onDispose(shapes.dispose);
+  const batches: MarmotBatches | undefined = marmotDefs.length > 24
+    ? { material: toonVertexColors(), geometries: new Map() }
+    : undefined;
+  if (batches) {
+    onDispose(() => {
+      for (const geometry of batches.geometries.values()) geometry.dispose();
+      batches.geometries.clear();
+      batches.material.dispose();
+    });
+  }
   for (const cameo of marmotDefs) {
-    const rig = makeMarmot({ beanie: cameo.beanie, gag: cameo.gag });
+    const rig = makeMarmot({ beanie: cameo.beanie, gag: cameo.gag, batches, stage: true }, shapes);
     const facing = cameo.facing ?? 1;
-    rig.root.scale.setScalar(0.95);
+    rig.root.scale.setScalar(cameo.gag ? 1.29 : 0.95);
     const groundY = cameo.y !== undefined ? toY(cameo.y) : toY(topSurfaceY(sim, cameo.x));
     rig.root.position.set(toX(cameo.x), groundY, cameo.z ?? -2.1);
-    rig.root.userData.baseY = groundY;
-    rig.root.userData.baseRotY = facing * 1.23;
-    rig.root.rotation.y = facing * 1.23;
+    if (cameo.gag && cameo.y === undefined) {
+      // Sample the trail grade across the set so the uphill props stay above the terrain shell.
+      const grade = THREE.MathUtils.clamp((topSurfaceY(sim, cameo.x - 40) - topSurfaceY(sim, cameo.x + 40)) / 80, -0.32, 0.46);
+      for (const child of rig.root.children) child.position.y += child.position.x * grade;
+    }
+    rig.root.name = cameo.gag ?? 'marmot';
     if (cameo.summitParty) {
       rig.root.name = 'summitPartyMarmot';
       rig.root.visible = false;
@@ -1433,36 +1476,13 @@ export function buildLandmarks(
       paddle.name = 'scorecard';
       paddle.position.set(0.06, 0.98, 0.12);
       paddle.scale.setScalar(0.92);
-      paddle.rotation.y = -facing * 1.23;
       paddle.castShadow = false;
       paddle.receiveShadow = false;
       paddle.visible = false;
       rig.root.add(paddle);
     }
     group.add(rig.root);
-    const geometries = new Set<THREE.BufferGeometry>();
-    rig.root.traverse((o) => {
-      const m = o as THREE.Mesh;
-      if (m.isMesh && m.geometry && m !== paddle) geometries.add(m.geometry);
-    });
-    for (const geometry of geometries) onDispose(() => geometry.dispose());
-    marmots.push({
-      rig,
-      x: cameo.x,
-      facing,
-      beanie: Boolean(cameo.beanie),
-      gag: cameo.gag,
-      gustReact: 0,
-      gustDir: 1,
-      paddle,
-      paddleTimer: 0,
-      eyeCoverTimer: 0,
-      cheerTimer: 0,
-      cheerTier: 0,
-      duckTimer: 0,
-      summitParty: cameo.summitParty,
-      partyPop: 0,
-    });
+    marmots.push(makeMarmotPerformance(rig, cameo.x, facing, cameo.gag, Boolean(cameo.beanie), cameo.summitParty, paddle));
   }
   return { flag, flagX, tent, tentX, updateCamp: camp?.update, campGlow, vignettes, staticFlames, marmots, scorecardGeos };
 }

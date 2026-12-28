@@ -251,13 +251,13 @@ const CHAPTER = { intro: '006A', ending: '006B', handoff: 18 } as const;
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #006 · EXECUTIVE ESCALATION',
-  brief: 'Gary cut the line straight into Heaven HR’s Sky Campus — and now the building is fighting back. Outwit a roaming Auditor that voids unpermitted miracles, ride vertical pneumatic pinball up the Archive Spire, survive an office where gravity is a revocable privilege, and corner a very nervous Sun.',
+  brief: 'Gary cut the line straight into Heaven HR’s Sky Campus, and now the building itself is filing objections. Dodge an overzealous Auditor, ride the pneumatic mail tubes, survive a department where gravity is optional, and corner a very nervous Sun.',
   epilogue: 'Case permanently closed. Gary cornered the Sun on its front porch, gave it a resounding high-five, received a lifetime supply of gold stars, and immediately spotted the Moon. Heaven HR has granted you Permanent Tenure.',
   garyQuote: 'ooh golden stairs!!',
   hazards: ['The Auditor', 'Pearly Gates', 'Archive Spire', 'Gravity Office', 'Nervous Sun'],
   loadLines: [
     'Issuing Form 27B miracle citations…',
-    'Pressurizing vertical archive pinball tubes…',
+    'Pressurizing the pneumatic mail tubes…',
     'Revoking office gravity privileges…',
     'Calming down a very nervous Sun…',
   ],
@@ -488,7 +488,7 @@ export function buildMtAudacityLevel(): LevelDef {
   return {
     id: 'mt-audacity',
     name: 'Mt. Audacity',
-    subtitle: 'Heaven HR fights back: the Auditor, vertical Archive Spire, Gravity Office & fleeing Sun.',
+    subtitle: MT_AUDACITY_LEVEL.subtitle,
     badge: 'Finale',
     chapter: CHAPTER,
     hasStoryCamp: true,
@@ -525,11 +525,11 @@ export function buildMtAudacityLevel(): LevelDef {
 export const MT_AUDACITY_LEVEL: LevelEntry = {
   id: 'mt-audacity',
   name: 'Mt. Audacity',
-  subtitle: 'Heaven HR fights back: the Auditor, vertical Archive Spire, Gravity Office & fleeing Sun.',
+  subtitle: 'Gary wandered into Heaven HR’s Sky Campus — and now management is trying to file him away.',
   badge: 'Finale',
   posterTheme: 'celestial',
   altitudeM: 9999,
-  meta: 'Heaven HR Finale · 4 Acts',
+  meta: 'Sky Campus · Executive',
   danger: 3,
   caseFile: CASE_FILE,
   chapter: CHAPTER,

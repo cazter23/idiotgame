@@ -136,7 +136,7 @@ const CHAPTER = { intro: '004A', ending: '004B', handoff: 22.8 } as const;
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #004 · THERMAL HAZARD',
-  brief: 'Gary heard this active jungle volcano is a "luxury hot-tub spa." Chain stacked bamboo canopy drops, hoist the sunken Tiki Spa bridge over surging caldera rafts, plug linked pressure vents to fire towering super-plumes, and ride the Crater Cork straight into the sun.',
+  brief: 'Gary heard this active jungle volcano is a "luxury hot-tub spa" and packed zero heatproof footwear. Keep him above the magma, out of the hungry flora, and clear of the plumbing.',
   epilogue: 'Case closed. Gary uncorked the crater rim on a turquoise thermal plume, rated the magma hot tub "five stars, very spicy," and asked for a poolside towel. Heaven HR has issued asbestos flip-flops.',
   garyQuote: 'ooh warm jacuzzi!!',
   hazards: ['Chompers', 'Caldera Spa', 'Linked Vents', 'Lava Bombs'],
@@ -150,7 +150,7 @@ const CASE_FILE: CaseFileDef = {
 
 const MARMOTS: MarmotCameoDef[] = [
   { x: 540, z: -2.15, facing: 1, beanie: true, gag: 'sunbathe' },
-  { x: 5060, z: -2.2, facing: 1, beanie: false, gag: 'lavaSmore' },
+  { x: 4960, z: -2.2, facing: 1, beanie: false, gag: 'lavaSmore' },
   { x: 12320, z: -1.85, facing: 1, beanie: true, gag: 'palmFan' },
 ];
 
@@ -438,10 +438,10 @@ export function buildMtSizzleLevel(): LevelDef {
 export const MT_SIZZLE_LEVEL: LevelEntry = {
   id: 'mt-sizzle',
   name: 'Mt. Sizzle',
-  subtitle: 'A stacked volcanic hot-tub spa of bouncy canopies, sinking caldera rafts, counterweight bridges, and linked pressure vents.',
+  subtitle: 'An active volcanic resort that insists the magma is just a vigorous hot tub.',
   posterTheme: 'volcano',
   altitudeM: 240,
-  meta: 'Volcanic Spa · Vertical & Pressure',
+  meta: 'Volcanic Spa · Active',
   danger: 3,
   caseFile: CASE_FILE,
   chapter: CHAPTER,

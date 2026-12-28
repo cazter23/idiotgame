@@ -462,18 +462,19 @@ test('Shift Reviews and Pay-Grade multiplier scale repeat stipends only (never F
       deaths: 0, // +20 scalable
       shiftReviewStars: 15, // +15 scalable
       shrinesBuilt: 2, // +6 scalable
-      modifiers: { extraDumb: true }, // +15 scalable
+      modifiers: { extraDumb: true }, // Waiver Multiplier ×1.25
       synergiesCount: 2, // +8 scalable
       bestDevotionStreak: 5, // +10 scalable (if >= tier3)
     }),
   );
-  // Summit (50) + Deathless (20) + Shift Review (15) + Waiver (15) + Shrines (6) + Flair (8) + Divine Flow (10) = 124 scalable
+  // Base scalable = Summit (50) + Deathless (20) + Shift Review (15) + Shrines (6) + Flair (8) + Divine Flow (10) = 109
+  // 1 waiver => Waiver Multiplier ×1.25 bonus = Math.round(109 * 0.25) = 27 => 136 scalable
   // First Clear = 25 fixed
-  // Pay Grade ×1.10 bonus = Math.round(124 * 0.10) = 12
+  // Pay Grade ×1.10 bonus = Math.round(136 * 0.10) = 14
   const payLine = casualPayout.items.find((item) => item.label === 'Pay Grade ×1.10');
   assert.ok(payLine, 'should include Pay Grade ×1.10 line item');
-  assert.equal(payLine.stars, Math.round(124 * 0.1));
-  assert.equal(casualPayout.total, 124 + 25 + Math.round(124 * 0.1));
+  assert.equal(payLine.stars, Math.round(136 * 0.1));
+  assert.equal(casualPayout.total, 136 + 25 + Math.round(136 * 0.1));
 
   // Official Sprint at R2 (1.10×): Bronze Medal (+15) + Silver Medal (+25) are FIXED, NOT multiplied.
   const sprintPayout = computeClimbStarPayout(

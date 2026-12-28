@@ -325,10 +325,13 @@ test('computeClimbStarPayout caps shrines/flair and pays first-clear and sprint 
       bestDevotionStreak: 3,
     }),
   );
-  // 40 (summit) + 25 (first clear) + 20 (deathless) + 30 (2 waivers) + 15 (shrines cap) + 24 (flair cap) + 10 (flow) = 164
-  assert.equal(firstCasual.total, 164);
+  // Base scalable = 40 (summit) + 20 (deathless) + 15 (shrines cap) + 24 (flair cap) + 10 (flow) = 109
+  // 2 waivers => Waiver Multiplier ×1.50 => +55 scalable (round(109 * 0.5)) = 164 scalable
+  // Fixed First Clear = 25; total = 189
+  assert.equal(firstCasual.total, 189);
   assert.equal(firstCasual.items.find((i) => i.label === 'Shrines')?.stars, 15);
   assert.equal(firstCasual.items.find((i) => i.label === 'Flair')?.stars, 24);
+  assert.equal(firstCasual.items.find((i) => i.label === 'Waiver Multiplier ×1.50')?.stars, 55);
 
   // Official Sprint earning Gold pays Bronze (+15) + Silver (+25) + Gold (+40) immediately
   const sprintGoldState: CareerState = { ...emptyCareerState(), firstClearsPaid: ['tutorial'] };

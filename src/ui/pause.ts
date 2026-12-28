@@ -8,6 +8,7 @@ import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
 import { art, modeIcon, mountainPoster, titleLogo } from './art';
+import { isIronGaryOnly } from '../sim/modifiers';
 import { activeBonusChallenges, activeChallenges } from './challenges';
 import type { Modifiers, Sim } from '../sim/sim';
 import {
@@ -1175,7 +1176,7 @@ export class Pause {
         levelId: resolveLevelId(sim.level.id),
         mode,
         ...(mode === 'sprint'
-          ? { sprintOfficial: Boolean(sim.modifiers.ironGary) }
+          ? { sprintOfficial: sim.officialSprint }
           : { casualIronGary: Boolean(sim.modifiers.ironGary) }),
       });
     }
@@ -1436,7 +1437,7 @@ export class Pause {
     this.levels.setSelectionState({
       levelId: resolvedId,
       ...(initialMode === 'sprint'
-        ? { sprintOfficial: Boolean(this.selected.ironGary) }
+        ? { sprintOfficial: isIronGaryOnly(this.selected) }
         : { casualIronGary: Boolean(this.selected.ironGary) }),
     });
     saveLastLevel(resolvedId);
@@ -1586,7 +1587,7 @@ export class Pause {
     this.levels.setSelectionState({
       mode,
       ...(mode === 'sprint'
-        ? { sprintOfficial: Boolean(sim.modifiers.ironGary) }
+        ? { sprintOfficial: sim.officialSprint }
         : { casualIronGary: Boolean(sim.modifiers.ironGary) }),
     });
     this.setLatestUnlocks([], null, [], { isFirstCampaignClear: false, newlyAffordable: [] });

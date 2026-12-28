@@ -1,7 +1,8 @@
 import type { GameMode, LevelEntry } from '../sim/level';
+import { waiverStarMultiplier } from '../sim/modifiers';
 import type { Modifiers } from '../sim/sim';
 import { challengeIcon } from './art';
-import { activeBonusChallenges, activeChallenges, challenges } from './challenges';
+import { activeBonusChallenges, activeChallengeCount, activeChallenges, challenges } from './challenges';
 import { climbButtonLabel } from './level-select';
 import { levelLockButtonLabel } from '../sim/progression';
 
@@ -31,7 +32,7 @@ export function challengeTierSummary(
 ) {
   const sprint = mode === 'sprint';
   const names = sprint ? activeBonusChallenges(selected) : activeChallenges(selected);
-  const count = names.length;
+  const count = activeChallengeCount(selected, sprint);
   const tier = Math.min(3, count);
   const tierTitle = sprint
     ? count === 0
@@ -40,7 +41,11 @@ export function challengeTierSummary(
         ? 'Bonus tag'
         : count === 2
           ? 'Double bonus tag'
-          : 'MAXIMUM BONUS TAGS'
+          : count === 3
+            ? 'Triple bonus tag'
+            : count === 4
+              ? 'High-risk bonus tags'
+              : 'MAXIMUM BONUS TAGS'
     : count === 0
       ? tuning
         ? 'Practice climb'
@@ -49,7 +54,13 @@ export function challengeTierSummary(
         ? 'Waiver active'
         : count === 2
           ? 'Double liability'
-          : 'MAXIMUM LIABILITY';
+          : count === 3
+            ? 'Triple liability'
+            : count === 4
+              ? 'High-risk climb'
+              : count === 5
+                ? 'Extreme liability'
+                : 'MAXIMUM LIABILITY';
   return { sprint, names, count, tier, tierTitle };
 }
 
@@ -60,8 +71,10 @@ export class ChallengesView {
   readonly startButton: HTMLButtonElement;
   private readonly banner: HTMLElement;
   private readonly tierLabel: HTMLElement;
-  private readonly meterBars: HTMLElement[];
+  private readonly meter: HTMLElement;
+  private meterBars: HTMLElement[] = [];
   private readonly mountainPill: HTMLElement;
+  private readonly multiplierBadge: HTMLElement;
   private readonly status: HTMLElement;
   private readonly clearBtn: HTMLButtonElement;
   private readonly cards = new Map<string, ChallengeCardUi>();
@@ -80,7 +93,8 @@ export class ChallengesView {
 
     const meter = el('span', 'challenge-meter', heading);
     meter.setAttribute('aria-hidden', 'true');
-    this.meterBars = Array.from({ length: challenges.length }, () => el('span', 'challenge-meter-bar', meter));
+    this.meter = meter;
+    this.setMeterBarCount(challenges.length);
 
     const clearBtn = el('button', 'challenge-clear-btn', bannerTop);
     clearBtn.type = 'button';
@@ -96,6 +110,9 @@ export class ChallengesView {
 
     const bannerSub = el('div', 'challenge-banner-sub', banner);
     this.mountainPill = el('span', 'challenge-mountain-pill', bannerSub);
+    const multiplierBadge = el('span', 'challenge-mult-badge', bannerSub);
+    multiplierBadge.hidden = true;
+    this.multiplierBadge = multiplierBadge;
     const status = el('p', 'challenge-status', bannerSub);
     status.setAttribute('aria-live', 'polite');
     this.status = status;
@@ -168,15 +185,24 @@ export class ChallengesView {
     }
 
     this.banner.dataset.tier = String(tier);
+    this.banner.dataset.count = String(count);
     this.clearBtn.hidden = count === 0;
+    this.setMeterBarCount(sprint ? challenges.length - 1 : challenges.length);
     this.meterBars.forEach((bar, index) => bar.classList.toggle('is-lit', index < count));
 
     this.mountainPill.textContent = activeLevel ? activeLevel.name : '';
     this.mountainPill.hidden = !activeLevel;
     this.tierLabel.textContent = tierTitle;
     if (sprint) {
+      this.multiplierBadge.hidden = true;
+      this.multiplierBadge.textContent = '';
       this.status.textContent = 'Bonus tags only — no Official Sprint PBs or Medals.';
     } else {
+      const multiplier = waiverStarMultiplier(selected);
+      const bonusPct = Math.round((multiplier - 1) * 100);
+      this.multiplierBadge.hidden = count === 0;
+      this.multiplierBadge.textContent = count === 0 ? '' : `+${bonusPct}% Gold Stars`;
+      this.multiplierBadge.title = count === 0 ? '' : `Waiver Multiplier ×${multiplier.toFixed(2)}`;
       this.status.textContent = count === 0
         ? tuning
           ? 'Personal bests paused'
@@ -187,6 +213,17 @@ export class ChallengesView {
             ? 'Personal bests paused · No HR blame'
             : 'Personal bests paused · Good luck, Gary';
     }
+  }
+
+  private setMeterBarCount(visibleCount: number) {
+    if (this.meterBars.length === visibleCount) return;
+    for (const bar of this.meterBars) bar.remove();
+    this.meterBars = Array.from({ length: visibleCount }, () => {
+      const bar = document.createElement('span');
+      bar.className = 'challenge-meter-bar';
+      this.meter.appendChild(bar);
+      return bar;
+    });
   }
 }
 

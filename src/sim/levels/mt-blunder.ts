@@ -126,8 +126,8 @@ const CHAPTER = { intro: '002A', ending: '002B', handoff: 18.72 } as const;
 
 const CASE_FILE: CaseFileDef = {
   code: 'CASE #002 · PROBATION EXTENDED',
-  brief: 'Gary wandered into a condemned autumn timber reserve of apiary bears, barrel hills, a snapping rope bridge, a runaway log flume, a creaking fire lookout, and a stalking thunderhead. Turn timber, wildlife, and lightning against each other.',
-  epilogue: 'Case closed. Gary barrel-rolled an orchard, crossed a snapping rope bridge, surfed a log flume, bridged a gorge with a fire lookout, and rode a thunderbolt to the sun. Heaven HR has approved hazard pay.',
+  brief: 'Gary wandered into a condemned autumn timber reserve convinced the honey is free and the storm clouds are friendly. Keep him out of the bears’ union dispute and off the loose lumber.',
+  epilogue: 'Case closed. Gary thanked a boulder, befriended zero bears, and rode a thunderbolt straight to the sun. Heaven HR has approved hazard pay.',
   garyQuote: 'bigger sun!! free bridges!!',
   hazards: ['Bees', 'Goats', 'Log Flume', 'Supercell'],
   loadLines: [
@@ -140,7 +140,7 @@ const CASE_FILE: CaseFileDef = {
 
 const MARMOTS: MarmotCameoDef[] = [
   { x: 520, z: -2.1, facing: 1, beanie: true, gag: 'honeyHeist' },
-  { x: 6560, z: -2.2, facing: 1, beanie: true, gag: 'sled' },
+  { x: 6295, z: -2.2, facing: 1, beanie: true, gag: 'sled' },
   { x: 13480, z: -1.8, facing: 1, beanie: true, gag: 'staticSummit' },
 ];
 
@@ -431,10 +431,10 @@ export function buildMtBlunderLevel(): LevelDef {
 export const MT_BLUNDER_LEVEL: LevelEntry = {
   id: 'mt-blunder',
   name: 'Mt. Blunder',
-  subtitle: 'A wild autumn timber reserve of apiary bears, runaway honey barrels, snapping rope bridges, log flumes, and a stalking thunderhead.',
+  subtitle: 'A condemned autumn timber reserve where the bears run the apiary and nothing has brakes.',
   posterTheme: 'storm',
   altitudeM: 183,
-  meta: 'Autumn Timber · Set-Piece Chaos',
+  meta: 'Autumn Reserve · Stormy',
   danger: 3,
   caseFile: CASE_FILE,
   chapter: CHAPTER,

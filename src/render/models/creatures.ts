@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import type { MarmotGag } from '../../sim/level';
 import { part, toon } from '../materials';
 import { addBakedParts, bakeRigidGroup, COLORS, craftPart, type BakedPart } from './shared';
@@ -450,12 +451,31 @@ export function makeGoat(): GoatRig {
 
 // ------------------------------------------------------------------ Marmot
 
-export interface MarmotRig {
+export interface MarmotAssistant {
   root: THREE.Group;
   head: THREE.Group;
+  paw: THREE.Group;
+  helmet?: THREE.Group;
+}
+
+export interface MarmotGagSet {
+  doll?: THREE.Group;
+  tool?: THREE.Group;
+  detail?: THREE.Group;
+  extra?: THREE.Group;
+  assistant?: MarmotAssistant;
+}
+
+export interface MarmotRig {
+  root: THREE.Group;
+  performer: THREE.Group;
+  head: THREE.Group;
   arms: THREE.Group[];
-  /** Optional animated gag prop (orbiting bee, rocking sled, mini-pennant, etc.). */
-  prop?: THREE.Group;
+  mouth: THREE.Mesh;
+  pupils: THREE.Mesh[];
+  set: MarmotGagSet;
+  symbols?: THREE.Group[];
+  helmet?: THREE.Group;
 }
 
 const MARMOT_FUR = 0xc47438;
@@ -464,9 +484,9 @@ const MARMOT_INK = 0x342032;
 
 export interface MarmotGagParts {
   readonly root: THREE.Group;
+  readonly performer: THREE.Group;
   readonly head: THREE.Group;
   readonly arms: THREE.Group[];
-  readonly sphere: THREE.SphereGeometry;
   readonly oval: (
     parent: THREE.Object3D,
     color: number,
@@ -493,379 +513,517 @@ export interface MarmotGagParts {
   readonly getCone: () => THREE.ConeGeometry;
 }
 
-/** Exhaustive marmot cameo gag prop builders keyed by MarmotGag (compile error if a gag is missing). */
-export const MARMOT_GAG_BUILDERS: Record<MarmotGag, (ctx: MarmotGagParts) => THREE.Group | undefined> = {
-  sketch({ root, arms, slab, getCyl }) {
-    // Sunny Foothills 1: tiny clipboard held in left paw + mossy study log in front.
-    const board = new THREE.Group();
-    board.position.set(0.02, -0.34, 0.08);
-    board.rotation.set(0.65, 0.2, -0.2);
-    slab(board, 0x9b5a34, 0, 0, 0, 0.18, 0.23, 0.024);
-    slab(board, 0xfff6df, 0, 0, 0.014, 0.145, 0.185, 0.01, false);
-    slab(board, 0xffc532, 0, 0.105, 0.018, 0.075, 0.03, 0.018, false);
-    arms[0].add(board);
+function at(parent: THREE.Object3D, name: string, x: number, y: number, z = 0): THREE.Group {
+  const node = new THREE.Group();
+  node.name = name;
+  node.position.set(x, y, z);
+  parent.add(node);
+  return node;
+}
 
-    const log = part(getCyl(), 0x734a30, { outline: 0.016 });
-    log.scale.set(0.11, 0.62, 0.11);
-    log.rotation.z = Math.PI / 2;
-    log.position.set(0, 0.09, 0.28);
-    root.add(log);
-    return undefined;
-  },
-  practiceHop({ root, head, oval, slab }) {
-    // Sunny Foothills 2: oversized green leaf cap + miniature hiking pack.
-    const leaf = new THREE.Group();
-    leaf.position.set(0, 0.18, 0.01);
-    leaf.rotation.set(-0.15, 0.2, -0.18);
-    oval(leaf, 0x57b947, 0, 0.015, 0.02, 0.18, 0.045, 0.14);
-    slab(leaf, 0x3b7a2c, -0.14, 0.03, -0.02, 0.12, 0.02, 0.02, false).rotation.z = 0.45;
-    head.add(leaf);
+function cylinder(
+  ctx: MarmotGagParts, parent: THREE.Object3D, color: number,
+  x: number, y: number, z: number, radius: number, height: number,
+) {
+  const mesh = part(ctx.getCyl(), color, { outline: false, castShadow: false });
+  mesh.position.set(x, y, z);
+  mesh.scale.set(radius, height, radius);
+  parent.add(mesh);
+  return mesh;
+}
 
-    const pack = new THREE.Group();
-    pack.position.set(0, 0.34, -0.21);
-    slab(pack, 0x5c804e, 0, 0, 0, 0.24, 0.28, 0.14);
-    oval(pack, 0xd89f48, 0, 0.16, 0, 0.13, 0.06, 0.08);
-    root.add(pack);
-    return undefined;
-  },
-  miniShrine({ root, oval, slab }) {
-    // Sunny Foothills 3: miniature hand-built shrine with a golden pebble halo beside him.
-    const shrine = new THREE.Group();
-    shrine.position.set(0.46, 0, 0.05);
-    shrine.rotation.y = -0.35;
-    slab(shrine, 0x9b643b, 0, 0.05, 0, 0.34, 0.1, 0.24);
-    slab(shrine, 0x804f2d, -0.1, 0.22, 0, 0.05, 0.28, 0.05);
-    slab(shrine, 0x804f2d, 0.1, 0.22, 0, 0.05, 0.28, 0.05);
-    slab(shrine, 0xe0473c, 0, 0.38, 0, 0.36, 0.06, 0.2);
-    oval(shrine, 0xffc532, 0, 0.2, 0.02, 0.07, 0.07, 0.07);
-    root.add(shrine);
-    return shrine;
-  },
-  honeyHeist({ root, oval, slab, getCyl }) {
-    // Mt. Blunder 1: stolen golden honey jar clutched to chest + orbiting cartoon bee.
-    const jar = new THREE.Group();
-    jar.position.set(0, 0.3, 0.25);
-    const pot = part(getCyl(), 0xf2a522, { outline: 0.014 });
-    pot.scale.set(0.11, 0.2, 0.11);
-    jar.add(pot);
-    oval(jar, 0xffd24c, 0, 0.095, 0, 0.115, 0.04, 0.115, false);
-    slab(jar, 0xfff2d4, 0, 0, 0.105, 0.11, 0.07, 0.015, false);
-    root.add(jar);
+function badge(ctx: MarmotGagParts, parent: THREE.Object3D, kind: 'check' | 'cross' | 'star' | 'query' | 'sweat') {
+  const colors = { check: 0x2a966a, cross: 0xe34d5f, star: 0xffc334, query: 0x9361de, sweat: 0x57b8de };
+  const ink = colors[kind];
+  const bar = (x: number, y: number, length: number, angle: number) => {
+    ctx.slab(parent, ink, x, y, 0, 0.039, length, 0.035, false).rotation.z = angle;
+  };
+  if (kind === 'check') {
+    bar(-0.053, -0.028, 0.1, 0.75);
+    bar(0.025, 0.02, 0.18, -0.65);
+  } else if (kind === 'cross') {
+    bar(0, 0, 0.21, 0.75);
+    bar(0, 0, 0.21, -0.75);
+  } else if (kind === 'star') {
+    for (let i = 0; i < 5; i++) {
+      const angle = i * 2 * Math.PI / 5;
+      const point = part(ctx.getCone(), ink, { outline: false, castShadow: false });
+      point.scale.set(0.043, 0.13, 0.027);
+      point.position.set(-Math.sin(angle) * 0.055, Math.cos(angle) * 0.055, 0);
+      point.rotation.z = angle;
+      parent.add(point);
+    }
+    ctx.oval(parent, ink, 0, 0, 0, 0.055, 0.055, 0.025, false);
+  } else if (kind === 'query') {
+    bar(0, 0.093, 0.115, Math.PI / 2);
+    bar(0.053, 0.049, 0.075, 0);
+    bar(0.022, 0.004, 0.09, -0.95);
+    ctx.oval(parent, ink, -0.01, -0.068, 0, 0.024, 0.025, 0.022, false);
+  } else {
+    ctx.oval(parent, ink, 0, -0.018, 0, 0.053, 0.064, 0.032, false).rotation.z = -0.4;
+    ctx.oval(parent, ink, -0.025, 0.038, 0, 0.032, 0.056, 0.03, false).rotation.z = -0.4;
+  }
+}
 
-    const beeOrbit = new THREE.Group();
-    beeOrbit.position.set(0, 0.88, 0.05);
-    const bee = new THREE.Group();
-    bee.position.set(0.32, 0, 0);
-    oval(bee, 0xffd43b, 0, 0, 0, 0.058, 0.042, 0.042);
-    slab(bee, 0x1a1c2b, 0.01, 0, 0, 0.022, 0.072, 0.072, false);
-    oval(bee, 0xffffff, -0.01, 0.05, 0.03, 0.032, 0.018, 0.04, false);
-    oval(bee, 0xffffff, -0.01, 0.05, -0.03, 0.032, 0.018, 0.04, false);
-    beeOrbit.add(bee);
-    root.add(beeOrbit);
-    return beeOrbit;
+function symbols(ctx: MarmotGagParts) {
+  return (['query', 'sweat', 'star', 'check', 'cross'] as const).map((kind) => {
+    const node = at(ctx.root, kind, -0.16, 0.98, 0.37);
+    badge(ctx, node, kind);
+    node.visible = false;
+    return node;
+  });
+}
+
+function helmet(ctx: MarmotGagParts, parent: THREE.Object3D) {
+  const cap = at(parent, 'safety helmet', 0, 0.15, 0.01);
+  ctx.oval(cap, 0xf9bc34, 0, 0.025, 0, 0.23, 0.098, 0.2);
+  ctx.oval(cap, 0xfad662, 0, 0, 0.052, 0.24, 0.029, 0.2);
+  return cap;
+}
+
+function assistant(ctx: MarmotGagParts, x: number, z = 0) {
+  const { root, oval } = ctx;
+  const body = at(root, 'research assistant', x, 0, z);
+  oval(body, 0xa85934, 0, 0.24, 0, 0.16, 0.23, 0.13);
+  oval(body, MARMOT_CREAM, 0, 0.25, 0.091, 0.12, 0.17, 0.064, false);
+  const head = at(body, 'assistant head', 0, 0.49, 0.018);
+  oval(head, 0xb7673c, 0, 0, 0, 0.18, 0.15, 0.14);
+  oval(head, MARMOT_CREAM, 0, -0.051, 0.097, 0.12, 0.078, 0.075, false);
+  oval(head, MARMOT_INK, 0, -0.035, 0.168, 0.052, 0.035, 0.025, false);
+  for (const side of [-1, 1]) {
+    oval(head, 0xb7673c, side * 0.142, 0.093, -0.02, 0.052, 0.06, 0.04);
+    oval(head, 0xfffaf1, side * 0.072, 0.035, 0.126, 0.049, 0.057, 0.03, false);
+    oval(head, MARMOT_INK, side * 0.067, 0.034, 0.151, 0.022, 0.029, 0.014, false);
+  }
+  const paw = at(body, 'assistant paw', -0.113, 0.34, 0.07);
+  oval(paw, 0x97502f, 0, -0.1, 0, 0.047, 0.13, 0.046);
+  return { root: body, head, paw };
+}
+
+type DollGear = 'plain' | 'helmet' | 'ski' | 'parasol' | 'pharaoh' | 'office';
+
+function woodenGary(
+  ctx: MarmotGagParts, x: number, y = 0, z = 0.28, gear: DollGear = 'plain', parent = ctx.root,
+) {
+  const { oval, slab } = ctx;
+  const doll = at(parent, 'Wooden Gary', x, y, z);
+  slab(doll, 0x67ab8a, 0, 0.18, 0, 0.19, 0.18, 0.13);
+  oval(doll, 0xe6ab69, 0, 0.336, 0.019, 0.115, 0.115, 0.087);
+  oval(doll, 0x9d5b34, 0, 0.318, 0.102, 0.03, 0.027, 0.028, false);
+  oval(doll, 0xdd3a46, 0, 0.425, 0.014, 0.119, 0.057, 0.095);
+  slab(doll, 0xae2937, 0, 0.411, 0.017, 0.215, 0.041, 0.153);
+  oval(doll, 0xffe2ae, 0, 0.487, 0.013, 0.028, 0.028, 0.027, false);
+  for (const side of [-1, 1]) {
+    slab(doll, 0xda9b58, side * 0.116, 0.18, 0.004, 0.047, 0.153, 0.056).rotation.z = side * 0.31;
+    slab(doll, 0x70442d, side * 0.054, 0.048, 0.035, 0.072, 0.091, 0.15);
+    oval(doll, MARMOT_INK, side * 0.043, 0.355, 0.095, 0.012, 0.019, 0.012, false);
+    if (gear === 'ski') {
+      slab(doll, 0x29cbbf, side * 0.083, 0.01, 0.065, 0.066, 0.024, 0.51).rotation.y = side * 0.09;
+      slab(doll, 0x26354d, side * 0.057, 0.361, 0.094, 0.11, 0.079, 0.052);
+      slab(doll, 0x87edff, side * 0.057, 0.367, 0.125, 0.078, 0.047, 0.018, false);
+    }
+    if (gear === 'pharaoh') {
+      for (let i = 0; i < 3; i++) {
+        slab(doll, i === 1 ? 0x286d92 : 0xffcc43, side * (0.12 + i * 0.014), 0.406 - i * 0.046, 0.019, 0.092, 0.055, 0.16);
+      }
+    }
+  }
+  if (gear === 'helmet') {
+    oval(doll, 0xf5cf3b, 0, 0.488, -0.019, 0.159, 0.058, 0.121);
+    slab(doll, 0xf5cf3b, 0, 0.461, -0.028, 0.3, 0.025, 0.179);
+  }
+  if (gear === 'pharaoh') oval(doll, 0xffdf68, 0, 0.467, 0.107, 0.041, 0.059, 0.03);
+  if (gear === 'parasol' || gear === 'office') {
+    slab(doll, 0xf7db88, 0, 0.208, 0.078, 0.103, 0.08, 0.025);
+    slab(doll, gear === 'office' ? 0x485b89 : 0x80432f, 0, 0.21, 0.094, 0.05, 0.039, 0.018, false);
+  }
+  return doll;
+}
+
+function sheet(ctx: MarmotGagParts, parent: THREE.Object3D, color = 0xffefd1) {
+  ctx.slab(parent, color, 0, 0, 0, 0.32, 0.38, 0.026);
+  for (let i = 0; i < 3; i++) {
+    ctx.slab(parent, 0x96795e, -0.04, 0.079 - 0.076 * i, 0.018, 0.165 - i * 0.022, 0.021, 0.015, false);
+  }
+}
+
+function clipboard(ctx: MarmotGagParts) {
+  const board = at(ctx.root, 'field notes', -0.26, 0.47, 0.36);
+  ctx.slab(board, 0x875539, 0, 0, -0.022, 0.37, 0.43, 0.075);
+  sheet(ctx, board);
+  ctx.slab(board, 0xffc23c, 0, 0.196, 0.035, 0.132, 0.053, 0.05);
+  const pencil = at(ctx.arms[1], 'pencil', 0, -0.34, 0.063);
+  ctx.slab(pencil, 0xeeb537, 0, 0.08, 0, 0.045, 0.27, 0.043).rotation.z = -0.29;
+  return board;
+}
+
+function parasol(ctx: MarmotGagParts, x: number, color: number) {
+  const shade = at(ctx.root, 'personal parasol', x, 0, 0.16);
+  cylinder(ctx, shade, 0x995c3a, 0, 0.34, 0, 0.025, 0.68);
+  ctx.oval(shade, color, 0, 0.72, 0, 0.34, 0.096, 0.26);
+  ctx.oval(shade, 0xffe7a8, 0, 0.749, 0, 0.216, 0.078, 0.173, false);
+  return shade;
+}
+
+function heatSource(ctx: MarmotGagParts, x: number, lava: boolean) {
+  const vent = at(ctx.root, lava ? 'magma sample' : 'roasting fire', x, 0, 0.29);
+  ctx.oval(vent, lava ? 0x45354c : 0x936049, 0, 0.068, 0, 0.26, 0.091, 0.17);
+  ctx.oval(vent, 0xfe6d35, 0, 0.149, 0, 0.139, 0.063, 0.108);
+  const flame = at(vent, 'flame', 0, 0.12, 0.015);
+  ctx.oval(flame, 0xff8150, 0, 0.098, 0, 0.078, 0.128, 0.067);
+  ctx.oval(flame, 0xffdc57, 0.014, 0.073, 0.04, 0.043, 0.087, 0.039, false);
+  return flame;
+}
+
+function soot(ctx: MarmotGagParts, parent: THREE.Group, x: number, y: number, z: number) {
+  const scorch = at(parent, 'scorch mark', x, y, z);
+  ctx.oval(scorch, 0x3d3645, 0, 0, 0, 0.094, 0.065, 0.028);
+  ctx.oval(scorch, 0x655464, 0.04, 0.064, -0.005, 0.052, 0.058, 0.029, false);
+  scorch.visible = false;
+  return scorch;
+}
+
+function desk(ctx: MarmotGagParts, x: number, gilded: boolean) {
+  const table = at(ctx.root, gilded ? 'supervisor desk' : 'forms desk', x, 0, 0.44);
+  ctx.slab(table, gilded ? 0xf6e4b1 : 0x6b5092, 0, 0.18, 0, 1.07, 0.36, 0.31);
+  ctx.slab(table, gilded ? 0xffc94c : 0xa57fc0, 0, 0.37, 0, 1.15, 0.078, 0.39);
+  ctx.slab(table, gilded ? 0xc78a37 : 0xd9bbe1, 0, 0.2, 0.17, 0.41, 0.15, 0.03);
+  const seal = at(table, 'office seal', 0, 0.2, 0.2);
+  seal.scale.setScalar(0.6);
+  badge(ctx, seal, gilded ? 'star' : 'check');
+  return table;
+}
+
+/** Each builder owns the small stage around one authored marmot. */
+export const MARMOT_GAG_BUILDERS: Record<MarmotGag, (ctx: MarmotGagParts) => MarmotGagSet> = {
+  sketch(ctx) {
+    const board = clipboard(ctx);
+    const sketch = at(board, 'comparison sketch', 0.03, -0.033, 0.03);
+    sketch.scale.setScalar(0.46);
+    woodenGary(ctx, 0, -0.19, 0, 'plain', sketch);
+    return { doll: woodenGary(ctx, 0.59), tool: board };
   },
-  sled({ root, head, oval, slab }) {
-    // Mt. Blunder 2: cyan snow goggles + wooden toboggan perched beneath him.
+  practiceHop(ctx) {
+    ctx.oval(ctx.head, 0x65b54b, 0, 0.2, 0.015, 0.23, 0.047, 0.144).rotation.z = 0.27;
+    ctx.slab(ctx.root, 0x7e795c, 0.65, 0.052, 0.24, 0.61, 0.1, 0.36);
+    return { doll: woodenGary(ctx, 0.63, 0.101) };
+  },
+  miniShrine(ctx) {
+    const { slab, root } = ctx;
+    const altar = at(root, 'Wooden Gary shrine', 0.63, 0, 0.16);
+    slab(altar, 0x98633f, 0, 0.06, 0, 0.59, 0.12, 0.44);
+    for (const side of [-1, 1]) slab(altar, 0xac7047, side * 0.25, 0.37, -0.13, 0.073, 0.61, 0.08);
+    slab(altar, 0xd95348, 0, 0.68, 0, 0.61, 0.091, 0.39);
+    const seal = at(altar, 'shrine ornament', 0, 0.68, 0.207);
+    badge(ctx, seal, 'star');
+    return { doll: woodenGary(ctx, 0, 0.125, 0.09, 'plain', altar), tool: seal };
+  },
+  honeyHeist(ctx) {
+    const jar = at(ctx.root, 'stolen honey', -0.19, 0.12, 0.39);
+    cylinder(ctx, jar, 0xe9a532, 0, 0.06, 0, 0.133, 0.23);
+    cylinder(ctx, jar, 0x9c5e39, 0, 0.181, 0, 0.141, 0.049);
+    ctx.slab(jar, 0xffeb9a, 0, 0.052, 0.133, 0.16, 0.105, 0.02);
+    const bee = at(ctx.root, 'decoy bee', -0.47, 0.71, 0.39);
+    ctx.oval(bee, 0xffc940, 0, 0, 0, 0.115, 0.067, 0.063);
+    cylinder(ctx, bee, MARMOT_INK, 0.009, 0, 0, 0.068, 0.041).rotation.z = Math.PI / 2;
+    for (const side of [-1, 1]) ctx.oval(bee, 0xfff7dd, 0, 0.065, side * 0.049, 0.053, 0.033, 0.046, false);
+    return { doll: woodenGary(ctx, 0.61), tool: bee, detail: jar };
+  },
+  sled(ctx) {
+    const { root, slab } = ctx;
+    const sled = at(root, 'unmanned sled', 0.56, 0.05, 0.28);
+    slab(sled, 0xb66c3c, 0, 0.048, 0, 0.71, 0.061, 0.31);
     for (const side of [-1, 1]) {
-      oval(head, 0x26324d, 0.08 * side, 0.125, 0.155, 0.068, 0.048, 0.04, false);
-      oval(head, 0x79e2ff, 0.08 * side, 0.125, 0.18, 0.052, 0.034, 0.02, false);
+      slab(sled, 0xb5d6de, 0, -0.013, side * 0.13, 0.76, 0.043, 0.052);
+      slab(sled, 0xb5d6de, 0.365, 0.039, side * 0.13, 0.134, 0.045, 0.052).rotation.z = 0.5;
     }
-    slab(head, 0x26324d, 0, 0.125, 0.165, 0.06, 0.02, 0.02, false);
-
-    const sled = new THREE.Group();
-    sled.position.set(0, 0.05, 0.04);
-    slab(sled, 0xb86b35, 0, 0.04, 0, 0.36, 0.045, 0.72);
+    const doll = woodenGary(ctx, -0.07, 0.077, 0, 'helmet', sled);
+    slab(doll, 0x4c3c58, 0.007, 0.161, 0.081, 0.24, 0.034, 0.037).rotation.z = -0.38;
+    const reins = at(ctx.arms[1], 'loose reins', 0.045, -0.31, 0.08);
+    slab(reins, 0x9c5834, 0.12, -0.027, 0, 0.27, 0.03, 0.028).rotation.z = -0.27;
+    return { doll, tool: sled, detail: reins };
+  },
+  staticSummit(ctx) {
     for (const side of [-1, 1]) {
-      slab(sled, 0xd8d8e6, side * 0.15, -0.01, 0.02, 0.035, 0.04, 0.78);
-      const tip = slab(sled, 0xd8d8e6, side * 0.15, 0.06, 0.41, 0.035, 0.14, 0.04);
-      tip.rotation.x = 0.45;
+      for (let i = 0; i < 3; i++) {
+        const spike = part(ctx.getCone(), i === 0 ? 0xffdc66 : MARMOT_FUR, { outline: false, castShadow: false });
+        spike.scale.set(0.056, 0.24, 0.06);
+        spike.position.set(side * (0.11 + i * 0.06), 0.213 - i * 0.065, 0.008);
+        spike.rotation.z = -side * (0.27 + i * 0.35);
+        ctx.head.add(spike);
+      }
     }
-    root.add(sled);
-    return sled;
+    const platform = at(ctx.root, 'inspection plinth', 0.57, 0, 0.29);
+    cylinder(ctx, platform, 0xa38990, 0, 0.061, 0, 0.217, 0.12);
+    return { doll: woodenGary(ctx, 0.57, 0.12, 0.3, 'helmet') };
   },
-  staticSummit({ head, arms, oval, getCyl, getCone }) {
-    // Mt. Blunder 3: snow goggles + frizzy static fur spikes + bent red mini-pennant.
+  snowboard(ctx) {
+    const ramp = at(ctx.root, 'ski jump', 0.63, 0.069, 0.15);
+    ctx.slab(ramp, 0xaadcea, 0, 0.02, 0, 0.88, 0.119, 0.42).rotation.z = 0.14;
+    ctx.slab(ramp, 0x38a6a9, 0.375, 0.132, 0.016, 0.095, 0.053, 0.38).rotation.z = 0.14;
+    return { doll: woodenGary(ctx, 0.54, 0.15, 0.28, 'ski'), assistant: assistant(ctx, 1.21, -0.08) };
+  },
+  marshmallow(ctx) {
+    const flame = heatSource(ctx, 0.63, false);
+    const stick = at(ctx.arms[1], 'marshmallow stick', 0, -0.34, 0.08);
+    ctx.slab(stick, 0x935837, 0.172, -0.025, 0, 0.38, 0.029, 0.03).rotation.z = -0.12;
+    ctx.slab(stick, 0xffefe0, 0.356, -0.045, 0, 0.108, 0.102, 0.092);
+    const doll = woodenGary(ctx, 0.44, 0, 0.44, 'ski');
+    return { doll, tool: flame, detail: soot(ctx, doll, 0.02, 0.056, 0.122) };
+  },
+  auroraCheer(ctx) {
+    ctx.oval(ctx.performer, 0x46dca6, 0, 0.496, 0.041, 0.19, 0.05, 0.156);
+    const plinth = at(ctx.root, 'relic plinth', 0.56, 0, 0.24);
+    cylinder(ctx, plinth, 0x537da0, 0, 0.069, 0, 0.228, 0.137);
+    const relic = at(ctx.root, 'relic halo', 0.56, 0.56, 0.24);
+    badge(ctx, relic, 'star');
+    relic.visible = false;
+    return { doll: woodenGary(ctx, 0.56, 0.14, 0.3, 'ski'), tool: relic, assistant: assistant(ctx, -0.65) };
+  },
+  sunbathe(ctx) {
+    const mat = at(ctx.root, 'sun lounger', 0.65, 0.078, 0.27);
+    ctx.slab(mat, 0x398f87, 0, 0, 0, 0.58, 0.098, 0.36);
+    ctx.slab(mat, 0xffe9ae, 0.15, 0.057, 0, 0.105, 0.024, 0.35, false);
+    return { doll: woodenGary(ctx, 0.66, 0.13, 0.33, 'parasol'), tool: parasol(ctx, 0.7, 0xe85c59) };
+  },
+  lavaSmore(ctx) {
+    const shade = parasol(ctx, 0.69, 0xe85c59);
+    return {
+      doll: woodenGary(ctx, 0.67, 0, 0.3, 'parasol'),
+      tool: shade,
+      detail: heatSource(ctx, 0.38, true),
+      extra: soot(ctx, shade, -0.18, 0.723, 0.225),
+    };
+  },
+  palmFan(ctx) {
+    const fan = at(ctx.root, 'personal leaf fan', 0.32, 0.41, 0.25);
+    ctx.slab(fan, 0x6b8c3f, 0, 0.14, 0, 0.045, 0.32, 0.042);
+    for (const side of [-1, 0, 1]) {
+      ctx.oval(fan, side === 0 ? 0x66c464 : 0x278d65, side * 0.107, 0.39, 0, 0.092, 0.17, 0.028).rotation.z = -side * 0.49;
+    }
+    return { doll: woodenGary(ctx, 0.77, 0, 0.33, 'parasol'), tool: fan, detail: parasol(ctx, 0.81, 0xef7865) };
+  },
+  sunHat(ctx) {
+    ctx.oval(ctx.head, 0xe3b76b, 0, 0.179, 0.013, 0.31, 0.049, 0.26);
+    ctx.oval(ctx.head, 0xc99450, 0, 0.238, 0, 0.167, 0.089, 0.147);
+    const tablet = at(ctx.root, 'Wooden Gary hieroglyph', 0.64, 0.21, 0.27);
+    ctx.slab(tablet, 0xbb8654, 0, 0, 0, 0.56, 0.58, 0.115);
+    ctx.slab(tablet, 0xf1ce8e, 0, 0, 0.063, 0.46, 0.49, 0.024);
+    ctx.oval(tablet, 0x9b6243, -0.02, 0.09, 0.083, 0.077, 0.082, 0.023, false);
+    ctx.slab(tablet, 0xb44c3e, -0.029, 0.145, 0.099, 0.165, 0.043, 0.024, false);
+    ctx.slab(tablet, 0x9b6243, -0.023, -0.068, 0.088, 0.097, 0.21, 0.025, false);
+    for (const side of [-1, 1]) ctx.slab(tablet, 0x9b6243, side * 0.085 - 0.023, -0.055, 0.087, 0.035, 0.13, 0.023, false).rotation.z = side * 0.4;
+    return { doll: woodenGary(ctx, -0.55, 0, 0.26), tool: tablet };
+  },
+  sandCastle(ctx) {
+    const pyramid = at(ctx.root, 'model pyramid', 0.63, 0, 0.27);
+    for (let i = 0; i < 4; i++) {
+      const width = 0.7 - i * 0.15;
+      ctx.slab(pyramid, i % 2 ? 0xf1c87f : 0xd99c55, 0, 0.07 + i * 0.13, 0, width, 0.14, width * 0.76);
+    }
+    pyramid.scale.y = 0.15;
+    const bucket = at(ctx.arms[1], 'sand bucket', 0.034, -0.35, 0.06);
+    cylinder(ctx, bucket, 0x51c4ca, 0, 0, 0, 0.1, 0.16);
+    cylinder(ctx, bucket, 0xf2cc83, 0, 0.085, 0, 0.09, 0.026);
+    return { doll: woodenGary(ctx, 0.64, 0, 0.3), tool: pyramid, detail: bucket, assistant: assistant(ctx, 1.19, -0.07) };
+  },
+  obeliskCheer(ctx) {
+    const sarcophagus = at(ctx.root, 'gilded sarcophagus', 0.62, 0.09, 0.22);
+    ctx.slab(sarcophagus, 0xcd8b45, 0, 0.27, 0, 0.47, 0.58, 0.26);
+    ctx.slab(sarcophagus, 0x285775, 0, 0.29, 0.137, 0.37, 0.49, 0.028);
+    const lid = at(sarcophagus, 'sarcophagus lid', 0, 0.29, 0.19);
+    ctx.oval(lid, 0xffc34b, 0, 0, 0, 0.229, 0.307, 0.068);
+    ctx.slab(lid, 0x2f7e9b, 0, 0.095, 0.071, 0.28, 0.058, 0.018, false);
+    const doll = woodenGary(ctx, 0.62, 0.11, 0.41, 'pharaoh');
+    doll.visible = false;
+    return { doll, tool: lid, assistant: assistant(ctx, -0.62) };
+  },
+  cloudClipboard(ctx) {
+    const cloud = at(ctx.root, 'cloud service counter', 0.43, 0, 0.14);
+    for (const x of [-0.27, 0, 0.27]) ctx.oval(cloud, 0xe9eaff, x, 0.078, 0, 0.25, 0.13, 0.22);
+    const credentials = at(ctx.root, 'credential card', 0.58, 0.34, 0.51);
+    ctx.slab(credentials, 0xf5e3bc, 0, 0, 0, 0.21, 0.17, 0.035);
+    ctx.oval(credentials, 0xd3454e, -0.054, 0.026, 0.023, 0.035, 0.051, 0.013, false);
+    ctx.slab(credentials, 0x655693, 0.042, 0, 0.025, 0.081, 0.025, 0.014, false);
+    return { doll: woodenGary(ctx, 0.61, 0.2, 0.26, 'office'), tool: clipboard(ctx), detail: credentials };
+  },
+  zeroGFloat(ctx) {
+    const samples = at(ctx.root, 'weightless specimens', 0.36, 0.48, 0.12);
+    ctx.oval(samples, 0x89dbe8, 0.58, 0.04, 0, 0.11, 0.11, 0.11);
+    ctx.oval(samples, 0xeecc70, -0.71, 0.17, 0, 0.083, 0.083, 0.083);
+    return { doll: woodenGary(ctx, 0.52, 0.13, 0.25, 'office'), tool: samples };
+  },
+  finalePanel(ctx) {
+    desk(ctx, 0.38, true);
+    const podium = at(ctx.root, 'supervisor chair', 0.42, 0.38, 0.27);
+    ctx.slab(podium, 0xad553f, 0, 0.19, -0.13, 0.37, 0.43, 0.095);
+    const doll = woodenGary(ctx, 0.42, 0.31, 0.448, 'office');
+    ctx.oval(doll, 0xffda55, 0.073, 0.235, 0.081, 0.029, 0.031, 0.017, false);
+    const gavel = at(ctx.root, 'supervisor gavel', 0.71, 0.47, 0.64);
+    ctx.slab(gavel, 0x744338, 0, 0.102, 0, 0.04, 0.23, 0.043).rotation.z = -0.37;
+    ctx.slab(gavel, 0xca8c4a, 0.046, 0.21, 0, 0.169, 0.086, 0.085);
+    return { doll, tool: gavel, assistant: assistant(ctx, 0.97, -0.035) };
+  },
+  safetyDemo(ctx) {
+    const trap = at(ctx.root, 'training hazard', 0.77, 0.025, 0.28);
+    cylinder(ctx, trap, 0x583c55, 0, 0.023, 0, 0.238, 0.084);
+    const jaws = at(trap, 'foam teeth', 0, 0.077, 0);
+    for (const x of [-0.14, 0, 0.14]) {
+      const tooth = part(ctx.getCone(), 0xffb94e, { outline: false, castShadow: false });
+      tooth.scale.set(0.055, 0.14, 0.054);
+      tooth.position.set(x, 0.05, 0.087);
+      jaws.add(tooth);
+    }
+    const helper: MarmotAssistant = assistant(ctx, 0.99, -0.075);
+    helper.helmet = helmet(ctx, helper.head);
+    helper.helmet.scale.setScalar(0.82);
+    helper.helmet.visible = false;
+    return { doll: woodenGary(ctx, 0.52, 0.2, 0.39), tool: jaws, assistant: helper };
+  },
+  burrowRelay(ctx) {
+    for (const x of [-0.65, 0, 0.65]) {
+      ctx.oval(ctx.root, 0x9e7050, x, 0.035, 0.03, 0.28, 0.11, 0.218);
+      ctx.oval(ctx.root, 0x4b3540, x, 0.086, 0.03, 0.211, 0.07, 0.153, false);
+    }
+    const moustache = at(ctx.head, 'fake moustache', 0, -0.064, 0.249);
     for (const side of [-1, 1]) {
-      oval(head, 0x26324d, 0.08 * side, 0.125, 0.155, 0.068, 0.048, 0.04, false);
-      oval(head, 0x79e2ff, 0.08 * side, 0.125, 0.18, 0.052, 0.034, 0.02, false);
-      const spike = part(getCone(), MARMOT_FUR, { outline: 0.01 });
-      spike.scale.set(0.05, 0.15, 0.05);
-      spike.position.set(side * 0.24, 0.04, -0.02);
-      spike.rotation.z = -side * 1.15;
-      head.add(spike);
+      ctx.oval(moustache, 0x32243e, side * 0.067, 0, 0, 0.084, 0.042, 0.023).rotation.z = side * 0.32;
     }
-    const tuft = part(getCone(), 0xffe45a, { outline: false, emissive: 0xffc532 });
-    tuft.scale.set(0.035, 0.12, 0.035);
-    tuft.position.set(0.11, 0.26, 0.02);
-    tuft.rotation.z = -0.35;
-    head.add(tuft);
-
-    const pennant = new THREE.Group();
-    pennant.position.set(0, -0.34, 0.06);
-    const pole = part(getCyl(), 0x7b563a, { outline: 0.01 });
-    pole.scale.set(0.018, 0.56, 0.018);
-    pole.position.set(0, 0.22, 0);
-    pole.rotation.z = -0.18;
-    pennant.add(pole);
-    const cloth = part(getCone(), 0xff5042, { outline: 0.01 });
-    cloth.scale.set(0.085, 0.26, 0.025);
-    cloth.rotation.z = -Math.PI / 2 - 0.25;
-    cloth.position.set(0.16, 0.44, 0);
-    pennant.add(cloth);
-    arms[1].add(pennant);
-    return pennant;
+    moustache.visible = false;
+    return { tool: moustache };
   },
-  snowboard({ root, head, oval, slab }) {
-    // Mt. Wipeout 1: snow goggles + carved glacier snowboard underfoot.
+  fieldCamera(ctx) {
+    const camera = at(ctx.root, 'tripod camera', 0.54, 0.57, 0.33);
     for (const side of [-1, 1]) {
-      oval(head, 0x22304c, 0.08 * side, 0.125, 0.155, 0.068, 0.048, 0.04, false);
-      oval(head, 0x5ff0c8, 0.08 * side, 0.125, 0.18, 0.052, 0.034, 0.02, false);
+      ctx.slab(ctx.root, 0x775246, 0.54 + side * 0.15, 0.24, 0.32, 0.044, 0.53, 0.055).rotation.z = side * 0.48;
     }
-    const board = new THREE.Group();
-    board.position.set(0, 0.04, 0.03);
-    slab(board, 0x3ecfb2, 0, 0.02, 0, 0.84, 0.036, 0.26);
-    slab(board, 0xff6b52, 0, 0.026, 0, 0.32, 0.038, 0.24, false);
+    ctx.slab(ctx.root, 0x775246, 0.54, 0.25, 0.22, 0.043, 0.51, 0.051).rotation.x = -0.29;
+    ctx.slab(camera, 0x466285, 0, 0, 0, 0.37, 0.26, 0.254);
+    cylinder(ctx, camera, 0x362b4a, 0, 0.01, 0.177, 0.135, 0.19).rotation.x = Math.PI / 2;
+    ctx.oval(camera, 0x71d4de, 0, 0.008, 0.267, 0.091, 0.083, 0.035);
+    ctx.slab(camera, 0xffda86, 0.093, 0.143, 0.028, 0.16, 0.07, 0.135);
+    const photo = at(ctx.root, 'nose photograph', 0.57, 0.43, 0.54);
+    ctx.slab(photo, 0xfff4d5, 0, 0, 0, 0.36, 0.36, 0.037);
+    ctx.slab(photo, 0x6f90ab, 0, 0.044, 0.024, 0.3, 0.24, 0.018, false);
+    ctx.oval(photo, MARMOT_CREAM, 0, 0.023, 0.045, 0.142, 0.094, 0.018, false);
+    ctx.oval(photo, MARMOT_INK, 0, 0.067, 0.058, 0.092, 0.055, 0.019, false);
+    photo.visible = false;
+    return { tool: camera, detail: photo, assistant: assistant(ctx, 1.04, 0.05) };
+  },
+  impactLab(ctx) {
+    const gauge = at(ctx.root, 'impact gauge', 0.6, 0.55, 0.25);
+    ctx.slab(ctx.root, 0x655079, 0.6, 0.22, 0.25, 0.127, 0.44, 0.139);
+    ctx.oval(gauge, 0x675476, 0, 0, 0, 0.292, 0.279, 0.089);
+    ctx.oval(gauge, 0xffe8b2, 0, 0, 0.055, 0.248, 0.233, 0.059);
+    const markings = at(gauge, 'gauge markings', 0, 0, 0.122);
+    for (let i = -2; i <= 2; i++) {
+      const a = i * 0.56;
+      ctx.slab(markings, i < 0 ? 0x50b66f : i > 0 ? 0xd96059 : 0xe1a747, Math.sin(a) * 0.176, Math.cos(a) * 0.173, 0, 0.042, 0.054, 0.023, false).rotation.z = -a;
+    }
+    const needle = at(ctx.root, 'gauge needle', 0.6, 0.55, 0.402);
+    ctx.slab(needle, 0x50263f, 0, 0.079, 0, 0.03, 0.218, 0.038);
+    ctx.oval(needle, 0xe5824a, 0, 0, 0, 0.044, 0.042, 0.028);
+    return { tool: gauge, detail: needle, extra: markings };
+  },
+  emergencyCrew(ctx) {
+    const trampoline = at(ctx.root, 'decorative rescue trampoline', 0.59, 0.13, 0.31);
+    ctx.oval(trampoline, 0xf28570, 0, 0, 0, 0.39, 0.062, 0.25);
+    ctx.oval(trampoline, 0xf6d29d, 0, 0.046, 0, 0.3, 0.026, 0.174, false);
     for (const side of [-1, 1]) {
-      const tip = slab(board, 0x3ecfb2, side * 0.44, 0.055, 0, 0.14, 0.035, 0.24);
-      tip.rotation.z = side * 0.45;
+      ctx.slab(trampoline, 0x8f4f73, side * 0.25, -0.056, 0.047, 0.044, 0.145, 0.054);
+      ctx.slab(trampoline, 0xf28570, side * 0.074, 0.074, 0, 0.031, 0.021, 0.127, false).rotation.y = side * 0.65;
     }
-    root.add(board);
-    return board;
+    return { tool: trampoline, assistant: assistant(ctx, 0.94, 0.045) };
   },
-  marshmallow({ root, arms, oval, getCyl }) {
-    // Mt. Wipeout 2: tiny steaming vent rock beside him + stick with toasted marshmallow in right paw.
-    const vent = new THREE.Group();
-    vent.position.set(0.42, 0, 0.12);
-    const rim = part(getCyl(), 0xc47b40, { outline: 0.014 });
-    rim.scale.set(0.16, 0.12, 0.16);
-    rim.position.y = 0.06;
-    vent.add(rim);
-    oval(vent, 0xe8f9ff, 0, 0.22, 0, 0.075, 0.09, 0.075, false);
-    root.add(vent);
-
-    const stick = new THREE.Group();
-    stick.position.set(0, -0.34, 0.06);
-    const rod = part(getCyl(), 0x7b563a, { outline: 0.01 });
-    rod.scale.set(0.016, 0.56, 0.016);
-    rod.position.set(0.16, 0.12, 0.08);
-    rod.rotation.z = -1.05;
-    stick.add(rod);
-    const mallow = part(getCyl(), 0xfff5e0, { outline: 0.01 });
-    mallow.scale.set(0.055, 0.09, 0.055);
-    mallow.position.set(0.4, 0.25, 0.08);
-    mallow.rotation.z = -1.05;
-    stick.add(mallow);
-    arms[1].add(stick);
-    return vent;
-  },
-  auroraCheer({ root, arms, sphere, slab, getCyl, getCone }) {
-    // Mt. Wipeout 3: emerald aurora scarf + tiny glowing golden summit lantern held up in right paw.
-    const scarf = part(getCyl(), 0x4cf5b5, { outline: 0.012 });
-    scarf.scale.set(0.18, 0.065, 0.18);
-    scarf.position.set(0, 0.48, 0.02);
-    root.add(scarf);
-    const tail = slab(root, 0x4cf5b5, -0.14, 0.36, 0.12, 0.08, 0.24, 0.04, false);
-    tail.rotation.z = -0.25;
-
-    const lantern = new THREE.Group();
-    lantern.position.set(0, -0.35, 0.08);
-    const handle = part(getCyl(), 0x3b3248, { outline: 0.01 });
-    handle.scale.set(0.02, 0.22, 0.02);
-    handle.position.y = 0.09;
-    const bulb = part(sphere, 0xffe478, { outline: 0.01, emissive: 0xffb833 });
-    bulb.scale.set(0.095, 0.115, 0.095);
-    bulb.position.y = 0.22;
-    const cap = part(getCone(), 0x3b3248, { outline: 0.01 });
-    cap.scale.set(0.11, 0.09, 0.11);
-    cap.position.y = 0.34;
-    lantern.add(handle, bulb, cap);
-    arms[1].add(lantern);
-    return lantern;
-  },
-  sunbathe({ head, arms, oval, slab, getCyl }) {
-    // Mt. Sizzle 1 (jungle): tiny sunglasses + lush tropical leaf fan in right paw.
-    for (const side of [-1, 1]) {
-      oval(head, 0x1a1e2e, 0.075 * side, 0.115, 0.175, 0.064, 0.044, 0.025, false);
-    }
-    slab(head, 0x1a1e2e, 0, 0.12, 0.18, 0.11, 0.018, 0.02, false);
-    const fan = new THREE.Group();
-    fan.position.set(0, -0.32, 0.07);
-    const stem = part(getCyl(), 0x4b7a34, { outline: 0.01 });
-    stem.scale.set(0.018, 0.28, 0.018);
-    stem.position.y = 0.12;
-    const frond = oval(fan, 0x32b56e, 0, 0.34, 0, 0.16, 0.2, 0.03);
-    frond.rotation.z = 0.12;
-    fan.add(stem);
-    arms[1].add(fan);
-    return fan;
-  },
-  lavaSmore({ root, arms, oval, getCyl }) {
-    // Mt. Sizzle 2 (basalt ash): glowing magma crack rock beside him + stick with toasted marshmallow.
-    const fissure = new THREE.Group();
-    fissure.position.set(0.42, 0, 0.12);
-    const rock = part(getCyl(), 0x3b323d, { outline: 0.014 });
-    rock.scale.set(0.18, 0.1, 0.18);
-    rock.position.y = 0.05;
-    const glow = part(getCyl(), 0xff6a1a, { outline: false, emissive: 0xff4500 });
-    glow.scale.set(0.12, 0.04, 0.12);
-    glow.position.y = 0.1;
-    fissure.add(rock, glow);
-    root.add(fissure);
-
-    const stick = new THREE.Group();
-    stick.position.set(0, -0.34, 0.06);
-    const rod = part(getCyl(), 0x5c3e26, { outline: 0.01 });
-    rod.scale.set(0.016, 0.56, 0.016);
-    rod.position.set(0.16, 0.12, 0.08);
-    rod.rotation.z = -1.05;
-    stick.add(rod);
-    oval(stick, 0xfff0d4, 0.4, 0.25, 0.08, 0.06, 0.055, 0.06);
-    arms[1].add(stick);
-    return fissure;
-  },
-  palmFan({ arms, oval, getCyl }) {
-    // Mt. Sizzle 3 (caldera summit): oversized mini palm frond frantically fanning itself.
-    const palm = new THREE.Group();
-    palm.position.set(0, -0.34, 0.08);
-    const handle = part(getCyl(), 0x4b7a34, { outline: 0.01 });
-    handle.scale.set(0.02, 0.34, 0.02);
-    handle.position.y = 0.14;
-    palm.add(handle);
-    for (const [fx, fy, rz] of [
-      [-0.1, 0.36, 0.45],
-      [0, 0.42, 0],
-      [0.1, 0.36, -0.45],
-    ] as const) {
-      const leaf = oval(palm, 0x2ea86e, fx, fy, 0, 0.09, 0.19, 0.025);
-      leaf.rotation.z = rz;
-    }
-    arms[1].add(palm);
-    return palm;
-  },
-  sunHat({ root, head, arms, oval, slab, getCyl }) {
-    // Mt. Mirage 1: wide desert explorer sun-hat + tiny sandstone hieroglyph sketch tablet.
-    const hat = new THREE.Group();
-    hat.position.set(0, 0.2, 0);
-    oval(hat, 0xe8c47a, 0, 0, 0, 0.34, 0.035, 0.34);
-    oval(hat, 0xd4a65a, 0, 0.08, 0, 0.19, 0.11, 0.19);
-    slab(hat, 0xc85238, 0, 0.03, 0, 0.28, 0.032, 0.28, false);
-    head.add(hat);
-
-    const tablet = new THREE.Group();
-    tablet.position.set(0.02, -0.34, 0.08);
-    tablet.rotation.set(0.55, 0.15, -0.15);
-    slab(tablet, 0xd8a866, 0, 0, 0, 0.18, 0.22, 0.032);
-    slab(tablet, 0xffd24a, 0, 0.04, 0.024, 0.06, 0.06, 0.01, false);
-    arms[0].add(tablet);
-
-    const jar = part(getCyl(), 0xc47342, { outline: 0.014 });
-    jar.scale.set(0.11, 0.22, 0.11);
-    jar.position.set(0.38, 0.11, 0.12);
-    root.add(jar);
-    return hat;
-  },
-  sandCastle({ root, arms, oval, slab, getCyl, getCone }) {
-    // Mt. Mirage 2: miniature sandcastle pyramid + tiny yellow bucket in right paw.
-    const castle = new THREE.Group();
-    castle.position.set(0.46, 0, 0.12);
-    slab(castle, 0xe8c074, 0, 0.08, 0, 0.34, 0.16, 0.34);
-    slab(castle, 0xdfb262, 0, 0.2, 0, 0.22, 0.12, 0.22);
-    const tip = part(getCone(), 0xffd24a, { outline: 0.012 });
-    tip.scale.set(0.12, 0.16, 0.12);
-    tip.position.set(0, 0.34, 0);
-    castle.add(tip);
-    root.add(castle);
-
-    const bucket = new THREE.Group();
-    bucket.position.set(0, -0.34, 0.08);
-    const pail = part(getCyl(), 0x45b8e0, { outline: 0.012 });
-    pail.scale.set(0.09, 0.14, 0.09);
-    bucket.add(pail);
-    oval(bucket, 0xf2cf82, 0, 0.07, 0, 0.085, 0.03, 0.085, false);
-    arms[1].add(bucket);
-    return castle;
-  },
-  obeliskCheer({ root, arms, slab, getCone }) {
-    // Mt. Mirage 3 (summit): miniature golden sandstone obelisk + waving sun-dial pennant.
-    const obelisk = new THREE.Group();
-    obelisk.position.set(0.44, 0, 0.08);
-    slab(obelisk, 0xd8a35a, 0, 0.24, 0, 0.16, 0.48, 0.16);
-    const cap = part(getCone(), 0xffd84a, { outline: 0.012, emissive: 0xd99b1e });
-    cap.scale.set(0.115, 0.14, 0.115);
-    cap.position.set(0, 0.55, 0);
-    obelisk.add(cap);
-    root.add(obelisk);
-
-    const flag = new THREE.Group();
-    flag.position.set(0, -0.34, 0.08);
-    slab(flag, 0x8a5832, 0, 0.18, 0, 0.025, 0.42, 0.025);
-    slab(flag, 0xffc83a, 0.12, 0.32, 0, 0.22, 0.12, 0.018);
-    arms[1].add(flag);
-    return obelisk;
-  },
-  cloudClipboard({ root, arms, oval, slab }) {
-    // Mt. Audacity 1 (base staircase): sitting on a tiny cloud puff holding an HR clipboard!
-    const cloud = new THREE.Group();
-    oval(cloud, 0xffffff, 0, 0.02, 0, 0.42, 0.16, 0.32);
-    oval(cloud, 0xf2f7ff, -0.22, 0.06, 0.04, 0.22, 0.12, 0.22, false);
-    oval(cloud, 0xf2f7ff, 0.22, 0.06, 0.04, 0.22, 0.12, 0.22, false);
-    root.add(cloud);
-
-    const board = new THREE.Group();
-    board.position.set(0, -0.34, 0.1);
-    slab(board, 0xd49b46, 0, 0.08, 0, 0.22, 0.28, 0.03);
-    slab(board, 0xfffdf5, 0, 0.08, 0.02, 0.18, 0.22, 0.02, false);
-    arms[0].add(board);
-    return cloud;
-  },
-  zeroGFloat({ root, head, oval }) {
-    // Mt. Audacity 2 (Weightlessness Annex): tiny golden halo ring & translucent bubble!
-    const bubble = new THREE.Group();
-    const ring = new THREE.Mesh(
-      new THREE.TorusGeometry(0.16, 0.025, 8, 18),
-      new THREE.MeshBasicMaterial({ color: 0xffe46b }),
-    );
-    ring.rotation.x = Math.PI / 2;
-    ring.position.set(0, 0.26, 0);
-    head.add(ring);
-    oval(bubble, 0x8ef2ff, 0.38, 0.42, 0.05, 0.12, 0.12, 0.12);
-    oval(bubble, 0xffe47a, -0.34, 0.56, 0.04, 0.09, 0.09, 0.09);
-    root.add(bubble);
-    return bubble;
-  },
-  finalePanel({ root, arms, slab, oval }) {
-    // Mt. Audacity 3 (summit All-Star Marmot panel): gilded 10/10 judge desk + golden trophy!
-    const desk = new THREE.Group();
-    desk.position.set(0, 0, 0.36);
-    slab(desk, 0xfaf7ef, 0, 0.22, 0, 0.96, 0.44, 0.28);
-    slab(desk, 0xf2c952, 0, 0.45, 0, 1.02, 0.07, 0.32);
-    oval(desk, 0xffe46b, -0.34, 0.58, 0, 0.12, 0.14, 0.12);
-    oval(desk, 0xffe46b, 0.34, 0.58, 0, 0.12, 0.14, 0.12);
-    root.add(desk);
-
-    const card = new THREE.Group();
-    card.position.set(0, -0.34, 0.08);
-    slab(card, 0xfffdf5, 0, 0.2, 0, 0.28, 0.22, 0.025);
-    slab(card, 0xe63946, 0, 0.2, 0.02, 0.18, 0.08, 0.015, false);
-    arms[1].add(card);
-    return desk;
+  stampOffice(ctx) {
+    desk(ctx, 0.38, false);
+    const forms = at(ctx.root, 'forms in triplicate', 0.3, 0.438, 0.52);
+    forms.rotation.x = -1.1;
+    sheet(ctx, forms);
+    const stamp = at(ctx.root, 'rubber stamp', 0.59, 0.46, 0.57);
+    cylinder(ctx, stamp, 0x775083, 0, 0.03, 0, 0.135, 0.07);
+    cylinder(ctx, stamp, 0x9f6084, 0, 0.127, 0, 0.054, 0.159);
+    ctx.oval(stamp, 0xc37b9f, 0, 0.213, 0, 0.096, 0.064, 0.073);
+    const clerk = assistant(ctx, 0.83, 0.094);
+    return { tool: stamp, detail: forms, assistant: clerk, extra: at(clerk.head, 'forehead seal', 0, 0.079, 0.178) };
   },
 };
 
-/**
- * Chubby storybook marmot spectator built facing +z. Per-call geometries are intentional so callers can
- * dispose the whole rig without touching any shared model cache.
- */
-export function makeMarmot(opts: { beanie?: boolean; gag?: MarmotGag } = {}): MarmotRig {
+export interface MarmotBatches {
+  material: THREE.MeshToonMaterial;
+  geometries: Map<string, THREE.BufferGeometry>;
+}
+
+function batchMarmot(rig: MarmotRig, batches: MarmotBatches, variant: string) {
+  const groups: THREE.Group[] = [];
+  rig.root.traverse((node) => {
+    if (node instanceof THREE.Group) groups.push(node);
+  });
+  groups.forEach((node, index) => {
+    const key = `${variant}:${index}`;
+    // Group pivots and the separately animated expression meshes keep their original transforms.
+    const rigid = node.children.filter((child): child is THREE.Mesh<THREE.BufferGeometry, THREE.MeshToonMaterial> =>
+      child instanceof THREE.Mesh && child.material instanceof THREE.MeshToonMaterial &&
+      child !== rig.mouth && !rig.pupils.includes(child),
+    );
+    if (rigid.length < 2) return;
+    let merged = batches.geometries.get(key);
+    if (!merged) {
+      const geos = rigid.map((mesh) => {
+        mesh.updateMatrix();
+        const geo = mesh.geometry.clone().applyMatrix4(mesh.matrix);
+        const count = geo.attributes.position.count;
+        const colors = new Float32Array(count * 3);
+        const { r, g, b } = mesh.material.color;
+        for (let i = 0; i < colors.length; i += 3) {
+          colors[i] = r;
+          colors[i + 1] = g;
+          colors[i + 2] = b;
+        }
+        geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+        return geo;
+      });
+      merged = mergeGeometries(geos) ?? undefined;
+      for (const geo of geos) geo.dispose();
+      if (!merged) return;
+      batches.geometries.set(key, merged);
+    }
+    node.remove(...rigid);
+    const batch = new THREE.Mesh(merged, batches.material);
+    batch.receiveShadow = true;
+    node.add(batch);
+  });
+}
+
+/** Share primitive buffers between the cameos in one world. Title rigs keep their own buffers. */
+export function makeMarmotShapes() {
+  const sphere = new THREE.SphereGeometry(1, 12, 8);
+  let box: THREE.BoxGeometry | undefined;
+  let cyl: THREE.CylinderGeometry | undefined;
+  let cone: THREE.ConeGeometry | undefined;
+  return {
+    sphere,
+    getBox: () => (box ??= new THREE.BoxGeometry(1, 1, 1)),
+    getCyl: () => (cyl ??= new THREE.CylinderGeometry(1, 1, 1, 10)),
+    getCone: () => (cone ??= new THREE.ConeGeometry(1, 1, 6)),
+    dispose: () => {
+      sphere.dispose();
+      box?.dispose();
+      cyl?.dispose();
+      cone?.dispose();
+    },
+  };
+}
+
+/** Chubby storybook spectator built facing +z. */
+export function makeMarmot(
+  opts: { beanie?: boolean; gag?: MarmotGag; batches?: MarmotBatches; stage?: boolean } = {},
+  shapes = makeMarmotShapes(),
+): MarmotRig {
   const root = new THREE.Group();
-  const sphere = new THREE.SphereGeometry(1, 16, 12);
-  let box: THREE.BoxGeometry | null = null;
-  let cyl: THREE.CylinderGeometry | null = null;
-  let cone: THREE.ConeGeometry | null = null;
-  const getBox = () => (box ??= new THREE.BoxGeometry(1, 1, 1));
-  const getCyl = () => (cyl ??= new THREE.CylinderGeometry(1, 1, 1, 10));
-  const getCone = () => (cone ??= new THREE.ConeGeometry(1, 1, 6));
-  const gag = opts.gag;
+  const performer = opts.gag || opts.stage ? at(root, 'researcher', 0, 0) : root;
+  const { sphere, getBox, getCyl, getCone } = shapes;
+  const { gag, batches } = opts;
 
   const oval = (
     parent: THREE.Object3D,
@@ -878,7 +1036,7 @@ export function makeMarmot(opts: { beanie?: boolean; gag?: MarmotGag } = {}): Ma
     d: number,
     edge = true,
   ) => {
-    const mesh = part(sphere, color, { outline: edge ? 0.012 : false });
+    const mesh = part(sphere, color, { outline: edge && !batches ? 0.012 : false, castShadow: edge && !gag && !batches });
     mesh.position.set(x, y, z);
     mesh.scale.set(w, h, d);
     parent.add(mesh);
@@ -895,34 +1053,35 @@ export function makeMarmot(opts: { beanie?: boolean; gag?: MarmotGag } = {}): Ma
     d: number,
     edge = true,
   ) => {
-    const mesh = part(getBox(), color, { outline: edge ? 0.012 : false });
+    const mesh = part(getBox(), color, { outline: edge && !batches ? 0.012 : false, castShadow: edge && !gag && !batches });
     mesh.position.set(x, y, z);
     mesh.scale.set(w, h, d);
     parent.add(mesh);
     return mesh;
   };
 
-  oval(root, MARMOT_FUR, 0, 0.32, -0.03, 0.19, 0.31, 0.18);
-  oval(root, MARMOT_CREAM, 0, 0.32, 0.06, 0.16, 0.25, 0.13, false);
-  oval(root, 0x965032, 0, 0.16, -0.28, 0.11, 0.12, 0.29).rotation.x = 0.27;
+  oval(performer, MARMOT_FUR, 0, 0.32, -0.03, 0.19, 0.31, 0.18);
+  oval(performer, MARMOT_CREAM, 0, 0.32, 0.06, 0.16, 0.25, 0.13, false);
+  oval(performer, 0x965032, 0, 0.16, -0.28, 0.11, 0.12, 0.29).rotation.x = 0.27;
 
   const head = new THREE.Group();
   head.position.set(0, 0.61, 0.045);
-  root.add(head);
+  performer.add(head);
   oval(head, MARMOT_FUR, 0, 0, 0, 0.216, 0.19, 0.18);
   oval(head, MARMOT_CREAM, 0, -0.055, 0.12, 0.16, 0.1, 0.11, false);
   oval(head, MARMOT_INK, 0, -0.01, 0.23, 0.047, 0.031, 0.025, false);
-  oval(head, MARMOT_INK, 0, -0.086, 0.212, 0.041, 0.04, 0.012, false);
+  const mouth = oval(head, MARMOT_INK, 0, -0.086, 0.212, 0.041, 0.04, 0.012, false);
+  const pupils: THREE.Mesh[] = [];
 
   const arms = [-1, 1].map((side) => {
-    oval(root, 0x834128, 0.105 * side, 0.048, 0.074, 0.087, 0.05, 0.14);
+    oval(performer, 0x834128, 0.105 * side, 0.048, 0.074, 0.087, 0.05, 0.14);
     oval(head, MARMOT_FUR, 0.163 * side, 0.114, -0.04, 0.071, 0.074, 0.05);
     oval(head, 0x884029, 0.163 * side, 0.114, -0.006, 0.04, 0.045, 0.024, false);
     oval(head, 0xffffff, 0.081 * side, 0.046, 0.152, 0.065, 0.076, 0.044);
-    oval(head, MARMOT_INK, 0.081 * side + 0.017, 0.065, 0.191, 0.026, 0.036, 0.015, false);
+    pupils.push(oval(head, MARMOT_INK, 0.081 * side, 0.065, 0.191, 0.026, 0.036, 0.015, false));
     const arm = new THREE.Group();
     arm.position.set(side * 0.144, 0.406, 0.09);
-    root.add(arm);
+    performer.add(arm);
     oval(arm, MARMOT_FUR, 0, -0.167, 0, 0.053, 0.212, 0.057);
     oval(arm, 0x8f4824, 0, -0.354, 0, 0.055, 0.064, 0.059, false);
     return arm;
@@ -937,9 +1096,20 @@ export function makeMarmot(opts: { beanie?: boolean; gag?: MarmotGag } = {}): Ma
     head.add(hat);
   }
 
-  const prop = gag
-    ? MARMOT_GAG_BUILDERS[gag]({ root, head, arms, sphere, oval, slab, getCyl, getCone })
-    : undefined;
-
-  return { root, head, arms, prop };
+  const ctx: MarmotGagParts = { root, performer, head, arms, oval, slab, getCyl, getCone };
+  const set = gag ? MARMOT_GAG_BUILDERS[gag](ctx) : {};
+  const comicSymbols = gag ? symbols(ctx) : undefined;
+  if (gag === 'stampOffice' && set.extra) {
+    set.extra.scale.setScalar(0.47);
+    for (const kind of ['check', 'cross', 'star'] as const) {
+      const seal = at(set.extra, kind, 0, 0, 0);
+      badge(ctx, seal, kind);
+      seal.visible = false;
+    }
+  }
+  const safetyHelmet = gag === 'safetyDemo' ? helmet(ctx, head) : undefined;
+  if (safetyHelmet) safetyHelmet.visible = false;
+  const rig = { root, performer, head, arms, mouth, pupils, set, symbols: comicSymbols, helmet: safetyHelmet };
+  if (batches) batchMarmot(rig, batches, `${gag ?? 'cheer'}:${Boolean(opts.beanie)}`);
+  return rig;
 }

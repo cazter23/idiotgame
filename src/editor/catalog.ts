@@ -6,7 +6,7 @@ import {
   type CustomItemKind,
   type CustomPropKind,
 } from '../sim/custom-level';
-import type { LevelVisualTheme } from '../sim/level';
+import { MARMOT_GAGS, type LevelVisualTheme, type MarmotGag } from '../sim/level';
 import { clamp, snap } from './utils';
 
 export type PaletteCategory =
@@ -226,15 +226,37 @@ const PROP_SELECT_OPTIONS = PROP_KIND_OPTIONS.map((option) => ({
   label: option.label,
 }));
 
-const MARMOT_GAG_OPTIONS = [
-  { value: 'helmet', label: 'Helmet' },
-  { value: 'umbrella', label: 'Umbrella' },
-  { value: 'coffee', label: 'Coffee Mug' },
-  { value: 'goggles', label: 'Ski Goggles' },
-  { value: 'shades', label: 'Shades' },
-  { value: 'scarf', label: 'Scarf' },
-  { value: 'wave', label: 'Friendly Wave' },
-] as const;
+const MARMOT_GAG_LABELS: Record<MarmotGag, string> = {
+  sketch: 'Field Notes',
+  practiceHop: 'Practice Makes Perfect',
+  miniShrine: 'The First Miracle',
+  honeyHeist: 'Bee Decoy',
+  sled: 'Unmanned Sled Trial',
+  staticSummit: 'Lightning Survivor',
+  snowboard: 'Ski Equipment Trial',
+  marshmallow: 'Boot Roast',
+  auroraCheer: 'Aurora Relic',
+  sunbathe: 'Personal Parasol',
+  lavaSmore: 'Heat Resistance Trial',
+  palmFan: 'Personal Cooling',
+  sunHat: 'The Wooden Hieroglyph',
+  sandCastle: 'Model Pyramid',
+  obeliskCheer: 'The Wooden Pharaoh',
+  cloudClipboard: 'Credential Check',
+  zeroGFloat: 'Weightlessness Trial',
+  finalePanel: 'Supervisor’s Panel',
+  safetyDemo: 'Mandatory Safety Training',
+  burrowRelay: 'Undercover Researcher',
+  fieldCamera: 'Wildlife Photography',
+  impactLab: 'Peer-Reviewed Science',
+  emergencyCrew: 'Extremely Late Rescue',
+  stampOffice: 'Approved by Heaven HR',
+};
+
+const MARMOT_GAG_OPTIONS = MARMOT_GAGS.map((value) => ({
+  value,
+  label: MARMOT_GAG_LABELS[value],
+}));
 
 export const CATALOG: readonly CatalogEntry[] = [
   // ── PITS ────────────────────────────────────────────────────────────────────
@@ -1353,14 +1375,14 @@ export const CATALOG: readonly CatalogEntry[] = [
         label: 'Tiny Beanie',
         type: 'boolean',
         defaultValue: false,
-        when: (item) => item.kind === 'prop' && item.propKind === 'hikerSnowman',
+        when: (item) => item.kind === 'prop' && (item.propKind === 'hikerSnowman' || item.propKind === 'marmot'),
       },
       {
         key: 'gag',
         label: 'Marmot Gag',
         type: 'select',
         options: MARMOT_GAG_OPTIONS,
-        defaultValue: 'helmet',
+        defaultValue: MARMOT_GAGS[0],
         when: (item) => item.kind === 'prop' && item.propKind === 'marmot',
       },
     ],
@@ -1392,7 +1414,10 @@ export function createCatalogItem(
   propKind?: CustomPropKind,
 ): CustomItem {
   const item = getCatalogEntry(kind).create(id, x, yOffset);
-  if (item.kind === 'prop' && propKind) item.propKind = propKind;
+  if (item.kind === 'prop' && propKind) {
+    item.propKind = propKind;
+    if (propKind === 'marmot') item.gag = MARMOT_GAGS[0];
+  }
   return item;
 }
 

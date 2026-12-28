@@ -283,6 +283,8 @@ let nextChronoId = 1;
  */
 export class GodPowers {
   energy: number = ENERGY.max;
+  /** Current Faith bar ceiling (Tight Faith and custom mountain rules can lower it). */
+  energyCap: number = ENERGY.max;
   /** Multiplier on all Faith costs (Devotion Tier 3 grants a discount). */
   costScale = 1;
   readonly pillars: Pillar[] = [];
@@ -472,7 +474,7 @@ export class GodPowers {
   private spend(cost: number): boolean {
     if (!this.enabled) return false;
     if (this.clock.debug.infiniteFaith) {
-      this.energy = ENERGY.max;
+      this.energy = this.energyCap;
       return true;
     }
     if (this.energy < cost) {
@@ -853,7 +855,7 @@ export class GodPowers {
   /** Add a synergy Faith refund (clamped to the bar) and return the rounded amount for callouts. */
   refund(amount: number): number {
     if (amount <= 0) return 0;
-    this.energy = Math.min(ENERGY.max, this.energy + amount);
+    this.energy = Math.min(this.energyCap, this.energy + amount);
     return Math.round(amount);
   }
 
@@ -898,14 +900,14 @@ export class GodPowers {
   }
 
   bless() {
-    this.energy = Math.min(ENERGY.max, this.energy + SHRINES.refill);
+    this.energy = Math.min(this.energyCap, this.energy + SHRINES.refill);
   }
 
   update(now: number, shrines: number, faithRegenMult = 1, devotionRegen = 0) {
     const dt = TICK_MS;
     const shrineBonus = Math.min(shrines * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
     const regen = (ENERGY.regenPerSec + shrineBonus) * faithRegenMult + Math.max(0, devotionRegen);
-    this.energy = Math.min(ENERGY.max, this.energy + (regen * dt) / 1000);
+    this.energy = Math.min(this.energyCap, this.energy + (regen * dt) / 1000);
 
     const cfg = POWERS.earth;
     for (const p of this.pillars) {

@@ -281,6 +281,41 @@ const challengeEmblems: Record<ChallengeKey, string> = {
     <path fill="#756967" d="M24 34L25 22L34 25Z"/>
     <path fill="#e9dfd2" d="M13 17L23 9L25 22L14 21Z"/>
     <path fill="none" stroke-width="2" d="M25 22L29 18M17 24L21 29M8 19L11 19"/>`,
+  // A jittering red/cream Double Espresso mug with electric steam and speed lines.
+  turboGary: `<path fill="none" stroke="#ffd84d" stroke-width="3.2" d="M14 10L10 5.5M20 8L18 2.8M26 10L30 5.5"/>
+    <path fill="none" stroke="#141a32" stroke-width="1.4" d="M14.8 9L11.8 5.8M20 7.6L18.6 4M25.2 9L28.2 5.8"/>
+    <path fill="#fff2d4" d="M27 16.5H31Q35 16.5 35 20.5Q35 24.5 31 24.5H27Z"/>
+    <path fill="#eb3f2b" d="M9 14H27V26Q27 33 18 33Q9 33 9 26Z"/>
+    <path fill="#fff2d4" d="M11.5 16.5H24.5V23.5Q24.5 27.5 18 27.5Q11.5 27.5 11.5 23.5Z"/>
+    <path fill="#3b2418" d="M11.5 16.5H24.5V19.6Q21 21.4 18 19.8Q15 21.4 11.5 19.6Z"/>
+    <path fill="#3b2418" d="M13 12.8Q15 10.5 17.2 12.8Q19.3 14.6 21.2 12.8Q23.4 10.5 25.5 12.8L25 15H12.8Z"/>
+    <path fill="none" stroke="#8c2f1f" stroke-width="2" d="M18 22.5V27"/>
+    <path fill="none" d="M3.5 15.5H7.5M2.8 21H7M4.5 26.5H8"/>`,
+  // A golden Faith lightning bar being snipped by chunky steel Heaven HR scissors.
+  tightFaith: `<path fill="none" stroke="#d9362b" stroke-width="2" stroke-dasharray="2.2 2.6" d="M20 4V36"/>
+    <path fill="#ffd84d" d="M3.5 15.5L11 12.2L9.4 17L18 15.3L16.5 23.6L3.5 21Z"/>
+    <path fill="#ffc532" d="M36.5 24.5L29 27.8L30.6 23L22 24.7L23.5 16.4L36.5 19Z"/>
+    <path fill="#c9d8e4" d="M20 22L15 6.8L18.6 7.6L21.2 17.2Z"/>
+    <path fill="#c9d8e4" d="M20 22L25 6.8L21.4 7.6L18.8 17.2Z"/>
+    <circle cx="20" cy="21" r="2.2" fill="#8fa5b8"/>
+    <path fill="none" stroke="#141a32" stroke-width="3" d="M18 23L13.5 27.5M22 23L26.5 27.5"/>
+    <ellipse cx="12" cy="30.5" rx="3.5" ry="4.2" fill="#ffb43a"/>
+    <ellipse cx="28" cy="30.5" rx="3.5" ry="4.2" fill="#ffb43a"/>
+    <ellipse cx="12" cy="30.5" rx="1.3" ry="1.9" fill="#fff2d4"/>
+    <ellipse cx="28" cy="30.5" rx="1.3" ry="1.9" fill="#fff2d4"/>`,
+  // A puffy cartoon hiking boot floating off a tiny curved cratered moon arc.
+  lowGravity: `<path fill="#ffd84d" d="M7.5 6.5L8.8 9.6L11.8 10.8L8.8 12L7.5 15L6.2 12L3.2 10.8L6.2 9.6Z"/>
+    <path fill="#ffd84d" d="M32.5 5L33.5 7.2L35.7 8.2L33.5 9.2L32.5 11.4L31.5 9.2L29.3 8.2L31.5 7.2Z"/>
+    <path fill="#8a5a3c" d="M10 13.5H15V21.5L22 23.5Q26 24.5 26 28.5H12Q9 27.5 9 23.5Z"/>
+    <path fill="#b9784e" d="M11.5 15H15V20.5L10.8 19.3Z"/>
+    <path fill="#fff2d4" d="M9.5 26.5H24.8Q25.4 28.8 22.4 29.2H11.5Q9.5 28.8 9.5 26.5Z"/>
+    <path fill="none" stroke-width="2" d="M10.2 18.2H14M10.2 21H14.4"/>
+    <path fill="none" stroke="#7bd3ff" stroke-width="2.2" d="M30.5 18V13.2M28 15.5L30.5 12.8L33 15.5"/>
+    <path fill="none" stroke="#7bd3ff" stroke-width="2.2" d="M19.5 14.5V9.8M17 12.2L19.5 9.5L22 12.2"/>
+    <path fill="#d9d3c7" d="M4 36Q12 29 20 33.5Q28 29 36 36Z"/>
+    <circle cx="11" cy="34.6" r="1.4" fill="#9d9588"/>
+    <circle cx="27.5" cy="33.4" r="1.6" fill="#9d9588"/>
+    <circle cx="20.5" cy="36.5" r="1.1" fill="#9d9588"/>`,
 };
 
 /** Custom 40×40 Heaven HR emblem for each challenge assignment card. */

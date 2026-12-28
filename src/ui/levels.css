@@ -105,6 +105,17 @@
   font: 800 12px/1.25 var(--body);
 }
 .challenge-mountain-pill[hidden] { display: none; }
+.challenge-mult-badge {
+  flex: none;
+  padding: 2px 9px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #ffe680;
+  color: #6d3c18;
+  font: 800 12px/1.25 var(--body);
+  white-space: nowrap;
+}
+.challenge-mult-badge[hidden] { display: none; }
 .challenge-banner .challenge-status {
   flex: 1;
   min-width: 0;
@@ -968,39 +979,85 @@
 }
 @keyframes marker-bob { to { transform: translateY(-4px); } }
 
-/* Waivers can be combined. Keep all options in view while the banner updates. */
-[data-view=challenges] .pause-panel { width: min(870px, 94vw); }
-.challenges { display: flex; gap: clamp(8px, 1.4vw, 18px); }
+/* Waivers can be combined. Keep all options in a clean 3x2 grid while the banner updates. */
+[data-view=challenges] .pause-panel { width: min(900px, 94vw); }
+.challenges {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: clamp(8px, 1.2vw, 14px);
+  align-items: stretch;
+}
 .challenge {
-  flex: 1;
+  flex: none;
+  min-width: 0;
   flex-direction: column;
   margin: 0;
   text-align: center;
-  padding: 20px 12px;
+  padding: clamp(9px, 1.5vh, 14px) clamp(8px, 1vw, 12px);
+  gap: 7px;
 }
-.challenge-icon { width: 76px; height: 76px; border: 0; box-shadow: none; background: none; }
+.challenge-icon {
+  width: clamp(50px, 8vh, 64px);
+  height: clamp(50px, 8vh, 64px);
+  border: 0;
+  box-shadow: none;
+  background: none;
+}
 .challenge-icon svg { width: 100%; height: 100%; }
-.challenge-copy b { font-size: 24px; }
-.challenge-copy small { margin-top: 8px; font-size: 15px; }
+.challenge-copy {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: flex-start;
+  height: 100%;
+}
+.challenge-copy b { font-size: clamp(18px, 2.5vh, 22px); }
+.challenge-copy small {
+  margin-top: 4px;
+  font-size: clamp(11.5px, 1.55vh, 13px);
+  line-height: 1.22;
+  text-wrap: balance;
+}
+.challenge-state { color: #595040; border-color: currentColor; min-width: 50px; padding: 4px 7px; font-size: 11px; }
 .challenge:not(.is-active):nth-of-type(1) { background: #ffe2cf; }
 .challenge:not(.is-active):nth-of-type(2) { background: #cceffd; }
 .challenge:not(.is-active):nth-of-type(3) { background: #e6ddff; }
-.challenge-state { color: #595040; border-color: currentColor; }
+.challenge:not(.is-active):nth-of-type(4) { background: #fff0bf; }
+.challenge:not(.is-active):nth-of-type(5) { background: #d5f5d9; }
+.challenge:not(.is-active):nth-of-type(6) { background: #ffd9e6; }
 .challenge-banner-sub { align-items: center; }
 .challenge-view .pause-buttons { margin-bottom: 0; }
+@media (max-width: 820px) {
+  .challenges { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 640px) {
+  .challenges { grid-template-columns: 1fr; }
+  .challenge { flex-direction: row; text-align: left; }
+  .challenge-copy { align-items: flex-start; }
+  .challenge-state { margin-left: auto; }
+}
 @media (max-height: 540px) {
   [data-view=challenges] .pause-panel { padding: 8px 12px 12px; }
   [data-view=challenges] .pause-title { margin-bottom: 5px; font-size: 22px; }
   .challenge-banner { padding: 10px 7px 4px; gap: 2px; }
   .challenge-banner-top, .challenge-banner-sub { gap: 4px; }
   .challenge-status { font-size: 11px; }
-  .challenge { padding: 5px; gap: 4px; }
-  .challenge-icon { width: 33px; height: 33px; }
+  .challenge { padding: 6px; gap: 4px; }
+  .challenge-icon { width: 36px; height: 36px; }
   .challenge-copy b { font-size: 17px; }
-  .challenge-copy small { font-size: 12px; margin-top: 2px; }
-  .challenge-state { padding: 3px; font-size: 11px; }
+  .challenge-copy small { font-size: 11.5px; margin-top: 2px; }
+  .challenge-state { padding: 3px; font-size: 10.5px; }
   .challenge-view .pause-buttons { margin-top: 10px; }
   .challenge-view .pause-action { min-height: 34px; font-size: 17px; }
+}
+@media (max-height: 440px) and (min-width: 641px) {
+  .challenges { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 6px; }
+  .challenge { padding: 4px 6px; gap: 2px; }
+  .challenge-icon { width: 28px; height: 28px; }
+  .challenge-copy b { font-size: 14px; }
+  .challenge-copy small { font-size: 10.5px; line-height: 1.12; margin-top: 1px; }
+  .challenge-state { padding: 2px 5px; font-size: 9.5px; min-width: 42px; }
+  .challenge-view .pause-buttons { margin-top: 6px; }
 }
 
 /* Align the selected mountain, rules and challenges with the edges of the chart. */
