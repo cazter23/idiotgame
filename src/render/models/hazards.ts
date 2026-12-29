@@ -255,6 +255,8 @@ export function fitRockToCircle(model: THREE.Object3D, r: number): Float32Array 
 
 /** Sky rocks' halos, one per size, shared (a new one per rock stayed on the GPU after the rock was gone). */
 const haloShapes = new Map<number, THREE.TorusGeometry>();
+/** Sunny Foothills displaced boulder shapes, pooled across 6 variants per radius so GPU geometry counts stay flat. */
+const sunnyBoulderShapes = new Map<string, THREE.BufferGeometry>();
 
 const BOULDER_TINT = {
   meadow: 0x8d7b6b,
@@ -311,17 +313,25 @@ export function makeBoulder(
     group.userData.reach = fitRockToCircle(model, r);
     group.add(model);
   } else {
-    const g = new THREE.IcosahedronGeometry(r, 1);
-    const pos = g.attributes.position;
-    const v = new THREE.Vector3();
-    const seed = variant * 1.73;
-    for (let i = 0; i < pos.count; i++) {
-      v.fromBufferAttribute(pos, i);
-      const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3 + seed) * Math.cos(v.z * 7.7 - seed * 0.5);
-      v.multiplyScalar(n);
-      pos.setXYZ(i, v.x, v.y, v.z);
+    const slot = ((Math.trunc(variant) % 6) + 6) % 6;
+    const key = `${Math.round(r * 100)}:${slot}`;
+    let geo = sunnyBoulderShapes.get(key);
+    if (!geo) {
+      const g = new THREE.IcosahedronGeometry(r, 1);
+      const pos = g.attributes.position;
+      const v = new THREE.Vector3();
+      const seed = slot * 1.73;
+      for (let i = 0; i < pos.count; i++) {
+        v.fromBufferAttribute(pos, i);
+        const n = 1 + 0.12 * Math.sin(v.x * 9.1 + v.y * 5.3 + seed) * Math.cos(v.z * 7.7 - seed * 0.5);
+        v.multiplyScalar(n);
+        pos.setXYZ(i, v.x, v.y, v.z);
+      }
+      geo = facet(g);
+      if (geo !== g) g.dispose();
+      sunnyBoulderShapes.set(key, geo);
     }
-    const mesh = part(facet(g), stoneColor, { outline: 0.036, emissive: stoneEmissive });
+    const mesh = part(geo, stoneColor, { outline: 0.036, emissive: stoneEmissive });
     group.userData.reach = fitRockToCircle(mesh, r);
     group.add(mesh);
   }

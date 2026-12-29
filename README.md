@@ -39,7 +39,7 @@ Every power costs **Faith** (the golden bar, which regenerates). Different mount
 | **Halo Tether** | Anchor an elastic divine rope to swing Gary across calderas and canyons. | `Q` / `Space` *(slot)* | Tap **Tether**, then tap |
 | **Chrono Bubble** | Freeze hazards, beams, and swinging traps in golden slow-motion. | `Q` / `Space` *(slot)* | Tap **Chrono**, then tap |
 
-*`R` restarts from the bottom · `P` or `Esc` pauses · `M` mutes audio · All keybinds, audio mix, graphics quality, cutscenes, and screen shake are customizable in **Settings**.*
+*`R` restarts from the bottom · `P` or `Esc` pauses · `M` mutes audio · Full **Gamepad** support (with Aim Assist and Haptics/Rumble), **Focus Mode**, keybind remapping, audio mix, graphics quality, cutscenes, screen shake, and **Accessibility** toggles (High-Contrast HUD, Colorblind-Safe indicators, Large Text, Reduced Motion/Flashes, Sound Captions) live in **Settings**.*
 
 ---
 
@@ -68,6 +68,11 @@ Every power costs **Faith** (the golden bar, which regenerates). Different mount
 
 ## More Ways to Play
 
+- **Local Multiplayer (4 Couch Modes)** — Jump into the **2P Assignment Lobby** with Mouse & Keyboard + Controller, 2 Controllers, or Shared Keyboard (all solo records stay untouched):
+  - **Committee of Gods** *(2P Co-Op)* — Share custody of Gary or split divine powers between two junior gods.
+  - **The Auditor's Shift** *(1v1 Asymmetric Sabotage)* — Two-round Guardian vs. Auditor showdown with Crosswinds, `FREE HUGS` Lure Signs, and Form 27B power jams, then swap sides at Shift Change.
+  - **Keep Your Friend Alive** *(1v1 Guardian vs. Playable Gary)* — One player directly controls Gary (run, jump, dive, and fight the Sun Pull toward hazards) while the other tries to keep them alive, then swap roles.
+  - **Double Booking** *(1v1 Split-Race)* — Two Garys race up the same mountain with independent Faith bars, cross-sabotage, rubber-band warp, and full multi-Gary rides and set-pieces.
 - **Sunset Sprint & Standings** — Race a setting sun on canonical seeds with **Zeal** momentum, live split deltas, Gold Splits, Bronze / Silver / Gold / Deity medals, your own golden **PB Ghost**, and **Official Sunset Sprint Standings** with verified replays. Practice with checkpoints or go Official (one life, instant reset).
 - **Heaven HR Waivers** — Stack up to six optional challenge modifiers (**Iron Gary**, **Extra Dumb**, **Clumsy God**, **Turbo Gary**, **Tight Faith**, **Low Gravity**) before any climb for escalating Gold Star multipliers (up to **+150%**) and bragging rights.
 - **Field Architect & Community Board** — Build your own disaster courses with custom triggers, quip zones, gravity fields, marmot gags, and Architect-only props, playtest from any spot live, and share or browse community mountains.
