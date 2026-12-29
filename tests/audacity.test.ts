@@ -1,3 +1,4 @@
+import { voidAnchor } from '../src/render/void-camera';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import Matter from 'matter-js';
@@ -468,4 +469,22 @@ test('Soul-Tube Express flip clears post-rescue lockout, holds timer on approach
   assert.equal(hitThud, false, 'Falling ragdoll in a bottomless sky void must never thud on a catch floor');
   const grave = voidSim.graves[voidSim.graves.length - 1];
   assert.ok(grave && (grave.x <= v0.x1 || grave.x >= v0.x2), 'Void grave should sit on solid marble rim, not in the abyss');
+});
+
+test('Return to Sender holds the original camera anchor through sideways drift until respawn', () => {
+  const v = audacity.voids[0];
+  const sim = new Sim({ levelId: 'mt-audacity', startX: v.x1 - 140, seed: 12 });
+  const g = sim.gary;
+  for (let i = 0; i < 130; i++) sim.tick();
+  Matter.Body.setPosition(g.body, { x: v.x2 - 50, y: v.deckY + AUDACITY.voidKillDepth - 5 });
+  Matter.Body.setVelocity(g.body, { x: 7, y: 10 });
+  for (let i = 0; i < 5; i++) sim.tick();
+  const anchor = voidAnchor(g);
+  assert.equal(anchor?.y, v.deckY);
+  for (let i = 0; i < 125; i++) sim.tick();
+  assert.ok(sim.focus.x > v.x2 + 150);
+  assert.deepEqual(voidAnchor(g), anchor);
+  for (let i = 0; i < 40; i++) sim.tick();
+  assert.ok(g.alive);
+  assert.equal(voidAnchor(g), null);
 });

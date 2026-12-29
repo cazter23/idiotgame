@@ -38,14 +38,7 @@ export interface Ctx {
   random(): number;
   /** Optional Mt. Mirage director hook exposing live optical occluders to SolarPrism. */
   readonly mirage?: {
-    solarOccluders(): readonly {
-      readonly cx: number;
-      readonly cy: number;
-      readonly angle: number;
-      readonly halfW: number;
-      readonly halfH: number;
-      readonly byPower: boolean;
-    }[];
+    solarOccluders(): readonly import('../mirage').MirageSolarOccluder[];
   };
 }
 

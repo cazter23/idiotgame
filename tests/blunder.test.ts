@@ -1,3 +1,5 @@
+import Matter from 'matter-js';
+import { flumeTroughY } from '../src/sim/blunder';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { BLUNDER } from '../src/sim/config';
@@ -293,5 +295,25 @@ test('Mt. Blunder feedback fixes: grounded barrel, clothesline whiplash, rotted 
     assert.ok(sim.blunder.supercellTargetX > beforeTargetX + 40, 'rightward gust during locking should deflect the lightning target right');
     // Over the Final Chasm / bridge (12500..12720), ridgeGroundY must stay at topY (2970), never dropping to floorY (3350)!
     assert.equal(sim.blunder.ridgeGroundY(12610), 2970, 'Supercell altitude over Final Chasm bridge should use rim topY, not chasm floor');
+  }
+});
+
+test('unmounted Gary rides the current on both intact spans but falls through the broken trestle', () => {
+  const { startX, beamX, gapX1, gapX2, endX } = blunder.flume;
+  for (const x of [(startX + beamX) / 2, (gapX2 + endX) / 2, (gapX1 + gapX2) / 2]) {
+    const sim = new Sim({ levelId: 'mt-blunder', startX: x, seed: SEED });
+    const g = sim.gary;
+    sim.blunder!.ride = null;
+    sim.blunder!.riderFor(1).flumeDismounted = true;
+    Matter.Body.setPosition(g.body, { x, y: flumeTroughY(x) - 50 });
+    Matter.Body.setVelocity(g.body, { x: 0, y: 18 });
+    run(sim, 0.4, () => !g.alive);
+    if (x > gapX1 && x < gapX2) {
+      assert.ok(!g.alive && g.deathKind === 'splat');
+    } else {
+      assert.ok(g.alive && g.x > x && g.grounded(sim.now));
+      assert.ok(Math.abs(g.feetY - flumeTroughY(g.x)) < 2);
+      assert.equal(sim.blunder!.ride, null);
+    }
   }
 });

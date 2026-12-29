@@ -174,6 +174,10 @@ export const mirage = {
     pivotY: 3105,
     outerRadius: 128,
     vaneWidth: 126,
+    vaneThickness: 28,
+    spokeLength: 210,
+    spokeThickness: 12,
+    hubSize: 44,
     slabIndex: 3,
     prismIndex: 3,
     tetherArchX: 10560,
@@ -381,7 +385,7 @@ export function buildMtMirageLevel(): LevelDef {
   screeZones.push({ x1: 7820, x2: 8200 });
   rotatingSlabs.push({
     pivotX: 8320,
-    pivotY: 3985,
+    pivotY: 3930,
     length: 280,
     mode: 'seesaw',
     maxAngle: 0.45,

@@ -302,3 +302,24 @@ test('Capstone Crown Updraft fires ahead of Mirror #2, Fake Sun baits Gary into 
   }
   assert.equal(snagged, false, 'Dust Devil #3 must not snag Gary while running across the elevated Counterweight Lift Ledge');
 });
+
+test('the Eclipse Wheel intercepts the prism on its shields and leaves open space between them', () => {
+  const sim = new Sim({ levelId: 'mt-mirage', seed: 41, startX: 10220 });
+  const wheel = mirage.eclipseWheel;
+  const prism = sim.hazardsOf(SolarPrism)[wheel.prismIndex];
+  let shielded = false;
+  let passedThrough = false;
+  for (let i = 0; i < 600; i++) {
+    sim.tick();
+    const dx = Math.cos(prism.angle), dy = Math.sin(prism.angle);
+    const x = wheel.pivotX - prism.def.x, y = wheel.pivotY - prism.def.y;
+    const across = Math.abs(x * dy - y * dx);
+    if (across >= wheel.outerRadius) continue;
+    const along = x * dx + y * dy;
+    const beyondRim = along + Math.sqrt(wheel.outerRadius ** 2 - across ** 2);
+    shielded ||= sim.mirage!.eclipseWheel.clippingPrism && prism.beamLength < prism.shadowEnd;
+    passedThrough ||= !prism.shielded && prism.beamLength > beyondRim;
+  }
+  assert.ok(shielded, 'a solid part of the wheel should stop the beam and cast a shadow');
+  assert.ok(passedThrough, 'the beam should pass through a gap in the wheel');
+});

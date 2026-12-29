@@ -1366,6 +1366,27 @@ export class BlunderRun {
     }
   }
 
+  private clothesline(g: Sim['gary'], now: number) {
+    this.breakFlumeBeam(now);
+    Body.setPosition(g.body, { x: g.x - 10, y: g.y - 18 });
+    g.prevVel = { x: -1.0, y: 1.5 };
+    Body.setVelocity(g.body, { x: -6.5, y: -4.8 });
+    this.sim.killGary('Clotheslined by a lumber beam.', 'flung', g);
+  }
+
+  /** The chute still supports a dismounted rider. Compare both foot positions
+   * to the sloping waterline so a jump from below never snaps Gary upward. */
+  private landOnFlume(g: Sim['gary'], r: BlunderRiderState, now: number) {
+    const { startX, endX, gapX1, gapX2, startY, endY } = blunder.flume;
+    if (!g.alive || g.trap || r.ride || g.x < startX || g.x >= endX || (g.x > gapX1 && g.x < gapX2)) return;
+    const y = flumeTroughY(g.x);
+    if (g.previousFeetY > flumeTroughY(g.previousX) + 1 || g.feetY < y) return;
+    const vx = Math.max(B.flumeCurrent, g.body.velocity.x);
+    Body.setPosition(g.body, { x: g.x, y: y - GARY.radius });
+    Body.setVelocity(g.body, { x: vx, y: vx * (endY - startY) / (endX - startX) });
+    g.lastGroundAt = g.lastSolidAt = now;
+  }
+
   private tickFlumeFor(g: Sim['gary'], slot: 1 | 2, now: number) {
     const r = this.riders[slot];
     r.previousFlumeLogX = r.flumeLogX;
@@ -1405,6 +1426,17 @@ export class BlunderRun {
       }
     }
 
+    const { startX, endX, gapX1, gapX2, gapFloorY, beamX } = blunder.flume;
+    if (g.alive && r.ride === null && g.x >= startX && g.x < endX) {
+      if (g.x > gapX1 && g.x < gapX2) {
+        if (g.y > gapFloorY - 46) this.sim.killGary(g.line(CAUSES.fell), 'splat', g);
+      } else if (this.flumeBeamBrokenAt < 0 && Math.abs(g.x - beamX) < 30 &&
+          Math.abs(g.y - (flumeTroughY(beamX) - 54)) < 54) {
+        this.clothesline(g, now);
+      } else {
+        this.sim.afterStep(() => this.landOnFlume(g, r, now));
+      }
+    }
     if (r.flumeDismounted) return;
 
     if (!this.flumeWarned && g.alive && g.x >= blunder.flume.startX - 200 && g.x < blunder.flume.startX) {
@@ -1488,16 +1520,12 @@ export class BlunderRun {
     if (this.flumeBeamBrokenAt < 0 && Math.abs(g.x - blunder.flume.beamX) < 30) {
       const beamY = flumeTroughY(blunder.flume.beamX) - 54;
       if (g.y > beamY - 18) {
-        this.breakFlumeBeam(now);
         r.ride = null;
         r.flumeDismounted = true;
         r.flumeLogFree = true;
         r.flumeLogVx = Math.max(B.flumeSpeed + 1.0, g.body.velocity.x);
         r.flumeLogVy = 0.8;
-        Body.setPosition(g.body, { x: g.x - 10, y: g.y - 18 });
-        g.prevVel = { x: -1.0, y: 1.5 };
-        Body.setVelocity(g.body, { x: -6.5, y: -4.8 });
-        this.sim.killGary('Clotheslined by a lumber beam.', 'flung', g);
+        this.clothesline(g, now);
         return;
       }
     }

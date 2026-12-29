@@ -1482,6 +1482,8 @@ export const BLUNDER = {
   logStampedeSpeed: 6.8,
   /** Cruising speed (px/tick) of Gary surfing the Cedar Log Flume. [3.5, 8.5] */
   flumeSpeed: 5.4,
+  /** Downhill current carrying Gary when he lands without the log, in px/tick. [0, 5] */
+  flumeCurrent: 2.6,
   /** Radius (px) around the Flume overhead cross-beam within which a Sky Boulder smashes it. [55, 150] */
   flumeBeamRadius: 100,
   /** Upward jump pop (px/tick) off the Flume splashdown mouth. [5, 11] */

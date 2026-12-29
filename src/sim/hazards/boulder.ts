@@ -80,7 +80,7 @@ export class RollingBoulder implements Hazard {
 
   /** Moving fast enough to flatten him. A boulder at rest is just a rock (and loses its halo). */
   get lethal() {
-    return !this.removed && !this.ctx.powers.isBodyChronoFrozen(this.body) && this.speed > BOULDERS.restSpeed;
+    return !this.removed && !this.ctx.powers.isBodyChronoFrozen(this.body) && this.speed > BOULDERS.lethalSpeed;
   }
 
   get gustPush() {

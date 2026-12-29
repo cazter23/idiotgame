@@ -1021,35 +1021,26 @@ export class MirageView {
     ewGroup.position.set(toX(ew.pivotX), toY(ew.pivotY), -0.95);
     const ewR = toLen(ew.outerRadius);
 
-    const outerRing = new THREE.Mesh(RING_GEO, BRONZE_DARK);
-    outerRing.scale.set(ewR * 2, ewR * 2, 1.8);
-    ewGroup.add(outerRing);
-    const goldInlay = new THREE.Mesh(THIN_RING_GEO, GOLD_MAT);
-    goldInlay.scale.set(ewR * 1.78, ewR * 1.78, 1.3);
-    goldInlay.position.z = 0.12;
-    ewGroup.add(goldInlay);
-
-    // 4 spokes recessed cleanly at z = -0.18 inside the inner rim (zero z-fighting against outerRing / goldInlay!)
-    for (let s = 0; s < 4; s++) {
-      const spoke = new THREE.Mesh(BOX_GEO, BRONZE_MID);
-      spoke.scale.set(ewR * 1.7, 0.22, 0.18);
-      spoke.rotation.z = (s / 4) * Math.PI;
-      spoke.position.z = -0.18;
-      ewGroup.add(spoke);
-    }
-    const ewHub = new THREE.Mesh(DISC_GEO, LAPIS_DARK);
-    ewHub.rotation.x = Math.PI * 0.5;
-    ewHub.scale.set(1.1, 1.4, 1.1);
-    ewHub.position.z = -0.12;
-    ewGroup.add(ewHub);
+    // A fine recessed guide leaves the gaps legible. The lapis parts
+    // share their dimensions with the shields in the optical simulation.
+    const guide = new THREE.Mesh(THIN_RING_GEO, BRONZE_DARK);
+    guide.scale.set(ewR * 2, ewR * 2, 1);
+    guide.position.z = -0.78;
+    ewGroup.add(guide);
+    const spoke = framedBox(toLen(ew.spokeThickness), toLen(ew.spokeLength), 0.42, LAPIS_MAT, 0.03, false);
+    spoke.position.z = 0.42;
+    ewGroup.add(spoke);
+    const hub = framedBox(toLen(ew.hubSize), toLen(ew.hubSize), 0.52, LAPIS_DARK, 0.04, false);
+    hub.position.z = 0.66;
+    ewGroup.add(hub);
 
     const ewVaneW = toLen(ew.vaneWidth);
     for (const sign of [-1, 1] as const) {
-      const vane = framedBox(0.56, ewVaneW, 1.1, LAPIS_MAT, 0.03, false);
+      const vane = framedBox(toLen(ew.vaneThickness), ewVaneW, 1.1, LAPIS_MAT, 0.03, false);
       vane.position.set(sign * ewR, 0, 0.26);
       ewGroup.add(vane);
       const goldCap = new THREE.Mesh(BOX_GEO, GOLD_MAT);
-      goldCap.scale.set(0.66, ewVaneW * 0.4, 1.18);
+      goldCap.scale.set(toLen(ew.vaneThickness), ewVaneW * 0.4, 1.18);
       goldCap.position.set(sign * ewR, 0, 0.3);
       ewGroup.add(goldCap);
     }

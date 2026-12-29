@@ -17,6 +17,7 @@ import { gustStrength, hasGroundColumnPower } from '../sim/powers';
 import { fromX, fromY, toLen, toX, toY } from './coords';
 import { AUDITOR_CRIMSON, COOP_GOLD, COOP_SKY } from './coop-accent';
 import { summitContactOffset } from './gary-animation';
+import { voidAnchor } from './void-camera';
 import { GaryView } from './gary-view';
 import { GhostView } from './ghost-view';
 import { WorldView } from './world';
@@ -1139,40 +1140,30 @@ export class Renderer {
     for (const v of audacity.voids) {
       if (simX >= v.x1 - 45 && simX <= v.x2 + 45) return toY(v.deckY + 70);
     }
-    if (!this.sim.gary.alive && this.sim.gary.deathKind === 'returned') {
-      let nearest = audacity.voids[0];
-      let best = Infinity;
-      for (const v of audacity.voids) {
-        const d = Math.abs(simX - (v.x1 + v.x2) * 0.5);
-        if (d < best) {
-          best = d;
-          nearest = v;
-        }
-      }
-      if (nearest && best < 260) return toY(nearest.deckY + 70);
-    }
     return null;
   }
 
   private desiredTarget(out: THREE.Vector3, followWalk = false) {
     const lift = this.sim.won ? 2.5 : 1.8;
+    const anchor = voidAnchor(this.sim.gary);
     if (this.sim.doubleBooking && this.sim.gary2) {
-      const p1x = this.sim.ragdoll
+      const anchor2 = voidAnchor(this.sim.gary2);
+      const p1x = anchor ? toX(anchor.x) : this.sim.ragdoll
         ? toX(this.sim.ragdoll.pelvis.x)
         : followWalk && !this.sim.gary.inWater
           ? this.gary.rig.root.position.x
           : toX(this.sim.gary.x);
-      const p1y = this.sim.ragdoll
+      const p1y = anchor ? toY(anchor.y) : this.sim.ragdoll
         ? toY(this.sim.ragdoll.pelvis.y)
         : followWalk && !this.sim.gary.inWater
           ? this.gary.rig.root.position.y
           : toY(this.sim.gary.y);
-      const p2x = this.sim.ragdoll2
+      const p2x = anchor2 ? toX(anchor2.x) : this.sim.ragdoll2
         ? toX(this.sim.ragdoll2.pelvis.x)
         : followWalk && !this.sim.gary2.inWater && this.gary2
           ? this.gary2.rig.root.position.x
           : toX(this.sim.gary2.x);
-      const p2y = this.sim.ragdoll2
+      const p2y = anchor2 ? toY(anchor2.y) : this.sim.ragdoll2
         ? toY(this.sim.ragdoll2.pelvis.y)
         : followWalk && !this.sim.gary2.inWater && this.gary2
           ? this.gary2.rig.root.position.y
@@ -1189,6 +1180,7 @@ export class Renderer {
       const y = clampY !== null ? Math.max(midY + lift + this.lookAheadY * 0.4, clampY + lift) : midY + lift + this.lookAheadY * 0.4;
       return out.set(targetX, y, 0);
     }
+    if (anchor) return out.set(toX(anchor.x) + this.lookAhead, toY(anchor.y) + lift, 0);
     // Follow Gary (or his ragdoll), shifting horizontal and vertical lookahead at speed.
     if (followWalk && !this.sim.ragdoll && !this.sim.gary.inWater) {
       const pos = this.gary.rig.root.position;
@@ -1344,12 +1336,10 @@ export class Renderer {
       : 0;
     const doubleBookingPullback = !title && sim.doubleBooking && sim.gary2
       ? (() => {
-          const p1x = sim.ragdoll ? sim.ragdoll.pelvis.x : sim.gary.x;
-          const p2x = sim.ragdoll2 ? sim.ragdoll2.pelvis.x : sim.gary2.x;
-          const p1y = sim.ragdoll ? sim.ragdoll.pelvis.y : sim.gary.y;
-          const p2y = sim.ragdoll2 ? sim.ragdoll2.pelvis.y : sim.gary2.y;
-          const sepPx = Math.abs(p1x - p2x);
-          const sepPy = Math.abs(p1y - p2y);
+          const p1 = voidAnchor(sim.gary) ?? sim.ragdoll?.pelvis ?? sim.gary;
+          const p2 = voidAnchor(sim.gary2) ?? sim.ragdoll2?.pelvis ?? sim.gary2;
+          const sepPx = Math.abs(p1.x - p2.x);
+          const sepPy = Math.abs(p1.y - p2.y);
           const spanNorm = Math.min(1, Math.max(sepPx / Math.max(1, DOUBLE_BOOKING.maxSeparationPx), sepPy / 420));
           return Math.min(DOUBLE_BOOKING.maxCamPullback, spanNorm * DOUBLE_BOOKING.maxCamPullback);
         })()

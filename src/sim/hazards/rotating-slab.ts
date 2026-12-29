@@ -9,8 +9,7 @@ import { nextHazardId, type Ctx, type Hazard, type HazardType } from './hazard';
  *
  * - Across its rotation it forms a walkable slope, temporary bridge, rising launch edge, and
  *   physical Solar Prism shade canopy!
- * - Uses a single deterministic Matter.js collider aligned with the visual slab (one-way so it
- *   supports Gary smoothly on top and NEVER pins or crushes him into the floor underneath).
+ * - Gary contacts are swept in the rotating frame independently for each player.
  * - Chrono Bubble holds any favorable angle (bridge, launch ramp, or prism shade) and resumes
  *   smoothly with zero snap-back or energy multiplication at the pivot.
  */
@@ -42,7 +41,7 @@ export class RotatingSlab implements Hazard {
   frozen = false;
 
   private pausedMs = 0;
-  private lastLaunchAt = -1e9;
+  private readonly lastLaunchAt = new Map<Gary, number>();
   /** External pause state flipped by linked custom triggerPads. */
   private triggerPaused = false;
 
@@ -68,7 +67,7 @@ export class RotatingSlab implements Hazard {
       label: 'rotatingSlab',
       collisionFilter: {
         category: CAT.oneWay,
-        mask: 0xffffffff,
+        mask: 0xffffffff & ~CAT.gary,
         group: 0,
       },
     });
@@ -104,11 +103,11 @@ export class RotatingSlab implements Hazard {
   }
 
   /** Transform a world point into the slab's local frame (u along length, v perpendicular, +v down). */
-  toLocal(px: number, py: number): { u: number; v: number } {
+  toLocal(px: number, py: number, angle = this.angle): { u: number; v: number } {
     const dx = px - this.pivotX;
     const dy = py - this.pivotY;
-    const c = Math.cos(this.angle);
-    const s = Math.sin(this.angle);
+    const c = Math.cos(angle);
+    const s = Math.sin(angle);
     return { u: dx * c + dy * s, v: -dx * s + dy * c };
   }
 
@@ -146,77 +145,68 @@ export class RotatingSlab implements Hazard {
       Matter.Body.setAngle(this.body, this.angle);
     }
 
-    // Only collide as a walkable surface when the slab is within a traversable slope (<= 52 deg from horizontal).
-    const cosA = Math.cos(this.angle);
-    const walkable = Math.abs(cosA) >= 0.62;
-    const halfL = this.length * 0.5;
-    const halfT = this.thickness * 0.5;
-    // When rotated past +-90 deg (continuous mode), local +v points world-UP instead of world-DOWN.
-    // Normalizing by sideSign keeps topDist > 0 strictly for the physically upper face.
-    const sideSign = cosA >= 0 ? 1 : -1;
-    let canSolidify = walkable;
-    for (const g of this.ctx.garys) {
-      if (!g.alive) continue;
-      const loc = this.toLocal(g.x, g.y);
-      const upperLocalV = loc.v * sideSign;
-      const topDist = -(upperLocalV + halfT);
-      const overlappingInterior = Math.abs(loc.u) <= halfL + GARY.radius * 0.8 && Math.abs(loc.v) < halfT + GARY.radius * 0.55;
-      if (overlappingInterior && topDist < -4) canSolidify = false;
-    }
-    this.body.collisionFilter.mask = canSolidify ? 0xffffffff : 0;
-    if (!walkable) return;
-
-    for (const g of this.ctx.garys) {
-      if (!g.alive) continue;
-      const loc = this.toLocal(g.x, g.y);
-      const upperLocalV = loc.v * sideSign;
-      const topDist = -(upperLocalV + halfT); // positive when Gary is above the upper face
-
-      const onTop =
-        Math.abs(loc.u) <= halfL + GARY.radius * 0.4 &&
-        topDist >= -6 &&
-        topDist <= GARY.radius + 10 &&
-        g.body.velocity.y >= -2.5;
-
-      if (!onTop) continue;
-
-      // Ground Gary cleanly on the rotating stone deck.
-      g.lastGroundAt = now;
-      g.lastSolidAt = now;
-      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 140);
-
-      // Impart surface motion safely without pivot energy multiplication!
-      if (!this.frozen && Math.abs(this.omega) > 1e-4) {
-        // Tangential vertical velocity of point u along the slab:
-        // In sim coords (+angle = clockwise): y = pivotY + u * sin(angle) -> dy/dt = omega * u * cos(angle).
-        const surfVy = this.omega * loc.u * cosA;
-        if (
-          surfVy < -1.05 &&
-          Math.abs(loc.u) >= ROTATING_SLAB.minLaunchRadius &&
-          now - this.lastLaunchAt >= ROTATING_SLAB.launchCooldownMs
-        ) {
-          // Rising edge launch! Converts natural slab rotation into a crisp uphill vault.
-          this.lastLaunchAt = now;
-          const launchVy = Math.max(-ROTATING_SLAB.maxLaunchVy, surfVy * 3.4 - 5.2);
-          const launchVx = Math.min(9.6, Math.max(g.body.velocity.x, 5.2 + Math.abs(surfVy) * 1.4));
-          Matter.Body.setVelocity(g.body, { x: launchVx, y: launchVy });
-          g.lastGroundAt = -1e9;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
-        }
-      }
-    }
+    // Keep the Matter body for other objects. Gary's shared one-way mask
+    // cannot distinguish two riders on opposite faces of a moving slab.
+    this.ctx.afterStep(() => {
+      for (const g of this.ctx.garys) this.resolveContact(g, now);
+    });
   }
 
-  /** Upper-surface Y at world x when walkable, or null if x is outside the slab's horizontal span. */
-  surfaceYAt(px: number): { topY: number; botY: number } | null {
-    const cosA = Math.cos(this.angle);
-    if (Math.abs(cosA) < 0.62) return null;
-    const u = (px - this.pivotX) / cosA;
-    const halfL = this.length * 0.5;
-    if (Math.abs(u) > halfL + GARY.radius * 0.6) return null;
-    const centerY = this.pivotY + u * Math.sin(this.angle);
-    const halfVert = (this.thickness * 0.5) / Math.abs(cosA);
-    return { topY: centerY - halfVert, botY: centerY + halfVert };
+  private resolveContact(g: Gary, now: number) {
+    const r = GARY.radius;
+    if (this.removed || !g.alive || g.trap || Math.abs(g.x - this.pivotX) > this.length / 2 + r + this.thickness) return;
+    const prev = this.toLocal(g.previousX, g.previousY, this.angle - this.omega);
+    const cur = this.toLocal(g.x, g.y);
+    const halfL = this.length / 2, halfT = this.thickness / 2;
+    const c = Math.cos(this.angle), s = Math.sin(this.angle);
+
+    // Sweep the circle against both broad faces, including inverted and
+    // near-vertical poses. The previous side wins even after a fast crossing.
+    const side = Math.sign(prev.v) || -1;
+    const reach = halfT + r;
+    const depth = reach - side * cur.v;
+    const travel = side * (prev.v - cur.v);
+    const t = travel > 0 ? Math.max(0, 1 - depth / travel) : 0;
+    const hitU = prev.u + (cur.u - prev.u) * t;
+    let nx: number, ny: number, push: number;
+    if (depth >= 0 && Math.abs(hitU) <= halfL && Math.abs(prev.v) >= halfT) {
+      nx = -s * side;
+      ny = c * side;
+      push = depth;
+    } else {
+      // Rounded end contact lets Gary slide off the tip without catching air.
+      const du = cur.u - Math.max(-halfL, Math.min(halfL, cur.u));
+      const dv = cur.v - Math.max(-halfT, Math.min(halfT, cur.v));
+      const distance = Math.hypot(du, dv);
+      if (distance >= r || distance === 0) return;
+      nx = (du * c - dv * s) / distance;
+      ny = (du * s + dv * c) / distance;
+      push = r - distance;
+    }
+
+    const x = g.x + nx * push, y = g.y + ny * push;
+    // Yield underneath a closing gap instead of forcing Gary into terrain.
+    if (ny > 0 && y + r > this.ctx.terrain.heightAt(x)) return;
+    Matter.Body.setPosition(g.body, { x, y });
+    const v = g.body.velocity;
+    const relative = (v.x + this.omega * (y - this.pivotY)) * nx +
+      (v.y - this.omega * (x - this.pivotX)) * ny;
+    if (relative < 0) Matter.Body.setVelocity(g.body, { x: v.x - relative * nx, y: v.y - relative * ny });
+    if (ny > -0.62 || relative > 0) return;
+    g.lastGroundAt = g.lastSolidAt = now;
+    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 140);
+
+    // Only a real landing on a rising outer edge can trigger a vault.
+    const surfVy = this.omega * cur.u * c;
+    if (surfVy < -1.05 && Math.abs(cur.u) >= ROTATING_SLAB.minLaunchRadius &&
+        now - (this.lastLaunchAt.get(g) ?? -Infinity) >= ROTATING_SLAB.launchCooldownMs) {
+      this.lastLaunchAt.set(g, now);
+      const launchVy = Math.max(-ROTATING_SLAB.maxLaunchVy, surfVy * 3.4 - 5.2);
+      const launchVx = Math.min(9.6, Math.max(g.body.velocity.x, 5.2 + Math.abs(surfVy) * 1.4));
+      Matter.Body.setVelocity(g.body, { x: launchVx, y: launchVy });
+      g.lastGroundAt = -1e9;
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
+    }
   }
 
   reset(): void {
@@ -224,12 +214,11 @@ export class RotatingSlab implements Hazard {
     this.frozen = false;
     this.triggerPaused = false;
     this.omega = 0;
-    this.lastLaunchAt = -1e9;
+    this.lastLaunchAt.clear();
     this.passed = false;
     this.angle = this.sampleAngle(0);
     Matter.Body.setPosition(this.body, { x: this.pivotX, y: this.pivotY });
     Matter.Body.setAngle(this.body, this.angle);
-    this.body.collisionFilter.mask = Math.abs(Math.cos(this.angle)) >= 0.62 ? 0xffffffff : 0;
   }
 }
 

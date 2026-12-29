@@ -871,3 +871,50 @@ test('Regression: FallingTree felled directly from standing starts smoothly with
     `Direct fellNow should ease smoothly from standing angle (${beforeAngle.toFixed(3)} -> ${tree.angle.toFixed(3)})`,
   );
 });
+
+test('frozen rotating stone stops both riders on opposite faces independently at speed', () => {
+  for (const phaseOffsetMs of [0, 1000, 2000]) {
+    const level = makeTestLevel({
+      rotatingSlabs: [{ pivotX: 400, pivotY: 1600, length: 240, mode: 'continuous', periodMs: 4000, phaseOffsetMs }],
+    });
+    const sim = new Sim({ level, startX: 400, seed: SEED, doubleBooking: { shiftLength: 'full' } });
+    const [slab] = sim.hazardsOf(RotatingSlab);
+    slab.triggerToggle();
+    const nx = -Math.sin(slab.angle), ny = Math.cos(slab.angle);
+    for (const g of sim.garys) {
+      const side = g === sim.gary ? 1 : -1;
+      Matter.Body.setPosition(g.body, { x: 400 + side * nx * 30, y: 1600 + side * ny * 30 });
+      g.prevVel = { x: -side * nx * 25, y: -side * ny * 25 };
+      Matter.Body.setVelocity(g.body, g.prevVel);
+    }
+    sim.tick();
+    for (const g of sim.garys) {
+      const side = g === sim.gary ? 1 : -1;
+      assert.ok(g.alive);
+      assert.ok(slab.toLocal(g.x, g.y).v * side >= slab.thickness / 2 + GARY.radius - 0.01);
+    }
+  }
+});
+
+test('a slab clips the edge of a wide solar beam and protects Gary close behind it', () => {
+  const level = makeTestLevel({
+    solarPrisms: [{ x: 300, y: 1708, minAngle: 0, maxAngle: 0, range: 360 }],
+    rotatingSlabs: [{ pivotX: 420, pivotY: 1640, length: 110, thickness: 14, mode: 'continuous', periodMs: 4000, phaseOffsetMs: 1000 }],
+  });
+  const sim = new Sim({ level, startX: 400, seed: SEED });
+  const [slab] = sim.hazardsOf(RotatingSlab);
+  const [prism] = sim.hazardsOf(SolarPrism);
+  slab.triggerToggle();
+  sim.tick();
+  assert.ok(prism.shielded && prism.occludedByPower);
+  assert.ok(Math.abs(prism.beamEndX - (slab.pivotX - slab.thickness / 2)) < 0.1);
+  const g = sim.gary;
+  Matter.Body.setPosition(g.body, { x: prism.beamEndX + GARY.radius + 4, y: 1728 });
+  g.solarHeat = 0;
+  g.inSolarBeam = false;
+  prism.update(sim.now);
+  assert.equal(g.solarHeat, 0, 'Gary is entirely beyond the flat end of the beam');
+  Matter.Body.setPosition(g.body, { x: prism.beamEndX - GARY.radius - 4, y: 1728 });
+  prism.update(sim.now);
+  assert.ok(g.solarHeat > 0, 'Gary still heats up on the exposed side');
+});

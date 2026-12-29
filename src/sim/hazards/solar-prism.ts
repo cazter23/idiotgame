@@ -78,6 +78,7 @@ export function rayObb(
   angle: number,
   hw: number,
   hh: number,
+  halfBeam = 0,
 ): number {
   const c = Math.cos(-angle);
   const s = Math.sin(-angle);
@@ -87,7 +88,16 @@ export function rayObb(
   const loy = rx * s + ry * c;
   const ldx = dx * c - dy * s;
   const ldy = dx * s + dy * c;
-  return rayAabb(lox, loy, ldx, ldy, -hw, -hh, hw, hh);
+  if (!halfBeam) return rayAabb(lox, loy, ldx, ldy, -hw, -hh, hw, hh);
+
+  // Sweep the entire flat beam tip. Project it onto the two box axes,
+  // then clip against the box extent along the beam to reject padded corners.
+  const w = hw + halfBeam * Math.abs(ldy);
+  const h = hh + halfBeam * Math.abs(ldx);
+  const entry = rayAabb(lox, loy, ldx, ldy, -w, -h, w, h);
+  const center = -(lox * ldx + loy * ldy);
+  const extent = hw * Math.abs(ldx) + hh * Math.abs(ldy);
+  return entry <= center + extent ? Math.max(entry, center - extent) : Infinity;
 }
 
 /** Ray (ox, oy) + t*(dx, dy) vs circle (cx, cy, r). Returns entry t >= 0 or Infinity. */
@@ -143,6 +153,10 @@ export class SolarPrism implements Hazard {
   beamLength: number;
   /** True when the beam hit an occluder shorter than `range`. */
   occluded = false;
+  /** A rotating shield, rather than the terrain, stopped this beam. */
+  shielded = false;
+  /** First solid surface behind the shield, for the cast shadow. */
+  shadowEnd = 0;
   /** True when the closest occluder is a player power (Earth pillar, Sky Boulder, or Chrono-frozen body). */
   occludedByPower = false;
   /** True while the prism crystal's sweep is frozen inside an active Chrono Bubble. */
@@ -219,6 +233,13 @@ export class SolarPrism implements Hazard {
   }
 
   private distToGary(g: Gary): number {
+    if (this.shielded) {
+      // A round distance-to-segment cap would burn Gary through thin stone.
+      const seg = g.hitSegment();
+      const dx = Math.cos(this.angle), dy = Math.sin(this.angle);
+      const nearY = dy >= 0 ? seg.topY : seg.bottomY;
+      if ((seg.x - this.beamEndX) * dx + (nearY - this.beamEndY) * dy > seg.radius) return Infinity;
+    }
     return g.distToSegment(this.def.x, this.def.y, this.beamEndX, this.beamEndY);
   }
 
@@ -243,9 +264,11 @@ export class SolarPrism implements Hazard {
     let bestT = this.range;
     let byPower = false;
 
-    const consider = (t: number, powerOccluder: boolean) => {
+    this.shielded = false;
+    const consider = (t: number, powerOccluder: boolean, shield = false) => {
       if (t >= minT && t < bestT) {
         bestT = t;
+        this.shielded = shield;
         byPower = powerOccluder;
       }
     };
@@ -270,6 +293,8 @@ export class SolarPrism implements Hazard {
       consider(rayAabb(ox, oy, dx, dy, p.x - hw, p.baseY - p.h, p.x + hw, p.baseY), true);
     }
 
+    this.shadowEnd = bestT;
+
     // 4) Hazards: MovingPlatforms, RotatingSlabs, intact bridges/cornices, FallingTrees, Sky/Rolling Boulders, frozen SunPendulums & Chrono-frozen bodies.
     for (const h of this.ctx.hazards ?? []) {
       if (h.removed) continue;
@@ -288,8 +313,8 @@ export class SolarPrism implements Hazard {
           frozen: boolean;
         };
         consider(
-          rayObb(ox, oy, dx, dy, rs.pivotX, rs.pivotY, rs.angle, rs.length / 2, rs.thickness / 2),
-          rs.frozen,
+          rayObb(ox, oy, dx, dy, rs.pivotX, rs.pivotY, rs.angle, rs.length / 2, rs.thickness / 2, SOLAR_PRISM.beamHalfWidth),
+          rs.frozen, true,
         );
       } else if (h.kind === 'crumbleBridge') {
         const cb = h as unknown as { def: { x1: number; x2: number; y: number }; state: string };
@@ -323,7 +348,8 @@ export class SolarPrism implements Hazard {
 
     // 5) Optional Mt. Mirage optical set-piece occluders (Swiveling Sun-Baffle, Reflecting Mirrors, Eclipse Wheel).
     for (const occ of this.ctx.mirage?.solarOccluders() ?? []) {
-      consider(rayObb(ox, oy, dx, dy, occ.cx, occ.cy, occ.angle, occ.halfW, occ.halfH), occ.byPower);
+      const width = occ.wheel ? SOLAR_PRISM.beamHalfWidth : 0;
+      consider(rayObb(ox, oy, dx, dy, occ.cx, occ.cy, occ.angle, occ.halfW, occ.halfH, width), occ.byPower, occ.wheel);
     }
 
     this.beamLength = bestT;

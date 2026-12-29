@@ -13,6 +13,7 @@ export interface MirageSolarOccluder {
   readonly halfW: number;
   readonly halfH: number;
   readonly byPower: boolean;
+  readonly wheel?: boolean;
 }
 
 export type MirageDebrisKind = 'sand' | 'sandstone' | 'lapis' | 'bronze' | 'sparkle' | 'crystal';
@@ -351,13 +352,20 @@ export class MirageRun {
       });
     }
 
-    // 3) Colossal Eclipse Wheel outer bronze shade arcs synced with Rotating Slab #4.
+    return out.concat(this.wheelOccluders());
+  }
+
+  /** The recessed circular guide is open. Only the moving shields cast shade. */
+  private wheelOccluders(): MirageSolarOccluder[] {
+    const out: MirageSolarOccluder[] = [];
     const ew = mirage.eclipseWheel;
     const slabs = this.sim.hazardsOf(RotatingSlab);
     const slab = slabs[ew.slabIndex];
     const wheelAngle = slab ? slab.angle : this.eclipseWheel.angle;
     const wheelFrozen = slab ? slab.frozen : this.eclipseWheel.frozen;
-    const halfVaneW = ew.vaneWidth * 0.5;
+    const axle = { cx: ew.pivotX, cy: ew.pivotY, wheel: true, byPower: wheelFrozen };
+    out.push({ ...axle, angle: wheelAngle, halfW: ew.hubSize / 2, halfH: ew.hubSize / 2 });
+    out.push({ ...axle, angle: wheelAngle + Math.PI / 2, halfW: ew.spokeLength / 2, halfH: ew.spokeThickness / 2 });
     for (const sign of [-1, 1] as const) {
       const a = wheelAngle + (sign > 0 ? 0 : Math.PI);
       const vx = ew.pivotX + Math.cos(a) * ew.outerRadius;
@@ -366,8 +374,9 @@ export class MirageRun {
         cx: vx,
         cy: vy,
         angle: a + Math.PI * 0.5,
-        halfW: halfVaneW,
-        halfH: 14,
+        halfW: ew.vaneWidth / 2,
+        halfH: ew.vaneThickness / 2,
+        wheel: true,
         byPower: wheelFrozen,
       });
     }
@@ -645,12 +654,16 @@ export class MirageRun {
       if (h.removed) continue;
       if (h.kind === 'rotatingSlab') {
         const rs = h as RotatingSlab;
-        consider(rayObb(ox, oy, dx, dy, rs.pivotX, rs.pivotY, rs.angle, rs.length * 0.5, rs.thickness * 0.5), rs.frozen);
+        consider(rayObb(ox, oy, dx, dy, rs.pivotX, rs.pivotY, rs.angle, rs.length * 0.5, rs.thickness * 0.5, SOLAR_PRISM.beamHalfWidth), rs.frozen);
       } else if (h.kind === 'boulder') {
         const rb = h as RollingBoulder;
         const frozen = this.sim.powers.isBodyChronoFrozen(rb.body);
         consider(rayCircle(ox, oy, dx, dy, rb.body.position.x, rb.body.position.y, rb.radius + 2), rb.godMade || frozen);
       }
+    }
+
+    for (const o of this.wheelOccluders()) {
+      consider(rayObb(ox, oy, dx, dy, o.cx, o.cy, o.angle, o.halfW, o.halfH, SOLAR_PRISM.beamHalfWidth), o.byPower);
     }
 
     return {
@@ -1024,7 +1037,7 @@ export class MirageRun {
     const prism4 = prisms[ew.prismIndex];
     this.eclipseWheel.clippingPrism =
       Boolean(prism4) &&
-      prism4.occluded &&
+      prism4.shielded &&
       Math.hypot(prism4.beamEndX - ew.pivotX, prism4.beamEndY - ew.pivotY) <= ew.outerRadius + 42;
 
     // 7. Step typed 3D debris particles

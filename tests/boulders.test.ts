@@ -278,3 +278,17 @@ test('boulder cull threshold follows terrain depth rather than a hardcoded y = 3
   ticks(sim, 1);
   assert.equal(rock.removed, true, 'boulder below maxSurfaceY + 600 should be culled');
 });
+
+test('both tutorial slopes deliver lethal impacts after a fair warning', () => {
+  for (const zone of mountain().level.boulderZones) {
+    for (const seed of [1, 7, 15, 32, 64, 1234]) {
+      const sim = mountain(zone.fromX - 20, seed);
+      run(sim, 4, s => s.gary.target?.kind === 'boulder');
+      assert.equal(sim.gary.target?.kind, 'boulder');
+      const notice = sim.now;
+      run(sim, 4, s => !s.gary.alive);
+      assert.ok(!sim.gary.alive && sim.gary.deathKind === 'flattened');
+      assert.ok(sim.now - notice >= 1200 - 1e-6);
+    }
+  }
+});

@@ -193,24 +193,24 @@ export function buildTutorialLevel(): LevelDef {
   at(2900, 3154);
   at(2900, 2836);
 
-  // Chasm exit recovery shelf (~215 px near-level, -1.6 deg) so chasm rescue & shrine resolve before Tier 1.
-  at(2945, 2824);
-  at(3160, 2818);
+  // Chasm exit recovery shelf (~215 px near-level) so chasm rescue & shrine resolve before Tier 1.
+  at(2945, 2834);
+  at(3160, 2836);
 
   // 4) Tier 1 (Earth Wall: block & pass) -> level middle shelf with catch saddle -> Tier 2 (Sky Boulder: intercept).
-  at(3620, 2634);
-  // Middle shelf (x3620-3825) with shallow physical catch pocket (x3680-3765) that settles deflected Tier 1 & rolling Tier 2 rocks.
-  at(3680, 2650);
-  at(3765, 2646);
-  at(3825, 2628);
+  at(3620, 2620);
+  // Middle shelf (x3620-3825) with shallow physical catch pocket (x3710-3765) that settles deflected Tier 1 & rolling Tier 2 rocks.
+  at(3710, 2678);
+  at(3765, 2676);
+  at(3825, 2660);
   // Tier 2 exposed interception slope (x3825-4255) + upper capture pocket (x4255-4375) keeping rocks out of Storm Knoll.
-  at(4255, 2480);
-  at(4300, 2494);
-  at(4375, 2488);
+  at(4255, 2460);
+  at(4300, 2474);
+  at(4375, 2468);
 
   const boulderZones: BoulderZoneDef[] = [
-    { fromX: 3200, toX: 3560, spawn: { x: 3600, y: 2638 }, minGapMs: 2800, maxGapMs: 3600, maxSpawns: 2, firstDelayMs: 900, rollSpeed: 2.2 },
-    { fromX: 3840, toX: 4220, spawn: { x: 4240, y: 2482 }, minGapMs: 2800, maxGapMs: 3600, maxSpawns: 2, firstDelayMs: 900, rollSpeed: 2.7 },
+    { fromX: 3200, toX: 3560, spawn: { x: 3600, y: 2616 }, minGapMs: 2800, maxGapMs: 3600, maxSpawns: 2, firstDelayMs: 900, rollSpeed: 1.85 },
+    { fromX: 3840, toX: 4220, spawn: { x: 4240, y: 2462 }, minGapMs: 2800, maxGapMs: 3600, maxSpawns: 2, firstDelayMs: 900, rollSpeed: 1.7 },
   ];
   const boulderCatches = [
     { x1: 3140, x2: 3215 },

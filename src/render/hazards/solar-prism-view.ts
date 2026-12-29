@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { SOLAR_PRISM } from '../../sim/config';
 import type { SolarPrism } from '../../sim/hazards';
 import { toLen, toX, toY } from '../coords';
 import { buildSupportColumn } from '../grounding';
@@ -11,6 +12,7 @@ const RING_GEO = new THREE.TorusGeometry(0.56, 0.07, 8, 20);
 const CRYSTAL_GEO = new THREE.OctahedronGeometry(0.36, 0);
 const BEAM_CORE_GEO = new THREE.CylinderGeometry(0.125, 0.125, 1, 10);
 const BEAM_GLOW_GEO = new THREE.CylinderGeometry(0.3, 0.3, 1, 10);
+const SHADE_GEO = new THREE.PlaneGeometry(1, 1);
 const FLARE_GEO = new THREE.SphereGeometry(0.34, 12, 10);
 const ECLIPSE_RING_GEO = new THREE.TorusGeometry(0.48, 0.055, 8, 20);
 const STASIS_RING_GEO = new THREE.TorusGeometry(0.72, 0.055, 8, 24);
@@ -91,7 +93,12 @@ export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
     const beamGlow = new THREE.Mesh(BEAM_GLOW_GEO, glowMat);
     beamCore.renderOrder = 4;
     beamGlow.renderOrder = 4;
-    beamGroup.add(beamCore, beamGlow);
+    const shadeMat = new THREE.MeshBasicMaterial({
+      color: 0x243263, transparent: true, opacity: 0.28, depthWrite: false,
+    });
+    const shade = new THREE.Mesh(SHADE_GEO, shadeMat);
+    shade.visible = false;
+    beamGroup.add(beamCore, beamGlow, shade);
     root.add(beamGroup);
 
     // Impact scorch flare at the exact occlusion point.
@@ -142,7 +149,14 @@ export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
         const pulse = 0.92 + 0.14 * Math.sin(t * 22);
         beamCore.scale.set(pulse, len, pulse);
         beamCore.position.y = len * 0.5;
-        beamGlow.scale.set(0.95 + 0.2 * Math.sin(t * 16), len, 0.95 + 0.2 * Math.sin(t * 16));
+        const width = toLen(SOLAR_PRISM.beamHalfWidth);
+        beamGlow.scale.set(width / 0.3, len, width / 0.3);
+        shade.visible = prism.shielded && prism.shadowEnd > prism.beamLength;
+        if (shade.visible) {
+          const span = toLen(prism.shadowEnd - prism.beamLength);
+          shade.scale.set(2 * width, span, 1);
+          shade.position.set(0, len + span / 2, -0.2);
+        }
         beamGlow.position.y = len * 0.5;
 
         if (!prism.frozen) {
@@ -160,9 +174,9 @@ export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
           const ex = toX(prism.beamEndX);
           const ey = toY(prism.beamEndY);
           flare.visible = true;
-          flare.position.set(ex, ey, 0.16);
+          flare.position.set(ex, ey, prism.shielded ? 0.95 : 0.16);
           flare.scale.setScalar((prism.occludedByPower ? 1.18 : 0.85) + 0.18 * Math.sin(t * 24));
-          flareMat.color.setHex(prism.occludedByPower ? 0xffe478 : 0xff9b28);
+          flareMat.color.setHex(prism.shielded ? 0x72f0ff : prism.occludedByPower ? 0xffe478 : 0xff9b28);
 
           eclipseRing.visible = prism.occludedByPower;
           if (prism.occludedByPower) {
@@ -170,7 +184,7 @@ export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
             eclipseRing.rotation.z = t * 2.4;
             eclipseRing.scale.setScalar(0.95 + 0.14 * Math.sin(t * 12));
           }
-          spotlight.visible = !prism.occludedByPower;
+          spotlight.visible = !prism.occludedByPower && !prism.shielded;
           if (spotlight.visible) {
             const warm = prism.sunbathingGary ? 1.28 : 1.0;
             spotlight.position.set(ex, ey + 0.04, 0);
@@ -187,6 +201,7 @@ export const SOLAR_PRISM_VIEW: HazardView<SolarPrism> = {
         stasisMat.dispose();
         coreMat.dispose();
         glowMat.dispose();
+        shadeMat.dispose();
         flareMat.dispose();
         eclipseMat.dispose();
         spotMat.dispose();

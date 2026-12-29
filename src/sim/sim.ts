@@ -1752,7 +1752,7 @@ export class Sim implements Ctx {
 
   /**
    * Unified one-way phasing across all `CAT.oneWay` decks (`Terrain.platforms`, `Cornice`,
-   * resting `FallingTree`, and walkable `RotatingSlab`), using swept `previousFeetY` so fast
+   * and resting `FallingTree`), using swept `previousFeetY` so fast
    * downward falls never phase through a thin ledge.
    */
   private shouldPhaseOneWay(g: Gary): boolean {
@@ -1771,7 +1771,7 @@ export class Sim implements Ctx {
       if (feetY > p.y + 8 && g.y - r < p.y + (p.thickness ?? 18) + 8) return true;
     }
 
-    // 2) Dynamic one-way hazard decks (Cornice, resting FallingTree, RotatingSlab).
+    // 2) Dynamic one-way hazard decks (Cornice, resting FallingTree).
     for (const h of this.hazards) {
       if (h.removed) continue;
       if (h.kind === 'cornice') {
@@ -1794,11 +1794,6 @@ export class Sim implements Ctx {
         const topY = ft.surfaceYAt?.(x) ?? null;
         if (topY === null || prevFeetY <= topY + 10) continue;
         if (feetY > topY + 10 && g.y - r < topY + 28) return true;
-      } else if (h.kind === 'rotatingSlab') {
-        const rs = h as unknown as { surfaceYAt?: (px: number) => { topY: number; botY: number } | null };
-        const span = rs.surfaceYAt?.(x) ?? null;
-        if (!span || prevFeetY <= span.topY + 8) continue;
-        if (feetY > span.topY + 8 && g.y - r < span.botY + 8) return true;
       }
     }
     return false;
@@ -2032,7 +2027,6 @@ export class Sim implements Ctx {
               other.label === 'bridge' ||
               other.label === 'cornice' ||
               other.label === 'fallingTree' ||
-              other.label === 'rotatingSlab' ||
               other.label === 'sunPendulum' ||
               (other.label === 'ground' && !this.terrain.isIceAt(hitGary.x))
             ) {

@@ -1,3 +1,4 @@
+import { RotatingSlab } from '../src/sim/hazards';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import * as THREE from 'three';
@@ -291,4 +292,25 @@ test('performanceReview honors per-level review targets', () => {
   assert.equal(relaxed.shiftTier, 'cleared');
   assert.equal(relaxed.shiftBonusStars, 10);
   assert.deepEqual(relaxed.badges, ['Zero Friendly Fire', 'Miracle Worker', 'Speed Demon']);
+});
+
+test('campaign rotating slabs clear the terrain through their full swing', () => {
+  for (const entry of LEVELS) {
+    if (!entry.build().rotatingSlabs?.length) continue;
+    const sim = new Sim({ levelId: entry.id, seed: 1 });
+    for (const slab of sim.hazardsOf(RotatingSlab)) {
+      for (let step = 0; step < 180; step++) {
+        slab.update(step * slab.periodMs / 180);
+        const c = Math.cos(slab.angle), s = Math.sin(slab.angle);
+        for (let i = 0; i <= 32; i++) {
+          const u = slab.length * (i / 32 - 0.5);
+          for (const v of [-slab.thickness / 2, slab.thickness / 2]) {
+            const x = slab.pivotX + u * c - v * s;
+            const y = slab.pivotY + u * s + v * c;
+            assert.ok(sim.terrain.heightAt(x) - y >= 12, entry.id + ' slab at ' + slab.pivotX);
+          }
+        }
+      }
+    }
+  }
 });
