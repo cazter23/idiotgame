@@ -417,7 +417,7 @@ export class TetherView {
 
       v.haloGroup.position.set(ax, ay, 0.25);
       v.haloGroup.scale.setScalar(scale);
-      v.coopRing.visible = Boolean(sim.coop) && a.actor !== undefined;
+      v.coopRing.visible = Boolean(sim.coop || sim.doubleBooking) && a.actor !== undefined;
       if (v.coopRing.visible) {
         v.coopRingMat.color.setHex(coopAccentHex(a.actor));
         v.coopRing.position.set(ax, ay, 0.22);

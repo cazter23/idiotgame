@@ -240,15 +240,16 @@ export class CosmicRubberStamp implements Hazard {
       return;
     }
 
-    const g = this.ctx.gary;
     const hoverWaitMs = Math.max(700, this.periodMs - this.telegraphMs - RUBBER_STAMP.downMs - 900);
 
     if (this.state === 'hover') {
       this.bottomY = this.hoverBottomY;
       this.telegraphProgress = 0;
       this.cycleElapsedMs += TICK_MS;
-      // Trigger deterministically on cycle OR when Gary eagerly approaches under the red target.
-      const garyUnder = g.alive && Math.abs(g.x - this.x) <= this.headWidth * 0.65 && g.y >= this.hoverBottomY - 24;
+      // Trigger deterministically on cycle OR when any Gary eagerly approaches under the red target.
+      const garyUnder = this.ctx.garys.some(
+        (g) => g.alive && Math.abs(g.x - this.x) <= this.headWidth * 0.65 && g.y >= this.hoverBottomY - 24,
+      );
       if (this.cycleElapsedMs >= hoverWaitMs || (garyUnder && this.cycleElapsedMs >= 320)) {
         this.state = 'telegraph';
         this.stateElapsedMs = 0;
@@ -289,11 +290,13 @@ export class CosmicRubberStamp implements Hazard {
             'PAPER JAM',
             SYNERGY.paperJamZeal,
           );
-          if (g.alive && g.target === this) {
-            g.target = null;
-            this.ignoredUntil = now + 2600;
-            g.setState('wander', now);
-            g.say(g.line(LINES.gone.rubberStamp!), 1400, 'aww');
+          for (const g of this.ctx.garys) {
+            if (g.alive && g.target === this) {
+              g.target = null;
+              this.ignoredUntil = now + 2600;
+              g.setState('wander', now);
+              g.say(g.line(LINES.gone.rubberStamp!), 1400, 'aww');
+            }
           }
         }
         this.syncBody();
@@ -323,31 +326,35 @@ export class CosmicRubberStamp implements Hazard {
             'PAPER JAM',
             SYNERGY.paperJamZeal,
           );
-          if (g.alive && g.target === this) {
-            g.target = null;
-            this.ignoredUntil = now + RUBBER_STAMP.jamMs;
-            g.setState('wander', now);
-            g.say(g.line(LINES.gone.rubberStamp!), 1400, 'aww');
+          for (const g of this.ctx.garys) {
+            if (g.alive && g.target === this) {
+              g.target = null;
+              this.ignoredUntil = now + RUBBER_STAMP.jamMs;
+              g.setState('wander', now);
+              g.say(g.line(LINES.gone.rubberStamp!), 1400, 'aww');
+            }
           }
         }
         this.syncBody();
         return;
       }
 
-      // 3) Unblocked slam crush check against Gary underneath.
+      // 3) Unblocked slam crush check against any Gary underneath.
       this.bottomY = nextY;
-      if (
-        g.alive &&
-        !this.ctx.won &&
-        !g.inRespawnProtection(now) &&
-        Math.abs(g.x - this.x) <= this.headWidth * 0.5 + GARY.radius * 0.55 &&
-        g.y > this.prevBottomY - HEAD_HEIGHT * 0.35 &&
-        g.y - GARY.radius <= this.bottomY + 4 &&
-        g.y + GARY.radius >= this.groundY - 26
-      ) {
-        this.inkAlpha = 1;
-        this.ctx.emit({ type: 'stampSlam', x: this.x, y: this.groundY, bounced: false });
-        this.ctx.killGary(g.line(CAUSES.stamped), 'stamped');
+      for (const g of this.ctx.garys) {
+        if (
+          g.alive &&
+          !this.ctx.won &&
+          !g.inRespawnProtection(now) &&
+          Math.abs(g.x - this.x) <= this.headWidth * 0.5 + GARY.radius * 0.55 &&
+          g.y > this.prevBottomY - HEAD_HEIGHT * 0.35 &&
+          g.y - GARY.radius <= this.bottomY + 4 &&
+          g.y + GARY.radius >= this.groundY - 26
+        ) {
+          this.inkAlpha = 1;
+          this.ctx.emit({ type: 'stampSlam', x: this.x, y: this.groundY, bounced: false });
+          this.ctx.killGary(g.line(CAUSES.stamped), 'stamped', g);
+        }
       }
 
       if (this.bottomY >= this.groundY) {
@@ -380,16 +387,18 @@ export class CosmicRubberStamp implements Hazard {
       const dy = nextY - this.bottomY;
       this.bottomY = nextY;
 
-      // Elevator ride: if Gary is standing on top of the flat stamp handle while it retracts, carry him cleanly upward!
+      // Elevator ride: if any Gary is standing on top of the flat stamp handle while it retracts, carry him cleanly upward!
       const topY = this.prevBottomY - HEAD_HEIGHT;
-      if (
-        g.alive &&
-        Math.abs(g.x - this.x) <= this.headWidth * 0.5 + 8 &&
-        Math.abs(g.feetY - topY) <= 14
-      ) {
-        Matter.Body.setPosition(g.body, { x: g.x, y: g.y + dy });
-        g.lastGroundAt = now;
-        g.lastSolidAt = now;
+      for (const g of this.ctx.garys) {
+        if (
+          g.alive &&
+          Math.abs(g.x - this.x) <= this.headWidth * 0.5 + 8 &&
+          Math.abs(g.feetY - topY) <= 14
+        ) {
+          Matter.Body.setPosition(g.body, { x: g.x, y: g.y + dy });
+          g.lastGroundAt = now;
+          g.lastSolidAt = now;
+        }
       }
 
       if (this.bottomY <= this.hoverBottomY) {

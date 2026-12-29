@@ -1,11 +1,17 @@
+.title-view .title-coop-btn {
+  background: linear-gradient(110deg, #fff1c2 0%, #ffe699 48%, #d7f1ff 52%, #bfe7ff 100%);
+}
 .title-view .title-leaderboard-btn {
-  background: linear-gradient(180deg, #fff3c8 0%, #ffdf85 100%);
+  background: linear-gradient(180deg, #fff4cc 0%, #ffdf82 100%);
 }
 .title-view .title-community-btn {
   background: linear-gradient(180deg, #e3f7f4 0%, #b9eae3 100%);
 }
 .title-view .title-architect-btn {
   background: linear-gradient(180deg, #f3f7ff 0%, #d8e5f9 100%);
+}
+.title-view .title-wardrobe-btn {
+  background: linear-gradient(180deg, #fffaf0 0%, #f8ebd0 100%);
 }
 
 /* ---------------------------------------------------------------- Title Wardrobe CTA & Summary Unlocks */
@@ -71,8 +77,9 @@
   grid-column: 1 / -1;
   justify-content: start;
   text-align: left;
+  white-space: normal;
   border-radius: .7em;
-  padding: .4em .6em;
+  padding: .45em .65em;
   gap: .55em;
   background: linear-gradient(105deg, #d0f3f1, #effcf8);
 }
@@ -91,14 +98,83 @@
   margin-left: auto;
 }
 
-.title-view .case-ticket {
-  position:fixed; top:3dvh; left:59%; transform:translateX(-50%) rotate(-2deg);
-  pointer-events:auto; cursor:pointer; padding:.49em .85em;
-  font:clamp(13px,min(1.49vw,2.6dvh),24px)/1.1 var(--display);
-  background:linear-gradient(#fff7ca,#ffd477); color:var(--ink); border:2px solid; border-radius:.52em;
-  box-shadow:0 3px var(--ink),inset 0 0 0 2px #ffefb3;
+/* Top-right utility dock: sits cleanly beside .title-mute-btn (right: 14px, 44×44). */
+.title-top-dock {
+  position: fixed;
+  top: 14px;
+  right: 66px;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  pointer-events: none;
 }
-.title-view .case-ticket:hover { background:#fff6d8 }
+.title-view .case-ticket,
+.title-view .title-dock-btn {
+  --control-shadow: 1px 4px var(--ink);
+  pointer-events: auto;
+  cursor: pointer;
+  height: 44px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  color: var(--ink);
+  border: var(--edge);
+  box-shadow: var(--control-shadow);
+  font: 16px/1 var(--display);
+  white-space: nowrap;
+  transition: transform .13s ease, box-shadow .18s ease, background .15s ease;
+}
+.title-view .case-ticket {
+  --control-shadow: inset 0 0 0 2px #ffefb3, 1px 4px var(--ink);
+  padding: 0 14px 0 11px;
+  border-radius: 12px;
+  background: linear-gradient(180deg, #fff7ca, #ffd67a);
+  box-shadow: var(--control-shadow);
+  transform: rotate(-1.2deg);
+}
+.title-view .case-ticket svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.title-view .case-ticket:hover {
+  background: linear-gradient(180deg, #fffbe2, #ffe08f);
+  transform: rotate(-1.2deg) translateY(-2px);
+}
+.title-view .case-ticket:active {
+  transform: rotate(-1.2deg) translateY(2px);
+  box-shadow: 0 1px var(--ink);
+}
+.title-view .title-dock-btn {
+  padding: 0 14px 0 11px;
+  border-radius: 999px;
+  background: var(--paper);
+}
+.title-view .title-dock-btn svg {
+  width: 20px;
+  height: 20px;
+  flex: none;
+}
+.title-view .title-dock-btn:hover {
+  transform: translateY(-2px);
+}
+.title-view .title-dock-btn:active {
+  transform: translateY(3px);
+  box-shadow: 0 1px var(--ink);
+}
+.title-view .title-settings-btn {
+  width: 44px;
+  height: 44px;
+  padding: 0;
+  border-radius: 50%;
+  background: var(--paper);
+}
+.title-view .title-settings-btn svg {
+  width: 23px;
+  height: 23px;
+}
 .desk-tray {
   position:fixed; bottom:5dvh; height:max(44px,17dvh);
   left:47.6vw; width:51.6vw; display:grid; grid-template-columns:repeat(6,1fr);

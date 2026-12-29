@@ -890,6 +890,20 @@
   background: #234f78;
   color: #fff8eb;
 }
+.ll-rule-pill.is-local-mp {
+  background: #151930;
+  color: #ffd447;
+  padding: 2px 8px;
+}
+.ll-mode-badge.is-local-mp .ll-mode-icon {
+  background: #ffd447;
+}
+.ll-mod-chip.is-records-untouched {
+  background: #eef4fa;
+  color: #234f78;
+  text-transform: none;
+  font-weight: 700;
+}
 .ll-mod-chip {
   padding: 2px 7px;
   border: 1.5px solid var(--ink, #151930);

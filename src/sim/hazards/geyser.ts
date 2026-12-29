@@ -52,6 +52,7 @@ export class HotSpringGeyser implements Hazard {
   plugged = false;
   /** True while Gary is balancing wildly atop the erupting steam-water plume. */
   ridingGary = false;
+  private ridingTarget: Gary | null = null;
   private rideStartedAt = 0;
 
   private lastLaunchAt = -1e9;
@@ -147,9 +148,10 @@ export class HotSpringGeyser implements Hazard {
 
   releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
     if (!this.ridingGary) return;
+    const g = this.ridingTarget ?? this.ctx.gary;
     this.ridingGary = false;
+    this.ridingTarget = null;
     this.lastLaunchAt = now;
-    const g = this.ctx.gary;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (reason === 'gust' && g.alive && dir) {
       const vx = Math.max(5.2, dir.x * 1.15);
@@ -269,9 +271,10 @@ export class HotSpringGeyser implements Hazard {
   }
 
   private finishFountainRide(now: number) {
+    const g = this.ridingTarget ?? this.ctx.gary;
     this.ridingGary = false;
+    this.ridingTarget = null;
     this.lastLaunchAt = now;
-    const g = this.ctx.gary;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (!g.alive) return;
     g.lastGodTouchAt = -1e9;
@@ -321,11 +324,12 @@ export class HotSpringGeyser implements Hazard {
   }
 
   private blastBodies(now: number) {
-    const g = this.ctx.gary;
     const dir = this.plumeDir;
     if (this.ridingGary) {
+      const g = this.ridingTarget ?? this.ctx.gary;
       if (!g.alive || g.trap?.hazardId !== this.id) {
         this.ridingGary = false;
+        this.ridingTarget = null;
       } else {
         const elapsed = now - this.rideStartedAt;
         const progress = Math.min(1, elapsed / Math.max(200, GEYSER.rideMs));
@@ -355,13 +359,17 @@ export class HotSpringGeyser implements Hazard {
         g.lastGroundAt = -1e9;
         if (progress >= 1) this.finishFountainRide(now);
       }
-    } else if (g.alive && !g.inRespawnProtection(now) && this.inOuterPlume(g.x, g.y)) {
+    }
+    for (const g of this.ctx.garys) {
+      if (this.ridingGary && g === this.ridingTarget) continue;
+      if (!g.alive || g.inRespawnProtection(now) || !this.inOuterPlume(g.x, g.y)) continue;
       const inCore = !this.def.gentle && this.overVent(g.x, g.y, GARY.radius * 0.45);
       const fastPassing = g.body.velocity.x > GARY.walkSpeed * 1.9;
-      if (inCore && !fastPassing && !this.ctx.won && g.trap === null && now - this.lastLaunchAt >= 480) {
+      if (!this.ridingGary && inCore && !fastPassing && !this.ctx.won && g.trap === null && now - this.lastLaunchAt >= 480) {
         // Direct hit over the scalding core jet traps Gary atop the fountain column (dangerous if un-rescued).
         this.lastLaunchAt = now;
         this.ridingGary = true;
+        this.ridingTarget = g;
         this.rideStartedAt = now;
         // Geyser caused this launch, so an earlier god touch must not be blamed if he splats.
         g.lastGodTouchAt = -1e9;
@@ -418,6 +426,7 @@ export class HotSpringGeyser implements Hazard {
     this.externalCapUntil = 0;
     this.plugged = false;
     this.ridingGary = false;
+    this.ridingTarget = null;
     this.rideStartedAt = 0;
     this.pluggedBoulder = null;
     this.lastLaunchAt = -1e9;

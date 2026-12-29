@@ -217,7 +217,11 @@ export class AudacityRun {
   private lastWalkwayBarkAt = -1e9;
   private lastGateBarkAt = -1e9;
   private gateKnockSaid = false;
-  private gateEscapedUntil = -1e9;
+  private gateEscapedUntilBySlot: Record<1 | 2, number> = { 1: -1e9, 2: -1e9 };
+  private voidLureBySlot: Record<1 | 2, { noticed: boolean; jumped: boolean }> = {
+    1: { noticed: false, jumped: false },
+    2: { noticed: false, jumped: false },
+  };
   private lastSunBarkAt = -1e9;
   private lastFinaleStarAt = -1e9;
   private finaleNextHopped = false;
@@ -378,28 +382,25 @@ export class AudacityRun {
 
   // ------------------------------------------------------------------ camera & HUD queries
 
-  /** True while Gary is climbing the vertical Archive Spire (enables vertical camera bias). */
+  /** True while either Gary is climbing the vertical Archive Spire (enables vertical camera bias). */
   get spire(): boolean {
-    const gx = this.sim.gary.x;
-    return gx >= audacity.spireSpan.x1 - 80 && gx <= audacity.spireSpan.x2;
+    return this.sim.garys.some((gr) => gr.x >= audacity.spireSpan.x1 - 80 && gr.x <= audacity.spireSpan.x2);
   }
 
-  /** True while Gary is inside the Gravity Office. */
+  /** True while either Gary is inside the Gravity Office. */
   get inOffice(): boolean {
-    const gx = this.sim.gary.x;
-    return gx >= audacity.officeSpan.x1 - 80 && gx <= audacity.officeSpan.x2 + 80;
+    return this.sim.garys.some((gr) => gr.x >= audacity.officeSpan.x1 - 80 && gr.x <= audacity.officeSpan.x2 + 80);
   }
 
   /** True during the Act 4 Nervous Sun Boss Chase (pulls camera wider & hides far sky sun). */
   get climax(): boolean {
-    return this.sim.gary.x >= audacity.sunSpan.x1 - 120;
+    return this.sim.garys.some((gr) => gr.x >= audacity.sunSpan.x1 - 120);
   }
 
   /** True while crossing wide void/set-piece areas that benefit from wider framing. */
   get crossing(): boolean {
-    const gx = this.sim.gary.x;
     return (
-      (gx >= 1860 && gx <= 2780) ||
+      this.sim.garys.some((gr) => gr.x >= 1860 && gr.x <= 2780) ||
       this.inOffice ||
       this.climax
     );
@@ -474,6 +475,7 @@ export class AudacityRun {
 
   /** Called from Sim.onPowerUsed() to track Auditor FORM 27B spam detection (Gust is never tracked). */
   onPowerUsed(kind: PowerKind): void {
+    if (this.sim.auditorShift) return;
     if (kind === 'gust') return;
     if (this.auditor.mode === 'hidden' || this.auditor.mode === 'onBreak' || this.auditor.mode === 'dazed' || this.auditor.frozen) {
       return;
@@ -687,17 +689,18 @@ export class AudacityRun {
     const gy = this.sim.engine.gravity.y;
     const gs = this.sim.engine.gravity.scale;
     const scale = AUDACITY.officeGravityScale;
-    const g = this.sim.gary;
-    if (g.alive && g.x >= audacity.officeSpan.x1 - 40 && g.x <= audacity.officeSpan.x2 + 40 && !g.body.isStatic) {
-      const counter = (1 - scale) * g.body.mass * gy * gs;
-      Matter.Body.applyForce(g.body, g.body.position, { x: 0, y: -counter });
-      const vx = g.body.velocity.x * 0.992;
-      const vy = g.body.velocity.y * 0.985 - (this.office.phase === 'off' ? 0.014 : 0);
-      const spd = Math.hypot(vx, vy);
-      if (spd > 9.5) {
-        Matter.Body.setVelocity(g.body, { x: (vx / spd) * 9.5, y: (vy / spd) * 9.5 });
-      } else {
-        Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+    for (const g of this.sim.garys) {
+      if (g.alive && g.x >= audacity.officeSpan.x1 - 40 && g.x <= audacity.officeSpan.x2 + 40 && !g.body.isStatic) {
+        const counter = (1 - scale) * g.body.mass * gy * gs;
+        Matter.Body.applyForce(g.body, g.body.position, { x: 0, y: -counter });
+        const vx = g.body.velocity.x * 0.992;
+        const vy = g.body.velocity.y * 0.985 - (this.office.phase === 'off' ? 0.014 : 0);
+        const spd = Math.hypot(vx, vy);
+        if (spd > 9.5) {
+          Matter.Body.setVelocity(g.body, { x: (vx / spd) * 9.5, y: (vy / spd) * 9.5 });
+        } else {
+          Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+        }
       }
     }
     for (const f of this.furniture) {
@@ -716,7 +719,6 @@ export class AudacityRun {
   // ------------------------------------------------------------------ Act 1
 
   private updateWalkway(now: number): void {
-    const g = this.sim.gary;
     const w = audacity.walkway;
     // Spring-damp cardboard cutouts
     for (const c of this.cutouts) {
@@ -724,28 +726,31 @@ export class AudacityRun {
       c.wobbleVel *= 0.88;
       c.wobble += c.wobbleVel;
     }
-    if (!g.alive || this.sim.won) return;
-    if (
-      g.x >= w.x1 &&
-      g.x <= w.x2 &&
-      g.grounded(now) &&
-      Math.abs(g.feetY - w.y) <= 22 &&
-      now > g.gustYieldUntil
-    ) {
-      // Moving walkway pushes left unless Gary is being boosted forward by a power
-      if (g.body.velocity.x > -2.2 && g.body.velocity.x < 4.5) {
-        Matter.Body.setVelocity(g.body, {
-          x: g.body.velocity.x - AUDACITY.walkwaySpeed * 0.24,
-          y: g.body.velocity.y,
-        });
-      }
-      if (now - this.lastWalkwayBarkAt > WALKWAY_BARK_COOLDOWN_MS && !g.target && now >= g.speech.until) {
-        for (const c of this.cutouts) {
-          if (Math.abs(g.x - c.x) < 60) {
-            this.lastWalkwayBarkAt = now;
-            c.wobbleVel += 0.16;
-            g.say(g.line(LINES.queueFriends), 1400, 'babble');
-            break;
+    if (this.sim.won) return;
+    for (const g of this.sim.garys) {
+      if (!g.alive) continue;
+      if (
+        g.x >= w.x1 &&
+        g.x <= w.x2 &&
+        g.grounded(now) &&
+        Math.abs(g.feetY - w.y) <= 22 &&
+        now > g.gustYieldUntil
+      ) {
+        // Moving walkway pushes left unless Gary is being boosted forward by a power
+        if (g.body.velocity.x > -2.2 && g.body.velocity.x < 4.5) {
+          Matter.Body.setVelocity(g.body, {
+            x: g.body.velocity.x - AUDACITY.walkwaySpeed * 0.24,
+            y: g.body.velocity.y,
+          });
+        }
+        if (now - this.lastWalkwayBarkAt > WALKWAY_BARK_COOLDOWN_MS && !g.target && now >= g.speech.until) {
+          for (const c of this.cutouts) {
+            if (Math.abs(g.x - c.x) < 60) {
+              this.lastWalkwayBarkAt = now;
+              c.wobbleVel += 0.16;
+              g.say(g.line(LINES.queueFriends), 1400, 'babble');
+              break;
+            }
           }
         }
       }
@@ -753,25 +758,30 @@ export class AudacityRun {
   }
 
   private updateVoidLure(now: number): void {
-    const g = this.sim.gary;
     const v = this.voidLure.voidDef;
-    if (!g.alive || this.sim.won || !v.lureCoin) return;
-    // Notice the Lost & Found coin ~190 px before the edge so fairness >= 1.8 s
-    if (!this.voidLure.noticed && g.x >= v.x1 - 190 && g.x < v.x1 - 10) {
-      this.voidLure.noticed = true;
-      g.say('? SHINY!!', 1400, 'notice');
-    }
-    if (!this.voidLure.jumped && g.x >= v.x1 - 24 && g.x <= v.x1 + 14 && g.grounded(now) && now > g.gustYieldUntil) {
-      this.voidLure.jumped = true;
-      g.say(g.line(LINES.jump), 1200, 'jump');
-      Matter.Body.setVelocity(g.body, { x: 3.1, y: -3.2 });
+    if (this.sim.won || !v.lureCoin) return;
+    for (const g of this.sim.garys) {
+      if (!g.alive) continue;
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      const st = this.voidLureBySlot[slot];
+      // Notice the Lost & Found coin ~190 px before the edge so fairness >= 1.8 s
+      if (!st.noticed && g.x >= v.x1 - 190 && g.x < v.x1 - 10) {
+        st.noticed = true;
+        if (slot === 1) this.voidLure.noticed = true;
+        g.say('? SHINY!!', 1400, 'notice');
+      }
+      if (!st.jumped && g.x >= v.x1 - 24 && g.x <= v.x1 + 14 && g.grounded(now) && now > g.gustYieldUntil) {
+        st.jumped = true;
+        if (slot === 1) this.voidLure.jumped = true;
+        g.say(g.line(LINES.jump), 1200, 'jump');
+        Matter.Body.setVelocity(g.body, { x: 3.1, y: -3.2 });
+      }
     }
   }
 
   private updatePearlyGates(now: number): void {
     const gd = audacity.pearlyGates;
     const gate = this.gates;
-    const g = this.sim.gary;
 
     // Chrono Bubble freezes gate doors cleanly
     const frozen = this.sim.powers.isPointInChrono(gd.x, gd.groundY - 115) !== null;
@@ -792,11 +802,13 @@ export class AudacityRun {
       return;
     }
 
-    // Approach trigger: as soon as Gary walks up to the Pearly Gates, he admires them and triggers a fair 1.5 s slam!
-    const nearDoor = g.alive && g.x >= gd.triggerX - 90 && g.x <= gd.x + gd.halfWidth + 20 && g.feetY > gd.lintelY + 12;
-    if (nearDoor && now - this.lastGateBarkAt > GATE_BARK_COOLDOWN_MS && now >= g.speech.until) {
+    // Approach trigger: as soon as either Gary walks up to the Pearly Gates, admire them and trigger a fair 1.5 s slam!
+    const nearGary = this.sim.garys.find(
+      (gr) => gr.alive && gr.x >= gd.triggerX - 90 && gr.x <= gd.x + gd.halfWidth + 20 && gr.feetY > gd.lintelY + 12,
+    );
+    if (nearGary && now - this.lastGateBarkAt > GATE_BARK_COOLDOWN_MS && now >= nearGary.speech.until) {
       this.lastGateBarkAt = now;
-      g.say(g.line(LINES.pearlyGates), 1400, 'lure');
+      nearGary.say(nearGary.line(LINES.pearlyGates), 1400, 'lure');
     }
 
     if (gate.state === 'jammed') {
@@ -813,7 +825,11 @@ export class AudacityRun {
       gate.telegraphProgress = 0;
       this.gateKnockSaid = false;
       const openDur = Math.max(1200, AUDACITY.gatePeriodMs - AUDACITY.gateTelegraphMs - AUDACITY.gateClosedMs);
-      const reactiveTrigger = !gate.triggered && g.alive && g.x >= gd.triggerX && g.x <= gd.x + 40 && g.feetY > gd.lintelY + 12;
+      const reactiveTrigger =
+        !gate.triggered &&
+        this.sim.garys.some(
+          (gr) => gr.alive && gr.x >= gd.triggerX && gr.x <= gd.x + 40 && gr.feetY > gd.lintelY + 12,
+        );
       if (reactiveTrigger || (gate.triggered && now - gate.stateAt >= openDur)) {
         gate.triggered = true;
         gate.state = 'telegraph';
@@ -826,35 +842,38 @@ export class AudacityRun {
       const teleMs = Math.max(1400, AUDACITY.gateTelegraphMs);
       gate.telegraphProgress = Math.min(1, elapsed / teleMs);
       gate.doorOpen = 1 - gate.telegraphProgress * 0.2;
-      // Release doorway stop if a god power actively intervened on Gary (Gust, Nimbus, Tether, etc.).
-      const godIntervened =
-        now <= g.gustYieldUntil ||
-        now - g.lastNimbusBounceAt <= 750 ||
-        now - g.lastTetherAt <= 750 ||
-        (now - g.lastGodTouchAt <= 360 && (Math.abs(g.body.velocity.x) > 3.0 || !g.grounded(now)));
-      if (godIntervened) {
-        this.gateEscapedUntil = Math.max(this.gateEscapedUntil, now + 1100);
-      }
-      // Gary stops dead-center inside the Pearly Gates doorway to gawk & knock unless the player intervenes!
-      if (
-        g.alive &&
-        !this.sim.won &&
-        now >= this.gateEscapedUntil &&
-        g.grounded(now) &&
-        g.x >= gd.x - 18 &&
-        g.x <= gd.x + 24 &&
-        g.feetY > gd.lintelY + 20
-      ) {
-        const dxCenter = gd.x - g.x;
-        const stopVx = Math.abs(dxCenter) > 2 ? Math.max(-1.4, Math.min(1.4, dxCenter * 0.22)) : 0;
-        Matter.Body.setVelocity(g.body, { x: stopVx, y: g.body.velocity.y });
-        g.drive = 0;
-        g.facing = 1;
-        g.act = 'monitorWave';
-        if (!this.gateKnockSaid) {
-          this.gateKnockSaid = true;
-          this.lastGateBarkAt = now;
-          g.say(g.line(LINES.pearlyGatesKnock), 1400, 'lure');
+      for (const gr of this.sim.garys) {
+        const slot: 1 | 2 = gr === this.sim.gary2 ? 2 : 1;
+        // Release doorway stop if a god power actively intervened on this Gary (Gust, Nimbus, Tether, etc.).
+        const godIntervened =
+          now <= gr.gustYieldUntil ||
+          now - gr.lastNimbusBounceAt <= 750 ||
+          now - gr.lastTetherAt <= 750 ||
+          (now - gr.lastGodTouchAt <= 360 && (Math.abs(gr.body.velocity.x) > 3.0 || !gr.grounded(now)));
+        if (godIntervened) {
+          this.gateEscapedUntilBySlot[slot] = Math.max(this.gateEscapedUntilBySlot[slot], now + 1100);
+        }
+        // Gary stops dead-center inside the Pearly Gates doorway to gawk & knock unless a player intervenes!
+        if (
+          gr.alive &&
+          !this.sim.won &&
+          now >= this.gateEscapedUntilBySlot[slot] &&
+          gr.grounded(now) &&
+          gr.x >= gd.x - 18 &&
+          gr.x <= gd.x + 24 &&
+          gr.feetY > gd.lintelY + 20
+        ) {
+          const dxCenter = gd.x - gr.x;
+          const stopVx = Math.abs(dxCenter) > 2 ? Math.max(-1.4, Math.min(1.4, dxCenter * 0.22)) : 0;
+          Matter.Body.setVelocity(gr.body, { x: stopVx, y: gr.body.velocity.y });
+          gr.drive = 0;
+          gr.facing = 1;
+          gr.act = 'monitorWave';
+          if (!this.gateKnockSaid) {
+            this.gateKnockSaid = true;
+            this.lastGateBarkAt = now;
+            gr.say(gr.line(LINES.pearlyGatesKnock), 1400, 'lure');
+          }
         }
       }
       if (elapsed >= teleMs) {
@@ -865,15 +884,17 @@ export class AudacityRun {
         this.gateKnockSaid = false;
         this.spawnDebris('pearl', gd.x, gd.groundY - 105, 10, 4.4);
         this.emitBeat('gateSlam', gd.x, gd.groundY - 105);
-        // Crush check inside the slamming doorway
-        if (
-          g.alive &&
-          !this.sim.won &&
-          Math.abs(g.x - gd.x) <= gd.halfWidth - 6 &&
-          g.feetY > gd.lintelY + 14
-        ) {
-          this.sim.message('APPLICATION DENIED', 2200);
-          this.sim.killGary(g.line(CAUSES.gateSlam), 'stamped');
+        // Crush check inside the slamming doorway (checks all racing Garys)
+        for (const gr of this.sim.garys) {
+          if (
+            gr.alive &&
+            !this.sim.won &&
+            Math.abs(gr.x - gd.x) <= gd.halfWidth - 6 &&
+            gr.feetY > gd.lintelY + 14
+          ) {
+            this.sim.message('APPLICATION DENIED', 2200);
+            this.sim.killGary(gr.line(CAUSES.gateSlam), 'stamped', gr);
+          }
         }
       }
     } else if (gate.state === 'closed') {
@@ -907,7 +928,15 @@ export class AudacityRun {
 
   private updateAuditor(now: number): void {
     const a = this.auditor;
-    const g = this.sim.gary;
+    const aliveInSpan = this.sim.garys.filter(
+      (gr) => gr.alive && gr.x >= audacity.auditorIntroX - 80 && gr.x < audacity.auditorClockOutX,
+    );
+    const g =
+      aliveInSpan.length > 0
+        ? aliveInSpan.reduce((best, cur) =>
+            Math.abs(cur.x - a.x) < Math.abs(best.x - a.x) ? cur : best,
+          )
+        : this.sim.gary;
 
     // Clear expired FORM 27B display
     if (a.form27B && now >= a.form27B.until) {
@@ -1076,11 +1105,13 @@ export class AudacityRun {
         }
         const hitX = a.inspectIsViolation ? 44 : 32;
         const hitY = a.inspectIsViolation ? 48 : 34;
-        const vertHit = a.inspectIsViolation
-          ? Math.abs(g.feetY - pos.y) <= hitY || Math.abs(g.y - pos.y) <= hitY
-          : Math.abs(g.y - pos.y) <= hitY || Math.abs(g.feetY - pos.y) <= hitY;
-        if (g.alive && !this.sim.won && !g.inRespawnProtection(now) && Math.abs(g.x - pos.x) <= hitX && vertHit) {
-          this.sim.killGary(g.line(CAUSES.auditorStamp), 'stamped');
+        for (const gr of this.sim.garys) {
+          const vertHit = a.inspectIsViolation
+            ? Math.abs(gr.feetY - pos.y) <= hitY || Math.abs(gr.y - pos.y) <= hitY
+            : Math.abs(gr.y - pos.y) <= hitY || Math.abs(gr.feetY - pos.y) <= hitY;
+          if (gr.alive && !this.sim.won && !gr.inRespawnProtection(now) && Math.abs(gr.x - pos.x) <= hitX && vertHit) {
+            this.sim.killGary(gr.line(CAUSES.auditorStamp), 'stamped', gr);
+          }
         }
       }
     } else if (a.mode === 'stamp') {
@@ -1136,7 +1167,6 @@ export class AudacityRun {
   // ------------------------------------------------------------------ Act 2: Archive Spire
 
   private updateArchiveSpire(now: number): void {
-    const g = this.sim.gary;
 
     // 1) Pressure Pedals animation + Earth pillar press check
     for (const pedal of this.pedals) {
@@ -1153,21 +1183,24 @@ export class AudacityRun {
     }
 
     // 2) Pinball Stamp Bumpers
-    if (g.alive && !this.sim.won) {
-      for (let i = 0; i < this.bumpers.length; i++) {
-        const b = this.bumpers[i];
-        const d = Math.hypot(g.x - b.def.x, g.y - b.def.y);
-        if (d <= b.def.radius + GARY.radius + 4 && now - this.lastBumperHitAt[i] >= 360) {
-          this.lastBumperHitAt[i] = now;
-          b.lastHitAt = now;
-          const kickVx = Math.max(5.4, Math.min(9.2, g.body.velocity.x + 2.8));
-          const kickVy = -AUDACITY.spireBumperKick;
-          Matter.Body.setVelocity(g.body, { x: kickVx, y: kickVy });
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 700);
-          g.gustYieldUntil = Math.max(g.gustYieldUntil, now + 450);
-          this.spawnDebris('brass', b.def.x, b.def.y, 8, 4.8);
-          this.emitBeat('bumperBoing', b.def.x, b.def.y);
-          if (now >= g.speech.until) g.say(g.line(LINES.tubeWhee), 1100, 'thanks');
+    if (!this.sim.won) {
+      for (const gr of this.sim.garys) {
+        if (!gr.alive) continue;
+        for (let i = 0; i < this.bumpers.length; i++) {
+          const b = this.bumpers[i];
+          const d = Math.hypot(gr.x - b.def.x, gr.y - b.def.y);
+          if (d <= b.def.radius + GARY.radius + 4 && now - this.lastBumperHitAt[i] >= 360) {
+            this.lastBumperHitAt[i] = now;
+            b.lastHitAt = now;
+            const kickVx = Math.max(5.4, Math.min(9.2, gr.body.velocity.x + 2.8));
+            const kickVy = -AUDACITY.spireBumperKick;
+            Matter.Body.setVelocity(gr.body, { x: kickVx, y: kickVy });
+            gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 700);
+            gr.gustYieldUntil = Math.max(gr.gustYieldUntil, now + 450);
+            this.spawnDebris('brass', b.def.x, b.def.y, 8, 4.8);
+            this.emitBeat('bumperBoing', b.def.x, b.def.y);
+            if (now >= gr.speech.until) gr.say(gr.line(LINES.tubeWhee), 1100, 'thanks');
+          }
         }
       }
     }
@@ -1189,10 +1222,10 @@ export class AudacityRun {
       if (d.state === 'closed') {
         d.extension = Math.max(0, d.extension - 0.12);
         if (
-          g.alive &&
           now >= d.cooldownUntil &&
-          Math.abs(g.x - d.def.x) < 145 &&
-          Math.abs(g.y - d.def.y) < 62
+          this.sim.garys.some(
+            (gr) => gr.alive && Math.abs(gr.x - d.def.x) < 145 && Math.abs(gr.y - d.def.y) < 62,
+          )
         ) {
           d.state = 'telegraph';
           d.stateAt = now;
@@ -1208,16 +1241,19 @@ export class AudacityRun {
       } else if (d.state === 'extended') {
         d.extension = Math.min(1, d.extension + 0.28);
         const tipX = d.def.x + d.def.dir * (d.extension * AUDACITY.spireDrawerReach);
-        if (
-          g.alive &&
+        const hit =
           !this.sim.won &&
-          Math.abs(g.x - tipX) < 42 &&
-          Math.abs(g.y - d.def.y) < 34 &&
-          now > g.gustYieldUntil
-        ) {
-          Matter.Body.setVelocity(g.body, { x: d.def.dir * 4.4, y: -3.6 });
-          g.gustYieldUntil = Math.max(g.gustYieldUntil, now + 380);
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 400);
+          this.sim.garys.find(
+            (gr) =>
+              gr.alive &&
+              Math.abs(gr.x - tipX) < 42 &&
+              Math.abs(gr.y - d.def.y) < 34 &&
+              now > gr.gustYieldUntil,
+          );
+        if (hit) {
+          Matter.Body.setVelocity(hit.body, { x: d.def.dir * 4.4, y: -3.6 });
+          hit.gustYieldUntil = Math.max(hit.gustYieldUntil, now + 380);
+          hit.ignoreImpactUntil = Math.max(hit.ignoreImpactUntil, now + 400);
           d.cooldownUntil = now + 2600;
           d.state = 'closed';
         }
@@ -1253,9 +1289,12 @@ export class AudacityRun {
   // ------------------------------------------------------------------ Act 3: Gravity Office
 
   private updateGravityOffice(now: number): void {
-    const g = this.sim.gary;
     const o = this.office;
-    const inside = g.x >= audacity.officeSpan.x1 - 40 && g.x <= audacity.officeSpan.x2 + 40;
+    const insideGary = this.sim.garys.find(
+      (gr) => gr.alive && gr.x >= audacity.officeSpan.x1 - 40 && gr.x <= audacity.officeSpan.x2 + 40,
+    );
+    const g = insideGary ?? this.sim.gary;
+    const inside = Boolean(insideGary);
     o.active = inside;
 
     if (!inside) {
@@ -1341,16 +1380,18 @@ export class AudacityRun {
       }
 
       // Falling furniture crush check when gravity snaps ON (after 1.5 s warnOn klaxon!)
-      if (
-        g.alive &&
-        !this.sim.won &&
-        o.phase === 'on' &&
-        f.body.velocity.y > 3.8 &&
-        py < g.y - 8 &&
-        Math.abs(px - g.x) < f.def.width * 0.5 + GARY.radius * 0.6 &&
-        Math.abs(py - g.y) < f.def.height * 0.5 + GARY.radius + 4
-      ) {
-        this.sim.killGary(g.line(CAUSES.furnitureDrop), 'flattened');
+      for (const gr of this.sim.garys) {
+        if (
+          gr.alive &&
+          !this.sim.won &&
+          o.phase === 'on' &&
+          f.body.velocity.y > 3.8 &&
+          py < gr.y - 8 &&
+          Math.abs(px - gr.x) < f.def.width * 0.5 + GARY.radius * 0.6 &&
+          Math.abs(py - gr.y) < f.def.height * 0.5 + GARY.radius + 4
+        ) {
+          this.sim.killGary(gr.line(CAUSES.furnitureDrop), 'flattened', gr);
+        }
       }
     }
   }
@@ -1388,7 +1429,11 @@ export class AudacityRun {
 
   private updateNervousSun(now: number): void {
     const s = this.sun;
-    const g = this.sim.gary;
+    const alive = this.sim.garys.filter((gr) => gr.alive);
+    const g =
+      alive.length > 0
+        ? alive.reduce((best, cur) => (cur.x > best.x ? cur : best), alive[0])
+        : this.sim.gary;
     const perches = audacity.sunPerches;
 
     // 1) Update Light-Bridges (retract timers & permanent lock-on-cross)
@@ -1674,17 +1719,18 @@ export class AudacityRun {
   // ------------------------------------------------------------------ Return-to-Sender Voids & Boulders
 
   private updateReturnVoids(now: number): void {
-    const g = this.sim.gary;
-    if (!g.alive || this.sim.won) return;
-    // Never void-kill while zipping inside a Pneumatic Soul-Tube
-    if (g.trap?.kind === 'tubeSuction') return;
-
-    for (const v of audacity.voids) {
-      if (g.x > v.x1 + 6 && g.x < v.x2 - 6 && g.y > v.deckY + AUDACITY.voidKillDepth) {
-        const blamed = now - g.lastGodTouchAt < GARY.blameMs;
-        this.emitBeat('voidReturn', g.x, v.deckY);
-        this.sim.killGary(g.line(blamed ? CAUSES.yours.returned : CAUSES.returned), 'returned');
-        return;
+    if (this.sim.won) return;
+    for (const g of this.sim.garys) {
+      if (!g.alive) continue;
+      // Never void-kill while zipping inside a Pneumatic Soul-Tube
+      if (g.trap?.kind === 'tubeSuction') continue;
+      for (const v of audacity.voids) {
+        if (g.x > v.x1 + 6 && g.x < v.x2 - 6 && g.y > v.deckY + AUDACITY.voidKillDepth) {
+          const blamed = now - g.lastGodTouchAt < GARY.blameMs;
+          this.emitBeat('voidReturn', g.x, v.deckY);
+          this.sim.killGary(g.line(blamed ? CAUSES.yours.returned : CAUSES.returned), 'returned', g);
+          break;
+        }
       }
     }
   }
@@ -1831,8 +1877,11 @@ export class AudacityRun {
       c.wobbleVel = 0;
     }
 
-    this.voidLure.noticed = startX > this.voidLure.voidDef.x1;
-    this.voidLure.jumped = startX > this.voidLure.voidDef.x1;
+    const pastVoidLure = startX > this.voidLure.voidDef.x1;
+    this.voidLure.noticed = pastVoidLure;
+    this.voidLure.jumped = pastVoidLure;
+    this.voidLureBySlot[1] = { noticed: pastVoidLure, jumped: pastVoidLure };
+    this.voidLureBySlot[2] = { noticed: pastVoidLure, jumped: pastVoidLure };
 
     this.gates.state = 'open';
     this.gates.doorOpen = 1;
@@ -1844,7 +1893,8 @@ export class AudacityRun {
     this.gates.triggered = false;
     this.gates.blockerBody.collisionFilter.mask = 0;
     this.gateKnockSaid = false;
-    this.gateEscapedUntil = -1e9;
+    this.gateEscapedUntilBySlot[1] = -1e9;
+    this.gateEscapedUntilBySlot[2] = -1e9;
 
     if (startX >= audacity.auditorClockOutX) {
       this.auditor.mode = 'onBreak';

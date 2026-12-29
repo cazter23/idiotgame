@@ -42,6 +42,10 @@ interface CoopPadState {
   cursorX: number;
   cursorY: number;
   hasCursor: boolean;
+  magnetTargetId: string | null;
+  magnetPrevX: number;
+  magnetPrevY: number;
+  magnetTickCooldown: number;
   stickGustActive: boolean;
   stickGustDirX: number;
   stickGustDirY: number;
@@ -94,6 +98,7 @@ export class GamepadController {
 
   private readonly onDisconnected = (event: GamepadEvent) => {
     this.connectedCount = Math.max(0, this.connectedCount - 1);
+    this.deps.getSim()?.clearFriendInput?.();
     if (this.activeIndex === event.gamepad.index) {
       this.activeIndex = null;
       this.prevButtons = [];
@@ -141,6 +146,7 @@ export class GamepadController {
     const mapping = resolveCoopInputMapping(this.coopInput);
     if (mapping.pads.length === 0) {
       this.deps.haptics.setCoopGamepads(null);
+      this.setActive(false);
       return;
     }
     const pads: Partial<Record<PlayerSlot, number | null>> = {};
@@ -155,8 +161,8 @@ export class GamepadController {
 
   /** Called when mouse or keyboard input occurs so HUD prompts switch back seamlessly. */
   notifyKeyboardOrMouse() {
-    const sim = this.deps.getSim() as { coop?: unknown; auditorShift?: unknown };
-    if (this.coopInput && (sim.coop || sim.auditorShift)) return;
+    const sim = this.deps.getSim() as { coop?: unknown; auditorShift?: unknown; friendMode?: unknown; doubleBooking?: unknown };
+    if (this.coopInput && (sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking)) return;
     if (!this.active) return;
     this.cancelActiveGust();
     this.deps.haptics.setActiveGamepadIndex(null);
@@ -167,6 +173,13 @@ export class GamepadController {
   reset() {
     this.cancelActiveGust();
     this.cancelCoopGusts();
+    for (const state of this.coopPadStates.values()) {
+      state.magnetTargetId = null;
+      state.magnetTickCooldown = 0;
+    }
+    this.magnetTargetId = null;
+    this.magnetTickCooldown = 0;
+    this.deps.getSim()?.clearFriendInput?.();
     this.coopPadStates.clear();
     this.navHeld = null;
     this.navTimer = 0;
@@ -191,8 +204,8 @@ export class GamepadController {
 
     if (this.deps.isMenuActive() && this.reportMenuPadPresses()) return;
 
-    const sim = this.deps.getSim() as Sim & { coop?: unknown; auditorShift?: unknown };
-    if ((sim.coop || sim.auditorShift) && this.coopInput && this.deps.isGameplayActive()) {
+    const sim = this.deps.getSim() as Sim & { coop?: unknown; auditorShift?: unknown; friendMode?: unknown; doubleBooking?: unknown };
+    if ((sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking) && this.coopInput && this.deps.isGameplayActive()) {
       this.pollCoopGameplay(dt, resolveCoopInputMapping(this.coopInput), sim);
       return;
     }
@@ -305,6 +318,10 @@ export class GamepadController {
           cursorX: 0,
           cursorY: 0,
           hasCursor: false,
+          magnetTargetId: null,
+          magnetPrevX: 0,
+          magnetPrevY: 0,
+          magnetTickCooldown: 0,
           stickGustActive: false,
           stickGustDirX: 0,
           stickGustDirY: 0,
@@ -326,56 +343,117 @@ export class GamepadController {
         lx !== 0 || ly !== 0 || rx !== 0 || ry !== 0 ||
         buttons.some((b, i) => b && !prev[i]);
       if (anyInput) {
-        this.setActive(true);
         this.deps.onActivity();
       }
 
-      if (actor === 1) {
-        if (justPressed(this.bindings.pause)) {
-          this.cancelCoopGustState(pad.index, state, actor);
-          state.prevButtons = buttons;
-          this.deps.haptics.uiTick();
-          this.deps.onPause();
-          continue;
-        }
-        if (justPressed(this.bindings.restart)) {
-          this.cancelCoopGustState(pad.index, state, actor);
-          state.prevButtons = buttons;
-          this.deps.haptics.uiTick();
-          this.deps.onRestart();
-          continue;
-        }
-        if (justPressed(this.bindings.requisition)) {
-          this.cancelCoopGustState(pad.index, state, actor);
-          state.prevButtons = buttons;
-          this.deps.haptics.uiTick();
-          this.deps.onRequisition();
-          continue;
-        }
+      const isGaryActor = Boolean(sim.friendMode && actor === sim.friendMode.garyActor);
+      const isAuditorActor = Boolean(sim.auditorShift && actor === sim.auditorShift.auditorActor);
+      if (justPressed(this.bindings.pause)) {
+        this.cancelCoopGustState(pad.index, state, actor);
+        state.prevButtons = buttons;
+        this.deps.haptics.uiTick();
+        this.deps.onPause();
+        continue;
+      }
+      if (actor === 1 && justPressed(this.bindings.restart)) {
+        this.cancelCoopGustState(pad.index, state, actor);
+        state.prevButtons = buttons;
+        this.deps.haptics.uiTick();
+        this.deps.onRestart();
+        continue;
+      }
+      if (!isGaryActor && !isAuditorActor && justPressed(this.bindings.requisition)) {
+        this.cancelCoopGustState(pad.index, state, actor);
+        state.prevButtons = buttons;
+        this.deps.haptics.uiTick();
+        this.deps.onRequisition();
+        continue;
+      }
+
+      if (isGaryActor) {
+        this.cancelCoopGustState(pad.index, state, actor);
+        let moveX: -1 | 0 | 1 = 0;
+        if (pressed(14) || lx < -0.25) moveX = -1;
+        else if (pressed(15) || lx > 0.25) moveX = 1;
+        const jumpPressed = justPressed(0) || justPressed(4) || justPressed(12);
+        const divePressed = justPressed(1) || justPressed(2) || justPressed(5) || justPressed(7);
+        sim.setFriendInput({ moveX, jumpPressed, divePressed });
+        state.prevButtons = buttons;
+        continue;
       }
 
       if (!state.hasCursor) {
-        this.snapCoopCursorToGary(state, rect);
+        this.snapCoopCursorToGary(state, rect, actor);
       }
       const aimX = this.scheme === 'southpaw' ? rx : lx;
       const aimY = this.scheme === 'southpaw' ? ry : ly;
       const aimMag = Math.min(1, Math.hypot(aimX, aimY));
+      const magnet = this.findMagnetTarget(sim, rect, state.cursorX, state.cursorY, state.magnetTargetId, actor);
+
+      let speedScale = 1;
+      let breakingAway = false;
+      if (magnet) {
+        if (aimMag > 0.65) {
+          const toX = magnet.x - state.cursorX;
+          const toY = magnet.y - state.cursorY;
+          const toLen = Math.hypot(toX, toY);
+          if (toLen > 1) {
+            const dot = (aimX * toX + aimY * toY) / (aimMag * toLen);
+            if (dot < -0.25) breakingAway = true;
+          }
+        }
+        if (!breakingAway) {
+          const proximity = clamp(1 - magnet.dist / magnet.radius, 0, 1);
+          const minFactor = this.aimAssist === 'strong' ? 0.42 : 0.58;
+          speedScale = 1 - proximity * (1 - minFactor);
+        }
+      }
+
       if (aimMag > 0) {
         const curved = Math.pow(aimMag, 1.45);
-        const speed = BASE_CURSOR_PX_PER_SEC * this.cursorSpeed * curved;
+        const speed = BASE_CURSOR_PX_PER_SEC * this.cursorSpeed * curved * speedScale;
         const nx = aimX / aimMag;
         const ny = aimY / aimMag;
         state.cursorX = clamp(state.cursorX + nx * speed * dt, rect.left + 8, rect.right - 8);
         state.cursorY = clamp(state.cursorY + ny * speed * dt, rect.top + 8, rect.bottom - 8);
       }
+
+      if (state.magnetTickCooldown > 0) state.magnetTickCooldown = Math.max(0, state.magnetTickCooldown - dt);
+      if (magnet && !breakingAway) {
+        const isNewLock = state.magnetTargetId !== magnet.id;
+        if (!isNewLock) {
+          const trackFactor = this.aimAssist === 'strong' ? 0.9 : 0.65;
+          const dtx = magnet.x - state.magnetPrevX;
+          const dty = magnet.y - state.magnetPrevY;
+          if (Math.hypot(dtx, dty) < 80) {
+            state.cursorX = clamp(state.cursorX + dtx * trackFactor, rect.left + 8, rect.right - 8);
+            state.cursorY = clamp(state.cursorY + dty * trackFactor, rect.top + 8, rect.bottom - 8);
+          }
+        } else if (state.magnetTickCooldown <= 0) {
+          this.deps.haptics.pulseFor(actor, 0, 0.08, 16);
+          state.magnetTickCooldown = 0.22;
+        }
+        const proximity = clamp(1 - magnet.dist / magnet.radius, 0, 1);
+        const pullRate = (this.aimAssist === 'strong' ? 10.5 : 5.5) * (0.4 + 0.6 * proximity);
+        const steerDamp = aimMag > 0.05 ? 0.55 : 1;
+        const blend = 1 - Math.exp(-pullRate * steerDamp * dt);
+        state.cursorX = clamp(state.cursorX + (magnet.x - state.cursorX) * blend, rect.left + 8, rect.right - 8);
+        state.cursorY = clamp(state.cursorY + (magnet.y - state.cursorY) * blend, rect.top + 8, rect.bottom - 8);
+        state.magnetTargetId = magnet.id;
+        state.magnetPrevX = magnet.x;
+        state.magnetPrevY = magnet.y;
+      } else {
+        state.magnetTargetId = null;
+      }
+
       if (justPressed(this.bindings.snap)) {
-        this.snapCoopCursorToGary(state, rect);
+        this.snapCoopCursorToGary(state, rect, actor);
+        state.magnetTargetId = null;
         this.deps.haptics.pulseFor(actor, 0, 0.08, 16);
       }
       this.setActorCursor(actor, state.cursorX, state.cursorY);
       const worldPos = renderer.screenToWorld(state.cursorX, state.cursorY);
 
-      const isAuditorActor = Boolean(sim.auditorShift && actor === sim.auditorShift.auditorActor);
       const spots = loadoutSpotPowers(sim.loadout);
       const boundButtons = new Set(Object.values(this.bindings));
       const spot1Pressed = justPressed(this.bindings.spot1) || (!boundButtons.has(2) && justPressed(2));
@@ -479,8 +557,9 @@ export class GamepadController {
     });
   }
 
-  private snapCoopCursorToGary(state: CoopPadState, rect: DOMRect) {
-    const g = this.deps.getSim().gary;
+  private snapCoopCursorToGary(state: CoopPadState, rect: DOMRect, actor: PlayerSlot = 1) {
+    const sim = this.deps.getSim();
+    const g = sim.doubleBooking ? sim.garyForSlot(actor) : sim.gary;
     const screen = this.deps.renderer.worldToScreen(g.x, g.y - 36);
     state.cursorX = clamp(screen.x, rect.left + 8, rect.right - 8);
     state.cursorY = clamp(screen.y, rect.top + 8, rect.bottom - 8);
@@ -521,6 +600,8 @@ export class GamepadController {
       state.triggerDragStart = null;
       this.clearActorDrag(actor);
     }
+    state.magnetTargetId = null;
+    state.magnetTickCooldown = 0;
     void padIndex;
   }
 
@@ -864,26 +945,39 @@ export class GamepadController {
   private findMagnetTarget(
     sim: Sim,
     rect: DOMRect,
+    cursorX = this.cursorX,
+    cursorY = this.cursorY,
+    magnetTargetId: string | null = this.magnetTargetId,
+    actor?: PlayerSlot,
   ): { id: string; x: number; y: number; dist: number; radius: number } | null {
-    if (this.aimAssist === 'off' || !this.hasCursor || !this.active) return null;
+    if (this.aimAssist === 'off') return null;
+    if (actor === undefined && (!this.hasCursor || !this.active)) return null;
     const radius = this.aimAssist === 'strong' ? 124 : 88;
     const { renderer } = this.deps;
     let best: { id: string; x: number; y: number; dist: number; radius: number; score: number } | null = null;
 
     const consider = (id: string, sx: number, sy: number, priorityWeight: number) => {
       if (sx < rect.left - 60 || sx > rect.right + 60 || sy < rect.top - 60 || sy > rect.bottom + 60) return;
-      const dist = Math.hypot(sx - this.cursorX, sy - this.cursorY);
+      const dist = Math.hypot(sx - cursorX, sy - cursorY);
       if (dist > radius) return;
       // Slight hysteresis keeps the current lock steady when two targets pass near each other.
-      const hysteresis = id === this.magnetTargetId ? 0.88 : 1;
+      const hysteresis = id === magnetTargetId ? 0.88 : 1;
       const score = dist * priorityWeight * hysteresis;
       if (!best || score < best.score) {
         best = { id, x: sx, y: sy, dist, radius, score };
       }
     };
 
-    const gScreen = renderer.worldToScreen(sim.gary.x, sim.gary.y - 34);
-    consider('gary', gScreen.x, gScreen.y, 0.85);
+    if (sim.doubleBooking && sim.gary2) {
+      const ownSlot: PlayerSlot = actor ?? 1;
+      const g1Screen = renderer.worldToScreen(sim.gary.x, sim.gary.y - 34);
+      consider('gary:1', g1Screen.x, g1Screen.y, ownSlot === 1 ? 0.72 : 0.95);
+      const g2Screen = renderer.worldToScreen(sim.gary2.x, sim.gary2.y - 34);
+      consider('gary:2', g2Screen.x, g2Screen.y, ownSlot === 2 ? 0.72 : 0.95);
+    } else {
+      const gScreen = renderer.worldToScreen(sim.gary.x, sim.gary.y - 34);
+      consider('gary', gScreen.x, gScreen.y, 0.85);
+    }
 
     const activeLure = sim.gary.target;
     const hazards = sim.hazards;

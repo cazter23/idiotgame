@@ -171,46 +171,47 @@ export class QuicksandPit implements Hazard {
       this.removeCrust();
     }
 
-    const g = this.ctx.gary;
-    if (!g.alive) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive) continue;
 
-    // If solidified right under Gary while partially sunk, pop him cleanly up onto the sandstone crust (and pop the relic!).
-    if (bestSpan && g.x >= bestSpan.x1 && g.x <= bestSpan.x2 && g.y + GARY.radius > this.def.surfaceY - 2 && g.y < this.def.bottomY) {
-      if (g.y + GARY.radius > this.def.surfaceY + 4) {
-        Matter.Body.setPosition(g.body, { x: g.x, y: this.def.surfaceY - GARY.radius - 1 });
-        Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: Math.min(0, g.body.velocity.y) });
+      // If solidified right under Gary while partially sunk, pop him cleanly up onto the sandstone crust (and pop the relic!).
+      if (bestSpan && g.x >= bestSpan.x1 && g.x <= bestSpan.x2 && g.y + GARY.radius > this.def.surfaceY - 2 && g.y < this.def.bottomY) {
+        if (g.y + GARY.radius > this.def.surfaceY + 4) {
+          Matter.Body.setPosition(g.body, { x: g.x, y: this.def.surfaceY - GARY.radius - 1 });
+          Matter.Body.setVelocity(g.body, { x: g.body.velocity.x, y: Math.min(0, g.body.velocity.y) });
+        }
+        if (!this.relicPopped && Math.abs(g.x - this.relicX) < 85) {
+          this.relicPopped = true;
+          this.relicPoppedAt = now;
+          g.hypedUntil = Math.max(g.hypedUntil, now + QUICKSAND.relicPopHypedMs);
+          g.say(g.line(LINES.quicksandPop), 1200, 'thanks');
+        }
+        g.lastGroundAt = now;
+        g.lastSolidAt = now;
+        g.quicksandSink = Math.max(0, g.quicksandSink - TICK_MS / 600);
+        continue;
       }
-      if (!this.relicPopped && Math.abs(g.x - this.relicX) < 85) {
-        this.relicPopped = true;
-        this.relicPoppedAt = now;
-        g.hypedUntil = Math.max(g.hypedUntil, now + QUICKSAND.relicPopHypedMs);
-        g.say(g.line(LINES.quicksandPop), 1200, 'thanks');
+
+      if (this.externalSealed) continue;
+      if (g.inRespawnProtection(now)) continue;
+
+      if (!this.contains(g.x, g.y + GARY.radius * 0.5)) continue;
+      // Skip sinking if standing cleanly on the solidified span.
+      if (bestSpan && g.x >= bestSpan.x1 && g.x <= bestSpan.x2 && g.y + GARY.radius <= this.def.surfaceY + 2) continue;
+
+      g.inQuicksand = true;
+      if (now < g.waterGraceUntil) continue;
+
+      const v = g.body.velocity;
+      const vx = v.x * QUICKSAND.dragX;
+      const vy = Math.min(1.6, v.y * QUICKSAND.dragY + QUICKSAND.sinkPull);
+      Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+      const tugRate = g.act === 'tugTreasure' ? QUICKSAND.tugBoostFactor : 1;
+      g.quicksandSink = Math.min(1, g.quicksandSink + (TICK_MS * tugRate) / Math.max(1000, QUICKSAND.sinkMs));
+
+      if (g.quicksandSink >= 1) {
+        this.ctx.killGary(g.line(CAUSES.quicksunk), 'quicksunk', g);
       }
-      g.lastGroundAt = now;
-      g.lastSolidAt = now;
-      g.quicksandSink = Math.max(0, g.quicksandSink - TICK_MS / 600);
-      return;
-    }
-
-    if (this.externalSealed) return;
-    if (g.inRespawnProtection(now)) return;
-
-    if (!this.contains(g.x, g.y + GARY.radius * 0.5)) return;
-    // Skip sinking if standing cleanly on the solidified span.
-    if (bestSpan && g.x >= bestSpan.x1 && g.x <= bestSpan.x2 && g.y + GARY.radius <= this.def.surfaceY + 2) return;
-
-    g.inQuicksand = true;
-    if (now < g.waterGraceUntil) return;
-
-    const v = g.body.velocity;
-    const vx = v.x * QUICKSAND.dragX;
-    const vy = Math.min(1.6, v.y * QUICKSAND.dragY + QUICKSAND.sinkPull);
-    Matter.Body.setVelocity(g.body, { x: vx, y: vy });
-    const tugRate = g.act === 'tugTreasure' ? QUICKSAND.tugBoostFactor : 1;
-    g.quicksandSink = Math.min(1, g.quicksandSink + (TICK_MS * tugRate) / Math.max(1000, QUICKSAND.sinkMs));
-
-    if (g.quicksandSink >= 1) {
-      this.ctx.killGary(g.line(CAUSES.quicksunk), 'quicksunk');
     }
   }
 

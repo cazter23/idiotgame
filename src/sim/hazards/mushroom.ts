@@ -34,7 +34,7 @@ export class BounceMushroom implements Hazard {
   /** 0..1 squash-and-stretch recoil animation value (read by MushroomView). */
   squash = 0;
 
-  private lastBounceAt = -1e9;
+  private lastBounceAtByGary = new WeakMap<Gary, number>();
 
   constructor(
     private ctx: Ctx,
@@ -96,48 +96,52 @@ export class BounceMushroom implements Hazard {
       this.squash = Math.max(0, this.squash - TICK_MS / 340);
     }
 
-    const g = this.ctx.gary;
-    // Non-lethal springboards always stay active during respawn protection so Gary never phases through them after respawning.
-    if (!g.alive || this.ctx.won || now - this.lastBounceAt < MUSHROOM.cooldownMs) return;
+    if (this.ctx.won) return;
 
-    const dx = Math.abs(g.x - this.x);
-    const reachX = this.radius + GARY.radius * 0.55;
-    if (dx > reachX) return;
+    for (const g of this.ctx.garys) {
+      // Non-lethal springboards always stay active during respawn protection so Gary never phases through them after respawning.
+      const lastBounce = this.lastBounceAtByGary.get(g) ?? -1e9;
+      if (!g.alive || now - lastBounce < MUSHROOM.cooldownMs) continue;
 
-    const grounded = g.grounded(now);
-    const playerAssisted = now - g.lastGodTouchAt < 900;
-    // Only ignore when already skyrocketing upward (never when walking uphill at high Zeal or lightly gusted onto the cap).
-    if (!grounded && g.body.velocity.y < (playerAssisted ? -7.5 : -2.2)) return;
+      const dx = Math.abs(g.x - this.x);
+      const reachX = this.radius + GARY.radius * 0.55;
+      if (dx > reachX) continue;
 
-    // Parabolic cap dome height at Gary's horizontal offset; compare against local terrain so steep downhill approaches never miss.
-    const u = Math.min(1, dx / reachX);
-    const domeY = this.groundY - 25 - this.radius * 0.72 * Math.sqrt(Math.max(0, 1 - u * u));
-    const localGroundY =
-      this.def.y !== undefined ? this.groundY : Math.max(this.groundY, this.ctx.terrain.heightAt(g.x));
-    const inCapBand = g.feetY >= domeY - 16 && g.feetY <= localGroundY + 12;
-    if (!inCapBand) return;
+      const grounded = g.grounded(now);
+      const playerAssisted = now - g.lastGodTouchAt < 900;
+      // Only ignore when already skyrocketing upward (never when walking uphill at high Zeal or lightly gusted onto the cap).
+      if (!grounded && g.body.velocity.y < (playerAssisted ? -7.5 : -2.2)) continue;
 
-    // Two-tier springboard: airborne drop-in or recent player assist triggers the full Super-Bounce;
-    // an unassisted grounded walk gives a small elastic hop cleanly over the cap onto the low trail.
-    const airborneDrop = !grounded && g.feetY <= domeY + 26;
-    const superBounce = playerAssisted || airborneDrop;
+      // Parabolic cap dome height at Gary's horizontal offset; compare against local terrain so steep downhill approaches never miss.
+      const u = Math.min(1, dx / reachX);
+      const domeY = this.groundY - 25 - this.radius * 0.72 * Math.sqrt(Math.max(0, 1 - u * u));
+      const localGroundY =
+        this.def.y !== undefined ? this.groundY : Math.max(this.groundY, this.ctx.terrain.heightAt(g.x));
+      const inCapBand = g.feetY >= domeY - 16 && g.feetY <= localGroundY + 12;
+      if (!inCapBand) continue;
 
-    this.lastBounceAt = now;
-    this.squash = superBounce ? 1 : 0.65;
-    g.interruptPray(now);
+      // Two-tier springboard: airborne drop-in or recent player assist triggers the full Super-Bounce;
+      // an unassisted grounded walk gives a small elastic hop cleanly over the cap onto the low trail.
+      const airborneDrop = !grounded && g.feetY <= domeY + 26;
+      const superBounce = playerAssisted || airborneDrop;
 
-    const targetVy = superBounce ? this.bounceVy : MUSHROOM.walkHopVy;
-    const targetVx = superBounce ? this.bounceVx : MUSHROOM.walkHopVx;
-    const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(g.body.velocity.x * (superBounce ? 1.04 : 1.0), targetVx));
-    Matter.Body.setVelocity(g.body, { x: nextVx, y: -targetVy });
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + (superBounce ? 520 : 320));
-    g.lastGroundAt = -1e9;
-    this.ctx.emit({ type: 'mushroomBounce', x: this.x, y: domeY });
+      this.lastBounceAtByGary.set(g, now);
+      this.squash = superBounce ? 1 : 0.65;
+      g.interruptPray(now);
+
+      const targetVy = superBounce ? this.bounceVy : MUSHROOM.walkHopVy;
+      const targetVx = superBounce ? this.bounceVx : MUSHROOM.walkHopVx;
+      const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(g.body.velocity.x * (superBounce ? 1.04 : 1.0), targetVx));
+      Matter.Body.setVelocity(g.body, { x: nextVx, y: -targetVy });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + (superBounce ? 520 : 320));
+      g.lastGroundAt = -1e9;
+      this.ctx.emit({ type: 'mushroomBounce', x: this.x, y: domeY });
+    }
   }
 
   reset(): void {
     this.squash = 0;
-    this.lastBounceAt = -1e9;
+    this.lastBounceAtByGary = new WeakMap<Gary, number>();
   }
 }
 

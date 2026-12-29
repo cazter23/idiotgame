@@ -51,23 +51,33 @@
 }
 @media (max-height: 540px), (max-width: 900px) {
   [data-view=title] .pause-panel { width: 50vw; }
-  .title-view .pause-buttons { width: min(40vw, 70dvh); gap: 10px 6px; }
-  .title-view .pause-action { padding: 3px; border-width: 2px; }
-  .title-view .title-rank-badge { padding: 5px 10px; }
+  .title-view .pause-buttons { width: min(40vw, 70dvh); gap: 10px 8px; }
+  .title-view .pause-action { padding: 5px 6px; border-width: 2px; }
+  .title-view .title-rank-badge { padding: 6px 10px; }
   .title-rank-heading { font-size: 10px; }
   .title-rank-sub { display: none; }
   .title-view .primary { font-size: clamp(21px, 6dvh, 30px); }
-  .title-view .title-wardrobe-btn { gap: 3px; }
+  .title-view .title-wardrobe-btn { gap: 4px; }
   .title-view .title-wardrobe-btn svg { flex-shrink: 1; min-width: 0; }
-  .pause-title .title-logo { width: min(40vw, calc((94dvh - 209px) * 1.39)); }
+  .pause-title .title-logo { width: min(40vw, calc((94dvh - 180px) * 1.39)); }
   .wardrobe-entry-progress { font-size: 10px; border-width: 1px; }
+  .title-top-dock { top: 12px; right: 64px; gap: 6px; }
+  .title-view .case-ticket,
+  .title-view .title-dock-btn { height: 40px; font-size: 14px; padding: 0 11px 0 9px; gap: 5px; }
+  .title-view .title-settings-btn { width: 40px; height: 40px; padding: 0; }
 }
 @media (max-width: 610px) {
   [data-view=title] .pause-panel { width: 54vw; }
-  .title-view .pause-buttons { width: 42vw; }
+  .title-view .pause-buttons { width: 44vw; }
   .title-view .title-rank-badge { gap: 5px; padding-inline: 6px; }
   .title-rank-heading { font-size: 9px; }
   .title-view .pause-action:not(.title-rank-badge) svg { display: none; }
+  .title-top-dock { top: 14px; right: 64px; gap: 5px; }
+  .title-view .case-ticket,
+  .title-view .title-dock-btn { height: 36px; font-size: 12.5px; padding: 0 9px; }
+  .title-view .case-ticket svg,
+  .title-view .title-leaderboard-btn svg { width: 16px; height: 16px; }
+  .title-view .title-settings-btn { width: 36px; height: 36px; padding: 0; }
 }
 
 /* ---------------------------------------------------------------- Responsive */
@@ -215,9 +225,6 @@
   .sprint-report .next-medal { padding: 2px; margin: 4px 0 0; }
   .sprint-report .new-pb { display: inline-block; margin: 2px 6px; }
   .sprint-report .verdict { font-size: 14px; margin: 2px; }
-}
-@media(max-aspect-ratio: 3/2){
-  .title-view .case-ticket {left:61%;font-size:max(12px,2.1vw)}
 }
 @media(max-height:540px),(max-width:900px) {
   .earned-name {display:none}

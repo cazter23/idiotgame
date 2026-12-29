@@ -2,7 +2,7 @@ import type Matter from 'matter-js';
 import type { GameMode, LevelDef, Pt } from '../level';
 import type { DeathKind, Gary } from '../gary';
 import type { Terrain } from '../terrain';
-import type { GodPowers } from '../powers';
+import type { GodPowers, PowerKind } from '../powers';
 import type { PlayerSlot } from '../coop';
 import type { Pose, Ragdoll, RagdollSpawn } from '../ragdoll';
 import type { Modifiers, SimEvent } from '../sim';
@@ -17,9 +17,11 @@ export interface Ctx {
   readonly world: Matter.World;
   readonly level: LevelDef;
   gary: Gary;
+  /** All Garys in the simulation (`[gary]` normally; `[gary, gary2]` in Double Booking). */
+  readonly garys: readonly Gary[];
   terrain: Terrain;
   readonly powers: GodPowers;
-  killGary(cause: string, kind: DeathKind): void;
+  killGary(cause: string, kind: DeathKind, target?: Gary): void;
   addHazard(h: Hazard): void;
   /** The hazard a physics body belongs to, if any. */
   hazardFor(body: Matter.Body): Hazard | undefined;
@@ -30,8 +32,8 @@ export interface Ctx {
   message(text: string): void;
   /** Add Sunset Sprint Zeal (no-op in Casual). */
   boostZeal(amount: number): void;
-  /** Record a Co-Op player's power touching Gary (for friendly-fire blame attribution). */
-  notePowerContact?(actor: PlayerSlot | undefined, now: number): void;
+  /** Record a player's power touching a Gary (for Co-Op blame and Double Booking sabotage attribution). */
+  notePowerContact?(actor: PlayerSlot | undefined, now: number, target?: Gary, kind?: PowerKind): void;
   /** The sim's random numbers in [0, 1). Seedable, so tests are repeatable. Never use Math.random in the sim. */
   random(): number;
   /** Optional Mt. Mirage director hook exposing live optical occluders to SolarPrism. */

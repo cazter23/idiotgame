@@ -32,6 +32,7 @@ export class DustDevil implements Hazard {
   frozen = false;
   /** True while Gary is captured spiraling upward inside the vortex funnel (rescue window). */
   capturedGary = false;
+  private capturedTarget: Gary | null = null;
   private capturedAt = 0;
   /** Timestamp of the last fling or Dust Surf launch. */
   lastLaunchAt = -1e9;
@@ -82,6 +83,7 @@ export class DustDevil implements Hazard {
 
   private launchDustSurf(g: Gary, now: number) {
     this.capturedGary = false;
+    this.capturedTarget = null;
     this.lastLaunchAt = now;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (g.target === this) {
@@ -109,6 +111,7 @@ export class DustDevil implements Hazard {
 
   private ejectBackward(g: Gary, now: number) {
     this.capturedGary = false;
+    this.capturedTarget = null;
     this.lastLaunchAt = now;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     g.lastGodTouchAt = -1e9;
@@ -121,9 +124,10 @@ export class DustDevil implements Hazard {
 
   releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
     if (!this.capturedGary) return;
-    const g = this.ctx.gary;
+    const g = this.capturedTarget ?? this.ctx.gary;
     if (reason === 'respawn') {
       this.capturedGary = false;
+      this.capturedTarget = null;
       return;
     }
     if (reason === 'gust' && g.alive && (dir?.x ?? 0) > 1.2) {
@@ -132,6 +136,7 @@ export class DustDevil implements Hazard {
       return true;
     }
     this.capturedGary = false;
+    this.capturedTarget = null;
     this.lastLaunchAt = now;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (g.alive) {
@@ -168,10 +173,11 @@ export class DustDevil implements Hazard {
     }
     this.y = this.ctx.terrain.heightAt(this.x);
 
-    const g = this.ctx.gary;
     if (this.capturedGary) {
+      const g = this.capturedTarget ?? this.ctx.gary;
       if (!g.alive || g.trap?.hazardId !== this.id) {
         this.capturedGary = false;
+        this.capturedTarget = null;
         return;
       }
       const elapsed = now - this.capturedAt;
@@ -190,41 +196,46 @@ export class DustDevil implements Hazard {
       return;
     }
 
-    if (!g.alive || this.ctx.won || g.inRespawnProtection(now)) return;
-    if (now - this.lastLaunchAt < DUST_DEVIL.launchCooldownMs) return;
+    if (this.ctx.won || now - this.lastLaunchAt < DUST_DEVIL.launchCooldownMs) return;
 
-    // Tapered funnel check matching the visual dust cone (narrow base at feet, wider aloft).
-    const hFrac = Math.max(0, Math.min(1, (this.y - g.y) / DUST_DEVIL.height));
-    const funnelR = this.radius * (0.62 + 0.76 * hFrac);
-    const inCoreX = Math.abs(g.x - this.x) <= funnelR + GARY.radius * 0.4;
-    const inCoreY = g.y >= this.y - DUST_DEVIL.height && g.y <= this.y + 12;
-    if (!inCoreX || !inCoreY) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive || g.inRespawnProtection(now)) continue;
 
-    const recentlyForwardGusted = now - g.lastForwardGustAt <= DUST_DEVIL.surfGustWindowMs;
-    const highZealUphill =
-      this.ctx.mode === 'sprint' &&
-      g.zeal >= DUST_DEVIL.surfMinZeal &&
-      (g.facing > 0 || g.body.velocity.x >= 0.8);
-    const dustSurf = recentlyForwardGusted || highZealUphill;
+      // Tapered funnel check matching the visual dust cone (narrow base at feet, wider aloft).
+      const hFrac = Math.max(0, Math.min(1, (this.y - g.y) / DUST_DEVIL.height));
+      const funnelR = this.radius * (0.62 + 0.76 * hFrac);
+      const inCoreX = Math.abs(g.x - this.x) <= funnelR + GARY.radius * 0.4;
+      const inCoreY = g.y >= this.y - DUST_DEVIL.height && g.y <= this.y + 12;
+      if (!inCoreX || !inCoreY) continue;
 
-    g.interruptPray(now);
-    g.lastGroundAt = -1e9;
-    g.lastIceAt = -1e9;
-    g.onIce = false;
-    g.surfingUntil = 0;
+      const recentlyForwardGusted = now - g.lastForwardGustAt <= DUST_DEVIL.surfGustWindowMs;
+      const highZealUphill =
+        this.ctx.mode === 'sprint' &&
+        g.zeal >= DUST_DEVIL.surfMinZeal &&
+        (g.facing > 0 || g.body.velocity.x >= 0.8);
+      const dustSurf = recentlyForwardGusted || highZealUphill;
 
-    if (dustSurf) {
-      this.launchDustSurf(g, now);
+      g.interruptPray(now);
+      g.lastGroundAt = -1e9;
+      g.lastIceAt = -1e9;
+      g.onIce = false;
+      g.surfingUntil = 0;
+
+      if (dustSurf) {
+        this.launchDustSurf(g, now);
+        return;
+      }
+
+      if (g.trap !== null) continue;
+      // Blind walk-in: sweep Gary up into a swirling vortex orbit rescue window before violent ejection!
+      this.capturedGary = true;
+      this.capturedTarget = g;
+      this.capturedAt = now;
+      g.setTrap({ kind: 'vortexOrbit', hazardId: this.id, startedAt: now, progress: 0 });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
+      this.ctx.emit({ type: 'dustFling', x: this.x, y: g.y });
       return;
     }
-
-    if (g.trap !== null) return;
-    // Blind walk-in: sweep Gary up into a swirling vortex orbit rescue window before violent ejection!
-    this.capturedGary = true;
-    this.capturedAt = now;
-    g.setTrap({ kind: 'vortexOrbit', hazardId: this.id, startedAt: now, progress: 0 });
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 220);
-    this.ctx.emit({ type: 'dustFling', x: this.x, y: g.y });
   }
 
   reset() {
@@ -233,6 +244,7 @@ export class DustDevil implements Hazard {
     this.dir = 1;
     this.frozen = false;
     this.capturedGary = false;
+    this.capturedTarget = null;
     this.capturedAt = 0;
     this.lastLaunchAt = -1e9;
   }

@@ -59,7 +59,6 @@ export class FallingTree implements Hazard {
   restBody: Matter.Body | null = null;
   private hitActorIds = new Set<number>();
   private launchedGary = false;
-  private crushedGary = false;
   private clearedCount = 0;
   private propRewarded = false;
   private rampBoosted = false;
@@ -312,40 +311,40 @@ export class FallingTree implements Hazard {
     }
 
     // 2) Gary interactions: rising seesaw butt-end launches him uphill once; heavy falling crown crushes once!
-    const g = this.ctx.gary;
-    if (!g.alive || g.inRespawnProtection(now)) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive || g.inRespawnProtection(now)) continue;
 
-    // Seesaw launch: Gary standing right behind the stump (opposite fallDir) or riding the rising base hinge!
-    if (!this.launchedGary && frac >= 0.15 && frac <= 0.82) {
-      const behind = (this.def.x - g.x) * this.fallDir;
-      if (behind >= -18 && behind <= 68 && Math.abs(g.y - (this.baseY - GARY.radius)) < 62) {
-        this.launchedGary = true;
-        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
-        g.ecoLaunchUntil = now + 1200;
-        g.lastGroundAt = -1e9;
-        g.onIce = false;
-        g.target = null;
-        if (g.state !== 'wander') g.setState('wander', now);
-        Matter.Body.setVelocity(g.body, { x: TREE.seesawVx, y: -TREE.seesawVy });
-        g.say(g.line(LINES.uphillBoost), 1100, 'thanks');
-        return;
+      // Seesaw launch: Gary standing right behind the stump (opposite fallDir) or riding the rising base hinge!
+      if (!this.launchedGary && frac >= 0.15 && frac <= 0.82) {
+        const behind = (this.def.x - g.x) * this.fallDir;
+        if (behind >= -18 && behind <= 68 && Math.abs(g.y - (this.baseY - GARY.radius)) < 62) {
+          this.launchedGary = true;
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
+          g.ecoLaunchUntil = now + 1200;
+          g.lastGroundAt = -1e9;
+          g.onIce = false;
+          g.target = null;
+          if (g.state !== 'wander') g.setState('wander', now);
+          Matter.Body.setVelocity(g.body, { x: TREE.seesawVx, y: -TREE.seesawVy });
+          g.say(g.line(LINES.uphillBoost), 1100, 'thanks');
+          continue;
+        }
       }
-    }
 
-    // Heavy crown crush: only while rapidly descending (frac 0.55..0.96), unpropped, testing full Gary capsule under outer half/foliage!
-    if (!this.crushedGary && !this.launchedGary && !this.propped && frac >= 0.55 && frac <= 0.96) {
-      const seg = g.hitSegment();
-      const midY = (seg.topY + seg.bottomY) * 0.5;
-      const pFeet = project(seg.x, seg.bottomY);
-      const pMid = project(seg.x, midY);
-      const pHead = project(seg.x, seg.topY);
-      const hit = [pFeet, pMid, pHead].some(({ along, perp }) => {
-        const crownReach = along >= this.height * 0.62 ? 28 : TREE.thickness * 0.5;
-        return along >= this.height * 0.45 && along <= this.height + 16 && perp <= crownReach + GARY.radius * 0.75;
-      });
-      if (hit) {
-        this.crushedGary = true;
-        this.ctx.killGary(g.line(CAUSES.fallingTree), 'flattened');
+      // Heavy crown crush: only while rapidly descending (frac 0.55..0.96), unpropped, testing full Gary capsule under outer half/foliage!
+      if (!this.propped && frac >= 0.55 && frac <= 0.96) {
+        const seg = g.hitSegment();
+        const midY = (seg.topY + seg.bottomY) * 0.5;
+        const pFeet = project(seg.x, seg.bottomY);
+        const pMid = project(seg.x, midY);
+        const pHead = project(seg.x, seg.topY);
+        const hit = [pFeet, pMid, pHead].some(({ along, perp }) => {
+          const crownReach = along >= this.height * 0.62 ? 28 : TREE.thickness * 0.5;
+          return along >= this.height * 0.45 && along <= this.height + 16 && perp <= crownReach + GARY.radius * 0.75;
+        });
+        if (hit) {
+          this.ctx.killGary(g.line(CAUSES.fallingTree), 'flattened', g);
+        }
       }
     }
   }
@@ -406,27 +405,33 @@ export class FallingTree implements Hazard {
           this.ctx.message(`Timber ramp! +${refund} Faith`);
         }
         this.ctx.emit({ type: 'treeFall', x: this.tipPos.x, y: this.tipPos.y, cleared: this.clearedCount });
-        if (g.target === this) {
-          g.target = null;
-          if (g.state === 'obsess' || g.state === 'notice') g.setState('wander', now);
+        for (const gr of this.ctx.garys) {
+          if (gr.target === this) {
+            gr.target = null;
+            if (gr.state === 'obsess' || gr.state === 'notice') gr.setState('wander', now);
+          }
         }
       }
       return;
     }
 
-    if (this.state === 'resting' && this.propped && !this.rampBoosted && this.fallDir > 0 && g.alive && !g.inRespawnProtection(now)) {
+    if (this.state === 'resting' && this.propped && !this.rampBoosted && this.fallDir > 0) {
       const tip = this.tipPos;
-      if (g.x >= tip.x - 36 && g.x <= tip.x + 28 && Math.abs(g.y - tip.y) < 46 && g.grounded(now)) {
-        this.rampBoosted = true;
-        g.hypedUntil = Math.max(g.hypedUntil, now + TREE.propHypedMs);
-        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 400);
-        g.lastGroundAt = -1e9;
-        g.onIce = false;
-        Matter.Body.setVelocity(g.body, {
-          x: Math.max(g.body.velocity.x, 6.2),
-          y: Math.min(g.body.velocity.y, -5.8),
-        });
-        g.say(g.line(LINES.uphillBoost), 1100, 'thanks');
+      for (const gr of this.ctx.garys) {
+        if (!gr.alive || gr.inRespawnProtection(now)) continue;
+        if (gr.x >= tip.x - 36 && gr.x <= tip.x + 28 && Math.abs(gr.y - tip.y) < 46 && gr.grounded(now)) {
+          this.rampBoosted = true;
+          gr.hypedUntil = Math.max(gr.hypedUntil, now + TREE.propHypedMs);
+          gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 400);
+          gr.lastGroundAt = -1e9;
+          gr.onIce = false;
+          Matter.Body.setVelocity(gr.body, {
+            x: Math.max(gr.body.velocity.x, 6.2),
+            y: Math.min(gr.body.velocity.y, -5.8),
+          });
+          gr.say(gr.line(LINES.uphillBoost), 1100, 'thanks');
+          break;
+        }
       }
     }
   }
@@ -444,7 +449,6 @@ export class FallingTree implements Hazard {
     this.ignoredUntil = 0;
     this.hitActorIds.clear();
     this.launchedGary = false;
-    this.crushedGary = false;
     this.clearedCount = 0;
     this.propRewarded = false;
     this.rampBoosted = false;

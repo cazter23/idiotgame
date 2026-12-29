@@ -42,6 +42,7 @@ export class ChomperPlant implements Hazard {
   vineEnd: Pt | null = null;
   private reelStartX = 0;
   private reelStartY = 0;
+  private reeledTarget: Gary | null = null;
 
   constructor(
     private ctx: Ctx,
@@ -133,7 +134,8 @@ export class ChomperPlant implements Hazard {
     const tension = this.reelProgress;
     this.vineEnd = null;
     this.reelProgress = 0;
-    const g = this.ctx.gary;
+    const g = this.reeledTarget ?? this.ctx.gary;
+    this.reeledTarget = null;
     if (g.trap?.hazardId === this.id) {
       g.clearTrap();
       if (g.alive) {
@@ -203,8 +205,9 @@ export class ChomperPlant implements Hazard {
     } else {
       this.ctx.message('The Chomper bites down on a rock instead!');
     }
-    const g = this.ctx.gary;
-    if (g.target === this) g.loseInterest(now, g.line(LINES.gone.chomper ?? LINES.goneAny), 2500, 'aww');
+    for (const g of this.ctx.garys) {
+      if (g.target === this) g.loseInterest(now, g.line(LINES.gone.chomper ?? LINES.goneAny), 2500, 'aww');
+    }
     return true;
   }
 
@@ -220,8 +223,9 @@ export class ChomperPlant implements Hazard {
     if (!wasStunned) {
       const m = this.mouthPos;
       this.ctx.emit({ type: 'chomperSnap', x: m.x, y: m.y, clogged: false });
-      const g = this.ctx.gary;
-      if (g.target === this) g.loseInterest(now, g.line(LINES.gone.chomper ?? LINES.goneAny), 2000, 'aww');
+      for (const g of this.ctx.garys) {
+        if (g.target === this) g.loseInterest(now, g.line(LINES.gone.chomper ?? LINES.goneAny), 2000, 'aww');
+      }
     }
     return !wasStunned;
   }
@@ -241,7 +245,7 @@ export class ChomperPlant implements Hazard {
   gustAt(now: number, x: number, y: number, dx: number, dy: number, strength: number) {
     if (this.removed || this.state === 'clogged') return;
     const m = this.mouthPos;
-    const g = this.ctx.gary;
+    const g = this.reeledTarget ?? this.ctx.gary;
     const targetX = this.state === 'reeling' ? g.x : m.x;
     const targetY = this.state === 'reeling' ? g.y : m.y;
     const d = Math.min(Math.hypot(x - m.x, y - m.y), Math.hypot(x - targetX, y - targetY));
@@ -316,13 +320,16 @@ export class ChomperPlant implements Hazard {
       return;
     }
 
-    const g = this.ctx.gary;
     switch (this.state) {
       case 'idle': {
         this.windupProgress = 0;
         this.reelProgress = 0;
         this.vineEnd = null;
-        if (g.alive && !this.ctx.won && !g.inRespawnProtection(now) && g.trap === null && this.inSnatchZone(g)) {
+        this.reeledTarget = null;
+        const victim = this.ctx.garys.find(
+          (g) => g.alive && !this.ctx.won && !g.inRespawnProtection(now) && g.trap === null && this.inSnatchZone(g),
+        );
+        if (victim) {
           this.state = 'windup';
           this.stateAt = now;
         }
@@ -333,15 +340,19 @@ export class ChomperPlant implements Hazard {
         const elapsed = now - this.stateAt;
         this.windupProgress = Math.min(1, elapsed / windupDur);
         if (elapsed >= windupDur) {
-          if (g.alive && !this.ctx.won && !g.inRespawnProtection(now) && g.trap === null && this.inSnatchZone(g, 18)) {
+          const victim = this.ctx.garys.find(
+            (g) => g.alive && !this.ctx.won && !g.inRespawnProtection(now) && g.trap === null && this.inSnatchZone(g, 18),
+          );
+          if (victim) {
             this.state = 'reeling';
             this.stateAt = now;
             this.reelProgress = 0;
-            this.reelStartX = g.x;
-            this.reelStartY = g.y;
-            this.vineEnd = { x: g.x, y: g.y - 6 };
-            g.setTrap({ kind: 'chomperTug', hazardId: this.id, startedAt: now, progress: 0 });
-            g.say(g.line(LINES.chomperTug), 1050, 'babble');
+            this.reeledTarget = victim;
+            this.reelStartX = victim.x;
+            this.reelStartY = victim.y;
+            this.vineEnd = { x: victim.x, y: victim.y - 6 };
+            victim.setTrap({ kind: 'chomperTug', hazardId: this.id, startedAt: now, progress: 0 });
+            victim.say(victim.line(LINES.chomperTug), 1050, 'babble');
           } else {
             this.state = 'snap';
             this.stateAt = now;
@@ -352,9 +363,11 @@ export class ChomperPlant implements Hazard {
         break;
       }
       case 'reeling': {
+        const g = this.reeledTarget ?? this.ctx.gary;
         if (!g.alive || g.trap?.hazardId !== this.id) {
           this.vineEnd = null;
           this.reelProgress = 0;
+          this.reeledTarget = null;
           this.state = 'idle';
           this.stateAt = now;
           break;
@@ -373,13 +386,14 @@ export class ChomperPlant implements Hazard {
         this.vineEnd = { x: tx, y: ty - 6 };
         if (this.reelProgress >= 1) {
           this.vineEnd = null;
+          this.reeledTarget = null;
           g.clearTrap();
           this.state = 'snap';
           this.stateAt = now;
           this.windupProgress = 1;
           this.ctx.emit({ type: 'chomperSnap', x: m.x, y: m.y, clogged: false });
           if (g.alive && !g.inRespawnProtection(now)) {
-            this.ctx.killGary(g.line(CAUSES.chomped), 'chomped');
+            this.ctx.killGary(g.line(CAUSES.chomped), 'chomped', g);
           }
         }
         break;
@@ -412,6 +426,7 @@ export class ChomperPlant implements Hazard {
     this.windupProgress = 0;
     this.reelProgress = 0;
     this.vineEnd = null;
+    this.reeledTarget = null;
   }
 }
 

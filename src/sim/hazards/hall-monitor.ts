@@ -178,12 +178,13 @@ export class WingedHallMonitor implements Hazard {
     this.whistleProgress = 0;
     this.vx = 0;
     this.ctx.emit({ type: 'monitorDaze', x: this.x, y: this.y });
-    const g = this.ctx.gary;
-    if (g.alive && g.target === this) {
-      g.target = null;
-      this.ignoredUntil = now + HALL_MONITOR.dazeMs;
-      g.setState('wander', now);
-      g.say(g.line(LINES.gone.hallMonitor!), 1400, 'aww');
+    for (const g of this.ctx.garys) {
+      if (g.alive && g.target === this) {
+        g.target = null;
+        this.ignoredUntil = now + HALL_MONITOR.dazeMs;
+        g.setState('wander', now);
+        g.say(g.line(LINES.gone.hallMonitor!), 1400, 'aww');
+      }
     }
   }
 
@@ -209,13 +210,13 @@ export class WingedHallMonitor implements Hazard {
     // Chrono Bubble freezes the Hall Monitor solid so Gary can Halo Hop off its frozen head!
     this.frozen = Boolean(this.ctx.powers.isPointInChrono(this.x, this.y));
     if (this.frozen) {
-      this.checkHaloHop(g, now, true);
+      for (const gr of this.ctx.garys) this.checkHaloHop(gr, now, true);
       Matter.Body.setPosition(this.body, { x: this.x, y: this.y });
       return;
     }
 
     // Check head-bounce / Halo Hop with recent Nimbus launch!
-    this.checkHaloHop(g, now, false);
+    for (const gr of this.ctx.garys) this.checkHaloHop(gr, now, false);
 
     // Apply residual gust drift cleanly within extended bounds.
     if (Math.abs(this.vx) > 0.05) {
@@ -314,22 +315,24 @@ export class WingedHallMonitor implements Hazard {
         const groundY = this.ctx.terrain.heightAt(this.x);
         const swoopY = Math.min(groundY - 24, this.baseY + 26);
         this.y += (swoopY - this.y) * 0.25;
-        if (
-          g.alive &&
-          !this.ctx.won &&
-          !g.inRespawnProtection(now) &&
-          Math.hypot(g.x - this.x, g.y - this.y) <= this.radius + GARY.radius + 36
-        ) {
-          // Forceful eviction punt aimed straight into the nearest void within 320px (or downhill -1 if none).
-          const { vx: puntVx, vy: puntVy } = this.computePuntVelocity(g);
-          Matter.Body.setVelocity(g.body, { x: puntVx, y: puntVy });
-          g.lastGroundAt = -1e9;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
-          g.daze(now, true);
-          this.puntCooldownUntil = now + 850;
-          this.state = 'recover';
-          this.stateElapsedMs = 0;
-          this.ctx.emit({ type: 'monitorPunt', x: this.x, y: this.y });
+        for (const gr of this.ctx.garys) {
+          if (
+            gr.alive &&
+            !this.ctx.won &&
+            !gr.inRespawnProtection(now) &&
+            Math.hypot(gr.x - this.x, gr.y - this.y) <= this.radius + GARY.radius + 36
+          ) {
+            // Forceful eviction punt aimed straight into the nearest void within 320px (or downhill -1 if none).
+            const { vx: puntVx, vy: puntVy } = this.computePuntVelocity(gr);
+            Matter.Body.setVelocity(gr.body, { x: puntVx, y: puntVy });
+            gr.lastGroundAt = -1e9;
+            gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 450);
+            gr.daze(now, true);
+            this.puntCooldownUntil = now + 850;
+            this.state = 'recover';
+            this.stateElapsedMs = 0;
+            this.ctx.emit({ type: 'monitorPunt', x: this.x, y: this.y });
+          }
         }
       }
       if (this.state === 'punt' && this.stateElapsedMs >= 460) {

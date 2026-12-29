@@ -100,21 +100,24 @@ export class StarlightDome implements Hazard {
   update(now: number): void {
     if (this.removed) return;
     this.spinPhase += TICK_MS * 0.0012;
-    const g = this.ctx.gary;
-    const inside = g.alive && this.containsPoint(g.x, g.y);
-    if (inside) {
-      g.inZeroG = true;
-      g.act = 'zeroGFloat';
-      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
-      if (!this.garyInside && now - this.lastEnterCueAt >= 1800) {
-        this.lastEnterCueAt = now;
-        this.ctx.emit({ type: 'zeroGEnter', x: g.x, y: g.y });
-        if (!g.target && now >= g.speech.until) {
-          g.say(g.line(LINES.lure.starlightDome!), 1300, 'babble');
+    let anyInside = false;
+    for (const g of this.ctx.garys) {
+      const inside = g.alive && this.containsPoint(g.x, g.y);
+      if (inside) {
+        anyInside = true;
+        g.inZeroG = true;
+        g.act = 'zeroGFloat';
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
+        if (!this.garyInside && now - this.lastEnterCueAt >= 1800) {
+          this.lastEnterCueAt = now;
+          this.ctx.emit({ type: 'zeroGEnter', x: g.x, y: g.y });
+          if (!g.target && now >= g.speech.until) {
+            g.say(g.line(LINES.lure.starlightDome!), 1300, 'babble');
+          }
         }
       }
     }
-    this.garyInside = inside;
+    this.garyInside = anyInside;
   }
 
   reset(): void {

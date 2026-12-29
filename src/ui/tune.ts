@@ -76,6 +76,8 @@ export const SECTION_TITLES: Record<string, string> = {
   REVIEW: 'Performance review',
   COOP: 'Committee of Gods (Co-Op)',
   AUDITOR_SHIFT: "The Auditor's Shift (1v1 PvP)",
+  FRIEND_MODE: 'Keep Your Friend Alive (1v1 PvP)',
+  DOUBLE_BOOKING: 'Double Booking (2P Race)',
 };
 
 /** Parse stored tuning defensively: storage may hold null, primitives, arrays or malformed JSON. */

@@ -271,20 +271,21 @@ export class SizzleRun {
 
   /** True while camera should pull back to frame stacked altitudes or the Caldera Spa basin. */
   get crossing(): boolean {
-    const gx = this.sim.gary.x;
-    return (gx > 820 && gx < 3360) || (gx > 3560 && gx < 7520) || (gx > 8020 && gx < 10540);
+    return this.sim.garys.some(
+      (gr) => (gr.x > 820 && gr.x < 3360) || (gr.x > 3560 && gr.x < 7520) || (gr.x > 8020 && gr.x < 10540),
+    );
   }
 
   /** True during the Crater Rim Grand Cork finale. */
   get climax(): boolean {
-    const gx = this.sim.gary.x;
-    return gx > 10700 && gx < 11680;
+    return this.sim.garys.some((gr) => gr.x > 10700 && gr.x < 11680);
   }
 
   /** Compact contextual badge shown in the top-right route pill (kept <= 22 chars so HUD never collides). */
   get guidance(): string {
-    const g = this.sim.gary;
-    if (!g.alive || this.sim.won) return '';
+    const alive = this.sim.garys.filter((gr) => gr.alive);
+    if (alive.length === 0 || this.sim.won) return '';
+    const g = alive.reduce((best, cur) => (cur.x > best.x ? cur : best), alive[0]);
 
     if (g.x > 10780 && g.x < 11380 && this.craterCork.state !== 'launched') {
       return this.craterCork.boardedAt > 0 ? '↑ Pop Crater Cork!' : 'Board Crater Cork';
@@ -372,8 +373,9 @@ export class SizzleRun {
     if (!wasDry) {
       this.sim.powers.refund(8);
       this.sim.message(label ?? 'Counterweight slammed! Stone Spa Bridge rising!');
-      if (this.sim.gary.alive && Math.abs(this.sim.gary.x - sizzle.counterweight.craneX) < 420) {
-        this.sim.gary.say('ooh fancy bridge!!', 1300, 'thanks');
+      const near = this.sim.garys.find((gr) => gr.alive && Math.abs(gr.x - sizzle.counterweight.craneX) < 420);
+      if (near) {
+        near.say('ooh fancy bridge!!', 1300, 'thanks');
       }
     }
   }
@@ -417,17 +419,22 @@ export class SizzleRun {
     this.emitDebris(cork.x, cork.y, 10, 'basalt', 6.8, -7.8, 8, 16, 1000);
     this.sim.emit({ type: 'geyserErupt', x: cork.x, y: cork.y });
 
-    const g = this.sim.gary;
-    if (g.alive && Math.abs(g.x - cork.x) <= 145 && Math.abs(g.y - cork.y) <= 135) {
-      g.interruptPray(now);
-      Body.setVelocity(g.body, {
-        x: Math.max(g.body.velocity.x, S.corkLaunchVx),
-        y: -S.corkLaunchVy,
-      });
-      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 1600);
-      g.lastGroundAt = -1e9;
-      g.lastGodTouchAt = now;
-      g.say('WOOHOO SPA FLIGHT!!', 1500, 'thanks');
+    let launchedAny = false;
+    for (const g of this.sim.garys) {
+      if (g.alive && Math.abs(g.x - cork.x) <= 145 && Math.abs(g.y - cork.y) <= 135) {
+        g.interruptPray(now);
+        Body.setVelocity(g.body, {
+          x: Math.max(g.body.velocity.x, S.corkLaunchVx),
+          y: -S.corkLaunchVy,
+        });
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 1600);
+        g.lastGroundAt = -1e9;
+        g.lastGodTouchAt = now;
+        g.say('WOOHOO SPA FLIGHT!!', 1500, 'thanks');
+        launchedAny = true;
+      }
+    }
+    if (launchedAny) {
       this.sim.powers.refund(10);
       this.sim.message('Crater Cork blown! Next stop: the sun!');
     }
@@ -508,11 +515,12 @@ export class SizzleRun {
             raft.popOffset = -20;
             raft.sinkFrac = 0;
             this.emitDebris(raft.x, raft.y, 8, 'lava', 4.5, -5.0, 6, 13, 700);
-            const g = this.sim.gary;
-            if (g.alive && Math.abs(g.x - raft.x) <= raft.width * 0.72 && Math.abs(g.feetY - raft.y) <= 42) {
-              Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, 5.4), y: -S.raftPopVy });
-              g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
-              g.lastGroundAt = -1e9;
+            for (const g of this.sim.garys) {
+              if (g.alive && Math.abs(g.x - raft.x) <= raft.width * 0.72 && Math.abs(g.feetY - raft.y) <= 42) {
+                Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, 5.4), y: -S.raftPopVy });
+                g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
+                g.lastGroundAt = -1e9;
+              }
             }
           }
         }
@@ -534,7 +542,7 @@ export class SizzleRun {
       if (
         ev.kind === 'gary' &&
         (cork.state === 'seated' || cork.state === 'trembling') &&
-        Math.abs(this.sim.gary.x - cork.x) <= 135 &&
+        this.sim.garys.some((gr) => gr.alive && Math.abs(gr.x - cork.x) <= 135) &&
         cork.boardedAt > 0
       ) {
         this.popCraterCork(true);
@@ -562,16 +570,19 @@ export class SizzleRun {
     this.advanceCheckpoints();
   }
 
+  private readonly lastCheckpointIdxBySlot: Record<1 | 2, number> = { 1: -1, 2: -1 };
+
   private advanceCheckpoints() {
-    const g = this.sim.gary;
-    if (!g.alive || this.sim.modifiers.ironGary) return;
-    for (let i = this.lastCheckpointIdx + 1; i < sizzle.checkpoints.length; i++) {
-      const cx = sizzle.checkpoints[i];
-      if (g.x >= cx) {
-        this.lastCheckpointIdx = i;
-        if (cx > this.sim.checkpoint.x) {
-          this.sim.checkpoint = { x: cx, y: this.sim.heightAt(cx) - GARY.radius - 4 };
-          this.sim.message('Trail checkpoint reached · Saved', 1800);
+    if (this.sim.modifiers.ironGary) return;
+    for (const g of this.sim.garys) {
+      if (!g.alive) continue;
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      for (let i = this.lastCheckpointIdxBySlot[slot] + 1; i < sizzle.checkpoints.length; i++) {
+        const cx = sizzle.checkpoints[i];
+        if (g.x >= cx) {
+          this.lastCheckpointIdxBySlot[slot] = i;
+          if (slot === 1) this.lastCheckpointIdx = i;
+          this.sim.advanceTrailCheckpoint(g, cx, this.sim.heightAt(cx) - GARY.radius - 4);
         }
       }
     }
@@ -593,40 +604,45 @@ export class SizzleRun {
     }
   }
 
-  private tickCanopy(now: number, dt: number, g: Sim['gary']) {
+  private tickCanopy(now: number, dt: number, _g: Sim['gary']) {
     if (this.springRecoil > 0) {
       this.springRecoil = Math.max(0, this.springRecoil - dt * 3.2);
     }
 
     // Welcome Gate bunting pop!
-    if (this.welcomeGateCrossedAt < 0 && g.alive && g.x >= sizzle.welcomeGateX) {
-      this.welcomeGateCrossedAt = now;
-      this.emitDebris(sizzle.welcomeGateX, this.sim.terrain.heightAt(sizzle.welcomeGateX) - 70, 10, 'bamboo', 4.4, -4.2, 6, 13, 850);
-      if (now >= g.speech.until) g.say('ooh warm jacuzzi!!', 1300, 'babble');
+    for (const g of this.sim.garys) {
+      if (this.welcomeGateCrossedAt < 0 && g.alive && g.x >= sizzle.welcomeGateX) {
+        this.welcomeGateCrossedAt = now;
+        this.emitDebris(sizzle.welcomeGateX, this.sim.terrain.heightAt(sizzle.welcomeGateX) - 70, 10, 'bamboo', 4.4, -4.2, 6, 13, 850);
+        if (now >= g.speech.until) g.say('ooh warm jacuzzi!!', 1300, 'babble');
+        break;
+      }
     }
 
     // Bamboo Spring-Bough at tip of High Canopy Deck #2 -> vaults Gary over LavaPit #2 onto Deck #3!
     const sb = sizzle.springBough;
-    if (
-      g.alive &&
-      !this.sim.won &&
-      now - this.lastSpringAt >= 480 &&
-      Math.abs(g.x - sb.x) <= sb.width * 0.55 &&
-      g.feetY >= sb.y - 16 &&
-      g.feetY <= sb.y + 22 &&
-      g.body.velocity.y >= -1.4
-    ) {
-      this.lastSpringAt = now;
-      this.springRecoil = 1;
-      g.interruptPray(now);
-      Body.setVelocity(g.body, {
-        x: Math.max(g.body.velocity.x, S.springBoughVx),
-        y: -S.springBoughVy,
-      });
-      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 560);
-      g.lastGroundAt = -1e9;
-      this.sim.emit({ type: 'mushroomBounce', x: sb.x, y: sb.y });
-      this.emitDebris(sb.x, sb.y, 7, 'bamboo', 4.0, -4.0, 6, 12, 700);
+    for (const g of this.sim.garys) {
+      if (
+        g.alive &&
+        !this.sim.won &&
+        now - this.lastSpringAt >= 480 &&
+        Math.abs(g.x - sb.x) <= sb.width * 0.55 &&
+        g.feetY >= sb.y - 16 &&
+        g.feetY <= sb.y + 22 &&
+        g.body.velocity.y >= -1.4
+      ) {
+        this.lastSpringAt = now;
+        this.springRecoil = 1;
+        g.interruptPray(now);
+        Body.setVelocity(g.body, {
+          x: Math.max(g.body.velocity.x, S.springBoughVx),
+          y: -S.springBoughVy,
+        });
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 560);
+        g.lastGroundAt = -1e9;
+        this.sim.emit({ type: 'mushroomBounce', x: sb.x, y: sb.y });
+        this.emitDebris(sb.x, sb.y, 7, 'bamboo', 4.0, -4.0, 6, 12, 700);
+      }
     }
 
     // Hanging Canopy Coconuts, Tiki Gong & Obsidian Lantern
@@ -692,26 +708,29 @@ export class SizzleRun {
     }
   }
 
-  private tickRafts(now: number, dt: number, g: Sim['gary']) {
+  private tickRafts(now: number, dt: number, _g: Sim['gary']) {
     for (const raft of this.rafts) {
       raft.previousY = raft.y;
       const pit = this.pits[raft.def.pitIndex];
       const baseSurface = pit ? pit.currentSurfaceY : raft.def.surfaceY;
       raft.frozen = Boolean(this.sim.powers.isPointInChrono(raft.x, raft.y));
 
-      const onRaft =
-        g.alive &&
-        !this.sim.won &&
-        Math.abs(g.x - raft.x) <= raft.width * 0.5 + GARY.radius * 0.45 &&
-        g.feetY >= raft.y - 16 &&
-        g.feetY <= raft.y + 24 &&
-        g.body.velocity.y >= -2.5;
+      const rider = this.sim.garys.find(
+        (gr) =>
+          gr.alive &&
+          !this.sim.won &&
+          Math.abs(gr.x - raft.x) <= raft.width * 0.5 + GARY.radius * 0.45 &&
+          gr.feetY >= raft.y - 16 &&
+          gr.feetY <= raft.y + 24 &&
+          gr.body.velocity.y >= -2.5,
+      );
+      const onRaft = Boolean(rider);
       raft.garyOn = onRaft;
 
       if (!raft.frozen) {
-        if (onRaft) {
+        if (onRaft && rider) {
           raft.sinkFrac = Math.min(1, raft.sinkFrac + (dt * 1000) / Math.max(900, S.raftSinkMs));
-          const offsetX = clamp((g.x - raft.x) / (raft.width * 0.5), -1, 1);
+          const offsetX = clamp((rider.x - raft.x) / (raft.width * 0.5), -1, 1);
           raft.tilt += (offsetX * 0.14 - raft.tilt) * 0.18;
           if (now - raft.privateLastHissAt > 240) {
             raft.privateLastHissAt = now;
@@ -806,13 +825,17 @@ export class SizzleRun {
       const dry = cw.bridgeRaise > 0.72;
       pit.bridgedAtRim = dry;
       pit.bridgedSpan = dry ? { x1: def.bridgeX1, x2: def.bridgeX2 } : null;
-      if (dry && this.sim.gary.target === pit && this.sim.gary.x <= def.bridgeX2 - 24) {
-        this.sim.gary.loseInterest(now, 'ooh dry bridge!!', 1200, 'thanks');
+      if (dry) {
+        for (const gr of this.sim.garys) {
+          if (gr.target === pit && gr.x <= def.bridgeX2 - 24) {
+            gr.loseInterest(now, 'ooh dry bridge!!', 1200, 'thanks');
+          }
+        }
       }
     }
   }
 
-  private tickPressureLinks(now: number, dt: number, g: Sim['gary']) {
+  private tickPressureLinks(now: number, dt: number, _g: Sim['gary']) {
     const boulders = this.sim.hazardsOf(RollingBoulder);
 
     for (const link of this.pressureLinks) {
@@ -845,8 +868,10 @@ export class SizzleRun {
         const bx = rock.body.position.x;
         const by = rock.body.position.y;
         if (Math.abs(bx - link.def.sourceBlowholeX) <= S.corkDropRadius * 0.85 && by >= link.sourceGroundY - 104) {
-          if (g.alive && Math.abs(g.x - link.def.sourceBlowholeX) <= 115) {
-            g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 420);
+          for (const gr of this.sim.garys) {
+            if (gr.alive && Math.abs(gr.x - link.def.sourceBlowholeX) <= 115) {
+              gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 420);
+            }
           }
           rock.destroy();
           this.plugWithBoulder(link);
@@ -878,34 +903,36 @@ export class SizzleRun {
         this.emitDebris(ventX, ventY - 18, 2, 'steam', 2.4, -7.2, 8, 16, 820);
       }
 
-      if (
-        g.alive &&
-        !this.sim.won &&
-        !g.inRespawnProtection(now) &&
-        Math.abs(g.x - ventX) <= halfW + GARY.radius * 0.5 &&
-        g.y <= ventY + 12 &&
-        g.y >= ventY - curH
-      ) {
-        const superActive = link.pressure >= 0.45;
-        const airborne = !g.grounded(now) || now - g.lastGodTouchAt < 750;
-        if (superActive || airborne) {
-          link.liftingGary = true;
-          const v = g.body.velocity;
-          const lift = superActive ? S.superPlumeLift : S.superPlumeLift * 0.45;
-          const maxVy = superActive ? S.superPlumeMaxVy : S.superPlumeMaxVy * 0.58;
-          const nextVy = Math.max(-maxVy, v.y - lift);
-          const nextVx = superActive
-            ? Math.min(GARY.maxGroundSpeed, Math.max(v.x, S.superPlumeForwardVx))
-            : Math.max(v.x, 3.6);
-          Body.setVelocity(g.body, { x: nextVx, y: nextVy });
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 320);
-          g.lastGroundAt = -1e9;
+      for (const gr of this.sim.garys) {
+        if (
+          gr.alive &&
+          !this.sim.won &&
+          !gr.inRespawnProtection(now) &&
+          Math.abs(gr.x - ventX) <= halfW + GARY.radius * 0.5 &&
+          gr.y <= ventY + 12 &&
+          gr.y >= ventY - curH
+        ) {
+          const superActive = link.pressure >= 0.45;
+          const airborne = !gr.grounded(now) || now - gr.lastGodTouchAt < 750;
+          if (superActive || airborne) {
+            link.liftingGary = true;
+            const v = gr.body.velocity;
+            const lift = superActive ? S.superPlumeLift : S.superPlumeLift * 0.45;
+            const maxVy = superActive ? S.superPlumeMaxVy : S.superPlumeMaxVy * 0.58;
+            const nextVy = Math.max(-maxVy, v.y - lift);
+            const nextVx = superActive
+              ? Math.min(GARY.maxGroundSpeed, Math.max(v.x, S.superPlumeForwardVx))
+              : Math.max(v.x, 3.6);
+            Body.setVelocity(gr.body, { x: nextVx, y: nextVy });
+            gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 320);
+            gr.lastGroundAt = -1e9;
+          }
         }
       }
     }
   }
 
-  private tickCraterCork(now: number, dt: number, g: Sim['gary']) {
+  private tickCraterCork(now: number, dt: number, _g: Sim['gary']) {
     const cork = this.craterCork;
     const def = sizzle.craterCork;
     cork.previousX = cork.x;
@@ -927,26 +954,30 @@ export class SizzleRun {
     }
 
     // Tremble on approach!
-    if (cork.state === 'seated' && g.alive && g.x >= def.triggerX) {
+    const approver = this.sim.garys.find((gr) => gr.alive && gr.x >= def.triggerX);
+    if (cork.state === 'seated' && approver) {
       cork.state = 'trembling';
       if (!cork.warned) {
         cork.warned = true;
-        g.say('comfy warm rock!!', 1350, 'babble');
+        approver.say('comfy warm rock!!', 1350, 'babble');
       }
     }
 
-    const onCork =
-      g.alive &&
-      !this.sim.won &&
-      Math.abs(g.x - cork.x) <= def.width * 0.56 &&
-      g.feetY >= cork.y - 18 &&
-      g.feetY <= cork.y + 30;
+    const riders = this.sim.garys.filter(
+      (gr) =>
+        gr.alive &&
+        !this.sim.won &&
+        Math.abs(gr.x - cork.x) <= def.width * 0.56 &&
+        gr.feetY >= cork.y - 18 &&
+        gr.feetY <= cork.y + 30,
+    );
+    const onCork = riders.length > 0;
 
     // Capping Blowhole #4 right beside the throat with Raise Earth over-pressurizes the Crater Cork and pops it!
     const bh4Capped = this.sim.powers.pillars.some(
       (p) => p.phase !== 'windup' && p.h > 14 && Math.abs(p.x - def.blowholeX) <= 68,
     );
-    if (bh4Capped && (onCork || (g.alive && Math.abs(g.x - cork.x) <= 125))) {
+    if (bh4Capped && (onCork || this.sim.garys.some((gr) => gr.alive && Math.abs(gr.x - cork.x) <= 125))) {
       this.popCraterCork(true);
       return;
     }
@@ -963,9 +994,11 @@ export class SizzleRun {
         this.emitDebris(cork.x, cork.y - 10, 6, 'steam', 3.4, -4.4, 7, 14, 750);
       }
       // Hold Gary admiring the warm trembling cork during buildup so he doesn't stroll off the far lip before pop!
-      if (cork.state === 'trembling' && now - g.lastGodTouchAt > 260) {
-        const pull = clamp((cork.x - g.x) * 0.035, -1.6, 1.6);
-        Body.setVelocity(g.body, { x: g.body.velocity.x * 0.68 + pull, y: g.body.velocity.y });
+      for (const r of riders) {
+        if (cork.state === 'trembling' && now - r.lastGodTouchAt > 260) {
+          const pull = clamp((cork.x - r.x) * 0.035, -1.6, 1.6);
+          Body.setVelocity(r.body, { x: r.body.velocity.x * 0.68 + pull, y: r.body.velocity.y });
+        }
       }
       cork.pressure = clamp((now - cork.boardedAt) / Math.max(1200, S.corkTiltFailMs), 0, 1);
       // Unpopped past corkTiltFailMs -> tips aside into the Crater Throat lava fairly!
@@ -973,7 +1006,7 @@ export class SizzleRun {
         cork.state = 'tipped';
         Body.setPosition(cork.body, { x: cork.x, y: OFF_Y });
         this.emitDebris(cork.x, cork.y, 10, 'lava', 4.6, -5.2, 7, 14, 800);
-        Body.setVelocity(g.body, { x: 0.6, y: 2.5 });
+        for (const r of riders) Body.setVelocity(r.body, { x: 0.6, y: 2.5 });
       }
     } else if (cork.state === 'trembling') {
       cork.pressure = Math.max(0.15, cork.pressure - dt * 0.6);
@@ -997,6 +1030,8 @@ export class SizzleRun {
     for (let i = 0; i < sizzle.checkpoints.length; i++) {
       if (startX >= sizzle.checkpoints[i] - 20) this.lastCheckpointIdx = i;
     }
+    this.lastCheckpointIdxBySlot[1] = this.lastCheckpointIdx;
+    this.lastCheckpointIdxBySlot[2] = this.lastCheckpointIdx;
 
     for (const drop of this.drops) {
       drop.state = startX > drop.def.x + 120 ? 'smashed' : 'hanging';

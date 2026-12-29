@@ -404,6 +404,25 @@ function makeClassicHat(): THREE.Group {
   return makeBeanieShell(0xe0473c, 0xc63a30, 0xfff1dc, 0xffffff);
 }
 
+/** High-contrast team beanie (Gold P1 / Sky-Blue P2) with subtle rim halo for Double Booking. */
+export function makeTeamBeanie(colorHex: number): THREE.Group {
+  const base = new THREE.Color(colorHex);
+  const cuffHex = base.clone().multiplyScalar(0.76).getHex();
+  const emissiveHex = base.clone().multiplyScalar(0.28).getHex();
+  const hat = makeBeanieShell(colorHex, cuffHex, 0xfff8e6, 0xffffff, emissiveHex);
+  const crown = hat.children[0];
+  if (crown) {
+    const rim = thin(new THREE.Mesh(
+      geo('team-beanie-halo', () => new THREE.TorusGeometry(0.278, 0.015, 6, 22)),
+      basicGlow(colorHex, 0.85),
+    ));
+    rim.rotation.x = Math.PI / 2;
+    rim.position.y = 0.032;
+    crown.add(rim);
+  }
+  return hat;
+}
+
 // Note on hat-local coordinates (hat is attached at head y = 0.23):
 // Gary's skull is r=0.25 centered at head y=0.20 (so hat y = -0.03), eyes sit at hat y = -0.015..0.0,
 // eyebrows sit at hat y = +0.075..+0.092, and top of skull reaches hat y = +0.22.

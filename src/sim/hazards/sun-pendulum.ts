@@ -47,6 +47,7 @@ export class SunPendulum implements Hazard {
 
   /** True while Gary is clinging joyfully to the rim of the swinging sun-disc! */
   clingingGary = false;
+  private clingingTarget: Gary | null = null;
   /** Timestamp until which an unfrozen pendulum is harmlessly stalled by a strong Gust or Sky Boulder. */
   stalledUntil = -1e9;
   private clingStartedAt = 0;
@@ -126,9 +127,10 @@ export class SunPendulum implements Hazard {
 
   releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
     if (!this.clingingGary) return;
+    const g = this.clingingTarget ?? this.ctx.gary;
     this.clingingGary = false;
+    this.clingingTarget = null;
     this.clingCooldownUntil = now + 900;
-    const g = this.ctx.gary;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (!g.alive || reason === 'respawn') return true;
     g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
@@ -226,10 +228,11 @@ export class SunPendulum implements Hazard {
         y: -7.8,
       });
       this.ctx.emit({ type: 'pendulumHit', x: this.bobX, y: this.bobY });
-      this.ctx.killGary(g.line(CAUSES.sunPendulum), 'gonged');
+      this.ctx.killGary(g.line(CAUSES.sunPendulum), 'gonged', g);
     } else if (g.trap === null && now >= this.clingCooldownUntil) {
       // Slow apex or eager grab: Gary grabs right onto the rim like a giant playground swing!
       this.clingingGary = true;
+      this.clingingTarget = g;
       this.clingStartedAt = now;
       g.setTrap({ kind: 'pendulumCling', hazardId: this.id, startedAt: now, progress: 0 });
       g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
@@ -314,10 +317,11 @@ export class SunPendulum implements Hazard {
     this.bobY = this.def.pivotY + Math.cos(this.angle) * this.armLength;
     Matter.Body.setPosition(this.bobBody, { x: this.bobX, y: this.bobY });
 
-    const g = this.ctx.gary;
     if (this.clingingGary) {
+      const g = this.clingingTarget ?? this.ctx.gary;
       if (!g.alive || g.trap?.hazardId !== this.id) {
         this.clingingGary = false;
+        this.clingingTarget = null;
       } else {
         const elapsed = now - this.clingStartedAt;
         const progress = Math.min(1, elapsed / Math.max(600, SUN_PENDULUM.clingMs));
@@ -332,6 +336,7 @@ export class SunPendulum implements Hazard {
         g.lastGroundAt = -1e9;
         if (progress >= 1) {
           this.clingingGary = false;
+          this.clingingTarget = null;
           this.clingCooldownUntil = now + 1100;
           g.clearTrap();
           g.lastGodTouchAt = -1e9;
@@ -345,12 +350,15 @@ export class SunPendulum implements Hazard {
       }
       return;
     }
-    if (g.alive && !g.inRespawnProtection(now)) {
-      const dist = g.distToCapsule(this.bobX, this.bobY);
-      // Include visible sun-ray spike tips (+10 px) while swinging so spikes never visibly clip Gary without registering.
-      const spikePad = Math.abs(this.omega) >= SUN_PENDULUM.lethalOmega ? 10 : 2;
-      if (dist <= this.bobRadius + GARY.radius + spikePad) {
-        this.strikeGary(g, now);
+    const spikePad = Math.abs(this.omega) >= SUN_PENDULUM.lethalOmega ? 10 : 2;
+    for (const g of this.ctx.garys) {
+      if (g.alive && !g.inRespawnProtection(now)) {
+        const dist = g.distToCapsule(this.bobX, this.bobY);
+        // Include visible sun-ray spike tips (+10 px) while swinging so spikes never visibly clip Gary without registering.
+        if (dist <= this.bobRadius + GARY.radius + spikePad) {
+          this.strikeGary(g, now);
+          if (this.clingingGary) break;
+        }
       }
     }
   }
@@ -360,6 +368,7 @@ export class SunPendulum implements Hazard {
     this.frozen = false;
     this.stalledUntil = -1e9;
     this.clingingGary = false;
+    this.clingingTarget = null;
     this.clingStartedAt = 0;
     this.clingCooldownUntil = 0;
     this.lastGrabHopAt = -1e9;

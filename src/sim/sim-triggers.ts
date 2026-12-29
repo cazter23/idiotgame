@@ -21,6 +21,7 @@ import type { Terrain } from './terrain';
 export interface TriggerHost {
   readonly level: LevelDef;
   readonly gary: Gary;
+  readonly garys?: readonly Gary[];
   readonly terrain: Terrain;
   readonly modifiers: Readonly<Modifiers>;
   readonly reachedCheckpoints: Set<number>;
@@ -37,13 +38,15 @@ export interface TriggerHost {
 export function stepCustomCheckpoints(host: TriggerHost): void {
   const cps = host.level.checkpoints;
   if (!cps || cps.length === 0) return;
-  const g = host.gary;
+  const garys = host.garys ?? [host.gary];
   for (let i = 0; i < cps.length; i++) {
     if (host.reachedCheckpoints.has(i)) continue;
     const cp = cps[i];
-    if (g.x < cp.x) continue;
     const cpY = cp.y ?? host.terrain.heightAt(cp.x);
-    if (cp.y !== undefined && Math.abs(g.feetY - cpY) > 72) continue;
+    const hit = garys.some(
+      (g) => g.alive && g.x >= cp.x && (cp.y === undefined || Math.abs(g.feetY - cpY) <= 72),
+    );
+    if (!hit) continue;
     host.reachedCheckpoints.add(i);
     const save = !host.modifiers.ironGary && cp.x > host.checkpoint.x;
     if (save) {
@@ -56,11 +59,16 @@ export function stepCustomCheckpoints(host: TriggerHost): void {
 export function stepQuipTriggers(host: TriggerHost, now: number): void {
   const quips = host.level.quipTriggers;
   if (!quips || quips.length === 0) return;
-  const g = host.gary;
+  const garys = host.garys ?? [host.gary];
   for (let i = 0; i < quips.length; i++) {
     const qt = quips[i];
-    if (Math.abs(g.x - qt.x) > 32) continue;
-    if (qt.y !== undefined && Math.abs(g.feetY - qt.y) > 84) continue;
+    const g = garys.find(
+      (gr) =>
+        gr.alive &&
+        Math.abs(gr.x - qt.x) <= 32 &&
+        (qt.y === undefined || Math.abs(gr.feetY - qt.y) <= 84),
+    );
+    if (!g) continue;
     const last = host.firedQuipAt.get(i);
     if (qt.once !== false) {
       if (last !== undefined) continue;
@@ -124,13 +132,15 @@ function getTriggerPadTargets(pad: {
 
 export function stepTriggerPads(host: TriggerHost, now: number): void {
   const pads = host.level.triggerPads;
-  const g = host.gary;
-  if (pads && pads.length > 0 && g.alive && !host.won) {
+  const garys = host.garys ?? [host.gary];
+  if (pads && pads.length > 0 && !host.won) {
     for (let i = 0; i < pads.length; i++) {
       const pad = pads[i];
       const hw = (pad.width ?? 64) / 2;
       const padY = pad.y ?? host.terrain.heightAt(pad.x);
-      const on = Math.abs(g.x - pad.x) <= hw + GARY.radius * 0.5 && Math.abs(g.feetY - padY) <= 28;
+      const on = garys.some(
+        (g) => g.alive && Math.abs(g.x - pad.x) <= hw + GARY.radius * 0.5 && Math.abs(g.feetY - padY) <= 28,
+      );
       const wasOn = host.triggerPadPressed[i] ?? false;
       host.triggerPadPressed[i] = on;
       if (!on || wasOn) continue;

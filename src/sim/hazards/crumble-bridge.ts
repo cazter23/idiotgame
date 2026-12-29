@@ -148,7 +148,7 @@ export class CrumbleBridge implements Hazard {
     const rebuildMs = Math.max(1500, this.def.rebuildMs ?? BRIDGE.rebuildMs);
 
     if (this.state === 'intact') {
-      if (this.garyOnDeck(this.ctx.gary)) {
+      if (this.ctx.garys.some((g) => this.garyOnDeck(g))) {
         this.startShaking(now);
       }
     } else if (this.state === 'shaking') {

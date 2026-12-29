@@ -80,9 +80,18 @@ export class Bear implements Hazard {
   scare(now: number, fromX: number) {
     if (this.scared(now)) return;
     this.scaredUntil = now + BEAR.scaredMs;
-    // It runs away from Gary if he's around, whatever spooked it: never back down the hill through him.
-    const g = this.ctx.gary;
-    const away = g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius * 1.5 ? this.x - g.x : this.x - fromX;
+    // It runs away from the nearest alive Gary if one is around, whatever spooked it: never back down the hill through him.
+    let nearest: Gary | null = null;
+    let nearestD = BEAR.lureRadius * 1.5;
+    for (const gr of this.ctx.garys) {
+      if (!gr.alive) continue;
+      const d = Math.abs(gr.x - this.x);
+      if (d < nearestD) {
+        nearestD = d;
+        nearest = gr;
+      }
+    }
+    const away = nearest ? this.x - nearest.x : this.x - fromX;
     this.fleeDir = away >= 0 ? 1 : -1;
     // Immediately clear Gary + boulder collisions so a direct sky rock lands cleanly on the ground.
     this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary & ~CAT.boulder;
@@ -101,7 +110,7 @@ export class Bear implements Hazard {
     const inVerticalReach = dy >= -36 && dy <= 34;
     if (Math.abs(dx) < reachX && inVerticalReach && d < reachX + 4) {
       this.maulAt = now;
-      this.ctx.killGary(g.line(CAUSES.mauled), 'mauled');
+      this.ctx.killGary(g.line(CAUSES.mauled), 'mauled', g);
     }
     return d;
   }
@@ -122,7 +131,6 @@ export class Bear implements Hazard {
   }
 
   update(now: number) {
-    const g = this.ctx.gary;
     if (this.ctx.powers.isPointInChrono(this.x, this.body.position.y)) {
       this.chronoFrozen = true;
       this.driveVx = 0;
@@ -148,9 +156,9 @@ export class Bear implements Hazard {
         break;
       }
     }
-    // It won't calm down while Gary's still around (close enough to notice it), so once you've
+    // It won't calm down while any Gary is still around (close enough to notice it), so once you've
     // spooked it he can walk past, rather than it turning back on him halfway.
-    if (this.scared(now) && g.alive && Math.abs(g.x - this.x) < BEAR.lureRadius) {
+    if (this.scared(now) && this.ctx.garys.some((gr) => gr.alive && Math.abs(gr.x - this.x) < BEAR.lureRadius)) {
       this.scaredUntil = Math.max(this.scaredUntil, now + BEAR.calmMs);
     }
     const scared = this.scared(now);

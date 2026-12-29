@@ -1680,10 +1680,14 @@ export const WORLD_RULES = {
   },
 };
 
-/** Two-Player Local Co-Op (Committee of Gods) blame attribution window. */
+/** Two-Player Local Co-Op (Committee of Gods) blame attribution window and teamwork bonuses. */
 export const COOP = {
   /** How long (ms) a player power contact stays on Gary's blame record for friendly-fire attribution. [800, 6000] */
   blameWindowMs: 2500,
+  /** Extra Faith refunded when one co-op player triggers a physics synergy off the other's construct. [0, 30] */
+  jointSynergyBonus: 8,
+  /** Shared Custody Faith regeneration multiplier so two cursors coordinate spending instead of spamming. [0.6, 1.25] */
+  sharedRegenScale: 0.9,
 };
 
 /** 1v1 Local PvP (The Auditor's Shift): Guardian vs. Saboteur budget, guardrails, and ability tuning. */
@@ -1694,6 +1698,8 @@ export const AUDITOR_SHIFT = {
   budgetStart: 60,
   /** Passive Audit Budget regeneration per second. [2, 40] */
   budgetRegenPerSec: 12,
+  /** Audit Budget regen multiplier during quiet stretches when Gary is not in peril or lured. [1.0, 2.0] */
+  budgetQuietRegenMult: 1.35,
   /** Post-respawn spawn protection lockout (ms) during which all Auditor abilities are blocked. [1000, 6000] */
   spawnGraceMs: 3000,
   /** Maximum Gary deaths in a single round before the mercy cap ends the round immediately. [3, 20] */
@@ -1703,7 +1709,9 @@ export const AUDITOR_SHIFT = {
   /** Maximum Crosswind strength as a fraction of Guardian Gust max strength. [0.25, 0.85] */
   crosswindMaxFraction: 0.55,
   /** Minimum pause (ms) between consecutive Auditor Crosswind casts. [150, 2000] */
-  crosswindCooldownMs: 450,
+  crosswindCooldownMs: 650,
+  /** Vertical velocity multiplier applied to Gary by Auditor Crosswind (keeps horizontal shove punchy without easy slams). [0.1, 1.0] */
+  crosswindVerticalScale: 0.45,
   /** Audit Budget cost to plant a FREE HUGS Lure Sign. [10, 80] */
   lureCost: 35,
   /** How long (ms) a FREE HUGS Lure Sign stays standing before expiring. [1500, 12000] */
@@ -1712,6 +1720,8 @@ export const AUDITOR_SHIFT = {
   lureRadius: 260,
   /** Distance (px) within which a Guardian Sky Boulder smashes a FREE HUGS Lure Sign early. [40, 180] */
   lureSmashRadius: 85,
+  /** Minimum Guardian Gust strength that shatters a FREE HUGS Lure Sign immediately. [3.0, 14.0] */
+  lureGustSmashStrength: 6.5,
   /** Audit Budget cost to slam a Form 27B Stamp on the Guardian's last used power. [15, 90] */
   form27BCost: 45,
   /** How long (ms) Form 27B jams the Guardian's most recently cast power. [1500, 8000] */
@@ -1720,5 +1730,65 @@ export const AUDITOR_SHIFT = {
   form27BCooldownMs: 10000,
 };
 
+/** 1v1 Local PvP (Keep Your Friend Alive): Guardian vs. Playable Sabotage Gary tuning. */
+export const FRIEND_MODE = {
+  /** Natural uphill forward walk factor when Playable Gary holds no steering input. [0.2, 1.1] */
+  walkBias: 0.72,
+  /** Forward uphill speed multiplier when Playable Gary sprints right toward hazards. [1.0, 2.2] */
+  sprintFactor: 1.45,
+  /** Backward braking/walk speed factor (capped below forward walk so Gary cannot jog back to spawn). [0.15, 0.9] */
+  reverseFactor: 0.48,
+  /** Upward hop velocity (px/tick) when Playable Gary jumps over pillars or into hazards. [5, 15] */
+  jumpVel: 8.8,
+  /** Cooldown (ms) between consecutive Playable Gary jumps. [200, 1500] */
+  jumpCooldownMs: 550,
+  /** Grounded coyote-time forgiveness window (ms) for Playable Gary jumps. [40, 350] */
+  coyoteMs: 140,
+  /** Grounded coyote-time forgiveness window (ms) for Playable Gary Ragdoll Dives. [40, 350] */
+  diveCoyoteMs: 110,
+  /** Horizontal launch velocity (px/tick) for Playable Gary's Ragdoll Dive / Hug Lunge. [3, 14] */
+  diveVx: 7.6,
+  /** Upward launch velocity (px/tick) for Playable Gary's Ragdoll Dive / Hug Lunge. [1, 10] */
+  diveVy: 4.8,
+  /** Duration (ms) of the Ragdoll Dive flop and reduced ground traction. [250, 1400] */
+  diveDurationMs: 650,
+  /** Cooldown (ms) between consecutive Playable Gary Ragdoll Dives. [600, 4000] */
+  diveCooldownMs: 1600,
+  /** Stall duration (ms) without advancing before the anti-stall Sun Pull urge triggers. [1500, 8000] */
+  sunPullDelayMs: 4000,
+  /** Forward distance (px) Gary must advance past his watermark to reset the Sun Pull stall timer. [15, 160] */
+  sunPullAdvancePx: 45,
+  /** Duration (ms) the Sun Pull urge overrides leftward braking and drags Gary uphill. [800, 5000] */
+  sunPullDurationMs: 2000,
+  /** Uphill speed multiplier applied while the Sun Pull urge is actively pulling Gary forward. [1.0, 2.4] */
+  sunPullSpeedFactor: 1.55,
+  /** Stall timer multiplier when Playable Gary actively holds reverse/brake without advancing. [1.0, 3.0] */
+  sunPullReverseRate: 1.5,
+  /** Faith refunded when the Guardian intercepts a diving or threatened Playable Gary. [0, 30] */
+  interceptRefund: 10,
+  /** Minimum cooldown (ms) between Guardian intercept refunds in Friend Mode. [500, 6000] */
+  interceptCooldownMs: 2800,
+  /** Maximum Gary deaths in a single round before the mercy cap ends the round immediately. [3, 20] */
+  mercyDeathCap: 10,
+};
+
+/** 2-Player Same-Screen Race (Double Booking): Gold-Beanie Gary vs. Blue-Beanie Gary tuning. */
+export const DOUBLE_BOOKING = {
+  /** Horizontal spacing between Gold-Beanie Gary and Blue-Beanie Gary at the starting line, in px. [0, 80] */
+  spawnOffsetPx: 18,
+  /** Maximum horizontal distance between the two Garys before the trailing Gary warps forward, in px. [400, 1600] */
+  maxSeparationPx: 900,
+  /** Brief grace timer past maximum separation before the trailing Gary warps forward, in ms. [0, 2000] */
+  warpGraceMs: 350,
+  /** Brief hazard immunity (ms) granted to a Gary right after a rubber-band warp so landing never insta-kills. [500, 3000] */
+  warpSafeMs: 1500,
+  /** Fallback distance behind the leader when warping without an ahead checkpoint, in px. [80, 600] */
+  warpFallbackBehindPx: 220,
+  /** How long (ms) a rival god's power contact stays on a Gary's blame record for sabotage kills. [800, 6000] */
+  sabotageWindowMs: 3000,
+  /** Maximum extra camera pullback units to keep both racing Garys framed together. [2, 16] */
+  maxCamPullback: 9.5,
+};
+
 /** Everything the tuning panel shows, by group name. */
-export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, WORLD_RULES, REVIEW, COOP, AUDITOR_SHIFT };
+export const TUNING = { SUNNY, BLUNDER, WIPEOUT, SIZZLE, MIRAGE, AUDACITY, GARY, ICE, WIND, POND, BEAR, GOAT, TREE, BEEHIVE, CHASM, BOULDERS, SNOWBALL, AVALANCHE, CORNICE, GEYSER, CHOMPER, LAVA, BLOWHOLE, BRIDGE, MOVING_PLATFORM, ROTATING_SLAB, SUN_PENDULUM, SOLAR_PRISM, DUST_DEVIL, QUICKSAND, RUBBER_STAMP, SOUL_TUBE, HALL_MONITOR, STARLIGHT_DOME, SUN_FLARE, UPDRAFT, MUSHROOM, POWDER, SCREE, STORM, ENERGY, POWERS, SHRINES, RAGDOLL, CHALLENGE, FEATHER, SPRINT, SKILL, SYNERGY, WORLD_RULES, REVIEW, COOP, AUDITOR_SHIFT, FRIEND_MODE, DOUBLE_BOOKING };

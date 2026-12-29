@@ -9,10 +9,11 @@ import './levels.css';
 import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
-import type { CoopLaunchSetup } from './coop-input';
+import type { CoopInputConfig, CoopLaunchSetup } from './coop-input';
 import { CoopLobby, type CoopLobbyStartRequest } from './coop-lobby';
 import { art, titleLogo } from './art';
 import type { AuditorRoundResult } from '../sim/auditor-shift';
+import type { FriendRoundResult } from '../sim/friend-mode';
 import type { Modifiers, Sim } from '../sim/sim';
 import type {
   CitationId,
@@ -137,8 +138,10 @@ export class Pause {
   private readonly summaryCoopBtn: HTMLButtonElement;
   private readonly auditorNextRoundBtn: HTMLButtonElement;
   private summaryHeadingOverride: string | null = null;
+  private summaryIsIntermission = false;
   private readonly summaryCommunityBar: HTMLElement;
   private readonly coopLobby: CoopLobby;
+  private coopInput: CoopInputConfig | null = null;
   private returnFromCoop: 'title' | 'summary' = 'title';
   private latestCompletion: RunCompletionMeta = {};
   private activeCommunityCourse: CommunityCourseDetail | null = null;
@@ -450,13 +453,30 @@ export class Pause {
     if (this.state === 'coop') this.coopLobby.tick();
   }
 
+  /** Store the active Local MP input pairing so the Pause menu displays live 2P controls. */
+  setCoopInput(config: CoopInputConfig | null) {
+    this.coopInput = config ? { ...config, swapDevices: Boolean(config.swapDevices) } : null;
+    if (this.state === 'menu') this.renderPauseMenu(this.getSim());
+  }
+
+  /** Clear any active Local MP input routing on Pause, Input, Gamepad, and HUD. */
+  clearCoopInput() {
+    this.coopInput = null;
+    this.hooks.onCoopInput?.(null);
+    if (this.state === 'menu') this.renderPauseMenu(this.getSim());
+  }
+
   private startCoop(req: CoopLobbyStartRequest) {
     if (this.starting) return;
     if (!this.career.isLevelUnlocked(req.levelId) && req.levelId !== 'tutorial') return;
     const setup: CoopLaunchSetup =
       req.mode === 'auditor'
         ? { auditorShift: req.auditorShift, input: req.input }
-        : { coop: req.coop, input: req.input };
+        : req.mode === 'friend'
+          ? { friendMode: req.friendMode, input: req.input }
+          : req.mode === 'doubleBooking'
+            ? { doubleBooking: req.doubleBooking, input: req.input }
+            : { coop: req.coop, input: req.input };
     const loadout = req.loadout ?? this.getLoadout(req.levelId);
     void this.lazy.openLoading(req.levelId, {}, setup, loadout).catch((err) => {
       console.error('Failed to open Local MP mountain loading screen:', err);
@@ -570,6 +590,7 @@ export class Pause {
     return !this.editorActive &&
       !this.cutsceneActive &&
       !this.starting &&
+      !(this.state === 'summary' && this.summaryIsIntermission) &&
       this.state !== 'title' &&
       this.state !== 'levels' &&
       this.state !== 'loading' &&
@@ -652,7 +673,8 @@ export class Pause {
     const justUnlockedNext = Boolean(next && promotions.some((promo) => promo.unlockedLevelId === next.id));
     const canReplayEnding = sim.level.id === 'mt-audacity' && Boolean(this.hooks.onReplayEnding);
     const isCasualCampaign = sim.mode === 'casual' && !this.activeCommunityCourse && isStoryCaseId(sim.level.id);
-    const isCoop = Boolean(sim.coop || sim.auditorShift);
+    const isCoop = Boolean(sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking);
+    const isDoubleBooking = Boolean(sim.doubleBooking);
     const isFirstCampaignClear = !isCoop && isCasualCampaign && Boolean(this.latestCompletion.isFirstCampaignClear);
 
     this.auditorNextRoundBtn.hidden = true;
@@ -660,24 +682,26 @@ export class Pause {
     this.againBtn.hidden = false;
     this.summaryTitleBtn.textContent = 'Main menu';
     this.summaryCoopBtn.hidden = !isCoop;
+    this.summaryCoopBtn.textContent = isDoubleBooking ? 'Change Mode / Mountain' : '2P Lobby';
     this.nextLevelBtn.hidden = isCoop || !nextUnlocked;
     if (next && nextUnlocked) {
       this.nextLevelBtn.textContent = `${justUnlockedNext ? 'Next Case' : 'Next'}: ${next.name}`;
     }
     this.replayEndingBtn.hidden = isCoop || !canReplayEnding;
-    this.againBtn.textContent = sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
-    this.summaryTitleBtn.classList.add('primary');
+    this.againBtn.textContent = isDoubleBooking ? 'Race Again' : sim.mode === 'sprint' ? 'Sprint again' : 'Climb again';
+    this.summaryTitleBtn.classList.toggle('primary', !isDoubleBooking);
     this.summaryTitleBtn.classList.toggle('is-homecoming', isFirstCampaignClear);
     this.nextLevelBtn.classList.remove('primary');
-    this.againBtn.classList.remove('primary');
-    this.firstButton.summary = this.summaryTitleBtn;
+    this.againBtn.classList.toggle('primary', isDoubleBooking);
+    this.firstButton.summary = isDoubleBooking ? this.againBtn : this.summaryTitleBtn;
   }
 
   /** Show the Round 1 -> Round 2 "SHIFT CHANGE" intermission overlay for The Auditor's Shift. */
   showAuditorIntermission(sim: Sim, round1: AuditorRoundResult) {
     this.summaryHeadingOverride = 'Shift Change';
+    this.summaryIsIntermission = true;
     this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
-    this.summary.showAuditorIntermission(sim, round1);
+    this.summary.showAuditorIntermission(sim, round1, this.coopInput);
     this.auditorNextRoundBtn.hidden = false;
     this.auditorNextRoundBtn.classList.add('primary');
     this.againBtn.hidden = true;
@@ -685,6 +709,7 @@ export class Pause {
     this.nextLevelBtn.hidden = true;
     this.replayEndingBtn.hidden = true;
     this.summaryCoopBtn.hidden = false;
+    this.summaryCoopBtn.textContent = '2P Lobby';
     this.summaryTitleBtn.textContent = 'Main menu';
     this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
     this.firstButton.summary = this.auditorNextRoundBtn;
@@ -693,6 +718,7 @@ export class Pause {
   /** Show the final 2-column Heaven HR Audit Verdict after Round 2 of The Auditor's Shift. */
   showAuditorVerdict(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult) {
     this.summaryHeadingOverride = 'Audit Verdict';
+    this.summaryIsIntermission = false;
     this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
     this.summary.showAuditorVerdict(sim, round1, round2);
     this.auditorNextRoundBtn.hidden = true;
@@ -703,6 +729,46 @@ export class Pause {
     this.nextLevelBtn.hidden = true;
     this.replayEndingBtn.hidden = true;
     this.summaryCoopBtn.hidden = false;
+    this.summaryCoopBtn.textContent = '2P Lobby';
+    this.summaryTitleBtn.textContent = 'Main menu';
+    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
+    this.firstButton.summary = this.againBtn;
+  }
+
+  /** Show the Round 1 -> Round 2 "SHIFT CHANGE" handoff for Keep Your Friend Alive. */
+  showFriendIntermission(sim: Sim, round1: FriendRoundResult) {
+    this.summaryHeadingOverride = 'Shift Change';
+    this.summaryIsIntermission = true;
+    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
+    this.summary.showFriendIntermission(sim, round1, this.coopInput);
+    this.auditorNextRoundBtn.hidden = false;
+    this.auditorNextRoundBtn.classList.add('primary');
+    this.againBtn.hidden = true;
+    this.againBtn.classList.remove('primary');
+    this.nextLevelBtn.hidden = true;
+    this.replayEndingBtn.hidden = true;
+    this.summaryCoopBtn.hidden = false;
+    this.summaryCoopBtn.textContent = '2P Lobby';
+    this.summaryTitleBtn.textContent = 'Main menu';
+    this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
+    this.firstButton.summary = this.auditorNextRoundBtn;
+  }
+
+  /** Show the final 2-column verdict after Round 2 of Keep Your Friend Alive. */
+  showFriendVerdict(sim: Sim, round1: FriendRoundResult, round2: FriendRoundResult) {
+    this.summaryHeadingOverride = 'Final Verdict';
+    this.summaryIsIntermission = false;
+    this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
+    this.summary.showFriendVerdict(sim, round1, round2);
+    this.auditorNextRoundBtn.hidden = true;
+    this.auditorNextRoundBtn.classList.remove('primary');
+    this.againBtn.hidden = false;
+    this.againBtn.textContent = 'Rematch';
+    this.againBtn.classList.add('primary');
+    this.nextLevelBtn.hidden = true;
+    this.replayEndingBtn.hidden = true;
+    this.summaryCoopBtn.hidden = false;
+    this.summaryCoopBtn.textContent = '2P Lobby';
     this.summaryTitleBtn.textContent = 'Main menu';
     this.summaryTitleBtn.classList.remove('primary', 'is-homecoming');
     this.firstButton.summary = this.againBtn;
@@ -712,8 +778,10 @@ export class Pause {
    *  even if you restart during his celebration. The summary itself comes up with showSummary(). */
   recordClimb(recordEligible: boolean) {
     this.summaryHeadingOverride = null;
+    this.summaryIsIntermission = false;
     const sim = this.getSim();
-    if (sim.coop || sim.auditorShift) {
+    if (sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking) {
+      if (sim.doubleBooking) this.summaryHeadingOverride = 'Double Booking';
       // Local MP climbs are isolated from solo progression, PBs, Sprint boards, and story state.
       this.latestCompletion = { isFirstCampaignClear: false, newlyAffordable: [] };
       this.summary.show(sim, false);
@@ -812,12 +880,13 @@ export class Pause {
 
   private toTitle() {
     this.summaryHeadingOverride = null;
+    this.summaryIsIntermission = false;
     const keepOfficial = this.levels.getMode() === 'sprint' && this.levels.getSprintOfficial();
     this.selected = keepOfficial ? { ironGary: true } : {};
     this.levels.setSelectionState({ casualIronGary: false, clearSwap: true });
     this.challengesView.resetToggles();
     this.syncLevelPicker();
-    this.hooks.onCoopInput?.(null);
+    this.clearCoopInput();
     this.hooks.onTitle();
     this.set('title');
   }
@@ -1021,6 +1090,7 @@ export class Pause {
       career: this.career,
       hooks: this.hooks,
       isTouch: this.isTouch,
+      coopInput: this.coopInput,
       ui: {
         menu: this.menu,
         pauseMeta: this.pauseMeta,
@@ -1150,6 +1220,7 @@ export class Pause {
   private set(state: PauseState, silent = false) {
     if (state === this.state) return;
     if (this.state === 'settings') this.settingsPanel.onClose();
+    if (this.state === 'summary' && state !== 'summary') this.summaryIsIntermission = false;
     if (this.state === 'wardrobe') {
       this.lazy.leaveWardrobe(() => { this.wardrobeFocus = undefined; });
     }

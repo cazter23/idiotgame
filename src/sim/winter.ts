@@ -2,6 +2,7 @@ import Matter from 'matter-js';
 import { CAT, GARY, POWERS, TICK_MS, WIPEOUT as W } from './config';
 import { Avalanche, RollingBoulder } from './hazards';
 import { resort } from './levels/resort';
+import type { Gary } from './gary';
 import type { Sim } from './sim';
 
 export type DebrisKind = 'wood' | 'paint' | 'ice' | 'snow' | 'pine' | 'cone' | 'rock' | 'spark';
@@ -18,12 +19,105 @@ export interface DebrisPiece {
   life: number;
   kind: DebrisKind;
 }
-type Ride = 'sled' | 'board' | 'chair' | 'ball';
+export type WinterRide = 'sled' | 'board' | 'chair' | 'ball';
+type Ride = WinterRide;
 type Prop = 'scenery' | 'rock' | 'branch' | 'bear' | 'hut' | 'fence' | 'tree' | 'gate';
+export interface WreckedRide {
+  kind: 'sled' | 'board';
+  x: number;
+  y: number;
+  vx: number;
+  vy: number;
+  angle: number;
+  spin: number;
+  at: number;
+}
+export interface WinterRiderState {
+  ride: Ride | null;
+  angle: number;
+  previousAngle: number;
+  radius: number;
+  spin: number;
+  previousSpin: number;
+  chairX: number;
+  previousChairX: number;
+  swing: number;
+  previousSwing: number;
+  standing: boolean;
+  liftJolted: boolean;
+  snappedAt: number;
+  tumbleUntil: number;
+  carveUntil: number;
+  brakingUntil: number;
+  landedAt: number;
+  flipAt: number;
+  flipDirection: number;
+  wrecked: WreckedRide | null;
+  submerged: number;
+  crushing: number;
+  omega: number;
+  airborne: boolean;
+  exitX: number;
+  lastCrash: number;
+  airTicks: number;
+  flipPending: boolean;
+  turned: boolean;
+  fishJumped: boolean;
+  fishSeen: boolean;
+  warnings: Map<number, number>;
+  tempted: Set<number>;
+  cleared: Set<number>;
+  pickups: Set<number>;
+  usedLips: Set<number>;
+  packed: Set<number>;
+}
+
 const { Body } = Matter;
 const lake = resort.lake;
 const lift = resort.rides[1];
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
+
+function makeWinterRider(): WinterRiderState {
+  return {
+    ride: null,
+    angle: 0,
+    previousAngle: 0,
+    radius: 0,
+    spin: 0,
+    previousSpin: 0,
+    chairX: lift.x,
+    previousChairX: lift.x,
+    swing: 0,
+    previousSwing: 0,
+    standing: false,
+    liftJolted: false,
+    snappedAt: -Infinity,
+    tumbleUntil: 0,
+    carveUntil: 0,
+    brakingUntil: 0,
+    landedAt: -Infinity,
+    flipAt: -Infinity,
+    flipDirection: 0,
+    wrecked: null,
+    submerged: 0,
+    crushing: 0,
+    omega: 0,
+    airborne: false,
+    exitX: 0,
+    lastCrash: -Infinity,
+    airTicks: 0,
+    flipPending: false,
+    turned: false,
+    fishJumped: false,
+    fishSeen: false,
+    warnings: new Map(),
+    tempted: new Set(),
+    cleared: new Set(),
+    pickups: new Set(),
+    usedLips: new Set(),
+    packed: new Set(),
+  };
+}
 
 export function cableY(x: number) {
   const t = (x - lift.x) / (lift.end - lift.x);
@@ -32,72 +126,90 @@ export function cableY(x: number) {
 
 /** The resort uses the same Gary body throughout, so all equipped powers keep their normal targets. */
 export class WinterRun {
-  ride: Ride | null = null;
-  angle = 0;
-  previousAngle = 0;
-  radius = 0;
-  spin = 0;
-  previousSpin = 0;
-  chairX: number = lift.x;
-  previousChairX: number = lift.x;
-  swing = 0;
-  previousSwing = 0;
-  standing = false;
-  private liftJolted = false;
-  snappedAt = -Infinity;
-  tumbleUntil = 0;
-  carveUntil = 0;
-  brakingUntil = 0;
-  landedAt = -Infinity;
-  flipAt = -Infinity;
-  flipDirection = 0;
-  wrecked: { kind: 'sled' | 'board'; x: number; y: number; vx: number; vy: number; angle: number; spin: number; at: number } | null = null;
-  submerged = 0;
-  crushing = 0;
-  private warnings = new Map<number, number>();
-  private tempted = new Set<number>();
-  private cleared = new Set<number>();
-  private turned = false;
+  private readonly riders: Record<1 | 2, WinterRiderState> = {
+    1: makeWinterRider(),
+    2: makeWinterRider(),
+  };
+  /** Per-racer ride state for Double Booking (slot 1 backs all legacy top-level accessors). */
+  riderFor(slot: 1 | 2): WinterRiderState {
+    return this.riders[slot];
+  }
+
+  get ride(): Ride | null { return this.riders[1].ride; }
+  set ride(v: Ride | null) { this.riders[1].ride = v; }
+  get angle(): number { return this.riders[1].angle; }
+  set angle(v: number) { this.riders[1].angle = v; }
+  get previousAngle(): number { return this.riders[1].previousAngle; }
+  set previousAngle(v: number) { this.riders[1].previousAngle = v; }
+  get radius(): number { return this.riders[1].radius; }
+  set radius(v: number) { this.riders[1].radius = v; }
+  get spin(): number { return this.riders[1].spin; }
+  set spin(v: number) { this.riders[1].spin = v; }
+  get previousSpin(): number { return this.riders[1].previousSpin; }
+  set previousSpin(v: number) { this.riders[1].previousSpin = v; }
+  get chairX(): number { return this.riders[1].chairX; }
+  set chairX(v: number) { this.riders[1].chairX = v; }
+  get previousChairX(): number { return this.riders[1].previousChairX; }
+  set previousChairX(v: number) { this.riders[1].previousChairX = v; }
+  get swing(): number { return this.riders[1].swing; }
+  set swing(v: number) { this.riders[1].swing = v; }
+  get previousSwing(): number { return this.riders[1].previousSwing; }
+  set previousSwing(v: number) { this.riders[1].previousSwing = v; }
+  get standing(): boolean { return this.riders[1].standing; }
+  set standing(v: boolean) { this.riders[1].standing = v; }
+  get snappedAt(): number { return this.riders[1].snappedAt; }
+  set snappedAt(v: number) { this.riders[1].snappedAt = v; }
+  get tumbleUntil(): number { return this.riders[1].tumbleUntil; }
+  set tumbleUntil(v: number) { this.riders[1].tumbleUntil = v; }
+  get carveUntil(): number { return this.riders[1].carveUntil; }
+  set carveUntil(v: number) { this.riders[1].carveUntil = v; }
+  get brakingUntil(): number { return this.riders[1].brakingUntil; }
+  set brakingUntil(v: number) { this.riders[1].brakingUntil = v; }
+  get landedAt(): number { return this.riders[1].landedAt; }
+  set landedAt(v: number) { this.riders[1].landedAt = v; }
+  get flipAt(): number { return this.riders[1].flipAt; }
+  set flipAt(v: number) { this.riders[1].flipAt = v; }
+  get flipDirection(): number { return this.riders[1].flipDirection; }
+  set flipDirection(v: number) { this.riders[1].flipDirection = v; }
+  get wrecked(): WreckedRide | null { return this.riders[1].wrecked; }
+  set wrecked(v: WreckedRide | null) { this.riders[1].wrecked = v; }
+  get submerged(): number { return this.riders[1].submerged; }
+  set submerged(v: number) { this.riders[1].submerged = v; }
+  get crushing(): number { return this.riders[1].crushing; }
+  set crushing(v: number) { this.riders[1].crushing = v; }
+  get omega(): number { return this.riders[1].omega; }
+  set omega(v: number) { this.riders[1].omega = v; }
+
   private riverBroken = false;
   riverBrokenAt = -Infinity;
+  private avalancheAnnounced = false;
+  private passedFinishGate = false;
+  /** Latest deadpan judge paddle result shown behind the halfpipe landing (10 stomp, 2 powder flub). */
+  flipResult: { score: 10 | 2; at: number } | null = null;
+
   get crossing() {
-    const x = this.sim.gary.x;
-    return resort.gaps.some(([a, b]) => x > a - 480 && x < b + 90);
+    return this.sim.garys.some((g) => resort.gaps.some(([a, b]) => g.x > a - 480 && g.x < b + 90));
   }
   get guidance() {
     const g = this.sim.gary;
-    if (this.submerged) return `↑ ${Math.ceil((W.swimMs - this.submerged) / 1000)}s`;
-    if (this.crushing) return `↑ Bail ${Math.ceil((1 - this.crushing) * W.crushMs / 1000)}s`;
-    if (this.ride === 'sled' && g.x < resort.rocks[0])
-      return this.sim.now < this.brakingUntil || g.body.velocity.x <= W.safeImpact ? '✓ Safe speed' : '← Brake';
-    if (this.ride === 'board' && this.airborne) {
+    const r = this.riders[1];
+    if (r.submerged) return `↑ ${Math.ceil((W.swimMs - r.submerged) / 1000)}s`;
+    if (r.crushing) return `↑ Bail ${Math.ceil((1 - r.crushing) * W.crushMs / 1000)}s`;
+    if (r.ride === 'sled' && g.x < resort.rocks[0])
+      return this.sim.now < r.brakingUntil || g.body.velocity.x <= W.safeImpact ? '✓ Safe speed' : '← Brake';
+    if (r.ride === 'board' && r.airborne) {
       // Show the direction to counter the spin while there's still time to trim.
-      if (this.omega > W.flipSpin / 2) return '← Trim';
-      if (this.omega < -W.flipSpin / 2) return 'Trim →';
-      const tilt = Math.atan2(Math.sin(this.angle), Math.cos(this.angle));
+      if (r.omega > W.flipSpin / 2) return '← Trim';
+      if (r.omega < -W.flipSpin / 2) return 'Trim →';
+      const tilt = Math.atan2(Math.sin(r.angle), Math.cos(r.angle));
       return Math.abs(tilt) <= W.boardTolerance ? '✓ Level' : tilt > 0 ? '← Trim' : 'Trim →';
     }
     return '';
   }
   get brokenRiver() { return this.riverBroken; }
   get cableStress() {
-    return clamp(((this.chairX - lift.x) / (lift.end - lift.x) - W.standAt) / Math.max(.01, W.snapAt - W.standAt), 0, 1);
+    return clamp(((this.riders[1].chairX - lift.x) / (lift.end - lift.x) - W.standAt) / Math.max(.01, W.snapAt - W.standAt), 0, 1);
   }
-  omega = 0;
-  private airborne = false;
-  private exitX = 0;
-  private lastCrash = -Infinity;
-  private fishJumped = false;
-  private fishSeen = false;
-  private airTicks = 0;
-  private avalancheAnnounced = false;
-  private passedFinishGate = false;
-  private flipPending = false;
-  /** Latest deadpan judge paddle result shown behind the halfpipe landing (10 stomp, 2 powder flub). */
-  flipResult: { score: 10 | 2; at: number } | null = null;
-  private pickups = new Set<number>();
-  private usedLips = new Set<number>();
-  private packed = new Set<number>();
   readonly props: { x: number; homeX: number; previousX: number; dir: number; kind: Prop; broken: number; hitAt: number; packed: boolean }[] = [];
   readonly drifts = resort.drifts.flatMap(start => Array.from({ length: 10 }, (_, i) => ({
     x: start + i * 36, depth: 30 + 42 * Math.sin(Math.PI * i / 9), tunnel: false, hard: false,
@@ -128,6 +240,10 @@ export class WinterRun {
     resort.drifts.forEach(x => place('gate', x + 180));
   }
 
+  private slotOf(g: Gary): 1 | 2 {
+    return g === this.sim.gary2 ? 2 : 1;
+  }
+
   private prepareIce() {
     for (const [i, f] of this.floes.entries()) {
       f.x = f.home;
@@ -147,52 +263,50 @@ export class WinterRun {
 
   overLake(x: number) { return x > lake.x && x < lake.x + lake.width * lake.count; }
   get wave() { return this.sim.hazards.find((h): h is Avalanche => h instanceof Avalanche); }
-  get chase() { return this.wave?.state === 'flowing' && this.sim.gary.x < resort.avalancheEndX; }
-  rolled(x: number) { return this.packed.has(x); }
-  available(x: number) { return !this.pickups.has(x); }
+  get chase() { return this.wave?.state === 'flowing' && this.sim.garys.some((g) => g.x < resort.avalancheEndX); }
+  rolled(x: number) { return this.riders[1].packed.has(x); }
+  available(x: number, slot: 1 | 2 = 1) { return !this.riders[slot].pickups.has(x); }
 
   generation = 0;
 
   reset(x: number) {
     this.generation++;
-    this.ride = null;
-    this.angle = this.previousAngle = this.spin = this.previousSpin = this.radius = this.omega = this.submerged = this.airTicks = 0;
-    this.airborne = this.standing = this.liftJolted = false;
-    this.avalancheAnnounced = this.passedFinishGate = this.flipPending = false;
+    this.riders[1] = makeWinterRider();
+    this.riders[2] = makeWinterRider();
+    this.avalancheAnnounced = this.passedFinishGate = false;
     this.flipResult = null;
-    this.fishSeen = this.fishJumped = x > lake.x + 500;
-    this.chairX = this.previousChairX = lift.x;
-    this.swing = this.previousSwing = this.tumbleUntil = this.carveUntil = this.brakingUntil = 0;
-    this.snappedAt = this.lastCrash = this.landedAt = this.flipAt = -Infinity;
-    this.wrecked = null;
     this.debris.length = 0;
-    this.pickups.clear();
-    this.usedLips.clear();
-    this.packed.clear();
     for (const p of this.props) { p.x = p.previousX = p.homeX; p.dir = -1; p.broken = p.hitAt = -Infinity; p.packed = false; }
     for (const [i, d] of this.drifts.entries()) {
       d.depth = 30 + 42 * Math.sin(Math.PI * (i % 10) / 9);
       d.tunnel = d.hard = false;
     }
     this.prepareIce();
-    this.crushing = 0;
-    this.turned = this.riverBroken = false;
+    this.riverBroken = false;
     this.riverBrokenAt = -Infinity;
-    this.warnings.clear();
-    this.tempted.clear();
-    this.cleared.clear();
-    // A debug warp or a checkpoint halfway down a run should still be playable.
-    for (const r of resort.rides) {
-      if (x <= r.x) continue;
-      this.pickups.add(r.x);
-      if (x < r.end && r.kind === 'chair' && x < lift.x + (lift.end-lift.x)*W.snapAt) {
-        this.chairX = x;
-        this.mount('chair', r.end, true);
-      } else if (x < r.end && r.kind !== 'chair') this.mount(r.kind, r.end, true);
+    for (const slot of [1, 2] as const) {
+      const r = this.riders[slot];
+      r.fishSeen = r.fishJumped = x > lake.x + 500;
     }
-    if (this.ride === 'sled' && x > resort.bridgeGapX && x < resort.river.x) {
-      // Restore the speed a successful bridge landing would have carried into the river.
-      Body.setVelocity(this.sim.gary.body, { x: W.rampSpeed, y: 0 });
+    // A debug warp or a checkpoint halfway down a run should still be playable.
+    for (const rDef of resort.rides) {
+      if (x <= rDef.x) continue;
+      for (const g of this.sim.garys) {
+        const slot = this.slotOf(g);
+        const r = this.riders[slot];
+        r.pickups.add(rDef.x);
+        if (x < rDef.end && rDef.kind === 'chair' && x < lift.x + (lift.end - lift.x) * W.snapAt) {
+          r.chairX = r.previousChairX = x;
+          this.mountFor(g, r, 'chair', rDef.end, true);
+        } else if (x < rDef.end && rDef.kind !== 'chair') {
+          this.mountFor(g, r, rDef.kind, rDef.end, true);
+        }
+      }
+    }
+    for (const g of this.sim.garys) {
+      if (this.riders[this.slotOf(g)].ride === 'sled' && x > resort.bridgeGapX && x < resort.river.x) {
+        Body.setVelocity(g.body, { x: W.rampSpeed, y: 0 });
+      }
     }
   }
 
@@ -255,30 +369,35 @@ export class WinterRun {
     }
   }
 
-  private launchWreckedRide(bounceBack = false) {
-    if (this.ride !== 'sled' && this.ride !== 'board') return;
-    const { gary: g, now } = this.sim;
-    this.wrecked = {
-      kind: this.ride,
+  private launchWreckedRide(g: Gary, r: WinterRiderState, bounceBack = false) {
+    if (r.ride !== 'sled' && r.ride !== 'board') return;
+    r.wrecked = {
+      kind: r.ride,
       x: g.x,
       y: g.feetY,
       vx: bounceBack ? -Math.max(2.5, g.body.velocity.x * 0.35) : Math.max(4.5, g.body.velocity.x * 0.85),
       vy: bounceBack ? -6.5 : -7.5,
-      angle: this.angle,
+      angle: r.angle,
       spin: bounceBack ? -0.18 : 0.16,
-      at: now,
+      at: this.sim.now,
     };
   }
 
-  private mount(kind: Ride, end: number, silent = false) {
-    const { gary: g, now } = this.sim;
-    this.ride = kind;
-    this.exitX = end;
-    this.angle = this.previousAngle = this.omega = this.airTicks = 0;
-    this.airborne = false;
+  private mountFor(g: Gary, r: WinterRiderState, kind: Ride, end: number, silent = false) {
+    const { now } = this.sim;
+    r.ride = kind;
+    r.exitX = end;
+    r.angle = r.previousAngle = r.omega = r.airTicks = 0;
+    r.airborne = false;
+    if (kind === 'chair') {
+      r.chairX = r.previousChairX = silent ? r.chairX : lift.x;
+      r.swing = r.previousSwing = 0;
+      r.standing = false;
+      r.liftJolted = false;
+    }
     if (kind === 'ball') {
-      this.radius = 35;
-      this.spin = this.previousSpin = 0;
+      r.radius = 35;
+      r.spin = r.previousSpin = 0;
       this.sim.emit({ type: 'powderLand', x: g.x, y: g.y });
     }
     if (!silent && kind === 'sled') this.sim.emit({ type: 'resortBeat', kind: 'sledMount', x: g.x, y: g.y });
@@ -288,38 +407,38 @@ export class WinterRun {
     g.ignoreImpactUntil = now + W.launchGraceMs;
   }
 
-  private leave(crash = false) {
-    const { gary: g, now } = this.sim;
-    if (this.ride === 'ball') {
-      this.sim.emit({ type: 'snowballSmash', x: g.x, y: g.feetY - this.radius, r: this.radius });
+  private leaveFor(g: Gary, r: WinterRiderState, crash = false) {
+    const { now } = this.sim;
+    if (r.ride === 'ball') {
+      this.sim.emit({ type: 'snowballSmash', x: g.x, y: g.feetY - r.radius, r: r.radius });
       for (const p of this.props) if (p.packed) {
-        this.spray(g.x, g.y - this.radius, 'snow', 4);
+        this.spray(g.x, g.y - r.radius, 'snow', 4);
         p.packed = false;
       }
-      this.crushing = this.radius = 0;
-    } else if (this.ride && this.ride !== 'chair') {
-      if (crash) this.launchWreckedRide(false);
+      r.crushing = r.radius = 0;
+    } else if (r.ride && r.ride !== 'chair') {
+      if (crash) this.launchWreckedRide(g, r, false);
       this.spray(g.x, g.y, crash ? 'wood' : 'snow', crash ? 10 : 4);
     }
-    this.ride = null;
-    this.angle = this.omega = 0;
+    r.ride = null;
+    r.angle = r.omega = 0;
     g.ignoreImpactUntil = Math.max(now + W.launchGraceMs, g.ignoreImpactUntil);
     if (crash) {
-      this.lastCrash = now;
-      this.tumbleUntil = now + W.remountMs;
+      r.lastCrash = now;
+      r.tumbleUntil = now + W.remountMs;
       g.daze(now, true);
       Body.setVelocity(g.body, { x: Math.max(4, g.body.velocity.x * .62), y: -6 });
       g.say('that was rented.', 1000, 'startled');
     }
   }
 
-  private releaseChair(snap: boolean, gustDx = 0) {
-    const { gary: g, now } = this.sim;
-    const push = Math.max(0, W.liftArm * this.omega);
-    this.leave();
-    this.snappedAt = now;
-    this.sim.emit({ type: 'corniceCrack', x: this.chairX, y: cableY(this.chairX) });
-    this.sim.emit({ type: 'resortBeat', kind: snap ? 'chairSnap' : 'chairSave', x: this.chairX, y: cableY(this.chairX) });
+  private releaseChair(g: Gary, r: WinterRiderState, snap: boolean, gustDx = 0) {
+    const { now } = this.sim;
+    const push = Math.max(0, W.liftArm * r.omega);
+    this.leaveFor(g, r);
+    r.snappedAt = now;
+    this.sim.emit({ type: 'corniceCrack', x: r.chairX, y: cableY(r.chairX) });
+    this.sim.emit({ type: 'resortBeat', kind: snap ? 'chairSnap' : 'chairSave', x: r.chairX, y: cableY(r.chairX) });
     const launchVx = clamp(W.liftSpeed + push + Math.max(0, gustDx) * 4.5, W.chairPush, W.rideLimit);
     const launchVy = -W.chairLift - push * .45;
     Body.setVelocity(g.body, { x: snap ? 2.0 : launchVx, y: snap ? -1.2 : launchVy });
@@ -328,143 +447,158 @@ export class WinterRun {
   }
 
   gust(x: number, y: number, dx: number, dy: number, strength: number) {
-    const g = this.sim.gary;
     const reach = POWERS.gust.radius;
     for (const d of this.drifts) {
       if (d.depth <= 0 || Math.hypot(d.x - x, this.sim.heightAt(d.x) - d.depth / 2 - y) > reach) continue;
       d.depth = Math.max(0, d.depth - strength * 9);
       this.sim.emit({ type: 'powderLand', x: d.x, y: this.sim.heightAt(d.x) - d.depth });
     }
-    const distance = Math.hypot(x - g.x, y - g.y);
-    const force = distance > reach ? 0 : strength * (1 - .5 * distance / reach);
     if (strength > 3) for (const p of this.props) {
-      if (p.kind === 'bear' && p.broken < 0 && Math.hypot(p.x-x, this.sim.heightAt(p.x)-30-y) < reach) {
+      if (p.kind === 'bear' && p.broken < 0 && Math.hypot(p.x - x, this.sim.heightAt(p.x) - 30 - y) < reach) {
         p.broken = this.sim.now;
-        this.sim.emit({type: 'powderLand', x: p.x, y: this.sim.heightAt(p.x)});
+        this.sim.emit({ type: 'powderLand', x: p.x, y: this.sim.heightAt(p.x) });
       }
     }
-    if (!g.alive || force < .2) return;
-    // Allow a snappy rescue out of the soup, clearing any floe edge directly overhead or ahead.
-    if (this.submerged && -dy * force > 1.8) {
-      for (const f of this.floes) {
-        if (Math.abs(f.x - g.x) < lake.width * .85) this.shatter(f);
+    for (const g of this.sim.garys) {
+      const r = this.riders[this.slotOf(g)];
+      const distance = Math.hypot(x - g.x, y - g.y);
+      const force = distance > reach ? 0 : strength * (1 - .5 * distance / reach);
+      if (!g.alive || force < .2) continue;
+      // Allow a snappy rescue out of the soup, clearing any floe edge directly overhead or ahead.
+      if (r.submerged && -dy * force > 1.8) {
+        for (const f of this.floes) {
+          if (Math.abs(f.x - g.x) < lake.width * .85) this.shatter(f);
+        }
+        Body.setVelocity(g.body, { x: clamp(dx * 7.5 + 3.5, -8, 10), y: -11.5 });
       }
-      Body.setVelocity(g.body, { x: clamp(dx * 7.5 + 3.5, -8, 10), y: -11.5 });
-    }
-    // A forward save after Gary turns around should carry him onto the river crust.
-    if (this.ride === 'sled' && this.turned && g.x < resort.river.x && dx * force > 2) {
-      Body.setVelocity(g.body, { x: Math.max(W.rampSpeed, g.body.velocity.x), y: g.body.velocity.y });
-      g.facing = 1;
-    }
-    if (this.ride === 'chair') {
-      this.omega = clamp(this.omega + dx * force * .0045, -.085, .085);
-      if (-dy * force > 2.4) this.releaseChair(false, dx);
-    } else if (this.ride === 'ball' && -dy * force > 2) {
-      this.leave();
-      Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, W.snowSpeed), y: Math.min(g.body.velocity.y, -W.snowLift) });
-      g.trialLaunch('snow');
-    } else if (this.ride === 'board' && (this.airborne || g.body.velocity.y < -1)) {
-      this.omega = clamp(this.omega + dx * force * W.boardTorque, -.11, .11);
-    } else if ((this.ride === 'sled' || this.ride === 'board') && dx < -0.25) {
-      Body.setVelocity(g.body, { x: clamp(g.body.velocity.x, W.pushOff, W.safeImpact), y: g.body.velocity.y });
-      this.brakingUntil = this.sim.now + W.brakeMs;
-      this.spray(g.x + 12, g.feetY, 'snow', 5);
+      // A forward save after Gary turns around should carry him onto the river crust.
+      if (r.ride === 'sled' && r.turned && g.x < resort.river.x && dx * force > 2) {
+        Body.setVelocity(g.body, { x: Math.max(W.rampSpeed, g.body.velocity.x), y: g.body.velocity.y });
+        g.facing = 1;
+      }
+      if (r.ride === 'chair') {
+        r.omega = clamp(r.omega + dx * force * .0045, -.085, .085);
+        if (-dy * force > 2.4) this.releaseChair(g, r, false, dx);
+      } else if (r.ride === 'ball' && -dy * force > 2) {
+        this.leaveFor(g, r);
+        Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, W.snowSpeed), y: Math.min(g.body.velocity.y, -W.snowLift) });
+        g.trialLaunch('snow');
+      } else if (r.ride === 'board' && (r.airborne || g.body.velocity.y < -1)) {
+        r.omega = clamp(r.omega + dx * force * W.boardTorque, -.11, .11);
+      } else if ((r.ride === 'sled' || r.ride === 'board') && dx < -0.25) {
+        Body.setVelocity(g.body, { x: clamp(g.body.velocity.x, W.pushOff, W.safeImpact), y: g.body.velocity.y });
+        r.brakingUntil = this.sim.now + W.brakeMs;
+        this.spray(g.x + 12, g.feetY, 'snow', 5);
+      }
     }
   }
 
-  private liftTick() {
-    const { gary: g, now } = this.sim;
-    this.chairX += W.liftSpeed;
-    const t = (this.chairX - lift.x) / (lift.end - lift.x);
+  private liftTick(g: Gary, r: WinterRiderState) {
+    const { now } = this.sim;
+    r.chairX += W.liftSpeed;
+    const t = (r.chairX - lift.x) / (lift.end - lift.x);
     // Oncoming bear passenger startles Gary mid-crossing with a playful forward sway.
-    if (!this.liftJolted && t >= 0.32) {
-      this.liftJolted = true;
-      this.omega += .02;
+    if (!r.liftJolted && t >= 0.32) {
+      r.liftJolted = true;
+      r.omega += .02;
       g.say('! BEAR ON LIFT!!', 1000, 'lure');
     }
-    if (t >= W.standAt - .08 && !this.warnings.has(lift.x)) {
-      this.warnings.set(lift.x, now);
+    if (t >= W.standAt - .08 && !r.warnings.has(lift.x)) {
+      r.warnings.set(lift.x, now);
       g.say('?', 570, 'notice');
     }
-    if (!this.standing && t >= W.standAt) {
-      this.standing = true;
-      this.omega += .034;
+    if (!r.standing && t >= W.standAt) {
+      r.standing = true;
+      r.omega += .034;
       g.say('! MARMOT!! HI!!', 1300, 'lure');
       this.sim.message('Cable fraying! Swing forward and Gust up, or catch him on Nimbus.', 2200);
       this.sim.emit({ type: 'corniceCrack', x: g.x, y: g.y });
     }
-    this.omega = (this.omega - .0038 * Math.sin(this.swing)) * .992;
-    this.swing = clamp(this.swing + this.omega, -1.2, 1.2);
-    if (Math.abs(this.swing) >= 1.2) this.omega *= -.45;
-    const x = this.chairX + W.liftArm * Math.sin(this.swing);
-    const y = cableY(this.chairX) + W.liftArm * Math.cos(this.swing) + GARY.radius;
+    r.omega = (r.omega - .0038 * Math.sin(r.swing)) * .992;
+    r.swing = clamp(r.swing + r.omega, -1.2, 1.2);
+    if (Math.abs(r.swing) >= 1.2) r.omega *= -.45;
+    const x = r.chairX + W.liftArm * Math.sin(r.swing);
+    const y = cableY(r.chairX) + W.liftArm * Math.cos(r.swing) + GARY.radius;
     Body.setPosition(g.body, { x, y });
     Body.setVelocity(g.body, { x: 0, y: 0 });
     g.ignoreImpactUntil = now + W.launchGraceMs;
-    if (t >= W.snapAt) this.releaseChair(true);
+    if (t >= W.snapAt) this.releaseChair(g, r, true);
   }
 
   private shatter(f: WinterRun['floes'][number]) {
     if (f.broken) return;
     f.broken = f.body.isSensor = true;
     f.brokenAt = this.sim.now;
-    // Move the invisible collider clear of the water, including any cached contact pairs.
     Body.setPosition(f.body, { x: f.x, y: lake.y + 500 });
     this.spray(f.x, lake.y, 'ice');
     this.sim.emit({ type: 'resortBeat', kind: 'floeBreak', x: f.x, y: lake.y });
   }
 
   private lakeTick() {
-    const { gary: g, now } = this.sim;
+    const { now } = this.sim;
+    const alive = this.sim.garys.filter((g) => g.alive);
     for (const f of this.floes) {
       if (f.broken) continue;
       const besideHole = this.floes.some(other => other.broken && Math.abs(other.home - f.home) === lake.width);
       f.x = f.home + (besideHole ? 13 * Math.sin(now * W.driftSpeed + f.home) : 0);
       const pillar = this.sim.powers.pillars.find(p => Math.abs(p.x - f.x) < 75 && p.h > 5);
       const liftBy = pillar ? Math.min(70, pillar.h * .6) : 0;
-      const contact = Math.abs(g.x - f.x) < lake.width * .5 + 6 && Math.abs(g.feetY - (lake.y + f.offset)) < 14;
-      if (contact && !f.landed) {
+      const toucher = alive.find(
+        (g) => Math.abs(g.x - f.x) < lake.width * .5 + 6 && Math.abs(g.feetY - (lake.y + f.offset)) < 14,
+      );
+      const contact = Boolean(toucher);
+      if (contact && toucher && !f.landed) {
+        const r = this.riders[this.slotOf(toucher)];
         if (!f.cracks) this.sim.emit({ type: 'corniceCrack', x: f.x, y: lake.y });
-        f.cracks += g.prevVel.y > W.iceBreak || (this.fishJumped && g.prevVel.y > 5.5) || this.ride === 'ball' ? 1 : .1;
+        f.cracks += toucher.prevVel.y > W.iceBreak || (r.fishJumped && toucher.prevVel.y > 5.5) || r.ride === 'ball' ? 1 : .1;
       }
       f.landed = contact;
-      if (contact) {
+      if (contact && toucher) {
+        const r = this.riders[this.slotOf(toucher)];
         const isWeak = resort.weakIce.some(n => this.floes[n] === f);
         f.cracks += isWeak ? .0085 : .0045;
-        // Keep Gary gliding briskly across the ice floes instead of bogging down to 0.7 px/tick.
-        if (!this.ride && g.body.velocity.x >= 0 && g.body.velocity.x < 2.6) {
-          Body.setVelocity(g.body, { x: g.body.velocity.x + .12, y: g.body.velocity.y });
+        if (!r.ride && toucher.body.velocity.x >= 0 && toucher.body.velocity.x < 2.6) {
+          Body.setVelocity(toucher.body, { x: toucher.body.velocity.x + .12, y: toucher.body.velocity.y });
         }
       }
       if (f.cracks >= 1) { this.shatter(f); continue; }
       const wave = f.cracks ? Math.sin(now * .004 + f.x) * 3 : 0;
       f.offset += ((contact ? 4 : 0) + wave - liftBy - f.offset) * .12;
-      f.tilt += (((pillar ? f.x - pillar.x : 0) * .006 + (contact ? (g.x - f.x) * .0008 : 0)) - f.tilt) * .12;
+      f.tilt += (((pillar ? f.x - pillar.x : 0) * .006 + (contact && toucher ? (toucher.x - f.x) * .0008 : 0)) - f.tilt) * .12;
       Body.setPosition(f.body, { x: f.x, y: lake.y + 12 + f.offset });
       Body.setAngle(f.body, f.tilt);
     }
-    const inLake = this.overLake(g.x);
-    if (inLake && !this.fishSeen && g.x > lake.x + 80) {
-      this.fishSeen = true;
-      g.say('?', 600, 'notice');
-    }
-    if (inLake && !this.fishJumped && g.x > lake.x + 440 && g.grounded(now)) {
-      this.fishJumped = true;
-      g.say('FISH!! COME HERE!!', 1200, 'lure');
-      Body.setVelocity(g.body, { x: g.body.velocity.x, y: -7 });
-      g.lastGroundAt = -Infinity;
-    }
-    if ((inLake && g.feetY > lake.y + 27) || (this.overRiver(g.x) && g.feetY > resort.river.y + 30)) {
-      if (!this.submerged) {
-        if (this.ride) this.leave();
-        g.say('the floor is soup!', 1400, 'startled');
-        this.sim.message('Thin ice! Gust Gary up and out!', W.swimMs);
-        this.sim.emit({ type: 'resortBeat', kind: 'submerge', x: g.x, y: g.y });
+    for (const g of alive) {
+      const r = this.riders[this.slotOf(g)];
+      const inLake = this.overLake(g.x);
+      if (inLake && !r.fishSeen && g.x > lake.x + 80) {
+        r.fishSeen = true;
+        g.say('?', 600, 'notice');
       }
-      this.submerged += TICK_MS;
-      if (this.submerged >= W.swimMs) this.sim.killGary('The fish declined the invitation.', 'drowned');
-      else if (g.body.velocity.y > 0) Body.setVelocity(g.body, { x: g.body.velocity.x * .94, y: g.body.velocity.y * .55 });
-    } else this.submerged = 0;
+      if (inLake && !r.fishJumped && g.x > lake.x + 440 && g.grounded(now)) {
+        r.fishJumped = true;
+        g.say('FISH!! COME HERE!!', 1200, 'lure');
+        Body.setVelocity(g.body, { x: g.body.velocity.x, y: -7 });
+        g.lastGroundAt = -Infinity;
+      }
+      if ((inLake && g.feetY > lake.y + 27) || (this.overRiver(g.x) && g.feetY > resort.river.y + 30)) {
+        if (!r.submerged) {
+          if (r.ride) this.leaveFor(g, r);
+          g.say('the floor is soup!', 1400, 'startled');
+          this.sim.message('Thin ice! Gust Gary up and out!', W.swimMs);
+          this.sim.emit({ type: 'resortBeat', kind: 'submerge', x: g.x, y: g.y });
+        }
+        r.submerged += TICK_MS;
+        if (r.submerged >= W.swimMs) {
+          r.submerged = 0;
+          this.sim.killGary('The fish declined the invitation.', 'drowned', g);
+        } else if (g.body.velocity.y > 0) {
+          Body.setVelocity(g.body, { x: g.body.velocity.x * .94, y: g.body.velocity.y * .55 });
+        }
+      } else {
+        r.submerged = 0;
+      }
+    }
   }
 
   private overRiver(x: number) {
@@ -472,34 +606,38 @@ export class WinterRun {
   }
 
   private riverTick() {
-    const { gary: g, now } = this.sim;
+    const { now } = this.sim;
     const { y } = resort.river;
-    if (this.riverBroken || !this.overRiver(g.x) || g.feetY < y || g.previousFeetY > y + 6) return;
-    if (g.body.velocity.x < W.skimSpeed || g.body.velocity.y > W.iceBreak || this.radius >= W.cabinRadius) {
-      this.riverBroken = true;
-      this.riverBrokenAt = now;
-      this.spray(g.x, y, 'ice');
-      this.sim.emit({ type: 'resortBeat', kind: 'riverBreak', x: g.x, y });
-      return;
+    if (this.riverBroken) return;
+    for (const g of this.sim.garys) {
+      if (!g.alive || !this.overRiver(g.x) || g.feetY < y || g.previousFeetY > y + 6) continue;
+      const r = this.riders[this.slotOf(g)];
+      if (g.body.velocity.x < W.skimSpeed || g.body.velocity.y > W.iceBreak || r.radius >= W.cabinRadius) {
+        this.riverBroken = true;
+        this.riverBrokenAt = now;
+        this.spray(g.x, y, 'ice');
+        this.sim.emit({ type: 'resortBeat', kind: 'riverBreak', x: g.x, y });
+        return;
+      }
+      Body.setPosition(g.body, { x: g.x, y: y - GARY.radius });
+      Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
+      g.lastGroundAt = g.lastIceAt = now;
     }
-    Body.setPosition(g.body, { x: g.x, y: y - GARY.radius });
-    Body.setVelocity(g.body, { x: g.body.velocity.x, y: 0 });
-    g.lastGroundAt = g.lastIceAt = now;
   }
 
   /** A sighting, followed by a decision. The first warning stays armed if Gary backs up. */
-  private announce(x: number, line: string, help: string) {
-    const { gary: g, now } = this.sim;
-    const range = this.ride ? W.warningDistance : clamp(g.body.velocity.x * 100, 480, W.warningDistance);
-    if (x < g.x || this.tempted.has(x)) return false;
-    if (!this.warnings.has(x) && x - g.x > range) return false;
-    const seen = this.warnings.get(x);
+  private announce(g: Gary, r: WinterRiderState, x: number, line: string, help: string) {
+    const { now } = this.sim;
+    const range = r.ride ? W.warningDistance : clamp(g.body.velocity.x * 100, 480, W.warningDistance);
+    if (x < g.x || r.tempted.has(x)) return false;
+    if (!r.warnings.has(x) && x - g.x > range) return false;
+    const seen = r.warnings.get(x);
     if (seen === undefined) {
-      this.warnings.set(x, now);
-      if (!this.crushing && !this.wave?.burial) g.say('?', 500, 'notice');
+      r.warnings.set(x, now);
+      if (!r.crushing && !this.wave?.burial) g.say('?', 500, 'notice');
     } else if (now - seen >= 500) {
-      this.tempted.add(x);
-      if (!this.crushing && !this.wave?.burial) {
+      r.tempted.add(x);
+      if (!r.crushing && !this.wave?.burial) {
         g.say(line, 1100, 'lure');
         this.sim.message(help, 1650);
       }
@@ -508,46 +646,46 @@ export class WinterRun {
     return false;
   }
 
-  private risks() {
-    const { gary: g, now } = this.sim;
+  private risksFor(g: Gary, r: WinterRiderState) {
+    const { now } = this.sim;
     for (const [a, b, floor] of resort.gaps) {
       if (g.x > a && g.x < b && g.feetY >= floor - 45 && !g.inRespawnProtection(now)) {
         if (a !== resort.river.x) {
-          this.launchWreckedRide(false);
-          this.ride = null;
+          this.launchWreckedRide(g, r, false);
+          r.ride = null;
           this.spray(g.x, floor - 28, 'ice', 14, 36, 22, 0);
           this.spray(g.x, floor - 36, 'snow', 8, 36, 18, 0);
           this.sim.emit({ type: 'snowballSmash', x: g.x, y: floor - 30, r: 58 });
           Body.setVelocity(g.body, { x: g.body.velocity.x * 0.35, y: -3.6 });
         }
-        this.sim.killGary('Discovered the bottom of a bottomless crevasse.', 'spiked');
+        this.sim.killGary('Discovered the bottom of a bottomless crevasse.', 'spiked', g);
         return;
       }
       if (a === resort.liftGapX || a === resort.river.x) continue;
       if (a === resort.bridgeGapX) {
-        this.announce(a, '! BRIDGE!! RACE!!', 'Missing planks ahead. Launch from the broken end!');
-      } else if (this.announce(a, '! BIG JUMP!!', 'Crevasse ahead. Lift off or catch Gary with Nimbus!') && this.ride === 'board') {
+        this.announce(g, r, a, '! BRIDGE!! RACE!!', 'Missing planks ahead. Launch from the broken end!');
+      } else if (this.announce(g, r, a, '! BIG JUMP!!', 'Crevasse ahead. Lift off or catch Gary with Nimbus!') && r.ride === 'board') {
         Body.setVelocity(g.body, { x: Math.max(8, g.body.velocity.x), y: g.body.velocity.y });
       }
     }
-    if (this.chase && g.x >= resort.bridgeLanding && !this.turned && g.grounded(now) && this.announce(resort.turnBackX, '! WAIT FOR ME!!', 'Gary is turning back! Gust him away from the wave.')) {
-      this.turned = true;
+    if (this.chase && g.x >= resort.bridgeLanding && !r.turned && g.grounded(now) && this.announce(g, r, resort.turnBackX, '! WAIT FOR ME!!', 'Gary is turning back! Gust him away from the wave.')) {
+      r.turned = true;
       Body.setVelocity(g.body, { x: -2, y: g.body.velocity.y });
       g.facing = -1;
     }
     for (const p of this.props) {
-      if (p.broken >= 0 || (this.ride === 'ball' && this.radius >= W.cabinRadius)) continue;
+      if (p.broken >= 0 || (r.ride === 'ball' && r.radius >= W.cabinRadius)) continue;
       if (p.kind === 'scenery') continue;
-      if (p.kind === 'tree') this.announce(p.homeX, '! CHRISTMAS TREE!!', 'Practice pine! Gust back to slow the sled.');
-      if (p.kind === 'rock') this.announce(p.homeX, '! PET ROCK!!', 'Brake or jump the boulder!');
-      if (p.kind === 'bear' && this.announce(p.homeX, '! BEAR!! HUG!!', 'Gust the bear away or roll through it!') && this.ride && g.grounded(now)) {
+      if (p.kind === 'tree') this.announce(g, r, p.homeX, '! CHRISTMAS TREE!!', 'Practice pine! Gust back to slow the sled.');
+      if (p.kind === 'rock') this.announce(g, r, p.homeX, '! PET ROCK!!', 'Brake or jump the boulder!');
+      if (p.kind === 'bear' && this.announce(g, r, p.homeX, '! BEAR!! HUG!!', 'Gust the bear away or roll through it!') && r.ride && g.grounded(now)) {
         Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, 9), y: g.body.velocity.y });
       }
     }
   }
 
   private scenery() {
-    const { gary: g, now } = this.sim;
+    const { now } = this.sim;
     const wave = this.wave;
     for (const h of this.sim.hazards) {
       if (!(h instanceof RollingBoulder) || !h.godMade || h.removed || this.sim.powers.isBodyChronoFrozen(h.body)) continue;
@@ -562,70 +700,83 @@ export class WinterRun {
         p.broken = now;
       }
     }
+    const alive = this.sim.garys.filter((g) => g.alive);
     for (const d of this.drifts) {
       if (d.depth <= 0) continue;
       const y = this.sim.heightAt(d.x);
       if (this.sim.powers.pillars.some(p => p.phase === 'rise' && Math.abs(p.x - d.x) < 70)) {
         d.depth = 0;
         this.sim.emit({ type: 'snowballSmash', x: d.x, y, r: 35 });
-      } else if (Math.abs(g.x - d.x) < 19 && g.feetY > y - d.depth && !d.hard) {
-        if (!d.tunnel) {
-          d.tunnel = true;
-          this.sim.emit({ type: 'powderLand', x: d.x, y: y - d.depth });
+      } else {
+        for (const g of alive) {
+          if (Math.abs(g.x - d.x) < 19 && g.feetY > y - d.depth && !d.hard) {
+            if (!d.tunnel) {
+              d.tunnel = true;
+              this.sim.emit({ type: 'powderLand', x: d.x, y: y - d.depth });
+            }
+            const r = this.riders[this.slotOf(g)];
+            if (!r.ride && g.grounded(now) && g.body.velocity.x > 0) {
+              Body.setVelocity(g.body, { x: g.body.velocity.x * (g.body.velocity.x > 3 ? .96 : W.tunnelDrag), y: g.body.velocity.y });
+            }
+          }
         }
-        if (!this.ride && g.grounded(now) && g.body.velocity.x > 0)
-          Body.setVelocity(g.body, { x: g.body.velocity.x * (g.body.velocity.x > 3 ? .96 : W.tunnelDrag), y: g.body.velocity.y });
       }
     }
     for (const p of this.props) {
       if (p.broken >= 0) continue;
       const front = wave?.state === 'flowing' && wave.frontX >= p.x && p.x >= wave.def.ridgeX;
       if (!front && p.kind === 'scenery') continue;
-      const hitReach = p.kind === 'rock' ? 38 : p.kind === 'tree' ? 32 : 22;
-      if (!front && Math.abs(p.x - g.x) > Math.max(hitReach, this.radius)) continue;
       const y = this.sim.heightAt(p.x);
       const gate = p.kind === 'gate';
       const hut = p.kind === 'hut';
-      const big = this.ride === 'ball' && this.radius >= W.cabinRadius;
-      if (!front) {
+      const hitReach = p.kind === 'rock' ? 38 : p.kind === 'tree' ? 32 : 22;
+
+      if (front) {
+        p.broken = now;
+        this.spray(p.x, y - (hut ? 48 : 30), 'wood', hut ? 10 : 5, hut ? 42 : 24, hut ? 32 : 16, 2.5);
+        this.spray(p.x, y - (hut ? 62 : 34), hut ? 'snow' : 'paint', hut ? 8 : 5, hut ? 44 : 26, hut ? 22 : 12, 2.8);
+        continue;
+      }
+
+      for (const g of alive) {
+        const r = this.riders[this.slotOf(g)];
+        if (Math.abs(p.x - g.x) > Math.max(hitReach, r.radius)) continue;
+        const big = r.ride === 'ball' && r.radius >= W.cabinRadius;
         const clearance = y - g.feetY;
         if (clearance > (hut ? 115 : gate ? 110 : p.kind === 'tree' ? 95 : p.kind === 'branch' ? 108 : p.kind === 'rock' ? 56 : 68)) continue;
-        if (p.kind === 'branch' && !this.ride) continue;
+        if (p.kind === 'branch' && !r.ride) continue;
         if (p.kind === 'branch' && clearance < 10 && g.body.velocity.x <= W.safeImpact) continue;
         if (gate && g.feetY >= y - 12 && this.drifts.some(d => Math.abs(d.x - p.x) < 20 && d.depth > 45)) continue;
         if (hut && !big) continue;
         if (!big && (p.kind === 'tree' || p.kind === 'rock' || p.kind === 'bear')) {
-          if (this.cleared.has(p.homeX)) continue;
-          const warned = now - (this.warnings.get(p.homeX) ?? now) >= 1200;
+          if (r.cleared.has(p.homeX)) continue;
+          const warned = now - (r.warnings.get(p.homeX) ?? now) >= 1200;
           if (p.homeX === resort.trees[0] && g.body.velocity.x > W.safeImpact) {
-            this.cleared.add(p.homeX);
+            r.cleared.add(p.homeX);
             p.hitAt = now;
             this.spray(p.x, y - 80, 'pine');
             this.spray(p.x, y - 50, 'snow');
-            this.tumbleUntil = now + W.remountMs;
+            r.tumbleUntil = now + W.remountMs;
             Body.setVelocity(g.body, { x: W.pushOff, y: -W.pushOff });
             g.say('tree hugged back.', 900, 'startled');
             this.sim.message('Practice pine! Gust back before the rock.', 1500);
-            return;
+            continue;
           }
-          if (warned && !g.inRespawnProtection(now) && (p.kind === 'bear' || (g.body.velocity.x > W.safeImpact && now >= this.brakingUntil))) {
+          if (warned && !g.inRespawnProtection(now) && (p.kind === 'bear' || (g.body.velocity.x > W.safeImpact && now >= r.brakingUntil))) {
             p.hitAt = now;
             if (p.kind === 'bear') {
-              this.launchWreckedRide(true);
-              this.ride = null;
-              this.sim.killGary('The bear declined a moving hug.', 'mauled');
+              this.launchWreckedRide(g, r, true);
+              r.ride = null;
+              this.sim.killGary('The bear declined a moving hug.', 'mauled', g);
             } else {
-              // Cartoon face-first slam: rebound backwards off the front face instead of clipping through!
               const impactVx = g.body.velocity.x;
-              this.launchWreckedRide(true);
-              this.ride = null;
+              this.launchWreckedRide(g, r, true);
+              r.ride = null;
               if (p.kind === 'tree') {
-                // Shaking pine canopy: fluttering evergreen sprigs, brown pinecones, and cascading bough snow.
                 this.spray(p.x, y - 92, 'pine', 10, 34, 38, -1.2);
                 this.spray(p.x, y - 78, 'cone', 4, 24, 26, -0.8);
                 this.spray(p.x, y - 105, 'snow', 9, 36, 32, -0.6);
               } else {
-                // Solid granite bonk: bright impact sparks at the front face, jagged stone chips, and snow-cap flakes.
                 this.spray(p.x - 24, y - 30, 'spark', 7, 6, 8, -2.5);
                 this.spray(p.x - 10, y - 34, 'rock', 10, 20, 18, -2.0);
                 this.spray(p.x, y - 54, 'snow', 6, 22, 10, -0.8);
@@ -634,14 +785,13 @@ export class WinterRun {
                 ? { type: 'treeFall', x: p.x, y: y - 30, cleared: 0 }
                 : { type: 'snowballSmash', x: p.x, y: y - 30, r: 44 });
               Body.setVelocity(g.body, { x: -clamp(impactVx * 0.42, 2.8, 5.4), y: -4.4 });
-              this.sim.killGary(p.kind === 'tree' ? 'Found the only pine with a speed limit.' : 'The rock won the staring contest.', 'splat');
+              this.sim.killGary(p.kind === 'tree' ? 'Found the only pine with a speed limit.' : 'The rock won the staring contest.', 'splat', g);
             }
-            return;
+            continue;
           }
           if (p.kind !== 'bear') {
-            // Forgiving pass (braking, early-warning, or grace): hop cleanly over the shoulder instead of ghosting through stone.
-            this.cleared.add(p.homeX);
-            this.carveUntil = now + 520;
+            r.cleared.add(p.homeX);
+            r.carveUntil = now + 520;
             const hopVy = p.kind === 'rock' ? Math.min(g.body.velocity.y, -3.5) : g.body.velocity.y;
             Body.setVelocity(g.body, { x: Math.max(W.pushOff, g.body.velocity.x * .86), y: hopVy });
             if (p.kind === 'rock') {
@@ -655,51 +805,53 @@ export class WinterRun {
             continue;
           }
         }
-        if (p.kind === 'branch' && this.ride && !big) {
+        if (p.kind === 'branch' && r.ride && !big) {
           p.hitAt = now;
-          this.leave(true);
+          this.leaveFor(g, r, true);
           this.spray(p.x, y - 92, 'pine', 8, 28, 14, 1.5);
           this.spray(p.x, y - 98, 'snow', 6, 24, 10, 1.0);
           continue;
         }
-      }
-      p.broken = now;
-      if (!front && this.ride === 'ball') {
-        p.packed = true;
-        this.radius += hut ? 10 : 6;
-        if (p.kind === 'bear') g.say('group hug!', 900, 'babble');
-        if (hut) this.sim.emit({ type: 'resortBeat', kind: 'hutSmash', x: p.x, y: y - 40 });
-        this.sim.emit({ type: 'powderLand', x: p.x, y });
-      } else {
-        this.spray(p.x, y - (hut ? 48 : 30), 'wood', hut ? 10 : 5, hut ? 42 : 24, hut ? 32 : 16, 2.5);
-        this.spray(p.x, y - (hut ? 62 : 34), hut ? 'snow' : 'paint', hut ? 8 : 5, hut ? 44 : 26, hut ? 22 : 12, 2.8);
-        if (!front) {
+        p.broken = now;
+        if (r.ride === 'ball') {
+          p.packed = true;
+          r.radius += hut ? 10 : 6;
+          if (p.kind === 'bear') g.say('group hug!', 900, 'babble');
+          if (hut) this.sim.emit({ type: 'resortBeat', kind: 'hutSmash', x: p.x, y: y - 40 });
+          this.sim.emit({ type: 'powderLand', x: p.x, y });
+        } else {
+          this.spray(p.x, y - (hut ? 48 : 30), 'wood', hut ? 10 : 5, hut ? 42 : 24, hut ? 32 : 16, 2.5);
+          this.spray(p.x, y - (hut ? 62 : 34), hut ? 'snow' : 'paint', hut ? 8 : 5, hut ? 44 : 26, hut ? 22 : 12, 2.8);
           const vx = g.body.velocity.x;
-          if (this.ride && p.x > 1150 && vx > W.wreckSpeed) this.leave(true);
+          if (r.ride && p.x > 1150 && vx > W.wreckSpeed) this.leaveFor(g, r, true);
           else Body.setVelocity(g.body, { x: vx * .94, y: -2 });
         }
+        break;
       }
     }
   }
 
   /** Absorb a hard landing with the vehicle, leaving the rest of Gary's impact rules intact. */
-  wreck() {
-    if (!this.ride || this.ride === 'chair') return false;
-    this.leave(true);
+  wreck(g: Gary = this.sim.gary) {
+    const r = this.riders[this.slotOf(g)];
+    if (!r.ride || r.ride === 'chair') return false;
+    this.leaveFor(g, r, true);
     return true;
   }
 
   tick() {
-    this.previousChairX = this.chairX;
-    this.previousSwing = this.swing;
-    this.previousAngle = this.angle;
-    this.previousSpin = this.spin;
-    const { gary: g, now } = this.sim;
+    for (const slot of [1, 2] as const) {
+      const r = this.riders[slot];
+      r.previousChairX = r.chairX;
+      r.previousSwing = r.swing;
+      r.previousAngle = r.angle;
+      r.previousSpin = r.spin;
+    }
+    const { now } = this.sim;
     for (let i = this.debris.length - 1; i >= 0; i--) {
       const bit = this.debris[i];
       const age = now - bit.born;
       if (bit.kind === 'pine') {
-        // Pine sprigs flutter gently downward with air drag and sway.
         bit.vx *= .965;
         bit.vy = Math.min(2.6, bit.vy + .11);
         bit.x += bit.vx + Math.sin(age * .014 + bit.seed * 6.28) * 1.1;
@@ -732,35 +884,22 @@ export class WinterRun {
       }
       if (age > bit.life || bit.y > this.sim.heightAt(bit.x) + 40) this.debris.splice(i, 1);
     }
-    if (this.wrecked) {
-      const wr = this.wrecked;
-      wr.x += wr.vx;
-      wr.y += wr.vy;
-      wr.vy += .32;
-      wr.angle += wr.spin;
-      const groundY = this.sim.heightAt(wr.x);
-      if (wr.y > groundY) {
-        wr.y = groundY;
-        wr.vy = -Math.abs(wr.vy) * .35;
-        wr.vx *= .72;
-        wr.spin *= .55;
-      }
-      if (now - wr.at > 1500) this.wrecked = null;
-    }
-    if (!g.alive || this.sim.won) {
-      this.ride = null;
-      return;
-    }
-    if (g.trap) { if (this.ride) this.leave(); return; }
-    // A player who flew past the seat can still reverse and board it.
-    if (!this.ride && g.x > lift.x + 100 && g.x < resort.liftGapX && !this.warnings.has(resort.liftGapX)) {
-      this.warnings.set(resort.liftGapX, now);
-      this.sim.message('Missed the chair! Gust back to board or chain Nimbus jumps.', 1800);
-    }
-    // Anchor retries on dry ground before each set piece, even when Gary clears it airborne.
-    if (!this.sim.modifiers.ironGary) for (const x of resort.checkpoints) {
-      if (g.x >= x && g.previousX < x && x > this.sim.checkpoint.x) {
-        this.sim.checkpoint = { x, y: this.sim.heightAt(x) - GARY.radius - 4 };
+    for (const slot of [1, 2] as const) {
+      const r = this.riders[slot];
+      if (r.wrecked) {
+        const wr = r.wrecked;
+        wr.x += wr.vx;
+        wr.y += wr.vy;
+        wr.vy += .32;
+        wr.angle += wr.spin;
+        const groundY = this.sim.heightAt(wr.x);
+        if (wr.y > groundY) {
+          wr.y = groundY;
+          wr.vy = -Math.abs(wr.vy) * .35;
+          wr.vx *= .72;
+          wr.spin *= .55;
+        }
+        if (now - wr.at > 1500) r.wrecked = null;
       }
     }
     for (const p of this.props) {
@@ -770,30 +909,66 @@ export class WinterRun {
       if (p.x <= p.homeX - 60) { p.x = p.homeX - 60; p.dir = 1; }
       else if (p.x >= p.homeX + 60) { p.x = p.homeX + 60; p.dir = -1; }
     }
-    this.risks();
-    if (!g.alive) return;
+
+    for (const g of this.sim.garys) {
+      const r = this.riders[this.slotOf(g)];
+      if (!g.alive || this.sim.won) {
+        r.ride = null;
+        r.submerged = 0;
+        continue;
+      }
+      if (g.trap) {
+        if (r.ride) this.leaveFor(g, r);
+        continue;
+      }
+      if (!r.ride && g.x > lift.x + 100 && g.x < resort.liftGapX && !r.warnings.has(resort.liftGapX)) {
+        r.warnings.set(resort.liftGapX, now);
+        this.sim.message('Missed the chair! Gust back to board or chain Nimbus jumps.', 1800);
+      }
+      if (!this.sim.modifiers.ironGary) for (const x of resort.checkpoints) {
+        if (g.x >= x && g.previousX < x) {
+          this.sim.advanceTrailCheckpoint(g, x, this.sim.heightAt(x) - GARY.radius - 4, false);
+        }
+      }
+      this.risksFor(g, r);
+    }
+
     this.riverTick();
     this.lakeTick();
-    if (!g.alive) return;
     this.scenery();
-    if (!g.alive) return;
+
     if (this.chase && !this.avalancheAnnounced) {
       this.avalancheAnnounced = true;
+      const g = this.sim.garys.find((gr) => gr.alive) ?? this.sim.gary;
       this.sim.emit({ type: 'resortBeat', kind: 'avalancheStart', x: this.wave?.frontX ?? g.x - 200, y: g.y });
     }
-    if (!this.passedFinishGate && g.x >= resort.summitLip - 90 && g.previousX < resort.summitLip - 90) {
-      this.passedFinishGate = true;
-      this.sim.emit({ type: 'resortBeat', kind: 'finishGate', x: resort.summitLip - 90, y: this.sim.heightAt(resort.summitLip - 90) });
+    if (!this.passedFinishGate) {
+      const finisher = this.sim.garys.find(
+        (gr) => gr.alive && gr.x >= resort.summitLip - 90 && gr.previousX < resort.summitLip - 90,
+      );
+      if (finisher) {
+        this.passedFinishGate = true;
+        this.sim.emit({ type: 'resortBeat', kind: 'finishGate', x: resort.summitLip - 90, y: this.sim.heightAt(resort.summitLip - 90) });
+      }
     }
-    for (const r of resort.rides) {
-      if (!this.available(r.x) || g.x < r.x || g.x > r.x + 100) continue;
+
+    for (const g of this.sim.garys) {
+      if (!g.alive || this.sim.won || g.trap) continue;
+      this.stepRider(g, this.riders[this.slotOf(g)], now);
+    }
+  }
+
+  private stepRider(g: Gary, r: WinterRiderState, now: number) {
+    const slot = this.slotOf(g);
+    for (const rDef of resort.rides) {
+      if (!this.available(rDef.x, slot) || g.x < rDef.x || g.x > rDef.x + 100) continue;
       if (g.feetY < this.sim.heightAt(g.x) - 85) continue;
-      if (this.ride) continue;
-      this.pickups.add(r.x);
-      if (now - this.lastCrash > W.remountMs) this.mount(r.kind, r.end);
+      if (r.ride) continue;
+      r.pickups.add(rDef.x);
+      if (now - r.lastCrash > W.remountMs) this.mountFor(g, r, rDef.kind, rDef.end);
     }
-    if (this.ride === 'chair') {
-      this.liftTick();
+    if (r.ride === 'chair') {
+      this.liftTick(g, r);
       return;
     }
     const slope = this.sim.heightAt(g.x) - g.feetY > 28 ? 0 : this.sim.slopeAt(g.x);
@@ -801,105 +976,103 @@ export class WinterRun {
     const ground = now - g.lastGroundAt <= TICK_MS * 1.6 && g.body.velocity.y >= Math.min(0, alongSlope) - 1;
     const v = g.body.velocity;
     for (const x of resort.rolls) {
-      if (this.packed.has(x) || g.x < x || g.x > x + 190 || !ground) continue;
-      this.packed.add(x);
-      if (this.ride !== 'ball') {
-        if (this.ride) this.spray(g.x, g.y, 'snow', 5);
-        this.mount('ball', resort.rollEndX(x));
+      if (r.packed.has(x) || g.x < x || g.x > x + 190 || !ground) continue;
+      r.packed.add(x);
+      if (r.ride !== 'ball') {
+        if (r.ride) this.spray(g.x, g.y, 'snow', 5);
+        this.mountFor(g, r, 'ball', resort.rollEndX(x));
       }
     }
-    if (!this.ride) return;
-    if (g.x >= this.exitX) { this.leave(); return; }
-    if (this.ride === 'ball') {
-      this.spin = (this.spin + (g.x - g.previousX) / this.radius) % (Math.PI * 2);
-      if (ground) this.radius += Math.max(0, g.x - g.previousX) * W.rollGrowth;
-      if (this.radius >= W.burstRadius) {
-        if (!this.crushing) {
+    if (!r.ride) return;
+    if (g.x >= r.exitX) { this.leaveFor(g, r); return; }
+    if (r.ride === 'ball') {
+      r.spin = (r.spin + (g.x - g.previousX) / r.radius) % (Math.PI * 2);
+      if (ground) r.radius += Math.max(0, g.x - g.previousX) * W.rollGrowth;
+      if (r.radius >= W.burstRadius) {
+        if (!r.crushing) {
           this.sim.message('Snowball cracking! Gust up to bail!', W.crushMs);
           g.say('! TOO MUCH WINTER!!', W.crushMs, 'startled');
           this.sim.emit({ type: 'corniceCrack', x: g.x, y: g.y });
           this.sim.emit({ type: 'resortBeat', kind: 'ballCrack', x: g.x, y: g.y });
         }
-        this.radius = W.burstRadius;
-        this.crushing += TICK_MS / W.crushMs;
-        if (this.crushing >= 1) {
-          this.leave();
-          this.sim.killGary('Achieved maximum snow density.', 'snowballed');
+        r.radius = W.burstRadius;
+        r.crushing += TICK_MS / W.crushMs;
+        if (r.crushing >= 1) {
+          this.leaveFor(g, r);
+          this.sim.killGary('Achieved maximum snow density.', 'snowballed', g);
           return;
         }
       }
     }
     if (!ground) {
-      this.airborne = true;
-      this.airTicks++;
-      this.angle = (this.angle + this.omega) % (2 * Math.PI);
-      this.omega *= .986;
-      if (this.ride === 'sled') this.angle += (Math.atan2(v.y, Math.max(2, v.x)) * .55 - this.angle) * .1;
+      r.airborne = true;
+      r.airTicks++;
+      r.angle = (r.angle + r.omega) % (2 * Math.PI);
+      r.omega *= .986;
+      if (r.ride === 'sled') r.angle += (Math.atan2(v.y, Math.max(2, v.x)) * .55 - r.angle) * .1;
       return;
     }
-    this.flipAt = -Infinity;
-    if (this.airborne && this.airTicks > 6) {
-      const error = Math.abs(Math.atan2(Math.sin(this.angle - slope), Math.cos(this.angle - slope)));
-      if (this.ride === 'board' && error > W.headFirst && this.airTicks > 30 && !this.sim.terrain.isPowderAt(g.x)) {
-        this.leave();
-        this.sim.killGary('Landed a perfect headstand. Briefly.', 'splat');
+    r.flipAt = -Infinity;
+    if (r.airborne && r.airTicks > 6) {
+      const error = Math.abs(Math.atan2(Math.sin(r.angle - slope), Math.cos(r.angle - slope)));
+      if (r.ride === 'board' && error > W.headFirst && r.airTicks > 30 && !this.sim.terrain.isPowderAt(g.x)) {
+        this.leaveFor(g, r);
+        this.sim.killGary('Landed a perfect headstand. Briefly.', 'splat', g);
         return;
       }
       const tolerance = W.boardTolerance + (this.sim.mode === 'casual' ? W.casualTolerance : 0);
-      if ((this.ride === 'board' && error > tolerance) || g.prevVel.y > W.wreckFall) {
-        if (this.ride === 'board' && this.sim.terrain.isPowderAt(g.x)) {
-          // Keep the rental for the real jump even after a messy practice flip.
+      if ((r.ride === 'board' && error > tolerance) || g.prevVel.y > W.wreckFall) {
+        if (r.ride === 'board' && this.sim.terrain.isPowderAt(g.x)) {
           this.spray(g.x, g.feetY, 'snow');
-          this.tumbleUntil = now + W.remountMs;
-          this.airborne = false;
-          this.airTicks = this.omega = this.angle = 0;
+          r.tumbleUntil = now + W.remountMs;
+          r.airborne = false;
+          r.airTicks = r.omega = r.angle = 0;
           Body.setVelocity(g.body, { x: W.pushOff, y: 0 });
           g.say('powder tastes cold.', 900, 'startled');
-          if (this.flipPending) {
-            this.flipPending = false;
+          if (r.flipPending) {
+            r.flipPending = false;
             this.flipResult = { score: 2, at: now };
             this.sim.emit({ type: 'resortBeat', kind: 'flipFlub', x: g.x, y: g.feetY });
           }
           return;
         }
-        this.leave(true);
+        this.leaveFor(g, r, true);
         return;
       }
-      this.landedAt = now;
+      r.landedAt = now;
       this.sim.emit({ type: 'powderLand', x: g.x, y: g.feetY });
-      if (this.ride === 'board' && this.airTicks > 24) {
-        this.sim.boostZeal(.15);
-        this.sim.powers.refund(W.trickFaith);
+      if (r.ride === 'board' && r.airTicks > 24) {
+        if (slot === 1) this.sim.boostZeal(.15);
+        this.sim.powers.refund(W.trickFaith, slot);
         g.say('first try.', 900, 'thanks');
-        if (this.flipPending) {
-          this.flipPending = false;
+        if (r.flipPending) {
+          r.flipPending = false;
           this.flipResult = { score: 10, at: now };
           this.sim.emit({ type: 'resortBeat', kind: 'flipStomp', x: g.x, y: g.feetY });
         }
       }
     }
-    this.airTicks = this.omega = 0;
-    this.airborne = false;
-    this.angle = slope;
-    // Matter supplies gravity along the slope. Replace ordinary boot traction with runner drag.
-    const limit = now < this.brakingUntil ? W.safeImpact : W.rideLimit;
+    r.airTicks = r.omega = 0;
+    r.airborne = false;
+    r.angle = slope;
+    const limit = now < r.brakingUntil ? W.safeImpact : W.rideLimit;
     const vx = clamp(v.x < W.pushOff ? v.x + .14 : v.x * (1 + g.body.frictionAir - W.rideDrag), -W.rideLimit, limit);
     Body.setVelocity(g.body, { x: vx, y: v.y });
     for (const x of resort.jumps) {
       const assisted = x !== resort.escapeRamp;
-      if (this.usedLips.has(x) || g.x < x || g.x > x + 42 || vx < (assisted ? W.pushOff : 6.5)) continue;
-      this.usedLips.add(x);
+      if (r.usedLips.has(x) || g.x < x || g.x > x + 42 || vx < (assisted ? W.pushOff : 6.5)) continue;
+      r.usedLips.add(x);
       const speed = x === resort.bridgeRamp ? W.rideLimit : assisted ? Math.max(W.rampSpeed, vx) : vx;
       const launch = W.rampLift * clamp(speed / 9.5, .45, 1.35);
       Body.setVelocity(g.body, { x: speed, y: -launch });
       g.lastGroundAt = -Infinity;
-      if (this.ride === 'board') {
+      if (r.ride === 'board') {
         const flip = resort.boardFlips.find(f => f.x === x);
-        this.omega = flip ? W.flipSpin * flip.spin : .022;
+        r.omega = flip ? W.flipSpin * flip.spin : .022;
         if (flip) {
-          this.flipAt = now;
-          this.flipDirection = Math.sign(flip.spin);
-          this.flipPending = true;
+          r.flipAt = now;
+          r.flipDirection = Math.sign(flip.spin);
+          r.flipPending = true;
           g.say(flip.line, 950, 'lure');
           this.sim.emit({ type: 'resortBeat', kind: 'flipLaunch', x: g.x, y: g.y, intensity: flip.spin < 0 ? 1 : 0.6 });
         }

@@ -226,22 +226,21 @@ export class MirageRun {
     }
   }
 
-  /** True while Gary is inside the Cut-Away Sun-Clock Temple's main optical chambers (for camera framing). */
+  /** True while either Gary is inside the Cut-Away Sun-Clock Temple's main optical chambers (for camera framing). */
   get templeGallery(): boolean {
-    const gx = this.sim.gary.x;
-    return (gx >= 4750 && gx <= 5620) || (gx >= 6480 && gx <= 7320);
+    return this.sim.garys.some((g) => (g.x >= 4750 && g.x <= 5620) || (g.x >= 6480 && g.x <= 7320));
   }
 
   /** True during the Great Pyramid Sun-Dial Alignment climax (for heroic camera pullback). */
   get climax(): boolean {
-    const gx = this.sim.gary.x;
-    return gx >= 10040 && gx <= 11880;
+    return this.sim.garys.some((g) => g.x >= 10040 && g.x <= 11880);
   }
 
   /** Compact, loadout-aware top-right pill cue (kept <= 24 chars so HUD never collides at 1280x720). */
   get guidance(): string {
-    const g = this.sim.gary;
-    if (!g.alive || this.sim.won) return '';
+    const alive = this.sim.garys.filter((gr) => gr.alive);
+    if (alive.length === 0 || this.sim.won) return '';
+    const g = alive.reduce((best, cur) => (cur.x > best.x ? cur : best), alive[0]);
     const x = g.x;
     const p = this.sim.powers;
 
@@ -404,15 +403,18 @@ export class MirageRun {
     }
   }
 
-  private popMirage(m: MirageDecoyState, now: number, byGary: boolean, refund = false) {
+  private readonly hourglassBuryBySlot: Record<1 | 2, number> = { 1: 0, 2: 0 };
+
+  private popMirage(m: MirageDecoyState, now: number, byGary: boolean, refund = false, triggerGary?: Sim['gary']) {
     if (m.state === 'gone') return;
     m.state = 'gone';
     m.poppedAt = now;
     m.shimmer = 0;
     this.emitDebris(m.def.x, m.def.y - 24, 16, 'sparkle', 5.2, -4.6, 5, 13, 860);
     this.emitDebris(m.def.x, m.def.y - 10, 8, 'sand', 3.4, -2.6, 4, 9, 680);
-    if (byGary && this.sim.gary.alive) {
-      this.sim.gary.say(this.sim.gary.line(LINES.miragePop), 1300, 'aww');
+    const speaker = triggerGary ?? this.sim.gary;
+    if (byGary && speaker.alive) {
+      speaker.say(speaker.line(LINES.miragePop), 1300, 'aww');
     } else if (!byGary && refund) {
       const amt = this.sim.powers.refund(5);
       if (amt > 0) this.sim.message(`Mirage Dispelled! +${amt} Faith`, 1300);
@@ -472,8 +474,9 @@ export class MirageRun {
     this.emitDebris(m.def.x, m.def.y, 12, 'crystal', 5.0, -4.8, 5, 12, 860);
     this.emitDebris(m.def.x, m.def.y, 8, 'lapis', 4.2, -3.8, 5, 11, 800);
     if (wasRest) {
-      if (this.sim.gary.alive && Math.abs(this.sim.gary.x - m.def.x) < 460) {
-        this.sim.gary.say(this.sim.gary.line(LINES.mirrorLock), 1200, 'thanks');
+      const near = this.sim.garys.find((gr) => gr.alive && Math.abs(gr.x - m.def.x) < 460);
+      if (near) {
+        near.say(near.line(LINES.mirrorLock), 1200, 'thanks');
       }
       if (refund) {
         const bonus = m.def.id === 'capstone' ? Math.round(MIRAGE.actionFaithRefund * 1.25) : MIRAGE.actionFaithRefund;
@@ -718,25 +721,28 @@ export class MirageRun {
     for (const m of this.mirages) {
       if (m.state !== 'active') continue;
       m.shimmer = 0.78 + 0.22 * Math.sin(now * 0.008 + m.def.x * 0.01);
-      // Fake Shortcut Sun baits Gary into an eager leap toward it (and Pendulum #2) unless dispelled first!
-      if (
-        m.def.kind === 'fakeSun' &&
-        g.alive &&
-        !this.sim.won &&
-        !g.inRespawnProtection(now) &&
-        g.grounded(now) &&
-        now - m.baitedAt >= 3500 &&
-        g.x >= m.def.x - 155 &&
-        g.x <= m.def.x - 20 &&
-        Math.abs(g.y - m.def.y) <= 270
-      ) {
-        m.baitedAt = now;
-        g.say(g.line(LINES.fakeSunBait), 1200, 'notice');
-        Matter.Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, 4.1), y: -7.6 });
-        g.lastGroundAt = -1e9;
-      }
-      if (g.alive && Math.hypot(g.x - m.def.x, g.y - (m.def.y - 26)) <= MIRAGE.miragePopDist) {
-        this.popMirage(m, now, true);
+      for (const gr of this.sim.garys) {
+        // Fake Shortcut Sun baits Gary into an eager leap toward it (and Pendulum #2) unless dispelled first!
+        if (
+          m.def.kind === 'fakeSun' &&
+          gr.alive &&
+          !this.sim.won &&
+          !gr.inRespawnProtection(now) &&
+          gr.grounded(now) &&
+          now - m.baitedAt >= 3500 &&
+          gr.x >= m.def.x - 155 &&
+          gr.x <= m.def.x - 20 &&
+          Math.abs(gr.y - m.def.y) <= 270
+        ) {
+          m.baitedAt = now;
+          gr.say(gr.line(LINES.fakeSunBait), 1200, 'notice');
+          Matter.Body.setVelocity(gr.body, { x: Math.max(gr.body.velocity.x, 4.1), y: -7.6 });
+          gr.lastGroundAt = -1e9;
+        }
+        if (gr.alive && Math.hypot(gr.x - m.def.x, gr.y - (m.def.y - 26)) <= MIRAGE.miragePopDist) {
+          this.popMirage(m, now, true, false, gr);
+          break;
+        }
       }
     }
 
@@ -751,14 +757,18 @@ export class MirageRun {
         const pit0 = this.sim.hazardsOf(QuicksandPit)[0];
         if (pit0) {
           pit0.externalSealed = true;
-          if (g.target === pit0) g.loseInterest(now, 'neat bridge!!', 1400, 'thanks');
+          for (const gr of this.sim.garys) {
+            if (gr.target === pit0) gr.loseInterest(now, 'neat bridge!!', 1400, 'thanks');
+          }
         }
-        // If Gary was partially sunk in Quicksand #1 when the obelisk slammed across, lift him cleanly onto the bridge!
-        if (g.alive && g.x >= ob.bridgeX1 - 16 && g.x <= ob.bridgeX2 + 16 && g.y + GARY.radius > ob.bridgeY - 4) {
-          Matter.Body.setPosition(g.body, { x: g.x, y: ob.bridgeY - GARY.radius - 2 });
-          Matter.Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, 1.8), y: -2.2 });
-          g.quicksandSink = 0;
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 360);
+        // If any Gary was partially sunk in Quicksand #1 when the obelisk slammed across, lift them cleanly onto the bridge!
+        for (const gr of this.sim.garys) {
+          if (gr.alive && gr.x >= ob.bridgeX1 - 16 && gr.x <= ob.bridgeX2 + 16 && gr.y + GARY.radius > ob.bridgeY - 4) {
+            Matter.Body.setPosition(gr.body, { x: gr.x, y: ob.bridgeY - GARY.radius - 2 });
+            Matter.Body.setVelocity(gr.body, { x: Math.max(gr.body.velocity.x, 1.8), y: -2.2 });
+            gr.quicksandSink = 0;
+            gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 360);
+          }
         }
       }
       if (t >= 1) {
@@ -823,58 +833,63 @@ export class MirageRun {
     this.hourglass.streamBendX += (targetBendX - this.hourglass.streamBendX) * 0.18;
     this.hourglass.streamBottomY = pillarTopY !== null ? Math.max(hg.spoutY + 24, pillarTopY) : hg.floorY;
 
-    // Live sand stream lures & pins Gary playfully in the pouring sandbox pile unless recently rescued by a power!
-    const recentlyRescued = now - g.lastGodTouchAt < 380;
-    const underSandfall =
-      g.alive &&
-      !this.sim.won &&
-      !g.inRespawnProtection(now) &&
-      !recentlyRescued &&
-      this.hourglass.flow > 0.45 &&
-      !this.hourglass.frozen &&
-      !clamped &&
-      !bendActive &&
-      g.y >= hg.spoutY + 18 &&
-      g.y <= this.hourglass.streamBottomY + 16 &&
-      Math.abs(g.x - hg.spoutX) <= hg.width * 0.85 + GARY.radius * 0.85;
+    // Live sand stream lures & pins each Gary independently in the pouring sandbox pile unless recently rescued!
+    for (const gr of this.sim.garys) {
+      const slot: 1 | 2 = gr === this.sim.gary2 ? 2 : 1;
+      const recentlyRescued = now - gr.lastGodTouchAt < 380;
+      const underSandfall =
+        gr.alive &&
+        !this.sim.won &&
+        !gr.inRespawnProtection(now) &&
+        !recentlyRescued &&
+        this.hourglass.flow > 0.45 &&
+        !this.hourglass.frozen &&
+        !clamped &&
+        !bendActive &&
+        gr.y >= hg.spoutY + 18 &&
+        gr.y <= this.hourglass.streamBottomY + 16 &&
+        Math.abs(gr.x - hg.spoutX) <= hg.width * 0.85 + GARY.radius * 0.85;
 
-    if (underSandfall) {
-      // Stop Gary's forward walk escape and center him softly inside the growing sand mound until rescued or buried.
-      g.inQuicksand = true;
-      g.interruptPray(now);
-      const centerVx = Math.max(-0.9, Math.min(0.9, (hg.spoutX - g.x) * 0.09));
-      const vy = Math.min(4.8, g.body.velocity.y + MIRAGE.hourglassSandPush);
-      Matter.Body.setVelocity(g.body, { x: centerVx, y: vy });
-      this.hourglass.bury = Math.min(1, this.hourglass.bury + TICK_MS / Math.max(1200, MIRAGE.hourglassBuryMs));
-      g.quicksandSink = Math.max(g.quicksandSink, this.hourglass.bury);
-      if (now - this.hourglass.lastBarkAt >= 2400) {
-        this.hourglass.lastBarkAt = now;
-        g.say(g.line(LINES.hourglassSand), 1200, 'babble');
+      if (underSandfall) {
+        gr.inQuicksand = true;
+        gr.interruptPray(now);
+        const centerVx = Math.max(-0.9, Math.min(0.9, (hg.spoutX - gr.x) * 0.09));
+        const vy = Math.min(4.8, gr.body.velocity.y + MIRAGE.hourglassSandPush);
+        Matter.Body.setVelocity(gr.body, { x: centerVx, y: vy });
+        this.hourglassBuryBySlot[slot] = Math.min(1, this.hourglassBuryBySlot[slot] + TICK_MS / Math.max(1200, MIRAGE.hourglassBuryMs));
+        gr.quicksandSink = Math.max(gr.quicksandSink, this.hourglassBuryBySlot[slot]);
+        if (now - this.hourglass.lastBarkAt >= 2400) {
+          this.hourglass.lastBarkAt = now;
+          gr.say(gr.line(LINES.hourglassSand), 1200, 'babble');
+        }
+        if (Math.floor(now / 80) !== Math.floor((now - TICK_MS) / 80)) {
+          this.emitDebris(gr.x, gr.y - 16, 2, 'sand', 2.6, -1.8, 4, 8, 480);
+        }
+        if (this.hourglassBuryBySlot[slot] >= 1) {
+          this.hourglassBuryBySlot[slot] = 0;
+          this.sim.killGary(gr.line(CAUSES.quicksunk), 'quicksunk', gr);
+        }
+      } else if (this.hourglassBuryBySlot[slot] > 0) {
+        this.hourglassBuryBySlot[slot] = Math.max(0, this.hourglassBuryBySlot[slot] - TICK_MS / 550);
       }
-      if (Math.floor(now / 80) !== Math.floor((now - TICK_MS) / 80)) {
-        this.emitDebris(g.x, g.y - 16, 2, 'sand', 2.6, -1.8, 4, 8, 480);
-      }
-      if (this.hourglass.bury >= 1) {
-        this.hourglass.bury = 0;
-        this.sim.killGary(g.line(CAUSES.quicksunk), 'quicksunk');
-      }
-    } else if (this.hourglass.bury > 0) {
-      this.hourglass.bury = Math.max(0, this.hourglass.bury - TICK_MS / 550);
     }
+    this.hourglass.bury = Math.max(this.hourglassBuryBySlot[1], this.hourglassBuryBySlot[2]);
 
     // High-Road Solar Zeal Boost: navigating elevated sandstone decks rewards Gary with crisp speed & Zeal!
-    if (g.alive && !this.sim.won && g.grounded(now)) {
-      const onUpperDeck = this.sim.terrain.platforms.some(
-        (p) => g.x >= p.x1 + 10 && g.x <= p.x2 - 10 && Math.abs(g.feetY - p.y) <= 18,
-      );
-      if (onUpperDeck) {
-        if (g.body.velocity.x < 4.5) {
-          Matter.Body.setVelocity(g.body, { x: Math.min(4.6, g.body.velocity.x + 0.32), y: g.body.velocity.y });
-        }
-        if (now - this.lastHighRoadBoostAt >= 1200) {
-          this.lastHighRoadBoostAt = now;
-          this.sim.boostZeal(0.32);
-          this.emitDebris(g.x - 10, g.feetY - 6, 4, 'crystal', 2.4, -2.2, 4, 8, 520);
+    for (const gr of this.sim.garys) {
+      if (gr.alive && !this.sim.won && gr.grounded(now)) {
+        const onUpperDeck = this.sim.terrain.platforms.some(
+          (p) => gr.x >= p.x1 + 10 && gr.x <= p.x2 - 10 && Math.abs(gr.feetY - p.y) <= 18,
+        );
+        if (onUpperDeck) {
+          if (gr.body.velocity.x < 4.5) {
+            Matter.Body.setVelocity(gr.body, { x: Math.min(4.6, gr.body.velocity.x + 0.32), y: gr.body.velocity.y });
+          }
+          if (now - this.lastHighRoadBoostAt >= 1200) {
+            this.lastHighRoadBoostAt = now;
+            if (gr === g) this.sim.boostZeal(0.32);
+            this.emitDebris(gr.x - 10, gr.feetY - 6, 4, 'crystal', 2.4, -2.2, 4, 8, 520);
+          }
         }
       }
     }
@@ -935,34 +950,36 @@ export class MirageRun {
           m.occludedByPower = cast.occludedByPower;
           m.crystalCharged = false;
 
-          // Scorch Gary fairly if he walks through the live reflected hazard beam (same crisp hit radius as SolarPrism!).
-          if (g.alive && !this.sim.won && !g.inRespawnProtection(now)) {
-            const dist = g.distToSegment(m.beamOriginX, m.beamOriginY, m.beamEndX, m.beamEndY);
-            const hitR = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.9;
-            if (dist <= hitR) {
-              g.inSolarBeam = true;
-              g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / Math.max(180, MIRAGE.mirrorScorchGraceMs));
-              if (g.solarHeat >= 1) {
-                if (!this.emittingSelf) {
-                  this.emittingSelf = true;
-                  this.sim.emit({ type: 'solarScorch', x: g.x, y: g.y });
-                  this.emittingSelf = false;
+          // Scorch every Gary fairly if they walk through the live reflected hazard beam (same crisp hit radius as SolarPrism!).
+          for (const gr of this.sim.garys) {
+            if (gr.alive && !this.sim.won && !gr.inRespawnProtection(now)) {
+              const dist = gr.distToSegment(m.beamOriginX, m.beamOriginY, m.beamEndX, m.beamEndY);
+              const hitR = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.9;
+              if (dist <= hitR) {
+                gr.inSolarBeam = true;
+                gr.solarHeat = Math.min(1, gr.solarHeat + TICK_MS / Math.max(180, MIRAGE.mirrorScorchGraceMs));
+                if (gr.solarHeat >= 1) {
+                  if (!this.emittingSelf) {
+                    this.emittingSelf = true;
+                    this.sim.emit({ type: 'solarScorch', x: gr.x, y: gr.y });
+                    this.emittingSelf = false;
+                  }
+                  this.sim.killGary(gr.line(CAUSES.solarPrism), 'scorched', gr);
                 }
-                this.sim.killGary(g.line(CAUSES.solarPrism), 'scorched');
-              }
-            } else if (m.occludedByPower && now - m.lastEclipseAt >= SOLAR_PRISM.eclipseCooldownMs) {
-              const rdx = Math.cos(m.beamAngle);
-              const rdy = Math.sin(m.beamAngle);
-              const proj = (g.x - m.beamOriginX) * rdx + (g.y - m.beamOriginY) * rdy;
-              const perp = Math.abs((g.x - m.beamOriginX) * -rdy + (g.y - m.beamOriginY) * rdx);
-              if (proj > m.beamLength + 4 && proj <= def.restReflectRange && perp <= hitR + 22) {
-                m.lastEclipseAt = now;
-                const amt = this.sim.powers.refund(SYNERGY.eclipseRefund);
-                this.sim.boostZeal(SYNERGY.eclipseZeal);
-                if (!this.emittingSelf) {
-                  this.emittingSelf = true;
-                  this.sim.emit({ type: 'synergy', kind: 'eclipse', x: g.x, y: g.y, refund: amt });
-                  this.emittingSelf = false;
+              } else if (m.occludedByPower && now - m.lastEclipseAt >= SOLAR_PRISM.eclipseCooldownMs) {
+                const rdx = Math.cos(m.beamAngle);
+                const rdy = Math.sin(m.beamAngle);
+                const proj = (gr.x - m.beamOriginX) * rdx + (gr.y - m.beamOriginY) * rdy;
+                const perp = Math.abs((gr.x - m.beamOriginX) * -rdy + (gr.y - m.beamOriginY) * rdx);
+                if (proj > m.beamLength + 4 && proj <= def.restReflectRange && perp <= hitR + 22) {
+                  m.lastEclipseAt = now;
+                  const amt = this.sim.powers.refund(SYNERGY.eclipseRefund, gr === this.sim.gary2 ? 2 : 1);
+                  if (gr === g) this.sim.boostZeal(SYNERGY.eclipseZeal);
+                  if (!this.emittingSelf) {
+                    this.emittingSelf = true;
+                    this.sim.emit({ type: 'synergy', kind: 'eclipse', x: gr.x, y: gr.y, refund: amt });
+                    this.emittingSelf = false;
+                  }
                 }
               }
             }
@@ -976,20 +993,23 @@ export class MirageRun {
       }
 
       // Apply the Crystal-Charged Golden Super-Updraft when active!
-      if (g.alive && !this.sim.won && now < m.updraftActiveUntil) {
+      if (!this.sim.won && now < m.updraftActiveUntil) {
         const groundY = this.sim.terrain.heightAt(def.updraftX);
-        if (
-          Math.abs(g.x - def.updraftX) <= def.updraftWidth * 0.56 &&
-          g.y <= groundY + 12 &&
-          g.y >= groundY - def.updraftHeight
-        ) {
-          const vy = Math.max(-MIRAGE.mirrorUpdraftMaxVy, g.body.velocity.y - MIRAGE.mirrorUpdraftLift);
-          const vx = Math.max(g.body.velocity.x, def.updraftForwardVx);
-          Matter.Body.setVelocity(g.body, { x: vx, y: vy });
-          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 420);
-          g.lastGroundAt = -1e9;
-          g.lastGodTouchAt = now;
-          g.lastGodTouchKind = 'gust';
+        for (const gr of this.sim.garys) {
+          if (
+            gr.alive &&
+            Math.abs(gr.x - def.updraftX) <= def.updraftWidth * 0.56 &&
+            gr.y <= groundY + 12 &&
+            gr.y >= groundY - def.updraftHeight
+          ) {
+            const vy = Math.max(-MIRAGE.mirrorUpdraftMaxVy, gr.body.velocity.y - MIRAGE.mirrorUpdraftLift);
+            const vx = Math.max(gr.body.velocity.x, def.updraftForwardVx);
+            Matter.Body.setVelocity(gr.body, { x: vx, y: vy });
+            gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 420);
+            gr.lastGroundAt = -1e9;
+            gr.lastGodTouchAt = now;
+            gr.lastGodTouchKind = 'gust';
+          }
         }
       }
     }
@@ -1068,6 +1088,8 @@ export class MirageRun {
     this.hourglass.streamBendX = 0;
     this.hourglass.lastBarkAt = -1e9;
     this.hourglass.bury = 0;
+    this.hourglassBuryBySlot[1] = 0;
+    this.hourglassBuryBySlot[2] = 0;
     this.lastHighRoadBoostAt = -1e9;
 
     for (const m of this.mirrors) {

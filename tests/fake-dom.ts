@@ -172,6 +172,14 @@ export class FakeElement {
     return null;
   }
   querySelectorAll() { return [] as FakeElement[]; }
+  findButtonByData(key: string, value: string): FakeElement | null {
+    if (this.tag === 'button' && this.dataset[key] === value) return this;
+    for (const child of this.children) {
+      const match = child.findButtonByData(key, value);
+      if (match) return match;
+    }
+    return null;
+  }
   querySelector() { return null as FakeElement | null; }
   getBoundingClientRect() {
     return { left: 0, top: 0, right: 100, bottom: 100, width: 100, height: 100, x: 0, y: 0, toJSON() {} };

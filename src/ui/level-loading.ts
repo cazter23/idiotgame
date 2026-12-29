@@ -16,6 +16,15 @@ import {
 import { formatSprintTime } from './run-records';
 import './level-loading.css';
 
+export interface LevelLoadingLocalMp {
+  readonly kind: 'committee' | 'auditor' | 'friend' | 'double-booking';
+  readonly modeLabel: string;
+  readonly detailLabel: string;
+  readonly quoteLabel: string;
+  readonly quoteText: string;
+  readonly loadLines?: readonly string[];
+}
+
 export interface LevelLoadingOptions {
   readonly entry: LevelEntry;
   readonly isReducedMotion: () => boolean;
@@ -32,6 +41,8 @@ export interface LevelLoadingOptions {
   readonly skinId?: GarySkinId;
   /** Optional deterministic poster cameo variant (0–2). */
   readonly posterVariant?: number;
+  /** Optional Local Multiplayer dispatch descriptor replacing solo mode/quote copy. */
+  readonly localMp?: LevelLoadingLocalMp;
 }
 
 let posterVisitCount = 0;
@@ -102,7 +113,12 @@ export class LevelLoadingOverlay {
   constructor(container: HTMLElement, private opts: LevelLoadingOptions) {
     const { entry } = opts;
     const caseFile = entry.caseFile;
-    this.loadLines = caseFile?.loadLines.length ? caseFile.loadLines : ['Preparing mountain…'];
+    const localMp = opts.localMp;
+    this.loadLines = localMp?.loadLines?.length
+      ? localMp.loadLines
+      : caseFile?.loadLines.length
+        ? caseFile.loadLines
+        : ['Preparing mountain…'];
     this.mode = opts.mode ?? 'casual';
     this.modifiers = { ...opts.modifiers };
     this.sprintOfficial = this.mode === 'sprint' ? isIronGaryOnly(this.modifiers) : false;
@@ -114,6 +130,7 @@ export class LevelLoadingOverlay {
     root.dataset.levelId = entry.id;
     root.dataset.theme = entry.posterTheme ?? 'sunny';
     root.dataset.mode = this.mode;
+    if (localMp) root.dataset.localMp = localMp.kind;
     this.root = root;
 
     const posterLayer = makeEl('div', 'll-poster-layer', root);
@@ -161,7 +178,15 @@ export class LevelLoadingOverlay {
     const brief = makeEl('p', 'll-brief', storyCol);
     brief.textContent = caseFile?.brief ?? entry.subtitle;
 
-    if (caseFile?.garyQuote) {
+    if (localMp) {
+      const quote = makeEl('div', 'll-quote is-local-mp', storyCol);
+      const badge = makeEl('span', 'll-beanie-wrap', quote);
+      badge.innerHTML = beanieBadgeIcon();
+      const qLabel = makeEl('span', 'll-quote-label', quote);
+      qLabel.textContent = localMp.quoteLabel;
+      const qText = makeEl('span', 'll-quote-text', quote);
+      qText.textContent = `“${localMp.quoteText}”`;
+    } else if (caseFile?.garyQuote) {
       const quote = makeEl('div', 'll-quote', storyCol);
       const badge = makeEl('span', 'll-beanie-wrap', quote);
       badge.innerHTML = beanieBadgeIcon();
@@ -254,15 +279,22 @@ export class LevelLoadingOverlay {
   }
 
   private buildDispatchSummary(parent: HTMLElement, sprintTargets: LevelEntry['sprint']) {
-    const sprint = this.mode === 'sprint';
+    const localMp = this.opts.localMp;
+    const sprint = !localMp && this.mode === 'sprint';
     const head = makeEl('div', 'll-dispatch-head', parent);
 
-    const badge = makeEl('div', `ll-mode-badge ${sprint ? 'is-sprint' : 'is-casual'}`, head);
+    const badge = makeEl('div', `ll-mode-badge ${localMp ? 'is-local-mp' : sprint ? 'is-sprint' : 'is-casual'}`, head);
     const iconWrap = makeEl('span', 'll-mode-icon', badge);
     iconWrap.innerHTML = modeIcon(this.mode);
     const label = makeEl('span', 'll-mode-label', badge);
-    label.textContent = sprint ? 'Sunset Sprint' : 'Casual Stroll';
-    if (sprint) {
+    label.textContent = localMp ? localMp.modeLabel : sprint ? 'Sunset Sprint' : 'Casual Stroll';
+    if (localMp) {
+      const rule = makeEl('span', 'll-rule-pill is-local-mp', badge);
+      const ruleText = makeEl('span', '', rule);
+      ruleText.textContent = localMp.detailLabel;
+      const untouched = makeEl('span', 'll-mod-chip is-records-untouched', head);
+      untouched.textContent = 'Solo records untouched';
+    } else if (sprint) {
       const rule = makeEl('span', `ll-rule-pill ${this.sprintOfficial ? 'is-official' : 'is-practice'}`, badge);
       const ruleIcon = makeEl('span', 'll-rule-icon', rule);
       ruleIcon.innerHTML = sprintRuleIcon(this.sprintOfficial);
@@ -270,9 +302,11 @@ export class LevelLoadingOverlay {
       ruleText.textContent = this.sprintOfficial ? 'Official · 1 Life' : 'Practice';
     }
 
-    const activeMods = sprint
-      ? activeBonusChallenges(this.modifiers)
-      : activeChallenges(this.modifiers);
+    const activeMods = localMp
+      ? []
+      : sprint
+        ? activeBonusChallenges(this.modifiers)
+        : activeChallenges(this.modifiers);
     for (const name of activeMods) {
       const chip = makeEl('span', 'll-mod-chip', head);
       chip.textContent = name;

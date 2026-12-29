@@ -4,6 +4,8 @@ import type { HazardKind } from './hazards';
 import type { GameMode, LevelDef } from './level';
 import type { CoopConfig, PlayerSlot } from './coop';
 import type { AuditorRoundEndReason, AuditorShiftConfig } from './auditor-shift';
+import type { DoubleBookingConfig } from './double-booking';
+import type { FriendModeConfig, FriendRoundEndReason } from './friend-mode';
 import type { PowerKind } from './powers';
 import type { SynergyKind } from './synergies';
 import type { WorldAction } from './world-rules';
@@ -35,6 +37,8 @@ export interface Shrine {
   power: PowerKind;
   /** Devotion tier when this shrine was planted (2+ gilds the shrine). */
   tier?: 0 | 1 | 2 | 3;
+  /** Player slot who earned this shrine in Double Booking (undefined in single-Gary modes). */
+  actor?: PlayerSlot;
 }
 
 export interface Grave {
@@ -85,8 +89,8 @@ export type ResortBeatKind =
 
 /** Things that happened this tick, for the renderer, HUD and audio. */
 export type SimEvent =
-  | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number }
-  | { type: 'respawn'; x: number; y: number }
+  | { type: 'death'; cause: string; kind: DeathKind; x: number; y: number; victimSlot?: PlayerSlot; sabotageBy?: PlayerSlot; friendlyFireBy?: PlayerSlot }
+  | { type: 'respawn'; x: number; y: number; actor?: PlayerSlot }
   | { type: 'shrine'; x: number; y: number; to: string; power: PowerKind; inStride?: boolean; tier?: 1 | 2 | 3 }
   | { type: 'trialLaunch'; kind: 'snow' | 'steam' | 'nimbus' | 'jump'; x: number; y: number }
   | { type: 'gust'; x: number; y: number; dx: number; dy: number; strength: number; actor?: PlayerSlot; auditor?: boolean }
@@ -136,6 +140,7 @@ export type SimEvent =
       y: number;
       hazard?: HazardKind;
       fast?: boolean;
+      actor?: PlayerSlot;
     }
   /** Gary spoke a speech-bubble line with a stable semantic cue so audio never parses text strings. */
   | { type: 'garySpeak'; text: string; ms: number; cue: SpeechCue; x: number; y: number }
@@ -152,7 +157,7 @@ export type SimEvent =
   /** Gary crossed a Sunset Sprint split gate for the first time this attempt. */
   | { type: 'sprintSplit'; index: number; label: string; elapsedMs: number; segmentMs: number }
   /** A creative cross-power or hazard-on-hazard combo paid out bonus Faith. */
-  | { type: 'synergy'; kind: SynergyKind; x: number; y: number; refund: number }
+  | { type: 'synergy'; kind: SynergyKind; x: number; y: number; refund: number; joint?: boolean }
   /** A last-second rescue paid bonus Faith, Hyped speed, and (in Sprint) Zeal. */
   | { type: 'clutchSave'; x: number; y: number; refund: number }
   /** A deathless miracle extended the Devotion Streak to a new tier. */
@@ -256,11 +261,24 @@ export type SimEvent =
   /** Mid-climb Requisition Desk swapped the active power loadout. */
   | { type: 'requisitioned'; loadout: readonly PowerKind[] }
   /** Auditor's Shift: FREE HUGS Lure Sign placed, smashed by a Guardian Boulder, or expired. */
-  | { type: 'auditorLure'; x: number; y: number; kind: 'place' | 'smash' | 'expire'; actor: PlayerSlot }
+  | { type: 'auditorLure'; x: number; y: number; kind: 'place' | 'smash' | 'expire' | 'gust'; actor: PlayerSlot }
   /** Auditor's Shift: Form 27B jammed a Guardian power for 4 s. */
   | { type: 'auditorForm27B'; power: PowerKind; until: number; x: number; y: number; actor: PlayerSlot }
   /** Auditor's Shift: one round ended by reaching goal, mercy death cap, or Round 2 early cutoff. */
   | { type: 'auditorRoundEnd'; round: 1 | 2; reason: AuditorRoundEndReason }
+  /** Keep Your Friend Alive: Playable Gary launched a Ragdoll Dive / Hug Lunge. */
+  | { type: 'garyDive'; x: number; y: number; dir: -1 | 1; actor: PlayerSlot }
+  /** Keep Your Friend Alive: Anti-stall Sun Pull urge overrode braking and pulled Gary uphill. */
+  | { type: 'sunPull'; x: number; y: number; actor: PlayerSlot }
+  | { type: 'friendIntercept'; x: number; y: number; refund: number; actor: PlayerSlot }
+  /** Keep Your Friend Alive: one round ended by reaching goal, mercy death cap, or Round 2 early cutoff. */
+  | { type: 'friendRoundEnd'; round: 1 | 2; reason: FriendRoundEndReason }
+  /** Double Booking: trailing Gary rubber-band warped forward to catch up (counts as +1 death & +1 warp). */
+  | { type: 'doubleBookingWarp'; actor: PlayerSlot; fromX: number; fromY: number; toX: number; toY: number }
+  /** Double Booking: rival god's power caused the other Gary's death within the sabotage window. */
+  | { type: 'doubleBookingSabotage'; victim: PlayerSlot; attacker: PlayerSlot; x: number; y: number; kind: DeathKind }
+  /** Double Booking: race concluded with a winner or exact tie. */
+  | { type: 'doubleBookingWin'; winner: PlayerSlot | null; tied: boolean; seconds: number; x: number; y: number }
   /** A composable world rule changed state in response to a world action. */
   | {
       type: 'worldRuleChanged';
@@ -298,4 +316,8 @@ export interface SimOptions {
   coop?: CoopConfig;
   /** Local 1v1 PvP The Auditor's Shift round configuration. Omit for solo/Co-Op climbs. */
   auditorShift?: AuditorShiftConfig;
+  /** Local 1v1 PvP Keep Your Friend Alive round configuration. Omit outside Friend Mode. */
+  friendMode?: FriendModeConfig;
+  /** Local 2-player same-screen mountain race configuration. Omit outside Double Booking. */
+  doubleBooking?: DoubleBookingConfig;
 }

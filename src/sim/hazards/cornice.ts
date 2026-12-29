@@ -114,7 +114,6 @@ export class Cornice implements Hazard {
 
   update(now: number): void {
     if (this.removed) return;
-    const g = this.ctx.gary;
     const crackMs = Math.max(500, this.def.crackMs ?? CORNICE.crackMs);
     const rebuildMs = Math.max(1500, this.def.rebuildMs ?? CORNICE.rebuildMs);
 
@@ -133,20 +132,25 @@ export class Cornice implements Hazard {
       return;
     }
 
-    const deckY = this.surfaceYAt(g.x) ?? this.def.y;
-    const garyOnSpan =
-      g.alive &&
-      g.x >= this.def.x1 - 8 &&
-      g.x <= this.def.x2 + 8 &&
-      g.y + GARY.radius >= deckY - 12 &&
-      g.y + GARY.radius <= deckY + CORNICE.thickness + 12 &&
-      g.body.velocity.y >= -1.5;
+    const riderOnSpan = this.ctx.garys.find((gr) => {
+      if (!gr.alive) return false;
+      const deckY = this.surfaceYAt(gr.x) ?? this.def.y;
+      return (
+        gr.x >= this.def.x1 - 8 &&
+        gr.x <= this.def.x2 + 8 &&
+        gr.y + GARY.radius >= deckY - 12 &&
+        gr.y + GARY.radius <= deckY + CORNICE.thickness + 12 &&
+        gr.body.velocity.y >= -1.5
+      );
+    });
 
     if (this.state === 'intact') {
       this.body.collisionFilter.mask = 0xffffffff;
-      if (garyOnSpan && !this.propped) {
+      if (riderOnSpan && !this.propped) {
         this.state = 'cracking';
-        if (g.trialPhysics && !g.target) g.say(g.line(LINES.crackingSnow), WIPEOUT.reactionMs, 'startled');
+        if (riderOnSpan.trialPhysics && !riderOnSpan.target) {
+          riderOnSpan.say(riderOnSpan.line(LINES.crackingSnow), WIPEOUT.reactionMs, 'startled');
+        }
         this.stateAt = now;
         this.pausedMs = 0;
         this.crackProgress = 0;
@@ -173,14 +177,16 @@ export class Cornice implements Hazard {
       return;
     }
 
-    // Fallen state: rebuild after rebuildMs once Gary is clear of the span so the deck never solidifies inside him.
+    // Fallen state: rebuild after rebuildMs once all Garys are clear of the span so the deck never solidifies inside one.
     const fallenElapsed = Math.max(0, now - this.stateAt - this.pausedMs);
-    const garyBlockingRebuild =
-      g.alive &&
-      g.x >= this.def.x1 - GARY.radius &&
-      g.x <= this.def.x2 + GARY.radius &&
-      g.y + GARY.radius >= this.def.y - 10 &&
-      g.y - GARY.radius <= this.def.y + CORNICE.thickness + 10;
+    const garyBlockingRebuild = this.ctx.garys.some(
+      (gr) =>
+        gr.alive &&
+        gr.x >= this.def.x1 - GARY.radius &&
+        gr.x <= this.def.x2 + GARY.radius &&
+        gr.y + GARY.radius >= this.def.y - 10 &&
+        gr.y - GARY.radius <= this.def.y + CORNICE.thickness + 10,
+    );
     if (fallenElapsed >= rebuildMs && !garyBlockingRebuild) {
       this.state = 'intact';
       this.crackProgress = 0;

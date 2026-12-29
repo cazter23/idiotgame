@@ -74,6 +74,7 @@ export class PneumaticSoulTube implements Hazard {
   private stateElapsedMs = 0;
   private cooldownUntil = 0;
   private activeRouteAtZip: SoulTubeRoute = 'reject';
+  private activeTarget: Gary | null = null;
   private lastSynergyAt = -1e9;
   private zippedBoulderIds = new Set<number>();
   private recentRejectExitAt = -1e9;
@@ -181,11 +182,12 @@ export class PneumaticSoulTube implements Hazard {
 
   releaseTrap(reason: TrapReleaseReason, now: number, dir?: Pt): boolean | void {
     if (this.state !== 'clinging') return;
+    const g = this.activeTarget ?? this.ctx.gary;
+    this.activeTarget = null;
     this.state = 'idle';
     this.stateElapsedMs = 0;
     this.progress = 0;
     this.cooldownUntil = now + 1350;
-    const g = this.ctx.gary;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (!g.alive || reason === 'respawn') return true;
     g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 520);
@@ -222,14 +224,12 @@ export class PneumaticSoulTube implements Hazard {
 
   update(now: number): void {
     if (this.removed) return;
-    const g = this.ctx.gary;
 
-    // Check diverter timer (hold green steady while Gary is actively approaching so it never flips red at the mouth).
+    // Check diverter timer (hold green steady while any Gary is actively approaching so it never flips red at the mouth).
     if (this.route === 'express' && !this.frozen) {
       const approaching =
-        g.alive &&
         !this.ctx.won &&
-        Math.hypot(g.x - this.intake.x, g.y - this.intake.y) <= 260;
+        this.ctx.garys.some((g) => g.alive && Math.hypot(g.x - this.intake.x, g.y - this.intake.y) <= 260);
       if (approaching) {
         this.diverterRemainingMs = Math.max(this.diverterRemainingMs, 1200);
       } else {
@@ -271,58 +271,67 @@ export class PneumaticSoulTube implements Hazard {
     }
 
     // Check if a recent REJECT ejection was caught by Nimbus or Tether -> EXPRESS MAIL synergy!
-    if (
-      g.alive &&
-      now - this.recentRejectExitAt <= 1400 &&
-      now - this.lastSynergyAt >= 2600 &&
-      (now - g.lastNimbusBounceAt <= 300 || now - g.lastTetherAt <= 300)
-    ) {
-      this.recentRejectExitAt = -1e9;
-      this.lastSynergyAt = now;
-      awardSynergy(
-        this.ctx,
-        'expressMail',
-        g.x,
-        g.y - 24,
-        SYNERGY.expressMailRefund,
-        'EXPRESS MAIL',
-        SYNERGY.expressMailZeal,
-      );
+    for (const g of this.ctx.garys) {
+      if (
+        g.alive &&
+        now - this.recentRejectExitAt <= 1400 &&
+        now - this.lastSynergyAt >= 2600 &&
+        (now - g.lastNimbusBounceAt <= 300 || now - g.lastTetherAt <= 300)
+      ) {
+        this.recentRejectExitAt = -1e9;
+        this.lastSynergyAt = now;
+        awardSynergy(
+          this.ctx,
+          'expressMail',
+          g.x,
+          g.y - 24,
+          SYNERGY.expressMailRefund,
+          'EXPRESS MAIL',
+          SYNERGY.expressMailZeal,
+        );
+        break;
+      }
     }
 
     if (this.state === 'idle') {
       this.progress = 0;
-      if (this.plugged || this.frozen || !g.alive || this.ctx.won || g.trap) return;
-      if (this.route === 'reject' && now < this.cooldownUntil) return;
-      if (this.route === 'express' && now < this.cooldownUntil) return;
-      const dx = g.x - this.intake.x;
-      const dy = g.y - this.intake.y;
-      const dist = Math.hypot(dx, dy);
-      if (this.route === 'express') {
-        // Generous Express capture funnel so high-Zeal or slightly airborne Gary never gets pinned behind the mouth.
-        const inExpressFunnel = dx >= -52 && dx <= 58 && dy >= -56 && dy <= 36;
-        if (inExpressFunnel || dist <= SOUL_TUBE.intakeRadius) {
-          this.startZip(now);
+      if (this.plugged || this.frozen || this.ctx.won) return;
+      if (now < this.cooldownUntil) return;
+      for (const g of this.ctx.garys) {
+        if (!g.alive || g.trap) continue;
+        const dx = g.x - this.intake.x;
+        const dy = g.y - this.intake.y;
+        const dist = Math.hypot(dx, dy);
+        if (this.route === 'express') {
+          // Generous Express capture funnel so high-Zeal or slightly airborne Gary never gets pinned behind the mouth.
+          const inExpressFunnel = dx >= -52 && dx <= 58 && dy >= -56 && dy <= 36;
+          if (inExpressFunnel || dist <= SOUL_TUBE.intakeRadius) {
+            this.startZip(now, g);
+            return;
+          }
+          // Subtle suction pull when Gary walks right in front of a GREEN Express intake.
+          if (dx >= -115 && dx < -52 && Math.abs(dy) <= 52 && !g.body.isStatic) {
+            Matter.Body.setVelocity(g.body, { x: g.body.velocity.x + 0.24, y: g.body.velocity.y });
+          }
+        } else if (dist <= SOUL_TUBE.intakeRadius) {
+          // Reject route gives a >= 1.4 s rim-cling rescue window before slurping Gary in.
+          this.state = 'clinging';
+          this.activeTarget = g;
+          this.stateElapsedMs = 0;
+          this.progress = 0;
+          g.setTrap({ kind: 'tubeSuction', hazardId: this.id, startedAt: now, progress: 0 });
+          g.say(g.line(LINES.chase.soulTube!), 1300, 'lure');
+          this.ctx.emit({ type: 'tubeCling', x: this.intake.x, y: this.intake.y });
           return;
         }
-        // Subtle suction pull when Gary walks right in front of a GREEN Express intake.
-        if (dx >= -115 && dx < -52 && Math.abs(dy) <= 52 && !g.body.isStatic) {
-          Matter.Body.setVelocity(g.body, { x: g.body.velocity.x + 0.24, y: g.body.velocity.y });
-        }
-      } else if (dist <= SOUL_TUBE.intakeRadius) {
-        // Reject route gives a >= 1.4 s rim-cling rescue window before slurping Gary in.
-        this.state = 'clinging';
-        this.stateElapsedMs = 0;
-        this.progress = 0;
-        g.setTrap({ kind: 'tubeSuction', hazardId: this.id, startedAt: now, progress: 0 });
-        g.say(g.line(LINES.chase.soulTube!), 1300, 'lure');
-        this.ctx.emit({ type: 'tubeCling', x: this.intake.x, y: this.intake.y });
       }
       return;
     }
 
+    const g = this.activeTarget ?? this.ctx.gary;
     if (this.state === 'clinging') {
       if (!g.alive || g.trap?.hazardId !== this.id) {
+        this.activeTarget = null;
         this.state = 'idle';
         this.stateElapsedMs = 0;
         return;
@@ -333,7 +342,7 @@ export class PneumaticSoulTube implements Hazard {
       }
       if (this.route === 'express') {
         // Player flipped the diverter mid-cling — reward them immediately with the Express ride!
-        this.startZip(now);
+        this.startZip(now, g);
         return;
       }
       this.stateElapsedMs += TICK_MS;
@@ -347,13 +356,14 @@ export class PneumaticSoulTube implements Hazard {
       g.act = 'tubeCling';
 
       if (this.stateElapsedMs >= SOUL_TUBE.clingMs) {
-        this.startZip(now);
+        this.startZip(now, g);
       }
       return;
     }
 
     if (this.state === 'zipping') {
       if (!g.alive) {
+        this.activeTarget = null;
         this.state = 'idle';
         this.stateElapsedMs = 0;
         return;
@@ -375,6 +385,7 @@ export class PneumaticSoulTube implements Hazard {
         Matter.Body.setVelocity(g.body, { x: vel.x, y: vel.y });
         g.lastGroundAt = -1e9;
         g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 620);
+        this.activeTarget = null;
         this.state = 'idle';
         this.stateElapsedMs = 0;
         this.progress = 0;
@@ -406,8 +417,8 @@ export class PneumaticSoulTube implements Hazard {
     }
   }
 
-  private startZip(now: number): void {
-    const g = this.ctx.gary;
+  private startZip(now: number, g: Gary): void {
+    this.activeTarget = g;
     this.activeRouteAtZip = this.route;
     this.state = 'zipping';
     this.stateElapsedMs = 0;
@@ -421,6 +432,7 @@ export class PneumaticSoulTube implements Hazard {
   reset(): void {
     this.route = 'reject';
     this.state = 'idle';
+    this.activeTarget = null;
     this.plugged = false;
     this.frozen = false;
     this.progress = 0;

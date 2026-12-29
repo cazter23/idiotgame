@@ -48,6 +48,7 @@ export class Beehive implements Hazard {
   private sabotageVictim: Bear | Goat | null = null;
   private sabotageUntil = 0;
   private panicStartedAt = -1e9;
+  private chasedTarget: Gary | null = null;
 
   constructor(
     private ctx: Ctx,
@@ -201,15 +202,14 @@ export class Beehive implements Hazard {
     this.state = 'scattered';
     this.sting = 0;
     this.endedAt = now;
-    const g = this.ctx.gary;
+    const g = this.chasedTarget ?? this.ctx.gary;
+    this.chasedTarget = null;
     g.panicking = false;
     if (g.target === this) g.target = null;
     this.ctx.emit({ type: 'beeSwarm', x: this.swarmX, y: this.swarmY, kind: 'scatter' });
   }
 
   update(now: number) {
-    const g = this.ctx.gary;
-
     if (this.state === 'hanging' || this.state === 'poking') {
       if (this.ctx.powers.isPointInChrono(this.def.x, this.hiveY)) return;
       // A falling boulder or vaulted snowball clipping the hanging hive in mid-air knocks it down immediately.
@@ -222,18 +222,22 @@ export class Beehive implements Hazard {
         }
       }
 
-      if (g.alive && g.state === 'obsess' && g.target === this && this.under(g) && g.grounded(now)) {
+      const poker = this.ctx.garys.find(
+        (gr) => gr.alive && gr.state === 'obsess' && gr.target === this && this.under(gr) && gr.grounded(now),
+      );
+      if (poker) {
         this.state = 'poking';
         this.poke += TICK_MS / Math.max(1, BEEHIVE.pokeMs);
         if (this.poke >= 1) {
           this.poke = 1;
           this.state = 'swarm';
+          this.chasedTarget = poker;
           this.panicStartedAt = now;
           this.sting = 0;
           this.swarmX = this.def.x;
           this.swarmY = this.hiveY;
-          g.panicking = true;
-          g.say(g.line(LINES.beePanic), 1800, 'babble');
+          poker.panicking = true;
+          poker.say(poker.line(LINES.beePanic), 1800, 'babble');
           this.ctx.emit({ type: 'beeSwarm', x: this.def.x, y: this.hiveY, kind: 'burst' });
           this.ctx.message('The bees are furious! Gust the swarm away!');
         }
@@ -246,6 +250,7 @@ export class Beehive implements Hazard {
 
     if (this.state === 'swarm') {
       if (this.ctx.powers.isPointInChrono(this.swarmX, this.swarmY)) return;
+      const g = this.chasedTarget ?? this.ctx.gary;
       if (!g.alive) {
         // Swarm hovers around where he fell until respawn resets it.
         return;
@@ -260,6 +265,7 @@ export class Beehive implements Hazard {
         this.state = 'scattered';
         this.sting = 0;
         this.endedAt = now;
+        this.chasedTarget = null;
         return;
       }
 
@@ -274,7 +280,7 @@ export class Beehive implements Hazard {
         this.sting += TICK_MS / Math.max(1, BEEHIVE.stingMs);
         if (this.sting >= 1) {
           this.sting = 1;
-          this.ctx.killGary(g.line(CAUSES.stung), 'stung');
+          this.ctx.killGary(g.line(CAUSES.stung), 'stung', g);
         }
       } else {
         this.sting = Math.max(0, this.sting - TICK_MS / (BEEHIVE.stingMs * 2));
@@ -330,8 +336,9 @@ export class Beehive implements Hazard {
     if (strength * falloff <= BEEHIVE.gustScatter) return;
 
     const target = this.redirectTarget(now, dx, dy);
+    const g = this.chasedTarget ?? this.ctx.gary;
     if (target) {
-      const g = this.ctx.gary;
+      this.chasedTarget = null;
       g.panicking = false;
       if (g.target === this) g.target = null;
       if (g.alive && this.panicStartedAt >= 0 && now - this.panicStartedAt >= BEEHIVE.turboMinPanicMs) {
@@ -346,7 +353,7 @@ export class Beehive implements Hazard {
     this.state = 'scattered';
     this.sting = 0;
     this.endedAt = now;
-    const g = this.ctx.gary;
+    this.chasedTarget = null;
     g.panicking = false;
     if (g.target === this) g.target = null;
     if (g.alive) g.say(g.line(LINES.gone.beehive ?? LINES.goneAny), 1400, 'aww');
@@ -365,6 +372,7 @@ export class Beehive implements Hazard {
     this.sabotageVictim = null;
     this.sabotageUntil = 0;
     this.panicStartedAt = -1e9;
+    this.chasedTarget = null;
   }
 }
 

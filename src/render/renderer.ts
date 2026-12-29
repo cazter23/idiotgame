@@ -9,7 +9,8 @@ import {
 } from '../sim/cosmetic-slots';
 import type { GhostSample, Sim, SimEvent } from '../sim/sim';
 import { StormCloud } from '../sim/hazards';
-import { POWERS } from '../sim/config';
+import { DOUBLE_BOOKING, POWERS } from '../sim/config';
+import type { Gary } from '../sim/gary';
 import { mirage } from '../sim/levels/mt-mirage';
 import { audacity } from '../sim/levels/mt-audacity';
 import { gustStrength, hasGroundColumnPower } from '../sim/powers';
@@ -136,6 +137,9 @@ export class Renderer {
   private resizeObserver?: ResizeObserver;
   private _viewRevision = 0;
   private gary: GaryView;
+  private gary2: GaryView | null = null;
+  private garySkinId: GarySkinId = 'classic';
+  private garyPennant?: number;
   private ghost: GhostView;
   private fx: Fx;
   private souvenirs: SouvenirView;
@@ -179,6 +183,9 @@ export class Renderer {
   private dangerLine = new THREE.Group();
   private dangerDashesOuter: THREE.InstancedMesh;
   private dangerDashesInner: THREE.InstancedMesh;
+  private dangerLine2: THREE.Group | null = null;
+  private dangerDashesOuter2: THREE.InstancedMesh | null = null;
+  private dangerDashesInner2: THREE.InstancedMesh | null = null;
   private dangerOuterMat = new THREE.MeshBasicMaterial({ color: 0x1d1e30, depthTest: false, depthWrite: false });
   private dangerInnerMat = new THREE.MeshBasicMaterial({ color: 0xff4747, depthTest: false, depthWrite: false });
   private dangerDashDummy = new THREE.Object3D();
@@ -414,6 +421,7 @@ export class Renderer {
     this.fx.dispose();
     this.world.dispose?.();
     this.gary.dispose();
+    this.disposeDoubleBookingViews();
     this.sky.texture.dispose();
     this.dangerDashesOuter.geometry.dispose();
     this.dangerDashesOuter.dispose();
@@ -610,6 +618,7 @@ export class Renderer {
     if (this.mountainViews.size === 0) return;
     const ctx: MountainViewContext = {
       rig: this.gary.rig,
+      rig2: this.gary2?.rig,
       title,
       alpha,
       reducedMotion: this.reducedMotion,
@@ -617,6 +626,53 @@ export class Renderer {
       holdPorch: this.holdPorch,
     };
     for (const view of this.mountainViews.values()) view.update(sim, ctx);
+  }
+
+  private disposeDoubleBookingViews(): void {
+    if (this.gary2) {
+      this.gary2.dispose();
+      this.gary2 = null;
+    }
+    if (this.dangerLine2) {
+      this.dangerLine2.removeFromParent();
+      this.dangerDashesOuter2?.dispose();
+      this.dangerDashesInner2?.dispose();
+      this.dangerLine2 = null;
+      this.dangerDashesOuter2 = null;
+      this.dangerDashesInner2 = null;
+    }
+  }
+
+  private syncDoubleBookingViews(sim: Sim): void {
+    if (sim.doubleBooking && sim.gary2) {
+      this.gary.setTeamTint(COOP_GOLD);
+      if (!this.gary2) {
+        this.gary2 = new GaryView(this.scene);
+        this.gary2.setSkin(this.garySkinId, this.garyPennant);
+        this.gary2.setReducedMotion(this.reducedMotion);
+        this.gary2.setTeamTint(COOP_SKY);
+      }
+      this.gary2.reset(sim.gary2.facing);
+      if (!this.dangerLine2) {
+        this.dangerLine2 = new THREE.Group();
+        const dashGeo = this.dangerDashesOuter.geometry;
+        this.dangerDashesOuter2 = new THREE.InstancedMesh(dashGeo, this.dangerOuterMat, DANGER_DASH_MAX);
+        this.dangerDashesInner2 = new THREE.InstancedMesh(dashGeo, this.dangerInnerMat, DANGER_DASH_MAX);
+        for (const dashes of [this.dangerDashesOuter2, this.dangerDashesInner2]) {
+          dashes.count = 0;
+          dashes.frustumCulled = false;
+          dashes.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+          this.dangerLine2.add(dashes);
+        }
+        this.dangerDashesOuter2.renderOrder = 15;
+        this.dangerDashesInner2.renderOrder = 16;
+        this.dangerLine2.visible = false;
+        this.scene.add(this.dangerLine2);
+      }
+    } else {
+      this.gary.setTeamTint(null);
+      this.disposeDoubleBookingViews();
+    }
   }
 
   setSim(sim: Sim) {
@@ -630,6 +686,7 @@ export class Renderer {
     this.midground.setSim(sim, biomes);
     this.ambient.setSim(sim, biomes);
     this.gary.reset(sim.gary.facing);
+    this.syncDoubleBookingViews(sim);
     this.fx.clear();
     this.souvenirs.clear();
     this.sunView.reset();
@@ -676,7 +733,10 @@ export class Renderer {
   }
 
   setGarySkin(skinId: GarySkinId, pennant?: number) {
+    this.garySkinId = skinId;
+    this.garyPennant = pennant;
     this.gary.setSkin(skinId, pennant);
+    this.gary2?.setSkin(skinId, pennant);
     this.souvenirs.setSkin(skinId);
   }
 
@@ -790,6 +850,7 @@ export class Renderer {
     this.midground.setSim(sim, biomes);
     this.ambient.setSim(sim, biomes);
     this.gary.reset(sim.gary.facing);
+    this.syncDoubleBookingViews(sim);
     this.fx.clear();
     this.souvenirs.clear();
     this.sunView.reset();
@@ -804,6 +865,9 @@ export class Renderer {
     this.world.update(0, this.t, 1, fromX(this.camTarget.x), 1350);
     this.midground.update(0, this.t);
     this.gary.update(sim, 0, false, 1);
+    if (sim.doubleBooking && this.gary2 && sim.gary2) {
+      this.gary2.update(sim, 0, false, 1, sim.gary2, sim.ragdoll2);
+    }
     this.updateMountainViews(sim, false, 1);
     this.ambient.update(this.camTarget, 0, this.t, sim.wind);
     this.camera.position.set(this.camTarget.x, this.camTarget.y + 4, CAM_DIST);
@@ -825,6 +889,7 @@ export class Renderer {
       this.camPunch = 0;
     }
     this.gary.setReducedMotion(this.reducedMotion);
+    this.gary2?.setReducedMotion(this.reducedMotion);
     setReducedMotion(this.reducedMotion);
     this.highContrast = Boolean(opts.highContrast);
     this.reticleMat.opacity = this.highContrast ? 0.98 : 0.7;
@@ -928,8 +993,17 @@ export class Renderer {
     return { x: r.left + ((p.x + 1) / 2) * r.width, y: r.top + ((1 - p.y) / 2) * r.height };
   }
 
-  /** Screen position just above Gary's head, for the speech bubble. */
-  garyHeadScreen() {
+  /** Screen position just above Gary's head (slot 1 or 2 in Double Booking), for speech bubbles. */
+  garyHeadScreen(slot: 1 | 2 = 1) {
+    if (slot === 2 && this.gary2 && this.sim.gary2) {
+      const head = this.gary2.headWorld(this.headVec);
+      const r2 = this.sim.winter?.riderFor(2);
+      if (r2?.ride && this.sim.gary2.alive) {
+        const clearance = r2.ride === 'ball' ? r2.radius / 40 + .32 : 1.65;
+        head.y = Math.max(head.y, this.gary2.rig.root.position.y + clearance);
+      }
+      return this.project(head);
+    }
     const head = this.gary.headWorld(this.headVec);
     const w = this.sim.winter;
     // Keep speech clear of the skis even when the skier is upside down.
@@ -942,7 +1016,8 @@ export class Renderer {
 
   onEvents(events: SimEvent[]) {
     // A distant checkpoint would otherwise be offscreen for most of the resurrection beam.
-    if (events.some(event => event.type === 'respawn')) this.snapCamera();
+    // In Double Booking, each Gary respawns independently so never yank the shared camera!
+    if (!this.sim.doubleBooking && events.some(event => event.type === 'respawn')) this.snapCamera();
     for (const event of events) {
       if (event.type === 'sunBoop') {
         if (!this.sim.audacity) {
@@ -1000,6 +1075,9 @@ export class Renderer {
     if (flushed) this.onBirdFlush?.(flushed.x, flushed.y);
     this.fx.onEvents(events, this.sim);
     this.gary.onEvents(events, this.sim);
+    if (this.sim.doubleBooking && this.gary2 && this.sim.gary2) {
+      this.gary2.onEvents(events, this.sim, this.sim.gary2);
+    }
   }
 
   private desiredLookAhead(): number {
@@ -1078,6 +1156,39 @@ export class Renderer {
 
   private desiredTarget(out: THREE.Vector3, followWalk = false) {
     const lift = this.sim.won ? 2.5 : 1.8;
+    if (this.sim.doubleBooking && this.sim.gary2) {
+      const p1x = this.sim.ragdoll
+        ? toX(this.sim.ragdoll.pelvis.x)
+        : followWalk && !this.sim.gary.inWater
+          ? this.gary.rig.root.position.x
+          : toX(this.sim.gary.x);
+      const p1y = this.sim.ragdoll
+        ? toY(this.sim.ragdoll.pelvis.y)
+        : followWalk && !this.sim.gary.inWater
+          ? this.gary.rig.root.position.y
+          : toY(this.sim.gary.y);
+      const p2x = this.sim.ragdoll2
+        ? toX(this.sim.ragdoll2.pelvis.x)
+        : followWalk && !this.sim.gary2.inWater && this.gary2
+          ? this.gary2.rig.root.position.x
+          : toX(this.sim.gary2.x);
+      const p2y = this.sim.ragdoll2
+        ? toY(this.sim.ragdoll2.pelvis.y)
+        : followWalk && !this.sim.gary2.inWater && this.gary2
+          ? this.gary2.rig.root.position.y
+          : toY(this.sim.gary2.y);
+      const midX = (p1x + p2x) * 0.5;
+      const midY = (p1y + p2y) * 0.5;
+      const leadX = Math.max(p1x, p2x);
+      const sepUnits = Math.abs(p1x - p2x);
+      // Gentle uphill lookahead that fades as racers separate, clamped so leader stays comfortably in frame.
+      const spreadFade = 1 - THREE.MathUtils.smoothstep(sepUnits, 6, 18);
+      const ahead = Math.max(0.8, this.lookAhead * (0.45 + 0.55 * spreadFade));
+      const targetX = Math.min(midX + ahead, leadX + 3.5);
+      const clampY = this.voidRimFloorY(fromX(midX));
+      const y = clampY !== null ? Math.max(midY + lift + this.lookAheadY * 0.4, clampY + lift) : midY + lift + this.lookAheadY * 0.4;
+      return out.set(targetX, y, 0);
+    }
     // Follow Gary (or his ragdoll), shifting horizontal and vertical lookahead at speed.
     if (followWalk && !this.sim.ragdoll && !this.sim.gary.inWater) {
       const pos = this.gary.rig.root.position;
@@ -1126,9 +1237,13 @@ export class Renderer {
     this.t += dt;
     const sim = this.sim;
 
-    this.world.update(dt, this.t, title ? 1 : alpha, fromX(this.camTarget.x), 1350 / Math.min(1, this.editorCamera?.zoom ?? 1));
+    const extraHalfSpan = sim.doubleBooking ? Math.max(0, this.camDistOffset) * 75 : 0;
+    this.world.update(dt, this.t, title ? 1 : alpha, fromX(this.camTarget.x), 1350 / Math.min(1, this.editorCamera?.zoom ?? 1) + extraHalfSpan);
     this.midground.update(dt, this.t);
     this.gary.update(sim, dt, title, alpha);
+    if (sim.doubleBooking && this.gary2 && sim.gary2) {
+      this.gary2.update(sim, dt, title, alpha, sim.gary2, sim.ragdoll2);
+    }
     this.updateMountainViews(sim, title, alpha);
     this.ghost.update(sim, dt);
     this.fx.update(dt, sim, this.footContact);
@@ -1145,6 +1260,7 @@ export class Renderer {
       this.reticle.visible = false;
       this.reticle2.visible = false;
       this.dangerLine.visible = false;
+      if (this.dangerLine2) this.dangerLine2.visible = false;
       this.renderer.render(this.scene, this.camera);
       this.recordFrame();
       return;
@@ -1174,8 +1290,11 @@ export class Renderer {
         ? Math.min(1, Math.max(0, (speed - 2.4) / 7.0)) * 3.4
         : 0;
     this.gatePullback = Math.max(0, this.gatePullback - dt);
-    const ballPullback = !title && !this.reducedMotion && sim.winter?.ride === 'ball'
-      ? Math.min(8, Math.max(0, (sim.winter.radius - 35) / 14))
+    const ballR1 = sim.winter?.riderFor(1).ride === 'ball' ? sim.winter.riderFor(1).radius : 0;
+    const ballR2 = sim.doubleBooking && sim.winter?.riderFor(2).ride === 'ball' ? sim.winter.riderFor(2).radius : 0;
+    const maxBallR = Math.max(ballR1, ballR2);
+    const ballPullback = !title && !this.reducedMotion && maxBallR > 0
+      ? Math.min(8, Math.max(0, (maxBallR - 35) / 14))
       : 0;
     const gateZoom = !title && !this.reducedMotion && this.gatePullback > 0
       ? 6 * Math.sin(Math.min(1, this.gatePullback / 1.9) * Math.PI * 0.5)
@@ -1223,8 +1342,20 @@ export class Renderer {
           ? (sim.audacity.climax ? 6.4 : sim.audacity.spire ? 6.8 : sim.audacity.crossing ? 4.5 : sim.gary.x < 3100 ? 3.6 : 0)
           : 0
       : 0;
+    const doubleBookingPullback = !title && sim.doubleBooking && sim.gary2
+      ? (() => {
+          const p1x = sim.ragdoll ? sim.ragdoll.pelvis.x : sim.gary.x;
+          const p2x = sim.ragdoll2 ? sim.ragdoll2.pelvis.x : sim.gary2.x;
+          const p1y = sim.ragdoll ? sim.ragdoll.pelvis.y : sim.gary.y;
+          const p2y = sim.ragdoll2 ? sim.ragdoll2.pelvis.y : sim.gary2.y;
+          const sepPx = Math.abs(p1x - p2x);
+          const sepPy = Math.abs(p1y - p2y);
+          const spanNorm = Math.min(1, Math.max(sepPx / Math.max(1, DOUBLE_BOOKING.maxSeparationPx), sepPy / 420));
+          return Math.min(DOUBLE_BOOKING.maxCamPullback, spanNorm * DOUBLE_BOOKING.maxCamPullback);
+        })()
+      : 0;
     const summitFraming = portraitRoom + superRoom - 0.48 * THREE.MathUtils.smoothstep(prep, 0.63, 0.97);
-    this.camDistOffset += (wantDist + summitFraming + winterPullback + blunderPullback + sizzlePullback + miragePullback + audacityPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
+    this.camDistOffset += (wantDist + summitFraming + winterPullback + blunderPullback + sizzlePullback + miragePullback + audacityPullback + doubleBookingPullback - this.camDistOffset) * (1 - Math.exp(-dt * 2.4));
     this.camPunch = Math.max(0, this.camPunch - dt * 4.5);
     const wantCamYOffset = !title && sim.won && sim.audacity && audacityFinalePhase === 'moonSpot'
       ? 4 - audacityMoonEase * 2.1
@@ -1418,10 +1549,15 @@ export class Renderer {
 
   private resolveRoleColors(p: AimPreview): { p1Hex: number; p2Hex: number; p1: THREE.Color; p2: THREE.Color } {
     const auditorActor = this.sim.auditorShift?.auditorActor ?? null;
-    const p1Hex =
-      p.p1Color ?? (auditorActor === 1 ? AUDITOR_CRIMSON : COOP_GOLD);
+    const friendGuardian = this.sim.friendMode?.guardianActor ?? null;
+    const p1Hex = p.p1Color ?? (auditorActor === 1 ? AUDITOR_CRIMSON : COOP_GOLD);
     const p2Hex =
-      p.p2Color ?? (auditorActor === 2 ? AUDITOR_CRIMSON : auditorActor === 1 ? COOP_GOLD : COOP_SKY);
+      p.p2Color ??
+      (auditorActor === 2
+        ? AUDITOR_CRIMSON
+        : auditorActor === 1 || friendGuardian === 2
+          ? COOP_GOLD
+          : COOP_SKY);
     this.roleP1Color.setHex(p1Hex);
     this.roleP2Color.setHex(p2Hex);
     return { p1Hex, p2Hex, p1: this.roleP1Color, p2: this.roleP2Color };
@@ -1429,12 +1565,17 @@ export class Renderer {
 
   private updateAim(p: AimPreview) {
     const mp = Boolean(p.coopActive || this.sim.isLocalMp);
+    const garyActor = this.sim.friendMode?.garyActor ?? null;
     const colors = mp ? this.resolveRoleColors(p) : null;
-    this.updateAimWidget(
-      this.aim, this.aimRing, this.aimShaft, this.aimHead, this.aimMeshes,
-      p.dragStart, p.dragNow, colors ? colors.p1 : null,
-    );
-    if (mp && p.p2) {
+    if (garyActor === 1) {
+      this.aim.visible = false;
+    } else {
+      this.updateAimWidget(
+        this.aim, this.aimRing, this.aimShaft, this.aimHead, this.aimMeshes,
+        p.dragStart, p.dragNow, colors ? colors.p1 : null,
+      );
+    }
+    if (mp && p.p2 && garyActor !== 2) {
       this.updateAimWidget(
         this.aim2, this.aimRing2, this.aimShaft2, this.aimHead2, this.aimMeshes2,
         p.p2.dragStart, p.p2.dragNow, colors ? colors.p2 : this.roleP2Color,
@@ -1492,6 +1633,7 @@ export class Renderer {
       return;
     }
     const auditorActor = this.sim.auditorShift?.auditorActor ?? null;
+    const garyActor = this.sim.friendMode?.garyActor ?? null;
     const colors = mp ? this.resolveRoleColors(p) : null;
     const p1Color = colors ? colors.p1Hex : 0xfff3a0;
     const p2Color = colors ? colors.p2Hex : 0x5cc8ff;
@@ -1499,12 +1641,16 @@ export class Renderer {
     this.reticleSoftMat.color.setHex(p1Color);
     this.reticleMat2.color.setHex(p2Color);
     this.reticleSoftMat2.color.setHex(p2Color);
-    this.updateReticleWidget(
-      this.reticle, this.reticleCursor, this.reticleGuide, this.reticleBase,
-      mp ? p.cursorClient : p.dragStart ? null : p.cursorClient,
-      auditorActor !== 1,
-    );
-    if (mp && p.p2?.cursorClient) {
+    if (garyActor === 1) {
+      this.reticle.visible = false;
+    } else {
+      this.updateReticleWidget(
+        this.reticle, this.reticleCursor, this.reticleGuide, this.reticleBase,
+        mp ? p.cursorClient : p.dragStart ? null : p.cursorClient,
+        auditorActor !== 1,
+      );
+    }
+    if (mp && p.p2?.cursorClient && garyActor !== 2) {
       this.updateReticleWidget(
         this.reticle2, this.reticleCursor2, this.reticleGuide2, this.reticleBase2,
         p.p2.cursorClient,
@@ -1555,9 +1701,23 @@ export class Renderer {
   }
 
   private updateDangerLine() {
-    const g = this.sim.gary;
-    const show = this.showDangerLines && !!g.target && (g.state === 'obsess' || g.state === 'notice');
-    this.dangerLine.visible = show;
+    this.updateDangerLineFor(this.dangerLine, this.dangerDashesOuter, this.dangerDashesInner, this.sim.gary, this.gary);
+    if (this.dangerLine2 && this.dangerDashesOuter2 && this.dangerDashesInner2 && this.gary2 && this.sim.gary2) {
+      this.updateDangerLineFor(this.dangerLine2, this.dangerDashesOuter2, this.dangerDashesInner2, this.sim.gary2, this.gary2);
+    } else if (this.dangerLine2) {
+      this.dangerLine2.visible = false;
+    }
+  }
+
+  private updateDangerLineFor(
+    line: THREE.Group,
+    outer: THREE.InstancedMesh,
+    inner: THREE.InstancedMesh,
+    g: Gary,
+    view: GaryView,
+  ) {
+    const show = this.showDangerLines && g.alive && !!g.target && (g.state === 'obsess' || g.state === 'notice');
+    line.visible = show;
     if (!show || !g.target) return;
     let tx: number;
     let ty: number;
@@ -1571,7 +1731,7 @@ export class Renderer {
       tx = toX(p.x);
       ty = toY(p.y);
     }
-    const start = this.gary.rig.root.position;
+    const start = view.rig.root.position;
     const sx = start.x;
     const sy = start.y + 0.3;
     const sz = 0.9;
@@ -1580,7 +1740,7 @@ export class Renderer {
     const dz = tz - sz;
     const dist = Math.hypot(dx, dy, dz);
     if (dist < 0.001) {
-      this.dangerDashesOuter.count = this.dangerDashesInner.count = 0;
+      outer.count = inner.count = 0;
       return;
     }
     const ux = dx / dist;
@@ -1599,15 +1759,15 @@ export class Renderer {
       dummy.rotation.set(0, 0, angle);
       dummy.scale.set(len, this.highContrast ? 0.34 : 0.2, 1);
       dummy.updateMatrix();
-      this.dangerDashesOuter.setMatrixAt(n, dummy.matrix);
+      outer.setMatrixAt(n, dummy.matrix);
       dummy.scale.set(Math.max(0.02, len - 0.07), this.highContrast ? 0.18 : 0.1, 1);
       dummy.updateMatrix();
-      this.dangerDashesInner.setMatrixAt(n, dummy.matrix);
+      inner.setMatrixAt(n, dummy.matrix);
       n++;
     }
-    this.dangerDashesOuter.count = this.dangerDashesInner.count = n;
-    this.dangerDashesOuter.instanceMatrix.needsUpdate = true;
-    this.dangerDashesInner.instanceMatrix.needsUpdate = true;
+    outer.count = inner.count = n;
+    outer.instanceMatrix.needsUpdate = true;
+    inner.instanceMatrix.needsUpdate = true;
   }
 }
 

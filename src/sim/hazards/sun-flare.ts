@@ -161,7 +161,6 @@ export class NervousSunFlare implements Hazard {
 
   update(now: number): void {
     if (this.removed) return;
-    const g = this.ctx.gary;
 
     if (this.externalPaused) {
       this.phase = 'dormant';
@@ -232,40 +231,44 @@ export class NervousSunFlare implements Hazard {
       }
     }
 
-    if (!g.alive || this.ctx.won || g.inRespawnProtection(now)) return;
+    if (this.ctx.won) return;
 
-    const inColumnX = Math.abs(g.x - this.x) <= this.halfWidth + GARY.radius * 0.55;
-    if (!inColumnX) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive || g.inRespawnProtection(now)) continue;
 
-    // Sheltered cleanly underneath an Earth Pillar parasol -> SUNSCREEN! synergy!
-    if (this.shieldedByEarth && g.y >= this.occludedY + 6) {
-      if (now - this.lastSynergyAt >= 2600) {
-        this.lastSynergyAt = now;
-        awardSynergy(
-          this.ctx,
-          'sunscreen',
-          this.x,
-          this.occludedY - 18,
-          SYNERGY.sunscreenRefund,
-          'SUNSCREEN',
-          SYNERGY.sunscreenZeal,
-        );
-        if (g.target === this) {
-          g.target = null;
-          this.ignoredUntil = now + 2200;
-          g.setState('wander', now);
-          g.say(g.line(LINES.gone.sunFlare!), 1400, 'aww');
+      const inColumnX = Math.abs(g.x - this.x) <= this.halfWidth + GARY.radius * 0.55;
+      if (!inColumnX) continue;
+
+      // Sheltered cleanly underneath an Earth Pillar parasol -> SUNSCREEN! synergy!
+      if (this.shieldedByEarth && g.y >= this.occludedY + 6) {
+        if (now - this.lastSynergyAt >= 2600) {
+          this.lastSynergyAt = now;
+          awardSynergy(
+            this.ctx,
+            'sunscreen',
+            this.x,
+            this.occludedY - 18,
+            SYNERGY.sunscreenRefund,
+            'SUNSCREEN',
+            SYNERGY.sunscreenZeal,
+          );
+          if (g.target === this) {
+            g.target = null;
+            this.ignoredUntil = now + 2200;
+            g.setState('wander', now);
+            g.say(g.line(LINES.gone.sunFlare!), 1400, 'aww');
+          }
         }
+        continue;
       }
-      return;
-    }
 
-    // Unshielded exposure inside active golden flare column.
-    if (g.y - GARY.radius <= this.occludedY && g.y + GARY.radius >= this.topY) {
-      g.inSolarBeam = true;
-      g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / SUN_FLARE.scorchMs);
-      if (g.solarHeat >= 1) {
-        this.ctx.killGary(g.line(CAUSES.flared), 'flared');
+      // Unshielded exposure inside active golden flare column.
+      if (g.y - GARY.radius <= this.occludedY && g.y + GARY.radius >= this.topY) {
+        g.inSolarBeam = true;
+        g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / SUN_FLARE.scorchMs);
+        if (g.solarHeat >= 1) {
+          this.ctx.killGary(g.line(CAUSES.flared), 'flared', g);
+        }
       }
     }
   }

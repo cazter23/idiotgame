@@ -378,6 +378,8 @@ async function boot() {
     onCoopInput: (config) => {
       input.setCoopInput(config);
       gamepad?.setCoopInput(config);
+      hud.setCoopInput(config);
+      pause.setCoopInput(config);
     },
     onStartAuditorRound2: () => session.startAuditorRound2(),
     canRecordStory: () => session.canRecordStory(),
@@ -477,6 +479,7 @@ async function boot() {
     hud.applySettings({
       hudControls: s.hudControls, reducedMotion: rm,
       gustLabel, earthLabel, boulderLabel, swapMousePowers: s.swapMousePowers,
+      keybinds: s.keybinds, gamepadScheme: s.gamepadScheme, gamepadBindings: s.gamepadBindings,
       soundCaptions: s.soundCaptions, reduceFlashes: s.reduceFlashes,
       highContrast: s.highContrast, colorblindSafe: s.colorblindSafe, largeText: s.largeText,
     });

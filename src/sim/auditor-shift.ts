@@ -68,7 +68,7 @@ export function auditorActorRole(config: AuditorShiftConfig, actor: PlayerSlot):
   return actor === config.auditorActor ? 'auditor' : 'guardian';
 }
 
-/** Resolve the goal X coordinate for a round: summit for Full Mountain, or the 2nd checkpoint for Quick Shift. */
+/** Resolve the goal X coordinate for a round: summit for Full Mountain, or the checkpoint/split closest to 42% of the climb for Quick Shift. */
 export function resolveAuditorGoalX(
   level: Pick<LevelDef, 'start' | 'summitX' | 'checkpoints' | 'sprint' | 'signs'>,
   shiftLength: ShiftLength,
@@ -81,7 +81,18 @@ export function resolveAuditorGoalX(
   const valid = [...rawCheckpoints]
     .filter((x) => Number.isFinite(x) && x > level.start.x + 1 && x < level.summitX)
     .sort((a, b) => a - b);
-  return valid.length >= 2 ? valid[1] : level.summitX;
+  if (valid.length < 2) return level.summitX;
+  const targetX = level.start.x + (level.summitX - level.start.x) * 0.42;
+  let best = valid[0];
+  let bestDist = Math.abs(best - targetX);
+  for (const x of valid) {
+    const d = Math.abs(x - targetX);
+    if (d < bestDist) {
+      bestDist = d;
+      best = x;
+    }
+  }
+  return best;
 }
 
 /** Build the Round 2 configuration by swapping Guardian and Auditor roles on the same mountain. */
@@ -170,14 +181,22 @@ export class AuditorLureSign implements Hazard {
   removed = false;
   broken = false;
 
+  readonly placedAt: number;
+  expiresAt: number;
+  readonly actor: PlayerSlot;
+
   constructor(
     private readonly ctx: Ctx,
     readonly x: number,
     readonly y: number,
-    readonly placedAt: number,
-    readonly expiresAt: number,
-    readonly actor: PlayerSlot,
-  ) {}
+    placedAt: number,
+    expiresAt: number,
+    actor: PlayerSlot,
+  ) {
+    this.placedAt = placedAt;
+    this.expiresAt = expiresAt;
+    this.actor = actor;
+  }
 
   lurePoint(): Pt {
     return { x: this.x, y: this.y - 24 };
@@ -229,6 +248,26 @@ export class AuditorLureSign implements Hazard {
     const d = Math.hypot(this.x - point.x, this.y - point.y);
     if (d <= radius + AUDITOR_SHIFT.lureSmashRadius) {
       this.smash();
+    }
+  }
+
+  /** Universal Guardian Gust counterplay: strong gusts shatter the sign; lighter gusts cut remaining duration in half. */
+  gustAt(now: number, x: number, y: number, _dx: number, _dy: number, strength: number): void {
+    if (this.removed) return;
+    const d = Math.hypot(this.x - x, this.y - 24 - y);
+    if (d > POWERS.gust.radius + 45) return;
+    if (strength >= AUDITOR_SHIFT.lureGustSmashStrength) {
+      this.smash();
+      return;
+    }
+    if (strength >= 3.0) {
+      const remaining = Math.max(0, this.expiresAt - now);
+      this.expiresAt = now + remaining * 0.5;
+      const g = this.ctx.gary;
+      if (g.target === this && g.state === 'notice') {
+        g.loseInterest(now, g.line(LINES.gone.lureSign ?? LINES.goneAny), 0, 'aww');
+      }
+      this.ctx.emit({ type: 'auditorLure', x: this.x, y: this.y, kind: 'gust', actor: this.actor });
     }
   }
 

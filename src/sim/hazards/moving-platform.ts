@@ -160,14 +160,16 @@ export class MovingPlatform implements Hazard {
     this.frozen = false;
     this.prevX = this.x;
     this.prevY = this.y;
-    const g = this.ctx.gary;
-    const wasRiding =
-      g.alive &&
-      Math.abs(g.x - this.prevX) <= halfW + GARY.radius * 0.45 &&
-      g.feetY >= this.prevY - halfH - 8 &&
-      g.feetY <= this.prevY - halfH + 10 &&
-      g.previousFeetY <= this.prevY - halfH + 10 &&
-      g.body.velocity.y >= -1.8;
+    const riders = this.ctx.garys.filter(
+      (g) =>
+        g.alive &&
+        Math.abs(g.x - this.prevX) <= halfW + GARY.radius * 0.45 &&
+        g.feetY >= this.prevY - halfH - 8 &&
+        g.feetY <= this.prevY - halfH + 10 &&
+        g.previousFeetY <= this.prevY - halfH + 10 &&
+        g.body.velocity.y >= -1.8,
+    );
+    const wasRiding = riders.length > 0;
 
     let next: { x: number; y: number; u: number };
     if (this.trigger === 'weight') {
@@ -210,7 +212,7 @@ export class MovingPlatform implements Hazard {
 
     Matter.Body.setPosition(this.body, { x: this.x, y: this.y });
 
-    if (wasRiding) {
+    for (const g of riders) {
       const targetTopY = this.y - halfH - GARY.radius - 0.5;
       const nextGaryX = g.x + this.dx;
       const nextGaryY = this.dy < 0 ? Math.min(g.y + this.dy, targetTopY) : g.y + this.dy;

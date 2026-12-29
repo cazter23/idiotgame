@@ -1,7 +1,8 @@
 import * as THREE from 'three';
 import { BLUNDER } from '../sim/config';
-import { bridgeDeckY, flumeTroughY, type BlunderRun } from '../sim/blunder';
+import { bridgeDeckY, flumeTroughY, type BlunderRiderState, type BlunderRun } from '../sim/blunder';
 import { blunder } from '../sim/levels/mt-blunder';
+import type { Gary } from '../sim/gary';
 import type { Sim } from '../sim/sim';
 import { bakeStatic } from './bake';
 import { toX, toY } from './coords';
@@ -831,22 +832,7 @@ export class BlunderView {
 
     const barrelGrp = group(root, blunder.barrel.startX, -sim.heightAt(blunder.barrel.startX) + 24, 0);
     const barrelSpin = group(barrelGrp, 0, 0, 0);
-    const bodyCyl = solid(barrelSpin, OAK_LIGHT, 0, 0, 0, 46, 48, 46, 0, cyl, 0.022);
-    bodyCyl.rotation.x = Math.PI / 2;
-    const endCapF = detail(barrelSpin, OAK_MID, 0, 0, 24.5, 42, 2, 42, 0, cyl);
-    endCapF.rotation.x = Math.PI / 2;
-    for (const zo of [-19, 0, 19]) {
-      const hoop = detail(barrelSpin, TEAL_IRON, 0, 0, zo, 48.5, 6.5, 48.5, 0, cyl);
-      hoop.rotation.x = Math.PI / 2;
-    }
-    for (let i = 0; i < 4; i++) {
-      const a = (i * Math.PI) / 2;
-      detail(barrelSpin, CREAM, Math.cos(a) * 16, Math.sin(a) * 16, 26.5, 11, 5, 2.5, a);
-    }
-    const bung = new THREE.Mesh(sphere, honeyMat);
-    bung.position.set(0, 22, 0);
-    bung.scale.set(14, 9, 14);
-    barrelSpin.add(bung);
+    buildHoneyBarrelMesh(barrelSpin, TEAL_IRON);
     const barrelShadow = addShadow(root, blunder.barrel.startX, -sim.heightAt(blunder.barrel.startX), 0, 56, 34);
     moves.push((r, t, alpha) => {
       const intact = r.barrelBrokenAt < 0;
@@ -1493,17 +1479,7 @@ export class BlunderView {
 
     // Sculpted hollowed cedar flume log with iron nose bands & bow wake foam
     const flumeLog = group(root, fl.startX, -flumeTroughY(fl.startX) + 10, 0);
-    solid(flumeLog, CEDAR, 0, 0, 0, 24, 88, 24, -Math.PI / 2, cyl, 0.02);
-    detail(flumeLog, OAK_DARK, 0, 9, 0, 56, 5, 16);
-    detail(flumeLog, WOOD_GRAIN, 44, 0, 0, 20, 3, 20, -Math.PI / 2, cyl);
-    detail(flumeLog, WOOD_GRAIN, -44, 0, 0, 20, 3, 20, -Math.PI / 2, cyl);
-    detail(flumeLog, TEAL_IRON, 22, 0, 0, 27, 6, 27, -Math.PI / 2, cyl);
-    detail(flumeLog, TEAL_IRON, -22, 0, 0, 27, 6, 27, -Math.PI / 2, cyl);
-    const bowWake = new THREE.Mesh(sphere, foamMat);
-    bowWake.position.set(42, -6, 0);
-    bowWake.scale.set(16, 10, 26);
-    bowWake.renderOrder = 3;
-    flumeLog.add(bowWake);
+    const bowWake = buildFlumeLogMesh(flumeLog, TEAL_IRON);
     flumeLog.rotation.z = -0.24;
 
     moves.push((r, t, alpha) => {
@@ -1977,9 +1953,32 @@ export class BlunderView {
     });
   }
 
+  private p2Barrel: THREE.Group | null = null;
+  private p2FlumeLog: THREE.Group | null = null;
+  private p2BowWake: THREE.Mesh | null = null;
+
+  private ensureP2Barrel(): THREE.Group {
+    if (this.p2Barrel) return this.p2Barrel;
+    const g = group(this.root, 0, 0, 0);
+    buildHoneyBarrelMesh(g, 0x5cc8ff);
+    this.p2Barrel = g;
+    return g;
+  }
+
+  private ensureP2FlumeLog(): THREE.Group {
+    if (this.p2FlumeLog) return this.p2FlumeLog;
+    const g = group(this.root, 0, 0, 0);
+    this.p2BowWake = buildFlumeLogMesh(g, 0x5cc8ff);
+    this.p2FlumeLog = g;
+    return g;
+  }
+
   private clear() {
     this.root.clear();
     this.moves = [];
+    this.p2Barrel = null;
+    this.p2FlumeLog = null;
+    this.p2BowWake = null;
   }
 
   dispose() {
@@ -1987,8 +1986,62 @@ export class BlunderView {
     this.scene.remove(this.root);
   }
 
+  private poseBlunderRider(
+    rig: GaryRig,
+    g: Gary,
+    r: BlunderRiderState,
+    t: number,
+    alpha: number,
+    supercellLocking: boolean,
+  ) {
+    if (r.ride === 'barrel') {
+      const bx = THREE.MathUtils.lerp(r.previousBarrelX, r.barrelX, alpha);
+      const by = THREE.MathUtils.lerp(r.previousBarrelY, r.barrelY, alpha);
+      const runCycle = t * 18;
+      rig.root.position.set(toX(bx), toY(by - 23), 0);
+      rig.root.rotation.z = Math.sin(runCycle * 0.5) * 0.14;
+      rig.body.rotation.set(0, 1.24, 0);
+      rig.body.position.y = 0.08 + Math.abs(Math.sin(runCycle)) * 0.07;
+      rig.body.scale.setScalar(1);
+      rig.hipL.rotation.x = Math.sin(runCycle) * 0.95;
+      rig.hipR.rotation.x = -Math.sin(runCycle) * 0.95;
+      rig.kneeL.rotation.x = Math.max(0, -Math.sin(runCycle)) * 0.85;
+      rig.kneeR.rotation.x = Math.max(0, Math.sin(runCycle)) * 0.85;
+      rig.torso.rotation.x = 0.12;
+      rig.head.rotation.set(-0.1, 0, 0);
+      rig.hat.rotation.set(-0.22 + Math.sin(runCycle) * 0.14, 0, 0);
+      rig.shoulderL.rotation.set(0, 0, -2.0 + Math.sin(runCycle * 0.8) * 0.45);
+      rig.shoulderR.rotation.set(0, 0, 2.0 + Math.sin(runCycle * 0.8) * 0.45);
+      rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.35;
+    } else if (r.ride === 'flume') {
+      const lx = THREE.MathUtils.lerp(r.previousFlumeLogX, r.flumeLogX, alpha);
+      const ly = THREE.MathUtils.lerp(r.previousFlumeLogY, r.flumeLogY, alpha);
+      const hopping = g.y < flumeTroughY(g.x) - 52;
+      if (!hopping) {
+        const surfWave = Math.sin(t * 14) * 0.08;
+        rig.root.position.set(toX(lx), toY(ly - 18), 0);
+        rig.root.rotation.z = -0.22 + surfWave;
+        rig.body.rotation.set(0, 0.72, 0);
+        rig.body.position.y = 0.04;
+        rig.body.scale.setScalar(1);
+        rig.hipL.rotation.x = -0.55;
+        rig.hipR.rotation.x = 0.45;
+        rig.kneeL.rotation.x = 0.65;
+        rig.kneeR.rotation.x = 0.55;
+        rig.torso.rotation.x = -0.1;
+        rig.head.rotation.set(0.05, 0.35, 0);
+        rig.hat.rotation.set(-0.28, 0, 0);
+        rig.shoulderL.rotation.set(-0.2, 0, -1.85 + surfWave * 2);
+        rig.shoulderR.rotation.set(-0.2, 0, 1.85 + surfWave * 2);
+        rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.4;
+      }
+    } else if (supercellLocking) {
+      rig.hat.rotation.x = -0.55 + Math.sin(t * 36) * 0.14;
+    }
+  }
+
   /** Update BlunderView meshes and lock Gary's rig cleanly during Honey Barrel / Log Flume rides. */
-  update(sim: Sim, rig: GaryRig, title: boolean, alpha = 1, reducedMotion = false) {
+  update(sim: Sim, rig: GaryRig, title: boolean, alpha = 1, reducedMotion = false, rig2?: GaryRig) {
     this.reducedMotion = reducedMotion;
     const b = sim.blunder;
     if (!b) {
@@ -2013,51 +2066,84 @@ export class BlunderView {
     for (const move of this.moves) move(b, t, alpha);
 
     const g = sim.gary;
-    if (title || !g.alive) return;
+    if (title) {
+      if (this.p2Barrel) this.p2Barrel.visible = false;
+      if (this.p2FlumeLog) this.p2FlumeLog.visible = false;
+      return;
+    }
 
-    if (b.ride === 'barrel') {
-      const bx = THREE.MathUtils.lerp(b.previousBarrelX, b.barrelX, alpha);
-      const by = THREE.MathUtils.lerp(b.previousBarrelY, b.barrelY, alpha);
-      const runCycle = t * 18;
-      rig.root.position.set(toX(bx), toY(by - 23), 0);
-      rig.root.rotation.z = Math.sin(runCycle * 0.5) * 0.14;
-      rig.body.rotation.set(0, 1.24, 0);
-      rig.body.position.y = 0.08 + Math.abs(Math.sin(runCycle)) * 0.07;
-      rig.body.scale.setScalar(1);
-      rig.hipL.rotation.x = Math.sin(runCycle) * 0.95;
-      rig.hipR.rotation.x = -Math.sin(runCycle) * 0.95;
-      rig.kneeL.rotation.x = Math.max(0, -Math.sin(runCycle)) * 0.85;
-      rig.kneeR.rotation.x = Math.max(0, Math.sin(runCycle)) * 0.85;
-      rig.torso.rotation.x = 0.12;
-      rig.head.rotation.set(-0.1, 0, 0);
-      rig.hat.rotation.set(-0.22 + Math.sin(runCycle) * 0.14, 0, 0);
-      rig.shoulderL.rotation.set(0, 0, -2.0 + Math.sin(runCycle * 0.8) * 0.45);
-      rig.shoulderR.rotation.set(0, 0, 2.0 + Math.sin(runCycle * 0.8) * 0.45);
-      rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.35;
-    } else if (b.ride === 'flume') {
-      const lx = THREE.MathUtils.lerp(b.previousFlumeLogX, b.flumeLogX, alpha);
-      const ly = THREE.MathUtils.lerp(b.previousFlumeLogY, b.flumeLogY, alpha);
-      const hopping = g.y < flumeTroughY(g.x) - 52;
-      if (!hopping) {
-        const surfWave = Math.sin(t * 14) * 0.08;
-        rig.root.position.set(toX(lx), toY(ly - 18), 0);
-        rig.root.rotation.z = -0.22 + surfWave;
-        rig.body.rotation.set(0, 0.72, 0);
-        rig.body.position.y = 0.04;
-        rig.body.scale.setScalar(1);
-        rig.hipL.rotation.x = -0.55;
-        rig.hipR.rotation.x = 0.45;
-        rig.kneeL.rotation.x = 0.65;
-        rig.kneeR.rotation.x = 0.55;
-        rig.torso.rotation.x = -0.1;
-        rig.head.rotation.set(0.05, 0.35, 0);
-        rig.hat.rotation.set(-0.28, 0, 0);
-        rig.shoulderL.rotation.set(-0.2, 0, -1.85 + surfWave * 2);
-        rig.shoulderR.rotation.set(-0.2, 0, 1.85 + surfWave * 2);
-        rig.elbowL.rotation.x = rig.elbowR.rotation.x = -0.4;
+    if (g.alive) {
+      this.poseBlunderRider(rig, g, b.riderFor(1), t, alpha, b.supercellState === 'locking');
+    }
+
+    // Double Booking: outlined sky-blue-trimmed P2 barrel/flume visuals and full ride animations.
+    if (sim.doubleBooking && sim.gary2 && rig2) {
+      const g2 = sim.gary2;
+      const r2 = b.riderFor(2);
+      if (g2.alive && r2.ride === 'barrel') {
+        const bx = THREE.MathUtils.lerp(r2.previousBarrelX, r2.barrelX, alpha);
+        const by = THREE.MathUtils.lerp(r2.previousBarrelY, r2.barrelY, alpha);
+        const ang = THREE.MathUtils.lerp(r2.previousBarrelAngle, r2.barrelAngle, alpha);
+        const mesh = this.ensureP2Barrel();
+        mesh.visible = true;
+        mesh.position.set(bx, -by, 0);
+        mesh.rotation.z = -ang;
+      } else if (this.p2Barrel) {
+        this.p2Barrel.visible = false;
       }
-    } else if (b.supercellState === 'locking') {
-      rig.hat.rotation.x = -0.55 + Math.sin(t * 36) * 0.14;
+      if (g2.alive && r2.ride === 'flume') {
+        const lx = THREE.MathUtils.lerp(r2.previousFlumeLogX, r2.flumeLogX, alpha);
+        const ly = THREE.MathUtils.lerp(r2.previousFlumeLogY, r2.flumeLogY, alpha);
+        const logAng = THREE.MathUtils.lerp(r2.previousFlumeLogAngle, r2.flumeLogAngle, alpha);
+        const bob = r2.flumeLogFree ? 0 : Math.sin(t * 16) * 2.5;
+        const mesh = this.ensureP2FlumeLog();
+        mesh.visible = true;
+        mesh.position.set(lx, -ly + bob, 0);
+        mesh.rotation.z = -logAng;
+        if (this.p2BowWake) this.p2BowWake.visible = !r2.flumeLogFree || !r2.flumeLogFloating;
+      } else if (this.p2FlumeLog) {
+        this.p2FlumeLog.visible = false;
+      }
+      if (g2.alive) {
+        this.poseBlunderRider(rig2, g2, r2, t, alpha, b.supercellState === 'locking');
+      }
+    } else {
+      if (this.p2Barrel) this.p2Barrel.visible = false;
+      if (this.p2FlumeLog) this.p2FlumeLog.visible = false;
     }
   }
+}
+
+function buildHoneyBarrelMesh(parent: THREE.Object3D, hoopColor: number) {
+  const bodyCyl = solid(parent, OAK_LIGHT, 0, 0, 0, 46, 48, 46, 0, cyl, 0.022);
+  bodyCyl.rotation.x = Math.PI / 2;
+  const endCapF = detail(parent, OAK_MID, 0, 0, 24.5, 42, 2, 42, 0, cyl);
+  endCapF.rotation.x = Math.PI / 2;
+  for (const zo of [-19, 0, 19]) {
+    const hoop = detail(parent, hoopColor, 0, 0, zo, 48.5, 6.5, 48.5, 0, cyl);
+    hoop.rotation.x = Math.PI / 2;
+  }
+  for (let i = 0; i < 4; i++) {
+    const a = (i * Math.PI) / 2;
+    detail(parent, CREAM, Math.cos(a) * 16, Math.sin(a) * 16, 26.5, 11, 5, 2.5, a);
+  }
+  const bung = new THREE.Mesh(sphere, honeyMat);
+  bung.position.set(0, 22, 0);
+  bung.scale.set(14, 9, 14);
+  parent.add(bung);
+}
+
+function buildFlumeLogMesh(parent: THREE.Object3D, bandColor: number): THREE.Mesh {
+  solid(parent, CEDAR, 0, 0, 0, 24, 88, 24, -Math.PI / 2, cyl, 0.02);
+  detail(parent, OAK_DARK, 0, 9, 0, 56, 5, 16);
+  detail(parent, WOOD_GRAIN, 44, 0, 0, 20, 3, 20, -Math.PI / 2, cyl);
+  detail(parent, WOOD_GRAIN, -44, 0, 0, 20, 3, 20, -Math.PI / 2, cyl);
+  detail(parent, bandColor, 22, 0, 0, 27, 6, 27, -Math.PI / 2, cyl);
+  detail(parent, bandColor, -22, 0, 0, 27, 6, 27, -Math.PI / 2, cyl);
+  const bowWake = new THREE.Mesh(sphere, foamMat);
+  bowWake.position.set(42, -6, 0);
+  bowWake.scale.set(16, 10, 26);
+  bowWake.renderOrder = 3;
+  parent.add(bowWake);
+  return bowWake;
 }

@@ -281,6 +281,8 @@
 }
 .bubble.shout::after { inset: 0; background: var(--paper); z-index: -1; }
 .drown { position: absolute; top: 0; left: 0; width: 54px; height: 8px; border: 2px solid; background: var(--ink); display: none; }
+.hud.is-double-booking .drown { border-color: #ffd447; }
+.hud.is-double-booking .drown.is-p2-team { border-color: #5cc8ff; }
 .drown-fill { height: 100%; background: #7fd3ff; }
 .drown.is-quicksand .drown-fill { background: #f2b857; }
 .card { top: 20%; max-width: 76vw; transform: translateX(-50%) rotate(-3deg); border-radius: 4px; }
@@ -332,6 +334,26 @@
 }
 .controls[hidden] { display: none; }
 .controls .key-hint { font-style: normal; }
+.controls .key-hint.is-dual {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.controls .mp-key {
+  display: inline-block;
+  padding: 0 5px;
+  border-radius: 6px;
+  border: 1.5px solid var(--ink);
+  font: 900 11.5px/1.25 var(--body);
+  color: var(--ink);
+  white-space: nowrap;
+}
+.controls .mp-key.is-p1 { background: #ffe484; color: #3b2400; }
+.controls .mp-key.is-p2 { background: #b8e6ff; color: #0a2d44; }
+.controls .mp-key-sep {
+  font: 800 11px/1 var(--body);
+  color: #7d6856;
+}
 .controls span.spotlight { animation: tutorial-bob 1s ease-in-out infinite alternate; }
 .controls span.spotlight b {
   background: var(--gold);
@@ -1229,7 +1251,7 @@
   color: #151930;
 }
 
-/* The Auditor's Shift: Round Banner, crimson Audit Budget meter, FORM 27B stamp, and Auditor chips. */
+/* The Auditor's Shift: Round Banner and Option A Mirrored Crimson Dock with Integrated Budget Header. */
 .auditor-banner {
   position: absolute;
   top: 12px;
@@ -1243,54 +1265,13 @@
   font: 900 13px/1.15 var(--body);
   letter-spacing: 0.05em;
   white-space: nowrap;
+  max-width: calc(100% - 430px);
+  overflow: hidden;
+  text-overflow: ellipsis;
   box-shadow: 0 3px 0 var(--ink);
   z-index: 4;
 }
 .hud.is-auditor-shift .msg { top: 48px; }
-
-.audit-budget {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 2px 6px 2px 11px;
-  border: var(--edge);
-  border-radius: 24px;
-  background: #ff5b5b;
-  color: #fffaf5;
-  box-shadow: 0 2px var(--ink);
-}
-.audit-budget.denied { background: #b51418; animation: shake .12s linear 4; }
-.audit-budget-label {
-  font: 900 13px/1 var(--display);
-  letter-spacing: 0.06em;
-  text-shadow: 0 1px 0 rgba(21, 25, 48, 0.55);
-}
-.audit-budget-bar {
-  position: relative;
-  width: clamp(82px, 11vw, 150px);
-  height: 14px;
-  border: 2px solid var(--ink);
-  border-radius: 14px;
-  background: #33141a;
-  overflow: hidden;
-}
-.audit-budget-fill {
-  height: 100%;
-  width: 60%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #e6293b 0%, #ff4d4d 65%, #ff8566 100%);
-  box-shadow: inset 0 2px rgba(255, 224, 210, 0.65);
-}
-.audit-pill {
-  padding: 2px 7px;
-  border: 1.5px solid var(--ink);
-  border-radius: 999px;
-  font: 900 11px/1.1 var(--body);
-  letter-spacing: 0.05em;
-  white-space: nowrap;
-}
-.audit-pill.is-grace { background: #ffe484; color: #3a1d06; }
-.audit-pill.is-cd { background: #1e2238; color: #ffd4d4; }
 
 .controls span.is-suspended.is-auditor-27b::before {
   content: 'FORM 27B';
@@ -1300,44 +1281,383 @@
   position: absolute;
   bottom: 12px;
   right: max(18px, env(safe-area-inset-right));
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 5px 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 5px;
   border: var(--edge);
-  border-radius: 18px;
+  border-radius: 21px;
   background: #fff0ee;
   box-shadow: 0 4px var(--ink);
   color: var(--ink);
-  font: 800 12px/1.1 var(--body);
+  font-size: clamp(15px, 2.25dvh, 22px);
 }
-.auditor-tray.is-grace { opacity: 0.72; }
+.auditor-tray-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 1px 4px 2px;
+  border-radius: 12px;
+}
+.auditor-tray-head.denied {
+  background: rgba(181, 20, 24, 0.22);
+  animation: shake .12s linear 4;
+}
 .auditor-tray-badge {
-  padding: 2px 7px;
+  padding: 2px 8px;
   border: 1.5px solid var(--ink);
   border-radius: 999px;
   background: #ff4d4d;
   color: #fffaf5;
+  font: 900 10.5px/1.15 var(--body);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.audit-budget-bar {
+  position: relative;
+  flex: 1;
+  min-width: 88px;
+  height: 12px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #33141a;
+  overflow: hidden;
+}
+.audit-budget-fill {
+  height: 100%;
+  width: 60%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #d92638 0%, #ff4d4d 68%, #ff8566 100%);
+  box-shadow: inset 0 2px rgba(255, 224, 210, 0.6);
+}
+.audit-budget-tick {
+  position: absolute;
+  inset-block: 0;
+  width: 1.5px;
+  background: rgba(255, 240, 238, 0.65);
+  pointer-events: none;
+}
+.audit-budget-val {
+  min-width: 22px;
+  text-align: right;
+  font: 900 11px/1 var(--body);
+  font-variant-numeric: tabular-nums;
+  color: #6b151a;
+}
+.auditor-aim-chip {
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fff7f5;
+  color: #4d1216;
+  font: 900 10.5px/1.15 var(--body);
+  white-space: nowrap;
+}
+.auditor-aim-chip[hidden] { display: none; }
+
+.auditor-cards {
+  position: relative;
+  display: flex;
+  gap: 4px;
+}
+.auditor-chip {
+  position: relative;
+  display: grid;
+  grid-template-columns: auto 1fr;
+  align-items: center;
+  gap: 1px .3em;
+  min-width: 0;
+  padding: .3em .58em;
+  border-radius: 13px;
+  background: #ffd9d6;
+  color: #3d0f14;
+  font-family: var(--display);
+  line-height: 1.05;
+}
+.auditor-chip svg {
+  height: 2.15em;
+  width: 2.35em;
+  grid-row: span 2;
+}
+.auditor-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  width: fit-content;
+  padding: 1px 5px;
+  border: 1.5px solid var(--ink);
+  border-radius: 9px;
+  background: #fff7f5;
+  color: var(--ink);
+  font: 800 .7em/1.15 var(--body);
+  white-space: nowrap;
+}
+.auditor-key {
+  display: inline-block;
+  font: 900 1em/1.1 var(--body);
+  color: #3b0e12;
+  white-space: nowrap;
+}
+.auditor-key:empty { display: none; }
+.auditor-chip small {
+  font: 900 .95em/1 var(--body);
+  color: #b51418;
+  font-variant-numeric: tabular-nums;
+}
+.auditor-chip.is-depleted {
+  background: #ebdaca;
+  color: #6b5e59;
+}
+.auditor-chip.is-depleted svg { filter: grayscale(1); opacity: .52; }
+.auditor-chip.is-depleted small { color: #a51a14; text-decoration: line-through; }
+
+.auditor-chip.is-cd {
+  background: #282c42;
+  color: #ffd6d6;
+}
+.auditor-chip.is-cd svg { filter: grayscale(.7) brightness(.75); opacity: .55; }
+.auditor-chip.is-cd .auditor-pill {
+  background: #3b405c;
+  color: #ffe6e6;
+  border-color: #ff8080;
+}
+.auditor-chip.is-cd .auditor-key { color: #ffe6e6; }
+.auditor-chip.is-cd small { color: #ff8e8e; text-decoration: none; }
+
+.auditor-cd-stamp {
+  display: none;
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+  align-items: center;
+  justify-content: center;
+  pointer-events: none;
+}
+.auditor-chip.is-cd .auditor-cd-stamp { display: flex; }
+.auditor-cd-stamp span {
+  padding: 2px 7px;
+  border: 2px solid #ff6b6b;
+  border-radius: 5px;
+  background: rgba(21, 25, 48, 0.9);
+  color: #ff9c9c;
+  font: 900 11.5px/1 var(--display);
+  letter-spacing: 0.08em;
+  transform: rotate(-10deg);
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.35);
+}
+
+.auditor-grace-banner {
+  position: absolute;
+  inset: 0;
+  border-radius: 13px;
+  background: rgba(21, 25, 48, 0.54);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  z-index: 5;
+  pointer-events: none;
+}
+.auditor-grace-banner[hidden] { display: none; }
+.auditor-grace-banner span {
+  padding: 4px 12px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: #ffe484;
+  color: #3a1d06;
+  font: 900 12px/1 var(--body);
+  letter-spacing: 0.06em;
+  box-shadow: 0 3px 0 var(--ink);
+}
+
+/* Keep Your Friend Alive: Mint Playable Gary tray & Sun Pull warning bar. */
+.hud.is-friend-mode .msg { top: 48px; }
+.auditor-banner.is-friend-mode {
+  background: linear-gradient(90deg, #fff3c8 0%, #ffe69a 50%, #c4f9dc 100%);
+}
+.friend-tray {
+  position: absolute;
+  bottom: 12px;
+  right: max(18px, env(safe-area-inset-right));
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: var(--edge);
+  border-radius: 18px;
+  background: #ebfff4;
+  box-shadow: 0 4px var(--ink);
+  color: var(--ink);
+  font: 800 12px/1.1 var(--body);
+}
+.friend-tray-badge {
+  padding: 2px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #39d98a;
+  color: #092c1c;
   font: 900 10px/1.15 var(--body);
   letter-spacing: 0.05em;
 }
-.auditor-chip {
+.friend-chip {
   display: inline-flex;
-  align-items: baseline;
+  align-items: center;
   gap: 4px;
   padding: 3px 8px;
   border: 1.5px solid var(--ink);
   border-radius: 10px;
-  background: #ffd9d6;
-  color: #4d1216;
+  background: #c8f7df;
+  color: #0d3b25;
 }
-.auditor-chip b { font: 900 12px/1 var(--display); }
-.auditor-chip small { font: 900 11px/1 var(--body); color: #a81c22; }
-.auditor-chip.is-depleted { background: #e8ded8; color: #6d615c; opacity: 0.7; }
-.auditor-chip.is-cd { background: #26293d; color: #ffd6d6; opacity: 0.92; }
-.auditor-chip.is-cd small { color: #ff8080; }
-.auditor-banner[hidden], .audit-budget[hidden], .auditor-tray[hidden], .audit-pill[hidden] { display: none; }
+.friend-chip b { font: 900 12px/1 var(--display); }
+.friend-chip small { font: 900 11px/1 var(--body); color: #0c6b3d; font-variant-numeric: tabular-nums; }
+.friend-key {
+  display: inline-block;
+  padding: 1px 5px;
+  border: 1.5px solid #0d3b2555;
+  border-radius: 5px;
+  background: #f5fff9;
+  color: #0a2e1d;
+  font: 900 10.5px/1.15 var(--body);
+  white-space: nowrap;
+}
+.friend-key:empty { display: none; }
+.friend-chip.is-cd { background: #26293d; color: #c7e6d6; opacity: 0.88; }
+.friend-chip.is-cd small { color: #7eeab4; }
+.friend-chip.is-cd .friend-key { background: #393d57; color: #e2fff0; border-color: #ffffff44; }
+.hud.no-hud-controls .auditor-key,
+.hud.no-hud-controls .auditor-aim-chip,
+.hud.no-hud-controls .friend-key,
+.hud.no-hud-controls .friend-chip.is-move { display: none; }
+
+/* 1v1 modes: left-anchor Guardian power dock opposite right-anchored Auditor / Gary tray. */
+.hud.is-auditor-shift .controls,
+.hud.is-friend-mode .controls {
+  left: max(18px, env(safe-area-inset-left));
+  transform: none;
+}
+#game:not(.touch-game) .hud.is-auditor-shift .tutorial-memo,
+#game:not(.touch-game) .hud.is-friend-mode .tutorial-memo {
+  bottom: clamp(114px, 16.5vh, 146px);
+}
+.friend-sun-pull {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fff2b8;
+  color: #5a3200;
+}
+.friend-sun-pull-track {
+  width: 44px;
+  height: 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #3b2a10;
+  overflow: hidden;
+}
+.friend-sun-pull-fill {
+  height: 100%;
+  width: 0%;
+  background: linear-gradient(90deg, #ffbe2e 0%, #ffe66d 100%);
+}
+.friend-sun-pull-label {
+  font: 900 10px/1.1 var(--body);
+  letter-spacing: 0.05em;
+  white-space: nowrap;
+}
+.friend-sun-pull.is-active {
+  background: #ffd447;
+  color: #2f1400;
+  box-shadow: 0 0 10px rgba(255, 212, 71, 0.85);
+}
+.auditor-banner[hidden],
+.auditor-tray[hidden],
+.friend-tray[hidden],
+.friend-sun-pull[hidden] { display: none; }
+
+/* Double Booking: dual Gold/Sky-Blue Faith bars, Race Strip, and dual speech bubble accents. */
+.hud.is-double-booking .msg { top: 48px; }
+.hud.is-double-booking .hud-top { gap: 4px; }
+.hud.is-double-booking .faith-bar { width: clamp(62px, 7.5vw, 124px); }
+.faith.is-p1-faith { background: #ffd447; }
+.faith.is-p2-faith { background: #5cc8ff; }
+.faith.is-p2-faith .faith-fill { background: #26a8f2; box-shadow: inset 0 3px #a8e4ff; }
+.faith.is-p2-faith .faith-fill::after { border-color: #5cc8ff; }
+.db-race-strip {
+  position: absolute;
+  top: 12px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 4px 12px;
+  border: 2.5px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(90deg, #fff1b8 0%, #fff8e8 50%, #cdefff 100%);
+  color: var(--ink);
+  font: 900 12px/1.15 var(--body);
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  max-width: calc(100% - 430px);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  box-shadow: 0 3px 0 var(--ink);
+  z-index: 4;
+  font-variant-numeric: tabular-nums;
+}
+.db-pip {
+  position: absolute;
+  top: 0;
+  left: 0;
+  padding: 2px 6px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  font: 900 10px/1 var(--body);
+  letter-spacing: 0.04em;
+  pointer-events: none;
+  z-index: 3;
+  box-shadow: 0 2px 0 var(--ink);
+}
+.db-pip.is-p1 { background: #ffd447; color: #3b2400; }
+.db-pip.is-p2 { background: #5cc8ff; color: #0a2d44; }
+.db-pip[hidden] { display: none; }
+.db-ready-dots {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  margin-left: 5px;
+  vertical-align: middle;
+}
+.db-ready-dots[hidden] { display: none; }
+.db-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: 1.5px solid var(--ink);
+  display: inline-block;
+}
+.db-dot.is-p1 { background: #ffd447; }
+.db-dot.is-p2 { background: #5cc8ff; }
+.db-dot.is-empty { background: transparent; opacity: 0.35; }
+.bubble.is-p1-team { box-shadow: 0 3px var(--ink), inset 0 0 0 2.5px #ffd447; }
+.bubble.is-p2-team { box-shadow: 0 3px var(--ink), inset 0 0 0 2.5px #5cc8ff; }
+.faith.is-p2-faith[hidden],
+.db-race-strip[hidden] { display: none; }
+@media (max-width: 1180px) {
+  .auditor-banner { font-size: 11.5px; padding: 3px 10px; }
+  .db-race-strip { font-size: 11px; padding: 3px 9px; }
+  .hud.is-double-booking .faith-bar { width: clamp(54px, 6.4vw, 86px); }
+}
+@media (max-width: 1120px) {
+  .hud.is-auditor-shift .controls,
+  .hud.is-friend-mode .controls {
+    left: 50%;
+    transform: translateX(-50%);
+  }
+  .auditor-tray { bottom: 118px; right: 12px; font-size: 13px; }
+  .friend-tray { bottom: 118px; right: 12px; }
+}
 @media (max-width: 860px) {
-  .auditor-banner { font-size: 11px; padding: 3px 10px; }
-  .auditor-tray { bottom: 68px; right: 12px; }
+  .auditor-banner, .db-race-strip { font-size: 11px; padding: 3px 10px; }
+  .auditor-aim-chip { display: none; }
 }

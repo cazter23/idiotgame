@@ -61,7 +61,8 @@ export class SunnyRun {
   previousPlankFlex = 0;
   plankSprungAt = -Infinity;
   wetUntil = -Infinity;
-  private wasInWater = false;
+  private readonly wasInWaterBySlot: Record<1 | 2, boolean> = { 1: false, 2: false };
+  private readonly wetUntilBySlot: Record<1 | 2, number> = { 1: -Infinity, 2: -Infinity };
 
   // Beat 2: Destructible Bear Picnic campsite + splintering chasm bridge planks.
   picnicBrokenAt = -Infinity;
@@ -104,7 +105,10 @@ export class SunnyRun {
     this.plankFlex = this.previousPlankFlex = 0;
     this.plankSprungAt = -Infinity;
     this.wetUntil = -Infinity;
-    this.wasInWater = false;
+    this.wasInWaterBySlot[1] = false;
+    this.wasInWaterBySlot[2] = false;
+    this.wetUntilBySlot[1] = -Infinity;
+    this.wetUntilBySlot[2] = -Infinity;
     this.picnicBrokenAt = startX > SUNNY.picnicX + 160 ? 0 : -Infinity;
     this.bridgeSnappedAt = -Infinity;
     this.bridgeCreak = 0;
@@ -316,7 +320,7 @@ export class SunnyRun {
   }
 
   tick() {
-    const { gary: g, now } = this.sim;
+    const { now } = this.sim;
     this.tickDebris(now);
     this.tickHat();
 
@@ -325,64 +329,12 @@ export class SunnyRun {
     this.plankFlex *= 0.82;
     if (this.plankFlex < 0.01) this.plankFlex = 0;
 
-    if (!g.alive) {
-      this.wasInWater = false;
-      return;
-    }
-
-    // Beat 1A: Springy wooden diving plank at the left pond bank (bypassed by high-speed Sprint skims).
-    const onPlank =
-      g.grounded(now) &&
-      !g.inWater &&
-      g.x >= SUNNY.plankX - 24 &&
-      g.x <= SUNNY.plankX + 18 &&
-      g.body.velocity.x < POND.skimSpeed - 1.5;
-    if (onPlank && now - this.plankSprungAt > 1400) {
-      this.plankSprungAt = now;
-      this.plankFlex = 1;
-      Matter.Body.setVelocity(g.body, {
-        x: Math.max(g.body.velocity.x, SUNNY.plankBounceVx),
-        y: -SUNNY.plankBounceVy,
-      });
-      g.lastGroundAt = -Infinity;
-      this.spray(SUNNY.plankX + 26, 2914, 'water', 7, 2);
-    }
-
-    // Beat 1B: Splash droplets on pond entry & soggy trail on exit!
-    if (g.inWater && !this.wasInWater) {
-      this.spray(g.x, 2914, 'water', 10, g.body.velocity.x * 0.4);
-    } else if (!g.inWater && this.wasInWater) {
-      this.wetUntil = now + 950;
-      this.spray(g.x, 2914, 'water', 9, g.body.velocity.x * 0.5);
-    }
-    this.wasInWater = g.inWater;
-    if (now < this.wetUntil && Math.floor(now / TICK_MS) % 5 === 0) {
-      this.spray(g.x, g.y, 'water', 1, -g.body.velocity.x * 0.25);
-    }
-
     // Beat 2A: Spooked Bear plows straight through the picnic campsite!
     if (this.picnicBrokenAt < 0) {
       const bear = this.sim.hazardsOf(Bear)[0];
       if (bear && bear.scared(now) && Math.abs(bear.x - SUNNY.picnicX) < 165) {
         this.breakPicnic(bear.fleeDir * 4.5);
       }
-    }
-
-    // Beat 2B: Chasm rope bridge creaks under Gary and splinters dramatically when the center panel opens.
-    const chasm = this.sim.hazardsOf(Chasm)[0];
-    if (chasm) {
-      const onBridge = g.x > chasm.def.x1 + 10 && g.x < chasm.def.x2 - 10 && g.y < chasm.def.topY + 12;
-      this.bridgeCreak = onBridge ? Math.min(1, this.bridgeCreak + 0.08) : this.bridgeCreak * 0.85;
-      if (onBridge && Math.floor(now / TICK_MS) % 18 === 0) {
-        this.spray(g.x, chasm.def.topY + 4, 'wood', 1, 0);
-      }
-      if (chasm.isPanelOpen && !this.wasPanelOpen) {
-        this.bridgeSnappedAt = now;
-        this.spray(chasm.midX, chasm.def.topY + 4, 'wood', 10, 0);
-      } else if (!chasm.isPanelOpen && this.wasPanelOpen) {
-        this.bridgeSnappedAt = -Infinity;
-      }
-      this.wasPanelOpen = chasm.isPanelOpen;
     }
 
     // Beat 3A: First Tier 1 rolling boulder smashes straight through the wooden quarry barricade!
@@ -400,40 +352,103 @@ export class SunnyRun {
       }
     }
 
-    // Beat 3B: Teetering Tier 2 quarry stack starts wobbling visibly as Gary climbs Tier 2.
-    if (this.stackState === 'intact' && g.x >= 3820) {
-      this.stackState = 'wobbling';
-    }
+    const chasm = this.sim.hazardsOf(Chasm)[0];
+    let anyOnBridge = false;
+    let anyAlive = false;
 
-    // Beat 4A: Harmless demonstration lightning strike on the tall metal trail pole before Storm Knoll!
-    if (this.demoBoltAt < 0 && g.x >= SUNNY.demoTriggerX && g.x < SUNNY.demoPoleX - 20) {
-      const storm = this.sim.hazardsOf(StormCloud)[0];
-      if (storm && !storm.scattered(now)) {
-        this.demoBoltAt = now;
-        this.poleBent = true;
-        const poleTopY = this.sim.heightAt(SUNNY.demoPoleX) - SUNNY.demoPoleHeight;
-        this.sim.emit({ type: 'lightning', x: SUNNY.demoPoleX, y: poleTopY, hitGary: false });
-        this.spray(SUNNY.demoPoleX, poleTopY, 'spark', 10, -1.5);
+    for (const g of this.sim.garys) {
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      if (!g.alive) {
+        this.wasInWaterBySlot[slot] = false;
+        continue;
+      }
+      anyAlive = true;
+
+      // Beat 1A: Springy wooden diving plank at the left pond bank (bypassed by high-speed Sprint skims).
+      const onPlank =
+        g.grounded(now) &&
+        !g.inWater &&
+        g.x >= SUNNY.plankX - 24 &&
+        g.x <= SUNNY.plankX + 18 &&
+        g.body.velocity.x < POND.skimSpeed - 1.5;
+      if (onPlank && now - this.plankSprungAt > 1400) {
+        this.plankSprungAt = now;
+        this.plankFlex = 1;
+        Matter.Body.setVelocity(g.body, {
+          x: Math.max(g.body.velocity.x, SUNNY.plankBounceVx),
+          y: -SUNNY.plankBounceVy,
+        });
+        g.lastGroundAt = -Infinity;
+        this.spray(SUNNY.plankX + 26, 2914, 'water', 7, 2);
+      }
+
+      // Beat 1B: Splash droplets on pond entry & soggy trail on exit!
+      if (g.inWater && !this.wasInWaterBySlot[slot]) {
+        this.spray(g.x, 2914, 'water', 10, g.body.velocity.x * 0.4);
+      } else if (!g.inWater && this.wasInWaterBySlot[slot]) {
+        this.wetUntilBySlot[slot] = now + 950;
+        if (slot === 1) this.wetUntil = this.wetUntilBySlot[slot];
+        this.spray(g.x, 2914, 'water', 9, g.body.velocity.x * 0.5);
+      }
+      this.wasInWaterBySlot[slot] = g.inWater;
+      if (now < this.wetUntilBySlot[slot] && Math.floor(now / TICK_MS) % 5 === 0) {
+        this.spray(g.x, g.y, 'water', 1, -g.body.velocity.x * 0.25);
+      }
+
+      // Beat 2B: Chasm rope bridge creaks under any Gary.
+      if (chasm && g.x > chasm.def.x1 + 10 && g.x < chasm.def.x2 - 10 && g.y < chasm.def.topY + 12) {
+        anyOnBridge = true;
+        if (Math.floor(now / TICK_MS) % 18 === 0) {
+          this.spray(g.x, chasm.def.topY + 4, 'wood', 1, 0);
+        }
+      }
+
+      // Beat 3B: Teetering Tier 2 quarry stack starts wobbling visibly as either Gary climbs Tier 2.
+      if (this.stackState === 'intact' && g.x >= 3820) {
+        this.stackState = 'wobbling';
+      }
+
+      // Beat 4A: Harmless demonstration lightning strike on the tall metal trail pole before Storm Knoll!
+      if (this.demoBoltAt < 0 && g.x >= SUNNY.demoTriggerX && g.x < SUNNY.demoPoleX - 20) {
+        const storm = this.sim.hazardsOf(StormCloud)[0];
+        if (storm && !storm.scattered(now)) {
+          this.demoBoltAt = now;
+          this.poleBent = true;
+          const poleTopY = this.sim.heightAt(SUNNY.demoPoleX) - SUNNY.demoPoleHeight;
+          this.sim.emit({ type: 'lightning', x: SUNNY.demoPoleX, y: poleTopY, hitGary: false });
+          this.spray(SUNNY.demoPoleX, poleTopY, 'spark', 10, -1.5);
+        }
+      }
+
+      // Beat 4B: Celebratory victory meadow kicker launches Gary playfully toward the Practice Sun!
+      if (
+        !this.sim.won &&
+        this.kickerAt < 0 &&
+        g.feetY >= this.sim.heightAt(g.x) - 22 &&
+        g.x >= SUNNY.kickerX - 10 &&
+        g.x <= SUNNY.kickerX + 42
+      ) {
+        this.kickerAt = now;
+        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 500);
+        Matter.Body.setVelocity(g.body, {
+          x: Math.max(g.body.velocity.x, SUNNY.kickerVx),
+          y: -SUNNY.kickerVy,
+        });
+        g.lastGroundAt = -Infinity;
+        this.spray(SUNNY.kickerX, this.sim.heightAt(SUNNY.kickerX) - 6, 'leaf', 10, 3);
+        this.spray(SUNNY.kickerX, this.sim.heightAt(SUNNY.kickerX) - 10, 'spark', 6, 2);
       }
     }
 
-    // Beat 4B: Celebratory victory meadow kicker launches Gary playfully toward the Practice Sun!
-    if (
-      !this.sim.won &&
-      this.kickerAt < 0 &&
-      g.feetY >= this.sim.heightAt(g.x) - 22 &&
-      g.x >= SUNNY.kickerX - 10 &&
-      g.x <= SUNNY.kickerX + 42
-    ) {
-      this.kickerAt = now;
-      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 500);
-      Matter.Body.setVelocity(g.body, {
-        x: Math.max(g.body.velocity.x, SUNNY.kickerVx),
-        y: -SUNNY.kickerVy,
-      });
-      g.lastGroundAt = -Infinity;
-      this.spray(SUNNY.kickerX, this.sim.heightAt(SUNNY.kickerX) - 6, 'leaf', 10, 3);
-      this.spray(SUNNY.kickerX, this.sim.heightAt(SUNNY.kickerX) - 10, 'spark', 6, 2);
+    if (chasm && anyAlive) {
+      this.bridgeCreak = anyOnBridge ? Math.min(1, this.bridgeCreak + 0.08) : this.bridgeCreak * 0.85;
+      if (chasm.isPanelOpen && !this.wasPanelOpen) {
+        this.bridgeSnappedAt = now;
+        this.spray(chasm.midX, chasm.def.topY + 4, 'wood', 10, 0);
+      } else if (!chasm.isPanelOpen && this.wasPanelOpen) {
+        this.bridgeSnappedAt = -Infinity;
+      }
+      this.wasPanelOpen = chasm.isPanelOpen;
     }
   }
 }

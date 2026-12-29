@@ -112,9 +112,10 @@ export class Chasm implements Hazard {
     this.coinBuriedUntil = now + CHASM.coinBuryMs;
     if (wasAlluring) {
       this.ctx.message('The boulder buries the shiny coin. Nothing to dive for!');
-      const g = this.ctx.gary;
-      if (g.alive && g.target === this) {
-        g.loseInterest(now, g.line(LINES.bored), GARY.ignoreMs);
+      for (const g of this.ctx.garys) {
+        if (g.alive && g.target === this) {
+          g.loseInterest(now, g.line(LINES.bored), GARY.ignoreMs);
+        }
       }
     }
   }
@@ -144,18 +145,21 @@ export class Chasm implements Hazard {
   }
 
   update(now: number) {
-    const g = this.ctx.gary;
     if (this.hasDropPanel && this.isPanelOpen) {
-      const clearOfOpening =
-        !g.alive ||
-        (now - this.panelOpenedAt > PANEL_RECLOSE_MS &&
-          (g.y < this.def.topY - 4 || Math.abs(g.x - this.midX) > this.panelWidth * 0.85));
+      const clearOfOpening = this.ctx.garys.every(
+        (g) =>
+          !g.alive ||
+          (now - this.panelOpenedAt > PANEL_RECLOSE_MS &&
+            (g.y < this.def.topY - 4 || Math.abs(g.x - this.midX) > this.panelWidth * 0.85)),
+      );
       if (clearOfOpening) this.setPanelOpen(false, now);
     }
-    if (g.state === 'dead' || g.inRespawnProtection(now)) return;
     const { x1, x2, floorY } = this.def;
-    if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - CHASM.spikeDepth) {
-      this.ctx.killGary(g.line(g.target === this ? CAUSES.coin : CAUSES.spikes), 'spiked');
+    for (const g of this.ctx.garys) {
+      if (g.state === 'dead' || g.inRespawnProtection(now)) continue;
+      if (g.x > x1 && g.x < x2 && g.y + GARY.radius > floorY - CHASM.spikeDepth) {
+        this.ctx.killGary(g.line(g.target === this ? CAUSES.coin : CAUSES.spikes), 'spiked', g);
+      }
     }
   }
 

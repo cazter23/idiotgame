@@ -267,6 +267,9 @@
   text-transform: uppercase;
   pointer-events: none;
 }
+.case-folder.summary-view .folder-form.coop-folder::after {
+  display: none;
+}
 .case-folder.summary-view .folder-form .review-pages button {
   flex: none;
   padding: 6px 12px;
@@ -790,8 +793,10 @@
 }
 .case-folder.summary-view .pause-buttons .pause-action:active { transform: translateY(1px); }
 
-/* Main menu is the largest, primary gold CTA on the single row */
-.case-folder.summary-view .pause-buttons .summary-title-btn {
+/* Primary CTA on the single row (Main menu by default, or Start Round 2 / Rematch in Local MP) */
+.case-folder.summary-view .pause-buttons .summary-title-btn.primary,
+.case-folder.summary-view .pause-buttons .summary-auditor-next-btn.primary,
+.case-folder.summary-view .pause-buttons .summary-again.primary {
   order: 0;
   flex: 1 1 260px;
   min-height: 54px;
@@ -804,12 +809,23 @@
   letter-spacing: 0.015em;
   text-align: center;
 }
-.case-folder.summary-view .pause-buttons .summary-title-btn::before {
+.case-folder.summary-view .pause-buttons .summary-title-btn.primary::before {
   content: '←';
   font: 900 19px/1 var(--body);
   line-height: 1;
 }
-.case-folder.summary-view .pause-buttons .summary-title-btn:hover {
+.case-folder.summary-view .pause-buttons .summary-title-btn:not(.primary) {
+  order: 3;
+  flex: 0 0 auto;
+}
+.case-folder.summary-view .pause-buttons .summary-title-btn:not(.primary)::before {
+  content: '←';
+  font: 900 14px/1 var(--body);
+  line-height: 1;
+}
+.case-folder.summary-view .pause-buttons .summary-title-btn.primary:hover,
+.case-folder.summary-view .pause-buttons .summary-auditor-next-btn.primary:hover,
+.case-folder.summary-view .pause-buttons .summary-again.primary:hover {
   background: #ffe678;
   color: #151930;
   border-color: #fffdf6;
@@ -923,12 +939,16 @@
   .case-folder .report .case-stamp-big { font-size: 32px; }
   .case-folder.summary-view .review-paper .run-details { grid-template-columns: 1fr; }
   .case-folder.summary-view .pause-buttons { padding: 10px 14px; flex-wrap: wrap; gap: 8px; }
-  .case-folder.summary-view .pause-buttons .summary-title-btn {
+  .case-folder.summary-view .pause-buttons .summary-title-btn.primary,
+  .case-folder.summary-view .pause-buttons .summary-auditor-next-btn.primary,
+  .case-folder.summary-view .pause-buttons .summary-again.primary {
     order: 0;
     flex: 1 1 100%;
     min-height: 50px;
   }
-  .case-folder.summary-view .pause-buttons .summary-again,
+  .case-folder.summary-view .pause-buttons .summary-title-btn:not(.primary),
+  .case-folder.summary-view .pause-buttons .summary-again:not(.primary),
+  .case-folder.summary-view .pause-buttons .summary-coop-btn:not([hidden]),
   .case-folder.summary-view .pause-buttons .travel-ticket:not([hidden]),
   .case-folder.summary-view .pause-buttons .summary-replay-ending-btn:not([hidden]) {
     flex: 1 1 calc(50% - 4px);

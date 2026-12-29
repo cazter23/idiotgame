@@ -393,7 +393,7 @@ export class TutorialState {
     const hasChallenge = Object.values(sim.modifiers).some(Boolean);
     this.steps = sim.level.tutorialSteps ?? [];
     this.equipped = Array.isArray(sim.loadout) && sim.loadout.length > 0 ? new Set(sim.loadout) : null;
-    this.enabled = this.steps.length > 0 && !hasChallenge && sim.mode !== 'sprint';
+    this.enabled = this.steps.length > 0 && !hasChallenge && sim.mode !== 'sprint' && !sim.isLocalMp;
     if (!keepDismissed) this.dismissed = false;
     this.done.clear();
     this.learned.clear();

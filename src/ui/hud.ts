@@ -2,9 +2,16 @@ import type { Sim, SimEvent, SynergyKind } from '../sim/sim';
 import type { CitationDef } from '../sim/citations';
 import type { Renderer } from '../render/renderer';
 import type { Input } from './input';
-import { AUDITOR_SHIFT, ENERGY, POWERS, SHRINES, WIPEOUT } from '../sim/config';
+import { AUDITOR_SHIFT, ENERGY, FRIEND_MODE, POWERS, SHRINES, WIPEOUT } from '../sim/config';
 import { DEFAULT_LOADOUT, gustStrength, type PowerKind } from '../sim/powers';
-import { powerOwner } from '../sim/coop';
+import { powerOwner, type PlayerSlot } from '../sim/coop';
+import { auditorIcon } from './art';
+import type { AuditorAbilityKind } from '../sim/auditor-shift';
+import {
+  actorFriendHints,
+  actorPowerHints,
+  type CoopInputConfig,
+} from './coop-input';
 import {
   getPowerMeta,
   loadoutMeta,
@@ -20,7 +27,13 @@ import {
   type SprintMedal,
   type SprintRecord,
 } from './run-records';
-import { DEFAULT_KEYBINDS } from './settings';
+import {
+  DEFAULT_GAMEPAD_BINDINGS,
+  DEFAULT_KEYBINDS,
+  type GamepadBindings,
+  type GamepadScheme,
+  type Keybinds,
+} from './settings';
 import { TutorialOverlay } from './tutorial';
 import type { TutorialKeyCopy, TutorialResetOptions } from './tutorial-state';
 import './hud.css';
@@ -34,23 +47,67 @@ export class Hud {
   private readonly cinemascopeSkip: HTMLButtonElement;
   private cinemascopeActive = false;
   private faithFill: HTMLElement;
+  private faithLabel: HTMLElement;
   private faithCap: HTMLElement;
   private faithCostPreview: HTMLElement;
   private faith: HTMLElement;
   private faithBar: HTMLElement;
   private faithRefundPip: HTMLElement;
+  private faith2: HTMLElement;
+  private faith2Bar: HTMLElement;
+  private faith2Fill: HTMLElement;
+  private faith2CostPreview: HTMLElement;
+  private lastDivineFlow2 = false;
+  private lastPreview2Visible = false;
+  private lastPreview2Left = -1;
+  private lastPreview2Width = -1;
+  private lastPreview2Over = false;
+  private dbRaceStrip: HTMLElement;
+  private faith2DeniedUntil = 0;
+  private lastDbActive = false;
+  private lastFaith2Now = -1;
+  private lastFaith2Width = -1;
+  private lastFaith2Low = false;
+  private lastFaith2Denied = false;
+  private lastDbRaceText = '';
   private auditorBanner: HTMLElement;
   private auditBudget: HTMLElement;
   private auditBudgetFill: HTMLElement;
-  private auditGracePill: HTMLElement;
-  private auditCdPill: HTMLElement;
+  private auditBudgetVal: HTMLElement;
+  private auditorAimChip: HTMLElement;
+  private auditorGraceBanner: HTMLElement;
+  private auditorGraceBannerText: HTMLElement;
+  private auditor27BStampText: HTMLElement;
   private auditorTray: HTMLElement;
   private auditorTrayBadge: HTMLElement;
   private auditorChipCrosswind: HTMLElement;
   private auditorChipLure: HTMLElement;
   private auditorChip27B: HTMLElement;
+  private auditorKeyCrosswind: HTMLElement;
+  private auditorKeyLure: HTMLElement;
+  private auditorKey27B: HTMLElement;
+  private friendTray: HTMLElement;
+  private friendTrayBadge: HTMLElement;
+  private friendChipMove: HTMLElement;
+  private friendChipJump: HTMLElement;
+  private friendChipDive: HTMLElement;
+  private friendKeyMove: HTMLElement;
+  private friendKeyJump: HTMLElement;
+  private friendKeyDive: HTMLElement;
+  private friendSunPull: HTMLElement;
+  private friendSunPullFill: HTMLElement;
+  private friendSunPullLabel: HTMLElement;
   private auditorDeniedUntil = 0;
   private lastAuditorActive = false;
+  private lastFriendActive = false;
+  private lastFriendTrayBadge = '';
+  private lastFriendJumpCd = false;
+  private lastFriendDiveLabel = '';
+  private lastFriendDiveCd = false;
+  private lastFriendSunPullVisible = false;
+  private lastFriendSunPullActive = false;
+  private lastFriendSunPullPct = -1;
+  private lastFriendSunPullText = '';
   private lastAuditorBannerText = '';
   private lastAuditBudgetNow = -1;
   private lastAuditBudgetWidth = -1;
@@ -69,8 +126,28 @@ export class Hud {
   private stats: HTMLElement;
   private msg: HTMLElement;
   private bubble: HTMLElement;
+  private bubble2: HTMLElement;
+  private lastSpeaking2 = false;
+  private lastBubble2Shout = false;
+  private lastBubble2X = NaN;
+  private lastBubble2Y = NaN;
+  private dbPip1: HTMLElement;
+  private dbPip2: HTMLElement;
+  private lastDbPip1Vis = false;
+  private lastDbPip1X = NaN;
+  private lastDbPip1Y = NaN;
+  private lastDbPip2Vis = false;
+  private lastDbPip2X = NaN;
+  private lastDbPip2Y = NaN;
   private drown: HTMLElement;
   private drownFill: HTMLElement;
+  private drown2: HTMLElement;
+  private drown2Fill: HTMLElement;
+  private lastSinking2 = false;
+  private lastQuicksand2 = false;
+  private lastDrown2Pct = -1;
+  private lastDrown2X = NaN;
+  private lastDrown2Y = NaN;
   private resortRim: HTMLElement;
   private card: HTMLElement;
   private cardTitle: HTMLElement;
@@ -100,7 +177,16 @@ export class Hud {
   private readonly powerSlots = new Map<PowerKind, HTMLElement>();
   private readonly slotCosts = new Map<PowerKind, HTMLElement>();
   private readonly coopBadges = new Map<PowerKind, HTMLElement>();
+  private readonly dbDots = new Map<
+    PowerKind,
+    { wrap: HTMLElement; p1: HTMLElement; p2: HTMLElement; visible: boolean; p1Empty: boolean; p2Empty: boolean }
+  >();
   private coopBadgeKey = '';
+  private coopInput: CoopInputConfig | null = null;
+  private hintKeybinds: Keybinds = { ...DEFAULT_KEYBINDS };
+  private hintGamepadScheme: GamepadScheme = 'twinstick';
+  private hintGamepadBindings: GamepadBindings = { ...DEFAULT_GAMEPAD_BINDINGS };
+  private lastControlHintKey = '';
   private readonly faithTicks: HTMLElement[] = [];
   private loadoutPowers: PowerMeta[] = [];
   private spotPowers: PowerMeta[] = [];
@@ -197,7 +283,8 @@ export class Hud {
     const top = el('div', 'hud-top', this.root);
     const faithRow = el('div', 'faith-row', top);
     this.faith = el('div', 'faith', faithRow);
-    el('span', 'faith-label', this.faith).textContent = 'FAITH';
+    this.faithLabel = el('span', 'faith-label', this.faith);
+    this.faithLabel.textContent = 'FAITH';
     const barWrap = el('div', 'faith-wrap', this.faith);
     const bar = el('div', 'faith-bar', barWrap);
     this.faithBar = bar;
@@ -210,22 +297,23 @@ export class Hud {
     this.faithCostPreview = el('div', 'faith-preview', bar);
     this.faithRefundPip = el('span', 'faith-refund-pip', this.faith);
     this.faithRefundPip.setAttribute('aria-hidden', 'true');
+    this.faith2 = el('div', 'faith is-p2-faith', faithRow);
+    this.faith2.hidden = true;
+    this.faith2.setAttribute('role', 'meter');
+    this.faith2.setAttribute('aria-label', 'P2 Faith');
+    this.faith2.setAttribute('aria-valuemin', '0');
+    el('span', 'faith-label', this.faith2).textContent = 'P2';
+    const barWrap2 = el('div', 'faith-wrap', this.faith2);
+    const bar2 = el('div', 'faith-bar', barWrap2);
+    this.faith2Bar = bar2;
+    this.faith2Fill = el('div', 'faith-fill', bar2);
+    this.faith2CostPreview = el('div', 'faith-preview', bar2);
+    this.dbRaceStrip = el('div', 'db-race-strip', this.root);
+    this.dbRaceStrip.hidden = true;
+    this.dbRaceStrip.setAttribute('role', 'status');
     this.devotionBadge = el('div', 'devotion-badge', faithRow);
     this.devotionBadge.hidden = true;
     this.devotionBadge.setAttribute('role', 'status');
-    this.auditBudget = el('div', 'audit-budget', faithRow);
-    this.auditBudget.hidden = true;
-    this.auditBudget.setAttribute('role', 'meter');
-    this.auditBudget.setAttribute('aria-label', 'Audit Budget');
-    this.auditBudget.setAttribute('aria-valuemin', '0');
-    this.auditBudget.setAttribute('aria-valuemax', String(AUDITOR_SHIFT.budgetMax));
-    el('span', 'audit-budget-label', this.auditBudget).textContent = 'AUDIT';
-    const auditBar = el('div', 'audit-budget-bar', this.auditBudget);
-    this.auditBudgetFill = el('div', 'audit-budget-fill', auditBar);
-    this.auditGracePill = el('span', 'audit-pill is-grace', this.auditBudget);
-    this.auditGracePill.hidden = true;
-    this.auditCdPill = el('span', 'audit-pill is-cd', this.auditBudget);
-    this.auditCdPill.hidden = true;
     this.auditorBanner = el('div', 'auditor-banner', this.root);
     this.auditorBanner.hidden = true;
     this.auditorBanner.setAttribute('role', 'status');
@@ -266,8 +354,20 @@ export class Hud {
     this.calloutLayer = el('div', 'callout-layer', this.root);
     this.calloutLayer.setAttribute('aria-hidden', 'true');
     this.bubble = el('div', 'bubble', this.root);
+    this.bubble2 = el('div', 'bubble is-p2-team', this.root);
+    this.bubble2.setAttribute('role', 'status');
+    this.dbPip1 = el('span', 'db-pip is-p1', this.root);
+    this.dbPip1.setAttribute('aria-hidden', 'true');
+    this.dbPip1.textContent = 'P1';
+    this.dbPip1.hidden = true;
+    this.dbPip2 = el('span', 'db-pip is-p2', this.root);
+    this.dbPip2.setAttribute('aria-hidden', 'true');
+    this.dbPip2.textContent = 'P2';
+    this.dbPip2.hidden = true;
     this.drown = el('div', 'drown', this.root);
     this.drownFill = el('div', 'drown-fill', this.drown);
+    this.drown2 = el('div', 'drown is-p2-team', this.root);
+    this.drown2Fill = el('div', 'drown-fill', this.drown2);
     this.card = el('div', 'card', this.root);
     this.cardTitle = el('div', 'card-title', this.card);
     this.cardSub = el('div', 'card-sub', this.card);
@@ -277,16 +377,75 @@ export class Hud {
     this.controls = el('div', 'controls', this.root);
     this.auditorTray = el('div', 'auditor-tray', this.root);
     this.auditorTray.hidden = true;
-    this.auditorTrayBadge = el('span', 'auditor-tray-badge', this.auditorTray);
-    this.auditorChipCrosswind = el('span', 'auditor-chip', this.auditorTray);
-    this.auditorChipCrosswind.dataset.auditorAbility = 'crosswind';
-    this.auditorChipCrosswind.innerHTML = `<b>Crosswind</b><small>${AUDITOR_SHIFT.crosswindCost}</small>`;
-    this.auditorChipLure = el('span', 'auditor-chip', this.auditorTray);
-    this.auditorChipLure.dataset.auditorAbility = 'lure';
-    this.auditorChipLure.innerHTML = `<b>Lure</b><small>${AUDITOR_SHIFT.lureCost}</small>`;
-    this.auditorChip27B = el('span', 'auditor-chip', this.auditorTray);
-    this.auditorChip27B.dataset.auditorAbility = 'form27b';
-    this.auditorChip27B.innerHTML = `<b>27B</b><small>${AUDITOR_SHIFT.form27BCost}</small>`;
+    this.auditBudget = el('div', 'auditor-tray-head audit-budget', this.auditorTray);
+    this.auditBudget.setAttribute('role', 'meter');
+    this.auditBudget.setAttribute('aria-label', 'Audit Budget');
+    this.auditBudget.setAttribute('aria-valuemin', '0');
+    this.auditBudget.setAttribute('aria-valuemax', String(AUDITOR_SHIFT.budgetMax));
+    this.auditorTrayBadge = el('span', 'auditor-tray-badge', this.auditBudget);
+    const auditBar = el('div', 'audit-budget-bar', this.auditBudget);
+    this.auditBudgetFill = el('div', 'audit-budget-fill', auditBar);
+    const budgetMax = Math.max(1, AUDITOR_SHIFT.budgetMax);
+    for (const cost of [AUDITOR_SHIFT.crosswindCost, AUDITOR_SHIFT.lureCost, AUDITOR_SHIFT.form27BCost]) {
+      const tick = el('div', 'audit-budget-tick', auditBar);
+      tick.style.left = `${Math.max(0, Math.min(100, (cost / budgetMax) * 100))}%`;
+    }
+    this.auditBudgetVal = el('span', 'audit-budget-val', this.auditBudget);
+    this.auditBudgetVal.textContent = String(AUDITOR_SHIFT.budgetStart);
+    this.auditorAimChip = el('span', 'auditor-aim-chip', this.auditBudget);
+    this.auditorAimChip.hidden = true;
+    this.auditorAimChip.textContent = 'Arrows Aim · I Snap';
+
+    const auditorCards = el('div', 'auditor-cards', this.auditorTray);
+    const makeAuditorChip = (ability: AuditorAbilityKind, label: string, cost: number) => {
+      const chip = el('span', 'auditor-chip', auditorCards);
+      chip.dataset.auditorAbility = ability;
+      chip.innerHTML = auditorIcon(ability);
+      chip.append(label);
+      const pill = el('span', 'auditor-pill', chip);
+      const key = el('kbd', 'auditor-key', pill);
+      el('small', '', pill).textContent = String(cost);
+      return { chip, key };
+    };
+    const cw = makeAuditorChip('crosswind', 'Crosswind', AUDITOR_SHIFT.crosswindCost);
+    this.auditorChipCrosswind = cw.chip;
+    this.auditorKeyCrosswind = cw.key;
+    const lure = makeAuditorChip('lure', 'Lure', AUDITOR_SHIFT.lureCost);
+    this.auditorChipLure = lure.chip;
+    this.auditorKeyLure = lure.key;
+    const f27 = makeAuditorChip('form27b', '27B', AUDITOR_SHIFT.form27BCost);
+    this.auditorChip27B = f27.chip;
+    this.auditorKey27B = f27.key;
+    const f27Stamp = el('span', 'auditor-cd-stamp', f27.chip);
+    f27Stamp.setAttribute('aria-hidden', 'true');
+    this.auditor27BStampText = el('span', '', f27Stamp);
+    this.auditorGraceBanner = el('div', 'auditor-grace-banner', auditorCards);
+    this.auditorGraceBanner.hidden = true;
+    this.auditorGraceBannerText = el('span', '', this.auditorGraceBanner);
+
+    this.friendTray = el('div', 'friend-tray', this.root);
+    this.friendTray.hidden = true;
+    this.friendTrayBadge = el('span', 'friend-tray-badge', this.friendTray);
+    this.friendChipMove = el('span', 'friend-chip is-move', this.friendTray);
+    this.friendChipMove.dataset.friendAbility = 'move';
+    el('b', '', this.friendChipMove).textContent = 'Move';
+    this.friendKeyMove = el('kbd', 'friend-key', this.friendChipMove);
+    this.friendChipJump = el('span', 'friend-chip', this.friendTray);
+    this.friendChipJump.dataset.friendAbility = 'jump';
+    el('b', '', this.friendChipJump).textContent = 'Jump';
+    this.friendKeyJump = el('kbd', 'friend-key', this.friendChipJump);
+    el('small', '', this.friendChipJump).textContent = 'RDY';
+    this.friendChipDive = el('span', 'friend-chip', this.friendTray);
+    this.friendChipDive.dataset.friendAbility = 'dive';
+    el('b', '', this.friendChipDive).textContent = 'Dive/Hug';
+    this.friendKeyDive = el('kbd', 'friend-key', this.friendChipDive);
+    el('small', '', this.friendChipDive).textContent = 'RDY';
+    this.friendSunPull = el('div', 'friend-sun-pull', this.friendTray);
+    this.friendSunPull.hidden = true;
+    const sunPullTrack = el('div', 'friend-sun-pull-track', this.friendSunPull);
+    this.friendSunPullFill = el('div', 'friend-sun-pull-fill', sunPullTrack);
+    this.friendSunPullLabel = el('span', 'friend-sun-pull-label', this.friendSunPull);
+    this.friendSunPullLabel.textContent = 'SUN PULL';
     this.requisitionBtn = document.createElement('button');
     this.requisitionBtn.type = 'button';
     this.requisitionBtn.className = 'requisition-pill';
@@ -342,7 +501,9 @@ export class Hud {
     this.slotCosts.clear();
     this.powerSlots.clear();
     this.coopBadges.clear();
+    this.dbDots.clear();
     this.coopBadgeKey = '';
+    this.lastControlHintKey = '';
     this.slotState.clear();
     let spotIndex = 0;
     for (const meta of metas) {
@@ -373,11 +534,23 @@ export class Hud {
       badge.hidden = true;
       badge.setAttribute('aria-hidden', 'true');
       this.coopBadges.set(meta.kind, badge);
+      const dotsWrap = el('span', 'db-ready-dots', span);
+      dotsWrap.hidden = true;
+      dotsWrap.setAttribute('aria-hidden', 'true');
+      const dot1 = el('i', 'db-dot is-p1', dotsWrap);
+      const dot2 = el('i', 'db-dot is-p2', dotsWrap);
+      this.dbDots.set(meta.kind, { wrap: dotsWrap, p1: dot1, p2: dot2, visible: false, p1Empty: false, p2Empty: false });
     }
     this.lastEnergyMax = -1;
     this.lastTuningCosts.length = 0;
     this.syncTuning();
     this.syncTutorialKeyCopy();
+  }
+
+  /** Configure active Local MP input pairing (null restores solo control prompts). */
+  setCoopInput(config: CoopInputConfig | null) {
+    this.coopInput = config ? { ...config, swapDevices: Boolean(config.swapDevices) } : null;
+    this.lastControlHintKey = '';
   }
 
   applySettings(opts: {
@@ -387,6 +560,9 @@ export class Hud {
     earthLabel: string;
     boulderLabel: string;
     swapMousePowers: boolean;
+    keybinds?: Keybinds;
+    gamepadScheme?: GamepadScheme;
+    gamepadBindings?: GamepadBindings;
     soundCaptions?: boolean;
     reduceFlashes?: boolean;
     highContrast?: boolean;
@@ -394,6 +570,7 @@ export class Hud {
     largeText?: boolean;
   }) {
     this.controls.hidden = !opts.hudControls;
+    this.root.classList.toggle('no-hud-controls', !opts.hudControls);
     this.reducedMotion = opts.reducedMotion;
     if (opts.reduceFlashes !== undefined) this.host.classList.toggle('reduce-flashes', opts.reduceFlashes);
     if (opts.highContrast !== undefined) this.host.classList.toggle('high-contrast', opts.highContrast);
@@ -406,12 +583,24 @@ export class Hud {
     }
     this.citationLayer.classList.toggle('reduced-motion', opts.reducedMotion);
     this.gustLabel = opts.gustLabel ?? 'Drag';
-    if (this.gustHint) this.gustHint.textContent = this.gustLabel;
     this.spotLabels = [opts.earthLabel, opts.boulderLabel];
     this.lastSwapMousePowers = opts.swapMousePowers;
-    for (let i = 0; i < this.slotHints.length; i++) {
-      const hint = this.slotHints[i];
-      if (hint) hint.textContent = this.spotLabels[i] ?? '';
+    if (opts.keybinds) this.hintKeybinds = { ...opts.keybinds };
+    if (opts.gamepadScheme) this.hintGamepadScheme = opts.gamepadScheme;
+    if (opts.gamepadBindings) this.hintGamepadBindings = { ...opts.gamepadBindings };
+    this.lastControlHintKey = '';
+    if (!this.coopInput) {
+      if (this.gustHint) {
+        this.gustHint.classList.remove('is-dual');
+        this.gustHint.textContent = this.gustLabel;
+      }
+      for (let i = 0; i < this.slotHints.length; i++) {
+        const hint = this.slotHints[i];
+        if (hint) {
+          hint.classList.remove('is-dual');
+          hint.textContent = this.spotLabels[i] ?? '';
+        }
+      }
     }
     this.syncTutorialKeyCopy();
   }
@@ -498,11 +687,41 @@ export class Hud {
     this.cardHint.hidden = true;
     this.msg.classList.remove('show');
     this.deniedUntil = 0;
+    this.faith2DeniedUntil = 0;
     this.auditorDeniedUntil = 0;
-    this.faith.classList.remove('denied', 'is-refund');
+    this.faith.classList.remove('denied', 'is-refund', 'is-p1-faith');
+    this.faithLabel.textContent = 'FAITH';
+    this.faith2.hidden = true;
+    this.faith2.classList.remove('denied', 'low');
+    this.faith2Bar.classList.remove('is-divine-flow');
+    this.lastDivineFlow2 = false;
+    this.faith2Fill.style.width = '100%';
+    this.faith2CostPreview.style.display = 'none';
+    this.faith2CostPreview.classList.remove('over');
+    this.lastPreview2Visible = false;
+    this.lastPreview2Left = -1;
+    this.lastPreview2Width = -1;
+    this.lastPreview2Over = false;
+    this.dbRaceStrip.hidden = true;
+    this.dbRaceStrip.textContent = '';
+    this.lastDbActive = false;
+    this.lastFaith2Now = -1;
+    this.lastFaith2Width = -1;
+    this.lastFaith2Low = false;
+    this.lastFaith2Denied = false;
+    this.lastDbRaceText = '';
     this.auditBudget.classList.remove('denied');
     this.lastAuditBudgetDenied = false;
     this.lastAuditorActive = false;
+    this.lastFriendActive = false;
+    this.lastFriendTrayBadge = '';
+    this.lastFriendJumpCd = false;
+    this.lastFriendDiveLabel = '';
+    this.lastFriendDiveCd = false;
+    this.lastFriendSunPullVisible = false;
+    this.lastFriendSunPullActive = false;
+    this.lastFriendSunPullPct = -1;
+    this.lastFriendSunPullText = '';
     this.lastAuditorBannerText = '';
     this.lastAuditBudgetNow = -1;
     this.lastAuditBudgetWidth = -1;
@@ -511,12 +730,24 @@ export class Hud {
     this.lastAuditorTrayBadge = '';
     this.lastAuditorChipMask = -1;
     this.lastAuditor27BCdLabel = '';
+    this.lastControlHintKey = '';
     this.auditorBanner.hidden = true;
-    this.auditBudget.hidden = true;
-    this.auditGracePill.hidden = true;
-    this.auditCdPill.hidden = true;
+    this.auditorBanner.classList.remove('is-friend-mode');
+    this.auditorGraceBanner.hidden = true;
+    this.auditorAimChip.hidden = true;
+    this.auditor27BStampText.textContent = '';
     this.auditorTray.hidden = true;
-    this.root.classList.remove('is-auditor-shift');
+    this.friendTray.hidden = true;
+    this.friendChipJump.classList.remove('is-cd');
+    this.friendChipDive.classList.remove('is-cd');
+    const jumpSmall = this.friendChipJump.querySelector('small');
+    if (jumpSmall) jumpSmall.textContent = 'RDY';
+    const diveSmall = this.friendChipDive.querySelector('small');
+    if (diveSmall) diveSmall.textContent = 'RDY';
+    this.friendSunPull.hidden = true;
+    this.friendSunPull.classList.remove('is-active');
+    this.friendSunPullFill.style.width = '0%';
+    this.root.classList.remove('is-auditor-shift', 'is-friend-mode', 'is-double-booking');
     if (this.faithFlashTimer !== undefined) {
       window.clearTimeout(this.faithFlashTimer);
       this.faithFlashTimer = undefined;
@@ -536,13 +767,30 @@ export class Hud {
     this.lastDevotionStreak = 0;
     this.lastDevotionTier = 0;
     this.coopBadgeKey = '';
-    this.bubble.classList.remove('show', 'shout');
+    this.bubble.classList.remove('show', 'shout', 'is-p1-team');
     this.bubble.textContent = '';
     this.bubble.style.transform = '';
     this.lastSpeaking = false;
     this.lastBubbleShout = false;
     this.lastBubbleX = NaN;
     this.lastBubbleY = NaN;
+    this.bubble2.classList.remove('show', 'shout');
+    this.bubble2.textContent = '';
+    this.bubble2.style.transform = '';
+    this.lastSpeaking2 = false;
+    this.lastBubble2Shout = false;
+    this.lastBubble2X = NaN;
+    this.lastBubble2Y = NaN;
+    this.dbPip1.hidden = true;
+    this.dbPip1.style.transform = '';
+    this.lastDbPip1Vis = false;
+    this.lastDbPip1X = NaN;
+    this.lastDbPip1Y = NaN;
+    this.dbPip2.hidden = true;
+    this.dbPip2.style.transform = '';
+    this.lastDbPip2Vis = false;
+    this.lastDbPip2X = NaN;
+    this.lastDbPip2Y = NaN;
     this.drown.classList.remove('show', 'is-quicksand');
     this.drown.style.transform = '';
     this.drownFill.style.width = '';
@@ -551,6 +799,14 @@ export class Hud {
     this.lastDrownPct = -1;
     this.lastDrownX = NaN;
     this.lastDrownY = NaN;
+    this.drown2.classList.remove('show', 'is-quicksand');
+    this.drown2.style.transform = '';
+    this.drown2Fill.style.width = '';
+    this.lastSinking2 = false;
+    this.lastQuicksand2 = false;
+    this.lastDrown2Pct = -1;
+    this.lastDrown2X = NaN;
+    this.lastDrown2Y = NaN;
     this.lastMsgShow = false;
     this.resortRim.style.opacity = '0';
     this.resortRim.classList.remove('is-storm');
@@ -619,7 +875,8 @@ export class Hud {
       this.maybeShowSoundCaption(e);
       switch (e.type) {
         case 'gust':
-          this.pulse('gust');
+          if (e.auditor) this.pulseAuditor('crosswind', 'translateX(-9px)');
+          else this.pulse('gust');
           break;
         case 'pillar':
           this.pulse('earth');
@@ -661,7 +918,7 @@ export class Hud {
         case 'synergy': {
           this.flashFaithRefund(e.refund);
           this.pendingCallouts.push({
-            text: `${SYNERGY_CALLOUTS[e.kind]} +${e.refund}`,
+            text: `${e.joint ? 'JOINT ' : ''}${SYNERGY_CALLOUTS[e.kind]} +${e.refund}`,
             tone: 'gold',
             x: e.x,
             y: e.y,
@@ -698,11 +955,25 @@ export class Hud {
           }
           break;
         case 'death':
-          this.showDeath(e.cause);
+          if (sim?.doubleBooking) {
+            if (!e.sabotageBy) {
+              const slot = e.victimSlot ?? 1;
+              this.pendingCallouts.push({
+                text: `P${slot} DOWN!`,
+                tone: slot === 1 ? 'gold' : 'sky',
+                x: e.x,
+                y: e.y,
+              });
+            }
+          } else {
+            this.showDeath(e.cause);
+          }
           break;
         case 'respawn':
-          this.card.classList.remove('show');
-          this.cardHint.hidden = true;
+          if (!sim?.doubleBooking) {
+            this.card.classList.remove('show');
+            this.cardHint.hidden = true;
+          }
           break;
         case 'sprintReset':
           this.card.classList.remove('show');
@@ -710,15 +981,46 @@ export class Hud {
           break;
         case 'denied':
           if (e.auditor) this.auditorDeniedUntil = performance.now() + 600;
+          else if (sim?.doubleBooking && e.actor === 2) this.faith2DeniedUntil = performance.now() + 600;
           else this.deniedUntil = performance.now() + 600;
           break;
+        case 'doubleBookingWarp':
+          this.pendingCallouts.push({
+            text: `P${e.actor} WARP! +1 DEATH`,
+            tone: e.actor === 1 ? 'gold' : 'sky',
+            x: e.toX,
+            y: e.toY,
+          });
+          break;
+        case 'doubleBookingSabotage':
+          this.pendingCallouts.push({
+            text: `SABOTAGED BY P${e.attacker}!`,
+            tone: 'ember',
+            x: e.x,
+            y: e.y,
+          });
+          break;
         case 'auditorForm27B':
+          this.pulseAuditor('form27b', 'translateY(4px) scale(1.12, 0.84)');
           this.pendingCallouts.push({ text: 'FORM 27B!', tone: 'ember', x: e.x, y: e.y });
           break;
         case 'auditorLure':
-          if (e.kind === 'smash') {
+          if (e.kind === 'place') this.pulseAuditor('lure', 'translateY(-7px) rotate(-6deg)');
+          else if (e.kind === 'smash') {
             this.pendingCallouts.push({ text: 'SIGN SMASHED!', tone: 'gold', x: e.x, y: e.y });
           }
+          break;
+        case 'sunPull':
+          this.pendingCallouts.push({ text: 'SUN PULL!', tone: 'gold', x: e.x, y: e.y });
+          break;
+        case 'friendIntercept':
+          if (e.refund > 0) this.flashFaithRefund(e.refund);
+          this.pendingCallouts.push({
+            text: e.refund > 0 ? `INTERCEPTED! +${e.refund}` : 'INTERCEPTED!',
+            tone: 'gold',
+            x: e.x,
+            y: e.y,
+          });
           break;
         case 'sprintSplit':
           this.showSplitToast(e);
@@ -837,6 +1139,13 @@ export class Hud {
     });
   }
 
+  private pulseAuditor(ability: AuditorAbilityKind, transform: string) {
+    if (this.reducedMotion || matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+    this.auditorTray.querySelectorAll<SVGElement>(`[data-auditor-icon="${ability}"]`).forEach(svg => {
+      svg.animate([{ transform: 'none' }, { transform }, { transform: 'none' }], 210);
+    });
+  }
+
   private showDeath(cause: string) {
     this.cardTitle.textContent = 'GARY DIED';
     this.cardSub.textContent = cause;
@@ -845,21 +1154,34 @@ export class Hud {
     this.card.className = 'card show death';
   }
 
-  /** Dirty-flagged Co-Op & Auditor's Shift ownership badges on the HUD power slots. */
+  /** Dirty-flagged Co-Op & PvP ownership badges on the HUD power slots. */
   private syncCoopBadges(sim: Sim) {
     const coop = sim.coop;
     const auditorShift = sim.auditorShift;
-    const key = auditorShift
-      ? `auditor:g${auditorShift.guardianActor}`
-      : coop
-        ? `${coop.ruleset}:${coop.ruleset === 'split' && coop.swapRoles ? 'swap' : 'std'}`
-        : 'solo';
+    const friendMode = sim.friendMode;
+    const doubleBooking = sim.doubleBooking;
+    const key = doubleBooking
+      ? 'doubleBooking'
+      : auditorShift
+        ? `auditor:g${auditorShift.guardianActor}`
+        : friendMode
+          ? `friend:g${friendMode.guardianActor}`
+          : coop
+            ? `${coop.ruleset}:${coop.ruleset === 'split' && coop.swapRoles ? 'swap' : 'std'}`
+            : 'solo';
     if (key === this.coopBadgeKey) return;
     this.coopBadgeKey = key;
     for (const [kind, badge] of this.coopBadges) {
-      if (auditorShift) {
+      if (doubleBooking) {
         badge.hidden = false;
-        badge.textContent = `P${auditorShift.guardianActor}`;
+        badge.textContent = 'P1 · P2';
+        badge.className = 'coop-owner-badge is-shared';
+        continue;
+      }
+      if (auditorShift || friendMode) {
+        const guardianActor = auditorShift ? auditorShift.guardianActor : friendMode!.guardianActor;
+        badge.hidden = false;
+        badge.textContent = `P${guardianActor}`;
         badge.className = 'coop-owner-badge is-p1';
         continue;
       }
@@ -887,22 +1209,22 @@ export class Hud {
     const active = Boolean(a);
     if (active !== this.lastAuditorActive) {
       this.lastAuditorActive = active;
-      this.auditorBanner.hidden = !active;
-      this.auditBudget.hidden = !active;
+      if (!sim.friend) this.auditorBanner.hidden = !active;
+      if (active) this.auditorBanner.classList.remove('is-friend-mode');
       this.auditorTray.hidden = !active;
       this.root.classList.toggle('is-auditor-shift', active);
     }
     if (!a) return;
 
     const cfg = a.config;
-    const quickTag = cfg.shiftLength === 'quick' ? ' · QUICK SHIFT' : '';
+    const quickTag = cfg.shiftLength === 'quick' ? ' · QUICK' : '';
     const r2Target =
       cfg.round === 2
         ? cfg.round1Clean && cfg.targetDeaths !== undefined
-          ? ` · BEAT: ${cfg.targetDeaths} DEATH${cfg.targetDeaths === 1 ? '' : 'S'}`
-          : ' · MERCY TARGET'
+          ? ` · BEAT ${cfg.targetDeaths}☠`
+          : ' · MERCY'
         : '';
-    const bannerText = `ROUND ${cfg.round}/2 · P${cfg.guardianActor} GUARDIAN vs P${cfg.auditorActor} AUDITOR${quickTag}${r2Target}`;
+    const bannerText = `R${cfg.round}/2 · P${cfg.guardianActor} GUARDIAN vs P${cfg.auditorActor} AUDITOR${quickTag}${r2Target}`;
     if (bannerText !== this.lastAuditorBannerText) {
       this.lastAuditorBannerText = bannerText;
       this.auditorBanner.textContent = bannerText;
@@ -913,6 +1235,7 @@ export class Hud {
     if (budgetNow !== this.lastAuditBudgetNow) {
       this.lastAuditBudgetNow = budgetNow;
       this.auditBudget.setAttribute('aria-valuenow', String(budgetNow));
+      this.auditBudgetVal.textContent = String(budgetNow);
     }
     const widthPct = Math.round(Math.max(0, Math.min(100, (a.budget / budgetMax) * 100)) * 10) / 10;
     if (widthPct !== this.lastAuditBudgetWidth) {
@@ -921,19 +1244,18 @@ export class Hud {
     }
 
     const graceLeft = Math.max(0, a.spawnGraceUntil - sim.now);
-    const graceText = graceLeft > 0 ? `GRACE ${Math.ceil(graceLeft / 1000)}s` : '';
+    const graceText = graceLeft > 0 ? `SPAWN GRACE · ${Math.ceil(graceLeft / 1000)}s` : '';
     if (graceText !== this.lastAuditGraceText) {
       this.lastAuditGraceText = graceText;
-      this.auditGracePill.hidden = !graceText;
-      if (graceText) this.auditGracePill.textContent = graceText;
+      this.auditorGraceBanner.hidden = !graceText;
+      if (graceText) this.auditorGraceBannerText.textContent = graceText;
     }
 
     const cdLeft = Math.max(0, a.form27BCooldownUntil - sim.now);
-    const cdText = cdLeft > 0 ? `27B CD ${Math.ceil(cdLeft / 1000)}s` : '';
+    const cdText = cdLeft > 0 ? `CD ${Math.ceil(cdLeft / 1000)}s` : '';
     if (cdText !== this.lastAuditCdText) {
       this.lastAuditCdText = cdText;
-      this.auditCdPill.hidden = !cdText;
-      if (cdText) this.auditCdPill.textContent = cdText;
+      this.auditor27BStampText.textContent = cdText;
     }
 
     const denied = performance.now() < this.auditorDeniedUntil;
@@ -972,11 +1294,286 @@ export class Hud {
     }
   }
 
+  /** Dirty-flagged Keep Your Friend Alive HUD banner and bottom-right Mint Playable Gary tray. */
+  private syncFriendHud(sim: Sim) {
+    const f = sim.friend;
+    const active = Boolean(f);
+    if (active !== this.lastFriendActive) {
+      this.lastFriendActive = active;
+      if (!sim.auditor) this.auditorBanner.hidden = !active;
+      this.auditorBanner.classList.toggle('is-friend-mode', active);
+      this.friendTray.hidden = !active;
+      this.root.classList.toggle('is-friend-mode', active);
+    }
+    if (!f) return;
+
+    const cfg = f.config;
+    const quickTag = cfg.shiftLength === 'quick' ? ' · QUICK' : '';
+    const r2Target =
+      cfg.round === 2
+        ? cfg.round1Clean && cfg.targetDeaths !== undefined
+          ? ` · BEAT ${cfg.targetDeaths}☠`
+          : ' · MERCY'
+        : '';
+    const bannerText = `R${cfg.round}/2 · P${cfg.guardianActor} GUARDIAN vs P${cfg.garyActor} GARY${quickTag}${r2Target}`;
+    if (bannerText !== this.lastAuditorBannerText) {
+      this.lastAuditorBannerText = bannerText;
+      this.auditorBanner.textContent = bannerText;
+    }
+
+    const trayBadge = `P${cfg.garyActor} GARY`;
+    if (trayBadge !== this.lastFriendTrayBadge) {
+      this.lastFriendTrayBadge = trayBadge;
+      this.friendTrayBadge.textContent = trayBadge;
+    }
+
+    const jumpOnCd = sim.now < sim.gary.jumpCooldownUntil;
+    if (jumpOnCd !== this.lastFriendJumpCd) {
+      this.lastFriendJumpCd = jumpOnCd;
+      this.friendChipJump.classList.toggle('is-cd', jumpOnCd);
+      const small = this.friendChipJump.querySelector('small');
+      if (small) small.textContent = jumpOnCd ? 'CD' : 'RDY';
+    }
+
+    const diveCdLeft = Math.max(0, sim.gary.diveCooldownUntil - sim.now);
+    const diveOnCd = diveCdLeft > 0;
+    const diveLabel = diveOnCd ? `${(diveCdLeft / 1000).toFixed(1)}s` : 'RDY';
+    if (diveOnCd !== this.lastFriendDiveCd) {
+      this.lastFriendDiveCd = diveOnCd;
+      this.friendChipDive.classList.toggle('is-cd', diveOnCd);
+    }
+    if (diveLabel !== this.lastFriendDiveLabel) {
+      this.lastFriendDiveLabel = diveLabel;
+      const small = this.friendChipDive.querySelector('small');
+      if (small) small.textContent = diveLabel;
+    }
+
+    const sunPullActive = sim.now < sim.gary.sunPullUntil;
+    const warnStartMs = 1500;
+    const stallWarning = !sunPullActive && f.stallMs > warnStartMs;
+    const showSunPull = sunPullActive || stallWarning;
+    if (showSunPull !== this.lastFriendSunPullVisible) {
+      this.lastFriendSunPullVisible = showSunPull;
+      this.friendSunPull.hidden = !showSunPull;
+    }
+    if (showSunPull) {
+      if (sunPullActive !== this.lastFriendSunPullActive) {
+        this.lastFriendSunPullActive = sunPullActive;
+        this.friendSunPull.classList.toggle('is-active', sunPullActive);
+      }
+      const pct = sunPullActive
+        ? 100
+        : Math.round(
+            Math.max(
+              0,
+              Math.min(1, (f.stallMs - warnStartMs) / Math.max(1, FRIEND_MODE.sunPullDelayMs - warnStartMs)),
+            ) * 100,
+          );
+      if (pct !== this.lastFriendSunPullPct) {
+        this.lastFriendSunPullPct = pct;
+        this.friendSunPullFill.style.width = `${pct}%`;
+      }
+      const labelText = sunPullActive ? 'SUN PULL!' : 'SUN PULL';
+      if (labelText !== this.lastFriendSunPullText) {
+        this.lastFriendSunPullText = labelText;
+        this.friendSunPullLabel.textContent = labelText;
+      }
+    }
+  }
+
+  /** Dirty-flagged Double Booking dual-Faith bar & compact Race Strip. */
+  private syncDoubleBookingHud(sim: Sim, minCost: number) {
+    const db = sim.doubleBooking;
+    const active = Boolean(db && sim.gary2);
+    if (active !== this.lastDbActive) {
+      this.lastDbActive = active;
+      this.faith2.hidden = !active;
+      this.dbRaceStrip.hidden = !active;
+      this.faith.classList.toggle('is-p1-faith', active);
+      this.bubble.classList.toggle('is-p1-team', active);
+      this.faithLabel.textContent = active ? 'P1' : 'FAITH';
+      this.root.classList.toggle('is-double-booking', active);
+      if (!active) {
+        this.bubble2.classList.remove('show', 'shout');
+        this.lastSpeaking2 = false;
+      }
+    }
+    if (!active || !db || !sim.gary2) return;
+
+    const energyMax = Math.max(1, ENERGY.max);
+    const e2 = sim.powers.energyFor(2);
+    const e2Now = Math.round(e2);
+    if (e2Now !== this.lastFaith2Now) {
+      this.lastFaith2Now = e2Now;
+      this.faith2.setAttribute('aria-valuenow', String(e2Now));
+      this.faith2.setAttribute('aria-valuemax', String(Math.round(sim.powers.energyCap)));
+    }
+    const e2Width = Math.round(Math.max(0, Math.min(100, (e2 / energyMax) * 100)) * 10) / 10;
+    if (e2Width !== this.lastFaith2Width) {
+      this.lastFaith2Width = e2Width;
+      this.faith2Fill.style.width = `${e2Width}%`;
+    }
+    const e2Low = e2 < minCost;
+    if (e2Low !== this.lastFaith2Low) {
+      this.lastFaith2Low = e2Low;
+      this.faith2.classList.toggle('low', e2Low);
+    }
+    const e2Denied = performance.now() < this.faith2DeniedUntil;
+    if (e2Denied !== this.lastFaith2Denied) {
+      this.lastFaith2Denied = e2Denied;
+      this.faith2.classList.toggle('denied', e2Denied);
+    }
+
+    const span = Math.max(1, db.goalX - sim.level.start.x);
+    const p1Pct = Math.round(Math.max(0, Math.min(1, (sim.gary.x - sim.level.start.x) / span)) * 100);
+    const p2Pct = Math.round(Math.max(0, Math.min(1, (sim.gary2.x - sim.level.start.x) / span)) * 100);
+    const lead = p1Pct > p2Pct ? 'P1 LEADS' : p2Pct > p1Pct ? 'P2 LEADS' : 'NECK & NECK';
+    const quick = db.config.shiftLength === 'quick' ? ' · QUICK SHIFT' : '';
+    const text = `P1 ${p1Pct}% (${db.stats[1].deaths}☠)  ·  ${lead}  ·  P2 ${p2Pct}% (${db.stats[2].deaths}☠)${quick}`;
+    if (text !== this.lastDbRaceText) {
+      this.lastDbRaceText = text;
+      this.dbRaceStrip.textContent = text;
+    }
+  }
+
+  /** Dirty-flagged per-slot and rival-tray control hints for Solo & all 4 Local MP modes. */
+  private syncControlHints(sim: Sim) {
+    const cfg = sim.isLocalMp ? this.coopInput : null;
+    if (!cfg) {
+      const soloKey = `solo|${this.loadoutKey ?? ''}|${this.gustLabel}|${this.spotLabels[0] ?? ''}|${this.spotLabels[1] ?? ''}`;
+      if (soloKey === this.lastControlHintKey) return;
+      this.lastControlHintKey = soloKey;
+      if (this.gustHint) {
+        this.gustHint.classList.remove('is-dual');
+        this.gustHint.textContent = this.gustLabel;
+      }
+      for (let i = 0; i < this.slotHints.length; i++) {
+        const hint = this.slotHints[i];
+        if (!hint) continue;
+        hint.classList.remove('is-dual');
+        hint.textContent = this.spotLabels[i] ?? '';
+      }
+      this.auditorKeyCrosswind.textContent = '';
+      this.auditorKeyLure.textContent = '';
+      this.auditorKey27B.textContent = '';
+      this.auditorAimChip.hidden = true;
+      this.friendKeyMove.textContent = '';
+      this.friendKeyJump.textContent = '';
+      this.friendKeyDive.textContent = '';
+      return;
+    }
+
+    const modeKey = sim.doubleBooking
+      ? 'db'
+      : sim.auditorShift
+        ? `auditor:${sim.auditorShift.guardianActor}:${sim.auditorShift.auditorActor}`
+        : sim.friendMode
+          ? `friend:${sim.friendMode.guardianActor}:${sim.friendMode.garyActor}`
+          : sim.coop
+            ? `coop:${sim.coop.ruleset}:${sim.coop.swapRoles ? 1 : 0}`
+            : 'solo';
+    const key =
+      `${modeKey}|${cfg.mode}:${cfg.swapDevices ? 1 : 0}|${this.loadoutKey ?? ''}|` +
+      `${this.hintKeybinds.earth}:${this.hintKeybinds.boulder}|` +
+      `${this.hintGamepadScheme}:${this.hintGamepadBindings.spot1}:${this.hintGamepadBindings.spot2}`;
+    if (key === this.lastControlHintKey) return;
+    this.lastControlHintKey = key;
+
+    const hintSettings = {
+      keybinds: this.hintKeybinds,
+      gamepadScheme: this.hintGamepadScheme,
+      gamepadBindings: this.hintGamepadBindings,
+      swapMousePowers: this.lastSwapMousePowers,
+    };
+    const p1 = actorPowerHints(cfg, 1, hintSettings);
+    const p2 = actorPowerHints(cfg, 2, hintSettings);
+
+    const setSlotHint = (hintEl: HTMLElement | undefined, p1Text: string, p2Text: string, owner: PlayerSlot | 'both') => {
+      if (!hintEl) return;
+      if (owner === 1) {
+        hintEl.classList.remove('is-dual');
+        hintEl.textContent = p1Text;
+        return;
+      }
+      if (owner === 2) {
+        hintEl.classList.remove('is-dual');
+        hintEl.textContent = p2Text;
+        return;
+      }
+      if (p1Text === p2Text) {
+        hintEl.classList.remove('is-dual');
+        hintEl.textContent = p1Text;
+        return;
+      }
+      hintEl.classList.add('is-dual');
+      const k1 = document.createElement('span');
+      k1.className = 'mp-key is-p1';
+      k1.textContent = p1Text;
+      const sep = document.createElement('span');
+      sep.className = 'mp-key-sep';
+      sep.textContent = '/';
+      const k2 = document.createElement('span');
+      k2.className = 'mp-key is-p2';
+      k2.textContent = p2Text;
+      hintEl.replaceChildren(k1, sep, k2);
+    };
+
+    const ownerFor = (kind: PowerKind): PlayerSlot | 'both' => {
+      if (sim.doubleBooking) return 'both';
+      if (sim.auditorShift) return sim.auditorShift.guardianActor;
+      if (sim.friendMode) return sim.friendMode.guardianActor;
+      if (sim.coop) return powerOwner(sim.coop, kind);
+      return 1;
+    };
+
+    let spotIdx = 0;
+    for (const meta of this.loadoutPowers) {
+      const owner = ownerFor(meta.kind);
+      if (meta.gesture === 'drag') {
+        setSlotHint(this.gustHint, p1.drag, p2.drag, owner);
+      } else {
+        const idx = spotIdx++;
+        if (idx === 0) setSlotHint(this.slotHints[0], p1.spot1, p2.spot1, owner);
+        else if (idx === 1) setSlotHint(this.slotHints[1], p1.spot2, p2.spot2, owner);
+      }
+    }
+
+    if (sim.auditorShift) {
+      const aHints = sim.auditorShift.auditorActor === 1 ? p1 : p2;
+      this.auditorKeyCrosswind.textContent = aHints.drag;
+      this.auditorKeyLure.textContent = aHints.spot1;
+      this.auditorKey27B.textContent = aHints.spot2;
+      this.auditorAimChip.hidden = aHints.device !== 'arrows';
+      if (aHints.device === 'arrows') {
+        this.auditorAimChip.textContent = `${aHints.aim ?? 'Arrows'} Aim · ${aHints.snap ?? 'I'} Snap`;
+      }
+    } else {
+      this.auditorKeyCrosswind.textContent = '';
+      this.auditorKeyLure.textContent = '';
+      this.auditorKey27B.textContent = '';
+      this.auditorAimChip.hidden = true;
+    }
+
+    if (sim.friendMode) {
+      const fHints = actorFriendHints(cfg, sim.friendMode.garyActor);
+      this.friendKeyMove.textContent = fHints.move;
+      this.friendKeyJump.textContent = fHints.jump;
+      this.friendKeyDive.textContent = fHints.dive;
+    } else {
+      this.friendKeyMove.textContent = '';
+      this.friendKeyJump.textContent = '';
+      this.friendKeyDive.textContent = '';
+    }
+  }
+
   update(sim: Sim, renderer: Renderer, preview?: Input) {
     this.syncTuning();
     this.syncSprintMode(sim);
+    if (Array.isArray(sim.loadout)) this.setLoadout(sim.loadout);
     this.syncCoopBadges(sim);
+    this.syncControlHints(sim);
     this.syncAuditorHud(sim);
+    this.syncFriendHud(sim);
     preview?.touch?.update(sim.powers);
     const now = sim.now;
     const clockMs = Math.round(sim.runTimeMs ?? now);
@@ -1064,8 +1661,8 @@ export class Hud {
       ? Math.max(0, Math.min(energyMax, sim.powers.energyCap))
       : energyMax;
     const energyPct = (sim.powers.energy / energyMax) * 100;
-    const effectiveCost = (baseCost: number) =>
-      typeof sim.powers.effectiveCost === 'function' ? sim.powers.effectiveCost(baseCost) : baseCost;
+    const effectiveCost = (baseCost: number, actor?: PlayerSlot) =>
+      typeof sim.powers.effectiveCost === 'function' ? sim.powers.effectiveCost(baseCost, actor) : baseCost;
     const faithNow = Math.round(sim.powers.energy);
     if (faithNow !== this.lastFaithNow) {
       this.lastFaithNow = faithNow;
@@ -1104,6 +1701,7 @@ export class Hud {
       this.lastFaithLow = isLow;
       this.faith.classList.toggle('low', isLow);
     }
+    this.syncDoubleBookingHud(sim, minCost);
     if (!this.controls.hidden) {
       if (Array.isArray(sim.loadout)) this.setLoadout(sim.loadout);
       const form27B = sim.audacity?.auditor.form27B;
@@ -1128,7 +1726,36 @@ export class Hud {
             : powerSuspUntil;
         const suspended = suspUntil > sim.now;
         const form27bFlag = isForm27B || isAuditor27B || suspended;
-        const depleted = !suspended && sim.powers.energy < effectiveCost(power.cost());
+        const dbActive = Boolean(sim.doubleBooking);
+        const dotEntry = this.dbDots.get(power.kind);
+        let depleted: boolean;
+        if (dbActive) {
+          const p1Ready = !suspended && sim.powers.energyFor(1) >= effectiveCost(power.cost(), 1);
+          const p2Ready = !suspended && sim.powers.energyFor(2) >= effectiveCost(power.cost(), 2);
+          depleted = !suspended && !p1Ready && !p2Ready;
+          if (dotEntry) {
+            if (!dotEntry.visible) {
+              dotEntry.visible = true;
+              dotEntry.wrap.hidden = false;
+            }
+            const p1Empty = !p1Ready;
+            const p2Empty = !p2Ready;
+            if (p1Empty !== dotEntry.p1Empty) {
+              dotEntry.p1Empty = p1Empty;
+              dotEntry.p1.classList.toggle('is-empty', p1Empty);
+            }
+            if (p2Empty !== dotEntry.p2Empty) {
+              dotEntry.p2Empty = p2Empty;
+              dotEntry.p2.classList.toggle('is-empty', p2Empty);
+            }
+          }
+        } else {
+          depleted = !suspended && sim.powers.energy < effectiveCost(power.cost());
+          if (dotEntry && dotEntry.visible) {
+            dotEntry.visible = false;
+            dotEntry.wrap.hidden = true;
+          }
+        }
         if (suspended !== state.suspended) {
           state.suspended = suspended;
           slot.classList.toggle('is-suspended', suspended);
@@ -1175,12 +1802,16 @@ export class Hud {
       this.lastFaithDenied = isDenied;
       this.faith.classList.toggle('denied', isDenied);
     }
-    const devotionStreak = sim.devotionStreak ?? 0;
-    const devotionTier = sim.devotionTier ?? 0;
+    const devotionStreak = sim.doubleBooking
+      ? sim.doubleBooking.devotionStreaks[1]
+      : (sim.devotionStreak ?? 0);
+    const devotionTier = sim.doubleBooking
+      ? Math.min(3, sim.doubleBooking.devotionStreaks[1])
+      : (sim.devotionTier ?? 0);
     if (devotionStreak !== this.lastDevotionStreak || devotionTier !== this.lastDevotionTier) {
       this.lastDevotionStreak = devotionStreak;
       this.lastDevotionTier = devotionTier;
-      if (devotionStreak > 0) {
+      if (!sim.doubleBooking && devotionStreak > 0) {
         const badgeText = devotionTier >= 3 ? `★ DIVINE FLOW ×${devotionStreak}` : `DEVOTION ×${devotionTier}`;
         this.devotionBadge.hidden = false;
         this.devotionBadge.className = `devotion-badge is-tier-${devotionTier}`;
@@ -1196,17 +1827,36 @@ export class Hud {
         this.faithBar.classList.toggle('is-divine-flow', divineFlow);
       }
     }
+    const divineFlow2 = Boolean(sim.doubleBooking && sim.doubleBooking.devotionStreaks[2] >= 3);
+    if (divineFlow2 !== this.lastDivineFlow2) {
+      this.lastDivineFlow2 = divineFlow2;
+      this.faith2Bar.classList.toggle('is-divine-flow', divineFlow2);
+    }
 
-    // Show how much Faith the current gust drag will consume.
+    // Show how much Faith the current Gust drag will consume across all Solo & Local MP modes.
+    const dragCost = (drag: { dragStart: { x: number; y: number } | null; dragNow: { x: number; y: number } } | null | undefined, actor?: PlayerSlot) => {
+      if (!drag?.dragStart) return 0;
+      const len = Math.hypot(drag.dragNow.x - drag.dragStart.x, drag.dragNow.y - drag.dragStart.y);
+      if (len < 12) return 0;
+      return effectiveCost(POWERS.gust.baseCost + gustStrength(len) * POWERS.gust.costPerStrength, actor);
+    };
+    const guardianActor = sim.auditorShift?.guardianActor ?? sim.friendMode?.guardianActor;
     let gustCost = 0;
-    if (preview?.dragStart) {
-      const len = Math.hypot(preview.dragNow.x - preview.dragStart.x, preview.dragNow.y - preview.dragStart.y);
-      if (len >= 12) gustCost = effectiveCost(POWERS.gust.baseCost + gustStrength(len) * POWERS.gust.costPerStrength);
+    let gustCost2 = 0;
+    if (sim.doubleBooking) {
+      gustCost = dragCost(preview, 1);
+      gustCost2 = dragCost(preview?.p2, 2);
+    } else if (sim.coop) {
+      gustCost = Math.max(dragCost(preview, 1), dragCost(preview?.p2, 2));
+    } else if (guardianActor === 2) {
+      gustCost = dragCost(preview?.p2, 2);
+    } else if (guardianActor === 1 || !guardianActor) {
+      gustCost = dragCost(preview, 1);
     }
     if (gustCost > 0) {
       const costPct = Math.round(Math.min(energyPct, (gustCost / ENERGY.max) * 100) * 10) / 10;
       const leftPct = Math.round(Math.max(0, energyPct - costPct) * 10) / 10;
-      const over = gustCost > sim.powers.energy;
+      const over = gustCost > (sim.doubleBooking ? sim.powers.energyFor(1) : sim.powers.energy);
       if (!this.lastPreviewVisible) {
         this.lastPreviewVisible = true;
         this.faithCostPreview.style.display = 'block';
@@ -1227,9 +1877,42 @@ export class Hud {
       this.lastPreviewVisible = false;
       this.faithCostPreview.style.display = 'none';
     }
+    if (sim.doubleBooking && gustCost2 > 0) {
+      const e2 = sim.powers.energyFor(2);
+      const e2Pct = Math.max(0, Math.min(100, (e2 / ENERGY.max) * 100));
+      const cost2Pct = Math.round(Math.min(e2Pct, (gustCost2 / ENERGY.max) * 100) * 10) / 10;
+      const left2Pct = Math.round(Math.max(0, e2Pct - cost2Pct) * 10) / 10;
+      const over2 = gustCost2 > e2;
+      if (!this.lastPreview2Visible) {
+        this.lastPreview2Visible = true;
+        this.faith2CostPreview.style.display = 'block';
+      }
+      if (left2Pct !== this.lastPreview2Left) {
+        this.lastPreview2Left = left2Pct;
+        this.faith2CostPreview.style.left = `${left2Pct}%`;
+      }
+      if (cost2Pct !== this.lastPreview2Width) {
+        this.lastPreview2Width = cost2Pct;
+        this.faith2CostPreview.style.width = `${cost2Pct}%`;
+      }
+      if (over2 !== this.lastPreview2Over) {
+        this.lastPreview2Over = over2;
+        this.faith2CostPreview.classList.toggle('over', over2);
+      }
+    } else if (this.lastPreview2Visible) {
+      this.lastPreview2Visible = false;
+      this.faith2CostPreview.style.display = 'none';
+    }
 
-    const goalX = sim.auditor ? sim.auditor.goalX : sim.level.summitX;
-    const progress = (sim.gary.x - sim.level.start.x) / Math.max(1, goalX - sim.level.start.x);
+    const goalX = sim.doubleBooking
+      ? sim.doubleBooking.goalX
+      : sim.auditor
+        ? sim.auditor.goalX
+        : sim.friend
+          ? sim.friend.goalX
+          : sim.level.summitX;
+    const leadX = sim.doubleBooking && sim.gary2 ? Math.max(sim.gary.x, sim.gary2.x) : sim.gary.x;
+    const progress = (leadX - sim.level.start.x) / Math.max(1, goalX - sim.level.start.x);
     const ascentPct = Math.round(Math.max(0, Math.min(1, progress)) * 1000) / 10;
     if (ascentPct !== this.lastAscentPct) {
       this.lastAscentPct = ascentPct;
@@ -1254,11 +1937,14 @@ export class Hud {
     }
     const wave = sim.winter?.wave;
     const altitude = sim.winter?.guidance || sim.blunder?.guidance || sim.sizzle?.guidance || sim.mirage?.guidance || sim.audacity?.guidance || (sim.winter?.chase && wave
-      ? `❄ ${Math.max(0, Math.round((sim.gary.x - wave.frontX) / 10))} m behind`
+      ? `❄ ${Math.max(0, Math.round((leadX - wave.frontX) / 10))} m behind`
       : `${sim.altitude.toFixed(0)} m`);
     if (this.altitude.textContent !== altitude) this.altitude.textContent = altitude;
-    const stats = `Deaths ${sim.deaths}` + (sim.shrines.length ? ` · Shrines ${sim.shrines.length}` : '');
+    const stats = sim.doubleBooking
+      ? ''
+      : `Deaths ${sim.deaths}` + (sim.shrines.length ? ` · Shrines ${sim.shrines.length}` : '');
     if (this.stats.textContent !== stats) this.stats.textContent = stats;
+    this.stats.hidden = Boolean(sim.doubleBooking);
 
     const m = sim.message_;
     const showMsg = now < m.until;
@@ -1271,29 +1957,127 @@ export class Hud {
     }
 
     const g = sim.gary;
+    const isDb = Boolean(sim.doubleBooking && sim.gary2);
+    const g2 = isDb ? sim.gary2! : null;
     const speaking = Boolean(now < g.speech.until && g.speech.text);
-    const sinkLevel = Math.max(g.drown, g.quicksandSink);
-    const sinking = sinkLevel > 0.05 && g.alive;
-    const head = speaking || sinking ? renderer.garyHeadScreen() : null;
+    const sink1 = g.alive ? Math.max(g.drown, g.quicksandSink) : 0;
+    const sinking1 = sink1 > 0.05 && g.alive;
+    const head = speaking || sinking1 || (isDb && g.alive) ? renderer.garyHeadScreen(1) : null;
     const headX = head ? Math.round(head.x * 2) / 2 : 0;
     const headY = head ? Math.round(head.y * 2) / 2 : 0;
 
+    const speaking2 = Boolean(g2 && now < g2.speech.until && g2.speech.text);
+    const sink2 = g2 && g2.alive ? Math.max(g2.drown, g2.quicksandSink) : 0;
+    const sinking2 = Boolean(g2 && g2.alive && sink2 > 0.05);
+    const head2 = g2 && (speaking2 || sinking2 || g2.alive) ? renderer.garyHeadScreen(2) : null;
+    const h2xRaw = head2 ? Math.round(head2.x * 2) / 2 : 0;
+    const h2yRaw = head2 ? Math.round(head2.y * 2) / 2 : 0;
+
+    const viewW = this.root.clientWidth || (typeof window !== 'undefined' && window.innerWidth ? window.innerWidth : 1280);
+    const viewH = this.root.clientHeight || (typeof window !== 'undefined' && window.innerHeight ? window.innerHeight : 720);
+
+    const shout1 = speaking && g.speech.text.startsWith('!');
     if (speaking !== this.lastSpeaking) {
       this.lastSpeaking = speaking;
       this.bubble.classList.toggle('show', speaking);
     }
     if (speaking) {
-      const shout = g.speech.text.startsWith('!');
-      if (shout !== this.lastBubbleShout) {
-        this.lastBubbleShout = shout;
-        this.bubble.classList.toggle('shout', shout);
+      if (shout1 !== this.lastBubbleShout) {
+        this.lastBubbleShout = shout1;
+        this.bubble.classList.toggle('shout', shout1);
       }
-      const line = shout ? g.speech.text.slice(1).trim() : g.speech.text;
+      const line = shout1 ? g.speech.text.slice(1).trim() : g.speech.text;
       if (this.bubble.textContent !== line) this.bubble.textContent = line;
-      if (headX !== this.lastBubbleX || headY !== this.lastBubbleY) {
-        this.lastBubbleX = headX;
-        this.lastBubbleY = headY;
-        this.bubble.style.transform = `translate(${headX}px, ${headY}px) translate(-50%, -100%)`;
+    }
+
+    const shout2 = speaking2 && Boolean(g2?.speech.text.startsWith('!'));
+    if (isDb && g2) {
+      if (speaking2 !== this.lastSpeaking2) {
+        this.lastSpeaking2 = speaking2;
+        this.bubble2.classList.toggle('show', speaking2);
+      }
+      if (speaking2) {
+        if (shout2 !== this.lastBubble2Shout) {
+          this.lastBubble2Shout = shout2;
+          this.bubble2.classList.toggle('shout', shout2);
+        }
+        const line2 = shout2 ? g2.speech.text.slice(1).trim() : g2.speech.text;
+        if (this.bubble2.textContent !== line2) this.bubble2.textContent = line2;
+      }
+    }
+
+    const clampBubbleX = (x: number, el: HTMLElement): number => {
+      if (x <= 0 || x >= viewW) return x;
+      const halfW = Math.min(viewW * 0.28, Math.max((el.offsetWidth || 120) * 0.5 + 10, 74));
+      return Math.max(halfW, Math.min(viewW - halfW, x));
+    };
+
+    let bubble1X = speaking ? clampBubbleX(headX, this.bubble) : headX;
+    let bubble1Y = isDb && speaking ? headY - 22 : headY;
+    let bubble2X = speaking2 ? clampBubbleX(h2xRaw, this.bubble2) : h2xRaw;
+    let bubble2Y = isDb && speaking2 ? h2yRaw - 22 : h2yRaw;
+    if (isDb && speaking && speaking2) {
+      const b1H = this.bubble.offsetHeight || (shout1 ? 78 : 48);
+      const b2H = this.bubble2.offsetHeight || (shout2 ? 78 : 48);
+      const stackGap = Math.max(b1H + 14, shout1 || shout2 ? 84 : 54);
+      const overlapX = Math.max(190, ((this.bubble.offsetWidth || 150) + (this.bubble2.offsetWidth || 150)) * 0.5 + 16);
+      if (Math.abs(bubble1X - bubble2X) < overlapX && Math.abs(bubble1Y - bubble2Y) < Math.max(stackGap, b2H + 10)) {
+        bubble2Y = Math.max(66, Math.min(bubble1Y, bubble2Y) - stackGap);
+        if (Math.abs(bubble1X - bubble2X) < 40) {
+          bubble1X = clampBubbleX(bubble1X - 14, this.bubble);
+          bubble2X = clampBubbleX(bubble2X + 14, this.bubble2);
+        }
+      }
+    }
+
+    if (speaking && (bubble1X !== this.lastBubbleX || bubble1Y !== this.lastBubbleY)) {
+      this.lastBubbleX = bubble1X;
+      this.lastBubbleY = bubble1Y;
+      this.bubble.style.transform = `translate(${bubble1X}px, ${bubble1Y}px) translate(-50%, -100%)`;
+    }
+    if (isDb && g2) {
+      if (speaking2 && (bubble2X !== this.lastBubble2X || bubble2Y !== this.lastBubble2Y)) {
+        this.lastBubble2X = bubble2X;
+        this.lastBubble2Y = bubble2Y;
+        this.bubble2.style.transform = `translate(${bubble2X}px, ${bubble2Y}px) translate(-50%, -100%)`;
+      }
+      const pip1Vis = Boolean(g.alive && head && head.x > -40 && head.x < viewW + 40 && head.y > -40 && head.y < viewH + 40);
+      if (pip1Vis !== this.lastDbPip1Vis) {
+        this.lastDbPip1Vis = pip1Vis;
+        this.dbPip1.hidden = !pip1Vis;
+      }
+      const pip2Vis = Boolean(g2.alive && head2 && head2.x > -40 && head2.x < viewW + 40 && head2.y > -40 && head2.y < viewH + 40);
+      if (pip2Vis !== this.lastDbPip2Vis) {
+        this.lastDbPip2Vis = pip2Vis;
+        this.dbPip2.hidden = !pip2Vis;
+      }
+      const pip1Y = speaking ? headY - 4 : sinking1 ? headY - 26 : headY - 10;
+      const pip2Y = speaking2 ? h2yRaw - 4 : sinking2 ? h2yRaw - 26 : h2yRaw - 10;
+      const pipsClose = pip1Vis && pip2Vis && Math.abs(headX - h2xRaw) < 34 && Math.abs(pip1Y - pip2Y) < 20;
+      const pip1X = pipsClose ? headX - 15 : headX;
+      const pip2X = pipsClose ? h2xRaw + 15 : h2xRaw;
+      if (pip1Vis) {
+        if (pip1X !== this.lastDbPip1X || pip1Y !== this.lastDbPip1Y) {
+          this.lastDbPip1X = pip1X;
+          this.lastDbPip1Y = pip1Y;
+          this.dbPip1.style.transform = `translate(${pip1X}px, ${pip1Y}px) translate(-50%, -100%)`;
+        }
+      }
+      if (pip2Vis) {
+        if (pip2X !== this.lastDbPip2X || pip2Y !== this.lastDbPip2Y) {
+          this.lastDbPip2X = pip2X;
+          this.lastDbPip2Y = pip2Y;
+          this.dbPip2.style.transform = `translate(${pip2X}px, ${pip2Y}px) translate(-50%, -100%)`;
+        }
+      }
+    } else {
+      if (this.lastDbPip1Vis) {
+        this.lastDbPip1Vis = false;
+        this.dbPip1.hidden = true;
+      }
+      if (this.lastDbPip2Vis) {
+        this.lastDbPip2Vis = false;
+        this.dbPip2.hidden = true;
       }
     }
     const w = sim.winter;
@@ -1315,26 +2099,49 @@ export class Hud {
       this.lastRimOpacity = '0';
       this.resortRim.style.opacity = '0';
     }
-    if (sinking !== this.lastSinking) {
-      this.lastSinking = sinking;
-      this.drown.classList.toggle('show', sinking);
+    if (sinking1 !== this.lastSinking) {
+      this.lastSinking = sinking1;
+      this.drown.classList.toggle('show', sinking1);
     }
-    const isQuicksand = g.quicksandSink > g.drown;
-    if (isQuicksand !== this.lastQuicksand) {
-      this.lastQuicksand = isQuicksand;
-      this.drown.classList.toggle('is-quicksand', isQuicksand);
+    const isQuicksand1 = g.quicksandSink > g.drown;
+    if (isQuicksand1 !== this.lastQuicksand) {
+      this.lastQuicksand = isQuicksand1;
+      this.drown.classList.toggle('is-quicksand', isQuicksand1);
     }
-    if (sinking) {
-      const drownPct = Math.round((1 - sinkLevel) * 1000) / 10;
+    if (sinking1) {
+      const drownPct = Math.round((1 - sink1) * 1000) / 10;
       if (drownPct !== this.lastDrownPct) {
         this.lastDrownPct = drownPct;
         this.drownFill.style.width = `${drownPct}%`;
       }
-      const drownY = headY - (speaking ? 44 : 6);
+      const drownY = (isDb && speaking ? bubble1Y : headY) - (speaking ? 44 : 6);
       if (headX !== this.lastDrownX || drownY !== this.lastDrownY) {
         this.lastDrownX = headX;
         this.lastDrownY = drownY;
         this.drown.style.transform = `translate(${headX}px, ${drownY}px) translate(-50%, -100%)`;
+      }
+    }
+
+    if (sinking2 !== this.lastSinking2) {
+      this.lastSinking2 = sinking2;
+      this.drown2.classList.toggle('show', sinking2);
+    }
+    const isQuicksand2 = Boolean(g2 && g2.quicksandSink > g2.drown);
+    if (isQuicksand2 !== this.lastQuicksand2) {
+      this.lastQuicksand2 = isQuicksand2;
+      this.drown2.classList.toggle('is-quicksand', isQuicksand2);
+    }
+    if (sinking2) {
+      const drown2Pct = Math.round((1 - sink2) * 1000) / 10;
+      if (drown2Pct !== this.lastDrown2Pct) {
+        this.lastDrown2Pct = drown2Pct;
+        this.drown2Fill.style.width = `${drown2Pct}%`;
+      }
+      const drown2Y = (speaking2 ? bubble2Y : h2yRaw) - (speaking2 ? 44 : 6);
+      if (h2xRaw !== this.lastDrown2X || drown2Y !== this.lastDrown2Y) {
+        this.lastDrown2X = h2xRaw;
+        this.lastDrown2Y = drown2Y;
+        this.drown2.style.transform = `translate(${h2xRaw}px, ${drown2Y}px) translate(-50%, -100%)`;
       }
     }
 

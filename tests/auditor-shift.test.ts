@@ -2,6 +2,7 @@ import assert from 'node:assert/strict';
 import { after, test } from 'node:test';
 import { registerHooks } from 'node:module';
 import { AUDITOR_SHIFT, GARY, POWERS, TICK_MS } from '../src/sim/config';
+import { LEVELS } from '../src/sim/level';
 import {
   AuditorLureSign,
   auditorCrosswindStrength,
@@ -358,20 +359,21 @@ test('2-round scoring: fewest deaths, time tiebreak, 10-death mercy cap, Round 2
   assert.equal(cutoffSim.auditor!.roundEnded, true);
   assert.equal(cutoffSim.auditor!.earlyCutoff, true);
 
-  // Quick Shift finishes at 2nd checkpoint (or summit if < 2 checkpoints).
-  const levelWith2Cps = makeTestLevel({
+  // Quick Shift finishes at the checkpoint closest to 42% of the climb (or summit if < 2 checkpoints).
+  const levelWithCps = makeTestLevel({
     summitX: 1600,
     checkpoints: [{ x: 500 }, { x: 900 }, { x: 1300 }],
   });
-  assert.equal(resolveAuditorGoalX(levelWith2Cps, 'quick'), 900);
-  assert.equal(resolveAuditorGoalX(levelWith2Cps, 'full'), 1600);
+  assert.equal(resolveAuditorGoalX(levelWithCps, 'quick'), 500);
+  assert.equal(resolveAuditorGoalX(levelWithCps, 'full'), 1600);
   const levelWith1Cp = makeTestLevel({ summitX: 1600, checkpoints: [{ x: 500 }] });
   assert.equal(resolveAuditorGoalX(levelWith1Cp, 'quick'), 1600);
 
+  const quickGoalX = resolveAuditorGoalX(levelWithCps, 'quick');
   const quickSim = new Sim({
-    level: levelWith2Cps,
+    level: levelWithCps,
     seed: 12,
-    startX: 860,
+    startX: quickGoalX - 40,
     auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 },
   });
   let wonQuick = false;
@@ -383,8 +385,8 @@ test('2-round scoring: fewest deaths, time tiebreak, 10-death mercy cap, Round 2
       break;
     }
   }
-  assert.equal(wonQuick, true, 'Quick Shift should end as soon as Gary crosses the 2nd checkpoint');
-  assert.ok(quickSim.gary.x < levelWith2Cps.summitX, 'Quick Shift finishes well before the full summit');
+  assert.equal(wonQuick, true, 'Quick Shift should end as soon as Gary crosses the Quick Shift goal checkpoint');
+  assert.ok(quickSim.gary.x < levelWithCps.summitX, 'Quick Shift finishes well before the full summit');
 });
 
 test('Auditor Shift maintains complete solo isolation and runs Round 1 -> Shift Change -> Round 2 -> Audit Verdict', async () => {
@@ -613,8 +615,8 @@ test('Unified Local MP lobby switches between Committee of Gods and The Auditor 
     localMpBtn.trigger('click');
 
     const lobby = byClass(container, 'coop-view')!;
-    assert.ok(byText(lobby, 'button', 'Committee of Gods'));
-    const auditorModeBtn = byText(lobby, 'button', "The Auditor's Shift");
+    assert.ok(lobby.findButtonByData('mpMode', 'coop'));
+    const auditorModeBtn = lobby.findButtonByData('mpMode', 'auditor');
     assert.ok(auditorModeBtn);
 
     // Focus and switch to The Auditor's Shift -> focus must stay on the mode button across render().
@@ -655,7 +657,7 @@ test('Unified Local MP lobby switches between Committee of Gods and The Auditor 
   }
 });
 
-test('Shared Keyboard routes P2 Auditor 1:1 controls (hold-/ Crosswind, Enter Lure, Right Shift Form 27B) and Guardian Gold / Auditor Crimson preview colors', async () => {
+test('Shared Keyboard routes P2 Auditor 1:1 controls (J Crosswind, K Lure, L Form 27B) and Guardian Gold / Auditor Crimson preview colors', async () => {
   const dom = installFakeDom();
   try {
     const { Input } = await import('../src/ui/input');
@@ -676,25 +678,223 @@ test('Shared Keyboard routes P2 Auditor 1:1 controls (hold-/ Crosswind, Enter Lu
     assert.equal(input.p2Color, 0xff4d4d);
 
     input.update(1 / 60);
-    // Enter -> FREE HUGS Lure Sign
-    dom.dispatchWindow('keydown', { key: 'Enter', code: 'Enter', target: dom.document.body });
+    // K -> FREE HUGS Lure Sign
+    dom.dispatchWindow('keydown', { key: 'k', code: 'KeyK', target: dom.document.body });
     assert.equal(sim.auditor!.stats.lures, 1);
 
-    // Right Shift -> Form 27B Stamp
+    // L -> Form 27B Stamp
     sim.auditor!.budget = 100;
-    dom.dispatchWindow('keydown', { key: 'Shift', code: 'ShiftRight', location: 2, target: dom.document.body });
+    dom.dispatchWindow('keydown', { key: 'l', code: 'KeyL', target: dom.document.body });
     assert.equal(sim.auditor!.stats.form27bs, 1);
 
-    // Hold / + ArrowLeft + release / -> Crosswind
+    // Hold J + ArrowLeft + release J -> Crosswind (with reticle pinned)
     sim.auditor!.budget = 100;
-    dom.dispatchWindow('keydown', { key: '/', code: 'Slash', target: dom.document.body });
+    const pinnedX = input.p2.cursorClient!.x;
+    dom.dispatchWindow('keydown', { key: 'j', code: 'KeyJ', target: dom.document.body });
     dom.dispatchWindow('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', target: dom.document.body });
     input.update(0.1);
+    assert.equal(input.p2.cursorClient!.x, pinnedX);
     dom.dispatchWindow('keyup', { key: 'ArrowLeft', code: 'ArrowLeft', target: dom.document.body });
-    dom.dispatchWindow('keyup', { key: '/', code: 'Slash', target: dom.document.body });
+    dom.dispatchWindow('keyup', { key: 'j', code: 'KeyJ', target: dom.document.body });
     assert.equal(sim.auditor!.stats.crosswinds, 1);
     assert.ok(sim.drainEvents().some((e) => e.type === 'gust' && e.auditor === true && e.actor === 2));
   } finally {
     dom.restore();
   }
+});
+
+test('Quick Shift win in Auditor Shift keeps Gary near goalX instead of teleporting to summitX', () => {
+  const level = makeTestLevel({
+    summitX: 2800,
+    checkpoints: [{ x: 400 }, { x: 800 }, { x: 1600 }],
+  });
+  const sim = new Sim({
+    level,
+    auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 },
+  });
+  assert.equal(sim.isQuickShiftGoal, true);
+  assert.ok(sim.auditor!.goalX < level.summitX);
+  const goalX = sim.auditor!.goalX;
+  sim.teleportGary(goalX + 10);
+  ticks(sim, 90);
+  assert.equal(sim.won, true);
+  assert.ok(
+    Math.abs(sim.gary.x - goalX) < 180,
+    `expected Gary to stay near Quick Shift goalX (${goalX}), got ${sim.gary.x}`,
+  );
+  assert.equal(sim.summitBooped, false, 'Quick Shift win should not trigger summit boop');
+});
+
+test('Phase 5: Lure Sign safe placement & universal counterplay, Crosswind vertical scale, Quick Shift 35%, and HUD preview', async () => {
+  const { resolveAuditorCrosswind } = await import('../src/sim/synergies');
+  const { Hud } = await import('../src/ui/hud');
+
+  // 1) Lure Sign snaps out of ponds/lava/chasms.
+  const pitLevel = makeTestLevel({
+    summitX: 2000,
+    ponds: [{ x1: 500, x2: 700, surfaceY: 1805, bottomY: 1860 }],
+    lavaPits: [{ x1: 900, x2: 1100, surfaceY: 1805, bottomY: 1860 }],
+    chasms: [{ x1: 1300, x2: 1500, topY: 1800, floorY: 2200 }],
+  });
+  const pitSim = new Sim({
+    level: pitLevel,
+    startX: 100,
+    auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'full', round: 1 },
+  });
+  pitSim.auditor!.spawnGraceUntil = 0;
+  for (const x of [600, 1000, 1400]) {
+    pitSim.auditor!.budget = 100;
+    pitSim.castAuditor('lure', { kind: 'spot', x, y: 1800 }, 2);
+    const sign = pitSim.auditor!.lureSign!;
+    assert.ok(sign);
+    assert.ok(Math.abs(sign.x - x) > 95, `Lure sign placed inside pit at ${x} should snap outside (got ${sign.x})`);
+  }
+
+  // 2) Light Guardian Gust halves remaining duration; strong Guardian Gust shatters immediately; Auditor Crosswind does NOT shatter own sign.
+  const gustSim = makeAuditorSim({ guardianActor: 1, auditorActor: 2, round: 1 });
+  gustSim.auditor!.budget = 100;
+  gustSim.castAuditor('lure', { kind: 'spot', x: 500, y: gustSim.terrain.heightAt(500) }, 2);
+  const sign = gustSim.auditor!.lureSign!;
+  assert.ok(sign);
+  const origRemaining = sign.expiresAt - gustSim.now;
+  // Auditor Crosswind right on top of its own sign must NOT smash or halve it.
+  const synCtx = (gustSim as unknown as { synCtx: Parameters<typeof resolveAuditorCrosswind>[0] }).synCtx;
+  resolveAuditorCrosswind(synCtx, gustSim.now, sign.x, sign.y - 24, 1, 0, AUDITOR_SHIFT.lureGustSmashStrength + 2, 2);
+  assert.equal(sign.removed, false, 'Auditor Crosswind must not shatter own Lure Sign');
+  assert.equal(sign.expiresAt - gustSim.now, origRemaining, 'Auditor Crosswind must not halve own Lure Sign');
+
+  // Light Guardian Gust halves remaining duration.
+  sign.gustAt(gustSim.now, sign.x, sign.y - 24, 1, 0, 4.0);
+  assert.equal(sign.removed, false);
+  assert.ok(
+    Math.abs(sign.expiresAt - gustSim.now - origRemaining * 0.5) < 5,
+    'light Guardian Gust should halve remaining sign duration',
+  );
+  // Strong Guardian Gust shatters immediately.
+  sign.gustAt(gustSim.now, sign.x, sign.y - 24, 1, 0, AUDITOR_SHIFT.lureGustSmashStrength);
+  assert.equal(sign.removed, true, 'strong Guardian Gust should shatter Lure Sign');
+
+  // 3) Earth Pillar under a Lure Sign shatters it.
+  gustSim.auditor!.budget = 100;
+  gustSim.castAuditor('lure', { kind: 'spot', x: 650, y: gustSim.terrain.heightAt(650) }, 2);
+  const sign2 = gustSim.auditor!.lureSign!;
+  gustSim.powers.energy = 100;
+  gustSim.powers.cast('earth', { kind: 'spot', x: 650, y: gustSim.terrain.heightAt(650) }, 1);
+  ticks(gustSim, 20);
+  assert.equal(sign2.removed, true, 'Earth Pillar rising under Lure Sign should shatter it');
+
+  // 4) Auditor Crosswind applies crosswindVerticalScale vertically while keeping horizontal shove.
+  const cwSim = makeAuditorSim({ guardianActor: 1, auditorActor: 2, round: 1 });
+  const cwCtx = (cwSim as unknown as { synCtx: Parameters<typeof resolveAuditorCrosswind>[0] }).synCtx;
+  resolveAuditorCrosswind(cwCtx, cwSim.now, cwSim.gary.x, cwSim.gary.y, 0.7071, -0.7071, 6, 2);
+  const vx = cwSim.gary.body.velocity.x;
+  const vy = Math.abs(cwSim.gary.body.velocity.y);
+  assert.ok(
+    vy < vx * (AUDITOR_SHIFT.crosswindVerticalScale + 0.12),
+    `Crosswind vertical vel (${vy.toFixed(2)}) should be scaled vs horizontal (${vx.toFixed(2)})`,
+  );
+
+  // 5) resolveAuditorGoalX normalizes Quick Shift to the checkpoint/split closest to 42% across all levels.
+  const twoCpLevel = {
+    start: { x: 0, y: 0 },
+    summitX: 1600,
+    checkpoints: [{ x: 400 }, { x: 900 }],
+    signs: [],
+  };
+  assert.equal(resolveAuditorGoalX(twoCpLevel, 'quick'), 900);
+  const bigLevel = {
+    start: { x: 0, y: 0 },
+    summitX: 12000,
+    checkpoints: Array.from({ length: 12 }, (_, i) => ({ x: (i + 1) * 900 })),
+    signs: [],
+  };
+  const bigGoal = resolveAuditorGoalX(bigLevel, 'quick');
+  assert.ok(Math.abs(bigGoal - 12000 * 0.42) < 600, `expected ~42% goal on 12-cp level, got ${bigGoal}`);
+  for (const entry of LEVELS) {
+    const def = entry.build();
+    const goalX = resolveAuditorGoalX(def, 'quick');
+    const frac = (goalX - def.start.x) / (def.summitX - def.start.x);
+    assert.ok(
+      frac >= 0.25 && frac <= 0.52,
+      `${entry.id} Quick Shift fraction ${frac.toFixed(3)} (goalX=${goalX}) should be in [0.25, 0.52]`,
+    );
+  }
+
+  // 6) HUD Gust cost preview does NOT paint on Guardian bar when P1 drags Auditor Crosswind in Round 2,
+  //    and DOES paint when P2 Guardian drags.
+  const dom = installFakeDom();
+  try {
+    const r2Sim = makeAuditorSim({ guardianActor: 2, auditorActor: 1, round: 2 });
+    const container = dom.document.createElement('div') as unknown as HTMLElement;
+    const hud = new Hud(container, () => {}, () => false);
+    hud.reset(r2Sim);
+    const fakeRenderer = {
+      garyHeadScreen: () => ({ x: 120, y: 120 }),
+      worldToScreen: (x: number, y: number) => ({ x, y }),
+    };
+    const walk = (node: FakeElement, cls: string): FakeElement[] => {
+      const out: FakeElement[] = node.classList.contains(cls) ? [node] : [];
+      for (const ch of node.children) out.push(...walk(ch, cls));
+      return out;
+    };
+    // P1 is Auditor dragging Crosswind -> Guardian bar preview must stay hidden.
+    hud.update(r2Sim, fakeRenderer as never, {
+      dragStart: { x: 0, y: 0 },
+      dragNow: { x: 160, y: 0 },
+      p2: null,
+    } as never);
+    const previews = walk(container as unknown as FakeElement, 'faith-preview');
+    assert.notEqual(previews[0].style.display, 'block', 'Auditor P1 Crosswind drag must not paint Guardian Faith preview');
+    // P2 is Guardian dragging Gust -> Guardian bar preview MUST show.
+    hud.update(r2Sim, fakeRenderer as never, {
+      dragStart: null,
+      dragNow: { x: 0, y: 0 },
+      p2: { dragStart: { x: 0, y: 0 }, dragNow: { x: 160, y: 0 } },
+    } as never);
+    assert.equal(previews[0].style.display, 'block', 'Guardian P2 Gust drag must paint Faith cost preview');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Auditor quiet-stretch budget regen boost and Mt. Audacity AI Form 27B de-confliction', () => {
+  // Quiet stretch regens faster than when a Lure Sign is active.
+  const quietSim = makeAuditorSim();
+  quietSim.auditor!.budget = 20;
+  quietSim.auditor!.spawnGraceUntil = 0;
+  ticks(quietSim, 60);
+  const quietGain = quietSim.auditor!.budget - 20;
+  const expectedQuiet = AUDITOR_SHIFT.budgetRegenPerSec * AUDITOR_SHIFT.budgetQuietRegenMult;
+  assert.ok(
+    Math.abs(quietGain - expectedQuiet) < 0.3,
+    `expected quiet stretch gain ~${expectedQuiet}, got ${quietGain}`,
+  );
+
+  const luredSim = makeAuditorSim();
+  luredSim.auditor!.budget = 60;
+  luredSim.auditor!.spawnGraceUntil = 0;
+  assert.equal(luredSim.castAuditor('lure', { kind: 'spot', x: luredSim.gary.x + 200, y: luredSim.gary.y }, 2), true);
+  const afterLure = luredSim.auditor!.budget;
+  ticks(luredSim, 60);
+  const luredGain = luredSim.auditor!.budget - afterLure;
+  assert.ok(
+    Math.abs(luredGain - AUDITOR_SHIFT.budgetRegenPerSec) < 0.3,
+    `expected lured gain ~${AUDITOR_SHIFT.budgetRegenPerSec}, got ${luredGain}`,
+  );
+  assert.ok(quietGain > luredGain, 'quiet stretch should regen Audit Budget faster than lured stretch');
+
+  // Mt. Audacity AI Auditor must not trigger competing Form 27B during human Auditor's Shift.
+  const audacitySim = new Sim({
+    levelId: 'mt-audacity',
+    seed: 19,
+    loadout: ['gust', 'earth', 'boulder'],
+    auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'full', round: 1 },
+  });
+  assert.ok(audacitySim.audacity);
+  audacitySim.audacity.auditor.mode = 'hover';
+  for (let i = 0; i < 6; i++) {
+    audacitySim.audacity.onPowerUsed('earth');
+  }
+  assert.equal(audacitySim.audacity.auditor.form27B, null);
+  assert.equal(audacitySim.powers.isSuspended('earth'), false);
 });

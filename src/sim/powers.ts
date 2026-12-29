@@ -99,6 +99,8 @@ export interface ChronoBubble {
   readonly frozen: Map<Matter.Body, FrozenBodyState>;
   /** True once Gary has already claimed Slipstream from this bubble. */
   slipstreamPaid: boolean;
+  /** Per-slot Slipstream tracking so Gary 1 and Gary 2 claim independently in Double Booking. */
+  slipstreamPaidFor?: Partial<Record<PlayerSlot, boolean>>;
   /** Hazard IDs that already paid Chrono Step on this bubble. */
   readonly stepPaidIds: Set<number>;
   /** Co-Op player who conjured this bubble. */
@@ -257,7 +259,7 @@ export interface PowerHooks {
   /** A sky boulder was summoned and entered its windup. */
   onBoulderSummon?(x: number, y: number): void;
   /** Not enough Faith. */
-  denied(): void;
+  denied(actor?: PlayerSlot): void;
   /** A pillar just started coming out of the ground. */
   onPillarRise(x: number, y: number, actor?: PlayerSlot): void;
   /** A pillar started sinking (timed out, replaced, or shattered). */
@@ -309,6 +311,8 @@ export class GodPowers {
   private readonly suspended = new Map<SpotPowerKind, number>();
   private jammed: { kind: PowerKind; until: number } | null = null;
   private lastGustAt = -1e9;
+  private lastGustAtByActor: Record<PlayerSlot, number> = { 1: -1e9, 2: -1e9 };
+  private energyByActor: Record<PlayerSlot, number> = { 1: ENERGY.max, 2: ENERGY.max };
   enabled = true;
   /** When true (Official Sprint), quantize accepted inputs to 0.1 px and report them for replay capture. */
   captureReplay = false;
@@ -321,9 +325,31 @@ export class GodPowers {
     loadout: readonly PowerKind[] = DEFAULT_LOADOUT,
     readonly coop?: CoopConfig,
     readonly guardianActor?: PlayerSlot,
+    readonly splitFaith = false,
   ) {
     this._loadout = [...new Set(loadout)];
     this.equipped = new Set(this._loadout);
+  }
+
+  /** Active Faith for `actor` (independent pools in Double Booking; shared `energy` otherwise). */
+  energyFor(actor: PlayerSlot): number {
+    return this.splitFaith ? this.energyByActor[actor] : this.energy;
+  }
+
+  /** Normalized 0..1 Faith fill ratio for `actor`. */
+  energyRatioFor(actor: PlayerSlot): number {
+    return Math.max(0, Math.min(1, this.energyFor(actor) / Math.max(1, this.energyCap)));
+  }
+
+  /** Set `actor`'s Faith pool directly (clamped to `[0, energyCap]`). */
+  setEnergyFor(actor: PlayerSlot, amount: number): void {
+    const clamped = Math.max(0, Math.min(this.energyCap, amount));
+    if (this.splitFaith) {
+      this.energyByActor[actor] = clamped;
+      this.energy = this.energyByActor[1];
+    } else {
+      this.energy = clamped;
+    }
   }
 
   get loadout(): readonly PowerKind[] {
@@ -482,28 +508,47 @@ export class GodPowers {
     return this.equipped.has(kind) && !this.isSuspended(kind);
   }
 
-  private checkCastable(kind: PowerKind): boolean {
+  private checkCastable(kind: PowerKind, actor?: PlayerSlot): boolean {
     if (!this.equipped.has(kind)) return false;
     if (this.isSuspended(kind)) {
-      this.hooks.denied();
+      this.hooks.denied(actor);
       return false;
     }
     return true;
   }
 
+  /** Per-actor Faith cost multiplier in split-Faith modes (Double Booking Divine Flow isolation). */
+  costScaleByActor: Record<PlayerSlot, number> = { 1: 1, 2: 1 };
+
   /** Faith cost after active devotion discounts, rounded to a clean integer. */
-  effectiveCost(baseCost: number): number {
-    return Math.round(baseCost * this.costScale);
+  effectiveCost(baseCost: number, actor?: PlayerSlot): number {
+    const scale = this.splitFaith && actor ? (this.costScaleByActor[actor] ?? this.costScale) : this.costScale;
+    return Math.round(baseCost * scale);
   }
 
   private spend(cost: number, actor: PlayerSlot = 1): boolean {
     if (!this.enabled) return false;
+    if (this.splitFaith) {
+      if (this.clock.debug.infiniteFaith) {
+        this.energyByActor[actor] = this.energyCap;
+        this.energy = this.energyByActor[1];
+        return true;
+      }
+      if (this.energyByActor[actor] < cost) {
+        this.hooks.denied(actor);
+        return false;
+      }
+      this.energyByActor[actor] -= cost;
+      this.energy = this.energyByActor[1];
+      this.hooks.onFaithSpent?.(cost, actor);
+      return true;
+    }
     if (this.clock.debug.infiniteFaith) {
       this.energy = this.energyCap;
       return true;
     }
     if (this.energy < cost) {
-      this.hooks.denied();
+      this.hooks.denied(actor);
       return false;
     }
     this.energy -= cost;
@@ -519,7 +564,7 @@ export class GodPowers {
   /** Route a gesture to the equipped power. Unequipped or disallowed powers silently no-op. */
   cast(kind: PowerKind, gesture: PowerGesture, actor: PlayerSlot = 1): void {
     if (!this.canActorCast(actor, kind)) return;
-    if (!this.checkCastable(kind)) return;
+    if (!this.checkCastable(kind, actor)) return;
     switch (kind) {
       case 'gust':
         if (gesture.kind === 'drag') this.gust(gesture.x0, gesture.y0, gesture.x1, gesture.y1, actor);
@@ -551,7 +596,7 @@ export class GodPowers {
   /** Raise a pillar at x whose top reaches up to y. */
   raiseEarth(x: number, y: number, actor: PlayerSlot = 1) {
     if (!this.canActorCast(actor, 'earth')) return;
-    if (!this.checkCastable('earth')) return;
+    if (!this.checkCastable('earth', actor)) return;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
@@ -561,8 +606,8 @@ export class GodPowers {
     const h = Math.min(cfg.maxHeight, Math.max(cfg.minHeight, baseY - y));
     if (!this.spend(this.effectiveCost(cfg.cost), actor)) return;
     const now = this.clock.now;
-    // Too many pillars: the oldest starts sinking.
-    const live = this.pillars.filter((p) => p.phase !== 'sink');
+    // Too many pillars: the oldest starts sinking (enforced per-actor in Double Booking).
+    const live = this.pillars.filter((p) => p.phase !== 'sink' && (!this.splitFaith || (p.actor ?? 1) === actor));
     if (live.length >= cfg.maxActive) {
       this.startSink(live[0], now);
     }
@@ -581,7 +626,7 @@ export class GodPowers {
   /** Conjure a springy Nimbus Cloud cushion at (x, y) — works on the ground, mid-air, or over chasms/ponds. */
   summonNimbus(x: number, y: number, actor: PlayerSlot = 1): NimbusPad | null {
     if (!this.canActorCast(actor, 'nimbus')) return null;
-    if (!this.checkCastable('nimbus')) return null;
+    if (!this.checkCastable('nimbus', actor)) return null;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
@@ -589,7 +634,7 @@ export class GodPowers {
     const cfg = POWERS.nimbus;
     if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
     const now = this.clock.now;
-    const live = this.nimbuses.filter((n) => n.phase !== 'dissolve');
+    const live = this.nimbuses.filter((n) => n.phase !== 'dissolve' && (!this.splitFaith || (n.actor ?? 1) === actor));
     if (live.length >= cfg.maxActive) {
       this.startDissolve(live[0], now);
     }
@@ -637,7 +682,7 @@ export class GodPowers {
   /** Cast a Halo Tether anchor at (x, y) to yoink and pendulum-swing Gary or a nearby moveable hazard. */
   summonTether(x: number, y: number, actor: PlayerSlot = 1): TetherAnchor | null {
     if (!this.canActorCast(actor, 'tether')) return null;
-    if (!this.checkCastable('tether')) return null;
+    if (!this.checkCastable('tether', actor)) return null;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
@@ -645,7 +690,7 @@ export class GodPowers {
     const cfg = POWERS.tether;
     if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
     const now = this.clock.now;
-    const live = this.tethers.filter((t) => t.phase !== 'dissolve');
+    const live = this.tethers.filter((t) => t.phase !== 'dissolve' && (!this.splitFaith || (t.actor ?? 1) === actor));
     while (live.length >= cfg.maxActive) {
       const oldest = live.shift()!;
       this.dissolveTether(oldest, now);
@@ -686,7 +731,7 @@ export class GodPowers {
   /** Conjure a Chrono Bubble temporal stasis dome at (x, y); recasting shatters any active bubble immediately! */
   summonChrono(x: number, y: number, actor: PlayerSlot = 1): ChronoBubble | null {
     if (!this.canActorCast(actor, 'chrono')) return null;
-    if (!this.checkCastable('chrono')) return null;
+    if (!this.checkCastable('chrono', actor)) return null;
     if (this.captureReplay) {
       x = this.snapCoord(x);
       y = this.snapCoord(y);
@@ -694,7 +739,7 @@ export class GodPowers {
     const cfg = POWERS.chrono;
     if (!this.spend(this.effectiveCost(cfg.cost), actor)) return null;
     const now = this.clock.now;
-    const live = this.chronos.filter((c) => c.phase !== 'dissolve');
+    const live = this.chronos.filter((c) => c.phase !== 'dissolve' && (!this.splitFaith || (c.actor ?? 1) === actor));
     while (live.length >= cfg.maxActive) {
       const oldest = live.shift()!;
       this.popChrono(oldest, now);
@@ -709,6 +754,7 @@ export class GodPowers {
       bornAt: now,
       frozen: new Map(),
       slipstreamPaid: false,
+      slipstreamPaidFor: {},
       stepPaidIds: new Set(),
       actor,
     };
@@ -847,9 +893,9 @@ export class GodPowers {
   /** Drop a boulder from the heavens at x. */
   dropBoulder(x: number, y?: number, actor: PlayerSlot = 1) {
     if (!this.canActorCast(actor, 'boulder')) return;
-    if (!this.checkCastable('boulder')) return;
+    if (!this.checkCastable('boulder', actor)) return;
     if (this.captureReplay) x = this.snapCoord(x);
-    if (!this.spend(this.effectiveCost(POWERS.boulder.cost), actor)) return;
+    if (!this.spend(this.effectiveCost(POWERS.boulder.cost, actor), actor)) return;
     this.pending.push({ x, at: this.clock.now + POWERS.boulder.windupMs, actor });
     this.hooks.onBoulderSummon?.(x, this.terrain.heightAt(x) - POWERS.boulder.dropHeight);
     this.hooks.onUse('boulder', actor);
@@ -862,7 +908,7 @@ export class GodPowers {
   /** A gust from a drag gesture: starts at (x0, y0), pushes toward (x1, y1). */
   gust(x0: number, y0: number, x1: number, y1: number, actor: PlayerSlot = 1) {
     if (!this.canActorCast(actor, 'gust')) return;
-    if (!this.checkCastable('gust')) return;
+    if (!this.checkCastable('gust', actor)) return;
     if (this.captureReplay) {
       const sx = this.snapCoord(x0);
       const sy = this.snapCoord(y0);
@@ -875,14 +921,16 @@ export class GodPowers {
   /** Gust by an explicit displacement delta (used by exact Official Sprint replay playback). */
   gustDelta(x0: number, y0: number, dx: number, dy: number, actor: PlayerSlot = 1) {
     if (!this.canActorCast(actor, 'gust')) return;
-    if (!this.checkCastable('gust')) return;
+    if (!this.checkCastable('gust', actor)) return;
     const cfg = POWERS.gust;
     const now = this.clock.now;
     const len = Math.hypot(dx, dy);
-    if (len < 12 || now - this.lastGustAt < cfg.cooldownMs) return;
+    const lastGust = this.splitFaith ? this.lastGustAtByActor[actor] : this.lastGustAt;
+    if (len < 12 || now - lastGust < cfg.cooldownMs) return;
     const strength = gustStrength(len);
-    if (!this.spend(this.effectiveCost(cfg.baseCost + strength * cfg.costPerStrength), actor)) return;
-    this.lastGustAt = now;
+    if (!this.spend(this.effectiveCost(cfg.baseCost + strength * cfg.costPerStrength, actor), actor)) return;
+    if (this.splitFaith) this.lastGustAtByActor[actor] = now;
+    else this.lastGustAt = now;
     this.hooks.onGust(x0, y0, dx / len, dy / len, strength, actor);
     this.hooks.onUse('gust', actor);
     if (this.captureReplay) this.hooks.onReplayInput?.({ kind: 'gust', x: x0, y: y0, dx, dy });
@@ -895,8 +943,14 @@ export class GodPowers {
   }
 
   /** Add a synergy Faith refund (clamped to the bar) and return the rounded amount for callouts. */
-  refund(amount: number): number {
+  refund(amount: number, actor?: PlayerSlot): number {
     if (amount <= 0) return 0;
+    if (this.splitFaith) {
+      const slot: PlayerSlot = actor ?? 1;
+      this.energyByActor[slot] = Math.min(this.energyCap, this.energyByActor[slot] + amount);
+      this.energy = this.energyByActor[1];
+      return Math.round(amount);
+    }
     this.energy = Math.min(this.energyCap, this.energy + amount);
     return Math.round(amount);
   }
@@ -941,15 +995,38 @@ export class GodPowers {
     return this.pillars.some((p) => p.body === body && p.phase === 'rise');
   }
 
-  bless() {
+  bless(actor?: PlayerSlot) {
+    if (this.splitFaith) {
+      const slot: PlayerSlot = actor ?? 1;
+      this.energyByActor[slot] = Math.min(this.energyCap, this.energyByActor[slot] + SHRINES.refill);
+      this.energy = this.energyByActor[1];
+      return;
+    }
     this.energy = Math.min(this.energyCap, this.energy + SHRINES.refill);
   }
 
-  update(now: number, shrines: number, faithRegenMult = 1, devotionRegen = 0) {
+  update(
+    now: number,
+    shrines: number,
+    faithRegenMult = 1,
+    devotionRegen = 0,
+    splitRegen?: { shrines: Record<PlayerSlot, number>; devotionRegen: Record<PlayerSlot, number> },
+  ) {
     const dt = TICK_MS;
-    const shrineBonus = Math.min(shrines * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
-    const regen = (ENERGY.regenPerSec + shrineBonus) * faithRegenMult + Math.max(0, devotionRegen);
-    this.energy = Math.min(this.energyCap, this.energy + (regen * dt) / 1000);
+    const computeRegen = (shrineCount: number, devRegen: number) => {
+      const shrineBonus = Math.min(shrineCount * SHRINES.regenPerSec, Math.max(0, SHRINES.maxRegenBonus));
+      return (ENERGY.regenPerSec + shrineBonus) * faithRegenMult + Math.max(0, devRegen);
+    };
+    if (this.splitFaith) {
+      const r1 = computeRegen(splitRegen?.shrines[1] ?? shrines, splitRegen?.devotionRegen[1] ?? devotionRegen);
+      const r2 = computeRegen(splitRegen?.shrines[2] ?? shrines, splitRegen?.devotionRegen[2] ?? devotionRegen);
+      this.energyByActor[1] = Math.min(this.energyCap, this.energyByActor[1] + (r1 * dt) / 1000);
+      this.energyByActor[2] = Math.min(this.energyCap, this.energyByActor[2] + (r2 * dt) / 1000);
+      this.energy = this.energyByActor[1];
+    } else {
+      const regen = computeRegen(shrines, devotionRegen);
+      this.energy = Math.min(this.energyCap, this.energy + (regen * dt) / 1000);
+    }
 
     const cfg = POWERS.earth;
     for (const p of this.pillars) {
@@ -1076,6 +1153,8 @@ export class GodPowers {
   /** Reset cooldowns & active pillar timers cleanly after a debug clock jump. */
   resyncClock(now: number) {
     this.lastGustAt = -1e9;
+    this.lastGustAtByActor[1] = -1e9;
+    this.lastGustAtByActor[2] = -1e9;
     this.suspended.clear();
     this.jammed = null;
     for (const p of this.pillars) {

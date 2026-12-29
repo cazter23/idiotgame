@@ -111,10 +111,12 @@ export class RollingBoulder implements Hazard {
   gusted(_now: number, strength: number) {
     if (strength >= 2.2) {
       this.fascinationSpent = true;
-      if (this.ctx.gary.target === this) {
-        this.ctx.gary.target = null;
-        if (this.ctx.gary.state === 'notice' || this.ctx.gary.state === 'obsess') {
-          this.ctx.gary.setState('wander', this.ctx.now);
+      for (const g of this.ctx.garys) {
+        if (g.target === this) {
+          g.target = null;
+          if (g.state === 'notice' || g.state === 'obsess') {
+            g.setState('wander', this.ctx.now);
+          }
         }
       }
     }
@@ -184,18 +186,19 @@ export class RollingBoulder implements Hazard {
     else if (this.restingSince === null) this.restingSince = now;
     else if (now - this.restingSince > BOULDERS.crumbleMs) this.smash();
     // If a previously deflected boulder truly returns at lethal speed, show a brief incoming warning without re-obsessing.
-    if (this.fascinationSpent && this.threatens(this.ctx.gary)) {
-      this.ctx.gary.warnIncoming(now);
-    }
-    // Upright capsule check catches boulders hitting Gary's upper torso/head (above his foot circle).
-    const g = this.ctx.gary;
-    if (
-      g.alive &&
-      !g.inRespawnProtection(now) &&
-      this.speed > BOULDERS.lethalSpeed &&
-      g.distToCapsule(this.x, this.body.position.y) <= this.radius + GARY.radius * 0.78
-    ) {
-      this.touchGary(this.body, false);
+    for (const g of this.ctx.garys) {
+      if (this.fascinationSpent && this.threatens(g)) {
+        g.warnIncoming(now);
+      }
+      // Upright capsule check catches boulders hitting Gary's upper torso/head (above his foot circle).
+      if (
+        g.alive &&
+        !g.inRespawnProtection(now) &&
+        this.speed > BOULDERS.lethalSpeed &&
+        g.distToCapsule(this.x, this.body.position.y) <= this.radius + GARY.radius * 0.78
+      ) {
+        this.touchGaryFor(this.body, false, g);
+      }
     }
   }
 
@@ -216,8 +219,11 @@ export class RollingBoulder implements Hazard {
   }
 
   touchGary(body: Matter.Body, started: boolean) {
+    this.touchGaryFor(body, started, this.ctx.gary);
+  }
+
+  private touchGaryFor(body: Matter.Body, started: boolean, g: Gary) {
     if (this.ctx.powers.isBodyChronoFrozen(body)) return;
-    const g = this.ctx.gary;
     const now = this.ctx.now;
     if (!g.alive || g.inRespawnProtection(now)) return;
     // A boulder lying still is just a rock: bumping or hopping into it doesn't hurt (or count as your doing).
@@ -225,7 +231,7 @@ export class RollingBoulder implements Hazard {
     if (Math.hypot(v.x, v.y) <= BOULDERS.restSpeed) return;
     if (this.godMade) {
       g.lastGodTouchActor = this.actor ?? 1;
-      this.ctx.notePowerContact?.(this.actor, now);
+      this.ctx.notePowerContact?.(this.actor, now, g, 'boulder');
       if (started) {
         g.lastGodTouchAt = now;
         g.lastGodTouchKind = 'boulder';
@@ -239,8 +245,8 @@ export class RollingBoulder implements Hazard {
     const closing = (v.x * dx + v.y * dy) / (Math.hypot(dx, dy) || 1);
     if (closing > BOULDERS.lethalSpeed) {
       const chasing = g.target === this;
-      if (this.godMade) this.ctx.killGary(g.line(CAUSES.yours.smite), 'smitten');
-      else this.ctx.killGary(g.line(chasing ? CAUSES.caught : CAUSES.flattened), 'flattened');
+      if (this.godMade) this.ctx.killGary(g.line(CAUSES.yours.smite), 'smitten', g);
+      else this.ctx.killGary(g.line(chasing ? CAUSES.caught : CAUSES.flattened), 'flattened', g);
     }
   }
 
@@ -276,8 +282,9 @@ export class RollingBoulder implements Hazard {
       if (skipShockwaveBody && h.owns?.(skipShockwaveBody)) continue;
       h.shockwave?.(point, this.radius + extraRadius);
     }
-    const g = this.ctx.gary;
-    if (g.alive && Math.abs(point.x - g.x) < 160) g.react('boulder', this.ctx.now);
+    for (const g of this.ctx.garys) {
+      if (g.alive && Math.abs(point.x - g.x) < 160) g.react('boulder', this.ctx.now);
+    }
   }
 
   contact(own: Matter.Body, other: Matter.Body) {
@@ -445,13 +452,12 @@ export class BoulderZone implements Spawner {
   }
 
   update(now: number) {
-    const g = this.ctx.gary;
     const midX = (this.def.fromX + this.def.toX) * 0.5;
     const spawnOnLeft = this.def.spawn.x < midX;
     // Keep spawnClearance away from Gary so boulders never drop right on top of him.
     const low = spawnOnLeft ? Math.max(this.def.fromX, this.def.spawn.x + BOULDERS.spawnClearance) : this.def.fromX;
     const top = spawnOnLeft ? this.def.toX : Math.min(this.def.toX, this.def.spawn.x - BOULDERS.spawnClearance);
-    const inside = g.state !== 'dead' && g.x > low && g.x < top;
+    const inside = this.ctx.garys.some((g) => g.state !== 'dead' && g.x > low && g.x < top);
     const cap = this.def.maxSpawns ?? BOULDERS.defaultMaxSpawns;
     if (inside && !this.wasInside) {
       this.nextAt = now + (this.def.firstDelayMs ?? BOULDERS.firstDelayMs);

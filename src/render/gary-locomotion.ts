@@ -1,5 +1,6 @@
 import { MathUtils } from 'three';
 import { GARY, TICK_MS } from '../sim/config';
+import type { Gary } from '../sim/gary';
 import { MovingPlatform } from '../sim/hazards/moving-platform';
 import type { Sim } from '../sim/sim';
 import { UNIT } from './coords';
@@ -81,8 +82,8 @@ export class GaryLocomotion {
     this.contact = undefined;
   }
 
-  sample(sim: Sim, x: number, y: number, alpha: number, reduced: boolean) {
-    const g = sim.gary;
+  sample(sim: Sim, x: number, y: number, alpha: number, reduced: boolean, garyOverride?: Gary) {
+    const g = garyOverride ?? sim.gary;
     const time = sim.now - (1 - alpha) * TICK_MS;
     const ticks = (time - this.lastTime) / TICK_MS;
     const floor = y + GARY.radius;

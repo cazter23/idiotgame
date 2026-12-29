@@ -145,60 +145,62 @@ export class VolcanicBlowhole implements Hazard {
     this.liftingGary = false;
     if (this.capped || this.phase !== 'erupt' || this.ctx.won) return;
 
-    const g = this.ctx.gary;
-    if (!g.alive || g.inRespawnProtection(now)) return;
     const gy = this.groundY;
     const env = Math.max(0.12, blowholeEnvelope(this.phaseProgress));
     const curHeight = this.height * env;
     const coreHeight = curHeight * BLOWHOLE_CORE_HEIGHT_RATIO;
 
-    const inOuter = g.overlapsRect(
-      this.def.x - BLOWHOLE.outerHalfWidth,
-      gy - curHeight,
-      this.def.x + BLOWHOLE.outerHalfWidth,
-      gy + 10,
-      -4,
-    );
-    if (!inOuter) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive || g.inRespawnProtection(now)) continue;
 
-    const inCore = g.overlapsRect(
-      this.def.x - BLOWHOLE.coreHalfWidth,
-      gy - coreHeight,
-      this.def.x + BLOWHOLE.coreHalfWidth,
-      gy + 6,
-      -4,
-    );
+      const inOuter = g.overlapsRect(
+        this.def.x - BLOWHOLE.outerHalfWidth,
+        gy - curHeight,
+        this.def.x + BLOWHOLE.outerHalfWidth,
+        gy + 10,
+        -4,
+      );
+      if (!inOuter) continue;
 
-    // Scalding glowing magma core is lethal if Gary lingers or walks blindly into the erupting vent core;
-    // riding the outer lifting plume while airborne or player-assisted soars cleanly into Tether air!
-    const v = g.body.velocity;
-    const grounded = g.grounded(now);
-    const playerAssisted = now - g.lastGodTouchAt < 850;
-    const safeSpeedPass =
-      (!grounded && Math.abs(v.x) > 2.6) ||
-      (now - g.lastGodTouchAt < 500 && Math.hypot(v.x, v.y) > 3.2);
-    if (inCore && !safeSpeedPass && this.phaseProgress >= 0.12 && this.phaseProgress <= 0.88) {
-      this.ctx.emit({ type: 'lavaSplash', x: g.x, y: g.y });
-      this.ctx.killGary(g.line(CAUSES.blowhole), 'toasted');
-      return;
+      const inCore = g.overlapsRect(
+        this.def.x - BLOWHOLE.coreHalfWidth,
+        gy - coreHeight,
+        this.def.x + BLOWHOLE.coreHalfWidth,
+        gy + 6,
+        -4,
+      );
+
+      // Scalding glowing magma core is lethal if Gary lingers or walks blindly into the erupting vent core;
+      // riding the outer lifting plume while airborne or player-assisted soars cleanly into Tether air!
+      const v = g.body.velocity;
+      const grounded = g.grounded(now);
+      const playerAssisted = now - g.lastGodTouchAt < 850;
+      const safeSpeedPass =
+        (!grounded && Math.abs(v.x) > 2.6) ||
+        (now - g.lastGodTouchAt < 500 && Math.hypot(v.x, v.y) > 3.2);
+      if (inCore && !safeSpeedPass && this.phaseProgress >= 0.12 && this.phaseProgress <= 0.88) {
+        this.ctx.emit({ type: 'lavaSplash', x: g.x, y: g.y });
+        this.ctx.killGary(g.line(CAUSES.blowhole), 'toasted', g);
+        continue;
+      }
+
+      // Only engage the safe outer thermal lift if Gary is airborne above the fissure rim or recently assisted —
+      // an unassisted grounded Gary walking straight into an erupting blowhole continues into the scalding core!
+      const onGround = grounded && g.feetY >= gy - 18;
+      if (onGround && !playerAssisted) continue;
+
+      // Safe lifting outer thermal plume: adds sustained height & carries horizontal speed for Tether links!
+      // Soften upward velocity near the top of the plume and grant generous landing grace so safe outer plumes never splat Gary.
+      this.liftingGary = true;
+      const heightFrac = Math.max(0, Math.min(1, (gy - g.y) / Math.max(1, curHeight)));
+      const topEase = heightFrac > 0.72 ? Math.max(0.28, 1 - (heightFrac - 0.72) / 0.28) : 1;
+      const maxVy = BLOWHOLE.outerMaxVy * (0.68 + 0.32 * topEase);
+      const nextVy = Math.max(-maxVy, v.y - BLOWHOLE.outerLiftAccel * topEase);
+      const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(v.x, 3.6));
+      Matter.Body.setVelocity(g.body, { x: nextVx, y: nextVy });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 1150);
+      g.lastGroundAt = -1e9;
     }
-
-    // Only engage the safe outer thermal lift if Gary is airborne above the fissure rim or recently assisted —
-    // an unassisted grounded Gary walking straight into an erupting blowhole continues into the scalding core!
-    const onGround = grounded && g.feetY >= gy - 18;
-    if (onGround && !playerAssisted) return;
-
-    // Safe lifting outer thermal plume: adds sustained height & carries horizontal speed for Tether links!
-    // Soften upward velocity near the top of the plume and grant generous landing grace so safe outer plumes never splat Gary.
-    this.liftingGary = true;
-    const heightFrac = Math.max(0, Math.min(1, (gy - g.y) / Math.max(1, curHeight)));
-    const topEase = heightFrac > 0.72 ? Math.max(0.28, 1 - (heightFrac - 0.72) / 0.28) : 1;
-    const maxVy = BLOWHOLE.outerMaxVy * (0.68 + 0.32 * topEase);
-    const nextVy = Math.max(-maxVy, v.y - BLOWHOLE.outerLiftAccel * topEase);
-    const nextVx = Math.min(GARY.maxGroundSpeed, Math.max(v.x, 3.6));
-    Matter.Body.setVelocity(g.body, { x: nextVx, y: nextVy });
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 1150);
-    g.lastGroundAt = -1e9;
   }
 
   reset(): void {

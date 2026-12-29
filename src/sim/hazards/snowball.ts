@@ -33,6 +33,7 @@ export class GrowingSnowball implements Hazard {
   radius: number;
   /** True while Gary is scooped up inside this rolling snowball (Katamari encase rescue window). */
   capturedGary = false;
+  private capturedTarget: Gary | null = null;
   private capturedAt = 0;
   private capturedWasChasing = false;
   private bodyRadius: number;
@@ -179,9 +180,10 @@ export class GrowingSnowball implements Hazard {
   /** Pop Gary safely out of an encasing snowball (triggered by Boulder/Earth/Nimbus/Gust/Chrono rescue). */
   popGaryFree(now: number, dir?: Pt, keepBall = false): void {
     if (!this.capturedGary) return;
+    const g = this.capturedTarget ?? this.ctx.gary;
     this.capturedGary = false;
+    this.capturedTarget = null;
     this.body.collisionFilter.mask = 0xffffffff;
-    const g = this.ctx.gary;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (g.alive) {
       const popY = this.body.position.y - this.radius - GARY.radius * 0.5;
@@ -227,9 +229,10 @@ export class GrowingSnowball implements Hazard {
       return;
     }
     if (this.capturedGary) {
-      const g = this.ctx.gary;
+      const g = this.capturedTarget ?? this.ctx.gary;
       if (!g.alive || g.trap?.hazardId !== this.id) {
         this.capturedGary = false;
+        this.capturedTarget = null;
         this.body.collisionFilter.mask = 0xffffffff;
       } else {
         Matter.Body.setPosition(g.body, { x: this.body.position.x, y: this.body.position.y });
@@ -240,9 +243,10 @@ export class GrowingSnowball implements Hazard {
         if (g.speech.until < now) g.say(g.line(LINES.snowballTrapped), 850, 'babble');
         if (progress >= 1 || this.body.position.y > this.killY - 40) {
           this.capturedGary = false;
+          this.capturedTarget = null;
           this.body.collisionFilter.mask = 0xffffffff;
           g.clearTrap();
-          this.ctx.killGary(g.line(this.capturedWasChasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed');
+          this.ctx.killGary(g.line(this.capturedWasChasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed', g);
           this.smash();
           return;
         }
@@ -250,10 +254,12 @@ export class GrowingSnowball implements Hazard {
     }
     if (now - this.born > SNOWBALL.lifetimeMs || this.body.position.y > this.killY) {
       if (this.capturedGary) {
+        const g = this.capturedTarget ?? this.ctx.gary;
         this.capturedGary = false;
+        this.capturedTarget = null;
         this.body.collisionFilter.mask = 0xffffffff;
-        this.ctx.gary.clearTrap();
-        this.ctx.killGary(this.ctx.gary.line(CAUSES.snowballed), 'snowballed');
+        g.clearTrap();
+        this.ctx.killGary(g.line(CAUSES.snowballed), 'snowballed', g);
       }
       this.destroy();
       return;
@@ -286,26 +292,29 @@ export class GrowingSnowball implements Hazard {
     else if (this.restingSince === null) this.restingSince = now;
     else if (now - this.restingSince > SNOWBALL.crumbleMs) {
       if (this.capturedGary) {
+        const g = this.capturedTarget ?? this.ctx.gary;
         this.capturedGary = false;
+        this.capturedTarget = null;
         this.body.collisionFilter.mask = 0xffffffff;
-        this.ctx.gary.clearTrap();
-        this.ctx.killGary(this.ctx.gary.line(this.capturedWasChasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed');
+        g.clearTrap();
+        this.ctx.killGary(g.line(this.capturedWasChasing ? CAUSES.snowballCaught : CAUSES.snowballed), 'snowballed', g);
       }
       this.smash();
     }
-    if (this.fascinationSpent && this.threatens(this.ctx.gary)) {
-      this.ctx.gary.warnIncoming(now);
-    }
-    // Upright capsule check catches rolling/airborne snowballs striking Gary's torso or head.
-    const g = this.ctx.gary;
-    if (
-      !this.capturedGary &&
-      g.alive &&
-      !g.inRespawnProtection(now) &&
-      this.speed > SNOWBALL.restSpeed &&
-      g.distToCapsule(this.x, this.body.position.y) <= this.radius + GARY.radius * 0.78
-    ) {
-      this.touchGary(this.body);
+    for (const g of this.ctx.garys) {
+      if (this.fascinationSpent && this.threatens(g)) {
+        g.warnIncoming(now);
+      }
+      // Upright capsule check catches rolling/airborne snowballs striking Gary's torso or head.
+      if (
+        !this.capturedGary &&
+        g.alive &&
+        !g.inRespawnProtection(now) &&
+        this.speed > SNOWBALL.restSpeed &&
+        g.distToCapsule(this.x, this.body.position.y) <= this.radius + GARY.radius * 0.78
+      ) {
+        this.touchGaryFor(this.body, g);
+      }
     }
   }
 
@@ -326,8 +335,11 @@ export class GrowingSnowball implements Hazard {
   }
 
   touchGary(body: Matter.Body) {
+    this.touchGaryFor(body, this.ctx.gary);
+  }
+
+  private touchGaryFor(body: Matter.Body, g: Gary) {
     if (this.ctx.powers.isBodyChronoFrozen(body)) return;
-    const g = this.ctx.gary;
     const now = this.ctx.now;
     if (!g.alive || g.inRespawnProtection(now)) return;
     const v = body.velocity;
@@ -354,6 +366,7 @@ export class GrowingSnowball implements Hazard {
     if (closing > SNOWBALL.lethalSpeed && !this.capturedGary && g.trap === null && g.alive) {
       // Scoop Gary up inside the rolling snowball for a Katamari rescue window!
       this.capturedGary = true;
+      this.capturedTarget = g;
       this.capturedAt = now;
       this.capturedWasChasing = g.target === this;
       this.body.collisionFilter.mask = 0xffffffff & ~CAT.gary;
@@ -450,12 +463,11 @@ export class SnowballZone implements Spawner {
   ) {}
 
   update(now: number) {
-    const g = this.ctx.gary;
     const midX = (this.def.fromX + this.def.toX) * 0.5;
     const spawnOnLeft = this.def.spawn.x < midX;
     const low = spawnOnLeft ? Math.max(this.def.fromX, this.def.spawn.x + SNOWBALL.spawnClearance) : this.def.fromX;
     const top = spawnOnLeft ? this.def.toX : Math.min(this.def.toX, this.def.spawn.x - SNOWBALL.spawnClearance);
-    const inside = g.state !== 'dead' && g.x > low && g.x < top;
+    const inside = this.ctx.garys.some((g) => g.state !== 'dead' && g.x > low && g.x < top);
     const cap = this.def.maxSpawns ?? 5;
     if (inside && !this.wasInside) {
       this.nextAt = now + SNOWBALL.firstDelayMs;

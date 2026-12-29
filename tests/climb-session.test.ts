@@ -32,6 +32,7 @@ function makeHarness(
     rendererSkins: [] as string[],
     hudResets: 0,
     inputResets: 0,
+    coopInputClears: 0,
     requisitionCloses: 0,
     storyCancels: 0,
     ceremonyDestroys: 0,
@@ -158,6 +159,7 @@ function makeHarness(
     getSprintBest: () => null,
     getAllBests: () => ({}),
     getAllSprintBests: () => ({}),
+    clearCoopInput() { calls.coopInputClears++; },
     recordClimb() {},
     setLatestUnlocks() {},
     captureSummaryPhoto() {},
@@ -468,5 +470,186 @@ test('ClimbSession climbSpeed scales Casual ticks but is forced to 1 in Sprint',
     const sprintElapsed = session.sim.now - sprintBefore;
     assert.ok(sprintElapsed >= casualElapsed, `sprint 100% (${sprintElapsed}) should advance at least casual 70% (${casualElapsed})`);
     assert.ok(sprintElapsed > 80 && sprintElapsed <= 100, `sprint should advance ~100ms, got ${sprintElapsed}`);
+  });
+});
+
+test('ClimbSession restarts mid-Round-2 back to Round 1 and clears coopInput on non-title exits', async () => {
+  const { ClimbSession } = await loadClimbSession();
+  await withFakeDom(async (dom) => {
+    const container = dom.document.createElement('div') as unknown as HTMLElement;
+    const { session, calls, editor } = makeHarness(ClimbSession, container);
+
+    // Start Auditor's Shift Round 1 -> finish Round 1 -> advance to Round 2
+    session.onDeploy({}, 'tutorial', 'casual', ['gust', 'earth', 'boulder'], {
+      auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 },
+      input: { mode: 'shared-keyboard' },
+    });
+    assert.equal(session.auditorShift?.round, 1);
+    session.auditorRound1Result = {
+      round: 1,
+      guardianActor: 1,
+      auditorActor: 2,
+      deaths: 2,
+      timeMs: 30000,
+      shrines: 1,
+      progress: 1,
+      reachedGoal: true,
+      mercyEnded: false,
+      earlyCutoff: false,
+      auditorStats: { crosswinds: 1, lures: 1, form27bs: 0, budgetSpent: 40 },
+    };
+    session.startAuditorRound2();
+    assert.equal(session.auditorShift?.round, 2);
+    assert.equal(session.auditorRound2Result, null);
+
+    // Restarting mid-Round-2 (before Round 2 finishes) must reset the whole 2-round match to Round 1
+    session.restart();
+    assert.equal(session.auditorShift?.round, 1);
+    assert.equal(session.auditorRound1Result, null);
+    assert.equal(session.auditorRound2Result, null);
+
+    // Same for triggerRestart during Friend Mode Round 2
+    session.onDeploy({}, 'tutorial', 'casual', ['gust', 'earth', 'boulder'], {
+      friendMode: { guardianActor: 1, garyActor: 2, shiftLength: 'quick', round: 1 },
+      input: { mode: 'shared-keyboard' },
+    });
+    session.friendRound1Result = {
+      round: 1,
+      guardianActor: 1,
+      garyActor: 2,
+      deaths: 1,
+      timeMs: 25000,
+      shrines: 1,
+      progress: 1,
+      reachedGoal: true,
+      mercyEnded: false,
+      earlyCutoff: false,
+      garyStats: { jumps: 2, dives: 1, sunPulls: 0 },
+    };
+    session.startFriendRound2();
+    assert.equal(session.friendMode?.round, 2);
+    session.triggerRestart();
+    assert.equal(session.friendMode?.round, 1);
+    assert.equal(session.friendRound1Result, null);
+    assert.equal(session.friendRound2Result, null);
+
+    // Leaving Local MP via prepareForEditor, startEditorPlaytest, startCommunityClimb, onSwitchOfficial, and setLevel all clear coopInput
+    const clearsBefore = calls.coopInputClears;
+    session.prepareForEditor();
+    assert.equal(calls.coopInputClears, clearsBefore + 1);
+    assert.equal(session.friendMode, undefined);
+
+    const doc = createBlankCustomLevel('Exit Test');
+    const levelDef = compileCustomLevel(doc);
+    session.startEditorPlaytest({ level: levelDef });
+    assert.equal(calls.coopInputClears, clearsBefore + 2);
+
+    editor.activeCustomDoc = doc;
+    editor.customLevelDef = levelDef;
+    session.startCommunityClimb({ doc, levelDef });
+    assert.equal(calls.coopInputClears, clearsBefore + 3);
+
+    session.onSwitchOfficial();
+    assert.equal(calls.coopInputClears, clearsBefore + 4);
+
+    session.setLevel('mt-blunder');
+    assert.equal(calls.coopInputClears, clearsBefore + 5);
+  });
+});
+
+test('Pause blocks restart during Shift Change intermission and renders Local MP metadata', async () => {
+  const { Pause } = await import('../src/ui/pause');
+  const { renderPauseMenu } = await import('../src/ui/pause/pause-dom');
+  const { SettingsStore } = await import('../src/ui/settings');
+  const { Sim } = await import('../src/sim/sim');
+  const { makeTestLevel } = await import('./helpers');
+
+  withFakeDom((dom) => {
+    const level = makeTestLevel({
+      summitX: 2800,
+      checkpoints: [{ x: 400 }, { x: 800 }, { x: 1600 }],
+    });
+    const sim = new Sim({
+      level,
+      auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'quick', round: 1 },
+    });
+    const container = dom.document.createElement('div') as unknown as HTMLElement;
+    const settings = new SettingsStore();
+    const pause = new Pause(container, () => sim, settings, {
+      onCue() {},
+      onChange() {},
+      tuning: false,
+      onRestart() {},
+      onNextLevel() {},
+      onTitle() {},
+    }, false);
+
+    // Intermission blocks canRestart so pressing R can't wipe Round 1
+    pause.showAuditorIntermission(sim, {
+      round: 1,
+      guardianActor: 1,
+      auditorActor: 2,
+      deaths: 2,
+      timeMs: 30000,
+      shrines: 1,
+      progress: 1,
+      reachedGoal: true,
+      mercyEnded: false,
+      earlyCutoff: false,
+      auditorStats: { crosswinds: 1, lures: 1, form27bs: 0, budgetSpent: 40 },
+    });
+    pause.openSummary();
+    assert.equal(pause.canRestart, false, 'Shift Change intermission must block restart');
+
+    // Final verdict re-enables canRestart for Rematch
+    pause.showAuditorVerdict(sim, {
+      round: 1,
+      guardianActor: 1,
+      auditorActor: 2,
+      deaths: 2,
+      timeMs: 30000,
+      shrines: 1,
+      progress: 1,
+      reachedGoal: true,
+      mercyEnded: false,
+      earlyCutoff: false,
+      auditorStats: { crosswinds: 1, lures: 1, form27bs: 0, budgetSpent: 40 },
+    }, {
+      round: 2,
+      guardianActor: 2,
+      auditorActor: 1,
+      deaths: 3,
+      timeMs: 32000,
+      shrines: 0,
+      progress: 1,
+      reachedGoal: true,
+      mercyEnded: false,
+      earlyCutoff: false,
+      auditorStats: { crosswinds: 2, lures: 0, form27bs: 1, budgetSpent: 50 },
+    });
+    assert.equal(pause.canRestart, true, 'Final verdict must allow Rematch restart');
+
+    // renderPauseMenu displays Local MP mode badge, Restart match label, and Quick Shift goal progress
+    const halfway = (level.start.x + sim.auditor!.goalX) / 2;
+    sim.teleportGary(halfway);
+    const menu = dom.document.createElement('div') as unknown as HTMLElement;
+    const pauseMeta = dom.document.createElement('div') as unknown as HTMLElement;
+    const trailReadout = dom.document.createElement('span') as unknown as HTMLElement;
+    const trailTrack = dom.document.createElement('div') as unknown as HTMLElement;
+    const stats = dom.document.createElement('div') as unknown as HTMLElement;
+    const restartBtn = dom.document.createElement('button') as unknown as HTMLButtonElement;
+    const switchOfficialBtn = dom.document.createElement('button') as unknown as HTMLButtonElement;
+    const pauseHelp = dom.document.createElement('div') as unknown as HTMLElement;
+    renderPauseMenu({
+      sim,
+      settings: settings.value,
+      career: new CareerStore(),
+      hooks: { onCue() {}, onChange() {}, tuning: false, onRestart() {}, onNextLevel() {}, onTitle() {} },
+      isTouch: false,
+      ui: { menu, pauseMeta, trailReadout, trailTrack, stats, restartBtn, switchOfficialBtn, pauseHelp },
+    });
+    assert.match(pauseMeta.innerHTML, /Auditor's Shift · Rd 1\/2/);
+    assert.equal(restartBtn.textContent, 'Restart match');
+    assert.equal(trailReadout.textContent, '50%');
   });
 });

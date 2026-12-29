@@ -271,7 +271,7 @@ export class ChronoView {
     }
   }
 
-  update(chronos: readonly ChronoBubble[], sim: Pick<Sim, 'now'> & { coop?: unknown }, t: number) {
+  update(chronos: readonly ChronoBubble[], sim: Pick<Sim, 'now'> & { coop?: unknown; doubleBooking?: unknown }, t: number) {
     const cfg = POWERS.chrono;
     const now = sim.now;
     this.live.clear();
@@ -315,7 +315,7 @@ export class ChronoView {
 
       v.root.position.set(toX(b.x), toY(b.y), 0.15);
       v.root.scale.setScalar(scale);
-      v.coopRing.visible = Boolean(sim.coop) && b.actor !== undefined;
+      v.coopRing.visible = Boolean(sim.coop || sim.doubleBooking) && b.actor !== undefined;
       if (v.coopRing.visible) {
         v.coopRingMat.color.setHex(coopAccentHex(b.actor));
         v.coopRingMat.opacity = 0.7 * alpha;

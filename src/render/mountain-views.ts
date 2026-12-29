@@ -11,6 +11,7 @@ export type MountainViewKey = MountainDirectorKey;
 /** Per-frame state shared by the active mountain's set-piece view. */
 export interface MountainViewContext {
   readonly rig: GaryRig;
+  readonly rig2?: GaryRig;
   readonly title: boolean;
   readonly alpha: number;
   readonly reducedMotion: boolean;
@@ -63,7 +64,7 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
       const view = new BlunderView(scene);
       return {
         update(sim, ctx) {
-          view.update(sim, ctx.rig, ctx.title, ctx.title ? 1 : ctx.alpha, ctx.reducedMotion);
+          view.update(sim, ctx.rig, ctx.title, ctx.title ? 1 : ctx.alpha, ctx.reducedMotion, ctx.rig2);
         },
         dispose: () => view.dispose(),
       };
@@ -76,7 +77,7 @@ export const MOUNTAIN_VIEW_SPECS: Readonly<Record<MountainViewKey, MountainViewS
       const view = new WinterView(scene);
       return {
         update(sim, ctx) {
-          view.update(sim, ctx.rig, ctx.title, ctx.title ? 1 : ctx.alpha);
+          view.update(sim, ctx.rig, ctx.title, ctx.title ? 1 : ctx.alpha, ctx.rig2);
         },
         dispose: () => view.dispose(),
       };

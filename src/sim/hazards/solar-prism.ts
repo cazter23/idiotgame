@@ -352,50 +352,51 @@ export class SolarPrism implements Hazard {
 
     this.computeBeam();
 
-    const g = this.ctx.gary;
-    if (!g.alive || g.inRespawnProtection(now)) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive || g.inRespawnProtection(now)) continue;
 
-    const hitDist = this.distToGary(g);
-    const beamHitRadius = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.9;
-    if (hitDist <= beamHitRadius) {
-      g.inSolarBeam = true;
-      // If Gary was walking into the spotlight to tan, snap cleanly into his sunbathe pose on beam contact.
-      if (g.target === this && g.state === 'notice') {
-        g.setState('obsess', now);
-        this.sunbathingGary = true;
-        g.act = 'sunbathe';
-      }
-      const scorchWindow = g.act === 'sunbathe' ? SOLAR_PRISM.sunbatheScorchMs : SOLAR_PRISM.scorchMs;
-      g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / Math.max(120, scorchWindow));
-      if (g.solarHeat >= 1) {
-        this.sunbathingGary = false;
-        this.ctx.emit({ type: 'solarScorch', x: g.x, y: g.y });
-        this.ctx.killGary(g.line(CAUSES.solarPrism), 'scorched');
-      }
-      return;
-    }
-
-    // ECLIPSE! synergy: Gary stands safely inside the real shadow pocket behind a power-cast occluder.
-    if (this.occludedByPower && now - this.lastEclipseAt >= SOLAR_PRISM.eclipseCooldownMs) {
-      const dx = Math.cos(this.angle);
-      const dy = Math.sin(this.angle);
-      const proj = (g.x - this.def.x) * dx + (g.y - this.def.y) * dy;
-      const perp = Math.abs((g.x - this.def.x) * -dy + (g.y - this.def.y) * dx);
-      if (proj > this.beamLength + 4 && proj <= this.range && perp <= SOLAR_PRISM.beamHalfWidth + GARY.radius + 22) {
-        this.lastEclipseAt = now;
-        if (this.sunbathingGary) {
-          this.sunbathingGary = false;
-          if (g.target === this) g.loseInterest(now, g.line(LINES.solarShade), 2400, 'aww');
+      const hitDist = this.distToGary(g);
+      const beamHitRadius = SOLAR_PRISM.beamHalfWidth + GARY.radius * 0.9;
+      if (hitDist <= beamHitRadius) {
+        g.inSolarBeam = true;
+        // If Gary was walking into the spotlight to tan, snap cleanly into his sunbathe pose on beam contact.
+        if (g.target === this && g.state === 'notice') {
+          g.setState('obsess', now);
+          this.sunbathingGary = true;
+          g.act = 'sunbathe';
         }
-        awardSynergy(
-          this.ctx,
-          'eclipse',
-          g.x,
-          g.y,
-          SYNERGY.eclipseRefund,
-          'Eclipse',
-          SYNERGY.eclipseZeal,
-        );
+        const scorchWindow = g.act === 'sunbathe' ? SOLAR_PRISM.sunbatheScorchMs : SOLAR_PRISM.scorchMs;
+        g.solarHeat = Math.min(1, g.solarHeat + TICK_MS / Math.max(120, scorchWindow));
+        if (g.solarHeat >= 1) {
+          this.sunbathingGary = false;
+          this.ctx.emit({ type: 'solarScorch', x: g.x, y: g.y });
+          this.ctx.killGary(g.line(CAUSES.solarPrism), 'scorched', g);
+        }
+        continue;
+      }
+
+      // ECLIPSE! synergy: Gary stands safely inside the real shadow pocket behind a power-cast occluder.
+      if (this.occludedByPower && now - this.lastEclipseAt >= SOLAR_PRISM.eclipseCooldownMs) {
+        const dx = Math.cos(this.angle);
+        const dy = Math.sin(this.angle);
+        const proj = (g.x - this.def.x) * dx + (g.y - this.def.y) * dy;
+        const perp = Math.abs((g.x - this.def.x) * -dy + (g.y - this.def.y) * dx);
+        if (proj > this.beamLength + 4 && proj <= this.range && perp <= SOLAR_PRISM.beamHalfWidth + GARY.radius + 22) {
+          this.lastEclipseAt = now;
+          if (this.sunbathingGary) {
+            this.sunbathingGary = false;
+            if (g.target === this) g.loseInterest(now, g.line(LINES.solarShade), 2400, 'aww');
+          }
+          awardSynergy(
+            this.ctx,
+            'eclipse',
+            g.x,
+            g.y,
+            SYNERGY.eclipseRefund,
+            'Eclipse',
+            SYNERGY.eclipseZeal,
+          );
+        }
       }
     }
   }

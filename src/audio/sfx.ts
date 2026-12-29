@@ -364,6 +364,9 @@ export class SfxController {
         } else if (event.kind === 'smash') {
           this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 0.8, { rate: 1.18, jitter: 0.06, pan, critical: true });
           this.cue('debrisBurst', EFFECTS.burstGain[1] * 0.85, { rate: 1.15, delay: 0.02, pan });
+        } else if (event.kind === 'gust') {
+          this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 1.1, { rate: 1.25, jitter: 0.06, pan });
+          this.cue('swishMed', EFFECTS.summonGain * 0.72, { rate: 1.22, pan });
         } else {
           this.cue('poof', EFFECTS.poofGain * 0.7, { rate: 1.05, pan });
         }
@@ -376,14 +379,55 @@ export class SfxController {
         this.cue('menuPaperTouch', EFFECTS.birdFlutterGain * 1.05, { rate: 1.12, delay: 0.05, pan });
         break;
       }
-      case 'auditorRoundEnd': {
+      case 'auditorRoundEnd':
+      case 'friendRoundEnd': {
         if (event.reason !== 'goal') {
           this.cue('woodHeavy', EFFECTS.impactRockGain * 0.9, { rate: 0.82, critical: true });
           this.cue('obsessAlert', EFFECTS.obsessGain * 0.9, { rate: 0.78, delay: 0.04, critical: true });
         }
         break;
       }
+      case 'garyDive': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('hopPlup', EFFECTS.hopGain * 1.15, { rate: 1.18, jitter: 0.06, pan, critical: true });
+        this.cue('swishMed', EFFECTS.summonGain * 0.95, { rate: 1.12, jitter: 0.06, delay: 0.02, pan });
+        voice.speak(sim, this.picker.pick('gary-whoa', GARY_WHOA), GARY_VOICE.lineGain * 0.9, PRI_LINE, { pan });
+        break;
+      }
+      case 'sunPull': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineShimmer', EFFECTS.shrineShimmerGain * 1.05, { rate: 1.32, jitter: 0.03, pan, critical: true });
+        this.cue('shrineChime', EFFECTS.shrineGain * 0.7, { rate: 1.28, delay: 0.04, pan });
+        voice.speak(sim, this.picker.pick('gary-ooh', GARY_OOH), GARY_VOICE.lineGain * 0.85, PRI_LINE, { delay: 0.04, pan });
+        break;
+      }
+      case 'friendIntercept': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('shrineChime', EFFECTS.shrineGain * 0.78, { rate: 1.26, jitter: 0.03, pan, critical: true });
+        this.cue('noticePop', EFFECTS.noticeGain * 0.9, { rate: 1.34, delay: 0.025, pan });
+        break;
+      }
+      case 'doubleBookingWarp': {
+        const pan = stereoPan(sim, event.toX);
+        this.cue('swishHard', EFFECTS.gustGain[1] * 0.88, { rate: 1.35, jitter: 0.04, pan, critical: true });
+        this.cue('respawnPop', EFFECTS.respawnGain * 0.95, { rate: 1.16, delay: 0.04, pan, critical: true });
+        break;
+      }
+      case 'doubleBookingSabotage': {
+        const pan = stereoPan(sim, event.x);
+        this.cue('obsessAlert', EFFECTS.obsessGain * 0.96, { rate: 1.18, jitter: 0.03, pan, critical: true });
+        this.cue('noticePop', EFFECTS.noticeGain * 1.05, { rate: 1.36, delay: 0.035, pan, critical: true });
+        break;
+      }
+      case 'doubleBookingWin': {
+        this.cue('winFanfare', EFFECTS.winFanfareGain, { critical: true });
+        this.cue('winPopper', EFFECTS.winPopperGain, { delay: 0.14 });
+        this.cue('winApplause', EFFECTS.winApplauseGain, { delay: 0.35 });
+        voice.speak(sim, this.picker.pick('gary-win', GARY_WIN), GARY_VOICE.deathGain, PRI_MAJOR, { delay: 0.08 });
+        break;
+      }
       case 'win':
+        if (sim.doubleBooking) break;
         this.cue('winFanfare', EFFECTS.winFanfareGain, { critical: true });
         this.cue('obsessCoin', 0.24, { rate: 1.05, delay: 0.04 });
         this.cue('winPopper', EFFECTS.winPopperGain, { delay: 0.14 });

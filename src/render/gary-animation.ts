@@ -1080,8 +1080,8 @@ export class GaryAnimation {
     this.reducedMotion = reducedMotion;
   }
 
-  onEvents(events: SimEvent[], sim: Sim) {
-    const g = sim.gary;
+  onEvents(events: SimEvent[], sim: Sim, garyOverride?: Gary) {
+    const g = garyOverride ?? sim.gary;
     for (const e of events) {
       if (e.type === 'boulderLanded' && e.god && Math.hypot(g.x - e.x, g.y - e.y) < 145) {
         this.duckAt = sim.now;
@@ -1091,9 +1091,12 @@ export class GaryAnimation {
     }
   }
 
-  sample(sim: Sim, titleTime?: number, x = sim.gary.x, y = sim.gary.y, alpha = 1): Pose {
-    const { gary: g, now } = sim;
-    if (titleTime === undefined && g.state === 'won') {
+  sample(sim: Sim, titleTime?: number, x?: number, y?: number, alpha = 1, garyOverride?: Gary): Pose {
+    const g = garyOverride ?? sim.gary;
+    const now = sim.now;
+    const sx = x ?? g.x;
+    const sy = y ?? g.y;
+    if (titleTime === undefined && g.state === 'won' && !sim.doubleBooking) {
       this.locomotion.reset();
       const p = Object.assign(this.summitSample, this.summitNeutral);
       summitPose(p, sim, this.reducedMotion);
@@ -1123,7 +1126,7 @@ export class GaryAnimation {
     const skiing = g.tucking && g.state === 'wander';
     if (ground && !g.trap && !g.isSurfing(now) && !skiing && !g.inQuicksand &&
         (g.state === 'wander' || g.state === 'notice' || g.state === 'obsess')) {
-      walk(p, this.locomotion.sample(sim, x, y, alpha, this.reducedMotion), sim.mode === 'sprint' ? g.zeal : 0);
+      walk(p, this.locomotion.sample(sim, sx, sy, alpha, this.reducedMotion, g), sim.mode === 'sprint' ? g.zeal : 0);
     } else {
       this.locomotion.reset();
       if (!ground && !g.inWater) airborne(p, g, t, now);
@@ -1190,6 +1193,39 @@ export class GaryAnimation {
     if (g.trap !== null) {
       trapPose(p, g, t);
       return p;
+    }
+    if (now < g.diveUntil) {
+      // Slapstick Superman belly-flop / outstretched-arms Ragdoll Dive!
+      const kick = Math.sin(t * 26);
+      p.bodyRotZ = -g.diveDir * 1.32;
+      p.lean = 0.55;
+      p.headTilt = -0.5;
+      p.shL = p.shR = -2.45;
+      p.shLz = 1.05;
+      p.shRz = -1.05;
+      p.elL = p.elR = -0.1;
+      p.hipL = -0.4 + 0.45 * kick;
+      p.hipR = -0.4 - 0.45 * kick;
+      p.knL = 0.45 + 0.35 * kick;
+      p.knR = 0.45 - 0.35 * kick;
+      p.mouthOpen = 1;
+      p.mouthWidth = 1.48;
+      p.pupil = 1.35;
+      return p;
+    }
+    if (now < g.sunPullUntil) {
+      // Joyful anti-stall Sun Pull urge: head tilted skyward with arms raised!
+      const wave = Math.sin(t * 16);
+      p.headTilt = -0.62;
+      p.gazeY = 1;
+      p.shL = -2.55 + 0.2 * wave;
+      p.shR = -2.55 - 0.2 * wave;
+      p.shLz = 0.72;
+      p.shRz = -0.72;
+      p.elL = p.elR = -0.2;
+      p.mouthOpen = 0.88;
+      p.mouthWidth = 1.38;
+      p.pupil = 1.25;
     }
     if (g.inWater && !g.diving) {
       p.shL = -1.6 + Math.sin(t * 10) * 0.7;

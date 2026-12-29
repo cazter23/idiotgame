@@ -44,6 +44,7 @@ export class SnowballPatch implements Hazard {
   wobbleProgress = 0;
   private wobbleAt = -1;
   private rideStartedAt = 0;
+  private ridingTarget: Gary | null = null;
   private lastX: number;
 
   constructor(
@@ -117,10 +118,11 @@ export class SnowballPatch implements Hazard {
   /** Eject Gary tangentially off the rolling snowball with his accumulated forward momentum! */
   bailOut(now: number, boostVx = 0, launchVy = -6.8, touchKind: PowerKind | null = 'gust'): void {
     if (this.state !== 'riding') return;
-    const timed = this.ctx.gary.trialPhysics && touchKind !== null && this.wobbling;
+    const g = this.ridingTarget ?? this.ctx.gary;
+    const timed = g.trialPhysics && touchKind !== null && this.wobbling;
     this.state = 'resolved';
     this.passed = true;
-    const g = this.ctx.gary;
+    this.ridingTarget = null;
     if (g.trap?.hazardId === this.id) g.clearTrap();
     if (g.alive) {
       const exitX = this.ballX + 8;
@@ -186,30 +188,36 @@ export class SnowballPatch implements Hazard {
 
   update(now: number): void {
     if (this.removed || this.state === 'resolved') return;
-    const g = this.ctx.gary;
-    if (!g.alive) return;
 
     if (this.state === 'ready') {
-      // Mount once Gary touches down on the marked loose-snow patch (airborne passes clear it cleanly!).
-      const nearPatchX = Math.abs(g.x - this.def.x) <= 34;
-      const onSnow = g.grounded(now) || g.y + GARY.radius >= this.groundY - 14;
-      if (nearPatchX && onSnow && g.trap === null && !g.inRespawnProtection(now)) {
-        this.state = 'riding';
-        this.rideStartedAt = now;
-        this.radius = SNOWBALL.minRadius;
-        this.ballX = g.x;
-        this.ballY = this.ctx.terrain.heightAt(this.ballX) - this.radius;
-        this.lastX = this.ballX;
-        this.vx = Math.max(SNOWBALL.patchMinSpeed, Math.min(SNOWBALL.patchMaxSpeed, g.body.velocity.x * 1.05));
-        this.wobbleAt = -1;
-        this.wobbleProgress = 0;
-        g.setTrap({ kind: 'snowballRide', hazardId: this.id, startedAt: now, progress: 0 });
-        g.act = 'snowballBalance';
-        g.say(g.line(LINES.lure.snowballPatch!), 1100, 'lure');
-        this.ctx.emit({ type: 'snowballMount', x: this.ballX, y: this.ballY });
+      // Mount once any Gary touches down on the marked loose-snow patch (airborne passes clear it cleanly!).
+      for (const g of this.ctx.garys) {
+        if (!g.alive) continue;
+        const nearPatchX = Math.abs(g.x - this.def.x) <= 34;
+        const onSnow = g.grounded(now) || g.y + GARY.radius >= this.groundY - 14;
+        if (nearPatchX && onSnow && g.trap === null && !g.inRespawnProtection(now)) {
+          this.state = 'riding';
+          this.ridingTarget = g;
+          this.rideStartedAt = now;
+          this.radius = SNOWBALL.minRadius;
+          this.ballX = g.x;
+          this.ballY = this.ctx.terrain.heightAt(this.ballX) - this.radius;
+          this.lastX = this.ballX;
+          this.vx = Math.max(SNOWBALL.patchMinSpeed, Math.min(SNOWBALL.patchMaxSpeed, g.body.velocity.x * 1.05));
+          this.wobbleAt = -1;
+          this.wobbleProgress = 0;
+          g.setTrap({ kind: 'snowballRide', hazardId: this.id, startedAt: now, progress: 0 });
+          g.act = 'snowballBalance';
+          g.say(g.line(LINES.lure.snowballPatch!), 1100, 'lure');
+          this.ctx.emit({ type: 'snowballMount', x: this.ballX, y: this.ballY });
+          break;
+        }
       }
       return;
     }
+
+    const g = this.ridingTarget ?? this.ctx.gary;
+    if (!g.alive) return;
 
     // Active ride: paused smoothly if covered by a Chrono Bubble (keep Gary pinned atop the frozen ball).
     if (this.ctx.powers.isPointInChrono(this.ballX, this.ballY)) {
@@ -286,8 +294,9 @@ export class SnowballPatch implements Hazard {
       if (g.trap?.hazardId === this.id) g.trap.progress = 0.45 + this.wobbleProgress * 0.55;
       if (this.wobbleProgress >= 1) {
         this.state = 'resolved';
+        this.ridingTarget = null;
         g.clearTrap();
-        this.ctx.killGary(g.line(CAUSES.snowballPatch), 'snowballed');
+        this.ctx.killGary(g.line(CAUSES.snowballPatch), 'snowballed', g);
         this.ctx.emit({ type: 'snowballSmash', x: this.ballX, y: this.ballY, r: this.radius });
       }
     } else if (g.trap?.hazardId === this.id) {
@@ -308,6 +317,7 @@ export class SnowballPatch implements Hazard {
     this.wobbleAt = -1;
     this.wobbleProgress = 0;
     this.rideStartedAt = 0;
+    this.ridingTarget = null;
   }
 }
 

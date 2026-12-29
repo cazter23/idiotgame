@@ -33,6 +33,7 @@ const hooks = registerHooks({
     if (specifier === './art') {
       const stub = 'export const art="";' +
         'export const icon=(p)=>`<svg data-power="${p}"></svg>`;' +
+        'export const auditorIcon=(a)=>`<svg data-auditor-icon="${a}"></svg>`;' +
         'export const mountainPoster=()=>"";' +
         'export const titleLogo=()=>"";';
       return { url: `data:text/javascript,${encodeURIComponent(stub)}`, shortCircuit: true };

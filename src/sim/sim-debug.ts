@@ -9,7 +9,7 @@ import type { Ragdoll } from './ragdoll';
 import type { SimDebugFlags } from './sim-events';
 import type { PerilState } from './synergies';
 import type { PlayerSlot } from './coop';
-import type { DeathKind } from './gary';
+import type { DeathKind, Gary } from './gary';
 
 /** Private Sim state mutated by debug helpers, exposed through a narrow adapter. */
 export interface DebugState {
@@ -28,7 +28,7 @@ export interface DebugState {
 /** Public Sim surface required by debug helper functions. */
 export interface DebugHost extends Omit<Ctx, 'now' | 'killGary'> {
   now: number;
-  killGary(cause: string, kind: DeathKind, force?: boolean): void;
+  killGary(cause: string, kind: DeathKind, targetOrForce?: Gary | boolean, forceArg?: boolean): void;
   tainted: boolean;
   ragdoll: Ragdoll | null;
   readonly directors: readonly MountainDirector[];

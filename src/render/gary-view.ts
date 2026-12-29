@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import type { GarySkinId } from '../sim/citations';
 import { GaryAnimation, SIDE_YAW } from './gary-animation';
 import type { Sim, SimEvent } from '../sim/sim';
+import type { Gary } from '../sim/gary';
 import { GARY, RAGDOLL } from '../sim/config';
 import { wrap, type Ragdoll } from '../sim/ragdoll';
 import { makeGary, makeStar, type GaryRig } from './gary-model';
@@ -77,14 +78,15 @@ export class GaryView {
   }
 
   private pennant?: number;
+  private teamTint: number | null = null;
 
-  setSkin(skinId: GarySkinId, pennant?: number) {
-    if (skinId === this.skinId && pennant === this.pennant) return;
-    this.pennant = pennant;
+  private rebuildRig(skinId: GarySkinId, pennant: number | undefined, teamTint: number | null) {
     const facing = this.yaw < 0 ? -1 : 1;
     this.unsquash.remove(this.rig.root);
-    this.rig = makeGary(skinId, pennant);
+    this.rig = makeGary(skinId, pennant, teamTint);
     this.skinId = skinId;
+    this.pennant = pennant;
+    this.teamTint = teamTint;
     this.unsquash.add(this.rig.root);
     this.rig.root.add(this.stars);
     this.stars.visible = false;
@@ -95,6 +97,17 @@ export class GaryView {
     this.rig.root.updateMatrixWorld(true);
     this.pelvisUp = this.rig.hips.getWorldPosition(this.starsHead).y;
     this.reset(facing);
+  }
+
+  setSkin(skinId: GarySkinId, pennant?: number) {
+    if (skinId === this.skinId && pennant === this.pennant) return;
+    this.rebuildRig(skinId, pennant, this.teamTint);
+  }
+
+  /** Set or clear Double Booking team beanie tint (null restores the player's equipped skin hat). */
+  setTeamTint(colorHex: number | null) {
+    if (colorHex === this.teamTint) return;
+    this.rebuildRig(this.skinId, this.pennant, colorHex);
   }
 
   setReducedMotion(reducedMotion: boolean) {
@@ -109,8 +122,8 @@ export class GaryView {
     return out;
   }
 
-  onEvents(events: SimEvent[], sim: Sim) {
-    this.animation.onEvents(events, sim);
+  onEvents(events: SimEvent[], sim: Sim, garyOverride?: Gary) {
+    this.animation.onEvents(events, sim, garyOverride);
   }
 
   reset(facing: number) {
@@ -140,20 +153,21 @@ export class GaryView {
     return this.ragdolling ? undefined : this.animation.locomotion.contact;
   }
 
-  update(sim: Sim, dt: number, title = false, alpha = 1) {
+  update(sim: Sim, dt: number, title = false, alpha = 1, garyOverride?: Gary, ragdollOverride?: Ragdoll | null) {
     const t = sim.now / 1000;
-    const g = sim.gary;
+    const g = garyOverride ?? sim.gary;
+    const rd = ragdollOverride !== undefined ? ragdollOverride : sim.ragdoll;
     const r = this.rig;
     const speed = Math.hypot(g.body.velocity.x, g.body.velocity.y);
     r.hat.rotation.z = 0;
     r.skinExtras?.update(t, speed, this.reducedMotion);
 
-    if (sim.ragdoll) {
+    if (rd) {
       r.root.visible = true;
       this.shadow.visible = false;
       this.victoryHalo.visible = false;
-      this.updateRagdoll(sim, sim.ragdoll);
-      this.updateStars(sim.ragdoll.kind !== 'drowned', t);
+      this.updateRagdoll(sim, rd);
+      this.updateStars(rd.kind !== 'drowned', t);
       return;
     }
     if (this.ragdolling) this.reset(g.facing);
@@ -192,7 +206,7 @@ export class GaryView {
     }
 
     this.titleTime = title ? this.titleTime + Math.max(0, dt) : 0;
-    const pose = this.animation.sample(sim, title ? this.titleTime : undefined, x, y, blend);
+    const pose = this.animation.sample(sim, title ? this.titleTime : undefined, x, y, blend, g);
     r.pack.position.y = 0.2 + pose.packBob + (pose.stretch - 1) * 0.25;
     r.pack.rotation.x = pose.packTilt;
     r.mug.rotation.z = pose.packTilt * 2.2;
@@ -270,7 +284,10 @@ export class GaryView {
       if (head.min.y < floor) r.root.position.y += floor - head.min.y;
     }
 
-    const showHalo = !title && sim.won && sim.summitHaloEarned;
+    const dbWinner = sim.doubleBooking
+      ? sim.doubleBooking.raceEnded && (sim.doubleBooking.tied || sim.doubleBooking.winner === sim.slotForGary(g))
+      : false;
+    const showHalo = !title && sim.won && (sim.doubleBooking ? dbWinner : sim.summitHaloEarned);
     this.victoryHalo.visible = showHalo;
     if (showHalo) {
       const hover = this.reducedMotion ? 0 : Math.sin(t * 5.2) * 0.04;

@@ -4,6 +4,7 @@
 
 import { AudacityRun } from './audacity';
 import { BlunderRun } from './blunder';
+import type { Gary } from './gary';
 import type { LevelDef } from './level';
 import { MirageRun } from './mirage';
 import { SizzleRun } from './sizzle';
@@ -21,7 +22,7 @@ export interface MountainDirector {
   onEvent?(event: SimEvent): void;
   unsafeCheckpoint?(x: number): boolean;
   readonly ride?: unknown;
-  wreck?(): boolean;
+  wreck?(g?: Gary): boolean;
 }
 
 /** One mountain director kind: whether a level enables it, and how to construct it for a Sim. */

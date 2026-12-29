@@ -427,6 +427,50 @@
   white-space: nowrap;
 }
 .kbd-sep { font-weight: 700; color: #a08870; }
+.pause-mp-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  text-align: left;
+}
+.pause-mp-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 8px;
+  padding: 4px 6px;
+  border-radius: 8px;
+  background: rgba(255, 246, 223, 0.72);
+  border: 1.5px solid rgba(21, 25, 48, 0.14);
+}
+.pause-mp-badge {
+  flex: none;
+  padding: 1px 7px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  font: 900 10.5px/1.2 var(--body);
+  letter-spacing: .03em;
+  white-space: nowrap;
+}
+.pause-mp-badge.is-p1 { background: #ffd447; color: #3b2400; }
+.pause-mp-badge.is-p2 { background: #5cc8ff; color: #0a2d44; }
+.pause-mp-badge.is-auditor { background: #ff4d4d; color: #fffaf5; }
+.pause-mp-badge.is-gary { background: #39d98a; color: #092c1c; }
+.pause-mp-keys {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 3px 9px;
+  min-width: 0;
+}
+.pause-mp-item {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+  white-space: nowrap;
+}
+.pause-mp-item b { font: 800 11.5px/1.15 var(--body); color: #54463d; }
+.pause-mp-item .kbd-cap { color: var(--ink); font-size: 11.5px; }
 .pause-util-row {
   display: flex;
   flex-wrap: wrap;

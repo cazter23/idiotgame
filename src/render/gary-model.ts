@@ -11,6 +11,7 @@ import {
   makePackRoll,
   makeSkinBoot,
   makeSkinHat,
+  makeTeamBeanie,
   type GaryPalette,
   type GarySkinExtras,
 } from './gary-skins';
@@ -276,14 +277,14 @@ function buildTorso(hips: THREE.Group, palette: GaryPalette, skinId: GarySkinId)
 }
 
 /** Head, removable hat, face, hair and dead-face overlay. */
-function buildHead(torso: THREE.Group, skinId: GarySkinId): HeadRig {
+function buildHead(torso: THREE.Group, skinId: GarySkinId, teamTint?: number | null): HeadRig {
   const head = new THREE.Group();
   head.position.set(0, 0.5, 0);
   torso.add(head);
   const skull = part(baseGeo('skull', () => new THREE.SphereGeometry(0.25, 20, 16)), COLORS.skin);
   skull.position.y = 0.2;
   head.add(skull);
-  const hat = makeHat(skinId);
+  const hat = teamTint != null ? makeTeamBeanie(teamTint) : makeHat(skinId);
   hat.position.y = 0.23;
   head.add(hat);
   // Subtle un-outlined button nose for a cozy 3/4 profile without clownish bulk.
@@ -511,12 +512,12 @@ function buildInjuries(head: THREE.Group, armL: ArmRig, armR: ArmRig, legL: LegR
  * Gary: a cheerful hiker in a beanie, sized so his boots touch the bottom of the
  * 16 px physics circle. Faces +z (toward the camera) in his local frame.
  */
-export function makeGary(skinId: GarySkinId = 'classic', pennant?: number): GaryRig {
+export function makeGary(skinId: GarySkinId = 'classic', pennant?: number, teamTint?: number | null): GaryRig {
   const palette = GARY_PALETTES[skinId];
   const root = new THREE.Group();
   const { body, hips } = buildLowerBody(root, palette);
   const { torso, pack, mug } = buildTorso(hips, palette, skinId);
-  const { head, hat, eyeL, eyeR, pupilL, pupilR, browL, browR, mouth, teeth, deadFace } = buildHead(torso, skinId);
+  const { head, hat, eyeL, eyeR, pupilL, pupilR, browL, browR, mouth, teeth, deadFace } = buildHead(torso, skinId, teamTint);
   const armL = buildArm(torso, -1, palette);
   const armR = buildArm(torso, 1, palette);
   const legL = buildLeg(hips, -1, palette, skinId);

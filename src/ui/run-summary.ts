@@ -1,4 +1,5 @@
 import { saveSummitPhoto } from './summit-photos';
+import type { CoopInputConfig } from './coop-input';
 import { getLevel } from '../sim/level';
 import {
   CITATIONS,
@@ -14,6 +15,7 @@ import type { AffordableItemSummary, LockerFocusTarget } from './campaign-cta';
 import { rankBadge, rankMeter } from './title-art';
 import { type HrRankDef, type NextRankProgress, caseNumberForLevel } from '../sim/progression';
 import type { AuditorRoundResult } from '../sim/auditor-shift';
+import type { FriendRoundResult } from '../sim/friend-mode';
 import type { Sim } from '../sim/sim';
 import { activeChallenges } from './challenges';
 import { clearSprintGhosts } from './sprint-ghost';
@@ -42,7 +44,14 @@ import {
   value,
 } from './run-summary/helpers';
 import { renderRewardsSummary } from './run-summary/rewards-summary';
-import { auditorShiftChangeHtml, auditorVerdictHtml, coopBlameReportHtml } from './run-summary/coop-report';
+import {
+  auditorShiftChangeHtml,
+  auditorVerdictHtml,
+  coopBlameReportHtml,
+  doubleBookingReportHtml,
+  friendShiftChangeHtml,
+  friendVerdictHtml,
+} from './run-summary/coop-report';
 import {
   renderSprintLeaderboardBar,
   showSprint as renderSprintView,
@@ -294,14 +303,14 @@ export class RunSummary {
   }
 
   /** Render the Round 1 -> Round 2 "SHIFT CHANGE" handoff without touching solo records. */
-  showAuditorIntermission(sim: Sim, round1: AuditorRoundResult) {
+  showAuditorIntermission(sim: Sim, round1: AuditorRoundResult, coopInput?: CoopInputConfig | null) {
     this.currentCoop = true;
     this.currentSummaryLevelId = sim.level.id;
     this.currentSprintOfficial = false;
     this.clearSprintLeaderboardBar();
     this.sprintLeaderboardState = null;
     this.pages?.replaceChildren();
-    this.root.innerHTML = auditorShiftChangeHtml(sim, round1);
+    this.root.innerHTML = auditorShiftChangeHtml(sim, round1, coopInput);
     this.root.dataset.page = 'summit';
   }
 
@@ -317,15 +326,39 @@ export class RunSummary {
     this.root.dataset.page = 'summit';
   }
 
+  /** Render the Round 1 -> Round 2 "SHIFT CHANGE" handoff for Keep Your Friend Alive. */
+  showFriendIntermission(sim: Sim, round1: FriendRoundResult, coopInput?: CoopInputConfig | null) {
+    this.currentCoop = true;
+    this.currentSummaryLevelId = sim.level.id;
+    this.currentSprintOfficial = false;
+    this.clearSprintLeaderboardBar();
+    this.sprintLeaderboardState = null;
+    this.pages?.replaceChildren();
+    this.root.innerHTML = friendShiftChangeHtml(sim, round1, coopInput);
+    this.root.dataset.page = 'summit';
+  }
+
+  /** Render the final 2-column verdict for Keep Your Friend Alive without touching solo records. */
+  showFriendVerdict(sim: Sim, round1: FriendRoundResult, round2: FriendRoundResult) {
+    this.currentCoop = true;
+    this.currentSummaryLevelId = sim.level.id;
+    this.currentSprintOfficial = false;
+    this.clearSprintLeaderboardBar();
+    this.sprintLeaderboardState = null;
+    this.pages?.replaceChildren();
+    this.root.innerHTML = friendVerdictHtml(sim, round1, round2);
+    this.root.dataset.page = 'summit';
+  }
+
   show(sim: Sim, recordEligible: boolean) {
-    this.currentCoop = Boolean(sim.coop || sim.auditorShift);
+    this.currentCoop = Boolean(sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking);
     this.currentSummaryLevelId = sim.level.id;
     this.currentSprintOfficial = false;
     this.clearSprintLeaderboardBar();
     if (this.currentCoop) {
       this.sprintLeaderboardState = null;
       this.pages?.replaceChildren();
-      this.root.innerHTML = coopBlameReportHtml(sim);
+      this.root.innerHTML = sim.doubleBooking ? doubleBookingReportHtml(sim) : coopBlameReportHtml(sim);
       this.root.dataset.page = 'summit';
       return;
     }

@@ -1,7 +1,7 @@
 import type { Sim, SimEvent, SynergyKind } from '../../sim/sim';
 import { summitContactOffset } from '../gary-animation';
 import { toX, toY } from '../coords';
-import { AUDITOR_CRIMSON, coopAccentHex } from '../coop-accent';
+import { AUDITOR_CRIMSON, FRIEND_MINT, coopAccentHex } from '../coop-accent';
 import { getPowerFxRecipe } from '../power-fx-themes';
 import { resolveTheme } from '../themes';
 import {
@@ -141,8 +141,8 @@ const COOP_ACCENT_EVENTS = new Set<SimEvent['type']>([
 
 export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
   for (const e of events) {
-    if ((sim.coop || sim.auditorShift) && COOP_ACCENT_EVENTS.has(e.type) && 'actor' in e && e.actor !== undefined && 'x' in e && 'y' in e) {
-      const color = coopAccentHex(e.actor, sim.auditorShift?.auditorActor);
+    if ((sim.coop || sim.auditorShift || sim.friendMode || sim.doubleBooking) && COOP_ACCENT_EVENTS.has(e.type) && 'actor' in e && e.actor !== undefined && 'x' in e && 'y' in e) {
+      const color = coopAccentHex(e.actor, sim.auditorShift?.auditorActor, sim.friendMode?.guardianActor);
       host.spark(toX(e.x), toY(e.y), impactGeo, color, 0, 0, 0, 0.34, 0, 1.45, 1.45, 0.46);
     }
     switch (e.type) {
@@ -233,6 +233,9 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
             );
           }
           host.shakeAmount = Math.max(host.shakeAmount, 0.2);
+        } else if (e.kind === 'gust') {
+          host.spark(lx, ly + 0.55, impactGeo, 0xffd447, 0, 0, 0, 0.28, 0, 1.05, 1.05, 0.48);
+          host.puff(lx, ly + 0.5, 0.28, isReducedMotionEnabled() ? 3 : 6, 0xe5be82, 2.0);
         } else {
           host.puff(lx, ly + 0.6, 0.3, 5, 0xe5be82, 1.4);
         }
@@ -261,6 +264,71 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
           );
         }
         host.shakeAmount = Math.max(host.shakeAmount, 0.22);
+        break;
+      }
+      case 'garyDive': {
+        const dx = toX(e.x);
+        const dy = toY(e.y);
+        host.spark(dx, dy + 0.25, impactGeo, FRIEND_MINT, 0, 0, 0, 0.36, 0, 1.35, 1.35, 0.62);
+        host.puff(dx, dy + 0.15, 0.28, isReducedMotionEnabled() ? 3 : 6, 0x9ef5c8, 1.9);
+        const chips = isReducedMotionEnabled() ? 3 : 6;
+        for (let i = 0; i < chips; i++) {
+          host.spark(
+            dx + (Math.random() - 0.5) * 0.4,
+            dy + 0.2 + Math.random() * 0.3,
+            chipGeo,
+            i % 2 === 0 ? FRIEND_MINT : 0xb8ffdb,
+            -e.dir * (2.5 + Math.random() * 3.5),
+            1.4 + Math.random() * 2.8,
+            14,
+            0.38 + Math.random() * 0.12,
+            Math.random() * Math.PI,
+            0.48,
+            0.36,
+          );
+        }
+        break;
+      }
+      case 'sunPull': {
+        const sx = toX(e.x);
+        const sy = toY(e.y);
+        host.spark(sx, sy + 0.4, impactGeo, 0xffe066, 0, 0, 0, 0.44, 0, 1.65, 1.65, 0.68);
+        host.goldenRise(sx, sy + 0.1, isReducedMotionEnabled() ? 4 : 9, 3.2);
+        break;
+      }
+      case 'friendIntercept': {
+        const ix = toX(e.x);
+        const iy = toY(e.y);
+        host.spark(ix, iy + 0.35, impactGeo, 0xffd447, 0, 0, 0, 0.4, 0, 1.55, 1.55, 0.65);
+        host.puff(ix, iy + 0.3, 0.3, isReducedMotionEnabled() ? 3 : 7, FRIEND_MINT, 2.1);
+        break;
+      }
+      case 'doubleBookingWarp': {
+        const col = coopAccentHex(e.actor);
+        host.puff(toX(e.fromX), toY(e.fromY) + 0.2, 0.32, isReducedMotionEnabled() ? 3 : 6, col, 1.8);
+        const tx = toX(e.toX);
+        const ty = toY(e.toY);
+        host.burst(tx, ty - 0.6, 'light');
+        host.spark(tx, ty + 0.35, impactGeo, col, 0, 0, 0, 0.44, 0, 1.75, 1.75, 0.72);
+        host.puff(tx, ty + 0.25, 0.36, isReducedMotionEnabled() ? 4 : 10, col, 2.3);
+        break;
+      }
+      case 'doubleBookingSabotage': {
+        const col = coopAccentHex(e.attacker);
+        const sx = toX(e.x);
+        const sy = toY(e.y);
+        host.spark(sx, sy + 0.35, impactGeo, col, 0, 0, 0, 0.5, 0, 2.1, 2.1, 0.8);
+        host.fireworkBurst(sx, sy + 0.3, [col, 0xffffff, 0xff5a5a], isReducedMotionEnabled() ? 6 : 14, 5.4);
+        host.shakeAmount = Math.max(host.shakeAmount, 0.32);
+        break;
+      }
+      case 'doubleBookingWin': {
+        const col = e.winner ? coopAccentHex(e.winner) : 0xffe46b;
+        const wx = toX(e.x);
+        const wy = toY(e.y);
+        host.burst(wx, wy, 'light');
+        host.goldenRise(wx, wy - 0.1, isReducedMotionEnabled() ? 5 : 14, 4.0);
+        host.fireworkBurst(wx, wy + 0.4, [col, 0xffe46b, 0xffffff], isReducedMotionEnabled() ? 8 : 22, 7.6);
         break;
       }
       case 'boulderLanded':
@@ -293,6 +361,7 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
         host.puff(toX(e.x), toY(e.y), 0, 8, 0xffffff, 1.5);
         break;
       case 'win': {
+        if (sim.doubleBooking) break;
         const gx = toX(sim.gary.x);
         const gy = toY(sim.gary.y);
         host.burst(gx, gy, 'light');

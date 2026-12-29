@@ -237,6 +237,12 @@ export class HapticsController {
         case 'denied':
           consider(30, 0.25, 0.35, 65, 12);
           break;
+        case 'garyDive':
+          consider(62, 0.45, 0.65, 130, 22);
+          break;
+        case 'sunPull':
+          consider(58, 0.35, 0.72, 160, 26);
+          break;
         case 'thud':
           if (ev.speed > 7) {
             const k = Math.min(1, (ev.speed - 7) / 14);
@@ -272,7 +278,12 @@ export class HapticsController {
           consider(key, 100, 0.75, 0.85, 340);
           break;
         case 'death':
-          consider(key, 90, 0.78, 0.35, 220);
+          if (ev.victimSlot) {
+            consider(ev.victimSlot, 90, 0.78, 0.35, 220);
+            if (ev.sabotageBy) consider(ev.sabotageBy, 82, 0.52, 0.72, 180);
+          } else {
+            consider(key, 90, 0.78, 0.35, 220);
+          }
           break;
         case 'lightning':
           consider(key, ev.hitGary ? 85 : 55, ev.hitGary ? 0.85 : 0.45, 0.7, 190);
@@ -329,7 +340,25 @@ export class HapticsController {
           consider(key, 64, 0.72, 0.42, 160);
           break;
         case 'auditorRoundEnd':
+        case 'friendRoundEnd':
+        case 'doubleBookingWin':
           consider('all', 95, 0.7, 0.75, 280);
+          break;
+        case 'doubleBookingWarp':
+          consider(ev.actor, 74, 0.52, 0.68, 165);
+          break;
+        case 'doubleBookingSabotage':
+          consider(ev.attacker, 84, 0.56, 0.76, 180);
+          consider(ev.victim, 90, 0.78, 0.42, 220);
+          break;
+        case 'garyDive':
+          consider(key, 62, 0.45, 0.65, 130);
+          break;
+        case 'sunPull':
+          consider(key, 58, 0.35, 0.72, 160);
+          break;
+        case 'garyCue':
+          if (ev.kind === 'hop' && actor !== undefined) consider(key, 38, 0.16, 0.36, 65);
           break;
         case 'thud':
           if (ev.speed > 7) {

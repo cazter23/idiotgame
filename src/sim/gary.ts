@@ -1,11 +1,12 @@
 import { resort } from './levels/resort';
 import Matter from 'matter-js';
-import { BEEHIVE, CAT, CHALLENGE, GARY, ICE, POND, QUICKSAND, SKILL, SPRINT, TICK_MS, WIPEOUT } from './config';
+import { BEEHIVE, CAT, CHALLENGE, FRIEND_MODE, GARY, ICE, POND, QUICKSAND, SKILL, SPRINT, TICK_MS, WIPEOUT } from './config';
 import type { Modifiers, SimDebugFlags, SimEvent } from './sim';
 import type { GameMode, LevelDef } from './level';
 import type { GaryAct, GaryTrap, Hazard } from './hazards';
 import type { PowerKind } from './powers';
 import type { PlayerSlot } from './coop';
+import type { FriendInputState, FriendSabotageStats } from './friend-mode';
 import { LINES, pickLine } from './lines';
 
 export type GaryState = 'wander' | 'notice' | 'obsess' | 'dazed' | 'pray' | 'dead' | 'won';
@@ -51,6 +52,8 @@ export type SpeechCue =
 /** Pool-identity fallback for callers outside Gary that call `g.say(g.line(LINES.*))` without an explicit cue. */
 const POOL_CUES = new WeakMap<readonly string[], SpeechCue>([
   [LINES.dive, 'dive'],
+  [LINES.friendDive, 'dive'],
+  [LINES.sunPull, 'lure'],
   [LINES.jump, 'jump'],
   [LINES.startled, 'startled'],
   [LINES.far, 'far'],
@@ -147,8 +150,10 @@ export class Gary {
   surfBrakeGraceUntil = 0;
   /** Timestamp of Gary's latest Nimbus Cloud bounce (used for Alley-Oop gust & Trapeze combos). */
   lastNimbusBounceAt = -1e9;
+  lastNimbusBounceActor?: PlayerSlot;
   /** Timestamp of Gary's latest Halo Tether latch/release (used for Trapeze combos with Nimbus). */
   lastTetherAt = -1e9;
+  lastTetherActor?: PlayerSlot;
   /** End time of an intentional uphill ecosystem launch (Goat Boost / Tree Seesaw) for superhero air pose. */
   ecoLaunchUntil = 0;
   /** End time of a hostile backward Goat headbutt recoil pose. */
@@ -157,6 +162,16 @@ export class Gary {
   staticShockUntil = 0;
   /** Dry-ground stride multiplier applied by unsheltered alpine crosswinds (1 = calm or sheltered). */
   windStrideFactor = 1;
+  /** End time of Playable Gary's Ragdoll Dive / Hug Lunge flop (Keep Your Friend Alive). */
+  diveUntil = 0;
+  /** Cooldown end time for Playable Gary's Ragdoll Dive / Hug Lunge. */
+  diveCooldownUntil = 0;
+  /** Cooldown end time for Playable Gary's Jump. */
+  jumpCooldownUntil = 0;
+  /** End time of the anti-stall Sun Pull urge pulling Playable Gary briskly uphill. */
+  sunPullUntil = 0;
+  /** Horizontal direction of Playable Gary's active Ragdoll Dive (-1 or 1). */
+  diveDir: -1 | 1 = 1;
 
   /** Engaging = actively in the jaws of his current obsession this tick. */
   engaging = false;
@@ -234,13 +249,19 @@ export class Gary {
   deathFacing = 1;
   /** Every death leaves a mark. The renderer turns these into bandages, casts and soot. */
   readonly injuries: DeathKind[] = [];
+  /** True in Double Booking so each Gary tracks passed/ignored hazards independently. */
+  readonly dualRacer: boolean;
+  private readonly passedHazardIds = new Set<number>();
+  private readonly ignoredHazardUntil = new Map<number, number>();
 
   constructor(
     world: Matter.World,
     private clock: Clock,
     x: number,
     y: number,
+    opts?: { collisionGroup?: number; dualRacer?: boolean },
   ) {
+    this.dualRacer = Boolean(opts?.dualRacer);
     this.previousX = x;
     this.previousY = y;
     this.body = Matter.Bodies.circle(x, y, GARY.radius, {
@@ -250,7 +271,7 @@ export class Gary {
       frictionAir: 0.01,
       restitution: 0.05,
       label: 'gary',
-      collisionFilter: { category: CAT.gary, mask: 0xffffffff, group: 0 },
+      collisionFilter: { category: CAT.gary, mask: 0xffffffff, group: opts?.collisionGroup ?? 0 },
     });
     Matter.Body.setInertia(this.body, Infinity);
     Matter.Composite.add(world, this.body);
@@ -426,6 +447,29 @@ export class Gary {
     return now < this.respawnGraceUntil;
   }
 
+  /** Grant brief respawn-style invulnerability and impact grace (e.g., after a Double Booking warp). */
+  grantGrace(now: number, durationMs: number) {
+    this.respawnGraceUntil = Math.max(this.respawnGraceUntil, now + durationMs);
+    this.ignoreImpactUntil = Math.max(this.ignoreImpactUntil, now + durationMs);
+  }
+
+  /** Clear per-Gary passed/ignored hazard memory ahead of `minX` (Double Booking independent respawn/warp). */
+  clearHazardMemoryAhead(minX: number, hazards: readonly Hazard[]) {
+    if (!this.dualRacer) return;
+    this.ignoredHazardUntil.clear();
+    for (const h of hazards) {
+      if (h.lurePoint().x > minX) this.passedHazardIds.delete(h.id);
+    }
+  }
+
+  /** Mark hazards behind `minX` as passed for this Gary (used on ?at=<x> start jumps in Double Booking). */
+  markHazardsPassedBefore(minX: number, hazards: readonly Hazard[]) {
+    if (!this.dualRacer) return;
+    for (const h of hazards) {
+      if (h.lurePoint().x < minX) this.passedHazardIds.add(h.id);
+    }
+  }
+
   private isCriticalCue(cue: SpeechCue): boolean {
     return cue === 'notice' || cue === 'lure' || cue === 'startled' || cue === 'dive' || cue === 'jump';
   }
@@ -545,7 +589,12 @@ export class Gary {
     return Math.hypot(v.x - this.prevVel.x, v.y - this.prevVel.y);
   }
 
-  update(now: number, hazards: Hazard[], phaseOneWay = false) {
+  update(
+    now: number,
+    hazards: Hazard[],
+    phaseOneWay = false,
+    friendControl?: { input: FriendInputState; actor: PlayerSlot; stats: FriendSabotageStats },
+  ) {
     const dt = TICK_MS;
     let grounded = this.grounded(now);
     if (this.trialPhysics && this.alive && this.state !== 'won') {
@@ -621,7 +670,18 @@ export class Gary {
     else this.stuckMs = 0;
     this.drive = null;
 
-    for (const h of hazards) if (!h.passed && !h.removed) h.checkPassed(this);
+    if (this.dualRacer) {
+      for (const h of hazards) {
+        if (h.removed || this.passedHazardIds.has(h.id)) continue;
+        const prevPassed = h.passed;
+        h.passed = false;
+        h.checkPassed(this);
+        if (h.passed) this.passedHazardIds.add(h.id);
+        h.passed = prevPassed;
+      }
+    } else {
+      for (const h of hazards) if (!h.passed && !h.removed) h.checkPassed(this);
+    }
 
     // Physically trapped inside a hazard (snowball, chomper vine, dust vortex, geyser plume, pendulum cling):
     // let the owning hazard manage motion until rescued or resolved.
@@ -641,6 +701,81 @@ export class Gary {
       if (this.state !== 'wander') this.setState('wander', now);
       this.walk(1, Math.max(BEEHIVE.panicSpeed, GARY.walkSpeed * this.zealSpeedFactor(now)));
       if (this.speech.until < now) this.say(this.line(LINES.beePanic), 650, 'babble');
+    } else if (friendControl) {
+      const { input, actor, stats } = friendControl;
+      const wantDive = input.divePressed;
+      const wantJump = input.jumpPressed;
+      input.divePressed = false;
+      input.jumpPressed = false;
+      this.target = null;
+      this.frustrationMs = 0;
+      if (now < this.pausedUntil) {
+        this.drive = 0;
+      } else {
+        if (this.state === 'notice' || this.state === 'obsess') this.setState('wander', now);
+
+        const sunPullActive = now < this.sunPullUntil;
+        const canActOnGround =
+          this.state !== 'dazed' &&
+          this.state !== 'pray' &&
+          !this.inWater &&
+          !this.inQuicksand;
+        if (
+          wantDive &&
+          now >= this.diveCooldownUntil &&
+          canActOnGround &&
+          now - this.lastGroundAt <= FRIEND_MODE.diveCoyoteMs
+        ) {
+          const dir: -1 | 1 = sunPullActive ? 1 : input.moveX !== 0 ? input.moveX : this.facing >= 0 ? 1 : -1;
+          this.facing = dir;
+          this.diveDir = dir;
+          this.diveUntil = now + FRIEND_MODE.diveDurationMs;
+          this.diveCooldownUntil = now + FRIEND_MODE.diveCooldownMs;
+          this.lastGroundAt = -1e9;
+          Matter.Body.setVelocity(this.body, { x: dir * FRIEND_MODE.diveVx, y: -FRIEND_MODE.diveVy });
+          this.ignoreImpactUntil = Math.max(this.ignoreImpactUntil, now + 180);
+          stats.dives++;
+          this.say(this.line(LINES.friendDive), 950, 'dive');
+          this.clock.emit({ type: 'garyDive', x: this.x, y: this.y, dir, actor });
+        } else if (
+          wantJump &&
+          now >= this.jumpCooldownUntil &&
+          canActOnGround &&
+          now - this.lastGroundAt <= FRIEND_MODE.coyoteMs
+        ) {
+          this.jumpCooldownUntil = now + FRIEND_MODE.jumpCooldownMs;
+          this.lastGroundAt = -1e9;
+          Matter.Body.setVelocity(this.body, { x: this.body.velocity.x, y: -FRIEND_MODE.jumpVel });
+          stats.jumps++;
+          this.clock.emit({ type: 'garyCue', kind: 'hop', x: this.x, y: this.y, actor });
+        }
+
+        if (now < this.diveUntil) {
+          this.drive = null;
+        } else if (this.state === 'dazed') {
+          if (now - this.stateAt > GARY.dazedMs && (grounded || this.inWater)) {
+            this.setState('wander', now);
+          }
+        } else if (this.state === 'pray') {
+          this.drive = 0;
+          if (now - this.stateAt > GARY.prayMs) this.setState('wander', now);
+        } else {
+          const hopFactor = now < this.hypedUntil ? SKILL.clutchHypedFactor : 1;
+          if (sunPullActive) {
+            const factor =
+              input.moveX === 1
+                ? Math.max(FRIEND_MODE.sunPullSpeedFactor, FRIEND_MODE.sprintFactor)
+                : FRIEND_MODE.sunPullSpeedFactor;
+            this.walk(1, GARY.walkSpeed * factor * hopFactor);
+          } else if (input.moveX === 1) {
+            this.walk(1, GARY.walkSpeed * FRIEND_MODE.sprintFactor * hopFactor);
+          } else if (input.moveX === -1) {
+            this.walk(-1, GARY.walkSpeed * FRIEND_MODE.reverseFactor * hopFactor);
+          } else {
+            this.walk(1, GARY.walkSpeed * FRIEND_MODE.walkBias * hopFactor);
+          }
+        }
+      }
     } else switch (this.state) {
       case 'wander': {
         if (now < this.pausedUntil) {
@@ -782,7 +917,9 @@ export class Gary {
     if (this.clock.mode === 'sprint') this.updateZeal(now, dt, moved, grounded);
 
     // Hop when walking into something. Clears small bumps, not god-sized walls.
-    if (this.stuckMs > GARY.stuckHopMs && now - this.lastHopAt > GARY.hopCooldownMs && grounded) {
+    // In Friend Mode, P2 owns Jump except during an active anti-stall Sun Pull override.
+    const allowAutoHop = !friendControl || now < this.sunPullUntil;
+    if (allowAutoHop && this.stuckMs > GARY.stuckHopMs && now - this.lastHopAt > GARY.hopCooldownMs && grounded) {
       this.lastHopAt = now;
       Matter.Body.setVelocity(this.body, { x: this.facing * 1.5, y: -GARY.hopVelocity });
       this.clock.emit({ type: 'garyCue', kind: 'hop', x: this.x, y: this.y });
@@ -824,6 +961,13 @@ export class Gary {
         else vx = vx - (vx - targetSurf) * 0.012;
       }
       Matter.Body.setVelocity(this.body, { x: Math.min(maxCap, vx), y: this.body.velocity.y });
+      return;
+    }
+    if (now < this.diveUntil) {
+      if (this.grounded(now) && !this.inWater && !this.inQuicksand) {
+        const vx = Math.max(-maxCap, Math.min(maxCap, this.body.velocity.x * 0.985));
+        Matter.Body.setVelocity(this.body, { x: vx, y: this.body.velocity.y });
+      }
       return;
     }
     if (this.drive === null) {
@@ -982,7 +1126,11 @@ export class Gary {
     let best: Hazard | null = null;
     let bestD = Infinity;
     for (const h of hazards) {
-      if (h.passed || h.removed || now < h.ignoredUntil || !h.alluring(now)) continue;
+      const isPassed = this.dualRacer ? this.passedHazardIds.has(h.id) : h.passed;
+      const ignoredUntil = this.dualRacer
+        ? Math.max(h.ignoredUntil, this.ignoredHazardUntil.get(h.id) ?? 0)
+        : h.ignoredUntil;
+      if (isPassed || h.removed || now < ignoredUntil || !h.alluring(now)) continue;
       const p = h.lurePoint();
       if (p.x < this.x - 40 && h.kind !== 'lureSign') continue; // he only looks forward (except Auditor lure signs)
       const d = Math.hypot(p.x - this.x, p.y - this.y);
@@ -1007,7 +1155,10 @@ export class Gary {
   }
 
   loseInterest(now: number, line: string, ignoreMs: number, cue: SpeechCue = 'aww') {
-    if (this.target) this.target.ignoredUntil = now + ignoreMs;
+    if (this.target) {
+      if (this.dualRacer) this.ignoredHazardUntil.set(this.target.id, now + ignoreMs);
+      else this.target.ignoredUntil = now + ignoreMs;
+    }
     this.target = null;
     this.frustrationMs = 0;
     this.setState('wander', now);
@@ -1029,7 +1180,8 @@ export class Gary {
     if (strong && this.target) {
       // A big gust scrambles what little brain he has. If you threw him past the
       // thing, he won't look back.
-      this.target.ignoredUntil = now + GARY.scrambleIgnoreMs;
+      if (this.dualRacer) this.ignoredHazardUntil.set(this.target.id, now + GARY.scrambleIgnoreMs);
+      else this.target.ignoredUntil = now + GARY.scrambleIgnoreMs;
       this.target = null;
     }
     this.diving = false;
@@ -1057,6 +1209,10 @@ export class Gary {
     this.goatButtUntil = 0;
     this.staticShockUntil = 0;
     this.windStrideFactor = 1;
+    this.diveUntil = 0;
+    this.diveCooldownUntil = 0;
+    this.jumpCooldownUntil = 0;
+    this.sunPullUntil = 0;
     this.deathCause = cause;
     this.deathKind = kind;
     this.deathAt = now;
@@ -1133,6 +1289,10 @@ export class Gary {
     this.goatButtUntil = 0;
     this.staticShockUntil = 0;
     this.windStrideFactor = 1;
+    this.diveUntil = 0;
+    this.diveCooldownUntil = 0;
+    this.jumpCooldownUntil = 0;
+    this.sunPullUntil = 0;
     this.setState('wander', now);
   }
 
@@ -1165,6 +1325,10 @@ export class Gary {
     this.goatButtUntil = 0;
     this.staticShockUntil = 0;
     this.windStrideFactor = 1;
+    this.diveUntil = 0;
+    this.diveCooldownUntil = 0;
+    this.jumpCooldownUntil = 0;
+    this.sunPullUntil = 0;
     this.lastForwardGustAt = -1e9;
     this.lastGodTouchAt = -1e9;
     if (this.speech.until > now) this.speech = { text: '', until: 0 };
@@ -1203,6 +1367,10 @@ export class Gary {
     this.goatButtUntil = 0;
     this.staticShockUntil = 0;
     this.windStrideFactor = 1;
+    this.diveUntil = 0;
+    this.diveCooldownUntil = 0;
+    this.jumpCooldownUntil = 0;
+    this.sunPullUntil = 0;
     this.target = null;
     this.diving = false;
     this.tucking = false;
@@ -1221,6 +1389,11 @@ export class Gary {
     this.lastGodTouchActor = 1;
     this.setState('wander', now);
     this.say(this.line(this.respawnPool()), 1400, this.injuries.length ? 'respawn' : 'babble');
+  }
+
+  /** Clear post-respawn movement pause (used on initial Friend Mode start placement). */
+  clearRespawnPause() {
+    this.pausedUntil = 0;
   }
 
   /** What to chat about while walking: sometimes how high he is, or how battered. */

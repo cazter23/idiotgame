@@ -97,20 +97,21 @@ export class StormCloud implements Hazard {
       if (this.scatteredUntil > now) this.scatteredUntil += TICK_MS;
       return;
     }
-    const g = this.ctx.gary;
-    // It only charges while he's under it on purpose, arms up. Push him out from under it and it starts over.
-    if (g.state !== 'obsess' || g.target !== this || !this.under(g) || !this.alluring(now) || g.inRespawnProtection(now)) {
+    const victim = this.ctx.garys.find(
+      (g) => g.state === 'obsess' && g.target === this && this.under(g) && this.alluring(now) && !g.inRespawnProtection(now),
+    );
+    // It only charges while a Gary is under it on purpose, arms up. Push him out from under it and it starts over.
+    if (!victim) {
       this.charge = 0;
       return;
     }
     this.charge += TICK_MS / STORM.chargeMs;
-    if (this.charge >= 1) this.strike(now);
+    if (this.charge >= 1) this.strike(now, victim);
   }
 
   /** The bolt hits the tallest thing under the cloud. */
-  private strike(now: number) {
+  private strike(now: number, g: Gary) {
     const ctx = this.ctx;
-    const g = ctx.gary;
     this.charge = 0;
     this.calmUntil = now + STORM.rechargeMs;
     // The top of Gary, reaching up. Anything of yours that sticks up higher takes the bolt instead.
@@ -140,7 +141,9 @@ export class StormCloud implements Hazard {
       this.lastStrike = { at: now, x: nimbusPad.x, y: top };
       ctx.emit({ type: 'lightning', x: nimbusPad.x, y: top, hitGary: false });
       ctx.powers.electrifyNimbus(nimbusPad, SYNERGY.staticCushionMs);
-      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
+      for (const gr of ctx.garys) {
+        if (gr.target === this) gr.loseInterest(now, gr.line(LINES.startled), GARY.ignoreMs, 'startled');
+      }
       ctx.message('Your Nimbus Cloud absorbs the bolt and crackles with charge!');
       return;
     }
@@ -153,11 +156,13 @@ export class StormCloud implements Hazard {
         ctx.powers.electrifyPillar(rod, SYNERGY.electrifiedMs);
         ctx.powers.refund(STORM.rodFaithRefund);
         ctx.emit({ type: 'hazardCounter', hazard: 'storm', hazardId: this.id, power: 'earth', outcome: 'rod', x, y: top });
-        if (Math.abs(g.x - x) <= 220) {
-          g.hypedUntil = Math.max(g.hypedUntil, now + STORM.rodHypedMs);
+        for (const gr of ctx.garys) {
+          if (Math.abs(gr.x - x) <= 220) gr.hypedUntil = Math.max(gr.hypedUntil, now + STORM.rodHypedMs);
         }
       }
-      if (Math.abs(g.x - x) <= 160) g.staticShockUntil = Math.max(g.staticShockUntil, now + 380);
+      for (const gr of ctx.garys) {
+        if (Math.abs(gr.x - x) <= 160) gr.staticShockUntil = Math.max(gr.staticShockUntil, now + 380);
+      }
       // An adjacent weakened tree within arc range gets felled by the redirected discharge!
       for (const h of ctx.hazards) {
         if (h instanceof FallingTree && (h.state === 'standing' || h.state === 'groaning') && Math.abs(h.x - x) <= STORM.strikeRange + 115) {
@@ -165,7 +170,9 @@ export class StormCloud implements Hazard {
         }
       }
       // The bang right next to him knocks the sparkles clean out of his head.
-      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
+      for (const gr of ctx.garys) {
+        if (gr.target === this) gr.loseInterest(now, gr.line(LINES.startled), GARY.ignoreMs, 'startled');
+      }
       if (rod.label === 'pillar') {
         ctx.message('Your pillar catches the bolt and crackles with charge!');
       } else {
@@ -187,7 +194,9 @@ export class StormCloud implements Hazard {
       this.lastStrike = { at: now, x: struckTree.x, y: ty };
       ctx.emit({ type: 'lightning', x: struckTree.x, y: ty, hitGary: false });
       struckTree.strikeByLightning(now);
-      g.loseInterest(now, g.line(LINES.startled), GARY.ignoreMs, 'startled');
+      for (const gr of ctx.garys) {
+        if (gr.target === this) gr.loseInterest(now, gr.line(LINES.startled), GARY.ignoreMs, 'startled');
+      }
       return;
     }
     this.lastStrike = { at: now, x: g.x, y: top };
@@ -196,7 +205,7 @@ export class StormCloud implements Hazard {
     const lifted =
       (g.lastGodTouchKind === 'earth' || g.lastGodTouchKind === 'nimbus' || g.lastGodTouchKind === 'tether') &&
       now - g.lastGodTouchAt < GARY.blameMs;
-    ctx.killGary(g.line(lifted ? CAUSES.yours.zapped : CAUSES.zapped), 'zapped');
+    ctx.killGary(g.line(lifted ? CAUSES.yours.zapped : CAUSES.zapped), 'zapped', g);
   }
 
   /** A strong enough gust where the cloud is blows it apart for a while. */

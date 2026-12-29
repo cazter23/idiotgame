@@ -348,9 +348,15 @@ test('Co-Op Lobby renders ruleset/input/device/mountain controls and launches is
     assert.match(byClass(lobby, 'coop-role-summary')!.textContent, /P1: Gust of Wind/);
     assert.match(byClass(lobby, 'coop-role-summary')!.textContent, /P2: Spot 1 & Spot 2/);
 
+    const gustOwners = () => allByClass(lobby, 'coop-device-card')
+      .filter(card => byClass(card, 'coop-device-legend')!.textContent.includes('Gust'))
+      .map(card => card.dataset.player);
+    assert.deepEqual(gustOwners(), ['1']);
     byText(lobby, 'button', 'Swap Roles')!.trigger('click');
+    assert.deepEqual(gustOwners(), ['2']);
     assert.match(byClass(lobby, 'coop-role-summary')!.textContent, /P2: Gust of Wind/);
     byText(lobby, 'button', 'Shared Custody')!.trigger('click');
+    assert.deepEqual(gustOwners(), ['1', '2']);
     assert.match(byClass(lobby, 'coop-role-summary')!.textContent, /shared Faith/);
     byText(lobby, 'button', 'Split Powers')!.trigger('click');
     byText(lobby, 'button', 'Shared Keyboard')!.trigger('click');
@@ -384,7 +390,7 @@ test('Co-Op Lobby renders ruleset/input/device/mountain controls and launches is
   }
 });
 
-test('Shared Keyboard routes P2 arrow cursor, Enter/Right Shift spots, and hold-/-release Gust as actor 2', async () => {
+test('Shared Keyboard routes P2 arrow cursor, K/L spots, pinned J Gust/quick-tap, and I snap-to-Gary as actor 2', async () => {
   const dom = installFakeDom();
   try {
     const { Input } = await import('../src/ui/input');
@@ -414,21 +420,39 @@ test('Shared Keyboard routes P2 arrow cursor, Enter/Right Shift spots, and hold-
     assert.ok(input.p2.cursorClient!.x > startX, 'ArrowRight should move the P2 reticle');
     dom.dispatchWindow('keyup', { key: 'ArrowRight', code: 'ArrowRight', target: dom.document.body });
 
-    dom.dispatchWindow('keydown', { key: 'Enter', code: 'Enter', target: dom.document.body });
+    // K -> Spot 1, L -> Spot 2
+    dom.dispatchWindow('keydown', { key: 'k', code: 'KeyK', target: dom.document.body });
     assert.equal(sim.coopStats[2].casts, 1);
     assert.equal(sim.powers.pillars[0]?.actor, 2);
-    dom.dispatchWindow('keydown', { key: 'Shift', code: 'ShiftRight', location: 2, target: dom.document.body });
+    dom.dispatchWindow('keydown', { key: 'l', code: 'KeyL', target: dom.document.body });
     assert.equal(sim.coopStats[2].casts, 2);
     assert.equal(sim.powers.pending[0]?.actor, 2);
 
-    dom.dispatchWindow('keydown', { key: '/', code: 'Slash', target: dom.document.body });
-    assert.ok(input.p2.dragStart, 'holding / anchors a P2 Gust preview');
+    // Hold J + ArrowUp: reticle stays pinned while charging Gust, then fires on release.
+    const pinnedX = input.p2.cursorClient!.x;
+    const pinnedY = input.p2.cursorClient!.y;
+    dom.dispatchWindow('keydown', { key: 'j', code: 'KeyJ', target: dom.document.body });
+    assert.ok(input.p2.dragStart, 'holding J anchors a P2 Gust preview');
     dom.dispatchWindow('keydown', { key: 'ArrowUp', code: 'ArrowUp', target: dom.document.body });
     input.update(0.1);
+    assert.equal(input.p2.cursorClient!.x, pinnedX, 'reticle must remain pinned while charging Gust');
+    assert.equal(input.p2.cursorClient!.y, pinnedY, 'reticle must remain pinned while charging Gust');
     dom.dispatchWindow('keyup', { key: 'ArrowUp', code: 'ArrowUp', target: dom.document.body });
-    dom.dispatchWindow('keyup', { key: '/', code: 'Slash', target: dom.document.body });
+    dom.dispatchWindow('keyup', { key: 'j', code: 'KeyJ', target: dom.document.body });
     assert.equal(sim.coopStats[2].casts, 3);
     assert.ok(sim.drainEvents().some((e) => e.type === 'gust' && e.actor === 2));
+
+    // Quick-tap J without dragging still fires a snappy Gust instead of fizzling.
+    for (let i = 0; i < 30; i++) sim.tick();
+    sim.drainEvents();
+    dom.dispatchWindow('keydown', { key: 'j', code: 'KeyJ', target: dom.document.body });
+    dom.dispatchWindow('keyup', { key: 'j', code: 'KeyJ', target: dom.document.body });
+    assert.equal(sim.coopStats[2].casts, 4);
+    assert.ok(sim.drainEvents().some((e) => e.type === 'gust' && e.actor === 2));
+
+    // I snaps reticle back onto Gary's screen coordinates (50, 50).
+    dom.dispatchWindow('keydown', { key: 'i', code: 'KeyI', target: dom.document.body });
+    assert.deepEqual(input.p2.cursorClient, { x: 50, y: 50 });
   } finally {
     dom.restore();
   }
@@ -740,6 +764,570 @@ test('swapDevices keeps P1 virtual cursor isolated from P2 mouse+keyboard casts 
     input.setActorCursor(1, 320, 240);
     canvas.trigger('pointermove', { pointerType: 'mouse', clientX: 700, clientY: 400 });
     assert.deepEqual(input.cursorClient, { x: 320, y: 240 });
+  } finally {
+    dom.restore();
+  }
+});
+
+test('actorPowerHints and actorFriendHints resolve every MP input pairing, swap, custom keybind, and gamepad scheme', async () => {
+  const { actorPowerHints, actorFriendHints } = await import('../src/ui/coop-input');
+  const { DEFAULT_GAMEPAD_BINDINGS, DEFAULT_KEYBINDS } = await import('../src/ui/settings');
+
+  const kbmPadP1 = actorPowerHints({ mode: 'kbm-pad' }, 1, {
+    keybinds: { ...DEFAULT_KEYBINDS, earth: 'e', boulder: 'b' },
+    gamepadScheme: 'trigger',
+    gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS, spot1: 2, spot2: 1 },
+  });
+  assert.deepEqual(kbmPadP1, { device: 'kbm', drag: 'Drag', spot1: 'E', spot2: 'B' });
+
+  const kbmPadP2 = actorPowerHints({ mode: 'kbm-pad' }, 2, {
+    keybinds: DEFAULT_KEYBINDS,
+    gamepadScheme: 'trigger',
+    gamepadBindings: { ...DEFAULT_GAMEPAD_BINDINGS, spot1: 2, spot2: 1 },
+  });
+  assert.deepEqual(kbmPadP2, { device: 'pad', drag: 'RT', spot1: 'X', spot2: 'B' });
+
+  const southpaw = actorPowerHints({ mode: 'two-pads' }, 1, {
+    gamepadScheme: 'southpaw',
+    gamepadBindings: DEFAULT_GAMEPAD_BINDINGS,
+  });
+  assert.deepEqual(southpaw, { device: 'pad', drag: 'LS', spot1: 'LB', spot2: 'RB' });
+
+  const sharedP2 = actorPowerHints({ mode: 'shared-keyboard' }, 2);
+  assert.deepEqual(sharedP2, { device: 'arrows', aim: 'Arrows', snap: 'I', drag: 'J', spot1: 'K', spot2: 'L' });
+  const sharedSwappedP1 = actorPowerHints({ mode: 'shared-keyboard', swapDevices: true }, 1);
+  assert.deepEqual(sharedSwappedP1, sharedP2);
+
+  assert.deepEqual(actorFriendHints({ mode: 'kbm-pad' }, 2), { device: 'pad', move: 'LS', jump: 'A', dive: 'B' });
+  assert.deepEqual(actorFriendHints({ mode: 'shared-keyboard' }, 2), { device: 'arrows', move: '←/→', jump: '↑', dive: '↓/R-Shift' });
+  assert.deepEqual(actorFriendHints({ mode: 'shared-keyboard', swapDevices: true }, 2), { device: 'kbm', move: 'A/D', jump: 'W/Space', dive: 'S/Shift' });
+});
+
+test('HUD updates bottom power hints and rival trays dynamically across all 4 Local MP modes, Round 2 swaps, and solo return', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Hud } = await import('../src/ui/hud');
+    const host = new FakeElement('div');
+    const hud = new Hud(host as unknown as HTMLElement);
+    const renderer = {
+      garyHeadScreen: () => ({ x: 100, y: 100 }),
+      worldToScreen: () => ({ x: 100, y: 100 }),
+    } as never;
+    const find = (root: FakeElement, pred: (node: FakeElement) => boolean): FakeElement | null => {
+      for (const child of root.children) {
+        if (pred(child)) return child;
+        const hit = find(child, pred);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    const hintOf = (kind: string) => {
+      const slot = find(host, (n) => n.dataset.powerSlot === kind);
+      return slot ? byClass(slot, 'key-hint') : null;
+    };
+    const auditorKeyOf = (ability: string) => {
+      const chip = find(host, (n) => n.dataset.auditorAbility === ability);
+      return chip ? byClass(chip, 'auditor-key') : null;
+    };
+    const friendKeyOf = (ability: string) => {
+      const chip = find(host, (n) => n.dataset.friendAbility === ability);
+      return chip ? byClass(chip, 'friend-key') : null;
+    };
+
+    // 1. Committee of Gods — Split Powers (kbm-pad): P1 owns Gust (Drag), P2 owns Spot 1/2 (LB / RB).
+    hud.setCoopInput({ mode: 'kbm-pad' });
+    const splitSim = coopSim({ coop: { ruleset: 'split', swapRoles: false } });
+    hud.reset(splitSim);
+    hud.update(splitSim, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'Drag');
+    assert.equal(hintOf('earth')?.textContent, 'LB');
+    assert.equal(hintOf('boulder')?.textContent, 'RB');
+
+    // Swapping devices flips every slot immediately: P1 now on Pad (RS), P2 on KB/M (Q / Space).
+    hud.setCoopInput({ mode: 'kbm-pad', swapDevices: true });
+    hud.update(splitSim, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'RS');
+    assert.equal(hintOf('earth')?.textContent, 'Q');
+    assert.equal(hintOf('boulder')?.textContent, 'Space');
+
+    // 2. Shared Custody & Double Booking: dual P1/P2 hints on different devices, single hint on two-pads.
+    hud.setCoopInput({ mode: 'shared-keyboard' });
+    const sharedSim = coopSim({ coop: { ruleset: 'shared' } });
+    hud.update(sharedSim, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'Drag/J');
+    assert.equal(hintOf('earth')?.textContent, 'Q/K');
+    assert.equal(hintOf('boulder')?.textContent, 'Space/L');
+    assert.equal(hintOf('earth')?.classList.contains('is-dual'), true);
+
+    const dbSim = new Sim({ level: makeTestLevel(), seed: 7, startX: 100, doubleBooking: { shiftLength: 'full' } });
+    hud.setCoopInput({ mode: 'two-pads' });
+    hud.update(dbSim, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'RS');
+    assert.equal(hintOf('earth')?.textContent, 'LB');
+    assert.equal(hintOf('boulder')?.textContent, 'RB');
+    assert.equal(hintOf('earth')?.classList.contains('is-dual'), false);
+
+    // 3. The Auditor's Shift: Round 1 -> Round 2 flips Guardian dock and Crimson Auditor tray keycaps.
+    hud.setCoopInput({ mode: 'shared-keyboard' });
+    const audR1 = new Sim({
+      level: makeTestLevel(),
+      seed: 7,
+      startX: 100,
+      auditorShift: { guardianActor: 1, auditorActor: 2, shiftLength: 'full', round: 1 },
+    });
+    hud.reset(audR1);
+    hud.update(audR1, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'Drag');
+    assert.equal(hintOf('earth')?.textContent, 'Q');
+    assert.equal(auditorKeyOf('crosswind')?.textContent, 'J');
+    assert.equal(auditorKeyOf('lure')?.textContent, 'K');
+    assert.equal(auditorKeyOf('form27b')?.textContent, 'L');
+    assert.equal(byClass(host, 'auditor-aim-chip')?.hidden, false);
+
+    const audR2 = new Sim({
+      level: makeTestLevel(),
+      seed: 7,
+      startX: 100,
+      auditorShift: { guardianActor: 2, auditorActor: 1, shiftLength: 'full', round: 2 },
+    });
+    hud.reset(audR2);
+    hud.update(audR2, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'J');
+    assert.equal(hintOf('earth')?.textContent, 'K');
+    assert.equal(hintOf('boulder')?.textContent, 'L');
+    assert.equal(auditorKeyOf('crosswind')?.textContent, 'Drag');
+    assert.equal(auditorKeyOf('lure')?.textContent, 'Q');
+    assert.equal(auditorKeyOf('form27b')?.textContent, 'Space');
+    assert.equal(byClass(host, 'auditor-aim-chip')?.hidden, true);
+
+    // 4. Keep Your Friend Alive: Round 1 -> Round 2 flips Guardian dock and Mint Gary Move/Jump/Dive keycaps.
+    hud.setCoopInput({ mode: 'kbm-pad' });
+    const frR1 = new Sim({
+      level: makeTestLevel(),
+      seed: 7,
+      startX: 100,
+      friendMode: { guardianActor: 1, garyActor: 2, shiftLength: 'full', round: 1 },
+    });
+    hud.reset(frR1);
+    hud.update(frR1, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'Drag');
+    assert.equal(friendKeyOf('move')?.textContent, 'LS');
+    assert.equal(friendKeyOf('jump')?.textContent, 'A');
+    assert.equal(friendKeyOf('dive')?.textContent, 'B');
+
+    const frR2 = new Sim({
+      level: makeTestLevel(),
+      seed: 7,
+      startX: 100,
+      friendMode: { guardianActor: 2, garyActor: 1, shiftLength: 'full', round: 2 },
+    });
+    hud.reset(frR2);
+    hud.update(frR2, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'RS');
+    assert.equal(hintOf('earth')?.textContent, 'LB');
+    assert.equal(friendKeyOf('move')?.textContent, 'A/D');
+    assert.equal(friendKeyOf('jump')?.textContent, 'W/Space');
+    assert.equal(friendKeyOf('dive')?.textContent, 'S/Shift');
+
+    // 5. Returning to Solo restores standard solo hints with zero leftover dual markup.
+    hud.setCoopInput(null);
+    const soloSim = new Sim({ level: makeTestLevel(), seed: 7, startX: 100 });
+    hud.reset(soloSim);
+    hud.update(soloSim, renderer);
+    assert.equal(hintOf('gust')?.textContent, 'Drag');
+    assert.equal(hintOf('earth')?.textContent, 'Q');
+    assert.equal(hintOf('boulder')?.textContent, 'Space');
+    assert.equal(hintOf('earth')?.classList.contains('is-dual'), false);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Shared Keyboard clears stale gamepad isActive and Pause menu renders live 2P controls', async () => {
+  const dom = installFakeDom();
+  try {
+    const { GamepadController } = await import('../src/ui/gamepad');
+    const { HapticsController } = await import('../src/ui/haptics');
+    const { renderPauseHelp } = await import('../src/ui/pause/pause-dom');
+    const { defaultSettings } = await import('../src/ui/settings');
+
+    const sim = new Sim({
+      level: makeTestLevel(),
+      seed: 7,
+      startX: 100,
+      friendMode: { guardianActor: 2, garyActor: 1, shiftLength: 'full', round: 2 },
+    });
+    const gp = new GamepadController({
+      renderer: { canvas: new FakeElement('canvas'), screenToWorld: () => ({ x: 0, y: 0 }), worldToScreen: () => ({ x: 0, y: 0 }) } as never,
+      input: { setGamepadCursor: () => {}, setActorCursor: () => {}, setActorDrag: () => {}, clearActorDrag: () => {} } as never,
+      haptics: new HapticsController(),
+      getSim: () => sim,
+      isGameplayActive: () => true,
+      isMenuActive: () => false,
+      onPause: () => {},
+      onRestart: () => {},
+      onRequisition: () => {},
+      onActivity: () => {},
+      onActiveChange: () => {},
+    });
+    // Force stale active gamepad state as if a pad was used in the lobby.
+    (gp as unknown as { active: boolean }).active = true;
+    gp.setCoopInput({ mode: 'shared-keyboard' });
+    assert.equal(gp.isActive, false, 'entering Shared Keyboard must clear stale gamepad active state');
+
+    const help = new FakeElement('div');
+    renderPauseHelp(sim, defaultSettings(false), false, help as unknown as HTMLElement, { mode: 'kbm-pad' });
+    assert.match(help.innerHTML, /pause-mp-controls/);
+    assert.match(help.innerHTML, /P1 · Gary/);
+    assert.match(help.innerHTML, /A\/D/);
+    assert.match(help.innerHTML, /P2 · Guardian/);
+    assert.match(help.innerHTML, /LB/);
+
+    // Solo sim preserves classic solo pause chips.
+    const soloSim = new Sim({ level: makeTestLevel(), seed: 7, startX: 100 });
+    renderPauseHelp(soloSim, defaultSettings(false), false, help as unknown as HTMLElement, null);
+    assert.match(help.innerHTML, /pause-power-chip/);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Phase 3: pollCoopGameplay aim assist, P2 Pause, Shared Keyboard gust drift, key swallowing, and fallback slot label', async () => {
+  const { GamepadController } = await import('../src/ui/gamepad');
+  const { HapticsController } = await import('../src/ui/haptics');
+  const { Input } = await import('../src/ui/input');
+  const { coopDeviceLabel } = await import('../src/ui/coop-input');
+  const { DEFAULT_GAMEPAD_BINDINGS } = await import('../src/ui/settings');
+
+  // 1) coopDeviceLabel reports ready when a single pad connects at browser slot 1.
+  assert.equal(coopDeviceLabel({ mode: 'kbm-pad' }, 2, [1]), 'Controller 2 (ready)');
+  assert.equal(coopDeviceLabel({ mode: 'kbm-pad' }, 2, []), 'Controller 1 (waiting)');
+
+  const dom = installFakeDom();
+  const prevNav = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  try {
+    const sim = new Sim({
+      level: makeTestLevel({ bears: [{ minX: 400, maxX: 450, y: 1778, facing: -1 }] }),
+      seed: 11,
+      startX: 200,
+      coop: { ruleset: 'shared' },
+    });
+
+    // 2) Aim assist pulls P2 cursor toward Gary when 'strong', and does not when 'off'.
+    const padCursor: { x: number; y: number } = { x: 0, y: 0 };
+    const makePad = (buttons: boolean[]) => ({
+      index: 0,
+      connected: true,
+      axes: [0, 0, 0, 0],
+      buttons: buttons.map((pressed) => ({ pressed, value: pressed ? 1 : 0 })),
+    });
+    let currentPads: unknown[] = [makePad(new Array(16).fill(false))];
+    Object.defineProperty(globalThis, 'navigator', {
+      value: { getGamepads: () => currentPads },
+      configurable: true,
+    });
+    let pausedCalls = 0;
+    const canvas = new FakeElement('canvas');
+    (canvas as unknown as { getBoundingClientRect: () => DOMRect }).getBoundingClientRect = () =>
+      ({ left: 0, top: 0, width: 960, height: 540, right: 960, bottom: 540 } as DOMRect);
+    const gp = new GamepadController({
+      renderer: {
+        canvas: canvas as unknown as HTMLCanvasElement,
+        screenToWorld: (x: number, y: number) => ({ x, y: y + (sim.gary.y - 270) }),
+        worldToScreen: (x: number, y: number) => ({ x, y: y - (sim.gary.y - 270) }),
+      } as never,
+      input: {
+        setGamepadCursor: () => {},
+        setActorCursor: (actor: number, x: number, y: number) => {
+          if (actor === 2) {
+            padCursor.x = x;
+            padCursor.y = y;
+          }
+        },
+        setActorDrag: () => {},
+        clearActorDrag: () => {},
+      } as never,
+      haptics: new HapticsController(),
+      getSim: () => sim,
+      isGameplayActive: () => true,
+      isMenuActive: () => false,
+      onPause: () => { pausedCalls++; },
+      onRestart: () => {},
+      onRequisition: () => {},
+      onActivity: () => {},
+      onActiveChange: () => {},
+    });
+    gp.setCoopInput({ mode: 'kbm-pad' });
+    gp.applySettings({ scheme: 'twinstick', bindings: DEFAULT_GAMEPAD_BINDINGS, cursorSpeed: 1, aimAssist: 'strong' });
+    // First poll snaps cursor near Gary; move slightly away inside magnet radius and poll with zero stick input.
+    gp.poll(1 / 60);
+    const states = (gp as unknown as { coopPadStates: Map<number, { cursorX: number; cursorY: number }> }).coopPadStates;
+    const st = states.get(0)!;
+    const startX = sim.gary.x + 60;
+    st.cursorX = startX;
+    st.cursorY = 270 - 34;
+    gp.poll(0.1);
+    assert.ok(padCursor.x < startX - 5, `strong aimAssist should pull P2 cursor toward Gary (${padCursor.x} vs ${startX})`);
+
+    gp.applySettings({ scheme: 'twinstick', bindings: DEFAULT_GAMEPAD_BINDINGS, cursorSpeed: 1, aimAssist: 'off' });
+    st.cursorX = startX;
+    st.cursorY = 270 - 34;
+    gp.poll(0.1);
+    assert.equal(padCursor.x, startX, 'aimAssist=off must not pull P2 cursor');
+
+    // 3) P2 controller Start button triggers onPause.
+    const startBtns = new Array(16).fill(false);
+    startBtns[DEFAULT_GAMEPAD_BINDINGS.pause] = true;
+    currentPads = [makePad(startBtns)];
+    gp.poll(1 / 60);
+    assert.equal(pausedCalls, 1, 'P2 controller Start button should trigger onPause');
+
+    // 4) Shared Keyboard J + ArrowLeft produces a leftward gust even if camera scrolls right between keydown and keyup.
+    let camScrollX = 0;
+    const inputCanvas = new FakeElement('canvas');
+    inputCanvas.parentNode = new FakeElement('div');
+    Object.defineProperty(inputCanvas, 'parentElement', { value: inputCanvas.parentNode, configurable: true });
+    const input = new Input({
+      canvas: inputCanvas as unknown as HTMLCanvasElement,
+      screenToWorld: (x: number, y: number) => ({ x: x + camScrollX, y }),
+      worldToScreen: (x: number, y: number) => ({ x: x - camScrollX, y }),
+    } as never, () => sim, () => {});
+    input.setCoopInput({ mode: 'shared-keyboard' });
+    input.update(1 / 60);
+    dom.dispatchWindow('keydown', { key: 'j', code: 'KeyJ', target: dom.document.body });
+    dom.dispatchWindow('keydown', { key: 'ArrowLeft', code: 'ArrowLeft', target: dom.document.body });
+    input.update(0.15);
+    camScrollX = 500; // Camera pans far right while J is held!
+    dom.dispatchWindow('keyup', { key: 'ArrowLeft', code: 'ArrowLeft', target: dom.document.body });
+    dom.dispatchWindow('keyup', { key: 'j', code: 'KeyJ', target: dom.document.body });
+    const gustEv = sim.drainEvents().find((e) => e.type === 'gust');
+    assert.ok(gustEv && gustEv.type === 'gust', 'expected gust event on J release');
+    assert.ok(gustEv.dx < -0.5, `expected leftward gust despite camera scroll, got dx=${gustEv.dx}`);
+
+    // 5) Enter and J/K are NOT swallowed in kbm-pad or two-pads modes.
+    for (const mode of ['kbm-pad', 'two-pads'] as const) {
+      input.setCoopInput({ mode });
+      for (const [key, code] of [['Enter', 'Enter'], ['j', 'KeyJ'], ['k', 'KeyK']] as const) {
+        let prevented = false;
+        dom.dispatchWindow('keydown', {
+          key,
+          code,
+          target: dom.document.body,
+          preventDefault: () => { prevented = true; },
+        });
+    assert.equal(prevented, false, `${key} must not be swallowed in ${mode}`);
+      }
+    }
+  } finally {
+    if (prevNav) Object.defineProperty(globalThis, 'navigator', prevNav);
+    else delete (globalThis as { navigator?: unknown }).navigator;
+    dom.restore();
+  }
+});
+
+test('Phase 5: Committee Joint Miracle bonus and Lobby live control preview', async () => {
+  const { COOP, SYNERGY } = await import('../src/sim/config');
+  const { awardSynergy } = await import('../src/sim/synergies');
+  const { CoopLobby } = await import('../src/ui/coop-lobby');
+
+  // 1) Joint Miracle bonus triggers when P1 and P2 combine powers in Committee of Gods.
+  const sim = new Sim({
+    level: makeTestLevel(),
+    seed: 13,
+    startX: 100,
+    coop: { ruleset: 'shared' },
+  });
+  sim.powers.energy = 40;
+  const synCtx = (sim as unknown as { synCtx: Parameters<typeof awardSynergy>[0] }).synCtx;
+  const jointRefund = awardSynergy(synCtx, 'superBoing', 300, 1700, SYNERGY.superBoingRefund, 'Super Boing', 0, 1, 2);
+  assert.equal(jointRefund, SYNERGY.superBoingRefund + COOP.jointSynergyBonus);
+  const jointEv = sim.drainEvents().find((e) => e.type === 'synergy');
+  assert.ok(jointEv && jointEv.type === 'synergy' && jointEv.joint === true, 'expected joint: true synergy event');
+
+  // Same actor does NOT earn Joint bonus.
+  sim.powers.energy = 40;
+  const soloRefund = awardSynergy(synCtx, 'superBoing', 300, 1700, SYNERGY.superBoingRefund, 'Super Boing', 0, 1, 1);
+  assert.equal(soloRefund, SYNERGY.superBoingRefund);
+
+  // 2) Lobby renders live P1/P2 control preview matching mode + input pairing + swap toggle.
+  const dom = installFakeDom();
+  try {
+    const host = dom.document.createElement('div') as unknown as HTMLElement;
+    const lobby = new CoopLobby(host, {
+      isLevelUnlocked: () => true,
+      getLoadout: () => ['gust', 'earth', 'boulder'],
+      onStart() {},
+      onBack() {},
+      onCue() {},
+    });
+    lobby.show();
+    const walk = (node: FakeElement, fn: (n: FakeElement) => void) => {
+      fn(node);
+      for (const ch of node.children) walk(ch, fn);
+    };
+    const root = host as unknown as FakeElement;
+    let previewText = '';
+    let vibeCount = 0;
+    walk(root, (n) => {
+      if (n.classList.contains('coop-vibe-tag')) vibeCount++;
+      if (n.classList.contains('coop-control-preview')) previewText = n.textContent;
+    });
+    assert.equal(vibeCount, 4, 'all 4 mode tabs should display concise vibe tags');
+    assert.ok(previewText.length > 0, 'lobby should render live P1/P2 control preview');
+    // Split Powers default: P1 owns Gust only (no Spots), P2 owns Spots only.
+    const cols: FakeElement[] = [];
+    walk(root, (n) => {
+      if (n.classList.contains('coop-control-preview-col')) cols.push(n);
+    });
+    assert.equal(cols.length, 2);
+    assert.match(cols[0].textContent, /Gust/);
+    assert.doesNotMatch(cols[0].textContent, /Spots/);
+    assert.match(cols[1].textContent, /Spots/);
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Shared Custody regens Faith at COOP.sharedRegenScale relative to Split Powers and Solo', async () => {
+  const { COOP } = await import('../src/sim/config');
+  const solo = new Sim({ level: makeTestLevel(), seed: 9, startX: 100 });
+  const split = coopSim({ coop: { ruleset: 'split' } });
+  const shared = coopSim({ coop: { ruleset: 'shared' } });
+  solo.powers.energy = 20;
+  split.powers.energy = 20;
+  shared.powers.energy = 20;
+  for (let i = 0; i < 60; i++) {
+    solo.tick();
+    split.tick();
+    shared.tick();
+  }
+  const soloGain = solo.powers.energy - 20;
+  const splitGain = split.powers.energy - 20;
+  const sharedGain = shared.powers.energy - 20;
+  assert.ok(Math.abs(splitGain - soloGain) < 0.05, 'Split Powers should match Solo Faith regen');
+  assert.ok(
+    Math.abs(sharedGain - soloGain * COOP.sharedRegenScale) < 0.05,
+    `Shared Custody gain (${sharedGain.toFixed(3)}) should match Solo * ${COOP.sharedRegenScale} (${(soloGain * COOP.sharedRegenScale).toFixed(3)})`,
+  );
+});
+
+test('Phase 2 round 2: Lobby displays Shared Keyboard caveat only for Double Booking + Shared Keyboard', async () => {
+  const { CoopLobby } = await import('../src/ui/coop-lobby');
+  const dom = installFakeDom();
+  try {
+    const host = dom.document.createElement('div') as unknown as HTMLElement;
+    const lobby = new CoopLobby(host, {
+      isLevelUnlocked: () => true,
+      getLoadout: () => ['gust', 'earth', 'boulder'],
+      onStart() {},
+      onBack() {},
+      onCue() {},
+    });
+    lobby.show();
+    const root = host as unknown as FakeElement;
+    const findClass = (cls: string): FakeElement | null => {
+      let found: FakeElement | null = null;
+      const walk = (n: FakeElement) => {
+        if (!found && n.classList.contains(cls)) found = n;
+        for (const ch of n.children) walk(ch);
+      };
+      walk(root);
+      return found;
+    };
+    const clickAttr = (attr: 'mpMode' | 'input', value: string) => {
+      let target: FakeElement | null = null;
+      const walk = (n: FakeElement) => {
+        if (!target && n.dataset[attr] === value) target = n;
+        for (const ch of n.children) walk(ch);
+      };
+      walk(root);
+      if (!target) throw new Error(`missing button ${attr}=${value}`);
+      (target as FakeElement).trigger('click');
+    };
+
+    // Double Booking + Shared Keyboard -> shows caveat.
+    clickAttr('mpMode', 'doubleBooking');
+    clickAttr('input', 'shared-keyboard');
+    assert.ok(findClass('coop-input-caveat'), 'Double Booking + Shared Keyboard must show caveat');
+
+    // Double Booking + KBM/Pad -> hides caveat.
+    clickAttr('input', 'kbm-pad');
+    assert.equal(findClass('coop-input-caveat'), null, 'Double Booking + kbm-pad must omit caveat');
+
+    // Friend Mode + Shared Keyboard -> hides caveat.
+    clickAttr('mpMode', 'friend');
+    clickAttr('input', 'shared-keyboard');
+    assert.equal(findClass('coop-input-caveat'), null, 'Friend Mode + shared-keyboard must omit caveat');
+  } finally {
+    dom.restore();
+  }
+});
+
+test('Phase 3 round 2: LevelLoadingOverlay renders bespoke Local MP copy and preserves solo defaults', async () => {
+  const { LevelLoadingOverlay } = await import('../src/ui/level-loading');
+  const { getLevel } = await import('../src/sim/level');
+  const dom = installFakeDom();
+  try {
+    const entry = getLevel('tutorial')!;
+    const findText = (root: FakeElement, cls: string): string => {
+      let out = '';
+      const walk = (n: FakeElement) => {
+        if (!out && n.classList.contains(cls)) out = n.textContent;
+        for (const ch of n.children) walk(ch);
+      };
+      walk(root);
+      return out;
+    };
+
+    // Local MP descriptor replaces solo Casual Stroll & Gary quote.
+    const mpHost = dom.document.createElement('div') as unknown as HTMLElement;
+    const mpOverlay = new LevelLoadingOverlay(mpHost, {
+      entry,
+      isReducedMotion: () => true,
+      onDeploy: () => {},
+      mode: 'casual',
+      localMp: {
+        kind: 'auditor',
+        modeLabel: "The Auditor's Shift",
+        detailLabel: 'Quick Shift · 2 Rounds',
+        quoteLabel: 'AUDIT DIVISION:',
+        quoteText: 'form 27b is ready.',
+        loadLines: ['Printing Form 27B…'],
+      },
+    });
+    const mpRoot = mpHost as unknown as FakeElement;
+    assert.equal(mpOverlay.root.dataset.localMp, 'auditor');
+    assert.equal(findText(mpRoot, 'll-mode-label'), "The Auditor's Shift");
+    assert.doesNotMatch(mpRoot.textContent, /Casual Stroll/);
+    assert.match(findText(mpRoot, 'll-rule-pill'), /Quick Shift · 2 Rounds/);
+    assert.match(findText(mpRoot, 'll-dispatch-head'), /Solo records untouched/);
+    assert.equal(findText(mpRoot, 'll-quote-label'), 'AUDIT DIVISION:');
+    assert.match(findText(mpRoot, 'll-quote-text'), /form 27b is ready/);
+    assert.equal(findText(mpRoot, 'll-status'), 'Printing Form 27B…');
+    mpOverlay.dispose();
+
+    // Omitting localMp keeps solo Casual Stroll / Sunset Sprint behavior intact.
+    const soloHost = dom.document.createElement('div') as unknown as HTMLElement;
+    const soloOverlay = new LevelLoadingOverlay(soloHost, {
+      entry,
+      isReducedMotion: () => true,
+      onDeploy: () => {},
+      mode: 'casual',
+    });
+    const soloRoot = soloHost as unknown as FakeElement;
+    assert.equal(soloOverlay.root.dataset.localMp, undefined);
+    assert.equal(findText(soloRoot, 'll-mode-label'), 'Casual Stroll');
+    soloOverlay.dispose();
+
+    const sprintHost = dom.document.createElement('div') as unknown as HTMLElement;
+    const sprintOverlay = new LevelLoadingOverlay(sprintHost, {
+      entry,
+      isReducedMotion: () => true,
+      onDeploy: () => {},
+      mode: 'sprint',
+    });
+    assert.equal(findText(sprintHost as unknown as FakeElement, 'll-mode-label'), 'Sunset Sprint');
+    sprintOverlay.dispose();
   } finally {
     dom.restore();
   }

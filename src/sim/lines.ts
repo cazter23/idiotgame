@@ -77,6 +77,10 @@ export const LINES = {
 
   /** Diving into the pond. */
   dive: ['*gulp*', '*glub*', 'brb fish', 'deep breath! *gulp*'],
+  /** Keep Your Friend Alive: Playable Gary Ragdoll Dive / Hug Lunge shouts. */
+  friendDive: ['WHEEE!!', 'HUG TIME!!', 'CANNONBALL!!', 'NO HANDS!!'],
+  /** Keep Your Friend Alive: Anti-stall Sun Pull urge shouts. */
+  sunPull: ['OOOH SUN!!', 'SUN CALLING!!', 'UPHILL TIME!!', 'SHINY SKY!!'],
   /** Jumping into the chasm after the coin. */
   jump: ['wheee!', 'geronimooo', 'coin here i come', 'YOLO'],
   /** Blind uphill panic sprint while chased by an angry bee swarm. */

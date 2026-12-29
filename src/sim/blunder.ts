@@ -32,6 +32,64 @@ export interface BlunderDebris {
 
 export type BlunderRide = 'barrel' | 'flume';
 
+export interface BlunderRiderState {
+  ride: BlunderRide | null;
+  barrelX: number;
+  barrelY: number;
+  previousBarrelX: number;
+  previousBarrelY: number;
+  barrelAngle: number;
+  previousBarrelAngle: number;
+  barrelBrokenAt: number;
+  barrelDetachedAt: number;
+  barrelFreeVx: number;
+  barrelFreeVy: number;
+  barrelBrakingUntil: number;
+  flumeLogX: number;
+  flumeLogY: number;
+  previousFlumeLogX: number;
+  previousFlumeLogY: number;
+  flumeLogAngle: number;
+  previousFlumeLogAngle: number;
+  flumeLogVx: number;
+  flumeLogVy: number;
+  flumeLogFree: boolean;
+  flumeLogFloating: boolean;
+  flumeSplashedAt: number;
+  flumeHopUntil: number;
+  flumeDismounted: boolean;
+}
+
+function makeBlunderRider(): BlunderRiderState {
+  return {
+    ride: null,
+    barrelX: blunder.barrel.startX,
+    barrelY: 0,
+    previousBarrelX: blunder.barrel.startX,
+    previousBarrelY: 0,
+    barrelAngle: 0,
+    previousBarrelAngle: 0,
+    barrelBrokenAt: -Infinity,
+    barrelDetachedAt: -Infinity,
+    barrelFreeVx: 0,
+    barrelFreeVy: 0,
+    barrelBrakingUntil: 0,
+    flumeLogX: blunder.flume.startX,
+    flumeLogY: 0,
+    previousFlumeLogX: blunder.flume.startX,
+    previousFlumeLogY: 0,
+    flumeLogAngle: 0.24,
+    previousFlumeLogAngle: 0.24,
+    flumeLogVx: 0,
+    flumeLogVy: 0,
+    flumeLogFree: false,
+    flumeLogFloating: false,
+    flumeSplashedAt: -Infinity,
+    flumeHopUntil: 0,
+    flumeDismounted: false,
+  };
+}
+
 export interface BridgePlank {
   readonly index: number;
   readonly homeX: number;
@@ -88,26 +146,46 @@ export function flumeTroughY(x: number): number {
  */
 export class BlunderRun {
   generation = 0;
-  ride: BlunderRide | null = null;
+  private readonly riders: Record<1 | 2, BlunderRiderState> = {
+    1: makeBlunderRider(),
+    2: makeBlunderRider(),
+  };
+  /** Per-racer ride state for Double Booking (slot 1 backs all legacy top-level accessors). */
+  riderFor(slot: 1 | 2): BlunderRiderState {
+    return this.riders[slot];
+  }
+  get ride(): BlunderRide | null { return this.riders[1].ride; }
+  set ride(v: BlunderRide | null) { this.riders[1].ride = v; }
   readonly debris: BlunderDebris[] = [];
 
   // Act 1A: Destructible Ranger Apiary yard
   apiaryFenceBrokenAt = -Infinity;
   honeyShedBrokenAt = -Infinity;
 
-  // Act 1B: Runaway Honey Barrel ride
-  barrelX: number = blunder.barrel.startX;
-  barrelY = 0;
-  previousBarrelX: number = blunder.barrel.startX;
-  previousBarrelY = 0;
-  barrelAngle = 0;
-  previousBarrelAngle = 0;
+  // Act 1B: Runaway Honey Barrel ride (slot 1 accessors keep solo & legacy views identical)
+  get barrelX(): number { return this.riders[1].barrelX; }
+  set barrelX(v: number) { this.riders[1].barrelX = v; }
+  get barrelY(): number { return this.riders[1].barrelY; }
+  set barrelY(v: number) { this.riders[1].barrelY = v; }
+  get previousBarrelX(): number { return this.riders[1].previousBarrelX; }
+  set previousBarrelX(v: number) { this.riders[1].previousBarrelX = v; }
+  get previousBarrelY(): number { return this.riders[1].previousBarrelY; }
+  set previousBarrelY(v: number) { this.riders[1].previousBarrelY = v; }
+  get barrelAngle(): number { return this.riders[1].barrelAngle; }
+  set barrelAngle(v: number) { this.riders[1].barrelAngle = v; }
+  get previousBarrelAngle(): number { return this.riders[1].previousBarrelAngle; }
+  set previousBarrelAngle(v: number) { this.riders[1].previousBarrelAngle = v; }
   barrelChockBrokenAt = -Infinity;
-  barrelBrokenAt = -Infinity;
-  barrelDetachedAt = -Infinity;
-  barrelFreeVx = 0;
-  barrelFreeVy = 0;
-  barrelBrakingUntil = 0;
+  get barrelBrokenAt(): number { return this.riders[1].barrelBrokenAt; }
+  set barrelBrokenAt(v: number) { this.riders[1].barrelBrokenAt = v; }
+  get barrelDetachedAt(): number { return this.riders[1].barrelDetachedAt; }
+  set barrelDetachedAt(v: number) { this.riders[1].barrelDetachedAt = v; }
+  get barrelFreeVx(): number { return this.riders[1].barrelFreeVx; }
+  set barrelFreeVx(v: number) { this.riders[1].barrelFreeVx = v; }
+  get barrelFreeVy(): number { return this.riders[1].barrelFreeVy; }
+  set barrelFreeVy(v: number) { this.riders[1].barrelFreeVy = v; }
+  get barrelBrakingUntil(): number { return this.riders[1].barrelBrakingUntil; }
+  set barrelBrakingUntil(v: number) { this.riders[1].barrelBrakingUntil = v; }
   orchardFenceBrokenAt = -Infinity;
   orchardCratesBrokenAt = -Infinity;
   orchardPineBrokenAt = -Infinity;
@@ -144,22 +222,31 @@ export class BlunderRun {
     active: false,
   }));
 
-  // Act 3B: Cedar Log Flume
-  flumeLogX: number = blunder.flume.startX;
-  flumeLogY = 0;
-  previousFlumeLogX: number = blunder.flume.startX;
-  previousFlumeLogY = 0;
-  flumeLogAngle = 0.24;
-  previousFlumeLogAngle = 0.24;
-  flumeLogVx = 0;
-  flumeLogVy = 0;
-  flumeLogFree = false;
-  flumeLogFloating = false;
+  // Act 3B: Cedar Log Flume (slot 1 accessors keep solo & legacy views identical)
+  get flumeLogX(): number { return this.riders[1].flumeLogX; }
+  set flumeLogX(v: number) { this.riders[1].flumeLogX = v; }
+  get flumeLogY(): number { return this.riders[1].flumeLogY; }
+  set flumeLogY(v: number) { this.riders[1].flumeLogY = v; }
+  get previousFlumeLogX(): number { return this.riders[1].previousFlumeLogX; }
+  set previousFlumeLogX(v: number) { this.riders[1].previousFlumeLogX = v; }
+  get previousFlumeLogY(): number { return this.riders[1].previousFlumeLogY; }
+  set previousFlumeLogY(v: number) { this.riders[1].previousFlumeLogY = v; }
+  get flumeLogAngle(): number { return this.riders[1].flumeLogAngle; }
+  set flumeLogAngle(v: number) { this.riders[1].flumeLogAngle = v; }
+  get previousFlumeLogAngle(): number { return this.riders[1].previousFlumeLogAngle; }
+  set previousFlumeLogAngle(v: number) { this.riders[1].previousFlumeLogAngle = v; }
+  get flumeLogVx(): number { return this.riders[1].flumeLogVx; }
+  set flumeLogVx(v: number) { this.riders[1].flumeLogVx = v; }
+  get flumeLogVy(): number { return this.riders[1].flumeLogVy; }
+  set flumeLogVy(v: number) { this.riders[1].flumeLogVy = v; }
+  get flumeLogFree(): boolean { return this.riders[1].flumeLogFree; }
+  set flumeLogFree(v: boolean) { this.riders[1].flumeLogFree = v; }
+  get flumeLogFloating(): boolean { return this.riders[1].flumeLogFloating; }
+  set flumeLogFloating(v: boolean) { this.riders[1].flumeLogFloating = v; }
   flumeBeamBrokenAt = -Infinity;
-  flumeSplashedAt = -Infinity;
+  get flumeSplashedAt(): number { return this.riders[1].flumeSplashedAt; }
+  set flumeSplashedAt(v: number) { this.riders[1].flumeSplashedAt = v; }
   private flumeWarned = false;
-  private flumeHopUntil = 0;
-  private flumeDismounted = false;
 
   // Act 4B: Condemned Fire Lookout Tower
   lookoutState: LookoutState = 'standing';
@@ -173,7 +260,6 @@ export class BlunderRun {
   lookoutBridgedAt = -Infinity;
   private lookoutBridgeBody: Matter.Body;
   private lookoutWarned = false;
-  private lookoutCrushed = false;
 
   // Act 5: Stalking Thunderhead Supercell & Summit Weather-Vane
   supercellState: SupercellState = 'idle';
@@ -199,6 +285,7 @@ export class BlunderRun {
   vaneStruckAt = -Infinity;
 
   private handledSkyRocks = new Set<number>();
+  private lastCheckpointIdxBySlot: Record<1 | 2, number> = { 1: -1, 2: -1 };
   private lastCheckpointIdx = -1;
   private handlingEvent = false;
 
@@ -264,23 +351,23 @@ export class BlunderRun {
     this.reset(sim.level.start.x);
   }
 
-  /** True when Gary is over a wide abyssal crossing (triggers wider diorama camera pullback). */
+  /** True when either Gary is over a wide abyssal crossing (triggers wider diorama camera pullback). */
   get crossing(): boolean {
-    const x = this.sim.gary.x;
-    return (
-      (x > blunder.bridge.x1 - 240 && x < blunder.bridge.x2 + 120) ||
-      (x > blunder.flume.gapX1 - 220 && x < blunder.flume.gapX2 + 160) ||
-      (x > blunder.lookout.baseX - 260 && x < blunder.lookout.gorgeX2 + 140)
+    return this.sim.garys.some(
+      (g) =>
+        (g.x > blunder.bridge.x1 - 240 && g.x < blunder.bridge.x2 + 120) ||
+        (g.x > blunder.flume.gapX1 - 220 && g.x < blunder.flume.gapX2 + 160) ||
+        (g.x > blunder.lookout.baseX - 260 && g.x < blunder.lookout.gorgeX2 + 140),
     );
   }
 
-  /** True while the Stalking Supercell is actively hunting Gary on Thunderhead Ridge. */
+  /** True while the Stalking Supercell is actively hunting either Gary on Thunderhead Ridge. */
   get chase(): boolean {
-    const x = this.sim.gary.x;
     return (
-      x >= blunder.supercell.startX - 80 &&
-      x < blunder.supercell.vaneTriggerX + 60 &&
-      this.supercellState !== 'dissipated'
+      this.supercellState !== 'dissipated' &&
+      this.sim.garys.some(
+        (g) => g.x >= blunder.supercell.startX - 80 && g.x < blunder.supercell.vaneTriggerX + 60,
+      )
     );
   }
 
@@ -313,11 +400,12 @@ export class BlunderRun {
     );
   }
 
-  /** Suppress generic impact splats during intentional ride bounces/dismounts. */
-  wreck(): boolean {
-    if (this.ride === 'barrel' || this.ride === 'flume') return true;
+  /** Suppress generic impact splats during intentional ride bounces/dismounts for `g`. */
+  wreck(g: Sim['gary'] = this.sim.gary): boolean {
+    const r = this.riders[g === this.sim.gary2 ? 2 : 1];
+    if (r.ride === 'barrel' || r.ride === 'flume') return true;
     const now = this.sim.now;
-    if (now - this.barrelBrokenAt < 450 || now - this.flumeSplashedAt < 650 || now - this.vaneStruckAt < 900) {
+    if (now - r.barrelBrokenAt < 450 || now - r.flumeSplashedAt < 650 || now - this.vaneStruckAt < 900) {
       return true;
     }
     return false;
@@ -325,7 +413,8 @@ export class BlunderRun {
 
   reset(startX = 0) {
     this.generation++;
-    this.ride = null;
+    this.riders[1] = makeBlunderRider();
+    this.riders[2] = makeBlunderRider();
     this.debris.length = 0;
     this.handledSkyRocks.clear();
 
@@ -410,8 +499,14 @@ export class BlunderRun {
     this.flumeBeamBrokenAt = startX > blunder.flume.beamX + 120 ? 0 : -Infinity;
     this.flumeSplashedAt = startX > blunder.flume.endX + 80 ? 0 : -Infinity;
     this.flumeWarned = startX > blunder.flume.startX;
-    this.flumeHopUntil = 0;
-    this.flumeDismounted = startX > blunder.flume.endX;
+    this.riders[1].flumeHopUntil = 0;
+    this.riders[1].flumeDismounted = startX > blunder.flume.endX;
+    this.riders[2].flumeLogX = this.riders[2].previousFlumeLogX = this.riders[1].flumeLogX;
+    this.riders[2].flumeLogY = this.riders[2].previousFlumeLogY = this.riders[1].flumeLogY;
+    this.riders[2].flumeLogAngle = this.riders[2].previousFlumeLogAngle = this.riders[1].flumeLogAngle;
+    this.riders[2].flumeLogFloating = this.riders[1].flumeLogFloating;
+    this.riders[2].flumeDismounted = this.riders[1].flumeDismounted;
+    this.riders[2].barrelBrokenAt = startX > blunder.barrel.bumperX + 40 ? 0 : -Infinity;
 
     // Act 4B
     const pastLookout = startX > blunder.lookout.gorgeX2 - 40;
@@ -424,7 +519,6 @@ export class BlunderRun {
     this.lookoutBraceBrokenAt = pastLookout ? 0 : -Infinity;
     this.lookoutBridgedAt = pastLookout ? 0 : -Infinity;
     this.lookoutWarned = pastLookout;
-    this.lookoutCrushed = false;
     this.setLookoutBridgeActive(pastLookout);
 
     // Act 5
@@ -449,6 +543,8 @@ export class BlunderRun {
     for (let i = 0; i < blunder.checkpoints.length; i++) {
       if (startX >= blunder.checkpoints[i] - 20) this.lastCheckpointIdx = i;
     }
+    this.lastCheckpointIdxBySlot[1] = this.lastCheckpointIdx;
+    this.lastCheckpointIdxBySlot[2] = this.lastCheckpointIdx;
 
     // Support direct warp (?at=<x>) onto the bridge or inside rides gracefully.
     if (startX > blunder.bridge.x1 + 10 && startX < blunder.bridge.x2 - 10) {
@@ -566,16 +662,19 @@ export class BlunderRun {
 
   gust(x: number, y: number, dx: number, dy: number, strength: number) {
     const now = this.sim.now;
-    const g = this.sim.gary;
     const reach = POWERS.gust.radius + 95;
 
-    // Act 1B: Gust controls the runaway Honey Barrel (back to brake, forward to speed up, up to hop!).
-    if (this.ride === 'barrel' && Math.hypot(g.x - x, g.y - y) < reach) {
-      const vx = g.body.velocity.x + dx * strength * 0.14;
-      const vy = dy < -0.35 ? Math.min(g.body.velocity.y, -7.2) : g.body.velocity.y;
-      Body.setVelocity(g.body, { x: clamp(vx, 1.4, B.barrelMaxSpeed + 1.5), y: vy });
-      if (dx < -0.25) this.barrelBrakingUntil = now + 700;
-      this.spray(this.barrelX, this.barrelY, 'leaf', 4, dx * 4);
+    // Act 1B: Gust controls any runaway Honey Barrel rider in reach (back to brake, forward to speed up, up to hop!).
+    for (const g of this.sim.garys) {
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      const r = this.riders[slot];
+      if (r.ride === 'barrel' && Math.hypot(g.x - x, g.y - y) < reach) {
+        const vx = g.body.velocity.x + dx * strength * 0.14;
+        const vy = dy < -0.35 ? Math.min(g.body.velocity.y, -7.2) : g.body.velocity.y;
+        Body.setVelocity(g.body, { x: clamp(vx, 1.4, B.barrelMaxSpeed + 1.5), y: vy });
+        if (dx < -0.25) r.barrelBrakingUntil = now + 700;
+        this.spray(r.barrelX, r.barrelY, 'leaf', 4, dx * 4);
+      }
     }
 
     // Act 2B: Gust sways the Rope Suspension Bridge visibly.
@@ -588,17 +687,21 @@ export class BlunderRun {
       this.spray(blunder.lumberyard.logPileX, this.sim.heightAt(blunder.lumberyard.logPileX) - 24, 'leaf', 4, dx * 4);
     }
 
-    // Act 3B: Upward Gust during the Cedar Log Flume lets Gary hop over the overhead beam or clear the broken gap!
-    if (this.ride === 'flume' && Math.hypot(g.x - x, g.y - y) < reach) {
-      if (dy < -0.25) {
-        this.flumeHopUntil = Math.max(this.flumeHopUntil, now + 680);
-        Body.setVelocity(g.body, {
-          x: Math.max(g.body.velocity.x, B.flumeSpeed + 0.8),
-          y: Math.min(g.body.velocity.y, -8.2),
-        });
-        this.spray(g.x, g.y + 12, 'water', 6, 3);
-      } else if (dx > 0.25) {
-        Body.setVelocity(g.body, { x: Math.min(9.5, g.body.velocity.x + 1.8), y: g.body.velocity.y });
+    // Act 3B: Upward Gust during the Cedar Log Flume lets any rider hop over the overhead beam or clear the broken gap!
+    for (const g of this.sim.garys) {
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      const r = this.riders[slot];
+      if (r.ride === 'flume' && Math.hypot(g.x - x, g.y - y) < reach) {
+        if (dy < -0.25) {
+          r.flumeHopUntil = Math.max(r.flumeHopUntil, now + 680);
+          Body.setVelocity(g.body, {
+            x: Math.max(g.body.velocity.x, B.flumeSpeed + 0.8),
+            y: Math.min(g.body.velocity.y, -8.2),
+          });
+          this.spray(g.x, g.y + 12, 'water', 6, 3);
+        } else if (dx > 0.25) {
+          Body.setVelocity(g.body, { x: Math.min(9.5, g.body.velocity.x + 1.8), y: g.body.velocity.y });
+        }
       }
     }
 
@@ -636,8 +739,11 @@ export class BlunderRun {
           }
           this.supercellTargetPinned = true;
         }
-      } else if (this.supercellState === 'locking' && Math.hypot(g.x - x, g.y - y) < reach) {
-        // Dodging with a Gust on Gary freezes auto-tracking so the reticle doesn't rubber-band back onto him.
+      } else if (
+        this.supercellState === 'locking' &&
+        this.sim.garys.some((gr) => gr.alive && Math.hypot(gr.x - x, gr.y - y) < reach)
+      ) {
+        // Dodging with a Gust on either Gary freezes auto-tracking so the reticle doesn't rubber-band back onto them.
         this.supercellTargetPinned = true;
       }
     }
@@ -645,7 +751,6 @@ export class BlunderRun {
 
   tick() {
     const now = this.sim.now;
-    const g = this.sim.gary;
 
     this.advanceCheckpoints();
     this.pollSkyBoulderImpacts(now);
@@ -659,20 +764,24 @@ export class BlunderRun {
     this.tickSupercell(now);
     this.tickDebris(now);
 
-    // Clear ride cleanly on death
-    if (!g.alive && this.ride) this.ride = null;
+    // Clear each rider's ride cleanly on death
+    for (const g of this.sim.garys) {
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      if (!g.alive && this.riders[slot].ride) this.riders[slot].ride = null;
+    }
   }
 
   private advanceCheckpoints() {
-    const g = this.sim.gary;
-    if (!g.alive || this.sim.modifiers.ironGary) return;
-    for (let i = this.lastCheckpointIdx + 1; i < blunder.checkpoints.length; i++) {
-      const cx = blunder.checkpoints[i];
-      if (g.x >= cx) {
-        this.lastCheckpointIdx = i;
-        if (cx > this.sim.checkpoint.x) {
-          this.sim.checkpoint = { x: cx, y: this.sim.heightAt(cx) - GARY.radius - 4 };
-          this.sim.message('Trail checkpoint reached · Saved', 1800);
+    if (this.sim.modifiers.ironGary) return;
+    for (const g of this.sim.garys) {
+      if (!g.alive) continue;
+      const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
+      for (let i = this.lastCheckpointIdxBySlot[slot] + 1; i < blunder.checkpoints.length; i++) {
+        const cx = blunder.checkpoints[i];
+        if (g.x >= cx) {
+          this.lastCheckpointIdxBySlot[slot] = i;
+          if (slot === 1) this.lastCheckpointIdx = i;
+          this.sim.advanceTrailCheckpoint(g, cx, this.sim.heightAt(cx) - GARY.radius - 4);
         }
       }
     }
@@ -802,28 +911,34 @@ export class BlunderRun {
   }
 
   private tickBarrel(now: number) {
-    const g = this.sim.gary;
-    this.previousBarrelX = this.barrelX;
-    this.previousBarrelY = this.barrelY;
-    this.previousBarrelAngle = this.barrelAngle;
+    for (const g of this.sim.garys) {
+      this.tickBarrelFor(g, g === this.sim.gary2 ? 2 : 1, now);
+    }
+  }
 
-    if (this.barrelBrokenAt >= 0) return;
+  private tickBarrelFor(g: Sim['gary'], slot: 1 | 2, now: number) {
+    const r = this.riders[slot];
+    r.previousBarrelX = r.barrelX;
+    r.previousBarrelY = r.barrelY;
+    r.previousBarrelAngle = r.barrelAngle;
+
+    if (r.barrelBrokenAt >= 0) return;
 
     // Detached runaway barrel after Gary gets clotheslined off it: keep rolling briefly before bursting!
-    if (this.barrelDetachedAt >= 0) {
-      this.barrelX += this.barrelFreeVx;
-      const gY = this.sim.heightAt(this.barrelX);
-      this.barrelFreeVy = Math.min(11, this.barrelFreeVy + 0.38);
-      this.barrelY += this.barrelFreeVy;
-      if (this.barrelY > gY - 23) {
-        this.barrelY = gY - 23;
-        this.barrelFreeVy = -Math.abs(this.barrelFreeVy) * 0.28;
+    if (r.barrelDetachedAt >= 0) {
+      r.barrelX += r.barrelFreeVx;
+      const gY = this.sim.heightAt(r.barrelX);
+      r.barrelFreeVy = Math.min(11, r.barrelFreeVy + 0.38);
+      r.barrelY += r.barrelFreeVy;
+      if (r.barrelY > gY - 23) {
+        r.barrelY = gY - 23;
+        r.barrelFreeVy = -Math.abs(r.barrelFreeVy) * 0.28;
       }
-      this.barrelAngle += this.barrelFreeVx * 0.05;
-      if (now - this.barrelDetachedAt > 620 || this.barrelX >= blunder.barrel.bumperX - 24) {
-        this.barrelBrokenAt = now;
-        this.spray(this.barrelX, this.barrelY, 'wood', 12, 4);
-        this.spray(this.barrelX, this.barrelY, 'honey', 8, 3);
+      r.barrelAngle += r.barrelFreeVx * 0.05;
+      if (now - r.barrelDetachedAt > 620 || r.barrelX >= blunder.barrel.bumperX - 24) {
+        r.barrelBrokenAt = now;
+        this.spray(r.barrelX, r.barrelY, 'wood', 12, 4);
+        this.spray(r.barrelX, r.barrelY, 'honey', 8, 3);
       }
       return;
     }
@@ -834,17 +949,19 @@ export class BlunderRun {
       g.say('! BIG BARREL!!', 1500, 'lure');
     }
 
-    // Mount the runaway Honey Barrel
-    if (
-      this.ride !== 'barrel' &&
-      this.barrelChockBrokenAt < 0 &&
+    // Mount the runaway Honey Barrel (in Double Booking, each racer gets their own barrel!)
+    const canMount =
+      r.ride !== 'barrel' &&
+      (slot === 2 || this.barrelChockBrokenAt < 0) &&
       g.alive &&
       Math.abs(g.x - blunder.barrel.startX) < 38 &&
-      g.y > this.barrelY - 60
-    ) {
-      this.ride = 'barrel';
-      this.barrelChockBrokenAt = now;
+      g.y > (slot === 2 ? this.sim.heightAt(blunder.barrel.startX) - 23 : r.barrelY) - 60;
+    if (canMount) {
+      r.ride = 'barrel';
+      if (this.barrelChockBrokenAt < 0) this.barrelChockBrokenAt = now;
       const cy = this.sim.heightAt(blunder.barrel.startX);
+      r.barrelX = r.previousBarrelX = g.x;
+      r.barrelY = r.previousBarrelY = cy - 23;
       this.spray(blunder.barrel.startX + 20, cy - 12, 'wood', 9, 4);
       this.spray(blunder.barrel.startX, cy - 22, 'honey', 6, 2);
       Body.setVelocity(g.body, { x: B.barrelMinSpeed + 0.6, y: -1.4 });
@@ -852,9 +969,9 @@ export class BlunderRun {
       this.sim.emit({ type: 'powderLand', x: blunder.barrel.startX, y: cy });
     }
 
-    if (this.ride !== 'barrel') return;
+    if (r.ride !== 'barrel') return;
     if (!g.alive) {
-      this.ride = null;
+      r.ride = null;
       return;
     }
 
@@ -867,8 +984,8 @@ export class BlunderRun {
     const onGround = !overCreek && g.y >= groundY - GARY.radius - 46;
 
     if (onGround) {
-      const accel = now < this.barrelBrakingUntil ? -0.09 : B.barrelAccel;
-      const nextVx = clamp(g.body.velocity.x + accel, now < this.barrelBrakingUntil ? 1.8 : B.barrelMinSpeed, B.barrelMaxSpeed);
+      const accel = now < r.barrelBrakingUntil ? -0.09 : B.barrelAccel;
+      const nextVx = clamp(g.body.velocity.x + accel, now < r.barrelBrakingUntil ? 1.8 : B.barrelMinSpeed, B.barrelMaxSpeed);
       Body.setVelocity(g.body, { x: nextVx, y: g.body.velocity.y });
     }
 
@@ -884,13 +1001,13 @@ export class BlunderRun {
     }
 
     // Barrel rolls cleanly ON TOP of the ground (radius 23 px, zero terrain clipping!)
-    this.barrelX = g.x;
-    this.barrelY = overCreek ? g.y - 5 : Math.min(g.y - 5, groundY - 23);
-    this.barrelAngle += g.body.velocity.x * 0.042;
+    r.barrelX = g.x;
+    r.barrelY = overCreek ? g.y - 5 : Math.min(g.y - 5, groundY - 23);
+    r.barrelAngle += g.body.velocity.x * 0.042;
 
     // Periodic golden honey drip trail
     if (this.sim.random() < 0.14) {
-      this.spray(this.barrelX - 10, this.barrelY + 8, 'honey', 1, -1);
+      this.spray(r.barrelX - 10, r.barrelY + 8, 'honey', 1, -1);
     }
 
     // Destructible orchard fence & apple crates
@@ -920,16 +1037,16 @@ export class BlunderRun {
       const vaultedOver = g.y < pineGround - 92;
       if (!vaultedOver) {
         this.breakOrchardPine(now);
-        if (g.body.velocity.x > B.barrelSafeImpact && now >= this.barrelBrakingUntil) {
+        if (g.body.velocity.x > B.barrelSafeImpact && now >= r.barrelBrakingUntil) {
           // Clothesline whiplash! Detach the barrel forward and whip Gary backward/upward in a spinning cartwheel!
-          this.ride = null;
-          this.barrelDetachedAt = now;
-          this.barrelFreeVx = Math.max(5.8, g.body.velocity.x * 1.05);
-          this.barrelFreeVy = -1.6;
+          r.ride = null;
+          r.barrelDetachedAt = now;
+          r.barrelFreeVx = Math.max(5.8, g.body.velocity.x * 1.05);
+          r.barrelFreeVy = -1.6;
           Body.setPosition(g.body, { x: g.x - 10, y: g.y - 18 });
           g.prevVel = { x: -1.0, y: 1.4 };
           Body.setVelocity(g.body, { x: -6.8, y: -4.8 });
-          this.sim.killGary('Clotheslined by an autumn pine.', 'flung');
+          this.sim.killGary('Clotheslined by an autumn pine.', 'flung', g);
           return;
         }
         // Safe braked bump: splinters the rotted pine with a comical backward bonk recoil!
@@ -940,11 +1057,11 @@ export class BlunderRun {
 
     // Creek Gap fall check: dropping into the rushing creek dismounts & splats
     if (overCreek && g.y > blunder.barrel.creek.floorY - 46) {
-      this.ride = null;
-      this.barrelBrokenAt = now;
+      r.ride = null;
+      r.barrelBrokenAt = now;
       this.spray(g.x, g.y, 'water', 14, 2);
       this.spray(g.x, g.y, 'wood', 8, 2);
-      this.sim.killGary(g.line(CAUSES.fell), 'splat');
+      this.sim.killGary(g.line(CAUSES.fell), 'splat', g);
       return;
     }
 
@@ -955,8 +1072,8 @@ export class BlunderRun {
 
     // Mossy Boulder Bumper dismount at CP1!
     if (g.x >= blunder.barrel.bumperX - 24) {
-      this.ride = null;
-      this.barrelBrokenAt = now;
+      r.ride = null;
+      r.barrelBrokenAt = now;
       const by = this.sim.heightAt(blunder.barrel.bumperX);
       this.spray(blunder.barrel.bumperX, by - 26, 'wood', 14, 4);
       this.spray(blunder.barrel.bumperX, by - 26, 'honey', 10, 3);
@@ -985,30 +1102,31 @@ export class BlunderRun {
       }
     }
 
-    // Or launch Gary forward in a high arc right over Goat #1 if he's standing on the left half of the seesaw!
-    const g = this.sim.gary;
-    if (g.alive && g.x >= blunder.seesaw.pivotX - blunder.seesaw.halfSpan - 25 && g.x <= blunder.seesaw.pivotX + 25) {
-      g.ignoreImpactUntil = now + 850;
-      g.ecoLaunchUntil = now + 1100;
-      Body.setVelocity(g.body, { x: B.seesawLaunchVx * 1.1, y: -B.seesawLaunchVy * 0.85 });
-      g.say('wheee!!', 1200, 'thanks');
+    // Or launch any Gary forward in a high arc right over Goat #1 if standing on the left half of the seesaw!
+    for (const g of this.sim.garys) {
+      if (g.alive && g.x >= blunder.seesaw.pivotX - blunder.seesaw.halfSpan - 25 && g.x <= blunder.seesaw.pivotX + 25) {
+        g.ignoreImpactUntil = now + 850;
+        g.ecoLaunchUntil = now + 1100;
+        Body.setVelocity(g.body, { x: B.seesawLaunchVx * 1.1, y: -B.seesawLaunchVy * 0.85 });
+        g.say('wheee!!', 1200, 'thanks');
+      }
     }
   }
 
   private tickSeesaw(now: number) {
     this.previousSeesawAngle = this.seesawAngle;
-    const g = this.sim.gary;
     const px = blunder.seesaw.pivotX;
     const half = blunder.seesaw.halfSpan;
+    const onPlank = this.sim.garys.find((gr) => gr.alive && Math.abs(gr.x - px) <= half + 18);
     // Rest tilted left-down so Gary rolls smoothly onto the plank while the right bullseye target sticks high up in the air.
     let targetAngle = -0.32 + Math.sin(now * 0.0022) * 0.025;
-    if (g.alive && Math.abs(g.x - px) <= half + 18) {
-      const frac = clamp((g.x - px) / half, -1, 1);
+    if (onPlank) {
+      const frac = clamp((onPlank.x - px) / half, -1, 1);
       // Left half keeps the entry tip kissing the hillside; crossing past pivot tilts right end down to exit onto the slope.
       targetAngle = frac < 0 ? -0.32 - (1 + frac) * 0.02 : -0.26 + frac * 0.28;
       if (!this.seesawWarned && frac < -0.1) {
         this.seesawWarned = true;
-        g.say('ooh seesaw!!', 1300, 'lure');
+        onPlank.say('ooh seesaw!!', 1300, 'lure');
       }
     } else {
       // If Goat #1 steps onto the uphill end, its weight dips the right end slightly.
@@ -1054,17 +1172,20 @@ export class BlunderRun {
   }
 
   private tickBridge(now: number) {
-    const g = this.sim.gary;
+    const alive = this.sim.garys.filter((gr) => gr.alive);
     this.previousBridgeSway = this.bridgeSway;
 
     const windPush = this.sim.wind.dir * this.sim.wind.strength * 0.45;
     const idleSway = Math.sin(now * 0.0026) * 0.22 + windPush;
     this.bridgeSway += (idleSway - this.bridgeSway) * 0.08;
 
-    // Warn when Gary approaches the Rope Bridge
-    if (!this.bridgeWarned && g.alive && g.x >= blunder.bridge.x1 - 200 && g.x < blunder.bridge.x1 + 40) {
-      this.bridgeWarned = true;
-      g.say('! BRIDGE KING!!', 1500, 'lure');
+    // Warn when either Gary approaches the Rope Bridge
+    if (!this.bridgeWarned) {
+      const approacher = alive.find((gr) => gr.x >= blunder.bridge.x1 - 200 && gr.x < blunder.bridge.x1 + 40);
+      if (approacher) {
+        this.bridgeWarned = true;
+        approacher.say('! BRIDGE KING!!', 1500, 'lure');
+      }
     }
 
     // Find Bridge King Goat #2
@@ -1073,7 +1194,7 @@ export class BlunderRun {
     );
     if (
       bridgeGoat &&
-      g.x < blunder.bridge.x2 + 220 &&
+      this.sim.garys.some((gr) => gr.x < blunder.bridge.x2 + 220) &&
       bridgeGoat.body.position.y > blunder.bridge.leftY + 135 &&
       !bridgeGoat.dazed(now)
     ) {
@@ -1083,21 +1204,23 @@ export class BlunderRun {
 
     // Update each plank: dynamic sag, active footstep/rotted stress, headwind peril, and aggressive goat stomps!
     const headwindBlowing = this.sim.wind.phase === 'blow' && this.sim.wind.dir < 0;
+    const anyNearBridge = alive.some((gr) => gr.x >= blunder.bridge.x1 - 180);
     for (const p of this.planks) {
       if (p.broken) continue;
       let load = 0;
-      const gOnPlank = g.alive && Math.abs(g.x - p.homeX) <= p.width * 0.58 && Math.abs(g.y - p.baseY) < 48;
-      if (gOnPlank) {
-        load += 1;
-        const slowFactor = Math.abs(g.body.velocity.x) < 1.35 || headwindBlowing ? 1.35 : B.bridgeWalkCrackRate;
-        const rotFactor = p.rotted ? B.bridgeRottedRate : 1;
-        p.cracks = Math.min(1, p.cracks + (TICK_MS / B.bridgeCrackMs) * slowFactor * rotFactor);
+      for (const gr of alive) {
+        if (Math.abs(gr.x - p.homeX) <= p.width * 0.58 && Math.abs(gr.y - p.baseY) < 48) {
+          load += 1;
+          const slowFactor = Math.abs(gr.body.velocity.x) < 1.35 || headwindBlowing ? 1.35 : B.bridgeWalkCrackRate;
+          const rotFactor = p.rotted ? B.bridgeRottedRate : 1;
+          p.cracks = Math.min(1, p.cracks + (TICK_MS / B.bridgeCrackMs) * slowFactor * rotFactor);
+        }
       }
       if (bridgeGoat && Math.abs(bridgeGoat.x - p.homeX) <= p.width * 0.62 && Math.abs(bridgeGoat.body.position.y - p.baseY) < 54) {
         load += 1.35;
-        // Bridge King only cracks planks when actively charging while Gary is at the bridge;
-        // idle patrolling shouldn't collapse the bridge under him while Gary is still in Act 1.
-        if (g.x >= blunder.bridge.x1 - 180 && bridgeGoat.state === 'charge') {
+        // Bridge King only cracks planks when actively charging while a Gary is at the bridge;
+        // idle patrolling shouldn't collapse the bridge while players are still in Act 1.
+        if (anyNearBridge && bridgeGoat.state === 'charge') {
           p.cracks = Math.min(1, p.cracks + (TICK_MS / B.bridgeCrackMs) * 3.2 * (p.rotted ? 1.5 : 1));
         }
       }
@@ -1117,8 +1240,10 @@ export class BlunderRun {
       if (p.cracks >= 1) this.snapPlank(p, now);
     }
 
-    // Dramatic Indiana-Jones cable snap once Gary safely reaches the East Tower!
-    if (this.bridgeSnappedAt < 0 && g.alive && g.x >= blunder.bridge.snapTriggerX) {
+    // Dramatic Indiana-Jones cable snap once a Gary safely reaches the East Tower (and no rival is still mid-bridge)!
+    const anyPassedEast = alive.some((gr) => gr.x >= blunder.bridge.snapTriggerX);
+    const anyStillOnBridge = alive.some((gr) => gr.x > blunder.bridge.x1 - 40 && gr.x < blunder.bridge.snapTriggerX);
+    if (this.bridgeSnappedAt < 0 && anyPassedEast && !anyStillOnBridge) {
       this.bridgeSnappedAt = now;
       for (const p of this.planks) {
         if (!p.broken) this.snapPlank(p, now + p.index * 45);
@@ -1126,14 +1251,16 @@ export class BlunderRun {
       this.sim.emit({ type: 'boulderSmash', x: blunder.bridge.rightTowerX, y: blunder.bridge.rightY, r: 32 });
     }
 
-    // Canyon floor fatality if Gary plummets past the bridge into the canyon rocks
-    if (
-      g.alive &&
-      g.x > blunder.bridge.x1 + 12 &&
-      g.x < blunder.bridge.x2 - 12 &&
-      g.y > blunder.bridge.floorY - 46
-    ) {
-      this.sim.killGary(g.line(CAUSES.fell), 'splat');
+    // Canyon floor fatality if any Gary plummets past the bridge into the canyon rocks
+    for (const gr of this.sim.garys) {
+      if (
+        gr.alive &&
+        gr.x > blunder.bridge.x1 + 12 &&
+        gr.x < blunder.bridge.x2 - 12 &&
+        gr.y > blunder.bridge.floorY - 46
+      ) {
+        this.sim.killGary(gr.line(CAUSES.fell), 'splat', gr);
+      }
     }
   }
 
@@ -1234,45 +1361,51 @@ export class BlunderRun {
   }
 
   private tickFlume(now: number) {
-    const g = this.sim.gary;
-    this.previousFlumeLogX = this.flumeLogX;
-    this.previousFlumeLogY = this.flumeLogY;
-    this.previousFlumeLogAngle = this.flumeLogAngle;
+    for (const g of this.sim.garys) {
+      this.tickFlumeFor(g, g === this.sim.gary2 ? 2 : 1, now);
+    }
+  }
+
+  private tickFlumeFor(g: Sim['gary'], slot: 1 | 2, now: number) {
+    const r = this.riders[slot];
+    r.previousFlumeLogX = r.flumeLogX;
+    r.previousFlumeLogY = r.flumeLogY;
+    r.previousFlumeLogAngle = r.flumeLogAngle;
 
     // Persistent free-running cedar log: shoots out of the spout, dives into the scooped splashdown pool, and bobs!
-    if (this.flumeLogFree) {
+    if (r.flumeLogFree) {
       const sp = blunder.flume.splashPond;
-      if (!this.flumeLogFloating) {
-        this.flumeLogX += this.flumeLogVx;
-        this.flumeLogVy += 0.36;
-        this.flumeLogY += this.flumeLogVy;
-        this.flumeLogAngle = clamp(Math.atan2(this.flumeLogVy, Math.max(1.5, this.flumeLogVx)), -0.35, 0.58);
-        if (this.flumeLogX >= sp.x1 + 18 && this.flumeLogY >= sp.surfaceY + 6) {
-          this.flumeLogFloating = true;
-          this.flumeLogVy = Math.min(this.flumeLogVy * 0.42, 3.2);
-          this.flumeLogVx *= 0.45;
-          this.spray(this.flumeLogX, sp.surfaceY, 'water', 16, 4);
-        } else if (this.flumeLogX < sp.x1 + 18) {
-          const ty = flumeTroughY(this.flumeLogX) - 10;
-          if (this.flumeLogX < blunder.flume.endX && this.flumeLogY > ty) {
-            this.flumeLogY = ty;
-            this.flumeLogVy = 0.8;
+      if (!r.flumeLogFloating) {
+        r.flumeLogX += r.flumeLogVx;
+        r.flumeLogVy += 0.36;
+        r.flumeLogY += r.flumeLogVy;
+        r.flumeLogAngle = clamp(Math.atan2(r.flumeLogVy, Math.max(1.5, r.flumeLogVx)), -0.35, 0.58);
+        if (r.flumeLogX >= sp.x1 + 18 && r.flumeLogY >= sp.surfaceY + 6) {
+          r.flumeLogFloating = true;
+          r.flumeLogVy = Math.min(r.flumeLogVy * 0.42, 3.2);
+          r.flumeLogVx *= 0.45;
+          this.spray(r.flumeLogX, sp.surfaceY, 'water', 16, 4);
+        } else if (r.flumeLogX < sp.x1 + 18) {
+          const ty = flumeTroughY(r.flumeLogX) - 10;
+          if (r.flumeLogX < blunder.flume.endX && r.flumeLogY > ty) {
+            r.flumeLogY = ty;
+            r.flumeLogVy = 0.8;
           }
         }
       } else {
         // Gentle buoyant spring bobbing & settling inside the splashdown millpond!
-        const restX = clamp(this.flumeLogX + this.flumeLogVx, sp.x1 + 42, sp.x2 - 42);
-        this.flumeLogX = restX;
-        this.flumeLogVx *= 0.92;
+        const restX = clamp(r.flumeLogX + r.flumeLogVx, sp.x1 + 42, sp.x2 - 42);
+        r.flumeLogX = restX;
+        r.flumeLogVx *= 0.92;
         const targetY = sp.surfaceY + 4 + Math.sin(now * 0.0042) * 3.5;
-        this.flumeLogVy = (this.flumeLogVy + (targetY - this.flumeLogY) * 0.08) * 0.86;
-        this.flumeLogY += this.flumeLogVy;
+        r.flumeLogVy = (r.flumeLogVy + (targetY - r.flumeLogY) * 0.08) * 0.86;
+        r.flumeLogY += r.flumeLogVy;
         const targetAng = Math.sin(now * 0.0034) * 0.07;
-        this.flumeLogAngle += (targetAng - this.flumeLogAngle) * 0.1;
+        r.flumeLogAngle += (targetAng - r.flumeLogAngle) * 0.1;
       }
     }
 
-    if (this.flumeDismounted) return;
+    if (r.flumeDismounted) return;
 
     if (!this.flumeWarned && g.alive && g.x >= blunder.flume.startX - 200 && g.x < blunder.flume.startX) {
       this.flumeWarned = true;
@@ -1281,20 +1414,20 @@ export class BlunderRun {
 
     // Mount the Cedar Log at the top of the flume chute
     if (
-      this.ride !== 'flume' &&
+      r.ride !== 'flume' &&
       g.alive &&
       Math.abs(g.x - blunder.flume.startX) < 42 &&
       Math.abs(g.y - flumeTroughY(blunder.flume.startX)) < 68
     ) {
-      this.ride = 'flume';
+      r.ride = 'flume';
       Body.setVelocity(g.body, { x: B.flumeSpeed, y: 0.6 });
       this.spray(blunder.flume.startX, flumeTroughY(blunder.flume.startX), 'water', 10, 4);
       g.say('wheee!!', 1100, 'thanks');
     }
 
-    if (this.ride !== 'flume') return;
+    if (r.ride !== 'flume') return;
     if (!g.alive) {
-      this.ride = null;
+      r.ride = null;
       return;
     }
 
@@ -1302,7 +1435,7 @@ export class BlunderRun {
 
     const inGap = g.x > blunder.flume.gapX1 + 8 && g.x < blunder.flume.gapX2 - 8;
     const troughY = flumeTroughY(g.x);
-    const hopping = now < this.flumeHopUntil && g.y < troughY - 46;
+    const hopping = now < r.flumeHopUntil && g.y < troughY - 46;
 
     // Check if an Earth pillar or Nimbus pad bridges the Broken Trestle Gap!
     const gapBridged =
@@ -1324,7 +1457,6 @@ export class BlunderRun {
           Body.setVelocity(g.body, { x: Math.max(g.body.velocity.x, B.flumeSpeed), y: g.body.velocity.y });
         }
         if (gapBridged && g.x >= blunder.flume.gapX1 - 44 && g.x <= blunder.flume.gapX2 + 24) {
-          // Smoothly ramp Gary across the Earth-bridged broken trestle so a tall pillar never blocks the log!
           const bridgePillar = this.sim.powers.pillars.find(
             (p) => p.phase !== 'sink' && p.h > 40 && p.x >= blunder.flume.gapX1 - 36 && p.x <= blunder.flume.gapX2 + 36,
           );
@@ -1337,19 +1469,19 @@ export class BlunderRun {
       }
     } else if (g.y > blunder.flume.gapFloorY - 46) {
       // Fell through unbridged broken trestle gap into rocky rapids!
-      this.ride = null;
-      this.flumeDismounted = true;
+      r.ride = null;
+      r.flumeDismounted = true;
       this.spray(g.x, g.y, 'water', 14, 2);
       this.spray(g.x, g.y, 'wood', 8, 2);
-      this.sim.killGary(g.line(CAUSES.fell), 'splat');
+      this.sim.killGary(g.line(CAUSES.fell), 'splat', g);
       return;
     }
 
     // Track log under Gary (or at trough height when Gary hops a beam)
-    this.flumeLogX = g.x;
-    this.flumeLogY = hopping ? troughY - 10 : g.y + 16;
+    r.flumeLogX = g.x;
+    r.flumeLogY = hopping ? troughY - 10 : g.y + 16;
     if (this.sim.random() < 0.35 && !inGap) {
-      this.spray(this.flumeLogX - 18, this.flumeLogY + 4, 'water', 2, -2);
+      this.spray(r.flumeLogX - 18, r.flumeLogY + 4, 'water', 2, -2);
     }
 
     // Obstacle 1: Low Overhead Cross-Beam (smash with Sky Boulder or hop over with upward Gust!)
@@ -1357,28 +1489,27 @@ export class BlunderRun {
       const beamY = flumeTroughY(blunder.flume.beamX) - 54;
       if (g.y > beamY - 18) {
         this.breakFlumeBeam(now);
-        this.ride = null;
-        this.flumeDismounted = true;
-        // Let the empty cedar log shoot forward down the chute while Gary gets clotheslined backward!
-        this.flumeLogFree = true;
-        this.flumeLogVx = Math.max(B.flumeSpeed + 1.0, g.body.velocity.x);
-        this.flumeLogVy = 0.8;
+        r.ride = null;
+        r.flumeDismounted = true;
+        r.flumeLogFree = true;
+        r.flumeLogVx = Math.max(B.flumeSpeed + 1.0, g.body.velocity.x);
+        r.flumeLogVy = 0.8;
         Body.setPosition(g.body, { x: g.x - 10, y: g.y - 18 });
         g.prevVel = { x: -1.0, y: 1.5 };
         Body.setVelocity(g.body, { x: -6.5, y: -4.8 });
-        this.sim.killGary('Clotheslined by a lumber beam.', 'flung');
+        this.sim.killGary('Clotheslined by a lumber beam.', 'flung', g);
         return;
       }
     }
 
     // Flume mouth splashdown ski-jump! Gary launches cleanly while the cedar log dives & floats in the plunge pool!
     if (g.x >= blunder.flume.endX - 18) {
-      this.ride = null;
-      this.flumeDismounted = true;
-      this.flumeSplashedAt = now;
-      this.flumeLogFree = true;
-      this.flumeLogVx = 4.6;
-      this.flumeLogVy = -1.2;
+      r.ride = null;
+      r.flumeDismounted = true;
+      r.flumeSplashedAt = now;
+      r.flumeLogFree = true;
+      r.flumeLogVx = 4.6;
+      r.flumeLogVy = -1.2;
       g.ignoreImpactUntil = now + 750;
       g.ecoLaunchUntil = now + 900;
       Body.setVelocity(g.body, { x: B.flumeLaunchVx, y: -B.flumeLaunchVy });
@@ -1410,15 +1541,18 @@ export class BlunderRun {
   }
 
   private tickLookout(now: number) {
-    const g = this.sim.gary;
+    const alive = this.sim.garys.filter((gr) => gr.alive);
     this.previousLookoutAngle = this.lookoutAngle;
 
-    if (!this.lookoutWarned && g.alive && g.x >= blunder.lookout.triggerX - 140 && g.x < blunder.lookout.baseX) {
-      this.lookoutWarned = true;
-      g.say('! TALLEST TREEHOUSE!!', 1600, 'lure');
+    if (!this.lookoutWarned) {
+      const approacher = alive.find((gr) => gr.x >= blunder.lookout.triggerX - 140 && gr.x < blunder.lookout.baseX);
+      if (approacher) {
+        this.lookoutWarned = true;
+        approacher.say('! TALLEST TREEHOUSE!!', 1600, 'lure');
+      }
     }
 
-    if (this.lookoutState === 'standing' && g.alive && g.x >= blunder.lookout.triggerX) {
+    if (this.lookoutState === 'standing' && alive.some((gr) => gr.x >= blunder.lookout.triggerX)) {
       this.lookoutState = 'groaning';
       this.lookoutStateAt = now;
       this.lookoutStrikeAt = now;
@@ -1434,6 +1568,18 @@ export class BlunderRun {
       });
     }
 
+    const pauseAtLip = () => {
+      const stopX = blunder.lookout.gorgeX1 - 18;
+      for (const gr of alive) {
+        if (gr.x > blunder.lookout.baseX - 82 && gr.x < blunder.lookout.gorgeX1 + 12) {
+          if (gr.x > stopX) {
+            Body.setPosition(gr.body, { x: stopX, y: Math.min(gr.y, this.sim.heightAt(stopX) - GARY.radius) });
+          }
+          Body.setVelocity(gr.body, { x: Math.min(0, gr.body.velocity.x), y: gr.body.velocity.y });
+        }
+      }
+    };
+
     if (this.lookoutState === 'groaning') {
       const elapsed = now - this.lookoutStateAt;
       this.lookoutGroanProgress = clamp(elapsed / B.towerGroanMs, 0, 1);
@@ -1448,26 +1594,14 @@ export class BlunderRun {
         this.lookoutStateAt = now;
         this.sim.emit({ type: 'treeFall', x: blunder.lookout.baseX, y: this.sim.heightAt(blunder.lookout.baseX), cleared: 0 });
       }
-      // Pause Gary in awe right before the cliff lip during groan & fall (regardless of tip direction!)
-      // so he never rushes past into the gorge before the tower either flattens him or bridges the gap.
-      if (g.alive && g.x > blunder.lookout.baseX - 82 && g.x < blunder.lookout.gorgeX1 + 12) {
-        const stopX = blunder.lookout.gorgeX1 - 18;
-        if (g.x > stopX) {
-          Body.setPosition(g.body, { x: stopX, y: Math.min(g.y, this.sim.heightAt(stopX) - GARY.radius) });
-        }
-        Body.setVelocity(g.body, { x: Math.min(0, g.body.velocity.x), y: g.body.velocity.y });
-      }
+      // Pause any Gary in awe right before the cliff lip during groan & fall (regardless of tip direction!)
+      // so nobody rushes past into the gorge before the tower either flattens them or bridges the gap.
+      pauseAtLip();
     } else if (this.lookoutState === 'falling') {
       const u = clamp((now - this.lookoutStateAt) / B.towerFallMs, 0, 1);
       const ease = u * u;
       this.lookoutAngle = this.lookoutFallDir * (0.22 + ease * (Math.PI * 0.5 - 0.22));
-      if (g.alive && g.x > blunder.lookout.baseX - 82 && g.x < blunder.lookout.gorgeX1 + 12) {
-        const stopX = blunder.lookout.gorgeX1 - 18;
-        if (g.x > stopX) {
-          Body.setPosition(g.body, { x: stopX, y: Math.min(g.y, this.sim.heightAt(stopX) - GARY.radius) });
-        }
-        Body.setVelocity(g.body, { x: Math.min(0, g.body.velocity.x), y: g.body.velocity.y });
-      }
+      pauseAtLip();
       if (u >= 1) {
         const baseY = this.sim.heightAt(blunder.lookout.baseX);
         if (this.lookoutFallDir === 1) {
@@ -1478,7 +1612,8 @@ export class BlunderRun {
           this.spray(blunder.lookout.gorgeX2, baseY - 12, 'shingle', 14, 5);
           this.spray(blunder.lookout.gorgeX2 - 80, baseY - 16, 'wood', 12, 3);
           this.spray(blunder.lookout.gorgeX2, baseY - 10, 'rock', 8, 2);
-          if (g.alive) g.say('free bridge!!', 1200, 'thanks');
+          const speaker = alive.find((gr) => Math.abs(gr.x - blunder.lookout.baseX) < 380) ?? alive[0];
+          if (speaker) speaker.say('free bridge!!', 1200, 'thanks');
           this.sim.emit({ type: 'boulderSmash', x: blunder.lookout.gorgeX2, y: baseY, r: 34 });
           this.sim.emit({ type: 'synergy', kind: 'ricochet', x: blunder.lookout.gorgeX2 - 140, y: baseY - 24, refund: SYNERGY.ricochetRefund });
         } else {
@@ -1487,29 +1622,40 @@ export class BlunderRun {
           this.spray(blunder.lookout.baseX - 180, baseY - 16, 'wood', 14, -4);
           this.spray(blunder.lookout.baseX - 240, baseY - 20, 'shingle', 12, -5);
           this.sim.emit({ type: 'boulderSmash', x: blunder.lookout.baseX - 180, y: baseY, r: 34 });
-          if (!this.lookoutCrushed && g.alive && g.x > blunder.lookout.baseX - blunder.lookout.height - 20 && g.x < blunder.lookout.baseX + 20) {
-            this.lookoutCrushed = true;
-            this.sim.killGary('Flattened by a condemned fire lookout.', 'flattened');
+          for (const gr of this.sim.garys) {
+            if (gr.alive && gr.x > blunder.lookout.baseX - blunder.lookout.height - 20 && gr.x < blunder.lookout.baseX + 20) {
+              this.sim.killGary('Flattened by a condemned fire lookout.', 'flattened', gr);
+            }
           }
         }
       }
     }
 
-    // Gorge floor fatality if Gary drops into Lookout Gorge unbridged
-    if (
-      g.alive &&
-      g.x > blunder.lookout.gorgeX1 + 14 &&
-      g.x < blunder.lookout.gorgeX2 - 14 &&
-      g.y > blunder.lookout.gorgeFloorY - 46
-    ) {
-      this.sim.killGary(g.line(CAUSES.fell), 'splat');
+    // Gorge floor fatality if any Gary drops into Lookout Gorge unbridged
+    for (const gr of this.sim.garys) {
+      if (
+        gr.alive &&
+        gr.x > blunder.lookout.gorgeX1 + 14 &&
+        gr.x < blunder.lookout.gorgeX2 - 14 &&
+        gr.y > blunder.lookout.gorgeFloorY - 46
+      ) {
+        this.sim.killGary(gr.line(CAUSES.fell), 'splat', gr);
+      }
     }
   }
 
   // ------------------------------------------------------------------ Act 5: Stalking Supercell & Summit Weather-Vane
 
   private tickSupercell(now: number) {
-    const g = this.sim.gary;
+    const aliveOnRidge = this.sim.garys.filter(
+      (gr) => gr.alive && gr.x >= blunder.supercell.startX - 80 && gr.x <= blunder.supercell.vaneTriggerX + 60,
+    );
+    const g =
+      aliveOnRidge.length > 0
+        ? aliveOnRidge.reduce((best, cur) =>
+            Math.abs(cur.x - this.supercellX) < Math.abs(best.x - this.supercellX) ? cur : best,
+          )
+        : this.sim.gary;
     this.previousSupercellX = this.supercellX;
 
     if (this.supercellState === 'dissipated') {
@@ -1624,7 +1770,6 @@ export class BlunderRun {
   }
 
   private fireSupercellBolt(now: number) {
-    const g = this.sim.gary;
     const tx = this.supercellTargetX;
     const ty = this.ridgeGroundY(tx);
 
@@ -1669,13 +1814,15 @@ export class BlunderRun {
       return;
     }
 
-    // 2. Unprotected strike on the ground reticle
+    // 2. Unprotected strike on the ground reticle (kills every Gary inside strike radius!)
     this.spray(tx, ty - 10, 'spark', 14, 0);
     this.spray(tx, ty - 8, 'rock', 6, 0);
-    const hitGary = g.alive && Math.abs(g.x - tx) <= B.supercellStrikeRadius && Math.abs(g.y - ty) <= 120;
-    this.sim.emit({ type: 'lightning', x: tx, y: ty, hitGary });
-    if (hitGary) {
-      this.sim.killGary(g.line(CAUSES.zapped), 'zapped');
+    const victims = this.sim.garys.filter(
+      (gr) => gr.alive && Math.abs(gr.x - tx) <= B.supercellStrikeRadius && Math.abs(gr.y - ty) <= 120,
+    );
+    this.sim.emit({ type: 'lightning', x: tx, y: ty, hitGary: victims.length > 0 });
+    for (const v of victims) {
+      this.sim.killGary(v.line(CAUSES.zapped), 'zapped', v);
     }
   }
 

@@ -4,6 +4,7 @@ import type { CommunityCourseDetail } from '../community/types';
 import type { Renderer } from '../render/renderer';
 import type { RunCallback } from '../render/title-antics';
 import type { AuditorRoundResult } from '../sim/auditor-shift';
+import type { FriendRoundResult } from '../sim/friend-mode';
 import type { GarySkinId } from '../sim/citations';
 import type { CustomLevelDoc } from '../sim/custom-level';
 import type { GameMode, LevelDef } from '../sim/level';
@@ -64,7 +65,7 @@ export interface ClimbSessionRenderer {
   onEvents(events: SimEvent[]): void;
   playRestartArrival(): void;
   visibleDiscoveries(): Iterable<{ id: string }>;
-  garyHeadScreen(): { x: number; y: number };
+  garyHeadScreen(slot?: 1 | 2): { x: number; y: number };
 }
 
 export interface ClimbSessionHud {
@@ -94,9 +95,12 @@ export interface ClimbSessionPause {
   getSprintBest: Pause['getSprintBest'];
   getAllBests: Pause['getAllBests'];
   getAllSprintBests: Pause['getAllSprintBests'];
+  clearCoopInput?(): void;
   recordClimb(eligible: boolean): void;
   showAuditorIntermission?(sim: Sim, round1: AuditorRoundResult): void;
   showAuditorVerdict?(sim: Sim, round1: AuditorRoundResult, round2: AuditorRoundResult): void;
+  showFriendIntermission?(sim: Sim, round1: FriendRoundResult): void;
+  showFriendVerdict?(sim: Sim, round1: FriendRoundResult, round2: FriendRoundResult): void;
   setLatestUnlocks: Pause['setLatestUnlocks'];
   captureSummaryPhoto: Pause['captureSummaryPhoto'];
   openSummary(): void;

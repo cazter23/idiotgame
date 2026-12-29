@@ -175,7 +175,6 @@ export class LavaPit implements Hazard {
     }
 
     // Update floating basalt stepping stones (sync to magma tide, sink slightly under Gary's boots).
-    const g = this.ctx.gary;
     for (let i = this.crusts.length - 1; i >= 0; i--) {
       const c = this.crusts[i];
       const remain = c.until - now;
@@ -186,15 +185,21 @@ export class LavaPit implements Hazard {
       }
       const scale = 0.7 + 0.3 * Math.min(1, remain / 1500);
       const halfW = LAVA.crustWidth * 0.5 * scale;
-      const garyOnCrust =
-        g.alive &&
-        Math.abs(g.x - c.x) <= halfW + 4 &&
-        g.y + GARY.radius >= c.y - 14 &&
-        g.y <= c.y + 8;
-      if (garyOnCrust) {
+      let anyOnCrust = false;
+      for (const g of this.ctx.garys) {
+        if (
+          g.alive &&
+          Math.abs(g.x - c.x) <= halfW + 4 &&
+          g.y + GARY.radius >= c.y - 14 &&
+          g.y <= c.y + 8
+        ) {
+          anyOnCrust = true;
+          g.lastGroundAt = now;
+          g.lastSolidAt = now;
+        }
+      }
+      if (anyOnCrust) {
         c.sink = Math.min(12, c.sink + 0.12);
-        g.lastGroundAt = now;
-        g.lastSolidAt = now;
       } else {
         c.sink = Math.max(0, c.sink - 0.08);
       }
@@ -202,16 +207,18 @@ export class LavaPit implements Hazard {
       Matter.Body.setPosition(c.body, { x: c.x, y: c.y + 7 });
     }
 
-    if (!g.alive || g.inRespawnProtection(now)) return;
-    // Standing cleanly on a floating basalt stepping stone keeps Gary's boots dry (matched to live shrunk crust width).
-    const safeOnCrust = this.crusts.some((c) => {
-      const remain = Math.max(0, c.until - now);
-      const scale = 0.7 + 0.3 * Math.min(1, remain / 1500);
-      return Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.52 * scale && g.y + GARY.radius <= c.y + 8;
-    });
-    if (!safeOnCrust && this.contains(g.x, g.y + GARY.radius)) {
-      this.ctx.emit({ type: 'lavaSplash', x: g.x, y: this.currentSurfaceY });
-      this.ctx.killGary(g.line(CAUSES.lavaPit), 'toasted');
+    for (const g of this.ctx.garys) {
+      if (!g.alive || g.inRespawnProtection(now)) continue;
+      // Standing cleanly on a floating basalt stepping stone keeps Gary's boots dry (matched to live shrunk crust width).
+      const safeOnCrust = this.crusts.some((c) => {
+        const remain = Math.max(0, c.until - now);
+        const scale = 0.7 + 0.3 * Math.min(1, remain / 1500);
+        return Math.abs(g.x - c.x) <= LAVA.crustWidth * 0.52 * scale && g.y + GARY.radius <= c.y + 8;
+      });
+      if (!safeOnCrust && this.contains(g.x, g.y + GARY.radius)) {
+        this.ctx.emit({ type: 'lavaSplash', x: g.x, y: this.currentSurfaceY });
+        this.ctx.killGary(g.line(CAUSES.lavaPit), 'toasted', g);
+      }
     }
   }
 

@@ -134,16 +134,18 @@ export class Avalanche implements Hazard {
 
   gusted(_now: number, strength: number): void {
     if (strength >= 3.0) {
-      // Mark closest non-diverted mass as diverted so Gust cleanly deflects it away from Gary.
-      const g = this.ctx.gary;
+      // Mark closest non-diverted mass as diverted so Gust cleanly deflects it away from any alive Gary.
       let best: AvalancheMass | null = null;
       let bestD = Infinity;
       for (const m of this.masses) {
         if (m.smashed || m.diverted) continue;
-        const d = Math.hypot(m.body.position.x - g.x, m.body.position.y - g.y);
-        if (d < bestD) {
-          best = m;
-          bestD = d;
+        for (const g of this.ctx.garys) {
+          if (!g.alive) continue;
+          const d = Math.hypot(m.body.position.x - g.x, m.body.position.y - g.y);
+          if (d < bestD) {
+            best = m;
+            bestD = d;
+          }
         }
       }
       if (best && bestD < POWERS.gust.radius + 90) {
@@ -207,7 +209,7 @@ export class Avalanche implements Hazard {
     if (!g.alive || g.inRespawnProtection(this.ctx.now) || this.isGarySheltered(g)) return;
     const v = body.velocity;
     if (Math.hypot(v.x, v.y) < 1.8) return;
-    this.ctx.killGary(g.line(CAUSES.avalanche), 'snowballed');
+    this.ctx.killGary(g.line(CAUSES.avalanche), 'snowballed', g);
   }
 
   contact(own: Matter.Body, other: Matter.Body): boolean {
@@ -253,20 +255,23 @@ export class Avalanche implements Hazard {
     const g = this.ctx.gary;
 
     if (this.state === 'dormant') {
-      if (!this.armedChecked && g.alive) {
+      if (!this.armedChecked && this.ctx.garys.some((gr) => gr.alive)) {
         this.armedChecked = true;
-        if (!this.ctx.level.resort && g.x >= this.def.triggerX - 40) {
+        if (!this.ctx.level.resort && this.ctx.garys.every((gr) => !gr.alive || gr.x >= this.def.triggerX - 40)) {
           this.respawnDisarmed = true;
           return;
         }
       }
       if (this.respawnDisarmed) return;
-      if (g.alive && !g.inRespawnProtection(now) && g.x >= this.def.triggerX && g.x < this.def.runoutX - 100) {
+      const triggerGary = this.ctx.garys.find(
+        (gr) => gr.alive && !gr.inRespawnProtection(now) && gr.x >= this.def.triggerX && gr.x < this.def.runoutX - 100,
+      );
+      if (triggerGary) {
         this.state = 'telegraph';
         this.stateAt = now;
         this.telegraphProgress = 0;
-        this.frontX = this.ctx.level.resort ? Math.max(this.def.ridgeX, g.x - 430) : this.def.ridgeX;
-        if (g.trialPhysics && !g.target) g.say(g.line(LINES.lure.avalanche!), AVALANCHE.telegraphMs, 'lure');
+        this.frontX = this.ctx.level.resort ? Math.max(this.def.ridgeX, triggerGary.x - 430) : this.def.ridgeX;
+        if (triggerGary.trialPhysics && !triggerGary.target) triggerGary.say(triggerGary.line(LINES.lure.avalanche!), AVALANCHE.telegraphMs, 'lure');
         this.ctx.emit({ type: 'avalancheCrack', x: this.frontX, y: this.frontY });
         this.ctx.message('The ridge cracks! Outrun or divert the avalanche!');
       }
@@ -329,22 +334,36 @@ export class Avalanche implements Hazard {
         Matter.Body.setVelocity(m.body, { x: vx, y: m.body.velocity.y });
       }
 
-      // Expert Avalanche Skim: riding right along the leading powder wave near the snow surface grants a forward push!
-      if (
-        g.alive &&
-        !g.inRespawnProtection(now) &&
-        now - this.lastSkimAt >= 900 &&
-        g.x >= this.frontX - 14 &&
-        g.x <= this.frontX + AVALANCHE.skimWindowPx &&
-        g.y >= this.frontY - 95 &&
-        g.body.velocity.x >= 2.2
-      ) {
-        this.lastSkimAt = now;
-        const nextVx = Math.min(GARY.maxGroundSpeed, g.body.velocity.x + AVALANCHE.skimPushVx);
-        Matter.Body.setVelocity(g.body, { x: nextVx, y: Math.min(g.body.velocity.y, -2.0) });
-        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 260);
-        g.say(g.line(LINES.avalancheSkim), 950, 'thanks');
-        this.ctx.boostZeal(0.14);
+      for (const gr of this.ctx.garys) {
+        // Expert Avalanche Skim: riding right along the leading powder wave near the snow surface grants a forward push!
+        if (
+          gr.alive &&
+          !gr.inRespawnProtection(now) &&
+          now - this.lastSkimAt >= 900 &&
+          gr.x >= this.frontX - 14 &&
+          gr.x <= this.frontX + AVALANCHE.skimWindowPx &&
+          gr.y >= this.frontY - 95 &&
+          gr.body.velocity.x >= 2.2
+        ) {
+          this.lastSkimAt = now;
+          const nextVx = Math.min(GARY.maxGroundSpeed, gr.body.velocity.x + AVALANCHE.skimPushVx);
+          Matter.Body.setVelocity(gr.body, { x: nextVx, y: Math.min(gr.body.velocity.y, -2.0) });
+          gr.ignoreImpactUntil = Math.max(gr.ignoreImpactUntil, now + 260);
+          gr.say(gr.line(LINES.avalancheSkim), 950, 'thanks');
+          this.ctx.boostZeal(0.14);
+        }
+
+        // Core burial check if Gary gets engulfed behind the unsheltered front without diverting/escaping.
+        if (
+          gr.alive &&
+          !gr.inRespawnProtection(now) &&
+          !this.ctx.level.resort && !this.isGarySheltered(gr) &&
+          gr.x < this.frontX - 48 &&
+          gr.x > this.frontX - 170 &&
+          this.masses.some((m) => !m.smashed && !m.diverted)
+        ) {
+          this.ctx.killGary(gr.line(CAUSES.avalanche), 'snowballed', gr);
+        }
       }
 
       // The resort wave carries Gary along its face. A jump or a pillar breaks contact.
@@ -359,19 +378,8 @@ export class Avalanche implements Hazard {
           this.burial += TICK_MS / WIPEOUT.burialMs;
           const carry = stepVx + (this.frontX - 45 - g.x) * 0.1;
           Matter.Body.setVelocity(g.body, { x: Math.max(carry, g.body.velocity.x), y: g.body.velocity.y });
-          if (this.burial >= 1) this.ctx.killGary(g.line(CAUSES.avalanche), 'snowballed');
+          if (this.burial >= 1) this.ctx.killGary(g.line(CAUSES.avalanche), 'snowballed', g);
         } else this.burial = 0;
-      }
-      // Core burial check if Gary gets engulfed behind the unsheltered front without diverting/escaping.
-      if (
-        g.alive &&
-        !g.inRespawnProtection(now) &&
-        !this.ctx.level.resort && !this.isGarySheltered(g) &&
-        g.x < this.frontX - 48 &&
-        g.x > this.frontX - 170 &&
-        this.masses.some((m) => !m.smashed && !m.diverted)
-      ) {
-        this.ctx.killGary(g.line(CAUSES.avalanche), 'snowballed');
       }
 
       if (this.frontX >= this.def.runoutX || this.frontSpeed <= 0.35) {

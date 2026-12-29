@@ -75,34 +75,35 @@ export class Pond implements Hazard {
         this.splashUntil = now + POND.splashMs;
         rock.land();
         rock.destroy();
-      });
+      }, rock.actor);
     }
-    const g = this.ctx.gary;
-    if (g.state === 'dead' || g.inRespawnProtection(now)) return;
-    if (!this.contains(g.x, g.y)) return;
-    const v = g.body.velocity;
-    // High-speed momentum entry skims across the pond surface like a flat stone instead of stalling in water drag.
-    if (!g.diving && v.x >= POND.skimSpeed && g.y <= this.def.surfaceY + 14) {
-      Matter.Body.setVelocity(g.body, {
-        x: v.x * POND.skimDragX,
-        y: Math.min(v.y * 0.5, -0.45),
-      });
-      return;
+    for (const g of this.ctx.garys) {
+      if (g.state === 'dead' || g.inRespawnProtection(now)) continue;
+      if (!this.contains(g.x, g.y)) continue;
+      const v = g.body.velocity;
+      // High-speed momentum entry skims across the pond surface like a flat stone instead of stalling in water drag.
+      if (!g.diving && v.x >= POND.skimSpeed && g.y <= this.def.surfaceY + 14) {
+        Matter.Body.setVelocity(g.body, {
+          x: v.x * POND.skimDragX,
+          y: Math.min(v.y * 0.5, -0.45),
+        });
+        continue;
+      }
+      g.inWater = true;
+      if (now < g.waterGraceUntil) continue;
+      const vx = v.x * POND.dragX;
+      let vy = v.y * POND.dragY;
+      if (this.alluring(now) && g.diving && g.target === this) {
+        // Down he goes, on purpose.
+        vy += POND.diveSink;
+        g.drown += TICK_MS / POND.drownMs;
+      } else {
+        // Not obsessed: he floats and doggy-paddles.
+        if (g.y > this.def.surfaceY - 6) vy -= POND.floatLift;
+      }
+      Matter.Body.setVelocity(g.body, { x: vx, y: vy });
+      if (g.drown >= 1) this.ctx.killGary(g.line(CAUSES.drowned), 'drowned', g);
     }
-    g.inWater = true;
-    if (now < g.waterGraceUntil) return;
-    const vx = v.x * POND.dragX;
-    let vy = v.y * POND.dragY;
-    if (this.alluring(now) && g.diving && g.target === this) {
-      // Down he goes, on purpose.
-      vy += POND.diveSink;
-      g.drown += TICK_MS / POND.drownMs;
-    } else {
-      // Not obsessed: he floats and doggy-paddles.
-      if (g.y > this.def.surfaceY - 6) vy -= POND.floatLift;
-    }
-    Matter.Body.setVelocity(g.body, { x: vx, y: vy });
-    if (g.drown >= 1) this.ctx.killGary(g.line(CAUSES.drowned), 'drowned');
   }
 
   coversGround(x: number) {

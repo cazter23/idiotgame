@@ -8,8 +8,15 @@ import type { SunnyRun } from './sunny';
 import type { WinterRun } from './winter';
 import Matter from 'matter-js';
 import { campaignForLevel, getCampaign, type SummitTargetKind } from './campaigns';
-import { AUDACITY, AUDITOR_SHIFT, CHALLENGE, COOP, ENERGY, GARY, POWDER, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, TICK_MS } from './config';
+import { AUDACITY, AUDITOR_SHIFT, CHALLENGE, COOP, DOUBLE_BOOKING, ENERGY, FRIEND_MODE, GARY, POWDER, POWERS, PX_PER_METRE, QUICKSAND, RAGDOLL, SCREE, SHRINES, SKILL, SPRINT, SPRINT_REPLAY_MAX_INPUTS, SUMMIT, TICK_MS } from './config';
 import { createCoopStats, type CoopConfig, type CoopStats, type PlayerSlot } from './coop';
+import {
+  createDoubleBookingRuntime,
+  evaluateDoubleBookingWinner,
+  findSafeWarpX,
+  type DoubleBookingResult,
+  type DoubleBookingRuntime,
+} from './double-booking';
 import {
   AuditorLureSign,
   auditorCrosswindStrength,
@@ -19,6 +26,13 @@ import {
   type AuditorShiftConfig,
   type AuditorShiftRuntime,
 } from './auditor-shift';
+import {
+  createFriendModeRuntime,
+  type FriendInputState,
+  type FriendModeConfig,
+  type FriendModeRuntime,
+  type FriendRoundResult,
+} from './friend-mode';
 import { buildLevel, resolveSprintSplits, type GameMode, type LevelDef, type Pt, type SprintSplitDef } from './level';
 import {
   instantiateWorldRules,
@@ -137,6 +151,38 @@ export {
   resolveAuditorGoalX,
   swapAuditorShiftForRound2,
 } from './auditor-shift';
+export type {
+  FriendInputState,
+  FriendMatchVerdict,
+  FriendModeConfig,
+  FriendModeRuntime,
+  FriendRoundEndReason,
+  FriendRoundResult,
+  FriendSabotageStats,
+  FriendStamp,
+} from './friend-mode';
+export {
+  createFriendModeRuntime,
+  createFriendStats,
+  evaluateFriendMatch,
+  friendActorRole,
+  resolveFriendGoalX,
+  swapFriendModeForRound2,
+} from './friend-mode';
+export type {
+  DoubleBookingConfig,
+  DoubleBookingPlayerStats,
+  DoubleBookingResult,
+  DoubleBookingRuntime,
+  DoubleBookingStats,
+} from './double-booking';
+export {
+  createDoubleBookingRuntime,
+  createDoubleBookingStats,
+  evaluateDoubleBookingWinner,
+  findSafeWarpX,
+  resolveDoubleBookingGoalX,
+} from './double-booking';
 export type { GameMode } from './level';
 export type { SynergyKind } from './synergies';
 
@@ -167,7 +213,11 @@ export class Sim implements Ctx {
   readonly audacity?: AudacityRun;
   readonly winter?: WinterRun;
   readonly terrain: Terrain;
-  readonly gary: Gary;
+  private readonly _gary1: Gary;
+  private _dispatchGary: Gary | null = null;
+  /** Second climber on z = 0 (Blue-Beanie Gary, P2) in Double Booking; undefined in all other modes. */
+  readonly gary2?: Gary;
+  private readonly _garys: readonly Gary[];
   readonly powers: GodPowers;
   readonly requisitionPool: readonly PowerKind[];
   readonly mode: GameMode;
@@ -179,6 +229,14 @@ export class Sim implements Ctx {
   readonly auditorShift?: AuditorShiftConfig;
   /** Live per-round Auditor's Shift budget, grace, lure sign, and Form 27B state. */
   readonly auditor?: AuditorShiftRuntime;
+  /** Active 1v1 Local PvP (Keep Your Friend Alive) round configuration, or undefined outside Friend Mode. */
+  readonly friendMode?: FriendModeConfig;
+  /** Live per-round Keep Your Friend Alive input, anti-stall Sun Pull, and sabotage stats. */
+  readonly friend?: FriendModeRuntime;
+  /** Live 2-player same-screen race state (Double Booking), or undefined in all other modes. */
+  readonly doubleBooking?: DoubleBookingRuntime;
+  /** Pre-sorted checkpoint X milestones used for Double Booking checkpoints & rubber-band warps. */
+  private readonly doubleBookingMilestones: readonly number[] = [];
   readonly seed: number;
   /** Sunset Sprint split gates resolved from the mountain (empty in Casual). */
   readonly sprintSplits: readonly SprintSplitDef[];
@@ -210,6 +268,8 @@ export class Sim implements Ctx {
   readonly graves: Grave[] = [];
   /** Gary's body after death, until he respawns. */
   ragdoll: Ragdoll | null = null;
+  /** Blue-Beanie Gary's body after death in Double Booking, until he respawns independently. */
+  ragdoll2: Ragdoll | null = null;
   /** Beanies and boots he's lost on the way up. */
   souvenirs: Souvenir[] = [];
   readonly modifiers: Readonly<Modifiers>;
@@ -258,13 +318,26 @@ export class Sim implements Ctx {
   /** Exact sim timestamp (ms) when Gary died in a one-life (Iron Gary) run, freezing the displayed clock until reset. */
   private deadAt: number | null = null;
   private peril: PerilState = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+  private peril2: PerilState = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
   /** Successful casts, including multiple powers in one simulation step. */
   readonly casts = new Map<PowerKind, number>();
   private lastPower = { at: -1e9, kind: 'earth' as PowerKind, actor: 1 as PlayerSlot };
+  private lastPowerByActor: Record<PlayerSlot, { at: number; kind: PowerKind }> = {
+    1: { at: -1e9, kind: 'earth' },
+    2: { at: -1e9, kind: 'earth' },
+  };
   private pendingShrine: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null = null;
+  private pendingShrine2: { until: number; helper: PowerKind; clutch: boolean; actor?: PlayerSlot } | null = null;
   /** Last timestamp each Co-Op player's power physically contacted Gary (blame window). */
   private coopPowerContacts: { 1: number; 2: number } = { 1: -1e9, 2: -1e9 };
-  private synergyCooldowns: SynergyCooldowns = { lastSurfCalloutAt: -1e9, lastTailwindZealAt: -1e9, lastClutchAt: -1e9 };
+  /** Last timestamp the Guardian earned a Friend Mode intercept Faith refund. */
+  private lastFriendInterceptAt = -1e9;
+  private synergyCooldowns: SynergyCooldowns = {
+    lastSurfCalloutAt: -1e9,
+    lastTailwindZealAt: -1e9,
+    lastClutchAt: -1e9,
+    lastClutchAtByActor: { 1: -1e9, 2: -1e9 },
+  };
   private readonly synCtx: SynergyContext;
   /** Where the thing that killed him was (to throw the ragdoll away from it). */
   private killerAt: Pt | null = null;
@@ -349,11 +422,26 @@ export class Sim implements Ctx {
           : optsOrLevel;
     this.modifiers = { ...opts.modifiers };
     this.mode = opts.mode ?? 'casual';
-    this.coop = opts.auditorShift ? undefined : opts.coop;
-    this.auditorShift = opts.auditorShift ? { ...opts.auditorShift } : undefined;
+    const hasDoubleBooking = Boolean(opts.doubleBooking);
+    this.coop = hasDoubleBooking || opts.auditorShift || opts.friendMode ? undefined : opts.coop;
+    this.auditorShift = hasDoubleBooking || opts.friendMode ? undefined : opts.auditorShift ? { ...opts.auditorShift } : undefined;
+    this.friendMode = hasDoubleBooking ? undefined : opts.friendMode ? { ...opts.friendMode } : undefined;
     this.level = opts.level ?? buildLevel(opts.levelId);
     if (this.auditorShift) {
       this.auditor = createAuditorShiftRuntime(this.auditorShift, this.level);
+    }
+    if (this.friendMode) {
+      this.friend = createFriendModeRuntime(this.friendMode, this.level);
+    }
+    if (opts.doubleBooking) {
+      this.doubleBooking = createDoubleBookingRuntime(opts.doubleBooking, this.level);
+      const rawMilestones = [
+        ...(this.level.checkpoints?.map((cp) => cp.x) ?? []),
+        ...resolveSprintSplits(this.level).map((split) => split.x),
+      ];
+      this.doubleBookingMilestones = [...new Set(rawMilestones)]
+        .filter((x) => Number.isFinite(x) && x > this.level.start.x + 80 && x < this.doubleBooking!.goalX - 60)
+        .sort((a, b) => a - b);
     }
     this.summitTarget =
       this.level.summitTarget ??
@@ -388,7 +476,23 @@ export class Sim implements Ctx {
       this.level.screeZones,
     );
     this.checkpoint = { ...this.level.start };
-    this.gary = new Gary(this.world, this, this.level.start.x, this.level.start.y);
+    if (this.doubleBooking) {
+      const startX1 = this.level.start.x;
+      const startY1 = this.level.start.y;
+      const startX2 = this.level.start.x + DOUBLE_BOOKING.spawnOffsetPx;
+      const startY2 = this.terrain.heightAt(startX2) - GARY.radius - 4;
+      this._gary1 = new Gary(this.world, this, startX1, startY1, { collisionGroup: -7, dualRacer: true });
+      this.gary2 = new Gary(this.world, this, startX2, startY2, { collisionGroup: -7, dualRacer: true });
+      this._garys = [this._gary1, this.gary2];
+      this.doubleBooking.checkpoints[1] = { x: startX1, y: startY1 };
+      this.doubleBooking.checkpoints[2] = { x: startX2, y: startY2 };
+      this.doubleBooking.leaderCheckpoint = { x: startX1, y: startY1 };
+      this.doubleBooking.bestX[1] = startX1;
+      this.doubleBooking.bestX[2] = startX2;
+    } else {
+      this._gary1 = new Gary(this.world, this, this.level.start.x, this.level.start.y);
+      this._garys = [this._gary1];
+    }
     this.applyWorldRuleGravity(this.now, false);
 
     for (const type of HAZARD_TYPES) this.hazards.push(...(type.fromLevel?.(this, this.level) ?? []));
@@ -407,8 +511,15 @@ export class Sim implements Ctx {
       },
       onBoulder: (x, y, actor) => this.addHazard(skyRock(this, x, y, actor)),
       onBoulderSummon: (x, y) => this.events.push({ type: 'powerCue', kind: 'boulderSummon', x, y }),
-      denied: () => this.events.push({ type: 'denied' }),
-      onPillarRise: (x, y, actor) => this.emit({ type: 'pillar', x, y, ...(actor ? { actor } : {}) }),
+      denied: (actor) => this.events.push({ type: 'denied', ...(actor ? { actor } : {}) }),
+      onPillarRise: (x, y, actor) => {
+        this.emit({ type: 'pillar', x, y, ...(actor ? { actor } : {}) });
+        if (this.auditor?.lureSign && !this.auditor.lureSign.removed) {
+          if (Math.abs(x - this.auditor.lureSign.x) <= POWERS.earth.width * 0.65 + 16) {
+            this.auditor.lureSign.smash();
+          }
+        }
+      },
       onPillarSink: (x, y) => this.events.push({ type: 'powerCue', kind: 'pillarSink', x, y }),
       onNimbusSpawn: (x, y, actor) => this.emit({ type: 'nimbusSpawn', x, y, ...(actor ? { actor } : {}) }),
       onTetherSpawn: (x, y, actor) => this.emit({ type: 'tetherSpawn', x, y, ...(actor ? { actor } : {}) }),
@@ -416,13 +527,16 @@ export class Sim implements Ctx {
       onChronoSpawn: (x, y, actor) => this.emit({ type: 'chronoSpawn', x, y, ...(actor ? { actor } : {}) }),
       onChronoPop: (x, y, bankedCount) => this.events.push({ type: 'chronoPop', x, y, bankedCount }),
       onChronoRelease: (bubble, released, now) => resolveChronoRelease(this.synCtx, bubble, released, now),
-    }, resolvedLoadout, this.coop, this.auditorShift?.guardianActor);
+    }, resolvedLoadout, this.coop, this.auditorShift?.guardianActor ?? this.friendMode?.guardianActor, Boolean(this.doubleBooking));
     this.powers.captureReplay = this.replayCapture;
     this.initialLoadout = [...this.powers.loadout];
     const initialFaithCap = ENERGY.max * this.effectiveFaithMaxScale();
     this.powers.energyCap = Math.min(ENERGY.max, initialFaithCap);
     if (initialFaithCap < ENERGY.max) {
-      this.powers.energy = Math.min(initialFaithCap, this.powers.energy);
+      this.powers.setEnergyFor(1, Math.min(initialFaithCap, this.powers.energyFor(1)));
+      if (this.powers.splitFaith) {
+        this.powers.setEnergyFor(2, Math.min(initialFaithCap, this.powers.energyFor(2)));
+      }
     } else {
       this.faithReserve = Math.max(0, initialFaithCap - ENERGY.max);
     }
@@ -453,12 +567,15 @@ export class Sim implements Ctx {
       level: self.level,
       mode: self.mode,
       modifiers: self.modifiers,
-      gary: self.gary,
+      get coop() { return self.coop; },
+      get gary() { return self.gary; },
+      get garys() { return self.garys; },
       powers: self.powers,
       get hazards() { return self.hazards; },
       get won() { return self.won; },
       wind: self.wind,
       get peril() { return self.peril; },
+      perilFor: (target) => (self.doubleBooking && target === self.gary2 ? self.peril2 : self.peril),
       synergyCooldowns: self.synergyCooldowns,
       hazardFor: (body) => self.hazardFor(body),
       afterStep: (fn) => self.afterStep(fn),
@@ -466,11 +583,16 @@ export class Sim implements Ctx {
       message: (text, ms) => self.message(text, ms),
       boostZeal: (amount) => self.boostZeal(amount),
       onFeatherLanding: () => { self.featherLandings++; },
-      onClutchSave: (actor) => {
+      onClutchSave: (actor, target) => {
         self.clutchSaves++;
         if (self.coop) self.coopStats[actor ?? 1].saves++;
+        if (self.doubleBooking) {
+          const targetSlot = self.slotForGary(target ?? self.gary);
+          const caster: PlayerSlot = actor ?? targetSlot;
+          if (caster === targetSlot) self.doubleBooking.stats[caster].saves++;
+        }
       },
-      notePowerContact: (actor, now) => self.notePowerContact(actor, now),
+      notePowerContact: (actor, now, target, kind) => self.notePowerContact(actor, now, target, kind),
       onSummitPowerTouch: (combo, power) => self.onSummitPowerTouch(combo, power),
       onSummitGag: (kind, x, y) => self.onSummitGag(kind, x, y),
     };
@@ -482,17 +604,94 @@ export class Sim implements Ctx {
       const x = opts.startX;
       const y = this.terrain.heightAt(x) - GARY.radius - 4;
       if (!this.modifiers.ironGary) this.checkpoint = { x, y };
-      this.gary.respawn(x, y, this.now, false);
+      this._gary1.respawn(x, y, this.now, false);
+      if (this.friend) this._gary1.clearRespawnPause();
+      if (this.gary2 && this.doubleBooking) {
+        const x2 = x + DOUBLE_BOOKING.spawnOffsetPx;
+        const y2 = this.terrain.heightAt(x2) - GARY.radius - 4;
+        this.gary2.respawn(x2, y2, this.now, false);
+        this.doubleBooking.checkpoints[1] = { x, y };
+        this.doubleBooking.checkpoints[2] = { x: x2, y: y2 };
+        this.doubleBooking.leaderCheckpoint = { x, y };
+        this.doubleBooking.bestX[1] = x;
+        this.doubleBooking.bestX[2] = x2;
+        this._gary1.markHazardsPassedBefore(x - 100, this.hazards);
+        this.gary2.markHazardsPassedBefore(x2 - 100, this.hazards);
+      } else {
+        for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
+      }
+      if (this.auditor) this.auditor.bestX = Math.max(this.auditor.bestX, x);
+      if (this.friend) {
+        this.friend.bestX = Math.max(this.friend.bestX, x);
+        this.friend.stallWatermarkX = x;
+        this.friend.stallMs = 0;
+      }
       for (const director of this.directors) director.reset(x);
-      for (const h of this.hazards) if (h.lurePoint().x < x - 100) h.passed = true;
       while (this.nextSplitIndex < this.sprintSplits.length && this.sprintSplits[this.nextSplitIndex].x <= x) {
         this.nextSplitIndex++;
       }
     }
-    if (this.gary.x < this.level.start.x + 300) {
-      this.message('Gary wants to touch the sun. Keep him alive on the way up.', 3400);
+    if (this._gary1.x < this.level.start.x + 300) {
+      this.message(
+        this.doubleBooking
+          ? 'Two Garys, one mountain! Race to the sun — save yours or sabotage your rival.'
+          : 'Gary wants to touch the sun. Keep him alive on the way up.',
+        3400,
+      );
     }
     if (this.mode === 'sprint') this.recordGhostSample(0, true);
+  }
+
+  /** Primary Gary (or the active target Gary during scoped hazard collision/update dispatch). */
+  get gary(): Gary {
+    return this._dispatchGary ?? this._gary1;
+  }
+
+  /** All Garys on the mountain (`[gary]` normally; `[gary, gary2]` in Double Booking). */
+  get garys(): readonly Gary[] {
+    return this._garys;
+  }
+
+  garyForSlot(slot: PlayerSlot): Gary {
+    return slot === 2 && this.gary2 ? this.gary2 : this._gary1;
+  }
+
+  slotForGary(g: Gary): PlayerSlot {
+    return g === this.gary2 ? 2 : 1;
+  }
+
+  ragdollForSlot(slot: PlayerSlot): Ragdoll | null {
+    return slot === 2 ? this.ragdoll2 : this.ragdoll;
+  }
+
+  private withDispatchGary<T>(g: Gary, fn: () => T): T {
+    const prev = this._dispatchGary;
+    this._dispatchGary = g;
+    try {
+      return fn();
+    } finally {
+      this._dispatchGary = prev;
+    }
+  }
+
+  private nearestAliveGary(pt: Pt): Gary {
+    if (!this.gary2) return this._gary1;
+    const g1 = this._gary1;
+    const g2 = this.gary2;
+    if (g1.alive && !g2.alive) return g1;
+    if (g2.alive && !g1.alive) return g2;
+    const d1 = (g1.x - pt.x) ** 2 + (g1.y - pt.y) ** 2;
+    const d2 = (g2.x - pt.x) ** 2 + (g2.y - pt.y) ** 2;
+    return d2 < d1 ? g2 : g1;
+  }
+
+  private leadingAliveGary(): Gary {
+    if (!this.gary2) return this._gary1;
+    const g1 = this._gary1;
+    const g2 = this.gary2;
+    if (g1.alive && !g2.alive) return g1;
+    if (g2.alive && !g1.alive) return g2;
+    return g2.x > g1.x ? g2 : g1;
   }
 
   /** Active three-power loadout (Gust + 2 Spot powers), live across mid-climb Requisition Desk swaps. */
@@ -597,11 +796,12 @@ export class Sim implements Ctx {
       }
     }
     const zones = this.level.gravityZones;
+    let worldGravity = gravityScale;
     if (zones && zones.length > 0) {
       const g = this.gary;
       for (const zone of zones) {
         if (g.x >= zone.x1 && g.x <= zone.x2 && g.y >= zone.yTop && g.y <= zone.yBottom) {
-          gravityScale *= zone.gravityScale;
+          worldGravity *= zone.gravityScale;
         }
       }
     }
@@ -611,7 +811,29 @@ export class Sim implements Ctx {
       this.modifiers.lowGravity ||
       (zones && zones.length > 0)
     ) {
-      this.engine.gravity.y = gravityScale;
+      this.engine.gravity.y = worldGravity;
+    }
+    // In Double Booking, if Gary 2 occupies different gravity zones than Gary 1, apply a per-body force delta.
+    if (zones && zones.length > 0 && this.gary2 && this.gary2.alive && !this.gary2.body.isStatic) {
+      let g2Gravity = gravityScale;
+      for (const zone of zones) {
+        if (
+          this.gary2.x >= zone.x1 &&
+          this.gary2.x <= zone.x2 &&
+          this.gary2.y >= zone.yTop &&
+          this.gary2.y <= zone.yBottom
+        ) {
+          g2Gravity *= zone.gravityScale;
+        }
+      }
+      const deltaG = g2Gravity - this.engine.gravity.y;
+      if (Math.abs(deltaG) > 1e-4) {
+        const gs = this.engine.gravity.scale;
+        Matter.Body.applyForce(this.gary2.body, this.gary2.body.position, {
+          x: 0,
+          y: this.gary2.body.mass * deltaG * gs,
+        });
+      }
     }
   }
 
@@ -630,9 +852,17 @@ export class Sim implements Ctx {
     return this.officialSprint;
   }
 
-  /** True during any local 2-player session (Committee of Gods Co-Op or The Auditor's Shift). */
+  /** True when the active Auditor's Shift or Friend Mode round ends before the summit (Quick Shift). */
+  get isQuickShiftGoal(): boolean {
+    return Boolean(
+      (this.auditor && this.auditor.goalX < this.level.summitX) ||
+      (this.friend && this.friend.goalX < this.level.summitX),
+    );
+  }
+
+  /** True during any local 2-player session (Committee of Gods, Auditor's Shift, Friend Mode, or Double Booking). */
   get isLocalMp(): boolean {
-    return Boolean(this.coop || this.auditorShift);
+    return Boolean(this.coop || this.auditorShift || this.friendMode || this.doubleBooking);
   }
 
   /** Most recently cast Guardian power in The Auditor's Shift (targeted by Form 27B). */
@@ -640,14 +870,83 @@ export class Sim implements Ctx {
     return this.auditor?.lastGuardianPower ?? null;
   }
 
-  /** Elapsed run clock in ms: freezes the instant Gary wins, dies in Iron Gary, or finishes an Auditor's Shift round. */
+  /** Elapsed run clock in ms: freezes the instant Gary wins, dies in Iron Gary, or finishes a PvP/race round. */
   get runTimeMs(): number {
     if (this.auditor?.roundEndedAt !== null && this.auditor?.roundEndedAt !== undefined) {
       return this.auditor.roundEndedAt;
     }
+    if (this.friend?.roundEndedAt !== null && this.friend?.roundEndedAt !== undefined) {
+      return this.friend.roundEndedAt;
+    }
+    if (this.doubleBooking?.endedAt !== null && this.doubleBooking?.endedAt !== undefined) {
+      return this.doubleBooking.endedAt;
+    }
     if (this.wonAt !== null) return this.wonAt;
     if (this.deadAt !== null) return this.deadAt;
     return this.now;
+  }
+
+  /** Frozen end-of-race summary for Double Booking, or null outside Double Booking. */
+  doubleBookingResult(): DoubleBookingResult | null {
+    const db = this.doubleBooking;
+    if (!db) return null;
+    const span = Math.max(1, db.goalX - this.level.start.x);
+    const p1Pos = this._gary1.alive ? Math.max(db.bestX[1], this._gary1.x) : db.bestX[1];
+    const p2Pos = this.gary2 && this.gary2.alive ? Math.max(db.bestX[2], this.gary2.x) : db.bestX[2];
+    const prog1 = db.winner === 1 || db.tied ? 1 : Math.max(0, Math.min(1, (p1Pos - this.level.start.x) / span));
+    const prog2 = db.winner === 2 || db.tied ? 1 : Math.max(0, Math.min(1, (p2Pos - this.level.start.x) / span));
+    return {
+      winner: db.winner,
+      tied: db.tied,
+      goalX: db.goalX,
+      timeMs: Math.round(this.runTimeMs),
+      progress: { 1: prog1, 2: prog2 },
+      stats: {
+        1: { ...db.stats[1] },
+        2: { ...db.stats[2] },
+      },
+    };
+  }
+
+  /** Update Playable Gary's sabotage input for Keep Your Friend Alive (pure data; edge triggers latch until ticked). */
+  setFriendInput(input: Partial<FriendInputState>): void {
+    const f = this.friend;
+    if (!f) return;
+    if (input.moveX !== undefined) f.input.moveX = input.moveX;
+    if (input.jumpPressed) f.input.jumpPressed = true;
+    if (input.divePressed) f.input.divePressed = true;
+  }
+
+  /** Reset Playable Gary's held & edge inputs cleanly (e.g., on pause, blur, or mode exit). */
+  clearFriendInput(): void {
+    const f = this.friend;
+    if (!f) return;
+    f.input.moveX = 0;
+    f.input.jumpPressed = false;
+    f.input.divePressed = false;
+  }
+
+  /** Snapshot the current Keep Your Friend Alive round outcome for Shift Change and match scoring. */
+  friendRoundResult(): FriendRoundResult | null {
+    const f = this.friend;
+    if (!f) return null;
+    const span = Math.max(1, f.goalX - this.level.start.x);
+    const progress = this.won
+      ? 1
+      : Math.max(0, Math.min(1, (f.bestX - this.level.start.x) / span));
+    return {
+      round: f.config.round,
+      guardianActor: f.config.guardianActor,
+      garyActor: f.config.garyActor,
+      deaths: this.deaths,
+      timeMs: Math.round(this.runTimeMs),
+      shrines: this.shrines.length,
+      progress,
+      reachedGoal: this.won,
+      mercyEnded: f.mercyEnded,
+      earlyCutoff: f.earlyCutoff,
+      garyStats: { ...f.stats },
+    };
   }
 
   /** Cast one of the Auditor's three sabotage abilities (Crosswind, FREE HUGS Lure Sign, Form 27B). */
@@ -699,11 +998,14 @@ export class Sim implements Ctx {
           a.lureSign.discard();
           a.lureSign = null;
         }
-        const y = this.terrain.heightAt(gesture.x);
-        const sign = new AuditorLureSign(this, gesture.x, y, now, now + AUDITOR_SHIFT.lureDurationMs, caller);
+        const minLureX = this.level.start.x + 24;
+        const maxLureX = Math.max(minLureX, Math.min(a.goalX, this.level.summitX) - 24);
+        const safeX = findSafeWarpX(this.level, gesture.x, minLureX, maxLureX);
+        const y = this.terrain.heightAt(safeX);
+        const sign = new AuditorLureSign(this, safeX, y, now, now + AUDITOR_SHIFT.lureDurationMs, caller);
         a.lureSign = sign;
         this.addHazard(sign);
-        this.emit({ type: 'auditorLure', x: gesture.x, y, kind: 'place', actor: caller });
+        this.emit({ type: 'auditorLure', x: safeX, y, kind: 'place', actor: caller });
         return true;
       }
       case 'form27b': {
@@ -804,9 +1106,12 @@ export class Sim implements Ctx {
     return this.peril.since !== null;
   }
 
-  /** What the camera should follow: Gary, or what's left of him. */
+  /** What the camera should follow: Gary (or midpoint of both Garys in Double Booking). */
   get focus(): Pt {
-    return this.ragdoll ? this.ragdoll.pelvis : { x: this.gary.x, y: this.gary.y };
+    const p1 = this.ragdoll ? this.ragdoll.pelvis : { x: this._gary1.x, y: this._gary1.y };
+    if (!this.gary2) return p1;
+    const p2 = this.ragdoll2 ? this.ragdoll2.pelvis : { x: this.gary2.x, y: this.gary2.y };
+    return { x: (p1.x + p2.x) * 0.5, y: (p1.y + p2.y) * 0.5 };
   }
 
   /** Sunset Sprint flow momentum, 0..1. */
@@ -821,7 +1126,8 @@ export class Sim implements Ctx {
   }
 
   get altitude() {
-    return Math.max(0, (this.level.start.y - this.gary.y) / PX_PER_METRE);
+    const g = this.doubleBooking ? this.leadingAliveGary() : this.gary;
+    return Math.max(0, (this.level.start.y - g.y) / PX_PER_METRE);
   }
 
   /** The hazards of one kind, e.g. `sim.hazardsOf(Bear)`. */
@@ -835,19 +1141,76 @@ export class Sim implements Ctx {
     return e;
   }
 
-  /** Record a Co-Op player's power physically touching Gary within the blame window. */
-  notePowerContact(actor: PlayerSlot | undefined, now: number): void {
-    if (!this.coop) return;
+  /** Record a player's power physically touching a Gary within the blame/sabotage window. */
+  notePowerContact(actor: PlayerSlot | undefined, now: number, target?: Gary, kind?: PowerKind): void {
     const slot: PlayerSlot = actor ?? 1;
-    this.coopPowerContacts[slot] = now;
+    if (this.coop) {
+      this.coopPowerContacts[slot] = now;
+    }
+    if (this.doubleBooking) {
+      const victimSlot = this.slotForGary(target ?? this.gary);
+      this.doubleBooking.powerContacts[victimSlot][slot] = now;
+      if (kind) this.doubleBooking.lastPowerKind[victimSlot] = kind;
+    }
+    if (this.friend && !this.friend.roundEnded && !this.won && slot === this.friend.config.guardianActor && kind !== 'boulder') {
+      const g = target ?? this._gary1;
+      const isDiving = now < g.diveUntil || g.diving;
+      let hazardNear = g.drown > 0.1 || g.quicksandSink > 0.1 || g.solarHeat > 0.15;
+      if (!isDiving && !hazardNear) {
+        for (const h of this.hazards) {
+          if (h.removed) continue;
+          const lp = h.lurePoint();
+          const dist = Math.hypot(lp.x - g.x, lp.y - g.y);
+          if (h.threatens) {
+            if (dist <= 180 && h.threatens(g)) {
+              hazardNear = true;
+              break;
+            }
+          } else if (
+            dist <= 120 &&
+            (h.kind === 'pond' ||
+              h.kind === 'chasm' ||
+              h.kind === 'lava' ||
+              h.kind === 'quicksand' ||
+              h.kind === 'sunFlare' ||
+              h.kind === 'solarPrism')
+          ) {
+            hazardNear = true;
+            break;
+          }
+        }
+      }
+      if (isDiving || hazardNear) {
+        if (this.peril.since === null) this.peril.since = now;
+        this.peril.last = now;
+        this.peril.helped = true;
+        this.peril.helper = kind ?? this.lastPower.kind;
+        this.peril.helperActor = slot;
+        if (now - this.lastFriendInterceptAt >= FRIEND_MODE.interceptCooldownMs) {
+          this.lastFriendInterceptAt = now;
+          const refund = this.powers.refund(FRIEND_MODE.interceptRefund, slot);
+          this.events.push({ type: 'friendIntercept', x: g.x, y: g.y, refund, actor: slot });
+          this.message(refund > 0 ? `INTERCEPTED! +${refund} Faith` : 'INTERCEPTED!', 2000);
+        }
+      }
+    }
   }
 
   // ------------------------------------------------------------------ Ctx
 
-  killGary(cause: string, kind: DeathKind, force = false) {
-    if (this.won || this.auditor?.roundEnded) return;
+  killGary(cause: string, kind: DeathKind, targetOrForce?: Gary | boolean, forceArg = false) {
+    const target = typeof targetOrForce === 'boolean' || targetOrForce === undefined
+      ? (this._dispatchGary ?? this._gary1)
+      : targetOrForce;
+    const force = typeof targetOrForce === 'boolean' ? targetOrForce : forceArg;
+
+    if (this.doubleBooking) {
+      this.killGaryDoubleBooking(target, cause, kind, force);
+      return;
+    }
+    if (this.won || this.auditor?.roundEnded || this.friend?.roundEnded) return;
     if (this.debug.invincible && !force) return;
-    const g = this.gary;
+    const g = this._gary1;
     if (g.state === 'dead') return;
     this.pendingTriggerFires.length = 0;
     if (g.trap) {
@@ -907,6 +1270,99 @@ export class Sim implements Ctx {
         this.powers.enabled = false;
         this.events.push({ type: 'auditorRoundEnd', round: a.config.round, reason: a.roundEndReason });
       }
+    }
+    if (this.friend && !this.friend.roundEnded) {
+      const f = this.friend;
+      const earlyCutoff =
+        f.config.round === 2 &&
+        Boolean(f.config.round1Clean) &&
+        f.config.targetDeaths !== undefined &&
+        this.deaths > f.config.targetDeaths;
+      const mercy = this.deaths >= FRIEND_MODE.mercyDeathCap;
+      if (earlyCutoff || mercy) {
+        f.roundEnded = true;
+        f.mercyEnded = mercy;
+        f.earlyCutoff = earlyCutoff;
+        f.roundEndReason = earlyCutoff ? 'cutoff' : 'mercy';
+        f.roundEndedAt = this.now;
+        this.deadAt = this.now;
+        this.respawnAt = null;
+        this.powers.enabled = false;
+        this.events.push({ type: 'friendRoundEnd', round: f.config.round, reason: f.roundEndReason });
+      }
+    }
+  }
+
+  private killGaryDoubleBooking(target: Gary, cause: string, kind: DeathKind, force: boolean) {
+    const db = this.doubleBooking;
+    if (!db || this.won || db.raceEnded) return;
+    if (this.debug.invincible && !force) return;
+    if (target.state === 'dead') return;
+    if (target.trap) {
+      const owner = this.hazards.find((h) => h.id === target.trap?.hazardId);
+      this.withDispatchGary(target, () => owner?.releaseTrap?.('respawn', this.now));
+      target.clearTrap();
+    }
+    this.killerAt = target.target ? target.target.lurePoint() : null;
+    const victimSlot = this.slotForGary(target);
+    const rivalSlot: PlayerSlot = victimSlot === 1 ? 2 : 1;
+    const rivalAt = db.powerContacts[victimSlot][rivalSlot];
+    const ownAt = db.powerContacts[victimSlot][victimSlot];
+    const rivalRecent = this.now - rivalAt < DOUBLE_BOOKING.sabotageWindowMs;
+    const ownRecent = this.now - ownAt < DOUBLE_BOOKING.sabotageWindowMs;
+    const baseCause = cause.replace(/\s*\(That was you\.\)$/, '');
+    let finalCause = cause;
+    let sabotageBy: PlayerSlot | undefined;
+    let friendlyFireBy: PlayerSlot | undefined;
+
+    if (rivalRecent && (!ownRecent || rivalAt >= ownAt)) {
+      sabotageBy = rivalSlot;
+      db.stats[rivalSlot].sabotageKills++;
+      finalCause = `${baseCause} (Sabotaged by P${rivalSlot}!)`;
+    } else if (ownRecent || cause.endsWith('(That was you.)')) {
+      friendlyFireBy = victimSlot;
+      db.stats[victimSlot].friendlyFireDeaths++;
+      this.friendlyFireDeaths++;
+      finalCause = `${baseCause} (Friendly fire — P${victimSlot}.)`;
+    }
+
+    target.kill(this.now, finalCause, kind);
+    db.stats[victimSlot].deaths++;
+    db.devotionStreaks[victimSlot] = 0;
+    this.powers.costScaleByActor[victimSlot] = 1;
+    this.deaths++;
+    db.respawnAt[victimSlot] = this.now + GARY.respawnMs;
+    db.trailingSince[victimSlot] = null;
+    if (victimSlot === 1) {
+      this.pendingShrine = null;
+      this.peril.since = null;
+      this.peril.helped = false;
+      this.peril.clutch = false;
+    } else {
+      this.pendingShrine2 = null;
+      this.peril2.since = null;
+      this.peril2.helped = false;
+      this.peril2.clutch = false;
+    }
+    this.events.push({
+      type: 'death',
+      cause: finalCause,
+      kind,
+      x: target.x,
+      y: target.y,
+      victimSlot,
+      ...(sabotageBy ? { sabotageBy } : {}),
+      ...(friendlyFireBy ? { friendlyFireBy } : {}),
+    });
+    if (sabotageBy) {
+      this.events.push({
+        type: 'doubleBookingSabotage',
+        victim: victimSlot,
+        attacker: sabotageBy,
+        x: target.x,
+        y: target.y,
+        kind,
+      });
     }
   }
 
@@ -1016,33 +1472,61 @@ export class Sim implements Ctx {
     this.now += TICK_MS;
     this.ticksRun += 1;
     const now = this.now;
-    const g = this.gary;
+    const g = this._gary1;
+    const db = this.doubleBooking;
 
     // Impact check: velocity change caused by the last physics step (deep snow Powder Drifts cushion big ski-jump landings!).
-    if (g.alive && !this.won && now > g.ignoreImpactUntil) {
-      const impact = g.impactSinceLastTick();
-      if (impact > GARY.lethalImpact && !this.directors.some((d) => d.wreck?.())) {
-        if (this.terrain.isPowderAt(g.x) && impact <= GARY.lethalImpact * POWDER.cushionMult) {
-          g.ignoreImpactUntil = now + 220;
-          this.events.push({ type: 'powderLand', x: g.x, y: g.y });
-        } else {
-          const [cause, kind] = this.impactCause(now);
-          this.killGary(cause, kind);
+    for (const racer of this._garys) {
+      if (racer.alive && !this.won && now > racer.ignoreImpactUntil) {
+        const impact = racer.impactSinceLastTick();
+        if (impact > GARY.lethalImpact && !this.directors.some((d) => d.wreck?.(racer))) {
+          if (this.terrain.isPowderAt(racer.x) && impact <= GARY.lethalImpact * POWDER.cushionMult) {
+            racer.ignoreImpactUntil = now + 220;
+            this.events.push({ type: 'powderLand', x: racer.x, y: racer.y });
+          } else {
+            const [cause, kind] = this.impactCause(now, racer);
+            this.killGary(cause, kind, racer);
+          }
         }
       }
     }
 
-    g.beginTick();
-    for (const h of this.hazards) h.update(now);
-    for (const s of this.spawners) s.update(now);
+    for (const racer of this._garys) racer.beginTick();
+    if (db) {
+      for (const h of this.hazards) {
+        this.withDispatchGary(this.nearestAliveGary(h.lurePoint()), () => h.update(now));
+      }
+      for (const s of this.spawners) {
+        this.withDispatchGary(this.leadingAliveGary(), () => s.update(now));
+      }
+    } else {
+      for (const h of this.hazards) h.update(now);
+      for (const s of this.spawners) s.update(now);
+    }
     const walkScale =
       (this.level.rules?.walkSpeedScale ?? 1) *
       (this.modifiers.turboGary ? CHALLENGE.turboWalkFactor : 1);
     if (walkScale !== 1) {
-      g.windStrideFactor *= walkScale;
+      for (const racer of this._garys) racer.windStrideFactor *= walkScale;
     }
-    const phaseOneWay = this.shouldPhaseOneWay(g);
-    g.update(now, this.hazards, phaseOneWay);
+    const friendControl =
+      this.friend && !this.friend.roundEnded && !this.won
+        ? { input: this.friend.input, actor: this.friend.config.garyActor, stats: this.friend.stats }
+        : undefined;
+    for (const racer of this._garys) {
+      const phaseOneWay = this.shouldPhaseOneWay(racer);
+      const fc = racer === g ? friendControl : undefined;
+      if (this.gary2 && racer !== this._gary1) {
+        this.withDispatchGary(racer, () => racer.update(now, this.hazards, phaseOneWay, fc));
+      } else {
+        racer.update(now, this.hazards, phaseOneWay, fc);
+      }
+    }
+    if (this.friend) {
+      // Ensure edge-triggered buttons never linger across dead/trapped ticks.
+      this.friend.input.jumpPressed = false;
+      this.friend.input.divePressed = false;
+    }
     stepFeatherLanding(this.synCtx, now);
     if (this.mode === 'sprint' && g.isSurfing(now)) {
       this.boostZeal(SKILL.surfZealPerSec * (TICK_MS / 1000));
@@ -1051,10 +1535,19 @@ export class Sim implements Ctx {
     this.compactHazards();
 
     this.updatePeril(now);
+    if (this.gary2 && db) this.updatePerilFor(this.gary2, 2, this.peril2, now);
     this.powers.costScale = this.won ? 0 : this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+    if (db) {
+      const t1 = Math.min(3, db.devotionStreaks[1]);
+      const t2 = Math.min(3, db.devotionStreaks[2]);
+      this.powers.costScaleByActor[1] = this.won ? 0 : t1 >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+      this.powers.costScaleByActor[2] = this.won ? 0 : t2 >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+    }
     const faithRegenScale = this.level.rules?.faithRegenScale ?? 1;
     const faithRegenMult =
-      (1 + (this.mode === 'sprint' ? this.gary.zeal * SPRINT.zealFaithBonus : 0)) * faithRegenScale;
+      (1 + (this.mode === 'sprint' ? this._gary1.zeal * SPRINT.zealFaithBonus : 0)) *
+      faithRegenScale *
+      (this.coop?.ruleset === 'shared' ? COOP.sharedRegenScale : 1);
     const preEnergy = this.powers.energy;
     const faithMaxScale = this.effectiveFaithMaxScale();
     const effectiveFaithCap = ENERGY.max * faithMaxScale;
@@ -1064,8 +1557,17 @@ export class Sim implements Ctx {
       this.shrines.length,
       faithRegenMult,
       faithRegenScale === 0 ? 0 : this.devotionTier * SKILL.devotionRegenPerTier,
+      db
+        ? {
+            shrines: db.shrineCounts,
+            devotionRegen: {
+              1: faithRegenScale === 0 ? 0 : Math.min(3, db.devotionStreaks[1]) * SKILL.devotionRegenPerTier,
+              2: faithRegenScale === 0 ? 0 : Math.min(3, db.devotionStreaks[2]) * SKILL.devotionRegenPerTier,
+            },
+          }
+        : undefined,
     );
-    if (faithMaxScale !== 1) {
+    if (faithMaxScale !== 1 && !db) {
       if (effectiveFaithCap < ENERGY.max) {
         this.powers.energy = Math.min(effectiveFaithCap, this.powers.energy);
       } else {
@@ -1082,9 +1584,11 @@ export class Sim implements Ctx {
     }
 
     if (this.auditor && !this.auditor.roundEnded && !this.won) {
+      const quietStretch = !this.inPeril && !g.inRespawnProtection(now) && !this.auditor.lureSign;
+      const regenRate = AUDITOR_SHIFT.budgetRegenPerSec * (quietStretch ? AUDITOR_SHIFT.budgetQuietRegenMult : 1);
       this.auditor.budget = Math.min(
         AUDITOR_SHIFT.budgetMax,
-        this.auditor.budget + (AUDITOR_SHIFT.budgetRegenPerSec * TICK_MS) / 1000,
+        this.auditor.budget + (regenRate * TICK_MS) / 1000,
       );
       if (this.auditor.form27BJammed && now >= this.auditor.form27BJammed.until) {
         this.auditor.form27BJammed = null;
@@ -1096,14 +1600,38 @@ export class Sim implements Ctx {
         this.auditor.bestX = g.x;
       }
     }
+    if (this.friend && !this.friend.roundEnded && !this.won) {
+      const f = this.friend;
+      if (g.alive) {
+        if (g.x > f.bestX) f.bestX = g.x;
+        if (g.x > f.stallWatermarkX + FRIEND_MODE.sunPullAdvancePx) {
+          f.stallWatermarkX = g.x;
+          f.stallMs = 0;
+        } else if (now >= g.sunPullUntil && g.state !== 'pray' && g.trap === null) {
+          f.stallMs += f.input.moveX === -1 ? TICK_MS * FRIEND_MODE.sunPullReverseRate : TICK_MS;
+          if (f.stallMs >= FRIEND_MODE.sunPullDelayMs) {
+            f.stallMs = 0;
+            f.stallWatermarkX = g.x;
+            g.sunPullUntil = now + FRIEND_MODE.sunPullDurationMs;
+            f.stats.sunPulls++;
+            g.say(g.line(LINES.sunPull), 1500, 'lure');
+            this.emit({ type: 'sunPull', x: g.x, y: g.y, actor: f.config.garyActor });
+          }
+        }
+      }
+    }
 
-    if (g.alive && !this.won) {
+    if (db) {
+      this.stepDoubleBooking(now);
+    }
+
+    if (!this.won && (g.alive || Boolean(this.gary2?.alive))) {
       this.stepCustomCheckpoints();
       this.stepQuipTriggers(now);
       this.stepTriggerPads(now);
     }
 
-    if (this.respawnAt !== null && now >= this.respawnAt) {
+    if (!db && this.respawnAt !== null && now >= this.respawnAt) {
       if (this.mode === 'sprint' && this.modifiers.ironGary) {
         this.respawnAt = null;
         this.resetSprintReplay();
@@ -1116,8 +1644,10 @@ export class Sim implements Ctx {
       this.recordSprintSplits(now);
       this.recordGhostSample(now);
     }
-    const goalX = this.auditor ? this.auditor.goalX : this.level.summitX;
-    if (!this.won && !this.auditor?.roundEnded && g.alive && g.x > goalX) this.win(now);
+    if (!db) {
+      const goalX = this.auditor ? this.auditor.goalX : this.friend ? this.friend.goalX : this.level.summitX;
+      if (!this.won && !this.auditor?.roundEnded && !this.friend?.roundEnded && g.alive && g.x > goalX) this.win(now);
+    }
     if (!this.won && g.alive) this.bestAlt = Math.max(this.bestAlt, this.altitude);
 
     let directorRiding = false;
@@ -1127,22 +1657,30 @@ export class Sim implements Ctx {
         break;
       }
     }
-    if (!directorRiding) g.applyDrive(now);
+    if (!directorRiding) {
+      for (const racer of this._garys) racer.applyDrive(now);
+    } else if (this.gary2) {
+      this.gary2.applyDrive(now);
+    }
     for (const director of this.directors) director.tick();
-    if (g.alive && g.grounded(now)) {
-      if (this.terrain.isPowderAt(g.x) && Math.abs(g.body.velocity.x) < 2.4) {
-        Matter.Body.setVelocity(g.body, { x: g.body.velocity.x * POWDER.walkDrag, y: g.body.velocity.y });
-      }
-      if (this.terrain.isScreeAt(g.x) && g.body.velocity.x > 0.35 && g.body.velocity.x < 3.0) {
-        Matter.Body.applyForce(g.body, g.body.position, { x: -SCREE.slipForce, y: 0 });
+    for (const racer of this._garys) {
+      if (racer.alive && racer.grounded(now)) {
+        if (this.terrain.isPowderAt(racer.x) && Math.abs(racer.body.velocity.x) < 2.4) {
+          Matter.Body.setVelocity(racer.body, { x: racer.body.velocity.x * POWDER.walkDrag, y: racer.body.velocity.y });
+        }
+        if (this.terrain.isScreeAt(racer.x) && racer.body.velocity.x > 0.35 && racer.body.velocity.x < 3.0) {
+          Matter.Body.applyForce(racer.body, racer.body.position, { x: -SCREE.slipForce, y: 0 });
+        }
       }
     }
     for (const h of this.hazards) h.applyDrive?.();
     const windBias = this.level.rules?.windBias;
     if (windBias && Math.abs(windBias) > 1e-4 && !this.won) {
       const windFx = 0.00028 * windBias;
-      if (g.alive && !g.body.isStatic && !g.trap) {
-        Matter.Body.applyForce(g.body, g.body.position, { x: g.body.mass * windFx, y: 0 });
+      for (const racer of this._garys) {
+        if (racer.alive && !racer.body.isStatic && !racer.trap) {
+          Matter.Body.applyForce(racer.body, racer.body.position, { x: racer.body.mass * windFx, y: 0 });
+        }
       }
       for (const h of this.hazards) {
         if (h.removed || !(h instanceof RollingBoulder)) continue;
@@ -1156,13 +1694,15 @@ export class Sim implements Ctx {
     stepTetherInteractions(this.synCtx, now);
     stepChronoInteractions(this.synCtx, now);
     this.applyWorldRuleGravity(now, true);
-    // Apply Zero-G Starlight Dome buoyancy counter-force cleanly to Gary & dynamic boulders before Matter steps.
+    // Apply Zero-G Starlight Dome buoyancy counter-force cleanly to Gary(s) & dynamic boulders before Matter steps.
     const domes = this.starlightDomes;
     if (domes.length > 0) {
       const gy = this.engine.gravity.y;
       const gs = this.engine.gravity.scale;
       for (const dome of domes) {
-        if (g.alive) dome.applyBuoyancy(g.body, gy, gs, true);
+        for (const racer of this._garys) {
+          if (racer.alive) dome.applyBuoyancy(racer.body, gy, gs, true);
+        }
         for (const h of this.hazards) {
           if (h.removed || !(h instanceof RollingBoulder)) continue;
           dome.applyBuoyancy(h.body, gy, gs, false);
@@ -1170,21 +1710,44 @@ export class Sim implements Ctx {
       }
     }
     this.audacity?.applyGravityOverride();
-    if (this.won) this.stepSummitClimax(now);
-    g.endTick();
+    if (this.won && !db && !this.isQuickShiftGoal) this.stepSummitClimax(now);
+    for (const racer of this._garys) racer.endTick();
     this.ragdoll?.update(now, this.level.ponds);
+    this.ragdoll2?.update(now, this.level.ponds);
     this.rememberPoses();
     Matter.Engine.update(this.engine, TICK_MS);
-    this.preventThinDeckTunneling(now);
+    if ((this.friend && !this.friend.roundEnded && !this.won) || (db && !db.raceEnded && !this.won)) {
+      // Prevent cheese-diving or getting gusted off the left void edge behind spawn.
+      const minX = this.level.start.x - 40;
+      for (const racer of this._garys) {
+        if (!racer.alive) continue;
+        if (racer.x < minX) {
+          Matter.Body.setPosition(racer.body, { x: minX, y: racer.body.position.y });
+          if (racer.body.velocity.x < 0) {
+            Matter.Body.setVelocity(racer.body, { x: 0, y: racer.body.velocity.y });
+          }
+        }
+      }
+    }
+    for (const racer of this._garys) this.preventThinDeckTunneling(now, racer);
     const after = this.afterStepQueue;
     this.afterStepQueue = [];
     for (const fn of after) fn();
 
-    if (this.won) this.observeSummitFlight(now);
+    if (this.won && !db && !this.isQuickShiftGoal) this.observeSummitFlight(now);
 
     // Deaths can happen inside the physics step (collisions), so the ragdoll
     // takes over after it, before anything gets rendered.
-    if (!g.alive && !this.ragdoll && (this.respawnAt !== null || this.auditor?.roundEnded)) this.spawnRagdoll(now);
+    if (db) {
+      if (!this._gary1.alive && !this.ragdoll && (db.respawnAt[1] !== null || db.raceEnded)) {
+        this.spawnRagdollFor(this._gary1, 1, now);
+      }
+      if (this.gary2 && !this.gary2.alive && !this.ragdoll2 && (db.respawnAt[2] !== null || db.raceEnded)) {
+        this.spawnRagdollFor(this.gary2, 2, now);
+      }
+    } else if (!g.alive && !this.ragdoll && (this.respawnAt !== null || this.auditor?.roundEnded || this.friend?.roundEnded)) {
+      this.spawnRagdollFor(g, 1, now);
+    }
   }
 
   /**
@@ -1246,8 +1809,7 @@ export class Sim implements Ctx {
    * (10-18 px platforms, cornices, crumble bridges, chasm bridges) where a single tick can
    * step Gary's feet completely past the slab thickness.
    */
-  private preventThinDeckTunneling(now: number): void {
-    const g = this.gary;
+  private preventThinDeckTunneling(now: number, g: Gary = this._gary1): void {
     if (!g.alive || g.trap || g.body.velocity.y <= 6.5) return;
     const prevFeetY = g.previousFeetY;
     const curFeetY = g.feetY;
@@ -1299,9 +1861,8 @@ export class Sim implements Ctx {
     }
   }
 
-  /** Swap Gary's walking body for a ragdoll, launched according to how he died. */
-  private spawnRagdoll(now: number) {
-    const g = this.gary;
+  /** Swap a dead Gary's walking body for a ragdoll, launched according to how he died. */
+  private spawnRagdollFor(g: Gary, slot: PlayerSlot, now: number) {
     const f = g.deathFacing >= 0 ? 1 : -1;
     const kind = g.deathKind;
     // Pelvis sits a little above the centre of his walking circle (see SKELETON).
@@ -1346,7 +1907,8 @@ export class Sim implements Ctx {
     spawn.pose = pose;
     Matter.Composite.remove(this.world, g.body);
     const rd = new Ragdoll(this.world, spawn);
-    this.ragdoll = rd;
+    if (slot === 2) this.ragdoll2 = rd;
+    else this.ragdoll = rd;
     settle?.(rd);
     if (lost) {
       const src = lost === 'beanie' ? rd.parts.head : rd.parts.shinR;
@@ -1405,8 +1967,7 @@ export class Sim implements Ctx {
     return { x: rx, y: ry, angle: rAngle };
   }
 
-  private impactCause(now: number): [string, DeathKind] {
-    const g = this.gary;
+  private impactCause(now: number, g: Gary = this._gary1): [string, DeathKind] {
     if (now - g.lastGodTouchAt < GARY.blameMs) {
       switch (g.lastGodTouchKind) {
         case 'gust':
@@ -1427,28 +1988,42 @@ export class Sim implements Ctx {
   }
 
   private onCollide(pairs: Matter.Pair[], started: boolean) {
-    const g = this.gary;
     const now = this.now;
     for (const pair of pairs) {
       const a = pair.bodyA.parent ?? pair.bodyA;
       const b = pair.bodyB.parent ?? pair.bodyB;
-      if (started && this.ragdoll && (a.label === 'ragdoll') !== (b.label === 'ragdoll')) {
-        this.ragdollHit(pair, a.label === 'ragdoll' ? a : b, now);
+      if (started && (this.ragdoll || this.ragdoll2) && (a.label === 'ragdoll') !== (b.label === 'ragdoll')) {
+        const part = a.label === 'ragdoll' ? a : b;
+        const rd = this.ragdoll?.bodies.includes(part) ? this.ragdoll : this.ragdoll2?.bodies.includes(part) ? this.ragdoll2 : this.ragdoll;
+        if (rd) this.ragdollHit(pair, part, rd, now);
         continue;
       }
-      let other: Matter.Body | null = null;
-      if (a === g.body) other = b;
-      else if (b === g.body) other = a;
 
-      if (other) {
+      let hitGary: Gary | null = null;
+      let other: Matter.Body | null = null;
+      if (a === this._gary1.body) {
+        hitGary = this._gary1;
+        other = b;
+      } else if (b === this._gary1.body) {
+        hitGary = this._gary1;
+        other = a;
+      } else if (this.gary2 && a === this.gary2.body) {
+        hitGary = this.gary2;
+        other = b;
+      } else if (this.gary2 && b === this.gary2.body) {
+        hitGary = this.gary2;
+        other = a;
+      }
+
+      if (hitGary && other) {
         // Grounded if any contact point is under him.
         const col = pair.collision as unknown as { supports: Matter.Vector[]; supportCount?: number };
         const n = col.supportCount ?? col.supports.length;
         for (let i = 0; i < n; i++) {
           const s = col.supports[i];
-          if (s && s.y > g.y + GARY.radius * 0.35) {
-            g.lastGroundAt = now;
-            if (other.label === 'ice' && this.terrain.isIceAt(g.x)) g.lastIceAt = now;
+          if (s && s.y > hitGary.y + GARY.radius * 0.35) {
+            hitGary.lastGroundAt = now;
+            if (other.label === 'ice' && this.terrain.isIceAt(hitGary.x)) hitGary.lastIceAt = now;
             else if (
               other.label === 'pillar' ||
               other.label === 'platform' ||
@@ -1459,14 +2034,18 @@ export class Sim implements Ctx {
               other.label === 'fallingTree' ||
               other.label === 'rotatingSlab' ||
               other.label === 'sunPendulum' ||
-              (other.label === 'ground' && !this.terrain.isIceAt(g.x))
+              (other.label === 'ground' && !this.terrain.isIceAt(hitGary.x))
             ) {
-              g.lastSolidAt = now;
+              hitGary.lastSolidAt = now;
             }
           }
         }
-        resolveGaryPillarContact(this.synCtx, other, now, started);
-        this.hazardFor(other)?.touchGary?.(other, started);
+        resolveGaryPillarContact(this.synCtx, other, now, started, hitGary);
+        const haz = this.hazardFor(other);
+        if (haz?.touchGary) {
+          if (hitGary === this._gary1) haz.touchGary(other, started);
+          else this.withDispatchGary(hitGary, () => haz.touchGary!(other!, started));
+        }
         continue;
       }
 
@@ -1477,8 +2056,7 @@ export class Sim implements Ctx {
     }
   }
 
-  private ragdollHit(pair: Matter.Pair, part: Matter.Body, now: number) {
-    const rd = this.ragdoll!;
+  private ragdollHit(pair: Matter.Pair, part: Matter.Body, rd: Ragdoll, now: number) {
     const n = pair.collision.normal;
     const va = pair.bodyA.velocity;
     const vb = pair.bodyB.velocity;
@@ -1492,20 +2070,28 @@ export class Sim implements Ctx {
   private onPowerUsed(kind: PowerKind, actor: PlayerSlot = 1) {
     this.casts.set(kind, (this.casts.get(kind) ?? 0) + 1);
     this.lastPower = { at: this.now, kind, actor };
+    this.lastPowerByActor[actor] = { at: this.now, kind };
     if (this.coop) this.coopStats[actor].casts++;
+    if (this.doubleBooking) this.doubleBooking.stats[actor].casts++;
     if (this.auditor && actor === this.auditor.config.guardianActor) {
       this.auditor.lastGuardianPower = kind;
     }
     this.audacity?.onPowerUsed(kind);
-    if (this.peril.since !== null) {
+    if (this.peril.since !== null && (!this.doubleBooking || actor === 1)) {
       this.peril.helped = true;
       this.peril.helper = kind;
       this.peril.helperActor = actor;
+    }
+    if (this.doubleBooking && actor === 2 && this.peril2.since !== null) {
+      this.peril2.helped = true;
+      this.peril2.helper = kind;
+      this.peril2.helperActor = actor;
     }
   }
 
   private onFaithSpent(cost: number, actor: PlayerSlot = 1) {
     if (this.coop) this.coopStats[actor].faithSpent += cost;
+    if (this.doubleBooking) this.doubleBooking.stats[actor].faithSpent += cost;
   }
 
   /**
@@ -1514,7 +2100,10 @@ export class Sim implements Ctx {
    * and that shrine becomes the checkpoint.
    */
   private updatePeril(now: number) {
-    const g = this.gary;
+    this.updatePerilFor(this._gary1, 1, this.peril, now);
+  }
+
+  private updatePerilFor(g: Gary, slot: PlayerSlot, peril: PerilState, now: number) {
     if (!g.alive || this.won) return;
     const v = g.body.velocity;
     // He's in danger from the moment he locks onto something lethal ("?" counts: on the boulder slope
@@ -1549,42 +2138,49 @@ export class Sim implements Ctx {
         v.y >= GARY.lethalImpact * SKILL.clutchFallFactor &&
         !(now - g.lastGodTouchAt < GARY.blameMs));
     if (inPeril) {
-      if (this.peril.since === null) {
+      if (peril.since === null) {
         // A power used just before the danger started counts too (you saw it coming).
-        this.peril.since = now;
-        this.peril.helped = now - this.lastPower.at < SHRINES.powerLeadMs;
-        this.peril.helper = this.lastPower.kind;
-        this.peril.helperActor = this.lastPower.actor;
-        this.peril.clutch = false;
+        const recent = this.doubleBooking
+          ? { ...this.lastPowerByActor[slot], actor: slot }
+          : this.lastPower;
+        peril.since = now;
+        peril.helped = now - recent.at < SHRINES.powerLeadMs;
+        peril.helper = recent.kind;
+        peril.helperActor = recent.actor;
+        peril.clutch = false;
       }
-      this.peril.last = now;
-      this.peril.clutch = this.peril.clutch || inClutch;
-    } else if (this.peril.since !== null && now - this.peril.last > SHRINES.calmMs && g.grounded(now)) {
-      if (this.peril.helped && this.peril.last - this.peril.since > SHRINES.minPerilMs) {
-        this.pendingShrine = {
+      peril.last = now;
+      peril.clutch = peril.clutch || inClutch;
+    } else if (peril.since !== null && now - peril.last > SHRINES.calmMs && g.grounded(now)) {
+      if (peril.helped && peril.last - peril.since > SHRINES.minPerilMs) {
+        const nextPending = {
           until: now + SHRINES.buildWindowMs,
-          helper: this.peril.helper,
-          clutch: this.peril.clutch,
-          actor: this.peril.helperActor,
+          helper: peril.helper,
+          clutch: peril.clutch,
+          actor: peril.helperActor,
         };
+        if (slot === 2) this.pendingShrine2 = nextPending;
+        else this.pendingShrine = nextPending;
       }
-      this.peril.since = null;
-      this.peril.helped = false;
-      this.peril.clutch = false;
+      peril.since = null;
+      peril.helped = false;
+      peril.clutch = false;
     }
 
-    if (this.pendingShrine) {
-      if (now > this.pendingShrine.until) this.pendingShrine = null;
-      else if (this.onNaturalGround(now)) {
-        const pending = this.pendingShrine;
-        this.pendingShrine = null;
-        this.buildShrine(now, pending.helper, pending.clutch, pending.actor);
+    const pending = slot === 2 ? this.pendingShrine2 : this.pendingShrine;
+    if (pending) {
+      if (now > pending.until) {
+        if (slot === 2) this.pendingShrine2 = null;
+        else this.pendingShrine = null;
+      } else if (this.onNaturalGround(now, g)) {
+        if (slot === 2) this.pendingShrine2 = null;
+        else this.pendingShrine = null;
+        this.buildShrine(now, pending.helper, pending.clutch, pending.actor, g);
       }
     }
   }
 
-  private onNaturalGround(now: number) {
-    const g = this.gary;
+  private onNaturalGround(now: number, g: Gary = this._gary1) {
     if (!g.grounded(now) || g.inWater) return false;
     const ground = this.terrain.heightAt(g.x);
     if (Math.abs(g.y + GARY.radius - ground) > 10) return false;
@@ -1592,25 +2188,68 @@ export class Sim implements Ctx {
     return !this.hazards.some((h) => h.coversGround?.(g.x) || h.coversGround?.(plantX));
   }
 
-  private buildShrine(now: number, helper: PowerKind, clutch = false, actor: PlayerSlot = 1) {
+  /**
+   * Advance a trail checkpoint for the given Gary (used by multi-stage mountain directors).
+   * In solo, updates `this.checkpoint`. In Double Booking, updates that racer's checkpoint and `leaderCheckpoint`.
+   */
+  advanceTrailCheckpoint(g: Gary, x: number, y: number, announce = true): boolean {
+    if (!g.alive || this.modifiers.ironGary) return false;
+    let advanced = false;
+    if (this.doubleBooking) {
+      const slot: PlayerSlot = g === this.gary2 ? 2 : 1;
+      if (x > this.doubleBooking.checkpoints[slot].x) {
+        this.doubleBooking.checkpoints[slot] = { x, y };
+        advanced = true;
+      }
+      if (x > this.doubleBooking.leaderCheckpoint.x) {
+        this.doubleBooking.leaderCheckpoint = { x, y };
+      }
+      if (advanced && announce) {
+        this.message(`P${slot} checkpoint reached · Saved`, 1800);
+      }
+      return advanced;
+    }
+    if (x > this.checkpoint.x) {
+      this.checkpoint = { x, y };
+      advanced = true;
+      if (announce) this.message('Trail checkpoint reached · Saved', 1800);
+    }
+    return advanced;
+  }
+
+  private buildShrine(now: number, helper: PowerKind, clutch = false, actor: PlayerSlot = 1, g: Gary = this._gary1) {
     if (this.won) return;
-    const g = this.gary;
+    const targetSlot = this.slotForGary(g);
     this.miracles++;
-    this.devotionStreak++;
-    this.bestDevotionStreak = Math.max(this.bestDevotionStreak, this.devotionStreak);
-    this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
-    const tier = this.devotionTier as 1 | 2 | 3;
-    this.events.push({ type: 'devotion', streak: this.devotionStreak, tier, x: g.x, y: g.y });
-    const clutchApplied = clutch && applyClutchBonus(this.synCtx, now, actor);
+    let tier: 1 | 2 | 3;
+    if (this.doubleBooking) {
+      this.doubleBooking.devotionStreaks[targetSlot]++;
+      const slotStreak = this.doubleBooking.devotionStreaks[targetSlot];
+      tier = Math.min(3, slotStreak) as 1 | 2 | 3;
+      this.powers.costScaleByActor[targetSlot] = tier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+      this.bestDevotionStreak = Math.max(this.bestDevotionStreak, slotStreak);
+      this.events.push({ type: 'devotion', streak: slotStreak, tier, x: g.x, y: g.y });
+    } else {
+      this.devotionStreak++;
+      this.bestDevotionStreak = Math.max(this.bestDevotionStreak, this.devotionStreak);
+      this.powers.costScale = this.devotionTier >= 3 ? 1 - SKILL.devotionTier3Discount : 1;
+      tier = this.devotionTier as 1 | 2 | 3;
+      this.events.push({ type: 'devotion', streak: this.devotionStreak, tier, x: g.x, y: g.y });
+    }
+    const clutchActor = this.doubleBooking ? targetSlot : actor;
+    const clutchApplied = clutch && applyClutchBonus(this.synCtx, now, clutchActor, g);
     g.target = null;
     if (this.mode === 'sprint') {
       // In-stride miracle: keep moving, boost Zeal and grant a brief surge.
       if (g.state !== 'wander') g.setState('wander', now);
-      this.gary.boostZeal(SPRINT.miracleZealBoost);
-      this.peakZeal = Math.max(this.peakZeal, this.gary.zeal);
+      this._gary1.boostZeal(SPRINT.miracleZealBoost);
+      this.peakZeal = Math.max(this.peakZeal, this._gary1.zeal);
       g.miracleSurgeUntil = now + SPRINT.miracleSurgeMs;
     }
-    if (this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing)) {
+    const nearbyShrine = this.doubleBooking
+      ? this.shrines.some((s) => s.actor === targetSlot && Math.abs(s.x - g.x) < SHRINES.spacing)
+      : this.shrines.some((s) => Math.abs(s.x - g.x) < SHRINES.spacing);
+    if (nearbyShrine) {
       // Thank the nearby shrine on the move. Only a new shrine calls for a prayer.
       if (this.mode !== 'sprint') g.setState('wander', now);
       g.say(g.line(LINES.miracleAgain), 1800, 'miracleAgain');
@@ -1626,16 +2265,41 @@ export class Sim implements Ctx {
     const names = SHRINE_NAMES[helper];
     const fresh = names.filter((n) => !this.shrines.some((s) => s.to === n));
     const to = pickLine(fresh.length ? fresh : names, this.chatter);
-    const sx = g.x + SHRINE_PLANT_OFFSET_X;
+    let sx = g.x + SHRINE_PLANT_OFFSET_X;
+    if (this.doubleBooking && this.shrines.some((s) => Math.abs(s.x - sx) < 22)) {
+      sx += targetSlot === 2 ? 22 : -22;
+    }
     const y = this.terrain.heightAt(sx);
-    this.shrines.push({ x: sx, y, to, power: helper, tier: this.devotionTier });
+    this.shrines.push({
+      x: sx,
+      y,
+      to,
+      power: helper,
+      tier: this.doubleBooking ? tier : this.devotionTier,
+      ...(this.doubleBooking ? { actor: targetSlot } : {}),
+    });
     if (this.coop) this.coopStats[actor].saves++;
-    this.powers.bless();
+    if (this.doubleBooking) {
+      this.doubleBooking.shrineCounts[targetSlot]++;
+      if (actor === targetSlot) {
+        this.doubleBooking.stats[targetSlot].saves++;
+      }
+    }
+    this.powers.bless(this.doubleBooking ? targetSlot : actor);
     const save =
       !this.modifiers.ironGary &&
-      g.x > this.checkpoint.x &&
       !this.directors.some((d) => d.unsafeCheckpoint?.(g.x));
-    if (save) this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
+    if (this.doubleBooking) {
+      const cp = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
+      if (save && g.x > this.doubleBooking.checkpoints[targetSlot].x) {
+        this.doubleBooking.checkpoints[targetSlot] = cp;
+      }
+      if (save && g.x > this.doubleBooking.leaderCheckpoint.x) {
+        this.doubleBooking.leaderCheckpoint = { ...cp };
+      }
+    } else if (save && g.x > this.checkpoint.x) {
+      this.checkpoint = { x: g.x, y: this.terrain.heightAt(g.x) - GARY.radius - 4 };
+    }
     this.events.push({
       type: 'shrine',
       x: sx,
@@ -1647,6 +2311,190 @@ export class Sim implements Ctx {
     });
     const reward = `+${SHRINES.refill} Faith · +${SHRINES.regenPerSec}/s`;
     this.message(`Shrine to ${to} · ${reward}${save ? ' · Saved' : ''}`, 3500);
+  }
+
+  /** Per-tick Double Booking race progression: checkpoints, independent respawns, rubber-band warp, and finish line. */
+  private stepDoubleBooking(now: number): void {
+    const db = this.doubleBooking;
+    const g2 = this.gary2;
+    if (!db || !g2 || db.raceEnded || this.won) return;
+    const g1 = this._gary1;
+
+    // 1) Independent respawns for either dead Gary (never freezes or resets the other Gary!).
+    for (const slot of [1, 2] as const) {
+      const at = db.respawnAt[slot];
+      if (at !== null && now >= at) {
+        this.respawnDoubleBookingSlot(slot, now);
+      }
+    }
+
+    // 2) Update best X and checkpoints/leaderCheckpoint as either alive Gary passes milestones.
+    for (const slot of [1, 2] as const) {
+      const racer = this.garyForSlot(slot);
+      if (!racer.alive) continue;
+      if (racer.x > db.bestX[slot]) db.bestX[slot] = racer.x;
+      for (const mx of this.doubleBookingMilestones) {
+        if (racer.x >= mx) {
+          if (mx > db.checkpoints[slot].x) {
+            db.checkpoints[slot] = { x: mx, y: this.terrain.heightAt(mx) - GARY.radius - 4 };
+          }
+          if (mx > db.leaderCheckpoint.x) {
+            db.leaderCheckpoint = { x: mx, y: this.terrain.heightAt(mx) - GARY.radius - 4 };
+          }
+        }
+      }
+    }
+
+    // 3) Win check: first alive Gary to reach goalX wins immediately (same-tick tie resolved deterministically).
+    const verdict = evaluateDoubleBookingWinner(g1.x, g2.x, db.goalX, g1.alive, g2.alive);
+    if (verdict.won) {
+      this.winDoubleBooking(now, verdict.winner, verdict.tied);
+      return;
+    }
+
+    // 4) Left-edge rubber-band warp: if one alive Gary falls > maxSeparationPx behind the other alive Gary for >= warpGraceMs.
+    for (const slot of [1, 2] as const) {
+      const trailer = this.garyForSlot(slot);
+      const leader = this.garyForSlot(slot === 1 ? 2 : 1);
+      if (!trailer.alive || !leader.alive) {
+        db.trailingSince[slot] = null;
+        continue;
+      }
+      if (leader.x - trailer.x > DOUBLE_BOOKING.maxSeparationPx) {
+        if (db.trailingSince[slot] === null) {
+          db.trailingSince[slot] = now;
+        } else if (now - db.trailingSince[slot]! >= DOUBLE_BOOKING.warpGraceMs) {
+          const minX = trailer.x + 80;
+          const maxX = Math.max(minX, db.goalX - 120);
+          const minCatchupX = leader.x - DOUBLE_BOOKING.maxSeparationPx * 0.72;
+          const preferredX =
+            db.leaderCheckpoint.x > minX &&
+            db.leaderCheckpoint.x <= maxX &&
+            db.leaderCheckpoint.x >= minCatchupX
+              ? db.leaderCheckpoint.x
+              : Math.max(this.level.start.x, leader.x - DOUBLE_BOOKING.warpFallbackBehindPx);
+          const warpX = findSafeWarpX(this.level, preferredX, minX, maxX);
+          const warpY = this.terrain.heightAt(warpX) - GARY.radius - 4;
+          const fromX = trailer.x;
+          const fromY = trailer.y;
+          if (trailer.trap) {
+            const owner = this.hazards.find((h) => h.id === trailer.trap?.hazardId);
+            this.withDispatchGary(trailer, () => owner?.releaseTrap?.('respawn', now));
+            trailer.clearTrap();
+          }
+          trailer.teleportTo(warpX, warpY, now);
+          trailer.grantGrace(now, DOUBLE_BOOKING.warpSafeMs);
+          trailer.clearHazardMemoryAhead(warpX - 100, this.hazards);
+          db.checkpoints[slot] = { x: warpX, y: warpY };
+          if (warpX > db.bestX[slot]) db.bestX[slot] = warpX;
+          db.stats[slot].deaths++;
+          db.stats[slot].warps++;
+          this.deaths++;
+          db.trailingSince[slot] = null;
+          db.powerContacts[slot][1] = -1e9;
+          db.powerContacts[slot][2] = -1e9;
+          this.events.push({ type: 'doubleBookingWarp', actor: slot, fromX, fromY, toX: warpX, toY: warpY });
+        }
+      } else {
+        db.trailingSince[slot] = null;
+      }
+    }
+  }
+
+  private respawnDoubleBookingSlot(slot: PlayerSlot, now: number): void {
+    const db = this.doubleBooking;
+    if (!db) return;
+    const g = this.garyForSlot(slot);
+    db.respawnAt[slot] = null;
+    const rd = slot === 2 ? this.ragdoll2 : this.ragdoll;
+    const rest = rd ? rd.pelvis : { x: g.x, y: g.y };
+    let graveX = rest.x;
+    const pitSpans = [
+      ...this.level.ponds,
+      ...this.level.chasms,
+      ...(this.level.lavaPits ?? []),
+      ...(this.level.quicksands ?? []),
+      ...(this.level.audacity ? audacity.voids : []),
+    ];
+    for (const pit of pitSpans) {
+      if (graveX > pit.x1 - 16 && graveX < pit.x2 + 16) {
+        graveX = Math.abs(graveX - pit.x1) <= Math.abs(graveX - pit.x2) ? pit.x1 - 28 : pit.x2 + 28;
+        break;
+      }
+    }
+    this.graves.push({ x: graveX, y: this.terrain.heightAt(graveX), kind: g.deathKind });
+    if (rd) {
+      const p = rd.pelvis;
+      this.events.push({ type: 'poof', x: p.x, y: p.y });
+      rd.destroy();
+      if (slot === 2) this.ragdoll2 = null;
+      else this.ragdoll = null;
+      Matter.Composite.add(this.world, g.body);
+    }
+    const ownCp = db.checkpoints[slot];
+    const rival = this.garyForSlot(slot === 1 ? 2 : 1);
+    let cp =
+      db.leaderCheckpoint.x > ownCp.x + DOUBLE_BOOKING.maxSeparationPx * 0.85
+        ? db.leaderCheckpoint
+        : ownCp;
+    // If the alive rival is already far ahead of our checkpoint, respawn safely within camera span
+    // so the returning racer does not eat an immediate rubber-band warp penalty right after respawning.
+    if (rival.alive && rival.x - cp.x > DOUBLE_BOOKING.maxSeparationPx * 0.75) {
+      const minX = Math.max(this.level.start.x, cp.x);
+      const maxX = Math.max(minX, db.goalX - 120);
+      const desiredX = Math.max(minX, rival.x - DOUBLE_BOOKING.warpFallbackBehindPx);
+      const safeX = findSafeWarpX(this.level, desiredX, minX, maxX);
+      cp = { x: safeX, y: this.terrain.heightAt(safeX) - GARY.radius - 4 };
+    }
+    g.respawn(cp.x, cp.y, now);
+    g.clearHazardMemoryAhead(cp.x - 100, this.hazards);
+    db.checkpoints[slot] = { ...cp };
+    db.powerContacts[slot][1] = -1e9;
+    db.powerContacts[slot][2] = -1e9;
+    db.trailingSince[slot] = null;
+    if (slot === 2) {
+      this.peril2 = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+      this.pendingShrine2 = null;
+    } else {
+      this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+      this.pendingShrine = null;
+    }
+    this.powers.setEnergyFor(slot, this.powers.energyCap);
+    this.events.push({ type: 'respawn', x: cp.x, y: cp.y, actor: slot });
+  }
+
+  private winDoubleBooking(now: number, winner: PlayerSlot | null, tied: boolean): void {
+    const db = this.doubleBooking;
+    if (!db || db.raceEnded) return;
+    db.raceEnded = true;
+    db.winner = winner;
+    db.tied = tied;
+    db.endedAt = now;
+    db.respawnAt[1] = null;
+    db.respawnAt[2] = null;
+    this.won = true;
+    this.wonAt = now;
+    this.summitGroundY = this.terrain.heightAt(db.goalX);
+    this.pendingShrine = null;
+    this.pendingShrine2 = null;
+    this.peril = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+    this.peril2 = { since: null, last: -1e9, helped: false, helper: 'earth', clutch: false };
+    for (const racer of this._garys) {
+      racer.target = null;
+      racer.panicking = false;
+      racer.diving = false;
+      if (racer.alive) {
+        racer.setState('won', now);
+        if (tied || this.slotForGary(racer) === winner) {
+          racer.say(racer.line(LINES.win), 1e9, 'win');
+        }
+      }
+    }
+    this.powers.enabled = false;
+    const secs = Math.round(now / 1000);
+    const winGary = winner ? this.garyForSlot(winner) : this._gary1;
+    this.events.push({ type: 'doubleBookingWin', winner, tied, seconds: secs, x: winGary.x, y: winGary.y });
+    this.events.push({ type: 'win', seconds: secs });
   }
 
   private respawn(now: number) {
@@ -1700,6 +2548,12 @@ export class Sim implements Ctx {
       this.auditor.spawnGraceUntil = now + AUDITOR_SHIFT.spawnGraceMs;
       this.auditor.lureSign = null;
       this.auditor.form27BJammed = null;
+    }
+    if (this.friend) {
+      this.friend.stallWatermarkX = this.checkpoint.x;
+      this.friend.stallMs = 0;
+      this.friend.input.jumpPressed = false;
+      this.friend.input.divePressed = false;
     }
     this.coopPowerContacts[1] = -1e9;
     this.coopPowerContacts[2] = -1e9;
@@ -1771,13 +2625,20 @@ export class Sim implements Ctx {
   }
 
   private win(now: number) {
+    if (this.doubleBooking) {
+      this.winDoubleBooking(now, 1, false);
+      return;
+    }
     this.won = true;
     this.wonAt = now;
     if (this.mode === 'sprint') {
       this.sprintWinTick = this.ticksRun;
       this.finishSprint(now);
     }
-    this.summitGroundY = this.terrain.heightAt(this.level.summitX);
+    const goalGroundX = this.isQuickShiftGoal
+      ? (this.auditor?.goalX ?? this.friend?.goalX ?? this.level.summitX)
+      : this.level.summitX;
+    this.summitGroundY = this.terrain.heightAt(goalGroundX);
     // Clear any lingering pre-win hazard/peril state so danger lines and panic poses vanish cleanly on summit.
     this.gary.target = null;
     this.gary.panicking = false;
@@ -1798,6 +2659,13 @@ export class Sim implements Ctx {
       this.auditor.roundEndedAt = now;
       this.auditor.bestX = Math.max(this.auditor.bestX, this.auditor.goalX);
       this.events.push({ type: 'auditorRoundEnd', round: this.auditor.config.round, reason: 'goal' });
+    }
+    if (this.friend && !this.friend.roundEnded) {
+      this.friend.roundEnded = true;
+      this.friend.roundEndReason = 'goal';
+      this.friend.roundEndedAt = now;
+      this.friend.bestX = Math.max(this.friend.bestX, this.friend.goalX);
+      this.events.push({ type: 'friendRoundEnd', round: this.friend.config.round, reason: 'goal' });
     }
   }
 

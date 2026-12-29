@@ -1,3 +1,4 @@
+import type { AuditorAbilityKind } from '../sim/auditor-shift';
 import type { GameMode, LevelEntry, MountainPosterTheme } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
 import type { challenges } from './challenges';
@@ -41,6 +42,29 @@ const drawings: Record<PowerKind, string> = {
 export function icon(power: PowerKind) {
   return `<svg data-power="${power}" aria-hidden="true" viewBox="0 0 64 48" stroke="#141a32" stroke-width="2.6"
     stroke-linejoin="round" stroke-linecap="round">${drawings[power]}</svg>`;
+}
+
+const auditorDrawings: Record<AuditorAbilityKind, string> = {
+  crosswind: `<path fill="#ff6b6b" d="M61 28Q51 17 35 17C41 2 11 1 10 14Q9 24 23 26L45 29Q29 25 25 34C16 48 43 48 38 36Q36 32 32 36Q31 39 34 39Q30 42 29 37Q28 30 61 35L49 29Z"/>
+    <path fill="none" stroke="#fff3e6" stroke-width="2.2" d="M50 23Q18 21 17 14Q17 9 24 12"/>
+    <path fill="#ffd447" d="M5 24L14 19V29Z"/>
+    <path fill="#ffd447" d="M46 10L57 6L52 16Z"/>`,
+  lure: `<rect x="29" y="26" width="6" height="19" rx="2" fill="#a86336"/>
+    <g transform="rotate(-5 32 19)">
+      <rect x="8" y="6" width="48" height="24" rx="5" fill="#fff4d6"/>
+      <rect x="11" y="9" width="42" height="18" rx="3" fill="none" stroke="#d93636" stroke-width="2" stroke-dasharray="4 2"/>
+      <path fill="#e63946" stroke="#141a32" stroke-width="2" d="M32 23C25 18 23 13 27 11.5C29.5 10.6 31.2 12 32 13.6C32.8 12 34.5 10.6 37 11.5C41 13 39 18 32 23Z"/>
+    </g>`,
+  form27b: `<path fill="#8c3b2b" d="M27 6C27 3 37 3 37 6L36 17H28Z"/>
+    <rect x="14" y="17" width="36" height="10" rx="4" fill="#d93636"/>
+    <rect x="10" y="27" width="44" height="6" rx="2" fill="#4d191c"/>
+    <rect x="12" y="35" width="40" height="9" rx="3" fill="#fff4e8" stroke="#c8221e" stroke-width="2.2"/>
+    <text x="32" y="42.5" text-anchor="middle" stroke="none" fill="#c8221e" font-family="Lilita One, sans-serif" font-size="10" letter-spacing="0.8">27B</text>`,
+};
+
+export function auditorIcon(ability: AuditorAbilityKind) {
+  return `<svg data-auditor-icon="${ability}" aria-hidden="true" viewBox="0 0 64 48" stroke="#141a32" stroke-width="2.6"
+    stroke-linejoin="round" stroke-linecap="round">${auditorDrawings[ability]}</svg>`;
 }
 
 /** Inline SVG so the title lockup renders with the bundled Lilita One & Nunito fonts and animates cleanly. */

@@ -211,7 +211,18 @@ export class Goat implements Hazard {
   }
 
   update(now: number) {
-    const g = this.ctx.gary;
+    let g = this.ctx.gary;
+    if (this.ctx.garys.length > 1) {
+      let bestDist = Infinity;
+      for (const cand of this.ctx.garys) {
+        if (!cand.alive) continue;
+        const d = Math.hypot(cand.x - this.x, cand.y - this.body.position.y);
+        if (d < bestDist) {
+          bestDist = d;
+          g = cand;
+        }
+      }
+    }
     if (this.ctx.powers.isPointInChrono(this.x, this.body.position.y)) {
       this.chronoFrozen = true;
       this.driveVx = 0;
@@ -228,8 +239,8 @@ export class Goat implements Hazard {
       Matter.Body.setVelocity(this.body, { x: this.body.velocity.x, y: 0 });
     }
     if (this.dazed(now)) {
-      // Stay dizzy while Gary is nearby so he can walk safely past.
-      if (g.alive && Math.abs(g.x - this.x) < GOAT.lureRadius) {
+      // Stay dizzy while any Gary is nearby so he can walk safely past.
+      if (this.ctx.garys.some((gr) => gr.alive && Math.abs(gr.x - this.x) < GOAT.lureRadius)) {
         this.dazedUntil = Math.max(this.dazedUntil, now + GOAT.calmMs);
       }
       this.state = 'dazed';
@@ -348,9 +359,14 @@ export class Goat implements Hazard {
           break;
         }
         this.driveVx = this.chargeDir * GOAT.chargeSpeed;
-        const ahead = dx * this.chargeDir;
-        if (g.alive && ahead >= -14 && ahead < GARY.radius + GOAT.reach && Math.abs(dy) <= 34) {
-          this.headbutt(g, now);
+        for (const gr of this.ctx.garys) {
+          const grDx = gr.x - this.x;
+          const grDy = gr.y - this.body.position.y;
+          const ahead = grDx * this.chargeDir;
+          if (gr.alive && ahead >= -14 && ahead < GARY.radius + GOAT.reach && Math.abs(grDy) <= 34) {
+            this.headbutt(gr, now);
+            break;
+          }
         }
         break;
       }

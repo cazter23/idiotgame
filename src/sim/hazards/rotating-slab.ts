@@ -146,57 +146,63 @@ export class RotatingSlab implements Hazard {
       Matter.Body.setAngle(this.body, this.angle);
     }
 
-    // Check Gary standing on the top face of the slab (smooth surface ride + bounded rising-edge launch!).
-    const g = this.ctx.gary;
-    if (!g.alive) return;
-
     // Only collide as a walkable surface when the slab is within a traversable slope (<= 52 deg from horizontal).
     const cosA = Math.cos(this.angle);
     const walkable = Math.abs(cosA) >= 0.62;
-    const loc = this.toLocal(g.x, g.y);
     const halfL = this.length * 0.5;
     const halfT = this.thickness * 0.5;
     // When rotated past +-90 deg (continuous mode), local +v points world-UP instead of world-DOWN.
     // Normalizing by sideSign keeps topDist > 0 strictly for the physically upper face.
     const sideSign = cosA >= 0 ? 1 : -1;
-    const upperLocalV = loc.v * sideSign;
-    const topDist = -(upperLocalV + halfT); // positive when Gary is above the upper face
-    const overlappingInterior = Math.abs(loc.u) <= halfL + GARY.radius * 0.8 && Math.abs(loc.v) < halfT + GARY.radius * 0.55;
-    // Prevent violent Matter overlap ejection when a steeply turned slab rotates back into walkable range through Gary.
-    const canSolidify = walkable && (!overlappingInterior || topDist >= -4);
+    let canSolidify = walkable;
+    for (const g of this.ctx.garys) {
+      if (!g.alive) continue;
+      const loc = this.toLocal(g.x, g.y);
+      const upperLocalV = loc.v * sideSign;
+      const topDist = -(upperLocalV + halfT);
+      const overlappingInterior = Math.abs(loc.u) <= halfL + GARY.radius * 0.8 && Math.abs(loc.v) < halfT + GARY.radius * 0.55;
+      if (overlappingInterior && topDist < -4) canSolidify = false;
+    }
     this.body.collisionFilter.mask = canSolidify ? 0xffffffff : 0;
     if (!walkable) return;
 
-    const onTop =
-      Math.abs(loc.u) <= halfL + GARY.radius * 0.4 &&
-      topDist >= -6 &&
-      topDist <= GARY.radius + 10 &&
-      g.body.velocity.y >= -2.5;
+    for (const g of this.ctx.garys) {
+      if (!g.alive) continue;
+      const loc = this.toLocal(g.x, g.y);
+      const upperLocalV = loc.v * sideSign;
+      const topDist = -(upperLocalV + halfT); // positive when Gary is above the upper face
 
-    if (!onTop) return;
+      const onTop =
+        Math.abs(loc.u) <= halfL + GARY.radius * 0.4 &&
+        topDist >= -6 &&
+        topDist <= GARY.radius + 10 &&
+        g.body.velocity.y >= -2.5;
 
-    // Ground Gary cleanly on the rotating stone deck.
-    g.lastGroundAt = now;
-    g.lastSolidAt = now;
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 140);
+      if (!onTop) continue;
 
-    // Impart surface motion safely without pivot energy multiplication!
-    if (!this.frozen && Math.abs(this.omega) > 1e-4) {
-      // Tangential vertical velocity of point u along the slab:
-      // In sim coords (+angle = clockwise): y = pivotY + u * sin(angle) -> dy/dt = omega * u * cos(angle).
-      const surfVy = this.omega * loc.u * cosA;
-      if (
-        surfVy < -1.05 &&
-        Math.abs(loc.u) >= ROTATING_SLAB.minLaunchRadius &&
-        now - this.lastLaunchAt >= ROTATING_SLAB.launchCooldownMs
-      ) {
-        // Rising edge launch! Converts natural slab rotation into a crisp uphill vault.
-        this.lastLaunchAt = now;
-        const launchVy = Math.max(-ROTATING_SLAB.maxLaunchVy, surfVy * 3.4 - 5.2);
-        const launchVx = Math.min(9.6, Math.max(g.body.velocity.x, 5.2 + Math.abs(surfVy) * 1.4));
-        Matter.Body.setVelocity(g.body, { x: launchVx, y: launchVy });
-        g.lastGroundAt = -1e9;
-        g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
+      // Ground Gary cleanly on the rotating stone deck.
+      g.lastGroundAt = now;
+      g.lastSolidAt = now;
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 140);
+
+      // Impart surface motion safely without pivot energy multiplication!
+      if (!this.frozen && Math.abs(this.omega) > 1e-4) {
+        // Tangential vertical velocity of point u along the slab:
+        // In sim coords (+angle = clockwise): y = pivotY + u * sin(angle) -> dy/dt = omega * u * cos(angle).
+        const surfVy = this.omega * loc.u * cosA;
+        if (
+          surfVy < -1.05 &&
+          Math.abs(loc.u) >= ROTATING_SLAB.minLaunchRadius &&
+          now - this.lastLaunchAt >= ROTATING_SLAB.launchCooldownMs
+        ) {
+          // Rising edge launch! Converts natural slab rotation into a crisp uphill vault.
+          this.lastLaunchAt = now;
+          const launchVy = Math.max(-ROTATING_SLAB.maxLaunchVy, surfVy * 3.4 - 5.2);
+          const launchVx = Math.min(9.6, Math.max(g.body.velocity.x, 5.2 + Math.abs(surfVy) * 1.4));
+          Matter.Body.setVelocity(g.body, { x: launchVx, y: launchVy });
+          g.lastGroundAt = -1e9;
+          g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 450);
+        }
       }
     }
   }

@@ -100,6 +100,8 @@ export function canRecordStory(host: StoryRunnerHost): boolean {
     freshEligible(host) &&
     !sim.coop &&
     !sim.auditorShift &&
+    !sim.friendMode &&
+    !sim.doubleBooking &&
     !ed.isPlaytesting &&
     !ed.activeCustomDoc &&
     !ed.activeCommunityCourse
@@ -114,6 +116,8 @@ export function eligibleCampaignClimb(host: StoryRunnerHost): boolean {
     sim.mode === 'casual' &&
     !sim.coop &&
     !sim.auditorShift &&
+    !sim.friendMode &&
+    !sim.doubleBooking &&
     host.getCareerEligible() &&
     freshEligible(host) &&
     !ed.activeCommunityCourse &&

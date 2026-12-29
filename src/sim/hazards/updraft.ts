@@ -73,28 +73,31 @@ export class ThermalUpdraft implements Hazard {
       return Math.hypot(bubble.x - this.x, bubble.y - clampedY) <= bubble.radius + halfW * 0.5;
     });
 
-    const g = this.ctx.gary;
     this.liftingGary = false;
-    if (!g.alive || this.frozen) return;
+    if (this.frozen) return;
 
-    const inX = Math.abs(g.x - this.x) <= halfW + GARY.radius * 0.6;
-    const inY = g.y <= this.groundY + 8 && g.y >= this.groundY - this.height;
-    if (!inX || !inY) return;
+    for (const g of this.ctx.garys) {
+      if (!g.alive) continue;
 
-    const v = g.body.velocity;
-    const airborne = !g.grounded(now) && g.y < this.groundY - GARY.radius - 6;
-    const gustBoosted = now - g.lastForwardGustAt < 950 || now - g.lastGodTouchAt < 750;
-    if (!airborne && !gustBoosted) return;
+      const inX = Math.abs(g.x - this.x) <= halfW + GARY.radius * 0.6;
+      const inY = g.y <= this.groundY + 8 && g.y >= this.groundY - this.height;
+      if (!inX || !inY) continue;
 
-    this.liftingGary = true;
-    const maxUp = gustBoosted ? UPDRAFT.maxLiftVy * 1.15 : UPDRAFT.maxLiftVy;
-    const nextVy = Math.max(-maxUp, v.y - (gustBoosted ? this.lift * 1.35 : this.lift));
-    const nextVx = gustBoosted
-      ? Math.min(8.6, Math.max(v.x, this.forwardPush + 2.0))
-      : Math.max(v.x, this.forwardPush);
-    Matter.Body.setVelocity(g.body, { x: nextVx, y: nextVy });
-    g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 240);
-    g.lastGroundAt = -1e9;
+      const v = g.body.velocity;
+      const airborne = !g.grounded(now) && g.y < this.groundY - GARY.radius - 6;
+      const gustBoosted = now - g.lastForwardGustAt < 950 || now - g.lastGodTouchAt < 750;
+      if (!airborne && !gustBoosted) continue;
+
+      this.liftingGary = true;
+      const maxUp = gustBoosted ? UPDRAFT.maxLiftVy * 1.15 : UPDRAFT.maxLiftVy;
+      const nextVy = Math.max(-maxUp, v.y - (gustBoosted ? this.lift * 1.35 : this.lift));
+      const nextVx = gustBoosted
+        ? Math.min(8.6, Math.max(v.x, this.forwardPush + 2.0))
+        : Math.max(v.x, this.forwardPush);
+      Matter.Body.setVelocity(g.body, { x: nextVx, y: nextVy });
+      g.ignoreImpactUntil = Math.max(g.ignoreImpactUntil, now + 240);
+      g.lastGroundAt = -1e9;
+    }
   }
 
   reset(): void {

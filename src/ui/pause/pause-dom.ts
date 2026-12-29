@@ -12,7 +12,13 @@ import type {
 import type { CosmeticPreviewPayload } from '../../sim/cosmetic-slots';
 import { LEVELS, getLevel, nextLevel, type GameMode } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
-import type { CoopLaunchSetup } from '../coop-input';
+import { powerOwner, type PlayerSlot } from '../../sim/coop';
+import {
+  actorFriendHints,
+  actorPowerHints,
+  type CoopInputConfig,
+  type CoopLaunchSetup,
+} from '../coop-input';
 import type { Modifiers, Sim } from '../../sim/sim';
 import { CAMPAIGN_ORDER } from '../../sim/progression';
 import { activeBonusChallenges, activeChallenges } from '../challenges';
@@ -21,6 +27,7 @@ import type { CareerStore } from '../career-store';
 import { fieldGary } from '../posters/field-gary';
 import {
   loadoutMeta,
+  loadoutSpotPowers,
   POWER_META,
   powerKeyHint,
   powerMousePrefix,
@@ -201,6 +208,23 @@ export const ARCHITECT_ICON =
   `<path d="M13 15h8M13 35h22" stroke="#b3f5d9" stroke-width="2"/>` +
   `</svg>`;
 
+export const COOP_ICON =
+  `<svg viewBox="0 0 48 48" aria-hidden="true" stroke="#151930" stroke-width="2.8" ` +
+  `stroke-linejoin="round" stroke-linecap="round" fill="none">` +
+  `<ellipse cx="17" cy="15" rx="10.5" ry="4.4" fill="#ffd859"/>` +
+  `<ellipse cx="31" cy="19" rx="10.5" ry="4.4" fill="#70d0ff"/>` +
+  `<circle cx="17" cy="31" r="6.5" fill="#ffe1c4"/>` +
+  `<circle cx="31" cy="34" r="6.5" fill="#ffe1c4"/>` +
+  `</svg>`;
+
+export const ARCHIVES_ICON =
+  `<svg viewBox="0 0 48 48" aria-hidden="true" stroke="#151930" stroke-width="2.8" ` +
+  `stroke-linejoin="round" stroke-linecap="round" fill="none">` +
+  `<path d="M7 14a4 4 0 0 1 4-4h10l4 5h12a4 4 0 0 1 4 4v17a4 4 0 0 1-4 4H11a4 4 0 0 1-4-4V14Z" fill="#ffd966"/>` +
+  `<path d="M7 20h34" stroke="#fff5c4" stroke-width="2.4"/>` +
+  `<path d="M14 28h14M14 33h9" stroke="#8a4b22" stroke-width="2.4"/>` +
+  `</svg>`;
+
 export function clamp01(value: number) {
   return Math.max(0, Math.min(1, value));
 }
@@ -326,18 +350,37 @@ export interface TitleViewActions {
 export function buildTitleView(panel: HTMLElement, hooks: PauseHooks, actions: TitleViewActions): TitleViewUi {
   const view = el('div', 'title-view', panel);
   el('div', 'title-trail', view).innerHTML = sunTrail;
+  const topDock = el('div', 'title-top-dock', view);
   if (hooks.onArchives) {
-    const archiveButton = action(view, 'Case Archives', hooks.onArchives);
+    const archiveButton = action(topDock, 'Case Archives', hooks.onArchives);
     archiveButton.className = 'case-ticket';
+    archiveButton.innerHTML = ARCHIVES_ICON + '<span>Case Archives</span>';
   }
+  const leaderboard = action(topDock, 'Sprints', () => actions.openLeaderboard());
+  leaderboard.className = 'title-dock-btn title-leaderboard-btn';
+  leaderboard.innerHTML = LEADERBOARD_ICON + '<span>Sprints</span>';
+  leaderboard.title = 'Official Sunset Sprint Leaderboards';
+  const prefetchLeaderboard = () => {
+    void actions.loadLeaderboardModule().catch(() => {});
+  };
+  leaderboard.addEventListener('pointerenter', prefetchLeaderboard, { once: true });
+  leaderboard.addEventListener('focus', prefetchLeaderboard, { once: true });
+  const settings = action(topDock, 'Settings', () => actions.openSettings());
+  settings.className = 'title-dock-btn title-settings-btn';
+  settings.innerHTML = gear;
+  settings.setAttribute('aria-label', 'Settings');
+  settings.title = 'Settings';
+
   const arrivalNote = el('div', 'title-arrival-note sr-only', view);
   arrivalNote.hidden = true;
   arrivalNote.setAttribute('role', 'status');
   arrivalNote.setAttribute('aria-live', 'polite');
+
   const buttons = el('div', 'pause-buttons', view);
   const start = action(buttons, 'Start climb', () => actions.openStartFlow(), true);
   const coop = action(buttons, 'Local MP', () => actions.openCoop());
   coop.classList.add('title-coop-btn');
+  coop.innerHTML = COOP_ICON + 'Local MP';
   if (hooks.onPlayCommunityCourse || hooks.onOpenEditor) {
     const community = action(buttons, 'Community', () => actions.openCommunity());
     community.classList.add('title-community-btn');
@@ -353,25 +396,13 @@ export function buildTitleView(panel: HTMLElement, hooks: PauseHooks, actions: T
     architect.classList.add('title-architect-btn');
     architect.innerHTML = ARCHITECT_ICON + 'Field Architect';
   }
-  const utilityRow = el('div', 'title-utility-row', buttons);
-  const wardrobe = action(utilityRow, 'Locker', () => actions.openLocker());
+  const wardrobe = action(buttons, 'Locker', () => actions.openLocker());
   wardrobe.classList.add('title-wardrobe-btn');
   const prefetchWardrobe = () => {
     void actions.loadWardrobeModule().catch(() => {});
   };
   wardrobe.addEventListener('pointerenter', prefetchWardrobe, { once: true });
   wardrobe.addEventListener('focus', prefetchWardrobe, { once: true });
-  const leaderboard = action(utilityRow, 'Sprints', () => actions.openLeaderboard());
-  leaderboard.classList.add('title-leaderboard-btn');
-  leaderboard.innerHTML = LEADERBOARD_ICON + 'Sprints';
-  leaderboard.title = 'Official Sunset Sprint Leaderboards';
-  const prefetchLeaderboard = () => {
-    void actions.loadLeaderboardModule().catch(() => {});
-  };
-  leaderboard.addEventListener('pointerenter', prefetchLeaderboard, { once: true });
-  leaderboard.addEventListener('focus', prefetchLeaderboard, { once: true });
-  const settings = action(utilityRow, 'Settings', () => actions.openSettings());
-  settings.innerHTML = gear + 'Settings';
   const rankBadge = action(buttons, 'Career', () => actions.openCareer());
   rankBadge.classList.add('title-rank-badge');
   rankBadge.dataset.titleRankBadge = '';
@@ -536,6 +567,7 @@ export interface PauseMenuContext {
   career: CareerStore;
   hooks: PauseHooks;
   isTouch: boolean;
+  coopInput?: CoopInputConfig | null;
   ui: PauseMenuUi;
 }
 
@@ -545,9 +577,18 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
   const ui = ctx.ui;
   const sprint = sim.mode === 'sprint';
   const mods = sprint ? activeBonusChallenges(sim.modifiers) : activeChallenges(sim.modifiers);
-  const modeLabel = sprint
+  let modeLabel = sprint
     ? `Sunset Sprint (${sim.officialSprint ? 'Official' : 'Practice'})`
     : 'Casual Stroll';
+  if (sim.coop) {
+    modeLabel = `Committee · ${sim.coop.ruleset === 'split' ? 'Split Powers' : 'Shared Custody'}`;
+  } else if (sim.auditorShift) {
+    modeLabel = `Auditor's Shift · Rd ${sim.auditorShift.round}/2`;
+  } else if (sim.friendMode) {
+    modeLabel = `Keep Your Friend Alive · Rd ${sim.friendMode.round}/2`;
+  } else if (sim.doubleBooking) {
+    modeLabel = `Double Booking · ${sim.doubleBooking.config.shiftLength === 'quick' ? 'Quick' : 'Full'}`;
+  }
   const mountain = getLevel(sim.level.id);
   const falling = sim.gary.body.velocity.y > 6;
   const note = falling ? 'am i flying' : sim.gary.target?.kind === 'bear' ? 'i can still see the bear' :
@@ -569,16 +610,20 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
     checkpoints?: readonly { x: number }[];
   };
   const startX = sim.level.start.x;
-  const sunX = levelWithX.sunX ?? sim.level.sun.x;
-  const span = Math.max(1, sunX - startX);
-  const frac = clamp01((sim.gary.x - startX) / span);
+  const targetX = sim.auditor?.goalX ?? sim.friend?.goalX ?? sim.doubleBooking?.goalX ?? levelWithX.sunX ?? sim.level.sun.x;
+  const leadX = sim.doubleBooking ? Math.max(sim.gary.x, sim.gary2?.x ?? sim.gary.x) : sim.gary.x;
+  const span = Math.max(1, targetX - startX);
+  const frac = clamp01((leadX - startX) / span);
   const pct = Math.round(frac * 100);
-  const checkpoints = levelWithX.checkpoints?.length
+  const rawCheckpoints = levelWithX.checkpoints?.length
     ? levelWithX.checkpoints
     : (sim.level.signs ?? []).map((sign) => ({ x: sign.x }));
+  const checkpoints = rawCheckpoints.filter((cp) => cp.x <= targetX + 20);
   const ticks = checkpoints
     .map((cp) => {
-      const lit = sim.checkpoint.x >= cp.x;
+      const lit = sim.doubleBooking
+        ? sim.doubleBooking.leaderCheckpoint.x >= cp.x
+        : sim.checkpoint.x >= cp.x;
       const left = clamp01((cp.x - startX) / span) * 100;
       return `<span class="pause-trail-tick${lit ? ' is-lit' : ''}" style="left:${left.toFixed(1)}%" aria-hidden="true"></span>`;
     })
@@ -641,10 +686,16 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
       statTileHtml('shrines', 'Shrines', String(sim.shrines.length));
   }
 
-  ui.restartBtn.textContent = sprint ? 'Restart sprint' : 'Restart climb';
+  ui.restartBtn.textContent = sim.auditorShift || sim.friendMode
+    ? 'Restart match'
+    : sim.doubleBooking
+      ? 'Restart race'
+      : sprint
+        ? 'Restart sprint'
+        : 'Restart climb';
   if (!ctx.isTouch) ui.restartBtn.dataset.key = formatKeyLabel(s.keybinds.restart);
   ui.switchOfficialBtn.hidden = !(sprint && !sim.officialSprint && ctx.hooks.onSwitchOfficial);
-  renderPauseHelp(sim, s, ctx.isTouch, ui.pauseHelp);
+  renderPauseHelp(sim, s, ctx.isTouch, ui.pauseHelp, ctx.coopInput);
 }
 
 export function renderPauseHelp(
@@ -652,8 +703,70 @@ export function renderPauseHelp(
   s: Readonly<GameSettings>,
   isTouch: boolean,
   pauseHelp: HTMLElement,
+  coopInput?: CoopInputConfig | null,
 ) {
   const loadout = sim.loadout && sim.loadout.length ? sim.loadout : POWER_META.map((meta) => meta.kind);
+  if (sim.isLocalMp && coopInput) {
+    const spots = loadoutSpotPowers(loadout);
+    const spot1Name = spots[0]?.label ?? 'Earth';
+    const spot2Name = spots[1]?.label ?? 'Boulder';
+    const hintSettings = {
+      keybinds: s.keybinds,
+      gamepadScheme: s.gamepadScheme,
+      gamepadBindings: s.gamepadBindings,
+      swapMousePowers: s.swapMousePowers,
+    };
+    const chip = (label: string, key: string) =>
+      `<span class="pause-mp-item"><b>${label}</b> <kbd class="kbd-cap">${key}</kbd></span>`;
+    const rows = ([1, 2] as const satisfies readonly PlayerSlot[]).map((actor) => {
+      if (sim.friendMode && actor === sim.friendMode.garyActor) {
+        const f = actorFriendHints(coopInput, actor);
+        return (
+          `<div class="pause-mp-row">` +
+          `<span class="pause-mp-badge is-gary">P${actor} · Gary</span>` +
+          `<span class="pause-mp-keys">${chip('Move', f.move)}${chip('Jump', f.jump)}${chip('Dive', f.dive)}</span>` +
+          `</div>`
+        );
+      }
+      const p = actorPowerHints(coopInput, actor, hintSettings);
+      const aimHtml = (p.aim ? chip('Aim', p.aim) : '') + (p.snap ? chip('Snap', p.snap) : '');
+      if (sim.auditorShift && actor === sim.auditorShift.auditorActor) {
+        return (
+          `<div class="pause-mp-row">` +
+          `<span class="pause-mp-badge is-auditor">P${actor} · Auditor</span>` +
+          `<span class="pause-mp-keys">${aimHtml}${chip('Wind', p.drag)}${chip('Lure', p.spot1)}${chip('27B', p.spot2)}</span>` +
+          `</div>`
+        );
+      }
+      if (sim.coop?.ruleset === 'split') {
+        const ownsGust = powerOwner(sim.coop, 'gust') === actor;
+        const badgeLabel = ownsGust ? `P${actor} · Wind` : `P${actor} · Spots`;
+        const keysHtml = ownsGust
+          ? `${aimHtml}${chip('Gust', p.drag)}`
+          : `${aimHtml}${chip(spot1Name, p.spot1)}${chip(spot2Name, p.spot2)}`;
+        return (
+          `<div class="pause-mp-row">` +
+          `<span class="pause-mp-badge is-p${actor}">${badgeLabel}</span>` +
+          `<span class="pause-mp-keys">${keysHtml}</span>` +
+          `</div>`
+        );
+      }
+      const roleLabel = sim.auditorShift || sim.friendMode
+        ? `P${actor} · Guardian`
+        : sim.doubleBooking
+          ? actor === 1 ? 'P1 · Gold Gary' : 'P2 · Blue Gary'
+          : `P${actor}`;
+      const tone = sim.auditorShift || sim.friendMode ? 'is-p1' : `is-p${actor}`;
+      return (
+        `<div class="pause-mp-row">` +
+        `<span class="pause-mp-badge ${tone}">${roleLabel}</span>` +
+        `<span class="pause-mp-keys">${aimHtml}${chip('Gust', p.drag)}${chip(spot1Name, p.spot1)}${chip(spot2Name, p.spot2)}</span>` +
+        `</div>`
+      );
+    });
+    pauseHelp.innerHTML = `<div class="pause-mp-controls">${rows.join('')}</div>`;
+    return;
+  }
   if (isTouch) {
     pauseHelp.innerHTML =
       `<div class="pause-controls-card is-touch"><div class="pause-touch-help">${touchShortcutHelp(loadout)}</div></div>`;
