@@ -8,6 +8,8 @@ import {
   type CustomLevelDoc,
 } from '../sim/custom-level';
 import type { Pt } from '../sim/level';
+import type { RepeatAlign } from './settings';
+import { clamp } from './utils';
 
 export interface ItemEditorCapabilities {
   readonly cutout: boolean;
@@ -77,6 +79,47 @@ export const NON_HAZARD_SET = new Set<CustomItemKind>(
 export const GROUND_ANCHORED_SET = new Set<CustomItemKind>(
   ALL_ITEM_KINDS.filter((kind) => ITEM_EDITOR_CAPABILITIES[kind].groundAnchored),
 );
+
+/** Timed hazards whose schema supports `phaseOffsetMs` for wave-staggered repeat placement. */
+export const PHASE_STAGGER_KINDS: ReadonlySet<CustomItemKind> = new Set<CustomItemKind>([
+  'geyser',
+  'blowhole',
+  'sunPendulum',
+  'solarPrism',
+  'sunFlare',
+  'rubberStamp',
+]);
+
+/** Aerial/floating kinds that default to straight-line repeat placement rather than ground hugging. */
+const LINE_DEFAULT_REPEAT_KINDS: ReadonlySet<CustomItemKind> = new Set<CustomItemKind>([
+  'platform',
+  'movingPlatform',
+  'rotatingSlab',
+  'beehive',
+  'sunPendulum',
+  'solarPrism',
+  'starlightDome',
+  'hallMonitor',
+  'gravityZone',
+  'storm',
+]);
+
+export function getDefaultRepeatAlign(kind: CustomItemKind): RepeatAlign {
+  return LINE_DEFAULT_REPEAT_KINDS.has(kind) ? 'line' : 'ground';
+}
+
+/** Suggest a sensible non-overlapping repeat gap (px) from an item's actual footprint. */
+export function getSuggestedRepeatSpacing(item: CustomItem): number {
+  const span = getEditorItemSpan(item);
+  const footprint = Math.max(0, span.x2 - span.x1);
+  const raw = CUTOUT_SET.has(item.kind)
+    ? footprint + 80
+    : footprint >= 80
+      ? footprint + 60
+      : Math.max(140, footprint + 80);
+  const stepped = Math.round(raw / 20) * 20;
+  return clamp(stepped, 80, 800);
+}
 
 export function getLavaVentTriggerBounds(item: Extract<CustomItem, { kind: 'lavaVent' }>): {
   fromX: number;

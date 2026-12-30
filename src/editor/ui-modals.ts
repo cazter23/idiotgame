@@ -326,7 +326,7 @@ export function renderHelpModalContent(host: ModalHost): void {
         <li><strong>Multi-select:</strong> Shift-click objects to add/remove them, drag a selection rectangle, or press Ctrl+A. Drag any selected object to move the group; Shift+arrows moves faster and Alt bypasses snap.</li>
         <li><strong>Clipboard &amp; groups:</strong> Ctrl+C copy, Ctrl+X cut, Ctrl+V paste (repeated paste offsets), Ctrl+Shift+V starts a paste placement preview, Ctrl+D duplicates the whole selection.</li>
         <li><strong>Sculpt terrain:</strong> choose Sculpt (T), drag nodes, click a slope to add a node, or switch the brush bar to Raise / Lower / Smooth / Flatten with adjustable radius and strength. Shift-click nodes to sculpt a multi-node selection.</li>
-        <li><strong>Repeat &amp; prefabs:</strong> pick Repeat (R) and drag a line to place evenly spaced copies. Prefabs in the Objects palette place whole encounters with live previews; save any selection as a reusable prefab from the Prefabs tab.</li>
+        <li><strong>Repeat &amp; prefabs:</strong> pick Repeat (R) — or click Repeat on any selected object to clone its custom settings — then drag a line using <em>By Gap</em> or <em>Fit Count</em>, with <em>Follow Ground</em> or <em>Straight Line</em> (hold Shift for flat rows) and optional <em>Wave</em> stagger for timed hazards. Prefabs place whole encounters with live previews; save any selection from the Prefabs tab.</li>
         <li><strong>Rescue Gary:</strong> equip two extra powers in Inspector → Loadout &amp; Rules. Gust is always available.</li>
         <li><strong>Clear Zones:</strong> the red hatched strips near Base Camp and the Summit reject hazards — place items in the open middle of the trail.</li>
         <li><strong>Test &amp; certify:</strong> press Test (Ctrl+Enter) to playtest, then run HR Clear Check from Verify &amp; Publish to certify your mountain.</li>
@@ -360,7 +360,7 @@ export function renderHelpModalContent(host: ModalHost): void {
         <div><kbd>Ctrl</kbd><kbd>C</kbd><kbd>X</kbd><kbd>V</kbd><span>Copy / cut / paste selection</span></div>
         <div><kbd>Ctrl</kbd><kbd>Shift</kbd><kbd>V</kbd><span>Paste placement preview</span></div>
         <div><kbd>Ctrl</kbd><kbd>D</kbd><span>Duplicate selected group</span></div>
-        <div><kbd>R</kbd><span>Repeat placement tool</span></div>
+        <div><kbd>R</kbd><span>Repeat tool (repeats selected object if one is selected)</span></div>
         <div><kbd>Arrows</kbd><span>Nudge selection (Shift larger · Alt bypass snap) or pan camera when nothing is selected</span></div>
         <div><kbd>Alt</kbd><span>Bypass grid snapping while dragging/nudging</span></div>
         <div><kbd>W</kbd><kbd>A</kbd><kbd>S</kbd><kbd>D</kbd><span>Pan camera</span></div>

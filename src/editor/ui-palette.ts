@@ -412,9 +412,10 @@ export class EditorPalettePanel {
   }
 
   private buildKey(state: PaletteSyncSnapshot | null): string {
+    const isPlacing = state?.tool === 'place' || state?.tool === 'repeat';
     const active =
-      state && state.tool === 'place'
-        ? state.activePrefabId ?? `${state.placeKind}:${state.placePropKind ?? ''}`
+      isPlacing && state
+        ? `${state.tool}:${state.tool === 'place' && state.activePrefabId ? state.activePrefabId : `${state.placeKind}:${state.placePropKind ?? ''}`}`
         : '';
     const activePrefab = state?.activePrefabId ?? '';
     const prefabSig = (state?.prefabs ?? [])
@@ -523,9 +524,10 @@ export class EditorPalettePanel {
     const entries = this.visibleEntries(propVariants.length > 0);
     const prefabs = this.matchingPrefabs();
     const total = entries.length + prefabs.length + propVariants.length;
-    const activeKind = this.lastSnapshot?.tool === 'place' ? this.lastSnapshot.placeKind : null;
-    const activePropKind =
-      this.lastSnapshot?.tool === 'place' ? this.lastSnapshot.placePropKind ?? null : null;
+    const isPlacingOrRepeating = this.lastSnapshot?.tool === 'place' || this.lastSnapshot?.tool === 'repeat';
+    const isRepeating = this.lastSnapshot?.tool === 'repeat';
+    const activeKind = isPlacingOrRepeating ? this.lastSnapshot!.placeKind : null;
+    const activePropKind = isPlacingOrRepeating ? this.lastSnapshot!.placePropKind ?? null : null;
     const activePrefabId =
       this.lastSnapshot?.tool === 'place' ? this.lastSnapshot.activePrefabId ?? null : null;
 
@@ -568,13 +570,14 @@ export class EditorPalettePanel {
         this.grid.appendChild(this.buildPrefabCard(prefab, activePrefabId === prefab.id));
       }
       for (const entry of entries) {
-        this.grid.appendChild(this.buildPaletteCard(entry, activeKind === entry.kind));
+        this.grid.appendChild(this.buildPaletteCard(entry, activeKind === entry.kind, isRepeating));
       }
       for (const option of propVariants) {
         this.grid.appendChild(
           this.buildPropVariantCard(
             option,
             activeKind === 'prop' && activePropKind === option.propKind,
+            isRepeating,
           ),
         );
       }
@@ -704,7 +707,7 @@ export class EditorPalettePanel {
     }
   }
 
-  private buildPaletteCard(entry: CatalogEntry, active: boolean): HTMLElement {
+  private buildPaletteCard(entry: CatalogEntry, active: boolean, repeating = false): HTMLElement {
     const isFav = this.prefs.favorites.includes(entry.kind);
     const category = PALETTE_CATEGORIES.find((c) => c.id === entry.category);
     const card = document.createElement('div');
@@ -752,7 +755,9 @@ export class EditorPalettePanel {
     if (active) {
       const stateBadge = document.createElement('span');
       stateBadge.className = 'ed-card-state';
-      stateBadge.innerHTML = `${uiIcon('pin')}<span>Placing</span>`;
+      stateBadge.innerHTML = repeating
+        ? `${uiIcon('duplicate')}<span>Repeating</span>`
+        : `${uiIcon('pin')}<span>Placing</span>`;
       card.appendChild(stateBadge);
     }
 
@@ -785,7 +790,7 @@ export class EditorPalettePanel {
     return card;
   }
 
-  private buildPropVariantCard(option: PropKindOption, active: boolean): HTMLElement {
+  private buildPropVariantCard(option: PropKindOption, active: boolean, repeating = false): HTMLElement {
     const entry = getCatalogEntry('prop');
     const isFav = this.prefs.favorites.includes('prop');
     const category = PALETTE_CATEGORIES.find((c) => c.id === entry.category);
@@ -835,7 +840,9 @@ export class EditorPalettePanel {
     if (active) {
       const stateBadge = document.createElement('span');
       stateBadge.className = 'ed-card-state';
-      stateBadge.innerHTML = `${uiIcon('pin')}<span>Placing</span>`;
+      stateBadge.innerHTML = repeating
+        ? `${uiIcon('duplicate')}<span>Repeating</span>`
+        : `${uiIcon('pin')}<span>Placing</span>`;
       card.appendChild(stateBadge);
     }
 
@@ -1022,7 +1029,9 @@ export class EditorPalettePanel {
     this.host.onCue?.('paper');
     this.noteRecentKind(kind);
     this.host.onPlaceKindChange(kind, kind === 'prop' ? propKind : undefined);
-    this.host.onToolChange('place');
+    if (this.lastSnapshot?.tool !== 'repeat') {
+      this.host.onToolChange('place');
+    }
     if (this.host.isCompact()) {
       this.host.setDrawerOpen(false);
     }

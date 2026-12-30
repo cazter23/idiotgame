@@ -16,6 +16,7 @@ import {
   getEditorItemAnchor,
   getGhostWarning,
   getItemHalfSpan,
+  PHASE_STAGGER_KINDS,
 } from '../item-geometry';
 import { buildRepeatItems } from '../operations';
 import {
@@ -118,7 +119,7 @@ export class GizmoLayers {
   private readonly brushCircle: SVGCircleElement;
   private readonly brushCenter: SVGPathElement;
   private readonly brushLabel: SVGTextElement;
-  private readonly repeatLine: SVGLineElement;
+  private readonly repeatLine: SVGPathElement;
   private readonly repeatLabel: SVGTextElement;
   private readonly dynamicGuides: SVGGElement;
   private readonly guideSignature = { value: '' };
@@ -449,11 +450,13 @@ export class GizmoLayers {
       'text-anchor': 'middle',
       visibility: 'hidden',
     });
-    this.repeatLine = svgEl('line', {
+    this.repeatLine = svgEl('path', {
+      fill: 'none',
       stroke: GOLD,
       'stroke-width': '2',
       'stroke-dasharray': '7 4',
       'stroke-linecap': 'round',
+      'stroke-linejoin': 'round',
       visibility: 'hidden',
     });
     this.repeatLabel = svgEl('text', {
@@ -1277,7 +1280,11 @@ export class GizmoLayers {
     return this.previewVisuals[index];
   }
 
-  private renderItemPreviews(doc: CustomLevelDoc, items: readonly CustomItem[]): void {
+  private renderItemPreviews(
+    doc: CustomLevelDoc,
+    items: readonly CustomItem[],
+    showPhaseBadges = false,
+  ): void {
     this.hidePreviews();
     const limit = Math.min(items.length, 75);
     for (let i = 0; i < limit; i++) {
@@ -1297,7 +1304,16 @@ export class GizmoLayers {
       pv.shape.setAttribute('d', shapeD);
       pv.shape.setAttribute('fill', color);
       pv.shape.setAttribute('stroke', warning ? DANGER : color);
-      const label = items.length <= 10 ? entry.shortLabel : '';
+      const phaseMs =
+        showPhaseBadges && 'phaseOffsetMs' in item && typeof item.phaseOffsetMs === 'number'
+          ? item.phaseOffsetMs
+          : null;
+      const label =
+        phaseMs !== null && items.length <= 12
+          ? `+${(phaseMs / 1000).toFixed(1)}s`
+          : items.length <= 10
+            ? entry.shortLabel
+            : '';
       if (label) {
         const w = Math.max(28, label.length * 5.8 + 12);
         pv.pill.setAttribute('visibility', 'visible');
@@ -1354,7 +1370,10 @@ export class GizmoLayers {
     } else if (pointerClient) {
       const world = this.viewport.screenToWorld(pointerClient.x, pointerClient.y);
       if (world && Number.isFinite(world.x) && Number.isFinite(world.y)) {
-        start = { x: world.x, y: world.y };
+        const step = options.snap.enabled && options.snap.step > 0 ? options.snap.step : 0;
+        const sx = step > 0 ? Math.round(world.x / step) * step : Math.round(world.x);
+        const sy = step > 0 ? Math.round(world.y / step) * step : Math.round(world.y);
+        start = { x: sx, y: sy };
         end = start;
       }
     }
@@ -1362,39 +1381,88 @@ export class GizmoLayers {
       this.hidePreviews();
       return;
     }
-    const entry = getCatalogEntry(placeKind);
-    const variant = placeKind === 'prop' && placePropKind ? getPropKindOption(placePropKind) : undefined;
+    const template = options.repeatTemplate ?? null;
+    const activeKind = template?.kind ?? placeKind;
+    const activePropKind =
+      template?.kind === 'prop'
+        ? template.propKind
+        : activeKind === 'prop'
+          ? placePropKind
+          : undefined;
+    const entry = getCatalogEntry(activeKind);
+    const variant = activeKind === 'prop' && activePropKind ? getPropKindOption(activePropKind) : undefined;
     const create = (id: string, x: number, yOff?: number) =>
-      createCatalogItem(placeKind, id, x, yOff, placeKind === 'prop' ? placePropKind : undefined);
+      createCatalogItem(activeKind, id, x, yOff, activePropKind);
     let seq = 0;
     const built = buildRepeatItems(
       doc,
-      placeKind,
+      activeKind,
       create,
       start.x,
       start.y,
       end.x,
       end.y,
-      options.repeat.spacing,
-      options.repeat.maxCount,
+      {
+        mode: options.repeat.mode,
+        spacing: options.repeat.spacing,
+        count: options.repeat.count,
+        align: options.repeat.align,
+        phaseStaggerMs: options.repeat.phaseStaggerMs,
+        template,
+      },
       () => `__repeat_${++seq}`,
     );
-    this.renderItemPreviews(doc, built.items);
+    const showPhase = options.repeat.phaseStaggerMs > 0 && PHASE_STAGGER_KINDS.has(activeKind) && built.items.length > 1;
+    this.renderItemPreviews(doc, built.items, showPhase);
+
     const a = this.project(start.x, start.y);
     const b = this.project(end.x, end.y);
-    if (a && b && (Math.abs(a.x - b.x) > 2 || Math.abs(a.y - b.y) > 2)) {
+    if (options.repeat.align === 'ground' && built.items.length >= 2) {
+      const pts: string[] = [];
+      for (const item of built.items) {
+        const anchor = getEditorItemAnchor(item, doc.surface);
+        const sp = this.project(anchor.x, anchor.y);
+        if (sp) pts.push(`${pts.length === 0 ? 'M' : 'L'} ${fmt(sp.x)} ${fmt(sp.y)}`);
+      }
+      if (pts.length >= 2) {
+        this.repeatLine.setAttribute('visibility', 'visible');
+        this.repeatLine.setAttribute('d', pts.join(' '));
+      }
+    } else if (a && b && (Math.abs(a.x - b.x) > 2 || Math.abs(a.y - b.y) > 2)) {
       this.repeatLine.setAttribute('visibility', 'visible');
-      this.repeatLine.setAttribute('x1', fmt(a.x));
-      this.repeatLine.setAttribute('y1', fmt(a.y));
-      this.repeatLine.setAttribute('x2', fmt(b.x));
-      this.repeatLine.setAttribute('y2', fmt(b.y));
+      this.repeatLine.setAttribute('d', `M ${fmt(a.x)} ${fmt(a.y)} L ${fmt(b.x)} ${fmt(b.y)}`);
     }
+
     if (a) {
-      const mid = this.project((start.x + end.x) * 0.5, (start.y + end.y) * 0.5) ?? a;
+      const labelWorldX = (start.x + end.x) * 0.5;
+      const labelWorldY =
+        options.repeat.align === 'ground' && built.items.length > 0
+          ? getEditorItemAnchor(built.items[Math.floor(built.items.length * 0.5)], doc.surface).y
+          : (start.y + end.y) * 0.5;
+      const mid = this.project(labelWorldX, labelWorldY) ?? a;
+      const topY =
+        options.repeat.align === 'ground'
+          ? mid.y - 28
+          : Math.min(a.y, b?.y ?? a.y) - 24;
+      const spanDist =
+        options.repeat.align === 'ground'
+          ? Math.abs(end.x - start.x)
+          : Math.hypot(end.x - start.x, end.y - start.y);
+      const spacingLabel =
+        options.repeat.mode === 'count' && built.items.length > 1 && spanDist >= 4
+          ? `${Math.round(spanDist / (built.items.length - 1))}px gap`
+          : `${Math.round(options.repeat.spacing)}px`;
+      const alignLabel = options.repeat.align === 'ground' ? 'Ground' : 'Line';
+      const staggerPart = showPhase ? ` · +${(options.repeat.phaseStaggerMs / 1000).toFixed(1)}s` : '';
+      const skippedPart = built.skipped > 0 ? ` · ${built.skipped} skipped` : '';
+      const itemLabel = variant?.shortLabel ?? entry.shortLabel;
       this.repeatLabel.setAttribute('visibility', 'visible');
       this.repeatLabel.setAttribute('x', fmt(mid.x));
-      this.repeatLabel.setAttribute('y', fmt(Math.min(a.y, b?.y ?? a.y) - 24));
-      this.repeatLabel.textContent = `${built.items.length} × ${variant?.shortLabel ?? entry.shortLabel} · ${Math.round(options.repeat.spacing)}px${built.skipped > 0 ? ` · ${built.skipped} skipped` : ''}`;
+      this.repeatLabel.setAttribute('y', fmt(Math.max(24, topY)));
+      this.repeatLabel.textContent =
+        drag?.kind === 'repeat'
+          ? `${built.items.length} × ${itemLabel} · ${spacingLabel} · ${alignLabel}${staggerPart}${skippedPart}`
+          : `Drag to repeat ${template ? 'copy of ' : ''}${itemLabel} (${alignLabel})`;
     }
   }
 

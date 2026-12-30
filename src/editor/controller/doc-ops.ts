@@ -17,7 +17,12 @@ import type { Pt } from '../../sim/level';
 import { buildRandomHarmonizedLook } from '../mood-presets';
 import { writeTriggerPadTargets } from '../trigger-links';
 import { createCatalogItem, getCatalogEntry, getPropKindOption } from '../catalog';
-import { getMinSafeSummitX } from '../item-geometry';
+import {
+  getDefaultRepeatAlign,
+  getMinSafeSummitX,
+  getSuggestedRepeatSpacing,
+  PHASE_STAGGER_KINDS,
+} from '../item-geometry';
 import {
   getSelectedItemIds,
   getSelectedNodeIndices,
@@ -85,6 +90,9 @@ export class DocOps {
   snap: SnapSettings = { ...DEFAULT_SNAP };
   brush: TerrainBrushSettings = { ...DEFAULT_BRUSH };
   repeat: RepeatSettings = { ...DEFAULT_REPEAT };
+  repeatTemplate: CustomItem | null = null;
+  private repeatSpacingTouched = false;
+  private repeatAlignTouched = false;
   private nextItemSeq = 1;
 
   constructor(private readonly ctx: DocOpsContext) {
@@ -418,33 +426,67 @@ export class DocOps {
 
   // ── REPEAT PLACEMENT ───────────────────────────────────────────────────────
 
+  applyRepeatDefaultsFor(item: CustomItem): void {
+    if (!this.repeatAlignTouched) {
+      this.repeat.align = getDefaultRepeatAlign(item.kind);
+    }
+    if (!this.repeatSpacingTouched) {
+      this.repeat.spacing = getSuggestedRepeatSpacing(item);
+    }
+  }
+
+  setRepeatTemplateFromItem(item: CustomItem): void {
+    const copy =
+      item.kind === 'triggerPad' && item.targetIds
+        ? ({ ...item, targetIds: [...item.targetIds] } as CustomItem)
+        : ({ ...item } as CustomItem);
+    delete copy.locked;
+    this.repeatTemplate = copy;
+    this.applyRepeatDefaultsFor(copy);
+  }
+
+  clearRepeatTemplate(): void {
+    this.repeatTemplate = null;
+  }
+
   repeatPlace(
     kind: CustomItemKind,
     start: Pt,
     end: Pt,
-    spacing: number,
-    maxCount: number,
     propKind?: CustomPropKind,
   ): void {
     if (this.ctx.mode !== 'edit') return;
-    const entry = getCatalogEntry(kind);
+    const activeKind = this.repeatTemplate?.kind ?? kind;
+    const activePropKind =
+      this.repeatTemplate?.kind === 'prop'
+        ? this.repeatTemplate.propKind
+        : activeKind === 'prop'
+          ? propKind
+          : undefined;
+    const entry = getCatalogEntry(activeKind);
     const nextId = makeIdGenerator(this.ctx.doc);
     const create = (id: string, x: number, yOffset?: number) =>
-      createCatalogItem(kind, id, x, yOffset, kind === 'prop' ? propKind : undefined);
+      createCatalogItem(activeKind, id, x, yOffset, activePropKind);
     const built = buildRepeatItems(
       this.ctx.doc,
-      kind,
+      activeKind,
       create,
       start.x,
       start.y,
       end.x,
       end.y,
-      spacing,
-      maxCount,
+      {
+        mode: this.repeat.mode,
+        spacing: this.repeat.spacing,
+        count: this.repeat.count,
+        align: this.repeat.align,
+        phaseStaggerMs: this.repeat.phaseStaggerMs,
+        template: this.repeatTemplate,
+      },
       nextId,
     );
     if (built.items.length === 0) {
-      this.ctx.toast('No valid placement spots — check bounds and item limit.');
+      this.ctx.toast('No valid placement spots — check bounds, pit spacing, and item limit.');
       return;
     }
     const ids = built.items.map((it) => it.id);
@@ -452,13 +494,19 @@ export class DocOps {
       doc.items.push(...built.items);
     }, true);
     this.ctx.selection = makeItemSelection(ids);
-    this.ctx.noteRecentKind(kind);
+    this.ctx.noteRecentKind(activeKind);
     this.ctx.syncAll();
-    const shortLabel = (kind === 'prop' && propKind ? getPropKindOption(propKind)?.shortLabel : undefined) ?? entry.shortLabel;
+    const shortLabel =
+      (activeKind === 'prop' && activePropKind ? getPropKindOption(activePropKind)?.shortLabel : undefined) ??
+      entry.shortLabel;
+    const staggerNote =
+      this.repeat.phaseStaggerMs > 0 && PHASE_STAGGER_KINDS.has(activeKind) && built.items.length > 1
+        ? ` · +${(this.repeat.phaseStaggerMs / 1000).toFixed(1)}s wave`
+        : '';
     this.ctx.toast(
-      `Placed ${built.items.length} × ${shortLabel}${built.skipped > 0 ? ` (${built.skipped} skipped)` : ''}.`,
+      `Placed ${built.items.length} × ${shortLabel}${staggerNote}${built.skipped > 0 ? ` (${built.skipped} skipped)` : ''}.`,
     );
-    this.ctx.notifyOrientation({ type: 'place', kind });
+    this.ctx.notifyOrientation({ type: 'place', kind: activeKind });
     this.ctx.cue('paper');
   }
 
@@ -473,6 +521,7 @@ export class DocOps {
     if (!prefab) return;
     this.activePrefabId = id;
     this.pastePreview = null;
+    this.repeatTemplate = null;
     this.ctx.tool = 'place';
     this.ctx.syncAll();
     this.ctx.toast(`Placing prefab "${prefab.name}" — click the mountain. Esc cancels.`);
@@ -597,9 +646,12 @@ export class DocOps {
   }
 
   updateRepeat(settings: Partial<RepeatSettings>): void {
+    if (settings.spacing !== undefined) this.repeatSpacingTouched = true;
+    if (settings.align !== undefined) this.repeatAlignTouched = true;
     this.repeat = { ...this.repeat, ...settings };
-    this.repeat.spacing = Math.max(20, Math.min(1200, this.repeat.spacing));
-    this.repeat.maxCount = Math.max(1, Math.min(CUSTOM_LIMITS.maxItems, Math.round(this.repeat.maxCount)));
+    this.repeat.spacing = Math.max(40, Math.min(800, Math.round(this.repeat.spacing)));
+    this.repeat.count = Math.max(2, Math.min(24, Math.round(this.repeat.count)));
+    this.repeat.phaseStaggerMs = Math.max(0, Math.min(2000, Math.round(this.repeat.phaseStaggerMs)));
     this.ctx.syncAll();
   }
 

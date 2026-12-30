@@ -450,6 +450,49 @@ describe('Field Architect inspector disclosure, units, and prop palette tiles', 
       palette.destroy();
     });
   });
+
+  it('keeps Repeat active and highlights Repeating badge when picking objects in Repeat tool', () => {
+    withFakeDom(() => {
+      const root = document.createElement('div') as unknown as HTMLDivElement;
+      const minimap = {
+        track: document.createElement('div'),
+        readout: document.createElement('span'),
+      } as unknown as EditorMinimap;
+      const placeCalls: Array<{ kind: CustomItemKind; propKind?: string }> = [];
+      const toolCalls: string[] = [];
+      const palette = new EditorPalettePanel({
+        root,
+        minimap,
+        isCompact: () => false,
+        isDrawerOpen: () => false,
+        setDrawerOpen: () => {},
+        isEditVisible: () => true,
+        onPlaceKindChange: (kind, propKind) => placeCalls.push({ kind, propKind }),
+        onToolChange: (tool) => toolCalls.push(tool),
+        onDropPlace: () => {},
+        onOpenSavePrefab: () => {},
+        onOpenRenamePrefab: () => {},
+      });
+      const grid = palette.grid as unknown as FakeElement;
+      palette.sync({
+        tool: 'repeat',
+        placeKind: 'bear',
+        selection: { kind: 'none' },
+      });
+      const bearCard = grid.children.find((card) => card.dataset.kind === 'bear');
+      assert.ok(bearCard?.classList.contains('is-active'), 'active repeat kind is highlighted');
+      const stateBadge = bearCard!.children.find((el) => el.classList.contains('ed-card-state'));
+      assert.ok(stateBadge, 'active repeat card renders a state badge');
+      assert.match(stateBadge!.innerHTML, /Repeating/);
+
+      const platCard = grid.children.find((card) => card.dataset.kind === 'platform');
+      assert.ok(platCard);
+      platCard!.click();
+      assert.deepEqual(placeCalls.at(-1), { kind: 'platform', propKind: undefined });
+      assert.deepEqual(toolCalls, [], 'picking an object while repeating does not kick back to Place');
+      palette.destroy();
+    });
+  });
 });
 
 describe('CustomItemKind editor exhaustiveness', () => {

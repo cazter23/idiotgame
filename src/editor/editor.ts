@@ -12,6 +12,7 @@ import {
 import type { LevelDef } from '../sim/level';
 import { Sim, type SimEvent } from '../sim/sim';
 import type { EditorCamera, Renderer } from '../render/renderer';
+import { createCatalogItem, getCatalogEntry, getPropKindOption } from './catalog';
 import { EditorGizmos } from './gizmos';
 import {
   clampCamera as clampEditorCamera,
@@ -165,6 +166,7 @@ export class LevelEditorController {
       resetPlacementState: () => {
         self.docOps.activePrefabId = null;
         self.docOps.pastePreview = null;
+        self.docOps.clearRepeatTemplate();
       },
       clearCheckResult: () => self.publishFlow.clearResult(),
       resetVerifyTainted: () => self.publishFlow.resetVerifyTainted(),
@@ -308,8 +310,8 @@ export class LevelEditorController {
         onDeleteItem: (id) => this.docOps.deleteItem(id),
         onDeleteNode: (index) => this.docOps.deleteNode(index),
         onInsertNode: (afterIndex, pt) => this.docOps.insertNode(afterIndex, pt),
-        onRepeatPlace: (kind, start, end, spacing, maxCount, propKind) =>
-          this.docOps.repeatPlace(kind, start, end, spacing, maxCount, propKind),
+        onRepeatPlace: (kind, start, end, propKind) =>
+          this.docOps.repeatPlace(kind, start, end, propKind),
         onPasteAt: (worldX, worldY) => this.docOps.pasteFromPreview(worldX, worldY),
         onToast: (msg) => this.ui.showToast(msg),
         onLinkingPadChange: (padId) => {
@@ -328,7 +330,13 @@ export class LevelEditorController {
         if (propKind) this.placePropKind = propKind;
         this.docOps.activePrefabId = null;
         this.docOps.pastePreview = null;
-        this.tool = 'place';
+        this.docOps.clearRepeatTemplate();
+        if (this.tool === 'repeat') {
+          const sample = createCatalogItem(kind, '__sample', 0, undefined, kind === 'prop' ? this.placePropKind : undefined);
+          this.docOps.applyRepeatDefaultsFor(sample);
+        } else {
+          this.tool = 'place';
+        }
         this.syncAll();
       },
       onMutate: (mutator, commitHistory) => this.mutate(mutator, commitHistory),
@@ -368,6 +376,19 @@ export class LevelEditorController {
       onSnapChange: (settings) => this.docOps.updateSnap(settings),
       onBrushChange: (settings) => this.docOps.updateBrush(settings),
       onRepeatChange: (settings) => this.docOps.updateRepeat(settings),
+      onRepeatSelectedItem: (id) => this.startRepeatFromItem(id),
+      onClearRepeatTemplate: () => {
+        this.docOps.clearRepeatTemplate();
+        const sample = createCatalogItem(
+          this.placeKind,
+          '__sample',
+          0,
+          undefined,
+          this.placeKind === 'prop' ? this.placePropKind : undefined,
+        );
+        this.docOps.applyRepeatDefaultsFor(sample);
+        this.syncAll();
+      },
       onAlignSelection: (mode) => this.docOps.alignSelection(mode),
       onDistributeSelection: (axis) => this.docOps.distributeSelection(axis),
       onSetSelectionLocked: (locked) => this.docOps.setSelectionLocked(locked),
@@ -522,7 +543,54 @@ export class LevelEditorController {
     if (next !== 'select') {
       this.docOps.pastePreview = null;
     }
+    if (next === 'repeat') {
+      const selectedIds = getSelectedItemIds(this.selection);
+      const selectedItem =
+        selectedIds.length === 1
+          ? this.currentDoc.items.find((it) => it.id === selectedIds[0]) ?? null
+          : null;
+      if (selectedItem && !selectedItem.locked) {
+        this.placeKind = selectedItem.kind;
+        if (selectedItem.kind === 'prop') this.placePropKind = selectedItem.propKind;
+        this.docOps.setRepeatTemplateFromItem(selectedItem);
+      } else {
+        this.docOps.clearRepeatTemplate();
+        const sample = createCatalogItem(
+          this.placeKind,
+          '__sample',
+          0,
+          undefined,
+          this.placeKind === 'prop' ? this.placePropKind : undefined,
+        );
+        this.docOps.applyRepeatDefaultsFor(sample);
+      }
+    } else {
+      this.docOps.clearRepeatTemplate();
+    }
     this.syncAll();
+  }
+
+  private startRepeatFromItem(itemId: string): void {
+    if (this.destroyed || this.currentMode !== 'edit') return;
+    const item = this.currentDoc.items.find((it) => it.id === itemId);
+    if (!item) return;
+    if (item.locked) {
+      this.ui.showToast('Unlock this object to repeat it.');
+      return;
+    }
+    this.cancelLinkPick();
+    this.docOps.activePrefabId = null;
+    this.docOps.pastePreview = null;
+    this.placeKind = item.kind;
+    if (item.kind === 'prop') this.placePropKind = item.propKind;
+    this.docOps.setRepeatTemplateFromItem(item);
+    this.tool = 'repeat';
+    this.syncAll();
+    const label =
+      item.kind === 'prop'
+        ? getPropKindOption(item.propKind)?.label ?? getCatalogEntry('prop').label
+        : getCatalogEntry(item.kind).label;
+    this.ui.showToast(`Repeating copy of ${label} — drag a line on the mountain.`);
   }
 
   private setSelection(sel: EditorSelection): void {
@@ -885,6 +953,7 @@ export class LevelEditorController {
     if (this.destroyed || this.currentMode !== 'edit') return;
     this.cancelLinkPick();
     this.selection = { kind: 'none' };
+    this.docOps.clearRepeatTemplate();
     if (this.tool !== 'select') this.tool = 'select';
     this.syncAll();
   }
@@ -898,6 +967,7 @@ export class LevelEditorController {
     if (propKind) this.placePropKind = propKind;
     this.docOps.activePrefabId = null;
     this.docOps.pastePreview = null;
+    this.docOps.clearRepeatTemplate();
     this.tool = 'place';
     this.syncAll();
     this.docOps.placeItemAt(kind, world.x, world.y, kind === 'prop' ? propKind ?? this.placePropKind : undefined);
@@ -931,6 +1001,7 @@ export class LevelEditorController {
         snap: this.docOps.snap,
         brush: this.docOps.brush,
         repeat: this.docOps.repeat,
+        repeatTemplate: this.docOps.repeatTemplate,
         prefab: activePrefab,
         clipboardPreview: this.docOps.pastePreview,
       },
@@ -958,6 +1029,7 @@ export class LevelEditorController {
       snap: this.docOps.snap,
       brush: this.docOps.brush,
       repeat: this.docOps.repeat,
+      repeatTemplate: this.docOps.repeatTemplate,
       hasClipboard: this.docOps.hasClipboard,
       welcome: this.homeActive
         ? {
@@ -1116,6 +1188,7 @@ export class LevelEditorController {
       if (this.selection.kind !== 'none' || this.tool !== 'select') {
         event.preventDefault();
         this.selection = { kind: 'none' };
+        this.docOps.clearRepeatTemplate();
         this.tool = 'select';
         this.syncAll();
       }

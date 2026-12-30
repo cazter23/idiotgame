@@ -1,6 +1,7 @@
 import {
   CUSTOM_ITEM_BOUNDS,
   CUSTOM_LIMITS,
+  GROUND_Y_OFFSET_KIND_SET,
   getTriggerPadTargets,
   sampleSurfaceY,
   type CustomItem,
@@ -9,10 +10,13 @@ import {
 } from '../sim/custom-level';
 import type { Pt } from '../sim/level';
 import {
+  CUTOUT_SET,
   ITEM_EDITOR_CAPABILITIES,
+  PHASE_STAGGER_KINDS,
   getEditorItemAnchor,
   getEditorItemSpan,
 } from './item-geometry';
+import type { RepeatAlign, RepeatMode } from './settings';
 import { SURFACE_Y_MAX, SURFACE_Y_MIN, clamp } from './utils';
 import { writeTriggerPadTargets } from './trigger-links';
 
@@ -330,32 +334,79 @@ export interface RepeatPlanPoint {
   y: number;
 }
 
-/** Compute evenly spaced world positions along a drag line (including both ends). */
+export interface RepeatBuildOptions {
+  mode: RepeatMode;
+  spacing: number;
+  count: number;
+  align: RepeatAlign;
+  phaseStaggerMs?: number;
+  /** Optional tuned source item to clone instead of spawning raw catalog defaults. */
+  template?: CustomItem | null;
+}
+
+const PHASE_DEFAULT_PERIOD_MS: Partial<Record<CustomItemKind, number>> = {
+  geyser: CUSTOM_ITEM_BOUNDS.geyserPeriodMs.default,
+  blowhole: CUSTOM_ITEM_BOUNDS.blowholePeriodMs.default,
+  sunPendulum: CUSTOM_ITEM_BOUNDS.sunPendulumPeriodMs.default,
+  solarPrism: CUSTOM_ITEM_BOUNDS.solarPrismPeriodMs.default,
+  sunFlare: CUSTOM_ITEM_BOUNDS.sunFlarePeriodMs.default,
+  rubberStamp: CUSTOM_ITEM_BOUNDS.rubberStampPeriodMs.default,
+};
+
+/** Compute repeat world positions along a drag span for either fixed-gap or fit-count mode. */
 export function computeRepeatPositions(
   startX: number,
   startY: number,
   endX: number,
   endY: number,
-  spacing: number,
-  maxCount: number,
+  opts: {
+    mode: RepeatMode;
+    spacing: number;
+    count: number;
+    align: RepeatAlign;
+    maxCount?: number;
+  },
 ): RepeatPlanPoint[] {
-  const step = Math.max(1, spacing);
-  const cap = Math.max(1, Math.floor(maxCount));
-  const dist = Math.hypot(endX - startX, endY - startY);
+  const cap = Math.max(1, Math.floor(opts.maxCount ?? CUSTOM_LIMITS.maxItems));
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const dist = opts.align === 'ground' ? Math.abs(dx) : Math.hypot(dx, dy);
+
+  if (dist < 4) return [{ x: startX, y: startY }];
+
+  if (opts.mode === 'count') {
+    const n = clamp(Math.round(opts.count), 1, cap);
+    if (n <= 1) return [{ x: startX, y: startY }];
+    const out: RepeatPlanPoint[] = [];
+    for (let i = 0; i < n; i++) {
+      const t = i / (n - 1);
+      out.push({ x: startX + dx * t, y: startY + dy * t });
+    }
+    return out;
+  }
+
+  const step = Math.max(1, opts.spacing);
   const count = Math.min(cap, Math.floor(dist / step) + 1);
-  if (count <= 0) return [];
-  if (dist < 1e-3 || count === 1) return [{ x: startX, y: startY }];
-  const ux = (endX - startX) / dist;
-  const uy = (endY - startY) / dist;
+  if (count <= 1) return [{ x: startX, y: startY }];
   const out: RepeatPlanPoint[] = [];
   for (let i = 0; i < count; i++) {
-    const d = Math.min(dist, i * step);
-    out.push({ x: startX + ux * d, y: startY + uy * d });
+    const t = Math.min(1, (i * step) / dist);
+    out.push({ x: startX + dx * t, y: startY + dy * t });
   }
   return out;
 }
 
-/** Build preview/placement items for repeat placement along a drag line. */
+function cloneRepeatTemplate(template: CustomItem, id: string, x: number): CustomItem {
+  const copy =
+    template.kind === 'triggerPad' && template.targetIds
+      ? ({ ...template, id, targetIds: [...template.targetIds] } as CustomItem)
+      : ({ ...template, id } as CustomItem);
+  delete copy.locked;
+  copy.x = x;
+  return copy;
+}
+
+/** Build preview/placement items for repeat placement along a drag line or mountain contour. */
 export function buildRepeatItems(
   doc: CustomLevelDoc,
   kind: CustomItemKind,
@@ -364,26 +415,102 @@ export function buildRepeatItems(
   startY: number,
   endX: number,
   endY: number,
-  spacing: number,
-  maxCount: number,
+  opts: RepeatBuildOptions,
   nextId: (kind: CustomItemKind) => string,
 ): { items: CustomItem[]; skipped: number } {
-  const points = computeRepeatPositions(startX, startY, endX, endY, spacing, maxCount);
+  const room = Math.max(0, CUSTOM_LIMITS.maxItems - doc.items.length);
+  const maxPlan = Math.max(1, CUSTOM_LIMITS.maxItems);
+  const points = computeRepeatPositions(startX, startY, endX, endY, {
+    mode: opts.mode,
+    spacing: opts.spacing,
+    count: opts.count,
+    align: opts.align,
+    maxCount: maxPlan,
+  });
+
+  const template = opts.template && opts.template.kind === kind ? opts.template : null;
+  const isCutoutKind = CUTOUT_SET.has(kind);
+  const isGroundOffsetKind = GROUND_Y_OFFSET_KIND_SET.has(kind);
+  const startGroundY = sampleSurfaceY(doc.surface, startX);
+  const contourYOff = Math.round(clamp(startY - startGroundY, -560, 120));
+  const staggerMs = Math.max(0, Math.round(opts.phaseStaggerMs ?? 0));
+  const supportsPhase = staggerMs > 0 && PHASE_STAGGER_KINDS.has(kind);
+
+  const existingCutouts = isCutoutKind
+    ? doc.items.filter((it) => CUTOUT_SET.has(it.kind)).map((it) => getEditorItemSpan(it))
+    : [];
+  const placedCutouts: { x1: number; x2: number }[] = [];
+
   const items: CustomItem[] = [];
   let skipped = 0;
+
   for (const pt of points) {
     const x = Math.round(pt.x);
     if (x < 40 || x > doc.summitX - 40) {
       skipped++;
       continue;
     }
-    if (doc.items.length + items.length >= CUSTOM_LIMITS.maxItems) {
+    if (items.length >= room) {
       skipped++;
       continue;
     }
-    const gy = sampleSurfaceY(doc.surface, x);
-    const yOff = Math.round(clamp(pt.y - gy, -360, 120));
-    const item = create(nextId(kind), x, yOff);
+
+    const id = nextId(kind);
+    let item: CustomItem;
+
+    if (template) {
+      item = cloneRepeatTemplate(template, id, x);
+      if (opts.align === 'line' && isItemYAdjustable(item)) {
+        applyItemAnchorY(item, doc.surface, pt.y, null);
+      }
+    } else if (opts.align === 'ground') {
+      // Ground-anchored items sit flush on the terrain; aerial items follow the slope at constant clearance.
+      item = create(id, x, isGroundOffsetKind ? undefined : contourYOff);
+    } else {
+      const gy = sampleSurfaceY(doc.surface, x);
+      item = create(id, x, Math.round(clamp(pt.y - gy, -560, 120)));
+      if (isItemYAdjustable(item)) {
+        applyItemAnchorY(item, doc.surface, pt.y, null);
+      }
+    }
+
+    if (isCutoutKind) {
+      const span = getEditorItemSpan(item);
+      let overlaps = false;
+      for (const other of existingCutouts) {
+        if (span.x1 < other.x2 + 40 && span.x2 > other.x1 - 40) {
+          overlaps = true;
+          break;
+        }
+      }
+      if (!overlaps) {
+        for (const other of placedCutouts) {
+          if (span.x1 < other.x2 + 40 && span.x2 > other.x1 - 40) {
+            overlaps = true;
+            break;
+          }
+        }
+      }
+      if (overlaps) {
+        skipped++;
+        continue;
+      }
+      placedCutouts.push(span);
+    }
+
+    if (supportsPhase) {
+      const timed = item as CustomItem & { phaseOffsetMs?: number; periodMs?: number };
+      const basePhase = timed.phaseOffsetMs ?? 0;
+      const period = Math.max(
+        200,
+        timed.periodMs ?? PHASE_DEFAULT_PERIOD_MS[kind] ?? CUSTOM_ITEM_BOUNDS.phaseOffsetMs.max,
+      );
+      const nextPhase = ((basePhase + items.length * staggerMs) % period + period) % period;
+      timed.phaseOffsetMs = Math.round(
+        clamp(nextPhase, CUSTOM_ITEM_BOUNDS.phaseOffsetMs.min, CUSTOM_ITEM_BOUNDS.phaseOffsetMs.max),
+      );
+    }
+
     items.push(item);
   }
   return { items, skipped };

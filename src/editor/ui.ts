@@ -4,6 +4,7 @@ import './editor-palette.css';
 import type { CommunityCourseDetail } from '../community/types';
 import {
   CUSTOM_LIMITS,
+  type CustomItem,
   type CustomItemKind,
   type CustomLevelDoc,
   type CustomPropKind,
@@ -12,12 +13,13 @@ import {
 import { getCatalogEntry, getPropKindOption } from './catalog';
 import { uiIcon, type EditorIconName } from './editor-icons';
 import { EditorInspector, formatClearTime } from './inspector';
+import { PHASE_STAGGER_KINDS } from './item-geometry';
 import { objectArtSvg } from './object-art';
 import type { AlignMode } from './operations';
 import type { OrientationSignal, OrientationStepId } from './orientation';
 import type { PrefabDef } from './prefabs';
 import { getSelectedItemIds, getSelectedNodeIndices, type EditorSelection } from './selection';
-import { SNAP_STEP_OPTIONS, type RepeatSettings, type SnapSettings } from './settings';
+import { SNAP_STEP_OPTIONS, type RepeatAlign, type RepeatMode, type RepeatSettings, type SnapSettings } from './settings';
 import type { AutosaveSnapshot, SavedBlueprint, StorageError } from './storage';
 import type { TerrainBrushMode, TerrainBrushSettings } from './terrain-brush';
 import type {
@@ -98,6 +100,8 @@ export interface EditorUiCallbacks {
   onSnapChange?: (settings: Partial<SnapSettings>) => void;
   onBrushChange?: (settings: Partial<TerrainBrushSettings>) => void;
   onRepeatChange?: (settings: Partial<RepeatSettings>) => void;
+  onRepeatSelectedItem?: (id: string) => void;
+  onClearRepeatTemplate?: () => void;
   onAlignSelection?: (mode: AlignMode) => void;
   onDistributeSelection?: (axis: 'x' | 'y') => void;
   onSetSelectionLocked?: (locked: boolean) => void;
@@ -141,6 +145,7 @@ export interface EditorUiState {
   snap?: SnapSettings;
   brush?: TerrainBrushSettings;
   repeat?: RepeatSettings;
+  repeatTemplate?: CustomItem | null;
   hasClipboard?: boolean;
 }
 
@@ -156,10 +161,17 @@ interface PrecisionBarRefs {
   brushStrength: HTMLInputElement;
   brushStrengthVal: HTMLSpanElement;
   repeatPanel: HTMLDivElement;
+  repeatMode: HTMLSelectElement;
+  repeatSpacingWrap: HTMLSpanElement;
   repeatSpacing: HTMLInputElement;
   repeatSpacingVal: HTMLSpanElement;
+  repeatCountWrap: HTMLSpanElement;
   repeatCount: HTMLInputElement;
   repeatCountVal: HTMLSpanElement;
+  repeatAlign: HTMLSelectElement;
+  repeatStaggerWrap: HTMLSpanElement;
+  repeatStagger: HTMLInputElement;
+  repeatStaggerVal: HTMLSpanElement;
 }
 
 const TOOL_SPECS: ReadonlyArray<{
@@ -223,6 +235,7 @@ export class EditorUi {
   private readonly placeChipArt: HTMLSpanElement;
   private readonly placeChipLabel: HTMLSpanElement;
   private readonly placeChipHint: HTMLSpanElement;
+  private readonly placeChipResetBtn: HTMLButtonElement;
   private placeChipKey = '';
 
   private readonly contextToolbar: HTMLDivElement;
@@ -643,6 +656,16 @@ export class EditorUi {
     this.placeChipHint = document.createElement('span');
     this.placeChipHint.className = 'ed-place-chip-hint';
     placeCopy.append(this.placeChipLabel, this.placeChipHint);
+    this.placeChipResetBtn = document.createElement('button');
+    this.placeChipResetBtn.type = 'button';
+    this.placeChipResetBtn.className = 'ed-place-chip-reset';
+    this.placeChipResetBtn.textContent = 'Default';
+    this.placeChipResetBtn.title = 'Switch from copied object settings back to catalog default';
+    this.placeChipResetBtn.hidden = true;
+    this.placeChipResetBtn.addEventListener('click', () => {
+      this.cb.onCue?.('paper');
+      this.cb.onClearRepeatTemplate?.();
+    });
     const cancelPlaceBtn = document.createElement('button');
     cancelPlaceBtn.type = 'button';
     cancelPlaceBtn.className = 'ed-place-chip-cancel';
@@ -652,7 +675,7 @@ export class EditorUi {
       this.cb.onCue?.('paper');
       this.cb.onToolChange('select');
     });
-    this.placeChip.append(this.placeChipArt, placeCopy, cancelPlaceBtn);
+    this.placeChip.append(this.placeChipArt, placeCopy, this.placeChipResetBtn, cancelPlaceBtn);
 
     // === CONTEXTUAL TOOLBAR ===
     this.contextToolbar = document.createElement('div');
@@ -915,48 +938,107 @@ export class EditorUi {
     const repeatPanel = document.createElement('div');
     repeatPanel.className = 'ed-precision-group ed-precision-repeat';
     repeatPanel.hidden = true;
+
+    const repeatMode = document.createElement('select');
+    repeatMode.className = 'ed-precision-select';
+    repeatMode.setAttribute('aria-label', 'Repeat mode');
+    for (const opt of [
+      { value: 'spacing', label: 'By Gap' },
+      { value: 'count', label: 'Fit Count' },
+    ] as const) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      repeatMode.appendChild(o);
+    }
+
+    const repeatSpacingWrap = document.createElement('span');
+    repeatSpacingWrap.className = 'ed-precision-seg';
+    const spacingLbl = document.createElement('span');
+    spacingLbl.className = 'ed-precision-label';
+    spacingLbl.textContent = 'Gap';
     const repeatSpacing = document.createElement('input');
     repeatSpacing.type = 'range';
     repeatSpacing.className = 'ed-precision-range';
     repeatSpacing.min = '40';
     repeatSpacing.max = '800';
     repeatSpacing.step = '10';
-    repeatSpacing.title = 'Repeat spacing';
+    repeatSpacing.title = 'Spacing between repeated copies';
+    repeatSpacing.setAttribute('aria-label', 'Repeat gap');
     const repeatSpacingVal = document.createElement('span');
     repeatSpacingVal.className = 'ed-precision-value';
+    repeatSpacingWrap.append(spacingLbl, repeatSpacing, repeatSpacingVal);
+
+    const repeatCountWrap = document.createElement('span');
+    repeatCountWrap.className = 'ed-precision-seg';
+    repeatCountWrap.hidden = true;
+    const countLbl = document.createElement('span');
+    countLbl.className = 'ed-precision-label';
+    countLbl.textContent = 'Count';
     const repeatCount = document.createElement('input');
     repeatCount.type = 'range';
     repeatCount.className = 'ed-precision-range';
     repeatCount.min = '2';
-    repeatCount.max = '40';
+    repeatCount.max = '24';
     repeatCount.step = '1';
-    repeatCount.title = 'Maximum repeat count';
+    repeatCount.title = 'Exact number of copies to fit along drag';
+    repeatCount.setAttribute('aria-label', 'Repeat count');
     const repeatCountVal = document.createElement('span');
     repeatCountVal.className = 'ed-precision-value';
-    const emitRepeat = () => {
-      this.cb.onRepeatChange?.({
-        spacing: Number(repeatSpacing.value),
-        maxCount: Number(repeatCount.value),
-      });
-    };
+    repeatCountWrap.append(countLbl, repeatCount, repeatCountVal);
+
+    const repeatAlign = document.createElement('select');
+    repeatAlign.className = 'ed-precision-select';
+    repeatAlign.setAttribute('aria-label', 'Repeat alignment');
+    for (const opt of [
+      { value: 'ground', label: 'Follow Ground' },
+      { value: 'line', label: 'Straight Line' },
+    ] as const) {
+      const o = document.createElement('option');
+      o.value = opt.value;
+      o.textContent = opt.label;
+      repeatAlign.appendChild(o);
+    }
+
+    const repeatStaggerWrap = document.createElement('span');
+    repeatStaggerWrap.className = 'ed-precision-seg';
+    repeatStaggerWrap.hidden = true;
+    const staggerLbl = document.createElement('span');
+    staggerLbl.className = 'ed-precision-label';
+    staggerLbl.textContent = 'Wave';
+    const repeatStagger = document.createElement('input');
+    repeatStagger.type = 'range';
+    repeatStagger.className = 'ed-precision-range';
+    repeatStagger.min = '0';
+    repeatStagger.max = '2000';
+    repeatStagger.step = '100';
+    repeatStagger.title = 'Phase offset added per copy for timed hazards';
+    repeatStagger.setAttribute('aria-label', 'Phase stagger');
+    const repeatStaggerVal = document.createElement('span');
+    repeatStaggerVal.className = 'ed-precision-value';
+    repeatStaggerWrap.append(staggerLbl, repeatStagger, repeatStaggerVal);
+
+    repeatMode.addEventListener('change', () => {
+      this.cb.onRepeatChange?.({ mode: (repeatMode.value as RepeatMode) || 'spacing' });
+    });
     repeatSpacing.addEventListener('input', () => {
       repeatSpacingVal.textContent = `${repeatSpacing.value}px`;
-      emitRepeat();
+      this.cb.onRepeatChange?.({ spacing: Number(repeatSpacing.value) });
     });
     repeatCount.addEventListener('input', () => {
       repeatCountVal.textContent = `×${repeatCount.value}`;
-      emitRepeat();
+      this.cb.onRepeatChange?.({ count: Number(repeatCount.value) });
     });
-    const spacingLbl = document.createElement('span');
-    spacingLbl.className = 'ed-precision-label';
-    spacingLbl.textContent = 'Gap';
-    const countLbl = document.createElement('span');
-    countLbl.className = 'ed-precision-label';
-    countLbl.textContent = 'Max';
-    const repeatHint = document.createElement('span');
-    repeatHint.className = 'ed-precision-hint';
-    repeatHint.textContent = 'Drag a line on the mountain';
-    repeatPanel.append(spacingLbl, repeatSpacing, repeatSpacingVal, countLbl, repeatCount, repeatCountVal, repeatHint);
+    repeatAlign.addEventListener('change', () => {
+      this.cb.onRepeatChange?.({ align: (repeatAlign.value as RepeatAlign) || 'ground' });
+    });
+    repeatStagger.addEventListener('input', () => {
+      const ms = Number(repeatStagger.value);
+      repeatStaggerVal.textContent = ms > 0 ? `+${(ms / 1000).toFixed(1)}s` : 'Off';
+      this.cb.onRepeatChange?.({ phaseStaggerMs: ms });
+    });
+
+    repeatPanel.append(repeatMode, repeatSpacingWrap, repeatCountWrap, repeatAlign, repeatStaggerWrap);
 
     root.append(snapGroup, brushPanel, repeatPanel);
     return {
@@ -971,10 +1053,17 @@ export class EditorUi {
       brushStrength,
       brushStrengthVal,
       repeatPanel,
+      repeatMode,
+      repeatSpacingWrap,
       repeatSpacing,
       repeatSpacingVal,
+      repeatCountWrap,
       repeatCount,
       repeatCountVal,
+      repeatAlign,
+      repeatStaggerWrap,
+      repeatStagger,
+      repeatStaggerVal,
     };
   }
 
@@ -1085,10 +1174,11 @@ export class EditorUi {
       }
 
       if (
-        state.tool === 'place' &&
-        (state.placeKind !== this.lastPlaceKind || this.lastTool !== 'place')
+        (state.tool === 'place' || state.tool === 'repeat') &&
+        (state.placeKind !== this.lastPlaceKind || state.tool !== this.lastTool)
       ) {
         this.palette.syncCategoryForExternalPlace(state.placeKind, state.placeKind !== this.lastPlaceKind);
+        this.palette.showInfo(state.placeKind, state.placePropKind);
       }
       this.lastPlaceKind = state.placeKind;
       this.lastTool = state.tool;
@@ -1149,9 +1239,40 @@ export class EditorUi {
   }
 
   private updatePlaceChip(state: EditorUiState): void {
-    const show = state.tool === 'place';
+    const isRepeat = state.tool === 'repeat';
+    const show = state.tool === 'place' || isRepeat;
     this.placeChip.hidden = !show;
+    this.placeChip.classList.toggle('is-repeat', isRepeat);
     if (!show) return;
+
+    if (isRepeat) {
+      const tpl = state.repeatTemplate ?? null;
+      const activeKind = tpl?.kind ?? state.placeKind;
+      const activePropKind =
+        tpl?.kind === 'prop'
+          ? tpl.propKind
+          : activeKind === 'prop'
+            ? state.placePropKind
+            : undefined;
+      const entry = getCatalogEntry(activeKind);
+      const propVariant = activePropKind ? getPropKindOption(activePropKind) : undefined;
+      const alignHint = state.repeat?.align === 'line' ? 'Shift locks flat' : 'hugs terrain';
+      const key = `repeat:${tpl ? tpl.id : 'default'}:${activeKind}:${propVariant?.propKind ?? ''}:${alignHint}`;
+      this.placeChipResetBtn.hidden = !tpl;
+      if (this.placeChipKey !== key) {
+        this.placeChipKey = key;
+        this.placeChipArt.innerHTML = objectArtSvg(activeKind);
+        this.placeChipLabel.textContent = tpl
+          ? `Repeating Copy: ${propVariant?.label ?? entry.label}`
+          : `Repeating: ${propVariant?.label ?? entry.label}`;
+        this.placeChipHint.textContent = tpl
+          ? `Keeps tuned settings · drag a line (${alignHint}) · Esc cancels`
+          : `Drag a line (${alignHint}) · pick any object below · Esc cancels`;
+      }
+      return;
+    }
+
+    this.placeChipResetBtn.hidden = true;
     const prefab = state.activePrefabId
       ? state.prefabs?.find((p) => p.id === state.activePrefabId) ?? null
       : null;
@@ -1179,7 +1300,7 @@ export class EditorUi {
   }
 
   private updateContextToolbar(state: EditorUiState): void {
-    if (state.selection.kind === 'none') {
+    if (state.selection.kind === 'none' || state.tool === 'repeat') {
       this.contextToolbar.hidden = true;
       this.lastContextSig = '';
       return;
@@ -1216,12 +1337,18 @@ export class EditorUi {
         sig += `|${single.kind}|${single.locked ? 1 : 0}`;
         actionsHtml = `
           <button type="button" class="ed-ctx-btn" data-act="focus" title="Focus camera (F)">${uiIcon('target')}<span>Focus</span></button>
+          <button type="button" class="ed-ctx-btn" data-act="repeat" title="Repeat this object along a line (R)"${single.locked ? ' disabled' : ''}>${uiIcon('duplicate')}<span>Repeat</span></button>
           <button type="button" class="ed-ctx-btn" data-act="lock" title="${single.locked ? 'Unlock object' : 'Lock object'}">${uiIcon('sliders')}<span>${single.locked ? 'Unlock' : 'Lock'}</span></button>
           <button type="button" class="ed-ctx-btn" data-act="duplicate" title="Duplicate (Ctrl+D)"${single.locked ? ' disabled' : ''}>${uiIcon('duplicate')}<span>Duplicate</span></button>
           <button type="button" class="ed-ctx-btn is-danger" data-act="delete" title="Delete (Del)"${single.locked ? ' disabled' : ''}>${uiIcon('trash')}<span>Delete</span></button>`;
         bind = (toolbar) => {
           toolbar.querySelector<HTMLButtonElement>('[data-act="focus"]')?.addEventListener('click', () => {
             this.cb.onFocusX(single.x);
+          });
+          toolbar.querySelector<HTMLButtonElement>('[data-act="repeat"]')?.addEventListener('click', () => {
+            if (single.locked) return;
+            this.cb.onCue?.('paper');
+            this.cb.onRepeatSelectedItem?.(single.id);
           });
           toolbar.querySelector<HTMLButtonElement>('[data-act="lock"]')?.addEventListener('click', () => {
             this.cb.onCue?.('paper');
@@ -1396,10 +1523,20 @@ export class EditorUi {
     const repeat = state.repeat;
     p.repeatPanel.hidden = state.mode !== 'edit' || state.tool !== 'repeat';
     if (repeat) {
+      const activeRepeatKind = state.repeatTemplate?.kind ?? state.placeKind;
+      if (document.activeElement !== p.repeatMode) p.repeatMode.value = repeat.mode;
+      p.repeatSpacingWrap.hidden = repeat.mode !== 'spacing';
+      p.repeatCountWrap.hidden = repeat.mode !== 'count';
       if (document.activeElement !== p.repeatSpacing) p.repeatSpacing.value = String(repeat.spacing);
       p.repeatSpacingVal.textContent = `${Math.round(repeat.spacing)}px`;
-      if (document.activeElement !== p.repeatCount) p.repeatCount.value = String(repeat.maxCount);
-      p.repeatCountVal.textContent = `×${repeat.maxCount}`;
+      if (document.activeElement !== p.repeatCount) p.repeatCount.value = String(repeat.count);
+      p.repeatCountVal.textContent = `×${repeat.count}`;
+      if (document.activeElement !== p.repeatAlign) p.repeatAlign.value = repeat.align;
+      const showStagger = PHASE_STAGGER_KINDS.has(activeRepeatKind);
+      p.repeatStaggerWrap.hidden = !showStagger;
+      if (document.activeElement !== p.repeatStagger) p.repeatStagger.value = String(repeat.phaseStaggerMs);
+      p.repeatStaggerVal.textContent =
+        repeat.phaseStaggerMs > 0 ? `+${(repeat.phaseStaggerMs / 1000).toFixed(1)}s` : 'Off';
     }
   }
 

@@ -19,6 +19,7 @@ export interface GizmoOptions {
   snap: SnapSettings;
   brush: TerrainBrushSettings;
   repeat: RepeatSettings;
+  repeatTemplate?: CustomItem | null;
   prefab: PrefabDef | null;
   clipboardPreview: { items: CustomItem[]; label?: string } | null;
 }

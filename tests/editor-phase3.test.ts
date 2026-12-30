@@ -13,7 +13,11 @@ import {
   nudgeItems,
   nudgeNodes,
 } from '../src/editor/operations';
-import { getGhostWarning } from '../src/editor/item-geometry';
+import {
+  getDefaultRepeatAlign,
+  getGhostWarning,
+  getSuggestedRepeatSpacing,
+} from '../src/editor/item-geometry';
 import { parseBlueprintFile } from '../src/editor/blueprint-file';
 import {
   BUILTIN_PREFABS,
@@ -208,26 +212,65 @@ test('multi-node nudge moves selected nodes together without crossing anchors or
   assert.equal(surface.length, doc.surface.length);
 });
 
-test('repeat placement computes spacing/count and skips invalid or over-limit spots', () => {
-  const points = computeRepeatPositions(100, 1000, 700, 1000, 150, 10);
-  assert.equal(points.length, 5);
-  assert.deepEqual(points.map((p) => Math.round(p.x)), [100, 250, 400, 550, 700]);
+test('repeat placement supports By Gap and Fit Count across ground contour and straight line', () => {
+  const gapPts = computeRepeatPositions(100, 1000, 700, 1000, {
+    mode: 'spacing',
+    spacing: 150,
+    count: 4,
+    align: 'line',
+  });
+  assert.equal(gapPts.length, 5);
+  assert.deepEqual(gapPts.map((p) => Math.round(p.x)), [100, 250, 400, 550, 700]);
 
-  const doc = flatDoc();
-  const built = buildRepeatItems(
-    doc,
+  const countPts = computeRepeatPositions(800, 2600, 200, 2400, {
+    mode: 'count',
+    spacing: 220,
+    count: 4,
+    align: 'line',
+  });
+  assert.equal(countPts.length, 4);
+  assert.deepEqual(countPts.map((p) => Math.round(p.x)), [800, 600, 400, 200]);
+
+  // Ground mode keeps ground-anchored items flush on a curved hill (zero spurious yOffset).
+  const hilly = flatDoc();
+  hilly.surface = [
+    { x: 0, y: 3000 },
+    { x: 1000, y: 2600 },
+    { x: 2000, y: 2900 },
+    { x: 6000, y: 2600 },
+  ];
+  const groundProps = buildRepeatItems(
+    hilly,
     'prop',
     getCatalogEntry('prop').create,
-    50,
-    2800,
-    250,
-    2800,
-    100,
-    10,
-    makeIdGenerator(doc),
+    400,
+    2700,
+    1600,
+    2700,
+    { mode: 'count', spacing: 200, count: 4, align: 'ground' },
+    makeIdGenerator(hilly),
   );
-  // x=50 is outside the safe 40..summit-40? 50 is valid; x=150 and 250 are valid too.
-  assert.equal(built.items.length, 3);
+  assert.equal(groundProps.items.length, 4);
+  assert.ok(groundProps.items.every((it) => it.kind === 'prop' && it.yOffset === undefined));
+
+  // Line mode interpolates platform heights cleanly along a rising staircase.
+  const linePlats = buildRepeatItems(
+    hilly,
+    'platform',
+    getCatalogEntry('platform').create,
+    400,
+    2700,
+    1000,
+    2400,
+    { mode: 'count', spacing: 200, count: 3, align: 'line' },
+    makeIdGenerator(hilly),
+  );
+  assert.equal(linePlats.items.length, 3);
+  const ys = linePlats.items.map((it) => (it.kind === 'platform' ? it.yOffset : 0));
+  assert.ok(ys[0] < 0 && ys[1] < 0 && ys[2] < 0);
+
+  // Bounds clipping skips out-of-range spots and reports skipped count.
+  const doc = flatDoc();
   const edge = buildRepeatItems(
     doc,
     'prop',
@@ -236,12 +279,82 @@ test('repeat placement computes spacing/count and skips invalid or over-limit sp
     2400,
     6400,
     2400,
-    100,
-    10,
+    { mode: 'spacing', spacing: 100, count: 4, align: 'ground' },
     makeIdGenerator(doc),
   );
   assert.ok(edge.items.every((it) => it.x >= 40 && it.x <= doc.summitX - 40));
   assert.ok(edge.skipped > 0);
+});
+
+test('repeat placement clones tuned templates, staggers timed phases, and guards cutout overlaps', () => {
+  const doc = flatDoc();
+  const tunedStamp = makeItem('rubberStamp', 'stamp_src', 1200, {
+    label: 'NOPE',
+    width: 148,
+    periodMs: 3000,
+    phaseOffsetMs: 2500,
+    locked: true,
+  });
+
+  const wave = buildRepeatItems(
+    doc,
+    'rubberStamp',
+    getCatalogEntry('rubberStamp').create,
+    1400,
+    2600,
+    2000,
+    2600,
+    {
+      mode: 'count',
+      spacing: 200,
+      count: 4,
+      align: 'ground',
+      phaseStaggerMs: 600,
+      template: tunedStamp,
+    },
+    makeIdGenerator(doc),
+  );
+  assert.equal(wave.items.length, 4);
+  const phases = wave.items.map((it) => (it.kind === 'rubberStamp' ? it.phaseOffsetMs : -1));
+  assert.deepEqual(phases, [2500, 100, 700, 1300], 'stagger wraps cleanly modulo periodMs');
+  assert.ok(
+    wave.items.every(
+      (it) =>
+        it.kind === 'rubberStamp' &&
+        it.label === 'NOPE' &&
+        it.width === 148 &&
+        !it.locked &&
+        it.id !== tunedStamp.id,
+    ),
+    'cloned copies preserve custom tuning and clear locked flag',
+  );
+
+  // Cutout non-overlap guard skips pits that crowd earlier pits (<40px bank).
+  doc.items = [makeItem('pond', 'pond_existing', 1000, { width: 240, depth: 120 })];
+  const ponds = buildRepeatItems(
+    doc,
+    'pond',
+    getCatalogEntry('pond').create,
+    1050,
+    2800,
+    2050,
+    2800,
+    { mode: 'spacing', spacing: 150, count: 6, align: 'ground' },
+    makeIdGenerator(doc),
+  );
+  assert.ok(ponds.skipped > 0, 'overlapping ponds are skipped');
+  assert.ok(ponds.items.length >= 2);
+  doc.items.push(...ponds.items);
+  const pitErrors = validateCustomLevel(normalizeCustomLevel(doc)).filter(
+    (iss) => iss.severity === 'error' && iss.message.includes('overlaps or crowds'),
+  );
+  assert.deepEqual(pitErrors, [], 'repeated cutouts never produce overlap errors');
+
+  // Smart defaults choose sensible align + non-overlapping spacing.
+  assert.equal(getDefaultRepeatAlign('bear'), 'ground');
+  assert.equal(getDefaultRepeatAlign('platform'), 'line');
+  assert.ok(getSuggestedRepeatSpacing(makeItem('pond', 'p', 1000, { width: 240, depth: 120 })) >= 320);
+  assert.ok(getSuggestedRepeatSpacing(makeItem('platform', 'pl', 1000, { width: 320, yOffset: -120 })) >= 380);
 });
 
 test('built-in prefabs validate cleanly and remap trigger ids when placed', () => {

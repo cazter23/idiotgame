@@ -60,8 +60,6 @@ export interface GizmoCallbacks {
     kind: CustomItemKind,
     start: Pt,
     end: Pt,
-    spacing: number,
-    maxCount: number,
     propKind?: CustomPropKind,
   ) => void;
   onPasteAt?: (worldX: number, worldY: number) => void;
@@ -103,6 +101,7 @@ export class EditorGizmos {
     snap: { ...DEFAULT_SNAP },
     brush: { ...DEFAULT_BRUSH },
     repeat: { ...DEFAULT_REPEAT },
+    repeatTemplate: null,
     prefab: null,
     clipboardPreview: null,
   };
@@ -160,10 +159,19 @@ export class EditorGizmos {
       snap: options.snap ? { ...options.snap } : this.options.snap,
       brush: options.brush ? { ...options.brush } : this.options.brush,
       repeat: options.repeat ? { ...options.repeat } : this.options.repeat,
+      repeatTemplate:
+        options.repeatTemplate !== undefined ? options.repeatTemplate : this.options.repeatTemplate,
       prefab: options.prefab !== undefined ? options.prefab : this.options.prefab,
       clipboardPreview:
         options.clipboardPreview !== undefined ? options.clipboardPreview : this.options.clipboardPreview,
     };
+  }
+
+  private snapRepeatPoint(pt: Pt, altKey: boolean, lockY?: number): Pt {
+    const step = this.options.snap.enabled && !altKey && this.options.snap.step > 0 ? this.options.snap.step : 0;
+    const x = step > 0 ? snap(pt.x, step) : Math.round(pt.x);
+    const y = lockY !== undefined ? lockY : step > 0 ? snap(pt.y, step) : Math.round(pt.y);
+    return { x, y };
   }
 
   setVisible(visible: boolean): void {
@@ -551,10 +559,11 @@ export class EditorGizmos {
 
     if (this.tool === 'repeat') {
       e.preventDefault();
+      const snappedStart = this.snapRepeatPoint(world, e.altKey);
       this.drag = {
         kind: 'repeat',
-        start: { x: world.x, y: world.y },
-        current: { x: world.x, y: world.y },
+        start: snappedStart,
+        current: { ...snappedStart },
         startClientX: e.clientX,
         startClientY: e.clientY,
         moved: false,
@@ -851,7 +860,8 @@ export class EditorGizmos {
     if (this.drag.kind === 'repeat') {
       if (dist < 3 && !this.drag.moved) return;
       this.drag.moved = true;
-      this.drag.current = { x: world.x, y: world.y };
+      const lockY = e.shiftKey && this.options.repeat.align === 'line' ? this.drag.start.y : undefined;
+      this.drag.current = this.snapRepeatPoint(world, e.altKey, lockY);
       return;
     }
 
@@ -948,19 +958,15 @@ export class EditorGizmos {
         return;
       }
       const world = this.viewport.screenToWorld(e.clientX, e.clientY);
-      const end = world && Number.isFinite(world.x) && Number.isFinite(world.y)
-        ? { x: world.x, y: world.y }
-        : finished.current;
+      const lockY = e.shiftKey && this.options.repeat.align === 'line' ? finished.start.y : undefined;
+      const end = !finished.moved
+        ? finished.start
+        : world && Number.isFinite(world.x) && Number.isFinite(world.y)
+          ? this.snapRepeatPoint(world, e.altKey, lockY)
+          : finished.current;
       const propKind = this.placeKind === 'prop' ? this.placePropKind : undefined;
       if (this.callbacks.onRepeatPlace) {
-        this.callbacks.onRepeatPlace(
-          this.placeKind,
-          finished.start,
-          end,
-          this.options.repeat.spacing,
-          this.options.repeat.maxCount,
-          propKind,
-        );
+        this.callbacks.onRepeatPlace(this.placeKind, finished.start, end, propKind);
       } else {
         this.callbacks.onPlaceAt(
           this.placeKind,
