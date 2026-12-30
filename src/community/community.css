@@ -3,7 +3,7 @@
 .community-view {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 8px;
   height: 100%;
   min-height: 0;
   color: var(--ink, #151930);
@@ -236,12 +236,12 @@
 
 .comm-grid {
   display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
-  gap: 11px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
 }
 
 .comm-grid.is-compact {
-  grid-template-columns: repeat(auto-fill, minmax(320px, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 7px;
 }
 
@@ -272,11 +272,11 @@
 .comm-card {
   display: flex;
   flex-direction: column;
-  gap: 7px;
-  padding: 11px 12px 10px;
+  gap: 5px;
+  padding: 9px 11px;
   border: 2.5px solid var(--ink, #151930);
-  border-top: 7px solid var(--comm-accent, #2f9e95);
-  border-radius: 14px;
+  border-top: 6px solid var(--comm-accent, #2f9e95);
+  border-radius: 13px;
   background: linear-gradient(180deg, #fffdf8 0%, #fbf2de 100%);
   box-shadow: 0 3px 0 var(--ink, #151930);
 }
@@ -334,7 +334,7 @@
 
 .comm-card-title {
   margin: 0;
-  font: 19px/1.1 Lilita, system-ui, sans-serif;
+  font: 18px/1.1 Lilita, system-ui, sans-serif;
   color: var(--ink, #151930);
 }
 
@@ -365,20 +365,20 @@
 
 .comm-card-desc {
   margin: 0;
-  font: 700 12px/1.35 Nunito, system-ui, sans-serif;
+  font: 700 11.5px/1.3 Nunito, system-ui, sans-serif;
   color: #334155;
   display: -webkit-box;
   -webkit-line-clamp: 2;
   -webkit-box-orient: vertical;
   overflow: hidden;
-  min-height: 2.7em;
+  min-height: 2.6em;
 }
 
 .comm-card-stats {
   display: grid;
   grid-template-columns: repeat(4, 1fr);
   gap: 4px;
-  padding: 5px 6px;
+  padding: 4px 6px;
   border-radius: 9px;
   background: rgba(21, 25, 48, 0.06);
 }
@@ -410,11 +410,11 @@
 }
 
 .comm-btn {
-  padding: 6px 10px;
+  padding: 5px 9px;
   border: 2px solid var(--ink, #151930);
   border-radius: 9px;
   box-shadow: 0 2px 0 var(--ink, #151930);
-  font: 800 12.5px/1.15 Nunito, system-ui, sans-serif;
+  font: 800 12px/1.15 Nunito, system-ui, sans-serif;
   cursor: pointer;
   white-space: nowrap;
 }
@@ -643,10 +643,16 @@
 }
 
 .pause-menu[data-view="community"] .pause-panel {
-  width: min(980px, 95vw);
-  height: min(86vh, 760px);
+  width: min(960px, 95vw);
+  height: min(90vh, 710px);
   display: flex;
   flex-direction: column;
+}
+
+@media (max-width: 840px) {
+  .comm-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 @media (max-width: 680px) {

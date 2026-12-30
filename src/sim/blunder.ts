@@ -354,7 +354,47 @@ export class BlunderRun {
     this.lookoutBridgeBody.friction = 0.6;
     Matter.Composite.add(sim.world, this.lookoutBridgeBody);
 
+    // Real one-way physical decks for the Cedar Log Flume (gentle entry ramp + both intact spans)
+    // so an unmounted Gary walks/slides reliably on every inch of the chute without slipping through.
+    const makeFlumeDeck = (ax: number, ay: number, bx: number, by: number): Matter.Body => {
+      const len = Math.hypot(bx - ax, by - ay);
+      const ang = Math.atan2(by - ay, bx - ax);
+      const thick = 22;
+      const cx = (ax + bx) * 0.5 - Math.sin(ang) * (thick * 0.5);
+      const cy = (ay + by) * 0.5 + Math.cos(ang) * (thick * 0.5);
+      const body = Matter.Bodies.rectangle(cx, cy, len, thick, {
+        isStatic: true,
+        angle: ang,
+        label: 'blunderFlumeDeck',
+        collisionFilter: { category: CAT.oneWay, mask: 0xffffffff, group: 0 },
+      });
+      body.friction = 0.28;
+      return body;
+    };
+    const fl = blunder.flume;
+    const rampX0 = fl.startX - 44;
+    Matter.Composite.add(sim.world, [
+      makeFlumeDeck(rampX0, sim.heightAt(rampX0), fl.startX + 4, flumeTroughY(fl.startX)),
+      makeFlumeDeck(fl.startX - 2, flumeTroughY(fl.startX), fl.gapX1, flumeTroughY(fl.gapX1)),
+      makeFlumeDeck(fl.gapX2, flumeTroughY(fl.gapX2), fl.endX + 4, flumeTroughY(fl.endX)),
+    ]);
+
     this.reset(sim.level.start.x);
+  }
+
+  /** Walkable top surface Y of the intact Cedar Log Flume spans at world `x`, or null over the broken gap/outside. */
+  flumeSurfaceYAt(x: number): number | null {
+    const fl = blunder.flume;
+    const rampX0 = fl.startX - 44;
+    if (x >= rampX0 && x < fl.startX) {
+      const t = (x - rampX0) / (fl.startX - rampX0);
+      const y0 = this.sim.heightAt(rampX0);
+      return y0 + (fl.startY - y0) * t;
+    }
+    if ((x >= fl.startX && x <= fl.gapX1) || (x >= fl.gapX2 && x <= fl.endX + 4)) {
+      return flumeTroughY(x);
+    }
+    return null;
   }
 
   /** True when either Gary is over a wide abyssal crossing (triggers wider diorama camera pullback). */
@@ -697,12 +737,17 @@ export class BlunderRun {
       this.spray(blunder.lumberyard.logPileX, this.sim.heightAt(blunder.lumberyard.logPileX) - 24, 'leaf', 4, dx * 4);
     }
 
-    // Act 3B: Upward Gust during the Cedar Log Flume lets any rider hop over the overhead beam or clear the broken gap!
+    // Act 3B: Gust during the Cedar Log Flume:
+    // - Backward gust yanks Gary cleanly off the log (releasing the empty log down the chute).
+    // - Upward gust hops over the overhead beam / broken gap; forward gust boosts speed.
     for (const g of this.sim.garys) {
       const slot: 1 | 2 = g === this.sim.gary2 ? 2 : 1;
       const r = this.riders[slot];
       if (r.ride === 'flume' && Math.hypot(g.x - x, g.y - y) < reach) {
-        if (dy < -0.25) {
+        if (dx < -0.35 && strength >= 0.35) {
+          this.dismountFlume(g, r);
+          this.spray(g.x, g.y + 12, 'water', 8, -3);
+        } else if (dy < -0.25) {
           r.flumeHopUntil = Math.max(r.flumeHopUntil, now + 680);
           Body.setVelocity(g.body, {
             x: Math.max(g.body.velocity.x, B.flumeSpeed + 0.8),
@@ -1454,6 +1499,17 @@ export class BlunderRun {
     }
   }
 
+  /** Release Gary from the cedar flume log so he moves freely while the empty log shoots down the chute. */
+  private dismountFlume(g: Sim['gary'], r: BlunderRiderState) {
+    r.ride = null;
+    r.flumeDismounted = true;
+    r.flumeLogFree = true;
+    r.flumeLogX = clamp(r.flumeLogX, blunder.flume.startX, blunder.flume.endX);
+    r.flumeLogY = flumeTroughY(r.flumeLogX) - 10;
+    r.flumeLogVx = Math.max(B.flumeSpeed + 0.4, g.body.velocity.x);
+    r.flumeLogVy = 0.6;
+  }
+
   private clothesline(g: Sim['gary'], now: number) {
     this.breakFlumeBeam(now);
     Body.setPosition(g.body, { x: g.x - 10, y: g.y - 18 });
@@ -1462,15 +1518,17 @@ export class BlunderRun {
     this.sim.killGary('Clotheslined by a lumber beam.', 'flung', g);
   }
 
-  /** The chute still supports a dismounted rider. Compare both foot positions
-   * to the sloping waterline so a jump from below never snaps Gary upward. */
+  /** The chute still supports a dismounted rider: catches high-speed falls onto the one-way deck
+   *  and applies the downhill water current while staying inert when Gary is underneath the trestle. */
   private landOnFlume(g: Sim['gary'], r: BlunderRiderState, now: number) {
     const { startX, endX, gapX1, gapX2, startY, endY } = blunder.flume;
     if (!g.alive || g.trap || r.ride || g.x < startX || g.x >= endX || (g.x > gapX1 && g.x < gapX2)) return;
+    if (g.body.velocity.y < -0.35) return;
     const y = flumeTroughY(g.x);
-    if (g.previousFeetY > flumeTroughY(g.previousX) + 1 || g.feetY < y) return;
+    const prevY = flumeTroughY(g.previousX);
+    if (g.previousFeetY > prevY + 10 || g.feetY < y - 3) return;
     const vx = Math.max(B.flumeCurrent, g.body.velocity.x);
-    Body.setPosition(g.body, { x: g.x, y: y - GARY.radius });
+    if (g.feetY > y) Body.setPosition(g.body, { x: g.x, y: y - GARY.radius });
     Body.setVelocity(g.body, { x: vx, y: vx * (endY - startY) / (endX - startX) });
     g.lastGroundAt = g.lastSolidAt = now;
   }
@@ -1515,11 +1573,14 @@ export class BlunderRun {
     }
 
     const { startX, endX, gapX1, gapX2, gapFloorY, beamX } = blunder.flume;
-    if (g.alive && r.ride === null && g.x >= startX && g.x < endX) {
-      if (g.x > gapX1 && g.x < gapX2) {
-        if (g.y > gapFloorY - 46) this.sim.killGary(g.line(CAUSES.fell), 'splat', g);
-      } else if (this.flumeBeamBrokenAt < 0 && Math.abs(g.x - beamX) < 30 &&
-          Math.abs(g.y - (flumeTroughY(beamX) - 54)) < 54) {
+    if (g.alive && r.ride === null && g.x >= startX - 60 && g.x <= endX + 40) {
+      if (g.x > gapX1 && g.x < gapX2 && g.y > gapFloorY - 46) {
+        this.sim.killGary(g.line(CAUSES.fell), 'splat', g);
+      } else if (
+        this.flumeBeamBrokenAt < 0 &&
+        Math.abs(g.x - beamX) < 30 &&
+        Math.abs(g.y - (flumeTroughY(beamX) - 54)) < 54
+      ) {
         this.clothesline(g, now);
       } else {
         this.sim.afterStep(() => this.landOnFlume(g, r, now));
@@ -1565,6 +1626,23 @@ export class BlunderRun {
       this.sim.powers.nimbuses.some(
         (n) => n.phase === 'active' && n.x >= blunder.flume.gapX1 - 45 && n.x <= blunder.flume.gapX2 + 45,
       );
+    const crossingBridge =
+      gapBridged && g.x >= blunder.flume.gapX1 - 60 && g.x <= blunder.flume.gapX2 + 60;
+
+    // Dismount cleanly if Gary is launched high off the chute (e.g., Earth pillar, Nimbus, strong gust),
+    // yanked back behind the flume start, or grabbed by Tether — never glue the log to him in midair!
+    const tetherGrabbing = this.sim.powers.tethers.some(
+      (t) => t.phase === 'latched' && t.targetKind === 'gary' && t.targetBody === g.body,
+    );
+    if (
+      tetherGrabbing ||
+      g.x < blunder.flume.startX - 48 ||
+      (!crossingBridge && (g.y < troughY - 145 || (now >= r.flumeHopUntil && g.y < troughY - 105))) ||
+      (!inGap && g.y > troughY + 26)
+    ) {
+      this.dismountFlume(g, r);
+      return;
+    }
 
     if (!inGap || gapBridged) {
       if (!hopping) {
@@ -1597,9 +1675,9 @@ export class BlunderRun {
       return;
     }
 
-    // Track log under Gary (or at trough height when Gary hops a beam)
+    // Track log under Gary (staying down in the water trough when Gary hops or lifts above it)
     r.flumeLogX = g.x;
-    r.flumeLogY = hopping ? troughY - 10 : g.y + 16;
+    r.flumeLogY = inGap ? g.y + 16 : Math.max(troughY - 14, g.y + 16);
     if (this.sim.random() < 0.35 && !inGap) {
       this.spray(r.flumeLogX - 18, r.flumeLogY + 4, 'water', 2, -2);
     }

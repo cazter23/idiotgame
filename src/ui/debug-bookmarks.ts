@@ -1,7 +1,12 @@
 // Pure, data-driven debug warp bookmarks derived from any LevelDef (including future mountains).
 // No DOM dependencies, so tests can validate bookmarks across every registered level.
 
-import type { LevelDef } from '../sim/level';
+import type { LevelDef, Pt } from '../sim/level';
+import { audacity } from '../sim/levels/mt-audacity';
+import { blunder } from '../sim/levels/mt-blunder';
+import { mirage } from '../sim/levels/mt-mirage';
+import { sizzle } from '../sim/levels/mt-sizzle';
+import { resort } from '../sim/levels/resort';
 
 export interface DebugBookmark {
   readonly label: string;
@@ -14,11 +19,173 @@ interface HazardBookmark {
   readonly anchorX: number;
 }
 
+type Span = readonly [number, number];
+
 /** How far before a set piece a bookmark lands so Gary has a clean sightline. */
 const SIGN_LEAD = 140;
 const HAZARD_LEAD = 140;
 /** A hazard set piece within this distance of an existing bookmark is already covered. */
 const COVER_RADIUS = 280;
+/** Minimum clearance outside any lethal span when snapping a bookmark to safe ground. */
+const SAFE_PAD = 12;
+
+function terrainYAt(points: readonly Pt[], x: number): number {
+  if (points.length === 0) return 0;
+  if (x <= points[0].x) return points[0].y;
+  for (let i = 1; i < points.length; i++) {
+    const a = points[i - 1];
+    const b = points[i];
+    if (x <= b.x) {
+      const span = b.x - a.x;
+      if (span <= 0) return b.y;
+      return a.y + ((x - a.x) / span) * (b.y - a.y);
+    }
+  }
+  return points[points.length - 1].y;
+}
+
+function mergeSpans(raw: readonly Span[]): Span[] {
+  const valid = raw
+    .filter(([a, b]) => Number.isFinite(a) && Number.isFinite(b) && b > a)
+    .sort((a, b) => a[0] - b[0]);
+  const out: [number, number][] = [];
+  for (const [lo, hi] of valid) {
+    const last = out[out.length - 1];
+    if (last && lo <= last[1]) last[1] = Math.max(last[1], hi);
+    else out.push([lo, hi]);
+  }
+  return out;
+}
+
+/** Collect every horizontal zone where teleporting Gary would kill or trap him immediately. */
+function forbiddenWarpSpans(level: LevelDef): Span[] {
+  const spans: Span[] = [];
+  const block = (lo: number, hi: number) => {
+    if (hi > lo) spans.push([lo, hi]);
+  };
+
+  for (const c of level.chasms) block(c.x1 - 110, c.x2 + 45);
+  for (const p of level.ponds) block(p.x1 - 95, p.x2 + 45);
+  for (const p of level.lavaPits ?? []) block(p.x1 - 110, p.x2 + 45);
+  for (const q of level.quicksands ?? []) block(q.x1 - 95, q.x2 + 45);
+  for (const b of level.crumbleBridges ?? []) block(b.x1 - 80, b.x2 + 40);
+  for (const b of level.bears) block(b.minX - 95, b.maxX + 65);
+  for (const c of level.chompers ?? []) block(c.x - 105, c.x + 80);
+  for (const g of level.geysers ?? []) block(g.x - 85, g.x + 65);
+  for (const b of level.blowholes ?? []) block(b.x - 85, b.x + 65);
+  for (const rs of level.rubberStamps ?? []) block(rs.x - 105, rs.x + 95);
+  for (const sf of level.sunFlares ?? []) block(sf.x - 135, sf.x + 95);
+  for (const dd of level.dustDevils ?? []) block(dd.minX - 85, dd.maxX + 65);
+  for (const hm of level.hallMonitors ?? []) block(hm.minX - 80, hm.maxX + 65);
+
+  for (const pend of level.sunPendulums ?? []) {
+    const reach = (pend.armLength + (pend.bobRadius ?? 42)) * Math.sin(pend.maxAngle ?? 0.95) + 75;
+    block(pend.pivotX - reach, pend.pivotX + reach);
+  }
+
+  // Sweep each Solar Prism's ray cone onto terrain so bookmarks never land inside a sweeping laser beam.
+  for (const prism of level.solarPrisms ?? []) {
+    const range = prism.range ?? 720;
+    let minHit = Infinity;
+    let maxHit = -Infinity;
+    const samples = 9;
+    for (let i = 0; i <= samples; i++) {
+      const angle = prism.minAngle + ((prism.maxAngle - prism.minAngle) * i) / samples;
+      const dx = Math.cos(angle);
+      const dy = Math.sin(angle);
+      if (dy <= 0.05) continue;
+      // March ray in coarse steps to find ground intersection.
+      const step = 20;
+      for (let dist = 20; dist <= range; dist += step) {
+        const rx = prism.x + dx * dist;
+        const ry = prism.y + dy * dist;
+        if (ry >= terrainYAt(level.surface, rx) - 56) {
+          if (rx < minHit) minHit = rx;
+          if (rx > maxHit) maxHit = rx;
+          break;
+        }
+      }
+    }
+    if (Number.isFinite(minHit) && Number.isFinite(maxHit)) {
+      block(minHit - 130, maxHit + 85);
+    }
+  }
+
+  if (level.blunder) {
+    block(blunder.barrel.creek.x1 - 70, blunder.barrel.creek.x2 + 40);
+    block(blunder.bridge.x1 - 80, blunder.bridge.x2 + 60);
+    block(blunder.flume.startX - 40, blunder.flume.endX + 60);
+    block(blunder.lookout.gorgeX1 - 90, blunder.lookout.gorgeX2 + 60);
+  }
+  if (level.resort) {
+    block(resort.lake.x - 75, resort.lake.x + resort.lake.width * resort.lake.count + 40);
+    for (const [a, b] of resort.gaps) block(a - 110, b + 35);
+  }
+  if (level.sizzle) {
+    block(sizzle.craterCork.throatX1 - 90, sizzle.craterCork.throatX2 + 60);
+  }
+  if (level.mirage) {
+    block(mirage.obelisk.bridgeX1 - 75, mirage.obelisk.bridgeX2 + 35);
+    block(mirage.hourglass.spoutX - 95, mirage.hourglass.spoutX + 85);
+    for (const m of mirage.mirrors) {
+      const endX = m.x + Math.cos(m.restReflectAngle) * m.restReflectRange;
+      block(Math.min(m.x, endX) - 110, Math.max(m.x, endX) + 70);
+    }
+  }
+  if (level.audacity) {
+    block(audacity.pearlyGates.x - 105, audacity.pearlyGates.x + 95);
+    for (const v of audacity.voids) block(v.x1 - 110, v.x2 + 55);
+    block(3840, 4140);
+    block(4640, 5140);
+    block(5560, 5840);
+  }
+
+  return mergeSpans(spans);
+}
+
+function containingSpan(x: number, spans: readonly Span[]): Span | undefined {
+  for (const span of spans) {
+    if (x >= span[0] && x <= span[1]) return span;
+  }
+  return undefined;
+}
+
+/** Snap a proposed bookmark x outside all forbidden spans while staying within [minX, maxX]. */
+function snapSafeX(
+  targetX: number,
+  spans: readonly Span[],
+  minX: number,
+  maxX: number,
+  preferRightMax?: number,
+): number {
+  const clamped = Math.max(minX, Math.min(maxX, targetX));
+  const hit = containingSpan(clamped, spans);
+  if (!hit) return clamped;
+
+  if (preferRightMax !== undefined) {
+    const right = hit[1] + SAFE_PAD;
+    if (right <= Math.min(maxX, preferRightMax) && !containingSpan(right, spans)) {
+      return right;
+    }
+  }
+
+  // Default: pull back uphill (left) so Gary lands safely before the hazard with a clean sightline.
+  let left = hit[0] - SAFE_PAD;
+  while (left >= minX) {
+    const blocker = containingSpan(left, spans);
+    if (!blocker) return left;
+    left = blocker[0] - SAFE_PAD;
+  }
+
+  let right = hit[1] + SAFE_PAD;
+  while (right <= maxX) {
+    const blocker = containingSpan(right, spans);
+    if (!blocker) return right;
+    right = blocker[1] + SAFE_PAD;
+  }
+
+  return clamped;
+}
 
 function hazardBookmarks(level: LevelDef): HazardBookmark[] {
   const out: HazardBookmark[] = [];
@@ -63,18 +230,33 @@ function hazardBookmarks(level: LevelDef): HazardBookmark[] {
 
 export function buildLevelBookmarks(level: LevelDef): DebugBookmark[] {
   const startX = level.start.x;
-  const summitWarp = Math.max(startX, level.summitX - 180);
+  const spans = forbiddenWarpSpans(level);
+  const summitLimit = Math.max(startX, level.summitX - 50);
+  const rawSummit = Math.max(startX, level.summitX - 180);
+  // If summitX - 180 lands in a final crevasse/void, prefer the safe summit porch if roomy, else right before the gap.
+  const summitWarp = snapSafeX(rawSummit, spans, startX, summitLimit, summitLimit);
   const bookmarks: DebugBookmark[] = [{ label: 'Base Camp', x: startX, category: 'start' }];
 
   const inRange = (x: number) => x > startX && x < summitWarp;
   const push = (bookmark: DebugBookmark) => {
     if (!inRange(bookmark.x)) return;
-    if (bookmarks.some((b) => b.x === bookmark.x)) return;
-    bookmarks.push(bookmark);
+    let x = bookmark.x;
+    if (bookmarks.some((b) => b.x === x)) {
+      // Keep every sign bookmark by nudging slightly onto adjacent safe ground if needed.
+      if (bookmark.category !== 'sign') return;
+      const nudged = [x - 16, x + 16, x - 32, x + 32].find(
+        (cand) => inRange(cand) && !containingSpan(cand, spans) && !bookmarks.some((b) => b.x === cand),
+      );
+      if (nudged === undefined) return;
+      x = nudged;
+    }
+    bookmarks.push({ ...bookmark, x });
   };
 
   for (const sign of level.signs ?? []) {
-    const x = Math.max(startX, sign.x - SIGN_LEAD);
+    const rawX = Math.max(startX, sign.x - SIGN_LEAD);
+    // If subtracting SIGN_LEAD backed into a prior chasm/bear, land just after it before the sign when safe.
+    const x = snapSafeX(rawX, spans, startX + 1, summitWarp - 1, sign.x + 25);
     push({ label: sign.text, x, category: 'sign' });
   }
 
@@ -85,8 +267,10 @@ export function buildLevelBookmarks(level: LevelDef): DebugBookmark[] {
   const hazards = hazardBookmarks(level).sort((a, b) => a.anchorX - b.anchorX);
   for (const hazard of hazards) {
     if (covered(hazard.anchorX)) continue;
-    const x = Math.max(startX, hazard.anchorX - HAZARD_LEAD);
+    const rawX = Math.max(startX, hazard.anchorX - HAZARD_LEAD);
+    const x = snapSafeX(rawX, spans, startX + 1, summitWarp - 1);
     if (!inRange(x)) continue;
+    if (bookmarks.some((b) => Math.abs(b.x - x) < 70)) continue;
     push({ label: hazard.label, x, category: 'hazard' });
   }
 

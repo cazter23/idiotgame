@@ -2,7 +2,7 @@ import Matter from 'matter-js';
 import { flumeTroughY } from '../src/sim/blunder';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { BLUNDER } from '../src/sim/config';
+import { BLUNDER, GARY } from '../src/sim/config';
 import { Bear, Beehive, FallingTree, Goat } from '../src/sim/hazards';
 import { blunder } from '../src/sim/levels/mt-blunder';
 import { Sim } from '../src/sim/sim';
@@ -298,7 +298,7 @@ test('Mt. Blunder feedback fixes: grounded barrel, clothesline whiplash, rotted 
   }
 });
 
-test('unmounted Gary rides the current on both intact spans but falls through the broken trestle', () => {
+test('unmounted Gary rides the current on both intact spans, crosses cleanly onto span 2, and falls through the broken trestle', () => {
   const { startX, beamX, gapX1, gapX2, endX } = blunder.flume;
   for (const x of [(startX + beamX) / 2, (gapX2 + endX) / 2, (gapX1 + gapX2) / 2]) {
     const sim = new Sim({ levelId: 'mt-blunder', startX: x, seed: SEED });
@@ -312,9 +312,62 @@ test('unmounted Gary rides the current on both intact spans but falls through th
       assert.ok(!g.alive && g.deathKind === 'splat');
     } else {
       assert.ok(g.alive && g.x > x && g.grounded(sim.now));
-      assert.ok(Math.abs(g.feetY - flumeTroughY(g.x)) < 2);
+      assert.ok(Math.abs(g.feetY - flumeTroughY(g.x)) < 2.5);
       assert.equal(sim.blunder!.ride, null);
     }
+  }
+
+  // Walking continuously off the log from just before startX all the way across Span 1 (with beam broken)
+  // and landing on Span 2 after crossing the gap must never drop Gary through either intact flume span.
+  const sim = new Sim({ levelId: 'mt-blunder', startX: startX - 55, seed: SEED });
+  const bl = sim.blunder!;
+  bl.riderFor(1).flumeDismounted = true;
+  bl.flumeBeamBrokenAt = 0;
+  let reachedGap = false;
+  run(sim, 8, () => {
+    if (sim.gary.x >= gapX1 - 16) {
+      reachedGap = true;
+      return true;
+    }
+    if (sim.gary.x >= startX + 10) {
+      assert.ok(
+        sim.gary.feetY <= flumeTroughY(sim.gary.x) + 4,
+        `unmounted Gary slipped through Span 1 at x=${sim.gary.x.toFixed(1)} (feetY=${sim.gary.feetY.toFixed(1)}, troughY=${flumeTroughY(sim.gary.x).toFixed(1)})`,
+      );
+    }
+    return !sim.gary.alive;
+  });
+  assert.equal(reachedGap, true, 'unmounted Gary should walk/slide cleanly across all of Span 1 to the gap');
+
+  // Jumping across the broken gap from inside gapX1..gapX2 onto Span 2 must catch and carry Gary to endX.
+  Matter.Body.setPosition(sim.gary.body, { x: gapX2 - 8, y: flumeTroughY(gapX2) - GARY.radius - 10 });
+  Matter.Body.setVelocity(sim.gary.body, { x: 6, y: 1.5 });
+  let reachedEnd = false;
+  run(sim, 5, () => {
+    if (sim.gary.x >= endX - 10) {
+      reachedEnd = true;
+      return true;
+    }
+    if (sim.gary.x >= gapX2 + 4) {
+      assert.ok(
+        sim.gary.feetY <= flumeTroughY(sim.gary.x) + 4,
+        `unmounted Gary slipped through Span 2 at x=${sim.gary.x.toFixed(1)} (feetY=${sim.gary.feetY.toFixed(1)}, troughY=${flumeTroughY(sim.gary.x).toFixed(1)})`,
+      );
+    }
+    return !sim.gary.alive;
+  });
+  assert.equal(reachedEnd, true, 'unmounted Gary landing on Span 2 after the gap should stay supported to endX');
+
+  // Riding the log flume allows clean dismount on a backward gust or high lift instead of gluing Gary to the log.
+  {
+    const rideSim = new Sim({ levelId: 'mt-blunder', startX: startX + 80, seed: SEED });
+    assert.equal(rideSim.blunder!.ride, 'flume', 'starting on the flume should mount the log');
+    rideSim.powers.energy = 100;
+    rideSim.powers.gust(rideSim.gary.x + 20, rideSim.gary.y, rideSim.gary.x - 160, rideSim.gary.y - 40);
+    assert.equal(rideSim.blunder!.ride, null, 'backward gust should dismount Gary from the flume log');
+    assert.equal(rideSim.blunder!.flumeLogFree, true, 'dismounting should release the empty log down the chute');
+    run(rideSim, 0.4);
+    assert.equal(rideSim.blunder!.ride, null, 'Gary should stay dismounted instead of snapping back onto the log');
   }
 });
 

@@ -61,6 +61,7 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
     shape(new THREE.CylinderGeometry(0.5 * top, 0.5, 1, sides), c, x, y, z, w, h, w);
   const ring = (c: number, x: number, y: number, z: number, r: number, tube: number, flat = false) =>
     shape(new THREE.TorusGeometry(r, tube, 6, 28), c, x, y, z, 1, 1, 1, 0, flat ? Math.PI / 2 : 0);
+  type TrailheadSignStyle = BaseCampStyle | 'counter';
   function sign(
     text: string,
     x: number,
@@ -71,42 +72,218 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
     bg: string,
     fg: string,
     sub = '',
-    script = false,
+    signStyle: TrailheadSignStyle = style,
   ) {
     if (typeof document === 'undefined') return;
     const canvas = document.createElement('canvas');
-    canvas.width = 1024;
-    canvas.height = Math.round((1024 * h) / w);
+    const W = 1024;
+    const H = Math.round((W * h) / w);
+    canvas.width = W;
+    canvas.height = H;
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
-    const H = canvas.height;
-    ctx.fillStyle = bg;
-    ctx.fillRect(0, 0, 1024, H);
-    ctx.strokeStyle = fg;
-    ctx.lineWidth = 6;
-    ctx.strokeRect(10, 10, 1004, H - 20);
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.font =
-      (script ? 'italic 900 ' : '') +
-      Math.floor(H * (sub ? 0.54 : 0.69)) +
-      'px ' +
-      (script ? 'Georgia,serif' : 'Lilita, sans-serif');
-    ctx.fillStyle = '#120b2477';
-    ctx.fillText(text, 514, H * (sub ? 0.43 : 0.56), 946);
-    ctx.fillStyle = fg;
-    ctx.fillText(text, 512, H * (sub ? 0.4 : 0.52), 946);
-    if (sub) {
-      ctx.font = '900 ' + Math.floor(H * 0.19) + 'px Nunito,sans-serif';
-      ctx.fillText(sub, 512, H * 0.79, 930);
-    }
+
+    const paint = () => {
+      ctx.clearRect(0, 0, W, H);
+      ctx.fillStyle = bg;
+      ctx.fillRect(0, 0, W, H);
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+
+      if (signStyle === 'ranger') {
+        // Condemned Forestry / Timber Reserve stencil: weathered planks, steel corner rivets, condensed Impact uppercase.
+        ctx.fillStyle = 'rgba(0, 0, 0, 0.14)';
+        for (let py = Math.round(H * 0.24); py < H - 12; py += Math.round(H * 0.26)) {
+          ctx.fillRect(10, py, W - 20, Math.max(4, Math.round(H * 0.025)));
+        }
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = Math.max(8, Math.round(H * 0.036));
+        ctx.strokeRect(10, 10, W - 20, H - 20);
+        ctx.strokeStyle = 'rgba(255, 236, 176, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(24, 24, W - 48, H - 48);
+        const rOff = Math.max(30, Math.round(H * 0.11));
+        ctx.fillStyle = '#c8a96e';
+        for (const [rx, ry] of [[rOff, rOff], [W - rOff, rOff], [rOff, H - rOff], [W - rOff, H - rOff]]) {
+          ctx.beginPath();
+          ctx.arc(rx, ry, Math.max(7, Math.round(H * 0.032)), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.font = `900 ${Math.floor(H * (sub ? 0.50 : 0.68))}px Impact, "Arial Black", "Helvetica Neue", sans-serif`;
+        ctx.fillStyle = 'rgba(12, 18, 14, 0.55)';
+        ctx.fillText(text.toUpperCase(), W * 0.5 + 4, H * (sub ? 0.39 : 0.54) + 4, W - 110);
+        ctx.fillStyle = fg;
+        ctx.fillText(text.toUpperCase(), W * 0.5, H * (sub ? 0.37 : 0.52), W - 110);
+        if (sub) {
+          ctx.fillStyle = 'rgba(255, 231, 164, 0.85)';
+          ctx.fillRect(110, Math.round(H * 0.62), W - 220, Math.max(3, Math.round(H * 0.014)));
+          ctx.font = `900 ${Math.floor(H * 0.17)}px ui-monospace, "Courier New", monospace`;
+          ctx.fillStyle = '#f8ecd0';
+          ctx.fillText(sub.toUpperCase(), W * 0.5, H * 0.78, W - 120);
+        }
+      } else if (signStyle === 'lodge') {
+        // European Alpine Piste Enamel: crisp diagonal ski-run stripes, black-diamond markers, bold italic Nunito.
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = Math.max(7, Math.round(H * 0.04));
+        ctx.strokeRect(8, 8, W - 16, H - 16);
+        // Alpine chevron / red racing stripe trim on left & right flanks
+        const stripeW = Math.round(W * 0.055);
+        ctx.fillStyle = bg === '#bd2831' ? '#ffd166' : '#e03a3e';
+        ctx.fillRect(18, 18, stripeW, H - 36);
+        ctx.fillRect(W - 18 - stripeW, 18, stripeW, H - 36);
+        // Crisp alpine diamond emblem in corners of main lodge banner
+        const dm = Math.max(12, Math.round(H * 0.14));
+        ctx.fillStyle = '#f4f9ff';
+        for (const dx of [18 + stripeW + dm * 1.4, W - 18 - stripeW - dm * 1.4]) {
+          ctx.beginPath();
+          ctx.moveTo(dx, H * 0.5 - dm);
+          ctx.lineTo(dx + dm, H * 0.5);
+          ctx.lineTo(dx, H * 0.5 + dm);
+          ctx.lineTo(dx - dm, H * 0.5);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.font = `italic 900 ${Math.floor(H * (sub ? 0.50 : 0.64))}px Nunito, "Trebuchet MS", Arial, sans-serif`;
+        ctx.fillStyle = 'rgba(8, 16, 36, 0.52)';
+        ctx.fillText(text.toUpperCase(), W * 0.5 + 4, H * (sub ? 0.41 : 0.54) + 4, W - stripeW * 2 - dm * 6);
+        ctx.fillStyle = fg;
+        ctx.fillText(text.toUpperCase(), W * 0.5, H * (sub ? 0.39 : 0.52), W - stripeW * 2 - dm * 6);
+        if (sub) {
+          ctx.font = `900 ${Math.floor(H * 0.18)}px Nunito, sans-serif`;
+          ctx.fillStyle = '#cfe8ff';
+          ctx.fillText(sub.toUpperCase(), W * 0.5, H * 0.78, W - 160);
+        }
+      } else if (signStyle === 'cabana') {
+        // Retro 1960s Tiki Resort Marquee: coral/gold double frame, starburst corner accents, tilted 3D-shadow display script.
+        ctx.strokeStyle = '#ff6b52';
+        ctx.lineWidth = Math.max(10, Math.round(H * 0.045));
+        ctx.strokeRect(10, 10, W - 20, H - 20);
+        ctx.strokeStyle = '#ffe694';
+        ctx.lineWidth = 4;
+        ctx.strokeRect(26, 26, W - 52, H - 52);
+        // Retro mid-century starburst dots along left & right edges
+        ctx.fillStyle = '#ff7b54';
+        for (const sx of [56, W - 56]) {
+          ctx.beginPath();
+          ctx.arc(sx, H * 0.5, Math.max(8, Math.round(H * 0.045)), 0, Math.PI * 2);
+          ctx.fill();
+        }
+        ctx.save();
+        ctx.translate(W * 0.5, H * (sub ? 0.40 : 0.52));
+        ctx.rotate(sub ? -0.028 : -0.015);
+        ctx.font = `italic 900 ${Math.floor(H * (sub ? 0.46 : 0.60))}px Georgia, "Palatino Linotype", "Times New Roman", serif`;
+        // Layered retro coral + deep teal 3D drop shadow
+        ctx.fillStyle = '#062b34';
+        ctx.fillText(text, 7, 8, W - 150);
+        ctx.fillStyle = '#ff5c47';
+        ctx.fillText(text, 3, 4, W - 150);
+        ctx.fillStyle = fg;
+        ctx.fillText(text, 0, 0, W - 150);
+        ctx.restore();
+        if (sub) {
+          ctx.fillStyle = '#ff7b54';
+          ctx.fillRect(180, Math.round(H * 0.67), W - 360, 4);
+          ctx.font = `900 ${Math.floor(H * 0.16)}px Nunito, "Trebuchet MS", sans-serif`;
+          ctx.fillStyle = '#7bf2e8';
+          ctx.fillText(`✦  ${sub.toUpperCase()}  ✦`, W * 0.5, H * 0.81, W - 140);
+        }
+      } else if (signStyle === 'oasis') {
+        // Royal Sandstone & Lapis Cartouche: stately serif + golden stepped border & diamond motifs.
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = Math.max(8, Math.round(H * 0.032));
+        ctx.strokeRect(12, 12, W - 24, H - 24);
+        ctx.strokeStyle = 'rgba(255, 228, 148, 0.45)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(28, 28, W - 56, H - 56);
+        const d = Math.max(10, Math.round(H * 0.045));
+        ctx.fillStyle = fg;
+        for (const [cx, cy] of [[46, 46], [W - 46, 46], [46, H - 46], [W - 46, H - 46]]) {
+          ctx.beginPath();
+          ctx.moveTo(cx, cy - d);
+          ctx.lineTo(cx + d, cy);
+          ctx.lineTo(cx, cy + d);
+          ctx.lineTo(cx - d, cy);
+          ctx.closePath();
+          ctx.fill();
+        }
+        ctx.font = `900 ${Math.floor(H * (sub ? 0.34 : 0.56))}px Georgia, "Palatino Linotype", serif`;
+        ctx.fillStyle = 'rgba(10, 14, 42, 0.55)';
+        ctx.fillText(text.toUpperCase(), W * 0.5 + 3, H * (sub ? 0.38 : 0.53) + 4, W - 120);
+        ctx.fillStyle = fg;
+        ctx.fillText(text.toUpperCase(), W * 0.5, H * (sub ? 0.37 : 0.51), W - 120);
+        if (sub) {
+          ctx.fillStyle = fg;
+          ctx.fillRect(150, Math.round(H * 0.59), W - 300, 4);
+          ctx.font = `800 ${Math.floor(H * 0.16)}px Georgia, serif`;
+          ctx.fillStyle = '#fff3d4';
+          ctx.fillText(sub.toUpperCase(), W * 0.5, H * 0.76, W - 140);
+        }
+      } else if (signStyle === 'counter') {
+        // Digital/mechanical Heaven HR ticket counter display (monospace LED digits).
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = 10;
+        ctx.strokeRect(10, 10, W - 20, H - 20);
+        ctx.font = `900 ${Math.floor(H * 0.64)}px ui-monospace, "Courier New", monospace`;
+        ctx.fillStyle = fg;
+        ctx.fillText(text, W * 0.5, H * 0.53, W - 80);
+      } else if (signStyle === 'celestial') {
+        // Heaven HR Bureaucratic Plaque: brushed navy/gold border, authoritative serif heading + monospace subtitle.
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = Math.max(8, Math.round(H * 0.045));
+        ctx.strokeRect(10, 10, W - 20, H - 20);
+        ctx.strokeStyle = 'rgba(255, 232, 160, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(24, 24, W - 48, H - 48);
+        ctx.font = `900 ${Math.floor(H * (sub ? 0.44 : 0.62))}px Georgia, "Palatino Linotype", serif`;
+        ctx.fillStyle = 'rgba(8, 12, 30, 0.55)';
+        ctx.fillText(text, W * 0.5 + 3, H * (sub ? 0.40 : 0.54) + 3, W - 96);
+        ctx.fillStyle = fg;
+        ctx.fillText(text, W * 0.5, H * (sub ? 0.38 : 0.52), W - 96);
+        if (sub) {
+          ctx.font = `900 ${Math.floor(H * 0.18)}px ui-monospace, "Courier New", monospace`;
+          ctx.fillStyle = '#fff5d6';
+          ctx.fillText(sub.toUpperCase(), W * 0.5, H * 0.77, W - 110);
+        }
+      } else {
+        // Sunny Foothills National Park Routed Cedar: chunky Lilita display + routed double border + pegs.
+        ctx.fillStyle = 'rgba(56, 28, 12, 0.16)';
+        ctx.fillRect(14, Math.round(H * 0.25), W - 28, Math.max(5, Math.round(H * 0.04)));
+        ctx.fillRect(14, Math.round(H * 0.72), W - 28, Math.max(5, Math.round(H * 0.04)));
+        ctx.strokeStyle = fg;
+        ctx.lineWidth = 8;
+        ctx.strokeRect(10, 10, W - 20, H - 20);
+        ctx.strokeStyle = 'rgba(255, 242, 188, 0.35)';
+        ctx.lineWidth = 3;
+        ctx.strokeRect(24, 24, W - 48, H - 48);
+        ctx.font = `${Math.floor(H * (sub ? 0.54 : 0.68))}px Lilita, "Trebuchet MS", sans-serif`;
+        ctx.fillStyle = '#2d150899';
+        ctx.fillText(text, W * 0.5 + 3, H * (sub ? 0.42 : 0.55) + 3, W - 88);
+        ctx.fillStyle = fg;
+        ctx.fillText(text, W * 0.5, H * (sub ? 0.40 : 0.52), W - 88);
+        if (sub) {
+          ctx.font = `900 ${Math.floor(H * 0.19)}px Nunito, sans-serif`;
+          ctx.fillText(sub, W * 0.5, H * 0.79, W - 96);
+        }
+      }
+    };
+
+    paint();
     const map = new THREE.CanvasTexture(canvas);
     map.colorSpace = THREE.SRGBColorSpace;
+    let disposed = false;
+    if (document.fonts?.ready) {
+      void document.fonts.ready.then(() => {
+        if (disposed) return;
+        paint();
+        map.needsUpdate = true;
+      });
+    }
     const mat = new THREE.MeshBasicMaterial({ map });
     const face = new THREE.Mesh(new THREE.PlaneGeometry(w, h), mat);
     face.position.set(x, y, z);
     parent.add(face);
     clean.push(() => {
+      disposed = true;
       map.dispose();
       mat.dispose();
       face.geometry.dispose();
@@ -421,7 +598,7 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
     );
     box(0x112e3a, -2.58, 2.74, -3.37, 5.87, 2.19, 0.45);
     box(coral, -2.58, 2.74, -3.35, 5.73, 2.1, 0.53);
-    sign(`Sizzle Springs`, -2.58, 2.74, -3.06, 5.53, 1.9, `#075260`, `#fff0b0`, `THE HOTTEST GETAWAY`, true);
+    sign(`Sizzle Springs`, -2.58, 2.74, -3.06, 5.53, 1.9, `#075260`, `#fff0b0`, `THE HOTTEST GETAWAY`, 'cabana');
     for (let i = 0; i < 15; i++)
       for (const side of [-1, 1]) oval(ivory, -5.24 + i * 0.38, 2.74 + side * 1.01, -3.05, 0.105);
     oval(gold, -2.61, 4.5, -3.47, 2.82, 2.82, 0.58);
@@ -585,7 +762,7 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
     }
     drum(navy, -2.43, 0.96, -1.32, 0.25, 1.92);
     box(red, -2.43, 1.97, -1.32, 1.14, 1.29, 0.68);
-    sign(`99,999`, -2.43, 2.15, -0.96, 1.06, 0.51, `#20152c`, `#ffcd59`);
+    sign(`99,999`, -2.43, 2.15, -0.96, 1.06, 0.51, `#20152c`, `#ffcd59`, '', 'counter');
     assembly(
       -2.43,
       1.68,

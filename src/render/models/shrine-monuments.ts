@@ -47,15 +47,27 @@ const MONUMENT_GEO = {
 
   // HR Water Cooler
   coolerBase: new THREE.BoxGeometry(0.68, 0.1, 0.54),
-  coolerCabinet: new THREE.BoxGeometry(0.58, 0.86, 0.46),
-  coolerAlcove: new THREE.BoxGeometry(0.4, 0.28, 0.14),
+  coolerCabinet: new THREE.BoxGeometry(0.58, 0.88, 0.46),
+  coolerAlcove: new THREE.BoxGeometry(0.38, 0.28, 0.14),
   coolerStripe: new THREE.BoxGeometry(0.6, 0.06, 0.48),
-  dripTray: new THREE.BoxGeometry(0.4, 0.055, 0.18),
+  dripTray: new THREE.BoxGeometry(0.42, 0.055, 0.18),
   spigot: new THREE.BoxGeometry(0.065, 0.075, 0.08),
-  jugNeck: new THREE.CylinderGeometry(0.095, 0.11, 0.14, 10),
-  jugBody: new THREE.CylinderGeometry(0.23, 0.23, 0.46, 14),
-  jugCap: new THREE.SphereGeometry(0.23, 14, 9, 0, Math.PI * 2, 0, Math.PI / 2),
-  jugRidge: new THREE.TorusGeometry(0.232, 0.018, 6, 16),
+  jugShell: new THREE.LatheGeometry(
+    [
+      [0.095, 0.0],
+      [0.105, 0.09],
+      [0.18, 0.14],
+      [0.228, 0.18],
+      [0.228, 0.56],
+      [0.214, 0.62],
+      [0.182, 0.68],
+      [0.128, 0.74],
+      [0.058, 0.785],
+      [0.004, 0.8],
+    ].map(([r, y]) => new THREE.Vector2(r, y)),
+    18,
+  ),
+  jugRidge: new THREE.TorusGeometry(0.238, 0.011, 6, 18),
   bubble: new THREE.SphereGeometry(0.042, 8, 6),
   cupTube: new THREE.CylinderGeometry(0.052, 0.052, 0.36, 9),
   paperCone: new THREE.ConeGeometry(0.048, 0.11, 8),
@@ -150,6 +162,24 @@ const LAVA_GLASS_MAT = new THREE.MeshToonMaterial({
   gradientMap: toonRamp,
   transparent: true,
   opacity: 0.42,
+  depthWrite: false,
+});
+
+const WATER_JUG_MAT = new THREE.MeshToonMaterial({
+  color: 0x69c9ff,
+  emissive: 0x164a6e,
+  gradientMap: toonRamp,
+  transparent: true,
+  opacity: 0.68,
+  depthWrite: false,
+});
+
+const WATER_JUG_RIDGE_MAT = new THREE.MeshToonMaterial({
+  color: 0xa8e2ff,
+  emissive: 0x225d82,
+  gradientMap: toonRamp,
+  transparent: true,
+  opacity: 0.82,
   depthWrite: false,
 });
 
@@ -415,41 +445,42 @@ function buildWatercoolerMonument(tier: ShrineTier): THREE.Group {
   shadow.position.y = 0.025;
   g.add(shadow);
 
-  // Heavy office dispenser base & chunky white cabinet.
+  // Heavy office dispenser base & chunky white cabinet (sunk slightly into base & below collar to prevent coplanar z-fighting).
   const base = part(MONUMENT_GEO.coolerBase, gilded ? 0xffc532 : 0xc0ccd9, { outline: 0.02 });
   base.position.y = 0.05;
   const cabinet = part(MONUMENT_GEO.coolerCabinet, 0xf4f7fb, { outline: 0.022 });
-  cabinet.position.y = 0.53;
+  cabinet.position.y = 0.52;
   const stripe = part(MONUMENT_GEO.coolerStripe, gilded ? 0xffc532 : 0x3d6b99, { outline: 0.014, castShadow: false });
-  stripe.position.y = 0.93;
+  stripe.position.y = 0.945;
   g.add(base, cabinet, stripe);
 
-  // Recessed front alcove, drip tray, and hot/cold spigots.
+  // Recessed front alcove, drip tray, and hot/cold spigots (distinct widths so tray & alcove never share coplanar side faces).
   const alcove = new THREE.Mesh(MONUMENT_GEO.coolerAlcove, toon(0xcfdbe8));
-  alcove.position.set(0, 0.66, 0.19);
+  alcove.position.set(0, 0.675, 0.19);
   const tray = part(MONUMENT_GEO.dripTray, 0x455266, { outline: 0.012, castShadow: false });
-  tray.position.set(0, 0.52, 0.22);
+  tray.position.set(0, 0.52, 0.225);
   const hotSpigot = part(MONUMENT_GEO.spigot, 0xe0473c, { outline: 0.01, castShadow: false });
-  hotSpigot.position.set(-0.095, 0.74, 0.24);
+  hotSpigot.position.set(-0.095, 0.75, 0.245);
   const coldSpigot = part(MONUMENT_GEO.spigot, 0x2f8be6, { outline: 0.01, castShadow: false });
-  coldSpigot.position.set(0.095, 0.74, 0.24);
+  coldSpigot.position.set(0.095, 0.75, 0.245);
   g.add(alcove, tray, hotSpigot, coldSpigot);
 
-  // Translucent sky-blue 5-gallon water jug perched on top with floating internal air bubbles.
-  const jugMat = toon(0x69c9ff, { transparent: true, opacity: 0.72, emissive: 0x164a6e });
-  const neck = new THREE.Mesh(MONUMENT_GEO.jugNeck, jugMat);
-  neck.position.y = 1.03;
-  const jugBody = new THREE.Mesh(MONUMENT_GEO.jugBody, jugMat);
-  jugBody.position.y = 1.3;
-  const jugCap = new THREE.Mesh(MONUMENT_GEO.jugCap, jugMat);
-  jugCap.position.y = 1.53;
-  const ridge1 = new THREE.Mesh(MONUMENT_GEO.jugRidge, toon(0xa8e2ff, { transparent: true, opacity: 0.85 }));
+  // Single seamless translucent 5-gallon water jug (depthWrite: false avoids multi-mesh alpha sorting flicker).
+  const jug = new THREE.Mesh(MONUMENT_GEO.jugShell, WATER_JUG_MAT);
+  jug.position.y = 0.96;
+  jug.castShadow = false;
+  jug.renderOrder = 2;
+  const ridge1 = new THREE.Mesh(MONUMENT_GEO.jugRidge, WATER_JUG_RIDGE_MAT);
   ridge1.rotation.x = Math.PI / 2;
-  ridge1.position.y = 1.2;
-  const ridge2 = new THREE.Mesh(MONUMENT_GEO.jugRidge, toon(0xa8e2ff, { transparent: true, opacity: 0.85 }));
+  ridge1.position.y = 1.22;
+  ridge1.castShadow = false;
+  ridge1.renderOrder = 3;
+  const ridge2 = new THREE.Mesh(MONUMENT_GEO.jugRidge, WATER_JUG_RIDGE_MAT);
   ridge2.rotation.x = Math.PI / 2;
   ridge2.position.y = 1.4;
-  g.add(neck, jugBody, jugCap, ridge1, ridge2);
+  ridge2.castShadow = false;
+  ridge2.renderOrder = 3;
+  g.add(jug, ridge1, ridge2);
 
   const bubbleMat = toon(0xedf9ff, { emissive: 0x4f9cc9 });
   for (const [bx, by, bz, sc] of [
@@ -465,12 +496,12 @@ function buildWatercoolerMonument(tier: ShrineTier): THREE.Group {
 
   // Side cup dispenser cylinder + stacked tiny paper cones.
   const tube = part(MONUMENT_GEO.cupTube, 0xdbe4ef, { outline: 0.012, castShadow: false });
-  tube.position.set(0.35, 0.78, 0.02);
+  tube.position.set(0.355, 0.73, 0.02);
   g.add(tube);
   for (let i = 0; i < 3; i++) {
     const cone = part(MONUMENT_GEO.paperCone, 0xfffef8, { outline: 0.01, castShadow: false });
     cone.rotation.z = Math.PI;
-    cone.position.set(0.35, 0.56 - i * 0.036, 0.02);
+    cone.position.set(0.355, 0.51 - i * 0.036, 0.02);
     g.add(cone);
   }
 

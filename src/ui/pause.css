@@ -125,11 +125,19 @@
   width: fit-content;
 }
 .pause-menu[data-view="community"] .pause-panel {
-  width: min(980px, 95vw);
-  height: min(86vh, 760px);
+  width: min(960px, 95vw);
+  height: min(90vh, 710px);
+  padding: clamp(14px, 2vh, 20px) clamp(16px, 2.2vw, 24px) clamp(12px, 1.8vh, 16px);
   display: flex;
   flex-direction: column;
   overflow: hidden;
+}
+.pause-menu[data-view="community"] .pause-title {
+  margin: 0 0 8px;
+  font-size: clamp(24px, 3.6vh, 34px);
+}
+.pause-menu[data-view="community"] .pause-title::before {
+  margin-bottom: 5px;
 }
 .pause-menu[data-view="community"] .community-view {
   flex: 1 1 auto;

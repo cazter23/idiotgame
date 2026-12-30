@@ -16,7 +16,7 @@ export const COMMUNITY_LIMITS = {
   maxDescriptionLength: 140,
   maxReportNoteLength: 240,
   maxPageSize: 40,
-  defaultPageSize: 12,
+  defaultPageSize: 6,
 } as const;
 
 export type CourseDifficulty = 'unrated' | 'breezy' | 'dicey' | 'brutal' | 'nightmare';

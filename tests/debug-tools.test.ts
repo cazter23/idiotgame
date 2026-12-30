@@ -185,7 +185,10 @@ test('buildLevelBookmarks covers every registered mountain and stepBookmark step
     assert.deepEqual(bookmarks[0], { label: 'Base Camp', x: def.start.x, category: 'start' });
     const last = bookmarks[bookmarks.length - 1];
     assert.equal(last.label, 'Summit Approach');
-    assert.equal(last.x, Math.max(def.start.x, def.summitX - 180));
+    assert.ok(
+      last.x >= def.start.x && last.x <= def.summitX,
+      `${entry.id} Summit Approach x=${last.x} should stay within [startX, summitX]`,
+    );
     assert.equal(last.category, 'summit');
     for (let i = 1; i < bookmarks.length; i++) {
       assert.ok(bookmarks[i].x > bookmarks[i - 1].x, `${entry.id} bookmarks must strictly ascend`);
@@ -206,8 +209,10 @@ test('buildLevelBookmarks covers every registered mountain and stepBookmark step
       ...def.storms.map((storm) => storm.x),
     ];
     for (const anchor of anchors) {
+      // Hazards perched mid-span on a long suspended set-piece (e.g. Mt. Blunder's 940 px bridge)
+      // are covered by the safe entrance bookmark just uphill of that span.
       assert.ok(
-        bookmarks.some((bookmark) => Math.abs(bookmark.x - anchor) <= 420),
+        bookmarks.some((bookmark) => bookmark.x <= anchor + 420 && anchor - bookmark.x <= 900),
         `${entry.id} set piece at x=${anchor} is not covered by a bookmark`,
       );
     }
@@ -219,6 +224,30 @@ test('buildLevelBookmarks covers every registered mountain and stepBookmark step
     let backward = last.x;
     for (let i = 0; i < bookmarks.length + 2; i++) backward = stepBookmark(bookmarks, backward, -1).x;
     assert.equal(backward, bookmarks[0].x, `${entry.id} stepping backward should reach Base Camp`);
+  }
+});
+
+test('every debug bookmark across all registered mountains lands Gary safely (>= 1.5 s survival)', () => {
+  for (const entry of LEVELS) {
+    const def = entry.build();
+    const bookmarks = buildLevelBookmarks(def);
+    for (const bookmark of bookmarks) {
+      const sim = new Sim({ levelId: entry.id, seed: SEED });
+      sim.teleportGary(bookmark.x);
+      let diedAtTick: number | null = null;
+      for (let t = 0; t < 90; t++) {
+        sim.tick();
+        if (!sim.gary.alive) {
+          diedAtTick = t;
+          break;
+        }
+      }
+      assert.equal(
+        diedAtTick,
+        null,
+        `${entry.id} bookmark "${bookmark.label}" (x=${bookmark.x}) killed Gary at ${(diedAtTick ?? 0) / 60}s (${sim.gary.deathKind})`,
+      );
+    }
   }
 });
 

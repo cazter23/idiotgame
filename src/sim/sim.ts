@@ -1771,6 +1771,14 @@ export class Sim implements Ctx {
       if (feetY > p.y + 8 && g.y - r < p.y + (p.thickness ?? 18) + 8) return true;
     }
 
+    // 1b) Mt. Blunder Cedar Log Flume one-way chute decks (lets Gary gust up from the creek bed below).
+    if (this.blunder) {
+      const flumeY = this.blunder.flumeSurfaceYAt(x);
+      if (flumeY !== null && prevFeetY > flumeY + 10 && feetY > flumeY + 10 && g.y - r < flumeY + 26) {
+        return true;
+      }
+    }
+
     // 2) Dynamic one-way hazard decks (Cornice, resting FallingTree).
     for (const h of this.hazards) {
       if (h.removed) continue;
