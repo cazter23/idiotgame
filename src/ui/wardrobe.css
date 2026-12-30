@@ -710,6 +710,19 @@
   color: #fffaf0;
   text-shadow: 0 1px 0 rgba(21, 25, 48, .55);
 }
+.locker-status-plate.is-progression-locked {
+  background: #d7d2cc;
+  color: #464e62;
+  border-color: #7c8599;
+  font-size: 10.5px;
+  letter-spacing: .02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.wardrobe-skin-card.is-progression-locked .wardrobe-tile-icon {
+  filter: grayscale(.55) saturate(.7);
+  opacity: .84;
+}
 
 /* ---------------------------------------------------------------- Citations Pinboard + Next Payout Spotlight */
 
@@ -991,8 +1004,93 @@
   background: transparent;
 }
 .wardrobe-citation.is-compact { padding: 4px 0 0; }
-.wardrobe-citation-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.wardrobe-citation-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
 .wardrobe-citation-top > b { font: 13px/1.1 var(--display); }
+.wardrobe-citation-jump {
+  margin-left: auto;
+  padding: 2px 8px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #ffe89e;
+  color: var(--ink);
+  font: 800 11px/1.2 var(--body);
+  cursor: pointer;
+}
+.wardrobe-citation-jump:hover {
+  background: var(--gold);
+}
+
+.career-earned-box {
+  margin-top: 8px;
+  padding-top: 8px;
+  border-top: 1.5px dashed rgba(21, 25, 48, 0.22);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+.career-earned-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.career-earned-head strong {
+  font: 900 12px/1.2 var(--body);
+  text-transform: uppercase;
+  letter-spacing: .05em;
+  color: #5b3b18;
+}
+.career-earned-link {
+  padding: 2px 9px;
+  border: 1.5px solid var(--ink);
+  border-radius: 999px;
+  background: #fff9e6;
+  color: var(--ink);
+  font: 800 11.5px/1.2 var(--body);
+  cursor: pointer;
+}
+.career-earned-link:hover {
+  background: var(--gold);
+}
+.career-earned-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.career-citation-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 10px;
+  border: 2px solid var(--ink);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffdf4, #f7e3a8);
+  color: var(--ink);
+  font: 800 12px/1.2 var(--body);
+  box-shadow: 0 2px 0 var(--ink);
+  cursor: pointer;
+}
+.career-citation-chip.is-trophy {
+  background: linear-gradient(180deg, #ffecb5, #f5b947);
+}
+.career-citation-chip:hover {
+  background: #ffe38e;
+  transform: translateY(-1px);
+}
+.career-citation-chip-pin {
+  display: inline-flex;
+  width: 14px;
+  height: 14px;
+}
+.career-citation-chip-pin svg {
+  width: 100%;
+  height: 100%;
+}
+.career-earned-empty {
+  font: 700 12px/1.35 var(--body);
+  color: #6b5344;
+}
 
 .wardrobe-pillar {
   padding: 2px 7px;
@@ -1196,7 +1294,7 @@
 }
 .career-page[aria-pressed=true] { background: var(--gold); }
 .is-career .wardrobe-view .wardrobe-grid-scroll { background: repeating-linear-gradient(0deg, #fff8e8 0 24px, #f4e6ca 24px 25px); padding: 16px; }
-.career-stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 9px; margin-bottom: 15px; overflow-x: auto; }
+.career-stats { display: grid; grid-template-columns: repeat(4,1fr); gap: 9px; margin-bottom: 15px; padding: 4px 3px 6px; overflow-x: auto; }
 .career-stat {
   background: #fffdf2;
   border: 2px solid var(--ink);

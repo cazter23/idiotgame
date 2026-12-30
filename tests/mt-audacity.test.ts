@@ -266,3 +266,27 @@ test('Mt. Audacity summit Sun Boop delivers the multi-beat series-finale moon pu
   assert.ok(sim.audacity!.sun.moonProgress > 0.9, 'Giant Crescent Moon should rise high over the cottage');
   assert.equal(sim.audacity!.sun.moonSweating, true, 'Crescent Moon should be sweating nervously');
 });
+
+test('forward Gust across Void #1 carries Gary past Hall Monitor #1 without getting brick-walled back into the gap', () => {
+  // Spawn on the west rim of Void #1 (1990..2210) and Gust Gary forward-and-up past Hall Monitor #1 (2235..2375).
+  const sim = new Sim({ levelId: 'mt-audacity', startX: 1965, seed: 5 });
+  sim.powers.gust(sim.gary.x - 10, sim.gary.y + 30, sim.gary.x + 260, sim.gary.y - 130);
+  let maxX = sim.gary.x;
+  let diedKind: string | null = null;
+  for (let i = 0; i < 60 * 3 && sim.gary.alive; i++) {
+    sim.tick();
+    if (sim.gary.x > maxX) maxX = sim.gary.x;
+    for (const e of sim.drainEvents()) {
+      if (e.type === 'death') diedKind = e.kind;
+    }
+  }
+  assert.equal(diedKind, null, `forward-gusted Gary should not die (${diedKind ?? 'alive'}), maxX=${maxX.toFixed(1)}`);
+  assert.ok(maxX > 2380, `expected forward Gust to clear Hall Monitor #1 (x > 2380), reached ${maxX.toFixed(1)}`);
+});
+
+test('Mt. Audacity celestial theme disables polar aurora so Mt. Wipeout aurora never appears near the summit', async () => {
+  const { resolveTheme } = await import('../src/render/themes');
+  const def = buildLevel('mt-audacity');
+  const profile = resolveTheme(def.visualTheme, def.themeOverrides);
+  assert.equal(profile.auroraSky, false);
+});

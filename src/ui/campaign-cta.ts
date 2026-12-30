@@ -9,6 +9,7 @@ import {
   TETHER_SKINS,
   isBoulderSkinUnlocked,
   isChronoSkinUnlocked,
+  isCosmeticProgressionMet,
   isEarthSkinUnlocked,
   isNimbusSkinUnlocked,
   isPowerFxUnlocked,
@@ -135,6 +136,7 @@ export function collectAffordableItems(
   for (const skin of GARY_SKINS) {
     if (skin.price === null || skin.price <= 0) continue;
     if (isSkinUnlocked(state, skin.id)) continue;
+    if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) continue;
     if (stars >= skin.price && skin.price > minPriceExclusive) {
       items.push({ label: skin.name, price: skin.price, focus: { tab: 'gary', skinId: skin.id, filter: 'locked' } });
     }
@@ -142,24 +144,28 @@ export function collectAffordableItems(
   for (const shrine of SHRINE_MONUMENTS) {
     if (shrine.price === null || shrine.price <= 0) continue;
     if (isShrineUnlocked(state, shrine.id)) continue;
+    if (!isCosmeticProgressionMet(state, shrine.requiredClearLevelId)) continue;
     if (stars >= shrine.price && shrine.price > minPriceExclusive) {
       items.push({ label: shrine.name, price: shrine.price, focus: { tab: 'shrines', shrineId: shrine.id, filter: 'locked' } });
     }
   }
   for (const fx of DIVINE_FX_THEMES) {
     if (fx.price <= 0 || isPowerFxUnlocked(state, fx.id)) continue;
+    if (!isCosmeticProgressionMet(state, fx.requiredClearLevelId)) continue;
     if (stars >= fx.price && fx.price > minPriceExclusive) {
       items.push({ label: `${fx.name} (Gust)`, price: fx.price, focus: { tab: 'powers', powerSubtab: 'gust', powerFxId: fx.id, filter: 'locked' } });
     }
   }
   for (const skin of EARTH_SKINS) {
     if (skin.price <= 0 || isEarthSkinUnlocked(state, skin.id)) continue;
+    if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) continue;
     if (stars >= skin.price && skin.price > minPriceExclusive) {
       items.push({ label: `${skin.name} (Earth)`, price: skin.price, focus: { tab: 'powers', powerSubtab: 'earth', earthSkinId: skin.id, filter: 'locked' } });
     }
   }
   for (const skin of BOULDER_SKINS) {
     if (skin.price <= 0 || isBoulderSkinUnlocked(state, skin.id)) continue;
+    if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) continue;
     if (stars >= skin.price && skin.price > minPriceExclusive) {
       items.push({ label: `${skin.name} (Boulder)`, price: skin.price, focus: { tab: 'powers', powerSubtab: 'boulder', boulderSkinId: skin.id, filter: 'locked' } });
     }
@@ -167,6 +173,7 @@ export function collectAffordableItems(
   if (isPowerUnlocked(state, 'nimbus')) {
     for (const skin of NIMBUS_SKINS) {
       if (skin.price <= 0 || isNimbusSkinUnlocked(state, skin.id)) continue;
+      if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) continue;
       if (stars >= skin.price && skin.price > minPriceExclusive) {
         items.push({ label: `${skin.name} (Nimbus)`, price: skin.price, focus: { tab: 'powers', powerSubtab: 'nimbus', nimbusSkinId: skin.id, filter: 'locked' } });
       }
@@ -175,6 +182,7 @@ export function collectAffordableItems(
   if (isPowerUnlocked(state, 'tether')) {
     for (const skin of TETHER_SKINS) {
       if (skin.price <= 0 || isTetherSkinUnlocked(state, skin.id)) continue;
+      if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) continue;
       if (stars >= skin.price && skin.price > minPriceExclusive) {
         items.push({ label: `${skin.name} (Tether)`, price: skin.price, focus: { tab: 'powers', powerSubtab: 'tether', tetherSkinId: skin.id, filter: 'locked' } });
       }
@@ -183,6 +191,7 @@ export function collectAffordableItems(
   if (isPowerUnlocked(state, 'chrono')) {
     for (const skin of CHRONO_SKINS) {
       if (skin.price === null || skin.price <= 0 || isChronoSkinUnlocked(state, skin.id)) continue;
+      if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) continue;
       if (stars >= skin.price && skin.price > minPriceExclusive) {
         items.push({ label: `${skin.name} (Chrono)`, price: skin.price, focus: { tab: 'powers', powerSubtab: 'chrono', chronoSkinId: skin.id, filter: 'locked' } });
       }

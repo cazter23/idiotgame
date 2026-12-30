@@ -393,6 +393,10 @@ export class PauseLazy {
     return Boolean(this.leaderboard?.cancelHandleEditIfOpen());
   }
 
+  dismissCommunitySubModal(): boolean {
+    return Boolean(this.community?.dismissSubModal());
+  }
+
   private forwardPreview(preview: CosmeticPreviewPayload & { active: boolean; triggerAnim?: boolean }) {
     if (this.host.hooks.onPreviewCosmetic) {
       this.host.hooks.onPreviewCosmetic(preview);

@@ -137,21 +137,21 @@ export class WingedHallMonitor implements Hazard {
 
   gusted(now: number, strength: number, dx: number): void {
     if (this.removed || this.frozen) return;
-    this.vx += dx * strength * 1.4;
-    if (strength >= 3.2 && this.state === 'whistle') {
+    this.vx += dx * strength * 1.65;
+    if (strength >= 2.2 && this.state === 'whistle') {
       // Strong gust blows the bouncer out of its whistle windup in cartoon panic!
       this.state = 'recover';
       this.stateElapsedMs = 0;
       this.whistleProgress = 0;
-      this.puntCooldownUntil = now + 900;
+      this.puntCooldownUntil = now + 1050;
     }
   }
 
   gustAt(now: number, x: number, y: number, dx: number, _dy: number, strength: number): void {
     if (this.removed || this.frozen) return;
     const dist = Math.hypot(x - this.x, y - this.y);
-    if (dist <= 165) {
-      const falloff = 1 - dist / 165;
+    if (dist <= 210) {
+      const falloff = 1 - dist / 210;
       this.gusted(now, strength * falloff, dx);
     }
   }
@@ -210,6 +210,7 @@ export class WingedHallMonitor implements Hazard {
     // Chrono Bubble freezes the Hall Monitor solid so Gary can Halo Hop off its frozen head!
     this.frozen = Boolean(this.ctx.powers.isPointInChrono(this.x, this.y));
     if (this.frozen) {
+      this.body.collisionFilter.mask = 0xffffffff;
       for (const gr of this.ctx.garys) this.checkHaloHop(gr, now, true);
       Matter.Body.setPosition(this.body, { x: this.x, y: this.y });
       return;
@@ -217,6 +218,23 @@ export class WingedHallMonitor implements Hazard {
 
     // Check head-bounce / Halo Hop with recent Nimbus launch!
     for (const gr of this.ctx.garys) this.checkHaloHop(gr, now, false);
+
+    // Yield body collision to a god-boosted Gary flying horizontally past (or while dazed/recovering)
+    // so a forward Gust across Void #1 isn't brick-walled back into the gap; keep top Halo-Hop & unhelped stops solid.
+    const shouldYieldToGary =
+      this.state === 'dazed' ||
+      this.state === 'recover' ||
+      this.ctx.garys.some((gr) => {
+        if (!gr.alive) return false;
+        const boosted =
+          now <= gr.gustYieldUntil ||
+          now - gr.lastForwardGustAt <= 1400 ||
+          now - gr.lastNimbusBounceAt <= 900 ||
+          now - gr.lastTetherAt <= 900;
+        const aboveHead = gr.y < this.y - this.radius - 6 && gr.body.velocity.y >= -1.5;
+        return boosted && !aboveHead && Math.hypot(gr.x - this.x, gr.y - this.y) <= this.radius + GARY.radius + 95;
+      });
+    this.body.collisionFilter.mask = shouldYieldToGary ? ~CAT.gary : 0xffffffff;
 
     // Apply residual gust drift cleanly within extended bounds.
     if (Math.abs(this.vx) > 0.05) {
@@ -279,24 +297,26 @@ export class WingedHallMonitor implements Hazard {
       this.y += (blockY - this.y) * 0.18 + Math.sin(this.stateElapsedMs * 0.045) * 2.2;
       const godBoosted =
         now <= g.gustYieldUntil ||
+        now - g.lastForwardGustAt <= 1400 ||
         now - g.lastNimbusBounceAt <= 900 ||
         now - g.lastTetherAt <= 900;
-      if (g.alive && !this.ctx.won && (g.y >= this.y - this.radius - 12 || !godBoosted)) {
+      if (g.alive && !this.ctx.won && !godBoosted) {
         const wantX = Math.max(this.minX - 24, Math.min(this.maxX + 24, g.x + 48));
         const stepX = this.x + Math.max(-2.4, Math.min(2.4, wantX - this.x));
         if (!this.blockedByPillar(stepX)) this.x = stepX;
-        // Velvet-rope chest-bump: keep unassisted Gary firmly behind the velvet rope so he cannot slip or hop past!
+        // Velvet-rope chest-bump: keep unassisted Gary firmly behind the velvet rope so he cannot slip or hop past,
+        // without teleporting a Gust / Nimbus / Tether-boosted Gary backward into the void.
         const minGap = this.radius + GARY.radius + 4;
-        const blockVert = godBoosted ? this.radius + GARY.radius + 10 : this.radius + GARY.radius + 42;
+        const blockVert = this.radius + GARY.radius + 42;
         if (g.x > this.x - minGap && g.x < this.x + 22 && Math.abs(g.y - this.y) <= blockVert) {
           Matter.Body.setPosition(g.body, { x: this.x - minGap, y: g.y });
           if (g.body.velocity.x > 0) {
             Matter.Body.setVelocity(g.body, {
               x: -1.6,
-              y: !godBoosted && g.body.velocity.y < -2 ? -1.5 : g.body.velocity.y,
+              y: g.body.velocity.y < -2 ? -1.5 : g.body.velocity.y,
             });
           }
-          if (!godBoosted) g.drive = 0;
+          g.drive = 0;
         }
       }
       if (this.stateElapsedMs >= HALL_MONITOR.whistleMs) {

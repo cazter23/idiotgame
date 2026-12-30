@@ -208,9 +208,9 @@ test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gol
     assert.equal(cta.textContent, 'Equipped ✓');
     assert.equal(cta.disabled, true);
 
-    // Selecting Stunt Gary (120 ★) when balance is 105 ★ disables purchase with Need ★ 120
+    // Selecting Stunt Gary (progression-locked until Mt. Wipeout) shows Clear Mt. Wipeout
     byData(container, 'skinId', 'stunt').click();
-    assert.equal(cta.textContent, 'Need ★ 120');
+    assert.equal(cta.textContent, 'Clear Mt. Wipeout');
     assert.equal(cta.disabled, true);
 
     // Selecting Silver Deity Gary (Trophy) shows Locked · Trophy
@@ -228,6 +228,12 @@ test('Locker buys affordable items across Gary, Powers, and Shrines, deducts Gol
     assert.equal(career.goldStars, 15);
     assert.equal(career.equippedPowerFx, 'sakura');
     assert.equal(cta.textContent, 'Equipped ✓');
+
+    // Back on Gary tab: HR Safety Intern (starter, 90 ★) is now unaffordable with 15 ★ -> Need ★ 90
+    byData(container, 'tab', 'gary').click();
+    byData(container, 'skinId', 'safety').click();
+    assert.equal(cta.textContent, 'Need ★ 90');
+    assert.equal(cta.disabled, true);
 
     // Switch to Shrines tab: Campfire (60 ★) unaffordable with 15 ★, Golden Gary is Trophy
     byData(container, 'tab', 'shrines').click();
@@ -1123,7 +1129,7 @@ test('Climb review tabs and citation pager emit paper cues and layout callbacks 
 test('Chrono previews stay separate from purchases, unseen dots propagate, and the Audacity reward equips from Results', () => {
   withFakeDom(() => {
     localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify({
-      ...emptyCareerState(), goldStars: 500, campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle'],
+      ...emptyCareerState(), goldStars: 500, campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'],
       unlockedCitations: ['audacity-survivor'],
       ownedChronoSkins: ['classic', 'heaven-hr'],
       unseenChronoSkins: ['heaven-hr'],
@@ -1241,5 +1247,134 @@ test('Inspecting and comparing a locked collection piece never equips or buys it
     assert.deepEqual(career.value, before);
     view.close();
     assert.equal(previews.at(-1), 'classic');
+  });
+});
+
+test('buying a skin from the Locked filter switches to Owned with the newly equipped skin visible and selected', () => {
+  withFakeDom(() => {
+    const career = new CareerStore();
+    career.grantStars(150);
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+    });
+    view.show('gary');
+
+    // Filter down to purchasable/locked skins, select tourist, and buy it.
+    byData(root, 'filter', 'locked').click();
+    assert.equal(byData(root, 'filter', 'locked').classList.contains('is-active'), true);
+    byData(root, 'skinId', 'tourist').click();
+    byClass(root, 'wardrobe-equip-btn').click();
+
+    assert.equal(career.equippedSkin, 'tourist');
+    assert.equal(byData(root, 'filter', 'owned').classList.contains('is-active'), true);
+    assert.equal(byData(root, 'filter', 'locked').classList.contains('is-active'), false);
+    const gridCards = cardsIn(byClass(root, 'wardrobe-grid'));
+    const touristCard = gridCards.find((card) => card.dataset.skinId === 'tourist');
+    assert.ok(touristCard, 'newly bought skin should stay visible in the Owned grid');
+    assert.equal(touristCard.classList.contains('is-equipped'), true);
+    assert.equal(touristCard.classList.contains('is-issued'), true);
+    view.close();
+  });
+});
+
+test('Locker shows progression requirements on mountain-gated skins while keeping grandfathered owned skins usable', () => {
+  withFakeDom(() => {
+    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify({
+      ...emptyCareerState(),
+      goldStars: 500,
+      ownedSkins: ['classic', 'nomad'],
+    }));
+    const career = new CareerStore();
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const previews: string[] = [];
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: (skin) => { previews.push(skin); },
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+    });
+    view.show('gary');
+
+    // Progression-locked skin (Volcano Explorer requires Mt. Sizzle) can still be previewed, shows lock requirement, and disables Buy.
+    const explorerCard = byData(root, 'skinId', 'explorer');
+    assert.equal(explorerCard.classList.contains('is-progression-locked'), true);
+    explorerCard.click();
+    assert.equal(previews.at(-1), 'explorer');
+    const cta = byClass(root, 'wardrobe-equip-btn');
+    assert.equal(cta.disabled, true);
+    assert.equal(cta.textContent, 'Clear Mt. Sizzle');
+    assert.match(byClass(root, 'wardrobe-requirement').textContent ?? '', /Mt\. Sizzle/);
+
+    // Grandfathered Mirage Nomad (owned without clearing Mt. Mirage) stays owned and equippable.
+    const nomadCard = byData(root, 'skinId', 'nomad');
+    assert.equal(nomadCard.classList.contains('is-progression-locked'), false);
+    nomadCard.click();
+    assert.equal(career.equippedSkin, 'nomad');
+    assert.equal(cta.textContent, 'Equipped ✓');
+    view.close();
+  });
+});
+
+test('Citations are surfaced directly on Summit Results, Career Overview, and Locker trophy cards', () => {
+  withFakeDom(() => {
+    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify({
+      ...emptyCareerState(),
+      unlockedCitations: ['foothills-graduate', 'close-call'],
+    }));
+    const career = new CareerStore();
+
+    // 1. Run Summary surfaces newly earned citation pills right on the Summit pane.
+    const sumRoot = new FakeElement('div');
+    const summitPane = new FakeElement('div');
+    summitPane.dataset.pane = 'summit';
+    const payPane = new FakeElement('div');
+    payPane.dataset.pane = 'pay';
+    sumRoot.append(summitPane, payPane);
+    (sumRoot as unknown as { querySelector: (sel: string) => FakeElement | null }).querySelector = (sel: string) =>
+      sel.includes('summit') ? summitPane : sel.includes('pay') ? payPane : null;
+    let openedCareerCitation: string | undefined;
+    const summary = new RunSummary(sumRoot as unknown as HTMLElement, {
+      onEquipSkin: () => false,
+      onOpenWardrobe: () => {},
+      onOpenCareer: (focus) => {
+        if (focus?.tab === 'citations') openedCareerCitation = focus.citationId;
+      },
+    });
+    summary.setLatestUnlocks(['foothills-graduate', 'close-call']);
+    const pills = allByClass(summitPane, 'summary-earned-citation-pill');
+    assert.equal(pills.length, 2);
+    pills[0].click();
+    assert.equal(openedCareerCitation, 'foothills-graduate');
+
+    // 2. Career Overview displays clickable earned citation chips and defaults Citations view to All when earned > 0.
+    const root = new FakeElement('div');
+    root.className = 'wardrobe-view';
+    const view = new WardrobeView(root as unknown as HTMLElement, career, {
+      onPreview: () => {},
+      onBack: () => {},
+      getSprintRecords: () => ({}),
+      prefersReducedMotion: () => true,
+    });
+    view.show('citations');
+    const overviewChips = allByClass(root, 'career-citation-chip');
+    assert.equal(overviewChips.length, 2);
+    overviewChips[0].click();
+    assert.equal(byData(root, 'citationFilter', 'all').classList.contains('is-active'), true);
+    assert.ok(allByClass(root, 'bounty-slip').some((s) => s.dataset.citationId === 'foothills-graduate' && s.classList.contains('is-done')));
+
+    // 3. Locker Trophy items offer a direct View Citation › jump into Citations.
+    view.show('gary');
+    byData(root, 'skinId', 'silver').click();
+    const jumpBtn = byData(root, 'jumpCitation', 'silver-ascension');
+    jumpBtn.click();
+    assert.equal(view.currentTab, 'citations');
+    assert.ok(allByClass(root, 'bounty-slip').some((s) => s.dataset.citationId === 'silver-ascension' && s.classList.contains('is-focused')));
+    view.close();
   });
 });

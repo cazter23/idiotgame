@@ -735,3 +735,88 @@ test('Zeal resets when Gary stalls against a tall wall even if he hops, and modi
     dom.restore();
   }
 });
+
+test('Sunset Sprint Guide auto-opens once on first Sprint switch, stays replayable, and reflects live tuning & medal targets', async () => {
+  const dom = installFakeDom();
+  try {
+    const { Pause } = await import('../src/ui/pause');
+    const { CareerStore } = await import('../src/ui/career-store');
+    const { SettingsStore } = await import('../src/ui/settings');
+    const { isSprintGuideOpen, hasSeenSprintGuide, closeSprintGuideIfOpen } = await import('../src/ui/sprint-guide');
+    const career = new CareerStore();
+    career.unlockAll();
+    const container = new FakeElement('div');
+    let currentSim = new Sim({ levelId: 'tutorial', seed: 1, mode: 'sprint', modifiers: { ironGary: true } });
+    const pause = new Pause(
+      container as unknown as HTMLElement,
+      () => currentSim,
+      new SettingsStore(true),
+      {
+        onCue: () => {},
+        onChange: () => {},
+        tuning: false,
+        onStart: () => {},
+        onRestart: () => {},
+        onNextLevel: () => {},
+        onTitle: () => {},
+      },
+      true,
+      null,
+      career,
+    );
+
+    assert.equal(hasSeenSprintGuide(), false);
+    assert.equal(isSprintGuideOpen(), false);
+
+    // First manual switch to Sunset Sprint opens the guide automatically and marks it seen.
+    byText(byClass(container, 'title-view')!, 'button', 'Start climb')!.trigger('click');
+    const levels = byClass(container, 'levels-view')!;
+    const sprintBtn = byData(levels, 'mode', 'sprint')!;
+    const casualBtn = byData(levels, 'mode', 'casual')!;
+    sprintBtn.trigger('click');
+    assert.equal(isSprintGuideOpen(), true);
+    assert.equal(hasSeenSprintGuide(), true);
+
+    // Guide renders live SPRINT/SKILL values and Sunny Foothills medal targets.
+    const guideEl = byClass(dom.document.body, 'sprint-guide-backdrop')!;
+    assert.ok(guideEl);
+    assert.match(guideEl.innerHTML, /1\.15× → 2\.2× SPEED/);
+    assert.match(guideEl.innerHTML, /\+30% FAITH/);
+    assert.match(guideEl.innerHTML, /Sunny Foothills targets/);
+    assert.match(guideEl.innerHTML, /0:45\.00/);
+    assert.match(guideEl.innerHTML, /0:18\.00/);
+
+    // Escape closes the guide cleanly without leaving Pick a Mountain.
+    dom.dispatchWindow('keydown', { key: 'Escape', preventDefault() {}, stopPropagation() {} });
+    assert.equal(isSprintGuideOpen(), false);
+    assert.equal(byClass(container, 'pause-menu')!.dataset.view, 'levels');
+
+    // Switching away and back does not auto-open a second time.
+    casualBtn.trigger('click');
+    sprintBtn.trigger('click');
+    assert.equal(isSprintGuideOpen(), false);
+
+    // Replayable via the ? Guide button on Pick a Mountain.
+    const guideBtn = byClass(levels, 'levels-sprint-guide-btn')!;
+    guideBtn.trigger('click');
+    assert.equal(isSprintGuideOpen(), true);
+    closeSprintGuideIfOpen();
+    assert.equal(isSprintGuideOpen(), false);
+
+    // Pause menu shows Sprint Guide button during Sprint runs and hides it in Casual runs.
+    pause.resume(true);
+    byClass(container, 'pause-btn')!.trigger('click');
+    const pauseGuideBtn = byClass(container, 'pause-sprint-guide-btn')!;
+    assert.equal(pauseGuideBtn.hidden, false);
+    pauseGuideBtn.trigger('click');
+    assert.equal(isSprintGuideOpen(), true);
+    closeSprintGuideIfOpen();
+
+    currentSim = new Sim({ levelId: 'tutorial', seed: 1, mode: 'casual' });
+    pause.resume(true);
+    byClass(container, 'pause-btn')!.trigger('click');
+    assert.equal(pauseGuideBtn.hidden, true);
+  } finally {
+    dom.restore();
+  }
+});

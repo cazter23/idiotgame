@@ -41,6 +41,7 @@ export type WardrobeCue = 'paper' | 'stamp';
 export interface CosmeticDef<Id extends string = string> {
   readonly id: Id;
   readonly price: number | null;
+  readonly requiredClearLevelId?: string;
 }
 
 export interface CosmeticCatalogs {

@@ -442,10 +442,13 @@ export class WardrobeView {
     this.sessionUnseenShrines = new Set(this.career.value.unseenShrines);
     this.sessionUnseenCitations = new Set(this.career.value.unseenCitations);
     if (targetTab === 'citations') {
+      const hasEarned = this.career.value.unlockedCitations.length > 0;
       this.citationFilter =
         focus?.tab === 'citations' && focus.citationFilter
           ? focus.citationFilter
-          : (focus?.tab === 'citations' && focus.citationId) || this.sessionUnseenCitations.size
+          : (focus?.tab === 'citations' && focus.citationId) ||
+              this.sessionUnseenCitations.size > 0 ||
+              (this.careerPage !== null && hasEarned)
             ? 'all'
             : 'active';
     }
@@ -834,6 +837,8 @@ export class WardrobeView {
     }
 
     if (progress.bought && progress.boughtKey) {
+      // Buying from the purchasable/locked filter moves straight to Owned so the newly equipped item stays visible.
+      if (this.itemFilter === 'locked') this.itemFilter = 'owned';
       this.fx.triggerIssuedStamp(progress.boughtKey);
       this.fx.animateStarPurchase(prevStars, this.career.goldStars);
       this.hooks.onCelebrate?.('buy');
@@ -860,6 +865,7 @@ export class WardrobeView {
             ? this.shrineCards.get(this.selected.shrines)?.button
             : undefined;
     if (activeCard && this.grid.contains(activeCard) && !this.grid.hidden) {
+      this.revealCard(activeCard);
       activeCard.focus();
     } else {
       this.backButton.focus();
@@ -1153,8 +1159,14 @@ export class WardrobeView {
     this.careerNav.hidden = !this.careerPage;
     this.shiftNote.hidden = this.careerPage !== 'Overview';
     this.careerStats.hidden = this.careerPage !== 'Overview' && this.careerPage !== 'Records';
+    const earnedCitations = state.unlockedCitations.length;
     for (const [page, button] of this.careerPages) {
       button.setAttribute('aria-pressed', String(page === this.careerPage));
+      if (page === 'Citations') {
+        button.textContent = earnedCitations > 0
+          ? `Citations · ${earnedCitations}/${this.citations.length}`
+          : 'Citations';
+      }
     }
 
     if (!this.fx.isBankAnimating) {
@@ -1167,6 +1179,11 @@ export class WardrobeView {
       button.classList.toggle('is-active', active);
       button.setAttribute('aria-selected', String(active));
       button.tabIndex = active ? 0 : -1;
+      if (tabId === 'citations') {
+        button.textContent = earnedCitations > 0
+          ? `${TAB_LABELS.citations} (${earnedCitations}/${this.citations.length})`
+          : TAB_LABELS.citations;
+      }
       const hasUnseen =
         (tabId === 'gary' && (state.unseenSkins.length > 0 || this.sessionUnseenSkins.size > 0)) ||
         (tabId === 'powers' && (state.unseenChronoSkins.length > 0 || this.sessionUnseenChronoSkins.size > 0)) ||
@@ -1316,7 +1333,21 @@ export class WardrobeView {
       isChronoSkinOwned: (skin) => this.isChronoSkinOwned(skin),
       isShrineOwned: (shrine) => this.isShrineOwned(shrine),
       isPowerSubtabUnlocked: (subtab) => this.isPowerSubtabUnlocked(subtab),
+      onInspectCitation: (citationId) => this.jumpToCitation(citationId, 'all'),
     };
+  }
+
+  private jumpToCitation(citationId?: CitationId, filter: CitationFilter = 'all') {
+    this.activeTab = 'citations';
+    if (this.careerPage) this.careerPage = 'Citations';
+    this.focusedCitationId = citationId ?? null;
+    this.citationFilter = filter;
+    this.sessionUnseenCitations.clear();
+    this.career.markLockerSeen('career');
+    this.scroll.scrollTop = 0;
+    this.syncStagePreviews(false);
+    this.hooks.onCue?.('paper');
+    this.render();
   }
 
   private careerDossierContext(): CareerDossierContext {
@@ -1337,6 +1368,7 @@ export class WardrobeView {
       career: this.career,
       hooks: this.hooks,
       progressForCitation: (citation, state) => this.progressForCitation(citation, state),
+      openCitation: (citationId, filter) => this.jumpToCitation(citationId, filter),
     };
   }
 }

@@ -1073,15 +1073,13 @@
   .touch-game .tutorial-memo { top: 76px; bottom: auto; width: 50vw; }
 }
 
-/* Keep long office and chase notes out of Gary's lane on smaller desktop screens. */
+/* Tuck Audacity memos into open top-left sky below Faith/Deaths so Hall Monitor, Admissions, and Spire floors stay clear. */
 @media (min-width: 880px) and (min-height: 451px) {
   #game:not(.touch-game) .tutorial-memo.is-audacity {
-    left: 12px;
-    bottom: 12px;
-    width: min(365px, 50vw - 222px);
-  }
-  #game:not(.touch-game):has(.perf-hud:not([hidden])) .tutorial-memo.is-audacity {
-    bottom: 92px;
+    left: 14px;
+    top: 90px;
+    bottom: auto;
+    width: min(312px, 34vw);
   }
   .tutorial-memo.is-audacity .tutorial-stamp { display: none; }
   .tutorial-memo.is-audacity .tutorial-body { padding: 5px 8px; font-size: 12px; line-height: 1.22; }

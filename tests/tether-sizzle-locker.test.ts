@@ -20,7 +20,7 @@ import {
   type CareerState,
 } from '../src/sim/citations';
 import { GARY_SKIN_META, getSkinSwatch } from '../src/sim/gary-skin-meta';
-import { CareerStore } from '../src/ui/career-store';
+import { CAREER_STORAGE_KEY, CareerStore } from '../src/ui/career-store';
 import { renderSkinTileIcon, renderShrineIcon, renderTetherSkinIcon } from '../src/ui/wardrobe-icons';
 import { makeBoot, makeGary, makeHat } from '../src/render/gary-model';
 import { makeShrine } from '../src/render/models';
@@ -179,18 +179,25 @@ test('ECONOMY: Tether skins, Mt. Sizzle Gary skins, and Mt. Sizzle shrines buy, 
       ],
     );
 
-    // Pure helpers mirror Nimbus parity and reject free/invalid/trophy buys.
+    // Pure helpers mirror Nimbus parity and reject free/invalid/trophy buys and progression-locked buys.
     const broke = emptyCareerState();
+    const sizzleCleared = { ...broke, goldStars: 200, campaignClears: ['mt-sizzle'] };
     assert.equal(isTetherSkinUnlocked(broke, 'classic'), true);
     assert.equal(isTetherSkinUnlocked(broke, 'vine'), false);
     assert.equal(buyTetherSkin(broke, 'vine').purchased, false);
     assert.equal(buyTetherSkin({ ...broke, goldStars: 84 }, 'vine').purchased, false);
     assert.equal(buyTetherSkin({ ...broke, goldStars: 85 }, 'vine').purchased, true);
-    assert.equal(buySkin({ ...broke, goldStars: 200 }, 'explorer').purchased, true);
-    assert.equal(buySkin({ ...broke, goldStars: 200 }, 'tiki').purchased, true);
-    assert.equal(buyShrine({ ...broke, goldStars: 200 }, 'tikiAltar').purchased, true);
-    assert.equal(buyShrine({ ...broke, goldStars: 200 }, 'magmaLamp').purchased, true);
+    assert.equal(buySkin({ ...broke, goldStars: 200 }, 'explorer').purchased, false, 'explorer requires Mt. Sizzle clear');
+    assert.equal(buyShrine({ ...broke, goldStars: 200 }, 'tikiAltar').purchased, false, 'tikiAltar requires Mt. Sizzle clear');
+    assert.equal(buySkin(sizzleCleared, 'explorer').purchased, true);
+    assert.equal(buySkin(sizzleCleared, 'tiki').purchased, true);
+    assert.equal(buyShrine(sizzleCleared, 'tikiAltar').purchased, true);
+    assert.equal(buyShrine(sizzleCleared, 'magmaLamp').purchased, true);
 
+    localStorage.setItem(CAREER_STORAGE_KEY, JSON.stringify({
+      ...emptyCareerState(),
+      campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'],
+    }));
     const store = new CareerStore();
     store.grantStars(1000);
     assert.equal(store.equipTetherSkin('vine'), false, 'locked tether skin cannot be equipped');

@@ -1213,7 +1213,7 @@ export const THEMES: Record<LevelVisualTheme, ThemeProfile> = {
     snowEverywhere: false,
     coldEverywhere: false,
     ridgeSnow: false,
-    auroraSky: true,
+    auroraSky: false,
     summitSpectacle: 'grandFinale',
     summitCrownStyle: 'celestial',
     borderCairnTones: [0xe6d9b8, 0xf2ca52],

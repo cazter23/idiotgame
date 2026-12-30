@@ -598,6 +598,44 @@
 }
 .summary-earned-link:hover { color: #151930; }
 
+.summary-earned-citations {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 7px;
+}
+.summary-earned-citation-pill,
+.summary-earned-citation-more {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 9px;
+  border: 2px solid #151930;
+  border-radius: 999px;
+  background: linear-gradient(180deg, #fffdf4, #f8e5b2);
+  color: #151930;
+  font: 800 11.5px/1.2 var(--body);
+  box-shadow: 0 2px 0 #151930;
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+.summary-earned-citation-pill.is-trophy {
+  background: linear-gradient(180deg, #ffecb5, #f5b947);
+}
+.summary-earned-citation-pill:hover,
+.summary-earned-citation-more:hover {
+  transform: translateY(-1px);
+  background: #ffe38e;
+}
+.summary-earned-citation-pill .sec-stars {
+  color: #964900;
+  font-weight: 900;
+}
+.summary-earned-citation-more {
+  background: #fffaf0;
+  color: #4f3a25;
+}
+
 /* ---------- BREAKDOWN & REWARDS TABS ---------- */
 .case-folder.summary-view .review-paper .run-details {
   display: grid;

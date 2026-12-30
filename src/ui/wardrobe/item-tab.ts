@@ -1,4 +1,5 @@
 import {
+  isCosmeticProgressionMet,
   skinUnlockSource,
   type BoulderSkinId,
   type CareerState,
@@ -189,6 +190,8 @@ function renderItemGroup<Id extends string, Def extends CosmeticDef<Id>>(
       price: item.price,
       isTrophy: config.isTrophy(item),
       goldStars: state.goldStars,
+      requiredClearLevelId: item.requiredClearLevelId,
+      progressionMet: isCosmeticProgressionMet(state, item.requiredClearLevelId),
     }, (button) => { ctx.markIssuedCard(button); });
   }
   syncEmptyState(ctx.grid, ctx.empty, ctx.itemFilter, visible.length, config.emptyMessage);

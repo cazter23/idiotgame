@@ -35,6 +35,7 @@ import {
 import { getPowerMeta, loadoutSpotPowers, slotKeyHint, slotMousePrefix } from './power-meta';
 import type { RunRecords, SprintMedal, SprintRecord } from './run-records';
 import type { GameSettings } from './settings';
+import { hasSeenSprintGuide, openSprintGuide } from './sprint-guide';
 
 interface LevelCardUi {
   card: HTMLElement;
@@ -218,6 +219,18 @@ export class LevelsView {
       button.addEventListener('click', () => this.setSprintOfficial(official));
       this.officialButtons.set(official, button);
     }
+    const guideBtn = el('button', 'levels-sprint-guide-btn', sprintOpts);
+    guideBtn.type = 'button';
+    guideBtn.textContent = '? Guide';
+    guideBtn.title = 'How Sunset Sprint, Zeal, and Medals work';
+    guideBtn.setAttribute('aria-label', 'Open Sunset Sprint Guide');
+    guideBtn.addEventListener('click', () => {
+      openSprintGuide({
+        levelId: this.selectedLevelId,
+        onCue: (cue) => this.hooks.onCue(cue),
+        returnFocus: guideBtn,
+      });
+    });
     if (this.hooks.onOpenLeaderboard) {
       const leaderboardBtn = el('button', 'levels-leaderboard-btn', sprintOpts);
       leaderboardBtn.type = 'button';
@@ -590,6 +603,13 @@ export class LevelsView {
     savePreference(LAST_MODE_STORAGE_KEY, mode);
     this.hooks.onCue('paper');
     this.hooks.onStateChange();
+    if (mode === 'sprint' && !hasSeenSprintGuide()) {
+      openSprintGuide({
+        levelId: this.selectedLevelId,
+        onCue: (cue) => this.hooks.onCue(cue),
+        returnFocus: this.modeButtons.get('sprint') ?? null,
+      });
+    }
   }
 
   private setSprintOfficial(official: boolean) {

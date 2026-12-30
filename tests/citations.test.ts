@@ -736,8 +736,57 @@ test('older careers retain totals while new incidents and the last shift survive
   assert.deepEqual(saved.lastShift, { levelId: shift.levelId, deaths: shift.deaths, stars: result.payout.total });
 });
 
+test('cosmetic progression gates block late-mountain skins until cleared while preserving already-owned items', () => {
+  const freshRich = { ...emptyCareerState(), goldStars: 500 };
+
+  // Starter skins across Gary, Gust FX, Earth, Boulder, and Shrines remain purchasable immediately.
+  assert.equal(buySkin(freshRich, 'tourist').purchased, true);
+  assert.equal(buyPowerFx(freshRich, 'sakura').purchased, true);
+  assert.equal(buyEarthSkin(freshRich, 'cabinet').purchased, true);
+  assert.equal(buyBoulderSkin(freshRich, 'cheese').purchased, true);
+  assert.equal(buyShrine(freshRich, 'campfire').purchased, true);
+
+  // Mountain-gated skins across Gary, powers, and shrines reject purchase until their mountain is cleared.
+  assert.equal(buySkin(freshRich, 'explorer').purchased, false);
+  assert.equal(buyPowerFx(freshRich, 'volcanic').purchased, false);
+  assert.equal(buyEarthSkin(freshRich, 'obelisk').purchased, false);
+  assert.equal(buyBoulderSkin(freshRich, 'meteor').purchased, false);
+  assert.equal(buyShrine(freshRich, 'tikiAltar').purchased, false);
+
+  // Clearing Mt. Sizzle unlocks Sizzle-gated cosmetics while keeping Mt. Mirage items locked.
+  const sizzleCleared = { ...freshRich, campaignClears: ['mt-sizzle'] };
+  assert.equal(buySkin(sizzleCleared, 'explorer').purchased, true);
+  assert.equal(buyPowerFx(sizzleCleared, 'volcanic').purchased, true);
+  assert.equal(buyBoulderSkin(sizzleCleared, 'meteor').purchased, true);
+  assert.equal(buyShrine(sizzleCleared, 'tikiAltar').purchased, true);
+  assert.equal(buySkin(sizzleCleared, 'nomad').purchased, false);
+  assert.equal(buyShrine(sizzleCleared, 'oasis').purchased, false);
+
+  // Grandfathered saves that already own gated skins keep full unlocked/equip access even without campaignClears.
+  const grandfathered = parseCareerState(JSON.stringify({
+    ...emptyCareerState(),
+    ownedSkins: ['classic', 'explorer', 'executive'],
+    equippedSkin: 'executive',
+    ownedShrines: ['classic', 'oasis'],
+    equippedShrine: 'oasis',
+    ownedPowerFx: ['classic', 'volcanic'],
+    equippedPowerFx: 'volcanic',
+  }));
+  assert.equal(isSkinUnlocked(grandfathered, 'explorer'), true);
+  assert.equal(isSkinUnlocked(grandfathered, 'executive'), true);
+  assert.equal(grandfathered.equippedSkin, 'executive');
+  assert.equal(isShrineUnlocked(grandfathered, 'oasis'), true);
+  assert.equal(grandfathered.equippedShrine, 'oasis');
+  assert.equal(isPowerFxUnlocked(grandfathered, 'volcanic'), true);
+  assert.equal(grandfathered.equippedPowerFx, 'volcanic');
+});
+
 test('Chrono purchases persist and Mirage/Audacity trophies are granted to existing and new winners', () => {
-  const base = { ...emptyCareerState(), goldStars: 1000 };
+  const base = {
+    ...emptyCareerState(),
+    goldStars: 1000,
+    campaignClears: ['tutorial', 'mt-blunder', 'mt-wipeout', 'mt-sizzle', 'mt-mirage'],
+  };
   for (const skin of CHRONO_SKINS) {
     if (!skin.price) continue;
     assert.equal(buyChronoSkin(emptyCareerState(), skin.id).purchased, false);

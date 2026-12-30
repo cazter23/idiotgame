@@ -1,10 +1,14 @@
 import {
+  cosmeticLockShortName,
+  cosmeticUnlockRequirement,
+  isCosmeticProgressionMet,
   type BoulderSkinDef,
   type BoulderSkinId,
   type CareerState,
   type ChronoSkinDef,
   type ChronoSkinId,
   type CitationDef,
+  type CitationId,
   type CitationProgress,
   type EarthSkinDef,
   type EarthSkinId,
@@ -192,6 +196,8 @@ export interface CardStateInfo {
   price: number | null;
   isTrophy: boolean;
   goldStars: number;
+  requiredClearLevelId?: string;
+  progressionMet?: boolean;
 }
 
 export function syncCardState(
@@ -199,12 +205,14 @@ export function syncCardState(
   info: CardStateInfo,
   markIssuedCard: (button: HTMLButtonElement) => void,
 ) {
-  const { owned, equipped, isSelected, unseen, issued, price, isTrophy, goldStars } = info;
-  const affordable = !owned && !isTrophy && price !== null && price > 0 && goldStars >= price;
+  const { owned, equipped, isSelected, unseen, issued, price, isTrophy, goldStars, requiredClearLevelId } = info;
+  const progressionLocked = !owned && !isTrophy && info.progressionMet === false;
+  const affordable = !owned && !isTrophy && !progressionLocked && price !== null && price > 0 && goldStars >= price;
   ui.button.classList.toggle('is-equipped', equipped);
   ui.button.classList.toggle('is-owned', owned && !equipped);
   ui.button.classList.toggle('is-selected', isSelected);
   ui.button.classList.toggle('is-locked', !owned);
+  ui.button.classList.toggle('is-progression-locked', progressionLocked);
   ui.button.classList.toggle('is-unseen', unseen);
   ui.button.classList.toggle('is-trophy', isTrophy);
   ui.button.classList.toggle('is-affordable', affordable);
@@ -224,9 +232,15 @@ export function syncCardState(
   } else if (isTrophy || price === null) {
     ui.plate.className = 'locker-status-plate is-trophy';
     ui.plate.textContent = '🏆 TROPHY';
+  } else if (progressionLocked) {
+    const shortName = cosmeticLockShortName(requiredClearLevelId) ?? 'LOCKED';
+    ui.plate.className = 'locker-status-plate is-progression-locked';
+    ui.plate.textContent = `🔒 ${shortName}`;
+    ui.plate.title = cosmeticUnlockRequirement(requiredClearLevelId) ?? 'Locked';
   } else {
     ui.plate.className = `locker-status-plate is-price ${affordable ? 'is-affordable' : 'is-unaffordable'}`;
     ui.plate.textContent = `★ ${price}`;
+    ui.plate.title = '';
   }
 }
 
@@ -262,6 +276,7 @@ export interface ItemDetailContext {
   isChronoSkinOwned(skin: ChronoSkinDef | undefined): boolean;
   isShrineOwned(shrine: ShrineMonumentDef | undefined): boolean;
   isPowerSubtabUnlocked(subtab: PowerSkinSubtab): boolean;
+  onInspectCitation?: (citationId: CitationId) => void;
 }
 
 export function appendIssuedStampIfActive(ctx: ItemDetailContext, badges: HTMLElement, key: string) {
@@ -298,12 +313,17 @@ export function renderSkinDetail(ctx: ItemDetailContext, skin: GarySkinDef | und
     preview.textContent = 'Previewing locked skin';
   }
 
+  const progressionMet = isCosmeticProgressionMet(state, skin.requiredClearLevelId);
   if (owned) {
     el('p', 'wardrobe-requirement is-owned-note', ctx.detail).textContent =
       skin.id === 'classic' ? 'Standard-issue mountainwear. In your locker.' : 'In your locker.';
   } else if (citation) {
     const progress = ctx.progressForCitation(citation, state);
-    renderTrophyRequirement(ctx.detail, citation, progress);
+    renderTrophyRequirement(ctx.detail, citation, progress, ctx.onInspectCitation);
+  } else if (!progressionMet && skin.price !== null && skin.price > 0) {
+    const req = cosmeticUnlockRequirement(skin.requiredClearLevelId) ?? 'Progress further in campaign';
+    el('p', 'wardrobe-requirement is-locked-equipment', ctx.detail).textContent =
+      `🔒 ${req} to unlock purchase · ★ ${skin.price}`;
   } else if (skin.price !== null && skin.price > 0) {
     el('p', 'wardrobe-requirement is-price-note', ctx.detail).textContent =
       `Costs ★ ${skin.price} (You have ★ ${state.goldStars})`;
@@ -319,7 +339,15 @@ export function renderSkinDetail(ctx: ItemDetailContext, skin: GarySkinDef | und
   delete ctx.equipButton.dataset.equipTetherSkin;
   delete ctx.equipButton.dataset.equipChronoSkin;
   delete ctx.equipButton.dataset.equipShrine;
-  syncItemCta(ctx.equipButton, { owned, equipped, price: skin.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
+  syncItemCta(ctx.equipButton, {
+    owned,
+    equipped,
+    price: skin.price,
+    isTrophy: Boolean(citation),
+    goldStars: state.goldStars,
+    requiredClearLevelId: skin.requiredClearLevelId,
+    progressionMet,
+  });
 }
 
 export function renderPowerFxDetail(ctx: ItemDetailContext, fx: PowerFxDef | undefined, state: Readonly<CareerState>) {
@@ -341,8 +369,13 @@ export function renderPowerFxDetail(ctx: ItemDetailContext, fx: PowerFxDef | und
   }
   appendSwatchPips(badges, fx.swatch);
 
+  const progressionMet = isCosmeticProgressionMet(state, fx.requiredClearLevelId);
   if (owned) {
     el('p', 'wardrobe-requirement is-owned-note', ctx.detail).textContent = 'In your locker.';
+  } else if (!progressionMet) {
+    const req = cosmeticUnlockRequirement(fx.requiredClearLevelId) ?? 'Progress further in campaign';
+    el('p', 'wardrobe-requirement is-locked-equipment', ctx.detail).textContent =
+      `🔒 ${req} to unlock purchase · ★ ${fx.price}`;
   } else {
     el('p', 'wardrobe-requirement is-price-note', ctx.detail).textContent =
       `Costs ★ ${fx.price} (You have ★ ${state.goldStars})`;
@@ -356,7 +389,15 @@ export function renderPowerFxDetail(ctx: ItemDetailContext, fx: PowerFxDef | und
   delete ctx.equipButton.dataset.equipTetherSkin;
   delete ctx.equipButton.dataset.equipChronoSkin;
   delete ctx.equipButton.dataset.equipShrine;
-  syncItemCta(ctx.equipButton, { owned, equipped, price: fx.price, isTrophy: false, goldStars: state.goldStars });
+  syncItemCta(ctx.equipButton, {
+    owned,
+    equipped,
+    price: fx.price,
+    isTrophy: false,
+    goldStars: state.goldStars,
+    requiredClearLevelId: fx.requiredClearLevelId,
+    progressionMet,
+  });
 }
 
 export function renderPowerSkinDetail(
@@ -403,6 +444,7 @@ export function renderPowerSkinDetail(
   appendSwatchPips(badges, skin.swatch);
 
   const powerUnlocked = ctx.isPowerSubtabUnlocked(subtab);
+  const progressionMet = isCosmeticProgressionMet(state, skin.requiredClearLevelId);
   if (!powerUnlocked) {
     const req = powerUnlockRequirement(subtab) ?? 'Unlock this power through Heaven HR progression.';
     el('p', 'wardrobe-requirement is-locked-equipment', ctx.detail).textContent =
@@ -411,8 +453,16 @@ export function renderPowerSkinDetail(
     el('p', 'wardrobe-requirement is-owned-note', ctx.detail).textContent = 'In your locker.';
   } else if (skin.price === null) {
     const award = 'citationId' in skin ? ctx.citations.find(c => c.id === skin.citationId) : undefined;
-    el('p', 'wardrobe-requirement', ctx.detail).textContent = award
-      ? `${award.title} · ${award.description}` : 'Citation reward';
+    if (award) {
+      const progress = ctx.progressForCitation(award, state);
+      renderTrophyRequirement(ctx.detail, award, progress, ctx.onInspectCitation);
+    } else {
+      el('p', 'wardrobe-requirement', ctx.detail).textContent = 'Citation reward';
+    }
+  } else if (!progressionMet) {
+    const req = cosmeticUnlockRequirement(skin.requiredClearLevelId) ?? 'Progress further in campaign';
+    el('p', 'wardrobe-requirement is-locked-equipment', ctx.detail).textContent =
+      `🔒 ${req} to unlock purchase · ★ ${skin.price}`;
   } else {
     el('p', 'wardrobe-requirement is-price-note', ctx.detail).textContent =
       `Costs ★ ${skin.price} (You have ★ ${state.goldStars})`;
@@ -432,12 +482,20 @@ export function renderPowerSkinDetail(
   else if (subtab === 'chrono') ctx.equipButton.dataset.equipChronoSkin = skin.id;
   else ctx.equipButton.dataset.equipTetherSkin = skin.id;
   if (!powerUnlocked) {
-    ctx.equipButton.classList.remove('is-buy', 'is-trophy-locked');
+    ctx.equipButton.classList.remove('is-buy', 'is-trophy-locked', 'is-progression-locked');
     ctx.equipButton.textContent = 'Equipment Locked';
     ctx.equipButton.disabled = true;
     ctx.equipButton.title = powerUnlockRequirement(subtab) ?? 'Equipment not yet issued';
   } else {
-    syncItemCta(ctx.equipButton, { owned, equipped, price: skin.price, isTrophy: skin.price === null, goldStars: state.goldStars });
+    syncItemCta(ctx.equipButton, {
+      owned,
+      equipped,
+      price: skin.price,
+      isTrophy: skin.price === null,
+      goldStars: state.goldStars,
+      requiredClearLevelId: skin.requiredClearLevelId,
+      progressionMet,
+    });
   }
 }
 
@@ -465,11 +523,16 @@ export function renderShrineDetail(ctx: ItemDetailContext, shrine: ShrineMonumen
   }
   appendSwatchPips(badges, shrine.swatch);
 
+  const progressionMet = isCosmeticProgressionMet(state, shrine.requiredClearLevelId);
   if (owned) {
     el('p', 'wardrobe-requirement is-owned-note', ctx.detail).textContent = 'In your locker.';
   } else if (citation) {
     const progress = ctx.progressForCitation(citation, state);
-    renderTrophyRequirement(ctx.detail, citation, progress);
+    renderTrophyRequirement(ctx.detail, citation, progress, ctx.onInspectCitation);
+  } else if (!progressionMet && shrine.price !== null && shrine.price > 0) {
+    const req = cosmeticUnlockRequirement(shrine.requiredClearLevelId) ?? 'Progress further in campaign';
+    el('p', 'wardrobe-requirement is-locked-equipment', ctx.detail).textContent =
+      `🔒 ${req} to unlock purchase · ★ ${shrine.price}`;
   } else if (shrine.price !== null && shrine.price > 0) {
     el('p', 'wardrobe-requirement is-price-note', ctx.detail).textContent =
       `Costs ★ ${shrine.price} (You have ★ ${state.goldStars})`;
@@ -483,15 +546,35 @@ export function renderShrineDetail(ctx: ItemDetailContext, shrine: ShrineMonumen
   delete ctx.equipButton.dataset.equipNimbusSkin;
   delete ctx.equipButton.dataset.equipTetherSkin;
   delete ctx.equipButton.dataset.equipChronoSkin;
-  syncItemCta(ctx.equipButton, { owned, equipped, price: shrine.price, isTrophy: Boolean(citation), goldStars: state.goldStars });
+  syncItemCta(ctx.equipButton, {
+    owned,
+    equipped,
+    price: shrine.price,
+    isTrophy: Boolean(citation),
+    goldStars: state.goldStars,
+    requiredClearLevelId: shrine.requiredClearLevelId,
+    progressionMet,
+  });
 }
 
-function renderTrophyRequirement(detail: HTMLElement, citation: CitationDef, progress: CitationProgress) {
+function renderTrophyRequirement(
+  detail: HTMLElement,
+  citation: CitationDef,
+  progress: CitationProgress,
+  onInspectCitation?: (citationId: CitationId) => void,
+) {
   const card = el('div', 'wardrobe-citation is-compact', detail);
   card.dataset.citationId = citation.id;
   const top = el('div', 'wardrobe-citation-top', card);
   el('b', '', top).textContent = `Trophy: ${citation.title}`;
   el('span', 'wardrobe-progress-label', top).textContent = progress.label;
+  if (onInspectCitation) {
+    const jump = el('button', 'wardrobe-citation-jump', top);
+    jump.type = 'button';
+    jump.dataset.jumpCitation = citation.id;
+    jump.textContent = 'View Citation ›';
+    jump.addEventListener('click', () => onInspectCitation(citation.id));
+  }
   el('p', 'wardrobe-requirement', card).textContent = citation.description;
   const meter = el('div', 'wardrobe-progress', card);
   meter.setAttribute('role', 'progressbar');
@@ -518,9 +601,11 @@ export function syncItemCta(equipButton: HTMLButtonElement, opts: {
   price: number | null;
   isTrophy: boolean;
   goldStars: number;
+  requiredClearLevelId?: string;
+  progressionMet?: boolean;
 }) {
-  const { owned, equipped, price, isTrophy, goldStars } = opts;
-  equipButton.classList.remove('is-buy', 'is-trophy-locked');
+  const { owned, equipped, price, isTrophy, goldStars, requiredClearLevelId } = opts;
+  equipButton.classList.remove('is-buy', 'is-trophy-locked', 'is-progression-locked');
   equipButton.title = '';
 
   if (owned) {
@@ -538,6 +623,15 @@ export function syncItemCta(equipButton: HTMLButtonElement, opts: {
     equipButton.textContent = 'Locked · Trophy';
     equipButton.disabled = true;
     equipButton.classList.add('is-trophy-locked');
+    return;
+  }
+
+  if (opts.progressionMet === false) {
+    const shortName = cosmeticLockShortName(requiredClearLevelId) ?? 'Locked';
+    equipButton.textContent = `Clear ${shortName}`;
+    equipButton.disabled = true;
+    equipButton.classList.add('is-progression-locked');
+    equipButton.title = cosmeticUnlockRequirement(requiredClearLevelId) ?? 'Locked behind campaign progression';
     return;
   }
 

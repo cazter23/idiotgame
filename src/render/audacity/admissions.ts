@@ -249,29 +249,30 @@ export function admissions(studio: Studio) {
   }
   studio.flush();
 
+  // Mount ADMISSIONS & APPLICATION DENIED plaques flush on the recessed lintel face (in front of lintel, behind Gary's z=0 plane).
   studio.panel(
     'gateName',
     gate.x,
-    gate.groundY - 244,
-    0.432,
-    166,
-    25,
+    gate.groundY - 257,
+    -0.2,
+    154,
+    20,
     (c) => {
-      rect(c, navy, 0, 0, 166, 25);
-      label(c, 'ADMISSIONS', 83, 13, 17);
+      rect(c, navy, 0, 0, 154, 20);
+      label(c, 'ADMISSIONS', 77, 10.5, 15);
     },
     2,
   );
   return studio.panel(
     'denied',
     gate.x,
-    gate.groundY - 244,
-    0.61,
-    244,
-    38,
+    gate.groundY - 257,
+    -0.14,
+    224,
+    32,
     (c) => {
-      rect(c, '#962a39', 0, 0, 244, 38, 6);
-      label(c, 'APPLICATION DENIED', 122, 20, 17, ivory);
+      rect(c, '#962a39', 0, 0, 224, 32, 6);
+      label(c, 'APPLICATION DENIED', 112, 17, 15, ivory);
     },
     2,
   );

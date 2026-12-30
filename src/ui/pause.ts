@@ -6,6 +6,7 @@ import './pause/responsive.css';
 import './field-kit.css';
 import './summary-folder.css';
 import './levels.css';
+import './sprint-guide.css';
 import type { AudioMode } from '../audio/game-audio';
 import { LEVELS, getLevel, nextLevel, resolveLevelId, type GameMode } from '../sim/level';
 import type { PowerKind } from '../sim/powers';
@@ -43,6 +44,7 @@ import {
 } from './level-select';
 import { trapTabKey, isTypingTarget } from './menu-nav';
 import { RunSummary, type RunCompletionMeta, type SprintLeaderboardSummaryState } from './run-summary';
+import { closeSprintGuideIfOpen, isSprintGuideOpen, openSprintGuide } from './sprint-guide';
 import type { SprintRecord } from './run-records';
 import { formatKeyLabel, type GameSettings, type SettingsStore } from './settings';
 import { SettingsPanel } from './settings-panel';
@@ -123,6 +125,7 @@ export class Pause {
   private readonly muteBtn: HTMLButtonElement;
   private readonly restartBtn: HTMLButtonElement;
   private readonly switchOfficialBtn: HTMLButtonElement;
+  private readonly sprintGuideBtn: HTMLButtonElement;
   private readonly pauseMeta: HTMLElement;
   private readonly trailReadout: HTMLElement;
   private readonly trailTrack: HTMLElement;
@@ -203,12 +206,20 @@ export class Pause {
       resume: () => this.resume(),
       restart: () => this.hooks.onRestart(),
       switchOfficial: () => this.switchToOfficial(),
+      openSprintGuide: () => {
+        openSprintGuide({
+          levelId: this.getSim().level.id,
+          onCue: (cue) => this.hooks.onCue(cue),
+          returnFocus: this.sprintGuideBtn,
+        });
+      },
       openLevels: () => this.openLevels('menu'),
       openSettings: () => this.openSettings(),
       toTitle: () => this.toTitle(),
     });
     this.restartBtn = pause.restart;
     this.switchOfficialBtn = pause.switchOfficial;
+    this.sprintGuideBtn = pause.sprintGuide;
     this.pauseMeta = pause.meta;
     this.trailReadout = pause.trailReadout;
     this.trailTrack = pause.trailTrack;
@@ -992,7 +1003,9 @@ export class Pause {
 
     const citePill = counts.unseenCitations > 0
       ? `<span class="title-count-pill is-new">${counts.unseenCitations} new</span>`
-      : '';
+      : state.unlockedCitations.length > 0
+        ? `<span class="title-count-pill is-earned">${state.unlockedCitations.length}/${CITATIONS.length}</span>`
+        : '';
     this.titleRankBadge.innerHTML = `${rankBadge(rank.rank)}
       <span class="title-career-copy">
         <span class="title-career-label">Career · Citations ${citePill}</span>
@@ -1099,6 +1112,7 @@ export class Pause {
         stats: this.stats,
         restartBtn: this.restartBtn,
         switchOfficialBtn: this.switchOfficialBtn,
+        sprintGuideBtn: this.sprintGuideBtn,
         pauseHelp: this.pauseHelp,
       },
     });
@@ -1106,6 +1120,7 @@ export class Pause {
 
   private onKey(event: KeyboardEvent) {
     if (isInsideArchives(event.target)) return;
+    if (isSprintGuideOpen()) return;
     if (this.editorActive || this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.settingsPanel.isCapturingKey) return;
     const target = event.target;
@@ -1145,6 +1160,7 @@ export class Pause {
       if (view === 'community') {
         if (!event.repeat && event.key === 'Escape') {
           event.preventDefault();
+          if (this.lazy.dismissCommunitySubModal()) return;
           this.set(this.returnFromCommunity);
         }
         return;
@@ -1219,6 +1235,7 @@ export class Pause {
 
   private set(state: PauseState, silent = false) {
     if (state === this.state) return;
+    closeSprintGuideIfOpen();
     if (this.state === 'settings') this.settingsPanel.onClose();
     if (this.state === 'summary' && state !== 'summary') this.summaryIsIntermission = false;
     if (this.state === 'wardrobe') {

@@ -1,9 +1,9 @@
 import { SKILL } from './config';
 import type { DeathKind } from './gary';
-import { LEVELS, type GameMode } from './level';
+import { LEVELS, getLevel, type GameMode } from './level';
 import { ALL_SPOT_POWERS, type PowerKind, type SpotPowerKind } from './powers';
 import { countActiveModifiers, waiverStarMultiplier } from './modifiers';
-import { HR_RANKS, computeCareerRank, type HrRankDef } from './progression';
+import { HR_RANKS, caseNumberForLevel, computeCareerRank, type HrRankDef } from './progression';
 import type { Modifiers, SimEvent } from './sim';
 import {
   appendStoryId,
@@ -106,6 +106,8 @@ export interface GarySkinDef {
   /** Gold Star cost, 0 for free default, or null for Trophy / Citation-only skins. */
   price: number | null;
   citationId: CitationId | null;
+  /** Campaign mountain clear required before this item can be purchased with Gold Stars. */
+  requiredClearLevelId?: string;
   /** How this outfit is unlocked; derived from id/price/citationId when omitted. */
   unlockSource?: UnlockSource;
   /** Playful hint shown in the inspector for easter-egg skins without a Citation card. */
@@ -117,6 +119,7 @@ export interface PowerFxDef {
   name: string;
   tagline: string;
   price: number;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -125,6 +128,7 @@ export interface EarthSkinDef {
   name: string;
   tagline: string;
   price: number;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -133,6 +137,7 @@ export interface BoulderSkinDef {
   name: string;
   tagline: string;
   price: number;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -141,6 +146,7 @@ export interface NimbusSkinDef {
   name: string;
   tagline: string;
   price: number;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -150,6 +156,7 @@ export interface ChronoSkinDef {
   tagline: string;
   price: number | null;
   citationId?: CitationId;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -158,6 +165,7 @@ export interface TetherSkinDef {
   name: string;
   tagline: string;
   price: number;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -168,6 +176,7 @@ export interface ShrineMonumentDef {
   /** Gold Star cost, 0 for default, or null for Trophy-only shrines. */
   price: number | null;
   citationId?: CitationId;
+  requiredClearLevelId?: string;
   swatch: CosmeticSwatch;
 }
 
@@ -193,17 +202,17 @@ export const GARY_SKINS: readonly GarySkinDef[] = [
   { id: 'classic', name: 'Classic Gary', tagline: 'Original beanie. Zero survival instincts.', price: 0, citationId: null, unlockSource: 'default' },
   { id: 'tourist', name: 'Sunscreen Tourist', tagline: 'Here for the view and several preventable accidents.', price: 55, citationId: null, unlockSource: 'stars' },
   { id: 'beekeeper', name: 'Bee-Keeper Gary', tagline: 'The veil is protective. The hugging is not.', price: 70, citationId: null, unlockSource: 'stars' },
-  { id: 'skipro', name: '80s Ski-Pro', tagline: 'Neon is a legally recognised safety feature.', price: 80, citationId: null, unlockSource: 'stars' },
   { id: 'crashtest', name: 'Crash-Test Gary', tagline: 'Seven incidents. Somehow still employee of the month.', price: 75, citationId: null, unlockSource: 'stars' },
-  { id: 'tinfoil', name: 'Tin-Foil Gary', tagline: 'The mountain is hiding something. Probably another mountain.', price: 85, citationId: null, unlockSource: 'stars' },
   { id: 'safety', name: 'HR Safety Intern', tagline: 'High-vis vest. Low-risk climb. Paperwork immaculate.', price: 90, citationId: null, unlockSource: 'stars' },
-  { id: 'wizard', name: 'Combo Wizard', tagline: 'Turns three good saves into one suspicious robe.', price: 100, citationId: null, unlockSource: 'stars' },
-  { id: 'cloudhopper', name: 'Cloud Hopper', tagline: 'Fragile cargo. Miraculous delivery.', price: 105, citationId: null, unlockSource: 'stars' },
-  { id: 'stunt', name: 'Stunt Gary', tagline: 'Signed the waiver without reading past “danger”.', price: 120, citationId: null, unlockSource: 'stars' },
-  { id: 'explorer', name: 'Volcano Explorer', tagline: 'Pith helmet rated for mild lava and severe overconfidence.', price: 95, citationId: null, unlockSource: 'stars' },
-  { id: 'tiki', name: 'Lava Luau Gary', tagline: 'Tiki headband, hibiscus shirt, zero fear of active calderas.', price: 115, citationId: null, unlockSource: 'stars' },
-  { id: 'nomad', name: 'Mirage Nomad', tagline: 'Cardboard sun-hood, linen scarf, zero hydration strategy.', price: 95, citationId: null, unlockSource: 'stars' },
-  { id: 'executive', name: 'Executive Gary', tagline: 'Crooked power tie, moon-boot cuffs, pending HR approval.', price: 125, citationId: null, unlockSource: 'stars' },
+  { id: 'tinfoil', name: 'Tin-Foil Gary', tagline: 'The mountain is hiding something. Probably another mountain.', price: 85, citationId: null, requiredClearLevelId: 'tutorial', unlockSource: 'stars' },
+  { id: 'wizard', name: 'Combo Wizard', tagline: 'Turns three good saves into one suspicious robe.', price: 100, citationId: null, requiredClearLevelId: 'tutorial', unlockSource: 'stars' },
+  { id: 'skipro', name: '80s Ski-Pro', tagline: 'Neon is a legally recognised safety feature.', price: 80, citationId: null, requiredClearLevelId: 'mt-blunder', unlockSource: 'stars' },
+  { id: 'cloudhopper', name: 'Cloud Hopper', tagline: 'Fragile cargo. Miraculous delivery.', price: 105, citationId: null, requiredClearLevelId: 'mt-blunder', unlockSource: 'stars' },
+  { id: 'stunt', name: 'Stunt Gary', tagline: 'Signed the waiver without reading past “danger”.', price: 120, citationId: null, requiredClearLevelId: 'mt-wipeout', unlockSource: 'stars' },
+  { id: 'explorer', name: 'Volcano Explorer', tagline: 'Pith helmet rated for mild lava and severe overconfidence.', price: 95, citationId: null, requiredClearLevelId: 'mt-sizzle', unlockSource: 'stars' },
+  { id: 'tiki', name: 'Lava Luau Gary', tagline: 'Tiki headband, hibiscus shirt, zero fear of active calderas.', price: 115, citationId: null, requiredClearLevelId: 'mt-sizzle', unlockSource: 'stars' },
+  { id: 'nomad', name: 'Mirage Nomad', tagline: 'Cardboard sun-hood, linen scarf, zero hydration strategy.', price: 95, citationId: null, requiredClearLevelId: 'mt-mirage', unlockSource: 'stars' },
+  { id: 'executive', name: 'Executive Gary', tagline: 'Crooked power tie, moon-boot cuffs, pending HR approval.', price: 125, citationId: null, requiredClearLevelId: 'mt-audacity', unlockSource: 'stars' },
   { id: 'silver', name: 'Silver Deity Gary', tagline: 'One mountain perfected. Chrome-plated humility.', price: null, citationId: 'silver-ascension', unlockSource: 'citation' },
   { id: 'deity', name: 'Golden Deity Gary', tagline: 'Every peak perfected. Officially too shiny for HR.', price: null, citationId: 'sunset-legend', unlockSource: 'citation' },
   { id: 'marmot', name: 'Marmot Gary', tagline: 'The promotion went to his head. And his tail.', price: null, citationId: null, unlockSource: 'secret' },
@@ -241,6 +250,7 @@ export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
     name: 'Aurora Borealis',
     tagline: 'Mint/cyan/violet wind ribbons, crystal ice pillars, polar-glow Nimbus.',
     price: 110,
+    requiredClearLevelId: 'mt-wipeout',
     swatch: { primary: '#56f0c8', secondary: '#72b8ff', accent: '#b07dff' },
   },
   {
@@ -248,6 +258,7 @@ export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
     name: 'Volcanic Ember',
     tagline: 'Ember-spark gusts, obsidian magma-veined pillars, glowing boulders.',
     price: 130,
+    requiredClearLevelId: 'mt-sizzle',
     swatch: { primary: '#ff6a2b', secondary: '#342b38', accent: '#ffd24a' },
   },
   {
@@ -255,6 +266,7 @@ export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
     name: 'Ink & Pop',
     tagline: 'Bold comic halftone cyan, gold, and magenta power bursts.',
     price: 150,
+    requiredClearLevelId: 'mt-mirage',
     swatch: { primary: '#26d6f5', secondary: '#ff42a1', accent: '#ffe135' },
   },
   {
@@ -262,6 +274,7 @@ export const DIVINE_FX_THEMES: readonly PowerFxDef[] = [
     name: 'Celestial Bureaucracy',
     tagline: 'Sticky-note gusts, gold-stamp bursts, crisp parchment pillars.',
     price: 135,
+    requiredClearLevelId: 'mt-audacity',
     swatch: { primary: '#f5e6b3', secondary: '#2f4570', accent: '#e84438' },
   },
 ];
@@ -293,6 +306,7 @@ export const EARTH_SKINS: readonly EarthSkinDef[] = [
     name: 'Mountain Totem',
     tagline: 'Carved faces of Gary, a bear, and one deeply judgmental marmot.',
     price: 115,
+    requiredClearLevelId: 'mt-blunder',
     swatch: { primary: '#a66a3e', secondary: '#5d7f3a', accent: '#f2c48a' },
   },
   {
@@ -300,6 +314,7 @@ export const EARTH_SKINS: readonly EarthSkinDef[] = [
     name: 'Crystal Geode Spire',
     tagline: 'Faceted alpine amethyst erupting with suspiciously high resale value.',
     price: 135,
+    requiredClearLevelId: 'mt-wipeout',
     swatch: { primary: '#7d4ce0', secondary: '#c9a8ff', accent: '#5ff0ff' },
   },
   {
@@ -307,6 +322,7 @@ export const EARTH_SKINS: readonly EarthSkinDef[] = [
     name: 'Sun Obelisk',
     tagline: 'Carved sandstone monolith with a mildly floating golden cap.',
     price: 125,
+    requiredClearLevelId: 'mt-mirage',
     swatch: { primary: '#d9a45b', secondary: '#2c9fb8', accent: '#ffd65c' },
   },
 ];
@@ -338,6 +354,7 @@ export const BOULDER_SKINS: readonly BoulderSkinDef[] = [
     name: 'Mirror Disco Ball',
     tagline: '100% reflective funk rolling downhill at unsafe speeds.',
     price: 125,
+    requiredClearLevelId: 'mt-blunder',
     swatch: { primary: '#dfe7f2', secondary: '#9fb2c8', accent: '#ff5fb0' },
   },
   {
@@ -345,6 +362,7 @@ export const BOULDER_SKINS: readonly BoulderSkinDef[] = [
     name: 'Molten Meteor',
     tagline: 'Freshly chipped from the sun. Still sizzling.',
     price: 140,
+    requiredClearLevelId: 'mt-sizzle',
     swatch: { primary: '#2d2628', secondary: '#ff5a14', accent: '#ffd24a' },
   },
   {
@@ -352,6 +370,7 @@ export const BOULDER_SKINS: readonly BoulderSkinDef[] = [
     name: 'Full Moon',
     tagline: 'Pulled straight out of overtime orbit. Mildly grumpy.',
     price: 135,
+    requiredClearLevelId: 'mt-audacity',
     swatch: { primary: '#e8edf7', secondary: '#2e3a6a', accent: '#8fe7ff' },
   },
 ];
@@ -383,6 +402,7 @@ export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
     name: 'Wobbly Jello Mold',
     tagline: 'Translucent lime physics. Certified jiggly.',
     price: 115,
+    requiredClearLevelId: 'mt-wipeout',
     swatch: { primary: '#8ce63a', secondary: '#d9ff9e', accent: '#f2f5f8' },
   },
   {
@@ -390,6 +410,7 @@ export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
     name: 'Retro UFO Saucer',
     tagline: 'Chrome flying saucer with a gentle tractor-beam lift.',
     price: 135,
+    requiredClearLevelId: 'mt-mirage',
     swatch: { primary: '#cfd8e4', secondary: '#5ef2ff', accent: '#ff42a1' },
   },
   {
@@ -397,6 +418,7 @@ export const NIMBUS_SKINS: readonly NimbusSkinDef[] = [
     name: 'Royal Velvet Cushion',
     tagline: 'Plush tufted VIP pillow. Certified soft landings for questionable decisions.',
     price: 125,
+    requiredClearLevelId: 'mt-audacity',
     swatch: { primary: '#b5223e', secondary: '#ffd55a', accent: '#7a1228' },
   },
 ];
@@ -414,6 +436,7 @@ export const CHRONO_SKINS: readonly ChronoSkinDef[] = [
   },
   {
     id: 'universe', name: 'Pocket Universe', price: 140,
+    requiredClearLevelId: 'mt-mirage',
     tagline: 'Three planets. One black hole. No forwarding address.',
     swatch: { primary: '#633ab8', secondary: '#85efff', accent: '#ffab65' },
   },
@@ -461,6 +484,7 @@ export const TETHER_SKINS: readonly TetherSkinDef[] = [
     name: 'Cyber Laser Chain',
     tagline: 'Octagonal neon energy emitter firing a crackling cyan-magenta plasma beam.',
     price: 125,
+    requiredClearLevelId: 'mt-sizzle',
     swatch: { primary: '#38f2ff', secondary: '#ff3ec8', accent: '#23263d' },
   },
   {
@@ -468,6 +492,7 @@ export const TETHER_SKINS: readonly TetherSkinDef[] = [
     name: 'Rainbow Candy Ribbon',
     tagline: 'Glossy peppermint candy halo streaming a pastel carnival ribbon and sprinkles.',
     price: 140,
+    requiredClearLevelId: 'mt-mirage',
     swatch: { primary: '#ff6ba8', secondary: '#ffe052', accent: '#6ee8ff' },
   },
   {
@@ -475,6 +500,7 @@ export const TETHER_SKINS: readonly TetherSkinDef[] = [
     name: 'Velvet Rope',
     tagline: 'Pearly Gates intake queue stanchion. No cutting in line.',
     price: 110,
+    requiredClearLevelId: 'mt-audacity',
     swatch: { primary: '#b01f3d', secondary: '#ffd45c', accent: '#8a1730' },
   },
 ];
@@ -499,6 +525,7 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     name: 'Snowman Altar',
     tagline: 'Cheerful mini snowman wearing Gary’s spare beanie.',
     price: 75,
+    requiredClearLevelId: 'mt-wipeout',
     swatch: { primary: '#eef6ff', secondary: '#e0473c', accent: '#ff9645' },
   },
   {
@@ -513,6 +540,7 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     name: 'Neon Halo Sign',
     tagline: 'Glowing retro roadside halo beacon.',
     price: 120,
+    requiredClearLevelId: 'mt-mirage',
     swatch: { primary: '#ff4fd8', secondary: '#3cf2ff', accent: '#ffe14d' },
   },
   {
@@ -520,6 +548,7 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     name: 'Tiki Torch Shrine',
     tagline: 'Carved basalt tiki totem crowned with a crackling jungle fire bowl.',
     price: 90,
+    requiredClearLevelId: 'mt-sizzle',
     swatch: { primary: '#4e434a', secondary: '#ff8229', accent: '#2ea85e' },
   },
   {
@@ -527,6 +556,7 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     name: 'Retro Lava Lamp',
     tagline: 'Groovy 1970s molten wax monument. OSHA has questions.',
     price: 125,
+    requiredClearLevelId: 'mt-sizzle',
     swatch: { primary: '#ff6224', secondary: '#ffd24a', accent: '#c8d2de' },
   },
   {
@@ -542,6 +572,7 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     name: 'Desert Oasis',
     tagline: 'Inflatable palm and a suspiciously shimmering mirage puddle.',
     price: 90,
+    requiredClearLevelId: 'mt-mirage',
     swatch: { primary: '#d9b37a', secondary: '#45d6cc', accent: '#2f9e72' },
   },
   {
@@ -549,6 +580,7 @@ export const SHRINE_MONUMENTS: readonly ShrineMonumentDef[] = [
     name: 'Approved Stamp',
     tagline: 'A towering rubber stamp enshrining Form 27B in gold.',
     price: 115,
+    requiredClearLevelId: 'mt-audacity',
     swatch: { primary: '#e6dfd1', secondary: '#ffd24a', accent: '#d9382e' },
   },
 ];
@@ -1045,10 +1077,36 @@ export function pickShuffleSkin(
   return choices[Math.floor(roll * choices.length)] ?? state.equippedSkin;
 }
 
+/** True when a star-priced cosmetic's campaign progression gate has been met. */
+export function isCosmeticProgressionMet(
+  state: Readonly<CareerState>,
+  requiredClearLevelId?: string,
+): boolean {
+  if (!requiredClearLevelId) return true;
+  if (state.progressionUnlockedAll) return true;
+  return state.campaignClears.includes(requiredClearLevelId);
+}
+
+/** Plain-English unlock requirement for a mountain-gated cosmetic (e.g. "Clear Case #004 (Mt. Sizzle)"). */
+export function cosmeticUnlockRequirement(requiredClearLevelId?: string): string | null {
+  if (!requiredClearLevelId) return null;
+  const name = getLevel(requiredClearLevelId)?.name ?? requiredClearLevelId;
+  const code = caseNumberForLevel(requiredClearLevelId);
+  return code ? `Clear ${code} (${name})` : `Clear ${name}`;
+}
+
+/** Compact mountain name for card plates and disabled purchase CTAs (e.g. "Mt. Sizzle", "Foothills"). */
+export function cosmeticLockShortName(requiredClearLevelId?: string): string | null {
+  if (!requiredClearLevelId) return null;
+  const name = getLevel(requiredClearLevelId)?.name ?? requiredClearLevelId;
+  return name.replace(/^Sunny\s+/i, '');
+}
+
 export function buySkin(state: CareerState, skinId: GarySkinId): PurchaseResult {
   const skin = SKIN_BY_ID.get(skinId);
   if (!skin || skin.price === null || skin.price <= 0) return { state, purchased: false };
   if (isSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < skin.price) return { state, purchased: false };
   return {
     state: {
@@ -1066,6 +1124,7 @@ export function buyPowerFx(state: CareerState, fxId: PowerFxId): PurchaseResult 
   const fx = POWER_FX_BY_ID.get(fxId);
   if (!fx || fx.price <= 0) return { state, purchased: false };
   if (isPowerFxUnlocked(state, fxId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, fx.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < fx.price) return { state, purchased: false };
   return {
     state: {
@@ -1082,6 +1141,7 @@ export function buyEarthSkin(state: CareerState, skinId: EarthSkinId): PurchaseR
   const skin = EARTH_SKIN_BY_ID.get(skinId);
   if (!skin || skin.price <= 0) return { state, purchased: false };
   if (isEarthSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < skin.price) return { state, purchased: false };
   return {
     state: {
@@ -1098,6 +1158,7 @@ export function buyBoulderSkin(state: CareerState, skinId: BoulderSkinId): Purch
   const skin = BOULDER_SKIN_BY_ID.get(skinId);
   if (!skin || skin.price <= 0) return { state, purchased: false };
   if (isBoulderSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < skin.price) return { state, purchased: false };
   return {
     state: {
@@ -1114,6 +1175,7 @@ export function buyNimbusSkin(state: CareerState, skinId: NimbusSkinId): Purchas
   const skin = NIMBUS_SKIN_BY_ID.get(skinId);
   if (!skin || skin.price <= 0) return { state, purchased: false };
   if (isNimbusSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < skin.price) return { state, purchased: false };
   return {
     state: {
@@ -1130,6 +1192,7 @@ export function buyTetherSkin(state: CareerState, skinId: TetherSkinId): Purchas
   const skin = TETHER_SKIN_BY_ID.get(skinId);
   if (!skin || skin.price <= 0) return { state, purchased: false };
   if (isTetherSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < skin.price) return { state, purchased: false };
   return {
     state: {
@@ -1146,6 +1209,7 @@ export function buyChronoSkin(state: CareerState, skinId: ChronoSkinId): Purchas
   const skin = CHRONO_SKIN_BY_ID.get(skinId);
   if (!skin || skin.price === null || skin.price <= 0) return { state, purchased: false };
   if (isChronoSkinUnlocked(state, skinId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, skin.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < skin.price) return { state, purchased: false };
   return {
     state: {
@@ -1163,6 +1227,7 @@ export function buyShrine(state: CareerState, shrineId: ShrineMonumentId): Purch
   const shrine = SHRINE_BY_ID.get(shrineId);
   if (!shrine || shrine.price === null || shrine.price <= 0) return { state, purchased: false };
   if (isShrineUnlocked(state, shrineId)) return { state, purchased: false };
+  if (!isCosmeticProgressionMet(state, shrine.requiredClearLevelId)) return { state, purchased: false };
   if (state.goldStars < shrine.price) return { state, purchased: false };
   return {
     state: {

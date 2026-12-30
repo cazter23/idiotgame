@@ -133,6 +133,44 @@ export function renderRewardsSummary(ctx: RewardsSummaryContext): RewardsSummary
     summaryBtn.innerHTML = `<span>★ ${escapeHtml(parts.join(' · '))}</span><b>View Rewards ›</b>`;
     summaryBtn.addEventListener('click', () => ctx.selectPage('pay', true));
     strip.appendChild(summaryBtn);
+
+    if (latestUnlocks.length > 0) {
+      const pills = document.createElement('div');
+      pills.className = 'summary-earned-citations';
+      pills.setAttribute('aria-label', 'Earned citations this run');
+      const shown = latestUnlocks.slice(0, 3);
+      for (const id of shown) {
+        const citation = CITATIONS.find((entry) => entry.id === id);
+        if (!citation) continue;
+        const pill = document.createElement('button');
+        pill.type = 'button';
+        pill.className = `summary-earned-citation-pill${citation.trophyReward ? ' is-trophy' : ''}`;
+        pill.dataset.summaryCitation = id;
+        const iconMark = citation.trophyReward ? '🏆' : '★';
+        pill.innerHTML =
+          `<span class="sec-mark" aria-hidden="true">${iconMark}</span>` +
+          `<span class="sec-title">${escapeHtml(citation.title)}</span>` +
+          `<b class="sec-stars">+${citation.rewardStars} ★</b>`;
+        pill.addEventListener('click', () => {
+          if (hooks.onOpenCareer) {
+            hooks.onOpenCareer({ tab: 'citations', citationId: id, citationFilter: 'all' });
+          } else {
+            ctx.selectPage('pay', true);
+          }
+        });
+        pills.appendChild(pill);
+      }
+      if (latestUnlocks.length > shown.length) {
+        const more = document.createElement('button');
+        more.type = 'button';
+        more.className = 'summary-earned-citation-more';
+        more.textContent = `+${latestUnlocks.length - shown.length} more ›`;
+        more.addEventListener('click', () => ctx.selectPage('pay', true));
+        pills.appendChild(more);
+      }
+      strip.appendChild(pills);
+    }
+
     summitPane.appendChild(strip);
     earnedStrip = strip;
   }

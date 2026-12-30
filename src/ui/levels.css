@@ -552,7 +552,8 @@
   color: #163b5c;
   box-shadow: 0 1px 0 var(--ink);
 }
-.levels-leaderboard-btn {
+.levels-leaderboard-btn,
+.levels-sprint-guide-btn {
   display: inline-flex;
   align-items: center;
   padding: 3px 9px;
@@ -564,7 +565,12 @@
   font: 800 12px/1.1 var(--body);
   cursor: pointer;
 }
-.levels-leaderboard-btn:hover { background: #ffe9b5; }
+.levels-sprint-guide-btn {
+  background: linear-gradient(180deg, #ffe79e 0%, #ffc857 100%);
+}
+.levels-leaderboard-btn:hover,
+.levels-sprint-guide-btn:hover { background: #ffe9b5; }
+.levels-sprint-guide-btn:hover { background: #ffdb73; }
 .sprint-mode-options[hidden] { display: none; }
 
 

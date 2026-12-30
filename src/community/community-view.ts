@@ -26,6 +26,8 @@ export interface CommunityViewHooks {
   onRemixCourse: (course: CommunityCourseDetail) => void;
   onCreateCourse: () => void;
   onCue?: (cue: 'paper' | 'start' | 'stamp') => void;
+  /** Optional page size override (defaults to COMMUNITY_LIMITS.defaultPageSize). */
+  pageSize?: number;
 }
 
 const TABS: ReadonlyArray<{ id: CourseSortTab; label: string }> = [
@@ -93,23 +95,39 @@ export class CommunityView {
   private readonly diffSelect: HTMLSelectElement;
   private readonly tabButtons = new Map<CourseSortTab, HTMLButtonElement>();
   private readonly grid: HTMLElement;
+  private readonly scrollEl: HTMLElement;
   private readonly statusBar: HTMLElement;
-  private readonly loadMoreWrap: HTMLElement;
-  private readonly loadMoreBtn: HTMLButtonElement;
+  private readonly countLabel: HTMLElement;
+  private readonly resetFiltersBtn: HTMLButtonElement;
+  private readonly densityBtn: HTMLButtonElement;
+  private readonly pagerWrap: HTMLElement;
+  private readonly prevPageBtn: HTMLButtonElement;
+  private readonly pageLabel: HTMLElement;
+  private readonly nextPageBtn: HTMLButtonElement;
   private readonly drawerHost: HTMLElement;
 
+  private readonly pageSize: number;
   private tab: CourseSortTab = 'featured';
   private searchText = '';
   private themeFilter: LevelVisualTheme | 'all' = 'all';
   private diffFilter: CourseDifficulty | 'all' = 'all';
+  private compact = false;
   private items: CommunityCourseSummary[] = [];
+  private pageCursors: Array<string | null> = [null];
+  private pageIndex = 0;
+  private pageTotal: number | undefined = undefined;
   private nextCursor: string | null = null;
   private loading = false;
   private loadSeq = 0;
   private searchTimer: number | null = null;
+  private drawerReturnFocus: HTMLElement | null = null;
 
   constructor(private readonly root: HTMLElement, private readonly hooks: CommunityViewHooks) {
     this.root.replaceChildren();
+    this.pageSize = Math.max(
+      1,
+      Math.min(COMMUNITY_LIMITS.maxPageSize, hooks.pageSize ?? COMMUNITY_LIMITS.defaultPageSize),
+    );
 
     // Header
     const head = makeEl('div', 'comm-head');
@@ -189,6 +207,7 @@ export class CommunityView {
         this.syncTabs();
         void this.refresh(true);
       });
+      btn.addEventListener('keydown', (event) => this.onTabKey(event, spec.id));
       this.tabButtons.set(spec.id, btn);
       tabBar.appendChild(btn);
     }
@@ -201,6 +220,7 @@ export class CommunityView {
     this.searchInput.setAttribute('aria-label', 'Search community courses');
     this.searchInput.addEventListener('input', () => {
       this.searchText = this.searchInput.value;
+      this.syncToolbar();
       if (this.searchTimer !== null) window.clearTimeout(this.searchTimer);
       this.searchTimer = window.setTimeout(() => {
         this.searchTimer = null;
@@ -217,6 +237,7 @@ export class CommunityView {
     this.themeSelect.addEventListener('change', () => {
       this.themeFilter = this.themeSelect.value as LevelVisualTheme | 'all';
       this.hooks.onCue?.('paper');
+      this.syncToolbar();
       void this.refresh(true);
     });
 
@@ -229,32 +250,84 @@ export class CommunityView {
     this.diffSelect.addEventListener('change', () => {
       this.diffFilter = this.diffSelect.value as CourseDifficulty | 'all';
       this.hooks.onCue?.('paper');
+      this.syncToolbar();
       void this.refresh(true);
     });
 
     filters.append(this.searchInput, this.themeSelect, this.diffSelect);
 
+    // Compact results count, reset-filters chip, and view density toggle
+    const toolbar = makeEl('div', 'comm-toolbar');
+    this.countLabel = makeEl('span', 'comm-count', '');
+    this.countLabel.setAttribute('aria-live', 'polite');
+
+    const toolbarActions = makeEl('div', 'comm-toolbar-actions');
+    this.resetFiltersBtn = makeEl('button', 'comm-chip-btn comm-reset-btn', 'Reset filters');
+    this.resetFiltersBtn.type = 'button';
+    this.resetFiltersBtn.hidden = true;
+    this.resetFiltersBtn.addEventListener('click', () => this.resetFilters());
+
+    this.densityBtn = makeEl('button', 'comm-chip-btn comm-density-btn', 'Compact view');
+    this.densityBtn.type = 'button';
+    this.densityBtn.setAttribute('aria-pressed', 'false');
+    this.densityBtn.title = 'Toggle compact course list';
+    this.densityBtn.addEventListener('click', () => {
+      this.compact = !this.compact;
+      this.grid.classList.toggle('is-compact', this.compact);
+      this.densityBtn.setAttribute('aria-pressed', String(this.compact));
+      this.densityBtn.classList.toggle('is-active', this.compact);
+      this.densityBtn.textContent = this.compact ? 'Card view' : 'Compact view';
+      this.hooks.onCue?.('paper');
+    });
+    toolbarActions.append(this.resetFiltersBtn, this.densityBtn);
+    toolbar.append(this.countLabel, toolbarActions);
+
     this.statusBar = makeEl('div', 'comm-status');
     this.statusBar.hidden = true;
 
     const scroll = makeEl('div', 'comm-scroll');
+    this.scrollEl = scroll;
     this.grid = makeEl('div', 'comm-grid');
-    this.loadMoreWrap = makeEl('div', 'comm-more-wrap');
-    this.loadMoreWrap.hidden = true;
-    this.loadMoreBtn = makeEl('button', 'comm-btn comm-btn-secondary', 'Load More Courses');
-    this.loadMoreBtn.type = 'button';
-    this.loadMoreBtn.addEventListener('click', () => {
-      if (this.nextCursor && !this.loading) void this.refresh(false);
+    scroll.append(this.statusBar, this.grid);
+
+    // Pinned page-by-page navigation bar
+    this.pagerWrap = makeEl('nav', 'comm-pager');
+    this.pagerWrap.setAttribute('aria-label', 'Course pages');
+    this.pagerWrap.hidden = true;
+
+    this.prevPageBtn = makeEl('button', 'comm-btn comm-btn-secondary comm-prev-btn', '← Prev');
+    this.prevPageBtn.type = 'button';
+    this.prevPageBtn.disabled = true;
+    this.prevPageBtn.addEventListener('click', () => {
+      if (this.pageIndex > 0 && !this.loading) {
+        this.hooks.onCue?.('paper');
+        void this.loadPage(this.pageIndex - 1, 'pager-prev');
+      }
     });
-    this.loadMoreWrap.appendChild(this.loadMoreBtn);
-    scroll.append(this.statusBar, this.grid, this.loadMoreWrap);
+
+    this.pageLabel = makeEl('span', 'comm-page-label', 'Page 1');
+    this.pageLabel.setAttribute('aria-live', 'polite');
+
+    this.nextPageBtn = makeEl('button', 'comm-btn comm-btn-secondary comm-next-btn', 'Next →');
+    this.nextPageBtn.type = 'button';
+    this.nextPageBtn.disabled = true;
+    this.nextPageBtn.addEventListener('click', () => {
+      if (this.nextCursor && !this.loading) {
+        this.hooks.onCue?.('paper');
+        void this.loadPage(this.pageIndex + 1, 'pager-next');
+      }
+    });
+
+    this.pagerWrap.append(this.prevPageBtn, this.pageLabel, this.nextPageBtn);
 
     this.drawerHost = makeEl('div', 'comm-drawer-host');
     this.drawerHost.hidden = true;
 
-    this.root.append(head, tabBar, filters, scroll, this.drawerHost);
+    this.root.addEventListener('keydown', (event) => this.onBoardKey(event));
+    this.root.append(head, tabBar, filters, toolbar, scroll, this.pagerWrap, this.drawerHost);
     this.syncTabs();
     this.syncHeaderMeta();
+    this.syncToolbar();
   }
 
   private addOption(select: HTMLSelectElement, value: string, label: string): void {
@@ -264,12 +337,121 @@ export class CommunityView {
     select.appendChild(opt);
   }
 
+  private onTabKey(event: KeyboardEvent, current: CourseSortTab): void {
+    const key = event.key.toLowerCase();
+    const order = TABS.map((spec) => spec.id);
+    const idx = order.indexOf(current);
+    if (idx < 0) return;
+    let nextIdx = -1;
+    if (key === 'arrowright' || key === 'd') nextIdx = (idx + 1) % order.length;
+    else if (key === 'arrowleft' || key === 'a') nextIdx = (idx - 1 + order.length) % order.length;
+    else if (key === 'home') nextIdx = 0;
+    else if (key === 'end') nextIdx = order.length - 1;
+    if (nextIdx < 0) return;
+    event.preventDefault();
+    const next = order[nextIdx];
+    this.tabButtons.get(next)?.focus();
+    if (this.tab !== next) {
+      this.tab = next;
+      this.hooks.onCue?.('paper');
+      this.syncTabs();
+      void this.refresh(true);
+    }
+  }
+
+  private onBoardKey(event: KeyboardEvent): void {
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    if (event.key === 'Escape' && this.dismissSubModal()) {
+      event.preventDefault();
+      event.stopPropagation();
+      return;
+    }
+    if (!this.drawerHost.hidden) return;
+    const tag = (event.target as { tagName?: string } | null)?.tagName?.toUpperCase();
+    if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+    if (event.key === 'PageDown' && this.nextCursor && !this.loading) {
+      event.preventDefault();
+      this.hooks.onCue?.('paper');
+      void this.loadPage(this.pageIndex + 1, 'first-card');
+    } else if (event.key === 'PageUp' && this.pageIndex > 0 && !this.loading) {
+      event.preventDefault();
+      this.hooks.onCue?.('paper');
+      void this.loadPage(this.pageIndex - 1, 'first-card');
+    }
+  }
+
+  /** Close an open course detail drawer or inline handle editor before leaving the board. */
+  dismissSubModal(): boolean {
+    if (!this.drawerHost.hidden) {
+      this.closeDrawer(true);
+      return true;
+    }
+    if (!this.handleForm.hidden) {
+      this.cancelHandleEdit();
+      return true;
+    }
+    return false;
+  }
+
+  private hasActiveFilters(): boolean {
+    return this.searchText.trim().length > 0 || this.themeFilter !== 'all' || this.diffFilter !== 'all';
+  }
+
+  private resetFilters(): void {
+    if (this.searchTimer !== null) {
+      window.clearTimeout(this.searchTimer);
+      this.searchTimer = null;
+    }
+    this.searchText = '';
+    this.searchInput.value = '';
+    this.themeFilter = 'all';
+    this.themeSelect.value = 'all';
+    this.diffFilter = 'all';
+    this.diffSelect.value = 'all';
+    this.hooks.onCue?.('paper');
+    this.syncToolbar();
+    void this.refresh(true);
+  }
+
   private syncTabs(): void {
     for (const [id, btn] of this.tabButtons) {
       const active = id === this.tab;
       btn.classList.toggle('is-active', active);
       btn.setAttribute('aria-selected', String(active));
+      btn.tabIndex = active ? 0 : -1;
     }
+  }
+
+  private syncToolbar(): void {
+    this.resetFiltersBtn.hidden = !this.hasActiveFilters();
+    if (this.loading && this.items.length === 0) {
+      this.countLabel.textContent = 'Loading…';
+      return;
+    }
+    if (this.items.length === 0) {
+      this.countLabel.textContent = '0 courses';
+      return;
+    }
+    const start = this.pageIndex * this.pageSize + 1;
+    const end = start + this.items.length - 1;
+    if (typeof this.pageTotal === 'number' && this.pageTotal >= end) {
+      this.countLabel.textContent = `Showing ${start}–${end} of ${this.pageTotal}`;
+    } else {
+      this.countLabel.textContent = `Showing ${start}–${end}`;
+    }
+  }
+
+  private syncPager(): void {
+    const hasMultiplePages = this.pageIndex > 0 || Boolean(this.nextCursor);
+    this.pagerWrap.hidden = !hasMultiplePages;
+    this.prevPageBtn.disabled = this.loading || this.pageIndex <= 0;
+    this.nextPageBtn.disabled = this.loading || !this.nextCursor;
+    const totalPages = typeof this.pageTotal === 'number' && this.pageTotal > 0
+      ? Math.max(this.pageIndex + 1, Math.ceil(this.pageTotal / this.pageSize))
+      : null;
+    this.pageLabel.textContent = totalPages
+      ? `Page ${this.pageIndex + 1} of ${totalPages}`
+      : `Page ${this.pageIndex + 1}`;
   }
 
   private syncHeaderMeta(): void {
@@ -361,18 +543,33 @@ export class CommunityView {
   }
 
   async refresh(reset: boolean): Promise<void> {
+    if (reset) {
+      this.pageCursors = [null];
+      this.pageIndex = 0;
+      this.pageTotal = undefined;
+      this.nextCursor = null;
+      await this.loadPage(0);
+    } else if (this.nextCursor) {
+      await this.loadPage(this.pageIndex + 1);
+    }
+  }
+
+  private async loadPage(
+    targetIndex: number,
+    focusAfter?: 'first-card' | 'pager-prev' | 'pager-next',
+  ): Promise<void> {
+    if (targetIndex < 0 || targetIndex >= this.pageCursors.length) return;
     const seq = ++this.loadSeq;
     this.loading = true;
-    if (reset) {
-      this.nextCursor = null;
-      this.items = [];
+    this.pageIndex = targetIndex;
+    const cursor = this.pageCursors[targetIndex] ?? null;
+
+    if (targetIndex === 0 && this.items.length === 0) {
       this.statusBar.hidden = true;
       this.grid.replaceChildren(makeEl('div', 'comm-empty', 'Loading courses…'));
-      this.loadMoreWrap.hidden = true;
-    } else {
-      this.loadMoreBtn.disabled = true;
-      this.loadMoreBtn.textContent = 'Loading…';
     }
+    this.syncToolbar();
+    this.syncPager();
 
     try {
       const page = await getCommunityService().listCourses({
@@ -380,31 +577,65 @@ export class CommunityView {
         q: this.searchText,
         theme: this.themeFilter,
         difficulty: this.diffFilter,
-        cursor: reset ? null : this.nextCursor,
-        limit: COMMUNITY_LIMITS.defaultPageSize,
+        cursor,
+        limit: this.pageSize,
       });
       if (seq !== this.loadSeq) return;
-      this.items = reset ? page.items : [...this.items, ...page.items];
+      this.items = page.items;
       this.nextCursor = page.nextCursor;
+      this.pageTotal = page.total;
+      if (page.nextCursor) {
+        this.pageCursors[targetIndex + 1] = page.nextCursor;
+      } else {
+        this.pageCursors.length = targetIndex + 1;
+      }
+      this.loading = false;
       this.renderGrid();
+      this.scrollEl.scrollTop = 0;
+      this.syncToolbar();
+      this.syncPager();
+      this.restoreFocusAfterPageTurn(focusAfter);
     } catch (err) {
       if (seq !== this.loadSeq) return;
+      this.loading = false;
       const msg = err instanceof Error ? err.message : 'Could not load community courses.';
+      this.items = [];
+      this.nextCursor = null;
       this.grid.replaceChildren();
       const box = makeEl('div', 'comm-empty is-error');
       const p = makeEl('p', '', msg);
       const retry = makeEl('button', 'comm-btn comm-btn-secondary', 'Retry');
       retry.type = 'button';
-      retry.addEventListener('click', () => void this.refresh(true));
+      retry.addEventListener('click', () => void this.loadPage(this.pageIndex));
       box.append(p, retry);
       this.grid.appendChild(box);
-      this.loadMoreWrap.hidden = true;
+      this.syncToolbar();
+      this.syncPager();
     } finally {
       if (seq === this.loadSeq) {
         this.loading = false;
-        this.loadMoreBtn.disabled = false;
-        this.loadMoreBtn.textContent = 'Load More Courses';
+        this.syncPager();
       }
+    }
+  }
+
+  private restoreFocusAfterPageTurn(mode?: 'first-card' | 'pager-prev' | 'pager-next'): void {
+    if (!mode) return;
+    if (mode === 'first-card') {
+      const firstPlay = this.grid.querySelector<HTMLButtonElement>('.comm-play-btn');
+      (firstPlay ?? this.backButton).focus();
+      return;
+    }
+    if (mode === 'pager-next') {
+      if (!this.nextPageBtn.disabled) this.nextPageBtn.focus();
+      else if (!this.prevPageBtn.disabled) this.prevPageBtn.focus();
+      else this.grid.querySelector<HTMLButtonElement>('.comm-play-btn')?.focus();
+      return;
+    }
+    if (mode === 'pager-prev') {
+      if (!this.prevPageBtn.disabled) this.prevPageBtn.focus();
+      else if (!this.nextPageBtn.disabled) this.nextPageBtn.focus();
+      else this.grid.querySelector<HTMLButtonElement>('.comm-play-btn')?.focus();
     }
   }
 
@@ -421,16 +652,19 @@ export class CommunityView {
         btn.type = 'button';
         btn.addEventListener('click', () => this.hooks.onCreateCourse());
         empty.appendChild(btn);
+      } else if (this.hasActiveFilters()) {
+        const reset = makeEl('button', 'comm-btn comm-btn-secondary', 'Reset Filters');
+        reset.type = 'button';
+        reset.addEventListener('click', () => this.resetFilters());
+        empty.appendChild(reset);
       }
       this.grid.appendChild(empty);
-      this.loadMoreWrap.hidden = true;
       return;
     }
 
     for (const course of this.items) {
       this.grid.appendChild(this.buildCard(course));
     }
-    this.loadMoreWrap.hidden = !this.nextCursor;
   }
 
   private buildCard(course: CommunityCourseSummary): HTMLElement {
@@ -547,7 +781,7 @@ export class CommunityView {
     infoBtn.title = 'Top times, remix & report';
     infoBtn.addEventListener('click', () => {
       this.hooks.onCue?.('paper');
-      void this.openDrawer(course.id, isOwner);
+      void this.openDrawer(course.id, isOwner, infoBtn);
     });
 
     actions.append(playBtn, likeBtn);
@@ -582,12 +816,18 @@ export class CommunityView {
     return cell;
   }
 
-  private closeDrawer(): void {
+  private closeDrawer(restoreFocus = false): void {
     this.drawerHost.hidden = true;
     this.drawerHost.replaceChildren();
+    const target = this.drawerReturnFocus;
+    this.drawerReturnFocus = null;
+    if (restoreFocus && target && target.isConnected) {
+      target.focus();
+    }
   }
 
-  private async openDrawer(courseId: string, isOwner: boolean): Promise<void> {
+  private async openDrawer(courseId: string, isOwner: boolean, trigger?: HTMLElement): Promise<void> {
+    this.drawerReturnFocus = trigger ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     this.drawerHost.hidden = false;
     this.drawerHost.replaceChildren(makeEl('div', 'comm-drawer-card', 'Loading course details…'));
 
@@ -596,17 +836,19 @@ export class CommunityView {
       detail = await getCommunityService().getCourse(courseId);
     } catch (err) {
       const card = makeEl('div', 'comm-drawer-card');
+      const closeBtn = this.makeCloseDrawerBtn();
       card.append(
         makeEl('p', '', err instanceof Error ? err.message : 'Could not load course details.'),
-        this.makeCloseDrawerBtn(),
+        closeBtn,
       );
       this.drawerHost.replaceChildren(card);
+      closeBtn.focus();
       return;
     }
 
     const card = makeEl('div', 'comm-drawer-card');
     card.addEventListener('click', (e) => e.stopPropagation());
-    this.drawerHost.onclick = () => this.closeDrawer();
+    this.drawerHost.onclick = () => this.closeDrawer(true);
 
     const head = makeEl('div', 'comm-drawer-head');
     const titleWrap = makeEl('div', '');
@@ -614,7 +856,8 @@ export class CommunityView {
       makeEl('div', 'comm-drawer-kicker', `COURSE #${detail.shortCode} · BY ${detail.author.toUpperCase()}`),
       makeEl('h3', 'comm-drawer-title', detail.title),
     );
-    head.append(titleWrap, this.makeCloseDrawerBtn());
+    const closeBtn = this.makeCloseDrawerBtn();
+    head.append(titleWrap, closeBtn);
 
     const desc = makeEl('p', 'comm-drawer-desc', detail.description || 'No description provided.');
 
@@ -685,12 +928,13 @@ export class CommunityView {
 
     card.append(head, desc, lbTitle, lb, foot);
     this.drawerHost.replaceChildren(card);
+    closeBtn.focus();
   }
 
   private makeCloseDrawerBtn(): HTMLButtonElement {
     const btn = makeEl('button', 'comm-btn comm-btn-secondary', 'Close');
     btn.type = 'button';
-    btn.addEventListener('click', () => this.closeDrawer());
+    btn.addEventListener('click', () => this.closeDrawer(true));
     return btn;
   }
 }

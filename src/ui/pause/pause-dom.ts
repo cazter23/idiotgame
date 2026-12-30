@@ -58,6 +58,7 @@ export interface PauseViewUi {
   resume: HTMLButtonElement;
   restart: HTMLButtonElement;
   switchOfficial: HTMLButtonElement;
+  sprintGuide: HTMLButtonElement;
   meta: HTMLElement;
   trail: HTMLElement;
   trailReadout: HTMLElement;
@@ -291,6 +292,7 @@ export interface PauseViewActions {
   resume: () => void;
   restart: () => void;
   switchOfficial: () => void;
+  openSprintGuide: () => void;
   openLevels: () => void;
   openSettings: () => void;
   toTitle: () => void;
@@ -313,6 +315,9 @@ export function buildPauseView(
   const switchOfficial = action(buttons, 'Try Official', () => actions.switchOfficial());
   switchOfficial.classList.add('pause-official-cta');
   switchOfficial.hidden = true;
+  const sprintGuide = action(buttons, 'Sprint Guide', () => actions.openSprintGuide());
+  sprintGuide.classList.add('pause-sprint-guide-btn');
+  sprintGuide.hidden = true;
   const mountains = action(buttons, 'Mountains', () => actions.openLevels());
   mountains.hidden = LEVELS.length <= 1;
   action(buttons, 'Settings', () => actions.openSettings());
@@ -331,7 +336,7 @@ export function buildPauseView(
   const trailReadout = el('span', 'pause-trail-readout', trail);
   const stats = el('div', 'pause-stats pause-stats-grid', dossier);
   const pauseHelp = el('div', 'pause-help', dossier);
-  return { view, resume, restart, switchOfficial, meta, trail, trailReadout, trailTrack, stats, pauseHelp };
+  return { view, resume, restart, switchOfficial, sprintGuide, meta, trail, trailReadout, trailTrack, stats, pauseHelp };
 }
 
 export interface TitleViewActions {
@@ -558,6 +563,7 @@ export interface PauseMenuUi {
   stats: HTMLElement;
   restartBtn: HTMLButtonElement;
   switchOfficialBtn: HTMLButtonElement;
+  sprintGuideBtn?: HTMLButtonElement;
   pauseHelp: HTMLElement;
 }
 
@@ -695,6 +701,7 @@ export function renderPauseMenu(ctx: PauseMenuContext) {
         : 'Restart climb';
   if (!ctx.isTouch) ui.restartBtn.dataset.key = formatKeyLabel(s.keybinds.restart);
   ui.switchOfficialBtn.hidden = !(sprint && !sim.officialSprint && ctx.hooks.onSwitchOfficial);
+  if (ui.sprintGuideBtn) ui.sprintGuideBtn.hidden = !sprint;
   renderPauseHelp(sim, s, ctx.isTouch, ui.pauseHelp, ctx.coopInput);
 }
 

@@ -273,10 +273,10 @@ const INTRO_MEMOS: TutorialStepDef[] = [
   {
     id: 'mta-gates',
     title: 'The Pearly Gates',
-    desktop: 'The **Pearly Gates** slam shut on line-cutters! Jam them with **Earth**, **Boulder**, or **Tether**, freeze with **Chrono**, vault with **Nimbus**, or **Gust** Gary through.',
-    touch: 'Jam the **Pearly Gates** with **Earth**, **Boulder**, or **Tether**, freeze with **Chrono**, vault with **Nimbus**, or **Gust** through.',
+    desktop: 'Jam the **Pearly Gates** with **Earth**, **Boulder**, **Tether**, or **Chrono** — or **Gust** / **Nimbus** Gary right through!',
+    touch: 'Jam the **Pearly Gates** with **Earth**, **Boulder**, **Tether**, or **Chrono** — or **Gust** / **Nimbus** through!',
     highlight: 'gust',
-    trigger: { kind: 'range', minX: 2220, maxX: 2740 },
+    trigger: { kind: 'range', minX: 2340, maxX: 2740 },
     complete: { kind: 'pastX', x: 2660 },
   },
   {

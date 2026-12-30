@@ -645,18 +645,18 @@ export class AudacityView {
     const archGroup = new THREE.Group();
     archGroup.position.set(gx, gy, 0);
 
-    // Twin golden columns + lintel
+    // Twin golden columns + recessed lintel framing a wider, less obstructive doorway
     for (const side of [-1, 1]) {
-      const col = boxed(0.55, h + 0.6, 0.9, GOLD_MAT, 0.08);
-      col.position.set(side * 1.65, (h + 0.6) * 0.5, -0.55);
+      const col = boxed(0.48, h + 0.6, 0.78, GOLD_MAT, 0.08);
+      col.position.set(side * 1.84, (h + 0.6) * 0.5, -0.78);
       archGroup.add(col);
       // Glowing brass/teal interactive hinge knob
-      const hinge = outlined(SPHERE_GEO, 0.48, 0.48, 0.48, TEAL_GLOW, 0.06);
-      hinge.position.set(side * 1.45, h * 0.72, 0.18);
+      const hinge = outlined(SPHERE_GEO, 0.44, 0.44, 0.44, TEAL_GLOW, 0.06);
+      hinge.position.set(side * 1.68, h * 0.72, -0.18);
       archGroup.add(hinge);
     }
-    const lintel = boxed(4.3, 0.68, 1.2, PEARL_MAT, 0.08);
-    lintel.position.set(0, h + 0.35, -0.2);
+    const lintel = boxed(4.5, 0.58, 0.84, PEARL_MAT, 0.08);
+    lintel.position.set(0, h + 0.42, -0.68);
     archGroup.add(lintel);
 
     // Left & right arched pearl-and-gold double crusher doors with gilded arch moldings, finials, brass knockers,
@@ -1432,9 +1432,16 @@ export class AudacityView {
       this.denial.scale.y = 0.95 * (reducedMotion ? 1 : Math.min(1, (sim.now - gate.stateAt) / 140));
     }
     const shudder = !reducedMotion && gate.state === 'telegraph' ? Math.sin(t * 42) * 0.08 * gate.telegraphProgress : 0;
-    const openOffset = gate.doorOpen * 0.78;
-    if (this.gateLeftDoor) this.gateLeftDoor.position.x = -1.36 - openOffset + shudder;
-    if (this.gateRightDoor) this.gateRightDoor.position.x = 1.36 + openOffset - shudder;
+    const openOffset = gate.doorOpen * 1.18;
+    const openRecessZ = -0.46 * gate.doorOpen;
+    if (this.gateLeftDoor) {
+      this.gateLeftDoor.position.x = -1.36 - openOffset + shudder;
+      this.gateLeftDoor.position.z = openRecessZ;
+    }
+    if (this.gateRightDoor) {
+      this.gateRightDoor.position.x = 1.36 + openOffset - shudder;
+      this.gateRightDoor.position.z = openRecessZ;
+    }
     for (let i = 0; i < this.gateKnockers.length; i++) {
       this.gateKnockers[i].rotation.x =
         !reducedMotion && gate.state === 'telegraph' ? Math.abs(Math.sin(t * 36 + i)) * 0.55 : 0;

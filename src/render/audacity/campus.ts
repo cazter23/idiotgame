@@ -178,11 +178,13 @@ export function buildDecks(studio: Studio, pts: readonly Pt[]) {
       studio.solid(b.x - 4, b.y + 130, 1.62, 8, 225, 0.2, 0xffa424);
     }
 
-    // Solid Archive Spire vertical tower risers (walls, not gaps).
+    // Solid Archive Spire vertical tower risers (recessed between front/rear piers and below deck cornice so zero faces z-fight).
     if (a.y < pts[i - 2]?.y && a.x - pts[i - 2].x < 8) {
-      const h = pts[i - 2].y - a.y;
-      studio.solid(a.x + 18, a.y + h / 2, -1, 36, h, 4.75, 0x404266);
-      studio.solid(a.x + 8, a.y + h / 2, 1.5, 9, h, 0.14, 0xd0924c);
+      const topY = a.y + 52;
+      const botY = pts[i - 2].y - 1;
+      const rh = Math.max(10, botY - topY);
+      studio.solid(a.x + 14, topY + rh / 2, -1.15, 28, rh, 2.2, 0x404266);
+      studio.solid(a.x + 10, topY + rh / 2, -0.02, 7, rh, 0.08, 0xd0924c);
     }
 
     lastDeckEnd = b;

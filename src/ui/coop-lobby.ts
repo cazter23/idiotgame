@@ -445,10 +445,10 @@ export class CoopLobby {
           : `is-p${actor}`;
       const card = el('div', `coop-device-card is-p${actor} ${toneClass}`, deviceGrid);
       card.dataset.player = String(actor);
-      const halo = el('span', `coop-halo ${toneClass}`, card);
+      const cardHead = el('div', `coop-device-head ${toneClass}`, card);
+      const halo = el('span', `coop-halo ${toneClass}`, cardHead);
       halo.setAttribute('aria-hidden', 'true');
-      const copy = el('div', 'coop-device-copy', card);
-      el('b', 'coop-device-name', copy).textContent = isAuditor
+      el('b', 'coop-device-name', cardHead).textContent = isAuditor
         ? `P${actor} · ${role === 'auditor' ? 'Auditor (Crimson)' : 'Guardian (Gold)'}`
         : isFriend
           ? `P${actor} · ${role === 'gary' ? 'Gary (Mint)' : 'Guardian (Gold)'}`
@@ -459,6 +459,7 @@ export class CoopLobby {
             : actor === 1
               ? 'P1 · Gold Halo'
               : 'P2 · Sky-Blue Halo';
+      const copy = el('div', 'coop-device-copy', card);
       el('span', 'coop-device-label', copy).textContent = coopDeviceLabel(input, actor, this.connectedPads);
       const split = this.mpMode === 'coop' && coop.ruleset === 'split';
       const duty = split ? (actor === (coop.swapRoles ? 2 : 1) ? 'gust' : 'spots') : role;

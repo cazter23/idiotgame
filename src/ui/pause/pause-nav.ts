@@ -1,5 +1,6 @@
 import { directionForKey, focusInDirection, isTypingTarget, type NavDirection } from '../menu-nav';
 import type { LevelsView } from '../levels-view';
+import { isSprintGuideOpen } from '../sprint-guide';
 import type { MenuView } from './pause-dom';
 
 export interface PauseNavContext {
@@ -35,6 +36,7 @@ export function isInsideArchives(target: EventTarget | null): boolean {
 /** WASD/arrow focus navigation for the visible menu overlay. */
 export function onNavKey(event: KeyboardEvent, ctx: PauseNavContext) {
   if (event.target instanceof Element && event.target.closest('.first-case')) return;
+  if (isSprintGuideOpen()) return;
   if (ctx.isEditorActive() || ctx.isCutsceneActive() || ctx.isStarting() || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
   if (ctx.isCapturingKey()) return;
   const view = ctx.menuView();
@@ -50,7 +52,7 @@ export function onNavKey(event: KeyboardEvent, ctx: PauseNavContext) {
       (direction === 'up' || direction === 'down')) return;
   if (
     target instanceof Element &&
-    target.closest('.wardrobe-cat-tab, .wardrobe-power-subtab, .wardrobe-filter-tab') &&
+    target.closest('.wardrobe-cat-tab, .wardrobe-power-subtab, .wardrobe-filter-tab, .comm-tab') &&
     (key === 'a' || key === 'd' || key === 'arrowleft' || key === 'arrowright')
   ) {
     return;
@@ -132,8 +134,15 @@ export function moveMenuFocus(
   views: Record<MenuView, HTMLElement>,
   firstButton: Record<MenuView, HTMLButtonElement>,
 ) {
-  const root = views[view];
-  const fallback = firstButton[view];
+  let root = views[view];
+  let fallback: HTMLElement = firstButton[view];
+  if (view === 'community') {
+    const drawer = root.querySelector<HTMLElement>('.comm-drawer-host:not([hidden])');
+    if (drawer) {
+      root = drawer;
+      fallback = drawer.querySelector<HTMLElement>('button, [tabindex="0"]') ?? fallback;
+    }
+  }
   const active = document.activeElement;
   if (!(active instanceof HTMLElement) || !root.contains(active)) {
     fallback.focus();

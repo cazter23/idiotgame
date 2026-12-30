@@ -58,6 +58,10 @@
   background: #d8f5d0;
   color: #1f5f2e;
 }
+.title-count-pill.is-earned {
+  background: #fff0b3;
+  color: #5b3700;
+}
 .wardrobe-new-dot {
   display: inline-block;
   width: 10px;

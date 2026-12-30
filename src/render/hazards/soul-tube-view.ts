@@ -63,7 +63,7 @@ function makeTubeFlowMat(
         float seam = abs(fract(vUv.x * 5.0 + .5) - .5);
         col = mix(col, vec3(.77,1.,1.),glass*.75);
         alpha += glass*.42;
-        if (seam < .063) {
+        if (vUv.x > 0.08 && vUv.x < 0.92 && seam < .063) {
           col = seam < .027 ? vec3(1.,.72,.32) : vec3(.34,.15,.055);
           alpha = .98;
         }
@@ -104,8 +104,9 @@ export const SOUL_TUBE_VIEW: HazardView<PneumaticSoulTube> = {
         const p = evalQuadBezier(tube.intake,ctrl,exit,u);
         const bracket = part(LEVER_GEO,0x61432e,{outline:.012,castShadow:false});
         bracket.rotation.x=Math.PI/2;
-        bracket.scale.set(1.4,5.3,1.4);
-        bracket.position.set(toX(p.x),toY(p.y),-3.33);
+        // Stop cleanly behind the glass pipe wall so brackets never poke through the tube tip.
+        bracket.scale.set(1.3,5.0,1.3);
+        bracket.position.set(toX(p.x),toY(p.y),-3.75);
         root.add(bracket);
       }
     }
@@ -161,18 +162,18 @@ export const SOUL_TUBE_VIEW: HazardView<PneumaticSoulTube> = {
     intakeGroup.add(fan);
     root.add(intakeGroup);
 
-    // Brass nozzle collars at both exits (clearly color-coded & outlined).
+    // Brass nozzle collars at both exits (separated radially and in Z so rings never z-fight).
     for (const [pt, col, zOff] of [
-      [tube.rejectExit, 0xd63b33, -0.35],
-      [tube.expressExit, 0x22c56e, -0.15],
+      [tube.rejectExit, 0xd63b33, -0.36],
+      [tube.expressExit, 0x22c56e, -0.16],
     ] as const) {
       const cap = part(RIM_GEO, col, { outline: 0.022, castShadow: false });
       cap.position.set(toX(pt.x), toY(pt.y), zOff);
       cap.scale.setScalar(0.92);
       root.add(cap);
       const innerBrass = part(RIM_GEO, 0xf2c952, { outline: 0.012, castShadow: false });
-      innerBrass.position.set(toX(pt.x), toY(pt.y), zOff + 0.08);
-      innerBrass.scale.setScalar(0.62);
+      innerBrass.position.set(toX(pt.x), toY(pt.y), zOff + 0.14);
+      innerBrass.scale.setScalar(0.54);
       root.add(innerBrass);
     }
 

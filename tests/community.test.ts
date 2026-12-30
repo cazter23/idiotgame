@@ -25,7 +25,7 @@ import { HttpCommunityService } from '../src/community/http-service';
 import { decodeCustomLevel, encodeCustomLevel } from '../src/sim/custom-codec';
 import { compileCustomLevel } from '../src/sim/custom-level';
 import { CUSTOM_TEMPLATES } from '../src/sim/custom-templates';
-import { FakeElement, withFakeDom } from './fake-dom';
+import { FakeElement, installFakeDom, withFakeDom } from './fake-dom';
 
 const cssHooks = registerHooks({
   resolve(specifier, context, nextResolve) {
@@ -484,4 +484,84 @@ test('CommunityView inline handle editor saves on Enter, cancels on Escape, and 
       resetHostBridgeForTests();
     }
   });
+});
+
+test('CommunityView paginates large catalogs, supports compact view, filter reset, and keyboard tab navigation', async () => {
+  const { CommunityView } = await import('../src/community/community-view');
+  const dom = installFakeDom();
+  resetHostBridgeForTests();
+  try {
+    const root = new FakeElement('div');
+    const view = new CommunityView(root as unknown as HTMLElement, {
+      onBack: () => {},
+      onPlayCourse: async () => {},
+      onRemixCourse: () => {},
+      onCreateCourse: () => {},
+      pageSize: 2,
+    });
+
+    // Seeded local board has >= 4 featured courses, so pageSize=2 spans at least 2 pages.
+    await view.refresh(true);
+    const pager = requireElementByClass(root, 'comm-pager');
+    const prevBtn = requireElementByClass(root, 'comm-prev-btn');
+    const nextBtn = requireElementByClass(root, 'comm-next-btn');
+    const pageLabel = requireElementByClass(root, 'comm-page-label');
+    const countLabel = requireElementByClass(root, 'comm-count');
+    const resetBtn = requireElementByClass(root, 'comm-reset-btn');
+    const densityBtn = requireElementByClass(root, 'comm-density-btn');
+    const grid = requireElementByClass(root, 'comm-grid');
+
+    assert.equal(pager.hidden, false);
+    assert.equal(prevBtn.disabled, true);
+    assert.equal(nextBtn.disabled, false);
+    assert.match(pageLabel.textContent, /^Page 1 of /);
+    assert.match(countLabel.textContent, /^Showing 1–2 of /);
+    assert.equal(findElementsByClass(grid, 'comm-card').length, 2);
+    assert.equal(resetBtn.hidden, true);
+
+    // Step forward to Page 2 and back to Page 1.
+    const firstPageTitles = findElementsByClass(grid, 'comm-card-title').map((el) => el.textContent);
+    nextBtn.trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(prevBtn.disabled, false);
+    assert.match(pageLabel.textContent, /^Page 2 of /);
+    assert.match(countLabel.textContent, /^Showing 3–/);
+    const secondPageTitles = findElementsByClass(grid, 'comm-card-title').map((el) => el.textContent);
+    assert.notDeepEqual(secondPageTitles, firstPageTitles);
+
+    prevBtn.trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    assert.match(pageLabel.textContent, /^Page 1 of /);
+    assert.deepEqual(
+      findElementsByClass(grid, 'comm-card-title').map((el) => el.textContent),
+      firstPageTitles,
+    );
+
+    // Compact density toggle updates grid class and aria-pressed.
+    densityBtn.trigger('click');
+    assert.equal(grid.classList.contains('is-compact'), true);
+    assert.equal(densityBtn.getAttribute('aria-pressed'), 'true');
+
+    // Filtering shows Reset filters and clicking Reset restores page 1 results.
+    const themeSelect = findElementsByClass(root, 'comm-select')[0];
+    themeSelect.value = 'celestial';
+    themeSelect.trigger('change');
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(resetBtn.hidden, false);
+    resetBtn.trigger('click');
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(resetBtn.hidden, true);
+    assert.equal(themeSelect.value, 'all');
+
+    // ArrowRight on the active tab switches to Trending and moves focus cleanly.
+    const tabs = findElementsByClass(root, 'comm-tab');
+    tabs[0].focus();
+    tabs[0].trigger('keydown', { key: 'ArrowRight', preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.equal(tabs[1].classList.contains('is-active'), true);
+    assert.equal(dom.document.activeElement, tabs[1]);
+  } finally {
+    resetHostBridgeForTests();
+    dom.restore();
+  }
 });

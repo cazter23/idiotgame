@@ -257,7 +257,7 @@ export class LevelLoadingOverlay {
     this.deployWrap = deployWrap;
     const deployBtn = makeEl('button', 'll-deploy-btn', deployWrap);
     deployBtn.type = 'button';
-    deployBtn.textContent = 'Deploy';
+    deployBtn.textContent = 'Start';
     deployBtn.addEventListener('click', (event) => {
       event.stopPropagation();
       if (this.ready) this.deploy();

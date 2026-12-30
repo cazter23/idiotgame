@@ -1531,10 +1531,8 @@ export class Renderer {
     this.world.applyAtmosphere(a);
     this.midground.applyAtmosphere(a);
     this.ambient.applyAtmosphere(a);
-    const capstone = this.sim.mirage?.mirrors[1];
-    const eclipse = capstone && a.climb >= 0.85 && !capstone.crystalCharged &&
-      this.sim.now >= capstone.updraftActiveUntil && !this.sim.won;
-    this.sunView.update(this.camera, a, this.t, eclipse ? 'eclipse' : this.sim.level.themeOverrides?.skyFx, summit);
+    // Keep the campaign sun golden on Mt. Mirage (eclipse shadow mechanics stay local to the Eclipse Wheel & prisms).
+    this.sunView.update(this.camera, a, this.t, this.sim.level.themeOverrides?.skyFx, summit);
   }
 
   private resolveRoleColors(p: AimPreview): { p1Hex: number; p2Hex: number; p1: THREE.Color; p2: THREE.Color } {

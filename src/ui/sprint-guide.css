@@ -1,0 +1,482 @@
+/* Stylized Heaven HR Sunset Sprint Field Bulletin */
+
+.sprint-guide-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 120;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: clamp(10px, 2.4vw, 24px);
+  background: radial-gradient(circle at 50% 28%, rgba(72, 24, 58, 0.72), rgba(16, 18, 36, 0.84));
+  backdrop-filter: blur(4px);
+  animation: sg-fade-in 180ms ease-out;
+}
+
+@keyframes sg-fade-in {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.sprint-guide-sheet {
+  width: min(940px, 100%);
+  max-height: min(90vh, 720px);
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  border: 3.5px solid var(--ink, #151930);
+  border-radius: 22px;
+  background: linear-gradient(180deg, #fffdf5 0%, #f9ecd0 100%);
+  box-shadow: 0 10px 0 var(--ink, #151930), 0 24px 56px rgba(10, 12, 28, 0.55);
+  color: var(--ink, #151930);
+  animation: sg-sheet-pop 240ms cubic-bezier(.18, 1.28, .35, 1);
+}
+
+@keyframes sg-sheet-pop {
+  from { opacity: 0; transform: translateY(14px) scale(0.97); }
+  to { opacity: 1; transform: translateY(0) scale(1); }
+}
+
+/* ---------- Sunset Masthead ---------- */
+
+.sg-masthead {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px 20px 15px;
+  border-bottom: 3px solid var(--ink, #151930);
+  background:
+    radial-gradient(circle at 80% 30%, rgba(255, 224, 114, 0.42), transparent 52%),
+    linear-gradient(118deg, #2b1d45 0%, #7d2a49 44%, #de6435 80%, #ffad3b 100%);
+  color: #fffaf0;
+}
+
+.sg-masthead-copy {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.sg-kicker-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  margin-bottom: 4px;
+}
+
+.sg-form-tag {
+  padding: 2px 8px;
+  border: 1.5px solid rgba(255, 245, 214, 0.7);
+  border-radius: 999px;
+  background: rgba(21, 25, 48, 0.42);
+  color: #ffe8a3;
+  font: 900 10px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+}
+
+.sg-rubber-stamp {
+  display: inline-block;
+  padding: 2px 8px;
+  border: 2px solid #ffd46a;
+  border-radius: 5px;
+  color: #fff5c4;
+  font: 900 10px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.1em;
+  transform: rotate(-2.5deg);
+  background: rgba(217, 56, 46, 0.35);
+}
+
+.sg-title {
+  margin: 0;
+  font: 30px/1.05 var(--display, Lilita, system-ui, sans-serif);
+  letter-spacing: 0.02em;
+  color: #fffaf0;
+  text-shadow: 0 3px 0 #151930;
+}
+
+.sg-lead {
+  margin: 5px 0 0;
+  font: 800 13px/1.35 var(--body, Nunito, system-ui, sans-serif);
+  color: #fff0d4;
+  max-width: 54ch;
+}
+
+.sg-hero-svg {
+  flex: none;
+  width: 112px;
+  height: 72px;
+  margin-right: 26px;
+  filter: drop-shadow(0 3px 0 rgba(21, 25, 48, 0.45));
+}
+
+.sg-close-x {
+  position: absolute;
+  top: 12px;
+  right: 12px;
+  width: 32px;
+  height: 32px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  border: 2.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: #fff7e2;
+  color: var(--ink, #151930);
+  font: 900 20px/1 var(--body, Nunito, system-ui, sans-serif);
+  box-shadow: 0 2px 0 var(--ink, #151930);
+  cursor: pointer;
+}
+
+.sg-close-x:hover {
+  background: #ffe17d;
+}
+
+/* ---------- 3 Visual Rule Cards ---------- */
+
+.sg-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+  padding: 14px 16px;
+}
+
+.sg-card {
+  display: flex;
+  flex-direction: column;
+  gap: 9px;
+  padding: 12px 13px;
+  border: 2.5px solid var(--ink, #151930);
+  border-top: 6px solid #e06d32;
+  border-radius: 15px;
+  background: #fffdf7;
+  box-shadow: 0 4px 0 rgba(21, 25, 48, 0.16);
+}
+
+.sg-card.is-rules { border-top-color: #d94c34; }
+.sg-card.is-zeal { border-top-color: #ff9c24; }
+.sg-card.is-scoring { border-top-color: #2f9e95; }
+
+.sg-card-head {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.sg-card-art {
+  flex: none;
+  width: 56px;
+  height: 36px;
+}
+
+.sg-step-num {
+  display: block;
+  font: 900 10px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.08em;
+  color: #8c5a32;
+}
+
+.sg-card-head h3 {
+  margin: 1px 0 0;
+  font: 20px/1.08 var(--display, Lilita, system-ui, sans-serif);
+  color: var(--ink, #151930);
+}
+
+/* Card 1: Official vs Practice */
+
+.sg-rule-box {
+  padding: 8px 10px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 11px;
+}
+
+.sg-rule-box.is-official {
+  background: linear-gradient(180deg, #fff3e2 0%, #ffe0b8 100%);
+}
+
+.sg-rule-box.is-practice {
+  background: linear-gradient(180deg, #edf7ff 0%, #d4ecff 100%);
+}
+
+.sg-rule-title {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  margin-bottom: 3px;
+  font: 900 12.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sg-rule-title b {
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: rgba(21, 25, 48, 0.1);
+  font-size: 10.5px;
+  text-transform: uppercase;
+  letter-spacing: 0.03em;
+}
+
+.sg-rule-box p {
+  margin: 0;
+  font: 700 12px/1.35 var(--body, Nunito, system-ui, sans-serif);
+  color: #2b2638;
+}
+
+/* Card 2: Zeal Gauge */
+
+.sg-zeal-demo {
+  padding: 8px 10px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 11px;
+  background: #1b1730;
+  color: #fff6d9;
+}
+
+.sg-zeal-bar-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-bottom: 6px;
+  font: 900 10px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+}
+
+.sg-zeal-bar-head strong {
+  color: #ffd35a;
+}
+
+.sg-zeal-track {
+  position: relative;
+  height: 15px;
+  border: 2px solid #0e0c1b;
+  border-radius: 999px;
+  background: #2f294d;
+  overflow: hidden;
+}
+
+.sg-zeal-fill {
+  width: 84%;
+  height: 100%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, #ffb938 0%, #ff7a24 55%, #ff3d54 100%);
+  box-shadow: 0 0 12px rgba(255, 130, 36, 0.8);
+}
+
+.sg-zeal-pip {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  font: 900 8.5px/1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.06em;
+  color: #151930;
+}
+
+.sg-zeal-pip.is-mid { left: 46%; }
+.sg-zeal-pip.is-max { right: 6px; color: #fff5c4; }
+
+.sg-boost-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.sg-boost-pill {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1.5px solid rgba(21, 25, 48, 0.25);
+  border-radius: 9px;
+  background: #fff4d6;
+  font: 800 12px/1.2 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sg-boost-pill b {
+  color: #b43c12;
+  font-weight: 900;
+}
+
+.sg-warning {
+  margin: auto 0 0;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: #feece8;
+  border: 1.5px solid #e08d7e;
+  font: 700 11.5px/1.3 var(--body, Nunito, system-ui, sans-serif);
+  color: #6b1d14;
+}
+
+/* Card 3: Splits & Medals */
+
+.sg-medals-caption {
+  font: 900 10.5px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: #5b4938;
+}
+
+.sg-medal-strip {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.sg-medal-chip {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 7px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 10px;
+  background: #fff9ea;
+  font: 800 11.5px/1.15 var(--body, Nunito, system-ui, sans-serif);
+}
+
+.sg-medal-chip.is-bronze { background: #f9e6d3; }
+.sg-medal-chip.is-silver { background: #ecf2f9; }
+.sg-medal-chip.is-gold { background: #fff0b3; }
+.sg-medal-chip.is-deity { background: linear-gradient(135deg, #ffe99c, #ffd1f6); }
+
+.sg-medal-icon {
+  display: inline-flex;
+  width: 18px;
+  height: 18px;
+  flex: none;
+}
+
+.sg-medal-icon svg {
+  width: 100%;
+  height: 100%;
+}
+
+.sg-medal-name {
+  font-weight: 900;
+}
+
+.sg-medal-time {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  color: #3a2b1c;
+}
+
+.sg-split-sample {
+  padding: 8px 9px;
+  border: 2px solid var(--ink, #151930);
+  border-radius: 11px;
+  background: #f3fbfa;
+}
+
+.sg-split-gold {
+  display: inline-block;
+  margin-bottom: 4px;
+  padding: 2px 8px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe878, #ffb821);
+  color: #151930;
+  font: 900 10.5px/1.2 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+}
+
+.sg-split-sample p {
+  margin: 0;
+  font: 700 11.5px/1.35 var(--body, Nunito, system-ui, sans-serif);
+  color: #214543;
+}
+
+.sg-ghost-note {
+  margin: auto 0 0;
+  padding: 6px 8px;
+  border-radius: 9px;
+  background: #efeaff;
+  border: 1.5px solid #b5a2eb;
+  font: 700 11.5px/1.3 var(--body, Nunito, system-ui, sans-serif);
+  color: #352369;
+}
+
+/* ---------- Footer ---------- */
+
+.sg-footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  padding: 11px 18px 14px;
+  border-top: 2px dashed rgba(21, 25, 48, 0.22);
+  background: rgba(255, 250, 238, 0.72);
+}
+
+.sg-gary-quote {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font: 800 13px/1.25 var(--body, Nunito, system-ui, sans-serif);
+  color: #5b4129;
+}
+
+.sg-gary-tag {
+  padding: 2px 7px;
+  border: 1.5px solid var(--ink, #151930);
+  border-radius: 6px;
+  background: #e0473c;
+  color: #fffaf0;
+  font: 900 10px/1.1 var(--body, Nunito, system-ui, sans-serif);
+  letter-spacing: 0.05em;
+}
+
+.sg-cta-btn {
+  padding: 10px 22px;
+  border: 3px solid var(--ink, #151930);
+  border-radius: 999px;
+  background: linear-gradient(180deg, #ffe36c 0%, #ffb724 100%);
+  color: var(--ink, #151930);
+  font: 20px/1 var(--display, Lilita, system-ui, sans-serif);
+  letter-spacing: 0.03em;
+  box-shadow: 0 4px 0 var(--ink, #151930);
+  cursor: pointer;
+  transition: transform 0.1s ease, background 0.12s ease;
+}
+
+.sg-cta-btn:hover {
+  background: linear-gradient(180deg, #ffec8c 0%, #ffc73c 100%);
+  transform: translateY(-1px);
+}
+
+.sg-cta-btn:active {
+  transform: translateY(2px);
+  box-shadow: 0 1px 0 var(--ink, #151930);
+}
+
+/* ---------- Responsive & Reduced Motion ---------- */
+
+@media (max-width: 780px) {
+  .sg-cards {
+    grid-template-columns: 1fr;
+    gap: 10px;
+    padding: 12px;
+  }
+  .sg-hero-svg {
+    display: none;
+  }
+  .sg-title {
+    font-size: 25px;
+  }
+}
+
+#game.reduced-motion .sprint-guide-backdrop,
+#game.reduced-motion .sprint-guide-sheet {
+  animation: none !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sprint-guide-backdrop,
+  .sprint-guide-sheet {
+    animation: none !important;
+  }
+}

@@ -120,7 +120,8 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
       () => {
         ring(c, 0, 0, 0, r, 0.08);
         oval(gold, 0, 0, 0.12, 0.34, 0.34, 0.22);
-        for (let i = 0; i < 5; i++) box(c, 0, 0, 0, r * 2, 0.074, 0.12, (i * Math.PI) / 5);
+        // Microscopic z-stagger prevents crossed spokes from z-fighting at the hub.
+        for (let i = 0; i < 5; i++) box(c, 0, 0, (i - 2) * 0.006, r * 2, 0.074, 0.095, (i * Math.PI) / 5);
       },
       (node, t) => (node.rotation.z = t * speed),
     );
@@ -456,8 +457,8 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
     box(sand, -6.82, 2.25, -5.67, 6.83, 4.88, 2.16);
     for (let t = 0; t < 11; t++) box(sand, -9.95 + t * 0.62, 4.94, -4.87, 0.37, 0.54, 0.51);
     for (const location of [-9.12, -6.91, -4.7]) {
-      box(lapis, location, 1.24, -4.51, 1.6, 2.7, 0.27);
-      oval(lapis, location, 2.47, -4.51, 1.6, 1.69, 0.27);
+      box(lapis, location, 1.24, -4.5, 1.6, 2.7, 0.26);
+      oval(lapis, location, 2.47, -4.53, 1.56, 1.65, 0.22);
       box(gold, location, 3.58, -4.28, 0.39, 0.39, 0.16, 0.78);
       for (const side of [-1, 1]) {
         drum(ivory, location + side * 0.87, 1.67, -4.14, 0.24, 3.5);
@@ -471,10 +472,11 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
     oval(gold, -7, 7.46, -6, 0.43);
     for (let i = 0; i < 12; i++) {
       const x = -9.4 + i * 0.49,
-        fabric = i % 2 ? 0x8b1441 : 0xc73148;
-      box(fabric, x, 2.81, -3.49, 0.51, 0.17, 2.01);
-      oval(fabric, x, 2.58, -2.52, 0.51, 0.69, 0.16);
-      oval(gold, x, 2.27, -2.52, 0.107);
+        fabric = i % 2 ? 0x8b1441 : 0xc73148,
+        zOff = (i % 2) * 0.008;
+      box(fabric, x, 2.81, -3.49 + zOff, 0.486, 0.17, 2.01);
+      oval(fabric, x, 2.58, -2.52 + zOff, 0.486, 0.69, 0.16);
+      oval(gold, x, 2.27, -2.52 + zOff, 0.107);
     }
     oval(ivory, -6.53, 0.15, -2.62, 5.23, 0.91, 2.82);
     oval(0x19bec1, -6.53, 0.37, -2.62, 4.98, 0.63, 2.55);
@@ -498,23 +500,24 @@ export function buildTrailhead(style: BaseCampStyle, onDispose: (fn: () => void)
       for (const location of [0.45, 3.92]) box(gold, x, location, -3, 1.09, 0.33, 1.15);
       box(lapis, x, 2.15, -2.49, 0.35, 3.22, 0.11);
       for (let i = 0; i < 7; i++) box(gold, x, 0.87 + 0.42 * i, -2.39, 0.21, 0.21, 0.1, 0.78);
+      // Step each wing feather backward in Z so adjacent feathers layer cleanly without coplanar z-fighting.
       for (let i = 0; i < 6; i++)
         box(
           i % 2 ? gold : teal,
           -2.24 + side * (0.88 + 0.27 * i),
           4.52 + i * 0.13,
-          -3,
+          -3.04 - i * 0.032,
           0.31,
           1.58 - i * 0.11,
-          0.29,
+          0.22,
           -side * 0.51,
         );
     }
-    box(sand, -2.24, 2.13, -3.2, 2.98, 4.23, 0.56);
-    sign(`MT. MIRAGE`, -2.24, 2.61, -2.87, 2.44, 1.15, `#233576`, `#ffe494`, `ROYAL OASIS`);
-    oval(gold, -2.24, 4.57, -2.83, 1.74, 1.74, 0.34);
-    wheel(-2.24, 4.57, -2.6, 0.75, lapis, 0.18);
-    ring(gold, -2.24, 4.57, -2.61, 1.03, 0.084);
+    box(sand, -2.24, 2.13, -3.26, 2.54, 4.23, 0.46);
+    sign(`MT. MIRAGE`, -2.24, 2.61, -2.86, 2.24, 1.12, `#233576`, `#ffe494`, `ROYAL OASIS`);
+    oval(gold, -2.24, 4.57, -2.88, 1.74, 1.74, 0.3);
+    ring(gold, -2.24, 4.57, -2.68, 1.03, 0.084);
+    wheel(-2.24, 4.57, -2.54, 0.75, lapis, 0.18);
     for (let i = 0; i < 3; i++) {
       drum(i % 2 ? red : teal, -2.96 + i * 0.74, 0.66, -2.26, 0.56, 1.36, 0.74);
       drum(gold, -2.96 + i * 0.74, 1.3, -2.26, 0.51, 0.13);

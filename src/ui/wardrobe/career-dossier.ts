@@ -1,5 +1,4 @@
 import {
-  CITATIONS,
   INCIDENTS,
   INCIDENT_IDS,
   citationTrophyLabel,
@@ -40,6 +39,7 @@ export interface CareerDossierContext {
   career: CareerStore;
   hooks: WardrobeHooks;
   progressForCitation(citation: CitationDef, state?: Readonly<CareerState>): CitationProgress;
+  openCitation(citationId?: CitationId, filter?: CitationFilter): void;
 }
 
 export function renderCitationsTab(ctx: CareerDossierContext, state: Readonly<CareerState>) {
@@ -206,8 +206,32 @@ export function renderPersonnelFile(ctx: CareerDossierContext, state: Readonly<C
         ? 'Case closed. Marmot Gary issued to your Locker.'
         : 'Complete the file for a classified outfit.';
     }
-    const recent = state.unlockedCitations.slice(-3).reverse().map(id => CITATIONS.find(c => c.id === id)?.title);
-    if (recent.length) el('small', '', note).textContent = 'Latest citations · ' + recent.join('  ✦  ');
+    const earnedTotal = state.unlockedCitations.length;
+    const showcase = el('div', 'career-earned-box', note);
+    const showcaseHead = el('div', 'career-earned-head', showcase);
+    el('strong', '', showcaseHead).textContent = `Earned Citations · ${earnedTotal} / ${ctx.citations.length}`;
+    const browseBtn = el('button', 'career-earned-link', showcaseHead);
+    browseBtn.type = 'button';
+    browseBtn.textContent = earnedTotal > 0 ? 'View all ›' : 'Browse Citations ›';
+    browseBtn.addEventListener('click', () => ctx.openCitation(undefined, earnedTotal > 0 ? 'done' : 'all'));
+
+    if (earnedTotal > 0) {
+      const chips = el('div', 'career-earned-chips', showcase);
+      const recentIds = state.unlockedCitations.slice(-4).reverse();
+      for (const id of recentIds) {
+        const entry = ctx.citations.find((c) => c.id === id);
+        if (!entry) continue;
+        const chip = el('button', `career-citation-chip${entry.trophyReward ? ' is-trophy' : ''}`, chips);
+        chip.type = 'button';
+        chip.dataset.overviewCitation = entry.id;
+        el('span', 'career-citation-chip-pin', chip).innerHTML = medal;
+        el('span', '', chip).textContent = entry.title;
+        chip.addEventListener('click', () => ctx.openCitation(entry.id, 'all'));
+      }
+    } else {
+      el('small', 'career-earned-empty', showcase).textContent =
+        'Complete peaks, clutch saves, and tricks to earn Citations, Gold Stars, and Trophy unlocks.';
+    }
 
     for (const [label, count] of [
       ['Peaks cleared', state.mountainsCleared.length], ['Clutch saves', state.totalClutchSaves],
