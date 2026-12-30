@@ -51,6 +51,8 @@ export class Avalanche implements Hazard {
   burial = 0;
   /** Sim timestamp when the wave transitioned to `'dissipated'`, for smooth runout settling visuals. */
   dissipatedAt = -Infinity;
+  /** Whether the perched trigger boulder has already sheared off and impacted the snowpack during telegraph. */
+  rockDropped = false;
   private stateAt = 0;
   private lastSkimAt = -1e9;
   /** Lazily evaluated on first alive tick so checkpoint respawn / startX positioning always runs first. */
@@ -284,6 +286,15 @@ export class Avalanche implements Hazard {
         return;
       }
       this.telegraphProgress = Math.min(1, (now - this.stateAt) / Math.max(1200, AVALANCHE.telegraphMs));
+      if (!this.rockDropped && this.telegraphProgress >= 0.52) {
+        this.rockDropped = true;
+        this.ctx.emit({
+          type: 'resortBeat',
+          kind: 'avalancheRockDrop',
+          x: this.frontX + 52,
+          y: this.flowY(this.frontX + 52),
+        });
+      }
       if (this.telegraphProgress >= 1) {
         this.state = 'flowing';
         this.stateAt = now;
@@ -383,11 +394,17 @@ export class Avalanche implements Hazard {
       }
 
       if (this.frontX >= this.def.runoutX || this.frontSpeed <= 0.35) {
+        const runoutX = this.frontX;
+        const runoutY = this.flowY(runoutX);
         this.burial = 0;
         this.state = 'dissipated';
         this.dissipatedAt = now;
         this.passed = true;
         this.clearMasses();
+        this.ctx.emit({ type: 'resortBeat', kind: 'avalancheRunout', x: runoutX, y: runoutY });
+        if (this.ctx.level.resort && g.alive && g.x >= this.def.runoutX - 180) {
+          g.say('take that, snow!', 1200, 'thanks');
+        }
       }
     }
   }
@@ -395,6 +412,7 @@ export class Avalanche implements Hazard {
   reset(): void {
     this.burial = 0;
     this.dissipatedAt = -Infinity;
+    this.rockDropped = false;
     this.clearMasses();
     this.state = 'dormant';
     this.telegraphProgress = 0;

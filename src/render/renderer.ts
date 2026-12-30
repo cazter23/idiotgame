@@ -1061,7 +1061,9 @@ export class Renderer {
         else if (event.type === 'resortBeat') {
           if (event.kind === 'hutSmash') this.camPunch = Math.max(this.camPunch, 0.65);
           else if (event.kind === 'chairSnap') this.camPunch = Math.max(this.camPunch, 1.1);
+          else if (event.kind === 'avalancheRockDrop') this.camPunch = Math.max(this.camPunch, 0.58);
           else if (event.kind === 'avalancheStart') this.camPunch = Math.max(this.camPunch, 0.95);
+          else if (event.kind === 'avalancheRunout') this.camPunch = Math.max(this.camPunch, 0.78);
           else if (event.kind === 'bridgeLaunch') this.camPunch = Math.max(this.camPunch, 0.6);
           else if (event.kind === 'flipStomp') this.camPunch = Math.max(this.camPunch, 0.48);
           else if (event.kind === 'finishGate') {
@@ -1294,7 +1296,7 @@ export class Renderer {
     const wave = sim.winter?.wave;
     const telegraphing = !title && !this.reducedMotion && wave?.state === 'telegraph';
     const avZoom = telegraphing
-      ? 3.8 + 2.6 * wave.telegraphProgress
+      ? 4.2 + 3.0 * wave.telegraphProgress
       : 0;
     const winterPullback = !title && !this.reducedMotion && sim.winter
       ? (sim.winter.chase ? 10 : sim.winter.crossing ? 6 : 0) + ballPullback + gateZoom + avZoom
@@ -1475,7 +1477,8 @@ export class Renderer {
       this.sim.hazards.some(
         (h) => h instanceof StormCloud && h.alluring(this.sim.now) && Math.abs(this.sim.gary.x - h.x) < 280,
       );
-    const wantStorm = this.sim.winter?.chase || this.sim.blunder?.chase ? 1 : sunnyStorm ? 0.55 : 0;
+    const avTelegraphMood = this.sim.winter?.wave?.state === 'telegraph' ? 0.25 + 0.48 * this.sim.winter.wave.telegraphProgress : 0;
+    const wantStorm = this.sim.winter?.chase || this.sim.blunder?.chase ? 1 : Math.max(avTelegraphMood, sunnyStorm ? 0.55 : 0);
     this.stormMood += (wantStorm - this.stormMood) * (1 - Math.exp(-dt * (wantStorm ? 1.8 : 1.1)));
     const sm = this.stormMood;
     if (sm > 0.01) {

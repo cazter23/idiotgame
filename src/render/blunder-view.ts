@@ -1054,10 +1054,40 @@ export class BlunderView {
       const anchorY = -sim.heightAt(tx + anchorX) - ty;
       const tieBack = beam(tw, ROPE_CREAM, 0, 148, anchorX, anchorY + 12, 24, 5, ropeCyl);
       const tieBackB = beam(tw, ROPE_CREAM, 0, 148, anchorX, anchorY + 12, -24, 5, ropeCyl);
+      const tieBaseX = anchorX * 0.5;
+      const tieBaseY = (148 + anchorY + 12) * 0.5;
+      const tieBaseAng = Math.atan2(anchorY + 12 - 148, anchorX) - Math.PI / 2;
+      const tieBaseLen = Math.hypot(anchorX, anchorY + 12 - 148) + 2;
       solid(tw, STONE_DARK, anchorX, anchorY + 10, 0, 36, 26, 48, 0.15, rockGeo, 0.02);
       detail(tw, MOSS, anchorX, anchorY + 20, 4, 22, 8, 22, 0, sphere);
-      moves.push((r) => {
-        tieBack.visible = tieBackB.visible = r.bridgeSnappedAt < 0;
+      moves.push((r, t) => {
+        const snappedAt = side > 0 ? r.eastAnchorSnappedAt : r.westAnchorSnappedAt;
+        const aAge = snappedAt < 0 ? -1 : Math.max(0, (sim.now - snappedAt) / 1000);
+        // Brief structural shudder when this tower's tie-back anchor snaps!
+        const shudder = aAge >= 0 && aAge < 0.36 ? Math.sin(t * 58) * (1 - aAge / 0.36) * 0.045 : 0;
+        tw.rotation.z = shudder;
+        const showTie = aAge < 0 || aAge < 0.72;
+        tieBack.visible = tieBackB.visible = showTie;
+        if (!showTie) return;
+        if (aAge < 0) {
+          tieBack.position.set(tieBaseX, tieBaseY, 24);
+          tieBackB.position.set(tieBaseX, tieBaseY, -24);
+          tieBack.rotation.z = tieBackB.rotation.z = tieBaseAng;
+          tieBack.scale.set(5, tieBaseLen, 5);
+          tieBackB.scale.set(5, tieBaseLen, 5);
+        } else {
+          // Whip loose & drop from the tower saddle as tension releases.
+          const u = aAge / 0.72;
+          const drop = u * u * 165;
+          const recoilX = -side * u * 34;
+          tieBack.position.set(tieBaseX + recoilX, tieBaseY - drop, 24);
+          tieBackB.position.set(tieBaseX + recoilX, tieBaseY - drop, -24);
+          tieBack.rotation.z = tieBaseAng - side * u * 1.35;
+          tieBackB.rotation.z = tieBaseAng - side * u * 1.15;
+          const lenScale = Math.max(0.15, 1 - u * 0.55);
+          tieBack.scale.set(5, tieBaseLen * lenScale, 5);
+          tieBackB.scale.set(5, tieBaseLen * lenScale, 5);
+        }
       });
     }
 
@@ -1097,12 +1127,13 @@ export class BlunderView {
     });
 
     // Smooth 16-segment curved catenary main cables (handrails + lower carrier cables + rear safety netting)
-    const cableSegs: { mesh: THREE.Mesh; ax: number; ay: number; bx: number; by: number; z: number }[] = [];
-    const pennants: { mesh: THREE.Mesh; y0: number }[] = [];
+    const cableSegs: { mesh: THREE.Mesh; ax: number; ay: number; bx: number; by: number; z: number; segFrac: number }[] = [];
+    const pennants: { mesh: THREE.Mesh; y0: number; segFrac: number }[] = [];
     const segCount = 16;
     for (let i = 0; i < segCount; i++) {
       const ax = br.leftTowerX + ((br.rightTowerX - br.leftTowerX) * i) / segCount;
       const bx2 = br.leftTowerX + ((br.rightTowerX - br.leftTowerX) * (i + 1)) / segCount;
+      const segFrac = (i + 0.5) / segCount;
       const ayTop = -(bridgeDeckY(ax) - 74);
       const byTop = -(bridgeDeckY(bx2) - 74);
       const ayMid = -(bridgeDeckY(ax) - 36);
@@ -1110,20 +1141,20 @@ export class BlunderView {
       const ayBot = -(bridgeDeckY(ax) + 8);
       const byBot = -(bridgeDeckY(bx2) + 8);
       // Upper front & rear handrail cables
-      cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayTop, bx2, byTop, -24, 6, ropeCyl), ax, ay: ayTop, bx: bx2, by: byTop, z: -24 });
-      cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayTop, bx2, byTop, 24, 5, ropeCyl), ax, ay: ayTop, bx: bx2, by: byTop, z: 24 });
+      cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayTop, bx2, byTop, -24, 6, ropeCyl), ax, ay: ayTop, bx: bx2, by: byTop, z: -24, segFrac });
+      cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayTop, bx2, byTop, 24, 5, ropeCyl), ax, ay: ayTop, bx: bx2, by: byTop, z: 24, segFrac });
       // Lower deck carrier cables
-      cableSegs.push({ mesh: beam(root, OAK_DARK, ax, ayBot, bx2, byBot, -22, 4.5, ropeCyl), ax, ay: ayBot, bx: bx2, by: byBot, z: -22 });
-      cableSegs.push({ mesh: beam(root, OAK_DARK, ax, ayBot, bx2, byBot, 22, 4, ropeCyl), ax, ay: ayBot, bx: bx2, by: byBot, z: 22 });
+      cableSegs.push({ mesh: beam(root, OAK_DARK, ax, ayBot, bx2, byBot, -22, 4.5, ropeCyl), ax, ay: ayBot, bx: bx2, by: byBot, z: -22, segFrac });
+      cableSegs.push({ mesh: beam(root, OAK_DARK, ax, ayBot, bx2, byBot, 22, 4, ropeCyl), ax, ay: ayBot, bx: bx2, by: byBot, z: 22, segFrac });
       // Rear mid-height rope safety netting diagonals
       if (i % 2 === 0) {
-        cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayTop, bx2, byMid, -24, 2.5, ropeCyl), ax, ay: ayTop, bx: bx2, by: byMid, z: -24 });
-        cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayMid, bx2, byTop, -24, 2.5, ropeCyl), ax, ay: ayMid, bx: bx2, by: byTop, z: -24 });
+        cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayTop, bx2, byMid, -24, 2.5, ropeCyl), ax, ay: ayTop, bx: bx2, by: byMid, z: -24, segFrac });
+        cableSegs.push({ mesh: beam(root, ROPE_CREAM, ax, ayMid, bx2, byTop, -24, 2.5, ropeCyl), ax, ay: ayMid, bx: bx2, by: byTop, z: -24, segFrac });
       }
       if (i % 4 === 2) {
         const y0 = (ayTop + byTop) * 0.5 - 12;
         const pen = detail(root, i % 8 === 2 ? SIGNAL_RED : HAZARD_YEL, (ax + bx2) * 0.5, y0, 26, 16, 20, 3, Math.PI, cone);
-        pennants.push({ mesh: pen, y0 });
+        pennants.push({ mesh: pen, y0, segFrac });
       }
     }
 
@@ -1131,58 +1162,91 @@ export class BlunderView {
       const sway = THREE.MathUtils.lerp(r.previousBridgeSway, r.bridgeSway, alpha);
       spireFlag.rotation.z = -Math.PI / 2 + Math.sin(t * 7.5) * 0.16;
       const snapAge = r.bridgeSnappedAt < 0 ? -1 : Math.max(0, (sim.now - r.bridgeSnappedAt) / 1000);
-      const showCables = snapAge < 0 || snapAge < 0.95;
+      const totalCascadeSec = Math.max(0.05, ((r.planks.length - 1) * BLUNDER.bridgeCascadeStepMs) / 1000);
+      const anchorLeadSec = BLUNDER.bridgeAnchorSnapMs / 1000;
+      const cableDelayFor = (segFrac: number) => anchorLeadSec * 0.65 + (1 - segFrac) * totalCascadeSec;
+
       for (let i = 0; i < cableSegs.length; i++) {
         const c = cableSegs[i];
-        c.mesh.visible = showCables;
-        if (!showCables) continue;
-        const drop = snapAge < 0 ? 0 : (1 - Math.abs(i / cableSegs.length - 0.5) * 0.4) * snapAge * snapAge * 360;
-        c.mesh.position.set((c.ax + c.bx) * 0.5, (c.ay + c.by) * 0.5 - drop, c.z);
-        c.mesh.rotation.z = Math.atan2(c.by - c.ay, c.bx - c.ax) - Math.PI / 2 + (snapAge > 0 ? (i % 2 ? -1 : 1) * snapAge * 0.85 : 0);
+        const localAge = snapAge < 0 ? -1 : snapAge - cableDelayFor(c.segFrac);
+        const showSeg = localAge < 1.05;
+        c.mesh.visible = showSeg;
+        if (!showSeg) continue;
+        const baseAng = Math.atan2(c.by - c.ay, c.bx - c.ax) - Math.PI / 2;
+        if (localAge <= 0) {
+          // Pre-fail tension shudder while the unzipping wave approaches from the East tower.
+          const tension = snapAge >= 0 ? Math.sin(t * 46 + i) * 3.5 : 0;
+          c.mesh.position.set((c.ax + c.bx) * 0.5, (c.ay + c.by) * 0.5 + tension, c.z + sway * 4);
+          c.mesh.rotation.z = baseAng;
+        } else {
+          const drop = localAge * localAge * 410;
+          c.mesh.position.set((c.ax + c.bx) * 0.5 - localAge * 18, (c.ay + c.by) * 0.5 - drop, c.z);
+          c.mesh.rotation.z = baseAng - localAge * (0.95 + (i % 3) * 0.28);
+        }
       }
       for (let i = 0; i < pennants.length; i++) {
         const p = pennants[i];
-        p.mesh.visible = showCables;
-        if (!showCables) continue;
-        const drop = snapAge < 0 ? 0 : snapAge * snapAge * 340;
+        const localAge = snapAge < 0 ? -1 : snapAge - cableDelayFor(p.segFrac);
+        const showPen = localAge < 1.05;
+        p.mesh.visible = showPen;
+        if (!showPen) continue;
+        const drop = localAge <= 0 ? 0 : localAge * localAge * 390;
         p.mesh.position.y = p.y0 - drop;
-        p.mesh.rotation.z = Math.PI + sway * 0.45 + Math.sin(t * 8 + i) * 0.14;
+        p.mesh.rotation.z = Math.PI + sway * 0.45 + Math.sin(t * 8 + i) * 0.14 + (localAge > 0 ? localAge * 2.2 : 0);
       }
       for (let i = 0; i < r.planks.length; i++) {
         const p = r.planks[i];
         const v = plankNodes[i];
+        // Suspender ropes fail independently right before each plank drops (with recoil animation instead of popping).
+        const topY = -(bridgeDeckY(p.homeX) - 74);
+        const botY = -p.y - 2;
+        const suspH = Math.max(12, topY - botY);
+        const midY = (topY + botY) * 0.5;
+        const suspAge = p.suspenderSnappedAt < 0 ? -1 : Math.max(0, (sim.now - p.suspenderSnappedAt) / 1000);
+        if (suspAge < 0) {
+          v.suspBack.visible = true;
+          v.suspFront.visible = true;
+          v.suspBack.position.set(p.homeX, midY, -24 + sway * 5);
+          v.suspBack.rotation.z = 0;
+          v.suspBack.scale.set(3.6, suspH, 3.6);
+          v.suspFront.position.set(p.homeX, midY, 24 + sway * 5);
+          v.suspFront.rotation.z = 0;
+          v.suspFront.scale.set(3.0, suspH, 3.0);
+        } else if (suspAge < 0.45) {
+          const u = suspAge / 0.45;
+          const drop = u * u * 175;
+          v.suspBack.visible = true;
+          v.suspFront.visible = true;
+          v.suspBack.position.set(p.homeX - u * 16, midY - drop, -24);
+          v.suspBack.rotation.z = -u * 1.4;
+          v.suspBack.scale.set(3.6, suspH * Math.max(0.15, 1 - u * 0.65), 3.6);
+          v.suspFront.position.set(p.homeX + u * 14, midY - drop, 24);
+          v.suspFront.rotation.z = u * 1.2;
+          v.suspFront.scale.set(3.0, suspH * Math.max(0.15, 1 - u * 0.65), 3.0);
+        } else {
+          v.suspBack.visible = false;
+          v.suspFront.visible = false;
+        }
+
         if (!p.broken) {
           v.n.visible = true;
           v.n.position.set(p.homeX, -p.y, sway * 10);
-          v.n.rotation.z = p.tilt;
+          // Negate p.tilt to match Matter.js clockwise y-down angle on Three.js y-up axes; add tiny visual shudder when cracking.
+          const crackBuzz = p.cracks > 0.45 ? Math.sin(t * 48 + i) * 0.03 * p.cracks : 0;
+          v.n.rotation.z = -p.tilt + crackBuzz;
           v.leftHalf.position.set(-p.width * 0.25, 0, 0);
           v.leftHalf.rotation.z = 0;
           v.rightHalf.position.set(p.width * 0.25, 0, 0);
           v.rightHalf.rotation.z = 0;
-          // Stretch suspender ropes dynamically from fixed upper handrail cable down to the live sagging plank!
-          const topY = -(bridgeDeckY(p.homeX) - 74);
-          const botY = -p.y - 2;
-          const suspH = Math.max(12, topY - botY);
-          const midY = (topY + botY) * 0.5;
-          v.suspBack.visible = snapAge < 0;
-          v.suspFront.visible = snapAge < 0;
-          if (snapAge < 0) {
-            v.suspBack.position.set(p.homeX, midY, -24 + sway * 5);
-            v.suspBack.scale.set(3.6, suspH, 3.6);
-            v.suspFront.position.set(p.homeX, midY, 24 + sway * 5);
-            v.suspFront.scale.set(3.0, suspH, 3.0);
-          }
           v.crackMesh.visible = p.cracks > 0.15;
           if (v.crackMesh.visible) v.crackMesh.scale.set(3 + p.cracks * 10, 4, 44);
         } else {
           const age = (sim.now - p.brokenAt) / 1000;
           v.n.visible = age >= 0 && age < 1.35;
-          v.suspBack.visible = false;
-          v.suspFront.visible = false;
           if (v.n.visible) {
             const drop = age * age * 460;
-            v.n.position.set(p.homeX, -p.baseY - drop, 0);
-            v.n.rotation.z = 0;
+            v.n.position.set(p.homeX, -p.y - drop, 0);
+            v.n.rotation.z = -p.tilt;
             v.leftHalf.position.set(-p.width * 0.25 - age * 35, 0, 0);
             v.leftHalf.rotation.z = -age * 2.8;
             v.rightHalf.position.set(p.width * 0.25 + age * 35, 0, 0);

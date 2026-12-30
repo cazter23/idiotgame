@@ -238,7 +238,7 @@ export class EditorHost {
       rt.pause.setEditorActive(true);
       rt.input.reset();
       rt.input.paused = true;
-      rt.audio.setMode('menu');
+      rt.audio.setMode('editor');
       this.editor = new LevelEditorController(
         {
           container: this.container,
@@ -265,6 +265,7 @@ export class EditorHost {
       console.error('Failed to open Field Architect:', err);
       rt.pause.setEditorActive(false);
       rt.input.paused = rt.pause.paused;
+      rt.audio.setMode(rt.pause.audioMode ?? 'menu');
     } finally {
       this.editorLoading = false;
     }

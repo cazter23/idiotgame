@@ -2,9 +2,11 @@ import { resortSign } from '../sizzle-brand';
 import * as THREE from 'three';
 import type { ShrineMonumentId } from '../../sim/citations';
 import type { DeathKind } from '../../sim/gary';
+import type { LevelVisualTheme } from '../../sim/level';
 import type { PowerKind } from '../../sim/powers';
 import { DEFAULT_BIOME_MAP, type BiomeMap } from '../biomes';
 import { makeContactShadow, outline, part, toon, toonRamp } from '../materials';
+import { getTheme, type BaseCampStyle } from '../themes';
 import { COLORS, craftPart, facet, snowPart, SNOW_LUMP } from './shared';
 import { makeCartoonBee } from './hazards';
 import { buildShrineMonument } from './shrine-monuments';
@@ -466,9 +468,13 @@ export function makeGrave(kind: DeathKind = 'splat', simX = 0, biomes: BiomeMap 
 
 // ------------------------------------------------------------------ Signs & Summit Flag
 
+export type SignStyle = Exclude<BaseCampStyle, 'none'>;
+
 export interface SignOpts {
   piste?: boolean;
   resort?: number;
+  theme?: LevelVisualTheme;
+  signStyle?: SignStyle;
   subtitle?: string;
   clawed?: boolean;
   snowy?: boolean;
@@ -480,11 +486,241 @@ const SIGN_CAP_GEO = new THREE.ConeGeometry(0.115, 0.14, 7);
 const SIGN_BRACE_GEO = new THREE.BoxGeometry(0.08, 0.52, 0.08);
 const SIGN_STONE_GEO = facet(new THREE.DodecahedronGeometry(0.24, 0));
 
-/** Rustic trail signpost anchored in river stones with a timber knee-brace (keeps board height for perched birds). */
+const SIGN_FRAME_COLORS: Record<SignStyle, { post: number; cap: number; edge: number }> = {
+  meadow: { post: COLORS.wood, cap: 0x6b4524, edge: 0x8f5f32 },
+  ranger: { post: 0x4f3522, cap: 0x2f231b, edge: 0x3f2d21 },
+  lodge: { post: 0x2c425e, cap: 0x1e2e44, edge: 0x192e4c },
+  cabana: { post: 0x7c5432, cap: 0x52341d, edge: 0x0b4c5c },
+  oasis: { post: 0x9b7444, cap: 0xd4a442, edge: 0xc2985d },
+  celestial: { post: 0xcfa246, cap: 0xf4cf64, edge: 0x1d2d52 },
+};
+
+function resolveSignStyle(opts: SignOpts): SignStyle {
+  if (opts.signStyle) return opts.signStyle;
+  if (opts.resort !== undefined) return 'cabana';
+  if (opts.piste) return 'lodge';
+  if (opts.theme) {
+    const base = getTheme(opts.theme).baseCamp.style;
+    if (base !== 'none') return base;
+  }
+  return 'meadow';
+}
+
+/** Draws a high-contrast, biome-distinct typographic sign face onto a 640x200 canvas. */
+function paintSignFace(ctx: CanvasRenderingContext2D, text: string, opts: SignOpts, style: SignStyle) {
+  const W = ctx.canvas.width;
+  const H = ctx.canvas.height;
+  const sub = opts.subtitle?.trim() ?? '';
+  ctx.clearRect(0, 0, W, H);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+
+  if (opts.resort !== undefined || style === 'cabana') {
+    resortSign(ctx, text, sub, opts.resort ?? 0.3);
+  } else if (opts.piste || style === 'lodge') {
+    // Crisp European Alpine Piste Enamel: italicized speed-skewed run title + black-diamond / ski-chevron badge.
+    ctx.fillStyle = '#182d4c';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#fff5dc';
+    ctx.fillRect(10, 100, W - 20, 90);
+    const isBlackDiamond = /BLACK|AVALANCHE|DEAD|HYPOTHERMIA|FROZEN/i.test(text);
+    ctx.fillStyle = isBlackDiamond ? '#121826' : '#dc3746';
+    ctx.fillRect(10, 10, 86, 86);
+    if (isBlackDiamond) {
+      ctx.fillStyle = '#fff5dc';
+      ctx.beginPath();
+      ctx.moveTo(53, 24);
+      ctx.lineTo(76, 53);
+      ctx.lineTo(53, 82);
+      ctx.lineTo(30, 53);
+      ctx.closePath();
+      ctx.fill();
+    } else {
+      ctx.fillStyle = '#fff5dc';
+      ctx.font = '900 60px Nunito, Arial, sans-serif';
+      ctx.fillText('»', 53, 52);
+    }
+    ctx.fillStyle = '#fff5dc';
+    const size1 = Math.min(60, Math.floor(490 / Math.max(4, text.length * 0.56)));
+    ctx.font = `italic 900 ${size1}px Nunito, Arial, sans-serif`;
+    ctx.fillText(text, 360, 55, 505);
+    ctx.fillStyle = '#162843';
+    const size2 = Math.min(48, Math.floor(560 / Math.max(4, (sub || 'SKI WITH CARE').length * 0.54)));
+    ctx.font = `900 ${size2}px Nunito, Arial, sans-serif`;
+    ctx.fillText(sub, W * 0.5, 146, W - 44);
+  } else if (style === 'ranger') {
+    // Condemned Timber Reserve Stencil: dark scorched cedar, hazard-ochre rules, condensed industrial display type.
+    ctx.fillStyle = '#33251d';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(20, 12, 8, 0.28)';
+    for (const [gy, gh] of [[28, 7], [68, 5], [122, 6], [164, 7]]) {
+      ctx.fillRect(14, gy, W - 28, gh);
+    }
+    // Top & bottom forestry hazard ochre bars + riveted border
+    ctx.fillStyle = '#e5a928';
+    ctx.fillRect(10, 10, W - 20, 12);
+    ctx.fillRect(10, H - 22, W - 20, 12);
+    ctx.strokeStyle = '#6b482c';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, W - 8, H - 8);
+    ctx.fillStyle = '#8b99ab';
+    for (const [rx, ry] of [[26, 36], [W - 26, 36], [26, H - 36], [W - 26, H - 36]]) {
+      ctx.beginPath();
+      ctx.arc(rx, ry, 6, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    const titleSize = sub
+      ? Math.min(68, Math.floor(520 / Math.max(4, text.length * 0.5)))
+      : Math.min(82, Math.floor(540 / Math.max(4, text.length * 0.5)));
+    ctx.font = `900 ${titleSize}px Impact, "Arial Black", Lilita, sans-serif`;
+    const titleY = sub ? 78 : H * 0.52;
+    ctx.fillStyle = '#140c08';
+    ctx.fillText(text, W * 0.5 + 3, titleY + 4, W - 76);
+    ctx.fillStyle = '#ffd25a';
+    ctx.fillText(text, W * 0.5, titleY, W - 76);
+    if (sub) {
+      const subSize = Math.min(40, Math.floor(530 / Math.max(5, sub.length * 0.52)));
+      ctx.font = `900 ${subSize}px Nunito, "Trebuchet MS", sans-serif`;
+      ctx.fillStyle = '#f6ecd6';
+      ctx.fillText(sub, W * 0.5, 140, W - 72);
+    }
+  } else if (style === 'oasis') {
+    // Carved Sandstone & Lapis Temple Cartouche: monumental chiseled Georgia serif + gold diamond inlays.
+    ctx.fillStyle = '#d8b272';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(130, 88, 38, 0.14)';
+    ctx.fillRect(0, H * 0.52, W, H * 0.48);
+    ctx.strokeStyle = '#1f4478';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, W - 14, H - 14);
+    ctx.strokeStyle = '#f4c852';
+    ctx.lineWidth = 4;
+    ctx.strokeRect(19, 19, W - 38, H - 38);
+    // Corner gold temple diamonds
+    ctx.fillStyle = '#1f4478';
+    for (const [dx, dy] of [[34, 34], [W - 34, 34], [34, H - 34], [W - 34, H - 34]]) {
+      ctx.beginPath();
+      ctx.moveTo(dx, dy - 8);
+      ctx.lineTo(dx + 8, dy);
+      ctx.lineTo(dx, dy + 8);
+      ctx.lineTo(dx - 8, dy);
+      ctx.closePath();
+      ctx.fill();
+    }
+    const titleSize = sub
+      ? Math.min(58, Math.floor(500 / Math.max(4, text.length * 0.58)))
+      : Math.min(72, Math.floor(520 / Math.max(4, text.length * 0.58)));
+    ctx.font = `900 ${titleSize}px Georgia, "Times New Roman", serif`;
+    const titleY = sub ? 76 : H * 0.52;
+    ctx.fillStyle = '#fff2cc';
+    ctx.fillText(text, W * 0.5 - 1, titleY - 2, W - 92);
+    ctx.fillStyle = '#24180c';
+    ctx.fillText(text, W * 0.5, titleY + 1, W - 92);
+    if (sub) {
+      ctx.fillStyle = '#1f4478';
+      ctx.fillRect(92, 114, W - 184, 3);
+      const subSize = Math.min(36, Math.floor(500 / Math.max(5, sub.length * 0.54)));
+      ctx.font = `900 ${subSize}px Nunito, Georgia, sans-serif`;
+      ctx.fillStyle = '#1d3b68';
+      ctx.fillText(sub, W * 0.5, 146, W - 96);
+    }
+  } else if (style === 'celestial') {
+    // Heaven HR Official Bureaucratic Plaque: brushed navy & gold enamel, monospace header band, crisp serif/sans title.
+    ctx.fillStyle = '#1b2b52';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = '#f4cb58';
+    ctx.fillRect(10, 10, W - 20, 34);
+    ctx.strokeStyle = '#f4cb58';
+    ctx.lineWidth = 8;
+    ctx.strokeRect(4, 4, W - 8, H - 8);
+    ctx.strokeStyle = 'rgba(255, 245, 210, 0.35)';
+    ctx.lineWidth = 2;
+    ctx.strokeRect(14, 48, W - 28, H - 62);
+    ctx.fillStyle = '#1b2b52';
+    ctx.font = '900 22px ui-monospace, "Courier New", monospace';
+    ctx.fillText('HEAVEN HR · OFFICIAL NOTICE', W * 0.5, 28, W - 40);
+    const titleSize = sub
+      ? Math.min(54, Math.floor(520 / Math.max(4, text.length * 0.56)))
+      : Math.min(68, Math.floor(540 / Math.max(4, text.length * 0.56)));
+    ctx.font = `900 ${titleSize}px Georgia, Nunito, serif`;
+    ctx.fillStyle = '#fff8e2';
+    ctx.fillText(text, W * 0.5, sub ? 96 : 120, W - 60);
+    if (sub) {
+      const subSize = Math.min(34, Math.floor(530 / Math.max(5, sub.length * 0.52)));
+      ctx.font = `900 ${subSize}px Nunito, system-ui, sans-serif`;
+      ctx.fillStyle = '#ffd978';
+      ctx.fillText(sub, W * 0.5, 152, W - 64);
+    }
+  } else {
+    // Sunny Foothills National Park Routed Cedar: chunky rounded Lilita display title + crisp Nunito subtitle.
+    const isWarning = /NO |BEARS|FALLING|DANGER/i.test(text);
+    ctx.fillStyle = '#9b6a3b';
+    ctx.fillRect(0, 0, W, H);
+    ctx.fillStyle = 'rgba(72, 42, 18, 0.16)';
+    for (const [gy, gh] of [[26, 7], [66, 5], [122, 6], [162, 7]]) {
+      ctx.fillRect(14, gy, W - 28, gh);
+    }
+    ctx.strokeStyle = isWarning ? '#7c2b1e' : '#58371c';
+    ctx.lineWidth = 14;
+    ctx.strokeRect(7, 7, W - 14, H - 14);
+    ctx.strokeStyle = 'rgba(255, 243, 214, 0.35)';
+    ctx.lineWidth = 3;
+    ctx.strokeRect(20, 20, W - 40, H - 40);
+    // Warm wooden peg corners
+    ctx.fillStyle = '#58371c';
+    for (const [px, py] of [[34, 34], [W - 34, 34], [34, H - 34], [W - 34, H - 34]]) {
+      ctx.beginPath();
+      ctx.arc(px, py, 5.5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (sub) {
+      const size1 = Math.min(68, Math.floor(520 / Math.max(4, text.length * 0.55)));
+      const size2 = Math.min(48, Math.floor(530 / Math.max(4, sub.length * 0.54)));
+      ctx.font = `${size1}px Lilita, "Trebuchet MS", Arial, sans-serif`;
+      ctx.fillStyle = '#3b2110';
+      ctx.fillText(text, W * 0.5 + 3, 72 + 4, W - 76);
+      ctx.fillStyle = isWarning ? '#ffe694' : '#fff6de';
+      ctx.fillText(text, W * 0.5, 72, W - 76);
+      ctx.font = `900 ${size2}px Nunito, "Trebuchet MS", Arial, sans-serif`;
+      ctx.fillStyle = '#3b2110';
+      ctx.fillText(sub, W * 0.5 + 2, 138 + 3, W - 76);
+      ctx.fillStyle = '#fff3d6';
+      ctx.fillText(sub, W * 0.5, 138, W - 76);
+    } else {
+      const size = Math.min(82, Math.floor(540 / Math.max(4, text.length * 0.56)));
+      ctx.font = `${size}px Lilita, "Trebuchet MS", Arial, sans-serif`;
+      ctx.fillStyle = '#3b2110';
+      ctx.fillText(text, W * 0.5 + 3, H * 0.52 + 4, W - 76);
+      ctx.fillStyle = isWarning ? '#ffe694' : '#fff6de';
+      ctx.fillText(text, W * 0.5, H * 0.52, W - 76);
+    }
+  }
+
+  if (opts.clawed) {
+    // Three diagonal bear claw gouges across the corner of the sign.
+    ctx.lineCap = 'round';
+    for (let i = 0; i < 3; i++) {
+      const ox = 456 + i * 34;
+      ctx.beginPath();
+      ctx.moveTo(ox - 22, 14);
+      ctx.lineTo(ox + 32, 168);
+      ctx.strokeStyle = '#3b2112';
+      ctx.lineWidth = 11;
+      ctx.stroke();
+      ctx.strokeStyle = '#d4a36e';
+      ctx.lineWidth = 3;
+      ctx.stroke();
+    }
+  }
+}
+
+/** Rustic trail signpost anchored in river stones with biome-matched board typography and framing. */
 export function makeSign(text: string, opts: SignOpts = {}) {
   const g = new THREE.Group();
-  const stoneToneA = opts.snowy ? 0x9aa4b4 : 0x7d7a72;
-  const stoneToneB = opts.snowy ? 0xb4bfd0 : 0x67655e;
+  const style = resolveSignStyle(opts);
+  const frame = SIGN_FRAME_COLORS[style];
+  const stoneToneA = opts.snowy ? 0x9aa4b4 : style === 'oasis' ? 0xc29e68 : 0x7d7a72;
+  const stoneToneB = opts.snowy ? 0xb4bfd0 : style === 'oasis' ? 0xa37f4e : 0x67655e;
   for (const [sx, sy, sz, rx, ry, rz, col] of [
     [-0.18, 0.09, 0.05, 1.15, 0.62, 0.95, stoneToneA],
     [0.2, 0.08, 0.02, 1.05, 0.56, 0.9, stoneToneB],
@@ -501,94 +737,44 @@ export function makeSign(text: string, opts: SignOpts = {}) {
     baseSnow.position.set(-0.04, 0.16, 0.06);
     g.add(baseSnow);
   }
-  const post = part(SIGN_POST_GEO, COLORS.wood, { outline: 0.02 });
+  const post = part(SIGN_POST_GEO, frame.post, { outline: 0.02 });
   post.position.y = 0.92;
-  const postCap = part(SIGN_CAP_GEO, 0x6b4524, { outline: 0.014, castShadow: false });
+  const postCap = part(SIGN_CAP_GEO, frame.cap, { outline: 0.014, castShadow: false });
   postCap.position.y = 1.88;
-  const brace = part(SIGN_BRACE_GEO, 0x6b4524, { outline: 0.012, castShadow: false });
+  const brace = part(SIGN_BRACE_GEO, frame.cap, { outline: 0.012, castShadow: false });
   brace.position.set(0.16, 1.06, 0.02);
   brace.rotation.z = -0.68;
   g.add(post, postCap, brace);
   const canvas = document.createElement('canvas');
-  canvas.width = 512;
-  canvas.height = 160;
-  const ctx = canvas.getContext('2d')!;
-  ctx.fillStyle = '#9c6b3c';
-  ctx.fillRect(0, 0, 512, 160);
-  // Subtle hand-painted plank grain streaks.
-  ctx.fillStyle = 'rgba(72, 42, 18, 0.16)';
-  for (const [gy, gh] of [
-    [22, 6],
-    [54, 4],
-    [98, 5],
-    [130, 6],
-  ]) {
-    ctx.fillRect(10, gy, 492, gh);
-  }
-  ctx.strokeStyle = '#5b3a1e';
-  ctx.lineWidth = 12;
-  ctx.strokeRect(6, 6, 500, 148);
-  ctx.fillStyle = '#fff3d6';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  const enamel = opts.piste || opts.resort !== undefined;
-  if (opts.resort !== undefined) {
-    resortSign(ctx, text, opts.subtitle ?? '', opts.resort);
-  } else if (opts.piste) {
-    ctx.fillStyle = '#192e4c';
-    ctx.fillRect(0, 0, 512, 160);
-    ctx.fillStyle = '#fff4d6';
-    ctx.fillRect(8, 78, 496, 74);
-    ctx.fillStyle = '#dc3746';
-    ctx.fillRect(8, 8, 64, 70);
-    ctx.fillStyle = '#fff4d6';
-    ctx.font = '900 51px Arial, sans-serif';
-    ctx.fillText('»', 40, 41);
-    ctx.fillText(text, 288, 44, 406);
-    ctx.fillStyle = '#162843';
-    ctx.font = '900 47px Arial, sans-serif';
-    ctx.fillText(opts.subtitle ?? '', 256, 117, 477);
-  } else if (opts.subtitle) {
-    const size1 = Math.min(54, Math.floor(420 / Math.max(4, text.length * 0.56)));
-    const size2 = Math.min(50, Math.floor(440 / Math.max(4, opts.subtitle.length * 0.55)));
-    ctx.font = `bold ${size1}px Trebuchet MS, Arial, sans-serif`;
-    ctx.fillText(text, 256, 54);
-    ctx.font = `bold ${size2}px Trebuchet MS, Arial, sans-serif`;
-    ctx.fillText(opts.subtitle, 256, 110);
-  } else {
-    const size = Math.min(72, Math.floor(450 / Math.max(4, text.length * 0.58)));
-    ctx.font = `bold ${size}px Trebuchet MS, Arial, sans-serif`;
-    ctx.fillText(text, 256, 84);
-  }
-  if (opts.clawed) {
-    // Three diagonal bear claw gouges across the corner of the sign.
-    ctx.lineCap = 'round';
-    for (let i = 0; i < 3; i++) {
-      const ox = 365 + i * 28;
-      ctx.beginPath();
-      ctx.moveTo(ox - 18, 12);
-      ctx.lineTo(ox + 26, 134);
-      ctx.strokeStyle = '#3b2112';
-      ctx.lineWidth = 9;
-      ctx.stroke();
-      ctx.strokeStyle = '#d4a36e';
-      ctx.lineWidth = 2.5;
-      ctx.stroke();
-    }
-  }
+  canvas.width = 640;
+  canvas.height = 200;
+  const ctx = canvas.getContext('2d');
+  if (ctx) paintSignFace(ctx, text, opts, style);
   const tex = new THREE.CanvasTexture(canvas);
   tex.colorSpace = THREE.SRGBColorSpace;
+  let disposed = false;
+  // Refresh canvas lettering once bundled Lilita/Nunito webfonts finish loading so signs never stay stuck in fallback fonts.
+  if (ctx && typeof document !== 'undefined' && document.fonts?.ready) {
+    void document.fonts.ready.then(() => {
+      if (disposed) return;
+      paintSignFace(ctx, text, opts, style);
+      tex.needsUpdate = true;
+    });
+  }
+  const enamel =
+    opts.piste ||
+    opts.resort !== undefined ||
+    style === 'lodge' ||
+    style === 'cabana' ||
+    style === 'celestial';
   const boardW = opts.width ?? 2.2;
-  const boardGeo = new THREE.BoxGeometry(boardW, enamel ? 1 : 0.7, 0.1);
-  const faceMat = enamel ? new THREE.MeshBasicMaterial({ map: tex }) : new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp });
-  const board = new THREE.Mesh(boardGeo, [
-    toon(0x9c6b3c),
-    toon(0x9c6b3c),
-    toon(0x9c6b3c),
-    toon(0x9c6b3c),
-    faceMat,
-    toon(0x9c6b3c),
-  ]);
+  const boardH = enamel ? 1 : style === 'oasis' ? 0.84 : 0.78;
+  const boardGeo = new THREE.BoxGeometry(boardW, boardH, 0.1);
+  const faceMat = enamel
+    ? new THREE.MeshBasicMaterial({ map: tex })
+    : new THREE.MeshToonMaterial({ map: tex, gradientMap: toonRamp });
+  const edgeMat = toon(frame.edge);
+  const board = new THREE.Mesh(boardGeo, [edgeMat, edgeMat, edgeMat, edgeMat, faceMat, edgeMat]);
   board.position.set(0, 1.55, 0.085);
   board.castShadow = true;
   outline(board, 0.03);
@@ -597,11 +783,12 @@ export function makeSign(text: string, opts: SignOpts = {}) {
   if (opts.snowy) {
     const cap = snowPart(SNOW_LUMP, 0.018);
     cap.scale.set(boardW * 0.48, 0.11, 0.16);
-    cap.position.set(0.06, opts.piste ? 2.09 : 1.94, 0.095);
+    cap.position.set(0.06, 1.55 + boardH * 0.5 + 0.04, 0.095);
     g.add(cap);
   }
   const boardOutline = board.getObjectByName('outline') as THREE.Mesh | undefined;
   g.userData.dispose = () => {
+    disposed = true;
     boardOutline?.geometry.dispose();
     boardGeo.dispose();
     faceMat.dispose();

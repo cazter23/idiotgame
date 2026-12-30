@@ -149,13 +149,15 @@ export class Score {
     const target =
       track === 'menu'
         ? SOUNDTRACK.menuGain
-        : track === 'summary'
-          ? SOUNDTRACK.summaryGain
-          : track === 'ending'
-            ? SOUNDTRACK.endingGain
-            : this.filmTrack === track
-              ? SOUNDTRACK.cutsceneGain
-              : SOUNDTRACK.climbGain;
+        : track === 'editor'
+          ? SOUNDTRACK.editorGain
+          : track === 'summary'
+            ? SOUNDTRACK.summaryGain
+            : track === 'ending'
+              ? SOUNDTRACK.endingGain
+              : this.filmTrack === track
+                ? SOUNDTRACK.cutsceneGain
+                : SOUNDTRACK.climbGain;
     const ramp = timedFilm ? 0.06 : fadeSeconds;
     gain.gain.setValueAtTime(0, now);
     gain.gain.linearRampToValueAtTime(target, now + ramp);

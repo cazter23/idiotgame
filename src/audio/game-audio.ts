@@ -17,7 +17,7 @@ import { trackForLevel, type MusicTrack } from './samples';
 export { footstepSurface, shouldUnlockAudio };
 export type { FootstepSurface };
 
-export type AudioMode = 'menu' | 'climb' | 'summary' | 'paused';
+export type AudioMode = 'menu' | 'editor' | 'climb' | 'summary' | 'paused';
 
 export interface AudioMix {
   master: number;
@@ -242,8 +242,8 @@ export class AudioMixer {
       return;
     }
     this.master.gain.setTargetAtTime(this.mix.master, now, MIX.fade);
-    if (mode === 'menu' || mode === 'summary') {
-      if (mode === 'menu') this.sfx.stop();
+    if (mode === 'menu' || mode === 'summary' || mode === 'editor') {
+      if (mode === 'menu' || mode === 'editor') this.sfx.stop();
       this.voice.stop(); this.beds.silence();
       if (!this.endingPlaying) this.score.setTrack(mode);
     } else {

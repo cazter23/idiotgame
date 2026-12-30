@@ -1,5 +1,5 @@
 import { POWERS } from '../sim/config';
-import { Beehive, GrowingSnowball, HotSpringGeyser, RollingBoulder, StormCloud } from '../sim/hazards';
+import { Avalanche, Beehive, GrowingSnowball, HotSpringGeyser, RollingBoulder, StormCloud } from '../sim/hazards';
 import type { Sim } from '../sim/sim';
 import { AMBIENCE, EFFECTS, WHISTLE } from './config';
 
@@ -32,6 +32,8 @@ export class AmbientBeds {
   private readonly clothLevel: GainNode;
   private readonly woodFilter: BiquadFilterNode;
   private readonly woodLevel: GainNode;
+  private readonly avalancheHissFilter: BiquadFilterNode;
+  private readonly avalancheLevel: GainNode;
 
   private lastSparkAt = 0;
   private readonly lastTargets = new Map<AudioParam, number>();
@@ -165,6 +167,30 @@ export class AmbientBeds {
     this.woodLevel.gain.value = 0;
     creakNoise.connect(this.woodFilter).connect(this.woodLevel).connect(output);
 
+    // 8. Continuous layered avalanche roar (deep sub-rumble + rushing snow hiss) during telegraph & chase.
+    const avSum = context.createGain();
+    const avSubNoise = loopingNoise(context, noise);
+    const avSubFilter = context.createBiquadFilter();
+    avSubFilter.type = 'lowpass';
+    avSubFilter.frequency.value = 96;
+    avSubFilter.Q.value = 1.2;
+    const avSubGain = context.createGain();
+    avSubGain.gain.value = 0.85;
+    avSubNoise.connect(avSubFilter).connect(avSubGain).connect(avSum);
+
+    const avHissNoise = loopingNoise(context, noise);
+    this.avalancheHissFilter = context.createBiquadFilter();
+    this.avalancheHissFilter.type = 'bandpass';
+    this.avalancheHissFilter.frequency.value = 820;
+    this.avalancheHissFilter.Q.value = 0.65;
+    const avHissGain = context.createGain();
+    avHissGain.gain.value = 0.42;
+    avHissNoise.connect(this.avalancheHissFilter).connect(avHissGain).connect(avSum);
+
+    this.avalancheLevel = context.createGain();
+    this.avalancheLevel.gain.value = 0;
+    avSum.connect(this.avalancheLevel).connect(output);
+
     for (const gain of [
       this.whistleLevel.gain,
       this.rumbleLevel.gain,
@@ -174,6 +200,7 @@ export class AmbientBeds {
       this.waterLevel.gain,
       this.clothLevel.gain,
       this.woodLevel.gain,
+      this.avalancheLevel.gain,
     ]) {
       this.lastTargets.set(gain, 0);
     }
@@ -196,6 +223,7 @@ export class AmbientBeds {
     this.waterLevel.gain.setTargetAtTime(0, now, 0.05);
     this.clothLevel.gain.setTargetAtTime(0, now, 0.05);
     this.woodLevel.gain.setTargetAtTime(0, now, 0.05);
+    this.avalancheLevel.gain.setTargetAtTime(0, now, 0.04);
     this.lastTargets.set(this.whistleLevel.gain, 0);
     this.lastTargets.set(this.rumbleLevel.gain, 0);
     this.lastTargets.set(this.stormLevel.gain, 0);
@@ -204,6 +232,7 @@ export class AmbientBeds {
     this.lastTargets.set(this.waterLevel.gain, 0);
     this.lastTargets.set(this.clothLevel.gain, 0);
     this.lastTargets.set(this.woodLevel.gain, 0);
+    this.lastTargets.set(this.avalancheLevel.gain, 0);
   }
 
   update(sim: Sim) {
@@ -216,6 +245,8 @@ export class AmbientBeds {
     let maxStormCharge = 0;
     let beeIntensity = 0;
     let beeAgitation = 0;
+    let avalancheIntensity = 0;
+    let avalancheHissHz = 760;
 
     for (const h of sim.hazards) {
       if (h.removed) continue;
@@ -265,6 +296,24 @@ export class AmbientBeds {
         if (level > beeIntensity) {
           beeIntensity = level;
           beeAgitation = h.state === 'swarm' ? 0.65 + h.sting * 0.35 : h.state === 'poking' ? h.poke * 0.5 : 0;
+        }
+      } else if (h instanceof Avalanche) {
+        if (h.state === 'telegraph') {
+          const p = h.telegraphProgress;
+          const intensity = 0.08 + p * p * 0.52;
+          if (intensity > avalancheIntensity) {
+            avalancheIntensity = intensity;
+            avalancheHissHz = 640 + p * 420;
+          }
+        } else if (h.state === 'flowing') {
+          const dist = Math.abs(h.frontX - sim.focus.x);
+          const prox = unit(1 - dist / 1450);
+          const speedWeight = unit(0.45 + h.frontSpeed / 8);
+          const intensity = (0.3 + 0.7 * prox) * speedWeight;
+          if (intensity > avalancheIntensity) {
+            avalancheIntensity = intensity;
+            avalancheHissHz = 780 + prox * 540;
+          }
         }
       }
     }
@@ -357,6 +406,13 @@ export class AmbientBeds {
     this.setTarget(this.woodLevel.gain, woodGain, now, 0.25, GAIN_EPS);
     if (woodGain > GAIN_EPS) {
       this.setTarget(this.woodFilter.frequency, 175 + creakPulse * 45, now, 0.2, HZ_EPS);
+    }
+
+    // Distance-scaled avalanche roar & snow-hiss bed (swells across telegraph, peaks on close chase, drops cleanly on runout).
+    const avGain = avalancheIntensity * AMBIENCE.avalancheMaxGain;
+    this.setTarget(this.avalancheLevel.gain, avGain, now, avGain > 0 ? 0.12 : 0.22, GAIN_EPS);
+    if (avGain > GAIN_EPS) {
+      this.setTarget(this.avalancheHissFilter.frequency, avalancheHissHz + Math.sin(now * 2.7) * 85, now, 0.12, HZ_EPS);
     }
   }
 }

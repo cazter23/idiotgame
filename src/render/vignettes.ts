@@ -177,6 +177,7 @@ export function buildVignettes(
       clawed: s.clawed,
       snowy: s.snowy,
       width: s.width,
+      theme: level.visualTheme ?? 'sunny',
       piste: !!sim.winter,
       resort: sim.sizzle ? s.x / level.summitX : undefined,
     });

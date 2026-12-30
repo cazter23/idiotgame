@@ -85,10 +85,11 @@ Every 3D model in `public/assets/` is licensed under **CC0 1.0 Universal (Public
   - Distribution mirror: https://github.com/receptron/mulmocast-media
 - **Files used** (converted to 24 kHz mono WAV): `bing_01.wav`, `bing_02.wav`, `bloop.wav`, `plup.wav`, `uah.wav`
 
-### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-climb.mp3`, `music-blunder.mp3`, `music-wipeout.mp3`, `music-sizzle.mp3`, `music-mirage.mp3`, `music-audacity.mp3`, `music-summary.mp3`)
+### Lyria soundtrack (`public/assets/audio/music-menu.mp3`, `music-editor.mp3`, `music-climb.mp3`, `music-blunder.mp3`, `music-wipeout.mp3`, `music-sizzle.mp3`, `music-mirage.mp3`, `music-audacity.mp3`, `music-summary.mp3`)
 
 - **Source:** Generated for *Keep Gary Alive* using Google's **Lyria 4** (`lyria-4`) via the Gemini API.
   - `music-menu.mp3`: Cozy acoustic-folk, marimba, and flute main menu & review theme.
+  - `music-editor.mp3`: Cozy chamber-folk & lounge-jazz workshop theme (Rhodes & felt piano, wooden marimba, kalimba, fingerpicked guitar, upright bass, pizzicato strings, brushed snare & woodblock accents) for Field Architect.
   - `music-climb.mp3`: Playful slapstick acoustic-folk, bassoon, marimba, and flute gameplay climb theme (Sunny Foothills & default).
   - `music-blunder.mp3`: Lively acoustic bluegrass-swing theme (fiddle, mandolin, flute, marimba, walking upright bass, brushed snare, distant timpani) for Mt. Blunder.
   - `music-wipeout.mp3`: Crisp chalet jazz-swing theme (xylophone, vibraphone, sleigh bells, muted trumpet, clarinet, walking upright bass) for Mt. Wipeout.

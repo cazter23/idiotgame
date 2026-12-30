@@ -82,7 +82,9 @@ export type ResortBeatKind =
   | 'flipLaunch'
   | 'flipStomp'
   | 'flipFlub'
+  | 'avalancheRockDrop'
   | 'avalancheStart'
+  | 'avalancheRunout'
   | 'bridgeLaunch'
   | 'riverBreak'
   | 'finishGate';

@@ -956,9 +956,20 @@ export class SfxController {
             this.cue(this.picker.pick('thud', BODY_THUDS), EFFECTS.impactRockGain * 0.72, { rate: 0.96, pan });
             this.cue('deflate', EFFECTS.flattenDeflateGain * 0.85, { rate: 1.15, delay: 0.06, pan });
             break;
+          case 'avalancheRockDrop':
+            this.cue('impactHeavy1', EFFECTS.impactGain * 0.88, { rate: 0.78, pan, critical: true });
+            this.cue(this.picker.pick('rock', ROCK_BREAKS), EFFECTS.impactRockGain * 1.05, { rate: 0.82, delay: 0.02, pan });
+            this.cue('poof', EFFECTS.poofGain * 0.95, { rate: 0.76, delay: 0.05, pan });
+            break;
           case 'avalancheStart':
-            this.cue('earthRumble', EFFECTS.impactRockGain * 1.15, { rate: 0.72, pan, critical: true });
-            this.cue('thunder', EFFECTS.impactRockGain * 0.78, { rate: 0.78, delay: 0.04, pan, filter: { type: 'lowpass', frequency: 420 } });
+            this.cue('earthRumble', EFFECTS.impactRockGain * 1.25, { rate: 0.7, pan, critical: true });
+            this.cue('thunder', EFFECTS.impactRockGain * 0.88, { rate: 0.74, delay: 0.03, pan, filter: { type: 'lowpass', frequency: 420 } });
+            break;
+          case 'avalancheRunout':
+            this.cue('thunder', EFFECTS.impactRockGain * 0.95, { rate: 0.64, pan, critical: true, filter: { type: 'lowpass', frequency: 310 } });
+            this.cue('impactHeavy1', EFFECTS.impactGain * 0.78, { rate: 0.72, delay: 0.04, pan });
+            this.cue('debrisBurst', EFFECTS.snowballSmashGain * 0.92, { rate: 0.78, delay: 0.08, pan });
+            this.cue('poof', EFFECTS.poofGain * 1.05, { rate: 0.72, delay: 0.14, pan });
             break;
           case 'bridgeLaunch':
             this.cue(this.picker.pick('bonk', HEAD_BONKS), EFFECTS.goatBonkGain * 0.92, { rate: 1.05, pan });

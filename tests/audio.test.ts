@@ -805,3 +805,55 @@ test('AudioMixer.prepareLevel prevents the previous mountain track from playing 
   // The old mountain track must NOT have been restarted on the transition.
   assert.equal(fake.played.filter((p) => p.tag === 'track:climb').length, 1);
 });
+
+test('AudioMixer routes Field Architect editor mode across enter, playtest, pause, stop, exit, and mix controls', async () => {
+  const fake = makeFakeAudioContext();
+  const shared = new SharedAudioContext(() => fake.context);
+  shared.ensure();
+  const loader = new AudioLoader(shared, {
+    scheduleIdle: (fn) => fn(),
+    fetchClip: async () => null,
+    fetchTrack: async (track) => encodeTag(`track:${track}`),
+  });
+  const mixer = new AudioMixer(
+    fake.context,
+    shared.output ?? fake.context.destination,
+    { master: 0.8, music: 0.7, sfx: 1, voice: 1 },
+    loader,
+    'menu',
+  );
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:menu').length, 1);
+
+  // Entering Field Architect switches cleanly to the dedicated editor soundtrack.
+  mixer.setMode('editor');
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:editor').length, 1);
+
+  // Volume/mute adjustments apply directly to the shared master and music buses in editor mode.
+  mixer.setMix({ master: 0, music: 0.25, sfx: 1, voice: 1 });
+  assert.equal(fake.gainNodes[0].gain.value, 0, 'master mute should zero the master bus in editor mode');
+  assert.equal(fake.gainNodes[1].gain.value, 0.25, 'music slider should update musicBus in editor mode');
+  mixer.setMix({ master: 0.8, music: 0.7, sfx: 1, voice: 1 });
+  assert.equal(fake.gainNodes[0].gain.value, 0.8);
+
+  // Entering playtest prepares the custom level track and transitions to climb mode.
+  const playtestSim = new Sim({ levelId: 'mt-wipeout', seed: SEED });
+  mixer.prepareLevel(playtestSim);
+  mixer.setMode('climb');
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:wipeout').length, 1);
+
+  // Pausing during playtest mutes gameplay cleanly; stopping playtest returns to editor music.
+  mixer.setMode('paused');
+  assert.equal(fake.gainNodes[0].gain.value, 0);
+  mixer.setMode('editor');
+  await flushMicrotasks(20);
+  assert.equal(fake.gainNodes[0].gain.value, 0.8);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:editor').length, 2);
+
+  // Exiting Field Architect returns cleanly to the menu soundtrack.
+  mixer.setMode('menu');
+  await flushMicrotasks(20);
+  assert.equal(fake.played.filter((p) => p.tag === 'track:menu').length, 2);
+});

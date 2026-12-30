@@ -317,3 +317,46 @@ test('unmounted Gary rides the current on both intact spans but falls through th
     }
   }
 });
+
+test('Mt. Blunder bridge collapse stages anchor, suspenders, and planks progressively with collision locked to deck', () => {
+  const sim = new Sim({ levelId: 'mt-blunder', startX: blunder.bridge.snapTriggerX - 70, seed: SEED });
+  const bl = sim.blunder!;
+  run(sim, 3, () => bl.bridgeSnappedAt >= 0);
+  assert.ok(bl.bridgeSnappedAt >= 0, 'reaching East Tower should initiate staged collapse');
+  assert.equal(bl.eastAnchorSnappedAt, bl.bridgeSnappedAt, 'East anchor fails first on snap tick');
+  assert.equal(bl.westAnchorSnappedAt, -Infinity, 'West anchor should not fail instantaneously on tick 0');
+
+  // On the anchor-snap tick, remaining planks are scheduled (not snapped yet) and colliders stay locked to deck!
+  const remaining = bl.planks.filter((p) => !p.broken);
+  assert.ok(remaining.length >= 8, `expected most bridge planks intact during anchor lead-in, got ${remaining.length}`);
+  assert.equal(remaining.every((p) => !p.body.isSensor && p.scheduledBreakAt > sim.now), true);
+  for (const p of remaining) {
+    assert.ok(Math.abs(p.body.position.y - (p.y + 10)) < 0.01);
+    assert.ok(Math.abs(p.body.angle - p.tilt) < 0.001);
+  }
+
+  // Step through the cascade and confirm suspenders fail before planks, East fails before West, and colliders match.
+  let sawPartial = false;
+  run(sim, 2, () => {
+    const stillUp = remaining.filter((p) => !p.broken).length;
+    if (stillUp > 0 && stillUp < remaining.length) {
+      sawPartial = true;
+      for (const p of bl.planks) {
+        assert.equal(p.body.isSensor, p.broken, 'Matter.js sensor state must match plank broken state');
+        if (!p.broken) {
+          assert.ok(Math.abs(p.body.position.y - (p.y + 10)) < 0.01);
+          assert.ok(Math.abs(p.body.angle - p.tilt) < 0.001);
+        }
+      }
+    }
+    return bl.planks.every((p) => p.broken) && bl.westAnchorSnappedAt >= 0;
+  });
+
+  assert.equal(sawPartial, true, 'bridge should pass through intermediate partial-collapse frames');
+  assert.equal(bl.planks.every((p) => p.broken && p.body.isSensor), true, 'all planks should complete staged collapse');
+  assert.ok(bl.westAnchorSnappedAt > bl.eastAnchorSnappedAt, 'West anchor should fail after East anchor');
+  const eastPlank = remaining.at(-1)!;
+  const westPlank = remaining[0];
+  assert.ok(eastPlank.suspenderSnappedAt < eastPlank.brokenAt, 'suspender ropes should snap before the plank drops');
+  assert.ok(westPlank.brokenAt > eastPlank.brokenAt + 300, 'planks should unzip progressively across the span');
+});

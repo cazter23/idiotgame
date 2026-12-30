@@ -499,6 +499,7 @@ export function clipsForLevel(level?: LevelDef): { priority: Clip[]; idle: Clip[
 
 export const MUSIC_TRACKS = [
   'menu',
+  'editor',
   'climb',
   'blunder',
   'wipeout',

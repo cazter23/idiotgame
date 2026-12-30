@@ -175,6 +175,8 @@ export const AMBIENCE = {
   windMaxGain: 0.035,
   /** Extra continuous wind howl added while an alpine crosswind gust is telegraphing or blowing. */
   crosswindMaxGain: 0.085,
+  /** Continuous low roar and snow-hiss bed during an avalanche telegraph and downhill chase. */
+  avalancheMaxGain: 0.17,
   /** Gentle creek/waterfall bed swelling near ponds and midground waterfalls. */
   waterMaxGain: 0.065,
   waterRangePx: 760,
@@ -235,6 +237,8 @@ export const VOICE = {
 export const SOUNDTRACK = {
   /** Mix gain for the menu/review track (quiet screens, no competing SFX). */
   menuGain: 0.44,
+  /** Mix gain for the Field Architect drafting-table soundtrack while editing courses. */
+  editorGain: 0.38,
   /** Mix gain for the post-level performance review bossa lounge track. */
   summaryGain: 0.40,
   /** Mix gain for the One Last Miracle ending score. */

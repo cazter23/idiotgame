@@ -242,9 +242,15 @@ test('Phase 3: Avalanche telegraphs, diverts with Gust, shelters behind Earth, o
   const [aval] = sim.hazardsOf(Avalanche);
   const crackEv = run(sim, 5, () => aval.state === 'telegraph');
   assert.ok(crackEv.some((e) => e.type === 'avalancheCrack'));
+  assert.equal(aval.rockDropped, false, 'trigger rock should still be perched at start of telegraph');
   const teleStart = sim.now;
-  run(sim, 4, () => aval.state === 'flowing');
+  const teleEv = run(sim, 4, () => aval.state === 'flowing');
   assert.ok(sim.now - teleStart >= 1200, 'Avalanche crack telegraph must last >= 1200 ms');
+  assert.equal(aval.rockDropped, true, 'trigger rock should drop mid-telegraph');
+  assert.ok(
+    teleEv.some((e) => e.type === 'resortBeat' && e.kind === 'avalancheRockDrop'),
+    'Avalanche telegraph should emit avalancheRockDrop beat',
+  );
   assert.equal(aval.masses.length, 3, 'Avalanche should release readable snow masses');
 
   // Gust diverts a snow mass!
@@ -259,10 +265,14 @@ test('Phase 3: Avalanche telegraphs, diverts with Gust, shelters behind Earth, o
   ticks(sim, 20);
   assert.ok(aval.frontX - frontBefore < 180, 'Avalanche must advance at physical speed, never rubber-band to Gary');
 
-  // Eventually dissipates cleanly at runoutX.
-  run(sim, 15, () => aval.state === 'dissipated');
+  // Eventually dissipates cleanly at runoutX with a payoff runout beat.
+  const runoutEv = run(sim, 15, () => aval.state === 'dissipated');
   assert.equal(aval.state, 'dissipated');
   assert.equal(aval.masses.length, 0);
+  assert.ok(
+    runoutEv.some((e) => e.type === 'resortBeat' && e.kind === 'avalancheRunout'),
+    'Avalanche dissipation should emit avalancheRunout payoff beat',
+  );
 });
 
 test('Phase 3: Cornice clears on fast approach, props with Earth, shears when lingering, and angled Geyser preserves horizontal speed', () => {

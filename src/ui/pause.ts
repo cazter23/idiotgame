@@ -591,6 +591,7 @@ export class Pause {
   }
 
   get audioMode(): AudioMode {
+    if (this.editorActive) return 'editor';
     if (this.state === 'summary') return 'summary';
     if (this.onTitleScreen || this.state === 'wardrobe' || this.state === 'community' || this.state === 'leaderboard' || this.state === 'coop' || this.state === 'loading') return 'menu';
     if (this.state === 'running' || (this.starting && this.state === 'paused')) return 'climb';
@@ -626,8 +627,8 @@ export class Pause {
   /** Toggle Field Architect edit mode: hides pause chrome and suspends menu hotkeys while editing. */
   setEditorActive(active: boolean) {
     if (active) {
-      this.set('running', true);
       this.editorActive = true;
+      this.set('running', true);
       this.button.hidden = true;
     } else {
       this.editorActive = false;
@@ -1121,15 +1122,21 @@ export class Pause {
   private onKey(event: KeyboardEvent) {
     if (isInsideArchives(event.target)) return;
     if (isSprintGuideOpen()) return;
-    if (this.editorActive || this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
+    if (this.cutsceneActive || this.starting || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey) return;
     if (this.settingsPanel.isCapturingKey) return;
     const target = event.target;
     const key = event.key === ' ' ? ' ' : event.key.toLowerCase();
     const isTextInput = isTextEntryTarget(target);
-    if (!event.repeat && !isTextInput && key === this.settings.value.keybinds.mute) {
+    if (
+      !event.repeat &&
+      !isTextInput &&
+      key === this.settings.value.keybinds.mute &&
+      (!this.editorActive || !'vtprxhfwasd'.includes(key))
+    ) {
       this.settings.toggleMute();
       return;
     }
+    if (this.editorActive) return;
     const view = this.menuView();
     if (view) {
       if (trapTabKey(event, this.menu)) return;

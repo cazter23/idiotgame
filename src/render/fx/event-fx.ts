@@ -998,10 +998,56 @@ export function onEvents(host: FxHost, events: SimEvent[], sim: Sim) {
           case 'flipFlub':
             host.puff(bx, by + 0.1, 0.45, isReducedMotionEnabled() ? 5 : 12, 0xf0f9ff, 2.8);
             break;
+          case 'avalancheRockDrop': {
+            host.puff(bx, by + 0.35, 0.72, isReducedMotionEnabled() ? 6 : 14, 0xf2fbff, 3.4);
+            host.spark(bx, by + 0.25, impactGeo, 0x9ceeff, 0, 0, 0, 0.42, 0, 1.85, 1.85, 0.72);
+            const chips = isReducedMotionEnabled() ? 4 : 10;
+            for (let i = 0; i < chips; i++) {
+              host.spark(
+                bx + (Math.random() - 0.5) * 0.9,
+                by + 0.2,
+                chipGeo,
+                i % 3 === 0 ? 0x4b5c74 : i % 3 === 1 ? 0x7a90ab : 0xf4fbff,
+                1.2 + Math.random() * 5.2,
+                3.4 + Math.random() * 4.4,
+                16,
+                0.6 + Math.random() * 0.28,
+                Math.random() * Math.PI,
+                0.65,
+                0.55,
+              );
+            }
+            host.shakeAmount = Math.max(host.shakeAmount, 0.38);
+            break;
+          }
           case 'avalancheStart':
             host.puff(bx, by + 0.5, 0.85, isReducedMotionEnabled() ? 6 : 15, 0xf4fbff, 3.6);
-            host.shakeAmount = Math.max(host.shakeAmount, 0.5);
+            host.shakeAmount = Math.max(host.shakeAmount, 0.52);
             break;
+          case 'avalancheRunout': {
+            // Dramatic payoff plume & tumbling snow/rock spray erupting out of the termination crevasse!
+            host.puff(bx - 1.2, by + 0.9, 1.2, isReducedMotionEnabled() ? 8 : 20, 0xf4fbff, 4.6);
+            host.puff(bx - 0.4, by + 1.4, 0.95, isReducedMotionEnabled() ? 6 : 14, 0xbfeaff, 3.8);
+            host.spark(bx - 0.8, by + 0.6, impactGeo, 0xd8f6ff, 0, 0, 0, 0.62, 0, 2.8, 2.8, 0.78);
+            const bits = isReducedMotionEnabled() ? 5 : 14;
+            for (let i = 0; i < bits; i++) {
+              host.spark(
+                bx - 1.5 + (Math.random() - 0.5) * 2.4,
+                by + 0.4,
+                chipGeo,
+                i % 4 === 0 ? 0x3b4d63 : i % 4 === 1 ? 0x175f63 : 0xf4fbff,
+                (Math.random() - 0.35) * 6.8,
+                5.2 + Math.random() * 5.8,
+                13,
+                0.85 + Math.random() * 0.4,
+                Math.random() * Math.PI,
+                0.82,
+                0.62,
+              );
+            }
+            host.shakeAmount = Math.max(host.shakeAmount, 0.56);
+            break;
+          }
           case 'bridgeLaunch':
             host.fireworkBurst(bx, by - 0.15, [0x8f5532, 0xc28a52, 0xf2fbff, 0x38c6e8], 10, 6.8);
             host.shakeAmount = Math.max(host.shakeAmount, 0.32);

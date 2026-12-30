@@ -1476,6 +1476,12 @@ export const BLUNDER = {
   bridgeRottedRate: 1.95,
   /** Crack fraction [0..1] added to a bridge plank by a charging goat stomp. [0.25, 1] */
   bridgeGoatCrack: 0.72,
+  /** Delay (ms) after the East bridge anchor snaps before the first plank fails. [60, 400] */
+  bridgeAnchorSnapMs: 160,
+  /** Stagger interval (ms) between consecutive planks failing during the bridge collapse cascade. [30, 140] */
+  bridgeCascadeStepMs: 65,
+  /** How early (ms) each plank's suspender ropes snap before the plank itself drops out. [40, 200] */
+  bridgeSuspenderLeadMs: 95,
   /** Radius (px) around the Lumberyard log-pile chock within which a Sky Boulder releases the log stampede. [55, 150] */
   logChockRadius: 105,
   /** Speed (px/tick) of rolling cedar logs unleashed from the Lumberyard log pile. [4, 10] */

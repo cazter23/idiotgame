@@ -815,6 +815,7 @@ export class ClimbSession {
     pause.setEditorActive(false);
     pause.resume(true);
     input.paused = false;
+    audio.prepareLevel(this.sim);
     audio.setMode('climb');
   }
 
@@ -829,7 +830,7 @@ export class ClimbSession {
     pause.setEditorActive(true);
     input.reset();
     input.paused = true;
-    this.deps.audio.setMode('menu');
+    this.deps.audio.setMode('editor');
   }
 
   /** Load the saved PB ghost (if enabled) and HUD split reference for the active climb. */

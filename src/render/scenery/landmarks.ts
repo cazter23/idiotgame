@@ -358,8 +358,8 @@ function buildThemedBaseCampShelter(
         cx.strokeStyle = '#e5a928';
         cx.lineWidth = 6;
         cx.strokeRect(4, 4, 248, 56);
-        cx.fillStyle = '#f2e6cf';
-        cx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
+        cx.fillStyle = '#ffd25a';
+        cx.font = '900 28px Impact, "Arial Black", Lilita, sans-serif';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
         cx.fillText((customSignTitle ?? 'RANGER POST').toUpperCase(), 128, 34, 224);
@@ -557,7 +557,7 @@ function buildThemedBaseCampShelter(
         cx.lineWidth = 6;
         cx.strokeRect(4, 4, 248, 56);
         cx.fillStyle = '#fff6df';
-        cx.font = 'bold 26px Trebuchet MS, Arial, sans-serif';
+        cx.font = 'italic 900 26px Nunito, Arial, sans-serif';
         cx.textAlign = 'center';
         cx.textBaseline = 'middle';
         cx.fillText((customSignTitle ?? 'BASE LODGE').toUpperCase(), 128, 34, 224);
@@ -897,7 +897,11 @@ export function buildLandmarks(
   const customSign = sim.level.baseCampSign;
   const camp = customSign || cfg.style === 'none' ? undefined : buildTrailhead(cfg.style, onDispose);
   if (customSign) {
-    const sign = makeSign(customSign.title, { subtitle: customSign.subtitle, snowy: cfg.snowySign });
+    const sign = makeSign(customSign.title, {
+      subtitle: customSign.subtitle,
+      snowy: cfg.snowySign,
+      theme: sim.level.visualTheme ?? 'sunny',
+    });
     const signX = cfg.style === 'meadow' ? start.x - 122 : start.x - 140;
     sign.position.set(toX(signX), toY(sim.terrain.heightAt(signX)), -1.2);
     group.add(sign);
@@ -1018,7 +1022,7 @@ export function buildLandmarks(
         ag.lineWidth = 6;
         ag.strokeRect(4, 4, 504, 56);
         ag.fillStyle = '#fff5dc';
-        ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
+        ag.font = '32px Lilita, "Trebuchet MS", sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
         ag.fillText(customSign.title.toUpperCase(), 256, 34, 464);
@@ -1081,7 +1085,7 @@ export function buildLandmarks(
         ag.lineWidth = 6;
         ag.strokeRect(4, 4, 504, 88);
         ag.fillStyle = '#fff6df';
-        ag.font = 'italic 900 53px Trebuchet MS, Arial, sans-serif';
+        ag.font = 'italic 900 52px Nunito, Arial, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
         ag.fillText(customSign.title.toUpperCase(), 256, 52, 351);
@@ -1167,8 +1171,8 @@ export function buildLandmarks(
         ag.strokeStyle = '#e5a928';
         ag.lineWidth = 6;
         ag.strokeRect(4, 4, 504, 56);
-        ag.fillStyle = '#f6ead4';
-        ag.font = 'bold 31px Trebuchet MS, Arial, sans-serif';
+        ag.fillStyle = '#ffd25a';
+        ag.font = '900 34px Impact, "Arial Black", Lilita, sans-serif';
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
         ag.fillText(customSign.title.toUpperCase(), 256, 34, 464);
@@ -1293,11 +1297,11 @@ export function buildLandmarks(
         ag.textAlign = 'center';
         ag.textBaseline = 'middle';
         ag.fillStyle = '#fff5dc';
-        ag.font = 'bold 46px Trebuchet MS, Arial, sans-serif';
+        ag.font = '50px Lilita, "Trebuchet MS", sans-serif';
         ag.fillText(customSign.title.toUpperCase(), 256, customSign.subtitle ? 60 : 80, 456);
         if (customSign.subtitle) {
           ag.fillStyle = '#ffd576';
-          ag.font = 'bold 28px Trebuchet MS, Arial, sans-serif';
+          ag.font = '900 28px Nunito, "Trebuchet MS", sans-serif';
           ag.fillText(customSign.subtitle.toUpperCase(), 256, 114, 444);
         }
       }

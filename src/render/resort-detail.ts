@@ -101,12 +101,15 @@ export class Spindrift {
   update(sim: Sim, w: WinterRun, x: number, feet: number) {
     this.n = 0;
     const g = sim.gary, t = sim.now / 1000;
-    const wind = w.chase ? 115 : 33;
-    for (let i = 0; i < 98; i++) {
-      const scale = 1.2 + hash(i) * 2.6;
+    const wave = w.wave;
+    const avTelegraph = wave?.state === 'telegraph' ? wave.telegraphProgress : 0;
+    const wind = w.chase ? 132 : avTelegraph > 0 ? 38 + avTelegraph * 78 : 33;
+    const flakeCount = w.chase ? 128 : avTelegraph > 0.35 ? 112 : 98;
+    for (let i = 0; i < flakeCount; i++) {
+      const scale = 1.2 + hash(i) * (w.chase ? 3.0 : 2.6);
       const px = x + THREE.MathUtils.euclideanModulo(i * 233 + wind * t + Math.sin(i + t) * 17 - x, 1560) - 780;
       const py = -feet + THREE.MathUtils.euclideanModulo(1309 * hash(i + 11) - t * (31 + scale * 14) + feet, 820) - 410;
-      this.add(px, py, i % 6 ? -75 : 94, scale, scale * 1.4, .43, 0xffffff);
+      this.add(px, py, i % 6 ? -75 : 94, scale, scale * (w.chase ? 1.7 : 1.4), w.chase ? .62 : .43, 0xffffff);
     }
     // Broken sugar crust on the banks and long glints following the grain of the ice.
     const start = Math.floor(x / 21);
@@ -165,7 +168,6 @@ export class Spindrift {
         this.add(a + u * (24 + hash(i + 7) * 60), rim - 12 - u * u * 178, 33, r, r, u, 0xc1f6ff);
       }
     }
-    const wave = w.wave;
     if (wave?.state === 'flowing') for (let i = 0; i < 90; i++) {
       const age = (hash(i) + t * .91) % 1;
       const px = wave.frontX - hash(i + 2) * 395 + age * 145;
@@ -173,17 +175,31 @@ export class Spindrift {
       this.add(px, -wave.flowY(px) + age * (145 + hash(i + 11) * 250), -8, r, r, age * 6, 0xf4fbff);
     } else if (wave?.state === 'dissipated' && Number.isFinite(wave.dissipatedAt)) {
       const dissAge = t - wave.dissipatedAt / 1000;
-      if (dissAge >= 0 && dissAge < 2.4) {
-        const u = dissAge / 2.4;
+      if (dissAge >= 0 && dissAge < 2.8) {
+        const u = dissAge / 2.8;
         const fade = 1 - u * u;
-        for (let i = 0; i < 90; i++) {
-          const spread = (hash(i + 2) - .55) * 440 + dissAge * (55 + hash(i + 5) * 95);
-          const px = wave.frontX + spread;
-          const loft = (1 - Math.exp(-dissAge * 1.6)) * (110 + hash(i + 11) * 230) - u * u * 75;
-          const r = fade * (8 + hash(i + 3) * 38) * (.85 + u * .5);
-          if (r > .6) {
-            this.add(px, -wave.flowY(wave.frontX) + loft, -12 + (i % 3 - 1) * 24,
-              r * 1.25, r * .9, u * 4 + i, i % 3 ? 0xf4fbff : 0xd6f0ff);
+        // Towering vertical crevasse powder geyser + billowing runout snow-cloud payoff!
+        for (let i = 0; i < 110; i++) {
+          const isGeyser = i < 42;
+          if (isGeyser) {
+            const gU = Math.min(1, dissAge / 1.9);
+            const gFade = Math.max(0, 1 - gU * gU);
+            const px = wave.frontX - 180 + (hash(i + 4) - 0.5) * (190 + gU * 240);
+            const lift = (1 - Math.exp(-dissAge * 2.6)) * (240 + hash(i + 9) * 310) - gU * gU * 115;
+            const r = gFade * (14 + hash(i + 6) * 44) * (0.75 + gU * 0.75);
+            if (r > 0.8) {
+              this.add(px, -wave.flowY(wave.frontX) + lift, -28 + (i % 3 - 1) * 26,
+                r * 1.15, r * 1.25, gU * 5 + i, i % 3 ? 0xf6fdff : 0xc6eeff);
+            }
+          } else {
+            const spread = (hash(i + 2) - .55) * 460 + dissAge * (55 + hash(i + 5) * 95);
+            const px = wave.frontX + spread;
+            const loft = (1 - Math.exp(-dissAge * 1.6)) * (115 + hash(i + 11) * 235) - u * u * 75;
+            const r = fade * (8 + hash(i + 3) * 38) * (.85 + u * .5);
+            if (r > .6) {
+              this.add(px, -wave.flowY(wave.frontX) + loft, -12 + (i % 3 - 1) * 24,
+                r * 1.25, r * .9, u * 4 + i, i % 3 ? 0xf4fbff : 0xd6f0ff);
+            }
           }
         }
       }

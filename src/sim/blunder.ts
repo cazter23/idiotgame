@@ -102,6 +102,8 @@ export interface BridgePlank {
   cracks: number;
   broken: boolean;
   brokenAt: number;
+  suspenderSnappedAt: number;
+  scheduledBreakAt: number;
   sag: number;
   tilt: number;
   splintered: boolean;
@@ -204,6 +206,8 @@ export class BlunderRun {
   // Act 2B: Swaying Rope Suspension Bridge
   readonly planks: BridgePlank[] = [];
   bridgeSnappedAt = -Infinity;
+  eastAnchorSnappedAt = -Infinity;
+  westAnchorSnappedAt = -Infinity;
   bridgeSway = 0;
   previousBridgeSway = 0;
   private bridgeWarned = false;
@@ -295,7 +299,7 @@ export class BlunderRun {
     for (let i = 0; i < count; i++) {
       const homeX = x1 + (i + 0.5) * width;
       const baseY = bridgeDeckY(homeX);
-      const body = Matter.Bodies.rectangle(homeX, baseY + 10, width + 2, 20, {
+      const body = Matter.Bodies.rectangle(homeX, baseY + 10, width + 6, 20, {
         isStatic: true,
         label: 'blunderBridgePlank',
         collisionFilter: { category: CAT.oneWay, mask: 0xffffffff, group: 0 },
@@ -313,6 +317,8 @@ export class BlunderRun {
         cracks: 0,
         broken: false,
         brokenAt: -Infinity,
+        suspenderSnappedAt: -Infinity,
+        scheduledBreakAt: -Infinity,
         sag: 0,
         tilt: 0,
         splintered: false,
@@ -449,6 +455,8 @@ export class BlunderRun {
 
     // Act 2B: restore all 12 suspension bridge planks & perch Bridge King Goat #2 cleanly on deck.
     this.bridgeSnappedAt = startX > blunder.bridge.snapTriggerX + 60 ? 0 : -Infinity;
+    this.eastAnchorSnappedAt = this.bridgeSnappedAt;
+    this.westAnchorSnappedAt = this.bridgeSnappedAt;
     this.bridgeSway = this.previousBridgeSway = 0;
     this.bridgeWarned = startX > blunder.bridge.x1;
     const bridgeAlreadyGone = this.bridgeSnappedAt >= 0;
@@ -460,6 +468,8 @@ export class BlunderRun {
       p.cracks = bridgeAlreadyGone ? 1 : p.index === 5 ? 0.68 : p.rotted ? 0.36 : 0;
       p.broken = bridgeAlreadyGone;
       p.brokenAt = bridgeAlreadyGone ? 0 : -Infinity;
+      p.suspenderSnappedAt = bridgeAlreadyGone ? 0 : -Infinity;
+      p.scheduledBreakAt = -Infinity;
       p.sag = 0;
       p.tilt = 0;
       p.splintered = false;
@@ -1161,14 +1171,17 @@ export class BlunderRun {
     if (best.cracks >= 1) this.snapPlank(best, now);
   }
 
-  private snapPlank(p: BridgePlank, now: number) {
+  private snapPlank(p: BridgePlank, now: number, quiet = false) {
     if (p.broken) return;
+    if (p.suspenderSnappedAt < 0) p.suspenderSnappedAt = now;
     p.broken = true;
     p.brokenAt = now;
+    p.scheduledBreakAt = -Infinity;
     p.body.isSensor = true;
     Body.setPosition(p.body, { x: p.homeX, y: blunder.bridge.floorY + 500 });
-    this.spray(p.homeX, p.baseY, 'wood', 9, 0);
-    this.sim.emit({ type: 'corniceFall', x: p.homeX, y: p.baseY });
+    Body.setAngle(p.body, 0);
+    this.spray(p.homeX, p.y, 'wood', 9, 0);
+    if (!quiet) this.sim.emit({ type: 'corniceFall', x: p.homeX, y: p.y });
   }
 
   private tickBridge(now: number) {
@@ -1202,21 +1215,79 @@ export class BlunderRun {
       this.sim.emit({ type: 'synergy', kind: 'ricochet', x: bridgeGoat.x, y: bridgeGoat.body.position.y, refund: SYNERGY.ricochetRefund });
     }
 
-    // Update each plank: dynamic sag, active footstep/rotted stress, headwind peril, and aggressive goat stomps!
+    // Dramatic staged cable snap once a Gary safely reaches the East Tower (and no rival is still mid-bridge):
+    // Stage 1: East deadman anchor & tie-backs fail; Stage 2: suspenders & planks unzip East -> West; Stage 3: West anchor fails.
+    const anyPassedEast = alive.some((gr) => gr.x >= blunder.bridge.snapTriggerX);
+    const anyStillOnBridge = alive.some((gr) => gr.x > blunder.bridge.x1 - 40 && gr.x < blunder.bridge.snapTriggerX);
+    if (this.bridgeSnappedAt < 0 && anyPassedEast && !anyStillOnBridge) {
+      this.bridgeSnappedAt = now;
+      this.eastAnchorSnappedAt = now;
+      const lastIdx = this.planks.length - 1;
+      for (const p of this.planks) {
+        if (!p.broken) {
+          const orderFromEast = lastIdx - p.index;
+          p.scheduledBreakAt = now + B.bridgeAnchorSnapMs + orderFromEast * B.bridgeCascadeStepMs;
+        }
+      }
+      const eastAnchorX = blunder.bridge.rightTowerX + 124;
+      this.spray(eastAnchorX, this.sim.heightAt(eastAnchorX) - 12, 'rock', 7, -3);
+      this.spray(blunder.bridge.rightTowerX, blunder.bridge.rightY - 120, 'wood', 8, -2);
+      this.sim.emit({ type: 'bridgeCrack', x: blunder.bridge.rightTowerX, y: blunder.bridge.rightY });
+      this.sim.emit({ type: 'boulderSmash', x: blunder.bridge.rightTowerX, y: blunder.bridge.rightY, r: 28 });
+    }
+
+    // West anchor snaps once the unzipping cascade reaches the far western quarter of the span.
+    if (this.bridgeSnappedAt >= 0 && this.westAnchorSnappedAt < 0) {
+      const westTriggerAt =
+        this.bridgeSnappedAt + B.bridgeAnchorSnapMs + Math.max(2, this.planks.length - 3) * B.bridgeCascadeStepMs;
+      if (now >= westTriggerAt) {
+        this.westAnchorSnappedAt = now;
+        const westAnchorX = blunder.bridge.leftTowerX - 124;
+        this.spray(westAnchorX, this.sim.heightAt(westAnchorX) - 12, 'rock', 6, 3);
+        this.spray(blunder.bridge.leftTowerX, blunder.bridge.leftY - 120, 'wood', 6, 2);
+        this.sim.emit({ type: 'bridgeCrack', x: blunder.bridge.leftTowerX, y: blunder.bridge.leftY });
+      }
+    }
+
+    // Update each plank: dynamic sag, active footstep/rotted stress, neighbor loss sag, and exact-tick staged collapse!
     const headwindBlowing = this.sim.wind.phase === 'blow' && this.sim.wind.dir < 0;
     const anyNearBridge = alive.some((gr) => gr.x >= blunder.bridge.x1 - 180);
     for (const p of this.planks) {
       if (p.broken) continue;
+
+      // Stage 2A: snap suspender ropes ahead of scheduled failure so support visibly fails before the plank drops.
+      if (
+        p.scheduledBreakAt >= 0 &&
+        p.suspenderSnappedAt < 0 &&
+        now >= p.scheduledBreakAt - B.bridgeSuspenderLeadMs
+      ) {
+        p.suspenderSnappedAt = now;
+        this.spray(p.homeX, p.y - 38, 'wood', 3, 0);
+        if (p.index % 2 === 1) {
+          this.sim.emit({ type: 'corniceCrack', x: p.homeX, y: p.y - 24 });
+        }
+      }
+
+      // Stage 2B: fail the plank & detach its Matter.js collider on its exact scheduled tick.
+      if (p.scheduledBreakAt >= 0 && now >= p.scheduledBreakAt) {
+        const isClimaxPlank = p.index === Math.floor(this.planks.length * 0.5);
+        this.snapPlank(p, now, p.index % 2 === 0 && !isClimaxPlank);
+        if (isClimaxPlank) {
+          this.sim.emit({ type: 'bridgeCollapse', x: p.homeX, y: p.y });
+        }
+        continue;
+      }
+
       let load = 0;
       for (const gr of alive) {
-        if (Math.abs(gr.x - p.homeX) <= p.width * 0.58 && Math.abs(gr.y - p.baseY) < 48) {
+        if (Math.abs(gr.x - p.homeX) <= p.width * 0.58 && Math.abs(gr.y - p.y) < 48) {
           load += 1;
           const slowFactor = Math.abs(gr.body.velocity.x) < 1.35 || headwindBlowing ? 1.35 : B.bridgeWalkCrackRate;
           const rotFactor = p.rotted ? B.bridgeRottedRate : 1;
           p.cracks = Math.min(1, p.cracks + (TICK_MS / B.bridgeCrackMs) * slowFactor * rotFactor);
         }
       }
-      if (bridgeGoat && Math.abs(bridgeGoat.x - p.homeX) <= p.width * 0.62 && Math.abs(bridgeGoat.body.position.y - p.baseY) < 54) {
+      if (bridgeGoat && Math.abs(bridgeGoat.x - p.homeX) <= p.width * 0.62 && Math.abs(bridgeGoat.body.position.y - p.y) < 54) {
         load += 1.35;
         // Bridge King only cracks planks when actively charging while a Gary is at the bridge;
         // idle patrolling shouldn't collapse the bridge while players are still in Act 1.
@@ -1226,29 +1297,46 @@ export class BlunderRun {
       }
       if (!p.splintered && p.cracks >= 0.58 && load > 0) {
         p.splintered = true;
-        this.spray(p.homeX, p.baseY + 4, 'wood', 4, 0);
+        this.spray(p.homeX, p.y + 4, 'wood', 4, 0);
       }
+      // Mid-crossing heavy stress snaps local suspenders just before the plank breaks.
+      if (p.suspenderSnappedAt < 0 && p.cracks >= 0.8 && load > 0) {
+        p.suspenderSnappedAt = now;
+        this.spray(p.homeX, p.y - 34, 'wood', 3, 0);
+        this.sim.emit({ type: 'corniceCrack', x: p.homeX, y: p.y - 20 });
+      }
+
+      // Unsupported edges (missing neighbor or snapped suspenders) sag deeper & tip toward the open void.
+      const spanFrac = (p.index + 0.5) / this.planks.length;
+      const midWeight = 0.2 + 0.8 * Math.sin(spanFrac * Math.PI);
+      const leftMissing = p.index > 0 && this.planks[p.index - 1].broken;
+      const rightMissing = p.index < this.planks.length - 1 && this.planks[p.index + 1].broken;
+      const preDropFrac =
+        p.scheduledBreakAt >= 0 && p.suspenderSnappedAt >= 0
+          ? clamp((now - p.suspenderSnappedAt) / Math.max(1, B.bridgeSuspenderLeadMs), 0, 1)
+          : 0;
+      if (preDropFrac > 0) {
+        p.cracks = Math.max(p.cracks, 0.45 + preDropFrac * 0.55);
+      }
+      const edgeSag = ((leftMissing ? 6 : 0) + (rightMissing ? 6 : 0)) * midWeight + preDropFrac * 22;
       const targetSag =
-        load * 11 +
-        (p.rotted ? 5 : 0) +
-        Math.sin(now * 0.005 + p.index * 0.5) * (2.2 + Math.abs(this.bridgeSway) * 5);
-      p.sag += (targetSag - p.sag) * 0.24;
+        (load * 11 +
+          (p.rotted ? 5 : 0) +
+          Math.sin(now * 0.005 + p.index * 0.5) * (2.0 + Math.abs(this.bridgeSway) * 4.5)) *
+          midWeight +
+        edgeSag;
+      p.sag += (targetSag - p.sag) * (preDropFrac > 0 ? 0.45 : 0.24);
       p.y = p.baseY + p.sag;
-      p.tilt = this.bridgeSway * 0.09 + (p.cracks > 0.35 ? Math.sin(now * 0.055 + p.index) * 0.08 * p.cracks : 0);
+
+      // Smooth structural tilt only (no high-frequency jitter on the Matter.js one-way collider).
+      const edgeTilt = ((rightMissing ? 0.1 : 0) - (leftMissing ? 0.1 : 0)) * midWeight + preDropFrac * 0.26;
+      const targetTilt = this.bridgeSway * 0.055 * midWeight + edgeTilt;
+      p.tilt += (targetTilt - p.tilt) * (preDropFrac > 0 ? 0.45 : 0.2);
+      // Keep Matter.js collider strictly locked to the visible sagging & tilting deck!
       Body.setPosition(p.body, { x: p.homeX, y: p.y + 10 });
+      Body.setAngle(p.body, p.tilt);
 
       if (p.cracks >= 1) this.snapPlank(p, now);
-    }
-
-    // Dramatic Indiana-Jones cable snap once a Gary safely reaches the East Tower (and no rival is still mid-bridge)!
-    const anyPassedEast = alive.some((gr) => gr.x >= blunder.bridge.snapTriggerX);
-    const anyStillOnBridge = alive.some((gr) => gr.x > blunder.bridge.x1 - 40 && gr.x < blunder.bridge.snapTriggerX);
-    if (this.bridgeSnappedAt < 0 && anyPassedEast && !anyStillOnBridge) {
-      this.bridgeSnappedAt = now;
-      for (const p of this.planks) {
-        if (!p.broken) this.snapPlank(p, now + p.index * 45);
-      }
-      this.sim.emit({ type: 'boulderSmash', x: blunder.bridge.rightTowerX, y: blunder.bridge.rightY, r: 32 });
     }
 
     // Canyon floor fatality if any Gary plummets past the bridge into the canyon rocks
