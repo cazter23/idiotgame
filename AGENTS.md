@@ -30,7 +30,7 @@ npm run sim -- 60 [x]    # watch headless 60 s run with no god helping (check no
 npm run bot              # plays full climbs (--wind, --smash, -v, KEY=value overrides)
 ```
 
-- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`) + `?mode=sprint` jumps straight into a mountain/mode; `?at=<x>` jumps to an x coordinate (Sunny Foothills summit = 5140, storm = 4580; Mt. Blunder summit ≈ 10760).
+- `?level=<id>` (`tutorial`, `mt-blunder`, `mt-wipeout`, `mt-sizzle`, `mt-mirage`, `mt-audacity`) + `?mode=sprint` jumps straight into a mountain/mode; `?at=<x>` jumps to an x coordinate (Sunny Foothills summit = 5140, storm = 4580; Mt. Blunder summit ≈ 10760).
 - `?debug` (or `` ` `` / `F2` in dev) opens the lazy-loaded **Sky Console** (`src/ui/debug-tools.ts`) with bookmarks, teleport, time scale, invincible/infinite Faith, and physics overlay (every action taints records).
 - `?fps` shows frames per second, draw calls, triangles, and GPU geometries/textures (geometries should stay flat across restarts).
 - Headless browser testing: `window.__game = { sim, renderer, pause, settings, setLevel, worldToScreen(x, y) }`. Wait on `__game.sim.now` rather than wall-clock time. For software WebGL Chromium: `--use-gl=angle --use-angle=swiftshader --enable-unsafe-swiftshader`.
@@ -56,13 +56,20 @@ npm run bot              # plays full climbs (--wind, --smash, -v, KEY=value ove
 
 ```
 src/
-  sim/       Pure Matter.js 2D sim (60 Hz). config, level, levels/, terrain, gary, ragdoll, powers, lines, sim, hazards/
-  render/    Three.js view (reads sim state, never mutates it). renderer, atmosphere, sun-view, biomes, fps-meter,
-             coords, world, world-terrain, world-scenery, models/, gary-model, gary-view, gary-animation, ghost-view,
-             title-scene, fx, hazards/
+  sim/       Pure Matter.js 2D sim (60 Hz). config, level, levels/, campaigns, world-rules, terrain, gary, ragdoll,
+             powers, synergies, lines, sim, sim-summit, safe-ground, hazards/,
+             game-mode (+ sprint-mode, coop, auditor-shift, friend-mode, double-booking),
+             mountains (+ sunny, blunder, winter, sizzle, mirage, audacity),
+             custom-registry (+ custom-level/, custom-codec).
+  app/       Session orchestration: climb-session, mode-policy, match-summary, story-runner, session-debug.
+  render/    Three.js view (reads sim state, never mutates it). renderer, atmosphere, themes, sun-view, biomes,
+             fps-meter, coords, world, world-terrain, world-scenery, models/, gary-model, gary-view, gary-animation,
+             ghost-view, title-scene, fx/, hazards/, mountain-views (lazy 3D chunks), mountain-presentation (sync hooks).
   audio/     Event-driven Web Audio SFX, voice, footsteps, ambient beds + adaptive score driven by SimEvents and sim state.
-  ui/        DOM overlay (HUD, speech bubbles, pause/title/briefing/summary, challenges, level-loading, level-posters,
-             sprint-ghost, menu-nav, ?tune panel, ?debug Sky Console) and input.
+  ui/        DOM overlay: hud (+ hud/mode-plugin & per-mode plugins), mode-ui-policy, pause (+ pause/), run-summary/,
+             coop-lobby, coop-input, input, gamepad, haptics, challenges, level-loading, level-posters, sprint-ghost,
+             menu-nav, ?tune panel, ?debug Sky Console.
+  editor/    Field Architect course creator (terrain sculptor, item-geometry, repeat tool, gizmos, inspector, playtest).
   main.ts    Fixed-timestep loop wiring sim → events → renderer/audio/HUD.
 ```
 
@@ -72,11 +79,22 @@ src/
   2. View in `src/render/hazards/<name>-view.ts` implementing `HazardView`, registered in `src/render/hazards/index.ts`.
   3. Place in `src/sim/level.ts`, add lines (`lines.ts`) and tuning (`config.ts`), teach `scripts/bot.ts`, and add tests.
   4. If adding a new `DeathKind`, also wire `src/sim/gary.ts`, `src/ui/run-records.ts`, `src/render/fx.ts`, and `src/audio/`.
+- **Adding a game mode (zero core edits to `sim.ts`, `climb-session.ts`, `pause.ts`, `run-summary.ts`, or `hud.ts`):**
+  1. Register a `GameModeDriver` via `registerGameMode()` (`src/sim/game-mode.ts`) declaring `ModeCapabilities`.
+  2. Register a session `ModePolicy` via `registerModePolicy()` (`src/app/mode-policy.ts`) for record/career gating and multi-round transitions (`MatchController`).
+  3. Register a `ModeUiPolicy` via `registerModeUiPolicy()` (`src/ui/mode-ui-policy.ts`) for pause capabilities and summary presentation.
+  4. Register a `HudModePlugin` via `registerHudModePlugin()` (`src/ui/hud/mode-plugin.ts`) for mode-specific HUD overlays.
+- **Adding an expansion mountain (Mountain #7+):**
+  1. Define the level in `src/sim/levels/<name>.ts`, add it to `LEVELS` (`src/sim/level.ts`), and attach it to a campaign in `src/sim/campaigns.ts` (`day-shift` or a new shift with `defaultSummitTarget: 'sun' | 'moon'`).
+  2. Register its `MountainDirector` via `registerMountainDirector()` (`src/sim/mountains.ts`) — hooks cover `tick`, `gust`, `reset`, `onEvent`, `applyGravityOverride`, `shouldPhaseOneWay`, `onPowerUsed`, `extraGravePitSpans`, `warpPitSpans`, and `summitConfig`.
+  3. Register its lazy 3D view + lightweight synchronous `MountainPresentation` (camera pullbacks/offsets, look-ahead, void rim, storm mood, event punches, `reset()`) via `registerMountainView()` (`src/render/mountain-views.ts` + `src/render/mountain-presentation.ts`) — never statically import heavy `*-view.ts` modules from `mountain-views.ts` or `mountain-presentation.ts` so Vite keeps per-mountain chunks lazy-split.
+- **Adding a Field Architect custom item:**
+  - Declare its metadata (`isCutout`, `isV2`, `isTriggerable`, `isNonHazard`, `isGroundAnchored`, `hasGroundYOffset`, `yAdjustable`, `supportsPhaseStagger`, `hazardChipLabel`, editor `span`, and `validationSpan`) once in `src/sim/custom-registry.ts` (compile-time exhaustive over `CustomItemKind`); `validate.ts`, `compile.ts`, `normalize.ts`, `custom-level.ts`, and `src/editor/item-geometry.ts` derive from it automatically. Keep `src/sim/custom-codec.ts` v1/v2 wire encoding backwards-compatible.
 - **Art note:** Gary's rig (`src/render/gary-model.ts`) uses stylized toy primitives — realistic CC0 human bodies clashed with his cartoon head, so keep his stylized look and match `SKELETON` in `src/sim/ragdoll.ts` if proportions change.
 
 ## Open ideas & loose ends
 
-See `docs/ideas.md` for the active roadmap (Online Leaderboards & Verified Replays, Level Creator / *"Heaven HR Field Architect"*, and post-v1.0 expansions).
+See `docs/ideas.md` for the active roadmap (Night Shift / Mountain #7+ expansion, Cloudflare Worker + D1 deployment for Online Leaderboards & Verified Replays, and Field Architect upgrades).
 
-- **Performance:** monitor draw calls, shadow map & mobile perf with `?fps` as new mountains/hazards are added.
-- **Open content ideas:** Daily Shift / Weekly Heaven HR Dispatch, Level Creator (`?custom=...` shareable courses), Mountain #6 (all-powers mastery finale), and server-verified Sunset Sprint leaderboards/ghosts.
+- **Performance:** monitor draw calls, shadow map & mobile perf with `?fps` as new mountains/hazards are added, and verify `npm run build` keeps all `*-view` chunks lazily split.
+- **Open content ideas:** Night Shift expansion (Gravity Tide + Earth-to-Moon 6-stage arc), Daily Shift / Weekly Heaven HR Dispatch, multi-target Field Architect trigger wiring, and live Cloudflare D1 Sunset Sprint leaderboards/ghosts.
